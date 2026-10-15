@@ -24,8 +24,8 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 		public string GroupGuid;
 		public string GroupName;
 		public string GroupPath;
-		public Dictionary<string, XcodeFileGroup> Children = new Dictionary<string, XcodeFileGroup>();
-		public List<XcodeSourceFile> Files = new List<XcodeSourceFile>();
+		public Dictionary<string, XcodeFileGroup> Children = [];
+		public List<XcodeSourceFile> Files = [];
 		public bool bIsReference;
 	}
 
@@ -63,7 +63,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			ProductGuid = XcodeProjectFileGenerator.MakeXcodeGuid();
 			ResourceBuildPhaseGuid = XcodeProjectFileGenerator.MakeXcodeGuid();
 			ConfigListGuid = XcodeProjectFileGenerator.MakeXcodeGuid();
-			AllConfigs = new Dictionary<string, XcodeBuildConfig>();
+			AllConfigs = [];
 		}
 
 		public string Name;
@@ -80,7 +80,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 
 	class XcodeProjectFile : ProjectFile
 	{
-		Dictionary<string, XcodeFileGroup> Groups = new Dictionary<string, XcodeFileGroup>();
+		Dictionary<string, XcodeFileGroup> Groups = [];
 
 		/// <summary>
 		/// Constructs a new project file object
@@ -618,7 +618,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 		private static void AppendRunTargetSection(StringBuilder Content, string TargetName, string TargetGuid, string TargetBuildConfigGuid, string TargetDependencyGuid,
 				string TargetAppGuid, string CopyExtensionsBuildPhaseGuid, string ShellScriptSectionGuid, List<XcodeExtensionInfo> AllExtensions, bool bIsAppBundle)
 		{
-			List<string> DependencyGuids = new List<string>();
+			List<string> DependencyGuids = [];
 			// depends on the Run target if we want one
 			if (!XcodeProjectFileGenerator.bGenerateRunOnlyProject)
 			{
@@ -630,7 +630,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 				DependencyGuids.Add(EI.TargetDependencyGuid);
 			}
 
-			Dictionary<string, string> BuildPhases = new Dictionary<string, string>();
+			Dictionary<string, string> BuildPhases = [];
 			// add optional build phases
 			if (!String.IsNullOrEmpty(CopyExtensionsBuildPhaseGuid))
 			{
@@ -781,7 +781,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 		{
 			foreach (XcodeExtensionInfo EI in AllExtensions)
 			{
-				Dictionary<string, string> BuildPhases = new Dictionary<string, string>();
+				Dictionary<string, string> BuildPhases = [];
 				BuildPhases.Add(EI.ResourceBuildPhaseGuid, "Resources");
 
 				AppendGenericTargetSection(ProjectFileContent, EI.Name, EI.TargetGuid, "com.apple.product-type.app-extension.messages-sticker-pack", EI.ConfigListGuid, EI.ProductGuid, null, BuildPhases);
@@ -922,7 +922,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 		}
 
 		// cache for the below function
-		readonly Dictionary<string, UnrealArchitectures> CachedMacProjectArcitectures = new();
+		readonly Dictionary<string, UnrealArchitectures> CachedMacProjectArcitectures = [];
 
 		/// <summary>
 		/// Returns the Mac architectures that should be configured for the provided target. If the target has a project we'll adhere
@@ -1416,7 +1416,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 
 		private List<XcodeBuildConfig> GetSupportedBuildConfigs(List<UnrealTargetPlatform> Platforms, List<UnrealTargetConfiguration> Configurations)
 		{
-			List<XcodeBuildConfig> BuildConfigs = new List<XcodeBuildConfig>();
+			List<XcodeBuildConfig> BuildConfigs = [];
 
 			//string ProjectName = ProjectFilePath.GetFileNameWithoutExtension();
 
@@ -1839,10 +1839,10 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			bool bHasEditorConfiguration = false;
 			bool bIsAppBundle = true;
 
-			Dictionary<string, XcodeBuildConfig> ProjectBuildConfigs = new Dictionary<string, XcodeBuildConfig>();
-			Dictionary<string, XcodeBuildConfig> TargetBuildConfigs = new Dictionary<string, XcodeBuildConfig>();
-			Dictionary<string, XcodeBuildConfig> BuildTargetBuildConfigs = new Dictionary<string, XcodeBuildConfig>();
-			Dictionary<string, XcodeBuildConfig> IndexTargetBuildConfigs = new Dictionary<string, XcodeBuildConfig>();
+			Dictionary<string, XcodeBuildConfig> ProjectBuildConfigs = [];
+			Dictionary<string, XcodeBuildConfig> TargetBuildConfigs = [];
+			Dictionary<string, XcodeBuildConfig> BuildTargetBuildConfigs = [];
+			Dictionary<string, XcodeBuildConfig> IndexTargetBuildConfigs = [];
 			foreach (XcodeBuildConfig Config in BuildConfigs)
 			{
 				ProjectBuildConfigs[XcodeProjectFileGenerator.MakeXcodeGuid()] = Config;
@@ -1865,7 +1865,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			StringBuilder PBXSourcesBuildPhaseSection = new StringBuilder();
 			StringBuilder PBXCopyExtensionsBuildPhaseSection = new StringBuilder();
 			StringBuilder PBXResourcesBuildPhaseSection = new StringBuilder();
-			List<XcodeExtensionInfo> AllExtensions = new List<XcodeExtensionInfo>();
+			List<XcodeExtensionInfo> AllExtensions = [];
 			GenerateSectionsWithSourceFiles(PBXBuildFileSection, PBXFileReferenceSection, PBXSourcesBuildPhaseSection, TargetAppGuid, TargetName, bIsAppBundle);
 			GenerateSectionsWithExtensions(PBXBuildFileSection, PBXFileReferenceSection, PBXCopyExtensionsBuildPhaseSection, PBXResourcesBuildPhaseSection, AllExtensions, GameProjectPath, BuildConfigs);
 

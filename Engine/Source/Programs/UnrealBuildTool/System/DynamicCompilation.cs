@@ -86,14 +86,14 @@ namespace UnrealBuildTool
 
 			// Make sure the source files we're compiling are the same as the source files that were compiled
 			// for the assembly that we want to load
-			HashSet<FileItem> CurrentSourceFileItems = new HashSet<FileItem>();
+			HashSet<FileItem> CurrentSourceFileItems = [];
 			foreach (string Line in Manifest.GetStringArrayField("SourceFiles"))
 			{
 				CurrentSourceFileItems.Add(FileItem.GetItemByPath(Line));
 			}
 
 			// Get the new source files
-			HashSet<FileItem> SourceFileItems = new HashSet<FileItem>();
+			HashSet<FileItem> SourceFileItems = [];
 			foreach (FileReference SourceFile in SourceFiles)
 			{
 				SourceFileItems.Add(FileItem.GetItemByFileReference(SourceFile));
@@ -178,7 +178,7 @@ namespace UnrealBuildTool
 				 preprocessorSymbols: preprocessorDefines,
 				 documentationMode: DocumentationMode.None);
 
-			ConcurrentBag<SyntaxTree> trees = new();
+			ConcurrentBag<SyntaxTree> trees = [];
 			int dop = Math.Max(1, Environment.ProcessorCount - 1);
 
 			await Parallel.ForEachAsync(sourceFileNames, new ParallelOptions { MaxDegreeOfParallelism = dop, CancellationToken = cancellationToken },

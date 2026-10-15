@@ -21,12 +21,12 @@ namespace UnrealBuildTool
 		{
 			public Resources() { }
 
-			public Dictionary<string, string> SourceStrings = new();    // raw source strings, as registered by AddCultureString etc.
-			public Dictionary<string, string> StringResources = new();  // string resources that will be used, as defined by AddResourceString
+			public Dictionary<string, string> SourceStrings = [];    // raw source strings, as registered by AddCultureString etc.
+			public Dictionary<string, string> StringResources = [];  // string resources that will be used, as defined by AddResourceString
 		};
 
-		readonly Dictionary<string, Resources> PerCultureResources = new();
-		readonly Dictionary<FileReference, string> FilesToCopy = new(); // source file -> target file fragment (relative to OutputDir)
+		readonly Dictionary<string, Resources> PerCultureResources = [];
+		readonly Dictionary<FileReference, string> FilesToCopy = []; // source file -> target file fragment (relative to OutputDir)
 
 		readonly ILogger Logger;
 		readonly FileReference MakePriExe; // path to makepri.exe
@@ -59,8 +59,8 @@ namespace UnrealBuildTool
 		{
 			Logger = InLogger;
 			MakePriExe = InMakePriExe;
-			ProjectBinaryResourceDirectories = new();
-			EngineFallbackBinaryResourceDirectories = new();
+			ProjectBinaryResourceDirectories = [];
+			EngineFallbackBinaryResourceDirectories = [];
 			TargetOSVersion = "10.0.0";
 			bFallBackMissingCultureStringsToDefault = true;
 
@@ -357,7 +357,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		private List<FileReference> CopyFilesToOutput(DirectoryReference OutputDirectory)
 		{
-			List<FileReference> UpdatedFiles = new();
+			List<FileReference> UpdatedFiles = [];
 			if (!FilesToCopy.Any())
 			{
 				return UpdatedFiles;

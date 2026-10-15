@@ -354,7 +354,7 @@ namespace UnrealBuildTool
 			string[]? SupportedTargetPlatformNames;
 			if (RawObject.TryGetStringArrayField("SupportedTargetPlatforms", out SupportedTargetPlatformNames))
 			{
-				SupportedTargetPlatforms = new List<UnrealTargetPlatform>();
+				SupportedTargetPlatforms = [];
 				foreach (string TargetPlatformName in SupportedTargetPlatformNames)
 				{
 					UnrealTargetPlatform Platform;
@@ -924,7 +924,7 @@ namespace UnrealBuildTool
 				return true;
 			}
 
-			HashSet<string> invalidReasons = new();
+			HashSet<string> invalidReasons = [];
 
 			foreach (ModuleDescriptor ModuleInfo in Descriptors)
 			{

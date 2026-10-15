@@ -120,9 +120,9 @@ namespace UnrealBuildTool
 			RulesScope ProgramsScope = new RulesScope("Engine Programs", PluginsScope);
 
 			// Find the shared modules, excluding the programs directory. These are used to create an assembly with the bContainsEngineModules flag set to true.
-			Dictionary<FileReference, ModuleRulesContext> ModuleFileToContext = new Dictionary<FileReference, ModuleRulesContext>();
+			Dictionary<FileReference, ModuleRulesContext> ModuleFileToContext = [];
 			ModuleRulesContext DefaultModuleContext = new ModuleRulesContext(Scope, RootDirectories[0]);
-			List<FileReference> ProgramTargetFiles = new List<FileReference>();
+			List<FileReference> ProgramTargetFiles = [];
 
 			// We want to prefetch the directories in one call to make it go as wide as possible against filesystem
 			{
@@ -190,11 +190,11 @@ namespace UnrealBuildTool
 			using TelemetrySpan erat = UbtTracer.StartActiveSpan("EngineRulesAssembly");
 			DirectoryReference AssemblyDir = RootDirectories[0];
 			FileReference EngineAssemblyFileName = FileReference.Combine(AssemblyDir, "Intermediate", "Build", "BuildRules", AssemblyPrefix + "Rules" + FrameworkAssemblyExtension);
-			RulesAssembly EngineAssembly = new RulesAssembly(Scope, RootDirectories, Plugins, ModuleFileToContext, new List<FileReference>(), EngineAssemblyFileName, bContainsEngineModules: true, DefaultBuildSettings: DefaultEngineBuildSettingsVersion, bReadOnly: bReadOnly, bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, Parent: Parent, Logger: Logger);
+			RulesAssembly EngineAssembly = new RulesAssembly(Scope, RootDirectories, Plugins, ModuleFileToContext, [], EngineAssemblyFileName, bContainsEngineModules: true, DefaultBuildSettings: DefaultEngineBuildSettingsVersion, bReadOnly: bReadOnly, bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, Parent: Parent, Logger: Logger);
 			erat.End();
 
 			using TelemetrySpan prat = UbtTracer.StartActiveSpan("ProgramRulesAssembly");
-			Dictionary<FileReference, ModuleRulesContext> ProgramModuleFiles = new Dictionary<FileReference, ModuleRulesContext>();
+			Dictionary<FileReference, ModuleRulesContext> ProgramModuleFiles = [];
 			foreach (DirectoryReference RootDirectory in RootDirectories)
 			{
 				DirectoryReference SourceDirectory = DirectoryReference.Combine(RootDirectory, "Source");
@@ -255,7 +255,7 @@ namespace UnrealBuildTool
 			}
 
 			// Add all the plugin modules too (don't need to loop over RootDirectories since the plugins come in already found
-			Dictionary<FileReference, ModuleRulesContext> ModuleFileToContext = new Dictionary<FileReference, ModuleRulesContext>();
+			Dictionary<FileReference, ModuleRulesContext> ModuleFileToContext = [];
 			using (UbtTracer.StartActiveSpan("Finding marketplace plugin modules"))
 			{
 				ModuleRulesContext PluginsModuleContext = new ModuleRulesContext(MarketplaceScope, Unreal.EngineDirectory);
@@ -264,7 +264,7 @@ namespace UnrealBuildTool
 
 			// Create the assembly
 			FileReference AssemblyFileName = FileReference.Combine(Unreal.WritableEngineDirectory, "Intermediate", "Build", "BuildRules", "MarketplaceRules.dll");
-			return new RulesAssembly(MarketplaceScope, new List<DirectoryReference> { DirectoryReference.Combine(Unreal.EngineDirectory, "Plugins", "Marketplace") }, Plugins, ModuleFileToContext, new List<FileReference>(), AssemblyFileName, bContainsEngineModules: true, DefaultBuildSettings: null, bReadOnly: bReadOnly, bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, Parent: Parent, Logger: Logger);
+			return new RulesAssembly(MarketplaceScope, [DirectoryReference.Combine(Unreal.EngineDirectory, "Plugins", "Marketplace")], Plugins, ModuleFileToContext, [], AssemblyFileName, bContainsEngineModules: true, DefaultBuildSettings: null, bReadOnly: bReadOnly, bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, Parent: Parent, Logger: Logger);
 		}
 
 		/// <summary>
@@ -307,8 +307,8 @@ namespace UnrealBuildTool
 				DefaultModuleContext.bCanUseForSharedPCH = false;
 
 				// gather modules from project and platforms
-				Dictionary<FileReference, ModuleRulesContext> ModuleFiles = new Dictionary<FileReference, ModuleRulesContext>();
-				List<FileReference> TargetFiles = new List<FileReference>();
+				Dictionary<FileReference, ModuleRulesContext> ModuleFiles = [];
+				List<FileReference> TargetFiles = [];
 
 				// Find all the project directories
 				List<DirectoryReference> ProjectDirectories = Unreal.GetExtensionDirs(ProjectFileName.Directory);
@@ -318,8 +318,7 @@ namespace UnrealBuildTool
 				}
 
 				// Find all the project plugins
-				List<PluginInfo> ProjectPlugins = new List<PluginInfo>();
-				ProjectPlugins.AddRange(Plugins.ReadProjectPlugins(MainProjectDirectory));
+				List<PluginInfo> ProjectPlugins = [.. Plugins.ReadProjectPlugins(MainProjectDirectory)];
 
 				// Add the project's additional plugin directories plugins too
 				if (Project.AdditionalPluginDirectories != null)
@@ -389,7 +388,7 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					ProjectRulesAssembly = new RulesAssembly(Scope, new List<DirectoryReference> { MainProjectDirectory }, ProjectPlugins, ModuleFiles, TargetFiles, AssemblyFileName, bContainsEngineModules: false, DefaultBuildSettings: null, bReadOnly: Unreal.IsProjectInstalled(), bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, Parent: Parent, Logger: Logger);
+					ProjectRulesAssembly = new RulesAssembly(Scope, [MainProjectDirectory], ProjectPlugins, ModuleFiles, TargetFiles, AssemblyFileName, bContainsEngineModules: false, DefaultBuildSettings: null, bReadOnly: Unreal.IsProjectInstalled(), bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, Parent: Parent, Logger: Logger);
 				}
 				return ProjectRulesAssembly;
 			})).Value;
@@ -417,12 +416,12 @@ namespace UnrealBuildTool
 				Logger.LogTrace("Creating plugin rules assembly for {Plugin}...", PluginFileName);
 
 				// Find all the rules source files
-				Dictionary<FileReference, ModuleRulesContext> ModuleFiles = new Dictionary<FileReference, ModuleRulesContext>();
-				List<FileReference> TargetFiles = new List<FileReference>();
+				Dictionary<FileReference, ModuleRulesContext> ModuleFiles = [];
+				List<FileReference> TargetFiles = [];
 
 				// Create a list of plugins for this assembly. We need to override the parent plugin, if it exists, due to overriding the
 				// setting for bClassifyAsGameModuleForUHT below.
-				List<PluginInfo> ForeignPlugins = new List<PluginInfo>();
+				List<PluginInfo> ForeignPlugins = [];
 				if (!Parent.EnumeratePlugins().Any(x => x.ChoiceVersion != null && x.ChoiceVersion.File == PluginFileName && x.ChoiceVersion.Type == PluginType.Engine))
 				{
 					PluginInfo ForeignPluginInfo = new PluginInfo(PluginFileName, PluginType.External)
@@ -458,7 +457,7 @@ namespace UnrealBuildTool
 
 				// Compile the assembly
 				FileReference AssemblyFileName = FileReference.Combine(PluginFileName.Directory, "Intermediate", "Build", "BuildRules", Path.GetFileNameWithoutExtension(PluginFileName.FullName) + "ModuleRules" + FrameworkAssemblyExtension);
-				return new RulesAssembly(Scope, new List<DirectoryReference> { PluginFileName.Directory }, ForeignPlugins, ModuleFiles, TargetFiles, AssemblyFileName, bContainsEngineModules, DefaultBuildSettings: null, bReadOnly: false, bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, Parent: Parent, Logger: Logger);
+				return new RulesAssembly(Scope, [PluginFileName.Directory], ForeignPlugins, ModuleFiles, TargetFiles, AssemblyFileName, bContainsEngineModules, DefaultBuildSettings: null, bReadOnly: false, bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, Parent: Parent, Logger: Logger);
 			})).Value;
 		}
 

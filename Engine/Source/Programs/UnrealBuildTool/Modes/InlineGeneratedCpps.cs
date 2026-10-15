@@ -38,7 +38,7 @@ namespace UnrealBuildTool
 		static readonly Regex EndIfRegex = new Regex(@"^[ \t]*#[ \t]*endif.*", RegexOptions.Compiled | RegexOptions.Singleline);
 
 		[CommandLine("-Filter=", Description = "Set of filters for files to include in the database. Relative to the root directory, or to the project file.")]
-		public List<string> FilterRules = new List<string>();
+		public List<string> FilterRules = [];
 
 		[CommandLine("-CheckoutWithP4", Description = "Flags that this task should use p4 to check out the file before updating it.")]
 		public bool bCheckoutWithP4 = false;
@@ -82,7 +82,7 @@ namespace UnrealBuildTool
 			using (ISourceFileWorkingSet WorkingSet = new EmptySourceFileWorkingSet())
 			{
 				// Find the compile commands for each file in the target
-				Dictionary<FileReference, string> FileToCommand = new Dictionary<FileReference, string>();
+				Dictionary<FileReference, string> FileToCommand = [];
 				foreach (TargetDescriptor TargetDescriptor in TargetDescriptors)
 				{
 					// Create a makefile for the target
@@ -96,9 +96,9 @@ namespace UnrealBuildTool
 
 						foreach (UEBuildModuleCPP Module in Binary.Modules.OfType<UEBuildModuleCPP>())
 						{
-							UEBuildModuleCPP.InputFileCollection InputFileCollection = Module.FindInputFiles(Target.Platform, new Dictionary<DirectoryItem, FileItem[]>(), Logger);
+							UEBuildModuleCPP.InputFileCollection InputFileCollection = Module.FindInputFiles(Target.Platform, [], Logger);
 
-							List<FileItem> FileList = new List<FileItem>();
+							List<FileItem> FileList = [];
 							foreach (FileItem InputFile in InputFileCollection.CPPFiles)
 							{
 								if (FileFilter == null || FileFilter.Matches(InputFile.Location.MakeRelativeTo(Unreal.RootDirectory)))

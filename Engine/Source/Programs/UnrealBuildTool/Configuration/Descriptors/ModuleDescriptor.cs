@@ -274,7 +274,7 @@ namespace UnrealBuildTool
 				Module.PlatformAllowList = null;
 				if (InObject.TryGetStringArrayFieldWithDeprecatedFallback("PlatformAllowList", "WhitelistPlatforms", out PlatformAllowList))
 				{
-					Module.PlatformAllowList = new List<UnrealTargetPlatform>();
+					Module.PlatformAllowList = [];
 					foreach (string TargetPlatformName in PlatformAllowList)
 					{
 						UnrealTargetPlatform Platform;
@@ -292,7 +292,7 @@ namespace UnrealBuildTool
 				string[]? PlatformDenyList;
 				if (InObject.TryGetStringArrayFieldWithDeprecatedFallback("PlatformDenyList", "BlacklistPlatforms", out PlatformDenyList))
 				{
-					Module.PlatformDenyList = new List<UnrealTargetPlatform>();
+					Module.PlatformDenyList = [];
 					foreach (string TargetPlatformName in PlatformDenyList)
 					{
 						UnrealTargetPlatform Platform;

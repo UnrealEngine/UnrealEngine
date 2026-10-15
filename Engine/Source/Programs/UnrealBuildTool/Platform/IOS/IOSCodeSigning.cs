@@ -87,7 +87,7 @@ namespace UnrealBuildTool
 		public static HashSet<string> GetCodeSigningIdentityHashes()
 		{
 			CertToolData = "";
-			HashSet<string> Identities = new HashSet<string>();
+			HashSet<string> Identities = [];
 			Process CertTool = new Process();
 			CertTool.StartInfo.FileName = "/usr/bin/security";
 			CertTool.StartInfo.UseShellExecute = false;
@@ -119,7 +119,7 @@ namespace UnrealBuildTool
 		{
 			string[] ValidCertificatePrefixes = ["iPhone Developer", "iPhone Distribution", "Apple Development", "Apple Distribution"];
 
-			X509Certificate2Collection FoundCerts = new X509Certificate2Collection();
+			X509Certificate2Collection FoundCerts = [];
 
 			if (OperatingSystem.IsMacOS())
 			{
@@ -179,7 +179,7 @@ namespace UnrealBuildTool
 		{
 			X509Certificate2Collection FoundCerts = FindCertificateCollection();
 			
-			List<string> Certs = new();
+			List<string> Certs = [];
 			foreach (X509Certificate2 TestCert in FoundCerts)
 			{
 				DateTime EffectiveDate = TestCert.NotBefore.ToUniversalTime();
@@ -201,7 +201,7 @@ namespace UnrealBuildTool
 		{
 			CodeSigningConfig.bForDistribution = bForDistribution;
 
-			List<FileReference> Provisions = new();
+			List<FileReference> Provisions = [];
 
 			if (!Directory.Exists(ProvisionDirectory))
 			{
@@ -216,7 +216,7 @@ namespace UnrealBuildTool
 			string SelectedFile = "";
 			int FoundName = -1;
 
-			Dictionary<string, MobileProvision> ProvisionLibrary = new Dictionary<string, MobileProvision>();
+			Dictionary<string, MobileProvision> ProvisionLibrary = [];
 
 			foreach (string ProvisionFile in Directory.EnumerateFiles(ProvisionDirectory, "*.mobileprovision"))
 			{
@@ -624,7 +624,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// DeveloperCertificates
 		/// </summary>
-		public List<X509Certificate2> DeveloperCertificates = new List<X509Certificate2>();
+		public List<X509Certificate2> DeveloperCertificates = [];
 
 		/// <summary>
 		/// ProvisionedDeviceIDs
@@ -701,7 +701,7 @@ namespace UnrealBuildTool
 				Directory.CreateDirectory(ProvisionDirectory);
 			}
 
-			List<string> ProvisionCopySrcDirectories = new List<string>();
+			List<string> ProvisionCopySrcDirectories = [];
 
 			// Paths for provisions under game directory 
 			if (!String.IsNullOrEmpty(CodeSigningConfig.ProjectFile))
@@ -815,7 +815,7 @@ namespace UnrealBuildTool
 			#endregion
 
 			// cache the provision library
-			Dictionary<string, MobileProvision> ProvisionLibrary = new Dictionary<string, MobileProvision>();
+			Dictionary<string, MobileProvision> ProvisionLibrary = [];
 			foreach (string Provision in Directory.EnumerateFiles(ProvisionDirectory, "*.mobileprovision"))
 			{
 				MobileProvision? p = MobileProvisionParser.ParseFile(Provision);
@@ -1425,7 +1425,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The files to be retrieved from the device
 		/// </summary>
-		public static List<string> FilesForBackup = new List<string>();
+		public static List<string> FilesForBackup = [];
 
 		/// <summary>
 		/// The project file that is passed into IPP from UAT

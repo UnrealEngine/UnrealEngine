@@ -124,8 +124,8 @@ namespace UnrealBuildTool
 		{
 			ProtocOutput Result = new ProtocOutput();
 
-			List<FileItem> ProtoCppFiles = new List<FileItem>();
-			List<FileItem> ProtoGrpcFiles = new List<FileItem>();
+			List<FileItem> ProtoCppFiles = [];
+			List<FileItem> ProtoGrpcFiles = [];
 
 			foreach (FileItem ProtoFile in ProtoFiles)
 			{

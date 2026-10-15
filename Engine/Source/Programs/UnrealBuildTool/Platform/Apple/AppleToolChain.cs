@@ -196,7 +196,7 @@ namespace UnrealBuildTool
 
 			Log.TraceInformationOnce($"Compiling with {CompileEnvironment.Platform} SDK {Settings.SDKVersion}, minimum Target OS version {Settings.GetTargetVersionForTargetType(Target!.Type)}");
 
-			List<FileItem> FrameworkTokenFiles = new List<FileItem>();
+			List<FileItem> FrameworkTokenFiles = [];
 			foreach (UEBuildFramework Framework in CompileEnvironment.AdditionalFrameworks)
 			{
 				if (Framework.ZipFile != null)
@@ -208,7 +208,7 @@ namespace UnrealBuildTool
 				}
 			}
 			
-			List<string> GlobalArguments = new();
+			List<string> GlobalArguments = [];
 
 			if (bUsePortableToolchain)
 			{
@@ -221,7 +221,7 @@ namespace UnrealBuildTool
 
 			CPPOutput Result = new CPPOutput();
 			// Create a compile action for each source file.
-			List<FileItem> SwiftFiles = new List<FileItem>();
+			List<FileItem> SwiftFiles = [];
 
 			foreach (FileItem SourceFile in InputFiles)
 			{
@@ -716,7 +716,7 @@ namespace UnrealBuildTool
 		{
 			FileItem OutputFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, GetFileNameFromExtension(ModuleName + ".swift", ".o")));
 
-			List<string> Arguments = new();
+			List<string> Arguments = [];
 			foreach (FileItem SourceFile in InputFiles)
 			{
 				Arguments.Add($"\"{SourceFile}\"");
@@ -815,7 +815,7 @@ namespace UnrealBuildTool
 
 		public override ICollection<FileItem> PostBuild(ReadOnlyTargetRules Target, FileItem Executable, LinkEnvironment BinaryLinkEnvironment, IActionGraphBuilder Graph)
 		{
-			List<FileItem> OutputFiles = new List<FileItem>(base.PostBuild(Target, Executable, BinaryLinkEnvironment, Graph));
+			List<FileItem> OutputFiles = [.. base.PostBuild(Target, Executable, BinaryLinkEnvironment, Graph)];
 
 			bool bIsBuildingAppBundle = !BinaryLinkEnvironment.bIsBuildingDLL && !BinaryLinkEnvironment.bIsBuildingLibrary && !BinaryLinkEnvironment.bIsBuildingConsoleApplication;
 			if (!AppleExports.CreatingAppOnWindows(Target.ProjectFile) && bIsBuildingAppBundle)
@@ -1022,8 +1022,8 @@ namespace UnrealBuildTool
 		/// <returns>The .xcworkspace that was made</returns>
 		internal static async Task<DirectoryReference?> GenerateRunOnlyXcodeProjectAsync(FileReference? UProjectFile, UnrealTargetPlatform Platform, string TargetName, bool bForDistribution, bool bNoEntitlements, ILogger Logger)
 		{
-			List<string> Options = new()
-			{
+			List<string> Options =
+			[
 				$"-platforms={Platform}",
 				"-DeployOnly",
 				"-NoIntellisense",
@@ -1034,7 +1034,7 @@ namespace UnrealBuildTool
 				"-IncludeTempTargets",
 				"-projectfileformat=XCode",
 				"-automated",
-			};
+			];
 
 			if (!String.IsNullOrEmpty(TargetName))
 			{
@@ -1108,8 +1108,8 @@ namespace UnrealBuildTool
 						(new AppleCertificateVerification(Logger)).VerifyCertificateInstallation();
 					}
 
-					List<string> Arguments = new()
-					{
+					List<string> Arguments =
+					[
 						"UBT_NO_POST_DEPLOY=true",
 						FileReference.Combine(ApplePlatformSDK.DeveloperDir, "usr/bin/xcodebuild").FullName,
 						Action,
@@ -1122,7 +1122,7 @@ namespace UnrealBuildTool
 						"CODE_SIGN_ALLOW_ENTITLEMENTS_MODIFICATION=YES",
 						ExtraOptions,
 						//$"-sdk {SDKName}",
-					};
+					];
 
 					if (Pass == 0)
 					{

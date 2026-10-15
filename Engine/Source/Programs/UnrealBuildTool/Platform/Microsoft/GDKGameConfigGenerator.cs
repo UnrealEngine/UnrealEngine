@@ -251,7 +251,7 @@ namespace UnrealBuildTool.GDK
 					DefaultExecutable = MaxExecutable.ExecutablePath.Replace('/', '\\');
 				}
 
-				List<string> ProtocolNames = new();
+				List<string> ProtocolNames = [];
 
 				// read protocols
 				if (EngineIni!.GetArray(IniSection_PlatformTargetSettings, "UriActivationProtocols", out List<string>? UriActivationProtocols) &&
@@ -822,7 +822,7 @@ namespace UnrealBuildTool.GDK
 
 	partial struct GDKGameConfigGeneratorFactory
 	{
-		private static readonly Dictionary<UnrealTargetPlatform, Type> PlatformGenerators = new();
+		private static readonly Dictionary<UnrealTargetPlatform, Type> PlatformGenerators = [];
 
 		/// <summary>
 		/// Get the manifest generator for the given platform

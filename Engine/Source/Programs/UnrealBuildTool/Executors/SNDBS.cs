@@ -47,7 +47,7 @@ namespace UnrealBuildTool
 		private static readonly FileReference IncludeRewriteRulesFile = FileReference.Combine(IntermediateDir, "include-rewrite-rules.ini");
 		private static readonly FileReference ScriptFile = FileReference.Combine(IntermediateDir, "sndbs.json");
 
-		private readonly Dictionary<string, string> GlobalTemplates = new Dictionary<string, string>();
+		private readonly Dictionary<string, string> GlobalTemplates = [];
 
 #pragma warning disable IDE0044 // Make field readonly - these private static fields are set by XML configuration.
 		/// <summary>
@@ -158,7 +158,7 @@ namespace UnrealBuildTool
 			}
 
 			// Parse all the subnets from the config file
-			List<Subnet> ParsedVpnSubnets = new List<Subnet>();
+			List<Subnet> ParsedVpnSubnets = [];
 			foreach (string VpnSubnet in VpnSubnets)
 			{
 				ParsedVpnSubnets.Add(Subnet.Parse(VpnSubnet));
@@ -516,7 +516,7 @@ namespace UnrealBuildTool
 				//
 				// If encountering this error, the recommended resolution is to upgrade SN-DBS to 2.6.10.1020 or later.
 
-				Dictionary<string, string> MergedTemplates = new Dictionary<string, string>();
+				Dictionary<string, string> MergedTemplates = [];
 
 				foreach (UnrealTargetPlatform TargetPlatform in TargetPlatforms)
 				{

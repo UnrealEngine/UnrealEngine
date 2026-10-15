@@ -76,17 +76,16 @@ namespace UnrealBuildTool
 
 		private const string ProgressMarkupPrefix = "@action";
 
-		private static readonly List<string> CompileAutoRecover = new List<string> {
+		private static readonly List<string> CompileAutoRecover =
+		[
 			"C1060", // C1060: compiler is out of heap space
 			"C1076", // C1076: compiler limit: internal heap limit reached
 			"C2855", // C2855: command-line option 'X' inconsistent with precompiled header
 			"C3435", // C3435: character set 'X' is not supported
 			"C3859", // C3859: Failed to create virtual memory for PCH
-		};
+		];
 
-		private static readonly List<string> LinkAutoRecover = new List<string> {
-			"Unexpected PDB error; OK (0)"
-		};
+		private static readonly List<string> LinkAutoRecover = ["Unexpected PDB error; OK (0)"];
 
 		public XGE(ILogger Logger)
 			: base(Logger)
@@ -270,7 +269,7 @@ namespace UnrealBuildTool
 			}
 
 			// Parse all the subnets from the config file
-			List<Subnet> ParsedVpnSubnets = new List<Subnet>();
+			List<Subnet> ParsedVpnSubnets = [];
 			foreach (string VpnSubnet in VpnSubnets)
 			{
 				ParsedVpnSubnets.Add(Subnet.Parse(VpnSubnet));
@@ -421,7 +420,7 @@ namespace UnrealBuildTool
 		{
 			bool HostOnVpn = TryGetCoordinatorHost(out string? CoordinatorHost) && IsHostOnVpn(CoordinatorHost, Logger);
 
-			Dictionary<string, string> ExportEnv = new Dictionary<string, string>();
+			Dictionary<string, string> ExportEnv = [];
 
 			List<LinkedAction> Actions = [.. InActions];
 			if (bXGEExport)
@@ -577,7 +576,7 @@ namespace UnrealBuildTool
 				TaskElement.SetAttribute("AllowRestartOnLocal", "true");
 
 				// Create a semi-colon separated list of the other tasks this task depends on the results of.
-				List<string> DependencyNames = new List<string>();
+				List<string> DependencyNames = [];
 				foreach (LinkedAction PrerequisiteAction in Action.PrerequisiteActions)
 				{
 					if (Actions.Contains(PrerequisiteAction))
@@ -716,7 +715,7 @@ namespace UnrealBuildTool
 				int NumCompletedActions = 0;
 				string ProgressText = String.Empty;
 				string CommandDescription = String.Empty;
-				HashSet<int> ReportedActionIndices = new();
+				HashSet<int> ReportedActionIndices = [];
 
 				// Create a wrapper delegate that will parse the output actions
 				DataReceivedEventHandler EventHandlerWrapper = (Sender, Args) =>

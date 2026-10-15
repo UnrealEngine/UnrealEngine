@@ -4060,7 +4060,7 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		internal static List<PropertyInfo> GetSubObjectProperties(Type t) => s_subPropsCache.GetOrAdd(t, static type => new Lazy<List<PropertyInfo>>(() =>
 		{
-			List<PropertyInfo> list = new();
+			List<PropertyInfo> list = [];
 
 			if (type.BaseType != null)
 			{

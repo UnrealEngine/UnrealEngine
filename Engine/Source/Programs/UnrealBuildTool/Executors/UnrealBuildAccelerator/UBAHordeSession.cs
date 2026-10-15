@@ -63,7 +63,7 @@ namespace UnrealBuildTool
 			public Task? BackgroundTask { get; set; }
 		}
 
-		readonly List<Worker> _workers = new();
+		readonly List<Worker> _workers = [];
 
 		public UBAHordeSession(UnrealBuildAcceleratorConfig config, UnrealBuildAcceleratorHordeConfig hordeConfig, IComputeClient client, string crypto, bool strict, ConnectionMode? connectionMode, Encryption? encryption, ILogger logger)
 		{
@@ -257,18 +257,18 @@ namespace UnrealBuildTool
 
 		int _workerId = 0;
 
-		static readonly HashSet<StringView> s_logProperties = new()
-			{
-				"ComputeIp",
-				"CPU",
-				"RAM",
-				"DiskFreeSpace",
-				"PhysicalCores",
-				"LogicalCores",
-				"EC2",
-				"LeaseId",
-				"aws-instance-type",
-			};
+		static readonly HashSet<StringView> s_logProperties =
+		[
+			"ComputeIp",
+			"CPU",
+			"RAM",
+			"DiskFreeSpace",
+			"PhysicalCores",
+			"LogicalCores",
+			"EC2",
+			"LeaseId",
+			"aws-instance-type",
+		];
 
 		// Values Horde agents report for OSFamily and OsArch, which differ from UBT's platform names. AgentPlatform and AgentArchitecture use them too.
 		const string OsFamilyWindows = "Windows";
@@ -701,7 +701,7 @@ namespace UnrealBuildTool
 						}
 
 						bool useListen = !String.IsNullOrEmpty(_hordeConfig.HordeHost);
-						List<string> arguments = new();
+						List<string> arguments = [];
 
 						if (!String.IsNullOrEmpty(agentName))
 						{

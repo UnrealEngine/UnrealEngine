@@ -67,7 +67,7 @@ namespace UnrealBuildTool
 			}
 
 			// Find all the files
-			List<FileReference> FoundFiles = new List<FileReference>();
+			List<FileReference> FoundFiles = [];
 
 			ParallelQueue queue = new();
 			foreach (DirectoryReference dir in DirectoriesToSearch)
@@ -102,7 +102,7 @@ namespace UnrealBuildTool
 			}
 
 			// Find all the files
-			List<FileReference> FoundFiles = new List<FileReference>();
+			List<FileReference> FoundFiles = [];
 			if (SearchSubdirectories)
 			{
 				FindFilesInternalRecursive(DirectoryToSearch, ExcludedDirectorySuffixes, FoundFiles, SearchedDirectories, null);

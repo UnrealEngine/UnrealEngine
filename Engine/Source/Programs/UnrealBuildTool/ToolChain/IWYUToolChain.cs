@@ -8,7 +8,7 @@ namespace UnrealBuildTool
 {
 	class IWYUToolChain : ClangToolChain
 	{
-		private readonly List<string> CrossCompilingArguments = new();
+		private readonly List<string> CrossCompilingArguments = [];
 		private readonly string IWYUMappingFile;
 		private readonly FileItem IWYUMappingFileItem;
 		private readonly UnrealTargetPlatform TargetPlatform;

@@ -52,8 +52,8 @@ namespace UnrealBuildTool
 			// TODO This is for now a hack. According to the original submitter, Eranif (a CodeLite developer) will support code completion folders in *.workspace files.
 			// We create a separate file with all the folder name in it to copy manually into the code completion
 			// filed of CodeLite workspace. (Workspace Settings/Code Completion -> copy the content of the file threre.)
-			List<string> IncludeDirectories = new List<string>();
-			List<string> PreProcessor = new List<string>();
+			List<string> IncludeDirectories = [];
+			List<string> PreProcessor = [];
 
 			foreach (ProjectFile CurProject in GeneratedProjectFiles)
 			{

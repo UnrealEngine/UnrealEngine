@@ -120,8 +120,8 @@ namespace UnrealBuildTool
 		internal class Instruction
 		{
 			public string Name;
-			public List<Argument> Args = new List<Argument>();
-			public List<Constant> Consts = new List<Constant>();
+			public List<Argument> Args = [];
+			public List<Constant> Consts = [];
 			public bool _CapturesIncomingEffectToken = false;
 			public bool _CapturesReturnEffectToken = false;
 			public bool _CapturesBatchedRefs = false;
@@ -219,7 +219,7 @@ namespace UnrealBuildTool
 	/// </summary>
 	public class VerseVMBytecodeGenerator
 	{
-		readonly List<Instruction> Instructions = new List<Instruction>();
+		readonly List<Instruction> Instructions = [];
 
 		Instruction Inst(string Name)
 		{

@@ -199,7 +199,7 @@ namespace UnrealBuildTool
 				ClangTrace[] RawTraceData = await Tasks;
 				List<ClangTrace> ClangTraces = [.. RawTraceData];
 
-				Dictionary<FileReference, List<long>> Sources = new Dictionary<FileReference, List<long>>();
+				Dictionary<FileReference, List<long>> Sources = [];
 				foreach (ClangTrace ClangTrace in ClangTraces.Where(x => x.traceEvents != null))
 				{
 					foreach (ClangTrace.TraceEvent Event in ClangTrace.traceEvents!.Where(x => String.Equals(x.name, "Source", StringComparison.Ordinal) && x.args?.ContainsKey("detail") == true))
@@ -207,7 +207,7 @@ namespace UnrealBuildTool
 						FileReference SourceFile = new FileReference(Event.args!["detail"].ToString()!);
 						if (!Sources.ContainsKey(SourceFile))
 						{
-							Sources.Add(SourceFile, new List<long>());
+							Sources.Add(SourceFile, []);
 						}
 
 						Sources[SourceFile].Add(Event.dur);

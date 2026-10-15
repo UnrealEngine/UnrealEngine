@@ -34,12 +34,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Map of module name to file name.
 		/// </summary>
-		public Dictionary<string, string> ModuleNameToFileName = new Dictionary<string, string>();
+		public Dictionary<string, string> ModuleNameToFileName = [];
 
 		/// <summary>
 		/// Map of dependencies for each merged library.
 		/// </summary>
-		public Dictionary<string, HashSet<string>> LibraryDependencies = new Dictionary<string, HashSet<string>>();
+		public Dictionary<string, HashSet<string>> LibraryDependencies = [];
 
 		/// <summary>
 		/// Constructs the module map with the given changelist

@@ -593,9 +593,9 @@ namespace UnrealBuildTool
 
 	class IOSPlatform : AppleBuildPlatform
 	{
-		readonly List<IOSProjectSettings> CachedProjectSettings = new List<IOSProjectSettings>();
-		readonly List<IOSProjectSettings> CachedProjectSettingsByBundle = new List<IOSProjectSettings>();
-		readonly Dictionary<string, IOSProvisioningData> ProvisionCache = new Dictionary<string, IOSProvisioningData>();
+		readonly List<IOSProjectSettings> CachedProjectSettings = [];
+		readonly List<IOSProjectSettings> CachedProjectSettingsByBundle = [];
+		readonly Dictionary<string, IOSProvisioningData> ProvisionCache = [];
 
 		public IOSPlatform(UEBuildPlatformSDK InSDK, ILogger Logger)
 			: this(InSDK, UnrealTargetPlatform.IOS, Logger)
@@ -609,7 +609,7 @@ namespace UnrealBuildTool
 
 		public override List<FileReference> FinalizeBinaryPaths(FileReference BinaryName, FileReference? ProjectFile, ReadOnlyTargetRules Target)
 		{
-			List<FileReference> BinaryPaths = new List<FileReference>();
+			List<FileReference> BinaryPaths = [];
 			if (Target.bShouldCompileAsDLL)
 			{
 				BinaryPaths.Add(FileReference.Combine(BinaryName.Directory, Target.Configuration.ToString(), Target.Name + ".framework", Target.Name));

@@ -133,7 +133,7 @@ namespace UnrealBuildTool
 					}
 					Writer.WriteEndElement();   // meta
 
-					Dictionary<GraphNode, int> NodeToId = new Dictionary<GraphNode, int>();
+					Dictionary<GraphNode, int> NodeToId = [];
 					{
 						Writer.WriteStartElement("graph");
 						{

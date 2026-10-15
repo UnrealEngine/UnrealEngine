@@ -16,7 +16,7 @@ namespace UnrealBuildTool
 		readonly bool bPreprocessOnly;
 		readonly bool bWithAssembly;
 
-		readonly Dictionary<string, List<FileItem>> SingleFiles = new();
+		readonly Dictionary<string, List<FileItem>> SingleFiles = [];
 
 		internal VcSpecificFileAction(DirectoryReference Source, DirectoryReference Output, VCCompileAction Action, CppCompileEnvironment? CompileEnvironment = null) : base(ActionType.Compile)
 		{
@@ -54,7 +54,7 @@ namespace UnrealBuildTool
 			string Filename = SourceFile.Name;
 			if (!SingleFiles.ContainsKey(SourceFile.Name))
 			{
-				SingleFiles[SourceFile.Name] = new();
+				SingleFiles[SourceFile.Name] = [];
 			}
 			else
 			{

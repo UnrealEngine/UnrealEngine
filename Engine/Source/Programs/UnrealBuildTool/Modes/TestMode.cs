@@ -179,7 +179,7 @@ namespace UnrealBuildTool
 		private static void GenerateMetadataForTestsInAssembly(RulesAssembly Assembly, List<string> ModuleNames, ILogger Logger)
 		{
 			Type ModuleRulesType = typeof(TestModuleRules);
-			Dictionary<Type, HashSet<Type>> InheritedGroups = new Dictionary<Type, HashSet<Type>>();
+			Dictionary<Type, HashSet<Type>> InheritedGroups = [];
 			HashSet<Type> AllTestModules;
 			if (ModuleNames == null || ModuleNames.Count == 0)
 			{
@@ -192,7 +192,7 @@ namespace UnrealBuildTool
 			}
 
 			// Nothing found, look for -Target suffixed TestTargetRules
-			HashSet<Type> AllTestTargets = new HashSet<Type>();
+			HashSet<Type> AllTestTargets = [];
 			if (AllTestModules.Count == 0 && (ModuleNames != null && ModuleNames.Count > 0))
 			{
 				List<string> ModuleTargetNames = [.. ModuleNames.Select(t => t + "Target")];
@@ -232,7 +232,7 @@ namespace UnrealBuildTool
 				{
 					if (!InheritedGroups.ContainsKey(RootBaseType))
 					{
-						InheritedGroups[RootBaseType] = new HashSet<Type>();
+						InheritedGroups[RootBaseType] = [];
 					}
 					InheritedGroups[RootBaseType].Add(Type);
 					AllTestModules.Remove(Type); // Removed so that we use InheritedGroups to call static constructors of inherited types to completely initialize the TestMetadata field
@@ -336,11 +336,11 @@ namespace UnrealBuildTool
 			UEBuildTarget target = UEBuildTarget.Create(TargetDescriptor, BuildConfiguration, Logger);
 			DirectoryReference.CreateDirectory(target.ReceiptFileName.Directory);
 
-			HashSet<string> moduleNames = new ();
+			HashSet<string> moduleNames = [];
 
 			// Source dirs of the explicitly-selected modules (not dependencies) - used below to scope
 			// coverage instrumentation.
-			List<DirectoryReference> SelectedModuleDirectories = new();
+			List<DirectoryReference> SelectedModuleDirectories = [];
 
 			if (SelectModules.Length > 0)
 			{
@@ -363,7 +363,7 @@ namespace UnrealBuildTool
 					}
 					if (Module != null)
 					{
-						List<UEBuildModule> AllDependencies = new();
+						List<UEBuildModule> AllDependencies = [];
 						string? invalidReason = String.Empty;
 						bool ModuleSupported = ModuleRules.IsValidForTarget(Module.Rules, Module.Rules.Target, out invalidReason);
 						if (ModuleSupported)

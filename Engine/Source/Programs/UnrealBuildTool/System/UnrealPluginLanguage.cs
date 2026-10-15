@@ -526,7 +526,7 @@ namespace UnrealBuildTool
 
 		/** XML namespace */
 		private readonly XNamespace XMLDefaultNameSpace;
-		private readonly Dictionary<string, XNamespace> XMLNameSpaceAliases = new Dictionary<string, XNamespace>();
+		private readonly Dictionary<string, XNamespace> XMLNameSpaceAliases = [];
 		private readonly string XMLRootDefinition;
 
 		private UnrealTargetPlatform TargetPlatform;
@@ -558,10 +558,10 @@ namespace UnrealBuildTool
 			{
 				Filename = inFilename;
 
-				BoolVariables = new Dictionary<string, bool>();
-				IntVariables = new Dictionary<string, int>();
-				StringVariables = new Dictionary<string, string>();
-				ElementVariables = new Dictionary<string, XElement>();
+				BoolVariables = [];
+				IntVariables = [];
+				StringVariables = [];
+				ElementVariables = [];
 
 				if (PluginDir == null || String.IsNullOrEmpty(PluginDir))
 				{
@@ -594,7 +594,7 @@ namespace UnrealBuildTool
 
 			LastError = null;
 
-			Contexts = new Dictionary<string, UPLContext>();
+			Contexts = [];
 			GlobalContext = new UPLContext("", ("", ""), "");
 			ContextIndex = 0;
 			
@@ -964,7 +964,7 @@ namespace UnrealBuildTool
 
 		private ConfigCacheIni_UPL GetConfigCacheIni_UPL(string baseIniName)
 		{
-			ConfigCache ??= new Dictionary<string, ConfigCacheIni_UPL>();
+			ConfigCache ??= [];
 			if (!ConfigCache.TryGetValue(baseIniName, out ConfigCacheIni_UPL? config))
 			{
 				// note: use our own ConfigCacheIni since EngineConfiguration.cs only parses RequiredSections!
@@ -1672,7 +1672,7 @@ namespace UnrealBuildTool
 									}
 
 									// make sure we don't recurse forever if Tag is in Element
-									List<XElement> AddSet = new List<XElement>();
+									List<XElement> AddSet = [];
 									foreach (XElement WorkNode in CurrentElement.Descendants(Tag))
 									{
 										AddSet.Add(WorkNode);
@@ -1720,7 +1720,7 @@ namespace UnrealBuildTool
 									}
 
 									// make sure we don't recurse forever if Tag is in Node
-									List<XElement> AddSet = new List<XElement>();
+									List<XElement> AddSet = [];
 									foreach (XElement WorkNode in CurrentElement.Descendants(Tag))
 									{
 										AddSet.Add(WorkNode);
@@ -2799,8 +2799,8 @@ namespace UnrealBuildTool
 		}
 
 		// cached ini files
-		static readonly Dictionary<string, List<Command>> FileCache = new Dictionary<string, List<Command>>();
-		static readonly Dictionary<string, ConfigCacheIni_UPL> IniCache = new Dictionary<string, ConfigCacheIni_UPL>();
+		static readonly Dictionary<string, List<Command>> FileCache = [];
+		static readonly Dictionary<string, ConfigCacheIni_UPL> IniCache = [];
 
 		// static creation functions for ini files
 		public static ConfigCacheIni_UPL CreateConfigCacheIni_UPL(UnrealTargetPlatform Platform, string BaseIniName, DirectoryReference? ProjectDirectory, ILogger Logger, DirectoryReference? EngineDirectory = null)
@@ -2850,7 +2850,7 @@ namespace UnrealBuildTool
 			{
 				foreach (KeyValuePair<string, IniValues> Pair in Other)
 				{
-					Add(Pair.Key, new IniValues(Pair.Value));
+					Add(Pair.Key, [.. Pair.Value]);
 				}
 			}
 			public override string ToString()
@@ -2984,7 +2984,7 @@ namespace UnrealBuildTool
 			Value = null;
 			if (GetList(SectionName, Key, out IniValues? ValueList) && ValueList != null)
 			{
-				Value = new List<string>(ValueList);
+				Value = [.. ValueList];
 				return true;
 			}
 			return false;
@@ -3233,7 +3233,7 @@ namespace UnrealBuildTool
 				try
 				{
 					IniLines = File.ReadAllLines(Filename.FullName);
-					Commands = new List<Command>();
+					Commands = [];
 					FileCache.Add(Filename.FullName, Commands);
 				}
 				catch (Exception ex)
@@ -3384,7 +3384,7 @@ namespace UnrealBuildTool
 						IniValues? Value;
 						if (CurrentSection.TryGetValue(Key, out Value) == false)
 						{
-							Value = new IniValues();
+							Value = [];
 							CurrentSection.Add(Key, Value);
 						}
 						Value.Clear();
@@ -3396,7 +3396,7 @@ namespace UnrealBuildTool
 						IniValues? Value;
 						if (CurrentSection.TryGetValue(Key, out Value) == false)
 						{
-							Value = new IniValues();
+							Value = [];
 							CurrentSection.Add(Key, Value);
 						}
 						Value.Add(SingleValue);
@@ -3439,7 +3439,7 @@ namespace UnrealBuildTool
 				IniSection? CurrentSection;
 				if (Sections.TryGetValue(SectionName, out CurrentSection) == false)
 				{
-					CurrentSection = new IniSection();
+					CurrentSection = [];
 					Sections.Add(SectionName, CurrentSection);
 				}
 				return CurrentSection;

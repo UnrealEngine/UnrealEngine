@@ -663,7 +663,7 @@ namespace UnrealBuildTool
 						LinuxInfo.BaseLinuxPath, "lib", "clang",
 						Info.ClangVersion.Major.ToString(), "lib", ArchSubDir);
 
-					List<string> SanitizerNames = new();
+					List<string> SanitizerNames = [];
 					if (Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer))
 					{
 						SanitizerNames.Add("asan");

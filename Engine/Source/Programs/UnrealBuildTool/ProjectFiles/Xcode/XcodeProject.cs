@@ -86,11 +86,11 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public bool bEnableRTTI = false;
 
 		// union of settings for all modules
-		public HashSet<string> AllDefines = new() { "__INTELLISENSE__", "MONOLITHIC_BUILD=1" };
-		public HashSet<DirectoryReference> SystemIncludePaths = new();
-		public HashSet<DirectoryReference> UserIncludePaths = new();
+		public HashSet<string> AllDefines = ["__INTELLISENSE__", "MONOLITHIC_BUILD=1"];
+		public HashSet<DirectoryReference> SystemIncludePaths = [];
+		public HashSet<DirectoryReference> UserIncludePaths = [];
 
-		public List<XcodeSourceFile> Files = new();
+		public List<XcodeSourceFile> Files = [];
 		public UEBuildModuleCPP Module;
 
 		public FileReference ResponseFile;
@@ -219,10 +219,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 	class Metadata
 	{
-		public Dictionary<MetadataPlatform, MetadataItem> PlistFiles = new();
-		public Dictionary<MetadataPlatform, MetadataItem> EntitlementsFiles = new();
-		public Dictionary<MetadataPlatform, MetadataItem> ShippingEntitlementsFiles = new();
-		public Dictionary<MetadataPlatform, MetadataItem> ProjectPrivacyInfoFiles = new();
+		public Dictionary<MetadataPlatform, MetadataItem> PlistFiles = [];
+		public Dictionary<MetadataPlatform, MetadataItem> EntitlementsFiles = [];
+		public Dictionary<MetadataPlatform, MetadataItem> ShippingEntitlementsFiles = [];
+		public Dictionary<MetadataPlatform, MetadataItem> ProjectPrivacyInfoFiles = [];
 
 		public Metadata(DirectoryReference ProductDirectory, DirectoryReference XcodeProject, ConfigHierarchy Ini, bool bSupportsMac, bool bSupportsIOSOrTVOS)
 		{
@@ -340,11 +340,11 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 		public Metadata? Metadata;
 
-		public List<UnrealBuildConfig> AllConfigs = new();
+		public List<UnrealBuildConfig> AllConfigs = [];
 
-		public Dictionary<UnrealTargetPlatform, List<UnrealBatchedFiles>> BatchedFiles = new();
+		public Dictionary<UnrealTargetPlatform, List<UnrealBatchedFiles>> BatchedFiles = [];
 
-		public List<string> ExtraPreBuildScriptLines = new();
+		public List<string> ExtraPreBuildScriptLines = [];
 
 		public FileReference? UProjectFileLocation = null;
 		public DirectoryReference XcodeProjectFileLocation;
@@ -655,7 +655,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			// one batched files per module per platform
 			if (!BatchedFiles.ContainsKey(Module.Rules.Target.Platform))
 			{
-				BatchedFiles[Module.Rules.Target.Platform] = new();
+				BatchedFiles[Module.Rules.Target.Platform] = [];
 			}
 			UnrealBatchedFiles FileBatch = new UnrealBatchedFiles(this, BatchedFiles[Module.Rules.Target.Platform].Count + 1, Module);
 			BatchedFiles[Module.Rules.Target.Platform].Add(FileBatch);
@@ -683,7 +683,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 		private List<UnrealBuildConfig> GetSupportedBuildConfigs(List<UnrealTargetPlatform> Platforms, List<UnrealTargetConfiguration> Configurations)
 		{
-			List<UnrealBuildConfig> BuildConfigs = new List<UnrealBuildConfig>();
+			List<UnrealBuildConfig> BuildConfigs = [];
 
 			//string ProjectName = ProjectFilePath.GetFileNameWithoutExtension();
 
@@ -790,7 +790,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 	abstract class XcodeProjectNode
 	{
 		// keeps a list of other node this node references, which is used when writing out the whole xcode project file
-		public List<XcodeProjectNode> References = new();
+		public List<XcodeProjectNode> References = [];
 
 		// optional Xcconfig file 
 		public XcconfigFile? Xcconfig = null;
@@ -814,7 +814,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			Nodes.AddLast(Node);
 
 			// pull off the front of the "deque" amd add its references to the back, gather
-			List<XcodeProjectNode> Return = new();
+			List<XcodeProjectNode> Return = [];
 			while (Nodes.Count > 0)
 			{
 				XcodeProjectNode Head = Nodes.First();
@@ -850,7 +850,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		/// <param name="WrittenNodes"></param>
 		public static void WriteNodeAndReferences(StringBuilder Content, XcodeProjectNode Node, ILogger Logger, HashSet<XcodeProjectNode>? WrittenNodes = null)
 		{
-			WrittenNodes ??= new();
+			WrittenNodes ??= [];
 
 			// write the node into the xcode project file
 			Node.Write(Content);
@@ -910,8 +910,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public string Name;
 		public string IsAType;
 		public string Guid = XcodeProjectFileGenerator.MakeXcodeGuid();
-		protected List<XcodeSourceFile> FileItems = new();
-		protected List<string> MiscItems = new();
+		protected List<XcodeSourceFile> FileItems = [];
+		protected List<string> MiscItems = [];
 
 		public XcodeBuildPhase(string Name, string IsAType)
 		{
@@ -1141,7 +1141,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public string TargetName;
 		private readonly UnrealData UnrealData;
 
-		public List<XcodeBuildConfig> BuildConfigs = new();
+		public List<XcodeBuildConfig> BuildConfigs = [];
 
 		public bool bSupportsMac => Supports(UnrealTargetPlatform.Mac);
 		public bool bSupportsIOS => Supports(UnrealTargetPlatform.IOS);
@@ -1228,10 +1228,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public XcodeBuildConfigList? BuildConfigList;
 
 		// dependencies for this target
-		public List<XcodeDependency> Dependencies = new List<XcodeDependency>();
+		public List<XcodeDependency> Dependencies = [];
 
 		// build phases for this target (source, resource copying, etc)
-		public List<XcodeBuildPhase> BuildPhases = new List<XcodeBuildPhase>();
+		public List<XcodeBuildPhase> BuildPhases = [];
 
 		private readonly FileReference? GameProject;
 
@@ -1406,7 +1406,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		// For frameworks whose directory depends on the build configuration, the embed path holds that directory as
 		// $(UE_EMBED_FRAMEWORK_DIR_<Name>), and this holds the variable's value per config.
 		// Written by ProcessFrameworks, read by WriteXcconfigFile.
-		private readonly Dictionary<string, IReadOnlyDictionary<UnrealTargetConfiguration, DirectoryReference>> PerConfigFrameworkDirs = new();
+		private readonly Dictionary<string, IReadOnlyDictionary<UnrealTargetConfiguration, DirectoryReference>> PerConfigFrameworkDirs = [];
 
 		public XcodeRunTarget(XcodeProject Project, string TargetName, TargetType TargetType, UnrealTargetPlatform Platform, XcodeBuildTarget? BuildTarget, XcodeProjectFile ProjectFile, ILogger Logger)
 			: base(Project.UnrealData.IsAppBundle(Platform) ? XcodeTarget.Type.Run_App : XcodeTarget.Type.Run_Tool, Project.UnrealData,
@@ -1549,13 +1549,11 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		/// <param name="ProjectFile"></param>
 		protected void ProcessScripts(XcodeProject Project, XcodeProjectFile ProjectFile)
 		{
-			List<string> CopyScript = new();
-
 			// UBT no longer copies the executable into the .app directory in PostBuild, so we do it here
 			// EXECUTABLE_NAME is Foo, EXECUTABLE_PATH is Foo.app/Foo
 			// NOTE: We read from hardcoded location where UBT writes to, but we write to CONFIGURATION_BUILD_DIR because
 			// when Archiving, the .app is somewhere else
-			CopyScript.AddRange(
+			List<string> CopyScript =
 			[
 				"set -eo pipefail",
 
@@ -1566,7 +1564,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				"echo Copying executable and any standalone dylibs into ${DEST_EXE_DIR} but do not overwrite unless src is newer",
 				"mkdir -p \\\"${DEST_EXE_DIR}\\\"",
 				"rsync -au \\\"${SRC_EXE}\\\" \\\"${DEST_EXE}\\\"",
-			]);
+			];
 
 			IEnumerable<ModuleRules.RuntimeDependency>? Dylibs;
 			Tuple<ProjectFile, UnrealTargetPlatform> DylibKey = Tuple.Create((ProjectFile)ProjectFile, Platform);
@@ -1707,7 +1705,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 			// always generate a dsym file when we archive, and by having Xcode do it, it will be put into the archive properly
 			// (note bInstallOnly which will make this onle run when archiving)
-			List<string> DsymScript = new();
+			List<string> DsymScript = [];
 
 			bool bUsePremadeDSYMInXcArchive;
 			// get ini file for the platform
@@ -1761,8 +1759,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		}
 		private void ProcessAssets(XcodeResourcesBuildPhase ResourcesBuildPhase)
 		{
-			List<string> StoryboardPaths = new List<string>()
-			{
+			List<string> StoryboardPaths =
+			[
 				"$(Project)/Build/$(Platform)/Resources/Interface/LaunchScreen.storyboardc",
 				"$(Project)/Build/$(Platform)/Resources/Interface/LaunchScreen.storyboard",
 				"$(Project)/Build/Apple/Resources/Interface/LaunchScreen.storyboardc",
@@ -1773,7 +1771,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				"$(Engine)/Build/Apple/Resources/Interface/LaunchScreen.storyboard",
 				"$(Project)/Build/IOS/Resources/Interface/LaunchScreen.storyboard",
 				"$(Engine)/Build/IOS/Resources/Interface/LaunchScreen.storyboardc",
-			};
+			];
 
 			// look for Assets (in normal place, or an alternate for Programs)
 			string? StoryboardPath;
@@ -1798,11 +1796,11 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 			if (Platform == UnrealTargetPlatform.IOS || Platform == UnrealTargetPlatform.TVOS)
 			{
-				List<string> LaunchImagePaths = new List<string>()
-				{
+				List<string> LaunchImagePaths =
+				[
 					"$(Project)/Build/$(Platform)/Resources/Graphics/LaunchScreenIOS.png",
 					"$(Engine)/Build/$(Platform)/Resources/Graphics/LaunchScreenIOS.png",
-				};
+				];
 
 				string? LaunchImagePath = UnrealData.FindFile(LaunchImagePaths, UnrealTargetPlatform.IOS, false);
 				if (LaunchImagePath != null)
@@ -1859,10 +1857,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 			if (ExtraFolderToCopyToApp != null)
 			{
-				List<string> ResourcesToBundlePaths = new List<string>()
-				{
-					ExtraFolderToCopyToApp,
-				};
+				List<string> ResourcesToBundlePaths = [ExtraFolderToCopyToApp];
 
 				string? ResourcesToBundlePath = UnrealData.FindFile(ResourcesToBundlePaths, Platform, false);
 				if (ResourcesToBundlePath != null)
@@ -1963,7 +1958,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 						{
 							// a configuration the framework leaves out gets the directory the framework was harvested from, so that
 							// every configuration has a real directory instead of an empty build setting
-							Dictionary<UnrealTargetConfiguration, DirectoryReference> EmbedDirs = new();
+							Dictionary<UnrealTargetConfiguration, DirectoryReference> EmbedDirs = [];
 							foreach (UnrealBuildConfig BuildConfig in UnrealData.AllConfigs)
 							{
 								EmbedDirs[BuildConfig.BuildConfig] = Framework.ConfigurationDirectories.TryGetValue(BuildConfig.BuildConfig, out DirectoryReference? DeclaredDir)
@@ -2131,7 +2126,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			string? MarketingVersion = null;
 			string? BundleIdentifier;
 			string? ApplicationDisplayName = null;
-			List<string> ExtraConfigLines = new();
+			List<string> ExtraConfigLines = [];
 
 			// get signing settings
 			PlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseAutomaticCodeSigning", out bAutomaticSigning);
@@ -2533,7 +2528,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					if (!Project.FileCollection.AllFiles.Contains(XSourceFile))
 					{
 						Project.FileCollection.AllFiles.Add(XSourceFile);
-						Project.FileCollection.BuildableFilesToResponseFile[XSourceFile] = new();
+						Project.FileCollection.BuildableFilesToResponseFile[XSourceFile] = [];
 					}
 				}
 				
@@ -2681,7 +2676,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			string? MarketingVersion = null;
 			string? BundleIdentifier;
 			string? ApplicationDisplayName = null;
-			List<string> ExtraConfigLines = new();
+			List<string> ExtraConfigLines = [];
 
 			// get signing settings
 			PlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseAutomaticCodeSigning", out bAutomaticSigning);
@@ -3100,8 +3095,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public string Guid = XcodeProjectFileGenerator.MakeXcodeGuid();
 		private readonly string ProvisioningStyle;
 
-		public List<XcodeRunTarget> RunTargets = new();
-		public List<XcodeAppExtRunTarget> AppExtRunTargets = new();
+		public List<XcodeRunTarget> RunTargets = [];
+		public List<XcodeAppExtRunTarget> AppExtRunTargets = [];
 
 		public XcodeBuildConfigList ProjectBuildConfigs;
 
@@ -3123,7 +3118,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			if (!bIsStubEditor)
 			{
 				// create one run target for each platform if our platform is null (ie XcodeProjectGenerator.PerPlatformMode is RunTargetPerPlatform)
-				List<UnrealTargetPlatform> TargetPlatforms = Platform == null ? XcodeProjectFileGenerator.XcodePlatforms : new() { Platform.Value };
+				List<UnrealTargetPlatform> TargetPlatforms = Platform == null ? XcodeProjectFileGenerator.XcodePlatforms : [Platform.Value];
 				foreach (UnrealTargetPlatform TargetPlatform in TargetPlatforms)
 				{
 					XcodeRunTarget RunTarget = new XcodeRunTarget(this, UnrealData.ProductName, UnrealData.AllConfigs[0].ProjectTarget!.TargetRules!.Type, TargetPlatform, BuildTarget, ProjectFile, Logger);
@@ -3240,7 +3235,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		/// <summary>
 		///  The PBXPRoject node, root of everything
 		/// </summary>
-		public Dictionary<XcodeProject, UnrealTargetPlatform?> RootProjects = new();
+		public Dictionary<XcodeProject, UnrealTargetPlatform?> RootProjects = [];
 
 		private XcodeProjectLegacy.XcodeProjectFile? LegacyProjectFile = null;
 		private bool bHasCheckedForLegacy = false;
@@ -3319,10 +3314,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			IReadOnlyList<string>? ExcludedDirs;
 			if (!PlatformIni.TryGetValues("/Script/MacTargetPlatform.XcodeProjectSettings", "XCProjectExcludedDirs", out ExcludedDirs))
 			{
-				ExcludedDirs = new List<string>();
+				ExcludedDirs = [];
 			}
 
-			Dictionary<DirectoryReference, int> BuildFileMap = new();
+			Dictionary<DirectoryReference, int> BuildFileMap = [];
 			foreach (XcodeSourceFile SourceFile in SourceFiles.OfType<XcodeSourceFile>())
 			{
 				if (!ExcludedDirs.Any(dir => SourceFile.Reference.IsUnderDirectory(DirectoryReference.Combine(SharedFileCollection.RootDirectory, dir))))

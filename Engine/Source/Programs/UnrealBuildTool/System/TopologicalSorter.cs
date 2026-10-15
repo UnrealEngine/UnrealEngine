@@ -57,7 +57,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// List of all graph nodes (each user-provided node T is wrapped in an internal GraphNode).
 		/// </summary>
-		private readonly List<GraphNode> Nodes = new List<GraphNode>();
+		private readonly List<GraphNode> Nodes = [];
 
 		/// <summary>
 		/// When traversing the graph, it represents all the nodes visited in the current sequence.
@@ -70,7 +70,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The resulting sequence of nodes (T, provided by the user) in the topological order.
 		/// </summary>
-		private readonly List<T> Result = new List<T>();
+		private readonly List<T> Result = [];
 
 		/// <summary>
 		/// Initialize the sorter object and create the internal graph representation.
@@ -166,7 +166,7 @@ namespace UnrealBuildTool
 		/// <param name="Edges">List of tuples representing connections between nodes</param>
 		private void CreateGraph(List<Tuple<T, T>> Edges)
 		{
-			HashSet<T> AllNodes = new HashSet<T>();
+			HashSet<T> AllNodes = [];
 
 			// Create a collection of all nodes based on the ones used in Edges.
 			foreach (Tuple<T, T> Edge in Edges)
@@ -175,7 +175,7 @@ namespace UnrealBuildTool
 				AllNodes.Add(Edge.Item2);
 			}
 
-			Dictionary<T, GraphNode> NodeToGraphNode = new Dictionary<T, GraphNode>();
+			Dictionary<T, GraphNode> NodeToGraphNode = [];
 
 			// Create graph node objects.
 			foreach (T Node in AllNodes)
@@ -304,7 +304,7 @@ namespace UnrealBuildTool
 			/// <summary>
 			/// List of graph nodes we can visit starting from this one.
 			/// </summary>
-			public List<GraphNode> Links = new List<GraphNode>();
+			public List<GraphNode> Links = [];
 
 			/// <summary>
 			/// Traversal state (in-progress, done).

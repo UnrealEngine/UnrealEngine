@@ -11,7 +11,7 @@ namespace UnrealBuildTool
 	class IOSToolChain : AppleToolChain
 	{
 		// TODO: Should this really be static? If yes, does it need to be thread-safe?
-		private static readonly List<FileItem> BundleDependencies = new List<FileItem>();
+		private static readonly List<FileItem> BundleDependencies = [];
 
 		protected IOSProjectSettings ProjectSettings;
 
@@ -364,7 +364,7 @@ namespace UnrealBuildTool
 			LinkAction.WorkingDirectory = GetMacDevSrcRoot();
 
 			// build this up over the rest of the function
-			List<string> LinkArguments = new();
+			List<string> LinkArguments = [];
 			if (LinkEnvironment.bIsBuildingLibrary)
 			{
 				GetArchiveArguments_Global(LinkEnvironment, LinkArguments);
@@ -918,7 +918,7 @@ namespace UnrealBuildTool
 
 		public override ICollection<FileItem> PostBuild(ReadOnlyTargetRules Target, FileItem Executable, LinkEnvironment BinaryLinkEnvironment, IActionGraphBuilder Graph)
 		{
-			List<FileItem> OutputFiles = new List<FileItem>(base.PostBuild(Target, Executable, BinaryLinkEnvironment, Graph));
+			List<FileItem> OutputFiles = [.. base.PostBuild(Target, Executable, BinaryLinkEnvironment, Graph)];
 
 			if (BinaryLinkEnvironment.bIsBuildingLibrary)
 			{

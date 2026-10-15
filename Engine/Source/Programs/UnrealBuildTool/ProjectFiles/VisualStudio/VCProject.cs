@@ -223,8 +223,8 @@ namespace UnrealBuildTool
 				return false;
 			}
 
-			List<UnrealTargetConfiguration> SupportedConfigurations = new List<UnrealTargetConfiguration>();
-			List<UnrealTargetPlatform> SupportedPlatforms = new List<UnrealTargetPlatform>();
+			List<UnrealTargetConfiguration> SupportedConfigurations = [];
+			List<UnrealTargetPlatform> SupportedPlatforms = [];
 			if (ProjectTarget.TargetRules != null)
 			{
 				SupportedPlatforms.AddRange(ProjectTarget.SupportedPlatforms);
@@ -288,8 +288,8 @@ namespace UnrealBuildTool
 		readonly bool bUsePrecompiled;
 		readonly bool bMakeProjectPerTarget;
 		readonly string? BuildToolOverride;
-		readonly Dictionary<DirectoryReference, string> ModuleDirToForceIncludePaths = new Dictionary<DirectoryReference, string>();
-		readonly Dictionary<DirectoryReference, string> ModuleDirToPchHeaderFile = new Dictionary<DirectoryReference, string>();
+		readonly Dictionary<DirectoryReference, string> ModuleDirToForceIncludePaths = [];
+		readonly Dictionary<DirectoryReference, string> ModuleDirToPchHeaderFile = [];
 		readonly VCProjectFileSettings Settings;
 
 		/// This is the platform name that Visual Studio is always guaranteed to support.  We'll use this as
@@ -361,7 +361,7 @@ namespace UnrealBuildTool
 
 				// Now, we want to find a target in this project that maps to the current solution config combination.  Only up to one target should
 				// and every solution config combination should map to at least one target in one project (otherwise we shouldn't have added it!).
-				List<Project> MatchingProjectTargets = new List<Project>();
+				List<Project> MatchingProjectTargets = [];
 				foreach (Project ProjectTarget in ProjectTargets)
 				{
 					if (VCProjectFile.IsValidProjectPlatformAndConfiguration(ProjectTarget, ProjectParams.ProjectPlatform, ProjectParams.ProjectConfiguration))
@@ -473,8 +473,7 @@ namespace UnrealBuildTool
 						List<UnrealTargetPlatform>? SupportedPlatforms = null;
 						if (MatchingProjectTarget.TargetRules != null)
 						{
-							SupportedPlatforms = new List<UnrealTargetPlatform>();
-							SupportedPlatforms.AddRange(MatchingProjectTarget.SupportedPlatforms);
+							SupportedPlatforms = [.. MatchingProjectTarget.SupportedPlatforms];
 						}
 						if (SupportedPlatforms == null || SupportedPlatforms.Contains(ProjectParams.ProjectPlatform))
 						{
@@ -530,7 +529,7 @@ namespace UnrealBuildTool
 			{
 				foreach (DirectoryItem ModuleDirectory in Module.ModuleDirectories)
 				{
-					List<string> ForceIncludePaths = new List<string>(CompileEnvironment.ForceIncludeFiles.Select(x => InsertPathVariables(x.Location)));
+					List<string> ForceIncludePaths = [.. CompileEnvironment.ForceIncludeFiles.Select(x => InsertPathVariables(x.Location))];
 					if (CompileEnvironment.PrecompiledHeaderIncludeFilename != null)
 					{
 						string PchHeaderFile = InsertPathVariables(CompileEnvironment.PrecompiledHeaderIncludeFilename);
@@ -672,12 +671,12 @@ namespace UnrealBuildTool
 			//no need to do this more than once
 			if (ProjectConfigAndTargetCombinations == null)
 			{
-				HashSet<string> ProjectConfigAndTargets = new();
+				HashSet<string> ProjectConfigAndTargets = [];
 				// Build up a list of platforms and configurations this project will support.  In this list, Unknown simply
 				// means that we should use the default "stub" project platform and configuration name.
 
 				// If this is a "stub" project, then only add a single configuration to the project
-				ProjectConfigAndTargetCombinations = new List<ProjectConfigAndTargetCombination>();
+				ProjectConfigAndTargetCombinations = [];
 				if (IsStubProject)
 				{
 					ProjectConfigAndTargetCombination StubCombination = new ProjectConfigAndTargetCombination(UnrealTargetPlatform.Parse(StubProjectPlatformName), UnrealTargetConfiguration.Unknown, StubProjectPlatformName, StubProjectConfigurationName, null, null);
@@ -788,11 +787,11 @@ namespace UnrealBuildTool
 				// Create a list of platforms for the "invalid" configuration. We always require at least one of these.
 				if (ProjectConfigAndTargetCombinations.Count == 0)
 				{
-					InvalidConfigPlatformNames = new HashSet<string> { DefaultPlatformName };
+					InvalidConfigPlatformNames = [DefaultPlatformName];
 				}
 				else
 				{
-					InvalidConfigPlatformNames = new HashSet<string>(ProjectConfigAndTargetCombinations.Select(x => x.ProjectPlatformName));
+					InvalidConfigPlatformNames = [.. ProjectConfigAndTargetCombinations.Select(x => x.ProjectPlatformName)];
 				}
 			}
 		}
@@ -805,8 +804,8 @@ namespace UnrealBuildTool
 		{
 			//string ProjectName = ProjectFilePath.GetFileNameWithoutExtension();
 
-			List<UnrealTargetPlatform> ProjectPlatforms = new List<UnrealTargetPlatform>();
-			List<Tuple<ProjectFile, string>> ProjectFiles = new List<Tuple<ProjectFile, string>>();
+			List<UnrealTargetPlatform> ProjectPlatforms = [];
+			List<Tuple<ProjectFile, string>> ProjectFiles = [];
 
 			BuildProjectConfigAndTargetCombinations(InPlatforms, InConfigurations, PlatformProjectGenerators);
 
@@ -965,11 +964,11 @@ namespace UnrealBuildTool
 			VCProjectFileContent.AppendLine("  <ItemGroup Label=\"ProjectConfigurations\">");
 
 			// Make a list of the platforms and configs as project-format names
-			List<UnrealTargetPlatform> ProjectPlatforms = new List<UnrealTargetPlatform>();
-			List<Tuple<string, UnrealTargetPlatform>> ProjectPlatformNameAndPlatforms = new List<Tuple<string, UnrealTargetPlatform>>();    // ProjectPlatformName, Platform
-			List<Tuple<string, UnrealTargetConfiguration>> ProjectConfigurationNameAndConfigurations = new List<Tuple<string, UnrealTargetConfiguration>>();    // ProjectConfigurationName, Configuration
-			List<ProjectConfigAndTargetCombination> ValidProjectConfigAndTargetCombinations = new List<ProjectConfigAndTargetCombination>();
-			Dictionary<string, HashSet<UnrealTargetPlatform>> ProjectPlatformNameToPlatform = new Dictionary<string, HashSet<UnrealTargetPlatform>>();
+			List<UnrealTargetPlatform> ProjectPlatforms = [];
+			List<Tuple<string, UnrealTargetPlatform>> ProjectPlatformNameAndPlatforms = [];    // ProjectPlatformName, Platform
+			List<Tuple<string, UnrealTargetConfiguration>> ProjectConfigurationNameAndConfigurations = [];    // ProjectConfigurationName, Configuration
+			List<ProjectConfigAndTargetCombination> ValidProjectConfigAndTargetCombinations = [];
+			Dictionary<string, HashSet<UnrealTargetPlatform>> ProjectPlatformNameToPlatform = [];
 			foreach (ProjectConfigAndTargetCombination Combination in ProjectConfigAndTargetCombinations!)
 			{
 				if (Combination.Platform == null)
@@ -1001,7 +1000,7 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					ProjectPlatformNameToPlatform.Add(Combination.ProjectPlatformName, new HashSet<UnrealTargetPlatform>() { Combination.Platform.Value });
+					ProjectPlatformNameToPlatform.Add(Combination.ProjectPlatformName, [Combination.Platform.Value]);
 				}
 			}
 
@@ -1086,7 +1085,7 @@ namespace UnrealBuildTool
 			}
 
 			// Write each project configuration PreDefaultProps section
-			HashSet<UnrealTargetPlatform> CommonPlatformsWritten = new HashSet<UnrealTargetPlatform>();
+			HashSet<UnrealTargetPlatform> CommonPlatformsWritten = [];
 			foreach (ProjectConfigAndTargetCombination Combination in ValidProjectConfigAndTargetCombinations)
 			{
 				if (Combination.Platform != null)
@@ -1188,7 +1187,7 @@ namespace UnrealBuildTool
 			VCProjectFileContent.AppendLine("  <PropertyGroup Label=\"UserMacros\" />");
 
 			// Merge as many include paths as possible into the shared list
-			HashSet<DirectoryReference> SharedIncludeSearchPathsSet = new HashSet<DirectoryReference>();
+			HashSet<DirectoryReference> SharedIncludeSearchPathsSet = [];
 
 			// Build up the new include search path string
 			StringBuilder SharedIncludeSearchPaths = new StringBuilder();
@@ -1241,7 +1240,7 @@ namespace UnrealBuildTool
 			}
 
 			// Gather source folder and file info
-			ConcurrentBag<AliasedFile> LocalAliasedFiles = new(AliasedFiles);
+			ConcurrentBag<AliasedFile> LocalAliasedFiles = [.. AliasedFiles];
 			ConcurrentDictionary<DirectoryReference, string?> DirectoryToPchFile = new();
 			ConcurrentDictionary<DirectoryReference, string> DirectoryToForceIncludePaths = new();
 			ConcurrentDictionary<DirectoryReference, string> DirectoryToIncludeSearchPaths = new();
@@ -1425,7 +1424,7 @@ namespace UnrealBuildTool
 			}
 
 			// Write platform properties
-			HashSet<UnrealTargetPlatform?> WrittenPlatforms = new();
+			HashSet<UnrealTargetPlatform?> WrittenPlatforms = [];
 			foreach (ProjectConfigAndTargetCombination Combination in ProjectConfigAndTargetCombinations)
 			{
 				if (WrittenPlatforms.Add(Combination.Platform))
@@ -1518,7 +1517,7 @@ namespace UnrealBuildTool
 						// Find the common property values
 						Dictionary<string, string> ValueToCommonPropertyDict = new(StringComparer.Ordinal);
 						{
-							Dictionary<string, int> ValueAndCount = new();
+							Dictionary<string, int> ValueAndCount = [];
 							foreach (string PropertyValue in UpdatedValues.Keys)
 							{
 								if (!String.IsNullOrEmpty(PropertyValue))
@@ -1584,7 +1583,7 @@ namespace UnrealBuildTool
 					// AdditionalOptions
 					{
 						int ValueIndex = 0;
-						Dictionary<string, string> UpdatedValues = new();
+						Dictionary<string, string> UpdatedValues = [];
 						List<KeyValuePair<DirectoryReference, string?>> KVPList = [.. DirectoryToPchFile];
 						KVPList.SortBy(kvp => kvp.Key);
 
@@ -1629,7 +1628,7 @@ namespace UnrealBuildTool
 				VCProjectFileContent.AppendLine("  <ItemGroup>");
 
 				// Add all file directories to the filters file as solution filters
-				HashSet<string> FilterDirectories = new HashSet<string>();
+				HashSet<string> FilterDirectories = [];
 
 				AliasedFile[] LocalAliasedFilesArray = [.. LocalAliasedFiles];
 				Array.Sort(LocalAliasedFilesArray);
@@ -2061,7 +2060,7 @@ namespace UnrealBuildTool
 			if (!FilterDirectories.Contains(PathRemaining))
 			{
 				// Make sure all subdirectories leading up to this directory each have their own filter, too!
-				List<string> AllDirectoriesInPath = new List<string>();
+				List<string> AllDirectoriesInPath = [];
 				string PathSoFar = "";
 				for (; ; )
 				{
@@ -2241,7 +2240,7 @@ namespace UnrealBuildTool
 					BuildArguments.AppendFormat(" -Project={0}", UProjectPath);
 				}
 
-				List<string> ExtraTargets = new List<string>();
+				List<string> ExtraTargets = [];
 				if (!bUsePrecompiled && bAllowExtraTargets)
 				{
 					if (TargetRulesObject.Type == TargetType.Editor && bEditorDependsOnShaderCompileWorker && !Unreal.IsEngineInstalled())

@@ -54,8 +54,8 @@ namespace UnrealBuildTool
 
 			public FileCollection()
 			{
-				Files = new List<FileItem>();
-				VirtualFiles = new List<FileItem>();
+				Files = [];
+				VirtualFiles = [];
 				TotalLength = 0;
 				VirtualLength = 0;
 			}
@@ -99,7 +99,7 @@ namespace UnrealBuildTool
 			/// <param name="InSplitLength">The accumulated length at which to automatically split a unity file, or -1 to disable automatic splitting.</param>
 			public UnityFileBuilder(int InSplitLength)
 			{
-				UnityFiles = new List<FileCollection>();
+				UnityFiles = [];
 				CurrentCollection = new FileCollection();
 				SplitLength = InSplitLength;
 			}
@@ -203,7 +203,7 @@ namespace UnrealBuildTool
 			out List<FileItem> AdaptiveFiles,
 			int NumIncludedBytesPerUnitySource)
 		{
-			List<FileItem> NewSourceFiles = new List<FileItem>();
+			List<FileItem> NewSourceFiles = [];
 
 			// Figure out size of all input files combined. We use this to determine whether to use larger unity threshold or not.
 			long TotalBytesInSourceFiles = SourceFiles.Sum(F => FileLength(F));
@@ -356,8 +356,8 @@ namespace UnrealBuildTool
 			out List<FileItem> NormalFiles,
 			out List<FileItem> AdaptiveFiles)
 		{
-			NormalFiles = new List<FileItem>();
-			AdaptiveFiles = new List<FileItem>();
+			NormalFiles = [];
+			AdaptiveFiles = [];
 
 			if (!Target.bUseAdaptiveUnityBuild || Target.bStressTestUnity)
 			{
@@ -365,13 +365,13 @@ namespace UnrealBuildTool
 				return;
 			}
 
-			HashSet<FileItem> HeaderFilesInWorkingSet = new HashSet<FileItem>(HeaderFiles.Where(WorkingSet.Contains));
+			HashSet<FileItem> HeaderFilesInWorkingSet = [.. HeaderFiles.Where(WorkingSet.Contains)];
 
 			// Figure out which uniquely-named header files are in the working set.
 			// Unique names are important to avoid ambiguity about which header a source file includes.
-			Dictionary<string, FileItem> NameToHeaderFileInWorkingSet = new Dictionary<string, FileItem>();
-			List<string> DuplicateHeaderNames = new List<string>();
-			HashSet<string> HeaderNames = new HashSet<string>();
+			Dictionary<string, FileItem> NameToHeaderFileInWorkingSet = [];
+			List<string> DuplicateHeaderNames = [];
+			HashSet<string> HeaderNames = [];
 			foreach (FileItem HeaderFile in HeaderFiles)
 			{
 				string HeaderFileName = HeaderFile.Location.GetFileName();
@@ -389,7 +389,7 @@ namespace UnrealBuildTool
 				NameToHeaderFileInWorkingSet.Remove(Name);
 			}
 
-			HashSet<FileItem> UnhandledHeaderFilesInWorkingSet = new(HeaderFilesInWorkingSet);
+			HashSet<FileItem> UnhandledHeaderFilesInWorkingSet = [.. HeaderFilesInWorkingSet];
 
 			// Add source files to the adaptive set if they or their first included header are in the working set.
 			foreach (FileItem CPPFile in CPPFiles)
@@ -445,7 +445,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			HashSet<FileItem> CandidateAdaptiveFiles = new HashSet<FileItem>();
+			HashSet<FileItem> CandidateAdaptiveFiles = [];
 			CandidateAdaptiveFiles.UnionWith(CPPFiles);
 			CandidateAdaptiveFiles.UnionWith(HeaderFiles);
 			CandidateAdaptiveFiles.ExceptWith(AdaptiveFiles);

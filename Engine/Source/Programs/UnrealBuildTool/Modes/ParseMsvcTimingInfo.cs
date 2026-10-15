@@ -30,9 +30,9 @@ namespace UnrealBuildTool
 			}
 
 			// Break the input file into the various sections for processing.
-			List<string> Includes = new List<string>();
-			List<string> Classes = new List<string>();
-			List<string> Functions = new List<string>();
+			List<string> Includes = [];
+			List<string> Classes = [];
+			List<string> Functions = [];
 			TimingDataType CurrentType = TimingDataType.None;
 			foreach (string Line in AllLines)
 			{
@@ -135,7 +135,7 @@ namespace UnrealBuildTool
 
 		private static List<TimingData> ParseTimingDataFromLines(TimingDataType TimingType, IEnumerable<string> Lines)
 		{
-			List<TimingData> ParsedTimingData = new List<TimingData>();
+			List<TimingData> ParsedTimingData = [];
 			int LastDepth = 0;
 			TimingData? LastTimingData = null;
 			foreach (string Line in Lines)
@@ -290,7 +290,7 @@ namespace UnrealBuildTool
 				LineIdx++;
 			}
 
-			Dictionary<string, float> ClassNameToTime = new Dictionary<string, float>();
+			Dictionary<string, float> ClassNameToTime = [];
 			for (; LineIdx < Lines.Length; LineIdx++)
 			{
 				Match Match = Regex.Match(Lines[LineIdx], "^\t\t\t*([^\t]+):\\s*([0-9\\.]+)s$");

@@ -38,7 +38,7 @@ namespace UnrealBuildTool
 		[CommandLine("-Rider", Value = nameof(ProjectFileFormat.Rider))]
 		[CommandLine("-AndroidStudio", Value = nameof(ProjectFileFormat.AndroidStudio))]
 		[CommandLine("-VProject", Value = nameof(ProjectFileFormat.VProject))]
-		HashSet<ProjectFileFormat> ProjectFileFormats = new HashSet<ProjectFileFormat>();
+		HashSet<ProjectFileFormat> ProjectFileFormats = [];
 
 		/// <summary>
 		/// Disable native project file generators for platforms. Platforms with native project file generators typically require IDE extensions to be installed.
@@ -147,7 +147,7 @@ namespace UnrealBuildTool
 			}
 
 			// print out any errors to the log
-			List<string> BadPlatformNames = new List<string>();
+			List<string> BadPlatformNames = [];
 			Logger.LogDebug("\n---   SDK INFO START   ---");
 			foreach (string PlatformName in UnrealTargetPlatform.GetValidPlatformNames())
 			{
@@ -180,7 +180,7 @@ namespace UnrealBuildTool
 			CSharpProjectCache CSharpProjCache = new(Logger);
 
 			// Create each project generator and run it
-			Dictionary<ProjectFileFormat, ProjectFileGenerator> Generators = new();
+			Dictionary<ProjectFileFormat, ProjectFileGenerator> Generators = [];
 			foreach (ProjectFileFormat ProjectFileFormat in ProjectFileFormats.Distinct())
 			{
 				ProjectFileGenerator Generator;

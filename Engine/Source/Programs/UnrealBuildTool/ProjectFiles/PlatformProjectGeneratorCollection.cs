@@ -11,7 +11,7 @@ namespace UnrealBuildTool
 	/// </summary>
 	class PlatformProjectGeneratorCollection
 	{
-		readonly Dictionary<UnrealTargetPlatform, PlatformProjectGenerator> ProjectGeneratorDictionary = new Dictionary<UnrealTargetPlatform, PlatformProjectGenerator>();
+		readonly Dictionary<UnrealTargetPlatform, PlatformProjectGenerator> ProjectGeneratorDictionary = [];
 
 		/// <summary>
 		/// Returns the list of platforms that have been registered in this collection

@@ -73,13 +73,13 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// List of key names in the order they were first added (preserves INI file order)
 		/// </summary>
-		readonly List<string> KeyOrder = new List<string>();
+		readonly List<string> KeyOrder = [];
 
 		/// <summary>
 		/// List of (key, value) pairs in the exact order they were added from INI file
 		/// Preserves interleaved order of array elements with different keys (e.g., +Steps= and +Steps[Variant]=)
 		/// </summary>
-		readonly List<(string Key, string Value)> ArrayElementOrder = new List<(string, string)>();
+		readonly List<(string Key, string Value)> ArrayElementOrder = [];
 
 		/// <summary>
 		/// Construct a merged config section from the given per-file config sections
@@ -130,8 +130,7 @@ namespace UnrealBuildTool
 						// If it's a set or add action, create and add a new list
 						if (Line.Action == ConfigLineAction.Set || Line.Action == ConfigLineAction.Add)
 						{
-							Values = new List<string>();
-							Values.Add(Line.Value);
+							Values = [Line.Value];
 							KeyToValue.Add(Line.Key, Values);
 							KeyOrder.Add(Line.Key);
 							ArrayElementOrder.Add((Line.Key, Line.Value));
@@ -252,7 +251,7 @@ namespace UnrealBuildTool
 			return NameToSection.GetOrAdd(SectionName, new Lazy<ConfigHierarchySection>(() =>
 			{
 				// Find all the raw sections from the file hierarchy
-				List<ConfigFileSection> RawSections = new List<ConfigFileSection>();
+				List<ConfigFileSection> RawSections = [];
 				foreach (ConfigFile File in Files)
 				{
 					ConfigFileSection? RawSection;
@@ -681,7 +680,7 @@ namespace UnrealBuildTool
 			}
 
 			// Create the dictionary to receive the new properties
-			Dictionary<string, string> NewProperties = new Dictionary<string, string>();
+			Dictionary<string, string> NewProperties = [];
 
 			// Read a sequence of key/value pairs
 			StringBuilder Value = new StringBuilder();
@@ -862,7 +861,7 @@ namespace UnrealBuildTool
 			}
 
 			// Create the list to receive the new items
-			List<string> NewArray = new List<string>();
+			List<string> NewArray = [];
 
 			// Read a sequence items
 			StringBuilder Value = new StringBuilder();
@@ -995,7 +994,7 @@ namespace UnrealBuildTool
 			}
 
 			// read each pair - they're stored in the same way as an array of 2
-			Dictionary<string, string> NewMap = new Dictionary<string, string>();
+			Dictionary<string, string> NewMap = [];
 			foreach (string ArrayItem in Array)
 			{
 				if (!TryParse(ArrayItem, out string[]? Pairs) || Pairs.Length != 2)
@@ -1177,8 +1176,8 @@ namespace UnrealBuildTool
 		{
 			string BaseIniName = Enum.GetName(typeof(ConfigHierarchyType), Type) ?? String.Empty;
 			string PlatformName = GetIniPlatformName(Platform);
-			List<DirectoryReference> PluginDirs = new();
-			List<DirectoryReference> PluginPlatformExtDirs = new();
+			List<DirectoryReference> PluginDirs = [];
+			List<DirectoryReference> PluginPlatformExtDirs = [];
 
 			if (IncludePluginsForTargetType.HasValue)
 			{
@@ -1499,12 +1498,12 @@ namespace UnrealBuildTool
 			// we expect parens around a properly encoded struct
 			if (!Input.StartsWith("(", StringComparison.Ordinal) || !Input.EndsWith(")", StringComparison.Ordinal))
 			{
-				return new Dictionary<string, string>();
+				return [];
 			}
 			// strip ()
 			Input = Input.Substring(1, Input.Length - 2);
 
-			List<string> Props = new List<string>();
+			List<string> Props = [];
 
 			int TokenStart = 0;
 			int StrLen = Input.Length;
@@ -1555,7 +1554,7 @@ namespace UnrealBuildTool
 			}
 
 			// now make a dictionary from the properties
-			Dictionary<string, string> KeyValues = new Dictionary<string, string>();
+			Dictionary<string, string> KeyValues = [];
 			foreach (string AProp in Props)
 			{
 				string Prop = AProp.Trim(" \t".ToCharArray());

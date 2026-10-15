@@ -186,10 +186,10 @@ namespace UnrealBuildTool
 
 	abstract class UEBuildPlatform
 	{
-		private static readonly Dictionary<UnrealTargetPlatform, UEBuildPlatform> BuildPlatformDictionary = new Dictionary<UnrealTargetPlatform, UEBuildPlatform>();
+		private static readonly Dictionary<UnrealTargetPlatform, UEBuildPlatform> BuildPlatformDictionary = [];
 
 		// a mapping of a group to the platforms in the group (ie, Microsoft contains Win32 and Win64)
-		static readonly Dictionary<UnrealPlatformGroup, List<UnrealTargetPlatform>> PlatformGroupDictionary = new Dictionary<UnrealPlatformGroup, List<UnrealTargetPlatform>>();
+		static readonly Dictionary<UnrealPlatformGroup, List<UnrealTargetPlatform>> PlatformGroupDictionary = [];
 
 		/// <summary>
 		/// The corresponding target platform enum
@@ -263,7 +263,7 @@ namespace UnrealBuildTool
 			// Before we setup AutoSDK, we check to see if any projects need to override the Main version so that AutoSDK
 			// will set up an alternate SDK
 		
-			Dictionary<string, string> PlatformToVersionMap = new();
+			Dictionary<string, string> PlatformToVersionMap = [];
 
 			IEnumerable<FileReference?> ProjectFiles;
 
@@ -382,13 +382,14 @@ namespace UnrealBuildTool
 		{
 			if (CachedPlatformFolderNames == null)
 			{
-				List<string> PlatformFolderNames = new List<string>();
+				List<string> PlatformFolderNames =
+				[
+					// Find all the platform folders to exclude from the list of precompiled modules
+					.. UnrealTargetPlatform.GetValidPlatformNames(),
 
-				// Find all the platform folders to exclude from the list of precompiled modules
-				PlatformFolderNames.AddRange(UnrealTargetPlatform.GetValidPlatformNames());
-
-				// Also exclude all the platform groups that this platform is not a part of
-				PlatformFolderNames.AddRange(UnrealPlatformGroup.GetValidGroupNames());
+					// Also exclude all the platform groups that this platform is not a part of
+					.. UnrealPlatformGroup.GetValidGroupNames(),
+				];
 
 				// Save off the list as an array
 				CachedPlatformFolderNames = [.. PlatformFolderNames];
@@ -740,7 +741,7 @@ namespace UnrealBuildTool
 			List<UnrealTargetPlatform>? Platforms;
 			if (!PlatformGroupDictionary.TryGetValue(InGroup, out Platforms))
 			{
-				Platforms = new List<UnrealTargetPlatform>();
+				Platforms = [];
 				PlatformGroupDictionary.Add(InGroup, Platforms);
 			}
 			Platforms.Add(InPlatform);
@@ -754,7 +755,7 @@ namespace UnrealBuildTool
 			List<UnrealTargetPlatform>? PlatformList;
 			if (!PlatformGroupDictionary.TryGetValue(InGroup, out PlatformList))
 			{
-				PlatformList = new List<UnrealTargetPlatform>();
+				PlatformList = [];
 			}
 			return PlatformList;
 		}
@@ -1462,7 +1463,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public virtual List<FileReference> FinalizeBinaryPaths(FileReference BinaryName, FileReference? ProjectFile, ReadOnlyTargetRules Target)
 		{
-			List<FileReference> TempList = new List<FileReference>() { BinaryName };
+			List<FileReference> TempList = [BinaryName];
 			return TempList;
 		}
 
@@ -1472,10 +1473,10 @@ namespace UnrealBuildTool
 		/// </summary>
 		public virtual List<UnrealTargetConfiguration> GetConfigurations(UnrealTargetPlatform InUnrealTargetPlatform, bool bIncludeDebug)
 		{
-			List<UnrealTargetConfiguration> Configurations = new List<UnrealTargetConfiguration>()
-			{
+			List<UnrealTargetConfiguration> Configurations =
+			[
 				UnrealTargetConfiguration.Development,
-			};
+			];
 
 			if (bIncludeDebug)
 			{

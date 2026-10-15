@@ -88,8 +88,8 @@ namespace UnrealBuildTool
 			Logger.LogInformation("Cleaning {TargetNames} binaries...", StringUtils.FormatList(TargetDescriptors.Select(x => x.Name).Distinct()));
 
 			// Loop through all the targets, and clean them all
-			HashSet<FileReference> FilesToDelete = new HashSet<FileReference>();
-			HashSet<DirectoryReference> DirectoriesToDelete = new HashSet<DirectoryReference>();
+			HashSet<FileReference> FilesToDelete = [];
+			HashSet<DirectoryReference> DirectoriesToDelete = [];
 
 			List<FileReference> PreCleanScripts = [];
 			List<FileReference> PostCleanScripts = [];
@@ -159,7 +159,7 @@ namespace UnrealBuildTool
 					BaseDirs.ExceptWith(ReadOnlyDirectories);
 
 					// Get all the names which can prefix build products
-					List<string> NamePrefixes = new List<string>();
+					List<string> NamePrefixes = [];
 					if (Target.Type != TargetType.Program)
 					{
 						NamePrefixes.Add(UEBuildTarget.GetAppNameForTargetType(Target.Type));
@@ -167,7 +167,7 @@ namespace UnrealBuildTool
 					NamePrefixes.Add(Target.Name);
 
 					// Get the suffixes for this configuration
-					List<string> NameSuffixes = new List<string>();
+					List<string> NameSuffixes = [];
 					if (Target.Configuration == Target.UndecoratedConfiguration)
 					{
 						NameSuffixes.Add("");
@@ -231,8 +231,8 @@ namespace UnrealBuildTool
 					// todo: handle external plugin intermediates, written to the Project's Intermediate/External directory
 
 					// List of additional files and directories to clean, specified by the target platform
-					List<FileReference> AdditionalFilesToDelete = new List<FileReference>();
-					List<DirectoryReference> AdditionalDirectoriesToDelete = new List<DirectoryReference>();
+					List<FileReference> AdditionalFilesToDelete = [];
+					List<DirectoryReference> AdditionalDirectoriesToDelete = [];
 
 					// Add all the build products from this target
 					string[] NamePrefixesArray = [.. NamePrefixes.Distinct()];

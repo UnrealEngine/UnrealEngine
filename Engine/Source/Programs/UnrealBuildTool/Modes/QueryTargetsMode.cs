@@ -108,7 +108,7 @@ namespace UnrealBuildTool
 			bool bIncludeAllTargets = true, bool bIncludeParentAssembly = false, bool bIncludeProgramTargets = true)
 		{
 			// Construct all the targets in this assembly
-			List<string> targetNames = new List<string>();
+			List<string> targetNames = [];
 			assembly.GetAllTargetNames(targetNames, bIncludeParentAssembly);
 
 			ConcurrentDictionary<TargetType, string?> defaultTargetNameCache = [];

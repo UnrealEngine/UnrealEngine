@@ -34,12 +34,12 @@ namespace UnrealBuildTool
 			}
 
 			// TODO: Fix case when working with MacOS on Windows host platform
-			return new List<string>(0);
+			return [];
 		}
 
 		private sealed class XcrunRunner : IDisposable
 		{
-			private readonly Dictionary<string, IList<string>> CachedIncludePaths = new Dictionary<string, IList<string>>();
+			private readonly Dictionary<string, IList<string>> CachedIncludePaths = [];
 
 			private string CurrentlyProcessedSDK = String.Empty;
 			private Process? XcrunProcess;
@@ -77,7 +77,7 @@ namespace UnrealBuildTool
 				}
 
 				CurrentlyProcessedSDK = SDKPath;
-				CachedIncludePaths[SDKPath] = new List<string>();
+				CachedIncludePaths[SDKPath] = [];
 				using (XcrunProcess = new Process())
 				{
 					string AppName = "xcrun";

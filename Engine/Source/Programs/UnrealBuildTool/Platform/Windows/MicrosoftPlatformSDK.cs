@@ -241,8 +241,8 @@ namespace UnrealBuildTool
 		[SupportedOSPlatform("windows")]
 		private static void UpdateCachedWindowsSdks(ILogger Logger)
 		{
-			Dictionary<VersionNumber, DirectoryReference> WindowsSdkDirs = new Dictionary<VersionNumber, DirectoryReference>();
-			Dictionary<VersionNumber, DirectoryReference> UniversalCrtDirs = new Dictionary<VersionNumber, DirectoryReference>();
+			Dictionary<VersionNumber, DirectoryReference> WindowsSdkDirs = [];
+			Dictionary<VersionNumber, DirectoryReference> UniversalCrtDirs = [];
 
 			// Enumerate the Windows 8.1 SDK, if present
 			DirectoryReference? InstallDir_8_1;
@@ -257,7 +257,7 @@ namespace UnrealBuildTool
 			}
 
 			// Find all the root directories for Windows 10 SDKs
-			List<DirectoryReference> InstallDirs_10 = new List<DirectoryReference>();
+			List<DirectoryReference> InstallDirs_10 = [];
 			EnumerateSdkRootDirs(InstallDirs_10, Logger);
 
 			// Enumerate all the Windows 10 SDKs
@@ -731,7 +731,7 @@ namespace UnrealBuildTool
 		{
 			return CachedToolChainInstallations.GetOrAdd(Compiler, _ =>
 			{
-				List<ToolChainInstallation>? ToolChains = new List<ToolChainInstallation>();
+				List<ToolChainInstallation>? ToolChains = [];
 				if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
 				{
 					if (Compiler == WindowsCompiler.Clang)
@@ -927,7 +927,7 @@ namespace UnrealBuildTool
 					return CachedVisualStudioInstallations;
 				}
 
-				List<VisualStudioInstallation> Installations = new List<VisualStudioInstallation>();
+				List<VisualStudioInstallation> Installations = [];
 				if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
 				{
 					try

@@ -102,7 +102,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Collection of all actions remaining to be logged
 		/// </summary>
-		protected readonly List<int> _actionsToLog = new();
+		protected readonly List<int> _actionsToLog = [];
 
 		/// <summary>
 		/// Task waiting to process logging
@@ -117,7 +117,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Per-second logging of cpu utilization
 		/// </summary>
-		protected readonly List<float> _cpuUtilization = new();
+		protected readonly List<float> _cpuUtilization = [];
 
 		/// <summary>
 		/// Optional execution results (ordered like actions)

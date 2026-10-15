@@ -59,7 +59,7 @@ namespace UnrealBuildTool
 						ActionGraph.Link(Actions, Logger);
 
 						// Filter all the actions to execute
-						HashSet<FileItem> PrerequisiteItems = new HashSet<FileItem>(Makefile.Actions.SelectMany(x => x.ProducedItems).Where(x => x.HasExtension(".h") || x.HasExtension(".cpp")));
+						HashSet<FileItem> PrerequisiteItems = [.. Makefile.Actions.SelectMany(x => x.ProducedItems).Where(x => x.HasExtension(".h") || x.HasExtension(".cpp"))];
 						List<LinkedAction> PrerequisiteActions = ActionGraph.GatherPrerequisiteActions(Actions, PrerequisiteItems);
 
 						// Execute these actions
@@ -67,7 +67,7 @@ namespace UnrealBuildTool
 						{
 							Logger.LogInformation("Executing actions that produce source files...");
 							ActionGraph.CreateDirectoriesForProducedItems(PrerequisiteActions);
-							await ActionGraph.ExecuteActionsAsync(BuildConfiguration, PrerequisiteActions, new List<TargetDescriptor> { TargetDescriptor }, Logger);
+							await ActionGraph.ExecuteActionsAsync(BuildConfiguration, PrerequisiteActions, [TargetDescriptor], Logger);
 						}
 					}
 				}

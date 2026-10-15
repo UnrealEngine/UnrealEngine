@@ -17,7 +17,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Collection of output files for this project
 		/// </summary>
-		public List<ExportedTargetInfo> ExportedTargetProjects { get; set; } = new();
+		public List<ExportedTargetInfo> ExportedTargetProjects { get; set; } = [];
 
 		public DirectoryReference RootPath { get; }
 
@@ -174,7 +174,7 @@ namespace UnrealBuildTool
 			Dictionary<string, AvailableConfiguration>? ProjectGenerationDescriptionData,
 			Func<UnrealTargetConfiguration, UnrealTargetPlatform, ProjectTarget, Task> Handler)
 		{
-			List<Task> Tasks = new List<Task>();
+			List<Task> Tasks = [];
 			foreach (UnrealTargetConfiguration Configuration in InConfigurations)
 			{
 				foreach (UnrealTargetPlatform Platform in InPlatforms)
@@ -250,7 +250,7 @@ namespace UnrealBuildTool
 			UEToolChain TargetToolChain = Target.CreateToolchain(Target.Platform, Logger);
 			CppCompileEnvironment GlobalCompileEnvironment = Target.CreateCompileEnvironmentForProjectFiles(Logger);
 
-			HashSet<string> ModuleNames = new();
+			HashSet<string> ModuleNames = [];
 			foreach (UEBuildBinary Binary in Target.Binaries)
 			{
 				CppCompileEnvironment BinaryCompileEnvironment = Binary.CreateBinaryCompileEnvironment(GlobalCompileEnvironment);
@@ -475,8 +475,8 @@ namespace UnrealBuildTool
 			public string VCConfiguration { get; set; } = String.Empty;
 			public string Architecture { get; set; } = String.Empty;
 			public TargetBuildInfo? BuildInfo { get; set; }
-			public Dictionary<string, ExportedModuleInfo> ModuleToCompileSettings { get; set; } = new();
-			public Dictionary<string, string> DirToModule { get; set; } = new();
+			public Dictionary<string, ExportedModuleInfo> ModuleToCompileSettings { get; set; } = [];
+			public Dictionary<string, string> DirToModule { get; set; } = [];
 		}
 
 		internal class ExportedModuleInfo
@@ -485,14 +485,14 @@ namespace UnrealBuildTool
 			public string Directory { get; set; } = String.Empty;
 			public string Rules { get; set; } = String.Empty;
 			public string GeneratedCodeDirectory { get; set; } = String.Empty;
-			public List<string> IncludePaths { get; set; } = new();
-			public List<string> Defines { get; set; } = new();
+			public List<string> IncludePaths { get; set; } = [];
+			public List<string> Defines { get; set; } = [];
 			public string? Standard { get; set; }
 			public string? PrecompiledHeader { get; set; }
-			public List<string> ForcedIncludes { get; set; } = new();
+			public List<string> ForcedIncludes { get; set; } = [];
 			public string? CompilerPath { get; set; }
-			public List<string> CompilerArgs { get; set; } = new();
-			public Dictionary<string, List<string>> CompilerAdditionalArgs { get; set; } = new();
+			public List<string> CompilerArgs { get; set; } = [];
+			public Dictionary<string, List<string>> CompilerAdditionalArgs { get; set; } = [];
 			public string? WindowsSdkVersion { get; set; }
 		}
 

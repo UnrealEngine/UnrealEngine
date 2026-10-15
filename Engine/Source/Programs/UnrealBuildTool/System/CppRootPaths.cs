@@ -110,7 +110,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public CppRootPaths(CppRootPaths Other)
 		{
-			_lookup = new(Other._lookup);
+			_lookup = [.. Other._lookup];
 			_extras = new(Other._extras);
 			_folderNames = new(Other._folderNames);
 			bUseVfs = Other.bUseVfs;

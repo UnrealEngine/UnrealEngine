@@ -272,7 +272,7 @@ namespace UnrealBuildTool
 		// parses project ini for Android to get architecture(s) enabled
 		public static UnrealArchitectures GetAndroidProjectArchitectures(FileReference? ProjectFile)
 		{
-			List<string> ActiveArches = new();
+			List<string> ActiveArches = [];
 
 			// look in ini settings for what platforms to compile for
 			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(ProjectFile), UnrealTargetPlatform.Android);
@@ -826,8 +826,7 @@ namespace UnrealBuildTool
 					(bMakeProjectPerTarget || x.ProjectTargetType == TargetType.Editor));
 				if (DefaultConfig != null)
 				{
-					List<VCBinarySetting> Settings = new List<VCBinarySetting>();
-					Settings.Add(new VCBinarySetting("ActiveCfg", DefaultConfig.SolutionConfigurationAndPlatform));
+					List<VCBinarySetting> Settings = [new VCBinarySetting("ActiveCfg", DefaultConfig.SolutionConfigurationAndPlatform)];
 					if (DefaultProject != null)
 					{
 						Settings.Add(new VCBinarySetting("StartupProject", ((MSBuildProjectFile)DefaultProject).ProjectGUID.ToString("B")));
@@ -868,9 +867,9 @@ namespace UnrealBuildTool
 			List<UnrealTargetPlatform> AllPlatforms, List<ProjectFile> AllProjectFiles, bool bMakeProjectPerTarget,
 			out HashSet<UnrealTargetPlatform> OutValidPlatforms, out List<VisualStudioPrimarySolutionProjectParams> OutSolutionVcxProjectParamsList)
 		{
-			OutValidPlatforms = new HashSet<UnrealTargetPlatform>();
-			OutSolutionVcxProjectParamsList = new List<VisualStudioPrimarySolutionProjectParams>();
-			Dictionary<string, Tuple<UnrealTargetConfiguration, Tuple<ProjectTarget, TargetType>>> SolutionConfigurationsValidForProjects = new();
+			OutValidPlatforms = [];
+			OutSolutionVcxProjectParamsList = [];
+			Dictionary<string, Tuple<UnrealTargetConfiguration, Tuple<ProjectTarget, TargetType>>> SolutionConfigurationsValidForProjects = [];
 
 			foreach (UnrealTargetConfiguration CurConfiguration in AllConfigurations)
 			{

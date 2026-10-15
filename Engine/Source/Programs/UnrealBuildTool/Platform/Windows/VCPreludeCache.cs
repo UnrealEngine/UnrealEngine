@@ -42,7 +42,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The parsed list of macros
 		/// </summary>
-		static readonly List<string> MacroNames = new List<string>();
+		static readonly List<string> MacroNames = [];
 
 		/// <summary>
 		/// Path to the file used to generate prelude headers
@@ -52,7 +52,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Cached mapping from compiler filename to its version string
 		/// </summary>
-		static readonly Dictionary<FileReference, string> CompilerExeToVersion = new Dictionary<FileReference, string>();
+		static readonly Dictionary<FileReference, string> CompilerExeToVersion = [];
 
 		/// <summary>
 		/// Get the prelude file (or create it) for the given compiler executable and set of options

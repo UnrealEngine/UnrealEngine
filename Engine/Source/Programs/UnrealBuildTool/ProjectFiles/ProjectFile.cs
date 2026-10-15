@@ -153,7 +153,7 @@ namespace UnrealBuildTool
 		}
 
 		/// All of the targets in this project.  All non-stub projects must have at least one target.
-		public readonly List<Project> ProjectTargets = new List<Project>();
+		public readonly List<Project> ProjectTargets = [];
 
 		/// <summary>
 		/// Checks if a file is already contained
@@ -477,20 +477,20 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Map of file paths to files in the project.
 		/// </summary>
-		private readonly Dictionary<FileReference, SourceFile> SourceFileMap = new Dictionary<FileReference, SourceFile>();
+		private readonly Dictionary<FileReference, SourceFile> SourceFileMap = [];
 
 		/// <summary>
 		/// Files in this project
 		/// </summary>
-		public readonly List<SourceFile> SourceFiles = new List<SourceFile>();
+		public readonly List<SourceFile> SourceFiles = [];
 
 		/// <summary>
 		/// Collection of include paths
 		/// </summary>
 		public class IncludePathsCollection
 		{
-			public List<string> RelativePaths = new List<string>();
-			public HashSet<DirectoryReference> AbsolutePaths = new HashSet<DirectoryReference>();
+			public List<string> RelativePaths = [];
+			public HashSet<DirectoryReference> AbsolutePaths = [];
 		}
 
 		/// <summary>
@@ -515,7 +515,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Map of base directory to user include paths
 		/// </summary>
-		protected Dictionary<DirectoryReference, BuildEnvironment> BaseDirToBuildEnvironment = new Dictionary<DirectoryReference, BuildEnvironment>();
+		protected Dictionary<DirectoryReference, BuildEnvironment> BaseDirToBuildEnvironment = [];
 
 		/// <summary>
 		/// Legacy accessor for user search paths
@@ -530,7 +530,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// List of preprocessor definitions for the project
 		/// </summary>
-		public readonly List<string> IntelliSensePreprocessorDefinitions = new List<string>();
+		public readonly List<string> IntelliSensePreprocessorDefinitions = [];
 
 		/// <summary>
 		/// Set of unique preprocessor definitions

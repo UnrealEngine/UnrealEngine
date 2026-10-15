@@ -28,8 +28,8 @@ namespace UnrealBuildTool
 		class CppIncludeNameInfo
 		{
 			public string Name { get; }
-			public List<CppIncludeFileInfo> Files { get; set; } = new List<CppIncludeFileInfo>();
-			public HashSet<CppIncludeNameInfo> IncludedByNames { get; set; } = new HashSet<CppIncludeNameInfo>();
+			public List<CppIncludeFileInfo> Files { get; set; } = [];
+			public HashSet<CppIncludeNameInfo> IncludedByNames { get; set; } = [];
 			public int Index { get; set; }
 
 			public CppIncludeNameInfo(string Name) => this.Name = Name;
@@ -117,7 +117,7 @@ namespace UnrealBuildTool
 
 		public IEnumerable<FileItem> FindFiles(IEnumerable<string> Names)
 		{
-			List<CppIncludeNameInfo> NameInfoList = new List<CppIncludeNameInfo>();
+			List<CppIncludeNameInfo> NameInfoList = [];
 			foreach (string Name in Names)
 			{
 				CppIncludeNameInfo? NameInfo;
@@ -127,7 +127,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			HashSet<CppIncludeNameInfo> NameInfoSet = new HashSet<CppIncludeNameInfo>(NameInfoList);
+			HashSet<CppIncludeNameInfo> NameInfoSet = [.. NameInfoList];
 			for (int Idx = 0; Idx < NameInfoList.Count; Idx++)
 			{
 				CppIncludeNameInfo NameInfo = NameInfoList[Idx];
@@ -146,7 +146,7 @@ namespace UnrealBuildTool
 		public void Update(IEnumerable<DirectoryReference> RootDirs, IEnumerable<FileItem> AdditionalFiles)
 		{
 			// Find all the source files in the given root directory
-			ConcurrentBag<FileItem> KeepFileItems = new ConcurrentBag<FileItem>(AdditionalFiles);
+			ConcurrentBag<FileItem> KeepFileItems = [.. AdditionalFiles];
 			using (ThreadPoolWorkQueue Queue = new ThreadPoolWorkQueue())
 			{
 				foreach (DirectoryReference RootDir in RootDirs)
@@ -157,7 +157,7 @@ namespace UnrealBuildTool
 			}
 
 			// Remove any files which no longer exist
-			HashSet<FileItem> FileItemsSet = new HashSet<FileItem>(KeepFileItems);
+			HashSet<FileItem> FileItemsSet = [.. KeepFileItems];
 			foreach (CppIncludeNameInfo NameInfo in NameToInfo.Values)
 			{
 				NameInfo.Files.RemoveAll(x => !FileItemsSet.Contains(x.File));
@@ -172,7 +172,7 @@ namespace UnrealBuildTool
 			}
 
 			// Update all the dependencies
-			HashSet<CppIncludeFileInfo> Files = new HashSet<CppIncludeFileInfo>();
+			HashSet<CppIncludeFileInfo> Files = [];
 			using (ThreadPoolWorkQueue Queue = new ThreadPoolWorkQueue())
 			{
 				List<CppIncludeFileInfo> RootFiles = [.. NameToInfo.Values.Where(x => SourceFileRegex.IsMatch(x.Name)).SelectMany(x => x.Files)];
@@ -209,7 +209,7 @@ namespace UnrealBuildTool
 			{
 				byte[] Data = FileReference.ReadAllBytes(FileInfo.File.Location);
 
-				List<string> Names = new List<string>();
+				List<string> Names = [];
 				FindIncludes(Data, Names);
 
 				lock (NameToInfo)

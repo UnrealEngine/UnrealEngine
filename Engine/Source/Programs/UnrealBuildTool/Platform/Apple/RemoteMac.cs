@@ -119,15 +119,13 @@ namespace UnrealBuildTool
 
 		private List<string> RsyncArgumentsForDownload(List<string> BaseArguments)
 		{
-			List<string> Arguments = new List<string>(BaseArguments);
-			Arguments.Add(String.Format("--rsync-path=\"{0}/rsync\"", RemoteBaseDir));
+			List<string> Arguments = [.. BaseArguments, String.Format("--rsync-path=\"{0}/rsync\"", RemoteBaseDir)];
 			return Arguments;
 		}
 
 		private List<string> RsyncArgumentsForUpload(List<string> BaseArguments, string RemoteDirectory)
 		{
-			List<string> Arguments = new List<string>(BaseArguments);
-			Arguments.Add(String.Format("--rsync-path=\"mkdir -p {0} && {1}/rsync\"", RemoteDirectory, RemoteBaseDir));
+			List<string> Arguments = [.. BaseArguments, String.Format("--rsync-path=\"mkdir -p {0} && {1}/rsync\"", RemoteDirectory, RemoteBaseDir)];
 			return Arguments;
 		}
 
@@ -150,7 +148,7 @@ namespace UnrealBuildTool
 			if (ProjectFile != null)
 			{
 				ProjectDescriptor = ProjectDescriptor.FromFile(ProjectFile);
-				AdditionalPaths = new List<DirectoryReference>();
+				AdditionalPaths = [];
 				ProjectDescriptor.AddAdditionalPaths(AdditionalPaths, ProjectFile.Directory);
 				if (AdditionalPaths.Count == 0)
 				{
@@ -263,23 +261,25 @@ namespace UnrealBuildTool
 			SshAuthentication = ExpandVariables(SshAuthentication);
 
 			// Build a list of arguments for SSH
-			CommonSshArguments = new List<string>();
-			CommonSshArguments.Add("-o BatchMode=yes");
-			CommonSshArguments.Add(SshAuthentication);
-			CommonSshArguments.Add(String.Format("-p {0}", ServerPort));
-			CommonSshArguments.Add(String.Format("\"{0}@{1}\"", UserName, ServerName));
+			CommonSshArguments =
+			[
+				"-o BatchMode=yes",
+				SshAuthentication,
+				String.Format("-p {0}", ServerPort),
+				String.Format("\"{0}@{1}\"", UserName, ServerName),
+			];
 
 			// Build a list of arguments for Rsync
-			BasicRsyncArguments = new List<string>();
-			BasicRsyncArguments.Add("--compress");
-			BasicRsyncArguments.Add("--verbose");
-			BasicRsyncArguments.Add(String.Format("--rsh=\"{0} -p {1}\"", RsyncAuthentication, ServerPort));
-			BasicRsyncArguments.Add("--chmod=ugo=rwx");
+			BasicRsyncArguments =
+			[
+				"--compress",
+				"--verbose",
+				String.Format("--rsh=\"{0} -p {1}\"", RsyncAuthentication, ServerPort),
+				"--chmod=ugo=rwx",
+			];
 
 			// Build a list of arguments for Rsync filters
-			CommonRsyncArguments = new List<string>(BasicRsyncArguments);
-			CommonRsyncArguments.Add("--copy-links");
-			CommonRsyncArguments.Add("--recursive");
+			CommonRsyncArguments = [.. BasicRsyncArguments, "--copy-links", "--recursive"];
 			if (!bPrepareForSecondaryMac)
 			{
 				CommonRsyncArguments.Add("--delete"); // Delete anything not in the source directory
@@ -308,8 +308,7 @@ namespace UnrealBuildTool
 			Logger.LogInformation("[Remote] Using base directory '{RemoteBaseDir}'", RemoteBaseDir);
 
 			// Build the list of directory mappings between the local and remote machines
-			Mappings = new List<RemoteMapping>();
-			Mappings.Add(new RemoteMapping(Unreal.EngineDirectory, GetRemotePath(Unreal.EngineDirectory)));
+			Mappings = [new RemoteMapping(Unreal.EngineDirectory, GetRemotePath(Unreal.EngineDirectory))];
 			if (ProjectFile != null && !ProjectFile.IsUnderDirectory(Unreal.EngineDirectory))
 			{
 				Mappings.Add(new RemoteMapping(ProjectFile.Directory, GetRemotePath(ProjectFile.Directory)));
@@ -328,12 +327,15 @@ namespace UnrealBuildTool
 
 			string RemoteFile = GetRemotePath("rsync");
 
-			List<string> Arguments = new List<string>(CommonRsyncArguments);
-			// use MacOS default system rsync for the upload of the 2.6.9 rsync binary
-			Arguments.Add(String.Format("--rsync-path=\"mkdir -p {0} && rsync\"", RemoteBaseDir));
-			Arguments.Add(String.Format("\"{0}\"", GetLocalCygwinPath(FileReference.Combine(Cwrsync, "mac", "rsync"))));
-			Arguments.Add(String.Format("\"{0}@{1}\":'{2}'", UserName, ServerName, RemoteFile));
-			Arguments.Add("-q");
+			List<string> Arguments =
+			[
+				.. CommonRsyncArguments,
+				// use MacOS default system rsync for the upload of the 2.6.9 rsync binary
+				String.Format("--rsync-path=\"mkdir -p {0} && rsync\"", RemoteBaseDir),
+				String.Format("\"{0}\"", GetLocalCygwinPath(FileReference.Combine(Cwrsync, "mac", "rsync"))),
+				String.Format("\"{0}@{1}\":'{2}'", UserName, ServerName, RemoteFile),
+				"-q",
+			];
 
 			int Result = Rsync(String.Join(" ", Arguments), Logger);
 			if (Result != 0)
@@ -352,9 +354,11 @@ namespace UnrealBuildTool
 		private bool TryGetSshPrivateKey(out FileReference? OutPrivateKey)
 		{
 			// Build a list of all the places to look for a private key
-			List<DirectoryReference> Locations = new List<DirectoryReference>();
-			Locations.Add(DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.ApplicationData)!, "Unreal Engine", "UnrealBuildTool"));
-			Locations.Add(DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.Personal)!, "Unreal Engine", "UnrealBuildTool"));
+			List<DirectoryReference> Locations =
+			[
+				DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.ApplicationData)!, "Unreal Engine", "UnrealBuildTool"),
+				DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.Personal)!, "Unreal Engine", "UnrealBuildTool"),
+			];
 			if (ProjectFile != null)
 			{
 				Locations.Add(DirectoryReference.Combine(ProjectFile.Directory, "Restricted", "NotForLicensees", "Build"));
@@ -496,7 +500,7 @@ namespace UnrealBuildTool
 			}
 
 			// Path to the local manifest file. This has to be translated from the remote format after the build is complete.
-			List<FileReference> LocalManifestFiles = new List<FileReference>();
+			List<FileReference> LocalManifestFiles = [];
 
 			// Path to the remote manifest file
 			FileReference RemoteManifestFile = FileReference.Combine(TempDir, "Manifest.xml");
@@ -620,9 +624,7 @@ namespace UnrealBuildTool
 			// Download the files from the remote
 			Logger.LogInformation("[Remote] Downloading build products");
 
-			List<FileReference> FilesToDownload = new List<FileReference>();
-			FilesToDownload.Add(RemoteLogFile);
-			FilesToDownload.AddRange(Manifest.BuildProducts.Select(x => new FileReference(x)));
+			List<FileReference> FilesToDownload = [RemoteLogFile, .. Manifest.BuildProducts.Select(x => new FileReference(x))];
 			DownloadFiles(FilesToDownload, Logger);
 
 			// Copy remote FrameworkAssets directory as it could contain resource bundles that must be packaged locally.
@@ -665,12 +667,14 @@ namespace UnrealBuildTool
 		/// <return>List of remote arguments</return>
 		List<string> GetRemoteArgumentsForTarget(TargetDescriptor TargetDesc, List<FileReference>? LocalManifestFiles)
 		{
-			List<string> RemoteArguments = new List<string>();
-			RemoteArguments.Add(TargetDesc.Name);
-			RemoteArguments.Add(TargetDesc.Platform.ToString());
-			RemoteArguments.Add(TargetDesc.Configuration.ToString());
-			RemoteArguments.Add("-SkipRulesCompile"); // Use the rules assembly built locally
-			RemoteArguments.Add(String.Format("-XmlConfigCache={0}", GetRemotePath(XmlConfig.CacheFile!))); // Use the XML config cache built locally, since the remote won't have it
+			List<string> RemoteArguments =
+			[
+				TargetDesc.Name,
+				TargetDesc.Platform.ToString(),
+				TargetDesc.Configuration.ToString(),
+				"-SkipRulesCompile", // Use the rules assembly built locally
+				String.Format("-XmlConfigCache={0}", GetRemotePath(XmlConfig.CacheFile!)), // Use the XML config cache built locally, since the remote won't have it
+			];
 
 			string? RemoteIniPath = UnrealBuildTool.GetRemoteIniPath();
 			if (!String.IsNullOrEmpty(RemoteIniPath))
@@ -980,7 +984,7 @@ namespace UnrealBuildTool
 			FileReference ScriptPathsFileName = FileReference.Combine(Unreal.EngineDirectory, "Build", "Rsync", "RsyncEngineScripts.txt");
 
 			// Read the list of scripts to be uploaded
-			List<string> ScriptPaths = new List<string>();
+			List<string> ScriptPaths = [];
 			foreach (string Line in FileReference.ReadAllLines(ScriptPathsFileName))
 			{
 				string FileToUpload = Line.Trim();
@@ -991,7 +995,7 @@ namespace UnrealBuildTool
 			}
 
 			// Fixup the line endings
-			List<FileReference> TargetFiles = new List<FileReference>();
+			List<FileReference> TargetFiles = [];
 			foreach (string ScriptPath in ScriptPaths)
 			{
 				FileReference SourceFile = FileReference.Combine(Unreal.EngineDirectory, ScriptPath.TrimStart('/'));
@@ -1029,8 +1033,7 @@ namespace UnrealBuildTool
 			UploadFile(XmlConfig.CacheFile!, Logger);
 
 			// Upload the engine files
-			List<FileReference> EngineFilters = new List<FileReference>();
-			EngineFilters.Add(ScriptProtectList);
+			List<FileReference> EngineFilters = [ScriptProtectList];
 			if (Unreal.IsEngineInstalled())
 			{
 				EngineFilters.Add(FileReference.Combine(Unreal.EngineDirectory, "Build", "Rsync", "RsyncEngineInstalled.txt"));
@@ -1064,7 +1067,7 @@ namespace UnrealBuildTool
 			}
 			if (ProjectDir != null)
 			{
-				List<FileReference> ProjectFilters = new List<FileReference>();
+				List<FileReference> ProjectFilters = [];
 
 				FileReference CustomFilter = FileReference.Combine(ProjectDir, "Build", "Rsync", "RsyncProject.txt");
 				if (FileReference.Exists(CustomFilter))
@@ -1081,7 +1084,7 @@ namespace UnrealBuildTool
 			{
 				foreach (DirectoryReference AdditionalPath in AdditionalPaths)
 				{
-					List<FileReference> CustomFilters = new List<FileReference>();
+					List<FileReference> CustomFilters = [];
 
 					FileReference CustomFilter = FileReference.Combine(AdditionalPath, "Build", "Rsync", "RsyncProject.txt");
 					if (FileReference.Exists(CustomFilter))
@@ -1145,7 +1148,7 @@ namespace UnrealBuildTool
 			List<FileReference>[] FileGroups = new List<FileReference>[Mappings.Count];
 			for (int Idx = 0; Idx < Mappings.Count; Idx++)
 			{
-				FileGroups[Idx] = new List<FileReference>();
+				FileGroups[Idx] = [];
 			}
 			foreach (FileReference File in Files)
 			{

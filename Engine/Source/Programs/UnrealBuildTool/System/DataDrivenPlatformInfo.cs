@@ -110,7 +110,7 @@ namespace UnrealBuildTool
 							ConfigFileSection? Section = null;
 							if (Config.TryGetSection("DataDrivenPlatformInfo", out Section))
 							{
-								ConfigHierarchySection ParsedSection = new ConfigHierarchySection(new List<ConfigFileSection>() { Section });
+								ConfigHierarchySection ParsedSection = new ConfigHierarchySection([Section]);
 
 								// get string values
 								string? IniParent;
@@ -175,7 +175,7 @@ namespace UnrealBuildTool
 						string? CurrentPlatform;
 
 						// walk up the chain and build up the ini chain
-						List<string> Chain = new List<string>();
+						List<string> Chain = [];
 						if (IniParents.TryGetValue(Pair.Key, out CurrentPlatform))
 						{
 							while (!String.IsNullOrEmpty(CurrentPlatform))

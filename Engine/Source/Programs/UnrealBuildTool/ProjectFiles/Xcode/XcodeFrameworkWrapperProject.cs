@@ -210,11 +210,7 @@ namespace UnrealBuildTool.ProjectFiles.Xcode
 		/// <param name="RootDirectory">The directory which should be recursively searched for unwanted directories.</param>
 		private static void DeleteUnwantedDirectories(string RootDirectory)
 		{
-			HashSet<string> UnwantedDirectories = new HashSet<string>()
-			{
-				"Build",
-				"xcuserdata"
-			};
+			HashSet<string> UnwantedDirectories = ["Build", "xcuserdata"];
 
 			IEnumerable<string> Directories = Directory.EnumerateDirectories(RootDirectory, "*", SearchOption.AllDirectories);
 			foreach (string Dir in Directories)

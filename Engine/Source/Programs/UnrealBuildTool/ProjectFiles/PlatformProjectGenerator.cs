@@ -306,8 +306,8 @@ namespace UnrealBuildTool
 				}
 			}
 
-			private readonly HashSet<string> PropertiesToPatchContainer = new();
-			private readonly HashSet<string> PropertiesToPatchOrderButPreserveValueContainer = new();
+			private readonly HashSet<string> PropertiesToPatchContainer = [];
+			private readonly HashSet<string> PropertiesToPatchOrderButPreserveValueContainer = [];
 		}
 
 		/// <summary>
@@ -400,7 +400,7 @@ namespace UnrealBuildTool
 		/// <returns>The list of include paths</returns>
 		public virtual IList<string> GetSystemIncludePaths(UEBuildTarget InTarget)
 		{
-			return new List<string>(0);
+			return [];
 		}
 	}
 }

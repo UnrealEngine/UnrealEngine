@@ -20,7 +20,7 @@ namespace UnrealBuildTool
 		/// Set of filters for files to include in the database. Relative to the root directory, or to the project file.
 		/// </summary>
 		[CommandLine("-Filter=")]
-		List<string> FilterRules = new List<string>();
+		List<string> FilterRules = [];
 #pragma warning restore IDE0044
 
 		class TimingData
@@ -138,7 +138,7 @@ namespace UnrealBuildTool
 
 			foreach (TargetDescriptor TargetDescriptor in TargetDescriptors)
 			{
-				List<UEBuildModule> ModuleList = new();
+				List<UEBuildModule> ModuleList = [];
 
 				TargetDescriptor.AdditionalArguments = TargetDescriptor.AdditionalArguments.Append(["-NoSNDBS", "-NoXGE"]);
 
@@ -204,7 +204,7 @@ namespace UnrealBuildTool
 			TimingData DisableUnityCompileTime = await GetBestCompileModuleTimeAsync($"  [{BuildNum++}/{TotalBuilds}] ", BuildConfiguration, TargetDescriptor, Module, Logger, TargetUnitySize, false, true);
 
 			int MaxUnitySize = TargetUnitySize * 2;
-			List<TimingData> Timings = new();
+			List<TimingData> Timings = [];
 			int UnitySizeInc = MaxUnitySize / UnitySizeDivision;
 			int CurrentUnitySize = UnitySizeInc;
 			for (int UnitySizeIndex = 0; UnitySizeIndex < UnitySizeDivision; UnitySizeIndex++)
@@ -269,7 +269,7 @@ namespace UnrealBuildTool
 		private static async Task<TimingData> GetBestCompileModuleTimeAsync(string LogPrefix, BuildConfiguration BuildConfiguration, TargetDescriptor TargetDescriptor, UEBuildModule Module, ILogger Logger, int UnitySize, bool bPriming, bool bDisableUnity)
 		{
 			const int CompileCount = 3;
-			List<TimingData> AllTimingData = new();
+			List<TimingData> AllTimingData = [];
 			for (int CompileIndex = 0; CompileIndex < CompileCount; CompileIndex++)
 			{
 				TimingData NewTimingData = await CompileModuleAsync(LogPrefix, BuildConfiguration, TargetDescriptor, Module, Logger, UnitySize, bPriming, bDisableUnity);
@@ -333,7 +333,7 @@ namespace UnrealBuildTool
 					}
 
 					TimingLogger NewTimingLogger = new(Logger);
-					await BuildMode.BuildAsync(new List<TargetDescriptor>() { TargetDescriptor }, BuildConfiguration, WorkingSet, BuildOptions.None, null, new(), NewTimingLogger);
+					await BuildMode.BuildAsync([TargetDescriptor], BuildConfiguration, WorkingSet, BuildOptions.None, null, new(), NewTimingLogger);
 					NewTimingData = NewTimingLogger.TimingData;
 				}
 			}

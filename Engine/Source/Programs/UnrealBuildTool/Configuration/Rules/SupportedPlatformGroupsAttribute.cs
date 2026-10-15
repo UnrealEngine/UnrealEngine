@@ -19,7 +19,7 @@ namespace UnrealBuildTool
 
 		private static string[] GetPlatformsForGroups(params string[] platformGroups)
 		{
-			HashSet<UnrealTargetPlatform> supportedPlatforms = new();
+			HashSet<UnrealTargetPlatform> supportedPlatforms = [];
 			try
 			{
 				foreach (string name in platformGroups)

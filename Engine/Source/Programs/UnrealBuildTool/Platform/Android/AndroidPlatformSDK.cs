@@ -21,7 +21,7 @@ namespace UnrealBuildTool
 													 {"NDKROOT", "NDKPath"},
 													 {"JAVA_HOME", "JavaPath"}
 													 };
-			Dictionary<string, string> AndroidEnv = new Dictionary<string, string>();
+			Dictionary<string, string> AndroidEnv = [];
 
 			// first check for configuration overrides
 			if (bUseConfig)

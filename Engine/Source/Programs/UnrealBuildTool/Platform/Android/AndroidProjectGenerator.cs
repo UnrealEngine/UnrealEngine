@@ -158,12 +158,12 @@ namespace UnrealBuildTool
 
 				ProjectFileBuilder.AppendLine($"    <AndroidApkLocation>{apkLocation}</AndroidApkLocation>");
 				string intermediateRootPath = Path.GetFullPath(Path.GetDirectoryName(NMakeOutputPath.FullName) + @"\..\..\Intermediate\Android\");
-				List<string> symbolLocations = new List<string>
-				{
+				List<string> symbolLocations =
+				[
 					Path.Combine(intermediateRootPath, shortAbi, "jni", longAbi),
 					Path.Combine(intermediateRootPath, shortAbi, "libs", longAbi),
 					Path.Combine(intermediateRootPath, "LLDBSymbolsLibs", shortAbi) // support bDontBundleLibrariesInAPK
-				};
+				];
 				ProjectFileBuilder.AppendLine($"    <AndroidSymbolDirectories>{String.Join(";", symbolLocations)}</AndroidSymbolDirectories>");
 			}
 			else
@@ -254,10 +254,12 @@ namespace UnrealBuildTool
 				PlatformNDKHostName);
 			string SysRootInclude = Path.Combine(LLVMRoot, "sysroot", "usr", "include");
 
-			List<string> Result = new List<string>();
-			Result.Add(SysRootInclude);
-			Result.Add(Path.Combine(SysRootInclude, "c++", "v1"));
-			Result.Add(Path.Combine(SysRootInclude, NDKTargetTripletName));
+			List<string> Result =
+			[
+				SysRootInclude,
+				Path.Combine(SysRootInclude, "c++", "v1"),
+				Path.Combine(SysRootInclude, NDKTargetTripletName),
+			];
 
 			try
 			{

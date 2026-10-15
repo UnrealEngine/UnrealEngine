@@ -59,7 +59,7 @@ namespace UnrealBuildTool
 			{
 				Assembly assembly = Assembly.GetExecutingAssembly();
 				Type[] allTypes = assembly.GetTypes();
-				List<MethodInfo> delegatesForConsideration = new List<MethodInfo>();
+				List<MethodInfo> delegatesForConsideration = [];
 
 				foreach (Type type in allTypes)
 				{

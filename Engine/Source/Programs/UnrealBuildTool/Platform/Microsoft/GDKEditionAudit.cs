@@ -56,7 +56,7 @@ namespace UnrealBuildTool
 			}
 
 			// collect as many libraries as we can
-			List<FileReference> AllLibraries = new();
+			List<FileReference> AllLibraries = [];
 			foreach (FileReference Library in LinkEnvironment.Libraries)
 			{
 				if (FileReference.Exists(Library))
@@ -171,7 +171,7 @@ namespace UnrealBuildTool
 							string[] XBLDStrings = System.Text.Encoding.ASCII.GetString(SectionBytes).Split(['\0'], StringSplitOptions.RemoveEmptyEntries);
 
 							// find the string we're interested in
-							List<string> FoundGDKEditions = new();
+							List<string> FoundGDKEditions = [];
 							foreach (string XBLDString in XBLDStrings)
 							{
 								if (XBLDString.StartsWith("_xbld_edition_sdktype=", StringComparison.Ordinal))

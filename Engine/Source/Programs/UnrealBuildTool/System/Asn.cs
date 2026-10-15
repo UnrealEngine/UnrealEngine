@@ -39,13 +39,13 @@ namespace UnrealBuildTool
 			public static readonly int[] Pkcs7_Data = [1, 2, 840, 113549, 1, 7, 1];
 		}
 
-		static readonly List<KeyValuePair<int[], string>> KnownObjectIdentifiers = new List<KeyValuePair<int[], string>>
-		{
+		static readonly List<KeyValuePair<int[], string>> KnownObjectIdentifiers =
+		[
 			new KeyValuePair<int[], string>(ObjectIdentifier.CountryName, "CountryName"),
 			new KeyValuePair<int[], string>(ObjectIdentifier.OrganizationName, "OrganizationName"),
 			new KeyValuePair<int[], string>(ObjectIdentifier.Pkcs7_SignedData, "Pkcs7-SignedData"),
 			new KeyValuePair<int[], string>(ObjectIdentifier.Pkcs7_Data, "Pkcs7-Data"),
-		};
+		];
 
 		public static FieldInfo ReadField(BinaryReader Reader)
 		{
@@ -97,9 +97,7 @@ namespace UnrealBuildTool
 		{
 			byte[] Data = Reader.ReadBytes(Length);
 
-			List<int> Values = new List<int>();
-			Values.Add((int)Data[0] / 40);
-			Values.Add((int)Data[0] % 40);
+			List<int> Values = [(int)Data[0] / 40, (int)Data[0] % 40];
 			for (int Idx = 1; Idx < Data.Length; Idx++)
 			{
 				int Value = (int)Data[Idx] & 0x7f;

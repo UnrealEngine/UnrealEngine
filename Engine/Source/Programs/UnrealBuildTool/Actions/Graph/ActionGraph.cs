@@ -61,7 +61,7 @@ namespace UnrealBuildTool
 			// Use this map to add all the prerequisite actions
 			foreach (LinkedAction Action in Actions)
 			{
-				Action.PrerequisiteActions = new HashSet<LinkedAction>();
+				Action.PrerequisiteActions = [];
 				foreach (FileItem PrerequisiteItem in Action.PrerequisiteItems)
 				{
 					if (ItemToProducingAction.TryGetValue(PrerequisiteItem, out LinkedAction? PrerequisiteAction))
@@ -87,10 +87,10 @@ namespace UnrealBuildTool
 		{
 			bool bResult = true;
 
-			Dictionary<FileItem, IExternalAction> ItemToProducingAction = new Dictionary<FileItem, IExternalAction>();
+			Dictionary<FileItem, IExternalAction> ItemToProducingAction = [];
 			foreach (IExternalAction Action in Actions)
 			{
-				HashSet<IExternalAction> Conflicted = new HashSet<IExternalAction>();
+				HashSet<IExternalAction> Conflicted = [];
 				foreach (FileItem ProducedItem in Action.ProducedItems)
 				{
 					if (ItemToProducingAction.TryGetValue(ProducedItem, out IExternalAction? ExistingAction))
@@ -327,8 +327,8 @@ namespace UnrealBuildTool
 					return true;
 				}
 
-				HashSet<FileReference> FailPaths = new();
-				HashSet<FileReference> WarnPaths = new();
+				HashSet<FileReference> FailPaths = [];
+				HashSet<FileReference> WarnPaths = [];
 				foreach (IExternalAction Action in Actions)
 				{
 					foreach (FileItem PrerequisiteItem in Action.PrerequisiteItems)
@@ -480,7 +480,7 @@ namespace UnrealBuildTool
 			// Increment all the dependencies plus propagate high priority flag
 			Parallel.ForEach(Actions, (Action) =>
 			{
-				Action.IncrementDependentCount(new HashSet<LinkedAction>(), Action.bIsHighPriority);
+				Action.IncrementDependentCount([], Action.bIsHighPriority);
 			});
 
 			// Use the hostname to provide a stable value for the same machine across UBT runs, so users
@@ -525,8 +525,8 @@ namespace UnrealBuildTool
 
 			// Starting with actions that only depend on non-produced items, iteratively expand a set of actions that are only dependent on
 			// non-cyclical actions.
-			Dictionary<LinkedAction, bool> ActionIsNonCyclical = new Dictionary<LinkedAction, bool>();
-			Dictionary<LinkedAction, List<LinkedAction>> CyclicActions = new Dictionary<LinkedAction, List<LinkedAction>>();
+			Dictionary<LinkedAction, bool> ActionIsNonCyclical = [];
+			Dictionary<LinkedAction, List<LinkedAction>> CyclicActions = [];
 			while (true)
 			{
 				bool bFoundNewNonCyclicalAction = false;
@@ -546,7 +546,7 @@ namespace UnrealBuildTool
 									bActionOnlyDependsOnNonCyclicalActions = false;
 									if (!CyclicActions.ContainsKey(Action))
 									{
-										CyclicActions.Add(Action, new List<LinkedAction>());
+										CyclicActions.Add(Action, []);
 									}
 
 									List<LinkedAction> CyclicPrerequisite = CyclicActions[Action];
@@ -580,7 +580,7 @@ namespace UnrealBuildTool
 			if (ActionIsNonCyclical.Count < Actions.Count)
 			{
 				// Find the index of each action
-				Dictionary<LinkedAction, int> ActionToIndex = new Dictionary<LinkedAction, int>();
+				Dictionary<LinkedAction, int> ActionToIndex = [];
 				for (int Idx = 0; Idx < Actions.Count; Idx++)
 				{
 					ActionToIndex[Actions[Idx]] = Idx;
@@ -653,7 +653,7 @@ namespace UnrealBuildTool
 		{
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan("GatherPrerequisiteActions");
 
-			HashSet<LinkedAction> PrerequisiteActions = new HashSet<LinkedAction>();
+			HashSet<LinkedAction> PrerequisiteActions = [];
 			foreach (LinkedAction Action in Actions)
 			{
 				if (Action.ProducedItems.Any(OutputItems.Contains))
@@ -972,7 +972,7 @@ namespace UnrealBuildTool
 		{
 			using TelemetrySpan __ = UbtTracer.StartActiveSpan("CreateDirectoriesForProducedItems");
 
-			HashSet<DirectoryReference> OutputDirectories = new HashSet<DirectoryReference>();
+			HashSet<DirectoryReference> OutputDirectories = [];
 			foreach (LinkedAction OutdatedAction in OutdatedActions)
 			{
 				foreach (FileItem ProducedItem in OutdatedAction.ProducedItems)
@@ -1005,7 +1005,7 @@ namespace UnrealBuildTool
 				Environment.SetEnvironmentVariable(KeyName, EnvironmentObject.GetStringField(KeyName));
 			}
 
-			List<Action> Actions = new List<Action>();
+			List<Action> Actions = [];
 			foreach (JsonObject ActionObject in Object.GetObjectArrayField("Actions"))
 			{
 				Actions.Add(Action.ImportJson(ActionObject));
@@ -1038,7 +1038,7 @@ namespace UnrealBuildTool
 
 			Writer.WriteObjectEnd();
 
-			Dictionary<LinkedAction, int> ActionToId = new Dictionary<LinkedAction, int>();
+			Dictionary<LinkedAction, int> ActionToId = [];
 			foreach (LinkedAction Action in Actions)
 			{
 				ActionToId[Action] = ActionToId.Count;

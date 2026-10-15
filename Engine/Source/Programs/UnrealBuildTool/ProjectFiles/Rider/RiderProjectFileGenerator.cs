@@ -21,7 +21,7 @@ namespace UnrealBuildTool
 		/// Don't generate project model for these platforms unless they are specified in "Platforms" console arguments. 
 		/// </summary>
 		/// <returns></returns>
-		private readonly HashSet<UnrealTargetPlatform> DeprecatedPlatforms = new HashSet<UnrealTargetPlatform>();
+		private readonly HashSet<UnrealTargetPlatform> DeprecatedPlatforms = [];
 
 #pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
@@ -35,25 +35,25 @@ namespace UnrealBuildTool
 		/// Platforms to generate project files for
 		/// </summary>
 		[CommandLine("-Platforms=", ListSeparator = '+')]
-		HashSet<UnrealTargetPlatform> Platforms = new HashSet<UnrealTargetPlatform>();
+		HashSet<UnrealTargetPlatform> Platforms = [];
 
 		/// <summary>
 		/// Target types to generate project files for
 		/// </summary>
 		[CommandLine("-TargetTypes=", ListSeparator = '+')]
-		HashSet<TargetType> TargetTypes = new HashSet<TargetType>();
+		HashSet<TargetType> TargetTypes = [];
 
 		/// <summary>
 		/// Target configurations to generate project files for
 		/// </summary>
 		[CommandLine("-TargetConfigurations=", ListSeparator = '+')]
-		HashSet<UnrealTargetConfiguration> TargetConfigurations = new HashSet<UnrealTargetConfiguration>();
+		HashSet<UnrealTargetConfiguration> TargetConfigurations = [];
 
 		/// <summary>
 		/// Projects to generate project files for
 		/// </summary>
 		[CommandLine("-ProjectNames=", ListSeparator = '+')]
-		HashSet<string> ProjectNames = new HashSet<string>();
+		HashSet<string> ProjectNames = [];
 
 		/// <summary>
 		/// Should format JSON files in human readable form, or use packed one without indents
@@ -107,7 +107,7 @@ namespace UnrealBuildTool
 
 			using (ProgressWriter Progress = new ProgressWriter("Writing project files...", true, Logger))
 			{
-				List<ProjectFile> ProjectsToGenerate = new List<ProjectFile>(GeneratedProjectFiles);
+				List<ProjectFile> ProjectsToGenerate = [.. GeneratedProjectFiles];
 				if (ProjectNames.Any())
 				{
 					ProjectsToGenerate = [.. ProjectsToGenerate.Where(it =>
@@ -116,7 +116,7 @@ namespace UnrealBuildTool
 
 				int TotalProjectFileCount = ProjectsToGenerate.Count;
 
-				HashSet<UnrealTargetPlatform> PlatformsToGenerate = new HashSet<UnrealTargetPlatform>(SupportedPlatforms);
+				HashSet<UnrealTargetPlatform> PlatformsToGenerate = [.. SupportedPlatforms];
 				if (Platforms.Any())
 				{
 					PlatformsToGenerate.IntersectWith(Platforms);
@@ -142,7 +142,7 @@ namespace UnrealBuildTool
 					return false;
 				})];
 
-				HashSet<UnrealTargetConfiguration> ConfigurationsToGenerate = new HashSet<UnrealTargetConfiguration>(SupportedConfigurations);
+				HashSet<UnrealTargetConfiguration> ConfigurationsToGenerate = [.. SupportedConfigurations];
 				if (TargetConfigurations.Any())
 				{
 					ConfigurationsToGenerate.IntersectWith(TargetConfigurations);
@@ -191,8 +191,8 @@ namespace UnrealBuildTool
 		{
 			// As we're creating project files, we'll also keep track of whether we created an "engine" project and return that if we have one
 			EngineProject = null;
-			GameProjects = new List<ProjectFile>();
-			ProgramProjects = new Dictionary<FileReference, ProjectFile>();
+			GameProjects = [];
+			ProgramProjects = [];
 
 			// Find all of the target files.  This will filter out any modules or targets that don't
 			// belong to platforms we're generating project files for.
@@ -490,7 +490,7 @@ namespace UnrealBuildTool
 		private void GatherProjects(PlatformProjectGeneratorCollection PlatformProjectGenerators,
 			List<FileReference> AllGameProjects, ILogger Logger)
 		{
-			List<ProjectFile>? ModProjects = new List<ProjectFile>();
+			List<ProjectFile>? ModProjects = [];
 
 			// Setup buildable projects for all targets
 			AddProjectsForAllTargets(PlatformProjectGenerators, AllGameProjects, Logger,

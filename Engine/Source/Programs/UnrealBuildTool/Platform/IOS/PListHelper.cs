@@ -394,7 +394,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public List<string> GetArray(string Key, string EntryType)
 		{
-			List<string> Result = new List<string>();
+			List<string> Result = [];
 
 			ProcessValueForKey(Key, "array",
 				delegate(XmlNode ValueNode)

@@ -437,7 +437,7 @@ namespace UnrealBuildTool
 
 			foreach (KeyValuePair<string, HashSet<UnrealArch>> Pair in Other.DependenciesToSkipPerArchitecture)
 			{
-				DependenciesToSkipPerArchitecture[Pair.Key] = new HashSet<UnrealArch>(Pair.Value);
+				DependenciesToSkipPerArchitecture[Pair.Key] = [.. Pair.Value];
 			}
 		}
 

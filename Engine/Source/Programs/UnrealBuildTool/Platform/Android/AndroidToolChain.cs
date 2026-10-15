@@ -1030,9 +1030,7 @@ namespace UnrealBuildTool
 			string LinkerExceptionsName = "../UELinkerExceptions";
 			FileReference LinkerExceptionsCPPFilename = FileReference.Combine(OutputDirectory, LinkerExceptionsName + ".cpp");
 
-			List<string> Result = new List<string>();
-			Result.Add("#include \"CoreTypes.h\"");
-			Result.Add("");
+			List<string> Result = ["#include \"CoreTypes.h\"", ""];
 			if (Arch == UnrealArch.X64)
 			{
 				Result.Add("#if PLATFORM_ANDROID_X64");
@@ -1089,8 +1087,8 @@ namespace UnrealBuildTool
 			return ObjDumpPath!;
 		}
 
-		private readonly HashSet<UnrealArch> HasHandledLaunchModule = new();
-		private readonly HashSet<UnrealArch> HasHandledCoreModule = new();
+		private readonly HashSet<UnrealArch> HasHandledLaunchModule = [];
+		private readonly HashSet<UnrealArch> HasHandledCoreModule = [];
 
 		protected override CPPOutput CompileCPPFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, string ModuleName, IActionGraphBuilder Graph)
 		{
@@ -1099,7 +1097,7 @@ namespace UnrealBuildTool
 				return new CPPOutput();
 			}
 
-			List<FileItem> ModifiedInputFiles = new(InputFiles);
+			List<FileItem> ModifiedInputFiles = [.. InputFiles];
 
 			// Deal with Launch module special if first time seen
 			if (!HasHandledLaunchModule.Contains(CompileEnvironment.Architecture) && (ModuleName.Equals("Launch", StringComparison.Ordinal) || ModuleName.Equals("AndroidLauncher", StringComparison.Ordinal)))
@@ -1209,7 +1207,7 @@ namespace UnrealBuildTool
 			}
 
 			// Add the input files to a response file, and pass the response file on the command-line.
-			List<string> InputFileNames = new List<string>();
+			List<string> InputFileNames = [];
 			foreach (FileItem InputFile in LinkEnvironment.InputFiles)
 			{
 				string InputPath;
@@ -1232,8 +1230,8 @@ namespace UnrealBuildTool
 			if (!LinkEnvironment.bIsBuildingLibrary)
 			{
 				// Make a list of library paths to search
-				List<string> AdditionalLibraryPaths = new List<string>();
-				List<string> AdditionalLibraries = new List<string>();
+				List<string> AdditionalLibraryPaths = [];
+				List<string> AdditionalLibraries = [];
 
 				// Add the library paths to the additional path list
 				foreach (DirectoryReference LibraryPath in LinkEnvironment.SystemLibraryPaths)
@@ -1391,7 +1389,7 @@ namespace UnrealBuildTool
 		private static void ExportObjectFilePaths(LinkEnvironment LinkEnvironment, string FileName)
 		{
 			// Write the list of object file directories
-			HashSet<DirectoryReference> ObjectFileDirectories = new HashSet<DirectoryReference>();
+			HashSet<DirectoryReference> ObjectFileDirectories = [];
 			foreach (FileItem InputFile in LinkEnvironment.InputFiles)
 			{
 				ObjectFileDirectories.Add(InputFile.Location.Directory);

@@ -1316,7 +1316,7 @@ namespace UnrealBuildTool
 		static UInt128 CalculateHash(UHTModuleInfo mi)
 		{
 			XxHash128 xx = new();
-			List<FileItem> files = new(mi.PublicUObjectClassesHeaders.Concat(mi.PublicUObjectHeaders).Concat(mi.InternalUObjectHeaders).Concat(mi.PrivateUObjectHeaders).Concat(mi.VerseFiles));
+			List<FileItem> files = [.. mi.PublicUObjectClassesHeaders.Concat(mi.PublicUObjectHeaders).Concat(mi.InternalUObjectHeaders).Concat(mi.PrivateUObjectHeaders).Concat(mi.VerseFiles)];
 			files.Sort(FileItem.SortByPath);
 			foreach (FileItem file in files)
 			{

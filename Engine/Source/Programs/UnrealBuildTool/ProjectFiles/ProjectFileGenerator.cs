@@ -17,8 +17,8 @@ namespace UnrealBuildTool
 		public AdditionalPluginData(List<FileReference> InPluginFiles)
 		{
 			PluginFiles = InPluginFiles;
-			ReferencingProjects = new List<FileReference>();
-			ModuleToSourceFiles = new Dictionary<FileReference, List<FileReference>>();
+			ReferencingProjects = [];
+			ModuleToSourceFiles = [];
 		}
 
 		public List<FileReference> PluginFiles;
@@ -155,14 +155,14 @@ namespace UnrealBuildTool
 		readonly ProjectFileGenerator OwnerProjectFileGenerator;
 
 		/// Sub-folders
-		public readonly List<PrimaryProjectFolder> SubFolders = new List<PrimaryProjectFolder>();
+		public readonly List<PrimaryProjectFolder> SubFolders = [];
 
 		/// Child projects
-		public readonly List<ProjectFile> ChildProjects = new List<ProjectFile>();
+		public readonly List<ProjectFile> ChildProjects = [];
 
 		/// Files in this folder.  These are files that aren't part of any project, but display in the IDE under the project folder
 		/// and can be browsed/opened by the user easily in the user interface
-		public readonly List<string> Files = new List<string>();
+		public readonly List<string> Files = [];
 	}
 
 	/// <summary>
@@ -256,7 +256,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Optional list of platforms to generate projects for
 		/// </summary>
-		protected readonly List<UnrealTargetPlatform> ProjectPlatforms = new List<UnrealTargetPlatform>();
+		protected readonly List<UnrealTargetPlatform> ProjectPlatforms = [];
 
 		/// <summary>
 		/// Whether to append the list of platform names after the solution
@@ -478,12 +478,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Maps all module files that were included in generated project files, to actual project file objects.
 		/// </summary>
-		protected Dictionary<FileReference, ProjectFile> ModuleToEditorProjectFileMap = new Dictionary<FileReference, ProjectFile>();
+		protected Dictionary<FileReference, ProjectFile> ModuleToEditorProjectFileMap = [];
 
 		/// <summary>
 		/// Maps all module files that were included in generated project files, to actual project file objects.
 		/// </summary>
-		protected Dictionary<FileReference, ProjectFile> ModuleToNonEditorProjectFileMap = new Dictionary<FileReference, ProjectFile>();
+		protected Dictionary<FileReference, ProjectFile> ModuleToNonEditorProjectFileMap = [];
 
 		protected CSharpProjectCache CSharpProjCache;
 
@@ -536,7 +536,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected virtual List<UnrealTargetPlatform> GetIntelliSensePlatforms()
 		{
-			return new() { BuildHostPlatform.Current.Platform };
+			return [BuildHostPlatform.Current.Platform];
 		}
 
 		/// <summary>
@@ -569,8 +569,8 @@ namespace UnrealBuildTool
 		protected void AddRulesModules(Rules.RulesFileType RulesFileType, string ProgramSubDirectory, List<ProjectFile> AddedProjectFiles,
 			List<FileReference> UnrealProjectFiles, PrimaryProjectFolder RootFolder, PrimaryProjectFolder ProgramsFolder)
 		{
-			List<DirectoryReference> GameFolders = new List<DirectoryReference>();
-			List<DirectoryReference> BuildFolders = new List<DirectoryReference>();
+			List<DirectoryReference> GameFolders = [];
+			List<DirectoryReference> BuildFolders = [];
 			foreach (FileReference UnrealProjectFile in UnrealProjectFiles)
 			{
 				GameFolders.Add(UnrealProjectFile.Directory);
@@ -667,7 +667,7 @@ namespace UnrealBuildTool
 				DirectoryInfo DotNetDir = new DirectoryInfo(DirectoryReference.Combine(EngineDir, "Shared").FullName);
 				if (DotNetDir.Exists)
 				{
-					List<FileInfo> ProjectFiles = new List<FileInfo>();
+					List<FileInfo> ProjectFiles = [];
 					foreach (DirectoryInfo ProjectDir in DotNetDir.EnumerateDirectories())
 					{
 						ProjectFiles.AddRange(ProjectDir.EnumerateFiles("*.csproj"));
@@ -822,10 +822,11 @@ namespace UnrealBuildTool
 			DirectoryReference.CreateDirectory(ProjectFilesDirectory);
 			FileReference ModuleFilesProjectLocation = FileReference.Combine(ProjectFilesDirectory, ProjectFilename);
 
-			SortedSet<FileReference> ReferencedProjects = new() {
+			SortedSet<FileReference> ReferencedProjects =
+			[
 				FileReference.Combine(Unreal.EngineDirectory, "Source", "Programs", "Shared", "EpicGames.Build", "EpicGames.Build.csproj"),
 				FileReference.Combine(Unreal.EngineDirectory, "Source", "Programs", "UnrealBuildTool", "UnrealBuildTool.csproj")
-			};
+			];
 
 			string TargetFramework =
 #if NET10_0_OR_GREATER
@@ -937,7 +938,7 @@ namespace UnrealBuildTool
 		/// <returns>List of project files</returns>
 		public List<FileReference> FindGameProjects(ILogger Logger)
 		{
-			List<FileReference> ProjectFiles = new List<FileReference>();
+			List<FileReference> ProjectFiles = [];
 			if (OnlyGameProject != null)
 			{
 				ProjectFiles.Add(OnlyGameProject);
@@ -957,7 +958,7 @@ namespace UnrealBuildTool
 		/// <returns>A mapping where keys are VFS paths and values are disk paths</returns>
 		public static Dictionary<DirectoryReference, DirectoryReference> GenerateSourceMap(TargetRules InTargetRules, FileReference? UProjectFile)
 		{
-			Dictionary<DirectoryReference, DirectoryReference> SourceFileMap = new();
+			Dictionary<DirectoryReference, DirectoryReference> SourceFileMap = [];
 			if (Unreal.OriginalCompilationRootDirectory != Unreal.RootDirectory)
 			{
 				SourceFileMap.Add(Unreal.OriginalCompilationRootDirectory, Unreal.RootDirectory);
@@ -1126,7 +1127,7 @@ namespace UnrealBuildTool
 			if (ProjectPlatforms.Count > 0 && bAppendPlatformSuffix)
 			{
 				// Sort the platforms names so we get consistent names
-				List<string> SortedPlatformNames = new List<string>();
+				List<string> SortedPlatformNames = [];
 				foreach (UnrealTargetPlatform SpecificPlatform in ProjectPlatforms)
 				{
 					SortedPlatformNames.Add(SpecificPlatform.ToString());
@@ -1200,7 +1201,7 @@ namespace UnrealBuildTool
 			AllTargetFiles = [.. AllTargetFiles.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase)];
 
 			// Remove any game projects that don't have a target (or are under a directory "Programs" since they don't have Targets under the .uproject)
-			List<FileReference> CodeBasedGameProjects = new(AllGameProjects);
+			List<FileReference> CodeBasedGameProjects = [.. AllGameProjects];
 			CodeBasedGameProjects.RemoveAll(x =>
 			{
 				// anything with a target is valid
@@ -1212,7 +1213,7 @@ namespace UnrealBuildTool
 				return bIsValidProject == false;
 			});
 
-			Dictionary<FileReference, List<DirectoryReference>> AdditionalSearchPaths = new Dictionary<FileReference, List<DirectoryReference>>();
+			Dictionary<FileReference, List<DirectoryReference>> AdditionalSearchPaths = [];
 
 			foreach (FileReference GameProject in CodeBasedGameProjects)
 			{
@@ -1227,12 +1228,12 @@ namespace UnrealBuildTool
 			// we're generating project files for.
 			List<FileReference> AllModuleFiles = DiscoverModules(CodeBasedGameProjects, [.. AdditionalSearchPaths.Values.SelectMany(x => x)]);
 
-			List<ProjectFile> EngineProjects = new List<ProjectFile>();
-			List<ProjectFile> GameProjects = new List<ProjectFile>();
-			List<ProjectFile> ModProjects = new List<ProjectFile>();
-			Dictionary<FileReference, ProjectFile> ProgramProjects = new Dictionary<FileReference, ProjectFile>();
-			Dictionary<RulesAssembly, DirectoryReference> RulesAssemblies = new Dictionary<RulesAssembly, DirectoryReference>();
-			Dictionary<ProjectFile, FileReference> ProjectFileToUProjectFile = new Dictionary<ProjectFile, FileReference>();
+			List<ProjectFile> EngineProjects = [];
+			List<ProjectFile> GameProjects = [];
+			List<ProjectFile> ModProjects = [];
+			Dictionary<FileReference, ProjectFile> ProgramProjects = [];
+			Dictionary<RulesAssembly, DirectoryReference> RulesAssemblies = [];
+			Dictionary<ProjectFile, FileReference> ProjectFileToUProjectFile = [];
 			if (IncludeCppSource)
 			{
 				// Setup buildable projects for all targets
@@ -1266,7 +1267,7 @@ namespace UnrealBuildTool
 				});
 
 				//Related Debug Project Files - Tuple here has the related Debug Project, SolutionFolder
-				List<Tuple<ProjectFile, string>> DebugProjectFiles = new List<Tuple<ProjectFile, string>>();
+				List<Tuple<ProjectFile, string>> DebugProjectFiles = [];
 
 				Task EngineTask = Task.Run(() =>
 				{
@@ -1744,7 +1745,7 @@ namespace UnrealBuildTool
 			// Build the list of games to generate projects for
 			List<FileReference> AllGameProjects = FindGameProjects(Logger);
 
-			ConcurrentBag<KeyValuePair<FileReference?, RulesAssembly>> ProjectFileToRules = new();
+			ConcurrentBag<KeyValuePair<FileReference?, RulesAssembly>> ProjectFileToRules = [];
 			using TelemetrySpan CompileTimer = UbtTracer.StartActiveSpan("Compiling Rules Assemblies");
 			using (ProgressWriter Progress = new ProgressWriter("Compiling Rules Assemblies", true, Logger))
 			{
@@ -2189,7 +2190,7 @@ namespace UnrealBuildTool
 		public static List<FileReference> DiscoverTargets(List<FileReference> AllGameProjects, ILogger Logger, FileReference? OnlyGameProject, List<UnrealTargetPlatform> SupportedPlatforms, bool bIncludeEngineSource, bool bIncludeTempTargets)
 		{
 			using TelemetrySpan Timer = UbtTracer.StartActiveSpan("DiscoverTargets");
-			List<FileReference> AllTargetFiles = new List<FileReference>();
+			List<FileReference> AllTargetFiles = [];
 
 			// Make a list of all platform name strings that we're *not* including in the project files
 			List<string> UnsupportedPlatformNameStrings = Utils.MakeListOfUnsupportedPlatforms(SupportedPlatforms, bIncludeUnbuildablePlatforms: true, Logger);
@@ -2262,8 +2263,8 @@ namespace UnrealBuildTool
 			out HashSet<FileReference> AllSubTargetFiles,
 			out Dictionary<string, List<FileReference>> AllSubTargetFilesPerTarget)
 		{
-			AllSubTargetFilesPerTarget = new Dictionary<string, List<FileReference>>();
-			AllSubTargetFiles = new HashSet<FileReference>();
+			AllSubTargetFilesPerTarget = [];
+			AllSubTargetFiles = [];
 			foreach (FileReference TargetFilePath in AllTargetFiles)
 			{
 				string[] TargetPathSplit = TargetFilePath.GetFileNameWithoutAnyExtensions().Split(['_'], StringSplitOptions.RemoveEmptyEntries);
@@ -2272,7 +2273,7 @@ namespace UnrealBuildTool
 					string TargetName = TargetPathSplit.First();
 					if (!AllSubTargetFilesPerTarget.ContainsKey(TargetName))
 					{
-						AllSubTargetFilesPerTarget.Add(TargetName, new List<FileReference>());
+						AllSubTargetFilesPerTarget.Add(TargetName, []);
 					}
 
 					AllSubTargetFilesPerTarget[TargetName].Add(TargetFilePath);
@@ -2307,8 +2308,8 @@ namespace UnrealBuildTool
 				EliminateRedundantPrimaryProjectSubFolders(SubFolder, PrimaryProjectFolderPath);
 			}
 
-			List<PrimaryProjectFolder> SubFoldersToAdd = new List<PrimaryProjectFolder>();
-			List<PrimaryProjectFolder> SubFoldersToRemove = new List<PrimaryProjectFolder>();
+			List<PrimaryProjectFolder> SubFoldersToAdd = [];
+			List<PrimaryProjectFolder> SubFoldersToRemove = [];
 			foreach (PrimaryProjectFolder SubFolder in Folder.SubFolders)
 			{
 				bool CanCollapseFolder = false;
@@ -2708,7 +2709,7 @@ namespace UnrealBuildTool
 										BinaryCompileEnvironment ??= Binary.CreateBinaryCompileEnvironment(GlobalCompileEnvironment);
 										CppCompileEnvironment ModuleCompileEnvironment = Module.CreateCompileEnvironmentForIntellisense(Target.Rules, BinaryCompileEnvironment, Logger, builder);
 
-										ConcurrentBag<(UEBuildModuleCPP, CppCompileEnvironment)> list = toAdd.GetOrAdd(ProjectFileForIDE, _ => new());
+										ConcurrentBag<(UEBuildModuleCPP, CppCompileEnvironment)> list = toAdd.GetOrAdd(ProjectFileForIDE, _ => []);
 										list.Add((Module, ModuleCompileEnvironment));
 										ModulesForTarget.Add((Module, ModuleCompileEnvironment));
 									}
@@ -2793,7 +2794,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			List<UnrealTargetConfiguration> AllowedTargetConfigurations = new List<UnrealTargetConfiguration>();
+			List<UnrealTargetConfiguration> AllowedTargetConfigurations = [];
 
 			if (ConfigurationNames == null)
 			{
@@ -2884,8 +2885,8 @@ namespace UnrealBuildTool
 		/// <param name="Logger">Logger for output</param>
 		protected void AddProjectsForAllModules(List<FileReference> AllGames, Dictionary<ProjectFile, FileReference> ProjectFileToUProjectFile, Dictionary<FileReference, ProjectFile> ProgramProjects, List<ProjectFile> ModProjects, List<FileReference> AllModuleFiles, Dictionary<FileReference, List<DirectoryReference>> AdditionalSearchPaths, bool bGatherThirdPartySource, ILogger Logger)
 		{
-			Dictionary<DirectoryReference, AdditionalPluginData> AdditionalPluginsByDirectory = new Dictionary<DirectoryReference, AdditionalPluginData>();
-			Dictionary<FileReference, AdditionalPluginData> ModuleToAdditionalPlugin = new Dictionary<FileReference, AdditionalPluginData>();
+			Dictionary<DirectoryReference, AdditionalPluginData> AdditionalPluginsByDirectory = [];
+			Dictionary<FileReference, AdditionalPluginData> ModuleToAdditionalPlugin = [];
 
 			if (IncludeCppSource)
 			{
@@ -2916,15 +2917,15 @@ namespace UnrealBuildTool
 						if (ModuleFile.IsUnderDirectory(AdditionalPluginDirectory))
 						{
 							ModuleToAdditionalPlugin.Add(ModuleFile, PluginData);
-							PluginData.ModuleToSourceFiles[ModuleFile] = new List<FileReference>();
+							PluginData.ModuleToSourceFiles[ModuleFile] = [];
 						}
 					}
 				}
 			}
 
 			List<ProjectDescriptor> AllGameDescriptors = AllGames.ConvertAll(ProjectDescriptor.FromFile);
-			HashSet<ProjectFile> ProjectsWithPlugins = new();
-			ConcurrentBag<(FileReference, DirectoryReference, ProjectFile)> PluginsToAdd = new();
+			HashSet<ProjectFile> ProjectsWithPlugins = [];
+			ConcurrentBag<(FileReference, DirectoryReference, ProjectFile)> PluginsToAdd = [];
 
 			// Store Source directory reference because DirectoryReference.Combine is (surprisingly) expensive
 			List<(FileReference, DirectoryReference, ProjectDescriptor, DirectoryReference)> AllGamesZipped = new(AllGames.Count);
@@ -3192,7 +3193,7 @@ namespace UnrealBuildTool
 		{
 			// Starting at the base directory of the module find a project which has the same directory as base, walking up the directory hierarchy until a match is found
 
-			List<ProjectFile> FoundProjects = new List<ProjectFile>();
+			List<ProjectFile> FoundProjects = [];
 			DirectoryReference Path = CurModuleFile.Directory;
 			bool bIsTemporaryModule = Path.ContainsName("Intermediate", 0);
 
@@ -3255,7 +3256,7 @@ namespace UnrealBuildTool
 								}
 								else
 								{
-									return new List<ProjectFile> { FoundProjects[0] };
+									return [FoundProjects[0]];
 								}
 							}
 						}
@@ -3360,7 +3361,7 @@ namespace UnrealBuildTool
 			//DirectoryReference EngineSourceProgramsDirectory = DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Programs");
 
 			// Keep a cache of the default editor target for each project so that we don't have to interrogate the configs for each target
-			Dictionary<string, string?> DefaultProjectEditorTargetCache = new Dictionary<string, string?>();
+			Dictionary<string, string?> DefaultProjectEditorTargetCache = [];
 
 			RulesAssembly EngineRulesAssembly = RulesCompiler.CreateEngineRulesAssembly(false, false, false, Logger);
 
@@ -3377,7 +3378,7 @@ namespace UnrealBuildTool
 				FileReference? CheckProjectFile,
 				bool IsHybridContentOnlyProject)> TargetInfos = [];
 
-			List<FileReference> UnprocessedGameProjects = new(AllGames);
+			List<FileReference> UnprocessedGameProjects = [.. AllGames];
 
 			// We will create the projects in two steps because CreateProjectRulesAssemly is very expensive and trigger c# compiler etc.
 			// .. so first part need to run in parallel. Second part must be in order so TargetInfos dictionary will store info created in first step and used in second step
@@ -3507,7 +3508,7 @@ namespace UnrealBuildTool
 			// will generate projects with the same name. This looks for conflicts, and lower down in this function, will
 			// use the .Target.cs filename instead of the target's Name property, for the project name (as seen on disk and in the
 			// solution).
-			Dictionary<FileReference, string> PerTargetProjectNames = new();
+			Dictionary<FileReference, string> PerTargetProjectNames = [];
 			if (bMakeProjectPerTarget)
 			{
 				// for each project, remember the name to use below (either TargetRules.Name or TargetInfo.TargetName), after grouping by Name
@@ -3817,7 +3818,7 @@ namespace UnrealBuildTool
 			DirectoryReference ShadersDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Shaders");
 			if (DirectoryReference.Exists(ShadersDirectory))
 			{
-				List<string> SubdirectoryNamesToExclude = new List<string>();
+				List<string> SubdirectoryNamesToExclude = [];
 				{
 					// Don't include binary shaders in the project file.
 					SubdirectoryNamesToExclude.Add("Binaries");
@@ -3835,8 +3836,7 @@ namespace UnrealBuildTool
 		{
 			DirectoryReference BuildDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Build");
 
-			List<string> SubdirectoryNamesToExclude = new List<string>();
-			SubdirectoryNamesToExclude.Add("Receipts");
+			List<string> SubdirectoryNamesToExclude = ["Receipts"];
 
 			EngineProject.AddFilesToProject(SourceFileSearch.FindFiles(BuildDirectory, SubdirectoryNamesToExclude), Unreal.EngineDirectory);
 		}
@@ -3852,7 +3852,7 @@ namespace UnrealBuildTool
 			{
 				Logger.LogDebug("Adding documentation files...");
 
-				List<string> SubdirectoryNamesToExclude = new List<string>();
+				List<string> SubdirectoryNamesToExclude = [];
 				{
 					// We never want any of the images or attachment files included in our generated project
 					SubdirectoryNamesToExclude.Add("Images");
@@ -3870,7 +3870,7 @@ namespace UnrealBuildTool
 				// Filter out non-English documentation files if we were configured to do so
 				if (!bAllDocumentationLanguages)
 				{
-					List<FileReference> FilteredDocumentationFiles = new List<FileReference>();
+					List<FileReference> FilteredDocumentationFiles = [];
 					foreach (FileReference DocumentationFile in DocumentationFiles)
 					{
 						bool bPassesFilter = true;
@@ -4339,26 +4339,26 @@ namespace UnrealBuildTool
 		protected ProjectFile? UBTProject;
 
 		/// List of platforms that we'll support in the project files
-		protected List<UnrealTargetPlatform> SupportedPlatforms = new List<UnrealTargetPlatform>();
+		protected List<UnrealTargetPlatform> SupportedPlatforms = [];
 
 		/// List of build configurations that we'll support in the project files
-		protected List<UnrealTargetConfiguration> SupportedConfigurations = new List<UnrealTargetConfiguration>();
+		protected List<UnrealTargetConfiguration> SupportedConfigurations = [];
 
 		/// Map of project file names to their project files.  This includes every single project file in memory or otherwise that
 		/// we know about so far.  Note that when generating project files, this map may even include project files that we won't
 		/// be including in the generated projects.
-		protected readonly Dictionary<FileReference, Lazy<ProjectFile>> ProjectFileMap = new();// Dictionary<FileReference, ProjectFile>();
+		protected readonly Dictionary<FileReference, Lazy<ProjectFile>> ProjectFileMap = [];// Dictionary<FileReference, ProjectFile>();
 
 		/// List of project files that we'll be generating
-		protected readonly List<ProjectFile> GeneratedProjectFiles = new List<ProjectFile>();
+		protected readonly List<ProjectFile> GeneratedProjectFiles = [];
 
 		/// List of other project files that we want to include in a generated solution file, even though we
 		/// aren't generating them ourselves.  Note that these may *not* always be C++ project files (e.g. C#)
-		protected readonly List<ProjectFile> OtherProjectFiles = new List<ProjectFile>();
+		protected readonly List<ProjectFile> OtherProjectFiles = [];
 
-		protected readonly List<ProjectFile> AutomationProjectFiles = new List<ProjectFile>();
+		protected readonly List<ProjectFile> AutomationProjectFiles = [];
 
-		protected readonly List<ProjectFile> UbtPluginProjectFiles = new List<ProjectFile>();
+		protected readonly List<ProjectFile> UbtPluginProjectFiles = [];
 
 		/// List of top-level folders in the primary project file
 		protected PrimaryProjectFolder RootFolder;

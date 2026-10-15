@@ -40,7 +40,7 @@ namespace UnrealBuildTool
 		readonly Lock _sessionLock = new();
 
 		readonly Dictionary<UnrealBuildAcceleratorCacheConfig, ICacheClient> _cacheClients = [];
-		readonly List<IUBAAgentCoordinator> _agentCoordinators = new();
+		readonly List<IUBAAgentCoordinator> _agentCoordinators = [];
 		DirectoryReference? _rootDirRef;
 
 		DateTime _ubaStartTimeUtc = DateTime.UtcNow;
@@ -293,7 +293,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			List<Task> coordinatorInitTasks = new();
+			List<Task> coordinatorInitTasks = [];
 			if (!UBAConfig.bDisableRemote)
 			{
 				uint statusUpdateCounter = 10;
@@ -1470,8 +1470,8 @@ namespace UnrealBuildTool
 			}
 		}
 
-		readonly HashSet<uint> _usedBuckets = new();
-		readonly List<Task> _usedBucketsSendMetadataTasks = new();
+		readonly HashSet<uint> _usedBuckets = [];
+		readonly List<Task> _usedBucketsSendMetadataTasks = [];
 
 		[GeneratedRegex(@"(?<lead>:[ \t]*(?:\x1b\[[0-9;]*m)*)warning(?=:)", RegexOptions.IgnoreCase)]
 		private static partial Regex ClangWarningSeverityRegex();

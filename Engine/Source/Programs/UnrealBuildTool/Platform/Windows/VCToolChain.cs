@@ -2233,7 +2233,7 @@ namespace UnrealBuildTool
 			VCCompileAction BaseCompileAction = CreateBaseCompileAction(CompileEnvironment);
 
 			// Create a compile action for each source file.
-			List<VCCompileAction> Actions = new List<VCCompileAction>();
+			List<VCCompileAction> Actions = [];
 			foreach (FileItem SourceFile in InputFiles)
 			{
 				VCCompileAction CompileAction = new VCCompileAction(BaseCompileAction);
@@ -2606,7 +2606,7 @@ namespace UnrealBuildTool
 			{
 				TargetMakefile Makefile = MakefileBuilder.Makefile;
 
-				List<FileItem> TimingJsonFiles = new List<FileItem>();
+				List<FileItem> TimingJsonFiles = [];
 
 				if (Target.WindowsPlatform.Compiler.IsMSVC())
 				{
@@ -2636,12 +2636,12 @@ namespace UnrealBuildTool
 						File.WriteAllLines(ManifestFile.FullName, TimingJsonFiles.Select(f => f.AbsolutePath));
 
 						FileReference ExpectedCompileTimeFile = new(Path.Combine(Makefile.ProjectIntermediateDirectory.FullName, $"{Target.Name}.json"));
-						List<string> ActionArgs = new List<string>()
-						{
+						List<string> ActionArgs =
+						[
 							$"-Name={Target.Name}",
 							$"-ManifestFile={ManifestFile.FullName}",
 							$"-CompileTimingFile={ExpectedCompileTimeFile}",
-						};
+						];
 
 						Action AggregateTimingInfoAction = MakefileBuilder.CreateRecursiveAction<AggregateParsedTimingInfo>(ActionType.ParseTimingInfo, String.Join(" ", ActionArgs));
 						AggregateTimingInfoAction.StatusDescription = $"Aggregating {TimingJsonFiles.Count} Timing File(s)";
@@ -2658,12 +2658,12 @@ namespace UnrealBuildTool
 
 						FileItem AggregateOutputFile = FileItem.GetItemByFileReference(FileReference.Combine(Makefile.ProjectIntermediateDirectory, $"{Target.Name}.trace.csv"));
 						FileItem HeadersOutputFile = FileItem.GetItemByFileReference(FileReference.Combine(Makefile.ProjectIntermediateDirectory, $"{Target.Name}.headers.csv"));
-						List<string> AggregateActionArgs = new List<string>()
-						{
+						List<string> AggregateActionArgs =
+						[
 							$"-ManifestFile={ManifestFile.FullName}",
 							$"-AggregateFile={AggregateOutputFile.FullName}",
 							$"-HeadersFile={HeadersOutputFile.FullName}",
-						};
+						];
 
 						Action AggregateTimingInfoAction = MakefileBuilder.CreateRecursiveAction<AggregateClangTimingInfo>(ActionType.ParseTimingInfo, String.Join(" ", AggregateActionArgs));
 						AggregateTimingInfoAction.StatusDescription = $"Aggregating {TimingJsonFiles.Count} Timing File(s)";
@@ -2674,11 +2674,11 @@ namespace UnrealBuildTool
 						Makefile.OutputItems.AddRange(AggregateTimingInfoAction.ProducedItems);
 
 						FileItem ArchiveOutputFile = FileItem.GetItemByFileReference(FileReference.Combine(Makefile.ProjectIntermediateDirectory, $"{Target.Name}.traces.zip"));
-						List<string> ArchiveActionArgs = new List<string>()
-						{
+						List<string> ArchiveActionArgs =
+						[
 							$"-ManifestFile={ManifestFile.FullName}",
 							$"-ArchiveFile={ArchiveOutputFile.FullName}",
-						};
+						];
 
 						Action ArchiveTimingInfoAction = MakefileBuilder.CreateRecursiveAction<AggregateClangTimingInfo>(ActionType.ParseTimingInfo, String.Join(" ", ArchiveActionArgs));
 						ArchiveTimingInfoAction.StatusDescription = $"Archiving {TimingJsonFiles.Count} Timing File(s)";
@@ -3104,13 +3104,13 @@ namespace UnrealBuildTool
 			// Build the argument list for the compiler
 			FileItem ObjectFile = FileItem.GetItemByFileReference(OutputFile.ChangeExtension(".obj"));
 
-			List<string> Arguments = new List<string>
-			{
+			List<string> Arguments =
+			[
 				$"\"{NormalizeCommandLinePath(InputFile, RootPaths)}\"",
 				"/c",
 				"/nologo",
 				$"/Fo\"{NormalizeCommandLinePath(ObjectFile, RootPaths)}\""
-			};
+			];
 
 			AddIncludePathArguments(CompileEnvironment, EnvVars.ToolChain, Arguments);
 
@@ -3167,7 +3167,7 @@ namespace UnrealBuildTool
 
 		public override IEnumerable<string> GetGlobalCommandLineArgs(CppCompileEnvironment CompileEnvironment)
 		{
-			List<string> Arguments = new();
+			List<string> Arguments = [];
 			
 			AppendCLArguments_Global(new(CompileEnvironment), Arguments);
 			return Arguments;
@@ -3175,7 +3175,7 @@ namespace UnrealBuildTool
 
 		public override IEnumerable<string> GetCPPCommandLineArgs(CppCompileEnvironment CompileEnvironment)
 		{
-			List<string> Arguments = new();
+			List<string> Arguments = [];
 
 			AppendCLArguments_CPP(CompileEnvironment, Arguments);
 
@@ -3184,7 +3184,7 @@ namespace UnrealBuildTool
 
 		public override IEnumerable<string> GetCCommandLineArgs(CppCompileEnvironment CompileEnvironment)
 		{
-			List<string> Arguments = new();
+			List<string> Arguments = [];
 
 			AppendCLArguments_C(CompileEnvironment, Arguments);
 			return Arguments;
@@ -3193,14 +3193,14 @@ namespace UnrealBuildTool
 		public override CppCompileEnvironment CreateSharedResponseFile(CppCompileEnvironment CompileEnvironment, FileReference OutResponseFile, IActionGraphBuilder Graph)
 		{
 			CppCompileEnvironment NewCompileEnvironment = new CppCompileEnvironment(CompileEnvironment);
-			List<string> Arguments = new List<string>();
+			List<string> Arguments = [];
 
 			AppendCLArguments_Global(NewCompileEnvironment, Arguments);
 			AddIncludePathArguments(NewCompileEnvironment, Target.WindowsPlatform.Compiler, Arguments);
 
 			// Stash shared include paths for validation purposes
-			NewCompileEnvironment.SharedUserIncludePaths = new(NewCompileEnvironment.UserIncludePaths);
-			NewCompileEnvironment.SharedSystemIncludePaths = new(NewCompileEnvironment.SystemIncludePaths);
+			NewCompileEnvironment.SharedUserIncludePaths = [.. NewCompileEnvironment.UserIncludePaths];
+			NewCompileEnvironment.SharedSystemIncludePaths = [.. NewCompileEnvironment.SystemIncludePaths];
 			NewCompileEnvironment.SharedSystemIncludePaths.UnionWith(EnvVars.IncludePaths);
 
 			NewCompileEnvironment.UserIncludePaths.Clear();
@@ -3279,7 +3279,7 @@ namespace UnrealBuildTool
 			bool bIsBuildingLibraryOrImportLibrary = LinkEnvironment.bIsBuildingLibrary || bBuildImportLibraryOnly;
 
 			// Get link arguments.
-			List<string> Arguments = new List<string>();
+			List<string> Arguments = [];
 			if (bIsBuildingLibraryOrImportLibrary)
 			{
 				AppendLibArguments(LinkEnvironment, Arguments);
@@ -3424,13 +3424,12 @@ namespace UnrealBuildTool
 				OutputFile = FileItem.GetItemByFileReference(LinkEnvironment.OutputFilePath);
 			}
 
-			List<FileItem> ProducedItems = new List<FileItem>();
-			ProducedItems.Add(OutputFile);
+			List<FileItem> ProducedItems = [OutputFile];
 
-			List<FileItem> PrerequisiteItems = new List<FileItem>();
+			List<FileItem> PrerequisiteItems = [];
 
 			// Add the input files to a response file, and pass the response file on the command-line.
-			List<string> InputFileNames = new List<string>();
+			List<string> InputFileNames = [];
 			foreach (FileItem InputFile in LinkEnvironment.InputFiles)
 			{
 				if (InputFile.HasExtension(".toml"))
@@ -3911,7 +3910,7 @@ namespace UnrealBuildTool
 		private static void ExportObjectFilePaths(LinkEnvironment LinkEnvironment, string FileName, VCEnvironment EnvVars)
 		{
 			// Write the list of object file directories
-			HashSet<DirectoryReference> ObjectFileDirectories = new HashSet<DirectoryReference>();
+			HashSet<DirectoryReference> ObjectFileDirectories = [];
 			foreach (FileItem InputFile in LinkEnvironment.InputFiles)
 			{
 				ObjectFileDirectories.Add(InputFile.Location.Directory);

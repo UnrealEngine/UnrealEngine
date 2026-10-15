@@ -221,7 +221,7 @@ namespace UnrealBuildTool
 		{
 			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectLocation, UnrealTargetPlatform.IOS);
 			// required capabilities
-			List<string> RequiredCaps = new() { "arm64", "metal" };
+			List<string> RequiredCaps = ["arm64", "metal"];
 
 			// orientations
 			string InterfaceOrientation = "";
@@ -612,7 +612,7 @@ namespace UnrealBuildTool
 			// strip out the markup
 			GameName = GameName.Split("-".ToCharArray())[0];
 
-			List<(string UEArch, string NativeArch)> ProjectArches = new() { ("None", "None") };
+			List<(string UEArch, string NativeArch)> ProjectArches = [("None", "None")];
 
 			string UPLBuildDir = Path.Combine(ProjectDirectory, "Intermediate", "IOS", "UPLBuild");
 
@@ -713,7 +713,7 @@ namespace UnrealBuildTool
 
 		public static List<string> CollectPluginDataPaths(List<ReceiptProperty> ReceiptProperties, ILogger Logger)
 		{
-			List<string> PluginExtras = new List<string>();
+			List<string> PluginExtras = [];
 			if (ReceiptProperties == null)
 			{
 				Logger.LogInformation("Receipt is NULL");

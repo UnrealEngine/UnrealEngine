@@ -205,7 +205,7 @@ namespace UnrealBuildTool
 				if (TargetDescriptors.Count > 0)
 				{
 					// Get a set of all the project directories
-					HashSet<DirectoryReference> ProjectDirs = new HashSet<DirectoryReference>();
+					HashSet<DirectoryReference> ProjectDirs = [];
 					foreach (TargetDescriptor TargetDesc in TargetDescriptors)
 					{
 						if (TargetDesc.ProjectFile != null)
@@ -292,7 +292,7 @@ namespace UnrealBuildTool
 			}
 
 			ProjectDescriptor ProjectDescriptor = ProjectDescriptor.FromFile(TargetDescriptor.ProjectFile);
-			List<string[]> InitCommandBatches = new List<string[]>();
+			List<string[]> InitCommandBatches = [];
 
 			if (ProjectDescriptor != null && ProjectDescriptor.InitSteps != null)
 			{
@@ -325,7 +325,7 @@ namespace UnrealBuildTool
 		/// <returns>List of created script files</returns>
 		private static FileReference[] WriteInitScripts(TargetDescriptor TargetDescriptor, DirectoryReference Directory, string FilePrefix, List<string[]> CommandBatches)
 		{
-			List<FileReference> ScriptFiles = new List<FileReference>();
+			List<FileReference> ScriptFiles = [];
 			foreach (string[] CommandBatch in CommandBatches)
 			{
 				// Find all the standard variables
@@ -336,7 +336,7 @@ namespace UnrealBuildTool
 				FileReference ScriptFile = FileReference.Combine(Directory, String.Format("{0}-{1}{2}", FilePrefix, ScriptFiles.Count + 1, ScriptExtension));
 
 				// Write it to disk
-				List<string> Contents = new List<string>();
+				List<string> Contents = [];
 				if (OperatingSystem.IsWindows())
 				{
 					Contents.Insert(0, "@echo off");
@@ -364,7 +364,7 @@ namespace UnrealBuildTool
 		/// <returns>Map of variable names to values</returns>
 		private static Dictionary<string, string> GetTargetVariables(TargetDescriptor TargetDescriptor)
 		{
-			Dictionary<string, string> Variables = new Dictionary<string, string>();
+			Dictionary<string, string> Variables = [];
 			Variables.Add("RootDir", Unreal.RootDirectory.FullName);
 			Variables.Add("EngineDir", Unreal.EngineDirectory.FullName);
 			Variables.Add("TargetName", TargetDescriptor.Name);
@@ -454,7 +454,7 @@ namespace UnrealBuildTool
 					ActionGraph.CheckPathLengths(BuildConfiguration, Targets.Select(T => T.Makefile).SelectMany(x => x.Actions), Logger);
 				}
 
-				HashSet<FileItem> MergedOutputItems = new HashSet<FileItem>();
+				HashSet<FileItem> MergedOutputItems = [];
 
 				// Create a QueuedAction instance for each action in the makefiles
 				List<LinkedAction>[] QueuedActions = new List<LinkedAction>[Targets.Count];
@@ -548,9 +548,9 @@ namespace UnrealBuildTool
 					Dictionary<string, FileItem> ModuleOutputs = new Dictionary<string, FileItem>(StringComparer.Ordinal);
 					if (ModuleDependencyActions.Count > 0)
 					{
-						Dictionary<FileItem, List<string>> ModuleImports = new Dictionary<FileItem, List<string>>();
+						Dictionary<FileItem, List<string>> ModuleImports = [];
 
-						List<FileItem> CompiledModuleInterfaces = new List<FileItem>();
+						List<FileItem> CompiledModuleInterfaces = [];
 						foreach (LinkedAction ModuleDependencyAction in ModuleDependencyActions)
 						{
 							ICppCompileAction? CppModulesAction = ModuleDependencyAction.Inner as ICppCompileAction;
@@ -811,11 +811,11 @@ namespace UnrealBuildTool
 					FileReference TargetInfoFile = FileReference.Combine(Makefile.ProjectIntermediateDirectory, "TargetMetadata.json");
 					if (FileReference.Exists(TargetInfoFile))
 					{
-						List<string> ArgumentsList = new List<string>()
-						{
+						List<string> ArgumentsList =
+						[
 							$"-Input={TargetInfoFile}",
 							$"-Version={WriteMetadataMode.CurrentVersionNumber}"
-						};
+						];
 						CommandLineArguments Arguments = new CommandLineArguments([.. ArgumentsList]);
 						WriteMetadataMode MetadataMode = new WriteMetadataMode();
 						await MetadataMode.ExecuteAsync(Arguments, Logger);
@@ -869,7 +869,7 @@ namespace UnrealBuildTool
 
 			// First, find all the SpecificFileActions.
 			// These are used to create a custom action for the source file in case it is inside a unity or normally not part of the build (headers for example)
-			Dictionary<DirectoryReference, ISpecificFileAction> SpecificFileActions = new();
+			Dictionary<DirectoryReference, ISpecificFileAction> SpecificFileActions = [];
 			foreach (ISpecificFileAction SpecificFileAction in Actions.Select(x => x.Inner).OfType<ISpecificFileAction>())
 			{
 				SpecificFileActions.TryAdd(SpecificFileAction.RootDirectory, SpecificFileAction);
@@ -879,7 +879,7 @@ namespace UnrealBuildTool
 
 			// PVS single-file: accumulate analysis actions and create one gather action after the loop; a per-file gather made them all race to write the shared .single.log.
 			LinkedAction? PvsFinalizeAction = Actions.FirstOrDefault(x => x.CommandDescription == "Process PVS-Studio Results");
-			HashSet<IExternalAction> PvsAnalysisActions = new();
+			HashSet<IExternalAction> PvsAnalysisActions = [];
 
 			// Now traverse all specific files and make sure we find or create actions for them.
 			foreach (FileItem SourceFile in FileList.Select(x => FileItem.GetItemByFileReference(x)).Where(x => x.Exists))
@@ -1114,7 +1114,7 @@ namespace UnrealBuildTool
 
 		private static List<List<(TargetDescriptor, TargetMakefile)>> CreateMakefiles(BuildConfiguration buildConfiguration, List<TargetDescriptor> descriptors, ISourceFileWorkingSet workingSet, ILogger logger, bool runInitScripts, bool skipPreBuildTargets, List<Task> outTasks, CppDependencyCache? cppDependencyCache, FileHashCache fileHashCache)
 		{
-			List<List<(TargetDescriptor descriptor, TargetMakefile makefile)>> outTargetsPasses = new();
+			List<List<(TargetDescriptor descriptor, TargetMakefile makefile)>> outTargetsPasses = [];
 
 			int helperCount = buildConfiguration.ParallelMakefileGeneration ? -1 : 0;
 
@@ -1136,7 +1136,7 @@ namespace UnrealBuildTool
 					throw new CompilationResultException(CompilationResult.Unknown);
 				}
 
-				List<(TargetDescriptor descriptor, TargetMakefile makefile)> outTargets = new();
+				List<(TargetDescriptor descriptor, TargetMakefile makefile)> outTargets = [];
 
 				int descriptorCount = descriptors.Count;
 				bool skipRulesCompile = buildConfiguration.SkipRulesCompile;
@@ -1204,7 +1204,7 @@ namespace UnrealBuildTool
 					{
 						if (!appNameTargetGroups.TryGetValue(appName, out List<int>? appNameTarget))
 						{
-							appNameTarget = new();
+							appNameTarget = [];
 							appNameTargetGroups.Add(appName, appNameTarget);
 						}
 
@@ -1239,7 +1239,7 @@ namespace UnrealBuildTool
 						DirectoryReference dir = buildTarget.EngineIntermediateDirectory;
 						if (!intermediateFolderGroups.TryGetValue(dir, out List<int>? intermediateFolderGroup))
 						{
-							intermediateFolderGroup = new();
+							intermediateFolderGroup = [];
 							intermediateFolderGroups.Add(dir, intermediateFolderGroup);
 						}
 						intermediateFolderGroup.Add(index);
@@ -1645,8 +1645,8 @@ namespace UnrealBuildTool
 		static List<LinkedAction> MergeActionGraphs(List<TargetDescriptor> TargetDescriptors, List<LinkedAction>[] TargetActions)
 		{
 			// Set of all output items. Knowing that there are no conflicts in produced items, we use this to eliminate duplicate actions.
-			Dictionary<FileItem, LinkedAction> OutputItemToProducingAction = new Dictionary<FileItem, LinkedAction>();
-			HashSet<LinkedAction> IgnoreConflictActions = new HashSet<LinkedAction>();
+			Dictionary<FileItem, LinkedAction> OutputItemToProducingAction = [];
+			HashSet<LinkedAction> IgnoreConflictActions = [];
 			for (int TargetIdx = 0; TargetIdx < TargetDescriptors.Count; TargetIdx++)
 			{
 				string GroupPrefix = String.Format("{0}-{1}-{2}", TargetDescriptors[TargetIdx].Name, TargetDescriptors[TargetIdx].Platform, TargetDescriptors[TargetIdx].Configuration);
@@ -1675,8 +1675,7 @@ namespace UnrealBuildTool
 					ExistingAction.GroupNames.Add(GroupPrefix);
 				}
 			}
-			List<LinkedAction> Results = new List<LinkedAction>(OutputItemToProducingAction.Values);
-			Results.AddRange(IgnoreConflictActions);
+			List<LinkedAction> Results = [.. OutputItemToProducingAction.Values, .. IgnoreConflictActions];
 			return Results;
 		}
 
@@ -1699,7 +1698,7 @@ namespace UnrealBuildTool
 
 			DateTime UBTStartTime = Process.GetCurrentProcess().StartTime;
 
-			List<FileReference> FoundCrashDumps = new List<FileReference>();
+			List<FileReference> FoundCrashDumps = [];
 
 			// examine the contents of %LOCALAPPDATA%\CrashDumps
 			string? LocalAppData = Environment.GetEnvironmentVariable("LOCALAPPDATA");
@@ -1735,9 +1734,7 @@ namespace UnrealBuildTool
 					System.IO.File.Create(System.IO.Path.Combine(TmpDir.FullName, Guid.NewGuid().ToString() + ".dmp")); //.Close(); Intentionally not closed, to trigger catch() block below
 				}
 
-				List<DirectoryReference> AccessibleTmpDirectories = new List<DirectoryReference>();
-
-				AccessibleTmpDirectories.Add(TmpDir);
+				List<DirectoryReference> AccessibleTmpDirectories = [TmpDir];
 
 				for (int I = 0; I < AccessibleTmpDirectories.Count; ++I)
 				{

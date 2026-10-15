@@ -13,10 +13,10 @@ namespace UnrealBuildTool
 		public UnrealTargetPlatform[] SupportedPlatforms;
 
 		/// Extra supported build configurations.  Normally the target rules determines these, but for synthetic targets we'll add them here.
-		public List<UnrealTargetConfiguration> ExtraSupportedConfigurations = new List<UnrealTargetConfiguration>();
+		public List<UnrealTargetConfiguration> ExtraSupportedConfigurations = [];
 
 		/// Extra supported build platforms.  Normally the target rules determines these, but for synthetic targets we'll add them here.
-		public List<UnrealTargetPlatform> ExtraSupportedPlatforms = new List<UnrealTargetPlatform>();
+		public List<UnrealTargetPlatform> ExtraSupportedPlatforms = [];
 
 		/// If true, forces Development configuration regardless of which configuration is set as the Solution Configuration
 		public bool ForceDevelopmentConfiguration = false;

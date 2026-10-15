@@ -67,20 +67,20 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// A static copy of ProjectPlatforms from the base class
 		/// </summary>
-		public static List<UnrealTargetPlatform> XcodePlatforms = new();
+		public static List<UnrealTargetPlatform> XcodePlatforms = [];
 
-		public static List<UnrealTargetPlatform?> WorkspacePlatforms = new();
-		public static List<UnrealTargetPlatform?> RunTargetPlatforms = new();
-		public static List<UnrealTargetPlatform?> NullPlatformList = new() { null };
+		public static List<UnrealTargetPlatform?> WorkspacePlatforms = [];
+		public static List<UnrealTargetPlatform?> RunTargetPlatforms = [];
+		public static List<UnrealTargetPlatform?> NullPlatformList = [null];
 		/// <summary>
 		/// The configuration GetNativeInfoForTargets creates each target for, and so the one the cached framework, bundle and dylib
 		/// paths below were resolved for. A path that depends on the configuration is only correct for this one.
 		/// </summary>
 		internal const UnrealTargetConfiguration NativeInfoConfiguration = UnrealTargetConfiguration.Development;
 
-		internal static Dictionary<Tuple<ProjectFile, UnrealTargetPlatform>, IEnumerable<UEBuildFramework>> TargetFrameworks = new();
-		internal static Dictionary<Tuple<ProjectFile, UnrealTargetPlatform>, IEnumerable<UEBuildBundleResource>> TargetBundles = new();
-		internal static Dictionary<Tuple<ProjectFile, UnrealTargetPlatform>, IEnumerable<ModuleRules.RuntimeDependency>> TargetRawDylibs = new();
+		internal static Dictionary<Tuple<ProjectFile, UnrealTargetPlatform>, IEnumerable<UEBuildFramework>> TargetFrameworks = [];
+		internal static Dictionary<Tuple<ProjectFile, UnrealTargetPlatform>, IEnumerable<UEBuildBundleResource>> TargetBundles = [];
+		internal static Dictionary<Tuple<ProjectFile, UnrealTargetPlatform>, IEnumerable<ModuleRules.RuntimeDependency>> TargetRawDylibs = [];
 
 		/// <summary>
 		/// Should we generate only a run project (no build/index targets)
@@ -95,13 +95,13 @@ namespace UnrealBuildTool
 			if (bMakeProjectPerTarget)
 			{
 				// For now just allow indexing to work on Mac and IOS, enabling too many will make GPF and workspaces even slower
-				return new() { UnrealTargetPlatform.Mac, UnrealTargetPlatform.IOS };
+				return [UnrealTargetPlatform.Mac, UnrealTargetPlatform.IOS];
 			}
 			else
 			{
 				// If sharing projects across platform targets, we are unable to index separately (due to generated headers being platform dependent)
 				// Choose Mac to be the platform for indexing
-				return new() { UnrealTargetPlatform.Mac };
+				return [UnrealTargetPlatform.Mac];
 			}
 		}
 
@@ -322,7 +322,7 @@ namespace UnrealBuildTool
 				WorkspaceDataContent.Append("<Workspace" + ProjectFileGenerator.NewLine);
 				WorkspaceDataContent.Append("   version = \"1.0\">" + ProjectFileGenerator.NewLine);
 
-				List<XcodeProjectXcconfig.XcodeProjectFile> BuildableProjects = new();
+				List<XcodeProjectXcconfig.XcodeProjectFile> BuildableProjects = [];
 
 				System.Action<List<PrimaryProjectFolder> /* Folders */, string /* Ident */ >? AddProjectsFunction = null;
 				AddProjectsFunction = (FolderList, Ident) =>
@@ -578,9 +578,9 @@ namespace UnrealBuildTool
 						// Create the target
 						UEBuildTarget Target = UEBuildTarget.Create(TargetDesc, true, false, bUsePrecompiled, Logger);
 
-						List<UEBuildFramework> Frameworks = new();
-						List<UEBuildBundleResource> Bundles = new();
-						List<ModuleRules.RuntimeDependency> Dylibs = new();
+						List<UEBuildFramework> Frameworks = [];
+						List<UEBuildBundleResource> Bundles = [];
+						List<ModuleRules.RuntimeDependency> Dylibs = [];
 						// Generate a compile environment for each module in the binary, and cache the one per Target, since that is the slowest one
 						CppCompileEnvironment GlobalCompileEnvironment = Target.CreateCompileEnvironmentForProjectFiles(Logger);
 						string cacheKey = MakeGlobalCompileEnvironmentCacheKey(CurTarget.UnrealProjectFilePath, CurTarget.Name, Platform, NativeInfoConfiguration, new UnrealArchitectures(Arch));

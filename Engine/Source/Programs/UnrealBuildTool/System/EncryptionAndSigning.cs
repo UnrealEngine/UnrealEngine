@@ -357,7 +357,7 @@ namespace UnrealBuildTool
 				}
 
 				// Parse secondary encryption keys
-				List<EncryptionKey> SecondaryEncryptionKeys = new List<EncryptionKey>();
+				List<EncryptionKey> SecondaryEncryptionKeys = [];
 				List<string>? SecondaryEncryptionKeyStrings;
 
 				if (Ini.GetArray(SectionName, "SecondaryEncryptionKeys", out SecondaryEncryptionKeyStrings))
@@ -459,7 +459,7 @@ namespace UnrealBuildTool
 
 						if (EncryptionKeysInFile != null)
 						{
-							List<EncryptionKey> EncryptionKeys = new();
+							List<EncryptionKey> EncryptionKeys = [];
 							if (Settings.SecondaryEncryptionKeys != null)
 							{
 								EncryptionKeys.AddRange(Settings.SecondaryEncryptionKeys);
@@ -534,7 +534,7 @@ namespace UnrealBuildTool
 				InString = InString.Substring(2);
 			}
 
-			List<byte> Bytes = new List<byte>();
+			List<byte> Bytes = [];
 			while (InString.Length > 0)
 			{
 				int CharsToParse = Math.Min(2, InString.Length);
@@ -553,7 +553,7 @@ namespace UnrealBuildTool
 
 		private static byte[] ParseAnsiStringToByteArray(string InString, int InRequiredLength)
 		{
-			List<byte> Bytes = new List<byte>();
+			List<byte> Bytes = [];
 
 			if (InString.Length > InRequiredLength)
 			{

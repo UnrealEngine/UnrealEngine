@@ -80,10 +80,10 @@ namespace UnrealBuildTool
 		private bool WriteQMakePro(ILogger Logger)
 		{
 			// Some more stuff borrowed from Mac side of things.
-			List<string> IncludeDirectories = new List<string>();
-			List<string> SystemIncludeDirectories = new List<string>();
-			List<string> DefinesAndValues = new List<string>();
-			HashSet<string> DefinesOnly = new HashSet<string>();
+			List<string> IncludeDirectories = [];
+			List<string> SystemIncludeDirectories = [];
+			List<string> DefinesAndValues = [];
+			HashSet<string> DefinesOnly = [];
 
 			// DefineList.Add ("");
 

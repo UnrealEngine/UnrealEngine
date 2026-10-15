@@ -71,7 +71,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		}
 
 		// cache for the below function
-		static readonly Dictionary<string, UnrealArchitectures> CachedMacProjectArchitectures = new();
+		static readonly Dictionary<string, UnrealArchitectures> CachedMacProjectArchitectures = [];
 
 		/// <summary>
 		/// Returns the Mac architectures that should be configured for the provided target. If the target has a project we'll adhere
@@ -142,7 +142,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 		public static List<string> GetSupportedOrientations(ConfigHierarchy Ini)
 		{
-			List<string> Orientations = new();
+			List<string> Orientations = [];
 
 			bool bSupported;
 			if (Ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsPortraitOrientation", out bSupported) && bSupported)

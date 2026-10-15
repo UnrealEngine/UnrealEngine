@@ -24,7 +24,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Platform-specific customization delegates registered by platform extensions.
 		/// </summary>
-		private static readonly Dictionary<UnrealTargetPlatform, TestTargetRulesCustomizationDelegate> PlatformCustomizations = new Dictionary<UnrealTargetPlatform, TestTargetRulesCustomizationDelegate>();
+		private static readonly Dictionary<UnrealTargetPlatform, TestTargetRulesCustomizationDelegate> PlatformCustomizations = [];
 
 		/// <summary>
 		/// Tracks whether platform extensions have been initialized.

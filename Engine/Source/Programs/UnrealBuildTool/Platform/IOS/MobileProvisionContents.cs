@@ -18,7 +18,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Map of key names to XML elements holding their values
 		/// </summary>
-		readonly Dictionary<string, XmlElement> NameToValue = new Dictionary<string, XmlElement>();
+		readonly Dictionary<string, XmlElement> NameToValue = [];
 
 		/// <summary>
 		/// Constructor

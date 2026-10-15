@@ -63,7 +63,7 @@ namespace UnrealBuildTool
 		{
 			string ProjectName = ProjectFilePath.GetFileNameWithoutAnyExtensions();
 			DirectoryReference ProjectRootFolder = RootPath;
-			List<TargetEntry> FileToTarget = new List<TargetEntry>();
+			List<TargetEntry> FileToTarget = [];
 
 			foreach (UnrealTargetPlatform Platform in InPlatforms)
 			{
@@ -187,7 +187,7 @@ namespace UnrealBuildTool
 			}
 
 			CppCompileEnvironment GlobalCompileEnvironment = Target.CreateCompileEnvironmentForProjectFiles(Logger);
-			HashSet<string> ModuleNames = new HashSet<string>();
+			HashSet<string> ModuleNames = [];
 			Writer.WriteObjectStart("Modules");
 			foreach (UEBuildBinary Binary in Target.Binaries)
 			{

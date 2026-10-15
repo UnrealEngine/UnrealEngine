@@ -179,18 +179,18 @@ namespace UnrealBuildTool.GDK
 
 			string TargetRoot = CustomInstallAction.GetTargetRootFolder(EngineIni!, IniSection_PlatformTargetSettings);
 
-			List<XElement> InstallActionList = new();
-			List<XElement> RepairActionList = new();
-			List<XElement> UninstallActionList = new();
+			List<XElement> InstallActionList = [];
+			List<XElement> RepairActionList = [];
+			List<XElement> UninstallActionList = [];
 			foreach (CustomInstallAction Action in CustomInstallActions)
 			{
 				foreach (KeyValuePair<CustomInstallActionType, CustomInstallAction.InstallCommand> Command in Action.Commands)
 				{
-					List<XAttribute> Attribs = new List<XAttribute>
-					{
+					List<XAttribute> Attribs =
+					[
 						new("File",      Path.Combine( Action.TargetFolder, Command.Value.Command.MakeRelativeTo(Action.SourceFolder))),
 						new("Name",      Action.Name),
-					};
+					];
 					if (!String.IsNullOrEmpty(Command.Value.Arguments))
 					{
 						Attribs.Add(new("Arguments", Command.Value.Arguments));

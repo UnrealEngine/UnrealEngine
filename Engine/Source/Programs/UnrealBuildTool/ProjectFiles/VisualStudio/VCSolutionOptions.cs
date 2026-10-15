@@ -212,7 +212,7 @@ namespace UnrealBuildTool
 		[DllImport("ole32.dll")]
 		static extern int StgOpenStorage([MarshalAs(UnmanagedType.LPWStr)] string pwcsName, IOleStorage? pstgPriority, STGM grfMode, IntPtr snbExclude, uint reserved, out IOleStorage ppstgOpen);
 
-		public List<KeyValuePair<string, byte[]>> Sections = new List<KeyValuePair<string, byte[]>>();
+		public List<KeyValuePair<string, byte[]>> Sections = [];
 
 		public VCOleContainer()
 		{
@@ -344,8 +344,8 @@ namespace UnrealBuildTool
 	{
 		const string EpilogueGuid = "00000000-0000-0000-0000-000000000000";
 
-		public List<Tuple<string, string[]>> OpenProjects = new List<Tuple<string, string[]>>();
-		public List<Tuple<string, string[]>> SelectedProjects = new List<Tuple<string, string[]>>();
+		public List<Tuple<string, string[]>> OpenProjects = [];
+		public List<Tuple<string, string[]>> SelectedProjects = [];
 
 		public VCSolutionExplorerState()
 		{

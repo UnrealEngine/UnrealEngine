@@ -239,7 +239,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The different headers and source files that was covered by this execution of iwyu.
 		/// </summary>
-		public List<IWYUInfo> Files { get; set; } = new();
+		public List<IWYUInfo> Files { get; set; } = [];
 
 		/// <summary>
 		/// Name of .iwyu file
@@ -345,9 +345,9 @@ namespace UnrealBuildTool
 		{
 			List<LinkedAction> Actions = Makefile.Actions.ConvertAll(x => new LinkedAction(x, Descriptor));
 			ActionGraph.Link(Actions, Logger, Sort: false);
-			List<LinkedAction> PrerequisiteActions = ActionGraph.GatherPrerequisiteActions(Actions, new HashSet<FileItem>(Makefile.OutputItems));
+			List<LinkedAction> PrerequisiteActions = ActionGraph.GatherPrerequisiteActions(Actions, [.. Makefile.OutputItems]);
 
-			HashSet<LinkedAction> HeaderActions = new HashSet<LinkedAction>();
+			HashSet<LinkedAction> HeaderActions = [];
 			Stack<LinkedAction> Pending = new Stack<LinkedAction>(PrerequisiteActions.Where(x => x.ProducedItems.Any(y => y.HasExtension(".h"))));
 			while (Pending.TryPop(out LinkedAction? Action))
 			{
@@ -592,8 +592,8 @@ namespace UnrealBuildTool
 				int ModulesSkippedCount = 0;
 
 				// Traverse all modules to figure out which ones should be updated. This is based on -ModuleToUpdate and -PathToUpdate
-				List<UEBuildModule> ReferencedModules = new();
-				HashSet<UEBuildModule> IgnoreReferencedModules = new();
+				List<UEBuildModule> ReferencedModules = [];
+				HashSet<UEBuildModule> IgnoreReferencedModules = [];
 				foreach (UEBuildBinary Binary in Target.Binaries)
 				{
 					foreach (UEBuildModule Module in Binary.Modules)
@@ -718,7 +718,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			Dictionary<string, IWYUInfo> Infos = new();
+			Dictionary<string, IWYUInfo> Infos = [];
 			// Only appended to by the single threaded registration pass below, so a plain list is enough and
 			// keeps the order the entries are processed in stable from run to run.
 			List<(IWYUInfo, List<IWYUIncludeEntry>)> GeneratedCppInfos = [];
@@ -785,7 +785,7 @@ namespace UnrealBuildTool
 						}
 					}
 
-					HashSet<FileItem> OutputItems = new HashSet<FileItem>();
+					HashSet<FileItem> OutputItems = [];
 					if (Descriptor.OnlyModuleNames.Count > 0)
 					{
 						foreach (string OnlyModuleName in Descriptor.OnlyModuleNames)
@@ -804,7 +804,7 @@ namespace UnrealBuildTool
 						OutputItems.UnionWith(Makefile.OutputItems);
 					}
 
-					TocContent = new();
+					TocContent = [];
 
 					foreach (FileItem OutputItem in OutputItems)
 					{
@@ -945,7 +945,7 @@ namespace UnrealBuildTool
 						if (isGeneratedCpp)
 						{
 							info.Source = IWYUFile;
-							generatedSourceFiles ??= new();
+							generatedSourceFiles ??= [];
 							generatedSourceFiles.Add(info);
 							continue;
 						}
@@ -975,7 +975,7 @@ namespace UnrealBuildTool
 
 						if (isGeneratedHeader)
 						{
-							generatedHeaders ??= new();
+							generatedHeaders ??= [];
 
 							generatedHeaders.Add(info);
 						}
@@ -1204,7 +1204,7 @@ namespace UnrealBuildTool
 			using TelemetrySpan resolvingIncludes = UbtTracer.StartActiveSpan("ResolvingIncludes");
 
 			ConcurrentDictionary<IWYUInfo, IWYUInfo> IncludedInsideDecl = new();
-			Dictionary<string, IWYUInfo> SkippedHeaders = new();
+			Dictionary<string, IWYUInfo> SkippedHeaders = [];
 
 			Parallel2.ForEach(Infos.Values, Info =>
 			{
@@ -1606,9 +1606,7 @@ namespace UnrealBuildTool
 				{
 					if (Visited == null)
 					{
-						Visited = new();
-						Visited.Add(Module);
-						Visited.Add(DependencyModule);
+						Visited = [Module, DependencyModule];
 					}
 					else if (!Visited.Add(DependencyModule))
 					{
@@ -1731,7 +1729,7 @@ namespace UnrealBuildTool
 			}
 			while (true)
 			{
-				Dictionary<string, IWYUInfo> NewSkippedHeaders = new();
+				Dictionary<string, IWYUInfo> NewSkippedHeaders = [];
 				Parallel2.ForEach(SkippedHeaders.Values, Info =>
 				{
 					Info.Module = GetModule(Info.File, PathToModule);
@@ -1917,8 +1915,8 @@ namespace UnrealBuildTool
 				sortedLog = [];
 			}
 
-			List<ValueTuple<IWYUInfo, List<string>>> UpdatedFiles = new(); // <FilePath>, <NewLines>
-			HashSet<IWYUFile> SkippedFiles = new();
+			List<ValueTuple<IWYUInfo, List<string>>> UpdatedFiles = []; // <FilePath>, <NewLines>
+			HashSet<IWYUFile> SkippedFiles = [];
 			int OutOfDateCount = 0;
 
 			// Totals over the updated files, logged as a summary after the parse.
@@ -1959,7 +1957,7 @@ namespace UnrealBuildTool
 
 				// Includes still going to be written; only these may excuse another, so nothing is skipped in favor of a header that is itself skipped.
 				// A suppressed include is covered by whichever live include excused it, since that include's closure contains its own.
-				HashSet<string> LiveIncludePaths = new();
+				HashSet<string> LiveIncludePaths = [];
 				foreach (IWYUIncludeEntry Recommended in Info.Includes)
 				{
 					bool bSkipped = Info.File == Recommended.Full || (IsCpp && Recommended.Full.EndsWith(".generated.h", StringComparison.Ordinal));
@@ -2027,7 +2025,7 @@ namespace UnrealBuildTool
 				// We don't remove seen includes that are redundant because they are included through other includes that are needed.
 				if (!bRemoveRedundantIncludes)
 				{
-					List<string> ToReadd = new();
+					List<string> ToReadd = [];
 					foreach (IWYUIncludeEntry Seen in Info.IncludesSeenInFile)
 					{
 						string QuotedPrintable = Seen.System ? $"<{Seen.Printable}>" : $"\"{Seen.Printable}\"";
@@ -2070,13 +2068,13 @@ namespace UnrealBuildTool
 					return;
 				}
 
-				SortedDictionary<string, string> LinesToRemove = new();
-				SortedSet<string> IncludesToAdd = new(CleanedupIncludes);
+				SortedDictionary<string, string> LinesToRemove = [];
+				SortedSet<string> IncludesToAdd = [.. CleanedupIncludes];
 
 				bool HasIncludes = false;
 				string? FirstForwardDeclareLine = null;
 
-				HashSet<string> SeenIncludes = new();
+				HashSet<string> SeenIncludes = [];
 				foreach (IWYUIncludeEntry SeenInclude in Info.IncludesSeenInFile)
 				{
 					if (SeenInclude.Printable.EndsWith(".ipp", StringComparison.Ordinal)) // Abuse this to make sure we never remove .ipp includes
@@ -2266,7 +2264,7 @@ namespace UnrealBuildTool
 					}
 				}
 
-				SortedSet<string> LinesToAdd = new();
+				SortedSet<string> LinesToAdd = [];
 
 				foreach (string IncludeToAdd in IncludesToAdd)
 				{
@@ -2281,7 +2279,7 @@ namespace UnrealBuildTool
 
 				if (sortedLog != null)
 				{
-					List<string> LogLines = new();
+					List<string> LogLines = [];
 					{
 						foreach (string I in LinesToAdd)
 						{
@@ -2310,7 +2308,7 @@ namespace UnrealBuildTool
 				}
 
 				List<string> NewLines = new(ExistingLines.Length);
-				SortedSet<string> LinesRemoved = new();
+				SortedSet<string> LinesRemoved = [];
 
 				if (!HasIncludes)
 				{
@@ -2472,7 +2470,7 @@ namespace UnrealBuildTool
 				string EngineDir = Unreal.EngineDirectory.FullName.Replace('\\', '/');
 				if (!(Info.IsPrivate || IsInternal) && Info.File.StartsWith(EngineDir, StringComparison.Ordinal) && !String.IsNullOrEmpty(HeaderDeprecationTag))
 				{
-					Dictionary<string, string> PrintableToFull = new();
+					Dictionary<string, string> PrintableToFull = [];
 					foreach (IWYUIncludeEntry Seen in Info.IncludesSeenInFile)
 					{
 						PrintableToFull.TryAdd(Seen.Printable, Seen.Full);
@@ -2610,7 +2608,7 @@ namespace UnrealBuildTool
 				return 0;
 			}
 
-			List<Process> P4Processes = new();
+			List<Process> P4Processes = [];
 
 			void AddP4Process(string Arguments)
 			{
@@ -2642,7 +2640,7 @@ namespace UnrealBuildTool
 
 			if (!bNoP4)
 			{
-				List<IWYUInfo> ReadOnlyFileInfos = new();
+				List<IWYUInfo> ReadOnlyFileInfos = [];
 				foreach ((IWYUInfo Info, List<string> NewLines) in UpdatedFiles)
 				{
 					if (new FileInfo(Info.File).IsReadOnly)
@@ -2784,7 +2782,7 @@ namespace UnrealBuildTool
 		{
 			Logger.LogInformation($"Comparing code files...");
 
-			Dictionary<string, IWYUInfo> SkippedHeaders = new();
+			Dictionary<string, IWYUInfo> SkippedHeaders = [];
 
 			Logger.LogInformation($"Parsing seen headers not supporting being compiled...");
 			Parallel2.ForEach(Infos.Values, Info =>
@@ -2815,7 +2813,7 @@ namespace UnrealBuildTool
 
 			ConcurrentDictionary<string, long> AllSeenIncludes = new();
 
-			List<ValueTuple<IWYUInfo, HashSet<string>>> InfosToCompare = new();
+			List<ValueTuple<IWYUInfo, HashSet<string>>> InfosToCompare = [];
 
 			Logger.LogInformation($"Generating transitive seen include lists...");
 			Parallel2.ForEach(Infos.Values, Info =>
@@ -2825,7 +2823,7 @@ namespace UnrealBuildTool
 					return;
 				}
 
-				HashSet<string> SeenTransitiveIncludes = new();
+				HashSet<string> SeenTransitiveIncludes = [];
 				CalculateTransitive(Info, Info, SeenTransitiveIncludes, null, true, false);
 
 				lock (InfosToCompare)
@@ -2848,7 +2846,7 @@ namespace UnrealBuildTool
 			});
 
 			Logger.LogInformation($"Calculate total amount of bytes included per file...");
-			List<ValueTuple<long, IWYUInfo>> ByteSizeDiffList = new();
+			List<ValueTuple<long, IWYUInfo>> ByteSizeDiffList = [];
 			Parallel2.ForEach(InfosToCompare, Kvp =>
 			{
 				long OptimizedSize = 0;

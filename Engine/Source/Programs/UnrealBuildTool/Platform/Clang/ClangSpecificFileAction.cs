@@ -15,7 +15,7 @@ namespace UnrealBuildTool
 		readonly DirectoryReference OutputDir;
 		readonly IEnumerable<string> RspLines;
 
-		readonly Dictionary<string, List<FileItem>> SingleFiles = new();
+		readonly Dictionary<string, List<FileItem>> SingleFiles = [];
 
 		internal ClangSpecificFileAction(DirectoryReference Source, DirectoryReference Output, Action Action, IEnumerable<string> ContentLines) : base(Action)
 		{
@@ -53,7 +53,7 @@ namespace UnrealBuildTool
 			string Filename = $"SingleFile/{SourceFile.Name}";
 			if (!SingleFiles.ContainsKey(SourceFile.Name))
 			{
-				SingleFiles[SourceFile.Name] = new();
+				SingleFiles[SourceFile.Name] = [];
 			}
 			else
 			{
@@ -67,7 +67,7 @@ namespace UnrealBuildTool
 			int FileNameIndex = CommandArguments.IndexOf(DummyName, System.StringComparison.Ordinal);
 			string DummyPath = CommandArguments.Substring(2, FileNameIndex + DummyName.Length - 2);
 
-			List<string> NewRspLines = new();
+			List<string> NewRspLines = [];
 
 			if (SourceFile.HasExtension(".h"))
 			{

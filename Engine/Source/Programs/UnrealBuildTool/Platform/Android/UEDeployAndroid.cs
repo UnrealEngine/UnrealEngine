@@ -33,10 +33,12 @@ namespace UnrealBuildTool
 		private static readonly string[] ANDROID_VULKAN_LAYERS = ["libVkLayer_khronos_validation.so", "libVkLayer_api_dump.so"];
 
 		// list of supported aliased namespaces in manifest. First namespace in the list is the default one
-		private static readonly List<AliasedXMLNamespace> ManifestXMLNamespaces = new() {
-				new AliasedXMLNamespace { Alias = "android", Url = "http://schemas.android.com/apk/res/android" },
-				new AliasedXMLNamespace { Alias = "dist", Url = "http://schemas.android.com/apk/distribution" },
-				new AliasedXMLNamespace { Alias = "tools", Url = "http://schemas.android.com/tools" } };
+		private static readonly List<AliasedXMLNamespace> ManifestXMLNamespaces =
+		[
+			new AliasedXMLNamespace { Alias = "android", Url = "http://schemas.android.com/apk/res/android" },
+			new AliasedXMLNamespace { Alias = "dist", Url = "http://schemas.android.com/apk/distribution" },
+			new AliasedXMLNamespace { Alias = "tools", Url = "http://schemas.android.com/tools" },
+		];
 
 		// Minimum Android SDK that must be used for Java compiling
 		readonly int MinimumSDKLevel = 36;
@@ -636,7 +638,7 @@ namespace UnrealBuildTool
 
 			// copy files that are different and make a list of ones to keep
 			string[] StartingSourceFiles = Directory.GetFiles(SourceDir, "*.*", SearchOption.AllDirectories);
-			List<string> FilesToKeep = new List<string>();
+			List<string> FilesToKeep = [];
 			foreach (string Filename in StartingSourceFiles)
 			{
 				if (Excludes != null)
@@ -1153,7 +1155,7 @@ namespace UnrealBuildTool
 
 		private static List<string> GetSODependencies(string SOFilename)
 		{
-			List<string> DependencyList = new List<string>();
+			List<string> DependencyList = [];
 			string ReadElfExecutable = AndroidToolChain.GetReadElfExecutablePath();
 			string? Output = Utils.RunLocalProcessAndReturnStdOut(ReadElfExecutable, "--dynamic \"" + SOFilename + "\"");
 			if (Output != null)
@@ -1722,7 +1724,7 @@ LD_HWASAN=1 exec $cmd";
 
 		static List<string> ParseCSVString(string Input)
 		{
-			List<string> Results = new List<string>();
+			List<string> Results = [];
 			StringBuilder WorkString = new StringBuilder();
 
 			int FinalIndex = Input.Length;
@@ -1782,7 +1784,7 @@ LD_HWASAN=1 exec $cmd";
 
 			if (File.Exists(Filename))
 			{
-				ActiveStdOutFilter = new List<FilterOperation>();
+				ActiveStdOutFilter = [];
 
 				string[] FilterContents = File.ReadAllLines(Filename);
 				foreach (string FileLine in FilterContents)
@@ -1857,14 +1859,14 @@ LD_HWASAN=1 exec $cmd";
 			private const int RollingBackstopCapacity = 200;
 
 			private Mode CurrentMode = Mode.Normal;
-			private readonly List<string> CurrentErrorBlock = new List<string>();
+			private readonly List<string> CurrentErrorBlock = [];
 
 			public string? FailingTaskName { get; private set; }
-			public List<string> WhatWentWrong { get; } = new List<string>();
-			public List<string> TrySuggestions { get; } = new List<string>();
-			public List<string> ExceptionTrace { get; } = new List<string>();
-			public List<List<string>> ErrorBlocks { get; } = new List<List<string>>();
-			public List<string> FailureBlockRaw { get; } = new List<string>();
+			public List<string> WhatWentWrong { get; } = [];
+			public List<string> TrySuggestions { get; } = [];
+			public List<string> ExceptionTrace { get; } = [];
+			public List<List<string>> ErrorBlocks { get; } = [];
+			public List<string> FailureBlockRaw { get; } = [];
 			public Queue<string> RollingBackstop { get; } = new Queue<string>();
 
 			public void Process(string Line)
@@ -2042,7 +2044,7 @@ LD_HWASAN=1 exec $cmd";
 
 				if (CurrentErrorBlock.Count > 0)
 				{
-					ErrorBlocks.Add(new List<string>(CurrentErrorBlock));
+					ErrorBlocks.Add([.. CurrentErrorBlock]);
 				}
 
 				CurrentErrorBlock.Clear();
@@ -2494,7 +2496,7 @@ LD_HWASAN=1 exec $cmd";
 					DestApkName = AndroidToolChain.InlineArchName(DestApkName, Arch);
 				}
 
-				List<string> InputFiles = new List<string>();
+				List<string> InputFiles = [];
 				// check to see if the libUnreal.so is out of date before trying the slow make apk process
 				if (!bDontBundleLibrariesInAPK)
 				{
@@ -4793,9 +4795,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 				Logger.LogInformation("Cleaning up files based on template dir {TemplateDestinationBase}", TemplateDestinationBase);
 
 				// Make a set of files that are okay to clean up
-				HashSet<string> cleanFiles = new HashSet<string>();
-				cleanFiles.Add("DownloadShim.java");
-				cleanFiles.Add("OBBData.java");
+				HashSet<string> cleanFiles = ["DownloadShim.java", "OBBData.java"];
 				foreach (TemplateFile template in templates)
 				{
 					cleanFiles.Add(Path.GetFileName(template.DestinationFile));
@@ -4906,13 +4906,14 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 			if (bBuildSettingsMatch && !bSkipGradleBuild)
 			{
 				// check if so's are up to date against various inputs
-				List<string> JavaFiles = new List<string>{
-													UnrealOBBDataFileName,
-													UnrealDownloadShimFileName
-												};
-				// Add the generated files too
-				JavaFiles.AddRange(from t in templates select t.SourceFile);
-				JavaFiles.AddRange(from t in templates select t.DestinationFile);
+				List<string> JavaFiles =
+				[
+					UnrealOBBDataFileName,
+					UnrealDownloadShimFileName,
+					// Add the generated files too
+					.. from t in templates select t.SourceFile,
+					.. from t in templates select t.DestinationFile,
+				];
 
 				bBuildSettingsMatch = CheckDependencies(Architectures, ProjectName, ProjectDirectory, IntermediateAndroidPath,
 					UnrealBuildFilesPath, GameBuildFilesPath, JavaFiles, CookFlavor, OutputPath,
@@ -4949,7 +4950,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 			UPL.Init(Archs.Select(x => x.NativeArch), bForDistribution, EngineDirectory, IntermediateAndroidPath, ProjectDirectory, Configuration.ToString(), bSkipGradleBuild, bPerArchBuildDir: true, ArchRemapping: ArchRemapping);
 			
 
-			Dictionary<string, int> NDKArchToCompileSDK = new Dictionary<string, int>();
+			Dictionary<string, int> NDKArchToCompileSDK = [];
 			foreach ((UnrealArch _, string NDKArch) in Archs)
 			{
 				// check if any plugins want to increase the required compile SDK version
@@ -5013,7 +5014,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 							select Tuple.Create(Arch, manifest))];
 			}
 
-			List<string> LLDBExtraSymbolsDirectories = new();
+			List<string> LLDBExtraSymbolsDirectories = [];
 
 			// Need to do stripping here because .apk will stay the same during iteration
 			if (bDontBundleLibrariesInAPK)
@@ -5674,7 +5675,7 @@ popd
 							Directory.CreateDirectory(Path.GetDirectoryName(DestApkName)!);
 
 							// For build machine, get a list of current java.exe tasks already running to ignore for cleanup
-							List<int> PreviousJavaProcesses = new List<int>();
+							List<int> PreviousJavaProcesses = [];
 							if (bIsBuildMachine && OperatingSystem.IsWindows())
 							{
 								string Output;
@@ -6234,7 +6235,7 @@ popd
 
 		private List<string> CollectPluginDataPaths(TargetReceipt Receipt)
 		{
-			List<string> PluginExtras = new List<string>();
+			List<string> PluginExtras = [];
 			if (Receipt == null)
 			{
 				Logger.LogInformation("Receipt is NULL");
@@ -6758,7 +6759,7 @@ import java.util.Collection;
 
 		private void CreateAdditonalBuildPathFiles(string NDKArch, string UnrealBuildPath, XDocument FilesToAdd)
 		{
-			Dictionary<string, string?> PathsAndRootEls = new Dictionary<string, string?>();
+			Dictionary<string, string?> PathsAndRootEls = [];
 
 			foreach (XElement Element in FilesToAdd.Root!.Elements())
 			{

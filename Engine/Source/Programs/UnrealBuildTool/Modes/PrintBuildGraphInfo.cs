@@ -35,7 +35,7 @@ namespace UnrealBuildTool
 			using (ISourceFileWorkingSet WorkingSet = new EmptySourceFileWorkingSet())
 			{
 				// Find the compile commands for each file in the target
-				Dictionary<FileReference, string> FileToCommand = new();
+				Dictionary<FileReference, string> FileToCommand = [];
 				foreach (TargetDescriptor TargetDescriptor in TargetDescriptors)
 				{
 					Logger.LogInformation("------------------------");
@@ -45,15 +45,15 @@ namespace UnrealBuildTool
 					// Create a makefile for the target
 					UEBuildTarget Target = UEBuildTarget.Create(TargetDescriptor, BuildConfiguration, Logger);
 
-					List<UEBuildModule> NoUnityModules = new();
-					List<UEBuildModule> NotOptimizedModules = new();
-					List<UEBuildModule> NoPCHModules = new();
-					List<UEBuildModule> PrivatePCHModules = new();
-					List<UEBuildModule> SharedPCHWithPrivateHeaderModules = new();
+					List<UEBuildModule> NoUnityModules = [];
+					List<UEBuildModule> NotOptimizedModules = [];
+					List<UEBuildModule> NoPCHModules = [];
+					List<UEBuildModule> PrivatePCHModules = [];
+					List<UEBuildModule> SharedPCHWithPrivateHeaderModules = [];
 
 					// Figure out all the modules referenced by this target. This includes all the modules that are referenced, not just the ones compiled into binaries.
 					CppCompileEnvironment GlobalCompileEnvironment = Target.CreateCompileEnvironmentForProjectFiles(Logger);
-					HashSet<UEBuildModule> Modules = new HashSet<UEBuildModule>();
+					HashSet<UEBuildModule> Modules = [];
 					foreach (UEBuildBinary Binary in Target.Binaries)
 					{
 						CppCompileEnvironment BinaryCompileEnvironment = Binary.CreateBinaryCompileEnvironment(GlobalCompileEnvironment);
@@ -148,16 +148,16 @@ namespace UnrealBuildTool
 						}
 					}
 
-					Dictionary<UEBuildModule, PrecompiledHeaderTemplate> ModulesUsingSharedPCHs = new();
+					Dictionary<UEBuildModule, PrecompiledHeaderTemplate> ModulesUsingSharedPCHs = [];
 					if (GlobalCompileEnvironment.SharedPCHs.Any())
 					{
 						Logger.LogInformation(" Shared PCHs:");
-						List<PrecompiledHeaderTemplate> SortedSharedPCHs = new(GlobalCompileEnvironment.SharedPCHs);
+						List<PrecompiledHeaderTemplate> SortedSharedPCHs = [.. GlobalCompileEnvironment.SharedPCHs];
 						SortedSharedPCHs.SortBy(SharedPCH => SharedPCH.Module.Name);
 						foreach (PrecompiledHeaderTemplate Template in SortedSharedPCHs)
 						{
 							Logger.LogInformation("  Module {ModuleName} - {TimesUsed} Permutations:", Template.Module.Name, Template.Instances.Count);
-							List<PrecompiledHeaderInstance> SortedInstances = new(Template.Instances);
+							List<PrecompiledHeaderInstance> SortedInstances = [.. Template.Instances];
 							SortedInstances.SortBy(Instance => Instance.HeaderFile.Name);
 							foreach (PrecompiledHeaderInstance Instance in SortedInstances)
 							{
@@ -167,7 +167,7 @@ namespace UnrealBuildTool
 									Logger.LogInformation("    ParentPCH: {ParentInstanceName}", Instance.ParentPCHInstance.HeaderFile);
 								}
 
-								List<UEBuildModuleCPP> SortedModules = new(Instance.Modules);
+								List<UEBuildModuleCPP> SortedModules = [.. Instance.Modules];
 								SortedModules.SortBy(Module => Module.Name);
 								foreach (UEBuildModuleCPP Module in SortedModules)
 								{
@@ -182,8 +182,8 @@ namespace UnrealBuildTool
 					Logger.LogInformation("NOTE: Anything prefixed with a '!!!' means that the circular dependency could possibly create linker errors.");
 					foreach (UEBuildModule Module in Modules)
 					{
-						List<Stack<UEBuildModule>> ModuleDepStacks = new List<Stack<UEBuildModule>>();
-						FindCircularDependencyModules(Module, Module, new HashSet<UEBuildModule>(), true, new Stack<UEBuildModule>(), ModuleDepStacks);
+						List<Stack<UEBuildModule>> ModuleDepStacks = [];
+						FindCircularDependencyModules(Module, Module, [], true, new Stack<UEBuildModule>(), ModuleDepStacks);
 						if (ModuleDepStacks.Any())
 						{
 							bool UsesSharedPCH = ModulesUsingSharedPCHs.ContainsKey(Module);
@@ -251,7 +251,7 @@ namespace UnrealBuildTool
 					if (IgnoreReferencedModules.Add(DependencyModule))
 					{
 						// Recurse into dependent modules
-						FindCircularDependencyModules(SearchForBuildModule, DependencyModule, new HashSet<UEBuildModule>(IgnoreReferencedModules), false, CurrentStack, ModuleDepStacks);
+						FindCircularDependencyModules(SearchForBuildModule, DependencyModule, [.. IgnoreReferencedModules], false, CurrentStack, ModuleDepStacks);
 					}
 				}
 			}

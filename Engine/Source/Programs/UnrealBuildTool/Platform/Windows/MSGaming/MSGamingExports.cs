@@ -56,7 +56,7 @@ namespace UnrealBuildTool
 			/// read the given config key and return the actions
 			public static IEnumerable<CustomInstallAction> GetFromConfig(ConfigHierarchy EngineIni, string IniSection)
 			{
-				List<CustomInstallAction> CustomInstallActions = new();
+				List<CustomInstallAction> CustomInstallActions = [];
 
 				if (EngineIni!.TryGetValuesGeneric(IniSection, "CustomInstallActions", out CustomInstallAction[]? CustomInstallActionsArray) && CustomInstallActionsArray != null)
 				{

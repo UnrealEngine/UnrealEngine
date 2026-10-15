@@ -18,7 +18,7 @@ namespace UnrealBuildTool
 		/// Platforms to validate
 		/// </summary>
 		[CommandLine("-Platforms=", ListSeparator = '+')]
-		HashSet<UnrealTargetPlatform> Platforms = new HashSet<UnrealTargetPlatform>();
+		HashSet<UnrealTargetPlatform> Platforms = [];
 
 		/// <summary>
 		/// Whether to validate all platforms
@@ -52,7 +52,7 @@ namespace UnrealBuildTool
 			}
 
 			// Output a line for each registered platform
-			List<string> ExceptionMessages = new List<string>();
+			List<string> ExceptionMessages = [];
 			foreach (UnrealTargetPlatform Platform in Platforms)
 			{
 				UEBuildPlatform.TryGetBuildPlatform(Platform, out UEBuildPlatform? BuildPlatform);

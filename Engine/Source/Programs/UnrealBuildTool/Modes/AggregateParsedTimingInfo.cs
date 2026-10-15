@@ -20,9 +20,9 @@ namespace UnrealBuildTool
 		private TimingData? FileTimingData;
 		private readonly ConcurrentDictionary<string, int> DecompressedFileSizes = new ConcurrentDictionary<string, int>();
 		private readonly ConcurrentDictionary<string, byte[]> CompressedFiles = new ConcurrentDictionary<string, byte[]>();
-		private readonly ConcurrentBag<TimingData> AggregateIncludes = new ConcurrentBag<TimingData>();
-		private readonly ConcurrentBag<TimingData> AggregateClasses = new ConcurrentBag<TimingData>();
-		private readonly ConcurrentBag<TimingData> AggregateFunctions = new ConcurrentBag<TimingData>();
+		private readonly ConcurrentBag<TimingData> AggregateIncludes = [];
+		private readonly ConcurrentBag<TimingData> AggregateClasses = [];
+		private readonly ConcurrentBag<TimingData> AggregateFunctions = [];
 		private readonly Lock AddFileLock = new();
 
 		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
@@ -74,7 +74,7 @@ namespace UnrealBuildTool
 			if (Arguments.HasValue("-CompileTimingFile="))
 			{
 				FileReference CompileTimingFile = Arguments.GetFileReference("-CompileTimingFile=");
-				Dictionary<string, double> CompileTimes = new Dictionary<string, double>();
+				Dictionary<string, double> CompileTimes = [];
 				foreach (KeyValuePair<string, TimingData> TimingData in FileTimingData.Children)
 				{
 					CompileTimes.Add(JsonWriter.EscapeString(TimingData.Key), TimingData.Value.InclusiveDuration);
@@ -137,7 +137,7 @@ namespace UnrealBuildTool
 				{
 					// Flatten the includes for aggregation.
 					IEnumerable<TimingData> Includes = ParsedTimingData.Children["IncludeTimings"].Children.Values;
-					Dictionary<string, TimingData> FlattenedIncludes = new Dictionary<string, TimingData>();
+					Dictionary<string, TimingData> FlattenedIncludes = [];
 					FlattenIncludes(FlattenedIncludes, Includes);
 					foreach (TimingData Include in FlattenedIncludes.Values)
 					{
@@ -198,8 +198,8 @@ namespace UnrealBuildTool
 
 		private static IEnumerable<TimingData> GroupChildren(IEnumerable<TimingData> Children, TimingDataType Type)
 		{
-			List<TimingData> GroupedChildren = new List<TimingData>();
-			Dictionary<string, List<TimingData>> ChildGroups = new Dictionary<string, List<TimingData>>();
+			List<TimingData> GroupedChildren = [];
+			Dictionary<string, List<TimingData>> ChildGroups = [];
 			foreach (TimingData Child in Children)
 			{
 				// See if this is a templated class. If not, add it as is.
@@ -222,7 +222,7 @@ namespace UnrealBuildTool
 					// See if we have a group for this template already. If not, add it.
 					if (!ChildGroups.ContainsKey(GroupName))
 					{
-						ChildGroups.Add(GroupName, new List<TimingData>());
+						ChildGroups.Add(GroupName, []);
 					}
 
 					ChildGroups[GroupName].Add(Child);

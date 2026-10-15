@@ -84,7 +84,7 @@ namespace UnrealBuildTool
 
 		static string NormalizeVersion(string Version)
 		{
-			List<string> Components = new();
+			List<string> Components = [];
 			foreach (string Part in Version.Split('.'))
 			{
 				// Take each component's leading digits, so a suffixed patch like "8-epic" still contributes "8".

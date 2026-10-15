@@ -69,7 +69,7 @@ namespace UnrealBuildTool
 		[SupportedOSPlatform("windows")]
 		public static List<KeyValuePair<string, DirectoryReference>> GetWindowsSdkDirs()
 		{
-			List<KeyValuePair<string, DirectoryReference>> WindowsSdkDirs = new List<KeyValuePair<string, DirectoryReference>>();
+			List<KeyValuePair<string, DirectoryReference>> WindowsSdkDirs = [];
 
 			// Add the default directory first
 			VersionNumber? Version;

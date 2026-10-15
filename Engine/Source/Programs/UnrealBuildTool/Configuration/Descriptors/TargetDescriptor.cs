@@ -210,7 +210,7 @@ namespace UnrealBuildTool
 			}
 
 			// If there are any additional command line arguments
-			List<string> AdditionalArguments = new List<string>();
+			List<string> AdditionalArguments = [];
 			if (Arguments != null)
 			{
 				// Apply the arguments to this object
@@ -286,7 +286,7 @@ namespace UnrealBuildTool
 		/// <returns>List of target descriptors</returns>
 		public static List<TargetDescriptor> ParseCommandLine(CommandLineArguments Arguments, BuildConfiguration BuildConfiguration, ILogger Logger)
 		{
-			List<TargetDescriptor> TargetDescriptors = new List<TargetDescriptor>();
+			List<TargetDescriptor> TargetDescriptors = [];
 			ParseCommandLine(Arguments, BuildConfiguration.UsePrecompiled, BuildConfiguration.SkipRulesCompile, BuildConfiguration.ForceRulesCompile, TargetDescriptors, Logger);
 
 			// apply the intermediate environment from the build configuration
@@ -315,14 +315,14 @@ namespace UnrealBuildTool
 		/// <returns>List of target descriptors</returns>
 		public static List<TargetDescriptor> ParseCommandLine(CommandLineArguments Arguments, bool bUsePrecompiled, bool bSkipRulesCompile, bool bForceRulesCompile, ILogger Logger)
 		{
-			List<TargetDescriptor> TargetDescriptors = new List<TargetDescriptor>();
+			List<TargetDescriptor> TargetDescriptors = [];
 			ParseCommandLine(Arguments, bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, TargetDescriptors, Logger);
 			return TargetDescriptors;
 		}
 
 		public static IEnumerable<FileReference?> ParseCommandLineForProjects(CommandLineArguments Arguments, ILogger Logger)
 		{
-			List<TargetDescriptor> SimplifiedTargetDescriptors = new List<TargetDescriptor>();
+			List<TargetDescriptor> SimplifiedTargetDescriptors = [];
 			ParseCommandLine(Arguments, false, true, false, bCreateSimplifiedDescriptors: true, SimplifiedTargetDescriptors, Logger);
 			return SimplifiedTargetDescriptors.Select(x => x.ProjectFile);
 		}
@@ -402,9 +402,9 @@ namespace UnrealBuildTool
 
 		private static void ParseSingleCommandLine(CommandLineArguments Arguments, bool bUsePrecompiled, bool bSkipRulesCompile, bool bForceRulesCompile, bool bCreateSimplifiedDescriptors, List<TargetDescriptor> TargetDescriptors, ILogger Logger)
 		{
-			List<UnrealTargetPlatform> Platforms = new List<UnrealTargetPlatform>();
-			List<UnrealTargetConfiguration> Configurations = new List<UnrealTargetConfiguration>();
-			List<string> TargetNames = new List<string>();
+			List<UnrealTargetPlatform> Platforms = [];
+			List<UnrealTargetConfiguration> Configurations = [];
+			List<string> TargetNames = [];
 			FileReference? ProjectFile = Arguments.GetFileReferenceOrDefault("-Project=", null);
 
 			// Settings for creating/using static libraries for the engine

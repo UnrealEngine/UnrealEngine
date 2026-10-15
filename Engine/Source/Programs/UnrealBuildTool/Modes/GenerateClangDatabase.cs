@@ -21,14 +21,14 @@ namespace UnrealBuildTool
 		/// Relative to the root directory, or to the project file.
 		/// </summary>
 		[CommandLine("-Include=")]
-		List<string> IncludeRules = new List<string>();
+		List<string> IncludeRules = [];
 
 		/// <summary>
 		/// Optional set of source files to exclude from the compile database. 
 		/// Relative to the root directory, or to the project file.
 		/// </summary>
 		[CommandLine("-Exclude=")]
-		List<string> ExcludeRules = new List<string>();
+		List<string> ExcludeRules = [];
 #pragma warning restore IDE0044
 
 		/// <summary>
@@ -87,7 +87,7 @@ namespace UnrealBuildTool
 			using (ISourceFileWorkingSet WorkingSet = new EmptySourceFileWorkingSet())
 			{
 				// Find the compile commands for each file in the target
-				Dictionary<Tuple<string, string>, string> FileToCommand = new();
+				Dictionary<Tuple<string, string>, string> FileToCommand = [];
 				foreach (TargetDescriptor TargetDescriptor in TargetDescriptors)
 				{
 					// Disable PCHs and unity builds for the target
@@ -113,7 +113,7 @@ namespace UnrealBuildTool
 					if (bExecCodeGenActions)
 					{
 						// Filter all the actions to execute
-						HashSet<FileItem> PrerequisiteItems = new HashSet<FileItem>(Makefile.Actions.SelectMany(x => x.ProducedItems).Where(x => x.HasExtension(".h") || x.HasExtension(".cpp") || x.HasExtension(".cc") || x.HasExtension(".cxx") || x.HasExtension(".c")));
+						HashSet<FileItem> PrerequisiteItems = [.. Makefile.Actions.SelectMany(x => x.ProducedItems).Where(x => x.HasExtension(".h") || x.HasExtension(".cpp") || x.HasExtension(".cc") || x.HasExtension(".cxx") || x.HasExtension(".c"))];
 						List<LinkedAction> PrerequisiteActions = ActionGraph.GatherPrerequisiteActions(Actions, PrerequisiteItems);
 
 						Utils.ExecuteCustomBuildSteps(Makefile.PreBuildScripts, Logger);
@@ -123,7 +123,7 @@ namespace UnrealBuildTool
 						{
 							Logger.LogInformation("Executing actions that produce source files...");
 							ActionGraph.CreateDirectoriesForProducedItems(PrerequisiteActions);
-							await ActionGraph.ExecuteActionsAsync(BuildConfiguration, PrerequisiteActions, new List<TargetDescriptor> { TargetDescriptor }, Logger);
+							await ActionGraph.ExecuteActionsAsync(BuildConfiguration, PrerequisiteActions, [TargetDescriptor], Logger);
 						}
 					}
 
@@ -192,7 +192,7 @@ namespace UnrealBuildTool
 
 		private static IEnumerable<string> GetExtraPlatformArguments(UEToolChain TargetToolChain)
 		{
-			IList<string> ExtraPlatformArguments = new List<string>();
+			IList<string> ExtraPlatformArguments = [];
 
 			ClangToolChain? ClangToolChain = TargetToolChain as ClangToolChain;
 			ClangToolChain?.AddExtraToolArguments(ExtraPlatformArguments);

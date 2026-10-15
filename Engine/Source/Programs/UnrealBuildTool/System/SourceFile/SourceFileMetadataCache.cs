@@ -49,7 +49,7 @@ namespace UnrealBuildTool
 			/// <summary>
 			/// List of files this particular file is inlining
 			/// </summary>
-			public List<string> InlinedFileNames = new List<string>();
+			public List<string> InlinedFileNames = [];
 		}
 
 		/// <summary>
@@ -300,7 +300,7 @@ namespace UnrealBuildTool
 			bool bUsesAPIDefine = false;
 			int InsideDeprecationScope = 0;
 
-			SortedSet<string> Includes = new();
+			SortedSet<string> Includes = [];
 			foreach (string Line in FileText)
 			{
 				if (!bUsesAPIDefine)

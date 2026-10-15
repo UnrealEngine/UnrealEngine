@@ -208,7 +208,7 @@ namespace UnrealBuildTool
 			// is deterministic and readable. KDevelop sorts its own build-configuration dropdown by
 			// group name regardless, so this does not control the displayed order; the usable-list
 			// win comes from the -game target trimming above.
-			List<(string Title, string TargetName, string ConfName)> Configs = new List<(string, string, string)>();
+			List<(string Title, string TargetName, string ConfName)> Configs = [];
 
 			foreach (ProjectFile Project in GeneratedProjectFiles)
 			{
@@ -297,8 +297,8 @@ namespace UnrealBuildTool
 		/// <param name="Logger">Logger for output</param>
 		private void WriteCustomDefinesAndIncludesSection(ref StringBuilder FileContent, ILogger Logger)
 		{
-			List<string> IncludeDirectories = new List<string>();
-			List<string> DefineHolder = new List<string>();
+			List<string> IncludeDirectories = [];
+			List<string> DefineHolder = [];
 
 			foreach (ProjectFile CurProject in GeneratedProjectFiles)
 			{

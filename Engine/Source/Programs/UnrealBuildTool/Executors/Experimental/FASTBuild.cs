@@ -328,7 +328,7 @@ namespace UnrealBuildTool
 		//////////////////////////////////////////
 		// Action Helpers
 
-		private readonly Dictionary<LinkedAction, long>  _actionToId = new();
+		private readonly Dictionary<LinkedAction, long>  _actionToId = [];
 		private long _actionIdIndex = 0;
 
 		private long GetActionID(LinkedAction Action)
@@ -375,13 +375,10 @@ namespace UnrealBuildTool
 			return ActionToDependencyString(GetActionID(Action), Action.StatusDescription, Action.CommandDescription, Action.ActionType);
 		}
 
-		private readonly HashSet<string> ForceLocalCompileModules = new HashSet<string>()
-		{
-			"Module.ProxyLODMeshReduction"
-		};
+		private readonly HashSet<string> ForceLocalCompileModules = ["Module.ProxyLODMeshReduction"];
 
-		private readonly HashSet<string> ForceOverwriteCompilerOptionModules = new HashSet<string>()
-		{
+		private readonly HashSet<string> ForceOverwriteCompilerOptionModules =
+		[
 			"Module.USDStageImporter",
 			"Module.USDUtilities",
 			"Module.UnrealUSDWrapper",
@@ -392,7 +389,7 @@ namespace UnrealBuildTool
 			"Module.USDTests",
 			"Module.USDStageEditor",
 			"Module.USDExporter"
-		};
+		];
 
 		private enum FBBuildType
 		{
@@ -542,7 +539,7 @@ namespace UnrealBuildTool
 
 		private static Dictionary<string, string> ParseCommandLineOptions(string LocalToolName, string CompilerCommandLine, string[] SpecialOptions, ILogger Logger, bool SaveResponseFile = false)
 		{
-			Dictionary<string, string> ParsedCompilerOptions = new Dictionary<string, string>();
+			Dictionary<string, string> ParsedCompilerOptions = [];
 
 			// Make sure we substituted the known environment variables with corresponding BFF friendly imported vars
 			CompilerCommandLine = SubstituteEnvironmentVariables(CompilerCommandLine);
@@ -550,11 +547,11 @@ namespace UnrealBuildTool
 			// Some tricky defines /DTROUBLE=\"\\\" abc  123\\\"\" aren't handled properly by either Unreal or FASTBuild, but we do our best.
 			char[] SpaceChar = [' '];
 			string[] RawTokens = CompilerCommandLine.Trim().Split(' ');
-			List<string> ProcessedTokens = new List<string>();
+			List<string> ProcessedTokens = [];
 			bool QuotesOpened = false;
 			string PartialToken = "";
 			string ResponseFilePath = "";
-			List<string> AllTokens = new List<string>();
+			List<string> AllTokens = [];
 
 			int ResponseFileTokenIndex = Array.FindIndex(RawTokens, RawToken => RawToken.StartsWith("@\"", StringComparison.Ordinal));
 			if (ResponseFileTokenIndex == -1)
@@ -982,7 +979,7 @@ namespace UnrealBuildTool
 				AddText($"\t\t'$Root$/mspdb{platformVersionNumber}.dll'\n");
 
 				string RedistInstallDirectory = String.Format("{0}/Redist/MSVC", VCEnv.GetVCInstallDirectory());
-				List<string> PotentialMSVCRedistPaths = new List<string>(Directory.EnumerateDirectories(RedistInstallDirectory));
+				List<string> PotentialMSVCRedistPaths = [.. Directory.EnumerateDirectories(RedistInstallDirectory)];
 				string? PrefferedMSVCRedistPath = null;
 				string? FinalMSVCRedistPath = "";
 
@@ -1018,7 +1015,7 @@ namespace UnrealBuildTool
 					}
 				}
 
-				PotentialMSVCRedistPaths = new List<string>(Directory.EnumerateDirectories(String.Format("{0}/{1}", PrefferedMSVCRedistPath, VCEnv.Architecture)));
+				PotentialMSVCRedistPaths = [.. Directory.EnumerateDirectories(String.Format("{0}/{1}", PrefferedMSVCRedistPath, VCEnv.Architecture))];
 
 				FinalMSVCRedistPath = PotentialMSVCRedistPaths.Find(x => x.Contains(".CRT", StringComparison.Ordinal));
 

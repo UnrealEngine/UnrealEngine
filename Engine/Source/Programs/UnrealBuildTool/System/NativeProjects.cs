@@ -185,7 +185,7 @@ namespace UnrealBuildTool
 		{
 			return RequiresTempTarget(
 				UProjectFile,
-				new List<UnrealTargetConfiguration>() { UnrealTargetConfiguration.Development, UnrealTargetConfiguration.Shipping },
+				[UnrealTargetConfiguration.Development, UnrealTargetConfiguration.Shipping],
 				out Reason,
 				Logger);
 		}
@@ -555,8 +555,7 @@ namespace UnrealBuildTool
 				NewPluginNames.Add(FirstReference.Name);
 
 				// Queue of plugin references to consider
-				List<PluginReferenceDescriptor> NewPluginReferences = new List<PluginReferenceDescriptor>();
-				NewPluginReferences.Add(FirstReference);
+				List<PluginReferenceDescriptor> NewPluginReferences = [FirstReference];
 
 				// Loop through the queue of plugin references that need to be enabled, queuing more items as we go
 				for (int Idx = 0; Idx < NewPluginReferences.Count; Idx++)

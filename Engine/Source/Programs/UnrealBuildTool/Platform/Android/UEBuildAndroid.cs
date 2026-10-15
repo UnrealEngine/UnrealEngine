@@ -87,7 +87,7 @@ namespace UnrealBuildTool
 		{
 			if (CachedActiveArchitectures == null || ProjectFile != CachedActiveArchesProject)
 			{
-				List<string> ActiveArches = new();
+				List<string> ActiveArches = [];
 				CachedActiveArchesProject = ProjectFile;
 
 				// look in ini settings for what platforms to compile for
@@ -364,7 +364,7 @@ namespace UnrealBuildTool
 		public override List<FileReference> FinalizeBinaryPaths(FileReference BinaryName, FileReference? ProjectFile, ReadOnlyTargetRules Target)
 		{
 			// make multiple output binaries
-			List<FileReference> AllBinaries = new List<FileReference>();
+			List<FileReference> AllBinaries = [];
 			foreach (UnrealArch Architecture in Target.Architectures.Architectures)
 			{
 				string BinaryPath;

@@ -15,13 +15,14 @@ namespace UnrealBuildTool
 		private static readonly XNamespace BuildGraphNamespace = XNamespace.Get("http://www.epicgames.com/BuildGraph");
 		private static readonly XNamespace SchemaInstance = XNamespace.Get("http://www.w3.org/2001/XMLSchema-instance");
 		private static readonly XNamespace SchemaLocation = XNamespace.Get("http://www.epicgames.com/BuildGraph ../../Build/Graph/Schema.xsd");
-		private static readonly List<string> RestrictedFoldersNonPlatform = new List<string>() {
+		private static readonly List<string> RestrictedFoldersNonPlatform =
+		[
 			RestrictedFolder.LimitedAccess.ToString(),
 			RestrictedFolder.NotForLicensees.ToString(),
 			RestrictedFolder.NoRedist.ToString(),
 			RestrictedFolder.EpicInternal.ToString(),
 			RestrictedFolder.CarefullyRedist.ToString()
-		};
+		];
 
 		/// <summary>
 		/// Check if running in test mode.
@@ -41,7 +42,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Additional directories to be included for compilation for implicit tests.
 		/// </summary>
-		public List<DirectoryReference> ImplicitAdditionalDirectories = new List<DirectoryReference>();
+		public List<DirectoryReference> ImplicitAdditionalDirectories = [];
 
 		/// <summary>
 		/// Constructs a TestModuleRules object as its own test module.
@@ -257,7 +258,7 @@ namespace UnrealBuildTool
 
 			string NonPublicPathPlatform;
 
-			Dictionary<string, XDocument> SaveAtEnd = new Dictionary<string, XDocument>();
+			Dictionary<string, XDocument> SaveAtEnd = [];
 
 			// Generate peroperty file for each supported platform
 			foreach (UnrealTargetPlatform ValidPlatform in TestMetadata.SupportedPlatforms)
@@ -319,7 +320,7 @@ namespace UnrealBuildTool
 				Root = SaveAtEnd[GeneratedPropertiesPlatformFile].Root!;
 
 				// Optional metadata, use Expand and set any non-default metadata
-				Dictionary<string, string> ExpandArguments = new Dictionary<string, string>();
+				Dictionary<string, string> ExpandArguments = [];
 
 				if (!IsRestrictedPlatformName)
 				{

@@ -4,6 +4,6 @@ namespace UnrealBuildTool
 {
 	internal class AvailableTargetsConfigurations
 	{
-		public Dictionary<string, AvailableConfiguration> Targets { get; set; } = new();
+		public Dictionary<string, AvailableConfiguration> Targets { get; set; } = [];
 	}
 }

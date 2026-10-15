@@ -120,7 +120,7 @@ namespace UnrealBuildTool
 		{
 			if (PermittedReferences == null)
 			{
-				Dictionary<RestrictedFolder, RestrictedFolder[]> NewPermittedReferences = new Dictionary<RestrictedFolder, RestrictedFolder[]>();
+				Dictionary<RestrictedFolder, RestrictedFolder[]> NewPermittedReferences = [];
 				foreach (KeyValuePair<string, DataDrivenPlatformInfo.ConfigDataDrivenPlatformInfo> Pair in DataDrivenPlatformInfo.GetAllPlatformInfos())
 				{
 					if (Pair.Value.bIsConfidential)
@@ -219,7 +219,7 @@ namespace UnrealBuildTool
 		/// <returns>Array of restricted folder names</returns>
 		public static List<RestrictedFolder> FindRestrictedFolders(DirectoryReference BaseDir, DirectoryReference OtherDir)
 		{
-			List<RestrictedFolder> Folders = new List<RestrictedFolder>();
+			List<RestrictedFolder> Folders = [];
 			if (OtherDir.IsUnderDirectory(BaseDir))
 			{
 				foreach (RestrictedFolder Value in RestrictedFolder.GetValues())

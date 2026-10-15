@@ -210,7 +210,7 @@ namespace UnrealBuildTool
 				return null;
 			}
 
-			List<XCFrameworkVariantEntry> Variants = new List<XCFrameworkVariantEntry>();
+			List<XCFrameworkVariantEntry> Variants = [];
 			foreach (XmlNode VariantDict in FrameworkVariantDicts)
 			{
 				XCFrameworkVariantEntry? Variant = XCFrameworkVariantEntry.Parse(VariantDict, Logger);
@@ -387,7 +387,7 @@ namespace UnrealBuildTool
 					return null;
 				}
 
-				List<string> ListOfStrings = new List<string>();
+				List<string> ListOfStrings = [];
 				foreach (XmlNode ChildNode in ValueNode.ChildNodes)
 				{
 					string? ParsedString = ParseString(ChildNode, Logger);

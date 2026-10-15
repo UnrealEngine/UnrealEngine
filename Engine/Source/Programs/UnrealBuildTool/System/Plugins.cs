@@ -74,7 +74,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Children plugin files that can be added to this plugin (platform extensions)
 		/// </summary>
-		public readonly List<FileReference> ChildFiles = new List<FileReference>();
+		public readonly List<FileReference> ChildFiles = [];
 
 		/// <summary>
 		/// The plugin descriptor
@@ -161,7 +161,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Unordered list of all the discovered plugins matching the above name.
 		/// </summary>
-		public readonly List<PluginInfo> KnownVersions = new List<PluginInfo>();
+		public readonly List<PluginInfo> KnownVersions = [];
 
 		/// <summary>
 		/// Constructor which takes the specified PluginInfo and adds it to the set.
@@ -317,10 +317,8 @@ namespace UnrealBuildTool
 		/// <returns>Sequence of PluginInfo objects, one for each discovered plugin</returns>
 		public static List<PluginInfo> ReadAvailablePlugins(DirectoryReference EngineDir, DirectoryReference? ProjectDir, List<DirectoryReference>? AdditionalDirectories)
 		{
-			List<PluginInfo> Plugins = new List<PluginInfo>();
-
 			// Read all the engine plugins
-			Plugins.AddRange(ReadEnginePlugins(EngineDir));
+			List<PluginInfo> Plugins = [.. ReadEnginePlugins(EngineDir)];
 
 			// Read all the project plugins
 			if (ProjectDir != null)
@@ -357,9 +355,11 @@ namespace UnrealBuildTool
 		/// <returns>Sequence of the found PluginInfo object.</returns>
 		public static IReadOnlyList<PluginInfo> ReadProjectPlugins(DirectoryReference ProjectDirectory)
 		{
-			List<PluginInfo> Plugins = new List<PluginInfo>();
-			Plugins.AddRange(ReadPluginsFromDirectory(ProjectDirectory, "Plugins", PluginType.Project));
-			Plugins.AddRange(ReadPluginsFromDirectory(ProjectDirectory, "Mods", PluginType.Mod));
+			List<PluginInfo> Plugins =
+			[
+				.. ReadPluginsFromDirectory(ProjectDirectory, "Plugins", PluginType.Project),
+				.. ReadPluginsFromDirectory(ProjectDirectory, "Mods", PluginType.Mod),
+			];
 			return Plugins.AsReadOnly();
 		}
 
@@ -628,8 +628,8 @@ namespace UnrealBuildTool
 				// look for directories in RootDirectory and and extension directories under RootDirectory
 				List<DirectoryReference> RootDirectories = Unreal.GetExtensionDirs(RootDirectory, Subdirectory);
 
-				Dictionary<PluginInfo, FileReference> ChildPlugins = new Dictionary<PluginInfo, FileReference>();
-				List<PluginInfo> AllParentPlugins = new List<PluginInfo>();
+				Dictionary<PluginInfo, FileReference> ChildPlugins = [];
+				List<PluginInfo> AllParentPlugins = [];
 
 				// Create all in parallel
 				ConcurrentDictionary<FileReference, PluginInfo> CreatedInfos = [];

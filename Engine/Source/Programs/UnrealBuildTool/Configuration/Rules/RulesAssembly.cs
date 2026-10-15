@@ -168,7 +168,7 @@ namespace UnrealBuildTool
 			this.Parent = Parent;
 
 			// Find all the source files
-			HashSet<FileReference> AssemblySourceFilesHashSet = new HashSet<FileReference>();
+			HashSet<FileReference> AssemblySourceFilesHashSet = [];
 			AssemblySourceFilesHashSet.UnionWith(ModuleFileToContext.Keys);
 			AssemblySourceFilesHashSet.UnionWith(TargetFiles);
 			AssemblySourceFiles = AssemblySourceFilesHashSet;
@@ -183,7 +183,7 @@ namespace UnrealBuildTool
 				{
 					if (CurrentParent.CompiledAssembly != null)
 					{
-						ReferencedAssembies ??= new List<string>();
+						ReferencedAssembies ??= [];
 
 						ReferencedAssembies.Add(CurrentParent.CompiledAssembly.Location);
 					}
@@ -307,9 +307,7 @@ namespace UnrealBuildTool
 		/// <returns>List of preprocessor definitions that should be set</returns>
 		public static List<string> GetPreprocessorDefinitions()
 		{
-			List<string> PreprocessorDefines = new List<string>();
-			PreprocessorDefines.Add("WITH_FORWARDED_MODULE_RULES_CTOR");
-			PreprocessorDefines.Add("WITH_FORWARDED_TARGET_RULES_CTOR");
+			List<string> PreprocessorDefines = ["WITH_FORWARDED_MODULE_RULES_CTOR", "WITH_FORWARDED_TARGET_RULES_CTOR"];
 
 			// Define macros for the Unreal engine version, starting with 4.17
 			// Assumes the current MajorVersion is 6
@@ -575,7 +573,7 @@ namespace UnrealBuildTool
 				RulesObject.bPrecompile = (RulesObject.bTreatAsEngineModule || ModuleName.Equals("UnrealGame", StringComparison.OrdinalIgnoreCase)) && Target.bPrecompile;
 				RulesObject.bUsePrecompiled = bReadOnly;
 				RulesObject.RulesAssembly = this;
-				RulesObject.DirectoriesForModuleSubClasses = new();
+				RulesObject.DirectoriesForModuleSubClasses = [];
 				RulesObject.DirectoriesForModuleSubClasses.Add(BaseRulesObjectType, RulesObject.Directory);
 
 				// go up the type hierarchy (if there is a hierarchy), looking for any extra directories for the module
@@ -583,7 +581,7 @@ namespace UnrealBuildTool
 				{
 					Type SubType = RulesObjectType;
 
-					RulesObject.SubclassRules = new List<string>();
+					RulesObject.SubclassRules = [];
 					while (SubType != BaseRulesObjectType)
 					{
 						FileReference? SubTypeFileName;
@@ -1002,7 +1000,7 @@ namespace UnrealBuildTool
 		public string GetTargetNameByType(TargetType Type, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, FileReference? ProjectFile, ILogger Logger)
 		{
 			// Create all the targets in this assembly 
-			List<string> Matches = new List<string>();
+			List<string> Matches = [];
 			foreach (KeyValuePair<string, FileReference> TargetPair in TargetNameToTargetFile)
 			{
 				TargetRules? Rules = CreateTargetRulesInstance(TargetPair.Key + "Target", new TargetInfo(TargetPair.Key, Platform, Configuration, null, ProjectFile, null), Logger);

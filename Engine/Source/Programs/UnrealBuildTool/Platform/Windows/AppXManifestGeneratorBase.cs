@@ -71,7 +71,7 @@ namespace UnrealBuildTool
 		protected string? DefaultAppXCultureId;
 
 		/// lookup table for UE's CultureToStage StageId to AppX CultureId
-		protected Dictionary<string, string> UEStageIdToAppXCultureId = new Dictionary<string, string>();
+		protected Dictionary<string, string> UEStageIdToAppXCultureId = [];
 
 		/// the platform to generate the manifest for
 		protected UnrealTargetPlatform Platform;

@@ -30,7 +30,7 @@ namespace UnrealBuildTool
 		private readonly string FrameworkExecutableExtension = OperatingSystem.IsWindows() ? ".exe" : "";
 		private readonly string FrameworkLibraryExtension = ".dll";
 
-		private readonly ConcurrentBag<BuildTarget> BuildTargets = new();
+		private readonly ConcurrentBag<BuildTarget> BuildTargets = [];
 
 #pragma warning disable IDE0044 // Make field readonly - these private static fields are set by XML configuration.
 		/// <summary>
@@ -241,7 +241,7 @@ namespace UnrealBuildTool
 				return "\"" + Value + "\"";
 			}
 
-			private readonly List<string> Lines = new List<string>();
+			private readonly List<string> Lines = [];
 			private string TabString = "";
 		}
 
@@ -272,7 +272,7 @@ namespace UnrealBuildTool
 
 			if (bForeignProject)
 			{
-				Projects = new List<ProjectFile>();
+				Projects = [];
 				foreach (ProjectFile Project in AllProjectFiles)
 				{
 					if (GameProjectName == Project.ProjectFilePath.GetFileNameWithoutAnyExtensions())
@@ -284,7 +284,7 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				Projects = new List<ProjectFile>(AllProjectFiles);
+				Projects = [.. AllProjectFiles];
 			}
 			Projects.Sort((A, B) => { return String.Compare(A.ProjectFilePath.GetFileName(), B.ProjectFilePath.GetFileName(), StringComparison.Ordinal); });
 
@@ -376,12 +376,12 @@ namespace UnrealBuildTool
 			}
 
 			// we do not need to keep track of which binary the invocation belongs to, only which target, as such we join all binaries into a single set
-			Dictionary<DirectoryReference, string> ModuleDirectoryToCompileCommand = new Dictionary<DirectoryReference, string>();
+			Dictionary<DirectoryReference, string> ModuleDirectoryToCompileCommand = [];
 
 			CppStandardVersion CppStandard = CppStandardVersion.EngineDefault;
 			foreach ((UEBuildModuleCPP Module, CppCompileEnvironment ModuleCompileEnvironment) in Modules)
 			{
-				List<FileReference> ForceIncludePaths = new List<FileReference>(ModuleCompileEnvironment.ForceIncludeFiles.Select(x => x.Location));
+				List<FileReference> ForceIncludePaths = [.. ModuleCompileEnvironment.ForceIncludeFiles.Select(x => x.Location)];
 				if (ModuleCompileEnvironment.PrecompiledHeaderIncludeFilename != null)
 				{
 					ForceIncludePaths.Add(ModuleCompileEnvironment.PrecompiledHeaderIncludeFilename);
@@ -453,7 +453,7 @@ namespace UnrealBuildTool
 				public TargetType Type;
 				// For native projects only
 				public TargetRules? TargetRules;
-				public List<BuildProduct> BuildProducts = new List<BuildProduct>();
+				public List<BuildProduct> BuildProducts = [];
 
 				public Target(Project InParentProject, TargetRules InTargetRules)
 				{
@@ -479,7 +479,7 @@ namespace UnrealBuildTool
 			{
 				public string Name;
 				public ProjectFile SourceProject;
-				public List<Target> Targets = new List<Target>();
+				public List<Target> Targets = [];
 
 				public override string ToString()
 				{
@@ -493,9 +493,9 @@ namespace UnrealBuildTool
 				}
 			}
 
-			public List<Project> NativeProjects = new List<Project>();
-			public List<Project> CSharpProjects = new List<Project>();
-			public List<Project> AllProjects = new List<Project>();
+			public List<Project> NativeProjects = [];
+			public List<Project> CSharpProjects = [];
+			public List<Project> AllProjects = [];
 		}
 
 		private ProjectData GatherProjectData(List<ProjectFile> InProjects)
@@ -515,7 +515,7 @@ namespace UnrealBuildTool
 					foreach (ProjectTarget Target in Project.ProjectTargets.OfType<ProjectTarget>())
 					{
 						UnrealTargetConfiguration[] Configs = (UnrealTargetConfiguration[])Enum.GetValues(typeof(UnrealTargetConfiguration));
-						List<UnrealTargetPlatform> Platforms = new List<UnrealTargetPlatform>(Target.TargetRules!.GetSupportedPlatforms());
+						List<UnrealTargetPlatform> Platforms = [.. Target.TargetRules!.GetSupportedPlatforms()];
 
 						ProjectData.Target NewTarget = new ProjectData.Target(NewProject, Target.TargetRules);
 
@@ -582,7 +582,7 @@ namespace UnrealBuildTool
 
 							DirectoryReference OutputPath = Info.GetOutputDir(VCSharpProject.ProjectFilePath.Directory);
 							FileReference? OutputFile = null;
-							HashSet<FileReference> ProjectBuildProducts = new HashSet<FileReference>();
+							HashSet<FileReference> ProjectBuildProducts = [];
 							Info.FindCompiledBuildProducts(OutputPath, ProjectBuildProducts);
 							foreach (FileReference ProjectBuildProduct in ProjectBuildProducts)
 							{
@@ -624,8 +624,8 @@ namespace UnrealBuildTool
 			{
 				OutFile.BeginArray("configurations");
 				{
-					HashSet<FileReference> AllSourceFiles = new HashSet<FileReference>();
-					Dictionary<DirectoryReference, string> AllModuleCommandLines = new Dictionary<DirectoryReference, string>();
+					HashSet<FileReference> AllSourceFiles = [];
+					Dictionary<DirectoryReference, string> AllModuleCommandLines = [];
 					FileReference? CompilerPath = null;
 					DirectoryReference? SysRootPath = null;
 					CppStandardVersion CppStandard = CppStandardVersion.Default;
@@ -875,7 +875,7 @@ namespace UnrealBuildTool
 				DirectoryReference ResponseFileDir = DirectoryReference.Combine(CompileCommandsFile.Directory, CompileCommandsFile.GetFileNameWithoutExtension());
 				DirectoryReference.CreateDirectory(ResponseFileDir);
 
-				Dictionary<DirectoryReference, FileReference?> DirectoryToResponseFile = new Dictionary<DirectoryReference, FileReference?>();
+				Dictionary<DirectoryReference, FileReference?> DirectoryToResponseFile = [];
 				foreach (KeyValuePair<DirectoryReference, string> Pair in ModuleCommandLines)
 				{
 					FileReference ResponseFile = FileReference.Combine(ResponseFileDir, String.Format("{0}.{1}.rsp", Pair.Key.GetDirectoryName(), DirectoryToResponseFile.Count));
@@ -1277,8 +1277,7 @@ namespace UnrealBuildTool
 
 			string LaunchTaskName = String.Format("{0} {1} {2} Deploy", Target.Name, BuildProduct.Platform, BuildProduct.Config);
 
-			List<string> ConfigTypes = new List<string>();
-			ConfigTypes.Add("Launch");
+			List<string> ConfigTypes = ["Launch"];
 			if (BuildProduct.Config == UnrealTargetConfiguration.Development)
 			{
 				ConfigTypes.Add("Attach");
@@ -1334,8 +1333,7 @@ namespace UnrealBuildTool
 		private void WriteNativeLaunchConfig(ProjectData.Project InProject, JsonFile OutFile, ProjectData.Target Target, ProjectData.BuildProduct BuildProduct)
 		{
 			bool bIsLinux = BuildProduct.Platform == UnrealTargetPlatform.Linux;
-			List<string> Types = new List<string>();
-			Types.Add("Launch");
+			List<string> Types = ["Launch"];
 
 			if (bAddDebugAttachConfig && bIsLinux)
 			{
@@ -1589,9 +1587,7 @@ namespace UnrealBuildTool
 
 			// Add in a special task for regenerating project files
 			string PreLaunchTask = "";
-			List<string> Args = new List<string>();
-			Args.Add("-projectfiles");
-			Args.Add("-vscode");
+			List<string> Args = ["-projectfiles", "-vscode"];
 
 			if (bGeneratingGameProjectFiles)
 			{
@@ -1626,7 +1622,7 @@ namespace UnrealBuildTool
 
 		private void WriteWorkspaceIgnoreFile(List<ProjectFile> Projects)
 		{
-			List<string> PathsToExclude = new List<string>();
+			List<string> PathsToExclude = [];
 
 			foreach (ProjectFile Project in Projects)
 			{

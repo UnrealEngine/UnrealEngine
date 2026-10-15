@@ -107,7 +107,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Lines which appeared in the config section
 		/// </summary>
-		public List<ConfigLine> Lines = new List<ConfigLine>();
+		public List<ConfigLine> Lines = [];
 
 		/// <summary>
 		/// Construct an empty config section with the given name
@@ -150,8 +150,8 @@ namespace UnrealBuildTool
 		readonly Dictionary<string, ConfigFileSection> Sections = new Dictionary<string, ConfigFileSection>(StringComparer.InvariantCultureIgnoreCase);
 
 		// Remap of config names/sections
-		private static readonly Dictionary<string, string> SectionNameRemap = new();
-		private static readonly Dictionary<string, Dictionary<string, string>> SectionKeyRemap = new();
+		private static readonly Dictionary<string, string> SectionNameRemap = [];
+		private static readonly Dictionary<string, Dictionary<string, string>> SectionKeyRemap = [];
 		private static readonly HashSet<string> WarnedKeys = new(StringComparer.InvariantCultureIgnoreCase);
 
 		private static string RemapSectionOrKey(Dictionary<string, string>? Remap, string Key, string Context)

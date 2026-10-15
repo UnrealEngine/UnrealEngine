@@ -1664,7 +1664,7 @@ namespace UnrealBuildTool
 		{
 			if (target.StaticAnalyzer != StaticAnalyzer.None)
 			{
-				StaticAnalyzerDisabledCheckers = new(DefaultStaticAnalyzerDisabledCheckers);
+				StaticAnalyzerDisabledCheckers = [.. DefaultStaticAnalyzerDisabledCheckers];
 			}
 
 			Target = target;
@@ -2423,7 +2423,7 @@ namespace UnrealBuildTool
 					return null;
 				}
 			}
-			HashSet<TargetType> targetTypes = new(attributes.OfType<SupportedTargetTypesAttribute>().SelectMany(x => x.TargetTypes));
+			HashSet<TargetType> targetTypes = [.. attributes.OfType<SupportedTargetTypesAttribute>().SelectMany(x => x.TargetTypes)];
 			if (type.BaseType != null)
 			{
 				HashSet<TargetType>? parentTargetTypes = GetSupportedTargetTypesByAttribute(type.BaseType);
@@ -2457,7 +2457,7 @@ namespace UnrealBuildTool
 					return null;
 				}
 			}
-			HashSet<UnrealTargetPlatform> platforms = new(attributes.OfType<SupportedPlatformsAttribute>().SelectMany(x => x.Platforms));
+			HashSet<UnrealTargetPlatform> platforms = [.. attributes.OfType<SupportedPlatformsAttribute>().SelectMany(x => x.Platforms)];
 			if (type.BaseType != null)
 			{
 				HashSet<UnrealTargetPlatform>? parentPlatforms = GetSupportedPlatformsByAttribute(type.BaseType);

@@ -10,7 +10,7 @@ namespace UnrealBuildTool
 	/// </summary>
 	public class CustomBuildSteps
 	{
-		readonly Dictionary<UnrealTargetPlatform, string[]> HostPlatformToCommands = new Dictionary<UnrealTargetPlatform, string[]>();
+		readonly Dictionary<UnrealTargetPlatform, string[]> HostPlatformToCommands = [];
 
 		/// <summary>
 		/// Construct a custom build steps object from a Json object.

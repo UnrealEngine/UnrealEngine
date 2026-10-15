@@ -101,8 +101,8 @@ namespace UnrealBuildTool.GDK
 				XmlNodeList ExecutableList = XmlDoc.GetElementsByTagName("ExecutableList");
 				if (ExecutableList.Count > 0)
 				{
-					IdToExecuatable = new Dictionary<string, string>();
-					InternalAUMIDs = new List<string>();
+					IdToExecuatable = [];
+					InternalAUMIDs = [];
 
 					foreach (XmlNode? Executable in ExecutableList[0]!.ChildNodes)
 					{
@@ -132,8 +132,8 @@ namespace UnrealBuildTool.GDK
 					{
 						if (JsonPkg.TryGetProperty("Applications", out JsonElement JsonApplications))
 						{
-							IdToExecuatable = new Dictionary<string, string>();
-							InternalAUMIDs = new List<string>();
+							IdToExecuatable = [];
+							InternalAUMIDs = [];
 
 							foreach (JsonElement JsonApp in JsonApplications.EnumerateArray())
 							{

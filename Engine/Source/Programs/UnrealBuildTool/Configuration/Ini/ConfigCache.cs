@@ -293,7 +293,7 @@ namespace UnrealBuildTool
 			CommandLineArguments CombinedArgs;
 			if (CustomArgs != null)
 			{
-				List<string> CommandLineArgs = new List<string>(Environment.GetCommandLineArgs());
+				List<string> CommandLineArgs = [.. Environment.GetCommandLineArgs()];
 				foreach (string CustomArg in CustomArgs)
 				{
 					if (CustomArg.StartsWith("-", StringComparison.InvariantCultureIgnoreCase))
@@ -330,7 +330,7 @@ namespace UnrealBuildTool
 			string CustomConfig, CommandLineArguments CmdLineArgs, DirectoryReference? HotfixDir = null, TargetType? IncludePluginsForTargetType = null)
 		{
 			// Handle command line overrides
-			List<string> OverrideStrings = new List<string>();
+			List<string> OverrideStrings = [];
 
 			string IniConfigArgPrefix = "-ini:" + Enum.GetName(typeof(ConfigHierarchyType), Type) + ":";
 			string CustomConfigPrefix = "-CustomConfig=";
@@ -372,7 +372,7 @@ namespace UnrealBuildTool
 			, DirectoryReference? HotfixDir, TargetType? IncludePluginsForTargetType, List<string> OverrideStrings)
 		{
 			// Find all the input files
-			List<ConfigFile> Files = new List<ConfigFile>();
+			List<ConfigFile> Files = [];
 			IEnumerable<FileReference> IniFileNames = ConfigHierarchy.EnumerateConfigFileLocations(Type, ProjectDir, Platform, CustomConfig, IncludePluginsForTargetType);
 			List<FileReference> ReadFiles = [];
 			foreach (FileReference IniFileName in IniFileNames)
@@ -419,7 +419,7 @@ namespace UnrealBuildTool
 		{
 			return TypeToConfigMembers.GetOrAdd(TargetObjectType, static TargetObjectType => new Lazy<List<ConfigMember>>(() =>
 			{
-				List<ConfigMember> Members = new List<ConfigMember>();
+				List<ConfigMember> Members = [];
 				if (TargetObjectType.BaseType != null)
 				{
 					Members.AddRange(FindConfigMembersForType(TargetObjectType.BaseType));

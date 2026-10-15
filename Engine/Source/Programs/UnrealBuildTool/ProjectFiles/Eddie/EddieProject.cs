@@ -33,13 +33,13 @@ namespace UnrealBuildTool
 		public string? FullPath;
 		public string? WorksetPath;
 		public bool bIsModuleFolder;
-		public Dictionary<string, EddieFolder> Folders = new Dictionary<string, EddieFolder>();
-		public List<EddieSourceFile> Files = new List<EddieSourceFile>();
+		public Dictionary<string, EddieFolder> Folders = [];
+		public List<EddieSourceFile> Files = [];
 	}
 
 	class EddieProjectFile : ProjectFile
 	{
-		Dictionary<string, EddieFolder> Folders = new Dictionary<string, EddieFolder>();
+		Dictionary<string, EddieFolder> Folders = [];
 
 		public EddieProjectFile(FileReference InitFilePath, DirectoryReference BaseDir)
 			: base(InitFilePath, BaseDir)

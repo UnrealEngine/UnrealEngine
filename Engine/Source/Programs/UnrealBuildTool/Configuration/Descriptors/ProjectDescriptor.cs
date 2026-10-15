@@ -81,12 +81,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Array of additional root directories
 		/// </summary>
-		public List<DirectoryReference> AdditionalRootDirectories = new List<DirectoryReference>();
+		public List<DirectoryReference> AdditionalRootDirectories = [];
 
 		/// <summary>
 		/// List of additional plugin directories to scan for available plugins
 		/// </summary>
-		public List<DirectoryReference> AdditionalPluginDirectories = new List<DirectoryReference>();
+		public List<DirectoryReference> AdditionalPluginDirectories = [];
 
 		/// <summary>
 		/// Array of platforms that this project is targeting

@@ -98,9 +98,9 @@ namespace UnrealBuildTool
 			public uint? VerseVersion;
 			public DirectoryReference? VerseDirectory; // null if no Verse is actually present
 			public DirectoryReference? VniDirectory; // null if native not allowed
-			public HashSet<string> PublicVerseDependencies = new(); // Other modules that have Verse that this module depends on
-			public HashSet<string> PrivateVerseDependencies = new(); // Other modules that have Verse that this module depends on
-			public HashSet<ProjectFile> InProjects = new(); // Which projects this package occurs in
+			public HashSet<string> PublicVerseDependencies = []; // Other modules that have Verse that this module depends on
+			public HashSet<string> PrivateVerseDependencies = []; // Other modules that have Verse that this module depends on
+			public HashSet<ProjectFile> InProjects = []; // Which projects this package occurs in
 		};
 
 		struct VersePluginInfo
@@ -467,7 +467,7 @@ namespace UnrealBuildTool
 			// has already collected a database of targets, plugins and modules for us, so all we need to do is harvest it
 
 			// Gather all static Verse packages
-			Dictionary<string, VersePackageInfo> AllVersePackages = new();
+			Dictionary<string, VersePackageInfo> AllVersePackages = [];
 			foreach (UEBuildTarget Target in BuildTargets.OrderBy(x => x.TargetName))
 			{
 				ProjectFile? Project = GetProjectFileForTarget(Target);
@@ -484,7 +484,7 @@ namespace UnrealBuildTool
 			}
 
 			// Gather flat list of all plugins known to all projects
-			Dictionary<string, VersePluginInfo> AllPlugins = new();
+			Dictionary<string, VersePluginInfo> AllPlugins = [];
 			foreach (ProjectFile ProjectFile in GeneratedProjectFiles)
 			{
 				if (ProjectFile.BaseDir != null)
@@ -521,7 +521,7 @@ namespace UnrealBuildTool
 			GenerateVSCodeWorkspace(SortedVersePackages, null, Logger);
 		}
 
-		private readonly ConcurrentBag<UEBuildTarget> BuildTargets = new();
+		private readonly ConcurrentBag<UEBuildTarget> BuildTargets = [];
 
 	}  // VProjectFileGenerator
 }

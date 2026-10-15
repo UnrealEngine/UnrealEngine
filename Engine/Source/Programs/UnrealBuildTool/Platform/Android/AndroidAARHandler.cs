@@ -19,7 +19,7 @@ namespace UnrealBuildTool
 				BaseName = InBaseName;
 				Version = InVersion;
 				Filename = InFilename;
-				Dependencies = new List<string>();
+				Dependencies = [];
 			}
 
 			public void AddDependency(string InBaseName)
@@ -42,9 +42,9 @@ namespace UnrealBuildTool
 		/// </summary>
 		public AndroidAARHandler()
 		{
-			Repositories = new List<string>();
-			AARList = new List<AndroidAAREntry>();
-			JARList = new List<AndroidAAREntry>();
+			Repositories = [];
+			AARList = [];
+			JARList = [];
 		}
 
 		/// <summary>
@@ -75,8 +75,7 @@ namespace UnrealBuildTool
 		{
 			if (Directory.Exists(RepositoryPath))
 			{
-				List<string> ToCheck = new List<string>();
-				ToCheck.Add(RepositoryPath);
+				List<string> ToCheck = [RepositoryPath];
 				while (ToCheck.Count > 0)
 				{
 					int LastIndex = ToCheck.Count - 1;

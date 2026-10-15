@@ -911,6 +911,7 @@ namespace UnrealBuildTool
 		/// Copy constructor.
 		/// </summary>
 		/// <param name="Other">Environment to copy settings from</param>
+		[SuppressMessage("Style", "IDE0028:Use collection initializers", Justification = "The HashSet copy constructor clones the source's buckets, where a spread rehashes every element")]
 		public CppCompileEnvironment(CppCompileEnvironment Other)
 		{
 			Platform = Other.Platform;
@@ -991,16 +992,16 @@ namespace UnrealBuildTool
 			SharedSystemIncludePaths = new(Other.SharedSystemIncludePaths);
 			ModuleInterfacePaths = new(Other.ModuleInterfacePaths);
 			bCheckSystemHeadersForModification = Other.bCheckSystemHeadersForModification;
-			ForceIncludeFiles = new(Other.ForceIncludeFiles);
-			AdditionalPrerequisites = new(Other.AdditionalPrerequisites);
+			ForceIncludeFiles = [.. Other.ForceIncludeFiles];
+			AdditionalPrerequisites = [.. Other.AdditionalPrerequisites];
 			ExtraGeneratedCPPFileTypes = Other.ExtraGeneratedCPPFileTypes;
 			CollidingNames = Other.CollidingNames;
 			FileInlineSourceMap = new(Other.FileInlineSourceMap);
 			HeaderCppGeneratedCppMap = Other.HeaderCppGeneratedCppMap; // Shared, not copied: it is only read after the module has filled it in
-			Definitions = new(Other.Definitions);
-			AdditionalResponseFiles = new(Other.AdditionalResponseFiles);
+			Definitions = [.. Other.Definitions];
+			AdditionalResponseFiles = [.. Other.AdditionalResponseFiles];
 			AdditionalArguments = Other.AdditionalArguments;
-			AdditionalFrameworks = new(Other.AdditionalFrameworks);
+			AdditionalFrameworks = [.. Other.AdditionalFrameworks];
 			PCHInstance = Other.PCHInstance;
 			ParentPCHInstance = Other.ParentPCHInstance;
 			bHackHeaderGenerator = Other.bHackHeaderGenerator;

@@ -67,7 +67,7 @@ namespace UnrealBuildTool
 
 		public FileHashCache FileHashCache { get; }
 
-		private readonly ConcurrentBag<Task> WriteTasks = new();
+		private readonly ConcurrentBag<Task> WriteTasks = [];
 
 		public TargetMakefileBuilder(TargetMakefile InMakefile, FileHashCache fileHashCache, ILogger InLogger)
 		{
@@ -316,7 +316,7 @@ namespace UnrealBuildTool
 		/// Environment variables that we'll need in order to invoke the platform's compiler and linker
 		/// </summary>
 		// @todo ubtmake: Really we want to allow a different set of environment variables for every Action.  This would allow for targets on multiple platforms to be built in a single assembling phase.  We'd only have unique variables for each platform that has actions, so we'd want to make sure we only store the minimum set.
-		public readonly List<Tuple<string, string>> EnvironmentVariables = new List<Tuple<string, string>>();
+		public readonly List<Tuple<string, string>> EnvironmentVariables = [];
 
 		/// <summary>
 		/// The final output items for all target
@@ -351,12 +351,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The set of source files that UnrealBuildTool determined to be part of the programmer's "working set". Used for adaptive non-unity builds.
 		/// </summary>
-		public HashSet<FileItem> WorkingSet = new HashSet<FileItem>();
+		public HashSet<FileItem> WorkingSet = [];
 
 		/// <summary>
 		/// Set of files which are currently not part of the working set, but could be.
 		/// </summary>
-		public HashSet<FileItem> CandidatesForWorkingSet = new HashSet<FileItem>();
+		public HashSet<FileItem> CandidatesForWorkingSet = [];
 
 		/// <summary>
 		/// Maps each target to a list of UObject module info structures
@@ -366,7 +366,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Used to map names of modules to their .Build.cs filename
 		/// </summary>
-		public List<UHTModuleHeaderInfo> UObjectModuleHeaders = new List<UHTModuleHeaderInfo>();
+		public List<UHTModuleHeaderInfo> UObjectModuleHeaders = [];
 
 		/// <summary>
 		/// Target-wide settings for UHT that should not be in UHTModuleInfo
@@ -466,7 +466,7 @@ namespace UnrealBuildTool
 		{
 			CreateTimeUtc = UnrealBuildTool.StartTimeUtc;
 			ModifiedTimeUtc = CreateTimeUtc;
-			Diagnostics = new List<string>();
+			Diagnostics = [];
 			this.ExternalMetadata = ExternalMetadata;
 			this.ExecutableFile = ExecutableFile;
 			this.ReceiptFile = ReceiptFile;
@@ -479,22 +479,22 @@ namespace UnrealBuildTool
 			this.EnabledUbtPlugins = EnabledUbtPlugins;
 			this.EnabledUhtPlugins = EnabledUhtPlugins;
 			LogEvents = [];
-			Actions = new List<IExternalAction>();
-			OutputItems = new List<FileItem>();
+			Actions = [];
+			OutputItems = [];
 			ModuleNameToOutputItems = new Dictionary<string, FileItem[]>(StringComparer.OrdinalIgnoreCase);
 			HotReloadModuleNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-			SourceDirectories = new List<DirectoryItem>();
-			DirectoryToSourceFiles = new();
-			HeaderFiles = new();
-			WorkingSet = new HashSet<FileItem>();
-			CandidatesForWorkingSet = new HashSet<FileItem>();
-			UObjectModules = new List<UHTModuleInfo>();
-			UObjectModuleHeaders = new List<UHTModuleHeaderInfo>();
-			VNIModules = new List<VNIModuleInfo>();
-			PluginFiles = new HashSet<FileItem>();
-			ExternalDependencies = new HashSet<FileItem>();
-			InternalDependencies = new HashSet<FileItem>();
-			PlatformSDKInfo = new Dictionary<string, string>();
+			SourceDirectories = [];
+			DirectoryToSourceFiles = [];
+			HeaderFiles = [];
+			WorkingSet = [];
+			CandidatesForWorkingSet = [];
+			UObjectModules = [];
+			UObjectModuleHeaders = [];
+			VNIModules = [];
+			PluginFiles = [];
+			ExternalDependencies = [];
+			InternalDependencies = [];
+			PlatformSDKInfo = [];
 
 			UbaDisallowedPaths = [.. EpicGames.UBA.Utils.DisallowedPaths.Select(DirectoryItem.GetItemByDirectoryReference)];
 			UbaCrossArchitecturePaths = [.. EpicGames.UBA.Utils.CrossArchitecturePaths];
@@ -862,13 +862,12 @@ namespace UnrealBuildTool
 				// Check to make sure the enabled UBT plugins are up to date
 				if (Makefile.EnabledUbtPlugins != null)
 				{
-					List<DirectoryReference> BaseDirectories = new List<DirectoryReference>();
-					BaseDirectories.Add(Unreal.EngineDirectory);
+					List<DirectoryReference> BaseDirectories = [Unreal.EngineDirectory];
 					if (ProjectFile != null)
 					{
 						BaseDirectories.Add(ProjectFile.Directory);
 					}
-					HashSet<FileReference> EnabledPlugins = new HashSet<FileReference>(Makefile.EnabledUbtPlugins);
+					HashSet<FileReference> EnabledPlugins = [.. Makefile.EnabledUbtPlugins];
 					if (!CompileScriptModule.AreScriptModulesUpToDate(Rules.RulesFileType.UbtPlugin, EnabledPlugins, BaseDirectories, Logger))
 					{
 						Logger.LogDebug("Enabled UBT plugins need to be recompiled");
@@ -983,9 +982,9 @@ namespace UnrealBuildTool
 				string reasonNotLoaded2 = "";
 
 				// First collect file timestamps by caching directories. This is much faster than letting each file do a GetFileAttribute
-				List<FileItem> fileItems = new(Makefile.InternalDependencies);
+				List<FileItem> fileItems = [.. Makefile.InternalDependencies];
 				fileItems.Sort(static (a, b) => a.Location.CompareTo(b.Location));
-				List<DirectoryItem> dirs = new();
+				List<DirectoryItem> dirs = [];
 				DirectoryItem? lastDir = null;
 				foreach (FileItem item in fileItems)
 				{

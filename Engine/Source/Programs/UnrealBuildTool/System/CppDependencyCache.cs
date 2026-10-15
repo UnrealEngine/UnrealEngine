@@ -434,7 +434,7 @@ namespace UnrealBuildTool
 					(DirectoryReference Root, List<(string Filter, CachePartition Partition)>) root = GlobalPartitions.FirstOrDefault(e => e.Root == rootPath);
 					if (root.Root == null)
 					{
-						root = new(rootPath, new());
+						root = new(rootPath, []);
 						GlobalPartitions.Add(root);
 					}
 					List<(string Filter, CachePartition Partition)> filters = root.Item2;
@@ -507,7 +507,7 @@ namespace UnrealBuildTool
 			{
 				string Text = FileReference.ReadAllText(InputFile.Location);
 
-				List<string> Tokens = new List<string>();
+				List<string> Tokens = [];
 
 				StringBuilder Token = new StringBuilder();
 				for (int Idx = 0; TryReadMakefileToken(Text, ref Idx, Token);)
@@ -531,7 +531,7 @@ namespace UnrealBuildTool
 				// TODO: Move this to the provided from the outside somewhere.
 				string CurrentDir = String.Empty;
 
-				List<FileItem> NewDependencyFiles = new List<FileItem>();
+				List<FileItem> NewDependencyFiles = [];
 				for (; TokenIdx < Tokens.Count && Tokens[TokenIdx] != "\n"; TokenIdx++)
 				{
 					string FilePath = Tokens[TokenIdx];
@@ -562,7 +562,7 @@ namespace UnrealBuildTool
 			{
 				string[] Lines = FileReference.ReadAllLines(InputFile.Location);
 
-				HashSet<FileItem> DependencyItems = new HashSet<FileItem>();
+				HashSet<FileItem> DependencyItems = [];
 				foreach (string Line in Lines)
 				{
 					if (Line.Length > 0)
@@ -617,7 +617,7 @@ namespace UnrealBuildTool
 					{
 						if (ImportedModulesJson.Length > 0)
 						{
-							ImportedModules = new List<(string Name, string BMI)>();
+							ImportedModules = [];
 
 							foreach (JsonObject ImportedModule in ImportedModulesJson)
 							{
@@ -633,12 +633,11 @@ namespace UnrealBuildTool
 				{
 					if (Data.TryGetStringArrayField("ImportedModules", out string[]? ImportedModuleArray) && ImportedModuleArray.Length > 0)
 					{
-						ImportedModules =
-							new List<(string Name, string BMI)>(ImportedModuleArray.ConvertAll(x => (x, "")));
+						ImportedModules = [.. ImportedModuleArray.ConvertAll(x => (x, ""))];
 					}
 				}
 
-				List<FileItem> Files = new List<FileItem>();
+				List<FileItem> Files = [];
 				{
 					Data.TryGetStringArrayField("Includes", out string[]? Includes);
 

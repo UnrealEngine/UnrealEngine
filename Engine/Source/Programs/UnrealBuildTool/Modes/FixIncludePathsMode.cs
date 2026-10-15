@@ -26,10 +26,10 @@ namespace UnrealBuildTool
 
 #pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		[CommandLine("-Filter=", Description = "Set of filters for files to include in the database. Relative to the root directory, or to the project file.")]
-		List<string> FilterRules = new List<string>();
+		List<string> FilterRules = [];
 
 		[CommandLine("-IncludeFilter=", Description = "Set of filters for #include'd lines to allow updating. Relative to the root directory, or to the project file.")]
-		List<string> IncludeFilterRules = new List<string>();
+		List<string> IncludeFilterRules = [];
 #pragma warning restore IDE0044
 
 		[CommandLine("-CheckoutWithP4", Description = "Flags that this task should use p4 to check out the file before updating it.")]
@@ -90,30 +90,32 @@ namespace UnrealBuildTool
 			// Generate the compile DB for each target
 			using (ISourceFileWorkingSet WorkingSet = new EmptySourceFileWorkingSet())
 			{
-				HashSet<UEBuildModule> ScannedModules = new();
+				HashSet<UEBuildModule> ScannedModules = [];
 
 				// Find the compile commands for each file in the target
-				Dictionary<FileReference, string> FileToCommand = new Dictionary<FileReference, string>();
+				Dictionary<FileReference, string> FileToCommand = [];
 				foreach (TargetDescriptor TargetDescriptor in TargetDescriptors)
 				{
 					// Create a makefile for the target
 					UEBuildTarget Target = UEBuildTarget.Create(TargetDescriptor, BuildConfiguration, Logger);
 
 					// Get InputLists and build Include Filter if necessary
-					HashSet<FileReference> IncludeFileList = new HashSet<FileReference>();
-					Dictionary<UEBuildModuleCPP, List<FileReference>> ModuleToFiles = new Dictionary<UEBuildModuleCPP, List<FileReference>>();
+					HashSet<FileReference> IncludeFileList = [];
+					Dictionary<UEBuildModuleCPP, List<FileReference>> ModuleToFiles = [];
 					foreach (UEBuildBinary Binary in Target.Binaries)
 					{
 						foreach (UEBuildModuleCPP Module in Binary.Modules.OfType<UEBuildModuleCPP>())
 						{
-							UEBuildModuleCPP.InputFileCollection InputFileCollection = Module.FindInputFiles(Target.Platform, new Dictionary<DirectoryItem, FileItem[]>(), Logger);
-							List<FileItem> InputFiles = new List<FileItem>();
-							InputFiles.AddRange(InputFileCollection.HeaderFiles);
-							InputFiles.AddRange(InputFileCollection.CPPFiles);
-							InputFiles.AddRange(InputFileCollection.CCFiles);
-							InputFiles.AddRange(InputFileCollection.CFiles);
+							UEBuildModuleCPP.InputFileCollection InputFileCollection = Module.FindInputFiles(Target.Platform, [], Logger);
+							List<FileItem> InputFiles =
+							[
+								.. InputFileCollection.HeaderFiles,
+								.. InputFileCollection.CPPFiles,
+								.. InputFileCollection.CCFiles,
+								.. InputFileCollection.CFiles,
+							];
 
-							List<FileReference> FileList = new List<FileReference>();
+							List<FileReference> FileList = [];
 							foreach (FileItem InputFile in InputFiles)
 							{
 								if (FileFilter == null || FileFilter.Matches(InputFile.Location.MakeRelativeTo(Unreal.RootDirectory)))
@@ -154,12 +156,12 @@ namespace UnrealBuildTool
 						{
 							List<FileReference> FileList = ModuleToFiles[Module];
 
-							Dictionary<string, string?> PreferredPathCache = new();
+							Dictionary<string, string?> PreferredPathCache = [];
 							CppCompileEnvironment env = Module.CreateCompileEnvironmentForIntellisense(Target.Rules, BinaryCompileEnvironment, Logger);
 
 							foreach (FileReference InputFile in FileList)
 							{
-								List<int> LinesUpdated = new();
+								List<int> LinesUpdated = [];
 								string[] Text = await FileReference.ReadAllLinesAsync(InputFile);
 								bool UpdatedText = false;
 
@@ -190,10 +192,12 @@ namespace UnrealBuildTool
 										string? PreferredInclude = null;
 										if (!PreferredPathCache.TryGetValue(Include, out PreferredInclude))
 										{
-											List<DirectoryReference> IncludePaths = new();
-											IncludePaths.Add(new DirectoryReference(System.IO.Directory.GetParent(InputFile.FullName)!));
-											IncludePaths.AddRange(env.UserIncludePaths);
-											IncludePaths.AddRange(env.SystemIncludePaths);
+											List<DirectoryReference> IncludePaths =
+											[
+												new DirectoryReference(System.IO.Directory.GetParent(InputFile.FullName)!),
+												.. env.UserIncludePaths,
+												.. env.SystemIncludePaths,
+											];
 
 											// search include paths
 											FileReference? FoundIncludeFile = null;

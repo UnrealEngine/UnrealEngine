@@ -152,7 +152,7 @@ namespace UnrealBuildTool
 				if (s_values == null)
 				{
 					// Find all the configurable fields from the given types
-					Dictionary<string, Dictionary<string, XmlConfigData.TargetMember>> categoryToFields = new Dictionary<string, Dictionary<string, XmlConfigData.TargetMember>>();
+					Dictionary<string, Dictionary<string, XmlConfigData.TargetMember>> categoryToFields = [];
 					FindConfigurableFields(configTypes, categoryToFields);
 
 					// Create a schema for the config files
@@ -163,8 +163,7 @@ namespace UnrealBuildTool
 					}
 
 					// Read all the XML files and validate them against the schema
-					Dictionary<Type, Dictionary<XmlConfigData.TargetMember, XmlConfigData.ValueInfo>> typeToValues =
-						new Dictionary<Type, Dictionary<XmlConfigData.TargetMember, XmlConfigData.ValueInfo>>();
+					Dictionary<Type, Dictionary<XmlConfigData.TargetMember, XmlConfigData.ValueInfo>> typeToValues = [];
 					foreach (FileReference inputFile in inputFileLocations)
 					{
 						logger.LogDebug("Reading configuration file from: {Location}", inputFile.FullName);
@@ -212,7 +211,7 @@ namespace UnrealBuildTool
 		/// <returns>List of configurable types</returns>
 		internal static List<Type> FindConfigurableTypes()
 		{
-			List<Type> configTypes = new List<Type>();
+			List<Type> configTypes = [];
 			try
 			{
 				foreach (Type configType in Assembly.GetExecutingAssembly().GetTypes())
@@ -299,7 +298,7 @@ namespace UnrealBuildTool
 				List<InputFile> inputFilesFound = new List<InputFile>(5);
 
 				// InputFile info and if a default file should be created if missing
-				List<KeyValuePair<InputFile, bool>> configs = new();
+				List<KeyValuePair<InputFile, bool>> configs = [];
 
 				// Skip all the config files under the Engine folder if it's an installed build
 				if (!Unreal.IsEngineInstalled())
@@ -544,7 +543,7 @@ namespace UnrealBuildTool
 				Dictionary<string, XmlConfigData.TargetMember>? nameToTarget;
 				if (!categoryToFields.TryGetValue(categoryName, out nameToTarget))
 				{
-					nameToTarget = new Dictionary<string, XmlConfigData.TargetMember>();
+					nameToTarget = [];
 					categoryToFields.Add(categoryName, nameToTarget);
 				}
 
@@ -804,7 +803,7 @@ namespace UnrealBuildTool
 							Dictionary<XmlConfigData.TargetMember, XmlConfigData.ValueInfo>? fieldToValue;
 							if (!typeToValues.TryGetValue(field.MemberInfo.DeclaringType!, out fieldToValue))
 							{
-								fieldToValue = new Dictionary<XmlConfigData.TargetMember, XmlConfigData.ValueInfo>();
+								fieldToValue = [];
 								typeToValues.Add(field.MemberInfo.DeclaringType!, fieldToValue);
 							}
 
@@ -843,7 +842,7 @@ namespace UnrealBuildTool
 				string field = split.Last();
 				if (!contents.TryGetValue(category, out Dictionary<string, string>? fields))
 				{
-					fields = new();
+					fields = [];
 					contents.Add(category, fields);
 				}
 

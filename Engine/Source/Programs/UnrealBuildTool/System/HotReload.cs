@@ -62,7 +62,7 @@ namespace UnrealBuildTool
 		public void CaptureActions(IEnumerable<LinkedAction> ActionsToExecute, Dictionary<FileReference, FileReference> OldLocationToNewLocation)
 		{
 			// Build a mapping of all file items to their original location
-			Dictionary<FileReference, FileReference> HotReloadFileToOriginalFile = new Dictionary<FileReference, FileReference>();
+			Dictionary<FileReference, FileReference> HotReloadFileToOriginalFile = [];
 			foreach (KeyValuePair<FileReference, FileReference> Pair in OriginalFileToHotReloadFile)
 			{
 				HotReloadFileToOriginalFile[Pair.Value] = Pair.Key;
@@ -164,12 +164,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// These modules have been loaded by a process and are enabled for patching
 		/// </summary>
-		public List<string> EnabledModules { get; set; } = new();
+		public List<string> EnabledModules { get; set; } = [];
 
 		/// <summary>
 		/// These modules have been loaded by a process, but not explicitly enabled
 		/// </summary>
-		public List<string> LazyLoadModules { get; set; } = new();
+		public List<string> LazyLoadModules { get; set; } = [];
 	}
 
 	static class HotReload
@@ -646,7 +646,7 @@ namespace UnrealBuildTool
 					}
 
 					// Find all the binaries that we're actually going to build
-					HashSet<FileReference> OutputFiles = new HashSet<FileReference>();
+					HashSet<FileReference> OutputFiles = [];
 					foreach (LinkedAction Action in TargetActionsToExecute)
 					{
 						if (Action.ActionType == ActionType.Link)
@@ -676,11 +676,11 @@ namespace UnrealBuildTool
 				}
 
 				// Filter the prerequisite actions down to just the compile actions, then recompute all the actions to execute
-				PrerequisiteActions = new List<LinkedAction>(TargetActionsToExecute.Where(x => IsLiveCodingAction(x)));
+				PrerequisiteActions = [.. TargetActionsToExecute.Where(x => IsLiveCodingAction(x))];
 				TargetActionsToExecute = ActionGraph.GetActionsToExecute(PrerequisiteActions, CppDependencies, History, BuildConfiguration.IgnoreOutdatedImportLibraries, Logger);
 
 				// Update the action graph with these new paths
-				Dictionary<FileReference, FileReference> OriginalFileToPatchedFile = new Dictionary<FileReference, FileReference>();
+				Dictionary<FileReference, FileReference> OriginalFileToPatchedFile = [];
 				HotReload.PatchActionGraphForLiveCoding(PrerequisiteActions, OriginalFileToPatchedFile, TargetDescriptor.HotReloadMode, Logger);
 
 				// Get a new list of actions to execute now that the graph has been modified
@@ -728,7 +728,7 @@ namespace UnrealBuildTool
 
 				// For all the hot-reloadable modules that may need a unique suffix appended, build a mapping from output item to all the output items in that module. We can't 
 				// apply a suffix to one without applying a suffix to all of them.
-				Dictionary<FileItem, FileItem[]> HotReloadItemToDependentItems = new Dictionary<FileItem, FileItem[]>();
+				Dictionary<FileItem, FileItem[]> HotReloadItemToDependentItems = [];
 				foreach (string HotReloadModuleName in Makefile.HotReloadModuleNames)
 				{
 					int ModuleSuffix;
@@ -747,7 +747,7 @@ namespace UnrealBuildTool
 
 				// Expand the list of actions to execute to include everything that references any files with a new suffix. Unlike a regular build, we can't ignore
 				// dependencies on import libraries under the assumption that a header would change if the API changes, because the dependency will be on a different DLL.
-				HashSet<FileItem> FilesRequiringSuffix = new HashSet<FileItem>(TargetActionsToExecute.SelectMany(x => x.ProducedItems).Where(x => HotReloadItemToDependentItems.ContainsKey(x)));
+				HashSet<FileItem> FilesRequiringSuffix = [.. TargetActionsToExecute.SelectMany(x => x.ProducedItems).Where(x => HotReloadItemToDependentItems.ContainsKey(x))];
 				for (int LastNumFilesWithNewSuffix = 0; FilesRequiringSuffix.Count > LastNumFilesWithNewSuffix;)
 				{
 					LastNumFilesWithNewSuffix = FilesRequiringSuffix.Count;
@@ -766,7 +766,7 @@ namespace UnrealBuildTool
 				}
 
 				// Build a list of file mappings
-				Dictionary<FileReference, FileReference> OldLocationToNewLocation = new Dictionary<FileReference, FileReference>();
+				Dictionary<FileReference, FileReference> OldLocationToNewLocation = [];
 				foreach (FileItem FileRequiringSuffix in FilesRequiringSuffix)
 				{
 					FileReference OldLocation = FileRequiringSuffix.Location;
@@ -1030,10 +1030,10 @@ namespace UnrealBuildTool
 			Dictionary<FileReference, FileReference> OriginalToNewFilePaths = [];
 
 			// Keep a map of the original file names and their new file names, so we can fix up response files after
-			Dictionary<string, string> OriginalFileNameAndNewFileNameList_NoExtensions = new Dictionary<string, string>();
+			Dictionary<string, string> OriginalFileNameAndNewFileNameList_NoExtensions = [];
 
 			// Finally, we'll keep track of any file items that we had to create counterparts for change file names, so we can fix those up too
-			Dictionary<FileItem, FileItem> AffectedOriginalFileItemAndNewFileItemMap = new Dictionary<FileItem, FileItem>();
+			Dictionary<FileItem, FileItem> AffectedOriginalFileItemAndNewFileItemMap = [];
 
 			string ResponseFileExtension = UEToolChain.ResponseExt;
 			string ScriptExtension = (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64) ? ".bat" : ".sh";
@@ -1061,7 +1061,7 @@ namespace UnrealBuildTool
 				Action.Inner = NewAction;
 
 				// Update this action's list of prerequisite items too
-				List<FileItem> UpdatePrerequisiteItems = new List<FileItem>(NewAction.PrerequisiteItems);
+				List<FileItem> UpdatePrerequisiteItems = [.. NewAction.PrerequisiteItems];
 				for (int ItemIndex = 0; ItemIndex < UpdatePrerequisiteItems.Count; ++ItemIndex)
 				{
 					FileItem OriginalPrerequisiteItem = UpdatePrerequisiteItems[ItemIndex];
@@ -1102,7 +1102,7 @@ namespace UnrealBuildTool
 				NewAction.PrerequisiteItems = new (UpdatePrerequisiteItems, FileItem.SortByPath);
 
 				// Update this action's list of produced items too
-				List<FileItem> UpdateProducedItems = new List<FileItem>(NewAction.ProducedItems);
+				List<FileItem> UpdateProducedItems = [.. NewAction.ProducedItems];
 				for (int ItemIndex = 0; ItemIndex < UpdateProducedItems.Count; ++ItemIndex)
 				{
 					FileItem OriginalProducedItem = UpdateProducedItems[ItemIndex];
@@ -1121,7 +1121,7 @@ namespace UnrealBuildTool
 				NewAction.ProducedItems = new (UpdateProducedItems, FileItem.SortByPath);
 
 				// Fix up the list of items to delete too
-				List<FileItem> UpdateDeleteItems = new List<FileItem>(NewAction.DeleteItems);
+				List<FileItem> UpdateDeleteItems = [.. NewAction.DeleteItems];
 				for (int Idx = 0; Idx < UpdateDeleteItems.Count; Idx++)
 				{
 					FileItem? NewItem;
@@ -1150,7 +1150,7 @@ namespace UnrealBuildTool
 			foreach (LinkedAction Action in Actions)
 			{
 				Action NewAction = new Action(Action.Inner);
-				List<FileItem> UpdatePrerequisiteItems = new List<FileItem>(NewAction.PrerequisiteItems);
+				List<FileItem> UpdatePrerequisiteItems = [.. NewAction.PrerequisiteItems];
 				for (int ItemIndex = 0; ItemIndex < UpdatePrerequisiteItems.Count; ++ItemIndex)
 				{
 					FileItem OriginalFileItem = UpdatePrerequisiteItems[ItemIndex];
@@ -1280,7 +1280,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			Dictionary<FileReference, FileReference> PatchedOldLocationToNewLocation = new Dictionary<FileReference, FileReference>();
+			Dictionary<FileReference, FileReference> PatchedOldLocationToNewLocation = [];
 			foreach (KeyValuePair<FileItem, FileItem> Item in AffectedOriginalFileItemAndNewFileItemMap)
 			{
 				PatchedOldLocationToNewLocation.Add(Item.Key.Location, Item.Value.Location);
@@ -1300,7 +1300,7 @@ namespace UnrealBuildTool
 			Dictionary<FileReference, FileReference>? PatchedOldLocationToNewLocation = null;
 			if (ModuleNameToSuffix.Count > 0)
 			{
-				Dictionary<FileReference, FileReference> OldLocationToNewLocation = new Dictionary<FileReference, FileReference>();
+				Dictionary<FileReference, FileReference> OldLocationToNewLocation = [];
 				foreach (string HotReloadModuleName in Makefile.HotReloadModuleNames)
 				{
 					int ModuleSuffix;
@@ -1329,7 +1329,7 @@ namespace UnrealBuildTool
 		public static void WriteLiveCodingManifest(FileReference ManifestFile, List<IExternalAction> Actions, Dictionary<FileReference, FileReference> OriginalFileToPatchedFile)
 		{
 			// Find all the output object files
-			HashSet<FileItem> ObjectFiles = new HashSet<FileItem>();
+			HashSet<FileItem> ObjectFiles = [];
 			foreach (IExternalAction Action in Actions)
 			{
 				if (Action.ActionType == ActionType.Compile)
@@ -1359,8 +1359,8 @@ namespace UnrealBuildTool
 				}
 				Writer.WriteObjectEnd();
 
-				HashSet<DirectoryReference> vfsPathsAdded = new();
-				List<(DirectoryReference virtualPath, DirectoryReference localPath)> vfsPaths = new();
+				HashSet<DirectoryReference> vfsPathsAdded = [];
+				List<(DirectoryReference virtualPath, DirectoryReference localPath)> vfsPaths = [];
 
 				Writer.WriteArrayStart("Modules");
 				foreach (IExternalAction Action in Actions)

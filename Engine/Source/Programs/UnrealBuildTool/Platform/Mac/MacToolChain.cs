@@ -223,7 +223,7 @@ namespace UnrealBuildTool
 			{
 				Arguments.Add($"-isysroot \"{NormalizeCommandLinePath(Settings.GetSDKPath(CompileEnvironment.Architecture), RootPaths)}\"");
 				
-				List<string> FrameworksSearchPaths = new List<string>();
+				List<string> FrameworksSearchPaths = [];
 				foreach (UEBuildFramework Framework in CompileEnvironment.AdditionalFrameworks)
 				{
 					FileReference FrameworkPath = new FileReference(Path.GetFullPath(Framework.Name));
@@ -433,11 +433,11 @@ namespace UnrealBuildTool
 
 		public override FileItem[] LinkAllFiles(LinkEnvironment LinkEnvironment, bool bBuildImportLibraryOnly, IActionGraphBuilder Graph)
 		{
-			List<FileItem> OutputFiles = new();
+			List<FileItem> OutputFiles = [];
 			// To solve the problem with cross dependencies, for now we create a broken dylib that does not link with other engine dylibs.
 			// This is fixed in later step, FixDylibDependencies. For this and to know what libraries to copy whilst creating an app bundle,
 			// we gather the list of engine dylibs.
-			List<string> EngineAndGameLibraries = new List<string>();
+			List<string> EngineAndGameLibraries = [];
 
 			bool bIsBuildingLibrary = LinkEnvironment.bIsBuildingLibrary || bBuildImportLibraryOnly;
 			bool bIsBuildingAppBundle = !LinkEnvironment.bIsBuildingDLL && !LinkEnvironment.bIsBuildingLibrary && !LinkEnvironment.bIsBuildingConsoleApplication;
@@ -445,7 +445,7 @@ namespace UnrealBuildTool
 
 			if (LinkEnvironment.Architectures.bIsMultiArch)
 			{
-				List<FileItem> PerArchOutputFiles = new();
+				List<FileItem> PerArchOutputFiles = [];
 				foreach (UnrealArch Arch in LinkEnvironment.Architectures.Architectures)
 				{
 					LinkEnvironment ArchEnvironment = new LinkEnvironment(LinkEnvironment, Arch);
@@ -542,7 +542,7 @@ namespace UnrealBuildTool
 				LinkAction.ArtifactMode = ArtifactMode.None;
 			}
 
-			List<string> LinkArguments = new();
+			List<string> LinkArguments = [];
 			if (LinkEnvironment.bIsBuildingLibrary)
 			{
 				GetArchiveArguments_Global(LinkEnvironment, LinkArguments);
@@ -587,7 +587,7 @@ namespace UnrealBuildTool
 				LinkArguments.Add("-rpath @executable_path/../../../");
 			}
 
-			List<string> RPaths = new List<string>();
+			List<string> RPaths = [];
 
 			// static libs and stub dylibs don't need to look other libs
 			if (bBuildImportLibraryOnly)
@@ -607,8 +607,8 @@ namespace UnrealBuildTool
 					string StagedBundlePrefix = bIsBuildingAppBundle ? "../UE/"  : "";
 					string UnstagedBundlePrefix = bIsBuildingAppBundle ? "../../../" : "";
 
-					HashSet<DirectoryReference> UsedDestDirs = new();
-					HashSet<FileReference> UsedSourceLibs = new();
+					HashSet<DirectoryReference> UsedDestDirs = [];
+					HashSet<FileReference> UsedSourceLibs = [];
 					void ProcessLib(FileReference SourceLib, FileReference DestLib, FileReference ReferencingFile)
 					{
 						if (String.Equals(SourceLib.GetExtension(), ".dylib", StringComparison.OrdinalIgnoreCase))
@@ -706,7 +706,7 @@ namespace UnrealBuildTool
 				}
 
 				// Add frameworks
-				Dictionary<string, bool> AllFrameworks = new Dictionary<string, bool>();
+				Dictionary<string, bool> AllFrameworks = [];
 				foreach (string Framework in LinkEnvironment.Frameworks)
 				{
 					if (!AllFrameworks.ContainsKey(Framework))
@@ -767,7 +767,7 @@ namespace UnrealBuildTool
 				LinkArguments.Add(String.Format("-install_name \"{0}\"", InstallName));
 			}
 
-			List<string> InputFileNames = new List<string>();
+			List<string> InputFileNames = [];
 			foreach (FileItem InputFile in InputFiles)
 			{
 				if (InputFile.HasExtension(".exp"))
@@ -909,7 +909,7 @@ namespace UnrealBuildTool
 			return OutputFile;
 		}
 
-		private static readonly Dictionary<ReadOnlyTargetRules, DirectoryReference> BundleContentsDirectories = new();
+		private static readonly Dictionary<ReadOnlyTargetRules, DirectoryReference> BundleContentsDirectories = [];
 
 		public override void ModifyBuildProducts(ReadOnlyTargetRules Target, UEBuildBinary Binary, IEnumerable<string> Libraries, IEnumerable<UEBuildBundleResource> BundleResources, Dictionary<FileReference, BuildProductType> BuildProducts)
 		{
@@ -1024,7 +1024,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private readonly ConcurrentBag<FileItem> DebugInfoFiles = new ConcurrentBag<FileItem>();
+		private readonly ConcurrentBag<FileItem> DebugInfoFiles = [];
 
 		public override void FinalizeOutput(ReadOnlyTargetRules Target, TargetMakefileBuilder MakefileBuilder, DirectoryReference ExeDir)
 		{

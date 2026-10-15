@@ -27,32 +27,32 @@ namespace UnrealBuildTool
 		/// Don't generate project model for these platforms unless they are specified in "Platforms" console arguments.
 		/// </summary>
 		/// <returns></returns>
-		private readonly HashSet<UnrealTargetPlatform> DeprecatedPlatforms = new();
+		private readonly HashSet<UnrealTargetPlatform> DeprecatedPlatforms = [];
 
 #pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
 		/// Platforms to generate project files for
 		/// </summary>
 		[CommandLine("-Platforms=", ListSeparator = '+')]
-		HashSet<UnrealTargetPlatform> Platforms = new();
+		HashSet<UnrealTargetPlatform> Platforms = [];
 
 		/// <summary>
 		/// Target types to generate project files for
 		/// </summary>
 		[CommandLine("-TargetTypes=", ListSeparator = '+')]
-		HashSet<TargetType> TargetTypes = new();
+		HashSet<TargetType> TargetTypes = [];
 
 		/// <summary>
 		/// Target configurations to generate project files for
 		/// </summary>
 		[CommandLine("-TargetConfigurations=", ListSeparator = '+')]
-		HashSet<UnrealTargetConfiguration> TargetConfigurations = new();
+		HashSet<UnrealTargetConfiguration> TargetConfigurations = [];
 
 		/// <summary>
 		/// Projects to generate project files for
 		/// </summary>
 		[CommandLine("-ProjectNames=", ListSeparator = '+')]
-		HashSet<string> ProjectNames = new();
+		HashSet<string> ProjectNames = [];
 
 		/// <summary>
 		/// Should format JSON files in human readable form, or use packed one without indents
@@ -107,7 +107,7 @@ namespace UnrealBuildTool
 		{
 			Dictionary<string, AvailableConfiguration>? ProjectGenerationDescriptionData = ReadProjectGenerateDescriptionFilePath()?.Targets;
 			using ProgressWriter Progress = new("Writing project files...", true, Logger);
-			List<ProjectFile> ProjectsToGenerate = new(GeneratedProjectFiles);
+			List<ProjectFile> ProjectsToGenerate = [.. GeneratedProjectFiles];
 			if (ProjectNames.Any())
 			{
 				ProjectsToGenerate = [.. ProjectsToGenerate.Where(Project =>
@@ -116,7 +116,7 @@ namespace UnrealBuildTool
 
 			int TotalProjectFileCount = ProjectsToGenerate.Count;
 
-			HashSet<UnrealTargetPlatform> PlatformsToGenerate = new(SupportedPlatforms);
+			HashSet<UnrealTargetPlatform> PlatformsToGenerate = [.. SupportedPlatforms];
 			if (Platforms.Any())
 			{
 				PlatformsToGenerate.IntersectWith(Platforms);
@@ -128,7 +128,7 @@ namespace UnrealBuildTool
 				return (!DeprecatedPlatforms.Contains(Platform) || Platforms.Contains(Platform)) && UEBuildPlatform.IsPlatformAvailable(Platform);
 			})];
 
-			HashSet<UnrealTargetConfiguration> ConfigurationsToGenerate = new(SupportedConfigurations);
+			HashSet<UnrealTargetConfiguration> ConfigurationsToGenerate = [.. SupportedConfigurations];
 			if (TargetConfigurations.Any())
 			{
 				ConfigurationsToGenerate.IntersectWith(TargetConfigurations);
@@ -175,8 +175,8 @@ namespace UnrealBuildTool
 
 		private bool WriteAvailableConfigurations()
 		{
-			Dictionary<string, AvailableConfiguration> AvailableConfigurations = new Dictionary<string, AvailableConfiguration>();
-			HashSet<UnrealTargetPlatform> PlatformsToGenerate = new(SupportedPlatforms);
+			Dictionary<string, AvailableConfiguration> AvailableConfigurations = [];
+			HashSet<UnrealTargetPlatform> PlatformsToGenerate = [.. SupportedPlatforms];
 			List<UnrealTargetPlatform> FilteredPlatforms = [.. PlatformsToGenerate.Where(Platform =>
 			{
 				// Skip deprecated unless explicitly specified in the command line.
@@ -254,12 +254,12 @@ namespace UnrealBuildTool
 				// If there are multiple targets of a given type for a project, use the order to determine which one gets a suffix.
 				AllTargetFiles = [.. AllTargetFiles.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase)];
 
-				List<ProjectFile> EngineProjects = new();
-				List<ProjectFile> GameProjects = new();
-				List<ProjectFile> ModProjects = new();
-				Dictionary<FileReference, ProjectFile> ProgramProjects = new();
-				Dictionary<RulesAssembly, DirectoryReference> RulesAssemblies = new();
-				Dictionary<ProjectFile, FileReference> ProjectFileToUProjectFile = new();
+				List<ProjectFile> EngineProjects = [];
+				List<ProjectFile> GameProjects = [];
+				List<ProjectFile> ModProjects = [];
+				Dictionary<FileReference, ProjectFile> ProgramProjects = [];
+				Dictionary<RulesAssembly, DirectoryReference> RulesAssemblies = [];
+				Dictionary<ProjectFile, FileReference> ProjectFileToUProjectFile = [];
 
 				AddProjectsForAllTargets(
 					PlatformProjectGenerators,
@@ -366,8 +366,8 @@ namespace UnrealBuildTool
 			{ "NMakeReBuildCommandLine", "$(_UProjectNMakeReBuildCommandLine)" }
 		};
 
-		private static readonly HashSet<string> NodesAllowList = new HashSet<string>
-		{
+		private static readonly HashSet<string> NodesAllowList =
+		[
 			"CleanDependsOn",
 			"Configuration",
 			"CppCleanDependsOn",
@@ -388,10 +388,10 @@ namespace UnrealBuildTool
 			"PropertyGroup",
 			"RootNamespace",
 			"xml"
-		};
+		];
 
-		private static readonly HashSet<string> NodesBlockedList = new HashSet<string>
-		{
+		private static readonly HashSet<string> NodesBlockedList =
+		[
 			"AdditionalOptions",
 			"ClCompile",
 			"ClInclude",
@@ -406,16 +406,16 @@ namespace UnrealBuildTool
 			"PropertyPageSchema",
 			"ResourceCompile",
 			"SourcePath"
-		};
+		];
 
-		private static readonly List<Regex> BlockedNodesListRegEx = new List<Regex>()
-		{
+		private static readonly List<Regex> BlockedNodesListRegEx =
+		[
 			new Regex("ClCompile_AdditionalIncludeDirectories*"),
 			new Regex("ClCompile_AdditionalOptions*"),
 			new Regex("ClCompile_ForcedIncludeFiles*"),
 			new Regex("ProjectAdditionalIncludeDirectories*"),
 			new Regex("ProjectForcedIncludeFiles*")
-		};
+		];
 
 		private static VCProjectFileFormat GetVCProjectFileFormat(ILogger Logger)
 		{
@@ -497,10 +497,10 @@ namespace UnrealBuildTool
 
 					if (Target.TargetRules.Type == TargetType.Editor)
 					{
-						FilteredPlatforms = new List<UnrealTargetPlatform>();
+						FilteredPlatforms = [];
 						IncludePlatform(AvailableConfiguration, BuildHostPlatform.Current.Platform, FilteredPlatforms);
 
-						FilteredConfigurations = new List<UnrealTargetConfiguration>();
+						FilteredConfigurations = [];
 						IncludeConfiguration(AvailableConfiguration, UnrealTargetConfiguration.Debug, FilteredConfigurations);
 						IncludeConfiguration(AvailableConfiguration, UnrealTargetConfiguration.DebugGame, FilteredConfigurations);
 						IncludeConfiguration(AvailableConfiguration, UnrealTargetConfiguration.Development, FilteredConfigurations);
@@ -509,8 +509,8 @@ namespace UnrealBuildTool
 
 				if (AvailableConfiguration != null && FilteredPlatforms == Platforms && FilteredConfigurations == Configurations)
 				{
-					FilteredPlatforms = new List<UnrealTargetPlatform>();
-					FilteredConfigurations = new List<UnrealTargetConfiguration>();
+					FilteredPlatforms = [];
+					FilteredConfigurations = [];
 
 					foreach (UnrealTargetPlatform Platform in Platforms)
 					{
@@ -538,7 +538,7 @@ namespace UnrealBuildTool
 					XmlDocument XmlDoc = new XmlDocument();
 					XmlDoc.Load(Output.FullName);
 
-					List<XmlNode> RemovedChildNodes = new List<XmlNode>();
+					List<XmlNode> RemovedChildNodes = [];
 
 					Queue<XmlNode> Nodes = new Queue<XmlNode>();
 					Nodes.Enqueue(XmlDoc);

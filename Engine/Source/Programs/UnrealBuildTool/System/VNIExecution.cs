@@ -137,14 +137,14 @@ namespace UnrealBuildTool
 			public UEBuildModule Module;
 			public string MountPointName;
 
-			public HashSet<string> PublicVerseDependencies = new(); // Other modules that have Verse that this module depends on
-			public HashSet<string> PrivateVerseDependencies = new(); // Other modules that have Verse that this module depends on
+			public HashSet<string> PublicVerseDependencies = []; // Other modules that have Verse that this module depends on
+			public HashSet<string> PrivateVerseDependencies = []; // Other modules that have Verse that this module depends on
 
 		};
 
 		public static void SetupVNIModules(IEnumerable<UEBuildModuleCPP> BuildModules, out List<VNIModuleInfo> VNIModules)
 		{
-			Dictionary<string, GatheredModule> GatheredModules = new();
+			Dictionary<string, GatheredModule> GatheredModules = [];
 
 			foreach (UEBuildModule Module in BuildModules)
 			{

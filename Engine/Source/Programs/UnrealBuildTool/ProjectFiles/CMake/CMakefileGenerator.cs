@@ -244,8 +244,8 @@ namespace UnrealBuildTool
 				"include(\"" + ProjectCSFilePath + "\")\n\n"
 			);
 
-			List<string> IncludeDirectories = new List<string>();
-			List<string> PreprocessorDefinitions = new List<string>();
+			List<string> IncludeDirectories = [];
+			List<string> PreprocessorDefinitions = [];
 
 			foreach (ProjectFile CurProject in GeneratedProjectFiles)
 			{

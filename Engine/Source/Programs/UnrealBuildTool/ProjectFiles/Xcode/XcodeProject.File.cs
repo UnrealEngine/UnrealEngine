@@ -75,8 +75,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public string GroupGuid;
 		public string GroupName;
 		public string GroupPath;
-		public Dictionary<string, XcodeFileGroup> Children = new Dictionary<string, XcodeFileGroup>();
-		public List<XcodeSourceFile> Files = new List<XcodeSourceFile>();
+		public Dictionary<string, XcodeFileGroup> Children = [];
+		public List<XcodeSourceFile> Files = [];
 		public bool bIsReference;
 	}
 
@@ -187,13 +187,13 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public string MainGroupGuid = "";
 		//public string ProductRefGroupGuid = XcodeProjectFileGenerator.MakeXcodeGuid();
 
-		internal Dictionary<string, XcodeFileGroup> Groups = new();
-		internal Dictionary<XcodeSourceFile, Dictionary<UnrealTargetPlatform, FileReference>> BuildableFilesToResponseFile = new();
-		internal List<Tuple<XcodeSourceFile, string>> BuildableResourceFiles = new();
-		internal List<XcodeSourceFile> AllFiles = new();
+		internal Dictionary<string, XcodeFileGroup> Groups = [];
+		internal Dictionary<XcodeSourceFile, Dictionary<UnrealTargetPlatform, FileReference>> BuildableFilesToResponseFile = [];
+		internal List<Tuple<XcodeSourceFile, string>> BuildableResourceFiles = [];
+		internal List<XcodeSourceFile> AllFiles = [];
 
-		private readonly List<ManualFileReference> ManualFiles = new();
-		private readonly Dictionary<string, string> GuidsForGroups = new();
+		private readonly List<ManualFileReference> ManualFiles = [];
+		private readonly Dictionary<string, string> GuidsForGroups = [];
 
 		public XcodeFileCollection(XcodeProjectFile ProjectFile)
 		{
@@ -269,7 +269,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 						if (isExtension || !ExcludedFolders.Any(x => File.Reference.ContainsName(x, BuildFileOffset)))
 						{
 							// will fill in the response file later
-							BuildableFilesToResponseFile[File] = new();
+							BuildableFilesToResponseFile[File] = [];
 						}
 					}
 				}

@@ -127,7 +127,7 @@ namespace UnrealBuildTool
 			bool bHasInstalledPlatformInfo;
 			if (Ini.TryGetValue("InstalledPlatforms", "HasInstalledPlatformInfo", out bHasInstalledPlatformInfo) && bHasInstalledPlatformInfo)
 			{
-				InstalledPlatformConfigurations = new List<InstalledPlatformConfiguration>();
+				InstalledPlatformConfigurations = [];
 				if (Ini.GetArray("InstalledPlatforms", "InstalledPlatformConfigurations", out InstalledPlatforms))
 				{
 					foreach (string InstalledPlatform in InstalledPlatforms)

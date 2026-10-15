@@ -595,9 +595,9 @@ namespace UnrealBuildTool
 		{
 			// Make a list of all platform name strings that we're *not* currently compiling, to speed
 			// up file path comparisons later on
-			List<string> OtherPlatformNameStrings = new List<string>();
+			List<string> OtherPlatformNameStrings = [];
 			{
-				List<UnrealPlatformGroup> SupportedGroups = new List<UnrealPlatformGroup>();
+				List<UnrealPlatformGroup> SupportedGroups = [];
 
 				// look at each group to see if any supported platforms are in it
 				foreach (UnrealPlatformGroup Group in UnrealPlatformGroup.GetValidGroups())
@@ -1191,7 +1191,7 @@ namespace UnrealBuildTool
 		/// <returns>List of output arguments</returns>
 		public static List<string> ParseArgumentList(string CommandLine)
 		{
-			List<string> Arguments = new List<string>();
+			List<string> Arguments = [];
 
 			StringBuilder CurrentArgument = new StringBuilder();
 			for (int Idx = 0; Idx < CommandLine.Length; Idx++)
@@ -1245,7 +1245,7 @@ namespace UnrealBuildTool
 				// EngineTest, EngineTest.uproject
 				// Collaboration/FooProject
 				// by checking for those in the native project list, and checking for common -Target="...... "SomeProjectFile.uproject\"" strings in the multi-target scenario.
-				List<FileReference> TargetProjectFiles = new List<FileReference>();
+				List<FileReference> TargetProjectFiles = [];
 				for (int Idx = 0; Idx < Arguments.Count; Idx++)
 				{
 					if (!Arguments[Idx].StartsWith('-') && Arguments[Idx].EndsWith(".uproject", StringComparison.OrdinalIgnoreCase))
@@ -1438,7 +1438,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Record each file that has been requested written, with the number of times the file has been written
 		/// </summary>
-		static readonly Dictionary<FileReference, (int WriteRequestCount, int ActualWriteCount)> WriteFileIfChangedRecord = new Dictionary<FileReference, (int, int)>();
+		static readonly Dictionary<FileReference, (int WriteRequestCount, int ActualWriteCount)> WriteFileIfChangedRecord = [];
 
 		internal static FileReference? WriteFileIfChangedTrace = null;
 		internal static string WriteFileIfChangedContext = "";

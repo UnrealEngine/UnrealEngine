@@ -18,7 +18,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Modules that this plugin belongs to
 		/// </summary>
-		public List<UEBuildModuleCPP> Modules = new List<UEBuildModuleCPP>();
+		public List<UEBuildModuleCPP> Modules = [];
 
 		/// <summary>
 		/// Recursive
@@ -205,7 +205,7 @@ namespace UnrealBuildTool
 					pluginToReferencer.Add(nextPlugin, plugin);
 					if (nextPlugin == dependencyPlugin)
 					{
-						List<UEBuildPlugin> chain = new List<UEBuildPlugin>();
+						List<UEBuildPlugin> chain = [];
 						for (UEBuildPlugin? link = nextPlugin; link != null; link = pluginToReferencer[link])
 						{
 							chain.Add(link);

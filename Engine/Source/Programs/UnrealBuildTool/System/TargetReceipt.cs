@@ -334,27 +334,27 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The build products which are part of this target
 		/// </summary>
-		public List<BuildProduct> BuildProducts = new List<BuildProduct>();
+		public List<BuildProduct> BuildProducts = [];
 
 		/// <summary>
 		/// All the runtime dependencies that this target relies on
 		/// </summary>
-		public RuntimeDependencyList RuntimeDependencies = new RuntimeDependencyList();
+		public RuntimeDependencyList RuntimeDependencies = [];
 
 		/// <summary>
 		/// All plugins that were either enabled or disabled via the target rules.
 		/// </summary>
-		public Dictionary<string, bool> PluginNameToEnabledState = new Dictionary<string, bool>();
+		public Dictionary<string, bool> PluginNameToEnabledState = [];
 
 		/// <summary>
 		/// All plugins that were built via the target rules.
 		/// </summary>
-		public List<string> BuildPlugins = new List<string>();
+		public List<string> BuildPlugins = [];
 
 		/// <summary>
 		/// Additional build properties passed through from the module rules
 		/// </summary>
-		public List<ReceiptProperty> AdditionalProperties = new List<ReceiptProperty>();
+		public List<ReceiptProperty> AdditionalProperties = [];
 
 		/// <summary>
 		/// Constructor

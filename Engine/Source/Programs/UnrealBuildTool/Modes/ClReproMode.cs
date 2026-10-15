@@ -77,8 +77,7 @@ namespace UnrealBuildTool.Modes
 
 			FileReference inputRspFile = InputCpp.ChangeExtension(".cpp.obj.rsp");
 			FileReference inputSharedRspFile = DirectoryReference.EnumerateFiles(InputCpp.Directory, "*.Shared.rsp", SearchOption.TopDirectoryOnly).First();
-			SortedSet<FileReference> allFiles = new();
-			allFiles.Add(new FileReference(GetCaseSensitivePath(depends.Data.Source)));
+			SortedSet<FileReference> allFiles = [new FileReference(GetCaseSensitivePath(depends.Data.Source))];
 			if (depends.Data.Includes != null)
 			{
 				allFiles.UnionWith(depends.Data.Includes.Select(x => new FileReference(GetCaseSensitivePath(x))));
@@ -86,8 +85,7 @@ namespace UnrealBuildTool.Modes
 
 			DirectoryReference.CreateDirectory(OutputDir);
 
-			List<string> rootPaths = new();
-			rootPaths.Add(Unreal.RootDirectory.FullName + "\\");
+			List<string> rootPaths = [Unreal.RootDirectory.FullName + "\\"];
 			logger.LogInformation("Copying {Count} files to {OutputDir}...", allFiles.Count, OutputDir);
 			foreach (FileReference file in allFiles.Where(x => FileReference.Exists(x)))
 			{

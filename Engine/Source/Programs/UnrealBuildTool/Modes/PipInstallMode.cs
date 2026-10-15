@@ -271,7 +271,7 @@ namespace UnrealBuildTool.Modes
 				FileReference.Delete(PluginsListingFile);
 			}
 
-			List<PluginInfo> CheckPlugins = new List<PluginInfo>();
+			List<PluginInfo> CheckPlugins = [];
 			if (bAllPlugins)
 			{
 				CheckPlugins.AddAll([.. Plugins.ReadEnginePlugins(Unreal.EngineDirectory)]);
@@ -292,8 +292,8 @@ namespace UnrealBuildTool.Modes
 			// May need to handle this differently
 			string ArchStr = MakeArchString(TargetArch);
 
-			List<string> PluginsSitePackages = new List<string>();
-			List<string> PluginsList = new List<string>();
+			List<string> PluginsSitePackages = [];
+			List<string> PluginsList = [];
 
 			string[] SitePkgSubdirs = [
 				Path.Combine("Lib", Target.Platform.ToString(), ArchStr, "site-packages"),
@@ -590,8 +590,8 @@ namespace UnrealBuildTool.Modes
 			}
 
 			// TODO: Support --index-url in per-plugin manner (split pip calls when necessary)
-			List<string> RequirementsList = new();
-			List<string> ExtraUrlsList = new();
+			List<string> RequirementsList = [];
+			List<string> ExtraUrlsList = [];
 
 			string[] PythonPlugins = FileReference.ReadAllLines(PluginsListingFile);
 			foreach (string PluginPath in PythonPlugins)
@@ -969,7 +969,7 @@ namespace UnrealBuildTool.Modes
 
 		// Start strings to use 
 		private static readonly string[] MatchStrs = ["Requirement", "Collecting", "Installing"];
-		private readonly Dictionary<string, string> LogReplaceStrs = new();
+		private readonly Dictionary<string, string> LogReplaceStrs = [];
 
 		public PipProgressLogger(ILogger InLogger, string message, int GuessSteps)
 		{
