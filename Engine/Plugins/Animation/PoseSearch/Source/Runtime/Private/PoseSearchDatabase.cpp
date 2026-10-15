@@ -148,6 +148,14 @@ FPoseSearchDatabaseAnimationAsset UpgradeToDatabaseAnimationAsset(FInstancedStru
 	return PoseSearchDatabaseAnimationAsset;
 }
 
+// a NaN or infinite cost cannot be ranked against the other candidates, and would leave the FSearchResults in an inconsistent state, so the associated pose must be rejected.
+// the query is already validated by FSearchContext::GetOrBuildQuery, so a non finite cost here comes from the search index data or from the cost addends
+static bool IsPoseCostFinite(const FPoseSearchCost& PoseCost)
+{
+	const float TotalCost = static_cast<float>(PoseCost);
+	return ensureMsgf(FMath::IsFinite(TotalCost), TEXT("UPoseSearchDatabase search produced a non finite pose cost (%f): check for NaN or infinite values in the search index (source animations) or in the cost biases"), TotalCost);
+}
+
 template<bool bReconstructPoseValues, bool bAlignedAndPadded>
 static inline void EvaluatePoseKernel(FSearchResults& SearchResults, const FSearchIndex& SearchIndex, TConstArrayView<float> QueryValues, TArrayView<float> ReconstructedPoseValuesBuffer,
 	int32 PoseIdx, int32 EventPoseIdx, const FSearchFilters& SearchFilters, float ContinuingPoseCostAddend, float ContinuingInteractionCostAddend, float ContinuingContextInteractionCostAddend,
@@ -172,6 +180,11 @@ static inline void EvaluatePoseKernel(FSearchResults& SearchResults, const FSear
 	{
 		FSearchResult Result;
 		Result.PoseCost = FPoseSearchCost(CompareFeatureVectors<bAlignedAndPadded>(PoseValues, QueryValues, DynamicWeightsSqrt), SearchIndex.PoseMetadata[PoseIdx].GetCostAddend(), ContinuingPoseCostAddend, ContinuingInteractionCostAddend, ContinuingContextInteractionCostAddend);
+		if (!IsPoseCostFinite(Result.PoseCost))
+		{
+			return;
+		}
+
 		Result.PoseIdx = PoseIdx;
 		Result.EventPoseIdx = EventPoseIdx;
 		Result.Database = Database;
@@ -1957,18 +1970,29 @@ void UPoseSearchDatabase::SearchContinuingPose(UE::PoseSearch::FSearchContext& S
 			const TConstArrayView<float> DynamicWeightsSqrt = CalculateDynamicWeightsSqrt(DynamicWeightsSqrtBuffer);
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+			const TConstArrayView<float> QueryValues = SearchContext.GetOrBuildQuery(Schema);
+			if (!SearchContext.IsQueryValid(Schema))
+			{
+				return;
+			}
+
 			FSearchResult Result;
 			Result.bIsContinuingPoseSearch = true;
 
 			// is the data padded at 16 bytes (and 16 bytes aligned by construction)?
 			if (NumDimensions % 4 == 0)
 			{
-				Result.PoseCost = FPoseSearchCost(CompareFeatureVectors<true>(PoseValues, SearchContext.GetOrBuildQuery(Schema), DynamicWeightsSqrt), SearchIndex.PoseMetadata[ContinuingPoseIdx].GetCostAddend(), ContinuingPoseCostAddend, ContinuingInteractionCostAddend, ContinuingContextInteractionCostAddend);
+				Result.PoseCost = FPoseSearchCost(CompareFeatureVectors<true>(PoseValues, QueryValues, DynamicWeightsSqrt), SearchIndex.PoseMetadata[ContinuingPoseIdx].GetCostAddend(), ContinuingPoseCostAddend, ContinuingInteractionCostAddend, ContinuingContextInteractionCostAddend);
 			}
 			// data is not 16 bytes padded
 			else
 			{
-				Result.PoseCost = FPoseSearchCost(CompareFeatureVectors<false>(PoseValues, SearchContext.GetOrBuildQuery(Schema), DynamicWeightsSqrt), SearchIndex.PoseMetadata[ContinuingPoseIdx].GetCostAddend(), ContinuingPoseCostAddend, ContinuingInteractionCostAddend, ContinuingContextInteractionCostAddend);
+				Result.PoseCost = FPoseSearchCost(CompareFeatureVectors<false>(PoseValues, QueryValues, DynamicWeightsSqrt), SearchIndex.PoseMetadata[ContinuingPoseIdx].GetCostAddend(), ContinuingPoseCostAddend, ContinuingInteractionCostAddend, ContinuingContextInteractionCostAddend);
+			}
+
+			if (!IsPoseCostFinite(Result.PoseCost))
+			{
+				return;
 			}
 
 			Result.SetAssetTime(SearchContext.GetContinuingPoseSearchResult().GetAssetTime());
@@ -2036,6 +2060,10 @@ void UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearch::FSearchContext& Search
 
 		TConstArrayView<float> QueryValues = SearchContext.GetOrBuildQuery(Schema);
 		ensure(QueryValues.Num() == NumDimensions);
+		if (!SearchContext.IsQueryValid(Schema))
+		{
+			return;
+		}
 
 		FSelectableAssetIdx SelectableAssetIdx;
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -2398,6 +2426,10 @@ void UPoseSearchDatabase::SearchVPTree(UE::PoseSearch::FSearchContext& SearchCon
 
 		TConstArrayView<float> QueryValues = SearchContext.GetOrBuildQuery(Schema);
 		ensure(QueryValues.Num() == NumDimensions);
+		if (!SearchContext.IsQueryValid(Schema))
+		{
+			return;
+		}
 
 		FSelectableAssetIdx SelectableAssetIdx;
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -2522,6 +2554,10 @@ void UPoseSearchDatabase::SearchBruteForce(UE::PoseSearch::FSearchContext& Searc
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		TConstArrayView<float> QueryValues = SearchContext.GetOrBuildQuery(Schema);
+		if (!SearchContext.IsQueryValid(Schema))
+		{
+			return;
+		}
 
 		FSelectableAssetIdx SelectableAssetIdx;
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -2720,6 +2756,10 @@ void UPoseSearchDatabase::SearchEvent(UE::PoseSearch::FSearchContext& SearchCont
 			ExtractCostAddends(SearchContext, false, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, ContinuingContextInteractionCostAddend);
 
 			TConstArrayView<float> QueryValues = SearchContext.GetOrBuildQuery(Schema);
+			if (!SearchContext.IsQueryValid(Schema))
+			{
+				return;
+			}
 
 			const int32 NumDimensions = Schema->SchemaCardinality;
 			TArrayView<float> DynamicWeightsSqrtBuffer((float*)FMemory_Alloca(NumDimensions * sizeof(float)), NumDimensions);

@@ -151,11 +151,17 @@ public:
 	TArrayView<float> EditValues() { return Values; }
 	TConstArrayView<float> GetValues() const { return Values; }
 
+	// false if Values contain non finite numbers, in which case the query cannot be used to search
+	bool IsValid() const { return bIsValid; }
+	void Invalidate() { bIsValid = false; }
+
 private:
 	TStackAlignedArray<float> Values;
-	
+
 	// no need for a TWeakObjectPtr since it doesn't persist across multiple frames (same lifespan as FSearchContext)
 	const UPoseSearchSchema* Schema;
+
+	bool bIsValid = true;
 };
 
 // Experimental, this feature might be removed without warning, not for production use
@@ -231,6 +237,8 @@ struct FSearchContext
 
 	UE_API TConstArrayView<float> GetCachedQuery(const UPoseSearchSchema* Schema) const;
 	UE_API TConstArrayView<float> GetOrBuildQuery(const UPoseSearchSchema* Schema);
+	// returns false if the query built for Schema contains non finite values and cannot be used to search. The query must have already been built via GetOrBuildQuery
+	UE_API bool IsQueryValid(const UPoseSearchSchema* Schema) const;
 	// Experimental, this feature might be removed without warning, not for production use
 	UE_API TConstArrayView<float> GetOrBuildPCAQuery(const UPoseSearchDatabase* Database);
 
