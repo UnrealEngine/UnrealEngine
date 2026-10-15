@@ -139,6 +139,12 @@ void UDaySequenceModifierEasingFunction::Initialize(EEasingFunctionType EasingTy
 
 float UDaySequenceModifierEasingFunction::Evaluate(float Interp) const
 {
+	if (!ensureMsgf(EvaluateImpl, TEXT("%s: Evaluate called before Initialize (EvaluateImpl is unbound). Outer: %s"), *GetPathName(), *GetPathNameSafe(GetOuter())))
+	{
+		// Match UMovieSceneSection::EvaluateEasing's behavior for a null easing function: no easing.
+		return 1.f;
+	}
+
 	return EvaluateImpl(Interp);
 }
 
