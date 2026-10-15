@@ -138,7 +138,7 @@ namespace UE::ToolsetRegistry
 		RegisterConverter(ColorConverter);
 
 		TSharedPtr<FToolsetReferenceConverter> ReferenceConverter = MakeShared<FToolsetReferenceConverter>();
-		RegisterConverter(ReferenceConverter);
+		RegisterConverter(ReferenceConverter, UObject::StaticClass());
 
 		TSharedPtr<FToolsetTransformConverter> TransformConverter = MakeShared<FToolsetTransformConverter>();
 		RegisterConverter(TransformConverter);
@@ -554,11 +554,11 @@ namespace UE::ToolsetRegistry
 		return Instructions;
 	}
 
-	bool FToolsetRegistry::RegisterConverter(TSharedPtr<FToolsetJsonConverter> JsonConverter)
+	bool FToolsetRegistry::RegisterConverter(TSharedPtr<FToolsetJsonConverter> JsonConverter, const UClass* AcceptedObjectClass)
 	{
 		verify(JsonConverter.IsValid());
-		verify(!JsonConverters.Contains(JsonConverter->GetName()));
-		JsonConverters.Add(JsonConverter->GetName(), JsonConverter);
+		verify(IndexOfConverter(JsonConverter->GetName()) == INDEX_NONE);
+		JsonConverters.Add(FRegisteredConverter{JsonConverter, AcceptedObjectClass});
 		return true;
 	}
 
@@ -569,27 +569,42 @@ namespace UE::ToolsetRegistry
 			UE_LOGF(LogToolsetRegistry, Warning, "Converter must not be null");
 			return false;
 		}
-		if (JsonConverters.Remove(JsonConverter->GetName()) == 0)
+		const int32 Index = IndexOfConverter(JsonConverter->GetName());
+		if (Index == INDEX_NONE)
 		{
 			UE_LOGF(
 				LogToolsetRegistry, Warning, "Converter '%ls' not registered",
 				*JsonConverter->GetName());
 			return false;
 		}
+		JsonConverters.RemoveAt(Index);
 		return true;
+	}
+
+	int32 FToolsetRegistry::IndexOfConverter(const FString& Name) const
+	{
+		return JsonConverters.IndexOfByPredicate([&Name](const FRegisteredConverter& Entry) { return Entry.Converter->GetName() == Name; });
 	}
 
 	TSharedPtr<FToolsetJsonConverter> FToolsetRegistry::GetConverterForProperty(
 		TNotNull<const FProperty*> Property)
 	{
-		for (const auto& Converter : JsonConverters)
+		const FRegisteredConverter* Found = nullptr;
+		for (const FRegisteredConverter& Candidate : JsonConverters)
 		{
-			if (Converter.Value->CanConvertProperty(Property))
+			if (!Candidate.Converter->CanConvertProperty(Property))
 			{
-				return Converter.Value;
+				continue;
+			}
+			const UClass* AcceptedClass = Candidate.AcceptedObjectClass.Get();
+			const UClass* FoundClass = Found ? Found->AcceptedObjectClass.Get() : nullptr;
+			const bool bCloserMatch = AcceptedClass && (!FoundClass || (AcceptedClass != FoundClass && AcceptedClass->IsChildOf(FoundClass)));
+			if (!Found || bCloserMatch)
+			{
+				Found = &Candidate;
 			}
 		}
-		return nullptr;
+		return Found ? Found->Converter : nullptr;
 	}
 
 	bool FToolsetRegistry::RegisterToolsetPermissionProvider(const TScriptInterface<IToolsetPermissionProvider>& Provider)

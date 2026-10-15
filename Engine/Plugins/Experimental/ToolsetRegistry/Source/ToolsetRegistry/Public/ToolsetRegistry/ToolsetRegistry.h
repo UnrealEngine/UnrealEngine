@@ -12,6 +12,7 @@
 #include "Templates/UniquePtr.h"
 #include "UObject/ScriptInterface.h"
 #include "UObject/WeakInterfacePtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/ToolsetJsonConverter.h"
@@ -149,13 +150,16 @@ namespace UE::ToolsetRegistry
 		// Returns the model instructions that every OnGatherInstructions listener adds.
 		UE_API TArray<FString> GatherInstructions() const;
 
-		// Register a custom JSON converter. Returns true if registration was successful.
-		UE_API bool RegisterConverter(TSharedPtr<FToolsetJsonConverter> JsonConverter);
+		// Register a custom JSON converter. AcceptedObjectClass is the class of object references the converter accepts,
+		// null for a converter of other property types. Returns true if registration was successful.
+		UE_API bool RegisterConverter(TSharedPtr<FToolsetJsonConverter> JsonConverter, const UClass* AcceptedObjectClass = nullptr);
 
 		// Unregister a custom JSON converter. Returns true if unregistration was successful.
 		UE_API bool UnregisterConverter(TSharedPtr<FToolsetJsonConverter> JsonConverter);
 
-		// Returns the converter that can handle the specified property, if any.
+		// Returns the converter that handles the property. When several accept it, the one registered for the most
+		// derived object class wins, so a converter for a subclass takes a field from a converter for its base.
+		// Equal or unrelated classes keep registration order.
 		UE_API TSharedPtr<FToolsetJsonConverter> GetConverterForProperty(
 			TNotNull<const FProperty*> Property);
 
@@ -213,8 +217,18 @@ namespace UE::ToolsetRegistry
 		// registrations without the caller tracking names.
 		TMap<FName, TArray<FString>> PluginToRegisteredToolsets;
 
-		// The set of registered converters.
-		TMap<FString, TSharedPtr<FToolsetJsonConverter>> JsonConverters;
+		struct FRegisteredConverter
+		{
+			TSharedPtr<FToolsetJsonConverter> Converter;
+			// The class of object references the converter accepts, null for a converter of other property types.
+			TWeakObjectPtr<const UClass> AcceptedObjectClass;
+		};
+
+		// The index of the converter registered under Name, INDEX_NONE when there is none.
+		int32 IndexOfConverter(const FString& Name) const;
+
+		// The registered converters, in registration order.
+		TArray<FRegisteredConverter> JsonConverters;
 
 		// The set of registered permission providers.
 		TArray<TWeakInterfacePtr<IToolsetPermissionProvider>> PermissionProviders;
@@ -253,7 +267,7 @@ namespace UE::ToolsetRegistry
 		void ForEachToolset(TFunctionRef<void(const FString& Name, const FToolset& Toolset)> Callback) const { FToolsetRegistry::Get()->ForEachToolset(Callback); }
 		TArray<FToolsetJsonSchema> GetToolsetJsonSchemas() const { return FToolsetRegistry::Get()->GetToolsetJsonSchemas(); }
 		FToolsetRegistry::FOnToolsetRegistryChanged& OnToolsetRegistered() const { return FToolsetRegistry::Get()->OnToolsetRegistered(); }
-		bool RegisterConverter(TSharedPtr<FToolsetJsonConverter> JsonConverter) const { return FToolsetRegistry::Get()->RegisterConverter(JsonConverter); }
+		bool RegisterConverter(TSharedPtr<FToolsetJsonConverter> JsonConverter, const UClass* AcceptedObjectClass = nullptr) const { return FToolsetRegistry::Get()->RegisterConverter(JsonConverter, AcceptedObjectClass); }
 		bool UnregisterConverter(TSharedPtr<FToolsetJsonConverter> JsonConverter) const { return FToolsetRegistry::Get()->UnregisterConverter(JsonConverter); }
 		TSharedPtr<FToolsetJsonConverter> GetConverterForProperty(TNotNull<const FProperty*> Property) const { return FToolsetRegistry::Get()->GetConverterForProperty(Property); }
 	};
