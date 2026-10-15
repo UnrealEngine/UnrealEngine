@@ -5,6 +5,9 @@
 #include "StateTreeState.h"
 #include "StateTreeEditorPropertyBindings.h"
 #include "StateTreeEditorTypes.h"
+#include "StateTreeEditorResult.h"
+#include "StateTreeDelegate.h"
+#include "Misc/Optional.h"
 #include "Debugger/StateTreeDebuggerTypes.h"
 #include "StateTreeEditorData.generated.h"
 
@@ -442,6 +445,50 @@ public:
 		}
 		return false;
 	}
+
+	/** Lists typed property addresses, descending through value structs. Owner IDs must be refreshed after duplicating an asset. */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
+	UE_API TArray<FStateTreeBindingEndpoint> GetBindableProperties(FGuid OwnerID) const;
+
+	/**
+	 * Lists compatible sources in scope, exact matches before numeric promotions. Unset MaxDepth is unlimited; 1 is top-level only.
+	 * Function options identify templates. Whole-task listener options require an explicit CompletionCondition when binding.
+	 */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
+	UE_API TArray<FStateTreeBindingEndpoint> GetBindingOptions(const FPropertyBindingPath& Target, bool bExactOnly, TOptional<int32> MaxDepth) const;
+
+	/** Resolves a known address using internal names and array indices. Prefer paths returned by discovery. OutPath is empty on failure. */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
+	UE_API FStateTreeEditorResult ResolveBindingPath(FGuid OwnerID, const FString& Path, FPropertyBindingPath& OutPath) const;
+
+	/** Checks a proposed binding without editing. Leave CompletionCondition unset except for a whole-task source bound to a listener. */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
+	UE_API FStateTreeEditorResult CanBind(
+		const FPropertyBindingPath& Target,
+		const FPropertyBindingPath& Source,
+		TOptional<UE::StateTree::ETaskCompletionCondition> CompletionCondition) const;
+
+	/** Returns an exact target binding. bOutFound is false for an invalid address or an unbound target. */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
+	UE_API FStateTreeBindingInfo GetBinding(const FPropertyBindingPath& Target, bool& bOutFound) const;
+
+	/** Lists all bindings, or only bindings targeting the supplied State. */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
+	UE_API TArray<FStateTreeBindingInfo> GetBindings(const UStateTreeState* State = nullptr) const;
+
+	/**
+	 * Validates and replaces a binding, preserving the previous binding on refusal. Output targets write into the source address.
+	 * Leave CompletionCondition unset except for a whole-task source bound to a listener. Caller owns the undo transaction.
+	 */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
+	UE_API FStateTreeEditorResult SetBinding(
+		const FPropertyBindingPath& Target,
+		const FPropertyBindingPath& Source,
+		TOptional<UE::StateTree::ETaskCompletionCondition> CompletionCondition);
+
+	/** Removes bindings at or below Target, including owned functions. A whole-owner path removes all its bindings. Caller owns the undo transaction. */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
+	UE_API FStateTreeEditorResult ClearBinding(const FPropertyBindingPath& Target);
 
 #if WITH_STATETREE_TRACE_DEBUGGER
 	UE_API bool HasAnyBreakpoint(FGuid ID) const;

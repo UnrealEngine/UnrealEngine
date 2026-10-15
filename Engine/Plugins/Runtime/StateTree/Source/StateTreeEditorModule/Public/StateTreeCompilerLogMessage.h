@@ -13,7 +13,7 @@
 class UStateTreeState;
 
 /** StateTree compiler log message */
-USTRUCT(BlueprintType)
+USTRUCT(meta = (PythonType))
 struct FStateTreeCompilerLogMessage
 {
 	GENERATED_BODY()
@@ -28,19 +28,19 @@ struct FStateTreeCompilerLogMessage
 	}
 
 	/** Severity of the message. */
-	UPROPERTY(BlueprintReadOnly, Category = "StateTree")
+	UPROPERTY(meta = (PythonReadOnly))
 	TEnumAsByte<EMessageSeverity::Type> Severity = EMessageSeverity::Error;
 
 	/** (optional) The StateTree state the message refers to. */
-	UPROPERTY(BlueprintReadOnly, Category = "StateTree")
+	UPROPERTY(meta = (PythonReadOnly))
 	TObjectPtr<const UStateTreeState> State = nullptr;
 
 	/** (optional) The StateTree item (condition/evaluator/task) the message refers to. */
-	UPROPERTY(BlueprintReadOnly, Category = "StateTree")
+	UPROPERTY(meta = (PythonReadOnly))
 	FStateTreeBindableStructDesc Item;
 
 	/** The message */
-	UPROPERTY(BlueprintReadOnly, Category = "StateTree")
+	UPROPERTY(meta = (PythonReadOnly))
 	FText Message;
 };
 

@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StateTreeEditorData.h"
+#include "StateTreeBindingQuery.h"
+#include "PropertyBindingDataView.h"
+#include "PropertyBindingPath.h"
 #include "StateTree.h"
 #include "StateTreeState.h"
 #include "StateTreeConditionBase.h"
@@ -617,6 +620,111 @@ bool UStateTreeEditorData::K2_RemoveGlobalTask(FGuid GlobalTask)
 
 	GlobalTasks.RemoveAt(Index);
 	return true;
+}
+
+namespace UE::StateTree::Editor::Private
+{
+	FStateTreePropertyPathBinding MakeScriptBinding(
+		const FPropertyBindingPath& Target,
+		const FPropertyBindingPath& Source,
+		const TOptional<ETaskCompletionCondition> CompletionCondition)
+	{
+		// The shared service derives output direction from the target's usage.
+		FStateTreePropertyPathBinding Binding(Source, Target, false);
+		if (CompletionCondition.IsSet())
+		{
+			Binding.SetCompletionBinding(CompletionCondition.GetValue());
+		}
+
+		return Binding;
+	}
+}
+
+TArray<FStateTreeBindingEndpoint> UStateTreeEditorData::GetBindableProperties(const FGuid OwnerID) const
+{
+	TArray<FStateTreeBindingEndpoint> Result;
+	for (const FPropertyBindingPath& Path : UE::StateTree::Editor::Bindings::GetBindableProperties(*this, OwnerID))
+	{
+		Result.Add(UE::StateTree::Editor::Bindings::MakeEndpoint(*this, Path));
+	}
+
+	return Result;
+}
+
+TArray<FStateTreeBindingEndpoint> UStateTreeEditorData::GetBindingOptions(const FPropertyBindingPath& Target, const bool bExactOnly, const TOptional<int32> MaxDepth) const
+{
+	return UE::StateTree::Editor::Bindings::GetBindingOptions(*this, Target, bExactOnly, MaxDepth);
+}
+
+FStateTreeEditorResult UStateTreeEditorData::ResolveBindingPath(const FGuid OwnerID, const FString& Path, FPropertyBindingPath& OutPath) const
+{
+	OutPath = FPropertyBindingPath();
+	FPropertyBindingPath ResolvedPath(OwnerID);
+	if (!OwnerID.IsValid() || !ResolvedPath.FromString(Path))
+	{
+		return FStateTreeEditorResult::MakeFailure(FText::Format(
+			LOCTEXT("InvalidScriptBindingAddress", "Invalid binding address '{0}: {1}'."),
+			FText::FromString(OwnerID.ToString()), FText::FromString(Path)));
+	}
+
+	FPropertyBindingDataView DataView;
+	if (!GetBindingDataViewByID(OwnerID, DataView))
+	{
+		return FStateTreeEditorResult::MakeFailure(LOCTEXT("ScriptBindingOwnerMissing", "The binding owner does not exist in this asset."));
+	}
+
+	FString Error;
+	if (!ResolvedPath.UpdateSegmentsFromValue(DataView, &Error))
+	{
+		return FStateTreeEditorResult::MakeFailure(FText::AsCultureInvariant(Error));
+	}
+
+	OutPath = MoveTemp(ResolvedPath);
+	return FStateTreeEditorResult::MakeSuccess();
+}
+
+FStateTreeEditorResult UStateTreeEditorData::CanBind(
+	const FPropertyBindingPath& Target,
+	const FPropertyBindingPath& Source,
+	const TOptional<UE::StateTree::ETaskCompletionCondition> CompletionCondition) const
+{
+	return UE::StateTree::Editor::Bindings::CanBind(*this, UE::StateTree::Editor::Private::MakeScriptBinding(Target, Source, CompletionCondition));
+}
+
+FStateTreeBindingInfo UStateTreeEditorData::GetBinding(const FPropertyBindingPath& Target, bool& bOutFound) const
+{
+	bOutFound = false;
+	if (const FStateTreePropertyPathBinding* Binding = UE::StateTree::Editor::Bindings::FindBinding(*this, Target))
+	{
+		bOutFound = true;
+		return UE::StateTree::Editor::Bindings::MakeBindingInfo(*this, *Binding);
+	}
+
+	return {};
+}
+
+TArray<FStateTreeBindingInfo> UStateTreeEditorData::GetBindings(const UStateTreeState* State) const
+{
+	TArray<FStateTreeBindingInfo> Result;
+	for (const FStateTreePropertyPathBinding& Binding : UE::StateTree::Editor::Bindings::GetBindings(*this, State))
+	{
+		Result.Add(UE::StateTree::Editor::Bindings::MakeBindingInfo(*this, Binding));
+	}
+
+	return Result;
+}
+
+FStateTreeEditorResult UStateTreeEditorData::SetBinding(
+	const FPropertyBindingPath& Target,
+	const FPropertyBindingPath& Source,
+	const TOptional<UE::StateTree::ETaskCompletionCondition> CompletionCondition)
+{
+	return UE::StateTree::Editor::Bindings::SetBinding(*this, UE::StateTree::Editor::Private::MakeScriptBinding(Target, Source, CompletionCondition));
+}
+
+FStateTreeEditorResult UStateTreeEditorData::ClearBinding(const FPropertyBindingPath& Target)
+{
+	return UE::StateTree::Editor::Bindings::ClearBinding(*this, Target);
 }
 
 UStateTreeEditorDataExtension* UStateTreeEditorData::K2_GetExtension(TSubclassOf<UStateTreeEditorDataExtension> InExtensionType)

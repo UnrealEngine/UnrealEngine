@@ -19,7 +19,7 @@ class UStateTreeState;
 struct FPropertyBindingPath;
 
 /** Compatibility grade and diagnostics for a StateTree property binding. */
-USTRUCT(BlueprintType)
+USTRUCT(meta = (PythonType))
 struct FStateTreeBindingCompatibilityResult : public FStateTreeEditorDiagnostics
 {
 	GENERATED_BODY()
@@ -46,7 +46,7 @@ struct FStateTreeBindingCompatibilityResult : public FStateTreeEditorDiagnostics
 		return Compatibility != EPropertyCompatibility::Incompatible;
 	}
 
-	UPROPERTY(BlueprintReadOnly, Category = "StateTree")
+	UPROPERTY(meta = (PythonReadOnly))
 	EPropertyCompatibility Compatibility = EPropertyCompatibility::Incompatible;
 };
 

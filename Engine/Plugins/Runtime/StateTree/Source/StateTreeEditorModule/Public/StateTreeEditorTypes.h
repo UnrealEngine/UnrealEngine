@@ -5,6 +5,7 @@
 #include "Containers/UnrealString.h"
 #include "Math/Color.h"
 #include "Misc/Guid.h"
+#include "Misc/Optional.h"
 #include "PropertyBindingPath.h"
 #include "PropertyBindingTypes.h"
 #include "StateTreeDelegate.h"
@@ -13,7 +14,7 @@
 #include "StateTreeEditorTypes.generated.h"
 
 /** A binding address and its owner. Plain identity fields expose the path's editor-only identity to script. */
-USTRUCT(BlueprintType)
+USTRUCT(meta = (PythonType))
 struct FStateTreeBindingEndpoint
 {
 	GENERATED_BODY()
@@ -24,41 +25,49 @@ struct FStateTreeBindingEndpoint
 	{
 	}
 
-	UPROPERTY(BlueprintReadOnly, Category = "Bindings")
+	UPROPERTY(meta = (PythonReadOnly))
 	FGuid OwnerID;
 
+	/** Typed address to pass directly to binding queries and edits. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FPropertyBindingPath BindingPath;
+
 	/** Internal property names, with an empty path addressing the whole owner. */
-	UPROPERTY(BlueprintReadOnly, Category = "Bindings")
+	UPROPERTY(meta = (PythonReadOnly))
 	FString Path;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Bindings")
+	UPROPERTY(meta = (PythonReadOnly))
 	FStateTreeBindableStructDesc Owner;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Bindings")
+	UPROPERTY(meta = (PythonReadOnly))
 	EStateTreePropertyUsage Usage = EStateTreePropertyUsage::Invalid;
 
 	/** Evaluated only for an option or stored pairing; a standalone endpoint has no compatible pairing. */
-	UPROPERTY(BlueprintReadOnly, Category = "Bindings")
+	UPROPERTY(meta = (PythonReadOnly))
 	EPropertyCompatibility Compatibility = EPropertyCompatibility::Incompatible;
 };
 
-/** A stored binding with addresses that Blueprint and Python can read. */
-USTRUCT(BlueprintType)
+/** A stored binding with addresses that Python can read and reuse. */
+USTRUCT(meta = (PythonType))
 struct FStateTreeBindingInfo
 {
 	GENERATED_BODY()
 
-	UPROPERTY(BlueprintReadOnly, Category = "Bindings")
+	UPROPERTY(meta = (PythonReadOnly))
 	FStateTreePropertyPathBinding Binding;
 
 	/** For output bindings, the source address is the destination of the copy. */
-	UPROPERTY(BlueprintReadOnly, Category = "Bindings")
+	UPROPERTY(meta = (PythonReadOnly))
 	FStateTreeBindingEndpoint Source;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Bindings")
+	UPROPERTY(meta = (PythonReadOnly))
 	FStateTreeBindingEndpoint Target;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Bindings")
+	/** Set only for a whole-task source bound to a delegate listener. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TOptional<UE::StateTree::ETaskCompletionCondition> CompletionCondition;
+
+	UPROPERTY(meta = (PythonReadOnly))
 	FString Description;
 };
 

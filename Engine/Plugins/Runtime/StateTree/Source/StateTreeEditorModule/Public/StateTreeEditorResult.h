@@ -16,7 +16,7 @@ class UStateTreeState;
 struct FStateTreeCompilerLog;
 
 /** Diagnostics shared by StateTree editor operation and query results. */
-USTRUCT(BlueprintType)
+USTRUCT(meta = (PythonType))
 struct FStateTreeEditorDiagnostics
 {
 	GENERATED_BODY()
@@ -25,12 +25,12 @@ struct FStateTreeEditorDiagnostics
 	[[nodiscard]] UE_API FString ToString() const;
 
 	/** Diagnostics reported by the operation. */
-	UPROPERTY(BlueprintReadOnly, Category = "StateTree")
+	UPROPERTY(meta = (PythonReadOnly))
 	TArray<FStateTreeCompilerLogMessage> Messages;
 };
 
 /** Outcome of a StateTree editor operation and its diagnostics. */
-USTRUCT(BlueprintType)
+USTRUCT(meta = (PythonType))
 struct FStateTreeEditorResult : public FStateTreeEditorDiagnostics
 {
 	GENERATED_BODY()
@@ -60,7 +60,7 @@ struct FStateTreeEditorResult : public FStateTreeEditorDiagnostics
 	[[nodiscard]] static UE_API FStateTreeEditorResult MakeFromLog(bool bSuccess, const FStateTreeCompilerLog& InLog);
 
 	/** The operation's verdict, not inferred from message severity. */
-	UPROPERTY(BlueprintReadOnly, Category = "StateTree")
+	UPROPERTY(meta = (PythonReadOnly))
 	bool bSuccess = false;
 };
 

@@ -63,7 +63,7 @@ struct FStateTreeTest_EditorResult_NullAsset : FStateTreeTestBase
 		AITEST_NOT_NULL(TEXT("The editor is available"), GEditor);
 		UStateTreeEditingSubsystem* Subsystem = GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>();
 		AITEST_NOT_NULL(TEXT("The StateTree editing subsystem is available"), Subsystem);
-		const FStateTreeEditorResult Result = Subsystem->K2_CompileStateTreeWithResult(nullptr);
+		const FStateTreeEditorResult Result = Subsystem->CompileStateTreeWithResult(nullptr);
 		AITEST_FALSE(TEXT("A null asset cannot compile"), Result.bSuccess);
 		AITEST_EQUAL(TEXT("A null asset has one diagnostic"), Result.Messages.Num(), 1);
 		AITEST_FALSE(TEXT("A null asset diagnostic is not empty"), Result.Messages[0].Message.IsEmpty());

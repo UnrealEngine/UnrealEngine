@@ -622,6 +622,7 @@ FStateTreeBindingEndpoint MakeEndpoint(const IStateTreeEditorPropertyBindingsOwn
 	FStateTreeBindableStructDesc Desc;
 	Private::FindStructDesc(InEditorData, InPath.GetStructID(), Desc);
 	FStateTreeBindingEndpoint Result(InPath.GetStructID(), PathToScriptString(InPath), Desc);
+	Result.BindingPath = InPath;
 	FPropertyBindingDataView DataView;
 	TArray<FPropertyBindingPathIndirection> Indirections;
 	if (Private::ResolveSourcePath(InEditorData, InPath, DataView, Indirections) && !Indirections.IsEmpty())
@@ -636,6 +637,7 @@ FStateTreeBindingInfo MakeBindingInfo(const IStateTreeEditorPropertyBindingsOwne
 {
 	FStateTreeBindingInfo Result;
 	Result.Binding = InBinding;
+	Result.CompletionCondition = InBinding.GetCompletionBinding();
 	Result.Source = MakeEndpoint(InEditorData, InBinding.GetSourcePath());
 	Result.Target = MakeEndpoint(InEditorData, InBinding.GetTargetPath());
 	const void* SourceValue = nullptr;
@@ -780,6 +782,7 @@ TArray<FStateTreeBindingEndpoint> GetBindingOptions(const IStateTreeEditorProper
 			if (Compatibility != EPropertyCompatibility::Incompatible && (!bInExactOnly || Compatibility == EPropertyCompatibility::Compatible))
 			{
 				FStateTreeBindingEndpoint& Option = Result.Emplace_GetRef(Desc.ID, PathToScriptString(SourcePath), Desc);
+				Option.BindingPath = SourcePath;
 				if (!SourceIndirections.IsEmpty())
 				{
 					Option.Usage = GetUsageFromMetaData(SourceIndirections[0].GetProperty());

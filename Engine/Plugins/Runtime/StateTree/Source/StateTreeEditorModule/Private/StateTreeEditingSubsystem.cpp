@@ -52,10 +52,10 @@ bool UStateTreeEditingSubsystem::CompileStateTree(TNotNull<UStateTree*> InStateT
 
 bool UStateTreeEditingSubsystem::K2_CompileStateTree(UStateTree* InStateTree)
 {
-	return K2_CompileStateTreeWithResult(InStateTree).bSuccess;
+	return CompileStateTreeWithResult(InStateTree).bSuccess;
 }
 
-FStateTreeEditorResult UStateTreeEditingSubsystem::K2_CompileStateTreeWithResult(UStateTree* InStateTree)
+FStateTreeEditorResult UStateTreeEditingSubsystem::CompileStateTreeWithResult(UStateTree* InStateTree)
 {
 	if (InStateTree == nullptr)
 	{
