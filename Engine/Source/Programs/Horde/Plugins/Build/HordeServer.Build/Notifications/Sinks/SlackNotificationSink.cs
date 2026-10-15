@@ -1459,12 +1459,6 @@ namespace HordeServer.Notifications.Sinks
 						string fixedEventId = $"issue_{issue.Id}_fixed_{issue.FixCommitId}";
 						string fixedMessage = $"Marked as fixed in {FormatChange(issue.FixCommitId)}";
 
-						Uri? robomergeTrackChangesLink = GetRobomergeTrackChangesUrlForSpan(span);
-						if (robomergeTrackChangesLink != null)
-						{
-							fixedMessage += $" (<{robomergeTrackChangesLink}|Track changes>)";
-						}
-
 						await PostSingleMessageToThreadAsync(triageChannel, fixedEventId, threadId, fixedMessage, cancellationToken);
 					}
 					else
