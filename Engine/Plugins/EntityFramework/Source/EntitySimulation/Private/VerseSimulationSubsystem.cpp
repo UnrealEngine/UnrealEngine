@@ -235,6 +235,49 @@ verse::agent* UVerseSimulationSubsystem::CreateAgent(const TSubclassOf<UBaseEnti
 	return NewAgent;
 }
 
+verse::agent* UVerseSimulationSubsystem::CreateAgentWithoutController()
+{
+	const UWorld* World = GetWorld();
+	if (!World || World->IsNetMode(NM_Client))
+	{
+		return nullptr;
+	}
+
+	return CreateAgent(verse::agent::StaticClass(), nullptr);
+}
+
+bool UVerseSimulationSubsystem::BindNonPlayerAgentToController(verse::agent& Agent, AController* Controller)
+{
+	const UWorld* World = GetWorld();
+	if (!Controller || !World || World->IsNetMode(NM_Client))
+	{
+		return false;
+	}
+
+	// Players are matched to their agent by unique net id, which this would bypass.
+	if (Cast<APlayerController>(Controller) || Agent.IsA<verse::player>())
+	{
+		return false;
+	}
+
+	if (const TObjectPtr<UBaseEntity>* TrackedAgent = TrackedAgents.Find(Controller))
+	{
+		return *TrackedAgent == &Agent;
+	}
+
+	const AController* CurrentController = Agent.GetController();
+	if (CurrentController && CurrentController != Controller)
+	{
+		return false;
+	}
+
+	UE_LOGF(LogVerseSimulationSubsystem, Log, "BindNonPlayerAgentToController: Binding agent %ls to controller %ls", *GetNameSafe(&Agent), *GetNameSafe(Controller));
+
+	Agent.SetController(Controller);
+	TrackedAgents.Emplace(Controller, &Agent);
+	return true;
+}
+
 // Compatibility Note: Currently all agents are in the Root Simulation, but this wont hold in the future when there might be one agent per simulation.
 verse::agent* UVerseSimulationSubsystem::TryFindAgentInRootSimulation(const FUniqueNetIdRepl& InNetId, const AController* InController) const
 {

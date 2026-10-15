@@ -42,6 +42,19 @@ public:
 	UE_API verse::agent* GetOrCreateAgentFromController(AController* Controller);
 	UE_API verse::agent* GetOrCreateAgentFromUniqueNetId(const FUniqueNetIdRepl& UniqueId);
 
+	/**
+	 * Server only. Creates an AI agent before its controller exists, so it can possess entities right away.
+	 * Call BindNonPlayerAgentToController once the controller is spawned, or GetOrCreateAgentFromController creates a second agent for it.
+	 */
+	[[nodiscard]] UE_API verse::agent* CreateAgentWithoutController();
+
+	/**
+	 * Server only. Makes GetOrCreateAgentFromController return Agent for Controller.
+	 * Not for players: fails if Controller is a player controller or Agent is a player.
+	 * Also fails if Controller already has another agent, or if Agent still has another live controller.
+	 */
+	UE_API bool BindNonPlayerAgentToController(verse::agent& Agent, AController* Controller);
+
 	UE_API void AddAgentToSimulationEntity(TNonNullPtr<verse::agent> Agent);
 	UE_API void RemoveAgentFromSimulationEntity(TNonNullPtr<verse::agent> Agent);
 

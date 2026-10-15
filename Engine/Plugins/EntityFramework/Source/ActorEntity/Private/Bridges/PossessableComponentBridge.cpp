@@ -8,6 +8,7 @@
 #include "GameFramework/Pawn.h"
 #include "PossessorComponent.h"
 #include "Utils/ContentScopeRepository.h"
+#include "VerseSimulationSubsystem.h"
 
 void FPossessableComponentBridge::Initialize(TNotNull<UObject*> InObject, TNotNull<verse::entity*> InEntity)
 {
@@ -17,7 +18,7 @@ void FPossessableComponentBridge::Initialize(TNotNull<UObject*> InObject, TNotNu
 
 	if (Pawn.IsValid())
 	{
-		verse::agent* Agent = verse::agent::GetAgentForController(Pawn->GetWorld(), Pawn->GetController());
+		verse::agent* Agent = GetAgentForNewController(Pawn->GetController());
 		if (Agent)
 		{
 			PossessableComponent = InEntity->GetOrCreateComponentByType<verse::possessable_component>();
@@ -80,7 +81,7 @@ void FPossessableComponentBridge::HandlePawnControllerChanged(APawn* OwnerPawn, 
 	}
 	if (OwnerPawn && NewController && Entity.IsValid())
 	{
-		if (verse::agent* NewAgent = verse::agent::GetAgentForController(OwnerPawn->GetWorld(), NewController))
+		if (verse::agent* NewAgent = GetAgentForNewController(NewController))
 		{
 			ensure(PossessableComponent == nullptr);
 			PossessableComponent = Entity->GetOrCreateComponentByType<verse::possessable_component>();
@@ -93,6 +94,30 @@ void FPossessableComponentBridge::HandlePawnControllerChanged(APawn* OwnerPawn, 
 				});
 		}
 	}
+}
+
+verse::agent* FPossessableComponentBridge::GetAgentForNewController(AController* Controller) const
+{
+	const UWorld* World = Pawn.IsValid() ? Pawn->GetWorld() : nullptr;
+	if (!Controller || !World)
+	{
+		return nullptr;
+	}
+
+	if (Entity.IsValid())
+	{
+		if (const verse::possessable_component* ExistingPossessableComponent = Entity->GetComponentByType<verse::possessable_component>())
+		{
+			const TOptional<TNonNullPtr<verse::agent>>& PossessingAgent = ExistingPossessableComponent->GetPossessingAgent();
+			UVerseSimulationSubsystem* VerseSimulationSubsystem = UVerseSimulationSubsystem::GetFromWorld(World);
+			if (PossessingAgent.IsSet() && VerseSimulationSubsystem && VerseSimulationSubsystem->BindNonPlayerAgentToController(*PossessingAgent.GetValue(), Controller))
+			{
+				return PossessingAgent.GetValue().Get();
+			}
+		}
+	}
+
+	return verse::agent::GetAgentForController(World, Controller);
 }
 
 void UPossessableComponentBridgeHelper::HandlePawnControllerChanged(APawn* OwnerPawn, AController* OldController, AController* NewController)

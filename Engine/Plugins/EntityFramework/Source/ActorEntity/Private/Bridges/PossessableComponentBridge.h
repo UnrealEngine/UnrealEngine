@@ -11,6 +11,11 @@ class AController;
 class APawn;
 class UPossessableComponentBridgeHelper;
 
+namespace verse
+{
+	class agent;
+}
+
 class FPossessableComponentBridge : public TActorEntityBridge<verse::possessable_component>, public FGCObject
 {
 
@@ -28,7 +33,11 @@ public:
 private:
 	
 	void HandlePawnControllerChanged(APawn* OwnerPawn, AController* OldController, AController* NewController);
-	
+
+	// Reuses the agent already possessing the entity when it has no live controller, so an agent created before its pawn spawned
+	// is not replaced by a new one for the controller.
+	verse::agent* GetAgentForNewController(AController* Controller) const;
+
 	TWeakObjectPtr<APawn> Pawn;
 	TWeakObjectPtr<verse::possessable_component> PossessableComponent;
 	TWeakObjectPtr<verse::entity> Entity;
