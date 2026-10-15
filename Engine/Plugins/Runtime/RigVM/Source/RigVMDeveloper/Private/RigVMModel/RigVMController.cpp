@@ -2069,7 +2069,18 @@ URigVMVariableNode* URigVMController::AddVariableNode(const FName& InVariableNam
 	{
 		InCPPTypeObject = URigVMCompiler::GetScriptStructForCPPType(InCPPType);
 	}
-	if (InCPPTypeObject == nullptr)
+	// primitives have no type object, and a global lookup of e.g. "bool" is ambiguous with same-named subobjects in loaded assets
+	const bool bIsPrimitiveCPPType =
+		InCPPType == RigVMTypeUtils::BoolType ||
+		InCPPType == RigVMTypeUtils::FloatType ||
+		InCPPType == RigVMTypeUtils::DoubleType ||
+		InCPPType == RigVMTypeUtils::IntType ||
+		InCPPType == RigVMTypeUtils::Int32Type ||
+		InCPPType == RigVMTypeUtils::Int64Type ||
+		InCPPType == RigVMTypeUtils::UInt8Type ||
+		InCPPType == RigVMTypeUtils::UInt32Type ||
+		InCPPType == RigVMTypeUtils::UInt64Type;
+	if (InCPPTypeObject == nullptr && !bIsPrimitiveCPPType)
 	{
 		InCPPTypeObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath<UObject>(InCPPType);
 	}
