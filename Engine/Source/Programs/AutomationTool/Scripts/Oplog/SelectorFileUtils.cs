@@ -336,7 +336,7 @@ namespace AutomationScripts.Oplog
 			}
 
 			// Platform gate.
-			if (policy.Platforms is { Count: > 0 }
+			if (policy.Platforms != null
 				&& !policy.Platforms.Contains(platform))
 			{
 				return;

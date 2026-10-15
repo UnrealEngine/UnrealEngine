@@ -206,7 +206,10 @@ namespace AutomationScripts.Oplog
 		/// </summary>
 		public bool Enabled { get; init; } = true;
 
-		/// <summary>Platforms this policy applies to (empty/null = all).</summary>
+		/// <summary>
+		/// Platforms this policy applies to. Null = all. Empty = none, which is what an authored list resolves
+		/// to when none of its platforms are available on this host.
+		/// </summary>
 		[JsonConverter(typeof(PlatformsConverter))]
 		public IReadOnlyList<UnrealTargetPlatform>? Platforms { get; init; }
 
@@ -568,8 +571,8 @@ namespace AutomationScripts.Oplog
 	/// Reads a platform list — a single string or an array of strings — resolving each name through
 	/// <see cref="UnrealTargetPlatform.TryParse"/>. A platform whose SDK/module is not installed on the local
 	/// host is skipped with a warning instead of failing the parse, so the chunk assigner can be run locally
-	/// against only the platforms actually present (paking for those, ignoring the rest). Any non-string entry
-	/// throws.
+	/// against only the platforms actually present (paking for those, ignoring the rest). An authored empty
+	/// list reads as null (all platforms). Any non-string entry throws.
 	/// </summary>
 	internal sealed class PlatformsConverter : JsonConverter<IReadOnlyList<UnrealTargetPlatform>>
 	{
@@ -583,16 +586,18 @@ namespace AutomationScripts.Oplog
 			}
 			if (reader.TokenType == JsonTokenType.StartArray)
 			{
+				bool anyAuthored = false;
 				while (reader.Read())
 				{
 					if (reader.TokenType == JsonTokenType.EndArray)
 					{
-						return platforms;
+						return anyAuthored ? platforms : null!;
 					}
 					if (reader.TokenType != JsonTokenType.String)
 					{
 						throw new JsonException("platform list entries must be strings.");
 					}
+					anyAuthored = true;
 					AddIfAvailable(reader.GetString()!, platforms);
 				}
 				throw new JsonException("unterminated platform list.");
