@@ -9,6 +9,7 @@
 #include "Containers/IndirectArray.h"
 #include "Containers/StaticArray.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "BasePassShaderTypes.h"
 #include "DBufferTextures.h"
 #include "DebugProbeRendering.h"
 #include "DebugViewModeHelpers.h"
@@ -2230,6 +2231,175 @@ bool FBasePassMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTRICT MeshBatc
 
 	return bResult;
 }
+
+
+#if WITH_DEBUG_VIEW_MODES
+
+// Adding an ELightMapPolicyType should fail here rather than silently show the new policy as n/a.
+static_assert(LMP_DUMMY == 13, "ELightMapPolicyType changed; update GetBasePassLightMapPolicyNameForType.");
+
+FName GetBasePassLightMapPolicyNameForType(int32 LightMapPolicyType)
+{
+	const ELightMapPolicyType Policy = (ELightMapPolicyType)LightMapPolicyType;
+	// The name each IMPLEMENT_[MOBILE_SHADING_]BASEPASS_LIGHTMAPPED_SHADER_TYPE is instantiated with, which
+	// is the component the generated shader type is named after. The one place the enum becomes a name.
+	switch (Policy)
+	{
+	case LMP_NO_LIGHTMAP:                                        return TEXT("FNoLightMapPolicy");
+	case LMP_PRECOMPUTED_IRRADIANCE_VOLUME_INDIRECT_LIGHTING:    return TEXT("FPrecomputedVolumetricLightmapLightingPolicy");
+	case LMP_CACHED_VOLUME_INDIRECT_LIGHTING:                    return TEXT("FCachedVolumeIndirectLightingPolicy");
+	case LMP_CACHED_POINT_INDIRECT_LIGHTING:                     return TEXT("FCachedPointIndirectLightingPolicy");
+	case LMP_LQ_LIGHTMAP:                                        return TEXT("TLightMapPolicyLQ");
+	case LMP_HQ_LIGHTMAP:                                        return TEXT("TLightMapPolicyHQ");
+	case LMP_DISTANCE_FIELD_SHADOWS_AND_HQ_LIGHTMAP:             return TEXT("TDistanceFieldShadowsAndLightMapPolicyHQ");
+	case LMP_MOBILE_DISTANCE_FIELD_SHADOWS_AND_LQ_LIGHTMAP:      return TEXT("FMobileDistanceFieldShadowsAndLQLightMapPolicy");
+	case LMP_MOBILE_DISTANCE_FIELD_SHADOWS_LIGHTMAP_AND_CSM:     return TEXT("FMobileDistanceFieldShadowsLightMapAndCSMLightingPolicy");
+	case LMP_MOBILE_DIRECTIONAL_LIGHT_CSM_AND_LIGHTMAP:          return TEXT("FMobileDirectionalLightCSMAndLightMapPolicy");
+	case LMP_MOBILE_DIRECTIONAL_LIGHT_AND_SH_INDIRECT:           return TEXT("FMobileDirectionalLightAndSHIndirectPolicy");
+	case LMP_MOBILE_DIRECTIONAL_LIGHT_CSM_AND_SH_INDIRECT:       return TEXT("FMobileDirectionalLightCSMAndSHIndirectPolicy");
+	case LMP_MOBILE_DIRECTIONAL_LIGHT_CSM:                       return TEXT("FMobileDirectionalLightAndCSMPolicy");
+	default:                                                     return NAME_None;
+	}
+}
+
+// Which policies each shading path implements. The deferred and mobile macro blocks instantiate different
+// sets, and each also instantiates policies that are not TUniformLightMapPolicy specialisations and so have
+// no enum value to go through GetBasePassLightMapPolicyName.
+static const ELightMapPolicyType GDeferredPolicies[] =
+{
+	LMP_NO_LIGHTMAP,
+	LMP_PRECOMPUTED_IRRADIANCE_VOLUME_INDIRECT_LIGHTING,
+	LMP_CACHED_VOLUME_INDIRECT_LIGHTING,
+	LMP_CACHED_POINT_INDIRECT_LIGHTING,
+	LMP_LQ_LIGHTMAP,
+	LMP_HQ_LIGHTMAP,
+	LMP_DISTANCE_FIELD_SHADOWS_AND_HQ_LIGHTMAP,
+};
+
+static const FName GDeferredPoliciesWithoutEnum[] =
+{
+	TEXT("FSelfShadowedTranslucencyPolicy"),
+	TEXT("FSelfShadowedCachedPointIndirectLightingPolicy"),
+	TEXT("FSelfShadowedVolumetricLightmapPolicy"),
+};
+
+static const ELightMapPolicyType GMobilePolicies[] =
+{
+	LMP_NO_LIGHTMAP,
+	LMP_LQ_LIGHTMAP,
+	LMP_MOBILE_DISTANCE_FIELD_SHADOWS_AND_LQ_LIGHTMAP,
+	LMP_MOBILE_DISTANCE_FIELD_SHADOWS_LIGHTMAP_AND_CSM,
+	LMP_MOBILE_DIRECTIONAL_LIGHT_CSM_AND_LIGHTMAP,
+	LMP_MOBILE_DIRECTIONAL_LIGHT_AND_SH_INDIRECT,
+	LMP_MOBILE_DIRECTIONAL_LIGHT_CSM_AND_SH_INDIRECT,
+	LMP_MOBILE_DIRECTIONAL_LIGHT_CSM,
+};
+
+static const FName GMobilePoliciesWithoutEnum[] =
+{
+	TEXT("FMobileSingleLayerWaterPolicy"),
+};
+
+void GetBasePassLightMapPolicies(EShaderPlatform TargetPlatform, TArray<FName>& OutPolicyNames)
+{
+	const ERHIFeatureLevel::Type TargetFeatureLevel = FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(TargetPlatform);
+	const bool bMobile = GetFeatureLevelShadingPath(TargetFeatureLevel) == EShadingPath::Mobile;
+
+	const TConstArrayView<ELightMapPolicyType> Policies = bMobile
+		? MakeArrayView(GMobilePolicies, UE_ARRAY_COUNT(GMobilePolicies))
+		: MakeArrayView(GDeferredPolicies, UE_ARRAY_COUNT(GDeferredPolicies));
+
+	const TConstArrayView<FName> WithoutEnum = bMobile
+		? MakeArrayView(GMobilePoliciesWithoutEnum, UE_ARRAY_COUNT(GMobilePoliciesWithoutEnum))
+		: MakeArrayView(GDeferredPoliciesWithoutEnum, UE_ARRAY_COUNT(GDeferredPoliciesWithoutEnum));
+
+	OutPolicyNames.Reset(Policies.Num() + WithoutEnum.Num());
+	for (ELightMapPolicyType Policy : Policies)
+	{
+		OutPolicyNames.Add(GetBasePassLightMapPolicyNameForType((int32)Policy));
+	}
+	OutPolicyNames.Append(WithoutEnum);
+}
+
+void GetBasePassShaderTypeNamesForPolicy(EShaderPlatform TargetPlatform, FName LightMapPolicyName, int32 MobileLocalLightSetting, EShaderFrequency Frequency, TArray<FName>& OutNames, EGBufferLayout GBufferLayout)
+{
+	// The macros produce T[Mobile]BasePass<Frequency><LightMapPolicyName><Variant>, so naming one needs
+	// the policy name plus whichever further dimensions that frequency carries.
+	OutNames.Reset();
+
+	const ERHIFeatureLevel::Type TargetFeatureLevel = FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(TargetPlatform);
+	const bool bMobile = GetFeatureLevelShadingPath(TargetFeatureLevel) == EShadingPath::Mobile;
+
+	// A policy the target's shading path does not implement has no shader type to name.
+	TArray<FName> Supported;
+	GetBasePassLightMapPolicies(TargetPlatform, Supported);
+	if (!Supported.Contains(LightMapPolicyName))
+	{
+		return;
+	}
+
+	const TCHAR* Prefix = nullptr;
+	const TCHAR* Suffix = TEXT("");
+	switch (Frequency)
+	{
+	case SF_Vertex:
+		Prefix = bMobile ? TEXT("TMobileBasePassVS") : TEXT("TBasePassVS");
+		break;
+	case SF_Pixel:
+		Prefix = bMobile ? TEXT("TMobileBasePassPS") : TEXT("TBasePassPS");
+		if (bMobile)
+		{
+			// Anything but an explicitly resolved LOCAL_LIGHTS_ENABLED, INDEX_NONE included, is the disabled variant.
+			Suffix = (MobileLocalLightSetting == (int32)EMobileLocalLightSetting::LOCAL_LIGHTS_ENABLED) ? TEXT("LocalLights") : TEXT("");
+		}
+		break;
+	case SF_Mesh:
+		if (bMobile)
+		{
+			return;
+		}
+		Prefix = TEXT("TBasePassMS");
+		break;
+	case SF_Compute:
+		if (bMobile)
+		{
+			return;
+		}
+		Prefix = TEXT("TBasePassCS");
+		break;
+	default:
+		return;
+	}
+
+	const FString Base = FString::Printf(TEXT("%s%s%s"), Prefix, *LightMapPolicyName.ToString(), Suffix);
+
+	// The deferred pixel shader is instantiated once per GBuffer layout, and a material can have both
+	// compiled, so the layout is part of which shader this is rather than something to probe for.
+	if (!bMobile && Frequency == SF_Pixel && GBufferLayout == GBL_ForceVelocity)
+	{
+		OutNames.Add(FName(*(Base + TEXT("ForceVelocity"))));
+		return;
+	}
+
+	OutNames.Add(FName(*Base));
+
+	// The mobile pixel shader is instantiated twice per policy, the second for colour-transmittance
+	// blending. A material needs one or the other and never both, so the two stay one permutation and the
+	// caller takes whichever its shader map actually holds.
+	if (bMobile && Frequency == SF_Pixel)
+	{
+		OutNames.Add(FName(*(Base + TEXT("ThinTranslGrey"))));
+	}
+}
+
+FName GetBasePassShaderTypeNameForPolicy(EShaderPlatform TargetPlatform, FName LightMapPolicyName, int32 MobileLocalLightSetting, EShaderFrequency Frequency, EGBufferLayout GBufferLayout)
+{
+	TArray<FName> Names;
+	GetBasePassShaderTypeNamesForPolicy(TargetPlatform, LightMapPolicyName, MobileLocalLightSetting, Frequency, Names, GBufferLayout);
+	return Names.Num() > 0 ? Names[0] : NAME_None;
+}
+
+#endif // WITH_DEBUG_VIEW_MODES
 
 ELightMapPolicyType FBasePassMeshProcessor::GetUniformLightMapPolicyType(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FLightCacheInterface* LCI, const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy, const FMaterial& Material)
 {

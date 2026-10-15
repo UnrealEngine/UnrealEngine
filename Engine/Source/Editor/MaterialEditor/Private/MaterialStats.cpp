@@ -2,6 +2,8 @@
 
 #include "MaterialStats.h"
 #include "MaterialStatsGrid.h"
+#include "LocalVertexFactory.h"
+#include "BasePassShaderTypes.h"
 #include "SMaterialEditorStatsWidget.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Input/SComboBox.h"
@@ -24,6 +26,7 @@
 #include "ShaderCompiler.h"
 #include "UnrealEngine.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "SceneUtils.h"
 #include "Modules/ModuleManager.h"
 #include "MessageLogModule.h"
 #include "Interfaces/IShaderFormat.h"
@@ -367,9 +370,9 @@ bool FShaderPlatformSettings::CheckShaders(bool bIgnoreCooldown)
 	return bRefreshStatUI;
 }
 
-bool FShaderPlatformSettings::Update()
+bool FShaderPlatformSettings::Update(bool bShowAllShaderStatistics, const FMaterialStatsPermutation& Permutation)
 {
-	bool bRetValue = CheckShaders(false);
+	bool bRetValue = CheckShaders(/*bIgnoreCooldown*/ false);
 
 	// if a shader compilation has been requested check if completed and extract shader names needed by code viewer combo-box
 	for (int32 QualityLevelIndex = 0; QualityLevelIndex < EMaterialQualityLevel::Num; ++QualityLevelIndex)
@@ -435,7 +438,7 @@ bool FShaderPlatformSettings::Update()
 					Instance.ComboBoxSelectedEntry = *Instance.ArrShaderEntries[0];
 				}
 
-				FMaterialStatsUtils::ExtractMatertialStatsInfo(PlatformShaderID, Instance.ShaderStatsInfo, Resource);
+				FMaterialStatsUtils::ExtractMatertialStatsInfo(PlatformShaderID, Instance.ShaderStatsInfo, Resource, bShowAllShaderStatistics, Permutation);
 
 				Instance.bNeedToWarnAboutCompilationErrors = Resource->GetCompileErrors().Num() > 0;
 
@@ -448,9 +451,26 @@ bool FShaderPlatformSettings::Update()
 	return bRetValue;
 }
 
-bool FShaderPlatformSettings::CachePendingShaders()
+void FShaderPlatformSettings::ReextractStatsInfo(const bool bShowAllShaderStatistics, const FMaterialStatsPermutation& Permutation)
 {
-	const bool bNeedsGridRefresh = CheckShaders(true);
+	for (int32 QualityLevelIndex = 0; QualityLevelIndex < EMaterialQualityLevel::Num; ++QualityLevelIndex)
+	{
+		for (FInstanceData& Instance : PlatformData[QualityLevelIndex].Instances)
+		{
+			FMaterialResource* Resource = Instance.MaterialResourcesStats;
+			// The shader map is checked too: without one, extraction empties the info and the "Compiling..."
+			// placeholders Reset put there are replaced by blank cells.
+			if (Resource && !Instance.bCompilingShaders && Resource->IsCompilationFinished() && Resource->GetGameThreadShaderMap())
+			{
+				FMaterialStatsUtils::ExtractMatertialStatsInfo(PlatformShaderID, Instance.ShaderStatsInfo, Resource, bShowAllShaderStatistics, Permutation);
+			}
+		}
+	}
+}
+
+bool FShaderPlatformSettings::CachePendingShaders(bool bShowAllShaderStatistics, const FMaterialStatsPermutation& Permutation)
+{
+	const bool bNeedsGridRefresh = CheckShaders(/*bIgnoreCooldown*/ true);
 
 	FString MaterialName;
 	TArray<FMaterial*> MaterialsToCompile;
@@ -492,6 +512,8 @@ FMaterialStats::~FMaterialStats()
 	}
 
 	SaveSettings();
+
+	UE::ShaderStatDefinitions::OnReloaded().Remove(ShaderStatDefinitionsReloadedHandle);
 }
 
 void FMaterialStats::Initialize(IMaterialEditor* InMaterialEditor, const bool bShowMaterialInstancesMenu, const bool bAllowIgnoringCompilationErrors)
@@ -519,6 +541,8 @@ void FMaterialStats::Initialize(IMaterialEditor* InMaterialEditor, const bool bS
 
 	// bShowProjectOnly defaults to on; apply it now that the grid and widget both exist
 	RefreshProjectOnlySelection();
+
+	ShaderStatDefinitionsReloadedHandle = UE::ShaderStatDefinitions::OnReloaded().AddRaw(this, &FMaterialStats::OnShaderStatDefinitionsReloaded);
 
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 	FMessageLogInitializationOptions LogOptions;
@@ -576,6 +600,16 @@ void FMaterialStats::LoadSettings(const bool bAllowIgnoringCompilationErrors)
 
 	MaterialStatsDerivedMIOption = Options->MaterialStatsDerivedMIOption;
 	bShowProjectOnly = Options->bShowProjectOnly;
+	bShowAllShaderStatistics = Options->bShowAllShaderStatistics;
+
+	// Push the restored value down, or the platforms keep their default until the next refresh.
+	for (const auto& PlatformEntry : ShaderPlatformStatsDB)
+	{
+		if (PlatformEntry.Value.IsValid())
+		{
+			PlatformEntry.Value->ReextractStatsInfo(bShowAllShaderStatistics, SelectedPermutation);
+		}
+	}
 
 	// force compilation of derived instances if we're not allowed to ignore compilation errors
 	if (!bAllowIgnoringCompilationErrors && (MaterialStatsDerivedMIOption == EMaterialStatsDerivedMIOption::Ignore || MaterialStatsDerivedMIOption == EMaterialStatsDerivedMIOption::InvalidOrMax))
@@ -604,6 +638,7 @@ void FMaterialStats::SaveSettings()
 
 	Options->MaterialStatsDerivedMIOption = MaterialStatsDerivedMIOption;
 	Options->bShowProjectOnly = bShowProjectOnly;
+	Options->bShowAllShaderStatistics = bShowAllShaderStatistics;
 
 	Options->SaveConfig();
 }
@@ -868,6 +903,379 @@ void FMaterialStats::SetShowProjectOnly(const bool bValue)
 	RefreshProjectOnlySelection();
 }
 
+FString FMaterialStats::GetPermutationDisplayName(const FMaterialStatsPermutation& InPermutation) const
+{
+	const FString GroupName = GetPermutationGroupName(InPermutation);
+	const FString VariantName = GetPermutationVariantName(InPermutation);
+
+	return VariantName.IsEmpty() ? GroupName : FString::Printf(TEXT("%s / %s"), *GroupName, *VariantName);
+}
+
+FString FMaterialStats::GetPermutationGroupName(const FMaterialStatsPermutation& InPermutation) const
+{
+	return InPermutation.IsNonMesh()
+		? InPermutation.NonMeshShaderTypeName.ToString()
+		: InPermutation.VertexFactoryTypeName.ToString();
+}
+
+FString FMaterialStats::GetPermutationVariantName(const FMaterialStatsPermutation& InPermutation) const
+{
+	// A non-mesh shader type is named directly, so only the permutation tells two of them apart, and only
+	// when the material compiled more than one. The raw id is not informative; decoding it into the
+	// permutation's defines needs a way to read them back out of FShaderCompilerEnvironment, which it does
+	// not currently expose.
+	if (InPermutation.IsNonMesh())
+	{
+		return MultiPermutationNonMeshTypes.Contains(InPermutation.NonMeshShaderTypeName)
+			? FString::Printf(TEXT("[%d]"), InPermutation.PermutationId)
+			: FString();
+	}
+
+	const FString PolicyName = InPermutation.LightMapPolicyName.ToString();
+
+	const TCHAR* LocalLights = InPermutation.MobileLocalLightSetting == (int32)EMobileLocalLightSetting::LOCAL_LIGHTS_ENABLED ? TEXT(" + Local Lights") : TEXT("");
+	const TCHAR* Velocity = InPermutation.GBufferLayout == GBL_ForceVelocity ? TEXT(" + Velocity") : TEXT("");
+
+	return PolicyName + LocalLights + Velocity;
+}
+
+void FMaterialStats::RefreshAvailablePermutations()
+{
+	AvailablePermutations.Reset();
+
+	for (const auto& PlatformEntry : ShaderPlatformStatsDB)
+	{
+		const TSharedPtr<FShaderPlatformSettings>& Platform = PlatformEntry.Value;
+		if (!Platform.IsValid() || !Platform->IsPresentInGrid())
+		{
+			continue;
+		}
+
+		const EShaderPlatform ShaderPlatform = Platform->GetPlatformShaderType();
+
+		TArray<FName> Policies;
+		GetBasePassLightMapPolicies(ShaderPlatform, Policies);
+
+		for (int32 QualityIndex = 0; QualityIndex < EMaterialQualityLevel::Num; ++QualityIndex)
+		{
+			const EMaterialQualityLevel::Type Quality = (EMaterialQualityLevel::Type)QualityIndex;
+			for (const FShaderPlatformSettings::FInstanceData& Instance : Platform->GetPlatformData(Quality).Instances)
+			{
+				const FMaterialResource* Resource = Instance.MaterialResourcesStats;
+				const FMaterialShaderMap* ShaderMap = Resource ? Resource->GetGameThreadShaderMap() : nullptr;
+				if (!ShaderMap)
+				{
+					continue;
+				}
+
+				// Read from the shader map: the vertex factories this material actually compiled for, and
+				// the shaders belonging to no factory at all (Slate/UI, runtime virtual texture output),
+				// which live on the material shader map itself.
+				TSet<FName> VertexFactories;
+				TSet<TPair<FName, int32>> NonMeshShaders;
+				TMap<FShaderId, TShaderRef<FShader>> AllShaders;
+				ShaderMap->GetShaderList(AllShaders);
+				for (const TPair<FShaderId, TShaderRef<FShader>>& Pair : AllShaders)
+				{
+					if (const FVertexFactoryType* VertexFactory = Pair.Value.GetVertexFactoryType())
+					{
+						VertexFactories.Add(VertexFactory->GetFName());
+					}
+					else if (const FShaderType* ShaderType = Pair.Value.GetType())
+					{
+						// Keyed by permutation as well as type: a type such as FMicropolyRasterizeCS has
+						// fifteen permutation dimensions, and the one this material compiled need not be
+						// permutation 0, which an entry naming only the type would ask for and miss.
+						NonMeshShaders.Add({ ShaderType->GetFName(), Pair.Key.PermutationId });
+					}
+				}
+
+				for (const TPair<FName, int32>& NonMeshShader : NonMeshShaders)
+				{
+					FMaterialStatsPermutation Permutation;
+					Permutation.NonMeshShaderTypeName = NonMeshShader.Key;
+					Permutation.PermutationId = NonMeshShader.Value;
+					AvailablePermutations.AddUnique(Permutation);
+				}
+
+				// The local light dimension only exists on the mobile base pass; on a deferred target all
+				// three settings name the same shader type, so offering them separately would list the
+				// same shader three times.
+				const bool bMobile = GetFeatureLevelShadingPath(FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(ShaderPlatform)) == EShadingPath::Mobile;
+				// Disabled is INDEX_NONE on both paths rather than LOCAL_LIGHTS_DISABLED on mobile. The two
+				// name the same shader type and read the same in the picker, but they are different values,
+				// so a desktop and a mobile column together would otherwise list the permutation twice.
+				const TArray<int32> LocalLightSettings = bMobile
+					? TArray<int32>{ INDEX_NONE, (int32)EMobileLocalLightSetting::LOCAL_LIGHTS_ENABLED }
+					: TArray<int32>{ INDEX_NONE };
+
+				// SF_Compute is the Nanite base pass and SF_Mesh the mesh shader path; a vertex factory may
+				// have either instead of a pixel shader, so probing SF_Pixel alone would hide it.
+				static const EShaderFrequency ProbedFrequencies[] = { SF_Pixel, SF_Vertex, SF_Compute, SF_Mesh };
+
+				// Only the deferred pixel shader carries a GBuffer layout, so the extra layout exists on
+				// that path alone and is probed as a pixel shader.
+				const TArray<EGBufferLayout> GBufferLayouts = bMobile
+					? TArray<EGBufferLayout>{ GBL_Default }
+					: TArray<EGBufferLayout>{ GBL_Default, GBL_ForceVelocity };
+
+				for (FName VertexFactoryName : VertexFactories)
+				{
+					FVertexFactoryType* VertexFactoryType = FindVertexFactoryType(VertexFactoryName);
+					const FMeshMaterialShaderMap* MeshShaderMap = VertexFactoryType ? ShaderMap->GetMeshShaderMap(VertexFactoryType) : nullptr;
+					if (!MeshShaderMap)
+					{
+						continue;
+					}
+
+					for (FName PolicyName : Policies)
+					{
+						for (int32 LocalLightSetting : LocalLightSettings)
+						for (EGBufferLayout GBufferLayout : GBufferLayouts)
+						{
+							// Both a non-default layout and the enabled local-light setting exist only as pixel
+							// shaders. Probing the other frequencies would match the shaders the default
+							// variant already claimed and list the permutation a second time.
+							const bool bPixelOnlyVariant = GBufferLayout != GBL_Default
+								|| LocalLightSetting == (int32)EMobileLocalLightSetting::LOCAL_LIGHTS_ENABLED;
+
+							const TConstArrayView<EShaderFrequency> Frequencies = bPixelOnlyVariant
+								? MakeArrayView(ProbedFrequencies, 1)
+								: MakeArrayView(ProbedFrequencies, UE_ARRAY_COUNT(ProbedFrequencies));
+
+							bool bAnyFrequency = false;
+							for (EShaderFrequency Frequency : Frequencies)
+							{
+								TArray<FName> ShaderTypeNames;
+								GetBasePassShaderTypeNamesForPolicy(ShaderPlatform, PolicyName, LocalLightSetting, Frequency, ShaderTypeNames, GBufferLayout);
+								for (FName ShaderTypeName : ShaderTypeNames)
+								{
+									FShaderType* ShaderType = FindShaderTypeByName(ShaderTypeName);
+									if (ShaderType && MeshShaderMap->GetShader(ShaderType, 0))
+									{
+										bAnyFrequency = true;
+										break;
+									}
+								}
+
+								if (bAnyFrequency)
+								{
+									break;
+								}
+							}
+
+							if (bAnyFrequency)
+							{
+								FMaterialStatsPermutation Permutation;
+								Permutation.VertexFactoryTypeName = VertexFactoryName;
+								Permutation.LightMapPolicyName = PolicyName;
+								Permutation.MobileLocalLightSetting = LocalLightSetting;
+								Permutation.GBufferLayout = GBufferLayout;
+								AvailablePermutations.AddUnique(Permutation);
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// Filled before any display name is built, since that is what reads it.
+	MultiPermutationNonMeshTypes.Reset();
+	{
+		TMap<FName, int32> CountByType;
+		for (const FMaterialStatsPermutation& Permutation : AvailablePermutations)
+		{
+			if (Permutation.IsNonMesh())
+			{
+				++CountByType.FindOrAdd(Permutation.NonMeshShaderTypeName, 0);
+			}
+		}
+
+		for (const TPair<FName, int32>& Pair : CountByType)
+		{
+			if (Pair.Value > 1)
+			{
+				MultiPermutationNonMeshTypes.Add(Pair.Key);
+			}
+		}
+	}
+
+	// Names built once up front: comparing on the fly rebuilds both sides on every comparison, and each
+	// one costs two FName::ToString plus a Printf.
+	{
+		TArray<TPair<FString, FMaterialStatsPermutation>> ByName;
+		ByName.Reserve(AvailablePermutations.Num());
+		for (const FMaterialStatsPermutation& Permutation : AvailablePermutations)
+		{
+			ByName.Emplace(GetPermutationDisplayName(Permutation), Permutation);
+		}
+
+		ByName.Sort([](const TPair<FString, FMaterialStatsPermutation>& A, const TPair<FString, FMaterialStatsPermutation>& B)
+		{
+			return A.Key < B.Key;
+		});
+
+		for (int32 Index = 0; Index < ByName.Num(); ++Index)
+		{
+			AvailablePermutations[Index] = ByName[Index].Value;
+		}
+	}
+
+	// An outside request (the Shader Complexity view's hand-off) outranks the current selection once it
+	// becomes selectable, which may take a refresh or two after ShowPermutationStats adds the platform.
+	if (PendingPermutationRequest.IsSet() && AvailablePermutations.Contains(*PendingPermutationRequest))
+	{
+		// Cleared before applying, so SetSelectedPermutation's own cancel-on-user-pick is a no-op here.
+		const FMaterialStatsPermutation Requested = *PendingPermutationRequest;
+		PendingPermutationRequest.Reset();
+		SetSelectedPermutation(Requested);
+		return;
+	}
+
+	// Falls through to the default even while a request is outstanding, so the panel shows a real
+	// permutation instead of an empty selection while waiting.
+
+	// Settle on something that exists; the selection starts empty until the first compile reveals which
+	// vertex factories the material has.
+	if (!AvailablePermutations.Contains(SelectedPermutation) && AvailablePermutations.Num() > 0)
+	{
+		// Prefer the local vertex factory with no light map: the most common case. The policy has to be
+		// part of the test, since these are sorted by display name and a policy such as
+		// FCachedPointIndirectLightingPolicy would otherwise be picked ahead of FNoLightMapPolicy.
+		static const FName NoLightMapPolicyName = TEXT("FNoLightMapPolicy");
+		const FName LocalVertexFactoryName = FLocalVertexFactory::StaticType.GetFName();
+
+		const FMaterialStatsPermutation* Preferred = AvailablePermutations.FindByPredicate(
+			[LocalVertexFactoryName](const FMaterialStatsPermutation& Candidate)
+			{
+				return Candidate.VertexFactoryTypeName == LocalVertexFactoryName
+					&& Candidate.LightMapPolicyName == NoLightMapPolicyName;
+			});
+
+		// Falls back to any policy on that factory before giving up on the factory altogether.
+		if (!Preferred)
+		{
+			Preferred = AvailablePermutations.FindByPredicate(
+				[LocalVertexFactoryName](const FMaterialStatsPermutation& Candidate)
+				{
+					return Candidate.VertexFactoryTypeName == LocalVertexFactoryName;
+				});
+		}
+
+		// Keeps the request: this is the stand-in shown while the requested permutation's shaders compile,
+		// and SetSelectedPermutation treats any selection as the user cancelling the hand-off.
+		SetSelectedPermutationInternal(Preferred ? *Preferred : AvailablePermutations[0], /*bCancelPendingRequest*/ false);
+	}
+}
+
+void FMaterialStats::ShowPermutationStats(EShaderPlatform Platform, EMaterialQualityLevel::Type Quality, const FMaterialStatsPermutation& Permutation)
+{
+	// Project-only mode would prune the requested platform/quality back out, so turn it off when it
+	// cannot honour the request.
+	if (bShowProjectOnly)
+	{
+		const bool bPlatformTargeted = IsShaderPlatformTargetedByProject(Platform);
+		const FName IniPlatformName = FDataDrivenShaderPlatformInfo::GetPlatformName(Platform);
+		const bool bQualityMatchesProject = Quality == GetProjectMaterialQualityLevelForPlatform(IniPlatformName);
+
+		if (!bPlatformTargeted || !bQualityMatchesProject)
+		{
+			SetShowProjectOnly(false);
+		}
+	}
+
+	// SetPresentInGrid does not notify the grid on its own, so pair the two.
+	if (TSharedPtr<FShaderPlatformSettings> PlatformSettings = GetPlatformSettings(Platform))
+	{
+		if (!PlatformSettings->IsPresentInGrid())
+		{
+			PlatformSettings->SetPresentInGrid(true);
+			GetStatsGrid()->OnAddOrRemovePlatform(PlatformSettings);
+		}
+	}
+
+	SetStatusQualityFlag(Quality, true);
+	GetStatsGrid()->OnQualitySettingChanged(Quality);
+
+	// Held rather than set directly: the platform above has not compiled yet, so a plain assignment
+	// would be undone by the next refresh. RefreshAvailablePermutations applies it once it is available.
+	PendingPermutationRequest = Permutation;
+	RefreshAvailablePermutations();
+
+	SetShowStats(true);
+	RefreshStatsGrid();
+}
+
+void FMaterialStats::SetSelectedPermutation(const FMaterialStatsPermutation& InPermutation)
+{
+	// Any selection the user makes cancels an outstanding hand-off request.
+	SetSelectedPermutationInternal(InPermutation, /*bCancelPendingRequest*/ true);
+}
+
+void FMaterialStats::SetSelectedPermutationInternal(const FMaterialStatsPermutation& InPermutation, bool bCancelPendingRequest)
+{
+	if (bCancelPendingRequest)
+	{
+		PendingPermutationRequest.Reset();
+	}
+
+	if (SelectedPermutation == InPermutation)
+	{
+		return;
+	}
+
+	SelectedPermutation = InPermutation;
+
+	// Re-read only; changing the displayed permutation must not trigger any shader work.
+	for (const auto& PlatformEntry : ShaderPlatformStatsDB)
+	{
+		if (PlatformEntry.Value.IsValid())
+		{
+			PlatformEntry.Value->ReextractStatsInfo(bShowAllShaderStatistics, SelectedPermutation);
+		}
+	}
+
+	GetStatsGrid()->OnShaderChanged();
+	GetGridStatsWidget()->RequestRefresh();
+}
+
+void FMaterialStats::SetShowAllShaderStatistics(const bool bValue)
+{
+	if (bShowAllShaderStatistics == bValue)
+	{
+		return;
+	}
+
+	bShowAllShaderStatistics = bValue;
+	SaveSettings();
+
+	// Filtering happens at extraction time, so no shader work is repeated here.
+	for (const auto& PlatformEntry : ShaderPlatformStatsDB)
+	{
+		if (PlatformEntry.Value.IsValid())
+		{
+			PlatformEntry.Value->ReextractStatsInfo(bShowAllShaderStatistics, SelectedPermutation);
+		}
+	}
+
+	GetGridStatsWidget()->RequestRefresh();
+}
+
+void FMaterialStats::OnShaderStatDefinitionsReloaded()
+{
+	// Same re-extraction the "All Platform Statistics" toggle does; nothing here recompiles a shader.
+	for (const auto& PlatformEntry : ShaderPlatformStatsDB)
+	{
+		if (PlatformEntry.Value.IsValid())
+		{
+			PlatformEntry.Value->ReextractStatsInfo(bShowAllShaderStatistics, SelectedPermutation);
+		}
+	}
+
+	GetGridStatsWidget()->RequestRefresh();
+}
+
 void FMaterialStats::SignalMaterialChanged()
 {
 	ExtractHLSLCode();
@@ -889,6 +1297,10 @@ bool FMaterialStats::SwitchShaderPlatformUseStats(const EShaderPlatform Platform
 		bRetValue = (*Item)->FlipPresentInGrid();
 
 		GetStatsGrid()->OnAddOrRemovePlatform(*Item);
+
+		// The picker is a union over the platforms on show, so hiding one can retire entries only it had.
+		// Nothing else recomputes it on a toggle: Update only refreshes it when a compile reports in.
+		RefreshAvailablePermutations();
 		SaveSettings();
 	}
 
@@ -1013,7 +1425,7 @@ FText FMaterialStats::GetShaderCountText(const EShaderPlatform PlatformID, const
 /** builds one row's label out of whichever of the grid's fixed descriptor columns are non-empty for that row */
 static FString GetGridRowLabel(const TSharedPtr<FMaterialStatsGrid>& Grid, const int32 RowID)
 {
-	static const FName LabelColumns[] = { FMaterialStatsGrid::DescriptorColumnName, FMaterialStatsGrid::ShaderColumnName, FMaterialStatsGrid::ShaderStatisticColumnName };
+	static const FName LabelColumns[] = { FMaterialStatsGrid::DescriptorColumnName, FMaterialStatsGrid::ShaderStatisticColumnName };
 
 	FString Label;
 	for (const FName& ColumnName : LabelColumns)
@@ -1142,7 +1554,7 @@ void FMaterialStats::Update()
 	for (const auto& Entry : ShaderPlatformStatsDB)
 	{
 		auto PlatformStats = Entry.Value;
-		bNeedsGridRefresh |= PlatformStats->Update();
+		bNeedsGridRefresh |= PlatformStats->Update(bShowAllShaderStatistics, SelectedPermutation);
 	}
 
 	if (!bNeedsUpdate)
@@ -1152,6 +1564,10 @@ void FMaterialStats::Update()
 
 	if (bNeedsGridRefresh)
 	{
+		// Shaders finished, so which permutations exist may have changed; also picks the default selection
+		// the first time anything compiles.
+		RefreshAvailablePermutations();
+
 		// in compile only mode the amount of columns might change if some of MI's fail to compile 
 		if (GetMaterialStatsDerivedMIOption() == EMaterialStatsDerivedMIOption::CompileOnly)
 		{
@@ -1180,7 +1596,7 @@ void FMaterialStats::CacheAndCompilePendingShaders()
 	for (const auto& Entry : ShaderPlatformStatsDB)
 	{
 		auto PlatformStats = Entry.Value;
-		bNeedsGridRefresh |= PlatformStats->CachePendingShaders();
+		bNeedsGridRefresh |= PlatformStats->CachePendingShaders(bShowAllShaderStatistics, SelectedPermutation);
 	}
 }
 

@@ -99,6 +99,7 @@ UMaterialStatsOptions::UMaterialStatsOptions(const FObjectInitializer& ObjectIni
 	MaterialStatsDerivedMIOption = EMaterialStatsDerivedMIOption::Ignore;
 
 	bShowProjectOnly = true;
+	bShowAllShaderStatistics = false;
 }
 
 UAnimationBlueprintEditorOptions::UAnimationBlueprintEditorOptions(const FObjectInitializer& ObjectInitializer)
