@@ -31,6 +31,7 @@
 	#ifndef PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		#define PRAGMA_DISABLE_DEPRECATION_WARNINGS \
 			__pragma (warning(push)) \
+			__pragma (warning(disable: 4877)) /* overriding non-pure virtual function 'function' */ \
 			__pragma (warning(disable: 4995)) /* 'function': name was marked as #pragma deprecated */ \
 			__pragma (warning(disable: 4996)) /* The compiler encountered a deprecated declaration. */
 	#endif // PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -42,7 +43,7 @@
 
 	#ifndef PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING
 		#define PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING \
-			__pragma (warning(suppress: 4996)) /* suppress a single deprecated-declaration warning on the next line */
+			__pragma (warning(suppress: 4877 4995 4996)) /* suppress a single deprecated-declaration warning on the next line */
 	#endif // PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING
 
 	#ifndef PRAGMA_DISABLE_BUFFER_OVERRUN_WARNING

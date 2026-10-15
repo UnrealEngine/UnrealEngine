@@ -179,7 +179,7 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "BuildConfiguration", Name = nameof(DeprecationWarningLevel))]
 		[CommandLine]
 		[WarningsClangToolChain(["-Wno-deprecated-declarations"], ["-Wdeprecated-declarations", "-Wno-error=deprecated-declarations"], ["-Wdeprecated-declarations"])]
-		[WarningsVCToolChain(["/wd4996"], null, ["/we4996"])]
+		[WarningsVCToolChain(["/wd4877", "/wd4996"], null, ["/we4877", "/we4996"])]
 		[BasicWarningLevelDefault(WarningLevel.Warning)]
 		public WarningLevel DeprecationWarningLevel
 		{
