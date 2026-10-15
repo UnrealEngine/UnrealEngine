@@ -9,6 +9,7 @@ CustomizableObjectMeshUpdate.cpp: Helpers to stream in CustomizableObject skelet
 
 #include "Components/SkinnedMeshComponent.h"
 
+#include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectSkeletalMesh.h"
 
 #include "MuR/Model.h"
@@ -18,6 +19,7 @@ CustomizableObjectMeshUpdate.cpp: Helpers to stream in CustomizableObject skelet
 #include "MuR/ProgramCache.h"
 #include "MuR/SkeletalMeshConversionUtils.h"
 
+#include "Containers/Ticker.h"
 #include "ContentStreaming.h"
 #include "Engine/SkeletalMesh.h"
 #include "MuR/LOD.h"
@@ -169,8 +171,15 @@ namespace impl
 		UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("Task_MutableGetMeshes_GetSkeletalMesh_Post"), [=]() mutable
 			{
 				const UE::Mutable::Private::FGetSkeletalMeshResult& Result = GetMeshTask.GetResult();
+				if (!Result.bWasOperationSuccessful)
+				{
+					UpdateContext->FailedLODIndex = LODIndex;
+					Task_Mutable_UpdateMesh_End(UpdateContext, Task);
+					return;
+				}
+
 				check(Result.MutableSkeletalMesh);
-				
+
 				UpdateContext->SkeletalMeshes[LODIndex] = Result.MutableSkeletalMesh;
 
 				Task_Mutable_UpdateMesh_Loop(UpdateContext, Task, LODIndex + 1);
@@ -277,6 +286,26 @@ void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context, bool&
 	FSkeletalMeshRenderData* RenderData = Context.RenderData;
 	if (IsCancelled() || !Mesh || !RenderData)
 	{
+		return;
+	}
+
+	if (UpdateContext->FailedLODIndex != INDEX_NONE)
+	{
+		UE_LOGF(LogMutable, Warning, "Failed to generate LOD %d of %ls, its data may not be available. Cancelling the LOD streaming request.", UpdateContext->FailedLODIndex, *GetNameSafe(Mesh));
+
+		// The streamer would request the same LODs again. Stop it from requesting the failed LOD and the more detailed ones, until the mesh is regenerated.
+		ExecuteOnGameThread(UE_SOURCE_LOCATION,
+			[WeakMesh = TWeakObjectPtr<const UCustomizableObjectSkeletalMesh>(Mesh), FailedLODIdx = UpdateContext->FailedLODIndex - Context.AssetLODBias]()
+		{
+			if (UCustomizableObjectSkeletalMesh* StreamedMesh = const_cast<UCustomizableObjectSkeletalMesh*>(WeakMesh.Get()))
+			{
+				FStreamableRenderResourceState& State = StreamedMesh->CachedSRRState;
+				const int32 NumLODsLessDetailedThanFailed = State.MaxNumLODs - FailedLODIdx - 1;
+				State.NumNonOptionalLODs = static_cast<uint8>(FMath::Max<int32>(FMath::Min<int32>(State.NumNonOptionalLODs, NumLODsLessDetailedThanFailed), State.NumResidentLODs));
+			}
+		});
+
+		Abort();
 		return;
 	}
 

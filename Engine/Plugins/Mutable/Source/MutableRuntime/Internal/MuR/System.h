@@ -106,15 +106,15 @@ namespace UE::Mutable::Private
         virtual ~FExternalResourceProvider() = default;
 
         /** Returns the completion event and a cleanup function that must be called once event is completed. */
-		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetImageAsync(UTexture* Texture, uint8 MipmapsToSkip, bool bLoadMipTail, TFunction<void(UE::Mutable::Private::TManagedPtr<FImage>)>& ResultCallback) = 0;
-		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetReferencedImageAsync(int32 Id, uint8 MipmapsToSkip, TFunction<void(UE::Mutable::Private::TManagedPtr<FImage>)>& ResultCallback) { check(false); return {}; }
+		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetImageAsync(UTexture* Texture, uint8 MipmapsToSkip, bool bLoadMipTail, TFunction<void(UE::Mutable::Private::TManagedPtr<FImage> Image, bool bError)>& ResultCallback) = 0;
+		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetReferencedImageAsync(int32 Id, uint8 MipmapsToSkip, TFunction<void(UE::Mutable::Private::TManagedPtr<FImage> Image, bool bError)>& ResultCallback) { check(false); return {}; }
 
 		virtual FExtendedImageDesc GetImageDesc(UTexture* Texture) = 0;
 
 		/** Returns the completion event and a cleanup function that must be called once event is completed. */
-		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetMeshAsync(USkeletalMesh* SkeleltalMesh, int32 BaseLODIndex, int32 BaseSectionIndex, int32 LODBias, uint8 InConversionFlags, TFunction<void(UE::Mutable::Private::TManagedPtr<FMesh>)>& ResultCallback) = 0;
+		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetMeshAsync(USkeletalMesh* SkeleltalMesh, int32 BaseLODIndex, int32 BaseSectionIndex, int32 LODBias, uint8 InConversionFlags, TFunction<void(UE::Mutable::Private::TManagedPtr<FMesh> Mesh, bool bError)>& ResultCallback) = 0;
 		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetSkeletalMeshAsync(
-				USkeletalMesh* SkeleltalMesh, int32 InLODBegin, int32 InLODEnd, int32 InGeometryLODBegin, int32 InGeometryLODEnd, uint8 InConversionFlags, TFunction<void(UE::Mutable::Private::TManagedPtr<FSkeletalMesh>)>& ResultCallback) = 0;
+				USkeletalMesh* SkeleltalMesh, int32 InLODBegin, int32 InLODEnd, int32 InGeometryLODBegin, int32 InGeometryLODEnd, uint8 InConversionFlags, TFunction<void(UE::Mutable::Private::TManagedPtr<FSkeletalMesh> SkeletalMesh, bool bError)>& ResultCallback) = 0;
     	
 		/** Resolve a passthrough object id into the soft pointer it was compiled from. */
 		virtual TSoftObjectPtr<UObject> GetSoftObject(uint32 Id) = 0;

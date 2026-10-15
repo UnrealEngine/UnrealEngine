@@ -128,7 +128,7 @@ namespace UnrealMutableImageProviderInteranl
 } // namespace UnrealMutableImageProviderInteranl
 
 //-------------------------------------------------------------------------------------------------
-TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetImageAsync(UTexture* Texture, uint8 MipmapsToSkip, bool bLoadMipTail, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage>)>& ResultCallback)
+TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetImageAsync(UTexture* Texture, uint8 MipmapsToSkip, bool bLoadMipTail, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage>, bool)>& ResultCallback)
 {
 	using namespace UnrealMutableImageProviderInteranl;
 
@@ -149,7 +149,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 	if (!Texture)
 	{
 		UE_LOGF(LogMutable, Warning, "Invalid Image Parameter. Nullptr");
-		ResultCallback(CreateDummy());
+		ResultCallback(CreateDummy(), false);
 		return Invoke(TrivialReturn);
 	}
 	
@@ -157,7 +157,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 	if (!Texture2D)
 	{
 		UE_LOGF(LogMutable, Warning, "Invalid Image Parameter [%ls]. Is not a UTexture2D.", *Texture->GetName());
-		ResultCallback(CreateDummy());
+		ResultCallback(CreateDummy(), false);
 		return Invoke(TrivialReturn);
 	}
 	
@@ -179,7 +179,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 		UE_LOGF(LogMutable, Warning, "Failed to load some source texture data for image [%ls]. Some materials may look corrupted.", *Texture->GetName());
 	}
 
-	ResultCallback(Image);
+	ResultCallback(Image, false);
 	return Invoke(TrivialReturn);
 #else
 
@@ -195,7 +195,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 	if (MutImageFormat == UE::Mutable::Private::EImageFormat::None)
 	{
 		UE_LOGF(LogMutable, Warning, "Failed to get Image Parameter [%ls]. Unexpected image format. EImageFormat [%ls].", *Texture2D->GetName(), GetPixelFormatString(Format));
-		ResultCallback(CreateDummy());
+		ResultCallback(CreateDummy(), false);
 		return Invoke(TrivialReturn);
 	}
 
@@ -228,7 +228,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 	if (!CheckBulkSizesAreValid(Texture2D, Image.Get(), TextureMipIndexBegin, TextureMipIndexEnd))
 	{
 		UE_LOGF(LogMutable, Warning, "Failed to get Image Parameter [%ls]. Bulk data does not match expected image data sizes.", *Texture2D->GetName());
-		ResultCallback(CreateDummy());
+		ResultCallback(CreateDummy(), false);
 
 		return Invoke(TrivialReturn);
 	}
@@ -264,23 +264,25 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 		{
 			RequestCompletionEvent.Trigger();
 		};
-
-		// Should we do someting different than returning a dummy image if cancelled?
-		if (Error.HasError() && Error.GetError() == UE::IoStore::Cancelled)
-		{
-			UE_LOGF(LogMutable, Warning, "Failed to get external image. Cancelled Bulk Data Request");
-			ResultCallback(CreateDummy());
-			return;
-		}
-
+		
 		if (Error.HasError())
 		{
-			UE_LOGF(LogMutable, Warning, "Failed to get external image parameter: %ls", *Error.GetError().CreateErrorMessage().ToString());
-			ResultCallback(CreateDummy());
+			// Reporting an error aborts the Mutable operation that requested it.
+			if (CVarMutableFailOnParameterReadError.GetValueOnAnyThread())
+			{
+				UE_LOGF(LogMutable, Warning, "Failed to get external image parameter, aborting operation: %ls", *Error.GetError().CreateErrorMessage().ToString());
+				ResultCallback(nullptr, true);
+			}
+			else
+			{
+				UE_LOGF(LogMutable, Warning, "Failed to get external image parameter, using a dummy image: %ls", *Error.GetError().CreateErrorMessage().ToString());
+				ResultCallback(CreateDummy(), false);
+			}
+
 			return;
 		}
 		
-		ResultCallback(Image);
+		ResultCallback(Image, false);
 	}, *ResultBulkDataRequest);
 
 	return MakeTuple(RequestCompletionEvent, [BulkDataRequest = MoveTemp(ResultBulkDataRequest)](){});
@@ -289,7 +291,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 
 
 //-------------------------------------------------------------------------------------------------
-TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetReferencedImageAsync(int32 Id, uint8 MipmapsToSkip, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage>)>& ResultCallback)
+TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetReferencedImageAsync(int32 Id, uint8 MipmapsToSkip, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage>, bool)>& ResultCallback)
 {
 	// Thread: worker
 	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableImageProvider::GetReferencedImageAsync);
@@ -307,7 +309,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetR
 		// This could happen in the editor, because some source textures may have changed while there was a background compilation.
 		// We just show a warning and move on. This cannot happen during cooks, so it is fine.
 		UE_LOGF(LogMutable, Warning, "Failed to load Referenced Image [%i]. Invalid id.", Id);
-		ResultCallback(CreateDummy());
+		ResultCallback(CreateDummy(), false);
 		return Invoke(TrivialReturn);
 	}
 
@@ -315,7 +317,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetR
 	if (!Texture)
 	{
 		UE_LOGF(LogMutable, Warning, "Invalid Referenced Image [%i]. Nullptr.", Id);
-		ResultCallback(CreateDummy());
+		ResultCallback(CreateDummy(), false);
 		return Invoke(TrivialReturn);
 	}
 	
@@ -323,7 +325,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetR
 	if (!Texture2D)
 	{
 		UE_LOGF(LogMutable, Warning, "Invalid Referenced Image [%i, %ls]. Is not a UTexture2D.", Id, *Texture->GetName());
-		ResultCallback(CreateDummy());
+		ResultCallback(CreateDummy(), false);
 		return Invoke(TrivialReturn);
 	}
 	
@@ -342,18 +344,18 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetR
 		// We just show a warning and move on. This cannot happen during cooks, so it is fine.
 		UE_LOGF(LogMutable, Warning, "Failed to load some source texture data for Referenced Image [%i, %ls]. Some textures may be corrupted.", Id, *Texture->GetName());
 		
-		ResultCallback(CreateDummy());
+		ResultCallback(CreateDummy(), false);
 		return Invoke(TrivialReturn);
 	}
 
-	ResultCallback(Image);
+	ResultCallback(Image, false);
 	return Invoke(TrivialReturn);
 #else // WITH_EDITOR
 
 	// Not supported outside editor yet.
 	UE_LOGF(LogMutable, Warning, "Failed to get Reference Image. Only supported in editor.");
 
-	ResultCallback(CreateDummy());
+	ResultCallback(CreateDummy(), false);
 	return Invoke(TrivialReturn);
 
 #endif
@@ -422,7 +424,7 @@ UE::Mutable::Private::FExtendedImageDesc FUnrealMutableResourceProvider::GetImag
 }
 
 
-TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetMeshAsync(USkeletalMesh* SkeletalMesh, int32 BaseLODIndex, int32 BaseSectionIndex, int32 LODBias, uint8 ConversionFlags, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh>)>& ResultCallback)
+TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetMeshAsync(USkeletalMesh* SkeletalMesh, int32 BaseLODIndex, int32 BaseSectionIndex, int32 LODBias, uint8 ConversionFlags, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh>, bool)>& ResultCallback)
 {
 	// Thread: worker
 	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableImageProvider::GetMeshAsync);
@@ -432,24 +434,16 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetM
 		return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
 	};
 
-	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> Result = UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FMesh>();
-
 	if (!SkeletalMesh)
 	{
-		ResultCallback(Result);
+		ResultCallback(UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FMesh>(), false);
 		return Invoke(TrivialReturn);
 	}
 	
-	UE::Tasks::FTask ConversionTask = UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(SkeletalMesh, BaseLODIndex, BaseSectionIndex, LODBias, ConversionFlags, Result);
+	UE::Tasks::FTask ConversionTask = UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(SkeletalMesh, BaseLODIndex, BaseSectionIndex, LODBias, ConversionFlags, ResultCallback);
 
 	return MakeTuple(
-		// Some post-game conversion stuff can happen here in a worker thread
-		UE::Tasks::Launch(TEXT("MutableMeshParameterLoadPostGame"),
-			[ResultCallback, Result]()
-			{
-				ResultCallback(Result);
-			},
-			ConversionTask),
+		ConversionTask,
 
 		// Cleanup code that will be called after the result is received in calling code.
 		[]()
@@ -460,7 +454,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetM
 
 
 TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetSkeletalMeshAsync(
-		USkeletalMesh* SkeletalMesh, int32 LODBegin, int32 LODEnd, int32 GeometryLODBegin, int32 GeometryLODEnd, uint8 ConversionFlags, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FSkeletalMesh>)>& ResultCallback)
+		USkeletalMesh* SkeletalMesh, int32 LODBegin, int32 LODEnd, int32 GeometryLODBegin, int32 GeometryLODEnd, uint8 ConversionFlags, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FSkeletalMesh>, bool)>& ResultCallback)
 {
 	using namespace UE::Mutable::Private;
 
@@ -472,29 +466,17 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetS
 		return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
 	};
 
-	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FSkeletalMesh> Result = 
-			UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FSkeletalMesh>();
-
 	if (!SkeletalMesh)
 	{
-		ResultCallback(Result);
+		ResultCallback(MakeManaged<FSkeletalMesh>(), false);
 		return Invoke(TrivialReturn);
 	}
 
 	UE::Tasks::FTask SkeletalMeshTask = UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(
-			SkeletalMesh, LODBegin, LODEnd, GeometryLODBegin, GeometryLODEnd, ConversionFlags,  Result);
+		SkeletalMesh, LODBegin, LODEnd, GeometryLODBegin, GeometryLODEnd, ConversionFlags, ResultCallback);
 
 	return MakeTuple(
-		// Some post-game conversion stuff can happen here in a worker thread
-		UE::Tasks::Launch(TEXT("MutableMeshParameterLoadPostGame"),
-		[
-			ResultCallback, 
-			Result
-		]()
-		{
-			ResultCallback(Result);
-		},
-		UE::Tasks::Prerequisites(SkeletalMeshTask)),
+		SkeletalMeshTask,
 
 		// Cleanup code that will be called after the result is received in calling code.
 		[](){}

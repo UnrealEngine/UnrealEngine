@@ -45,6 +45,9 @@ struct FMutableMeshUpdateContext
 
 	/** Value to pass as bClearRoms when ending the update. */
 	bool bClearWorkingMemoryOnUpdateEnd = true;
+
+	/** Absolute index of the first LOD that failed to generate. INDEX_NONE if none failed. */
+	int32 FailedLODIndex = INDEX_NONE;
 };
 
 extern template class TRenderAssetUpdate<FSkelMeshUpdateContext>;

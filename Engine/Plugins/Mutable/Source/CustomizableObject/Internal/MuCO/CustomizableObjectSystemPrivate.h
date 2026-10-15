@@ -28,6 +28,8 @@
 #include "UObject/StrongObjectPtr.h"
 #include "Tasks/Task.h"
 
+#include <atomic>
+
 #include "CustomizableObjectSystemPrivate.generated.h"
 
 #define UE_API CUSTOMIZABLEOBJECT_API
@@ -48,6 +50,7 @@ struct FTexturePlatformData;
 
 extern TAutoConsoleVariable<bool> CVarMutableHighPriorityLoading;
 
+extern TAutoConsoleVariable<bool> CVarMutableFailOnParameterReadError;
 
 /** Key to identify an image inside a generated mutable runtime instance. */
 struct FMutableImageReference
@@ -368,8 +371,6 @@ public:
 	/** Update due to a bake. */
 	uint8 bBake : 1 = false;
 	
-	uint8 bIsUpdateAborted : 1 = false;
-		
 	uint8 bKeepOwnershipOfGeneratedResources : 1 = false;
 	
 	uint8 UpdateStarted : 1 = false;
@@ -383,6 +384,9 @@ public:
 	 * It is only useful during the initial generation as we do not need to consider clearing the layer one during LOD or MIP generation
 	 */
 	bool bClearCacheLayer1 = false;
+
+	/** Can be set concurrently from multiple Mutable worker tasks. */
+	std::atomic<bool> bIsUpdateAborted = false;
 };
 
 

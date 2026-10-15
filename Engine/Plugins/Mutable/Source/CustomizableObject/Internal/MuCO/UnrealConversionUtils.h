@@ -30,7 +30,12 @@ namespace UnrealConversionUtils
 			uint32 SourceSectionBaseVertexIndex, uint32 SourceSectionNumVertices, uint32 SourceMeshNumVertices, 
 			FMorphTargetVertexInfoBuffers* OptionalMorphTargetVertexBuffer);
 
-	CUSTOMIZABLEOBJECT_API UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 BaseLODIndex, int32 BaseSectionIndex, int32 LODBias, uint8 ConversionFlags, UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> Result);
+	/**
+	 * Converts a section of a USkeletalMesh LOD to a FMesh.
+	 * @param ResultCallback - Called with the converted mesh. bError is true if the LOD data could not be read, in which case the mesh is incomplete.
+	 * @return The task which upon completion ResultCallback will have been called.
+	 */
+	CUSTOMIZABLEOBJECT_API UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 BaseLODIndex, int32 BaseSectionIndex, int32 LODBias, uint8 ConversionFlags, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> Mesh, bool bError)> ResultCallback);
 
 	/**
 	 * Converts a LOD range of a USkeletalMesh to a FSkeletalMesh.
@@ -40,10 +45,10 @@ namespace UnrealConversionUtils
 	 * @param GeometryLODBegin - Begin of the LOD range for which the geometry will be loaded.
 	 * @param GeometryLODEnd - End of the LOD rnage for which the geometry will be loaded.
 	 * @param ConversionFlags - Flags used in the conversion to discard or modify some of the data. 
-	 * @param Result - Result FSkeletalMesh.
-	 * @return The task which upon completion Result will contain the conversion result.
+	 * @param ResultCallback - Called with the converted FSkeletalMesh. bError is true if the data of any LOD could not be read, in which case the mesh is incomplete.
+	 * @return The task which upon completion ResultCallback will have been called.
 	 */
-	CUSTOMIZABLEOBJECT_API UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 LODBegin, int32 LODEnd, int32 GeometryLODBegin, int32 GeometryLODEnd, uint8 ConversionFlags, UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FSkeletalMesh> Result);
+	CUSTOMIZABLEOBJECT_API UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 LODBegin, int32 LODEnd, int32 GeometryLODBegin, int32 GeometryLODEnd, uint8 ConversionFlags, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FSkeletalMesh> Mesh, bool bError)> ResultCallback);
 
 	TSharedPtr<UE::Mutable::Private::FPhysicsBody> MakePhysicsBodyFromAsset(UPhysicsAsset* Asset, const TArray<uint8>& BodySetupRelevancyMap);
 	

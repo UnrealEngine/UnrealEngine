@@ -2119,6 +2119,7 @@ namespace UE::Mutable::Private
 		CodeRunner::FExternalResourceId Id;
 
 		TManagedPtr<FImage> Result;
+		bool bLoadError = false;
 		
 		TFunction<void()> ExternalCleanUpFunc;
 	};
@@ -2137,16 +2138,17 @@ namespace UE::Mutable::Private
 		// This runs in the mutable Runner thread
 		MUTABLE_CPUPROFILER_SCOPE(FImageExternalLoadTask_Prepare);
 
-		// LoadExternalImageAsync will always generate some image even if it is a dummy one.
+		// LoadExternalImageAsync can only fail asynchronously (reported through the callback), which is handled in Complete.
 		bOutFailed = false;
 
 		// Capturing this here should not be a problem. The lifetime of the callback lambda is tied to 
 		// the task and the later will always outlive the former. 
 		
 		// Probably we could simply pass a reference to the result image. 
-		TFunction<void (TManagedPtr<FImage>)> ResultCallback = [this](TManagedPtr<FImage> InResult)
+		TFunction<void (TManagedPtr<FImage>, bool)> ResultCallback = [this](TManagedPtr<FImage> InResult, bool bInError)
 		{
 			Result = InResult;
+			bLoadError = bInError;
 		};
 
 		Tie(Event, ExternalCleanUpFunc) = Runner->LoadExternalImageAsync(Id, MipmapsToSkip, ResultCallback);
@@ -2161,6 +2163,17 @@ namespace UE::Mutable::Private
 		if (ExternalCleanUpFunc)
 		{
 			Invoke(ExternalCleanUpFunc);
+		}
+
+		if (bLoadError)
+		{
+			UE_LOGF(LogMutableCore, Warning, "Failed to read an external image parameter (e.g. optional or on-demand bulk data is not available). Aborting the operation that requested it.");
+
+			Runner->GetMemory().SetAborted(FCacheAddress(Op));
+			Runner->bUnrecoverableError = true;
+
+			bool bSuccess = true;
+			return bSuccess;
 		}
 
 		Runner->StoreImage(Op, Result);
@@ -2192,6 +2205,7 @@ namespace UE::Mutable::Private
 		uint32 MeshID = 0;
 
 		TManagedPtr<FMesh> Result;
+		bool bLoadError = false;
 
 		TFunction<void()> ExternalCleanUpFunc;
 	};
@@ -2214,16 +2228,17 @@ namespace UE::Mutable::Private
 		// This runs in the mutable Runner thread
 		MUTABLE_CPUPROFILER_SCOPE(FMeshExternalLoadTask_Prepare);
 
-		// LoadExternalMeshAsync will always generate some mesh even if it is a dummy one.
+		// LoadExternalMeshAsync can only fail asynchronously (reported through the callback), which is handled in Complete.
 		bOutFailed = false;
 
 		// Capturing this here should not be a problem. The lifetime of the callback lambda is tied to 
 		// the task and the later will always outlive the former. 
 
 		// Probably we could simply pass a reference to the result mesh. 
-		TFunction<void(TManagedPtr<FMesh>)> ResultCallback = [this](TManagedPtr<FMesh> InResult)
+		TFunction<void(TManagedPtr<FMesh>, bool)> ResultCallback = [this](TManagedPtr<FMesh> InResult, bool bInError)
 			{
 				Result = InResult;
+				bLoadError = bInError;
 			};
 
 		Tie(Event, ExternalCleanUpFunc) = Runner->LoadExternalMeshAsync(Id, BaseLODIndex, BaseSectionIndex, LODBias, ConversionFlags, ResultCallback);
@@ -2238,6 +2253,17 @@ namespace UE::Mutable::Private
 		if (ExternalCleanUpFunc)
 		{
 			Invoke(ExternalCleanUpFunc);
+		}
+
+		if (bLoadError)
+		{
+			UE_LOGF(LogMutableCore, Warning, "Failed to read an external mesh parameter (e.g. optional or on-demand bulk data is not available). Aborting the operation that requested it.");
+
+			Runner->GetMemory().SetAborted(FCacheAddress(Op));
+			Runner->bUnrecoverableError = true;
+
+			bool bSuccess = true;
+			return bSuccess;
 		}
 
 		Result->MeshIDPrefix = MeshID;
@@ -2268,6 +2294,7 @@ namespace UE::Mutable::Private
 		uint8 ConversionFlags;
 
 		TManagedPtr<FSkeletalMesh> Result;
+		bool bLoadError = false;
 
 		TFunction<void()> ExternalCleanUpFunc;
 	};
@@ -2288,7 +2315,7 @@ namespace UE::Mutable::Private
 		// This runs in the mutable Runner thread
 		MUTABLE_CPUPROFILER_SCOPE(FMeshExternalLoadTask_Prepare);
 
-		// LoadExternalMeshAsync will always generate some mesh even if it is a dummy one.
+		// LoadExternalMeshAsync can only fail asynchronously (reported through the callback), which is handled in Complete.
 		bOutFailed = false;
 
 		// Capturing this here should not be a problem. The lifetime of the callback lambda is tied to 
@@ -2325,9 +2352,10 @@ namespace UE::Mutable::Private
 		}
 
 		// Probably we could simply pass a reference to the result mesh. 
-		TFunction<void(TManagedPtr<FSkeletalMesh>)> ResultCallback = [this](TManagedPtr<FSkeletalMesh> InResult)
+		TFunction<void(TManagedPtr<FSkeletalMesh>, bool)> ResultCallback = [this](TManagedPtr<FSkeletalMesh> InResult, bool bInError)
 		{
 			Result = InResult;
+			bLoadError = bInError;
 		};
 
 		Tie(Event, ExternalCleanUpFunc) = Runner->LoadSkeletalMeshObjectAsync(
@@ -2345,6 +2373,17 @@ namespace UE::Mutable::Private
 			Invoke(ExternalCleanUpFunc);
 		}
 		
+		if (bLoadError)
+		{
+			UE_LOGF(LogMutableCore, Warning, "Failed to read an external skeletal mesh parameter (e.g. optional or on-demand bulk data is not available). Aborting the operation that requested it.");
+
+			Runner->GetMemory().SetAborted(FCacheAddress(Op));
+			Runner->bUnrecoverableError = true;
+
+			bool bSuccess = true;
+			return bSuccess;
+		}
+
 		Runner->StoreSkeletalMesh(Op, Result);
 		
 		bool bSuccess = true;

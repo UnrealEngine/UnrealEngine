@@ -476,6 +476,7 @@ namespace UnrealConversionUtils
 		FSkeletalMeshLODRenderData* OriginalLOD = nullptr;
 		FSkeletalMeshLODRenderData* DataLOD = nullptr;
 		TUniquePtr<IBulkDataIORequest> Request;
+		bool bLoadError = false;
 	};
 
 	void ExtractSkeletalMeshSection(TNotNull<FMeshConversionContext*> Context, int32 SectionIndex, EMutableMeshConversionFlags ConversionFlags, TNotNull<UE::Mutable::Private::FMesh*> OutResult)
@@ -1098,6 +1099,7 @@ namespace UnrealConversionUtils
 							else
 							{
 								UE_LOGF(LogMutable, Error, "Error in SerializeStreamedData LOD %d Data from Skeletal Mesh %ls.", LODIndex, *SkeletalMesh->GetName());
+								Context->bLoadError = true;
 							}
 						}
 						else
@@ -1107,7 +1109,12 @@ namespace UnrealConversionUtils
 					}
 					else
 					{
-						UE_LOGF(LogMutable, Error, "Request for LOD %d Data from Skeletal Mesh %ls was cancelled.", LODIndex, *SkeletalMesh->GetName());
+						UE_LOGF(LogMutable, Warning, "Request for LOD %d Data from Skeletal Mesh %ls failed: %ls", LODIndex, *SkeletalMesh->GetName(), *Error.GetError().CreateErrorMessage().ToString());
+
+						if (TSharedPtr<FMeshConversionContext> Context = WeakContext.Pin())
+						{
+							Context->bLoadError = true;
+						}
 					}
 
 				};
@@ -1167,12 +1174,15 @@ namespace UnrealConversionUtils
 		return INDEX_NONE;
 	}
 
-	UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 BaseLODIndex, int32 BaseSectionIndex, int32 LODBias, uint8 ConversionFlags, UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> Result)
+	UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 BaseLODIndex, int32 BaseSectionIndex, int32 LODBias, uint8 ConversionFlags, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh>, bool)> ResultCallback)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ConvertSkeletalMeshFromRuntimeData);
 
+		UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> Result = UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FMesh>();
+
 		if (!SkeletalMesh)
 		{
+			ResultCallback(Result, false);
 			return UE::Tasks::MakeCompletedTask<void>();
 		}
 		
@@ -1180,6 +1190,7 @@ namespace UnrealConversionUtils
 		const int32 SectionIndex = FindSectionAtLOD(*SkeletalMesh, BaseLODIndex, BaseSectionIndex, LODBias);
 		if (SectionIndex == INDEX_NONE)
 		{
+			ResultCallback(Result, false);
 			return UE::Tasks::MakeCompletedTask<void>();
 		}
 
@@ -1191,13 +1202,30 @@ namespace UnrealConversionUtils
 		UE::Tasks::FTask SkeletalMeshLoadRenderDataTask = LaunchLoadSkeletalMeshLODRenderDataTask(Context);
 		
 		return UE::Tasks::Launch( TEXT("MutableRuntimeMeshConversionTask"),
-		[Context, SectionIndex, ConversionFlags = (EMutableMeshConversionFlags)ConversionFlags, Result]()
+		[Context, SectionIndex, ConversionFlags = (EMutableMeshConversionFlags)ConversionFlags, Result, ResultCallback = MoveTemp(ResultCallback)]()
 		{
 			MUTABLE_CPUPROFILER_SCOPE(MeshConversion);
 
 			const int32 LODIndex = Context->LODIndex;
 			USkeletalMesh *const SkeletalMesh = Context->SkeletalMesh.Get();
 			
+			if (Context->bLoadError)
+			{
+				// Reporting an error aborts the Mutable operation that requested it.
+				if (CVarMutableFailOnParameterReadError.GetValueOnAnyThread())
+				{
+					UE_LOGF(LogMutable, Warning, "Failed to read skeletal mesh parameter [%ls] data, aborting operation.", *SkeletalMesh->GetName());
+					ResultCallback(nullptr, true);
+				}
+				else
+				{
+					UE_LOGF(LogMutable, Warning, "Failed to read skeletal mesh parameter [%ls] data, using an empty mesh.", *SkeletalMesh->GetName());
+					ResultCallback(Result, false);
+				}
+
+				return;
+			}
+
 			if (!Context->DataLOD)
 			{
 				if (Context->OriginalLOD->bStreamedDataInlined && !SkeletalMesh->NeedCPUData(LODIndex))
@@ -1216,33 +1244,41 @@ namespace UnrealConversionUtils
 						*SkeletalMesh->GetName());
 				}
 
+				ResultCallback(Result, false);
 				return;
 			}
 
 			ExtractSkeletalMeshSection(Context.Get(), SectionIndex, ConversionFlags, Result.Get());
+			ResultCallback(Result, false);
 		},
 		UE::Tasks::Prerequisites(SkeletalMeshLoadRenderDataTask));
 	}
 	
-	UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 LODBegin, int32 LODEnd, int32 GeometryLODBegin, int32 GeometryLODEnd, uint8 ConversionFlags, UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FSkeletalMesh> Result)
+	UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 LODBegin, int32 LODEnd, int32 GeometryLODBegin, int32 GeometryLODEnd, uint8 ConversionFlags, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FSkeletalMesh>, bool)> ResultCallback)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ConvertSkeletalMeshFromRuntimeData_LODRange);
 
 		using namespace UE::Mutable::Private;
 
-		check(Result);
-		if (!(SkeletalMesh && Result))
+		TManagedPtr<FSkeletalMesh> Result = MakeManaged<FSkeletalMesh>();
+
+		if (!SkeletalMesh)
 		{
+			ResultCallback(Result, false);
 			return UE::Tasks::MakeCompletedTask<void>();
 		}
 		
+		// One context per converted LOD. Only written by SkeletalMeshConvertTask, read once all conversions are done.
+		TSharedRef<TArray<TSharedPtr<FMeshConversionContext>>> Contexts = MakeShared<TArray<TSharedPtr<FMeshConversionContext>>>();
+
 		UE::Tasks::FTask SkeletalMeshConvertTask = UE::Tasks::Launch(TEXT("SkeletalMeshConvertTask"),
 		[
 			SkeletalMesh = TStrongObjectPtr(SkeletalMesh), 
 			LODBegin, LODEnd,
 			GeometryLODBegin, GeometryLODEnd,
 			ConversionFlags,
-			Result
+			Result,
+			Contexts
 		]()
 		{
 			TManagedPtr<UE::Mutable::Private::FMaterial> PassthroughOverlayMaterial = MakeManaged<UE::Mutable::Private::FMaterial>(); 
@@ -1263,6 +1299,7 @@ namespace UnrealConversionUtils
 				Context->SkeletalMesh = SkeletalMesh;
 				Context->LODIndex = LODIndex;
 				Context->OriginalLOD = &SkeletalMesh->GetResourceForRendering()->LODRenderData[Context->LODIndex];
+				Contexts->Add(Context);
 
 				UE::Tasks::FTask SkeletalMeshLoadRenderDataTask;
 				if (LODIndex >= GeometryLODBegin && LODIndex < GeometryLODEnd)
@@ -1291,6 +1328,11 @@ namespace UnrealConversionUtils
 					int32 NumRenderSections = Context->OriginalLOD->RenderSections.Num();
 					if (LODIndex >= GeometryLODBegin && LODIndex < GeometryLODEnd)
 					{
+						if (Context->bLoadError)
+						{
+							return;
+						}
+
 						if (!Context->DataLOD)
 						{
 							if (Context->OriginalLOD->bStreamedDataInlined && !SkeletalMesh->NeedCPUData(LODIndex))
@@ -1363,7 +1405,36 @@ namespace UnrealConversionUtils
 			}
 		}
 
-		return SkeletalMeshConvertTask;
+		return UE::Tasks::Launch(TEXT("SkeletalMeshConvertResultTask"),
+			[SkeletalMesh = TStrongObjectPtr(SkeletalMesh), Contexts, Result, ResultCallback = MoveTemp(ResultCallback)]()
+			{
+				const bool bLoadError = Contexts->ContainsByPredicate([](const TSharedPtr<FMeshConversionContext>& Context) { return Context->bLoadError; });
+
+				// Release the contexts (and their streamed LOD data) now instead of when the task is destroyed.
+				Contexts->Empty();
+
+				if (bLoadError)
+				{
+					// Reporting an error aborts the Mutable operation that requested it.
+					if (CVarMutableFailOnParameterReadError.GetValueOnAnyThread())
+					{
+						UE_LOGF(LogMutable, Warning, "Failed to read skeletal mesh parameter [%ls] data, aborting operation.", *SkeletalMesh->GetName());
+						ResultCallback(nullptr, true);
+					}
+					else
+					{
+						UE_LOGF(LogMutable, Warning, "Failed to read skeletal mesh parameter [%ls] data, using an empty mesh.", *SkeletalMesh->GetName());
+						ResultCallback(Result, false);
+					}
+
+					return;
+				}
+
+				ResultCallback(Result, false);
+			},
+			UE::Tasks::Prerequisites(SkeletalMeshConvertTask),
+			UE::Tasks::ETaskPriority::Inherit,
+			UE::Tasks::EExtendedTaskPriority::Inline);
 	}
 
 

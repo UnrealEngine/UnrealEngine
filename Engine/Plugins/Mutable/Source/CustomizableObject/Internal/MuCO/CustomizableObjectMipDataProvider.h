@@ -91,6 +91,8 @@ struct FMutableImageOperationData
 
 	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> Result;
 
+	bool bGenerationFailed = false;
+
 	TArray<FMutableMipUpdateLevel> Levels;
 
 	using FPrefetchArray = TArray<uint8, UE::Mutable::Private::FDefaultMemoryTrackingAllocator<UE::Mutable::Private::MemoryCounters::FPrefetchMemoryCounter>>;
@@ -134,6 +136,9 @@ public:
 	FMutableImageReference ImageRef;
 	TSharedPtr<FMutableUpdateImageContext> UpdateContext;
 
+	/** The texture being streamed. Used to stop requesting mips from the streamer when generating them fails. */
+	TWeakObjectPtr<UTexture> WeakTexture;
+
 	bool bRequestAborted = false;
 
 	TSharedPtr<FMutableImageOperationData> OperationData;
@@ -152,7 +157,8 @@ public:
 	{
 		check(ImageRef.ImageID);
 		FMutableTextureMipDataProvider* Result = new FMutableTextureMipDataProvider(Asset, CustomizableObjectInstance, ImageRef);
-		Result->UpdateContext = UpdateContext;		
+		Result->UpdateContext = UpdateContext;
+		Result->WeakTexture = Asset;
 		return Result;
 	}
 

@@ -153,6 +153,11 @@ TAutoConsoleVariable<bool> CVarMutableHighPriorityLoading(
 	true,
 	TEXT("If enabled, the request to load additional assets will have high priority."));
 
+TAutoConsoleVariable<bool> CVarMutableFailOnParameterReadError(
+	TEXT("mutable.FailOnParameterReadError"),
+	true,
+	TEXT("If true, failing to read an image or skeletal mesh parameter's bulk data (e.g. on-demand content no longer installed) fails the Mutable operation instead of using a dummy/empty resource."));
+
 /** How often update the on screen warnings (seconds). */
 constexpr float OnScreenWarningsTickerTime = 5.0f;
 
@@ -2129,7 +2134,16 @@ namespace impl
 			UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetSkeletalMeshResult"), [=]() mutable
 			{
 				UE::Mutable::Private::FGetSkeletalMeshResult& Result = GetSkeletalMeshTask.GetResult();
+				// Components without geometry have a null id and always report failure. Not an error, GetLODs skips them.
+				if (!Result.bWasOperationSuccessful && Component->SkeletalMeshGeometryId)
+				{
+					UE_LOGF(LogMutable, Verbose, "Mutable failed to generate skeletal mesh, aborting update.");
+					OperationData->bIsUpdateAborted = true;
+					return;
+				}
+
 				check(Result.MutableSkeletalMesh);
+
 				Component->SkeletalMesh = Result.MutableSkeletalMesh;
 				OperationData->AddPassthroughLoadEvents(MoveTemp(Result.EndEvents));
 			},
@@ -2360,6 +2374,14 @@ namespace impl
 				{
 					UE::Mutable::Private::FGetImageResult& Result = GetImageTask.GetResult();
 					Image->Image = Result.MutableImage;
+
+					if (!Result.bWasOperationSuccessful)
+					{
+						UE_LOGF(LogMutable, Verbose, "Mutable failed to generate image %ls, aborting update.", *Image->ImageID.ToString());
+						OperationData->bIsUpdateAborted = true;
+						return;
+					}
+
 					check(Image->Image);
 					OperationData->AddPassthroughLoadEvents(MoveTemp(Result.EndEvents));
 
