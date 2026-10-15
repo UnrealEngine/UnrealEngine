@@ -1083,7 +1083,7 @@ UNiagaraNode::FOnNodeVisualsChanged& UNiagaraNode::OnVisualsChanged()
 	return VisualsChangedDelegate;
 }
 
-void UNiagaraNode::UpdateCompileHashForNode(FSHA1& HashState) const
+void UNiagaraNode::UpdateCompileHashForNode(FNiagaraCompileHash::FHashBuilder& HashState) const
 {
 	HashState.Update((const uint8*)&ChangeId, sizeof(FGuid));
 }

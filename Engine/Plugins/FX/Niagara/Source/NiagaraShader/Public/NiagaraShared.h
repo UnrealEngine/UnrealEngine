@@ -342,10 +342,10 @@ public:
 	/**
 	* The hash of the subgraph this shader primarily represents.
 	*/
-	LAYOUT_FIELD(FSHAHash, BaseCompileHash);
+	LAYOUT_FIELD(FNiagaraCompileHash, BaseCompileHash);
 
 	/** The compile hashes of the top level scripts the script is dependent on. */
-	LAYOUT_FIELD(TMemoryImageArray<FSHAHash>, ReferencedCompileHashes);
+	LAYOUT_FIELD(TMemoryImageArray<FNiagaraCompileHash>, ReferencedCompileHashes);
 
 	/*
 	 * Type layout parameters of the memory image

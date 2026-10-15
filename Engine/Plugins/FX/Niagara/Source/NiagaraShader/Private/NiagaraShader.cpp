@@ -158,7 +158,7 @@ uint64 FNiagaraShaderMapId::GetScriptHash() const
 {
 	FXxHash64Builder HashState;
 	HashState.Update((const uint8*)&CompilerVersionID, sizeof(CompilerVersionID));
-	HashState.Update(BaseCompileHash.Hash, FNiagaraCompileHash::HashSize);
+	HashState.Update(&BaseCompileHash, sizeof(BaseCompileHash));
 	HashState.Update((const uint8*)&FeatureLevel, sizeof(FeatureLevel));
 
 	for (int32 Index = 0; Index < AdditionalDefines.Num(); Index++)
@@ -173,7 +173,7 @@ uint64 FNiagaraShaderMapId::GetScriptHash() const
 
 	for (int32 Index = 0; Index < ReferencedCompileHashes.Num(); Index++)
 	{
-		HashState.Update(ReferencedCompileHashes[Index].Hash, FNiagaraCompileHash::HashSize);
+		HashState.Update(&ReferencedCompileHashes[Index], sizeof(ReferencedCompileHashes[Index]));
 	}
 
 	for (const FShaderTypeDependency& Dependency : ShaderTypeDependencies)
@@ -255,7 +255,7 @@ bool FNiagaraShaderMapId::operator==(const FNiagaraShaderMapId& ReferenceSet) co
 #if WITH_EDITOR
 void FNiagaraShaderMapId::AppendKeyString(FUtf8StringBuilderBase& KeyString) const
 {
-	UE::String::BytesToHex(BaseCompileHash.Hash, KeyString);
+	KeyString << BaseCompileHash;
 	KeyString << '_';
 
 	{
@@ -314,10 +314,10 @@ void FNiagaraShaderMapId::AppendKeyString(FUtf8StringBuilderBase& KeyString) con
 	}
 
 	// Add any referenced top level compile hashes to the key so that we will recompile when they are changed
-	for (const FSHAHash& Hash : ReferencedCompileHashes)
+	for (const FNiagaraCompileHash& Hash : ReferencedCompileHashes)
 	{
 		KeyString << '_';
-		UE::String::BytesToHex(Hash.Hash, KeyString);
+		KeyString << Hash;
 	}
 
 	// Add the inputs for any shaders that are stored inline in the shader map

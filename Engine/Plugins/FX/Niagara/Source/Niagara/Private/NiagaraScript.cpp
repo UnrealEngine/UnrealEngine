@@ -165,7 +165,7 @@ namespace NiagaraScriptInternal
 
 	static FNiagaraCompileHash BuildCompileHashAllDataInterfaces()
 	{
-		FSHA1 HashState;
+		FNiagaraCompileHash::FHashBuilder HashState;
 
 		// only try to access the shader source if we are allowed to compile shaders
 		if (AllowShaderCompiling())
@@ -204,13 +204,7 @@ namespace NiagaraScriptInternal
 			HashState.Update((const uint8*) &DISourcePlaceholder, sizeof(DISourcePlaceholder));
 		}
 
-		HashState.Final();
-
-		TArray<uint8> DataHash;
-		DataHash.AddUninitialized(FSHA1::DigestSize);
-		HashState.GetHash(DataHash.GetData());
-
-		return FNiagaraCompileHash(DataHash);
+		return FNiagaraCompileHash(HashState);
 	}
 
 	static FNiagaraCompileHash CompileHashAllDataInterfaces()
@@ -1250,7 +1244,7 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 		// Has simulation stages
 		{
 
-			FSHA1 HashState;
+			FNiagaraCompileHash::FHashBuilder HashState;
 			FNiagaraCompileHashVisitor Visitor(HashState);
 			for (UNiagaraSimulationStageBase* Base : EmitterData->GetSimulationStages())
 			{
@@ -1260,14 +1254,8 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 					Base->AppendCompileHash(&Visitor);
 				}
 			}
-			HashState.Final();
 
-			TArray<uint8> DataHash;
-			DataHash.AddUninitialized(FSHA1::DigestSize);
-			HashState.GetHash(DataHash.GetData());
-
-			FNiagaraCompileHash Hash(DataHash);
-			HashCollector.AddHash(FNiagaraCompileHash(DataHash), TEXT("SimulationStageHeaders"));
+			HashCollector.AddHash(FNiagaraCompileHash(HashState), TEXT("SimulationStageHeaders"));
 		}
 
 		if (IsParticleEventScript(Usage))
@@ -1404,12 +1392,12 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 	// makes their values part of the lookup.
 	
 	{
-		FSHA1 HashState;
+		FNiagaraCompileHash::FHashBuilder HashState;
 		auto UpdateHashState = [&](FName InName) -> void
 		{
 			FNameBuilder NameBuilder(InName);
 			FStringView NameBuilderView = NameBuilder.ToView();
-			HashState.UpdateWithString(NameBuilderView.GetData(), NameBuilderView.Len());
+			HashState.Update(NameBuilderView.GetData(), NameBuilderView.Len() * sizeof(TCHAR));
 		};
 
 		if (false == Id.bUsesRapidIterationParams)
@@ -1452,13 +1440,8 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 				HashState.Update(VarData, StaticVar.GetSizeInBytes());
 			}
 		}
-		HashState.Final();
 
-		TArray<uint8> DataHash;
-		DataHash.AddUninitialized(FSHA1::DigestSize);
-		HashState.GetHash(DataHash.GetData());
-
-		HashCollector.AddHash(FNiagaraCompileHash(DataHash), TEXT("RIParams"));
+		HashCollector.AddHash(FNiagaraCompileHash(HashState), TEXT("RIParams"));
 	}
 
 	if (const FVersionedNiagaraScriptData* ScriptData = GetScriptData(Id.ScriptVersionID))
@@ -4049,7 +4032,8 @@ void UNiagaraScript::BuildClassSchema(FAppendToClassSchemaContext& Context)
 	// the DI source hash
 	if (GNiagaraCompileHashAllDataInterfaces)
 	{
-		Context.Update(NiagaraScriptInternal::CompileHashAllDataInterfaces().GetData(), FNiagaraCompileHash::HashSize);
+		const uint64 DataInterfacesHash = NiagaraScriptInternal::CompileHashAllDataInterfaces().GetHash();
+		Context.Update(&DataInterfacesHash, sizeof(DataInterfacesHash));
 	}
 
 	// settings/configurations

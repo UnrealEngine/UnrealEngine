@@ -8,8 +8,8 @@
 #include "Engine/World.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
-#include "Misc/SecureHash.h"
 #include "Modules/ModuleManager.h"
+#include "NiagaraCompileHash.h"
 #include "NiagaraConstants.h"
 #include "NiagaraDataInterface.h"
 
@@ -776,15 +776,7 @@ void UNiagaraParameterCollection::BuildFullNamespace()
 FNiagaraCompileHash UNiagaraParameterCollection::GetCompileHash() const
 {
 	// TODO - Implement an actual hash for parameter collections instead of just hashing a change id.
-	FSHA1 CompileHash;
-	CompileHash.Update((const uint8*)&CompileId, sizeof(FGuid));
-	CompileHash.Final();
-
-	TArray<uint8> DataHash;
-	DataHash.AddUninitialized(FSHA1::DigestSize);
-	CompileHash.GetHash(DataHash.GetData());
-
-	return FNiagaraCompileHash(DataHash);
+	return FNiagaraCompileHash::HashBuffer(&CompileId, sizeof(FGuid));
 }
 
 void UNiagaraParameterCollection::RefreshCompileId()

@@ -255,13 +255,13 @@ void FNiagaraShaderScript::GetShaderMapId(EShaderPlatform Platform, const ITarge
 
 		OutId.FeatureLevel = GetFeatureLevel();
 		OutId.bUsesRapidIterationParams = bUsesRapidIterationParams;		
-		BaseCompileHash.ToSHAHash(OutId.BaseCompileHash);
+		OutId.BaseCompileHash = BaseCompileHash;
 		OutId.CompilerVersionID = FNiagaraCustomVersion::GetLatestScriptCompileVersion();
 
 		OutId.ReferencedCompileHashes.Reserve(ReferencedCompileHashes.Num());
 		for (const FNiagaraCompileHash& Hash : ReferencedCompileHashes)
 		{
-			Hash.ToSHAHash(OutId.ReferencedCompileHashes.AddDefaulted_GetRef());
+			OutId.ReferencedCompileHashes.Add(Hash);
 		}
 
 		OutId.AdditionalDefines.Empty(AdditionalDefines.Num());

@@ -12,6 +12,7 @@
 #include "NiagaraTypes.generated.h"
 
 struct FNiagaraTypeDefinition;
+struct FNiagaraCompileHash;
 struct FNiagaraCompileHashVisitor;
 class UNiagaraDataInterfaceBase;
 struct FNiagaraVariableMetaData;
@@ -1712,7 +1713,7 @@ struct alignas(16) FNiagaraGlobalParameters
 {
 #if WITH_EDITOR
 	NIAGARA_API static const TArray<FNiagaraVariable>& GetVariables();
-	NIAGARA_API static FSHAHash GetStructHash();
+	NIAGARA_API static FNiagaraCompileHash GetStructHash();
 #endif
 
 	float WorldDeltaTime = 0.0f;
@@ -1733,7 +1734,7 @@ struct alignas(16) FNiagaraSystemParameters
 {
 #if WITH_EDITOR
 	NIAGARA_API static const TArray<FNiagaraVariable>& GetVariables();
-	NIAGARA_API static FSHAHash GetStructHash();
+	NIAGARA_API static FNiagaraCompileHash GetStructHash();
 #endif
 
 	float EngineTimeSinceRendered = 0.0f;
@@ -1764,7 +1765,7 @@ struct alignas(16) FNiagaraOwnerParameters
 {
 #if WITH_EDITOR
 	NIAGARA_API static const TArray<FNiagaraVariable>& GetVariables();
-	NIAGARA_API static FSHAHash GetStructHash();
+	NIAGARA_API static FNiagaraCompileHash GetStructHash();
 #endif
 
 	FMatrix44f	EngineLocalToWorld = FMatrix44f::Identity;
@@ -1796,7 +1797,7 @@ struct alignas(16) FNiagaraEmitterParameters
 {
 #if WITH_EDITOR
 	NIAGARA_API static const TArray<FNiagaraVariable>& GetVariables();
-	NIAGARA_API static FSHAHash GetStructHash();
+	NIAGARA_API static FNiagaraCompileHash GetStructHash();
 #endif
 
 	int32 EmitterNumParticles = 0;

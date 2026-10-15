@@ -35,13 +35,7 @@ namespace NiagaraScriptSourceLocal
 {
 	static FNiagaraCompileHash MakeShaderFileCompileHash(const TCHAR* VirtualFilePath)
 	{
-		// FNiagaraCompileHash has a fixed SHA1-sized payload; zero-extend the 64-bit shader file hash into it.
-		uint8 ShaderFileHashBytes[sizeof(uint64)];
-		FNiagaraShaderFileHash::GetShaderFileHash(VirtualFilePath).ToByteArray(ShaderFileHashBytes);
-
-		uint8 CompileHashBytes[FNiagaraCompileHash::HashSize] = {};
-		FMemory::Memcpy(CompileHashBytes, ShaderFileHashBytes, sizeof(ShaderFileHashBytes));
-		return FNiagaraCompileHash(CompileHashBytes, FNiagaraCompileHash::HashSize);
+		return FNiagaraCompileHash(FNiagaraShaderFileHash::GetShaderFileHash(VirtualFilePath));
 	}
 }
 
@@ -101,17 +95,13 @@ void UNiagaraScriptSource::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id
 	HashCollector.AddHash(NiagaraScriptSourceLocal::MakeShaderFileCompileHash(TEXT("/Engine/Public/ShaderVersion.ush")), TEXT("/Engine/Public/ShaderVersion.ush"));
 
 	// Incorporate the cbuffer definitions used by the script
-	FSHAHash StructHash = FNiagaraGlobalParameters::GetStructHash();
-	HashCollector.AddHash(FNiagaraCompileHash(StructHash.Hash, sizeof(StructHash.Hash) / sizeof(uint8)), TEXT("FNiagaraGlobalParameters"));
+	HashCollector.AddHash(FNiagaraGlobalParameters::GetStructHash(), TEXT("FNiagaraGlobalParameters"));
 
 	if (!UNiagaraScript::IsSystemScript(InUsage))
 	{
-		StructHash = FNiagaraSystemParameters::GetStructHash();
-		HashCollector.AddHash(FNiagaraCompileHash(StructHash.Hash, sizeof(StructHash.Hash) / sizeof(uint8)), TEXT("FNiagaraSystemParameters"));
-		StructHash = FNiagaraOwnerParameters::GetStructHash();
-		HashCollector.AddHash(FNiagaraCompileHash(StructHash.Hash, sizeof(StructHash.Hash) / sizeof(uint8)), TEXT("FNiagaraOwnerParameters"));
-		StructHash = FNiagaraEmitterParameters::GetStructHash();
-		HashCollector.AddHash(FNiagaraCompileHash(StructHash.Hash, sizeof(StructHash.Hash) / sizeof(uint8)), TEXT("FNiagaraEmitterParameters"));
+		HashCollector.AddHash(FNiagaraSystemParameters::GetStructHash(), TEXT("FNiagaraSystemParameters"));
+		HashCollector.AddHash(FNiagaraOwnerParameters::GetStructHash(), TEXT("FNiagaraOwnerParameters"));
+		HashCollector.AddHash(FNiagaraEmitterParameters::GetStructHash(), TEXT("FNiagaraEmitterParameters"));
 	}
 }
 

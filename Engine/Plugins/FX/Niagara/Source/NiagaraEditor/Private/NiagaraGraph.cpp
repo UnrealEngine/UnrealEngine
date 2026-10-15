@@ -190,13 +190,7 @@ void FNiagaraGraphScriptUsageInfo::PostLoad(UObject* Owner)
 			// When loading old data use the last generated compile id as the base id to prevent recompiles on load for existing scripts.
 			BaseId = GeneratedCompileId_DEPRECATED;
 		}
-
-		if (CompileHash.IsValid() == false && DataHash_DEPRECATED.Num() == FNiagaraCompileHash::HashSize)
-		{
-			CompileHash = FNiagaraCompileHash(DataHash_DEPRECATED);
-			CompileHashFromGraph = FNiagaraCompileHash(DataHash_DEPRECATED);
-		}
-	}	
+	}
 }
 
 bool FNiagaraGraphScriptUsageInfo::IsValid() const
@@ -3629,13 +3623,12 @@ void UNiagaraGraph::RebuildCachedCompileIds()
 
 		// Now compare the change id's of all the nodes in the traversal by hashing them up and comparing the hash
 		// now with the hash from previous runs.
-		FSHA1 GraphHashState;
+		FNiagaraCompileHash::FHashBuilder GraphHashState;
 		FNiagaraCompileHashVisitor Visitor(GraphHashState);
 		AppendCompileHash(&Visitor, NewUsageCache[i].Traversal);
-		GraphHashState.Final();
 
-		FSHA1 HashState;
-		FSHA1 HashStateStatics;
+		FNiagaraCompileHash::FHashBuilder HashState;
+		FNiagaraCompileHash::FHashBuilder HashStateStatics;
 		for (UNiagaraNode* Node : NewUsageCache[i].Traversal)
 		{
 			Node->UpdateCompileHashForNode(HashState);
@@ -3647,29 +3640,13 @@ void UNiagaraGraph::RebuildCachedCompileIds()
 			}
 
 		}
-		HashState.Final();
-		HashStateStatics.Final();
 
-		// We can't store in a FShaHash struct directly because you can't FProperty it. Using a standin of the same size.
-		{
-			TStaticArray<uint8, FSHA1::DigestSize> DataHash;
-			HashState.GetHash(DataHash.GetData());
-		
-			NewUsageCache[i].CompileHash = FNiagaraCompileHash(DataHash.GetData(), DataHash.Num());
-		}
+		NewUsageCache[i].CompileHash = FNiagaraCompileHash(HashState);
+		NewUsageCache[i].ReferenceHashFromGraph = FNiagaraCompileHash(HashStateStatics);
 
 		{
-			TStaticArray<uint8, FSHA1::DigestSize> DataHashStatics;
-			HashStateStatics.GetHash(DataHashStatics.GetData());
-			NewUsageCache[i].ReferenceHashFromGraph = FNiagaraCompileHash(DataHashStatics.GetData(), DataHashStatics.Num());
-		}
-
-		{
-			// We can't store in a FShaHash struct directly because you can't UProperty it. Using a standin of the same size.
-			TStaticArray<uint8, FSHA1::DigestSize> DataHash;
-			GraphHashState.GetHash(DataHash.GetData());
-			NewUsageCache[i].CompileHashFromGraph = FNiagaraCompileHash(DataHash.GetData(), DataHash.Num());
-			NewUsageCache[i].CompileLastObjects = Visitor.Values;	
+			NewUsageCache[i].CompileHashFromGraph = FNiagaraCompileHash(GraphHashState);
+			NewUsageCache[i].CompileLastObjects = Visitor.Values;
 
 #if WITH_EDITORONLY_DATA
 			// Log out all the entries that differ!

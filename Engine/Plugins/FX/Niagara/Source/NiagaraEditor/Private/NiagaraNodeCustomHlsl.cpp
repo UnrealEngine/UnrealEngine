@@ -559,15 +559,7 @@ void UNiagaraNodeCustomHlsl::BuildParameterMapHistory(FNiagaraParameterMapHistor
 
 FNiagaraCompileHash GetFileContentHash(const FString& FileContents)
 {
-	FSHA1 CompileHash;
-	CompileHash.UpdateWithString(*FileContents, FileContents.Len());
-	CompileHash.Final();
-
-	TArray<uint8> DataHash;
-	DataHash.AddUninitialized(FSHA1::DigestSize);
-	CompileHash.GetHash(DataHash.GetData());
-
-	return FNiagaraCompileHash(DataHash);
+	return FNiagaraCompileHash::HashBuffer(MakeMemoryView(FileContents));
 }
 
 void UNiagaraNodeCustomHlsl::GatherExternalDependencyData(ENiagaraScriptUsage InUsage, const FGuid& InUsageId, FNiagaraScriptHashCollector& HashCollector) const

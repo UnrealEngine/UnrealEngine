@@ -129,9 +129,6 @@ public:
 
 private:
 	UPROPERTY()
-	TArray<uint8> DataHash_DEPRECATED;
-
-	UPROPERTY()
 	FGuid GeneratedCompileId_DEPRECATED;
 };
 

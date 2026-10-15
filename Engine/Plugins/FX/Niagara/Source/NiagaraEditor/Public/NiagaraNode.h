@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "EdGraph/EdGraphNode.h"
+#include "NiagaraCompileHash.h"
 #include "NiagaraEditorCommon.h"
 #include "NiagaraParameterMapHistory.h"
 #include "Containers/ContainerAllocationPolicies.h"
@@ -19,7 +20,6 @@ class UEdGraphPin;
 class UEdGraphSchema_Niagara;
 class INiagaraCompiler;
 struct FNiagaraGraphFunctionAliasContext;
-class FSHA1;
 template<typename T> class TNiagaraHlslTranslator;
 
 typedef TArray<UEdGraphPin*, TInlineAllocator<16>> FPinCollectorArray;
@@ -191,7 +191,7 @@ public:
 	virtual void UpdateFunctionAliasForContext(FNiagaraGraphFunctionAliasContext& InOutFunctionAliasContext) const { };
 
 	/** Old style compile hash code. To be removed in the future.*/
-	NIAGARAEDITOR_API virtual void UpdateCompileHashForNode(FSHA1& HashState) const;
+	NIAGARAEDITOR_API virtual void UpdateCompileHashForNode(FNiagaraCompileHash::FHashBuilder& HashState) const;
 
 	/** Entry point for generating the compile hash.*/
 	NIAGARAEDITOR_API bool AppendCompileHash(FNiagaraCompileHashVisitor* InVisitor) const;

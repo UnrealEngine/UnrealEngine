@@ -6,6 +6,7 @@
 #include "Modules/ModuleManager.h"
 #include "NiagaraComponentPool.h"
 #include "NiagaraComponentSettings.h"
+#include "NiagaraCompileHash.h"
 #include "NiagaraCompileHashVisitor.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraTypes.h"
@@ -1826,21 +1827,21 @@ void FNiagaraVariable::PostSerialize(const FArchive& Ar)
 
 namespace NiagaraCBufferHelperImpl
 {
-	static FSHAHash GenerateHash(TConstArrayView<FNiagaraVariable> Variables)
+	static FNiagaraCompileHash GenerateHash(TConstArrayView<FNiagaraVariable> Variables)
 	{
-		FSHA1 HashState;
+		FNiagaraCompileHash::FHashBuilder HashState;
 		FNiagaraCompileHashVisitor Visitor(HashState);
 		for (const FNiagaraVariable& Var : Variables)
 		{
 			Var.AppendCompileHash(&Visitor);
 		}
-		return HashState.Finalize();
+		return FNiagaraCompileHash(HashState);
 	}
 
 	template<typename TStruct>
-	static FSHAHash GetStructHash()
+	static FNiagaraCompileHash GetStructHash()
 	{
-		static TOptional<FSHAHash> StructHash;
+		static TOptional<FNiagaraCompileHash> StructHash;
 		UE_CALL_ONCE([]()
 		{
 			StructHash.Emplace(NiagaraCBufferHelperImpl::GenerateHash(TStruct::GetVariables()));
@@ -1870,7 +1871,7 @@ const TArray<FNiagaraVariable>& FNiagaraGlobalParameters::GetVariables()
 	return Variables;
 }
 
-FSHAHash FNiagaraGlobalParameters::GetStructHash()
+FNiagaraCompileHash FNiagaraGlobalParameters::GetStructHash()
 {
 	return NiagaraCBufferHelperImpl::GetStructHash<FNiagaraGlobalParameters>();
 }
@@ -1904,7 +1905,7 @@ const TArray<FNiagaraVariable>& FNiagaraSystemParameters::GetVariables()
 	return Variables;
 }
 
-FSHAHash FNiagaraSystemParameters::GetStructHash()
+FNiagaraCompileHash FNiagaraSystemParameters::GetStructHash()
 {
 	return NiagaraCBufferHelperImpl::GetStructHash<FNiagaraSystemParameters>();
 }
@@ -1946,7 +1947,7 @@ const TArray<FNiagaraVariable>& FNiagaraOwnerParameters::GetVariables()
 	return Variables;
 }
 
-FSHAHash FNiagaraOwnerParameters::GetStructHash()
+FNiagaraCompileHash FNiagaraOwnerParameters::GetStructHash()
 {
 	return NiagaraCBufferHelperImpl::GetStructHash<FNiagaraOwnerParameters>();
 }
@@ -1972,7 +1973,7 @@ const TArray<FNiagaraVariable>& FNiagaraEmitterParameters::GetVariables()
 	return Variables;
 }
 
-FSHAHash FNiagaraEmitterParameters::GetStructHash()
+FNiagaraCompileHash FNiagaraEmitterParameters::GetStructHash()
 {
 	return NiagaraCBufferHelperImpl::GetStructHash<FNiagaraEmitterParameters>();
 }

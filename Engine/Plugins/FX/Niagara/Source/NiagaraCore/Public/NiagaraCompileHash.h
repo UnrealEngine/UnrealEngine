@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "Hash/xxhash.h"
+#include "Memory/MemoryView.h"
+#include "Serialization/MemoryLayoutDecl.h"
 #include "UObject/ObjectMacros.h"
 #include "NiagaraCompileHash.generated.h"
 
@@ -10,36 +13,39 @@ struct FNiagaraCompileHash
 {
 	GENERATED_BODY()
 
-	FNiagaraCompileHash()
+	using FHashBuilder = FXxHash64Builder;
+
+	FNiagaraCompileHash() = default;
+
+	explicit FNiagaraCompileHash(const FXxHash64& InHash) : Hash(InHash.Hash)
 	{
 	}
 
-	explicit FNiagaraCompileHash(const TArray<uint8>& InDataHash)
+	explicit FNiagaraCompileHash(const FHashBuilder& InHashBuilder) : Hash(InHashBuilder.Finalize().Hash)
 	{
-		checkf(InDataHash.Num() == HashSize, TEXT("Invalid hash data."));
-		DataHash = InDataHash;
 	}
 
-	explicit FNiagaraCompileHash(const uint8* InDataHash, uint32 InCount) : DataHash(InDataHash, InCount)
+	[[nodiscard]] static FNiagaraCompileHash HashBuffer(const void* Data, uint64 Size)
 	{
-		checkf(InCount == HashSize, TEXT("Invalid hash data."));
+		return FNiagaraCompileHash(FXxHash64::HashBuffer(Data, Size));
 	}
 
-	bool operator==(const FNiagaraCompileHash& Other) const { return DataHash == Other.DataHash; }
-	bool operator!=(const FNiagaraCompileHash& Other) const { return DataHash != Other.DataHash; }
-	NIAGARACORE_API bool operator==(const FSHAHash& Other) const;
-	inline bool operator!=(const FSHAHash& Other) const { return !operator==(Other); }
+	[[nodiscard]] static FNiagaraCompileHash HashBuffer(FMemoryView View)
+	{
+		return FNiagaraCompileHash(FXxHash64::HashBuffer(View));
+	}
 
-	NIAGARACORE_API bool ToSHAHash(FSHAHash& OutHash) const;
+	bool operator==(const FNiagaraCompileHash& Other) const { return Hash == Other.Hash; }
+	bool operator!=(const FNiagaraCompileHash& Other) const { return Hash != Other.Hash; }
 
-	NIAGARACORE_API bool IsValid() const;
+	bool IsValid() const { return Hash != 0; }
 
-	NIAGARACORE_API uint32 GetTypeHash() const;
+	uint32 GetTypeHash() const { return uint32(Hash); }
 
-	NIAGARACORE_API const uint8* GetData() const;
+	uint64 GetHash() const { return Hash; }
 
 	NIAGARACORE_API void AppendString(FString& Out) const;
-	
+
 	FString ToString() const
 	{
 		FString Out;
@@ -49,33 +55,26 @@ struct FNiagaraCompileHash
 
 	NIAGARACORE_API friend FArchive& operator<<(FArchive& Ar, FNiagaraCompileHash& Id);
 
-	static constexpr uint32 HashSize = 20;
+	template <typename CharType>
+	friend TStringBuilderBase<CharType>& operator<<(TStringBuilderBase<CharType>& Builder, const FNiagaraCompileHash& InHash)
+	{
+		return Builder << FXxHash64{InHash.Hash};
+	}
 
 	friend bool operator<(const FNiagaraCompileHash& Lhs, const FNiagaraCompileHash& Rhs)
 	{
-		if (int32 NumDiff = Lhs.DataHash.Num() - Rhs.DataHash.Num())
-		{
-			return NumDiff < 0;
-		}
-
-		return FMemory::Memcmp(Lhs.DataHash.GetData(), Rhs.DataHash.GetData(), Lhs.DataHash.Num()) < 0;
+		return Lhs.Hash < Rhs.Hash;
 	}
 
 private:
+	/** Zero is invalid, which is also what data saved with the old 20 byte DataHash property loads as. */
 	UPROPERTY()
-	TArray<uint8> DataHash;
+	uint64 Hash = 0;
 };
+
+DECLARE_INTRINSIC_TYPE_LAYOUT(FNiagaraCompileHash);
 
 inline uint32 GetTypeHash(const FNiagaraCompileHash& Hash)
 {
 	return Hash.GetTypeHash();
-}
-
-inline bool operator==(const FSHAHash& Lhs, const FNiagaraCompileHash& Rhs)
-{
-	return Rhs.operator==(Lhs);
-}
-inline bool operator!=(const FSHAHash& Lhs, const FNiagaraCompileHash& Rhs)
-{
-	return !operator==(Lhs, Rhs);
 }

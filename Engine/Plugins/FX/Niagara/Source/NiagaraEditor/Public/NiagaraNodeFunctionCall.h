@@ -113,12 +113,12 @@ public:
 	virtual ENiagaraNumericOutputTypeSelectionMode GetNumericOutputTypeSelectionMode() const override;
 	virtual bool CanAddToGraph(UNiagaraGraph* TargetGraph, FString& OutErrorMsg) const override;
 	virtual void GatherExternalDependencyData(ENiagaraScriptUsage InUsage, const FGuid& InUsageId, FNiagaraScriptHashCollector& HashCollector) const override;
-	virtual void UpdateCompileHashForNode(FSHA1& HashState) const override;
+	virtual void UpdateCompileHashForNode(FNiagaraCompileHash::FHashBuilder& HashState) const override;
 	virtual void GetNodeContextMenuActions(class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const override;
 	virtual TSharedRef<SWidget> CreateTitleRightWidget() override;
 	//End UNiagaraNode interface
 
-	virtual void UpdateReferencedStaticsHashForNode(FSHA1& HashState) const;
+	virtual void UpdateReferencedStaticsHashForNode(FNiagaraCompileHash::FHashBuilder& HashState) const;
 
 	//~ Begin EdGraphNode Interface
 	virtual void AutowireNewNode(UEdGraphPin* FromPin) override;

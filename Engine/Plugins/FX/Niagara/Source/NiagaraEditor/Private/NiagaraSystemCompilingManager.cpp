@@ -82,13 +82,13 @@ FNiagaraShaderMapId BuildShaderMapId(FNiagaraShaderType* ShaderType, const ITarg
 	FNiagaraShaderMapId ShaderMapId;
 	ShaderMapId.FeatureLevel = FeatureLevel;
 	ShaderMapId.bUsesRapidIterationParams = BaseScriptId.bUsesRapidIterationParams;
-	BaseScriptId.BaseScriptCompileHash.ToSHAHash(ShaderMapId.BaseCompileHash);
+	ShaderMapId.BaseCompileHash = BaseScriptId.BaseScriptCompileHash;
 	ShaderMapId.CompilerVersionID = BaseScriptId.CompilerVersionID;
 
 	ShaderMapId.ReferencedCompileHashes.Reserve(BaseScriptId.ReferencedCompileHashes.Num());
 	for (const FNiagaraCompileHash& Hash : BaseScriptId.ReferencedCompileHashes)
 	{
-		Hash.ToSHAHash(ShaderMapId.ReferencedCompileHashes.AddDefaulted_GetRef());
+		ShaderMapId.ReferencedCompileHashes.Add(Hash);
 	}
 
 	ShaderMapId.AdditionalDefines.Empty(BaseScriptId.AdditionalDefines.Num());

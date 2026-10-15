@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "NiagaraCompileHash.h"
 #include "ShaderParameterMacros.h"
 
 #include <type_traits>
@@ -29,9 +30,9 @@ Used to store the state of a graph when deciding if it has been dirtied for reco
 struct FNiagaraCompileHashVisitor
 {
 public:
-	FNiagaraCompileHashVisitor(FSHA1& InHashState) : HashState(InHashState) {}
+	FNiagaraCompileHashVisitor(FNiagaraCompileHash::FHashBuilder& InHashState) : HashState(InHashState) {}
 
-	FSHA1& HashState;
+	FNiagaraCompileHash::FHashBuilder& HashState;
 	TArray<const void*> ObjectList;
 
 	static NIAGARA_API int LogCompileIdGeneration;

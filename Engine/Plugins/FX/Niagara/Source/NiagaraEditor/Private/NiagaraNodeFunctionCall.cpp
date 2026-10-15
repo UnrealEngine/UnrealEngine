@@ -1176,13 +1176,14 @@ void UNiagaraNodeFunctionCall::GatherExternalDependencyData(ENiagaraScriptUsage 
 	}
 }
 
-void UNiagaraNodeFunctionCall::UpdateCompileHashForNode(FSHA1& HashState) const
+void UNiagaraNodeFunctionCall::UpdateCompileHashForNode(FNiagaraCompileHash::FHashBuilder& HashState) const
 {
 	Super::UpdateCompileHashForNode(HashState);
-	HashState.UpdateWithString(*GetFunctionName(), GetFunctionName().Len());
+	const FString FunctionName = GetFunctionName();
+	HashState.Update(*FunctionName, FunctionName.Len() * sizeof(TCHAR));
 }
 
-void UNiagaraNodeFunctionCall::UpdateReferencedStaticsHashForNode(FSHA1& HashState) const
+void UNiagaraNodeFunctionCall::UpdateReferencedStaticsHashForNode(FNiagaraCompileHash::FHashBuilder& HashState) const
 {
 
 	// Assume that we only care about static switch pins and their current values
@@ -1198,7 +1199,7 @@ void UNiagaraNodeFunctionCall::UpdateReferencedStaticsHashForNode(FSHA1& HashSta
 		if (InputPins[PinIndex]->PersistentGuid.IsValid() && InputPins[PinIndex]->LinkedTo.Num() == 0 && InputPins[PinIndex]->bNotConnectable == true)
 		{			
 			HashState.Update((const uint8*)&InputPins[PinIndex]->PersistentGuid, sizeof(InputPins[PinIndex]->PersistentGuid));
-			HashState.UpdateWithString(*InputPins[PinIndex]->DefaultValue, InputPins[PinIndex]->DefaultValue.Len());
+			HashState.Update(*InputPins[PinIndex]->DefaultValue, InputPins[PinIndex]->DefaultValue.Len() * sizeof(TCHAR));
 		}
 	}
 
