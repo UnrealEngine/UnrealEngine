@@ -62,6 +62,26 @@ public:
 	static UAFEDITOR_API const FName BindableStructTypeMetaKey;
 	static UAFEDITOR_API const FName BindableObjectTypeMetaKey;
 
+	/**
+	 * The engine meta tag that restricts an object picker to assets with the specified asset registry tags, for
+	 * example RequiredAssetDataTags="InputKind=Modifier". The engine picker reads it from ConstantValue, so the
+	 * customization applies the tag of a FBindableObject property itself.
+	 */
+	static UAFEDITOR_API const FName RequiredAssetDataTagsMetaKey;
+
+	// Parses a RequiredAssetDataTags value in the format of the engine picker: "Tag=Value,Tag". A tag without a value
+	// requires an empty value, as in the engine picker. As in the engine picker, white space is not trimmed and
+	// DisallowedAssetDataTags is not supported. "Tag=A=B" gives the value "A=B", where the engine picker asserts
+	[[nodiscard]] static UAFEDITOR_API TArray<TPair<FName, FString>> ParseRequiredAssetDataTags(const FString& MetaValue);
+
+	// Returns whether AssetData has each tag of RequiredTags with its value, so that the object picker can offer it
+	[[nodiscard]] static UAFEDITOR_API bool HasRequiredAssetDataTags(const FAssetData& AssetData, TConstArrayView<TPair<FName, FString>> RequiredTags);
+
+	// Returns the asset filter of the object picker for the RequiredAssetDataTags meta tag of PropertyHandle: it returns
+	// true for an asset that the picker must hide. Returns an unset function when the property has no such tag. For an
+	// array element, the tag comes from the array property
+	[[nodiscard]] static UAFEDITOR_API TFunction<bool(const FAssetData&)> MakeRequiredAssetDataTagsFilter(const IPropertyHandle& PropertyHandle);
+
 private:
 	const FBindableValueBase* GetFirstBindable() const;
 
@@ -179,7 +199,7 @@ private:
 	// Gathers the objects driving the binding context: the details' selected objects, or the handle's outer objects.
 	void GatherContextObjects(TArray<TWeakObjectPtr<UObject>>& OutObjects) const;
 
-	// Resolves the primary asset being edited — the first UAF asset (self or outer) among the context objects. Sticky: a no-op once set.
+	// Resolves the primary asset being edited -- the first UAF asset (self or outer) among the context objects. Sticky: a no-op once set.
 	void ResolveCurrentRigVMAsset();
 
 	// Populates ContextFilterAssets from the context objects (self/outer assets) plus their referenced variable assets.

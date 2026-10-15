@@ -6,16 +6,26 @@
 #include "CQTest.h"
 
 #include "AnimNode/UAFConditions/UAFEnumCompareCondition.h"
+#include "AssetRegistry/AssetData.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "BindableValue/UAFBindableValueCustomization.h"
 #include "Param/ParamType.h"
 #include "StructUtils/PropertyBag.h"
+#include "IDetailTreeNode.h"
+#include "IPropertyRowGenerator.h"
+#include "Modules/ModuleManager.h"
+#include "PropertyEditorModule.h"
+#include "PropertyHandle.h"
+#include "UAFBindableArrayTypeTests.h"
+#include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 
 // Invariants exercised:
 //  - ShouldApplyPickerTypeFilter returns false for Enum/Struct/Object bindables
 //    with RequireBinding (so the variable picker isn't locked to the
 //    currently-resolved type), and true otherwise.
+//  - The RequiredAssetDataTags meta tag of a FBindableObject filters the object
+//    picker, as it does for a plain object property.
 //  - FUAFEnumCompareCondition::PostEditNodeChangeChainProperty syncs
 //    CompareValue.EnumClass from Value.EnumClass on Value edits only.
 TEST_CLASS(FBindableValuePickerFilterTests, "Animation.UAF.Editor.BindableValuePickerFilter")
@@ -69,6 +79,67 @@ TEST_CLASS(FBindableValuePickerFilterTests, "Animation.UAF.Editor.BindableValueP
 		// have rejected it, but the predicate must not deref.
 		ASSERT_THAT(IsTrue(UE::UAF::Editor::FBindableValueCustomization::ShouldApplyPickerTypeFilter(nullptr, /*bRequireBinding=*/true)));
 		ASSERT_THAT(IsTrue(UE::UAF::Editor::FBindableValueCustomization::ShouldApplyPickerTypeFilter(nullptr, /*bRequireBinding=*/false)));
+	}
+
+	// -------------------------------------------------------------------------
+	// RequiredAssetDataTags on a FBindableObject
+	// -------------------------------------------------------------------------
+
+	TEST_METHOD(RequiredAssetDataTags_ParsesTagsAndValues)
+	{
+		using UE::UAF::Editor::FBindableValueCustomization;
+
+		// The format of the engine asset picker: comma separated, and the value is optional
+		const TArray<TPair<FName, FString>> Tags = FBindableValueCustomization::ParseRequiredAssetDataTags(TEXT("First=One,Second"));
+		ASSERT_THAT(AreEqual(2, Tags.Num()));
+		ASSERT_THAT(IsTrue(Tags[0].Key == FName(TEXT("First")) && Tags[0].Value == TEXT("One")));
+		ASSERT_THAT(IsTrue(Tags[1].Key == FName(TEXT("Second")) && Tags[1].Value.IsEmpty()));
+
+		ASSERT_THAT(AreEqual(0, FBindableValueCustomization::ParseRequiredAssetDataTags(FString()).Num()));
+
+		// No requirement filters nothing
+		ASSERT_THAT(IsTrue(FBindableValueCustomization::HasRequiredAssetDataTags(FAssetData(), {})));
+	}
+
+	TEST_METHOD(RequiredAssetDataTags_FilterFollowsThePropertyHandle)
+	{
+		using UE::UAF::Editor::FBindableValueCustomization;
+
+		UUAFBindableRequiredTagsTestObject* Object = NewObject<UUAFBindableRequiredTagsTestObject>(GetTransientPackage(), NAME_None, RF_Transient);
+		Object->TaggedObjects.AddDefaulted();
+
+		// The same property node tree that the details panel builds
+		FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		const TSharedRef<IPropertyRowGenerator> RowGenerator = PropertyEditorModule.CreatePropertyRowGenerator(FPropertyRowGeneratorArgs());
+		RowGenerator->SetObjects({ Object });
+
+		const TArray<TSharedRef<IDetailTreeNode>>& Roots = RowGenerator->GetRootTreeNodes();
+		const TSharedPtr<IPropertyHandle> TaggedHandle = FindPropertyHandle(Roots, GET_MEMBER_NAME_CHECKED(UUAFBindableRequiredTagsTestObject, TaggedObject));
+		const TSharedPtr<IPropertyHandle> ArrayHandle = FindPropertyHandle(Roots, GET_MEMBER_NAME_CHECKED(UUAFBindableRequiredTagsTestObject, TaggedObjects));
+		const TSharedPtr<IPropertyHandle> UntaggedHandle = FindPropertyHandle(Roots, GET_MEMBER_NAME_CHECKED(UUAFBindableRequiredTagsTestObject, UntaggedObject));
+		ASSERT_THAT(IsNotNull(TaggedHandle.Get()));
+		ASSERT_THAT(IsNotNull(ArrayHandle.Get()));
+		ASSERT_THAT(IsNotNull(UntaggedHandle.Get()));
+
+		const TSharedPtr<IPropertyHandle> ElementHandle = ArrayHandle->GetChildHandle(0);
+		ASSERT_THAT(IsNotNull(ElementHandle.Get()));
+
+		const FAssetData WantedAsset = MakeAssetWithKind(TEXT("Wanted"));
+		const FAssetData OtherAsset = MakeAssetWithKind(TEXT("Other"));
+
+		// The filter returns true for an asset that the picker hides
+		const TFunction<bool(const FAssetData&)> TaggedFilter = FBindableValueCustomization::MakeRequiredAssetDataTagsFilter(*TaggedHandle);
+		ASSERT_THAT(IsTrue(static_cast<bool>(TaggedFilter)));
+		ASSERT_THAT(IsFalse(TaggedFilter(WantedAsset)));
+		ASSERT_THAT(IsTrue(TaggedFilter(OtherAsset)));
+
+		const TFunction<bool(const FAssetData&)> ElementFilter = FBindableValueCustomization::MakeRequiredAssetDataTagsFilter(*ElementHandle);
+		ASSERT_THAT(IsTrue(static_cast<bool>(ElementFilter)));
+		ASSERT_THAT(IsFalse(ElementFilter(WantedAsset)));
+		ASSERT_THAT(IsTrue(ElementFilter(OtherAsset)));
+
+		// Without the tag the picker keeps its own behavior
+		ASSERT_THAT(IsFalse(static_cast<bool>(FBindableValueCustomization::MakeRequiredAssetDataTagsFilter(*UntaggedHandle))));
 	}
 
 	// -------------------------------------------------------------------------
@@ -141,6 +212,37 @@ TEST_CLASS(FBindableValuePickerFilterTests, "Animation.UAF.Editor.BindableValueP
 	}
 
 protected:
+	// Asset data of an asset that is never loaded, with a UAFTestKind tag of the specified value
+	static FAssetData MakeAssetWithKind(const TCHAR* Kind)
+	{
+		FAssetDataTagMap Tags;
+		Tags.Add(TEXT("UAFTestKind"), Kind);
+
+		return FAssetData(FName(*FString::Printf(TEXT("/Temp/%s"), Kind)), FName(TEXT("/Temp")), FName(Kind), UObject::StaticClass()->GetClassPathName(), MoveTemp(Tags));
+	}
+
+	// Recursively finds the first property handle in the detail tree whose property name matches
+	static TSharedPtr<IPropertyHandle> FindPropertyHandle(const TArray<TSharedRef<IDetailTreeNode>>& Nodes, const FName Name)
+	{
+		for (const TSharedRef<IDetailTreeNode>& Node : Nodes)
+		{
+			const TSharedPtr<IPropertyHandle> Handle = Node->CreatePropertyHandle();
+			if (Handle.IsValid() && Handle->GetProperty() != nullptr && Handle->GetProperty()->GetFName() == Name)
+			{
+				return Handle;
+			}
+
+			TArray<TSharedRef<IDetailTreeNode>> Children;
+			Node->GetChildren(Children);
+			if (const TSharedPtr<IPropertyHandle> Found = FindPropertyHandle(Children, Name))
+			{
+				return Found;
+			}
+		}
+
+		return nullptr;
+	}
+
 	// Simulates a StateTree node chain property change event for a named member
 	// property and dispatches it through FUAFEnumCompareCondition::PostEditNodeChangeChainProperty.
 	void FirePropertyChangeChain(UE::UAF::StateTree::FUAFEnumCompareCondition* Condition, const TCHAR* MemberPropertyName)

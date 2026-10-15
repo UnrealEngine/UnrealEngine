@@ -60,6 +60,24 @@ public:
 	TArray<FBindableStruct> BadTagStructs;
 };
 
+// FBindableObject members with and without an asset registry tag filter for the object picker.
+UCLASS()
+class UUAFBindableRequiredTagsTestObject : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, Category = "Test", meta = (RequiredAssetDataTags = "UAFTestKind=Wanted"))
+	FBindableObject TaggedObject;
+
+	// An element reads the tag from the array property
+	UPROPERTY(EditAnywhere, Category = "Test", meta = (RequiredAssetDataTags = "UAFTestKind=Wanted"))
+	TArray<FBindableObject> TaggedObjects;
+
+	UPROPERTY(EditAnywhere, Category = "Test")
+	FBindableObject UntaggedObject;
+};
+
 // FBindableContainer members: the constant bag must surface as fixed-layout value rows.
 UCLASS()
 class UUAFBindableContainerTestObject : public UObject
