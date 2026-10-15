@@ -366,11 +366,6 @@ void UVerseAssetPtr::OnRep_GroupedVerseAssetProperty(const FGroupedRepNotifyInfo
 	ensureMsgf(false, TEXT("%s replicates %s a GroupedRepNotify, but no class overrides this functions."), *GetPathName(), Info.Property ? *Info.Property->GetName() : TEXT("<none>"));
 }
 
-void UVerseAssetPtr::OnRep_GroupedVerseAssetPropertyPreserveColorAlpha(const FGroupedRepNotifyInfo& Info)
-{
-	OnRep_GroupedVerseAssetProperty(Info);
-}
-
 void UVerseAssetPtr::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
@@ -894,16 +889,6 @@ void verse::material::SetFloatProperty(verse::string const& PropertyName, double
 
 void verse::material::SetColorProperty(verse::string const& PropertyName, verse::color const& NewColor)
 {
-	SetColorPropertyInternal(PropertyName, NewColor, false);
-}
-
-void verse::material::SetColorPropertyPreservingAlpha(verse::string const& PropertyName, verse::color const& NewColor)
-{
-	SetColorPropertyInternal(PropertyName, NewColor, true);
-}
-
-void verse::material::SetColorPropertyInternal(verse::string const& PropertyName, verse::color const& NewColor, bool bPreserveAlpha)
-{
 	if ((CVar_VerseMaterial_SetInternalMaterialParamsOnServer || FApp::CanEverRender()) && MID)
 	{
 		if (!MID->IsInitialized())
@@ -913,8 +898,7 @@ void verse::material::SetColorPropertyInternal(verse::string const& PropertyName
 
 		FName UEPropertyName(PropertyName);
 		FLinearColor LinearColor = verse::Colors::ToFLinearColor(NewColor);
-		verse::MaterialReflection::ConditionallySetColorAlphaFromMaterial(MID, bPreserveAlpha, UEPropertyName, LinearColor);
-		MID->SetVectorParameterValue(UEPropertyName, LinearColor);
+		MID->SetVectorParameterValue(UEPropertyName, LinearColor);		
 	}
 }
 

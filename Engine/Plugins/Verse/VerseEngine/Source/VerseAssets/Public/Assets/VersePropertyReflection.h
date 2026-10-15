@@ -146,7 +146,6 @@ namespace IPropertyReflection
 		uLang::CUTF8String						Value;
 		uLang::CUTF8String						SetterCall;				// Optional: explicit native setter; when set, getter/setter accessors are generated using it (instead of a type-matched conversion)
 		FOptionalSubstringReflection			FieldInfo;				// Optional: element field names/type/default for vector/color (element-field accessors)
-		uLang::CUTF8String						AccessorRepNotifySuffix;	// Optional: appended to the storage var's generated OnRep name, which runtime code can read back from FProperty::RepNotifyFunc
 		bool									bIsArray = false;
 		bool									bSetterTakesNotifyArg = false;
 		uLang::CUTF8String						Category;				// Category to use if bIsEditable
@@ -172,8 +171,7 @@ namespace IPropertyReflection
 			const uLang::CUTF8String& InGeneratedClassName, 
 			const Verse::AssetReflection::FRootModule* InRootModule,
 			Verse::FIndent InIndent,
-			bool bInHasParent,
-			uint32 InVerseUploadedAtFNVersion)
+			bool bInHasParent)
 			: AssetData(InAssetData), 
 			AssetAccessLevel(InAssetAccessLevel),
 			PropertyConversions(InPropertyConversions), 
@@ -181,8 +179,7 @@ namespace IPropertyReflection
 			GeneratedClassName(InGeneratedClassName), 
 			RootModule(InRootModule),
 			Indent(InIndent),
-			bHasParent(bInHasParent),
-			VerseUploadedAtFNVersion(InVerseUploadedAtFNVersion)
+			bHasParent(bInHasParent)
 		{}
 
 		const FAssetData* AssetData = nullptr;
@@ -193,7 +190,6 @@ namespace IPropertyReflection
 		const Verse::AssetReflection::FRootModule* RootModule;
 		Verse::FIndent Indent;
 		bool bHasParent;
-		uint32 VerseUploadedAtFNVersion;
 	};
 
 	struct FPropertyGeneratorOutput

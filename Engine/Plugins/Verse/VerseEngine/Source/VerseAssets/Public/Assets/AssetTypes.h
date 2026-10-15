@@ -132,13 +132,6 @@ public:
 	UE_API virtual void OnRep_GroupedVerseAssetProperty(const FGroupedRepNotifyInfo& Info);
 
 	/**
-	 * Same as OnRep_GroupedVerseAssetProperty. Material reflection names it instead for content uploaded at 44.00 or later, so the
-	 * property's RepNotifyFunc marks colors that keep the material's alpha (see verse::MaterialReflection::ShouldPreserveColorAlpha).
-	 */
-	UFUNCTION()
-	UE_API void OnRep_GroupedVerseAssetPropertyPreserveColorAlpha(const FGroupedRepNotifyInfo& Info);
-
-	/**
 	 * Consumers that resolve the asset once and keep that resolution (mesh_component snapshots its slot materials) register while they hold it.
 	 * The asset path is expected to be final by then: the lazy assignments (verse::material::ResolveAssetPathFromMaterialPath, PostLoad)
 	 * all run before the instance reaches a consumer, so a later change is reported rather than propagated.
@@ -341,8 +334,6 @@ public:
 
 	UE_API  void SetFloatProperty(verse::string const& PropertyName, double NewFloat);
 	UE_API  void SetColorProperty(verse::string const& PropertyName, color const& NewColor);
-	/** Keeps the parameter's current alpha; the setter of getter/setter reflected colors for content uploaded at 44.00 or later. */
-	UE_API  void SetColorPropertyPreservingAlpha(verse::string const& PropertyName, color const& NewColor);
 	UE_API  void SetTextureProperty(verse::string const& PropertyName, TNonNullPtr<verse::texture> NewTexture);
 
 	UE_API virtual void OnPropertyChangedFromVerse(verse::string const& PropertyName);
@@ -371,8 +362,6 @@ protected:
 
 private:
 	void ResolveAssetPathFromMaterialPath();
-
-	void SetColorPropertyInternal(verse::string const& PropertyName, color const& NewColor, bool bPreserveAlpha);
 
 	void OnPropertyChanged(const FProperty* Property);
 

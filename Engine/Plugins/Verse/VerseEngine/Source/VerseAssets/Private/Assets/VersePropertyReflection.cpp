@@ -323,8 +323,7 @@ namespace IPropertyReflection
 			GeneratedClassName, 
 			Input.RootModule, 
 			Input.Indent,
-			bUsesParent,
-			Input.VerseUploadedAtFNVersion);
+			bUsesParent);
 
 		FPropertyGeneratorOutput VerseProperties(Output.Manifest, Output.DigestNotes);
 		const bool bPropertiesGenerated = GetVersePropertiesFromObjectProperties(GeneratorInputs, VerseProperties) && Input.bDefsInClasses;
@@ -540,7 +539,7 @@ namespace IPropertyReflection
 								ClassStringBuilder.AppendFormat("%s@display_name(\"%s\")\n", *Input.Indent[1], *Entry.Name);
 								VerseProperties.bRequiresSimulationDependencies = true;
 							}
-							ClassStringBuilder.AppendFormat("%s@replicated(\"RepNotify=OnRep_%s%s\")\n", *Input.Indent[1], *InternalDecl, *Entry.AccessorRepNotifySuffix);
+							ClassStringBuilder.AppendFormat("%s@replicated(\"RepNotify=OnRep_%s\")\n", *Input.Indent[1], *InternalDecl);
 							ClassStringBuilder.AppendFormat("%svar %s<%s>:%s = %s\n",
 								*Input.Indent[1],
 								*InternalDecl,
@@ -654,7 +653,7 @@ namespace IPropertyReflection
 							}
 
 							//InternalOnRep
-							ClassStringBuilder.AppendFormat("%sOnRep_%s%s<%s>()<transacts>:void=\n", *Input.Indent[1], *InternalDecl, *Entry.AccessorRepNotifySuffix, *InternalAccess);
+							ClassStringBuilder.AppendFormat("%sOnRep_%s<%s>()<transacts>:void=\n", *Input.Indent[1], *InternalDecl, *InternalAccess);
 							AppendSetterCall(Input.Indent[2], InternalDecl, false, false);
 
 							//Update the SetGetDecl for the property write
