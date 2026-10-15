@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NessUObjectBindingsInternal.h"
+#include "NessUObjectDynamicIdsInternal.h"
 #include "NessPropertyBindingFactories.h"
 #include "NessRoundtripTest.h"
 #include "NessUObjectRuntime.h"
@@ -265,7 +266,7 @@ bool BindStructSchema(FBindId Id, const UStruct* Struct)
 
 	BindMembers(Id, Occupancy, SuperId, StructsToWalk);
 
-	GUE.DynamicIds.AddStruct(Struct, Id);
+	AddDynamicStruct(Struct, Id);
 
 	if (IsUnsupported(Struct))
 	{
@@ -320,7 +321,7 @@ void BindStruct(FBindId Id, const UStruct* Struct)
 void DropStruct(FBindId Id, const UStruct* Struct)
 {
 	// Todo: Drop Defaults, Drop non native inner ids
-	if (FOptionalBindId OpId = GUE.DynamicIds.DropStruct(Struct))
+	if (FOptionalBindId OpId = DropDynamicStruct(Struct))
 	{
 		FBindId DynamicId = OpId.Get();
 		if (DynamicId != Id)

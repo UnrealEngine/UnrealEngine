@@ -206,7 +206,7 @@ struct FGameplayEffectVersionBinding : ICustomBinding
 	const FMemberId MemberIds[1];
 	
 	FGameplayEffectVersionBinding(TPropertySpecifier<1>& Spec)
-	: GameplayEffectVersionId(GUE.DynamicIds.GetEnum(StaticEnum<EGameplayEffectVersion>()))
+	: GameplayEffectVersionId(GetEnumId<Ids, EGameplayEffectVersion>())
 	, MemberIds{Ids::IndexMember("CurrentVersion")}
 	{
 		Spec.Members[0] = Specify<EGameplayEffectVersion>(GameplayEffectVersionId);

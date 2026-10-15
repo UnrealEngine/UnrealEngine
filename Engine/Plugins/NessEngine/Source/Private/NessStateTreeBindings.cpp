@@ -16,7 +16,7 @@ struct FStateTreeInstanceDataBinding : ICustomBinding
 	const FMemberId MemberIds[1];
 
 	FStateTreeInstanceDataBinding(TPropertySpecifier<1>& Spec)
-	: StorageId(GUE.DynamicIds.GetStruct(FStateTreeInstanceStorage::StaticStruct()))
+	: StorageId(GetStructId<Ids, FStateTreeInstanceStorage>())
 	, MemberIds{Ids::IndexMember("Storage")}
 	{
 		Spec.Members[0] = StorageId;

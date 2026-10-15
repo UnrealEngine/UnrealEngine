@@ -6,6 +6,7 @@
 #include "NessBindUECore.h"
 #include "Concepts/UEnum.h"
 #include "Concepts/UScriptStruct.h"
+#include "Concepts/UObject.h"
 #include "Containers/StaticArray.h"
 
 #define UE_API NESSUOBJECT_API
@@ -257,9 +258,6 @@ struct FUEIds
 	static FStructId			IndexStruct(FScopeId Scope, FAnsiStringView Name)	{ return GUEIds.Indexer.IndexStruct({Scope, GUEIds.Indexer.MakeTypename(Name)}); }
 	static FEnumId				IndexEnum(FType Type)								{ return GUEIds.Indexer.IndexEnum(Type); }
 	static FStructId			IndexStruct(FType Type)								{ return GUEIds.Indexer.IndexStruct(Type); }
-	UE_API static FEnumId		IndexUEnum(const UEnum* Enum);
-	UE_API static FStructId		IndexUEnumAsByte(const UEnum* EnumAsStruct);
-	UE_API static FStructId		IndexUStruct(const UScriptStruct* Struct);
 	UE_API static FScopeId		IndexNested(const UClass* Class);
 	UE_API static FScopeId		IndexNested(const UScriptStruct* Struct);
 
@@ -271,20 +269,28 @@ struct FUEIds
 	static FIdIndexerBase&		GetIndexer()										{ return GUEIds.Indexer; }
 };
 
+namespace Private
+{
+	UE_API FEnumId		IndexUEnum(const UEnum* Enum);
+	UE_API FStructId	IndexUEnumAsByte(const UEnum* EnumAsStruct);
+	UE_API FStructId	IndexUStruct(const UScriptStruct* Struct);
+	UE_API FStructId	IndexUClass(const UClass* Class);
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Todo: Profile code bloat vs indexing perf for these caches
 
 template<CUEnum E>
 FEnumId	NameEnum(TUEId<E>)
 {
-	static FEnumId Cache = FUEIds::IndexUEnum(StaticEnum<E>());
+	static FEnumId Cache = Private::IndexUEnum(StaticEnum<E>());
 	return Cache;
 }
 
 template<Enumeration E>
 FStructId NameStruct(TUEId<TEnumAsByte<E>>)
 {	
-	static FStructId Cache = FUEIds::IndexUEnumAsByte(StaticEnum<E>());
+	static FStructId Cache = Private::IndexUEnumAsByte(StaticEnum<E>());
 	return Cache;
 }
 
@@ -293,7 +299,15 @@ requires (requires { T::StaticStruct(); }) // Note that NoExportTypes are explic
 FStructId NameStruct(TUEId<T>)
 {
 	static_assert(std::is_same_v<T, typename T::ThisClass>, "Non-USTRUCT inheriting from USTRUCT need unique name");
-	static FStructId Cache = FUEIds::IndexUStruct(T::StaticStruct());
+	static FStructId Cache = Private::IndexUStruct(T::StaticStruct());
+	return Cache;
+}
+
+template<CUObject T>
+requires (requires { T::StaticClass(); })
+FStructId NameStruct(TUEId<T>)
+{
+	static FStructId Cache = Private::IndexUClass(T::StaticClass());
 	return Cache;
 }
 

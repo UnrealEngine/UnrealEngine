@@ -96,7 +96,7 @@ struct FNiagaraTypeDefinitionHandleBinding : ICustomBinding
 	const FMemberId MemberIds[1];
 	
 	FNiagaraTypeDefinitionHandleBinding(TPropertySpecifier<1>& Spec)
-	: NiagaraTypeDefinitionId(GUE.DynamicIds.GetStruct(FNiagaraTypeDefinition::StaticStruct()))
+	: NiagaraTypeDefinitionId(GetStructId<Ids, FNiagaraTypeDefinition>())
 	, MemberIds{Ids::IndexMember("TypeDef")}
 	{
 		Spec.Members[0] = NiagaraTypeDefinitionId;

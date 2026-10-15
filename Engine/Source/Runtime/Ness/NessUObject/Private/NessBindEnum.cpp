@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NessUObjectBindingsInternal.h"
+#include "NessUObjectDynamicIdsInternal.h"
 #include "NessUObjectRuntime.h"
 #include "Algo/Find.h"
 
@@ -55,7 +56,7 @@ void DropEnum(FEnumId Id, const UEnum* Enum)
 	if (GUE.Enums.Find(Id))
 	{
 		GUE.Enums.Drop(Id);
-		FEnumId DropId = GUE.DynamicIds.DropEnum(Enum);
+		FEnumId DropId = DropDynamicEnum(Enum);
 		check(DropId == Id);
 	}
 }
@@ -101,7 +102,7 @@ bool DeclareEnum(FEnumId Id, const UEnum* Enum)
 
 	FType Type = IndexType(Enum);
 	GUE.Enums.Declare(Id, Type, Mode, Width, Enumerators, EEnumAliases::Strip);
-	GUE.DynamicIds.AddEnum(Enum, Id);
+	AddDynamicEnum(Enum, Id);
 	return true;
 }
 

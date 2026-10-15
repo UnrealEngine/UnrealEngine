@@ -3,6 +3,7 @@
 #include "NessUObjectRuntime.h"
 #include "NessPropertyBindingFactories.h"
 #include "NessUObjectBindingsInternal.h"
+#include "NessUObjectDynamicIdsInternal.h"
 #include "Logging/StructuredLog.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/Class.h"
@@ -172,6 +173,56 @@ const void* FDefaultStructs::Find(FBindId Id)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+// temporary non-intrusive mapping from UEnum->FEnumId and UStruct->FBindId,
+// these ids will be owned directly by UEnum and UStruct in a future integration
+// Private to this file, everyone else resolves ids through IDynamicIds on FBindContext
+struct FGlobalDynamicIds final : IDynamicIds
+{
+	void			AddEnum(const UEnum* Enum, FEnumId Id)			{ Enums.Add(Enum, Id); }
+	void			AddStruct(const UStruct* Struct, FBindId Id)
+	{
+		// Don't store the new id when adding a duplicated schema for a nested schema struct a in custom binding.
+		// Todo: Can be cleaned up when interleaving custom binding members with schema members.
+		if (!Structs.Contains(Struct))
+		{
+			Structs.Add(Struct, FDualStructId(Id));
+		}
+	}
+
+	FEnumId			GetEnum(const UEnum* Enum) const				{ return Enums.FindChecked(Enum); }
+	FDualStructId	GetStruct(const UStruct* Struct) const			{ return Structs.FindChecked(Struct); }
+	
+	FDualStructId	DropStruct(const UStruct* Struct)
+	{ 
+		FDualStructId Id({});
+		Structs.RemoveAndCopyValue(Struct, Id);
+		return Id;
+	}
+
+	FEnumId			DropEnum(const UEnum* Enum)
+	{
+		FEnumId Id({});
+		Enums.RemoveAndCopyValue(Enum, Id);
+		return Id;
+	}
+
+private:
+	virtual FDualStructId	GetStruct(const void* Struct) const override { return Structs.FindChecked(static_cast<const UStruct*>(Struct)); }
+	virtual FEnumId			GetEnum(const void* Enum) const override { return Enums.FindChecked(static_cast<const UEnum*>(Enum)); }
+
+	TMap<const UEnum*, FEnumId> Enums;
+	TMap<const UStruct*, FDualStructId> Structs;
+};
+
+static FGlobalDynamicIds GUEDynamicIds;
+
+void			AddDynamicEnum(const UEnum* Enum, FEnumId Id) { GUEDynamicIds.AddEnum(Enum, Id); }
+FEnumId			DropDynamicEnum(const UEnum* Enum) { return GUEDynamicIds.DropEnum(Enum); }
+void			AddDynamicStruct(const UStruct* Struct, FBindId Id) { GUEDynamicIds.AddStruct(Struct, Id); }
+FDualStructId	DropDynamicStruct(const UStruct* Struct) { return GUEDynamicIds.DropStruct(Struct); }
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
 FGlobals::FGlobals(const FGlobalIds& Ids)
 : Enums(Ids.Debug)
 , Schemas(Ids.Debug)
@@ -185,6 +236,11 @@ FGlobals::~FGlobals() = default;
 // Keep these definitions together so the global ids outlive the global runtime bindings
 FGlobalIds GUEIds;
 FGlobals GUE(GUEIds);
+
+FBindContext FDefaultRuntime::MakeBindContext(FCustomBindings& Customs)
+{
+	return FBindContext{GUE.Schemas, Customs, GUEDynamicIds};
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 

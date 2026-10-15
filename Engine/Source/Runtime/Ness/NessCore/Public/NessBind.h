@@ -594,12 +594,23 @@ struct IDefaultStructs
 	virtual const void* Find(FBindId Id) = 0;
 };
 
+// Looks up the ids of runtime typed structs and enums while custom bindings save, diff and load
+struct IDynamicIds
+{
+	virtual FDualStructId	GetStruct	(const void* Struct) const = 0;
+	virtual FEnumId			GetEnum		(const void* Enum) const = 0;
+};
+
+// Resolves nothing. Default for contexts that save, diff or load no runtime typed structs and enums
+UE_API extern const IDynamicIds& GNoDynamicIds;
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 struct FBindContext
 {
 	const FSchemaBindings&						Schemas;
 	const FCustomBindings&						Customs;
+	const IDynamicIds&							DynamicIds = GNoDynamicIds;
 
 	UE_API const FStructDeclaration&			GetDeclaration(FBindId Id) const;
 };

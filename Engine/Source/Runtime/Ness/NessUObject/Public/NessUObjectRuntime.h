@@ -44,43 +44,6 @@ private:
 	void								ReserveFlags(uint32 Idx);
 };
 
-// temporary non-intrusive mapping from UEnum->FEnumId and UStruct->FBindId,
-// these ids will be owned directly by UEnum and UStruct in a future integration
-struct FDynamicIds
-{
-	void			AddEnum(const UEnum* Enum, FEnumId Id)			{ Enums.Add(Enum, Id); }
-	void			AddStruct(const UStruct* Struct, FBindId Id)
-	{
-		// Don't store the new id when adding a duplicated schema for a nested schema struct a in custom binding.
-		// Todo: Can be cleaned up when interleaving custom binding members with schema members.
-		if (!Structs.Contains(Struct))
-		{
-			Structs.Add(Struct, FDualStructId(Id));
-		}
-	}
-
-	FEnumId			GetEnum(const UEnum* Enum) const				{ return Enums.FindChecked(Enum); }
-	FDualStructId	GetStruct(const UStruct* Struct) const			{ return Structs.FindChecked(Struct); }
-
-	FDualStructId	DropStruct(const UStruct* Struct)
-	{ 
-		FDualStructId Id({});
-		Structs.RemoveAndCopyValue(Struct, Id);
-		return Id;
-	}
-
-	FEnumId			DropEnum(const UEnum* Enum)
-	{
-		FEnumId Id({});
-		Enums.RemoveAndCopyValue(Enum, Id);
-		return Id;
-	}
-
-private:
-	TMap<const UEnum*, FEnumId> Enums;
-	TMap<const UStruct*, FDualStructId> Structs;
-};
-
 struct FUnsupportedStructIds
 {
 	void			Add(FBindId Id)					{ Ids.Add(Id); }
@@ -124,7 +87,6 @@ struct FGlobals
 	FMetadataBindings 			Metadatas;
 	FCustomBindingsBottom		Customs;
 	FDefaultStructs				Defaults;
-	FDynamicIds					DynamicIds;
 	FUnsupportedStructIds		UnsupportedStructs;
 	//Upgrade::FHistory			Upgrades;
 
@@ -141,6 +103,8 @@ struct FDefaultRuntime
 	static FSchemaBindings&		GetSchemas()		{ return GUE.Schemas; }
 	static FCustomBindings&		GetCustoms()		{ return GUE.Customs; }
 	static IDefaultStructs*		GetDefaults()		{ return nullptr; }
+	static FBindContext			MakeBindContext()	{ return MakeBindContext(GetCustoms()); }
+	UE_API static FBindContext	MakeBindContext(FCustomBindings& Customs);
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -161,7 +125,7 @@ template<class T, class Runtime, typename CustomBinding>
 struct TScopedUStructBinding : TScopedStructBinding<T, Runtime, CustomBinding>
 {
 	TScopedUStructBinding()
-	: TScopedStructBinding<T, Runtime, CustomBinding>(GUE.DynamicIds.GetStruct(T::StaticStruct()))
+	: TScopedStructBinding<T, Runtime, CustomBinding>(GetStructId<typename Runtime::Ids, T>())
 	{}
 };
 
@@ -170,7 +134,7 @@ template<class T, class Runtime, typename CustomBinding>
 struct TScopedUClassBinding : TScopedStructBinding<T, Runtime, CustomBinding>
 {
 	TScopedUClassBinding()
-	: TScopedStructBinding<T, Runtime, CustomBinding>(GUE.DynamicIds.GetStruct(T::StaticClass()))
+	: TScopedStructBinding<T, Runtime, CustomBinding>(GetStructId<typename Runtime::Ids, T>())
 	{}
 };
 

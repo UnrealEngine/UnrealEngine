@@ -155,7 +155,7 @@ struct UEdGraphPinBinding : ICustomBinding
 
 UEdGraphPinBinding::UEdGraphPinBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
 : SchemaId(IndexSchemaEdGraphPin())
-, PinReferenceId(GUE.DynamicIds.GetStruct(FEdGraphPinReference::StaticStruct()))
+, PinReferenceId(GetStructId<Ids, FEdGraphPinReference>())
 {
 	Spec.Members[M::Schema] = FDeclId(SchemaId);
 	Spec.Members[M::ParentPin] = FDeclId(PinReferenceId);
@@ -302,8 +302,8 @@ struct UK2Node_EditablePinBaseBinding : ICustomBinding
 };
 
 UK2Node_EditablePinBaseBinding::UK2Node_EditablePinBaseBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
-: EdGraphNodeId(GUE.DynamicIds.GetStruct(UEdGraphNode::StaticClass()))
-, UserPinInfoId(GUE.DynamicIds.GetStruct(FUserPinInfo::StaticStruct()))
+: EdGraphNodeId(GetStructId<Ids, UEdGraphNode>())
+, UserPinInfoId(GetStructId<Ids, FUserPinInfo>())
 {
 	Spec.Super = FDeclId(EdGraphNodeId);
 	Spec.Members[M::bIsEditable] = Specify<bool>();

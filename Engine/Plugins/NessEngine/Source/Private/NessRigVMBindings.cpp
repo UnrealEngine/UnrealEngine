@@ -50,10 +50,11 @@ void CustomBindRigVMTypes(EBindMode Mode)
 {
 	using namespace RigVM;
 
-	// Todo: Ownership / memory leak
-	const FBindId Id = GUE.DynamicIds.GetStruct(FRigVMPropertyBag::StaticStruct());
+	// todo: can't use TScopedStructBinding yet, it requires at least one member
+	// todo: ownership / memory leak
+	const FBindId Id = GetStructId<FDefaultRuntime::Ids, FRigVMPropertyBag>();
 	FRigVMPropertyBagBinding* Leak = new FRigVMPropertyBagBinding();
-	GUE.Customs.BindStruct(Id, *Leak, Leak->Declare(Id), {});
+	FDefaultRuntime::GetCustoms().BindStruct(Id, *Leak, Leak->Declare(Id), {});
 }
 
 } // namespace UE::Ness

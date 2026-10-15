@@ -151,8 +151,8 @@ FBatchSaver::~FBatchSaver() = default;
 
 FBatchSaver::FBatchSaver(FCustomBindings& InCustoms, int32 NumReserve)
 : InstancedStructTypeHandleBinding(InCustoms)
-, FlatCtx{{GUE.Schemas, InCustoms}, Scratch, nullptr}
-, DeltaCtx{{GUE.Schemas, InCustoms}, Scratch, &GUE.Defaults}
+, FlatCtx{FDefaultRuntime::MakeBindContext(InCustoms), Scratch, nullptr}
+, DeltaCtx{FDefaultRuntime::MakeBindContext(InCustoms), Scratch, &GUE.Defaults}
 {
 	SavedObjects.Reserve(NumReserve);
 	ObjectMap.Reserve(NumReserve);

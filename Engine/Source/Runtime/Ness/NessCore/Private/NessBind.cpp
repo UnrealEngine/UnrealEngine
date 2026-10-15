@@ -689,6 +689,26 @@ FDeclId FSchemaBindings::Lower(FBindId Id) const
 
 //////////////////////////////////////////////////////////////////////////
 
+namespace
+{
+struct FNoDynamicIds final : IDynamicIds
+{
+	virtual FDualStructId GetStruct(const void*) const override
+	{
+		checkf(false, TEXT("Runtime typed struct needs a bind context with IDynamicIds"));
+		return FDualStructId({});
+	}
+	virtual FEnumId GetEnum(const void*) const override
+	{
+		checkf(false, TEXT("Runtime typed enum needs a bind context with IDynamicIds"));
+		return FEnumId({});
+	}
+};
+}
+
+static const FNoDynamicIds NoDynamicIds;
+const IDynamicIds& GNoDynamicIds = NoDynamicIds;
+
 const FStructDeclaration& FBindContext::GetDeclaration(FBindId Id) const
 {
 	FCustomBindingHandle Handle = Customs.Find(Id);

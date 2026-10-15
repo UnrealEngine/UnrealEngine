@@ -93,7 +93,7 @@ struct FAttributeCurveBinding : ICustomBinding
 	const FMemberId MemberIds[3];
 	
 	FAttributeCurveBinding(TPropertySpecifier<3>& Spec)
-	: AttributeKeyId(GUE.DynamicIds.GetStruct(FAttributeKey::StaticStruct()))
+	: AttributeKeyId(GetStructId<Ids, FAttributeKey>())
 	, MemberIds{Ids::IndexMember("Keys"), Ids::IndexMember("ScriptStructPath"), Ids::IndexMember("DynamicKeys")}
 	{
 		Spec.Members[0] = DefaultRangeOf(AttributeKeyId);
@@ -129,7 +129,7 @@ struct FAttributeCurveBinding : ICustomBinding
 
 		Dst.AddRange(MemberIds[0], SaveKeysStatic(AttributeKeyId, Src.*_Keys, Ctx));
 		Dst.AddStruct(MemberIds[1], GUEIds.Structs.SoftObjectPath, SaveStruct(&(Src.*_ScriptStructPath), GUEIds.Structs.SoftObjectPath, Ctx));
-		FBindId DynamicKeyId = GUE.DynamicIds.GetStruct(Src.*_ScriptStruct);
+		FBindId DynamicKeyId = Ctx.DynamicIds.GetStruct(Src.*_ScriptStruct);
 		Dst.AddRange(MemberIds[2], SaveKeysDynamic(DynamicKeyId, Src.*_Keys, Ctx));
 	}
 
@@ -199,7 +199,7 @@ struct FAttributeCurveBinding : ICustomBinding
 			return false;
 		}
 
-		const FBindId DynamicKeyId = GUE.DynamicIds.GetStruct(A.*_ScriptStruct);
+		const FBindId DynamicKeyId = Ctx.DynamicIds.GetStruct(A.*_ScriptStruct);
 		for (int32 I = 0, Num = KeysA.Num(); I < Num; ++I)
 		{
 			// compare the reflected properties

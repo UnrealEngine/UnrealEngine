@@ -17,12 +17,6 @@ struct FSaveContext : FBindContext
 	IDefaultStructs*			Defaults = nullptr;
 };
 
-template<typename Runtime>
-FSaveContext MakeSaveContext(FScratchAllocator& Scratch)
-{
-	return { Runtime::GetTypes(), Runtime::GetSchemas(), Runtime::GetCustoms(), Scratch, Runtime::GetDefaults() };
-}
-
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 // FBaseline helper

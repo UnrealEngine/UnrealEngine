@@ -1328,7 +1328,7 @@ void FUserDefinedStructDefaultInstanceBinding::Save(FMemberBuilder& Dst, const U
 
 	const uint8* DefaultInstance = Src.GetDefaultInstance();
 	check(DefaultInstance);
-	const FBindId StructId = GUE.DynamicIds.GetStruct(&Src);
+	const FBindId StructId = Ctx.DynamicIds.GetStruct(&Src);
 	Dst.AddStruct(MemberIds[M::DefaultStructInstance], StructId, SaveStruct(DefaultInstance, StructId, Ctx));
 }
 

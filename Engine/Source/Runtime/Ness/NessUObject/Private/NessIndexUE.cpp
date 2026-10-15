@@ -236,21 +236,6 @@ static FScopeId IndexNestedScope(const UField* Field)
 	return GUEIds.Indexer.NestScope(Type.Scope, Type.Name.AsConcrete().Id);
 }
 
-FEnumId FUEIds::IndexUEnum(const UEnum* Enum)
-{
-	return FUEIds::IndexEnum(IndexType(Enum));
-}
-
-FStructId FUEIds::IndexUEnumAsByte(const UEnum* Enum)
-{
-	return FUEIds::IndexStruct(IndexType(Enum));
-}
-
-FStructId FUEIds::IndexUStruct(const UScriptStruct* Struct)
-{
-	return FUEIds::IndexStruct(IndexType(Struct));
-}
-
 FScopeId FUEIds::IndexNested(const UClass* Class)
 {
 	return IndexNestedScope(Class);
@@ -260,5 +245,29 @@ FScopeId FUEIds::IndexNested(const UScriptStruct* Struct)
 {
 	return IndexNestedScope(Struct);
 }
+
+namespace Private
+{
+	FEnumId IndexUEnum(const UEnum* Enum)
+	{
+		return FUEIds::IndexEnum(IndexType(Enum));
+	}
+
+	FStructId IndexUEnumAsByte(const UEnum* Enum)
+	{
+		return FUEIds::IndexStruct(IndexType(Enum));
+	}
+
+	FStructId IndexUStruct(const UScriptStruct* Struct)
+	{
+		return FUEIds::IndexStruct(IndexType(Struct));
+	}
+
+	FStructId IndexUClass(const UClass* Class)
+	{
+		return FUEIds::IndexStruct(IndexType(Class));
+	}
+
+} // namespace Private
 
 } // namespace UE::Ness

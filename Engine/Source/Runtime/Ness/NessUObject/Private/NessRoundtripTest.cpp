@@ -1461,7 +1461,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 	{
 		// Diff original vs TPS
 		UE_LOGFMT(LogNessUObject, Display, "Diffing UObjects roundtripped via TPS...");
-		FDiffContext DiffCtx = { {GUE.Schemas, Customs.Overlay }, GatherMode };
+		FDiffContext DiffCtx = { FDefaultRuntime::MakeBindContext(Customs.Overlay), GatherMode };
 		TUtf8StringBuilder<256> TpsDiffs;
 		TArray<int32> TpsDiffIdxs;
 		for (FInstance& Instance : Instances)
@@ -1534,7 +1534,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 
 		// Diff original vs UE::Ness
 		UE_LOGFMT(LogNessUObject, Display, "Diffing UObjects roundtripped via Ness...");
-		FDiffContext DiffCtx = { {GUE.Schemas, Customs.Overlay }, GatherMode };
+		FDiffContext DiffCtx = { FDefaultRuntime::MakeBindContext(Customs.Overlay), GatherMode };
 		TUtf8StringBuilder<256> NessDiffPaths;
 
 		for (FInstance& Instance : Instances)
@@ -1607,7 +1607,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 
 		// Diff original vs UPS
 		UE_LOGFMT(LogNessUObject, Display, "Diffing UObjects roundtripped via UPS...");
-		FDiffContext DiffCtx = { {GUE.Schemas, Customs.Overlay }, GatherMode };
+		FDiffContext DiffCtx = { FDefaultRuntime::MakeBindContext(Customs.Overlay), GatherMode };
 		TUtf8StringBuilder<256> UpsDiffs;
 		TArray<int32> UpsDiffIdxs;
 		for (FInstance& Instance : Instances)

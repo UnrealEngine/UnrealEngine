@@ -27,7 +27,7 @@ void FInstancedStructBinding::Save(FMemberBuilder& Dst, const FInstancedStruct& 
 		return;
 	}
 
-	const FBindId BindId = GUE.DynamicIds.GetStruct(StructRef);
+	const FBindId BindId = Ctx.DynamicIds.GetStruct(StructRef);
 
 	// todo: revisit for now mimic FInstancedStruct::Serialize as we need harvesting to match
 	const void* Baseline = Default && Default->GetScriptStruct() == StructRef
@@ -70,7 +70,7 @@ bool FInstancedStructBinding::Diff(const FInstancedStruct& A, const FInstancedSt
 		return false;
 	}
 
-	const FBindId BindId = GUE.DynamicIds.GetStruct(A.GetScriptStruct());
+	const FBindId BindId = Ctx.DynamicIds.GetStruct(A.GetScriptStruct());
 	return DiffStructs(A.GetMemory(), B.GetMemory(), BindId, Ctx);
 }
 
@@ -89,7 +89,7 @@ void FInstancedStructContainerItemBinding::Save(FMemberBuilder& Dst, const FInst
 		return;
 	}
 
-	const FBindId BindId = GUE.DynamicIds.GetStruct(Src.ScriptStruct);
+	const FBindId BindId = Ctx.DynamicIds.GetStruct(Src.ScriptStruct);
 
 	// todo: revisit for now mimic FInstancedStructContainer::Serialize as we need harvesting to match
 	const void* Baseline = Ctx.Defaults ? Ctx.Defaults->Find(BindId) : nullptr;
@@ -120,7 +120,7 @@ bool FInstancedStructContainerItemBinding::Diff(const FInstancedStructContainerI
 		return false;
 	}
 
-	return DiffStructs(A.Memory, B.Memory, GUE.DynamicIds.GetStruct(A.ScriptStruct), Ctx);
+	return DiffStructs(A.Memory, B.Memory, Ctx.DynamicIds.GetStruct(A.ScriptStruct), Ctx);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
