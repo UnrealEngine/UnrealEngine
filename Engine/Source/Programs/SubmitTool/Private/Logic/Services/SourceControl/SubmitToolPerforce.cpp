@@ -6,25 +6,37 @@
 #include "Configuration/Configuration.h"
 #include "Logging/SubmitToolLog.h"
 #include "Logic/CredentialsService.h"
+#include "Algo/Count.h"
 #include "Async/Async.h"
+#include "Async/Fundamental/Oversubscription.h"
 
 #include "CommandLine/CmdLineParameters.h"
 #include "Misc/Base64.h"
+#include "Misc/DateTime.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "Misc/Timespan.h"
 #include "HAL/FileManager.h"
 
 constexpr size_t MaxRecentUsers = 12;
 constexpr size_t RecentUsersDatVersion = 1;
 constexpr size_t MaxRecentGroups = 12;
 constexpr size_t RecentGroupsDatVersion = 1;
-constexpr size_t MaxConnections = 7;
-constexpr size_t MaxConnectionsAttempts = 50; // 50*0.2f => ~10s
-constexpr float ConnectionAttemptWaitTime = 0.2f;
+constexpr int32 MaxGeneralConnections = 2;
+constexpr double IdleConnectionTimeoutSeconds = 180.0;
+constexpr float IdleConnectionCheckIntervalSeconds = 10.f;
+constexpr double ConnectFailureBackoffSeconds = 2.5;
+constexpr double HangingConnectSeconds = 5.0;
+constexpr double GameThreadConnectionDeadlineSeconds = 10.0;
+constexpr double WorkerConnectionDeadlineSeconds = 30.0;
+constexpr double FirstConnectionPollSeconds = 0.2;
+constexpr double MaxConnectionPollSeconds = 2.0;
+constexpr double ConnectionPollGrowthFactor = 1.5;
 
 
 FClientApiWrapper::~FClientApiWrapper()
 {
-	// Matches GetAvailableConnection's test so both agree on what counts as dropped.
+	// Matches ExtractConnectionsToClose's test so both agree on what counts as dropped.
 	const bool bWasDropped = Connection->Dropped() == 1;
 
 	Error P4Error;
@@ -38,22 +50,45 @@ FClientApiWrapper::~FClientApiWrapper()
 	{
 		StrBuf ErrorMsg;
 		P4Error.Fmt(&ErrorMsg);
-		UE_LOGF(LogSubmitToolP4, Error, "P4ERROR: Invalid connection to server.");
-		UE_LOGF(LogSubmitToolP4, Error, "%s", ErrorMsg.Text());
+		if(bWantsCancel)
+		{
+			// Closing sets the break so Final does not wait on the server; the resulting "interrupted" error is expected.
+			UE_LOGF(LogSubmitToolP4Debug, Verbose, "Closed p4 connection: %s", ErrorMsg.Text());
+		}
+		else
+		{
+			UE_LOGF(LogSubmitToolP4, Error, "P4ERROR: Invalid connection to server.");
+			UE_LOGF(LogSubmitToolP4, Error, "%s", ErrorMsg.Text());
+		}
 	}
 }
 
-FP4Connection::FP4Connection(TSharedRef<FClientApiWrapper, ESPMode::ThreadSafe> InConnection)
+void FClientApiWrapper::MarkReleased()
+{
+	LastReleasedUptime = FPlatformTime::Seconds();
+	LastReleasedUtcTicks = FDateTime::UtcNow().GetTicks();
+}
+
+bool FClientApiWrapper::HasBeenIdleFor(double InSeconds) const
+{
+	const double UptimeIdleSeconds = FPlatformTime::Seconds() - LastReleasedUptime;
+	const double WallClockIdleSeconds = FTimespan(FDateTime::UtcNow().GetTicks() - LastReleasedUtcTicks).GetTotalSeconds();
+	return UptimeIdleSeconds > InSeconds || WallClockIdleSeconds > InSeconds;
+}
+
+FP4Connection::FP4Connection(TSharedRef<FClientApiWrapper, ESPMode::ThreadSafe> InConnection, bool bInCanCancel)
 	: Connection(MoveTemp(InConnection))
 {
+	// Reset at lease rather than release because leasing holds FConnectionPool::Mutex, as does CancelCurrentRequests.
+	Connection->bWantsCancel = false;
+	Connection->bCancelBrokeCommand = false;
+	Connection->bCanCancel = bInCanCancel;
 	Connection->bIsReady = false;
 }
 
 FP4Connection::~FP4Connection()
 {
-	// The cancel applied to the command that just finished; leaving it set retires the connection for the session.
-	Connection->bWantsCancel = false;
-	Connection->bCanCancel = true;
+	Connection->MarkReleased();
 	Connection->bIsReady = true;
 }
 
@@ -69,50 +104,307 @@ FConnectionPool::~FConnectionPool()
 	P4Connections.Reset();
 }
 
-TUniquePtr<FP4Connection> FConnectionPool::GetAvailableConnection(bool bCanCancel)
+TUniquePtr<FP4Connection> FConnectionPool::AcquireConnection(bool bCanCancel, const TCHAR* InCommandName, bool bGameThreadIsWaiting)
+{
+	const bool bForGameThread = IsInGameThread();
+	const double DeadlineSeconds = bForGameThread || bGameThreadIsWaiting ? GameThreadConnectionDeadlineSeconds : WorkerConnectionDeadlineSeconds;
+	const double StartTime = FPlatformTime::Seconds();
+	const uint32 CancelRequestCountAtStart = CancelRequestCount;
+	const uint32 ConnectSuccessCountAtStart = ConnectSuccessCount;
+	const uint32 ConnectFailureCountAtStart = ConnectFailureCount;
+	double PollSeconds = FirstConnectionPollSeconds;
+
+	if (bCanCancel)
+	{
+		++CancellableWaiters;
+	}
+	ON_SCOPE_EXIT
+	{
+		if (bCanCancel)
+		{
+			--CancellableWaiters;
+		}
+	};
+
+	TUniquePtr<FP4Connection> Connection = TryAcquireConnection(bCanCancel, bForGameThread);
+	while (!Connection.IsValid())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(WaitForConnection);
+		const double ElapsedSeconds = FPlatformTime::Seconds() - StartTime;
+		if (bCanCancel && CancelRequestCount != CancelRequestCountAtStart)
+		{
+			UE_LOGF(LogSubmitToolP4, Log, "p4 %ls cancelled after waiting %.1fs for a connection.", InCommandName, ElapsedSeconds);
+			return nullptr;
+		}
+
+		if (ShouldFailFast(bForGameThread))
+		{
+			UE_LOGF(LogSubmitToolP4, Error, "p4 %ls was not run: the p4 server is unreachable.", InCommandName);
+			return nullptr;
+		}
+
+		if (ElapsedSeconds >= DeadlineSeconds)
+		{
+			MarkServerUnreachableIfConnectsFailed(bForGameThread, ConnectSuccessCountAtStart, ConnectFailureCountAtStart);
+			UE_LOGF(LogSubmitToolP4, Error, "p4 %ls was not run: no p4 connection became available after %.1fs.", InCommandName, ElapsedSeconds);
+			return nullptr;
+		}
+
+		const double WaitSeconds = FMath::Min(PollSeconds, DeadlineSeconds - ElapsedSeconds);
+		if (bForGameThread && bDedicatedCreatePending)
+		{
+			// Wakes as soon as the create finishes instead of at the next poll.
+			DedicatedCreateFinished->Wait(static_cast<uint32>(WaitSeconds * 1000.0));
+		}
+		else
+		{
+			// Sleeping waiters can occupy every worker; this frees one for the dedicated create the game thread is waiting for.
+			LowLevelTasks::FOversubscriptionScope Oversubscription(bDedicatedCreatePending);
+			FPlatformProcess::Sleep(static_cast<float>(WaitSeconds));
+		}
+
+		PollSeconds = FMath::Min(PollSeconds * ConnectionPollGrowthFactor, MaxConnectionPollSeconds);
+		Connection = TryAcquireConnection(bCanCancel, bForGameThread);
+	}
+
+	// A cancel during the last wait or during an unlocked create would otherwise be missed, as it never reaches this lease.
+	if (bCanCancel && CancelRequestCount != CancelRequestCountAtStart)
+	{
+		UE_LOGF(LogSubmitToolP4, Log, "p4 %ls cancelled while waiting for a connection.", InCommandName);
+		return nullptr;
+	}
+
+	return Connection;
+}
+
+TUniquePtr<FP4Connection> FConnectionPool::TryAcquireConnection(bool bCanCancel, bool bForGameThread)
+{
+	// Declared before the lock so the connections are closed after it is released.
+	TArray<TSharedPtr<FClientApiWrapper, ESPMode::ThreadSafe>> ConnectionsToClose;
+	FScopeLock Lock(&Mutex);
+
+	ExtractConnectionsToClose(EConnectionCloseFilter::ExpiredOrDropped, ConnectionsToClose);
+
+	if (bForGameThread)
+	{
+		if (TSharedPtr<FClientApiWrapper, ESPMode::ThreadSafe>* Dedicated = P4Connections.FindByPredicate([](const TSharedPtr<FClientApiWrapper, ESPMode::ThreadSafe>& InConnection) { return InConnection->bIsDedicated && InConnection->bIsReady; }))
+		{
+			return MakeUnique<FP4Connection>(Dedicated->ToSharedRef(), bCanCancel);
+		}
+	}
+
+	if (TSharedPtr<FClientApiWrapper, ESPMode::ThreadSafe>* General = P4Connections.FindByPredicate([](const TSharedPtr<FClientApiWrapper, ESPMode::ThreadSafe>& InConnection) { return !InConnection->bIsDedicated && InConnection->bIsReady; }))
+	{
+		return MakeUnique<FP4Connection>(General->ToSharedRef(), bCanCancel);
+	}
+
+	if (FPlatformTime::Seconds() < NextConnectAttemptTime)
+	{
+		return nullptr;
+	}
+
+	if (bForGameThread)
+	{
+		// Init can block for the OS connect timeout, so the game thread never connects itself.
+		const bool bHasDedicated = P4Connections.ContainsByPredicate([](const TSharedPtr<FClientApiWrapper, ESPMode::ThreadSafe>& InConnection) { return InConnection->bIsDedicated; });
+		if (!bHasDedicated && !bDedicatedCreatePending)
+		{
+			StartBackgroundConnectionCreate(true);
+		}
+		return nullptr;
+	}
+
+	const int32 NumGeneralConnections = static_cast<int32>(Algo::CountIf(P4Connections, [](const TSharedPtr<FClientApiWrapper, ESPMode::ThreadSafe>& InConnection) { return !InConnection->bIsDedicated; }));
+	if (NumGeneralConnections + PendingGeneralCreates >= MaxGeneralConnections)
+	{
+		return nullptr;
+	}
+
+	if (bServerUnreachable)
+	{
+		// The caller fails fast in this state, so it must not block in Init; the next command can use the result.
+		StartBackgroundConnectionCreate(false);
+		return nullptr;
+	}
+
+	UE_LOGF(LogSubmitToolP4Debug, Log, "Creating new p4 connection %d/%d.", NumGeneralConnections + PendingGeneralCreates + 1, MaxGeneralConnections);
+	++PendingGeneralCreates;
+	TSharedPtr<FClientApiWrapper, ESPMode::ThreadSafe> NewConnection;
+	{
+		FScopeUnlock Unlock(&Mutex);
+		LowLevelTasks::FOversubscriptionScope Oversubscription;
+		NewConnection = CreateConnection();
+	}
+	--PendingGeneralCreates;
+
+	if (!NewConnection.IsValid())
+	{
+		OnConnectionCreateFailed();
+		return nullptr;
+	}
+
+	OnConnectionCreateSucceeded();
+	P4Connections.Add(NewConnection);
+	return MakeUnique<FP4Connection>(NewConnection.ToSharedRef(), bCanCancel);
+}
+
+void FConnectionPool::StartBackgroundConnectionCreate(bool bDedicated)
+{
+	if (bDedicated)
+	{
+		DedicatedCreateFinished->Reset();
+		bDedicatedCreatePending = true;
+	}
+	else
+	{
+		++PendingGeneralCreates;
+	}
+
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [Self = AsShared(), bDedicated]
+	{
+		TSharedPtr<FClientApiWrapper, ESPMode::ThreadSafe> NewConnection = Self->CreateConnection();
+
+		FScopeLock Lock(&Self->Mutex);
+		if (bDedicated)
+		{
+			Self->bDedicatedCreatePending = false;
+		}
+		else
+		{
+			--Self->PendingGeneralCreates;
+		}
+
+		ON_SCOPE_EXIT
+		{
+			if (bDedicated)
+			{
+				Self->DedicatedCreateFinished->Trigger();
+			}
+		};
+
+		if (!NewConnection.IsValid())
+		{
+			Self->OnConnectionCreateFailed();
+			return;
+		}
+
+		UE_LOGF(LogSubmitToolP4Debug, Log, "Created %ls p4 connection in the background.", bDedicated ? TEXT("dedicated game thread") : TEXT("general"));
+		Self->OnConnectionCreateSucceeded();
+		NewConnection->bIsDedicated = bDedicated;
+		NewConnection->MarkReleased();
+		Self->P4Connections.Add(MoveTemp(NewConnection));
+	}, LowLevelTasks::ETaskPriority::High, UE::Tasks::EExtendedTaskPriority::None, UE::Tasks::ETaskFlags::DoNotRunInsideBusyWait);
+}
+
+void FConnectionPool::OnConnectionCreateFailed()
+{
+	++ConnectFailureCount;
+	NextConnectAttemptTime = FMath::Max(NextConnectAttemptTime, FPlatformTime::Seconds() + ConnectFailureBackoffSeconds);
+}
+
+void FConnectionPool::OnConnectionCreateSucceeded()
+{
+	++ConnectSuccessCount;
+	MarkServerReachable();
+}
+
+void FConnectionPool::MarkServerReachable()
+{
+	if (!bServerUnreachable)
+	{
+		return;
+	}
+
+	FScopeLock Lock(&Mutex);
+	if (bServerUnreachable)
+	{
+		bServerUnreachable = false;
+		UE_LOGF(LogSubmitToolP4, Display, "The p4 server is reachable again; p4 commands will run normally.");
+	}
+}
+
+bool FConnectionPool::HasLeasedConnectionFor(bool bForGameThread) const
+{
+	return P4Connections.ContainsByPredicate([bForGameThread](const TSharedPtr<FClientApiWrapper, ESPMode::ThreadSafe>& InConnection)
+	{
+		return InConnection->bIsDedicated == bForGameThread && !InConnection->bIsReady;
+	});
+}
+
+bool FConnectionPool::ShouldFailFast(bool bForGameThread) const
+{
+	if (!bServerUnreachable)
+	{
+		return false;
+	}
+
+	// A caller with one of its connections in use is waiting on a busy pool, not on the unreachable server.
+	FScopeLock Lock(&Mutex);
+	return !HasLeasedConnectionFor(bForGameThread);
+}
+
+void FConnectionPool::MarkServerUnreachableIfConnectsFailed(bool bForGameThread, uint32 InConnectSuccessCountAtStart, uint32 InConnectFailureCountAtStart)
 {
 	FScopeLock Lock(&Mutex);
 
-	int32 ClosingConnections = 0;
-	int32 I = 0;
-	for (TArray<TSharedPtr<FClientApiWrapper, ESPMode::ThreadSafe>>::TIterator It = P4Connections.CreateIterator(); It; ++It, ++I)
+	if (HasLeasedConnectionFor(bForGameThread))
 	{
-		FClientApiWrapper* ConWrapper = It->Get();
-		if (ConWrapper->Connection->Dropped() == 1)
+		return;
+	}
+
+	// A queued connect is not evidence; a failed connect or one stuck in Init is.
+	const bool bNoConnectSucceeded = ConnectSuccessCount == InConnectSuccessCountAtStart;
+	const double Now = FPlatformTime::Seconds();
+	const bool bConnectHanging = InProgressConnectStartTimes.ContainsByPredicate([Now](double InStartTime) { return Now - InStartTime > HangingConnectSeconds; });
+	const bool bConnectFailedOrHanging = ConnectFailureCount != InConnectFailureCountAtStart || bConnectHanging;
+	if (bNoConnectSucceeded && bConnectFailedOrHanging && !bServerUnreachable)
+	{
+		bServerUnreachable = true;
+		UE_LOGF(LogSubmitToolP4, Error, "The p4 server is unreachable; p4 commands will fail immediately until a connection succeeds.");
+	}
+}
+
+void FConnectionPool::ExtractConnectionsToClose(EConnectionCloseFilter InFilter, TArray<TSharedPtr<FClientApiWrapper, ESPMode::ThreadSafe>>& OutConnectionsToClose)
+{
+	for (TArray<TSharedPtr<FClientApiWrapper, ESPMode::ThreadSafe>>::TIterator It = P4Connections.CreateIterator(); It; ++It)
+	{
+		FClientApiWrapper& ConWrapper = **It;
+		if (!ConWrapper.bIsReady)
 		{
-			UE_LOGF(LogSubmitToolP4Debug, Log, "Connection #%d dropped.", I);
+			continue;
+		}
+
+		if (InFilter == EConnectionCloseFilter::AllIdle || ConWrapper.Connection->Dropped() == 1 || ConWrapper.HasBeenIdleFor(IdleConnectionTimeoutSeconds))
+		{
+			ConWrapper.bWantsCancel = true;
+			OutConnectionsToClose.Add(MoveTemp(*It));
 			It.RemoveCurrent();
 		}
-		else if (ConWrapper->bWantsCancel)
-		{
-			UE_LOGF(LogSubmitToolP4Debug, Log, "Connection #%d is cancelling.", I);
-			ClosingConnections++;
-		}
-		else if (ConWrapper->bIsReady)
-		{
-			ConWrapper->bCanCancel = bCanCancel;
-			return MakeUnique<FP4Connection>(It->ToSharedRef());
-		}
 	}
 
-	const int32 NumConnections = P4Connections.Num() - ClosingConnections;
-	if (NumConnections < MaxConnections)
+	if (!OutConnectionsToClose.IsEmpty())
 	{
-		UE_LOGF(LogSubmitToolP4Debug, Log, "Creating new p4 connection %d/%zu.", NumConnections + 1, MaxConnections);
-		int32 NewIdx = CreateConnection();
-		if (NewIdx != -1)
-		{
-			P4Connections[NewIdx]->bCanCancel = bCanCancel;
-			return MakeUnique<FP4Connection>(P4Connections[NewIdx].ToSharedRef());
-		}
+		UE_LOGF(LogSubmitToolP4Debug, Log, "Closing %d idle p4 connection(s), %d remaining.", OutConnectionsToClose.Num(), P4Connections.Num());
 	}
+}
 
-	return nullptr;
+void FConnectionPool::CloseIdleConnections(EConnectionCloseFilter InFilter)
+{
+	TArray<TSharedPtr<FClientApiWrapper, ESPMode::ThreadSafe>> ConnectionsToClose;
+	FScopeLock Lock(&Mutex);
+	ExtractConnectionsToClose(InFilter, ConnectionsToClose);
+}
+
+bool FConnectionPool::OnIdleCheckTick(float DeltaTime)
+{
+	CloseIdleConnections(EConnectionCloseFilter::ExpiredOrDropped);
+	return true;
 }
 
 void FConnectionPool::CancelCurrentRequests()
 {
 	FScopeLock Lock(&Mutex);
+	++CancelRequestCount;
 	for (int32 I = 0; I < P4Connections.Num(); ++I)
 	{
 		const TSharedPtr<FClientApiWrapper, ESPMode::ThreadSafe>& Connection = P4Connections[I];
@@ -126,6 +418,11 @@ void FConnectionPool::CancelCurrentRequests()
 
 bool FConnectionPool::HasCancellableRequests() const
 {
+	if (CancellableWaiters > 0)
+	{
+		return true;
+	}
+
 	FScopeLock Lock(&Mutex);
 	for (const TSharedPtr<FClientApiWrapper, ESPMode::ThreadSafe>& Connection : P4Connections)
 	{
@@ -138,13 +435,8 @@ bool FConnectionPool::HasCancellableRequests() const
 	return false;
 }
 
-int32 FConnectionPool::CreateConnection()
+TSharedPtr<FClientApiWrapper, ESPMode::ThreadSafe> FConnectionPool::CreateConnection()
 {
-	if(bConnectionFailed)
-	{
-		return -1;
-	}
-
 	TUniquePtr<ClientApi> P4Client = MakeUnique<ClientApi>();
 	FString Port;
 	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4Server, Port);
@@ -152,19 +444,34 @@ int32 FConnectionPool::CreateConnection()
 	P4Client->SetProg("SubmitTool");
 
 	Error P4Error;
+	const double ConnectStartTime = FPlatformTime::Seconds();
+	{
+		FScopeLock Lock(&Mutex);
+		InProgressConnectStartTimes.Add(ConnectStartTime);
+	}
 	P4Client->Init(&P4Error);
+	{
+		FScopeLock Lock(&Mutex);
+		InProgressConnectStartTimes.RemoveSingle(ConnectStartTime);
+	}
 	if(P4Error.Test())
 	{
 		StrBuf ErrorMsg;
 		P4Error.Fmt(&ErrorMsg);
-		UE_LOGF(LogSubmitToolP4, Error, "P4ERROR: Invalid connection to server.");
-		UE_LOGF(LogSubmitToolP4, Error, "%s", ErrorMsg.Text());
-		bConnectionFailed = true;
-		return -1;
+		if (bServerUnreachable)
+		{
+			// Already reported once when the server was marked unreachable.
+			UE_LOGF(LogSubmitToolP4Debug, Log, "P4ERROR: Invalid connection to server: %s", ErrorMsg.Text());
+		}
+		else
+		{
+			UE_LOGF(LogSubmitToolP4, Error, "P4ERROR: Invalid connection to server.");
+			UE_LOGF(LogSubmitToolP4, Error, "%s", ErrorMsg.Text());
+		}
+		return nullptr;
 	}
 
-	FScopeLock Lock(&Mutex);
-	return P4Connections.Add(MakeShared<FClientApiWrapper, ESPMode::ThreadSafe>(MoveTemp(P4Client)));
+	return MakeShared<FClientApiWrapper, ESPMode::ThreadSafe>(MoveTemp(P4Client));
 }
 
 FSubmitToolPerforce::FSubmitToolPerforce()
@@ -184,21 +491,17 @@ void FSubmitToolPerforce::InitializeParameters(const FSubmitToolParameters& InPa
 {
 	GroupsToExclude = InParameters.GeneralParameters.GroupsToExclude;
 
+	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSP(Connections, &FConnectionPool::OnIdleCheckTick), IdleConnectionCheckIntervalSeconds);
+
 	// Not the constructor: AsShared() is only available once MakeShared has returned, and this command needs the
 	// keep-alive the others get.
-	InitialStreamTask = GetStream();
-}
-
-UE::Tasks::TTask<TSharedRef<FSCCommand>> FSubmitToolPerforce::GetStream(const FString& InStream)
-{
-	TArray<FString> Args = { TEXT("-o") };
-
-	if(!InStream.IsEmpty())
+	TSharedRef<FSCCommand> StreamCommand = MakeShared<FSCCommand>(TEXT("stream"), TArray<FString>{ TEXT("-o") });
+	InitialStreamTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Self = KeepAliveWhileRunning(), StreamCommand]
 	{
-		Args.Add(InStream);
-	}
-
-	return RunCommand(TEXT("stream"), MoveTemp(Args));
+		// WaitForInitialStreamTask blocks the game thread on this result, so it gets the game thread deadline.
+		StreamCommand->bSuccess = RunP4Command(*StreamCommand, DefaultFlags, true);
+		return StreamCommand;
+	});
 }
 
 void FSubmitToolPerforce::ParseStreamCommand(const FSCCommand& InCompletedCommand, const FString& InRequestedStream, bool bParseHierarchy)
@@ -471,30 +774,22 @@ void FSubmitToolPerforce::GetGroups(const FOnGroupsGet::FDelegate& Callback)
 		bGroupTaskIsRunning = true;
 		UE::Tasks::Launch(UE_SOURCE_LOCATION,
 			[this, Self = KeepAliveWhileRunning()] {
+				++ActiveCommands;
+				ON_SCOPE_EXIT { --ActiveCommands; };
+
 				TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolPerforce::GetGroups);
-				TUniquePtr<FP4Connection> Connection = Connections.GetAvailableConnection();
-				
-				size_t Attempts = 0;
-				while(!Connection.IsValid())
+				TUniquePtr<FP4Connection> Connection = Connections->AcquireConnection(true, TEXT("groups"));
+				if(!Connection.IsValid())
 				{
-					TRACE_CPUPROFILER_EVENT_SCOPE(WaitForConnection);
-					if(Attempts >= MaxConnectionsAttempts)
+					bGroupTaskIsRunning = false;
+					UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Self = KeepAliveWhileRunning()]() mutable
 					{
+						LoadRecentGroups();
 						bGroupTaskIsRunning = false;
-						UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Self = KeepAliveWhileRunning()]() mutable
-						{
-							LoadRecentGroups();
-							bGroupTaskIsRunning = false;
-							OnGroupsGetCallbacks.Broadcast(CachedGroupsArray);
-							OnGroupsGetCallbacks.Clear();
-						}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
-						return false;
-					}
-
-					FPlatformProcess::Sleep(ConnectionAttemptWaitTime);
-					Connection = Connections.GetAvailableConnection();
-
-					++Attempts;
+						OnGroupsGetCallbacks.Broadcast(CachedGroupsArray);
+						OnGroupsGetCallbacks.Clear();
+					}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+					return false;
 				}
 
 				ClientApi& P4Client = Connection->GetConnection();
@@ -574,6 +869,18 @@ void FSubmitToolPerforce::GetGroups(const FOnGroupsGet::FDelegate& Callback)
 					TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolPerforce::RunP4Command_groups);
 					UE_LOGF(LogSubmitToolP4Debug, Log, "Running command: p4 -p %ls -u %ls -c %ls -ztag groups", TO_TCHAR(P4Client.GetPort().Text(), bIsUnicodeServer), *UserName, *Client);
 					P4Client.Run("groups", &P4User);
+				}
+
+				const bool bDropped = P4Client.Dropped() != 0;
+				const bool bWasCancelled = Connection->WasCancelled();
+				Connection.Reset();
+				if (!bDropped)
+				{
+					Connections->MarkServerReachable();
+				}
+				else if (!bWasCancelled)
+				{
+					Connections->CloseIdleConnections(EConnectionCloseFilter::AllIdle);
 				}
 
 				for(const FText& Msg : Command.Results.InfoMessages)
@@ -792,7 +1099,22 @@ bool FSubmitToolPerforce::RunCommandInternal(FSCCommand& Command)
 		Flags |= EP4ClientUserFlags::CollectData;
 	}
 
+	bool bConnectionDropped = false;
+	const bool bSuccess = RunP4Command(Command, Flags, false, &bConnectionDropped);
 
+	// Unrequested drops are usually a stale pooled connection after a network change. Only read-only commands are retried,
+	// a write may have been applied by the server before the connection dropped.
+	static const TSet<FString> ReadOnlyCommands = { TEXT("describe"), TEXT("opened"), TEXT("where"), TEXT("fstat"), TEXT("print"), TEXT("diff"), TEXT("users") };
+	if (!bConnectionDropped || !ReadOnlyCommands.Contains(Command.Command))
+	{
+		return bSuccess;
+	}
+
+	UE_LOGF(LogSubmitToolP4Debug, Log, "Retrying p4 %ls after a dropped connection", *Command.Command);
+	Command.Values.Reset();
+	Command.Results = FSCResultInfo();
+	Command.Data.Reset();
+	Command.bDroppedConnection = false;
 	return RunP4Command(Command, Flags);
 }
 
@@ -812,8 +1134,7 @@ const FSCCStream* FSubmitToolPerforce::GetSCCStream(const FString& InStreamName)
 		}
 		if (I == 0)
 		{
-			TSharedRef<FSCCommand> GetStreamResult = GetStream(InStreamName).GetResult();
-			ParseStreamCommand(*GetStreamResult, InStreamName, false);
+			ParseStreamCommand(RunSyncCommand(TEXT("stream"), { TEXT("-o"), InStreamName }), InStreamName, false);
 		}
 	}
 	return nullptr;
@@ -841,8 +1162,7 @@ const FString FSubmitToolPerforce::GetRootStreamName()
 		}
 		if (I == 0)
 		{
-			TSharedRef<FSCCommand> GetStreamResult = GetStream().GetResult();
-			ParseStreamCommand(*GetStreamResult);
+			ParseStreamCommand(RunSyncCommand(TEXT("stream"), { TEXT("-o") }));
 		}
 	}
 	return FString();
@@ -860,8 +1180,7 @@ const FString FSubmitToolPerforce::GetCurrentStreamName()
 		}
 		if (I == 0)
 		{
-			TSharedRef<FSCCommand> GetStreamResult = GetStream().GetResult();
-			ParseStreamCommand(*GetStreamResult);
+			ParseStreamCommand(RunSyncCommand(TEXT("stream"), { TEXT("-o") }));
 		}
 	}
 	return FString();
@@ -878,11 +1197,11 @@ int32 FSubmitToolPerforce::GetDepotStreamDepth(const FString& InDepotName)
 		}
 		if (I == 0)
 		{
-			TSharedRef<FSCCommand> Cmd = RunCommand(TEXT("depot"), { TEXT("-o"), InDepotName }).GetResult();
+			FSCCommand Cmd = RunSyncCommand(TEXT("depot"), { TEXT("-o"), InDepotName });
 
-			if (Cmd->bSuccess && Cmd->Values.Num() > 0)
+			if (Cmd.bSuccess && Cmd.Values.Num() > 0)
 			{
-				if (const FString* StreamDepth = Cmd->Values[0].Find(TEXT("StreamDepth")))
+				if (const FString* StreamDepth = Cmd.Values[0].Find(TEXT("StreamDepth")))
 				{
 					int32 Depth = 0;
 					for (int32 j = 2; j < StreamDepth->Len(); ++j)
@@ -931,12 +1250,12 @@ void FSubmitToolPerforce::CacheAuthTicket(ClientApi& InClient)
 
 void FSubmitToolPerforce::RequestCancel()
 {
-	Connections.CancelCurrentRequests();
+	Connections->CancelCurrentRequests();
 }
 
 bool FSubmitToolPerforce::CanCancel() const
 {
-	return Connections.HasCancellableRequests();
+	return Connections->HasCancellableRequests();
 }
 
 bool FSubmitToolPerforce::IsBusy() const
@@ -944,29 +1263,21 @@ bool FSubmitToolPerforce::IsBusy() const
 	return ActiveCommands != 0;
 }
 
-bool FSubmitToolPerforce::RunP4Command(FSCCommand& Command, EP4ClientUserFlags CmdFlags)
+bool FSubmitToolPerforce::RunP4Command(FSCCommand& Command, EP4ClientUserFlags CmdFlags, bool bGameThreadIsWaiting, bool* OutConnectionDropped)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("FSubmitToolPerforce::RunP4Command_%s"), *Command.Command));
 
 	CmdFlags |= bIsUnicodeServer ? EP4ClientUserFlags::UnicodeServer : EP4ClientUserFlags::None;
 
-	TUniquePtr<FP4Connection> Connection = Connections.GetAvailableConnection(Command.Config.bCanCancel);
+	// Counted before acquiring so commands queued for a connection also report busy.
+	++ActiveCommands;
+	ON_SCOPE_EXIT { --ActiveCommands; };
 
-	size_t Attempts = 0;
-	while(!Connection.IsValid())
+	TUniquePtr<FP4Connection> Connection = Connections->AcquireConnection(Command.Config.bCanCancel, *Command.Command, bGameThreadIsWaiting);
+	if(!Connection.IsValid())
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(WaitForConnection);
-		if(Attempts >= MaxConnectionsAttempts)
-		{
-			return false;
-		}
-
-		FPlatformProcess::Sleep(ConnectionAttemptWaitTime);
-		Connection = Connections.GetAvailableConnection(Command.Config.bCanCancel);
-
-		++Attempts;
+		return false;
 	}
-	ActiveCommands++;
 
 	ClientApi& P4Client = Connection->GetConnection();
 	TStringBuilder<128> ShortCommand;
@@ -1041,6 +1352,22 @@ bool FSubmitToolPerforce::RunP4Command(FSCCommand& Command, EP4ClientUserFlags C
 		CacheAuthTicket(P4Client);
 	}
 
+	const bool bWasCancelled = Connection->WasCancelled();
+	Connection.Reset();
+	if (!Command.bDroppedConnection)
+	{
+		Connections->MarkServerReachable();
+	}
+	else if (!bWasCancelled)
+	{
+		// A drop nobody requested usually means the network or server changed, so the other idle connections are likely dead too.
+		Connections->CloseIdleConnections(EConnectionCloseFilter::AllIdle);
+		if (OutConnectionDropped != nullptr)
+		{
+			*OutConnectionDropped = true;
+		}
+	}
+
 	for(const FText& Msg : Command.Results.InfoMessages)
 	{
 		UE_LOGF(LogSubmitToolP4Debug, Log, "%ls: %ls", *FullCommand, *Msg.ToString());
@@ -1071,7 +1398,5 @@ bool FSubmitToolPerforce::RunP4Command(FSCCommand& Command, EP4ClientUserFlags C
 	}
 	delete[] ArgV;
 
-
-	ActiveCommands--;
 	return !Command.Results.HasErrors() && !Command.bDroppedConnection;
 }
