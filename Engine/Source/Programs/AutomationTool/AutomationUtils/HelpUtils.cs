@@ -75,6 +75,10 @@ namespace AutomationTool
 		}
 	}
 
+	/// <summary>
+	/// ParamHelpAttribute is an extension of HelpAttribute to facilitate advanced command-line options, arguments parsing
+	/// <remarks>Currently not used by Unreal AutomationTool</remarks>
+	/// </summary>
 	[AttributeUsage(AttributeTargets.Class | AttributeTargets.Interface, AllowMultiple = true)]
 	public class ParamHelpAttribute : HelpAttribute
 	{
@@ -223,6 +227,15 @@ namespace AutomationTool
 		}
 
 		public bool Deprecated
+		{
+			get;
+			set;
+		}
+
+		/// <summary>
+		/// When true the value is optional; ex. both -foo and -foo=bar are valid. A bare flag is reported as an empty string.
+		/// </summary>
+		public bool OptionalValue
 		{
 			get;
 			set;
