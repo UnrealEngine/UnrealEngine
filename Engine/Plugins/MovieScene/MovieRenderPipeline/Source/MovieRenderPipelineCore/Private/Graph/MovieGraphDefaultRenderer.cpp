@@ -21,6 +21,7 @@
 #include "RenderingThread.h"
 #include "RHIStats.h"
 #include "UObject/Package.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 // For flushing async systems
 #include "AssetCompilingManager.h"
@@ -305,8 +306,19 @@ void UMovieGraphDefaultRenderer::Render(const FMovieGraphTimeStepData& InTimeSte
 {
 	// Flush built-in systems before we render anything. This maximizes the likelihood that the data is prepared for when
 	// the render thread uses it.
+	TWeakObjectPtr<UMovieGraphDefaultRenderer> WeakThis(this);
 	FlushAsyncEngineSystems(InTimeStepData.EvaluatedConfig);
 	GetOwningGraph()->NotifyMoviePipelineEngineSystemsFlushed();
+
+	// The pipeline may have been synchronously shut down while flushing, in which case the current shot and its render
+	// passes have already been torn down (and the current shot index advanced past it), so there is nothing left to render.
+	// If the shutdown came from PIE ending, the pipeline and this renderer may have been garbage collected along with the
+	// PIE world, so check the weak pointer before touching any members (including InTimeStepData, which the pipeline owns).
+	if (!WeakThis.IsValid() || GetOwningGraph()->GetPipelineState() != EMovieRenderPipelineState::ProducingFrames)
+	{
+		UE_LOGF(LogMovieRenderPipeline, Log, "[%lld] Pipeline was shut down while flushing engine systems, skipping render for this frame.", GFrameCounter);
+		return;
+	}
 
 	// Empty the camera overscan cache at the start of each frame
 	if (InTimeStepData.bIsFirstTemporalSampleForFrame)
@@ -507,12 +519,27 @@ void UMovieGraphDefaultRenderer::FlushAsyncEngineSystems(const TObjectPtr<UMovie
 		return;
 	}
 
+	// The blocking flushes below can tick Slate (ie: slow task dialogs) or pump game thread tasks while they wait, which
+	// can run a synchronous Shutdown() (executor cancel, PIE ending, etc.) that tears down the current shot and possibly
+	// the world. Stop flushing as soon as that happens, as there is no longer a shot to flush for. PIE ending also
+	// garbage collects the PIE world the pipeline (and this renderer) is outered to, hence the weak pointer.
+	TWeakObjectPtr<const UMovieGraphDefaultRenderer> WeakThis(this);
+	auto IsStillProducingFrames = [WeakThis]()
+	{
+		return WeakThis.IsValid() && WeakThis->GetOwningGraph()->GetPipelineState() == EMovieRenderPipelineState::ProducingFrames;
+	};
+
 	// Block until level streaming is completed, we do this at the end of the frame
 	// so that level streaming requests made by Sequencer level visibility tracks are
 	// accounted for.
 	if (GameOverrides->bFlushLevelStreaming && GetOwningGraph()->GetWorld())
 	{
 		GetOwningGraph()->GetWorld()->BlockTillLevelStreamingCompleted();
+	}
+
+	if (!IsStillProducingFrames())
+	{
+		return;
 	}
 
 	// Flush all assets still being compiled asynchronously.
@@ -522,11 +549,21 @@ void UMovieGraphDefaultRenderer::FlushAsyncEngineSystems(const TObjectPtr<UMovie
 		FAssetCompilingManager::Get().FinishAllCompilation();
 	}
 
+	if (!IsStillProducingFrames())
+	{
+		return;
+	}
+
 	// Ensure we have complete shader maps for all materials used by primitives in the world.
 	// This way we will never render with the default material.
 	if (GameOverrides->bFlushShaderCompiler)
 	{
 		UMaterialInterface::SubmitRemainingJobsForWorld(GetOwningGraph()->GetWorld());
+	}
+
+	if (!IsStillProducingFrames())
+	{
+		return;
 	}
 
 	// Flush virtual texture tile calculations.
@@ -551,6 +588,11 @@ void UMovieGraphDefaultRenderer::FlushAsyncEngineSystems(const TObjectPtr<UMovie
 		constexpr bool bProcessEverything = true;
 		StreamingManagers.UpdateResourceStreaming(GetOwningGraph()->GetWorld()->GetDeltaSeconds(), bProcessEverything);
 		StreamingManagers.BlockTillAllRequestsFinished();
+	}
+
+	if (!IsStillProducingFrames())
+	{
+		return;
 	}
 
 	// If there are async tasks to build more grass, wait for them to finish so there aren't missing patches

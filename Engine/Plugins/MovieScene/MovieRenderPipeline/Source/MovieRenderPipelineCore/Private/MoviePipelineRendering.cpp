@@ -26,6 +26,7 @@
 #include "LegacyScreenPercentageDriver.h"
 #include "RenderCaptureInterface.h"
 #include "MoviePipelineGameOverrideSetting.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 // For flushing async systems
 #include "RendererInterface.h"
@@ -171,8 +172,19 @@ void UMoviePipeline::RenderFrame()
 {
 	// Flush built in systems before we render anything. This maximizes the likelihood that the data is prepared for when
 	// the render thread uses it.
+	TWeakObjectPtr<UMoviePipeline> WeakThis(this);
 	FlushAsyncEngineSystems();
 	NotifyMoviePipelineEngineSystemsFlushed();
+
+	// The pipeline may have been synchronously shut down while flushing, in which case the current shot has already
+	// been torn down (and CurrentShotIndex advanced past it), so there is nothing left to render this frame. If the
+	// shutdown came from PIE ending, this pipeline (outered to the PIE world) may have been garbage collected as well,
+	// so check the weak pointer before touching any members.
+	if (!WeakThis.IsValid() || PipelineState != EMovieRenderPipelineState::ProducingFrames)
+	{
+		UE_LOGF(LogMovieRenderPipeline, Log, "[%lld] Pipeline was shut down while flushing engine systems, skipping render for this frame.", GFrameCounter);
+		return;
+	}
 
 	// Send any output frames that have been completed since the last render.
 	ProcessOutstandingFinishedFrames();
@@ -632,6 +644,16 @@ void UMoviePipeline::FlushAsyncEngineSystems()
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_MoviePipelineFlushAsyncEngineSystems);
 
+	// The blocking flushes below can tick Slate (ie: slow task dialogs) or pump game thread tasks while they wait, which
+	// can run a synchronous Shutdown() (executor cancel, PIE ending, etc.) that tears down the current shot and possibly
+	// the world. Stop flushing as soon as that happens, as there is no longer a shot to flush for. PIE ending also
+	// garbage collects the PIE world this pipeline is outered to, hence the weak pointer.
+	TWeakObjectPtr<UMoviePipeline> WeakThis(this);
+	auto IsStillProducingFrames = [WeakThis]()
+	{
+		return WeakThis.IsValid() && WeakThis->PipelineState == EMovieRenderPipelineState::ProducingFrames;
+	};
+
 	// Flush Block until Level Streaming completes. This solves the problem where levels that are not controlled
 	// by the Sequencer Level Visibility track are marked for Async Load by a gameplay system.
 	// This will register any new actors/components that were spawned during this frame. This needs 
@@ -640,6 +662,11 @@ void UMoviePipeline::FlushAsyncEngineSystems()
 	if (GetWorld())
 	{
 		GetWorld()->BlockTillLevelStreamingCompleted();
+	}
+
+	if (!IsStillProducingFrames())
+	{
+		return;
 	}
 
 	const bool bDisableShaderFlushing = CVarMoviePipelineDisableShaderFlushing.GetValueOnGameThread();
@@ -654,7 +681,13 @@ void UMoviePipeline::FlushAsyncEngineSystems()
 		FAssetCompilingManager::Get().FinishAllCompilation();
 	}
 
+	if (!IsStillProducingFrames())
+	{
+		return;
+	}
+
 	// Flush streaming managers
+	if (CurrentShotIndex < ActiveShotList.Num())
 	{
 		UMoviePipelineGameOverrideSetting* GameOverrideSettings = FindOrAddSettingForShot<UMoviePipelineGameOverrideSetting>(ActiveShotList[CurrentShotIndex]);
 		if (GameOverrideSettings && GameOverrideSettings->bFlushStreamingManagers)
@@ -663,6 +696,11 @@ void UMoviePipeline::FlushAsyncEngineSystems()
 			StreamingManagers.UpdateResourceStreaming(GetWorld()->GetDeltaSeconds(), /* bProcessEverything */ true);
 			StreamingManagers.BlockTillAllRequestsFinished();
 		}
+	}
+
+	if (!IsStillProducingFrames())
+	{
+		return;
 	}
 
 	// Flush grass
@@ -676,6 +714,11 @@ void UMoviePipeline::FlushAsyncEngineSystems()
 				LandscapeSubsystem->RegenerateGrass(/*bInFlushGrass = */false, /*bInForceSync = */true);
 			}
 		}
+	}
+
+	if (!IsStillProducingFrames())
+	{
+		return;
 	}
 
 	UE::RenderCommandPipe::FSyncScope SyncScope;

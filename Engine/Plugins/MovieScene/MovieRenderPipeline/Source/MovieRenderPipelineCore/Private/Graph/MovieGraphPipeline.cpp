@@ -1378,6 +1378,8 @@ void UMovieGraphPipeline::ShutdownImpl(bool bIsError)
 
 	if (PipelineState == EMovieRenderPipelineState::ProducingFrames)
 	{
+		UE_LOGF(LogMovieRenderPipeline, Log, "[GFrameCounter: %lld] Synchronous Shutdown Requested, abandoning remaining work and moving to Finalize.", GFrameCounter);
+
 		// Teardown the currently active shot (if there is one). This will flush any outstanding rendering
 		// work that has already submitted - it cannot be canceled, so we may as well execute it and save the results.
 		TransitionToState(EMovieRenderPipelineState::Finalize);
