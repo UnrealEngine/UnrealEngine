@@ -12,6 +12,7 @@
 #include "MeshAdapter.h"
 #include "UObject/NameTypes.h"
 
+#include "RelativeGraphAnimModifier.h"
 #include "RelativeBodyAnimAttributes.h"
 
 // Shared Message Log category for bake/modifier warnings and errors (Window > Developer Tools >
@@ -26,6 +27,7 @@ class URelativeBodyBakeAnimNotify;
 class URelativePropsBakeAnimNotify;
 class URelativeGraphBakeAnimNotify;
 struct FPropsInfo;
+struct FPropPropPairs;
 
 // Contact query result. Both points are in world space.
 struct FContactResult
@@ -126,6 +128,7 @@ struct FRelativeBodyBakeUtils
 		const TArray<FName>& DomainBodyNames,
 		const TArray<FName>& ContactBodyNames,
 		const TArray<FPropsInfo>& PropsData,
+		const TArray<FPropPropPairs>& PropPropEdges,
 		const TArray<FName>& BodyFloorPelvisAnchors,
 		bool bBakePropFloor,
 		bool bBakeTrackingFloor,

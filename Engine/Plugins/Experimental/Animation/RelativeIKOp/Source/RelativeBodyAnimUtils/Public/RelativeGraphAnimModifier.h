@@ -11,6 +11,19 @@
 class UPhysicsAsset;
 class USkeletalMesh;
 
+USTRUCT(MinimalAPI, BlueprintType)
+struct FPropPropPairs
+{
+	GENERATED_BODY()
+	// Prop A
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
+	int32 PropAIdx = INDEX_NONE;
+	
+	// Prop B
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
+	int32 PropBIdx = INDEX_NONE;
+};
+
 /**
  * Animation modifier for baking relative body (+ optional props) relationships directly into the unified graph-data anim notify (URelativeGraphBakeAnimNotify)
  */
@@ -54,6 +67,11 @@ public:
 	// Props Info
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings", meta = (TitleProperty = "SocketName"))
 	TArray<FPropsInfo> PropsData;
+	
+	// Prop Prop Edge Info
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings")
+	TArray<FPropPropPairs> PropPropEdges;
+	
 	
 	// Bake tracking body-floor interactions
 	UPROPERTY(EditAnywhere, Category = "Settings")

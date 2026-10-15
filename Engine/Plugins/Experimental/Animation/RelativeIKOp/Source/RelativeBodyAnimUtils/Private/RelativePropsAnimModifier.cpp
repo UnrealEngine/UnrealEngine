@@ -69,6 +69,7 @@ void URelativePropsAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 		ContactBodyNames,
 		PropsData,
 		{},
+		{},
 		bPropsFloorInfoBaking,
 		false,
 		false);

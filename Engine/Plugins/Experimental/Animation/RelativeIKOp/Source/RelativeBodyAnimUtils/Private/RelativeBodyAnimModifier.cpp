@@ -44,7 +44,7 @@ void URelativeBodyAnimModifier::OnApply_Implementation(UAnimSequence* InAnimatio
 
 	// TODO: Fix floor constraints to bake on body verts too
 	FBakeData BakeData;
-	FRelativeBodyBakeUtils::BuildBakeData(BakeData, SkeletalMeshAsset, PhysicsAsset, InAnimation, DomainBodyNames, ContactBodyNames, {}, {}, false, false, false);
+	FRelativeBodyBakeUtils::BuildBakeData(BakeData, SkeletalMeshAsset, PhysicsAsset, InAnimation, DomainBodyNames, ContactBodyNames, {}, {}, {},false, false, false);
 
 	FBakeSampleData SampleData;
 	FRelativeBodyBakeUtils::SampleFramePairVerts(SampleData, BakeData, SampleRate, ContactThreshold);

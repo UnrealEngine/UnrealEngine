@@ -42,16 +42,16 @@ template double RationalSmoothStepdown<5>(double, double, double);
 
 // Forward declare matrix build helpers
 void BuildBlockDiagonalDeltas(
-	Eigen::MatrixXd& OutWeights,
-	Eigen::MatrixXd& OutOffsets,
-	Eigen::MatrixXd& OutTotalWeights,
+	Eigen::Ref<Eigen::MatrixXd> OutWeights,
+	Eigen::Ref<Eigen::MatrixXd> OutOffsets,
+	Eigen::Ref<Eigen::MatrixXd> OutTotalWeights,
 	const TArray<FSolverNodeConstraint>& Constraints,
 	const FRelativeConstraintsContext& SolverContext,
 	const FRelativeConstraintSolverParams& SolveParams);
 
 void BuildCoupledScaling(
-	Eigen::MatrixXd& OutWeights,
-	Eigen::MatrixXd& OutOffsets,
+	Eigen::Ref<Eigen::MatrixXd> OutWeights,
+	Eigen::Ref<Eigen::MatrixXd> OutOffsets,
 	const TArray<FSolverNodeConstraint>& Constraints,
 	const FRelativeConstraintsContext& SolverContext,
 	const FRelativeConstraintSolverParams& SolveParams,
@@ -714,14 +714,14 @@ void SolveConstraints(
 	
 	// Store diagonal weights (coupled/anchored) totals since damping clears info
 	Eigen::MatrixXd TargetWeights = Eigen::MatrixXd::Zero(Offsets.rows(), 2);
-	BuildBlockDiagonalDeltas(Weights, Offsets, TargetWeights, Constraints, SolverContext, SolveParams);
+	BuildBlockDiagonalDeltas(Weights, Offsets.rightCols<2>(), TargetWeights, Constraints, SolverContext, SolveParams);
 	if (NumScales > 0)
 	{
-		BuildCoupledScaling(Weights, Offsets, Constraints, SolverContext, SolveParams, ScaleTargets);
+		BuildCoupledScaling(Weights, Offsets.rightCols<2>(), Constraints, SolverContext, SolveParams, ScaleTargets);
 	}
 	
 	// Update regularization offset col w/ damping/scale accumulator term
-	const int32 BiasOffsetCol = 2;
+	const int32 BiasOffsetCol = 0;
 	if (bApplyDamping)
 	{
 		// Small Offset towards 0 (against total delta) if damping
@@ -768,9 +768,9 @@ void SolveConstraints(
 			const double wsum = TargetWeights.row(RowIdx).sum();
 			const double M = (!FMath::IsNearlyZero(wsum)) ? 1.0 / wsum : 0.0;
 			
-			const double CoupledDelta = M * TargetWeights(RowIdx,0) * Deltas(RowIdx,0);
-			const double AnchorDelta = M * TargetWeights(RowIdx,1) * Deltas(RowIdx,1);
-			const double BiasDelta = Deltas(RowIdx, 2);
+			const double CoupledDelta = M * TargetWeights(RowIdx,0) * Deltas(RowIdx,1);
+			const double AnchorDelta = M * TargetWeights(RowIdx,1) * Deltas(RowIdx,2);
+			const double BiasDelta = Deltas(RowIdx, 0);
 			
 			return CoupledDelta + AnchorDelta + BiasDelta;
 		};
@@ -790,9 +790,9 @@ void SolveConstraints(
 			const double wsum = CoupledWeight + AnchorWeight;
 			const double M = (!FMath::IsNearlyZero(wsum)) ? 1.0 / wsum : 0.0;
 			
-			const double CoupledDelta = M * CoupledWeight * Deltas(RowIdx,0);
-			const double AnchorDelta = M * AnchorWeight * Deltas(RowIdx,1);
-			const double BiasDelta = Deltas(RowIdx, 2);
+			const double CoupledDelta = M * CoupledWeight * Deltas(RowIdx,1);
+			const double AnchorDelta = M * AnchorWeight * Deltas(RowIdx,2);
+			const double BiasDelta = Deltas(RowIdx, 0);
 			
 			return CoupledDelta + AnchorDelta + BiasDelta;
 		};
@@ -859,8 +859,8 @@ void SolveConstraints(
 				const double DampedDeltaMax = SolveParams.AttachDampingMotionRate * (0.01+FMath::Abs(PropVel[Dim]));
 				const double DampedDelta = FMath::Clamp(RowDelta, -DampedDeltaMax, DampedDeltaMax);
 				const double TotalDampedDelta = FMath::Clamp(DampedDelta, -DampingLimit, DampingLimit);
-
-				const Eigen::RowVector3d PinRow{TotalDampedDelta, TotalDampedDelta, 0.0};
+				
+				const Eigen::RowVector3d PinRow{0.0, TotalDampedDelta, TotalDampedDelta};
 				Offsets -= Weights.row(AttachIdx).transpose() * PinRow;
 				Weights.col(AttachIdx).setZero();
 				Weights.row(AttachIdx).setZero();
@@ -877,6 +877,7 @@ void SolveConstraints(
 		// Solve again for fixed scales
 		Eigen::LLT<Eigen::MatrixXd> SubmatrixSolver = Weights.topLeftCorner(3*NumTargets, 3*NumTargets).selfadjointView<Eigen::Lower>().llt();
 		Deltas.topRows(3*NumTargets) = SubmatrixSolver.solve(Offsets.topRows(3*NumTargets));
+		// Deltas.topLeftCorner(3*NumTargets,2) = SubmatrixSolver.solve(Offsets.topLeftCorner(3*NumTargets,2));
 	}
 	
 	for (int32 TargetIdx = 0; TargetIdx < NumTargets; ++TargetIdx)
@@ -905,9 +906,9 @@ void SolveConstraints(
 
 
 void BuildBlockDiagonalDeltas(
-	Eigen::MatrixXd& OutWeights,
-	Eigen::MatrixXd& OutOffsets,
-	Eigen::MatrixXd& OutTotalWeights,
+	Eigen::Ref<Eigen::MatrixXd> OutWeights,
+	Eigen::Ref<Eigen::MatrixXd> OutOffsets,
+	Eigen::Ref<Eigen::MatrixXd> OutTotalWeights,
 	const TArray<FSolverNodeConstraint>& Constraints,
 	const FRelativeConstraintsContext& SolverContext,
 	const FRelativeConstraintSolverParams& SolveParams)
@@ -1001,8 +1002,8 @@ void BuildBlockDiagonalDeltas(
 }
 
 void BuildCoupledScaling(
-	Eigen::MatrixXd& OutWeights,
-	Eigen::MatrixXd& OutOffsets,
+	Eigen::Ref<Eigen::MatrixXd> OutWeights,
+	Eigen::Ref<Eigen::MatrixXd> OutOffsets,
 	const TArray<FSolverNodeConstraint>& Constraints,
 	const FRelativeConstraintsContext& SolverContext,
 	const FRelativeConstraintSolverParams& SolveParams,

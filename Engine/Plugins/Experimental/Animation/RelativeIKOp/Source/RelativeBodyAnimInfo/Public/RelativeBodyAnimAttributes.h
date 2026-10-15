@@ -41,6 +41,9 @@ struct FRelativeBodyNodeData
 	// Force this node fixed (even if it would otherwise be a valid target)
 	UPROPERTY()
 	uint8 bForceFixed : 1 = false;
+	// Force this node undamped during later damping process
+	UPROPERTY()
+	uint8 bIsUndamped : 1 = false;
 	// Attach-bone for props
 	UPROPERTY()
 	uint8 bAttachBone : 1 = false;

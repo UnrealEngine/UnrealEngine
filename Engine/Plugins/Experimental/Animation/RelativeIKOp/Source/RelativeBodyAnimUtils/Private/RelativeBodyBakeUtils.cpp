@@ -64,6 +64,7 @@ int32 AddBakeNode(
 	const FName BoneName,
 	const FTransform& OffsetTfm,
 	bool bForceFixed,
+	bool bIsUndamped,
 	bool bAttachBone,
 	bool bAllowScale,
 	bool bRequestsFloor = false)
@@ -75,6 +76,7 @@ int32 AddBakeNode(
 		BoneName,
 		OffsetTfm,
 		bForceFixed,
+		bIsUndamped,
 		bAttachBone,
 		bAllowScale
 	});
@@ -377,6 +379,7 @@ void BuildBodyNodesAndPairs(
 			BoneName,
 			ComputeBodyOffsetTfm(PhysAsset, BoneName, 0),
 			false,
+			true,
 			false,
 			false,
 			bBakeFloor);
@@ -683,8 +686,10 @@ static void ProcessSampleEdges(
 // ---------------------------------------------------------------------------
 
 // Emit one prop graph node (attach-bone semantics), its mesh source, and prop-body edges
-// connecting it to each pre-existing body node. Floor opt-in is recorded on the prop 
-void AppendPropToBakeData(
+// connecting it to each pre-existing body node. Floor opt-in is recorded on the prop.
+// Returns the prop's graph node index, or INDEX_NONE if the prop was skipped (callers resolving
+// PropPropEdges, which index into the Props array, need this to map back to a graph node).
+int32 AppendPropToBakeData(
 	FBakeData& OutBakeData,
 	const FPropsInfo& PropInfo,
 	USkeletalMesh* CharSkelMesh,
@@ -697,12 +702,12 @@ void AppendPropToBakeData(
 	if (!PropMesh)
 	{
 		FMessageLog(RelativeBodyBakeLogName).Warning(LOCTEXT("BakeUtils.BadPropMeshDesc", "RelativePropsAnimModifier: Bad propdata. Reason: PropsMeshDescription Error!"));
-		return;
+		return INDEX_NONE;
 	}
 	if (PropInfo.PropStaticMeshAsset && PropInfo.PropAnimSequence && !PropInfo.PropSkeletalMeshAsset)
 	{
 		FMessageLog(RelativeBodyBakeLogName).Warning(LOCTEXT("BakeUtils.BadPropNeedsSkelMesh", "RelativePropsAnimModifier: Bad propdata. Reason: Need SkeletalMesh to support Prop Animation!"));
-		return;
+		return INDEX_NONE;
 	}
 
 	// Resolve attach: socket first, then direct bone match.
@@ -722,13 +727,13 @@ void AppendPropToBakeData(
 	if (AttachBone == NAME_None)
 	{
 		FMessageLog(RelativeBodyBakeLogName).Warning(FText::Format(LOCTEXT("BakeUtils.BadPropAttachNotFound", "Prop attach socket/bone '{0}' not found!"), FText::FromName(PropInfo.SocketName)));
-		return;
+		return INDEX_NONE;
 	}
 
 	if (FindNodeIdxForBone(OutBakeData, AttachBone) != INDEX_NONE)
 	{
 		FMessageLog(RelativeBodyBakeLogName).Warning(FText::Format(LOCTEXT("BakeUtils.DuplicateAttachBone", "Duplicate attach bone '{0}', skipped"), FText::FromName(AttachBone)));
-		return;
+		return INDEX_NONE;
 	}
 
 	// Animated = (PropSkeletalMeshAsset && PropAnimSequence). Otherwise treated as static
@@ -753,6 +758,7 @@ void AppendPropToBakeData(
 		AttachBone,
 		AttachTfm,
 		PropInfo.PropIsForceFixed,
+		PropInfo.PropIsUndamped,
 		true,
 		true,
 		bBakeFloor);
@@ -770,6 +776,8 @@ void AppendPropToBakeData(
 		int32 NewEdgeIdx = AddBakeEdge(OutBakeData, PropGraphIdx, BodyNodeIdx, ERelativeBodyNodeConstraintType::Full);
 		OutBakeData.AttributeGraph.EdgeNodes[2*NewEdgeIdx+1].bPelvisOffsetAnchor = PropInfo.PropIsPelvisOffsetAnchors && BodyNodeIsDomain[BodyNodeIdx];
 	}
+
+	return PropGraphIdx;
 }
 
 void FRelativeBodyBakeUtils::BuildBakeData(
@@ -780,6 +788,7 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 	const TArray<FName>& DomainBodyNames,
 	const TArray<FName>& ContactBodyNames,
 	const TArray<FPropsInfo>& Props,
+	const TArray<FPropPropPairs>& PropPropEdges,
 	const TArray<FName>& BodyFloorPelvisAnchors,
 	bool bBakePropFloor,
 	bool bBakeTrackingFloor,
@@ -819,16 +828,40 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 
 	const int32 NumBodyNodes = OutBakeData.AttributeGraph.Nodes.Num();
 
+	// Graph node idx per prop, parallel to Props. INDEX_NONE for props skipped by AppendPropToBakeData,
+	// so PropPropEdges (which index into Props) can detect and skip edges touching a skipped prop.
+	TArray<int32> PropGraphNodeIdx;
+	PropGraphNodeIdx.Reserve(Props.Num());
 	for (const FPropsInfo& PropInfo : Props)
 	{
-		AppendPropToBakeData(
+		PropGraphNodeIdx.Add(AppendPropToBakeData(
 			OutBakeData,
 			PropInfo,
 			SkelMesh,
 			CharRefSkel,
 			BodyNodeIsDomain,
 			NumBodyNodes,
-			bBakePropFloor);
+			bBakePropFloor));
+	}
+
+	// Add prop-prop edges for explicitly requested pairs (e.g. closest-prop baking between two props).
+	for (const FPropPropPairs& PropPair : PropPropEdges)
+	{
+		if (!Props.IsValidIndex(PropPair.PropAIdx) || !Props.IsValidIndex(PropPair.PropBIdx))
+		{
+			FMessageLog(RelativeBodyBakeLogName).Warning(LOCTEXT("BakeUtils.PropPropIndexOutOfRange", "PropPropEdges: PropAIdx/PropBIdx out of range, skipping edge."));
+			continue;
+		}
+
+		const int32 GraphNodeA = PropGraphNodeIdx[PropPair.PropAIdx];
+		const int32 GraphNodeB = PropGraphNodeIdx[PropPair.PropBIdx];
+		if (GraphNodeA == INDEX_NONE || GraphNodeB == INDEX_NONE)
+		{
+			FMessageLog(RelativeBodyBakeLogName).Warning(LOCTEXT("BakeUtils.PropPropMissingNode", "PropPropEdges: referenced prop was skipped during bake, skipping edge."));
+			continue;
+		}
+
+		AddBakeEdge(OutBakeData, GraphNodeA, GraphNodeB, ERelativeBodyNodeConstraintType::Full);
 	}
 
 	// Add floor node/edges if any requests
@@ -852,6 +885,7 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 		OutBakeData,
 		FName("Floor"),
 		FTransform::Identity,
+		true,
 		true,
 		false,
 		false,

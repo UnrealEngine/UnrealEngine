@@ -1174,7 +1174,7 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 			// We allow floor node weight to affect baked data now
 			NodeFrameData[NodeIdx].Weight = Settings.GroundConstraintWeight;
 		}
-		NodeFrameData[NodeIdx].bIsDamped = false;
+		NodeFrameData[NodeIdx].bIsDamped = !GraphData.Nodes[NodeIdx].bIsUndamped;
 		// Use source transforms for props (not retargeted for now)
 		const bool bAttachBone = GraphData.Nodes[NodeIdx].bAttachBone;
 		NodeFrameData[NodeIdx].bAccumulateDelta = bAttachBone;
@@ -1187,7 +1187,7 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 			const double WeightModifier = FMath::Clamp(LinearMapScale, 0.0, 1.0);
 			NodeFrameData[NodeIdx].Weight *= WeightModifier;
 			NodeFrameData[NodeIdx].TargetOffsetTfm = NodeFrameData[NodeIdx].SourceOffsetTfm;
-			NodeFrameData[NodeIdx].bIsDamped = Settings.bSolveWithPropDamping && (WeightModifier>=1.0);
+			NodeFrameData[NodeIdx].bIsDamped = !GraphData.Nodes[NodeIdx].bIsUndamped && Settings.bSolveWithPropDamping && (WeightModifier>=1.0);
 		}
 		
 		// Set up resolved bone chain info for bone if it exists
