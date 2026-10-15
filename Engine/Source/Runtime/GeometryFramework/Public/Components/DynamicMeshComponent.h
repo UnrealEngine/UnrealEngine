@@ -698,7 +698,7 @@ protected:
 	UE_DEPRECATED(5.6, "Dynamic Mesh distance field support has been deprecated")
 	TAsyncComponentDataComputeQueue<FDistanceFieldVolumeData> DistanceFieldComputeQueue;
 	UE_DEPRECATED(5.6, "Dynamic Mesh distance field support has been deprecated")
-	virtual void OnNewDistanceFieldData_Async(TUniquePtr<FDistanceFieldVolumeData> NewData) {}
+	GEOMETRYFRAMEWORK_API virtual void OnNewDistanceFieldData_Async(TUniquePtr<FDistanceFieldVolumeData> NewData);
 
 
 

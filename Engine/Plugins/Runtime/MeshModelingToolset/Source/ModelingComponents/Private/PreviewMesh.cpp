@@ -79,6 +79,12 @@ void UPreviewMesh::Disconnect()
 }
 
 
+UPrimitiveComponent* UPreviewMesh::GetRootComponent()
+{
+	return DynamicMeshComponent;
+}
+
+
 void UPreviewMesh::SetMaterial(UMaterialInterface* Material)
 {
 	SetMaterial(0, Material);

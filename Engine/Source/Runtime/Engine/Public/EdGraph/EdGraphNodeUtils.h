@@ -101,20 +101,7 @@ public:
 private:
 	/** Helper to lookup from the GConfig the correct ini setting for displaying
 	 *  node and pin titles localized and updates the cache accordingly */
-	inline void UpdateCacheIternal(FText const& InText) const
-	{
-		bool bShouldUseLocalizedNodeAndPinNames = false;
-		GConfig->GetBool( TEXT("Internationalization"), TEXT("ShouldUseLocalizedNodeAndPinNames"), bShouldUseLocalizedNodeAndPinNames, GEditorSettingsIni );
-
-		if (bShouldUseLocalizedNodeAndPinNames)
-		{
-			CachedText = InText;
-		}
-		else
-		{
-			CachedText = FText::FromString(InText.BuildSourceString());
-		}
-	}
+	ENGINE_API void UpdateCacheIternal(FText const& InText) const;
 
 private:
 	/** Mutable so that SetCachedText() can remain const (callable by the node's GetNodeTitle() method)*/

@@ -88,6 +88,19 @@ FNativeGameplayTag::~FNativeGameplayTag()
 
 FName FNativeGameplayTag::NAME_NativeGameplayTag("Native");
 
+FGameplayTagTableRow FNativeGameplayTag::GetGameplayTagTableRow() const
+{
+#if !UE_BUILD_SHIPPING
+	ValidateTagRegistration();
+#endif
+
+#if WITH_EDITORONLY_DATA
+	return FGameplayTagTableRow(InternalTag.GetTagName(), DeveloperComment);
+#else
+	return FGameplayTagTableRow(InternalTag.GetTagName());
+#endif
+}
+
 #if !UE_BUILD_SHIPPING
 
 void FNativeGameplayTag::ValidateTagRegistration() const

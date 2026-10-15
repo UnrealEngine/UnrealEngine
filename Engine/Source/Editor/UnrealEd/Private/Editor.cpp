@@ -179,6 +179,26 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 UE_IMPLEMENT_STRUCT("/Script/UnrealEd", SlatePlayInEditorInfo);
 
 //////////////////////////////////////////////////////////////////////////
+// FScopedObjectMovement
+
+FScopedObjectMovement::FScopedObjectMovement( UObject* InObject )
+	: Object( InObject )
+{
+	if( GEditor && Object.IsValid() )
+	{
+		GEditor->BroadcastBeginObjectMovement( *Object );
+	}
+}
+
+FScopedObjectMovement::~FScopedObjectMovement()
+{
+	if( GEditor && Object.IsValid() )
+	{
+		GEditor->BroadcastEndObjectMovement( *Object );
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////
 // FReimportManager
 
 FReimportManager* FReimportManager::Instance()

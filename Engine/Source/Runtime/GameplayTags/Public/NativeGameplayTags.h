@@ -68,18 +68,7 @@ public:
 
 	FGameplayTag GetTag() const { return InternalTag; }
 
-	FGameplayTagTableRow GetGameplayTagTableRow() const
-	{
-#if !UE_BUILD_SHIPPING
-		ValidateTagRegistration();
-#endif
-
-#if WITH_EDITORONLY_DATA
-		return FGameplayTagTableRow(InternalTag.GetTagName(), DeveloperComment);
-#else
-		return FGameplayTagTableRow(InternalTag.GetTagName());
-#endif
-	}
+	GAMEPLAYTAGS_API FGameplayTagTableRow GetGameplayTagTableRow() const;
 
 #if UE_INCLUDE_NATIVE_GAMEPLAYTAG_METADATA
 	FName GetPlugin() const { return PluginName; }

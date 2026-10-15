@@ -560,6 +560,19 @@ void FSlateDrawElement::MakeRotatedShapedText(
 	}
 }
 
+void FSlateShapedTextElement::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	if (ShapedGlyphSequence.IsValid())
+	{
+		const_cast<FShapedGlyphSequence*>(ShapedGlyphSequence.Get())->AddReferencedObjects(Collector);
+	}
+
+	if (OverflowArgs.OverflowTextPtr.IsValid())
+	{
+		const_cast<FShapedGlyphSequence*>(OverflowArgs.OverflowTextPtr.Get())->AddReferencedObjects(Collector);
+	}
+}
+
 void FSlateDrawElement::MakeGradient( FSlateWindowElementList& ElementList, uint32 InLayer, const FPaintGeometry& PaintGeometry, TArray<FSlateGradientStop> InGradientStops, EOrientation InGradientType, ESlateDrawEffect InDrawEffects, FVector4f CornerRadius)
 {
 	PaintGeometry.CommitTransformsIfUsingLegacyConstructor();

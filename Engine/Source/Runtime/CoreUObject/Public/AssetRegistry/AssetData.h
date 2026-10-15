@@ -510,48 +510,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * @param bLoad (optional) loads the asset if it is unloaded.
 	 * @param LoadTags (optional) allows passing specific tags to the linker when loading the asset (@see ULevel::LoadAllExternalObjectsTag for an example usage)
 	 */
-	UObject* FastGetAsset(bool bLoad = false, TSet<FName> LoadTags = {}) const
-	{
-		if (!IsValid())
-		{
-			// Do not try to find the object if the fields are not set
-			return nullptr;
-		}
-
-		// We load PackageName rather than using GetObjectPath because external assets may be saved in a different package to their loaded path. 
-		UPackage* FoundPackage = FindObjectFast<UPackage>(nullptr, PackageName);
-
-		// We could find an existing package in memory that is still pending load in the loader.
-		if (FoundPackage && !FoundPackage->IsFullyLoaded())
-		{
-			FoundPackage = nullptr;
-		}
-
-		if (FoundPackage == nullptr && bLoad)
-		{
-			FLinkerInstancingContext InstancingContext(MoveTemp(LoadTags));
-			FoundPackage = LoadPackage(nullptr, *PackageName.ToString(), LOAD_None, nullptr, &InstancingContext);
-		}
-
-		if (!FoundPackage)
-		{
-			return nullptr;
-		}
-
-#if WITH_EDITORONLY_DATA
-		if (!OptionalOuterPath.IsNone())
-		{
-			TStringBuilder<FName::StringBufferSize> Builder;
-			AppendObjectPath(Builder);
-			return FindObject<UObject>(nullptr, *Builder);
-		}
-		else
-#endif
-		{
-			// If the package is loaded all objects in it must be loaded, just search for the asset in memory with its outer.
-			return FindObjectFast<UObject>(FoundPackage, AssetName);
-		}
-	}
+	COREUOBJECT_API UObject* FastGetAsset(bool bLoad = false, TSet<FName> LoadTags = {}) const;
 
 	/**
 	 * Returns the asset UObject if it is loaded or loads the asset if it is unloaded then returns the result 
@@ -599,40 +558,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/** Returns how package can be referenced from other plugins and mount points */
-	EAssetAccessSpecifier GetAssetAccessSpecifier() const
-	{
-		if (PackageFlags & PKG_NotExternallyReferenceable)
-		{
-			return EAssetAccessSpecifier::Private;
-		}
-		else if (PackageFlags & PKG_AccessSpecifierEpicInternal)
-		{
-			return EAssetAccessSpecifier::EpicInternal;
-		}
-
-		return EAssetAccessSpecifier::Public;
-	}
+	COREUOBJECT_API EAssetAccessSpecifier GetAssetAccessSpecifier() const;
 
 	/** Tries to find the package in memory if it is loaded, otherwise loads it. */
-	UPackage* GetPackage() const
-	{
-		if (PackageName.IsNone())
-		{
-			return nullptr;
-		}
-
-		UPackage* Package = FindPackage(NULL, *PackageName.ToString());
-		if (Package)
-		{
-			Package->FullyLoad();
-		}
-		else
-		{
-			Package = LoadPackage(NULL, *PackageName.ToString(), LOAD_None);
-		}
-
-		return Package;
-	}
+	COREUOBJECT_API UPackage* GetPackage() const;
 
 	/** Try to find the given tag  */
 	bool FindTag(const FName InTagName) const

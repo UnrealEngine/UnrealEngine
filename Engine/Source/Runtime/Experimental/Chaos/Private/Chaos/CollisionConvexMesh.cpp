@@ -105,6 +105,13 @@ namespace Chaos
 
 	}
 
+	FTriangleMesh FConvexBuilder::BuildConvexHullTriMesh(const TArray<FVec3Type>& InVertices)
+	{
+		TArray<TVec3<int32>> Indices;
+		BuildConvexHull(InVertices, Indices);
+		return FTriangleMesh(MoveTemp(Indices));
+	}
+
 	void FConvexBuilder::Build(const TArray<FVec3Type>& InVertices, TArray <FPlaneType>& OutPlanes, TArray<TArray<int32>>& OutFaceIndices, TArray<FVec3Type>& OutVertices, FAABB3Type& OutLocalBounds, EBuildMethod BuildMethod)
 	{
 		OutPlanes.Reset();

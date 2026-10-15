@@ -177,6 +177,11 @@ UE::MovieScene::FEntitySystemLinkerExtensionID UMovieSceneEntitySystemLinker::Re
 	return UE::MovieScene::FEntitySystemLinkerExtensionID{ StaticID++ };
 }
 
+void UMovieSceneEntitySystemLinker::SetWorld(UWorld* InWorld)
+{
+	WeakWorld = InWorld;
+}
+
 void UMovieSceneEntitySystemLinker::Reset()
 {
 	Events.AbandonLinker.Broadcast(this);

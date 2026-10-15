@@ -534,18 +534,7 @@ struct FSlateShapedTextElement : public FSlateDrawElement, public FSlateTintable
 		check(InArgs.OverflowDirection == ETextOverflowDirection::NoOverflow || InArgs.OverflowTextPtr.IsValid());
 	}
 
-	void AddReferencedObjects(FReferenceCollector& Collector)
-	{
-		if (ShapedGlyphSequence.IsValid())
-		{
-			const_cast<FShapedGlyphSequence*>(ShapedGlyphSequence.Get())->AddReferencedObjects(Collector);
-		}
-
-		if (OverflowArgs.OverflowTextPtr.IsValid())
-		{
-			const_cast<FShapedGlyphSequence*>(OverflowArgs.OverflowTextPtr.Get())->AddReferencedObjects(Collector);
-		}
-	}
+	SLATECORE_API void AddReferencedObjects(FReferenceCollector& Collector);
 };
 
 struct FSlateGradientElement : public FSlateDrawElement

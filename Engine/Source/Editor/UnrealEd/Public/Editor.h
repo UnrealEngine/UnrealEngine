@@ -446,25 +446,13 @@ public:
 	/**
 	 * Constructor.  Broadcasts a delegate to notify listeners an actor is about to move
 	 */
-	FScopedObjectMovement( UObject* InObject )
-		: Object( InObject )
-	{
-		if( GEditor && Object.IsValid() )
-		{
-			GEditor->BroadcastBeginObjectMovement( *Object );
-		}
-	}
+	UNREALED_API FScopedObjectMovement( UObject* InObject );
 
 	/**
 	 * Constructor.  Broadcasts a delegate to notify listeners an actor has moved
 	 */
-	~FScopedObjectMovement()
-	{
-		if( GEditor && Object.IsValid() )
-		{
-			GEditor->BroadcastEndObjectMovement( *Object );
-		}
-	}
+	UNREALED_API ~FScopedObjectMovement();
+
 private:
 	/** The object being moved */
 	TWeakObjectPtr<UObject> Object;

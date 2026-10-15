@@ -90,7 +90,7 @@ public:
 
 	// Accessors.
 	UWorld* GetWorld() const { return PreviewWorld; }
-	FSceneInterface* GetScene() const { return PreviewWorld->Scene; }
+	ENGINE_API FSceneInterface* GetScene() const;
 	bool IsInitialized() const { return PreviewWorld != nullptr; }
 
 	/** Access to line drawing */

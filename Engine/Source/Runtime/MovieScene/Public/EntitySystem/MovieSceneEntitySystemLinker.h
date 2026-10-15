@@ -221,7 +221,7 @@ public:
 	/**
 	 * Sets the world context for this linker
 	 */
-	void SetWorld(UWorld* InWorld) { WeakWorld = InWorld; }
+	MOVIESCENE_API void SetWorld(UWorld* InWorld);
 
 public:
 

@@ -341,12 +341,7 @@ namespace Chaos
 			}
 		}
 
-		static FTriangleMesh BuildConvexHullTriMesh(const TArray<FVec3Type>& InVertices)
-		{
-			TArray<TVec3<int32>> Indices;
-			BuildConvexHull(InVertices, Indices);
-			return FTriangleMesh(MoveTemp(Indices));
-		}
+		static CHAOS_API FTriangleMesh BuildConvexHullTriMesh(const TArray<FVec3Type>& InVertices);
 
 		static bool IsPerformanceWarning(int32 NumPlanes, int32 NumVertices)
 		{

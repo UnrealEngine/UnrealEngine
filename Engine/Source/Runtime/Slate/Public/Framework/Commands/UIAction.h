@@ -147,15 +147,7 @@ public:
 	 *
 	 * @return	Checked state for this action
 	 */
-	ECheckBoxState GetCheckState( ) const
-	{
-		if (GetActionCheckState.IsBound())
-		{
-			return GetActionCheckState.Execute();
-		}
-
-		return ECheckBoxState::Unchecked;
-	}
+	SLATE_API ECheckBoxState GetCheckState( ) const;
 
 	/**
 	 * Checks whether this action's execution delegate is bound.
@@ -196,16 +188,7 @@ public:
 	/**
 	 * Passthrough function to convert the result from an FIsActionChecked delegate into something that works with a FGetActionCheckState delegate
 	 */
-	static ECheckBoxState IsActionCheckedPassthrough(FIsActionChecked InDelegate)
-	{
-		if (InDelegate.IsBound())
-		{
-			const bool bIsChecked = InDelegate.Execute();
-			return bIsChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-		}
-
-		return ECheckBoxState::Unchecked;
-	}
+	static SLATE_API ECheckBoxState IsActionCheckedPassthrough(FIsActionChecked InDelegate);
 };
 
 /**

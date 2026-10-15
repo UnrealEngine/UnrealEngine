@@ -1718,6 +1718,10 @@ void UDynamicMeshComponent::BeginDestroy()
 	AggGeom.FreeRenderInfo();
 }
 
+// Distance Field Support
+
+void UDynamicMeshComponent::OnNewDistanceFieldData_Async(TUniquePtr<FDistanceFieldVolumeData> NewData) {}
+
 void UDynamicMeshComponent::EnableComplexAsSimpleCollision()
 {
 	SetComplexAsSimpleCollisionEnabled(true, true);

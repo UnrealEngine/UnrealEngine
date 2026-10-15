@@ -72,6 +72,27 @@ FUIAction::FUIAction(FExecuteAction InitExecuteAction, FCanExecuteAction InitCan
 { 
 }
 
+ECheckBoxState FUIAction::GetCheckState( ) const
+{
+	if (GetActionCheckState.IsBound())
+	{
+		return GetActionCheckState.Execute();
+	}
+
+	return ECheckBoxState::Unchecked;
+}
+
+ECheckBoxState FUIAction::IsActionCheckedPassthrough(FIsActionChecked InDelegate)
+{
+	if (InDelegate.IsBound())
+	{
+		const bool bIsChecked = InDelegate.Execute();
+		return bIsChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	}
+
+	return ECheckBoxState::Unchecked;
+}
+
 /////////////////////////////////////////////////////
 // FUIActionContext
 

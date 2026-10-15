@@ -7138,6 +7138,40 @@ void UClass::CreateLinkAndAddChildFunctionsToMap(const FClassFunctionLinkInfo* F
 }
 #endif // !UE_WITH_CONSTINIT_UOBJECT
 
+#if WITH_EDITOR
+void UClass::GenerateFunctionList(TArray<FName>& OutArray) const
+{
+	FUClassFuncScopeReadLock ScopeLock(FuncMapLock);
+	FuncMap.GenerateKeyArray(OutArray);
+}
+#endif // WITH_EDITOR
+
+void UClass::AddFunctionToFunctionMap(UFunction* Function, FName FuncName)
+{
+	{
+		FUClassFuncScopeWriteLock ScopeLock(FuncMapLock);
+		FuncMap.Add(FuncName, Function);
+	}
+	{
+		// Remove from the function cache if it exists
+		FUClassFuncScopeWriteLock ScopeLock(AllFunctionsCacheLock);
+		AllFunctionsCache.Remove(FuncName);
+	}
+}
+
+void UClass::RemoveFunctionFromFunctionMap(UFunction* Function)
+{
+	{
+		FUClassFuncScopeWriteLock ScopeLock(FuncMapLock);
+		FuncMap.Remove(Function->GetFName());
+	}
+	{
+		// Remove from the function cache if it exists
+		FUClassFuncScopeWriteLock ScopeLock(AllFunctionsCacheLock);
+		AllFunctionsCache.Remove(Function->GetFName());
+	}
+}
+
 void UClass::ClearFunctionMapsCaches()
 {
 	FUClassFuncScopeWriteLock ScopeLock(AllFunctionsCacheLock);

@@ -241,24 +241,8 @@ struct FMassSkinnedMeshInstanceVisualizationMeshDesc
 		return FMath::Max(0, MinimumAllowedLOD);
 	}
 
-	bool operator==(const FMassSkinnedMeshInstanceVisualizationMeshDesc& Other) const
-	{
-		return Asset == Other.Asset &&
-			TransformProvider == Other.TransformProvider &&
-			InstancedSkinnedMeshComponentClass == Other.InstancedSkinnedMeshComponentClass &&
-			MaterialOverrides == Other.MaterialOverrides &&
-			FMath::IsNearlyEqual(MinLODSignificance, Other.MinLODSignificance, KINDA_SMALL_NUMBER) &&
-			FMath::IsNearlyEqual(MaxLODSignificance, Other.MaxLODSignificance, KINDA_SMALL_NUMBER) &&
-			bCastShadows == Other.bCastShadows &&
-			Mobility == Other.Mobility &&
-			LocalTransform.Equals(Other.LocalTransform) &&
-			AnimationMinScreenSize == Other.AnimationMinScreenSize &&
-			GetAppliedMinimumAllowedLOD() == Other.GetAppliedMinimumAllowedLOD() &&
-			AttachSocketName == Other.AttachSocketName &&
-			AttachParentMeshIndex == Other.AttachParentMeshIndex &&
-			AttachChildBoneName == Other.AttachChildBoneName;
-	}
-	
+	UE_API bool operator==(const FMassSkinnedMeshInstanceVisualizationMeshDesc& Other) const;
+
 	friend inline uint32 GetTypeHash(const FMassSkinnedMeshInstanceVisualizationMeshDesc& MeshDesc)
 	{
 		uint32 Hash = 0x0;
@@ -623,16 +607,7 @@ struct FMassInstancedSkinnedMeshComponentSharedDataMap
 		return Data[DataIndex];
 	}
 
-	FMassInstancedSkinnedMeshComponentSharedData* GetAndMarkDirty(const FInstancedSkinnedMeshComponentSharedDataKey OwnerKey)
-	{
-		const int32* DataIndex = Map.Find(OwnerKey);
-		if (ensureMsgf(DataIndex, TEXT("%hs Failed to find OwnerKey %s"), __FUNCTION__, *GetNameSafe(OwnerKey.ResolveObjectPtrEvenIfGarbage())))
-		{
-			DirtyData[*DataIndex] = true;
-			return &Data[*DataIndex];
-		}
-		return nullptr;
-	}
+	UE_API FMassInstancedSkinnedMeshComponentSharedData* GetAndMarkDirty(const FInstancedSkinnedMeshComponentSharedDataKey OwnerKey);
 
 	template<typename... TArgs>
 	FMassInstancedSkinnedMeshComponentSharedData& FindOrAdd(const FInstancedSkinnedMeshComponentSharedDataKey OwnerKey, TArgs&&... InNewInstanceArgs)
@@ -989,14 +964,7 @@ public:
 		}
 	}
 
-	void AddInstancedSkinnedMeshComponent(FMassInstancedSkinnedMeshComponentSharedData& SharedData)
-	{
-		if (ensure(SharedData.GetInstancedSkinnedMeshComponent()))
-		{
-			InstancedSkinnedMeshComponents.Add(SharedData.GetMutableInstancedSkinnedMeshComponent());
-			SharedData.OnInstancedSkinnedMeshComponentReferenceStored();
-		}
-	}
+	UE_API void AddInstancedSkinnedMeshComponent(FMassInstancedSkinnedMeshComponentSharedData& SharedData);
 
 	int32 GetLODSignificanceRangesNum() const { return LODSignificanceRanges.Num(); }
 

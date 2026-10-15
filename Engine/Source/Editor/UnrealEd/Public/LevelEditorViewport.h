@@ -573,11 +573,7 @@ public:
 	 * 
 	 * @return  Pointer to a camera component to use for this viewport's view
 	 */
-	UCameraComponent* GetCameraComponentForView() const
-	{
-		const FLevelViewportActorLock& ActorLock = ActorLocks.GetLock(bLockedCameraView);
-		return Cast<UCameraComponent>(FindViewComponentForActor(ActorLock.GetLockedActor()));
-	}
+	UNREALED_API UCameraComponent* GetCameraComponentForView() const;
 
 	/**
 	 * Gets the actor lock. This is the actor locked to the viewport via the viewport menus.

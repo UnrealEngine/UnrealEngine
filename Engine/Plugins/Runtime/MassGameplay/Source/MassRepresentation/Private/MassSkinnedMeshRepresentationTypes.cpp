@@ -12,6 +12,24 @@ FMassSkinnedMeshInstanceVisualizationMeshDesc::FMassSkinnedMeshInstanceVisualiza
 	InstancedSkinnedMeshComponentClass = UInstancedSkinnedMeshComponent::StaticClass();
 }
 
+bool FMassSkinnedMeshInstanceVisualizationMeshDesc::operator==(const FMassSkinnedMeshInstanceVisualizationMeshDesc& Other) const
+{
+	return Asset == Other.Asset &&
+		TransformProvider == Other.TransformProvider &&
+		InstancedSkinnedMeshComponentClass == Other.InstancedSkinnedMeshComponentClass &&
+		MaterialOverrides == Other.MaterialOverrides &&
+		FMath::IsNearlyEqual(MinLODSignificance, Other.MinLODSignificance, KINDA_SMALL_NUMBER) &&
+		FMath::IsNearlyEqual(MaxLODSignificance, Other.MaxLODSignificance, KINDA_SMALL_NUMBER) &&
+		bCastShadows == Other.bCastShadows &&
+		Mobility == Other.Mobility &&
+		LocalTransform.Equals(Other.LocalTransform) &&
+		AnimationMinScreenSize == Other.AnimationMinScreenSize &&
+		GetAppliedMinimumAllowedLOD() == Other.GetAppliedMinimumAllowedLOD() &&
+		AttachSocketName == Other.AttachSocketName &&
+		AttachParentMeshIndex == Other.AttachParentMeshIndex &&
+		AttachChildBoneName == Other.AttachChildBoneName;
+}
+
 bool ValidateSkinnedMeshAttachmentConfig(
 	TConstArrayView<FMassSkinnedMeshInstanceVisualizationMeshDesc> Meshes,
 	const TCHAR* ContextName)
@@ -102,9 +120,35 @@ bool FSkinnedMeshInstanceVisualizationDesc::IsValid() const
 	return false;
 }
 
+//-----------------------------------------------------------------------------
+// FMassInstancedSkinnedMeshComponentSharedDataMap
+//-----------------------------------------------------------------------------
+FMassInstancedSkinnedMeshComponentSharedData* FMassInstancedSkinnedMeshComponentSharedDataMap::GetAndMarkDirty(const FInstancedSkinnedMeshComponentSharedDataKey OwnerKey)
+{
+	const int32* DataIndex = Map.Find(OwnerKey);
+	if (ensureMsgf(DataIndex, TEXT("%hs Failed to find OwnerKey %s"), __FUNCTION__, *GetNameSafe(OwnerKey.ResolveObjectPtrEvenIfGarbage())))
+	{
+		DirtyData[*DataIndex] = true;
+		return &Data[*DataIndex];
+	}
+	return nullptr;
+}
+
+//-----------------------------------------------------------------------------
+// FMassInstancedSkinnedMeshInfo
+//-----------------------------------------------------------------------------
 void FMassInstancedSkinnedMeshInfo::Reset()
 {
 	Desc.Reset();
 	InstancedSkinnedMeshComponents.Reset();
 	LODSignificanceRanges.Reset();
+}
+
+void FMassInstancedSkinnedMeshInfo::AddInstancedSkinnedMeshComponent(FMassInstancedSkinnedMeshComponentSharedData& SharedData)
+{
+	if (ensure(SharedData.GetInstancedSkinnedMeshComponent()))
+	{
+		InstancedSkinnedMeshComponents.Add(SharedData.GetMutableInstancedSkinnedMeshComponent());
+		SharedData.OnInstancedSkinnedMeshComponentReferenceStored();
+	}
 }

@@ -7,6 +7,20 @@
 #include "MuR/Types.h"
 
 
+uint32 GetTypeHash(const FCustomizableObjectAnimClassParameterValue& Key)
+{
+	uint32 Hash = GetTypeHash(Key.ParameterName);
+	Hash = HashCombine(Hash, GetTypeHash(GetPathNameSafe(Key.ParameterValue.Get())));
+
+	for (const TSubclassOf<UAnimInstance>& Value : Key.ParameterRangeValues)
+	{
+		Hash = HashCombine(Hash, GetTypeHash(GetPathNameSafe(Value.Get())));
+	}
+
+	return Hash;
+}
+
+
 uint32 GetTypeHash(const FCustomizableObjectExternalTypeParameterValue& Key)
 {
 	uint32 Hash = GetTypeHash(Key.ParameterName);

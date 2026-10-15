@@ -851,19 +851,7 @@ struct FSectionListItem
 	int32 DefaultMaterialIndex;
 
 
-	FSectionListItem(int32 InLodIndex, int32 InSectionIndex, FName InMaterialSlotName, int32 InMaterialSlotIndex, FName InOriginalMaterialSlotName, const TMap<int32, FName> &InAvailableMaterialSlotName, const UMaterialInterface* InMaterial, bool InIsSectionUsingCloth, int32 InThumbnailSize, bool InIsChunkSection, int32 InDefaultMaterialIndex)
-		: LodIndex(InLodIndex)
-		, SectionIndex(InSectionIndex)
-		, IsSectionUsingCloth(InIsSectionUsingCloth)
-		, ThumbnailSize(InThumbnailSize)
-		, Material(const_cast<UMaterialInterface*>(InMaterial))
-		, MaterialSlotName(InMaterialSlotName)
-		, MaterialSlotIndex(InMaterialSlotIndex)
-		, OriginalMaterialSlotName(InOriginalMaterialSlotName)
-		, AvailableMaterialSlotName(InAvailableMaterialSlotName)
-		, bIsChunkSection(InIsChunkSection)
-		, DefaultMaterialIndex(InDefaultMaterialIndex)
-	{}
+	PROPERTYEDITOR_API FSectionListItem(int32 InLodIndex, int32 InSectionIndex, FName InMaterialSlotName, int32 InMaterialSlotIndex, FName InOriginalMaterialSlotName, const TMap<int32, FName> &InAvailableMaterialSlotName, const UMaterialInterface* InMaterial, bool InIsSectionUsingCloth, int32 InThumbnailSize, bool InIsChunkSection, int32 InDefaultMaterialIndex);
 
 	bool operator==(const FSectionListItem& Other) const
 	{

@@ -86,7 +86,7 @@ public:
 	/**
 	 * @return internal Root Component of internal Actor
 	 */
-	UPrimitiveComponent* GetRootComponent() { return DynamicMeshComponent; }
+	UE_API UPrimitiveComponent* GetRootComponent();
 
 	//
 	// visualization parameters

@@ -681,6 +681,83 @@ FPrimaryAssetId FAssetData::GetPrimaryAssetId() const
 	return FPrimaryAssetId();
 }
 
+UObject* FAssetData::FastGetAsset(bool bLoad, TSet<FName> LoadTags) const
+{
+	if (!IsValid())
+	{
+		// Do not try to find the object if the fields are not set
+		return nullptr;
+	}
+
+	// We load PackageName rather than using GetObjectPath because external assets may be saved in a different package to their loaded path.
+	UPackage* FoundPackage = FindObjectFast<UPackage>(nullptr, PackageName);
+
+	// We could find an existing package in memory that is still pending load in the loader.
+	if (FoundPackage && !FoundPackage->IsFullyLoaded())
+	{
+		FoundPackage = nullptr;
+	}
+
+	if (FoundPackage == nullptr && bLoad)
+	{
+		FLinkerInstancingContext InstancingContext(MoveTemp(LoadTags));
+		FoundPackage = LoadPackage(nullptr, *PackageName.ToString(), LOAD_None, nullptr, &InstancingContext);
+	}
+
+	if (!FoundPackage)
+	{
+		return nullptr;
+	}
+
+#if WITH_EDITORONLY_DATA
+	if (!OptionalOuterPath.IsNone())
+	{
+		TStringBuilder<FName::StringBufferSize> Builder;
+		AppendObjectPath(Builder);
+		return FindObject<UObject>(nullptr, *Builder);
+	}
+	else
+#endif
+	{
+		// If the package is loaded all objects in it must be loaded, just search for the asset in memory with its outer.
+		return FindObjectFast<UObject>(FoundPackage, AssetName);
+	}
+}
+
+EAssetAccessSpecifier FAssetData::GetAssetAccessSpecifier() const
+{
+	if (PackageFlags & PKG_NotExternallyReferenceable)
+	{
+		return EAssetAccessSpecifier::Private;
+	}
+	else if (PackageFlags & PKG_AccessSpecifierEpicInternal)
+	{
+		return EAssetAccessSpecifier::EpicInternal;
+	}
+
+	return EAssetAccessSpecifier::Public;
+}
+
+UPackage* FAssetData::GetPackage() const
+{
+	if (PackageName.IsNone())
+	{
+		return nullptr;
+	}
+
+	UPackage* Package = FindPackage(NULL, *PackageName.ToString());
+	if (Package)
+	{
+		Package->FullyLoad();
+	}
+	else
+	{
+		Package = LoadPackage(NULL, *PackageName.ToString(), LOAD_None);
+	}
+
+	return Package;
+}
+
 void FAssetData::LoadAssets(TConstArrayView<FAssetData> Assets, TFunctionRef<void(UObject* Asset)> Callback, TSet<FName> LoadTags)
 {
 	FLinkerInstancingContext InstancingContext(MoveTemp(LoadTags));

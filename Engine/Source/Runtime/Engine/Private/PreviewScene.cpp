@@ -242,6 +242,11 @@ FString FPreviewScene::GetReferencerName() const
 	return TEXT("FPreviewScene");
 }
 
+FSceneInterface* FPreviewScene::GetScene() const
+{
+	return PreviewWorld->Scene;
+}
+
 void FPreviewScene::UpdateCaptureContents()
 {
 	// This function is called from FAdvancedPreviewScene::Tick, FBlueprintEditor::Tick, and FThumbnailPreviewScene::Tick,

@@ -4079,11 +4079,7 @@ public:
 	static COREUOBJECT_API void AssembleReferenceTokenStreams();
 
 #if WITH_EDITOR
-	void GenerateFunctionList(TArray<FName>& OutArray) const 
-	{ 
-		FUClassFuncScopeReadLock ScopeLock(FuncMapLock);
-		FuncMap.GenerateKeyArray(OutArray); 
-	}
+	COREUOBJECT_API void GenerateFunctionList(TArray<FName>& OutArray) const;
 #endif // WITH_EDITOR
 
 protected:
@@ -4244,18 +4240,7 @@ public:
 	COREUOBJECT_API void AddNativeFunction(const WIDECHAR* InName, FNativeFuncPtr InPointer);
 
 	/** Add a function to the function map */
-	void AddFunctionToFunctionMap(UFunction* Function, FName FuncName)
-	{
-		{
-			FUClassFuncScopeWriteLock ScopeLock(FuncMapLock);
-			FuncMap.Add(FuncName, Function);
-		}
-		{
-			// Remove from the function cache if it exists
-			FUClassFuncScopeWriteLock ScopeLock(AllFunctionsCacheLock);
-			AllFunctionsCache.Remove(FuncName);
-		}
-	}
+	COREUOBJECT_API void AddFunctionToFunctionMap(UFunction* Function, FName FuncName);
 
 #if UE_WITH_CONSTINIT_UOBJECT
 	/** Add all functions from the Children linked list to the function map */
@@ -4265,18 +4250,7 @@ public:
 #endif // UE_WITH_CONSTINIT_UOBJECT
 
 	/** Remove a function from the function map */
-	void RemoveFunctionFromFunctionMap(UFunction* Function)
-	{
-		{
-			FUClassFuncScopeWriteLock ScopeLock(FuncMapLock);
-			FuncMap.Remove(Function->GetFName());
-		}
-		{
-			// Remove from the function cache if it exists
-			FUClassFuncScopeWriteLock ScopeLock(AllFunctionsCacheLock);
-			AllFunctionsCache.Remove(Function->GetFName());
-		}
-	}
+	COREUOBJECT_API void RemoveFunctionFromFunctionMap(UFunction* Function);
 
 	/** Clears the function name caches, in case things have changed */
 	COREUOBJECT_API void ClearFunctionMapsCaches();

@@ -56,9 +56,7 @@ public:
 		: FStructView(InstancedStruct.GetScriptStruct(), InstancedStruct.GetMutableMemory())
 	{}
 
-	FStructView(const FSharedStruct& SharedStruct)
-		: FStructView(SharedStruct.GetScriptStruct(), SharedStruct.GetMemory())
-	{}
+	COREUOBJECT_API FStructView(const FSharedStruct& SharedStruct);
 
 	/** Creates a new FStructView from the templated struct. Note its not safe to make InStruct const ref as the original object may have been declared const */
 	template<typename T>
@@ -232,13 +230,9 @@ public:
 		: FConstStructView(InstancedStruct.GetScriptStruct(), InstancedStruct.GetMemory())
 	{}
 
-	FConstStructView(const FSharedStruct& SharedStruct)
-		: FConstStructView(SharedStruct.GetScriptStruct(), SharedStruct.GetMemory())
-	{}
+	COREUOBJECT_API FConstStructView(const FSharedStruct& SharedStruct);
 
-	FConstStructView(const FConstSharedStruct& SharedStruct)
-		: FConstStructView(SharedStruct.GetScriptStruct(), SharedStruct.GetMemory())
-	{}
+	COREUOBJECT_API FConstStructView(const FConstSharedStruct& SharedStruct);
 
 	FConstStructView(const FStructView StructView)
 		: FConstStructView(StructView.GetScriptStruct(), StructView.GetMemory())

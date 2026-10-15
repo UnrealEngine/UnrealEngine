@@ -4849,6 +4849,12 @@ void FLevelEditorViewportClient::MoveCameraToLockedItem(const bool bInvalidateHi
 	}
 }
 
+UCameraComponent* FLevelEditorViewportClient::GetCameraComponentForView() const
+{
+	const FLevelViewportActorLock& ActorLock = ActorLocks.GetLock(bLockedCameraView);
+	return Cast<UCameraComponent>(FindViewComponentForActor(ActorLock.GetLockedActor()));
+}
+
 UActorComponent* FLevelEditorViewportClient::FindViewComponentForActor(AActor const* Actor)
 {
 	UActorComponent* PreviewComponent = nullptr;
