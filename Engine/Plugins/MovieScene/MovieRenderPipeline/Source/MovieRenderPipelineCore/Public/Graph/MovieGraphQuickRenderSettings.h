@@ -141,7 +141,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Quick Render")
 	static UE_API void RefreshVariableAssignments(UMovieGraphQuickRenderModeSettings* InSettings);
 
-	/** Gets the Basic configuration used when the configuration type is Basic, or nullptr when using Graph configuration. */
+	/**
+	 * Gets the Basic configuration used when the configuration type is Basic (creating it if it does not exist yet), or nullptr when using Graph
+	 * configuration.
+	 */
 	UFUNCTION(BlueprintCallable, Category="Quick Render")
 	UE_API UMoviePipelineBasicConfig* GetBasicConfig();
 	UE_API const UMoviePipelineBasicConfig* GetBasicConfig() const;

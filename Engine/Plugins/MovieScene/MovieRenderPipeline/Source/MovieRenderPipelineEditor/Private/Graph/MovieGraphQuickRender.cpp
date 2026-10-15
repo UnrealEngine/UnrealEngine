@@ -437,15 +437,12 @@ bool UMovieGraphQuickRenderSubsystem::GenerateAndPopulateQueue(TObjectPtr<UMovie
 	UMovieGraphConfig* SourceQuickRenderGraph = nullptr;
 	if (InQuickRenderSettings->GetConfigurationType() == EMovieGraphQuickRenderConfigurationType::Basic)
 	{
+		// Duplicate the basic config before generating a graph so GenerateGraph() cannot mutate saved settings. Settings that have not created
+		// their Basic config yet (eg, constructed from scripting) render with the default Basic config.
 		const UMoviePipelineBasicConfig* BasicConfig = InQuickRenderSettings->GetBasicConfig();
-		if (!BasicConfig)
-		{
-			UE_LOGF(LogMovieRenderPipeline, Warning, "Quick Render: Basic configuration was not initialized.");
-			return false;
-		}
-
-		// Duplicate the basic config before generating a graph so GenerateGraph() cannot mutate saved settings.
-		UMoviePipelineBasicConfig* BasicConfigCopy = DuplicateObject(BasicConfig, GetTransientPackage());
+		UMoviePipelineBasicConfig* BasicConfigCopy = BasicConfig
+			? DuplicateObject(BasicConfig, GetTransientPackage())
+			: NewObject<UMoviePipelineBasicConfig>(GetTransientPackage());
 		SourceQuickRenderGraph = UMoviePipelineBasicConfig::GenerateGraph(BasicConfigCopy, GetTransientPackage());
 		if (!SourceQuickRenderGraph)
 		{
