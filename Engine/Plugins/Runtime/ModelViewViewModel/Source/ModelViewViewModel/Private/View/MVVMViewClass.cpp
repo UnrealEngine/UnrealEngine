@@ -853,7 +853,8 @@ FString FMVVMViewClass_Event::ToString(const UMVVMViewClass* ViewClass, FToStrin
 
 void UMVVMViewClass::Initialize(UUserWidget* UserWidget)
 {
-	ensure(UserWidget->GetExtension<UMVVMView>() == nullptr);
+	ensure(!UserWidget->GetExtensions(UMVVMView::StaticClass()).ContainsByPredicate([this](const UUserWidgetExtension* Extension) { return CastChecked<const UMVVMView>(Extension)->GetViewClass() == this; }));
+
 	UMVVMView* View = UserWidget->AddExtension<UMVVMView>();
 	if (ensure(View))
 	{
