@@ -274,8 +274,8 @@ namespace UnrealBuildTool.Modes
 			List<PluginInfo> CheckPlugins = new List<PluginInfo>();
 			if (bAllPlugins)
 			{
-				CheckPlugins.AddAll(Plugins.ReadEnginePlugins(Unreal.EngineDirectory).ToArray());
-				CheckPlugins.AddAll(Plugins.ReadProjectPlugins(Target.ProjectDirectory).ToArray());
+				CheckPlugins.AddAll([.. Plugins.ReadEnginePlugins(Unreal.EngineDirectory)]);
+				CheckPlugins.AddAll([.. Plugins.ReadProjectPlugins(Target.ProjectDirectory)]);
 			}
 			else if (Target.EnabledPlugins != null)
 			{

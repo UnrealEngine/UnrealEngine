@@ -90,7 +90,7 @@ namespace UnrealBuildTool
 		{
 			string GroupName = TimingName;
 			TimingData GroupedTimingData = new TimingData(GroupName, TimingDataType.Summary);
-			IEnumerable<IGrouping<string, TimingData>> Groups = UngroupedData.GroupBy(i => i.Name).OrderByDescending(g => g.Sum(d => d.ExclusiveDuration)).ToList();
+			IEnumerable<IGrouping<string, TimingData>> Groups = [.. UngroupedData.GroupBy(i => i.Name).OrderByDescending(g => g.Sum(d => d.ExclusiveDuration))];
 			foreach (IGrouping<string, TimingData> Group in Groups)
 			{
 				TimingData GroupedData = new TimingData(Group.Key, TimingDataType.None) { ExclusiveDuration = Group.Sum(d => d.ExclusiveDuration), Count = Group.Sum(d => d.Count) };

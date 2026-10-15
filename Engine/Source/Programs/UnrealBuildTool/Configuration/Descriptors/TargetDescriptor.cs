@@ -267,7 +267,7 @@ namespace UnrealBuildTool
 					}
 				}
 			}
-			this.AdditionalArguments = new CommandLineArguments(AdditionalArguments.ToArray());
+			this.AdditionalArguments = new CommandLineArguments([.. AdditionalArguments]);
 
 			Original = OriginalTargetDescriptor.From(this);
 		}

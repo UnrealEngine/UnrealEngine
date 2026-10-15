@@ -272,7 +272,7 @@ namespace UnrealBuildTool
 				GatherAllOutdatedActions(Actions, History, OutdatedActionDictionary, CppDependencies, bIgnoreOutdatedImportLibraries, Logger);
 
 				// Build a list of actions that are both needed for this target and outdated.
-				return Actions.Where(Action => OutdatedActionDictionary[Action]).ToList();
+				return [.. Actions.Where(Action => OutdatedActionDictionary[Action])];
 			}
 		}
 
@@ -612,7 +612,7 @@ namespace UnrealBuildTool
 								if (CyclicActions.ContainsKey(CyclicPrerequisiteAction))
 								{
 									List<FileItem> CyclicProducedItems =
-										CyclicPrerequisiteAction.ProducedItems.ToList();
+										[.. CyclicPrerequisiteAction.ProducedItems];
 									if (CyclicProducedItems.Count == 1)
 									{
 										CycleDescription += $"\t\t{ActionToIndex[CyclicPrerequisiteAction]} (produces: {CyclicProducedItems[0].AbsolutePath})\n";
@@ -662,7 +662,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			return PrerequisiteActions.ToList();
+			return [.. PrerequisiteActions];
 		}
 
 		/// <summary>

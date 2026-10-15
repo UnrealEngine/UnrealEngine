@@ -102,7 +102,7 @@ namespace UnrealBuildTool
 			_logger = logger;
 			_title = "Horde";
 			_ubaConfig = ubaConfig;
-			_hordeConfigs = hordeConfigs.ToArray();
+			_hordeConfigs = [.. hordeConfigs];
 			_timers = new Timer?[_hordeConfigs.Length];
 		}
 
@@ -183,7 +183,7 @@ namespace UnrealBuildTool
 
 					sessionTasks.Add(UBAHordeSession.TryCreateHordeSessionAsync(_ubaConfig, hordeConfig, computeClient, executor.Crypto, _ubaConfig.bStrict, _logger, cancellationToken));
 				}
-				_hordeSessionTasks = sessionTasks.ToArray();
+				_hordeSessionTasks = [.. sessionTasks];
 
 				for (uint i = 0; i != _hordeSessionTasks.Length; ++i)
 				{

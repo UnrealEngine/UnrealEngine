@@ -63,7 +63,7 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				ExcludedDirectorySuffixes = SubdirectoryNamesToExclude.Select(x => $"{Path.DirectorySeparatorChar}{x}").Union(DefaultExcludedDirectorySuffixes).ToArray();
+				ExcludedDirectorySuffixes = [.. SubdirectoryNamesToExclude.Select(x => $"{Path.DirectorySeparatorChar}{x}").Union(DefaultExcludedDirectorySuffixes)];
 			}
 
 			// Find all the files
@@ -98,7 +98,7 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				ExcludedDirectorySuffixes = SubdirectoryNamesToExclude.Select(x => $"{Path.DirectorySeparatorChar}{x}").Union(DefaultExcludedDirectorySuffixes).ToArray();
+				ExcludedDirectorySuffixes = [.. SubdirectoryNamesToExclude.Select(x => $"{Path.DirectorySeparatorChar}{x}").Union(DefaultExcludedDirectorySuffixes)];
 			}
 
 			// Find all the files

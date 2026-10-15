@@ -179,7 +179,7 @@ namespace UnrealBuildTool
 			{
 				Task<TraceData[]> Tasks = Task.WhenAll(SourceFiles.Select(x => GetTraceData(x, Logger)));
 				TraceData[] RawTraceData = await Tasks;
-				List<TraceData> TraceDatas = RawTraceData.OrderBy(x => x.Module).ThenBy(x => x.Name).ToList();
+				List<TraceData> TraceDatas = [.. RawTraceData.OrderBy(x => x.Module).ThenBy(x => x.Name)];
 
 				string TempFilePath = Path.Join(Path.GetTempPath(), AggregateFile.GetFileName() + ".tmp");
 				using (StreamWriter Writer = new StreamWriter(TempFilePath))
@@ -197,7 +197,7 @@ namespace UnrealBuildTool
 			{
 				Task<ClangTrace[]> Tasks = Task.WhenAll(SourceFiles.Select(x => ParseTimingDataFileAsync(x, Logger)));
 				ClangTrace[] RawTraceData = await Tasks;
-				List<ClangTrace> ClangTraces = RawTraceData.ToList();
+				List<ClangTrace> ClangTraces = [.. RawTraceData];
 
 				Dictionary<FileReference, List<long>> Sources = new Dictionary<FileReference, List<long>>();
 				foreach (ClangTrace ClangTrace in ClangTraces.Where(x => x.traceEvents != null))

@@ -329,7 +329,7 @@ namespace UnrealBuildTool
 			DependenciesToSkipPerArchitecture = Rules.DependenciesToSkipPerArchitecture;
 
 			// get the module directories from the module
-			ModuleDirectories = Rules.GetAllModuleDirectories().Select(dirRef => DirectoryItem.GetItemByDirectoryReference(dirRef)).ToArray();
+			ModuleDirectories = [.. Rules.GetAllModuleDirectories().Select(dirRef => DirectoryItem.GetItemByDirectoryReference(dirRef))];
 
 			// Add any additional debug visualizers 
 			foreach (string natVisPath in HashSetFromOptionalEnumerableStringParameter(Rules.PublicDebugVisualizerPaths))
@@ -1026,7 +1026,7 @@ namespace UnrealBuildTool
 						{
 							DependenciesToSkip[Pair.Key] = new HashSet<UnrealArch>();
 						}
-						DependenciesToSkip[Pair.Key] = DependenciesToSkip[Pair.Key].Union(Pair.Value).ToHashSet();
+						DependenciesToSkip[Pair.Key] = [.. DependenciesToSkip[Pair.Key].Union(Pair.Value)];
 					}
 				}
 			}

@@ -133,11 +133,11 @@ namespace UnrealBuildTool
 			}
 			if (PlatformAllowList != null && PlatformAllowList.Length > 0)
 			{
-				Writer.WriteStringArrayField("PlatformAllowList", PlatformAllowList.Select(x => x.ToString()).ToArray());
+				Writer.WriteStringArrayField("PlatformAllowList", [.. PlatformAllowList.Select(x => x.ToString())]);
 			}
 			if (PlatformDenyList != null && PlatformDenyList.Length > 0)
 			{
-				Writer.WriteStringArrayField("PlatformDenyList", PlatformDenyList.Select(x => x.ToString()).ToArray());
+				Writer.WriteStringArrayField("PlatformDenyList", [.. PlatformDenyList.Select(x => x.ToString())]);
 			}
 			if (TargetConfigurationAllowList != null && TargetConfigurationAllowList.Length > 0)
 			{
@@ -161,7 +161,7 @@ namespace UnrealBuildTool
 			}
 			if (SupportedTargetPlatforms != null && SupportedTargetPlatforms.Length > 0)
 			{
-				Writer.WriteStringArrayField("SupportedTargetPlatforms", SupportedTargetPlatforms.Select(x => x.ToString()).ToArray());
+				Writer.WriteStringArrayField("SupportedTargetPlatforms", [.. SupportedTargetPlatforms.Select(x => x.ToString())]);
 			}
 			if (bHasExplicitPlatforms)
 			{
@@ -267,7 +267,7 @@ namespace UnrealBuildTool
 		{
 			if (Plugins != null && Plugins.Length > 0)
 			{
-				JsonObject[] JsonObjects = Plugins.Select(X => X.ToJsonObject()).ToArray();
+				JsonObject[] JsonObjects = [.. Plugins.Select(X => X.ToJsonObject())];
 				InObject.AddOrSetFieldValue(Name, JsonObjects);
 			}
 		}

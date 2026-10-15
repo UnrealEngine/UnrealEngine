@@ -110,8 +110,8 @@ namespace UnrealBuildTool
 				List<ProjectFile> ProjectsToGenerate = new List<ProjectFile>(GeneratedProjectFiles);
 				if (ProjectNames.Any())
 				{
-					ProjectsToGenerate = ProjectsToGenerate.Where(it =>
-						ProjectNames.Contains(it.ProjectFilePath.GetFileNameWithoutAnyExtensions())).ToList();
+					ProjectsToGenerate = [.. ProjectsToGenerate.Where(it =>
+						ProjectNames.Contains(it.ProjectFilePath.GetFileNameWithoutAnyExtensions()))];
 				}
 
 				int TotalProjectFileCount = ProjectsToGenerate.Count;
@@ -122,7 +122,7 @@ namespace UnrealBuildTool
 					PlatformsToGenerate.IntersectWith(Platforms);
 				}
 
-				List<UnrealTargetPlatform> FilteredPlatforms = PlatformsToGenerate.Where(it =>
+				List<UnrealTargetPlatform> FilteredPlatforms = [.. PlatformsToGenerate.Where(it =>
 				{
 					// Skip deprecated platforms if they are not specified in commandline arguments directly 
 					if (DeprecatedPlatforms.Contains(it) && !Platforms.Contains(it))
@@ -140,7 +140,7 @@ namespace UnrealBuildTool
 						it);
 					Logger.LogWarning("Platform will be ignored in project file generation");
 					return false;
-				}).ToList();
+				})];
 
 				HashSet<UnrealTargetConfiguration> ConfigurationsToGenerate = new HashSet<UnrealTargetConfiguration>(SupportedConfigurations);
 				if (TargetConfigurations.Any())
@@ -153,7 +153,7 @@ namespace UnrealBuildTool
 					RiderProjectFile? CurProject = ProjectsToGenerate[ProjectFileIndex] as RiderProjectFile;
 					if (CurProject != null)
 					{
-						if (!CurProject.WriteProjectFile(FilteredPlatforms, ConfigurationsToGenerate.ToList(),
+						if (!CurProject.WriteProjectFile(FilteredPlatforms, [.. ConfigurationsToGenerate],
 							PlatformProjectGenerators, Minimize, Logger))
 						{
 							return false;
@@ -199,7 +199,7 @@ namespace UnrealBuildTool
 			List<FileReference> AllTargetFiles = DiscoverTargets(AllGames, Logger, OnlyGameProject, SupportedPlatforms, bIncludeEngineSource: bIncludeEngineSource, bIncludeTempTargets: bIncludeTempTargets);
 
 			// Sort the targets by name. When we have multiple targets of a given type for a project, we'll use the order to determine which goes in the primary project file (so that client names with a suffix will go into their own project).
-			AllTargetFiles = AllTargetFiles.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase).ToList();
+			AllTargetFiles = [.. AllTargetFiles.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase)];
 
 			// Separate the .target.cs files that are platform extension specializations, per target name. These will be added alongside their base target.cs
 			HashSet<FileReference> AllSubTargetFiles;
@@ -399,8 +399,8 @@ namespace UnrealBuildTool
 						ProjectFilePath: ProjectFilePath,
 						UnrealProjectFilePath: CheckProjectFile,
 						TargetRules: TargetRulesObject,
-						SupportedPlatforms: TargetRulesObject.GetSupportedPlatforms()
-							.Where(x => UEBuildPlatform.TryGetBuildPlatform(x, out _)).ToArray(),
+						SupportedPlatforms: [.. TargetRulesObject.GetSupportedPlatforms()
+							.Where(x => UEBuildPlatform.TryGetBuildPlatform(x, out _))],
 						CreateRulesDelegate: (Platform, Configuration) =>
 							RulesAssembly.CreateTargetRules(TargetName, Platform, Configuration, null, CheckProjectFile,
 								null, Logger),

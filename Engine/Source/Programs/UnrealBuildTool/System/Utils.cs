@@ -1263,7 +1263,7 @@ namespace UnrealBuildTool
 						Logger.LogDebug("-Target argument detected in original command line args. Will attempt to subparse in search of ProjectFile.");
 
 						FileReference? targetProjectFile = null;
-						CommandLineArguments subCommand = new CommandLineArguments(ParseArgumentList(Arguments[Idx]).ToArray());
+						CommandLineArguments subCommand = new CommandLineArguments([.. ParseArgumentList(Arguments[Idx])]);
 
 						if (Arguments[Idx].Contains("-Project", StringComparison.OrdinalIgnoreCase)) //If there's a -Project argument, just recurse and let the rest capture. Ignore any other sources within this -Target="..."
 						{

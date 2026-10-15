@@ -451,7 +451,7 @@ namespace UnrealBuildTool
 					LinkEnvironment ArchEnvironment = new LinkEnvironment(LinkEnvironment, Arch);
 					if (!bBuildImportLibraryOnly)
 					{
-						ArchEnvironment.OutputFilePaths = LinkEnvironment.OutputFilePaths.Select(x => new FileReference($"{LinkEnvironment.IntermediateDirectory}/{Path.GetFileName(x.FullName)}_{Arch}")).ToList();
+						ArchEnvironment.OutputFilePaths = [.. LinkEnvironment.OutputFilePaths.Select(x => new FileReference($"{LinkEnvironment.IntermediateDirectory}/{Path.GetFileName(x.FullName)}_{Arch}"))];
 					}
 
 					PerArchOutputFiles.Add(LinkArchitectureFiles(ArchEnvironment, LinkEnvironment.OutputFilePath, bBuildImportLibraryOnly, Graph));
@@ -486,7 +486,7 @@ namespace UnrealBuildTool
 				DirectoryReference.CreateDirectory(LinkEnvironment.IntermediateDirectory!);
 			}
 
-			return OutputFiles.ToArray();
+			return [.. OutputFiles];
 		}
 
 		private FileItem MakeStubItem(LinkEnvironment LinkEnvironment, string DylibPath)
@@ -917,7 +917,7 @@ namespace UnrealBuildTool
 
 			if (Target.bUsePDBFiles == true)
 			{
-				KeyValuePair<FileReference, BuildProductType>[] BuildProductsArray = BuildProducts.ToArray();
+				KeyValuePair<FileReference, BuildProductType>[] BuildProductsArray = [.. BuildProducts];
 
 				foreach (KeyValuePair<FileReference, BuildProductType> BuildProductPair in BuildProductsArray)
 				{
@@ -1033,7 +1033,7 @@ namespace UnrealBuildTool
 			TargetMakefile Makefile = MakefileBuilder.Makefile;
 
 			// Re-add any .dSYM files that may have been stripped out.
-			List<string> OutputFiles = Makefile.OutputItems.Select(Item => Path.ChangeExtension(Item.FullName, ".dSYM")).Distinct().ToList();
+			List<string> OutputFiles = [.. Makefile.OutputItems.Select(Item => Path.ChangeExtension(Item.FullName, ".dSYM")).Distinct()];
 			foreach (FileItem DebugItem in DebugInfoFiles)
 			{
 				if (OutputFiles.Any(Item => String.Equals(Item, DebugItem.FullName, StringComparison.OrdinalIgnoreCase)))

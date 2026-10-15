@@ -74,7 +74,7 @@ namespace UnrealBuildTool
 		{
 			PrimaryProjectFolder? ResultFolder = null;
 
-			List<string> FolderNames = SubFolderName.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], 2, StringSplitOptions.RemoveEmptyEntries).ToList();
+			List<string> FolderNames = [.. SubFolderName.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], 2, StringSplitOptions.RemoveEmptyEntries)];
 			string FirstFolderName = FolderNames[0];
 
 			bool AlreadyExists = false;
@@ -737,7 +737,7 @@ namespace UnrealBuildTool
 				ProjectDirs.Add(EngineExtras);
 				DiscoverCSharpProgramProjectsRecursivelyInternal(EngineExtras, FoundProjects, Queue);
 
-				ProjectDirs = ProjectDirs.Union(AllEngineDirectories).ToList();
+				ProjectDirs = [.. ProjectDirs.Union(AllEngineDirectories)];
 				foreach (DirectoryReference EngineDir in AllEngineDirectories)
 				{
 					DiscoverCSharpProgramProjectsRecursivelyInternal(EngineDir, FoundProjects, Queue);
@@ -748,7 +748,7 @@ namespace UnrealBuildTool
 			{
 				DirectoryReference GameRootFolder = GameProjectFile.Directory;
 				List<DirectoryReference> AllGameDirectories = Unreal.GetExtensionDirs(GameRootFolder, "Source/Programs");
-				ProjectDirs = ProjectDirs.Union(AllGameDirectories).ToList();
+				ProjectDirs = [.. ProjectDirs.Union(AllGameDirectories)];
 				foreach (DirectoryReference GameDir in AllGameDirectories)
 				{
 					DiscoverCSharpProgramProjectsRecursivelyInternal(GameDir, FoundProjects, Queue);
@@ -758,7 +758,7 @@ namespace UnrealBuildTool
 
 			List<Task> ProjectParseTasks = [];
 
-			string[] UnsupportedPlatformNames = Utils.MakeListOfUnsupportedPlatforms(SupportedPlatforms, bIncludeUnbuildablePlatforms: true, Logger).ToArray();
+			string[] UnsupportedPlatformNames = [.. Utils.MakeListOfUnsupportedPlatforms(SupportedPlatforms, bIncludeUnbuildablePlatforms: true, Logger)];
 			foreach (FileReference FoundProject in FoundProjects)
 			{
 				foreach (DirectoryReference ProjectDir in ProjectDirs)
@@ -1197,7 +1197,7 @@ namespace UnrealBuildTool
 			}
 
 			// Sort the targets by name. When we have multiple targets of a given type for a project, we'll use the order to determine which goes in the primary project file (so that client names with a suffix will go into their own project).
-			AllTargetFiles = AllTargetFiles.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase).ToList();
+			AllTargetFiles = [.. AllTargetFiles.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase)];
 
 			// Remove any game projects that don't have a target (or are under a directory "Programs" since they don't have Targets under the .uproject)
 			List<FileReference> CodeBasedGameProjects = new(AllGameProjects);
@@ -1225,7 +1225,7 @@ namespace UnrealBuildTool
 
 			// Find all of the module files.  This will filter out any modules or targets that don't belong to platforms
 			// we're generating project files for.
-			List<FileReference> AllModuleFiles = DiscoverModules(CodeBasedGameProjects, AdditionalSearchPaths.Values.SelectMany(x => x).ToList());
+			List<FileReference> AllModuleFiles = DiscoverModules(CodeBasedGameProjects, [.. AdditionalSearchPaths.Values.SelectMany(x => x)]);
 
 			List<ProjectFile> EngineProjects = new List<ProjectFile>();
 			List<ProjectFile> GameProjects = new List<ProjectFile>();
@@ -1679,9 +1679,9 @@ namespace UnrealBuildTool
 				using TelemetrySpan DotNetTimer = UbtTracer.StartActiveSpan("Adding DotNet Programs");
 
 				// gather engine directories across extension dirs
-				string[] UnsupportedPlatformNames = Utils.MakeListOfUnsupportedPlatforms(SupportedPlatforms, bIncludeUnbuildablePlatforms: true, Logger).ToArray();
+				string[] UnsupportedPlatformNames = [.. Utils.MakeListOfUnsupportedPlatforms(SupportedPlatforms, bIncludeUnbuildablePlatforms: true, Logger)];
 				List<DirectoryReference> AllEngineDirectories =
-					Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Source/Programs").Where(x =>
+					[.. Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Source/Programs").Where(x =>
 					{
 						if (x.ContainsAnyNames(UnsupportedPlatformNames, Unreal.EngineDirectory))
 						{
@@ -1689,7 +1689,7 @@ namespace UnrealBuildTool
 							return false;
 						}
 						return true;
-					}).ToList();
+					})];
 
 				// Add UnrealBuildTool to the primary project
 				DotnetProjectTasks.Add(Task.Run(() => AddUnrealBuildToolProject(ProgramsFolder)));
@@ -2179,7 +2179,7 @@ namespace UnrealBuildTool
 		protected static List<FileReference> DiscoverModules(List<FileReference> AllGameProjects, List<DirectoryReference>? AdditionalSearchPaths)
 		{
 			// Locate all modules (*.Build.cs files)
-			return Rules.FindAllRulesSourceFiles(Rules.RulesFileType.Module, gameFolders: AllGameProjects.Select(x => x.Directory).ToList(), foreignPlugins: null, additionalSearchPaths: AdditionalSearchPaths);
+			return Rules.FindAllRulesSourceFiles(Rules.RulesFileType.Module, gameFolders: [.. AllGameProjects.Select(x => x.Directory)], foreignPlugins: null, additionalSearchPaths: AdditionalSearchPaths);
 		}
 
 		/// <summary>
@@ -2195,7 +2195,7 @@ namespace UnrealBuildTool
 			List<string> UnsupportedPlatformNameStrings = Utils.MakeListOfUnsupportedPlatforms(SupportedPlatforms, bIncludeUnbuildablePlatforms: true, Logger);
 
 			// Locate all targets (*.Target.cs files)
-			List<FileReference> FoundTargetFiles = Rules.FindAllRulesSourceFiles(Rules.RulesFileType.Target, AllGameProjects.Select(x => x.Directory).ToList(), foreignPlugins: null, additionalSearchPaths: null, includeEngine: bIncludeEngineSource, includeTempTargets: bIncludeTempTargets);
+			List<FileReference> FoundTargetFiles = Rules.FindAllRulesSourceFiles(Rules.RulesFileType.Target, [.. AllGameProjects.Select(x => x.Directory)], foreignPlugins: null, additionalSearchPaths: null, includeEngine: bIncludeEngineSource, includeTempTargets: bIncludeTempTargets);
 			foreach (FileReference CurTargetFile in FoundTargetFiles)
 			{
 				string CleanTargetFileName = Utils.CleanDirectorySeparators(CurTargetFile.FullName);
@@ -2578,7 +2578,7 @@ namespace UnrealBuildTool
 			if (ShouldGenerateIntelliSenseData() && Targets.Any())
 			{
 				// Ignore projects for platforms we can't build for
-				List<(ProjectFile, ProjectTarget)> SupportedTargets = Targets.Where(x => x.Item2.SupportedPlatforms.Any(x => GetIntelliSensePlatforms().Contains(x))).ToList();
+				List<(ProjectFile, ProjectTarget)> SupportedTargets = [.. Targets.Where(x => x.Item2.SupportedPlatforms.Any(x => GetIntelliSensePlatforms().Contains(x)))];
 
 				using TelemetrySpan CompileTimer = UbtTracer.StartActiveSpan("Compiling Rules Assemblies");
 				using (ProgressWriter Progress = new ProgressWriter("Compiling Rules Assemblies", true, Logger))
@@ -2601,7 +2601,7 @@ namespace UnrealBuildTool
 						UnrealArchitectures DefaultArchitecture = UnrealArchitectureConfig.ForPlatform(BuildHostPlatform.Current.Platform).ActiveArchitectures(CurTarget.UnrealProjectFilePath, CurTarget.Name);
 
 						// Create the target descriptor
-						TargetDescriptor TargetDesc = new TargetDescriptor(CurTarget.UnrealProjectFilePath, CurTarget.Name, BuildHostPlatform.Current.Platform, UnrealTargetConfiguration.Development, DefaultArchitecture, new CommandLineArguments(NewArguments.ToArray()));
+						TargetDescriptor TargetDesc = new TargetDescriptor(CurTarget.UnrealProjectFilePath, CurTarget.Name, BuildHostPlatform.Current.Platform, UnrealTargetConfiguration.Development, DefaultArchitecture, new CommandLineArguments([.. NewArguments]));
 						TargetDesc.IntermediateEnvironment = UnrealIntermediateEnvironment.GenerateProjectFiles;
 
 						// Create the target rules assembly 
@@ -2641,7 +2641,7 @@ namespace UnrealBuildTool
 								UnrealArchitectures DefaultArchitecture = UnrealArchitectureConfig.ForPlatform(IntellisensePlatform).ActiveArchitectures(CurTarget.UnrealProjectFilePath, CurTarget.Name);
 
 								// Create the target descriptor
-								TargetDescriptor TargetDesc = new TargetDescriptor(CurTarget.UnrealProjectFilePath, CurTarget.Name, IntellisensePlatform, UnrealTargetConfiguration.Development, DefaultArchitecture, new CommandLineArguments(NewArguments.ToArray()));
+								TargetDescriptor TargetDesc = new TargetDescriptor(CurTarget.UnrealProjectFilePath, CurTarget.Name, IntellisensePlatform, UnrealTargetConfiguration.Development, DefaultArchitecture, new CommandLineArguments([.. NewArguments]));
 								TargetDesc.IntermediateEnvironment = UnrealIntermediateEnvironment.GenerateProjectFiles;
 
 								// Create the target
@@ -2733,7 +2733,7 @@ namespace UnrealBuildTool
 					{
 						// We have to sort this array because there are multiple .build.cs that shares same Source folder (WireInterface among others)
 						// And the source files end up under different module if this list is not sorted.
-						(UEBuildModuleCPP, CppCompileEnvironment)[] moduleAndEnv = kv.Value.ToArray();
+						(UEBuildModuleCPP, CppCompileEnvironment)[] moduleAndEnv = [.. kv.Value];
 						Array.Sort(moduleAndEnv, static (a, b) => a.Item1.IntermediateDirectory.CompareTo(b.Item1.IntermediateDirectory));
 						foreach ((UEBuildModuleCPP module, CppCompileEnvironment compileEnv) in moduleAndEnv)
 						{
@@ -2797,7 +2797,7 @@ namespace UnrealBuildTool
 
 			if (ConfigurationNames == null)
 			{
-				AllowedTargetConfigurations = Enum.GetValues(typeof(UnrealTargetConfiguration)).Cast<UnrealTargetConfiguration>().ToList();
+				AllowedTargetConfigurations = [.. Enum.GetValues(typeof(UnrealTargetConfiguration)).Cast<UnrealTargetConfiguration>()];
 			}
 			else
 			{
@@ -2896,7 +2896,7 @@ namespace UnrealBuildTool
 						AdditionalPluginData PluginData;
 						if (!AdditionalPluginsByDirectory.TryGetValue(AdditionalPluginDirectory, out PluginData))
 						{
-							PluginData = new AdditionalPluginData(PluginsBase.EnumeratePlugins(AdditionalPluginDirectory).ToList());
+							PluginData = new AdditionalPluginData([.. PluginsBase.EnumeratePlugins(AdditionalPluginDirectory)]);
 							AdditionalPluginsByDirectory.Add(AdditionalPluginDirectory, PluginData);
 						}
 
@@ -3364,7 +3364,7 @@ namespace UnrealBuildTool
 
 			RulesAssembly EngineRulesAssembly = RulesCompiler.CreateEngineRulesAssembly(false, false, false, Logger);
 
-			List<FileReference> AllTargetsExceptSubTargets = AllTargetFiles.Except(AllSubTargetFiles).ToList();
+			List<FileReference> AllTargetsExceptSubTargets = [.. AllTargetFiles.Except(AllSubTargetFiles)];
 
 			Dictionary<FileReference, (
 				TargetRules TargetRulesObject,
@@ -3704,10 +3704,10 @@ namespace UnrealBuildTool
 						ProjectFilePath: ProjectFilePath,
 						UnrealProjectFilePath: CheckProjectFile,
 						TargetRules: TargetRulesObject,
-						SupportedPlatforms: TargetRulesObject.GetSupportedPlatforms().Where(
+						SupportedPlatforms: [.. TargetRulesObject.GetSupportedPlatforms().Where(
 												x => UEBuildPlatform.TryGetBuildPlatform(x, out UEBuildPlatform? _) &&
 												(TargetRulesObject.LinkType != TargetLinkType.Modular || !UEBuildPlatform.PlatformRequiresMonolithicBuilds(x))
-												).ToArray(),
+												)],
 						CreateRulesDelegate: (Platform, Configuration) => RulesAssembly.CreateTargetRules(TargetName, Platform, Configuration, null, CheckProjectFile, new CommandLineArguments(GetTargetArguments(Arguments)), Logger, false, TargetRulesValidationOptions.ValidateNothing, UnrealIntermediateEnvironment.GenerateProjectFiles),
 						CreateRulesDelegateWithArch: (Platform, Configuration, Arch) => RulesAssembly.CreateTargetRules(TargetName, Platform, Configuration, new(Arch), CheckProjectFile, new CommandLineArguments(GetTargetArguments(Arguments)), Logger, false, TargetRulesValidationOptions.ValidateNothing, UnrealIntermediateEnvironment.GenerateProjectFiles)
 					);

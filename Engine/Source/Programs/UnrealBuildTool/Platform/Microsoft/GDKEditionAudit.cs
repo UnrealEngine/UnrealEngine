@@ -166,7 +166,7 @@ namespace UnrealBuildTool
 						if (RawData.Length == 2)
 						{
 							// Step 3: get each byte of the hex data
-							byte[] SectionBytes = RawData[1].Split([' '], StringSplitOptions.RemoveEmptyEntries).Select(s => Convert.ToByte(s, 16)).ToArray();
+							byte[] SectionBytes = [.. RawData[1].Split([' '], StringSplitOptions.RemoveEmptyEntries).Select(s => Convert.ToByte(s, 16))];
 							// Step 4: convert the bytes into string table. The bytes contain a series of null-terminated strings
 							string[] XBLDStrings = System.Text.Encoding.ASCII.GetString(SectionBytes).Split(['\0'], StringSplitOptions.RemoveEmptyEntries);
 

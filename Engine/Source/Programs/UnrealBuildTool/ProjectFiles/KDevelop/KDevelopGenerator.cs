@@ -327,8 +327,8 @@ namespace UnrealBuildTool
 				}
 			}
 
-			IncludeDirectories = IncludeDirectories.Distinct().ToList();
-			DefineHolder = DefineHolder.Distinct().ToList();
+			IncludeDirectories = [.. IncludeDirectories.Distinct()];
+			DefineHolder = [.. DefineHolder.Distinct()];
 
 			// Path=. applies these includes and defines to the whole project tree.
 			FileContent.Append("[CustomDefinesAndIncludes][ProjectPath0]\n");

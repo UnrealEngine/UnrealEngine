@@ -114,7 +114,7 @@ namespace UnrealBuildTool
 				}
 
 				// Find all the input files
-				List<FileReference> temporaryInputFileLocations = InputFiles.Select(x => x.Location).ToList();
+				List<FileReference> temporaryInputFileLocations = [.. InputFiles.Select(x => x.Location)];
 
 				if (projectRootDirectory != null)
 				{
@@ -133,7 +133,7 @@ namespace UnrealBuildTool
 				WriteEnvironmentXml(environmentXml, logger);
 				temporaryInputFileLocations.Add(environmentXml);
 
-				FileReference[] inputFileLocations = temporaryInputFileLocations.ToArray();
+				FileReference[] inputFileLocations = [.. temporaryInputFileLocations];
 
 				// Get the path to the schema
 				FileReference schemaFile = GetSchemaLocation(projectRootDirectory);
@@ -356,7 +356,7 @@ namespace UnrealBuildTool
 					}
 				}
 
-				s_cachedInputFiles = inputFilesFound.ToArray();
+				s_cachedInputFiles = [.. inputFilesFound];
 
 				logger.LogDebug("Configuration will be read from:");
 				foreach (InputFile inputFile in InputFiles)

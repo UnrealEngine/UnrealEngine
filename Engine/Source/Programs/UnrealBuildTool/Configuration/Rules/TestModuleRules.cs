@@ -307,7 +307,7 @@ namespace UnrealBuildTool
 				{
 					XDocument XInitPlatformFile = XDocument.Load(GeneratedPropertiesPlatformFile);
 					// Any manually edited elements to keep
-					List<XElement> KeepElements = XInitPlatformFile.Root!.Elements().Where(e => e.Attribute("Name").Value == $"{TestMetadata.TestName}AfterSteps").ToList();
+					List<XElement> KeepElements = [.. XInitPlatformFile.Root!.Elements().Where(e => e.Attribute("Name").Value == $"{TestMetadata.TestName}AfterSteps")];
 					XInitPlatformFile.Root!.Elements().Remove();
 					foreach (XElement Element in KeepElements)
 					{

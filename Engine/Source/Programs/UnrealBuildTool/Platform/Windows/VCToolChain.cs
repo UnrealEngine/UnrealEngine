@@ -2610,13 +2610,13 @@ namespace UnrealBuildTool
 
 				if (Target.WindowsPlatform.Compiler.IsMSVC())
 				{
-					List<IExternalAction> ParseTimingActions = Makefile.Actions.Where(x => x.ActionType == ActionType.ParseTimingInfo).ToList();
-					TimingJsonFiles = ParseTimingActions.SelectMany(a => a.ProducedItems.Where(i => i.HasExtension(".cta"))).ToList();
+					List<IExternalAction> ParseTimingActions = [.. Makefile.Actions.Where(x => x.ActionType == ActionType.ParseTimingInfo)];
+					TimingJsonFiles = [.. ParseTimingActions.SelectMany(a => a.ProducedItems.Where(i => i.HasExtension(".cta")))];
 				}
 				else if (Target.WindowsPlatform.Compiler.IsClang())
 				{
-					List<IExternalAction> CompileActions = Makefile.Actions.Where(x => x.ActionType == ActionType.Compile && x.ProducedItems.Any(i => i.HasExtension(".json"))).ToList();
-					TimingJsonFiles = CompileActions.SelectMany(a => a.ProducedItems.Where(i => i.HasExtension(".json"))).ToList();
+					List<IExternalAction> CompileActions = [.. Makefile.Actions.Where(x => x.ActionType == ActionType.Compile && x.ProducedItems.Any(i => i.HasExtension(".json")))];
+					TimingJsonFiles = [.. CompileActions.SelectMany(a => a.ProducedItems.Where(i => i.HasExtension(".json")))];
 				}
 
 				Makefile.OutputItems.AddRange(TimingJsonFiles);
@@ -3933,7 +3933,7 @@ namespace UnrealBuildTool
 				ObjectFileDirectories.Add(LibraryPath);
 			}
 			Directory.CreateDirectory(Path.GetDirectoryName(FileName)!);
-			File.WriteAllLines(FileName, ObjectFileDirectories.Select(x => x.FullName).OrderBy(x => x).ToArray());
+			File.WriteAllLines(FileName, [.. ObjectFileDirectories.Select(x => x.FullName).OrderBy(x => x)]);
 		}
 
 		/// <summary>

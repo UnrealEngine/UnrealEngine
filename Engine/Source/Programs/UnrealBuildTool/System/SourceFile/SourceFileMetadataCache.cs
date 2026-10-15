@@ -405,7 +405,7 @@ namespace UnrealBuildTool
 
 			HeaderFileInfo.bContainsMarkup = bContainsMarkup;
 			HeaderFileInfo.bUsesAPIDefine = bUsesAPIDefine;
-			HeaderFileInfo.Includes = Includes.ToList();
+			HeaderFileInfo.Includes = [.. Includes];
 		}
 
 		/// <summary>

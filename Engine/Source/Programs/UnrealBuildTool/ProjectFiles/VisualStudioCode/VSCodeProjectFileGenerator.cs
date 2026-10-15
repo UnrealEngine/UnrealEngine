@@ -233,7 +233,7 @@ namespace UnrealBuildTool
 			public void Write(FileReference File)
 			{
 				Lines[^1] = Lines[^1].TrimEnd(',');
-				FileReference.WriteAllLines(File, Lines.ToArray());
+				FileReference.WriteAllLines(File, [.. Lines]);
 			}
 
 			private static string Quoted(string Value)
@@ -1618,7 +1618,7 @@ namespace UnrealBuildTool
 				"Generate Project Files",
 				PreLaunchTask,
 				RunUbtPath,
-				Args.ToArray()
+				[.. Args]
 			);
 
 			OutFile.EndArray();

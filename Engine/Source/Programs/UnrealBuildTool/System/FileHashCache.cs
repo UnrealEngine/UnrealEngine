@@ -225,7 +225,7 @@ namespace UnrealBuildTool
 						continue;
 					}
 
-					KeyValuePair<FileItem, FileEntry>[] files = partition.Files.ToArray();
+					KeyValuePair<FileItem, FileEntry>[] files = [.. partition.Files];
 					Array.Sort(files, static (a, b) => a.Key.Location.CompareTo(b.Key.Location));
 
 					try

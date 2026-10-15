@@ -466,10 +466,9 @@ namespace UnrealBuildTool
 		private void PrepareToolTemplates(bool bUsePerJobToolTemplates)
 		{
 			// Get distinct platforms being used in this build.
-			List<UnrealTargetPlatform> TargetPlatforms = TargetDescriptors
+			List<UnrealTargetPlatform> TargetPlatforms = [.. TargetDescriptors
 				.Select(TargetDescriptor => TargetDescriptor.Platform)
-				.Distinct()
-				.ToList();
+				.Distinct()];
 
 			if (bUsePerJobToolTemplates)
 			{
@@ -594,10 +593,9 @@ namespace UnrealBuildTool
 		private bool GenerateSNDBSIncludeRewriteRules()
 		{
 			// Get all distinct platform names being used in this build.
-			List<string> Platforms = TargetDescriptors
+			List<string> Platforms = [.. TargetDescriptors
 				.Select(TargetDescriptor => UEBuildPlatform.GetBuildPlatform(TargetDescriptor.Platform).GetPlatformName())
-				.Distinct()
-				.ToList();
+				.Distinct()];
 
 			if (Platforms.Count > 0)
 			{

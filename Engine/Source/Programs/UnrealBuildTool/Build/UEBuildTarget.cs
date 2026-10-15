@@ -2469,7 +2469,7 @@ namespace UnrealBuildTool
 				}
 
 				// Sort the dependencies to generate a sequence of libraries to load respecting all the given dependencies.
-				TopologicalSorter<UEBuildModule> Sorter = new TopologicalSorter<UEBuildModule>(Dependencies.Distinct().ToList());
+				TopologicalSorter<UEBuildModule> Sorter = new TopologicalSorter<UEBuildModule>([.. Dependencies.Distinct()]);
 				Sorter.CycleHandling = TopologicalSorter<UEBuildModule>.CycleMode.BreakWithInfo;
 				Sorter.Logger = Logger;
 				Sorter.NodeToString = Module => Module.Name;
@@ -2738,7 +2738,7 @@ namespace UnrealBuildTool
 					}
 				}
 			});
-			return Bag.ToHashSet();
+			return [.. Bag];
 		}
 
 		/// <summary>
@@ -2845,7 +2845,7 @@ namespace UnrealBuildTool
 			// For installed builds, filter out all the binaries that aren't in mods
 			if (Unreal.IsProjectInstalled())
 			{
-				List<DirectoryReference> ModDirectories = EnabledPlugins!.Where(x => x.Type == PluginType.Mod).Select(x => x.Directory).ToList();
+				List<DirectoryReference> ModDirectories = [.. EnabledPlugins!.Where(x => x.Type == PluginType.Mod).Select(x => x.Directory)];
 
 				List<UEBuildBinary> FilteredBinaries = new List<UEBuildBinary>();
 				foreach (UEBuildBinary DLLBinary in Binaries)
@@ -2879,7 +2879,7 @@ namespace UnrealBuildTool
 			Makefile.InternalDependencies.UnionWith(Rules.TargetFiles.Select(x => FileItem.GetItemByFileReference(x)));
 
 			// Get any pre-build targets.
-			Makefile.PreBuildTargets = Rules.PreBuildTargets.ToArray();
+			Makefile.PreBuildTargets = [.. Rules.PreBuildTargets];
 
 			// Setup the hot reload module list
 			Makefile.HotReloadModuleNames = GetHotReloadModuleNames(TargetDescriptor);
@@ -2904,7 +2904,7 @@ namespace UnrealBuildTool
 			TargetToolChain.SetupBundleDependencies(Rules, Binaries, TargetName);
 
 			// Gather modules we might want to generate headers for
-			HashSet<UEBuildModuleCPP> ModulesToGenerateHeadersFor = GatherDependencyModules(OriginalBinaries.ToList());
+			HashSet<UEBuildModuleCPP> ModulesToGenerateHeadersFor = GatherDependencyModules([.. OriginalBinaries]);
 
 			// Cache module dependencies for StableTopologicalSort
 			UEBuildModule.CacheDependenciesForStableTopologicalSort(ModulesToGenerateHeadersFor);
@@ -3344,7 +3344,7 @@ namespace UnrealBuildTool
 			}
 
 			// Make sure all the checked headers were valid
-			List<UEBuildModuleCPP.InvalidIncludeDirective> InvalidIncludeDirectives = Modules.Values.OfType<UEBuildModuleCPP>().Where(x => x.InvalidIncludeDirectives != null).SelectMany(x => x.InvalidIncludeDirectives!).ToList();
+			List<UEBuildModuleCPP.InvalidIncludeDirective> InvalidIncludeDirectives = [.. Modules.Values.OfType<UEBuildModuleCPP>().Where(x => x.InvalidIncludeDirectives != null).SelectMany(x => x.InvalidIncludeDirectives!)];
 			if (InvalidIncludeDirectives.Count > 0)
 			{
 				foreach (UEBuildModuleCPP.InvalidIncludeDirective InvalidIncludeDirective in InvalidIncludeDirectives)
@@ -3600,7 +3600,7 @@ namespace UnrealBuildTool
 				WritePublicHeader(Binary, Header, GlobalCompileEnvironment, Logger);
 			}
 
-			Task.WaitAll(writeMetadataTasks.ToArray());
+			Task.WaitAll([.. writeMetadataTasks]);
 
 			// Wait for makefile tasks to finish (tasks writing files to disk etc)
 			using (UbtTracer.StartActiveSpan("WaitOnWrites"))
@@ -3715,10 +3715,9 @@ namespace UnrealBuildTool
 
 			// Some modules have their directories added to every module's include path, so any module can include
 			// their headers without depending on them. Their lines go in every file.
-			List<UEBuildModule> ModulesIncludedByEveryModule = UEBuildModuleCPP.GetModulesIncludedByEveryModule(Rules)
+			List<UEBuildModule> ModulesIncludedByEveryModule = [.. UEBuildModuleCPP.GetModulesIncludedByEveryModule(Rules)
 				.Select(Name => Modules.GetValueOrDefault(Name))
-				.OfType<UEBuildModule>()
-				.ToList();
+				.OfType<UEBuildModule>()];
 
 			foreach (UEBuildModuleCPP Module in Modules.Values.OfType<UEBuildModuleCPP>())
 			{
@@ -4847,7 +4846,7 @@ namespace UnrealBuildTool
 				// At this point, we have to exclude any code that falls under remaining unmergeable plugins, dependencies included.
 				// We need that because there is no way the executable can depend on a merged library, and this remaining chunk would always be loaded as its own library.
 				IEnumerable<UEBuildPlugin> ignoredPlugins = BuildPlugins.Where(x => Rules.MergePluginsIgnored.Contains(x.Name));
-				HashSet<UEBuildPlugin> unmergablePlugins = BuildPlugins.Except(ignoredPlugins).Except(pluginGroups.SelectMany(x => x.Value)).ToHashSet();
+				HashSet<UEBuildPlugin> unmergablePlugins = [.. BuildPlugins.Except(ignoredPlugins).Except(pluginGroups.SelectMany(x => x.Value))];
 				unmergablePlugins.UnionWith(BuildPlugins.Where(x => Rules.MergePluginsExcluded.Contains(x.Name)));
 
 				// Update unmergeable plugins by accounting for their dependencies
@@ -4915,7 +4914,7 @@ namespace UnrealBuildTool
 					// References from a configured root are kept even when that root is not built or the target filtered the reference out,
 					// with a label saying so, since they still explain what a plugin belongs to.
 					Dictionary<string, UEBuildPlugin> buildPluginsByName = BuildPlugins.ToDictionary(x => x.Name, StringComparer.OrdinalIgnoreCase);
-					HashSet<string> rootNames = Rules.MergePlugins.Concat(Rules.MergePluginsShared.SelectMany(x => x.Value)).ToHashSet();
+					HashSet<string> rootNames = [.. Rules.MergePlugins.Concat(Rules.MergePluginsShared.SelectMany(x => x.Value))];
 					Dictionary<string, List<(string User, string Label)>> pluginUsers = new();
 
 					foreach (PluginInfo user in RulesAssembly.EnumeratePlugins().Select(x => x.ChoiceVersion).OfType<PluginInfo>())
@@ -5031,7 +5030,7 @@ namespace UnrealBuildTool
 				foreach (KeyValuePair<string, HashSet<UEBuildPlugin>> item in pluginGroups)
 				{
 					// Find all modules for the unique plugins to be merged, except those that were unmergable due to being a dependency of an unmerged plugin
-					HashSet<UEBuildModuleCPP> pluginModules = item.Value.SelectMany(x => x.Modules).ToHashSet();
+					HashSet<UEBuildModuleCPP> pluginModules = [.. item.Value.SelectMany(x => x.Modules)];
 
 					pluginModules.ExceptWith(allLeftoverDependencies);
 					allModules.ExceptWith(pluginModules);
@@ -5055,14 +5054,14 @@ namespace UnrealBuildTool
 			// in Instrumentation.Build.cs to ensure DLLEXPORT even with bMergeModules.
 			allModules.RemoveWhere(m => m.Name == "Instrumentation");
 
-			HashSet<UEBuildModuleCPP> standaloneModules = allModules.Where(m => !m.Rules.bAllowModuleMerging).ToHashSet();
+			HashSet<UEBuildModuleCPP> standaloneModules = [.. allModules.Where(m => !m.Rules.bAllowModuleMerging)];
 
 			// A merged library loads everything it depends on at startup, so dependents at any depth stay out as well.
 			int previousStandaloneCount;
 			do
 			{
 				previousStandaloneCount = standaloneModules.Count;
-				standaloneModules.UnionWith(allModules.Where(m => m.PublicDependencyModules!.Concat(m.PrivateDependencyModules!).Any(d => d is UEBuildModuleCPP cppModule && standaloneModules.Contains(cppModule))).ToList());
+				standaloneModules.UnionWith([.. allModules.Where(m => m.PublicDependencyModules!.Concat(m.PrivateDependencyModules!).Any(d => d is UEBuildModuleCPP cppModule && standaloneModules.Contains(cppModule)))]);
 			}
 			while (standaloneModules.Count != previousStandaloneCount);
 
@@ -5147,9 +5146,8 @@ namespace UnrealBuildTool
 			{
 				// Modules bound to the executable can't be relinked into a merged library. Precompiled modules can: the descriptor
 				// travels with the plugin, so prebuilt binaries were produced by this same merge and already match.
-				List<UEBuildModuleCPP> unmergableModules = pluginModules
-					.Where(x => x.Binary == Binaries[0] || x.Binary?.Type != UEBuildBinaryType.DynamicLinkLibrary)
-					.ToList();
+				List<UEBuildModuleCPP> unmergableModules = [.. pluginModules
+					.Where(x => x.Binary == Binaries[0] || x.Binary?.Type != UEBuildBinaryType.DynamicLinkLibrary)];
 				if (unmergableModules.Count > 0)
 				{
 					Logger.LogWarning("Plugin '{PluginName}' sets MergeModules but module(s) {ModuleNames} cannot be merged, so the plugin is left unmerged.",
@@ -5192,11 +5190,10 @@ namespace UnrealBuildTool
 
 			// A plugin name that collides with an unrelated module name in this target produces two binaries with the same file name in
 			// different directories. Grouping by file name rather than full path is what catches that, since the loader keys on file name.
-			List<IGrouping<string, UEBuildBinary>> collisions = Binaries
+			List<IGrouping<string, UEBuildBinary>> collisions = [.. Binaries
 				.SelectMany(x => x.OutputFilePaths.Select(y => (Name: y.GetFileName(), Binary: x)))
 				.GroupBy(x => x.Name, x => x.Binary, StringComparer.OrdinalIgnoreCase)
-				.Where(x => x.Distinct().Count() > 1)
-				.ToList();
+				.Where(x => x.Distinct().Count() > 1)];
 			foreach (IGrouping<string, UEBuildBinary> collision in collisions)
 			{
 				Logger.LogError("Merging plugin modules produced two binaries named '{OutputFileName}': {PrimaryModuleNames}. Rename the plugin or the conflicting module.",
@@ -5227,11 +5224,10 @@ namespace UnrealBuildTool
 			foreach (PluginInfo plugin in plugins)
 			{
 				// Descriptor modules only, so referenced modules stay out of the plugin's binary
-				List<UEBuildModuleCPP> modules = (plugin.Descriptor.Modules ?? [])
+				List<UEBuildModuleCPP> modules = [.. (plugin.Descriptor.Modules ?? [])
 					.Select(x => Modules.GetValueOrDefault(x.Name) as UEBuildModuleCPP)
 					.OfType<UEBuildModuleCPP>()
-					.Where(x => x.Rules.Plugin == plugin && x.Binary != null)
-					.ToList();
+					.Where(x => x.Rules.Plugin == plugin && x.Binary != null)];
 
 				if (modules.Count > 0)
 				{
@@ -5485,7 +5481,7 @@ namespace UnrealBuildTool
 			}
 			if (Rules.PreCleanSteps.Count > 0)
 			{
-				PreCleanCommandBatches.Add(new Tuple<string[], UEBuildPlugin?>(Rules.PreCleanSteps.ToArray(), null));
+				PreCleanCommandBatches.Add(new Tuple<string[], UEBuildPlugin?>([.. Rules.PreCleanSteps], null));
 			}
 			foreach (UEBuildPlugin BuildPlugin in BuildPlugins!.Where(x => x.Descriptor.PreCleanSteps != null))
 			{
@@ -5506,7 +5502,7 @@ namespace UnrealBuildTool
 			}
 			if (Rules.PostCleanSteps.Count > 0)
 			{
-				PostCleanCommandBatches.Add(new Tuple<string[], UEBuildPlugin?>(Rules.PostCleanSteps.ToArray(), null));
+				PostCleanCommandBatches.Add(new Tuple<string[], UEBuildPlugin?>([.. Rules.PostCleanSteps], null));
 			}
 			foreach (UEBuildPlugin BuildPlugin in BuildPlugins!.Where(x => x.Descriptor.PostCleanSteps != null))
 			{
@@ -5568,7 +5564,7 @@ namespace UnrealBuildTool
 			}
 			if (Rules.PreBuildSteps.Count > 0)
 			{
-				PreBuildCommandBatches.Add(new Tuple<string[], UEBuildPlugin?>(Rules.PreBuildSteps.ToArray(), null));
+				PreBuildCommandBatches.Add(new Tuple<string[], UEBuildPlugin?>([.. Rules.PreBuildSteps], null));
 			}
 			foreach (UEBuildPlugin BuildPlugin in BuildPlugins!.Where(x => x.Descriptor.PreBuildSteps != null))
 			{
@@ -5593,7 +5589,7 @@ namespace UnrealBuildTool
 				}
 				if (Rules.PostBuildSteps.Count > 0)
 				{
-					PostBuildCommandBatches.Add(new Tuple<string[], UEBuildPlugin?>(Rules.PostBuildSteps.ToArray(), null));
+					PostBuildCommandBatches.Add(new Tuple<string[], UEBuildPlugin?>([.. Rules.PostBuildSteps], null));
 				}
 				foreach (UEBuildPlugin BuildPlugin in BuildPlugins!.Where(x => x.Descriptor.PostBuildSteps != null))
 				{
@@ -5684,7 +5680,7 @@ namespace UnrealBuildTool
 				// Add the output file to the list of generated scripts
 				ScriptFiles.Add(ScriptFile);
 			}
-			return ScriptFiles.ToArray();
+			return [.. ScriptFiles];
 		}
 
 		/// <summary>
@@ -6511,7 +6507,7 @@ namespace UnrealBuildTool
 			}
 
 			// Get an array of folders to filter out
-			string[] ExcludeFolders = MissingPlatforms.Select(x => x.ToString()).ToArray();
+			string[] ExcludeFolders = [.. MissingPlatforms.Select(x => x.ToString())];
 
 			// Set of all the plugins that have been referenced
 			HashSet<string> ReferencedNames = new HashSet<string>(StringComparer.InvariantCultureIgnoreCase);

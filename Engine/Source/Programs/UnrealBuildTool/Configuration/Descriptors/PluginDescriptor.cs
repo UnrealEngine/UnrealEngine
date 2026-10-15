@@ -372,7 +372,7 @@ namespace UnrealBuildTool
 			JsonObject[]? ModulesArray;
 			if (RawObject.TryGetObjectArrayField("Modules", out ModulesArray))
 			{
-				Modules = Array.ConvertAll(ModulesArray, x => ModuleDescriptor.FromJsonObject(x, PluginPath)).ToList();
+				Modules = [.. Array.ConvertAll(ModulesArray, x => ModuleDescriptor.FromJsonObject(x, PluginPath))];
 			}
 
 			JsonObject[]? LocalizationTargetsArray;
@@ -461,7 +461,7 @@ namespace UnrealBuildTool
 			JsonObject[]? PluginsArray;
 			if (RawObject.TryGetObjectArrayField("Plugins", out PluginsArray))
 			{
-				Plugins = Array.ConvertAll(PluginsArray, x => PluginReferenceDescriptor.FromJsonObject(x)).ToList();
+				Plugins = [.. Array.ConvertAll(PluginsArray, x => PluginReferenceDescriptor.FromJsonObject(x))];
 			}
 
 			JsonObject[]? DisallowedPluginsArray;
@@ -636,7 +636,7 @@ namespace UnrealBuildTool
 
 			if (SupportedTargetPlatforms != null && SupportedTargetPlatforms.Count > 0)
 			{
-				Writer.WriteStringArrayField("SupportedTargetPlatforms", SupportedTargetPlatforms.Select<UnrealTargetPlatform, string>(x => x.ToString()).ToArray());
+				Writer.WriteStringArrayField("SupportedTargetPlatforms", [.. SupportedTargetPlatforms.Select<UnrealTargetPlatform, string>(x => x.ToString())]);
 			}
 
 			if (SupportedPrograms != null && SupportedPrograms.Length > 0)
@@ -650,7 +650,7 @@ namespace UnrealBuildTool
 
 			if (Modules != null && Modules.Count > 0)
 			{
-				ModuleDescriptor.WriteArray(Writer, "Modules", Modules.ToArray());
+				ModuleDescriptor.WriteArray(Writer, "Modules", [.. Modules]);
 			}
 
 			LocalizationTargetDescriptor.WriteArray(Writer, "LocalizationTargets", LocalizationTargets);
@@ -665,7 +665,7 @@ namespace UnrealBuildTool
 
 			if (Plugins != null && Plugins.Count > 0)
 			{
-				PluginReferenceDescriptor.WriteArray(Writer, "Plugins", Plugins.ToArray());
+				PluginReferenceDescriptor.WriteArray(Writer, "Plugins", [.. Plugins]);
 			}
 
 			if (DisallowedPlugins != null && DisallowedPlugins.Length > 0)
@@ -787,7 +787,7 @@ namespace UnrealBuildTool
 
 			if (Modules != null && Modules.Count > 0)
 			{
-				ModuleDescriptor.UpdateJson(CachedJson, "Modules", Modules.ToArray());
+				ModuleDescriptor.UpdateJson(CachedJson, "Modules", [.. Modules]);
 			}
 
 			LocalizationTargetDescriptor.UpdateJson(CachedJson, "LocalizationTargets", LocalizationTargets);
@@ -814,7 +814,7 @@ namespace UnrealBuildTool
 
 			if (Plugins != null && Plugins.Count > 0)
 			{
-				PluginReferenceDescriptor.UpdateJson(CachedJson, "Plugins", Plugins.ToArray());
+				PluginReferenceDescriptor.UpdateJson(CachedJson, "Plugins", [.. Plugins]);
 			}
 			if (DisallowedPlugins != null && DisallowedPlugins.Length > 0)
 			{

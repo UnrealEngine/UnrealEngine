@@ -146,7 +146,7 @@ namespace UnrealBuildTool
 			{
 				AdditionalArgs.Add($"-CodeCoverageFilterFiles={CodeCoverageFilterFilesListPath}");
 			}
-			TestTargetDescriptor.AdditionalArguments = new(AdditionalArgs.ToArray());
+			TestTargetDescriptor.AdditionalArguments = new([.. AdditionalArgs]);
 
 			if (bImplicit)
 			{
@@ -183,25 +183,23 @@ namespace UnrealBuildTool
 			HashSet<Type> AllTestModules;
 			if (ModuleNames == null || ModuleNames.Count == 0)
 			{
-				AllTestModules = Assembly.GetTypes()
-					.Where(t => t.IsAssignableTo(ModuleRulesType))
-					.ToHashSet();
+				AllTestModules = [.. Assembly.GetTypes()
+					.Where(t => t.IsAssignableTo(ModuleRulesType))];
 			}
 			else
 			{
-				AllTestModules = ModuleNames.Select(T => Assembly.GetModuleRulesType(T)).Where(T => T is not null).Select(T => T!).ToHashSet();
+				AllTestModules = [.. ModuleNames.Select(T => Assembly.GetModuleRulesType(T)).Where(T => T is not null).Select(T => T!)];
 			}
 
 			// Nothing found, look for -Target suffixed TestTargetRules
 			HashSet<Type> AllTestTargets = new HashSet<Type>();
 			if (AllTestModules.Count == 0 && (ModuleNames != null && ModuleNames.Count > 0))
 			{
-				List<string> ModuleTargetNames = ModuleNames.Select(t => t + "Target").ToList();
+				List<string> ModuleTargetNames = [.. ModuleNames.Select(t => t + "Target")];
 				Type TargetRulesType = typeof(TestTargetRules);
-				AllTestTargets = Assembly.GetTypes()
+				AllTestTargets = [.. Assembly.GetTypes()
 					.Where(t => t.IsAssignableTo(TargetRulesType))
-					.Where(t => ModuleTargetNames.Contains(t.Name))
-					.ToHashSet();
+					.Where(t => ModuleTargetNames.Contains(t.Name))];
 			}
 			foreach (Type Type in AllTestModules)
 			{

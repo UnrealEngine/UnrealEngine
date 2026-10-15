@@ -155,7 +155,7 @@ namespace UnrealBuildTool
 					}
 
 					// If we're running a precompiled build, remove anything under the engine folder
-					List<DirectoryReference> ReadOnlyDirectories = BaseDirs.Where(x => RulesAssembly.IsReadOnly(x)).ToList();
+					List<DirectoryReference> ReadOnlyDirectories = [.. BaseDirs.Where(x => RulesAssembly.IsReadOnly(x))];
 					BaseDirs.ExceptWith(ReadOnlyDirectories);
 
 					// Get all the names which can prefix build products
@@ -235,8 +235,8 @@ namespace UnrealBuildTool
 					List<DirectoryReference> AdditionalDirectoriesToDelete = new List<DirectoryReference>();
 
 					// Add all the build products from this target
-					string[] NamePrefixesArray = NamePrefixes.Distinct().ToArray();
-					string[] NameSuffixesArray = NameSuffixes.Distinct().ToArray();
+					string[] NamePrefixesArray = [.. NamePrefixes.Distinct()];
+					string[] NameSuffixesArray = [.. NameSuffixes.Distinct()];
 					foreach (DirectoryReference BaseDir in BaseDirs)
 					{
 						DirectoryReference BinariesDir = DirectoryReference.Combine(BaseDir, "Binaries", Target.Platform.ToString());

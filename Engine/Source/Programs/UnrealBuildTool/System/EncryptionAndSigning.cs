@@ -395,7 +395,7 @@ namespace UnrealBuildTool
 					}
 				}
 
-				Settings.SecondaryEncryptionKeys = SecondaryEncryptionKeys.ToArray();
+				Settings.SecondaryEncryptionKeys = [.. SecondaryEncryptionKeys];
 
 				// Parse signing key
 				string PrivateExponent, PublicExponent, Modulus;
@@ -467,7 +467,7 @@ namespace UnrealBuildTool
 
 							EncryptionKeys.AddRange(EncryptionKeysInFile);
 
-							Settings.SecondaryEncryptionKeys = EncryptionKeys.ToArray();
+							Settings.SecondaryEncryptionKeys = [.. EncryptionKeys];
 						}
 					}
 				}
@@ -548,7 +548,7 @@ namespace UnrealBuildTool
 				Bytes.Add(0);
 			}
 
-			return Bytes.ToArray();
+			return [.. Bytes];
 		}
 
 		private static byte[] ParseAnsiStringToByteArray(string InString, int InRequiredLength)
@@ -570,7 +570,7 @@ namespace UnrealBuildTool
 				Bytes.Add(0);
 			}
 
-			return Bytes.ToArray();
+			return [.. Bytes];
 		}
 	}
 }

@@ -411,7 +411,7 @@ namespace UnrealBuildTool
 			string XGETaskFilePath = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "Build", "XGETasks.xml").FullName;
 			WriteTaskFile(Actions, XGETaskFilePath, true, false, Logger);
 
-			return ExecuteTaskFileWithProgressMarkup(XGETaskFilePath, Actions.ToArray(), Logger);
+			return ExecuteTaskFileWithProgressMarkup(XGETaskFilePath, [.. Actions], Logger);
 		}
 
 		/// <summary>
@@ -423,7 +423,7 @@ namespace UnrealBuildTool
 
 			Dictionary<string, string> ExportEnv = new Dictionary<string, string>();
 
-			List<LinkedAction> Actions = InActions.ToList();
+			List<LinkedAction> Actions = [.. InActions];
 			if (bXGEExport)
 			{
 				IDictionary CurrentEnvironment = Environment.GetEnvironmentVariables();

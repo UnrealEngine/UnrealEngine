@@ -496,7 +496,7 @@ namespace UnrealBuildTool
 
 			if (PerPlatformMode == XcodePerPlatformMode.OneWorkspacePerPlatform)
 			{
-				WorkspacePlatforms = XcodePlatforms.Select<UnrealTargetPlatform, UnrealTargetPlatform?>(x => x).ToList();
+				WorkspacePlatforms = [.. XcodePlatforms.Select<UnrealTargetPlatform, UnrealTargetPlatform?>(x => x)];
 			}
 			else
 			{

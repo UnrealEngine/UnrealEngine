@@ -338,7 +338,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected XElement GetResources()
 		{
-			List<string> ResourceCulturesList = AppXResources!.GetAllCultureIds().ToList();
+			List<string> ResourceCulturesList = [.. AppXResources!.GetAllCultureIds()];
 
 			// Move the default culture to the front of the list
 			ResourceCulturesList.Remove(DefaultAppXCultureId!);
@@ -530,7 +530,7 @@ namespace UnrealBuildTool
 				Logger.LogError("At least one culture must be selected to stage.");
 				return null;
 			}
-			SelectedUECultureIds = SelectedUECultureIds.Distinct().ToList();
+			SelectedUECultureIds = [.. SelectedUECultureIds.Distinct()];
 
 			if (DefaultUECultureId == null || DefaultUECultureId.Length < 1)
 			{

@@ -24,8 +24,8 @@ namespace UnrealBuildTool
 				// get the mapping from Apple_SDK.json (turning "version ranges" into a mapping list)
 				UEBuildPlatformSDK SDK = UEBuildPlatformSDK.GetSDKForPlatform(Platform.ToString())!;
 				
-				AppleVersionToLLVMVersion = SDK.GetVersionNumberRangeArrayFromConfig("AppleVersionToLLVMVersions").
-					Select(x => new Tuple<Version, Version>(new Version(x.Min.ToString()), new Version(x.Max.ToString()))).ToArray();
+				AppleVersionToLLVMVersion = [.. SDK.GetVersionNumberRangeArrayFromConfig("AppleVersionToLLVMVersions").
+					Select(x => new Tuple<Version, Version>(new Version(x.Min.ToString()), new Version(x.Max.ToString())))];
 			}
 
 			// libtool doesn't provide version, just use clang's version string
@@ -1057,7 +1057,7 @@ namespace UnrealBuildTool
 			// we need to be in Engine/Source for some build.cs files
 			string CurrentCWD = Environment.CurrentDirectory;
 			Environment.CurrentDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Source").FullName;
-			DirectoryReference? GeneratedProjectFile = await GenerateProjectFilesAsync(UProjectFile, Options.ToArray(), TargetName, Logger);
+			DirectoryReference? GeneratedProjectFile = await GenerateProjectFilesAsync(UProjectFile, [.. Options], TargetName, Logger);
 			Environment.CurrentDirectory = CurrentCWD;
 			return GeneratedProjectFile;
 		}

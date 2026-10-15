@@ -163,7 +163,7 @@ namespace UnrealBuildTool
 
 		public override string[] GetTargetArguments(string[] Arguments)
 		{
-			return Arguments.Where(s => String.Equals(s, BuildToolOverride, StringComparison.OrdinalIgnoreCase)).ToArray();
+			return [.. Arguments.Where(s => String.Equals(s, BuildToolOverride, StringComparison.OrdinalIgnoreCase))];
 		}
 
 		/// File extension for project files we'll be generating (e.g. ".vcxproj")

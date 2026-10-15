@@ -251,7 +251,7 @@ namespace UnrealBuildTool
 			try
 			{
 				using TelemetrySpan MainScope = UbtTracer.StartActiveSpan("Main");
-				ArgumentsArray = ArgumentsArray.Concat(GetExtraArgsFromEnvVar()).ToArray();
+				ArgumentsArray = [.. ArgumentsArray, .. GetExtraArgsFromEnvVar()];
 
 				// Parse the command line arguments
 				CommandLineArguments Arguments = new CommandLineArguments(ArgumentsArray);

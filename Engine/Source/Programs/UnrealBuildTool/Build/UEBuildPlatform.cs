@@ -180,7 +180,7 @@ namespace UnrealBuildTool
 		protected UnrealArchitectureConfig(UnrealArchitectureMode Mode, IEnumerable<UnrealArch> SupportedArchitectures)
 		{
 			this.Mode = Mode;
-			AllSupportedArchitectures = new UnrealArchitectures(SupportedArchitectures.ToList());
+			AllSupportedArchitectures = new UnrealArchitectures([.. SupportedArchitectures]);
 		}
 	}
 
@@ -391,7 +391,7 @@ namespace UnrealBuildTool
 				PlatformFolderNames.AddRange(UnrealPlatformGroup.GetValidGroupNames());
 
 				// Save off the list as an array
-				CachedPlatformFolderNames = PlatformFolderNames.ToArray();
+				CachedPlatformFolderNames = [.. PlatformFolderNames];
 			}
 			return CachedPlatformFolderNames;
 		}

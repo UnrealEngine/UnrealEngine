@@ -656,10 +656,10 @@ namespace UnrealBuildTool
 					}
 
 					// Find all the files that will be built that aren't allowed
-					List<FileReference> ProtectedOutputFiles = OutputFiles.Where(x =>
+					List<FileReference> ProtectedOutputFiles = [.. OutputFiles.Where(x =>
 							(AllowedOutputFileNames != null && !AllowedOutputFileNames.Contains(x.GetFileName())) ||
 							(DisallowedOutputFileNames != null && DisallowedOutputFileNames.Contains(x.GetFileName()))
-						).ToList();
+						)];
 
 					// Generate the error messages
 					if (ProtectedOutputFiles.Count > 0)
@@ -1246,7 +1246,7 @@ namespace UnrealBuildTool
 					bool bHasUpdatedModuleNames = false;
 					foreach (KeyValuePair<FileReference, ModuleManifest> FileNameToVersionManifest in TargetInfo.FileToManifest)
 					{
-						KeyValuePair<string, string>[] ManifestEntries = FileNameToVersionManifest.Value.ModuleNameToFileName.ToArray();
+						KeyValuePair<string, string>[] ManifestEntries = [.. FileNameToVersionManifest.Value.ModuleNameToFileName];
 						foreach (KeyValuePair<string, string> Manifest in ManifestEntries)
 						{
 							FileReference OriginalFile = FileReference.Combine(FileNameToVersionManifest.Key.Directory, Manifest.Value);

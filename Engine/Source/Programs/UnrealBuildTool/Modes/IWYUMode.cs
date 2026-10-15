@@ -360,9 +360,9 @@ namespace UnrealBuildTool
 				}
 			}
 
-			Makefile.Actions = HeaderActions.Select(x => x.Inner).ToList();
-			Makefile.OutputItems = HeaderActions.SelectMany(x => x.ProducedItems).Where(x => x.HasExtension(".h")).ToList();
-			return PrerequisiteActions.Where(x => !HeaderActions.Contains(x)).ToList();
+			Makefile.Actions = [.. HeaderActions.Select(x => x.Inner)];
+			Makefile.OutputItems = [.. HeaderActions.SelectMany(x => x.ProducedItems).Where(x => x.HasExtension(".h"))];
+			return [.. PrerequisiteActions.Where(x => !HeaderActions.Contains(x))];
 		}
 
 		/// <summary>

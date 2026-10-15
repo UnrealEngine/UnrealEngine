@@ -210,7 +210,7 @@ namespace UnrealBuildTool
 				}
 
 				// Return the parsed data
-				data = new XmlConfigData(inputFiles.ToArray(), typeToValues);
+				data = new XmlConfigData([.. inputFiles], typeToValues);
 				return true;
 			}
 		}

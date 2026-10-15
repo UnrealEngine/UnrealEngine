@@ -172,7 +172,7 @@ namespace UnrealBuildTool
 				{
 					CleanMode CleanMode = new CleanMode();
 					CleanMode.bSkipPreBuildTargets = bSkipPreBuildTargets;
-					CleanMode.Clean(TargetDescriptors.Where(D => D.bRebuild).ToList(), BuildConfiguration, Logger);
+					CleanMode.Clean([.. TargetDescriptors.Where(D => D.bRebuild)], BuildConfiguration, Logger);
 				}
 
 				// If we're using the UBA executor (very likely), we want to get a headstart on creating it, so it'll be ready when it needs it.
@@ -266,7 +266,7 @@ namespace UnrealBuildTool
 				// Check if anything failed during our run, and act accordingly.
 				ProcessCoreDumps(SaveCrashDumpDirectory, Logger);
 
-				await Task.WhenAll(tasks.ToArray());
+				await Task.WhenAll([.. tasks]);
 
 				// Save all the caches
 				using (UbtTracer.StartActiveSpan("Saving caches"))
@@ -354,7 +354,7 @@ namespace UnrealBuildTool
 				// Add the output file to the list of generated scripts
 				ScriptFiles.Add(ScriptFile);
 			}
-			return ScriptFiles.ToArray();
+			return [.. ScriptFiles];
 		}
 
 		/// <summary>
@@ -407,7 +407,7 @@ namespace UnrealBuildTool
 			}
 			finally
 			{
-				await Task.WhenAll(tasks.ToArray());
+				await Task.WhenAll([.. tasks]);
 			}
 		}
 
@@ -425,8 +425,8 @@ namespace UnrealBuildTool
 		/// <returns>Result from the compilation</returns>
 		internal static async Task BuildAsync(List<(TargetDescriptor Descriptor, TargetMakefile Makefile)> Targets, BuildConfiguration BuildConfiguration, BuildOptions Options, FileReference? WriteOutdatedActionsFile, CppDependencyCache cppDependencyCache, ILogger Logger, string? ActionTypeFilter = null, ActionExecutor? executor = null)
 		{
-			List<TargetDescriptor> TargetDescriptors = Targets.Select(T => T.Descriptor).ToList();
-			TargetMakefile[] Makefiles = Targets.Select(T => T.Makefile).ToArray();
+			List<TargetDescriptor> TargetDescriptors = [.. Targets.Select(T => T.Descriptor)];
+			TargetMakefile[] Makefiles = [.. Targets.Select(T => T.Makefile)];
 
 			// Execute the build
 			if ((Options & BuildOptions.SkipBuild) == 0)
@@ -519,13 +519,13 @@ namespace UnrealBuildTool
 				cppDependencyCache.WaitAsync();
 
 				// Pre-process module interfaces to generate dependency files
-				List<LinkedAction> ModuleDependencyActions = PrerequisiteActions.Where(x => x.ActionType == ActionType.GatherModuleDependencies).ToList();
+				List<LinkedAction> ModuleDependencyActions = [.. PrerequisiteActions.Where(x => x.ActionType == ActionType.GatherModuleDependencies)];
 				if (ModuleDependencyActions.Count > 0)
 				{
 					ConcurrentDictionary<LinkedAction, bool> PreprocessActionToOutdatedFlag = new ConcurrentDictionary<LinkedAction, bool>();
 					ActionGraph.GatherAllOutdatedActions(ModuleDependencyActions, History, PreprocessActionToOutdatedFlag, cppDependencyCache, BuildConfiguration.IgnoreOutdatedImportLibraries, Logger);
 
-					List<LinkedAction> PreprocessActions = PreprocessActionToOutdatedFlag.Where(x => x.Value).Select(x => x.Key).ToList();
+					List<LinkedAction> PreprocessActions = [.. PreprocessActionToOutdatedFlag.Where(x => x.Value).Select(x => x.Key)];
 					if (PreprocessActions.Count > 0)
 					{
 						Logger.LogInformation("Updating module dependencies...");
@@ -565,7 +565,7 @@ namespace UnrealBuildTool
 								List<(string Name, string BMI)>? ImportedModules;
 								if (cppDependencyCache.TryGetImportedModules(ModuleDependencyAction.DependencyListFile!, Logger, out ImportedModules))
 								{
-									ModuleImports[CppModulesAction.CompiledModuleInterfaceFile] = ImportedModules.Select(x => x.Name).ToList();
+									ModuleImports[CppModulesAction.CompiledModuleInterfaceFile] = [.. ImportedModules.Select(x => x.Name)];
 								}
 
 								CompiledModuleInterfaces.Add(CppModulesAction.CompiledModuleInterfaceFile);
@@ -629,7 +629,7 @@ namespace UnrealBuildTool
 				}
 
 				// Link the action graph again to sort it
-				List<LinkedAction> MergedActionsToExecute = ActionToOutdatedFlag.Where(x => x.Value).Select(x => x.Key).ToList();
+				List<LinkedAction> MergedActionsToExecute = [.. ActionToOutdatedFlag.Where(x => x.Value).Select(x => x.Key)];
 
 				// if we want to only run one type of action, filter it now
 				if (ActionTypeFilter != null)
@@ -637,7 +637,7 @@ namespace UnrealBuildTool
 					ActionType Filter;
 					if (Enum.TryParse<ActionType>(ActionTypeFilter, out Filter))
 					{
-						MergedActionsToExecute = MergedActionsToExecute.Where(x => x.ActionType == Filter).ToList();
+						MergedActionsToExecute = [.. MergedActionsToExecute.Where(x => x.ActionType == Filter)];
 					}
 					else
 					{
@@ -675,7 +675,7 @@ namespace UnrealBuildTool
 					// Re-check the graph to remove any LiveCoding actions added by PatchActionsForTarget() that are already up to date.
 					ConcurrentDictionary<LinkedAction, bool> LiveActionToOutdatedFlag = new ConcurrentDictionary<LinkedAction, bool>(Environment.ProcessorCount, MergedActionsToExecute.Count);
 					ActionGraph.GatherAllOutdatedActions(MergedActionsToExecute, History, LiveActionToOutdatedFlag, cppDependencyCache, BuildConfiguration.IgnoreOutdatedImportLibraries, Logger);
-					List<LinkedAction> LiveCodingActionsToExecute = LiveActionToOutdatedFlag.Where(x => x.Value).Select(x => x.Key).ToList();
+					List<LinkedAction> LiveCodingActionsToExecute = [.. LiveActionToOutdatedFlag.Where(x => x.Value).Select(x => x.Key)];
 					ActionGraph.Link(LiveCodingActionsToExecute, Logger);
 					MergedActionsToExecute = LiveCodingActionsToExecute;
 				}
@@ -816,7 +816,7 @@ namespace UnrealBuildTool
 							$"-Input={TargetInfoFile}",
 							$"-Version={WriteMetadataMode.CurrentVersionNumber}"
 						};
-						CommandLineArguments Arguments = new CommandLineArguments(ArgumentsList.ToArray());
+						CommandLineArguments Arguments = new CommandLineArguments([.. ArgumentsList]);
 						WriteMetadataMode MetadataMode = new WriteMetadataMode();
 						await MetadataMode.ExecuteAsync(Arguments, Logger);
 					}
@@ -834,10 +834,9 @@ namespace UnrealBuildTool
 			if (TargetDescriptor.SpecificFilesToCompile.Count != 0)
 			{
 				// Filter out SpecificFilesToCompile so only source files and headers included in the target are considered
-				HashSet<FileReference> TargetFiles = Makefile.SourceAndHeaderFiles.Select(x => x.Location).ToHashSet();
-				List<FileReference> FilesToBuild = TargetDescriptor.SpecificFilesToCompile
-					.Where(x => TargetFiles.Contains(x))
-					.ToList();
+				HashSet<FileReference> TargetFiles = [.. Makefile.SourceAndHeaderFiles.Select(x => x.Location)];
+				List<FileReference> FilesToBuild = [.. TargetDescriptor.SpecificFilesToCompile
+					.Where(x => TargetFiles.Contains(x))];
 
 				// If we have specific files to build we need to put those as MergedOutputItems (and create special single file actions if needed)
 				if (FilesToBuild.Count != 0)
@@ -1010,7 +1009,7 @@ namespace UnrealBuildTool
 				Logger.LogTrace("  {NewFile}", NewFile);
 			}
 
-			return NewFiles.Concat(SpecificFilesToCompile).Distinct().Order().ToList();
+			return [.. NewFiles.Concat(SpecificFilesToCompile).Distinct().Order()];
 		}
 
 		/// <summary>
@@ -1084,7 +1083,7 @@ namespace UnrealBuildTool
 			}
 			finally
 			{
-				await Task.WhenAll(tasks.ToArray());
+				await Task.WhenAll([.. tasks]);
 			}
 		}
 
@@ -1400,7 +1399,7 @@ namespace UnrealBuildTool
 							if (lastContextsForCodeGen != null)
 							{
 								UEBuildTarget.WaitCodeGen(lastContextsForCodeGen, false);
-								Task.WaitAll(UEBuildTarget.GetTimestampTasks(lastContextsForCodeGen).ToArray());
+								Task.WaitAll([.. UEBuildTarget.GetTimestampTasks(lastContextsForCodeGen)]);
 							}
 
 							// Sort codegen based on config with Shipping last.
@@ -1514,7 +1513,7 @@ namespace UnrealBuildTool
 					catch
 					{
 						// Make sure makefile saves are waited on when exception occurs
-						Task.WaitAll(lastSaveMakefileTasks.Values.ToArray());
+						Task.WaitAll([.. lastSaveMakefileTasks.Values]);
 						throw;
 					}
 
@@ -1550,7 +1549,7 @@ namespace UnrealBuildTool
 				// Make sure to finish all tasks if we have prebuild targets
 				if (descriptors.Count != 0)
 				{
-					Task.WaitAll(outTasks.ToArray());
+					Task.WaitAll([.. outTasks]);
 					outTasks.Clear();
 				}
 

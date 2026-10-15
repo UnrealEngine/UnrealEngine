@@ -417,7 +417,7 @@ namespace UnrealBuildTool
 					}
 					else
 					{
-						actionsToLog = _actionsToLog.ToArray();
+						actionsToLog = [.. _actionsToLog];
 						_actionsToLog.Clear();
 					}
 				}

@@ -174,7 +174,7 @@ namespace UnrealBuildTool
 		{
 			if (Targets != null && Targets.Length > 0)
 			{
-				JsonObject[] JsonObjects = Targets.Select(X => X.ToJsonObject()).ToArray();
+				JsonObject[] JsonObjects = [.. Targets.Select(X => X.ToJsonObject())];
 				InObject.AddOrSetFieldValue(Name, JsonObjects);
 			}
 			else

@@ -68,7 +68,7 @@ namespace UnrealBuildTool
 								int[]? NameIndexes = Reader.ReadIntArray();
 								if (NameIndexes != null)
 								{
-									FileInfo.IncludedNames = NameIndexes.Select(x => NameInfos[x]).ToList();
+									FileInfo.IncludedNames = [.. NameIndexes.Select(x => NameInfos[x])];
 									FileInfo.LastWriteTimeUtc = new DateTime(Reader.ReadLong(), DateTimeKind.Utc);
 								}
 
@@ -85,7 +85,7 @@ namespace UnrealBuildTool
 		{
 			using (BinaryArchiveWriter Writer = new BinaryArchiveWriter(Location))
 			{
-				List<CppIncludeNameInfo> NameInfos = NameToInfo.Values.ToList();
+				List<CppIncludeNameInfo> NameInfos = [.. NameToInfo.Values];
 				Writer.WriteInt(CurrentVersion);
 
 				Dictionary<CppIncludeNameInfo, int> NameToIndex = new Dictionary<CppIncludeNameInfo, int>(NameInfos.Count);
@@ -107,7 +107,7 @@ namespace UnrealBuildTool
 						}
 						else
 						{
-							Writer.WriteIntArray(FileInfo.IncludedNames.Select(x => NameToIndex[x]).ToArray());
+							Writer.WriteIntArray([.. FileInfo.IncludedNames.Select(x => NameToIndex[x])]);
 							Writer.WriteLong(FileInfo.LastWriteTimeUtc.Ticks);
 						}
 					}
@@ -175,7 +175,7 @@ namespace UnrealBuildTool
 			HashSet<CppIncludeFileInfo> Files = new HashSet<CppIncludeFileInfo>();
 			using (ThreadPoolWorkQueue Queue = new ThreadPoolWorkQueue())
 			{
-				List<CppIncludeFileInfo> RootFiles = NameToInfo.Values.Where(x => SourceFileRegex.IsMatch(x.Name)).SelectMany(x => x.Files).ToList();
+				List<CppIncludeFileInfo> RootFiles = [.. NameToInfo.Values.Where(x => SourceFileRegex.IsMatch(x.Name)).SelectMany(x => x.Files)];
 				foreach (CppIncludeFileInfo FileInfo in RootFiles)
 				{
 					Queue.Enqueue(() => ScanDependencies(FileInfo, Files, Queue));

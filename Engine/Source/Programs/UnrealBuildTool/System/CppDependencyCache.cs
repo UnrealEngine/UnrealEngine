@@ -393,7 +393,7 @@ namespace UnrealBuildTool
 			Task[] tasks;
 			lock (GlobalTasks)
 			{
-				tasks = GlobalTasks.ToArray();
+				tasks = [.. GlobalTasks];
 				GlobalTasks.Clear();
 			}
 
@@ -575,7 +575,7 @@ namespace UnrealBuildTool
 						}
 					}
 				}
-				return new DependencyInfo(InputFile.LastWriteTimeUtc.Ticks, null, null, DependencyItems.ToList());
+				return new DependencyInfo(InputFile.LastWriteTimeUtc.Ticks, null, null, [.. DependencyItems]);
 			}
 			else if (InputFile.HasExtension(".json"))
 			{

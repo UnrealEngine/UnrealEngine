@@ -540,42 +540,42 @@ namespace UnrealBuildTool
 			// which will not be the desired effect
 			if (PlatformAllowList != null)
 			{
-				string[] PlatformAllowListStringArray = PlatformAllowList.Select(X => X.ToString()).ToArray();
+				string[] PlatformAllowListStringArray = [.. PlatformAllowList.Select(X => X.ToString())];
 				ModuleObject.AddOrSetFieldValue("PlatformAllowList", PlatformAllowListStringArray);
 			}
 			if (PlatformDenyList != null && PlatformDenyList.Count > 0)
 			{
-				string[] PlatformDenyListStringArray = PlatformDenyList.Select(X => X.ToString()).ToArray();
+				string[] PlatformDenyListStringArray = [.. PlatformDenyList.Select(X => X.ToString())];
 				ModuleObject.AddOrSetFieldValue("PlatformDenyList", PlatformDenyListStringArray);
 			}
 			if (PlatformArchitectureAllowList != null && PlatformArchitectureAllowList.Count > 0)
 			{
-				string[] PlatformArchitectureStringArray = PlatformArchitectureAllowList.SelectMany( Pair => Pair.Value.Select( Arch => $"{Pair.Key}:{Arch}" ) ).ToArray();
+				string[] PlatformArchitectureStringArray = [.. PlatformArchitectureAllowList.SelectMany( Pair => Pair.Value.Select( Arch => $"{Pair.Key}:{Arch}" ) )];
 				ModuleObject.AddOrSetFieldValue("PlatformArchitectureAllowList", PlatformArchitectureStringArray);
 			}
 			if (PlatformArchitectureDenyList != null)
 			{
-				string[] PlatformArchitectureStringArray = PlatformArchitectureDenyList.SelectMany( Pair => Pair.Value.Select( Arch => $"{Pair.Key}:{Arch}" ) ).ToArray();
+				string[] PlatformArchitectureStringArray = [.. PlatformArchitectureDenyList.SelectMany( Pair => Pair.Value.Select( Arch => $"{Pair.Key}:{Arch}" ) )];
 				ModuleObject.AddOrSetFieldValue("PlatformArchitectureDenyList", PlatformArchitectureStringArray);
 			}
 			if (TargetAllowList != null && TargetAllowList.Length > 0)
 			{
-				string[] TargetAllowListStringArray = TargetAllowList.Select(X => X.ToString()).ToArray();
+				string[] TargetAllowListStringArray = [.. TargetAllowList.Select(X => X.ToString())];
 				ModuleObject.AddOrSetFieldValue("TargetAllowList", TargetAllowListStringArray);
 			}
 			if (TargetDenyList != null && TargetDenyList.Length > 0)
 			{
-				string[] TargetDenyListStringArray = TargetDenyList.Select(X => X.ToString()).ToArray();
+				string[] TargetDenyListStringArray = [.. TargetDenyList.Select(X => X.ToString())];
 				ModuleObject.AddOrSetFieldValue("TargetDenyList", TargetDenyListStringArray);
 			}
 			if (TargetConfigurationAllowList != null && TargetConfigurationAllowList.Length > 0)
 			{
-				string[] TargetConfigurationAllowListStringArray = TargetConfigurationAllowList.Select(X => X.ToString()).ToArray();
+				string[] TargetConfigurationAllowListStringArray = [.. TargetConfigurationAllowList.Select(X => X.ToString())];
 				ModuleObject.AddOrSetFieldValue("TargetConfigurationAllowList", TargetConfigurationAllowListStringArray);
 			}
 			if (TargetConfigurationDenyList != null && TargetConfigurationDenyList.Length > 0)
 			{
-				string[] TargetConfigurationDenyListStringArray = TargetConfigurationDenyList.Select(X => X.ToString()).ToArray();
+				string[] TargetConfigurationDenyListStringArray = [.. TargetConfigurationDenyList.Select(X => X.ToString())];
 				ModuleObject.AddOrSetFieldValue("TargetConfigurationDenyList", TargetConfigurationDenyListStringArray);
 			}
 			if (ProgramAllowList != null && ProgramAllowList.Length > 0)
@@ -626,7 +626,7 @@ namespace UnrealBuildTool
 		{
 			if (Modules != null && Modules.Length > 0)
 			{
-				JsonObject[] JsonObjects = Modules.Select(X => X.ToJsonObject()).ToArray();
+				JsonObject[] JsonObjects = [.. Modules.Select(X => X.ToJsonObject())];
 				InObject.AddOrSetFieldValue(Name, JsonObjects);
 			}
 		}

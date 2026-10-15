@@ -470,7 +470,7 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					Parent.Descriptor.SupportedTargetPlatforms = Parent.Descriptor.SupportedTargetPlatforms.Union(Child.Descriptor.SupportedTargetPlatforms).ToList();
+					Parent.Descriptor.SupportedTargetPlatforms = [.. Parent.Descriptor.SupportedTargetPlatforms.Union(Child.Descriptor.SupportedTargetPlatforms)];
 				}
 			}
 
@@ -497,7 +497,7 @@ namespace UnrealBuildTool
 								}
 								else
 								{
-									ParentModule.PlatformAllowList = ParentModule.PlatformAllowList.Union(ChildModule.PlatformAllowList).ToList();
+									ParentModule.PlatformAllowList = [.. ParentModule.PlatformAllowList.Union(ChildModule.PlatformAllowList)];
 								}
 							}
 							if (ChildModule.PlatformDenyList != null)
@@ -508,7 +508,7 @@ namespace UnrealBuildTool
 								}
 								else
 								{
-									ParentModule.PlatformDenyList = ParentModule.PlatformDenyList.Union(ChildModule.PlatformDenyList).ToList();
+									ParentModule.PlatformDenyList = [.. ParentModule.PlatformDenyList.Union(ChildModule.PlatformDenyList)];
 								}
 							}
 
@@ -585,7 +585,7 @@ namespace UnrealBuildTool
 							{
 								if (ChildPluginReference.PlatformAllowList != null)
 								{
-									ParentPluginReference.PlatformAllowList = ParentPluginReference.PlatformAllowList.Union(ChildPluginReference.PlatformAllowList).ToArray();
+									ParentPluginReference.PlatformAllowList = [.. ParentPluginReference.PlatformAllowList.Union(ChildPluginReference.PlatformAllowList)];
 								}
 							}
 
@@ -598,7 +598,7 @@ namespace UnrealBuildTool
 								}
 								else
 								{
-									ParentPluginReference.PlatformDenyList = ParentPluginReference.PlatformDenyList.Union(ChildPluginReference.PlatformDenyList).ToArray();
+									ParentPluginReference.PlatformDenyList = [.. ParentPluginReference.PlatformDenyList.Union(ChildPluginReference.PlatformDenyList)];
 								}
 							}
 						}

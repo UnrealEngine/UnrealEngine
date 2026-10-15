@@ -19,7 +19,7 @@ namespace UnrealBuildTool
 		/// <returns>Registered platforms</returns>
 		public List<UnrealTargetPlatform> GetRegisteredPlatforms()
 		{
-			return ProjectGeneratorDictionary.Keys.ToList();
+			return [.. ProjectGeneratorDictionary.Keys];
 		}
 
 		/// <summary>

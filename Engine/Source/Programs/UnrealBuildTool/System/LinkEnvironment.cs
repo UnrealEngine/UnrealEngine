@@ -378,7 +378,7 @@ namespace UnrealBuildTool
 			OutputDirectory = Other.OutputDirectory;
 			IntermediateDirectory = Other.IntermediateDirectory;
 			LocalShadowDirectory = Other.LocalShadowDirectory;
-			OutputFilePaths = Other.OutputFilePaths.ToList();
+			OutputFilePaths = [.. Other.OutputFilePaths];
 			RuntimeDependencies.AddRange(Other.RuntimeDependencies);
 			Libraries.AddRange(Other.Libraries);
 			SystemLibraries.AddRange(Other.SystemLibraries);
@@ -454,7 +454,7 @@ namespace UnrealBuildTool
 			// filter the input files 
 			UnrealArchitectureConfig ArchConfig = UnrealArchitectureConfig.ForPlatform(Platform);
 			string IntermediateDirPart = ArchConfig.GetFolderNameForArchitectures(Architectures);
-			InputFiles = Other.InputFiles.Where(x => x.Location.ContainsName(IntermediateDirPart, 0)).ToList();
+			InputFiles = [.. Other.InputFiles.Where(x => x.Location.ContainsName(IntermediateDirPart, 0))];
 
 			IntermediateDirectory = new DirectoryReference(Other.IntermediateDirectory!.FullName.Replace(
 				ArchConfig.GetFolderNameForArchitectures(Other.Architectures),
@@ -464,13 +464,13 @@ namespace UnrealBuildTool
 			if (DependenciesToSkipPerArchitecture.Count > 0)
 			{
 				// add more arrays here?
-				Libraries = Libraries.Where(x => !DependenciesToSkipPerArchitecture.ContainsKey(x.FullName) || !DependenciesToSkipPerArchitecture[x.FullName].Contains(Architecture)).ToList();
-				SystemLibraries = SystemLibraries.Where(x => !DependenciesToSkipPerArchitecture.ContainsKey(x) || !DependenciesToSkipPerArchitecture[x].Contains(Architecture)).ToList();
-				Frameworks = Frameworks.Where(x => !DependenciesToSkipPerArchitecture.ContainsKey(x) || !DependenciesToSkipPerArchitecture[x].Contains(Architecture)).ToList();
-				AdditionalFrameworks = AdditionalFrameworks.Where(x => !DependenciesToSkipPerArchitecture.ContainsKey(x.Name) || !DependenciesToSkipPerArchitecture[x.Name].Contains(Architecture)).ToList();
-				WeakFrameworks = WeakFrameworks.Where(x => !DependenciesToSkipPerArchitecture.ContainsKey(x) || !DependenciesToSkipPerArchitecture[x].Contains(Architecture)).ToList();
-				AdditionalBundleResources = AdditionalBundleResources.Where(x => x.ResourcePath == null || !DependenciesToSkipPerArchitecture.ContainsKey(x.ResourcePath) || !DependenciesToSkipPerArchitecture[x.ResourcePath].Contains(Architecture)).ToList();
-				DelayLoadDLLs = DelayLoadDLLs.Where(x => !DependenciesToSkipPerArchitecture.ContainsKey(x) || !DependenciesToSkipPerArchitecture[x].Contains(Architecture)).ToList();
+				Libraries = [.. Libraries.Where(x => !DependenciesToSkipPerArchitecture.ContainsKey(x.FullName) || !DependenciesToSkipPerArchitecture[x.FullName].Contains(Architecture))];
+				SystemLibraries = [.. SystemLibraries.Where(x => !DependenciesToSkipPerArchitecture.ContainsKey(x) || !DependenciesToSkipPerArchitecture[x].Contains(Architecture))];
+				Frameworks = [.. Frameworks.Where(x => !DependenciesToSkipPerArchitecture.ContainsKey(x) || !DependenciesToSkipPerArchitecture[x].Contains(Architecture))];
+				AdditionalFrameworks = [.. AdditionalFrameworks.Where(x => !DependenciesToSkipPerArchitecture.ContainsKey(x.Name) || !DependenciesToSkipPerArchitecture[x.Name].Contains(Architecture))];
+				WeakFrameworks = [.. WeakFrameworks.Where(x => !DependenciesToSkipPerArchitecture.ContainsKey(x) || !DependenciesToSkipPerArchitecture[x].Contains(Architecture))];
+				AdditionalBundleResources = [.. AdditionalBundleResources.Where(x => x.ResourcePath == null || !DependenciesToSkipPerArchitecture.ContainsKey(x.ResourcePath) || !DependenciesToSkipPerArchitecture[x.ResourcePath].Contains(Architecture))];
+				DelayLoadDLLs = [.. DelayLoadDLLs.Where(x => !DependenciesToSkipPerArchitecture.ContainsKey(x) || !DependenciesToSkipPerArchitecture[x].Contains(Architecture))];
 			}
 		}
 	}

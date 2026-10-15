@@ -187,7 +187,7 @@ namespace UnrealBuildTool
 					trees.Add(ParseSyntaxTree(f, parseOptions, token));
 					return ValueTask.CompletedTask;
 				});
-			return trees.OrderBy(t => t.FilePath).ToArray();
+			return [.. trees.OrderBy(t => t.FilePath)];
 		}
 
 		/// <summary>

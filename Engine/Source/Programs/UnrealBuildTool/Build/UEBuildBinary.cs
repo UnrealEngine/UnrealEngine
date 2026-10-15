@@ -283,7 +283,7 @@ namespace UnrealBuildTool
 				if (!ShouldRecordModuleObjectFiles(Target))
 				{
 					// Make sure we record these files as outputs for every module in this binary.
-					FileItem[] InputItems = BinaryLinkEnvironment.InputFiles.ToArray();
+					FileItem[] InputItems = [.. BinaryLinkEnvironment.InputFiles];
 					foreach (UEBuildModuleCPP Module in Modules.OfType<UEBuildModuleCPP>())
 					{
 						Graph.SetOutputItemsForModule(Module.Name, InputItems);
@@ -310,7 +310,7 @@ namespace UnrealBuildTool
 				BinaryLinkEnvironment.bIsBuildingConsoleApplication = true;
 				BinaryLinkEnvironment.bCodeCoverage = CompileEnvironment.bCodeCoverage;
 				BinaryLinkEnvironment.WindowsEntryPointOverride = "WinMainCRTStartup";       // For WinMain() instead of "main()" for Launch module
-				BinaryLinkEnvironment.OutputFilePaths = BinaryLinkEnvironment.OutputFilePaths.Select(Path => GetAdditionalConsoleAppPath(Path)).ToList();
+				BinaryLinkEnvironment.OutputFilePaths = [.. BinaryLinkEnvironment.OutputFilePaths.Select(Path => GetAdditionalConsoleAppPath(Path))];
 			}
 			else if (bBuildAdditionalConsoleApp)
 			{
@@ -319,7 +319,7 @@ namespace UnrealBuildTool
 				ConsoleAppLinkEnvironment.bIsBuildingConsoleApplication = true;
 				ConsoleAppLinkEnvironment.bCodeCoverage = CompileEnvironment.bCodeCoverage;
 				ConsoleAppLinkEnvironment.WindowsEntryPointOverride = "WinMainCRTStartup";       // For WinMain() instead of "main()" for Launch module
-				ConsoleAppLinkEnvironment.OutputFilePaths = ConsoleAppLinkEnvironment.OutputFilePaths.Select(Path => GetAdditionalConsoleAppPath(Path)).ToList();
+				ConsoleAppLinkEnvironment.OutputFilePaths = [.. ConsoleAppLinkEnvironment.OutputFilePaths.Select(Path => GetAdditionalConsoleAppPath(Path))];
 
 				// Link the console app executable
 				FileItem[] ConsoleAppOutputFiles = ToolChain.LinkAllFiles(ConsoleAppLinkEnvironment, false, Graph);
@@ -346,7 +346,7 @@ namespace UnrealBuildTool
 			// Every module in the binary is recorded, not just the primary one, so that -Module= resolves any module of a merged plugin.
 			if (!ShouldRecordModuleObjectFiles(Target))
 			{
-				FileItem[] OutputItems = OutputFiles.ToArray();
+				FileItem[] OutputItems = [.. OutputFiles];
 				foreach (UEBuildModuleCPP Module in Modules.OfType<UEBuildModuleCPP>())
 				{
 					Graph.SetOutputItemsForModule(Module.Name, OutputItems);
@@ -798,7 +798,7 @@ namespace UnrealBuildTool
 				// Save the module outputs. In monolithic builds, this is just the object files.
 				if (ShouldRecordModuleObjectFiles(Target))
 				{
-					Graph.SetOutputItemsForModule(Module.Name, LinkInputFiles.ToArray());
+					Graph.SetOutputItemsForModule(Module.Name, [.. LinkInputFiles]);
 				}
 
 				// Sometimes the same link input file is added multiple times, so make sure to filter out the dups

@@ -88,7 +88,7 @@ namespace UnrealBuildTool
 			foreach (string Part in Version.Split('.'))
 			{
 				// Take each component's leading digits, so a suffixed patch like "8-epic" still contributes "8".
-				string Digits = new string(Part.TakeWhile(Char.IsAsciiDigit).ToArray());
+				string Digits = new string([.. Part.TakeWhile(Char.IsAsciiDigit)]);
 				if (Digits.Length == 0)
 				{
 					break;

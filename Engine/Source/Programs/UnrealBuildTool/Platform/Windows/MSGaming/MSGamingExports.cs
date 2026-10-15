@@ -110,7 +110,7 @@ namespace UnrealBuildTool
 					CustomInstallActions.Add(GameInputAction);
 				}
 
-				return CustomInstallActions.ToArray();
+				return [.. CustomInstallActions];
 			}
 
 			/// the target root folder for staging custom install actions, relative to the package root

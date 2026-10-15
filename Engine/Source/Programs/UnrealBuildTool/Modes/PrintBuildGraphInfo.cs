@@ -197,7 +197,7 @@ namespace UnrealBuildTool
 									Dependencies.Append("!!! ");
 								}
 
-								UEBuildModule[] DepModuleArray = DepModuleStack.Reverse().ToArray();
+								UEBuildModule[] DepModuleArray = [.. DepModuleStack.Reverse()];
 								for (int DepModuleIndex = 0; DepModuleIndex < DepModuleArray.Length; DepModuleIndex++)
 								{
 									Dependencies.Append(DepModuleArray[DepModuleIndex].Name);

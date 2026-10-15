@@ -535,7 +535,7 @@ namespace UnrealBuildTool
 			if (Target.OptedInModulePlatforms != null)
 			{
 				// figure out what platforms/groups aren't allowed with this opted in list
-				List<string> DisallowedPlatformsAndGroups = Utils.MakeListOfUnsupportedPlatforms(Target.OptedInModulePlatforms.ToList(), false, Logger);
+				List<string> DisallowedPlatformsAndGroups = Utils.MakeListOfUnsupportedPlatforms([.. Target.OptedInModulePlatforms], false, Logger);
 
 				// check if the module file is disallowed
 				if (ModuleFileName.ContainsAnyNames(DisallowedPlatformsAndGroups, Unreal.EngineDirectory) ||
@@ -803,7 +803,7 @@ namespace UnrealBuildTool
 			if (Rules.OptedInModulePlatforms != null)
 			{
 				// figure out what platforms/groups aren't allowed with this opted in list
-				List<string> DisallowedPlatformsAndGroups = Utils.MakeListOfUnsupportedPlatforms(Rules.OptedInModulePlatforms.ToList(), false, Logger);
+				List<string> DisallowedPlatformsAndGroups = Utils.MakeListOfUnsupportedPlatforms([.. Rules.OptedInModulePlatforms], false, Logger);
 
 				// This is really slow (disallow list can contain 20 items and there can be 1000 plugins with long paths.. so search space is huuuuge)
 				// Use a bloom filter to minimize the expensive testing

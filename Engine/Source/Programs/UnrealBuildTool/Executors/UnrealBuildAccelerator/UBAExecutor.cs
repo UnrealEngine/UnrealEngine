@@ -254,7 +254,7 @@ namespace UnrealBuildTool
 						cacheConfigs.Add(cacheConfig);
 					}
 				}
-				cacheConfigs = cacheConfigs.DistinctBy(x => x.CacheServer).Where(x => !String.IsNullOrEmpty(x.CacheServer)).ToList();
+				cacheConfigs = [.. cacheConfigs.DistinctBy(x => x.CacheServer).Where(x => !String.IsNullOrEmpty(x.CacheServer))];
 			}
 
 			if (UBAConfig.bUseCrypto)
@@ -1148,7 +1148,7 @@ namespace UnrealBuildTool
 							// If not detoured we manually have to report created files
 							if (exitCode == 0)
 							{
-								session!.RegisterNewFiles(action.ProducedItems.Where(x => FileReference.Exists(x.Location)).Select(x => x.FullName).ToArray());
+								session!.RegisterNewFiles([.. action.ProducedItems.Where(x => FileReference.Exists(x.Location)).Select(x => x.FullName)]);
 							}
 							additionalDescription = "[NoUba]";
 							break;

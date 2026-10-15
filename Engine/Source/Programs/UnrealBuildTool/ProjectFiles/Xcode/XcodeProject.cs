@@ -1169,7 +1169,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			IEnumerable<XcodeBuildConfig> Configs = UnrealData.AllConfigs.Select(x => new XcodeBuildConfig(x, bIncludeAllPlatformsInConfig));
 			// filter out configs that dont match a platform if we are single-platform mode
 			Configs = Configs.Where(x => Platform == null || x.Info.Supports((UnrealTargetPlatform)Platform));
-			BuildConfigs = Configs.ToList();
+			BuildConfigs = [.. Configs];
 			References.AddRange(BuildConfigs);
 		}
 

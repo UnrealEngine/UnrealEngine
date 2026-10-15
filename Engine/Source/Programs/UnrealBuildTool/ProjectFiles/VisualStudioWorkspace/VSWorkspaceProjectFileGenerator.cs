@@ -110,8 +110,8 @@ namespace UnrealBuildTool
 			List<ProjectFile> ProjectsToGenerate = new(GeneratedProjectFiles);
 			if (ProjectNames.Any())
 			{
-				ProjectsToGenerate = ProjectsToGenerate.Where(Project =>
-					ProjectNames.Contains(Project.ProjectFilePath.GetFileNameWithoutAnyExtensions())).ToList();
+				ProjectsToGenerate = [.. ProjectsToGenerate.Where(Project =>
+					ProjectNames.Contains(Project.ProjectFilePath.GetFileNameWithoutAnyExtensions()))];
 			}
 
 			int TotalProjectFileCount = ProjectsToGenerate.Count;
@@ -122,11 +122,11 @@ namespace UnrealBuildTool
 				PlatformsToGenerate.IntersectWith(Platforms);
 			}
 
-			List<UnrealTargetPlatform> FilteredPlatforms = PlatformsToGenerate.Where(Platform =>
+			List<UnrealTargetPlatform> FilteredPlatforms = [.. PlatformsToGenerate.Where(Platform =>
 			{
 				// Skip deprecated unless explicitly specified in the command line.
 				return (!DeprecatedPlatforms.Contains(Platform) || Platforms.Contains(Platform)) && UEBuildPlatform.IsPlatformAvailable(Platform);
-			}).ToList();
+			})];
 
 			HashSet<UnrealTargetConfiguration> ConfigurationsToGenerate = new(SupportedConfigurations);
 			if (TargetConfigurations.Any())
@@ -134,7 +134,7 @@ namespace UnrealBuildTool
 				ConfigurationsToGenerate.IntersectWith(TargetConfigurations);
 			}
 
-			List<UnrealTargetConfiguration> Configurations = ConfigurationsToGenerate.ToList();
+			List<UnrealTargetConfiguration> Configurations = [.. ConfigurationsToGenerate];
 			VCProjectFileFormat VCFormat = GetVCProjectFileFormat(Logger);
 			bool wroteVCProjectFiles = false;
 
@@ -177,11 +177,11 @@ namespace UnrealBuildTool
 		{
 			Dictionary<string, AvailableConfiguration> AvailableConfigurations = new Dictionary<string, AvailableConfiguration>();
 			HashSet<UnrealTargetPlatform> PlatformsToGenerate = new(SupportedPlatforms);
-			List<UnrealTargetPlatform> FilteredPlatforms = PlatformsToGenerate.Where(Platform =>
+			List<UnrealTargetPlatform> FilteredPlatforms = [.. PlatformsToGenerate.Where(Platform =>
 			{
 				// Skip deprecated unless explicitly specified in the command line.
 				return (!DeprecatedPlatforms.Contains(Platform) || Platforms.Contains(Platform)) && UEBuildPlatform.IsPlatformAvailable(Platform);
-			}).ToList();
+			})];
 
 			for (int ProjectFileIndex = 0; ProjectFileIndex < GeneratedProjectFiles.Count; ++ProjectFileIndex)
 			{
@@ -252,7 +252,7 @@ namespace UnrealBuildTool
 					bIncludeTempTargets: bIncludeTempTargets);
 
 				// If there are multiple targets of a given type for a project, use the order to determine which one gets a suffix.
-				AllTargetFiles = AllTargetFiles.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase).ToList();
+				AllTargetFiles = [.. AllTargetFiles.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase)];
 
 				List<ProjectFile> EngineProjects = new();
 				List<ProjectFile> GameProjects = new();
@@ -420,7 +420,7 @@ namespace UnrealBuildTool
 		private static VCProjectFileFormat GetVCProjectFileFormat(ILogger Logger)
 		{
 			// Enumerate all the valid installations. This list is already sorted by preference.
-			List<VisualStudioInstallation> Installations = MicrosoftPlatformSDK.FindVisualStudioInstallations(Logger).Where(x => WindowsPlatform.HasCompiler(x.Compiler, UnrealArch.X64, Logger)).ToList();
+			List<VisualStudioInstallation> Installations = [.. MicrosoftPlatformSDK.FindVisualStudioInstallations(Logger).Where(x => WindowsPlatform.HasCompiler(x.Compiler, UnrealArch.X64, Logger))];
 
 			// Get the corresponding project file format
 			VCProjectFileFormat Format = VCProjectFileFormat.Default;

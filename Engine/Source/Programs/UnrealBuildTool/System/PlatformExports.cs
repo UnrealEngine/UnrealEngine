@@ -70,7 +70,7 @@ namespace UnrealBuildTool
 		public static string[] GetIncludedFolderNames(UnrealTargetPlatform Platform)
 		{
 			UEBuildPlatform BuildPlatform = UEBuildPlatform.GetBuildPlatform(Platform);
-			return BuildPlatform.GetIncludedFolderNames().ToArray();
+			return [.. BuildPlatform.GetIncludedFolderNames()];
 		}
 
 		/// <summary>
@@ -81,7 +81,7 @@ namespace UnrealBuildTool
 		public static string[] GetExcludedFolderNames(UnrealTargetPlatform Platform)
 		{
 			UEBuildPlatform BuildPlatform = UEBuildPlatform.GetBuildPlatform(Platform);
-			return BuildPlatform.GetExcludedFolderNames().ToArray();
+			return [.. BuildPlatform.GetExcludedFolderNames()];
 		}
 
 		/// <summary>

@@ -568,7 +568,7 @@ namespace UnrealBuildTool
 				Graph.AddSourceFiles(Pair.Key, Pair.Value);
 			}
 
-			Graph.AddHeaderFiles(InputFiles.AllHeaderFiles.ToArray());
+			Graph.AddHeaderFiles([.. InputFiles.AllHeaderFiles]);
 
 			// We are building with IWYU and thismodule does not support it, early out
 			if (Target.bIWYU && Rules.IWYUSupport == IWYUSupport.None)
@@ -3244,7 +3244,7 @@ namespace UnrealBuildTool
 				}
 				// if you add any extension checks here, make sure to update KnownInputFileExtensions
 			}
-			return SourceFiles.ToArray();
+			return [.. SourceFiles];
 		}
 
 		public static List<string> GenerateHeaderCpp(string HeaderName, string IncludeFileString)
@@ -3292,7 +3292,7 @@ namespace UnrealBuildTool
 				return [];
 			}
 			Files.AddRange(InputFiles.HeaderFiles);
-			return Files.ToArray();
+			return [.. Files];
 		}
 
 		/// <summary>

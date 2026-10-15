@@ -103,9 +103,8 @@ namespace UnrealBuildTool
 			{
 				const string IdentityHashPattern = @"^\s*\d+\)\s+([A-F0-9]{40})\s+";
 				Identities = 
-					Regex.Matches(CertToolData, IdentityHashPattern, RegexOptions.Multiline).Cast<Match>()
-					.Select(Match => Match.Groups[1].Value)
-					.ToHashSet();
+					[.. Regex.Matches(CertToolData, IdentityHashPattern, RegexOptions.Multiline).Cast<Match>()
+					.Select(Match => Match.Groups[1].Value)];
 			}
 
 			CertTool.Dispose();
@@ -226,9 +225,8 @@ namespace UnrealBuildTool
 			}
 
 			// first sort all profiles so we look at newer ones first.
-			IEnumerable<string> ProfileKeys = ProvisionLibrary.Select(KV => KV.Key)
-				.OrderByDescending(K => ProvisionLibrary[K].CreationDate)
-				.ToArray();
+			IEnumerable<string> ProfileKeys = [.. ProvisionLibrary.Select(KV => KV.Key)
+				.OrderByDescending(K => ProvisionLibrary[K].CreationDate)];
 
 			// note - all of this is a near duplicate of code in MobileProvisionUtilities, which other functions
 			// in this class call to do similar work! 
@@ -844,9 +842,8 @@ namespace UnrealBuildTool
 				ProvisionDirectory);
 
 			// first sort all profiles so we look at newer ones first.
-			IEnumerable<string> ProfileKeys = ProvisionLibrary.Select(KV => KV.Key)
-				.OrderByDescending(K => ProvisionLibrary[K].CreationDate)
-				.ToArray();
+			IEnumerable<string> ProfileKeys = [.. ProvisionLibrary.Select(KV => KV.Key)
+				.OrderByDescending(K => ProvisionLibrary[K].CreationDate)];
 
 			// check the cache for a provision matching the app id (com.company.Game)
 			// First checking for a contains match and then for a wildcard match

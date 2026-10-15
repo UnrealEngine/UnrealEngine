@@ -382,7 +382,7 @@ namespace UnrealBuildTool
 			AppListOutput = AppListOutput[AppListOutput.IndexOf('{', StringComparison.Ordinal)..];
 
 			// see if the app is installed as a package
-			AllInstalledApps = GDKInstalledApp.ParseAppList(JsonDocument.Parse(AppListOutput)).ToList();
+			AllInstalledApps = [.. GDKInstalledApp.ParseAppList(JsonDocument.Parse(AppListOutput))];
 			return AllInstalledApps.FirstOrDefault(App => App.GameConfig.PackageFamilyName.Equals(AppPackageFamilyName, StringComparison.OrdinalIgnoreCase));
 		}
 

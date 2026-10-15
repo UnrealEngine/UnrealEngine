@@ -109,7 +109,7 @@ namespace UnrealBuildTool
 				}
 				Values.Add(Value);
 			}
-			return Values.ToArray();
+			return [.. Values];
 		}
 
 		public static string GetObjectIdentifierName(int[] Values)

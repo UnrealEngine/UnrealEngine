@@ -31,7 +31,7 @@ namespace UnrealBuildTool.Configuration.CompileWarnings
 			List<T>? castedAttributes = null;
 			try
 			{
-				castedAttributes = uncastedAttributes.Cast<T>().ToList();
+				castedAttributes = [.. uncastedAttributes.Cast<T>()];
 			}
 			catch (Exception ex)
 			{
@@ -357,7 +357,7 @@ namespace UnrealBuildTool.Configuration.CompileWarnings
 		/// <returns>A list of attributes that has no overlaps, and is contiguous.</returns>
 		internal static List<VersionWarningLevelDefaultAttribute> EnsureWarningLevelDefaultBounds(IList<VersionWarningLevelDefaultAttribute> attributes)
 		{
-			List<VersionWarningLevelDefaultAttribute> sorted = attributes.OrderBy(a => a.MinVersion).ToList();
+			List<VersionWarningLevelDefaultAttribute> sorted = [.. attributes.OrderBy(a => a.MinVersion)];
 			List<VersionWarningLevelDefaultAttribute> merged = new List<VersionWarningLevelDefaultAttribute>(sorted.Count);
 
 			for (int i = 0; i < sorted.Count - 1; i++)

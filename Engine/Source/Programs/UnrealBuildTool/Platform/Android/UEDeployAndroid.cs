@@ -139,7 +139,7 @@ namespace UnrealBuildTool
 		{
 			this.Architectures = Architectures;
 
-			List<(string UEArch, string NativeArch)> Archs = Architectures.Architectures.Select(x => (x.ToString(), GetNDKArch(x))).ToList();
+			List<(string UEArch, string NativeArch)> Archs = [.. Architectures.Architectures.Select(x => (x.ToString(), GetNDKArch(x)))];
 
 			// check if certain plugins are enabled
 			ARCorePluginEnabled = false;
@@ -4439,7 +4439,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 			// Append UPL additionalJavaSrcDirs as android.sourceSets.main.java.srcDirs entries.
 			{
 				string AdditionalJavaSrcDirs = UPL.ProcessPluginNode(NDKArch, "additionalJavaSrcDirs", "");
-				List<string> JavaSrcDirPaths = AdditionalJavaSrcDirs.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(Line => Line.Trim()).Where(Trimmed => Trimmed.Length > 0).Select(Trimmed => Trimmed.Replace("\\", "/", StringComparison.Ordinal)).ToList();
+				List<string> JavaSrcDirPaths = [.. AdditionalJavaSrcDirs.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(Line => Line.Trim()).Where(Trimmed => Trimmed.Length > 0).Select(Trimmed => Trimmed.Replace("\\", "/", StringComparison.Ordinal))];
 				if (JavaSrcDirPaths.Count > 0)
 				{
 					GradleBuildAdditionsContent.AppendLine("// --- Begin JavaSrcAdditions ---");
@@ -4648,7 +4648,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 			string GameBuildFilesPath_LA = Path.Combine(Path.Combine(ProjectDirectory, "Restricted", "LimitedAccess"), "Build", "Android");
 
 			// get a list of unique architectures enabled for build
-			List<(UnrealArch UEArch, string NativeArch)> Archs = Architectures.Architectures.Select(x => (x, GetNDKArch(x))).ToList();
+			List<(UnrealArch UEArch, string NativeArch)> Archs = [.. Architectures.Architectures.Select(x => (x, GetNDKArch(x)))];
 
 			// force create from scratch if on build machine
 			bool bCreateFromScratch = bIsBuildMachine;
@@ -4749,9 +4749,9 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 			// Template generated files
 			string JavaTemplateSourceDir = GetUnrealTemplateJavaSourceDir(EngineDirectory);
 			// LINQ query is subsequently used multiple times, so must copy results
-			TemplateFile[] templates = (from template in Directory.EnumerateFiles(JavaTemplateSourceDir, "*.template")
+			TemplateFile[] templates = [.. (from template in Directory.EnumerateFiles(JavaTemplateSourceDir, "*.template")
 												  let RealName = Path.GetFileNameWithoutExtension(template)
-												  select new TemplateFile(SourceFile: template, DestinationFile: GetUnrealTemplateJavaDestination(TemplateDestinationBase, RealName))).ToArray();
+												  select new TemplateFile(SourceFile: template, DestinationFile: GetUnrealTemplateJavaDestination(TemplateDestinationBase, RealName)))];
 
 			// Generate the OBB and Shim files here
 			string ObbFileLocation = ProjectDirectory + "/Saved/StagedBuilds/Android" + CookFlavor + ".obb";
@@ -4996,21 +4996,21 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 			if (!bBuildSettingsMatch || bOnlyGradleGeneration)
 			{
 				// LINQ query is subsequently used multiple times, so must copy results
-				BuildList = (from Arch in Architectures.Architectures
+				BuildList = [.. (from Arch in Architectures.Architectures
 							let CompileSDKLevelForArch = NDKArchToCompileSDK[GetNDKArch(Arch)]
 							let manifest = GenerateManifest(ToolChain, ProjectName, InTargetType, bForDistribution, bPackageDataInsideApk, GameBuildFilesPath, bRequiresOBB, bDisableVerifyOBBOnStartUp, Arch, CookFlavor, bUseExternalFilesDir, Configuration.ToString(), CompileSDKLevelForArch, bSkipGradleBuild, bEnableBundle, bUsesZenStreaming)
-							select Tuple.Create(Arch, manifest)).ToArray();
+							select Tuple.Create(Arch, manifest))];
 			}
 			else
 			{
 				// LINQ query is subsequently used multiple times, so must copy results
-				BuildList = (from Arch in Architectures.Architectures
+				BuildList = [.. (from Arch in Architectures.Architectures
 							let CompileSDKLevelForArch = NDKArchToCompileSDK[GetNDKArch(Arch)]
 							let manifestFile = Path.Combine(IntermediateAndroidPath, Arch + "_AndroidManifest.xml")
 							let manifest = GenerateManifest(ToolChain, ProjectName, InTargetType, bForDistribution, bPackageDataInsideApk, GameBuildFilesPath, bRequiresOBB, bDisableVerifyOBBOnStartUp, Arch, CookFlavor, bUseExternalFilesDir, Configuration.ToString(), CompileSDKLevelForArch, bSkipGradleBuild, bEnableBundle, bUsesZenStreaming)
 							let OldManifest = File.Exists(manifestFile) ? File.ReadAllText(manifestFile) : ""
 							where manifest != OldManifest
-							select Tuple.Create(Arch, manifest)).ToArray();
+							select Tuple.Create(Arch, manifest))];
 			}
 
 			List<string> LLDBExtraSymbolsDirectories = new();
@@ -6274,7 +6274,7 @@ popd
 
 			// Get the output paths
 			BuildProductType ProductType = bShouldCompileAsDll ? BuildProductType.DynamicLibrary : BuildProductType.Executable;
-			List<FileReference> OutputPaths = Receipt.BuildProducts.Where(x => x.Type == ProductType).Select(x => x.Path).ToList();
+			List<FileReference> OutputPaths = [.. Receipt.BuildProducts.Where(x => x.Type == ProductType).Select(x => x.Path)];
 			if (OutputPaths.Count < 1)
 			{
 				throw new BuildException("Target file does not contain either executable or dynamic library .so");

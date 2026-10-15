@@ -858,7 +858,7 @@ namespace UnrealBuildTool
 					.Select(P => P.Trim())
 					.Select(P => P.Replace('/', Path.DirectorySeparatorChar));
 
-				FilteredList = CleanPaths.ToArray();
+				FilteredList = [.. CleanPaths];
 			}
 
 			if (FilteredList.Length > 0)
@@ -1481,7 +1481,7 @@ namespace UnrealBuildTool
 					void AddProperties(IDictionary<DirectoryReference, string> DirectoryToStringDict, string CommonPropertyPrefix, string PropertyNamePrefix, string PropertyValuePrefix)
 					{
 						Dictionary<string, string> UpdatedValues = new(StringComparer.Ordinal);
-						List<KeyValuePair<DirectoryReference, string>> KVPList = DirectoryToStringDict.ToList();
+						List<KeyValuePair<DirectoryReference, string>> KVPList = [.. DirectoryToStringDict];
 						KVPList.SortBy(kvp => kvp.Key);
 
 						// Map each directory to a property
@@ -1538,7 +1538,7 @@ namespace UnrealBuildTool
 								}
 							}
 
-							List<string> CommonProperties = ValueAndCount.Where(kvp => kvp.Value > 1).Select(kvp => kvp.Key).ToList();
+							List<string> CommonProperties = [.. ValueAndCount.Where(kvp => kvp.Value > 1).Select(kvp => kvp.Key)];
 							CommonProperties.Sort(StringComparer.Ordinal);
 
 							// Write out the common property values
@@ -1585,7 +1585,7 @@ namespace UnrealBuildTool
 					{
 						int ValueIndex = 0;
 						Dictionary<string, string> UpdatedValues = new();
-						List<KeyValuePair<DirectoryReference, string?>> KVPList = DirectoryToPchFile.ToList();
+						List<KeyValuePair<DirectoryReference, string?>> KVPList = [.. DirectoryToPchFile];
 						KVPList.SortBy(kvp => kvp.Key);
 
 						StringBuilder PropertyNameBuilder = new("ClCompile_AdditionalOptions");
@@ -1631,7 +1631,7 @@ namespace UnrealBuildTool
 				// Add all file directories to the filters file as solution filters
 				HashSet<string> FilterDirectories = new HashSet<string>();
 
-				AliasedFile[] LocalAliasedFilesArray = LocalAliasedFiles.ToArray();
+				AliasedFile[] LocalAliasedFilesArray = [.. LocalAliasedFiles];
 				Array.Sort(LocalAliasedFilesArray);
 
 				foreach (AliasedFile AliasedFile in LocalAliasedFilesArray)
@@ -1774,8 +1774,8 @@ namespace UnrealBuildTool
 			VCProjectFileContent.AppendLine("    <CppCleanDependsOn></CppCleanDependsOn>");
 			VCProjectFileContent.AppendLine("  </PropertyGroup>");
 
-			FileReference[] VSTestRunSettingsFiles = ProjectTargets.Select(Target => Target.TargetRules?.VSTestRunSettingsFile)
-				.Where(File => File != null).Select(File => File!).Distinct().ToArray();
+			FileReference[] VSTestRunSettingsFiles = [.. ProjectTargets.Select(Target => Target.TargetRules?.VSTestRunSettingsFile)
+				.Where(File => File != null).Select(File => File!).Distinct()];
 			if (VSTestRunSettingsFiles.Length == 1)
 			{
 				string RunSettingsRelativePath = VSTestRunSettingsFiles[0].MakeRelativeTo(ProjectFilePath.Directory);
@@ -1947,15 +1947,13 @@ namespace UnrealBuildTool
 						NewElement?.Value = CurrentElement.Value;
 					}
 
-					XElement[] CurrentPropertyGroupElementsForPatch = CurrentPropertyGroup
+					XElement[] CurrentPropertyGroupElementsForPatch = [.. CurrentPropertyGroup
 						.Elements()
-						.Where(Element => UserFileSettings.PropertiesToPatch.Contains(Element.Name.LocalName))
-						.ToArray();
+						.Where(Element => UserFileSettings.PropertiesToPatch.Contains(Element.Name.LocalName))];
 
-					XElement[] NewPropertyGroupElementsForPatch = NewPropertyGroup
+					XElement[] NewPropertyGroupElementsForPatch = [.. NewPropertyGroup
 						.Elements()
-						.Where(Element => UserFileSettings.PropertiesToPatch.Contains(Element.Name.LocalName))
-						.ToArray();
+						.Where(Element => UserFileSettings.PropertiesToPatch.Contains(Element.Name.LocalName))];
 
 					// Check if all properties are already has the correct value and order, and skip patching if so.
 					if (CurrentPropertyGroupElementsForPatch.Length == NewPropertyGroupElementsForPatch.Length &&
@@ -2035,7 +2033,7 @@ namespace UnrealBuildTool
 
 					if (PlatformCombinations.Any())
 					{
-						List<ProjectBuildConfiguration> PlatformConfigurations = PlatformCombinations.Select(Combination =>
+						List<ProjectBuildConfiguration> PlatformConfigurations = [.. PlatformCombinations.Select(Combination =>
 							{
 								string UProjectPath = "";
 								if (IsForeignProject)
@@ -2047,7 +2045,7 @@ namespace UnrealBuildTool
 
 								return new ProjectConfigurationForGenerator(Combination, Builder) as ProjectBuildConfiguration;
 							}
-						).ToList();
+						)];
 
 						ProjGenerator.GetVisualStudioTargetsString(Platform, PlatformConfigurations, VCProjectFileContent);
 					}

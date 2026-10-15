@@ -217,7 +217,7 @@ namespace UnrealBuildTool
 					}
 				}
 
-				Task.WaitAll(Tasks.ToArray());
+				Task.WaitAll([.. Tasks]);
 			}
 		}
 
@@ -340,7 +340,7 @@ namespace UnrealBuildTool
 			Result.Defines.AddRange(Module.Rules.bTreatAsEngineModule ? [] : Module.Rules.Target.ProjectDefinitions);
 			Result.Defines.AddRange(Module.GetEmptyApiMacros());
 
-			List<FileItem> ForcedIncludes = ModuleCompileEnvironment.ForceIncludeFiles.ToList();
+			List<FileItem> ForcedIncludes = [.. ModuleCompileEnvironment.ForceIncludeFiles];
 			if (ModuleCompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Include)
 			{
 				FileItem IncludeHeader = FileItem.GetItemByFileReference(ModuleCompileEnvironment.PrecompiledHeaderIncludeFilename!);
@@ -353,8 +353,8 @@ namespace UnrealBuildTool
 
 			Result.CompilerPath = TargetToolChain.GetCppCompilerPath()?.ToString();
 			Result.CompilerArgs.AddRange(TargetToolChain.GetGlobalCommandLineArgs(ModuleCompileEnvironment));
-			Result.CompilerAdditionalArgs.Add("c", TargetToolChain.GetCCommandLineArgs(ModuleCompileEnvironment).ToList());
-			Result.CompilerAdditionalArgs.Add("cpp", TargetToolChain.GetCPPCommandLineArgs(ModuleCompileEnvironment).ToList());
+			Result.CompilerAdditionalArgs.Add("c", [.. TargetToolChain.GetCCommandLineArgs(ModuleCompileEnvironment)]);
+			Result.CompilerAdditionalArgs.Add("cpp", [.. TargetToolChain.GetCPPCommandLineArgs(ModuleCompileEnvironment)]);
 
 			return Result;
 		}

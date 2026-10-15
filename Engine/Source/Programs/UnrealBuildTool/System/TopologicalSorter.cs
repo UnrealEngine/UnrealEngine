@@ -249,7 +249,7 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		private IEnumerable<GraphNode> GetNodesInCycle()
 		{
-			GraphNode[] CallstackNodes = Callstack.ToArray();
+			GraphNode[] CallstackNodes = [.. Callstack];
 
 			// First, find where in the callstack the cycle starts.
 			int CycleStart = 1;

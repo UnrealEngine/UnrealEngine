@@ -305,7 +305,7 @@ namespace UnrealBuildTool
 						CommandLineArgs.Add("-" + CustomArg);
 					}
 				}
-				CombinedArgs = new CommandLineArguments(CommandLineArgs.ToArray());
+				CombinedArgs = new CommandLineArguments([.. CommandLineArgs]);
 			}
 			else
 			{
@@ -743,7 +743,7 @@ namespace UnrealBuildTool
 			LineToWrite += KeyWithEquals + Value;
 
 			// read in all the lines so we can insert or replace one
-			List<string> Lines = File.ReadAllLines(ConfigFile.FullName).ToList();
+			List<string> Lines = [.. File.ReadAllLines(ConfigFile.FullName)];
 
 			// look for the section
 			int SectionIndex = -1;

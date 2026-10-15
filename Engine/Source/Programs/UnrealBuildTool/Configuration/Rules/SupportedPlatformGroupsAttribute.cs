@@ -39,7 +39,7 @@ namespace UnrealBuildTool
 				throw;
 			}
 
-			return supportedPlatforms.Select(x => x.ToString()).ToArray();
+			return [.. supportedPlatforms.Select(x => x.ToString())];
 		}
 	}
 }

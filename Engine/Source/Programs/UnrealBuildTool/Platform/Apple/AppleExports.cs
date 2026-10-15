@@ -330,7 +330,7 @@ namespace UnrealBuildTool
 			DirectoryReference Library = SearchPath ?? DirectoryReference.Combine(UserDir, "Library/Developer/Xcode/Archives");
 
 			// order date named folders (use creating data, not name, but same thing)
-			List<DirectoryReference> DateDirs = DirectoryReference.EnumerateDirectories(Library).ToList();
+			List<DirectoryReference> DateDirs = [.. DirectoryReference.EnumerateDirectories(Library)];
 			DateDirs.SortBy(x => Directory.GetCreationTime(x.FullName));
 			DateDirs.Reverse();
 
@@ -338,7 +338,7 @@ namespace UnrealBuildTool
 			string Wildcard = $"{TargetName} *.xcarchive";
 			foreach (DirectoryReference DateDir in DateDirs)
 			{
-				List<DirectoryReference> XcArchives = DirectoryReference.EnumerateDirectories(DateDir, Wildcard).ToList();
+				List<DirectoryReference> XcArchives = [.. DirectoryReference.EnumerateDirectories(DateDir, Wildcard)];
 				if (XcArchives.Count > 0)
 				{
 					XcArchives.SortBy(x => Directory.GetCreationTime(x.FullName));

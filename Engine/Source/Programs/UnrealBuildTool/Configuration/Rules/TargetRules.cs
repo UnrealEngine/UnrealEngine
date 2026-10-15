@@ -3302,8 +3302,8 @@ namespace UnrealBuildTool
 			TargetRules baseRules = rulesAssembly.CreateTargetRules(baseTargetName, thisRules.Platform, thisRules.Configuration, thisRules.Architectures, null, arguments, Logger, IntermediateEnvironment: thisRules.IntermediateEnvironment, ValidationOptions: TargetRulesValidationOptions.ValidateTargetOnly);
 
 			// Get all the configurable objects
-			object[] baseObjects = baseRules.GetConfigurableObjects().ToArray();
-			object[] thisObjects = GetConfigurableObjects().ToArray();
+			object[] baseObjects = [.. baseRules.GetConfigurableObjects()];
+			object[] thisObjects = [.. GetConfigurableObjects()];
 			if (baseObjects.Length != thisObjects.Length)
 			{
 				throw new BuildException("Expected same number of configurable objects from base rules object.");
@@ -3771,7 +3771,7 @@ namespace UnrealBuildTool
 				object[] attributes = currentType.GetCustomAttributes(typeof(SupportedPlatformsAttribute), false);
 				if (attributes.Length > 0)
 				{
-					return attributes.OfType<SupportedPlatformsAttribute>().SelectMany(x => x.Platforms).Distinct().ToArray();
+					return [.. attributes.OfType<SupportedPlatformsAttribute>().SelectMany(x => x.Platforms).Distinct()];
 				}
 			}
 
@@ -4043,7 +4043,7 @@ namespace UnrealBuildTool
 			object[] attributes = type.GetCustomAttributes(typeof(SupportedConfigurationsAttribute), false);
 			if (attributes.Length > 0)
 			{
-				return attributes.OfType<SupportedConfigurationsAttribute>().SelectMany(x => x.Configurations).Distinct().ToArray();
+				return [.. attributes.OfType<SupportedConfigurationsAttribute>().SelectMany(x => x.Configurations).Distinct()];
 			}
 			if (type.BaseType != null)
 			{

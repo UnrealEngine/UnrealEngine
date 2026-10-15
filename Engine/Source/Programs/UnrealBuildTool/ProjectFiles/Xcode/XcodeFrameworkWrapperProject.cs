@@ -143,7 +143,7 @@ namespace UnrealBuildTool.ProjectFiles.Xcode
 		/// <param name="TeamUUID"></param>
 		private static void SetProjectFileSettings(string RootDirectory, string FrameworkName, string BundleId, string SrcFrameworkPath, string EnginePath, string CookedDataPath, string? ProvisionName, string? TeamUUID)
 		{
-			List<string> ProjectFiles = Directory.EnumerateFiles(RootDirectory, PROJECT_FILE_SEARCH_EXPRESSION, SearchOption.AllDirectories).ToList();
+			List<string> ProjectFiles = [.. Directory.EnumerateFiles(RootDirectory, PROJECT_FILE_SEARCH_EXPRESSION, SearchOption.AllDirectories)];
 
 			if (ProjectFiles.Count != 1)
 			{

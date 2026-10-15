@@ -1454,7 +1454,7 @@ namespace UnrealBuildTool
 								if (!bFound)
 								{
 									// Get the attributes and apply any variable expansion needed
-									List<XAttribute> AttributeList = Node.Attributes().ToList();
+									List<XAttribute> AttributeList = [.. Node.Attributes()];
 									foreach (XAttribute Attribute in AttributeList)
 									{
 										string NewValue = ExpandVariables(CurrentContext, Attribute.Value);
@@ -1512,7 +1512,7 @@ namespace UnrealBuildTool
 								if (!bFound)
 								{
 									// Get the attributes and apply any variable expansion needed
-									List<XAttribute> AttributeList = Node.Attributes().ToList();
+									List<XAttribute> AttributeList = [.. Node.Attributes()];
 									foreach (XAttribute Attribute in AttributeList)
 									{
 										string NewValue = ExpandVariables(CurrentContext, Attribute.Value);
@@ -1570,7 +1570,7 @@ namespace UnrealBuildTool
 								if (!bFound)
 								{
 									// Get the attributes and apply any variable expansion needed
-									List<XAttribute> AttributeList = Node.Attributes().ToList();
+									List<XAttribute> AttributeList = [.. Node.Attributes()];
 									foreach (XAttribute Attribute in AttributeList)
 									{
 										string NewValue = ExpandVariables(CurrentContext, Attribute.Value);

@@ -291,7 +291,7 @@ namespace UnrealBuildTool
 			IReadOnlyList<string>? ValuesEnumerable;
 			if (TryGetValues(SectionName, KeyName, out ValuesEnumerable))
 			{
-				Values = ValuesEnumerable.ToList();
+				Values = [.. ValuesEnumerable];
 				return true;
 			}
 			else
@@ -533,7 +533,7 @@ namespace UnrealBuildTool
 		{
 			if (TryGetValues(SectionName, KeyName, out IReadOnlyList<string>? Lines))
 			{
-				return ConfigValueParser.TryParseArrayGeneric(Lines.ToArray(), out Values);
+				return ConfigValueParser.TryParseArrayGeneric([.. Lines], out Values);
 			}
 
 			Values = null;
@@ -975,7 +975,7 @@ namespace UnrealBuildTool
 				return false;
 			}
 
-			Array = NewArray.ToArray();
+			Array = [.. NewArray];
 			return true;
 		}
 

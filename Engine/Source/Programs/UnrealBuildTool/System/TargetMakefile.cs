@@ -123,7 +123,7 @@ namespace UnrealBuildTool
 		{
 			lock (Makefile.DirectoryToSourceFiles)
 			{
-				Makefile.DirectoryToSourceFiles[SourceDir] = SourceFiles.Select(fi => new TargetMakefileSourceFileInfo(fi)).ToArray();
+				Makefile.DirectoryToSourceFiles[SourceDir] = [.. SourceFiles.Select(fi => new TargetMakefileSourceFileInfo(fi))];
 			}
 		}
 
@@ -193,7 +193,7 @@ namespace UnrealBuildTool
 
 		internal void WaitOnWriteTasks()
 		{
-			Task.WaitAll(WriteTasks.ToArray());
+			Task.WaitAll([.. WriteTasks]);
 		}
 	}
 

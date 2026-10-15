@@ -452,7 +452,7 @@ namespace UnrealBuildTool
 					}
 				}
 			}
-			return AllSubKeys.ToArray();
+			return [.. AllSubKeys];
 		}
 
 		/// <summary>
@@ -1021,7 +1021,7 @@ namespace UnrealBuildTool
 		/// <returns>List of directories containing Visual Studio installations</returns>
 		public static List<VisualStudioInstallation> FindVisualStudioInstallations(WindowsCompiler Compiler, ILogger Logger)
 		{
-			return FindVisualStudioInstallations(Logger).Where(x => x.Compiler == Compiler).ToList();
+			return [.. FindVisualStudioInstallations(Logger).Where(x => x.Compiler == Compiler)];
 		}
 
 		/// <summary>
@@ -1543,8 +1543,8 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Minimum Clang version required for MSVC toolchain versions
 		/// </summary>
-		static Tuple<VersionNumber, VersionNumber>[] MinimumRequiredClangVersion => SDK.GetVersionNumberRangeArrayFromConfig("MinimumRequiredClangVersion").
-			Select(x => new Tuple<VersionNumber, VersionNumber>(x.Min, x.Max)).ToArray();
+		static Tuple<VersionNumber, VersionNumber>[] MinimumRequiredClangVersion => [.. SDK.GetVersionNumberRangeArrayFromConfig("MinimumRequiredClangVersion").
+			Select(x => new Tuple<VersionNumber, VersionNumber>(x.Min, x.Max))];
 
 		/// <summary>
 		/// Tested compiler toolchains that should not be allowed.

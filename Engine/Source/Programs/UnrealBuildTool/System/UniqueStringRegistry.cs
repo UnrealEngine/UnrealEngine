@@ -66,7 +66,7 @@ namespace UnrealBuildTool
 		/// <returns>String list</returns>
 		public string[] GetStringNames()
 		{
-			return StringToInstanceMap.Keys.ToArray();
+			return [.. StringToInstanceMap.Keys];
 		}
 
 		/// <summary>
@@ -75,7 +75,7 @@ namespace UnrealBuildTool
 		/// <returns>String id list</returns>
 		public int[] GetStringIds()
 		{
-			return StringToInstanceMap.Values.ToArray();
+			return [.. StringToInstanceMap.Values];
 		}
 
 		/// <summary>

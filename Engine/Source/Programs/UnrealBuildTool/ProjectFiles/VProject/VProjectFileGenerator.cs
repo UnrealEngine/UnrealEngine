@@ -37,7 +37,7 @@ namespace UnrealBuildTool
 		public override Task<bool> GenerateProjectFilesAsync(PlatformProjectGeneratorCollection PlatformProjectGenerators, string[] Arguments, ILogger Logger)
 		{
 			// Force the -UseVerse flag on since we are specifically interested in Verse here
-			return base.GenerateProjectFilesAsync(PlatformProjectGenerators, Arguments.Concat(["-UseVerse"]).ToArray(), Logger);
+			return base.GenerateProjectFilesAsync(PlatformProjectGenerators, [.. Arguments, "-UseVerse"], Logger);
 		}
 
 		public override bool ShouldGenerateIntelliSenseData() => true;
@@ -347,7 +347,7 @@ namespace UnrealBuildTool
 											}
 											OutJSON.WriteArrayStart("dependencyPackages");
 											{
-												List<string> AllDependencies = Package.PublicVerseDependencies.Union(Package.PrivateVerseDependencies).ToList();
+												List<string> AllDependencies = [.. Package.PublicVerseDependencies.Union(Package.PrivateVerseDependencies)];
 												foreach (string Dependency in AllDependencies)
 												{
 													OutJSON.WriteValue(Dependency);
@@ -509,7 +509,7 @@ namespace UnrealBuildTool
 			}
 
 			// Filter out non-Verse modules, and sort alphabetically
-			List<VersePackageInfo> SortedVersePackages = AllVersePackages.Values.Where(x => x.VerseDirectory != null).OrderBy(x => x.Name).ToList();
+			List<VersePackageInfo> SortedVersePackages = [.. AllVersePackages.Values.Where(x => x.VerseDirectory != null).OrderBy(x => x.Name)];
 
 			// Generate and write workspaces for each project
 			foreach (ProjectFile ProjectFile in GeneratedProjectFiles)

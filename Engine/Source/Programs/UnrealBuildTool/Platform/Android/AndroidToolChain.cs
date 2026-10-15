@@ -1409,7 +1409,7 @@ namespace UnrealBuildTool
 				ObjectFileDirectories.Add(new DirectoryReference(LibraryPath));
 			}
 			Directory.CreateDirectory(Path.GetDirectoryName(FileName)!);
-			File.WriteAllLines(FileName, ObjectFileDirectories.Select(x => x.FullName).OrderBy(x => x).ToArray());
+			File.WriteAllLines(FileName, [.. ObjectFileDirectories.Select(x => x.FullName).OrderBy(x => x)]);
 		}
 
 		public override void ModifyBuildProducts(ReadOnlyTargetRules Target, UEBuildBinary Binary, IEnumerable<string> Libraries, IEnumerable<UEBuildBundleResource> BundleResources, Dictionary<FileReference, BuildProductType> BuildProducts)

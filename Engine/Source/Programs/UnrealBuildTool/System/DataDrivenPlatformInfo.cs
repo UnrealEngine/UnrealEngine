@@ -159,7 +159,7 @@ namespace UnrealBuildTool
 								IReadOnlyList<string>? AdditionalRestrictedFolders;
 								if (ParsedSection.TryGetValues("AdditionalRestrictedFolders", out AdditionalRestrictedFolders) && AdditionalRestrictedFolders.Count > 0)
 								{
-									NewInfo.AdditionalRestrictedFolders = AdditionalRestrictedFolders.Select(x => x.Trim()).Where(x => x.Length > 0).ToArray();
+									NewInfo.AdditionalRestrictedFolders = [.. AdditionalRestrictedFolders.Select(x => x.Trim()).Where(x => x.Length > 0)];
 								}
 
 								// create cache it
@@ -192,7 +192,7 @@ namespace UnrealBuildTool
 						// bake it into the info
 						if (Chain.Count > 0)
 						{
-							Pair.Value.IniParentChain = Chain.ToArray();
+							Pair.Value.IniParentChain = [.. Chain];
 						}
 					}
 				}
