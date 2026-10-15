@@ -249,6 +249,11 @@ struct FMetaHumanCharacterEditorData
 	UPROPERTY()
 	bool bBodyVirtualTextures = false;
 
+	// Records whether any source validation failed during this editor data's lifetime, not current source health.
+	// Asset generation checks its freshly created editor data so preview placeholders are never exported.
+	UPROPERTY()
+	bool bTextureSourceValidationFailed = false;
+
 	UPROPERTY()
 	TObjectPtr<USkeletalMesh> FaceMesh;
 	UPROPERTY()

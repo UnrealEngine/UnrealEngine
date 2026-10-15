@@ -98,6 +98,32 @@ static const TCHAR* AutoriggingTransactionContext = TEXT("AutoriggingTransaction
 static const TCHAR* MeshImportTransactionContext = TEXT("MeshImportTransaction");
 static constexpr bool bOutfitResizingRequiresNormals = false;
 
+// FTextureSource::Init(FImageView) trusts claimed layout, not allocation size.
+static bool DoesPayloadFitImageInfo(const FImageInfo& InImageInfo, const FSharedBuffer& InPayload)
+{
+	const int64 ExpectedBytes = InImageInfo.GetImageSizeBytes();
+	return ExpectedBytes > 0 && InPayload.GetSize() >= static_cast<uint64>(ExpectedBytes);
+}
+
+static void LogTextureSourcePayloadMismatch(const TCHAR* InTextureFamily, const FString& InTextureType, const FImageInfo& InImageInfo, const FSharedBuffer& InPayload)
+{
+	UE_LOGFMT(LogMetaHumanCharacterEditor, Error,
+		"High-res {TextureFamily} texture {TextureType} layout requires {Expected} bytes but payload is {Actual} bytes",
+		InTextureFamily, InTextureType, InImageInfo.GetImageSizeBytes(), InPayload.GetSize());
+}
+
+// Neutral tangent-space normal is (128, 128, 255) linear; other maps can be black.
+static FImage MakeTextureSourcePlaceholder(bool bNormalMap)
+{
+	FImage Image;
+	Image.Init(128, 128, ERawImageFormat::BGRA8, bNormalMap ? EGammaSpace::Linear : EGammaSpace::sRGB);
+	for (FColor& Pixel : MakeArrayView(reinterpret_cast<FColor*>(Image.RawData.GetData()), Image.RawData.Num() / sizeof(FColor)))
+	{
+		Pixel = bNormalMap ? FColor(128, 128, 255, 255) : FColor::Black;
+	}
+	return Image;
+}
+
 RIGLOGICMODULE_API TSharedPtr<IDNAReader> ReadDNAFromFile(const FString& Path, const FDNAConfig& DNAConfig);
 
 namespace UE::MetaHuman
@@ -984,9 +1010,28 @@ void UMetaHumanCharacterEditorSubsystem::UpdatePendingSynthesizedTextures(
 				{
 					if (const FMetaHumanCharacterTextureInfo* TextureInfo = InCharacter->SynthesizedFaceTexturesInfo.Find(TextureType))
 					{
+						const FImageInfo ImageInfo = TextureInfo->ToImageInfo();
+						if (!DoesPayloadFitImageInfo(ImageInfo, PayloadData))
+						{
+							InCharacterData->bTextureSourceValidationFailed = true;
+							LogTextureSourcePayloadMismatch(TEXT("face"),
+								StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType)),
+								ImageInfo, PayloadData);
+							// Keep an existing preview texture, or seed a safe placeholder so re-download can repair this key.
+							TObjectPtr<UTexture2D>& Texture = OutSynthesizedFaceTextures.FindOrAdd(TextureType);
+							if (!Texture)
+							{
+								const bool bNormalMap = TextureType == EFaceTextureType::Normal || TextureType == EFaceTextureType::Normal_Animated_WM1
+									|| TextureType == EFaceTextureType::Normal_Animated_WM2 || TextureType == EFaceTextureType::Normal_Animated_WM3;
+								FImage Placeholder = MakeTextureSourcePlaceholder(bNormalMap);
+								Texture = FMetaHumanCharacterTextureSynthesis::CreateFaceTextureFromSource(TextureType, Placeholder, InCharacterData->bFaceVirtualTextures);
+							}
+							continue;
+						}
+
 						OutSynthesizedFaceTextures.FindOrAdd(TextureType) =
 							FMetaHumanCharacterTextureSynthesis::CreateFaceTextureFromSource(TextureType,
-																							 FImageView(TextureInfo->ToImageInfo(), const_cast<void*>(PayloadData.GetData())),
+																							 FImageView(ImageInfo, const_cast<void*>(PayloadData.GetData())),
 																							 InCharacterData->bFaceVirtualTextures);
 					}
 				}
@@ -1049,9 +1094,30 @@ void UMetaHumanCharacterEditorSubsystem::UpdatePendingHighResBodyTextures(
 				// Body textures can "by pass" the HasHighResolutionTextures() check and store both downloaded and local textures
 				if (const FMetaHumanCharacterTextureInfo* TextureInfo = InCharacter->HighResBodyTexturesInfo.Find(TextureType))
 				{
+					const FImageInfo ImageInfo = TextureInfo->ToImageInfo();
+					if (!DoesPayloadFitImageInfo(ImageInfo, PayloadData))
+					{
+						InCharacterData->bTextureSourceValidationFailed = true;
+						LogTextureSourcePayloadMismatch(TEXT("body"),
+							StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType)),
+							ImageInfo, PayloadData);
+						// Body material updates dereference map values; retain a valid, repairable preview entry.
+						TObjectPtr<UTexture2D>& Texture = OutBodyTextures.FindOrAdd(TextureType);
+						if (!Texture)
+						{
+							const bool bIsNormalMap = TextureType == EBodyTextureType::Body_Normal
+								|| TextureType == EBodyTextureType::Chest_Normal
+								|| TextureType == EBodyTextureType::Body_Underwear_Normal
+								|| TextureType == EBodyTextureType::Chest_Underwear_Normal;
+							FImage Placeholder = MakeTextureSourcePlaceholder(bIsNormalMap);
+							Texture = FMetaHumanCharacterBodyTextureUtils::CreateBodyTextureFromSource(TextureType, Placeholder, InCharacterData->bBodyVirtualTextures);
+						}
+						continue;
+					}
+
 					OutBodyTextures.FindOrAdd(TextureType) =
 						FMetaHumanCharacterBodyTextureUtils::CreateBodyTextureFromSource(TextureType,
-																						 FImageView(TextureInfo->ToImageInfo(), const_cast<void*>(PayloadData.GetData())),
+																						 FImageView(ImageInfo, const_cast<void*>(PayloadData.GetData())),
 																						 InCharacterData->bBodyVirtualTextures);
 				}
 			}
@@ -1927,8 +1993,9 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 																						   OutGeneratedAssets.SynthesizedFaceTextures,
 																						   OutGeneratedAssets.BodyTextures);
 
-	if (!CharacterData.IsValid())
+	if (!CharacterData.IsValid() || CharacterData->bTextureSourceValidationFailed)
 	{
+		OutGeneratedAssets = FMetaHumanCharacterGeneratedAssets();
 		return false;
 	}
 
@@ -2011,14 +2078,30 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 				if (!ensureMsgf(Pair.Value->Source.IsValid(), TEXT("Texture generated for assembly without source data.")))
 				{
 					const TFuture<FSharedBuffer>& TextureDataFuture = InCharacter->GetSynthesizedFaceTextureDataAsync(Pair.Key);
-					TextureDataFuture.Wait();
+					const FSharedBuffer& Payload = TextureDataFuture.Get();
+					if (Payload.IsNull())
+					{
+						UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Cannot generate face texture {TextureType}: source payload is missing",
+							StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(Pair.Key)));
+						OutGeneratedAssets = FMetaHumanCharacterGeneratedAssets();
+						return false;
+					}
 
-					// Initialize the source from the original data if needed
-					Pair.Value->Source.Init(FImageView(
-						const_cast<void*>(TextureDataFuture.Get().GetData()), // ImageView expects non-const, but Source.Init uses const void*
+					const FImageView ImageView(
+						const_cast<void*>(Payload.GetData()),
 						Pair.Value->GetSizeX(),
 						Pair.Value->GetSizeY(),
-						FImageCoreUtils::GetRawImageFormatForPixelFormat(Pair.Value->GetPixelFormat())));
+						FImageCoreUtils::GetRawImageFormatForPixelFormat(Pair.Value->GetPixelFormat()));
+					if (!DoesPayloadFitImageInfo(ImageView, Payload))
+					{
+						LogTextureSourcePayloadMismatch(TEXT("face"),
+							StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(Pair.Key)),
+							ImageView, Payload);
+						OutGeneratedAssets = FMetaHumanCharacterGeneratedAssets();
+						return false;
+					}
+
+					Pair.Value->Source.Init(ImageView);
 				}
 
 				OutGeneratedAssets.Metadata.Emplace(Pair.Value, TEXT("Face/Textures"), TextureName);
@@ -2068,19 +2151,27 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 				// source to be empty, effectively making textures black on reload.
 
 				const TFuture<FSharedBuffer>& PayloadData = InCharacter->GetHighResBodyTextureDataAsync(Pair.Key);
-				PayloadData.Wait();
 				const FSharedBuffer& Payload = PayloadData.Get();
 				if (!Payload.IsNull())
 				{
 					ensureAlwaysMsgf(Pair.Value->Source.IsValid(), TEXT("Texture generated for assembly without source data."));
 					if (!Pair.Value->Source.IsValid())
 					{
-						// Initialize the source from the original data if needed
-						Pair.Value->Source.Init(FImageView(
-							const_cast<void*>(Payload.GetData()), // ImageView expects non-const, but Source.Init uses const void*
+						const FImageView ImageView(
+							const_cast<void*>(Payload.GetData()),
 							Pair.Value->GetSizeX(),
 							Pair.Value->GetSizeY(),
-							FImageCoreUtils::GetRawImageFormatForPixelFormat(Pair.Value->GetPixelFormat())));
+							FImageCoreUtils::GetRawImageFormatForPixelFormat(Pair.Value->GetPixelFormat()));
+						if (!DoesPayloadFitImageInfo(ImageView, Payload))
+						{
+							LogTextureSourcePayloadMismatch(TEXT("body"),
+								StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(Pair.Key)),
+								ImageView, Payload);
+							OutGeneratedAssets = FMetaHumanCharacterGeneratedAssets();
+							return false;
+						}
+
+						Pair.Value->Source.Init(ImageView);
 					}
 
 					OutGeneratedAssets.Metadata.Emplace(Pair.Value, TEXT("Body/Textures"), TextureName);

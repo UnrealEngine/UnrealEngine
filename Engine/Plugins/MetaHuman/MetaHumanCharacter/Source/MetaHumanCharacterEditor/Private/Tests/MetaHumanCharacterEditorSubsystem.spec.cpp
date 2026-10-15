@@ -1667,6 +1667,80 @@ void FMetaHumanCharacterEditorSubsystemTest::Define()
 			});
 		});
 	});
+
+	// =========================================================================
+	// High-res TextureInfo vs smaller bulk payload
+	// =========================================================================
+	Describe("HighResTextureSourceMismatch", [this]()
+	{
+		AfterEach([this]()
+		{
+			UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+			if (Subsystem && Character.IsValid() && Subsystem->IsObjectAddedForEditing(Character.Get()))
+			{
+				Subsystem->RemoveObjectToEdit(Character.Get());
+			}
+			Character.Reset();
+		});
+
+		It("does not AV when TextureInfo claims more bytes than the stored payload", [this]()
+		{
+			UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+			TestNotNull(TEXT("Subsystem"), Subsystem);
+			if (!Subsystem)
+			{
+				return;
+			}
+
+			Character = TStrongObjectPtr<UMetaHumanCharacter>(NewObject<UMetaHumanCharacter>(GetTransientPackage()));
+			Subsystem->InitializeMetaHumanCharacter(Character.Get());
+
+			// Store a 2x2 BGRA8 map (16 bytes), then lie in TextureInfo as 64x64 (16384 bytes).
+			// This is the field crash: WaitForSynthesizedTextures → Create*TextureFromSource → Source.Init(FImageView).
+			FImage TinyImage;
+			TinyImage.Init(2, 2, ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+			FMemory::Memzero(TinyImage.RawData.GetData(), TinyImage.RawData.Num());
+			Character->StoreSynthesizedFaceTexture(EFaceTextureType::Basecolor, TinyImage);
+			Character->StoreHighResBodyTexture(EBodyTextureType::Body_Basecolor, TinyImage);
+
+			FMetaHumanCharacterTextureInfo* FaceInfo = Character->SynthesizedFaceTexturesInfo.Find(EFaceTextureType::Basecolor);
+			FMetaHumanCharacterTextureInfo* BodyInfo = Character->HighResBodyTexturesInfo.Find(EBodyTextureType::Body_Basecolor);
+			if (!TestNotNull(TEXT("Face TextureInfo stored"), FaceInfo) || !TestNotNull(TEXT("Body TextureInfo stored"), BodyInfo))
+			{
+				return;
+			}
+
+			FaceInfo->SizeX = 64;
+			FaceInfo->SizeY = 64;
+			BodyInfo->SizeX = 64;
+			BodyInfo->SizeY = 64;
+
+			Character->SetHasHighResolutionTextures(true);
+
+			// Opening validates both sources; assembly creates fresh editor data and validates both again.
+			AddExpectedError(TEXT("layout requires"), EAutomationExpectedErrorFlags::Contains, 4);
+
+			const bool bAdded = Subsystem->TryAddObjectToEdit(Character.Get());
+			TestTrue(TEXT("Opening MHC with mismatched high-res payload does not crash"), bAdded);
+
+			TestTrue(TEXT("Face key remains available for texture-source repair"),
+				Character->SynthesizedFaceTextures.Contains(EFaceTextureType::Basecolor));
+			TestTrue(TEXT("Body key remains available for texture-source repair"),
+				Character->BodyTextures.Contains(EBodyTextureType::Body_Basecolor));
+
+			if (bAdded)
+			{
+				FMetaHumanCharacterGeneratedAssets GeneratedAssets;
+				const bool bGenerated = Subsystem->TryGenerateCharacterAssets(Character.Get(), GetTransientPackage(), GeneratedAssets);
+				TestFalse(TEXT("Corrupt sources fail assembly cleanly"), bGenerated);
+				TestTrue(TEXT("Failed assembly exports no metadata"), GeneratedAssets.Metadata.IsEmpty());
+				TestTrue(TEXT("Failed assembly exports no face textures"), GeneratedAssets.SynthesizedFaceTextures.IsEmpty());
+				TestTrue(TEXT("Failed assembly exports no body textures"), GeneratedAssets.BodyTextures.IsEmpty());
+				TestNull(TEXT("Failed assembly exports no face mesh"), GeneratedAssets.FaceMesh.Get());
+				TestNull(TEXT("Failed assembly exports no body mesh"), GeneratedAssets.BodyMesh.Get());
+			}
+		});
+	});
 }
 
 #endif
