@@ -540,6 +540,12 @@ UOptimusNode* UOptimusNodeGraph::AddDataInterfaceNode(
 	const FVector2D& InPosition
 	)
 {
+	if (!InDataInterfaceClass)
+	{
+		UE_LOGF(LogOptimusCore, Error, "Cannot add a data interface node with a null data interface class.");
+		return nullptr;
+	}
+
 	return AddNodeInternal(UOptimusNode_DataInterface::StaticClass(), InPosition,
 		[InDataInterfaceClass](UOptimusNode *InNode)
 		{
@@ -616,6 +622,12 @@ UOptimusNode* UOptimusNodeGraph::AddCommentNode(const FVector2D& InPosition, con
 
 UOptimusNode* UOptimusNodeGraph::AddFunctionReferenceNode(UOptimusFunctionNodeGraph* InFunctionGraph, const FVector2D& InPosition)
 {
+	if (!InFunctionGraph)
+	{
+		UE_LOGF(LogOptimusCore, Error, "Cannot add a function reference node with a null function graph.");
+		return nullptr;
+	}
+
 	return AddNodeInternal(UOptimusNode_FunctionReference::StaticClass(), InPosition,
 	[InFunctionGraph](UOptimusNode *InNode)
 	{
@@ -629,6 +641,12 @@ UOptimusNode* UOptimusNodeGraph::AddResourceNode(
 	const FVector2D& InPosition
 )
 {
+	if (!InResourceDesc)
+	{
+		UE_LOGF(LogOptimusCore, Error, "Cannot add a resource node with a null resource description.");
+		return nullptr;
+	}
+
 	return AddNodeInternal(UOptimusNode_Resource::StaticClass(), InPosition,
 		[InResourceDesc](UOptimusNode* InNode)
 		{
@@ -642,6 +660,12 @@ UOptimusNode* UOptimusNodeGraph::AddResourceGetNode(
 	const FVector2D& InPosition
 	)
 {
+	if (!InResourceDesc)
+	{
+		UE_LOGF(LogOptimusCore, Error, "Cannot add a resource get node with a null resource description.");
+		return nullptr;
+	}
+
 	return AddNodeInternal(UOptimusNode_GetResource::StaticClass(), InPosition,
 		[InResourceDesc](UOptimusNode *InNode)
 		{
@@ -655,6 +679,12 @@ UOptimusNode* UOptimusNodeGraph::AddResourceSetNode(
 	const FVector2D& InPosition
 	)
 {
+	if (!InResourceDesc)
+	{
+		UE_LOGF(LogOptimusCore, Error, "Cannot add a resource set node with a null resource description.");
+		return nullptr;
+	}
+
 	return AddNodeInternal(UOptimusNode_SetResource::StaticClass(), InPosition,
 		[InResourceDesc](UOptimusNode *InNode)
 		{
@@ -668,6 +698,12 @@ UOptimusNode* UOptimusNodeGraph::AddVariableGetNode(
 	const FVector2D& InPosition
 	)
 {
+	if (!InVariableDesc)
+	{
+		UE_LOGF(LogOptimusCore, Error, "Cannot add a variable get node with a null variable description.");
+		return nullptr;
+	}
+
 	return AddNodeInternal(UOptimusNode_GetVariable::StaticClass(), InPosition,
 		[InVariableDesc](UOptimusNode *InNode)
 		{
@@ -681,6 +717,12 @@ UOptimusNode* UOptimusNodeGraph::AddComponentBindingGetNode(
 	const FVector2D& InPosition
 	)
 {
+	if (!InComponentBinding)
+	{
+		UE_LOGF(LogOptimusCore, Error, "Cannot add a component binding node with a null component binding.");
+		return nullptr;
+	}
+
 	return AddNodeInternal(UOptimusNode_ComponentSource::StaticClass(), InPosition,
 		[InComponentBinding](UOptimusNode *InNode)
 		{
