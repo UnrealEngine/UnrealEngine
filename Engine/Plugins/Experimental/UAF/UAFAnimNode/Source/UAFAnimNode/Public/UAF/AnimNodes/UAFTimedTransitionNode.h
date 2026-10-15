@@ -128,8 +128,11 @@ namespace UE::UAF
 	inline void FUAFTimedTransitionNode::ClearSource()
 	{
 		// Releasing the modifier also releases the source it wraps
-		if (GetChildAt(SourceChildIndex))
+		if (FUAFBlendOutModifierNode* SourceModifier = GetSourceModifier())
 		{
+			// The modifier is queued for destruction and keeps the source as its child until then.
+			// Unwrap it first so if anything tries to re-parent the source it can do so.
+			SourceModifier->SetWrappedNode(nullptr);
 			SetChildAt(SourceChildIndex, nullptr);
 		}
 	}

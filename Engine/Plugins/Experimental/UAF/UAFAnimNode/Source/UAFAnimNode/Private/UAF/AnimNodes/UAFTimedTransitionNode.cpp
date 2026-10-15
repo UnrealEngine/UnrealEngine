@@ -106,13 +106,6 @@ namespace UE::UAF
 		checkf(IsComplete(), TEXT("Attempting to release ownership of the transition source before it has completed."));
 
 		FUAFAnimNodePtr Source = GetSource();
-
-		// The modifier is only queued for destruction, so unwrap the source first.
-		// Otherwise the source still points at the modifier and the caller cannot re-parent it.
-		if (FUAFBlendOutModifierNode* SourceModifier = GetSourceModifier())
-		{
-			SourceModifier->SetWrappedNode(nullptr);
-		}
 		ClearSource();
 
 		return Source;
