@@ -494,6 +494,28 @@ bool UE::ShaderCompilerCommon::ValidatePackedResourceCounts(FShaderCompilerOutpu
 	return Output.bSucceeded;
 }
 
+void UE::ShaderCompilerCommon::ValidateGlobalUniformBufferUsage(const FShaderCompilerInput& Input, FShaderCompilerOutput& Output, bool bGlobalUniformBufferUsed)
+{
+	// Shader Bundles have an optimization where they require a stable constant buffer, so error if there are loose constants being used.
+	if (bGlobalUniformBufferUsed && Input.Environment.CompilerFlags.Contains(CFLAG_ShaderBundle))
+	{
+		const TArray<FStringView> LooseParameterNames = Output.ParameterMap.GetAllParameterNamesOfType(EShaderParameterType::LooseData);
+
+		FString ErrorParamString = TEXT("Shaders used in a shader bundle are not allowed to have a global uniform buffer (loose parameters).");
+
+		if (LooseParameterNames.Num())
+		{
+			ErrorParamString += TEXT(" Global parameters: ");
+			ErrorParamString += FString::Join(LooseParameterNames, TEXT(", "));
+			ErrorParamString += TEXT(".");
+		}
+
+		Output.Errors.Emplace(MoveTemp(ErrorParamString));
+
+		Output.bSucceeded = false;
+	}
+}
+
 void UE::ShaderCompilerCommon::ParseRayTracingEntryPoint(const FStringView& Input, FStringView& OutMain, FStringView& OutAnyHit, FStringView& OutIntersection)
 {
 	auto ParseEntry = [&Input](const FStringView& Marker)

@@ -10,12 +10,19 @@
 #include "ShaderParameterUtils.h"
 #include "RHIShaderParameters.h"
 #include "PipelineStateCache.h"
+#include "ShaderParameterStruct.h"
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FBundleTestParameters, )
 	SHADER_PARAMETER(uint32, RecordSlot)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FBundleTestParameters, "BundleTest");
+
+// Shared by all bundle test shaders so their parameters sit at identical offsets in the stable root constant buffer.
+BEGIN_SHADER_PARAMETER_STRUCT(FBundleTestShaderParameters, )
+	SHADER_PARAMETER_UAV(RWBuffer<uint>, OutBuffer)
+	SHADER_PARAMETER_STRUCT_REF(FBundleTestParameters, BundleTest)
+END_SHADER_PARAMETER_STRUCT()
 
 // ============================================================================
 // Shaders
@@ -27,13 +34,8 @@ IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FBundleTestParameters, "BundleTest");
 // - Some RHIs require CFLAG_RootConstants for shader bundle dispatch.
 //   We add it conditionally via RHISupportsShaderRootConstants().
 //
-// - LAYOUT_FIELD(TShaderUniformBufferParameter<T>, ...) does not
-//   auto-register the UB in the compilation environment. We must
-//   manually call FShaderUniformBufferParameter::ModifyCompilationEnvironment()
-//   in each shader's MCE (guarded by WITH_EDITOR).
-//   The LAYOUT_FIELD name must match the shader variable name from
-//   IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT, or the generated HLSL
-//   declaration will use the wrong variable name.
+// - Bundle shaders must use a parameter struct, not loose (LAYOUT_FIELD) parameters.
+//   With bindless, loose resources become indices in a per-shader global constant buffer, which bundle dispatch can't provide.
 //
 // - Some RHIs native bundle dispatch unconditionally dereferences
 //   both Parameters_MSVS and Parameters_PS on graphics dispatches.
@@ -46,13 +48,8 @@ IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FBundleTestParameters, "BundleTest");
 class FBundleTestCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FBundleTestCS);
-	FBundleTestCS() = default;
-	FBundleTestCS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-		: FGlobalShader(Initializer)
-	{
-		OutBuffer.Bind(Initializer.ParameterMap, TEXT("OutBuffer"), SPF_Mandatory);
-		BundleTest.Bind(Initializer.ParameterMap, TEXT("BundleTest"));
-	}
+	using FParameters = FBundleTestShaderParameters;
+	SHADER_USE_PARAMETER_STRUCT(FBundleTestCS, FGlobalShader);
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -61,34 +58,20 @@ class FBundleTestCS : public FGlobalShader
 		{
 			OutEnvironment.CompilerFlags.Add(CFLAG_RootConstants);
 		}
-#if WITH_EDITOR
-		// Registers the BundleTest uniform buffer with the shader compilation environment:
-		// adds its generated HLSL declaration to the virtual include path and populates the
-		// ResourceTableMap/UniformBufferMap so the compiler produces a matching ParameterMap
-		// entry. Without this, Bind() won't find the UB and it will silently remain unbound.
-		FShaderUniformBufferParameter::ModifyCompilationEnvironment(TEXT("BundleTest"), *FBundleTestParameters::FTypeInfo::GetStructMetadata(), Parameters.Platform, OutEnvironment);
-#endif
 	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		return RHISupportsShaderBundleDispatch(Parameters.Platform);
 	}
-
-	LAYOUT_FIELD(FShaderResourceParameter, OutBuffer);
-	LAYOUT_FIELD(TShaderUniformBufferParameter<FBundleTestParameters>, BundleTest);
 };
 IMPLEMENT_GLOBAL_SHADER(FBundleTestCS, "/Plugin/RHITests/Private/TestShaderBundle.usf", "BundleComputeMain", SF_Compute);
 
 class FBundleTestMS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FBundleTestMS);
-	FBundleTestMS() = default;
-	FBundleTestMS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-		: FGlobalShader(Initializer)
-	{
-		BundleTest.Bind(Initializer.ParameterMap, TEXT("BundleTest"));
-	}
+	using FParameters = FBundleTestShaderParameters;
+	SHADER_USE_PARAMETER_STRUCT(FBundleTestMS, FGlobalShader);
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -98,29 +81,20 @@ class FBundleTestMS : public FGlobalShader
 			OutEnvironment.CompilerFlags.Add(CFLAG_RootConstants);
 		}
 		OutEnvironment.SetDefine(TEXT("SHADER_BUNDLE_TEST_MS"), 1);
-#if WITH_EDITOR
-		FShaderUniformBufferParameter::ModifyCompilationEnvironment(TEXT("BundleTest"), *FBundleTestParameters::FTypeInfo::GetStructMetadata(), Parameters.Platform, OutEnvironment);
-#endif
 	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		return RHISupportsShaderBundleDispatch(Parameters.Platform) && RHISupportsMeshShadersTier0(Parameters.Platform);
 	}
-
-	LAYOUT_FIELD(TShaderUniformBufferParameter<FBundleTestParameters>, BundleTest);
 };
 IMPLEMENT_GLOBAL_SHADER(FBundleTestMS, "/Plugin/RHITests/Private/TestShaderBundle.usf", "BundleMeshMain", SF_Mesh);
 
 class FBundleTestPS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FBundleTestPS);
-	FBundleTestPS() = default;
-	FBundleTestPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-		: FGlobalShader(Initializer)
-	{
-		OutBuffer.Bind(Initializer.ParameterMap, TEXT("OutBuffer"), SPF_Mandatory);
-	}
+	using FParameters = FBundleTestShaderParameters;
+	SHADER_USE_PARAMETER_STRUCT(FBundleTestPS, FGlobalShader);
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -130,28 +104,20 @@ class FBundleTestPS : public FGlobalShader
 			OutEnvironment.CompilerFlags.Add(CFLAG_RootConstants);
 		}
 		OutEnvironment.SetDefine(TEXT("SHADER_BUNDLE_TEST_PS"), 1);
-#if WITH_EDITOR
-		FShaderUniformBufferParameter::ModifyCompilationEnvironment(TEXT("BundleTest"), *FBundleTestParameters::FTypeInfo::GetStructMetadata(), Parameters.Platform, OutEnvironment);
-#endif
 	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		return RHISupportsShaderBundleDispatch(Parameters.Platform) && RHISupportsMeshShadersTier0(Parameters.Platform);
 	}
-
-	LAYOUT_FIELD(FShaderResourceParameter, OutBuffer);
 };
 IMPLEMENT_GLOBAL_SHADER(FBundleTestPS, "/Plugin/RHITests/Private/TestShaderBundle.usf", "BundlePixelMain", SF_Pixel);
 
 class FBundleTestVS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FBundleTestVS);
-	FBundleTestVS() = default;
-	FBundleTestVS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-		: FGlobalShader(Initializer)
-	{
-	}
+	using FParameters = FBundleTestShaderParameters;
+	SHADER_USE_PARAMETER_STRUCT(FBundleTestVS, FGlobalShader);
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -161,9 +127,6 @@ class FBundleTestVS : public FGlobalShader
 			OutEnvironment.CompilerFlags.Add(CFLAG_RootConstants);
 		}
 		OutEnvironment.SetDefine(TEXT("SHADER_BUNDLE_TEST_VS"), 1);
-#if WITH_EDITOR
-		FShaderUniformBufferParameter::ModifyCompilationEnvironment(TEXT("BundleTest"), *FBundleTestParameters::FTypeInfo::GetStructMetadata(), Parameters.Platform, OutEnvironment);
-#endif
 	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -176,13 +139,8 @@ IMPLEMENT_GLOBAL_SHADER(FBundleTestVS, "/Plugin/RHITests/Private/TestShaderBundl
 class FBundleTestVSPS_PS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FBundleTestVSPS_PS);
-	FBundleTestVSPS_PS() = default;
-	FBundleTestVSPS_PS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-		: FGlobalShader(Initializer)
-	{
-		OutBuffer.Bind(Initializer.ParameterMap, TEXT("OutBuffer"), SPF_Mandatory);
-		BundleTest.Bind(Initializer.ParameterMap, TEXT("BundleTest"));
-	}
+	using FParameters = FBundleTestShaderParameters;
+	SHADER_USE_PARAMETER_STRUCT(FBundleTestVSPS_PS, FGlobalShader);
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -192,26 +150,49 @@ class FBundleTestVSPS_PS : public FGlobalShader
 			OutEnvironment.CompilerFlags.Add(CFLAG_RootConstants);
 		}
 		OutEnvironment.SetDefine(TEXT("SHADER_BUNDLE_TEST_VSPS_PS"), 1);
-#if WITH_EDITOR
-		FShaderUniformBufferParameter::ModifyCompilationEnvironment(TEXT("BundleTest"), *FBundleTestParameters::FTypeInfo::GetStructMetadata(), Parameters.Platform, OutEnvironment);
-#endif
 	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		return RHISupportsShaderBundleDispatch(Parameters.Platform);
 	}
-
-	LAYOUT_FIELD(FShaderResourceParameter, OutBuffer);
-	LAYOUT_FIELD(TShaderUniformBufferParameter<FBundleTestParameters>, BundleTest);
 };
 IMPLEMENT_GLOBAL_SHADER(FBundleTestVSPS_PS, "/Plugin/RHITests/Private/TestShaderBundle.usf", "BundleVSPSPixelMain", SF_Pixel);
 
-static FUniformBufferRHIRef CreateBundleTest(uint32 RecordSlot)
+static TUniformBufferRef<FBundleTestParameters> CreateBundleTest(uint32 RecordSlot)
 {
 	FBundleTestParameters Parameters;
 	Parameters.RecordSlot = RecordSlot;
-	return RHICreateUniformBuffer(&Parameters, &FBundleTestParameters::FTypeInfo::GetStructMetadata()->GetLayout(), UniformBuffer_MultiFrame);
+	return TUniformBufferRef<FBundleTestParameters>::CreateUniformBufferImmediate(Parameters, UniformBuffer_MultiFrame);
+}
+
+// Bound once per bundle as bindless indices on RHIs that set GRHIGlobals.ShaderBundles.RequiresSharedBindlessParameters.
+// Records still set their full parameters.
+static TConstArrayView<FRHIShaderParameterResource> GetSharedBindlessParameters(FRHIBatchedShaderParametersAllocator& Allocator, FRHIUnorderedAccessView* OutBuffer)
+{
+	if (!GRHIGlobals.ShaderBundles.RequiresSharedBindlessParameters)
+	{
+		return {};
+	}
+
+	FBundleTestShaderParameters Parameters{};
+	Parameters.OutBuffer = OutBuffer;
+
+	FRHIBatchedShaderParameters SharedParameters(Allocator);
+	SetAllShaderParametersAsBindless(SharedParameters, Parameters);
+	SharedParameters.Finish();
+	return SharedParameters.BindlessParameters;
+}
+
+template <typename TShaderType>
+static void SetRecordParameters(FRHIBatchedShaderParameters& BatchedParameters, const TShaderRef<TShaderType>& Shader, FRHIUnorderedAccessView* OutBuffer, const TUniformBufferRef<FBundleTestParameters>& BundleTest)
+{
+	FBundleTestShaderParameters Parameters{};
+	Parameters.OutBuffer = OutBuffer;
+	Parameters.BundleTest = BundleTest;
+
+	SetShaderParameters(BatchedParameters, Shader, Parameters);
+	BatchedParameters.Finish();
 }
 
 // ============================================================================
@@ -277,7 +258,7 @@ bool FRHIShaderBundleTests::Test_ComputeShaderBundle(FRHICommandListImmediate& R
 	TArray<FRHIShaderBundleComputeDispatch> Dispatches;
 	Dispatches.SetNum(NumRecords);
 
-	TArray<FUniformBufferRHIRef> UniformBuffers;
+	TArray<TUniformBufferRef<FBundleTestParameters>> UniformBuffers;
 	UniformBuffers.SetNum(NumRecords);
 
 	for (uint32 i = 0; i < NumRecords; ++i)
@@ -292,10 +273,7 @@ bool FRHIShaderBundleTests::Test_ComputeShaderBundle(FRHICommandListImmediate& R
 
 		UniformBuffers[i] = CreateBundleTest(i);
 
-		FRHIBatchedShaderParameters& Params = Dispatch.Parameters.Emplace(BundleAllocator);
-		SetUAVParameter(Params, ComputeShader->OutBuffer, OutputUAV);
-		SetUniformBufferParameter(Params, ComputeShader->BundleTest, UniformBuffers[i]);
-		Params.Finish();
+		SetRecordParameters(Dispatch.Parameters.Emplace(BundleAllocator), ComputeShader, OutputUAV, UniformBuffers[i]);
 	}
 
 	RHICmdList.Transition(FRHITransitionInfo(OutputUAV, ERHIAccess::UAVCompute, ERHIAccess::UAVCompute, EResourceTransitionFlags::None));
@@ -303,7 +281,7 @@ bool FRHIShaderBundleTests::Test_ComputeShaderBundle(FRHICommandListImmediate& R
 	RHICmdList.DispatchComputeShaderBundle(
 		ShaderBundle,
 		ArgBuffer,
-		TConstArrayView<FRHIShaderParameterResource>(),
+		GetSharedBindlessParameters(BundleAllocator, OutputUAV),
 		Dispatches,
 		ERHIShaderBundleMethod::Native);
 
@@ -415,7 +393,7 @@ bool FRHIShaderBundleTests::Test_GraphicsShaderBundle_MSPS(FRHICommandListImmedi
 	TArray<FRHIShaderBundleGraphicsDispatch> Dispatches;
 	Dispatches.SetNum(NumRecords);
 
-	TArray<FUniformBufferRHIRef> UniformBuffers;
+	TArray<TUniformBufferRef<FBundleTestParameters>> UniformBuffers;
 	UniformBuffers.SetNum(NumRecords);
 
 	for (uint32 i = 0; i < NumRecords; ++i)
@@ -429,15 +407,8 @@ bool FRHIShaderBundleTests::Test_GraphicsShaderBundle_MSPS(FRHICommandListImmedi
 
 		UniformBuffers[i] = CreateBundleTest(i);
 
-		// Mesh shader params (RecordSlot via uniform buffer)
-		FRHIBatchedShaderParameters& MSParams = Dispatch.Parameters_MSVS.Emplace(BundleAllocator);
-		SetUniformBufferParameter(MSParams, MeshShader->BundleTest, UniformBuffers[i]);
-		MSParams.Finish();
-
-		// Pixel shader params (OutBuffer UAV)
-		FRHIBatchedShaderParameters& PSParams = Dispatch.Parameters_PS.Emplace(BundleAllocator);
-		SetUAVParameter(PSParams, PixelShader->OutBuffer, OutputUAV);
-		PSParams.Finish();
+		SetRecordParameters(Dispatch.Parameters_MSVS.Emplace(BundleAllocator), MeshShader, OutputUAV, UniformBuffers[i]);
+		SetRecordParameters(Dispatch.Parameters_PS.Emplace(BundleAllocator), PixelShader, OutputUAV, UniformBuffers[i]);
 	}
 
 	// Set up bundle state
@@ -453,7 +424,7 @@ bool FRHIShaderBundleTests::Test_GraphicsShaderBundle_MSPS(FRHICommandListImmedi
 		ShaderBundle,
 		ArgBuffer,
 		BundleState,
-		TConstArrayView<FRHIShaderParameterResource>(),
+		GetSharedBindlessParameters(BundleAllocator, OutputUAV),
 		Dispatches,
 		ERHIShaderBundleMethod::Native);
 
@@ -569,7 +540,7 @@ bool FRHIShaderBundleTests::Test_GraphicsShaderBundle_VSPS(FRHICommandListImmedi
 	TArray<FRHIShaderBundleGraphicsDispatch> Dispatches;
 	Dispatches.SetNum(NumRecords);
 
-	TArray<FUniformBufferRHIRef> UniformBuffers;
+	TArray<TUniformBufferRef<FBundleTestParameters>> UniformBuffers;
 	UniformBuffers.SetNum(NumRecords);
 
 	for (uint32 i = 0; i < NumRecords; ++i)
@@ -583,16 +554,8 @@ bool FRHIShaderBundleTests::Test_GraphicsShaderBundle_VSPS(FRHICommandListImmedi
 
 		UniformBuffers[i] = CreateBundleTest(i);
 
-		// VS has no per-dispatch params (but must provide empty parameters for PS5 native bundles)
-		// NOTE: Some RHIs' native bundle dispatch unconditionally dereferences
-		// Parameters_MSVS, so it must be set even when the VS has no params.
-		Dispatch.Parameters_MSVS.Emplace(BundleAllocator).Finish();
-
-		// PS params: OutBuffer UAV + RecordSlot via uniform buffer
-		FRHIBatchedShaderParameters& PSParams = Dispatch.Parameters_PS.Emplace(BundleAllocator);
-		SetUAVParameter(PSParams, PixelShader->OutBuffer, OutputUAV);
-		SetUniformBufferParameter(PSParams, PixelShader->BundleTest, UniformBuffers[i]);
-		PSParams.Finish();
+		SetRecordParameters(Dispatch.Parameters_MSVS.Emplace(BundleAllocator), VertexShader, OutputUAV, UniformBuffers[i]);
+		SetRecordParameters(Dispatch.Parameters_PS.Emplace(BundleAllocator), PixelShader, OutputUAV, UniformBuffers[i]);
 	}
 
 	// Set up bundle state
@@ -608,7 +571,7 @@ bool FRHIShaderBundleTests::Test_GraphicsShaderBundle_VSPS(FRHICommandListImmedi
 		ShaderBundle,
 		ArgBuffer,
 		BundleState,
-		TConstArrayView<FRHIShaderParameterResource>(),
+		GetSharedBindlessParameters(BundleAllocator, OutputUAV),
 		Dispatches,
 		ERHIShaderBundleMethod::Native);
 

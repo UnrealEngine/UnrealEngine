@@ -87,6 +87,13 @@ namespace UE::ShaderCompilerCommon
 
 	extern SHADERCOMPILERCOMMON_API bool                 ValidatePackedResourceCounts(FShaderCompilerOutput& Output, const FShaderCodePackedResourceCounts& PackedResourceCounts);
 
+	/**
+	 * Call after reflection.
+	 * bGlobalUniformBufferUsed is whether the shader uses a global uniform buffer ($Globals) instead of the stable root constant buffer.
+	 * Adds an error to Output for shaders that can't have one, such as shaders used in a shader bundle.
+	 */
+	extern SHADERCOMPILERCOMMON_API void                 ValidateGlobalUniformBufferUsage(const FShaderCompilerInput& Input, FShaderCompilerOutput& Output, bool bGlobalUniformBufferUsed);
+
 	extern SHADERCOMPILERCOMMON_API void ParseRayTracingEntryPoint(const FString& Input, FString& OutMain, FString& OutAnyHit, FString& OutIntersection);
 
 	/*

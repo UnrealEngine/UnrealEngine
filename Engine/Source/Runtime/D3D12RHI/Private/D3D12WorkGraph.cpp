@@ -562,6 +562,9 @@ static void RecordBindings(
 	// uniform parameters added to it recently, falling into this path.
 	check(!D3D12ShaderData->UsesGlobalUniformBuffer() || SharedConstantBuffer.ConstantBuffer != nullptr);
 
+	// Shaders that don't read the shared constant buffer can have a uniform buffer in register 0.
+	const bool bBindSharedConstantBuffer = SharedConstantBuffer.ConstantBuffer != nullptr && D3D12ShaderData->UsesGlobalUniformBuffer();
+
 	FWorkGraphShaderBundleBinder BundleBinder(Context, Frequency, BinderOps, D3D12ShaderData);
 
 	FD3D12UniformBuffer* BundleUniformBuffers[MAX_CBS] = { nullptr };
@@ -613,7 +616,7 @@ static void RecordBindings(
 #endif
 	);
 
-	if (SharedConstantBuffer.ConstantBuffer != nullptr)
+	if (bBindSharedConstantBuffer)
 	{
 		check(BundleUniformBuffers[0] == nullptr);
 		BundleBinder.BoundCBVMask |= 1ull << 0;
@@ -680,7 +683,7 @@ static void RecordBindings(
 		FMemory::Memcpy(&RootArgs[BindSlotOffset], &ResourceDescriptorTableBaseGPU, sizeof(ResourceDescriptorTableBaseGPU));
 	}
 
-	if (SharedConstantBuffer.ConstantBuffer != nullptr)
+	if (bBindSharedConstantBuffer)
 	{
 		const uint32 BindSlot = LocalRootSignature->CBVRDBindSlot(Frequency, 0);
 		const uint32 BindSlotOffset = LocalRootSignature->GetBindSlotOffsetInBytes(BindSlot) / 4;
