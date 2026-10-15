@@ -6,6 +6,7 @@
 #include "EdGraph/EdGraphPin.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/Level.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
@@ -44,6 +45,11 @@ namespace UE::AIAssistant
 		static void MapChange(FAgentUndoManager& Manager)
 		{
 			Manager.HandleMapChange(0);
+		}
+
+		static void PrepareToCleanse(FAgentUndoManager& Manager, UObject* Object)
+		{
+			Manager.HandlePrepareToCleanse(Object);
 		}
 
 		static void ObjectsReinstanced(
@@ -698,6 +704,34 @@ namespace UE::AIAssistant
 				FAgentUndoManagerTestAccessor::MapChange(*Manager);
 
 				(void)TestEqual(TEXT("EntryCount"), Manager->GetEntryCount(TEXT("conv-1")), 0);
+			});
+
+			It(TEXT("drops queues before the editor cleanses the outgoing world"), [this]
+			{
+				if (!TestTrue(TEXT("Committed"), CommitOneMutation(TEXT("conv-1"))))
+				{
+					return;
+				}
+
+				TStrongObjectPtr<UWorld> World(NewObject<UWorld>(GetTransientPackage()));
+				FAgentUndoManagerTestAccessor::PrepareToCleanse(*Manager, World.Get());
+
+				TestEqual(TEXT("EntryCount"), Manager->GetEntryCount(TEXT("conv-1")), 0);
+				TestTrue(TEXT("NoTouchedPackages"), Manager->GetTouchedPackageNames(TEXT("conv-1")).IsEmpty());
+			});
+
+			It(TEXT("keeps queues when the editor cleanses a single sublevel"), [this]
+			{
+				if (!TestTrue(TEXT("Committed"), CommitOneMutation(TEXT("conv-1"))))
+				{
+					return;
+				}
+
+				TStrongObjectPtr<UWorld> World(NewObject<UWorld>(GetTransientPackage()));
+				TStrongObjectPtr<ULevel> Level(NewObject<ULevel>(World.Get()));
+				FAgentUndoManagerTestAccessor::PrepareToCleanse(*Manager, Level.Get());
+
+				TestEqual(TEXT("EntryCount"), Manager->GetEntryCount(TEXT("conv-1")), 1);
 			});
 
 			It(TEXT("discards an open window when a drop trigger fires"), [this]

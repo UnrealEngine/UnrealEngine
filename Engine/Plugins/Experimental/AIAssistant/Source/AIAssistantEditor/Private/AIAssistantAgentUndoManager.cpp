@@ -6,6 +6,8 @@
 #include "CoreGlobals.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "EditorSupportDelegates.h"
+#include "Engine/World.h"
 #include "Misc/ConfigCacheIni.h"
 #include "UObject/Package.h"
 #include "UObject/PackageReload.h"
@@ -44,6 +46,8 @@ namespace UE::AIAssistant
 			this, &FAgentUndoManager::HandleObjectsReinstanced);
 		PreBeginPIEHandle = UE::Editor::PIE::OnPreBegin.AddRaw(
 			this, &FAgentUndoManager::HandlePreBeginPIE);
+		PrepareToCleanseHandle = FEditorSupportDelegates::PrepareToCleanseEditorObject.AddRaw(
+			this, &FAgentUndoManager::HandlePrepareToCleanse);
 		MapChangeHandle = FEditorDelegates::MapChange.AddRaw(
 			this, &FAgentUndoManager::HandleMapChange);
 		MapOpenedHandle = FEditorDelegates::OnMapOpened.AddRaw(
@@ -58,6 +62,7 @@ namespace UE::AIAssistant
 
 		FCoreUObjectDelegates::OnObjectsReinstanced.Remove(ObjectsReinstancedHandle);
 		UE::Editor::PIE::OnPreBegin.Remove(PreBeginPIEHandle);
+		FEditorSupportDelegates::PrepareToCleanseEditorObject.Remove(PrepareToCleanseHandle);
 		FEditorDelegates::MapChange.Remove(MapChangeHandle);
 		FEditorDelegates::OnMapOpened.Remove(MapOpenedHandle);
 		FCoreUObjectDelegates::OnPackageReloaded.Remove(PackageReloadedHandle);
@@ -536,6 +541,19 @@ namespace UE::AIAssistant
 	void FAgentUndoManager::HandlePreBeginPIE(const bool bIsSimulating)
 	{
 		DropAll(TEXT("PIE is starting"));
+	}
+
+	void FAgentUndoManager::HandlePrepareToCleanse(UObject* Object)
+	{
+		// Broadcast before the old world is destroyed and garbage collected, so
+		// the records must let go of it here: MapChange fires only after the new
+		// map has loaded, past the engine's world-leak check. The engine also
+		// broadcasts a ULevel when a single sublevel is removed, which leaves the
+		// edited world in place.
+		if (Object && Object->IsA<UWorld>())
+		{
+			DropAll(TEXT("the editor is cleansing the outgoing world"));
+		}
 	}
 
 	void FAgentUndoManager::HandleMapChange(uint32 MapChangeFlags)

@@ -42,8 +42,10 @@ class FAgentCreatedObjectTracker;
  * store the same way the engine fixes up its own transaction buffer.
  *
  * Editor lifecycle events that reset the editor undo queue (PIE, map change,
- * package reload) drop the agent queues too; record validation at restore
- * time is the backstop for anything the triggers miss. Every method runs on
+ * package reload) drop the agent queues too, and so does the editor cleansing
+ * the outgoing world: that runs ahead of the map-change broadcasts, and the
+ * records' hard references would otherwise be reported as world leaks. Record
+ * validation at restore time is the backstop for anything the triggers miss. Every method runs on
  * the game thread, construction and destruction included.
  */
 class FAgentUndoManager final
@@ -287,6 +289,7 @@ private:
 
 	void HandleObjectsReinstanced(const TMap<UObject*, UObject*>& OldToNewInstances);
 	void HandlePreBeginPIE(const bool bIsSimulating);
+	void HandlePrepareToCleanse(UObject* Object);
 	void HandleMapChange(uint32 MapChangeFlags);
 	void HandleMapOpened(const FString& Filename, bool bAsTemplate);
 	void HandlePackageReloaded(EPackageReloadPhase Phase, FPackageReloadedEvent* Event);
@@ -305,6 +308,7 @@ private:
 
 	FDelegateHandle ObjectsReinstancedHandle;
 	FDelegateHandle PreBeginPIEHandle;
+	FDelegateHandle PrepareToCleanseHandle;
 	FDelegateHandle MapChangeHandle;
 	FDelegateHandle MapOpenedHandle;
 	FDelegateHandle PackageReloadedHandle;
