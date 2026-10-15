@@ -14,6 +14,7 @@
 #include "D3D12State.h"
 #include "D3D12Util.h"
 #include "RHIPoolAllocator.h"
+#include "RHIBindingInvalidationNotifier.h"
 #include "Templates/UniquePtr.h"
 
 // Forward Decls
@@ -937,23 +938,13 @@ public:
 	}
 };
 
-class FD3D12UniformBuffer;
-
-/** Resource which might needs to be notified about changes on dependent resources (Views, RTGeometryObject, Cached binding tables) */
-struct ID3D12UniformBufferUpdateListener
-{
-	virtual void RemoveListener(FD3D12UniformBuffer* InUniformBufferToRemove) = 0;
-	virtual void UniformBufferUpdated(const FD3D12ContextArray& Contexts, FD3D12UniformBuffer* InUpdatedUniformBuffer) = 0;
-};
-
 /** Uniform buffer resource class. */
 class FD3D12UniformBuffer : public FRHIUniformBuffer, public FD3D12DeviceChild, public FD3D12LinkedAdapterObject<FD3D12UniformBuffer>
 {
-private:
-	mutable FCriticalSection UpdateListenersCS;
-	TArray<ID3D12UniformBufferUpdateListener*> UpdateListeners;
 public:
 	class FD3D12ConstantBufferView* View = nullptr;
+
+	UE::RHICore::FRHIBindingInvalidationNotifier BindingInvalidationNotifier; // Only the head link's notifier is used
 
 	/** The D3D12 constant buffer resource */
 	FD3D12ResourceLocation ResourceLocation;
@@ -976,36 +967,6 @@ public:
 	// Provides public non-const access to ResourceTable.
 	// @todo refactor uniform buffers to perform updates as a member function, so this isn't necessary.
 	TArray<TRefCountPtr<FRHIResource>>& GetResourceTable() { return ResourceTable; }
-		
-	void AddUpdateListener(ID3D12UniformBufferUpdateListener* InUpdateListener)
-	{
-		FScopeLock Lock(&UpdateListenersCS);
-		check(!UpdateListeners.Contains(InUpdateListener));
-		UpdateListeners.Add(InUpdateListener);
-	}
-
-	void RemoveUpdateListener(ID3D12UniformBufferUpdateListener* InUpdateListener)
-	{
-		FScopeLock Lock(&UpdateListenersCS);
-
-		// During dtor cleanup the Remove can be called on the same element multiple times
-		UpdateListeners.Remove(InUpdateListener);
-	}
-
-	bool HasListeners() const
-	{
-		FScopeLock Lock(&UpdateListenersCS);
-		return UpdateListeners.Num() != 0;
-	}
-
-	void UniformBufferUpdated(const FD3D12ContextArray& Contexts)
-	{
-		FScopeLock Lock(&UpdateListenersCS);
-		for (ID3D12UniformBufferUpdateListener* UpdateListener : UpdateListeners)
-		{
-			UpdateListener->UniformBufferUpdated(Contexts, this);
-		}
-	}
 };
 
 class FD3D12Buffer : public FRHIBuffer, public FD3D12BaseShaderResource, public FD3D12LinkedAdapterObject<FD3D12Buffer>

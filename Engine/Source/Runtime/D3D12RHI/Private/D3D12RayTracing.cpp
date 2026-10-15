@@ -6,6 +6,7 @@
 
 #include "D3D12Resources.h"
 #include "D3D12Util.h"
+#include "RHIRayTracingUtils.h"
 #include "Containers/DynamicRHIResourceArray.h"
 #include "Experimental/Containers/SherwoodHashTable.h"
 #include "BuiltInRayTracingShaders.h"
@@ -29,6 +30,8 @@
 #include "Misc/MemStackUtility.h"
 
 #include "NaniteRayTracingDefinitions.h"
+
+using FPersistentSBTRecordCache = UE::RHICore::FPersistentSBTRecordCache;
 
 #if WITH_NVAPI
 DEFINE_ENUM_FLAG_OPERATORS(NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_FLAGS);
@@ -137,7 +140,6 @@ DECLARE_DWORD_COUNTER_STAT(TEXT("Built OMM (per frame)"), STAT_D3D12RayTracingBu
 
 DECLARE_MEMORY_STAT(TEXT("OMM Memory"), STAT_D3D12RayTracingMemoryOMM, STATGROUP_D3D12RayTracing);
 
-DECLARE_DWORD_COUNTER_STAT(TEXT("UniformBuffer Record Updates (per frame)"), STAT_D3D12RayTracingUBRecordUpdate, STATGROUP_D3D12RayTracing);
 
 DECLARE_MEMORY_STAT(TEXT("Total BL AS Memory"), STAT_D3D12RayTracingBLASMemory, STATGROUP_D3D12RayTracing);
 DECLARE_MEMORY_STAT(TEXT("Static BL AS Memory"), STAT_D3D12RayTracingStaticBLASMemory, STATGROUP_D3D12RayTracing);
@@ -1591,6 +1593,7 @@ public:
 		if (Lifetime == ERayTracingShaderBindingTableLifetime::Persistent)
 		{
 			HitRecordData.SetNum(NumHitRecords);
+			RecordCache = MakeUnique<FPersistentSBTRecordCache>(NumHitRecords, &GetUniformBufferNotifier, &GetGeometryNotifier);
 		}
 	}
 
@@ -1699,13 +1702,6 @@ public:
 		SetLocalShaderParameters(ShaderTableOffset, RecordIndex, OffsetWithinRootSignature, SystemParameters);
 	}
 
-	void CompareHitGroupSystemParameters(uint32 RecordIndex, const FD3D12HitGroupSystemParameters& SystemParameters)
-	{
-		const uint32 OffsetWithinRootSignature = 0; // System parameters are always first in the RS.
-		const uint32 ShaderTableOffset = HitGroupShaderTableOffset;
-		CompareLocalShaderParameters(ShaderTableOffset, RecordIndex, OffsetWithinRootSignature, SystemParameters);
-	}
-
 	void SetHitGroupIdentifier(uint32 RecordIndex, const FD3D12ShaderIdentifier& ShaderIdentifier)
 	{
 		checkfSlow(ShaderIdentifier.IsValid(), TEXT("Shader identifier must be initialized FD3D12RayTracingPipelineState::GetShaderIdentifier() before use."));
@@ -1752,18 +1748,34 @@ public:
 		FMemory::Memcpy(&InlineGeometryParameterData[WriteOffset], &SystemParameters, DataSize);
 	}
 
-	void CompareInlineGeometryParameters(uint32 InlineRecordIndex, const FD3D12HitGroupSystemParameters& SystemParameters)
-	{
-		const uint32 DataSize = sizeof(FD3D12HitGroupSystemParameters);
-		const uint32 WriteOffset = DataSize * InlineRecordIndex;
-		const void* CurrentData = InlineGeometryParameterData.GetData() + WriteOffset;
-		ensure(FMemory::Memcmp(CurrentData, &SystemParameters, DataSize) == 0);
-	}
-	   
 	FRHISizeAndStride GetInlineBindingDataSizeAndStride() const
 	{
 		return FRHISizeAndStride { (uint64)InlineGeometryParameterData.Num(), sizeof(FD3D12HitGroupSystemParameters) };
 	}
+
+#if ENABLE_RESIDENCY_MANAGEMENT
+	// Worker 0's counts must not go negative, so this also runs before clearing records other workers wrote since the last merge
+	void MergeWorkerResidency()
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MergeWorkerData);
+
+		for (uint32 WorkerIndex = 1; WorkerIndex < MaxBindingWorkers; ++WorkerIndex)
+		{
+			for (FD3D12Resource* Resource : WorkerData[WorkerIndex].DynamicReferencedResources)
+			{
+				AddDynamicReferencedResource(0, Resource);
+			}
+			for (auto Iter = WorkerData[WorkerIndex].PersistentReferencedResources.CreateIterator(); Iter; ++Iter)
+			{
+				UpdatePersistentReferencedResource(0, Iter.Key(), Iter.Value());
+			}
+			WorkerData[WorkerIndex].DynamicReferencedResources.Empty();
+			WorkerData[WorkerIndex].DynamicReferencedResourceSet.Empty();
+			WorkerData[WorkerIndex].PersistentReferencedResources.Empty();
+			WorkerData[WorkerIndex].LastTrackedBaseShaderResources.Empty();
+		}
+	}
+#endif // ENABLE_RESIDENCY_MANAGEMENT
 
 	void Commit(FD3D12CommandContext& Context, FRHIBuffer* InInlineBindingDataBuffer)
 	{
@@ -1773,26 +1785,7 @@ public:
 		checkf(bIsDirty, TEXT("bIsDirty should be checked before calling Commit()"));
 
 	#if ENABLE_RESIDENCY_MANAGEMENT
-		// Merge all data from worker threads into the main set
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(MergeWorkerData);
-
-			for (uint32 WorkerIndex = 1; WorkerIndex < MaxBindingWorkers; ++WorkerIndex)
-			{
-				for (FD3D12Resource* Resource : WorkerData[WorkerIndex].DynamicReferencedResources)
-				{
-					AddDynamicReferencedResource(0, Resource);
-				}
-				for (auto Iter = WorkerData[WorkerIndex].PersistentReferencedResources.CreateIterator(); Iter; ++Iter)
-				{
-					UpdatePersistentReferencedResource(0, Iter.Key(), Iter.Value());
-				}
-				WorkerData[WorkerIndex].DynamicReferencedResources.Empty();
-				WorkerData[WorkerIndex].DynamicReferencedResourceSet.Empty();
-				WorkerData[WorkerIndex].PersistentReferencedResources.Empty();
-				WorkerData[WorkerIndex].LastTrackedBaseShaderResources.Empty();
-			}
-		}
+		MergeWorkerResidency();
 
 		// Build the used persistent d3d12 resource set from the views
 		{
@@ -2000,153 +1993,6 @@ public:
 	// SBTs have their own descriptor heaps
 	FD3D12ExplicitDescriptorCache* DescriptorCache = nullptr;
 
-	struct FRecordUpdateUniformBufferListener : public ID3D12UniformBufferUpdateListener
-	{
-		FD3D12RayTracingShaderBindingTableInternal& ShaderTable;
-		FD3D12UniformBuffer* UniformBuffer = nullptr;
-		uint32 ShaderTableOffset = 0;
-		uint32 RecordIndex = 0;
-		uint32 OffsetWithinRootSignature = 0;
-#if ENABLE_RESIDENCY_MANAGEMENT
-		FD3D12Resource* CurrentResource = nullptr;
-#endif // ENABLE_RESIDENCY_MANAGEMENT
-
-		FRecordUpdateUniformBufferListener(FD3D12RayTracingShaderBindingTableInternal& InShaderTable) :	ShaderTable(InShaderTable)
-		{
-		}
-
-		virtual ~FRecordUpdateUniformBufferListener() = default;
-
-		void Init(uint32 WorkerIndex, FD3D12UniformBuffer* InUniformBuffer, uint32 InShaderTableOffset, uint32 InRecordIndex, uint32 InOffsetWithinRootSignature)
-		{
-			UniformBuffer = InUniformBuffer;
-			ShaderTableOffset = InShaderTableOffset;
-			RecordIndex = InRecordIndex;
-			OffsetWithinRootSignature = InOffsetWithinRootSignature;
-			UniformBuffer->AddUpdateListener(this);
-
-#if ENABLE_RESIDENCY_MANAGEMENT
-			CurrentResource = UniformBuffer->ResourceLocation.GetResource();
-			if (CurrentResource)
-			{
-				ShaderTable.UpdatePersistentReferencedResource(WorkerIndex, CurrentResource, 1);
-			}
-#endif // ENABLE_RESIDENCY_MANAGEMENT
-		}
-
-		void Reset(uint32 WorkerIndex)
-		{
-			check(UniformBuffer);
-#if ENABLE_RESIDENCY_MANAGEMENT
-			if (CurrentResource)
-			{
-				ShaderTable.UpdatePersistentReferencedResource(WorkerIndex, CurrentResource, -1);
-				//ShaderTable.AddLastTrackedBaseShaderResource(WorkerIndex, ShaderResource);
-			}
-			CurrentResource = nullptr;
-#endif // ENABLE_RESIDENCY_MANAGEMENT
-
-			UniformBuffer->RemoveUpdateListener(this);
-			UniformBuffer = nullptr;
-		}
-
-		virtual void RemoveListener(FD3D12UniformBuffer* InUpdatedUniformBuffer) final override
-		{
-			check(UniformBuffer == InUpdatedUniformBuffer);
-			ShaderTable.RemoveUpdateUniformBufferListener(RecordIndex, this);
-
-			// TODO: investigate if current resource be removed from reference resource list as well here?
-		}
-
-		virtual void UniformBufferUpdated(const FD3D12ContextArray& Contexts, FD3D12UniformBuffer* InUpdatedUniformBuffer) final override
-		{
-			check(UniformBuffer == InUpdatedUniformBuffer);
-			ShaderTable.SetLocalShaderParameters(ShaderTableOffset, RecordIndex, OffsetWithinRootSignature, InUpdatedUniformBuffer->ResourceLocation.GetGPUVirtualAddress());
-			ShaderTable.bIsDirty = true;
-
-#if ENABLE_RESIDENCY_MANAGEMENT
-			FD3D12Resource* NewResource = UniformBuffer->ResourceLocation.GetResource();
-	
-			// only care if actual d3d12 resource has changed
-			if (NewResource != CurrentResource)
-			{
-				// Resource could be streamed in or out and then contain empty d3d12 backing resource
-				// Using 0 as consolidated worker index data which gets merged during Commit of the shader binding table
-				if (CurrentResource)
-				{
-					ShaderTable.UpdatePersistentReferencedResource(0, CurrentResource, -1);
-				}
-				if (NewResource)
-				{
-					ShaderTable.UpdatePersistentReferencedResource(0, NewResource, 1);
-				}
-				CurrentResource = NewResource;
-			}
-#endif // ENABLE_RESIDENCY_MANAGEMENT
-
-			INC_DWORD_STAT(STAT_D3D12RayTracingUBRecordUpdate);
-		}
-	};
-
-	struct FRecordUpdateRayTracingGeometryListener : public ID3D12RayTracingGeometryUpdateListener
-	{
-		FD3D12RayTracingShaderBindingTableInternal* ShaderTable = nullptr;
-		const FD3D12RayTracingGeometry* Geometry = nullptr;
-		uint32 RecordIndex = 0;
-		uint32 UserData = 0;
-		uint32 SegmentIndex = 0;
-
-		virtual ~FRecordUpdateRayTracingGeometryListener() = default;
-
-		void Init(FD3D12RayTracingShaderBindingTableInternal* InShaderTable, const FD3D12RayTracingGeometry* InGeometry, uint32 InRecordIndex, uint32 InUserData, uint32 InSegmentIndex)
-		{
-			check(Geometry == nullptr);
-
-			ShaderTable = InShaderTable;
-			Geometry = InGeometry;
-			RecordIndex = InRecordIndex;
-			UserData = InUserData;
-			SegmentIndex = InSegmentIndex;
-
-			Geometry->AddUpdateListener(this);
-		}
-
-		void Reset()
-		{
-			ShaderTable = nullptr;
-			Geometry = nullptr;
-			RecordIndex = 0;
-			UserData = 0;
-			SegmentIndex = 0;
-		}
-
-		virtual void RemoveListener(FD3D12RayTracingGeometry* InGeometry) final override
-		{
-			check(Geometry == InGeometry);
-			ShaderTable->RemoveUpdateRayTracingGeometryListener(RecordIndex, this);
-		}
-
-		virtual void HitGroupParametersUpdated(FD3D12RayTracingGeometry* InGeometry) final override
-		{
-			check(InGeometry == Geometry);
-
-			uint32 GPUIndex = ShaderTable->Device->GetGPUIndex();
-			FD3D12HitGroupSystemParameters SystemParameters = Geometry->PerGPUData[GPUIndex].HitGroupSystemParameters[SegmentIndex];
-			SystemParameters.RootConstants.UserData = UserData;
-
-			uint32 InlineRecordIndex = ShaderTable->GetInlineRecordIndex(RecordIndex);
-
-			if (EnumHasAnyFlags(ShaderTable->ShaderBindingMode, ERayTracingShaderBindingMode::RTPSO))
-			{
-				ShaderTable->SetHitGroupSystemParameters(RecordIndex, SystemParameters);
-			}
-			if (EnumHasAnyFlags(ShaderTable->ShaderBindingMode, ERayTracingShaderBindingMode::Inline) && InlineRecordIndex != INDEX_NONE)
-			{
-				ShaderTable->SetInlineGeometryParameters(InlineRecordIndex, SystemParameters);
-			}
-		}
-	};
-
 #if ENABLE_RESIDENCY_MANAGEMENT
 	struct FRecordUpdateShaderResourceRenameListener : public FD3D12ShaderResourceRenameListener
 	{
@@ -2303,29 +2149,38 @@ public:
 #if ENABLE_RESIDENCY_MANAGEMENT
 			ReferencedShaderResourceListeners.Empty();
 			ReferencedTextureReferenceListeners.Empty();
+			ReferencedUniformBufferResources.Empty();
 #endif // ENABLE_RESIDENCY_MANAGEMENT
-			UpdateGeometryListener.Reset();
-			UpdateUniformBufferListeners.Empty();
-#if DO_CHECK
-			LooseParameterData.Empty();
-#endif //DO_CHECK
 
 			State = EState::Uninitialized;
 		}
 
 		EState State = EState::Uninitialized;
-		TArray<FRecordUpdateUniformBufferListener*> UpdateUniformBufferListeners;
-		FRecordUpdateRayTracingGeometryListener UpdateGeometryListener;
 		FD3D12ResourceLocation* LooseParameterResourceLocation = nullptr;
 
-#if ENABLE_RESIDENCY_MANAGEMENT				
+#if ENABLE_RESIDENCY_MANAGEMENT
 		TArray<FRecordUpdateShaderResourceRenameListener*> ReferencedShaderResourceListeners;
 		TArray<FRecordUpdateTextureReferenceReplaceListener*> ReferencedTextureReferenceListeners;
-#endif // ENABLE_RESIDENCY_MANAGEMENT		
-#if DO_CHECK
-		TArray<uint8> LooseParameterData;
-#endif //DO_CHECK
+		TArray<FD3D12Resource*> ReferencedUniformBufferResources; // A uniform buffer's resource only changes on update, which rebinds the record
+#endif // ENABLE_RESIDENCY_MANAGEMENT
 	};
+
+	TUniquePtr<FPersistentSBTRecordCache> RecordCache;
+
+	bool IsCommitted() const
+	{
+		return !bIsDirty && (RecordCache == nullptr || !RecordCache->HasStaleRecords());
+	}
+
+	static UE::RHICore::FRHIBindingInvalidationNotifier& GetUniformBufferNotifier(FRHIUniformBuffer* UniformBuffer)
+	{
+		return FD3D12DynamicRHI::ResourceCast(UniformBuffer)->BindingInvalidationNotifier;
+	}
+
+	static UE::RHICore::FRHIBindingInvalidationNotifier& GetGeometryNotifier(const FRHIRayTracingGeometry* Geometry)
+	{
+		return FD3D12DynamicRHI::ResourceCast(Geometry)->BindingInvalidationNotifier;
+	}
 	TArray<FRecordData> HitRecordData;
 
 	uint32 GetInlineRecordIndex(uint32 RecordIndex) const
@@ -2353,68 +2208,22 @@ public:
 
 		uint32 InlineRecordIndex = GetInlineRecordIndex(RecordIndex);
 
-		if (Lifetime == ERayTracingShaderBindingTableLifetime::Transient)
+		if (EnumHasAnyFlags(ShaderBindingMode, ERayTracingShaderBindingMode::RTPSO))
 		{
-			if (EnumHasAnyFlags(ShaderBindingMode, ERayTracingShaderBindingMode::RTPSO))
-			{
-				SetHitGroupSystemParameters(RecordIndex, SystemParameters);
-			}
-			if (EnumHasAnyFlags(ShaderBindingMode, ERayTracingShaderBindingMode::Inline) && InlineRecordIndex != INDEX_NONE)
-			{
-				SetInlineGeometryParameters(InlineRecordIndex, SystemParameters);
-			}
+			SetHitGroupSystemParameters(RecordIndex, SystemParameters);
 		}
-		else
+		if (EnumHasAnyFlags(ShaderBindingMode, ERayTracingShaderBindingMode::Inline) && InlineRecordIndex != INDEX_NONE)
 		{
-			FRecordData& RecordData = HitRecordData[RecordIndex];
-			bool bSetData = BindingType != ERayTracingLocalShaderBindingType::Validation;
+			SetInlineGeometryParameters(InlineRecordIndex, SystemParameters);
+		}
 
-			// Special use case when trying to set transient binding on already persistent stored binding (validate content only then)
-			// Can happen we go from persistent -> transient -> persistent when RTPSO is still compiling for example
-			if (RecordData.State == FRecordData::EState::Persistent && BindingType == ERayTracingLocalShaderBindingType::Transient)
-			{
-				bSetData = false;
-			}
-
-			if (bSetData)
-			{
-				check(RecordData.State != FRecordData::EState::Persistent || BindingType == ERayTracingLocalShaderBindingType::Transient);
-
-				if (EnumHasAnyFlags(ShaderBindingMode, ERayTracingShaderBindingMode::RTPSO))
-				{
-					SetHitGroupSystemParameters(RecordIndex, SystemParameters);
-				}
-				if (EnumHasAnyFlags(ShaderBindingMode, ERayTracingShaderBindingMode::Inline) && InlineRecordIndex != INDEX_NONE)
-				{
-					SetInlineGeometryParameters(InlineRecordIndex, SystemParameters);
-				}
-
-				// If persistently stored then also listen to hit record updates for stream in/out events of the ray tracing geometry data
-				if (BindingType == ERayTracingLocalShaderBindingType::Persistent)
-				{
-					if (Geometry != nullptr)
-					{
-						HitRecordData[RecordIndex].UpdateGeometryListener.Init(this, Geometry, RecordIndex, UserData, GeometrySegmentIndex);
-					}
-					RecordData.State = FRecordData::EState::Persistent;
-				}				
-				else // if (RecordData.State == FRecordData::EState::Uninitialized)
-				{
-					RecordData.State = FRecordData::EState::Transient;
-				}
-			}
-			else
-			{
-				check(RecordData.State == FRecordData::EState::Persistent);
-				if (EnumHasAnyFlags(ShaderBindingMode, ERayTracingShaderBindingMode::RTPSO))
-				{
-					CompareHitGroupSystemParameters(RecordIndex, SystemParameters);
-				}
-				if (EnumHasAnyFlags(ShaderBindingMode, ERayTracingShaderBindingMode::Inline) && InlineRecordIndex != INDEX_NONE)
-				{
-					CompareInlineGeometryParameters(InlineRecordIndex, SystemParameters);
-				}
-			}
+		// While an RTPSO compiles, the renderer binds transient fallbacks over persistent records. Those records stay persistent.
+		FRecordData* RecordData = Lifetime == ERayTracingShaderBindingTableLifetime::Persistent ? &HitRecordData[RecordIndex] : nullptr;
+		if (RecordData != nullptr && !(BindingType == ERayTracingLocalShaderBindingType::Transient && RecordData->State == FRecordData::EState::Persistent))
+		{
+			// Rebinds clear the record first
+			checkf(RecordData->State != FRecordData::EState::Persistent, TEXT("Writing SBT record %u over its persistent data (binding type %d) without clearing it first."), RecordIndex, int32(BindingType));
+			RecordData->State = BindingType == ERayTracingLocalShaderBindingType::Persistent ? FRecordData::EState::Persistent : FRecordData::EState::Transient;
 		}
 	}
 		
@@ -2520,28 +2329,20 @@ public:
 #endif // ENABLE_RESIDENCY_MANAGEMENT
 	}
 
-	void AddReferencedUniformBuffer(uint32 WorkerIndex, uint32 RecordIndex, uint32 ShaderTableOffset, uint32 InOffsetWithinRootSignature, ERayTracingLocalShaderBindingType BindingType, FD3D12UniformBuffer* UniformBuffer)
+	void AddReferencedUniformBuffer(uint32 WorkerIndex, uint32 RecordIndex, ERayTracingLocalShaderBindingType BindingType, FD3D12UniformBuffer* UniformBuffer)
 	{
 #if ENABLE_RESIDENCY_MANAGEMENT
+		FD3D12Resource* Resource = UniformBuffer->ResourceLocation.GetResource();
 		if (BindingType == ERayTracingLocalShaderBindingType::Transient || Lifetime != ERayTracingShaderBindingTableLifetime::Persistent)
 		{
-			AddDynamicReferencedResource(WorkerIndex, UniformBuffer->ResourceLocation.GetResource());
+			AddDynamicReferencedResource(WorkerIndex, Resource);
 		}
-		else
-#endif
-		if (Lifetime == ERayTracingShaderBindingTableLifetime::Persistent && BindingType == ERayTracingLocalShaderBindingType::Persistent)
+		else if (BindingType == ERayTracingLocalShaderBindingType::Persistent && Resource)
 		{
-			FRecordData& RecordData = HitRecordData[RecordIndex];
-
-			for (FRecordUpdateUniformBufferListener* Listener : RecordData.UpdateUniformBufferListeners)
-			{
-				check(Listener->UniformBuffer != UniformBuffer);
-			}
-			
-			FRecordUpdateUniformBufferListener* Listener = new FRecordUpdateUniformBufferListener(*this);
-			Listener->Init(WorkerIndex, UniformBuffer, ShaderTableOffset, RecordIndex, InOffsetWithinRootSignature);
-			RecordData.UpdateUniformBufferListeners.Add(Listener);
+			UpdatePersistentReferencedResource(WorkerIndex, Resource, 1);
+			HitRecordData[RecordIndex].ReferencedUniformBufferResources.Add(Resource);
 		}
+#endif // ENABLE_RESIDENCY_MANAGEMENT
 	}
 
 	FD3D12ConstantBufferView* SetLooseParameterData(
@@ -2559,87 +2360,64 @@ public:
 
 		FD3D12ConstantBufferView* ConstantBufferView = nullptr;
 
-		if (BindingType == ERayTracingLocalShaderBindingType::Validation)
+		// Always allocate using the upload heap allocator and not the TransientUniformBufferAllocator (can cause GPU crashes with transient data somehow)
+		FD3D12ResourceLocation ResourceLocation(Device);
+		FD3D12UploadHeapAllocator& Allocator = Device->GetParentAdapter()->GetUploadHeapAllocator(Device->GetGPUIndex());
+		void* MappedData = Allocator.AllocUploadResource(LooseParameterDataSize, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT, ResourceLocation);
+		FMemory::Memcpy(MappedData, LooseParameterData, LooseParameterDataSize);
+		OutGPUVirtualAddress = ResourceLocation.GetGPUVirtualAddress();
+
+		if (bUseCBVDescriptorTable)
 		{
-#if DO_CHECK
+			// Not implemented for persistent SBT yet (CBV needs to be managed per record then instead of at SBT level)
+			// 
+			// CBV also has pointer to stack local ResourceLocation which it shouldn't touch anymore after creation but
+			// will still have dangling pointer - might be better to always allocate ResourceLocation as well on heap next to CBV (like persistent path)
+			checkf(Lifetime == ERayTracingShaderBindingTableLifetime::Transient, TEXT("SBT record %u uses a CBV descriptor table for loose parameters, which persistent SBTs don't support."), RecordIndex);
+			ConstantBufferView = new FD3D12ConstantBufferView(Device, nullptr);
+			ConstantBufferView->CreateView(&ResourceLocation, 0, Align(LooseParameterDataSize, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT));
+			WorkerData[WorkerIndex].LooseParameterCBVs.Add(ConstantBufferView);
+		}
+
+		if (Lifetime == ERayTracingShaderBindingTableLifetime::Persistent)
+		{
+			// Move ownership of the upload memory to the record data when persistent (otherwise auto freed next 'frame')
 			FRecordData& RecordData = HitRecordData[RecordIndex];
-			check(RecordData.LooseParameterData.Num() == LooseParameterDataSize);
-			check(FMemory::Memcmp(RecordData.LooseParameterData.GetData(), LooseParameterData, LooseParameterDataSize) == 0);
-			check(RecordData.LooseParameterResourceLocation);
-			OutGPUVirtualAddress = RecordData.LooseParameterResourceLocation->GetGPUVirtualAddress();
-#endif // DO_CHECK
+			if (BindingType == ERayTracingLocalShaderBindingType::Persistent)
+			{
+				checkf(RecordData.LooseParameterResourceLocation == nullptr, TEXT("Persistent SBT record %u already owns loose parameter memory (written persistently without a Clear?)."), RecordIndex);
+				RecordData.LooseParameterResourceLocation = new FD3D12ResourceLocation(Device);
+				FD3D12ResourceLocation::TransferOwnership(*RecordData.LooseParameterResourceLocation, ResourceLocation);
+
+			#if ENABLE_RESIDENCY_MANAGEMENT
+				UpdatePersistentReferencedResource(WorkerIndex, RecordData.LooseParameterResourceLocation->GetResource(), 1);
+			#endif // ENABLE_RESIDENCY_MANAGEMENT
+			}
+			// If we had loose parameter resource location allocated then it means it was persistent and now temporarily transient
+			// Update the cached loose parameter GPU allocation to make sure the SBT doesn't contain any dangling upload memory allocations
+			else if (RecordData.LooseParameterResourceLocation)
+			{
+				FD3D12Resource* CurrentResource = RecordData.LooseParameterResourceLocation->GetResource();
+
+				RecordData.LooseParameterResourceLocation->Clear();
+				FD3D12ResourceLocation::TransferOwnership(*RecordData.LooseParameterResourceLocation, ResourceLocation);
+
+			#if ENABLE_RESIDENCY_MANAGEMENT
+				FD3D12Resource* NewResource = RecordData.LooseParameterResourceLocation->GetResource();
+				if (CurrentResource != NewResource)
+				{
+					UpdatePersistentReferencedResource(WorkerIndex, CurrentResource, -1);
+					UpdatePersistentReferencedResource(WorkerIndex, NewResource, 1);
+				}
+			#endif // ENABLE_RESIDENCY_MANAGEMENT
+			}
 		}
-		else
-		{
-			// Always allocate using the upload heap allocator and not the TransientUniformBufferAllocator (can cause GPU crashes with transient data somehow)
-			FD3D12ResourceLocation ResourceLocation(Device);
-			FD3D12UploadHeapAllocator& Allocator = Device->GetParentAdapter()->GetUploadHeapAllocator(Device->GetGPUIndex());
-			void* MappedData = Allocator.AllocUploadResource(LooseParameterDataSize, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT, ResourceLocation);
-			FMemory::Memcpy(MappedData, LooseParameterData, LooseParameterDataSize);
-			OutGPUVirtualAddress = ResourceLocation.GetGPUVirtualAddress();
-
-			if (bUseCBVDescriptorTable)
-			{
-				// Not implemented for persistent SBT yet (CBV needs to be managed per record then instead of at SBT level)
-				// 
-				// CBV also has pointer to stack local ResourceLocation which it shouldn't touch anymore after creation but
-				// will still have dangling pointer - might be better to always allocate ResourceLocation as well on heap next to CBV (like persistent path)
-				check(Lifetime == ERayTracingShaderBindingTableLifetime::Transient);
-				ConstantBufferView = new FD3D12ConstantBufferView(Device, nullptr);
-				ConstantBufferView->CreateView(&ResourceLocation, 0, Align(LooseParameterDataSize, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT));
-				WorkerData[WorkerIndex].LooseParameterCBVs.Add(ConstantBufferView);
-			}
-
-			if (Lifetime == ERayTracingShaderBindingTableLifetime::Persistent)
-			{
-				// Move ownership of the upload memory to the record data when persistent (otherwise auto freed next 'frame')
-				FRecordData& RecordData = HitRecordData[RecordIndex];
-				if (BindingType == ERayTracingLocalShaderBindingType::Persistent)
-				{
-					check(RecordData.LooseParameterResourceLocation == nullptr);
-					RecordData.LooseParameterResourceLocation = new FD3D12ResourceLocation(Device);
-					FD3D12ResourceLocation::TransferOwnership(*RecordData.LooseParameterResourceLocation, ResourceLocation);
-
-				#if ENABLE_RESIDENCY_MANAGEMENT
-					UpdatePersistentReferencedResource(WorkerIndex, RecordData.LooseParameterResourceLocation->GetResource(), 1);
-				#endif // ENABLE_RESIDENCY_MANAGEMENT
-				
-				#if DO_CHECK
-					RecordData.LooseParameterData.SetNum(LooseParameterDataSize);
-					FMemory::Memcpy(RecordData.LooseParameterData.GetData(), LooseParameterData, LooseParameterDataSize);
-				#endif // DO_CHECK
-				}
-				// If we had loose parameter resource location allocated then it means it was persistent and now temporarily transient
-				// Update the cached loose parameter GPU allocation to make sure the SBT doesn't contain any dangling upload memory allocations
-				else if (RecordData.LooseParameterResourceLocation)
-				{
-				#if DO_CHECK
-					check(RecordData.LooseParameterData.Num() == LooseParameterDataSize);
-					check(FMemory::Memcmp(RecordData.LooseParameterData.GetData(), LooseParameterData, LooseParameterDataSize) == 0);
-				#endif // DO_CHECK
-
-					FD3D12Resource* CurrentResource = RecordData.LooseParameterResourceLocation->GetResource();
-
-					RecordData.LooseParameterResourceLocation->Clear();
-					FD3D12ResourceLocation::TransferOwnership(*RecordData.LooseParameterResourceLocation, ResourceLocation);
-
-				#if ENABLE_RESIDENCY_MANAGEMENT
-					FD3D12Resource* NewResource = RecordData.LooseParameterResourceLocation->GetResource();
-					if (CurrentResource != NewResource)
-					{
-						UpdatePersistentReferencedResource(WorkerIndex, CurrentResource, -1);
-						UpdatePersistentReferencedResource(WorkerIndex, NewResource, 1);
-					}
-				#endif // ENABLE_RESIDENCY_MANAGEMENT
-				}
-			}
 #if ENABLE_RESIDENCY_MANAGEMENT
-			else 
-			{			
-				AddDynamicReferencedResource(WorkerIndex, ResourceLocation.GetResource());
-			}
-#endif // ENABLE_RESIDENCY_MANAGEMENT
+		else 
+		{			
+			AddDynamicReferencedResource(WorkerIndex, ResourceLocation.GetResource());
 		}
+#endif // ENABLE_RESIDENCY_MANAGEMENT
 
 		return ConstantBufferView;
 	}
@@ -2652,12 +2430,6 @@ public:
 		}
 
 		FRecordData& RecordData = HitRecordData[RecordIndex];
-		
-		for (FRecordUpdateUniformBufferListener* Listener : RecordData.UpdateUniformBufferListeners)
-		{
-			Listener->Reset(WorkerIndex);
-			delete Listener;
-		}
 
 		if (RecordData.LooseParameterResourceLocation)
 		{
@@ -2668,12 +2440,12 @@ public:
 			RecordData.LooseParameterResourceLocation = nullptr;
 		}
 
-		if (RecordData.UpdateGeometryListener.Geometry)
-		{
-			RecordData.UpdateGeometryListener.Geometry->RemoveUpdateListener(&RecordData.UpdateGeometryListener);
-		}
-		
 #if ENABLE_RESIDENCY_MANAGEMENT
+		for (FD3D12Resource* Resource : RecordData.ReferencedUniformBufferResources)
+		{
+			UpdatePersistentReferencedResource(WorkerIndex, Resource, -1);
+		}
+
 		for (FRecordUpdateShaderResourceRenameListener* Listener : RecordData.ReferencedShaderResourceListeners)
 		{
 			Listener->Reset(WorkerIndex);
@@ -2689,33 +2461,6 @@ public:
 
 		// Reset record to default state
 		RecordData.Reset();
-	}
-
-	void RemoveUpdateUniformBufferListener(uint32 RecordIndex, FRecordUpdateUniformBufferListener* Listener)
-	{
-		bool bFound = false;
-		for (int32 Index = 0; Index < HitRecordData[RecordIndex].UpdateUniformBufferListeners.Num(); ++Index)
-		{
-			if (HitRecordData[RecordIndex].UpdateUniformBufferListeners[Index] == Listener)
-			{
-				HitRecordData[RecordIndex].UpdateUniformBufferListeners.RemoveAt(Index);
-				
-				// Index is 0 since the work has been consolidated
-				Listener->Reset(0);
-				delete Listener;
-
-				bFound = true;
-				break;
-			}
-		}
-		check(bFound);
-	}
-
-	void RemoveUpdateRayTracingGeometryListener(uint32 RecordIndex, FRecordUpdateRayTracingGeometryListener* Listener)
-	{
-		FRecordData& RecordData = HitRecordData[RecordIndex];
-		check(&RecordData.UpdateGeometryListener == Listener && RecordData.UpdateGeometryListener.Geometry != nullptr);
-		RecordData.UpdateGeometryListener.Reset();
 	}
 
 	struct FShaderRecordCacheKey
@@ -4402,14 +4147,6 @@ void FD3D12RayTracingGeometry::ReleaseUnderlyingResource()
 
 FD3D12RayTracingGeometry::~FD3D12RayTracingGeometry()
 {
-	// RT geometry can be destroyed before persistent SBT records are cleared from the cached MDCs 
-	// because they are still pending removal from the scene primitives
-	for (ID3D12RayTracingGeometryUpdateListener* UpdateListener : UpdateListeners)
-	{
-		UpdateListener->RemoveListener(this);
-	}
-	UpdateListeners.Empty();
-
 	ReleaseUnderlyingResource();
 }
 
@@ -4697,7 +4434,8 @@ void FD3D12RayTracingGeometry::SetupHitGroupSystemParameters(uint32 InGPUIndex)
 		FPerGPUState& PerGPUState = PerGPUData[InGPUIndex];
 
 		TArray<FD3D12HitGroupSystemParameters>& HitGroupSystemParametersForThisGPU = PerGPUState.HitGroupSystemParameters;
-		HitGroupSystemParametersForThisGPU.Reset(Initializer.Segments.Num());
+		bool bParametersChanged = HitGroupSystemParametersForThisGPU.Num() != Initializer.Segments.Num();
+		HitGroupSystemParametersForThisGPU.SetNumUninitialized(Initializer.Segments.Num());
 
 		FD3D12Buffer* IndexBuffer = FD3D12DynamicRHI::ResourceCast(Initializer.IndexBuffer.GetReference(), InGPUIndex);
 		const uint32 IndexStride = IndexBuffer ? Initializer.GetIndexBufferStride() : 0;
@@ -4735,11 +4473,16 @@ void FD3D12RayTracingGeometry::SetupHitGroupSystemParameters(uint32 InGPUIndex)
 				SystemParameters.RootConstants.FirstPrimitive = Segment.FirstPrimitive;
 			}
 
-			HitGroupSystemParametersForThisGPU.Add(SystemParameters);
+			FD3D12HitGroupSystemParameters& StoredParameters = HitGroupSystemParametersForThisGPU[SegmentIndex];
+			bParametersChanged = bParametersChanged || FMemory::Memcmp(&StoredParameters, &SystemParameters, sizeof(SystemParameters)) != 0;
+			StoredParameters = SystemParameters;
 		}
-		
-		// Notify listeners about changes
-		HitGroupParamatersUpdated();
+
+		// Refits usually keep the buffers, so this avoids rebinding records every frame
+		if (bParametersChanged)
+		{
+			BindingInvalidationNotifier.Notify();
+		}
 	}
 }
 
@@ -5912,12 +5655,33 @@ void FD3D12CommandContext::RHIBindAccelerationStructureMemory(FRHIRayTracingScen
 	Scene->BindBuffer(InBuffer, InBufferOffset);
 }
 
+static void SetBindingsOnShaderBindingTable(
+	FD3D12Device* Device, FD3D12RayTracingShaderBindingTableInternal* ShaderTableForDevice, FRHIRayTracingPipelineState* InPipeline,
+	uint32 NumBindings, const FRayTracingLocalShaderBindings* Bindings, ERayTracingBindingType BindingType,
+	bool bUpdateRecordCache);
+
 void FD3D12CommandContext::RHICommitShaderBindingTable(FRHIShaderBindingTable* InSBT, FRHIBuffer* InlineBindingDataBuffer)
 {
 	FD3D12RayTracingShaderBindingTable* SBT = FD3D12DynamicRHI::ResourceCast(InSBT);
 	check(SBT);
 
 	FD3D12RayTracingShaderBindingTableInternal* ShaderTableForDevice = SBT->GetTableForDevice(GetParentDevice());
+	if (ShaderTableForDevice->RecordCache.IsValid() && ShaderTableForDevice->RecordCache->HasStaleRecords())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(RebindStaleShaderBindingTableRecords);
+
+#if ENABLE_RESIDENCY_MANAGEMENT
+		ShaderTableForDevice->MergeWorkerResidency();
+#endif // ENABLE_RESIDENCY_MANAGEMENT
+
+		TArray<FPersistentSBTRecordCache::FStaleBatch> StaleBatches;
+		ShaderTableForDevice->RecordCache->TakeStaleBindings(StaleBatches);
+		for (const FPersistentSBTRecordCache::FStaleBatch& Batch : StaleBatches)
+		{
+			SetBindingsOnShaderBindingTable(GetParentDevice(), ShaderTableForDevice, Batch.Pipeline, Batch.Bindings.Num(), Batch.Bindings.GetData(), ERayTracingBindingType::HitGroup, false);
+		}
+	}
+
 	if (ShaderTableForDevice->bIsDirty)
 	{
 		ShaderTableForDevice->Commit(*this, InlineBindingDataBuffer);
@@ -6160,8 +5924,7 @@ struct FD3D12RayTracingLocalResourceBinder
 
 	void AddReferencedUniformBuffer(uint32 BaseSlotIndex, uint32 DescriptorIndex, FD3D12UniformBuffer* UniformBuffer)
 	{
-		const uint32 OffsetWithinRootSignature = ComputeOffsetWithinRootSignature(BaseSlotIndex, DescriptorIndex);		
-		ShaderTable.AddReferencedUniformBuffer(WorkerIndex, RecordIndex, ShaderTableOffset, OffsetWithinRootSignature, BindingType, UniformBuffer);
+		ShaderTable.AddReferencedUniformBuffer(WorkerIndex, RecordIndex, BindingType, UniformBuffer);
 	}
 
 	void AddRayTracingSceneReference(FD3D12RayTracingScene* D3D12RayTracingScene)
@@ -6916,7 +6679,7 @@ void FD3D12CommandContext::RHIRayTraceDispatch(FRHIRayTracingPipelineState* InRa
 	FD3D12RayTracingShaderBindingTable* SBT = FD3D12DynamicRHI::ResourceCast(InSBT);
 	
 	FD3D12RayTracingShaderBindingTableInternal* ShaderTableForDevice = SBT->GetTableForDevice(GetParentDevice());
-	checkf(!ShaderTableForDevice->bIsDirty, TEXT("The shader table contains pending modifications. CommitRayTracingBindings must be called after SetRayTracingBindings"));
+	checkf(ShaderTableForDevice->IsCommitted(), TEXT("The shader table contains pending modifications. CommitRayTracingBindings must be called after SetRayTracingBindings and after updating the uniform buffers and geometry its records use"));
 
 	FD3D12RayTracingShader* RayGenShader = FD3D12DynamicRHI::ResourceCast(RayGenShaderRHI);
 	const int32 RayGenShaderIndex = Pipeline->RayGenShaders.Find(RayGenShader->GetHash());
@@ -6947,7 +6710,7 @@ void FD3D12CommandContext::RHIRayTraceDispatchIndirect(FRHIRayTracingPipelineSta
 	FD3D12RayTracingShaderBindingTable* SBT = FD3D12DynamicRHI::ResourceCast(InSBT);
 	
 	FD3D12RayTracingShaderBindingTableInternal* ShaderTableForDevice = SBT->GetTableForDevice(GetParentDevice());
-	checkf(!ShaderTableForDevice->bIsDirty, TEXT("The shader table contains pending modifications. CommitRayTracingBindings must be called after SetRayTracingBindings"));
+	checkf(ShaderTableForDevice->IsCommitted(), TEXT("The shader table contains pending modifications. CommitRayTracingBindings must be called after SetRayTracingBindings and after updating the uniform buffers and geometry its records use"));
 
 	FD3D12RayTracingShader* RayGenShader = FD3D12DynamicRHI::ResourceCast(RayGenShaderRHI);
 	const int32 RayGenShaderIndex = Pipeline->RayGenShaders.Find(RayGenShader->GetHash());
@@ -7146,24 +6909,17 @@ static void SetRayTracingMissShader(
 		: FD3D12ShaderIdentifier::Null);
 }
 
-void FD3D12CommandContext::RHISetBindingsOnShaderBindingTable(
-	FRHIShaderBindingTable* InSBT, FRHIRayTracingPipelineState* InPipeline,
-	uint32 NumBindings, const FRayTracingLocalShaderBindings* Bindings,
-	ERayTracingBindingType BindingType)
+static void SetBindingsOnShaderBindingTable(
+	FD3D12Device* Device, FD3D12RayTracingShaderBindingTableInternal* ShaderTableForDevice, FRHIRayTracingPipelineState* InPipeline,
+	uint32 NumBindings, const FRayTracingLocalShaderBindings* Bindings, ERayTracingBindingType BindingType,
+	bool bUpdateRecordCache) // False when rebinding stale records from their cached inputs
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(RHISetBindingsOnShaderBindingTable);
-	SCOPE_CYCLE_COUNTER(STAT_D3D12SetBindingsOnShaderBindingTable);
-
-	FD3D12RayTracingShaderBindingTable* SBT = FD3D12DynamicRHI::ResourceCast(InSBT);
 	FD3D12RayTracingPipelineState* Pipeline = FD3D12DynamicRHI::ResourceCast(InPipeline);
-
-	// Pipeline shouldn't contain any shaders which have bigger local data size then currently set in the initializer
-	// (Otherwise changing of local binding data size would need to supported)
-	check(Pipeline == nullptr || Pipeline->MaxLocalRootSignatureSize <= SBT->GetInitializer().LocalBindingDataSize);
-
-	FD3D12RayTracingShaderBindingTableInternal* ShaderTableForDevice = SBT->GetTableForDevice(GetParentDevice());
-
-	FGraphEventArray TaskList;
+	FPersistentSBTRecordCache* RecordCache = ShaderTableForDevice->RecordCache.Get();
+	if (RecordCache != nullptr && BindingType == ERayTracingBindingType::HitGroup)
+	{
+		RecordCache->CheckRecordsUnique(MakeArrayView(Bindings, NumBindings));
+	}
 
 	const uint32 NumWorkerThreads = FMath::Max<uint32>(1, FTaskGraphInterface::Get().GetNumWorkerThreads());
 	const uint32 MaxTasks = FApp::ShouldUseThreadingForPerformance() 
@@ -7181,7 +6937,7 @@ void FD3D12CommandContext::RHISetBindingsOnShaderBindingTable(
 		TaskContexts.Add(FTaskContext{WorkerIndex});
 	}
 
-	auto BindingTask = [Bindings, Device = Device, ShaderTableForDevice, Pipeline, BindingType](const FTaskContext& Context, int32 CurrentIndex)
+	auto BindingTask = [Bindings, Device, ShaderTableForDevice, Pipeline, InPipeline, RecordCache, BindingType, bUpdateRecordCache](const FTaskContext& Context, int32 CurrentIndex)
 	{
 		const FRayTracingLocalShaderBindings& Binding = Bindings[CurrentIndex];
 
@@ -7190,7 +6946,21 @@ void FD3D12CommandContext::RHISetBindingsOnShaderBindingTable(
 			if (Binding.BindingType != ERayTracingLocalShaderBindingType::Clear)
 			{
 				//UE_LOGF(LogD3D12RHI, Log, "Set hit record data for RecordIndex %d on SBT %#016llx with mode: %d", Binding.RecordIndex, ShaderTableForDevice, Binding.BindingType);
-								
+
+				if (RecordCache != nullptr)
+				{
+					if (!RecordCache->ShouldWrite(Binding, InPipeline))
+					{
+						return;
+					}
+
+					// A stale rebind overwrites a persistent record, so clear it first. Renderer writes must Clear explicitly.
+					if (!bUpdateRecordCache)
+					{
+						ShaderTableForDevice->ClearHitRecordData(Context.WorkerIndex, Binding.RecordIndex);
+					}
+				}
+
 				const FD3D12RayTracingGeometry* Geometry = FD3D12DynamicRHI::ResourceCast(Binding.Geometry);
 				SetRayTracingHitGroup(Device,
 				    ShaderTableForDevice, Binding.RecordIndex,
@@ -7250,7 +7020,31 @@ void FD3D12CommandContext::RHISetBindingsOnShaderBindingTable(
 
 	ParallelForWithExistingTaskContext(TEXT("RHISetBindingsOnShaderBindingTable_ParallelFor"), MakeArrayView(TaskContexts), NumBindings, ItemsPerTask, BindingTask);
 
+	if (RecordCache != nullptr && bUpdateRecordCache && BindingType == ERayTracingBindingType::HitGroup)
+	{
+		RecordCache->Update(MakeArrayView(Bindings, NumBindings), InPipeline);
+	}
+
 	ShaderTableForDevice->bIsDirty = true;
+}
+
+void FD3D12CommandContext::RHISetBindingsOnShaderBindingTable(
+	FRHIShaderBindingTable* InSBT, FRHIRayTracingPipelineState* InPipeline,
+	uint32 NumBindings, const FRayTracingLocalShaderBindings* Bindings,
+	ERayTracingBindingType BindingType)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(RHISetBindingsOnShaderBindingTable);
+	SCOPE_CYCLE_COUNTER(STAT_D3D12SetBindingsOnShaderBindingTable);
+
+	FD3D12RayTracingShaderBindingTable* SBT = FD3D12DynamicRHI::ResourceCast(InSBT);
+
+	// Pipeline shouldn't contain any shaders which have bigger local data size than currently set in the initializer
+	// (Otherwise changing of local binding data size would need to be supported)
+	checkf(InPipeline == nullptr || FD3D12DynamicRHI::ResourceCast(InPipeline)->MaxLocalRootSignatureSize <= SBT->GetInitializer().LocalBindingDataSize,
+		TEXT("Pipeline local root signature size %u exceeds the SBT's LocalBindingDataSize %u."),
+		InPipeline ? FD3D12DynamicRHI::ResourceCast(InPipeline)->MaxLocalRootSignatureSize : 0u, SBT->GetInitializer().LocalBindingDataSize);
+
+	SetBindingsOnShaderBindingTable(Device, SBT->GetTableForDevice(GetParentDevice()), InPipeline, NumBindings, Bindings, BindingType, true);
 }
 
 // -------------------------------------------------------------------------------------------------------------------------

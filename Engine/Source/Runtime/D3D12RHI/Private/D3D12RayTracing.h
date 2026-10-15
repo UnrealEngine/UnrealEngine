@@ -75,13 +75,6 @@ public:
 };
 #endif // D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
 
-/** Persistent SBT needs to be notified about hit group parameter changes because those are cached in the SBT - if persistent bindless handles are used then this could be removed */
-struct ID3D12RayTracingGeometryUpdateListener
-{
-	virtual void RemoveListener(FD3D12RayTracingGeometry* InGeometry) = 0;
-	virtual void HitGroupParametersUpdated(FD3D12RayTracingGeometry* InGeometry) = 0;
-};
-
 struct FD3D12ShaderIdentifier
 {
 	uint64 Data[4] = {~0ull, ~0ull, ~0ull, ~0ull};
@@ -273,40 +266,7 @@ public:
 #endif
 		
 public:
-
-	void AddUpdateListener(ID3D12RayTracingGeometryUpdateListener* InUpdateListener) const
-	{
-		FScopeLock Lock(&UpdateListenersCS);
-		check(!UpdateListeners.Contains(InUpdateListener));
-		UpdateListeners.Add(InUpdateListener);
-	}
-
-	void RemoveUpdateListener(ID3D12RayTracingGeometryUpdateListener* InUpdateListener) const
-	{
-		FScopeLock Lock(&UpdateListenersCS);
-		uint32 Removed = UpdateListeners.Remove(InUpdateListener);
-
-		checkf(Removed == 1, TEXT("Should have exactly one registered listener during remove (same listener shouldn't registered twice and we shouldn't call this if not registered"));
-	}
-
-	bool HasListeners() const
-	{
-		FScopeLock Lock(&UpdateListenersCS);
-		return UpdateListeners.Num() != 0;
-	}
-
-	void HitGroupParamatersUpdated()
-	{
-		FScopeLock Lock(&UpdateListenersCS);
-		for (ID3D12RayTracingGeometryUpdateListener* UpdateListener : UpdateListeners)
-		{
-			UpdateListener->HitGroupParametersUpdated(this);
-		}
-	}
-
-private:
-	mutable FCriticalSection UpdateListenersCS;
-	mutable TArray<ID3D12RayTracingGeometryUpdateListener*> UpdateListeners;
+	mutable UE::RHICore::FRHIBindingInvalidationNotifier BindingInvalidationNotifier; // Notified when hit group system parameters change. Mutable since SBT bindings hold const geometry pointers.
 };
 
 class FD3D12RayTracingScene : public FRHIRayTracingScene, public FD3D12AdapterChild, public FNoncopyable
