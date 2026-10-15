@@ -91,6 +91,7 @@ public:
 	virtual FName GetPlayerName() const override;
 	virtual FGuid GetPlayerPluginGUID() const override;
 	virtual const TArray<FString>& GetSupportedPlatforms() const override;
+	virtual TArray<FString> GetSupportedUriSchemes() const override;
 	virtual bool SupportsFeature(EMediaFeature Feature) const override;
 	//~ End IMediaPlayerFactory
 

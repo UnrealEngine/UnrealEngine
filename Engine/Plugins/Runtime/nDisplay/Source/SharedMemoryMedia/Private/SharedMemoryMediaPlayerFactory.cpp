@@ -78,6 +78,11 @@ const TArray<FString>& FSharedMemoryMediaPlayerFactory::GetSupportedPlatforms() 
 	return SupportedPlatforms;
 }
 
+TArray<FString> FSharedMemoryMediaPlayerFactory::GetSupportedUriSchemes() const
+{
+	return SupportedUriSchemes;
+}
+
 bool FSharedMemoryMediaPlayerFactory::SupportsFeature(EMediaFeature Feature) const
 {
 	return Feature == EMediaFeature::VideoSamples;

@@ -321,6 +321,11 @@ const TArray<FString>& FNDIMediaModule::GetSupportedPlatforms() const
 	return SupportedPlatforms;
 }
 
+TArray<FString> FNDIMediaModule::GetSupportedUriSchemes() const
+{
+	return SupportedUriSchemes;
+}
+
 bool FNDIMediaModule::SupportsFeature(EMediaFeature Feature) const
 {
 	return Feature == EMediaFeature::AudioSamples ||

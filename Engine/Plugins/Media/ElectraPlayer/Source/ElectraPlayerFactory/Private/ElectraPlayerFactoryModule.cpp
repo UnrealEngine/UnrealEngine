@@ -127,6 +127,16 @@ public:
 		return SupportedPlatforms;
 	}
 
+	TArray<FString> GetSupportedFileExtensions() const override
+	{
+		return SupportedFileExtensions;
+	}
+
+	TArray<FString> GetSupportedUriSchemes() const override
+	{
+		return SupportedUriSchemes;
+	}
+
 	bool SupportsFeature(EMediaFeature Feature) const override
 	{
 		return ((Feature == EMediaFeature::AudioSamples) ||

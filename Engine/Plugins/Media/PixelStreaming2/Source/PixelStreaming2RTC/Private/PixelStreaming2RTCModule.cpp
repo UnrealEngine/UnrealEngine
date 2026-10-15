@@ -347,6 +347,11 @@ namespace UE::PixelStreaming2
 		static TArray<FString> SupportedPlatforms = { TEXT("Windows"), TEXT("Linux"), TEXT("Mac") };
 		return SupportedPlatforms;
 	}
+
+	TArray<FString> FPixelStreaming2RTCModule::GetSupportedUriSchemes() const
+	{
+		return { TEXT("ws"), TEXT("wss") };
+	}
 	/**
 	 * End IMediaPlayerFactory implementation
 	 */

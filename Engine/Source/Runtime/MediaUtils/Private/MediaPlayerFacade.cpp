@@ -1924,45 +1924,15 @@ IMediaPlayerFactory* FMediaPlayerFacade::GetPlayerFactoryForUrl(const FString& U
 		UE_LOGF(LogMediaUtils, Error, "Cannot play %ls: no media player plug-ins are installed and enabled in this project", *Url);
 		return nullptr;
 	}
-	struct FCandidate
+	const TArray<MediaUtils::FMediaPlayerFactoryPlayability> Ranked = MediaUtils::RankPlayerFactories(*MediaModule, Url, Options, false);
+	if (Ranked[0].ConfidenceScore > 0)
 	{
-		FName Name;
-		IMediaPlayerFactory* Factory = nullptr;
-		int32 ConfidenceScore = 0;
-	};
-	TArray<FCandidate> Candidates;
-	const FString RunningPlatformName(FPlatformProperties::IniPlatformName());
-	for(IMediaPlayerFactory* Factory : PlayerFactories)
-	{
-		if (Factory->SupportsPlatform(RunningPlatformName))
-		{
-			int32 ConfidenceScore = Factory->GetPlayabilityConfidenceScore(Url, Options, nullptr, nullptr);
-			if (ConfidenceScore > 0)
-			{
-				FCandidate& Candidate = Candidates.Emplace_GetRef();
-				Candidate.Name = Factory->GetPlayerName();
-				Candidate.Factory = Factory;
-				Candidate.ConfidenceScore = ConfidenceScore;
-			}
-		}
-	}
-	Candidates.Sort([](const FCandidate& c1, const FCandidate& c2)
-	{
-		// If both factories are equally confident, sort alphabetically by name.
-		if (c1.ConfidenceScore == c2.ConfidenceScore)
-		{
-			return c1.Name.ToString() < c2.Name.ToString();
-		}
-		// Sort by descending confidence score.
-		return c1.ConfidenceScore > c2.ConfidenceScore;
-	});
-	if (Candidates.Num())
-	{
-		return Candidates[0].Factory;
+		return Ranked[0].Factory;
 	}
 	//
 	// No suitable player found!
 	//
+	const FString RunningPlatformName(FPlatformProperties::IniPlatformName());
 	UE_LOGF(LogMediaUtils, Error, "Cannot play %ls, because none of the enabled media player plug-ins support it:", *Url);
 	for (IMediaPlayerFactory* Factory : PlayerFactories)
 	{
