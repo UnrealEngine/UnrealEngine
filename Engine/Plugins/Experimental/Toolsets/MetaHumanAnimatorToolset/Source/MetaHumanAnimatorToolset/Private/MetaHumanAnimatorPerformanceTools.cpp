@@ -554,7 +554,19 @@ UMetaHumanPerformanceGenerationAsyncResult* UMetaHumanAnimatorPerformanceTools::
     FString AssetPath = OutputLocation.AssetPath.TrimStartAndEnd();
     if (AssetPath.IsEmpty())
     {
-        AssetPath = TEXT("/Game/MetaHumanPerformance/GeneratedPerformance");
+        if (IsValid(Footage) && Footage->GetOutermost() != nullptr)
+        {
+            AssetPath = FPackageName::GetLongPackagePath(Footage->GetOutermost()->GetName());
+        }
+
+        if (AssetPath.IsEmpty() || !FPackageName::IsValidLongPackageName(AssetPath / TEXT("Probe"), false) || !UToolsetLibrary::ValidateAssetPath(AssetPath))
+        {
+            Result->Fail(EPerformanceErrorCode::InvalidParams,
+                TEXT("The source footage has no valid content folder, so no Performance asset can be created beside it."),
+                TEXT("Pass a valid mounted content folder for OutputLocation.AssetPath, or ask the user which folder they want; do not guess one."),
+                TEXT("AssetPath"));
+            return Result;
+        }
     }
     else
     {
@@ -566,7 +578,7 @@ UMetaHumanPerformanceGenerationAsyncResult* UMetaHumanAnimatorPerformanceTools::
         }
     }
 
-    const FString AssetName = OutputLocation.AssetName.TrimStartAndEnd().IsEmpty() ? TEXT("GeneratedPerformance") : OutputLocation.AssetName.TrimStartAndEnd();
+    const FString AssetName = OutputLocation.AssetName.TrimStartAndEnd().IsEmpty() ? (TEXT("PERF_") + Footage->GetName()) : OutputLocation.AssetName.TrimStartAndEnd();
 
     FText ValidationReason;
     if (!FName::IsValidXName(AssetName, FString(INVALID_OBJECTNAME_CHARACTERS), &ValidationReason))
@@ -828,7 +840,19 @@ UMetaHumanPerformanceGenerationAsyncResult* UMetaHumanAnimatorPerformanceTools::
     FString AssetPath = OutputLocation.AssetPath.TrimStartAndEnd();
     if (AssetPath.IsEmpty())
     {
-        AssetPath = TEXT("/Game/MetaHumanPerformance/GeneratedPerformance");
+        if (IsValid(Audio) && Audio->GetOutermost() != nullptr)
+        {
+            AssetPath = FPackageName::GetLongPackagePath(Audio->GetOutermost()->GetName());
+        }
+
+        if (AssetPath.IsEmpty() || !FPackageName::IsValidLongPackageName(AssetPath / TEXT("Probe"), false) || !UToolsetLibrary::ValidateAssetPath(AssetPath))
+        {
+            Result->Fail(EPerformanceErrorCode::InvalidParams,
+                TEXT("The source audio asset has no valid content folder, so no Performance asset can be created beside it."),
+                TEXT("Pass a valid mounted content folder for OutputLocation.AssetPath, or ask the user which folder they want; do not guess one."),
+                TEXT("AssetPath"));
+            return Result;
+        }
     }
     else
     {
@@ -838,7 +862,7 @@ UMetaHumanPerformanceGenerationAsyncResult* UMetaHumanAnimatorPerformanceTools::
         }
     }
 
-    const FString AssetName = OutputLocation.AssetName.TrimStartAndEnd().IsEmpty() ? TEXT("GeneratedPerformance") : OutputLocation.AssetName.TrimStartAndEnd();
+    const FString AssetName = OutputLocation.AssetName.TrimStartAndEnd().IsEmpty() ? (TEXT("PERF_") + Audio->GetName()) : OutputLocation.AssetName.TrimStartAndEnd();
 
     FText ValidationReason;
     if (!FName::IsValidXName(AssetName, FString(INVALID_OBJECTNAME_CHARACTERS), &ValidationReason))

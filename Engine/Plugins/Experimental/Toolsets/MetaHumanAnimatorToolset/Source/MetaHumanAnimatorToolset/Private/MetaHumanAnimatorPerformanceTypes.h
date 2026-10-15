@@ -290,11 +290,11 @@ struct FMetaHumanPerformanceOutputLocation
 {
     GENERATED_BODY()
 
-    /** Default: /Game/MetaHumanPerformance/GeneratedPerformance. Must be a valid long package path beginning with '/'; invalid explicit values fail [InvalidParams:AssetPath]. */
+    /** Content folder for the Performance asset, as a long package path. Default: empty, which saves beside the source asset (footage or audio). Either use the default or ask the user. Invalid explicit values fail [InvalidParams:AssetPath]. */
     UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
     FString AssetPath;
 
-    /** Default: GeneratedPerformance. Must be a valid Unreal asset name; invalid explicit values or name collisions fail [InvalidParams:AssetName]. */
+    /** Name of the Performance asset. Default: empty, which derives PERF_<SourceName> from the source footage or audio asset. Either use the default or ask the user. Invalid explicit values or name collisions fail [InvalidParams:AssetName]. */
     UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
     FString AssetName;
 };

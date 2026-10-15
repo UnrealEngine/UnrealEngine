@@ -76,5 +76,5 @@ public:
 		UFootageCaptureData* CaptureData,
 		UCameraCalibration* CameraCalibration,
 		bool bReplaceExistingDepth,
-		FMetaHumanDepthGenerationOptions Options);
+		FMetaHumanDepthGenerationOptions Options = FMetaHumanDepthGenerationOptions());
 };

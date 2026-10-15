@@ -23,11 +23,11 @@ struct FPerformanceAnimationExportOptions
 {
 	GENERATED_BODY()
 
-	/** Content folder for the new Animation Sequence, as a long package path such as /Game/Animations. Default: empty, which saves beside the Performance asset itself. */
+	/** Content folder for the new Animation Sequence, as a long package path such as /Game/Animations. Default: empty, which saves beside the Performance asset itself. Either use the default or ask the user. */
 	UPROPERTY()
 	FString AssetPath;
 
-	/** Name of the new Animation Sequence asset. Default: empty, which uses AS_ followed by the Performance name. Fails AssetExists if the Animation Sequence or, for performer-skeleton body export, its SK_ companion mesh collides; never overwrites or renames. */
+	/** Name of the new Animation Sequence asset. Default: empty, which uses AS_ followed by the Performance name. Either use the default or ask the user. Fails AssetExists if the Animation Sequence or, for performer-skeleton body export, its SK_ companion mesh collides; never overwrites or renames. */
 	UPROPERTY()
 	FString AssetName;
 

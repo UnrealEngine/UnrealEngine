@@ -84,6 +84,6 @@ public:
 	static UMetaHumanProposeFramesAsyncResult* ProposeCalibrationFrames(
 		UFootageCaptureData* CaptureData,
 		FCalibrationBoardConfig BoardConfig,
-		FCalibrationOptions Options
+		FCalibrationOptions Options = FCalibrationOptions()
 	);
 };

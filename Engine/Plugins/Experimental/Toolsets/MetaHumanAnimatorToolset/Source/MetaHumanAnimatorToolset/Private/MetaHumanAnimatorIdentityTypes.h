@@ -265,3 +265,18 @@ struct FIdentityFrameResult
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Identity")
 	bool bHasValidContourData = false;
 };
+
+/** Destination package path and asset name for generated Identity assets. Pass {} or empty strings to use documented defaults. */
+USTRUCT(BlueprintType)
+struct FMetaHumanIdentityOutputLocation
+{
+	GENERATED_BODY()
+
+	/** Content folder for the Identity asset, as a long package path. Default: empty, which saves beside the source footage asset. Use the default unless the user specifies an override; otherwise ask before choosing another folder. Invalid explicit values fail [InvalidParams:PackagePath]. */
+	UPROPERTY(BlueprintReadWrite, Category="MetaHuman Identity")
+	FString PackagePath;
+
+	/** Name of the Identity asset. Default: empty, which derives ID_<FootageName> from the source footage asset, with a numeric suffix added if that name is taken. Use the default unless the user specifies an override; otherwise ask before choosing another name. A supplied name is treated as exact, so it is rejected with [InvalidParams:AssetNameInUse] rather than silently renamed if something already occupies it. */
+	UPROPERTY(BlueprintReadWrite, Category="MetaHuman Identity")
+	FString AssetName;
+};

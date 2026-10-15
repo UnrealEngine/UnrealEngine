@@ -27,9 +27,6 @@
 namespace MetaHumanAnimatorToolsetPrivate
 {
 
-/** Fallback destination used when the source asset does not live in a valid long package path. */
-static const TCHAR* DefaultIdentityPackagePath = TEXT("/Game/MetaHumanIdentity");
-
 /**
  * Runs the identity's frame tracking pipeline to completion inside the calling scope, then restores the identity's
  * normal asynchronous behaviour.
@@ -79,7 +76,7 @@ static FString ResolveDestinationPackagePath(const UObject* InSourceAsset)
 		}
 	}
 
-	return DefaultIdentityPackagePath;
+	return FString();
 }
 
 /** True when nothing already occupies the destination, checking both saved packages and packages only in memory. */
@@ -106,6 +103,13 @@ static bool ResolveAssetDestination(const FString& InPackagePath, const FString&
 	if (OutPackagePath.IsEmpty())
 	{
 		OutPackagePath = ResolveDestinationPackagePath(InSourceAsset);
+		if (OutPackagePath.IsEmpty())
+		{
+			OutError = MakeIdentityError(TEXT("InvalidParams:PackagePath"),
+				TEXT("The source asset has no valid content folder, so no identity can be created beside it."),
+				TEXT("Pass a mounted content folder such as /Game/MetaHumans, or ask the user which folder they want; do not guess one."));
+			return false;
+		}
 	}
 	else
 	{
@@ -134,7 +138,7 @@ static bool ResolveAssetDestination(const FString& InPackagePath, const FString&
 	bOutNameIsExplicit = !OutAssetName.IsEmpty();
 	if (!bOutNameIsExplicit)
 	{
-		OutAssetName = InSourceAsset->GetName() + TEXT("_Identity");
+		OutAssetName = TEXT("ID_") + (IsValid(InSourceAsset) ? InSourceAsset->GetName() : TEXT("Identity"));
 	}
 
 	// Validating the composed path catches an asset name carrying path separators or characters a package name cannot hold.
@@ -682,7 +686,7 @@ static FString ResolvePoseCamera(const UMetaHumanIdentityPose* InPose, UFootageC
 
 }
 
-UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::CreateIdentityFromFootage(UFootageCaptureData* CaptureData, bool bAddTeethPose, const FString& PackagePath, const FString& AssetName)
+UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::CreateIdentityFromFootage(UFootageCaptureData* CaptureData, bool bAddTeethPose, FMetaHumanIdentityOutputLocation OutputLocation)
 {
 	UMetaHumanIdentityMutationAsyncResult* Result = NewObject<UMetaHumanIdentityMutationAsyncResult>();
 
@@ -709,7 +713,7 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::CreateId
 	FString ResolvedAssetName;
 	bool bNameIsExplicit = false;
 	FString DestinationError;
-	if (!MetaHumanAnimatorToolsetPrivate::ResolveAssetDestination(PackagePath, AssetName, CaptureData,
+	if (!MetaHumanAnimatorToolsetPrivate::ResolveAssetDestination(OutputLocation.PackagePath, OutputLocation.AssetName, CaptureData,
 		ResolvedPackagePath, ResolvedAssetName, bNameIsExplicit, DestinationError))
 	{
 		Result->Fail(DestinationError);

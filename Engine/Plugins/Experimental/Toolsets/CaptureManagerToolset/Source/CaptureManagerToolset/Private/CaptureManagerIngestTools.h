@@ -147,7 +147,7 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "CaptureManager|Ingest")
 	static UCaptureManagerIngestAsyncResult* IngestTakeArchive(
 		const FString& TakeArchivePath,
-		const FCaptureManagerConversionParams& ConversionParams
+		const FCaptureManagerConversionParams& ConversionParams = FCaptureManagerConversionParams()
 	);
 
 	/**
@@ -168,7 +168,7 @@ public:
 		const FString& AudioFilePath,
 		const FString& Slate,
 		int32 TakeNumber,
-		const FCaptureManagerConversionParams& ConversionParams
+		const FCaptureManagerConversionParams& ConversionParams = FCaptureManagerConversionParams()
 	);
 
 	/**
@@ -194,7 +194,7 @@ public:
 		const FString& CalibrationFilePath,
 		const FString& Slate,
 		int32 TakeNumber,
-		const FCaptureManagerConversionParams& ConversionParams
+		const FCaptureManagerConversionParams& ConversionParams = FCaptureManagerConversionParams()
 	);
 
 	/**
@@ -209,7 +209,7 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "CaptureManager|Ingest")
 	static UCaptureManagerIngestAsyncResult* IngestLiveLinkFace(
 		const FString& TakeDirectoryPath,
-		const FCaptureManagerConversionParams& ConversionParams
+		const FCaptureManagerConversionParams& ConversionParams = FCaptureManagerConversionParams()
 	);
 
 	/**

@@ -75,7 +75,7 @@ public:
 	 *         terminal failures carry ErrorCode, ErrorMessage, and NextAction.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
-	static UMetaHumanPerformanceGenerationAsyncResult* GenerateAnimationFromFootage(UFootageCaptureData* Footage, FMetaHumanPerformanceParams Params, FMetaHumanPerformanceOutputLocation OutputLocation);
+	static UMetaHumanPerformanceGenerationAsyncResult* GenerateAnimationFromFootage(UFootageCaptureData* Footage, FMetaHumanPerformanceParams Params, FMetaHumanPerformanceOutputLocation OutputLocation = FMetaHumanPerformanceOutputLocation());
 
 	/**
 	 * Create, configure, and process a UMetaHumanPerformance from the supplied sound wave with the offline audio
@@ -97,10 +97,7 @@ public:
 	 *         terminal failures carry ErrorCode, ErrorMessage, and NextAction.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
-	static UMetaHumanPerformanceGenerationAsyncResult* GenerateAnimationFromAudio(
-		USoundWave* Audio,
-		FMetaHumanPerformanceAudioParams Params = FMetaHumanPerformanceAudioParams(),
-		FMetaHumanPerformanceOutputLocation OutputLocation = FMetaHumanPerformanceOutputLocation());
+	static UMetaHumanPerformanceGenerationAsyncResult* GenerateAnimationFromAudio(USoundWave* Audio, FMetaHumanPerformanceAudioParams Params = FMetaHumanPerformanceAudioParams(), FMetaHumanPerformanceOutputLocation OutputLocation = FMetaHumanPerformanceOutputLocation());
 
 	/**
 	 * Process the supplied existing UMetaHumanPerformance asset in place. Supports both footage-backed and

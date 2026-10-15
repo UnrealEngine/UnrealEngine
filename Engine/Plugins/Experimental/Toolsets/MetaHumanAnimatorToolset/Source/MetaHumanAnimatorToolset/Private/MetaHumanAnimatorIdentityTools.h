@@ -48,12 +48,11 @@ public:
 	 * identities. An existing asset is never overwritten.
 	 * @param CaptureData REQUIRED. The footage containing the source imagery. A null, invalid, or unverifiable asset is rejected.
 	 * @param bAddTeethPose Default false. If true, also create a Teeth pose. Request it only when the footage contains usable teeth imagery; TeethReady remains an explicitly reported gate either way.
-	 * @param PackagePath Default empty, meaning the folder holding the supplied footage. Pass a content folder such as /Game/MetaHumans to choose the destination. Do not invent a folder the user did not ask for; leave it empty instead. An unmountable or malformed path is rejected with [InvalidParams:PackagePath].
-	 * @param AssetName Default empty, meaning a name derived from the footage asset, with a numeric suffix added if that name is taken. Pass a name only when the user asked for one: a supplied name is treated as exact, so it is rejected with [InvalidParams:AssetNameInUse] rather than silently renamed if something already occupies it.
+	 * @param OutputLocation Optional. Pass {} for defaults. See FMetaHumanIdentityOutputLocation.
 	 * @return An async result whose Value carries the created Identity for the next verb.
 	 */
 	UFUNCTION(meta=(AICallable, AIAccessMode="Write"))
-	static UMetaHumanIdentityMutationAsyncResult* CreateIdentityFromFootage(UFootageCaptureData* CaptureData, bool bAddTeethPose, const FString& PackagePath, const FString& AssetName);
+	static UMetaHumanIdentityMutationAsyncResult* CreateIdentityFromFootage(UFootageCaptureData* CaptureData, bool bAddTeethPose = false, FMetaHumanIdentityOutputLocation OutputLocation = FMetaHumanIdentityOutputLocation());
 
 	/**
 	 * Add a Teeth pose to an existing MetaHuman Identity, enabling teeth frame tracking and teeth fitting.
@@ -90,7 +89,7 @@ public:
 	 * @return An async result whose Value reports the promoted frame index, whether valid contour data was produced, and the reason for each optional output. Rejected preconditions leave the identity unchanged.
 	 */
 	UFUNCTION(meta=(AICallable, AIAccessMode="Write"))
-	static UMetaHumanIdentityFrameAsyncResult* PromoteAndTrackFrame(UMetaHumanIdentity* Identity, EIdentityPoseType PoseType, int32 FrameNumber, bool bIsFrontView, FFrameTrackingOutputOptions Options);
+	static UMetaHumanIdentityFrameAsyncResult* PromoteAndTrackFrame(UMetaHumanIdentity* Identity, EIdentityPoseType PoseType, int32 FrameNumber, bool bIsFrontView, FFrameTrackingOutputOptions Options = FFrameTrackingOutputOptions());
 
 	/**
 	 * Solve the MetaHuman Identity's face by fitting the template mesh to the tracked neutral frames.
