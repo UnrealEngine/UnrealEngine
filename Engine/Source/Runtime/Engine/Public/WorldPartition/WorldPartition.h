@@ -172,8 +172,9 @@ public:
 	/**
 	 * Creates a loading region over a box and loads it. Release it with ReleaseEditorLoaderAdapter.
 	 * @param bInUserCreated	Whether the user created the region, like the regions of the World Partition editor: those are listed by GetUserLoadedEditorRegions and saved with the last loaded regions.
+	 * @param InLabel			Display label of the region. Defaults to a localized "Loaded Region" when empty.
 	 */
-	ENGINE_API UWorldPartitionEditorLoaderAdapter* CreateLoadedEditorRegion(const FBox& InBox, bool bInUserCreated, const FString& InLabel = TEXT("Loaded Region"));
+	ENGINE_API UWorldPartitionEditorLoaderAdapter* CreateLoadedEditorRegion(const FBox& InBox, bool bInUserCreated, const FText& InLabel = FText());
 
 public:
 	ENGINE_API void SetEnableStreaming(bool bInEnableStreaming);
