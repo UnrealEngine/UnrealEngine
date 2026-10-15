@@ -85,7 +85,7 @@ public:
 	 * mapping holds the custom control type.  They are sized from EAccessibleWidgetType, so adding a widget
 	 * type grows them automatically and the new entry defaults to custom until it is given a mapping.
 	 */
-	static UE::TEnumArray<ULONG, EAccessibleWidgetType> WidgetTypeToWindowsTypeMap;
+	static UE::TEnumArray<long, EAccessibleWidgetType> WidgetTypeToWindowsTypeMap;
 	static UE::TEnumArray<FText, EAccessibleWidgetType> WidgetTypeToTextMap;
 
 #if !UE_BUILD_SHIPPING

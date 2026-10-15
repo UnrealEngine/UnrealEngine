@@ -3,6 +3,7 @@
 #pragma once
 
 #include <Containers/UnrealString.h>
+#include "Windows/WindowsSystemIncludes.h"
 
 namespace UE::StylusInput::RealTimeStylus
 {

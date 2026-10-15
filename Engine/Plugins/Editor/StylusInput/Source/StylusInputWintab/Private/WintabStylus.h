@@ -19,12 +19,12 @@ namespace UE::StylusInput::Wintab
 		CursorIdMask = 0xFF6		// Use this to mask any values coming from the Wintab API to differentiate between different devices, incl. colors. 
 	};
 
-	inline uint16 MaskCursorType(const UINT CursorType)
+	inline uint16 MaskCursorType(const uint32 CursorType)
 	{
 		return static_cast<uint16>(CursorType) & static_cast<uint16>(ECursorType::CursorTypeMask);
 	}
 
-	inline uint16 MaskCursorId(const UINT CursorType)
+	inline uint16 MaskCursorId(const uint32 CursorType)
 	{
 		return static_cast<uint16>(CursorType) & static_cast<uint16>(ECursorType::CursorIdMask);
 	}

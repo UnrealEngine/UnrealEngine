@@ -19,7 +19,7 @@
 #include "Internationalization/Culture.h"
 
 
-UE::TEnumArray<ULONG, EAccessibleWidgetType> FWindowsUIAManager::WidgetTypeToWindowsTypeMap;
+UE::TEnumArray<long, EAccessibleWidgetType> FWindowsUIAManager::WidgetTypeToWindowsTypeMap;
 UE::TEnumArray<FText, EAccessibleWidgetType> FWindowsUIAManager::WidgetTypeToTextMap;
 
 #define LOCTEXT_NAMESPACE "SlateAccessibility"
@@ -58,7 +58,7 @@ FWindowsUIAManager::FWindowsUIAManager(const FWindowsApplication& InApplication)
 	// without the lookup having to fail.
 	if (WidgetTypeToTextMap[EAccessibleWidgetType::Unknown].IsEmpty())
 	{
-		for (ULONG& ControlType : WidgetTypeToWindowsTypeMap)
+		for (long& ControlType : WidgetTypeToWindowsTypeMap)
 		{
 			ControlType = UIA_CustomControlTypeId;
 		}
