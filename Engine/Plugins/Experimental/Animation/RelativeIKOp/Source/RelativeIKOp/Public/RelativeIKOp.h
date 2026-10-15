@@ -234,6 +234,7 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	bool bEnableIntersectPushOut = true;
 	
 	// Enable Prop Body Collision
+	// NOTE: If animation is annotated this will only collide if prop has a Physics Asset
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection")
 	bool bEnablePropCollision = false;
 

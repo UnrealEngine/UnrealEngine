@@ -1606,7 +1606,9 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 					// TODO: Decide whether to remove scaling here (or when making prop src/tgt tfms)
 					const FTransform AttachTransform = FTransform(TargetTfm.GetRotation(), TargetTfm.GetTranslation()) * CollisionProxyTfm;
 					
-					if (Settings.bEnablePropCollision)
+					const bool bBakedWithoutPA = bUseBakedData && !PinBoneData[PinPropIdx].bPhysAssetVolume;
+					const bool bEnablePropBodyPush = Settings.bEnablePropCollision && !bBakedWithoutPA;
+					if (bEnablePropBodyPush)
 					{
 						for (const FRelativeBodyVolumeShape& PinVol : PinShapes)
 						{
@@ -2032,6 +2034,7 @@ void FIKRetargetRelativeIKOp::UpdateAttachPinData(const USkeletalMeshComponent& 
 		PinBoneData[PinIdx].RotationMode = Settings.PinPropBones[SettingsIdx].RotationMode;
 		PinBoneData[PinIdx].ScaleMode = Settings.PinPropBones[SettingsIdx].ScaleMode;
 		PinBoneData[PinIdx].AttachScale = Settings.PinPropBones[SettingsIdx].AttachScale;
+		PinBoneData[PinIdx].bPhysAssetVolume = false;
 		
 		// TODO: Also a hack to assume scales are same, but probably fine for our cases
 		const FTransform SourceTfm = SourceMeshComponent.GetBoneTransform(PinBoneData[PinIdx].SourceBoneIndex, FTransform::Identity);
@@ -2090,6 +2093,7 @@ void FIKRetargetRelativeIKOp::UpdateAttachPinData(const USkeletalMeshComponent& 
 				}
 			}
 			
+			PinBoneData[PinIdx].bPhysAssetVolume = bFoundShape;
 			if (!bUsePhysVolumes || !bFoundShape)
 			{
 				const FBoxSphereBounds Bounds = (bUseStaticBounds && SkelMeshAsset) ? SkelMeshAsset->GetBounds() : Component->GetLocalBounds();
@@ -2158,6 +2162,7 @@ void FIKRetargetRelativeIKOp::UpdateAttachPinData(const USkeletalMeshComponent& 
 				}
 			}
 			
+			PinBoneData[PinIdx].bPhysAssetVolume = bFoundShape;
 			if (!bUsePhysVolumes || !bFoundShape)
 			{
 				const UStaticMesh* Mesh = StaticMesh->GetStaticMesh();
