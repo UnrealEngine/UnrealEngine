@@ -253,7 +253,8 @@
 		<Property Name="ToolboxMacDirectDataDir" Value="$(ToolboxMacPackageDir)/DataDirect"/>
 		<Property Name="ToolboxMacConsoleLog" Value="$(ToolboxMacPackageDir)/Console.txt"/>
 
-		<Node Name="Build UnrealToolbox Mac" Produces="#UnrealToolboxMacFiles">
+		<Node Name="Build UnrealToolbox Mac" Produces="#UnrealToolboxMacFiles;#UnrealToolboxMacSigningInputs">
+			<Spawn Exe="/bin/bash" Arguments="&quot;$(ToolboxDir)/Build/Mac/TestPackageToolbox.sh&quot;"/>
 			<DotNet DotNetPath="$(DotNetPath)" BaseDir="$(ToolboxDir)" Arguments="restore ../UnrealToolbox.Tests/UnrealToolbox.Tests.csproj"/>
 			<DotNet DotNetPath="$(DotNetPath)" BaseDir="$(ToolboxDir)" Arguments="build ../UnrealToolbox.Tests/UnrealToolbox.Tests.csproj -c Development --no-restore"/>
 			<DotNet DotNetPath="$(DotNetPath)" BaseDir="$(ToolboxDir)" Arguments="test ../UnrealToolbox.Tests/UnrealToolbox.Tests.csproj -c Development --no-build --no-restore --filter FullyQualifiedName~MacPlatformCompatibilityTests"/>
@@ -262,11 +263,13 @@
 			<DotNet DotNetPath="$(DotNetPath)" BaseDir="$(ToolboxDir)" Arguments="restore UnrealToolbox.csproj -r osx-arm64"/>
 			<Delete Files="$(ToolboxMacPublishDir)/..."/>
 			<DotNet DotNetPath="$(DotNetPath)" BaseDir="$(ToolboxDir)" Arguments="publish UnrealToolbox.csproj -c Development -r osx-arm64 --self-contained --no-restore -o &quot;$(ToolboxMacPublishDir)&quot;"/>
+			<!-- ARM64 uses the managed Perforce client. Retain its assembly and exclude legacy native payloads. -->
+			<Delete Files="$(ToolboxMacPublishDir)/EpicGames.Perforce.Native.*;$(ToolboxMacPublishDir)/MSVCP140.dll;$(ToolboxMacPublishDir)/VCRUNTIME140.dll;$(ToolboxMacPublishDir)/VCRUNTIME140_1.dll"/>
 			<WriteTextFile File="$(ToolboxMacPublishDir)/Version.json" Text="{ &quot;version&quot;: &quot;$(InformationalVersion)&quot; }"/>
 			<Copy From="$(ToolboxDir)/Deploy.Mac.json" To="$(ToolboxMacPublishDir)/Deploy.json" Overwrite="true" ErrorIfNotFound="true"/>
 			<Spawn Exe="/usr/bin/cmp" Arguments="&quot;$(ToolboxDir)/Deploy.Mac.json&quot; &quot;$(ToolboxMacPublishDir)/Deploy.json&quot;"/>
 			<Spawn Exe="/bin/sh" WorkingDir="$(ToolboxMacPublishDir)" Arguments="-c &quot;for native_file in UnrealToolbox createdump *.dylib; do /usr/bin/file &quot;$native_file&quot; | /usr/bin/tee /dev/stderr | /usr/bin/grep -q arm64 || exit 1; done&quot;"/>
-			<Spawn Exe="/bin/sh" WorkingDir="$(ToolboxMacPublishDir)" Arguments="-c &quot;if /usr/bin/find . -type f \( -iname '*perforce*' -o -name 'p4' -o -name 'p4.*' -o -name '*.exe' \) -print -quit | /usr/bin/grep -q .; then exit 1; fi&quot;"/>
+			<Spawn Exe="/bin/sh" WorkingDir="$(ToolboxMacPublishDir)" Arguments="-c &quot;if /usr/bin/find . -type f \( -iname '*perforce*native*' -o -name 'p4' -o -name 'p4.*' -o -name '*.exe' \) -print -quit | /usr/bin/grep -q .; then exit 1; fi&quot;"/>
 
 			<Delete Directories="$(ToolboxMacPackageDir)"/>
 			<Spawn Exe="/bin/mkdir" Arguments="-p &quot;$(ToolboxMacPackageDir)&quot;"/>
@@ -276,6 +279,7 @@
 			<Delete Directories="$(ToolboxMacDirectDataDir)"/>
 			<Delete Files="$(ToolboxMacConsoleLog)"/>
 			<Spawn Exe="/bin/sh" Arguments="-c &quot;set -e; if /usr/bin/pgrep -x UnrealToolbox &gt;/dev/null; then echo \&quot;UnrealToolbox is already running\&quot; &gt;&amp;2; exit 1; fi; /usr/bin/open -n \&quot;$(ToolboxMacStageDir)/Unreal Toolbox.app\&quot; --args -NoUpdate -Quiet -DataDir=$(ToolboxMacDataDir); for second in 1 2 3 4 5 6 7 8 9 10; do /bin/sleep 1; if ! /usr/bin/pgrep -x UnrealToolbox &gt;/dev/null; then echo \&quot;UnrealToolbox exited after $second seconds during launch smoke test\&quot; &gt;&amp;2; if /bin/test -f \&quot;$(ToolboxMacDataDir)/Log.txt\&quot;; then /bin/cat \&quot;$(ToolboxMacDataDir)/Log.txt\&quot;; else echo \&quot;No application log was written\&quot; &gt;&amp;2; fi; /bin/ps -ax -o pid=,comm=,args= | /usr/bin/grep -i \&quot;[T]oolbox\&quot; || true; echo \&quot;Running direct executable diagnostic\&quot; &gt;&amp;2; \&quot;$(ToolboxMacStageDir)/Unreal Toolbox.app/Contents/MacOS/UnrealToolbox\&quot; -NoUpdate -Quiet -DataDir=$(ToolboxMacDirectDataDir) &gt;\&quot;$(ToolboxMacConsoleLog)\&quot; 2&gt;&amp;1 &amp; direct_pid=$!; /bin/sleep 2; if /bin/kill -0 $direct_pid &gt;/dev/null 2&gt;&amp;1; then echo \&quot;Direct executable remained running for 2 seconds\&quot; &gt;&amp;2; /bin/kill -TERM $direct_pid || true; wait $direct_pid || true; else direct_exit=0; wait $direct_pid || direct_exit=$?; echo \&quot;Direct executable exited with code $direct_exit\&quot; &gt;&amp;2; fi; if /bin/test -f \&quot;$(ToolboxMacConsoleLog)\&quot;; then /bin/cat \&quot;$(ToolboxMacConsoleLog)\&quot;; else echo \&quot;No direct executable console log was written\&quot; &gt;&amp;2; fi; exit 1; fi; done; echo \&quot;UnrealToolbox remained running for 10 seconds after LaunchServices bundle launch.\&quot; | /usr/bin/tee \&quot;$(ToolboxMacPackageDir)/Launch.txt\&quot;; /usr/bin/pkill -TERM -x UnrealToolbox || true; for attempt in 1 2 3 4 5 6 7 8 9 10; do if ! /usr/bin/pgrep -x UnrealToolbox &gt;/dev/null; then exit 0; fi; /bin/sleep 1; done; /usr/bin/pkill -KILL -x UnrealToolbox || true; exit 1&quot;"/>
+			<Tag Files="$(ToolboxMacPublishDir)/...;$(ToolboxMacStageDir)/..." With="#UnrealToolboxMacSigningInputs"/>
 			<Tag Files="$(ToolboxMacDmg);$(ToolboxMacManifest);$(ToolboxMacPackageDir)/Launch.txt" With="#UnrealToolboxMacFiles"/>
 		</Node>
 	</Agent>

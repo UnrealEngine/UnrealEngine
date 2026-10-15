@@ -20,7 +20,8 @@ Usage:
     --version <major.minor.patch> \
     --changelist <number> \
     --profile <absolute path> \
-    --identity <Developer ID identity|->
+    --identity <Developer ID identity|-> \
+    [--expected-team-id <Apple Team ID>]
 
 Use --identity - for unsigned assemble and validate actions.
 EOF
@@ -101,6 +102,7 @@ version=""
 changelist=""
 profile=""
 identity=""
+expected_team_id=""
 
 while [[ $# -gt 0 ]]
 do
@@ -145,6 +147,11 @@ do
 			identity="$2"
 			shift 2
 			;;
+		--expected-team-id)
+			[[ $# -ge 2 ]] || fail "--expected-team-id requires a value"
+			expected_team_id="$2"
+			shift 2
+			;;
 		--help)
 			usage
 			exit 0
@@ -171,6 +178,11 @@ require_absolute_path "--profile" "$profile"
 [[ "$(basename "$output_dmg")" == *.dmg ]] || fail "output filename must end in .dmg"
 [[ "$(basename "$output_dmg")" != *[[:space:]]* ]] || fail "output filename must not contain whitespace"
 [[ ! -d "$output_dmg" ]] || fail "output DMG path must not be a directory"
+if [[ "$identity" != "-" ]]
+then
+	[[ "$identity" == "Developer ID Application: "* ]] || fail "identity must be a Developer ID Application identity"
+	[[ "$expected_team_id" =~ ^[A-Z0-9]{10}$ ]] || fail "--expected-team-id must be a ten-character Apple Team ID"
+fi
 
 require_directory "publish directory" "$publish_dir"
 require_file "deployment profile" "$profile"
@@ -309,6 +321,34 @@ sign()
 		"$output_dmg"
 }
 
+verify_signature()
+{
+	local file="$1"
+	local identifier="${2:-}"
+	local details
+
+	/usr/bin/codesign --verify --strict --verbose=4 "$file"
+	details="$(/usr/bin/codesign --display --verbose=4 "$file" 2>&1)"
+	/usr/bin/grep -Fxq "Authority=$identity" <<< "$details" || fail "unexpected Developer ID authority: $file"
+	/usr/bin/grep -Fxq "TeamIdentifier=$expected_team_id" <<< "$details" || fail "unexpected Apple Team ID: $file"
+	/usr/bin/grep -Eq '^Timestamp=.+$' <<< "$details" || fail "secure timestamp is missing: $file"
+	if [[ -n "$identifier" ]]
+	then
+		/usr/bin/grep -Fxq "Identifier=$identifier" <<< "$details" || fail "unexpected signing identifier: $file"
+	fi
+	if [[ "$file" != "$output_dmg" ]]
+	then
+		/usr/bin/grep -Eq '^CodeDirectory .*flags=.*[(,]runtime[),]' <<< "$details" || fail "hardened runtime is missing: $file"
+	fi
+	if [[ "$identifier" == "com.epicgames.UnrealToolbox" ]]
+	then
+		local effective_entitlements="$staging_dir/.effective-entitlements.plist"
+		/usr/bin/codesign --display --entitlements :- "$file" > "$effective_entitlements" 2>/dev/null
+		[[ "$(/usr/bin/plutil -convert json -o - "$effective_entitlements")" == '{"com.apple.security.cs.allow-jit":true}' ]] || fail "unexpected application entitlements: $file"
+		rm -f -- "$effective_entitlements"
+	fi
+}
+
 mounted=0
 mount_dir="$staging_dir/.validate-mount"
 
@@ -395,9 +435,9 @@ validate()
 	/usr/bin/cmp "$profile" "$macos_dir/Deploy.json"
 	/usr/bin/cmp "$build_version_source" "$resources_dir/Build.version"
 
-	if /usr/bin/find "$app_path" -type f \( -iname '*perforce*' -o -name 'p4' -o -name 'p4.*' -o -name '*.exe' \) -print -quit | /usr/bin/grep -q .
+	if /usr/bin/find "$app_path" -type f \( -iname '*perforce*native*' -o -name 'p4' -o -name 'p4.*' -o -name '*.exe' \) -print -quit | /usr/bin/grep -q .
 	then
-		fail "application bundle contains a forbidden Windows or Perforce file"
+		fail "application bundle contains a forbidden Windows executable or Perforce native file"
 	fi
 
 	while IFS= read -r -d '' file
@@ -407,6 +447,10 @@ validate()
 		then
 			found_native=1
 			[[ "$file_output" == *"arm64"* ]] || fail "native file does not contain arm64: $file"
+			if [[ "$identity" != "-" ]]
+			then
+				verify_signature "$file"
+			fi
 		fi
 	done < <(/usr/bin/find "$app_path" -type f -print0)
 
@@ -414,8 +458,10 @@ validate()
 
 	if [[ "$identity" != "-" ]]
 	then
-		/usr/bin/codesign --verify --deep --strict --verbose=4 "$app_path"
-		/usr/bin/codesign --verify --verbose=4 "$output_dmg"
+		verify_signature "$app_path" com.epicgames.UnrealToolbox
+		verify_signature "$output_dmg" com.epicgames.UnrealToolbox.dmg
+		/usr/bin/xcrun stapler validate "$output_dmg"
+		/usr/sbin/spctl --assess --type open --verbose=4 --context context:primary-signature "$output_dmg"
 	fi
 
 	write_manifest "$app_path" "$manifest_path"
