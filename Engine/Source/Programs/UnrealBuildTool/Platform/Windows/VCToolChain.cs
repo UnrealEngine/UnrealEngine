@@ -1504,7 +1504,7 @@ namespace UnrealBuildTool
 					ClangCppStandard = "c++20";
 					break;
 				case CppStandardVersion.Cpp23:
-					Arguments.Add("/std:c++23preview");
+					Arguments.Add(Target.WindowsPlatform.Compiler.IsMSVC() && EnvVars.CompilerVersion >= new VersionNumber(14, 52) ? "/std:c++23" : "/std:c++23preview");
 					ClangCppStandard = "c++23";
 					break;
 				case CppStandardVersion.Cpp26:
