@@ -14,6 +14,7 @@ public class AudioEditor : ModuleRules
 				"AudioExtensions",
 				"AudioLinkEngine",
 				"BlueprintGraph",
+				"ContentBrowserData",
 				"DeveloperSettings",
 				"EditorSubsystem",
 				"GameProjectGeneration",

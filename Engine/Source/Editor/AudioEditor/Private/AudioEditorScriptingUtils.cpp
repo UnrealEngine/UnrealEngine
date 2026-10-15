@@ -1,0 +1,154 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "AudioEditorScriptingUtils.h"
+
+#include "AssetRegistry/AssetData.h"
+#include "AssetToolsModule.h"
+#include "ContentBrowserDataSubsystem.h"
+#include "IContentBrowserDataModule.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Misc/PackageName.h"
+#include "UObject/Package.h"
+
+namespace UE::Audio::EditorScripting
+{
+	namespace Private
+	{
+		UContentBrowserDataSubsystem* GetContentBrowserData()
+		{
+			const IContentBrowserDataModule* ContentBrowserDataModule = IContentBrowserDataModule::GetPtr();
+			return ContentBrowserDataModule ? ContentBrowserDataModule->GetSubsystem() : nullptr;
+		}
+
+		bool IsTransient(const UObject* Object)
+		{
+			return !Object || Object->GetOutermost() == GetTransientPackage() || Object->HasAnyFlags(RF_Transient);
+		}
+
+		IAssetTools& GetAssetTools()
+		{
+			return FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+		}
+
+		const UObject* GetAssetForPermissions(const UObject* Object)
+		{
+			const UObject* Asset = Object;
+			while (Asset && !Asset->IsAsset() && Asset->GetOuter() && !Asset->GetOuter()->IsA<UPackage>())
+			{
+				Asset = Asset->GetOuter();
+			}
+			return Asset;
+		}
+	}
+
+	void RaiseError(const TCHAR* FunctionName, const FString& Reason)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: %s"), FunctionName, *Reason));
+	}
+
+	FString ToDisplayPath(const FString& Path)
+	{
+		if (UContentBrowserDataSubsystem* ContentBrowserData = Private::GetContentBrowserData())
+		{
+			TStringBuilder<256> VirtualPath;
+			ContentBrowserData->ConvertInternalPathToVirtual(Path, VirtualPath);
+			if (VirtualPath.Len() > 0)
+			{
+				return FString(VirtualPath.ToView());
+			}
+		}
+		return Path;
+	}
+
+	FString ToDisplayPath(const UObject* Object)
+	{
+		return Object ? ToDisplayPath(Object->GetPathName()) : FString(TEXT("None"));
+	}
+
+	FString ToInternalPath(const FString& Path)
+	{
+		if (UContentBrowserDataSubsystem* ContentBrowserData = Private::GetContentBrowserData())
+		{
+			FString InternalPath;
+			if (ContentBrowserData->TryConvertVirtualPath(Path, InternalPath) == EContentBrowserPathType::Internal)
+			{
+				return InternalPath;
+			}
+		}
+		return Path;
+	}
+
+	bool CheckCanReadAsset(const TCHAR* FunctionName, const UObject* Asset)
+	{
+		const UObject* PermissionAsset = Private::GetAssetForPermissions(Asset);
+		if (Private::IsTransient(PermissionAsset) || Private::GetAssetTools().IsAssetVisible(FAssetData(PermissionAsset)))
+		{
+			return true;
+		}
+
+		RaiseError(FunctionName, FString::Printf(TEXT("'%s' is not accessible"), *ToDisplayPath(PermissionAsset)));
+		return false;
+	}
+
+	bool CheckCanWriteAsset(const TCHAR* FunctionName, const UObject* Asset)
+	{
+		const UObject* PermissionAsset = Private::GetAssetForPermissions(Asset);
+		if (Private::IsTransient(PermissionAsset))
+		{
+			return true;
+		}
+
+		if (!CheckCanReadAsset(FunctionName, PermissionAsset))
+		{
+			return false;
+		}
+
+		if (Private::GetAssetTools().IsAssetReadOnly(FAssetData(PermissionAsset)))
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("'%s' is read-only"), *ToDisplayPath(PermissionAsset)));
+			return false;
+		}
+		return true;
+	}
+
+	bool CheckCanWriteFolder(const TCHAR* FunctionName, const FString& PackagePath)
+	{
+		if (Private::GetAssetTools().AllPassWritableFolderFilter({ PackagePath }))
+		{
+			return true;
+		}
+
+		RaiseError(FunctionName, FString::Printf(TEXT("cannot create assets in '%s'"), *ToDisplayPath(PackagePath)));
+		return false;
+	}
+
+	bool CheckCanCreateAsset(const TCHAR* FunctionName, const FString& PackagePath, const FString& AssetName, FString& OutInternalPackagePath)
+	{
+		if (AssetName.IsEmpty())
+		{
+			RaiseError(FunctionName, TEXT("AssetName must not be empty"));
+			return false;
+		}
+
+		OutInternalPackagePath = ToInternalPath(PackagePath);
+		const FString PackageName = OutInternalPackagePath / AssetName;
+		FText Reason;
+		if (!FPackageName::IsValidLongPackageName(PackageName, false, &Reason))
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("'%s' is not a valid asset path: %s"), *(PackagePath / AssetName), *Reason.ToString()));
+			return false;
+		}
+
+		if (!CheckCanWriteFolder(FunctionName, OutInternalPackagePath))
+		{
+			return false;
+		}
+
+		if (FPackageName::DoesPackageExist(PackageName) || FindPackage(nullptr, *PackageName))
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("an asset already exists at '%s'"), *ToDisplayPath(PackageName)));
+			return false;
+		}
+		return true;
+	}
+}
