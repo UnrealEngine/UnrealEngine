@@ -8,14 +8,219 @@
 #include "GenericPlatform/GenericPlatformInputPump.h"
 #include "GenericPlatform/GenericWindow.h"
 #include "GenericPlatform/ICursor.h"
+#include "HAL/CriticalSection.h"
 #include "HAL/PlatformTime.h"
+#include "HAL/PlatformTLS.h"
+#include "HAL/ThreadManager.h"
+#include "IInputDevice.h"
 #include "InputReplayLog.h"
 #include "InputReplayRecordingMessageHandler.h"
 #include "InputReplaySerialization.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/FileHelper.h"
+#include "Misc/ScopeLock.h"
 #include "Templates/UnrealTemplate.h"
 #include "Widgets/SWindow.h"
+
+#include <atomic>
+
+/**
+ * Plays recorded gamepad events the way a gamepad delivers them: an event becomes current at its recorded time, but
+ * only enters the pipeline when a device poll samples it, on whichever thread polls first. Analog values are held and
+ * re-sent on every poll, as hardware reports them, so an idle real gamepad that also reports its sticks on every poll
+ * cannot override the recording: this device registers after the hardware devices and so reports last in each pass.
+ *
+ * Every call is serialized under Lock. Polls of input-thread-safe devices are already serialized with each other by the
+ * input pump, but Start and Stop arrive from the game thread at any time.
+ */
+class FInputReplayPollDevice final : public IInputDevice
+{
+public:
+	/** Key name, platform user id, input device id. */
+	using FHeldKey = TTuple<FName, int32, int32>;
+
+	explicit FInputReplayPollDevice(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler)
+		: MessageHandler(InMessageHandler)
+	{
+	}
+
+	/** Starts sampling InEvents (already remapped, sorted by time) against a clock that started at InStartCycles. */
+	void Start(TArray<FInputReplayEvent>&& InEvents, uint64 InStartCycles, double InTimeScale)
+	{
+		FScopeLock ScopeLock(&Lock);
+		Events = MoveTemp(InEvents);
+		NextEventIndex = 0;
+		StartCycles = InStartCycles;
+		TimeScale = InTimeScale;
+		bActive = true;
+		bFinished.store(Events.IsEmpty(), std::memory_order_relaxed);
+	}
+
+	/** Stops sampling. The next poll releases whatever the recording left held. */
+	void Stop()
+	{
+		FScopeLock ScopeLock(&Lock);
+		if (bActive)
+		{
+			bActive = false;
+			bReleasePending = true;
+		}
+		FreeEvents();
+		bFinished.store(true, std::memory_order_relaxed);
+	}
+
+	/** True once every event has been sampled, or after Stop. */
+	bool IsFinished() const
+	{
+		return bFinished.load(std::memory_order_relaxed);
+	}
+
+	//~ Begin IInputDevice interface
+	virtual void Tick(float DeltaTime) override
+	{
+	}
+
+	virtual void SendControllerEvents() override
+	{
+		FScopeLock ScopeLock(&Lock);
+		FInputReplayInjectionScope InjectionScope;
+
+		if (bReleasePending)
+		{
+			ReleaseHeld();
+		}
+		if (!bActive)
+		{
+			return;
+		}
+
+		const uint64 NowCycles = FPlatformTime::Cycles64();
+		const double Elapsed = FPlatformTime::ToSeconds64(NowCycles - StartCycles) * TimeScale;
+		while (NextEventIndex < Events.Num() && Events[NextEventIndex].TimeSeconds <= Elapsed)
+		{
+			const FInputReplayEvent& Event = Events[NextEventIndex];
+			++NextEventIndex;
+
+			if (const FInputEventControllerAnalog* Analog = Event.Payload.TryGet<FInputEventControllerAnalog>())
+			{
+				HeldAnalog.Add(MakeTuple(Analog->KeyName, Analog->PlatformUser.GetInternalId(), Analog->InputDevice.GetId()), Analog->AnalogValue);
+			}
+			else if (const FInputEventControllerButton* Button = Event.Payload.TryGet<FInputEventControllerButton>())
+			{
+				const FHeldKey HeldKey = MakeTuple(Button->KeyName, Button->PlatformUser.GetInternalId(), Button->InputDevice.GetId());
+				if (Button->bPressed)
+				{
+					HeldButtons.Add(HeldKey);
+					MessageHandler->OnControllerButtonPressed(Button->KeyName, Button->PlatformUser, Button->InputDevice, Button->bRepeat);
+					if (!Button->bRepeat)
+					{
+						// How long the press sat in the device before this poll sampled it: the device's share of the
+						// input latency, ahead of the pipeline's own.
+						const double LatenessMs = (Elapsed - Event.TimeSeconds) / TimeScale * 1000.0;
+						UE_LOGF(LogInputReplay, Log, "Device poll sampled %ls press %.3f ms after its recorded time (cycles %llu, %ls).",
+							*Button->KeyName.ToString(), LatenessMs, NowCycles, *GetPollingThreadName());
+					}
+				}
+				else
+				{
+					HeldButtons.Remove(HeldKey);
+					MessageHandler->OnControllerButtonReleased(Button->KeyName, Button->PlatformUser, Button->InputDevice, Button->bRepeat);
+				}
+			}
+			else if (const FInputEventMotion* Motion = Event.Payload.TryGet<FInputEventMotion>())
+			{
+				MessageHandler->OnMotionDetected(Motion->Tilt, Motion->RotationRate, Motion->Gravity, Motion->Acceleration, Motion->PlatformUser, Motion->InputDevice);
+			}
+		}
+
+		for (const TPair<FHeldKey, float>& Analog : HeldAnalog)
+		{
+			MessageHandler->OnControllerAnalog(Analog.Key.Get<0>(), FPlatformUserId::CreateFromInternalId(Analog.Key.Get<1>()), FInputDeviceId::CreateFromInternalId(Analog.Key.Get<2>()), Analog.Value);
+		}
+
+		if (NextEventIndex >= Events.Num())
+		{
+			bActive = false;
+			ReleaseHeld();
+			FreeEvents();
+			bFinished.store(true, std::memory_order_relaxed);
+		}
+	}
+
+	virtual EInputDeviceThreadAffinity GetThreadAffinity() const override
+	{
+		return EInputDeviceThreadAffinity::InputThreadSafe;
+	}
+
+	virtual void SetMessageHandler(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler) override
+	{
+		FScopeLock ScopeLock(&Lock);
+		MessageHandler = InMessageHandler;
+	}
+
+	virtual bool Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override
+	{
+		return false;
+	}
+
+	virtual void SetChannelValue(int32 ControllerId, FForceFeedbackChannelType ChannelType, float Value) override
+	{
+	}
+
+	virtual void SetChannelValues(int32 ControllerId, const FForceFeedbackValues& Values) override
+	{
+	}
+
+	virtual bool SupportsForceFeedback(int32 ControllerId) override
+	{
+		return false;
+	}
+	//~ End IInputDevice interface
+
+private:
+	static FString GetPollingThreadName()
+	{
+		return IsInGameThread() ? FString(TEXT("GameThread")) : FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
+	}
+
+	/**
+	 * Frees the copied events once sampling ends. The application keeps this device for the rest of the process,
+	 * so an inactive device must not hold on to a recording. Each loop pass hands in a fresh copy via Start. Called under Lock.
+	 */
+	void FreeEvents()
+	{
+		Events.Empty();
+		NextEventIndex = 0;
+	}
+
+	/** Releases held buttons and zeroes held axes, so the recording cannot leave input stuck. Called under Lock. */
+	void ReleaseHeld()
+	{
+		bReleasePending = false;
+		for (const FHeldKey& Button : HeldButtons)
+		{
+			MessageHandler->OnControllerButtonReleased(Button.Get<0>(), FPlatformUserId::CreateFromInternalId(Button.Get<1>()), FInputDeviceId::CreateFromInternalId(Button.Get<2>()), /*IsRepeat*/ false);
+		}
+		HeldButtons.Reset();
+		for (const TPair<FHeldKey, float>& Analog : HeldAnalog)
+		{
+			MessageHandler->OnControllerAnalog(Analog.Key.Get<0>(), FPlatformUserId::CreateFromInternalId(Analog.Key.Get<1>()), FInputDeviceId::CreateFromInternalId(Analog.Key.Get<2>()), 0.0f);
+		}
+		HeldAnalog.Reset();
+	}
+
+	FCriticalSection Lock;
+	TSharedRef<FGenericApplicationMessageHandler> MessageHandler;
+	TArray<FInputReplayEvent> Events;
+	int32 NextEventIndex = 0;
+	uint64 StartCycles = 0;
+	double TimeScale = 1.0;
+	bool bActive = false;
+	bool bReleasePending = false;
+	TMap<FHeldKey, float> HeldAnalog;
+	TSet<FHeldKey> HeldButtons;
+	std::atomic<bool> bFinished { true };
+};
 
 FInputReplayPlayer::~FInputReplayPlayer()
 {
@@ -141,10 +346,67 @@ bool FInputReplayPlayer::StartLoaded(FString& OutError)
 	NextEventIndex = 0;
 	DispatchedCount = 0;
 	StartCycles = FPlatformTime::Cycles64();
+
+	if (Options.bInjectAtDevicePoll && !StartDevicePlayback(OutError))
+	{
+		return false;
+	}
+
 	bPlaying = true;
 
-	UE_LOGF(LogInputReplay, Log, "Playing back %d input events from '%ls' (%.2fs span, x%.2f)%ls.",
-		Events.Num(), *FilePath, Events.Last().TimeSeconds, Options.TimeScale, Options.bLoop ? TEXT(", looping") : TEXT(""));
+	UE_LOGF(LogInputReplay, Log, "Playing back %d input events from '%ls' (%.2fs span, x%.2f)%ls%ls.",
+		Events.Num(), *FilePath, Events.Last().TimeSeconds, Options.TimeScale, Options.bLoop ? TEXT(", looping") : TEXT(""),
+		Options.bInjectAtDevicePoll ? TEXT(", gamepad input sampled by device polls") : TEXT(""));
+	return true;
+}
+
+bool FInputReplayPlayer::IsDevicePollEvent(const FInputReplayEvent& Event) const
+{
+	return Options.bInjectAtDevicePoll
+		&& Event.Channel == EInputEventChannel::Game
+		&& (Event.Payload.IsType<FInputEventControllerAnalog>() || Event.Payload.IsType<FInputEventControllerButton>() || Event.Payload.IsType<FInputEventMotion>());
+}
+
+bool FInputReplayPlayer::StartDevicePlayback(FString& OutError)
+{
+	TSharedPtr<GenericApplication> App = FGenericPlatformInputPump::Get().GetApplication();
+	if (!App.IsValid())
+	{
+		OutError = TEXT("No platform application registered (headless process?).");
+		return false;
+	}
+
+	if (!PollDevice.IsValid() || PollDeviceApplication.Pin() != App)
+	{
+		PollDevice = MakeShared<FInputReplayPollDevice>(App->GetMessageHandler());
+		PollDeviceApplication = App;
+		App->AddExternalInputDevice(PollDevice);
+	}
+
+	TArray<FInputReplayEvent> DeviceEvents;
+	for (const FInputReplayEvent& Event : Events)
+	{
+		if (!IsDevicePollEvent(Event))
+		{
+			continue;
+		}
+
+		FInputReplayEvent& DeviceEvent = DeviceEvents.Add_GetRef(Event);
+		if (FInputEventControllerAnalog* Analog = DeviceEvent.Payload.TryGet<FInputEventControllerAnalog>())
+		{
+			ResolveUserAndDevice(Analog->PlatformUser, Analog->InputDevice);
+		}
+		else if (FInputEventControllerButton* Button = DeviceEvent.Payload.TryGet<FInputEventControllerButton>())
+		{
+			ResolveUserAndDevice(Button->PlatformUser, Button->InputDevice);
+		}
+		else if (FInputEventMotion* Motion = DeviceEvent.Payload.TryGet<FInputEventMotion>())
+		{
+			ResolveUserAndDevice(Motion->PlatformUser, Motion->InputDevice);
+		}
+	}
+
+	PollDevice->Start(MoveTemp(DeviceEvents), StartCycles, Options.TimeScale);
 	return true;
 }
 
@@ -173,6 +435,10 @@ void FInputReplayPlayer::Stop()
 	}
 
 	ReleaseHeldInputs();
+	if (PollDevice.IsValid())
+	{
+		PollDevice->Stop();
+	}
 	bPlaying = false;
 
 	UE_LOGF(LogInputReplay, Log, "Stopped playback of '%ls' (%d/%d events dispatched).", *FilePath, DispatchedCount, Events.Num());
@@ -216,8 +482,9 @@ void FInputReplayPlayer::Tick()
 			++DispatchedCount;
 
 			// Counted so progress still reaches the event count, but not reported
-			// as played: DispatchEvent does not replay these.
-			if (EventCopy.Payload.IsType<FInputEventDeviceMappingChange>() || EventCopy.Payload.IsType<FInputEventFlush>())
+			// as played: DispatchEvent does not replay these, and PollDevice plays
+			// its own off the game thread.
+			if (EventCopy.Payload.IsType<FInputEventDeviceMappingChange>() || EventCopy.Payload.IsType<FInputEventFlush>() || IsDevicePollEvent(EventCopy))
 			{
 				continue;
 			}
@@ -236,7 +503,8 @@ void FInputReplayPlayer::Tick()
 		// Input.Replay.Stop). The guard makes that Stop() defer via bStopRequested
 		// instead of running the full stop path under us and then rewinding
 		// NextEventIndex/StartCycles on an already-stopped player.
-		if (!bStopRequested && NextEventIndex >= Events.Num())
+		const bool bDevicePlaybackFinished = !Options.bInjectAtDevicePoll || !PollDevice.IsValid() || PollDevice->IsFinished();
+		if (!bStopRequested && NextEventIndex >= Events.Num() && bDevicePlaybackFinished)
 		{
 			if (Options.bLoop)
 			{
@@ -245,6 +513,14 @@ void FInputReplayPlayer::Tick()
 				ReleaseHeldInputs();
 				NextEventIndex = 0;
 				StartCycles = FPlatformTime::Cycles64();
+
+				// Looping on without the device would replay only the keyboard, mouse and touch half of the recording.
+				FString Error;
+				if (Options.bInjectAtDevicePoll && !StartDevicePlayback(Error))
+				{
+					UE_LOGF(LogInputReplay, Warning, "Stopped looping playback of '%ls': could not restart device-polled gamepad playback (%ls).", *FilePath, *Error);
+					bPlaying = false;
+				}
 			}
 			else
 			{

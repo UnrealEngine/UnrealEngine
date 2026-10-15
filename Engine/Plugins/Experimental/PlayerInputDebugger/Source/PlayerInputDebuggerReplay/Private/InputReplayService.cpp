@@ -5,6 +5,9 @@
 #include "Containers/StringConv.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "GenericPlatform/GenericPlatformInputPump.h"
 #include "HAL/FileManager.h"
@@ -66,6 +69,14 @@ namespace UE::InputReplay::Private
 		TEXT("Only supported while the dedicated input thread is off (input.UseInputThread 0); ignored with a warning otherwise."),
 		ECVF_Default);
 
+	static TAutoConsoleVariable<bool> CVarInjectAtDevicePoll(
+		TEXT("Input.Replay.InjectAtDevicePoll"),
+		false,
+		TEXT("When true, Input.Replay.Play feeds recorded gamepad input through a virtual input device instead of dispatching it at the start of the frame.\n")
+		TEXT("Each event then enters the pipeline when the next device poll samples it (the input thread, the game thread top-up, or any other poll), as it would from a real gamepad,\n")
+		TEXT("and every sampled press logs how long it waited for the poll. Analog values are held and re-sent on every poll like hardware does, so an idle real gamepad cannot override them."),
+		ECVF_Default);
+
 	static TAutoConsoleVariable<float> CVarStartDelay(
 		TEXT("Input.Replay.StartDelay"),
 		0.0f,
@@ -105,6 +116,10 @@ namespace UE::InputReplay::Private
 			{
 				continue;
 			}
+			if (FParse::Value(*Arg, TEXT("WaitForPawn="), InOutOptions.WaitForPawnClass))
+			{
+				continue;
+			}
 			FileName = Arg;
 		}
 		return FileName;
@@ -116,15 +131,17 @@ namespace UE::InputReplay::Private
 		Options.TimeScale = CVarTimeScale.GetValueOnGameThread();
 		Options.bLoop = CVarLoop.GetValueOnGameThread();
 		Options.bRemapToPrimaryUser = CVarRemapToPrimaryUser.GetValueOnGameThread();
+		Options.bInjectAtDevicePoll = CVarInjectAtDevicePoll.GetValueOnGameThread();
 		return Options;
 	}
 
 	static FAutoConsoleCommand CmdRecordStart(
 		TEXT("Input.Replay.Record.Start"),
 		TEXT("Start recording all platform input events.\n")
-		TEXT("Usage: Input.Replay.Record.Start [file] [Delay=seconds] [Duration=seconds]\n")
+		TEXT("Usage: Input.Replay.Record.Start [file] [Delay=seconds] [Duration=seconds] [WaitForPawn=ClassNameText]\n")
 		TEXT("Bare file names go to the input recordings directory (Input.Replay.Directory, else ProjectPersistentDownloadDir/InputRecordings); empty generates a timestamped name.\n")
-		TEXT("Delay/Duration default to the Input.Replay.StartDelay / Input.Replay.Record.Duration CVars."),
+		TEXT("Delay/Duration default to the Input.Replay.StartDelay / Input.Replay.Record.Duration CVars.\n")
+		TEXT("WaitForPawn holds the delay until the first local player controls a pawn whose class name contains that text (case-insensitive)."),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
 			if (!FInputReplayService::IsAvailable())
@@ -159,8 +176,9 @@ namespace UE::InputReplay::Private
 	static FAutoConsoleCommand CmdPlay(
 		TEXT("Input.Replay.Play"),
 		TEXT("Play back a recorded input file.\n")
-		TEXT("Usage: Input.Replay.Play <file> [Delay=seconds]\n")
+		TEXT("Usage: Input.Replay.Play <file> [Delay=seconds] [WaitForPawn=ClassNameText]\n")
 		TEXT("Bare names resolve against the input recordings directory (Input.Replay.Directory, else ProjectPersistentDownloadDir/InputRecordings); Delay defaults to the Input.Replay.StartDelay CVar.\n")
+		TEXT("WaitForPawn holds the delay until the first local player controls a pawn whose class name contains that text (case-insensitive).\n")
 		TEXT("Playback tuning: Input.Replay.TimeScale, Input.Replay.Loop, Input.Replay.RemapToPrimaryUser, Input.Replay.ConsumeRealInputDuringPlayback."),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
@@ -238,6 +256,17 @@ namespace UE::InputReplay::Private
 				break;
 			}
 		}));
+
+	/** When an armed action will begin, for the command acks ("starts in 5.0s"). */
+	static FString DescribePendingStart(const FInputReplayStartOptions& Options)
+	{
+		if (Options.WaitForPawnClass.IsEmpty())
+		{
+			return FString::Printf(TEXT("starts in %.1fs"), Options.DelaySeconds);
+		}
+		return FString::Printf(TEXT("starts %.1fs after the first local player controls a pawn whose class name contains '%s'"),
+			Options.DelaySeconds, *Options.WaitForPawnClass);
+	}
 } // namespace UE::InputReplay::Private
 
 FInputReplayService& FInputReplayService::Get()
@@ -352,9 +381,50 @@ double FInputReplayService::GetPendingRemainingSeconds() const
 	return FMath::Max(0.0, PendingStartPlatformSeconds - FPlatformTime::Seconds());
 }
 
+static const APawn* FindFirstLocalPlayerPawn()
+{
+	if (!GEngine)
+	{
+		return nullptr;
+	}
+
+	for (const FWorldContext& WorldContext : GEngine->GetWorldContexts())
+	{
+		const UWorld* World = WorldContext.World();
+		if ((WorldContext.WorldType == EWorldType::Game || WorldContext.WorldType == EWorldType::PIE) && World)
+		{
+			const APlayerController* PlayerController = World->GetFirstPlayerController();
+			if (PlayerController && PlayerController->IsLocalController())
+			{
+				return PlayerController->GetPawn();
+			}
+		}
+	}
+	return nullptr;
+}
+
 void FInputReplayService::TickPendingAction()
 {
-	if (PendingAction == EPendingReplayAction::None || FPlatformTime::Seconds() < PendingStartPlatformSeconds)
+	if (PendingAction == EPendingReplayAction::None)
+	{
+		return;
+	}
+
+	if (!PendingOptions.WaitForPawnClass.IsEmpty())
+	{
+		const APawn* Pawn = FindFirstLocalPlayerPawn();
+		if (!Pawn || !Pawn->GetClass()->GetName().Contains(PendingOptions.WaitForPawnClass))
+		{
+			PendingStartPlatformSeconds = FPlatformTime::Seconds() + PendingOptions.DelaySeconds;
+			return;
+		}
+
+		UE_LOGF(LogInputReplay, Log, "Local player controls %ls; starting in %.1fs.", *Pawn->GetName(), PendingOptions.DelaySeconds);
+		PendingOptions.WaitForPawnClass.Reset();
+		PendingStartPlatformSeconds = FPlatformTime::Seconds() + PendingOptions.DelaySeconds;
+	}
+
+	if (FPlatformTime::Seconds() < PendingStartPlatformSeconds)
 	{
 		return;
 	}
@@ -622,10 +692,10 @@ bool FInputReplayService::StartRecording(const FString& OptionalFileName, FStrin
 
 	const FString Path = ResolveRecordingPath(OptionalFileName, /*bGenerateWhenEmpty*/ true);
 
-	if (Options.DelaySeconds > 0.0f)
+	if (Options.DelaySeconds > 0.0f || !Options.WaitForPawnClass.IsEmpty())
 	{
 		ArmPendingAction(EPendingReplayAction::Record, Path, Options);
-		OutMessage = FString::Printf(TEXT("Recording '%s' starts in %.1fs."), *Path, Options.DelaySeconds);
+		OutMessage = FString::Printf(TEXT("Recording '%s' %s."), *Path, *UE::InputReplay::Private::DescribePendingStart(Options));
 		return true;
 	}
 
@@ -739,7 +809,7 @@ bool FInputReplayService::StartPlayback(const FString& FileName, FString& OutMes
 
 	const FString Path = ResolveRecordingPath(FileName, /*bGenerateWhenEmpty*/ false);
 
-	if (Options.DelaySeconds > 0.0f)
+	if (Options.DelaySeconds > 0.0f || !Options.WaitForPawnClass.IsEmpty())
 	{
 		// Load the file NOW so a bad path (e.g. a local path sent to a remote
 		// device) fails this command's ack instead of failing silently on the
@@ -749,7 +819,7 @@ bool FInputReplayService::StartPlayback(const FString& FileName, FString& OutMes
 			return false;
 		}
 		ArmPendingAction(EPendingReplayAction::Playback, Path, Options);
-		OutMessage = FString::Printf(TEXT("Playback of '%s' (%d events) starts in %.1fs."), *Path, Player->GetEventCount(), Options.DelaySeconds);
+		OutMessage = FString::Printf(TEXT("Playback of '%s' (%d events) %s."), *Path, Player->GetEventCount(), *UE::InputReplay::Private::DescribePendingStart(Options));
 		return true;
 	}
 
@@ -795,14 +865,14 @@ bool FInputReplayService::StartPlaybackFromMemory(const TArray<uint8>& Bytes, FS
 
 	const FInputReplayPlayer::FPlaybackOptions PlaybackOptions = UE::InputReplay::Private::MakePlaybackOptionsFromCVars();
 
-	if (Options.DelaySeconds > 0.0f)
+	if (Options.DelaySeconds > 0.0f || !Options.WaitForPawnClass.IsEmpty())
 	{
 		if (!Player->LoadFromContent(Content, TEXT("<uploaded>"), PlaybackOptions, OutMessage))
 		{
 			return false;
 		}
 		ArmPendingAction(EPendingReplayAction::Playback, TEXT("<uploaded>"), Options);
-		OutMessage = FString::Printf(TEXT("Playback of uploaded recording (%d events) starts in %.1fs."), Player->GetEventCount(), Options.DelaySeconds);
+		OutMessage = FString::Printf(TEXT("Playback of uploaded recording (%d events) %s."), Player->GetEventCount(), *UE::InputReplay::Private::DescribePendingStart(Options));
 		return true;
 	}
 

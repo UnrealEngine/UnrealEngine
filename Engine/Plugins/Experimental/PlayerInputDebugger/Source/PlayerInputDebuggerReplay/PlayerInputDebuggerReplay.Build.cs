@@ -13,6 +13,7 @@ public class PlayerInputDebuggerReplay : ModuleRules
 				"Core",
 				"CoreUObject",
 				"Engine",
+				"InputDevice",
 				"Json",
 				"Messaging",
 				"MessagingCommon",

@@ -19,6 +19,12 @@ struct FInputReplayStartOptions
 	/** Seconds to wait before the recording/playback actually begins (a countdown overlay shows in the game viewport). */
 	float DelaySeconds = 0.0f;
 
+	/**
+	 * When set, the delay does not start counting until the first local player controls a pawn whose class name contains
+	 * this text, so an unattended run can start once gameplay is up however long matchmaking and loading take.
+	 */
+	FString WaitForPawnClass;
+
 	/** Recording only: automatically stop after this many seconds. */
 	float DurationSeconds = 0.0f;
 

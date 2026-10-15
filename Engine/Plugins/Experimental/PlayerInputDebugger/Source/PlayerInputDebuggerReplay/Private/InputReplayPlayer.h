@@ -11,6 +11,8 @@
 #include "Templates/Tuple.h"
 
 class FGenericWindow;
+class FInputReplayPollDevice;
+class GenericApplication;
 
 /**
  * Replays a recorded input file onto the live application.
@@ -53,6 +55,14 @@ public:
 		 * on local player 0. Off = replay ids verbatim.
 		 */
 		bool bRemapToPrimaryUser = true;
+
+		/**
+		 * Feed recorded gamepad events (game channel analog, button and motion) through a virtual input device
+		 * instead of dispatching them at the start of the frame. Each event then enters the pipeline when the next
+		 * device poll samples it, on whichever thread polls first, as it would from a real gamepad. Use this to
+		 * measure device sampling latency; all other events still dispatch from Tick().
+		 */
+		bool bInjectAtDevicePoll = false;
 	};
 
 	~FInputReplayPlayer();
@@ -130,6 +140,12 @@ private:
 
 	void MoveCursorTo(const FVector2D& Position) const;
 
+	/** Whether Event is fed through PollDevice rather than dispatched from Tick, under the current options. */
+	bool IsDevicePollEvent(const FInputReplayEvent& Event) const;
+
+	/** Hands the device-polled events to PollDevice, creating and registering it with the application on first use. */
+	bool StartDevicePlayback(FString& OutError);
+
 	TArray<FInputReplayEvent> Events;
 
 	FInputReplayFileHeader Header;
@@ -157,4 +173,10 @@ private:
 	TSet<int32> HeldMouseButtons;
 	TSet<TTuple<FName, int32, int32>> HeldControllerButtons;
 	TMap<int32, TTuple<FVector2D, int32, int32>> HeldTouches;
+
+	/** Virtual input device for bInjectAtDevicePoll. Once registered, the application keeps it for the rest of the process. */
+	TSharedPtr<FInputReplayPollDevice> PollDevice;
+
+	/** Application PollDevice is registered with, so a replaced application gets a fresh device. */
+	TWeakPtr<GenericApplication> PollDeviceApplication;
 };
