@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Factories/Factory.h"
+#include "Templates/SubclassOf.h"
 #include "StateTreeFactory.generated.h"
 
 #define UE_API STATETREEEDITORMODULE_API
@@ -27,8 +28,8 @@ class UStateTreeFactory : public UFactory
 
 protected:
 	
-	UPROPERTY()
-	TObjectPtr<UClass> StateTreeSchemaClass;
+	UPROPERTY(EditInstanceOnly, Category = "StateTree")
+	TSubclassOf<UStateTreeSchema> StateTreeSchemaClass;
 };
 
 #undef UE_API

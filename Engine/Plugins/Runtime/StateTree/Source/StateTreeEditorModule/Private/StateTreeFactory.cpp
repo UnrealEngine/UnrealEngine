@@ -13,6 +13,7 @@
 #include "StateTreeEditorSchema.h"
 #include "StateTreeEditingSubsystem.h"
 #include "StateTreeNodeClassCache.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Modules/ModuleManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeFactory)
@@ -128,13 +129,21 @@ bool UStateTreeFactory::ConfigureProperties()
 
 void UStateTreeFactory::SetSchemaClass(const TObjectPtr<UClass>& InSchemaClass)
 {
-	StateTreeSchemaClass = InSchemaClass;
+	StateTreeSchemaClass = InSchemaClass.Get();
 }
 
 UObject* UStateTreeFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
 {
+	// The schema class is script-settable, so refuse what the schema picker would not offer: NewObject cannot
+	// instantiate an abstract class, and a deprecated or replaced class is not saved, which would drop the schema.
 	if (StateTreeSchemaClass == nullptr)
 	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Set the factory's StateTreeSchemaClass before creating a State Tree."));
+		return nullptr;
+	}
+	if (StateTreeSchemaClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Schema class '%s' is abstract, deprecated or replaced; choose a concrete, current State Tree schema."), *StateTreeSchemaClass->GetName()));
 		return nullptr;
 	}
 
