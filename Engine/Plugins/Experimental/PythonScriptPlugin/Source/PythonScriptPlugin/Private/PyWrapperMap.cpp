@@ -111,6 +111,9 @@ struct TPyWrapperMapIterator
 	/** Current iteration index */
 	int32 IterIndex;
 
+	/** Number of elements in the instance when iteration started, as iteration fails if that changes */
+	int32 IterNum;
+
 	/** New this iterator instance (called via tp_new for Python, or directly in C++) */
 	static TImpl* New(PyTypeObject* InType)
 	{
@@ -119,6 +122,7 @@ struct TPyWrapperMapIterator
 		{
 			Self->IterInstance = nullptr;
 			Self->IterIndex = 0;
+			Self->IterNum = 0;
 		}
 		return Self;
 	}
@@ -138,6 +142,7 @@ struct TPyWrapperMapIterator
 		Py_INCREF(InInstance);
 		InSelf->IterInstance = InInstance;
 		InSelf->IterIndex = GetElementIndex(InSelf, 0);
+		InSelf->IterNum = FScriptMapHelper(InInstance->MapProp, InInstance->MapInstance).Num();
 
 		return 0;
 	}
@@ -148,6 +153,7 @@ struct TPyWrapperMapIterator
 		Py_XDECREF(InSelf->IterInstance);
 		InSelf->IterInstance = nullptr;
 		InSelf->IterIndex = 0;
+		InSelf->IterNum = 0;
 	}
 
 	/** Called to validate the internal state of this iterator instance prior to operating on it (should be called by all functions that expect to operate on an initialized type; will set an error state on failure) */
@@ -196,8 +202,15 @@ struct TPyWrapperMapIterator
 		}
 
 		FScriptMapHelper ScriptMapHelper(InSelf->IterInstance->MapProp, InSelf->IterInstance->MapInstance);
-		const int32 SparseCount = ScriptMapHelper.GetMaxIndex();
 
+		// As for a Python dict, as removing an element may move another (eg, TCompactSet moves the last element into the removed slot), which would then be skipped
+		if (ScriptMapHelper.Num() != InSelf->IterNum)
+		{
+			PyUtil::SetPythonError(PyExc_RuntimeError, InSelf, *FString::Printf(TEXT("%s changed size during iteration"), *PyUtil::GetFriendlyTypename(InSelf->IterInstance)));
+			return nullptr;
+		}
+
+		const int32 SparseCount = ScriptMapHelper.GetMaxIndex();
 		if (InSelf->IterIndex < SparseCount)
 		{
 			const int32 ElementIndex = InSelf->IterIndex;
@@ -438,6 +451,8 @@ struct TPyWrapperElementEditorTraits<FPyWrapperMap> : public TPyWrapperContainer
 	static constexpr bool bElementIsKey = false;
 
 	static constexpr bool bEditEachYieldsKey = true;
+
+	static constexpr bool bEditEachRequiresStableSize = true;
 
 	static constexpr const char* KeyArgName = "key";
 

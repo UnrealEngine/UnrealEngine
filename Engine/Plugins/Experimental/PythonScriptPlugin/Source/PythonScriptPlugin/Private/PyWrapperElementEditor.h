@@ -52,6 +52,7 @@
  *
  * Specializations that expose 'edit_each' must also provide:
  *	static constexpr bool bEditEachYieldsKey - whether 'edit_each' yields a (key, editor) tuple, rather than just the editor.
+ *	static constexpr bool bEditEachRequiresStableSize - whether 'edit_each' fails if the container changes size during iteration (as for a Python set or dict), as removing an element may move another such that it would be skipped (eg, TCompactSet).
  *	static PyTypeObject* GetEditIteratorType() - the Python type of the element edit iterator for the container.
  *	static int32 GetMaxIndex(ContainerType* InInstance) - the upper bound of the internal element indices of the container.
  *	static bool IsValidIndex(ContainerType* InInstance, const int32 InIndex) - whether the given internal index refers to an element (for sparse containers).
@@ -279,6 +280,8 @@ struct TPyWrapperIndexedElementEditorTraits : public TPyWrapperContainerElementE
 	static constexpr bool bElementIsKey = false;
 
 	static constexpr bool bEditEachYieldsKey = false;
+
+	static constexpr bool bEditEachRequiresStableSize = false;
 
 	static constexpr const char* KeyArgName = "index";
 
@@ -1039,6 +1042,9 @@ struct TPyWrapperElementEditIterator
 	/** Internal index to search for the next element from */
 	int32 IterIndex;
 
+	/** Number of elements in the instance when iteration started (when FTraits::bEditEachRequiresStableSize is true, as iteration fails if that changes) */
+	Py_ssize_t IterNum;
+
 	/** How the yielded editors emit change notifications for the owner of the container */
 	EPropertyAccessChangeNotifyMode NotifyMode;
 
@@ -1050,6 +1056,7 @@ struct TPyWrapperElementEditIterator
 		{
 			Self->IterInstance = nullptr;
 			Self->IterIndex = 0;
+			Self->IterNum = 0;
 			Self->NotifyMode = EPropertyAccessChangeNotifyMode::Default;
 		}
 		return Self;
@@ -1070,6 +1077,7 @@ struct TPyWrapperElementEditIterator
 		Py_INCREF(InInstance);
 		InSelf->IterInstance = InInstance;
 		InSelf->IterIndex = 0;
+		InSelf->IterNum = ContainerType::Len(InInstance);
 		InSelf->NotifyMode = InNotifyMode;
 
 		return 0;
@@ -1081,6 +1089,7 @@ struct TPyWrapperElementEditIterator
 		Py_XDECREF(InSelf->IterInstance);
 		InSelf->IterInstance = nullptr;
 		InSelf->IterIndex = 0;
+		InSelf->IterNum = 0;
 		InSelf->NotifyMode = EPropertyAccessChangeNotifyMode::Default;
 	}
 
@@ -1109,6 +1118,15 @@ struct TPyWrapperElementEditIterator
 		if (!ValidateInternalState(InSelf))
 		{
 			return nullptr;
+		}
+
+		if constexpr (FTraits::bEditEachRequiresStableSize)
+		{
+			if (ContainerType::Len(InSelf->IterInstance) != InSelf->IterNum)
+			{
+				PyUtil::SetPythonError(PyExc_RuntimeError, InSelf, *FString::Printf(TEXT("%s changed size during iteration"), *PyUtil::GetFriendlyTypename(InSelf->IterInstance)));
+				return nullptr;
+			}
 		}
 
 		// The next element is found lazily, as the container may have been modified while editing the previous element
