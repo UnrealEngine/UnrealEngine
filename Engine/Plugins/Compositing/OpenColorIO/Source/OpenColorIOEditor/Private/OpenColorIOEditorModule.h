@@ -49,8 +49,8 @@ protected:
 	void UnregisterViewMenuExtension();
 	void AddOpenColorIODisplaySubMenu(UToolMenu* Menu);
 
-	/** Callback when a configuration has changed to update the display manager of a new configuration */
-	void OnDisplayConfigurationChanged(const FOpenColorIODisplayConfiguration& NewConfiguration);
+	/** Update the display configuration for the specified viewport. */
+	void OnDisplayConfigurationChanged(const FOpenColorIODisplayConfiguration& NewConfiguration, FViewport* Viewport);
 
 	/** Callback when Level viewport list changed to be able to remove a configured one */
 	void OnLevelViewportClientListChanged();

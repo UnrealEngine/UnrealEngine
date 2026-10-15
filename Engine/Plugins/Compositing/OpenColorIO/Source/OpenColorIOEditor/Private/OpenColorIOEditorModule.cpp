@@ -9,6 +9,7 @@
 #include "IOpenColorIOModule.h"
 #include "ISettingsModule.h"
 #include "LevelEditor.h"
+#include "LevelEditorMenuContext.h"
 #include "LevelEditorViewport.h"
 #include "Modules/ModuleManager.h"
 #include "OpenColorIODisplayManager.h"
@@ -62,7 +63,7 @@ void FOpenColorIOEditorModule::ShutdownModule()
 
 void FOpenColorIOEditorModule::SetActiveViewportConfiguration(const FOpenColorIODisplayConfiguration& InConfiguration)
 {
-	OnDisplayConfigurationChanged(InConfiguration);
+	OnDisplayConfigurationChanged(InConfiguration, GEditor->GetActiveViewport());
 }
 
 void FOpenColorIOEditorModule::RegisterCustomizations()
@@ -197,8 +198,14 @@ void FOpenColorIOEditorModule::AddOpenColorIODisplaySubMenu(UToolMenu* Menu)
 
 	FToolMenuSection& Section = Menu->AddDynamicSection("DynamicDisplayConfiguration",
 		FNewToolMenuDelegate::CreateLambda([this](UToolMenu* DynamicSectionMenu) -> void {
-			// Viewport menu was clicked, get which one was hit
-			FViewport* CurrentViewport = GEditor->GetActiveViewport();
+			// Opening a toolbar menu does not necessarily activate its viewport.
+			TSharedPtr<SLevelViewport> LevelViewport = ULevelViewportContext::GetLevelViewport(DynamicSectionMenu);
+			if (!LevelViewport.IsValid())
+			{
+				return;
+			}
+
+			FViewport* CurrentViewport = LevelViewport->GetLevelViewportClient().Viewport;
 
 			// If no viewport has yet been set, we have nothing more to do.
 			if (!CurrentViewport)
@@ -220,21 +227,31 @@ void FOpenColorIOEditorModule::AddOpenColorIODisplaySubMenu(UToolMenu* Menu)
 				SNew(SOpenColorIODisplay)
 					.Viewport(CurrentViewport)
 					.InitialConfiguration(Configuration)
-					.OnConfigurationChanged(FOnDisplayConfigurationChanged::CreateRaw(
-						this, &FOpenColorIOEditorModule::OnDisplayConfigurationChanged)),
+					.OnConfigurationChanged(FOnDisplayConfigurationChanged::CreateLambda(
+						[this, WeakViewport = LevelViewport.ToWeakPtr()](const FOpenColorIODisplayConfiguration& NewConfiguration)
+						{
+							if (TSharedPtr<SLevelViewport> Viewport = WeakViewport.Pin())
+							{
+								OnDisplayConfigurationChanged(NewConfiguration, Viewport->GetLevelViewportClient().Viewport);
+							}
+						})),
 				FText::GetEmpty(), // No Label
 				true, // bNoIndent
 				false)); // bSearchable
 		}));
 }
 
-void FOpenColorIOEditorModule::OnDisplayConfigurationChanged(const FOpenColorIODisplayConfiguration& NewConfiguration)
+void FOpenColorIOEditorModule::OnDisplayConfigurationChanged(const FOpenColorIODisplayConfiguration& NewConfiguration, FViewport* Viewport)
 {
+	if (!Viewport)
+	{
+		return;
+	}
+
 	//Anytime a configuration option changes, update its values in the display manager to have the viewport state up to date
-	FViewport* CurrentViewport = GEditor->GetActiveViewport();
-	FOpenColorIODisplayConfiguration& Configuration = IOpenColorIOModule::Get().GetDisplayManager().FindOrAddDisplayConfiguration(CurrentViewport->GetClient());
+	FOpenColorIODisplayConfiguration& Configuration = IOpenColorIOModule::Get().GetDisplayManager().FindOrAddDisplayConfiguration(Viewport->GetClient());
 	Configuration = NewConfiguration;
-	CurrentViewport->Invalidate();
+	Viewport->Invalidate();
 }
 
 void FOpenColorIOEditorModule::OnLevelViewportClientListChanged()
