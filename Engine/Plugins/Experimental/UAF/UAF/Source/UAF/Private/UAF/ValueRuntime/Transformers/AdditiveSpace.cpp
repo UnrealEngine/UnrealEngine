@@ -3,6 +3,7 @@
 #include "UAF/ValueRuntime/Transformers/AdditiveSpace.h"
 
 #include "UAF/Attributes/UAFAttributeSchema.h"
+#include "UAF/Math/QuatMath.h"
 #include "UAF/ValueRuntime/IteratorUtils.h"
 
 namespace UE::UAF::Transformers
@@ -1040,6 +1041,29 @@ namespace UE::UAF::Transformers
 		//////////////////////////////////////////////////////////////////////////
 		// ApplyAdditiveSpace transformers
 
+		// Weights the additive rotation, a weight above 1.0 extrapolates it
+		// The linear interpolation from identity does not scale the angle exactly above 1.0, so we scale the angle instead
+		static FQuat WeightAdditiveRotation(const FQuat& AdditiveRotation, float Weight)
+		{
+			return Weight > 1.0f ? ScaleRotationAngle(AdditiveRotation, double(Weight)) : FQuat::FastLerp(FQuat::Identity, AdditiveRotation, Weight);
+		}
+
+		// Applies the weighted additive onto the base, like FTransform::BlendFromIdentityAndAccumulate
+		// A weight above 1.0 extrapolates
+		static void AccumulateAdditiveTransform(FTransform& InOutBase, const FTransform& Additive, float Weight)
+		{
+			if (Weight > 1.0f)
+			{
+				InOutBase.SetRotation(ScaleRotationAngle(Additive.GetRotation(), double(Weight)) * InOutBase.GetRotation());
+				InOutBase.SetTranslation(InOutBase.GetTranslation() + Additive.GetTranslation() * Weight);
+				InOutBase.SetScale3D(InOutBase.GetScale3D() * (FVector::OneVector + Additive.GetScale3D() * Weight));
+			}
+			else
+			{
+				FTransform::BlendFromIdentityAndAccumulate(InOutBase, Additive, ScalarRegister(Weight));
+			}
+		}
+
 		using FApplyAdditiveTransformsFun = void(*)(
 			const TBoundValueMap<FBoneTransformAnimationAttribute>& BaseInput,
 			const TBoundValueMap<FBoneTransformAnimationAttribute>& AdditiveInput,
@@ -1169,53 +1193,25 @@ namespace UE::UAF::Transformers
 
 			TUnboundValueMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = MakeUnboundValueMap<FBoneTransformAnimationAttribute>(OutputAllocator);
 
-			const ScalarRegister VAdditiveWeight(AdditiveWeight);
+			// Interpolate with identity before adding
+			OuterJoinBy(
+				FUnboundValueMapJoinOp(),
+				[AdditiveWeight, OutputBoneTransforms](FName Name, const FBoneTransformAnimationAttribute* BaseValue, const FBoneTransformAnimationAttribute* AdditiveValue)
+				{
+					// Missing values are set to the identity
+					const FTransform& BaseTransform = BaseValue != nullptr ? BaseValue->Value : FTransform::Identity;
 
-			if (FAnimWeight::IsFullWeight(AdditiveWeight))
-			{
-				// Our additive has full weight, no need to interpolate with identity
-				OuterJoinBy(
-					FUnboundValueMapJoinOp(),
-					[VAdditiveWeight, OutputBoneTransforms](FName Name, const FBoneTransformAnimationAttribute* BaseValue, const FBoneTransformAnimationAttribute* AdditiveValue)
+					FBoneTransformAnimationAttribute Output{ BaseTransform };
+
+					if (AdditiveValue != nullptr)
 					{
-						// Missing values are set to the identity
-						const FTransform& BaseTransform = BaseValue != nullptr ? BaseValue->Value : FTransform::Identity;
+						AccumulateAdditiveTransform(Output.Value, AdditiveValue->Value, AdditiveWeight);
+					}
 
-						FBoneTransformAnimationAttribute Output{ BaseTransform };
-
-						if (AdditiveValue != nullptr)
-						{
-							// TODO: The VAdditiveWeight is practically 1.0, can assume that it is?
-							Output.Value.AccumulateWithAdditiveScale(AdditiveValue->Value, VAdditiveWeight);
-						}
-
-						OutputBoneTransforms->Append(Name, Output);
-					},
-					BaseBoneTransforms != nullptr ? BaseBoneTransforms->CreateConstIterator() : TUnboundValueMap<FBoneTransformAnimationAttribute>::FConstIterator(),
-					AdditiveBoneTransforms->CreateConstIterator());
-			}
-			else
-			{
-				// Interpolate with identity before adding
-				OuterJoinBy(
-					FUnboundValueMapJoinOp(),
-					[VAdditiveWeight, OutputBoneTransforms](FName Name, const FBoneTransformAnimationAttribute* BaseValue, const FBoneTransformAnimationAttribute* AdditiveValue)
-					{
-						// Missing values are set to the identity
-						const FTransform& BaseTransform = BaseValue != nullptr ? BaseValue->Value : FTransform::Identity;
-
-						FBoneTransformAnimationAttribute Output{ BaseTransform };
-
-						if (AdditiveValue != nullptr)
-						{
-							FTransform::BlendFromIdentityAndAccumulate(Output.Value, AdditiveValue->Value, VAdditiveWeight);
-						}
-
-						OutputBoneTransforms->Append(Name, Output);
-					},
-					BaseBoneTransforms != nullptr ? BaseBoneTransforms->CreateConstIterator() : TUnboundValueMap<FBoneTransformAnimationAttribute>::FConstIterator(),
-					AdditiveBoneTransforms->CreateConstIterator());
-			}
+					OutputBoneTransforms->Append(Name, Output);
+				},
+				BaseBoneTransforms != nullptr ? BaseBoneTransforms->CreateConstIterator() : TUnboundValueMap<FBoneTransformAnimationAttribute>::FConstIterator(),
+				AdditiveBoneTransforms->CreateConstIterator());
 
 			Output = OutputBoneTransforms;
 		}
@@ -1459,7 +1455,7 @@ namespace UE::UAF::Transformers
 				while (BaseTransformPtr < BaseTransformPtrEnd)
 				{
 					FTransform Result = BaseTransformPtr->Value;
-					FTransform::BlendFromIdentityAndAccumulate(Result, AdditiveTransformPtr->Value, ScalarRegister(PerValueWeightsPtr->Value));
+					AccumulateAdditiveTransform(Result, AdditiveTransformPtr->Value, PerValueWeightsPtr->Value);
 
 					OutputTransformPtr->Value = Result;
 
@@ -1471,38 +1467,17 @@ namespace UE::UAF::Transformers
 			}
 			else
 			{
-				const ScalarRegister VDefaultWeight(DefaultWeight);
-
-				if (FAnimWeight::IsFullWeight(DefaultWeight))
+				// Interpolate with identity before adding
+				while (BaseTransformPtr < BaseTransformPtrEnd)
 				{
-					// Our additive has full weight, no need to interpolate with identity
-					while (BaseTransformPtr < BaseTransformPtrEnd)
-					{
-						// TODO: The VDefaultWeight is practically 1.0, can assume that it is?
-						FTransform Result = BaseTransformPtr->Value;
-						Result.AccumulateWithAdditiveScale(AdditiveTransformPtr->Value, VDefaultWeight);
+					FTransform Result = BaseTransformPtr->Value;
+					AccumulateAdditiveTransform(Result, AdditiveTransformPtr->Value, DefaultWeight);
 
-						OutputTransformPtr->Value = Result;
+					OutputTransformPtr->Value = Result;
 
-						BaseTransformPtr++;
-						AdditiveTransformPtr++;
-						OutputTransformPtr++;
-					}
-				}
-				else
-				{
-					// Interpolate with identity before adding
-					while (BaseTransformPtr < BaseTransformPtrEnd)
-					{
-						FTransform Result = BaseTransformPtr->Value;
-						FTransform::BlendFromIdentityAndAccumulate(Result, AdditiveTransformPtr->Value, VDefaultWeight);
-
-						OutputTransformPtr->Value = Result;
-
-						BaseTransformPtr++;
-						AdditiveTransformPtr++;
-						OutputTransformPtr++;
-					}
+					BaseTransformPtr++;
+					AdditiveTransformPtr++;
+					OutputTransformPtr++;
 				}
 			}
 		}
@@ -1516,53 +1491,25 @@ namespace UE::UAF::Transformers
 
 			TUnboundValueMap<FTransformAnimationAttribute>* OutputTransforms = MakeUnboundValueMap<FTransformAnimationAttribute>(OutputAllocator);
 
-			const ScalarRegister VAdditiveWeight(AdditiveWeight);
+			// Interpolate with identity before adding
+			OuterJoinBy(
+				FUnboundValueMapJoinOp(),
+				[AdditiveWeight, OutputTransforms](FName Name, const FTransformAnimationAttribute* BaseValue, const FTransformAnimationAttribute* AdditiveValue)
+				{
+					// Missing values are set to the identity
+					const FTransform& BaseTransform = BaseValue != nullptr ? BaseValue->Value : FTransform::Identity;
 
-			if (FAnimWeight::IsFullWeight(AdditiveWeight))
-			{
-				// Our additive has full weight, no need to interpolate with identity
-				OuterJoinBy(
-					FUnboundValueMapJoinOp(),
-					[VAdditiveWeight, OutputTransforms](FName Name, const FTransformAnimationAttribute* BaseValue, const FTransformAnimationAttribute* AdditiveValue)
+					FTransformAnimationAttribute Output{ BaseTransform };
+
+					if (AdditiveValue != nullptr)
 					{
-						// Missing values are set to the identity
-						const FTransform& BaseTransform = BaseValue != nullptr ? BaseValue->Value : FTransform::Identity;
+						AccumulateAdditiveTransform(Output.Value, AdditiveValue->Value, AdditiveWeight);
+					}
 
-						FTransformAnimationAttribute Output{ BaseTransform };
-
-						if (AdditiveValue != nullptr)
-						{
-							// TODO: The VAdditiveWeight is practically 1.0, can assume that it is?
-							Output.Value.AccumulateWithAdditiveScale(AdditiveValue->Value, VAdditiveWeight);
-						}
-
-						OutputTransforms->Append(Name, Output);
-					},
-					BaseTransforms != nullptr ? BaseTransforms->CreateConstIterator() : TUnboundValueMap<FTransformAnimationAttribute>::FConstIterator(),
-					AdditiveTransforms->CreateConstIterator());
-			}
-			else
-			{
-				// Interpolate with identity before adding
-				OuterJoinBy(
-					FUnboundValueMapJoinOp(),
-					[VAdditiveWeight, OutputTransforms](FName Name, const FTransformAnimationAttribute* BaseValue, const FTransformAnimationAttribute* AdditiveValue)
-					{
-						// Missing values are set to the identity
-						const FTransform& BaseTransform = BaseValue != nullptr ? BaseValue->Value : FTransform::Identity;
-
-						FTransformAnimationAttribute Output{ BaseTransform };
-
-						if (AdditiveValue != nullptr)
-						{
-							FTransform::BlendFromIdentityAndAccumulate(Output.Value, AdditiveValue->Value, VAdditiveWeight);
-						}
-
-						OutputTransforms->Append(Name, Output);
-					},
-					BaseTransforms != nullptr ? BaseTransforms->CreateConstIterator() : TUnboundValueMap<FTransformAnimationAttribute>::FConstIterator(),
-					AdditiveTransforms->CreateConstIterator());
-			}
+					OutputTransforms->Append(Name, Output);
+				},
+				BaseTransforms != nullptr ? BaseTransforms->CreateConstIterator() : TUnboundValueMap<FTransformAnimationAttribute>::FConstIterator(),
+				AdditiveTransforms->CreateConstIterator());
 
 			Output = OutputTransforms;
 		}
@@ -1710,7 +1657,7 @@ namespace UE::UAF::Transformers
 
 				while (BaseQuaternionPtr < BaseQuaternionPtrEnd)
 				{
-					const FQuat WeightedRotation = FQuat::FastLerp(FQuat::Identity, AdditiveQuaternionPtr->Value, PerValueWeightsPtr->Value);
+					const FQuat WeightedRotation = WeightAdditiveRotation(AdditiveQuaternionPtr->Value, PerValueWeightsPtr->Value);
 					OutputQuaternionPtr->Value = WeightedRotation * BaseQuaternionPtr->Value;
 					OutputQuaternionPtr->Value.Normalize();
 					
@@ -1724,7 +1671,7 @@ namespace UE::UAF::Transformers
 			{
 				while (BaseQuaternionPtr < BaseQuaternionPtrEnd)
 				{
-					const FQuat WeightedRotation = FQuat::FastLerp(FQuat::Identity, AdditiveQuaternionPtr->Value, DefaultWeight);
+					const FQuat WeightedRotation = WeightAdditiveRotation(AdditiveQuaternionPtr->Value, DefaultWeight);
 					OutputQuaternionPtr->Value = WeightedRotation * BaseQuaternionPtr->Value;
 					OutputQuaternionPtr->Value.Normalize();
 
@@ -1752,7 +1699,7 @@ namespace UE::UAF::Transformers
 					const FQuat BaseQuaternion = BaseValue != nullptr ? BaseValue->Value : FQuat::Identity;
 					const FQuat AdditiveQuaternion = AdditiveValue != nullptr ? AdditiveValue->Value : FQuat::Identity;
 
-					const FQuat WeightedRotation = FQuat::FastLerp(FQuat::Identity, AdditiveQuaternion, AdditiveWeight).GetNormalized();
+					const FQuat WeightedRotation = WeightAdditiveRotation(AdditiveQuaternion, AdditiveWeight).GetNormalized();
 
 					FQuaternionAnimationAttribute Output;
 					Output.Value = WeightedRotation * BaseQuaternion;

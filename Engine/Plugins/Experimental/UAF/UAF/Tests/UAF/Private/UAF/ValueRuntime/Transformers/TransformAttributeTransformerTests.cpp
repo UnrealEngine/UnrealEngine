@@ -273,6 +273,101 @@ namespace UE::UAF::Tests
 
 				TransformTest.Run(SetA);
 			}
+
+			// 1.0 weight adds the full additive
+			{
+				FTransformerBinaryTest<Transformers::FMakeAdditiveSpace, FTransformAnimationAttribute, EInplaceTransformationSupport::Allow> TransformTest;
+				TransformTest.AttributeName = "AttrA";
+				TransformTest.InputA.Value = TransformValueA;
+				TransformTest.InputB.Value = TransformValueB;
+				TransformTest.ApplyTransformer = [](const FValueBundleHeap& InputAValues, const FValueBundleHeap& InputBValues, FValueBundleHeap& OutputValues)
+					{
+						const_cast<FValueBundleHeap&>(InputBValues).SetValueSpace(FValueSpace(EValueSpaceType::Local, true));
+
+						const auto& TransformerMap = FValueRuntimeRegistry::Get().GetTransformerMap();
+						Transformers::FApplyAdditiveSpace::Apply(TransformerMap, InputAValues, InputBValues, 1.0f, OutputValues);
+					};
+				TransformTest.IsExpectedResult = [&](TOptional<FTransformAnimationAttribute> Result) -> TOptional<FString>
+					{
+						if (!Result.IsSet())
+						{
+							return FString("ApplyAdditiveSpace - 1.0 weight - expected to produce a value but received none");
+						}
+
+						if (!Result->Value.IsRotationNormalized())
+						{
+							return FString::Printf(TEXT("ApplyAdditiveSpace - 1.0 weight - expected a normalized rotation, received %s"), *Result->Value.GetRotation().ToString());
+						}
+
+						const FQuat ExpectedRotation = TransformValueB.GetRotation() * TransformValueA.GetRotation();
+						const FVector ExpectedTranslation = TransformValueA.GetTranslation() + TransformValueB.GetTranslation();
+						const FVector ExpectedScale = TransformValueA.GetScale3D() * (FVector::OneVector + TransformValueB.GetScale3D());
+						const FTransform ExpectedValue(ExpectedRotation, ExpectedTranslation, ExpectedScale);
+						if (!ExpectedValue.Equals(Result->Value))
+						{
+							return FString::Printf(TEXT("ApplyAdditiveSpace - 1.0 weight - expected %s, received %s"), *ExpectedValue.ToHumanReadableString(), *Result->Value.ToHumanReadableString());
+						}
+
+						return TOptional<FString>();
+					};
+
+				TransformTest.Run(SetA);
+			}
+
+			// 1.5 weight extrapolates the rotation, translation, and scale of the additive
+			// Per-value weights take a different code path for bound values, the unbound path uses the default weight
+			for (const bool bUsePerValueWeights : { false, true })
+			{
+				INFO("PerValueWeights=" << bUsePerValueWeights);
+
+				FTransformerBinaryTest<Transformers::FMakeAdditiveSpace, FTransformAnimationAttribute, EInplaceTransformationSupport::Allow> TransformTest;
+				TransformTest.AttributeName = "AttrA";
+				TransformTest.InputA.Value = TransformValueA;
+				TransformTest.InputB.Value = TransformValueB;
+				TransformTest.ApplyTransformer = [bUsePerValueWeights](const FValueBundleHeap& InputAValues, const FValueBundleHeap& InputBValues, FValueBundleHeap& OutputValues)
+					{
+						const_cast<FValueBundleHeap&>(InputBValues).SetValueSpace(FValueSpace(EValueSpaceType::Local, true));
+
+						const auto& TransformerMap = FValueRuntimeRegistry::Get().GetTransformerMap();
+						if (bUsePerValueWeights)
+						{
+							FValueBundleHeap PerValueWeights(InputAValues.GetNamedSet());
+							const FAttributeMappingKey WeightMappingKey = FAttributeMappingKey::MakeFromTo(FTransformAnimationAttribute::StaticStruct(), FFloatAnimationAttribute::StaticStruct());
+							PerValueWeights.GetBoundValueMaps().Add<FFloatAnimationAttribute>(WeightMappingKey)->FillWithValue(FFloatAnimationAttribute{ 1.5f });
+							Transformers::FApplyAdditiveSpace::Apply(TransformerMap, InputAValues, InputBValues, PerValueWeights, 1.5f, OutputValues);
+						}
+						else
+						{
+							Transformers::FApplyAdditiveSpace::Apply(TransformerMap, InputAValues, InputBValues, 1.5f, OutputValues);
+						}
+					};
+				TransformTest.IsExpectedResult = [&](TOptional<FTransformAnimationAttribute> Result) -> TOptional<FString>
+					{
+						if (!Result.IsSet())
+						{
+							return FString("ApplyAdditiveSpace - 1.5 weight - expected to produce a value but received none");
+						}
+
+						if (!Result->Value.IsRotationNormalized())
+						{
+							return FString::Printf(TEXT("ApplyAdditiveSpace - 1.5 weight - expected a normalized rotation, received %s"), *Result->Value.GetRotation().ToString());
+						}
+
+						// The additive rotates 180 degrees around Y, the 1.5 weight scales the angle to 270 degrees
+						const FQuat ExpectedRotation = FQuat(FVector::YAxisVector, 1.5 * UE_DOUBLE_PI) * TransformValueA.GetRotation();
+						const FVector ExpectedTranslation = TransformValueA.GetTranslation() + 1.5 * TransformValueB.GetTranslation();
+						const FVector ExpectedScale = TransformValueA.GetScale3D() * (FVector::OneVector + 1.5 * TransformValueB.GetScale3D());
+						const FTransform ExpectedValue(ExpectedRotation, ExpectedTranslation, ExpectedScale);
+						if (!ExpectedValue.Equals(Result->Value))
+						{
+							return FString::Printf(TEXT("ApplyAdditiveSpace - 1.5 weight - expected %s, received %s"), *ExpectedValue.ToHumanReadableString(), *Result->Value.ToHumanReadableString());
+						}
+
+						return TOptional<FString>();
+					};
+
+				TransformTest.Run(SetA);
+			}
 		}
 
 		// Sanitize

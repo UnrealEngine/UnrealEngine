@@ -263,6 +263,52 @@ namespace UE::UAF::Tests
 
 				QuatTest.Run(SetA);
 			}
+
+			// 1.5 weight extrapolates the additive, the rotation angle scales exactly
+			// Per-value weights take a different code path for bound values, the unbound path uses the default weight
+			for (const bool bUsePerValueWeights : { false, true })
+			{
+				INFO("PerValueWeights=" << bUsePerValueWeights);
+
+				FTransformerBinaryTest<Transformers::FMakeAdditiveSpace, FQuaternionAnimationAttribute, EInplaceTransformationSupport::Allow> QuatTest;
+				QuatTest.AttributeName = "AttrA";
+				QuatTest.InputA.Value = QuatValueA;
+				QuatTest.InputB.Value = QuatValueB;
+				QuatTest.ApplyTransformer = [bUsePerValueWeights](const FValueBundleHeap& InputAValues, const FValueBundleHeap& InputBValues, FValueBundleHeap& OutputValues)
+					{
+						const_cast<FValueBundleHeap&>(InputBValues).SetValueSpace(FValueSpace(EValueSpaceType::Local, true));
+
+						const auto& TransformerMap = FValueRuntimeRegistry::Get().GetTransformerMap();
+						if (bUsePerValueWeights)
+						{
+							FValueBundleHeap PerValueWeights(InputAValues.GetNamedSet());
+							const FAttributeMappingKey WeightMappingKey = FAttributeMappingKey::MakeFromTo(FQuaternionAnimationAttribute::StaticStruct(), FFloatAnimationAttribute::StaticStruct());
+							PerValueWeights.GetBoundValueMaps().Add<FFloatAnimationAttribute>(WeightMappingKey)->FillWithValue(FFloatAnimationAttribute{ 1.5f });
+							Transformers::FApplyAdditiveSpace::Apply(TransformerMap, InputAValues, InputBValues, PerValueWeights, 1.5f, OutputValues);
+						}
+						else
+						{
+							Transformers::FApplyAdditiveSpace::Apply(TransformerMap, InputAValues, InputBValues, 1.5f, OutputValues);
+						}
+					};
+				QuatTest.IsExpectedResult = [QuatValueA, QuatValueB](TOptional<FQuaternionAnimationAttribute> Result) -> TOptional<FString>
+					{
+						if (!Result.IsSet())
+						{
+							return FString("ApplyAdditiveSpace - 1.5 weight - expected to produce a value but received none");
+						}
+						// The additive rotates 90 degrees around Y, the 1.5 weight scales the angle to 135 degrees
+						const FQuat WeightedRotation(FVector::YAxisVector, 0.75 * UE_DOUBLE_PI);
+						const FQuat ExpectedValue = (WeightedRotation * QuatValueA).GetNormalized();
+						if (!ExpectedValue.Equals(Result->Value))
+						{
+							return FString::Printf(TEXT("ApplyAdditiveSpace - 1.5 weight - expected %s, received %s"), *ExpectedValue.ToString(), *Result->Value.ToString());
+						}
+						return TOptional<FString>();
+					};
+
+				QuatTest.Run(SetA);
+			}
 		}
 
 		// Sanitize

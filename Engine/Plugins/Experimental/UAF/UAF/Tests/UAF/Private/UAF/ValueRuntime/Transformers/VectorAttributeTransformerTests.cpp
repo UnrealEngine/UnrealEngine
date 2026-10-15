@@ -293,6 +293,50 @@ namespace UE::UAF::Tests
 
 				VectorTest.Run(SetA);
 			}
+
+			// 1.5 weight extrapolates the additive
+			// Per-value weights take a different code path for bound values, the unbound path uses the default weight
+			for (const bool bUsePerValueWeights : { false, true })
+			{
+				INFO("PerValueWeights=" << bUsePerValueWeights);
+
+				FTransformerBinaryTest<Transformers::FMakeAdditiveSpace, FVectorAnimationAttribute, EInplaceTransformationSupport::Allow> VectorTest;
+				VectorTest.AttributeName = "AttrA";
+				VectorTest.InputA = FVectorAnimationAttribute({ FVector(1.0f, 2.0f, 3.0f) });
+				VectorTest.InputB = FVectorAnimationAttribute({ FVector(4.0f, 5.0f, 6.0f) });
+				VectorTest.ApplyTransformer = [bUsePerValueWeights](const FValueBundleHeap& InputAValues, const FValueBundleHeap& InputBValues, FValueBundleHeap& OutputValues)
+					{
+						const_cast<FValueBundleHeap&>(InputBValues).SetValueSpace(FValueSpace(EValueSpaceType::Local, true));
+
+						const auto& TransformerMap = FValueRuntimeRegistry::Get().GetTransformerMap();
+						if (bUsePerValueWeights)
+						{
+							FValueBundleHeap PerValueWeights(InputAValues.GetNamedSet());
+							const FAttributeMappingKey WeightMappingKey = FAttributeMappingKey::MakeFromTo(FVectorAnimationAttribute::StaticStruct(), FFloatAnimationAttribute::StaticStruct());
+							PerValueWeights.GetBoundValueMaps().Add<FFloatAnimationAttribute>(WeightMappingKey)->FillWithValue(FFloatAnimationAttribute{ 1.5f });
+							Transformers::FApplyAdditiveSpace::Apply(TransformerMap, InputAValues, InputBValues, PerValueWeights, 1.5f, OutputValues);
+						}
+						else
+						{
+							Transformers::FApplyAdditiveSpace::Apply(TransformerMap, InputAValues, InputBValues, 1.5f, OutputValues);
+						}
+					};
+				VectorTest.IsExpectedResult = [&](TOptional<FVectorAnimationAttribute> Result) -> TOptional<FString>
+					{
+						if (!Result.IsSet())
+						{
+							return FString("ApplyAdditiveSpace - 1.5 weight - expected to produce a value but received none");
+						}
+						const FVector ExpectedValue = FVector(1.0f, 2.0f, 3.0f) + 1.5f * FVector(4.0f, 5.0f, 6.0f);
+						if (!ExpectedValue.Equals(Result->Value))
+						{
+							return FString::Format(TEXT("ApplyAdditiveSpace - 1.5 weight - expected {0}, received {1}"), { ExpectedValue.ToString(), Result->Value.ToString() });
+						}
+						return TOptional<FString>();
+					};
+
+				VectorTest.Run(SetA);
+			}
 		}
 	}
 }

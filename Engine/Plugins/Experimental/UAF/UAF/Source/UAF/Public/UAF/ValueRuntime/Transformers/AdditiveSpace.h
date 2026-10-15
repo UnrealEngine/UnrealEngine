@@ -43,6 +43,7 @@ namespace UE::UAF::Transformers
 
 		// Applies an additive collection onto a base by adding it
 		// Output = Base + Lerp(Identity, Additive, Weight)
+		// A weight above 1.0 extrapolates the additive
 		// This function supports outputting to either input
 		static UE_API void Apply(
 			const FValueTransformerMapPtr& TransformerMap,
@@ -54,6 +55,7 @@ namespace UE::UAF::Transformers
 		// Applies an additive collection onto a base by adding it using per value weights (must be of type FFloatAnimationAttribute)
 		// If a weight isn't specified, the default weight will be used
 		// Output = Base + Lerp(Identity, Additive, HasValueWeight ? ValueWeight : DefaultWeight)
+		// A weight above 1.0 extrapolates the additive
 		// This function supports outputting to either input
 		static UE_API void Apply(
 			const FValueTransformerMapPtr& TransformerMap,
