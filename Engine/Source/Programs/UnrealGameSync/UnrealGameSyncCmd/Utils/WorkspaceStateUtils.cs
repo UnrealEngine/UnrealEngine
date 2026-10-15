@@ -1,5 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -14,11 +15,31 @@ namespace UnrealGameSyncCmd.Utils
 		public static async Task<WorkspaceStateWrapper> ReadWorkspaceState(IPerforceConnection perforceClient, UserWorkspaceSettings settings, GlobalSettingsFile userSettings, ILogger logger)
 		{
 			WorkspaceStateWrapper state = userSettings.FindOrAddWorkspaceState(settings);
-			if (state.Current.SettingsTimeUtc != settings.LastModifiedTimeUtc)
+
+			// The workspace can be switched to another stream without the settings changing ('ugs switch', P4V), so compare the stream too
+			string? previousStreamName = state.Current.StreamName;
+			string? streamName = await perforceClient.GetCurrentStreamAsync(CancellationToken.None);
+			bool streamChanged = !String.Equals(streamName, previousStreamName, StringComparison.OrdinalIgnoreCase);
+
+			if (streamChanged || state.Current.SettingsTimeUtc != settings.LastModifiedTimeUtc)
 			{
-				logger.LogDebug("Updating state due to modified settings timestamp");
+				logger.LogDebug("Updating state due to modified settings timestamp or stream");
 				ProjectInfo info = await ProjectInfo.CreateAsync(perforceClient, settings, CancellationToken.None);
-				state.Modify(x => x.UpdateCachedProjectInfo(info, settings.LastModifiedTimeUtc));
+				state.Modify(x =>
+				{
+					x.UpdateCachedProjectInfo(info, settings.LastModifiedTimeUtc);
+					if (streamChanged)
+					{
+						// The synced changelists belong to the previous stream. Forgetting them, as the GUI does, keeps the next sync from trusting
+						// them (Fast Sync would otherwise only look at changes since then, and miss the files that differ between the streams).
+						x.CurrentChangeNumber = -1;
+						x.CurrentCodeChangeNumber = -1;
+					}
+				});
+				if (streamChanged && previousStreamName != null)
+				{
+					logger.LogInformation("Workspace switched from {PreviousStream} to {Stream}; the next sync will check the whole workspace.", previousStreamName, streamName ?? "no stream");
+				}
 			}
 			return state;
 		}
