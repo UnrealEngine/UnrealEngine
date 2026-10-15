@@ -3590,6 +3590,35 @@ FBox FPImplRecastNavMesh::GetNavMeshBounds() const
 	return Bbox;
 }
 
+bool FPImplRecastNavMesh::WorldToNavMeshTileSpace(const FVector& Point, FVector2D& OutTileSpaceLocation) const
+{
+	if (!DetourNavMesh)
+	{
+		return false;
+	}
+
+	// dtNavMesh::calcTileLoc without the floor: Recast X and Z are the tile axes.
+	const dtNavMeshParams* Params = DetourNavMesh->getParams();
+	const FVector RecastPt = Unreal2RecastPoint(Point);
+	OutTileSpaceLocation.X = (RecastPt.X - Params->orig[0]) / Params->tileWidth;
+	OutTileSpaceLocation.Y = (RecastPt.Z - Params->orig[2]) / Params->tileHeight;
+	return true;
+}
+
+bool FPImplRecastNavMesh::NavMeshTileSpaceToWorld(const FVector2D& TileSpaceLocation, FVector2D& OutPointXY) const
+{
+	if (!DetourNavMesh)
+	{
+		return false;
+	}
+
+	const dtNavMeshParams* Params = DetourNavMesh->getParams();
+	const FVector RecastPt(Params->orig[0] + TileSpaceLocation.X * Params->tileWidth, 0., Params->orig[2] + TileSpaceLocation.Y * Params->tileHeight);
+	const FVector Point = Recast2UnrealPoint(RecastPt);
+	OutPointXY = FVector2D(Point.X, Point.Y);
+	return true;
+}
+
 bool FPImplRecastNavMesh::GetNavMeshTileXY(const FVector& Point, int32& OutX, int32& OutY) const
 {
 	if (DetourNavMesh)

@@ -722,6 +722,21 @@ struct FNavMeshNotBuiltTiles
 	int32 NumNotBuiltTiles = 0;
 };
 
+/** How the last background coverage tick ended: the gate in FRecastNavMeshGenerator::RunCoverageScan that returned, or the walk's result. */
+enum class ENavMeshCoverageTickResult : uint8
+{
+	Inactive,				// Coverage is off until the next grid-extent reset, or no tick has run yet.
+	ProgressiveBuildOff,	// bEnableProgressiveBuild is false.
+	NotGameWorld,			// Editor world: baking volumes own the build.
+	NoDetourMesh,
+	NoSignificanceField,	// The field has not been refreshed yet, or IsTileSignificanceAllowed is false.
+	BacklogFull,			// PendingDirtyTiles reached CoveragePendingBacklogLimit.
+	NoInjectionBudget,		// At the headroom line every free slot is claimed by a build in flight, or MaxCoverageTilesPerTick is 0.
+	StoppedAtComparison,	// The candidate lost to the next release by the margin, or no held tile was removable; nothing injected.
+	Injected,				// At least one tile joined the build queue.
+	NothingToInject,		// The walk found no candidate within its peek budget; the steady state once every tile in the field is built.
+};
+
 /**
  * Snapshot of the progressive-build / hybrid-invoker tile state for an on-screen debug stats panel.
  * ARecastNavMesh::GetAdaptiveBuildStats fills it on the game thread from the tile state grid, the generator's build queues and the
@@ -734,7 +749,7 @@ struct FAdaptiveNavMeshBuildStats
 	int32 BuiltCount = 0;		// Tiles whose cached state is Built.
 	int32 NotBuiltCount = 0;	// Tiles whose cached state is NotBuilt.
 	int32 PendingCount = 0;		// Tiles queued for a build worker (FRecastNavMeshGenerator::PendingDirtyTiles).
-	int32 BuildingCount = 0;	// Tiles with a build task submitted (RunningDirtyTiles; may include unreaped tasks).
+	int32 BuildingCount = 0;	// Tiles with a build task submitted (RunningDirtyTiles, unreaped included) plus the synchronous generator's tile.
 	int32 ActiveCount = 0;		// Tiles inside an invoker's GenerationRadius (ActiveTileSet).
 	int32 PassiveCount = 0;		// Preserved but not active (ExistingTileSet minus ActiveTileSet).
 	int32 DeferredDirtyCount = 0;	// Passive tiles with a queued geometry change (DeferredDirtyTileSet).
@@ -745,6 +760,9 @@ struct FAdaptiveNavMeshBuildStats
 	int32 CoverageTickCount = 0;	// Coverage drain ticks that passed the gates since the last reset.
 	int32 StoppedAtComparisonTickCount = 0;	// Of those, ticks ending at the comparison: candidate lost, no removable held tile or refused removal.
 	bool bPreserveTiles = false;	// True when the generator preserves tiles outside invoker radius.
+	int32 PoolHeadroomInSlots = 0;	// Slots ReleaseHeldTilesToHeadroom keeps free; 0 without a Detour mesh.
+	int32 SlotsPerBuild = 1;	// Pool slots a build in flight takes, FRecastNavMeshGenerator::GetSlotsPerClaim.
+	ENavMeshCoverageTickResult LastCoverageTickResult = ENavMeshCoverageTickResult::Inactive;
 };
 
 #if WITH_RECAST
@@ -759,6 +777,8 @@ struct UE_INTERNAL FNavMeshMemoryStats
 	int32 MaxTileCount = 0;		// Pool capacity, from dtNavMesh::getMaxTiles.
 };
 #endif // WITH_RECAST
+
+struct FNavMeshTileDebugOverview;
 
 UCLASS(config=Engine, defaultconfig, hidecategories=(Input,Rendering,Tags,Transformation,Actor,Layers,Replication), notplaceable, MinimalAPI)
 class ARecastNavMesh : public ANavigationData
@@ -1379,6 +1399,13 @@ public:
 	
 	/** Returns the tile size in world units. */
 	NAVIGATIONSYSTEM_API float GetTileSizeUU() const;
+
+	/** WorldLocation in tile units from the Detour origin: the floor of each axis is GetNavMeshTileXY, the fraction the position inside
+	 *  that tile. False without a Detour mesh. */
+	NAVIGATIONSYSTEM_API bool WorldToNavMeshTileSpace(const FVector& WorldLocation, FVector2D& OutTileSpaceLocation) const;
+
+	/** Inverse of WorldToNavMeshTileSpace for the horizontal plane. False without a Detour mesh. */
+	NAVIGATIONSYSTEM_API bool NavMeshTileSpaceToWorld(const FVector2D& TileSpaceLocation, FVector2D& OutWorldLocationXY) const;
 	
 	/** Whether NavMesh should adjust its tile pool size when NavBounds are changed */
 	NAVIGATIONSYSTEM_API bool IsResizable() const;
@@ -1539,6 +1566,10 @@ public:
 	/** Rectangle of tile coords covered by the state grid. */
 	const FNavMeshTileGridExtent& GetTileGridExtent() const { return TileGridExtent; }
 
+	/** The tile rectangle the nav bounds cover at the tile size, whether or not progressive build keeps a tile state grid over it; empty
+	 *  without a generator or valid bounds. Game-thread only. */
+	NAVIGATIONSYSTEM_API FNavMeshTileGridExtent GetNavBoundsTileExtent() const;
+
 	/** True when Coord is inside the current grid extent. Useful to distinguish "not in grid" from "in grid, NotBuilt". */
 	bool IsTileCoordInGrid(const FIntPoint& Coord) const { return TileGridExtent.Contains(Coord); }
 
@@ -1552,6 +1583,11 @@ public:
 	 *  Returns false (and leaves OutStats default) when progressive build is off or there is no runtime generator.
 	 *  Game-thread only. */
 	NAVIGATIONSYSTEM_API bool GetAdaptiveBuildStats(FAdaptiveNavMeshBuildStats& OutStats) const;
+
+	/** Fills OutOverview for the tiles in Window: OutOfExtent, Built and HasLayers from this navmesh, the generator's set and queue bits through
+	 *  FRecastNavMeshGenerator::AddTileDebugOverviewFlags, and significance while the field runs. Window.Num() must not exceed
+	 *  FNavMeshTileGridExtent::MaxAllowedNum, the tile state grid's cap; the function checks it. Game-thread only. */
+	NAVIGATIONSYSTEM_API void GatherTileDebugOverview(const FNavMeshTileGridExtent& Window, FNavMeshTileDebugOverview& OutOverview) const;
 
 #if WITH_RECAST
 	/** Returns false (and leaves OutStats default) when there is no runtime dtNavMesh. 

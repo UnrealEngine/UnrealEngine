@@ -45,6 +45,7 @@
 #include "Detour/DetourAlloc.h"
 #include "Detour/DetourCommon.h"
 #include "NavMesh/RecastNavMeshGenerator.h"
+#include "NavMesh/NavMeshTileDebugOverview.h"
 #endif // WITH_RECAST
 
 #include "NavMesh/NavMeshRenderingComponent.h"
@@ -1681,7 +1682,7 @@ bool ARecastNavMesh::GetAdaptiveBuildStats(FAdaptiveNavMeshBuildStats& OutStats)
 
 	// Generator-side queues and sets.
 	OutStats.PendingCount = MyGenerator->PendingDirtyTiles.Num();
-	OutStats.BuildingCount = MyGenerator->RunningDirtyTiles.Num();
+	OutStats.BuildingCount = MyGenerator->RunningDirtyTiles.Num() + (MyGenerator->SyncTimeSlicedData.TileGeneratorSync.IsValid() ? 1 : 0);
 	OutStats.ActiveCount = MyGenerator->ActiveTileSet.Num();
 
 	// ExistingTileSet is a superset that already includes the active tiles, so passive = existing - active.
@@ -1695,8 +1696,92 @@ bool ARecastNavMesh::GetAdaptiveBuildStats(FAdaptiveNavMeshBuildStats& OutStats)
 	OutStats.CoverageTickCount = MyGenerator->NumCoverageTicks;
 	OutStats.StoppedAtComparisonTickCount = MyGenerator->NumCoverageTicksStoppedAtComparison;
 	OutStats.bPreserveTiles = MyGenerator->ShouldPreserveExistingTiles();
+	OutStats.LastCoverageTickResult = MyGenerator->LastCoverageTickResult;
+	OutStats.SlotsPerBuild = MyGenerator->GetSlotsPerClaim();
+	if (const dtNavMesh* DetourMesh = GetRecastMesh())
+	{
+		OutStats.PoolHeadroomInSlots = MyGenerator->GetPoolHeadroomInSlots(*DetourMesh);
+	}
 
 	return true;
+}
+
+bool ARecastNavMesh::WorldToNavMeshTileSpace(const FVector& WorldLocation, FVector2D& OutTileSpaceLocation) const
+{
+	return RecastNavMeshImpl && RecastNavMeshImpl->WorldToNavMeshTileSpace(WorldLocation, OutTileSpaceLocation);
+}
+
+bool ARecastNavMesh::NavMeshTileSpaceToWorld(const FVector2D& TileSpaceLocation, FVector2D& OutWorldLocationXY) const
+{
+	return RecastNavMeshImpl && RecastNavMeshImpl->NavMeshTileSpaceToWorld(TileSpaceLocation, OutWorldLocationXY);
+}
+
+FNavMeshTileGridExtent ARecastNavMesh::GetNavBoundsTileExtent() const
+{
+	check(IsInGameThread());
+	const FRecastNavMeshGenerator* MyGenerator = static_cast<const FRecastNavMeshGenerator*>(GetGenerator());
+	return MyGenerator ? MyGenerator->GetNavBoundsTileExtent() : FNavMeshTileGridExtent();
+}
+
+void ARecastNavMesh::GatherTileDebugOverview(const FNavMeshTileGridExtent& Window, FNavMeshTileDebugOverview& OutOverview) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ARecastNavMesh::GatherTileDebugOverview);
+
+	check(IsInGameThread());
+	check(Window.Num() <= FNavMeshTileGridExtent::MaxAllowedNum);
+
+	OutOverview.Window = Window;
+	OutOverview.bHasBuildStates = bEnableProgressiveBuild && TileGridExtent.Num() > 0;
+	OutOverview.Flags.Init(0, OutOverview.Window.Num());
+	OutOverview.Significance.Reset();
+	OutOverview.MaxSignificance = 0;
+
+	// getTileCountAt answers 0 for a coord with no layers, inside or outside the grid extent.
+	const dtNavMesh* DetourMesh = GetRecastMesh();
+	for (int32 Index = 0; Index < OutOverview.Flags.Num(); ++Index)
+	{
+		const FIntPoint Coord = OutOverview.Window.ToCoord(Index);
+		ENavMeshTileDebugOverviewFlags Flags = ENavMeshTileDebugOverviewFlags::None;
+		if (OutOverview.bHasBuildStates)
+		{
+			const ENavMeshTileBuildState BuildState = GetTileBuildState(Coord);
+			if (BuildState == ENavMeshTileBuildState::OutOfExtent)
+			{
+				Flags |= ENavMeshTileDebugOverviewFlags::OutOfExtent;
+			}
+			else if (BuildState == ENavMeshTileBuildState::Built)
+			{
+				Flags |= ENavMeshTileDebugOverviewFlags::Built;
+			}
+		}
+
+		if (DetourMesh && DetourMesh->getTileCountAt(Coord.X, Coord.Y) > 0)
+		{
+			Flags |= ENavMeshTileDebugOverviewFlags::HasLayers;
+		}
+
+		OutOverview.Flags[Index] = static_cast<uint8>(Flags);
+	}
+
+	const FRecastNavMeshGenerator* MyGenerator = static_cast<const FRecastNavMeshGenerator*>(GetGenerator());
+	if (MyGenerator == nullptr)
+	{
+		return;
+	}
+
+	MyGenerator->AddTileDebugOverviewFlags(OutOverview);
+
+	// IsValid is the public face of IsTileSignificanceAllowed: RefreshTileSignificance drops the field once that gate turns false.
+	const FNavMeshTileSignificanceField& SignificanceField = MyGenerator->GetTileSignificanceField();
+	if (SignificanceField.IsValid())
+	{
+		OutOverview.MaxSignificance = SignificanceField.GetMaxSignificance();
+		OutOverview.Significance.SetNumUninitialized(OutOverview.Flags.Num());
+		for (int32 Index = 0; Index < OutOverview.Significance.Num(); ++Index)
+		{
+			OutOverview.Significance[Index] = SignificanceField.GetTileSignificance(OutOverview.Window.ToCoord(Index));
+		}
+	}
 }
 
 bool ARecastNavMesh::GetMemoryStats(FNavMeshMemoryStats& OutStats) const

@@ -45,6 +45,13 @@ namespace UnrealBuildTool.Rules
 				PublicDependencyModuleNames.Add("MassEntityEditor");
 			}
 
+			// MassAdaptiveNavigationAgents binds FGameplayDebuggerCategory_AdaptiveNavigation::OnGatherAgentLocations, which AIModule declares,
+			// under WITH_GAMEPLAY_DEBUGGER; SetupGameplayDebuggerSupport defines that macro from the same flag.
+			if (Target.bUseGameplayDebugger)
+			{
+				PrivateDependencyModuleNames.Add("AIModule");
+			}
+
 			SetupGameplayDebuggerSupport(Target);
 		}
 	}

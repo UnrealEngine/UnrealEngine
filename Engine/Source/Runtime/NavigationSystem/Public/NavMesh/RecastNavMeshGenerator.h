@@ -44,6 +44,7 @@ struct dtLinkBuilderData;
 struct FNavigationElement;
 class dtNavMesh;
 class FNavRegenTimeSliceManager;
+struct FNavMeshTileDebugOverview;
 class UNavigationSystemV1;
 
 #define MAX_VERTS_PER_POLY	6
@@ -855,6 +856,10 @@ public:
 	/** Total navigable area box, sum of all navigation volumes bounding boxes */
 	FBox GetTotalBounds() const { return TotalNavBounds; }
 
+	/** The tile rectangle that covers TotalNavBounds at this generator's tile size, the extent the tile state grid takes when progressive
+	 *  build is on; empty without valid bounds or a positive tile size. */
+	FNavMeshTileGridExtent GetNavBoundsTileExtent() const;
+
 	const FRecastNavMeshCachedData& GetAdditionalCachedData() const { return AdditionalCachedData; }
 
 	NAVIGATIONSYSTEM_API bool HasDirtyTiles() const;
@@ -910,6 +915,10 @@ public:
 	/** True while TileCoord is in ExistingTileSet. Game-thread only. */
 	bool IsTileHeld(const FIntPoint& TileCoord) const { return ExistingTileSet.Contains(TileCoord); }
 
+	/** ORs this generator's bits into Overview.Flags, which must already hold Overview.Window.Num() entries: Active, Held and DeferredDirty
+	 *  from the tile sets, Pending and Running from the two build queues and the synchronous tile. Game-thread only. */
+	void AddTileDebugOverviewFlags(FNavMeshTileDebugOverview& Overview) const;
+
 	/** Adds a tile to ExistingTileSet and keeps HeldTilesBySignificance counted. No-op unless ShouldPreserveExistingTiles(). Game-thread only. */
 	NAVIGATIONSYSTEM_API void RegisterExistingTile(const FIntPoint& TileCoord);
 
@@ -942,8 +951,9 @@ protected:
 	/** Background coverage drain: first releases held tiles until CoveragePoolHeadroomInSlots slots are free, then injects up to
 	 *  MaxCoverageTilesPerTick NotBuilt tiles, most significant first. At the headroom line it injects at most as many as fit in the free
 	 *  slots after the builds in flight, at AverageLayersPerTile slots per build, each beating the held tile the next release would take by
-	 *  CoverageSignificanceMargin. The refs of the held tiles it released join OutUpdatedTileRefs. Game-thread only. */
-	NAVIGATIONSYSTEM_API void RunCoverageScan(TArray<FNavTileRef>& OutUpdatedTileRefs);
+	 *  CoverageSignificanceMargin. The refs of the held tiles it released join OutUpdatedTileRefs. Returns how the tick ended, which
+	 *  TickAsyncBuild stores in LastCoverageTickResult. Game-thread only. */
+	NAVIGATIONSYSTEM_API ENavMeshCoverageTickResult RunCoverageScan(TArray<FNavTileRef>& OutUpdatedTileRefs);
 
 	/** Clears every coverage run state (flags, log gates, tick counters, release stats, both counters) and drops the significance
 	 *  field. Called when the grid extent changes; a fresh generator gets the same state from the constructor. */
@@ -975,6 +985,9 @@ protected:
 
 	/** Pool slots ReleaseHeldTilesToHeadroom keeps free: CoveragePoolHeadroomInSlots clamped between 1 and a quarter of getMaxTiles(). */
 	NAVIGATIONSYSTEM_API int32 GetPoolHeadroomInSlots(const dtNavMesh& DetourMesh) const;
+
+	/** Pool slots the coverage drain reserves per build in flight: AverageLayersPerTile rounded up, at least 1. */
+	int32 GetSlotsPerClaim() const;
 
 	/** Removes held tiles least significant first, through the virtual ARecastNavMesh::RemoveTiles, until GetPoolHeadroomInSlots() slots are
 	 *  free or the per-tick budget is spent; the removed refs join OutReleasedTileRefs. Returns the significance of the held tile the next
@@ -1307,6 +1320,9 @@ protected:
 	/** Coverage tick stats; FAdaptiveNavMeshBuildStats documents each. Reset by ResetCoverageScanState. */
 	int32 NumCoverageTicks = 0;
 	int32 NumCoverageTicksStoppedAtComparison = 0;
+
+	/** The result of the last RunCoverageScan, stored by TickAsyncBuild; GetAdaptiveBuildStats copies it out. Reset by ResetCoverageScanState. */
+	ENavMeshCoverageTickResult LastCoverageTickResult = ENavMeshCoverageTickResult::Inactive;
 
 	/** Background coverage scan: set true when progressive build is on but preserve is
 	 *  off, so coverage stays inactive without per-tick logging. Stays set until ResetCoverageScanState clears it on a

@@ -21,6 +21,7 @@
 #include "NavigationSystem.h"
 #include "FramePro/FrameProProfiler.h"
 #include "NavMesh/RecastVersion.h"
+#include "NavMesh/NavMeshTileDebugOverview.h"
 #include "UObject/GarbageCollection.h"
 
 #if WITH_RECAST
@@ -6265,6 +6266,18 @@ void FRecastNavMeshGenerator::UpdateNavigationBounds()
 	UpdateNavMeshTileStateGridExtent();
 }
 
+FNavMeshTileGridExtent FRecastNavMeshGenerator::GetNavBoundsTileExtent() const
+{
+	const FVector::FReal TileSizeInWorldUnits = Config.GetTileSizeUU();
+	if (!TotalNavBounds.IsValid || TileSizeInWorldUnits <= 0)
+	{
+		return FNavMeshTileGridExtent();
+	}
+
+	const FRcTileBox TileBox(TotalNavBounds, RcNavMeshOrigin, TileSizeInWorldUnits);
+	return FNavMeshTileGridExtent::FromInclusiveBounds(TileBox.XMin, TileBox.XMax, TileBox.YMin, TileBox.YMax);
+}
+
 void FRecastNavMeshGenerator::UpdateNavMeshTileStateGridExtent()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRecastNavMeshGenerator::UpdateNavMeshTileStateGridExtent);
@@ -6294,9 +6307,7 @@ void FRecastNavMeshGenerator::UpdateNavMeshTileStateGridExtent()
 		}
 		else
 		{
-			const FRcTileBox TileBox(TotalNavBounds, RcNavMeshOrigin, TileSizeInWorldUnits);
-			DestNavMesh->UpdateTileStateGridExtent(
-				FNavMeshTileGridExtent::FromInclusiveBounds(TileBox.XMin, TileBox.XMax, TileBox.YMin, TileBox.YMax));
+			DestNavMesh->UpdateTileStateGridExtent(GetNavBoundsTileExtent());
 		}
 	}
 
@@ -6328,6 +6339,7 @@ void FRecastNavMeshGenerator::ResetCoverageScanState()
 	LastComparedHeldSignificance = -1;
 	NumCoverageTicks = 0;
 	NumCoverageTicksStoppedAtComparison = 0;
+	LastCoverageTickResult = ENavMeshCoverageTickResult::Inactive;
 }
 
 bool FRecastNavMeshGenerator::IsTileSignificanceAllowed() const
@@ -6502,6 +6514,73 @@ bool FRecastNavMeshGenerator::IsTileBuildInFlight(const FIntPoint& Coord) const
 		|| (SyncGenerator.IsValid() && SyncGenerator->GetTileX() == Coord.X && SyncGenerator->GetTileY() == Coord.Y);
 }
 
+namespace UE::NavMesh::Private
+{
+	/** ORs Flag into every cell of Overview whose coord is in TileSet, probing the set per cell or walking the set, whichever is smaller. */
+	static void AddFlagToTilesInSet(FNavMeshTileDebugOverview& Overview, const TSet<FIntPoint>& TileSet, ENavMeshTileDebugOverviewFlags Flag)
+	{
+		const uint8 Bit = static_cast<uint8>(Flag);
+		if (TileSet.Num() < Overview.Flags.Num())
+		{
+			for (const FIntPoint& Coord : TileSet)
+			{
+				const int32 Index = Overview.Window.ToIndex(Coord);
+				if (Index != INDEX_NONE)
+				{
+					Overview.Flags[Index] |= Bit;
+				}
+			}
+
+			return;
+		}
+
+		for (int32 Index = 0; Index < Overview.Flags.Num(); ++Index)
+		{
+			if (TileSet.Contains(Overview.Window.ToCoord(Index)))
+			{
+				Overview.Flags[Index] |= Bit;
+			}
+		}
+	}
+}
+
+void FRecastNavMeshGenerator::AddTileDebugOverviewFlags(FNavMeshTileDebugOverview& Overview) const
+{
+	check(IsInGameThread());
+	check(Overview.Flags.Num() == Overview.Window.Num());
+
+	// The sets can hold the whole map and the window can too, so each costs the smaller of the two; the queues are short, so they are
+	// walked once each.
+	UE::NavMesh::Private::AddFlagToTilesInSet(Overview, ActiveTileSet, ENavMeshTileDebugOverviewFlags::Active);
+	UE::NavMesh::Private::AddFlagToTilesInSet(Overview, ExistingTileSet, ENavMeshTileDebugOverviewFlags::Held);
+	UE::NavMesh::Private::AddFlagToTilesInSet(Overview, DeferredDirtyTileSet, ENavMeshTileDebugOverviewFlags::DeferredDirty);
+
+	const auto AddFlagToTile = [&Overview](const FIntPoint& Coord, ENavMeshTileDebugOverviewFlags Flag)
+	{
+		const int32 Index = Overview.Window.ToIndex(Coord);
+		if (Index != INDEX_NONE)
+		{
+			Overview.Flags[Index] |= static_cast<uint8>(Flag);
+		}
+	};
+
+	for (const FPendingTileElement& Element : PendingDirtyTiles)
+	{
+		AddFlagToTile(Element.Coord, ENavMeshTileDebugOverviewFlags::Pending);
+	}
+
+	for (const TRunningTileElement<FRecastTileGeneratorWrapper>& Element : RunningDirtyTiles)
+	{
+		AddFlagToTile(Element.Coord, ENavMeshTileDebugOverviewFlags::Running);
+	}
+
+	const TSharedPtr<FRecastTileGenerator>& SyncGenerator = SyncTimeSlicedData.TileGeneratorSync;
+	if (SyncGenerator.IsValid())
+	{
+		AddFlagToTile(FIntPoint(SyncGenerator->GetTileX(), SyncGenerator->GetTileY()), ENavMeshTileDebugOverviewFlags::Running);
+	}
+}
+
 void FRecastNavMeshGenerator::OnTileBuildStateChanged(const FIntPoint& TileCoord, ENavMeshTileBuildState NewState)
 {
 	check(IsInGameThread());
@@ -6547,6 +6626,11 @@ int32 FRecastNavMeshGenerator::GetPoolHeadroomInSlots(const dtNavMesh& DetourMes
 
 	return FMath::Clamp(DestNavMesh->CoveragePoolHeadroomInSlots, MinPoolHeadroomInSlots
 		, FMath::Max(MinPoolHeadroomInSlots, DetourMesh.getMaxTiles() / MaxPoolHeadroomDivisor));
+}
+
+int32 FRecastNavMeshGenerator::GetSlotsPerClaim() const
+{
+	return FMath::Max(1, FMath::CeilToInt32(DestNavMesh->AverageLayersPerTile));
 }
 
 int32 FRecastNavMeshGenerator::ReleaseHeldTilesToHeadroom(const dtNavMesh& DetourMesh, TArray<FNavTileRef>& OutReleasedTileRefs)
@@ -6611,7 +6695,7 @@ int32 FRecastNavMeshGenerator::ReleaseHeldTilesToHeadroom(const dtNavMesh& Detou
 	return -1;
 }
 
-void FRecastNavMeshGenerator::RunCoverageScan(TArray<FNavTileRef>& OutUpdatedTileRefs)
+ENavMeshCoverageTickResult FRecastNavMeshGenerator::RunCoverageScan(TArray<FNavTileRef>& OutUpdatedTileRefs)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRecastNavMeshGenerator::RunCoverageScan);
 
@@ -6619,12 +6703,12 @@ void FRecastNavMeshGenerator::RunCoverageScan(TArray<FNavTileRef>& OutUpdatedTil
 
 	if (bCoverageScanInactiveUntilReset)
 	{
-		return;
+		return ENavMeshCoverageTickResult::Inactive;
 	}
 
 	if (DestNavMesh == nullptr || !DestNavMesh->bEnableProgressiveBuild)
 	{
-		return;
+		return ENavMeshCoverageTickResult::ProgressiveBuildOff;
 	}
 
 	// Runtime only: the drain below grows the navmesh from the invokers outward. In the editor it would spread from the tiles a
@@ -6632,7 +6716,7 @@ void FRecastNavMeshGenerator::RunCoverageScan(TArray<FNavTileRef>& OutUpdatedTil
 	const UWorld* World = GetWorld();
 	if (World == nullptr || !World->IsGameWorld())
 	{
-		return;
+		return ENavMeshCoverageTickResult::NotGameWorld;
 	}
 
 	// Coverage needs bPreserveExistingTiles, which RestrictBuildingToActiveTiles sets from the navigation system.
@@ -6642,20 +6726,20 @@ void FRecastNavMeshGenerator::RunCoverageScan(TArray<FNavTileRef>& OutUpdatedTil
 		UE_LOGF(LogNavigation, Log, "%ls: progressive build is on without bPreserveTilesOutsideInvokerRadius; "
 			"background coverage stays inactive (grid still maintained).", *DestNavMesh->GetName());
 		bCoverageScanInactiveUntilReset = true;
-		return;
+		return ENavMeshCoverageTickResult::Inactive;
 	}
 
 	const FPImplRecastNavMesh* NavMeshImpl = DestNavMesh->GetRecastNavMeshImpl();
 	const dtNavMesh* DetourMesh = NavMeshImpl ? NavMeshImpl->GetRecastMesh() : nullptr;
 	if (DetourMesh == nullptr)
 	{
-		return;
+		return ENavMeshCoverageTickResult::NoDetourMesh;
 	}
 
 	// The drain follows the significance ranking. Without a field the NotBuilt walk has no counts and yields nothing.
 	if (!TileSignificanceField.IsValid())
 	{
-		return;
+		return ENavMeshCoverageTickResult::NoSignificanceField;
 	}
 
 	// The headroom pass runs before the backlog gate: the builds in flight consume the headroom whether or not the drain injects this tick.
@@ -6669,7 +6753,7 @@ void FRecastNavMeshGenerator::RunCoverageScan(TArray<FNavTileRef>& OutUpdatedTil
 	{
 		UE_LOGF(LogNavigation, VeryVerbose, "%ls: background coverage yielding - pending build backlog deep (%d >= %d)."
 			, *DestNavMesh->GetName(), PendingDirtyTiles.Num(), DestNavMesh->CoveragePendingBacklogLimit);
-		return;
+		return ENavMeshCoverageTickResult::BacklogFull;
 	}
 
 	// Headroom line: the pass keeps GetPoolHeadroomInSlots() slots free for builds in flight. A claim reserves SlotsPerClaim slots (usage
@@ -6680,7 +6764,7 @@ void FRecastNavMeshGenerator::RunCoverageScan(TArray<FNavTileRef>& OutUpdatedTil
 	const int32 LineUsage = PoolMax - GetPoolHeadroomInSlots(*DetourMesh);
 	const int32 PoolUsage = GetTilePoolUsage();
 	const int32 MeshTiles = DetourMesh->getTileCount();
-	const int32 SlotsPerClaim = FMath::Max(1, FMath::CeilToInt32(DestNavMesh->AverageLayersPerTile));
+	const int32 SlotsPerClaim = GetSlotsPerClaim();
 	const int32 SlotsBelowLine = LineUsage - PoolUsage;
 	const bool bPoolAtLine = PoolMax <= 0 || bReleasedThisTick || SlotsBelowLine <= SlotsPerClaim;
 	const int32 MaxInjectSetting = FMath::Max(DestNavMesh->MaxCoverageTilesPerTick, 0);
@@ -6702,6 +6786,7 @@ void FRecastNavMeshGenerator::RunCoverageScan(TArray<FNavTileRef>& OutUpdatedTil
 	// A candidate stays peeked until it is injected or found in flight, so one that loses the comparison waits for the next tick. A re-sort at
 	// the walk's end can offer a popped candidate again; ReAddTiles merges duplicate coords, so it is built once.
 	int32 Injected = 0;
+	bool bStoppedAtComparison = false;
 	TArray<FNavMeshDirtyTileElement> Batch;
 	Batch.Reserve(MaxInject);
 
@@ -6729,6 +6814,7 @@ void FRecastNavMeshGenerator::RunCoverageScan(TArray<FNavTileRef>& OutUpdatedTil
 			if (LowestRemovableHeldSignificance < 0 || CandidateSignificance <= LowestRemovableHeldSignificance + Margin)
 			{
 				++NumCoverageTicksStoppedAtComparison;
+				bStoppedAtComparison = true;
 				break;
 			}
 		}
@@ -6770,6 +6856,19 @@ void FRecastNavMeshGenerator::RunCoverageScan(TArray<FNavTileRef>& OutUpdatedTil
 			, "%ls: background coverage injected %d tile(s) - pool usage %d/%d counting builds in flight, line at %d, pending=%d."
 			, *DestNavMesh->GetName(), Batch.Num(), PoolUsage, PoolMax, LineUsage, PendingDirtyTiles.Num());
 	}
+
+	// An injection outranks a comparison stop in the same tick: the panel asks whether coverage still makes progress.
+	if (Batch.Num() > 0)
+	{
+		return ENavMeshCoverageTickResult::Injected;
+	}
+
+	if (bStoppedAtComparison)
+	{
+		return ENavMeshCoverageTickResult::StoppedAtComparison;
+	}
+
+	return MaxInject <= 0 ? ENavMeshCoverageTickResult::NoInjectionBudget : ENavMeshCoverageTickResult::NothingToInject;
 }
 
 bool FRecastNavMeshGenerator::ConstructTiledNavMesh()
@@ -7120,7 +7219,7 @@ void FRecastNavMeshGenerator::TickAsyncBuild(float DeltaSeconds)
 	// Self-gated (progressive build + invoker mode + preserve + pool/queue headroom); a cheap no-op otherwise. The held tiles it
 	// released this tick join the updated list, so they take the same invalidation and redraw as the landings below.
 	TArray<FNavTileRef> UpdatedTileRefs;
-	RunCoverageScan(UpdatedTileRefs);
+	LastCoverageTickResult = RunCoverageScan(UpdatedTileRefs);
 
 	UpdatedTileRefs.Append(ProcessTileTasksAndGetUpdatedTiles(NumTasksToSubmit));
 			

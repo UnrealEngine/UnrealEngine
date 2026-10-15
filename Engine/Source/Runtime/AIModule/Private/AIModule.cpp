@@ -24,6 +24,7 @@
 #include "GameplayDebugger/GameplayDebuggerCategory_BehaviorTree.h"
 #include "GameplayDebugger/GameplayDebuggerCategory_EQS.h"
 #include "GameplayDebugger/GameplayDebuggerCategory_Navmesh.h"
+#include "GameplayDebugger/GameplayDebuggerCategory_AdaptiveNavigation.h"
 #include "GameplayDebugger/GameplayDebuggerCategory_Perception.h"
 #include "GameplayDebugger/GameplayDebuggerCategory_PerceptionSystem.h"
 #include "GameplayDebugger/GameplayDebuggerCategory_NavLocalGrid.h"
@@ -80,6 +81,9 @@ void FAIModule::StartupModule()
 	GameplayDebuggerModule.RegisterCategory("BehaviorTree", IGameplayDebugger::FOnGetCategory::CreateStatic(&FGameplayDebuggerCategory_BehaviorTree::MakeInstance), EGameplayDebuggerCategoryState::EnabledInGame, 2);
 	GameplayDebuggerModule.RegisterCategory("EQS", IGameplayDebugger::FOnGetCategory::CreateStatic(&FGameplayDebuggerCategory_EQS::MakeInstance));
 	GameplayDebuggerModule.RegisterCategory("Navmesh", IGameplayDebugger::FOnGetCategory::CreateStatic(&FGameplayDebuggerCategory_Navmesh::MakeInstance), EGameplayDebuggerCategoryState::Disabled, 0);
+	GameplayDebuggerModule.RegisterCategory("AdaptiveNavigation"
+		, IGameplayDebugger::FOnGetCategory::CreateStatic(&FGameplayDebuggerCategory_AdaptiveNavigation::MakeInstance)
+		, EGameplayDebuggerCategoryState::Disabled);
 	GameplayDebuggerModule.RegisterCategory("Perception", IGameplayDebugger::FOnGetCategory::CreateStatic(&FGameplayDebuggerCategory_Perception::MakeInstance));
 	GameplayDebuggerModule.RegisterCategory("PerceptionSystem", IGameplayDebugger::FOnGetCategory::CreateStatic(&FGameplayDebuggerCategory_PerceptionSystem::MakeInstance));
 	GameplayDebuggerModule.RegisterCategory("NavGrid", IGameplayDebugger::FOnGetCategory::CreateStatic(&FGameplayDebuggerCategory_NavLocalGrid::MakeInstance), EGameplayDebuggerCategoryState::Hidden);
@@ -103,6 +107,7 @@ void FAIModule::ShutdownModule()
 		GameplayDebuggerModule.UnregisterCategory("BehaviorTree");
 		GameplayDebuggerModule.UnregisterCategory("EQS");
 		GameplayDebuggerModule.UnregisterCategory("Navmesh");
+		GameplayDebuggerModule.UnregisterCategory("AdaptiveNavigation");
 		GameplayDebuggerModule.UnregisterCategory("Perception");
 		GameplayDebuggerModule.UnregisterCategory("NavGrid");
 		GameplayDebuggerModule.NotifyCategoriesChanged();

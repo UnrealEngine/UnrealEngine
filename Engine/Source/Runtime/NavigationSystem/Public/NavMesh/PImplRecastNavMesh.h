@@ -74,6 +74,13 @@ public:
 	/** Retrieves XY coordinates of tile specified by position */
 	NAVIGATIONSYSTEM_API bool GetNavMeshTileXY(const FVector& Point, int32& OutX, int32& OutY) const;
 
+	/** Point in tile units from the Detour origin: the floor of each axis is GetNavMeshTileXY, the fraction the position inside that tile.
+	 *  False without a Detour mesh. */
+	NAVIGATIONSYSTEM_API bool WorldToNavMeshTileSpace(const FVector& Point, FVector2D& OutTileSpaceLocation) const;
+
+	/** Inverse of WorldToNavMeshTileSpace for the horizontal plane. False without a Detour mesh. */
+	NAVIGATIONSYSTEM_API bool NavMeshTileSpaceToWorld(const FVector2D& TileSpaceLocation, FVector2D& OutPointXY) const;
+
 	/** Retrieves list of tiles that intersect specified bounds */
 	NAVIGATIONSYSTEM_API void GetNavMeshTilesIn(const TArray<FBox>& InclusionBounds, TArray<FNavTileRef>& OutRefs) const;
 
