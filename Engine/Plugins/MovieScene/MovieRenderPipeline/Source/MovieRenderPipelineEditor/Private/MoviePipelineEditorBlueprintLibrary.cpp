@@ -400,14 +400,16 @@ FString UMoviePipelineEditorBlueprintLibrary::TryResolveOutputDirectoryFromJob(U
 
 	if (InJob->IsUsingGraphConfiguration())
 	{
-		const bool bGetNextVersion = false;
 		FMovieGraphFilenameResolveParams Params;
 		Params.Job = InJob;
 		Params.InitializationTime = FDateTime::UtcNow();
 		Params.InitializationTimeOffset = FDateTime::Now() - FDateTime::UtcNow();
-		Params.Version = UMovieGraphBlueprintLibrary::ResolveVersionNumber(Params, bGetNextVersion);
 		Params.RenderDataIdentifier.RootBranchName = UMovieGraphNode::GlobalsPinName;
 		Params.EvaluatedConfig = EvaluatedGraph;
+
+		// The version lookup reads the evaluated graph and branch name from Params, so it must happen after they're set.
+		constexpr bool bGetNextVersion = false;
+		Params.Version = UMovieGraphBlueprintLibrary::ResolveVersionNumber(Params, bGetNextVersion);
 
 		FMovieGraphResolveArgs Dummy;
 		OutResolvedPath = UMovieGraphBlueprintLibrary::ResolveFilenameFormatArguments(FormatString, Params, Dummy);
