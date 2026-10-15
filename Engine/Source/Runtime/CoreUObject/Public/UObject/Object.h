@@ -401,6 +401,16 @@ public:
 	 */
 	COREUOBJECT_API virtual void Serialize(FArchive& Ar);
 	COREUOBJECT_API virtual void Serialize(FStructuredArchive::FRecord Record);
+#if WITH_EDITOR
+	/**
+	 * Called at the end of UClass::SerializeDefaultObject, which serializes Class Default Objects without calling
+	 * Serialize. Used for classes that need to establish invariants after load serialization on Class Default
+	 * Objects. We hope to remove the need for it, so projects should avoid using it if possible.
+	 */
+	UE_INTERNAL virtual void PostSerializeDefaultObject(FArchive& Ar)
+	{
+	}
+#endif
 #if WITH_EDITORONLY_DATA
 	/**
 	 * Call Ar.UsingCustomVersion for every CustomVersion that might be serialized by this class when saving.

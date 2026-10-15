@@ -6451,6 +6451,9 @@ void UClass::SerializeDefaultObject(UObject* Object, FStructuredArchive::FSlot S
 		SerializeContext->SerializedObjectScriptEndOffset = UnderlyingArchive.Tell();
 	}
 #endif
+#if WITH_EDITOR
+	Object->PostSerializeDefaultObject(UnderlyingArchive);
+#endif
 }
 
 void UClass::SerializeSparseClassData(FStructuredArchive::FSlot Slot)

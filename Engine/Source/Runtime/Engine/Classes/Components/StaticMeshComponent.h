@@ -546,6 +546,10 @@ public:
 	ENGINE_API virtual void ExportCustomProperties(FOutputDevice& Out, uint32 Indent) override;
 	ENGINE_API virtual void ImportCustomProperties(const TCHAR* SourceText, FFeedbackContext* Warn) override;	
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
+#if WITH_EDITOR
+	UE_INTERNAL_OVERRIDE
+	ENGINE_API virtual void PostSerializeDefaultObject(FArchive& Ar) override;
+#endif
 	ENGINE_API virtual void PostInitProperties() override;
 	ENGINE_API virtual void PostReinitProperties() override;
 	ENGINE_API virtual void PostApplyToComponent() override;

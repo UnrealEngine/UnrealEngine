@@ -729,6 +729,15 @@ void USkinnedMeshComponent::Serialize(FArchive& Ar)
 
 }
 
+#if WITH_EDITOR
+void USkinnedMeshComponent::PostSerializeDefaultObject(FArchive& Ar)
+{
+	Super::PostSerializeDefaultObject(Ar);
+
+	NotifyIfSkinnedAssetChanged();
+}
+#endif
+
 void USkinnedMeshComponent::PostLoad()
 {
 	Super::PostLoad();

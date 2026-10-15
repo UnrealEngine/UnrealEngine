@@ -482,6 +482,15 @@ void UStaticMeshComponent::Serialize(FArchive& Ar)
 	}
 }
 
+#if WITH_EDITOR
+void UStaticMeshComponent::PostSerializeDefaultObject(FArchive& Ar)
+{
+	Super::PostSerializeDefaultObject(Ar);
+
+	NotifyIfStaticMeshChanged();
+}
+#endif
+
 void UStaticMeshComponent::PostApplyToComponent()
 {
 	NotifyIfStaticMeshChanged();

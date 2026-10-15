@@ -1345,6 +1345,10 @@ public:
 	//~ Begin UObject Interface
 	ENGINE_API virtual void BeginDestroy() override;
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
+#if WITH_EDITOR
+	UE_INTERNAL_OVERRIDE
+	ENGINE_API virtual void PostSerializeDefaultObject(FArchive& Ar) override;
+#endif
 	ENGINE_API virtual void PostLoad() override;
 	ENGINE_API virtual void PostApplyToComponent() override;
 	ENGINE_API virtual void PostReinitProperties() override;
