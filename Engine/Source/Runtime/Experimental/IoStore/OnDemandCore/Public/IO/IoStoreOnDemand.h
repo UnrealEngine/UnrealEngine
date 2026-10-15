@@ -481,6 +481,11 @@ enum class EOnDemandGetInstallSizeOptions : uint8
 	None					= 0,
 	/** Follow soft references when gathering packages to install. */
 	IncludeSoftReferences	= 1 << 0,
+	/**
+	 * Count a package as on-demand whenever a mounted on-demand container has it, even if a higher-priority backend
+	 * (e.g. a resident pak) also does. For measuring content that is resident here but installed on demand elsewhere.
+	 */
+	PreferOnDemandPackageStore	= 1 << 1,
 };
 ENUM_CLASS_FLAGS(EOnDemandGetInstallSizeOptions);
 

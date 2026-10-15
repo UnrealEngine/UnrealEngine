@@ -12,6 +12,7 @@
 #include "IO/IoAllocators.h"
 #include "IO/IoContainers.h"
 #include "IO/HttpIoDispatcher.h"
+#include "Misc/EnumClassFlags.h"
 #include "Misc/TVariant.h"
 #include "OnDemandContentFilter.h"
 #include "OnDemandIoStore.h"
@@ -57,12 +58,25 @@ void VisitPackageDependencies(
 	bool bIncludeSoftReferences, 
 	FPackageDependencyVisitor Visitor, 
 	TOptional<FFPackageDependencySoftRefFilter> SoftRefFilter = {},
-	FPackageStoreReadScope* InReadScope = nullptr);
+	FPackageStoreReadScope* InReadScope = nullptr,
+	bool bPreferOnDemandPackageStore = false);
 
 /** Package name when it can be resolved (editor, or container metadata staged with -ContainerMeta), otherwise the ID. Only intended for logging. */
 FString GetPackageIdDebugString(FPackageId PackageId);
 
 ////////////////////////////////////////////////////////////////////////////////
+enum class EResolveChunksToInstallOptions : uint8
+{
+	None						= 0,
+	IncludeSoftReferences		= 1 << 0,
+	/** Resolve each shader map to the one copy the resolved content downloads, for measuring it. Installs pin every
+	 *  mounted copy instead, since a shader map loads from whichever library holding it has the highest priority. */
+	ResolveOneShaderMapCopy		= 1 << 1,
+	/** Count a package as on-demand whenever a mounted on-demand container has it, even if another backend does too. */
+	PreferOnDemandPackageStore	= 1 << 2,
+};
+ENUM_CLASS_FLAGS(EResolveChunksToInstallOptions);
+
 void ResolveChunksToInstall(
 	const TSharedPtr<IOnDemandPackageStoreBackend>& OnDemandPackageStore,
 	const TSet<FSharedOnDemandContainer>& Containers,
@@ -70,10 +84,7 @@ void ResolveChunksToInstall(
 	const TSet<FPackageId>& PackageIds,
 	const TArray<FPackageId>& ExcludedPackageIds,
 	const FOnDemandContentFilterSet& ContentFilters,
-	bool bIncludeSoftReferences,
-	/** Resolve each shader map to the one copy the resolved content downloads, for measuring it. Installs pin every
-	 *  mounted copy instead, since a shader map loads from whichever library holding it has the highest priority. */
-	bool bResolveOneShaderMapCopy,
+	EResolveChunksToInstallOptions Options,
 
 	FOnDemandResolvedChunkEntries& OutResolvedContainerChunks,
 	TSet<FIoChunkId>& OutMissing);

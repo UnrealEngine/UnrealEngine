@@ -295,6 +295,22 @@ FString FOnDemandContainer::UniqueName() const
 }
 
 ///////////////////////////////////////////////////////////////////////////////
+static Private::EResolveChunksToInstallOptions GetResolveOptionsForInstallSize(EOnDemandGetInstallSizeOptions Options)
+{
+	// Sizes measure the one shader map copy the content downloads; installs pin every copy.
+	Private::EResolveChunksToInstallOptions ResolveOptions = Private::EResolveChunksToInstallOptions::ResolveOneShaderMapCopy;
+	if (EnumHasAnyFlags(Options, EOnDemandGetInstallSizeOptions::IncludeSoftReferences))
+	{
+		ResolveOptions |= Private::EResolveChunksToInstallOptions::IncludeSoftReferences;
+	}
+	if (EnumHasAnyFlags(Options, EOnDemandGetInstallSizeOptions::PreferOnDemandPackageStore))
+	{
+		ResolveOptions |= Private::EResolveChunksToInstallOptions::PreferOnDemandPackageStore;
+	}
+	return ResolveOptions;
+}
+
+///////////////////////////////////////////////////////////////////////////////
 FOnDemandIoStore::FOnDemandIoStore()
 {
 #if !UE_BUILD_SHIPPING
@@ -889,7 +905,7 @@ TIoStatusOr<FOnDemandInstallSizeResult> FOnDemandIoStore::GetInstallSize(const F
 		return Status;
 	}
 
-	const bool bIncludeSoftReferences	= EnumHasAnyFlags(Args.Options, EOnDemandGetInstallSizeOptions::IncludeSoftReferences);
+	const EResolveChunksToInstallOptions ResolveOptions = GetResolveOptionsForInstallSize(Args.Options);
 
 	FOnDemandResolvedChunkEntries ResolvedChunks;
 	TSet<FIoChunkId> Missing;
@@ -901,8 +917,7 @@ TIoStatusOr<FOnDemandInstallSizeResult> FOnDemandIoStore::GetInstallSize(const F
 		PackageIdsToInstall,
 		Args.ExcludedPackageIds,
 		ContentFilterSet,
-		bIncludeSoftReferences,
-		/*bResolveOneShaderMapCopy=*/true,
+		ResolveOptions,
 		ResolvedChunks,
 		Missing);
 
@@ -940,7 +955,7 @@ FIoStatus FOnDemandIoStore::GetInstallSizesByMountId(const FOnDemandGetInstallSi
 		return Status;
 	}
 
-	const bool bIncludeSoftReferences	= EnumHasAnyFlags(Args.Options, EOnDemandGetInstallSizeOptions::IncludeSoftReferences);
+	const EResolveChunksToInstallOptions ResolveOptions = GetResolveOptionsForInstallSize(Args.Options);
 
 	FOnDemandResolvedChunkEntries ResolvedChunks;
 	TSet<FIoChunkId> Missing;
@@ -952,8 +967,7 @@ FIoStatus FOnDemandIoStore::GetInstallSizesByMountId(const FOnDemandGetInstallSi
 		PackageIdsToInstall,
 		Args.ExcludedPackageIds,
 		ContentFilterSet,
-		bIncludeSoftReferences,
-		/*bResolveOneShaderMapCopy=*/true,
+		ResolveOptions,
 		ResolvedChunks,
 		Missing);
 
@@ -1971,6 +1985,23 @@ FIoStatus FOnDemandIoStore::GetContainersForInstall(
 				FIoStatus Status = FIoStatusBuilder(EIoErrorCode::PendingEncryptionKey)
 					<< TEXT("Trying to install content from encrypted container '")
 					<< Container->Name()
+					<< TEXT("'");
+				return Status;
+			}
+
+			continue;
+		}
+
+		// A container waiting on its host group is not mounted yet either.
+		if (Container->HasAnyFlags(EOnDemandContainerFlags::PendingHostGroup))
+		{
+			if (MountId == Container->MountId)
+			{
+				FIoStatus Status = FIoStatusBuilder(EIoErrorCode::PendingHostGroup)
+					<< TEXT("Trying to install content from container '")
+					<< Container->Name()
+					<< TEXT("' that is waiting on host group '")
+					<< Container->HostGroupName.ToString()
 					<< TEXT("'");
 				return Status;
 			}

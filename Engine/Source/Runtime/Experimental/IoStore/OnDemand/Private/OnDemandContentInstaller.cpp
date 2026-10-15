@@ -220,12 +220,25 @@ struct FGetPackageStoreEntryParams
 	FPackageId PackageId;
 	FPackageStoreEntry& OutPackageStoreEntry;
 	bool& bOutOnDemand;
+	bool bPreferOnDemand = false;
 };
 
 static EPackageStoreEntryStatus GetPackageStoreEntry(FGetPackageStoreEntryParams Params)
 {
 	EPackageStoreEntryStatus EntryStatus = EPackageStoreEntryStatus::Missing;
 	Params.bOutOnDemand = false;
+
+	// Ask the on-demand package store before backends that would otherwise answer first, such as the file backend
+	// serving a resident copy of the same package.
+	if (Params.bPreferOnDemand && Params.OnDemandPackageStore != nullptr)
+	{
+		EntryStatus = Params.OnDemandPackageStore->GetPackageStoreEntryInternal(Params.PackageId, Params.OutPackageStoreEntry);
+		if (EntryStatus == EPackageStoreEntryStatus::Ok)
+		{
+			Params.bOutOnDemand = true;
+			return EntryStatus;
+		}
+	}
 
 	// A loose package on disk, such as the editor's source copy of a module, gets a LinkerLoad entry with no
 	// dependencies, because its imports are only read when the linker loads it. Keep looking for a cooked entry that
@@ -380,7 +393,8 @@ void VisitPackageDependencies(
 	bool bIncludeSoftReferences, 
 	FPackageDependencyVisitor Visitor,
 	TOptional<FFPackageDependencySoftRefFilter> SoftRefFilter,
-	FPackageStoreReadScope* InReadScope)
+	FPackageStoreReadScope* InReadScope,
+	bool bPreferOnDemandPackageStore)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::TVisitPackageDependencies);
 
@@ -432,7 +446,8 @@ void VisitPackageDependencies(
 			OnDemandPackageStore.Get(),
 			PackageId,
 			PackageStoreEntry,
-			bOnDemand });
+			bOnDemand,
+			bPreferOnDemandPackageStore });
 
 		UE_LOGF(LogIoStoreOnDemand, VeryVerbose, "Dependency walk visited '%ls', Status=%ls, OnDemand=%d, Imports=%d",
 			*GetPackageIdDebugString(PackageId), LexToString(EntryStatus), bOnDemand ? 1 : 0, PackageStoreEntry.ImportedPackageIds.Num());
@@ -693,13 +708,16 @@ void ResolveChunksToInstall(
 	const TSet<FPackageId>& PackageIds,
 	const TArray<FPackageId>& ExcludedPackageIds,
 	const FOnDemandContentFilterSet& ContentFilters,
-	bool bIncludeSoftReferences,
-	bool bResolveOneShaderMapCopy,
+	EResolveChunksToInstallOptions Options,
 	FOnDemandResolvedChunkEntries& OutResolvedContainerChunks,
 	TSet<FIoChunkId>& OutMissing)
 {
 	using namespace UE::Serialization;
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::ResolveChunksToInstall);
+
+	const bool bIncludeSoftReferences		= EnumHasAnyFlags(Options, EResolveChunksToInstallOptions::IncludeSoftReferences);
+	const bool bResolveOneShaderMapCopy		= EnumHasAnyFlags(Options, EResolveChunksToInstallOptions::ResolveOneShaderMapCopy);
+	const bool bPreferOnDemandPackageStore	= EnumHasAnyFlags(Options, EResolveChunksToInstallOptions::PreferOnDemandPackageStore);
 
 	for (const FSharedOnDemandContainer& Container : Containers)
 	{
@@ -802,7 +820,9 @@ void ResolveChunksToInstall(
 
 				return true;
 			},
-			SoftRefFilter
+			SoftRefFilter,
+			/*InReadScope=*/nullptr,
+			bPreferOnDemandPackageStore
 		);
 
 	UE_LOGF(LogIoStoreOnDemand, Verbose,
@@ -1759,6 +1779,11 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 
 	TSet<FIoChunkId> Missing;
 	const bool bIncludeSoftReferences	= EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::InstallSoftReferences);
+	Private::EResolveChunksToInstallOptions ResolveOptions = Private::EResolveChunksToInstallOptions::None;
+	if (bIncludeSoftReferences)
+	{
+		ResolveOptions |= Private::EResolveChunksToInstallOptions::IncludeSoftReferences;
+	}
 	Private::ResolveChunksToInstall(
 		IoStore.PackageStoreBackend,
 		ContainersForInstallation,
@@ -1766,8 +1791,7 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 		PackageIdsToInstall,
 		InstallRequest.Args.ExcludedPackageIds,
 		ContentFilterSet,
-		bIncludeSoftReferences,
-		/*bResolveOneShaderMapCopy=*/false,
+		ResolveOptions,
 		InstallRequest.ResolvedChunks,
 		Missing);
 
