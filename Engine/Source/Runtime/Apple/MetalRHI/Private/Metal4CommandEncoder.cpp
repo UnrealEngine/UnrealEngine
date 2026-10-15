@@ -531,7 +531,11 @@ void FMetal4CommandEncoder::BeginComputeCommandEncoding(MTL::DispatchType Type)
 	}
 
 	CloseParkedRenderEncoder();
-	ComputeCommandEncoder = NS::RetainPtr(Metal4CommandBuffer->computeCommandEncoder());
+	{
+		// Blit callers may have no autorelease pool to release the encoder's initial reference.
+		MTL_SCOPED_AUTORELEASE_POOL;
+		ComputeCommandEncoder = NS::RetainPtr(Metal4CommandBuffer->computeCommandEncoder());
+	}
 
 	check(ComputeCommandEncoder);
 	WriteEncoderBeginAnchor();
