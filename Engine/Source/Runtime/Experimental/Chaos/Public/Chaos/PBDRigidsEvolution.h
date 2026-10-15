@@ -77,6 +77,26 @@ extern CHAOS_API FBroadPhaseConfig BroadPhaseConfig;
 
 extern CHAOS_API int32 FixBadAccelerationStructureRemoval;
 
+extern CHAOS_API int32 AccelerationStructureMinChangesToRebuild;
+
+/** True when a spatial acceleration substructure has accumulated enough changes since its last build to justify rebuilding it. */
+template <typename TPayload>
+UE_INTERNAL bool ShouldRebuildSpatialSubstructure(ISpatialAcceleration<TPayload, FReal, 3>& SubStructure)
+{
+	if (!SubStructure.ShouldRebuild())
+	{
+		return false;
+	}
+
+	// Some changes count as zero (global payloads), so check the threshold explicitly to keep 1 as an exact rollback to rebuilding on any change.
+	if (AccelerationStructureMinChangesToRebuild <= 1)
+	{
+		return true;
+	}
+
+	return SubStructure.NumPendingRebuildChanges() >= AccelerationStructureMinChangesToRebuild;
+}
+
 class FChaosArchive;
 
 template <typename TPayload, typename T, int d>
@@ -1100,6 +1120,15 @@ protected:
 	};
 	TMap<FPBDRigidParticleHandle*, FTestModeParticleData> TestModeData;
 #endif
+
+private:
+	bool AnyAccelerationSubstructureNeedsRebuild(FAccelerationStructure& Structure) const;
+	bool ShouldSuspendAccelerationStructureTask(bool bBlock) const;
+	int32 ApplySuspendedAsyncAccelerationQueue();
+
+	// Set when the acceleration structure task was not dispatched after a handoff because no substructure needed a rebuild.
+	// AccelerationStructureTaskComplete still refers to the finished task while this is set.
+	bool bAccelerationStructureSuspended = false;
 };
 
 

@@ -56,6 +56,15 @@ namespace Chaos
 	CHAOS_API int32 AccelerationStructureTimeSlicingMaxBytesCopy = 100000;
 	FAutoConsoleVariableRef CVarAccelerationStructureTimeSlicingMaxBytesCopy(TEXT("p.Chaos.AccelerationStructureTimeSlicingMaxBytesCopy"), AccelerationStructureTimeSlicingMaxBytesCopy, TEXT("The Maximum number of bytes to copy to the external acceleration structure during Copy Time Slicing"));
 
+	CHAOS_API int32 AccelerationStructureMinChangesToRebuild = 1;
+	FAutoConsoleVariableRef CVarAccelerationStructureMinChangesToRebuild(TEXT("p.Chaos.AccelerationStructureMinChangesToRebuild"), AccelerationStructureMinChangesToRebuild, TEXT("Minimum number of accumulated changes before a static AABB tree acceleration substructure is rebuilt from scratch. Below this the tree keeps its existing build plus dirty elements, saving the build cost. A payload moving out of its built leaf counts twice, once for the damaged leaf and once for its dirty entry. Other structure types, and trees using the dirty grid always rebuild on any change. 1 rebuilds on any change (default)."));
+
+	int32 SuspendAccelerationStructureBelowRebuildThreshold = 0;
+	FAutoConsoleVariableRef CVarSuspendAccelerationStructureBelowRebuildThreshold(TEXT("p.Chaos.SuspendAccelerationStructureBelowRebuildThreshold"), SuspendAccelerationStructureBelowRebuildThreshold, TEXT("Stop dispatching the acceleration structure task while no substructure has reached p.Chaos.AccelerationStructureMinChangesToRebuild. While suspended the game thread only sees changes it applies to its own structure, plus transforms synced back through SyncBodies for most rigids. Removals or disables made only on the physics thread are not seen until the task resumes. Has no effect when the broadphase includes grid substructures (TreeAndGrid), as they always need a rebuild."));
+
+	int32 SuspendAccelerationStructureMaxPendingIndexReleases = 128;
+	FAutoConsoleVariableRef CVarSuspendAccelerationStructureMaxPendingIndexReleases(TEXT("p.Chaos.SuspendAccelerationStructureMaxPendingIndexReleases"), SuspendAccelerationStructureMaxPendingIndexReleases, TEXT("While the acceleration structure task is suspended, freed particle unique indices are held until the next handoff. Once this many are held, the task resumes for one cycle so they can be released and reused."));
+
 	bool bPruningInSingleWorkerPhysics = false;
 	FAutoConsoleVariableRef CVarPruningInSingleWorkerPhysics(TEXT("p.Chaos.PruningInSingleWorkerPhysics"), bPruningInSingleWorkerPhysics, TEXT("Enable Pruning to update acceleration structure in Single Worker mode.\
 																Pruning the acceleration structure is an optimization technique that speed up the spatial acceleration update which is a normally a single threaded process by using several threads to prune data to avoid some unecessary update. \
@@ -400,7 +409,7 @@ namespace Chaos
 				continue;
 			}
 			
-			if (CreatingNewTimeSlicedStructures && !SubStructure->ShouldRebuild() && AccelerationStructureSplitStaticAndDynamic == 1)
+			if (CreatingNewTimeSlicedStructures && !ShouldRebuildSpatialSubstructure(*SubStructure) && AccelerationStructureSplitStaticAndDynamic == 1)
 			{
 				ensure(SubStructure->IsAsyncTimeSlicingComplete());
 
@@ -833,9 +842,39 @@ namespace Chaos
 		if (AsyncComplete && !IsResimming())
 		{
 			bool bNeedsReset = false;
+			bool bResumingFromSuspend = false;
+			int32 NumSuspendedChanges = 0;
 
+			if (bAccelerationStructureSuspended)
+			{
+				// The completion branch must not run again while suspended: the last task's handoff already happened, and swapping again
+				// would make a structure that missed the internal queue the one used for queries.
+				FlushInternalAccelerationQueue();
+
+				TaskDispatcher.WaitAsyncQueueTask();
+
+				if (GAccelerationStructureCacheOverlappingLeaves && AccelerationStructureUseDynamicTree)
+				{
+					InternalAcceleration->CacheOverlappingLeaves();
+				}
+
+				// Only the internal structure receives changes while suspended, so it alone decides when to resume. Freed unique indices can only
+				// be released at a handoff, after their deletes reach the cache, so resume before too many build up.
+				const bool bStaySuspended = !bBlock && SuspendAccelerationStructureBelowRebuildThreshold != 0 && AccelerationStructureSplitStaticAndDynamic == 1
+					&& UniqueIndicesPendingRelease.Num() < SuspendAccelerationStructureMaxPendingIndexReleases
+					&& !AnyAccelerationSubstructureNeedsRebuild(*InternalAcceleration);
+				if (bStaySuspended || !bCanStartAsyncTasks)
+				{
+					return;
+				}
+
+				NumSuspendedChanges = ApplySuspendedAsyncAccelerationQueue();
+				bAccelerationStructureSuspended = false;
+				bResumingFromSuspend = true;
+				bNeedsReset = true;
+			}
 			// only copy when the acceleration structures have completed time-slicing
-			if (AccelerationStructureTaskComplete && AsyncInternalAcceleration->IsAllAsyncTasksComplete())
+			else if (AccelerationStructureTaskComplete && AsyncInternalAcceleration->IsAllAsyncTasksComplete())
 			{
 				SCOPE_CYCLE_COUNTER(STAT_SwapAccelerationStructures);
 
@@ -908,9 +947,18 @@ namespace Chaos
 			
 			if (bCanStartAsyncTasks)
 			{
-				// we run the task for both starting a new accel structure as well as for the time-slicing
-				bool ForceFullBuild = AsyncAccelerationQueue.Num() > AccelerationStructureTimeSlicingMaxQueueSizeBeforeForce;
-				AccelerationStructureTaskComplete = TGraphTask<FChaosAccelerationStructureTask>::CreateTask().ConstructAndDispatchWhenReady(*SpatialCollectionFactory, SpatialAccelerationCache, AsyncInternalAcceleration, AsyncExternalAcceleration, ForceFullBuild, bIsSingleThreaded, bNeedsReset, &bAccelerationStructureTaskStarted, &bAccelerationStructureTaskSignalKill);
+				if (bNeedsReset && !bResumingFromSuspend && ShouldSuspendAccelerationStructureTask(bBlock))
+				{
+					bAccelerationStructureSuspended = true;
+				}
+				else
+				{
+					// we run the task for both starting a new accel structure as well as for the time-slicing
+					// A resume drains its backlog before getting here, so the queue it built up while suspended is what decides whether to force.
+					const int32 NumQueuedChanges = bResumingFromSuspend ? NumSuspendedChanges : AsyncAccelerationQueue.Num();
+					bool ForceFullBuild = NumQueuedChanges > AccelerationStructureTimeSlicingMaxQueueSizeBeforeForce;
+					AccelerationStructureTaskComplete = TGraphTask<FChaosAccelerationStructureTask>::CreateTask().ConstructAndDispatchWhenReady(*SpatialCollectionFactory, SpatialAccelerationCache, AsyncInternalAcceleration, AsyncExternalAcceleration, ForceFullBuild, bIsSingleThreaded, bNeedsReset, &bAccelerationStructureTaskStarted, &bAccelerationStructureTaskSignalKill);
+				}
 			}
 		}
 		else
@@ -918,6 +966,70 @@ namespace Chaos
 			FlushInternalAccelerationQueue();
 			TaskDispatcher.WaitAsyncQueueTask();
 		}
+	}
+
+	bool FPBDRigidsEvolutionBase::AnyAccelerationSubstructureNeedsRebuild(FAccelerationStructure& Structure) const
+	{
+		// Every substructure, not just those in the cache: the cache only gains substructures at a handoff, so one first used while
+		// suspended would otherwise never be checked. Those outside the cache were never built from it, and created but unused ones are
+		// never marked pristine, so they only count once they hold something. Otherwise a threshold of 1 would never let the task suspend.
+		// Structures that cannot report a change count, such as the grid (TBoundingVolume), always count, so they keep the task from suspending.
+		for (const FSpatialAccelerationIdx SpatialIdx : Structure.GetAllSpatialIndices())
+		{
+			if (ISpatialAcceleration<FAccelerationStructureHandle, FReal, 3>* SubStructure = Structure.GetSubstructure(SpatialIdx))
+			{
+				const bool bNeedsRebuild = SpatialAccelerationCache.Contains(SpatialIdx)
+					? ShouldRebuildSpatialSubstructure(*SubStructure)
+					: SubStructure->ShouldRebuild() && SubStructure->NumPendingRebuildChanges() > 0;
+				if (bNeedsRebuild)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	bool FPBDRigidsEvolutionBase::ShouldSuspendAccelerationStructureTask(bool bBlock) const
+	{
+		// Without the split, every cycle rebuilds both structures from scratch and never takes the copy path that suspension replaces.
+		if (bBlock || SuspendAccelerationStructureBelowRebuildThreshold == 0 || AccelerationStructureSplitStaticAndDynamic != 1)
+		{
+			return false;
+		}
+
+		// Both structures are checked because they swap every cycle, so either could be the next one the task works on.
+		return !AnyAccelerationSubstructureNeedsRebuild(*InternalAcceleration) && !AnyAccelerationSubstructureNeedsRebuild(*AsyncInternalAcceleration);
+	}
+
+	int32 FPBDRigidsEvolutionBase::ApplySuspendedAsyncAccelerationQueue()
+	{
+		// The resumed task builds from the cache and copies the async internal structure, so both need the changes made while suspended.
+		// The async external structure is skipped because the task resets it, and unique indices stay pending until the handoff, as the
+		// game thread may still hold a structure containing them.
+		int32 NumChanges = 0;
+		auto ApplySuspendedChangesLambda = [this, &NumChanges]()
+		{
+			NumChanges = AsyncAccelerationQueue.Num();
+			for (const FPendingSpatialData& PendingData : AsyncAccelerationQueue.PendingData)
+			{
+				ApplyParticlePendingData(PendingData, *AsyncInternalAcceleration, true, false);
+			}
+			AsyncAccelerationQueue.Reset();
+			AsyncInternalAcceleration->SetSyncTimestamp(LatestExternalTimestampConsumed_Internal);
+		};
+
+		if (!Chaos::ShouldExecuteTasks(Particles.GetActiveDynamicMovingKinematicParticlesView().Num()))
+		{
+			ApplySuspendedChangesLambda();
+		}
+		else
+		{
+			TaskDispatcher.FlushAccelerationQueue(ApplySuspendedChangesLambda);
+			TaskDispatcher.WaitAsyncQueueTask();
+		}
+
+		return NumChanges;
 	}
 
 	void FPBDRigidsEvolutionBase::CopyUnBuiltDynamicAccelerationStructures(const TMap<FSpatialAccelerationIdx, TUniquePtr<FSpatialAccelerationCache>>& SpatialAccelerationCache, FAccelerationStructure* InternalAcceleration, FAccelerationStructure* AsyncInternalAcceleration, FAccelerationStructure* AsyncExternalAcceleration)
@@ -1032,6 +1144,7 @@ namespace Chaos
 		InternalAccelerationQueue.Reset();
 
 		AccelerationStructureTaskComplete = nullptr;
+		bAccelerationStructureSuspended = false;
 		const auto& NonDisabled = Particles.GetNonDisabledView();
 		for (auto& Particle : NonDisabled)
 		{
@@ -1116,6 +1229,7 @@ namespace Chaos
 		else if (Ar.IsLoading())
 		{
 			AccelerationStructureTaskComplete = nullptr;
+			bAccelerationStructureSuspended = false;
 			for (auto& Particle : Particles.GetNonDisabledView())
 			{
 				Particle.SetSpatialIdx(FSpatialAccelerationIdx{ 0,0 });

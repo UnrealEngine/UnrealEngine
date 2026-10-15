@@ -845,6 +845,9 @@ public:
 		WorkPool.Reset();
 
 		bShouldRebuild = true;
+		NumDirtyPayloads = 0;
+		NumLeafRemovals = 0;
+		bMustRebuild = true;
 
 		RootNode = INDEX_NONE;
 		FirstFreeInternalNode = INDEX_NONE;
@@ -1822,6 +1825,7 @@ public:
 				}
 				else if (PayloadInfo->DirtyPayloadIdx != INDEX_NONE)
 				{
+					--NumDirtyPayloads;
 					if (DirtyElementTree != nullptr)
 					{
 						DirtyElementTree->RemoveLeafNode(PayloadInfo->DirtyPayloadIdx, Payload);
@@ -1849,6 +1853,7 @@ public:
 					else
 					{
 						Leaves[PayloadInfo->LeafIdx].RemoveElement(Payload);
+						++NumLeafRemovals;
 					}
 				}
 
@@ -1977,6 +1982,7 @@ public:
 					{
 						Leaves[PayloadInfo->LeafIdx].RemoveElement(Payload);
 						PayloadInfo->LeafIdx = INDEX_NONE;
+						++NumLeafRemovals;
 					}
 				}
 			}
@@ -2010,6 +2016,7 @@ public:
 					}
 					else
 					{
+						++NumDirtyPayloads;
 						if (DirtyElementTree)
 						{
 							// We save the node index for the dirty tree here:
@@ -2111,6 +2118,7 @@ public:
 
 					PayloadInfo->DirtyPayloadIdx = INDEX_NONE;
 					PayloadInfo->DirtyGridOverflowIdx = INDEX_NONE;
+					--NumDirtyPayloads;
 				}
 			}
 		}
@@ -2175,9 +2183,55 @@ public:
 	}
 
 
-	virtual bool ShouldRebuild() override { return bDynamicTree ? false : bShouldRebuild; }  // Used to find out if something changed since last reset for optimizations
+	// Used to find out if something changed since last reset for optimizations
+	virtual bool ShouldRebuild() override
+	{ 
+		return bDynamicTree ? false : bShouldRebuild; 
+	}  
+	
 	// Contract: bShouldRebuild can only ever be cleared by calling the ClearShouldRebuild method, it can be set at will though
-	virtual void ClearShouldRebuild() override { bShouldRebuild = false; }
+	virtual void ClearShouldRebuild() override
+	{
+		bShouldRebuild = false;
+		bMustRebuild = false;
+		NumDirtyPayloads = 0;
+		NumLeafRemovals = 0;
+	}
+
+	virtual int32 NumPendingRebuildChanges() const override
+	{
+		// Dynamic trees optimize in-place
+		if (bDynamicTree)
+		{
+			return 0;
+		}
+
+		// Nothing in the tree means nothing a rebuild could improve. This also stops substructures that were created but never used, which
+		// are never marked pristine, from demanding a rebuild forever. A tree emptied by removals still has its built hierarchy, so it counts
+		// those removals like any other tree. Emptied dirty grid cells are only freed by a rebuild, and the time sliced copy cannot copy them,
+		// so a tree still holding any must rebuild.
+		if (NumLeafRemovals == 0 && HoldsNoPayloads() && CellHashToFlatArray.Num() == 0)
+		{
+			return 0;
+		}
+
+		if (bMustRebuild)
+		{
+			return MAX_int32;
+		}
+
+		// TODO: Support rebuild thresholds with the dirty grid. Emptied grid cells are only freed by a rebuild, so without one a single dirty
+		// element travelling across the map grows CellHashToFlatArray and FlattenedCellArrayOfDirtyIndices with every new cell it enters.
+		// Reusing emptied cell blocks through a free list would bound that by the cells occupied at once and remove the need for this.
+		if (DirtyElementGridEnabled())
+		{
+			return MAX_int32;
+		}
+
+		// A payload moving out of a built leaf into the dirty store counts in both, intentionally: the damaged leaf persists until a rebuild
+		// even if the dirty entry is later removed.
+		return NumDirtyPayloads + NumLeafRemovals;
+	}
 
 	virtual bool IsTreeDynamic() const override { return bDynamicTree; }
 	void SetTreeToDynamic() { bDynamicTree = true; } // Tree cannot be changed back to static for now
@@ -2200,6 +2254,7 @@ public:
 		DirtyElementMaxPhysicalSizeInCells = From.DirtyElementMaxPhysicalSizeInCells;
 		DirtyElementMaxCellCapacity = From.DirtyElementMaxCellCapacity;
 
+		bDynamicTree = From.bDynamicTree;
 		MaxChildrenInLeaf = From.MaxChildrenInLeaf;
 		MaxTreeDepth = From.MaxTreeDepth;
 		MaxPayloadBounds = From.MaxPayloadBounds;
@@ -2209,6 +2264,9 @@ public:
 		StartSliceTimeStamp = From.StartSliceTimeStamp;
 
 		bShouldRebuild = From.bShouldRebuild;
+		NumDirtyPayloads = From.NumDirtyPayloads;
+		NumLeafRemovals = From.NumLeafRemovals;
+		bMustRebuild = From.bMustRebuild;
 
 		RootNode = From.RootNode;
 		FirstFreeInternalNode = From.FirstFreeInternalNode;
@@ -2252,7 +2310,8 @@ public:
 		const TAABBTree& From = static_cast<const TAABBTree&>(InFrom);
 
 		int32 SizeToCopyLeft = MaximumBytesToCopy;
-		check(From.CellHashToFlatArray.Num() == 0); // Partial Copy of TMAPs not implemented, and this should be empty for our current use cases
+		// Partial copy of TMaps is not implemented. Trees using the dirty grid always rebuild on any change, so only pristine ones are copied and their map is empty.
+		check(From.CellHashToFlatArray.Num() == 0);
 
 		auto CanContinueCopyingDataCallback = [this](int32 MaxSizeToCopy, int32 CurrentCopiedSize)
 		{
@@ -2415,6 +2474,7 @@ public:
 			DirtyElementGridCellSize = 0.0f;
 			DirtyElementGridCellSizeInv = 1.0f;
 			bShouldRebuild = true;
+			bMustRebuild = true;
 		}
 
 		// Dynamic trees are not serialized/deserialized for now
@@ -2702,6 +2762,26 @@ public:
 	const TArray<TLeafType>& GetLeaves() const { return Leaves; }
 
 private:
+
+	// PayloadToInfo alone cannot show the tree is empty: loading does not restore it for mutable trees, and immutable trees never fill it.
+	// The leaves are only scanned once everything else is empty, and the scan stops at the first one holding anything.
+	bool HoldsNoPayloads() const
+	{
+		if (PayloadToInfo.Num() != 0 || DirtyElements.Num() != 0 || GlobalPayloads.Num() != 0)
+		{
+			return false;
+		}
+
+		for (int32 LeafIndex = 0; LeafIndex < Leaves.Num(); ++LeafIndex)
+		{
+			if (Leaves[LeafIndex].GetReserveCount() != 0)
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
 
 	void ReoptimizeTree()
 	{
@@ -3239,6 +3319,9 @@ private:
 		TreeExpensiveStats.Reset();
 		PayloadToInfo.Reset();
 		NumProcessedThisSlice = 0;
+		NumDirtyPayloads = 0;
+		NumLeafRemovals = 0;
+		bMustRebuild = true;
 
 		StartSliceTimeStamp = FPlatformTime::Seconds();
 
@@ -3859,7 +3942,10 @@ private:
 		, StartSliceTimeStamp(Other.StartSliceTimeStamp)
 		, bModifyingTreeMultiThreadingFastCheck(Other.bModifyingTreeMultiThreadingFastCheck)
 		, bShouldRebuild(Other.bShouldRebuild)
-		, bBuildOverlapCache(Other.bBuildOverlapCache)		
+		, NumDirtyPayloads(Other.NumDirtyPayloads)
+		, NumLeafRemovals(Other.NumLeafRemovals)
+		, bMustRebuild(Other.bMustRebuild)
+		, bBuildOverlapCache(Other.bBuildOverlapCache)
 		, OverlappingLeaves(Other.OverlappingLeaves)
 		, OverlappingOffsets(Other.OverlappingOffsets)
 		, OverlappingPairs(Other.OverlappingPairs)
@@ -3920,7 +4006,10 @@ private:
 			StartSliceTimeStamp = Rhs.StartSliceTimeStamp;
 			bModifyingTreeMultiThreadingFastCheck = Rhs.bModifyingTreeMultiThreadingFastCheck;
 			bShouldRebuild = Rhs.bShouldRebuild;
-			bBuildOverlapCache = Rhs.bBuildOverlapCache;			
+			NumDirtyPayloads = Rhs.NumDirtyPayloads;
+			NumLeafRemovals = Rhs.NumLeafRemovals;
+			bMustRebuild = Rhs.bMustRebuild;
+			bBuildOverlapCache = Rhs.bBuildOverlapCache;
 			if (Rhs.DirtyElementTree)
 			{
 				if (!DirtyElementTree)
@@ -3987,6 +4076,14 @@ private:
 	bool bModifyingTreeMultiThreadingFastCheck; // Used for fast but not perfect multithreading sanity check
 
 	bool bShouldRebuild;  // Contract: this can only ever be cleared by calling the ClearShouldRebuild method
+
+	// Number of payloads held outside the current tree for static trees, removing a payload or moving it to global can reduce this
+	int32 NumDirtyPayloads = 0;
+	// Number of removed elements that we haven't rebuilt the parent bounds for. Only increases until rebuild
+	int32 NumLeafRemovals = 0;
+
+	// Overrides bShouldRebuilt in cases where the above counts can't be used (on reset or load)
+	bool bMustRebuild = true;
 
 	bool bBuildOverlapCache;
 	/** Flat array of overlapping leaves.  */

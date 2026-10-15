@@ -291,6 +291,9 @@ public:
 	virtual bool IsAsyncTimeSlicingComplete() { return AsyncTimeSlicingComplete; }
 	virtual void ProgressAsyncTimeSlicing(bool ForceBuildCompletion = false) {}
 	virtual bool ShouldRebuild() { return true; }  // Used to find out if something changed since last reset for optimizations
+	// Accumulated changes since this structure was last built. Rebuild policies use this to decide whether a rebuild is worth its cost.
+	// Defaults to MAX_int32 so structures that cannot report a count keep rebuilding whenever ShouldRebuild() is set.
+	virtual int32 NumPendingRebuildChanges() const { return MAX_int32; }
 	virtual bool IsTreeDynamic() const { return false; }  // Dynamic trees rebuild on the fly without adding dirty elements
 	virtual void ClearShouldRebuild() {}
 	virtual void PrepareCopyTimeSliced(const  ISpatialAcceleration<TPayloadType, T, 3>& InFrom) { check(false); }
