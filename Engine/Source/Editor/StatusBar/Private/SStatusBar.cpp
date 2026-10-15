@@ -565,7 +565,7 @@ SStatusBar::~SStatusBar()
 	CloseDrawerImmediately();
 }
 
-void SStatusBar::Construct(const FArguments& InArgs, FName InStatusBarName, const TSharedRef<SDockTab> InParentTab, TArray<UStatusBarSubsystem::FTabIdAndButtonLabel>&& PanelDrawerSummons)
+void SStatusBar::Construct(const FArguments& InArgs, FName InStatusBarName, const TSharedRef<SDockTab> InParentTab, TArray<UStatusBarSubsystem::FPanelDrawerSummonButton>&& PanelDrawerSummons)
 {
 	ParentTab = InParentTab;
 	bCreateSourceControlSection = InArgs._CreateSourceControlSection;
@@ -872,9 +872,40 @@ TSharedRef<SWidget> SStatusBar::MakeProgressBar()
 		.OnGetProgressMenuContent(this, &SStatusBar::OnGetProgressBarMenuContent);
 }
 
-TSharedPtr<SWidget> SStatusBar::MakeSummonPanelDrawer(TArray<UStatusBarSubsystem::FTabIdAndButtonLabel>&& InTabIdAndLabels)
+namespace UE::StatusBar::Private
 {
-	if (InTabIdAndLabels.IsEmpty())
+	/** Builds a summon button's inner content: the optional icon widget, then the label. */
+	TSharedRef<SHorizontalBox> MakeSummonButtonContent(
+		const UStatusBarSubsystem::FPanelDrawerSummonButton& InSummonButton)
+	{
+		TSharedRef<SHorizontalBox> ButtonContent = SNew(SHorizontalBox);
+		if (InSummonButton.IconWidget.IsValid())
+		{
+			ButtonContent->AddSlot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(FMargin(0.f, 0.f, 4.f, 0.f))
+				[
+					InSummonButton.IconWidget.ToSharedRef()
+				];
+		}
+
+		ButtonContent->AddSlot()
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+				.TextStyle(&FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText"))
+				.Text(InSummonButton.Label)
+			];
+
+		return ButtonContent;
+	}
+}
+
+TSharedPtr<SWidget> SStatusBar::MakeSummonPanelDrawer(TArray<UStatusBarSubsystem::FPanelDrawerSummonButton>&& InSummonButtons)
+{
+	if (InSummonButtons.IsEmpty())
 	{
 		return {};
 	}
@@ -887,11 +918,29 @@ TSharedPtr<SWidget> SStatusBar::MakeSummonPanelDrawer(TArray<UStatusBarSubsystem
 		SummonPanelDrawerRoundedBox = MakeUnique<FSlateRoundedBoxBrush>(FStyleColors::Panel, Radius);
 	}
 
-	const bool bOneEntry = InTabIdAndLabels.Num() == 1;
+	const bool bOneEntry = InSummonButtons.Num() == 1;
 
 	TSharedPtr<SHorizontalBox> HorizontalBox;
 	if (bOneEntry)
 	{
+		TSharedRef<SHorizontalBox> ButtonContent = SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.Padding(FMargin(0.0f, 2.f))
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				SNew(SImage)
+					.Image(this, &SStatusBar::GetPanelDrawerArrowBrush)
+					.ColorAndOpacity(FSlateColor::UseForeground())
+			]
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			.Padding(FMargin(0.f, 2.f))
+			[
+				UE::StatusBar::Private::MakeSummonButtonContent(InSummonButtons[0])
+			];
+
 		HorizontalBox= SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
 			.VAlign(VAlign_Fill)
@@ -902,27 +951,10 @@ TSharedPtr<SWidget> SStatusBar::MakeSummonPanelDrawer(TArray<UStatusBarSubsystem
 				[
 					SNew(SButton)
 					.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("StatusBar.StatusBarButton"))
-					.OnClicked(this, &SStatusBar::ToggleTabInPanelDrawer, InTabIdAndLabels[0].Key)
+					.ButtonColorAndOpacity(InSummonButtons[0].ButtonColorAndOpacity)
+					.OnClicked(this, &SStatusBar::ToggleTabInPanelDrawer, InSummonButtons[0].TabId)
 					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot()
-						.Padding(FMargin(0.0f, 2.f))
-						.VAlign(VAlign_Center)
-						.AutoWidth()
-						[
-							SNew(SImage)
-								.Image(this, &SStatusBar::GetPanelDrawerArrowBrush)
-								.ColorAndOpacity(FSlateColor::UseForeground())
-						]
-						+ SHorizontalBox::Slot()
-						.VAlign(VAlign_Center)
-						.AutoWidth()
-						.Padding(FMargin(0.f, 2.f))
-						[
-							SNew(STextBlock)
-								.TextStyle(&FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText"))
-								.Text(InTabIdAndLabels[0].Value)
-						]
+						ButtonContent
 					]
 				]
 			];
@@ -952,7 +984,7 @@ TSharedPtr<SWidget> SStatusBar::MakeSummonPanelDrawer(TArray<UStatusBarSubsystem
 
 		const FSlateBrush* StatusBarBackground = FAppStyle::Get().GetBrush("Brushes.Panel");
 
-		for (int32 Index = 0; Index < InTabIdAndLabels.Num(); ++Index)
+		for (int32 Index = 0; Index < InSummonButtons.Num(); ++Index)
 		{
 			HorizontalBox->AddSlot()
 				.VAlign(VAlign_Fill)
@@ -965,11 +997,10 @@ TSharedPtr<SWidget> SStatusBar::MakeSummonPanelDrawer(TArray<UStatusBarSubsystem
 					[
 						SNew(SButton)
 						.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("StatusBar.StatusBarButton"))
-						.OnClicked(this, &SStatusBar::ToggleTabInPanelDrawer, InTabIdAndLabels[Index].Key)
+						.ButtonColorAndOpacity(InSummonButtons[Index].ButtonColorAndOpacity)
+						.OnClicked(this, &SStatusBar::ToggleTabInPanelDrawer, InSummonButtons[Index].TabId)
 						[
-							SNew(STextBlock)
-							.TextStyle(&FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText"))
-							.Text(InTabIdAndLabels[Index].Value)
+							UE::StatusBar::Private::MakeSummonButtonContent(InSummonButtons[Index])
 						]
 					]
 				];

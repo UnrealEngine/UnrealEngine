@@ -77,7 +77,7 @@ public:
 
 	/** SWidget interface */
 	virtual bool SupportsKeyboardFocus() const { return false; }
-	void Construct(const FArguments& InArgs, FName InStatusBarName, const TSharedRef<SDockTab> InParentTab, TArray<UStatusBarSubsystem::FTabIdAndButtonLabel>&& PanelDrawerSummons);
+	void Construct(const FArguments& InArgs, FName InStatusBarName, const TSharedRef<SDockTab> InParentTab, TArray<UStatusBarSubsystem::FPanelDrawerSummonButton>&& PanelDrawerSummons);
 
 	/**
 	 * Pushes a new status bar message
@@ -206,7 +206,7 @@ private:
 	TSharedRef<SWidget> MakeStatusBarToolBarWidget();
 	TSharedRef<SWidget> MakeStatusMessageWidget();
 	TSharedRef<SWidget> MakeProgressBar();
-	TSharedPtr<SWidget> MakeSummonPanelDrawer(TArray<UStatusBarSubsystem::FTabIdAndButtonLabel>&& InTabIdAndLabels);
+	TSharedPtr<SWidget> MakeSummonPanelDrawer(TArray<UStatusBarSubsystem::FPanelDrawerSummonButton>&& InSummonButtons);
 
 	FReply OnDrawerButtonClicked(const FName DrawerId);
 
