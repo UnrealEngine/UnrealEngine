@@ -46,6 +46,9 @@ public:
 
 		/** List of loaded plugins hosting the external content */
 		TArray<TSharedRef<IPlugin>> Plugins;
+
+		/** Why the external content was not added when bSuccess is false; empty when no reason is known */
+		FText FailReason;
 	};
 
 	/**
