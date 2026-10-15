@@ -18,6 +18,7 @@
 #include "Misc/FileHelper.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/Guid.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/OutputDeviceError.h"
@@ -682,6 +683,106 @@ static bool CopyLogFileForCrashReport(const TCHAR* DestPath, const TCHAR* Source
 }
 #endif // !NO_LOGGING
 
+/**
+ * Crash report settings read from config ahead of time. The crash handler must not touch GConfig: by then GMalloc is
+ * FPlatformMallocCrash, which parks any other thread that allocates, and a parked thread may hold the config locks.
+ * The initial values are the defaults used until config is available.
+ */
+namespace UnixCrashReportSettings
+{
+	constexpr bool bDefaultImplicitSend = false;
+	constexpr bool bDefaultSendUnattendedBugReports = false;
+	constexpr bool bDefaultSendUsageData = true;
+	constexpr bool bDefaultAgreeToCrashUpload = false;
+	constexpr bool bDefaultStartCRCFromEngineHandler = true;
+
+	std::atomic<bool> bImplicitSend = bDefaultImplicitSend;
+	std::atomic<bool> bSendUnattendedBugReports = bDefaultSendUnattendedBugReports;
+	std::atomic<bool> bSendUsageData = bDefaultSendUsageData;
+	std::atomic<bool> bAgreeToCrashUpload = bDefaultAgreeToCrashUpload;
+	std::atomic<bool> bStartCRCFromEngineHandler = bDefaultStartCRCFromEngineHandler;
+
+	// Each read starts from the default so a key removed from config falls back to it
+	static void Refresh()
+	{
+		if (!GConfig)
+		{
+			return;
+		}
+
+		bool bValue = false;
+
+#if !UE_EDITOR
+		bValue = bDefaultImplicitSend;
+		GConfig->GetBool(TEXT("CrashReportClient"), TEXT("bImplicitSend"), bValue, GEngineIni);
+		bImplicitSend = bValue;
+
+		bValue = bDefaultAgreeToCrashUpload;
+		GConfig->GetBool(TEXT("CrashReportClient"), TEXT("bAgreeToCrashUpload"), bValue, GEngineIni);
+		bAgreeToCrashUpload = bValue;
+#endif
+
+		bValue = bDefaultStartCRCFromEngineHandler;
+		GConfig->GetBool(TEXT("CrashReportClient"), TEXT("bStartCRCFromEngineHandler"), bValue, GEngineIni);
+		bStartCRCFromEngineHandler = bValue;
+
+		bValue = bDefaultSendUnattendedBugReports;
+		GConfig->GetBool(TEXT("/Script/UnrealEd.CrashReportsPrivacySettings"), TEXT("bSendUnattendedBugReports"), bValue, GEditorSettingsIni);
+		bSendUnattendedBugReports = bValue;
+
+		bValue = bDefaultSendUsageData;
+		GConfig->GetBool(TEXT("/Script/UnrealEd.AnalyticsPrivacySettings"), TEXT("bSendUsageData"), bValue, GEditorSettingsIni);
+		bSendUsageData = bValue;
+	}
+
+	static void OnConfigReadyForUse()
+	{
+		Refresh();
+
+		// The config system can report ready more than once
+		static bool bListening = false;
+		if (bListening)
+		{
+			return;
+		}
+		bListening = true;
+
+		// Plugin configs merge into the Engine branch after this point without broadcasting a section change.
+		// Plugins mounted later (e.g. game feature plugins) are not picked up; they are not expected to set these keys.
+		FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddStatic(&Refresh);
+
+		FCoreDelegates::TSOnConfigSectionsChanged().AddLambda([](const FString& IniFilename, const TSet<FString>& SectionNames)
+		{
+			if (IniFilename == GEngineIni || IniFilename == GEditorSettingsIni)
+			{
+				Refresh();
+			}
+		});
+
+		// The editor privacy settings report changes here, not through the config delegate
+		FCoreDelegates::CrashOverrideParamsChanged.AddLambda([](const FCrashOverrideParameters& Params)
+		{
+			if (Params.SendUnattendedBugReports.IsSet())
+			{
+				bSendUnattendedBugReports = Params.SendUnattendedBugReports.GetValue();
+			}
+			if (Params.SendUsageData.IsSet())
+			{
+				bSendUsageData = Params.SendUsageData.GetValue();
+			}
+		});
+	}
+
+	// TSConfigReadyForUse is a function-local static, so it is safe to register with during static initialization
+	static struct FRegisterConfigReadyForUse
+	{
+		FRegisterConfigReadyForUse()
+		{
+			FCoreDelegates::TSConfigReadyForUse().AddStatic(&OnConfigReadyForUse);
+		}
+	} GRegisterConfigReadyForUse;
+}
+
 void FUnixCrashContext::AddPlatformSpecificProperties() const
 {
 	AddCrashProperty(TEXT("CrashSignal"), Signal);
@@ -746,33 +847,17 @@ void FUnixCrashContext::GenerateCrashInfoAndLaunchReporter() const
 	}
 #endif
 
-	bool bImplicitSend = false;
-	if (!UE_EDITOR && GConfig && !bReportingNonCrash)
-	{
-		// Only check if we are in a non-editor build
-		GConfig->GetBool(TEXT("CrashReportClient"), TEXT("bImplicitSend"), bImplicitSend, GEngineIni);
-	}
+	// Only honored in non-editor builds
+	bool bImplicitSend = !bReportingNonCrash && UnixCrashReportSettings::bImplicitSend;
 
 	// By default we wont upload unless the *.ini has set this to true
-	bool bSendUnattendedBugReports = false;
-	if (GConfig)
-	{
-		GConfig->GetBool(TEXT("/Script/UnrealEd.CrashReportsPrivacySettings"), TEXT("bSendUnattendedBugReports"), bSendUnattendedBugReports, GEditorSettingsIni);
-	}
+	bool bSendUnattendedBugReports = UnixCrashReportSettings::bSendUnattendedBugReports;
 
 	// Controls if we want analytics in the crash report client
-	bool bSendUsageData = true;
-	if (GConfig)
-	{
-		GConfig->GetBool(TEXT("/Script/UnrealEd.AnalyticsPrivacySettings"), TEXT("bSendUsageData"), bSendUsageData, GEditorSettingsIni);
-	}
+	bool bSendUsageData = UnixCrashReportSettings::bSendUsageData;
 
 	// If we are not an editor but still want to agree to upload for non-licensee check the settings
-	bool bAgreeToCrashUpload = false;
-	if (!UE_EDITOR && GConfig)
-	{
-		GConfig->GetBool(TEXT("CrashReportClient"), TEXT("bAgreeToCrashUpload"), bAgreeToCrashUpload, GEngineIni);
-	}
+	bool bAgreeToCrashUpload = UnixCrashReportSettings::bAgreeToCrashUpload;
 
 	if (BuildSettings::IsLicenseeVersion() && !UE_EDITOR)
 	{
@@ -935,12 +1020,7 @@ void FUnixCrashContext::GenerateCrashInfoAndLaunchReporter() const
 
 			// Things can be setup to allow for a global crash handler to capture the core from a crash and allow another process
 			// to handle spawning of this process
-			bool bStartCRCFromEngineHandler = true;
-
-			if (GConfig)
-			{
-				GConfig->GetBool(TEXT("CrashReportClient"), TEXT("bStartCRCFromEngineHandler"), bStartCRCFromEngineHandler, GEngineIni);
-			}
+			bool bStartCRCFromEngineHandler = UnixCrashReportSettings::bStartCRCFromEngineHandler;
 
 			if (bReportingNonCrash && bStartCRCFromEngineHandler)
 			{
