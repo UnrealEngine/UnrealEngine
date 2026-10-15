@@ -1186,6 +1186,21 @@ bool FMeshBoolean::MergeEdges(const FMeshIndexMappings& IndexMaps, FDynamicMesh3
 		}
 	}
 
+	auto TrackExtraMergedEdges = [this](const FDynamicMesh3::FMergeEdgesInfo& MergeInfo)
+	{
+		for (int32 ExtraIdx = 0; ExtraIdx < 2; ++ExtraIdx)
+		{
+			if (MergeInfo.ExtraKeptEdges[ExtraIdx] != FDynamicMesh3::InvalidID)
+			{
+				AllNewEdges.Add(MergeInfo.ExtraKeptEdges[ExtraIdx]);
+			}
+		}
+		for (const int32 ExtraEID : MergeInfo.BowtiesKeptEdges)
+		{
+			AllNewEdges.Add(ExtraEID);
+		}
+	};
+
 	// merge the easy matches
 	for (FIndex2i Candidate : CandidateMatches)
 	{
@@ -1205,6 +1220,7 @@ bool FMeshBoolean::MergeEdges(const FMeshIndexMappings& IndexMaps, FDynamicMesh3
 			if (bTrackAllNewEdges)
 			{
 				AllNewEdges.Add(Candidate.A);
+				TrackExtraMergedEdges(MergeInfo);
 			}
 		}
 	}
@@ -1250,6 +1266,7 @@ bool FMeshBoolean::MergeEdges(const FMeshIndexMappings& IndexMaps, FDynamicMesh3
 						if (bTrackAllNewEdges)
 						{
 							AllNewEdges.Add(EID);
+							TrackExtraMergedEdges(MergeInfo);
 						}
 						break;
 					}
