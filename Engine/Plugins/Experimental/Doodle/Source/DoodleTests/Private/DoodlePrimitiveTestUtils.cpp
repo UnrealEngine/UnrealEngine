@@ -613,19 +613,6 @@ bool FBuiltGeometry::Covers(const FVector2f& InPoint) const
 	return false;
 }
 
-float FBuiltGeometry::GetArea() const
-{
-	float TotalCross = 0.f;
-	for (int32 Index = 0; Index + 2 < Indices.Num(); Index += 3)
-	{
-		const FVector2f& A = Vertices[Indices[Index]];
-		const FVector2f& B = Vertices[Indices[Index + 1]];
-		const FVector2f& C = Vertices[Indices[Index + 2]];
-		TotalCross += FMath::Abs(FVector2f::CrossProduct(B - A, C - A));
-	}
-	return TotalCross * 0.5f;
-}
-
 TArray<Geometry::FGeneralPolygon2d> GetCoveredPolygons(const FBuiltGeometry& InBuilt)
 {
 	TArray<Geometry::FGeneralPolygon2d> Triangles;

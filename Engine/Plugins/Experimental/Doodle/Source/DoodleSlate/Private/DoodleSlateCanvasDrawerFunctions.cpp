@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DoodleSlateCanvasDrawerFunctions.h"
+#include "Algo/IsSorted.h"
 #include "BatchedElements.h"
 #include "CanvasTypes.h"
 #include "CommonRenderResources.h"
@@ -295,7 +296,6 @@ void AddBatchedElementsPass_RenderThread(FRDGBuilder& InGraphBuilder
 	, FRDGEventName&& InPassName
 	, FBatchedElements* InBatchedElements
 	, FRDGTexture* InTargetTexture
-	, FRDGTexture* InStencilTexture
 	, const FMeshPassProcessorRenderState& InRenderState
 	, const FSceneView* InView
 	, const FSlateSceneDrawParams& InDrawParams
@@ -303,14 +303,6 @@ void AddBatchedElementsPass_RenderThread(FRDGBuilder& InGraphBuilder
 {
 	FRenderTargetParameters* const PassParams = InGraphBuilder.AllocParameters<FRenderTargetParameters>();
 	PassParams->RenderTargets[0] = FRenderTargetBinding(InTargetTexture, ERenderTargetLoadAction::ELoad);
-
-	if (InStencilTexture)
-	{
-		PassParams->RenderTargets.DepthStencil = FDepthStencilBinding(InStencilTexture
-			, ERenderTargetLoadAction::ENoAction
-			, ERenderTargetLoadAction::EClear
-			, FExclusiveDepthStencil::DepthNop_StencilWrite);
-	}
 
 	InGraphBuilder.AddPass(MoveTemp(InPassName), PassParams, ERDGPassFlags::Raster,
 		[InBatchedElements, InView, InRenderState, CanvasRect = InDrawParams.CanvasRect, ClippingRect = InDrawParams.ClippingRect, InDisplayGamma](FRDGAsyncTask, FRHICommandList& RHICmdList)
@@ -495,10 +487,14 @@ TConstArrayView<FGeometryIndexRange> MakePrimitiveIndexRanges(FRDGBuilder& InGra
 		return {};
 	}
 
-	FGeometryIndexRange* const Ranges = InGraphBuilder.AllocPODArray<FGeometryIndexRange>(InPrimitiveIndices.Num());
+	// Sorted, so drawing by depth works and neighbors merge into one range
+	TArray<int32> SortedIndices(InPrimitiveIndices);
+	SortedIndices.Sort();
+
+	FGeometryIndexRange* const Ranges = InGraphBuilder.AllocPODArray<FGeometryIndexRange>(SortedIndices.Num());
 	int32 RangeCount = 0;
 
-	for (const int32 PrimitiveIndex : InPrimitiveIndices)
+	for (const int32 PrimitiveIndex : SortedIndices)
 	{
 		if (!Private::IsValidPrimitiveIndex(InGeometryScene, PrimitiveIndex))
 		{
@@ -551,6 +547,7 @@ void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
 
 	const bool bWritesPrimitiveDepth = InRenderState.DepthPrimitiveCount > 0;
 	ensureMsgf(!bWritesPrimitiveDepth || InDepthStencilTexture, TEXT("Doodle geometry pass ordering primitives by depth has no depth target bound"));
+	ensureMsgf(!bWritesPrimitiveDepth || Algo::IsSortedBy(InDraw.Ranges, &FGeometryIndexRange::StartIndex), TEXT("Doodle geometry pass ordering primitives by depth has to draw its ranges in order"));
 
 	constexpr int32 MaxDepthPrimitiveCount = 1 << 22;
 	ensureMsgf(InRenderState.DepthPrimitiveCount < MaxDepthPrimitiveCount, TEXT("Doodle geometry pass orders by depth. There are %d, more than the %d a float can tell apart"), InRenderState.DepthPrimitiveCount, MaxDepthPrimitiveCount);
@@ -574,8 +571,8 @@ void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
 		// The primitive depths only order the primitives of this pass
 		PassParams->RenderTargets.DepthStencil = FDepthStencilBinding(InDepthStencilTexture
 			, bWritesPrimitiveDepth ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ENoAction
-			, ERenderTargetLoadAction::EClear
-			, bWritesPrimitiveDepth ? FExclusiveDepthStencil::DepthWrite_StencilWrite : FExclusiveDepthStencil::DepthNop_StencilWrite);
+			, bWritesPrimitiveDepth ? ERenderTargetLoadAction::ENoAction : ERenderTargetLoadAction::EClear
+			, bWritesPrimitiveDepth ? FExclusiveDepthStencil::DepthWrite_StencilNop : FExclusiveDepthStencil::DepthNop_StencilWrite);
 	}
 
 	InGraphBuilder.AddPass(MoveTemp(InPassName), PassParams, ERDGPassFlags::Raster,

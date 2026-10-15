@@ -93,7 +93,6 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 				, RDG_EVENT_NAME("DoodleSceneWireframe")
 				, BatchedElements
 				, SceneColorTexture
-				, /*StencilTexture*/nullptr
 				, RenderState
 				, CreateProxySceneView(InGraphBuilder, DrawParams)
 				, DrawParams

@@ -22,66 +22,6 @@ namespace Private
 namespace
 {
 
-/** Tests whether points lie inside any of the given polygons */
-class FPolygonsContainment
-{
-public:
-	explicit FPolygonsContainment(TConstArrayView<Geometry::FGeneralPolygon2d> InPolygons)
-		: Polygons(InPolygons)
-	{
-		OuterBounds.Reserve(Polygons.Num());
-		HoleBounds.Reserve(Polygons.Num());
-
-		for (const Geometry::FGeneralPolygon2d& Polygon : Polygons)
-		{
-			OuterBounds.Add(Polygon.GetOuter().Bounds());
-
-			TArray<Geometry::FAxisAlignedBox2d>& Bounds = HoleBounds.AddDefaulted_GetRef();
-			Bounds.Reserve(Polygon.GetHoles().Num());
-			for (const Geometry::FPolygon2d& Hole : Polygon.GetHoles())
-			{
-				Bounds.Add(Hole.Bounds());
-			}
-		}
-	}
-
-	bool Contains(const FVector2d& InPoint) const
-	{
-		for (int32 PolygonIndex = 0; PolygonIndex < Polygons.Num(); ++PolygonIndex)
-		{
-			const Geometry::FGeneralPolygon2d& Polygon = Polygons[PolygonIndex];
-			if (!OuterBounds[PolygonIndex].Contains(InPoint) || !Polygon.GetOuter().Contains(InPoint))
-			{
-				continue;
-			}
-
-			const TArray<Geometry::FPolygon2d>& Holes = Polygon.GetHoles();
-			const TArray<Geometry::FAxisAlignedBox2d>& Bounds = HoleBounds[PolygonIndex];
-
-			bool bInHole = false;
-			for (int32 HoleIndex = 0; HoleIndex < Holes.Num(); ++HoleIndex)
-			{
-				if (Bounds[HoleIndex].Contains(InPoint) && Holes[HoleIndex].Contains(InPoint))
-				{
-					bInHole = true;
-					break;
-				}
-			}
-
-			if (!bInHole)
-			{
-				return true;
-			}
-		}
-		return false;
-	}
-
-private:
-	TConstArrayView<Geometry::FGeneralPolygon2d> Polygons;
-	TArray<Geometry::FAxisAlignedBox2d> OuterBounds;
-	TArray<TArray<Geometry::FAxisAlignedBox2d>> HoleBounds;
-};
-
 /** Finds the vertices near a box quickly, by putting them in the cells of a grid */
 class FVertexGrid
 {
@@ -389,12 +329,26 @@ void AddPolygonsGeometry(const FGeometryBuilder& InBuilder, TConstArrayView<Geom
 	{
 		UE_LOGF(LogDoodle, Verbose, "The %ls of the primitive at index %d lost boundary edges when triangulated, so its triangles are classified against its polygons instead", InDebugName, InPrimitiveIndex);
 
-		const Private::FPolygonsContainment Containment(ResolvedPolygons);
+		// A box test first skips most polygons cheaply
+		TArray<Geometry::FAxisAlignedBox2d> PolygonBounds;
+		PolygonBounds.Reserve(ResolvedPolygons.Num());
+		for (const Geometry::FGeneralPolygon2d& Polygon : ResolvedPolygons)
+		{
+			PolygonBounds.Add(Polygon.GetOuter().Bounds());
+		}
+
 		Delaunay.Triangulate(
-			[&Containment](const TArray<FVector2d>& InVertices, const Geometry::FIndex3i& InTriangle)
+			[&ResolvedPolygons, &PolygonBounds](const TArray<FVector2d>& InVertices, const Geometry::FIndex3i& InTriangle)
 			{
 				const FVector2d Centroid = (InVertices[InTriangle.A] + InVertices[InTriangle.B] + InVertices[InTriangle.C]) / 3.0;
-				return Containment.Contains(Centroid);
+				for (int32 PolygonIndex = 0; PolygonIndex < ResolvedPolygons.Num(); ++PolygonIndex)
+				{
+					if (PolygonBounds[PolygonIndex].Contains(Centroid) && ResolvedPolygons[PolygonIndex].Contains(Centroid))
+					{
+						return true;
+					}
+				}
+				return false;
 			});
 	}
 

@@ -130,9 +130,6 @@ struct FBuiltGeometry
 	TArray<int32> Indices;
 
 	bool Covers(const FVector2f& InPoint) const;
-
-	/** Returns the area of the built geometry by adding the area of all the triangles */
-	float GetArea() const;
 };
 
 /** Builds the geometry of every given primitive and returns what got built */

@@ -89,7 +89,7 @@ struct FGeometryRenderState
 	FRHIBlendState* BlendState = nullptr;
 	FRHIDepthStencilState* DepthStencilState = nullptr;
 
-	/** How many primitives get their own depth, so each blends once per sample. Use with GetPrimitiveDepthStencilState, or zero for none. */
+	/** How many primitives get their own depth, so each draws at most once per sample. Ranges must go in primitive order. Use with GetPrimitiveDepthStencilState, or zero for none. */
 	int32 DepthPrimitiveCount = 0;
 };
 
@@ -105,10 +105,7 @@ bool IsDebugWireframeEnabled();
  */
 FRHIBlendState* GetSceneBlendState();
 
-/**
- * Gets the depth stencil state that lets each primitive blend at most once per sample, along with FGeometryRenderState::DepthPrimitiveCount.
- * A primitive's geometry can then overlap itself, e.g. where a stroke turns or crosses itself, without blending twice.
- */
+/** Gets the depth stencil state that lets each primitive draw at most once per sample. Use with FGeometryRenderState::DepthPrimitiveCount. */
 FRHIDepthStencilState* GetPrimitiveDepthStencilState();
 
 /** Creates the multisampled scene color a drawer renders into, cleared to transparent. */
@@ -123,12 +120,11 @@ FRDGTexture* CreateMSAACoverageStencil(FRDGBuilder& InGraphBuilder, FRDGTexture*
 /** Creates the depth target a geometry pass orders its primitives in. See FGeometryRenderState::DepthPrimitiveCount. */
 FRDGTexture* CreatePrimitiveDepth(FRDGBuilder& InGraphBuilder, FRDGTexture* InTargetTexture, uint16 InSampleCount);
 
-/** Adds a raster pass drawing the given batched elements into the target, binding the given depth stencil if any. */
+/** Adds a raster pass drawing the given batched elements into the target. */
 void AddBatchedElementsPass_RenderThread(FRDGBuilder& InGraphBuilder
 	, FRDGEventName&& InPassName
 	, FBatchedElements* InBatchedElements
 	, FRDGTexture* InTargetTexture
-	, FRDGTexture* InStencilTexture
 	, const FMeshPassProcessorRenderState& InRenderState
 	, const FSceneView* InView
 	, const FSlateSceneDrawParams& InDrawParams
@@ -153,7 +149,7 @@ FShaderResourceViewRHIRef CreatePrimitiveTransformsBuffer(FRHICommandListBase& I
 TConstArrayView<FGeometryIndexRange> MakeSceneIndexRanges(FRDGBuilder& InGraphBuilder, const FGeometryScene& InGeometryScene);
 
 /**
- * Returns the ranges drawing the triangles of the given primitives, merging primitives that are next to each other in the scene.
+ * Returns the ranges drawing the triangles of the given primitives, in primitive order. Primitives next to each other in the scene share a range.
  * The array allocation is tied to the graph.
  * Invalid primitive indices and primitives without triangles are skipped, so the result can be empty.
  */

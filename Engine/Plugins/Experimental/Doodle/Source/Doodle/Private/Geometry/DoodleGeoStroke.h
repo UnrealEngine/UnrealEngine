@@ -31,7 +31,7 @@ void BuildPolylineGeometry(const FGeometryBuilder& InBuilder, TConstArrayView<FV
 /** Gets the most vertices and triangles BuildClosedPolylineGeometry can need for the given points. */
 FGeometrySize GetClosedPolylineGeometrySize(TConstArrayView<FVector2f> InPoints, const FPolylineStyle& InStyle);
 
-/** Builds a stroke that loops through the given points and back to the first one. Its triangles can overlap. */
+/** Builds a stroke that loops through the given points. Its triangles can overlap. */
 void BuildClosedPolylineGeometry(const FGeometryBuilder& InBuilder, TConstArrayView<FVector2f> InPoints, const FPolylineStyle& InStyle);
 
 } // UE::Doodle

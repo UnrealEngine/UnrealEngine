@@ -63,7 +63,6 @@ void FSlatePreviewCanvasDrawer::AddWireframePass_RenderThread(FRDGBuilder& InGra
 		, RDG_EVENT_NAME("DoodlePreviewWireframe")
 		, BatchedElements
 		, InSceneColorTexture
-		, /*StencilTexture*/nullptr
 		, RenderState
 		, CreateProxySceneView(InGraphBuilder, DrawParams)
 		, DrawParams
