@@ -120,6 +120,60 @@ namespace UE::PlayerInputDebugger::Scripting::Private
 		return Result;
 	}
 
+	/** Splits "A, B" style class lists; empty entries are dropped. */
+	static TArray<FString> ParseClassList(const FString& ClassList)
+	{
+		TArray<FString> Classes;
+		ClassList.ParseIntoArray(Classes, TEXT(","), /*InCullEmpty*/ true);
+		for (FString& Class : Classes)
+		{
+			Class.TrimStartAndEndInline();
+		}
+		Classes.RemoveAll([](const FString& Class) { return Class.IsEmpty(); });
+		return Classes;
+	}
+
+	static FPlayerInputDebuggerEnhancedInputCommandRequest MakeEnhancedInputRequest(const EInputDebugEnhancedInputOperation Operation, const int32 PlayerControllerId)
+	{
+		FPlayerInputDebuggerEnhancedInputCommandRequest Request;
+		Request.Operation = Operation;
+		Request.PlayerControllerId = PlayerControllerId;
+		return Request;
+	}
+
+	static void SetModifyContextOptions(FPlayerInputDebuggerEnhancedInputCommandRequest& Request, const bool bIgnoreAllPressedKeysUntilRelease, const bool bForceImmediately, const bool bNotifyUserSettings)
+	{
+		Request.bIgnoreAllPressedKeysUntilRelease = bIgnoreAllPressedKeysUntilRelease;
+		Request.bForceImmediately                 = bForceImmediately;
+		Request.bNotifyUserSettings               = bNotifyUserSettings;
+	}
+
+	static void SetInjection(FPlayerInputDebuggerEnhancedInputCommandRequest& Request, const FVector& Value, const FString& ModifierClasses, const FString& TriggerClasses)
+	{
+		Request.Value = Value;
+		Request.ModifierClasses = ParseClassList(ModifierClasses);
+		Request.TriggerClasses = ParseClassList(TriggerClasses);
+	}
+
+	/** Sends through the session, explaining an invalid id (no session, or an instance without the capability) in GetLastError. */
+	static FGuid SendEnhancedInputRequest(FPlayerInputDebuggerEnhancedInputCommandRequest&& Request)
+	{
+		IInputDebugSession* Session = GetSessionOrSetError();
+		if (!Session)
+		{
+			return FGuid();
+		}
+
+		const FGuid CommandId = Session->SendEnhancedInputCommand(MoveTemp(Request));
+		if (!CommandId.IsValid())
+		{
+			SetLastError((Session->GetCapabilityFlags() & ECapability::EnhancedInputCommands)
+				? TEXT("The session has no message endpoint.")
+				: TEXT("The connected instance does not support Enhanced Input commands (older build)."));
+		}
+		return CommandId;
+	}
+
 	/**
 	 * Same rule as FInputReplayService::ResolveRecordingPath, so a saved file
 	 * plays under the same name: only bare names go to the recordings
@@ -418,6 +472,195 @@ bool UPlayerInputDebuggerLibrary::ResetKeyProfile(const int32 PlayerControllerId
 	}
 	Session->SetKeyProfile(PlayerControllerId, FString(), true);
 	return true;
+}
+
+// Enhanced Input
+
+FGuid UPlayerInputDebuggerLibrary::SendEnhancedInputCommand(const FPlayerInputDebuggerEnhancedInputCommandRequest& Request)
+{
+	return UE::PlayerInputDebugger::Scripting::Private::SendEnhancedInputRequest(FPlayerInputDebuggerEnhancedInputCommandRequest(Request));
+}
+
+bool UPlayerInputDebuggerLibrary::GetEnhancedInputCommandResponse(const FGuid& CommandId, FPlayerInputDebuggerEnhancedInputCommandResponse& OutResponse)
+{
+	using namespace UE::PlayerInputDebugger::Scripting::Private;
+
+	const IInputDebugSession* Session = GetSessionOrSetError();
+	if (!Session)
+	{
+		return false;
+	}
+	if (Session->TryGetEnhancedInputCommandResponse(CommandId, OutResponse))
+	{
+		return true;
+	}
+	SetLastError(Session->IsEnhancedInputCommandPending(CommandId)
+		? TEXT("The command has not been answered yet.")
+		: TEXT("Unknown command id: never sent from this session, dropped by a disconnect, or older than the retained responses."));
+	return false;
+}
+
+bool UPlayerInputDebuggerLibrary::IsEnhancedInputCommandPending(const FGuid& CommandId)
+{
+	const IInputDebugSession* Session = UE::PlayerInputDebugger::Scripting::Private::GetSession();
+	return Session && Session->IsEnhancedInputCommandPending(CommandId);
+}
+
+FGuid UPlayerInputDebuggerLibrary::AddMappingContext(const FString& MappingContext, const int32 Priority, const int32 PlayerControllerId, const bool bIgnoreAllPressedKeysUntilRelease, const bool bForceImmediately, const bool bNotifyUserSettings)
+{
+	using namespace UE::PlayerInputDebugger::Scripting::Private;
+
+	FPlayerInputDebuggerEnhancedInputCommandRequest Request = MakeEnhancedInputRequest(EInputDebugEnhancedInputOperation::AddMappingContext, PlayerControllerId);
+	Request.MappingContext = MappingContext;
+	Request.Priority = Priority;
+	SetModifyContextOptions(Request, bIgnoreAllPressedKeysUntilRelease, bForceImmediately, bNotifyUserSettings);
+	return SendEnhancedInputRequest(MoveTemp(Request));
+}
+
+FGuid UPlayerInputDebuggerLibrary::RemoveMappingContext(const FString& MappingContext, const int32 PlayerControllerId, const bool bIgnoreAllPressedKeysUntilRelease, const bool bForceImmediately, const bool bNotifyUserSettings)
+{
+	using namespace UE::PlayerInputDebugger::Scripting::Private;
+
+	FPlayerInputDebuggerEnhancedInputCommandRequest Request = MakeEnhancedInputRequest(EInputDebugEnhancedInputOperation::RemoveMappingContext, PlayerControllerId);
+	Request.MappingContext = MappingContext;
+	SetModifyContextOptions(Request, bIgnoreAllPressedKeysUntilRelease, bForceImmediately, bNotifyUserSettings);
+	return SendEnhancedInputRequest(MoveTemp(Request));
+}
+
+FGuid UPlayerInputDebuggerLibrary::ClearAllMappings(const int32 PlayerControllerId)
+{
+	using namespace UE::PlayerInputDebugger::Scripting::Private;
+
+	return SendEnhancedInputRequest(MakeEnhancedInputRequest(EInputDebugEnhancedInputOperation::ClearAllMappings, PlayerControllerId));
+}
+
+FGuid UPlayerInputDebuggerLibrary::RequestRebuildControlMappings(const int32 PlayerControllerId, const EInputDebugMappingRebuildType RebuildType, const bool bIgnoreAllPressedKeysUntilRelease, const bool bForceImmediately, const bool bNotifyUserSettings)
+{
+	using namespace UE::PlayerInputDebugger::Scripting::Private;
+
+	FPlayerInputDebuggerEnhancedInputCommandRequest Request = MakeEnhancedInputRequest(EInputDebugEnhancedInputOperation::RequestRebuildControlMappings, PlayerControllerId);
+	Request.RebuildType = RebuildType;
+	SetModifyContextOptions(Request, bIgnoreAllPressedKeysUntilRelease, bForceImmediately, bNotifyUserSettings);
+	return SendEnhancedInputRequest(MoveTemp(Request));
+}
+
+FGuid UPlayerInputDebuggerLibrary::QueryHasMappingContext(const FString& MappingContext, const int32 PlayerControllerId)
+{
+	using namespace UE::PlayerInputDebugger::Scripting::Private;
+
+	FPlayerInputDebuggerEnhancedInputCommandRequest Request = MakeEnhancedInputRequest(EInputDebugEnhancedInputOperation::HasMappingContext, PlayerControllerId);
+	Request.MappingContext = MappingContext;
+	return SendEnhancedInputRequest(MoveTemp(Request));
+}
+
+FGuid UPlayerInputDebuggerLibrary::QueryInputMode(const int32 PlayerControllerId)
+{
+	using namespace UE::PlayerInputDebugger::Scripting::Private;
+
+	return SendEnhancedInputRequest(MakeEnhancedInputRequest(EInputDebugEnhancedInputOperation::GetInputMode, PlayerControllerId));
+}
+
+namespace UE::PlayerInputDebugger::Scripting::Private
+{
+	static FGuid SendInputModeRequest(const EInputDebugEnhancedInputOperation Operation, const TArray<FString>& Tags, const int32 PlayerControllerId, const bool bIgnoreAllPressedKeysUntilRelease, const bool bForceImmediately, const bool bNotifyUserSettings)
+	{
+		FPlayerInputDebuggerEnhancedInputCommandRequest Request = MakeEnhancedInputRequest(Operation, PlayerControllerId);
+		Request.Tags = Tags;
+		SetModifyContextOptions(Request, bIgnoreAllPressedKeysUntilRelease, bForceImmediately, bNotifyUserSettings);
+		return SendEnhancedInputRequest(MoveTemp(Request));
+	}
+
+	static FGuid SendActionInjectionRequest(const EInputDebugEnhancedInputOperation Operation, const FString& InputAction, const FVector& Value, const int32 PlayerControllerId, const FString& ModifierClasses, const FString& TriggerClasses)
+	{
+		FPlayerInputDebuggerEnhancedInputCommandRequest Request = MakeEnhancedInputRequest(Operation, PlayerControllerId);
+		Request.InputAction = InputAction;
+		SetInjection(Request, Value, ModifierClasses, TriggerClasses);
+		return SendEnhancedInputRequest(MoveTemp(Request));
+	}
+
+	static FGuid SendPlayerMappingInjectionRequest(const EInputDebugEnhancedInputOperation Operation, const FName MappingName, const FVector& Value, const int32 PlayerControllerId, const FString& ModifierClasses, const FString& TriggerClasses)
+	{
+		FPlayerInputDebuggerEnhancedInputCommandRequest Request = MakeEnhancedInputRequest(Operation, PlayerControllerId);
+		Request.MappingName = MappingName;
+		SetInjection(Request, Value, ModifierClasses, TriggerClasses);
+		return SendEnhancedInputRequest(MoveTemp(Request));
+	}
+}
+
+FGuid UPlayerInputDebuggerLibrary::SetInputMode(const TArray<FString>& Tags, const int32 PlayerControllerId, const bool bIgnoreAllPressedKeysUntilRelease, const bool bForceImmediately, const bool bNotifyUserSettings)
+{
+	return UE::PlayerInputDebugger::Scripting::Private::SendInputModeRequest(EInputDebugEnhancedInputOperation::SetInputMode, Tags, PlayerControllerId, bIgnoreAllPressedKeysUntilRelease, bForceImmediately, bNotifyUserSettings);
+}
+
+FGuid UPlayerInputDebuggerLibrary::AppendTagsToInputMode(const TArray<FString>& Tags, const int32 PlayerControllerId, const bool bIgnoreAllPressedKeysUntilRelease, const bool bForceImmediately, const bool bNotifyUserSettings)
+{
+	return UE::PlayerInputDebugger::Scripting::Private::SendInputModeRequest(EInputDebugEnhancedInputOperation::AppendTagsToInputMode, Tags, PlayerControllerId, bIgnoreAllPressedKeysUntilRelease, bForceImmediately, bNotifyUserSettings);
+}
+
+FGuid UPlayerInputDebuggerLibrary::RemoveTagsFromInputMode(const TArray<FString>& Tags, const int32 PlayerControllerId, const bool bIgnoreAllPressedKeysUntilRelease, const bool bForceImmediately, const bool bNotifyUserSettings)
+{
+	return UE::PlayerInputDebugger::Scripting::Private::SendInputModeRequest(EInputDebugEnhancedInputOperation::RemoveTagsFromInputMode, Tags, PlayerControllerId, bIgnoreAllPressedKeysUntilRelease, bForceImmediately, bNotifyUserSettings);
+}
+
+FGuid UPlayerInputDebuggerLibrary::InjectInputForAction(const FString& InputAction, const FVector Value, const int32 PlayerControllerId, const FString& ModifierClasses, const FString& TriggerClasses)
+{
+	return UE::PlayerInputDebugger::Scripting::Private::SendActionInjectionRequest(EInputDebugEnhancedInputOperation::InjectInputForAction, InputAction, Value, PlayerControllerId, ModifierClasses, TriggerClasses);
+}
+
+FGuid UPlayerInputDebuggerLibrary::InjectInputForPlayerMapping(const FName MappingName, const FVector Value, const int32 PlayerControllerId, const FString& ModifierClasses, const FString& TriggerClasses)
+{
+	return UE::PlayerInputDebugger::Scripting::Private::SendPlayerMappingInjectionRequest(EInputDebugEnhancedInputOperation::InjectInputForPlayerMapping, MappingName, Value, PlayerControllerId, ModifierClasses, TriggerClasses);
+}
+
+FGuid UPlayerInputDebuggerLibrary::StartContinuousInputInjectionForAction(const FString& InputAction, const FVector Value, const int32 PlayerControllerId, const FString& ModifierClasses, const FString& TriggerClasses)
+{
+	return UE::PlayerInputDebugger::Scripting::Private::SendActionInjectionRequest(EInputDebugEnhancedInputOperation::StartContinuousInputInjectionForAction, InputAction, Value, PlayerControllerId, ModifierClasses, TriggerClasses);
+}
+
+FGuid UPlayerInputDebuggerLibrary::StartContinuousInputInjectionForPlayerMapping(const FName MappingName, const FVector Value, const int32 PlayerControllerId, const FString& ModifierClasses, const FString& TriggerClasses)
+{
+	return UE::PlayerInputDebugger::Scripting::Private::SendPlayerMappingInjectionRequest(EInputDebugEnhancedInputOperation::StartContinuousInputInjectionForPlayerMapping, MappingName, Value, PlayerControllerId, ModifierClasses, TriggerClasses);
+}
+
+FGuid UPlayerInputDebuggerLibrary::UpdateValueOfContinuousInputInjectionForAction(const FString& InputAction, const FVector Value, const int32 PlayerControllerId)
+{
+	return UE::PlayerInputDebugger::Scripting::Private::SendActionInjectionRequest(EInputDebugEnhancedInputOperation::UpdateValueOfContinuousInputInjectionForAction, InputAction, Value, PlayerControllerId, FString(), FString());
+}
+
+FGuid UPlayerInputDebuggerLibrary::UpdateValueOfContinuousInputInjectionForPlayerMapping(const FName MappingName, const FVector Value, const int32 PlayerControllerId)
+{
+	return UE::PlayerInputDebugger::Scripting::Private::SendPlayerMappingInjectionRequest(EInputDebugEnhancedInputOperation::UpdateValueOfContinuousInputInjectionForPlayerMapping, MappingName, Value, PlayerControllerId, FString(), FString());
+}
+
+FGuid UPlayerInputDebuggerLibrary::StopContinuousInputInjectionForAction(const FString& InputAction, const int32 PlayerControllerId)
+{
+	return UE::PlayerInputDebugger::Scripting::Private::SendActionInjectionRequest(EInputDebugEnhancedInputOperation::StopContinuousInputInjectionForAction, InputAction, FVector::ZeroVector, PlayerControllerId, FString(), FString());
+}
+
+FGuid UPlayerInputDebuggerLibrary::StopContinuousInputInjectionForPlayerMapping(const FName MappingName, const int32 PlayerControllerId)
+{
+	return UE::PlayerInputDebugger::Scripting::Private::SendPlayerMappingInjectionRequest(EInputDebugEnhancedInputOperation::StopContinuousInputInjectionForPlayerMapping, MappingName, FVector::ZeroVector, PlayerControllerId, FString(), FString());
+}
+
+FGuid UPlayerInputDebuggerLibrary::QueryKeysMappedToAction(const FString& InputAction, const int32 PlayerControllerId)
+{
+	using namespace UE::PlayerInputDebugger::Scripting::Private;
+
+	FPlayerInputDebuggerEnhancedInputCommandRequest Request = MakeEnhancedInputRequest(EInputDebugEnhancedInputOperation::QueryKeysMappedToAction, PlayerControllerId);
+	Request.InputAction = InputAction;
+	return SendEnhancedInputRequest(MoveTemp(Request));
+}
+
+FGuid UPlayerInputDebuggerLibrary::QueryMapKeyInActiveContextSet(const FString& MappingContext, const FString& InputAction, const FKey& Key, const int32 PlayerControllerId, const int32 BlockingIssueFlags)
+{
+	using namespace UE::PlayerInputDebugger::Scripting::Private;
+
+	FPlayerInputDebuggerEnhancedInputCommandRequest Request = MakeEnhancedInputRequest(EInputDebugEnhancedInputOperation::QueryMapKeyInActiveContextSet, PlayerControllerId);
+	Request.MappingContext = MappingContext;
+	Request.InputAction = InputAction;
+	Request.Key = Key;
+	Request.BlockingIssueFlags = BlockingIssueFlags;
+	return SendEnhancedInputRequest(MoveTemp(Request));
 }
 
 // Event log

@@ -45,6 +45,12 @@ public:
 	virtual void SetSimulatedDeviceDescriptor(int32 InputDeviceId, FName InputClassName, FName HardwareDeviceIdentifierName, bool bClear) override;
 	virtual void SetKeyProfile(int32 PlayerControllerId, const FString& ProfileId, bool bResetToDefault) override;
 	virtual void ExecuteConsoleCommand(const FString& Command) override;
+	virtual FGuid SendEnhancedInputCommand(FPlayerInputDebuggerEnhancedInputCommandRequest Request) override;
+	virtual bool IsEnhancedInputCommandPending(const FGuid& CommandId) const override
+	{
+		return PendingEnhancedInputCommandIds.Contains(CommandId);
+	}
+	virtual bool TryGetEnhancedInputCommandResponse(const FGuid& CommandId, FPlayerInputDebuggerEnhancedInputCommandResponse& OutResponse) const override;
 	virtual void StartReplayRecording(const FString& OptionalFileName, float DelaySeconds = 0.0f, float DurationSeconds = 0.0f) override;
 	virtual void StartReplayRecordingToDesktop(const FString& SuggestedFileName, float DelaySeconds = 0.0f, float DurationSeconds = 0.0f) override;
 	virtual void StopReplayRecording() override;
@@ -61,6 +67,7 @@ public:
 		++ReplayEventFeedVersion;
 	}
 	virtual FOnEventRecords& OnEventRecords() override { return EventRecordsEvent; }
+	virtual FOnEnhancedInputCommandResponse& OnEnhancedInputCommandResponse() override { return EnhancedInputCommandResponseEvent; }
 	virtual FSimpleMulticastDelegate& OnStateChanged() override { return StateChangedEvent; }
 	virtual FSimpleMulticastDelegate& OnDevicesChanged() override { return DevicesChangedEvent; }
 	virtual FSimpleMulticastDelegate& OnEnhancedInputChanged() override { return EnhancedInputChangedEvent; }
@@ -77,6 +84,7 @@ private:
 	void HandleGlobalSnapshot(const FPlayerInputDebuggerGlobalSnapshot& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
 	void HandlePlayerControllerList(const FPlayerInputDebuggerPlayerControllerList& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
 	void HandleCommandAck(const FPlayerInputDebuggerCommandAck& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
+	void HandleEnhancedInputCommandResponse(const FPlayerInputDebuggerEnhancedInputCommandResponse& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
 	void HandleReplayStatus(const FPlayerInputDebuggerReplayStatusResponse& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
 	void HandleReplayCommandAck(const FPlayerInputDebuggerReplayCommandAck& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
 	void HandleReplayEventFeed(const FPlayerInputDebuggerReplayEventFeed& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
@@ -118,6 +126,11 @@ private:
 	FPlayerInputDebuggerReplayStatusResponse ReplayStatus;
 	FText LastReplayResultText;
 
+	/** Ids sent and not yet answered. */
+	TArray<FGuid> PendingEnhancedInputCommandIds;
+	/** Newest last; trimmed to MaxRetainedEnhancedInputCommandResponses. */
+	TArray<FPlayerInputDebuggerEnhancedInputCommandResponse> EnhancedInputCommandResponses;
+
 	/** Ring buffer of live feed lines (newest last); trimmed to MaxReplayEventFeedLines. */
 	TArray<TSharedPtr<FString>> ReplayEventFeed;
 	uint32 ReplayEventFeedVersion = 0;
@@ -137,6 +150,7 @@ private:
 	double LastReplayStatusRequestTime = 0.0;
 
 	FOnEventRecords EventRecordsEvent;
+	FOnEnhancedInputCommandResponse EnhancedInputCommandResponseEvent;
 	FSimpleMulticastDelegate StateChangedEvent;
 	FSimpleMulticastDelegate DevicesChangedEvent;
 	FSimpleMulticastDelegate EnhancedInputChangedEvent;

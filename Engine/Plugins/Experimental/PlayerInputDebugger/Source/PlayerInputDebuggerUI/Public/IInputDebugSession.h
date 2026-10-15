@@ -61,6 +61,25 @@ public:
 	/** Runs a console command on the captured instance. No-op unless connected. */
 	virtual void ExecuteConsoleCommand(const FString& Command) = 0;
 
+	/** Responses kept per session; older ones are forgotten. */
+	static constexpr int32 MaxRetainedEnhancedInputCommandResponses = 64;
+
+	/**
+	 * Calls an Enhanced Input subsystem function on the instance (see
+	 * FPlayerInputDebuggerEnhancedInputCommandRequest). Assigns and returns the
+	 * command id, or an invalid id with nothing sent when the instance does not
+	 * advertise ECapability::EnhancedInputCommands or the session has no
+	 * endpoint. The response arrives on a later tick: poll
+	 * TryGetEnhancedInputCommandResponse or bind OnEnhancedInputCommandResponse.
+	 */
+	virtual FGuid SendEnhancedInputCommand(FPlayerInputDebuggerEnhancedInputCommandRequest Request) = 0;
+
+	/** True while a command sent from this session has not been answered. Pending ids are dropped on Disconnect, since the instance will not answer them. */
+	virtual bool IsEnhancedInputCommandPending(const FGuid& CommandId) const = 0;
+
+	/** The response to a command sent from this session, if it has arrived and is among the newest MaxRetainedEnhancedInputCommandResponses. */
+	virtual bool TryGetEnhancedInputCommandResponse(const FGuid& CommandId, FPlayerInputDebuggerEnhancedInputCommandResponse& OutResponse) const = 0;
+
 	/**
 	 * Input replay control. Commands run on the attached instance's replay
 	 * endpoint; file names are resolved on that instance's disk (bare names go
@@ -108,6 +127,9 @@ public:
 
 	DECLARE_EVENT_OneParam(IInputDebugSession, FOnEventRecords, TArrayView<const FInputDebugEventRecord>);
 	virtual FOnEventRecords& OnEventRecords() = 0;
+
+	DECLARE_EVENT_OneParam(IInputDebugSession, FOnEnhancedInputCommandResponse, const FPlayerInputDebuggerEnhancedInputCommandResponse&);
+	virtual FOnEnhancedInputCommandResponse& OnEnhancedInputCommandResponse() = 0;
 
 	virtual FSimpleMulticastDelegate& OnStateChanged() = 0;
 	virtual FSimpleMulticastDelegate& OnDevicesChanged() = 0;

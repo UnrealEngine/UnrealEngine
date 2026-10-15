@@ -10,6 +10,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/Archive.h"
+#include "UObject/Class.h"
 
 #define LOCTEXT_NAMESPACE "MessageBusInputDebugSession"
 
@@ -53,6 +54,7 @@ void FMessageBusInputDebugSession::Connect()
 		.Handling<FPlayerInputDebuggerGlobalSnapshot>(this, &FMessageBusInputDebugSession::HandleGlobalSnapshot)
 		.Handling<FPlayerInputDebuggerPlayerControllerList>(this, &FMessageBusInputDebugSession::HandlePlayerControllerList)
 		.Handling<FPlayerInputDebuggerCommandAck>(this, &FMessageBusInputDebugSession::HandleCommandAck)
+		.Handling<FPlayerInputDebuggerEnhancedInputCommandResponse>(this, &FMessageBusInputDebugSession::HandleEnhancedInputCommandResponse)
 		.Handling<FPlayerInputDebuggerReplayStatusResponse>(this, &FMessageBusInputDebugSession::HandleReplayStatus)
 		.Handling<FPlayerInputDebuggerReplayCommandAck>(this, &FMessageBusInputDebugSession::HandleReplayCommandAck)
 		.Handling<FPlayerInputDebuggerReplayEventFeed>(this, &FMessageBusInputDebugSession::HandleReplayEventFeed)
@@ -90,6 +92,9 @@ void FMessageBusInputDebugSession::Disconnect()
 		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
 		TickerHandle.Reset();
 	}
+
+	// The instance never answers commands from a dropped subscription.
+	PendingEnhancedInputCommandIds.Reset();
 
 	// A streamed recording in flight loses its source; keep the partial file
 	// (truncated final line = clean EOF) rather than deleting it.
@@ -190,6 +195,31 @@ void FMessageBusInputDebugSession::ExecuteConsoleCommand(const FString& Command)
 		Request->Command   = Command;
 		Endpoint->Send(Request, ServiceAddress);
 	}
+}
+
+FGuid FMessageBusInputDebugSession::SendEnhancedInputCommand(FPlayerInputDebuggerEnhancedInputCommandRequest Request)
+{
+	if (!Endpoint.IsValid() || !(InstanceInfo.CapabilityFlags & UE::PlayerInputDebugger::ECapability::EnhancedInputCommands))
+	{
+		return FGuid();
+	}
+
+	Request.CommandId = FGuid::NewGuid();
+	PendingEnhancedInputCommandIds.Add(Request.CommandId);
+	Endpoint->Send(FMessageEndpoint::MakeMessage<FPlayerInputDebuggerEnhancedInputCommandRequest>(MoveTemp(Request)), ServiceAddress);
+	return PendingEnhancedInputCommandIds.Last();
+}
+
+bool FMessageBusInputDebugSession::TryGetEnhancedInputCommandResponse(const FGuid& CommandId, FPlayerInputDebuggerEnhancedInputCommandResponse& OutResponse) const
+{
+	const FPlayerInputDebuggerEnhancedInputCommandResponse* Response = EnhancedInputCommandResponses.FindByPredicate(
+		[&CommandId](const FPlayerInputDebuggerEnhancedInputCommandResponse& Candidate) { return Candidate.CommandId == CommandId; });
+	if (!Response)
+	{
+		return false;
+	}
+	OutResponse = *Response;
+	return true;
 }
 
 /* Input replay control
@@ -375,6 +405,31 @@ void FMessageBusInputDebugSession::HandleCommandAck(const FPlayerInputDebuggerCo
 		UE_LOGF(LogPlayerInputDebuggerUI, Warning, "Command %ls failed on %ls: %ls",
 			*Message.CommandId.ToString(), *InstanceInfo.InstanceName, *Message.Error);
 	}
+}
+
+void FMessageBusInputDebugSession::HandleEnhancedInputCommandResponse(const FPlayerInputDebuggerEnhancedInputCommandResponse& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
+{
+	NoteTraffic();
+
+	// Only answers to this session's own requests are kept; a stale instance
+	// could still answer a previous session at the same address.
+	if (PendingEnhancedInputCommandIds.RemoveSingle(Message.CommandId) == 0)
+	{
+		return;
+	}
+
+	EnhancedInputCommandResponses.Add(Message);
+	if (EnhancedInputCommandResponses.Num() > MaxRetainedEnhancedInputCommandResponses)
+	{
+		EnhancedInputCommandResponses.RemoveAt(0, EnhancedInputCommandResponses.Num() - MaxRetainedEnhancedInputCommandResponses, EAllowShrinking::No);
+	}
+
+	if (!Message.bSuccess)
+	{
+		UE_LOGF(LogPlayerInputDebuggerUI, Warning, "Enhanced Input command %ls failed on %ls: %ls",
+			*StaticEnum<EInputDebugEnhancedInputOperation>()->GetNameStringByValue(static_cast<int64>(Message.Operation)), *InstanceInfo.InstanceName, *Message.Error);
+	}
+	EnhancedInputCommandResponseEvent.Broadcast(Message);
 }
 
 void FMessageBusInputDebugSession::HandleReplayStatus(const FPlayerInputDebuggerReplayStatusResponse& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)

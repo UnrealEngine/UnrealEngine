@@ -6,6 +6,7 @@
 #include "Containers/ArrayView.h"
 #include "Delegates/IDelegateInstance.h"
 #include "EditorSubsystem.h"
+#include "PlayerInputDebuggerMessages.h"
 #include "PlayerInputDebuggerRecords.h"
 #include "PlayerInputDebuggerScriptingTypes.h"
 #include "Templates/SharedPointer.h"
@@ -21,6 +22,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnPlayerInputDebuggerChanged);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPlayerInputDebuggerSessionStateChanged, EPlayerInputDebuggerSessionState, State);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPlayerInputDebuggerEventRecords, const TArray<FInputDebugEventRecord>&, Records);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPlayerInputDebuggerReplayStatusChanged, const FPlayerInputDebuggerReplayStatus&, Status);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPlayerInputDebuggerEnhancedInputCommandResponse, const FPlayerInputDebuggerEnhancedInputCommandResponse&, Response);
 
 /**
  * Push-style notifications from the Player Input Debugger for Python and editor
@@ -78,6 +80,10 @@ public:
 	/** Replay state of the connected instance. */
 	UPROPERTY(BlueprintAssignable, Category = "Player Input Debugger")
 	FOnPlayerInputDebuggerReplayStatusChanged OnReplayStatusChanged;
+
+	/** The instance answered an Enhanced Input command sent through UPlayerInputDebuggerLibrary. */
+	UPROPERTY(BlueprintAssignable, Category = "Player Input Debugger")
+	FOnPlayerInputDebuggerEnhancedInputCommandResponse OnEnhancedInputCommandResponse;
 
 private:
 	void BindModel(FPlayerInputDebuggerModel& Model);

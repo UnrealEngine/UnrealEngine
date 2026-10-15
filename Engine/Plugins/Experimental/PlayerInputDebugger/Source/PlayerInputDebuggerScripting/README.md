@@ -80,6 +80,38 @@ subsystem.on_event_records.add_callable(lambda records: print(len(records)))
 `save_event_records_to_json_file` and `load_event_records_from_json_file` store
 an event log capture on disk so a script can compare two runs.
 
+## Drive Enhanced Input on the connected instance
+
+The `IEnhancedInputSubsystemInterface` functions (mapping contexts, input
+mode tags, input injection, mapping queries) are exposed under the same
+names, plus `query_*` for the read-only ones. They run on the connected
+instance, so they work against a cooked client or a devkit as well as PIE,
+and nothing is compiled into the Enhanced Input plugin itself. Each call
+returns a command id; the instance's answer arrives on a later tick as a
+`PlayerInputDebuggerEnhancedInputCommandResponse`.
+
+```python
+cmd = L.add_mapping_context("/Game/Input/IMC_Menu.IMC_Menu", 10)   # asset path, or the name of a loaded context
+cmd = L.inject_input_for_action("IA_Jump", unreal.Vector(1, 0, 0))  # X alone for Boolean / Axis1D actions
+cmd = L.set_input_mode(["InputMode.Menu"])
+cmd = L.query_keys_mapped_to_action("IA_Jump")
+
+def poll(delta_seconds):
+    response = L.get_enhanced_input_command_response(cmd)
+    if response is None:
+        return                      # still pending; get_last_error() says so
+    print(response.success, response.error, response.keys, response.input_mode_tags)
+    unreal.unregister_slate_post_tick_callback(handle)
+
+handle = unreal.register_slate_post_tick_callback(poll)
+```
+
+Or push: `subsystem.on_enhanced_input_command_response.add_callable(...)`.
+`send_enhanced_input_command` takes a request struct directly for anything
+the typed functions do not cover, such as modifier lists as arrays. An
+invalid command id means nothing was sent: no session, or an instance built
+before these commands existed (`get_last_error()`).
+
 ## Record input and iterate a replay file
 
 ```python

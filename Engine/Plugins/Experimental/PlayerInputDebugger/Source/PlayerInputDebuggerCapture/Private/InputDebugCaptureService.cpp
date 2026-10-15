@@ -12,6 +12,7 @@
 #include "GenericPlatform/InputDeviceRegistry.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformProperties.h"
+#include "InputDebugEnhancedInputCommands.h"
 #include "InputDebugEventCollector.h"
 #include "InputDebugSnapshotBuilder.h"
 #include "MessageEndpointBuilder.h"
@@ -80,6 +81,7 @@ void FInputDebugCaptureService::Initialize()
 		.Handling<FPlayerInputDebuggerSetSimulatedDeviceRequest>(this, &FInputDebugCaptureService::HandleSetSimulatedDevice)
 		.Handling<FPlayerInputDebuggerSetKeyProfileRequest>(this, &FInputDebugCaptureService::HandleSetKeyProfile)
 		.Handling<FPlayerInputDebuggerConsoleCommandRequest>(this, &FInputDebugCaptureService::HandleConsoleCommand)
+		.Handling<FPlayerInputDebuggerEnhancedInputCommandRequest>(this, &FInputDebugCaptureService::HandleEnhancedInputCommand)
 		.NotificationHandling(FOnBusNotification::CreateRaw(this, &FInputDebugCaptureService::HandleBusNotification))
 		.ReceivingOnThread(ENamedThreads::GameThread);
 
@@ -333,6 +335,41 @@ void FInputDebugCaptureService::HandleConsoleCommand(const FPlayerInputDebuggerC
 	GEngine->DeferredCommands.Add(Command);
 	UE_LOGF(LogPlayerInputDebugger, Log, "Remote console command queued: %ls", *Command);
 	SendCommandAck(Message.CommandId, true, FString(), Context->GetSender());
+}
+
+void FInputDebugCaptureService::HandleEnhancedInputCommand(const FPlayerInputDebuggerEnhancedInputCommandRequest& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
+{
+	if (!Endpoint.IsValid())
+	{
+		return;
+	}
+
+	FPlayerInputDebuggerEnhancedInputCommandResponse* Response = FMessageEndpoint::MakeMessage<FPlayerInputDebuggerEnhancedInputCommandResponse>();
+
+	// Same gate as console commands: only the attached debugger may change game state.
+	if (const FSubscriberState* Subscriber = FindSubscriber(Context->GetSender()))
+	{
+		FPlayerInputDebuggerEnhancedInputCommandRequest Resolved = Message;
+		if (Resolved.PlayerControllerId == INDEX_NONE)
+		{
+			Resolved.PlayerControllerId = Subscriber->TargetPlayerControllerId;
+		}
+		APlayerController* PC = UE::PlayerInputDebugger::ResolvePlayerController(Resolved.PlayerControllerId);
+		UE::PlayerInputDebugger::ExecuteEnhancedInputCommand(Resolved, PC, *Response);
+	}
+	else
+	{
+		Response->CommandId = Message.CommandId;
+		Response->Operation = Message.Operation;
+		Response->Error     = TEXT("Not subscribed; cannot run Enhanced Input commands.");
+	}
+
+	if (!Response->bSuccess)
+	{
+		UE_LOGF(LogPlayerInputDebugger, Warning, "Enhanced Input command %ls failed: %ls",
+			*StaticEnum<EInputDebugEnhancedInputOperation>()->GetNameStringByValue(static_cast<int64>(Message.Operation)), *Response->Error);
+	}
+	Endpoint->Send(Response, Context->GetSender());
 }
 
 void FInputDebugCaptureService::HandleBusNotification(const FMessageBusNotification& Notification)
@@ -814,7 +851,7 @@ uint32 FInputDebugCaptureService::GetCapabilityFlags() const
 {
 	using namespace UE::PlayerInputDebugger;
 
-	uint32 Flags = ECapability::CommonUI;
+	uint32 Flags = ECapability::CommonUI | ECapability::EnhancedInputCommands;
 
 #if WITH_SLATE_DEBUGGING
 	Flags |= ECapability::SlateEvents | ECapability::SlateRoutingEvents;

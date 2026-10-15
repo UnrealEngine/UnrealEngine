@@ -101,6 +101,10 @@ void UPlayerInputDebuggerSubsystem::BindSession()
 		OnEnhancedInputChanged.Broadcast();
 	});
 	Session->OnReplayStatusChanged().AddUObject(this, &UPlayerInputDebuggerSubsystem::HandleReplayStatusChanged);
+	Session->OnEnhancedInputCommandResponse().AddWeakLambda(this, [this](const FPlayerInputDebuggerEnhancedInputCommandResponse& Response)
+	{
+		OnEnhancedInputCommandResponse.Broadcast(Response);
+	});
 }
 
 void UPlayerInputDebuggerSubsystem::UnbindSession()
@@ -111,6 +115,7 @@ void UPlayerInputDebuggerSubsystem::UnbindSession()
 		Session->OnDevicesChanged().RemoveAll(this);
 		Session->OnEnhancedInputChanged().RemoveAll(this);
 		Session->OnReplayStatusChanged().RemoveAll(this);
+		Session->OnEnhancedInputCommandResponse().RemoveAll(this);
 	}
 	BoundSession.Reset();
 }

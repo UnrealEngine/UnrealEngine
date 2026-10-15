@@ -80,6 +80,7 @@ private:
 	void HandleSetSimulatedDevice(const FPlayerInputDebuggerSetSimulatedDeviceRequest& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
 	void HandleSetKeyProfile(const FPlayerInputDebuggerSetKeyProfileRequest& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
 	void HandleConsoleCommand(const FPlayerInputDebuggerConsoleCommandRequest& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
+	void HandleEnhancedInputCommand(const FPlayerInputDebuggerEnhancedInputCommandRequest& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
 	void HandleBusNotification(const FMessageBusNotification& Notification);
 
 	// Active-state lifecycle

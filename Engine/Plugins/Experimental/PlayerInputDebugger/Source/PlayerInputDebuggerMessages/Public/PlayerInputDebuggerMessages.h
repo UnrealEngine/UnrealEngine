@@ -91,6 +91,20 @@ namespace UE::PlayerInputDebugger
 		 * SlateUserIndex, device names). Requires WITH_SLATE_DEBUGGING.
 		 */
 		inline constexpr uint32 SlateRoutingEvents = 1 << 4;
+		/** Answers FPlayerInputDebuggerEnhancedInputCommandRequest. Older instances have no handler for it, so a tool must not wait on one without this flag. */
+		inline constexpr uint32 EnhancedInputCommands = 1 << 5;
+	}
+
+	/** EMappingQueryIssue (EnhancedInput) flags; DefaultMappingIssues::StandardFatal, the usual blocking set, is all of them. */
+	namespace EMappingQueryIssueFlags
+	{
+		inline constexpr int32 ReservedByAction                  = 1 << 0;
+		inline constexpr int32 HidesExistingMapping              = 1 << 1;
+		inline constexpr int32 HiddenByExistingMapping           = 1 << 2;
+		inline constexpr int32 CollisionWithMappingInSameContext = 1 << 3;
+		inline constexpr int32 ForcesTypePromotion               = 1 << 4;
+		inline constexpr int32 ForcesTypeDemotion                = 1 << 5;
+		inline constexpr int32 StandardFatal = ReservedByAction | HidesExistingMapping | HiddenByExistingMapping | CollisionWithMappingInSameContext | ForcesTypePromotion | ForcesTypeDemotion;
 	}
 
 	/** Wire values of FPlayerInputDebuggerReplayStatusResponse::State (mirrors FInputReplayStatus::EState). */
@@ -448,6 +462,169 @@ struct FPlayerInputDebuggerConsoleCommandRequest
 
 	UPROPERTY()
 	FString Command;
+};
+
+/** Which IEnhancedInputSubsystemInterface function an FPlayerInputDebuggerEnhancedInputCommandRequest calls. Values are named after those functions. */
+UENUM(BlueprintType)
+enum class EInputDebugEnhancedInputOperation : uint8
+{
+	/** Rejected by the instance. Also what an instance older than the tool reads for an operation it does not know. */
+	None,
+	AddMappingContext,
+	RemoveMappingContext,
+	ClearAllMappings,
+	RequestRebuildControlMappings,
+	HasMappingContext,
+	GetInputMode,
+	SetInputMode,
+	AppendTagsToInputMode,
+	RemoveTagsFromInputMode,
+	InjectInputForAction,
+	InjectInputForPlayerMapping,
+	StartContinuousInputInjectionForAction,
+	StartContinuousInputInjectionForPlayerMapping,
+	UpdateValueOfContinuousInputInjectionForAction,
+	UpdateValueOfContinuousInputInjectionForPlayerMapping,
+	StopContinuousInputInjectionForAction,
+	StopContinuousInputInjectionForPlayerMapping,
+	QueryKeysMappedToAction,
+	QueryMapKeyInActiveContextSet,
+};
+
+/** Mirror of EInputMappingRebuildType (EnhancedInput). */
+UENUM(BlueprintType)
+enum class EInputDebugMappingRebuildType : uint8
+{
+	None,
+	Rebuild,
+	RebuildWithFlush,
+};
+
+/**
+ * Calls one function of the Enhanced Input subsystem of a player controller's
+ * local player on the captured instance. Only the fields the operation uses
+ * are read; the rest keep their defaults. Answered with
+ * FPlayerInputDebuggerEnhancedInputCommandResponse. Accepted only from the
+ * active subscriber, like console commands.
+ *
+ * The option fields mirror FModifyContextOptions (EnhancedInput) with the
+ * same defaults.
+ */
+USTRUCT(BlueprintType)
+struct FPlayerInputDebuggerEnhancedInputCommandRequest
+{
+	GENERATED_BODY()
+
+	/** Assigned by the session when the request is sent. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
+	FGuid CommandId;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Player Input Debugger")
+	EInputDebugEnhancedInputOperation Operation = EInputDebugEnhancedInputOperation::None;
+
+	/** INDEX_NONE targets the subscriber's target player controller (the first local one when that is also unset). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Player Input Debugger")
+	int32 PlayerControllerId = INDEX_NONE;
+
+	/** Asset path of a UInputMappingContext, or the name of one that is already loaded on the instance. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Player Input Debugger")
+	FString MappingContext;
+
+	/** Asset path of a UInputAction, or the name of one that is already loaded on the instance. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Player Input Debugger")
+	FString InputAction;
+
+	/** Mapping name of a player mappable key setting, for the *ForPlayerMapping operations. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Player Input Debugger")
+	FName MappingName;
+
+	/** AddMappingContext priority. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Player Input Debugger")
+	int32 Priority = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Player Input Debugger")
+	bool bIgnoreAllPressedKeysUntilRelease = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Player Input Debugger")
+	bool bForceImmediately = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Player Input Debugger")
+	bool bNotifyUserSettings = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Player Input Debugger")
+	EInputDebugMappingRebuildType RebuildType = EInputDebugMappingRebuildType::Rebuild;
+
+	/** Gameplay tag names for the input mode operations; every tag must exist on the instance. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Player Input Debugger")
+	TArray<FString> Tags;
+
+	/** Value to inject, converted to the action's value type (X for Boolean and Axis1D, X and Y for Axis2D). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Player Input Debugger")
+	FVector Value = FVector::ZeroVector;
+
+	/** UInputModifier classes (names or class paths) instantiated on the instance and applied to the injected input. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Player Input Debugger")
+	TArray<FString> ModifierClasses;
+
+	/** UInputTrigger classes (names or class paths) instantiated on the instance and applied to the injected input. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Player Input Debugger")
+	TArray<FString> TriggerClasses;
+
+	/** Key to test with QueryMapKeyInActiveContextSet. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Player Input Debugger")
+	FKey Key;
+
+	/** See UE::PlayerInputDebugger::EMappingQueryIssueFlags; issues in this set make QueryMapKeyInActiveContextSet answer NotMappable. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Player Input Debugger")
+	int32 BlockingIssueFlags = UE::PlayerInputDebugger::EMappingQueryIssueFlags::StandardFatal;
+};
+
+/** Outcome of an FPlayerInputDebuggerEnhancedInputCommandRequest. The query fields are filled by the operations named in their comments and left empty otherwise. */
+USTRUCT(BlueprintType)
+struct FPlayerInputDebuggerEnhancedInputCommandResponse
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
+	FGuid CommandId;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
+	EInputDebugEnhancedInputOperation Operation = EInputDebugEnhancedInputOperation::None;
+
+	/** The player controller the command ran against, after resolving INDEX_NONE. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
+	int32 PlayerControllerId = INDEX_NONE;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
+	bool bSuccess = false;
+
+	/** Why the command was rejected; empty on success. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
+	FString Error;
+
+	/** HasMappingContext, AddMappingContext and RemoveMappingContext: whether the context is applied after the call. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
+	bool bHasMappingContext = false;
+
+	/** Priority of the applied context when bHasMappingContext is true. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
+	int32 Priority = 0;
+
+	/** GetInputMode and the input mode operations: the mode's tags after the call. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
+	TArray<FString> InputModeTags;
+
+	/** QueryKeysMappedToAction. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
+	TArray<FKey> Keys;
+
+	/** QueryMapKeyInActiveContextSet: EMappingQueryResult value name, e.g. MappingAvailable. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
+	FString MappingQueryResult;
+
+	/** QueryMapKeyInActiveContextSet: one "Issue: Context / Action" line per FMappingQueryIssue. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
+	TArray<FString> MappingQueryIssues;
 };
 
 /** Result of a command request. */

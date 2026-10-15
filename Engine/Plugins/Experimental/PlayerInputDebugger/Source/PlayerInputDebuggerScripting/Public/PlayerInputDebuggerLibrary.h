@@ -145,6 +145,106 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Commands")
 	static UE_API bool ResetKeyProfile(int32 PlayerControllerId);
 
+	// Enhanced Input subsystem calls on the connected instance. Each function
+	// maps to the IEnhancedInputSubsystemInterface function of the same name
+	// (Query* names the ones that only read) and runs against the local player of
+	// PlayerControllerId, or of the target player controller when it is -1.
+	//
+	// They return the command id, or an invalid id when nothing was sent (see
+	// GetLastError: no session, or the instance predates these commands). The
+	// result arrives on a later tick: poll GetEnhancedInputCommandResponse with
+	// the id, or bind UPlayerInputDebuggerSubsystem::OnEnhancedInputCommandResponse.
+	// Mapping contexts and actions are given as asset paths, or as the names of
+	// assets already loaded on the instance. Modifier and trigger classes are
+	// comma-separated class names or paths, instantiated on the instance.
+
+	/** Sends any request; the typed functions below build one of these. */
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Enhanced Input")
+	static UE_API FGuid SendEnhancedInputCommand(const FPlayerInputDebuggerEnhancedInputCommandRequest& Request);
+
+	/** False while the command is pending or unknown (GetLastError says which). Responses older than the newest 64 are forgotten. */
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Enhanced Input")
+	static UE_API bool GetEnhancedInputCommandResponse(const FGuid& CommandId, FPlayerInputDebuggerEnhancedInputCommandResponse& OutResponse);
+
+	/** True until the instance answers. Pending commands are dropped by Disconnect, since the instance will not answer them. */
+	UFUNCTION(BlueprintPure, Category = "Player Input Debugger|Enhanced Input")
+	static UE_API bool IsEnhancedInputCommandPending(const FGuid& CommandId);
+
+	/** The response reports bHasMappingContext and Priority as applied after the call. The option parameters mirror FModifyContextOptions. */
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Enhanced Input")
+	static UE_API FGuid AddMappingContext(const FString& MappingContext, int32 Priority, int32 PlayerControllerId = -1, bool bIgnoreAllPressedKeysUntilRelease = true, bool bForceImmediately = false, bool bNotifyUserSettings = false);
+
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Enhanced Input")
+	static UE_API FGuid RemoveMappingContext(const FString& MappingContext, int32 PlayerControllerId = -1, bool bIgnoreAllPressedKeysUntilRelease = true, bool bForceImmediately = false, bool bNotifyUserSettings = false);
+
+	/** Removes every applied mapping context. */
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Enhanced Input")
+	static UE_API FGuid ClearAllMappings(int32 PlayerControllerId = -1);
+
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Enhanced Input")
+	static UE_API FGuid RequestRebuildControlMappings(int32 PlayerControllerId = -1, EInputDebugMappingRebuildType RebuildType = EInputDebugMappingRebuildType::Rebuild, bool bIgnoreAllPressedKeysUntilRelease = true, bool bForceImmediately = false, bool bNotifyUserSettings = false);
+
+	/** HasMappingContext: the response reports bHasMappingContext and Priority. */
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Enhanced Input")
+	static UE_API FGuid QueryHasMappingContext(const FString& MappingContext, int32 PlayerControllerId = -1);
+
+	/** GetInputMode: the response reports InputModeTags. The global snapshot also carries the mode as text. */
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Enhanced Input")
+	static UE_API FGuid QueryInputMode(int32 PlayerControllerId = -1);
+
+	/** Tags are gameplay tag names registered on the instance. The response reports InputModeTags after the call. */
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Enhanced Input")
+	static UE_API FGuid SetInputMode(const TArray<FString>& Tags, int32 PlayerControllerId = -1, bool bIgnoreAllPressedKeysUntilRelease = true, bool bForceImmediately = false, bool bNotifyUserSettings = false);
+
+	/** Covers AddTagToInputMode too: pass one tag. */
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Enhanced Input")
+	static UE_API FGuid AppendTagsToInputMode(const TArray<FString>& Tags, int32 PlayerControllerId = -1, bool bIgnoreAllPressedKeysUntilRelease = true, bool bForceImmediately = false, bool bNotifyUserSettings = false);
+
+	/** Covers RemoveTagFromInputMode too: pass one tag. */
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Enhanced Input")
+	static UE_API FGuid RemoveTagsFromInputMode(const TArray<FString>& Tags, int32 PlayerControllerId = -1, bool bIgnoreAllPressedKeysUntilRelease = true, bool bForceImmediately = false, bool bNotifyUserSettings = false);
+
+	/** Value is converted to the action's value type: X for Boolean and Axis1D, X and Y for Axis2D. Injected for one frame. */
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Enhanced Input")
+	static UE_API FGuid InjectInputForAction(const FString& InputAction, FVector Value, int32 PlayerControllerId = -1, const FString& ModifierClasses = TEXT(""), const FString& TriggerClasses = TEXT(""));
+
+	/** MappingName is a player mappable key setting; needs Enhanced Input user settings on the instance. */
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Enhanced Input")
+	static UE_API FGuid InjectInputForPlayerMapping(FName MappingName, FVector Value, int32 PlayerControllerId = -1, const FString& ModifierClasses = TEXT(""), const FString& TriggerClasses = TEXT(""));
+
+	/** Injects Value every frame until StopContinuousInputInjectionForAction. */
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Enhanced Input")
+	static UE_API FGuid StartContinuousInputInjectionForAction(const FString& InputAction, FVector Value, int32 PlayerControllerId = -1, const FString& ModifierClasses = TEXT(""), const FString& TriggerClasses = TEXT(""));
+
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Enhanced Input")
+	static UE_API FGuid StartContinuousInputInjectionForPlayerMapping(FName MappingName, FVector Value, int32 PlayerControllerId = -1, const FString& ModifierClasses = TEXT(""), const FString& TriggerClasses = TEXT(""));
+
+	/** Changes the value of a running continuous injection, keeping its modifiers and triggers. */
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Enhanced Input")
+	static UE_API FGuid UpdateValueOfContinuousInputInjectionForAction(const FString& InputAction, FVector Value, int32 PlayerControllerId = -1);
+
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Enhanced Input")
+	static UE_API FGuid UpdateValueOfContinuousInputInjectionForPlayerMapping(FName MappingName, FVector Value, int32 PlayerControllerId = -1);
+
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Enhanced Input")
+	static UE_API FGuid StopContinuousInputInjectionForAction(const FString& InputAction, int32 PlayerControllerId = -1);
+
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Enhanced Input")
+	static UE_API FGuid StopContinuousInputInjectionForPlayerMapping(FName MappingName, int32 PlayerControllerId = -1);
+
+	/** The response reports Keys. The Enhanced Input snapshot also lists bound keys per action. */
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Enhanced Input")
+	static UE_API FGuid QueryKeysMappedToAction(const FString& InputAction, int32 PlayerControllerId = -1);
+
+	/**
+	 * Whether mapping Key to InputAction in MappingContext would collide with the
+	 * active contexts. The response reports MappingQueryResult and
+	 * MappingQueryIssues. BlockingIssueFlags are UE::PlayerInputDebugger::EMappingQueryIssueFlags;
+	 * the default is every issue (StandardFatal).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Enhanced Input")
+	static UE_API FGuid QueryMapKeyInActiveContextSet(const FString& MappingContext, const FString& InputAction, const FKey& Key, int32 PlayerControllerId = -1, int32 BlockingIssueFlags = 63);
+
 	// Event log: input events captured on the connected instance
 
 	/** Every record currently in the log, oldest first. */
