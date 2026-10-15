@@ -61,6 +61,13 @@ namespace RepGraphDebugging
 		}
 		return Graph;
 	}
+
+	// Console commands can run with no world, helper for commands that require a world to not crash.
+	static bool CheckWorldForRepGraphCommand(const UWorld* World, const TCHAR* CommandName)
+	{
+		UE_CLOGF(!World, LogReplicationGraph, Warning, "%ls requires a world, but none was provided.", CommandName);
+		return World != nullptr;
+	}
 }
 
 // ----------------------------------------------------------
@@ -152,6 +159,11 @@ void AReplicationGraphDebugActor::ServerStartDebugging_Implementation()
 FAutoConsoleCommandWithWorldAndArgs NetRepGraphDebugActorStart(TEXT("Net.RepGraph.Debug.Start"),TEXT(""),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
+		if (!RepGraphDebugging::CheckWorldForRepGraphCommand(World, TEXT("Net.RepGraph.Debug.Start")))
+		{
+			return;
+		}
+
 		for (TActorIterator<AReplicationGraphDebugActor> It(World); It; ++It)
 		{
 			It->ServerStartDebugging();
@@ -264,6 +276,11 @@ void AReplicationGraphDebugActor::PrintCullDistances()
 FAutoConsoleCommandWithWorldAndArgs NetRepGraphPrintCullDistancesForConnectionCommand(TEXT("Net.RepGraph.PrintCullDistancesForConnection"),TEXT("Print the cull distances via the ReplicationDebugActor to add the connection cull distances."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
+		if (!RepGraphDebugging::CheckWorldForRepGraphCommand(World, TEXT("Net.RepGraph.PrintCullDistancesForConnection")))
+		{
+			return;
+		}
+
 		for (TActorIterator<AReplicationGraphDebugActor> It(World); It; ++It)
 		{
 			It->ServerPrintCullDistances();
@@ -366,6 +383,11 @@ void AReplicationGraphDebugActor::PrintAllActorInfo(FString MatchString)
 FAutoConsoleCommandWithWorldAndArgs NetRepGraphPrintAllActorInfoCmd(TEXT("Net.RepGraph.PrintAllActorInfo"),TEXT(""),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
+		if (!RepGraphDebugging::CheckWorldForRepGraphCommand(World, TEXT("Net.RepGraph.PrintAllActorInfo")))
+		{
+			return;
+		}
+
 		FString MatchString;
 		if (Args.Num() > 0)
 		{
@@ -476,6 +498,11 @@ void AReplicationGraphDebugActor::ClientCellInfo_Implementation(FVector CellLoca
 FAutoConsoleCommandWithWorldAndArgs NetRepGraphCellInfo(TEXT("Net.RepGraph.Spatial.CellInfo"),TEXT(""),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
+		if (!RepGraphDebugging::CheckWorldForRepGraphCommand(World, TEXT("Net.RepGraph.Spatial.CellInfo")))
+		{
+			return;
+		}
+
 		for (TActorIterator<AReplicationGraphDebugActor> It(World); It; ++It)
 		{
 			It->ServerCellInfo();
@@ -523,6 +550,11 @@ FAutoConsoleCommandWithWorldAndArgs NetRepGraphSetClassCullDistance(TEXT("Net.Re
 		if (Args.Num() <= 1)
 		{
 			UE_LOGF(LogReplicationGraph, Display, "Usage: Net.RepGraph.SetClassCullDistance <Class> <Distance>");
+			return;
+		}
+
+		if (!RepGraphDebugging::CheckWorldForRepGraphCommand(World, TEXT("Net.RepGraph.SetClassCullDistance")))
+		{
 			return;
 		}
 
@@ -593,6 +625,11 @@ FAutoConsoleCommandWithWorldAndArgs NetRepGraphSetPeriodFrame(TEXT("Net.RepGraph
 			return;
 		}
 
+		if (!RepGraphDebugging::CheckWorldForRepGraphCommand(World, TEXT("Net.RepGraph.SetPeriodFrame")))
+		{
+			return;
+		}
+
 		UClass* Class = UClass::TryFindTypeSlow<UClass>(Args[0]);
 		if (Class == nullptr)
 		{
@@ -627,6 +664,11 @@ FAutoConsoleCommandWithWorldAndArgs NetRepGraphSetDebugActorConnectionCmd(TEXT("
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
 		UE_LOGF(LogReplicationGraph, Display, "Usage: Net.RepGraph.SetDebugActor <Class>");
+
+		if (!RepGraphDebugging::CheckWorldForRepGraphCommand(World, TEXT("Net.RepGraph.SetDebugActor")))
+		{
+			return;
+		}
 
 		APlayerController* PC = GEngine->GetFirstLocalPlayerController(World);
 		if (!PC)
