@@ -189,7 +189,15 @@ FCompilerResultsLog& FCompilationScope::GetLogForObject(const UObject* InObject)
 	check(InObject);
 
 	FCompileJobThreadData* ThreadData = &GetCompileJobData();
-	return ThreadData->PerObjectCompileLog.FindOrAdd(InObject);
+	if (FCompilerResultsLog* ExistingLog = ThreadData->PerObjectCompileLog.Find(InObject))
+	{
+		return *ExistingLog;
+	}
+
+	// Without a source path, messages echoed to the output log (e.g. during a cook) do not say which asset they came from
+	FCompilerResultsLog& NewLog = ThreadData->PerObjectCompileLog.Add(InObject);
+	NewLog.SetSourcePath(InObject->GetPathName());
+	return NewLog;
 }
 
 void FCompilationScope::ProcessAssets(const FText& InJobName, TConstArrayView<UUAFRigVMAsset*> InAssets)
