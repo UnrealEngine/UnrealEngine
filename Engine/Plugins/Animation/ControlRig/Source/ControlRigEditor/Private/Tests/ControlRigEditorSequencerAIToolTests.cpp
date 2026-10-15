@@ -27,7 +27,8 @@ namespace UE::ControlRigEditor::Tests
 			"GetLocalControlRigScale", "GetLocalControlRigScales", "GetLocalControlRigEulerTransform", "GetLocalControlRigEulerTransforms",
 			"GetLocalControlRigTransformNoScale", "GetLocalControlRigTransformNoScales", "GetLocalControlRigTransform", "GetLocalControlRigTransforms",
 			"GetDefaultParentKey", "GetWorldSpaceReferenceKey", "GetControlsMask", "GetControlRigPriorityOrder",
-			"IsFKControlRig", "IsLayeredControlRig", "GetFKControlRigApplyMode", "GetAnimLayerIndex"
+			"IsFKControlRig", "IsLayeredControlRig", "GetFKControlRigApplyMode", "GetAnimLayerIndex",
+			"MakeControlRigReference", "FindControlRigTracks", "GetControlRigControls", "GetSelectedControlRigControls"
 		};
 		return ReadNames;
 	}
@@ -35,7 +36,7 @@ namespace UE::ControlRigEditor::Tests
 	// Python-only functions exposed to MCP; they add no Blueprint surface.
 	static const TSet<FName>& GetSequencerEditorLibraryPythonOnlyTools()
 	{
-		static const TSet<FName> Names = { "SmartReduceSection", "BakeConstraintsWithSettings" };
+		static const TSet<FName> Names = { "SmartReduceSection", "BakeConstraintsWithSettings", "MakeControlRigReference", "FindControlRigTracks", "GetControlRigControls", "GetSelectedControlRigControls", "SelectControlRigControls" };
 		return Names;
 	}
 
@@ -106,7 +107,7 @@ bool FControlRigEditorSequencerAIToolsSurfaceTest::RunTest(const FString& Parame
 	}
 
 	TestEqual(TEXT("Every read tool exists"), ReadCount, ReadNames.Num());
-	TestEqual(TEXT("AI tool count"), ToolCount, 131);
+	TestEqual(TEXT("AI tool count"), ToolCount, 136);
 
 	for (const FName& Name : UnexposedNames)
 	{

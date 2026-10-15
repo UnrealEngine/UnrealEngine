@@ -68,6 +68,7 @@
 #include "Misc/ScopeExit.h"
 #include "HAL/FileManager.h"
 #include "UObject/Stack.h"
+#include "Misc/PackageName.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigSequencerEditorLibrary)
 
@@ -536,6 +537,128 @@ UMovieSceneTrack* UControlRigSequencerEditorLibrary::FindOrCreateControlRigTrack
 		RaiseError(FString::Printf(TEXT("%s: Failed to create a Control Rig track for '%s'"), FunctionName, *InRef.GetName()));
 	}
 	return NewTrack;
+}
+
+FControlRigAssetStrongReference UControlRigSequencerEditorLibrary::MakeControlRigReference(const FString& AssetOrClassPath)
+{
+	using namespace UE::ControlRigEditor::Scripting;
+	static const TCHAR* FunctionName = TEXT("MakeControlRigReference");
+
+	// A package path such as /Game/Rigs/CR_Body names the asset of the same name inside the package.
+	FString ObjectPath = AssetOrClassPath;
+	if (FPackageName::IsValidLongPackageName(ObjectPath))
+	{
+		ObjectPath = FString::Printf(TEXT("%s.%s"), *ObjectPath, *FPackageName::GetShortName(ObjectPath));
+	}
+	UObject* LoadedObject = ObjectPath.IsEmpty() ? nullptr : StaticLoadObject(UObject::StaticClass(), nullptr, *ObjectPath, nullptr, LOAD_NoWarn);
+
+	FControlRigAssetStrongReference Reference;
+	if (UClass* LoadedClass = Cast<UClass>(LoadedObject))
+	{
+		if (LoadedClass->ClassGeneratedBy && !CheckAccess(LoadedClass->ClassGeneratedBy, false, FunctionName, TEXT("The asset is null")))
+		{
+			return Reference;
+		}
+		if (LoadedClass->IsChildOf(UControlRig::StaticClass()))
+		{
+			Reference = FControlRigAssetStrongReference(TSubclassOf<UControlRig>(LoadedClass));
+		}
+	}
+	else if (LoadedObject)
+	{
+		if (!CheckAccess(LoadedObject, false, FunctionName, TEXT("The asset is null")))
+		{
+			return Reference;
+		}
+		Reference = FControlRigAssetStrongReference(LoadedObject);
+	}
+
+	if (!Reference.IsValid() || !Reference.GetRigClass())
+	{
+		RaiseError(FString::Printf(TEXT("%s: '%s' is not a Control Rig asset or Control Rig class"), FunctionName, *AssetOrClassPath));
+		return FControlRigAssetStrongReference();
+	}
+	return Reference;
+}
+
+TArray<FControlRigSequencerBindingProxy> UControlRigSequencerEditorLibrary::FindControlRigTracks(ULevelSequence* LevelSequence, const FControlRigAssetStrongReference& InRef)
+{
+	TArray<FControlRigSequencerBindingProxy> Matches;
+	if (!InRef.IsValid())
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("FindControlRigTracks: The Control Rig reference is not a valid Control Rig class or asset"));
+		return Matches;
+	}
+	for (const FControlRigSequencerBindingProxy& Proxy : GetControlRigs(LevelSequence))
+	{
+		if (Proxy.ControlRig && InRef.IsSourceOf(Proxy.ControlRig))
+		{
+			Matches.Add(Proxy);
+		}
+	}
+	return Matches;
+}
+
+TArray<FControlRigSequencerControlInfo> UControlRigSequencerEditorLibrary::GetControlRigControls(UControlRig* ControlRig)
+{
+	TArray<FControlRigSequencerControlInfo> Controls;
+	if (!UE::ControlRigEditor::Scripting::CheckAccess(ControlRig, false, TEXT("GetControlRigControls"), TEXT("The Control Rig is null")) || !ControlRig->GetHierarchy())
+	{
+		return Controls;
+	}
+	for (const FName& ControlName : ControlRig->GetSortedControls())
+	{
+		if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlName))
+		{
+			FControlRigSequencerControlInfo& Info = Controls.AddDefaulted_GetRef();
+			Info.ControlName = ControlName;
+			Info.ControlType = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement).ControlType;
+		}
+	}
+	return Controls;
+}
+
+TArray<FName> UControlRigSequencerEditorLibrary::GetSelectedControlRigControls(UControlRig* ControlRig)
+{
+	if (!UE::ControlRigEditor::Scripting::CheckAccess(ControlRig, false, TEXT("GetSelectedControlRigControls"), TEXT("The Control Rig is null")))
+	{
+		return {};
+	}
+	return ControlRig->CurrentControlSelection();
+}
+
+void UControlRigSequencerEditorLibrary::SelectControlRigControls(UControlRig* ControlRig, const TArray<FName>& ControlNames, bool bSelect, bool bClearSelection)
+{
+	using namespace UE::ControlRigEditor::Scripting;
+	static const TCHAR* FunctionName = TEXT("SelectControlRigControls");
+	if (!CheckAccess(ControlRig, false, FunctionName, TEXT("The Control Rig is null")))
+	{
+		return;
+	}
+	TArray<FString> MissingControls;
+	for (const FName& ControlName : ControlNames)
+	{
+		if (!ControlRig->FindControl(ControlName))
+		{
+			MissingControls.Add(ControlName.ToString());
+		}
+	}
+	if (MissingControls.Num() > 0)
+	{
+		RaiseError(FString::Printf(TEXT("%s: Controls do not exist on Control Rig '%s': %s"), FunctionName, *ControlRig->GetName(), *FString::Join(MissingControls, TEXT(", "))));
+		return;
+	}
+
+	constexpr bool bSetupUndo = true;
+	const FScopedTransaction Transaction(LOCTEXT("SelectControlRigControls_Transaction", "Select Control Rig Controls"));
+	if (bSelect && bClearSelection)
+	{
+		ControlRig->ClearControlSelection(bSetupUndo);
+	}
+	for (const FName& ControlName : ControlNames)
+	{
+		ControlRig->SelectControl(ControlName, bSelect, bSetupUndo);
+	}
 }
 
 
@@ -1948,9 +2071,7 @@ bool UControlRigSequencerEditorLibrary::LoadAnimSequenceIntoControlRigSectionWit
 	using namespace UE::ControlRigEditor;
 	static const TCHAR* FunctionName = TEXT("LoadAnimSequenceIntoControlRigSectionWithRange");
 	UMovieSceneControlRigParameterSection* Section = SequencerLibraryScripting::RequireControlRigSection(MovieSceneSection, true, FunctionName);
-	if (!Section
-		|| !Scripting::CheckAccess(AnimSequence, false, FunctionName, TEXT("The animation sequence is null"))
-		|| !Scripting::CheckNotNull(SkelMeshComp, FunctionName, TEXT("The skeletal mesh component is null")))
+	if (!Section || !Scripting::CheckAccess(AnimSequence, false, FunctionName, TEXT("The animation sequence is null")))
 	{
 		return false;
 	}
@@ -1959,6 +2080,41 @@ bool UControlRigSequencerEditorLibrary::LoadAnimSequenceIntoControlRigSectionWit
 	{
 		Scripting::RaiseError(FString::Printf(TEXT("%s: The section is not in a movie scene"), FunctionName));
 		return false;
+	}
+	if (!SkelMeshComp)
+	{
+		// Resolve the skeletal mesh component bound to the binding that owns the section's track.
+		TSharedPtr<ISequencer> Sequencer = SequencerLibraryScripting::RequireSequencer(FunctionName);
+		if (!Sequencer.IsValid())
+		{
+			return false;
+		}
+		if (Section->GetTypedOuter<UMovieSceneSequence>() != Sequencer->GetFocusedMovieSceneSequence())
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: Finding the skeletal mesh component requires the section's sequence to be focused in Sequencer; focus it or pass SkelMeshComp"), FunctionName));
+			return false;
+		}
+		const UMovieSceneTrack* OwningTrack = Section->GetTypedOuter<UMovieSceneTrack>();
+		FGuid BindingID;
+		if (!OwningTrack || !MovieScene->FindTrackBinding(*OwningTrack, BindingID))
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: The section's track is not on a binding, so pass SkelMeshComp explicitly"), FunctionName));
+			return false;
+		}
+		for (const TWeakObjectPtr<>& BoundObject : Sequencer->FindBoundObjects(BindingID, Sequencer->GetFocusedTemplateID()))
+		{
+			USkeleton* Skeleton = nullptr;
+			AcquireSkeletonAndSkelMeshCompFromObject(BoundObject.Get(), &Skeleton, &SkelMeshComp);
+			if (SkelMeshComp)
+			{
+				break;
+			}
+		}
+		if (!SkelMeshComp)
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: The section's binding has no skeletal mesh component in the open Sequencer"), FunctionName));
+			return false;
+		}
 	}
 	if (bUseCustomAnimRange && AnimEndRange < AnimStartRange)
 	{

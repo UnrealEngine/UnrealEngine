@@ -118,6 +118,20 @@ struct FArrayOfRigControlTransforms
 	FRigControlElement* CachedElement = nullptr;
 };
 
+/** A Control Rig control's name and value type. */
+USTRUCT(BlueprintType)
+struct FControlRigSequencerControlInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = ControlRig)
+	FName ControlName;
+
+	/** Determines which GetLocalControlRig and SetLocalControlRig functions apply to the control. */
+	UPROPERTY(BlueprintReadOnly, Category = ControlRig)
+	ERigControlType ControlType = ERigControlType::Bool;
+};
+
 /**
 * Helper functions to animate Control Rigs in level sequences from Python, Blueprints, and AI tools.
 *
@@ -184,6 +198,52 @@ public:
 	// reference picker (SControlRigAssetReferenceGraphPin) is shown on the pin instead of being hidden.
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AICallable, AIAccessMode = "Write", AutoCreateRefTerm = "InRef"))
 	static UE_API UMovieSceneTrack* FindOrCreateControlRigTrackFromReference(UWorld* World, ULevelSequence* LevelSequence, const FControlRigAssetStrongReference& InRef, const FMovieSceneBindingProxy& InBinding, bool bIsLayeredControlRig = false);
+
+	/**
+	* Make a Control Rig reference from an asset or class path, for use with FindOrCreateControlRigTrackFromReference,
+	* BakeToControlRigFromReference, and FindControlRigTracks.
+	* @param AssetOrClassPath A Control Rig asset path ("/Game/Rigs/CR_Body" or "/Game/Rigs/CR_Body.CR_Body"), or a Control Rig class path
+	*                         ("/Script/ControlRig.FKControlRig" or "/Game/Rigs/CR_Body.CR_Body_C")
+	* @return The reference; raises if the path does not resolve to a Control Rig
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API FControlRigAssetStrongReference MakeControlRigReference(const FString& AssetOrClassPath);
+
+	/**
+	* Find the Control Rig tracks in a level sequence whose Control Rig comes from the given reference.
+	* @param LevelSequence The level sequence to search
+	* @param InRef The Control Rig class or asset to match
+	* @return The matching Control Rigs, their tracks and bindings; empty if none match
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API TArray<FControlRigSequencerBindingProxy> FindControlRigTracks(ULevelSequence* LevelSequence, const FControlRigAssetStrongReference& InRef);
+
+	/**
+	* Get the controls of a Control Rig in hierarchy order, with each control's value type.
+	* @param ControlRig The Control Rig
+	* @return The rig's controls
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API TArray<FControlRigSequencerControlInfo> GetControlRigControls(UControlRig* ControlRig);
+
+	/**
+	* Get the names of a Control Rig's selected controls.
+	* @param ControlRig The Control Rig
+	* @return The selected control names; empty if none are selected
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API TArray<FName> GetSelectedControlRigControls(UControlRig* ControlRig);
+
+	/**
+	* Select or deselect controls on a Control Rig. Selection drives the selection-based functions such as TweenControlRig,
+	* BlendValuesOnSelected, MirrorSelectedControls, ZeroTransforms, and AddAnimLayerFromSelection.
+	* @param ControlRig The Control Rig
+	* @param ControlNames The controls to select or deselect; every name must exist on the rig
+	* @param bSelect True to select the controls, false to deselect them
+	* @param bClearSelection When selecting, true to clear the rig's current selection first; ignored when deselecting
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void SelectControlRigControls(UControlRig* ControlRig, const TArray<FName>& ControlNames, bool bSelect = true, bool bClearSelection = true);
 
 	/**
 	 * C++-only helper that performs the full Control Rig track + CR instance + section setup
@@ -316,7 +376,7 @@ public:
 	* Load anim sequence into this control rig section
 	* @param MovieSceneSection The Control Rig section to load into
 	* @param AnimSequence The Sequence to load
-	* @param SkelMeshComp The skeletal mesh component the Control Rig is bound to
+	* @param SkelMeshComp The skeletal mesh component the Control Rig is bound to; if null it is found from the section's binding, which requires the section's sequence to be focused in Sequencer
 	* @param InStartFrame Frame in the level sequence to insert the animation
 	* @param bUseCustomAnimRange If true we will load in a specific animation range from the anim sequence
 	* @param AnimStartRange  First frame of the anim sequence to load, in the anim sequence's own frames; used if bUseCustomAnimRange is true
