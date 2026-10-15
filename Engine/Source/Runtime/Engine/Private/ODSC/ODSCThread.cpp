@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ODSCThread.h"
+#include "Async/Future.h"
 #include "CookOnTheFly.h"
 #include "ODSCLog.h"
 #include "HAL/FileManager.h"
@@ -18,6 +19,51 @@ static FAutoConsoleVariableRef CVarODSCMaxPayloadPerRequests(
 	GODSCMaxPayloadPerRequests,
 	TEXT("Specify how many shaders compilations requests we send in a single message to the ODSC server \n")
 );
+
+static float GODSCRequestTimeoutSeconds = 0.0f;
+static FAutoConsoleVariableRef CVarODSCRequestTimeoutSeconds(
+	TEXT("ODSC.RequestTimeoutSeconds"),
+	GODSCRequestTimeoutSeconds,
+	TEXT("Maximum time in seconds to wait for the ODSC server to answer one request before dropping the connection and retrying.\n")
+	TEXT("0 (default) waits indefinitely. A cold server can take minutes to compile global shaders, so only set this when the server is known to be warm.\n")
+);
+
+/**
+ * Waits for a response from the ODSC server in short slices so the thread can still exit, and so a stalled server is visible in the log.
+ * Returns false when the wait was abandoned because the thread is exiting or ODSC.RequestTimeoutSeconds elapsed.
+ */
+static bool WaitForODSCResponse(const TFuture<UE::Cook::FCookOnTheFlyResponse>& InFutureResponse, const FThreadSafeCounter& InExitRequest, const FString& InHostName)
+{
+	constexpr double WaitSliceSeconds = 0.25;
+	constexpr double LogIntervalSeconds = 30.0;
+	const double TimeoutSeconds = GODSCRequestTimeoutSeconds;
+	const double StartTime = FPlatformTime::Seconds();
+	double NextLogTime = StartTime + LogIntervalSeconds;
+
+	while (!InFutureResponse.WaitFor(FTimespan::FromSeconds(WaitSliceSeconds)))
+	{
+		if (InExitRequest.GetValue())
+		{
+			UE_LOGF(LogODSC, Display, "Abandoning in-flight ODSC request because the ODSC thread is exiting.");
+			return false;
+		}
+
+		const double Now = FPlatformTime::Seconds();
+		if (TimeoutSeconds > 0.0 && (Now - StartTime) >= TimeoutSeconds)
+		{
+			UE_LOGF(LogODSC, Warning, "ODSC server %ls did not answer within %.0f seconds (ODSC.RequestTimeoutSeconds), dropping the connection.", *InHostName, TimeoutSeconds);
+			return false;
+		}
+
+		if (Now >= NextLogTime)
+		{
+			UE_LOGF(LogODSC, Display, "Still waiting on ODSC server %ls after %.0f seconds.", *InHostName, Now - StartTime);
+			NextLogTime = Now + LogIntervalSeconds;
+		}
+	}
+
+	return true;
+}
 
 FODSCRequestPayload::FODSCRequestPayload(
 	EShaderPlatform InShaderPlatform,
@@ -166,6 +212,27 @@ FODSCThread::FODSCThread(const FString& HostIP)
 FODSCThread::~FODSCThread()
 {
 	StopThread();
+
+	// Requests abandoned by an exiting thread are pushed back onto the pending lists, so they are only freed here.
+	FODSCMessageHandler* QueuedHandler = nullptr;
+	while (PendingMaterialThreadedRequests.Dequeue(QueuedHandler))
+	{
+		delete QueuedHandler;
+	}
+	while (CompletedThreadedRequests.Dequeue(QueuedHandler))
+	{
+		delete QueuedHandler;
+	}
+	for (FODSCMessageHandler* PendingHandler : PendingRequestsMaterialAndGlobal)
+	{
+		delete PendingHandler;
+	}
+	PendingRequestsMaterialAndGlobal.Empty();
+	for (FODSCMessageHandler* PendingHandler : PendingRequestsPipeline)
+	{
+		delete PendingHandler;
+	}
+	PendingRequestsPipeline.Empty();
 
 	FPlatformProcess::ReturnSynchEventToPool(AllRequestsDoneEvent);
 	AllRequestsDoneEvent = nullptr;
@@ -676,7 +743,15 @@ bool FODSCThread::SendMessageToServer(IPlatformFile::IFileServerMessageHandler* 
 		Handler->FillPayload(*Ar);
 	}
 
-	UE::Cook::FCookOnTheFlyResponse Response = CookOnTheFlyServerConnection->SendRequest(Request).Get();
+	TFuture<UE::Cook::FCookOnTheFlyResponse> FutureResponse = CookOnTheFlyServerConnection->SendRequest(Request);
+	if (!WaitForODSCResponse(FutureResponse, ExitRequest, ODSCHostIP))
+	{
+		// Destroying the connection closes the socket and fails every pending promise, so the abandoned future is settled rather than left dangling.
+		CookOnTheFlyServerConnection.Reset();
+		return false;
+	}
+
+	UE::Cook::FCookOnTheFlyResponse Response = FutureResponse.Get();
 	if (Response.IsOk())
 	{
 		TUniquePtr<FArchive> Ar = Response.ReadBody();
