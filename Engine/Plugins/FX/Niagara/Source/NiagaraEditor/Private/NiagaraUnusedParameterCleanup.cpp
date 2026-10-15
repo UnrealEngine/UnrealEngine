@@ -114,17 +114,27 @@ namespace NiagaraUnusedParameterCleanupPrivate
 		return ParameterScope != ENiagaraParameterCleanupScope::None && EnumHasAnyFlags(Scope, ParameterScope);
 	}
 
-	/** Rewrites a resolved MyEmitter.X into its authored Emitter.X form so the two compare equal. */
+	/** Rewrites a resolved MyEmitter.X into its authored Emitter.X form, and Particles.Initial.X / Previous.X into the X they read. */
 	FNiagaraVariableBase NormalizeToAuthoredForm(const FNiagaraVariableBase& Parameter, FName EmitterName)
 	{
-		if (EmitterName.IsNone() || Parameter.IsInNameSpace(EmitterName.ToString()) == false)
+		FNiagaraVariable Source(Parameter);
+		if (FNiagaraParameterUtilities::IsInitialValue(Source))
 		{
-			return Parameter;
+			Source = FNiagaraParameterUtilities::GetSourceForInitialValue(Source);
+		}
+		else if (FNiagaraParameterUtilities::IsPreviousValue(Source))
+		{
+			Source = FNiagaraParameterUtilities::GetSourceForPreviousValue(Source);
+		}
+
+		if (EmitterName.IsNone() || Source.IsInNameSpace(EmitterName.ToString()) == false)
+		{
+			return Source;
 		}
 
 		FNiagaraAliasContext AliasContext(FNiagaraAliasContext::ERapidIterationParameterMode::EmitterOrParticleScript);
 		AliasContext.ChangeEmitterNameToEmitter(EmitterName.ToString());
-		return FNiagaraUtilities::ResolveAliases(FNiagaraVariable(Parameter), AliasContext);
+		return FNiagaraUtilities::ResolveAliases(Source, AliasContext);
 	}
 
 	/** None when the object belongs to the system rather than an emitter. */
