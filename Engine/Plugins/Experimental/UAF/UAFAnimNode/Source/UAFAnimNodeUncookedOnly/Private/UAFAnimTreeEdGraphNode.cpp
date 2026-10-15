@@ -342,7 +342,14 @@ void UUAFAnimTreeEdGraphNode::AllocateDefaultPins()
 
 	for (const FUAFChildNodeEntry& Entry : GetChildNodeEntries(NodeData.GetScriptStruct()))
 	{
-		CreatePin(EGPD_Input, PosePinType, Entry.Name);
+		// An InstancedStruct entry can declare a narrower type than any descriptor, and the pin shows that type
+		FEdGraphPinType EntryPinType = PosePinType;
+		if (Entry.BaseStruct != nullptr)
+		{
+			EntryPinType.PinSubCategoryObject = const_cast<UScriptStruct*>(Entry.BaseStruct);
+		}
+
+		CreatePin(EGPD_Input, EntryPinType, Entry.Name);
 	}
 
 	CreatePin(EGPD_Output, PosePinType, PosePinName);

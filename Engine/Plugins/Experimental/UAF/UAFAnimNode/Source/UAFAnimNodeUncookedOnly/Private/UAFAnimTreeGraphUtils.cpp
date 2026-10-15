@@ -290,8 +290,26 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 					}
 					else
 					{
-						*Entry.Property->ContainerPtrToValuePtr<FInstancedStruct>(CompiledMemory) =
-							static_cast<const FInstancedStruct&>(Child);
+						FInstancedStruct& Nested = *Entry.Property->ContainerPtrToValuePtr<FInstancedStruct>(CompiledMemory);
+
+						// Every TInstancedStruct has the same layout, so the entry is written as the widest one. Its declared
+						// base can be narrower, and a Get() on the entry asserts if the child is not of that base. The schema
+						// refuses such a link, but an old graph or pasted text can still hold one. A null base takes any
+						// descriptor, as in the schema
+						if (Child.IsValid() && Entry.BaseStruct != nullptr && !Child.GetScriptStruct()->IsChildOf(Entry.BaseStruct))
+						{
+							ReportNodeIssue(*Context.Log, &Node, EMessageSeverity::Error,
+								FText::Format(
+									LOCTEXT("EntryWrongTypeFormat", "@@ input '{0}' takes a {1}, but a {2} is connected to it."),
+									FText::FromName(Entry.Name),
+									Entry.BaseStruct->GetDisplayNameText(),
+									Child.GetScriptStruct()->GetDisplayNameText()).ToString());
+							Nested.Reset();
+						}
+						else
+						{
+							Nested = static_cast<const FInstancedStruct&>(Child);
+						}
 					}
 				}
 
