@@ -823,7 +823,7 @@ void SolveConstraints(
 			// Save Applied delta for the target
 			SolveDeltas[ScaleTargetIdx].ScaleDelta = ApplyScaleDelta;
 			// Update the position offsets with "fixed" scale deltas
-			const Eigen::RowVector3d PinRow{ApplyScaleDelta, ApplyScaleDelta, 0.0};
+			const Eigen::RowVector3d PinRow{0.0, ApplyScaleDelta, ApplyScaleDelta};
 			Offsets -= Weights.row(ScaleRowIdx).transpose() * PinRow;
 			Weights.col(ScaleRowIdx).setZero();
 			Weights.row(ScaleRowIdx).setZero();

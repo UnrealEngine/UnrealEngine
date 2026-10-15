@@ -545,6 +545,7 @@ void FIKRetargetRelativePelvicMotionOp::InitializeRuntimeGraph(const FIKRetarget
 			(ShapeElem) ? FRelativeBodyPhysHelpers::GetPackedTransform(ShapeElem) : FTransform::Identity,
 			true,
 			false,
+			false,
 			false
 		});
 	}
@@ -557,6 +558,7 @@ void FIKRetargetRelativePelvicMotionOp::InitializeRuntimeGraph(const FIKRetarget
 		FloorName,
 		FTransform::Identity,
 		true,
+		false,
 		false,
 		false
 	});
@@ -586,6 +588,7 @@ void FIKRetargetRelativePelvicMotionOp::InitializeRuntimeGraph(const FIKRetarget
 			FTransform::Identity,
 			true,
 			true,
+			false,
 			false
 		});
 

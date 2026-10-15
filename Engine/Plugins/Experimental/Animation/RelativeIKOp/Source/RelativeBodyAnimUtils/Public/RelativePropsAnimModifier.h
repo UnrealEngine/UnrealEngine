@@ -28,13 +28,13 @@ struct FPropsInfo
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
     bool PropIsPelvisOffsetAnchors = false;
     
-	// Prop that don't damp
+	// Prop that is fixed for relative IK
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
 	bool PropIsForceFixed = false;
-	
+
 	// Prop that moves rapidly or should be excluded from the damping/regularization process
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
-	bool PropIsUndamped = false;
+	bool PropIsForceUndamped = false;
 
 	// Source skeletal mesh bone to attach prop to
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))

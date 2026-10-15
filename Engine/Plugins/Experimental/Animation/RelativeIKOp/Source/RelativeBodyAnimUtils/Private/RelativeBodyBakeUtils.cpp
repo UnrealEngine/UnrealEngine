@@ -64,9 +64,9 @@ int32 AddBakeNode(
 	const FName BoneName,
 	const FTransform& OffsetTfm,
 	bool bForceFixed,
-	bool bIsUndamped,
 	bool bAttachBone,
 	bool bAllowScale,
+	bool bForceUndamped,
 	bool bRequestsFloor = false)
 {
 	const int32 GraphIdx = BakeData.AttributeGraph.Nodes.Num();
@@ -76,9 +76,9 @@ int32 AddBakeNode(
 		BoneName,
 		OffsetTfm,
 		bForceFixed,
-		bIsUndamped,
 		bAttachBone,
-		bAllowScale
+		bAllowScale,
+		bForceUndamped
 	});
 	return GraphIdx;
 }
@@ -379,7 +379,7 @@ void BuildBodyNodesAndPairs(
 			BoneName,
 			ComputeBodyOffsetTfm(PhysAsset, BoneName, 0),
 			false,
-			true,
+			false,
 			false,
 			false,
 			bBakeFloor);
@@ -758,9 +758,9 @@ int32 AppendPropToBakeData(
 		AttachBone,
 		AttachTfm,
 		PropInfo.PropIsForceFixed,
-		PropInfo.PropIsUndamped,
 		true,
 		true,
+		PropInfo.PropIsForceUndamped,
 		bBakeFloor);
 
 	BuildMeshSource(
@@ -886,7 +886,7 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 		FName("Floor"),
 		FTransform::Identity,
 		true,
-		true,
+		false,
 		false,
 		false,
 		false);
