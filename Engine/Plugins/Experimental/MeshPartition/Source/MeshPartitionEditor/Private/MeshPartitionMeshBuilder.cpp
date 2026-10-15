@@ -1493,7 +1493,15 @@ MeshPartition::FBuildTaskHandle FMeshBuilder::Build_Internal(const MeshPartition
 				{
 					UObject* const Owner = nullptr;
 					Tasks::TTask<MeshPartition::FSectionChannels> RenderSectionChannels = FChannelTextureRenderer::BuildTextureForSection(*Result->Mesh, Owner, bDownloadToAsset, ChannelMap, TexelSize);
-					Result->SectionChannels = MakeShared<MeshPartition::FSectionChannels>(MoveTemp(RenderSectionChannels.GetResult()));
+
+					// Nest the task which completes the channel output by moving to the output result so that we avoid blocking a worker thread.
+					Tasks::AddNested(Tasks::Launch(TEXT("ProcessModifiers_StoreTextureChannels"),
+						[Result, RenderSectionChannels]() mutable
+						{
+							Result->SectionChannels = MakeShared<MeshPartition::FSectionChannels>(MoveTemp(RenderSectionChannels.GetResult()));
+						},
+						Tasks::Prerequisites(RenderSectionChannels)
+					));
 				}
 			},
 			Tasks::Prerequisites(LastTaskInPipeline)
