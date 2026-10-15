@@ -37,6 +37,13 @@ void FNiagaraRecentAndFavoritesManager::OnAssetAdded(const FAssetData& AssetData
 	{
 		return;
 	}
+
+	// Exclude temp packages such as revisions loaded for diffing
+	if (!FPackageName::IsValidLongPackageName(AssetData.PackageName.ToString()))
+	{
+		return;
+	}
+
 	if(AssetClass->IsChildOf<UNiagaraEmitter>() || AssetClass->IsChildOf<UNiagaraSystem>())
 	{
 		RecentAndFavoriteEmittersAndSystem->AddMRUItem(AssetData.PackageName.ToString());
