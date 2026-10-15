@@ -322,8 +322,9 @@ bool IsValidHit(FPackedMaterialClosestHitPayload Payload)
 	return Payload.IsHit() && (Payload.IsFrontFace() || Payload.IsTwoSided());
 }
 
-float3 GetHitNormal(FPackedMaterialClosestHitPayload Payload)
+float3 GetHitGeometryNormal(FPackedMaterialClosestHitPayload Payload)
 {
+	// Payload doesn't automatically flip it on two-sided hits
 	return Payload.IsFrontFace() ? Payload.GetGeometryNormal() : -Payload.GetGeometryNormal();
 }
 
@@ -336,7 +337,7 @@ float3 GetMaterialRayRadiance(FRayDesc Ray, FPackedMaterialClosestHitPayload Pay
 	{
 		if (IsValidHit(Payload))
 		{
-			const FWorldCacheSample WorldCacheSample = SampleWorldCache(Ray.Origin + Ray.Direction * Payload.HitT, GetHitNormal(Payload), /*Random*/ 0.5f);
+			const FWorldCacheSample WorldCacheSample = SampleWorldCache(Ray.Origin + Ray.Direction * Payload.HitT, GetHitGeometryNormal(Payload), /*Random*/ 0.5f);
 			RayRadiance = WorldCacheSample.Lighting;
 		}
 	}
@@ -513,11 +514,12 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTracePaths)
 	if (IsValidHit(Payload))
 	{
 		const float3 HitTranslatedWorldPosition = Ray.Origin + Ray.Direction * Payload.HitT;
-		const float3 HitWorldNormal = GetHitNormal(Payload);
+		const float3 HitGeometryNormal = GetHitGeometryNormal(Payload);
+		const float3 HitNormal = Payload.GetWorldNormal();
 
-		const uint HashTableIndex = InsertWorldCacheEntry(HitTranslatedWorldPosition, HitWorldNormal);
+		const uint HashTableIndex = InsertWorldCacheEntry(HitTranslatedWorldPosition, HitGeometryNormal);
 
-		AddDebugVertex(DebugContext, HitTranslatedWorldPosition, HitWorldNormal, HashTableIndex);
+		AddDebugVertex(DebugContext, HitTranslatedWorldPosition, HitGeometryNormal, HashTableIndex);
 
 		float PathThroughput = PathState.PathThroughput;
 
@@ -528,7 +530,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTracePaths)
 			const float3 Albedo = LumenMaterial.ApproxFullyRoughDiffuseColor;
 
 			float3 Lighting = Payload.GetRadiance();
-			Lighting += Albedo * (1.0f / PI) * SampleDirectIrradiance(RandSequence, HitTranslatedWorldPosition, HitWorldNormal, TileCoord, PathIndex, DebugContext);
+			Lighting += Albedo * (1.0f / PI) * SampleDirectIrradiance(RandSequence, HitTranslatedWorldPosition, HitNormal, TileCoord, PathIndex, DebugContext);
 
 			// First accumulate direct lighting and emissive, next bounce will accumulate indirect for this vertex
 			AccumulateWorldCacheLighting(HashTableIndex, Lighting, /*Weight*/ 1);
@@ -558,7 +560,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTracePaths)
 			}
 		}
 
-		const FRayDesc NextRay = CreatePathRay(RandSequence, HitTranslatedWorldPosition, HitWorldNormal, RayHitRayBias);
+		const FRayDesc NextRay = CreatePathRay(RandSequence, HitTranslatedWorldPosition, HitNormal, RayHitRayBias);
 
 		NextPathState.RayOrigin = NextRay.Origin;
 		NextPathState.RayDirection = NextRay.Direction;
