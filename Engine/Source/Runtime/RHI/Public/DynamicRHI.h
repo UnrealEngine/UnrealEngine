@@ -1030,7 +1030,7 @@ public:
 
 inline ERHIInterfaceType RHIGetInterfaceType()
 {
-	return GDynamicRHI->GetInterfaceType();
+	return GDynamicRHI ? GDynamicRHI->GetInterfaceType() : ERHIInterfaceType::NotSet;
 }
 
 template<typename TRHI>

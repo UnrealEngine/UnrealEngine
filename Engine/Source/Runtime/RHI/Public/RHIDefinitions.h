@@ -135,6 +135,8 @@ private:
 
 enum class ERHIInterfaceType
 {
+	// No dynamic RHI exists: RHIGetInterfaceType before RHIInit, or in a process that never initializes one.
+	NotSet,
 	Hidden,
 	Null,
 	D3D11,
