@@ -4,11 +4,12 @@ import { Stack, FontIcon, IComboBoxOption, IContextualMenuItem, IContextualMenuP
 import { Breadcrumbs } from "horde/components/Breadcrumbs";
 import { TopNav } from "horde/components/TopNav";
 import { getHordeStyling } from "horde/styles/Styles";
+import { getHordeTheme } from "horde/styles/theme";
 import { observer } from "mobx-react-lite";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import React, { useEffect, useState, useCallback, useMemo } from "react";
 import { projectStore } from 'horde/backend/ProjectStore';
-import { TestDataHandler, TestDataVersionRegistrar, TestSessionDetails } from "./testData";
+import { NoMetaValue, TestDataHandler, TestDataVersionRegistrar, TestSessionDetails } from "./testData";
 import { TestSummary } from "./testAutomationSummary";
 import { getStatusColors, getStreamOptions, getTestSessionStatusColor, MultiOptionChooser, SessionStatusBar, tagColors, testViewIcons, TestViewType } from "./testAutomationCommon";
 import { TestPhasesView } from "./testAutomationPhaseView";
@@ -31,11 +32,19 @@ const StreamChooser: React.FC = observer(() => {
 
     const stream = handler.filterState.stream;
 
-    const menuProps: IContextualMenuProps = useMemo(() => getStreamOptions(handler.availableStreams, (stream) => handler.selectStream(stream), stream), [stream]);
+    const teamsKey = (handler.filterState.testmeta?.get(TEAM_META_KEY) ?? []).join(",");
+
+    // streams with tests for the selected teams, current one always listed
+    const menuProps: IContextualMenuProps = useMemo(() => {
+        const streams = handler.getStreamsWithTeams(teamsKey ? teamsKey.split(",") : undefined);
+        if (stream && !streams.includes(stream)) {
+            streams.push(stream);
+        }
+        return getStreamOptions(streams, (stream) => handler.selectStream(stream), stream);
+    }, [stream, teamsKey]);
     
-    return <Stack style={{ paddingTop: 12, paddingBottom: 4 }} horizontal>
-            <Label style={{ paddingTop: 5, paddingRight: 5 }}>Stream</Label>
-            <DefaultButton style={{ width: 270, textAlign: "left", height: 30 }} menuProps={menuProps} text={stream ? projectStore.streamById(stream)?.fullname ?? stream : "Select a stream first"} />
+    return <Stack style={{ paddingBottom: 4 }} horizontal>
+            <DefaultButton style={{ width: 220, textAlign: "left", height: 30 }} menuProps={menuProps} text={stream ? projectStore.streamById(stream)?.fullname ?? stream : "Select a stream first"} />
         </Stack>   
 });
 
@@ -92,9 +101,9 @@ const TestChooser: React.FC = observer(() => {
 
     const selectedItems: ITag[] = testsSelection.keys().toArray().map((key) => ({key: key.toLowerCase(), name: key} as ITag));
 
-    return <Stack style={{ paddingTop: 12, paddingBottom: 4 }} horizontal>
+    return <Stack style={{ paddingBottom: 4 }} horizontal>
             <Label style={{ paddingTop: 5, paddingRight: 5 }}>Tests</Label>
-            <Stack tokens={{ childrenGap: 6 }} style={{ paddingLeft: 12 }} grow>
+            <Stack tokens={{ childrenGap: 6 }} style={{ paddingLeft: 4, width: 260 }}>
                 <TagPicker
                     disabled={!streamTests.length}
                     styles={{ input: { height: 28, width: 40 }, itemsWrapper: { marginRight: 3, marginBottom: 2 } }}
@@ -149,9 +158,9 @@ const TagChooser: React.FC = observer(() => {
 
     const selectedItems: ITag[] = tagsSelection.keys().toArray().map((key) => ({key: key.toLowerCase(), name: `#${key}`} as ITag));
 
-    return <Stack style={{ paddingTop: 12, paddingBottom: 4 }} horizontal>
+    return <Stack style={{ paddingBottom: 4 }} horizontal>
             <Label style={{ paddingTop: 5, paddingRight: 5 }}>Tags</Label>
-            <Stack tokens={{ childrenGap: 6 }} style={{ paddingLeft: 12 }} grow>
+            <Stack tokens={{ childrenGap: 6 }} style={{ paddingLeft: 4, width: 260 }}>
                 <TagPicker
                     disabled={!handler.stream}
                     styles={{ input: { height: 28, width: 40 }, itemsWrapper: { marginRight: 3, marginBottom: 2 } }}
@@ -177,6 +186,9 @@ const TagChooser: React.FC = observer(() => {
         </Stack>
 });
 
+// teams are picked from the sidebar, not the filter bar
+const TEAM_META_KEY = "team";
+
 enum MetaType {
     Session = "Session",
     Test = "Test",
@@ -191,7 +203,7 @@ const MetaKeyChooser: React.FC<{ onUpdateKey: (key: string) => void }> = observe
     const streamMetadataKeys = handler.allStreamMetadataKeys;
 
     const ctestmetakeys: Set<string> = new Set(handler.filterState.testmeta?.keys() ?? []);
-    const streamTestMetaKeys = handler.allStreamTestMetaKeys;
+    const streamTestMetaKeys = handler.allStreamTestMetaKeys.filter(k => k !== TEAM_META_KEY);
 
     const options: IContextualMenuItem[] = [];
     streamMetadataKeys.forEach(a => {
@@ -222,7 +234,7 @@ const MetaKeyChooser: React.FC<{ onUpdateKey: (key: string) => void }> = observe
         items: options,
     };
 
-    return <Stack style={{ paddingTop: 12, paddingBottom: 4 }} horizontal horizontalAlign="end" title="add a meta filter">
+    return <Stack style={{ paddingBottom: 4 }} horizontal horizontalAlign="end" title="add a meta filter">
                 <Stack style={{ padding: 5, fontSize: 18, cursor: "default" }} verticalAlign="center"><FontIcon iconName="AddTo" /></Stack>
                 <DefaultButton style={{width: 150, textAlign: "left", height: 30 }} menuProps={menuProps} text="More filters" disabled={!streamMetadataKeys.length}/>
             </Stack>   
@@ -252,9 +264,9 @@ const MetaValueChooser: React.FC<{ metakey: string, onRemove: (key: string) => v
     return <TooltipHost
             content={noMatch ? "meta key or value(s) missing in this stream" : undefined}
             directionalHint={DirectionalHint.rightCenter}>
-                <Stack style={{ paddingTop: 12, paddingBottom: 4 }} horizontal>
+                <Stack style={{ paddingBottom: 4 }} horizontal>
                 <Label style={{ paddingTop: 5, paddingRight: 5 }}>{metakey.charAt(0).toUpperCase()+metakey.slice(1)}</Label>
-                <Stack style={{ width: 270, borderWidth: 1, borderStyle: "solid", borderColor: noMatch ? getStatusColors().get(StatusColor.Failure) : "transparent" }}>
+                <Stack style={{ width: 220, borderWidth: 1, borderStyle: "solid", borderColor: noMatch ? getStatusColors().get(StatusColor.Failure) : "transparent" }}>
                     <MultiOptionChooser style={{height: 28}} options={options} initialSelection={cmetavalues.keys().toArray()} disabled={!metavalues.length}
                         updateKeys={(keys) => {
                             keys.forEach(t => {
@@ -280,12 +292,73 @@ const MetaValueChooser: React.FC<{ metakey: string, onRemove: (key: string) => v
 
 const TestAutomationSidebarLeft: React.FC = observer(() => {
 
+    handler.subscribeToSearch();
     handler.subscribeToFilter();
-    let filterMetaKeys = handler.filterState.metadata?.keys().toArray() ?? [];
-    filterMetaKeys = filterMetaKeys.concat(handler.filterState.testmeta?.keys().toArray() ?? []);
-    filterMetaKeys.sort((a, b) => a.localeCompare(b));
 
     const view = (handler.getSearchParam("view") as string | undefined) ?? TestViewType.Summary;
+    const { hordeClasses } = getHordeStyling();
+    const theme = getHordeTheme();
+
+    const teams = [...new Map(handler.getAllStreamTestMetaValues(TEAM_META_KEY).map(t => [t.toLowerCase(), t])).values()];
+    const selectedTeams = handler.filterState.testmeta?.get(TEAM_META_KEY) ?? [];
+
+    const hasNoTeamTests = handler.streamHasTestsMissingMeta(TEAM_META_KEY);
+    const lowerTeams = new Set(teams.map(t => t.toLowerCase()));
+    const isNone = (t: string) => t.toLowerCase() === NoMetaValue;
+    const missingTeams = selectedTeams.filter(t => isNone(t) ? !hasNoTeamTests : !lowerTeams.has(t.toLowerCase()));
+    const isMissing = (team: string) => missingTeams.some(t => t.toLowerCase() === team.toLowerCase());
+    const findSelected = (team: string) => selectedTeams.find(t => t.toLowerCase() === team.toLowerCase());
+    const allTeams = teams.concat(missingTeams.filter(t => !isNone(t))).sort((a, b) => a.localeCompare(b));
+    if (hasNoTeamTests || selectedTeams.some(isNone)) {
+        allTeams.push(NoMetaValue);
+    }
+    const teamLabel = (team: string) => team === NoMetaValue ? "No team" : team;
+
+    // "No team" is exclusive with real teams
+    const toggleTeam = (team: string) => {
+        const selected = findSelected(team);
+        if (selected) {
+            handler.removeTestMeta(TEAM_META_KEY, selected);
+            return;
+        }
+        if (selectedTeams.length && (team === NoMetaValue || selectedTeams.some(isNone))) {
+            handler.removeTestMeta(TEAM_META_KEY);
+        }
+        handler.addTestMeta(TEAM_META_KEY, team);
+    };
+
+    // double click selects only that team
+    const selectOnlyTeam = (team: string) => {
+        if (handler.filterState.testmeta?.has(TEAM_META_KEY)) {
+            handler.removeTestMeta(TEAM_META_KEY);
+        }
+        handler.addTestMeta(TEAM_META_KEY, team);
+    };
+
+    return <Stack style={{ width: 250, flexShrink: 0, marginRight: 18, minHeight: 0, maxHeight: "100%", overflow: "hidden" }} className={hordeClasses.modal}>
+            <Pivot styles={{ root: { height: 32 }, link: { height: 32, lineHeight: 32 }, linkIsSelected: { height: 32, lineHeight: 32 } }} selectedKey={view} onLinkClick={(item) => {handler.setSearchParam("view", item?.props?.itemKey ?? TestViewType.Summary)}}>
+                <PivotItem headerText="Latest Status" itemKey={TestViewType.Summary} itemIcon={testViewIcons.get(TestViewType.Summary)} />
+                <PivotItem headerText="Health" itemKey={TestViewType.Health} itemIcon={testViewIcons.get(TestViewType.Health)} />
+            </Pivot>
+            {!!allTeams.length && <Stack grow style={{ paddingTop: 12, minHeight: 0 }}>
+                <Label>Teams</Label>
+                <Stack grow style={{ minHeight: 0, overflowY: "auto" }}>
+                {allTeams.map(team => <TooltipHost key={`team_${team}`} content={isMissing(team) ? "meta key or value(s) missing in this stream" : undefined} directionalHint={DirectionalHint.rightCenter}>
+                    <DefaultButton text={isMissing(team) ? `! ${teamLabel(team)}` : teamLabel(team)} title={isMissing(team) ? undefined : teamLabel(team)}
+                    styles={{ root: { width: "100%", textAlign: "left", backgroundColor: "transparent", borderRadius: 6, border: isMissing(team) ? `1px solid ${getStatusColors().get(StatusColor.Failure)}` : "none", borderLeft: !!findSelected(team) && !isMissing(team) ? `4px solid ${theme.palette.themePrimary}` : undefined }, rootHovered: { backgroundColor: "rgba(128, 128, 128, 0.3)" }, rootChecked: { backgroundColor: "rgba(128, 128, 128, 0.5)" }, rootCheckedHovered: { backgroundColor: "rgba(128, 128, 128, 0.55)" } }}
+                    checked={!!findSelected(team)} onClick={() => toggleTeam(team)} onDoubleClick={() => selectOnlyTeam(team)} />
+                </TooltipHost>)}
+                </Stack>
+            </Stack>}
+        </Stack>
+});
+
+const TestAutomationFilterBar: React.FC = observer(() => {
+
+    handler.subscribeToFilter();
+    let filterMetaKeys = handler.filterState.metadata?.keys().toArray() ?? [];
+    filterMetaKeys = filterMetaKeys.concat(handler.filterState.testmeta?.keys().filter(k => k !== TEAM_META_KEY).toArray() ?? []);
+    filterMetaKeys.sort((a, b) => a.localeCompare(b));
 
     const [metaKeys, setMetaKeys] = useState<string[]>(filterMetaKeys);
     const { hordeClasses } = getHordeStyling();
@@ -307,39 +380,14 @@ const TestAutomationSidebarLeft: React.FC = observer(() => {
         }
     }, [handler.searchUpdated]);
 
-   return <Stack style={{ width: 300, paddingRight: 18 }} className={hordeClasses.modal}>
-            <Pivot selectedKey={view} onLinkClick={(item) => {handler.setSearchParam("view", item?.props?.itemKey ?? TestViewType.Summary)}}>
-                <PivotItem headerText="Latest Status" itemKey={TestViewType.Summary} itemIcon={testViewIcons.get(TestViewType.Summary)}>
-                    <Stack key="chooser_stream">
-                        <StreamChooser />
-                    </Stack>
-                    <Stack key="chooser_test">
-                        <TestChooser />
-                    </Stack>
-                    <Stack key="chooser_tag">
-                        <TagChooser />
-                    </Stack>
-                    {!!metaKeys.length && metaKeys.map((key) => <Stack key={`chooser_meta_${key}`}><MetaValueChooser metakey={key} onRemove={updateMetaKey} /></Stack>)}
-                    <Stack>
-                        <MetaKeyChooser key="chooser_meta" onUpdateKey={updateMetaKey} />
-                    </Stack>
-                </PivotItem>
-                <PivotItem headerText="Health" itemKey={TestViewType.Health} itemIcon={testViewIcons.get(TestViewType.Health)}>
-                    <Stack key="chooser_stream">
-                        <StreamChooser />
-                    </Stack>
-                    <Stack key="chooser_test">
-                        <TestChooser />
-                    </Stack>
-                    <Stack key="chooser_tag">
-                        <TagChooser />
-                    </Stack>
-                    {!!metaKeys.length && metaKeys.map((key) => <Stack key={`chooser_meta_${key}`}><MetaValueChooser metakey={key} onRemove={updateMetaKey} /></Stack>)}
-                    <Stack>
-                        <MetaKeyChooser key="chooser_meta" onUpdateKey={updateMetaKey} />
-                    </Stack>
-                </PivotItem>
-            </Pivot>
+   return <Stack className={hordeClasses.modal} style={{ paddingBottom: 8 }}>
+            <Stack horizontal wrap verticalAlign="start" tokens={{ childrenGap: 16 }}>
+                <StreamChooser key="chooser_stream" />
+                <TestChooser key="chooser_test" />
+                <TagChooser key="chooser_tag" />
+                {!!metaKeys.length && metaKeys.map((key) => <MetaValueChooser key={`chooser_meta_${key}`} metakey={key} onRemove={updateMetaKey} />)}
+                <MetaKeyChooser key="chooser_meta" onUpdateKey={updateMetaKey} />
+            </Stack>
         </Stack>
 });
 
@@ -360,17 +408,18 @@ const TestAutomationPanel: React.FC = observer(() => {
 
     const status = handler.filteredTests;
     const view = handler.getSearchParam("view") as string | undefined ?? "0";
+    const hasMissing = !!handler.filteredTestsWithoutResults.length;
 
     return <Stack grow>
-                { !status.length &&
+                { !status.length && !hasMissing &&
                     <Stack grow horizontalAlign='center' style={{ paddingTop: 24 }}>
                         <Text style={{ fontSize: 24 }}>No Results</Text>
                     </Stack>
                 }
-                { !!status.length && view === "0" &&
+                { (!!status.length || hasMissing) && view === "0" &&
                     <TestSummary handler={handler} />
                 }
-                { !!status.length && view === "1" &&
+                { (!!status.length || hasMissing) && view === "1" &&
                     <TestAutomationHealth handler={handler} />
                 }
             </Stack>
@@ -508,10 +557,13 @@ export const TestAutomationView: React.FC = () => {
                             }} />
                     }
                     {initialized && !testDataId && !testId  && !!handler.availableStreams.length &&
-                        <Stack horizontal grow>
+                        <Stack horizontal grow style={{ width: '100%', height: 'calc(100vh - 162px)' }}>
                             <TestAutomationSidebarLeft/>
-                            <Stack style={{ width: 'calc(100vw - 350px)', height: 'calc(100vh - 162px)', overflow: 'auto' }} grow>
-                                <TestAutomationPanel/>
+                            <Stack grow style={{ minWidth: 0 }}>
+                                <TestAutomationFilterBar/>
+                                <Stack style={{ minHeight: 0, overflow: 'auto' }} grow>
+                                    <TestAutomationPanel/>
+                                </Stack>
                             </Stack>
                         </Stack>
                     }

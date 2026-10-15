@@ -302,6 +302,9 @@ export class TestSessionStatus {
 export type Metadata = { [Key in string]: string | undefined };
 export type MetadataFilter = Map<string, string[]>;
 
+// filter value matching tests missing the meta key
+export const NoMetaValue = "_none_";
+
 // query states
 type TestDataState = {
     stream?: string;
@@ -614,7 +617,9 @@ export class TestNameRef {
         for (const [key, values] of metaFilter.entries()) {
             const thisValue = this[key];
             if (!thisValue) {
-                // missing key
+                if (values.includes(NoMetaValue)) {
+                    continue;
+                }
                 return false;
             }
             const toValidate = values.some((v) => v.indexOf('+') > -1) ? [thisValue.toLowerCase()] : thisValue.split('+').map((v) => v.toLowerCase());
@@ -1031,6 +1036,11 @@ export class TestStreamRef {
         if (item.profile) {
             this.testmetaMap.get('profile')!.add(item.profile);
         }
+        this.testmetaMap.keys().forEach(key => {
+            if (!item[key]) {
+                this.missingTestMetaKeys.add(key);
+            }
+        });
     }
 
     addMetadata(item: MetadataRef) {
@@ -1068,6 +1078,10 @@ export class TestStreamRef {
 
     getAllTestMetaValues(key: string): string[] | undefined {
         return this.testmetaMap.get(key)?.keys().toArray();
+    }
+
+    hasTestsMissingMeta(key: string): boolean {
+        return this.missingTestMetaKeys.has(key);
     }
 
     getAllTagNames(): string[] {
@@ -1123,6 +1137,7 @@ export class TestStreamRef {
     private metadataMap: Map<string, Set<string>>;
     private tagNames: Set<string>;
     private testmetaMap: Map<string, Set<string>>;
+    private missingTestMetaKeys: Set<string> = new Set();
 }
 
 export class TestDataFilterSearchParams {
@@ -1580,6 +1595,12 @@ export class TestDataHandler {
         return testStreamRef.getAllTestMetaKeys().sort((a, b) => a.localeCompare(b));
     }
 
+    /// Current stream has tests without this test meta key
+    streamHasTestsMissingMeta(key: string): boolean {
+        const state = this.filterState;
+        return !!state.stream && !!this.testStreams.get(state.stream)?.hasTestsMissingMeta(key);
+    }
+
     /// All test metadata values for a key from current stream
     getAllStreamTestMetaValues(key: string): string[] {
 
@@ -1618,6 +1639,21 @@ export class TestDataHandler {
         const testNameRefs = testStreamRef!.getMatchingTests(state.tests, state.tags, state.testmeta);
 
         return testStatus!.getMatchingTests(testNameRefs, metaRefs).sort((a, b) => a.name.localeCompare(b.name));
+    }
+
+    /// Filtered tests with a team but no results
+    get filteredTestsWithoutResults(): TestNameRef[] {
+
+        const state = this.filterState;
+        const testStreamRef = state.stream ? this.testStreams.get(state.stream) : undefined;
+        if (!testStreamRef) {
+            return [];
+        }
+
+        // tests with results on other metadata are not missing
+        const tested = this.testStatus.get(state.stream!)?.tests;
+        const testNameRefs = testStreamRef.getMatchingTests(state.tests, state.tags, state.testmeta);
+        return testNameRefs.keys().filter(t => !!t.team && !tested?.has(t)).toArray().sort((a, b) => a.name.localeCompare(b.name));
     }
 
     /// Metadata that match current filters
@@ -1660,6 +1696,17 @@ export class TestDataHandler {
     getStreamsWithTest(test: TestNameRef): StreamId[] {
         return this.testStreams.entries()
                     .filter(([, testStream]) => testStream.tests.some(t => t === test))
+                    .map(([streamId, ]) => streamId).toArray();
+    }
+
+    /// Streams with tests matching any of the teams, all streams when no team is given
+    getStreamsWithTeams(teams?: string[]): StreamId[] {
+        if (!teams?.length) {
+            return this.availableStreams;
+        }
+        const filter: MetadataFilter = new Map([["team", teams]]);
+        return this.testStreams.entries()
+                    .filter(([, testStream]) => testStream.getMatchingTests(undefined, undefined, filter).size > 0)
                     .map(([streamId, ]) => streamId).toArray();
     }
 

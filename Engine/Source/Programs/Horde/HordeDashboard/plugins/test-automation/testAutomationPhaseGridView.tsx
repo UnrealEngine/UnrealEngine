@@ -569,7 +569,7 @@ export const TestPhasesGridView: React.FC<{ testId: string, handler: TestDataHan
         const streamId = handler.stream!;
         return <Stack horizontal tokens={{childrenGap: 8}} verticalAlign="start" style={{height: '100%', padding: '0px 12px'}}>
                     <StreamSelector
-                        streams={handler.availableStreams.filter((s) => s !== streamId)}
+                        streams={(context.test ? handler.getStreamsWithTest(context.test) : handler.availableStreams).filter((s) => s !== streamId)}
                         selected={streamId}
                         onClick={(stream) => {
                             handler.selectStream(stream);

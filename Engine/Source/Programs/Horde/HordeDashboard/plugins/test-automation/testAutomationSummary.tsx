@@ -79,7 +79,7 @@ export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHan
             });
     }, [test]);
 
-    const availableStreams = handler.availableStreams.filter((s) => s !== streams.current);
+    const availableStreams = handler.getStreamsWithTest(test).filter((s) => s !== streams.current);
 
     // collecting metadata
     let metadataSet = new Set(handler.getStatusStream(streams.current)!.tests.get(test)!.getMetadata());
@@ -525,6 +525,18 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
         </Stack>
 });
 
+// summary row for a test without results, with a grayed out dummy bar
+const MissingTestRow: React.FC<{ test: TestNameRef }> = ({ test }) => {
+    return <Stack horizontal verticalAlign="center" tokens={{ childrenGap: 12 }} style={{ padding: "6px 8px", borderBottom: `1px solid ${dashboard.darktheme ? "#2f3336" : "#e0e0e0"}` }}>
+            <Stack horizontal verticalAlign="center" style={{ width: 300, paddingLeft: 17 }}>
+                <Text style={{ maxWidth: 270, fontWeight: 600, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }} title={`${test.name} - ${test.team}`}>{test.name}</Text>
+            </Stack>
+            <Stack style={{ width: SUMMARY_BAR_WIDTH }} title="No results">
+                <Stack style={{ width: SUMMARY_BAR_WIDTH - 6, height: SUMMARY_BAR_HEIGHT, margin: 3, backgroundColor: dashboard.darktheme ? "#ffffff1f" : "#0000001f", opacity: 0.6 }} />
+            </Stack>
+        </Stack>
+}
+
 const filterSessionsWithMetaMask = (testStatus: TestStatus, filteredTests: TestNameRef[], selectedTags: TestTagRef[] | undefined, handler: TestDataHandler): [[TestNameRef, [MetadataRef, TestSessionStatus][]][], [TestNameRef, [MetadataRef, TestSessionStatus][]][], Map<string, string[]>] => {
     const filteredMetadata = handler.filteredMetadata;
 
@@ -611,18 +623,17 @@ export const TestSummary: React.FC<{ handler: TestDataHandler }> = ({ handler })
     }, [handler.filterUpdated, handler.selectedStatusStream, handler.selectedStatusStream?.tests.size]);
 
     const testStatus = handler.selectedStatusStream;
-    if (!testStatus?.tests.size) {
-        return null;
-    }
-
     const filteredTests = handler.filteredTests;
-    if (!filteredTests.length) {
+    const missingTests = handler.filteredTestsWithoutResults;
+    if (!filteredTests.length && !missingTests.length) {
         return null;
     }
 
     const selectedTags = handler.selectedTags;
 
-    const [failingTestSessions, passingTestSessions, testMetaKeys] = filterSessionsWithMetaMask(testStatus, filteredTests, selectedTags, handler);
+    const [failingTestSessions, passingTestSessions, testMetaKeys] = testStatus && filteredTests.length
+        ? filterSessionsWithMetaMask(testStatus, filteredTests, selectedTags, handler)
+        : [[], [], new Map<string, string[]>()] as ReturnType<typeof filterSessionsWithMetaMask>;
 
     const testSummaryTemplate =([test, sessions]) => {
 
@@ -686,6 +697,20 @@ export const TestSummary: React.FC<{ handler: TestDataHandler }> = ({ handler })
                         <Stack style={{ paddingLeft: 12 }} tokens={{ childrenGap: 4 }}>
                             <Stack style={{ width: "100%" }}>
                                 {passingTests}
+                            </Stack>
+                        </Stack>
+                    </Stack>
+                }
+                {missingTests.length > 0 &&
+                    <Stack className={hordeClasses.raised}>
+                        <Stack style={{ paddingBottom: 12 }}>
+                            <Stack>
+                                <Text style={{ fontFamily: "Horde Open Sans Semibold" }} variant='medium'>Missing Test Results</Text>
+                            </Stack>
+                        </Stack>
+                        <Stack style={{ paddingLeft: 12 }} tokens={{ childrenGap: 4 }}>
+                            <Stack style={{ width: "100%" }}>
+                                {missingTests.map(test => <MissingTestRow key={`test_missing_${test.id}`} test={test} />)}
                             </Stack>
                         </Stack>
                     </Stack>
