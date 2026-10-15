@@ -1693,15 +1693,24 @@ static const char* scan_to_directive(const char* p, int* p_line_number)
 	int line_number = *p_line_number;
 
 #if PREPROCESSOR_USE_SSE4_2
-	// Fast loop assumes comments have been stripped, and newlines normalized.  Searches for a # not in quoted text.  Range is the
-	// negation of the characters we want, which will also stop at the null terminator.  Around 10x faster than original loop.
-	// Note that the source may still contain comments added via DumpShaderDefinesAsCommentedCode, but those defines are pasted
-	// in externally, and will be outside of any directive, and therefore not break this code.
+	// Fast loop assumes newlines normalized.  Searches for a # not in quoted text or comments.  Range is the negation of the
+	// characters we want, which will also stop at the null terminator.  Around 10x faster than original loop.
 	__m128i k_directive_needle_negated = _mm_setr_epi8(
 		0    + 1, '\"' - 1,		// null         to double quote
 		'#'  + 1, '\'' - 1,		// hash         to single quote
-		'\'' + 1, 0xff,	// single quote to rest of characters -- cast to char to avoid compiler sign warning, but intrinsic uses UBYTE, so code is correct
+		'\'' + 1, '/'  - 1,		// single quote to slash
+		'/'  + 1, 0xff,	// slash to rest of characters -- cast to char to avoid compiler sign warning, but intrinsic uses UBYTE, so code is correct
+		0,0,0,0,0,0,0,0);
+	// Needles for skipping comment bodies, in the same negated form (so they also stop at the null terminator)
+	__m128i k_line_comment_needle_negated = _mm_setr_epi8(
+		0    + 1, '\n' - 1,		// null    to LF
+		'\n' + 1, '\r' - 1,		// LF      to CR
+		'\r' + 1, 0xff,			// CR      to rest of characters
 		0,0,0,0,0,0,0,0,0,0);
+	__m128i k_block_comment_needle_negated = _mm_setr_epi8(
+		0    + 1, '*'  - 1,		// null    to star
+		'*'  + 1, 0xff,			// star    to rest of characters
+		0,0,0,0,0,0,0,0,0,0,0,0);
 
 	__m128i k_newlines = _mm_set1_epi8('\n');
 
@@ -1782,6 +1791,50 @@ static const char* scan_to_directive(const char* p, int* p_line_number)
 				// Unterminated string
 				*p_line_number = line_number;
 				return p;
+			}
+		}
+		else if (found_char == '/')
+		{
+			if (p[1] == '/')
+			{
+				// Single line comment, skip to the end of line, leaving the newline for the main loop to count
+				for (p += 2;; p += 16)
+				{
+					__m128i comment_word = _mm_loadu_si128((const __m128i*)p);
+					if (_mm_cmpistrc(k_line_comment_needle_negated, comment_word, _SIDD_UBYTE_OPS | _SIDD_CMP_RANGES | _SIDD_NEGATIVE_POLARITY))
+					{
+						p += _mm_cmpistri(k_line_comment_needle_negated, comment_word, _SIDD_UBYTE_OPS | _SIDD_CMP_RANGES | _SIDD_NEGATIVE_POLARITY);
+						break;
+					}
+				}
+			}
+			else if (p[1] == '*')
+			{
+				// Block comment, skip past the closing */ counting newlines.  Unterminated comments stop at the null terminator.
+				for (p += 2;;)
+				{
+					__m128i comment_word = _mm_loadu_si128((const __m128i*)p);
+					int comment_newline_mask = _mm_movemask_epi8(_mm_cmpeq_epi8(k_newlines, comment_word));
+					if (!_mm_cmpistrc(k_block_comment_needle_negated, comment_word, _SIDD_UBYTE_OPS | _SIDD_CMP_RANGES | _SIDD_NEGATIVE_POLARITY))
+					{
+						line_number += _mm_popcnt_u32(comment_newline_mask);
+						p += 16;
+						continue;
+					}
+					int star_index = _mm_cmpistri(k_block_comment_needle_negated, comment_word, _SIDD_UBYTE_OPS | _SIDD_CMP_RANGES | _SIDD_NEGATIVE_POLARITY);
+					line_number += _mm_popcnt_u32(comment_newline_mask & (0xffff >> (16 - star_index)));
+					p += star_index;
+					if (*p == 0 || p[1] == '/')
+						break;
+					p++;
+				}
+				if (*p)
+					p += 2;
+			}
+			else
+			{
+				// Not a comment (division operator)
+				p++;
 			}
 		}
 		else

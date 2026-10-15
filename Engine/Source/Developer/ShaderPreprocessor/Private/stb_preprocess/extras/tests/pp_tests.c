@@ -654,6 +654,38 @@ static void test_defined_operator(void)
 	CHECK(!contains(r, "int wrong"));
 }
 
+// comments in skipped blocks are skipped, so quotes, apostrophes and directives in them have no effect
+static void test_comments_in_skipped_block(void)
+{
+	pp_result* r;
+
+	r = run("#if 0\n// don't\n#endif\nint x;\n");
+	CHECK(r->num_pd == 0);
+	CHECK(contains(r, "int x;"));
+
+	r = run("#if 0\n/* say \"hi */\n#endif\nint y;\n");
+	CHECK(r->num_pd == 0);
+	CHECK(contains(r, "int y;"));
+
+	r = run("#if 0\n/*\n#endif\n*/\n#endif\nint z;\nint l = __LINE__;\n");
+	CHECK(r->num_pd == 0);
+	CHECK(contains(r, "int z;"));
+	CHECK(contains(r, "int l = 7;"));
+
+	// division isn't a comment
+	r = run("#if 0\na = b / c; /* it's ** \" */ d = e/f; // x'\n/**/\n#else\nint w;\n#endif\nint l = __LINE__;\n");
+	CHECK(r->num_pd == 0);
+	CHECK(contains(r, "int w;"));
+	CHECK(contains(r, "int l = 7;"));
+
+	// end of file inside a comment reports the missing #endif
+	r = run("#if 0\n// comment at eof");
+	CHECK(r->num_pd == 2);
+
+	r = run("#if 0\n/* unterminated\n");
+	CHECK(r->num_pd == 2);
+}
+
 static void test_unterminated_conditional(void)
 {
 	pp_result* r = run("int a;\n#if 1\nint b;\n");
@@ -2002,22 +2034,6 @@ static void test_hash(void)
 //  says so, and it should move into the regular tests.
 //
 
-// The SSE 4.2 scanner for skipped #if blocks doesn't recognize comments, so a lone quote or apostrophe in one is
-// taken as the start of a literal and swallows the #endif.
-// Calling preprocess_file_prepare first avoids this issue.
-static void test_known_quote_in_comment_in_skipped_block(void)
-{
-	pp_result* r;
-
-	r = run_with_prepare("#if 0\n// don't\n#endif\nint x;\n");
-	CHECK(r->num_pd == 0);
-	CHECK(contains(r, "int x;"));
-
-	r = run_with_prepare("#if 0\n/* say \"hi */\n#endif\nint y;\n");
-	CHECK(r->num_pd == 0);
-	CHECK(contains(r, "int y;"));
-}
-
 // pp_define doesn't mark its definitions as predefined, so the source can #undef them, and at the end of each
 // preprocess_file call the expansion of a function-like one is freed. Using such a definition in a second call
 // then crashes, so this makes a single call and checks the expansion directly afterwards.
@@ -2072,6 +2088,7 @@ static const pp_test_entry pp_tests_list[] = {
 	PP_TEST(test_conditional_expression_errors),
 	PP_TEST(test_conditional_directives),
 	PP_TEST(test_defined_operator),
+	PP_TEST(test_comments_in_skipped_block),
 	PP_TEST(test_unterminated_conditional),
 	PP_TEST(test_undef),
 	PP_TEST(test_unrecognized_directives),
@@ -2108,7 +2125,6 @@ static const pp_test_entry pp_tests_list[] = {
 	PP_TEST(test_inline_output_buffer),
 	PP_TEST(test_output_size_and_append),
 	PP_TEST(test_hash),
-	PP_TEST(test_known_quote_in_comment_in_skipped_block),
 
 	PP_KNOWN_ISSUE(test_known_predefined_macro_reuse),
 	PP_KNOWN_ISSUE(test_known_custom_macro_end_pointer),
