@@ -132,11 +132,15 @@ FCompileLoopStats RunCompileLoop(
  *
  *  Zero is a legitimate result -- it means the driver ships no profile for this application.
  *  Returns false only when the compiler could not be queried at all, in which case OutError is
- *  set and OutProfileVersion is left at zero. */
+ *  set and OutProfileVersion is left at zero.
+ *
+ *  When OutCompilerVersion is non-null it receives the adapter family's compiler version, which
+ *  is stamped into the PSDB compiler_id row, or 0 when the plugin cannot report it. */
 bool QueryApplicationProfileVersion(
 	const ASDCore::FASDCompileJobItem&            Job,
 	const ASDCore::FApplicationDesc&              AppDesc,
 	uint64&                                       OutProfileVersion,
-	FString&                                      OutError);
+	FString&                                      OutError,
+	uint64*                                       OutCompilerVersion = nullptr);
 
 };

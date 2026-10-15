@@ -227,9 +227,12 @@ bool FSODBFactory::Initialize()
 	return true;
 }
 
-ID3D12StateObjectDatabase* FSODBFactory::CreateDatabase(const FString& OutputPath)
+ID3D12StateObjectDatabase* FSODBFactory::CreateDatabase(const FString& Path, bool bReadOnly)
 {
 	ID3D12StateObjectDatabase* Database = nullptr;
+	const D3D12_STATE_OBJECT_DATABASE_FLAGS Flags = bReadOnly
+		? D3D12_STATE_OBJECT_DATABASE_FLAG_READ_ONLY
+		: D3D12_STATE_OBJECT_DATABASE_FLAG_NONE;
 
 #if ASD_HAS_SODB_V2
 	// Fresh SODBs have little rollback data. DELETE mode avoids writing new pages
@@ -238,11 +241,11 @@ ID3D12StateObjectDatabase* FSODBFactory::CreateDatabase(const FString& OutputPat
 	if (SUCCEEDED(Factory->QueryInterface(IID_PPV_ARGS(Factory1.GetInitReference()))) && Factory1)
 	{
 		D3D12_STATE_OBJECT_DATABASE_DESC Desc = {};
-		Desc.Flags = D3D12_STATE_OBJECT_DATABASE_FLAG_NONE;
+		Desc.Flags = Flags;
 		Desc.JournalMode = D3D12_JOURNAL_MODE_DELETE;
 		Desc.BusyTimeoutMs = 0;
 
-		const HRESULT HrV2 = Factory1->CreateStateObjectDatabaseFromFile1(*OutputPath, &Desc, nullptr, IID_PPV_ARGS(&Database));
+		const HRESULT HrV2 = Factory1->CreateStateObjectDatabaseFromFile1(*Path, &Desc, nullptr, IID_PPV_ARGS(&Database));
 		if (SUCCEEDED(HrV2) && Database)
 		{
 			return Database;
@@ -251,20 +254,20 @@ ID3D12StateObjectDatabase* FSODBFactory::CreateDatabase(const FString& OutputPat
 		// Only the v1 call below logs, so without this the v2 failure is invisible and the reported
 		// HRESULT describes the fallback instead of the path that was actually attempted first.
 		UE_LOGF(LogASDTool, Warning, "CreateStateObjectDatabaseFromFile1 failed for '%ls': 0x%08X -- falling back to v1",
-			*OutputPath, HrV2);
+			*Path, HrV2);
 
 		Database = nullptr;
 	}
 #endif
 
 	HRESULT hr = Factory->CreateStateObjectDatabaseFromFile(
-		*OutputPath,
-		D3D12_STATE_OBJECT_DATABASE_FLAG_NONE,
+		*Path,
+		Flags,
 		IID_PPV_ARGS(&Database));
 
 	if (FAILED(hr) || !Database)
 	{
-		UE_LOGF(LogASDTool, Error, "Failed to create SODB file '%ls': 0x%08X", *OutputPath, hr);
+		UE_LOGF(LogASDTool, Error, "Failed to %ls SODB file '%ls': 0x%08X", bReadOnly ? TEXT("open") : TEXT("create"), *Path, hr);
 		return nullptr;
 	}
 
@@ -290,7 +293,7 @@ bool FD3D12SODBFile::Open(const FString& Path, ESODBOpenMode Mode)
 		return false;
 	}
 
-	Database = Factory->CreateDatabase(Path);
+	Database = Factory->CreateDatabase(Path, Mode == ESODBOpenMode::Read);
 	return Database != nullptr;
 }
 

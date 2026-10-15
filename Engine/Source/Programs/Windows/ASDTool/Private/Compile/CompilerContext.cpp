@@ -288,9 +288,14 @@ bool QueryApplicationProfileVersion(
 	const ASDCore::FASDCompileJobItem& Job,
 	const ASDCore::FApplicationDesc& AppDesc,
 	uint64& OutProfileVersion,
-	FString& OutError)
+	FString& OutError,
+	uint64* OutCompilerVersion)
 {
 	OutProfileVersion = 0;
+	if (OutCompilerVersion != nullptr)
+	{
+		*OutCompilerVersion = 0;
+	}
 	OutError.Reset();
 
 	const FString CompilerDllPath = FindAgilitySDKFile(TEXT("D3D12StateObjectCompiler.dll"));
@@ -314,6 +319,21 @@ bool QueryApplicationProfileVersion(
 	{
 		OutError = FString::Printf(TEXT("Adapter family '%ls' not found in the plugin."), *Job.AdapterFamily);
 		return false;
+	}
+
+	if (OutCompilerVersion != nullptr)
+	{
+		D3D12_VERSION_NUMBER CompilerVersion = {};
+		const HRESULT VersionHr = Factory->EnumerateAdapterFamilyCompilerVersion(Target.AdapterFamilyIndex, &CompilerVersion);
+		if (SUCCEEDED(VersionHr))
+		{
+			*OutCompilerVersion = CompilerVersion.Version;
+		}
+		else
+		{
+			UE_LOGF(LogASDTool, Warning, "EnumerateAdapterFamilyCompilerVersion failed for '%ls': 0x%08X; writing compiler version 0",
+				*Job.AdapterFamily, VersionHr);
+		}
 	}
 
 	D3D12_APPLICATION_DESC D3D12AppDesc = {};

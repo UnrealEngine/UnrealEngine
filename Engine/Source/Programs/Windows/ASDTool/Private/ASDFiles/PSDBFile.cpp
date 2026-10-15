@@ -8,9 +8,7 @@
 
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
-#include "HAL/PlatformProcess.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Guid.h"
 #include "Math/NumericLimits.h"
 #include "Serialization/Archive.h"
 #include "Misc/Paths.h"
@@ -423,9 +421,81 @@ static bool GetPSDBImageSize(sqlite3* DB, int64& OutSize)
 	return true;
 }
 
+// sqlite3_serialize cannot return images above SQLITE_MAX_ALLOCATION_SIZE: SQLite caps every
+// single allocation at that size because it tracks allocation sizes as int internally. Payloads
+// above the threshold are therefore built in a temporary file and loaded into engine memory,
+// which has no such limit. The threshold leaves margin for SQLite page and index overhead, which
+// the payload estimate does not count.
+// A custom VFS backed by engine memory would avoid the disk round trip, but ideally all of this is
+// replaced by the upcoming Agility SDK PSDB writer, which supports in-memory databases above
+// 2 GiB out of the box.
+static constexpr int64 MaxSqliteAllocationSize = 2147483391;
+static constexpr int64 FileBackedPSDBPayloadThreshold = 1536ll * 1024 * 1024;
+
+static int64 EstimatePSDBPayloadSize(TConstArrayView<FPSDBEntry> Entries)
+{
+	int64 PayloadSize = 0;
+	for (const FPSDBEntry& Entry : Entries)
+	{
+		PayloadSize += Entry.GroupKey.Num();
+		for (const TArray<uint8>& ValueKey : Entry.ValueKeys)
+		{
+			PayloadSize += ValueKey.Num();
+		}
+		for (const TArray<uint8>& Value : Entry.Values)
+		{
+			PayloadSize += Value.Num();
+		}
+	}
+	return PayloadSize;
+}
+
+static bool WritePSDBEntriesViaFile(
+	const FPSDBMetadata&        Meta,
+	TConstArrayView<FPSDBEntry> Entries,
+	const FString&              TempDirectory,
+	int64                       PayloadSize,
+	TArray64<uint8>&            OutPSDBBytes)
+{
+	if (TempDirectory.IsEmpty())
+	{
+		UE_LOGF(LogASDTool, Error, "WritePSDBEntriesToMemory: no temporary directory for large PSDB (payload %lld bytes)", PayloadSize);
+		return false;
+	}
+
+	// Delete the image right away instead of leaving a multi-GB file until the run cleans up its temp root.
+	const FString TempPath = TempDirectory / TEXT("image.psdb");
+	ON_SCOPE_EXIT
+	{
+		const FString JournalPath = TempPath + TEXT("-journal");
+		for (const FString& Path : { TempPath, JournalPath })
+		{
+			if (FPaths::FileExists(Path) && !IFileManager::Get().Delete(*Path))
+			{
+				UE_LOGF(LogASDTool, Warning, "Cannot remove large PSDB temporary file: %ls", *Path);
+			}
+		}
+	};
+
+	if (!WritePSDBEntriesSql(TempPath, Meta, Entries))
+	{
+		return false;
+	}
+	if (!FFileHelper::LoadFileToArray(OutPSDBBytes, *TempPath))
+	{
+		UE_LOGF(LogASDTool, Error, "Cannot read large PSDB image: %ls", *TempPath);
+		OutPSDBBytes.Reset();
+		return false;
+	}
+	UE_LOGF(LogASDTool, Display, "Serialized large PSDB via temporary file (payload %lld bytes, image %lld bytes)",
+		PayloadSize, OutPSDBBytes.Num());
+	return true;
+}
+
 bool WritePSDBEntriesToMemory(
 	const FPSDBMetadata&            Meta,
 	TConstArrayView<FPSDBEntry>     Entries,
+	const FString&                  TempDirectory,
 	TArray64<uint8>&                OutPSDBBytes)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(WritePSDBEntriesToMemory);
@@ -439,6 +509,13 @@ bool WritePSDBEntriesToMemory(
 	{
 		return false;
 	}
+
+	const int64 PayloadSize = EstimatePSDBPayloadSize(Entries);
+	if (PayloadSize > FileBackedPSDBPayloadThreshold)
+	{
+		return WritePSDBEntriesViaFile(Meta, Entries, TempDirectory, PayloadSize, OutPSDBBytes);
+	}
+
 	sqlite3* DB = nullptr;
 	if (sqlite3_open(":memory:", &DB) != SQLITE_OK || !DB)
 	{
@@ -449,7 +526,13 @@ bool WritePSDBEntriesToMemory(
 		}
 		return false;
 	}
-	ON_SCOPE_EXIT { sqlite3_close(DB); };
+	ON_SCOPE_EXIT
+	{
+		if (DB)
+		{
+			sqlite3_close(DB);
+		}
+	};
 
 	if (!SqlExec(DB, "PRAGMA journal_mode = DELETE") ||
 		!WritePSDBEntriesToDb(DB, Meta, Entries))
@@ -462,16 +545,11 @@ bool WritePSDBEntriesToMemory(
 	{
 		return false;
 	}
-	// Bundled sqlite3.inl caps sqlite3_malloc64 (and allocating serialize) below 2 GiB, and
-	// ordinary :memory: databases cannot provide a SQLITE_SERIALIZE_NOCOPY buffer. Producing a
-	// larger image needs a backup into a private on-disk database; that capability is tracked
-	// separately, so reject here rather than truncate.
-	constexpr int64 MaxSqliteAllocationSize = 2147483391;
 	if (ImageSize > MaxSqliteAllocationSize)
 	{
 		UE_LOGF(LogASDTool, Error,
-			"WritePSDBEntriesToMemory: %lld-byte image exceeds the %lld-byte SQLite allocation limit",
-			ImageSize, MaxSqliteAllocationSize);
+			"WritePSDBEntriesToMemory: image (%lld bytes) exceeds the SQLite allocation limit although the payload (%lld bytes) is below the file-backed threshold",
+			ImageSize, PayloadSize);
 		return false;
 	}
 
@@ -769,7 +847,7 @@ static bool ReadPSDBEntriesFromDb(
 	while ((StepResult = sqlite3_step(Stmt)) == SQLITE_ROW)
 	{
 		const int64 GroupKeyId = sqlite3_column_int64(Stmt, 0);
-		if (GroupKeyId != LastGroupKeyId)
+		if (CurEntry == nullptr || GroupKeyId != LastGroupKeyId)
 		{
 			CurEntry = &OutEntries.AddDefaulted_GetRef();
 			LastGroupKeyId = GroupKeyId;

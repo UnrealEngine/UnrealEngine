@@ -1980,9 +1980,20 @@ bool BuildComputeShaderRootSignature(const TConstArrayView<uint8>& ShaderCode, D
 	}
 #endif
 
-	// Root constants are always supported on D3D12 - force enable for tool context
-	// where GRHISupportsShaderRootConstants is not initialized by device init
+	// Force-enable globals that affect root sig flag generation in tool context, matching
+	// BuildGraphicsShaderRootSignature. These are normally set during RHI/device init.
+	// GRHISupportsMeshShadersTier0 only gates the mesh/amplification deny flags here. Denying stages
+	// an adapter cannot bind is harmless, so always emitting them gives one root signature for all adapters.
+	// Not thread safe: temporarily changes RHI globals, so do not call concurrently.
+	const bool bPrevRootConstants = GRHISupportsShaderRootConstants;
+	const bool bPrevMeshShaders   = GRHISupportsMeshShadersTier0;
 	GRHISupportsShaderRootConstants = true;
+	GRHISupportsMeshShadersTier0    = true;
+	ON_SCOPE_EXIT
+	{
+		GRHISupportsShaderRootConstants = bPrevRootConstants;
+		GRHISupportsMeshShadersTier0    = bPrevMeshShaders;
+	};
 
 	// Quantize for compute: SV_All visibility, UAVs allowed
 	QuantizeBoundShaderStateCommon(QBSS, &TempShaderData, ResourceBindingTier, SV_All, true /*bAllowUAVs*/);
@@ -2032,7 +2043,8 @@ bool BuildGraphicsShaderRootSignature(const TArray<uint8> ShaderBlobs[SF_NumGrap
 
 	// Force-enable globals that affect root sig flag generation in tool context
 	// (these are normally set during RHI/device init). Save and restore to avoid
-	// leaking state into other code paths.
+	// leaking state into other code paths. See BuildComputeShaderRootSignature for why mesh support
+	// is always enabled. Not thread safe: temporarily changes RHI globals, so do not call concurrently.
 	const bool bPrevRootConstants = GRHISupportsShaderRootConstants;
 	const bool bPrevMeshShaders   = GRHISupportsMeshShadersTier0;
 	GRHISupportsShaderRootConstants = true;

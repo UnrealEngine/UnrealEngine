@@ -335,7 +335,7 @@ static bool EnsureEmptyWorkerPSDB(const FCompileWorkerArgs& Args,
 	Meta.EngineVersion = AppDesc.EngineVersion;
 	Meta.Abi = Job.ABI;
 	Meta.Family = Job.AdapterFamily;
-	if (!QueryApplicationProfileVersion(Job, AppDesc, Meta.AppProfileVersion, OutError))
+	if (!QueryApplicationProfileVersion(Job, AppDesc, Meta.AppProfileVersion, OutError, &Meta.CompilerVersion))
 	{
 		return false;
 	}

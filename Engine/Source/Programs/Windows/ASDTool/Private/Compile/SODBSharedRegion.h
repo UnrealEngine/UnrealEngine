@@ -27,7 +27,7 @@ namespace ASDTool
 // raw materials only and never carries process-specific pointers.
 
 inline constexpr uint32 SODB_SHARED_MAGIC   = 0x42444F53; // 'SODB' little-endian
-inline constexpr uint32 SODB_SHARED_VERSION = 4;
+inline constexpr uint32 SODB_SHARED_VERSION = 5; // v5: 64-bit blob offsets
 
 // Assumed cache line for false-sharing avoidance on the mutable counters.
 inline constexpr uint64 SODB_CACHELINE = 64;
@@ -35,8 +35,11 @@ inline constexpr uint64 SODB_CACHELINE = 64;
 // Bounded failure records. Unsupported skips are counted separately and are not recorded.
 inline constexpr uint32 SODB_MAX_FAILURE_RECORDS = 1024;
 
-// Layout is byte-controlled by explicit padding (_pad0, _pad[11]) and verified by the
-// static_asserts at the bottom of this section. No #pragma pack needed.
+// Layout is byte-controlled by explicit padding and verified by the static_asserts below.
+// No #pragma pack is needed. Blob sizes remain 32-bit; shared-region offsets are 64-bit.
+inline constexpr uint64 SODB_DESC_NARROW_BYTES =
+	sizeof(uint32) * (5 + static_cast<uint64>(SF_NumStandardFrequencies)) + sizeof(uint8);
+inline constexpr uint64 SODB_DESC_TAIL_PAD = (8 - SODB_DESC_NARROW_BYTES % 8) % 8;
 
 // Per-failure record written by workers, read by the dispatcher after the queue drains.
 struct FSODBSharedFailureRecord
@@ -72,35 +75,27 @@ struct FSODBSharedHeader
 	alignas(SODB_CACHELINE) FSODBSharedFailureRecord FailureRecords[SODB_MAX_FAILURE_RECORDS];
 };
 
-// One descriptor per PSO entry. All offsets are absolute byte offsets from SharedBase.
-// 0/0 in an offset/size pair means the corresponding blob is absent for this entry.
+// One descriptor per PSO entry. Blob offsets are 64-bit absolute byte offsets from SharedBase;
+// blob sizes remain 32-bit. A zero offset/size pair means the blob is absent for this entry.
 struct FSODBSharedDesc
 {
+	// ---- 64-bit offsets (8-byte aligned, kept first to avoid implicit padding) ----
+	uint64 KeyOffset;
+	uint64 RootSigOffset;
+	uint64 StageDXBCOffset[SF_NumStandardFrequencies];
+	uint64 InputElementOffset;
+	uint64 GraphicsStateOffset;
+
+	// ---- 32-bit sizes and metadata ----
 	uint32 Version;
-
-	uint32 KeyOffset;
 	uint32 KeySize;
-
-	uint32 RootSigOffset;
 	uint32 RootSigSize;
-
-	// Per-stage DXBC. Indexed by EShaderFrequency. Compute entries populate SF_Compute only;
-	// graphics entries populate VS/PS/GS/MS/AS as relevant.
-	uint32 StageDXBCOffset[SF_NumStandardFrequencies];
 	uint32 StageDXBCSize[SF_NumStandardFrequencies];
-
-	// Graphics: array of FSODBSharedInputElement (no SemanticName -- worker re-stamps).
-	uint32 InputElementOffset;
 	uint32 NumInputElements;
-
-	// Graphics: serialized FD3D12GraphicsPSOState (POD). Worker rebuilds the pipeline
-	// state stream around it per PSO.
-	uint32 GraphicsStateOffset;
 	uint32 GraphicsStateSize;        // sizeof(FD3D12GraphicsPSOState) when present, 0 otherwise.
 
-	uint8  bIsGraphics;
-	// Tail pad keeps sizeof(FSODBSharedDesc) a multiple of 8. Update if members change.
-	uint8  _pad[11];
+	uint8 bIsGraphics;
+	uint8 _pad[SODB_DESC_TAIL_PAD];
 };
 
 // Pointer-free input element record. SemanticName is always "ATTRIBUTE" and is
@@ -116,7 +111,13 @@ struct FSODBSharedInputElement
 };
 
 static_assert(sizeof(FSODBSharedHeader) % 8 == 0, "FSODBSharedHeader must be 8-byte aligned");
-static_assert(sizeof(FSODBSharedDesc) % 8 == 0, "FSODBSharedDesc must be 8-byte aligned");
+static_assert(alignof(FSODBSharedDesc) >= alignof(uint64), "FSODBSharedDesc offsets must be 8-byte aligned");
+static_assert(sizeof(FSODBSharedDesc) ==
+	sizeof(uint64) * (4 + static_cast<uint64>(SF_NumStandardFrequencies)) + SODB_DESC_NARROW_BYTES + SODB_DESC_TAIL_PAD,
+	"FSODBSharedDesc layout must match its 64-bit offsets and padding");
+static_assert(offsetof(FSODBSharedDesc, Version) ==
+	sizeof(uint64) * (4 + static_cast<uint64>(SF_NumStandardFrequencies)),
+	"FSODBSharedDesc 64-bit offsets must precede the 32-bit fields");
 static_assert(sizeof(FSODBSharedInputElement) == 24, "FSODBSharedInputElement layout must be stable");
 
 // FSODBSharedRegionWriter -- coordinator-side: compute the required size, then serialize
@@ -190,6 +191,8 @@ public:
 	uint32 GetFailureRecords(TArray<FSODBSharedFailureRecord>& OutRecords) const;
 
 private:
+	bool IsBlobInRegion(uint64 Offset, uint64 BlobSize) const;
+
 	uint8*                         Base = nullptr;
 	uint64                         Size = 0;
 	FSODBSharedHeader*             Header = nullptr;

@@ -93,10 +93,12 @@ bool ReadPSDBEntries(
 
 /** Serialize SQL PSDB metadata and entries to an owned SQLite database image.
  *  ValueKeys, Values, and Types must have equal counts in every entry. Output is cleared
- *  before validation. Images above SQLite's allocation limit are rejected. */
+ *  before validation. Large payloads are built in a temporary file under TempDirectory, then
+ *  loaded into memory; TempDirectory must be non-empty for those. */
 bool WritePSDBEntriesToMemory(
 	const FPSDBMetadata&            Meta,
 	TConstArrayView<FPSDBEntry>     Entries,
+	const FString&                  TempDirectory,
 	TArray64<uint8>&                OutPSDBBytes);
 
 /** Read a standalone rollback-mode SQLite image owned by the caller. WAL images are rejected.

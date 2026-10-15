@@ -194,6 +194,7 @@ struct FJobState
 	TArray64<uint8> SerializedPSDB;
 	TArray64<uint8> CompressedPSDB;
 	FString UbaTempDir;
+	FString SerializeTempDir;
 
 	// Merge consumes the decoded cache hits and compile result after both tasks complete.
 	UE::Tasks::TTask<FFetchResult> FetchTask;
@@ -275,18 +276,21 @@ static TMap<FString, TSharedPtr<const TArray<FSODBEntry>>> ReadAllSODBs(
 			continue;
 		}
 
+		// Hash before reading, after the same in-place decompression HashSODB does in setup, so the
+		// identity covers exactly the bytes setup hashed even if the read path touches the file.
+		FIoHash SODBId;
+		int64 SODBSize = 0;
+		if (!ASDCore::DecompressFileInPlace(Job.SODBPath, ASDCore::SODBCompressedMagic)
+			|| !ASDCore::HashFileContents(Job.SODBPath, SODBId, SODBSize))
+		{
+			UE_LOGF(LogASDTool, Error, "Failed to hash SODB: %ls", *Job.SODBPath);
+			Cache.Add(Job.SODBPath, nullptr);
+			continue;
+		}
+
 		TSharedPtr<TArray<FSODBEntry>> Entries = MakeShared<TArray<FSODBEntry>>();
 		if (ReadSODBEntries(Job.SODBPath, *Entries))
 		{
-			FIoHash SODBId;
-			int64 SODBSize = 0;
-			if (!ASDCore::HashFileContents(Job.SODBPath, SODBId, SODBSize))
-			{
-				UE_LOGF(LogASDTool, Error, "Failed to hash SODB: %ls", *Job.SODBPath);
-				Cache.Add(Job.SODBPath, nullptr);
-				continue;
-			}
-
 			OutSODBIds.Add(Job.SODBPath, SODBId);
 			Cache.Add(Job.SODBPath, Entries);
 		}
@@ -304,6 +308,7 @@ struct FVerifiedCompileInputs
 	TMap<FString, TSharedPtr<const TArray<FSODBEntry>>> SODBCache;
 	TMap<FString, FIoHash> SODBIds;
 	TArray<uint64> AppProfileVersions;
+	TArray<uint64> CompilerVersions;
 };
 
 static bool VerifyCompileJobInputs(
@@ -312,6 +317,7 @@ static bool VerifyCompileJobInputs(
 {
 	OutVerifiedInputs.SODBCache = ReadAllSODBs(JobList, OutVerifiedInputs.SODBIds);
 	OutVerifiedInputs.AppProfileVersions.SetNum(JobList.Jobs.Num());
+	OutVerifiedInputs.CompilerVersions.SetNum(JobList.Jobs.Num());
 
 	const FString CompilerDll = FindAgilitySDKFile(TEXT("D3D12StateObjectCompiler.dll"));
 	FIoHash CompilerDllHash;
@@ -326,6 +332,7 @@ static bool VerifyCompileJobInputs(
 
 	TMap<FString, FIoHash> PluginDllHashes;
 	TMap<FString, uint64> ProfileVersions;
+	TMap<FString, uint64> CompilerVersions;
 	for (int32 JobIndex = 0; JobIndex < JobList.Jobs.Num(); ++JobIndex)
 	{
 		const FASDCompileJobItem& Job = JobList.Jobs[JobIndex];
@@ -389,14 +396,16 @@ static bool VerifyCompileJobInputs(
 
 		const FString ProfileKey = Job.PluginDLL + TEXT("|") + Job.AdapterFamily + TEXT("|") + LexToString(Job.ABI);
 		uint64 ActualProfileVersion = 0;
+		uint64 CompilerVersion = 0;
 		if (const uint64* CachedVersion = ProfileVersions.Find(ProfileKey))
 		{
 			ActualProfileVersion = *CachedVersion;
+			CompilerVersion = CompilerVersions.FindChecked(ProfileKey);
 		}
 		else
 		{
 			FString ProfileError;
-			if (!QueryApplicationProfileVersion(Job, JobList.AppDesc, ActualProfileVersion, ProfileError))
+			if (!QueryApplicationProfileVersion(Job, JobList.AppDesc, ActualProfileVersion, ProfileError, &CompilerVersion))
 			{
 				UE_LOGF(LogASDTool, Error,
 					"CompilePSDBs: application profile query failed for job %d (%ls abi %llu, SODB '%ls'): %ls",
@@ -404,6 +413,7 @@ static bool VerifyCompileJobInputs(
 				return false;
 			}
 			ProfileVersions.Add(ProfileKey, ActualProfileVersion);
+			CompilerVersions.Add(ProfileKey, CompilerVersion);
 		}
 
 		if (ActualProfileVersion != Job.AppProfileVersion)
@@ -416,6 +426,7 @@ static bool VerifyCompileJobInputs(
 			return false;
 		}
 		OutVerifiedInputs.AppProfileVersions[JobIndex] = ActualProfileVersion;
+		OutVerifiedInputs.CompilerVersions[JobIndex] = CompilerVersion;
 	}
 	return true;
 }
@@ -1203,7 +1214,7 @@ static void MergeAndSerializeJob(
 	}
 	else
 	{
-		if (!WritePSDBEntriesToMemory(S.Metadata, AllEntries, S.SerializedPSDB))
+		if (!WritePSDBEntriesToMemory(S.Metadata, AllEntries, S.SerializeTempDir, S.SerializedPSDB))
 		{
 			UE_LOGF(LogASDTool, Error, "  Failed to serialize PSDB in memory: %ls", *Job.OutputPath);
 		}
@@ -1350,6 +1361,7 @@ static bool PlanAndDispatchJob(
 	// Profile identity is verified for every job before compile dispatch.
 	check(S.bProfileOk);
 	const uint64 ResolvedProfileVersion = S.Metadata.AppProfileVersion;
+	const uint64 ResolvedCompilerVersion = S.Metadata.CompilerVersion;
 
 	// Step 1: keys + kick exists (no Wait). Compile dispatch is a continuation of ExistsDone.
 	if (!S.SODBEntries.IsValid() || !PlanCompileJob(Job, *S.SODBEntries, Config.bUseDDCCache, ResolvedProfileVersion, S.Plan, S.ExistsKeys, S.ExistsKeySeconds))
@@ -1362,6 +1374,7 @@ static bool PlanAndDispatchJob(
 	S.bPlanOk    = true;
 	S.Metadata   = BuildJobMetadata(AppDesc, Job);
 	S.Metadata.AppProfileVersion = ResolvedProfileVersion;
+	S.Metadata.CompilerVersion = ResolvedCompilerVersion;
 
 	FTaskEvent ExistsDone{ UE_SOURCE_LOCATION };
 	if (!S.Plan.bCacheEnabled)
@@ -1878,8 +1891,10 @@ static bool PrepareSharedSODBInputs(
 		FJobState& S = *States[JobIndex];
 		S.Job = &Job;
 		S.JobIndex = JobIndex;
+		S.SerializeTempDir = MakeCompileJobTempDirectory(Config.TempRoot, Job.AdapterFamily, Job.ABI, JobIndex, TEXT("serialize"));
 		S.Metadata = BuildJobMetadata(JobList.AppDesc, Job);
 		S.Metadata.AppProfileVersion = Verified.AppProfileVersions[JobIndex];
+		S.Metadata.CompilerVersion = Verified.CompilerVersions[JobIndex];
 		S.bProfileOk = true;
 		S.SODBEntries = SODBCache.FindRef(Job.SODBPath);
 		S.SharedSplit = SharedSplits.Find(Job.SODBPath);

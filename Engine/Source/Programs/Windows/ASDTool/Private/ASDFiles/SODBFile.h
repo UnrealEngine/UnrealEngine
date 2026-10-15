@@ -118,7 +118,9 @@ public:
 	~FSODBFactory();
 
 	bool Initialize();
-	ID3D12StateObjectDatabase* CreateDatabase(const FString& OutputPath);
+	/** bReadOnly opens with D3D12_STATE_OBJECT_DATABASE_FLAG_READ_ONLY so the runtime cannot
+	 *  rewrite the file (e.g. migrate an older schema in place) while it is only being read. */
+	ID3D12StateObjectDatabase* CreateDatabase(const FString& Path, bool bReadOnly = false);
 
 private:
 	HMODULE D3D12Module = nullptr;
