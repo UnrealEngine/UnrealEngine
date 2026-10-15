@@ -370,6 +370,21 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 			// Primitives without a ray tracing group are drawn in gray.
 			Result.rgb = InstanceDebugData.RayTracingGroupId != 0xFFFFFFFFu ? IntToColor(InstanceDebugData.RayTracingGroupId) : float3(0.1f, 0.1f, 0.1f);
 			break;
+		case RAY_TRACING_DEBUG_VIZ_NANITE_ASSEMBLIES:
+			// Same palette as NANITE_VISUALIZE_ASSEMBLIES (both color parts by hierarchy assembly transform index).
+			if (InstanceExtraData.NaniteAssemblyTransformIndex == RAY_TRACING_INSTANCE_NANITE_ASSEMBLY_BASE)
+			{
+				Result.rgb = float3(0.0f, 0.0f, 0.2f);
+			}
+			else if (InstanceExtraData.NaniteAssemblyTransformIndex != RAY_TRACING_INSTANCE_NANITE_ASSEMBLY_NONE)
+			{
+				Result.rgb = IntToColor(InstanceExtraData.NaniteAssemblyTransformIndex) * 0.8f + 0.2f;
+			}
+			else
+			{
+				Result.rgb = float3(0.15f, 0.15f, 0.15f);
+			}
+			break;
 		case RAY_TRACING_DEBUG_VIZ_HITKIND:
 			Result.rgb = Payload.IsFrontFace() ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0);
 			break;

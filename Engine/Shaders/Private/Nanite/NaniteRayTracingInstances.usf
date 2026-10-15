@@ -160,7 +160,9 @@ void NaniteRayTracingBuildInstanceBufferCS(uint GroupThreadIndex : SV_GroupIndex
 
 	const uint2 BlasAddress = bCulled ? uint2(0, 0) : LoadNaniteBLASAddress(PrimitiveData, 0);
 
-	WriteRayTracingInstance(InputDesc, MakeRayTracingInstanceTransform(LocalToTranslatedWorld4x4), BlasAddress, bCulled, /*bGPUScene*/ true);
+	const uint NaniteAssemblyTransformIndex = PrimitiveData.NaniteAssemblyTransformCount > 0 ? RAY_TRACING_INSTANCE_NANITE_ASSEMBLY_BASE : RAY_TRACING_INSTANCE_NANITE_ASSEMBLY_NONE;
+
+	WriteRayTracingInstance(InputDesc, MakeRayTracingInstanceTransform(LocalToTranslatedWorld4x4), BlasAddress, bCulled, /*bGPUScene*/ true, NaniteAssemblyTransformIndex);
 
 #if APPEND_ASSEMBLY_INSTANCES
 	if (!bCulled)
@@ -244,7 +246,7 @@ void NaniteRayTracingAppendAssemblyInstancesCS(uint GroupThreadIndex : SV_GroupI
 		return;
 	}
 
-	WriteRayTracingInstance(InputDesc, MakeRayTracingInstanceTransform(LocalToTranslatedWorld4x4), BlasAddress, /*bCulled*/ false, /*bGPUScene*/ true);
+	WriteRayTracingInstance(InputDesc, MakeRayTracingInstanceTransform(LocalToTranslatedWorld4x4), BlasAddress, /*bCulled*/ false, /*bGPUScene*/ true, AssemblyTransformIndex);
 }
 
 #endif // NaniteRayTracingAppendAssemblyInstancesCS

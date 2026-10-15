@@ -56,6 +56,7 @@ FRayTracingVisualizationData::FRayTracingVisualizationData()
 		if (GRHIGlobals.RayTracing.SupportsClusterOps)
 		{
 			AddVisualizationMode(TEXT("Clusters"), LOCTEXT("Clusters", "Clusters"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_CLUSTERS, false);
+			AddVisualizationMode(TEXT("NaniteAssemblies"), LOCTEXT("NaniteAssemblies", "Nanite Assemblies"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_NANITE_ASSEMBLIES, false);
 		}
 		AddVisualizationMode(TEXT("DynamicInstances"), LOCTEXT("DynamicInstances", "Dynamic Instances"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_DYNAMIC_INSTANCES, false);
 		AddVisualizationMode(TEXT("ProxyType"), LOCTEXT("ProxyType", "Proxy Type"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_PROXY_TYPE, false);
