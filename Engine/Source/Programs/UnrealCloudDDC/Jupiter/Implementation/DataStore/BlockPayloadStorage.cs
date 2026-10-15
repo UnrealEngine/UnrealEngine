@@ -7,7 +7,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.IO;
-using System.Security.Cryptography;
+using System.IO.Hashing;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
@@ -44,17 +44,9 @@ internal sealed class BlockPayloadUnavailableException : RemoteServiceException
 	public BlockPayloadUnavailableException(string message, Exception? inner = null) : base(message, inner) { }
 }
 
-internal readonly record struct BlockPayloadChecksum(ulong A, ulong B, ulong C, ulong D)
+internal readonly record struct BlockPayloadChecksum(ulong Value)
 {
-	internal static BlockPayloadChecksum FromBytes(ReadOnlySpan<byte> hash) => new(
-		BinaryPrimitives.ReadUInt64LittleEndian(hash), BinaryPrimitives.ReadUInt64LittleEndian(hash[8..]),
-		BinaryPrimitives.ReadUInt64LittleEndian(hash[16..]), BinaryPrimitives.ReadUInt64LittleEndian(hash[24..]));
-	internal static BlockPayloadChecksum Compute(ReadOnlySpan<byte> payload)
-	{
-		Span<byte> hash = stackalloc byte[32];
-		SHA256.HashData(payload, hash);
-		return FromBytes(hash);
-	}
+	internal static BlockPayloadChecksum Compute(ReadOnlySpan<byte> payload) => new(XxHash3.HashToUInt64(payload));
 }
 
 internal readonly record struct BlockPayloadRow(BlockPayloadChecksum Checksum);

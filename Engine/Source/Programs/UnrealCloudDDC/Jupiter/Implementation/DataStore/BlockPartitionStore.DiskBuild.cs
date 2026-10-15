@@ -3,8 +3,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Hashing;
 using System.Runtime.CompilerServices;
-using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -109,11 +109,12 @@ internal sealed partial class BlockPartitionStore
 		int windowLength = 0;
 		PartitionSpoolEntry last = sorted[readOrder[first + count - 1]].Value;
 		long lastEnd = last.Offset + last.Length;
-		using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+		XxHash3? hash = null;
 		for (int row = 0; row < count; row++)
 		{
 			int position = readOrder[first + row];
 			(DataStorePartitionKey key, PartitionSpoolEntry entry) = sorted[position];
+			BlockPayloadChecksum checksum = default;
 			for (int copied = 0; copied < entry.Length;)
 			{
 				long positionInSpool = entry.Offset + copied;
@@ -130,12 +131,26 @@ internal sealed partial class BlockPartitionStore
 				{
 					CopyPayloadHeader(buffer.AsSpan(bufferOffset, length), entry.Length, headers.AsSpan(row * _options.PayloadHeaderLength, _options.PayloadHeaderLength));
 				}
-				hash.AppendData(buffer, bufferOffset, length);
+				if (length == entry.Length)
+				{
+					// Most rows fit in the read window; avoid incremental state and reset costs for them.
+					checksum = BlockPayloadChecksum.Compute(buffer.AsSpan(bufferOffset, length));
+				}
+				else
+				{
+					hash ??= new XxHash3();
+					hash.Append(buffer.AsSpan(bufferOffset, length));
+					if (copied + length == entry.Length)
+					{
+						checksum = new(hash.GetCurrentHashAsUInt64());
+						hash.Reset();
+					}
+				}
 				await writer.Stream.WriteAsync(buffer.AsMemory(bufferOffset, length), token);
 				copied += length;
 			}
 			rows[row] = new(key, entry.Ticks, offset, entry.Length, entry.Finalized);
-			payloadRows[row] = new(BlockPayloadChecksum.FromBytes(hash.GetHashAndReset()));
+			payloadRows[row] = new(checksum);
 			directory.Set(position, new(key, new(id, row)));
 			offset += entry.Length;
 		}

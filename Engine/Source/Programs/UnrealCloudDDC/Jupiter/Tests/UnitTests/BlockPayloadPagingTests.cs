@@ -21,6 +21,55 @@ namespace Jupiter.Tests.Unit;
 public class BlockPayloadPagingTests
 {
 	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task ColdReplayChecksumsHandleMixedWindowSizesAsync(bool captureRefMetadata)
+	{
+		using Fixture fixture = new(cacheBytes: 0, captureRefMetadata: captureRefMetadata, targetBlockBytes: 8 * 1024 * 1024, maxBlockRecords: 64);
+		// Alternate complete rows with rows crossing one or several read windows, then reuse the incremental hasher.
+		int[] lengths = new int[] { 64, 1024 * 1024 - 96, 64, 24, 1024 * 1024 + 17, 127, 2 * 1024 * 1024 + 1, 256 };
+		List<(byte Key, byte[] Payload, DateTime Timestamp)> entries = new();
+		Random random = new(42);
+		for (byte key = 1; key <= lengths.Length; key++)
+		{
+			byte[] payload = new byte[lengths[key - 1]];
+			random.NextBytes(payload);
+			BinaryPrimitives.WriteInt32LittleEndian(payload.AsSpan(20), payload.Length - 24);
+			entries.Add((key, payload, DateTime.UtcNow));
+		}
+		await fixture.Store.BulkLoadAsync(EntriesAsync(entries.ToArray()));
+		Assert.AreEqual(1, fixture.Storage.Statistics.Files, "All rows must share read windows in one block.");
+		foreach ((byte key, byte[] payload, DateTime timestamp) in entries)
+		{
+			using BlockPartitionStore.ReadLease read = fixture.Store.CaptureRead(Key(key))!;
+			Assert.AreEqual(timestamp, read.Metadata.LastLogWriteTimeUtc);
+			CollectionAssert.AreEqual(payload, (await read.ReadAsync(false, default)).GetFirstRow());
+		}
+		Assert.AreEqual(0L, fixture.Storage.Statistics.ResidentBytes);
+	}
+
+	[TestMethod]
+	[DataRow(30)]
+	[DataRow(1024 * 1024 - 1)]
+	[DataRow(1024 * 1024 + 23)]
+	public async Task SplitPayloadChecksumDetectsCorruptionAsync(int corruptOffset)
+	{
+		using Fixture fixture = new();
+		byte[] payload = Payload(1, 1024 * 1024);
+		await fixture.Store.BulkLoadAsync(EntriesAsync((1, payload, DateTime.UtcNow)));
+		string path = Directory.EnumerateFiles(fixture.Root, "*.payload", SearchOption.AllDirectories).Single();
+		await using (FileStream stream = new(path, FileMode.Open, FileAccess.Write, FileShare.Read, 4096, FileOptions.Asynchronous))
+		{
+			stream.Position = BlockPayloadStorage.HeaderBytes + corruptOffset;
+			await stream.WriteAsync(new byte[] { 99 });
+		}
+		using BlockPartitionStore.ReadLease read = fixture.Store.CaptureRead(Key(1))!;
+		await Assert.ThrowsExactlyAsync<BlockPayloadUnavailableException>(async () => await read.ReadAsync(false, default));
+		Assert.IsTrue(fixture.Store.ContainsKey(Key(1)));
+		Assert.AreEqual(0L, fixture.Storage.Statistics.ResidentBytes);
+	}
+
+	[TestMethod]
 	public async Task GenericPayloadsDoNotRequireRefSerializationAsync()
 	{
 		using Fixture fixture = new(captureRefMetadata: false);
@@ -794,7 +843,7 @@ public class BlockPayloadPagingTests
 		internal TestClock Clock { get; } = new();
 		internal BlockPayloadStorage Storage { get; }
 		internal BlockPartitionStore Store { get; }
-		internal Fixture(long? diskBytes = null, long cacheBytes = 4096, bool captureRefMetadata = true)
+		internal Fixture(long? diskBytes = null, long cacheBytes = 4096, bool captureRefMetadata = true, int targetBlockBytes = 128, int maxBlockRecords = 3)
 		{
 			Settings = new()
 			{
@@ -811,7 +860,7 @@ public class BlockPayloadPagingTests
 			IOptionsMonitor<DataStoreSettings> options = Mock.Of<IOptionsMonitor<DataStoreSettings>>(o => o.CurrentValue == Settings);
 			BufferedPayloadOptions buffers = new() { FilesystemTempPayloadRoot = SpoolRoot };
 			Storage = new(options, Mock.Of<IOptionsMonitor<BufferedPayloadOptions>>(o => o.CurrentValue == buffers), NullLogger<BlockPayloadStorage>.Instance) { Clock = Clock };
-			Store = new(options, new BlockPartitionStoreOptions { PagePayloads = true, PayloadHeaderLength = captureRefMetadata ? DataStoreRefRecord.PayloadHeaderLength : 0, ValidatePayloadHeader = captureRefMetadata ? DataStoreRefRecord.ValidatePayloadHeader : null, TargetBlockBytes = 128, MaxBlockRecords = 3, MaxPendingBytes = 1024, MaxPendingEntries = 100 }, new BlockMaintenanceBudget(), null, Storage);
+			Store = new(options, new BlockPartitionStoreOptions { PagePayloads = true, PayloadHeaderLength = captureRefMetadata ? DataStoreRefRecord.PayloadHeaderLength : 0, ValidatePayloadHeader = captureRefMetadata ? DataStoreRefRecord.ValidatePayloadHeader : null, TargetBlockBytes = targetBlockBytes, MaxBlockRecords = maxBlockRecords, MaxPendingBytes = 1024, MaxPendingEntries = 100 }, new BlockMaintenanceBudget(), null, Storage);
 		}
 		public void Dispose()
 		{
