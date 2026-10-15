@@ -156,6 +156,11 @@ public:
 	UPROPERTY(Category = RenderCaptureOptions, EditAnywhere, AdvancedDisplay)
 	bool bAntiAliasing = false;
 
+	// Allow the bake to proceed when it is estimated to run out of memory. The estimates are heuristic, enable this
+	// if they block a bake which you expect to fit in memory. Not saved between tool sessions
+	UPROPERTY(Category = RenderCaptureOptions, EditAnywhere, AdvancedDisplay, meta = (NoResetToDefault, TransientToolProperty, DisplayName = "Ignore Memory Warnings"))
+	bool bIgnoreMemoryWarnings = false;
+
 	// Whether to generate a texture for the DeviceDepth.  This option is hidden from the user since its set only if the
 	// Bake operation requires a depth map to remove occlusion artefacts, which is determined by ValidSampleDepthThreshold
 	UPROPERTY()

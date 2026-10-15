@@ -384,6 +384,17 @@ TArray<FSpatialPhotoParams> ComputeStandardExteriorSpatialPhotoParameters(
 	bool bUpperEdges,
 	bool bSideEdges);
 
+// Returns the number of photos that ComputeStandardExteriorSpatialPhotoParameters returns for the given direction flags
+constexpr int32 CountStandardExteriorSpatialPhotos(
+	bool bFaces,
+	bool bUpperCorners,
+	bool bLowerCorners,
+	bool bUpperEdges,
+	bool bSideEdges)
+{
+	return (bFaces ? 6 : 0) + (bUpperCorners ? 4 : 0) + (bLowerCorners ? 4 : 0) + (bUpperEdges ? 4 : 0) + (bSideEdges ? 4 : 0);
+}
+
 } // end namespace UE::Geometry
 } // end namespace UE
 

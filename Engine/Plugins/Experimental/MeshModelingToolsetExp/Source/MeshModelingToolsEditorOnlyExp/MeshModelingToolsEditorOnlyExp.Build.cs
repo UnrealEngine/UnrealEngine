@@ -60,6 +60,7 @@ public class MeshModelingToolsEditorOnlyExp : ModuleRules
 				"EditorFramework",
 				"Engine",
 				"RenderCore",
+				"RHI",
 				"InputCore",
 				"UnrealEd",
 				"Persona",

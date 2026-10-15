@@ -856,6 +856,8 @@ TArray<FSpatialPhotoParams> UE::Geometry::ComputeStandardExteriorSpatialPhotoPar
 		Directions.Add(Normalized(FVector3d(-1, -1, 0)));
 	}
 
+	checkSlow(Directions.Num() == CountStandardExteriorSpatialPhotos(bFaces, bUpperCorners, bLowerCorners, bUpperEdges, bSideEdges));
+
 	// Compute a sphere bounding the give actors so we can use it to position the render capture viewpoints
 	// Note: We use FWorldRenderCapture to do this but we are not going to render anything in this function
 	FSphere RenderSphere;

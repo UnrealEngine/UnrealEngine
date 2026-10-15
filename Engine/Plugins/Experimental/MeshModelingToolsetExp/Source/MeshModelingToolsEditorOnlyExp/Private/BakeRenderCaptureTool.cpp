@@ -19,6 +19,9 @@
 #include "ModelingObjectsCreationAPI.h"
 
 #include "EngineAnalytics.h"
+#include "HAL/PlatformMemory.h"
+#include "DynamicRHI.h" // RHIGetTextureMemoryStats
+#include "RHIStats.h" // FTextureMemoryStats
 
 #include "Baking/BakingTypes.h"
 #include "Sampling/MeshImageBakingCache.h"
@@ -97,6 +100,72 @@ void SetSceneCaptureConfig(URenderCaptureProperties& Properties, const FSceneCap
 	Properties.bAntiAliasing      = Config.bAntiAliasing;
 	Properties.CaptureFieldOfView = Config.FieldOfViewDegrees;
 	Properties.NearPlaneDist      = Config.NearPlaneDist;
+}
+
+// Estimate the CPU memory required to hold the scene capture photo sets for the given configuration
+static int64 ComputeEstimatedPhotoSetBytes(const FSceneCaptureConfig& Config)
+{
+	// The tool captures photos from a fixed set of viewpoints, matching the flags passed to the
+	// ComputeStandardExteriorSpatialPhotoParameters call in ConfigureSceneCapture
+	constexpr int64 NumCaptureViewpoints = CountStandardExteriorSpatialPhotos(true, true, true, true, true);
+
+	const int64 NumCapturePixels = static_cast<int64>(Config.RenderCaptureImageSize) * Config.RenderCaptureImageSize;
+
+	int64 EstimatedBytes = 0;
+	ForEachCaptureType([&Config, &EstimatedBytes, NumCapturePixels](ERenderCaptureType CaptureType)
+	{
+		if (Config.Flags[CaptureType] == false)
+		{
+			return;
+		}
+
+		// Each enabled capture type stores one photo per viewpoint in a TSpatialPhotoSet, with densely packed
+		// FVector3f or float pixels (see the photo set members of FSceneCapturePhotoSet)
+		const bool bVector3fChannel =
+			CaptureType == ERenderCaptureType::BaseColor ||
+			CaptureType == ERenderCaptureType::WorldNormal ||
+			CaptureType == ERenderCaptureType::CombinedMRS ||
+			CaptureType == ERenderCaptureType::Emissive ||
+			CaptureType == ERenderCaptureType::SubsurfaceColor;
+		const int64 PhotoBytesPerPixel = bVector3fChannel ? sizeof(FVector3f) : sizeof(float);
+		EstimatedBytes += NumCaptureViewpoints * NumCapturePixels * PhotoBytesPerPixel;
+	});
+
+	return EstimatedBytes;
+}
+
+// Estimate the CPU memory required to compute the scene capture photo sets and bake the output textures for the given configuration
+static int64 ComputeEstimatedMemoryRequirementBytes(const FSceneCaptureConfig& Config, EBakeTextureResolution TextureSize)
+{
+	const int64 NumBakePixels = static_cast<int64>(TextureSize) * static_cast<int64>(TextureSize);
+
+	int64 EstimatedBytes = ComputeEstimatedPhotoSetBytes(Config);
+	ForEachCaptureType([&Config, &EstimatedBytes, NumBakePixels](ERenderCaptureType CaptureType)
+	{
+		// DeviceDepth is not baked, it is only used to determine sample validity when baking the other channels
+		if (Config.Flags[CaptureType] && CaptureType != ERenderCaptureType::DeviceDepth)
+		{
+			EstimatedBytes += NumBakePixels * sizeof(FVector4f);
+		}
+	});
+
+	return EstimatedBytes;
+}
+
+// Estimate the peak GPU device-local memory required to render the scene captures for the given configuration.
+static int64 ComputeEstimatedDeviceMemoryRequirementBytes(const FSceneCaptureConfig& Config)
+{
+	// No enabled capture types means nothing gets rendered
+	if (Config.Flags == FRenderCaptureTypeFlags::None())
+	{
+		return 0;
+	}
+
+	// Approximate scene-render working set per pixel
+	constexpr int64 EstimatedDeviceBytesPerPixel = 80;
+
+	const int64 NumCapturePixels = static_cast<int64>(Config.RenderCaptureImageSize) * Config.RenderCaptureImageSize;
+	return NumCapturePixels * EstimatedDeviceBytesPerPixel;
 }
 
 
@@ -346,6 +415,7 @@ void UBakeRenderCaptureTool::Setup()
 	RenderCaptureProperties->WatchProperty(RenderCaptureProperties->bOpacityMap, [this](bool) { BakeOpState |= EBakeOpState::Evaluate; });
 	RenderCaptureProperties->WatchProperty(RenderCaptureProperties->bSubsurfaceColorMap, [this](bool) { BakeOpState |= EBakeOpState::Evaluate; });
 	RenderCaptureProperties->WatchProperty(RenderCaptureProperties->bAntiAliasing, [this](bool) { BakeOpState |= EBakeOpState::Evaluate; });
+	RenderCaptureProperties->WatchProperty(RenderCaptureProperties->bIgnoreMemoryWarnings, [this](bool) { BakeOpState |= EBakeOpState::Evaluate; });
 	// These are not exposed to the UI, but we watch them anyway because we might change that later
 	RenderCaptureProperties->WatchProperty(RenderCaptureProperties->CaptureFieldOfView, [this](float) { BakeOpState |= EBakeOpState::Evaluate; });
 	RenderCaptureProperties->WatchProperty(RenderCaptureProperties->NearPlaneDist, [this](float) { BakeOpState |= EBakeOpState::Evaluate; });
@@ -1132,8 +1202,90 @@ void UBakeRenderCaptureTool::UpdateResult()
 		}
 	}
 
+	const FSceneCaptureConfig DesiredConfig = GetSceneCaptureConfig(*RenderCaptureProperties);
+
+	FText WarningMessage; // Empty message indicates no warning
+
+	// If the tool inputs are valid check that computing the scene captures will not run out of memory
+	if (ErrorMessage.IsEmpty())
+	{
+		const int64 EstimatedBytes = ComputeEstimatedMemoryRequirementBytes(DesiredConfig, Settings->TextureSize);
+
+		// Photo sets held by a previous capture are already counted in the available-memory stats, and they are
+		// released when the scene capture is updated, so only the memory beyond them must fit in the budget
+		int64 AdditionalBytes = EstimatedBytes;
+		if (SceneCapture.IsValid())
+		{
+			const int64 HeldBytes = ComputeEstimatedPhotoSetBytes(GetSceneCaptureConfig(*SceneCapture));
+			AdditionalBytes = FMath::Max<int64>(0, EstimatedBytes - HeldBytes);
+		}
+
+		constexpr double MemoryMargin = 0.1;
+		const FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
+		// Exhausting virtual (commit) memory crashes the process while exhausting physical memory thrashes the page
+		// file, so limit against the smaller of the two
+		const uint64 AvailableMemory = FMath::Min(MemoryStats.AvailablePhysical, MemoryStats.AvailableVirtual);
+		const int64 HardMemoryLimit = static_cast<int64>(AvailableMemory * (1. - MemoryMargin));
+
+		if (AdditionalBytes > HardMemoryLimit && RenderCaptureProperties->bIgnoreMemoryWarnings == false)
+		{
+			ErrorMessage = FText::Format(
+				LOCTEXT("CaptureAdditionalMemoryExceedsBudget",
+					"Render captures are estimated to require {0} of additional memory, which exceeds the memory budget ({1}). Reduce the Render Capture Resolution or disable unused capture channels to continue."),
+				FText::AsMemory(AdditionalBytes),
+				FText::AsMemory(HardMemoryLimit));
+		}
+		else if (AdditionalBytes > HardMemoryLimit / 2)
+		{
+			WarningMessage = FText::Format(
+				LOCTEXT("CaptureAdditionalMemoryLarge",
+					"Render captures are estimated to require {0} of additional memory. Consider reducing the Render Capture Resolution or disabling unused capture channels."),
+				FText::AsMemory(AdditionalBytes));
+		}
+	}
+
+	// Now check GPU memory. Note this is driven by the capture resolution alone: each capture re-renders the scene at that resolution, so
+	// even a single enabled channel can exhaust device-local memory.
+	if (ErrorMessage.IsEmpty())
+	{
+		FTextureMemoryStats TextureMemoryStats;
+		RHIGetTextureMemoryStats(TextureMemoryStats);
+
+		const int64 TotalDeviceMemory = TextureMemoryStats.GetTotalDeviceWorkingMemory();
+		if (TotalDeviceMemory > 0)
+		{
+			// Reserve half of the device memory for the editor's existing allocations and OS budget pressure, since
+			// only the total (not the currently available) device memory is known here
+			const int64 DeviceMemoryLimit = TotalDeviceMemory / 2;
+			const int64 EstimatedDeviceBytes = ComputeEstimatedDeviceMemoryRequirementBytes(DesiredConfig);
+
+			if (EstimatedDeviceBytes > DeviceMemoryLimit)
+			{
+				if (RenderCaptureProperties->bIgnoreMemoryWarnings)
+				{
+					if (WarningMessage.IsEmpty())
+					{
+						WarningMessage = FText::Format(
+							LOCTEXT("CaptureDeviceMemoryLarge",
+								"Rendering the scene captures is estimated to require {0} of GPU memory, more than half of the {1} on the device."),
+							FText::AsMemory(EstimatedDeviceBytes),
+							FText::AsMemory(TotalDeviceMemory));
+					}
+				}
+				else
+				{
+					ErrorMessage = FText::Format(
+						LOCTEXT("CaptureDeviceMemoryExceedsAvailable",
+							"Rendering the scene captures is estimated to require {0} of GPU memory, more than half of the {1} on the device. Reduce the Render Capture Resolution to continue."),
+						FText::AsMemory(EstimatedDeviceBytes),
+						FText::AsMemory(TotalDeviceMemory));
+				}
+			}
+		}
+	}
+
 	// Calling DisplayMessage with an empty string will clear existing messages
-	GetToolManager()->DisplayMessage(ErrorMessage, EToolMessageLevel::UserWarning);
+	GetToolManager()->DisplayMessage(ErrorMessage.IsEmpty() ? WarningMessage : ErrorMessage, EToolMessageLevel::UserWarning);
 
 	const bool bIsInvalid = (ErrorMessage.IsEmpty() == false);
 	if (bIsInvalid)
@@ -1153,8 +1305,6 @@ void UBakeRenderCaptureTool::UpdateResult()
 	}
 	else
 	{
-		const FSceneCaptureConfig DesiredConfig = GetSceneCaptureConfig(*RenderCaptureProperties);
-
 		// Update the scene capture and get the capture types that were updated so we can bake them
 		FRenderCaptureTypeFlags UpdatedChannels;
 		{
