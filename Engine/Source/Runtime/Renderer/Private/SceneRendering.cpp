@@ -6672,5 +6672,13 @@ bool DoMaterialAndPrimitiveModifyMeshPosition(const FMaterial& Material, const F
 	// HISM batches with dithered LOD transition also have special logic to hide non-visible LODs in the VS (see Intermediates.IsVisible in LocalVertexFactory.ush)
 	// Using InstancedLODRange as a marker, since it's currently only set by HISMs
 	const bool bHISMDitherModifiesPosition = MeshBatch.Elements.Num() > 0 && MeshBatch.Elements[0].InstancedLODRange != 0;
-	return (bMaterialModifiesMeshPosition && bPrimitiveAllowsWPOEvaluation) || bIsFirstPerson || bHISMDitherModifiesPosition; 
+
+	// GPU instance LOD selection only keeps an instance in both of its transitioning LODs for draws whose material uses dithered LOD transitions
+	// (see BuildInstanceDrawCommands.usf), so substituting the default material would draw a different LOD than the base pass.
+	const bool bGpuLodDitherModifiesPosition = MeshBatch.bDitheredLODTransition
+		&& Material.IsDitheredLODTransition()
+		&& PrimitiveSceneProxy
+		&& PrimitiveSceneProxy->GetGpuLodInstanceRadius() > 0.0f;
+
+	return (bMaterialModifiesMeshPosition && bPrimitiveAllowsWPOEvaluation) || bIsFirstPerson || bHISMDitherModifiesPosition || bGpuLodDitherModifiesPosition;
 }
