@@ -1529,6 +1529,12 @@ int32 UAssetManager::ScanPathsForPrimaryAssets(FPrimaryAssetType PrimaryAssetTyp
 
 		NumAdded++;
 
+		// Instrumentation for the ensure(FoundType) failure in TryUpdateCachedAssetData. The type was in AssetTypeMap
+		// at the top of this function, but may have been removed by callbacks executed from SearchAssetRegistryPaths.
+		ensureMsgf(AssetTypeMap.Contains(PrimaryAssetType),
+			TEXT("ScanPathsForPrimaryAssets: PrimaryAssetType %s was removed from AssetTypeMap during the scan. AssetIndex %d of %d, Asset %s, bForceSynchronousScan %d, Paths: %s"),
+			*PrimaryAssetType.ToString(), static_cast<int32>(&Data - AssetDataList.GetData()), AssetDataList.Num(), *Data.GetObjectPathString(),
+			bForceSynchronousScan, *FString::Join(Paths, TEXT(", ")));
 		TryUpdateCachedAssetData(PrimaryAssetId, Data, false);
 	}
 
@@ -1698,6 +1704,10 @@ bool UAssetManager::RegisterSpecificPrimaryAsset(const FPrimaryAssetId& PrimaryA
 	}
 
 	FPrimaryAssetTypeData& TypeData = FoundType->Get();
+	// Instrumentation for the ensure(FoundType) failure in TryUpdateCachedAssetData
+	ensureMsgf(AssetTypeMap.Contains(PrimaryAssetId.PrimaryAssetType),
+		TEXT("RegisterSpecificPrimaryAsset: PrimaryAssetType missing from AssetTypeMap. PrimaryAssetId %s, Asset %s"),
+		*PrimaryAssetId.ToString(), *NewAssetData.GetObjectPathString());
 	if (!TryUpdateCachedAssetData(PrimaryAssetId, NewAssetData, false))
 	{
 		return false;
@@ -3264,6 +3274,11 @@ bool UAssetManager::OnAssetRegistryAvailableAfterInitialization(FName InName, FA
 											PrimaryAssetEncryptionKeyCache.Add(PrimaryAssetId, Guid);
 											UE_LOGF(LogAssetManager, Verbose, "Found encrypted primary asset '%ls' using keys '%ls'", *PrimaryAssetId.PrimaryAssetName.ToString(), *GuidString);
 										}
+
+										// Instrumentation for the ensure(FoundType) failure in TryUpdateCachedAssetData
+										ensureMsgf(AssetTypeMap.Contains(PrimaryAssetId.PrimaryAssetType),
+											TEXT("OnAssetRegistryAvailableAfterInitialization: PrimaryAssetType missing from AssetTypeMap. PrimaryAssetId %s, Asset %s, Registry %s"),
+											*PrimaryAssetId.ToString(), *AssetData.GetObjectPathString(), *InName.ToString());
 
 										// Check exclusion path
 										if (TryUpdateCachedAssetData(PrimaryAssetId, AssetData, false))
@@ -5576,6 +5591,11 @@ void UAssetManager::OnInMemoryAssetCreated(UObject *Object)
 
 				if (bFoundPath)
 				{
+					// Instrumentation for the ensure(FoundType) failure in TryUpdateCachedAssetData
+					ensureMsgf(AssetTypeMap.Contains(PrimaryAssetId.PrimaryAssetType),
+						TEXT("OnInMemoryAssetCreated: PrimaryAssetType missing from AssetTypeMap. PrimaryAssetId %s, Object %s, Asset %s"),
+						*PrimaryAssetId.ToString(), *Object->GetPathName(), *NewAssetData.GetObjectPathString());
+
 					// Add or update asset data
 					if (TryUpdateCachedAssetData(PrimaryAssetId, NewAssetData, true))
 					{
@@ -5713,6 +5733,12 @@ void UAssetManager::RefreshAssetData(UObject* ChangedObject)
 
 		if (ensure(NewData.IsValid()))
 		{
+			// Instrumentation for the ensure(FoundType) failure in TryUpdateCachedAssetData. PrimaryAssetId came from
+			// AssetPathMap, so a failure here means AssetPathMap has an entry whose type is no longer in AssetTypeMap.
+			ensureMsgf(AssetTypeMap.Contains(PrimaryAssetId.PrimaryAssetType),
+				TEXT("RefreshAssetData: PrimaryAssetType missing from AssetTypeMap. PrimaryAssetId %s, ChangedObject %s (%s), Asset %s, bFoundWithoutClassSuffix %d"),
+				*PrimaryAssetId.ToString(), *ChangedObject->GetPathName(), *GetNameSafe(ChangedObject->GetClass()), *NewData.GetObjectPathString(),
+				GetPrimaryAssetIdForPath(ChangedObjectPath).IsValid());
 			TryUpdateCachedAssetData(PrimaryAssetId, NewData, false);
 		}
 	}
