@@ -100,6 +100,9 @@ namespace SlateIM
 		/** An Editable Text Box Style to override the default style. Changes to the style after the first invocation are not reflected,
 		 * provide a new style object to update the visuals at runtime */
 		const FEditableTextBoxStyle* Style = nullptr;
+
+		/** Show the text without allowing an edit. The user can still select the text and copy it. */
+		bool bIsReadOnly = false;
 	};
 
 	// Sync with FSlateIMButtonParams
@@ -452,11 +455,16 @@ struct FSlateIMEditableTextParams
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "SlateIM")
 	FString HintText;
 
+	/** Show the text without allowing an edit. The user can still select the text and copy it. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "SlateIM")
+	bool bIsReadOnly = false;
+
 	operator SlateIM::FEditableTextParams() const
 	{
 		return {
 			HintText,
-			nullptr
+			nullptr,
+			bIsReadOnly
 		};
 	}
 };

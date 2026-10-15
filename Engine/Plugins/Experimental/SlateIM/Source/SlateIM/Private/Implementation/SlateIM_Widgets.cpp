@@ -86,6 +86,7 @@ namespace SlateIM
 		bool bWasActivated = false;
 
 		Scope.HashData(Params.Style);
+		Scope.HashData(Params.bIsReadOnly);
 		Scope.HashStringView(InOutText);
 		Scope.HashStringView(Params.HintText);
 
@@ -98,6 +99,7 @@ namespace SlateIM
 				.MinDesiredWidth(MinWidth)
 				.Text(FText::FromStringView(InOutText))
 				.HintText(FText::FromStringView(Params.HintText))
+				.IsReadOnly(Params.bIsReadOnly)
 				.OnTextChanged_Lambda([ActivationData](const FText& NewText)
 				{
 					FSlateIMManager::Get().ActivateWidget(ActivationData.Pin());
@@ -124,6 +126,7 @@ namespace SlateIM
 			{
 				EditableText->SetStyle(Params.Style);
 				EditableText->SetHintText(FText::FromStringView(Params.HintText));
+				EditableText->SetIsReadOnly(Params.bIsReadOnly);
 			}
 			
 			if (bWasActivated)
