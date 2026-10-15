@@ -47,6 +47,10 @@ namespace UE::ChaosMover
 		FAutoConsoleVariableRef CVarChaosMoverLayeredMoveIDHistorySize(TEXT("ChaosMover.Networking.LayeredMoveIDHistorySize"),
 			LayeredMoveIDHistorySize, TEXT("Number of past frames for which we keep the last seen layered move IDs, to avoid duplicate processing when input is repeated\n"));
 
+		int32 LocalSimStateHistorySize = 0;
+		FAutoConsoleVariableRef CVarChaosMoverLocalSimStateHistorySize(TEXT("ChaosMover.LocalSimStateHistorySize"),
+			LocalSimStateHistorySize, TEXT("Frames of local simulation state kept for rollback per simulation. 0 uses the solver's rewind capacity."));
+
 		int32 FrameDifferenceLeniencyForEventTimeComparison = 1;
 		FAutoConsoleVariableRef CVarChaosMoverFrameDifferenceLeniencyForEventTimeComparison(TEXT("ChaosMover.Networking.FrameDifferenceLeniencyForEventTimeComparison"),
 			FrameDifferenceLeniencyForEventTimeComparison, TEXT("Within this number of frames events are considered to be at the same time and will not trigger multiple times.\n"));
