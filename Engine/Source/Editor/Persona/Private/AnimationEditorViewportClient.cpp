@@ -1135,6 +1135,12 @@ void FAnimationViewportClient::HandlePreviewScenePostTick()
 			}
 
 			const FVector Offset = LookAtLocation - LastLookAtLocation;
+			// Orbit distance is |ViewLocation - LookAt|, so move both or the camera drifts toward a moving target.
+			// SetViewLocation snaps the transition target, so leave a playing focus transition alone.
+			if (bUsingOrbitCamera && !Offset.IsNearlyZero() && !GetViewTransform().IsPlaying())
+			{
+				SetViewLocation(GetViewLocation() + Offset);
+			}
 			SetLookAtLocation(GetLookAtLocation() + Offset);
 			LastLookAtLocation = LookAtLocation;
 		}
