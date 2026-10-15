@@ -2,15 +2,14 @@
 
 #pragma once
 
-#include "Templates/Requires.h"
+#include "Concepts/CompatibleCharType.h"
+#include "Concepts/ConvertibleTo.h"
 #include "Traits/ElementType.h"
-#include "Traits/IsCharEncodingCompatibleWith.h"
 #include "Traits/IsContiguousContainer.h"
-#include "Traits/IsImplicitlyConstructible.h"
 #include "Traits/IsTString.h"
 #include <type_traits>
 
-// A type which wraps a TString parameter but fails (SFINAE) construction if passed a string argument of an incompatible character type.
+// A type which wraps a TString parameter but is only constructible from a string argument of a compatible character type.
 // This will allow FString (TString<WIDECHAR>) and FUtf8String (TString<UTF8CHAR>) overloads to sit next to each other and direct
 // pointer, array or other TString arguments to the right overload.
 //
@@ -20,8 +19,8 @@
 // The argument should be copied/moved into the real TString instance in order to use it, as this type has no string manipulation
 // ability.
 //
-// This argument is equivalent to a pass-by-value toboth the lvalue/rvalue overload case.  Once , and can be converted back to regular
-// const TString&/TString&& overloads once overloading is no longer required.
+// This parameter type is equivalent to pass-by-value, covering both the lvalue and rvalue overload cases, and can be converted back to
+// regular const TString&/TString&& overloads once overloading is no longer required.
 //
 // Example:
 //   void Func(TStringOverload<FWideString>); // called by Func(WideString), Func(MoveTemp(WideString)) or Func(TEXT("String"))
@@ -34,48 +33,30 @@ private:
 
 	using CharType = typename StringType::ElementType;
 
-	template <typename ArgType>
-	static constexpr bool IsValidArgType()
-	{
-		using DecayedArgType = std::decay_t<ArgType>;
-
-		if constexpr (!TIsImplicitlyConstructible_V<StringType, DecayedArgType>)
-		{
-			return false;
-		}
-		else if constexpr (TIsContiguousContainer<DecayedArgType>::Value)
-		{
-			return TIsCharEncodingCompatibleWith_V<TElementType_T<DecayedArgType>, CharType>;
-		}
-		else if constexpr (std::is_pointer_v<DecayedArgType>)
-		{
-			return TIsCharEncodingCompatibleWith_V<std::remove_const_t<std::remove_pointer_t<DecayedArgType>>, CharType>;
-		}
-		else
-		{
-			static_assert(sizeof(ArgType) == 0, "Unsupported argument type passed to TStringOverload");
-			return false;
-		}
-	}
-
 public:
-	// This Construct allows us to default construct a TStringOverload using {}.
+	// This allows us to default construct a TStringOverload using {}.
 	// It only exists for a narrow string, because {} needs to resolve one way or another, and we want it
 	// to be FUtf8String by default.
-	template <
-		typename T = CharType
-		UE_REQUIRES(sizeof(T) == 1)
-	>
-	TStringOverload()
+	TStringOverload() requires (sizeof(CharType) == 1) = default;
+
+	// The string constructors are non-templates, so they can't be reached via another user-defined conversion,
+	// e.g. a TStringOverload<FUtf8String> can't be constructed from a const WIDECHAR* via FUtf8String's constructor.
+	TStringOverload(const StringType& Str)
+		: String(Str)
+	{
+	}
+	TStringOverload(StringType&& Str)
+		: String((StringType&&)Str)
 	{
 	}
 
-	template <
-		typename ArgType
-		UE_REQUIRES(IsValidArgType<ArgType>())
-	>
-	TStringOverload(ArgType&& Arg)
-		: String((ArgType&&)Arg)
+	// Arrays also bind here, deducing only the character type rather than the array size.
+	// The convertibility check rejects compatible char types that StringType has no constructor for, e.g. wchar_t
+	// on platforms where WIDECHAR is char16_t.
+	template <UE::CCompatibleCharType<CharType> SrcCharType>
+		requires UE::CConvertibleTo<const SrcCharType*, StringType>
+	TStringOverload(const SrcCharType* Str)
+		: String(Str)
 	{
 	}
 
@@ -118,3 +99,8 @@ namespace UE::Core::Private
 // so they can be located and fixed later.
 #define UE_PRIVATE_TO_UTF8_STRING(Str) FUtf8String(UE::Core::Private::CheckCharType<WIDECHAR>(Str))
 #define UE_PRIVATE_TO_WIDE_STRING(Str) FWideString(UE::Core::Private::CheckCharType<UTF8CHAR>(Str))
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/Requires.h"
+#include "Traits/IsImplicitlyConstructible.h"
+#endif
