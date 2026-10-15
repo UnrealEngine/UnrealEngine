@@ -691,7 +691,7 @@ protected:
 			else
 			{
 				// Change selected status of item.
-				if (bHandleSpacebarSelection && TListTypeTraits<ItemType>::IsPtrValid(SelectorItem) && InKeyEvent.GetKey() == EKeys::SpaceBar)
+				if (bHandleSpacebarSelection && InKeyEvent.GetKey() == EKeys::SpaceBar && TListTypeTraits<ItemType>::IsPtrValid(GetSelectorItemIfInItemsSource()))
 				{
 					ItemType SelectorItemDereference(TListTypeTraits<ItemType>::NullableItemTypeConvertToItemType(SelectorItem));
 
@@ -1562,6 +1562,11 @@ public:
 
 				// Update the selection to reflect the removal of any items from the ItemsSource.
 				SelectedItems = NewSelectedItems;
+			}
+
+			if (!TListTypeTraits<ItemType>::IsPtrValid(GetSelectorItemIfInItemsSource()))
+			{
+				TListTypeTraits<ItemType>::ResetPtr(SelectorItem);
 			}
 
 			if (bSelectionChanged)
@@ -3081,6 +3086,22 @@ protected:
 	}
 
 	/**
+	 * Returns SelectorItem if it is still in the items source, null otherwise.
+	 * SelectorItem is not reported to the garbage collector and is only pruned by UpdateSelectionSet when the list
+	 * next regenerates, so after the items source changes it can refer to a destroyed UObject until then.
+	 * Use this instead of SelectorItem before passing it to user delegates or adding it to the selection.
+	 */
+	NullableItemType GetSelectorItemIfInItemsSource() const
+	{
+		if (TListTypeTraits<ItemType>::IsPtrValid(SelectorItem)
+			&& this->GetItems().Contains(TListTypeTraits<ItemType>::NullableItemTypeConvertToItemType(SelectorItem)))
+		{
+			return SelectorItem;
+		}
+		return TListTypeTraits<ItemType>::MakeNullPtr();
+	}
+
+	/**
 	 * Resolves ItemNavigatedTo from the pending navigation context when bEnableProximateEntryNavigation is set.
 	 * If ItemNavigatedTo is already valid (e.g. a higher-priority rule already set it), the nav context
 	 * is skipped. Falls back to the previously selected item, then to item 0, when no proximate
@@ -3117,10 +3138,9 @@ protected:
 		}
 
 		// Proximate did not resolve: fall back to the last selected item, then to item 0.
-		if (!TListTypeTraits<ItemType>::IsPtrValid(ItemNavigatedTo) && TListTypeTraits<ItemType>::IsPtrValid(SelectorItem) && InFocusEvent.GetCause() == EFocusCause::SetDirectly
-			&& this->GetItems().Contains(TListTypeTraits<ItemType>::NullableItemTypeConvertToItemType(SelectorItem)))
+		if (!TListTypeTraits<ItemType>::IsPtrValid(ItemNavigatedTo) && InFocusEvent.GetCause() == EFocusCause::SetDirectly)
 		{
-			ItemNavigatedTo = SelectorItem;
+			ItemNavigatedTo = GetSelectorItemIfInItemsSource();
 		}
 
 		if (!TListTypeTraits<ItemType>::IsPtrValid(ItemNavigatedTo) && this->GetItems().Num() > 0)

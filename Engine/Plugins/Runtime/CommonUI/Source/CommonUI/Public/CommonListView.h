@@ -54,9 +54,9 @@ public:
 					{
 						ItemNavigatedTo = this->GetItems()[0];
 					}
-					else if (this->bReturnFocusToSelection && TListTypeTraits<ItemType>::IsPtrValid(this->SelectorItem))
+					else if (this->bReturnFocusToSelection)
 					{
-						ItemNavigatedTo = this->SelectorItem;
+						ItemNavigatedTo = this->GetSelectorItemIfInItemsSource();
 					}
 				}
 
