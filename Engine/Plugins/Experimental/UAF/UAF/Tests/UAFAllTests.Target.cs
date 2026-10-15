@@ -27,7 +27,6 @@ public class UAFAllTestsTarget : TestTargetRules
 		EnablePlugins.AddRange(new string[]
 		{
 			"UAFAnimNode",
-			"UAFAnimGen",
 			"UAFAnimGraph",
 			"UAFChooser",
 			"UAFControlRig",
@@ -42,7 +41,6 @@ public class UAFAllTestsTarget : TestTargetRules
 		ExtraModuleNames.AddRange(new string[]
 		{
 			"UAFAnimNodeTests",
-			"UAFAnimGenTests",
 			"UAFAnimGraphTests",
 			"UAFChooserTests",
 			"UAFControlRigTests",

@@ -9,13 +9,7 @@
 
 class UAnimSequenceBase;
 
-// Base class for shared pointers that can be used in the Source field of FUAFNotifyDispatchEntry
-namespace UE::UAF
-{
-	struct INotifyDispatchSource {};
-}
-
-// A notify produced by anim node update, along with info needed for filtering / payload generation.
+// A notify proucded by anim node update, along with info needed for filtering / payload generation.
 USTRUCT()
 struct FUAFNotifyDispatchEntry
 {
@@ -36,10 +30,4 @@ struct FUAFNotifyDispatchEntry
 	// The animation sequence the notify came from. Used for Debounce filtering.
 	UPROPERTY()
 	TObjectPtr<const UAnimSequenceBase> SourceAnim = nullptr;
-
-	// Optional Shared Ptr that can be set to allow for the the keep-alive and stable 
-	// addressing of the raw FAnimNotifyEvent pointer that is stored in "Ref". This can
-	// be useful if the FAnimNotifyEvent pointer is not tied to some specific UObject but instead
-	// is a member of a USTRUCT or normal C++ struct or class.
-	TSharedPtr<UE::UAF::INotifyDispatchSource> Source = nullptr;
 };

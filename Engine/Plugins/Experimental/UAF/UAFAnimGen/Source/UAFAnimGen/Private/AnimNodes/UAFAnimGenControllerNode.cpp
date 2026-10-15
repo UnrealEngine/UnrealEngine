@@ -81,13 +81,6 @@ namespace UE::UAF
 		Desc.Controller->AutoEncoder->SetDefaultPoseData(OutputPoseData.View(), Desc.Controller->AutoEncoder->AutoEncodedRequiredBoneIndices);
 
 		LoadPoseOp.SetPoseData(CurrPoseData, Desc.Controller->AutoEncoder->GetBoneNames(), Desc.Controller->AutoEncoder->AutoEncodedRequiredBoneIndices);
-		LoadPoseOp.SetPrevPoseData(PrevPoseData);
-
-		// Setup Additional Outputs
-
-		LoadPoseOp.SetCurveOutputs(Desc.CurveOutputs);
-		LoadPoseOp.SetAttributeOutputs(Desc.AttributeOutputs);
-		LoadPoseOp.SetAnimNotifyOutputs(Desc.AnimNotifyOutputs, Desc.AnimNotifyStateOutputs);
 
 		// Allocate Pose Vector
 
@@ -114,10 +107,6 @@ namespace UE::UAF
 	void FUAFAnimGenControllerNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
 		SCOPED_NAMED_EVENT(AnimNode_AnimGenController_Update, FColor::Orange);
-
-		// Capture the weight and blending out state used to filter the notifies we output
-
-		LoadPoseOp.SetCapturedNotifyState(Context.GetTotalWeight(), Context.IsBlendingOut());
 
 		if (!Desc.Controller || !Desc.Controller->IsValid() || !bControllerValid) { return; }
 
@@ -146,11 +135,6 @@ namespace UE::UAF
 				ControlObject.ObservationObject->Object.Reset();
 			}
 
-			// Clear what the controller last produced. The post op still runs on frames where we return early,
-			// and would otherwise keep reading the same pose, re-detecting the events it had reached.
-			Desc.Controller->AutoEncoder->SetDefaultPoseData(PrevPoseData->View(), Desc.Controller->AutoEncoder->AutoEncodedRequiredBoneIndices);
-			Desc.Controller->AutoEncoder->SetDefaultPoseData(CurrPoseData->View(), Desc.Controller->AutoEncoder->AutoEncodedRequiredBoneIndices);
-
 			bPoseStateRequiresReset = true;
 			bControlsValid = false;
 			return;
@@ -174,11 +158,6 @@ namespace UE::UAF
 			}
 			else
 			{
-				// As above, clear what the controller last produced so that the post op does not keep
-				// reading it while we are not running
-				Desc.Controller->AutoEncoder->SetDefaultPoseData(PrevPoseData->View(), Desc.Controller->AutoEncoder->AutoEncodedRequiredBoneIndices);
-				Desc.Controller->AutoEncoder->SetDefaultPoseData(CurrPoseData->View(), Desc.Controller->AutoEncoder->AutoEncodedRequiredBoneIndices);
-
 				bPoseStateRequiresReset = true;
 				bControlsValid = false;
 				return;
@@ -417,14 +396,6 @@ namespace UE::UAF
 		// Reset of pose state done
 
 		bPoseStateRequiresReset = false;
-	}
-
-	void FUAFAnimGenControllerNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
-	{
-		FUAFAnimGenControllerNode* That = static_cast<FUAFAnimGenControllerNode*>(This);
-
-		// Keeps the Anim Notifies and other properties the AnimOp was passed referenced
-		Collector.AddPropertyReferencesWithStructARO(FUAFLoadAnimDatabasePoseAnimOp::StaticStruct(), &That->LoadPoseOp);
 	}
 
 #if UAF_TRACE_ENABLED
