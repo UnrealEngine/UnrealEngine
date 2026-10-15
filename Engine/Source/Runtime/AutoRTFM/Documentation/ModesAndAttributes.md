@@ -357,7 +357,16 @@ The mode used is determined by the following rules, starting with the highest pr
    declaration, cannot analyze the body, and so defaults to enable; the TU that
    provides the body must agree, otherwise a method inferred to a non-enable
    mode (e.g. [AutoRTFM-disabled](#autortfm-disabled)) would emit no closed
-   clone for the consumer's closed lookup to resolve.
+   clone for the consumer's closed lookup to resolve. \
+   Note: an explicit specialization (`template<> ...`) is not a template
+   context. This covers an explicitly specialized function template, an
+   explicitly specialized member of a class template, and the members of an
+   explicitly specialized class template, along with anything defined inside
+   them. Such code is written for one concrete set of template arguments and has
+   nothing to adapt to, so when unannotated it falls through to rule 8 like
+   non-template code.
+   This also keeps its mode identical in every TU, since an explicit
+   specialization is often declared in a header and defined in a single `.cpp`.
 8. Anything none of the rules above decides uses the default mode published by the
    module the declaration was written in, which is set by `AutoRTFM.DefaultMode` in
    that module's `.Build.cs` and is [AutoRTFM-enabled](#autortfm-enabled) unless

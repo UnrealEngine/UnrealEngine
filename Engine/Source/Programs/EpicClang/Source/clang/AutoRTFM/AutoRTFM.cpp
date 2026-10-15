@@ -106,14 +106,46 @@ bool IsInStdNamespace(const Decl* D) {
 // function, hidden friend defined inline in a class template, etc.). Such
 // functions may depend on template arguments for their behavior and should
 // default to infer mode.
+//
+// An explicit specialization ends the search without a template context, so
+// the walk stops at the nearest enclosing one. This covers an explicitly
+// specialized function, an explicitly specialized member of a class template,
+// and an explicitly specialized class. Code written for one concrete set of
+// template arguments has nothing to adapt to, so it takes its mode the way
+// ordinary code does. It also need not have a body in every TU that uses it,
+// since an explicit specialization is commonly declared in a header and defined
+// in a single .cpp. An inferred mode would then differ between the TU that has
+// the body and the TUs that do not, which is the same hazard
+// IsExternTemplateOrDLLInterface guards against. The one explicit
+// specialization that does not end the search is a class-scope one that was
+// instantiated as part of its enclosing class template.
 bool IsInTemplateContext(const FunctionDecl* FD) {
   bool Found = false;
   ForEachEnclosingDecl(FD, [&](const Decl* Cur) {
-    if (isa<ClassTemplateSpecializationDecl>(Cur)) {
-      Found = true;
+    if (const auto* Spec = dyn_cast<ClassTemplateSpecializationDecl>(Cur)) {
+      Found = Spec->getSpecializationKind() != TSK_ExplicitSpecialization;
       return false;
     }
     if (const auto* EnclosingFD = dyn_cast<FunctionDecl>(Cur)) {
+      if (EnclosingFD->getTemplateSpecializationKind() ==
+          TSK_ExplicitSpecialization) {
+        // A class-scope explicit specialization inside a class template is
+        // instantiated along with the class, so its body can still depend on
+        // the class's template arguments. Keep walking to reach that class.
+        // Only the instantiated declaration records this, and mode resolution
+        // may be asking about the canonical declaration instead, which for an
+        // explicit specialization is the one template argument deduction
+        // synthesized. So every redeclaration is checked.
+        for (const FunctionDecl* Redecl : EnclosingFD->redecls()) {
+          const MemberSpecializationInfo* MSI =
+              Redecl->getMemberSpecializationInfo();
+          if (MSI &&
+              isTemplateInstantiation(MSI->getTemplateSpecializationKind())) {
+            return true;
+          }
+        }
+        return false;
+      }
       if (EnclosingFD->isFunctionTemplateSpecialization()) {
         Found = true;
         return false;
@@ -297,7 +329,9 @@ bool IsNonCallMethodOfLambdaClosure(const Decl* D) {
 //
 //   3. Template/std heuristic: template instantiations and std:: functions
 //      with available bodies default to infer so their mode adapts to the
-//      types they're instantiated with. Exception: functions shared across
+//      types they're instantiated with. An explicit specialization is not a
+//      template context, so it falls through to the module default (see
+//      IsInTemplateContext). Exception: functions shared across
 //      TUs via `extern template` or a dll interface default to enable, so the
 //      providing TU agrees with consuming TUs that cannot see the body (see
 //      IsExternTemplateOrDLLInterface). If the body has not yet been

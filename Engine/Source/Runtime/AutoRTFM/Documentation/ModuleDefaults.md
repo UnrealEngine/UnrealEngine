@@ -92,6 +92,15 @@ arguments rather than of where it was written, so a template in a `Disabled`
 module still infers, and still lands on disabled wherever it reaches one of that
 module's own defaulted functions.
 
+An explicit specialization (`template<> ...`) is the exception, because it is
+written for one concrete set of arguments and has nothing to adapt to. Rule 3
+does not apply to it, so an unannotated one takes the default of its module like
+any other code. The same goes for the members of an explicitly specialized class
+and for an explicitly specialized member of a class template. This also keeps
+the mode identical in every translation unit, since an explicit specialization
+is often declared in a header and defined in a single `.cpp`, and only that
+translation unit could infer anything from its body.
+
 The default covers everything the module owns, including its generated code. A
 declaration produced by UnrealHeaderTool or by the Verse native interface
 generator gets the same default as the hand-written code it belongs with.

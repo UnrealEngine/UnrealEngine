@@ -240,7 +240,9 @@ default. Which default is a property of the module the code was written in, whic
 the build system publishes to every module that can include its headers.
 `ModuleDefaults.h` owns the mechanism. `GetDeclaredMode` checks it last, below
 the template heuristic, because a template's mode is a property of its
-arguments rather than of where it was written.
+arguments rather than of where it was written. An explicit specialization is
+not a template context for that heuristic (see `IsInTemplateContext`), so it
+reaches the module default like non-template code.
 
 `-autortfm-module-defaults <path>` accepts one or more `.adm` files and stores
 them in `LangOpts.AutoRTFMModuleDefaultsFiles`, alongside the `.aem` mapping
