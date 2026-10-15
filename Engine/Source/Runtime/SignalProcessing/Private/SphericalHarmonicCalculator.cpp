@@ -786,22 +786,8 @@ void FSphericalHarmonicCalculator::ComputeAmbiXChannelGains(
 		const double CosMAzimuth = FMath::Cos(M * static_cast<double>(Azimuth));
 		const double SinMAzimuth = FMath::Sin(M * static_cast<double>(Azimuth));
 
-		double PPrev = 0.0;
-		double P = Pmm;
-		for (int32 L = M; L <= Order; ++L)
+		auto WriteDegree = [M, CosMAzimuth, SinMAzimuth, OutGains](const int32 L, const double P)
 		{
-			if (L == M + 1)
-			{
-				PPrev = P;
-				P = (2 * M + 1) * SinElevation * Pmm;
-			}
-			else if (L > M + 1)
-			{
-				const double PNext = ((2 * L - 1) * SinElevation * P - (L + M - 1) * PPrev) / (L - M);
-				PPrev = P;
-				P = PNext;
-			}
-
 			// SN3D: sqrt((2 - delta(m)) * (l-m)! / (l+m)!)
 			double FactorialRatio = 1.0;
 			for (int32 K = L - M + 1; K <= L + M; ++K)
@@ -815,6 +801,23 @@ void FSphericalHarmonicCalculator::ComputeAmbiXChannelGains(
 			if (M > 0)
 			{
 				OutGains[CenterAcn - M] = static_cast<float>(Norm * P * SinMAzimuth);
+			}
+		};
+
+		WriteDegree(M, Pmm);
+		if (M < Order)
+		{
+			double PPrev = Pmm;
+			double P = (2 * M + 1) * SinElevation * Pmm;
+			WriteDegree(M + 1, P);
+
+			// Starting at m + 2 keeps l - m >= 2.
+			for (int32 L = M + 2; L <= Order; ++L)
+			{
+				const double PNext = ((2 * L - 1) * SinElevation * P - (L + M - 1) * PPrev) / (L - M);
+				PPrev = P;
+				P = PNext;
+				WriteDegree(L, P);
 			}
 		}
 	}
