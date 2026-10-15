@@ -924,17 +924,17 @@ namespace UE::Mutable::Private
 		FMemory::Memcpy(
 				UniqueVertexMapBuffer.GetBufferData(0), 
 				UniqueVertexMap.GetData(), 
-				UniqueVertexMapBuffer.GetDataSize());
+				UniqueVertexMapBuffer.GetBufferDataSize(0));
 
 		FMemory::Memcpy(
 				MeshLaplacianOffsetsBuffer.GetBufferData(0), 
 				VertexRingsOffsets.GetData(), 
-				MeshLaplacianOffsetsBuffer.GetDataSize());
+				MeshLaplacianOffsetsBuffer.GetBufferDataSize(0));
 
 		FMemory::Memcpy(
 				MeshLaplacianDataBuffer.GetBufferData(0), 
 				VertexRingsData.GetData(), 
-				MeshLaplacianDataBuffer.GetDataSize());
+				MeshLaplacianDataBuffer.GetBufferDataSize(0));
 
 		InOutMesh.AdditionalBuffers.Emplace(EMeshBufferType::UniqueVertexMap, MoveTemp(UniqueVertexMapBuffer));
 		InOutMesh.AdditionalBuffers.Emplace(EMeshBufferType::MeshLaplacianOffsets, MoveTemp(MeshLaplacianOffsetsBuffer));
