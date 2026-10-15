@@ -131,7 +131,7 @@ private:
 	 */
 	static FString DescribeFailure(int32 StatusCode, const FString& Body, bool bWasAuthenticated);
 
-	/** Base url for the configured environment, without a trailing slash. Empty when unset. */
+	/** Base url for the configured environment, without a trailing slash; the live origin in Prod. Empty when unset. */
 	static FString GetApiHost();
 
 	/** Windows, Mac or Linux, as download-info names the platform. */

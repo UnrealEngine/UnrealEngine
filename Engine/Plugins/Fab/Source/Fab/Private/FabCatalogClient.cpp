@@ -161,9 +161,18 @@ namespace
 
 FString FFabCatalogClient::GetApiHost()
 {
+	const UFabSettings* const Settings = GetDefault<UFabSettings>();
+
+	// In Prod the agents routes go to the live origin rather than www.fab.com. It takes the Prod
+	// sign-in, so the environment - and with it the Fab tab and EOS - stays as it is.
+	if (Settings->Environment == EFabEnvironment::Prod)
+	{
+		return TEXT("https://fab.daec.live.use1a.on.epicgames.com");
+	}
+
 	// The API host, not the browser origin - and for CustomUrl the two genuinely differ, because
 	// the browser value carries the plugin's page route and the REST paths are rooted at the origin.
-	return GetDefault<UFabSettings>()->GetApiUrlFromEnvironment();
+	return Settings->GetApiUrlFromEnvironment();
 }
 
 FString FFabCatalogClient::GetPlatformName()
