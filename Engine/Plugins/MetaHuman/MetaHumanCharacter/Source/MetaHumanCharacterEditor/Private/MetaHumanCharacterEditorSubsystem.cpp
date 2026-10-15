@@ -1126,6 +1126,12 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(UMetaHumanCharacter*
 		return false;
 	}
 
+	if (bIsAddingObjectToEdit)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "TryAddObjectToEdit called re-entrantly for '{Character}' while another add is in progress", InCharacter->GetName());
+		return false;
+	}
+
 	TGuardValue<bool> TryAddObjectGuard{ bIsAddingObjectToEdit, true };
 
 	// Start loading the texture synthesis data in an async task
