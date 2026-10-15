@@ -249,6 +249,7 @@ FMetaHumanCharacterEditorToolkit::~FMetaHumanCharacterEditorToolkit()
 	// We need to force the editor mode deletion now because otherwise the preview world
 	// will end up getting destroyed before the mode's Exit() function gets to run, and we'll get some
 	// warnings when we destroy any mode actors.
+	// OnClose normally destroys this mode already, before the host releases this toolkit.
 	EditorModeManager->DestroyMode(UMetaHumanCharacterEditorMode::EM_MetaHumanCharacterEditorModeId);
 }
 
@@ -327,6 +328,11 @@ void FMetaHumanCharacterEditorToolkit::OnClose()
 			UMetaHumanCharacterEditorSubsystem::Get()->RemoveObjectToEdit(MetaHumanCharacter);
 		}
 	}
+
+	// Destroy the mode here, while the standalone host still hosts this toolkit and the preview scene is alive.
+	// The host releases its hosted asset toolkit before this toolkit is destroyed, and the mode toolkit's teardown
+	// can query the host for the mode manager, which the host can no longer provide once it has released this toolkit.
+	EditorModeManager->DestroyMode(UMetaHumanCharacterEditorMode::EM_MetaHumanCharacterEditorModeId);
 }
 
 void FMetaHumanCharacterEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
