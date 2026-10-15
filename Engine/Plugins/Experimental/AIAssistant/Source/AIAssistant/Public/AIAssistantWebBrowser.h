@@ -33,6 +33,7 @@
 
 namespace UE::AIAssistant
 {
+	class FConversationNotifications;
 	class FCurrentConfig;
 #if WITH_DEV_AUTOMATION_TESTS
 	class FWebApi;
@@ -120,6 +121,11 @@ public:
 		// This *must* be set to construct this widget.
 		SLATE_ARGUMENT(TSharedPtr<UE::AIAssistant::FCurrentConfig>, CurrentConfig);
 		SLATE_ARGUMENT(UE::AIAssistant::FWebHostServices, HostServices);
+		// Optional. Receives the notification counts the frontend reports, and is reset when the
+		// page or web application is replaced. While set, the widget tells the frontend whether
+		// the editor is the active application.
+		SLATE_ARGUMENT(
+			TSharedPtr<UE::AIAssistant::FConversationNotifications>, ConversationNotifications);
 	SLATE_END_ARGS()
 
 	AIASSISTANT_API void Construct(const FArguments& InArgs);
@@ -219,6 +225,22 @@ private:
 	// This is used on construction and when reloading the page after the system has gone offline.
 	void InitializeWebApplication();
 	void HandleConversationUpdated(UE::AIAssistant::FWebApplication& WebApplication, const UE::AIAssistant::FConversationUpdateEvent& Event);
+	void HandleNotificationCounts(UE::AIAssistant::FWebApplication& WebApplication, int32 UnreadConversationCount, int32 AttentionConversationCount);
+
+	// Tell the web application whether the editor is the active application, from any thread.
+	void TellHostActive(bool bActive);
+
+	// As TellHostActive, with whether the editor is active read from Slate on the game thread.
+	void TellCurrentHostActive();
+
+	void HandleApplicationActivationChanged(bool bIsActive);
+
+	// Whether the given instance is the one currently bound, as opposed to a replaced one.
+	bool IsCurrentWebApplication(const UE::AIAssistant::FWebApplication& WebApplication) const;
+
+	// Forget what the frontend reported, on the game thread, which the web view's callbacks
+	// may not be on.
+	void ResetNotificationsFrontendState();
 
 	// Initialize the web application if it's not already initialized.
 	void EnsureWebApplication();
@@ -255,11 +277,16 @@ private:
 	TSharedPtr<UE::AIAssistant::FCurrentConfig> CurrentConfig;
 	UE::AIAssistant::FWebHostServices HostServices;
 
+	// May be null: the widget is constructed without one in tests, and every use is guarded.
+	TSharedPtr<UE::AIAssistant::FConversationNotifications> ConversationNotifications;
+
 	// Guards MaybeWebApplication and desired conversation selection state.
 	mutable UE::FRecursiveMutex WebApplicationMutex;
 	// Web application used by the widget.
 	TSharedPtr<UE::AIAssistant::FWebApplication> MaybeWebApplication;
 	FDelegateHandle ConversationUpdatedDelegateHandle;
+	FDelegateHandle NotificationCountsDelegateHandle;
+	FDelegateHandle ApplicationActivationChangedHandle;
 	TOptional<UE::AIAssistant::FConversationId> DesiredConversationId;
 	uint64 DesiredConversationGeneration = 0;
 	int32 DesiredConversationSelectionFailureCount = 0;

@@ -3534,6 +3534,29 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			FireConversationUpdateEventRaw(ConversationId, UpdateTypeString);
 		}
 
+		// Fail the pending registration of a frontend callback, as a frontend without it does.
+		// @return whether the registration had been requested.
+		bool FailRegistration(const TCHAR* FunctionName)
+		{
+			if (!TestTrue(TEXT("HasWebApi"), WebApi.IsValid()))
+			{
+				return false;
+			}
+			TArray<FFakeWebApi::FExecutedAsyncFunction> Registrations =
+				WebApi->FindExecutedAsyncFunctions(nullptr, FunctionName);
+			if (!TestEqual(
+				FString::Printf(TEXT("%s_Requested"), FunctionName), Registrations.Num(), 1))
+			{
+				return false;
+			}
+			AddExpectedMessage(
+				FString::Printf(TEXT("%s unavailable"), FunctionName),
+				EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+			WebApi->CompleteAsyncFunction(
+				Registrations[0], FString(TEXT("TypeError: the function is not defined")), true);
+			return true;
+		}
+
 	private:
 		void FireConversationUpdateEventRaw(
 			const FString& ConversationId,
@@ -3756,6 +3779,107 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					TEXT("CapturedType"),
 					CapturedEvent.UpdateType == EAIAssistantConversationUpdateType::MessagesUpdated);
 				WebApplication->OnConversationUpdated.Remove(Handle);
+			});
+		});
+
+		Describe(TEXT("when the frontend lacks the notification counts callback"), [this]
+		{
+			It(TEXT("should keep the application usable"), [this]
+			{
+				if (!TestTrue(TEXT("HasWebApplication"), WebApplication.IsValid()))
+				{
+					return;
+				}
+				if (FailRegistration(TEXT("registerOnNotificationCounts")))
+				{
+					TestTrue(
+						TEXT("LoadStateNotError"),
+						WebApplication->GetLoadState() != FWebApplication::ELoadState::Error);
+				}
+			});
+		});
+
+		Describe(TEXT("when the frontend reports notification counts"), [this]
+		{
+			It(TEXT("should broadcast OnNotificationCounts with the counts"), [this]
+			{
+				if (!TestTrue(TEXT("HasWebApplication"), WebApplication.IsValid()) ||
+					!TestTrue(TEXT("HasWebApi"), WebApi.IsValid()))
+				{
+					return;
+				}
+				// Handlers register in order: conversation update, notification counts.
+				if (!TestTrue(
+					TEXT("HasCountsHandler"), WebApi->RegisteredCallbackHandlerIds.Num() > 1))
+				{
+					return;
+				}
+				int32 FireCount = 0;
+				int32 CapturedUnread = -1;
+				int32 CapturedAttention = -1;
+				FDelegateHandle Handle = WebApplication->OnNotificationCounts.AddLambda(
+					[&FireCount, &CapturedUnread, &CapturedAttention](
+						FWebApplication&, int32 UnreadCount, int32 AttentionCount)
+					{
+						++FireCount;
+						CapturedUnread = UnreadCount;
+						CapturedAttention = AttentionCount;
+					});
+				WebApi->InvokeCallback(
+					WebApi->RegisteredCallbackHandlerIds[1],
+					TEXT(R"js({"unreadConversationCount":2,"attentionConversationCount":1})js"),
+					false);
+				TestEqual(TEXT("FireCount"), FireCount, 1);
+				TestEqual(TEXT("Unread"), CapturedUnread, 2);
+				TestEqual(TEXT("Attention"), CapturedAttention, 1);
+				WebApplication->OnNotificationCounts.Remove(Handle);
+			});
+		});
+
+		Describe(TEXT("when told whether the host is active"), [this]
+		{
+			It(TEXT("should pass it on to the frontend"), [this]
+			{
+				if (!TestTrue(TEXT("HasWebApplication"), WebApplication.IsValid()) ||
+					!TestTrue(TEXT("HasWebApi"), WebApi.IsValid()))
+				{
+					return;
+				}
+				WebApi->ExecutedAsyncFunctions.Empty();
+				WebApplication->SetHostActive(true);
+				TArray<FFakeWebApi::FExecutedAsyncFunction> Calls =
+					WebApi->FindExecutedAsyncFunctions(nullptr, TEXT("setHostActive"));
+				if (TestEqual(TEXT("SetHostActiveCalls"), Calls.Num(), 1))
+				{
+					TestEqual(TEXT("Arguments"), Calls[0].Arguments, FString(TEXT("true")));
+				}
+			});
+
+			It(TEXT("should send an activity state given before the page loaded once it has"), [this]
+			{
+				// Declared before the application, which must not hold the last reference to it.
+				TSharedPtr<UE::ToolsetRegistry::FToolsetRegistry> LocalRegistry =
+					UE::ToolsetRegistry::FToolsetRegistryTestFactory::CreateForTesting();
+				TOptional<FSpyWebApplicationWithTracker> Fresh;
+				Fresh.Emplace(*this);
+				Fresh->WebApplication->SetRegistry(LocalRegistry);
+				Fresh->WebApplication->SetHostActive(true);
+				if (!Fresh->EnsureInitialized())
+				{
+					return;
+				}
+				TSharedPtr<FFakeWebApi> FreshWebApi = Fresh->GetWebApi();
+				if (!TestTrue(TEXT("HasWebApi"), FreshWebApi.IsValid()))
+				{
+					return;
+				}
+
+				TArray<FFakeWebApi::FExecutedAsyncFunction> Calls =
+					FreshWebApi->FindExecutedAsyncFunctions(nullptr, TEXT("setHostActive"));
+				if (TestEqual(TEXT("SetHostActiveCalls"), Calls.Num(), 1))
+				{
+					TestEqual(TEXT("Arguments"), Calls[0].Arguments, FString(TEXT("true")));
+				}
 			});
 		});
 	}

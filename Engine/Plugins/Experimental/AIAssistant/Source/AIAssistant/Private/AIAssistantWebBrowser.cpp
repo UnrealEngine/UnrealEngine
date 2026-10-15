@@ -2,6 +2,7 @@
 
 #include "AIAssistantWebBrowser.h"
 
+#include "AIAssistantConversationNotifications.h"
 #include "AIAssistantCurrentConfig.h"
 #include "AIAssistantWebApplication.h"
 #include "AIAssistantWebConnectionWidget.h"
@@ -80,7 +81,17 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 	verify(InArgs._CurrentConfig.IsValid());  // Configuration must be set.
 	CurrentConfig = InArgs._CurrentConfig;
 	HostServices = InArgs._HostServices;
+	ConversationNotifications = InArgs._ConversationNotifications;
 	JavaScriptBridge = MakeShared<FJavaScriptBridge>(*this);
+
+	if (ConversationNotifications.IsValid() && FSlateApplication::IsInitialized())
+	{
+		// The frontend counts a finished response as unseen while the editor is not the active
+		// application, so it is told when that changes.
+		ApplicationActivationChangedHandle =
+			FSlateApplication::Get().OnApplicationActivationStateChanged().AddSP(
+				this, &SAIAssistantWebBrowser::HandleApplicationActivationChanged);
+	}
 
 	auto Config = CurrentConfig->Load();
 	
@@ -160,6 +171,14 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 			UE_LOGF(LogAIAssistant, Display, "Navigating to %ls", *Url);
 			// 'Navigation' means an attempt to redirect the current browser window.
 			bool bBlockNavigation = false;
+			if (Request.bIsMainFrame)
+			{
+				// The page being replaced takes its notion of what it displays, and of what is
+				// waiting on the user, with it. The web application instance is reused across a
+				// navigation, so this is the only point that observes it. A sub-frame navigation
+				// leaves the page in place.
+				ResetNotificationsFrontendState();
+			}
 			EnsureWebApplication();
 			WithWebApplication(
 				[this, &Url, &Request](
@@ -281,12 +300,18 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 
 /*virtual*/ SAIAssistantWebBrowser::~SAIAssistantWebBrowser()
 {
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(
+			ApplicationActivationChangedHandle);
+	}
 	{
 		UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
 		ResetDesiredConversationSelectionAttempt();
 		if (MaybeWebApplication.IsValid())
 		{
 			MaybeWebApplication->OnConversationUpdated.Remove(ConversationUpdatedDelegateHandle);
+			MaybeWebApplication->OnNotificationCounts.Remove(NotificationCountsDelegateHandle);
 		}
 		MaybeWebApplication.Reset();
 	}
@@ -388,12 +413,19 @@ void SAIAssistantWebBrowser::SetWebApplication(const TSharedPtr<FWebApplication>
 		if (MaybeWebApplication.IsValid())
 		{
 			MaybeWebApplication->OnConversationUpdated.Remove(ConversationUpdatedDelegateHandle);
+			MaybeWebApplication->OnNotificationCounts.Remove(NotificationCountsDelegateHandle);
 		}
 		ConversationUpdatedDelegateHandle.Reset();
+		NotificationCountsDelegateHandle.Reset();
 		MaybeWebApplication = WebApplication;
 		if (MaybeWebApplication.IsValid())
 		{
 			ConversationUpdatedDelegateHandle = MaybeWebApplication->OnConversationUpdated.AddSP(this, &SAIAssistantWebBrowser::HandleConversationUpdated);
+			NotificationCountsDelegateHandle = MaybeWebApplication->OnNotificationCounts.AddSP(this, &SAIAssistantWebBrowser::HandleNotificationCounts);
+			TellCurrentHostActive();
+			// A newly bound web application has reported nothing yet. Navigations reuse the
+			// instance and are handled in OnBeforeNavigation instead.
+			ResetNotificationsFrontendState();
 		}
 	}
 	// After the lock is released, because a listener can select a conversation.
@@ -403,17 +435,50 @@ void SAIAssistantWebBrowser::SetWebApplication(const TSharedPtr<FWebApplication>
 	}
 }
 
+bool SAIAssistantWebBrowser::IsCurrentWebApplication(const FWebApplication& WebApplication) const
+{
+	UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
+	return MaybeWebApplication.Get() == &WebApplication;
+}
+
+void SAIAssistantWebBrowser::ResetNotificationsFrontendState()
+{
+	if (!ConversationNotifications.IsValid())
+	{
+		return;
+	}
+	if (IsInGameThread())
+	{
+		ConversationNotifications->Reset();
+		return;
+	}
+	AsyncTask(
+		ENamedThreads::GameThread,
+		[WeakNotifications = TWeakPtr<FConversationNotifications>(ConversationNotifications)]()
+		{
+			if (const TSharedPtr<FConversationNotifications> Notifications = WeakNotifications.Pin())
+			{
+				Notifications->Reset();
+			}
+		});
+}
+
 void SAIAssistantWebBrowser::HandleConversationUpdated(FWebApplication& WebApplication, const FConversationUpdateEvent& Event)
 {
+	// A replaced instance can still report while something holds it; only the current one is forwarded.
+	if (IsCurrentWebApplication(WebApplication))
 	{
-		UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
-		// A replaced instance can still report while something holds it; only the current one is forwarded.
-		if (MaybeWebApplication.Get() != &WebApplication)
-		{
-			return;
-		}
+		OnConversationUpdated.Broadcast(Event);
 	}
-	OnConversationUpdated.Broadcast(Event);
+}
+
+void SAIAssistantWebBrowser::HandleNotificationCounts(
+	FWebApplication& WebApplication, int32 UnreadConversationCount, int32 AttentionConversationCount)
+{
+	if (ConversationNotifications.IsValid() && IsCurrentWebApplication(WebApplication))
+	{
+		ConversationNotifications->SetCounts(UnreadConversationCount, AttentionConversationCount);
+	}
 }
 
 TSharedPtr<FWebApplication> SAIAssistantWebBrowser::CreateWebApplication()
@@ -781,6 +846,60 @@ void SAIAssistantWebBrowser::AddUserMessageToConversation(
 			WebApplication->AddUserMessageToConversation(
 				CreateUserMessage(VisiblePrompt, HiddenContext));
 		});
+}
+
+void SAIAssistantWebBrowser::TellHostActive(bool bActive)
+{
+	if (!ConversationNotifications.IsValid())
+	{
+		return;
+	}
+	if (!IsInGameThread())
+	{
+		// A web application can first be set off the game thread.
+		AsyncTask(
+			ENamedThreads::GameThread,
+			[WeakThis = TWeakPtr<SAIAssistantWebBrowser>(
+				StaticCastSharedRef<SAIAssistantWebBrowser>(AsShared())), bActive]()
+			{
+				if (const TSharedPtr<SAIAssistantWebBrowser> This = WeakThis.Pin())
+				{
+					This->TellHostActive(bActive);
+				}
+			});
+		return;
+	}
+	WithWebApplication(
+		[bActive](TSharedRef<FWebApplication> WebApplication) -> void
+		{
+			WebApplication->SetHostActive(bActive);
+		},
+		/*bCheckUsingWebApplicationIsCalled*/ false);
+}
+
+void SAIAssistantWebBrowser::TellCurrentHostActive()
+{
+	if (!IsInGameThread())
+	{
+		// Slate is read only on the game thread. A web application can first be set off it.
+		AsyncTask(
+			ENamedThreads::GameThread,
+			[WeakThis = TWeakPtr<SAIAssistantWebBrowser>(
+				StaticCastSharedRef<SAIAssistantWebBrowser>(AsShared()))]()
+			{
+				if (const TSharedPtr<SAIAssistantWebBrowser> This = WeakThis.Pin())
+				{
+					This->TellCurrentHostActive();
+				}
+			});
+		return;
+	}
+	TellHostActive(FSlateApplication::IsInitialized() && FSlateApplication::Get().IsActive());
+}
+
+void SAIAssistantWebBrowser::HandleApplicationActivationChanged(bool bIsActive)
+{
+	TellHostActive(bIsActive);
 }
 
 SAIAssistantWebBrowser::EConnectionState SAIAssistantWebBrowser::GetConnectionState() const

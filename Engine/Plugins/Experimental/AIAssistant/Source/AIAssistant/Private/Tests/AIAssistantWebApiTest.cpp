@@ -587,6 +587,110 @@ void FAIAssistantWebApiTest::Define()
 		});
 	});
 
+	Describe(TEXT("RegisterOnNotificationCounts"), [this]
+	{
+		It(TEXT("delivers the counts the frontend reports"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int32 ActualUnread = -1;
+			int32 ActualAttention = -1;
+			int CallCount = 0;
+			auto Result = WebApi->RegisterOnNotificationCounts(
+				[&ActualUnread, &ActualAttention, &CallCount](FOnNotificationCountsOptions Options)
+				{
+					ActualUnread = Options.UnreadConversationCount;
+					ActualAttention = Options.AttentionConversationCount;
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnNotificationCounts"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			WebApi->InvokeCallback(
+				HandlerId,
+				TEXT(R"js({ "unreadConversationCount": 3, "attentionConversationCount": 1 })js"),
+				false);
+			TestEqual(TEXT("RegisterOnNotificationCounts_Unread"), ActualUnread, 3);
+			TestEqual(TEXT("RegisterOnNotificationCounts_Attention"), ActualAttention, 1);
+			TestEqual(TEXT("RegisterOnNotificationCounts_CallCount"), CallCount, 1);
+		});
+
+		It(TEXT("stops delivering after UnregisterOnNotificationCounts"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int CallCount = 0;
+			auto Result = WebApi->RegisterOnNotificationCounts(
+				[&CallCount](FOnNotificationCountsOptions Options)
+				{
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnNotificationCounts"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			auto& Registration = Result.Get().GetValue();
+			auto& CallbackHandle = Registration.Get<1>();
+
+			WebApi->InvokeCallback(
+				HandlerId,
+				TEXT(R"js({ "unreadConversationCount": 1, "attentionConversationCount": 0 })js"),
+				false);
+
+			WebApi->UnregisterOnNotificationCounts(Registration);
+			if (!WebApi->TestExpectAsyncFunctionCall(
+				*this, nullptr, TEXT("unregisterOnNotificationCounts"),
+				*FString::Printf(TEXT("%s"), *CallbackHandle)).IsValid())
+			{
+				return;
+			}
+
+			WebApi->InvokeCallback(
+				HandlerId,
+				TEXT(R"js({ "unreadConversationCount": 2, "attentionConversationCount": 0 })js"),
+				false);
+			TestEqual(TEXT("UnregisterOnNotificationCounts_CallCount"), CallCount, 1);
+		});
+	});
+
+	Describe(TEXT("SetHostActive"), [this]
+	{
+		It(TEXT("tells the frontend the host is active"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			WebApi->SetHostActive(true);
+			TestTrue(
+				TEXT("Expected setHostActive call"),
+				WebApi->TestExpectAsyncFunctionCall(
+					*this, nullptr, TEXT("setHostActive"), TEXT("true")).IsValid());
+		});
+
+		It(TEXT("tells the frontend the host is not active"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			WebApi->SetHostActive(false);
+			TestTrue(
+				TEXT("Expected setHostActive call"),
+				WebApi->TestExpectAsyncFunctionCall(
+					*this, nullptr, TEXT("setHostActive"), TEXT("false")).IsValid());
+		});
+	});
+
 	Describe(TEXT("ConsumeDragAndDropPayload"), [this]
 	{
 		// The expected JSON is spelled out rather than derived from Payload.ToJson(), so

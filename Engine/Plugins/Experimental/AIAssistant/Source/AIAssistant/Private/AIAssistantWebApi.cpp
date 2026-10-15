@@ -250,6 +250,31 @@ try {
 	}
 
 	TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>>
+		FWebApi::RegisterOnNotificationCounts(
+		FOnNotificationCountsCallback OnNotificationCounts)
+	{
+		return RegisterEventCallback<FOnNotificationCountsOptions>(
+			TEXT("registerOnNotificationCounts"),
+			[OnNotificationCounts = MoveTemp(OnNotificationCounts)](
+				const FOnNotificationCountsOptions& Options) {
+				OnNotificationCounts(Options);
+				return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
+			});
+	}
+
+	void FWebApi::UnregisterOnNotificationCounts(const FEventCallbackHandle& Handle)
+	{
+		UnregisterEventCallback(TEXT("unregisterOnNotificationCounts"), Handle);
+	}
+
+	void FWebApi::SetHostActive(bool bActive)
+	{
+		// A frontend without this function simply keeps counting every conversation as seen.
+		ExecuteFunction(
+			*WebApiObjectName, TEXT("setHostActive"), bActive ? TEXT("true") : TEXT("false"));
+	}
+
+	TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>>
 		FWebApi::RegisterOnAssetOpen(FOnAssetOpenCallback OnAssetOpen)
 	{
 		return RegisterEventCallback<FOnAssetOpenOptions>(

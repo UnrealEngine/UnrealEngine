@@ -111,6 +111,22 @@ namespace UE::AIAssistant
 		// RegisterOnPendingFileDecision.
 		AIASSISTANT_API void UnregisterOnPendingFileDecision(const FEventCallbackHandle& Registration);
 
+		using FOnNotificationCountsCallback = TFunction<void(FOnNotificationCountsOptions)>;
+
+		// Register a callback for when the number of conversations with an unseen response, or
+		// of conversations waiting on the user, changes. The frontend also reports the current
+		// counts on registering.
+		AIASSISTANT_API TFuture<TValueOrError<FEventCallbackHandle, FString>> RegisterOnNotificationCounts(
+			FOnNotificationCountsCallback OnNotificationCounts);
+
+		// Unregister notification counts callback using the handle returned from
+		// RegisterOnNotificationCounts.
+		AIASSISTANT_API void UnregisterOnNotificationCounts(const FEventCallbackHandle& Registration);
+
+		// Tell the frontend whether the host application is the active one. A response that
+		// finishes while it is not counts as unseen.
+		AIASSISTANT_API void SetHostActive(bool bActive);
+
 		using FOnAssetOpenCallback = TFunction<void(FString)>;
 
 		// Register a callback for when the user opens an asset link in the chat. The

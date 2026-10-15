@@ -138,6 +138,23 @@ namespace UE::AIAssistant
 		// onConversationUpdate callback. Bind and unbind on the game thread.
 		FOnConversationUpdated OnConversationUpdated;
 
+		using FOnNotificationCounts =
+			TMulticastDelegate<void(FWebApplication&, int32 /*UnreadCount*/, int32 /*AttentionCount*/)>;
+
+		// Fires on the game thread when the frontend reports how many conversations have a
+		// response the user has not seen and how many are waiting on the user. Mirrors the
+		// JavaScript onNotificationCounts callback. Bind and unbind on the game thread.
+		FOnNotificationCounts OnNotificationCounts;
+
+		/**
+		 * Tell the frontend whether the host application is the active one. The frontend counts
+		 * a response that finishes while it is not as unseen. Remembered and sent again once the
+		 * page has loaded, so it can be called before then. Call on the game thread.
+		 *
+		 * @param bActive Whether the host application is the active one.
+		 */
+		AIASSISTANT_API void SetHostActive(bool bActive);
+
 		// Create a new conversation with no creation options.
 		AIASSISTANT_API TFuture<TValueOrError<void, FString>> CreateConversation();
 
@@ -348,6 +365,10 @@ namespace UE::AIAssistant
 
 		// Handle for conversation update registration.
 		TOptional<TTuple<FString, FString>> OnConversationUpdateHandle;
+		// Handle for notification counts registration.
+		TOptional<TTuple<FString, FString>> OnNotificationCountsHandle;
+		// Whether the host last said it is the active application. Unset until it says.
+		TOptional<bool> HostActive;
 		// Handle for pending file decision registration.
 		TOptional<TTuple<FString, FString>> OnPendingFileDecisionHandle;
 		// Handle for asset-open callback registration.

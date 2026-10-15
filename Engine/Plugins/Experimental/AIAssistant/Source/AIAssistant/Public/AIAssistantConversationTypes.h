@@ -368,6 +368,20 @@ namespace UE::AIAssistant
 		END_JSON_SERIALIZER
 	};
 
+	// Argument for OnNotificationCounts callbacks.
+	struct FOnNotificationCountsOptions : public FJsonSerializable
+	{
+		// Number of conversations with a response the user has not seen.
+		int32 UnreadConversationCount = 0;
+		// Number of conversations waiting on the user that the user cannot see.
+		int32 AttentionConversationCount = 0;
+
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE("unreadConversationCount", UnreadConversationCount);
+			JSON_SERIALIZE("attentionConversationCount", AttentionConversationCount);
+		END_JSON_SERIALIZER
+	};
+
 	// Event delivered to OnConversationUpdate callbacks describing what changed.
 	struct FConversationUpdateEvent : public FJsonSerializable
 	{

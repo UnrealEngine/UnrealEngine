@@ -1297,7 +1297,7 @@ namespace UE::AIAssistant
 
 	void FWebApplication::RegisterForConversationUpdates()
 	{
-		if (OnConversationUpdateHandle.IsSet() && OnPendingFileDecisionHandle.IsSet() && (!HostServices.RevealAsset || OnAssetOpenHandle.IsSet()))
+		if (OnConversationUpdateHandle.IsSet() && OnNotificationCountsHandle.IsSet() && OnPendingFileDecisionHandle.IsSet() && (!HostServices.RevealAsset || OnAssetOpenHandle.IsSet()))
 		{
 			return;
 		}
@@ -1384,6 +1384,45 @@ namespace UE::AIAssistant
 						});
 				}
 
+				if (!This->OnNotificationCountsHandle.IsSet())
+				{
+					WebApi.RegisterOnNotificationCounts(
+						[WeakThis](FOnNotificationCountsOptions Options)
+						{
+							TSharedPtr<FWebApplication> This = WeakThis.Pin();
+							if (!This)
+							{
+								return;
+							}
+
+							This->OnNotificationCounts.Broadcast(
+								*This, Options.UnreadConversationCount,
+								Options.AttentionConversationCount);
+						}).Next([WeakThis](auto HandleOrError) {
+							TSharedPtr<FWebApplication> This = WeakThis.Pin();
+							if (!This)
+							{
+								return;
+							}
+
+							// A frontend without this callback must keep the assistant usable.
+							if (HandleOrError.HasError())
+							{
+								UE_LOGF(
+									LogAIAssistant, Warning,
+									"registerOnNotificationCounts unavailable; unread and waiting conversations are not tracked: %ls",
+									*HandleOrError.GetError());
+								return;
+							}
+							This->OnNotificationCountsHandle.Emplace(HandleOrError.GetValue());
+						});
+				}
+
+				if (This->HostActive.IsSet())
+				{
+					WebApi.SetHostActive(This->HostActive.GetValue());
+				}
+
 				if (!This->OnPendingFileDecisionHandle.IsSet())
 				{
 					WebApi.RegisterOnPendingFileDecision(
@@ -1430,6 +1469,16 @@ namespace UE::AIAssistant
 			});
 	}
 
+	void FWebApplication::SetHostActive(bool bActive)
+	{
+		HostActive = bActive;
+		(void)WithWebApi(
+			[bActive](FWebApi& WebApi)
+			{
+				WebApi.SetHostActive(bActive);
+			});
+	}
+
 	TSharedPtr<FWebApi> FWebApplication::EnsureWebApi()
 	{
 		UE::TUniqueLock StateLock(StateMutex);
@@ -1467,6 +1516,10 @@ namespace UE::AIAssistant
 			{
 				MaybeWebApi->UnregisterOnConversationUpdate(*OnConversationUpdateHandle);
 			}
+			if (OnNotificationCountsHandle.IsSet())
+			{
+				MaybeWebApi->UnregisterOnNotificationCounts(*OnNotificationCountsHandle);
+			}
 			if (OnPendingFileDecisionHandle.IsSet())
 			{
 				MaybeWebApi->UnregisterOnPendingFileDecision(*OnPendingFileDecisionHandle);
@@ -1477,6 +1530,7 @@ namespace UE::AIAssistant
 			}
 		}
 		OnConversationUpdateHandle.Reset();
+		OnNotificationCountsHandle.Reset();
 		OnPendingFileDecisionHandle.Reset();
 		OnAssetOpenHandle.Reset();
 	}
