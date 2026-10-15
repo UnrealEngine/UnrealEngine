@@ -191,11 +191,12 @@ private:
 
 /**
  * Schedules the async update of the target instance. It will clear previous update data.
- * This method will also take care of setting and later resetting the state of the Customizable Object System.
+ * This method will also prepare the Unreal texture compression used by the update.
  * @param InInstance The instance we want to update so we can later bake it's resources.
- * @param InInstanceUpdateDelegate Delegate to be called after the instance gets updated.
+ * @param InInstanceUpdateDelegate Delegate to be called after the instance gets updated. It is invoked from the engine loop (core ticker), outside
+ * of the Mutable update, so it can bake directly. Other bakes are blocked until it returns.
  */
-CUSTOMIZABLEOBJECTEDITOR_API void ScheduleInstanceUpdateForBaking(UCustomizableObjectInstance& InInstance, FInstanceUpdateNativeDelegate& InInstanceUpdateDelegate);
+CUSTOMIZABLEOBJECTEDITOR_API void ScheduleInstanceUpdateForBaking(UCustomizableObjectInstance& InInstance, const FInstanceUpdateNativeDelegate& InInstanceUpdateDelegate);
 
 
 /**

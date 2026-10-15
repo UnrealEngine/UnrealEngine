@@ -8,7 +8,6 @@
 #include "Animation/AnimSingleNodeInstance.h"
 #include "AssetViewerSettings.h"
 #include "CanvasTypes.h"
-#include "Containers/Ticker.h"
 #include "Components/SphereReflectionCaptureComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -2010,6 +2009,13 @@ void FCustomizableObjectEditorViewportClient::BakeInstance()
 {
 	// TODO: UE-314349 Try merging both code paths that end up calling the "CustomizableObjectInstanceBakingUtils" file to remove COI and CO defensive code
 	
+	// The baking utils would reject a second bake, but only after BakeTempInstance had been replaced below.
+	if (BakeTempInstance)
+	{
+		UE_LOGF(LogMutable, Error, "Another instance is being baked at this time.");
+		return;
+	}
+
 	// Early exit if no instance is set in the editor 
 	UCustomizableObjectInstance* Instance = CustomizableObjectEditorPtr.Pin()->GetPreviewInstance();
 	if (!Instance)
@@ -2033,7 +2039,7 @@ void FCustomizableObjectEditorViewportClient::BakeInstance()
 	if (ensure(BakeTempInstance))
 	{
 		FCompileNativeDelegate OnCompilationCallbackNative;
-		OnCompilationCallbackNative.BindRaw(this, &FCustomizableObjectEditorViewportClient::OnCOForBakingCompilationEnd);
+		OnCompilationCallbackNative.BindSP(this, &FCustomizableObjectEditorViewportClient::OnCOForBakingCompilationEnd);
 		ScheduleCOCompilationForBaking(*BakeTempInstance, OnCompilationCallbackNative );
 	}
 }
@@ -2044,6 +2050,7 @@ void FCustomizableObjectEditorViewportClient::OnCOForBakingCompilationEnd(const 
 	if (InCompileCallbackParams.bRequestFailed || InCompileCallbackParams.bErrors)
 	{
 		UE_LOGF(LogMutable, Warning , "The Customizable Object failed the compilation. Skipping instance baking");
+		BakeTempInstance = nullptr;
 		return;
 	}
 	
@@ -2051,7 +2058,7 @@ void FCustomizableObjectEditorViewportClient::OnCOForBakingCompilationEnd(const 
 	{
 		// Call the instance update async method
     	FInstanceUpdateNativeDelegate UpdateDelegate;
-    	UpdateDelegate.AddRaw(this, &FCustomizableObjectEditorViewportClient::OnInstanceForBakingUpdate);
+    	UpdateDelegate.AddSP(this, &FCustomizableObjectEditorViewportClient::OnInstanceForBakingUpdate);
     	ScheduleInstanceUpdateForBaking(*BakeTempInstance, UpdateDelegate);
 	}
 }
@@ -2067,19 +2074,6 @@ void FCustomizableObjectEditorViewportClient::OnInstanceForBakingUpdate(const FU
 		return;
 	}
 
-	// See UCustomizableObjectInstanceBaker::OnInstanceUpdated.
-	ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakThis = AsWeak()]()
-	{
-		if (const TSharedPtr<FCustomizableObjectEditorViewportClient> This = WeakThis.Pin())
-		{
-			This->BakeUpdatedInstance();
-		}
-	});
-}
-
-
-void FCustomizableObjectEditorViewportClient::BakeUpdatedInstance()
-{
 	// Let the user set some configurations at the editor level
 	if (ensure(BakeTempInstance))
 	{

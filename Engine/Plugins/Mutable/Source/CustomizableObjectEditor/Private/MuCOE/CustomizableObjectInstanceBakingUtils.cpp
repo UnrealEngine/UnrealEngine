@@ -5,7 +5,9 @@
 #include "MuCOE/CustomizableObjectEditor.h"
 #include "MuCOE/CustomizableObjectEditorLogger.h"
 
+#include "Containers/Ticker.h"
 #include "Misc/MessageDialog.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "FileHelpers.h"
 #include "ObjectTools.h"
 #include "UnrealBakeHelpers.h"
@@ -352,18 +354,30 @@ bool TryRemovePrefix (FString& InOutString, const TArray<FString>& ToCheckPrefix
 static bool bIsBakeOperationAlreadyScheduled = false;
 
 
-void OnInstanceUpdateFinish(const FUpdateContext& Result)
+void OnInstanceUpdateFinish(const FUpdateContext& Result, FInstanceUpdateNativeDelegate InstanceUpdateDelegate)
 {
 	FCustomizableObjectEditorLogger::CreateLog(
 	LOCTEXT("CustomizableObjectInstanceBakingUtils_UpdateFinished", "The COInstance Update operation for baking has finished."))
 	.Category(ELoggerCategory::COInstanceBaking)
 	.CustomNotification()
 	.Notification(true)
-	.CustomizableObject(Result.Instance->GetCustomizableObject())
+	.CustomizableObject(Result.Instance ? Result.Instance->GetCustomizableObject() : nullptr)
 	.Log();
 
-	// Allow the baking of more instances once the bake of this one has completed (or at least until the callbacks have been broadcast)
-	bIsBakeOperationAlreadyScheduled = false;
+	// Update callbacks run inside a Mutable Game Thread task. Baking saves packages, and saving flushes all
+	// streaming managers, which would tick Mutable again from inside its own task. ExecuteOnGameThread runs
+	// from the engine loop, outside of Mutable.
+	ExecuteOnGameThread(UE_SOURCE_LOCATION, [UpdateResult = Result.UpdateResult, WeakInstance = TWeakObjectPtr<UCustomizableObjectInstance>(Result.Instance), InstanceUpdateDelegate = MoveTemp(InstanceUpdateDelegate)]()
+	{
+		// Nothing keeps the instance alive until this runs
+		FUpdateContext DeferredResult;
+		DeferredResult.UpdateResult = UpdateResult;
+		DeferredResult.Instance = WeakInstance.Get();
+		InstanceUpdateDelegate.Broadcast(DeferredResult);
+
+		// Allow the baking of more instances once the callbacks, and the bake they perform, have completed
+		bIsBakeOperationAlreadyScheduled = false;
+	});
 }
 
 
@@ -391,7 +405,25 @@ void ScheduleCOCompilationForBaking(UCustomizableObjectInstance& InTargetInstanc
 	FCompileParams CompileParams;
 	CompileParams.bAsync = true;
 	CompileParams.bIsForBaking = true;
-	CompileParams.CallbackNative = InCustomizableObjectCompilationDelegate;
+	CompileParams.CallbackNative.BindLambda([InCustomizableObjectCompilationDelegate](const FCompileCallbackParams& Params)
+	{
+		FCompileCallbackParams ForwardedParams = Params;
+
+		// A skipped compilation can leave the CO uncompiled without reporting a failure. Report it as one, since the update requires a compiled CO.
+		if (!Params.bCompiled && !Params.bRequestFailed && !Params.bErrors)
+		{
+			UE_LOGF(LogMutable, Error, "The Customizable Object is not compiled after the compilation for baking.");
+			ForwardedParams.bRequestFailed = true;
+		}
+
+		// No update will follow a failed compilation, or a caller that no longer exists, so release the guard here
+		if (ForwardedParams.bRequestFailed || ForwardedParams.bErrors || !InCustomizableObjectCompilationDelegate.IsBound())
+		{
+			bIsBakeOperationAlreadyScheduled = false;
+		}
+
+		InCustomizableObjectCompilationDelegate.ExecuteIfBound(ForwardedParams);
+	});
 	CompileParams.CompileOnlySelectedInstance = bPerformPartialCompilation ? &InTargetInstance : nullptr;
 	CompileParams.TextureCompression =  ECustomizableObjectTextureCompression::HighQuality;
 	
@@ -411,13 +443,11 @@ void ScheduleCOCompilationForBaking(UCustomizableObjectInstance& InTargetInstanc
 }
 
 
-void ScheduleInstanceUpdateForBaking(UCustomizableObjectInstance& InInstance, FInstanceUpdateNativeDelegate& InInstanceUpdateDelegate)
+void ScheduleInstanceUpdateForBaking(UCustomizableObjectInstance& InInstance, const FInstanceUpdateNativeDelegate& InInstanceUpdateDelegate)
 {
 	check(InInstance.GetCustomizableObject() && InInstance.GetCustomizableObject()->IsCompiled());
 	ensureMsgf(bIsBakeOperationAlreadyScheduled, TEXT("In order to perform an update for baking you first need to schedule a compilation for baking. That will ensure the compilation settings are the appropaite bor a bake."));	
 
-	InInstanceUpdateDelegate.AddStatic(&OnInstanceUpdateFinish);
-	
 	PrepareUnrealCompression();
 	
 	// Schedule the update
@@ -426,7 +456,7 @@ void ScheduleInstanceUpdateForBaking(UCustomizableObjectInstance& InInstance, FI
 	Context->bForce = true;
 	Context->bBake = true;
 	Context->bIsHighPriority = true;
-	Context->UpdateNativeCallback = InInstanceUpdateDelegate;
+	Context->UpdateNativeCallback.AddStatic(&OnInstanceUpdateFinish, InInstanceUpdateDelegate);
 	Context->PixelFormatOverride = UnrealPixelFormatFunc;
 
 	UCustomizableObjectSystemPrivate* SystemPrivate = UCustomizableObjectSystem::GetInstance()->GetPrivate();
