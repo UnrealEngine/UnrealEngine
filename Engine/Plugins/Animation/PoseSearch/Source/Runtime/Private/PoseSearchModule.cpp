@@ -3,8 +3,11 @@
 #include "Animation/AnimPoseSearchProvider.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimNodeBase.h"
+#include "Chooser.h"
+#include "Delegates/IDelegateInstance.h"
 #include "Features/IModularFeatures.h"
 #include "Modules/ModuleManager.h"
+#include "PoseSearch/Chooser/PoseSearchChooserColumnMapping.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchLibrary.h"
 #include "PoseSearch/PoseSearchSchema.h"
@@ -12,6 +15,26 @@
 #include "RewindDebuggerRuntimeInterface/IRewindDebuggerRuntimeExtension.h"
 #include "Animation/AttributeTypes.h"
 #include "PoseSearch/PoseSearchHistoryAttribute.h"
+#include "UObject/UObjectGlobals.h"
+
+#if WITH_EDITOR
+namespace UE::PoseSearch::Private
+{
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	// every FPoseSearchColumn of a chooser tree holds a copy of the whole tree FMapping, that must be regenerated whenever any UChooserTable
+	// of the tree changes. Subscribing once here, rather than once per column, keeps the column constructors and destructor (which can run on
+	// loading worker threads) away from this non thread safe delegate, and covers undo / redo as well, since UObject::PostEditUndo calls PostEditChange
+	static void OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
+	{
+		if (UChooserTable* Chooser = Cast<UChooserTable>(Object))
+		{
+			ensure(CheckConsistency(Chooser));
+			FMapping::ApplyMappingToAllColumns(Chooser);
+		}
+	}
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+} // namespace UE::PoseSearch::Private
+#endif // WITH_EDITOR
 
 class FRewindDebuggerPoseSearchRuntime : public IRewindDebuggerRuntimeExtension 
 {
@@ -38,10 +61,19 @@ public:
 		IModularFeatures::Get().RegisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, &RewindDebuggerPoseSearchRuntime);
 
 		UE::Anim::AttributeTypes::RegisterType<FPoseHistoryAnimationAttribute>();
+
+#if WITH_EDITOR
+		OnObjectPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddStatic(&UE::PoseSearch::Private::OnObjectPropertyChanged);
+#endif // WITH_EDITOR
 	}
 
 	virtual void ShutdownModule() override
 	{
+#if WITH_EDITOR
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(OnObjectPropertyChangedHandle);
+		OnObjectPropertyChangedHandle.Reset();
+#endif // WITH_EDITOR
+
 		IModularFeatures::Get().UnregisterModularFeature(UE::Anim::IPoseSearchProvider::GetModularFeatureName(), this);
 		IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, &RewindDebuggerPoseSearchRuntime);
 
@@ -119,6 +151,10 @@ public:
 
 private:
 	FRewindDebuggerPoseSearchRuntime RewindDebuggerPoseSearchRuntime;
+
+#if WITH_EDITOR
+	FDelegateHandle OnObjectPropertyChangedHandle;
+#endif // WITH_EDITOR
 };
 
 IMPLEMENT_MODULE(FPoseSearchModule, PoseSearch);

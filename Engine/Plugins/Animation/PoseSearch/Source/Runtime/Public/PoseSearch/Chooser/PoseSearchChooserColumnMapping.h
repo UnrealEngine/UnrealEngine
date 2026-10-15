@@ -311,15 +311,18 @@ namespace UE::PoseSearch
 			UChooserTable* RootChooser = Chooser->GetRootChooser();
 			check(RootChooser);
 
-			const TMapping<AllocatorType> NewMapping(RootChooser);
-
 			FVisitedChoosers VisitedChoosers;
 			FPoseSearchColumnPtrs PoseSearchColumnPtrs;
 			CollectPoseSearchColumnsRecursive(RootChooser, VisitedChoosers, PoseSearchColumnPtrs);
 
-			for (FPoseSearchColumn* PoseSearchColumn : PoseSearchColumnPtrs)
+			// called for every edited UChooserTable in the editor, so choosers without pose search columns must not pay for the mapping
+			if (!PoseSearchColumnPtrs.IsEmpty())
 			{
-				UpdateMapping(PoseSearchColumn, NewMapping);
+				const TMapping<AllocatorType> NewMapping(RootChooser);
+				for (FPoseSearchColumn* PoseSearchColumn : PoseSearchColumnPtrs)
+				{
+					UpdateMapping(PoseSearchColumn, NewMapping);
+				}
 			}
 		}
 	}

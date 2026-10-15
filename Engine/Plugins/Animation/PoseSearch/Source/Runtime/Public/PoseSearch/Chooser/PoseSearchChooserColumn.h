@@ -148,7 +148,6 @@ public:
 	FInstancedStruct OutputCost;
 
 	UE_API FPoseSearchColumn();
-	UE_API ~FPoseSearchColumn();
 
 	UE_API FPoseSearchColumn(const FPoseSearchColumn& Other);
 	UE_API FPoseSearchColumn& operator=(const FPoseSearchColumn& Other);
@@ -225,22 +224,15 @@ private:
 #endif // WITH_EDITOR
 
 	virtual FChooserParameterBase* GetInputValue() override;
-
-#if WITH_EDITOR
-	void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
-	FDelegateHandle OnObjectPropertyChangedHandle;
-#endif // WITH_EDITOR
 };
 
 template<> struct TStructOpsTypeTraits<FPoseSearchColumn> : public TStructOpsTypeTraitsBase2<FPoseSearchColumn>
 {
 	enum
 	{
-		// FPoseSearchColumn registers a raw `this` pointer with FCoreUObjectDelegates::OnObjectPropertyChanged
-		// in its constructors and removes it in its destructor. Reflection-driven copies and destroys must
-		// therefore go through the user-defined copy ctor / operator= / dtor rather than memcpy.
+		// the copy constructor nulls the RowValues / FallbackValue Database references (they belong to the source chooser
+		// nested objects, and CopyRow / CopyFallback re-outer them), so reflection-driven copies must go through it rather than memcpy
 		WithCopy = true,
-		WithDestructor = true,
 	};
 };
 
