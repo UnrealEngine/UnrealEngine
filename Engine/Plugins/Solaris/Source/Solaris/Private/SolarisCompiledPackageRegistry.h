@@ -188,6 +188,9 @@ private:
 
 		bool bWasLoaded = false;
 
+		// Generated types have been committed, even if the result contains no types.
+		bool bTypesCommitted = false;
+
 		TArray<TObjectPtr<UObject>> RetainedObjects;
 
 		// Map of all verse paths which depend on a set of assets

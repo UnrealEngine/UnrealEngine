@@ -72,6 +72,7 @@ void FCompiledPackageRegistry::SetGeneratedTypes(FName VersePackageName, const T
 	{
 		Register(VersePackageName, CompiledPackage, Type);
 	}
+	CompiledPackage.bTypesCommitted = true;
 	CompiledPackage.Redirects = Redirects;
 	FCoreRedirects::AddRedirectList(CompiledPackage.Redirects, VersePackageName.ToString());
 }
@@ -127,6 +128,7 @@ void FCompiledPackageRegistry::FCompiledPackage::ReleaseGeneratedTypes(FName Ver
 		bWasLoaded ? TEXT("loaded") : TEXT("non-loaded"));
 
 	bWasLoaded = false;
+	bTypesCommitted = false;
 	RetainedObjects.Reset();
 	FCoreRedirects::RemoveRedirectList(Redirects, VersePackageName.ToString());
 }
@@ -260,7 +262,7 @@ Verse::EVersePackageCompiled FCompiledPackageRegistry::IsCompiled(FName VersePac
 	const bool bHasLoadedDigest = CompiledPackage->bWasLoaded
 		&& (CompiledPackage->Digests[GetDigestVariantIndex(EVerseDigestVariant::PublicOnly)] != nullptr
 			|| CompiledPackage->Digests[GetDigestVariantIndex(EVerseDigestVariant::PublicAndEpicInternal)] != nullptr);
-	if (CompiledPackage->RetainedObjects.IsEmpty() && !bHasLoadedDigest)
+	if (CompiledPackage->RetainedObjects.IsEmpty() && !bHasLoadedDigest && !CompiledPackage->bTypesCommitted)
 	{
 		return Verse::EVersePackageCompiled::None;
 	}
