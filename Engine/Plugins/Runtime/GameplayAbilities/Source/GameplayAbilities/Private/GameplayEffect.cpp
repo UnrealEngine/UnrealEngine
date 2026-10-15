@@ -4158,6 +4158,9 @@ FActiveGameplayEffect* FActiveGameplayEffectsContainer::ApplyGameplayEffectSpec(
 	int32 StartingStackCount = 0;
 	int32 NewStackCount = Spec.GetStackCount();
 
+	// Evaluated modifier magnitudes of the existing stackable GE before its spec is replaced
+	TArray<float> PreviousModifierMagnitudes;
+
 	// If we're applying a stack and the GE is configured to extend duration, 
 	// we will remember how much duration was left of the existing application.
 	float CarryOverDuration = 0.0f;
@@ -4231,6 +4234,12 @@ FActiveGameplayEffect* FActiveGameplayEffectsContainer::ApplyGameplayEffectSpec(
 		if (ExistingSpec.Def->StackDurationRefreshPolicy == EGameplayEffectStackingDurationPolicy::ExtendDuration)
 		{
 			CarryOverDuration = ExistingStackableGE->GetTimeRemaining(GetWorldTime());
+		}
+
+		PreviousModifierMagnitudes.Reserve(ExistingSpec.Modifiers.Num());
+		for (const FModifierSpec& ModifierSpec : ExistingSpec.Modifiers)
+		{
+			PreviousModifierMagnitudes.Add(ModifierSpec.GetEvaluatedMagnitude());
 		}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -4515,6 +4524,23 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	if (ExistingStackableGE)
 	{
 		OnStackCountChange(*ExistingStackableGE, StartingStackCount, NewStackCount);
+
+		// OnStackCountChange only updates aggregators when the stack count changes. Re-applying at the stack limit leaves the count
+		// unchanged but can still change magnitudes (level, SetByCaller), which clients pick up in FActiveGameplayEffect::PostReplicatedChange.
+		if (StartingStackCount == NewStackCount)
+		{
+			const TArray<FModifierSpec>& NewModifiers = ExistingStackableGE->Spec.Modifiers;
+			bool bModifierMagnitudesChanged = NewModifiers.Num() != PreviousModifierMagnitudes.Num();
+			for (int32 ModIdx = 0; !bModifierMagnitudesChanged && ModIdx < NewModifiers.Num(); ++ModIdx)
+			{
+				bModifierMagnitudesChanged = NewModifiers[ModIdx].GetEvaluatedMagnitude() != PreviousModifierMagnitudes[ModIdx];
+			}
+
+			if (bModifierMagnitudesChanged)
+			{
+				UpdateAllAggregatorModMagnitudes(*ExistingStackableGE);
+			}
+		}
 	}
 	else
 	{
