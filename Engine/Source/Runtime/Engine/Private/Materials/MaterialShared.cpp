@@ -550,8 +550,7 @@ int32 FExpressionInput::GetConnectedOutputIndex() const
 		}
 	}
 
-	// A stale mask (e.g. kept after rewiring through a reroute) matches no output; fall back to the serialized index like legacy compilation does.
-	return Outputs.IsValidIndex(OutputIndex) ? OutputIndex : INDEX_NONE;
+	return INDEX_NONE;
 }
 
 FExpressionOutput* FExpressionInput::GetConnectedOutput() const

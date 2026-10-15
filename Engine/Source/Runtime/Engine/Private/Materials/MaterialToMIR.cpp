@@ -10,7 +10,6 @@
 #include "Materials/MIR/MIRExtern.h"
 #include "Materials/MIRToHLSLTranslator.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialExpressionReroute.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
@@ -1122,54 +1121,6 @@ MIR::FValueRef EmitCustomPrimitiveDataFloat4(MIR::FEmitter& Em, int32 Index, con
 		EmitCustomPrimitiveDataFloat1(Em, Index + 1, SourceExpression),
 		EmitCustomPrimitiveDataFloat1(Em, Index + 2, SourceExpression),
 		EmitCustomPrimitiveDataFloat1(Em, Index + 3, SourceExpression));
-}
-
-static bool IsFloatMaterialAttributesSlot(int32 SlotIndex)
-{
-	switch (MaterialAttributesAggregate::Get()->Attributes[SlotIndex].Type)
-	{
-		case EMaterialAggregateAttributeType::Float1:
-		case EMaterialAggregateAttributeType::Float2:
-		case EMaterialAggregateAttributeType::Float3:
-		case EMaterialAggregateAttributeType::Float4:
-			return true;
-		default:
-			return false;
-	}
-}
-
-MIR::FValueRef MakeMaterialAttributesPerSlot(MIR::FEmitter& Em, TFunctionRef<MIR::FValueRef(int32 SlotIndex)> MakeSlot)
-{
-	const UMaterialAggregate* MaterialAttributes = MaterialAttributesAggregate::Get();
-	MIR::TTemporaryArray<MIR::FValueRef> SlotValues{ MaterialAttributes->Attributes.Num() };
-	for (int32 i = 0; i < SlotValues.Num(); ++i)
-	{
-		SlotValues[i] = MakeSlot(i);
-	}
-	return Em.Aggregate(MaterialAttributes, {}, SlotValues);
-}
-
-MIR::FValueRef BroadcastPrimitiveToMaterialAttributes(MIR::FEmitter& Em, MIR::FValueRef Value)
-{
-	return MakeMaterialAttributesPerSlot(Em, [Value](int32 SlotIndex)
-	{
-		const bool bIsCustomOutputSlot = MaterialAttributesAggregate::AttributeIndexToMaterialProperty(SlotIndex) == MP_CustomOutput;
-		return (IsFloatMaterialAttributesSlot(SlotIndex) && !bIsCustomOutputSlot) ? Value : MIR::FValueRef{};
-	});
-}
-
-TOptional<MIR::FValueRef> TryLiftOverMaterialAttributes(MIR::FEmitter& Em, MIR::FValueRef Value, TFunctionRef<MIR::FValueRef(MIR::FValueRef Slot)> Operation)
-{
-	if (!Em.IsCompatibilityProfile() || !Value.IsValid() || Value->Type.AsAggregate() != MaterialAttributesAggregate::Get())
-	{
-		return {};
-	}
-	return MakeMaterialAttributesPerSlot(Em, [&Em, Value, Operation](int32 SlotIndex)
-	{
-		const bool bIsCustomOutputSlot = MaterialAttributesAggregate::AttributeIndexToMaterialProperty(SlotIndex) == MP_CustomOutput;
-		const MIR::FValueRef Slot = Em.Subscript(Value, SlotIndex);
-		return (IsFloatMaterialAttributesSlot(SlotIndex) && !bIsCustomOutputSlot) ? Operation(Slot) : Slot;
-	});
 }
 
 } // MaterialToMIR

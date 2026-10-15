@@ -998,45 +998,32 @@ void UMaterialExpressionStaticComponentMaskParameter::Build(MIR::FEmitter& Em)
 	Em.Output(0, Em.Swizzle(Value, Mask));
 }
 
-// Shared by the static switch expressions: selects between A and B based on a boolean condition value.
-static void BuildStaticSwitch(MIR::FEmitter& Em, UMaterialExpression& Expression, FValueRef Condition, bool bIsConstantCondition, FExpressionInput& A, FExpressionInput& B)
+void UMaterialExpressionStaticSwitch::Build(MIR::FEmitter& Em)
 {
-	// Compatibility profile: legacy resolves a primitive on a MaterialAttributes-typed switch to BaseColor only.
-	const bool bCompatibility = Em.IsCompatibilityProfile();
-	const bool bResultIsMaterialAttributes = bCompatibility && Expression.IsResultMaterialAttributes(0, {});
-	auto ToSwitchValue = [&Em, bResultIsMaterialAttributes](FValueRef InValue)
-	{
-		if (bResultIsMaterialAttributes && InValue.IsValid() && InValue->Type.IsPrimitive())
-		{
-			// Place the primitive in the BaseColor slot, leaving every other attribute at its default.
-			return MaterialToMIR::MakeMaterialAttributesPerSlot(Em, [InValue](int32 SlotIndex)
-			{
-				return MaterialAttributesAggregate::AttributeIndexToMaterialProperty(SlotIndex) == MP_BaseColor ? InValue : FValueRef{};
-			});
-		}
-		return InValue;
-	};
+	const FValueRef ConditionValue = Em.CheckIsBoolean(Em.InputDefaultBool(&Value, DefaultValue));
+	UE_MIR_CHECK(Em, ConditionValue);
 
 	// Common static permutation case takes a StaticBool or a StaticBoolParameter with Dynamic=false.
-	if (bIsConstantCondition)
+	if (ConditionValue->IsA(MIR::VK_Constant))
 	{
 		bool bCondition;
-		UE_MIR_CHECK(Em, Em.ToConstantBool(Condition, bCondition));
+		UE_MIR_CHECK(Em, Em.ToConstantBool(ConditionValue, bCondition));
 		FExpressionInput* ActiveInput = bCondition ? &A : &B;
 
-		const FValueRef ActiveValue = bCompatibility ? Em.TryInput(ActiveInput) : Em.Input(ActiveInput);
+		const FValueRef ActiveValue = Em.IsCompatibilityProfile() ? Em.TryInput(ActiveInput) : Em.Input(ActiveInput);
 		if (!ActiveValue)
 		{
 			return;
 		}
 
-		Em.Output(0, ToSwitchValue(ActiveValue));
+		Em.Output(0, ActiveValue);
 		return;
 	}
 
 	// Also support branching for StaticBoolParameter with Dynamic=true.
-	const FValueRef AValue = ToSwitchValue(bCompatibility ? Em.TryInput(&A) : Em.Input(&A));
-	const FValueRef BValue = ToSwitchValue(bCompatibility ? Em.TryInput(&B) : Em.Input(&B));
+	const bool bCompatibility = Em.IsCompatibilityProfile();
+	const FValueRef AValue = bCompatibility ? Em.TryInput(&A) : Em.Input(&A);
+	const FValueRef BValue = bCompatibility ? Em.TryInput(&B) : Em.Input(&B);
 
 	// Strict mode will error if either case is disconnected.
 	UE_MIR_CHECK(Em, AValue, BValue);
@@ -1054,15 +1041,7 @@ static void BuildStaticSwitch(MIR::FEmitter& Em, UMaterialExpression& Expression
 		return;
 	}
 
-	Em.Output(0, Em.Branch(Condition, AValue, BValue));
-}
-
-void UMaterialExpressionStaticSwitch::Build(MIR::FEmitter& Em)
-{
-	const FValueRef ConditionValue = Em.CheckIsBoolean(Em.InputDefaultBool(&Value, DefaultValue));
-	UE_MIR_CHECK(Em, ConditionValue);
-
-	BuildStaticSwitch(Em, *this, ConditionValue, ConditionValue->IsA(MIR::VK_Constant), A, B);
+	Em.Output(0, Em.Branch(ConditionValue, AValue, BValue));
 }
 
 FExpressionInput* UMaterialExpressionStaticSwitch::GetEffectiveInputMIR(MIR::FEmitter& Em)
@@ -1155,7 +1134,19 @@ void UMaterialExpressionStaticSwitchParameter::Build(MIR::FEmitter& Em)
 	MIR::FValueRef Condition = BuildBoolParameterValue(Em, this);
 	UE_MIR_CHECK(Em, Condition);
 
-	BuildStaticSwitch(Em, *this, Condition, Condition->IsConstant(), A, B);
+	MIR::FValueRef Result;
+	if (Condition->IsConstant())
+	{
+		bool bCondition;
+		UE_MIR_CHECK(Em, Em.ToConstantBool(Condition, bCondition));
+		Result = Em.Input(bCondition ? &A : &B);
+	}
+	else
+	{
+		Result = Em.Branch(Condition, Em.Input(&A), Em.Input(&B));
+	}
+
+	Em.Output(0, Result);
 }
 
 FExpressionInput* UMaterialExpressionStaticSwitchParameter::GetEffectiveInputMIR(MIR::FEmitter& Em)
@@ -1563,11 +1554,6 @@ void UMaterialExpressionComponentMask::Build(MIR::FEmitter& Em)
 
 static FValueRef PositiveClampedPow(MIR::FEmitter& Em, FValueRef Base, FValueRef Exponent)
 {
-	if (TOptional<FValueRef> Lifted = MaterialToMIR::TryLiftOverMaterialAttributes(Em, Base, [&Em, Exponent](FValueRef Slot) { return PositiveClampedPow(Em, Slot, Exponent); }))
-	{
-		return *Lifted;
-	}
-
 	FValueRef PrimitiveBase = Em.CheckIsPrimitive(Base);
 	return Em.Select(
 				Em.LessThanOrEquals(PrimitiveBase, Em.ConstantFloat(2.980233e-8f)),
@@ -5981,6 +5967,35 @@ void UMaterialExpressionSetMaterialAttributes::Build(MIR::FEmitter& Em)
 	Em.Output(0, Prototype);
 }
 
+static bool IsFloatMaterialAttributesSlot(int32 SlotIndex)
+{
+	switch (MaterialAttributesAggregate::Get()->Attributes[SlotIndex].Type)
+	{
+		case EMaterialAggregateAttributeType::Float1:
+		case EMaterialAggregateAttributeType::Float2:
+		case EMaterialAggregateAttributeType::Float3:
+		case EMaterialAggregateAttributeType::Float4:
+			return true;
+		default:
+			return false;
+	}
+}
+
+// Broadcasts a primitive value to the float slots of a MaterialAttributes value, leaving non-float slots (e.g. ShadingModel, FrontMaterial)
+// and custom outputs at their defaults. This mirrors the legacy translator, which compiles the graph once per attribute, so a primitive
+// value flowing where MaterialAttributes are expected stands in for every attribute.
+static FValueRef BroadcastPrimitiveToMaterialAttributes(MIR::FEmitter& Em, FValueRef Value)
+{
+	const UMaterialAggregate* MaterialAttributes = MaterialAttributesAggregate::Get();
+	MIR::TTemporaryArray<FValueRef> SlotValues{ MaterialAttributes->Attributes.Num() };
+	for (int32 i = 0; i < MaterialAttributes->Attributes.Num(); ++i)
+	{
+		const bool bIsCustomOutputSlot = MaterialAttributesAggregate::AttributeIndexToMaterialProperty(i) == MP_CustomOutput;
+		SlotValues[i] = (IsFloatMaterialAttributesSlot(i) && !bIsCustomOutputSlot) ? Value : FValueRef{};
+	}
+	return Em.Aggregate(MaterialAttributes, {}, SlotValues);
+}
+
 // Utility to input a MaterialAttributes value, or return the default instance (with each attribute set to zero).
 static FValueRef InputDefaultMaterialAttributes(MIR::FEmitter& Em, FExpressionInput* Input)
 {
@@ -5990,7 +6005,7 @@ static FValueRef InputDefaultMaterialAttributes(MIR::FEmitter& Em, FExpressionIn
 	// Compatibility profile: legacy content can pass a non-MaterialAttributes value through a MaterialAttributes function input.
 	if (Em.IsCompatibilityProfile() && Value.IsValid() && Value->Type.IsPrimitive())
 	{
-		return MaterialToMIR::BroadcastPrimitiveToMaterialAttributes(Em, Value);
+		return BroadcastPrimitiveToMaterialAttributes(Em, Value);
 	}
 
 	Value = Em.CheckIsAggregate(Value, MaterialAttributes);
@@ -7419,13 +7434,13 @@ void UMaterialExpressionSwitch::Build(MIR::FEmitter& Em)
 		{
 			if (CompiledDefault->Type.IsPrimitive())
 			{
-				CompiledDefault = MaterialToMIR::BroadcastPrimitiveToMaterialAttributes(Em, CompiledDefault);
+				CompiledDefault = BroadcastPrimitiveToMaterialAttributes(Em, CompiledDefault);
 			}
 			for (FValueRef& CompiledInput : CompiledInputs)
 			{
 				if (CompiledInput->Type.IsPrimitive())
 				{
-					CompiledInput = MaterialToMIR::BroadcastPrimitiveToMaterialAttributes(Em, CompiledInput);
+					CompiledInput = BroadcastPrimitiveToMaterialAttributes(Em, CompiledInput);
 				}
 			}
 		}

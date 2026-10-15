@@ -8,8 +8,6 @@
 #include "Materials/MaterialExpressionTextureObjectFromCollection.h"
 #include "Materials/MaterialExpressionViewProperty.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
-#include "Misc/Optional.h"
-#include "Templates/Function.h"
 
 class UObject;
 class UTexture;
@@ -275,20 +273,6 @@ UE_API MIR::FValueRef EmitCustomPrimitiveDataFloat1(MIR::FEmitter& Em, int32 Ind
 // Emits and returns the custom primitive data value starting from given index (float4).
 // This is equivalent to `Em.Vector(EmitCustomPrimitiveDataFloat1(Em, 10), ..., EmitCustomPrimitiveDataFloat1(Em, 13))`.
 UE_API MIR::FValueRef EmitCustomPrimitiveDataFloat4(MIR::FEmitter& Em, int32 Index, const UMaterialExpression* SourceExpression = nullptr);
-
-// Builds a MaterialAttributes value whose slot at each index is MakeSlot(index). A null slot keeps the attribute default.
-UE_API MIR::FValueRef MakeMaterialAttributesPerSlot(MIR::FEmitter& Em, TFunctionRef<MIR::FValueRef(int32 SlotIndex)> MakeSlot);
-
-// Broadcasts a primitive value to the float slots of a MaterialAttributes value, leaving non-float slots (e.g. ShadingModel, FrontMaterial)
-// and custom outputs at their defaults. This mirrors the legacy translator, which compiles the graph once per attribute, so a primitive
-// value flowing where MaterialAttributes are expected stands in for every attribute.
-UE_API MIR::FValueRef BroadcastPrimitiveToMaterialAttributes(MIR::FEmitter& Em, MIR::FValueRef Value);
-
-// Compatibility profile: when Value is a MaterialAttributes value, applies Operation to each of its slots and returns the resulting
-// MaterialAttributes value, mirroring legacy which compiles the graph once per attribute. Non-float and custom output slots are
-// passed through unchanged, as Operation only makes sense on float slots. Returns unset otherwise, so the caller
-// proceeds with its regular primitive path. Use for expressions that validate their input before reaching Em.Operator.
-UE_API TOptional<MIR::FValueRef> TryLiftOverMaterialAttributes(MIR::FEmitter& Em, MIR::FValueRef Value, TFunctionRef<MIR::FValueRef(MIR::FValueRef Slot)> Operation);
 
 } // MaterialToMIR
 

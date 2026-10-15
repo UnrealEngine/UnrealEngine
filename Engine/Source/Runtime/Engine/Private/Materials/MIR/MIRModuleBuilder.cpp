@@ -23,7 +23,6 @@
 #include "Materials/MaterialExpressionSingleLayerWaterMaterialOutput.h"
 #include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
 #include "Materials/MaterialExpressionCustomOutput.h"
-#include "Materials/MaterialToMIR.h" // MIR_TODO Temporary inclusion, will be removed in future refactor
 #include "Materials/MaterialExpressionVertexInterpolator.h"
 #include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/MaterialSharedPrivate.h"
@@ -1089,16 +1088,6 @@ struct MIR::Internal::FModuleBuilder
 			// carries its own deferred error, which reports when the root is analyzed: do not pile a
 			// misleading type-mismatch diagnostic on top of it.
 			check(!MaterialAttributesValue->IsInvalid());
-
-			// Compatibility profile: legacy only rejects a node that does not report a MaterialAttributes result, and otherwise
-			// compiles a primitive value reaching this pin as every attribute.
-			if (Emitter.IsCompatibilityProfile()
-				&& MaterialAttributesValue->Type.IsPrimitive()
-				&& InputDesc.Input->Expression
-				&& InputDesc.Input->Expression->IsResultMaterialAttributes(InputDesc.Input->GetConnectedOutputIndex(), {}))
-			{
-				MaterialAttributesValue = MaterialToMIR::BroadcastPrimitiveToMaterialAttributes(Emitter, MaterialAttributesValue);
-			}
 
 			if (!MaterialAttributesValue->Type.IsPoison() && MaterialAttributesValue->Type.AsAggregate() != MaterialAttributesAggregate::Get())
 			{
