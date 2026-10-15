@@ -771,8 +771,9 @@ void FSceneProxyBase::OnMaterialsUpdated(bool bOverrideMaterialRelevance)
 		bHasVoxels |= MaterialSection.bHasVoxels;
 		bHasCurves |= MaterialSection.bHasCurves;
 
-		// Determine max extent of WPO
-		if (MaterialSection.bAlwaysEvaluateWPO || (bEvaluateWorldPositionOffset && bHasWPO))
+		// Determine max extent of WPO. Don't gate this on bEvaluateWorldPositionOffset: it can be toggled at runtime without updating
+		// materials, and GetMaxWorldPositionOffsetExtent() already returns 0 when WPO isn't evaluated.
+		if (bHasWPO)
 		{
 			MaterialSection.MaxWPOExtent = ShadingMaterial->GetMaxWorldPositionOffsetDisplacement();
 			MaxWPOExtent = FMath::Max(MaxWPOExtent, MaterialSection.MaxWPOExtent);
