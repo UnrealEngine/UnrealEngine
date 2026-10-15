@@ -7,6 +7,8 @@ public class GraphEditor : ModuleRules
 {
 	public GraphEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 		// Enable truncation warnings in this module
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
 
