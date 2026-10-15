@@ -1223,34 +1223,34 @@ struct TTypename<TVariant<Ts...>>
 template<typename T, typename Allocator>
 struct TTypename<TArray<T, Allocator>>
 {
-	inline static constexpr std::string_view RangeBindName = Concat<UEName::ArrayRange, ShortTypename<Allocator>>;
+	inline static constexpr std::string_view RangeBindName = Concat<UEName::ArrayRange, BindParameterSuffix<Allocator>>;
 };
 
 template<>
-struct TShortTypename<FDefaultAllocator> : FOmitTypename {};
+struct TBindParameterSuffix<FDefaultAllocator> : FOmitParameterSuffix {};
 template<>
-struct TShortTypename<FDefaultSetAllocator> : FOmitTypename {};
+struct TBindParameterSuffix<FDefaultSetAllocator> : FOmitParameterSuffix {};
 template<typename T>
-struct TShortTypename<DefaultKeyFuncs<T, false>> : FOmitTypename {};
+struct TBindParameterSuffix<DefaultKeyFuncs<T, false>> : FOmitParameterSuffix {};
 template<typename K, typename V>
-struct TShortTypename<TDefaultMapHashableKeyFuncs<K, V, false>> : FOmitTypename {};
+struct TBindParameterSuffix<TDefaultMapHashableKeyFuncs<K, V, false>> : FOmitParameterSuffix {};
 
 inline constexpr std::string_view InlineAllocatorPrefix = "Inl";
 template<int N>
-struct TShortTypename<TInlineAllocator<N>>
+struct TBindParameterSuffix<TInlineAllocator<N>>
 {
 	inline static constexpr std::string_view Value = Concat<InlineAllocatorPrefix, DecimalString<N>>;
 };
 
 template<int N>
-struct TShortTypename<TInlineSetAllocator<N>> : TShortTypename<TInlineAllocator<N>> {};
+struct TBindParameterSuffix<TInlineSetAllocator<N>> : TBindParameterSuffix<TInlineAllocator<N>> {};
 
 template <typename T, typename KeyFuncs, typename SetAllocator>
 struct TTypename<TSet<T, KeyFuncs, SetAllocator>>
 {
 	inline static constexpr std::string_view DeclName = UEName::Set;
-	inline static constexpr std::string_view BindName = Concat<UEName::Set, ShortTypename<KeyFuncs>, ShortTypename<SetAllocator>>;
-	inline static constexpr std::string_view RangeBindName = Concat<UEName::SetRange, ShortTypename<KeyFuncs>, ShortTypename<SetAllocator>>;
+	inline static constexpr std::string_view BindName = Concat<UEName::Set, BindParameterSuffix<KeyFuncs>, BindParameterSuffix<SetAllocator>>;
+	inline static constexpr std::string_view RangeBindName = Concat<UEName::SetRange, BindParameterSuffix<KeyFuncs>, BindParameterSuffix<SetAllocator>>;
 	using Parameters = std::tuple<T>;
 };
 
@@ -1258,8 +1258,8 @@ template <typename K, typename V, typename SetAllocator, typename KeyFuncs>
 struct TTypename<TMap<K, V, SetAllocator, KeyFuncs>>
 {
 	inline static constexpr std::string_view DeclName = UEName::Map;
-	inline static constexpr std::string_view BindName = Concat<UEName::Map, ShortTypename<KeyFuncs>, ShortTypename<SetAllocator>>;
-	inline static constexpr std::string_view RangeBindName = Concat<UEName::MapRange, ShortTypename<KeyFuncs>, ShortTypename<SetAllocator>>;
+	inline static constexpr std::string_view BindName = Concat<UEName::Map, BindParameterSuffix<KeyFuncs>, BindParameterSuffix<SetAllocator>>;
+	inline static constexpr std::string_view RangeBindName = Concat<UEName::MapRange, BindParameterSuffix<KeyFuncs>, BindParameterSuffix<SetAllocator>>;
 	using Parameters = std::tuple<K, V>;
 };
 

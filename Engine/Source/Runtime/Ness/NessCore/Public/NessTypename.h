@@ -65,14 +65,19 @@ struct TTypename<T>
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-// WIP type trait used to type-erase range bind names, might get folded into TTypename
+// Register bind typename suffix for template parameters type-erased in the declared name
+//
+// TTypename<T>::BindName and DeclName share template parameters. Parameters controlling
+// pure runtime concerns are omitted, like allocator or thread-safety. Instead they append
+// a suffix to the base bind name to form a unique typename for in-memory serialization. 
 template<typename T>
-struct TShortTypename;
+struct TBindParameterSuffix;
 
 template<typename T>
-constexpr std::string_view ShortTypename = TShortTypename<T>::Value;
+constexpr std::string_view BindParameterSuffix = TBindParameterSuffix<T>::Value;
 
-struct FOmitTypename { inline static constexpr std::string_view Value{}; };
+// Allows omitting suffix for default types of template parameters
+struct FOmitParameterSuffix { inline static constexpr std::string_view Value{}; };
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -84,6 +89,5 @@ struct TDecimalTypename : FDecimalTypename { static constexpr uint64 Value = N; 
 
 template<typename T>
 concept DecimalTypename = std::is_base_of_v<FDecimalTypename, T>;
-
 
 } // namespace UE::Ness
