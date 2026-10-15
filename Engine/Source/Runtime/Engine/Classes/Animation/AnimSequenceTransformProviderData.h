@@ -4,7 +4,6 @@
 
 #include "Animation/TransformProviderData.h"
 #include "Experimental/Containers/RobinHoodHashTable.h"
-#include "RenderCommandFence.h"
 #include "SkinningDefinitions.h"
 #include "SkeletalRenderPublic.h"
 #include "UObject/ObjectPtr.h"
@@ -14,6 +13,8 @@
 #include "Templates/PimplPtr.h"
 
 #include "IO/IoHash.h"
+
+#include <atomic>
 
 #include "AnimSequenceTransformProviderData.generated.h"
 
@@ -1437,6 +1438,7 @@ private:
 	TSparseArray<FAnimSequenceTrackBlendState> BlendStates;
 	uint32 MeshSpaceMask = 0;
 	uint32 LayerModeMask = 0;
+	std::atomic<uint64> AppliedSubmitSerial{ 0 };
 
 	friend class FAnimSequenceTransformProviderProxy;
 	friend class UAnimSequenceTransformProviderDataInstance;
@@ -1778,6 +1780,7 @@ private:
 	friend class FAnimSequenceTransformProviderSnapshotTest;
 	friend class FAnimSequenceTransformProviderMirrorBoundsTest;
 	friend class FAnimSequenceTransformProviderSlotTombstoneTest;
+	friend class FAnimSequenceTransformProviderEnableStateTest;
 	friend class FAnimSequenceTransformProviderParentBoundsTest;
 	friend class FAnimSequenceTransformProviderEffectiveMirrorTest;
 	friend class FAnimSequenceTransformProviderBoundsMatrixTest;
@@ -1981,7 +1984,7 @@ private:
 	void MarkSequenceDataChanged();
 	ENGINE_API void EnqueueBoundsFromRenderThread(TConstArrayView<FAnimSequenceTransformProviderBoundsResult> Results);
 	void DrainPendingBounds(UWorld* World, ELevelTick TickType, float DeltaSeconds);
-	bool BuildSequenceSlotBounds();
+	bool RebuildSequenceSlotSummary();
 	FBoxSphereBounds GetProvisionalBoundsSeed() const;
 	bool CanMirror() const;
 	FAnimSequenceBoundsCache::FContext MakeBoundsContext() const;
@@ -2020,9 +2023,10 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UAnimSequence>> PendingSequenceReleases;
 
-	/** Entries [0, FencedReleaseCount) are covered by the armed fence; later entries await the next signal. */
-	FRenderCommandFence SequenceReleaseFence;
+	/** Entries [0, FencedReleaseCount) are released once the render thread has applied submit FencedReleaseSerial. */
 	int32 FencedReleaseCount = 0;
+	uint64 FencedReleaseSerial = 0;
+	uint64 SubmitSerial = 0;
 
 	void QueueSequenceRelease(int32 SlotIndex);
 	void SignalSequenceReleaseFence();
@@ -2075,8 +2079,8 @@ private:
 	TArray<FBlendSpaceCache> BlendSpaceCaches;
 
 	bool bTrackPoolsDirty = false;
-	bool bPendingRenderStateDirty = false;
 	bool bNeedsPostLoadInit = false;
+	bool bAllActiveSlotsPlayable = false;
 
 	friend class FAnimSequenceTransformProviderCompilingManager;
 	friend class UAnimSequenceTransformProviderData;
@@ -2088,6 +2092,7 @@ private:
 	friend class FAnimSequenceTransformProviderSnapshotTest;
 	friend class FAnimSequenceTransformProviderMirrorBoundsTest;
 	friend class FAnimSequenceTransformProviderSlotTombstoneTest;
+	friend class FAnimSequenceTransformProviderEnableStateTest;
 	friend class FAnimSequenceTransformProviderParentBoundsTest;
 	friend class FAnimSequenceTransformProviderEffectiveMirrorTest;
 	friend class FAnimSequenceTransformProviderBoundsMatrixTest;

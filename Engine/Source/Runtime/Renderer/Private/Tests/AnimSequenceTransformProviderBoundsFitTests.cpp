@@ -6,6 +6,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "Skinning/AnimSequenceTransformProvider.h"
+#include "Skinning/AnimSequenceTransformProviderBoundsDispatch.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimSequenceTransformProviderBoundsFitTrackerTest,
 	"System.Renderer.AnimSequenceTransformProvider.BoundsFitTracker",
@@ -193,6 +194,56 @@ bool FAnimSequenceTransformProviderBoundsFitReduceTest::RunTest(const FString& P
 
 	ReduceBoundsFitEntries(0, IsSameFit, GetEntryBounds, Runs);
 	TestEqual(TEXT("No entries produce no runs"), Runs.Num(), 0);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimSequenceTransformProviderBoundsDispatchSplitTest,
+	"System.Renderer.AnimSequenceTransformProvider.BoundsDispatchSplit",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FAnimSequenceTransformProviderBoundsDispatchSplitTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::AnimSequenceTransformProvider;
+
+	struct FCase
+	{
+		const TCHAR* Name;
+		uint32 NumRequests;
+		uint32 InstancesPerGroup;
+		uint32 MaxGroupsPerDispatch;
+		int32 ExpectedNumChunks;
+	};
+
+	const FCase Cases[] =
+	{
+		{ TEXT("No requests"), 0u, 4u, 10u, 0 },
+		{ TEXT("Fits in one dispatch"), 37u, 4u, 10u, 1 },
+		{ TEXT("Exactly one full dispatch"), 40u, 4u, 10u, 1 },
+		{ TEXT("One request over the limit"), 41u, 4u, 10u, 2 },
+		{ TEXT("Several dispatches with a remainder"), 105u, 4u, 10u, 3 },
+		{ TEXT("One group per dispatch"), 7u, 3u, 1u, 3 },
+		{ TEXT("One instance per group"), 5u, 1u, 2u, 3 },
+		{ TEXT("Limit large enough to overflow 32 bits"), 1000u, 32u, MAX_uint32, 1 },
+	};
+
+	for (const FCase& Case : Cases)
+	{
+		const FBoundsDispatchChunks Chunks = SplitBoundsDispatch(Case.NumRequests, Case.InstancesPerGroup, Case.MaxGroupsPerDispatch);
+		TestEqual(FString::Printf(TEXT("%s: chunk count"), Case.Name), Chunks.Num(), Case.ExpectedNumChunks);
+
+		// Chunks cover every request once, in order, each within the group limit and with enough groups for its requests.
+		uint32 NextRequest = 0;
+		for (const FBoundsDispatchChunk& Chunk : Chunks)
+		{
+			TestEqual(FString::Printf(TEXT("%s: chunk starts where the previous ended"), Case.Name), Chunk.FirstRequest, NextRequest);
+			TestTrue(FString::Printf(TEXT("%s: chunk is not empty"), Case.Name), Chunk.NumRequests > 0u);
+			TestTrue(FString::Printf(TEXT("%s: chunk is within the group limit"), Case.Name), Chunk.NumGroups <= Case.MaxGroupsPerDispatch);
+			TestEqual(FString::Printf(TEXT("%s: chunk has just enough groups"), Case.Name), Chunk.NumGroups, FMath::DivideAndRoundUp(Chunk.NumRequests, Case.InstancesPerGroup));
+			NextRequest += Chunk.NumRequests;
+		}
+		TestEqual(FString::Printf(TEXT("%s: all requests covered"), Case.Name), NextRequest, Case.NumRequests);
+	}
 
 	return true;
 }

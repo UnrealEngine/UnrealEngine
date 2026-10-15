@@ -362,7 +362,7 @@ UAnimSequenceTransformProviderDataInstance* UAnimSequenceTransformProviderBuilde
 	Instance->ConservativeBoundsSeed = TargetSkinnedAsset->GetBounds();
 	const bool bMarkDirty = false;
 	Instance->InitLayerPools(bMarkDirty);
-	Instance->BuildSequenceSlotBounds();
+	Instance->RebuildSequenceSlotSummary();
 	return Instance;
 }
 

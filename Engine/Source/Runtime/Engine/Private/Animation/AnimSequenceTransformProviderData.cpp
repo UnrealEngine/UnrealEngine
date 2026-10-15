@@ -2029,18 +2029,7 @@ bool UAnimSequenceTransformProviderDataInstance::IsEnabled() const
 
 	// Released slots are tombstones and are skipped; only live entries have to be playable. An
 	// instance whose slots have all been released has nothing to drive the tracks with.
-	if (!SequenceSlots.HasActiveTracks())
-	{
-		return false;
-	}
-
-	bool bAllActiveSlotsValid = true;
-	SequenceSlots.EnumerateActiveTracks([this, &bAllActiveSlotsValid](int32 SequenceIndex)
-	{
-		bAllActiveSlotsValid &= Sequences.IsValidIndex(SequenceIndex) && Sequences[SequenceIndex].Sequence != nullptr;
-	});
-
-	return bAllActiveSlotsValid;
+	return SequenceSlots.HasActiveTracks() && bAllActiveSlotsPlayable;
 }
 
 uint32 UAnimSequenceTransformProviderDataInstance::GetUniqueAnimationCount(const USkinnedAsset* /*SkinnedAsset*/) const
@@ -2125,11 +2114,6 @@ void UAnimSequenceTransformProviderDataInstance::BeginDestroy()
 
 void UAnimSequenceTransformProviderDataInstance::MarkOwnerRenderStateDirty()
 {
-	if (bPendingRenderStateDirty)
-	{
-		return;
-	}
-
 	if (!CachedOwnerComponent)
 	{
 		CachedOwnerComponent = GetTypedOuter<UInstancedSkinnedMeshComponent>();
@@ -2137,8 +2121,7 @@ void UAnimSequenceTransformProviderDataInstance::MarkOwnerRenderStateDirty()
 
 	if (IsValid(CachedOwnerComponent))
 	{
-		CachedOwnerComponent->MarkRenderInstancesDirty();
-		bPendingRenderStateDirty = true;
+		CachedOwnerComponent->MarkTransformProviderDirty();
 	}
 }
 
@@ -2152,7 +2135,6 @@ void UAnimSequenceTransformProviderDataInstance::RecreateOwnerRenderState()
 	if (IsValid(CachedOwnerComponent))
 	{
 		CachedOwnerComponent->MarkRenderStateDirty();
-		bPendingRenderStateDirty = true;
 	}
 }
 
@@ -2209,7 +2191,7 @@ void UAnimSequenceTransformProviderDataInstance::DrainPendingBounds(UWorld* Worl
 	}
 }
 
-bool UAnimSequenceTransformProviderDataInstance::BuildSequenceSlotBounds()
+bool UAnimSequenceTransformProviderDataInstance::RebuildSequenceSlotSummary()
 {
 	const FBoxSphereBounds PreviousBounds = SequenceBoundsUnion;
 
@@ -2217,9 +2199,12 @@ bool UAnimSequenceTransformProviderDataInstance::BuildSequenceSlotBounds()
 		? GetProvisionalBoundsSeed()
 		: FBoxSphereBounds(ForceInit);
 
+	bAllActiveSlotsPlayable = true;
 	bool bHasBounds = SequenceBoundsUnion.SphereRadius > 0.0f;
 	SequenceSlots.EnumerateActiveTracks([this, &bHasBounds](int32 SlotIndex)
 	{
+		bAllActiveSlotsPlayable &= Sequences.IsValidIndex(SlotIndex) && Sequences[SlotIndex].Sequence != nullptr;
+
 		const FAnimSequenceSlotData& SlotData = SequenceSlots.GetData(SlotIndex);
 		const FBoxSphereBounds SlotBounds = SlotData.Bounds.IsResolved()
 			? SlotData.Bounds.GetBounds()
@@ -2242,7 +2227,7 @@ bool UAnimSequenceTransformProviderDataInstance::BuildSequenceSlotBounds()
 
 void UAnimSequenceTransformProviderDataInstance::MarkSequenceDataChanged()
 {
-	if (BuildSequenceSlotBounds())
+	if (RebuildSequenceSlotSummary())
 	{
 		MarkOwnerBoundsDirty();
 	}
@@ -2758,8 +2743,6 @@ void UAnimSequenceTransformProviderDataInstance::SubmitChanges()
 
 	InitializeLoadedTracks(AnchorTime);
 
-	bPendingRenderStateDirty = false;
-
 	const int32 NumLayers = Layers.Num();
 
 	bool bAnyDirty = bTrackPoolsDirty || SequenceSlots.GetNumDirtyTracks() > 0;
@@ -2819,6 +2802,8 @@ void UAnimSequenceTransformProviderDataInstance::SubmitChanges()
 			TrackerData->BeginEvaluation(GetWorldTime(), GFrameCounter);
 		}
 
+		const uint64 Serial = ++SubmitSerial;
+
 		ENQUEUE_RENDER_COMMAND(AnimSequenceDataInstanceSubmit)(
 			[
 				  &RenderData  = *RenderData
@@ -2827,10 +2812,12 @@ void UAnimSequenceTransformProviderDataInstance::SubmitChanges()
 				, Patches      = MoveTemp(Patches)
 				, InLayers     = MoveTemp(PatchLayers)
 				, AnchorTime
+				, Serial
 			](FRHICommandList&) mutable
 		{
 			RenderData.PatchSequenceSlots(SlotPatch, SlotEntries);
 			RenderData.Patch(MoveTemp(Patches), MoveTemp(InLayers), AnchorTime);
+			RenderData.AppliedSubmitSerial.store(Serial, std::memory_order_release);
 		});
 
 		SignalSequenceReleaseFence();
@@ -2962,7 +2949,7 @@ void UAnimSequenceTransformProviderDataInstance::RefreshSnapshotSequenceBounds()
 		SequenceSlots.UpdateTrack(SequenceIndex, SlotData);
 	});
 
-	BuildSequenceSlotBounds();
+	RebuildSequenceSlotSummary();
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3128,15 +3115,15 @@ void UAnimSequenceTransformProviderDataInstance::SignalSequenceReleaseFence()
 	if (PendingSequenceReleases.Num() > 0)
 	{
 		// Only the entries queued so far are released by the command enqueued above. Entries
-		// queued later must wait for a subsequent signal and fence.
+		// queued later must wait for a subsequent submit.
 		FencedReleaseCount = PendingSequenceReleases.Num();
-		SequenceReleaseFence.BeginFence();
+		FencedReleaseSerial = SubmitSerial;
 	}
 }
 
 void UAnimSequenceTransformProviderDataInstance::CompleteSequenceReleaseFence()
 {
-	if (SequenceReleaseFence.IsFenceComplete() && FencedReleaseCount > 0)
+	if (FencedReleaseCount > 0 && RenderData->AppliedSubmitSerial.load(std::memory_order_acquire) >= FencedReleaseSerial)
 	{
 		PendingSequenceReleases.RemoveAt(0, FencedReleaseCount);
 		FencedReleaseCount = 0;

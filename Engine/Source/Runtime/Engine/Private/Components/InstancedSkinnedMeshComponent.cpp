@@ -494,6 +494,20 @@ UTransformProviderData* UInstancedSkinnedMeshComponent::GetTransformProvider() c
 	return TransformProvider.Get();
 }
 
+void UInstancedSkinnedMeshComponent::MarkTransformProviderDirty()
+{
+	// The proxy decides once whether to use the provider, from IsEnabled() at creation. A change of that answer needs a new proxy.
+	const bool bTransformProviderEnabled = TransformProvider != nullptr && TransformProvider->IsEnabled();
+	if (bTransformProviderEnabled != bProxyBuiltWithEnabledProvider)
+	{
+		MarkRenderStateDirty();
+	}
+	else
+	{
+		MarkRenderInstancesDirty();
+	}
+}
+
 void UInstancedSkinnedMeshComponent::MarkAnimationBoundsDirty()
 {
 	InvalidateCachedBounds();
@@ -1199,6 +1213,10 @@ FPrimitiveSceneProxy* UInstancedSkinnedMeshComponent::CreateSceneProxy()
 	FPrimitiveSceneProxy* Result = nullptr;
 	FSkeletalMeshRenderData* SkelMeshRenderData = GetSkeletalMeshRenderData();
 
+	// Recorded before any early out, so MarkTransformProviderDirty compares against the latest attempt.
+	const bool bTransformProviderEnabled = TransformProvider != nullptr && TransformProvider->IsEnabled();
+	bProxyBuiltWithEnabledProvider = bTransformProviderEnabled;
+
 #if WITH_EDITOR
 	if (!bIsInstanceDataApplyCompleted)
 	{
@@ -1212,7 +1230,7 @@ FPrimitiveSceneProxy* UInstancedSkinnedMeshComponent::CreateSceneProxy()
 		return nullptr;
 	}
 
-	if (TransformProvider != nullptr && TransformProvider->IsEnabled())
+	if (bTransformProviderEnabled)
 	{
 		if (TransformProvider->IsCompiling())
 		{

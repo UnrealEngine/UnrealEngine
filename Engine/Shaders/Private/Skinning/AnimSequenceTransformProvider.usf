@@ -135,13 +135,12 @@ FBoneTransformWithUniformScale EvaluateAndRetargetBone(
 	FBoneRetargetingData RetargetingData = LoadBoneRetargetingData(RetargetingDataBuffer, RetargetingDataBufferOffset, BoneIndex);
 
 	const uint RetargetingTransformIndex = BoneIndex * (RetargetingData.bRequiresRefPoseRetarget ? 2 : 1);
-	const bool bIsRootBone               = BoneIndex == 0;
 
 	FBoneTransformWithUniformScale RetargetingTransform = LoadBoneTransformWithUniformScale(SequenceTransformBuffer, RetargetingTransformBufferOffset, RetargetingTransformIndex);
 
-	if (RetargetingData.AnimBoneIndex == INVALID_BONE_INDEX)
+	if (RetargetingData.AnimBoneIndex == INVALID_BONE_INDEX || RetargetingData.bLockRootBone)
 	{
-		// When the anim bone doesn't exist the ref pose is stored in the retargeting transform.
+		// The mesh ref pose is stored in the retargeting transform: the anim bone doesn't exist, or the root is locked to it.
 		return RetargetingTransform;
 	}
 
@@ -152,7 +151,7 @@ FBoneTransformWithUniformScale EvaluateAndRetargetBone(
 	FBoneTransformWithUniformScale MeshLocalTransformB    = LoadBoneTransformWithUniformScale(SequenceTransformBuffer, SequenceTransformBufferOffset, KeyIndexB);
 	FBoneTransformWithUniformScale MeshLocalAnimTransform = BlendBoneTransformsWithUniformScale(MeshLocalTransformA, MeshLocalTransformB, Alpha);
 
-	if (RetargetingData.bRequiresRefPoseRetarget && (!bIsRootBone || !RetargetingData.bLockRootBone))
+	if (RetargetingData.bRequiresRefPoseRetarget)
 	{
 		FBoneTransformWithUniformScale RefPoseData = LoadBoneTransformWithUniformScale(SequenceTransformBuffer, RetargetingTransformBufferOffset, RetargetingTransformIndex + 1);
 
@@ -177,10 +176,6 @@ FBoneTransformWithUniformScale EvaluateAndRetargetBone(
 
 		case RETARGET_MODE_SKELETON:
 			MeshLocalAnimTransform.Location = RetargetingTransform.Location;
-			if (bIsRootBone && RetargetingData.bLockRootBone)
-			{
-				MeshLocalAnimTransform.Rotation = RetargetingTransform.Rotation;
-			}
 			break;
 
 		case RETARGET_MODE_ANIMATION_RELATIVE:
