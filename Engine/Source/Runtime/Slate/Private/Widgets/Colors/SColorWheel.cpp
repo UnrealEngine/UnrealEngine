@@ -83,6 +83,7 @@ FReply SColorWheel::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerE
 	{
 		bDragging = false;
 		bHighPrecision = false;
+		bHasPendingMouseEvent = false;
 
 		OnMouseCaptureEnd.ExecuteIfBound();
 
@@ -108,6 +109,7 @@ FReply SColorWheel::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent
 	{
 		bDragging = true;
 		LastWheelPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+		LastCursorPosition = MouseEvent.GetScreenSpacePosition();
 	}
 
 	if (bProcessMouseMoveImmediate)
@@ -118,6 +120,7 @@ FReply SColorWheel::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent
 	{
 		LastGeometry = MyGeometry;
 		LastMouseEvent = MouseEvent;
+		bHasPendingMouseEvent = true;
 	}
 
 	bHighPrecision = MouseEvent.IsControlDown();
@@ -131,11 +134,12 @@ FReply SColorWheel::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent
 
 void SColorWheel::OnFinishedPointerInput()
 {
-	if (bDragging && !LastMouseEvent.GetCursorDelta().IsNearlyZero() && !bProcessMouseMoveImmediate)
+	if (bDragging && bHasPendingMouseEvent && !bProcessMouseMoveImmediate)
 	{
 		ProcessMouseAction(LastGeometry, LastMouseEvent, true);
 		LastGeometry = FGeometry();
 		LastMouseEvent = FPointerEvent();
+		bHasPendingMouseEvent = false;
 	}
 }
 
@@ -198,7 +202,9 @@ bool SColorWheel::ProcessMouseAction(const FGeometry& MyGeometry, const FPointer
 	if (bDragging)
 	{
 		constexpr float WheelSensitivity = 0.35f;
-		FVector2f Delta = MouseEvent.GetCursorDelta() * WheelSensitivity;
+		const bool bUseRawDelta = FSlateApplicationBase::Get().GetPlatformApplication()->IsUsingHighPrecisionMouseMode();
+		FVector2f Delta = (bUseRawDelta ? MouseEvent.GetCursorDelta() : (MouseEvent.GetScreenSpacePosition() - LastCursorPosition)) * WheelSensitivity;
+		LastCursorPosition = MouseEvent.GetScreenSpacePosition();
 
 		if (bHighPrecision)
 		{
@@ -253,7 +259,7 @@ bool SColorWheel::ProcessMouseAction(const FGeometry& MyGeometry, const FPointer
 
 FCursorReply SColorWheel::OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
 {
-	return bDragging ?
+	return HasMouseCapture() ?
 		FCursorReply::Cursor(EMouseCursor::None) :
 		FCursorReply::Cursor(EMouseCursor::Default);
 }

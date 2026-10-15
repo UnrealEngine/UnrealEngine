@@ -235,6 +235,11 @@ public:
 	/** Creates a standalone eye dropper button that functions identically to the button within the color picker */
 	static APPFRAMEWORK_API TSharedRef<SButton> CreateStandaloneEyeDropperButton(const FEyeDropperButtonArgs& InArgs);
 
+	// Begin SWidget overrides
+	virtual bool SupportsKeyboardFocus() const override { return true; }
+	APPFRAMEWORK_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	// End SWidget overrides
+
 protected:
 
 	/** Backup all the colors that are being modified */

@@ -735,7 +735,7 @@ TSharedRef<SWidget> SColorPicker::MakeColorSpinBox(EColorPickerChannels Channel,
 		break;
 		
 	case EColorPickerChannels::Alpha:
-		MaxValue = 1.0f;
+		MaxValue = HDRMaxValue;
 		SliderLabel = LOCTEXT("AlphaSliderLabel", "A");
 		SliderTooltip = LOCTEXT("AlphaSliderToolTip", "Alpha");
 		break;
@@ -950,6 +950,17 @@ TArray<FLinearColor> SColorPicker::GetGradientColors( EColorPickerChannels Chann
 EColorBlockAlphaDisplayMode SColorPicker::HandleColorPreviewAlphaMode() const
 {
 	return bUseAlpha.Get() ? EColorBlockAlphaDisplayMode::SeparateReverse : EColorBlockAlphaDisplayMode::Ignore;
+}
+
+
+FReply SColorPicker::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	if ((InKeyEvent.GetKey() == EKeys::Escape) && (ParentWindowPtr.IsValid() || (bValidCreationOverrideExists && SColorPicker::OnColorPickerDestroyOverride.IsBound())))
+	{
+		return HandleCancelButtonClicked();
+	}
+
+	return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
 }
 
 
@@ -1245,7 +1256,7 @@ void SColorPicker::HandleInteractiveChangeBegin()
 {
 	if (HasFocusedDescendants())
 	{
-		FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::Cleared);
+		FSlateApplication::Get().SetKeyboardFocus(SharedThis(this), EFocusCause::Cleared);
 	}
 
 	BeginInteractiveChange();

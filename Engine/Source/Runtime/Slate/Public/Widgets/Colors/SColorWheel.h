@@ -138,11 +138,17 @@ private:
 	/** Cached mouse position to restore after dragging. */
 	FVector2f LastWheelPosition;
 
+	/** Last cursor screen position processed while dragging. */
+	FVector2f LastCursorPosition;
+
 	/** Last Geometry to use after dragging. */
 	FGeometry LastGeometry;
 
 	/** Last mouse event to use after dragging. */
 	FPointerEvent LastMouseEvent;
+
+	/** Whether LastMouseEvent holds a move that hasn't been processed yet. */
+	bool bHasPendingMouseEvent = false;
 
 private:
 
