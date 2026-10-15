@@ -90,8 +90,8 @@ namespace UnrealBuildTool
 		{
 			AddInternalDependency(FileItem);
 
-			Task? task = FileHashCache.WriteFileIfChanged(FileItem, Contents, Logger, AllowAsync);
-			if (task != null)
+			Task task = FileHashCache.WriteFileIfChangedAsync(FileItem, Contents, Logger, AllowAsync);
+			if (!task.IsCompletedSuccessfully)
 			{
 				WriteTasks.Add(task);
 			}
@@ -102,8 +102,8 @@ namespace UnrealBuildTool
 		{
 			AddInternalDependency(FileItem);
 
-			Task? task = FileHashCache.WriteFileIfChanged(FileItem, ContentLines, Logger, AllowAsync);
-			if (task != null)
+			Task task = FileHashCache.WriteFileIfChangedAsync(FileItem, ContentLines, Logger, AllowAsync);
+			if (!task.IsCompletedSuccessfully)
 			{
 				WriteTasks.Add(task);
 			}

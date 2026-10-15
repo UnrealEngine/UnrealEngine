@@ -271,7 +271,7 @@ namespace UnrealBuildTool
 				// Save all the caches
 				using (UbtTracer.StartActiveSpan("Saving caches"))
 				{
-					fileHashCache.SaveAll(Logger);
+					await fileHashCache.SaveAllAsync(Logger);
 					SourceFileMetadataCache.SaveAll();
 					cppDependencyCache.SaveAll();
 				}

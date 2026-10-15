@@ -279,7 +279,7 @@ namespace UnrealBuildTool
 		/// <param name="GeneratedProjectFile">Returns the .xcworkspace that was made</param>
 		public static void GenerateRunOnlyXcodeProject(FileReference? UProjectFile, UnrealTargetPlatform Platform, string TargetName, bool bForDistribution, bool bNoEntitlements, ILogger Logger, out DirectoryReference? GeneratedProjectFile)
 		{
-			AppleToolChain.GenerateRunOnlyXcodeProject(UProjectFile, Platform, TargetName, bForDistribution, bNoEntitlements, Logger, out GeneratedProjectFile);
+			GeneratedProjectFile = AppleToolChain.GenerateRunOnlyXcodeProjectAsync(UProjectFile, Platform, TargetName, bForDistribution, bNoEntitlements, Logger).GetAwaiter().GetResult();
 		}
 
 		/// <summary>

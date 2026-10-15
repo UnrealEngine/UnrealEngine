@@ -976,7 +976,7 @@ namespace UnrealBuildTool
 
 		#region Stub Xcode Projects
 
-		internal static bool GenerateProjectFiles(FileReference? ProjectFile, string[] Arguments, string? SingleTargetName, ILogger Logger, out DirectoryReference? XcodeProjectFile)
+		internal static async Task<DirectoryReference?> GenerateProjectFilesAsync(FileReference? ProjectFile, string[] Arguments, string? SingleTargetName, ILogger Logger)
 		{
 			ProjectFileGenerator.bGenerateProjectFiles = true;
 			try
@@ -993,21 +993,21 @@ namespace UnrealBuildTool
 				Generator.SingleTargetName = SingleTargetName;
 				// don't need the editor data since these are stub projects
 				ProjectFileGenerator.Current = Generator;
-				bool bSucces = Generator.GenerateProjectFiles(PlatformProjectGenerators, Arguments, Logger);
+				// TODO: The result of this call has never been consumed.
+				// It's implicitly assumed that `Generator.XCWorkspace` is null iff GenerateProjectFiles fails.
+				_ = await Generator.GenerateProjectFilesAsync(PlatformProjectGenerators, Arguments, Logger);
 				ProjectFileGenerator.Current = null;
-				XcodeProjectFile = Generator.XCWorkspace;
-				return bSucces;
+				return Generator.XCWorkspace;
 			}
 			catch (Exception ex)
 			{
-				XcodeProjectFile = null;
 				Logger.LogError(ex, "{Exception}", ex.ToString());
 			}
 			finally
 			{
 				ProjectFileGenerator.bGenerateProjectFiles = false;
 			}
-			return false;
+			return null;
 		}
 
 		/// <summary>
@@ -1019,8 +1019,8 @@ namespace UnrealBuildTool
 		/// <param name="bForDistribution">True if this is making a bild for uploading to app store</param>
 		/// <param name="bNoEntitlements">True if we shouldn't use entitlements</param>
 		/// <param name="Logger">Logging object</param>
-		/// <param name="GeneratedProjectFile">Returns the .xcworkspace that was made</param>
-		internal static void GenerateRunOnlyXcodeProject(FileReference? UProjectFile, UnrealTargetPlatform Platform, string TargetName, bool bForDistribution, bool bNoEntitlements, ILogger Logger, out DirectoryReference? GeneratedProjectFile)
+		/// <returns>The .xcworkspace that was made</returns>
+		internal static async Task<DirectoryReference?> GenerateRunOnlyXcodeProjectAsync(FileReference? UProjectFile, UnrealTargetPlatform Platform, string TargetName, bool bForDistribution, bool bNoEntitlements, ILogger Logger)
 		{
 			List<string> Options = new()
 			{
@@ -1057,8 +1057,9 @@ namespace UnrealBuildTool
 			// we need to be in Engine/Source for some build.cs files
 			string CurrentCWD = Environment.CurrentDirectory;
 			Environment.CurrentDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Source").FullName;
-			GenerateProjectFiles(UProjectFile, Options.ToArray(), TargetName, Logger, out GeneratedProjectFile);
+			DirectoryReference? GeneratedProjectFile = await GenerateProjectFilesAsync(UProjectFile, Options.ToArray(), TargetName, Logger);
 			Environment.CurrentDirectory = CurrentCWD;
+			return GeneratedProjectFile;
 		}
 
 		static string IdOrNameParam(string Id)

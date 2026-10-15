@@ -59,7 +59,7 @@ namespace UnrealBuildTool
 		/// <param name="Arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
 		/// <param name="Logger"></param>
-		public Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			// Apply any command line arguments to this class
 			Arguments.ApplyTo(this);
@@ -258,9 +258,7 @@ namespace UnrealBuildTool
 
 				ProjectFileGenerator.Current = Pair.Value;
 				Arguments.ApplyTo(Pair.Value);
-#pragma warning disable 0618 // Type or member is obsolete
-				bGenerateSuccess = Pair.Value.GenerateProjectFiles(PlatformProjectGenerators, Arguments.GetRawArray(), false, Logger);
-#pragma warning restore 0618 // Type or member is obsolete
+				bGenerateSuccess = await Pair.Value.GenerateProjectFilesAsync(PlatformProjectGenerators, Arguments.GetRawArray(), Logger);
 				ProjectFileGenerator.Current = null;
 
 				if (!bGenerateSuccess)
@@ -272,7 +270,7 @@ namespace UnrealBuildTool
 			{
 				Generators.First().Value.GenerateQueryTargetsDataForEditor(Arguments.GetRawArray(), Logger);
 			}
-			return bGenerateSuccess ? Task.FromResult((int)CompilationResult.Succeeded) : Task.FromResult((int)CompilationResult.OtherCompilationError);
+			return bGenerateSuccess ? (int)CompilationResult.Succeeded : (int)CompilationResult.OtherCompilationError;
 		}
 
 		private void ValidateProjectFileFormats(ILogger Logger)

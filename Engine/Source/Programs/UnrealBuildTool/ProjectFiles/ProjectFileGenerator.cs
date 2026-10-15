@@ -1044,22 +1044,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="PlatformProjectGenerators">The registered platform project generators</param>
 		/// <param name="Arguments">Command-line arguments</param>
-		/// <param name="bCacheDataForEditor">If true, write out target data for the editor</param>
 		/// <param name="Logger">Logger for output</param>
-		[Obsolete("Deprecated in UE5.6 - bCacheDataForEditor has been removed from the GenerateProjectFiles signature.")]
-		public virtual bool GenerateProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, string[] Arguments, bool bCacheDataForEditor, ILogger Logger)
-		{
-			return GenerateProjectFiles(PlatformProjectGenerators, Arguments, Logger);
-		}
-
-		/// <summary>
-		/// Generates a Visual Studio solution file and Visual C++ project files for all known engine and game targets.
-		/// Does not actually build anything.
-		/// </summary>
-		/// <param name="PlatformProjectGenerators">The registered platform project generators</param>
-		/// <param name="Arguments">Command-line arguments</param>
-		/// <param name="Logger">Logger for output</param>
-		public virtual bool GenerateProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, string[] Arguments, ILogger Logger)
+		public virtual async Task<bool> GenerateProjectFilesAsync(PlatformProjectGeneratorCollection PlatformProjectGenerators, string[] Arguments, ILogger Logger)
 		{
 			bool bSuccess = true;
 
@@ -1160,9 +1146,9 @@ namespace UnrealBuildTool
 
 			// Write out the name of the primary project file and it's path, so the runtime knows to use it
 			FileReference PrimaryProjectNameLocation = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "ProjectFiles", "PrimaryProjectName.txt");
-			_fileHashCache.WriteFileIfChanged(FileItem.GetItemByFileReference(PrimaryProjectNameLocation), PrimaryProjectName, Logger, false);
+			await _fileHashCache.WriteFileIfChangedAsync(FileItem.GetItemByFileReference(PrimaryProjectNameLocation), PrimaryProjectName, Logger, false);
 			FileReference PrimaryProjectPathLocation = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "ProjectFiles", "PrimaryProjectPath.txt");
-			_fileHashCache.WriteFileIfChanged(FileItem.GetItemByFileReference(PrimaryProjectPathLocation), DirectoryReference.Combine(PrimaryProjectPath, PrimaryProjectName).FullName.Replace("\\", "/", StringComparison.InvariantCultureIgnoreCase), Logger, false);
+			await _fileHashCache.WriteFileIfChangedAsync(FileItem.GetItemByFileReference(PrimaryProjectPathLocation), DirectoryReference.Combine(PrimaryProjectPath, PrimaryProjectName).FullName.Replace("\\", "/", StringComparison.InvariantCultureIgnoreCase), Logger, false);
 
 			bool bCleanProjectFiles = Arguments.Any(x => x.Equals("-CleanProjects", StringComparison.OrdinalIgnoreCase));
 			if (bCleanProjectFiles)
@@ -1373,8 +1359,8 @@ namespace UnrealBuildTool
 					}
 				});
 
-				GameTask.Wait();
-				EngineTask.Wait();
+				await GameTask;
+				await EngineTask;
 
 				foreach (ProjectFile CurModProject in ModProjects)
 				{
@@ -1529,7 +1515,7 @@ namespace UnrealBuildTool
 					WriteProjectFiles(PlatformProjectGenerators, Logger);
 				}
 
-				_fileHashCache.SaveAll(Logger);
+				await _fileHashCache.SaveAllAsync(Logger);
 				_fileHashCache = null;
 
 				Logger.LogDebug("Project generation complete ({GeneratedProjectFilesCount} generated, {OtherProjectFilesCount} imported)", GeneratedProjectFiles.Count, OtherProjectFiles.Count);
@@ -4103,7 +4089,8 @@ namespace UnrealBuildTool
 
 			if (Current != null && Current._fileHashCache != null)
 			{
-				Current._fileHashCache.WriteFileIfChanged(FileItem.GetItemByPath(FileName), NewFileContents, Logger, false);
+				// API is silly, we can discard the task because we pass `allowAsync: false`.
+				_ = Current._fileHashCache.WriteFileIfChangedAsync(FileItem.GetItemByPath(FileName), NewFileContents, Logger, allowAsync: false);
 				return true;
 			}
 

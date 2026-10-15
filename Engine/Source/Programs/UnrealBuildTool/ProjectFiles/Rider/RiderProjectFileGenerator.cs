@@ -431,7 +431,7 @@ namespace UnrealBuildTool
 			SetupSupportedPlatformsAndConfigurations(true, Logger, out _);
 		}
 
-		public override bool GenerateProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, string[] arguments, ILogger Logger)
+		public override Task<bool> GenerateProjectFilesAsync(PlatformProjectGeneratorCollection PlatformProjectGenerators, string[] arguments, ILogger Logger)
 		{
 			ConfigureProjectFileGeneration();
 
@@ -484,7 +484,7 @@ namespace UnrealBuildTool
 			Logger.LogDebug("Project generation complete ({NumGenerated} generated, {NumImported} imported)", GeneratedProjectFiles.Count,
 				OtherProjectFiles.Count);
 
-			return true;
+			return Task.FromResult(true);
 		}
 
 		private void GatherProjects(PlatformProjectGeneratorCollection PlatformProjectGenerators,

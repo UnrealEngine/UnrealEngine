@@ -210,18 +210,18 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		public override bool GenerateProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, string[] Arguments, ILogger Logger)
+		public override Task<bool> GenerateProjectFilesAsync(PlatformProjectGeneratorCollection PlatformProjectGenerators, string[] Arguments, ILogger Logger)
 		{
 			if (ShowVersionInfo)
 			{
 				Logger.LogInformation("Workspace Generator Version: {WorkspaceGeneratorVersion}", WorkspaceGeneratorVersion);
-				return true;
+				return Task.FromResult(true);
 			}
 
 			WriteVsConfigFile(Logger, OnlyGameProject!.Directory);
 			if (GenerateVsConfigOnly)
 			{
-				return true;
+				return Task.FromResult(true);
 			}
 
 			bool IncludeAllPlatforms = true;
@@ -278,13 +278,13 @@ namespace UnrealBuildTool
 
 			if (!String.IsNullOrEmpty(Query))
 			{
-				return WriteAvailableConfigurations();
+				return Task.FromResult(WriteAvailableConfigurations());
 			}
 
 			WriteProjectFiles(PlatformProjectGenerators, Logger);
 			WritePrimaryProjectFile(UBTProject, PlatformProjectGenerators, Logger);
 
-			return true;
+			return Task.FromResult(true);
 		}
 
 		protected override bool WritePrimaryProjectFile(ProjectFile? UBTProject,

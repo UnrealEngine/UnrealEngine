@@ -156,21 +156,21 @@ namespace UnrealBuildTool
 		static UInt128 GetBytesHash(ReadOnlySpan<byte> span) => XxHash128.HashToUInt128(span);
 
 		/// <summary>
-		/// Write file if changed. 
+		/// Write file if changed.
 		/// </summary>
-		public Task? WriteFileIfChanged(FileItem fileItem, string content, ILogger logger, bool allowAsync)
+		public Task WriteFileIfChangedAsync(FileItem fileItem, string content, ILogger logger, bool allowAsync)
 		{
 			byte[] data = Encoding.Default.GetBytes(content);
-			return InternalWriteFileIfChanged(fileItem, GetBytesHash(data), data, logger, allowAsync, false);
+			return InternalWriteFileIfChangedAsync(fileItem, GetBytesHash(data), data, logger, allowAsync, false);
 		}
 
 		/// <summary>
-		/// Write file if changed. 
+		/// Write file if changed.
 		/// </summary>
-		public Task? WriteFileIfChanged(FileItem fileItem, IEnumerable<string> content, ILogger logger, bool allowAsync)
+		public Task WriteFileIfChangedAsync(FileItem fileItem, IEnumerable<string> content, ILogger logger, bool allowAsync)
 		{
 			byte[] data = ToByteArray(content);
-			return InternalWriteFileIfChanged(fileItem, GetBytesHash(data), data, logger, allowAsync, false);
+			return InternalWriteFileIfChangedAsync(fileItem, GetBytesHash(data), data, logger, allowAsync, false);
 		}
 
 		/// <summary>
@@ -208,10 +208,14 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Save all partitions
+		/// Wait for outstanding writes, then save all partitions
 		/// </summary>
-		public void SaveAll(ILogger logger)
+		public async Task SaveAllAsync(ILogger logger)
 		{
+			// A caller that throws can leave its writes running. Finish them first so their entries are saved and nothing is added
+			// while the partitions are copied. Their failures are left to the callers that own the tasks.
+			await Task.WhenAll(_writeTasks).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
 			foreach ((DirectoryReference root, List<(string filter, Partition partition)>) root in _roots)
 			{
 				foreach ((string filter, Partition partition) in root.Item2)
@@ -271,7 +275,7 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		private Task? InternalWriteFileIfChanged(FileItem fileItem, UInt128 newHash, byte[] data, ILogger logger, bool allowAsync, bool alwaysUpdateTimestamp)
+		private Task InternalWriteFileIfChangedAsync(FileItem fileItem, UInt128 newHash, byte[] data, ILogger logger, bool allowAsync, bool alwaysUpdateTimestamp)
 		{
 			Partition? partition = GetPartition(fileItem.Location, logger);
 
@@ -299,17 +303,19 @@ namespace UnrealBuildTool
 						{
 							partition.Files.TryUpdate(fileItem, new() { hash = fileEntry.hash, lastWriteTimeUtc = fileEntry.lastWriteTimeUtc, written = true }, fileEntry);
 						}
-						return null;
+						return Task.CompletedTask;
 					}
 				}
 			}
 			if (allowAsync)
 			{
-				return Task.Run(() => InternalWriteFileIfChanged2(writtenBefore, partition, fileItem, newHash, data, logger, alwaysUpdateTimestamp));
+				Task writeTask = Task.Run(() => InternalWriteFileIfChanged2(writtenBefore, partition, fileItem, newHash, data, logger, alwaysUpdateTimestamp));
+				_writeTasks.Add(writeTask);
+				return writeTask;
 			}
 
 			InternalWriteFileIfChanged2(writtenBefore, partition, fileItem, newHash, data, logger, alwaysUpdateTimestamp);
-			return null;
+			return Task.CompletedTask;
 		}
 
 		/// <summary>
@@ -611,6 +617,7 @@ namespace UnrealBuildTool
 		}
 
 		private readonly List<(DirectoryReference root, List<(string filter, Partition partition)>)> _roots = [];
+		private readonly ConcurrentBag<Task> _writeTasks = [];
 		private readonly bool _warnOnNoPartition;
 		private readonly bool _backupModifiedFiles;
 		private readonly bool _errorOnRewrite;

@@ -32,7 +32,8 @@ internal sealed class NullActionGraphBuilder : IActionGraphBuilder
 	{
 		if (_fileHashCache != null)
 		{
-			_fileHashCache.WriteFileIfChanged(FileItem, Contents, Logger, false);
+			// API is silly, we can discard the task because we pass `allowAsync: false`.
+			_ = _fileHashCache.WriteFileIfChangedAsync(FileItem, Contents, Logger, allowAsync: false);
 		}
 		else
 		{
@@ -45,7 +46,8 @@ internal sealed class NullActionGraphBuilder : IActionGraphBuilder
 	{
 		if (_fileHashCache != null)
 		{
-			_fileHashCache.WriteFileIfChanged(FileItem, ContentLines, Logger, false);
+			// API is silly, we can discard the task because we pass `allowAsync: false`.
+			_ = _fileHashCache.WriteFileIfChangedAsync(FileItem, ContentLines, Logger, allowAsync: false);
 		}
 		else
 		{
