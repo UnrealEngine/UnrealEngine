@@ -215,7 +215,7 @@ FString FConcertPropertyChain::ToString(EToStringMethod Method) const
 void FConcertPropertySelection::DiscoverAndAddImplicitParentProperties()
 {
     // Iterate in reverse to ignore the properties we're about to add
-    for (FConcertPropertyChain Current : TSet(ReplicatedProperties))
+    for (FConcertPropertyChain Current : TSet<FConcertPropertyChain>(ReplicatedProperties))
     {
        while (!Current.IsEmpty())
        {

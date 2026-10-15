@@ -478,7 +478,7 @@ FName UAvaBroadcast::GetOrAddChannelName(int32 ChannelIndex)
 	//Generate new items and set a unique names for them
 	{
 		//Store the current names as a Set for Fast Search
-		TSet ChannelNamesSet(ChannelNames);
+		TSet<FName> ChannelNamesSet(ChannelNames);
 
 		//Add the New Items as Defaulted
 		const int32 OldItemCount = ChannelNames.Num();

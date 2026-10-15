@@ -329,7 +329,7 @@ void SMetaHumanCharacterEditorWardrobeToolView::CreateWardrobeItemsForCompatible
 	TArray<FAssetData> FoundWardrobeItemAssets;
 	FMetaHumanCharacterAssetObserver::Get().GetWardrobeAssets(
 		FName(Section.ContentDirectoryToMonitor.Path),
-		TSet(Section.ClassesToFilter),
+		TSet<TSubclassOf<UObject>>(Section.ClassesToFilter),
 		FoundWardrobeItemAssets);
 
 	UMetaHumanWardrobeItemFactory* WardrobeItemFactory = NewObject<UMetaHumanWardrobeItemFactory>();
@@ -924,14 +924,14 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorWardrobeToolVi
 	{
 		FMetaHumanCharacterAssetObserver::Get().GetAssets(
 			FName(InSection.ContentDirectoryToMonitor.Path),
-			TSet(InSection.ClassesToFilter),
+			TSet<TSubclassOf<UObject>>(InSection.ClassesToFilter),
 			FoundAssets);
 	}
 	else
 	{
 		FMetaHumanCharacterAssetObserver::Get().GetWardrobeAssets(
 			FName(InSection.ContentDirectoryToMonitor.Path),
-			TSet(InSection.ClassesToFilter),
+			TSet<TSubclassOf<UObject>>(InSection.ClassesToFilter),
 			FoundAssets);
 	}
 

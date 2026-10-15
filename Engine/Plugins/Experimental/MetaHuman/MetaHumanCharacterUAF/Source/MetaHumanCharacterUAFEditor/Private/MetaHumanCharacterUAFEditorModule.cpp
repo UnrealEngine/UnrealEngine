@@ -188,7 +188,7 @@ public:
 		TArray<FSubobjectDataHandle> SubobjectDataHandles;
 		USubobjectDataSubsystem* SubobjectDataSubsystem = USubobjectDataSubsystem::Get();
 		SubobjectDataSubsystem->GatherSubobjectData(ActorCDO, SubobjectDataHandles);
-		SubobjectDataHandles = TSet(SubobjectDataHandles).Array();
+		SubobjectDataHandles = TSet<FSubobjectDataHandle>(SubobjectDataHandles).Array();
 
 		if (!ContainsUAFComponent(InBlueprint, SubobjectDataHandles))
 		{

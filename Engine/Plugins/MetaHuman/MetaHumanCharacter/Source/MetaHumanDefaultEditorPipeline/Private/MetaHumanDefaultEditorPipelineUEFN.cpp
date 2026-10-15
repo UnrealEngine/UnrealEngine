@@ -634,7 +634,7 @@ bool UMetaHumanDefaultEditorPipelineUEFN::UpdateActorBlueprint(const UMetaHumanI
 	FSubobjectDataHandle RootHandle = SubobjectDataHandles[0];
 
 	// Get rid of duplicate data handle objects
-	SubobjectDataHandles = TSet(SubobjectDataHandles).Array();
+	SubobjectDataHandles = TSet<FSubobjectDataHandle>(SubobjectDataHandles).Array();
 
 	TArray<TPair<FSubobjectDataHandle, USkeletalMeshComponent*>> SkelMeshClothingHandles;
 	TArray<TPair<FSubobjectDataHandle, USkeletalMeshComponent*>> LegacySkelMeshComponentHandles;

@@ -542,8 +542,8 @@ protected:
 	/**
 	 * Version that accepts Sets
 	 */
-	template <typename T, typename ...Extra>
-	bool SetRange_Internal(TConstArrayView<TSet<T, Extra...>> InValues, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags)
+	template <typename T, typename KeyFuncs, typename Allocator>
+	bool SetRange_Internal(TConstArrayView<TSet<T, KeyFuncs, Allocator>> InValues, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags)
 	{
 		using ElementType = std::remove_const_t<T>;
 		

@@ -590,8 +590,8 @@ protected:
 	/**
 	 * Version that accepts Sets
 	 */
-	template <typename T, typename ...Extra>
-	TArray<PCGMetadataValueKey> AddValues(TConstArrayView<TSet<T, Extra...>> InValues, int32 ExistingIndex = INDEX_NONE, bool bLockless = false)
+	template <typename T, typename KeyFuncs, typename Allocator>
+	TArray<PCGMetadataValueKey> AddValues(TConstArrayView<TSet<T, KeyFuncs, Allocator>> InValues, int32 ExistingIndex = INDEX_NONE, bool bLockless = false)
 	{
 		if (InValues.IsEmpty())
 		{

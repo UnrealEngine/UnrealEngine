@@ -283,7 +283,7 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 	}
 
 	// Get rid of the duplicate subobject handles (for some reason they're not filtered by default)
-	SubobjectDataHandles = TSet(SubobjectDataHandles).Array();
+	SubobjectDataHandles = TSet<FSubobjectDataHandle>(SubobjectDataHandles).Array();
 
 	FSubobjectDataHandle BodyHandle = FSubobjectDataHandle::InvalidHandle;
 

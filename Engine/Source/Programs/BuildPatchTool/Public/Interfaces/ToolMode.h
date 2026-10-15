@@ -53,8 +53,8 @@ namespace Constants
 template<typename T>
 struct is_ue_set : std::false_type {};
 
-template<typename... T>
-struct is_ue_set<TSet<T...>> : std::true_type {};
+template<typename ElementType, typename KeyFuncs, typename Allocator>
+struct is_ue_set<TSet<ElementType, KeyFuncs, Allocator>> : std::true_type {};
 
 // Detect if template parameter is a TArray
 template<typename T>

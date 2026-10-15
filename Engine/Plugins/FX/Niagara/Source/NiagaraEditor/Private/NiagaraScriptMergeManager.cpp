@@ -3113,7 +3113,7 @@ FNiagaraScriptMergeManager::FApplyDiffResults FNiagaraScriptMergeManager::AddInp
 					NewLinkedParameter = OldLinkedParameter;
 				}
 
-				TSet KnownParameters = { NewLinkedParameter };
+				TSet<FNiagaraVariableBase> KnownParameters = { NewLinkedParameter };
 				FNiagaraStackGraphUtilities::SetLinkedParameterValueForFunctionInput(InputOverridePin, NewLinkedParameter, KnownParameters, DesiredMode, OverrideToAdd->GetOverrideNodeId());
 				FGuid LinkedOutputId = FNiagaraStackGraphUtilities::GetScriptVariableIdForLinkedModuleParameter(NewLinkedParameter, *TargetFunctionCall.GetNiagaraGraph());
 				if (LinkedOutputId.IsValid())

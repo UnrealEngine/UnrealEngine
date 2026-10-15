@@ -742,7 +742,7 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorBlendToolPanel
 	TArray<FAssetData> FoundAssets;
 	FMetaHumanCharacterAssetObserver::Get().GetAssets(
 		FName(InSection.ContentDirectoryToMonitor.Path),
-		TSet(InSection.ClassesToFilter),
+		TSet<TSubclassOf<UObject>>(InSection.ClassesToFilter),
 		FoundAssets);
 
 	// Sort assets by name

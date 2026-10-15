@@ -530,8 +530,8 @@ bool FPCGFilterElementsByIndexTest_InputFilter::RunTest(const FString& Parameter
 	{
 		Settings->IndexSelectionAttribute.SetAttributeName(Constants::FilterIndexName);
 		FInsideOutsideFilterData OutputData = Helpers::ResetAndExecuteElement(TestData, Settings, CreatePointData, [&CreateFilterPointData] { return CreateFilterPointData(Constants::FilterIndexName); });
-		UTEST_TRUE("Output inside filter is valid", Helpers::ValidateOutputElement(OutputData.InsideData, 3, TSet(FilteredIndices)));
-		UTEST_TRUE("Output outside filter is valid", Helpers::ValidateOutputElement(OutputData.OutsideData, 7, TSet(UnfilteredIndices)));
+		UTEST_TRUE("Output inside filter is valid", Helpers::ValidateOutputElement(OutputData.InsideData, 3, TSet<int32>(FilteredIndices)));
+		UTEST_TRUE("Output outside filter is valid", Helpers::ValidateOutputElement(OutputData.OutsideData, 7, TSet<int32>(UnfilteredIndices)));
 	}
 
 	return true;

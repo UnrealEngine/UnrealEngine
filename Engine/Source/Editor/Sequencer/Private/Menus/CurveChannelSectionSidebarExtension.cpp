@@ -38,7 +38,7 @@ FCurveChannelSectionSidebarExtension::FCurveChannelSectionSidebarExtension(const
 
 void FCurveChannelSectionSidebarExtension::AddSections(const TArray<TWeakObjectPtr<UMovieSceneSection>>& InWeakSections)
 {
-	WeakSections = TSet(InWeakSections);
+	WeakSections = TSet<TWeakObjectPtr<UMovieSceneSection>>(InWeakSections);
 }
 
 TSharedPtr<ISidebarChannelExtension> FCurveChannelSectionSidebarExtension::ExtendMenu(FMenuBuilder& MenuBuilder, const bool bInSubMenu)

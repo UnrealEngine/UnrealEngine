@@ -43,7 +43,7 @@ void FTriangleMeshSimulationPropertiesDataflowNodes::Evaluate(UE::Dataflow::FCon
 		TManagedArray<float>& ParticleDamping = InCollection->AddAttribute<float>("Damping", FGeometryCollection::VerticesGroup);
 		if (GroupNames && TransformIndex)
 		{
-			TSet<FString> TriangleMeshNameSet = TSet(MeshNames);
+			TSet<FString> TriangleMeshNameSet = TSet<FString>(MeshNames);
 			TArray<int32> TriangleMeshIndices;
 
 			for (int32 i = 0; i < TransformIndex->Num(); i++)

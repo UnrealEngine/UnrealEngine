@@ -1526,7 +1526,7 @@ struct FCurveChannelSectionMenuExtension : TSharedFromThis<FCurveChannelSectionM
 
 	void AddSections(const TArray<TWeakObjectPtr<UMovieSceneSection>>& InWeakSections)
 	{
-		WeakSections = TSet(InWeakSections);
+		WeakSections = TSet<TWeakObjectPtr<UMovieSceneSection>>(InWeakSections);
 
 		++NumCurveChannelTypes;
 	}

@@ -182,7 +182,7 @@ TArray<FString> UAbilitySystemGlobals::GetGameplayCueNotifyPaths()
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	//Use set so we can append just unique paths
-	TSet<FString> ReturnPaths = TSet(GameplayCueNotifyPaths);
+	TSet<FString> ReturnPaths = TSet<FString>(GameplayCueNotifyPaths);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	ReturnPaths.Append(GetDefault<UGameplayAbilitiesDeveloperSettings>()->GameplayCueNotifyPaths);

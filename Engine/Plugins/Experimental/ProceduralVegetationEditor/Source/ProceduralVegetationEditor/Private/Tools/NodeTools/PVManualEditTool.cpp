@@ -892,7 +892,7 @@ void UPVManualEditTool::RenderSelectionHighlights(FPrimitiveDrawInterface* PDI, 
 		return;
 	}
 
-	const TSet SelectedSet(Selection->GetSelectedPoints());
+	const TSet<FSkeletonPointsSelection::FSelectedPoint> SelectedSet(Selection->GetSelectedPoints());
 	const TArray<bool>& RemovedPoints = ManualEditSettings->ManualEditSettings.RemovedPoints;
 
 	const int32 NumBranches = Attributes.BranchPoints.Num();

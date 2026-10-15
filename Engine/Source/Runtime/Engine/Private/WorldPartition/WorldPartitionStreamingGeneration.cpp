@@ -384,7 +384,7 @@ FString FStreamingGenerationActorDescView::ToString(FStreamingGenerationActorDes
 					return FName(*DataLayerInstance->GetDataLayerFullName());
 				});
 				if ((DataLayerInstanceDisplayNames.Num() != GetActorDesc()->GetDataLayers().Num()) ||
-					(!TSet(DataLayerInstanceDisplayNames).Includes(TSet(GetActorDesc()->GetDataLayers()))))
+					(!TSet<FName>(DataLayerInstanceDisplayNames).Includes(TSet<FName>(GetActorDesc()->GetDataLayers()))))
 				{
 					Result.AppendFromString(TEXT("DataLayers"), DataLayerInstanceDisplayNames.IsEmpty() ? TEXT("<Empty>") : FString::JoinBy(DataLayerInstanceDisplayNames, TEXT(","), [&](const FName& DataLayerName) { return DataLayerName.ToString(); }));
 					if (bIsForcedNoDataLayers)

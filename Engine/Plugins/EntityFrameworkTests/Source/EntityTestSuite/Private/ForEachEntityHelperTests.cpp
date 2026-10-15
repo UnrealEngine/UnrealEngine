@@ -184,7 +184,7 @@ namespace FEntityTest
 				Found.Emplace(Entity);
 				return FForEachEntityHelper::EControlFlow::StepInto;
 			});
-			ENTITY_TEST_EQUAL(TEXT("Incorrect elements found in search"), Expected.Difference(TSet(Found)).Num(), 0);
+			ENTITY_TEST_EQUAL(TEXT("Incorrect elements found in search"), Expected.Difference(TSet<EntityType*>(Found)).Num(), 0);
 			ENTITY_TEST_EQUAL(TEXT("Element was visited multiple times."), Found.Num(), Expected.Num());
 		}
 
@@ -197,7 +197,7 @@ namespace FEntityTest
 				Found.Emplace(Entity);
 				return FForEachEntityHelper::EControlFlow::StepInto;
 			});
-			ENTITY_TEST_EQUAL(TEXT("Incorrect elements found in search"), Expected.Difference(TSet(Found)).Num(), 0);
+			ENTITY_TEST_EQUAL(TEXT("Incorrect elements found in search"), Expected.Difference(TSet<EntityType*>(Found)).Num(), 0);
 			ENTITY_TEST_EQUAL(TEXT("Element was visited multiple times."), Found.Num(), Expected.Num());
 		}
 
@@ -210,7 +210,7 @@ namespace FEntityTest
 				Found.Emplace(Entity);
 				return FForEachEntityHelper::EControlFlow::StepOver;
 				});
-			ENTITY_TEST_EQUAL(TEXT("Incorrect elements found in search"), Expected.Difference(TSet(Found)).Num(), 0);
+			ENTITY_TEST_EQUAL(TEXT("Incorrect elements found in search"), Expected.Difference(TSet<EntityType*>(Found)).Num(), 0);
 			ENTITY_TEST_EQUAL(TEXT("Element was visited multiple times."), Found.Num(), Expected.Num());
 		}
 
@@ -223,7 +223,7 @@ namespace FEntityTest
 				Found.Emplace(Entity);
 				return Entity == A ? FForEachEntityHelper::EControlFlow::StepOver : FForEachEntityHelper::EControlFlow::StepInto;
 			});
-			ENTITY_TEST_EQUAL(TEXT("Incorrect elements found in search"), Expected.Difference(TSet(Found)).Num(), 0);
+			ENTITY_TEST_EQUAL(TEXT("Incorrect elements found in search"), Expected.Difference(TSet<EntityType*>(Found)).Num(), 0);
 			ENTITY_TEST_EQUAL(TEXT("Element was visited multiple times."), Found.Num(), Expected.Num());
 		}
 
@@ -236,7 +236,7 @@ namespace FEntityTest
 				Found.Emplace(Entity);
 				return FForEachEntityHelper::EControlFlow::Stop;
 			});
-			ENTITY_TEST_EQUAL(TEXT("Incorrect elements found in search"), Expected.Difference(TSet(Found)).Num(), 0);
+			ENTITY_TEST_EQUAL(TEXT("Incorrect elements found in search"), Expected.Difference(TSet<EntityType*>(Found)).Num(), 0);
 			ENTITY_TEST_EQUAL(TEXT("Element was visited multiple times."), Found.Num(), Expected.Num());
 		}
 
@@ -260,7 +260,7 @@ namespace FEntityTest
 				Found.Emplace(Entity);
 				return FForEachEntityHelper::EControlFlow::StepOut;
 			});
-			ENTITY_TEST_EQUAL(TEXT("Incorrect elements found in search"), Expected.Difference(TSet(Found)).Num(), 0);
+			ENTITY_TEST_EQUAL(TEXT("Incorrect elements found in search"), Expected.Difference(TSet<EntityType*>(Found)).Num(), 0);
 			ENTITY_TEST_EQUAL(TEXT("Element was visited multiple times."), Found.Num(), Expected.Num());
 		}
 
@@ -273,7 +273,7 @@ namespace FEntityTest
 				Found.Emplace(Entity);
 				return (Entity == AA || Entity == BB) ? FForEachEntityHelper::EControlFlow::StepOut : FForEachEntityHelper::EControlFlow::StepInto;
 			});
-			ENTITY_TEST_EQUAL(TEXT("Incorrect elements found in search"), Expected.Difference(TSet(Found)).Num(), 0);
+			ENTITY_TEST_EQUAL(TEXT("Incorrect elements found in search"), Expected.Difference(TSet<EntityType*>(Found)).Num(), 0);
 			ENTITY_TEST_EQUAL(TEXT("Element was visited multiple times."), Found.Num(), Expected.Num());
 		}
 

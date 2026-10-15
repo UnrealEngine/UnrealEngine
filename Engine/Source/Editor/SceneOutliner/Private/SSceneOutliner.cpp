@@ -151,7 +151,7 @@ void SSceneOutliner::Construct(const FArguments& InArgs, const FSceneOutlinerIni
 
 	SetupColumns();
 
-	CacheHiddenColumns = TSet(HeaderRowWidget->GetHiddenColumnIds());
+	CacheHiddenColumns = TSet<FName>(HeaderRowWidget->GetHiddenColumnIds());
 
 	ChildSlot
 	[
@@ -396,7 +396,7 @@ void SSceneOutliner::HandleHiddenColumnsChanged()
 		return;
 	}
 	
-	TSet<FName> HiddenColumns = TSet(HeaderRowWidget->GetHiddenColumnIds());
+	TSet<FName> HiddenColumns = TSet<FName>(HeaderRowWidget->GetHiddenColumnIds());
 	FSceneOutlinerConfig* OutlinerConfig = GetMutableConfig();
 
 	if (OutlinerConfig != nullptr)
