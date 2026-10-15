@@ -38,6 +38,7 @@ public:
 	FRDGBufferRef HashTable = nullptr;
 	FRDGBufferRef Header = nullptr;
 	FRDGBufferRef Lighting = nullptr;
+	FRDGBufferRef Accumulation = nullptr;
 
 	uint32 MaxEntries = 0;
 	uint32 MaxEntriesLog2 = 0;

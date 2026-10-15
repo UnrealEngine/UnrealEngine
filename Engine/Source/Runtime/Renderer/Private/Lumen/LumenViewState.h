@@ -336,6 +336,7 @@ public:
 	TRefCountPtr<FRDGPooledBuffer> HashTable;
 	TRefCountPtr<FRDGPooledBuffer> Header;
 	TRefCountPtr<FRDGPooledBuffer> Lighting;
+	TRefCountPtr<FRDGPooledBuffer> Accumulation;
 
 	uint32 MaxEntries = 0;
 	EPixelFormat LightingFormat = PF_Unknown;

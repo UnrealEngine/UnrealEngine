@@ -275,6 +275,7 @@ void FLumenWorldCacheState::SafeRelease()
 	HashTable.SafeRelease();
 	Header.SafeRelease();
 	Lighting.SafeRelease();
+	Accumulation.SafeRelease();
 
 	MaxEntries = 0;
 	LightingFormat = PF_Unknown;
@@ -604,11 +605,13 @@ static void InitLumenWorldCacheViewContext(FRDGBuilder& GraphBuilder, FViewInfo&
 			&& WorldCacheState.CellSize == ViewContext.CellSize
 			&& WorldCacheState.HashTable
 			&& WorldCacheState.Header
-			&& WorldCacheState.Lighting)
+			&& WorldCacheState.Lighting
+			&& WorldCacheState.Accumulation)
 		{
 			ViewContext.HashTable = GraphBuilder.RegisterExternalBuffer(WorldCacheState.HashTable);
 			ViewContext.Header = GraphBuilder.RegisterExternalBuffer(WorldCacheState.Header);
 			ViewContext.Lighting = GraphBuilder.RegisterExternalBuffer(WorldCacheState.Lighting);
+			ViewContext.Accumulation = GraphBuilder.RegisterExternalBuffer(WorldCacheState.Accumulation);
 			ViewContext.LastUpdateCacheOrigin = WorldCacheState.LastUpdateCacheOrigin;
 			ViewContext.bFrozen = CVarLumenWorldCacheFreeze.GetValueOnRenderThread();
 		}
@@ -630,6 +633,7 @@ static void InitLumenWorldCacheViewContext(FRDGBuilder& GraphBuilder, FViewInfo&
 		ViewContext.HashTable = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), MaxEntries), TEXT("Lumen.WorldCache.HashTable"));
 		ViewContext.Header = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(GPixelFormats[HeaderFormat].BlockBytes, MaxEntries), TEXT("Lumen.WorldCache.Header"));
 		ViewContext.Lighting = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(GPixelFormats[LightingDataFormat].BlockBytes, MaxEntries), TEXT("Lumen.WorldCache.Lighting"));
+		ViewContext.Accumulation = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector4), MaxEntries), TEXT("Lumen.WorldCache.Accumulation"));
 		bClear = true;
 	}
 
@@ -638,6 +642,7 @@ static void InitLumenWorldCacheViewContext(FRDGBuilder& GraphBuilder, FViewInfo&
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ViewContext.HashTable), 0, ComputePassFlags);
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ViewContext.Header, HeaderFormat), 0, ComputePassFlags);
 		AddClearUAVFloatPass(GraphBuilder, GraphBuilder.CreateUAV(ViewContext.Lighting, LightingDataFormat), 0.0f, ComputePassFlags);
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ViewContext.Accumulation), 0, ComputePassFlags);
 
 		// Empty cache gets refilled for one frame before freezing again
 		ViewContext.bFrozen = false;
@@ -656,6 +661,7 @@ static void InitLumenWorldCacheViewContext(FRDGBuilder& GraphBuilder, FViewInfo&
 		GraphBuilder.QueueBufferExtraction(ViewContext.HashTable, &WorldCacheState.HashTable);
 		GraphBuilder.QueueBufferExtraction(ViewContext.Header, &WorldCacheState.Header);
 		GraphBuilder.QueueBufferExtraction(ViewContext.Lighting, &WorldCacheState.Lighting);
+		GraphBuilder.QueueBufferExtraction(ViewContext.Accumulation, &WorldCacheState.Accumulation);
 
 		WorldCacheState.MaxEntries = MaxEntries;
 		WorldCacheState.LightingFormat = LightingDataFormat;
@@ -729,15 +735,11 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 		FRDGTextureRef PathStateVertex = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(NumPathTiles, PF_R32_UINT, FClearValueBinding::None, PathStateFlags), TEXT("Lumen.WorldCache.PathStateVertex"));
 		FRDGTextureRef PathStateThroughput = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(NumPathTiles, PF_FloatRGBA, FClearValueBinding::None, PathStateFlags), TEXT("Lumen.WorldCache.PathStateThroughput"));
 
-		// Accumulated lighting used to update cache
-		FRDGBufferRef Accumulation = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector4), ViewContext.MaxEntries), TEXT("Lumen.WorldCache.Accumulation"));
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Accumulation), 0, ComputePassFlags);
-
 		FLumenWorldCacheUpdateParameters UpdateParameters;
 		UpdateParameters.RWLumenWorldCacheHashTable = GraphBuilder.CreateUAV(ViewContext.HashTable);
 		UpdateParameters.RWLumenWorldCacheHeader = GraphBuilder.CreateUAV(ViewContext.Header, LumenWorldCache::GetHeaderFormat());
 		UpdateParameters.RWLumenWorldCacheLighting = GraphBuilder.CreateUAV(ViewContext.Lighting, Lumen::GetLightingDataFormat());
-		UpdateParameters.RWLumenWorldCacheAccumulation = GraphBuilder.CreateUAV(Accumulation);
+		UpdateParameters.RWLumenWorldCacheAccumulation = GraphBuilder.CreateUAV(ViewContext.Accumulation);
 		UpdateParameters.RWPathStateRay = GraphBuilder.CreateUAV(PathStateRay);
 		UpdateParameters.RWPathStateVertex = GraphBuilder.CreateUAV(PathStateVertex);
 		UpdateParameters.RWPathStateThroughput = GraphBuilder.CreateUAV(PathStateThroughput);
