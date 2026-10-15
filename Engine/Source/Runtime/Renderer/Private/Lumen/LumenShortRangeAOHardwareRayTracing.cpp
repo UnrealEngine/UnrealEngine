@@ -117,6 +117,7 @@ class FLumenShortRangeAOHardwareRayTracing : public FGlobalShader
 		OutEnvironment.SetDefine(TEXT("UE_RAY_TRACING_DYNAMIC_ANY_HIT_SHADER"), 1);
 		OutEnvironment.SetDefine(TEXT("UE_RAY_TRACING_DYNAMIC_MISS_SHADER"), 0);
 		OutEnvironment.SetDefine(TEXT("UE_RAY_TRACING_COHERENT_RAYS"), 1);
+		OutEnvironment.SetDefine(TEXT("RAY_TRACING_RAYGEN_THREAD_GROUP_TILE_2D"), 1);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)

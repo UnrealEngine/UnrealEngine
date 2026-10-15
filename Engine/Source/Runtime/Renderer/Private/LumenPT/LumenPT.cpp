@@ -488,6 +488,11 @@ class FLumenPTInitialSampling : public FLumenHardwareRayTracingShaderBase
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
 	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FDebugMode>;
 
+	static Lumen::EThreadGroupShape GetThreadGroupShape()
+	{
+		return Lumen::EThreadGroupShape::Tile2D;
+	}
+
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
 	{
 		return PermutationVector;
@@ -551,6 +556,11 @@ class FLumenPTDirectLighting : public FLumenHardwareRayTracingShaderBase
 
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
 	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FDebugMode>;
+
+	static Lumen::EThreadGroupShape GetThreadGroupShape()
+	{
+		return Lumen::EThreadGroupShape::Tile2D;
+	}
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
 	{

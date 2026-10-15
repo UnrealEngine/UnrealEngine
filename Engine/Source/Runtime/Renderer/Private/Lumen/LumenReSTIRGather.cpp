@@ -322,6 +322,10 @@ class FLumenValidateReservoirs : public FLumenHardwareRayTracingShaderBase
 		SHADER_PARAMETER(float, MaxRayIntensity)
 	END_SHADER_PARAMETER_STRUCT()
 
+	static Lumen::EThreadGroupShape GetThreadGroupShape()
+	{
+		return Lumen::EThreadGroupShape::Tile2D;
+	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType)
 	{
@@ -374,6 +378,10 @@ class FLumenInitialSampling : public FLumenHardwareRayTracingShaderBase
 		SHADER_PARAMETER(float, MaxRayIntensity)
 	END_SHADER_PARAMETER_STRUCT()
 
+	static Lumen::EThreadGroupShape GetThreadGroupShape()
+	{
+		return Lumen::EThreadGroupShape::Tile2D;
+	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType)
 	{

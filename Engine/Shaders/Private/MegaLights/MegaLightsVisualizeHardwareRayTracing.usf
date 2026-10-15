@@ -53,14 +53,7 @@ RWTexture2D<float3> RWSceneColor;
 
 LUMEN_HARDWARE_RAY_TRACING_ENTRY(MegaLightsVisualizeHardwareRayTracing)
 {
-	uint GroupIndex = DispatchThreadIndex.x;
-	uint ThreadIndex = DispatchThreadIndex.y;
-
-	uint2 TraceTileCoord;
-	TraceTileCoord.x = GroupIndex % DivideAndRoundUp(OutputViewSize.x, 8);
-	TraceTileCoord.y = GroupIndex / DivideAndRoundUp(OutputViewSize.x, 8);
-
-	uint2 TraceCoord = TraceTileCoord * 8 + uint2(ThreadIndex % 8, ThreadIndex / 8);
+	uint2 TraceCoord = DispatchThreadIndex.xy;
 	uint2 OutputScreenCoord = TraceCoord + OutputViewOffset;
 
 	if (IsInsideVisualizeRect(TraceCoord, OutputViewSize, OutputViewOffset))

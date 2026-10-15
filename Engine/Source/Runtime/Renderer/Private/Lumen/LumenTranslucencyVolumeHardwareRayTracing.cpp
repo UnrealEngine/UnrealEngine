@@ -43,6 +43,11 @@ class FLumenTranslucencyVolumeHardwareRayTracing : public FLumenHardwareRayTraci
 		SHADER_PARAMETER(FVector3f, TargetFormatQuantizationError)
 	END_SHADER_PARAMETER_STRUCT()
 
+	static Lumen::EThreadGroupShape GetThreadGroupShape()
+	{
+		return Lumen::EThreadGroupShape::Tile2D;
+	}
+
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);

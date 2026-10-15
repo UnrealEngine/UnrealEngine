@@ -430,6 +430,21 @@ class FLumenVisualizeHardwareRayTracing : public FLumenHardwareRayTracingShaderB
 	{
 		return 64;
 	}
+
+	// Must match GetUnWrappedRayTracingDispatchThreadId() in LumenVisualizeHardwareRayTracing.usf.
+	static FIntVector GetDispatchThreadCount(uint32 RayCount, Lumen::ERayTracingShaderDispatchType ShaderDispatchType)
+	{
+		const int32 GroupSize = GetGroupSize();
+		FIntVector ThreadCount(GroupSize, FMath::DivideAndRoundUp<int32>(RayCount, GroupSize), 1);
+
+		if (ShaderDispatchType == Lumen::ERayTracingShaderDispatchType::Inline && ThreadCount.Y > GRHIMaxDispatchThreadGroupsPerDimension.Y)
+		{
+			ThreadCount.Z = FMath::DivideAndRoundUp<int32>(ThreadCount.Y, GroupSize);
+			ThreadCount.Y = GroupSize;
+		}
+
+		return ThreadCount;
+	}
 };
 
 IMPLEMENT_LUMEN_RAYGEN_AND_COMPUTE_RAYTRACING_SHADERS(FLumenVisualizeHardwareRayTracing)
@@ -614,12 +629,13 @@ void LumenVisualize::VisualizeHardwareRayTracing(
 		PermutationVector.Set<FLumenVisualizeHardwareRayTracingCS::FRecursiveRefractionTraces>(bTraceTranslucent);
 		PermutationVector = FLumenVisualizeHardwareRayTracingCS::RemapPermutation(PermutationVector);
 
-		FIntPoint DispatchResolution = FIntPoint(FMath::DivideAndRoundUp(RayCount, FLumenVisualizeHardwareRayTracing::GetGroupSize()), FLumenVisualizeHardwareRayTracing::GetGroupSize());
-		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(DispatchResolution, FLumenVisualizeHardwareRayTracingCS::GetThreadGroupSize(View.GetShaderPlatform()));
+		const FIntVector DispatchThreadCount = FLumenVisualizeHardwareRayTracing::GetDispatchThreadCount(RayCount, Lumen::ERayTracingShaderDispatchType::Inline);
+		const FIntPoint ThreadGroupSize = FLumenVisualizeHardwareRayTracingCS::GetThreadGroupSize(View.GetShaderPlatform());
+		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(DispatchThreadCount, FIntVector(ThreadGroupSize.X, ThreadGroupSize.Y, 1));
 
 		FLumenVisualizeHardwareRayTracingCS::AddLumenRayTracingDispatch(
 			GraphBuilder,
-			RDG_EVENT_NAME("VisualizeHardwareRayTracing (inline) %ux%u", DispatchResolution.X, DispatchResolution.Y),
+			RDG_EVENT_NAME("VisualizeHardwareRayTracing (inline) %ux%ux%u", DispatchThreadCount.X, DispatchThreadCount.Y, DispatchThreadCount.Z),
 			View,
 			PermutationVector,
 			PassParameters,
@@ -791,7 +807,9 @@ void LumenVisualize::VisualizeHardwareRayTracing(
 
 		TShaderRef<FLumenVisualizeHardwareRayTracingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenVisualizeHardwareRayTracingRGS>(PermutationVector);
 		
-		FIntPoint DispatchResolution = FIntPoint(FMath::DivideAndRoundUp(RayCount, FLumenVisualizeHardwareRayTracing::GetGroupSize()), FLumenVisualizeHardwareRayTracing::GetGroupSize());
+		const FIntVector DispatchThreadCount = FLumenVisualizeHardwareRayTracing::GetDispatchThreadCount(RayCount, Lumen::ERayTracingShaderDispatchType::RayGen);
+		check(DispatchThreadCount.Z == 1);
+		const FIntPoint DispatchResolution(DispatchThreadCount.X, DispatchThreadCount.Y);
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("VisualizeHardwareRayTracing[retrace for hit-lighting] %ux%u", DispatchResolution.X, DispatchResolution.Y),
 			PassParameters,
