@@ -219,7 +219,7 @@ bool MatchBatchSchemas(const FSchemaBatch& TranslatedSchemas, TConstArrayView<FS
 	return Upgrader.MatchSchemas(Declarations, ExclusionFilter);
 }
 
-FBatchLoader::FBatchLoader(FCustomBindings& InCustoms, FUObjectBatch&& InBatch, const FUObjectPacket& Packet)
+FLinkerBatchLoader::FLinkerBatchLoader(FCustomBindings& InCustoms, FUObjectBatch&& InBatch, const FUObjectPacket& Packet)
 : Batch(MoveTemp(InBatch))
 , InstancedStructTypeHandleBinding(InCustoms)
 , Customs(InCustoms)
@@ -277,7 +277,7 @@ FBatchLoader::FBatchLoader(FCustomBindings& InCustoms, FUObjectBatch&& InBatch, 
 	}
 }
 
-FBatchLoader::~FBatchLoader()
+FLinkerBatchLoader::~FLinkerBatchLoader()
 {
 	Plans.Reset();
 }
@@ -320,7 +320,7 @@ static void LogMetaTypes(FAnsiStringView Category, TConstArrayView<FStructSchema
 	}
 }
 
-void FBatchLoader::IdentifyMetaTypes(FMetaSchemasArray& OutEnumSchemas, FMetaSchemasArray& OutStructSchemas, FMetaSchemasArray& OutPropertySchemas)
+void FLinkerBatchLoader::IdentifyMetaTypes(FMetaSchemasArray& OutEnumSchemas, FMetaSchemasArray& OutStructSchemas, FMetaSchemasArray& OutPropertySchemas)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(IdentifyMetaTypes);
 
@@ -354,7 +354,7 @@ void FBatchLoader::IdentifyMetaTypes(FMetaSchemasArray& OutEnumSchemas, FMetaSch
 	}
 }
 
-void FBatchLoader::CacheParametricPropertySchemas(TConstArrayView<FStructSchemaId> PropertySchemas)
+void FLinkerBatchLoader::CacheParametricPropertySchemas(TConstArrayView<FStructSchemaId> PropertySchemas)
 {
 	// Only parametric FProperty schemas (e.g. ArrayProperty<BoolProperty>) are bound on demand, the rest at startup
 	for (FStructSchemaId SchemaId : PropertySchemas)
@@ -368,7 +368,7 @@ void FBatchLoader::CacheParametricPropertySchemas(TConstArrayView<FStructSchemaI
 	}
 }
 
-void FBatchLoader::LoadAndBindPropertyBags(FByteReader& It)
+void FLinkerBatchLoader::LoadAndBindPropertyBags(FByteReader& It)
 {
 	TArray<const UPropertyBag*> LoadedPropertyBags;
 	bool bBoundAny = false;
@@ -403,14 +403,14 @@ void FBatchLoader::LoadAndBindPropertyBags(FByteReader& It)
 	}
 }
 
-void FBatchLoader::MarkSkipped(int32 ObjectIndex)
+void FLinkerBatchLoader::MarkSkipped(int32 ObjectIndex)
 {
 	// todo: update once we actually use the Incomplete state at save
 	check(ObjectState[ObjectIndex] == EObjectState::NoData);
 	NumSkipped++;
 }
 
-void FBatchLoader::LoadObject(UObject* Dst, int32 ObjectIndex)
+void FLinkerBatchLoader::LoadObject(UObject* Dst, int32 ObjectIndex)
 {
 	check(ObjectState[ObjectIndex] == EObjectState::FullObject);
 
@@ -425,7 +425,7 @@ void FBatchLoader::LoadObject(UObject* Dst, int32 ObjectIndex)
 	}
 }
 
-void FBatchLoader::LoadObject(UObject* Dst, FStructView In)
+void FLinkerBatchLoader::LoadObject(UObject* Dst, FStructView In)
 {
 	if (!HasLoadPlan(In.Schema.Id, *Plans))
 	{
@@ -437,7 +437,7 @@ void FBatchLoader::LoadObject(UObject* Dst, FStructView In)
 	++NumLoaded;
 }
 
-void FBatchLoader::LoadProperties(UObject* Dst, int32 ObjectIndex)
+void FLinkerBatchLoader::LoadProperties(UObject* Dst, int32 ObjectIndex)
 {
 	check(ObjectState[ObjectIndex] == EObjectState::Properties);
 
@@ -455,14 +455,14 @@ void FBatchLoader::LoadProperties(UObject* Dst, int32 ObjectIndex)
 	}
 }
 
-void FBatchLoader::LoadMetaEnum(UEnum* Enum, int32 ObjectIndex)
+void FLinkerBatchLoader::LoadMetaEnum(UEnum* Enum, int32 ObjectIndex)
 {
 	LoadObject(Enum, GetStructView(ObjectIndex));
 
 	SchemaBindPendingDataDefinedTypes();
 }
 
-void FBatchLoader::LoadMetaStruct(UStruct* Struct, int32 ObjectIndex)
+void FLinkerBatchLoader::LoadMetaStruct(UStruct* Struct, int32 ObjectIndex)
 {
 	LoadObject(Struct, GetStructView(ObjectIndex));
 
@@ -482,7 +482,7 @@ void FBatchLoader::LoadMetaStruct(UStruct* Struct, int32 ObjectIndex)
 	DispatchDefaultBinds();
 }
 
-void FBatchLoader::LoadDefaultInstance(UStruct* Struct, int32 ObjectIndex)
+void FLinkerBatchLoader::LoadDefaultInstance(UStruct* Struct, int32 ObjectIndex)
 {
 	const FStructView* DefaultInstanceView = GetDefaultInstanceView(ObjectIndex);
 	if (!DefaultInstanceView)
@@ -496,7 +496,7 @@ void FBatchLoader::LoadDefaultInstance(UStruct* Struct, int32 ObjectIndex)
 	LoadStruct(Struct, DefaultInstanceView->Values, DefaultInstanceView->Schema.Id, *Plans);
 }
 
-void FBatchLoader::RestoreObjectOverrides(UObject* Object, int32 ObjectIndex, FOverriddenPropertySet& Overrides)
+void FLinkerBatchLoader::RestoreObjectOverrides(UObject* Object, int32 ObjectIndex, FOverriddenPropertySet& Overrides)
 {
 	FStructView StructView = GetStructView(ObjectIndex);
 
@@ -505,7 +505,7 @@ void FBatchLoader::RestoreObjectOverrides(UObject* Object, int32 ObjectIndex, FO
 	RestoreStructOverrides(Object->GetClass(), StructView, Overrides, Ctx);
 }
 
-FStructView FBatchLoader::GetStructView(int32 ObjectIndex) const
+FStructView FLinkerBatchLoader::GetStructView(int32 ObjectIndex) const
 {
 	check(ObjectIndex < ObjectMap.Num());
 	uint32 Index = ObjectMap[ObjectIndex];
@@ -514,7 +514,7 @@ FStructView FBatchLoader::GetStructView(int32 ObjectIndex) const
 	return Objects[Index];
 }
 
-const FStructView* FBatchLoader::GetDefaultInstanceView(int32 ObjectIndex) const
+const FStructView* FLinkerBatchLoader::GetDefaultInstanceView(int32 ObjectIndex) const
 {
 	check(ObjectIndex < ObjectMap.Num());
 	return DefaultInstanceViews.Find(static_cast<int32>(ObjectMap[ObjectIndex]));

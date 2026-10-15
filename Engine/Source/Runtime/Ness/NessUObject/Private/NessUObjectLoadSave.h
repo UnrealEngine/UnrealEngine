@@ -168,7 +168,7 @@ public:
 	FSchemaBatchId GetMountedBatch() const { return MountedBatch; }
 
 private:
-	friend class FBatchLoader;
+	friend class FLinkerBatchLoader;
 
 	FUObjectBatch(const FUObjectBatch&) = delete;
 	FUObjectBatch& operator = (const FUObjectBatch&) = delete;
@@ -184,7 +184,7 @@ private:
 bool MatchBatchSchemas(const FSchemaBatch& TranslatedSchemas, TConstArrayView<FStructId> LoadStructIds, const FCustomBindings& Customs);
 
 ////////////////////////////////////////////////////////////////////////////////
-class FBatchLoader
+class FLinkerBatchLoader
 {
 public:
 	static inline int32 NumMetaBound = 0;
@@ -194,8 +194,8 @@ public:
 	static inline int32 NumPlansUpdated = 0;
 
 	// Packet must outlive this loader: the decoded Objects/DefaultInstanceViews are byte views into it.
-	FBatchLoader(FCustomBindings& InCustoms, FUObjectBatch&& InBatch, const FUObjectPacket& Packet);
-	~FBatchLoader();
+	FLinkerBatchLoader(FCustomBindings& InCustoms, FUObjectBatch&& InBatch, const FUObjectPacket& Packet);
+	~FLinkerBatchLoader();
 	EObjectState GetObjectState(int32 ObjectIndex) const { return ObjectState[ObjectIndex]; }
 	void LoadObject(UObject* Dst, int32 ObjectIndex);
 	void LoadProperties(UObject* Dst, int32 ObjectIndex);

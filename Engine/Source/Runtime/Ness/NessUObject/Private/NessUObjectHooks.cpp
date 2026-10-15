@@ -212,7 +212,7 @@ static bool MatchBatchSchemas(FUObjectBatch& Batch, const FUObjectPacket& Packet
 	FLinkerPropertyBindings CheckCustoms(CheckProperties, GUE.Customs);
 
 	// InstancedStructTypeHandle has a fixed, engine-defined schema but the loader binds it lazily in
-	// FBatchLoader's ctor (after this match). Bind it into the same overlay here so packages containing
+	// FLinkerBatchLoader's ctor (after this match). Bind it into the same overlay here so packages containing
 	// instanced structs / property bags resolve its declaration and get validated rather than skipped.
 	FInstancedStructTypeHandleBinding InstancedStructScope(CheckCustoms.Overlay);
 

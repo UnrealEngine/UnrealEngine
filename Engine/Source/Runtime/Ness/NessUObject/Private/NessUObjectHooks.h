@@ -42,7 +42,7 @@ private:
 	FUObjectPacket			Packet;
 	FLinkerPropertyBatch	Properties;
 	FLinkerPropertyBindings	Customs;
-	FBatchLoader			BatchLoader;
+	FLinkerBatchLoader		BatchLoader;
 
 private:
 							FLoadingHooks() = delete;

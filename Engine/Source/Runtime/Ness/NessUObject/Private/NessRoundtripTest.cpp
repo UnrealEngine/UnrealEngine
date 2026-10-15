@@ -2106,11 +2106,11 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 	UE_LOGFMT(LogNessUObject, Display, "Loaded packages:      {Num}", SavedPackageNames.Num());
 	UE_LOGFMT(LogNessUObject, Display, "Excluded packages:    {NumExcludedPackages}", NumExcludedPackages);
 	UE_LOGFMT(LogNessUObject, Display, "Skipped packages:     {NumSkippedPackages}", NumSkippedPackages);
-	UE_LOGFMT(LogNessUObject, Display, "Loaded exports:       {NumLoaded}", FBatchLoader::NumLoaded);
-	UE_LOGFMT(LogNessUObject, Display, "Skipped exports:      {NumSkipped}", FBatchLoader::NumSkipped);
-	UE_LOGFMT(LogNessUObject, Display, "Loaded property bags: {NumPropertyBags}", FBatchLoader::NumPropertyBags);
-	UE_LOGFMT(LogNessUObject, Display, "Bound meta schemas:   {NumMetaBound}", FBatchLoader::NumMetaBound);
-	UE_LOGFMT(LogNessUObject, Display, "Updated load plans:   {NumPlansUpdated}", FBatchLoader::NumPlansUpdated);
+	UE_LOGFMT(LogNessUObject, Display, "Loaded exports:       {NumLoaded}", FLinkerBatchLoader::NumLoaded);
+	UE_LOGFMT(LogNessUObject, Display, "Skipped exports:      {NumSkipped}", FLinkerBatchLoader::NumSkipped);
+	UE_LOGFMT(LogNessUObject, Display, "Loaded property bags: {NumPropertyBags}", FLinkerBatchLoader::NumPropertyBags);
+	UE_LOGFMT(LogNessUObject, Display, "Bound meta schemas:   {NumMetaBound}", FLinkerBatchLoader::NumMetaBound);
+	UE_LOGFMT(LogNessUObject, Display, "Updated load plans:   {NumPlansUpdated}", FLinkerBatchLoader::NumPlansUpdated);
 	UE_LOGFMT(LogNessUObject, Display, "Ignored diffs:        {NumIgnored}", NumIgnoredDiffs);
 	UE_LOGFMT(LogNessUObject, Display, "Detected diffs:       {NumDiffs}", NumDetectedDiffs);
 	UE_LOGFMT(LogNessUObject, Display, "Override diffs:       {NumOverrideDiffs}", NumOverrideDiffs);
