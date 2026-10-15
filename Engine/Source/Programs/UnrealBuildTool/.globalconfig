@@ -25,9 +25,6 @@ dotnet_diagnostic.CA1311.severity = warning
 # CA1850: Prefer static HashData method over ComputeHash
 dotnet_diagnostic.CA1850.severity = warning
 
-# CA1853: Unnecessary call to 'Dictionary.ContainsKey(key)'
-dotnet_diagnostic.CA1853.severity = warning
-
 # CA2000: Dispose objects before losing scope
 #@TODO Fix and remove to use the warning from Shared.globalconfig
 dotnet_diagnostic.CA2000.severity = none
