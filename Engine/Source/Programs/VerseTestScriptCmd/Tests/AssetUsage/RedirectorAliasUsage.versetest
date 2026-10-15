@@ -6,6 +6,8 @@ using { /Verse.org/Tests/VerseTestScriptCmd }
 # FInstancedAssetQueryOutput::AddRedirectorFragment). User code that only refers to such an alias must still pull in the
 # destination asset. The redirector asset itself is only recorded when the asset registry knows it, and this harness has
 # no assets; that half is covered by Verse.Assets.RedirectorDependencyTracking in the VerseAssetTests plugin.
+# The user definitions below are @deprecated themselves so that using the deprecated aliases doesn't raise
+# use-of-deprecated-definition warnings.
 assert_used_assets<depends_on_library>:
     vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?PackageType:=Assets, ?Scope:=InternalUser, ?EnableAssetRedirectorReflection:=true, ?Dependencies:=("Engine/VerseTestScriptCmd")):
         snippet:
@@ -34,6 +36,7 @@ assert_used_assets<depends_on_library>:
         snippet:
             using { /Verse.org/Tests/VerseTestScriptCmd }
             using { /Verse.org/VerseTests/AssetUsage }
+            @deprecated{Message := "Test only."}
             instantiates_through_alias := class:
                 MakeMesh():OldMeshes.OldMesh = OldMeshes.OldMesh{}
     expected_used_assets:= array:
@@ -45,6 +48,7 @@ assert_used_assets<depends_on_library>:
         snippet:
             using { /Verse.org/Tests/VerseTestScriptCmd }
             using { /Verse.org/VerseTests/AssetUsage }
+            @deprecated{Message := "Test only."}
             annotates_with_alias := class:
                 MaybeMesh:?OldMeshes.OldMesh = false
                 Describe(Mesh:OldMeshes.OldMesh):void = {}
@@ -57,6 +61,7 @@ assert_used_assets<depends_on_library>:
         snippet:
             using { /Verse.org/Tests/VerseTestScriptCmd }
             using { /Verse.org/VerseTests/AssetUsage }
+            @deprecated{Message := "Test only."}
             derives_from_alias := class(OldMeshes.OldMesh):
     expected_used_assets:= array:
         "/TestAssetPath/Meshes/NewMesh"
@@ -67,7 +72,9 @@ assert_used_assets<depends_on_library>:
         snippet:
             using { /Verse.org/Tests/VerseTestScriptCmd }
             using { /Verse.org/VerseTests/AssetUsage }
+            @deprecated{Message := "Test only."}
             my_mesh := OldMeshes.OldMesh
+            @deprecated{Message := "Test only."}
             aliases_the_alias := class:
                 MakeMesh():my_mesh = my_mesh{}
     expected_used_assets:= array:
@@ -79,6 +86,7 @@ assert_used_assets<depends_on_library>:
         snippet:
             using { /Verse.org/Tests/VerseTestScriptCmd }
             using { /Verse.org/VerseTests/AssetUsage }
+            @deprecated{Message := "Test only."}
             uses_asset_alias := class:
                 Mesh:asset = OldMeshes.OldMesh_asset
     expected_used_assets:= array:
@@ -90,6 +98,7 @@ assert_used_assets<depends_on_library>:
         snippet:
             using { /Verse.org/Tests/VerseTestScriptCmd }
             using { /Verse.org/VerseTests/AssetUsage }
+            @deprecated{Message := "Test only."}
             uses_both_aliases := class:
                 Component:OldMeshes.OldMesh = OldMeshes.OldMesh{}
                 Mesh:asset = OldMeshes.OldMesh_asset
