@@ -54,6 +54,28 @@ public class CloudAppDependencyTree
 		return Aliases.Keys;
 	}
 
+	/// <summary>
+	/// Finds the alias of the base app, which is the only entry in the tree without dependencies since every other entry is installed on top of it.
+	/// </summary>
+	/// <param name="BaseAppAlias">The alias of the base app</param>
+	/// <returns>True if exactly one entry has no dependencies and that entry has exactly one alias</returns>
+	public bool TryGetBaseAppAlias(out string BaseAppAlias)
+	{
+		BaseAppAlias = null;
+		List<string> BaseArtifactIds = Entries.Where(Node => Node.Value.Dependencies.Count == 0).Select(Node => Node.Key).ToList();
+		if (BaseArtifactIds.Count != 1)
+		{
+			return false;
+		}
+		List<string> BaseAliases = Aliases.Where(Alias => Alias.Value == BaseArtifactIds[0]).Select(Alias => Alias.Key).ToList();
+		if (BaseAliases.Count != 1)
+		{
+			return false;
+		}
+		BaseAppAlias = BaseAliases[0];
+		return true;
+	}
+
 	public void AddEntry(string CloudAppName, string ArtifactId, string Namespace, string CatalogItemId, List<string> Dependencies)
 	{
 		if (string.IsNullOrEmpty(CloudAppName))
@@ -136,67 +158,41 @@ public class CloudAppDependencyTree
 		}
 	}
 
-	private static string SanitizeCloudAppName(string CloudAppName, string BaseAppName)
-	{
-		return string.IsNullOrWhiteSpace(CloudAppName) ? BaseAppName : CloudAppName;
-	}
-
 	/// <summary>
 	/// Creates a dependency tree containing placeholder values for the artifact ID, catalog ID, and namespace on each entry. For production use please
 	/// update the values of the generated tree for each cloud app by using the UpdateCloudAppIdValues function.
 	/// </summary>
-	/// <param name="BaseAppName">The cloud app alias for all base game content.</param>
-	/// <param name="Bundles">The bundles to use to build the dependency tree.</param>
-	/// <returns></returns>
-	public static CloudAppDependencyTree CreateTemplateFromBundleConfig(string BaseAppName, IReadOnlyDictionary<string, BundleUtils.BundleSettings> Bundles)
+	/// <param name="Components">The install components to build the dependency tree from. The base install component name is the alias for all base game
+	/// content, including optional base install content, and only non-empty modular DLC get their own entry.</param>
+	/// <returns>The template dependency tree</returns>
+	public static CloudAppDependencyTree CreateTemplateFromInstallComponents(IReadOnlyDictionary<string, WindowsPlatformInstallComponent> Components)
 	{
+		// Loading components validates that there is exactly one base install component
+		string BaseAppName = Components.Values.Single(Component => Component.IsBaseInstall).Name;
 		CloudAppDependencyTree TemplateTree = new CloudAppDependencyTree();
-		Dictionary<string, HashSet<string>> CloudAppsToDependencies = new Dictionary<string, HashSet<string>>();
-		CloudAppsToDependencies.Add(BaseAppName, new HashSet<string>());
-		foreach (BundleUtils.BundleSettings Bundle in Bundles.Values)
+		TemplateTree.Aliases.Add(BaseAppName, BaseAppName);
+		TemplateTree.Entries.Add(BaseAppName, new Entry());
+		foreach (WindowsPlatformInstallComponent Component in Components.Values.Where(Component => Component.IsModularDLC && !Component.IsEmpty).OrderBy(Component => Component.Name, StringComparer.OrdinalIgnoreCase))
 		{
-			if (string.IsNullOrWhiteSpace(Bundle.CloudAppNameOverride))
+			// Component dependencies already include indirect dependencies and never include the component itself. Component validation
+			// guarantees every non-empty modular DLC depends on the base install, so the base app stays the only entry without dependencies.
+			HashSet<string> CloudAppDependencies = new HashSet<string>();
+			foreach (string DependencyName in Component.Dependencies)
 			{
-				// This bundle does not participate in the modular cloud app system, skip since it will be part of the root install
-				continue;
-			}
-			string BundleCloudAppName = SanitizeCloudAppName(Bundle.CloudAppNameOverride, BaseAppName);
-			if (!CloudAppsToDependencies.TryGetValue(BundleCloudAppName, out HashSet<string> CloudAppDependencies))
-			{
-				CloudAppDependencies = new HashSet<string>();
-				CloudAppsToDependencies.Add(BundleCloudAppName, CloudAppDependencies);
-			}
-
-			IEnumerable<BundleUtils.BundleSettings> BundleDependencies = BundleUtils.GetBundleDependencies(Bundle, Bundles);
-			foreach (BundleUtils.BundleSettings BundleDependency in BundleDependencies)
-			{
-				string DependencyName = SanitizeCloudAppName(BundleDependency.CloudAppNameOverride, BaseAppName);
-				if (BundleDependency.Name == Bundle.Name || DependencyName == BundleCloudAppName)
+				WindowsPlatformInstallComponent Dependency = Components[DependencyName];
+				if (!Dependency.IsModularDLC)
 				{
-					// Do not allow a bundle to depend on itself or the cloud app it belongs to
-					continue;
+					// Base install and optional base install content all lives in the base app
+					CloudAppDependencies.Add(BaseAppName);
 				}
-				CloudAppDependencies.Add(DependencyName);
-			}
-		}
-
-		foreach (KeyValuePair<string, HashSet<string>> DependencySet in CloudAppsToDependencies)
-		{
-			string CloudAppName = DependencySet.Key;
-			if (!TemplateTree.Aliases.ContainsKey(CloudAppName))
-			{
-				TemplateTree.Aliases.Add(CloudAppName, DependencySet.Key);
-			}
-			if (!TemplateTree.Entries.TryGetValue(CloudAppName, out Entry CloudAppEntry))
-			{
-				CloudAppEntry = new Entry()
+				else if (!Dependency.IsEmpty)
 				{
-					Namespace = "",
-					CatalogItemId = "",
-					Dependencies = DependencySet.Value
-				};
-				TemplateTree.Entries.Add(CloudAppName, CloudAppEntry);
+					CloudAppDependencies.Add(Dependency.Name);
+				}
+				// An empty modular DLC has no artifact or content to depend on, so it is skipped
 			}
+			TemplateTree.Aliases.Add(Component.Name, Component.Name);
+			TemplateTree.Entries.Add(Component.Name, new Entry() { Dependencies = CloudAppDependencies });
 		}
 
 		return TemplateTree;
