@@ -134,6 +134,61 @@ namespace UE::UAF::Editor
 
 const FName FBindableValueCustomization::BindableStructTypeMetaKey(TEXT("BindableStructType"));
 const FName FBindableValueCustomization::BindableObjectTypeMetaKey(TEXT("BindableObjectType"));
+const FName FBindableValueCustomization::RequiredAssetDataTagsMetaKey(TEXT("RequiredAssetDataTags"));
+
+TArray<TPair<FName, FString>> FBindableValueCustomization::ParseRequiredAssetDataTags(const FString& MetaValue)
+{
+	TArray<TPair<FName, FString>> RequiredTags;
+
+	TArray<FString> TagsAndValues;
+	MetaValue.ParseIntoArray(TagsAndValues, TEXT(","), /*bCullEmpty*/ true);
+
+	for (const FString& TagAndValue : TagsAndValues)
+	{
+		FString Tag;
+		FString Value;
+		if (!TagAndValue.Split(TEXT("="), &Tag, &Value))
+		{
+			Tag = TagAndValue;
+		}
+
+		RequiredTags.Emplace(FName(*Tag), MoveTemp(Value));
+	}
+
+	return RequiredTags;
+}
+
+bool FBindableValueCustomization::HasRequiredAssetDataTags(const FAssetData& AssetData, TConstArrayView<TPair<FName, FString>> RequiredTags)
+{
+	for (const TPair<FName, FString>& RequiredTag : RequiredTags)
+	{
+		if (!AssetData.TagsAndValues.ContainsKeyValue(RequiredTag.Key, RequiredTag.Value))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+TFunction<bool(const FAssetData&)> FBindableValueCustomization::MakeRequiredAssetDataTagsFilter(const IPropertyHandle& InPropertyHandle)
+{
+	if (!InPropertyHandle.HasMetaData(RequiredAssetDataTagsMetaKey))
+	{
+		return TFunction<bool(const FAssetData&)>();
+	}
+
+	TArray<TPair<FName, FString>> RequiredTags = ParseRequiredAssetDataTags(InPropertyHandle.GetMetaData(RequiredAssetDataTagsMetaKey));
+	if (RequiredTags.IsEmpty())
+	{
+		return TFunction<bool(const FAssetData&)>();
+	}
+
+	return [RequiredTags = MoveTemp(RequiredTags)](const FAssetData& AssetData)
+	{
+		return !HasRequiredAssetDataTags(AssetData, RequiredTags);
+	};
+}
 
 bool FBindableValueCustomization::ShouldApplyPickerTypeFilter(const UScriptStruct* BindableStruct, bool bRequireBinding)
 {
@@ -660,9 +715,22 @@ TSharedRef<SWidget> FBindableValueCustomization::BuildConstantValueWidget()
 		const UClass* EffectiveClass = GetBindableObjectClass();
 
 		const bool bShowThumbnail = !PropertyHandle->HasMetaData(TEXT("DisplayThumbnail")) || PropertyHandle->GetBoolMetaData(TEXT("DisplayThumbnail"));
+
+		// The engine picker reads its tag filter from ConstantValue, which has none, so apply the tag filter of the
+		// bindable property here. The delegate stays unbound without a tag, so the picker keeps its own behavior
+		FOnShouldFilterAsset OnShouldFilterAsset;
+		if (TFunction<bool(const FAssetData&)> ShouldFilterAsset = MakeRequiredAssetDataTagsFilter(*PropertyHandle))
+		{
+			OnShouldFilterAsset.BindLambda([ShouldFilterAsset = MoveTemp(ShouldFilterAsset)](const FAssetData& AssetData)
+			{
+				return ShouldFilterAsset(AssetData);
+			});
+		}
+
 		ConstantWidget = SNew(SObjectPropertyEntryBox)
 			.PropertyHandle(ConstantValueHandle)
 			.AllowedClass(EffectiveClass ? EffectiveClass : UObject::StaticClass())
+			.OnShouldFilterAsset(OnShouldFilterAsset)
 			.DisplayThumbnail(bShowThumbnail);
 	}
 	else if (BindableType == FBindableContainer::StaticStruct())
