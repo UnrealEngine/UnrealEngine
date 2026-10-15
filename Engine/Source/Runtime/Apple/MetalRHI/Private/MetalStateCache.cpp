@@ -261,7 +261,14 @@ void FMetalStateCache::Reset()
 	ComputeShader.SafeRelease();
 	PreviousComputeShader.SafeRelease();
 	PreviousComputePipeline.Reset();
+	// Idle pooled contexts must not retain their last render targets.
+	for (int32 Index = 0; Index < MaxSimultaneousRenderTargets; ++Index)
+	{
+		ColorTargets[Index].SafeRelease();
+		ResolveTargets[Index].SafeRelease();
+	}
 	DepthStencilSurface.SafeRelease();
+	DepthStencilResolve.SafeRelease();
 	StencilRef = 0;
 	
 	if(RenderPassDesc.IsValid())
