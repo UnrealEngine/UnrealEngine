@@ -2612,6 +2612,8 @@ FMetalRayTracingScene::~FMetalRayTracingScene()
 
 void FMetalRayTracingScene::BindBuffer(FRHIBuffer* InBuffer, uint32 InBufferOffset)
 {
+	MTL_SCOPED_AUTORELEASE_POOL;
+
 	check(IsInRHIThread() || !IsRunningRHIInSeparateThread());
 	check(SizeInfo.ResultSize + InBufferOffset <= InBuffer->GetSize());
 
@@ -2638,6 +2640,8 @@ void TMetalRHICommandContext<TEnc>::BuildAccelerationStructure(FMetalBufferPtr C
 														 FMetalBufferPtr HitGroupContributionsBuffer, uint32 HitGroupContributionsBufferOffset, 
 														 uint32 MaxNumInstances, FMetalAccelerationStructure* AS)
 {
+	MTL_SCOPED_AUTORELEASE_POOL;
+
 	if (!Encoder.GetCommandBuffer())
 	{
 		StartCommandBuffer();
@@ -2701,6 +2705,8 @@ void TMetalRHICommandContext<TEnc>::BuildAccelerationStructure(FMetalBufferPtr C
 template<typename TEnc>
 void TMetalRHICommandContext<TEnc>::BuildAccelerationStructure(FMetalRayTracingGeometry* Geometry, FMetalBufferPtr ScratchBuffer, uint32 ScratchBufferOffset)
 {
+	MTL_SCOPED_AUTORELEASE_POOL;
+
 	if (!Encoder.GetCommandBuffer())
 	{
 		StartCommandBuffer();
@@ -2738,6 +2744,8 @@ void TMetalRHICommandContext<TEnc>::BuildAccelerationStructure(FMetalRayTracingG
 template<typename TEnc>
 void TMetalRHICommandContext<TEnc>::RefitAccelerationStructure(FMetalRayTracingGeometry* Geometry, MTLAccelerationStructurePtr DestBLAS, MTL::Buffer* ScratchBuffer, uint32 ScratchOffset)
 {
+	MTL_SCOPED_AUTORELEASE_POOL;
+
 	if (!Encoder.GetCommandBuffer())
 	{
 		StartCommandBuffer();
