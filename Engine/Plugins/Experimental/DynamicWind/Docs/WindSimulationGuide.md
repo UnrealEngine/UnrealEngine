@@ -3,10 +3,10 @@
 A practical guide to how DynamicWind's force-based mode actually works and what
 levers you have to make foliage feel right.
 
-> **Mode switch:** `DynamicWind.Mode 1` (default). `0` evaluates the legacy
-> parametric/cardinal rotation as the base pose. The integrator still runs and
-> per-instance forces and push capsules still contribute; force mode changes the
-> base rotation composition. Everything in this guide assumes mode `1`.
+> **Mode switch:** `DynamicWind.Mode 1` (default). `0` evaluates only the legacy
+> parametric/cardinal rotation, statelessly: no integrator, bone state, per-instance
+> tracks, forces or push capsules (for low-end hardware). Everything in this guide
+> assumes mode `1`.
 
 ---
 
@@ -315,7 +315,7 @@ parameters struct.
 
 | CVar | Default | Notes |
 |---|---|---|
-| `DynamicWind.Mode` | `1` | `1`=force-based (this guide). `0`=stylized wind (legacy canned animation). |
+| `DynamicWind.Mode` | `1` | `1`=force-based (this guide). `0`=stateless stylized wind (legacy canned animation only; no integrator, bone state or forces). |
 | `DynamicWind.SpeedRateOfChange` | `10.0` | Slew rate (m/s per second) on wind **speed** changes - prevents pops. Applies to speed fed through the parameters struct as well as the override. Crosses the full 0-20 m/s range in ~2 s. |
 | `DynamicWind.AmplitudeRateOfChange` | `0.5` | Same for **amplitude**. Separate knob because the units differ - amplitude is a ~0-1 multiplier, so the default crosses its full range in ~2 s. |
 | `DynamicWind.MaxActiveInstances` | `256` | Default per-mesh per-instance track budget when the asset doesn't set its own. |
@@ -1294,9 +1294,9 @@ defaulted on, so the CVar stays the single switch; the flag is a per-viewport ov
   spring-mass-damper driven by vortex-shedding lift (the lateral force a
   bluff body generates as wind sheds vortices off its sides). Always on.
 - **Stylized/cardinal rotation** — the legacy art-driven base rotation used by
-  `DynamicWind.Mode 0`. The spring-mass integrator still runs in that mode;
-  force mode (`DynamicWind.Mode 1`) selects the force-mode base rotation and is
-  the default.
+  `DynamicWind.Mode 0`, evaluated statelessly (no spring-mass integrator).
+  Force mode (`DynamicWind.Mode 1`) selects the force-mode base rotation plus
+  the integrator and is the default.
 - **Cardinal animation** — a *batching optimization*, not a mode. Foliage
   instances not currently affected or promoted by per-instance forces share a
   small pool of pre-computed simulation tracks (the "cardinal slice"). The

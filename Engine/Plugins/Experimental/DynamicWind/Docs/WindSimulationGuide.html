@@ -339,7 +339,7 @@ html, body { background: var(--bg-0); }
 <p class="muted"><strong>One sentence:</strong> for every wind-driven bone, every frame, the system computes a torque from drag&nbsp;+&nbsp;forces&nbsp;+&nbsp;capsules, feeds it into a spring&#x2011;mass&#x2011;damper, and applies the resulting bend as the bone&rsquo;s local rotation.</p>
 
 <div class="callout" style="margin-top:1.4em">
-  Set with <code>DynamicWind.Mode 1</code>: the default. <code>Mode 0</code> evaluates the legacy stylized cardinal rotation as the base pose; the integrator and per-instance forces still run and compose on top. Everything in this deck assumes <code>Mode 1</code>.
+  Set with <code>DynamicWind.Mode 1</code>: the default. <code>Mode 0</code> evaluates only the legacy stylized cardinal rotation, statelessly: no integrator, bone state, per-instance tracks or forces. Everything in this deck assumes <code>Mode 1</code>.
 </div>
 
 <div class="pipeline" style="margin-top:1.6em">
@@ -1228,7 +1228,7 @@ DynamicWind.OverrideSpeed     -1   // disable</code></pre>
 <tr><th style="width:36%">CVar</th><th style="width:13%">Default</th><th>What it does</th></tr>
 </thead>
 <tbody>
-<tr><td><code>DynamicWind.Mode</code></td><td><code>1</code></td><td><strong>Base-rotation selector.</strong> <code>0</code> = legacy parametric cardinal rotation plus the integrator; <code>1</code> = force-mode base rotation plus the integrator and per-instance forces. Everything in this deck assumes <code>1</code>.</td></tr>
+<tr><td><code>DynamicWind.Mode</code></td><td><code>1</code></td><td><strong>Base-rotation selector.</strong> <code>0</code> = stateless legacy parametric cardinal rotation only (no integrator, bone state or forces); <code>1</code> = force-mode base rotation plus the integrator and per-instance forces. Everything in this deck assumes <code>1</code>.</td></tr>
 <tr><td><code>DynamicWind.Enable</code></td><td><code>true</code></td><td>Master subsystem enable (read-only). If false, no subsystem is created.</td></tr>
 <tr><td><code>DynamicWind.Force.Enable</code></td><td><code>true</code></td><td>Register the force / push-capsule pipeline at subsystem PostInitialize (read-only).</td></tr>
 <tr><td><code>DynamicWind.MaxActiveInstances</code></td><td><code>256</code></td><td>Global default per-mesh wind-track budget. Used when the asset's <code>MaxActiveInstances</code> is unset (0). Per-asset override on the SkeletalData.</td></tr>

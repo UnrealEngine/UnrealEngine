@@ -37,6 +37,12 @@ static_assert(
 /** DynamicWind.CompileDebugShaders: whether cooks include the debug pipeline permutations and debug view shaders. */
 bool ShouldCompileDynamicWindDebugShaders();
 
+/**
+ * DynamicWind.Mode 0 (parametric): only the stylized cardinal animation runs. It allocates no bone state and
+ * no per-instance tracks, and ignores forces.
+ */
+bool IsDynamicWindParametricMode();
+
 /** External volume as handed to the renderer. Valid only for the render command that carries it. */
 struct FDynamicWindExternalVolumeDesc
 {

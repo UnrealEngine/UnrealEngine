@@ -35,7 +35,7 @@ namespace
 	TInterval<uint32> ResolvePoolBounds(const UDynamicWindSkeletalData* SkeletalData)
 	{
 		int32 MaxActive = 0;
-		if (UDynamicWindSubsystem::IsForceSimulationEnabled())
+		if (UDynamicWindSubsystem::IsForceSimulationEnabled() && !IsDynamicWindParametricMode())
 		{
 			MaxActive = (SkeletalData && SkeletalData->bOverrideMaxActiveInstances)
 				? SkeletalData->MaxActiveInstances
