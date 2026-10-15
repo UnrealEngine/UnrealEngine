@@ -125,8 +125,8 @@ public:
 	void SetDirtyIdx(const int32 Idx) { DirtyIdx = Idx; }
 	void ResetDirtyIdx() { DirtyIdx = INDEX_NONE; }
 
-	void MarkDeleted() { SyncTimestamp->bDeleted = true; }
-	bool GetMarkedDeleted() const { return SyncTimestamp->bDeleted; }
+	void MarkDeleted() { if (SyncTimestamp) { SyncTimestamp->bDeleted = true; } }
+	bool GetMarkedDeleted() const { return SyncTimestamp ? SyncTimestamp->bDeleted : true; }
 
 	TSharedPtr<FProxyTimestampBase,ESPMode::ThreadSafe> GetSyncTimestamp() const { return SyncTimestamp; }
 
