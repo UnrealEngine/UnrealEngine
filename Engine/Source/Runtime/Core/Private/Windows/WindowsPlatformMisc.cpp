@@ -1269,7 +1269,7 @@ static BOOL WINAPI ConsoleCtrlHandler(DWORD CtrlType)
 
 void FWindowsPlatformMisc::SetGracefulTerminationHandler()
 {
-	if (GetConsoleWindow() == nullptr)
+	if (GetConsoleCP() == 0)
 	{
 		return;
 	}
