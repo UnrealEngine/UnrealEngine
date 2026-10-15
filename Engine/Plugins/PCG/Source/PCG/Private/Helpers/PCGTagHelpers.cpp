@@ -2,14 +2,10 @@
 
 #include "Helpers/PCGTagHelpers.h"
 
+#include "PCGModule.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 
-#include "Tag.h"
-#include "VerseTagMarkupComponent.h"
-#include "VerseTagTypeInfo.h"
-#include "VerseTagTypeInfoContainer.h"
 #include "GameFramework/Actor.h"
-#include "UObject/Class.h"
 
 namespace PCG
 {
@@ -17,25 +13,7 @@ namespace PCG
 	{
 		check(InActor);
 		TArray<FName> Tags = InActor->Tags;
-
-		TInlineComponentArray<UVerseTagMarkupComponent*> TagComponents;
-		InActor->GetComponents(TagComponents);
-
-		for (const UVerseTagMarkupComponent* TagComponent : TagComponents)
-		{
-			FVerseTagTypeInfoContainer VerseTags;
-			TagComponent->GetTagTypeInfos(VerseTags);
-
-			for (auto It = VerseTags.CreateTypeInfoIterator(); It; ++It)
-			{
-				if (It->IsValid())
-				{
-					// Preserve the authored tag name, including underscores and the _tag suffix.
-					Tags.AddUnique(It->GetInternalType()->GetFName());
-				}
-			}
-		}
-
+		FPCGModule::GetConstActorTagRegistry().AppendActorTags(*InActor, Tags);
 		return Tags;
 	}
 

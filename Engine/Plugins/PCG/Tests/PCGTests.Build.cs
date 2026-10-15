@@ -21,8 +21,7 @@ public class PCGTests : TestModuleRules
 			new string[] {
 				"Core",
 				"CoreUObject",
-				"PCG",
-				"VerseTags"
+				"PCG"
 			});
 
 		// Allow tests to include PCG private headers (e.g. internal element settings classes

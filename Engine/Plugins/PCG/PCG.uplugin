@@ -33,10 +33,6 @@
 	],
 	"Plugins": [
 		{
-			"Name": "EntityFramework",
-			"Enabled": true
-		},
-		{
 			"Name": "EditorScriptingUtilities",
 			"Enabled": true
 		},
@@ -50,10 +46,6 @@
 		},
 		{
 			"Name": "MeshModelingToolset",
-			"Enabled": true
-		},
-		{
-			"Name": "VerseTags",
 			"Enabled": true
 		}
 	]

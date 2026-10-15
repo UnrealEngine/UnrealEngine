@@ -12,14 +12,14 @@ class UObject;
 class FPCGEntityChangeOriginScope
 {
 public:
-	PCG_API explicit FPCGEntityChangeOriginScope(const UObject* InOrigin);
-	PCG_API ~FPCGEntityChangeOriginScope();
+	PCGENTITYFRAMEWORKINTEROP_API explicit FPCGEntityChangeOriginScope(const UObject* InOrigin);
+	PCGENTITYFRAMEWORKINTEROP_API ~FPCGEntityChangeOriginScope();
 
 	FPCGEntityChangeOriginScope(const FPCGEntityChangeOriginScope&) = delete;
 	FPCGEntityChangeOriginScope& operator=(const FPCGEntityChangeOriginScope&) = delete;
 
 	/** Read during a change notification to retain its origin when processing is deferred. */
-	PCG_API static const UObject* GetCurrentOrigin();
+	PCGENTITYFRAMEWORKINTEROP_API static const UObject* GetCurrentOrigin();
 
 private:
 	TWeakObjectPtr<const UObject> PreviousOrigin;

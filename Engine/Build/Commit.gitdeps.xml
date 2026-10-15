@@ -101848,6 +101848,7 @@
     <File Name="Engine/Plugins/PCG/Content/Utilities/PCGUtility_LevelToPCG.uasset" Hash="f11ac46763fa6c4fcf0868edde87878bdcbdd926" />
     <File Name="Engine/Plugins/PCG/Resources/Icon128.png" Hash="4e645415649a149c8f1862fd44b121fe2ef58c57" />
     <File Name="Engine/Plugins/PCG/Source/PCG/PCG.natvis" Hash="c55aa19eff13d07c136e73d5e38471196dcfc320" />
+    <File Name="Engine/Plugins/PCGInterops/PCGEntityFrameworkInterop/Resources/Icon128.png" Hash="a3a3f28abc7fd0773746adfdb802ff085f10c472" />
     <File Name="Engine/Plugins/PCGInterops/PCGExternalDataInterop/Content/ImportAlembicFileToPCGAsset.uasset" Hash="7b63d6bc55977f5ad1c67449587a29bde0953162" />
     <File Name="Engine/Plugins/PCGInterops/PCGExternalDataInterop/Resources/Icon128.png" Hash="a3a3f28abc7fd0773746adfdb802ff085f10c472" />
     <File Name="Engine/Plugins/PCGInterops/PCGGeometryScriptInterop/Content/GraphTemplates/TPL_Geometry_CreateMesh.uasset" Hash="445d001ee4ad8b7baa828d24e58cfbf1f08e2b69" />

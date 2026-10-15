@@ -40,6 +40,7 @@
 
 #include "PCGTestsCommon.h"
 
+#include "PCGModule.h"
 #include "PCGParamData.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/Registry/PCGDataFunctionRegistryHelpers.h"
@@ -51,12 +52,9 @@
 #include "Metadata/PCGMetadataAttributeTpl.h"
 #include "Metadata/PCGMetadataDomain.h"
 
-#include "Tag.h"
-#include "VerseTagMarkupComponent.h"
-#include "VerseTagTypeInfo.h"
-#include "VerseTagTypeInfoContainer.h"
 #include "Components/BoxComponent.h"
 #include "GameFramework/Actor.h"
+#include "Misc/ScopeExit.h"
 #include "UObject/Class.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
@@ -1056,7 +1054,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
-TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::TagHelpers::VerseActorTags", "[PCG][TagHelpers][ActorTags]")
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::TagHelpers::ActorTagProviders", "[PCG][TagHelpers][ActorTags]")
 {
 	TStrongObjectPtr<AActor> Actor(NewObject<AActor>());
 	TStrongObjectPtr<AActor> OtherActor(NewObject<AActor>());
@@ -1068,40 +1066,32 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::TagHelpers::Verse
 	}
 
 	const FName NativeTag("NativeTag");
-	const FVerseTagTypeInfo TagType(UVerseTagBase::StaticClass());
-	REQUIRE(TagType.IsValid());
-	const FName AdditionalTag = UVerseTagBase::StaticClass()->GetFName();
+	const FName AdditionalTag("ProvidedTag");
 	Actor->Tags.Add(NativeTag);
 	CHECK(PCG::GetActorTags(Actor.Get()) == Actor->Tags);
 
-	UVerseTagMarkupComponent* Markup = NewObject<UVerseTagMarkupComponent>(Actor.Get());
-	REQUIRE(Markup != nullptr);
-	if (Markup == nullptr)
+	TArray<FName> ProvidedTags;
+	const AActor* ProvidedActor = Actor.Get();
+	constexpr FGuid ProviderID(0x457311D0, 0xF79340AC, 0xAE1D7639, 0x9E1ED029);
+	FPCGActorTagRegistry& ActorTagRegistry = FPCGModule::GetMutableActorTagRegistry();
+	ActorTagRegistry.RegisterActorTagProvider(ProviderID, FPCGAppendActorTags::CreateLambda([&ProvidedTags, ProvidedActor](const AActor& InActor, TArray<FName>& InOutTags)
 	{
-		return;
-	}
+		if (&InActor == ProvidedActor)
+		{
+			for (const FName Tag : ProvidedTags)
+			{
+				InOutTags.AddUnique(Tag);
+			}
+		}
+	}));
 
-	Actor->AddOwnedComponent(Markup);
-
-	// Authored tags are an editor property with no public setter.
-	const FStructProperty* TagsProperty = FindFProperty<FStructProperty>(UVerseTagMarkupComponent::StaticClass(), FName("InternalTags"));
-	REQUIRE(TagsProperty != nullptr);
-	if (TagsProperty == nullptr)
+	ON_SCOPE_EXIT
 	{
-		return;
-	}
-
-	FVerseTagTypeInfoContainer* AuthoredTags = TagsProperty->ContainerPtrToValuePtr<FVerseTagTypeInfoContainer>(Markup);
-	REQUIRE(AuthoredTags != nullptr);
-	if (AuthoredTags == nullptr)
-	{
-		return;
-	}
+		ActorTagRegistry.UnregisterActorTagProvider(ProviderID);
+	};
 
 	CHECK(PCG::GetActorTags(Actor.Get()) == Actor->Tags);
-	AuthoredTags->AddTag(FVerseTagTypeInfo());
-	CHECK(PCG::GetActorTags(Actor.Get()) == Actor->Tags);
-	AuthoredTags->AddTag(TagType);
+	ProvidedTags.Add(AdditionalTag);
 
 	CHECK(PCG::GetActorTags(Actor.Get()).Contains(NativeTag));
 	CHECK(PCG::GetActorTags(Actor.Get()).Contains(AdditionalTag));
@@ -1114,12 +1104,12 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::TagHelpers::Verse
 	CHECK_FALSE(Selector.MatchesTag(OtherActor.Get()));
 
 	FPCGActorSelectorSettings WildcardSelector;
-	WildcardSelector.ActorSelectionTag = FName("VerseTag*");
+	WildcardSelector.ActorSelectionTag = FName("Provided*");
 	CHECK(WildcardSelector.MatchesTag(Actor.Get()));
 
 	const FPCGSelectionKey ActorKey = FPCGSelectionKey::CreateFromObjectPtr(Actor.Get());
 	const FPCGSelectionKey TagKey(AdditionalTag);
-	const FPCGSelectionKey WildcardKey(FName("VerseTag*"));
+	const FPCGSelectionKey WildcardKey(FName("Provided*"));
 	const TSet<IPCGGraphExecutionSource*> ExecutionSources;
 	CHECK(TagKey.IsMatching(ActorKey, nullptr));
 	CHECK(WildcardKey.IsMatching(ActorKey, nullptr));
@@ -1142,7 +1132,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::TagHelpers::Verse
 	Actor->Tags.Remove(AdditionalTag);
 
 	const TSet<FName> PreviousTags(PCG::GetActorTags(Actor.Get()));
-	AuthoredTags->Reset();
+	ProvidedTags.Reset();
 	const TSet<FName> RemovedTags = PreviousTags.Difference(TSet<FName>(PCG::GetActorTags(Actor.Get())));
 	CHECK(RemovedTags.Contains(AdditionalTag));
 	CHECK_FALSE(Selector.MatchesTag(Actor.Get()));
@@ -1150,6 +1140,10 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::TagHelpers::Verse
 	CHECK_FALSE(TagKey.IsMatching(ActorKey, {}, ExecutionSources));
 	CHECK(TagKey.IsMatching(ActorKey, RemovedTags, ExecutionSources));
 	CHECK(WildcardKey.IsMatching(ActorKey, RemovedTags, ExecutionSources));
+
+	ProvidedTags.Add(AdditionalTag);
+	ActorTagRegistry.UnregisterActorTagProvider(ProviderID);
+	CHECK(PCG::GetActorTags(Actor.Get()) == Actor->Tags);
 }
 
 TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::TagHelpers::ActorMeshParsingContext::GatherReuse", "[PCG][TagHelpers][ActorMeshParsingContext]")

@@ -49,8 +49,6 @@ namespace UnrealBuildTool.Rules
 					"DesktopWidgets",
 					"DetailCustomizations",
 					"DeveloperSettings",
-					"Entity",
-					"EntityLevel",
 					"VerseNative",
 					"EditorFramework",
 					"EditorScriptingUtilities",

@@ -48,7 +48,6 @@ static void PreventLoadingOfEditorOnlyData()
 		TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Masked"),
 		TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Masked_OneSided"),
 		TEXT("/Engine/BasicShapes/Cube"),
-		TEXT("/EntityFramework/Materials/TextMaterial"),
 		TEXT("/CommonUI/VideoPlayerMaterial"),
 		TEXT("/CameraCalibrationCore/Materials/M_DefaultEvenSquare"),
 		TEXT("/CameraCalibrationCore/Materials/M_DefaultOddSquare"),

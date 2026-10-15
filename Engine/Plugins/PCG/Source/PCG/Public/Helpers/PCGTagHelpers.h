@@ -13,7 +13,7 @@ class AActor;
 namespace PCG
 {
 	/**
-	 * Returns native actor tags and authored Verse markup tags on the calling thread.
+	 * Returns native actor tags and the tags appended by the FPCGActorTagRegistry providers on the calling thread.
 	 * InActor must be valid and its tags and components must remain stable for the duration of the call.
 	 */
 	PCG_API TArray<FName> GetActorTags(const AActor* InActor);
