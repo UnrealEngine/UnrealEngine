@@ -5965,8 +5965,8 @@ bool USkinnedMeshComponent::SetSkinWeightProfileStack(const FSkinWeightProfileSt
 						
 						FRequestFinished Callback = [WeakComponent](TWeakObjectPtr<USkeletalMesh> WeakMesh, FSkinWeightProfileStack ProfileStack)
 							{
-								// Ensure that the request objects are still valid
-								if (WeakMesh.IsValid() && WeakComponent.IsValid())
+								// Ensure that the request objects are still valid, and that the component still uses the mesh the request was made for
+								if (WeakMesh.IsValid() && WeakComponent.IsValid() && WeakComponent->GetSkinnedAsset() == WeakMesh.Get())
 								{
 									USkinnedMeshComponent* Component = WeakComponent.Get();
 									Component->InitLODInfos();
@@ -5976,7 +5976,7 @@ bool USkinnedMeshComponent::SetSkinWeightProfileStack(const FSkinWeightProfileSt
 
 									if (FSkeletalMeshRenderData * RenderData = WeakMesh->GetResourceForRendering())
 									{
-										const int32 NumLODs = RenderData->LODRenderData.Num();
+										const int32 NumLODs = FMath::Min(RenderData->LODRenderData.Num(), Component->LODInfo.Num());
 										for (int32 Index = 0; Index < NumLODs; ++Index)
 										{
 											FSkeletalMeshLODRenderData& LODRenderData = RenderData->LODRenderData[Index];
