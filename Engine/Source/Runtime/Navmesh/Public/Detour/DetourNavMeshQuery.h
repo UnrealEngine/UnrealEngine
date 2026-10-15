@@ -816,12 +816,20 @@ public:
 
 	inline bool passLinkFilter(const dtMeshTile* tile, const int polyIdx) const
 	{
-		const int linkIdx = polyIdx - tile->header->offMeshBase;
+		//@UE BEGIN
+		if (!m_linkFilter)
+			return true;
 
-		return !(m_linkFilter && polyIdx >= tile->header->offMeshBase
-			&& linkIdx < tile->header->offMeshConCount
-			&& tile->offMeshCons[linkIdx].userId != 0
-			&& m_linkFilter->isLinkAllowed(tile->offMeshCons[linkIdx].userId) == false);
+		if (const dtOffMeshConnection* con = m_nav->getOffMeshConnectionByPolyIdx(tile, polyIdx))
+			return con->userId == 0 || m_linkFilter->isLinkAllowed(con->userId);
+
+#if WITH_NAVMESH_SEGMENT_LINKS
+		if (const dtOffMeshSegmentConnection* segCon = m_nav->getOffMeshSegmentConnectionByPolyIdx(tile, polyIdx))
+			return segCon->userId == 0 || m_linkFilter->isLinkAllowed(segCon->userId);
+#endif // WITH_NAVMESH_SEGMENT_LINKS
+
+		return true;
+		//@UE END
 	}
 
 	//@UE BEGIN

@@ -1094,6 +1094,7 @@ void FPImplRecastNavMesh::SerializeRecastMeshTile(FArchive& Ar, int32 NavMeshVer
 			}
 		}
 
+		const bool bIsUsingSegmentLinkId32 = Ar.CustomVer(FRecastNavMeshCustomVersion::GUID) < FRecastNavMeshCustomVersion::SegmentLinksUserID32To64;
 		for (int32 SegIdx=0; SegIdx < SizeInfo.OffMeshSegConCount; ++SegIdx)
 		{
 #if WITH_NAVMESH_SEGMENT_LINKS
@@ -1102,7 +1103,25 @@ void FPImplRecastNavMesh::SerializeRecastMeshTile(FArchive& Ar, int32 NavMeshVer
 			Ar << Seg.startB[0] << Seg.startB[1] << Seg.startB[2];
 			Ar << Seg.endA[0] << Seg.endA[1] << Seg.endA[2];
 			Ar << Seg.endB[0] << Seg.endB[1] << Seg.endB[2];
-			Ar << Seg.rad << Seg.firstPoly << Seg.npolys << Seg.flags << Seg.userId;
+			Ar << Seg.rad << Seg.firstPoly << Seg.npolys << Seg.flags;
+			if (bIsUsingSegmentLinkId32)
+			{
+				uint32 Id;
+				if (Ar.IsSaving())
+				{
+					// only valid if the value doesn't overflow (e.g. comes from an old saved data)
+					Id = static_cast<uint32>(Seg.userId);
+				}
+				Ar << Id;
+				if (Ar.IsLoading())
+				{
+					Seg.userId = Id;
+				}
+			}
+			else
+			{
+				Ar << Seg.userId;
+			}
 #else
 			FVector::FReal DummySegmentConReal;
 			unsigned int DummySegmentConInt;
@@ -1112,7 +1131,16 @@ void FPImplRecastNavMesh::SerializeRecastMeshTile(FArchive& Ar, int32 NavMeshVer
 			Ar << DummySegmentConReal << DummySegmentConReal << DummySegmentConReal; // real endA[3];	///< End point of segment A
 			Ar << DummySegmentConReal << DummySegmentConReal << DummySegmentConReal; // real startB[3];	///< Start point of segment B
 			Ar << DummySegmentConReal << DummySegmentConReal << DummySegmentConReal; // real endB[3];	///< End point of segment B
-			Ar << DummySegmentConReal << DummySegmentConShort << DummySegmentConChar << DummySegmentConChar << DummySegmentConInt; // real rad, short firstPoly, char npolys, char flags, int userId
+			Ar << DummySegmentConReal << DummySegmentConShort << DummySegmentConChar << DummySegmentConChar; // real rad, short firstPoly, char npolys, char flags
+			if (bIsUsingSegmentLinkId32)
+			{
+				Ar << DummySegmentConInt; // uint32 userId
+			}
+			else
+			{
+				uint64 DummySegmentConId = 0;
+				Ar << DummySegmentConId; // uint64 userId
+			}
 #endif // WITH_NAVMESH_SEGMENT_LINKS
 		}
 
@@ -2346,11 +2374,11 @@ void FPImplRecastNavMesh::UpdateNavigationLinkArea(FNavLinkId UserId, uint8 Area
 }
 
 #if WITH_NAVMESH_SEGMENT_LINKS
-void FPImplRecastNavMesh::UpdateSegmentLinkArea(int32 UserId, uint8 AreaType, uint16 PolyFlags) const
+void FPImplRecastNavMesh::UpdateSegmentLinkArea(FNavLinkId UserId, uint8 AreaType, uint16 PolyFlags) const
 {
 	if (DetourNavMesh)
 	{
-		DetourNavMesh->updateOffMeshSegmentConnectionByUserId(UserId, AreaType, PolyFlags);
+		DetourNavMesh->updateOffMeshSegmentConnectionByUserId(UserId.GetId(), AreaType, PolyFlags);
 	}
 }
 

@@ -130,6 +130,9 @@ namespace UE::NavMesh::Private
 #endif // WITH_RECAST
 } // namespace UE::NavMesh::Private
 
+const FGuid FRecastNavMeshCustomVersion::GUID("d887789a-5255-446d-8662-45d482955d3f");
+FCustomVersionRegistration GRecastNavMeshDataCustomVersion(FRecastNavMeshCustomVersion::GUID, FRecastNavMeshCustomVersion::LatestVersion, TEXT("RecastNavmesh"));
+
 FDetourTileLayout::FDetourTileLayout(const dtMeshTile& tile)
 {
 #if WITH_RECAST
@@ -1945,6 +1948,8 @@ void ARecastNavMesh::Serialize( FArchive& Ar )
 		*GetFullNameSafe(this));
 
 	Super::Serialize(Ar);
+	
+	Ar.UsingCustomVersion(FRecastNavMeshCustomVersion::GUID);
 
 	Ar << NavMeshVersion;
 
@@ -3270,8 +3275,8 @@ void ARecastNavMesh::UpdateCustomLink(const INavLinkCustomInterface* CustomLink)
 
 		RecastNavMeshImpl->UpdateNavigationLinkArea(UserId, IntCastChecked<uint8>(AreaId), PolyFlags);
 #if WITH_NAVMESH_SEGMENT_LINKS
-		// SegmentLinks are an unsupported feature that was never completed to production quality, for now at least FNavLinkId ids are not supported here.
-		RecastNavMeshImpl->UpdateSegmentLinkArea((int32)UserId.GetId(), IntCastChecked<uint8>(AreaId), PolyFlags);
+		// SegmentLinks are an unsupported feature that was never completed to production quality.
+		RecastNavMeshImpl->UpdateSegmentLinkArea(UserId, IntCastChecked<uint8>(AreaId), PolyFlags);
 #endif // WITH_NAVMESH_SEGMENT_LINKS
 
 #if !UE_BUILD_SHIPPING
@@ -3293,7 +3298,7 @@ void ARecastNavMesh::UpdateNavigationLinkArea(FNavLinkId UserId, TSubclassOf<UNa
 }
 
 #if WITH_NAVMESH_SEGMENT_LINKS
-void ARecastNavMesh::UpdateSegmentLinkArea(int32 UserId, TSubclassOf<UNavArea> AreaClass) const
+void ARecastNavMesh::UpdateSegmentLinkArea(FNavLinkId UserId, TSubclassOf<UNavArea> AreaClass) const
 {
 	int32 AreaId = GetAreaID(AreaClass);
 	if (AreaId >= 0 && RecastNavMeshImpl)

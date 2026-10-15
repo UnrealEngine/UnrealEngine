@@ -2708,6 +2708,12 @@ dtStatus dtNavMesh::removeTile(dtTileRef ref, unsigned char** data, int* dataSiz
 	tile->detailTris = 0;
 	tile->bvTree = 0;
 	tile->offMeshCons = 0;
+	//@UE BEGIN
+#if WITH_NAVMESH_SEGMENT_LINKS
+	tile->offMeshSeg = 0;
+#endif
+	//@UE END
+	
 
 	// Update salt, salt should never be zero.
 	tile->salt = (tile->salt+1) & ((1<<m_saltBits)-1);
@@ -2989,7 +2995,7 @@ const dtOffMeshSegmentConnection* dtNavMesh::getOffMeshSegmentConnectionByRef(dt
 	return &tile->offMeshSeg[idx];
 }
 
-void dtNavMesh::updateOffMeshSegmentConnectionByUserId(unsigned int userId, unsigned char newArea, unsigned short newFlags)
+void dtNavMesh::updateOffMeshSegmentConnectionByUserId(unsigned long long int userId, unsigned char newArea, unsigned short newFlags)
 {
 	for (int it = 0; it < m_maxTiles; it++)
 	{

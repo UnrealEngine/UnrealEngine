@@ -328,8 +328,8 @@ struct dtOffMeshSegmentConnection
 	dtReal rad;
 
 	/// The id of the offmesh connection. (User assigned when the navigation mesh is built.)
-	unsigned int userId;	
-	
+	unsigned long long int userId;
+
 	/// First poly in segment pool (+ header->offMeshSegPolyBase)
 	unsigned short firstPoly;
 
@@ -719,6 +719,18 @@ public:
 	/// @return The specified off-mesh connection, or null if the polygon reference is not valid.
 	NAVMESH_API const dtOffMeshConnection* getOffMeshConnectionByRef(dtPolyRef ref) const;
 
+	//@UE BEGIN
+	/// Gets the off-mesh connection of the specified polygon: point type.
+	///  @param[in]	tile		The tile containing the polygon.
+	///  @param[in]	polyIdx		The index of the polygon in the tile.
+	/// @return The off-mesh connection, or null if the polygon is not a point type off-mesh connection.
+	inline const dtOffMeshConnection* getOffMeshConnectionByPolyIdx(const dtMeshTile* tile, const int polyIdx) const
+	{
+		const unsigned int idx = (unsigned int)(polyIdx - tile->header->offMeshBase);
+		return idx < (unsigned int)tile->header->offMeshConCount ? &tile->offMeshCons[idx] : nullptr;
+	}
+	//@UE END
+
 	/// Updates area and flags for specified off-mesh connection: point type
 	///  @param[in] userId	User Id of connection
 	///	 @param[in] newArea	Area code to apply
@@ -731,10 +743,22 @@ public:
 	/// @return The specified off-mesh connection, or null if the polygon reference is not valid.
 	NAVMESH_API const dtOffMeshSegmentConnection* getOffMeshSegmentConnectionByRef(dtPolyRef ref) const;
 
+	/// Gets the off-mesh connection of the specified polygon: segment type.
+	///  @param[in]	tile		The tile containing the polygon.
+	///  @param[in]	polyIdx		The index of the polygon in the tile.
+	/// @return The off-mesh connection, or null if the polygon is not a segment type off-mesh connection.
+	inline const dtOffMeshSegmentConnection* getOffMeshSegmentConnectionByPolyIdx(const dtMeshTile* tile, const int polyIdx) const
+	{
+		// DT_MAX_OFFMESH_SEGMENT_PARTS polys are reserved per segment link.
+		const unsigned int segPolyIdx = (unsigned int)(polyIdx - tile->header->offMeshSegPolyBase);
+		return segPolyIdx < (unsigned int)(tile->header->offMeshSegConCount * DT_MAX_OFFMESH_SEGMENT_PARTS)
+			? &tile->offMeshSeg[segPolyIdx / DT_MAX_OFFMESH_SEGMENT_PARTS] : nullptr;
+	}
+
 	/// Updates area and flags for specified off-mesh connection: segment type
 	///  @param[in] userId	User Id of connection
 	///	 @param[in] newArea	Area code to apply
-	NAVMESH_API void updateOffMeshSegmentConnectionByUserId(unsigned int userId, unsigned char newArea, unsigned short newFlags);
+	NAVMESH_API void updateOffMeshSegmentConnectionByUserId(unsigned long long int userId, unsigned char newArea, unsigned short newFlags);
 #endif // WITH_NAVMESH_SEGMENT_LINKS
 	//@UE END
 

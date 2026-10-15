@@ -77,6 +77,28 @@ namespace ERecastPartitioning
 	};
 }
 
+/** Custom serialization version for RecastNavMesh */
+struct FRecastNavMeshCustomVersion
+{
+	enum Type
+	{
+		// Before any version changes were made in the plugin
+		BeforeCustomVersionWasAdded = 0,
+		// Changed segment nav links userId value from 32 to 64 bits to mimic nav link one
+		SegmentLinksUserID32To64,
+
+		// -----<new versions can be added above this line>-------------------------------------------------
+		VersionPlusOne,
+		LatestVersion = VersionPlusOne - 1
+	};
+
+	/** The GUID for this custom version number */
+	const static FGuid GUID;
+
+private:
+	FRecastNavMeshCustomVersion() {}
+};
+
 UENUM()
 enum class ENavigationLedgeSlopeFilterMode : uint8
 {
@@ -1675,8 +1697,11 @@ public:
 	NAVIGATIONSYSTEM_API void UpdateNavigationLinkArea(FNavLinkId UserId, TSubclassOf<UNavArea> AreaClass) const;
 
 #if WITH_NAVMESH_SEGMENT_LINKS
+	UE_DEPRECATED(6.0, "Use the version of this function that takes a FNavLinkId.")
+	void UpdateSegmentLinkArea(int32 UserId, TSubclassOf<UNavArea> AreaClass) const { UpdateSegmentLinkArea(FNavLinkId(static_cast<uint32>(UserId)), AreaClass); }
+
 	/** update area class and poly flags for all offmesh segment links with given UserId */
-	NAVIGATIONSYSTEM_API void UpdateSegmentLinkArea(int32 UserId, TSubclassOf<UNavArea> AreaClass) const;
+	NAVIGATIONSYSTEM_API void UpdateSegmentLinkArea(FNavLinkId UserId, TSubclassOf<UNavArea> AreaClass) const;
 #endif // WITH_NAVMESH_SEGMENT_LINKS
 
 	//----------------------------------------------------------------------//

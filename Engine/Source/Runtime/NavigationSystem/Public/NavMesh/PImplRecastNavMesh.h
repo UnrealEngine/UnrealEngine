@@ -169,8 +169,11 @@ public:
 	NAVIGATIONSYSTEM_API void UpdateNavigationLinkArea(FNavLinkId UserId, uint8 AreaType, uint16 PolyFlags) const;
 
 #if WITH_NAVMESH_SEGMENT_LINKS
+	UE_DEPRECATED(6.0, "Use the version of this function that takes a FNavLinkId.")
+	void UpdateSegmentLinkArea(int32 UserId, uint8 AreaType, uint16 PolyFlags) const { UpdateSegmentLinkArea(FNavLinkId(static_cast<uint32>(UserId)), AreaType, PolyFlags); }
+
 	/** Updates area on polygons creating segment-to-segment connection with given UserId */
-	NAVIGATIONSYSTEM_API void UpdateSegmentLinkArea(int32 UserId, uint8 AreaType, uint16 PolyFlags) const;
+	NAVIGATIONSYSTEM_API void UpdateSegmentLinkArea(FNavLinkId UserId, uint8 AreaType, uint16 PolyFlags) const;
 
 	/** Creates segment link connections for the give tile */
 	NAVIGATIONSYSTEM_API void ProcessSegmentLinksForTile(FNavTileRef TileRef) const;
