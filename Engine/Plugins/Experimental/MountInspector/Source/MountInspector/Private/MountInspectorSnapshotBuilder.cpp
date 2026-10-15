@@ -130,6 +130,7 @@ private:
 void FMountInspectorSnapshotBuilder::Build(
 	TConstArrayView<FMountDebugInfoGatherer::FProviderReport> Reports,
 	TConstArrayView<FString> DiskFiles,
+	TConstArrayView<FString> ReportedFilesOnDisk,
 	TConstArrayView<FString> ScannedFolders,
 	FMountInspectorSnapshot& OutSnapshot)
 {
@@ -138,13 +139,16 @@ void FMountInspectorSnapshotBuilder::Build(
 	OutSnapshot = FMountInspectorSnapshot();
 	FContainerMap ContainerMap(OutSnapshot.Containers);
 
-	for (const FString& DiskFile : DiskFiles)
+	for (TConstArrayView<FString> Files : { DiskFiles, ReportedFilesOnDisk })
 	{
-		if (TOptional<EMountInspectorFileType> FileType = GetFileType(DiskFile))
+		for (const FString& DiskFile : Files)
 		{
-			FMountInspectorFileEntry& File = ContainerMap.FindOrAddFile(DiskFile, *FileType);
-			File.bOnDisk = true;
-			File.State = EMountInspectorEntryState::Unmounted;
+			if (TOptional<EMountInspectorFileType> FileType = GetFileType(DiskFile))
+			{
+				FMountInspectorFileEntry& File = ContainerMap.FindOrAddFile(DiskFile, *FileType);
+				File.bOnDisk = true;
+				File.State = EMountInspectorEntryState::Unmounted;
+			}
 		}
 	}
 

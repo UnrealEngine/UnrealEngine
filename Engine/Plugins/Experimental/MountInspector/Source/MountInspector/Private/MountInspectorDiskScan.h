@@ -14,13 +14,16 @@ class FMountInspectorDiskScan
 {
 public:
 	/**
-	 * Recursively lists the .pak and .utoc files under Folders. Appends full, normalized paths to OutFiles.
+	 * Recursively lists the .pak, .utoc and .uondemandtoc files under Folders. Appends full, normalized paths to OutFiles.
 	 * Iterates the platform file directly below FPakPlatformFile, the layer its startup pak search uses, so sandbox or network
 	 * layers are respected. Falls back to the physical platform file when there is no pak layer. FPakPlatformFile itself is not
 	 * used because it also lists the files inside mounted paks.
 	 * Can be slow on some platforms, so it never runs per frame.
 	 */
 	static void Scan(TConstArrayView<FString> Folders, TArray<FString>& OutFiles);
+
+	/** Checks one file on the same platform file layer as Scan, so a file outside the scanned folders can still be found. */
+	static bool FileExists(const FString& FullPath);
 };
 
 #endif // UE_WITH_IODISPATCHER_DEBUG_INFO

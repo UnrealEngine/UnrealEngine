@@ -4,6 +4,8 @@
 
 #if UE_WITH_IODISPATCHER_DEBUG_INFO
 
+#include "Containers/Set.h"
+#include "Misc/Paths.h"
 #include "MountDebugInfoGatherer.h"
 #include "MountInspectorDiskScan.h"
 #include "MountInspectorSnapshotBuilder.h"
@@ -47,7 +49,39 @@ void FMountInspectorModel::ScanDisk()
 
 void FMountInspectorModel::Rebuild()
 {
-	FMountInspectorSnapshotBuilder::Build(Gatherer->GetReports(), DiskFiles, ScannedFolders, Snapshot);
+	/**
+	 * The scan only covers the pak folders. A file a provider reports as unmounted can be elsewhere, so check it directly.
+	 * Mounted, pending and failed files are not checked, because their state already says more than whether they exist.
+	 */
+	TArray<FString> ReportedFilesOnDisk;
+	TSet<FString> ScannedFiles;
+	bool bScannedFilesBuilt = false;
+	for (const FMountDebugInfoGatherer::FProviderReport& ProviderReport : Gatherer->GetReports())
+	{
+		for (const UE::IoDispatcherDebug::FMountFileRecord& Record : ProviderReport.MountInfo.Files)
+		{
+			if (Record.State != UE::IoDispatcherDebug::EMountState::Unmounted)
+			{
+				continue;
+			}
+
+			FString FullPath = FPaths::ConvertRelativePathToFull(Record.Path);
+			FPaths::NormalizeFilename(FullPath);
+
+			if (!bScannedFilesBuilt)
+			{
+				ScannedFiles.Append(DiskFiles);
+				bScannedFilesBuilt = true;
+			}
+
+			if (!ScannedFiles.Contains(FullPath) && FMountInspectorDiskScan::FileExists(FullPath))
+			{
+				ReportedFilesOnDisk.Add(MoveTemp(FullPath));
+			}
+		}
+	}
+
+	FMountInspectorSnapshotBuilder::Build(Gatherer->GetReports(), DiskFiles, ReportedFilesOnDisk, ScannedFolders, Snapshot);
 	++SnapshotVersion;
 }
 
