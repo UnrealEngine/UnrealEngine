@@ -131,6 +131,13 @@ static FAutoConsoleVariableRef CVarValidateVirtualExportsFileOffset(
 	GValidateVirtualExportsFileOffset,
 	TEXT("When true additional validation will be run when saving a package file."));
 
+static bool GDetectNonDeterministicPreSave = true;
+static FAutoConsoleVariableRef CVarDetectNonDeterministicPreSave(
+	TEXT("save.DetectNonDeterministicPreSave"),
+	GDetectNonDeterministicPreSave,
+	TEXT("Cook only: checksum each CDO and archetype before and after PreSave and warn when PreSave modified it. ")
+	TEXT("Serializes those objects twice for every package saved by the cook."));
+
 ESavePackageResult WriteAdditionalFiles(FSaveContext& SaveContext, FScopedSlowTask& SlowTask, int64& VirtualExportsFileOffset);
 
 ESavePackageResult ReturnSuccessOrCancel()
@@ -361,7 +368,7 @@ ESavePackageResult RoutePresave(FSaveContext& SaveContext)
 		if (!SaveContext.IsUnsaveable(Object, SaveContext.GetCachedObjectStatus(Object), false/*bEmitWarning*/))
 		{
 			ObjectSaveContext.Object = Object;
-			if (SaveContext.IsCooking() && Object->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+			if (GDetectNonDeterministicPreSave && SaveContext.IsCooking() && Object->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
 			{
 				FArchiveObjectCrc32 CrcArchive;
 				CrcArchive.ArIsFilterEditorOnly = true;
