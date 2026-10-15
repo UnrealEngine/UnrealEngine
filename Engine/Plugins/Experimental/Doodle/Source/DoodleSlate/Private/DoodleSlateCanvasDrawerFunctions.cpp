@@ -98,6 +98,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDoodleGeometryParameters,)
 	SHADER_PARAMETER(FLinearColor, ColorScale)
 	SHADER_PARAMETER(FLinearColor, ColorOffset)
 	SHADER_PARAMETER(float, DisplayGamma)
+	SHADER_PARAMETER(float, PrimitiveDepthStep)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
@@ -213,6 +214,19 @@ TArray<uint32> MakeVertexPrimitiveIndices(const FGeometryScene& InGeometryScene)
 	return PrimitiveIndices;
 }
 
+/** Creates a depth stencil the size of the target */
+FRDGTexture* CreateDepthStencil(FRDGBuilder& InGraphBuilder, FRDGTexture* InTargetTexture, uint16 InSampleCount, const TCHAR* InName)
+{
+	const FRDGTextureDesc DepthStencilDesc = FRDGTextureDesc::Create2D(InTargetTexture->Desc.Extent
+		, PF_DepthStencil
+		, FClearValueBinding::DepthZero
+		, TexCreate_DepthStencilTargetable
+		, /*NumMips*/1
+		, InSampleCount);
+
+	return InGraphBuilder.CreateTexture(DepthStencilDesc, InName);
+}
+
 } // Anonymous namespace
 } // Private
 
@@ -231,6 +245,12 @@ bool IsDebugWireframeEnabled()
 FRHIBlendState* GetSceneBlendState()
 {
 	return TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
+}
+
+FRHIDepthStencilState* GetPrimitiveDepthStencilState()
+{
+	constexpr bool bEnableDepthWrite = true;
+	return TStaticDepthStencilState<bEnableDepthWrite, CF_Greater>::GetRHI();
 }
 
 FRDGTexture* CreateSceneColorMSAA(FRDGBuilder& InGraphBuilder, FRDGTexture* InOutputTexture, uint16 InMSAASampleCount)
@@ -261,19 +281,14 @@ FSceneView* CreateProxySceneView(FRDGBuilder& InGraphBuilder, const FSlateSceneD
 
 FRDGTexture* CreateMSAACoverageStencil(FRDGBuilder& InGraphBuilder, FRDGTexture* InTargetTexture, uint16 InMSAASampleCount)
 {
-	if (InMSAASampleCount <= 1)
-	{
-		return nullptr;
-	}
+	return InMSAASampleCount > 1
+		? Private::CreateDepthStencil(InGraphBuilder, InTargetTexture, InMSAASampleCount, TEXT("DoodleMSAACoverageStencil"))
+		: nullptr;
+}
 
-	const FRDGTextureDesc StencilDesc = FRDGTextureDesc::Create2D(InTargetTexture->Desc.Extent
-		, PF_DepthStencil
-		, FClearValueBinding::DepthZero
-		, TexCreate_DepthStencilTargetable
-		, /*NumMips*/1
-		, InMSAASampleCount);
-
-	return InGraphBuilder.CreateTexture(StencilDesc, TEXT("DoodleMSAACoverageStencil"));
+FRDGTexture* CreatePrimitiveDepth(FRDGBuilder& InGraphBuilder, FRDGTexture* InTargetTexture, uint16 InSampleCount)
+{
+	return Private::CreateDepthStencil(InGraphBuilder, InTargetTexture, InSampleCount, TEXT("DoodlePrimitiveDepth"));
 }
 
 void AddBatchedElementsPass_RenderThread(FRDGBuilder& InGraphBuilder
@@ -524,7 +539,7 @@ void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
 	, FRDGEventName&& InPassName
 	, const FGeometryDraw& InDraw
 	, FRDGTexture* InTargetTexture
-	, FRDGTexture* InStencilTexture
+	, FRDGTexture* InDepthStencilTexture
 	, const FGeometryRenderState& InRenderState
 	, const FSlateSceneDrawParams& InDrawParams
 	, float InDisplayGamma)
@@ -533,6 +548,12 @@ void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
 	{
 		return;
 	}
+
+	const bool bWritesPrimitiveDepth = InRenderState.DepthPrimitiveCount > 0;
+	ensureMsgf(!bWritesPrimitiveDepth || InDepthStencilTexture, TEXT("Doodle geometry pass ordering primitives by depth has no depth target bound"));
+
+	constexpr int32 MaxDepthPrimitiveCount = 1 << 22;
+	ensureMsgf(InRenderState.DepthPrimitiveCount < MaxDepthPrimitiveCount, TEXT("Doodle geometry pass orders by depth. There are %d, more than the %d a float can tell apart"), InRenderState.DepthPrimitiveCount, MaxDepthPrimitiveCount);
 
 	FGlobalShaderMap* const GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
@@ -545,14 +566,16 @@ void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
 	PassParams->ColorScale = InDraw.ColorScale;
 	PassParams->ColorOffset = InDraw.ColorOffset;
 	PassParams->DisplayGamma = InDisplayGamma;
+	PassParams->PrimitiveDepthStep = bWritesPrimitiveDepth ? 1.f / static_cast<float>(InRenderState.DepthPrimitiveCount + 1) : 0.f;
 	PassParams->RenderTargets[0] = FRenderTargetBinding(InTargetTexture, ERenderTargetLoadAction::ELoad);
 
-	if (InStencilTexture)
+	if (InDepthStencilTexture)
 	{
-		PassParams->RenderTargets.DepthStencil = FDepthStencilBinding(InStencilTexture
-			, ERenderTargetLoadAction::ENoAction
+		// The primitive depths only order the primitives of this pass
+		PassParams->RenderTargets.DepthStencil = FDepthStencilBinding(InDepthStencilTexture
+			, bWritesPrimitiveDepth ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ENoAction
 			, ERenderTargetLoadAction::EClear
-			, FExclusiveDepthStencil::DepthNop_StencilWrite);
+			, bWritesPrimitiveDepth ? FExclusiveDepthStencil::DepthWrite_StencilWrite : FExclusiveDepthStencil::DepthNop_StencilWrite);
 	}
 
 	InGraphBuilder.AddPass(MoveTemp(InPassName), PassParams, ERDGPassFlags::Raster,
@@ -571,7 +594,7 @@ void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
 			PSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
 			PSOInit.BoundShaderState.PixelShaderRHI  = PixelShader.GetPixelShader();
 
-			SetGraphicsPipelineState(RHICmdList, PSOInit, InRenderState.StencilRef);
+			SetGraphicsPipelineState(RHICmdList, PSOInit, /*StencilRef*/0);
 
 			SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), *PassParams);
 			SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParams);

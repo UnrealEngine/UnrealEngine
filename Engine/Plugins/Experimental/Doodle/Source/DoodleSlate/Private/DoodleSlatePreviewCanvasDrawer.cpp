@@ -39,7 +39,7 @@ void FSlatePreviewCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, c
 	}
 	else
 	{
-		AddPrimitivePasses_RenderThread(InGraphBuilder, SceneColorTexture, bUseMSAA ? MSAASampleCount : 1, InInputs.DisplayGamma);
+		AddPrimitivesPass_RenderThread(InGraphBuilder, SceneColorTexture, bUseMSAA ? MSAASampleCount : 1, InInputs.DisplayGamma);
 	}
 
 	if (bUseMSAA)
@@ -70,7 +70,7 @@ void FSlatePreviewCanvasDrawer::AddWireframePass_RenderThread(FRDGBuilder& InGra
 		, InDisplayGamma);
 }
 
-void FSlatePreviewCanvasDrawer::AddPrimitivePasses_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorTexture, uint16 InMSAASampleCount, float InDisplayGamma)
+void FSlatePreviewCanvasDrawer::AddPrimitivesPass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorTexture, uint16 InMSAASampleCount, float InDisplayGamma)
 {
 	TGuardValue<bool> GeometrySceneGuard(bGeometrySceneGuard, true);
 	const FGeometryScene& GeometrySceneRef = GeometryScene.Get();
@@ -81,52 +81,25 @@ void FSlatePreviewCanvasDrawer::AddPrimitivePasses_RenderThread(FRDGBuilder& InG
 		return;
 	}
 
-	// Sample count has to match the color it gates, so that a sample is claimed by the same fragment that colors it
-	const FRDGTextureDesc StencilDesc = FRDGTextureDesc::Create2D(InSceneColorTexture->Desc.Extent
-		, PF_DepthStencil
-		, FClearValueBinding::DepthZero
-		, TexCreate_DepthStencilTargetable
-		, /*NumMips*/1
-		, InMSAASampleCount);
+	FGeometryRenderState RenderState;
+	RenderState.BlendState = GetSceneBlendState();
+	RenderState.DepthStencilState = GetPrimitiveDepthStencilState();
+	RenderState.DepthPrimitiveCount = PrimitiveCount;
 
-	FRDGTexture* const StencilTexture = InGraphBuilder.CreateTexture(StencilDesc, TEXT("DoodlePreviewStencil"));
+	FGeometryDraw Draw;
+	Draw.Buffers = GetGeometrySceneBuffers_RenderThread(InGraphBuilder.RHICmdList);
+	Draw.PrimitiveTransforms = GetPrimitiveTransformsBuffer_RenderThread(InGraphBuilder.RHICmdList);
+	Draw.Ranges = MakeSceneIndexRanges(InGraphBuilder, GeometrySceneRef);
+	Draw.ColorScale = FLinearColor(1.f, 1.f, 1.f, DrawParams.GlobalOpacity);
 
-	// Stencil set to NotEqual so that only the first one passes.
-	FRHIDepthStencilState* const ClaimOnceState = TStaticDepthStencilState</*DepthWrite*/false, CF_Always
-		, /*FrontFaceStencil*/true, CF_NotEqual, SO_Keep, SO_Keep, SO_Replace
-		, /*BackFaceStencil*/true, CF_NotEqual, SO_Keep, SO_Keep, SO_Replace
-		, /*StencilReadMask*/0xFF
-		, /*StencilWriteMask*/0xFF>::GetRHI();
-
-	constexpr uint8 ClaimOnceValue = 1;
-
-	FGeometryRenderState ClaimOnceRenderState;
-	ClaimOnceRenderState.BlendState = GetSceneBlendState();
-	ClaimOnceRenderState.DepthStencilState = ClaimOnceState;
-	ClaimOnceRenderState.StencilRef = ClaimOnceValue;
-
-	const FGeometrySceneBuffers& Buffers = GetGeometrySceneBuffers_RenderThread(InGraphBuilder.RHICmdList);
-	const FShaderResourceViewRHIRef& TransformsBuffer = GetPrimitiveTransformsBuffer_RenderThread(InGraphBuilder.RHICmdList);
-
-	// One primitive per pass, each clearing the claims the last one left.
-	// Passes are not shared, as that would union primitives into each other instead of letting them blend.
-	for (int32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveCount; ++PrimitiveIndex)
-	{
-		FGeometryDraw Draw;
-		Draw.Buffers = Buffers;
-		Draw.PrimitiveTransforms = TransformsBuffer;
-		Draw.Ranges = MakePrimitiveIndexRanges(InGraphBuilder, GeometrySceneRef, TConstArrayView<int32>(&PrimitiveIndex, 1));
-		Draw.ColorScale = FLinearColor(1.f, 1.f, 1.f, DrawParams.GlobalOpacity);
-
-		AddGeometryPass_RenderThread(InGraphBuilder
-			, RDG_EVENT_NAME("DoodlePreview")
-			, Draw
-			, InSceneColorTexture
-			, StencilTexture
-			, ClaimOnceRenderState
-			, DrawParams
-			, InDisplayGamma);
-	}
+	AddGeometryPass_RenderThread(InGraphBuilder
+		, RDG_EVENT_NAME("DoodlePreview")
+		, Draw
+		, InSceneColorTexture
+		, CreatePrimitiveDepth(InGraphBuilder, InSceneColorTexture, InMSAASampleCount)
+		, RenderState
+		, DrawParams
+		, InDisplayGamma);
 }
 
 } // UE::Doodle

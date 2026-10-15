@@ -18,11 +18,15 @@ float4 ColorOffset;
 /** Display gamma of the target. */
 float DisplayGamma;
 
+/** Depth between one primitive and the next. */
+float PrimitiveDepthStep;
+
 void MainVS(in float2 InPosition : ATTRIBUTE0, in float4 InColor : ATTRIBUTE1, in uint InPrimitiveIndex : ATTRIBUTE2, out float4 OutColor : TEXCOORD0, out float4 OutPosition : SV_POSITION)
 {
 	const float2 Position = InPosition + PrimitiveTransforms[InPrimitiveIndex];
 
 	OutPosition = mul(float4(Position, 0.0f, 1.0f), CanvasTransform);
+	OutPosition.z = float(InPrimitiveIndex + 1) * PrimitiveDepthStep * OutPosition.w;
 	OutColor = InColor * ColorScale + ColorOffset;
 }
 

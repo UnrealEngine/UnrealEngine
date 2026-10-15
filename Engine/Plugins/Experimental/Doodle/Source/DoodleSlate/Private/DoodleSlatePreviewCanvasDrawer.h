@@ -10,7 +10,7 @@ class FRDGTexture;
 namespace UE::Doodle
 {
 
-/** Draws a scene in 'preview' mode, resolving each primitive's own overlapping geometry through the stencil buffer */
+/** Draws a scene in 'preview' mode, e.g. the shapes being drawn */
 class FSlatePreviewCanvasDrawer : public FSlateCanvasDrawerBase
 {
 public:
@@ -19,11 +19,8 @@ public:
 	//~ End ICustomSlateElement
 
 private:
-	/**
-	 * Adds a pass per primitive, each drawing that primitive as the union of its own geometry (via stencil pass).
-	 * The typical use case for this preview canvas drawer is to have 1 primitive being drawn (i.e. 1 pass).
-	 */
-	void AddPrimitivePasses_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorTexture, uint16 InMSAASampleCount, float InDisplayGamma);
+	/** Adds a pass drawing every primitive, each blending at most once per sample where its own geometry overlaps */
+	void AddPrimitivesPass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorTexture, uint16 InMSAASampleCount, float InDisplayGamma);
 
 	/** Draws the preview scene in wireframe */
 	void AddWireframePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorTexture, float InDisplayGamma);

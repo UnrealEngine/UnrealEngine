@@ -122,25 +122,12 @@ UE_API uint32 HashStrokeScales(TConstArrayView<float> InStrokeScales);
 /** Gets the number of segments used to approximate a semicircle of the given radius. */
 UE_API int32 GetSemiCircleSegmentCount(float InRadius);
 
-/** Gets the number of vertices and triangles a single round cap of the given radius will need */
-UE_API FGeometrySize GetRoundCapGeometrySize(float InRadius);
-
 /** Gets the number of vertices and triangles a round cap of the given radius adds when attached onto the existing vertices of the edge it caps */
 UE_API FGeometrySize GetAttachedRoundCapGeometrySize(float InRadius);
 
 /**
- * Appends a semicircular round cap to a line geometry
- * @param InBuilder the builder to use for the geometry
- * @param InCenter the circle center (though only drawing half the circle)
- * @param InDirection the direction of the semicircle is facing (the direction from the flat edge to arc). Not required to be normalized.
- * @param InRadius the radius of the round cap (in line geometry, this should be half the brush size)
- */
-UE_API void BuildRoundCapGeometry(const FGeometryBuilder& InBuilder, FVector2f InCenter, FVector2f InDirection, float InRadius);
-
-/**
  * Appends a semicircular round cap onto the existing vertices ending the edge it caps.
- * Prefer this over creating a separate cap when capping geometry, as a shared edge leaves no cracks between the two when rasterized.
-*  @param InBuilder the builder to use for the geometry
+ * @param InBuilder the builder to use for the geometry
  * @param InCenter the circle center (though only drawing half the circle)
  * @param InDirection the direction of the semicircle is facing (the direction from the flat edge to arc). Not required to be normalized.
  * @param InRadius the radius of the round cap (in line geometry, this should be half the brush size)

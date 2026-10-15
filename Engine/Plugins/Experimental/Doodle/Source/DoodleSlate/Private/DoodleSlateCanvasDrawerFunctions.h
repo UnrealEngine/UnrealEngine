@@ -88,7 +88,9 @@ struct FGeometryRenderState
 {
 	FRHIBlendState* BlendState = nullptr;
 	FRHIDepthStencilState* DepthStencilState = nullptr;
-	uint32 StencilRef = 0;
+
+	/** How many primitives get their own depth, so each blends once per sample. Use with GetPrimitiveDepthStencilState, or zero for none. */
+	int32 DepthPrimitiveCount = 0;
 };
 
 /** Gets the MSAA sample count to use */
@@ -103,6 +105,12 @@ bool IsDebugWireframeEnabled();
  */
 FRHIBlendState* GetSceneBlendState();
 
+/**
+ * Gets the depth stencil state that lets each primitive blend at most once per sample, along with FGeometryRenderState::DepthPrimitiveCount.
+ * A primitive's geometry can then overlap itself, e.g. where a stroke turns or crosses itself, without blending twice.
+ */
+FRHIDepthStencilState* GetPrimitiveDepthStencilState();
+
 /** Creates the multisampled scene color a drawer renders into, cleared to transparent. */
 FRDGTexture* CreateSceneColorMSAA(FRDGBuilder& InGraphBuilder, FRDGTexture* InOutputTexture, uint16 InMSAASampleCount);
 
@@ -111,6 +119,9 @@ FSceneView* CreateProxySceneView(FRDGBuilder& InGraphBuilder, const FSlateSceneD
 
 /** Creates the depth stencil a multisampled pass binds, or null when MSAA Sample Count <= 1 */
 FRDGTexture* CreateMSAACoverageStencil(FRDGBuilder& InGraphBuilder, FRDGTexture* InTargetTexture, uint16 InMSAASampleCount);
+
+/** Creates the depth target a geometry pass orders its primitives in. See FGeometryRenderState::DepthPrimitiveCount. */
+FRDGTexture* CreatePrimitiveDepth(FRDGBuilder& InGraphBuilder, FRDGTexture* InTargetTexture, uint16 InSampleCount);
 
 /** Adds a raster pass drawing the given batched elements into the target, binding the given depth stencil if any. */
 void AddBatchedElementsPass_RenderThread(FRDGBuilder& InGraphBuilder
@@ -153,7 +164,7 @@ void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
 	, FRDGEventName&& InPassName
 	, const FGeometryDraw& InDraw
 	, FRDGTexture* InTargetTexture
-	, FRDGTexture* InStencilTexture
+	, FRDGTexture* InDepthStencilTexture
 	, const FGeometryRenderState& InRenderState
 	, const FSlateSceneDrawParams& InDrawParams
 	, float InDisplayGamma);

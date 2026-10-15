@@ -81,15 +81,10 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 		TGuardValue<bool> GeometrySceneGuard(bGeometrySceneGuard, true);
 		const FGeometryScene& GeometrySceneRef = GeometryScene.Get();
 
-		// Nothing tests this, but Metal hangs drawing into a multisampled target with none bound. See UE-217933
-		FRDGTexture* const CoverageStencil = CreateMSAACoverageStencil(InGraphBuilder, SceneColorTexture, bUseMSAA ? MSAASampleCount : 1);
-
-		FRHIDepthStencilState* const DepthStencilState = TStaticDepthStencilState</*DepthWrite*/false, CF_Always>::GetRHI();
-
 		if (bDebugWireframe)
 		{
 			FMeshPassProcessorRenderState RenderState;
-			RenderState.SetDepthStencilState(DepthStencilState);
+			RenderState.SetDepthStencilState(TStaticDepthStencilState</*DepthWrite*/false, CF_Always>::GetRHI());
 
 			FBatchedElements* const BatchedElements = InGraphBuilder.AllocObject<FBatchedElements>();
 			AddPrimitivesWireframe_RenderThread(BatchedElements, GeometrySceneRef, PrimitiveTransforms, DrawParams);
@@ -98,7 +93,7 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 				, RDG_EVENT_NAME("DoodleSceneWireframe")
 				, BatchedElements
 				, SceneColorTexture
-				, CoverageStencil
+				, /*StencilTexture*/nullptr
 				, RenderState
 				, CreateProxySceneView(InGraphBuilder, DrawParams)
 				, DrawParams
@@ -108,7 +103,8 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 		{
 			FGeometryRenderState RenderState;
 			RenderState.BlendState = GetSceneBlendState();
-			RenderState.DepthStencilState = DepthStencilState;
+			RenderState.DepthStencilState = GetPrimitiveDepthStencilState();
+			RenderState.DepthPrimitiveCount = GeometrySceneRef.PrimitiveVertexStarts.Num();
 
 			FGeometryDraw Draw;
 			Draw.Buffers = GetGeometrySceneBuffers_RenderThread(InGraphBuilder.RHICmdList);
@@ -120,7 +116,7 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 				, RDG_EVENT_NAME("DoodleScene")
 				, Draw
 				, SceneColorTexture
-				, CoverageStencil
+				, CreatePrimitiveDepth(InGraphBuilder, SceneColorTexture, bUseMSAA ? MSAASampleCount : 1)
 				, RenderState
 				, DrawParams
 				, InInputs.DisplayGamma);

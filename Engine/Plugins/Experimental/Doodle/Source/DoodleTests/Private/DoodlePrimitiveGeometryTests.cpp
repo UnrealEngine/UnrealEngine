@@ -150,19 +150,6 @@ bool TestIdealCoverage(TNotNull<FAutomationTestBase*> InTest, const FBuiltGeomet
 	return bResult;
 }
 
-/** Tests that the committed geometry has no overlapping triangles, as an overlap blends twice */
-bool TestNoOverlap(TNotNull<FAutomationTestBase*> InTest, const FBuiltGeometry& InBuilt, const TCHAR* InLabel, const FString& InOptions)
-{
-	double CoveredArea = 0.0;
-	for (const Geometry::FGeneralPolygon2d& Polygon : GetCoveredPolygons(InBuilt))
-	{
-		CoveredArea += FMath::Abs(Polygon.SignedArea());
-	}
-
-	// The triangles only add up to more than the area they cover where they overlap. Room for float noise.
-	return InTest->TestLessEqual(*FormatString(InLabel, TEXT("Area of the triangles against the area they cover"), InOptions), static_cast<double>(InBuilt.GetArea()), CoveredArea * 1.001 + 0.1);
-}
-
 /** A stroke and its width at each of its points */
 struct FTestStroke
 {
@@ -258,11 +245,13 @@ bool FDoodleFreeLinesGeometrySizeTest::RunTest(const FString& InParameters)
 		});
 
 	constexpr float SinglePointBrushSize = 8.f;
+	const FVector2f SinglePoint(25.f, 25.f);
+
 	FDoodleFreeLines SinglePointLine;
 	SinglePointLine.AddFreeLine({
 		.Stroke =
 			{
-				.Points = { FVector2f(25.f, 25.f) }
+				.Points = { SinglePoint }
 			},
 		.BrushStyle =
 			{
@@ -270,17 +259,24 @@ bool FDoodleFreeLinesGeometrySizeTest::RunTest(const FString& InParameters)
 			},
 	});
 
-	const FGeometrySize CapGeometrySize = GetRoundCapGeometrySize(SinglePointBrushSize * 0.5f);
-	bResult &= TestTrue(TEXT("Round cap of the test brush size has geometry"), CapGeometrySize.VertexCount > 0 && CapGeometrySize.TriangleCount > 0);
-
+	// A single point draws a dot as wide as the brush
 	Private::ForEachGeometryOption(
-		[&bResult, &SinglePointLine, &CapGeometrySize, this](const FGeometryOptions& InOptions)
+		[&bResult, &SinglePointLine, &SinglePoint, this](const FGeometryOptions& InOptions)
 		{
-			const FGeometrySize GeometrySize = GetGeometrySize(SinglePointLine, InOptions);
 			const FString OptionsStr = Private::ToString(InOptions);
+			const FBuiltGeometry Built = BuildGeometryData(SinglePointLine, InOptions);
 
-			bResult &= TestEqual(Private::FormatString(TEXT("Single Point FreeLine"), TEXT("GetGeometrySize vertex count is two round caps"), OptionsStr), GeometrySize.VertexCount, CapGeometrySize.VertexCount * 2);
-			bResult &= TestEqual(Private::FormatString(TEXT("Single Point FreeLine"), TEXT("GetGeometrySize triangle count is two round caps"), OptionsStr), GeometrySize.TriangleCount, CapGeometrySize.TriangleCount * 2);
+			constexpr float Radius = SinglePointBrushSize * 0.5f;
+			constexpr int32 ProbeCount = 8;
+			for (int32 ProbeIndex = 0; ProbeIndex < ProbeCount; ++ProbeIndex)
+			{
+				const float Angle = UE_TWO_PI * static_cast<float>(ProbeIndex) / static_cast<float>(ProbeCount);
+				const FVector2f Direction(FMath::Cos(Angle), FMath::Sin(Angle));
+
+				bResult &= TestTrue(*Private::FormatString(TEXT("Single Point FreeLine"), TEXT("Dot covers just inside its radius"), OptionsStr), Built.Covers(SinglePoint + Direction * (0.9f * Radius)));
+				bResult &= TestFalse(*Private::FormatString(TEXT("Single Point FreeLine"), TEXT("Dot stops at its radius"), OptionsStr), Built.Covers(SinglePoint + Direction * (1.1f * Radius)));
+			}
+
 			bResult &= Private::TestGeometry(this, SinglePointLine, TEXT("Single Point FreeLine"), InOptions);
 		});
 
@@ -385,7 +381,6 @@ bool FDoodleFreeLinesSelfIntersectionTest::RunTest(const FString& InParameters)
 	bResult &= TestTrue(TEXT("Preview geometry covers the intersection"), PreviewGeometry.Covers(Intersection));
 	bResult &= TestTrue(TEXT("Committed geometry covers the intersection"), CommittedGeometry.Covers(Intersection));
 
-	// Offsetting the path is what sets the committed width, so it has to land on the same brush size the polyline draws
 	{
 		constexpr float BrushHalfSize = BrushSize * 0.5f;
 
@@ -400,7 +395,9 @@ bool FDoodleFreeLinesSelfIntersectionTest::RunTest(const FString& InParameters)
 		bResult &= TestFalse(TEXT("Committed geometry does not spread past its brush width"), CommittedGeometry.Covers(OutsideProbe));
 	}
 
-	bResult &= TestLessThan(TEXT("Committed geometry stops counting the intersection twice"), CommittedGeometry.GetArea(), PreviewGeometry.GetArea());
+	// The renderer draws each primitive once per sample, so committing keeps the overlap where the line crosses itself
+	bResult &= TestTrue(TEXT("Committed geometry has the vertices of the preview"), CommittedGeometry.Vertices == PreviewGeometry.Vertices);
+	bResult &= TestTrue(TEXT("Committed geometry has the triangles of the preview"), CommittedGeometry.Indices == PreviewGeometry.Indices);
 
 	Private::ForEachGeometryOption(
 		[&bResult, &FreeLines, this](const FGeometryOptions& InOptions)
@@ -1086,10 +1083,6 @@ bool FDoodleFreeLinesVariableWidthTest::RunTest(const FString& InParameters)
 				const FBuiltGeometry Built = BuildGeometryData(FreeLines, InOptions);
 
 				bResult &= Private::TestIdealCoverage(this, Built, Case.Points, Radii, Case.Name, OptionsStr);
-				if (!InOptions.bPreview)
-				{
-					bResult &= Private::TestNoOverlap(this, Built, Case.Name, OptionsStr);
-				}
 				bResult &= Private::TestGeometry(this, FreeLines, Case.Name, InOptions);
 			});
 	}
@@ -1226,7 +1219,6 @@ bool FDoodleLassosVariableWidthTest::RunTest(const FString& InParameters)
 				else
 				{
 					bResult &= Private::TestIdealCoverage(this, Built, ClosedPoints, ClosedRadii, Case.Name, OptionsStr);
-					bResult &= Private::TestNoOverlap(this, Built, Case.Name, OptionsStr);
 				}
 				bResult &= Private::TestGeometry(this, Lassos, Case.Name, InOptions);
 			});
@@ -1256,10 +1248,47 @@ bool FDoodleLassosVariableWidthTest::RunTest(const FString& InParameters)
 		const FBuiltGeometry FilledBuilt = BuildGeometryData(FilledLassos, Options);
 
 		bResult &= TestTrue(*Private::FormatString(Case.Name, TEXT("Fills its middle"), OptionsStr), FilledBuilt.Covers(Case.Inside.GetValue()));
-		bResult &= Private::TestNoOverlap(this, FilledBuilt, Case.Name, OptionsStr);
 		bResult &= Private::TestGeometry(this, FilledLassos, Case.Name, Options);
 	}
 
+	return bResult;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDoodleLassosNestedFillTest, "VirtualProduction.Doodle.Primitives.Geometry.Lasso.NestedFill", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FDoodleLassosNestedFillTest::RunTest(const FString& InParameters)
+{
+	// Three squares, one inside the other, the middle one drawn the other way round.
+	// The lasso goes in and comes back out along the same lines, so those cancel out.
+	// The fill is then a ring, a hole, and an island inside the hole.
+	FDoodleLassos Lassos;
+	Lassos.AddLasso({
+		.Stroke =
+			{
+				.Points =
+					{
+						FVector2f(0.f, 0.f), FVector2f(300.f, 0.f), FVector2f(300.f, 300.f), FVector2f(0.f, 300.f), FVector2f(0.f, 0.f),
+						FVector2f(50.f, 50.f), FVector2f(50.f, 250.f), FVector2f(250.f, 250.f), FVector2f(250.f, 50.f), FVector2f(50.f, 50.f),
+						FVector2f(100.f, 100.f), FVector2f(200.f, 100.f), FVector2f(200.f, 200.f), FVector2f(100.f, 200.f), FVector2f(100.f, 100.f),
+						FVector2f(50.f, 50.f),
+					}
+			},
+		.FillOpacity = 0.25f,
+		.BrushStyle =
+			{
+				.Size = 4.f
+			},
+	});
+
+	FGeometryOptions Options;
+	Options.bPreview = false;
+	const FString OptionsStr = Private::ToString(Options);
+	const FBuiltGeometry Built = BuildGeometryData(Lassos, Options);
+
+	bool bResult = true;
+	bResult &= TestTrue(*Private::FormatString(TEXT("Nested lasso"), TEXT("Fills the outer ring"), OptionsStr), Built.Covers(FVector2f(25.f, 150.f)));
+	bResult &= TestFalse(*Private::FormatString(TEXT("Nested lasso"), TEXT("Leaves the hole empty"), OptionsStr), Built.Covers(FVector2f(75.f, 150.f)));
+	bResult &= TestTrue(*Private::FormatString(TEXT("Nested lasso"), TEXT("Fills the island inside the hole"), OptionsStr), Built.Covers(FVector2f(150.f, 150.f)));
+	bResult &= Private::TestGeometry(this, Lassos, TEXT("Nested lasso"), Options);
 	return bResult;
 }
 

@@ -97,16 +97,6 @@ int32 GetSemiCircleSegmentCount(float InRadius)
 	return FMath::Clamp(FMath::CeilToInt(InRadius * 0.25f), 8, 32);
 }
 
-FGeometrySize GetRoundCapGeometrySize(float InRadius)
-{
-	FGeometrySize Size = GetAttachedRoundCapGeometrySize(InRadius);
-	if (Size.VertexCount > 0)
-	{
-		Size.VertexCount += 2; // the two vertices ending the flat edge, which an attached cap reuses
-	}
-	return Size;
-}
-
 FGeometrySize GetAttachedRoundCapGeometrySize(float InRadius)
 {
 	if (InRadius <= 0.f)
@@ -120,23 +110,6 @@ FGeometrySize GetAttachedRoundCapGeometrySize(float InRadius)
 	Size.VertexCount = SegmentCount - 1; // the arc vertices between the two ending the flat edge
 	Size.TriangleCount = SegmentCount - 1; // fanned from the start of the arc, whose first segment is a side of the first triangle
 	return Size;
-}
-
-void BuildRoundCapGeometry(const FGeometryBuilder& InBuilder, FVector2f InCenter, FVector2f InDirection, float InRadius)
-{
-	InDirection = InDirection.GetSafeNormal();
-	if (InRadius <= 0.f || InDirection.IsNearlyZero())
-	{
-		return;
-	}
-
-	const FVector2f Normal = FVector2f(-InDirection.Y, InDirection.X);
-	const FVector2f Offset = Normal * InRadius;
-
-	const int32 ArcStartVertex = InBuilder.AddVertex(InCenter + Offset);
-	const int32 ArcEndVertex = InBuilder.AddVertex(InCenter - Offset);
-
-	Private::BuildRoundCapArc(InBuilder, InCenter, InDirection, Normal, InRadius, ArcStartVertex, ArcEndVertex);
 }
 
 void BuildRoundCapGeometry(const FGeometryBuilder& InBuilder, FVector2f InCenter, FVector2f InDirection, float InRadius, int32 InArcStartVertex, int32 InArcEndVertex)
