@@ -710,109 +710,115 @@ void UPoseSearchInteractionLibrary::UpdateConstraints(TArray<FPoseSearchConstrai
 		FRoleToIndex RoleToIndex;
 		for (int32 AnimContextIndex = 0; AnimContextIndex < NumAnimContexts; ++AnimContextIndex)
 		{
+			const FRole& Role = Roles[AnimContextIndex];
+
 			const UObject* AnimContext = AnimContexts[AnimContextIndex];
-			if (ensure(AnimContext))
+			if (!AnimContext)
 			{
-				const USkeletalMeshComponent* SkeletalMeshComponent = GetContextSkeletalMeshComponent(AnimContext, false);
-				if (ensure(SkeletalMeshComponent))
-				{
-					SkeletalMeshComponents[AnimContextIndex] = SkeletalMeshComponent;
+				UE_LOGF(LogPoseSearch, Error, "UPoseSearchInteractionLibrary::UpdateConstraints, invalid AnimContext for Role '%ls' in MultiAnimAsset '%ls'", *Role.ToString(), *MultiAnimAsset->GetName());
+				continue;
+			}
 
-					// @todo: do we need this logic about URO etc? if we're executing this is because we update the mesh, so we probably don't need any interpolation...
-					const bool bUROInSync = SkeletalMeshComponent->ShouldUseUpdateRateOptimizations() && SkeletalMeshComponent->AnimUpdateRateParams != nullptr;
-					const bool bUsingExternalInterpolation = SkeletalMeshComponent->IsUsingExternalInterpolation();
+			const USkeletalMeshComponent* SkeletalMeshComponent = GetContextSkeletalMeshComponent(AnimContext, false);
+			const USkeletalMesh* SkeletalMesh = SkeletalMeshComponent ? SkeletalMeshComponent->GetSkeletalMeshAsset() : nullptr;
+			if (!SkeletalMesh)
+			{
+				UE_LOGF(LogPoseSearch, Error, "UPoseSearchInteractionLibrary::UpdateConstraints, invalid SkeletalMeshComponent or SkeletalMesh for Role '%ls' in AnimContext '%ls'", *Role.ToString(), *AnimContext->GetName());
+				continue;
+			}
 
-					const TArray<FTransform>& CachedComponentSpaceTransforms = SkeletalMeshComponent->GetCachedComponentSpaceTransforms();
-					const bool bArraySizesMatch = CachedComponentSpaceTransforms.Num() == SkeletalMeshComponent->GetComponentSpaceTransforms().Num();
+			const UAnimationAsset* Animation = MultiAnimAsset->GetAnimationAsset(Role);
+			if (!Animation || !Animation->GetSkeleton())
+			{
+				UE_LOGF(LogPoseSearch, Error, "UPoseSearchInteractionLibrary::UpdateConstraints, invalid animation asset or skeleton for Role '%ls' in MultiAnimAsset '%ls'", *Role.ToString(), *MultiAnimAsset->GetName());
+				continue;
+			}
 
-					ComponentToWorldTransforms[AnimContextIndex] = SkeletalMeshComponent->GetComponentTransform();
-					AnimContextsComponentSpaceTransforms[AnimContextIndex] = (bUROInSync || bUsingExternalInterpolation) && bArraySizesMatch ? CachedComponentSpaceTransforms : SkeletalMeshComponent->GetComponentSpaceTransforms();
+			SkeletalMeshComponents[AnimContextIndex] = SkeletalMeshComponent;
 
-					// @todo: check FAnimNode_CopyPoseFromMesh::PreUpdate to see how to GetAnimCurves and GetCustomAttributes
-					const FRole& Role = Roles[AnimContextIndex];
-					RoleToIndex.Add(Role) = AnimContextIndex;
+			// @todo: do we need this logic about URO etc? if we're executing this is because we update the mesh, so we probably don't need any interpolation...
+			const bool bUROInSync = SkeletalMeshComponent->ShouldUseUpdateRateOptimizations() && SkeletalMeshComponent->AnimUpdateRateParams != nullptr;
+			const bool bUsingExternalInterpolation = SkeletalMeshComponent->IsUsingExternalInterpolation();
 
-					const UAnimationAsset* Animation = MultiAnimAsset->GetAnimationAsset(Role);
-					if (ensure(Animation))
-					{
-						const FTransform Origin = MultiAnimAsset->GetOrigin(Role);
+			const TArray<FTransform>& CachedComponentSpaceTransforms = SkeletalMeshComponent->GetCachedComponentSpaceTransforms();
+			const bool bArraySizesMatch = CachedComponentSpaceTransforms.Num() == SkeletalMeshComponent->GetComponentSpaceTransforms().Num();
 
-						FAnimationAssetSampler Sampler(Animation, Origin, BlendParameters, FAnimationAssetSampler::DefaultRootTransformSamplingRate, true, false);
-						const FTransform RootTransform = Sampler.ExtractRootTransform(AssetTime);
+			ComponentToWorldTransforms[AnimContextIndex] = SkeletalMeshComponent->GetComponentTransform();
+			AnimContextsComponentSpaceTransforms[AnimContextIndex] = (bUROInSync || bUsingExternalInterpolation) && bArraySizesMatch ? CachedComponentSpaceTransforms : SkeletalMeshComponent->GetComponentSpaceTransforms();
 
-						// @todo add support for mirroring if needed
-						//if (MirrorDataTables.IsValidIndex(ItemIndex) && MirrorDataTables[ItemIndex])
-						//{
-						//	const FMirrorDataCache MirrorDataCache(MirrorDataTables[ItemIndex]);
-						//	AssetRootBoneTransforms[ItemIndex] = MirrorDataCache.MirrorTransform(AssetRootBoneTransforms[ItemIndex]);
-						//}
+			// @todo: check FAnimNode_CopyPoseFromMesh::PreUpdate to see how to GetAnimCurves and GetCustomAttributes
+			const FTransform Origin = MultiAnimAsset->GetOrigin(Role);
+			FAnimationAssetSampler Sampler(Animation, Origin, BlendParameters, FAnimationAssetSampler::DefaultRootTransformSamplingRate, true, false);
 
-						// array containing the bone index of the root bone (0)
-						const USkeleton* Skeleton = Animation->GetSkeleton();
-						if (ensure(Skeleton && SkeletalMeshComponent->GetSkeletalMeshAsset()->GetSkeleton() == Skeleton))
-						{
-							const FReferenceSkeleton& ReferenceSkeleton = Skeleton->GetReferenceSkeleton();
+			// @todo add support for mirroring if needed
+			//if (MirrorDataTables.IsValidIndex(ItemIndex) && MirrorDataTables[ItemIndex])
+			//{
+			//	const FMirrorDataCache MirrorDataCache(MirrorDataTables[ItemIndex]);
+			//	AssetRootBoneTransforms[ItemIndex] = MirrorDataCache.MirrorTransform(AssetRootBoneTransforms[ItemIndex]);
+			//}
 
-							// @todo: refine this BoneIndices / cache bone containers
-							const int32 NumBones = ReferenceSkeleton.GetNum();
-							TArray<uint16, TMemStackAllocator<>> BoneIndices;
-							BoneIndices.SetNumUninitialized(NumBones);
-							for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
-							{
-								BoneIndices[BoneIndex] = BoneIndex;
-							}
+			// the bone container is built from the SkeletalMesh rather than the animation Skeleton: the socket bone indices used below are mesh bone indices,
+			// and the mesh can be bound to a compatible Skeleton different from the animation one (remapped by the pose extraction)
+			const FReferenceSkeleton& ReferenceSkeleton = SkeletalMesh->GetRefSkeleton();
 
-							// extracting the pose, containing only the root bone from the Sampler 
-							BoneContainers[AnimContextIndex].InitializeTo(BoneIndices, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *Skeleton);
-							Poses[AnimContextIndex].SetBoneContainer(&BoneContainers[AnimContextIndex]);
-							Sampler.ExtractPose(AssetTime, Poses[AnimContextIndex]);
+			// @todo: refine this BoneIndices / cache bone containers
+			const int32 NumBones = ReferenceSkeleton.GetNum();
+			TArray<uint16, TMemStackAllocator<>> BoneIndices;
+			BoneIndices.SetNumUninitialized(NumBones);
+			for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+			{
+				BoneIndices[BoneIndex] = BoneIndex;
+			}
 
-							// making sure the animation root bone transform is Identity, so we can confuse the root with the root BONE transform and preserve performances!
-							FTransform& RootBoneTransform = Poses[AnimContextIndex][FCompactPoseBoneIndex(0)];
-							if (!RootBoneTransform.Equals(FTransform::Identity))
-							{
-								const FVector Pos = RootBoneTransform.GetTranslation();
-								const FRotator Rot(RootBoneTransform.GetRotation());
-								UE_LOGF(LogPoseSearch, Error, "UPoseSearchInteractionLibrary::UpdateConstraints unsupported non identity root bone in %ls at time %f Pos(%f, %f, %f), Rot(%f, %f, %f)", *Animation->GetName(), AssetTime, Pos.X, Pos.Y, Pos.Z, Rot.Pitch, Rot.Yaw, Rot.Roll);
-							}
-							RootBoneTransform = Sampler.ExtractRootTransform(AssetTime);
-							ComponentSpacePoses[AnimContextIndex].InitPose(Poses[AnimContextIndex]);
+			BoneContainers[AnimContextIndex].InitializeTo(BoneIndices, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *SkeletalMesh);
+			Poses[AnimContextIndex].SetBoneContainer(&BoneContainers[AnimContextIndex]);
+			Sampler.ExtractPose(AssetTime, Poses[AnimContextIndex]);
+
+			// making sure the animation root bone transform is Identity, so we can confuse the root with the root BONE transform and preserve performances!
+			FTransform& RootBoneTransform = Poses[AnimContextIndex][FCompactPoseBoneIndex(0)];
+			if (!RootBoneTransform.Equals(FTransform::Identity))
+			{
+				const FVector Pos = RootBoneTransform.GetTranslation();
+				const FRotator Rot(RootBoneTransform.GetRotation());
+				UE_LOGF(LogPoseSearch, Error, "UPoseSearchInteractionLibrary::UpdateConstraints unsupported non identity root bone in %ls at time %f Pos(%f, %f, %f), Rot(%f, %f, %f)", *Animation->GetName(), AssetTime, Pos.X, Pos.Y, Pos.Z, Rot.Pitch, Rot.Yaw, Rot.Roll);
+			}
+			RootBoneTransform = Sampler.ExtractRootTransform(AssetTime);
+			ComponentSpacePoses[AnimContextIndex].InitPose(Poses[AnimContextIndex]);
+
+			// the role is registered only once its pose is usable, so constraints referencing a failed role are dropped below instead of sampling an empty pose
+			RoleToIndex.Add(Role) = AnimContextIndex;
 
 #if ENABLE_VISUAL_LOG
-							if (FVisualLogger::IsRecording())
-							{
-								static const TCHAR* LogName = TEXT("PoseSearchInteraction_Constraints");
+			if (FVisualLogger::IsRecording() && AnimContextsComponentSpaceTransforms[AnimContextIndex].Num() == NumBones)
+			{
+				static const TCHAR* LogName = TEXT("PoseSearchInteraction_Constraints");
 
-								for (int32 BoneIndex = 0; BoneIndex < ReferenceSkeleton.GetNum(); ++BoneIndex)
-								{
-									const int32 ParentBoneIndex = ReferenceSkeleton.GetParentIndex(BoneIndex);
-									if (ParentBoneIndex != INDEX_NONE)
-									{
-										const FVector CurrentBoneWorldLocation = ComponentToWorldTransforms[AnimContextIndex].TransformPosition(AnimContextsComponentSpaceTransforms[AnimContextIndex][BoneIndex].GetTranslation());
-										const FVector CurrentParentBoneWorldLocation = ComponentToWorldTransforms[AnimContextIndex].TransformPosition(AnimContextsComponentSpaceTransforms[AnimContextIndex][ParentBoneIndex].GetTranslation());
+				for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+				{
+					const int32 ParentBoneIndex = ReferenceSkeleton.GetParentIndex(BoneIndex);
+					if (ParentBoneIndex != INDEX_NONE)
+					{
+						const FVector CurrentBoneWorldLocation = ComponentToWorldTransforms[AnimContextIndex].TransformPosition(AnimContextsComponentSpaceTransforms[AnimContextIndex][BoneIndex].GetTranslation());
+						const FVector CurrentParentBoneWorldLocation = ComponentToWorldTransforms[AnimContextIndex].TransformPosition(AnimContextsComponentSpaceTransforms[AnimContextIndex][ParentBoneIndex].GetTranslation());
 
-										const FVector AnimBoneWorldLocation = ComponentSpacePoses[AnimContextIndex].GetComponentSpaceTransform(FCompactPoseBoneIndex(BoneIndex)).GetTranslation();
-										const FVector AnimParentBoneWorldLocation = ComponentSpacePoses[AnimContextIndex].GetComponentSpaceTransform(FCompactPoseBoneIndex(ParentBoneIndex)).GetTranslation();
+						const FVector AnimBoneWorldLocation = ComponentSpacePoses[AnimContextIndex].GetComponentSpaceTransform(FCompactPoseBoneIndex(BoneIndex)).GetTranslation();
+						const FVector AnimParentBoneWorldLocation = ComponentSpacePoses[AnimContextIndex].GetComponentSpaceTransform(FCompactPoseBoneIndex(ParentBoneIndex)).GetTranslation();
 
-										for (int32 DrawAnimContextIndex = 0; DrawAnimContextIndex < NumAnimContexts; ++DrawAnimContextIndex)
-										{
-											const UObject* DrawAnimContext = AnimContexts[DrawAnimContextIndex];
-											const FColor Color = DrawAnimContext == AnimContext ? FColor::Red : FColor::Blue;
+						for (int32 DrawAnimContextIndex = 0; DrawAnimContextIndex < NumAnimContexts; ++DrawAnimContextIndex)
+						{
+							const UObject* DrawAnimContext = AnimContexts[DrawAnimContextIndex];
+							const FColor Color = DrawAnimContext == AnimContext ? FColor::Red : FColor::Blue;
 
-											// current characters poses
-											UE_VLOG_SEGMENT(DrawAnimContext, LogName, VeryVerbose, CurrentBoneWorldLocation, CurrentParentBoneWorldLocation, Color, TEXT(""));
+							// current characters poses
+							UE_VLOG_SEGMENT(DrawAnimContext, LogName, VeryVerbose, CurrentBoneWorldLocation, CurrentParentBoneWorldLocation, Color, TEXT(""));
 
-											// sampled poses from UAnimationAsset
-											UE_VLOG_SEGMENT(DrawAnimContext, LogName, VeryVerbose, AnimBoneWorldLocation, AnimParentBoneWorldLocation, Color, TEXT(""));
-										}
-									}
-								}
-							}
-#endif //ENABLE_VISUAL_LOG
+							// sampled poses from UAnimationAsset
+							UE_VLOG_SEGMENT(DrawAnimContext, LogName, VeryVerbose, AnimBoneWorldLocation, AnimParentBoneWorldLocation, Color, TEXT(""));
 						}
 					}
 				}
 			}
+#endif //ENABLE_VISUAL_LOG
 		}
 
 		for (TArray<FPoseSearchConstraint>::TIterator ConstraintIt = InOutConstraints.CreateIterator(); ConstraintIt; ++ConstraintIt)
@@ -871,11 +877,24 @@ void UPoseSearchInteractionLibrary::UpdateConstraints(TArray<FPoseSearchConstrai
 				}
 				else
 				{
-					const FTransform CurrentFromTransform = FromSocketLocalTransform * (AnimContextsComponentSpaceTransforms[*FromSocketRoleIndex][FromBoneIndex] * ComponentToWorldTransforms[*FromSocketRoleIndex]);
-					const FTransform CurrentToTransform = ToSocketLocalTransform * (AnimContextsComponentSpaceTransforms[*ToSocketRoleIndex][ToBoneIndex] * ComponentToWorldTransforms[*ToSocketRoleIndex]);
+					// FromBoneIndex / ToBoneIndex are mesh bone indices: they must be mapped into the sampled compact poses, and the component space transforms
+					// can still be empty when the mesh has not been evaluated yet
+					const FCompactPoseBoneIndex FromCompactBoneIndex = BoneContainers[*FromSocketRoleIndex].MakeCompactPoseIndex(FMeshPoseBoneIndex(FromBoneIndex));
+					const FCompactPoseBoneIndex ToCompactBoneIndex = BoneContainers[*ToSocketRoleIndex].MakeCompactPoseIndex(FMeshPoseBoneIndex(ToBoneIndex));
+					const TConstArrayView<FTransform> FromComponentSpaceTransforms = AnimContextsComponentSpaceTransforms[*FromSocketRoleIndex];
+					const TConstArrayView<FTransform> ToComponentSpaceTransforms = AnimContextsComponentSpaceTransforms[*ToSocketRoleIndex];
+					if (!FromCompactBoneIndex.IsValid() || !ToCompactBoneIndex.IsValid() || !FromComponentSpaceTransforms.IsValidIndex(FromBoneIndex) || !ToComponentSpaceTransforms.IsValidIndex(ToBoneIndex))
+					{
+						UE_LOGF(LogPoseSearch, Error, "UPoseSearchInteractionLibrary::UpdateConstraints, bones for Sockets '%ls' and '%ls' are not evaluated for a PoseSearchConstraint in asset '%ls'", *Constraint.FromSocketName.ToString(), *Constraint.ToSocketName.ToString(), *MultiAnimAsset->GetName());
+						ConstraintIt.RemoveCurrent();
+						continue;
+					}
 
-					const FTransform AnimFromTransform = FromSocketLocalTransform * (ComponentSpacePoses[*FromSocketRoleIndex].GetComponentSpaceTransform(FCompactPoseBoneIndex(FromBoneIndex)));
-					const FTransform AnimToTransform = ToSocketLocalTransform * (ComponentSpacePoses[*ToSocketRoleIndex].GetComponentSpaceTransform(FCompactPoseBoneIndex(ToBoneIndex)));
+					const FTransform CurrentFromTransform = FromSocketLocalTransform * (FromComponentSpaceTransforms[FromBoneIndex] * ComponentToWorldTransforms[*FromSocketRoleIndex]);
+					const FTransform CurrentToTransform = ToSocketLocalTransform * (ToComponentSpaceTransforms[ToBoneIndex] * ComponentToWorldTransforms[*ToSocketRoleIndex]);
+
+					const FTransform AnimFromTransform = FromSocketLocalTransform * (ComponentSpacePoses[*FromSocketRoleIndex].GetComponentSpaceTransform(FromCompactBoneIndex));
+					const FTransform AnimToTransform = ToSocketLocalTransform * (ComponentSpacePoses[*ToSocketRoleIndex].GetComponentSpaceTransform(ToCompactBoneIndex));
 
 					const FTransform WantedCurrentToTransform = AnimToTransform.GetRelativeTransform(AnimFromTransform) * CurrentFromTransform;
 					const FTransform WantedCurrentFromTransform = AnimFromTransform.GetRelativeTransform(AnimToTransform) * CurrentToTransform;
