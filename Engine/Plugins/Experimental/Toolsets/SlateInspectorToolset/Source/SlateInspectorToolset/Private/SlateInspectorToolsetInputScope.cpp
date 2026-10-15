@@ -60,29 +60,6 @@ static void RestoreSavedCapture(const TWeakPtr<SWidget>& SavedCaptor, bool bSave
 
 } // namespace UE::SlateInspectorToolset::Private
 
-#if PLATFORM_MAC
-#include "Mac/CocoaThread.h"
-#include "Mac/MacApplication.h"
-
-namespace UE::SlateInspectorToolset::Private
-{
-
-static void MoveMacCursorAndRefreshWindowUnderCursor(const FVector2D& ScreenPosition)
-{
-	FSlateApplication::Get().SetCursorPos(ScreenPosition);
-
-	// FMacApplication caches the window under the cursor and only re-reads it when Cocoa delivers
-	// the next event, which is after this tool call has hit-tested and routed its input. DeferEvent
-	// re-reads it first; a nil object queues an empty event that ProcessEvent ignores.
-	if (MacApplication)
-	{
-		MainThreadCall(^{ MacApplication->DeferEvent(nil); }, /* bWait */ true, NSDefaultRunLoopMode);
-	}
-}
-
-} // namespace UE::SlateInspectorToolset::Private
-#endif
-
 FScopedSlateInputRedirect::FScopedSlateInputRedirect(TSharedRef<SWidget> TargetWidget)
 {
 	if (!FSlateApplication::IsInitialized())
