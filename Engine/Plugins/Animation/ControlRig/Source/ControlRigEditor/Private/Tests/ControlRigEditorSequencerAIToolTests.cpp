@@ -28,7 +28,9 @@ namespace UE::ControlRigEditor::Tests
 			"GetLocalControlRigTransformNoScale", "GetLocalControlRigTransformNoScales", "GetLocalControlRigTransform", "GetLocalControlRigTransforms",
 			"GetDefaultParentKey", "GetWorldSpaceReferenceKey", "GetControlsMask", "GetControlRigPriorityOrder",
 			"IsFKControlRig", "IsLayeredControlRig", "GetFKControlRigApplyMode", "GetAnimLayerIndex",
-			"MakeControlRigReference", "FindControlRigTracks", "GetControlRigControls", "GetSelectedControlRigControls"
+			"MakeControlRigReference", "FindControlRigTracks", "GetControlRigControls", "GetSelectedControlRigControls",
+			"GetActorWorldTransformsAsync", "GetSkeletalMeshComponentWorldTransformsAsync", "GetControlRigWorldTransformsAsync",
+			"GetControlValuesAsync", "BatchGetControlTransformsAsync", "GetAnimationModeSettings"
 		};
 		return ReadNames;
 	}
@@ -36,7 +38,13 @@ namespace UE::ControlRigEditor::Tests
 	// Python-only functions exposed to MCP; they add no Blueprint surface.
 	static const TSet<FName>& GetSequencerEditorLibraryPythonOnlyTools()
 	{
-		static const TSet<FName> Names = { "SmartReduceSection", "BakeConstraintsWithSettings", "MakeControlRigReference", "FindControlRigTracks", "GetControlRigControls", "GetSelectedControlRigControls", "SelectControlRigControls" };
+		static const TSet<FName> Names = {
+			"SmartReduceSection", "BakeConstraintsWithSettings", "MakeControlRigReference", "FindControlRigTracks", "GetControlRigControls", "GetSelectedControlRigControls", "SelectControlRigControls",
+			"BakeToControlRigFromReferenceAsync", "LoadAnimSequenceIntoControlRigSectionWithRangeAsync", "BakeControlRigSpaceAsync", "BakeConstraintsWithSettingsAsync",
+			"CollapseControlRigAnimLayersWithSettingsAsync", "MergeAnimLayersWithSettingsAsync", "SnapControlRigAsync", "ExportAnimSequenceFromSequencerAsync",
+			"ImportFBXToControlRigTrackAsync", "ExportFBXFromControlRigSectionAsync", "GetActorWorldTransformsAsync", "GetSkeletalMeshComponentWorldTransformsAsync",
+			"GetControlRigWorldTransformsAsync", "GetControlValuesAsync", "BatchGetControlTransformsAsync", "GetAnimationModeSettings", "SetAnimationModeSettings"
+		};
 		return Names;
 	}
 
@@ -107,7 +115,7 @@ bool FControlRigEditorSequencerAIToolsSurfaceTest::RunTest(const FString& Parame
 	}
 
 	TestEqual(TEXT("Every read tool exists"), ReadCount, ReadNames.Num());
-	TestEqual(TEXT("AI tool count"), ToolCount, 136);
+	TestEqual(TEXT("AI tool count"), ToolCount, 153);
 
 	for (const FName& Name : UnexposedNames)
 	{
@@ -130,11 +138,15 @@ bool FControlRigEditorSequencerAIToolsToHideTest::RunTest(const FString& Paramet
 
 	Provider->bRestricted = true;
 	const TArray<FName> Hidden = IToolsetProvider::Execute_GetToolsToHide(Library, ProviderInterface);
-	TestEqual(TEXT("A restricted host hides the FBX tools"), Hidden.Num(), 2);
-	for (const FName Name : { FName(TEXT("ImportFBXToControlRigTrack")), FName(TEXT("ExportFBXFromControlRigSection")) })
+	TestEqual(TEXT("A restricted host hides the FBX export tools"), Hidden.Num(), 2);
+	for (const FName Name : { FName(TEXT("ExportFBXFromControlRigSection")), FName(TEXT("ExportFBXFromControlRigSectionAsync")) })
 	{
 		TestTrue(FString::Printf(TEXT("A restricted host hides %s"), *Name.ToString()), Hidden.Contains(Name));
 		TestNotNull(FString::Printf(TEXT("%s names a library function"), *Name.ToString()), Library->FindFunction(Name));
+	}
+	for (const FName Name : { FName(TEXT("ImportFBXToControlRigTrack")), FName(TEXT("ImportFBXToControlRigTrackAsync")) })
+	{
+		TestFalse(FString::Printf(TEXT("A restricted host keeps %s"), *Name.ToString()), Hidden.Contains(Name));
 	}
 	return true;
 }

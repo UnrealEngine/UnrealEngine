@@ -4,6 +4,8 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Animation/AnimSequence.h"
+#include "GameFramework/Actor.h"
 #include "Misc/AutomationTest.h"
 #include "Tests/ControlRigEditorSequencerTestUtilities.h"
 
@@ -61,6 +63,93 @@ bool FControlRigEditorSequencerReferenceTest::RunTest(const FString& Parameters)
 		UControlRigSequencerEditorLibrary::LoadAnimSequenceIntoControlRigSectionWithRange(Fixture.Section, nullptr, nullptr, FFrameNumber(0), false, FFrameNumber(0), FFrameNumber(0));
 	});
 	TestTrue(TEXT("Loading without an animation raises before resolving the skeletal mesh"), IsSingleError(Errors, TEXT("The animation sequence is null")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigEditorSequencerLoadAnimResolveTest,
+	"AI.ControlRigEditorSequencer.LoadAnimResolve",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FControlRigEditorSequencerLoadAnimResolveTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ControlRigEditor::Tests;
+	FControlRigSequenceFixture Fixture;
+	if (!TestTrue(TEXT("Fixture is open with an FK Control Rig track"), Fixture.IsValid()))
+	{
+		return false;
+	}
+
+	UAnimSequence* Animation = NewObject<UAnimSequence>(GetTransientPackage());
+	const auto LoadWithoutSkeletalMesh = [Animation](UMovieSceneSection* Section)
+	{
+		return CaptureScriptErrors([Section, Animation]()
+		{
+			UControlRigSequencerEditorLibrary::LoadAnimSequenceIntoControlRigSectionWithRange(Section, Animation, nullptr, FFrameNumber(0), false, FFrameNumber(0), FFrameNumber(0));
+		});
+	};
+
+	ULevelSequence* UnfocusedSequence = NewObject<ULevelSequence>(GetTransientPackage());
+	UnfocusedSequence->Initialize();
+	UMovieSceneSection* UnfocusedSection = UnfocusedSequence->GetMovieScene()->AddTrack<UMovieSceneControlRigParameterTrack>()->CreateNewSection();
+	TestTrue(TEXT("A section outside the focused sequence raises"),
+		IsSingleError(LoadWithoutSkeletalMesh(UnfocusedSection), TEXT("requires the section's sequence to be focused in Sequencer")));
+
+	UMovieScene* MovieScene = Fixture.Sequence->GetMovieScene();
+	UMovieSceneControlRigParameterTrack* RootTrack = MovieScene->AddTrack<UMovieSceneControlRigParameterTrack>();
+	const TArray<FString> RootTrackErrors = LoadWithoutSkeletalMesh(RootTrack->CreateNewSection());
+	MovieScene->RemoveTrack(*RootTrack);
+	TestTrue(TEXT("A section on a track without a binding raises"), IsSingleError(RootTrackErrors, TEXT("track is not on a binding")));
+
+	AActor* ActorWithoutMesh = Fixture.World->SpawnActor<AActor>();
+	if (TestNotNull(TEXT("An actor without a skeletal mesh spawns"), ActorWithoutMesh))
+	{
+		const FGuid Guid = MovieScene->AddPossessable(TEXT("ActorWithoutMesh"), AActor::StaticClass());
+		Fixture.Sequence->BindPossessableObject(Guid, *ActorWithoutMesh, Fixture.World);
+		UMovieSceneControlRigParameterTrack* BoundTrack = MovieScene->AddTrack<UMovieSceneControlRigParameterTrack>(Guid);
+		const TArray<FString> BoundTrackErrors = LoadWithoutSkeletalMesh(BoundTrack->CreateNewSection());
+		MovieScene->RemoveTrack(*BoundTrack);
+		Fixture.Sequence->UnbindPossessableObjects(Guid);
+		MovieScene->RemovePossessable(Guid);
+		Fixture.World->DestroyActor(ActorWithoutMesh);
+		TestTrue(TEXT("A binding without a skeletal mesh component raises"), IsSingleError(BoundTrackErrors, TEXT("binding has no skeletal mesh component")));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigEditorSequencerAnimationModeSettingsTest,
+	"AI.ControlRigEditorSequencer.AnimationModeSettings",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FControlRigEditorSequencerAnimationModeSettingsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ControlRigEditor::Tests;
+	const FControlRigAnimationModeSettings Original = UControlRigSequencerEditorLibrary::GetAnimationModeSettings();
+	FControlRigAnimationModeSettings Changed = Original;
+	Changed.TransformGizmoSize = Original.TransformGizmoSize == 5.0f ? 6.0f : 5.0f;
+	Changed.bDisplayNulls = !Original.bDisplayNulls;
+	Changed.bLocalTransformsInEachLocalSpace = !Original.bLocalTransformsInEachLocalSpace;
+
+	TArray<FString> Errors = CaptureScriptErrors([&Changed]()
+	{
+		UControlRigSequencerEditorLibrary::SetAnimationModeSettings(Changed);
+	});
+	const FControlRigAnimationModeSettings ReadBack = UControlRigSequencerEditorLibrary::GetAnimationModeSettings();
+	TestEqual(TEXT("Setting valid preferences raises nothing"), Errors.Num(), 0);
+	TestEqual(TEXT("The gizmo size round trips"), ReadBack.TransformGizmoSize, Changed.TransformGizmoSize);
+	TestEqual(TEXT("Display nulls round trips"), ReadBack.bDisplayNulls, Changed.bDisplayNulls);
+	TestEqual(TEXT("Local transforms in each local space round trips"), ReadBack.bLocalTransformsInEachLocalSpace, Changed.bLocalTransformsInEachLocalSpace);
+	TestEqual(TEXT("Unchanged fields keep their values"), ReadBack.bDisplayHierarchy, Original.bDisplayHierarchy);
+
+	FControlRigAnimationModeSettings OutOfRange = Original;
+	OutOfRange.TransformGizmoSize = 500.0f;
+	Errors = CaptureScriptErrors([&OutOfRange]()
+	{
+		UControlRigSequencerEditorLibrary::SetAnimationModeSettings(OutOfRange);
+	});
+	TestTrue(TEXT("An out-of-range gizmo size raises"), IsSingleError(Errors, TEXT("TransformGizmoSize")));
+	TestEqual(TEXT("An out-of-range gizmo size changes nothing"), UControlRigSequencerEditorLibrary::GetAnimationModeSettings().bDisplayNulls, Changed.bDisplayNulls);
+
+	UControlRigSequencerEditorLibrary::SetAnimationModeSettings(Original);
 	return true;
 }
 

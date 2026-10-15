@@ -22,6 +22,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "LevelSequence.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
+#include "Logging/LogMacros.h"
 #include "MovieScene.h"
 #include "MovieSceneBindingProxy.h"
 #include "Rigs/FKControlRig.h"
@@ -185,6 +186,17 @@ namespace UE::ControlRigEditor::Tests
 						break;
 					}
 				}
+				// A control with a parent, whose space can be switched to world.
+				for (FRigControlElement* Control : ControlRig->GetAvailableControls())
+				{
+					const URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+					if (Hierarchy->GetControlSettingsTopology(Control).ControlType == ERigControlType::EulerTransform
+						&& Hierarchy->GetFirstParent(Control->GetKey()).IsValid())
+					{
+						ParentedControlName = Control->GetFName();
+						break;
+					}
+				}
 			}
 		}
 
@@ -223,8 +235,48 @@ namespace UE::ControlRigEditor::Tests
 		bool IsValid() const
 		{
 			const TSharedPtr<ISequencer> Sequencer = ULevelSequenceEditorBlueprintLibrary::GetCurrentSequencer();
-			return bOpened && Sequencer && Sequencer->GetRootMovieSceneSequence() == Sequence.Get()
-				&& Track && Section && ControlRig && ControlName != NAME_None;
+			TArray<FString> Missing;
+			if (!World)
+			{
+				Missing.Add(TEXT("editor world"));
+			}
+			if (!Actor.IsValid())
+			{
+				Missing.Add(TEXT("SkeletalCube actor"));
+			}
+			if (!bOpened)
+			{
+				Missing.Add(TEXT("OpenLevelSequence returned false"));
+			}
+			if (!Sequencer)
+			{
+				Missing.Add(TEXT("no current Sequencer"));
+			}
+			else if (Sequencer->GetRootMovieSceneSequence() != Sequence.Get())
+			{
+				Missing.Add(FString::Printf(TEXT("Sequencer root is '%s'"), *GetNameSafe(Sequencer->GetRootMovieSceneSequence())));
+			}
+			if (!Track)
+			{
+				Missing.Add(TEXT("Control Rig track"));
+			}
+			if (!Section)
+			{
+				Missing.Add(TEXT("Control Rig section"));
+			}
+			if (!ControlRig)
+			{
+				Missing.Add(TEXT("Control Rig"));
+			}
+			else if (ControlName == NAME_None)
+			{
+				Missing.Add(FString::Printf(TEXT("control (rig has %d available controls)"), ControlRig->GetAvailableControls().Num()));
+			}
+			if (!Missing.IsEmpty())
+			{
+				UE_LOGF(LogTemp, Display, "FControlRigSequenceFixture is invalid: %ls", *FString::Join(Missing, TEXT("; ")));
+			}
+			return Missing.IsEmpty();
 		}
 
 		/** Declared first so it captures editor state before the fixture changes it and restores it after the fixture cleans up. */
@@ -240,6 +292,8 @@ namespace UE::ControlRigEditor::Tests
 		UMovieSceneControlRigParameterSection* Section = nullptr;
 		UControlRig* ControlRig = nullptr;
 		FName ControlName = NAME_None;
+		/** An EulerTransform control with a parent; NAME_None when the rig has none. */
+		FName ParentedControlName = NAME_None;
 	};
 }
 

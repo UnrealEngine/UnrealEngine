@@ -20,6 +20,7 @@
 #include "Filters/CurveEditorSmartReduceFilter.h"
 #include "ControlRigAssetReference.h"
 #include "ToolsetCore/ToolsetProvider.h"
+#include "AsyncFunctionResult/AsyncFunctionResult.h"
 
 
 #include "ControlRigSequencerEditorLibrary.generated.h"
@@ -38,6 +39,7 @@ class UAnimLayer;
 class UAIESelectionSets;
 class UMovieSceneScriptingChannel;
 class UMovieSceneControlRigParameterTrack;
+class UAsyncFunctionResultVoid;
 
 USTRUCT(BlueprintType)
 struct FControlRigSequencerBindingProxy
@@ -130,6 +132,85 @@ struct FControlRigSequencerControlInfo
 	/** Determines which GetLocalControlRig and SetLocalControlRig functions apply to the control. */
 	UPROPERTY(BlueprintReadOnly, Category = ControlRig)
 	ERigControlType ControlType = ERigControlType::Bool;
+};
+
+/** Animation Mode viewport display preferences, from the Control Rig edit mode and transform gizmo editor settings. */
+USTRUCT(BlueprintType)
+struct FControlRigAnimationModeSettings
+{
+	GENERATED_BODY()
+
+	/** Editor-wide transform gizmo size offset, from -10 to 150; it also affects level and Sequencer gizmos. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	float TransformGizmoSize = 0.0f;
+
+	/** Draw hierarchy lines and dots. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bDisplayHierarchy = false;
+
+	/** Draw nulls. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bDisplayNulls = false;
+
+	/** Hide all control shapes and gizmos. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bHideControlShapes = false;
+
+	/** Restrict viewport selection to Control Rig controls. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bOnlySelectRigControls = false;
+
+	/** Transform each selected control in its own local space rather than a shared one. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bLocalTransformsInEachLocalSpace = true;
+};
+
+/** Completes with one transform per requested frame once the editor world has evaluated. */
+UCLASS(MinimalAPI)
+class UControlRigSequencerTransformsAsyncResult : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(BlueprintReadOnly, Category = ControlRig)
+	TArray<FTransform> Value;
+
+	bool SetValue(TArray<FTransform> InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
+	}
+};
+
+/** Completes with each control's values per requested frame once the editor world has evaluated. */
+UCLASS(MinimalAPI)
+class UControlRigSequencerControlValuesAsyncResult : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(BlueprintReadOnly, Category = ControlRig)
+	TArray<FArrayOfRigControlValues> Value;
+
+	bool SetValue(TArray<FArrayOfRigControlValues> InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
+	}
+};
+
+/** Completes with each control's transforms per requested frame once the editor world has evaluated. */
+UCLASS(MinimalAPI)
+class UControlRigSequencerControlTransformsAsyncResult : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(BlueprintReadOnly, Category = ControlRig)
+	TArray<FArrayOfRigControlTransforms> Value;
+
+	bool SetValue(TArray<FArrayOfRigControlTransforms> InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
+	}
 };
 
 /**
@@ -244,6 +325,22 @@ public:
 	*/
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
 	static UE_API void SelectControlRigControls(UControlRig* ControlRig, const TArray<FName>& ControlNames, bool bSelect = true, bool bClearSelection = true);
+
+	/**
+	* Get the Animation Mode viewport display preferences. These are editor-wide user preferences and never change sequence data.
+	* @return The current preferences
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API FControlRigAnimationModeSettings GetAnimationModeSettings();
+
+	/**
+	* Set every Animation Mode viewport display preference and save them to the user's config. Open viewports update immediately.
+	* To change some preferences only, read them with GetAnimationModeSettings, edit those fields, and pass the result back.
+	* Raises a script error, changing nothing, if TransformGizmoSize is outside -10 to 150.
+	* @param Settings The preferences to apply
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void SetAnimationModeSettings(const FControlRigAnimationModeSettings& Settings);
 
 	/**
 	 * C++-only helper that performs the full Control Rig track + CR instance + section setup
@@ -1322,7 +1419,7 @@ public:
 		EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
 
 	/**
-	 * Import FBX animation onto a control rig with the specified track and section. Hidden from restricted (UEFN) AI hosts.
+	 * Import FBX animation onto a control rig with the specified track and section.
 	 *
 	 * @param World Unused
 	 * @param InSequence Sequence that owns the track
@@ -1733,6 +1830,91 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig | Selection Sets", meta = (AICallable, AIAccessMode = "Write"))
 	static UE_API UAIESelectionSets* GetSelectionSets(bool bAddIfDoesNotExist = true);
 
+	/*
+	* Async variants. Each validates its inputs immediately, then runs the matching synchronous function after the next
+	* editor world tick, so edits made just before the call are evaluated first. Canceling before then skips the work.
+	* Edits are captured in the call's undo step. Edit variants complete after one more world tick so the result reflects
+	* the evaluated edit; read variants complete with their value. The result fails with the error the synchronous function
+	* would raise, or when an input is destroyed before the work runs. Canceling or timing out after an edit has run still fails
+	* the result, but the edit stays applied.
+	*/
+
+	/** BakeToControlRigFromReference as an async operation. See BakeToControlRigFromReference for the parameters. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UAsyncFunctionResultVoid* BakeToControlRigFromReferenceAsync(UWorld* World, ULevelSequence* LevelSequence, const FControlRigAssetStrongReference& InRef,
+		UAnimSeqExportOption* ExportOptions, bool bReduceKeys, float Tolerance, const FMovieSceneBindingProxy& Binding, bool bResetControls = true);
+
+	/** LoadAnimSequenceIntoControlRigSectionWithRange as an async operation. See LoadAnimSequenceIntoControlRigSectionWithRange for the parameters. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UAsyncFunctionResultVoid* LoadAnimSequenceIntoControlRigSectionWithRangeAsync(UMovieSceneSection* MovieSceneSection, UAnimSequence* AnimSequence,
+		USkeletalMeshComponent* SkelMeshComp, FFrameNumber InStartFrame, bool bUseCustomAnimRange, FFrameNumber AnimStartRange, FFrameNumber AnimEndRange,
+		EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate, bool bKeyReduce = false, float Tolerance = 0.001f,
+		EMovieSceneKeyInterpolation Interpolation = EMovieSceneKeyInterpolation::SmartAuto, bool bResetControls = true, bool bOntoSelectedControls = false);
+
+	/** BakeControlRigSpace as an async operation. See BakeControlRigSpace for the parameters. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UAsyncFunctionResultVoid* BakeControlRigSpaceAsync(ULevelSequence* InSequence, UControlRig* InControlRig, const TArray<FName>& InControlNames,
+		FRigSpacePickerBakeSettings InSettings, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+
+	/** BakeConstraintsWithSettings as an async operation. See BakeConstraintsWithSettings for the parameters. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UAsyncFunctionResultVoid* BakeConstraintsWithSettingsAsync(UWorld* World, const TArray<UTickableConstraint*>& Constraints, const FBakingAnimationKeySettings& Settings);
+
+	/** CollapseControlRigAnimLayersWithSettings as an async operation. See CollapseControlRigAnimLayersWithSettings for the parameters. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UAsyncFunctionResultVoid* CollapseControlRigAnimLayersWithSettingsAsync(ULevelSequence* InSequence, UMovieSceneControlRigParameterTrack* InTrack,
+		const FBakingAnimationKeySettings& InSettings);
+
+	/** MergeAnimLayersWithSettings as an async operation. See MergeAnimLayersWithSettings for the parameters. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UAsyncFunctionResultVoid* MergeAnimLayersWithSettingsAsync(const TArray<int32>& Indices, const FMergeAnimLayerSettings& MergeAnimLayerSettings);
+
+	/** SnapControlRig as an async operation. See SnapControlRig for the parameters. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UAsyncFunctionResultVoid* SnapControlRigAsync(ULevelSequence* LevelSequence, FFrameNumber StartFrame, FFrameNumber EndFrame,
+		const FControlRigSnapperSelection& ChildrenToSnap, const FControlRigSnapperSelection& ParentToSnap, const UControlRigSnapSettings* SnapSettings,
+		EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+
+	/** ExportAnimSequenceFromSequencer as an async operation. See ExportAnimSequenceFromSequencer for the parameters. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UAsyncFunctionResultVoid* ExportAnimSequenceFromSequencerAsync(UAnimSequence* AnimSequence, UAnimSeqExportOption* ExportOption,
+		const FMovieSceneBindingProxy& Binding, bool bCreateLink);
+
+	/** ImportFBXToControlRigTrack as an async operation. See ImportFBXToControlRigTrack for the parameters. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UAsyncFunctionResultVoid* ImportFBXToControlRigTrackAsync(UWorld* World, ULevelSequence* InSequence, UMovieSceneControlRigParameterTrack* InTrack,
+		UMovieSceneControlRigParameterSection* InSection, const TArray<FString>& SelectedControlRigNames,
+		UMovieSceneUserImportFBXControlRigSettings* ImportFBXControlRigSettings, const FString& ImportFilename);
+
+	/** ExportFBXFromControlRigSection as an async operation. See ExportFBXFromControlRigSection for the parameters. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UAsyncFunctionResultVoid* ExportFBXFromControlRigSectionAsync(ULevelSequence* Sequence, const UMovieSceneControlRigParameterSection* Section,
+		const UMovieSceneUserExportFBXControlRigSettings* ExportFBXControlRigSettings);
+
+	/** GetActorWorldTransforms read after the next editor world tick. See GetActorWorldTransforms for the parameters. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API UControlRigSequencerTransformsAsyncResult* GetActorWorldTransformsAsync(ULevelSequence* LevelSequence, AActor* Actor, const TArray<FFrameNumber>& Frames,
+		EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+
+	/** GetSkeletalMeshComponentWorldTransforms read after the next editor world tick. See GetSkeletalMeshComponentWorldTransforms for the parameters. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API UControlRigSequencerTransformsAsyncResult* GetSkeletalMeshComponentWorldTransformsAsync(ULevelSequence* LevelSequence, USkeletalMeshComponent* SkeletalMeshComponent,
+		const TArray<FFrameNumber>& Frames, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate, FName ReferenceName = NAME_None);
+
+	/** GetControlRigWorldTransforms read after the next editor world tick. See GetControlRigWorldTransforms for the parameters. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API UControlRigSequencerTransformsAsyncResult* GetControlRigWorldTransformsAsync(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName,
+		const TArray<FFrameNumber>& Frames, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+
+	/** GetControlValues read after the next editor world tick. See GetControlValues for the parameters. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API UControlRigSequencerControlValuesAsyncResult* GetControlValuesAsync(ULevelSequence* LevelSequence, UControlRig* ControlRig, const TArray<FName>& ControlNames,
+		const TArray<FFrameNumber>& Frames, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+
+	/** BatchGetControlTransforms read after the next editor world tick. See BatchGetControlTransforms for the parameters. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API UControlRigSequencerControlTransformsAsyncResult* BatchGetControlTransformsAsync(ULevelSequence* LevelSequence, UControlRig* ControlRig,
+		const TArray<FName>& ControlNames, const TArray<FFrameNumber>& Frames, EControlRigTransformSpace Space, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
 };
 
 #undef UE_API

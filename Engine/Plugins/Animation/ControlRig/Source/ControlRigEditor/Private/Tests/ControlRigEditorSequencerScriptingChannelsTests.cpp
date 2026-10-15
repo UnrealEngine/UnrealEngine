@@ -32,6 +32,10 @@ bool FControlRigEditorSequencerSpaceChannelTest::RunTest(const FString& Paramete
 		UControlRigSequencerEditorLibrary::GetSpaceChannel(Fixture.Sequence.Get(), Fixture.ControlRig, Fixture.ControlName, true));
 	if (!TestNotNull(TEXT("GetSpaceChannel creates a space channel"), Channel))
 	{
+		const TArray<UMovieSceneSection*> Sections = Fixture.Track->GetAllSections();
+		AddInfo(FString::Printf(TEXT("Control '%s': fixture section is the first section %d, CanCreateSpaceChannel %d, HasSpaceChannel %d, in channel map %d"),
+			*Fixture.ControlName.ToString(), Sections.Num() > 0 && Sections[0] == Fixture.Section, Fixture.Section->CanCreateSpaceChannel(Fixture.ControlName),
+			Fixture.Section->HasSpaceChannel(Fixture.ControlName), Fixture.Section->ControlChannelMap.Contains(Fixture.ControlName)));
 		return false;
 	}
 
@@ -53,6 +57,8 @@ bool FControlRigEditorSequencerSpaceChannelTest::RunTest(const FString& Paramete
 	TestEqual(TEXT("SetTime succeeds"), CaptureScriptErrors([Key]() { Key->SetTime(FFrameNumber(5)); }).Num(), 0);
 	TestEqual(TEXT("SetTime moves the key"), Key->GetTime().FrameNumber, FFrameNumber(5));
 
+	// A new space channel defaults to the control's current parent when that differs from its first parent.
+	TestEqual(TEXT("Clearing the initial default succeeds"), CaptureScriptErrors([Channel]() { Channel->RemoveDefault(); }).Num(), 0);
 	TestFalse(TEXT("No default before SetDefault"), Channel->HasDefault());
 	TestEqual(TEXT("SetDefault succeeds"), CaptureScriptErrors([Channel, &WorldKey]() { Channel->SetDefault(WorldKey); }).Num(), 0);
 	TestTrue(TEXT("SetDefault sets a default"), Channel->HasDefault());

@@ -186,8 +186,25 @@ public:
 		{
 			return;
 		}
-		FMovieSceneControlRigSpaceBaseKey ReferenceKey = FMovieSceneControlRigSpaceBaseKey(InDefaultValue);
-		Impl::SetDefaultInChannel(ChannelHandle, OwningSequence, OwningSection, ReferenceKey);
+		FMovieSceneControlRigSpaceChannel* Channel = ChannelHandle.Get();
+		if (!Channel)
+		{
+			UE::SequencerScripting::RaiseScriptingChannelError(TEXT("SetDefault: The space channel is no longer valid"));
+			return;
+		}
+
+		// Sets the default on the space channel itself.
+		OwningSection->Modify();
+		Channel->SetDefault(InDefaultValue);
+
+#if WITH_EDITOR
+		const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData();
+		if (MetaData && OwningSequence->GetMovieScene())
+		{
+			TArray<FFrameNumber> Frames;
+			OwningSequence->GetMovieScene()->OnChannelChangedWithTime().Broadcast(Frames, MetaData, OwningSection.Get());
+		}
+#endif
 	}
 
 
@@ -203,7 +220,8 @@ public:
 		{
 			return FMovieSceneControlRigSpaceBaseKey();
 		}
-		TOptional<FMovieSceneControlRigSpaceBaseKey> DefaultValue = Impl::GetDefaultFromChannel(ChannelHandle);
+		const FMovieSceneControlRigSpaceChannel* Channel = ChannelHandle.Get();
+		const TOptional<FMovieSceneControlRigSpaceBaseKey> DefaultValue = Channel ? Channel->GetDefault() : TOptional<FMovieSceneControlRigSpaceBaseKey>();
 		return DefaultValue.IsSet() ? DefaultValue.GetValue() : FMovieSceneControlRigSpaceBaseKey();
 	}
 
@@ -248,8 +266,8 @@ public:
 		{
 			return false;
 		}
-		TOptional<FMovieSceneControlRigSpaceBaseKey> DefaultValue = Impl::GetDefaultFromChannel(ChannelHandle);
-		return DefaultValue.IsSet();
+		const FMovieSceneControlRigSpaceChannel* Channel = ChannelHandle.Get();
+		return Channel && Channel->GetDefault().IsSet();
 	}
 
 	/**

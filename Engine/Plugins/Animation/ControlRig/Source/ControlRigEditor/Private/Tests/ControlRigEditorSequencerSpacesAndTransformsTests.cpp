@@ -21,28 +21,36 @@ bool FControlRigEditorSequencerSpacesTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	TArray<FString> Errors = CaptureScriptErrors([&Fixture]()
+	// Uses a parented control for the space keys.
+	const FName SpaceControl = Fixture.ParentedControlName;
+	if (SpaceControl == NAME_None)
 	{
-		UControlRigSequencerEditorLibrary::BakeControlRigSpace(Fixture.Sequence.Get(), Fixture.ControlRig, { Fixture.ControlName }, FRigSpacePickerBakeSettings());
+		AddWarning(TEXT("The fixture rig has no parented EulerTransform control; space key tests skipped"));
+		return true;
+	}
+
+	TArray<FString> Errors = CaptureScriptErrors([&Fixture, SpaceControl]()
+	{
+		UControlRigSequencerEditorLibrary::BakeControlRigSpace(Fixture.Sequence.Get(), Fixture.ControlRig, { SpaceControl }, FRigSpacePickerBakeSettings());
 	});
 	TestTrue(TEXT("Baking a control without a space channel raises"), IsSingleError(Errors, TEXT("Controls have no space channel")));
 
-	Errors = CaptureScriptErrors([this, &Fixture]()
+	Errors = CaptureScriptErrors([this, &Fixture, SpaceControl]()
 	{
 		TestTrue(TEXT("Keying world space succeeds"), UControlRigSequencerEditorLibrary::SetControlRigSpace(Fixture.Sequence.Get(), Fixture.ControlRig,
-			Fixture.ControlName, UControlRigSequencerEditorLibrary::GetWorldSpaceReferenceKey(), FFrameNumber(10)));
+			SpaceControl, UControlRigSequencerEditorLibrary::GetWorldSpaceReferenceKey(), FFrameNumber(10)));
 		TestNotNull(TEXT("The control now has a space channel"), UControlRigSequencerEditorLibrary::GetSpaceChannel(Fixture.Sequence.Get(),
-			Fixture.ControlRig, Fixture.ControlName, false));
+			Fixture.ControlRig, SpaceControl, false));
 		TestTrue(TEXT("Moving the space key succeeds"), UControlRigSequencerEditorLibrary::MoveControlRigSpace(Fixture.Sequence.Get(), Fixture.ControlRig,
-			Fixture.ControlName, FFrameNumber(10), FFrameNumber(12)));
+			SpaceControl, FFrameNumber(10), FFrameNumber(12)));
 		TestTrue(TEXT("Deleting the moved space key succeeds"), UControlRigSequencerEditorLibrary::DeleteControlRigSpace(Fixture.Sequence.Get(), Fixture.ControlRig,
-			Fixture.ControlName, FFrameNumber(12)));
+			SpaceControl, FFrameNumber(12)));
 	});
 	TestEqual(TEXT("Space success paths raise nothing"), Errors.Num(), 0);
 
-	Errors = CaptureScriptErrors([&Fixture]()
+	Errors = CaptureScriptErrors([&Fixture, SpaceControl]()
 	{
-		UControlRigSequencerEditorLibrary::DeleteControlRigSpace(Fixture.Sequence.Get(), Fixture.ControlRig, Fixture.ControlName, FFrameNumber(40));
+		UControlRigSequencerEditorLibrary::DeleteControlRigSpace(Fixture.Sequence.Get(), Fixture.ControlRig, SpaceControl, FFrameNumber(40));
 	});
 	TestTrue(TEXT("Deleting where there is no space key raises"), IsSingleError(Errors, TEXT("No space key exists at that time")));
 

@@ -1065,9 +1065,10 @@ bool UAIESelectionSets::RemoveSelectionFromSetItem(const FGuid& InGuid, TSharedP
 
 void UAIESelectionSets::GetItemGuids(const FText& ItemName, TArray<FGuid>& OutGuids) const
 {
+	const FString Name = ItemName.ToString();
 	for (const TPair<FGuid,FAIESelectionSetItem>& Pair : SelectionSets)
 	{
-		if (Pair.Value.ItemName.IdenticalTo(ItemName))
+		if (Pair.Value.ItemName.ToString().Equals(Name, ESearchCase::CaseSensitive))
 		{
 			OutGuids.Add(Pair.Key);
 		}

@@ -69,6 +69,14 @@
 #include "HAL/FileManager.h"
 #include "UObject/Stack.h"
 #include "Misc/PackageName.h"
+#include "EditMode/ControlRigEditModeSettings.h"
+#include "TransformGizmoEditorSettings.h"
+#include "Algo/AllOf.h"
+#include "AnimationDataSource.h"
+#include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
+#include "SequencerAsyncEvaluation.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigSequencerEditorLibrary)
 
@@ -185,10 +193,10 @@ TArray<FName> UControlRigSequencerEditorLibrary::GetToolsToHide_Implementation(c
 {
 	if (Provider.GetInterface() && Provider->IsRestricted())
 	{
-		// Hide FBX file import and export from restricted hosts.
+		// Hide FBX export from restricted hosts.
 		return {
-			GET_FUNCTION_NAME_CHECKED(UControlRigSequencerEditorLibrary, ImportFBXToControlRigTrack),
-			GET_FUNCTION_NAME_CHECKED(UControlRigSequencerEditorLibrary, ExportFBXFromControlRigSection)
+			GET_FUNCTION_NAME_CHECKED(UControlRigSequencerEditorLibrary, ExportFBXFromControlRigSection),
+			GET_FUNCTION_NAME_CHECKED(UControlRigSequencerEditorLibrary, ExportFBXFromControlRigSectionAsync)
 		};
 	}
 	return {};
@@ -208,7 +216,7 @@ TArray<FControlRigSequencerBindingProxy> UControlRigSequencerEditorLibrary::GetC
 {
 	TArray<FControlRigSequencerBindingProxy> ControlRigBindingProxies;
 	// Asset permission checks apply to script callers only; editor callers keep a plain null check.
-	const bool bIsScriptCall = FFrame::GetThreadLocalTopStackFrame() != nullptr;
+	const bool bIsScriptCall = UE::ControlRigEditor::Scripting::IsScriptCall();
 	const bool bValidSequence = bIsScriptCall ? UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, false, TEXT("GetControlRigs")) != nullptr
 		: (LevelSequence && LevelSequence->GetMovieScene());
 	if (bValidSequence)
@@ -412,11 +420,30 @@ UMovieSceneControlRigParameterTrack* UControlRigSequencerEditorLibrary::AddContr
 		{
 			ControlRig->SetIsAdditive(bIsAdditiveControlRig);
 		}
+		// Binds the binding's skeletal mesh component before Initialize, as the track editor does.
+		USkeletalMeshComponent* SkeletalMeshComponent = nullptr;
+		if (Sequencer)
+		{
+			for (const TWeakObjectPtr<>& BoundObject : Sequencer->FindBoundObjects(ObjectBinding, Sequencer->GetFocusedTemplateID()))
+			{
+				USkeleton* Skeleton = nullptr;
+				AcquireSkeletonAndSkelMeshCompFromObject(BoundObject.Get(), &Skeleton, &SkeletalMeshComponent);
+				if (SkeletalMeshComponent)
+				{
+					break;
+				}
+			}
+		}
 		ControlRig->SetObjectBinding(MakeShared<FControlRigObjectBinding>());
-		// Do not re-initialize an existing rig, and skip Initialize for the BPI branch
-		// because CreateInstance -> InstantiateObject already ran InitializeInstance. Only
-		// the class branch's NewObject path needs the explicit Initialize() here.
-		if (!InExistingControlRig && InRef.GetBlueprintClass())
+		if (SkeletalMeshComponent)
+		{
+			ControlRig->GetObjectBinding()->BindToObject(SkeletalMeshComponent);
+			ControlRig->GetDataSourceRegistry()->RegisterDataSource(UControlRig::OwnerComponent, SkeletalMeshComponent);
+		}
+		// Do not re-initialize an existing rig. The asset branch's CreateInstance already ran
+		// InitializeInstance, so it re-initializes only when a skeletal mesh component was bound,
+		// re-running construction with the binding as the track editor does.
+		if (!InExistingControlRig && (InRef.GetBlueprintClass() || SkeletalMeshComponent))
 		{
 			ControlRig->Initialize();
 		}
@@ -659,6 +686,39 @@ void UControlRigSequencerEditorLibrary::SelectControlRigControls(UControlRig* Co
 	{
 		ControlRig->SelectControl(ControlName, bSelect, bSetupUndo);
 	}
+}
+
+FControlRigAnimationModeSettings UControlRigSequencerEditorLibrary::GetAnimationModeSettings()
+{
+	const UControlRigEditModeSettings* EditModeSettings = GetDefault<UControlRigEditModeSettings>();
+	FControlRigAnimationModeSettings Settings;
+	Settings.TransformGizmoSize = GetDefault<UTransformGizmoEditorSettings>()->TransformGizmoSize;
+	Settings.bDisplayHierarchy = EditModeSettings->bDisplayHierarchy;
+	Settings.bDisplayNulls = EditModeSettings->bDisplayNulls;
+	Settings.bHideControlShapes = EditModeSettings->bHideControlShapes;
+	Settings.bOnlySelectRigControls = EditModeSettings->bOnlySelectRigControls;
+	Settings.bLocalTransformsInEachLocalSpace = EditModeSettings->bLocalTransformsInEachLocalSpace;
+	return Settings;
+}
+
+void UControlRigSequencerEditorLibrary::SetAnimationModeSettings(const FControlRigAnimationModeSettings& Settings)
+{
+	if (!FMath::IsFinite(Settings.TransformGizmoSize) || Settings.TransformGizmoSize < -10.0f || Settings.TransformGizmoSize > 150.0f)
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("SetAnimationModeSettings: TransformGizmoSize %f is outside -10 to 150"), Settings.TransformGizmoSize));
+		return;
+	}
+
+	UControlRigEditModeSettings* EditModeSettings = GetMutableDefault<UControlRigEditModeSettings>();
+	EditModeSettings->bDisplayHierarchy = Settings.bDisplayHierarchy;
+	EditModeSettings->bDisplayNulls = Settings.bDisplayNulls;
+	EditModeSettings->bHideControlShapes = Settings.bHideControlShapes;
+	EditModeSettings->bOnlySelectRigControls = Settings.bOnlySelectRigControls;
+	EditModeSettings->bLocalTransformsInEachLocalSpace = Settings.bLocalTransformsInEachLocalSpace;
+	// Saves the config and broadcasts OnSettingsChange to open Animation Mode sessions.
+	EditModeSettings->PostEditChange();
+
+	GetMutableDefault<UTransformGizmoEditorSettings>()->SetTransformGizmoSize(Settings.TransformGizmoSize);
 }
 
 
@@ -5491,7 +5551,25 @@ TArray<UAnimLayer*> UControlRigSequencerEditorLibrary::GetAnimLayers(bool bAddIf
 	{
 		return AnimLayersArray;
 	}
-	if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get(), bAddIfDoesNotExist))
+	UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get(), false);
+	if (bAddIfDoesNotExist && (!AnimLayers || AnimLayers->AnimLayers.IsEmpty()))
+	{
+		ULevelSequence* LevelSequence = Cast<ULevelSequence>(SequencerPtr->GetFocusedMovieSceneSequence());
+		if (!UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, TEXT("GetAnimLayers")))
+		{
+			return AnimLayersArray;
+		}
+		// Adds the anim layer data and its Base layer in one transaction, as adding the first anim layer does.
+		const FScopedTransaction Transaction(LOCTEXT("GetAnimLayers_AddBaseLayer", "Add Base Anim Layer"));
+		LevelSequence->Modify();
+		AnimLayers = UAnimLayers::GetAnimLayers(LevelSequence, true);
+		if (AnimLayers)
+		{
+			AnimLayers->Modify();
+			AnimLayers->SetUpBaseLayerSections();
+		}
+	}
+	if (AnimLayers)
 	{
 		return AnimLayers->AnimLayers;
 	}
@@ -5573,6 +5651,470 @@ bool UControlRigSequencerEditorLibrary::RecreateControlRigWithNewSettings(UMovie
 	}
 	
 	return true;
+}
+
+namespace UE::ControlRigEditor::SequencerLibraryAsync
+{
+	using UE::ControlRigEditor::Scripting::FScopedErrorCapture;
+
+	/** Keeps a call's UObject inputs alive until its deferred work runs, and reports whether any was destroyed meanwhile. */
+	class FInputs
+	{
+	public:
+		FInputs(std::initializer_list<const UObject*> InObjects)
+		{
+			for (const UObject* Object : InObjects)
+			{
+				Add(Object);
+			}
+		}
+
+		void Add(const UObject* Object)
+		{
+			if (Object)
+			{
+				Objects.Emplace(Object);
+			}
+		}
+
+		bool AreAlive() const
+		{
+			return Algo::AllOf(Objects, [](const TStrongObjectPtr<const UObject>& Object) { return IsValid(Object.Get()); });
+		}
+
+	private:
+		TArray<TStrongObjectPtr<const UObject>> Objects;
+	};
+
+	/** Runs Validate with script errors captured; fails Result and returns false when it raised or returned false. */
+	template<typename ValidateT>
+	bool ValidateNow(UAsyncFunctionResult* Result, const TCHAR* FunctionName, ValidateT&& Validate)
+	{
+		FScopedErrorCapture Capture;
+		const bool bValid = Validate();
+		if (bValid && !Capture.HasErrors())
+		{
+			return true;
+		}
+		Result->SetError(Capture.HasErrors() ? Capture.GetErrors() : FString::Printf(TEXT("%s: Invalid arguments"), FunctionName));
+		return false;
+	}
+
+	UE::Sequencer::FAsyncCompletion FailWith(UAsyncFunctionResult* Result, FString Error)
+	{
+		return [Result, Error = MoveTemp(Error)]()
+		{
+			Result->SetError(Error);
+		};
+	}
+
+	FString DestroyedInputError(const TCHAR* FunctionName)
+	{
+		return FString::Printf(TEXT("%s: An input was destroyed before the operation ran"), FunctionName);
+	}
+
+	/** Depth of deferred Control Rig async work currently running. */
+	static int32 RunningWorkDepth = 0;
+
+	/** World-tick timeout for work rescheduled behind other running Control Rig async work. */
+	static constexpr double RescheduledWorkTimeoutSeconds = 600.0;
+
+	/** After a world tick, runs Edit with script errors captured, then completes Result after the next world tick. */
+	void EditAfterWorldTick(UAsyncFunctionResultVoid* Result, const TCHAR* FunctionName, FInputs&& Inputs, TUniqueFunction<bool()>&& Edit, double TimeoutSeconds = 10.0)
+	{
+		UE::Sequencer::AfterWorldTick(Result, [Result, FunctionName, Inputs = MoveTemp(Inputs), Edit = MoveTemp(Edit)]() mutable -> UE::Sequencer::FAsyncCompletion
+		{
+			if (RunningWorkDepth > 0)
+			{
+				// Reschedules after the next world tick instead of running inside another call's work and capture step.
+				return [Result, FunctionName, Inputs = MoveTemp(Inputs), Edit = MoveTemp(Edit)]() mutable
+				{
+					EditAfterWorldTick(Result, FunctionName, MoveTemp(Inputs), MoveTemp(Edit), RescheduledWorkTimeoutSeconds);
+				};
+			}
+			if (!Inputs.AreAlive())
+			{
+				return FailWith(Result, DestroyedInputError(FunctionName));
+			}
+			TGuardValue<int32> DepthGuard(RunningWorkDepth, RunningWorkDepth + 1);
+			FScopedErrorCapture Capture;
+			const bool bSucceeded = Edit();
+			if (Capture.HasErrors() || !bSucceeded)
+			{
+				return FailWith(Result, Capture.HasErrors() ? Capture.GetErrors() : FString::Printf(TEXT("%s: The operation failed"), FunctionName));
+			}
+			return [Result]()
+			{
+				UE::Sequencer::CompleteAfterWorldTick(Result);
+			};
+		}, {}, TimeoutSeconds);
+	}
+
+	/** After a world tick, runs Read with script errors captured and completes Result with its value. */
+	template<typename ResultT, typename ReadT>
+	void ReadAfterWorldTick(ResultT* Result, const TCHAR* FunctionName, FInputs&& Inputs, ReadT Read, double TimeoutSeconds = 10.0)
+	{
+		UE::Sequencer::AfterWorldTick(Result, [Result, FunctionName, Inputs = MoveTemp(Inputs), Read = MoveTemp(Read)]() mutable -> UE::Sequencer::FAsyncCompletion
+		{
+			if (RunningWorkDepth > 0)
+			{
+				// Reschedules after the next world tick instead of running inside another call's work and capture step.
+				return [Result, FunctionName, Inputs = MoveTemp(Inputs), Read = MoveTemp(Read)]() mutable
+				{
+					ReadAfterWorldTick(Result, FunctionName, MoveTemp(Inputs), MoveTemp(Read), RescheduledWorkTimeoutSeconds);
+				};
+			}
+			if (!Inputs.AreAlive())
+			{
+				return FailWith(Result, DestroyedInputError(FunctionName));
+			}
+			TGuardValue<int32> DepthGuard(RunningWorkDepth, RunningWorkDepth + 1);
+			FScopedErrorCapture Capture;
+			decltype(Read()) Value = Read();
+			if (Capture.HasErrors())
+			{
+				return FailWith(Result, Capture.GetErrors());
+			}
+			return [Result, Value = MoveTemp(Value)]() mutable
+			{
+				Result->SetValue(MoveTemp(Value));
+			};
+		}, {}, TimeoutSeconds);
+	}
+
+	bool CheckReference(const FControlRigAssetStrongReference& InRef, const TCHAR* FunctionName)
+	{
+		if (!InRef.IsValid())
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: The Control Rig reference is not valid"), FunctionName));
+			return false;
+		}
+		return true;
+	}
+}
+
+UAsyncFunctionResultVoid* UControlRigSequencerEditorLibrary::BakeToControlRigFromReferenceAsync(UWorld* World, ULevelSequence* LevelSequence, const FControlRigAssetStrongReference& InRef,
+	UAnimSeqExportOption* ExportOptions, bool bReduceKeys, float Tolerance, const FMovieSceneBindingProxy& Binding, bool bResetControls)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("BakeToControlRigFromReferenceAsync");
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	if (SequencerLibraryAsync::ValidateNow(Result, FunctionName, [World, LevelSequence, &InRef, ExportOptions]()
+	{
+		return Scripting::CheckNotNull(World, FunctionName, TEXT("The world is null"))
+			&& Scripting::CheckMovieScene(LevelSequence, true, FunctionName)
+			&& SequencerLibraryAsync::CheckReference(InRef, FunctionName)
+			&& Scripting::CheckNotNull(ExportOptions, FunctionName, TEXT("The export options are null"));
+	}))
+	{
+		SequencerLibraryAsync::EditAfterWorldTick(Result, FunctionName,
+			{ World, LevelSequence, ExportOptions, Binding.Sequence.Get(), InRef.GetBlueprintClass().Get(), InRef.GetControlRigAsset().Get() },
+			[World, LevelSequence, InRef, ExportOptions, bReduceKeys, Tolerance, Binding, bResetControls]()
+		{
+			return BakeToControlRigFromReference(World, LevelSequence, InRef, ExportOptions, bReduceKeys, Tolerance, Binding, bResetControls);
+		});
+	}
+	return Result;
+}
+
+UAsyncFunctionResultVoid* UControlRigSequencerEditorLibrary::LoadAnimSequenceIntoControlRigSectionWithRangeAsync(UMovieSceneSection* MovieSceneSection, UAnimSequence* AnimSequence,
+	USkeletalMeshComponent* SkelMeshComp, FFrameNumber InStartFrame, bool bUseCustomAnimRange, FFrameNumber AnimStartRange, FFrameNumber AnimEndRange,
+	EMovieSceneTimeUnit TimeUnit, bool bKeyReduce, float Tolerance, EMovieSceneKeyInterpolation Interpolation, bool bResetControls, bool bOntoSelectedControls)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("LoadAnimSequenceIntoControlRigSectionWithRangeAsync");
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	if (SequencerLibraryAsync::ValidateNow(Result, FunctionName, [MovieSceneSection, AnimSequence]()
+	{
+		return Scripting::CheckAccess(MovieSceneSection, true, FunctionName, TEXT("The section is null"))
+			&& Scripting::CheckAccess(AnimSequence, false, FunctionName, TEXT("The animation sequence is null"));
+	}))
+	{
+		SequencerLibraryAsync::EditAfterWorldTick(Result, FunctionName, { MovieSceneSection, AnimSequence, SkelMeshComp },
+			[MovieSceneSection, AnimSequence, SkelMeshComp, InStartFrame, bUseCustomAnimRange, AnimStartRange, AnimEndRange, TimeUnit, bKeyReduce, Tolerance,
+				Interpolation, bResetControls, bOntoSelectedControls]()
+		{
+			return LoadAnimSequenceIntoControlRigSectionWithRange(MovieSceneSection, AnimSequence, SkelMeshComp, InStartFrame, bUseCustomAnimRange, AnimStartRange,
+				AnimEndRange, TimeUnit, bKeyReduce, Tolerance, Interpolation, bResetControls, bOntoSelectedControls);
+		});
+	}
+	return Result;
+}
+
+UAsyncFunctionResultVoid* UControlRigSequencerEditorLibrary::BakeControlRigSpaceAsync(ULevelSequence* InSequence, UControlRig* InControlRig, const TArray<FName>& InControlNames,
+	FRigSpacePickerBakeSettings InSettings, EMovieSceneTimeUnit TimeUnit)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("BakeControlRigSpaceAsync");
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	if (SequencerLibraryAsync::ValidateNow(Result, FunctionName, [InControlRig]()
+	{
+		return Scripting::CheckNotNull(InControlRig, FunctionName, TEXT("The Control Rig is null"));
+	}))
+	{
+		SequencerLibraryAsync::EditAfterWorldTick(Result, FunctionName, { InSequence, InControlRig },
+			[InSequence, InControlRig, InControlNames, InSettings, TimeUnit]()
+		{
+			return BakeControlRigSpace(InSequence, InControlRig, InControlNames, InSettings, TimeUnit);
+		});
+	}
+	return Result;
+}
+
+UAsyncFunctionResultVoid* UControlRigSequencerEditorLibrary::BakeConstraintsWithSettingsAsync(UWorld* World, const TArray<UTickableConstraint*>& Constraints, const FBakingAnimationKeySettings& Settings)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("BakeConstraintsWithSettingsAsync");
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	if (SequencerLibraryAsync::ValidateNow(Result, FunctionName, [World]()
+	{
+		return Scripting::CheckNotNull(World, FunctionName, TEXT("The world is null"));
+	}))
+	{
+		SequencerLibraryAsync::FInputs Inputs{ World };
+		for (const UTickableConstraint* Constraint : Constraints)
+		{
+			Inputs.Add(Constraint);
+		}
+		SequencerLibraryAsync::EditAfterWorldTick(Result, FunctionName, MoveTemp(Inputs), [World, Constraints, Settings]()
+		{
+			return BakeConstraintsWithSettings(World, Constraints, Settings);
+		});
+	}
+	return Result;
+}
+
+UAsyncFunctionResultVoid* UControlRigSequencerEditorLibrary::CollapseControlRigAnimLayersWithSettingsAsync(ULevelSequence* InSequence, UMovieSceneControlRigParameterTrack* InTrack,
+	const FBakingAnimationKeySettings& InSettings)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("CollapseControlRigAnimLayersWithSettingsAsync");
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	if (SequencerLibraryAsync::ValidateNow(Result, FunctionName, [InTrack]()
+	{
+		return Scripting::CheckAccess(InTrack, true, FunctionName, TEXT("The track is null"));
+	}))
+	{
+		SequencerLibraryAsync::EditAfterWorldTick(Result, FunctionName, { InSequence, InTrack }, [InSequence, InTrack, InSettings]()
+		{
+			return CollapseControlRigAnimLayersWithSettings(InSequence, InTrack, InSettings);
+		});
+	}
+	return Result;
+}
+
+UAsyncFunctionResultVoid* UControlRigSequencerEditorLibrary::MergeAnimLayersWithSettingsAsync(const TArray<int32>& Indices, const FMergeAnimLayerSettings& MergeAnimLayerSettings)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("MergeAnimLayersWithSettingsAsync");
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	if (SequencerLibraryAsync::ValidateNow(Result, FunctionName, [&Indices]()
+	{
+		if (Indices.IsEmpty())
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: No anim layer indices were given"), FunctionName));
+			return false;
+		}
+		return true;
+	}))
+	{
+		SequencerLibraryAsync::EditAfterWorldTick(Result, FunctionName, {}, [Indices, MergeAnimLayerSettings]()
+		{
+			return MergeAnimLayersWithSettings(Indices, MergeAnimLayerSettings);
+		});
+	}
+	return Result;
+}
+
+UAsyncFunctionResultVoid* UControlRigSequencerEditorLibrary::SnapControlRigAsync(ULevelSequence* LevelSequence, FFrameNumber StartFrame, FFrameNumber EndFrame,
+	const FControlRigSnapperSelection& ChildrenToSnap, const FControlRigSnapperSelection& ParentToSnap, const UControlRigSnapSettings* SnapSettings, EMovieSceneTimeUnit TimeUnit)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("SnapControlRigAsync");
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	if (SequencerLibraryAsync::ValidateNow(Result, FunctionName, [LevelSequence]()
+	{
+		return Scripting::CheckMovieScene(LevelSequence, true, FunctionName) != nullptr;
+	}))
+	{
+		SequencerLibraryAsync::EditAfterWorldTick(Result, FunctionName, { LevelSequence, SnapSettings },
+			[LevelSequence, StartFrame, EndFrame, ChildrenToSnap, ParentToSnap, SnapSettings, TimeUnit]()
+		{
+			return SnapControlRig(LevelSequence, StartFrame, EndFrame, ChildrenToSnap, ParentToSnap, SnapSettings, TimeUnit);
+		});
+	}
+	return Result;
+}
+
+UAsyncFunctionResultVoid* UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencerAsync(UAnimSequence* AnimSequence, UAnimSeqExportOption* ExportOption,
+	const FMovieSceneBindingProxy& Binding, bool bCreateLink)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("ExportAnimSequenceFromSequencerAsync");
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	if (SequencerLibraryAsync::ValidateNow(Result, FunctionName, [AnimSequence, ExportOption, &Binding]()
+	{
+		return Scripting::CheckAccess(AnimSequence, true, FunctionName, TEXT("The animation sequence is null"))
+			&& Scripting::CheckNotNull(ExportOption, FunctionName, TEXT("The export options are null"))
+			&& Scripting::CheckAccess(Binding.Sequence, false, FunctionName, TEXT("The binding has no sequence"));
+	}))
+	{
+		SequencerLibraryAsync::EditAfterWorldTick(Result, FunctionName, { AnimSequence, ExportOption, Binding.Sequence.Get() },
+			[AnimSequence, ExportOption, Binding, bCreateLink]()
+		{
+			return ExportAnimSequenceFromSequencer(AnimSequence, ExportOption, Binding, bCreateLink);
+		});
+	}
+	return Result;
+}
+
+UAsyncFunctionResultVoid* UControlRigSequencerEditorLibrary::ImportFBXToControlRigTrackAsync(UWorld* World, ULevelSequence* InSequence, UMovieSceneControlRigParameterTrack* InTrack,
+	UMovieSceneControlRigParameterSection* InSection, const TArray<FString>& SelectedControlRigNames,
+	UMovieSceneUserImportFBXControlRigSettings* ImportFBXControlRigSettings, const FString& ImportFilename)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("ImportFBXToControlRigTrackAsync");
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	if (SequencerLibraryAsync::ValidateNow(Result, FunctionName, [World, InSequence, InTrack, ImportFBXControlRigSettings]()
+	{
+		return Scripting::CheckNotNull(World, FunctionName, TEXT("The world is null"))
+			&& Scripting::CheckMovieScene(InSequence, true, FunctionName)
+			&& Scripting::CheckAccess(InTrack, true, FunctionName, TEXT("The track is null"))
+			&& Scripting::CheckNotNull(ImportFBXControlRigSettings, FunctionName, TEXT("The import settings are null"));
+	}))
+	{
+		SequencerLibraryAsync::EditAfterWorldTick(Result, FunctionName, { World, InSequence, InTrack, InSection, ImportFBXControlRigSettings },
+			[World, InSequence, InTrack, InSection, SelectedControlRigNames, ImportFBXControlRigSettings, ImportFilename]()
+		{
+			return ImportFBXToControlRigTrack(World, InSequence, InTrack, InSection, SelectedControlRigNames, ImportFBXControlRigSettings, ImportFilename);
+		});
+	}
+	return Result;
+}
+
+UAsyncFunctionResultVoid* UControlRigSequencerEditorLibrary::ExportFBXFromControlRigSectionAsync(ULevelSequence* Sequence, const UMovieSceneControlRigParameterSection* Section,
+	const UMovieSceneUserExportFBXControlRigSettings* ExportFBXControlRigSettings)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("ExportFBXFromControlRigSectionAsync");
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	if (SequencerLibraryAsync::ValidateNow(Result, FunctionName, [Sequence, Section, ExportFBXControlRigSettings]()
+	{
+		return Scripting::CheckMovieScene(Sequence, false, FunctionName)
+			&& Scripting::CheckAccess(Section, false, FunctionName, TEXT("The section is null"))
+			&& Scripting::CheckNotNull(ExportFBXControlRigSettings, FunctionName, TEXT("The export settings are null"));
+	}))
+	{
+		SequencerLibraryAsync::EditAfterWorldTick(Result, FunctionName, { Sequence, Section, ExportFBXControlRigSettings },
+			[Sequence, Section, ExportFBXControlRigSettings]()
+		{
+			return ExportFBXFromControlRigSection(Sequence, Section, ExportFBXControlRigSettings);
+		});
+	}
+	return Result;
+}
+
+UControlRigSequencerTransformsAsyncResult* UControlRigSequencerEditorLibrary::GetActorWorldTransformsAsync(ULevelSequence* LevelSequence, AActor* Actor, const TArray<FFrameNumber>& Frames,
+	EMovieSceneTimeUnit TimeUnit)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("GetActorWorldTransformsAsync");
+	UControlRigSequencerTransformsAsyncResult* Result = NewObject<UControlRigSequencerTransformsAsyncResult>();
+	if (SequencerLibraryAsync::ValidateNow(Result, FunctionName, [LevelSequence, Actor]()
+	{
+		return Scripting::CheckMovieScene(LevelSequence, false, FunctionName)
+			&& Scripting::CheckNotNull(Actor, FunctionName, TEXT("The actor is null"));
+	}))
+	{
+		SequencerLibraryAsync::ReadAfterWorldTick(Result, FunctionName, { LevelSequence, Actor }, [LevelSequence, Actor, Frames, TimeUnit]()
+		{
+			return GetActorWorldTransforms(LevelSequence, Actor, Frames, TimeUnit);
+		});
+	}
+	return Result;
+}
+
+UControlRigSequencerTransformsAsyncResult* UControlRigSequencerEditorLibrary::GetSkeletalMeshComponentWorldTransformsAsync(ULevelSequence* LevelSequence,
+	USkeletalMeshComponent* SkeletalMeshComponent, const TArray<FFrameNumber>& Frames, EMovieSceneTimeUnit TimeUnit, FName ReferenceName)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("GetSkeletalMeshComponentWorldTransformsAsync");
+	UControlRigSequencerTransformsAsyncResult* Result = NewObject<UControlRigSequencerTransformsAsyncResult>();
+	if (SequencerLibraryAsync::ValidateNow(Result, FunctionName, [LevelSequence, SkeletalMeshComponent]()
+	{
+		return Scripting::CheckMovieScene(LevelSequence, false, FunctionName)
+			&& Scripting::CheckNotNull(SkeletalMeshComponent, FunctionName, TEXT("The skeletal mesh component is null"));
+	}))
+	{
+		SequencerLibraryAsync::ReadAfterWorldTick(Result, FunctionName, { LevelSequence, SkeletalMeshComponent },
+			[LevelSequence, SkeletalMeshComponent, Frames, TimeUnit, ReferenceName]()
+		{
+			return GetSkeletalMeshComponentWorldTransforms(LevelSequence, SkeletalMeshComponent, Frames, TimeUnit, ReferenceName);
+		});
+	}
+	return Result;
+}
+
+UControlRigSequencerTransformsAsyncResult* UControlRigSequencerEditorLibrary::GetControlRigWorldTransformsAsync(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName,
+	const TArray<FFrameNumber>& Frames, EMovieSceneTimeUnit TimeUnit)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("GetControlRigWorldTransformsAsync");
+	UControlRigSequencerTransformsAsyncResult* Result = NewObject<UControlRigSequencerTransformsAsyncResult>();
+	if (SequencerLibraryAsync::ValidateNow(Result, FunctionName, [LevelSequence, ControlRig]()
+	{
+		return Scripting::CheckMovieScene(LevelSequence, false, FunctionName)
+			&& Scripting::CheckNotNull(ControlRig, FunctionName, TEXT("The Control Rig is null"));
+	}))
+	{
+		SequencerLibraryAsync::ReadAfterWorldTick(Result, FunctionName, { LevelSequence, ControlRig }, [LevelSequence, ControlRig, ControlName, Frames, TimeUnit]()
+		{
+			return GetControlRigWorldTransforms(LevelSequence, ControlRig, ControlName, Frames, TimeUnit);
+		});
+	}
+	return Result;
+}
+
+UControlRigSequencerControlValuesAsyncResult* UControlRigSequencerEditorLibrary::GetControlValuesAsync(ULevelSequence* LevelSequence, UControlRig* ControlRig,
+	const TArray<FName>& ControlNames, const TArray<FFrameNumber>& Frames, EMovieSceneTimeUnit TimeUnit)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("GetControlValuesAsync");
+	UControlRigSequencerControlValuesAsyncResult* Result = NewObject<UControlRigSequencerControlValuesAsyncResult>();
+	if (SequencerLibraryAsync::ValidateNow(Result, FunctionName, [LevelSequence, ControlRig]()
+	{
+		// A null LevelSequence falls back to the sequence open in Sequencer when the read runs.
+		return (!LevelSequence || Scripting::CheckMovieScene(LevelSequence, false, FunctionName))
+			&& Scripting::CheckNotNull(ControlRig, FunctionName, TEXT("The Control Rig is null"));
+	}))
+	{
+		SequencerLibraryAsync::ReadAfterWorldTick(Result, FunctionName, { LevelSequence, ControlRig }, [LevelSequence, ControlRig, ControlNames, Frames, TimeUnit]()
+		{
+			return GetControlValues(LevelSequence, ControlRig, ControlNames, Frames, TimeUnit);
+		});
+	}
+	return Result;
+}
+
+UControlRigSequencerControlTransformsAsyncResult* UControlRigSequencerEditorLibrary::BatchGetControlTransformsAsync(ULevelSequence* LevelSequence, UControlRig* ControlRig,
+	const TArray<FName>& ControlNames, const TArray<FFrameNumber>& Frames, EControlRigTransformSpace Space, EMovieSceneTimeUnit TimeUnit)
+{
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("BatchGetControlTransformsAsync");
+	UControlRigSequencerControlTransformsAsyncResult* Result = NewObject<UControlRigSequencerControlTransformsAsyncResult>();
+	if (SequencerLibraryAsync::ValidateNow(Result, FunctionName, [LevelSequence, ControlRig]()
+	{
+		// A null LevelSequence falls back to the sequence open in Sequencer when the read runs.
+		return (!LevelSequence || Scripting::CheckMovieScene(LevelSequence, false, FunctionName))
+			&& Scripting::CheckNotNull(ControlRig, FunctionName, TEXT("The Control Rig is null"));
+	}))
+	{
+		SequencerLibraryAsync::ReadAfterWorldTick(Result, FunctionName, { LevelSequence, ControlRig }, [LevelSequence, ControlRig, ControlNames, Frames, Space, TimeUnit]()
+		{
+			return BatchGetControlTransforms(LevelSequence, ControlRig, ControlNames, Frames, Space, TimeUnit);
+		});
+	}
+	return Result;
 }
 
 #undef LOCTEXT_NAMESPACE

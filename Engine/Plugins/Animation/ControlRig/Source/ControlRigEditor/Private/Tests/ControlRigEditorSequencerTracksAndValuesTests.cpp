@@ -4,6 +4,8 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Channels/MovieSceneChannelProxy.h"
+#include "Channels/MovieSceneFloatChannel.h"
 #include "Misc/AutomationTest.h"
 #include "Rigs/RigHierarchy.h"
 #include "Tests/ControlRigEditorSequencerTestUtilities.h"
@@ -92,9 +94,23 @@ bool FControlRigEditorSequencerValuesTest::RunTest(const FString& Parameters)
 	const FEulerTransform Expected(FVector(10.0, 20.0, 30.0), FRotator(0.0, 45.0, 0.0), FVector::OneVector);
 	TArray<FString> Errors = CaptureScriptErrors([this, &Fixture, Frame, &Expected]()
 	{
+		const auto CountFloatKeys = [&Fixture]()
+		{
+			int32 NumKeys = 0;
+			for (const FMovieSceneFloatChannel* Channel : Fixture.Section->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>())
+			{
+				NumKeys += Channel ? Channel->GetNumKeys() : 0;
+			}
+			return NumKeys;
+		};
+		const int32 KeysBefore = CountFloatKeys();
 		UControlRigSequencerEditorLibrary::SetLocalControlRigEulerTransform(Fixture.Sequence.Get(), Fixture.ControlRig, Fixture.ControlName, Frame, Expected);
 		const FEulerTransform Read = UControlRigSequencerEditorLibrary::GetLocalControlRigEulerTransform(Fixture.Sequence.Get(), Fixture.ControlRig, Fixture.ControlName, Frame);
-		TestTrue(TEXT("Keyed location round trips"), Read.GetLocation().Equals(Expected.GetLocation(), 0.01));
+		if (!TestTrue(TEXT("Keyed location round trips"), Read.GetLocation().Equals(Expected.GetLocation(), 0.01)))
+		{
+			AddInfo(FString::Printf(TEXT("Control '%s' read back location %s; section float keys before %d, after %d"),
+				*Fixture.ControlName.ToString(), *Read.GetLocation().ToString(), KeysBefore, CountFloatKeys()));
+		}
 
 		UControlRigSequencerEditorLibrary::KeyControlsAtFrames(Fixture.Section, { Fixture.ControlName }, { FFrameNumber(20) });
 	});

@@ -1937,6 +1937,8 @@ bool UMovieSceneControlRigParameterSection::CopyVectorParameterCurvesToTransform
 // only allow creation of space channels onto non-parented Controls
 bool UMovieSceneControlRigParameterSection::CanCreateSpaceChannel(FName InControlName) const
 {
+	// Builds ControlChannelMap if the channel proxy has not been cached yet.
+	GetChannelProxy();
 	if (const FChannelMapInfo* ChannelInfo = ControlChannelMap.Find(InControlName))
 	{
 		if (ChannelInfo->ParentControlIndex == INDEX_NONE)

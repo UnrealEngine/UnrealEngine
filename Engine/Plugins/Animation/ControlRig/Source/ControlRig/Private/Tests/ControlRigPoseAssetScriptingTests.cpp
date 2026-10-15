@@ -69,7 +69,11 @@ namespace UE::ControlRig::PoseAssetTests
 		FPoseAssetFixture()
 		{
 			ControlRig.Reset(NewObject<UControlRig>(GetTransientPackage(), NAME_None, RF_Transient));
-			ControlRig->PostInitInstanceIfRequired();
+			if (ControlRig->GetHierarchy() == nullptr)
+			{
+				// A standalone hierarchy rather than an instance copy of the class default hierarchy.
+				ControlRig->SetDynamicHierarchy(NewObject<URigHierarchy>(ControlRig.Get(), TEXT("DynamicHierarchy"), RF_Transient));
+			}
 			PoseAsset.Reset(NewObject<UControlRigPoseAsset>(GetTransientPackage(), NAME_None, RF_Transient));
 
 			URigHierarchy* Hierarchy = ControlRig->GetHierarchy();

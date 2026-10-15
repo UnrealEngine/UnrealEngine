@@ -2,6 +2,8 @@
 
 #include "Sequencer/Scripting/ControlRigScriptingAccess.h"
 
+#include "CoreGlobals.h"
+#include "Misc/AssertionMacros.h"
 #include "MovieScene.h"
 #include "MovieSceneSequence.h"
 #include "SequencerScriptingAccess.h"
@@ -9,17 +11,63 @@
 
 namespace UE::ControlRigEditor::Scripting
 {
+	static FScopedErrorCapture* ActiveErrorCapture = nullptr;
+
+	/** The active capture, unless a script frame has been pushed since it began (a nested script call raises to its own caller). */
+	static FScopedErrorCapture* GetCapturingScope()
+	{
+		if (ActiveErrorCapture && ActiveErrorCapture->IsAtScopeFrame())
+		{
+			return ActiveErrorCapture;
+		}
+		return nullptr;
+	}
+
+	FScopedErrorCapture::FScopedErrorCapture()
+		: Outer(ActiveErrorCapture)
+		, ScriptFrame(FFrame::GetThreadLocalTopStackFrame())
+	{
+		check(IsInGameThread());
+		ActiveErrorCapture = this;
+	}
+
+	FScopedErrorCapture::~FScopedErrorCapture()
+	{
+		check(ActiveErrorCapture == this);
+		ActiveErrorCapture = Outer;
+	}
+
+	FString FScopedErrorCapture::GetErrors() const
+	{
+		return FString::Join(Errors, TEXT("\n"));
+	}
+
+	bool FScopedErrorCapture::IsAtScopeFrame() const
+	{
+		return IsInGameThread() && ScriptFrame == FFrame::GetThreadLocalTopStackFrame();
+	}
+
 	void RaiseError(const FString& Message)
 	{
+		if (FScopedErrorCapture* Capture = GetCapturingScope())
+		{
+			Capture->Errors.Add(Message);
+			return;
+		}
 		UE::SequencerScripting::RaiseScriptingChannelError(Message);
 	}
 
 	void RaiseErrorIfScripted(const FString& Message)
 	{
-		if (FFrame::GetThreadLocalTopStackFrame())
+		if (IsScriptCall())
 		{
 			RaiseError(Message);
 		}
+	}
+
+	bool IsScriptCall()
+	{
+		return GetCapturingScope() != nullptr || FFrame::GetThreadLocalTopStackFrame() != nullptr;
 	}
 
 	bool CheckNotNull(const UObject* Object, const TCHAR* FunctionName, const TCHAR* Message)

@@ -15,7 +15,8 @@ namespace UnrealBuildTool.Rules
 					"CurveEditor",
                     "InteractiveToolsFramework",
                     "TweeningUtilsEditor",
-					"ToolsetCore"
+					"ToolsetCore",
+					"AsyncFunctionResult"
 				}
 			);
 
