@@ -61,20 +61,10 @@ namespace UE::PoseSearch
 
 } // namespace UE::PoseSearch
 
-FPoseSearchColumn::FPoseSearchColumn()
-{
-#if WITH_EDITOR
-	OnObjectPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FPoseSearchColumn::OnObjectPropertyChanged);
-#endif // WITH_EDITOR
-}
-
-FPoseSearchColumn::~FPoseSearchColumn()
-{
-#if WITH_EDITOR
-	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(OnObjectPropertyChangedHandle);
-	OnObjectPropertyChangedHandle.Reset();
-#endif // WITH_EDITOR
-}
+// constructors and destructor can run on loading worker threads (FInstancedStruct::Serialize during a parallel preload of a
+// UChooserTable), so they must not touch FCoreUObjectDelegates::OnObjectPropertyChanged, which is not thread safe: the mapping
+// refresh on chooser edits is handled by a single module level subscription in FPoseSearchModule
+FPoseSearchColumn::FPoseSearchColumn() = default;
 
 FPoseSearchColumn::FPoseSearchColumn(const FPoseSearchColumn& Other)
 	: FChooserColumnBase(Other)
@@ -100,10 +90,6 @@ FPoseSearchColumn::FPoseSearchColumn(const FPoseSearchColumn& Other)
 		RowValue.Database = nullptr;
 	}
 	FallbackValue.Database = nullptr;
-
-#if WITH_EDITOR
-	OnObjectPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FPoseSearchColumn::OnObjectPropertyChanged);
-#endif // WITH_EDITOR
 }
 
 FPoseSearchColumn& FPoseSearchColumn::operator=(const FPoseSearchColumn& Other)
@@ -1091,17 +1077,5 @@ FChooserParameterBase* FPoseSearchColumn::GetInputValue()
 {
 	return InputValue.GetMutablePtr<FChooserParameterBase>();
 }
-
-#if WITH_EDITOR
-void FPoseSearchColumn::OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent)
-{
-	using namespace UE::PoseSearch;
-	if (InObject && Chooser && (InObject == Chooser || InObject == Chooser->GetRootChooser()))
-	{
-		DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
-		FMapping::ApplyMappingToAllColumns(Chooser);
-	}
-}
-#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE
