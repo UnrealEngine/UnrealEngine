@@ -130,6 +130,9 @@ private:
 	CA::MetalDrawable* GetDrawableInternal(EMetalViewportAccessFlag Accessor, TOptional<int32> DrawLayerIndex,
 										   bool bLockAlreadyAquired);
 
+	/** Keeps the Metal 4 queue attached to Layer's residency set, which covers its drawables. Mutex must be held. */
+	void UpdateLayerResidencySet(int32 DrawLayerKey, CA::MetalLayer* Layer);
+
 private:
 #if WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT
 	struct DrawLayer
@@ -182,6 +185,9 @@ private:
 	FMetalDevice& Device;
 	mutable FCriticalSection Mutex;
 	
+	// CAMetalLayer residency sets attached to the Metal 4 queue, keyed by draw layer. Guarded by Mutex.
+	TMap<int32, MTLResidencySetPtr> LayerResidencySets;
+
 	uint32 DisplayID;
 	FMetalViewportPresentHandler Block;
 	volatile int32 FrameAvailable;

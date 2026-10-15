@@ -445,7 +445,11 @@ FMetal4CommandQueue::~FMetal4CommandQueue()
 	{
 		FScopeLock PendingLock(&ResidencyPendingLock);
 		PendingResidencyChanges.Reset();
+		PendingResidencySetChanges.Reset();
 	}
+
+	ExternalResidencySets.Reset();
+	NumAttachedExternalResidencySets = 0;
 
 	if (ResidencySet)
 	{
@@ -888,31 +892,106 @@ void FMetal4CommandQueue::RemoveResidencyDeferredImpl(MTL::Allocation* Resource)
 	PendingResidencyChanges.Add({ NS::RetainPtr(Resource), false });
 }
 
+void FMetal4CommandQueue::AddResidencySetDeferredImpl(MTL::ResidencySet* InResidencySet)
+{
+	FScopeLock PendingLock(&ResidencyPendingLock);
+	PendingResidencySetChanges.Add({ NS::RetainPtr(InResidencySet), true });
+}
+
+void FMetal4CommandQueue::RemoveResidencySetDeferredImpl(MTL::ResidencySet* InResidencySet)
+{
+	FScopeLock PendingLock(&ResidencyPendingLock);
+	PendingResidencySetChanges.Add({ NS::RetainPtr(InResidencySet), false });
+}
+
 void FMetal4CommandQueue::FlushResidencyChanges()
 {
 	TArray<FPendingResidencyChange> Changes;
+	TArray<FPendingResidencySetChange> SetChanges;
 	{
 		FScopeLock PendingLock(&ResidencyPendingLock);
-		if (PendingResidencyChanges.IsEmpty())
+		if (PendingResidencyChanges.IsEmpty() && PendingResidencySetChanges.IsEmpty())
 		{
 			return;
 		}
 		Changes = MoveTemp(PendingResidencyChanges);
+		SetChanges = MoveTemp(PendingResidencySetChanges);
 	}
 
-	FScopeLock Lock(&ResidencySetLock);
-	for (const FPendingResidencyChange& Change : Changes)
+	if (!Changes.IsEmpty())
 	{
+		FScopeLock Lock(&ResidencySetLock);
+		for (const FPendingResidencyChange& Change : Changes)
+		{
+			if (Change.bAdd)
+			{
+				ResidencySet->addAllocation(Change.Resource.get());
+			}
+			else
+			{
+				ResidencySet->removeAllocation(Change.Resource.get());
+			}
+		}
+		ResidencySet->commit();
+	}
+
+	if (SetChanges.IsEmpty())
+	{
+		return;
+	}
+
+	const int32 NumWaitingBefore = ExternalResidencySets.Num() - NumAttachedExternalResidencySets;
+
+	for (FPendingResidencySetChange& Change : SetChanges)
+	{
+		MTL::ResidencySet* ChangedSet = Change.ResidencySet.get();
+		const int32 Index = ExternalResidencySets.IndexOfByPredicate([ChangedSet](const FExternalResidencySet& External)
+		{
+			return External.ResidencySet.get() == ChangedSet;
+		});
+
 		if (Change.bAdd)
 		{
-			ResidencySet->addAllocation(Change.Resource.get());
+			if (Index != INDEX_NONE)
+			{
+				++ExternalResidencySets[Index].RefCount;
+			}
+			else
+			{
+				ExternalResidencySets.Add({ MoveTemp(Change.ResidencySet), 1 });
+			}
 		}
-		else
+		else if (ensureMsgf(Index != INDEX_NONE, TEXT("Residency set %p removed without a matching add"), ChangedSet)
+			&& --ExternalResidencySets[Index].RefCount == 0)
 		{
-			ResidencySet->removeAllocation(Change.Resource.get());
+			if (ExternalResidencySets[Index].bAttached)
+			{
+				CommandQueue->removeResidencySet(ChangedSet);
+				--NumAttachedExternalResidencySets;
+			}
+			// Keeps request order, so waiting sets are attached first come, first served.
+			ExternalResidencySets.RemoveAt(Index);
 		}
 	}
-	ResidencySet->commit();
+
+	// Metal limits a queue to 32 residency sets, one of which is the global ResidencySet.
+	constexpr int32 MaxExternalResidencySets = 31;
+	const int32 NumToAttach = FMath::Min(ExternalResidencySets.Num(), MaxExternalResidencySets);
+	for (int32 Index = 0; NumAttachedExternalResidencySets < NumToAttach; ++Index)
+	{
+		FExternalResidencySet& External = ExternalResidencySets[Index];
+		if (!External.bAttached)
+		{
+			CommandQueue->addResidencySet(External.ResidencySet.get());
+			External.bAttached = true;
+			++NumAttachedExternalResidencySets;
+		}
+	}
+
+	const int32 NumWaiting = ExternalResidencySets.Num() - NumAttachedExternalResidencySets;
+	UE_CLOGF(NumWaiting > NumWaitingBefore, LogMetal, Warning,
+		"Metal 4 queue residency set limit reached; %d sets (e.g. layer drawables) are not resident and will render incorrectly until a slot frees.",
+		NumWaiting);
 }
 
 void FMetalCommandQueueBase::AddResidencyDeferred(MTL::Allocation* Resource)
@@ -928,6 +1007,22 @@ void FMetalCommandQueueBase::RemoveResidencyDeferred(MTL::Allocation* Resource)
 	if (bIsMetal4)
 	{
 		static_cast<FMetal4CommandQueue*>(this)->RemoveResidencyDeferredImpl(Resource);
+	}
+}
+
+void FMetalCommandQueueBase::AddResidencySetDeferred(MTL::ResidencySet* InResidencySet)
+{
+	if (bIsMetal4)
+	{
+		static_cast<FMetal4CommandQueue*>(this)->AddResidencySetDeferredImpl(InResidencySet);
+	}
+}
+
+void FMetalCommandQueueBase::RemoveResidencySetDeferred(MTL::ResidencySet* InResidencySet)
+{
+	if (bIsMetal4)
+	{
+		static_cast<FMetal4CommandQueue*>(this)->RemoveResidencySetDeferredImpl(InResidencySet);
 	}
 }
 

@@ -173,6 +173,14 @@ public:
 	void RemoveResidencyDeferred(MTL::Allocation* Resource);
 
 	/*
+	 * Attaches/detaches a whole residency set to the Metal 4 queue (no-op on Metal 3), applied at the
+	 * next queue submit. Used for sets the RHI does not own, such as CAMetalLayer::residencySet().
+	 * Removal must only be requested once the GPU has finished with the set's resources.
+	 */
+	void AddResidencySetDeferred(MTL::ResidencySet* InResidencySet);
+	void RemoveResidencySetDeferred(MTL::ResidencySet* InResidencySet);
+
+	/*
 	 * Allocator-pool frame-signal bookkeeping and stats (no-op on Metal 3). Non-virtual: branch on
 	 * bIsMetal4, same pattern as AddResidencyDeferred. Retire must only be called once that frame's
 	 * GPU work is known done - see FMetalDynamicRHI::RHIEndFrame.
@@ -342,6 +350,8 @@ public:
 	 */
 	void AddResidencyDeferredImpl(MTL::Allocation* Resource);
 	void RemoveResidencyDeferredImpl(MTL::Allocation* Resource);
+	void AddResidencySetDeferredImpl(MTL::ResidencySet* InResidencySet);
+	void RemoveResidencySetDeferredImpl(MTL::ResidencySet* InResidencySet);
 
 	/** Submission thread only. Returns the commit's sequence number for its feedback handler. */
 	uint64 MarkCommitIssued() { return CommitsIssued.fetch_add(1, std::memory_order_relaxed); }
@@ -366,7 +376,8 @@ public:
 	void AccumulateAllocatorStatsImpl(FMetalCommandAllocatorStats& IOStats);
 
 	/*
-	 * Applies every queued change in order and issues one commit.
+	 * Applies every queued change in order and issues one commit, then attaches/detaches queued
+	 * residency sets.
 	 */
 	void FlushResidencyChanges();
 
@@ -382,6 +393,19 @@ private:
 	{
 		NS::SharedPtr<MTL::Allocation> Resource;
 		bool bAdd = false;
+	};
+
+	struct FPendingResidencySetChange
+	{
+		MTLResidencySetPtr ResidencySet;
+		bool bAdd = false;
+	};
+
+	struct FExternalResidencySet
+	{
+		MTLResidencySetPtr ResidencySet;
+		int32 RefCount = 0;
+		bool bAttached = false;
 	};
 
 	FMetalCommandAllocatorPool AllocatorPool;
@@ -435,6 +459,15 @@ private:
 	// Ordered, never split into add/remove sets: a freed heap's address can be reused by a later
 	// newHeap, so only strict program order reproduces the intended final state.
 	TArray<FPendingResidencyChange> PendingResidencyChanges;
+
+	// Guarded by ResidencyPendingLock, ordered for the same reason as PendingResidencyChanges.
+	TArray<FPendingResidencySetChange> PendingResidencySetChanges;
+
+	// Externally owned sets requested for CommandQueue, excluding ResidencySet, in request order. Refcounted because
+	// a deferred remove can land after the same set was re-added. Sets beyond the queue limit stay unattached until a
+	// slot frees. Submission thread only.
+	TArray<FExternalResidencySet> ExternalResidencySets;
+	int32 NumAttachedExternalResidencySets = 0;
 
 	// Currently a single global residency set
 	MTLResidencySetPtr ResidencySet;

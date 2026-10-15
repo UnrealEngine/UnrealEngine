@@ -149,6 +149,22 @@ static FAutoConsoleVariableRef CVarMetalNonBlockingPresent(
 FCriticalSection FMetalViewport::ViewportsMutex;
 TSet<FMetalViewport*> FMetalViewport::Viewports;
 
+// Detaching can evict the layer's drawables, so it must wait for any GPU work still using them.
+static void DetachLayerResidencySetDeferred(FMetalDevice& InDevice, MTLResidencySetPtr LayerResidencySet)
+{
+	// The deferred-delete queue is no longer drained during shutdown, and the GPU is already idle.
+	if (!GIsMetalInitialized)
+	{
+		InDevice.GetCommandQueue(EMetalQueueType::Direct).RemoveResidencySetDeferred(LayerResidencySet.get());
+		return;
+	}
+
+	FMetalDynamicRHI::Get().DeferredDelete([InDevicePtr = &InDevice, LayerResidencySet = MoveTemp(LayerResidencySet)]()
+	{
+		InDevicePtr->GetCommandQueue(EMetalQueueType::Direct).RemoveResidencySetDeferred(LayerResidencySet.get());
+	});
+}
+
 FMetalViewport::FMetalViewport(FMetalDevice& InDevice, void* WindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InFormat, bool bInIsHDR)
 	: Device(InDevice)
 	, Mutex{}
@@ -237,6 +253,12 @@ FMetalViewport::~FMetalViewport()
 	check(!IsValidRef(BackBuffer[0]));
 	check(!IsValidRef(BackBuffer[1]));
 #endif
+
+	for (TPair<int32, MTLResidencySetPtr>& LayerResidencySet : LayerResidencySets)
+	{
+		DetachLayerResidencySetDeferred(Device, MoveTemp(LayerResidencySet.Value));
+	}
+	LayerResidencySets.Empty();
 }
 
 #if PLATFORM_MAC
@@ -316,6 +338,13 @@ void FMetalViewport::DeleteNativeLayer(int32 OldNativeLayer)
 				Viewport->DrawLayers[OldNativeLayer].BackBuffer[1].SafeRelease();
 				
 				Viewport->DrawLayers.Remove(OldNativeLayer);
+
+				// The GPU is idle, so the layer's residency set can be detached without waiting.
+				MTLResidencySetPtr LayerResidencySet;
+				if (Viewport->LayerResidencySets.RemoveAndCopyValue(OldNativeLayer, LayerResidencySet))
+				{
+					Viewport->Device.GetCommandQueue(EMetalQueueType::Direct).RemoveResidencySetDeferred(LayerResidencySet.get());
+				}
 			});
 		});
 }
@@ -808,6 +837,8 @@ CA::MetalDrawable* FMetalViewport::GetDrawableInternal(EMetalViewportAccessFlag 
 
 			// MTL4 requires an explicit queue-level wait on the drawable before any command buffer writes to its texture
 			Device.GetCommandQueue(EMetalQueueType::Direct).WaitForDrawable(Drawable);
+
+			UpdateLayerResidencySet(DrawLayerIndexValue, Drawable->layer());
 		}
 	}
 	
@@ -816,6 +847,30 @@ CA::MetalDrawable* FMetalViewport::GetDrawableInternal(EMetalViewportAccessFlag 
 #endif
 	
 	return Drawable;
+}
+
+void FMetalViewport::UpdateLayerResidencySet(int32 DrawLayerKey, CA::MetalLayer* Layer)
+{
+	MTL::ResidencySet* LayerResidencySet = Device.IsMetal4Device() ? Layer->residencySet() : nullptr;
+	if (!LayerResidencySet)
+	{
+		return;
+	}
+
+	// The layer hands out a new set if its device changes, so compare instead of attaching once.
+	MTLResidencySetPtr& AttachedResidencySet = LayerResidencySets.FindOrAdd(DrawLayerKey);
+	if (AttachedResidencySet.get() == LayerResidencySet)
+	{
+		return;
+	}
+
+	if (AttachedResidencySet)
+	{
+		DetachLayerResidencySetDeferred(Device, MoveTemp(AttachedResidencySet));
+	}
+
+	Device.GetCommandQueue(EMetalQueueType::Direct).AddResidencySetDeferred(LayerResidencySet);
+	AttachedResidencySet = NS::RetainPtr(LayerResidencySet);
 }
 
 CA::MetalDrawable* FMetalViewport::GetDrawable(EMetalViewportAccessFlag Accessor,
