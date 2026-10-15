@@ -256,7 +256,7 @@ namespace UnrealBuildTool
 			else
 			{
 				// we have to create dummy files to prevent packaging errors
-				Out.WriteLine($"echo DummySyms>> \"{NormalizeFile(EncodedBinarySymbolsFile)}\"");
+				Out.WriteLine($"echo DummySyms> \"{NormalizeFile(EncodedBinarySymbolsFile)}\"");
 			}
 
 			action.ProducedItems.Add(EncodedBinarySymbolsFile);
@@ -287,7 +287,7 @@ namespace UnrealBuildTool
 					{
 						// If we have an override size, then we need to create a dummy file if that size is exceeded
 						Out.WriteLine(") ELSE (");
-						Out.WriteLine($"echo DummyDebug >> \"{NormalizeFile(DebugFile)}\"");
+						Out.WriteLine($"echo DummyDebug > \"{NormalizeFile(DebugFile)}\"");
 						Out.WriteLine(")");
 					}
 				}
@@ -300,7 +300,7 @@ namespace UnrealBuildTool
 			else
 			{
 				// If we have disabled objcopy then we need to create a dummy debug file
-				Out.WriteLine($"echo DummyDebug >> \"{NormalizeFile(DebugFile)}\"");
+				Out.WriteLine($"echo DummyDebug > \"{NormalizeFile(DebugFile)}\"");
 			}
 
 			action.ProducedItems.Add(DebugFile);
