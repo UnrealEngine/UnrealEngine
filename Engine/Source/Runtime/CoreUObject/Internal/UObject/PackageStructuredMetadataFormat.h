@@ -53,9 +53,13 @@ COREUOBJECT_API DECLARE_LOG_CATEGORY_EXTERN(LogPackageStructuredMetadata, Log, A
  * TSoftObjectPtr, TSoftClassPtr) and weak references (TWeakObjectPtr, stored as the object's path) are int32 indices into the
  * package's soft object path table, INDEX_NONE for null, so tools that patch the header (e.g. on relocation) also patch them. Lazy
  * references are their object GUID, as in exports. Names, including property tag names, are an int32 index into the package's name
- * map followed by an int32 instance number, as in exports, so header patching covers them too. Payloads carry no version data of their own: readers take the UE,
- * licensee and engine versions and the custom version container from the package summary. A payload may only use custom versions
- * the package's exports already use: SavePackage leaves out, with an ensure, a payload that needs any other.
+ * map followed by an int32 instance number, as in exports. As with export names, header patching does not know what a payload name
+ * means and only reaches it through the name map: a patch that renames a name map entry in place renames every name using it, and a
+ * patch that appends the new name instead (because the header still uses the old one) leaves payload names reading the old one.
+ * A payload must therefore hold anything a relocation can rename (object and package paths) as a hard or soft reference, not as a
+ * name. Payloads carry no version data of their own: readers take the UE, licensee and engine versions and the custom version
+ * container from the package summary. A payload may only use custom versions the package's exports already use: SavePackage leaves
+ * out, with an ensure, a payload that needs any other.
  */
 namespace UE::PackageStructuredMetadata
 {

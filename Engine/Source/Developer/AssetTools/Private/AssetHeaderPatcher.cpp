@@ -4217,14 +4217,18 @@ void FAssetHeaderPatcherInner::DumpState(FStringView OutputDirectory)
 
 #if WITH_TESTS
 
+#include "AssetRegistry/PackageReader.h"
+#include "AssetRegistry/PackageStructuredMetadataReader.h"
 #include "Curves/CurveFloat.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
+#include "Tests/AssetHeaderPatcherTestAsset.h"
 #include "Tests/TestHarnessAdapter.h"
 #include "UObject/Package.h"
 #include "UObject/PackageOffsetTableBuilder.h"
+#include "UObject/PackageStructuredMetadataFormat.h"
 #include "UObject/SavePackage.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -5699,7 +5703,8 @@ TEST_CASE_NAMED(FAssetHeaderPatcherVerseClassTests, "AssetTools.AssetHeaderPatch
 /**
  * Renaming a package saved with a package offset table must leave every row pointing at the section it describes: the table
  * itself moves when the summary changes size, and every later section moves by the deltas of the rewritten sections before it.
- * The table's FourCC names are private to SavePackage2.cpp, so they are spelled out here.
+ * The table's FourCC names are private to SavePackage2.cpp, so they are spelled out here, except the package structured metadata
+ * row. The patcher copies that section unchanged, so its payload references must follow through the tables they index.
  */
 TEST_CASE_NAMED(FAssetHeaderPatcherOffsetTableTests, "AssetTools.AssetHeaderPatcher.OffsetTableRelocation", "[AssetHeaderPatcher][EngineFilter]")
 {
@@ -5761,6 +5766,24 @@ TEST_CASE_NAMED(FAssetHeaderPatcherOffsetTableTests, "AssetTools.AssetHeaderPatc
 			}
 			return {};
 		}
+
+		// The bytes a span covers in a file; empty if the file cannot be read or the span runs past its end
+		static TArray64<uint8> ReadSpan(const FString& Filename, const FPackageOffsetTable::FSpan& Span)
+		{
+			TArray64<uint8> Bytes;
+			TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*Filename));
+			if (Reader && Span && Span.Offset + Span.Size <= Reader->TotalSize())
+			{
+				Bytes.SetNumUninitialized(Span.Size);
+				Reader->Seek(Span.Offset);
+				Reader->Serialize(Bytes.GetData(), Span.Size);
+				if (Reader->IsError())
+				{
+					Bytes.Reset();
+				}
+			}
+			return Bytes;
+		}
 	};
 
 	// Summary field each row must agree with after the patch
@@ -5818,8 +5841,14 @@ TEST_CASE_NAMED(FAssetHeaderPatcherOffsetTableTests, "AssetTools.AssetHeaderPatc
 	UCurveFloat* SrcCurve = NewObject<UCurveFloat>(SrcPackage, *FPackageName::GetShortName(SrcPackageName), RF_Public | RF_Standalone);
 	SrcCurve->FloatCurve.AddKey(0.0f, 1.0f);
 	SrcCurve->FloatCurve.AddKey(1.0f, 2.0f);
+	// A sub-object contributing package structured metadata, so the table has a row for that section too
+	UAssetHeaderPatcherStructuredMetadataTestObject* SrcMetadata = NewObject<UAssetHeaderPatcherStructuredMetadataTestObject>(SrcCurve, TEXT("Metadata"), RF_Public);
+	SrcMetadata->Payload.SoftPath = FSoftObjectPath(SrcCurve);
+	SrcMetadata->Payload.HardRefs = { SrcCurve, UCurveFloat::StaticClass() };
+	SrcMetadata->Payload.Name = FName(SrcPackageName);
 	SrcPackage->MarkAsFullyLoaded();
 	FilesToDelete.Add(SrcFilename);
+	ObjectsToRelease.Add(SrcMetadata);
 	ObjectsToRelease.Add(SrcCurve);
 	ObjectsToRelease.Add(SrcPackage);
 	REQUIRE(UPackage::SavePackage(SrcPackage, SrcCurve, *SrcFilename, SaveArgs));
@@ -5828,6 +5857,7 @@ TEST_CASE_NAMED(FAssetHeaderPatcherOffsetTableTests, "AssetTools.AssetHeaderPatc
 	REQUIRE(Src.Read(SrcFilename));
 	REQUIRE(Src.Table.Num() > 0);
 	REQUIRE(Src.Table.Find(NameMapFourCc).Size == Src.NameTableSize);
+	REQUIRE(bool(Src.Table.Find(UE::PackageStructuredMetadata::SpotName)));
 
 	// Destination names longer than the source by 1 to 4 characters: the package name is in the summary, so these cover every
 	// 4-byte padding case between the summary and the table
@@ -5882,6 +5912,16 @@ TEST_CASE_NAMED(FAssetHeaderPatcherOffsetTableTests, "AssetTools.AssetHeaderPatc
 				CHECK(DstSpan.Size == SrcSlot.Span.Size);
 			}
 
+			// No summary field locates the structured metadata section, but the patcher copies it byte for byte (its index offsets are
+			// relative and its references go through the tables), so its row must point at the source section's bytes
+			if (SameFourCc(FourCc, UE::PackageStructuredMetadata::SpotName))
+			{
+				REQUIRE(DstSpan.Size == SrcSlot.Span.Size);
+				const TArray64<uint8> SrcSection = FTableSnapshot::ReadSpan(SrcFilename, SrcSlot.Span);
+				REQUIRE(SrcSection.Num() == SrcSlot.Span.Size);
+				CHECK(FTableSnapshot::ReadSpan(DstFilename, DstSpan) == SrcSection);
+			}
+
 			// Spans that were back to back in the source still are, which holds a resized span's end to the next section
 			FPackageOffsetTable::FFourCc NextFourCc("????");
 			if (Src.FindSpanStartingAt(SrcSlot.Span.Offset + SrcSlot.Span.Size, NextFourCc))
@@ -5900,6 +5940,38 @@ TEST_CASE_NAMED(FAssetHeaderPatcherOffsetTableTests, "AssetTools.AssetHeaderPatc
 		REQUIRE(LoadedCurve != nullptr);
 		ObjectsToRelease.Add(LoadedCurve);
 		CHECK(LoadedCurve->FloatCurve.GetNumKeys() == 2);
+		UAssetHeaderPatcherStructuredMetadataTestObject* LoadedMetadata = FindObject<UAssetHeaderPatcherStructuredMetadataTestObject>(LoadedCurve, TEXT("Metadata"));
+		REQUIRE(LoadedMetadata != nullptr);
+		ObjectsToRelease.Add(LoadedMetadata);
+
+		// The patcher copies the structured metadata section unchanged; its payload references follow the patched tables. Read it after
+		// the load so the hard references resolve to the loaded objects.
+		FPackageReader PackageReader;
+		REQUIRE(PackageReader.OpenPackageFile(DstFilename));
+		UE::PackageStructuredMetadata::FReader Section;
+		REQUIRE(UE::PackageStructuredMetadata::OpenReader(PackageReader, Section));
+		REQUIRE(Section.GetEntries().Num() == 1);
+		FAssetHeaderPatcherStructuredMetadataTestPayload Payload;
+		REQUIRE(Section.Read(LoadedMetadata->GetPathName(Loaded), Payload));
+		CHECK(Payload.SoftPath == FSoftObjectPath(LoadedCurve));
+		REQUIRE(Payload.HardRefs.Num() == 2);
+		CHECK(Payload.HardRefs[0] == LoadedCurve);
+		CHECK(Payload.HardRefs[1] == UCurveFloat::StaticClass());
+		// The name follows only because the patcher renames the name map entry in place, as nothing in the header keeps the old
+		// package name; AssetTools.AssetHeaderPatcher.StructuredMetadataNames covers the case where it appends the new name instead
+		TConstArrayView<FName> Names;
+		REQUIRE(PackageReader.GetNamesView(Names));
+		REQUIRE(!Names.Contains(FName(SrcPackageName)));
+		REQUIRE(Names.Contains(FName(DstPackageName)));
+		CHECK(Payload.Name == FName(DstPackageName));
+
+		// The export serializes the same struct as a property and reads the same values
+		const FAssetHeaderPatcherStructuredMetadataTestPayload& ExportPayload = LoadedMetadata->Payload;
+		CHECK(ExportPayload.SoftPath == FSoftObjectPath(LoadedCurve));
+		REQUIRE(ExportPayload.HardRefs.Num() == 2);
+		CHECK(ExportPayload.HardRefs[0] == LoadedCurve);
+		CHECK(ExportPayload.HardRefs[1] == UCurveFloat::StaticClass());
+		CHECK(ExportPayload.Name == FName(DstPackageName));
 	}
 
 	// Control: without the table the patcher's table handling is a no-op and the result has none either
@@ -5931,6 +6003,142 @@ TEST_CASE_NAMED(FAssetHeaderPatcherOffsetTableTests, "AssetTools.AssetHeaderPatc
 		*Reader << Summary;
 		CHECK(!Summary.HasOffsetTable());
 	}
+}
+
+/**
+ * The header patcher renames a name map entry in place only when every header user of the name changes. A referencer importing
+ * /A/Rock.Rock and /B/Rock.Rock shares one "Rock" entry between both imports, so renaming only /A/Rock to /A/Boulder appends
+ * "Boulder" for the A import and leaves the entry alone. The patcher copies the package structured metadata section unchanged:
+ * payload references follow the patched tables, but a payload name indexing "Rock" keeps reading "Rock".
+ */
+TEST_CASE_NAMED(FAssetHeaderPatcherStructuredMetadataNamesTests, "AssetTools.AssetHeaderPatcher.StructuredMetadataNames", "[AssetHeaderPatcher][EngineFilter]")
+{
+	// The section is only written with the package offset table, which is only written when its CVar is on
+	IConsoleVariable* TableCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("save.PackageOffsetTableEnabled"));
+	REQUIRE(TableCVar != nullptr);
+	const bool bTableWasEnabled = TableCVar->GetBool();
+	TableCVar->Set(true, ECVF_SetByCode);
+	ON_SCOPE_EXIT { TableCVar->Set(bTableWasEnabled, ECVF_SetByCode); };
+
+	const FString Root = FString::Printf(TEXT("/Temp/Tests/AssetHeaderPatcher/StructuredMetadataNames/%s"),
+		*FGuid::NewGuid().ToString(EGuidFormats::Digits).Left(8));
+	const FString SrcRockPackageName = Root / TEXT("A/Rock");
+	const FString DstRockPackageName = Root / TEXT("A/Boulder");
+	const FString OtherRockPackageName = Root / TEXT("B/Rock");
+	const FString SrcReferencerPackageName = Root / TEXT("Referencer");
+	const FString DstReferencerPackageName = Root / TEXT("PatchedReferencer");
+	auto ToFilename = [](const FString& PackageName)
+	{
+		return FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension());
+	};
+
+	TArray<FString> FilesToDelete;
+	TArray<UObject*> ObjectsToRelease;
+	ON_SCOPE_EXIT
+	{
+		for (UObject* Object : ObjectsToRelease)
+		{
+			if (UPackage* Package = Cast<UPackage>(Object))
+			{
+				ResetLoaders(Package);
+			}
+			Object->ClearFlags(RF_Public | RF_Standalone);
+			Object->MarkAsGarbage();
+		}
+		for (const FString& File : FilesToDelete)
+		{
+			IFileManager::Get().Delete(*File, /*RequireExists*/ false, /*EvenReadOnly*/ true, /*Quiet*/ true);
+		}
+	};
+
+	FSavePackageArgs SaveArgs;
+	SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
+	auto CreateAsset = [&](const FString& PackageName, UClass* Class) -> UObject*
+	{
+		UPackage* Package = CreatePackage(*PackageName);
+		UObject* Asset = NewObject<UObject>(Package, Class, *FPackageName::GetShortName(PackageName), RF_Public | RF_Standalone);
+		Package->MarkAsFullyLoaded();
+		FilesToDelete.Add(ToFilename(PackageName));
+		ObjectsToRelease.Add(Asset);
+		ObjectsToRelease.Add(Package);
+		return Asset;
+	};
+
+	UObject* SrcRock = CreateAsset(SrcRockPackageName, UCurveFloat::StaticClass());
+	REQUIRE(UPackage::SavePackage(SrcRock->GetPackage(), SrcRock, *ToFilename(SrcRockPackageName), SaveArgs));
+	UObject* OtherRock = CreateAsset(OtherRockPackageName, UCurveFloat::StaticClass());
+	REQUIRE(UPackage::SavePackage(OtherRock->GetPackage(), OtherRock, *ToFilename(OtherRockPackageName), SaveArgs));
+
+	UAssetHeaderPatcherStructuredMetadataTestObject* Referencer = CastChecked<UAssetHeaderPatcherStructuredMetadataTestObject>(
+		CreateAsset(SrcReferencerPackageName, UAssetHeaderPatcherStructuredMetadataTestObject::StaticClass()));
+	Referencer->Payload.SoftPath = FSoftObjectPath(SrcRock);
+	Referencer->Payload.HardRefs = { SrcRock, OtherRock };
+	Referencer->Payload.Name = SrcRock->GetFName();
+	REQUIRE(UPackage::SavePackage(Referencer->GetPackage(), Referencer, *ToFilename(SrcReferencerPackageName), SaveArgs));
+
+	// Rename /A/Rock and patch the referencer along with it; /B/Rock stays
+	FilesToDelete.Add(ToFilename(DstRockPackageName));
+	FilesToDelete.Add(ToFilename(DstReferencerPackageName));
+	TMap<FString, FString> RenameMap;
+	RenameMap.Add(SrcRockPackageName, DstRockPackageName);
+	RenameMap.Add(SrcReferencerPackageName, DstReferencerPackageName);
+	FAssetHeaderPatcher Patcher;
+	Patcher.SetContext(FAssetHeaderPatcher::FContext(RenameMap, /*bGatherDependentPackages*/ false));
+	Patcher.PatchAsync().Wait();
+	REQUIRE(Patcher.GetPatchResult() == FAssetHeaderPatcher::EResult::Success);
+	REQUIRE(!Patcher.HasErrors());
+
+	FPackageReader PackageReader;
+	REQUIRE(PackageReader.OpenPackageFile(ToFilename(DstReferencerPackageName)));
+
+	// The patcher appended the new name: the import of /B/Rock still uses the old one
+	TConstArrayView<FName> Names;
+	REQUIRE(PackageReader.GetNamesView(Names));
+	CHECK(Names.Contains(FName(TEXT("Rock"))));
+	CHECK(Names.Contains(FName(TEXT("Boulder"))));
+
+	// Nothing is loaded: /B/Rock resolves to the object in memory, /A/Boulder is reported by path. The referencer is loaded below,
+	// after this read, as loading it would load /A/Boulder too.
+	REQUIRE(FindPackage(nullptr, *DstRockPackageName) == nullptr);
+	TArray<FString> UnresolvedPaths;
+	UE::PackageStructuredMetadata::FReadPayloadOptions ReadOptions;
+	ReadOptions.OutUnresolvedObjectPaths = &UnresolvedPaths;
+	UE::PackageStructuredMetadata::FReader Section(ReadOptions);
+	REQUIRE(UE::PackageStructuredMetadata::OpenReader(PackageReader, Section));
+	FAssetHeaderPatcherStructuredMetadataTestPayload Payload;
+	REQUIRE(Section.Read(FPackageName::GetShortName(DstReferencerPackageName), Payload));
+
+	// References follow the patched tables
+	const FString DstRockPath = DstRockPackageName + TEXT(".Boulder");
+	CHECK(Payload.SoftPath == FSoftObjectPath(DstRockPath));
+	REQUIRE(Payload.HardRefs.Num() == 2);
+	CHECK(Payload.HardRefs[0] == nullptr);
+	CHECK(UnresolvedPaths == TArray<FString>{ DstRockPath });
+	CHECK(Payload.HardRefs[1] == OtherRock);
+
+	// The name does not: it indexes the entry the patcher left alone. This pins the limitation documented in
+	// PackageStructuredMetadataFormat.h; if payload names ever follow renames, update that comment and these checks together.
+	CHECK(Payload.Name == FName(TEXT("Rock")));
+
+	// Exports follow the same rule: the referencer's export serializes the same struct as a property
+	UPackage* Loaded = LoadPackage(nullptr, *ToFilename(DstReferencerPackageName), LOAD_None);
+	REQUIRE(Loaded != nullptr);
+	ObjectsToRelease.Add(Loaded);
+	UAssetHeaderPatcherStructuredMetadataTestObject* LoadedReferencer =
+		FindObject<UAssetHeaderPatcherStructuredMetadataTestObject>(Loaded, *FPackageName::GetShortName(DstReferencerPackageName));
+	REQUIRE(LoadedReferencer != nullptr);
+	// Read from the patched file: a package created in memory has no loaded path
+	REQUIRE(Loaded->GetLoadedPath().GetPackageName() == DstReferencerPackageName);
+	ObjectsToRelease.Add(LoadedReferencer);
+	const FAssetHeaderPatcherStructuredMetadataTestPayload& ExportPayload = LoadedReferencer->Payload;
+	REQUIRE(ExportPayload.HardRefs.Num() == 2);
+	REQUIRE(ExportPayload.HardRefs[0] != nullptr);
+	ObjectsToRelease.Add(ExportPayload.HardRefs[0]);
+	ObjectsToRelease.Add(ExportPayload.HardRefs[0]->GetPackage());
+	CHECK(ExportPayload.HardRefs[0]->GetPathName() == DstRockPath);
+	CHECK(ExportPayload.HardRefs[1] == OtherRock);
+	CHECK(ExportPayload.SoftPath == FSoftObjectPath(DstRockPath));
+	CHECK(ExportPayload.Name == FName(TEXT("Rock")));
 }
 #endif // WITH_OFFSET_TABLE
 

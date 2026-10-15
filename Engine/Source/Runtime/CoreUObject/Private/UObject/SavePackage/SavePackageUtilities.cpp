@@ -1809,7 +1809,8 @@ void HarvestPackageStructuredMetadata(FSaveContext& SaveContext, FPackageHarvest
 	// ensure and a warning, before anything of it is harvested; the save goes on. A payload may only use custom versions the exports
 	// already use, and may only hard-reference objects that are already imports or exports because some export references them
 	// (not the package itself, which is neither). Only its struct type is harvested, as an import. Soft and weak references are added
-	// to the soft object path table and names to the name map, so header patching covers them. All of it is editor-only.
+	// to the soft object path table and names to the name map, as header names. Header patching reaches payload names only through the
+	// name map, as it does export names (see PackageStructuredMetadataFormat.h). All of it is editor-only.
 	const FCustomVersionContainer& PackageCustomVersions = Harvester.GetCustomVersions();
 	for (int32 PendingIndex = Builder->Num() - 1; PendingIndex >= 0; --PendingIndex)
 	{
