@@ -3,6 +3,7 @@
 #include "NiagaraDataChannelManager.h"
 
 #include "NiagaraModule.h"
+#include "NiagaraComponent.h"
 #include "NiagaraWorldManager.h"
 #include "NiagaraDataChannel.h"
 #include "NiagaraDataChannelHandler.h"
@@ -29,6 +30,11 @@ FNiagaraDataChannelManager::FNiagaraDataChannelManager(FNiagaraWorldManager* InW
 void FNiagaraDataChannelManager::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObjects(Channels);
+}
+
+void FNiagaraDataChannelManager::QueueReceiverRestart(UNiagaraComponent* Component)
+{
+	PendingReceiverRestarts.AddUnique(Component);
 }
 
 void FNiagaraDataChannelManager::RefreshDataChannels()
@@ -72,6 +78,7 @@ void FNiagaraDataChannelManager::Cleanup()
 		}
 	}
 	Channels.Empty();
+	PendingReceiverRestarts.Reset();
 	bIsCleanedUp = true;
 	bIsInitialized = false;
 }
@@ -142,6 +149,19 @@ void FNiagaraDataChannelManager::Tick(float DeltaSeconds, ETickingGroup TickGrou
 		{
 			ChannelPair.Value->Tick(DeltaSeconds, TickGroup);
 		}
+
+		// Activation can create entries and channel handlers, so finish both iterations first.
+		TArray<TWeakObjectPtr<UNiagaraComponent>> ReceiversToRestart = MoveTemp(PendingReceiverRestarts);
+		for (const TWeakObjectPtr<UNiagaraComponent>& WeakComponent : ReceiversToRestart)
+		{
+			if (UNiagaraComponent* Component = WeakComponent.Get())
+			{
+				if (Component->IsComplete())
+				{
+					Component->Activate(false);
+				}
+			}
+		}
 	}
 	else
 	{
@@ -150,6 +170,7 @@ void FNiagaraDataChannelManager::Tick(float DeltaSeconds, ETickingGroup TickGrou
 			ChannelPair.Value->Cleanup();
 		}
 		Channels.Empty();
+		PendingReceiverRestarts.Reset();
 	}
 }
 

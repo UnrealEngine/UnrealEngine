@@ -7,6 +7,7 @@
 #include "NiagaraWorldManager.h"
 #include "NiagaraComponent.h"
 #include "NiagaraDataChannelData.h"
+#include "NiagaraDataChannelManager.h"
 #include "NiagaraFunctionLibrary.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataChannel_Map)
@@ -18,6 +19,9 @@ namespace NDCMapLocal
 
 	float EntryPoolUnusedCleanTime = 60.0f;
 	static FAutoConsoleVariableRef CVarEntryPoolUnusedCleanTime(TEXT("fx.Niagara.DataChannels.NDCMapBase.FreeUnusedTime"), EntryPoolUnusedCleanTime, TEXT("Time in seconds we keep unused entries in the pool."), ECVF_Default);
+	bool bRestartCompletedReceivers = true;
+	static FAutoConsoleVariableRef CVarRestartCompletedReceivers(TEXT("fx.Niagara.DataChannels.NDCMapBase.RestartCompletedReceivers"), bRestartCompletedReceivers, TEXT("Restart completed map-based NDC receivers when new simulation data arrives. Set to 0 to restore the previous behavior."), ECVF_Default);
+
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -355,7 +359,18 @@ void FNDCMapEntryBase::Tick(float DeltaTime, ETickingGroup TickGroup, FNiagaraWo
 {
 	if (Data)
 	{
-		Data->ConsumePublishRequests(Owner, TickGroup);
+		bool bHasNewData = false;
+		Data->ConsumePublishRequests(Owner, TickGroup, bHasNewData);
+		if (NDCMapLocal::bRestartCompletedReceivers && bHasNewData)
+		{
+			for (UNiagaraComponent* Component : SpawnedComponents)
+			{
+				if (IsValid(Component) && Component->IsComplete())
+				{
+					OwningWorld->GetDataChannelManager().QueueReceiverRestart(Component);
+				}
+			}
+		}
 	}
 }
 
@@ -388,6 +403,11 @@ UNiagaraComponent* FNDCMapEntryBase::SpawnSystem(FNDCAccessContext_MapBase& Acce
 
 			if (NewComp)
 			{
+				// The pool fallback forces auto-destroy; keep owned receivers available for restart.
+				if (NDCMapLocal::bRestartCompletedReceivers)
+				{
+					NewComp->SetAutoDestroy(false);
+				}
 				//Track our spawned Systems. This MUST be done before we activate the system to enable auto linking for NDC DIs inside the spawned system.
 				SpawnedComponents.Add(NewComp);
 				//Also pass the newly spawned component to the access context so the caller can set parameters etc on the spawned system.

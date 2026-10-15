@@ -109,6 +109,8 @@ struct FNiagaraDataChannelData final : public TSharedFromThis<FNiagaraDataChanne
 	NIAGARA_API void BeginFrame(UNiagaraDataChannelHandler* Owner);
 	NIAGARA_API void EndFrame(UNiagaraDataChannelHandler* Owner);
 	NIAGARA_API int32 ConsumePublishRequests(UNiagaraDataChannelHandler* Owner, const ETickingGroup& TickGroup);
+	/** Also reports whether this consume added nonempty data visible to CPU or GPU simulations. */
+	NIAGARA_API int32 ConsumePublishRequests(UNiagaraDataChannelHandler* Owner, const ETickingGroup& TickGroup, bool& bHasNewData);
 
 	NIAGARA_API FNiagaraDataChannelGameData* GetGameData();
 	NIAGARA_API FNiagaraDataBufferRef GetCPUData(bool bPreviousFrame);

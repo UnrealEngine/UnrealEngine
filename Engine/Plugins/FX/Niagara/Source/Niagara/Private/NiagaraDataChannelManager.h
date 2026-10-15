@@ -3,9 +3,11 @@
 #pragma once
 
 #include "UObject/ObjectPtr.h"
+#include "UObject/WeakObjectPtr.h"
 #include "NiagaraDataChannelAsset.h"
 
 class FNiagaraWorldManager;
+class UNiagaraComponent;
 class UNiagaraDataChannel;
 class UNiagaraDataChannelHandler;
 class FNiagaraGpuComputeDispatchInterface;
@@ -33,6 +35,9 @@ public:
 
 	void Tick(float DeltaSeconds, ETickingGroup TickGroup);
 
+	/** Defer receiver activation until all channel handlers have finished ticking. */
+	void QueueReceiverRestart(UNiagaraComponent* Component);
+
 	void RefreshDataChannels();
 	
 	/**
@@ -53,6 +58,7 @@ private:
 
 	/** Runtime handlers for each DataChannel channel. */
 	TMap<TWeakObjectPtr<const UNiagaraDataChannel>, TObjectPtr<UNiagaraDataChannelHandler>> Channels;
+	TArray<TWeakObjectPtr<UNiagaraComponent>> PendingReceiverRestarts;
 	bool bIsCleanedUp = false;
 	bool bIsInitialized = false;
 };

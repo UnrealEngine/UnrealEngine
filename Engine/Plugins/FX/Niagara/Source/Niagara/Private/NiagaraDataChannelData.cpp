@@ -208,6 +208,13 @@ void FNiagaraDataChannelData::EndFrame(UNiagaraDataChannelHandler* Owner)
 
 int32 FNiagaraDataChannelData::ConsumePublishRequests(UNiagaraDataChannelHandler* Owner, const ETickingGroup& TickGroup)
 {
+	bool bHasNewData = false;
+	return ConsumePublishRequests(Owner, TickGroup, bHasNewData);
+}
+
+int32 FNiagaraDataChannelData::ConsumePublishRequests(UNiagaraDataChannelHandler* Owner, const ETickingGroup& TickGroup, bool& bHasNewData)
+{
+	bHasNewData = false;
 	check(IsValid(Owner));
 
 	FlushAllPendingGameData();
@@ -244,6 +251,7 @@ int32 FNiagaraDataChannelData::ConsumePublishRequests(UNiagaraDataChannelHandler
 	int32 CPUDataOrigSize = CPUSimData->GetCurrentData()->GetNumInstances();
 	int32 NewGameDataChannel = GameDataOrigSize;
 	int32 NewCPUDataChannel = CPUDataOrigSize;
+	const int32 GPURequestsOrigSize = PublishRequestsForGPU.Num();
 
 	//Do a pass to gather the new total size for our DataChannel data.
 
@@ -359,6 +367,7 @@ int32 FNiagaraDataChannelData::ConsumePublishRequests(UNiagaraDataChannelHandler
 	}
 #endif
 
+	bHasNewData = NewCPUDataChannel > CPUDataOrigSize || PublishRequestsForGPU.Num() > GPURequestsOrigSize;
 	Owner->NotifySubscribers(this, GameDataOrigSize, NewGameDataChannel - GameDataOrigSize);
 	return RequestCount;
 }
