@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Editor/EditorEngine.h"
+#include "ActorDeferredScriptManager.h"
+#include "StaticMeshCompiler.h"
+#include "ProfilingDebugging/CookStats.h"
+#include "ProfilingDebugging/ScopedTimers.h"
 
 #include "Tasks/TickingPipe.h"
 #include "Misc/MessageDialog.h"
@@ -4981,6 +4985,24 @@ bool UEditorEngine::SavePackage(UPackage* InOuter, UObject* InAsset, const TCHAR
 	return Result == ESavePackageResult::Success;
 }
 
+#if ENABLE_COOK_STATS
+namespace PreSaveWorldCookStats
+{
+	static double FinishStaticMeshCompilationTimeSec = 0.0;
+	static int32 FinishStaticMeshCompilationCalls = 0;
+	static double FinishDeferredConstructionScriptsTimeSec = 0.0;
+	static int32 FinishDeferredConstructionScriptsCalls = 0;
+	static FCookStatsManager::FAutoRegisterCallback RegisterCookStats([](FCookStatsManager::AddStatFuncRef AddStat)
+	{
+		AddStat(TEXT("Editor.PreSaveWorld"), FCookStatsManager::CreateKeyValueArray(
+			TEXT("FinishStaticMeshCompilationTimeSec"), FinishStaticMeshCompilationTimeSec,
+			TEXT("FinishStaticMeshCompilationCalls"), FinishStaticMeshCompilationCalls,
+			TEXT("FinishDeferredConstructionScriptsTimeSec"), FinishDeferredConstructionScriptsTimeSec,
+			TEXT("FinishDeferredConstructionScriptsCalls"), FinishDeferredConstructionScriptsCalls));
+	});
+}
+#endif
+
 void UEditorEngine::OnPreSaveWorld(UWorld* World, FObjectPreSaveContext ObjectSaveContext)
 {
 	if (!ObjectSaveContext.IsFirstConcurrentSave())
@@ -4995,6 +5017,25 @@ void UEditorEngine::OnPreSaveWorld(UWorld* World, FObjectPreSaveContext ObjectSa
 	TRACE_CPUPROFILER_EVENT_SCOPE(UEditorEngine_OnPreSaveWorld);
 
 	check(World->PersistentLevel);
+
+	// UWorld::PreSaveRoot runs the construction scripts that were deferred from load until their static meshes compiled,
+	// which destroys and respawns the actors those scripts create. The listeners below would otherwise act on actors the
+	// same save then replaces, and the first save of a world with a deferred script still pending would write bytes the
+	// next save does not.
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UEditorEngine_OnPreSaveWorld_FinishDeferredConstructionScripts);
+		if (FStaticMeshCompilingManager::Get().GetNumRemainingMeshes() != 0)
+		{
+			COOK_STAT(FScopedDurationTimer Timer(PreSaveWorldCookStats::FinishStaticMeshCompilationTimeSec));
+			COOK_STAT(++PreSaveWorldCookStats::FinishStaticMeshCompilationCalls);
+			FStaticMeshCompilingManager::Get().FinishAllCompilation();
+		}
+		{
+			COOK_STAT(FScopedDurationTimer Timer(PreSaveWorldCookStats::FinishDeferredConstructionScriptsTimeSec));
+			COOK_STAT(++PreSaveWorldCookStats::FinishDeferredConstructionScriptsCalls);
+			FActorDeferredScriptManager::Get().FinishAllCompilation();
+		}
+	}
 
 	// Pre save world event
 	UE::Editor::World::OnPreSave.Broadcast(World, ObjectSaveContext);
