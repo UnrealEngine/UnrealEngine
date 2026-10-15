@@ -16,10 +16,12 @@
 #include "GlobalNamingTokens.h"
 #include "HAL/FileManager.h"
 #include "Internationalization/Regex.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/Paths.h"
 #include "MovieScene.h"
 #include "MovieSceneSequence.h"
 #include "NamingTokensEngineSubsystem.h"
+#include "UObject/Stack.h"
 #include "Utils/NamingTokenUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphBlueprintLibrary)
@@ -209,7 +211,48 @@ namespace
 		}
 	}
 
-	FString ResolveFormatArgumentsHelper(const FString& InFormatString, const FMovieGraphFilenameResolveParams& InParams, const bool bResolveToPath, FMovieGraphResolveArgs& OutMergedFormatArgs)
+	void ReportResolveError(const FString& ErrorMessage)
+	{
+#if WITH_EDITOR
+		if (FFrame::GetThreadLocalTopStackFrame())
+		{
+			UKismetSystemLibrary::RaiseScriptError(ErrorMessage);
+			return;
+		}
+#endif
+		// RaiseScriptError cannot report native failures or non-editor Test/Shipping errors.
+		UE_LOGF(LogMovieRenderPipeline, Error, "%ls", *ErrorMessage);
+	}
+
+	/**
+	 * Gets the branch of InParams.EvaluatedConfig that settings should be pulled from when resolving. Uses the Globals branch if the render data
+	 * identifier doesn't specify a branch. Returns false (after reporting an error) if the specified branch does not exist in the evaluated config.
+	 */
+	bool TryGetResolveBranchName(const FMovieGraphFilenameResolveParams& InParams, const ANSICHAR* InFunctionName, FName& OutBranchName)
+	{
+		OutBranchName = InParams.RenderDataIdentifier.RootBranchName.IsNone()
+			? UMovieGraphNode::GlobalsPinName
+			: InParams.RenderDataIdentifier.RootBranchName;
+
+		if (!InParams.EvaluatedConfig)
+		{
+			return true;
+		}
+
+		const TArray<FName> BranchNames = InParams.EvaluatedConfig->GetBranchNames();
+		if (!BranchNames.Contains(OutBranchName))
+		{
+			const FString BranchNamesString = FString::JoinBy(BranchNames, TEXT(", "), [](const FName& InBranchName) { return InBranchName.ToString(); });
+			ReportResolveError(FString::Printf(
+				TEXT("%hs: Branch '%s' does not exist in the evaluated graph. Set the render data identifier's root branch name to one of: %s."),
+				InFunctionName, *OutBranchName.ToString(), *BranchNamesString));
+			return false;
+		}
+
+		return true;
+	}
+
+	FString ResolveFormatArgumentsHelper(const FString& InFormatString, const FMovieGraphFilenameResolveParams& InParams, const FName InBranchName, const bool bResolveToPath, FMovieGraphResolveArgs& OutMergedFormatArgs)
 	{
 		// There are a number of different sources for file/metadata KVPs. 
 		// UMovieGraphPipeline - these are handled as resolve params to allow resolving during edit time
@@ -324,7 +367,7 @@ namespace
 			{
 				const bool bIncludeCDOs = true;
 				const bool bExactMatch = true;
-				SettingInstances = InParams.EvaluatedConfig->GetSettingsForBranch(InClass, InParams.RenderDataIdentifier.RootBranchName, bIncludeCDOs, bExactMatch);
+				SettingInstances = InParams.EvaluatedConfig->GetSettingsForBranch(InClass, InBranchName, bIncludeCDOs, bExactMatch);
 			}
 			else
 			{
@@ -465,14 +508,26 @@ namespace
 
 FString UMovieGraphBlueprintLibrary::ResolveFilenameFormatArguments(const FString& InFormatString, const FMovieGraphFilenameResolveParams& InParams, FMovieGraphResolveArgs& OutMergedFormatArgs)
 {
+	FName BranchName;
+	if (!TryGetResolveBranchName(InParams, __FUNCTION__, BranchName))
+	{
+		return FString();
+	}
+
 	constexpr bool bResolveToPath = true;
-	return ResolveFormatArgumentsHelper(InFormatString, InParams, bResolveToPath, OutMergedFormatArgs);
+	return ResolveFormatArgumentsHelper(InFormatString, InParams, BranchName, bResolveToPath, OutMergedFormatArgs);
 }
 
 FString UMovieGraphBlueprintLibrary::ResolveFormatArguments(const FString& InFormatString, const FMovieGraphFilenameResolveParams& InParams, FMovieGraphResolveArgs& OutMergedFormatArgs)
 {
+	FName BranchName;
+	if (!TryGetResolveBranchName(InParams, __FUNCTION__, BranchName))
+	{
+		return FString();
+	}
+
 	constexpr bool bResolveToPath = false;
-	return ResolveFormatArgumentsHelper(InFormatString, InParams, bResolveToPath, OutMergedFormatArgs);
+	return ResolveFormatArgumentsHelper(InFormatString, InParams, BranchName, bResolveToPath, OutMergedFormatArgs);
 }
 
 FFrameRate UMovieGraphBlueprintLibrary::GetEffectiveFrameRate(UMovieGraphGlobalOutputSettingNode* InNode, const FFrameRate& InDefaultRate)
@@ -495,6 +550,12 @@ int32 UMovieGraphBlueprintLibrary::ResolveVersionNumber(FMovieGraphFilenameResol
 		return -1;
 	}
 
+	FName BranchName;
+	if (!TryGetResolveBranchName(InParams, __FUNCTION__, BranchName))
+	{
+		return -1;
+	}
+
 	bool bIncludeCDOs = true;
 	bool bExactMatch = true;
 	const UMovieGraphGlobalOutputSettingNode* OutputSettingNode =
@@ -511,9 +572,9 @@ int32 UMovieGraphBlueprintLibrary::ResolveVersionNumber(FMovieGraphFilenameResol
 	bIncludeCDOs = false;
 	bExactMatch = false;
 	TArray<UMovieGraphSettingNode*> ResultNodes = InParams.EvaluatedConfig->GetSettingsForBranch(
-		UMovieGraphCommandLineEncoderNode::StaticClass(), InParams.RenderDataIdentifier.RootBranchName, bIncludeCDOs, bExactMatch);
+		UMovieGraphCommandLineEncoderNode::StaticClass(), BranchName, bIncludeCDOs, bExactMatch);
 	ResultNodes.Append(InParams.EvaluatedConfig->GetSettingsForBranch(
-		UMovieGraphFileOutputNode::StaticClass(), InParams.RenderDataIdentifier.RootBranchName, bIncludeCDOs, bExactMatch));
+		UMovieGraphFileOutputNode::StaticClass(), BranchName, bIncludeCDOs, bExactMatch));
 	
 	int32 HighestVersion = -1;
 
