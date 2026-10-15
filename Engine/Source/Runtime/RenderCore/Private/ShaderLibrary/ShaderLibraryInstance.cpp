@@ -137,14 +137,25 @@ FShaderLibraryInstance::~FShaderLibraryInstance()
 	{
 		if (Resource)
 		{
-			const int32 NumRefs = Resource->GetNumRefs();
-			if (NumRefs > 0)
+			// Hold a reference across the move so the count cannot reach zero while the resource is between libraries; a holder
+			// that releases meanwhile only decrements, and the final release happens when this reference drops, after the move.
+			// Taken under the lock that guards the release claim: a resource whose release is already claimed is condemned, not moved.
+			TRefCountPtr<FShaderMapResource_SharedCode> MovedResource;
+			{
+				FRWScopeLock Locker(ResourceLock, SLT_Write);
+				if (!Resource->bReleaseClaimed && Resource->GetNumRefs() > 0)
+				{
+					MovedResource = Resource;
+				}
+			}
+
+			if (MovedResource)
 			{
 				// Try to find new shader library instance to take ownership
 				if (!FShaderCodeLibraryInternal::MoveShaderMapResourceOwnership(Resource))
 				{
 					UE_LOGF(LogShaderLibrary, Warning, "Failed to move shadermap resource '%ls' (ShaderMapIndex=%d, Owner='%ls') to a new library instance, but its resource is still referenced (Refcount=%d).",
-						*LexToString(Resource->GetShaderMapHash()), Resource->ShaderMapIndex, *Resource->GetOwnerName().ToString(), NumRefs);
+						*LexToString(Resource->GetShaderMapHash()), Resource->ShaderMapIndex, *Resource->GetOwnerName().ToString(), Resource->GetNumRefs() - 1);
 
 #if !UE_BUILD_SHIPPING
 					if (OrphanOwners.Num() + UnresolvedOrphanOwners.Num() < GShaderCodeLibraryOrphanRefChainDumps && !IsGarbageCollecting() && !UE::IsSavingPackage(nullptr) && !IsEngineExitRequested())
@@ -166,10 +177,7 @@ FShaderLibraryInstance::~FShaderLibraryInstance()
 					BeginReleaseResource(Resource);
 				}
 			}
-			else
-			{
-				BeginReleaseResource(Resource);
-			}
+			// Otherwise the resource is at zero references with its final release in flight or already approved; that releaser issues BeginReleaseResource and BeginCleanup, so a release here would duplicate it.
 		}
 	}
 

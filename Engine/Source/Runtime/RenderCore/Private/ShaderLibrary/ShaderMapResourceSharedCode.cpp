@@ -100,6 +100,9 @@ bool FShaderMapResource_SharedCode::IsResolved() const
 
 void FShaderMapResource_SharedCode::AssignToNewShaderLibrary(FShaderLibraryInstance* NewLibraryInstance, int32 NewShaderMapIndex)
 {
+	// The caller holds a reference for the duration (see ~FShaderLibraryInstance), so no release can be approved while LibraryInstance and ShaderMapIndex are rewritten below.
+	check(GetNumRefs() > 0);
+
 	const int32 OldShaderMapIndex = this->ShaderMapIndex;
 	FShaderLibraryInstance* OldLibraryInstance = this->LibraryInstance;
 
