@@ -14,7 +14,10 @@
 #include "StateTreeEditorSchema.h"
 #include "StateTreeEditorDataExtension.h"
 #include "StateTreeObjectHash.h"
+#include "StateTreeConditionBase.h"
 #include "StateTreeTaskBase.h"
+#include "Customizations/StateTreeEditorNodeUtils.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "UObject/UObjectGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeEditingSubsystem)
@@ -611,4 +614,136 @@ bool UStateTreeEditingSubsystem::K2_SetNodeExecutionRuntimeData(UStateTree* Stat
 
 	NodePtr->ExecutionRuntimeData = ExecutionRuntimeData;
 	return true;
+}
+namespace UE::StateTree::Editor::Private
+{
+	template<typename NodeBaseType>
+	FStateTreeEditorNode* GetNodeOfType(UStateTree* StateTree, FGuid ID, const TCHAR* NodeKind)
+	{
+		FStateTreeEditorNode* NodePtr = GetNode(StateTree, ID);
+		if (NodePtr == nullptr || NodePtr->GetNode().GetPtr<NodeBaseType>() == nullptr)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' is not a %s in State Tree '%s'."), *ID.ToString(), NodeKind, *GetNameSafe(StateTree)));
+			return nullptr;
+		}
+		return NodePtr;
+	}
+
+	FStateTreeEditorNode* GetTaskNode(UStateTree* StateTree, FGuid TaskID)
+	{
+		return GetNodeOfType<FStateTreeTaskBase>(StateTree, TaskID, TEXT("task"));
+	}
+
+	FStateTreeEditorNode* GetConditionNode(UStateTree* StateTree, FGuid ConditionID)
+	{
+		return GetNodeOfType<FStateTreeConditionBase>(StateTree, ConditionID, TEXT("condition"));
+	}
+
+	/** Records the objects holding the node's editor data for undo: its state (or the editor data for global nodes) and its instance object, if any. */
+	void ModifyNodeOwners(UStateTree* StateTree, const FStateTreeEditorNode& EditorNode)
+	{
+		UStateTreeEditorData* EditorData = UStateTreeEditingSubsystem::GetEditorData(StateTree);
+		UObject* NodeOwner = EditorData;
+		if (const UStateTreeState* OwnerState = EditorData->GetStateByStructID(EditorNode.ID))
+		{
+			NodeOwner = EditorData->GetMutableStateByID(OwnerState->ID);
+		}
+		NodeOwner->Modify();
+		if (EditorNode.InstanceObject)
+		{
+			EditorNode.InstanceObject->Modify();
+		}
+	}
+}
+
+bool UStateTreeEditingSubsystem::IsTaskConsideredForCompletion(UStateTree* StateTree, FGuid TaskID) const
+{
+	const FStateTreeEditorNode* TaskNode = UE::StateTree::Editor::Private::GetTaskNode(StateTree, TaskID);
+	return TaskNode != nullptr && UE::StateTreeEditor::EditorNodeUtils::IsTaskConsideredForCompletion(*TaskNode);
+}
+
+bool UStateTreeEditingSubsystem::CanEditTaskConsideredForCompletion(UStateTree* StateTree, FGuid TaskID) const
+{
+	const FStateTreeEditorNode* TaskNode = UE::StateTree::Editor::Private::GetTaskNode(StateTree, TaskID);
+	return TaskNode != nullptr && UE::StateTreeEditor::EditorNodeUtils::CanSetTaskConsideredForCompletion(*TaskNode);
+}
+
+void UStateTreeEditingSubsystem::SetTaskConsideredForCompletion(UStateTree* StateTree, FGuid TaskID, bool bConsideredForCompletion)
+{
+	using namespace UE::StateTreeEditor;
+
+	FStateTreeEditorNode* TaskNode = UE::StateTree::Editor::Private::GetTaskNode(StateTree, TaskID);
+	if (TaskNode == nullptr)
+	{
+		return;
+	}
+
+	if (!EditorNodeUtils::IsTaskEnabled(*TaskNode))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Task '%s' in State Tree '%s' is disabled; enable it before changing its completion setting."), *TaskID.ToString(), *GetNameSafe(StateTree)));
+		return;
+	}
+
+	if (!EditorNodeUtils::CanSetTaskConsideredForCompletion(*TaskNode))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Task '%s' in State Tree '%s' does not let its completion setting be changed."), *TaskID.ToString(), *GetNameSafe(StateTree)));
+		return;
+	}
+
+	if (EditorNodeUtils::IsTaskConsideredForCompletion(*TaskNode) == bConsideredForCompletion)
+	{
+		return;
+	}
+
+	UE::StateTree::Editor::Private::ModifyNodeOwners(StateTree, *TaskNode);
+	EditorNodeUtils::SetTaskConsideredForCompletion(*TaskNode, bConsideredForCompletion);
+	MarkAsModified(StateTree);
+}
+
+bool UStateTreeEditingSubsystem::IsTaskEnabled(UStateTree* StateTree, FGuid TaskID) const
+{
+	const FStateTreeEditorNode* TaskNode = UE::StateTree::Editor::Private::GetTaskNode(StateTree, TaskID);
+	return TaskNode != nullptr && UE::StateTreeEditor::EditorNodeUtils::IsTaskEnabled(*TaskNode);
+}
+
+void UStateTreeEditingSubsystem::SetTaskEnabled(UStateTree* StateTree, FGuid TaskID, bool bEnabled)
+{
+	FStateTreeEditorNode* TaskNode = UE::StateTree::Editor::Private::GetTaskNode(StateTree, TaskID);
+	if (TaskNode == nullptr)
+	{
+		return;
+	}
+
+	if (UE::StateTreeEditor::EditorNodeUtils::IsTaskEnabled(*TaskNode) == bEnabled)
+	{
+		return;
+	}
+
+	UE::StateTree::Editor::Private::ModifyNodeOwners(StateTree, *TaskNode);
+	UE::StateTreeEditor::EditorNodeUtils::SetTaskEnabled(*TaskNode, bEnabled);
+	MarkAsModified(StateTree);
+}
+
+EStateTreeConditionEvaluationMode UStateTreeEditingSubsystem::GetConditionEvaluationMode(UStateTree* StateTree, FGuid ConditionID) const
+{
+	const FStateTreeEditorNode* ConditionNode = UE::StateTree::Editor::Private::GetConditionNode(StateTree, ConditionID);
+	return ConditionNode ? UE::StateTreeEditor::EditorNodeUtils::GetConditionEvaluationMode(*ConditionNode) : EStateTreeConditionEvaluationMode::Evaluated;
+}
+
+void UStateTreeEditingSubsystem::SetConditionEvaluationMode(UStateTree* StateTree, FGuid ConditionID, EStateTreeConditionEvaluationMode EvaluationMode)
+{
+	FStateTreeEditorNode* ConditionNode = UE::StateTree::Editor::Private::GetConditionNode(StateTree, ConditionID);
+	if (ConditionNode == nullptr)
+	{
+		return;
+	}
+
+	if (UE::StateTreeEditor::EditorNodeUtils::GetConditionEvaluationMode(*ConditionNode) == EvaluationMode)
+	{
+		return;
+	}
+
+	UE::StateTree::Editor::Private::ModifyNodeOwners(StateTree, *ConditionNode);
+	UE::StateTreeEditor::EditorNodeUtils::SetConditionEvaluationMode(*ConditionNode, EvaluationMode);
+	MarkAsModified(StateTree);
 }

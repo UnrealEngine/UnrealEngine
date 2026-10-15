@@ -97,7 +97,7 @@ enum class EStateTreeStateChangeType : uint8
 
 
 /** Defines how to assign the result of a condition to evaluate.  */
-UENUM()
+UENUM(meta = (PythonType))
 enum class EStateTreeConditionEvaluationMode : uint8
 {
 	/** Condition is evaluated to set the result. This is the normal behavior. */

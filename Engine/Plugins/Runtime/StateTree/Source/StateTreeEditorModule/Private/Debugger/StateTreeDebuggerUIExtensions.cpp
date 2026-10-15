@@ -32,10 +32,7 @@ void OnConditionEvaluationModeChanged(TSharedPtr<IPropertyHandle> StructProperty
 		{
 			if (FStateTreeEditorNode* EditorNode = EditorNodeUtils::GetMutableCommonNode(StructProperty))
 			{
-				if (FStateTreeConditionBase* ConditionBase = EditorNode->GetNode().GetPtr<FStateTreeConditionBase>())
-				{
-					ConditionBase->EvaluationMode = Mode;
-				}
+				EditorNodeUtils::SetConditionEvaluationMode(*EditorNode, Mode);
 			}
 		});
 }
@@ -48,10 +45,7 @@ void OnTaskEnableToggled(TSharedPtr<IPropertyHandle> StructProperty)
 		{
 			if (FStateTreeEditorNode* EditorNode = EditorNodeUtils::GetMutableCommonNode(StructProperty))
 			{
-				if (FStateTreeTaskBase* TaskBase = EditorNode->GetNode().GetPtr<FStateTreeTaskBase>())
-				{
-					TaskBase->bTaskEnabled = !TaskBase->bTaskEnabled;
-				}
+				EditorNodeUtils::SetTaskEnabled(*EditorNode, !EditorNodeUtils::IsTaskEnabled(*EditorNode));
 			}
 		});
 }

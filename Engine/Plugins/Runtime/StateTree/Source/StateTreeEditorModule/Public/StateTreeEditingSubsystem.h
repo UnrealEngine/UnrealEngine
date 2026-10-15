@@ -3,6 +3,7 @@
 #pragma once
 
 #include "StateTree.h"
+#include "StateTreeExecutionTypes.h"
 #include "StateTreeViewModel.h"
 #include "EditorSubsystem.h"
 #include "UObject/ObjectKey.h"
@@ -148,6 +149,56 @@ public:
 	/** Sets the execution runtime data for the given node ID. The types must match. */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Set Node Execution Runtime Data", ScriptName = "SetNodeExecutionRuntimeData"))
 	UE_API bool K2_SetNodeExecutionRuntimeData(UStateTree* StateTree, FGuid ID, UPARAM(Ref) const FInstancedStruct& ExecutionRuntimeData);
+
+	/**
+	 * @return whether the task counts toward its state's completion. For a Blueprint task this is its instance object's setting.
+	 * Raises a script error if TaskID is not a task in StateTree.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API bool IsTaskConsideredForCompletion(UStateTree* StateTree, FGuid TaskID) const;
+
+	/**
+	 * @return whether the task's completion setting can be changed now: false for tasks that lock it (e.g. Debug Text)
+	 * and for disabled tasks, matching when the task row shows the completion toggle.
+	 * Raises a script error if TaskID is not a task in StateTree.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API bool CanEditTaskConsideredForCompletion(UStateTree* StateTree, FGuid TaskID) const;
+
+	/**
+	 * Sets whether the task counts toward its state's completion, as the completion toggle on the task row does.
+	 * Raises a script error if TaskID is not a task in StateTree, if the task is disabled, or if the task does not let this setting be changed.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API void SetTaskConsideredForCompletion(UStateTree* StateTree, FGuid TaskID, bool bConsideredForCompletion);
+
+	/**
+	 * @return whether the task is enabled. A disabled task is skipped when the State Tree is compiled.
+	 * Raises a script error if TaskID is not a task in StateTree.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API bool IsTaskEnabled(UStateTree* StateTree, FGuid TaskID) const;
+
+	/**
+	 * Enables or disables the task, as the Task Enabled debug option on the task row does. Takes effect when the State Tree is compiled.
+	 * Raises a script error if TaskID is not a task in StateTree.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API void SetTaskEnabled(UStateTree* StateTree, FGuid TaskID, bool bEnabled);
+
+	/**
+	 * @return how the condition's result is decided: evaluated normally, or forced to true or false.
+	 * Raises a script error if ConditionID is not a condition in StateTree.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API EStateTreeConditionEvaluationMode GetConditionEvaluationMode(UStateTree* StateTree, FGuid ConditionID) const;
+
+	/**
+	 * Sets how the condition's result is decided, as the condition debug options on the condition row do. Takes effect when the State Tree is compiled.
+	 * Raises a script error if ConditionID is not a condition in StateTree.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API void SetConditionEvaluationMode(UStateTree* StateTree, FGuid ConditionID, EStateTreeConditionEvaluationMode EvaluationMode);
 
 private:
 	void HandlePostGarbageCollect();
