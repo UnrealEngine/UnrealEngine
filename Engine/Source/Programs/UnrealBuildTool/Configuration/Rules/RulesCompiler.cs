@@ -115,13 +115,13 @@ namespace UnrealBuildTool
 		private static RulesAssembly CreateEngineRulesAssemblyInternal(List<DirectoryReference> RootDirectories, string AssemblyPrefix, IReadOnlyList<PluginInfo> Plugins, bool bReadOnly, bool bSkipCompile, bool bForceCompile, RulesAssembly? Parent, ILogger Logger)
 		{
 			// Scope hierarchy
-			RulesScope Scope = new RulesScope("Engine", null);
-			RulesScope PluginsScope = new RulesScope("Engine Plugins", Scope);
-			RulesScope ProgramsScope = new RulesScope("Engine Programs", PluginsScope);
+			RulesScope Scope = new("Engine", null);
+			RulesScope PluginsScope = new("Engine Plugins", Scope);
+			RulesScope ProgramsScope = new("Engine Programs", PluginsScope);
 
 			// Find the shared modules, excluding the programs directory. These are used to create an assembly with the bContainsEngineModules flag set to true.
 			Dictionary<FileReference, ModuleRulesContext> ModuleFileToContext = [];
-			ModuleRulesContext DefaultModuleContext = new ModuleRulesContext(Scope, RootDirectories[0]);
+			ModuleRulesContext DefaultModuleContext = new(Scope, RootDirectories[0]);
 			List<FileReference> ProgramTargetFiles = [];
 
 			// We want to prefetch the directories in one call to make it go as wide as possible against filesystem
@@ -156,7 +156,7 @@ namespace UnrealBuildTool
 						DirectoryReference Directory = DirectoryReference.Combine(BaseDirectory, SubDirectoryName);
 						if (DirectoryLookupCache.DirectoryExists(Directory))
 						{
-							ModuleRulesContext ModuleContext = new ModuleRulesContext(BaseModuleContext) { DefaultUHTModuleType = DefaultUHTModuleType, bCanHotReload = true };
+							ModuleRulesContext ModuleContext = new(BaseModuleContext) { DefaultUHTModuleType = DefaultUHTModuleType, bCanHotReload = true };
 
 							IReadOnlyList<FileReference> RulesFiles = Rules.Get([Directory], Rules.RulesFileType.Module);
 							foreach (FileReference RulesFile in RulesFiles)
@@ -179,7 +179,7 @@ namespace UnrealBuildTool
 			// Add all the plugin modules too (don't need to loop over RootDirectories since the plugins come in already found
 			using (UbtTracer.StartActiveSpan("Finding plugin modules"))
 			{
-				ModuleRulesContext PluginsModuleContext = new ModuleRulesContext(PluginsScope, RootDirectories[0]);
+				ModuleRulesContext PluginsModuleContext = new(PluginsScope, RootDirectories[0]);
 				PluginsModuleContext.bCanHotReload = true;
 				FindModuleRulesForPlugins(Plugins, PluginsModuleContext, ModuleFileToContext);
 				// Plugin test target rules only
@@ -190,7 +190,7 @@ namespace UnrealBuildTool
 			using TelemetrySpan erat = UbtTracer.StartActiveSpan("EngineRulesAssembly");
 			DirectoryReference AssemblyDir = RootDirectories[0];
 			FileReference EngineAssemblyFileName = FileReference.Combine(AssemblyDir, "Intermediate", "Build", "BuildRules", AssemblyPrefix + "Rules" + FrameworkAssemblyExtension);
-			RulesAssembly EngineAssembly = new RulesAssembly(Scope, RootDirectories, Plugins, ModuleFileToContext, [], EngineAssemblyFileName, bContainsEngineModules: true, DefaultBuildSettings: DefaultEngineBuildSettingsVersion, bReadOnly: bReadOnly, bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, Parent: Parent, Logger: Logger);
+			RulesAssembly EngineAssembly = new(Scope, RootDirectories, Plugins, ModuleFileToContext, [], EngineAssemblyFileName, bContainsEngineModules: true, DefaultBuildSettings: DefaultEngineBuildSettingsVersion, bReadOnly: bReadOnly, bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, Parent: Parent, Logger: Logger);
 			erat.End();
 
 			using TelemetrySpan prat = UbtTracer.StartActiveSpan("ProgramRulesAssembly");
@@ -201,7 +201,7 @@ namespace UnrealBuildTool
 				DirectoryReference ProgramsDirectory = DirectoryReference.Combine(SourceDirectory, "Programs");
 
 				// Also create a scope for them, and update the UHT module type
-				ModuleRulesContext ProgramsModuleContext = new ModuleRulesContext(ProgramsScope, RootDirectory);
+				ModuleRulesContext ProgramsModuleContext = new(ProgramsScope, RootDirectory);
 				ProgramsModuleContext.DefaultUHTModuleType = UHTModuleType.Program;
 
 				using (UbtTracer.StartActiveSpan("Finding program modules"))
@@ -218,7 +218,7 @@ namespace UnrealBuildTool
 
 			// Create a path to the assembly that we'll either load or compile
 			FileReference ProgramAssemblyFileName = FileReference.Combine(AssemblyDir, "Intermediate", "Build", "BuildRules", AssemblyPrefix + "ProgramRules" + FrameworkAssemblyExtension);
-			RulesAssembly ProgramAssembly = new RulesAssembly(ProgramsScope, RootDirectories, new List<PluginInfo>().AsReadOnly(), ProgramModuleFiles, ProgramTargetFiles, ProgramAssemblyFileName, bContainsEngineModules: false, DefaultBuildSettings: DefaultEngineBuildSettingsVersion, bReadOnly: bReadOnly, bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, Parent: EngineAssembly, Logger: Logger);
+			RulesAssembly ProgramAssembly = new(ProgramsScope, RootDirectories, new List<PluginInfo>().AsReadOnly(), ProgramModuleFiles, ProgramTargetFiles, ProgramAssemblyFileName, bContainsEngineModules: false, DefaultBuildSettings: DefaultEngineBuildSettingsVersion, bReadOnly: bReadOnly, bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, Parent: EngineAssembly, Logger: Logger);
 
 			// Return the combined assembly
 			return ProgramAssembly;
@@ -236,7 +236,7 @@ namespace UnrealBuildTool
 		/// <returns>New rules assembly</returns>
 		private static RulesAssembly CreateMarketplaceRulesAssembly(IReadOnlyList<PluginInfo> Plugins, bool bReadOnly, bool bSkipCompile, bool bForceCompile, RulesAssembly Parent, ILogger Logger)
 		{
-			RulesScope MarketplaceScope = new RulesScope("Marketplace", Parent.Scope);
+			RulesScope MarketplaceScope = new("Marketplace", Parent.Scope);
 
 			// We want to prefetch the directories in one call to make it go as wide as possible against filesystem
 			{
@@ -258,7 +258,7 @@ namespace UnrealBuildTool
 			Dictionary<FileReference, ModuleRulesContext> ModuleFileToContext = [];
 			using (UbtTracer.StartActiveSpan("Finding marketplace plugin modules"))
 			{
-				ModuleRulesContext PluginsModuleContext = new ModuleRulesContext(MarketplaceScope, Unreal.EngineDirectory);
+				ModuleRulesContext PluginsModuleContext = new(MarketplaceScope, Unreal.EngineDirectory);
 				FindModuleRulesForPlugins(Plugins, PluginsModuleContext, ModuleFileToContext);
 			}
 
@@ -297,10 +297,10 @@ namespace UnrealBuildTool
 				//DirectoryReference MainProjectSourceDirectory = DirectoryReference.Combine(MainProjectDirectory, "Source");
 
 				// Create a scope for things in this assembly
-				RulesScope Scope = new RulesScope("Project", Parent.Scope);
+				RulesScope Scope = new("Project", Parent.Scope);
 
 				// Create a new context for modules created by this assembly
-				ModuleRulesContext DefaultModuleContext = new ModuleRulesContext(Scope, MainProjectDirectory);
+				ModuleRulesContext DefaultModuleContext = new(Scope, MainProjectDirectory);
 				DefaultModuleContext.bCanBuildDebugGame = true;
 				DefaultModuleContext.bCanHotReload = true;
 				DefaultModuleContext.bClassifyAsGameModuleForUHT = true;
@@ -424,7 +424,7 @@ namespace UnrealBuildTool
 				List<PluginInfo> ForeignPlugins = [];
 				if (!Parent.EnumeratePlugins().Any(x => x.ChoiceVersion != null && x.ChoiceVersion.File == PluginFileName && x.ChoiceVersion.Type == PluginType.Engine))
 				{
-					PluginInfo ForeignPluginInfo = new PluginInfo(PluginFileName, PluginType.External)
+					PluginInfo ForeignPluginInfo = new(PluginFileName, PluginType.External)
 					{
 						bExplicitPluginTarget = true
 					};
@@ -435,10 +435,10 @@ namespace UnrealBuildTool
 				ForeignPlugins.ForEach(x => { Logger.LogTrace("  {ForeignPlugin}", x.File); });
 
 				// Create a new scope for the plugin. It should not reference anything else.
-				RulesScope Scope = new RulesScope("Plugin", Parent.Scope);
+				RulesScope Scope = new("Plugin", Parent.Scope);
 
 				// Find all the modules
-				ModuleRulesContext PluginModuleContext = new ModuleRulesContext(Scope, PluginFileName.Directory);
+				ModuleRulesContext PluginModuleContext = new(Scope, PluginFileName.Directory);
 				PluginModuleContext.bClassifyAsGameModuleForUHT = !bContainsEngineModules;
 				if (bBuildPluginAsLocal)
 				{
@@ -538,7 +538,7 @@ namespace UnrealBuildTool
 			}
 			foreach (FileReference ModuleFile in PluginModuleFiles)
 			{
-				ModuleRulesContext PluginContext = new ModuleRulesContext(DefaultContext);
+				ModuleRulesContext PluginContext = new(DefaultContext);
 				PluginContext.DefaultOutputBaseDir = Plugin.Directory;
 				PluginContext.Plugin = Plugin;
 				ModuleFileToContext[ModuleFile] = PluginContext;

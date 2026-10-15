@@ -25,7 +25,7 @@ namespace UnrealBuildTool
 		};
 
 		// short names for the above suffixes
-		public static readonly Dictionary<string, string> ShortArchNames = new Dictionary<string, string>()
+		public static readonly Dictionary<string, string> ShortArchNames = new()
 		{
 			{ "", "" },
 			{ "-arm64", "a8" },
@@ -1556,7 +1556,7 @@ namespace UnrealBuildTool
 		{
 			string StripCommand = bStripAll ? "--strip-unneeded" : "--strip-debug";
 
-			ProcessStartInfo StartInfo = new ProcessStartInfo();
+			ProcessStartInfo StartInfo = new();
 			StartInfo.FileName = StripPath;
 			StartInfo.Arguments = $"{StripCommand} -o \"{TargetFile.FullName}\" \"{SourceFile.FullName}\"";
 			StartInfo.UseShellExecute = false;

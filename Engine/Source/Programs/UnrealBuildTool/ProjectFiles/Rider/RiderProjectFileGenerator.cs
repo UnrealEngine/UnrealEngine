@@ -93,7 +93,7 @@ namespace UnrealBuildTool
 
 		protected override ProjectFile AllocateProjectFile(FileReference InitFilePath, DirectoryReference BaseDir)
 		{
-			RiderProjectFile projectFile = new RiderProjectFile(InitFilePath, BaseDir, RootPath: InitFilePath.Directory,
+			RiderProjectFile projectFile = new(InitFilePath, BaseDir, RootPath: InitFilePath.Directory,
 				Arguments: Arguments, TargetTypes: TargetTypes);
 			return projectFile;
 		}
@@ -105,7 +105,7 @@ namespace UnrealBuildTool
 				return true;
 			}
 
-			using (ProgressWriter Progress = new ProgressWriter("Writing project files...", true, Logger))
+			using (ProgressWriter Progress = new("Writing project files...", true, Logger))
 			{
 				List<ProjectFile> ProjectsToGenerate = [.. GeneratedProjectFiles];
 				if (ProjectNames.Any())
@@ -393,8 +393,7 @@ namespace UnrealBuildTool
 						}
 					}
 
-					ProjectTarget ProjectTarget = new ProjectTarget
-					(
+					ProjectTarget ProjectTarget = new(
 						TargetFilePath: TargetFilePath,
 						ProjectFilePath: ProjectFilePath,
 						UnrealProjectFilePath: CheckProjectFile,
@@ -524,7 +523,7 @@ namespace UnrealBuildTool
 					SupportedPlatforms, AllProjectFiles, bMakeProjectPerTarget, out ValidPlatforms, out VcxSolutionProjectParamList);
 				FileReference OutputFile = GetRiderProjectLocation("root.json");
 				DirectoryReference.CreateDirectory(OutputFile.Directory);
-				using (JsonWriter Writer = new JsonWriter(OutputFile))
+				using (JsonWriter Writer = new(OutputFile))
 				{
 					Writer.WriteObjectStart();
 					Writer.WriteArrayStart("ConfigurationsAndPlatforms");

@@ -9,7 +9,7 @@ namespace UnrealBuildTool
 	{
 		public static string? Which(string name, ILogger Logger)
 		{
-			Process proc = new Process();
+			Process proc = new();
 			proc.StartInfo.FileName = "/bin/sh";
 			proc.StartInfo.Arguments = System.String.Format("-c 'which {0}'", name);
 			proc.StartInfo.UseShellExecute = false;

@@ -71,7 +71,7 @@ namespace UnrealBuildTool
 		/// <param name="Logger"></param>
 		public static void StripSymbols(FileReference SourceFile, FileReference TargetFile, ILogger Logger)
 		{
-			MacToolChain ToolChain = new MacToolChain(null, ClangToolChainOptions.None, Logger);
+			MacToolChain ToolChain = new(null, ClangToolChainOptions.None, Logger);
 			ToolChain.StripSymbols(SourceFile, TargetFile);
 		}
 	}

@@ -890,7 +890,7 @@ namespace UnrealBuildTool
 			}
 
 			// Copy environment into a case-insensitive dictionary for easier key lookups
-			Dictionary<string, string> envVars = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+			Dictionary<string, string> envVars = new(StringComparer.OrdinalIgnoreCase);
 			foreach (Nullable<DictionaryEntry> entry in Environment.GetEnvironmentVariables())
 			{
 				if (entry.HasValue)
@@ -1290,7 +1290,7 @@ namespace UnrealBuildTool
 				AddText("\n\t}\n");
 				AddText("}\n");
 
-				using (FileStream bffOutputFileStream = new FileStream(BffFilePath, FileMode.Create, FileAccess.Write))
+				using (FileStream bffOutputFileStream = new(BffFilePath, FileMode.Create, FileAccess.Write))
 				{
 					bffOutputMemoryStream.Position = 0;
 					bffOutputMemoryStream.CopyTo(bffOutputFileStream);
@@ -1345,7 +1345,7 @@ namespace UnrealBuildTool
 			string FBExecutable = GetExecutablePath()!;
 			string WorkingDirectory = Path.GetFullPath(Path.Combine(Unreal.EngineDirectory.MakeRelativeTo(DirectoryReference.GetCurrentDirectory()), "Source"));
 
-			ProcessStartInfo FBStartInfo = new ProcessStartInfo(FBExecutable, FBCommandLine);
+			ProcessStartInfo FBStartInfo = new(FBExecutable, FBCommandLine);
 			FBStartInfo.UseShellExecute = false;
 			FBStartInfo.WorkingDirectory = WorkingDirectory;
 			FBStartInfo.RedirectStandardError = true;
@@ -1370,7 +1370,7 @@ namespace UnrealBuildTool
 
 			try
 			{
-				Process FBProcess = new Process();
+				Process FBProcess = new();
 				FBProcess.StartInfo = FBStartInfo;
 				FBProcess.EnableRaisingEvents = true;
 

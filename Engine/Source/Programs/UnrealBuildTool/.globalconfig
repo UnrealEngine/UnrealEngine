@@ -8,15 +8,9 @@ global_level = 100
 # Don't warn about public methods that are shipped to licensees
 dotnet_code_quality_unused_parameters = non_public
 
-# IDE0090: 'new' expression can be simplified
-csharp_style_implicit_object_creation_when_type_is_apparent = false
-dotnet_diagnostic.IDE0090.severity = silent
-
 # IDE1006: Enforce naming conventions
 #@TODO Fix where possible and remove to use the warning from Shared.globalconfig
 dotnet_diagnostic.IDE1006.severity = silent
-
-# Rules that Shared.globalconfig makes warnings, left at their default severity here
 
 # CA1014: Mark assemblies with CLSCompliant
 dotnet_diagnostic.CA1014.severity = warning

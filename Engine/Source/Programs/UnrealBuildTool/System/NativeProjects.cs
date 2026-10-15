@@ -244,8 +244,8 @@ namespace UnrealBuildTool
 			{
 				string TargetTypeString = TargetType == TargetType.Game ? "" : TargetType.ToString();
 
-				MemoryStream TargetStream = new MemoryStream();
-				using (StreamWriter Writer = new StreamWriter(TargetStream))
+				MemoryStream TargetStream = new();
+				using (StreamWriter Writer = new(TargetStream))
 				{
 					Writer.WriteLine("using UnrealBuildTool;");
 					Writer.WriteLine();
@@ -264,8 +264,8 @@ namespace UnrealBuildTool
 			}
 
 			// Create a build.cs file
-			MemoryStream ModuleStream = new MemoryStream();
-			using (StreamWriter Writer = new StreamWriter(ModuleStream))
+			MemoryStream ModuleStream = new();
+			using (StreamWriter Writer = new(ModuleStream))
 			{
 				Writer.WriteLine("using UnrealBuildTool;");
 				Writer.WriteLine();
@@ -283,8 +283,8 @@ namespace UnrealBuildTool
 			FileReference.WriteAllBytesIfDifferent(ModuleLocation, ModuleStream.ToArray());
 
 			// Create a main module cpp file
-			MemoryStream SourceFileStream = new MemoryStream();
-			using (StreamWriter Writer = new StreamWriter(SourceFileStream))
+			MemoryStream SourceFileStream = new();
+			using (StreamWriter Writer = new(SourceFileStream))
 			{
 				Writer.WriteLine("#include \"CoreTypes.h\"");
 				Writer.WriteLine("#include \"Modules/ModuleManager.h\"");
@@ -432,14 +432,14 @@ namespace UnrealBuildTool
 		{
 			PluginReferenceDescriptor? MissingPlugin;
 
-			HashSet<string> ProjectCodePlugins = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			HashSet<string> ProjectCodePlugins = new(StringComparer.OrdinalIgnoreCase);
 			if (!GetCodePluginsForTarget(ProjectDescriptor, Platform, Configuration, TargetType, ProjectCodePlugins, AllPlugins, out MissingPlugin, Logger))
 			{
 				OutReason = String.Format("{0} plugin is referenced by target but not found", MissingPlugin!.Name);
 				return true;
 			}
 
-			HashSet<string> DefaultCodePlugins = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			HashSet<string> DefaultCodePlugins = new(StringComparer.OrdinalIgnoreCase);
 			if (!GetCodePluginsForTarget(null, Platform, Configuration, TargetType, DefaultCodePlugins, AllPlugins, out MissingPlugin, Logger))
 			{
 				OutReason = String.Format("{0} plugin is referenced by the default target but not found", MissingPlugin!.Name);
@@ -476,10 +476,10 @@ namespace UnrealBuildTool
 			bool bLoadPluginsForTargetPlatforms = (TargetType == TargetType.Editor);
 
 			// Map of all enabled plugins
-			Dictionary<string, PluginInfo> EnabledPlugins = new Dictionary<string, PluginInfo>(StringComparer.OrdinalIgnoreCase);
+			Dictionary<string, PluginInfo> EnabledPlugins = new(StringComparer.OrdinalIgnoreCase);
 
 			// Keep a set of all the plugin names that have been configured. We read configuration data from different places, but only configure a plugin from the first place that it's referenced.
-			HashSet<string> ConfiguredPluginNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			HashSet<string> ConfiguredPluginNames = new(StringComparer.OrdinalIgnoreCase);
 
 			bool bAllowEnginePluginsEnabledByDefault = true;
 
@@ -551,7 +551,7 @@ namespace UnrealBuildTool
 			if (!EnabledPlugins.ContainsKey(FirstReference.Name))
 			{
 				// Set of plugin names we've added to the queue for processing
-				HashSet<string> NewPluginNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+				HashSet<string> NewPluginNames = new(StringComparer.OrdinalIgnoreCase);
 				NewPluginNames.Add(FirstReference.Name);
 
 				// Queue of plugin references to consider

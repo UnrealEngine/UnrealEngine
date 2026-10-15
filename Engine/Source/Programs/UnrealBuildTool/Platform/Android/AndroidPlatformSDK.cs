@@ -16,7 +16,7 @@ namespace UnrealBuildTool
 
 		private static void CheckEnvironmentVariables(bool bUseConfig, ILogger Logger)
 		{
-			Dictionary<string, string> EnvVarNames = new Dictionary<string, string> {
+			Dictionary<string, string> EnvVarNames = new() {
 													 {"ANDROID_HOME", "SDKPath"},
 													 {"NDKROOT", "NDKPath"},
 													 {"JAVA_HOME", "JavaPath"}

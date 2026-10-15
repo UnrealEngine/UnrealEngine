@@ -32,7 +32,7 @@ namespace UnrealBuildTool
 				return null;
 			}
 
-			StreamReader SDKVersionFile = new StreamReader(VersionFile.FullName);
+			StreamReader SDKVersionFile = new(VersionFile.FullName);
 			string? SDKVersionString = SDKVersionFile.ReadLine();
 			SDKVersionFile.Close();
 

@@ -109,7 +109,7 @@ namespace UnrealBuildTool
 			}
 			string ResponseFileArgument = CommandArguments.Substring(0, ResponseFileEnd + 1);
 
-			Action Action = new Action(this);
+			Action Action = new(this);
 			Action.CommandArguments = ResponseFileArgument.Replace(DummyName, UniqueDummyName, System.StringComparison.Ordinal);
 			Action.DependencyListFile = null;
 			Action.StatusDescription = SourceFile.Name;

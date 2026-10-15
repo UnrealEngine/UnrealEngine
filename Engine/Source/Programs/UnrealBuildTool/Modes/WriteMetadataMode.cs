@@ -144,7 +144,7 @@ namespace UnrealBuildTool
 					{
 						// Otherwise write it to a buffer first
 						string OutputText;
-						using (StringWriter Writer = new StringWriter())
+						using (StringWriter Writer = new())
 						{
 							Manifest.Write(Writer);
 							OutputText = Writer.ToString();
@@ -192,7 +192,7 @@ namespace UnrealBuildTool
 					{
 						// Otherwise write it to a buffer first
 						string OutputText;
-						using (StringWriter Writer = new StringWriter())
+						using (StringWriter Writer = new())
 						{
 							Manifest.Write(Writer);
 							OutputText = Writer.ToString();
@@ -258,7 +258,7 @@ namespace UnrealBuildTool
 					DateTime ManifestTime = FileReference.GetLastWriteTimeUtc(ManifestFileName);
 					foreach (string FileName in Manifest.ModuleNameToFileName.Values)
 					{
-						FileInfo ModuleInfo = new FileInfo(FileReference.Combine(ManifestFileName.Directory, FileName).FullName);
+						FileInfo ModuleInfo = new(FileReference.Combine(ManifestFileName.Directory, FileName).FullName);
 						if (!ModuleInfo.Exists || ModuleInfo.LastWriteTimeUtc > ManifestTime)
 						{
 							return false;

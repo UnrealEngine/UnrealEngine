@@ -76,7 +76,7 @@ namespace UnrealBuildTool
 		/// <returns>The JsonObject representation of this object.</returns>
 		public JsonObject ToJsonObject()
 		{
-			JsonObject CustomBuildStepObject = new JsonObject();
+			JsonObject CustomBuildStepObject = new();
 			foreach (KeyValuePair<UnrealTargetPlatform, string[]> Pair in HostPlatformToCommands.OrderBy(x => x.Key.ToString()))
 			{
 				CustomBuildStepObject.AddOrSetFieldValue(Pair.Key.ToString(), Pair.Value);

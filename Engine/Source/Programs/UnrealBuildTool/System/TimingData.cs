@@ -69,7 +69,7 @@ namespace UnrealBuildTool
 			int ChildCount = Reader.ReadInt32();
 			for (int i = 0; i < ChildCount; ++i)
 			{
-				TimingData NewChild = new TimingData(Reader);
+				TimingData NewChild = new(Reader);
 				Children.Add(NewChild.Name, NewChild);
 			}
 		}
@@ -137,7 +137,7 @@ namespace UnrealBuildTool
 		/// <returns>A deep clone of this event.</returns>
 		public TimingData Clone()
 		{
-			TimingData ClonedTimingData = new TimingData(Name, Type)
+			TimingData ClonedTimingData = new(Name, Type)
 			{
 				ExclusiveDuration = ExclusiveDuration,
 			};

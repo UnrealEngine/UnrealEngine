@@ -138,7 +138,7 @@ namespace UnrealBuildTool
 		/// <returns>True if the build version could be read, false otherwise</returns>
 		public static bool TryParse(JsonObject Object, [NotNullWhen(true)] out BuildVersion? Version)
 		{
-			BuildVersion NewVersion = new BuildVersion();
+			BuildVersion NewVersion = new();
 
 			// Properties can't be passed as 'out' arguments, so read each field into a local first and then assign.
 			if (!Object.TryGetIntegerField("MajorVersion", out int MajorVersion) || !Object.TryGetIntegerField("MinorVersion", out int MinorVersion) || !Object.TryGetIntegerField("PatchVersion", out int PatchVersion))
@@ -186,7 +186,7 @@ namespace UnrealBuildTool
 		/// <param name="FileName">The filename to write to</param>
 		public void Write(FileReference FileName)
 		{
-			using (StreamWriter Writer = new StreamWriter(FileName.FullName))
+			using (StreamWriter Writer = new(FileName.FullName))
 			{
 				Write(Writer);
 			}
@@ -199,7 +199,7 @@ namespace UnrealBuildTool
 		/// <param name="Logger">Logger for output</param>
 		public void WriteIfModified(FileReference FileName, ILogger Logger)
 		{
-			using StringWriter Writer = new StringWriter();
+			using StringWriter Writer = new();
 			Write(Writer);
 			Utils.WriteFileIfChanged(FileName, Writer.ToString(), Logger);
 		}
@@ -210,7 +210,7 @@ namespace UnrealBuildTool
 		/// <param name="Writer">Writer for output text</param>
 		public void Write(TextWriter Writer)
 		{
-			using (JsonWriter OtherWriter = new JsonWriter(Writer))
+			using (JsonWriter OtherWriter = new(Writer))
 			{
 				OtherWriter.WriteObjectStart();
 				WriteProperties(OtherWriter);

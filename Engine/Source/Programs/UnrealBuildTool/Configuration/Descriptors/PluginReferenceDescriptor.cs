@@ -176,7 +176,7 @@ namespace UnrealBuildTool
 
 		private JsonObject ToJsonObject()
 		{
-			JsonObject PluginReferenceObject = new JsonObject();
+			JsonObject PluginReferenceObject = new();
 			PluginReferenceObject.AddOrSetFieldValue("Name", Name);
 			PluginReferenceObject.AddOrSetFieldValue("Enabled", bEnabled);
 			if (bEnabled && bOptional)
@@ -302,7 +302,7 @@ namespace UnrealBuildTool
 			{
 				PluginReferenceName = RawObject.GetStringField("Name");
 
-				PluginReferenceDescriptor Descriptor = new PluginReferenceDescriptor(PluginReferenceName, null, RawObject.GetBoolField("Enabled"));
+				PluginReferenceDescriptor Descriptor = new(PluginReferenceName, null, RawObject.GetBoolField("Enabled"));
 				RawObject.TryGetBoolField("Optional", out Descriptor.bOptional);
 				RawObject.TryGetBoolField("Activate", out Descriptor.bActivate);
 				RawObject.TryGetStringField("Description", out Descriptor.Description);

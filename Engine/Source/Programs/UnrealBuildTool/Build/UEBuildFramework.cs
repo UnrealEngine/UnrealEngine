@@ -158,7 +158,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		List<XCFrameworkVariantEntry>? LoadXCFrameworkVariants(ILogger Logger)
 		{
-			XmlDocument PlistDoc = new XmlDocument();
+			XmlDocument PlistDoc = new();
 			PlistDoc.Load(FileReference.Combine(FrameworkDirectory!, "Info.plist").FullName);
 			return LoadXCFrameworkVariants(PlistDoc, Logger);
 		}
@@ -180,7 +180,7 @@ namespace UnrealBuildTool
 				else
 				{
 					Stream InfoPlist = Entry.Open();
-					XmlDocument PlistDoc = new XmlDocument();
+					XmlDocument PlistDoc = new();
 					PlistDoc.Load(InfoPlist);
 					return LoadXCFrameworkVariants(PlistDoc, Logger);
 				}				

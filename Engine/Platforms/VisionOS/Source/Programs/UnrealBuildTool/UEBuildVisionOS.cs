@@ -118,7 +118,7 @@ namespace UnrealBuildTool
 		public override UEToolChain CreateToolChain(ReadOnlyTargetRules Target)
 		{
 			VisionOSProjectSettings ProjectSettings = ((VisionOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.VisionOS)).ReadProjectSettings(Target.ProjectFile);
-			VisionOSToolChain NewToolChain = new VisionOSToolChain(Target, ProjectSettings, Logger);
+			VisionOSToolChain NewToolChain = new(Target, ProjectSettings, Logger);
 			SDKVersionFloat = NewToolChain.SDKVersionFloat;
 			return NewToolChain;
 		}

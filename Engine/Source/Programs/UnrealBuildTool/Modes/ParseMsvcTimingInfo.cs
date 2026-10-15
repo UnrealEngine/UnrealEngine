@@ -97,13 +97,13 @@ namespace UnrealBuildTool
 			}
 
 			// Build the summary.
-			TimingData Summary = new TimingData(InputFile.FullName.Replace(".timing.txt", String.Empty, StringComparison.Ordinal), TimingDataType.Summary);
+			TimingData Summary = new(InputFile.FullName.Replace(".timing.txt", String.Empty, StringComparison.Ordinal), TimingDataType.Summary);
 			Summary.AddChild(SummarizeParsedTimingData("IncludeTimings", TimingDataType.Include, Includes));
 			Summary.AddChild(SummarizeParsedTimingData("ClassTimings", TimingDataType.Class, Classes));
 			Summary.AddChild(SummarizeParsedTimingData("FunctionTimings", TimingDataType.Function, Functions));
 
 			// Write out the timing binary file.
-			using (BinaryWriter Writer = new BinaryWriter(File.Open(InputFile.ChangeExtension(".cta").FullName, FileMode.Create)))
+			using (BinaryWriter Writer = new(File.Open(InputFile.ChangeExtension(".cta").FullName, FileMode.Create)))
 			{
 				Writer.Write(Summary);
 			}
@@ -113,7 +113,7 @@ namespace UnrealBuildTool
 
 		private static TimingData SummarizeParsedTimingData(string SummaryName, TimingDataType TimingType, IEnumerable<string> Lines)
 		{
-			TimingData Summary = new TimingData(SummaryName, TimingDataType.Summary);
+			TimingData Summary = new(SummaryName, TimingDataType.Summary);
 			List<TimingData> ParsedTimingData = ParseTimingDataFromLines(TimingType, Lines);
 			foreach (TimingData Data in ParsedTimingData)
 			{
@@ -194,7 +194,7 @@ namespace UnrealBuildTool
 
 			LineDepth = TimingDataMatch.Groups["Indent"].Success ? TimingDataMatch.Groups["Indent"].Value.Length : 0;
 
-			TimingData ParsedTimingData = new TimingData(TimingDataMatch.Groups["Name"].Value, TimingType);
+			TimingData ParsedTimingData = new(TimingDataMatch.Groups["Name"].Value, TimingType);
 			ParsedTimingData.ExclusiveDuration = Single.Parse(TimingDataMatch.Groups["Duration"].Value);
 
 			return ParsedTimingData;
@@ -233,12 +233,12 @@ namespace UnrealBuildTool
 				LineIdx++;
 			}
 
-			using (JsonWriter Writer = new JsonWriter(OutputFile))
+			using (JsonWriter Writer = new(OutputFile))
 			{
 				Writer.WriteObjectStart();
 				Writer.WriteArrayStart("traceEvents");
 
-				Stack<float> FinishTimesForIndent = new Stack<float>();
+				Stack<float> FinishTimesForIndent = new();
 				FinishTimesForIndent.Push(0.0f);
 
 				float StartTime = 0.0f;
@@ -314,7 +314,7 @@ namespace UnrealBuildTool
 				ClassNameToTime[ClassName] = Time;
 			}
 
-			using (StreamWriter Writer = new StreamWriter(OutputFile.FullName))
+			using (StreamWriter Writer = new(OutputFile.FullName))
 			{
 				foreach (KeyValuePair<string, float> Pair in ClassNameToTime.OrderByDescending(x => x.Value))
 				{

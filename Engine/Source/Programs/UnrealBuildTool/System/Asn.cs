@@ -54,7 +54,7 @@ namespace UnrealBuildTool
 			int Length = ReadLength(Reader);
 
 			// Unpack the type
-			FieldInfo Field = new FieldInfo();
+			FieldInfo Field = new();
 			Field.TagClass = (Type >> 6);
 			Field.bPrimitive = (Type & 0x20) == 0;
 			Field.Tag = (FieldTag)(Type & 0x1f);

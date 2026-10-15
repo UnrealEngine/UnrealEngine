@@ -226,7 +226,7 @@ namespace UnrealBuildTool
 				List<string> FrameworksSearchPaths = [];
 				foreach (UEBuildFramework Framework in CompileEnvironment.AdditionalFrameworks)
 				{
-					FileReference FrameworkPath = new FileReference(Path.GetFullPath(Framework.Name));
+					FileReference FrameworkPath = new(Path.GetFullPath(Framework.Name));
 					if (!FrameworksSearchPaths.Contains(FrameworkPath.Directory.FullName))
 					{
 						Arguments.Add($"-F \"{NormalizeCommandLinePath(FrameworkPath.Directory, RootPaths)}\"");
@@ -246,7 +246,7 @@ namespace UnrealBuildTool
 		{
 			if (FrameworkName.EndsWith(".framework", StringComparison.Ordinal))
 			{
-				FileReference frameworkPath = new FileReference(FrameworkName);
+				FileReference frameworkPath = new(FrameworkName);
 				LinkArguments.Add($"-F \"{NormalizeCommandLinePath(frameworkPath.Directory, linkEnvironment.RootPaths)}\"");
 				FrameworkName = Path.GetFileNameWithoutExtension(FrameworkName);
 			}
@@ -448,7 +448,7 @@ namespace UnrealBuildTool
 				List<FileItem> PerArchOutputFiles = [];
 				foreach (UnrealArch Arch in LinkEnvironment.Architectures.Architectures)
 				{
-					LinkEnvironment ArchEnvironment = new LinkEnvironment(LinkEnvironment, Arch);
+					LinkEnvironment ArchEnvironment = new(LinkEnvironment, Arch);
 					if (!bBuildImportLibraryOnly)
 					{
 						ArchEnvironment.OutputFilePaths = [.. LinkEnvironment.OutputFilePaths.Select(x => new FileReference($"{LinkEnvironment.IntermediateDirectory}/{Path.GetFileName(x.FullName)}_{Arch}"))];
@@ -491,7 +491,7 @@ namespace UnrealBuildTool
 
 		private FileItem MakeStubItem(LinkEnvironment LinkEnvironment, string DylibPath)
 		{
-			FileReference DylibPathRef = new FileReference(DylibPath);
+			FileReference DylibPathRef = new(DylibPath);
 			bool bIsEngineDylib = DylibPathRef.IsUnderDirectory(Unreal.EngineDirectory);
 
 			string IntermediateDirectory = (ProjectFile == null || LinkEnvironment.OutputFilePaths.All(x => x.IsUnderDirectory(Unreal.EngineDirectory)) || bIsEngineDylib ? Unreal.EngineDirectory : ProjectFile.Directory) + "/Intermediate/Build/Mac";
@@ -752,7 +752,7 @@ namespace UnrealBuildTool
 						MapFileBaseName = MapFileBaseName.Substring(0, AppIdx);
 					}
 
-					FileReference MapFilePath = new FileReference(MapFileBaseName + ".map");
+					FileReference MapFilePath = new(MapFileBaseName + ".map");
 					FileItem MapFile = FileItem.GetItemByFileReference(MapFilePath);
 					LinkArguments.Add(String.Format("-Wl,-map,\"{0}\"", MapFilePath));
 					LinkAction.ProducedItems.Add(MapFile);
@@ -943,7 +943,7 @@ namespace UnrealBuildTool
 							}
 							BinaryPath = Path.Combine(BinaryPath, BuildProductPair.Key.GetFileName());
 							BinaryPath = Path.ChangeExtension(BinaryPath, DSYMExtension);
-							FileReference Ref = new FileReference(BinaryPath);
+							FileReference Ref = new(BinaryPath);
 							BuildProducts[Ref] = BuildProductType.SymbolFile;
 						}
 					}

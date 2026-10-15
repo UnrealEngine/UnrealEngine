@@ -2217,7 +2217,7 @@ namespace UnrealBuildTool
 		/// <returns>New toolchain instance.</returns>
 		public override UEToolChain CreateToolChain(ReadOnlyTargetRules Target)
 		{
-			VCToolChain toolchain = new VCToolChain(Target, Logger);
+			VCToolChain toolchain = new(Target, Logger);
 			if (Target.StaticAnalyzer == StaticAnalyzer.PVSStudio)
 			{
 				return new PVSToolChain(Target, toolchain, Logger);
@@ -2359,7 +2359,7 @@ omp_min_threads=1",
 		/// </summary>
 		public override void RegisterBuildPlatforms(ILogger Logger)
 		{
-			MicrosoftPlatformSDK SDK = new MicrosoftPlatformSDK(Logger);
+			MicrosoftPlatformSDK SDK = new(Logger);
 
 			// Register this build platform for Win64 (no more Win32)
 			UEBuildPlatform.RegisterBuildPlatform(new WindowsPlatform(UnrealTargetPlatform.Win64, SDK, Logger), Logger);

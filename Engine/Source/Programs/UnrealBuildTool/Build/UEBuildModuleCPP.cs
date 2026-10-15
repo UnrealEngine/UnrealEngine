@@ -496,8 +496,8 @@ namespace UnrealBuildTool
 					&& Manifest.ToolChainVersion != null && Manifest.ToolChainVersion.Components.Count >= 2
 					&& Target.WindowsPlatform.Environment != null && Target.WindowsPlatform.Environment.ToolChainVersion.Components.Count >= 2)
 				{
-					VersionNumber ManifestFamily = new VersionNumber(Manifest.ToolChainVersion.GetComponent(0), Manifest.ToolChainVersion.GetComponent(1));
-					VersionNumber CurrentFamily  = new VersionNumber(Target.WindowsPlatform.Environment.ToolChainVersion.GetComponent(0), Target.WindowsPlatform.Environment.ToolChainVersion.GetComponent(1));
+					VersionNumber ManifestFamily = new(Manifest.ToolChainVersion.GetComponent(0), Manifest.ToolChainVersion.GetComponent(1));
+					VersionNumber CurrentFamily  = new(Target.WindowsPlatform.Environment.ToolChainVersion.GetComponent(0), Target.WindowsPlatform.Environment.ToolChainVersion.GetComponent(1));
 
 					if (ManifestFamily > CurrentFamily)
 					{
@@ -645,7 +645,7 @@ namespace UnrealBuildTool
 				CppCompileEnvironment.UserIncludePaths.Add(IntermediateDirectory);
 				ModuleCompileEnvironment.UserIncludePaths.Add(IntermediateDirectory);
 
-				CppCompileEnvironment ProtoCompileEnvironment = new CppCompileEnvironment(CppCompileEnvironment);
+				CppCompileEnvironment ProtoCompileEnvironment = new(CppCompileEnvironment);
 				ProtoCompileEnvironment.PrecompiledHeaderAction = PrecompiledHeaderAction.None;
 				ProtoCompileEnvironment.bUseUnity = false;
 				ProtoCompileEnvironment.bWarningsAsErrors = false;
@@ -938,7 +938,7 @@ namespace UnrealBuildTool
 			// Create and register a special action that can be used to compile single files (even when unity is enabled) for generated files
 			if (GeneratedFileItems.Count > 0 || TestGeneratedFileItems.Count > 0)
 			{
-				CppCompileEnvironment SingleGeneratedCPPCompileEnvironment = new CppCompileEnvironment(GeneratedCPPCompileEnvironment);
+				CppCompileEnvironment SingleGeneratedCPPCompileEnvironment = new(GeneratedCPPCompileEnvironment);
 				SingleGeneratedCPPCompileEnvironment.PrecompiledHeaderAction = PrecompiledHeaderAction.None;
 				SingleGeneratedCPPCompileEnvironment.bUseUnity = false;
 				foreach (DirectoryReference Directory in GeneratedFileItems.Concat(TestGeneratedFileItems).Select(x => x.Location.Directory).Distinct())
@@ -950,7 +950,7 @@ namespace UnrealBuildTool
 			// Create and register a special action that can be used to compile single files (even when unity is enabled) for normal files
 			if (ModuleDirectories.Any())
 			{
-				CppCompileEnvironment SingleCompileEnvironment = new CppCompileEnvironment(CppCompileEnvironment);
+				CppCompileEnvironment SingleCompileEnvironment = new(CppCompileEnvironment);
 				SingleCompileEnvironment.PrecompiledHeaderAction = PrecompiledHeaderAction.None;
 				SingleCompileEnvironment.bUseUnity = false;
 				foreach (DirectoryItem Directory in ModuleDirectories)
@@ -992,7 +992,7 @@ namespace UnrealBuildTool
 			// Compile Swift - which may generate a header that the cpp files need below
 			if (InputFiles.SwiftFiles.Count > 0 && Rules.SwiftInteropHeader != null)
 			{
-				CppCompileEnvironment SwiftCompileEnvironment = new CppCompileEnvironment(ModuleCompileEnvironment);
+				CppCompileEnvironment SwiftCompileEnvironment = new(ModuleCompileEnvironment);
 				// currently nothing is using this header, but it could be helpful to have in swift
 				CreateHeaderForDefinitions(SwiftCompileEnvironment, IntermediateDirectory, "swift", Graph);
 				SwiftCompileEnvironment.ForceIncludeFiles.Clear();
@@ -1062,7 +1062,7 @@ namespace UnrealBuildTool
 			// Compile C files. Do not use a PCH here, because a C++ PCH is not compatible with C source files.
 			if (InputFiles.CFiles.Count > 0)
 			{
-				CppCompileEnvironment CCompileEnvironment = new CppCompileEnvironment(ModuleCompileEnvironment);
+				CppCompileEnvironment CCompileEnvironment = new(ModuleCompileEnvironment);
 				CCompileEnvironment.bUseUnity = bModuleUsesUnityBuild && Rules.UnityFileTypes.HasFlag(ModuleRules.UnityFileType.C);
 				CreateHeaderForDefinitions(CCompileEnvironment, IntermediateDirectory, "c", Graph);
 
@@ -1081,7 +1081,7 @@ namespace UnrealBuildTool
 			// Compile CC files
 			if (InputFiles.CCFiles.Count > 0)
 			{
-				CppCompileEnvironment CCCompileEnvironment = new CppCompileEnvironment(CppCompileEnvironment);
+				CppCompileEnvironment CCCompileEnvironment = new(CppCompileEnvironment);
 				CCCompileEnvironment.bUseUnity = bModuleUsesUnityBuild && Rules.UnityFileTypes.HasFlag(ModuleRules.UnityFileType.CC);
 				CreateHeaderForDefinitions(CCCompileEnvironment, IntermediateDirectory, "cc", Graph);
 
@@ -1100,7 +1100,7 @@ namespace UnrealBuildTool
 			// Compile CXX files
 			if (InputFiles.CXXFiles.Count > 0)
 			{
-				CppCompileEnvironment CXXCompileEnvironment = new CppCompileEnvironment(CppCompileEnvironment);
+				CppCompileEnvironment CXXCompileEnvironment = new(CppCompileEnvironment);
 				CXXCompileEnvironment.bUseUnity = bModuleUsesUnityBuild && Rules.UnityFileTypes.HasFlag(ModuleRules.UnityFileType.CXX);
 				CreateHeaderForDefinitions(CXXCompileEnvironment, IntermediateDirectory, "cxx", Graph);
 
@@ -1119,7 +1119,7 @@ namespace UnrealBuildTool
 			// Compile M files. Do not use a PCH here, because a C++ PCH is not compatible with Objective-C source files.
 			if (InputFiles.MFiles.Count > 0)
 			{
-				CppCompileEnvironment MCompileEnvironment = new CppCompileEnvironment(ModuleCompileEnvironment);
+				CppCompileEnvironment MCompileEnvironment = new(ModuleCompileEnvironment);
 				MCompileEnvironment.bUseUnity = bModuleUsesUnityBuild && Rules.UnityFileTypes.HasFlag(ModuleRules.UnityFileType.M);
 				CreateHeaderForDefinitions(MCompileEnvironment, IntermediateDirectory, "m", Graph);
 
@@ -1138,7 +1138,7 @@ namespace UnrealBuildTool
 			// Compile MM files
 			if (InputFiles.MMFiles.Count > 0)
 			{
-				CppCompileEnvironment MMCompileEnvironment = new CppCompileEnvironment(CppCompileEnvironment);
+				CppCompileEnvironment MMCompileEnvironment = new(CppCompileEnvironment);
 				MMCompileEnvironment.bUseUnity = bModuleUsesUnityBuild && Rules.UnityFileTypes.HasFlag(ModuleRules.UnityFileType.MM);
 				CreateHeaderForDefinitions(MMCompileEnvironment, IntermediateDirectory, "mm", Graph);
 
@@ -1162,7 +1162,7 @@ namespace UnrealBuildTool
 			{
 				DirectoryReference.CreateDirectory(PrecompiledManifestLocation.Directory);
 
-				PrecompiledManifest Manifest = new PrecompiledManifest();
+				PrecompiledManifest Manifest = new();
 				Manifest.OutputFiles.AddRange(LinkInputFiles.Select(x => x.Location));
 
 				// Store the compiler and MSVC toolchain version to detect ABI mismatches
@@ -1183,7 +1183,7 @@ namespace UnrealBuildTool
 			if (Rules.Target.bWithLiveCoding)
 			{
 				StringWriter StringWriter = new();
-				using (JsonWriter Writer = new JsonWriter(StringWriter))
+				using (JsonWriter Writer = new(StringWriter))
 				{
 					Writer.WriteObjectStart();
 					Writer.WriteObjectStart("RemapUnityFiles");
@@ -1641,7 +1641,7 @@ namespace UnrealBuildTool
 			FileItem WrapperFile = CreatePCHWrapperFile(WrapperLocation, DefinitionsFileItem!, HeaderFile, Graph);
 
 			// Create a new C++ environment that is used to create the PCH.
-			CppCompileEnvironment CompileEnvironment = new CppCompileEnvironment(ModuleCompileEnvironment);
+			CppCompileEnvironment CompileEnvironment = new(ModuleCompileEnvironment);
 			CompileEnvironment.Definitions.Clear();
 			CompileEnvironment.PrecompiledHeaderAction = PrecompiledHeaderAction.Create;
 			CompileEnvironment.PrecompiledHeaderIncludeFilename = WrapperFile.Location;
@@ -1732,7 +1732,7 @@ namespace UnrealBuildTool
 
 					FileReference SharedDefinitionsLocation = FileReference.Combine(Template.OutputDir, $"SharedDefinitions.{Template.Module.Name}{Variant}.h");
 					List<string> NewDefinitions = [];
-					StringBuilder Writer = new StringBuilder();
+					StringBuilder Writer = new();
 					WriteDefinitions($"Shared Definitions for {Template.Module.Name}{Variant}", [], Definitions, [], Writer);
 					FileItem SharedDefinitionsFileItem = Graph.CreateIntermediateTextFile(SharedDefinitionsLocation, Writer.ToString(), AllowAsync: false);
 
@@ -1741,7 +1741,7 @@ namespace UnrealBuildTool
 					FileItem WrapperFile = CreatePCHWrapperFile(WrapperLocation, SharedDefinitionsFileItem, Template.HeaderFile, Graph);
 
 					// Create the compile environment for this PCH
-					CppCompileEnvironment CompileEnvironment = new CppCompileEnvironment(Template.BaseCompileEnvironment);
+					CppCompileEnvironment CompileEnvironment = new(Template.BaseCompileEnvironment);
 					CompileEnvironment.Definitions.Clear();
 					CompileEnvironment.PrecompiledHeaderAction = PrecompiledHeaderAction.Create;
 					CompileEnvironment.PrecompiledHeaderIncludeFilename = WrapperFile.Location;
@@ -2077,7 +2077,7 @@ namespace UnrealBuildTool
 			bool bAdaptiveUnityDisablesPCH = isEngine ? Target.bAdaptiveUnityDisablesPCH : Target.bAdaptiveUnityDisablesPCHForProject;
 			string adaptiveUnityDisablesPCHName = isEngine ? nameof(Target.bAdaptiveUnityDisablesPCH) : nameof(Target.bAdaptiveUnityDisablesPCHForProject);
 
-			CPPOutput OutputFiles = new CPPOutput();
+			CPPOutput OutputFiles = new();
 
 			if (NormalFiles.Count > 0)
 			{
@@ -2114,7 +2114,7 @@ namespace UnrealBuildTool
 				Graph.AddDiagnostic($"[Adaptive Build] Excluded from {Name} unity file: " + String.Join(", ", AdaptiveFiles.Select(File => Path.GetFileName(File.AbsolutePath))));
 
 				// Create the new compile environment. Always turn off PCH due to different compiler settings.
-				CppCompileEnvironment AdaptiveUnityEnvironment = new CppCompileEnvironment(ModuleCompileEnvironment);
+				CppCompileEnvironment AdaptiveUnityEnvironment = new(ModuleCompileEnvironment);
 				AdaptiveUnityEnvironment.AdditionalPrerequisites = [.. AdaptiveUnityEnvironment.AdditionalPrerequisites.Concat(CompileEnvironment.AdditionalPrerequisites).Distinct()];
 				AdaptiveUnityEnvironment.UserIncludePaths.UnionWith(CompileEnvironment.SharedUserIncludePaths);
 				AdaptiveUnityEnvironment.bDisableStaticAnalysis = CompileEnvironment.bDisableStaticAnalysis;
@@ -2180,12 +2180,12 @@ namespace UnrealBuildTool
 
 		static CPPOutput CompileAdaptiveNonUnityFilesWithDedicatedPCH(UEToolChain ToolChain, CppCompileEnvironment CompileEnvironment, List<FileItem> Files, DirectoryReference IntermediateDirectory, string ModuleName, IActionGraphBuilder Graph)
 		{
-			CPPOutput Output = new CPPOutput();
+			CPPOutput Output = new();
 			// Pre-allocate as much space as we're likely to need for a single include directive, to save reallocations.
 			// The default capacity of 16 chars is too small for many includes.
-			StringBuilder TempStorageForCopyIncludes = new StringBuilder(512);
+			StringBuilder TempStorageForCopyIncludes = new(512);
 			// 16KB of headers is a reasonable estimate to save reallocation.
-			StringBuilder WrapperContents = new StringBuilder(1024 * 16);
+			StringBuilder WrapperContents = new(1024 * 16);
 			foreach (FileItem File in Files)
 			{
 				WrapperContents.Clear();
@@ -2199,7 +2199,7 @@ namespace UnrealBuildTool
 					FileString = FileString.Replace('\\', '/');
 					WriteDefinitions($"Dedicated PCH for {FileString}", [], CompileEnvironment.Definitions, [], WrapperContents);
 					WrapperContents.AppendLine();
-					using (StreamReader Reader = new StreamReader(File.Location.FullName))
+					using (StreamReader Reader = new(File.Location.FullName))
 					{
 						CppIncludeParser.CopyIncludeDirectives(Reader, WrapperContents, TempStorageForCopyIncludes);
 					}
@@ -2210,7 +2210,7 @@ namespace UnrealBuildTool
 				FileItem DedicatedPchFile = Graph.CreateIntermediateTextFile(DedicatedPchLocation, WrapperContents.ToString());
 
 				// Create a new C++ environment to compile the PCH
-				CppCompileEnvironment PchEnvironment = new CppCompileEnvironment(CompileEnvironment);
+				CppCompileEnvironment PchEnvironment = new(CompileEnvironment);
 				PchEnvironment.Definitions.Clear();
 				PchEnvironment.UserIncludePaths.Add(File.Location.Directory); // Need to be able to include headers in the same directory as the source file
 				PchEnvironment.PrecompiledHeaderAction = PrecompiledHeaderAction.Create;
@@ -2221,7 +2221,7 @@ namespace UnrealBuildTool
 				Output.ObjectFiles.AddRange(PchOutput.ObjectFiles);
 
 				// Create a new C++ environment to compile the original file
-				CppCompileEnvironment FileEnvironment = new CppCompileEnvironment(CompileEnvironment);
+				CppCompileEnvironment FileEnvironment = new(CompileEnvironment);
 				FileEnvironment.Definitions.Clear();
 				FileEnvironment.PrecompiledHeaderAction = PrecompiledHeaderAction.Include;
 				FileEnvironment.PrecompiledHeaderIncludeFilename = DedicatedPchFile.Location;
@@ -2374,7 +2374,7 @@ namespace UnrealBuildTool
 		static FileItem CreatePCHWrapperFile(FileReference OutputFile, FileItem DefinitionsFile, FileItem IncludedFile, IActionGraphBuilder Graph)
 		{
 			// Build the contents of the wrapper file
-			StringBuilder WrapperContents = new StringBuilder();
+			StringBuilder WrapperContents = new();
 			{
 				WrapperContents.AppendLine("// Generated by UnrealBuildTool (UEBuildModuleCPP.cs) : PCH for {0}", IncludedFile.Name);
 				WrapperContents.AppendLine("#pragma once");
@@ -2686,7 +2686,7 @@ namespace UnrealBuildTool
 		/// <returns>The new module compile environment.</returns>
 		public CppCompileEnvironment CreateModuleCompileEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment BaseCompileEnvironment, ILogger Logger)
 		{
-			CppCompileEnvironment Result = new CppCompileEnvironment(BaseCompileEnvironment);
+			CppCompileEnvironment Result = new(BaseCompileEnvironment);
 
 			// Override compile environment
 			Result.bUseUnity = Rules.bUseUnity;
@@ -2920,7 +2920,7 @@ namespace UnrealBuildTool
 		/// <returns>The new shared PCH compile environment.</returns>
 		public CppCompileEnvironment CreateSharedPCHCompileEnvironment(UEBuildTarget Target, CppCompileEnvironment BaseCompileEnvironment)
 		{
-			CppCompileEnvironment CompileEnvironment = new CppCompileEnvironment(BaseCompileEnvironment);
+			CppCompileEnvironment CompileEnvironment = new(BaseCompileEnvironment);
 
 			// Use the default optimization setting for
 			CompileEnvironment.bOptimizeCode = ShouldEnableOptimization(ModuleRules.CodeOptimization.Default, Target.Configuration, Rules.bTreatAsEngineModule, Rules.bCodeCoverage);
@@ -2988,7 +2988,7 @@ namespace UnrealBuildTool
 		public InputFileCollection FindInputFilesTests(UnrealTargetPlatform Platform, Dictionary<DirectoryItem, FileItem[]> DirectoryToSourceFiles, ILogger Logger)
 		{
 			IReadOnlySet<string> ExcludedNames = UEBuildPlatform.GetBuildPlatform(Platform).GetExcludedFolderNames();
-			InputFileCollection InputFiles = new InputFileCollection();
+			InputFileCollection InputFiles = new();
 
 			SourceDirectories = [];
 			foreach (DirectoryItem Dir in ModuleDirectories)
@@ -3011,7 +3011,7 @@ namespace UnrealBuildTool
 		{
 			IReadOnlySet<string> ExcludedNames = UEBuildPlatform.GetBuildPlatform(Platform).GetExcludedFolderNames();
 
-			InputFileCollection InputFiles = new InputFileCollection();
+			InputFileCollection InputFiles = new();
 
 			SourceDirectories = [];
 			foreach (DirectoryItem Dir in ModuleDirectories)
@@ -3287,7 +3287,7 @@ namespace UnrealBuildTool
 		public static FileItem[] GetSourceFilesAndHeaders(DirectoryItem Directory, ILogger Logger)
 		{
 			bool bIgnoreFileFound;
-			InputFileCollection InputFiles = new InputFileCollection();
+			InputFileCollection InputFiles = new();
 			List<FileItem> Files = [.. FindInputFilesFromDirectory(Directory, InputFiles, out bIgnoreFileFound, Logger)];
 			if (bIgnoreFileFound)
 			{

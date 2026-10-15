@@ -85,7 +85,7 @@ namespace UnrealBuildTool
 		public static XmlDocument ReadXml(FileReference Location)
 		{
 			// Provision data is stored as PKCS7-signed file in ASN.1 BER format
-			using (BinaryReader Reader = new BinaryReader(File.Open(Location.FullName, FileMode.Open, FileAccess.Read)))
+			using (BinaryReader Reader = new(File.Open(Location.FullName, FileMode.Open, FileAccess.Read)))
 			{
 				long Length = Reader.BaseStream.Length;
 				while (Reader.BaseStream.Position < Length)
@@ -103,7 +103,7 @@ namespace UnrealBuildTool
 								{
 									byte[] Data = Reader.ReadBytes(NextField.Length);
 
-									XmlDocument Document = new XmlDocument();
+									XmlDocument Document = new();
 									Document.XmlResolver = null;
 									Document.Load(new MemoryStream(Data));
 									return Document;

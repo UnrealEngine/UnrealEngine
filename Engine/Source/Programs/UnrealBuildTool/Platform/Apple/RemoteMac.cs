@@ -230,7 +230,7 @@ namespace UnrealBuildTool
 			{
 				Logger.LogWarning("No SSH private key found for {UserName}@{ServerName}. Launching SSH to generate one.", UserName, ServerName);
 
-				StringBuilder CommandLine = new StringBuilder();
+				StringBuilder CommandLine = new();
 				CommandLine.AppendFormat("/C \"\"{0}\"", FileReference.Combine(Unreal.EngineDirectory, "Build", "BatchFiles", "MakeAndInstallSSHKey.bat"));
 				CommandLine.AppendFormat(" \"{0}\"", SshExe);
 				CommandLine.AppendFormat(" \"{0}\"", ServerPort);
@@ -441,7 +441,7 @@ namespace UnrealBuildTool
 			// Execute the compile
 			Logger.LogInformation("[Remote] Executing clean...");
 
-			StringBuilder BuildCommandLine = new StringBuilder("Engine/Build/BatchFiles/Mac/Build.sh");
+			StringBuilder BuildCommandLine = new("Engine/Build/BatchFiles/Mac/Build.sh");
 			foreach (string RemoteArgument in RemoteArguments)
 			{
 				BuildCommandLine.AppendFormat(" {0}", EscapeShellArgument(RemoteArgument));
@@ -470,8 +470,8 @@ namespace UnrealBuildTool
 			{
 				foreach (TargetInfo PreBuildTargetInfo in Rules.PreBuildTargets)
 				{
-					RemoteMac PreBuildTargetRemoteMac = new RemoteMac(ProjectFile, Logger);
-					TargetDescriptor PreBuildTargetDesc = new TargetDescriptor(PreBuildTargetInfo.ProjectFile, PreBuildTargetInfo.Name, PreBuildTargetInfo.Platform, PreBuildTargetInfo.Configuration, PreBuildTargetInfo.Architectures, PreBuildTargetInfo.Arguments);
+					RemoteMac PreBuildTargetRemoteMac = new(ProjectFile, Logger);
+					TargetDescriptor PreBuildTargetDesc = new(PreBuildTargetInfo.ProjectFile, PreBuildTargetInfo.Name, PreBuildTargetInfo.Platform, PreBuildTargetInfo.Configuration, PreBuildTargetInfo.Architectures, PreBuildTargetInfo.Arguments);
 
 					Logger.LogInformation("[Remote] Building pre target [{PreTarget}] for [{Target}] ", PreBuildTargetDesc.ToString(), TargetDesc.ToString());
 					if (!PreBuildTargetRemoteMac.Build(PreBuildTargetDesc, RemoteLogFile, false, Logger))
@@ -550,7 +550,7 @@ namespace UnrealBuildTool
 					Logger.LogInformation("[Remote] Exporting certificate for {ProvisioningDataMobileProvisionFile}...", ProvisioningData.MobileProvisionFile);
 
 					string IPPDll = FileReference.Combine(Unreal.EngineDirectory, "Binaries", "DotNET", "IOS", "IPhonePackager.dll").FullName;
-					StringBuilder Arguments = new StringBuilder("\"" + IPPDll + "\" ExportCertificate");
+					StringBuilder Arguments = new("\"" + IPPDll + "\" ExportCertificate");
 					if (TargetDesc.ProjectFile == null)
 					{
 						Arguments.AppendFormat(" \"{0}\"", Unreal.EngineSourceDirectory);
@@ -566,7 +566,7 @@ namespace UnrealBuildTool
 						Arguments.Append(" -tvos");
 					}
 
-					ProcessStartInfo StartInfo = new ProcessStartInfo();
+					ProcessStartInfo StartInfo = new();
 					StartInfo.FileName = FileReference.Combine(Unreal.EngineDirectory, "Build", "BatchFiles", "RunDotnet.bat").FullName;
 					StartInfo.Arguments = Arguments.ToString();
 					if (Utils.RunLocalProcessAndLogOutput(StartInfo, Logger) != 0)
@@ -593,7 +593,7 @@ namespace UnrealBuildTool
 			// Execute the compile
 			Logger.LogInformation("[Remote] Executing build");
 
-			StringBuilder BuildCommandLine = new StringBuilder("Engine/Build/BatchFiles/Mac/Build.sh");
+			StringBuilder BuildCommandLine = new("Engine/Build/BatchFiles/Mac/Build.sh");
 			foreach (string RemoteArgument in RemoteArguments)
 			{
 				BuildCommandLine.AppendFormat(" {0}", EscapeShellArgument(RemoteArgument));
@@ -1016,7 +1016,7 @@ namespace UnrealBuildTool
 
 			// Write a file that protects all the scripts from being overridden by the standard engine filters
 			FileReference ScriptProtectList = FileReference.Combine(TempDir, "RsyncEngineScripts-Protect.txt");
-			using (StreamWriter Writer = new StreamWriter(ScriptProtectList.FullName))
+			using (StreamWriter Writer = new(ScriptProtectList.FullName))
 			{
 				foreach (string ScriptPath in ScriptPaths)
 				{
@@ -1223,7 +1223,7 @@ namespace UnrealBuildTool
 		/// <returns>Exit code from Rsync</returns>
 		private int Rsync(string Arguments, ILogger Logger)
 		{
-			using (Process RsyncProcess = new Process())
+			using (Process RsyncProcess = new())
 			{
 				DataReceivedEventHandler OutputHandler = (E, Args) => { RsyncOutput(Args, false, Logger); };
 				DataReceivedEventHandler ErrorHandler = (E, Args) => { RsyncOutput(Args, true, Logger); };
@@ -1284,7 +1284,7 @@ namespace UnrealBuildTool
 		protected int Execute(string WorkingDirectory, string Command, ILogger Logger, bool bSilent = false)
 		{
 			string FullCommand = String.Format("cd {0} && {1}", EscapeShellArgument(WorkingDirectory), Command);
-			using (Process SSHProcess = new Process())
+			using (Process SSHProcess = new())
 			{
 				DataReceivedEventHandler OutputHandler = (E, Args) => { SshOutput(Args, false, Logger); };
 				DataReceivedEventHandler ErrorHandler = (E, Args) => { SshOutput(Args, true, Logger); };
@@ -1334,14 +1334,14 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		protected int ExecuteAndCaptureOutput(string Command, ILogger Logger, out StringBuilder Output)
 		{
-			StringBuilder FullCommand = new StringBuilder();
+			StringBuilder FullCommand = new();
 			foreach (string CommonSshArgument in CommonSshArguments)
 			{
 				FullCommand.AppendFormat("{0} ", CommonSshArgument);
 			}
 			FullCommand.Append(Command.Replace("\"", "\\\"", StringComparison.Ordinal));
 
-			using (Process SSHProcess = new Process())
+			using (Process SSHProcess = new())
 			{
 				Output = new StringBuilder();
 
@@ -1383,7 +1383,7 @@ namespace UnrealBuildTool
 			}
 
 			// Replace any remote paths with local ones
-			StringBuilder Result = new StringBuilder();
+			StringBuilder Result = new();
 			int StartIdx = 0;
 			foreach (Match? Match in Matches)
 			{

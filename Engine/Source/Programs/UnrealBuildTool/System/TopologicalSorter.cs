@@ -65,7 +65,7 @@ namespace UnrealBuildTool
 		/// It's only needed for diagnostic purposes i.e. when we find a cycle we use Callstack
 		/// to output all the cycle's nodes.
 		/// </summary>
-		private readonly Stack<GraphNode> Callstack = new Stack<GraphNode>();
+		private readonly Stack<GraphNode> Callstack = new();
 
 		/// <summary>
 		/// The resulting sequence of nodes (T, provided by the user) in the topological order.
@@ -180,7 +180,7 @@ namespace UnrealBuildTool
 			// Create graph node objects.
 			foreach (T Node in AllNodes)
 			{
-				GraphNode GraphNode = new GraphNode(Node);
+				GraphNode GraphNode = new(Node);
 
 				Nodes.Add(GraphNode);
 				NodeToGraphNode.Add(Node, GraphNode);

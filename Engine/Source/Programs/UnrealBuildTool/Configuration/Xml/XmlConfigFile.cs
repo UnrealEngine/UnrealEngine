@@ -61,9 +61,9 @@ namespace UnrealBuildTool
 		/// <returns>True if the document could be read, false otherwise</returns>
 		public static bool TryRead(FileReference file, XmlSchema schema, ILogger logger, [NotNullWhen(true)] out XmlConfigFile? outConfigFile)
 		{
-			XmlConfigFile configFile = new XmlConfigFile(file);
+			XmlConfigFile configFile = new(file);
 
-			XmlReaderSettings settings = new XmlReaderSettings();
+			XmlReaderSettings settings = new();
 			settings.Schemas.Add(schema);
 			settings.ValidationType = ValidationType.Schema;
 			settings.ValidationEventHandler += configFile.ValidationEvent;

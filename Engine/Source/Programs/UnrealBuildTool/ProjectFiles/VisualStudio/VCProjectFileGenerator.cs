@@ -113,7 +113,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The settings object
 		/// </summary>
-		protected VCProjectFileSettings Settings = new VCProjectFileSettings();
+		protected VCProjectFileSettings Settings = new();
 
 		/// <summary>
 		/// Set to true to enable a project for each target, and do not put the target type into the configuration
@@ -577,7 +577,7 @@ namespace UnrealBuildTool
 
 		private void WriteCommonPropsFile(ILogger Logger)
 		{
-			StringBuilder VCCommonTargetFileContent = new StringBuilder();
+			StringBuilder VCCommonTargetFileContent = new();
 			VCCommonTargetFileContent.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
 			VCCommonTargetFileContent.AppendLine("<Project xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">");
 
@@ -682,7 +682,7 @@ namespace UnrealBuildTool
 
 				DirectoryReference AutomationToolDir = DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Programs", "AutomationTool");
 				DirectoryReference AutomationToolBinariesDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "DotNET", "AutomationTool");
-				XDocument AutomationToolDocument = new XDocument(
+				XDocument AutomationToolDocument = new(
 					new XElement(NS + "Project",
 						new XAttribute("ToolsVersion", VCProjectFileGenerator.GetProjectFileToolVersionString(Settings.ProjectFileFormat)),
 						new XAttribute("DefaultTargets", "Build"),
@@ -701,9 +701,9 @@ namespace UnrealBuildTool
 							{
 								string BaseFilename = FileReference.Combine(AutomationToolBinariesDir, AutomationProject.ProjectFilePath.GetFileNameWithoutExtension()).FullName;
 								return new List<XElement>() {
-										new XElement(NS + "Delete", new XAttribute("Files", BaseFilename + ".dll")),
-										new XElement(NS + "Delete", new XAttribute("Files", BaseFilename + ".dll.config")),
-										new XElement(NS + "Delete", new XAttribute("Files", BaseFilename + ".pdb"))
+										new(NS + "Delete", new XAttribute("Files", BaseFilename + ".dll")),
+										new(NS + "Delete", new XAttribute("Files", BaseFilename + ".dll.config")),
+										new(NS + "Delete", new XAttribute("Files", BaseFilename + ".pdb"))
 									};
 							}
 							)
@@ -711,10 +711,10 @@ namespace UnrealBuildTool
 					)
 				);
 
-				StringBuilder Output = new StringBuilder();
+				StringBuilder Output = new();
 				Output.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
 
-				XmlWriterSettings XmlSettings = new XmlWriterSettings();
+				XmlWriterSettings XmlSettings = new();
 				XmlSettings.Indent = true;
 				XmlSettings.OmitXmlDeclaration = true;
 
@@ -816,7 +816,7 @@ namespace UnrealBuildTool
 			{
 				DirectoryReference.CreateDirectory(SolutionOptionsFileName.Directory);
 
-				VCSolutionOptions Options = new VCSolutionOptions(Settings.ProjectFileFormat);
+				VCSolutionOptions Options = new(Settings.ProjectFileFormat);
 
 				// Set the default configuration and startup project
 				VisualStudioPrimarySolutionProjectParams? DefaultConfig = SolutionVcxProjectParamsList.Find(x =>
@@ -835,7 +835,7 @@ namespace UnrealBuildTool
 				}
 
 				// Mark all the projects as closed by default, apart from the startup project
-				VCSolutionExplorerState ExplorerState = new VCSolutionExplorerState();
+				VCSolutionExplorerState ExplorerState = new();
 				Options.SetExplorerState(ExplorerState);
 
 				// Write the file
@@ -848,7 +848,7 @@ namespace UnrealBuildTool
 
 		private bool WriteVsConfigFile(ILogger Logger)
 		{
-			StringBuilder VsConfigFileContent = new StringBuilder();
+			StringBuilder VsConfigFileContent = new();
 
 			VsConfigFileContent.AppendLine("{");
 			VsConfigFileContent.AppendLine("  \"version\": \"1.0\",");
@@ -986,7 +986,7 @@ namespace UnrealBuildTool
 		protected override void WriteDebugSolutionFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, DirectoryReference IntermediateProjectFilesPath, ILogger Logger)
 		{
 			//build and collect UnrealVS configuration
-			StringBuilder UnrealVSContent = new StringBuilder();
+			StringBuilder UnrealVSContent = new();
 			foreach (UnrealTargetPlatform SupportedPlatform in SupportedPlatforms)
 			{
 				PlatformProjectGenerator? ProjGenerator = PlatformProjectGenerators.GetPlatformProjectGenerator(SupportedPlatform, true);

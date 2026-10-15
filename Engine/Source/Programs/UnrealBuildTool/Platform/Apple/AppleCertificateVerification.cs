@@ -46,8 +46,8 @@ namespace UnrealBuildTool
 		/// </summary>
 	    private bool FoundInterferingCerts(X509Certificate2Collection CertCollection)
 	    {
-	    	Regex CertOrgRegex = new Regex(@"OU=([^,]+)", RegexOptions.IgnoreCase);
-			Regex CertCommonNameRegex = new Regex(@"CN=([^,]+)", RegexOptions.IgnoreCase);
+	    	Regex CertOrgRegex = new(@"OU=([^,]+)", RegexOptions.IgnoreCase);
+			Regex CertCommonNameRegex = new(@"CN=([^,]+)", RegexOptions.IgnoreCase);
 			HashSet<string> IdentityHashes = AppleCodeSign.GetCodeSigningIdentityHashes();
 
 			foreach (X509Certificate2 FoundCert in CertCollection)

@@ -34,7 +34,7 @@ internal class VCSharpProjectFile : MSBuildProjectFile
 	{
 		try
 		{
-			XmlDocument Document = new XmlDocument();
+			XmlDocument Document = new();
 			Document.Load(InitFilePath.FullName);
 
 			// Check the root element is the right type

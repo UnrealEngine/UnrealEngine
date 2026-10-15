@@ -354,7 +354,7 @@ namespace UnrealBuildTool
 			CustomConfig ??= String.Empty;
 
 			// Get the key to use for the cache. It cannot be null, so we use the engine directory if a project directory is not given.
-			ConfigHierarchyKey Key = new ConfigHierarchyKey(Type, ProjectDir, Platform, CustomConfig, OverrideStrings, HotfixDir, IncludePluginsForTargetType);
+			ConfigHierarchyKey Key = new(Type, ProjectDir, Platform, CustomConfig, OverrideStrings, HotfixDir, IncludePluginsForTargetType);
 
 			ILogger Logger = NullLogger.Instance;
 
@@ -401,7 +401,7 @@ namespace UnrealBuildTool
 
 			foreach (string OverrideString in OverrideStrings)
 			{
-				ConfigFile OverrideFile = new ConfigFile(OverrideString);
+				ConfigFile OverrideFile = new(OverrideString);
 				Files.Add(OverrideFile);
 				Logger.LogInformation("Trying to load override: {OverridePath}", OverrideFile);
 			}
@@ -538,7 +538,7 @@ namespace UnrealBuildTool
 				// Save the dependency
 				if (ConfigValues != null)
 				{
-					ConfigDependencyKey Key = new ConfigDependencyKey(Member.Attribute.ConfigType, ProjectDir, Platform, Member.Attribute.SectionName, KeyName);
+					ConfigDependencyKey Key = new(Member.Attribute.ConfigType, ProjectDir, Platform, Member.Attribute.SectionName, KeyName);
 					ConfigValues[Key] = Values;
 				}
 			}

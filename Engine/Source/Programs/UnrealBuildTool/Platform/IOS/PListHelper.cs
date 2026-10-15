@@ -238,7 +238,7 @@ namespace UnrealBuildTool
 		public static PListHelper CloneDictionaryRootedAt(XmlNode Root)
 		{
 			// Create a new empty dictionary
-			PListHelper Result = new PListHelper();
+			PListHelper Result = new();
 
 			// Copy all of the entries in the source dictionary into the new one
 			XmlNode? NewDictRoot = Result.Doc.DocumentElement?.SelectSingleNode("/plist/dict");
@@ -338,7 +338,7 @@ namespace UnrealBuildTool
 				throw new AccessViolationException("PList has been set to read only and may not be modified");
 			}
 
-			XmlDocument dominant = new XmlDocument();
+			XmlDocument dominant = new();
 			dominant.XmlResolver = null;
 			dominant.LoadXml(dominantPlist);
 
@@ -511,11 +511,11 @@ namespace UnrealBuildTool
 		public string SaveToString()
 		{
 			// Convert the XML back to text in the same style as the original .plist
-			StringBuilder TextOut = new StringBuilder();
+			StringBuilder TextOut = new();
 
 			// Work around the fact it outputs the wrong encoding by default (and set some other settings to get something similar to the input file)
 			TextOut.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
-			XmlWriterSettings Settings = new XmlWriterSettings();
+			XmlWriterSettings Settings = new();
 			Settings.Indent = true;
 			Settings.IndentChars = "\t";
 			Settings.NewLineChars = "\n";

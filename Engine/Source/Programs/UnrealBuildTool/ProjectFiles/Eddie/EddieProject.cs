@@ -142,7 +142,7 @@ namespace UnrealBuildTool
 
 					if (CurGroup.Value.bIsModuleFolder)
 					{
-						StringBuilder ProjectFileContent = new StringBuilder();
+						StringBuilder ProjectFileContent = new();
 
 						ProjectFileContent.Append("# @Eddie Workset@" + ProjectFileGenerator.NewLine);
 						ProjectFileContent.Append("AddWorkset \"" + Path.GetFileName(CurGroup.Key) + ".wkst\" \"" + CurGroup.Value.WorksetPath + "\"" + ProjectFileGenerator.NewLine);
@@ -191,7 +191,7 @@ namespace UnrealBuildTool
 			//	}
 			//}
 
-			StringBuilder ProjectFileContent = new StringBuilder();
+			StringBuilder ProjectFileContent = new();
 
 			ProjectFileContent.Append("# @Eddie Workset@" + ProjectFileGenerator.NewLine);
 			ProjectFileContent.Append("AddWorkset \"" + ToString() + ".wkst\" \"" + ProjectFilePath.FullName + "\"" + ProjectFileGenerator.NewLine);

@@ -358,7 +358,7 @@ namespace UnrealBuildTool.Configuration.CompileWarnings
 		internal static List<VersionWarningLevelDefaultAttribute> EnsureWarningLevelDefaultBounds(IList<VersionWarningLevelDefaultAttribute> attributes)
 		{
 			List<VersionWarningLevelDefaultAttribute> sorted = [.. attributes.OrderBy(a => a.MinVersion)];
-			List<VersionWarningLevelDefaultAttribute> merged = new List<VersionWarningLevelDefaultAttribute>(sorted.Count);
+			List<VersionWarningLevelDefaultAttribute> merged = new(sorted.Count);
 
 			for (int i = 0; i < sorted.Count - 1; i++)
 			{

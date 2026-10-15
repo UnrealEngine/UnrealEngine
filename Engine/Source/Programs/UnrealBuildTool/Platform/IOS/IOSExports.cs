@@ -112,7 +112,7 @@ namespace UnrealBuildTool
 		public static void StripSymbols(UnrealTargetPlatform PlatformType, FileReference SourceFile, FileReference TargetFile, ILogger Logger)
 		{
 			IOSProjectSettings ProjectSettings = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(PlatformType)).ReadProjectSettings(null);
-			IOSToolChain ToolChain = new IOSToolChain(null, ProjectSettings, ClangToolChainOptions.None, Logger);
+			IOSToolChain ToolChain = new(null, ProjectSettings, ClangToolChainOptions.None, Logger);
 			ToolChain.StripSymbols(SourceFile, TargetFile);
 		}
 
@@ -147,7 +147,7 @@ namespace UnrealBuildTool
 			{
 				FileReference OutputFile = FileReference.Combine(StageDirectory, "Assets.car");
 
-				RemoteMac Remote = new RemoteMac(ProjectFile, Logger);
+				RemoteMac Remote = new(ProjectFile, Logger);
 				Remote.RunAssetCatalogTool(Platform, ResourcesDir, OutputFile, Logger);
 			}
 			else
@@ -170,14 +170,14 @@ namespace UnrealBuildTool
 				string ProcessFileName = "/usr/bin/xcrun";
 				string ProcessArguments = IOSToolChain.GetAssetCatalogArgs(Platform, ResourcesDir.FullName, OutputFile.Directory.FullName);
 
-				Process Process = new Process();
+				Process Process = new();
 				Process.StartInfo.FileName = ProcessFileName;
 				Process.StartInfo.Arguments = ProcessArguments;
 				Process.StartInfo.UseShellExecute = false;
 
 				// capture actool's stdout/stderr so a real compile failure (bad icon dimensions, missing
 				// Contents.json, unsupported idiom, etc.) has actionable diagnostics, not just an exit code
-				StringBuilder CapturedOutput = new StringBuilder();
+				StringBuilder CapturedOutput = new();
 				DataReceivedEventHandler OnOutput = (Sender, Args) =>
 				{
 					if (Args.Data != null)
@@ -210,10 +210,10 @@ namespace UnrealBuildTool
 
 		public static void SetSecondaryRemoteMac(string ClientPlatform, FileReference ProjectFile, ILogger Logger)
 		{
-			RemoteMac Remote = new RemoteMac(ProjectFile, Logger, null, true, true);
+			RemoteMac Remote = new(ProjectFile, Logger, null, true, true);
 			Remote.RetrieveFilesGeneratedOnPrimaryMac(ProjectFile, Logger, ClientPlatform);
 
-			RemoteMac SecondaryRemote = new RemoteMac(ProjectFile, Logger, null, false);
+			RemoteMac SecondaryRemote = new(ProjectFile, Logger, null, false);
 			SecondaryRemote.UploadToSecondaryMac(ProjectFile, Logger);
 		}
 
@@ -226,7 +226,7 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		public static void PrepareRemoteMacForDebugging(string ClientPlatform, FileReference ProjectFile, ILogger Logger)
 		{
-			RemoteMac Remote = new RemoteMac(ProjectFile, Logger);
+			RemoteMac Remote = new(ProjectFile, Logger);
 			Remote.PrepareToDebug(ClientPlatform, Logger);
 		}
 
@@ -295,7 +295,7 @@ namespace UnrealBuildTool
 				Directory.CreateDirectory(Path.GetDirectoryName(OutputFileName)!);
 				// we need to have something so Xcode will compile, so we just set the get-task-allow, since we know the value,
 				// which is based on distribution or not (true means debuggable)
-				StringBuilder Text = new StringBuilder();
+				StringBuilder Text = new();
 				Text.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
 				Text.AppendLine("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">");
 				Text.AppendLine("<plist version=\"1.0\">");
@@ -413,8 +413,8 @@ namespace UnrealBuildTool
 						XElement? dictElement = XDoc.Root?.Element("dict");
 						if (dictElement != null)
 						{
-							XElement containerIdKeyNew = new XElement("key", "ICloudContainerIdentifier");
-							XElement containerIdValueNew = new XElement("string", iCloudContainerIdentifier);
+							XElement containerIdKeyNew = new("key", "ICloudContainerIdentifier");
+							XElement containerIdValueNew = new("string", iCloudContainerIdentifier);
 
 							XElement? containerIdKey = dictElement.Elements("key").FirstOrDefault(x => x.Value == "ICloudContainerIdentifier");
 							if (containerIdKey != null)

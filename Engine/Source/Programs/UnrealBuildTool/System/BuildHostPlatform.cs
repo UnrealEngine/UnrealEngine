@@ -130,7 +130,7 @@ namespace UnrealBuildTool
 		public virtual ProcessInfo[] GetProcesses()
 		{
 			Process[] AllProcesses = Process.GetProcesses();
-			List<ProcessInfo> Result = new List<ProcessInfo>(AllProcesses.Length);
+			List<ProcessInfo> Result = new(AllProcesses.Length);
 			foreach (Process Proc in AllProcesses)
 			{
 				try
@@ -232,14 +232,14 @@ namespace UnrealBuildTool
 			// Add the process file name to the module list. This is to make it compatible with the results of Process.Modules on Windows.
 			HashSet<string> Modules = [filename];
 
-			ProcessStartInfo startInfo = new ProcessStartInfo();
+			ProcessStartInfo startInfo = new();
 			startInfo.FileName = "vmmap";
 			startInfo.Arguments = $"{pid} -w";
 			startInfo.CreateNoWindow = true;
 			startInfo.UseShellExecute = false;
 			startInfo.RedirectStandardOutput = true;
 
-			Process process = new Process();
+			Process process = new();
 			process.StartInfo = startInfo;
 			try
 			{

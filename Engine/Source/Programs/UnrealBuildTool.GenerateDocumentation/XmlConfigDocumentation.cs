@@ -78,7 +78,7 @@ internal static class XmlConfigDocumentation
 		Dictionary<string, Dictionary<string, XmlConfigData.TargetMember>> categoryToFields,
 		ILogger logger)
 	{
-		using StreamWriter writer = new StreamWriter(outputFile.FullName);
+		using StreamWriter writer = new(outputFile.FullName);
 		writer.WriteLine("Availability: NoPublish");
 		writer.WriteLine("Title: Build Configuration Properties Page");
 		writer.WriteLine("Crumbs:");
@@ -132,7 +132,7 @@ internal static class XmlConfigDocumentation
 		Dictionary<string, Dictionary<string, XmlConfigData.TargetMember>> categoryToFields,
 		ILogger logger)
 	{
-		using StreamWriter writer = new StreamWriter(outputFile.FullName);
+		using StreamWriter writer = new(outputFile.FullName);
 		writer.WriteLine("<html>");
 		writer.WriteLine("  <body>");
 		writer.WriteLine("  <h2>BuildConfiguration Properties</h2>");

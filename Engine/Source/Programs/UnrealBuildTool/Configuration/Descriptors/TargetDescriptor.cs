@@ -419,7 +419,7 @@ namespace UnrealBuildTool
 					// Check if it's a project file argument
 					if (Argument.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase))
 					{
-						FileReference NewProjectFile = new FileReference(Argument);
+						FileReference NewProjectFile = new(Argument);
 						if (ProjectFile != null && ProjectFile != NewProjectFile)
 						{
 							throw new BuildException("Multiple project files specified on command line (first {0}, then {1})", ProjectFile, NewProjectFile);

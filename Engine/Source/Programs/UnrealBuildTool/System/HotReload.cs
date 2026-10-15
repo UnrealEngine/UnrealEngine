@@ -285,7 +285,7 @@ namespace UnrealBuildTool
 			if (Executable != null)
 			{
 				// Build the mutex name. This should match the name generated in LiveCodingModule.cpp.
-				StringBuilder MutexName = new StringBuilder("Global\\LiveCoding_");
+				StringBuilder MutexName = new("Global\\LiveCoding_");
 				for (int Idx = 0; Idx < Executable.FullName.Length; Idx++)
 				{
 					char Character = Executable.FullName[Idx];
@@ -580,7 +580,7 @@ namespace UnrealBuildTool
 		private static HashSet<string> CreateHashSetFromFileList(IEnumerable<string> Collection)
 		{
 			// Parse it out into a set of filenames
-			HashSet<string> Out = new HashSet<string>(FileReference.Comparer);
+			HashSet<string> Out = new(FileReference.Comparer);
 			foreach (string Line in Collection)
 			{
 				string TrimLine = Line.Trim();
@@ -606,10 +606,10 @@ namespace UnrealBuildTool
 		public static List<LinkedAction> PatchActionsForTarget(BuildConfiguration BuildConfiguration, TargetDescriptor TargetDescriptor, TargetMakefile Makefile, List<LinkedAction> PrerequisiteActions, List<LinkedAction> TargetActionsToExecute, Dictionary<FileReference, FileReference>? InitialPatchedOldLocationToNewLocation, ILogger Logger)
 		{
 			// Get the dependency history
-			CppDependencyCache CppDependencies = new CppDependencyCache();
+			CppDependencyCache CppDependencies = new();
 			CppDependencies.Mount(TargetDescriptor, Makefile.TargetType, Logger);
 
-			ActionHistory History = new ActionHistory();
+			ActionHistory History = new();
 			if (TargetDescriptor.ProjectFile != null)
 			{
 				History.Mount(TargetDescriptor.ProjectFile.Directory);
@@ -924,7 +924,7 @@ namespace UnrealBuildTool
 
 					List<string> Arguments = Utils.ParseArgumentList(Action.CommandArguments);
 
-					Action NewAction = new Action(Action.Inner);
+					Action NewAction = new(Action.Inner);
 					Action.Inner = NewAction;
 
 					// Fix the response file
@@ -1057,7 +1057,7 @@ namespace UnrealBuildTool
 				string NewFileNameWithoutExtension = HotReloadFile.GetFileNameWithoutAnyExtensions();
 
 				// Duplicate the action
-				Action NewAction = new Action(Action);
+				Action NewAction = new(Action);
 				Action.Inner = NewAction;
 
 				// Update this action's list of prerequisite items too
@@ -1149,7 +1149,7 @@ namespace UnrealBuildTool
 			// Do another pass and update any actions that depended on the original file names that we changed
 			foreach (LinkedAction Action in Actions)
 			{
-				Action NewAction = new Action(Action.Inner);
+				Action NewAction = new(Action.Inner);
 				List<FileItem> UpdatePrerequisiteItems = [.. NewAction.PrerequisiteItems];
 				for (int ItemIndex = 0; ItemIndex < UpdatePrerequisiteItems.Count; ++ItemIndex)
 				{
@@ -1176,7 +1176,7 @@ namespace UnrealBuildTool
 						string OriginalFileNameWithoutExtension = FileNameTuple.Key;
 						string NewFileNameWithoutExtension = FileNameTuple.Value;
 
-						Action NewAction = new Action(Action.Inner);
+						Action NewAction = new(Action.Inner);
 						NewAction.CommandArguments = ReplaceBaseFileName(Action.CommandArguments, OriginalFileNameWithoutExtension, NewFileNameWithoutExtension);
 						Action.Inner = NewAction;
 					}
@@ -1230,7 +1230,7 @@ namespace UnrealBuildTool
 					}
 
 					// Read the metadata file
-					FileReference TargetInfoFile = new FileReference(Arguments.Substring(FileNameIdx, FileNameEndIdx - FileNameIdx));
+					FileReference TargetInfoFile = new(Arguments.Substring(FileNameIdx, FileNameEndIdx - FileNameIdx));
 					if (!FileReference.Exists(TargetInfoFile))
 					{
 						throw new Exception(String.Format("Unable to find metadata file to patch action graph ({0})", TargetInfoFile));
@@ -1268,7 +1268,7 @@ namespace UnrealBuildTool
 						DirectoryReference.CreateDirectory(HotReloadTargetInfoFile.Directory);
 						FileReference.WriteAllBytesIfDifferent(HotReloadTargetInfoFile, InfoBytes);
 
-						Action NewAction = new Action(Action.Inner);
+						Action NewAction = new(Action.Inner);
 
 						NewAction.PrerequisiteItems.RemoveWhere(x => x.Location == TargetInfoFile);
 						NewAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(HotReloadTargetInfoFile));
@@ -1339,7 +1339,7 @@ namespace UnrealBuildTool
 			}
 
 			// Write the output manifest
-			using (JsonWriter Writer = new JsonWriter(ManifestFile))
+			using (JsonWriter Writer = new(ManifestFile))
 			{
 				Writer.WriteObjectStart();
 

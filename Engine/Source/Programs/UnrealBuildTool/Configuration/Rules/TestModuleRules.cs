@@ -37,7 +37,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Test metadata, used with BuildGraph only.
 		/// </summary>
-		protected static Metadata TestMetadata = new Metadata();
+		protected static Metadata TestMetadata = new();
 
 		/// <summary>
 		/// Additional directories to be included for compilation for implicit tests.
@@ -405,7 +405,7 @@ namespace UnrealBuildTool
 						using (FileStream FileStream = System.IO.File.Create(RestrictedPlatformGeneral))
 						{
 							Log.LogInformation("Saving general metadata to {File}", RestrictedPlatformGeneral);
-							XDocument GeneralProps = new XDocument(new XElement(BuildGraphNamespace + "BuildGraph", new XAttribute(XNamespace.Xmlns + "xsi", SchemaInstance), new XAttribute(SchemaInstance + "schemaLocation", SchemaLocation)));
+							XDocument GeneralProps = new(new XElement(BuildGraphNamespace + "BuildGraph", new XAttribute(XNamespace.Xmlns + "xsi", SchemaInstance), new XAttribute(SchemaInstance + "schemaLocation", SchemaLocation)));
 							InsertOrUpdateTestOption(GeneralProps.Root, $"TestPlatform{ValidPlatform}", $"Run tests on {ValidPlatform}", false.ToString());
 							GeneralProps.Save(FileStream);
 						}
@@ -486,7 +486,7 @@ namespace UnrealBuildTool
 				.Where(prop => prop.Attribute("Name").Value == OptionName).FirstOrDefault();
 			if (OptionElementWithName == null)
 			{
-				XElement ElementInsert = new XElement(BuildGraphNamespace + "Option");
+				XElement ElementInsert = new(BuildGraphNamespace + "Option");
 				ElementInsert.SetAttributeValue("Name", OptionName);
 				ElementInsert.SetAttributeValue("DefaultValue", DefaultValue);
 				ElementInsert.SetAttributeValue("Description", Description);
@@ -505,7 +505,7 @@ namespace UnrealBuildTool
 				.Where(prop => prop.Attribute("Name").Value == PropertyName).FirstOrDefault();
 			if (PropertyElementWithName == null)
 			{
-				XElement ElementInsert = new XElement(BuildGraphNamespace + "Property");
+				XElement ElementInsert = new(BuildGraphNamespace + "Property");
 				ElementInsert.SetAttributeValue("Name", PropertyName);
 				ElementInsert.SetAttributeValue("Value", !Append ? PropertyValue : $"$({PropertyName});{PropertyValue}");
 				Root.Add(ElementInsert);

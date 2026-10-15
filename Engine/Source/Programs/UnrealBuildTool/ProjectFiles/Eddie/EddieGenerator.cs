@@ -47,7 +47,7 @@ namespace UnrealBuildTool
 		{
 			bool bSuccess = false;
 
-			StringBuilder WorksetDataContent = new StringBuilder();
+			StringBuilder WorksetDataContent = new();
 			WorksetDataContent.Append("# @Eddie Workset@" + ProjectFileGenerator.NewLine);
 			WorksetDataContent.Append("AddWorkset \"" + PrimaryProjectName + ".wkst\" \"" + PrimaryProjectPath + "\"" + ProjectFileGenerator.NewLine);
 

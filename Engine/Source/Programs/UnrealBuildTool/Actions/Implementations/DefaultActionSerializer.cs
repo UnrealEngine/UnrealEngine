@@ -10,7 +10,7 @@ namespace UnrealBuildTool;
 class DefaultActionSerializer : ActionSerializerBase<Action>
 {
 	/// <inheritdoc/>
-	public override Action Read(BinaryArchiveReader Reader) => new Action(Reader);
+	public override Action Read(BinaryArchiveReader Reader) => new(Reader);
 
 	/// <inheritdoc/>
 	public override void Write(BinaryArchiveWriter Writer, Action Action) => Action.Write(Writer);

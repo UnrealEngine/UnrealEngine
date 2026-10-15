@@ -357,7 +357,7 @@ namespace UnrealBuildTool
 			});
 		}
 
-		private static readonly Dictionary<string, string> NodesToUpdate = new Dictionary<string, string>
+		private static readonly Dictionary<string, string> NodesToUpdate = new()
 		{
 			{ "NMakeBuildCommandLine", "$(_UProjectNMakeBuildCommandLine)" },
 			{ "NMakeCleanCommandLine", "$(_UProjectNMakeCleanCommandLine)" },
@@ -535,12 +535,12 @@ namespace UnrealBuildTool
 				VCProject.ProjectTargets.Add(Target);
 				if (VCProject.WriteProjectFile(FilteredPlatforms, FilteredConfigurations, PlatformProjectGenerators, Logger))
 				{
-					XmlDocument XmlDoc = new XmlDocument();
+					XmlDocument XmlDoc = new();
 					XmlDoc.Load(Output.FullName);
 
 					List<XmlNode> RemovedChildNodes = [];
 
-					Queue<XmlNode> Nodes = new Queue<XmlNode>();
+					Queue<XmlNode> Nodes = new();
 					Nodes.Enqueue(XmlDoc);
 
 					while (Nodes.Count != 0)
@@ -630,7 +630,7 @@ namespace UnrealBuildTool
 
 			try
 			{
-				StringBuilder VCCommonTargetFileContent = new StringBuilder();
+				StringBuilder VCCommonTargetFileContent = new();
 				VCCommonTargetFileContent.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
 				VCCommonTargetFileContent.AppendLine("<Project xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">");
 
@@ -720,7 +720,7 @@ namespace UnrealBuildTool
 
 		private static bool WriteVsConfigFile(ILogger Logger, DirectoryReference primaryProjectPath)
 		{
-			StringBuilder VsConfigFileContent = new StringBuilder();
+			StringBuilder VsConfigFileContent = new();
 
 			VsConfigFileContent.AppendLine("{");
 			VsConfigFileContent.AppendLine("  \"version\": \"1.0\",");

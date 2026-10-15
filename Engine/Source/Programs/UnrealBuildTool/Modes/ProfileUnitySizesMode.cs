@@ -38,9 +38,9 @@ namespace UnrealBuildTool
 
 		class TimingLogger : ILogger
 		{
-			static readonly Regex ExecutorTimingRegex = new Regex(@"executor.*\s(\d+\.*\d*)\sseconds");
-			static readonly Regex NumFilesRegex = new Regex(@"\[\d+/(\d+)\]");
-			static readonly Regex CPUTimingRegex = new Regex(@"CPU Time:\s(\d+\.*\d*)");
+			static readonly Regex ExecutorTimingRegex = new(@"executor.*\s(\d+\.*\d*)\sseconds");
+			static readonly Regex NumFilesRegex = new(@"\[\d+/(\d+)\]");
+			static readonly Regex CPUTimingRegex = new(@"CPU Time:\s(\d+\.*\d*)");
 			private readonly ILogger Inner;
 
 			public TimingData TimingData = new();
@@ -115,7 +115,7 @@ namespace UnrealBuildTool
 			Arguments.ApplyTo(this);
 
 			// Create the build configuration object, and read the settings
-			BuildConfiguration BuildConfiguration = new BuildConfiguration();
+			BuildConfiguration BuildConfiguration = new();
 			XmlConfig.ApplyTo(BuildConfiguration);
 			Arguments.ApplyTo(BuildConfiguration);
 
@@ -292,7 +292,7 @@ namespace UnrealBuildTool
 		{
 			// Store the old arguments
 			string[] OldArgs = TargetDescriptor.AdditionalArguments.GetRawArray();
-			TimingData NewTimingData = new TimingData();
+			TimingData NewTimingData = new();
 
 			try
 			{

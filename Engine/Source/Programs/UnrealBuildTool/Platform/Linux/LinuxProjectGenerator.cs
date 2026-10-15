@@ -90,7 +90,7 @@ namespace UnrealBuildTool
 		private static string GetLinuxToolchainVersionFromFullString(string FullVersion)
 		{
 			string FullVersionPattern = @"^v[0-9]+_.*-(([0-9]+)\.[0-9]+\.[0-9]+)-.*$";
-			Regex Regex = new Regex(FullVersionPattern);
+			Regex Regex = new(FullVersionPattern);
 			Match Match = Regex.Match(FullVersion);
 			if (!Match.Success)
 			{

@@ -155,7 +155,7 @@ namespace UnrealBuildTool
 				return [];
 			}
 
-			CompilerWarningsToolChainContext toolChainContext = new CompilerWarningsToolChainContext(compileEnvironment, BuildContextProvider, toolChainType, toolChainVersion, analyzer); //pull out into request?
+			CompilerWarningsToolChainContext toolChainContext = new(compileEnvironment, BuildContextProvider, toolChainType, toolChainVersion, analyzer); //pull out into request?
 			List<string> warningArguments = [];
 			List<(ApplyWarningsAttribute Attribute, WarningLevel Level, string Name)> warningAttributesBuffer = [];
 
@@ -209,7 +209,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		internal IEnumerable<string> GenerateEpicClangWarningCommandLineArgs(CppCompileEnvironment compileEnvironment, VersionNumber? toolChainVersion = null, StaticAnalyzer analyzer = StaticAnalyzer.None)
 		{
-			CompilerWarningsToolChainContext toolChainContext = new CompilerWarningsToolChainContext(compileEnvironment, BuildContextProvider, typeof(ClangToolChain), toolChainVersion, analyzer);
+			CompilerWarningsToolChainContext toolChainContext = new(compileEnvironment, BuildContextProvider, typeof(ClangToolChain), toolChainVersion, analyzer);
 			List<string> warningArguments = [];
 			List<(ApplyWarningsAttribute Attribute, WarningLevel Level, string Name)> warningAttributesBuffer = [];
 

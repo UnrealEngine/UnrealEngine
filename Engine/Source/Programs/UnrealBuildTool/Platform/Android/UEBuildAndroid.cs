@@ -444,7 +444,7 @@ namespace UnrealBuildTool
 			CompileEnvironment.Definitions.Add("WITH_EDITOR=0");
 			CompileEnvironment.Definitions.Add("USE_NULL_RHI=0");
 
-			DirectoryReference NdkDir = new DirectoryReference(NDKPath);
+			DirectoryReference NdkDir = new(NDKPath);
 			//CompileEnvironment.SystemIncludePaths.Add(DirectoryReference.Combine(NdkDir, "sources/cxx-stl/llvm-libc++/include"));
 
 			// the toolchain will actually filter these out
@@ -574,7 +574,7 @@ namespace UnrealBuildTool
 		}
 		public virtual UEToolChain CreateTempToolChainForProject(FileReference? ProjectFile)
 		{
-			AndroidTargetRules TargetRules = new AndroidTargetRules();
+			AndroidTargetRules TargetRules = new();
 			new CommandLineArguments(Environment.GetCommandLineArgs()).ApplyTo(TargetRules, Logger);
 			ClangToolChainOptions Options = CreateToolChainOptions(TargetRules);
 			return new AndroidToolChain(ProjectFile, Options, Logger);
@@ -604,7 +604,7 @@ namespace UnrealBuildTool
 
 		public override void RegisterBuildPlatforms(ILogger Logger)
 		{
-			AndroidPlatformSDK SDK = new AndroidPlatformSDK(Logger);
+			AndroidPlatformSDK SDK = new(Logger);
 
 			// Register this build platform
 			UEBuildPlatform.RegisterBuildPlatform(new AndroidPlatform(SDK, Logger), Logger);

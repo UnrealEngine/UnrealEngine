@@ -401,7 +401,7 @@ namespace UnrealBuildTool
 		/// <returns>The BuildProduct object that was created</returns>
 		public BuildProduct AddBuildProduct(FileReference Path, BuildProductType Type)
 		{
-			BuildProduct NewBuildProduct = new BuildProduct(Path, Type);
+			BuildProduct NewBuildProduct = new(Path, Type);
 			BuildProducts.Add(NewBuildProduct);
 			return NewBuildProduct;
 		}
@@ -626,7 +626,7 @@ namespace UnrealBuildTool
 			}
 
 			// Create the receipt
-			TargetReceipt Receipt = new TargetReceipt(ProjectFile, TargetName, TargetType, Platform, Configuration, Version, Architectures, IsTestTarget, BuildSettingsVersion, TargetBuildEnvironment);
+			TargetReceipt Receipt = new(ProjectFile, TargetName, TargetType, Platform, Configuration, Version, Architectures, IsTestTarget, BuildSettingsVersion, TargetBuildEnvironment);
 
 			if (RawObject.TryGetEnumField<WindowsCompiler>("Compiler", out WindowsCompiler Compiler))
 			{
@@ -798,7 +798,7 @@ namespace UnrealBuildTool
 		/// <param name="EngineDir">Engine directory for expanded paths</param>
 		public void Write(FileReference Location, DirectoryReference EngineDir)
 		{
-			using (JsonWriter Writer = new JsonWriter(Location.FullName))
+			using (JsonWriter Writer = new(Location.FullName))
 			{
 				Writer.WriteObjectStart();
 				Writer.WriteValue("TargetName", TargetName);

@@ -17,7 +17,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Used to cancel any queued tasks
 		/// </summary>
-		static readonly CancellationTokenSource CancelSource = new CancellationTokenSource();
+		static readonly CancellationTokenSource CancelSource = new();
 
 		/// <summary>
 		/// The cancellation token

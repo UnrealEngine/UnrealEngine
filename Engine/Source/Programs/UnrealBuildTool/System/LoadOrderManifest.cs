@@ -52,9 +52,9 @@ namespace UnrealBuildTool
 		/// <returns>The receipt that was read</returns>
 		public static LoadOrderManifest Read(FileReference FileName)
 		{
-			using (StreamReader Reader = new StreamReader(FileName.FullName))
+			using (StreamReader Reader = new(FileName.FullName))
 			{
-				LoadOrderManifest Manifest = new LoadOrderManifest();
+				LoadOrderManifest Manifest = new();
 
 				while (!Reader.EndOfStream)
 				{
@@ -77,7 +77,7 @@ namespace UnrealBuildTool
 		public void Write(FileReference FileName)
 		{
 			DirectoryReference.CreateDirectory(FileName.Directory);
-			using (StreamWriter Writer = new StreamWriter(FileName.FullName))
+			using (StreamWriter Writer = new(FileName.FullName))
 			{
 				Write(Writer);
 			}

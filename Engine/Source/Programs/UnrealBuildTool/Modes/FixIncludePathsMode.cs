@@ -18,7 +18,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Regex that matches #include statements.
 		/// </summary>
-		static readonly Regex IncludeRegex = new Regex("^[ \t]*#[ \t]*include[ \t]*[<\"](?<HeaderFile>[^\">]*)[\">]", RegexOptions.Compiled | RegexOptions.Singleline | RegexOptions.ExplicitCapture);
+		static readonly Regex IncludeRegex = new("^[ \t]*#[ \t]*include[ \t]*[<\"](?<HeaderFile>[^\">]*)[\">]", RegexOptions.Compiled | RegexOptions.Singleline | RegexOptions.ExplicitCapture);
 
 		static readonly string UnrealRootDirectory = Unreal.RootDirectory.FullName.Replace('\\', '/');
 		static readonly string[] PreferredPaths = ["/Public/", "/Private/", "/Classes/", "/Internal/", "/UHT/", "/VNI/"];
@@ -55,7 +55,7 @@ namespace UnrealBuildTool
 			Arguments.ApplyTo(this);
 
 			// Create the build configuration object, and read the settings
-			BuildConfiguration BuildConfiguration = new BuildConfiguration();
+			BuildConfiguration BuildConfiguration = new();
 			XmlConfig.ApplyTo(BuildConfiguration);
 			Arguments.ApplyTo(BuildConfiguration);
 
@@ -120,7 +120,7 @@ namespace UnrealBuildTool
 							{
 								if (FileFilter == null || FileFilter.Matches(InputFile.Location.MakeRelativeTo(Unreal.RootDirectory)))
 								{
-									FileReference fileRef = new FileReference(InputFile.AbsolutePath);
+									FileReference fileRef = new(InputFile.AbsolutePath);
 									FileList.Add(fileRef);
 								}
 							}
@@ -130,7 +130,7 @@ namespace UnrealBuildTool
 							{
 								if (IncludeFilter == null || IncludeFilter.Matches(InputFile.Location.MakeRelativeTo(Unreal.RootDirectory)))
 								{
-									FileReference fileRef = new FileReference(InputFile.AbsolutePath);
+									FileReference fileRef = new(InputFile.AbsolutePath);
 									IncludeFileList.Add(fileRef);
 								}
 							}
@@ -322,8 +322,8 @@ namespace UnrealBuildTool
 										{
 											if (bCheckoutWithP4)
 											{
-												System.Diagnostics.Process Process = new System.Diagnostics.Process();
-												System.Diagnostics.ProcessStartInfo StartInfo = new System.Diagnostics.ProcessStartInfo();
+												System.Diagnostics.Process Process = new();
+												System.Diagnostics.ProcessStartInfo StartInfo = new();
 												Process.StartInfo.WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden;
 												Process.StartInfo.FileName = "p4.exe";
 												Process.StartInfo.Arguments = $"edit {InputFile.FullName}";
@@ -413,7 +413,7 @@ namespace UnrealBuildTool
 
 		private static void SortIncludes(FileReference File, List<int> LinesUpdated, string[] Text)
 		{
-			HeaderSortComparison HeaderSort = new HeaderSortComparison(File.GetFileNameWithoutExtension() + ".h");
+			HeaderSortComparison HeaderSort = new(File.GetFileNameWithoutExtension() + ".h");
 			foreach (int LineIndex in LinesUpdated)
 			{
 				int FirstIncludeIndex = LineIndex;

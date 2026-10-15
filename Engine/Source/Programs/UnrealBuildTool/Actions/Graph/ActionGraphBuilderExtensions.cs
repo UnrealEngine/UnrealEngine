@@ -18,7 +18,7 @@ static class ActionGraphBuilderExtensions
 	/// <returns>New action</returns>
 	public static Action CreateAction(this IActionGraphBuilder Graph, ActionType Type)
 	{
-		Action Action = new Action(Type);
+		Action Action = new(Type);
 		Graph.AddAction(Action);
 		return Action;
 	}

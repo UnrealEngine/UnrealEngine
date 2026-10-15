@@ -106,7 +106,7 @@ namespace UnrealBuildTool
 						UnrealArchitectures ProjectArchitectures = UEBuildPlatform
 							.GetBuildPlatform(Platform)
 							.ArchitectureConfig.ActiveArchitectures(ProjectTarget.UnrealProjectFilePath, ProjectTarget.Name);
-						TargetDescriptor TargetDesc = new TargetDescriptor(ProjectTarget.UnrealProjectFilePath, ProjectTarget.Name,
+						TargetDescriptor TargetDesc = new(ProjectTarget.UnrealProjectFilePath, ProjectTarget.Name,
 							Platform, Configuration, ProjectArchitectures, Arguments);
 						try
 						{
@@ -145,7 +145,7 @@ namespace UnrealBuildTool
 		private void SerializeTarget(FileReference OutputFile, UEBuildTarget BuildTarget, PlatformProjectGeneratorCollection PlatformProjectGenerators, JsonWriterStyle Minimize, bool bBuildByDefault, ILogger Logger)
 		{
 			DirectoryReference.CreateDirectory(OutputFile.Directory);
-			using (JsonWriter Writer = new JsonWriter(OutputFile, Minimize))
+			using (JsonWriter Writer = new(OutputFile, Minimize))
 			{
 				ExportTarget(BuildTarget, Writer, PlatformProjectGenerators, bBuildByDefault, Logger);
 			}
@@ -536,7 +536,7 @@ namespace UnrealBuildTool
 				{
 					PlatformProjectGenerator? ProjGenerator = PlatformProjectGenerators.GetPlatformProjectGenerator(Target.Platform, true);
 					VCProjectFile.BuildCommandBuilder BuildCommandBuilder =
-						new VCProjectFile.BuildCommandBuilder(
+						new(
 							new PlatformProjectGenerator.VSSettings(Target.Platform, Target.Configuration, VCProjectFileFormat.Default, null),
 							ProjectTarget, UProjectPath)
 						{
@@ -594,7 +594,7 @@ namespace UnrealBuildTool
 			UnrealTargetConfiguration Configuration = Target.Configuration;
 			UnrealTargetPlatform Platform = Target.Platform;
 			string TargetName = ProjectTarget.TargetFilePath.GetFileNameWithoutAnyExtensions();
-			StringBuilder BuildArguments = new StringBuilder();
+			StringBuilder BuildArguments = new();
 			BuildArguments.AppendFormat("{0} {1} {2}", TargetName, Platform.ToString(), Configuration.ToString());
 
 			if (IsForeignProject)

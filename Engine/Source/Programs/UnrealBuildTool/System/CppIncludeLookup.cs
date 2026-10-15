@@ -37,11 +37,11 @@ namespace UnrealBuildTool
 
 		const int CurrentVersion = 1;
 
-		static readonly Regex SourceFileRegex = new Regex(@"\.(?:c|cpp|cxx)$");
-		static readonly Regex SourceOrHeaderFileRegex = new Regex(@"\.(?:c|h|cpp|hpp|cxx|hxx)$");
+		static readonly Regex SourceFileRegex = new(@"\.(?:c|cpp|cxx)$");
+		static readonly Regex SourceOrHeaderFileRegex = new(@"\.(?:c|h|cpp|hpp|cxx|hxx)$");
 
 		readonly FileReference Location;
-		Dictionary<string, CppIncludeNameInfo> NameToInfo = new Dictionary<string, CppIncludeNameInfo>(StringComparer.OrdinalIgnoreCase);
+		Dictionary<string, CppIncludeNameInfo> NameToInfo = new(StringComparer.OrdinalIgnoreCase);
 
 		public CppIncludeLookup(FileReference Location)
 		{
@@ -52,7 +52,7 @@ namespace UnrealBuildTool
 		{
 			if (FileReference.Exists(Location))
 			{
-				using (BinaryArchiveReader Reader = new BinaryArchiveReader(Location))
+				using (BinaryArchiveReader Reader = new(Location))
 				{
 					int Version = Reader.ReadInt();
 					if (Version == CurrentVersion)
@@ -63,7 +63,7 @@ namespace UnrealBuildTool
 							int NumFiles = Reader.ReadInt();
 							for (int Idx = 0; Idx < NumFiles; Idx++)
 							{
-								CppIncludeFileInfo FileInfo = new CppIncludeFileInfo(Reader.ReadCompactFileItem()!);
+								CppIncludeFileInfo FileInfo = new(Reader.ReadCompactFileItem()!);
 
 								int[]? NameIndexes = Reader.ReadIntArray();
 								if (NameIndexes != null)
@@ -83,12 +83,12 @@ namespace UnrealBuildTool
 
 		public void Save()
 		{
-			using (BinaryArchiveWriter Writer = new BinaryArchiveWriter(Location))
+			using (BinaryArchiveWriter Writer = new(Location))
 			{
 				List<CppIncludeNameInfo> NameInfos = [.. NameToInfo.Values];
 				Writer.WriteInt(CurrentVersion);
 
-				Dictionary<CppIncludeNameInfo, int> NameToIndex = new Dictionary<CppIncludeNameInfo, int>(NameInfos.Count);
+				Dictionary<CppIncludeNameInfo, int> NameToIndex = new(NameInfos.Count);
 				for (int Idx = 0; Idx < NameInfos.Count; Idx++)
 				{
 					NameToIndex[NameInfos[Idx]] = Idx;
@@ -147,7 +147,7 @@ namespace UnrealBuildTool
 		{
 			// Find all the source files in the given root directory
 			ConcurrentBag<FileItem> KeepFileItems = [.. AdditionalFiles];
-			using (ThreadPoolWorkQueue Queue = new ThreadPoolWorkQueue())
+			using (ThreadPoolWorkQueue Queue = new())
 			{
 				foreach (DirectoryReference RootDir in RootDirs)
 				{
@@ -173,7 +173,7 @@ namespace UnrealBuildTool
 
 			// Update all the dependencies
 			HashSet<CppIncludeFileInfo> Files = [];
-			using (ThreadPoolWorkQueue Queue = new ThreadPoolWorkQueue())
+			using (ThreadPoolWorkQueue Queue = new())
 			{
 				List<CppIncludeFileInfo> RootFiles = [.. NameToInfo.Values.Where(x => SourceFileRegex.IsMatch(x.Name)).SelectMany(x => x.Files)];
 				foreach (CppIncludeFileInfo FileInfo in RootFiles)

@@ -602,7 +602,7 @@ namespace UnrealBuildTool
 			{
 				XMLDefaultNameSpace = InXMLNameSpaceAliases[0].Url;
 
-				StringBuilder RootNamespaces = new StringBuilder();
+				StringBuilder RootNamespaces = new();
 				foreach (AliasedXMLNamespace AliasToNamespace in InXMLNameSpaceAliases)
 				{
 					XMLNameSpaceAliases[AliasToNamespace.Alias] = AliasToNamespace.Url;
@@ -673,7 +673,7 @@ namespace UnrealBuildTool
 			ContextIndex++;
 			foreach ((string UEArch, string NativeArch) Arch in Archs)
 			{
-				UPLContext Context = new UPLContext(Filename, Arch, PluginDir);
+				UPLContext Context = new(Filename, Arch, PluginDir);
 				Contexts[Arch.NativeArch + "_" + ContextIndex] = Context;
 			}
 
@@ -692,15 +692,15 @@ namespace UnrealBuildTool
 				XElement? Parent = XDoc.Root!.Element(Element.Name);
 				if (Parent != null)
 				{
-					XElement Entry = new XElement("Context", new XAttribute("index", ContextIndex.ToString()));
+					XElement Entry = new("Context", new XAttribute("index", ContextIndex.ToString()));
 					Entry.Add(Element.Elements());
 					Parent.Add(Entry);
 				}
 				else
 				{
-					XElement Entry = new XElement("Context", new XAttribute("index", ContextIndex.ToString()));
+					XElement Entry = new("Context", new XAttribute("index", ContextIndex.ToString()));
 					Entry.Add(Element.Elements());
-					XElement Base = new XElement(Element.Name);
+					XElement Base = new(Element.Name);
 					Base.Add(Entry);
 					XDoc.Root.Add(Base);
 				}
@@ -716,7 +716,7 @@ namespace UnrealBuildTool
 
 		private static string DumpContext(UPLContext Context)
 		{
-			StringBuilder Text = new StringBuilder();
+			StringBuilder Text = new();
 			foreach (KeyValuePair<string, bool> Variable in Context.BoolVariables)
 			{
 				Text.AppendLine(String.Format("\tbool {0} = {1}", Variable.Key, Variable.Value ? "true" : "false"));
@@ -977,7 +977,7 @@ namespace UnrealBuildTool
 		private static bool FilesAreDifferent(string SourceFilename, string DestFilename, ILogger Logger)
 		{
 			// source must exist
-			FileInfo SourceInfo = new FileInfo(SourceFilename);
+			FileInfo SourceInfo = new(SourceFilename);
 			if (!SourceInfo.Exists)
 			{
 				Logger.LogInformation("File {SourceFilename} does not exist", SourceFilename);
@@ -985,7 +985,7 @@ namespace UnrealBuildTool
 			}
 
 			// different if destination doesn't exist
-			FileInfo DestInfo = new FileInfo(DestFilename);
+			FileInfo DestInfo = new(DestFilename);
 			if (!DestInfo.Exists)
 			{
 				return true;
@@ -1039,7 +1039,7 @@ namespace UnrealBuildTool
 					File.Copy(Filename, DestFilename);
 
 					// remove any read only flags and keep timestamp
-					FileInfo DestFileInfo = new FileInfo(DestFilename);
+					FileInfo DestFileInfo = new(DestFilename);
 					DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
 					File.SetLastWriteTimeUtc(DestFilename, File.GetLastWriteTimeUtc(Filename));
 				}
@@ -1130,7 +1130,7 @@ namespace UnrealBuildTool
 		public string ProcessPluginNode(string Architecture, string NodeName, string Input, ref XDocument XMLWork)
 		{
 			// add all instructions to execution list
-			Stack<XElement> ExecutionStack = new Stack<XElement>();
+			Stack<XElement> ExecutionStack = new();
 			XElement? StartNode = XDoc.Root!.Element(NodeName);
 			if (StartNode != null)
 			{
@@ -1145,13 +1145,13 @@ namespace UnrealBuildTool
 				return Input;
 			}
 
-			Stack<UPLContext> ContextStack = new Stack<UPLContext>();
+			Stack<UPLContext> ContextStack = new();
 			UPLContext CurrentContext = GlobalContext;
 
 			// update Output in global context
 			GlobalContext.StringVariables["Output"] = Input;
 
-			Stack<XElement> ElementStack = new Stack<XElement>();
+			Stack<XElement> ElementStack = new();
 			XElement CurrentElement = XMLWork.Elements().First();
 
 			// run the instructions
@@ -1835,7 +1835,7 @@ namespace UnrealBuildTool
 										Logger.LogInformation("File {Src} copied to {Dst}", Src, Dst);
 
 										// remove any read only flags and keep timestamp
-										FileInfo DestFileInfo = new FileInfo(Dst);
+										FileInfo DestFileInfo = new(Dst);
 										DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
 										File.SetLastWriteTimeUtc(Dst, File.GetLastWriteTimeUtc(Src));
 									}
@@ -2635,7 +2635,7 @@ namespace UnrealBuildTool
 								if (Value != null)
 								{
 									XNamespace? XMLNameSpace = TrimNamespaceAliasFromName(ref Value);
-									XElement NewElement = new XElement(XMLNameSpace != null ? XMLNameSpace + Value : Value);
+									XElement NewElement = new(XMLNameSpace != null ? XMLNameSpace + Value : Value);
 									if (Text != null)
 									{
 										NewElement.Value = Text;
@@ -3275,7 +3275,7 @@ namespace UnrealBuildTool
 							LastAction = ParseAction.None;
 							if (CurrentSection != null)
 							{
-								SectionCommand Command = new SectionCommand();
+								SectionCommand Command = new();
 								Command.Filename = Filename;
 								Command.LineIndex = LineIndex;
 								Command.TrimmedLine = TrimmedLine;
@@ -3307,7 +3307,7 @@ namespace UnrealBuildTool
 					if (!bMultiLine && LastAction != ParseAction.None && CurrentSection != null)
 					{
 						ProcessKeyValuePair(CurrentSection, Key, SingleValue, LastAction);
-						KeyValueCommand Command = new KeyValueCommand();
+						KeyValueCommand Command = new();
 						Command.Key = Key;
 						Command.Value = SingleValue;
 						Command.LastAction = LastAction;

@@ -498,19 +498,19 @@ namespace UnrealBuildTool
 		/// </summary>
 		public class BuildEnvironment
 		{
-			public IncludePathsCollection UserIncludePaths = new IncludePathsCollection();
-			public IncludePathsCollection SystemIncludePaths = new IncludePathsCollection();
+			public IncludePathsCollection UserIncludePaths = new();
+			public IncludePathsCollection SystemIncludePaths = new();
 		}
 
 		/// <summary>
 		/// Merged list of include paths for the project
 		/// </summary>
-		readonly IncludePathsCollection UserIncludePaths = new IncludePathsCollection();
+		readonly IncludePathsCollection UserIncludePaths = new();
 
 		/// <summary>
 		/// Merged list of include paths for the project
 		/// </summary>
-		readonly IncludePathsCollection SystemIncludePaths = new IncludePathsCollection();
+		readonly IncludePathsCollection SystemIncludePaths = new();
 
 		/// <summary>
 		/// Map of base directory to user include paths
@@ -535,6 +535,6 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Set of unique preprocessor definitions
 		/// </summary>
-		private readonly HashSet<string> KnownIntelliSensePreprocessorDefinitions = new HashSet<string>(StringComparer.InvariantCultureIgnoreCase);
+		private readonly HashSet<string> KnownIntelliSensePreprocessorDefinitions = new(StringComparer.InvariantCultureIgnoreCase);
 	}
 }

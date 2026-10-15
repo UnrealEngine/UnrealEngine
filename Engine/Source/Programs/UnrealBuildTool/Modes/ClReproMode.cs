@@ -100,7 +100,7 @@ namespace UnrealBuildTool.Modes
 				}
 				else
 				{
-					DirectoryReference rootDir = new DirectoryReference(Path.GetPathRoot(file.FullName)!);
+					DirectoryReference rootDir = new(Path.GetPathRoot(file.FullName)!);
 					if (!rootPaths.Contains(rootDir.FullName))
 					{
 						rootPaths.Add(rootDir.FullName);

@@ -404,7 +404,7 @@ namespace UnrealBuildTool
 		{
 			if (CachedIncludedFolderNames == null)
 			{
-				HashSet<string> Names = new HashSet<string>(DirectoryReference.Comparer);
+				HashSet<string> Names = new(DirectoryReference.Comparer);
 
 				Names.Add(Platform.ToString());
 				foreach (UnrealPlatformGroup Group in UEBuildPlatform.GetPlatformGroups(Platform))
@@ -1644,7 +1644,7 @@ namespace UnrealBuildTool
 		/// <returns>String describing the current build metadata</returns>
 		public string GetExternalBuildMetadata(FileReference? ProjectFile)
 		{
-			StringBuilder Result = new StringBuilder();
+			StringBuilder Result = new();
 			GetExternalBuildMetadata(ProjectFile, Result);
 			return Result.ToString();
 		}

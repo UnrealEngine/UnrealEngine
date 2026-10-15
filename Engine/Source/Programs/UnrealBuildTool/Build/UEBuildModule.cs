@@ -497,7 +497,7 @@ namespace UnrealBuildTool
 			HashSet<DirectoryReference> Directories = new (InEnumerableStrings.Count);
 			foreach (string InputString in InEnumerableStrings)
 			{
-				DirectoryReference Dir = new DirectoryReference(ExpandPathVariables(InputString, null, null));
+				DirectoryReference Dir = new(ExpandPathVariables(InputString, null, null));
 				if (DirectoryLookupCache.DirectoryExists(Dir))
 				{
 					Directories.Add(Dir);
@@ -1075,7 +1075,7 @@ namespace UnrealBuildTool
 				return [];
 			}
 
-			CppCompileEnvironment ModuleCompileEnvironment = new CppCompileEnvironment(CompileEnvironment);
+			CppCompileEnvironment ModuleCompileEnvironment = new(CompileEnvironment);
 			IEnumerable<DirectoryReference> AllIncludePaths = [.. ModuleCompileEnvironment.UserIncludePaths, .. ModuleCompileEnvironment.SystemIncludePaths];
 			if (Target.ProjectFile != null && (Target.BuildEnvironment != TargetBuildEnvironment.Shared || AllIncludePaths.Any(x => x.IsUnderDirectory(Target.ProjectFile.Directory))))
 			{

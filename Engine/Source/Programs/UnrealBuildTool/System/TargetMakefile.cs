@@ -673,7 +673,7 @@ namespace UnrealBuildTool
 		public void Save(FileReference Location)
 		{
 			DirectoryReference.CreateDirectory(Location.Directory);
-			using (BinaryArchiveWriter Writer = new BinaryArchiveWriter(Location))
+			using (BinaryArchiveWriter Writer = new(Location))
 			{
 				Writer.WriteInt(CurrentVersion);
 				Writer.WriteBool(true); // Was previously gated on __VPROJECT_AVAILABLE__ being defined.
@@ -706,7 +706,7 @@ namespace UnrealBuildTool
 				}
 
 				// Check the build version
-				FileInfo BuildVersionFileInfo = new FileInfo(BuildVersion.GetDefaultFileName().FullName);
+				FileInfo BuildVersionFileInfo = new(BuildVersion.GetDefaultFileName().FullName);
 				if (BuildVersionFileInfo.Exists && MakefileInfo.LastWriteTime.CompareTo(BuildVersionFileInfo.LastWriteTime) < 0)
 				{
 					Logger.LogDebug("Existing makefile is older than Build.version, ignoring it");
@@ -718,7 +718,7 @@ namespace UnrealBuildTool
 				{
 					// Check the game project
 					string ProjectFilename = ProjectFile.FullName;
-					FileInfo ProjectFileInfo = new FileInfo(ProjectFilename);
+					FileInfo ProjectFileInfo = new(ProjectFilename);
 					if (!ProjectFileInfo.Exists || MakefileInfo.LastWriteTime.CompareTo(ProjectFileInfo.LastWriteTime) < 0)
 					{
 						// .uproject file is newer than makefile
@@ -751,7 +751,7 @@ namespace UnrealBuildTool
 				// Check to see if any BuildConfiguration files have changed since the last build
 				foreach (XmlConfig.InputFile InputFile in XmlConfig.InputFiles)
 				{
-					FileInfo InputFileInfo = new FileInfo(InputFile.Location.FullName);
+					FileInfo InputFileInfo = new(InputFile.Location.FullName);
 					if (InputFileInfo.LastWriteTime > MakefileInfo.LastWriteTime)
 					{
 						Logger.LogDebug("Makefile is older than BuildConfiguration.xml, ignoring it");
@@ -772,7 +772,7 @@ namespace UnrealBuildTool
 			{
 				try
 				{
-					using (BinaryArchiveReader Reader = new BinaryArchiveReader(MakefilePath))
+					using (BinaryArchiveReader Reader = new(MakefilePath))
 					{
 						int Version = Reader.ReadInt();
 						if (Version != CurrentVersion)

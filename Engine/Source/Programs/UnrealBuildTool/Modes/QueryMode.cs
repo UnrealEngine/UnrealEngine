@@ -133,7 +133,7 @@ namespace UnrealBuildTool
 				return Task.FromResult(0);
 			}
 
-			JsonSerializerOptions ResponseOptions = new JsonSerializerOptions
+			JsonSerializerOptions ResponseOptions = new()
 			{
 				PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
 				WriteIndented = bIndented,
@@ -167,7 +167,7 @@ namespace UnrealBuildTool
 				Console.WriteLine(JsonSerializer.Serialize(Value, JsonOptions));
 				return;
 			}
-			using FileStream Stream = new FileStream(OutputPath.FullName, FileMode.Create, FileAccess.Write);
+			using FileStream Stream = new(OutputPath.FullName, FileMode.Create, FileAccess.Write);
 			Logger.LogInformation("Writing {File}...", OutputPath.FullName);
 			await JsonSerializer.SerializeAsync(Stream, Value, JsonOptions);
 		}
@@ -244,7 +244,7 @@ namespace UnrealBuildTool
 							{
 								RawArgs.Add($"-Project={ProjectPath.FullName}");
 							}
-							CommandLineArguments Args = new CommandLineArguments([.. RawArgs]);
+							CommandLineArguments Args = new([.. RawArgs]);
 
 							List<TargetDescriptor> TargetDescriptors = [];
 							TargetDescriptor.ParseSingleCommandLine(Args, false, false, false, TargetDescriptors, NullLogger.Instance);
@@ -340,7 +340,7 @@ namespace UnrealBuildTool
 				RawArgs.Add(ProjectFileArg.ToString());
 			}
 			RawArgs.AddRange(Arguments.GetUnusedArguments());
-			CommandLineArguments Args = new CommandLineArguments([.. RawArgs]);
+			CommandLineArguments Args = new([.. RawArgs]);
 			List<TargetDescriptor> TargetDescriptors = [];
 
 			TargetDescriptor.ParseSingleCommandLine(Args, false, false, false, TargetDescriptors, Logger);
@@ -432,7 +432,7 @@ namespace UnrealBuildTool
 			}
 			RawArgs.AddRange(Arguments.GetUnusedArguments());
 			RawArgs.Add("-NoPCHChain"); // Currently unsupported
-			CommandLineArguments Args = new CommandLineArguments([.. RawArgs]);
+			CommandLineArguments Args = new([.. RawArgs]);
 			List<TargetDescriptor> TargetDescriptors = [];
 
 			TargetDescriptor.ParseSingleCommandLine(Args, false, false, false, TargetDescriptors, Logger);
@@ -466,7 +466,7 @@ namespace UnrealBuildTool
 					throw new BuildException("Unable to find launch binary for target");
 				}
 
-				LaunchSettings CurrentLaunchSettings = new LaunchSettings();
+				LaunchSettings CurrentLaunchSettings = new();
 				CurrentLaunchSettings.Description = $"{CurrentTarget.TargetName} {CurrentTarget.Configuration} {CurrentTarget.Platform}";
 				CurrentLaunchSettings.BinaryPath = LaunchBinary.OutputFilePath.FullName;
 				if (CurrentTarget.ProjectFile != null && CurrentTarget.TargetType != TargetType.Program)
@@ -496,8 +496,8 @@ namespace UnrealBuildTool
 					// or generating link actions / full dependency graph 
 					CppConfiguration CppConfiguration = UEBuildTarget.GetCppConfiguration(CurrentTarget.Configuration);
 					SourceFileMetadataCache MetadataCache = SourceFileMetadataCache.CreateHierarchy(null, Logger);
-					CppCompileEnvironment GlobalCompileEnvironment = new CppCompileEnvironment(CurrentTarget.Platform, CppConfiguration, CurrentTarget.Architectures, MetadataCache);
-					LinkEnvironment GlobalLinkEnvironment = new LinkEnvironment(GlobalCompileEnvironment.Platform, GlobalCompileEnvironment.Configuration, GlobalCompileEnvironment.Architectures);
+					CppCompileEnvironment GlobalCompileEnvironment = new(CurrentTarget.Platform, CppConfiguration, CurrentTarget.Architectures, MetadataCache);
+					LinkEnvironment GlobalLinkEnvironment = new(GlobalCompileEnvironment.Platform, GlobalCompileEnvironment.Configuration, GlobalCompileEnvironment.Architectures);
 
 					UEToolChain TargetToolChain = CurrentTarget.CreateToolchain(CurrentTarget.Platform, Logger);
 					TargetToolChain.SetEnvironmentVariables();
@@ -542,12 +542,12 @@ namespace UnrealBuildTool
 							}
 
 							// Remove include paths and defintiions from an environment used to get the command line args
-							CppCompileEnvironment ModuleCompileEnvironmentForArgs = new CppCompileEnvironment(ModuleCompileEnvironment);
+							CppCompileEnvironment ModuleCompileEnvironmentForArgs = new(ModuleCompileEnvironment);
 							ModuleCompileEnvironmentForArgs.SystemIncludePaths.Clear();
 							ModuleCompileEnvironmentForArgs.UserIncludePaths.Clear();
 							ModuleCompileEnvironmentForArgs.Definitions.Clear();
 
-							TargetIntellisenseInfo.CompileSettings Settings = new TargetIntellisenseInfo.CompileSettings();
+							TargetIntellisenseInfo.CompileSettings Settings = new();
 							Settings.IncludePaths.AddRange(ModuleCompileEnvironment.UserIncludePaths.Select(x => x.ToString()));
 							Settings.IncludePaths.AddRange(ModuleCompileEnvironment.SystemIncludePaths.Select(x => x.ToString()));
 							if (TargetToolChain is VCToolChain TargetVCToolChain)
@@ -614,7 +614,7 @@ namespace UnrealBuildTool
 			}
 			RawArgs.AddRange(Arguments.GetUnusedArguments());
 			RawArgs.Add("-NoPCHChain"); // Currently unsupported
-			CommandLineArguments Args = new CommandLineArguments([.. RawArgs]);
+			CommandLineArguments Args = new([.. RawArgs]);
 			List<TargetDescriptor> TargetDescriptors = [];
 
 			TargetDescriptor.ParseSingleCommandLine(Args, false, false, false, TargetDescriptors, Logger);

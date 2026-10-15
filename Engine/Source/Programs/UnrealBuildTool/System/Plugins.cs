@@ -275,7 +275,7 @@ namespace UnrealBuildTool
 		/// <returns>Filtered Dictionary of plugins</returns>
 		public static Dictionary<string, PluginSet> ToFilteredDictionary(IEnumerable<PluginInfo> Plugins)
 		{
-			Dictionary<string, PluginSet> NameToPluginInfos = new Dictionary<string, PluginSet>(StringComparer.OrdinalIgnoreCase);
+			Dictionary<string, PluginSet> NameToPluginInfos = new(StringComparer.OrdinalIgnoreCase);
 			foreach (PluginInfo Plugin in Plugins)
 			{
 				PluginSet? ExistingPluginSet;

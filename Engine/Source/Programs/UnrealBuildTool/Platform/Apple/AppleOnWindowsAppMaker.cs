@@ -145,7 +145,7 @@ namespace UnrealBuildTool
 				out UEDeployIOS.VersionUtilities.bCustomLaunchscreenStoryboard);
 
 			// generate the plist file
-			StringBuilder Text = new StringBuilder();
+			StringBuilder Text = new();
 			Text.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
 			Text.AppendLine("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">");
 			Text.AppendLine("<plist version=\"1.0\">");
@@ -464,7 +464,7 @@ namespace UnrealBuildTool
 
 		private static void SafeFileCopy(FileInfo SourceFile, string DestinationPath, bool bOverwrite)
 		{
-			FileInfo DI = new FileInfo(DestinationPath);
+			FileInfo DI = new(DestinationPath);
 			if (DI.Exists && bOverwrite)
 			{
 				DI.IsReadOnly = false;
@@ -474,7 +474,7 @@ namespace UnrealBuildTool
 			Directory.CreateDirectory(Path.GetDirectoryName(DestinationPath)!);
 			SourceFile.CopyTo(DestinationPath, bOverwrite);
 
-			FileInfo DI2 = new FileInfo(DestinationPath);
+			FileInfo DI2 = new(DestinationPath);
 			if (DI2.Exists)
 			{
 				DI2.IsReadOnly = false;
@@ -483,7 +483,7 @@ namespace UnrealBuildTool
 
 		private static void CopyFiles(string SourceDirectory, string DestinationDirectory, string TargetFiles, bool bOverwrite = false)
 		{
-			DirectoryInfo SourceFolderInfo = new DirectoryInfo(SourceDirectory);
+			DirectoryInfo SourceFolderInfo = new(SourceDirectory);
 			if (SourceFolderInfo.Exists)
 			{
 				FileInfo[] SourceFiles = SourceFolderInfo.GetFiles(TargetFiles);
@@ -756,7 +756,7 @@ namespace UnrealBuildTool
 			// ensure the destination is writable
 			if (File.Exists(AppDirectory + "/" + GameName))
 			{
-				FileInfo GameFileInfo = new FileInfo(AppDirectory + "/" + GameName);
+				FileInfo GameFileInfo = new(AppDirectory + "/" + GameName);
 				GameFileInfo.Attributes &= ~FileAttributes.ReadOnly;
 			}
 
@@ -844,7 +844,7 @@ namespace UnrealBuildTool
 			string RequiredCaps = "\t\t<string>arm64</string>\n";
 
 			// generate the plist file
-			StringBuilder Text = new StringBuilder();
+			StringBuilder Text = new();
 			Text.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
 			Text.AppendLine("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">");
 			Text.AppendLine("<plist version=\"1.0\">");

@@ -33,7 +33,7 @@ namespace UnrealBuildTool
 
 			List<string> junkManifest = [];
 			string machineName = Unreal.MachineName;
-			using (StreamReader reader = new StreamReader(manifestPath))
+			using (StreamReader reader = new(manifestPath))
 			{
 				string? lineRead;
 				// Only three ranges, as we support 'Machine=', 'Platform=' and the path.

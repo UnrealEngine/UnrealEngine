@@ -113,7 +113,7 @@ namespace UnrealBuildTool
 		/// <returns>The new localization target descriptor</returns>
 		public static LocalizationTargetDescriptor FromJsonObject(JsonObject InObject)
 		{
-			LocalizationTargetDescriptor descriptor = new LocalizationTargetDescriptor(InObject.GetStringField("Name"), InObject.GetEnumField<LocalizationTargetDescriptorLoadingPolicy>("LoadingPolicy"));
+			LocalizationTargetDescriptor descriptor = new(InObject.GetStringField("Name"), InObject.GetEnumField<LocalizationTargetDescriptorLoadingPolicy>("LoadingPolicy"));
 			LocalizationConfigGenerationPolicy policy;
 			if (InObject.TryGetEnumField<LocalizationConfigGenerationPolicy>("ConfigGenerationPolicy", out policy))
 			{
@@ -137,7 +137,7 @@ namespace UnrealBuildTool
 
 		JsonObject ToJsonObject()
 		{
-			JsonObject localizationTargetObject = new JsonObject();
+			JsonObject localizationTargetObject = new();
 			localizationTargetObject.AddOrSetFieldValue("Name", Name);
 			localizationTargetObject.AddOrSetFieldValue("LoadingPolicy", LoadingPolicy.ToString());
 			localizationTargetObject.AddOrSetFieldValue("ConfigGenerationPolicy", ConfigGenerationPolicy.ToString());

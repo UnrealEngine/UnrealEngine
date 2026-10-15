@@ -124,7 +124,7 @@ namespace UnrealBuildTool
 			}
 
 			// Create the build configuration object, and read the settings
-			BuildConfiguration BuildConfiguration = new BuildConfiguration();
+			BuildConfiguration BuildConfiguration = new();
 			XmlConfig.ApplyTo(BuildConfiguration);
 			Arguments.ApplyTo(BuildConfiguration);
 
@@ -170,7 +170,7 @@ namespace UnrealBuildTool
 				// Clean any target that wanted to be cleaned before being rebuilt
 				if (TargetDescriptors.Any(D => D.bRebuild))
 				{
-					CleanMode CleanMode = new CleanMode();
+					CleanMode CleanMode = new();
 					CleanMode.bSkipPreBuildTargets = bSkipPreBuildTargets;
 					CleanMode.Clean([.. TargetDescriptors.Where(D => D.bRebuild)], BuildConfiguration, Logger);
 				}
@@ -191,7 +191,7 @@ namespace UnrealBuildTool
 
 						int RemoteIniIndex = TargetDesc.AdditionalArguments.FindIndex(x => x.StartsWith("-remoteini=", StringComparison.OrdinalIgnoreCase));
 						string? RemoteIni = RemoteIniIndex == -1 ? null : new string(TargetDesc.AdditionalArguments[RemoteIniIndex].Substring(11));
-						RemoteMac RemoteMac = new RemoteMac(TargetDesc.ProjectFile, Logger, RemoteIni);
+						RemoteMac RemoteMac = new(TargetDesc.ProjectFile, Logger, RemoteIni);
 						if (!RemoteMac.Build(TargetDesc, RemoteLogFile, bSkipPreBuildTargets, Logger))
 						{
 							return (int)CompilationResult.Unknown;
@@ -502,7 +502,7 @@ namespace UnrealBuildTool
 				List<LinkedAction> PrerequisiteActions = ActionGraph.GatherPrerequisiteActions(MergedActions, MergedOutputItems);
 
 				// Create the action history
-				ActionHistory History = new ActionHistory();
+				ActionHistory History = new();
 				for (int TargetIdx = 0; TargetIdx < TargetDescriptors.Count; TargetIdx++)
 				{
 					using (UbtTracer.StartActiveSpan("Reading action history"))
@@ -522,7 +522,7 @@ namespace UnrealBuildTool
 				List<LinkedAction> ModuleDependencyActions = [.. PrerequisiteActions.Where(x => x.ActionType == ActionType.GatherModuleDependencies)];
 				if (ModuleDependencyActions.Count > 0)
 				{
-					ConcurrentDictionary<LinkedAction, bool> PreprocessActionToOutdatedFlag = new ConcurrentDictionary<LinkedAction, bool>();
+					ConcurrentDictionary<LinkedAction, bool> PreprocessActionToOutdatedFlag = new();
 					ActionGraph.GatherAllOutdatedActions(ModuleDependencyActions, History, PreprocessActionToOutdatedFlag, cppDependencyCache, BuildConfiguration.IgnoreOutdatedImportLibraries, Logger);
 
 					List<LinkedAction> PreprocessActions = [.. PreprocessActionToOutdatedFlag.Where(x => x.Value).Select(x => x.Key)];
@@ -539,13 +539,13 @@ namespace UnrealBuildTool
 				}
 
 				// Figure out which actions need to be built
-				ConcurrentDictionary<LinkedAction, bool> ActionToOutdatedFlag = new ConcurrentDictionary<LinkedAction, bool>();
+				ConcurrentDictionary<LinkedAction, bool> ActionToOutdatedFlag = new();
 				for (int TargetIdx = 0; TargetIdx < TargetDescriptors.Count; TargetIdx++)
 				{
 					TargetDescriptor TargetDescriptor = TargetDescriptors[TargetIdx];
 
 					// Update the module dependencies
-					Dictionary<string, FileItem> ModuleOutputs = new Dictionary<string, FileItem>(StringComparer.Ordinal);
+					Dictionary<string, FileItem> ModuleOutputs = new(StringComparer.Ordinal);
 					if (ModuleDependencyActions.Count > 0)
 					{
 						Dictionary<FileItem, List<string>> ModuleImports = [];
@@ -587,7 +587,7 @@ namespace UnrealBuildTool
 										FileItem? ModuleOutput;
 										if (ModuleOutputs.TryGetValue(ImportedModule, out ModuleOutput))
 										{
-											Action NewAction = new Action(PrerequisiteAction.Inner);
+											Action NewAction = new(PrerequisiteAction.Inner);
 											NewAction.PrerequisiteItems.Add(ModuleOutput);
 											NewAction.CommandArguments += String.Format(" /reference \"{0}={1}\"", ImportedModule, ModuleOutput.FullName);
 											PrerequisiteAction.Inner = NewAction;
@@ -606,7 +606,7 @@ namespace UnrealBuildTool
 									string? ModuleName;
 									if (ModuleInputs.TryGetValue(PrerequisiteItem, out ModuleName))
 									{
-										Action NewAction = new Action(PrerequisiteAction.Inner);
+										Action NewAction = new(PrerequisiteAction.Inner);
 										NewAction.CommandArguments += String.Format(" /reference \"{0}={1}\"", ModuleName, PrerequisiteItem.AbsolutePath);
 										PrerequisiteAction.Inner = NewAction;
 									}
@@ -616,7 +616,7 @@ namespace UnrealBuildTool
 							{
 								if (PrerequisiteAction.ActionType != ActionType.GatherModuleDependencies)
 								{
-									Action NewAction = new Action(PrerequisiteAction.Inner);
+									Action NewAction = new(PrerequisiteAction.Inner);
 									NewAction.PrerequisiteItems.UnionWith(CompiledModuleInterfaces);
 									PrerequisiteAction.Inner = NewAction;
 								}
@@ -673,7 +673,7 @@ namespace UnrealBuildTool
 				{
 					Logger.LogDebug("Re-evaluating action graph");
 					// Re-check the graph to remove any LiveCoding actions added by PatchActionsForTarget() that are already up to date.
-					ConcurrentDictionary<LinkedAction, bool> LiveActionToOutdatedFlag = new ConcurrentDictionary<LinkedAction, bool>(Environment.ProcessorCount, MergedActionsToExecute.Count);
+					ConcurrentDictionary<LinkedAction, bool> LiveActionToOutdatedFlag = new(Environment.ProcessorCount, MergedActionsToExecute.Count);
 					ActionGraph.GatherAllOutdatedActions(MergedActionsToExecute, History, LiveActionToOutdatedFlag, cppDependencyCache, BuildConfiguration.IgnoreOutdatedImportLibraries, Logger);
 					List<LinkedAction> LiveCodingActionsToExecute = [.. LiveActionToOutdatedFlag.Where(x => x.Value).Select(x => x.Key)];
 					ActionGraph.Link(LiveCodingActionsToExecute, Logger);
@@ -816,8 +816,8 @@ namespace UnrealBuildTool
 							$"-Input={TargetInfoFile}",
 							$"-Version={WriteMetadataMode.CurrentVersionNumber}"
 						];
-						CommandLineArguments Arguments = new CommandLineArguments([.. ArgumentsList]);
-						WriteMetadataMode MetadataMode = new WriteMetadataMode();
+						CommandLineArguments Arguments = new([.. ArgumentsList]);
+						WriteMetadataMode MetadataMode = new();
 						await MetadataMode.ExecuteAsync(Arguments, Logger);
 					}
 				}
@@ -991,7 +991,7 @@ namespace UnrealBuildTool
 				.Where(x => IsCode(x.Location) && !x.Name.StartsWith(Unity.ModulePrefix, StringComparison.Ordinal) && !x.HasExtension(".gen.cpp"));
 
 			FileReference IncludeCache = FileReference.Combine(CacheDir, "Intermediate", "HeaderLookup.dat");
-			CppIncludeLookup IncludeLookup = new CppIncludeLookup(IncludeCache);
+			CppIncludeLookup IncludeLookup = new(IncludeCache);
 			IncludeLookup.Load();
 			IncludeLookup.Update(BaseDirs, CodeFiles);
 			IncludeLookup.Save();

@@ -47,7 +47,7 @@ namespace UnrealBuildTool
 			// Read the key
 			string Name = new string(Reader.ReadChars(Reader.ReadInt32())).TrimEnd('\0');
 
-			VCBinarySetting Setting = new VCBinarySetting(Name);
+			VCBinarySetting Setting = new(Name);
 
 			// Read an equals sign
 			if (Reader.ReadChar() != '=')
@@ -353,7 +353,7 @@ namespace UnrealBuildTool
 
 		public void Read(Stream InputStream, VCProjectFileFormat Format)
 		{
-			BinaryReader Reader = new BinaryReader(InputStream, Encoding.Unicode);
+			BinaryReader Reader = new(InputStream, Encoding.Unicode);
 			ReadOpenProjects(Reader, Format);
 			ReadSelectedProjects(Reader);
 			ReadEpilogue(Reader);
@@ -361,7 +361,7 @@ namespace UnrealBuildTool
 
 		public void Write(Stream OutputStream, VCProjectFileFormat Format)
 		{
-			BinaryWriter Writer = new BinaryWriter(OutputStream, Encoding.Unicode);
+			BinaryWriter Writer = new(OutputStream, Encoding.Unicode);
 			WriteOpenProjects(Writer, Format);
 			WriteSelectedProjects(Writer);
 			WriteEpilogue(Writer);
@@ -550,9 +550,9 @@ namespace UnrealBuildTool
 			byte[]? Data;
 			if (TryGetSection("SolutionConfiguration", out Data))
 			{
-				using (MemoryStream InputStream = new MemoryStream(Data, false))
+				using (MemoryStream InputStream = new(Data, false))
 				{
-					BinaryReader Reader = new BinaryReader(InputStream, Encoding.Unicode);
+					BinaryReader Reader = new(InputStream, Encoding.Unicode);
 					while (InputStream.Position < InputStream.Length)
 					{
 						yield return VCBinarySetting.Read(Reader);
@@ -563,9 +563,9 @@ namespace UnrealBuildTool
 
 		public void SetConfiguration(IEnumerable<VCBinarySetting> Settings)
 		{
-			using (MemoryStream OutputStream = new MemoryStream())
+			using (MemoryStream OutputStream = new())
 			{
-				BinaryWriter Writer = new BinaryWriter(OutputStream, Encoding.Unicode);
+				BinaryWriter Writer = new(OutputStream, Encoding.Unicode);
 				foreach (VCBinarySetting Setting in Settings)
 				{
 					Setting.Write(Writer);
@@ -579,7 +579,7 @@ namespace UnrealBuildTool
 			byte[]? Data;
 			if (TryGetSection("ProjExplorerState", out Data))
 			{
-				VCSolutionExplorerState State = new VCSolutionExplorerState();
+				VCSolutionExplorerState State = new();
 				State.Read(new MemoryStream(Data, false), Format);
 				return State;
 			}
@@ -588,7 +588,7 @@ namespace UnrealBuildTool
 
 		public void SetExplorerState(VCSolutionExplorerState State)
 		{
-			using (MemoryStream OutputStream = new MemoryStream())
+			using (MemoryStream OutputStream = new())
 			{
 				State.Write(OutputStream, Format);
 				SetSection("ProjExplorerState", OutputStream.ToArray());

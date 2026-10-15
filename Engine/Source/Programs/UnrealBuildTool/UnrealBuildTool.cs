@@ -254,10 +254,10 @@ namespace UnrealBuildTool
 				ArgumentsArray = [.. ArgumentsArray, .. GetExtraArgsFromEnvVar()];
 
 				// Parse the command line arguments
-				CommandLineArguments Arguments = new CommandLineArguments(ArgumentsArray);
+				CommandLineArguments Arguments = new(ArgumentsArray);
 
 				// Parse the global options
-				GlobalOptions Options = new GlobalOptions(Arguments);
+				GlobalOptions Options = new(Arguments);
 
 				if (
 					// Print usage if there are zero arguments provided

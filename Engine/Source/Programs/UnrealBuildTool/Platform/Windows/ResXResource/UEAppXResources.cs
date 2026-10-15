@@ -178,7 +178,7 @@ namespace UnrealBuildTool
 
 		bool RunMakePri(string CommandLine)
 		{
-			StringBuilder ProcessOutput = new StringBuilder();
+			StringBuilder ProcessOutput = new();
 			void LocalProcessOutput(DataReceivedEventArgs Args)
 			{
 				if (Args != null && Args.Data != null)
@@ -187,13 +187,13 @@ namespace UnrealBuildTool
 				}
 			}
 
-			ProcessStartInfo StartInfo = new ProcessStartInfo(MakePriExe.FullName, CommandLine);
+			ProcessStartInfo StartInfo = new(MakePriExe.FullName, CommandLine);
 			StartInfo.UseShellExecute = false;
 			StartInfo.CreateNoWindow = true;
 			StartInfo.StandardOutputEncoding = Encoding.Unicode;
 			StartInfo.StandardErrorEncoding = Encoding.Unicode;
 
-			Process LocalProcess = new Process();
+			Process LocalProcess = new();
 			LocalProcess.StartInfo = StartInfo;
 			LocalProcess.OutputDataReceived += (Sender, Args) => { LocalProcessOutput(Args); };
 			LocalProcess.ErrorDataReceived += (Sender, Args) => { LocalProcessOutput(Args); };
@@ -499,7 +499,7 @@ namespace UnrealBuildTool
 				RunMakePri($"createconfig /cf \"{ResourceConfigFile}\" /dq {DefaultAppXCultureId} /o /pv {TargetOSVersion}");
 
 				// Load the new resource index configuration
-				XmlDocument PriConfig = new XmlDocument();
+				XmlDocument PriConfig = new();
 				PriConfig.Load(ResourceConfigFile.FullName);
 
 				// remove the packaging node - we do not want to split the pri & only want one .pri file
@@ -522,7 +522,7 @@ namespace UnrealBuildTool
 
 				// generate resources.resfiles
 				IEnumerable<FileReference> Resources = DirectoryReference.EnumerateFiles(DirectoryReference.Combine(OutputDirectory, BuildResourceSubPath), "*.*", SearchOption.AllDirectories);
-				System.Text.StringBuilder ResourcesList = new System.Text.StringBuilder();
+				System.Text.StringBuilder ResourcesList = new();
 				foreach (FileReference Resource in Resources)
 				{
 					ResourcesList.AppendLine(Resource.MakeRelativeTo(OutputDirectory));

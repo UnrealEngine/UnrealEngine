@@ -149,7 +149,7 @@ namespace UnrealBuildTool
 			}
 
 			// Read the cache from disk
-			using (BinaryReader reader = new BinaryReader(File.Open(location.FullName, FileMode.Open, FileAccess.Read, FileShare.Read)))
+			using (BinaryReader reader = new(File.Open(location.FullName, FileMode.Open, FileAccess.Read, FileShare.Read)))
 			{
 				// Check the serialization version matches
 				if (reader.ReadInt32() != SerializationVersion)
@@ -163,7 +163,7 @@ namespace UnrealBuildTool
 
 				// Read the types
 				int numTypes = reader.ReadInt32();
-				Dictionary<Type, ValueInfo[]> typeToValues = new Dictionary<Type, ValueInfo[]>(numTypes);
+				Dictionary<Type, ValueInfo[]> typeToValues = new(numTypes);
 				for (int typeIdx = 0; typeIdx < numTypes; typeIdx++)
 				{
 					// Read the type name
@@ -250,7 +250,7 @@ namespace UnrealBuildTool
 		public void Write(FileReference location)
 		{
 			DirectoryReference.CreateDirectory(location.Directory);
-			using (BinaryWriter writer = new BinaryWriter(File.Open(location.FullName, FileMode.Create, FileAccess.Write, FileShare.Read)))
+			using (BinaryWriter writer = new(File.Open(location.FullName, FileMode.Create, FileAccess.Write, FileShare.Read)))
 			{
 				writer.Write(SerializationVersion);
 

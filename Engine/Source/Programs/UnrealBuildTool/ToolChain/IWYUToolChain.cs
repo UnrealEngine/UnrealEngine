@@ -65,7 +65,7 @@ namespace UnrealBuildTool
 		{
 			if (TargetPlatform == UnrealTargetPlatform.Linux)
 			{
-				LinuxPlatformSDK PlatformSDK = new LinuxPlatformSDK(Logger);
+				LinuxPlatformSDK PlatformSDK = new(Logger);
 				DirectoryReference? BaseLinuxPath = PlatformSDK.GetBaseLinuxPathForArchitecture(LinuxPlatform.DefaultHostArchitecture);
 				if (BaseLinuxPath == null)
 				{
@@ -74,12 +74,12 @@ namespace UnrealBuildTool
 				}
 
 				SourceFileMetadataCache MetadataCache = SourceFileMetadataCache.CreateHierarchy(null, Logger);
-				CppCompileEnvironment CrossCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Linux, CppConfiguration.Development, new(LinuxPlatform.DefaultHostArchitecture), MetadataCache);
+				CppCompileEnvironment CrossCompileEnvironment = new(UnrealTargetPlatform.Linux, CppConfiguration.Development, new(LinuxPlatform.DefaultHostArchitecture), MetadataCache);
 
 				CrossCompilingArguments.Add($"--sysroot=\"{NormalizeCommandLinePath(BaseLinuxPath, CrossCompileEnvironment.RootPaths)}\"");
 
 				FileReference ClangPath = FileReference.Combine(BaseLinuxPath, "bin", $"clang++{BuildHostPlatform.Current.BinarySuffix}");
-				ClangToolChainInfo CompilerToolChainInfo = new ClangToolChainInfo(BaseLinuxPath, ClangPath, null!, Logger);
+				ClangToolChainInfo CompilerToolChainInfo = new(BaseLinuxPath, ClangPath, null!, Logger);
 
 				DirectoryReference SystemPath = DirectoryReference.Combine(BaseLinuxPath, "lib", "clang", CompilerToolChainInfo.ClangVersion.Major.ToString(), "include");
 				CrossCompilingArguments.Add(GetSystemIncludePathArgument(SystemPath, CrossCompileEnvironment));

@@ -136,7 +136,7 @@ namespace UnrealBuildTool
 			// Only load GUIDs if we're in project generation mode.  Regular builds don't need GUIDs for anything.
 			if (ProjectFileGenerator.bGenerateProjectFiles)
 			{
-				XmlDocument Doc = new XmlDocument();
+				XmlDocument Doc = new();
 				Doc.Load(ProjectFilePath.FullName);
 
 				// @todo projectfiles: Ideally we could do a better job about preserving GUIDs when only minor changes are made
@@ -679,7 +679,7 @@ namespace UnrealBuildTool
 				ProjectConfigAndTargetCombinations = [];
 				if (IsStubProject)
 				{
-					ProjectConfigAndTargetCombination StubCombination = new ProjectConfigAndTargetCombination(UnrealTargetPlatform.Parse(StubProjectPlatformName), UnrealTargetConfiguration.Unknown, StubProjectPlatformName, StubProjectConfigurationName, null, null);
+					ProjectConfigAndTargetCombination StubCombination = new(UnrealTargetPlatform.Parse(StubProjectPlatformName), UnrealTargetConfiguration.Unknown, StubProjectPlatformName, StubProjectConfigurationName, null, null);
 					ProjectConfigAndTargetCombinations.Add(StubCombination);
 				}
 				else
@@ -939,10 +939,10 @@ namespace UnrealBuildTool
 			bool bSuccess = true;
 
 			// Setup VC project file content
-			StringBuilder VCProjectFileContent = new StringBuilder();
-			StringBuilder VCFiltersFileContent = new StringBuilder();
-			StringBuilder VCUserFileContent = new StringBuilder();
-			VisualStudioUserFileSettings VCUserFileSettings = new VisualStudioUserFileSettings();
+			StringBuilder VCProjectFileContent = new();
+			StringBuilder VCFiltersFileContent = new();
+			StringBuilder VCUserFileContent = new();
+			VisualStudioUserFileSettings VCUserFileSettings = new();
 
 			// Visual Studio doesn't require a *.vcxproj.filters file to even exist alongside the project unless
 			// it actually has something of substance in it.  We'll avoid saving it out unless we need to.
@@ -1104,7 +1104,7 @@ namespace UnrealBuildTool
 						// Note that if the platform name is not unique then the common properties will be added below
 						if (!ProjectPlatformRequiresConfigurationName && !CommonPlatformsWritten.Contains(Combination.Platform.Value))
 						{
-							StringBuilder CommonPlatformToolsetString = new StringBuilder();
+							StringBuilder CommonPlatformToolsetString = new();
 							ProjGenerator.GetVisualStudioPreDefaultString(TargetPlatform, CommonPlatformToolsetString);
 
 							if (CommonPlatformToolsetString.Length > 0)
@@ -1118,7 +1118,7 @@ namespace UnrealBuildTool
 						}
 
 						// Properties that require the configuration and platform name
-						StringBuilder PlatformToolsetString = new StringBuilder();
+						StringBuilder PlatformToolsetString = new();
 						if (ProjectPlatformRequiresConfigurationName)
 						{
 							ProjGenerator.GetVisualStudioPreDefaultString(TargetPlatform, PlatformToolsetString);
@@ -1154,7 +1154,7 @@ namespace UnrealBuildTool
 					}
 
 					PlatformProjectGenerator.VSSettings VSSettings = new(TargetPlatform, TargetConfiguration, ProjectFileFormat, null);
-					StringBuilder PlatformToolsetString = new StringBuilder();
+					StringBuilder PlatformToolsetString = new();
 					ProjGenerator.GetVisualStudioPlatformToolsetString(VSSettings, PlatformToolsetString);
 					string PlatformConfigurationType = ProjGenerator.GetVisualStudioPlatformConfigurationType(VSSettings);
 
@@ -1190,7 +1190,7 @@ namespace UnrealBuildTool
 			HashSet<DirectoryReference> SharedIncludeSearchPathsSet = [];
 
 			// Build up the new include search path string
-			StringBuilder SharedIncludeSearchPaths = new StringBuilder();
+			StringBuilder SharedIncludeSearchPaths = new();
 			{
 				// Find out how many source files there are in each directory
 				ConcurrentDictionary<DirectoryReference, int> SourceDirToCount = new();
@@ -1386,7 +1386,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			StringBuilder VCPreprocessorDefinitions = new StringBuilder();
+			StringBuilder VCPreprocessorDefinitions = new();
 			foreach (string CurDef in IntelliSensePreprocessorDefinitions)
 			{
 				if (VCPreprocessorDefinitions.Length > 0)
@@ -1475,7 +1475,7 @@ namespace UnrealBuildTool
 			{
 				// Collapse common values
 				{
-					StringBuilder CommonProjectFileContent = new StringBuilder();
+					StringBuilder CommonProjectFileContent = new();
 
 					void AddProperties(IDictionary<DirectoryReference, string> DirectoryToStringDict, string CommonPropertyPrefix, string PropertyNamePrefix, string PropertyValuePrefix)
 					{
@@ -2232,7 +2232,7 @@ namespace UnrealBuildTool
 				TargetRules TargetRulesObject = ProjectTarget.TargetRules!;
 				string TargetName = ProjectTarget.TargetFilePath.GetFileNameWithoutAnyExtensions();
 
-				StringBuilder BuildArguments = new StringBuilder();
+				StringBuilder BuildArguments = new();
 
 				BuildArguments.AppendFormat("{0} {1} {2}", TargetName, VSSettings.Platform.ToString(), VSSettings.Configuration.ToString());
 				if (UProjectPath.Length > 0)
@@ -2305,7 +2305,7 @@ namespace UnrealBuildTool
 
 		private BuildCommandBuilder CreateArgumentsBuilder(ProjectConfigAndTargetCombination Combination, string UProjectPath, PlatformProjectGenerator? ProjGenerator)
 		{
-			BuildCommandBuilder Builder = new BuildCommandBuilder(new VSSettings(Combination.Platform!.Value, Combination.Configuration, ProjectFileFormat, Combination.Architecture),
+			BuildCommandBuilder Builder = new(new VSSettings(Combination.Platform!.Value, Combination.Configuration, ProjectFileFormat, Combination.Architecture),
 				Combination.ProjectTarget!, UProjectPath, BuildToolOverride)
 			{
 				ProjectGenerator = ProjGenerator,
@@ -2340,7 +2340,7 @@ namespace UnrealBuildTool
 				// Add custom import info
 				if (ProjGenerator != null)
 				{
-					StringBuilder CustomImportGroupInfo = new StringBuilder();
+					StringBuilder CustomImportGroupInfo = new();
 					ProjGenerator.GetVisualStudioImportGroupProperties(new(Combination.Platform!.Value, Configuration, ProjectFileFormat, null), CustomImportGroupInfo);
 					if (CustomImportGroupInfo.Length != 0)
 					{
@@ -2490,7 +2490,7 @@ namespace UnrealBuildTool
 
 					if (ProjGenerator != null)
 					{
-						StringBuilder PathsStringBuilder = new StringBuilder();
+						StringBuilder PathsStringBuilder = new();
 						ProjGenerator.GetVisualStudioPathsEntries(VSSettings, TargetRulesObject.Type, TargetFilePath, ProjectFilePath, NMakePath, PathsStringBuilder);
 						VCProjectFileContent.Append(PathsStringBuilder);
 					}

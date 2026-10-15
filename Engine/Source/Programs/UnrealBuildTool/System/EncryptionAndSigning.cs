@@ -257,7 +257,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static CryptoSettings ParseCryptoSettings(DirectoryReference? InProjectDirectory, UnrealTargetPlatform InTargetPlatform, ILogger Logger)
 		{
-			CryptoSettings Settings = new CryptoSettings();
+			CryptoSettings Settings = new();
 
 			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, InProjectDirectory, InTargetPlatform);
 			Ini.GetBool("PlatformCrypto", "PlatformRequiresDataCrypto", out bool bDataCryptoRequired);
@@ -364,7 +364,7 @@ namespace UnrealBuildTool
 				{
 					foreach (string KeySource in SecondaryEncryptionKeyStrings)
 					{
-						Regex Search = new Regex("\\(Guid=(?\'Guid\'.*),Name=\\\"(?\'Name\'.*)\\\",Key=\\\"(?\'Key\'.*)\\\"\\)");
+						Regex Search = new("\\(Guid=(?\'Guid\'.*),Name=\\\"(?\'Name\'.*)\\\",Key=\\\"(?\'Key\'.*)\\\"\\)");
 						Match Match = Search.Match(KeySource);
 
 						if (!Match.Success)
@@ -373,7 +373,7 @@ namespace UnrealBuildTool
 							continue;
 						}
 
-						EncryptionKey NewKey = new EncryptionKey();
+						EncryptionKey NewKey = new();
 						SecondaryEncryptionKeys.Add(NewKey);
 
 						foreach (string GroupName in Search.GetGroupNames())
@@ -438,7 +438,7 @@ namespace UnrealBuildTool
 								string[] KeyParts = Line.Split(':');
 								if (KeyParts.Length == 4)
 								{
-									EncryptionKey NewKey = new EncryptionKey();
+									EncryptionKey NewKey = new();
 
 									NewKey.Name = KeyParts[0];
 									NewKey.Guid = KeyParts[2];
@@ -475,7 +475,7 @@ namespace UnrealBuildTool
 
 			if (!Settings.bDataCryptoRequired)
 			{
-				CryptoSettings NewSettings = new CryptoSettings();
+				CryptoSettings NewSettings = new();
 				NewSettings.SecondaryEncryptionKeys = Settings.SecondaryEncryptionKeys;
 				Settings = NewSettings;
 			}

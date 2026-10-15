@@ -139,7 +139,7 @@ namespace UnrealBuildTool
 			{
 				foreach (string Extension in ObjectExtensions)
 				{
-					FileReference ObjectFile = new FileReference($"{SourceFile.FullName}{Extension}");
+					FileReference ObjectFile = new($"{SourceFile.FullName}{Extension}");
 					if (FileReference.Exists(ObjectFile))
 					{
 						return ObjectFile.ToFileInfo().Length;
@@ -150,7 +150,7 @@ namespace UnrealBuildTool
 
 			private long CountIncludes()
 			{
-				FileReference DependsFile = new FileReference($"{SourceFile.FullName}.d");
+				FileReference DependsFile = new($"{SourceFile.FullName}.d");
 				if (!FileReference.Exists(DependsFile))
 				{
 					DependsFile = new FileReference($"{SourceFile.FullName}.txt"); // ispc depends
@@ -182,7 +182,7 @@ namespace UnrealBuildTool
 				List<TraceData> TraceDatas = [.. RawTraceData.OrderBy(x => x.Module).ThenBy(x => x.Name)];
 
 				string TempFilePath = Path.Join(Path.GetTempPath(), AggregateFile.GetFileName() + ".tmp");
-				using (StreamWriter Writer = new StreamWriter(TempFilePath))
+				using (StreamWriter Writer = new(TempFilePath))
 				{
 					await Writer.WriteLineAsync(TraceData.CsvHeader);
 					foreach (TraceData Data in TraceDatas)
@@ -204,7 +204,7 @@ namespace UnrealBuildTool
 				{
 					foreach (ClangTrace.TraceEvent Event in ClangTrace.traceEvents!.Where(x => String.Equals(x.name, "Source", StringComparison.Ordinal) && x.args?.ContainsKey("detail") == true))
 					{
-						FileReference SourceFile = new FileReference(Event.args!["detail"].ToString()!);
+						FileReference SourceFile = new(Event.args!["detail"].ToString()!);
 						if (!Sources.ContainsKey(SourceFile))
 						{
 							Sources.Add(SourceFile, []);
@@ -215,7 +215,7 @@ namespace UnrealBuildTool
 				}
 
 				string TempFilePath = Path.Join(Path.GetTempPath(), HeadersFile.GetFileName() + ".tmp");
-				using (StreamWriter Writer = new StreamWriter(TempFilePath))
+				using (StreamWriter Writer = new(TempFilePath))
 				{
 					await Writer.WriteLineAsync("Source,Count,Total,Min,Max,Average");
 					foreach (KeyValuePair<FileReference, List<long>> Data in Sources.OrderBy(x => x.Key.FullName).Where(x => x.Key.HasExtension(".h") || x.Key.HasExtension(".inl")))
@@ -232,7 +232,7 @@ namespace UnrealBuildTool
 			{
 				Logger.LogDebug("Writing {OutputFile} Archive", ArchiveFile);
 				string TempFilePath = Path.Join(Path.GetTempPath(), ArchiveFile.GetFileName() + ".tmp");
-				using (ZipArchive ZipArchive = new ZipArchive(File.Open(TempFilePath, FileMode.Create), ZipArchiveMode.Create))
+				using (ZipArchive ZipArchive = new(File.Open(TempFilePath, FileMode.Create), ZipArchiveMode.Create))
 				{
 					if (AggregateFile != null)
 					{
@@ -244,7 +244,7 @@ namespace UnrealBuildTool
 					}
 					foreach (FileReference SourceFile in SourceFiles)
 					{
-						FileReference JsonFile = new FileReference($"{SourceFile.FullName}.json");
+						FileReference JsonFile = new($"{SourceFile.FullName}.json");
 						string EntryName = $"{JsonFile.Directory.GetDirectoryName()}/{JsonFile.GetFileName()}";
 						ZipArchive.CreateEntryFromFile_CrossPlatform(JsonFile.FullName, EntryName, CompressionLevel.Optimal);
 					}
@@ -260,7 +260,7 @@ namespace UnrealBuildTool
 			if (!ClangTraceCache.ContainsKey(SourceFile))
 			{
 				Logger.LogDebug("Parsing {SourceFile}", SourceFile.FullName);
-				FileReference JsonFile = new FileReference($"{SourceFile.FullName}.json");
+				FileReference JsonFile = new($"{SourceFile.FullName}.json");
 				ClangTrace? Trace = await JsonSerializer.DeserializeAsync<ClangTrace>(File.OpenRead(JsonFile.FullName));
 				if (Trace == null)
 				{

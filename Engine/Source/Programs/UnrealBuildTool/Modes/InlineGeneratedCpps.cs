@@ -18,24 +18,24 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Regex that matches #include statements.
 		/// </summary>
-		static readonly Regex IncludeRegex = new Regex("^[ \t]*#[ \t]*include[ \t]*[\"](?<HeaderFile>[^\"]*)[\"]", RegexOptions.Compiled | RegexOptions.Singleline | RegexOptions.ExplicitCapture);
+		static readonly Regex IncludeRegex = new("^[ \t]*#[ \t]*include[ \t]*[\"](?<HeaderFile>[^\"]*)[\"]", RegexOptions.Compiled | RegexOptions.Singleline | RegexOptions.ExplicitCapture);
 
 		/// <summary>
 		/// Regex that matches #include generated header statements.
 		/// </summary>
-		static readonly Regex IncludeGenHeaderRegex = new Regex("^[ \t]*#[ \t]*include[ \t]*[\"](?<HeaderFile>[^\"]*)\\.generated\\.h[\"]", RegexOptions.Compiled | RegexOptions.Multiline | RegexOptions.ExplicitCapture);
+		static readonly Regex IncludeGenHeaderRegex = new("^[ \t]*#[ \t]*include[ \t]*[\"](?<HeaderFile>[^\"]*)\\.generated\\.h[\"]", RegexOptions.Compiled | RegexOptions.Multiline | RegexOptions.ExplicitCapture);
 
 		/// <summary>
 		/// Regex that matches inline macro.
 		/// </summary>
-		static readonly Regex InlineReflectionMarkupRegex = new Regex(@"UE_INLINE_GENERATED_CPP_BY_NAME\((.+)\)", RegexOptions.Compiled | RegexOptions.Multiline);
+		static readonly Regex InlineReflectionMarkupRegex = new(@"UE_INLINE_GENERATED_CPP_BY_NAME\((.+)\)", RegexOptions.Compiled | RegexOptions.Multiline);
 
-		static readonly Regex EnumRegex = new Regex(@"\s*UENUM.*(\r\n?|\n)\s*enum\s+\w+\s*$", RegexOptions.Compiled | RegexOptions.Multiline);
-		static readonly Regex SameLineCommentRegex = new Regex(@"/\*.*\*/", RegexOptions.Compiled | RegexOptions.Singleline);
-		static readonly Regex BeginningCommentRegex = new Regex(@"/\*.*", RegexOptions.Compiled | RegexOptions.Singleline);
-		static readonly Regex EndingCommentRegex = new Regex(@".*\*/", RegexOptions.Compiled | RegexOptions.Singleline);
-		static readonly Regex IfRegex = new Regex(@"^[ \t]*#[ \t]*if.*", RegexOptions.Compiled | RegexOptions.Singleline);
-		static readonly Regex EndIfRegex = new Regex(@"^[ \t]*#[ \t]*endif.*", RegexOptions.Compiled | RegexOptions.Singleline);
+		static readonly Regex EnumRegex = new(@"\s*UENUM.*(\r\n?|\n)\s*enum\s+\w+\s*$", RegexOptions.Compiled | RegexOptions.Multiline);
+		static readonly Regex SameLineCommentRegex = new(@"/\*.*\*/", RegexOptions.Compiled | RegexOptions.Singleline);
+		static readonly Regex BeginningCommentRegex = new(@"/\*.*", RegexOptions.Compiled | RegexOptions.Singleline);
+		static readonly Regex EndingCommentRegex = new(@".*\*/", RegexOptions.Compiled | RegexOptions.Singleline);
+		static readonly Regex IfRegex = new(@"^[ \t]*#[ \t]*if.*", RegexOptions.Compiled | RegexOptions.Singleline);
+		static readonly Regex EndIfRegex = new(@"^[ \t]*#[ \t]*endif.*", RegexOptions.Compiled | RegexOptions.Singleline);
 
 		[CommandLine("-Filter=", Description = "Set of filters for files to include in the database. Relative to the root directory, or to the project file.")]
 		public List<string> FilterRules = [];
@@ -57,7 +57,7 @@ namespace UnrealBuildTool
 			Arguments.ApplyTo(this);
 
 			// Create the build configuration object, and read the settings
-			BuildConfiguration BuildConfiguration = new BuildConfiguration();
+			BuildConfiguration BuildConfiguration = new();
 			XmlConfig.ApplyTo(BuildConfiguration);
 			Arguments.ApplyTo(BuildConfiguration);
 
@@ -148,7 +148,7 @@ namespace UnrealBuildTool
 										continue;
 									}
 
-									List<string> CleanTextLines = new List<string>(TextLines.Count);
+									List<string> CleanTextLines = new(TextLines.Count);
 
 									bool bInComment = false;
 									for (int i = 0; i < TextLines.Count; i++)
@@ -231,8 +231,8 @@ namespace UnrealBuildTool
 										{
 											if (bCheckoutWithP4)
 											{
-												System.Diagnostics.Process Process = new System.Diagnostics.Process();
-												System.Diagnostics.ProcessStartInfo StartInfo = new System.Diagnostics.ProcessStartInfo();
+												System.Diagnostics.Process Process = new();
+												System.Diagnostics.ProcessStartInfo StartInfo = new();
 												Process.StartInfo.WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden;
 												Process.StartInfo.FileName = "p4.exe";
 												Process.StartInfo.Arguments = $"edit {InputFile.FullName}";

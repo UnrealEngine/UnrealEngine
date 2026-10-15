@@ -101,7 +101,7 @@ namespace UnrealBuildTool
 				{
 					foreach (DirectoryReference VSInstallDir in InstallDirs)
 					{
-						DirectoryReference PlatformsPath = new DirectoryReference(System.IO.Path.Combine(VSInstallDir.FullName, "MSBuild\\Microsoft\\VC\\", VCVersion, "Platforms", GetVisualStudioPlatformName(InVSSettings)));
+						DirectoryReference PlatformsPath = new(System.IO.Path.Combine(VSInstallDir.FullName, "MSBuild\\Microsoft\\VC\\", VCVersion, "Platforms", GetVisualStudioPlatformName(InVSSettings)));
 						if (DirectoryReference.Exists(PlatformsPath))
 						{
 							return true;

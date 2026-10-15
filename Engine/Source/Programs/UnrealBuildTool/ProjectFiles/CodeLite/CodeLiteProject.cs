@@ -69,8 +69,8 @@ namespace UnrealBuildTool
 				//
 				// Create the CodeLites root element.
 				//
-				XElement CodeLiteProject = new XElement("CodeLite_Project");
-				XAttribute CodeLiteProjectAttributeName = new XAttribute("Name", TargetName);
+				XElement CodeLiteProject = new("CodeLite_Project");
+				XAttribute CodeLiteProjectAttributeName = new("Name", TargetName);
 				CodeLiteProject.Add(CodeLiteProjectAttributeName);
 
 				//
@@ -154,8 +154,8 @@ namespace UnrealBuildTool
 							//
 							// No, then we have to create.
 							//
-							XElement vf = new XElement("VirtualDirectory");
-							XAttribute vfn = new XAttribute("Name", FolderName);
+							XElement vf = new("VirtualDirectory");
+							XAttribute vfn = new("Name", FolderName);
 							vf.Add(vfn);
 							root.Add(vf);
 							root = vf;
@@ -188,8 +188,8 @@ namespace UnrealBuildTool
 							//
 							if (notfound)
 							{
-								XElement vf = new XElement("VirtualDirectory");
-								XAttribute vfn = new XAttribute("Name", FolderName);
+								XElement vf = new("VirtualDirectory");
+								XAttribute vfn = new("Name", FolderName);
 								vf.Add(vfn);
 								root.Add(vf);
 								root = vf;
@@ -200,28 +200,28 @@ namespace UnrealBuildTool
 					//
 					// If we are at this point we found the correct XElement folder
 					//
-					XElement file = new XElement("File");
-					XAttribute fileAttribute = new XAttribute("Name", CurrentFile.Reference.FullName);
+					XElement file = new("File");
+					XAttribute fileAttribute = new("Name", CurrentFile.Reference.FullName);
 					file.Add(fileAttribute);
 					root.Add(file);
 				}
 
-				XElement CodeLiteSettings = new XElement("Settings");
+				XElement CodeLiteSettings = new("Settings");
 				CodeLiteProject.Add(CodeLiteSettings);
 
-				XElement CodeLiteGlobalSettings = new XElement("GlobalSettings");
+				XElement CodeLiteGlobalSettings = new("GlobalSettings");
 				CodeLiteProject.Add(CodeLiteGlobalSettings);
 
 				foreach (UnrealTargetConfiguration CurConf in InConfigurations)
 				{
-					XElement CodeLiteConfiguration = new XElement("Configuration");
-					XAttribute CodeLiteConfigurationName = new XAttribute("Name", CurConf.ToString());
+					XElement CodeLiteConfiguration = new("Configuration");
+					XAttribute CodeLiteConfigurationName = new("Name", CurConf.ToString());
 					CodeLiteConfiguration.Add(CodeLiteConfigurationName);
 
 					//
 					// Create Configuration General part. 
 					//
-					XElement CodeLiteConfigurationGeneral = new XElement("General");
+					XElement CodeLiteConfigurationGeneral = new("General");
 
 					//
 					// Create the executable filename.
@@ -311,23 +311,23 @@ namespace UnrealBuildTool
 					}
 
 					// Is this project a Game type?
-					XAttribute GeneralExecutableToRun = new XAttribute("Command", ExecutableToRun);
+					XAttribute GeneralExecutableToRun = new("Command", ExecutableToRun);
 					if (ProjectTargetType == TargetType.Game)
 					{
 						if (CurConf.ToString().Contains("Debug", StringComparison.Ordinal))
 						{
 							string commandArguments = " -debug";
-							XAttribute GeneralExecutableToRunArguments = new XAttribute("CommandArguments", commandArguments);
+							XAttribute GeneralExecutableToRunArguments = new("CommandArguments", commandArguments);
 							CodeLiteConfigurationGeneral.Add(GeneralExecutableToRunArguments);
 						}
 						if (TargetName.Equals("UnrealGame", StringComparison.Ordinal))
 						{
-							XAttribute GeneralExecutableWorkingDirectory = new XAttribute("WorkingDirectory", UnrealEngineEditorWorkingDirectory);
+							XAttribute GeneralExecutableWorkingDirectory = new("WorkingDirectory", UnrealEngineEditorWorkingDirectory);
 							CodeLiteConfigurationGeneral.Add(GeneralExecutableWorkingDirectory);
 						}
 						else
 						{
-							XAttribute GeneralExecutableWorkingDirectory = new XAttribute("WorkingDirectory", GameWorkingDirectory);
+							XAttribute GeneralExecutableWorkingDirectory = new("WorkingDirectory", GameWorkingDirectory);
 							CodeLiteConfigurationGeneral.Add(GeneralExecutableWorkingDirectory);
 						}
 					}
@@ -336,25 +336,25 @@ namespace UnrealBuildTool
 						if (TargetName != "UnrealEditor" && !String.IsNullOrEmpty(GameProjectFile))
 						{
 							string commandArguments = "\"" + GameProjectFile + "\"" + " -game";
-							XAttribute CommandArguments = new XAttribute("CommandArguments", commandArguments);
+							XAttribute CommandArguments = new("CommandArguments", commandArguments);
 							CodeLiteConfigurationGeneral.Add(CommandArguments);
 						}
-						XAttribute WorkingDirectory = new XAttribute("WorkingDirectory", UnrealEngineEditorWorkingDirectory);
+						XAttribute WorkingDirectory = new("WorkingDirectory", UnrealEngineEditorWorkingDirectory);
 						CodeLiteConfigurationGeneral.Add(WorkingDirectory);
 					}
 					else if (ProjectTargetType == TargetType.Program)
 					{
-						XAttribute WorkingDirectory = new XAttribute("WorkingDirectory", UnrealEngineEditorWorkingDirectory);
+						XAttribute WorkingDirectory = new("WorkingDirectory", UnrealEngineEditorWorkingDirectory);
 						CodeLiteConfigurationGeneral.Add(WorkingDirectory);
 					}
 					else if (ProjectTargetType == TargetType.Client)
 					{
-						XAttribute WorkingDirectory = new XAttribute("WorkingDirectory", UnrealEngineEditorWorkingDirectory);
+						XAttribute WorkingDirectory = new("WorkingDirectory", UnrealEngineEditorWorkingDirectory);
 						CodeLiteConfigurationGeneral.Add(WorkingDirectory);
 					}
 					else if (ProjectTargetType == TargetType.Server)
 					{
-						XAttribute WorkingDirectory = new XAttribute("WorkingDirectory", UnrealEngineEditorWorkingDirectory);
+						XAttribute WorkingDirectory = new("WorkingDirectory", UnrealEngineEditorWorkingDirectory);
 						CodeLiteConfigurationGeneral.Add(WorkingDirectory);
 					}
 					CodeLiteConfigurationGeneral.Add(GeneralExecutableToRun);
@@ -368,16 +368,16 @@ namespace UnrealBuildTool
 					//
 					// Create Configuration Custom Build part. 
 					//
-					XElement CodeLiteConfigurationCustomBuild = new XElement("CustomBuild");
+					XElement CodeLiteConfigurationCustomBuild = new("CustomBuild");
 					CodeLiteConfiguration.Add(CodeLiteConfigurationGeneral);
-					XAttribute CodeLiteConfigurationCustomBuildEnabled = new XAttribute("Enabled", "yes");
+					XAttribute CodeLiteConfigurationCustomBuildEnabled = new("Enabled", "yes");
 					CodeLiteConfigurationCustomBuild.Add(CodeLiteConfigurationCustomBuildEnabled);
 
 					//
 					// Add the working directory for the custom build commands.
 					//
-					XElement CustomBuildWorkingDirectory = new XElement("WorkingDirectory");
-					XText CustuomBuildWorkingDirectory = new XText(Unreal.UnrealBuildToolDllPath.Directory.FullName);
+					XElement CustomBuildWorkingDirectory = new("WorkingDirectory");
+					XText CustuomBuildWorkingDirectory = new(Unreal.UnrealBuildToolDllPath.Directory.FullName);
 					CustomBuildWorkingDirectory.Add(CustuomBuildWorkingDirectory);
 					CodeLiteConfigurationCustomBuild.Add(CustomBuildWorkingDirectory);
 
@@ -388,7 +388,7 @@ namespace UnrealBuildTool
 					//
 					// Make Build Target.
 					//
-					XElement CustomBuildCommand = new XElement("BuildCommand");
+					XElement CustomBuildCommand = new("BuildCommand");
 					CodeLiteConfigurationCustomBuild.Add(CustomBuildCommand);
 
 					string BuildTarget = TargetName + " " + ProjectPlatformName + " " + CurConf.ToString();
@@ -412,7 +412,7 @@ namespace UnrealBuildTool
 						BuildTarget += " -project=" + "\"" + GameProjectFile + "\"";
 					}
 
-					XText commandLine = new XText(BuildTarget);
+					XText commandLine = new(BuildTarget);
 					CustomBuildCommand.Add(commandLine);
 
 					//
@@ -422,11 +422,11 @@ namespace UnrealBuildTool
 					//
 					// Clean Build Target.
 					//
-					XElement CustomCleanCommand = new XElement("CleanCommand");
+					XElement CustomCleanCommand = new("CleanCommand");
 					CodeLiteConfigurationCustomBuild.Add(CustomCleanCommand);
 
 					string CleanTarget = BuildTarget + " -clean";
-					XText CleanCommandLine = new XText(CleanTarget);
+					XText CleanCommandLine = new(CleanTarget);
 
 					CustomCleanCommand.Add(CleanCommandLine);
 
@@ -437,11 +437,11 @@ namespace UnrealBuildTool
 					//
 					// Rebuild Build Target.
 					//
-					XElement CustomRebuildCommand = new XElement("RebuildCommand");
+					XElement CustomRebuildCommand = new("RebuildCommand");
 					CodeLiteConfigurationCustomBuild.Add(CustomRebuildCommand);
 
 					string RebuildTarget = CleanTarget + "\n" + BuildTarget;
-					XText RebuildCommandLine = new XText(RebuildTarget);
+					XText RebuildCommandLine = new(RebuildTarget);
 
 					CustomRebuildCommand.Add(RebuildCommandLine);
 
@@ -477,23 +477,23 @@ namespace UnrealBuildTool
 						//
 						// Cook Game.
 						//
-						XElement CookGame = new XElement("Target");
-						XAttribute CookGameName = new XAttribute("Name", "Cook Game");
-						XText CookGameCommand = new XText(CookGameCommandLine + " -cook");
+						XElement CookGame = new("Target");
+						XAttribute CookGameName = new("Name", "Cook Game");
+						XText CookGameCommand = new(CookGameCommandLine + " -cook");
 						CookGame.Add(CookGameName);
 						CookGame.Add(CookGameCommand);
 						CodeLiteConfigurationCustomBuild.Add(CookGame);
 
-						XElement CookGameOnTheFly = new XElement("Target");
-						XAttribute CookGameNameOnTheFlyName = new XAttribute("Name", "Cook Game on the fly");
-						XText CookGameOnTheFlyCommand = new XText(CookGameCommandLine + " -cookonthefly");
+						XElement CookGameOnTheFly = new("Target");
+						XAttribute CookGameNameOnTheFlyName = new("Name", "Cook Game on the fly");
+						XText CookGameOnTheFlyCommand = new(CookGameCommandLine + " -cookonthefly");
 						CookGameOnTheFly.Add(CookGameNameOnTheFlyName);
 						CookGameOnTheFly.Add(CookGameOnTheFlyCommand);
 						CodeLiteConfigurationCustomBuild.Add(CookGameOnTheFly);
 
-						XElement SkipCook = new XElement("Target");
-						XAttribute SkipCookName = new XAttribute("Name", "Skip Cook Game");
-						XText SkipCookCommand = new XText(CookGameCommandLine + " -skipcook");
+						XElement SkipCook = new("Target");
+						XAttribute SkipCookName = new("Name", "Skip Cook Game");
+						XText SkipCookCommand = new(CookGameCommandLine + " -skipcook");
 						SkipCook.Add(SkipCookName);
 						SkipCook.Add(SkipCookCommand);
 						CodeLiteConfigurationCustomBuild.Add(SkipCook);

@@ -2286,7 +2286,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public void GenerateManifest(FileReference ManifestPath, List<KeyValuePair<FileReference, BuildProductType>> BuildProducts, ILogger Logger)
 		{
-			BuildManifest Manifest = new BuildManifest();
+			BuildManifest Manifest = new();
 
 			// Add the regular build products
 			foreach (KeyValuePair<FileReference, BuildProductType> BuildProductPair in BuildProducts)
@@ -2349,7 +2349,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			BuildManifest Manifest = new BuildManifest();
+			BuildManifest Manifest = new();
 			Manifest.BuildProducts.AddRange(BuildProducts);
 			Manifest.DeployTargetFiles.AddRange(DeployTargetFiles);
 
@@ -2470,7 +2470,7 @@ namespace UnrealBuildTool
 				}
 
 				// Sort the dependencies to generate a sequence of libraries to load respecting all the given dependencies.
-				TopologicalSorter<UEBuildModule> Sorter = new TopologicalSorter<UEBuildModule>([.. Dependencies.Distinct()]);
+				TopologicalSorter<UEBuildModule> Sorter = new([.. Dependencies.Distinct()]);
 				Sorter.CycleHandling = TopologicalSorter<UEBuildModule>.CycleMode.BreakWithInfo;
 				Sorter.Logger = Logger;
 				Sorter.NodeToString = Module => Module.Name;
@@ -2483,7 +2483,7 @@ namespace UnrealBuildTool
 				}
 
 				// Create the load order manifest and fill the list of all binaries.
-				LoadOrderManifest Manifest = new LoadOrderManifest();
+				LoadOrderManifest Manifest = new();
 
 				foreach (UEBuildModule Module in Sorter.GetResult())
 				{
@@ -2537,7 +2537,7 @@ namespace UnrealBuildTool
 			}
 
 			// Create the receipt
-			TargetReceipt Receipt = new TargetReceipt(ProjectFile, TargetName, TargetType, Platform, Configuration, Version, Architectures, Rules.IsTestTarget, Rules.DefaultBuildSettings, Rules.BuildEnvironment);
+			TargetReceipt Receipt = new(ProjectFile, TargetName, TargetType, Platform, Configuration, Version, Architectures, Rules.IsTestTarget, Rules.DefaultBuildSettings, Rules.BuildEnvironment);
 
 			if (Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
 			{
@@ -2695,7 +2695,7 @@ namespace UnrealBuildTool
 		{
 			try
 			{
-				UEBuildTarget incompleteTarget = new UEBuildTarget(Descriptor, new ReadOnlyTargetRules(RulesObject), RulesAssembly);
+				UEBuildTarget incompleteTarget = new(Descriptor, new ReadOnlyTargetRules(RulesObject), RulesAssembly);
 				UEToolChain targetToolChain = incompleteTarget.CreateToolchain(incompleteTarget.Platform, Logger);
 				TargetReceipt incompleteTargetReceipt = incompleteTarget.PrepareReceipt(targetToolChain, [], []);
 
@@ -2751,8 +2751,8 @@ namespace UnrealBuildTool
 
 			SourceFileMetadataCache MetadataCache = SourceFileMetadataCache.CreateHierarchy(ProjectFile, Logger);
 
-			CppCompileEnvironment GlobalCompileEnvironment = new CppCompileEnvironment(Platform, CppConfiguration, Architectures, MetadataCache);
-			LinkEnvironment GlobalLinkEnvironment = new LinkEnvironment(GlobalCompileEnvironment.Platform, GlobalCompileEnvironment.Configuration, GlobalCompileEnvironment.Architectures);
+			CppCompileEnvironment GlobalCompileEnvironment = new(Platform, CppConfiguration, Architectures, MetadataCache);
+			LinkEnvironment GlobalLinkEnvironment = new(GlobalCompileEnvironment.Platform, GlobalCompileEnvironment.Configuration, GlobalCompileEnvironment.Architectures);
 
 			UEToolChain TargetToolChain = CreateToolchain(Platform, Logger);
 			SetupGlobalEnvironment(TargetToolChain, GlobalCompileEnvironment, GlobalLinkEnvironment);
@@ -2791,7 +2791,7 @@ namespace UnrealBuildTool
 				return (context.Makefile, null);
 			}
 
-			CodeGenContext codeGenContext = new CodeGenContext()
+			CodeGenContext codeGenContext = new()
 			{
 				Descriptor = TargetDescriptor,
 				Makefile = context.Makefile,
@@ -2832,8 +2832,8 @@ namespace UnrealBuildTool
 		internal BuildContext BuildMakefile1(BuildConfiguration BuildConfiguration, TargetDescriptor TargetDescriptor, ILogger Logger, SourceFileMetadataCache MetadataCache)
 		{
 			CppConfiguration CppConfiguration = GetCppConfiguration(Configuration);
-			CppCompileEnvironment GlobalCompileEnvironment = new CppCompileEnvironment(Platform, CppConfiguration, Architectures, MetadataCache);
-			LinkEnvironment GlobalLinkEnvironment = new LinkEnvironment(GlobalCompileEnvironment.Platform, GlobalCompileEnvironment.Configuration, GlobalCompileEnvironment.Architectures);
+			CppCompileEnvironment GlobalCompileEnvironment = new(Platform, CppConfiguration, Architectures, MetadataCache);
+			LinkEnvironment GlobalLinkEnvironment = new(GlobalCompileEnvironment.Platform, GlobalCompileEnvironment.Configuration, GlobalCompileEnvironment.Architectures);
 
 			UEToolChain TargetToolChain = CreateToolchain(Platform, Logger);
 			TargetToolChain.SetEnvironmentVariables();
@@ -2865,7 +2865,7 @@ namespace UnrealBuildTool
 
 			// Create the makefile
 			string ExternalMetadata = UEBuildPlatform.GetBuildPlatform(Platform).GetExternalBuildMetadata(ProjectFile);
-			TargetMakefile Makefile = new TargetMakefile(ExternalMetadata, Binaries[0].OutputFilePaths[0], ReceiptFileName,
+			TargetMakefile Makefile = new(ExternalMetadata, Binaries[0].OutputFilePaths[0], ReceiptFileName,
 				ProjectIntermediateDirectory, ProjectIntermediateDirectoryNoArch, TargetType,
 				Rules.ConfigValueTracker, bDeployAfterCompile, UbtPlugins?.ToArray(), EnabledUbtPlugins?.ToArray(),
 				EnabledUhtPlugins?.ToArray());
@@ -3171,7 +3171,7 @@ namespace UnrealBuildTool
 			UEToolChain TargetToolChain = context.TargetToolChain;
 			LinkEnvironment GlobalLinkEnvironment = context.GlobalLinkEnvironment;
 
-			TargetMakefileBuilder MakefileBuilder = new TargetMakefileBuilder(Makefile, fileHashCache, Logger);
+			TargetMakefileBuilder MakefileBuilder = new(Makefile, fileHashCache, Logger);
 
 			GatherExtraGeneratedCPPFileTypes(Makefile, GlobalCompileEnvironment);
 
@@ -3364,7 +3364,7 @@ namespace UnrealBuildTool
 					Dictionary<string, string> Variables = GetTargetVariables(null);
 					foreach (string AdditionalBuildProduct in Rules.AdditionalBuildProducts)
 					{
-						FileReference BuildProductFile = new FileReference(Utils.ExpandVariables(AdditionalBuildProduct, Variables));
+						FileReference BuildProductFile = new(Utils.ExpandVariables(AdditionalBuildProduct, Variables));
 						BuildProducts.Add(new KeyValuePair<FileReference, BuildProductType>(BuildProductFile, BuildProductType.RequiredResource));
 					}
 				}
@@ -3401,7 +3401,7 @@ namespace UnrealBuildTool
 				// Create an action which to generate the module receipts
 				if (VersionFile == null)
 				{
-					WriteMetadataTargetInfo TargetInfo = new WriteMetadataTargetInfo(ProjectFile, null, null, ReceiptFileName, Receipt, FileNameToModuleManifest, FileNameToLoadOrderManifest, Rules.bMergeModules);
+					WriteMetadataTargetInfo TargetInfo = new(ProjectFile, null, null, ReceiptFileName, Receipt, FileNameToModuleManifest, FileNameToLoadOrderManifest, Rules.bMergeModules);
 					FileReference TargetInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "TargetMetadata.json");
 
 					// Make a copy of this since OutputItems might be added byh post build actions
@@ -3446,14 +3446,14 @@ namespace UnrealBuildTool
 
 					writeMetadataTasks.Add(Task.Run(() =>
 					{
-					WriteMetadataTargetInfo EngineInfo = new WriteMetadataTargetInfo(null, VersionFile, Receipt.Version, null, null, EngineFileToManifest, null, Rules.bMergeModules);
+					WriteMetadataTargetInfo EngineInfo = new(null, VersionFile, Receipt.Version, null, null, EngineFileToManifest, null, Rules.bMergeModules);
 						FileReference EngineInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "EngineMetadata.json");
 						string EngineInfoName = TargetName.Equals(VersionFile.GetFileNameWithoutExtension(), StringComparison.Ordinal) ? VersionFile.GetFileName() : $"{VersionFile.GetFileName()} ({TargetName})";
 						CreateWriteMetadataAction(MakefileBuilder, EngineInfoName, EngineInfoFile, EngineInfo, EnginePrereqItems);
 					}));
 					writeMetadataTasks.Add(Task.Run(() =>
 					{
-					WriteMetadataTargetInfo TargetInfo = new WriteMetadataTargetInfo(ProjectFile, VersionFile, null, ReceiptFileName, Receipt, TargetFileToManifest, FileNameToLoadOrderManifest, Rules.bMergeModules);
+					WriteMetadataTargetInfo TargetInfo = new(ProjectFile, VersionFile, null, ReceiptFileName, Receipt, TargetFileToManifest, FileNameToLoadOrderManifest, Rules.bMergeModules);
 						FileReference TargetInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "TargetMetadata.json");
 						CreateWriteMetadataAction(MakefileBuilder, ReceiptFileName.GetFileName(), TargetInfoFile, TargetInfo, TargetPrereqItems);
 					}));
@@ -3463,7 +3463,7 @@ namespace UnrealBuildTool
 				FileReference[] PostBuildScripts = CreatePostBuildScripts();
 				foreach (FileReference PostBuildScript in PostBuildScripts)
 				{
-					FileReference OutputFile = new FileReference(PostBuildScript.FullName + ".ran");
+					FileReference OutputFile = new(PostBuildScript.FullName + ".ran");
 
 					Action PostBuildStepAction = MakefileBuilder.CreateAction(ActionType.PostBuildStep);
 					PostBuildStepAction.CommandPath = BuildHostPlatform.Current.Shell;
@@ -4138,7 +4138,7 @@ namespace UnrealBuildTool
 				MakefileBuilder.AddInternalDependency(InfoFileItem);
 
 				// Get the argument list
-				StringBuilder WriteMetadataArguments = new StringBuilder();
+				StringBuilder WriteMetadataArguments = new();
 				WriteMetadataArguments.AppendFormat("-Input={0}", Utils.MakePathSafeToUseWithCommandLine(InfoFile));
 				WriteMetadataArguments.AppendFormat(" -Version={0}", WriteMetadataMode.CurrentVersionNumber);
 				if (Rules.bNoManifestChanges)
@@ -4317,7 +4317,7 @@ namespace UnrealBuildTool
 		public void ExportJson(FileReference OutputFile, List<LinkedAction>? Actions = null)
 		{
 			DirectoryReference.CreateDirectory(OutputFile.Directory);
-			using (JsonWriter Writer = new JsonWriter(OutputFile))
+			using (JsonWriter Writer = new(OutputFile))
 			{
 				Writer.WriteObjectStart();
 
@@ -4391,7 +4391,7 @@ namespace UnrealBuildTool
 			}
 
 			// Write the header
-			using (StreamWriter Writer = new StreamWriter(HeaderFile.FullName))
+			using (StreamWriter Writer = new(HeaderFile.FullName))
 			{
 				Writer.WriteLine($"// Definitions for {HeaderFile.GetFileNameWithoutAnyExtensions()}");
 				Writer.WriteLine();
@@ -5274,7 +5274,7 @@ namespace UnrealBuildTool
 			FileReference baseBinaryPath = FileReference.Combine(outputDirectory, MakeBinaryFileName($"{AppName}{Rules.DecoratedSeparator}{plugin.Name}", Rules.DecoratedSeparator, Platform, moduleConfiguration, Architectures, Rules.UndecoratedConfiguration, UEBuildBinaryType.DynamicLinkLibrary));
 			List<FileReference> outputFilePaths = UEBuildPlatform.GetBuildPlatform(Platform).FinalizeBinaryPaths(baseBinaryPath, ProjectFile, Rules);
 
-			UEBuildBinary binary = new UEBuildBinary(
+			UEBuildBinary binary = new(
 				Type: UEBuildBinaryType.DynamicLinkLibrary,
 				OutputFilePaths: outputFilePaths,
 				IntermediateDirectory: primaryModule.IntermediateDirectory,
@@ -5679,7 +5679,7 @@ namespace UnrealBuildTool
 		/// <returns>Set of module names</returns>
 		private HashSet<string> GetHotReloadModuleNames(TargetDescriptor TargetDescriptor)
 		{
-			HashSet<string> HotReloadModuleNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			HashSet<string> HotReloadModuleNames = new(StringComparer.OrdinalIgnoreCase);
 			if (Rules.bAllowHotReload && !ShouldCompileMonolithic())
 			{
 				// Legacy hot reload cannot reload modules from the executable binary
@@ -5859,7 +5859,7 @@ namespace UnrealBuildTool
 						// UnsafeTypeCastWarningLevel
 						foreach (PrecompiledHeaderInstance UnsafeTypeCastWarningInstance in SharedPCH.Instances.Where(instance => instance.Modules.First().Rules.CppCompileWarningSettings.UnsafeTypeCastWarningLevel == WarningLevel.Warning))
 						{
-							CppCompileEnvironment UpdatedCppCompileEnvironment = new CppCompileEnvironment(UnsafeTypeCastWarningInstance.CompileEnvironment);
+							CppCompileEnvironment UpdatedCppCompileEnvironment = new(UnsafeTypeCastWarningInstance.CompileEnvironment);
 							UpdatedCppCompileEnvironment.CppCompileWarnings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 							foreach (PrecompiledHeaderInstance UnsafeTypeCastErrorInstance in SharedPCH.Instances.Where(instance => instance.Modules.First().Rules.CppCompileWarningSettings.UnsafeTypeCastWarningLevel == WarningLevel.Error))
 							{
@@ -6348,7 +6348,7 @@ namespace UnrealBuildTool
 			List<FileReference> OutputPaths = MakeBinaryPaths(OutputDirectory, AppName + Rules.DecoratedSeparator + MergedName, Platform, Configuration, UEBuildBinaryType.DynamicLinkLibrary, Rules.Architectures, Rules.UndecoratedConfiguration, Rules.ExeBinariesSubFolder, ProjectFile, Rules);
 
 			// Create the binary
-			UEBuildBinary Binary = new UEBuildBinary(
+			UEBuildBinary Binary = new(
 				Type: UEBuildBinaryType.DynamicLinkLibrary,
 				OutputFilePaths: OutputPaths,
 				IntermediateDirectory: MergedIntermediateDirectory,
@@ -6376,7 +6376,7 @@ namespace UnrealBuildTool
 		/// <returns>Name of the binary</returns>
 		public static string MakeBinaryFileName(string BinaryName, string Separator, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, UnrealArchitectures Architectures, UnrealTargetConfiguration UndecoratedConfiguration, UEBuildBinaryType BinaryType)
 		{
-			StringBuilder Result = new StringBuilder();
+			StringBuilder Result = new();
 
 			// If the binary is a library and is on a platform that expects the
 			// "lib" library prefix, add the prefix to the library filename.
@@ -6498,15 +6498,15 @@ namespace UnrealBuildTool
 			string[] ExcludeFolders = [.. MissingPlatforms.Select(x => x.ToString())];
 
 			// Set of all the plugins that have been referenced
-			HashSet<string> ReferencedNames = new HashSet<string>(StringComparer.InvariantCultureIgnoreCase);
+			HashSet<string> ReferencedNames = new(StringComparer.InvariantCultureIgnoreCase);
 
 			// Map of plugin names to instances of that plugin
-			Dictionary<string, UEBuildPlugin> NameToInstance = new Dictionary<string, UEBuildPlugin>(StringComparer.InvariantCultureIgnoreCase);
+			Dictionary<string, UEBuildPlugin> NameToInstance = new(StringComparer.InvariantCultureIgnoreCase);
 
 			// Set up the foreign plugin
 			if (ForeignPlugin != null)
 			{
-				PluginReferenceDescriptor PluginReference = new PluginReferenceDescriptor(ForeignPlugin.GetFileNameWithoutExtension(), null, true);
+				PluginReferenceDescriptor PluginReference = new(ForeignPlugin.GetFileNameWithoutExtension(), null, true);
 				AddPlugin(PluginReference, ReferenceChain.From($"{TargetName} command line"), ExcludeFolders, NameToInstance, NameToInfos, Logger);
 			}
 
@@ -6515,7 +6515,7 @@ namespace UnrealBuildTool
 			{
 				if (ReferencedNames.Add(PluginName))
 				{
-					PluginReferenceDescriptor PluginReference = new PluginReferenceDescriptor(PluginName, null, true);
+					PluginReferenceDescriptor PluginReference = new(PluginName, null, true);
 					AddPlugin(PluginReference, ReferenceChain.From($"{TargetName} EnablePlugins"), ExcludeFolders, NameToInstance, NameToInfos, Logger);
 				}
 			}
@@ -6525,7 +6525,7 @@ namespace UnrealBuildTool
 			{
 				if (ReferencedNames.Add(PluginName))
 				{
-					PluginReferenceDescriptor PluginReference = new PluginReferenceDescriptor(PluginName, null, false);
+					PluginReferenceDescriptor PluginReference = new(PluginName, null, false);
 					AddPlugin(PluginReference, ReferenceChain.From($"{TargetName} DisablePlugins"), ExcludeFolders, NameToInstance, NameToInfos, Logger);
 				}
 			}
@@ -6535,7 +6535,7 @@ namespace UnrealBuildTool
 			{
 				if (ReferencedNames.Add(PluginName))
 				{
-					PluginReferenceDescriptor PluginReference = new PluginReferenceDescriptor(PluginName, null, true);
+					PluginReferenceDescriptor PluginReference = new(PluginName, null, true);
 					PluginReference.bOptional = true;
 					AddPlugin(PluginReference, ReferenceChain.From($"{TargetName} OptionalPlugins"), ExcludeFolders, NameToInstance, NameToInfos, Logger);
 				}
@@ -6585,7 +6585,7 @@ namespace UnrealBuildTool
 					{
 						ReferencedNames.Add(Plugin.Name);
 
-						PluginReferenceDescriptor PluginReference = new PluginReferenceDescriptor(Plugin.Name, null, true);
+						PluginReferenceDescriptor PluginReference = new(Plugin.Name, null, true);
 						PluginReference.SupportedTargetPlatforms = Plugin.Descriptor.GetSupportedTargetPlatformNames();
 						PluginReference.bHasExplicitPlatforms = Plugin.Descriptor.bHasExplicitPlatforms;
 						PluginReference.bOptional = true;
@@ -6612,7 +6612,7 @@ namespace UnrealBuildTool
 					{
 						if (ReferencedNames.Add(PluginName))
 						{
-							PluginReferenceDescriptor PluginReference = new PluginReferenceDescriptor(PluginName, null, true);
+							PluginReferenceDescriptor PluginReference = new(PluginName, null, true);
 							AddPlugin(PluginReference, ReferenceChain.From($"{TargetName} DefaultEngine.ini"), ExcludeFolders, NameToInstance, NameToInfos, Logger);
 						}
 					}
@@ -6638,7 +6638,7 @@ namespace UnrealBuildTool
 							continue;
 						}
 
-						PluginReferenceDescriptor PluginReference = new PluginReferenceDescriptor(Plugin.Name, null, true);
+						PluginReferenceDescriptor PluginReference = new(Plugin.Name, null, true);
 						PluginReference.SupportedTargetPlatforms = Plugin.Descriptor.GetSupportedTargetPlatformNames();
 						PluginReference.bHasExplicitPlatforms = Plugin.Descriptor.bHasExplicitPlatforms;
 						PluginReference.bOptional = true;
@@ -6661,7 +6661,7 @@ namespace UnrealBuildTool
 			{
 				if (ReferencedNames.Add(PluginName))
 				{
-					PluginReferenceDescriptor PluginReference = new PluginReferenceDescriptor(PluginName, null, true);
+					PluginReferenceDescriptor PluginReference = new(PluginName, null, true);
 					AddPlugin(PluginReference, ReferenceChain.From($"{TargetName} BuildPlugins"), ExcludeFolders, NameToInstance, NameToInfos, Logger);
 				}
 			}
@@ -7031,8 +7031,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		private HashSet<string> ComputeBuildPluginsClosure(Dictionary<string, PluginSet> NameToInfos)
 		{
-			HashSet<string> Closure = new HashSet<string>(Rules.BuildPlugins, StringComparer.InvariantCultureIgnoreCase);
-			Queue<string> Frontier = new Queue<string>(Rules.BuildPlugins);
+			HashSet<string> Closure = new(Rules.BuildPlugins, StringComparer.InvariantCultureIgnoreCase);
+			Queue<string> Frontier = new(Rules.BuildPlugins);
 
 			while (Frontier.Count > 0)
 			{
@@ -7254,7 +7254,7 @@ namespace UnrealBuildTool
 			List<FileReference> OutputPaths = MakeBinaryPaths(OutputDirectory, BinaryName, Platform, Configuration, bCompileAsDLL ? UEBuildBinaryType.DynamicLinkLibrary : UEBuildBinaryType.Executable, Rules.Architectures, Rules.UndecoratedConfiguration, Rules.ExeBinariesSubFolder, ProjectFile, Rules);
 
 			// Create the binary
-			UEBuildBinary Binary = new UEBuildBinary(
+			UEBuildBinary Binary = new(
 				Type: Rules.bShouldCompileAsDLL ? UEBuildBinaryType.DynamicLinkLibrary : UEBuildBinaryType.Executable,
 				OutputFilePaths: OutputPaths,
 				IntermediateDirectory: IntermediateDirectory,

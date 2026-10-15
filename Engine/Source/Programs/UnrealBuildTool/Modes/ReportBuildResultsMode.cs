@@ -27,7 +27,7 @@ internal sealed class ReportBuildResultsMode : IToolMode<ReportBuildResultsMode>
 
 		await using ContentAddressableActionResultStore resultStore = new(new FileSystemStorageProvider(), logger);
 
-		JsonSerializerOptions options = new JsonSerializerOptions()
+		JsonSerializerOptions options = new()
 		{
 			WriteIndented = true,
 			// It's very unlikely that the report would be consumed in a way that would be unsafe by using the below encoding,

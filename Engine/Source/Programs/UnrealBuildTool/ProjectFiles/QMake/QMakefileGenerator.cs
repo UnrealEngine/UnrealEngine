@@ -88,10 +88,10 @@ namespace UnrealBuildTool
 			// DefineList.Add ("");
 
 			string QMakeIncludesFileName = PrimaryProjectName + "Includes.pri";
-			StringBuilder QMakeIncludesPriFileContent = new StringBuilder();
+			StringBuilder QMakeIncludesPriFileContent = new();
 
 			string QMakeDefinesFileName = PrimaryProjectName + "Defines.pri";
-			StringBuilder QMakeDefinesPriFileContent = new StringBuilder();
+			StringBuilder QMakeDefinesPriFileContent = new();
 
 			string GameProjectPath = "";
 			string GameProjectFile;
@@ -249,17 +249,17 @@ namespace UnrealBuildTool
 			string QMakeHeaderPriFileName = PrimaryProjectName + "Header.pri";
 			string QMakeConfigPriFileName = PrimaryProjectName + "Config.pri";
 
-			StringBuilder QMakeFileContent = new StringBuilder();
+			StringBuilder QMakeFileContent = new();
 
-			StringBuilder QMakeSourcePriFileContent = new StringBuilder();
-			StringBuilder QMakeHeaderPriFileContent = new StringBuilder();
-			StringBuilder QMakeConfigPriFileContent = new StringBuilder();
+			StringBuilder QMakeSourcePriFileContent = new();
+			StringBuilder QMakeHeaderPriFileContent = new();
+			StringBuilder QMakeConfigPriFileContent = new();
 
 			string QMakeSectionEnd = " \n\n";
 
-			StringBuilder QMakeSourceFilesListBuilder = new StringBuilder("SOURCES += \\ \n");
-			StringBuilder QMakeHeaderFilesListBuilder = new StringBuilder("HEADERS += \\ \n");
-			StringBuilder QMakeConfigFilesListBuilder = new StringBuilder("OTHER_FILES += \\ \n");
+			StringBuilder QMakeSourceFilesListBuilder = new("SOURCES += \\ \n");
+			StringBuilder QMakeHeaderFilesListBuilder = new("HEADERS += \\ \n");
+			StringBuilder QMakeConfigFilesListBuilder = new("OTHER_FILES += \\ \n");
 			string QMakeTargetList = "QMAKE_EXTRA_TARGETS += \\ \n";
 
 			if (!String.IsNullOrEmpty(GameProjectName))

@@ -103,12 +103,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Map from file item to source file info
 		/// </summary>
-		readonly ConcurrentDictionary<FileItem, SourceFileInfo> FileToSourceFileInfo = new ConcurrentDictionary<FileItem, SourceFileInfo>();
+		readonly ConcurrentDictionary<FileItem, SourceFileInfo> FileToSourceFileInfo = new();
 
 		/// <summary>
 		/// Map from file item to header file info
 		/// </summary>
-		readonly ConcurrentDictionary<FileItem, HeaderFileInfo> FileToHeaderFileInfo = new ConcurrentDictionary<FileItem, HeaderFileInfo>();
+		readonly ConcurrentDictionary<FileItem, HeaderFileInfo> FileToHeaderFileInfo = new();
 
 		/// <summary>
 		/// Whether the cache has been modified and needs to be saved
@@ -123,22 +123,22 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Regex that matches C++ code with UObject declarations which we will need to generated code for.
 		/// </summary>
-		static readonly Regex ReflectionMarkupRegex = new Regex("^\\s*(UCLASS|USTRUCT|UENUM|UINTERFACE|UDELEGATE|UPARTIAL|VMODULE)\\b", RegexOptions.Compiled);
+		static readonly Regex ReflectionMarkupRegex = new("^\\s*(UCLASS|USTRUCT|UENUM|UINTERFACE|UDELEGATE|UPARTIAL|VMODULE)\\b", RegexOptions.Compiled);
 
 		/// <summary>
 		/// Regex that matches #include UE_INLINE_GENERATED_CPP_BY_NAME(****) statements.
 		/// </summary>
-		static readonly Regex InlineReflectionMarkupRegex = new Regex("^\\s*#\\s*include\\s*UE_INLINE_GENERATED_CPP_BY_NAME\\((.+)\\)", RegexOptions.Compiled | RegexOptions.Multiline);
+		static readonly Regex InlineReflectionMarkupRegex = new("^\\s*#\\s*include\\s*UE_INLINE_GENERATED_CPP_BY_NAME\\((.+)\\)", RegexOptions.Compiled | RegexOptions.Multiline);
 
 		/// <summary>
 		/// Regex that matches #include statements.
 		/// </summary>
-		static readonly Regex IncludeRegex = new Regex("^[ \t]*#[ \t]*include[ \t]*[<\"](?<HeaderFile>[^\">]*)[\">]", RegexOptions.Compiled | RegexOptions.Singleline | RegexOptions.ExplicitCapture);
+		static readonly Regex IncludeRegex = new("^[ \t]*#[ \t]*include[ \t]*[<\"](?<HeaderFile>[^\">]*)[\">]", RegexOptions.Compiled | RegexOptions.Singleline | RegexOptions.ExplicitCapture);
 
 		/// <summary>
 		/// Regex that matches #import directives in mm files
 		/// </summary>
-		static readonly Regex ImportRegex = new Regex("^[ \t]*#[ \t]*import[ \t]*[<\"](?<HeaderFile>[^\">]*)[\">]", RegexOptions.Compiled | RegexOptions.Singleline | RegexOptions.ExplicitCapture);
+		static readonly Regex ImportRegex = new("^[ \t]*#[ \t]*import[ \t]*[<\"](?<HeaderFile>[^\">]*)[\">]", RegexOptions.Compiled | RegexOptions.Singleline | RegexOptions.ExplicitCapture);
 
 		/// <summary>
 		/// Static cache of all constructed dependency caches
@@ -183,7 +183,7 @@ namespace UnrealBuildTool
 			{
 				SourceFileInfo UpdateSourceFileInfo(FileItem SourceFile)
 				{
-					SourceFileInfo SourceFileInfo = new SourceFileInfo();
+					SourceFileInfo SourceFileInfo = new();
 					string FileText = FileReference.ReadAllText(SourceFile.Location);
 					string[] FileTextLines = FileText.Split('\n');
 
@@ -262,7 +262,7 @@ namespace UnrealBuildTool
 			{
 				Func<FileItem, HeaderFileInfo> UpdateHeaderFileInfo = (FileItem HeaderFile) =>
 				{
-					HeaderFileInfo HeaderFileInfo = new HeaderFileInfo();
+					HeaderFileInfo HeaderFileInfo = new();
 					string FileText = FileReference.ReadAllText(HeaderFile.Location);
 					string[] FileTextLines = FileText.Split('\n');
 
@@ -554,7 +554,7 @@ namespace UnrealBuildTool
 		{
 			try
 			{
-				using (BinaryArchiveReader Reader = new BinaryArchiveReader(Location))
+				using (BinaryArchiveReader Reader = new(Location))
 				{
 					int Version = Reader.ReadInt();
 					if (Version != CurrentVersion)
@@ -568,7 +568,7 @@ namespace UnrealBuildTool
 					{
 						FileItem File = Reader.ReadCompactFileItem();
 
-						HeaderFileInfo HeaderFileInfo = new HeaderFileInfo();
+						HeaderFileInfo HeaderFileInfo = new();
 						HeaderFileInfo.LastWriteTimeUtc = Reader.ReadLong();
 						HeaderFileInfo.bContainsMarkup = Reader.ReadBool();
 						HeaderFileInfo.bUsesAPIDefine = Reader.ReadBool();
@@ -583,7 +583,7 @@ namespace UnrealBuildTool
 					{
 						FileItem File = Reader.ReadCompactFileItem();
 
-						SourceFileInfo SourceFileInfo = new SourceFileInfo();
+						SourceFileInfo SourceFileInfo = new();
 						SourceFileInfo.LastWriteTimeUtc = Reader.ReadLong();
 						SourceFileInfo.IncludeText = Reader.ReadString();
 						SourceFileInfo.InlinedFileNames = Reader.ReadList(() => Reader.ReadString())!;
@@ -607,7 +607,7 @@ namespace UnrealBuildTool
 			DirectoryReference.CreateDirectory(Location.Directory);
 			using (FileStream Stream = File.Open(Location.FullName, FileMode.Create, FileAccess.Write, FileShare.Read))
 			{
-				using (BinaryArchiveWriter Writer = new BinaryArchiveWriter(Stream))
+				using (BinaryArchiveWriter Writer = new(Stream))
 				{
 					Writer.WriteInt(CurrentVersion);
 

@@ -35,7 +35,7 @@ namespace UnrealBuildTool
 			protected override Version QueryClangVersion()
 			{
 				// base Apple clang version against known toolchain version included with Xcode.
-				Version AppleVersion = new Version(ApplePlatformSDK.InstalledXcodeVersion.Value ?? "0.0");
+				Version AppleVersion = new(ApplePlatformSDK.InstalledXcodeVersion.Value ?? "0.0");
 
 				// now look up this version in mappings
 				for (int MappingIndex = AppleVersionToLLVMVersion.Length - 1; MappingIndex >= 0; MappingIndex--)
@@ -117,7 +117,7 @@ namespace UnrealBuildTool
 				return;
 			}
 
-			ApplePortableToolChainInfo ToolChainInfo = new ApplePortableToolChainInfo(Logger);
+			ApplePortableToolChainInfo ToolChainInfo = new(Logger);
 			if (ToolChainInfo.IsValid)
 			{
 				PortableToolchain = ToolChainInfo;
@@ -219,7 +219,7 @@ namespace UnrealBuildTool
 				GetCompileArguments_Global(CompileEnvironment, GlobalArguments);
 			}
 
-			CPPOutput Result = new CPPOutput();
+			CPPOutput Result = new();
 			// Create a compile action for each source file.
 			List<FileItem> SwiftFiles = [];
 
@@ -876,7 +876,7 @@ namespace UnrealBuildTool
 				{
 					// Copy the binary to a .stripped sibling, then strip the copy. The original is left unstripped.
 					// This preserves an unstripped binary alongside the stripped distribution binary.
-					FileReference StrippedRef = new FileReference(Executable.Location.FullName + ".stripped");
+					FileReference StrippedRef = new(Executable.Location.FullName + ".stripped");
 					FileItem StrippedFile = FileItem.GetItemByFileReference(StrippedRef);
 					ProcessStartInfo StrippedInfo = CreateStripSymbolsProcessInfo(StrippedRef, AppleToolChainSettings.ToolchainDir);
 					Command = $"cp -f \"{Executable.Location.FullName}\" \"{StrippedRef.FullName}\" && " +
@@ -981,14 +981,14 @@ namespace UnrealBuildTool
 			ProjectFileGenerator.bGenerateProjectFiles = true;
 			try
 			{
-				CommandLineArguments CmdLine = new CommandLineArguments(Arguments);
+				CommandLineArguments CmdLine = new(Arguments);
 
-				PlatformProjectGeneratorCollection PlatformProjectGenerators = new PlatformProjectGeneratorCollection();
+				PlatformProjectGeneratorCollection PlatformProjectGenerators = new();
 				PlatformProjectGenerators.RegisterPlatformProjectGenerator(UnrealTargetPlatform.Mac, new MacProjectGenerator(CmdLine, Logger), Logger);
 				PlatformProjectGenerators.RegisterPlatformProjectGenerator(UnrealTargetPlatform.IOS, new IOSProjectGenerator(CmdLine, Logger), Logger);
 				PlatformProjectGenerators.RegisterPlatformProjectGenerator(UnrealTargetPlatform.TVOS, new TVOSProjectGenerator(CmdLine, Logger), Logger);
 
-				XcodeProjectFileGenerator Generator = new XcodeProjectFileGenerator(ProjectFile, new(Logger), CmdLine);
+				XcodeProjectFileGenerator Generator = new(ProjectFile, new(Logger), CmdLine);
 				// this could be improved if ProjectFileGenerator constructor took a Arguments param, and it could parse it there instead of the GenerateProjectFilesMode
 				Generator.SingleTargetName = SingleTargetName;
 				// don't need the editor data since these are stub projects
@@ -1131,7 +1131,7 @@ namespace UnrealBuildTool
 
 					Console.WriteLine("params: {0}", String.Join(" ", Arguments));
 
-					Process LocalProcess = new Process();
+					Process LocalProcess = new();
 					LocalProcess.StartInfo = new ProcessStartInfo("/usr/bin/env", String.Join(" ", Arguments));
 					LocalProcess.OutputDataReceived += (Sender, Args) => { LocalProcessOutput(Args, false, Logger); };
 					LocalProcess.ErrorDataReceived += (Sender, Args) =>
@@ -1330,7 +1330,7 @@ namespace UnrealBuildTool
 			string MobileProvisionUUID = "";
 			string SigningCertificate = "";
 
-			using (StreamWriter Writer = new StreamWriter(SignProjectScript.FullName))
+			using (StreamWriter Writer = new(SignProjectScript.FullName))
 			{
 				// Boilerplate
 				Writer.WriteLine("#!/bin/sh");
@@ -1386,7 +1386,7 @@ namespace UnrealBuildTool
 			FileReference TempKeychain = FileReference.Combine(Target.ProjectIntermediateDirectory!, "TempKeychain.keychain");
 
 			FileReference CleanProjectScript = FileReference.Combine(Target.ProjectIntermediateDirectory!, "CleanProject.sh");
-			using (StreamWriter CleanWriter = new StreamWriter(CleanProjectScript.FullName))
+			using (StreamWriter CleanWriter = new(CleanProjectScript.FullName))
 			{
 				CleanWriter.WriteLine("#!/bin/sh");
 				CleanWriter.WriteLine("set -e");

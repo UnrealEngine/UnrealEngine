@@ -43,7 +43,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Regular expression to match $(ENV) and/ or %ENV% environment variables.
 		/// </summary>
-		static readonly Regex EnvironmentVariableRegex = new Regex(@"\$\((.*?)\)|\%(.*?)\%", RegexOptions.None);
+		static readonly Regex EnvironmentVariableRegex = new(@"\$\((.*?)\)|\%(.*?)\%", RegexOptions.None);
 
 		/// <summary>
 		/// Resolves $(ENV) and/ or %ENV% to the value of the environment variable in the passed in string.
@@ -172,7 +172,7 @@ namespace UnrealBuildTool
 		[Obsolete("Deprecated in UE6.0. Replace with FileReference.ReadAllText.")]
 		public static string ReadAllText(string SourceFile)
 		{
-			using (StreamReader Reader = new StreamReader(SourceFile, System.Text.Encoding.UTF8))
+			using (StreamReader Reader = new(SourceFile, System.Text.Encoding.UTF8))
 			{
 				return Reader.ReadToEnd();
 			}
@@ -334,7 +334,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static int RunLocalProcessAndLogOutput(ProcessStartInfo StartInfo, ILogger Logger)
 		{
-			Process LocalProcess = new Process();
+			Process LocalProcess = new();
 			LocalProcess.StartInfo = StartInfo;
 			LocalProcess.OutputDataReceived += (Sender, Args) => { LocalProcessOutput(Args, false, Logger); };
 			LocalProcess.ErrorDataReceived += (Sender, Args) => { LocalProcessOutput(Args, true, Logger); };
@@ -430,7 +430,7 @@ namespace UnrealBuildTool
 					}
 				}
 			};
-			Process LocalProcess = new Process();
+			Process LocalProcess = new();
 			LocalProcess.StartInfo = StartInfo;
 			LocalProcess.OutputDataReceived += Output;
 			LocalProcess.ErrorDataReceived += Output;
@@ -507,7 +507,7 @@ namespace UnrealBuildTool
 			// for rules see https://docs.microsoft.com/en-us/cpp/cpp/main-function-command-line-args
 			Args = Args?.Replace('\'', '\"') ?? String.Empty;
 
-			ProcessStartInfo StartInfo = new ProcessStartInfo(Command, Args);
+			ProcessStartInfo StartInfo = new(Command, Args);
 			StartInfo.UseShellExecute = false;
 			StartInfo.RedirectStandardInput = true;
 			StartInfo.RedirectStandardOutput = true;
@@ -813,7 +813,7 @@ namespace UnrealBuildTool
 				AbsolutePath += Path.DirectorySeparatorChar;
 			}
 
-			Uri AbsolutePathUri = new Uri(AbsolutePath);
+			Uri AbsolutePathUri = new(AbsolutePath);
 
 			string AbsoluteRelativeDirectory = RelativeToDirectory;
 			if (!Path.IsPathRooted(AbsoluteRelativeDirectory))
@@ -829,7 +829,7 @@ namespace UnrealBuildTool
 			}
 
 			// Convert to URI form which is where we can make the relative conversion happen
-			Uri AbsoluteRelativeDirectoryUri = new Uri(AbsoluteRelativeDirectory);
+			Uri AbsoluteRelativeDirectoryUri = new(AbsoluteRelativeDirectory);
 
 			// Ask the URI system to convert to a nicely formed relative path, then convert it back to a regular path string
 			Uri UriRelativePath = AbsoluteRelativeDirectoryUri.MakeRelativeUri(AbsolutePathUri);
@@ -864,7 +864,7 @@ namespace UnrealBuildTool
 		/// <returns>New deserialized instance of type T</returns>
 		public static T ReadClass<T>(string FileName, ILogger Logger) where T : new()
 		{
-			T Instance = new T();
+			T Instance = new();
 			StreamReader? XmlStream = null;
 			try
 			{
@@ -872,7 +872,7 @@ namespace UnrealBuildTool
 				XmlStream = new StreamReader(FileName);
 
 				// Creates an instance of the XmlSerializer class so we can read the settings object
-				XmlSerializer Serialiser = new XmlSerializer(typeof(T));
+				XmlSerializer Serialiser = new(typeof(T));
 				// Add our callbacks for unknown nodes and attributes
 				Serialiser.UnknownNode += new XmlNodeEventHandler(UnknownNodeDelegate);
 				Serialiser.UnknownAttribute += new XmlAttributeEventHandler(UnknownAttributeDelegate);
@@ -907,7 +907,7 @@ namespace UnrealBuildTool
 		{
 			try
 			{
-				FileInfo Info = new FileInfo(FileName);
+				FileInfo Info = new(FileName);
 				if (Info.Exists)
 				{
 					Info.IsReadOnly = false;
@@ -1156,7 +1156,7 @@ namespace UnrealBuildTool
 			{
 				using TelemetrySpan _ = UbtTracer.StartActiveSpan(ScriptFile.GetFileName());
 
-				ProcessStartInfo StartInfo = new ProcessStartInfo();
+				ProcessStartInfo StartInfo = new();
 				StartInfo.FileName = BuildHostPlatform.Current.Shell.FullName;
 
 				if (BuildHostPlatform.Current.ShellType == ShellType.Cmd)
@@ -1193,7 +1193,7 @@ namespace UnrealBuildTool
 		{
 			List<string> Arguments = [];
 
-			StringBuilder CurrentArgument = new StringBuilder();
+			StringBuilder CurrentArgument = new();
 			for (int Idx = 0; Idx < CommandLine.Length; Idx++)
 			{
 				if (!Char.IsWhiteSpace(CommandLine[Idx]))
@@ -1263,7 +1263,7 @@ namespace UnrealBuildTool
 						Logger.LogDebug("-Target argument detected in original command line args. Will attempt to subparse in search of ProjectFile.");
 
 						FileReference? targetProjectFile = null;
-						CommandLineArguments subCommand = new CommandLineArguments([.. ParseArgumentList(Arguments[Idx])]);
+						CommandLineArguments subCommand = new([.. ParseArgumentList(Arguments[Idx])]);
 
 						if (Arguments[Idx].Contains("-Project", StringComparison.OrdinalIgnoreCase)) //If there's a -Project argument, just recurse and let the rest capture. Ignore any other sources within this -Target="..."
 						{
@@ -1354,7 +1354,7 @@ namespace UnrealBuildTool
 		/// <returns>Command line string</returns>
 		public static string FormatCommandLine(List<string> Arguments)
 		{
-			StringBuilder CommandLine = new StringBuilder();
+			StringBuilder CommandLine = new();
 			foreach (string Argument in Arguments)
 			{
 				if (CommandLine.Length > 0)
@@ -1595,7 +1595,7 @@ namespace UnrealBuildTool
 				string CurrentContents = FileReference.ReadAllText(FileItem.Location);
 				if (!String.Equals(CurrentContents, Contents, Comparison))
 				{
-					FileReference BackupFile = new FileReference(FileItem.FullName + ".old");
+					FileReference BackupFile = new(FileItem.FullName + ".old");
 					try
 					{
 						Logger.LogDebug("Updating {File}: contents have changed. Saving previous version to {BackupFile}.", FileItem.Location, BackupFile);

@@ -103,7 +103,7 @@ namespace UnrealBuildTool
 		{
 			JsonObject Object = JsonObject.Read(FileName);
 
-			ModuleManifest Receipt = new ModuleManifest(Object.GetStringField("BuildId"));
+			ModuleManifest Receipt = new(Object.GetStringField("BuildId"));
 
 			if (Object.TryGetStringField("Compiler", out string? CompilerName) && Enum.TryParse(CompilerName, out WindowsCompiler Compiler) && Enum.IsDefined(Compiler))
 			{
@@ -155,7 +155,7 @@ namespace UnrealBuildTool
 		public void Write(FileReference FileName)
 		{
 			DirectoryReference.CreateDirectory(FileName.Directory);
-			using (StreamWriter Writer = new StreamWriter(FileName.FullName))
+			using (StreamWriter Writer = new(FileName.FullName))
 			{
 				Write(Writer);
 			}
@@ -167,7 +167,7 @@ namespace UnrealBuildTool
 		/// <param name="Writer">The writer to output to</param>
 		public void Write(TextWriter Writer)
 		{
-			using (JsonWriter OutputWriter = new JsonWriter(Writer, true))
+			using (JsonWriter OutputWriter = new(Writer, true))
 			{
 				OutputWriter.WriteObjectStart();
 				OutputWriter.WriteValue("BuildId", BuildId);

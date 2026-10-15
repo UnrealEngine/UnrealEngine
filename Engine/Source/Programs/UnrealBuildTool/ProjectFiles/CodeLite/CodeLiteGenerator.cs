@@ -94,12 +94,12 @@ namespace UnrealBuildTool
 			//
 			// Write CodeLites Workspace
 			//
-			XmlWriterSettings settings = new XmlWriterSettings();
+			XmlWriterSettings settings = new();
 			settings.Indent = true;
 
-			XElement CodeLiteWorkspace = new XElement("CodeLite_Workspace");
-			XAttribute CodeLiteWorkspaceName = new XAttribute("Name", PrimaryProjectName);
-			XAttribute CodeLiteWorkspaceSWTLW = new XAttribute("SWTLW", "Yes"); // This flag will only work in CodeLite version > 8.0. See below
+			XElement CodeLiteWorkspace = new("CodeLite_Workspace");
+			XAttribute CodeLiteWorkspaceName = new("Name", PrimaryProjectName);
+			XAttribute CodeLiteWorkspaceSWTLW = new("SWTLW", "Yes"); // This flag will only work in CodeLite version > 8.0. See below
 			CodeLiteWorkspace.Add(CodeLiteWorkspaceName);
 			CodeLiteWorkspace.Add(CodeLiteWorkspaceSWTLW);
 
@@ -110,11 +110,11 @@ namespace UnrealBuildTool
 			//
 			// Write Code Completion folders into the WorkspaceParserPaths section.
 			//
-			XElement CodeLiteWorkspaceParserPaths = new XElement("WorkspaceParserPaths");
+			XElement CodeLiteWorkspaceParserPaths = new("WorkspaceParserPaths");
 			foreach (string CurrentPath in IncludeDirectories)
 			{
-				XElement CodeLiteWorkspaceParserPathInclude = new XElement("Include");
-				XAttribute CodeLiteWorkspaceParserPath = new XAttribute("Path", CurrentPath);
+				XElement CodeLiteWorkspaceParserPathInclude = new("Include");
+				XAttribute CodeLiteWorkspaceParserPath = new("Path", CurrentPath);
 				CodeLiteWorkspaceParserPathInclude.Add(CodeLiteWorkspaceParserPath);
 				CodeLiteWorkspaceParserPaths.Add(CodeLiteWorkspaceParserPathInclude);
 
@@ -149,10 +149,10 @@ namespace UnrealBuildTool
 					string ProjectTargetFileName = CurProject.ProjectFilePath.Directory.MakeRelativeTo(PrimaryProjectPath) + "/" + tmp[0] + ProjectExtension;
 					string ProjectName = tmp[0];
 
-					XElement CodeLiteWorkspaceProject = new XElement("Project");
-					XAttribute CodeLiteWorkspaceProjectName = new XAttribute("Name", ProjectName);
-					XAttribute CodeLiteWorkspaceProjectPath = new XAttribute("Path", ProjectTargetFileName);
-					XAttribute CodeLiteWorkspaceProjectActive = new XAttribute("Active", "No");
+					XElement CodeLiteWorkspaceProject = new("Project");
+					XAttribute CodeLiteWorkspaceProjectName = new("Name", ProjectName);
+					XAttribute CodeLiteWorkspaceProjectPath = new("Path", ProjectTargetFileName);
+					XAttribute CodeLiteWorkspaceProjectActive = new("Active", "No");
 					CodeLiteWorkspaceProject.Add(CodeLiteWorkspaceProjectName);
 					CodeLiteWorkspaceProject.Add(CodeLiteWorkspaceProjectPath);
 					CodeLiteWorkspaceProject.Add(CodeLiteWorkspaceProjectActive);
@@ -175,7 +175,7 @@ namespace UnrealBuildTool
 								if (CodeLiteWorkspaceTargetEngine == null)
 								{
 									CodeLiteWorkspaceTargetEngine = new XElement("VirtualDirectory");
-									XAttribute CodeLiteWorkspaceTargetEngineName = new XAttribute("Name", "Engine");
+									XAttribute CodeLiteWorkspaceTargetEngineName = new("Name", "Engine");
 									CodeLiteWorkspaceTargetEngine.Add(CodeLiteWorkspaceTargetEngineName);
 								}
 								CodeLiteWorkspaceTargetEngine.Add(CodeLiteWorkspaceProject);
@@ -185,7 +185,7 @@ namespace UnrealBuildTool
 								if (CodeLiteWorkspaceTargetGame == null)
 								{
 									CodeLiteWorkspaceTargetGame = new XElement("VirtualDirectory");
-									XAttribute CodeLiteWorkspaceTargetGameName = new XAttribute("Name", "Game");
+									XAttribute CodeLiteWorkspaceTargetGameName = new("Name", "Game");
 									CodeLiteWorkspaceTargetGame.Add(CodeLiteWorkspaceTargetGameName);
 								}
 								CodeLiteWorkspaceTargetGame.Add(CodeLiteWorkspaceProject);
@@ -196,7 +196,7 @@ namespace UnrealBuildTool
 							if (CodeLiteWorkspaceTargetPrograms == null)
 							{
 								CodeLiteWorkspaceTargetPrograms = new XElement("VirtualDirectory");
-								XAttribute CodeLiteWorkspaceTargetProgramsName = new XAttribute("Name", "Programs");
+								XAttribute CodeLiteWorkspaceTargetProgramsName = new("Name", "Programs");
 								CodeLiteWorkspaceTargetPrograms.Add(CodeLiteWorkspaceTargetProgramsName);
 							}
 							CodeLiteWorkspaceTargetPrograms.Add(CodeLiteWorkspaceProject);
@@ -228,14 +228,14 @@ namespace UnrealBuildTool
 			// We need to create the configuration matrix. That will assign the project configuration to 
 			// the samge workspace configuration.
 			//
-			XElement CodeLiteWorkspaceBuildMatrix = new XElement("BuildMatrix");
+			XElement CodeLiteWorkspaceBuildMatrix = new("BuildMatrix");
 			foreach (UnrealTargetConfiguration CurConfiguration in SupportedConfigurations)
 			{
 				if (InstalledPlatformInfo.IsValidConfiguration(CurConfiguration, EProjectType.Code))
 				{
-					XElement CodeLiteWorkspaceBuildMatrixConfiguration = new XElement("WorkspaceConfiguration");
-					XAttribute CodeLiteWorkspaceProjectName = new XAttribute("Name", CurConfiguration.ToString());
-					XAttribute CodeLiteWorkspaceProjectSelected = new XAttribute("Selected", "no");
+					XElement CodeLiteWorkspaceBuildMatrixConfiguration = new("WorkspaceConfiguration");
+					XAttribute CodeLiteWorkspaceProjectName = new("Name", CurConfiguration.ToString());
+					XAttribute CodeLiteWorkspaceProjectSelected = new("Selected", "no");
 					CodeLiteWorkspaceBuildMatrixConfiguration.Add(CodeLiteWorkspaceProjectName);
 					CodeLiteWorkspaceBuildMatrixConfiguration.Add(CodeLiteWorkspaceProjectSelected);
 
@@ -256,9 +256,9 @@ namespace UnrealBuildTool
 							string[] tmp = target.ToString().Split('.');
 							string ProjectName = tmp[0];
 
-							XElement CodeLiteWorkspaceBuildMatrixConfigurationProject = new XElement("Project");
-							XAttribute CodeLiteWorkspaceBuildMatrixConfigurationProjectName = new XAttribute("Name", ProjectName);
-							XAttribute CodeLiteWorkspaceBuildMatrixConfigurationProjectConfigName = new XAttribute("ConfigName", CurConfiguration.ToString());
+							XElement CodeLiteWorkspaceBuildMatrixConfigurationProject = new("Project");
+							XAttribute CodeLiteWorkspaceBuildMatrixConfigurationProjectName = new("Name", ProjectName);
+							XAttribute CodeLiteWorkspaceBuildMatrixConfigurationProjectConfigName = new("ConfigName", CurConfiguration.ToString());
 							CodeLiteWorkspaceBuildMatrixConfigurationProject.Add(CodeLiteWorkspaceBuildMatrixConfigurationProjectName);
 							CodeLiteWorkspaceBuildMatrixConfigurationProject.Add(CodeLiteWorkspaceBuildMatrixConfigurationProjectConfigName);
 							CodeLiteWorkspaceBuildMatrixConfiguration.Add(CodeLiteWorkspaceBuildMatrixConfigurationProject);

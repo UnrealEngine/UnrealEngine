@@ -149,7 +149,7 @@ namespace UnrealBuildTool
 				if (Options.HasFlag(ClangToolChainOptions.UseAutoRTFMCompiler))
 				{
 					// Use the same clang version as the regular non-instrumented compiler.
-					LinuxToolChainInfo RegularClang = new LinuxToolChainInfo(BaseLinuxPath, MultiArchRoot, ClangPath, LlvmArPath, ObjcopyPath, Logger);
+					LinuxToolChainInfo RegularClang = new(BaseLinuxPath, MultiArchRoot, ClangPath, LlvmArPath, ObjcopyPath, Logger);
 					string MajorVersion = RegularClang.ClangVersion.Major.ToString();
 					// EpicClang lays its host binaries out under <version>/bin/<hostArch>,
 					// where hostArch is the running host's architecture ("x64" / "arm64").
@@ -183,7 +183,7 @@ namespace UnrealBuildTool
 
 				bIsCrossCompiling = true;
 
-				LinuxToolChainInfo ToolChainInfo = new LinuxToolChainInfo(BaseLinuxPath, MultiArchRoot, ClangPath, LlvmArPath, ObjcopyPath, Logger);
+				LinuxToolChainInfo ToolChainInfo = new(BaseLinuxPath, MultiArchRoot, ClangPath, LlvmArPath, ObjcopyPath, Logger);
 				if (EpicClangVersionDir != null)
 				{
 					ToolChainInfo.CompilerBuildId = EpicClangVersion.TryReadBuildId(EpicClangVersionDir, ToolChainInfo.ClangVersion.ToString(), "EpicClang", Logger);

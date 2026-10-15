@@ -152,22 +152,22 @@ namespace UnrealBuildTool
 		{
 			string BuildCommand;
 			const string CMakeSectionEnd = " )\n\n";
-			StringBuilder CMakefileContent = new StringBuilder();
+			StringBuilder CMakefileContent = new();
 
 			// Create Engine/Project specific lists
-			StringBuilder CMakeEngineSourceFilesList = new StringBuilder("set(ENGINE_SOURCE_FILES \n");
-			StringBuilder CMakeProjectSourceFilesList = new StringBuilder("set(PROJECT_SOURCE_FILES \n");
-			StringBuilder CMakeEngineHeaderFilesList = new StringBuilder("set(ENGINE_HEADER_FILES \n");
-			StringBuilder CMakeProjectHeaderFilesList = new StringBuilder("set(PROJECT_HEADER_FILES \n");
-			StringBuilder CMakeEngineCSFilesList = new StringBuilder("set(ENGINE_CSHARP_FILES \n");
-			StringBuilder CMakeProjectCSFilesList = new StringBuilder("set(PROJECT_CSHARP_FILES \n");
-			StringBuilder CMakeEngineConfigFilesList = new StringBuilder("set(ENGINE_CONFIG_FILES \n");
-			StringBuilder CMakeProjectConfigFilesList = new StringBuilder("set(PROJECT_CONFIG_FILES \n");
-			StringBuilder CMakeEngineShaderFilesList = new StringBuilder("set(ENGINE_SHADER_FILES \n");
-			StringBuilder CMakeProjectShaderFilesList = new StringBuilder("set(PROJECT_SHADER_FILES \n");
+			StringBuilder CMakeEngineSourceFilesList = new("set(ENGINE_SOURCE_FILES \n");
+			StringBuilder CMakeProjectSourceFilesList = new("set(PROJECT_SOURCE_FILES \n");
+			StringBuilder CMakeEngineHeaderFilesList = new("set(ENGINE_HEADER_FILES \n");
+			StringBuilder CMakeProjectHeaderFilesList = new("set(PROJECT_HEADER_FILES \n");
+			StringBuilder CMakeEngineCSFilesList = new("set(ENGINE_CSHARP_FILES \n");
+			StringBuilder CMakeProjectCSFilesList = new("set(PROJECT_CSHARP_FILES \n");
+			StringBuilder CMakeEngineConfigFilesList = new("set(ENGINE_CONFIG_FILES \n");
+			StringBuilder CMakeProjectConfigFilesList = new("set(PROJECT_CONFIG_FILES \n");
+			StringBuilder CMakeEngineShaderFilesList = new("set(ENGINE_SHADER_FILES \n");
+			StringBuilder CMakeProjectShaderFilesList = new("set(PROJECT_SHADER_FILES \n");
 
-			StringBuilder IncludeDirectoriesList = new StringBuilder("include_directories( \n");
-			StringBuilder PreprocessorDefinitionsList = new StringBuilder("add_definitions( \n");
+			StringBuilder IncludeDirectoriesList = new("include_directories( \n");
+			StringBuilder PreprocessorDefinitionsList = new("add_definitions( \n");
 
 			string UnrealRootPath = Utils.CleanDirectorySeparators(Unreal.RootDirectory.FullName, '/');
 			string CMakeGameRootPath = "";

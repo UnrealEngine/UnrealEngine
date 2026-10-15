@@ -526,7 +526,7 @@ namespace UnrealBuildTool
 
 		public static string GetAssetCatalogArgs(UnrealTargetPlatform Platform, string InputDir, string OutputDir)
 		{
-			StringBuilder Arguments = new StringBuilder("actool");
+			StringBuilder Arguments = new("actool");
 			Arguments.Append(" --output-format human-readable-text");
 			Arguments.Append(" --notices");
 			Arguments.Append(" --warnings");
@@ -752,7 +752,7 @@ namespace UnrealBuildTool
 				{
 					Dir = file.Replace(Path.Combine(EngineDir, "Build", "TVOS"), IntermediateDir, StringComparison.Ordinal);
 					File.Copy(file, Dir, true);
-					FileInfo DestFileInfo = new FileInfo(Dir);
+					FileInfo DestFileInfo = new(Dir);
 					DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
 				}
 				// copy the icons from the game directory if it has any
@@ -784,7 +784,7 @@ namespace UnrealBuildTool
 						bUserImagesExist |= Image.StartsWith(BuildResourcesGraphicsDir, StringComparison.Ordinal);
 
 						File.Copy(Image, Path.Combine(Dir, Images[Index][1], Images[Index][0]), true);
-						FileInfo DestFileInfo = new FileInfo(Path.Combine(Dir, Images[Index][1], Images[Index][0]));
+						FileInfo DestFileInfo = new(Path.Combine(Dir, Images[Index][1], Images[Index][0]));
 						DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
 					}
 				}
@@ -811,7 +811,7 @@ namespace UnrealBuildTool
 				{
 					Dir = file.Replace(Path.Combine(EngineDir, "Build", "IOS"), IntermediateDir, StringComparison.Ordinal);
 					File.Copy(file, Dir, true);
-					FileInfo DestFileInfo = new FileInfo(Dir);
+					FileInfo DestFileInfo = new(Dir);
 					DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
 				}
 				// copy the icons from the game directory if it has any
@@ -842,12 +842,12 @@ namespace UnrealBuildTool
 						bUserImagesExist |= Image.StartsWith(BuildResourcesGraphicsDir, StringComparison.Ordinal);
 
 						File.Copy(Image, Path.Combine(Dir, Images[Index][0]), true);
-						FileInfo DestFileInfo = new FileInfo(Path.Combine(Dir, Images[Index][0]));
+						FileInfo DestFileInfo = new(Path.Combine(Dir, Images[Index][0]));
 						DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
 					}
 				}
 
-				StringBuilder ContentsJson = new StringBuilder();
+				StringBuilder ContentsJson = new();
 
 				ContentsJson.AppendLine("{");
 				ContentsJson.AppendLine("\"images\" : [");

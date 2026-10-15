@@ -487,7 +487,7 @@ namespace UnrealBuildTool
 			{
 				JsonObject RawObject = JsonObject.Read(FileName);
 
-				PluginDescriptor Descriptor = new PluginDescriptor(RawObject, FileName);
+				PluginDescriptor Descriptor = new(RawObject, FileName);
 				Descriptor.Validate(FileName);
 				return Descriptor;
 			}
@@ -503,7 +503,7 @@ namespace UnrealBuildTool
 		/// <param name="FileName">The filename to write to</param>
 		public void Save(string FileName)
 		{
-			using (JsonWriter Writer = new JsonWriter(FileName))
+			using (JsonWriter Writer = new(FileName))
 			{
 				Writer.WriteObjectStart();
 				Write(Writer);

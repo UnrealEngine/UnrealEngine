@@ -84,7 +84,7 @@ namespace UnrealBuildTool
 			// Warn if there are explicit project file formats specified
 			if (ProjectFileFormats.Count > 0 && !bAutomated)
 			{
-				StringBuilder Configuration = new StringBuilder();
+				StringBuilder Configuration = new();
 				Configuration.Append("Project file formats specified via the command line will be ignored when generating\n");
 				Configuration.Append("project files from the editor and other engine tools.\n");
 				Configuration.Append('\n');
@@ -129,7 +129,7 @@ namespace UnrealBuildTool
 			ValidateProjectFileFormats(Logger);
 
 			// Register all the platform project generators
-			PlatformProjectGeneratorCollection PlatformProjectGenerators = new PlatformProjectGeneratorCollection();
+			PlatformProjectGeneratorCollection PlatformProjectGenerators = new();
 			foreach (Type CheckType in Assembly.GetExecutingAssembly().GetTypes())
 			{
 				if (CheckType.IsClass && !CheckType.IsAbstract && CheckType.IsSubclassOf(typeof(PlatformProjectGenerator)))

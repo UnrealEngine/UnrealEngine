@@ -18,7 +18,7 @@ namespace UnrealBuildTool
 
 		protected bool CopyFilesRecursively(string FromDir, string ToDir)
 		{
-			DirectoryInfo FromDirInfo = new DirectoryInfo(FromDir);
+			DirectoryInfo FromDirInfo = new(FromDir);
 
 			if (!FromDirInfo.Exists)
 			{
@@ -69,7 +69,7 @@ namespace UnrealBuildTool
 			{
 				foreach (ReceiptProperty TestResourcesFolder in Receipt.AdditionalProperties.FindAll(Prop => Prop.Name == "ResourcesFolder"))
 				{
-					DirectoryInfo ResourceDirectoryInfo = new DirectoryInfo(TestResourcesFolder.Value);
+					DirectoryInfo ResourceDirectoryInfo = new(TestResourcesFolder.Value);
 					if (ResourceDirectoryInfo.Exists)
 					{
 						Result &= CopyFilesRecursively(TestResourcesFolder.Value, Path.Combine(Receipt.Launch.Directory.FullName, ResourceDirectoryInfo.Name));

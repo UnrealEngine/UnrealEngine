@@ -574,9 +574,9 @@ namespace UnrealBuildTool
 		readonly UnrealTargetPlatform Platform;
 		readonly Version AnalyzerVersion;
 
-		static readonly Version _minAnalyzerVersion = new Version(7, 30);
-		static readonly Version _analysisPathsSkipVersion = new Version(7, 34);
-		static readonly Version _clangCommentNewlineFixVersion = new Version(7, 43, 108026, 459);
+		static readonly Version _minAnalyzerVersion = new(7, 30);
+		static readonly Version _analysisPathsSkipVersion = new(7, 34);
+		static readonly Version _clangCommentNewlineFixVersion = new(7, 43, 108026, 459);
 
 		const string OutputFileExtension = ".PVS-Studio.log";
 

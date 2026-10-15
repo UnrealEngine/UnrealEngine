@@ -567,7 +567,7 @@ namespace UnrealBuildTool
 
 			// Create the manifest document
 			string? IdentityName = null;
-			XDocument ManifestXmlDocument = new XDocument(GetManifest(InExecutables, out IdentityName));
+			XDocument ManifestXmlDocument = new(GetManifest(InExecutables, out IdentityName));
 
 			// Export manifest to the intermediate directory and add it to the manifest resources files for copying
 			FileReference ManifestIntermediateFile = FileReference.Combine(IntermediateDirectory, InManifestName);

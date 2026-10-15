@@ -10,7 +10,7 @@ namespace UnrealBuildTool
 	/// </summary>
 	abstract class AppleProjectGenerator : PlatformProjectGenerator
 	{
-		private static readonly XcrunRunner AppleHelper = new XcrunRunner();
+		private static readonly XcrunRunner AppleHelper = new();
 
 		/// <inheritdoc/>
 		protected AppleProjectGenerator(ILogger Logger)

@@ -26,7 +26,7 @@ namespace UnrealBuildTool
 				UEBuildPlatformSDK.RegisterSDKForPlatform(LinuxSDK, "Linux", true);
 			}
 
-			LinuxToolChain ToolChain = new LinuxToolChain(LinuxPlatform.DefaultHostArchitecture, LinuxSDK, ClangToolChainOptions.None, Logger);
+			LinuxToolChain ToolChain = new(LinuxPlatform.DefaultHostArchitecture, LinuxSDK, ClangToolChainOptions.None, Logger);
 			ToolChain.StripSymbols(SourceFile, TargetFile, Logger);
 		}
 	}

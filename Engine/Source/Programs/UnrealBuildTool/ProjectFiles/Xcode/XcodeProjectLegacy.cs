@@ -338,7 +338,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 						string ExtensionGuid = XcodeProjectFileGenerator.MakeXcodeGuid();
 
 						// make an extension info object
-						XcodeExtensionInfo ExtensionInfo = new XcodeExtensionInfo(DI.Name);
+						XcodeExtensionInfo ExtensionInfo = new(DI.Name);
 						AllExtensions.Add(ExtensionInfo);
 
 						PBXBuildFileSection.Append(String.Format("\t\t{0} /* {1} in Embed App Extensions */ = {{isa = PBXBuildFile; fileRef = {2} /* {1} */; settings = {{ATTRIBUTES = (RemoveHeadersOnCopy, ); }}; }};" + ProjectFileGenerator.NewLine,
@@ -361,7 +361,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 						PBXResourcesBuildPhaseSection.Append("\t\t\tfiles = (" + ProjectFileGenerator.NewLine);
 						if (Directory.Exists(Path.Combine(DI.FullName, "Resources")))
 						{
-							DirectoryInfo ResourceDir = new System.IO.DirectoryInfo(Path.Combine(DI.FullName, "Resources"));
+							DirectoryInfo ResourceDir = new(Path.Combine(DI.FullName, "Resources"));
 							foreach (FileSystemInfo FSI in ResourceDir.EnumerateFileSystemInfos())
 							{
 								if (FSI.Name.StartsWith('.'))
@@ -391,7 +391,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 						PBXResourcesBuildPhaseSection.Append("\t\t};" + ProjectFileGenerator.NewLine);
 						PBXResourcesBuildPhaseSection.Append("/* End PBXResourcesBuildPhase section */" + ProjectFileGenerator.NewLine + ProjectFileGenerator.NewLine);
 
-						StringBuilder ConfigSection = new StringBuilder();
+						StringBuilder ConfigSection = new();
 						// copy over the configs from the general project to the extension
 						foreach (XcodeBuildConfig Configuration in BuildConfigs)
 						{
@@ -429,7 +429,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 							ConfigSection.Append("\t\t\tname = \"" + ConfigName + "\";" + ProjectFileGenerator.NewLine);
 							ConfigSection.Append("\t\t};" + ProjectFileGenerator.NewLine);
 
-							XcodeBuildConfig Config = new XcodeBuildConfig(ConfigName, ExtensionInfo.Name, null, null, null, null, Configuration.BuildConfig);
+							XcodeBuildConfig Config = new(ConfigName, ExtensionInfo.Name, null, null, null, null, Configuration.BuildConfig);
 							ExtensionInfo.AllConfigs.Add(ConfigGuid, Config);
 						}
 
@@ -703,7 +703,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 
 		private static void AppendShellScriptSection(StringBuilder Content, string ShellScriptGuid, FileReference? UProjectPath)
 		{
-			StringBuilder FrameworkScript = new StringBuilder();
+			StringBuilder FrameworkScript = new();
 
 			if (UProjectPath != null)
 			{
@@ -1537,7 +1537,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 
 		private static string MakeExecutableFileName(string BinaryName, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, UnrealArchitectures Architectures, UnrealTargetConfiguration UndecoratedConfiguration)
 		{
-			StringBuilder Result = new StringBuilder();
+			StringBuilder Result = new();
 
 			Result.Append(BinaryName);
 
@@ -1590,7 +1590,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 
 			string DefaultConfiguration = bMakeProjectPerTarget && bHasEditorConfiguration && !XcodeProjectFileGenerator.bGenerateRunOnlyProject ? "Development Editor" : "Development";
 
-			StringBuilder Content = new StringBuilder();
+			StringBuilder Content = new();
 
 			Content.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + ProjectFileGenerator.NewLine);
 			Content.Append("<Scheme" + ProjectFileGenerator.NewLine);
@@ -1860,16 +1860,16 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 				}
 			}
 
-			StringBuilder PBXBuildFileSection = new StringBuilder();
-			StringBuilder PBXFileReferenceSection = new StringBuilder();
-			StringBuilder PBXSourcesBuildPhaseSection = new StringBuilder();
-			StringBuilder PBXCopyExtensionsBuildPhaseSection = new StringBuilder();
-			StringBuilder PBXResourcesBuildPhaseSection = new StringBuilder();
+			StringBuilder PBXBuildFileSection = new();
+			StringBuilder PBXFileReferenceSection = new();
+			StringBuilder PBXSourcesBuildPhaseSection = new();
+			StringBuilder PBXCopyExtensionsBuildPhaseSection = new();
+			StringBuilder PBXResourcesBuildPhaseSection = new();
 			List<XcodeExtensionInfo> AllExtensions = [];
 			GenerateSectionsWithSourceFiles(PBXBuildFileSection, PBXFileReferenceSection, PBXSourcesBuildPhaseSection, TargetAppGuid, TargetName, bIsAppBundle);
 			GenerateSectionsWithExtensions(PBXBuildFileSection, PBXFileReferenceSection, PBXCopyExtensionsBuildPhaseSection, PBXResourcesBuildPhaseSection, AllExtensions, GameProjectPath, BuildConfigs);
 
-			StringBuilder ProjectFileContent = new StringBuilder();
+			StringBuilder ProjectFileContent = new();
 
 			ProjectFileContent.Append("// !$*UTF8*$!" + ProjectFileGenerator.NewLine);
 			ProjectFileContent.Append("{" + ProjectFileGenerator.NewLine);

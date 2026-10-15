@@ -1420,7 +1420,7 @@ namespace UnrealBuildTool
 
 			TimestampsFile timestampsFile = new(FileReference.Combine(Makefile.ProjectIntermediateDirectoryNoArch.ParentDirectory!, TargetName + ".uhttimestamps"));
 
-			Task runTask = new Task(() =>
+			Task runTask = new(() =>
 			{
 				if (ProgressWriter.bWriteMarkup)
 				{

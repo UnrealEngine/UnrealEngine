@@ -122,7 +122,7 @@ namespace UnrealBuildTool
 
 		public static ProtocOutput CompileProtoFiles(IEnumerable<FileItem> ProtoFiles, DirectoryReference ProtoModuleDir, DirectoryReference OutputDir, IActionGraphBuilder Graph)
 		{
-			ProtocOutput Result = new ProtocOutput();
+			ProtocOutput Result = new();
 
 			List<FileItem> ProtoCppFiles = [];
 			List<FileItem> ProtoGrpcFiles = [];

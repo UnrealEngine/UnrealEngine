@@ -219,8 +219,8 @@ namespace UnrealBuildTool
 					else
 					{
 						// Parse the source and target patterns
-						FilePattern SourcePattern = new FilePattern(Unreal.EngineSourceDirectory, Module.ExpandPathVariables(Dependency.SourcePath, OutputDir, ExeDir));
-						FilePattern TargetPattern = new FilePattern(Unreal.EngineSourceDirectory, Module.ExpandPathVariables(Dependency.Path, OutputDir, ExeDir));
+						FilePattern SourcePattern = new(Unreal.EngineSourceDirectory, Module.ExpandPathVariables(Dependency.SourcePath, OutputDir, ExeDir));
+						FilePattern TargetPattern = new(Unreal.EngineSourceDirectory, Module.ExpandPathVariables(Dependency.Path, OutputDir, ExeDir));
 
 						// Skip non-essential single files if they do not exist
 						if (Dependency.Type == StagedFileType.DebugNonUFS && !SourcePattern.ContainsWildcards() && !FileReference.Exists(SourcePattern.GetSingleFile()))
@@ -315,7 +315,7 @@ namespace UnrealBuildTool
 			else if (bBuildAdditionalConsoleApp)
 			{
 				// Produce additional binary but link it as a console app
-				LinkEnvironment ConsoleAppLinkEnvironment = new LinkEnvironment(BinaryLinkEnvironment);
+				LinkEnvironment ConsoleAppLinkEnvironment = new(BinaryLinkEnvironment);
 				ConsoleAppLinkEnvironment.bIsBuildingConsoleApplication = true;
 				ConsoleAppLinkEnvironment.bCodeCoverage = CompileEnvironment.bCodeCoverage;
 				ConsoleAppLinkEnvironment.WindowsEntryPointOverride = "WinMainCRTStartup";       // For WinMain() instead of "main()" for Launch module
@@ -370,7 +370,7 @@ namespace UnrealBuildTool
 		{
 			foreach (ModuleRules.RuntimeDependency Dependency in RuntimeDependencies)
 			{
-				FileReference DepFile = new FileReference(Dependency.Path);
+				FileReference DepFile = new(Dependency.Path);
 				if (Dependency.SourcePath == null)
 				{
 					OutRuntimeDependencies.Add(new RuntimeDependency(DepFile, Dependency.Type));
@@ -736,7 +736,7 @@ namespace UnrealBuildTool
 
 		public CppCompileEnvironment CreateBinaryCompileEnvironment(CppCompileEnvironment GlobalCompileEnvironment)
 		{
-			CppCompileEnvironment BinaryCompileEnvironment = new CppCompileEnvironment(GlobalCompileEnvironment);
+			CppCompileEnvironment BinaryCompileEnvironment = new(GlobalCompileEnvironment);
 			BinaryCompileEnvironment.bIsBuildingDLL = IsBuildingDll(Type);
 			BinaryCompileEnvironment.bIsBuildingLibrary = IsBuildingLibrary(Type);
 			return BinaryCompileEnvironment;
@@ -744,7 +744,7 @@ namespace UnrealBuildTool
 
 		private LinkEnvironment SetupBinaryLinkEnvironment(ReadOnlyTargetRules Target, UEToolChain ToolChain, LinkEnvironment LinkEnvironment, CppCompileEnvironment CompileEnvironment, ISourceFileWorkingSet WorkingSet, DirectoryReference ExeDir, IActionGraphBuilder Graph, ILogger Logger)
 		{
-			LinkEnvironment BinaryLinkEnvironment = new LinkEnvironment(LinkEnvironment);
+			LinkEnvironment BinaryLinkEnvironment = new(LinkEnvironment);
 			List<UEBuildBinary> BinaryDependencies = [];
 
 			using ObjectPooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();

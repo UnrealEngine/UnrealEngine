@@ -73,7 +73,7 @@ namespace UnrealBuildTool
 			/// <summary>
 			/// Map from file item to dependency info
 			/// </summary>
-			public ConcurrentDictionary<FileItem, DependencyInfo> DependencyFileToInfo = new ConcurrentDictionary<FileItem, DependencyInfo>();
+			public ConcurrentDictionary<FileItem, DependencyInfo> DependencyFileToInfo = new();
 
 			/// <summary>
 			/// Whether the cache has been modified and needs to be saved
@@ -101,7 +101,7 @@ namespace UnrealBuildTool
 			{
 				try
 				{
-					using (BinaryArchiveReader Reader = new BinaryArchiveReader(Location))
+					using (BinaryArchiveReader Reader = new(Location))
 					{
 						int Version = Reader.ReadInt();
 						if (Version != CurrentVersion)
@@ -133,7 +133,7 @@ namespace UnrealBuildTool
 				DirectoryReference.CreateDirectory(Location.Directory);
 				using (FileStream Stream = File.Open(Location.FullName, FileMode.Create, FileAccess.Write, FileShare.Read))
 				{
-					using (BinaryArchiveWriter Writer = new BinaryArchiveWriter(Stream))
+					using (BinaryArchiveWriter Writer = new(Stream))
 					{
 						Writer.WriteInt(CurrentVersion);
 
@@ -159,12 +159,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Minimum version of a MSVC source dependency json
 		/// </summary>
-		static readonly VersionNumber MinVCDependencyVersion = new VersionNumber(1, 0);
+		static readonly VersionNumber MinVCDependencyVersion = new(1, 0);
 
 		/// <summary>
 		/// Minimum version of a MSVC source dependency json that supports additional module info
 		/// </summary>
-		static readonly VersionNumber VCDependencyAdditionalModuleInfoVersion = new VersionNumber(1, 1);
+		static readonly VersionNumber VCDependencyAdditionalModuleInfoVersion = new(1, 1);
 
 		/// <summary>
 		/// Constructs a dependency cache. This method is private; call CppDependencyCache.Create() to create a cache hierarchy for a given project.
@@ -509,7 +509,7 @@ namespace UnrealBuildTool
 
 				List<string> Tokens = [];
 
-				StringBuilder Token = new StringBuilder();
+				StringBuilder Token = new();
 				for (int Idx = 0; TryReadMakefileToken(Text, ref Idx, Token);)
 				{
 					Tokens.Add(Token.ToString());

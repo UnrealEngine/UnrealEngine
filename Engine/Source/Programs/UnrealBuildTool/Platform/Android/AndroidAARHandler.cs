@@ -256,7 +256,7 @@ namespace UnrealBuildTool
 			}
 
 			//Logger.LogInformation("JAR: {BaseName}", BaseName);
-			AndroidAAREntry AAREntry = new AndroidAAREntry(BaseName, Version, BaseFilename);
+			AndroidAAREntry AAREntry = new(BaseName, Version, BaseFilename);
 			JARList.Add(AAREntry);
 
 			// Check for dependencies
@@ -327,7 +327,7 @@ namespace UnrealBuildTool
 		{
 			if (!HandleDependencies)
 			{
-				AndroidAAREntry NewAAREntry = new AndroidAAREntry(BaseName, Version, PackageName);
+				AndroidAAREntry NewAAREntry = new(BaseName, Version, PackageName);
 				AARList!.Add(NewAAREntry);
 				return;
 			}
@@ -363,7 +363,7 @@ namespace UnrealBuildTool
 			}
 
 			//Logger.LogInformation("AAR: {BaseName}", BaseName);
-			AndroidAAREntry AAREntry = new AndroidAAREntry(BaseName, Version, BaseFilename);
+			AndroidAAREntry AAREntry = new(BaseName, Version, BaseFilename);
 			AARList.Add(AAREntry);
 
 			if (!HandleDependencies)

@@ -348,7 +348,7 @@ namespace UnrealBuildTool
 			List<LinkedAction> PrerequisiteActions = ActionGraph.GatherPrerequisiteActions(Actions, [.. Makefile.OutputItems]);
 
 			HashSet<LinkedAction> HeaderActions = [];
-			Stack<LinkedAction> Pending = new Stack<LinkedAction>(PrerequisiteActions.Where(x => x.ProducedItems.Any(y => y.HasExtension(".h"))));
+			Stack<LinkedAction> Pending = new(PrerequisiteActions.Where(x => x.ProducedItems.Any(y => y.HasExtension(".h"))));
 			while (Pending.TryPop(out LinkedAction? Action))
 			{
 				if (HeaderActions.Add(Action))
@@ -463,7 +463,7 @@ namespace UnrealBuildTool
 
 			// Create the build configuration object, and read the settings
 			CommandLineArguments BuildArguments = Arguments.Append(["-IWYU"]); // Add in case it is not added (it is needed for iwyu toolchain)
-			BuildConfiguration BuildConfiguration = new BuildConfiguration();
+			BuildConfiguration BuildConfiguration = new();
 			XmlConfig.ApplyTo(BuildConfiguration);
 			BuildArguments.ApplyTo(BuildConfiguration);
 			BuildConfiguration.MaxNestedPathLength = 220; // For now since the path is slightly longer
@@ -1043,7 +1043,7 @@ namespace UnrealBuildTool
 					{
 						if (headerInCpp.Includes.Count != headerAsMain!.Includes.Count)
 						{
-							HashSet<IWYUIncludeEntry> exists = new HashSet<IWYUIncludeEntry>(mainInfo.Includes, new IWYUIncludeEntryFullPathComparer());
+							HashSet<IWYUIncludeEntry> exists = new(mainInfo.Includes, new IWYUIncludeEntryFullPathComparer());
 							exists.UnionWith(headerAsMain!.Includes);
 							foreach (IWYUIncludeEntry i in headerInCpp.Includes)
 							{
@@ -1063,7 +1063,7 @@ namespace UnrealBuildTool
 				{
 					IWYUInfo mainInfo = entry.mainInfo;
 					List<IWYUInfo> generatedHeaders = entry.generatedHeaders;
-					HashSet<IWYUIncludeEntry> exists = new HashSet<IWYUIncludeEntry>(mainInfo.Includes, new IWYUIncludeEntryFullPathComparer());
+					HashSet<IWYUIncludeEntry> exists = new(mainInfo.Includes, new IWYUIncludeEntryFullPathComparer());
 					foreach (IWYUInfo generatedHeader in generatedHeaders)
 					{
 						exists.UnionWith(generatedHeader.IncludesSeenInFile);
@@ -1123,7 +1123,7 @@ namespace UnrealBuildTool
 			// Windows/AllowWindowsPlatformTypes.h
 			// Windows/HideWindowsPlatformTypes.h
 
-			Dictionary<string, IWYUIncludeEntry?> SpecialIncludes = new Dictionary<string, IWYUIncludeEntry?>(
+			Dictionary<string, IWYUIncludeEntry?> SpecialIncludes = new(
 				[
 					GetInfo("UObject/ObjectMacros.h", "Source/Runtime/CoreUObject/Public/UObject/ObjectMacros.h"),
 					GetInfo("UObject/ScriptMacros.h", "Source/Runtime/CoreUObject/Public/UObject/ScriptMacros.h"),
@@ -1140,7 +1140,7 @@ namespace UnrealBuildTool
 				]
 			);
 
-			Dictionary<string, IWYUIncludeEntry?> ForwardingHeaders = new Dictionary<string, IWYUIncludeEntry?>()
+			Dictionary<string, IWYUIncludeEntry?> ForwardingHeaders = new()
 			{
 				{ "TMap", SpecialIncludes["Containers/ContainersFwd.h"] },
 				{ "TSet", SpecialIncludes["Containers/ContainersFwd.h"] },
@@ -1404,7 +1404,7 @@ namespace UnrealBuildTool
 							// Prefer the public include IWYU already computed.
 							if (!String.IsNullOrEmpty(MissingInclude.Printable))
 							{
-								IWYUIncludeEntry entry = new IWYUIncludeEntry() { Full = MissingInclude.Full, Printable = MissingInclude.Printable, System = MissingInclude.System, Resolved = value, };
+								IWYUIncludeEntry entry = new() { Full = MissingInclude.Full, Printable = MissingInclude.Printable, System = MissingInclude.System, Resolved = value, };
 								Info.Includes.Add(entry);
 							}
 							else
@@ -1416,7 +1416,7 @@ namespace UnrealBuildTool
 									if (fixedPath.StartsWith(Dir.FullName, StringComparison.Ordinal))
 									{
 										string printable = value.File.Substring(Dir.FullName.Length + 1);
-										IWYUIncludeEntry entry = new IWYUIncludeEntry() { Full = MissingInclude.Full, Printable = printable, System = false, Resolved = value, };
+										IWYUIncludeEntry entry = new() { Full = MissingInclude.Full, Printable = printable, System = false, Resolved = value, };
 										Info.Includes.Add(entry);
 										break;
 									}
@@ -2255,8 +2255,8 @@ namespace UnrealBuildTool
 				// If code file last write time is newer than IWYU file this means that iwyu is not up to date and needs to compile before we can apply anything
 				if (!bIgnoreUpToDateCheck)
 				{
-					FileInfo IwyuFileInfo = new FileInfo(Info.Source!.Name!);
-					FileInfo CodeFileInfo = new FileInfo(Info.File!);
+					FileInfo IwyuFileInfo = new(Info.Source!.Name!);
+					FileInfo CodeFileInfo = new(Info.File!);
 					if (CodeFileInfo.LastWriteTime > IwyuFileInfo.LastWriteTime)
 					{
 						Interlocked.Increment(ref OutOfDateCount);
@@ -2612,7 +2612,7 @@ namespace UnrealBuildTool
 
 			void AddP4Process(string Arguments)
 			{
-				Process Process = new Process();
+				Process Process = new();
 				Process.StartInfo.WindowStyle = ProcessWindowStyle.Hidden;
 				Process.StartInfo.CreateNoWindow = true;
 				Process.StartInfo.FileName = OperatingSystem.IsWindows() ? "p4.exe" : "p4";
@@ -2930,8 +2930,8 @@ namespace UnrealBuildTool
 
 		static void ExportMetadata(string OutputPath, Dictionary<string, IWYUInfo> Infos, Dictionary<string, UEBuildModule> NameToModule, List<string> SystemPaths, TargetDescriptor Target, string DeprecationTag)
 		{
-			using FileStream Stream = new FileStream(OutputPath, FileMode.Create);
-			using Utf8JsonWriter Writer = new Utf8JsonWriter(Stream, new JsonWriterOptions { Indented = false });
+			using FileStream Stream = new(OutputPath, FileMode.Create);
+			using Utf8JsonWriter Writer = new(Stream, new JsonWriterOptions { Indented = false });
 
 			Writer.WriteStartObject();
 

@@ -17,7 +17,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Mapping for unique ids
 		/// </summary>
-		private static readonly UniqueStringRegistry StringRegistry = new UniqueStringRegistry();
+		private static readonly UniqueStringRegistry StringRegistry = new();
 
 		/// <summary>
 		/// Array of all restricted folder names

@@ -88,7 +88,7 @@ namespace UnrealBuildTool
 		{
 			CertToolData = "";
 			HashSet<string> Identities = [];
-			Process CertTool = new Process();
+			Process CertTool = new();
 			CertTool.StartInfo.FileName = "/usr/bin/security";
 			CertTool.StartInfo.UseShellExecute = false;
 			CertTool.StartInfo.Arguments = String.Format("find-identity -v -p codesigning");
@@ -127,7 +127,7 @@ namespace UnrealBuildTool
 				{
 					// run certtool y to get the currently installed certificates
 					CertToolData = "";
-					Process CertTool = new Process();
+					Process CertTool = new();
 					CertTool.StartInfo.FileName = "/usr/bin/security";
 					CertTool.StartInfo.UseShellExecute = false;
 					CertTool.StartInfo.Arguments = String.Format("find-certificate -a -c \"{0}\" -p", SearchPrefix);
@@ -158,7 +158,7 @@ namespace UnrealBuildTool
 			else
 			{
 				// Open the personal certificate store on this machine
-				X509Store Store = new X509Store();
+				X509Store Store = new();
 				Store.Open(OpenFlags.ReadOnly);
 
 				foreach (string SearchPrefix in ValidCertificatePrefixes)
@@ -345,7 +345,7 @@ namespace UnrealBuildTool
 			{
 				// run certtool y to get the currently installed certificates
 				CertToolData = "";
-				Process CertTool = new Process();
+				Process CertTool = new();
 				CertTool.StartInfo.FileName = "/usr/bin/security";
 				CertTool.StartInfo.UseShellExecute = false;
 				CertTool.StartInfo.Arguments = "find-identity -p codesigning -v";
@@ -387,7 +387,7 @@ namespace UnrealBuildTool
 			else
 			{
 				// Open the personal certificate store on this machine
-				X509Store Store = new X509Store();
+				X509Store Store = new();
 				Store.Open(OpenFlags.ReadOnly);
 
 				// Try finding a matching certificate from the serial number (the one in the mobileprovision is missing the public/private key pair)
@@ -462,7 +462,7 @@ namespace UnrealBuildTool
 						}
 					}
 				}
-				PListHelper Info = new PListHelper();
+				PListHelper Info = new();
 				try
 				{
 					string RawInfoPList = File.ReadAllText(plistFile, Encoding.UTF8);
@@ -1020,7 +1020,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public string GetEntitlementsString(string CFBundleIdentifier, out string TeamIdentifier)
 		{
-			PListHelper XCentPList = new PListHelper();
+			PListHelper XCentPList = new();
 
 			Data?.ProcessValueForKey("Entitlements", "dict", (XmlNode ValueNode) =>
 			{

@@ -468,7 +468,7 @@ namespace UnrealBuildTool
 					File.Copy(Filename, DestFilename);
 
 					// preserve timestamp and clear read-only flags
-					FileInfo DestFileInfo = new FileInfo(DestFilename);
+					FileInfo DestFileInfo = new(DestFilename);
 					DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
 					File.SetLastWriteTimeUtc(DestFilename, File.GetLastWriteTimeUtc(Filename));
 				}
@@ -499,7 +499,7 @@ namespace UnrealBuildTool
 				try
 				{
 					// remove any read only flags
-					FileInfo FileInfo = new FileInfo(Filename);
+					FileInfo FileInfo = new(Filename);
 					FileInfo.Attributes &= ~FileAttributes.ReadOnly;
 					FileInfo.Delete();
 				}
@@ -536,17 +536,17 @@ namespace UnrealBuildTool
 				return false;
 			}
 
-			FileInfo SourceInfo = new FileInfo(SourceFilename);
-			FileInfo DestInfo = new FileInfo(DestFilename);
+			FileInfo SourceInfo = new(SourceFilename);
+			FileInfo DestInfo = new(DestFilename);
 			if (SourceInfo.Length != DestInfo.Length)
 			{
 				return false;
 			}
 
-			using (FileStream SourceStream = new FileStream(SourceFilename, FileMode.Open, FileAccess.Read, FileShare.Read))
-			using (BinaryReader SourceReader = new BinaryReader(SourceStream))
-			using (FileStream DestStream = new FileStream(DestFilename, FileMode.Open, FileAccess.Read, FileShare.Read))
-			using (BinaryReader DestReader = new BinaryReader(DestStream))
+			using (FileStream SourceStream = new(SourceFilename, FileMode.Open, FileAccess.Read, FileShare.Read))
+			using (BinaryReader SourceReader = new(SourceStream))
+			using (FileStream DestStream = new(DestFilename, FileMode.Open, FileAccess.Read, FileShare.Read))
+			using (BinaryReader DestReader = new(DestStream))
 			{
 				while (true)
 				{
@@ -586,8 +586,8 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					FileInfo SourceInfo = new FileInfo(SourceFilename);
-					FileInfo DestInfo = new FileInfo(DestFilename);
+					FileInfo SourceInfo = new(SourceFilename);
+					FileInfo DestInfo = new(DestFilename);
 
 					if (SourceInfo.Length != DestInfo.Length)
 					{
@@ -694,7 +694,7 @@ namespace UnrealBuildTool
 					File.Copy(Filename, DestFilename);
 
 					// preserve timestamp and clear read-only flags
-					FileInfo DestFileInfo = new FileInfo(DestFilename);
+					FileInfo DestFileInfo = new(DestFilename);
 					DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
 					File.SetLastWriteTimeUtc(DestFilename, File.GetLastWriteTimeUtc(Filename));
 
@@ -901,7 +901,7 @@ namespace UnrealBuildTool
 
 			int StoreVersion = GetStoreVersion(UnrealArch);
 
-			StringBuilder obbData = new StringBuilder("package " + PackageName + ";\n\n");
+			StringBuilder obbData = new("package " + PackageName + ";\n\n");
 			obbData.Append("public class OBBData\n{\n");
 			obbData.Append("public static final String AppType = \"" + AppType + "\";\n\n");
 			obbData.Append("public static class XAPKFile {\npublic final boolean mIsMain;\npublic final String mFileVersion;\n");
@@ -957,7 +957,7 @@ namespace UnrealBuildTool
 			if (bMustWriteFile)
 			{
 				MakeDirectoryIfRequired(FileName);
-				using (StreamWriter outputFile = new StreamWriter(FileName, false))
+				using (StreamWriter outputFile = new(FileName, false))
 				{
 					string[] obbSrc = obbData.ToString().Split('\n');
 					foreach (string line in obbSrc)
@@ -978,7 +978,7 @@ namespace UnrealBuildTool
 			// If it exists then read it
 			string[]? DestFileContent = File.Exists(ShimFileName) ? File.ReadAllLines(ShimFileName) : null;
 
-			StringBuilder ShimFileContent = new StringBuilder("package com.epicgames.unreal;\n\n");
+			StringBuilder ShimFileContent = new("package com.epicgames.unreal;\n\n");
 
 			ShimFileContent.AppendFormat("import {0}.OBBDownloaderService;\n", replacements["$$PackageName$$"]);
 			ShimFileContent.AppendFormat("import {0}.DownloaderActivity;\n", replacements["$$PackageName$$"]);
@@ -1019,7 +1019,7 @@ namespace UnrealBuildTool
 			if (DestFileContent == null || !DestFileContent.SequenceEqual((ShimFileContent.ToString()).Split('\n')))
 			{
 				MakeDirectoryIfRequired(ShimFileName);
-				using (StreamWriter outputFile = new StreamWriter(ShimFileName, false))
+				using (StreamWriter outputFile = new(ShimFileName, false))
 				{
 					string[] shimSrc = ShimFileContent.ToString().Split('\n');
 					foreach (string line in shimSrc)
@@ -1062,7 +1062,7 @@ namespace UnrealBuildTool
 				if (templateDest == null || templateSrc.Length != templateDest.Length || !templateSrc.SequenceEqual(templateDest))
 				{
 					MakeDirectoryIfRequired(template.DestinationFile);
-					using (StreamWriter outputFile = new StreamWriter(template.DestinationFile, false))
+					using (StreamWriter outputFile = new(template.DestinationFile, false))
 					{
 						foreach (string line in templateSrc)
 						{
@@ -1084,7 +1084,7 @@ namespace UnrealBuildTool
 
 			string VersionDisplayName = GetVersionDisplayName(bIsEmbedded);
 
-			StringBuilder CrashPropertiesContent = new StringBuilder("");
+			StringBuilder CrashPropertiesContent = new("");
 			CrashPropertiesContent.Append("# This file is automatically generated by Crashlytics to uniquely\n");
 			CrashPropertiesContent.Append("# identify individual builds of your Android application.\n");
 			CrashPropertiesContent.Append("#\n");
@@ -1101,7 +1101,7 @@ namespace UnrealBuildTool
 			File.WriteAllText(CrashPropertiesFileName, CrashPropertiesContent.ToString());
 			Logger.LogInformation("==== Write {CrashPropertiesFileName}  ====", CrashPropertiesFileName);
 
-			StringBuilder BuildIDContent = new StringBuilder("");
+			StringBuilder BuildIDContent = new("");
 			BuildIDContent.Append("<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"no\"?>\n");
 			BuildIDContent.Append("<resources xmlns:tools=\"http://schemas.android.com/tools\">\n");
 			BuildIDContent.Append("<!--\n");
@@ -1425,7 +1425,7 @@ namespace UnrealBuildTool
 						string DestFilename = Path.Combine(DestDir, LayerFilename);
 						SafeDeleteFile(DestFilename);
 						File.Copy(SourceFilename, DestFilename);
-						FileInfo DestFileInfo = new FileInfo(DestFilename);
+						FileInfo DestFileInfo = new(DestFilename);
 						DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
 						File.SetLastWriteTimeUtc(DestFilename, File.GetLastWriteTimeUtc(SourceFilename));
 					}
@@ -1623,7 +1623,7 @@ LD_HWASAN=1 exec $cmd";
 				Directory.CreateDirectory(WrapDestDir);
 				string WrapDestFilePath = Path.Combine(WrapDestDir, "wrap.sh");
 
-				Dictionary<string, string> Replacements = new Dictionary<string, string>
+				Dictionary<string, string> Replacements = new()
 				{
 					{ "${PACKAGE_NAME}", PackageName },
 				};
@@ -1672,7 +1672,7 @@ LD_HWASAN=1 exec $cmd";
 				Logger.LogDebug("\nRunning: {Command} {Params}", Command, Params);
 			}
 
-			ProcessStartInfo StartInfo = new ProcessStartInfo();
+			ProcessStartInfo StartInfo = new();
 			StartInfo.WorkingDirectory = WorkingDirectory;
 			StartInfo.FileName = Command;
 			StartInfo.Arguments = Params;
@@ -1683,7 +1683,7 @@ LD_HWASAN=1 exec $cmd";
 
 			string ProcOutput = String.Empty;
 
-			Process Proc = new Process();
+			Process Proc = new();
 			Proc.StartInfo = StartInfo;
 			Proc.OutputDataReceived += (s, e) => ProcOutput += (e.Data != null) ? e.Data + Environment.NewLine : "";
 			Proc.ErrorDataReceived += (s, e) => ProcOutput += (e.Data != null) ? e.Data + Environment.NewLine : "";
@@ -1725,7 +1725,7 @@ LD_HWASAN=1 exec $cmd";
 		static List<string> ParseCSVString(string Input)
 		{
 			List<string> Results = [];
-			StringBuilder WorkString = new StringBuilder();
+			StringBuilder WorkString = new();
 
 			int FinalIndex = Input.Length;
 			int CurrentIndex = 0;
@@ -1841,17 +1841,17 @@ LD_HWASAN=1 exec $cmd";
 			}
 
 			// javac / AIDL / Kotlin (javac-style) compile error: "<path>.<ext>:<line>: error: <message>"
-			private static readonly Regex JavacErrorPattern = new Regex(
+			private static readonly Regex JavacErrorPattern = new(
 				@"^(.+\.(?:java|kt|aidl|kts)):\d+:\s*error:",
 				RegexOptions.Compiled);
 
 			// Kotlin compiler format: "e: file:///path/File.kt:<line>:<col> <message>"
-			private static readonly Regex KotlinErrorPattern = new Regex(
+			private static readonly Regex KotlinErrorPattern = new(
 				@"^e:\s*file://.+\.kt:\d+:\d+\s",
 				RegexOptions.Compiled);
 
 			// Gradle task failure line: "> Task :app:compileDebugJavaWithJavac FAILED"
-			private static readonly Regex TaskFailedPattern = new Regex(
+			private static readonly Regex TaskFailedPattern = new(
 				@"^>\s+Task\s+(\S+)\s+FAILED\s*$",
 				RegexOptions.Compiled);
 
@@ -2054,7 +2054,7 @@ LD_HWASAN=1 exec $cmd";
 			{
 				FlushCurrentErrorBlock();
 
-				StringBuilder Sb = new StringBuilder();
+				StringBuilder Sb = new();
 				string Header = String.IsNullOrEmpty(OverrideDesc) ? "Gradle" : OverrideDesc;
 
 				Sb.AppendLine();
@@ -2234,7 +2234,7 @@ LD_HWASAN=1 exec $cmd";
 				Logger.LogDebug("\nRunning: {Command} {Params}", Command, Params);
 			}
 
-			ProcessStartInfo StartInfo = new ProcessStartInfo();
+			ProcessStartInfo StartInfo = new();
 			StartInfo.WorkingDirectory = WorkingDirectory;
 			StartInfo.FileName = Command;
 			StartInfo.Arguments = Params;
@@ -2244,9 +2244,9 @@ LD_HWASAN=1 exec $cmd";
 			StartInfo.RedirectStandardOutput = true;
 			StartInfo.RedirectStandardError = true;
 
-			GradleFailureCapture Capture = new GradleFailureCapture();
+			GradleFailureCapture Capture = new();
 
-			Process Proc = new Process();
+			Process Proc = new();
 			Proc.StartInfo = StartInfo;
 			Proc.OutputDataReceived += (_, e) => FilterStdOutErr(e, Logger, Capture);
 			Proc.ErrorDataReceived += (_, e) => FilterStdOutErr(e, Logger, Capture);
@@ -2335,7 +2335,7 @@ LD_HWASAN=1 exec $cmd";
 			bool bRequiresOBB)
 		{
 			// make the settings string - this will be char by char compared against last time
-			StringBuilder CurrentSettings = new StringBuilder();
+			StringBuilder CurrentSettings = new();
 			CurrentSettings.AppendLine(String.Format("NDKROOT={0}", Environment.GetEnvironmentVariable("NDKROOT")));
 			CurrentSettings.AppendLine(String.Format("ANDROID_HOME={0}", Environment.GetEnvironmentVariable("ANDROID_HOME")));
 			CurrentSettings.AppendLine(String.Format("JAVA_HOME={0}", Environment.GetEnvironmentVariable("JAVA_HOME")));
@@ -3101,7 +3101,7 @@ LD_HWASAN=1 exec $cmd";
 									(bASTCEnabled ? "ASTC," : "");
 			CookedFlavors = (String.IsNullOrEmpty(CookedFlavors)) ? "" : CookedFlavors.Substring(0, CookedFlavors.Length - 1);
 
-			StringBuilder Text = new StringBuilder();
+			StringBuilder Text = new();
 			Text.AppendLine(XML_HEADER);
 			Text.AppendLine($"<manifest {String.Join(" ", ManifestXMLNamespaces)}");
 
@@ -3526,7 +3526,7 @@ LD_HWASAN=1 exec $cmd";
 
 		private string GenerateProguard(string Arch, string EngineSourcePath, string GameBuildFilesPath)
 		{
-			StringBuilder Text = new StringBuilder();
+			StringBuilder Text = new();
 
 			string ProguardFile = Path.Combine(EngineSourcePath, "proguard-project.txt");
 			if (File.Exists(ProguardFile))
@@ -3619,7 +3619,7 @@ LD_HWASAN=1 exec $cmd";
 					if (bInvalid)
 					{
 						// remove any read only flags if invalid so it can be replaced
-						FileInfo DestFileInfo = new FileInfo(Filename);
+						FileInfo DestFileInfo = new(Filename);
 						DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
 
 						//preserve the rest of the file, just fix up this line
@@ -3687,14 +3687,14 @@ LD_HWASAN=1 exec $cmd";
 		private static bool FilesAreIdentical(string SourceFilename, string DestFilename)
 		{
 			// source must exist
-			FileInfo SourceInfo = new FileInfo(SourceFilename);
+			FileInfo SourceInfo = new(SourceFilename);
 			if (!SourceInfo.Exists)
 			{
 				throw new BuildException("Can't make an APK without file [{0}]", SourceFilename);
 			}
 
 			// different if destination doesn't exist
-			FileInfo DestInfo = new FileInfo(DestFilename);
+			FileInfo DestInfo = new(DestFilename);
 			if (!DestInfo.Exists)
 			{
 				return false;
@@ -3706,11 +3706,11 @@ LD_HWASAN=1 exec $cmd";
 				return false;
 			}
 
-			using (FileStream SourceStream = new FileStream(SourceFilename, FileMode.Open, FileAccess.Read, FileShare.Read))
-			using (FileStream DestStream = new FileStream(DestFilename, FileMode.Open, FileAccess.Read, FileShare.Read))
+			using (FileStream SourceStream = new(SourceFilename, FileMode.Open, FileAccess.Read, FileShare.Read))
+			using (FileStream DestStream = new(DestFilename, FileMode.Open, FileAccess.Read, FileShare.Read))
 			{
-				using (BinaryReader SourceReader = new BinaryReader(SourceStream))
-				using (BinaryReader DestReader = new BinaryReader(DestStream))
+				using (BinaryReader SourceReader = new(SourceStream))
+				using (BinaryReader DestReader = new(DestStream))
 				{
 					bool bEOF = false;
 					while (!bEOF)
@@ -3951,9 +3951,9 @@ LD_HWASAN=1 exec $cmd";
 		{
 			string DirectoryFilename = TargetApk.FullName + ".dir";
 
-			using BinaryReader SourceReader = new BinaryReader(new FileStream(SourceApk.FullName, FileMode.Open, FileAccess.Read));
-			using BinaryWriter DestWriter = new BinaryWriter(new FileStream(TargetApk.FullName, FileMode.Create));
-			using BinaryWriter DirectoryWriter = new BinaryWriter(new FileStream(DirectoryFilename, FileMode.Create));
+			using BinaryReader SourceReader = new(new FileStream(SourceApk.FullName, FileMode.Open, FileAccess.Read));
+			using BinaryWriter DestWriter = new(new FileStream(TargetApk.FullName, FileMode.Create));
+			using BinaryWriter DirectoryWriter = new(new FileStream(DirectoryFilename, FileMode.Create));
 			{
 				byte[] CopyBuffer = new byte[65536];
 				ushort TotalEntries = 0;
@@ -4086,9 +4086,9 @@ LD_HWASAN=1 exec $cmd";
 							TotalEntries++;
 							uint Location = (uint)DestWriter.BaseStream.Position;
 
-							using (MemoryStream CompressedStream = new MemoryStream())
+							using (MemoryStream CompressedStream = new())
 							{
-								using (DeflateStream Compressor = new DeflateStream(CompressedStream, CompressionMode.Compress, leaveOpen: true))
+								using (DeflateStream Compressor = new(CompressedStream, CompressionMode.Compress, leaveOpen: true))
 								{
 									SourceFile.CopyTo(Compressor);
 									SourceFile.Close();
@@ -4188,7 +4188,7 @@ LD_HWASAN=1 exec $cmd";
 			bool bForDistribution, bool bIsEmbedded, List<string> OBBFiles, bool bJavaPerfettoMarkers)
 		{
 			// Create gradle.properties
-			StringBuilder GradleProperties = new StringBuilder();
+			StringBuilder GradleProperties = new();
 
 			int StoreVersion = GetStoreVersion(GetUnrealArch(NDKArch));
 			string VersionDisplayName = GetVersionDisplayName(bIsEmbedded);
@@ -4249,7 +4249,7 @@ LD_HWASAN=1 exec $cmd";
 			GradleProperties.AppendLine(GradlePropertiesUPL);
 
 			// Create abi.gradle
-			StringBuilder ABIGradle = new StringBuilder();
+			StringBuilder ABIGradle = new();
 			ABIGradle.AppendLine("android {");
 			ABIGradle.AppendLine("\tdefaultConfig {");
 			ABIGradle.AppendLine("\t\tndk {");
@@ -4260,7 +4260,7 @@ LD_HWASAN=1 exec $cmd";
 			string ABIGradleFilename = Path.Combine(UnrealBuildGradleAppPath, "abi.gradle");
 			File.WriteAllText(ABIGradleFilename, ABIGradle.ToString());
 
-			StringBuilder GradleBuildAdditionsContent = new StringBuilder();
+			StringBuilder GradleBuildAdditionsContent = new();
 			GradleBuildAdditionsContent.AppendLine("apply from: 'aar-imports.gradle'");
 			GradleBuildAdditionsContent.AppendLine("apply from: 'projects.gradle'");
 			GradleBuildAdditionsContent.AppendLine("apply from: 'abi.gradle'");
@@ -5139,9 +5139,9 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 					string TempAPK = Path.Combine(DestApkDirectory, "TEMP_" + Path.GetFileName(DestApkName));
 					try
 					{
-						FileReference DestApkFile = new FileReference(DestApkName);
-						FileReference TempApkFile = new FileReference(TempAPK);
-						FileReference StrippedSOFile = new FileReference(StrippedSOName);
+						FileReference DestApkFile = new(DestApkName);
+						FileReference TempApkFile = new(TempAPK);
+						FileReference StrippedSOFile = new(StrippedSOName);
 						CopyAPKAndReplaceSO(DestApkFile, TempApkFile, StrippedSOFile, "lib/" + NDKArch + "/libUnreal.so", Logger);
 					}
 					catch { }
@@ -5259,7 +5259,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 			}
 
 			// make up a dictionary of strings to replace in xml files (strings.xml)
-			Dictionary<string, string> Replacements = new Dictionary<string, string>
+			Dictionary<string, string> Replacements = new()
 			{
 				{"${EXECUTABLE_NAME}", ApplicationDisplayName!},
 				{"${PY_VISUALIZER_PATH}", Path.GetFullPath(Path.Combine(EngineDirectory, "Extras", "LLDBDataFormatters", "UEDataFormatters_2ByteChars.py"))},
@@ -5402,7 +5402,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 				// copy prebuild plugin files
 				UPL.ProcessPluginNode(NDKArch, "prebuildCopies", "");
 
-				XDocument AdditionalBuildPathFilesDoc = new XDocument(new XElement("files"));
+				XDocument AdditionalBuildPathFilesDoc = new(new XElement("files"));
 				UPL.ProcessPluginNode(NDKArch, "additionalBuildPathFiles", "", ref AdditionalBuildPathFilesDoc);
 
 				// Generate the OBBData.java file since different architectures may have different store version
@@ -5629,7 +5629,7 @@ popd
 
 				// Create local.properties
 				string LocalPropertiesFilename = Path.Combine(UnrealBuildGradlePath, "local.properties");
-				StringBuilder LocalProperties = new StringBuilder();
+				StringBuilder LocalProperties = new();
 //				LocalProperties.AppendLine(string.Format("ndk.dir={0}", Environment.GetEnvironmentVariable("NDKROOT")!.Replace("\\", "/")));
 				LocalProperties.AppendLine(String.Format("sdk.dir={0}", Environment.GetEnvironmentVariable("ANDROID_HOME")!.Replace("\\", "/", StringComparison.Ordinal)));
 				File.WriteAllText(LocalPropertiesFilename, LocalProperties.ToString());
@@ -5859,7 +5859,7 @@ popd
 							File.Copy(Filename, DestFilename);
 
 							// preserve timestamp and clear read-only flags
-							FileInfo DestFileInfo = new FileInfo(DestFilename);
+							FileInfo DestFileInfo = new(DestFilename);
 							DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
 							File.SetLastWriteTimeUtc(DestFilename, File.GetLastWriteTimeUtc(Filename));
 
@@ -6053,7 +6053,7 @@ popd
 					string UnrealBuildGradlePath = UnrealGradleDest;
 
 					// write a new abi.gradle
-					StringBuilder ABIGradle = new StringBuilder();
+					StringBuilder ABIGradle = new();
 					ABIGradle.AppendLine("android {");
 					ABIGradle.AppendLine("\tdefaultConfig {");
 					ABIGradle.AppendLine("\t\tndk {");
@@ -6359,10 +6359,10 @@ popd
 
 			// note that we cannot allow the data packaged into the APK if we are doing something like Launch On that will not make an obb
 			// file and instead pushes files directly via deploy
-			AndroidTargetRules TargetRules = new AndroidTargetRules();
+			AndroidTargetRules TargetRules = new();
 			new CommandLineArguments(Environment.GetCommandLineArgs()).ApplyTo(TargetRules, Logger);
 			ClangToolChainOptions Options = AndroidPlatform.CreateToolChainOptions(TargetRules);
-			AndroidToolChain ToolChain = new AndroidToolChain(ProjectFile, Options, Logger);
+			AndroidToolChain ToolChain = new(ProjectFile, Options, Logger);
 
 			SavePackageInfo(ProjectName, ProjectDirectory.FullName, Type, bSkipGradleBuild);
 
@@ -6502,7 +6502,7 @@ import java.util.Collection;
 				GameActivityImportAdditionsDefault += "import androidx.tracing.Trace;\n";
 			}
 
-			Dictionary<string, string> Replacements = new Dictionary<string, string>{
+			Dictionary<string, string> Replacements = new() {
 				{ "//$${gameActivityMemStatAdditions}$$", UPL.ProcessPluginNode(NDKArch, "gameActivityMemStatAdditions", "")},
 				{ "//$${gameActivityImportAdditions}$$", UPL.ProcessPluginNode(NDKArch, "gameActivityImportAdditions", GameActivityImportAdditionsDefault)},
 				{ "//$${gameActivityPostImportAdditions}$$", UPL.ProcessPluginNode(NDKArch, "gameActivityPostImportAdditions", "")},
@@ -6663,7 +6663,7 @@ import java.util.Collection;
 				}
 			}
 
-			Dictionary<string, string> Replacements = new Dictionary<string, string>{
+			Dictionary<string, string> Replacements = new() {
 				{ "//$${gameApplicationImportAdditions}$$", UPL!.ProcessPluginNode(NDKArch, "gameApplicationImportAdditions", GameApplicationImportAdditionsDefault)},
 				{ "//$${gameApplicationImplementsAdditions}$$", UPL!.ProcessPluginNode(NDKArch, "gameApplicationImplementsAdditions", "")},
 				{ "//$${gameApplicationOnCreateAdditions}$$", UPL.ProcessPluginNode(NDKArch, "gameApplicationOnCreateAdditions", "")},
@@ -6782,7 +6782,7 @@ import java.util.Collection;
 				}
 				else
 				{
-					XDocument ContentDoc = new XDocument(new XElement(Entry.Value));
+					XDocument ContentDoc = new(new XElement(Entry.Value));
 					UPL!.ProcessPluginNode(NDKArch, UPLNodeName, "", ref ContentDoc);
 					Content = XML_HEADER + "\n" + ContentDoc.ToString();
 				}
@@ -6797,7 +6797,7 @@ import java.util.Collection;
 
 		private AndroidAARHandler CreateAARHandler(string EngineDir, string UnrealBuildPath, IEnumerable<string> NDKArches, bool HandleDependencies = true)
 		{
-			AndroidAARHandler AARHandler = new AndroidAARHandler();
+			AndroidAARHandler AARHandler = new();
 			string ImportList = "";
 
 			// Get some common paths
@@ -6858,8 +6858,8 @@ import java.util.Collection;
 
 		private void PrepareJavaLibsForGradle(string JavaLibsDir, string UnrealBuildGradlePath, string InMinSdkVersion, string InTargetSdkVersion, string NDKArch)
 		{
-			StringBuilder SettingsGradleContent = new StringBuilder();
-			StringBuilder ProjectDependencyContent = new StringBuilder();
+			StringBuilder SettingsGradleContent = new();
+			StringBuilder ProjectDependencyContent = new();
 
 			SettingsGradleContent.AppendLine("rootProject.name='app'");
 			SettingsGradleContent.AppendLine("include ':app'");
@@ -6897,7 +6897,7 @@ import java.util.Collection;
 				}
 
 				// Now generate a build.gradle from the manifest
-				StringBuilder BuildGradleContent = new StringBuilder();
+				StringBuilder BuildGradleContent = new();
 				BuildGradleContent.AppendLine("apply plugin: 'com.android.library'");
 				BuildGradleContent.AppendLine("android {");
 				BuildGradleContent.AppendLine("\tndkVersion NDK_VERSION");
@@ -7032,7 +7032,7 @@ import java.util.Collection;
 		private void GenerateGradleAARImports(string EngineDir, string UnrealBuildPath, IEnumerable<string> NDKArches)
 		{
 			AndroidAARHandler AARHandler = CreateAARHandler(EngineDir, UnrealBuildPath, NDKArches, false);
-			StringBuilder AARImportsContent = new StringBuilder();
+			StringBuilder AARImportsContent = new();
 
 			// Add repositories
 			AARImportsContent.AppendLine("repositories {");

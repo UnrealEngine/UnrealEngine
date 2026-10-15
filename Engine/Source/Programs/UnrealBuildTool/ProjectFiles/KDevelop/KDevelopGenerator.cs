@@ -414,8 +414,8 @@ namespace UnrealBuildTool
 		{
 			// RAKE! Take one KDevelopProjectFileContent and pass
 			// it through each function that writes out the sections.
-			StringBuilder KDevelopFileContent = new StringBuilder();
-			StringBuilder KDevelopPrimaryFileContent = new StringBuilder();
+			StringBuilder KDevelopFileContent = new();
+			StringBuilder KDevelopPrimaryFileContent = new();
 
 			// KDevelop opens a project by pointing it at a DIRECTORY and importing that
 			// directory's whole source tree; it then looks for <Dir>/<Dir>.kdev4. Visual Studio

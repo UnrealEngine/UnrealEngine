@@ -61,13 +61,13 @@ namespace UnrealBuildTool
 			Arguments.ApplyTo(this);
 
 			// Create the build configuration object, and read the settings
-			BuildConfiguration BuildConfiguration = new BuildConfiguration();
+			BuildConfiguration BuildConfiguration = new();
 			XmlConfig.ApplyTo(BuildConfiguration);
 			Arguments.ApplyTo(BuildConfiguration);
 
 			// If we have specific rules on what to include, exclude anything not covered by such a rule.
 			// Otherwise, include everything not covered by explicit Exclude rules
-			FileFilter FileFilter = new FileFilter(IncludeRules.Count == 0 ? FileFilterType.Include : FileFilterType.Exclude);
+			FileFilter FileFilter = new(IncludeRules.Count == 0 ? FileFilterType.Include : FileFilterType.Exclude);
 			foreach (string Include in IncludeRules)
 			{
 				FileFilter.Include(Include.Split(';'));
@@ -150,7 +150,7 @@ namespace UnrealBuildTool
 							}
 
 							// Create the command
-							StringBuilder CommandBuilder = new StringBuilder();
+							StringBuilder CommandBuilder = new();
 							string CommandPath = Action.CommandPath.FullName.Contains(' ', StringComparison.Ordinal) ? Utils.MakePathSafeToUseWithCommandLine(Action.CommandPath) : Action.CommandPath.FullName;
 							CommandBuilder.AppendFormat("{0} {1}", CommandPath, Action.CommandArguments);
 
@@ -167,9 +167,9 @@ namespace UnrealBuildTool
 				Logger.LogInformation("Writing database...");
 
 				// Write the compile database
-				DirectoryReference DatabaseDirectory = new DirectoryReference(OutputDir);
+				DirectoryReference DatabaseDirectory = new(OutputDir);
 				FileReference DatabaseFile = FileReference.Combine(DatabaseDirectory, OutputFilename);
-				using (JsonWriter Writer = new JsonWriter(DatabaseFile))
+				using (JsonWriter Writer = new(DatabaseFile))
 				{
 					Writer.WriteArrayStart();
 					foreach (KeyValuePair<Tuple<string, string>, string> FileCommandPair in FileToCommand.OrderBy(x => x.Key.Item1))

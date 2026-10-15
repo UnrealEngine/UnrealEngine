@@ -762,7 +762,7 @@ namespace UnrealBuildTool
 				Log.ColorConsoleOutput = false;
 			}
 
-			LinuxToolChain toolChain = new LinuxToolChain(Target.Architecture, SDK, Options, Logger);
+			LinuxToolChain toolChain = new(Target.Architecture, SDK, Options, Logger);
 
 			if (Target.bIWYU)
 			{
@@ -801,8 +801,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		public override void RegisterBuildPlatforms(ILogger Logger)
 		{
-			LinuxPlatformSDK SDK = new LinuxPlatformSDK(Logger);
-			LinuxPlatformSDK SDKArm64 = new LinuxPlatformSDK(Logger);
+			LinuxPlatformSDK SDK = new(Logger);
+			LinuxPlatformSDK SDKArm64 = new(Logger);
 
 			// Register this build platform for Linux x86-64 and Arm64
 			UEBuildPlatform.RegisterBuildPlatform(new LinuxPlatform(UnrealTargetPlatform.Linux, SDK, Logger), Logger);

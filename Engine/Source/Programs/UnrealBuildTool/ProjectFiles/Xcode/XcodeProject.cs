@@ -657,7 +657,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			{
 				BatchedFiles[Module.Rules.Target.Platform] = [];
 			}
-			UnrealBatchedFiles FileBatch = new UnrealBatchedFiles(this, BatchedFiles[Module.Rules.Target.Platform].Count + 1, Module);
+			UnrealBatchedFiles FileBatch = new(this, BatchedFiles[Module.Rules.Target.Platform].Count + 1, Module);
 			BatchedFiles[Module.Rules.Target.Platform].Add(FileBatch);
 
 			if (CompileEnvironment.ForceIncludeFiles.Count == 0)
@@ -967,7 +967,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 		public void AddResource(FileReference Resource)
 		{
-			XcodeSourceFile ResourceSource = new XcodeSourceFile(Resource, null);
+			XcodeSourceFile ResourceSource = new(Resource, null);
 			FileCollection.ProcessFile(ResourceSource, true, false, "Resources");
 
 			FileItems.Add(ResourceSource);
@@ -975,7 +975,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 		public void AddFolderResource(DirectoryReference Resource, string GroupName)
 		{
-			XcodeSourceFile ResourceSource = new XcodeSourceFile(new FileReference(Resource.FullName), null);
+			XcodeSourceFile ResourceSource = new(new FileReference(Resource.FullName), null);
 			FileCollection.ProcessFile(ResourceSource, true, false, GroupName);
 
 			//Project.FileCollection.AddFolderReference(CookedData.MakeRelativeTo(UnrealData.XcodeProjectFileLocation.ParentDirectory!), "CookedData_Game");
@@ -997,7 +997,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		{
 			// Sanitize.None because the directory is already resolved. Resolving it again rebases a build setting in the path
 			// onto the working directory.
-			XcodeSourceFile FrameworkSource = new XcodeSourceFile(new FileReference(Framework.FullName, FileReference.Sanitize.None), null, FileRefGuid);
+			XcodeSourceFile FrameworkSource = new(new FileReference(Framework.FullName, FileReference.Sanitize.None), null, FileRefGuid);
 			FileCollection.ProcessFile(FrameworkSource, true, false, "Frameworks", "");
 			;
 			FileItems.Add(FrameworkSource);
@@ -1021,7 +1021,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public void AddFramework(DirectoryReference Framework, string FileRefGuid)
 		{
 			// see XcodeFrameworkBuildPhase.AddFramework for why this isn't sanitized
-			XcodeSourceFile FrameworkSource = new XcodeSourceFile(new FileReference(Framework.FullName, FileReference.Sanitize.None), null, FileRefGuid);
+			XcodeSourceFile FrameworkSource = new(new FileReference(Framework.FullName, FileReference.Sanitize.None), null, FileRefGuid);
 			FileCollection.ProcessFile(FrameworkSource, true, false, "", "settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); };");
 			FileItems.Add(FrameworkSource);
 		}
@@ -1055,7 +1055,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 		public void AddExtension(DirectoryReference Extension, string FileRefGuid)
 		{
-			XcodeSourceFile ExtensionSource = new XcodeSourceFile(new FileReference(Extension.FullName), null, FileRefGuid);
+			XcodeSourceFile ExtensionSource = new(new FileReference(Extension.FullName), null, FileRefGuid);
 			FileCollection.ProcessFile(ExtensionSource, true, true, "", "settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); };");
 			FileItems.Add(ExtensionSource);
 		}
@@ -1281,7 +1281,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 		public void AddDependency(XcodeTarget Target, XcodeProject Project)
 		{
-			XcodeDependency Dependency = new XcodeDependency(Target, Project.Guid);
+			XcodeDependency Dependency = new(Target, Project.Guid);
 			Dependencies.Add(Dependency);
 			References.Add(Dependency);
 		}
@@ -1424,7 +1424,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 			if (Project.UnrealData.IsAppBundle(Platform))
 			{
-				XcodeResourcesBuildPhase ResourcesBuildPhase = new XcodeResourcesBuildPhase(Project.FileCollection);
+				XcodeResourcesBuildPhase ResourcesBuildPhase = new(Project.FileCollection);
 				BuildPhases.Add(ResourcesBuildPhase);
 				References.Add(ResourcesBuildPhase);
 
@@ -1481,7 +1481,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 							// assume each Extension in here will create a resulting Extension.appex
 							string Extension = DI.Name + ".appex";
 							string ExtensionGuid = XcodeProjectFileGenerator.MakeXcodeGuid();
-							XcodeCopyAppExtFilesBuildPhase EmbedAppExt = new XcodeCopyAppExtFilesBuildPhase(Project.FileCollection, ExtConfig);
+							XcodeCopyAppExtFilesBuildPhase EmbedAppExt = new(Project.FileCollection, ExtConfig);
 							
 							// Get the source files
 							foreach (FileSystemInfo FSI in DI.EnumerateFileSystemInfos())
@@ -1491,9 +1491,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 									continue;
 								}
 
-								FileReference FileRef = new FileReference(FSI.FullName);
+								FileReference FileRef = new(FSI.FullName);
 								string FileGuid = XcodeProjectFileGenerator.MakeXcodeGuid();
-								XcodeSourceFile SourceFile = new XcodeSourceFile(FileRef, FileRef.Directory, FileGuid);
+								XcodeSourceFile SourceFile = new(FileRef, FileRef.Directory, FileGuid);
 								Project.FileCollection.ProcessFile(SourceFile, true, false, "Source");
 								// Logger.LogInformation("  AppEx file:'{FileRef}'  FileRef: '{FileGuid}' GUID:'{ExtensionGuid}'", FileRef, FileGuid, ExtensionGuid);
 							}
@@ -1507,7 +1507,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 							References.Add(EmbedAppExt);
 							
 							// Also need a (Native)Run Target for this extension
-							XcodeAppExtRunTarget RunTarget = new XcodeAppExtRunTarget(Project, ExtConfig, DI.Name, ExtensionGuid, UnrealTargetPlatform.IOS, BuildTarget, ProjectFile, DI, Logger);
+							XcodeAppExtRunTarget RunTarget = new(Project, ExtConfig, DI.Name, ExtensionGuid, UnrealTargetPlatform.IOS, BuildTarget, ProjectFile, DI, Logger);
 							Project.AppExtRunTargets.Add(RunTarget);
 							Project.References.Add(RunTarget);
 						}
@@ -1885,7 +1885,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				// Build settings can only be named with letters, digits and underscores, so fold anything else in the framework name.
 				static string MakeEmbedDirVariableName(string FrameworkName)
 				{
-					StringBuilder Builder = new StringBuilder("UE_EMBED_FRAMEWORK_DIR_");
+					StringBuilder Builder = new("UE_EMBED_FRAMEWORK_DIR_");
 					foreach (char Letter in FrameworkName)
 					{
 						bool bIsAllowed = (Letter >= 'a' && Letter <= 'z') || (Letter >= 'A' && Letter <= 'Z') || (Letter >= '0' && Letter <= '9');
@@ -1901,8 +1901,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					return Dir.HasExtension(".framework") || Dir.HasExtension(".xcframework") ? Dir.ParentDirectory! : Dir;
 				}
 
-				XcodeCopyFilesBuildPhase EmbedFrameworks = new XcodeCopyFilesBuildPhase(Project.FileCollection);
-				XcodeFrameworkBuildPhase FrameworkPhase = new XcodeFrameworkBuildPhase(Project.FileCollection);
+				XcodeCopyFilesBuildPhase EmbedFrameworks = new(Project.FileCollection);
+				XcodeFrameworkBuildPhase FrameworkPhase = new(Project.FileCollection);
 
 				// filter frameworks that need to installed into the .app (either the framework or a bundle inside a .zip)
 				IEnumerable<UEBuildFramework> InstalledFrameworks = Frameworks.Where(x => x.bCopyFramework || !String.IsNullOrEmpty(x.CopyBundledAssets));
@@ -2060,10 +2060,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 				File.Copy(EntitlementsMetadata.File.FullName, TargetEntitlements, true);
 
-				FileInfo fileInfo = new FileInfo(TargetEntitlements);
+				FileInfo fileInfo = new(TargetEntitlements);
 				fileInfo.IsReadOnly = false;
 
-				Process PLUtilProcess = new Process();
+				Process PLUtilProcess = new();
 				PLUtilProcess.StartInfo.FileName = "plutil";
 				PLUtilProcess.StartInfo.Arguments = $"-insert \"com\\.apple\\.security\\.personal-information\\.addressbook\" -bool true \"{TargetEntitlements}\"";
 
@@ -2507,7 +2507,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			if (Project.UnrealData.IsAppBundle(Platform))
 			{
 				// add all the files to be natively compiled by this target
-				XcodeSourcesBuildPhase SourcesBuildPhase = new XcodeSourcesBuildPhase();
+				XcodeSourcesBuildPhase SourcesBuildPhase = new();
 				BuildPhases.Add(SourcesBuildPhase);
 				References.Add(SourcesBuildPhase);
 
@@ -2522,8 +2522,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					}
 
 					string FileRef = XcodeProjectFileGenerator.MakeXcodeGuid();
-					FileReference FR = new FileReference(FSI.FullName);
-					XcodeSourceFile XSourceFile = new XcodeSourceFile(FR, FR.Directory, FileRef);
+					FileReference FR = new(FSI.FullName);
+					XcodeSourceFile XSourceFile = new(FR, FR.Directory, FileRef);
 					SourcesBuildPhase.AddFile(XSourceFile);
 					if (!Project.FileCollection.AllFiles.Contains(XSourceFile))
 					{
@@ -2533,7 +2533,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				}
 				
 				// Use Project.FileCollection rather than AppExtFileList since it's being discarded without being written to the project file collection.
-				XcodeResourcesBuildPhase ResourcesBuildPhase = new XcodeResourcesBuildPhase(Project.FileCollection);
+				XcodeResourcesBuildPhase ResourcesBuildPhase = new(Project.FileCollection);
 				BuildPhases.Add(ResourcesBuildPhase);
 				References.Add(ResourcesBuildPhase);
 
@@ -2612,10 +2612,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				}
 			}
 			
-			XcodeFrameworkBuildPhase FrameworkPhase = new XcodeFrameworkBuildPhase(Project.FileCollection);
+			XcodeFrameworkBuildPhase FrameworkPhase = new(Project.FileCollection);
 			foreach (string Framework in ExtConfig.Frameworks)
 			{
-				DirectoryReference FrameworkRef = new DirectoryReference(Framework + ".framework");
+				DirectoryReference FrameworkRef = new(Framework + ".framework");
 				string FileRefGuid = XcodeProjectFileGenerator.MakeXcodeGuid();
 
 				FrameworkPhase.AddFramework(FrameworkRef, FileRefGuid);
@@ -3051,7 +3051,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			BuildConfigList.BuildConfigs.ForEach(x => x.Xcconfig = Xcconfig);
 
 			// add all of the files to be natively compiled by this target
-			XcodeSourcesBuildPhase SourcesBuildPhase = new XcodeSourcesBuildPhase();
+			XcodeSourcesBuildPhase SourcesBuildPhase = new();
 			BuildPhases.Add(SourcesBuildPhase);
 			References.Add(SourcesBuildPhase);
 
@@ -3121,7 +3121,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				List<UnrealTargetPlatform> TargetPlatforms = Platform == null ? XcodeProjectFileGenerator.XcodePlatforms : [Platform.Value];
 				foreach (UnrealTargetPlatform TargetPlatform in TargetPlatforms)
 				{
-					XcodeRunTarget RunTarget = new XcodeRunTarget(this, UnrealData.ProductName, UnrealData.AllConfigs[0].ProjectTarget!.TargetRules!.Type, TargetPlatform, BuildTarget, ProjectFile, Logger);
+					XcodeRunTarget RunTarget = new(this, UnrealData.ProductName, UnrealData.AllConfigs[0].ProjectTarget!.TargetRules!.Type, TargetPlatform, BuildTarget, ProjectFile, Logger);
 					RunTargets.Add(RunTarget);
 					References.Add(RunTarget);
 				}
@@ -3138,7 +3138,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					// Per platform project, check if we have files to index for that platform
 					if (UnrealData.BatchedFiles.ContainsKey(Platform.Value) && UnrealData.BatchedFiles[Platform.Value].Count > 0)
 					{
-						XcodeIndexTarget IndexTarget = new XcodeIndexTarget(this, Platform.Value);
+						XcodeIndexTarget IndexTarget = new(this, Platform.Value);
 						References.Add(IndexTarget);
 					}
 				}
@@ -3147,7 +3147,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					// Shared platform project, just try to index Mac target
 					if (UnrealData.BatchedFiles[UnrealTargetPlatform.Mac].Count > 0)
 					{
-						XcodeIndexTarget IndexTarget = new XcodeIndexTarget(this, UnrealTargetPlatform.Mac);
+						XcodeIndexTarget IndexTarget = new(this, UnrealTargetPlatform.Mac);
 						References.Add(IndexTarget);
 					}
 				}
@@ -3418,7 +3418,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 				// now create the xcodeproject elements (project -> target -> buildconfigs, etc)
 				FileCollection = new XcodeFileCollection(SharedFileCollection);
-				XcodeProject RootProject = new XcodeProject(Platform, UnrealData, FileCollection, this, bAddStubEditor, Logger);
+				XcodeProject RootProject = new(Platform, UnrealData, FileCollection, this, bAddStubEditor, Logger);
 				RootProjects[RootProject] = Platform;
 
 				if (FileReference.Exists(TemplateProject))
@@ -3431,7 +3431,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					// write metadata now so we can add them to the FileCollection
 					ConditionalWriteMetadataFiles();
 
-					StringBuilder Content = new StringBuilder();
+					StringBuilder Content = new();
 
 					Content.WriteLine(0, "// !$*UTF8*$!");
 					Content.WriteLine(0, "{");

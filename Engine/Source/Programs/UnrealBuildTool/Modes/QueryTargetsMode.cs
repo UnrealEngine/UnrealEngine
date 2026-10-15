@@ -60,7 +60,7 @@ namespace UnrealBuildTool
 			arguments.ApplyTo(this);
 
 			// Create the build configuration object, and read the settings
-			BuildConfiguration buildConfiguration = new BuildConfiguration();
+			BuildConfiguration buildConfiguration = new();
 			XmlConfig.ApplyTo(buildConfiguration);
 			arguments.ApplyTo(buildConfiguration);
 

@@ -14,7 +14,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Set of options which can influence the prelude state. Any options matching entries in this set will be used to generate a separate prelude file.
 		/// </summary>
-		static readonly HashSet<string> FilterArguments = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+		static readonly HashSet<string> FilterArguments = new(StringComparer.OrdinalIgnoreCase)
 		{
 			"/EH",  // Exception handling mode
 			"/GR",  // RTTI settings
@@ -125,7 +125,7 @@ namespace UnrealBuildTool
 			if (PreludeGeneratorFile == null)
 			{
 				PreludeGeneratorFile = FileReference.Combine(PreludeCacheDir, "PreludeGenerator.cpp");
-				using (StreamWriter Writer = new StreamWriter(PreludeGeneratorFile.FullName))
+				using (StreamWriter Writer = new(PreludeGeneratorFile.FullName))
 				{
 					Writer.WriteLine("#define STRINGIZE_2(x) #x");
 					Writer.WriteLine("#define STRINGIZE(x) STRINGIZE_2(x)");
@@ -140,14 +140,14 @@ namespace UnrealBuildTool
 			}
 
 			// Invoke the compiler and capture the output
-			using (ManagedProcessGroup ProcessGroup = new ManagedProcessGroup())
+			using (ManagedProcessGroup ProcessGroup = new())
 			{
 				string FullCommandLine = String.Format("{0} /nologo /c {1}", CommandLine, Utils.MakePathSafeToUseWithCommandLine(PreludeGeneratorFile.FullName));
-				using (ManagedProcess Process = new ManagedProcess(ProcessGroup, Compiler.FullName, FullCommandLine, PreludeCacheDir.FullName, null, null, ProcessPriorityClass.Normal))
+				using (ManagedProcess Process = new(ProcessGroup, Compiler.FullName, FullCommandLine, PreludeCacheDir.FullName, null, null, ProcessPriorityClass.Normal))
 				{
 					// Filter the output
-					FileReference TempPreludeFile = new FileReference(PreludeHeader.FullName + ".temp");
-					using (StreamWriter Writer = new StreamWriter(TempPreludeFile.FullName))
+					FileReference TempPreludeFile = new(PreludeHeader.FullName + ".temp");
+					using (StreamWriter Writer = new(TempPreludeFile.FullName))
 					{
 						Writer.WriteLine("// Compiler: {0}", CompilerVersion);
 						Writer.WriteLine("// Arguments: {0}", CommandLine);

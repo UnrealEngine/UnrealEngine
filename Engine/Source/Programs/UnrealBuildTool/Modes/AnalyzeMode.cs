@@ -136,7 +136,7 @@ namespace UnrealBuildTool.Modes
 						rootNode.DirectInwardRefs.Add(parent);
 					}
 
-					TextDependencyGraphNode allModulesNode = new TextDependencyGraphNode("allmodules option");
+					TextDependencyGraphNode allModulesNode = new("allmodules option");
 					allModulesNode.DirectInwardRefs.Add(rootNode);
 
 					IEnumerable<UEBuildModule> modules = target.Binaries
@@ -698,7 +698,7 @@ namespace UnrealBuildTool.Modes
 			public override string Name => Module.Name;
 
 			public static PartialDependencyGraph<UEBuildModule, ModuleDependencyGraphNode> GetPartialDependencyGraph() =>
-				new PartialDependencyGraph<UEBuildModule, ModuleDependencyGraphNode>(MakeNode, GetDirectDependencies);
+				new(MakeNode, GetDirectDependencies);
 
 			private static ModuleDependencyGraphNode MakeNode(UEBuildModule module) => new(module);
 			private static IEnumerable<UEBuildModule> GetDirectDependencies(UEBuildModule module)
@@ -716,7 +716,7 @@ namespace UnrealBuildTool.Modes
 			public override string Name => Plugin.File.GetFileName();
 
 			public static PartialDependencyGraph<UEBuildPlugin, PluginDependencyGraphNode> GetPartialDependencyGraph() =>
-				new PartialDependencyGraph<UEBuildPlugin, PluginDependencyGraphNode>(MakeNode, GetDirectDependencies);
+				new(MakeNode, GetDirectDependencies);
 
 			private static PluginDependencyGraphNode MakeNode(UEBuildPlugin plugin) => new(plugin);
 			private static IEnumerable<UEBuildPlugin> GetDirectDependencies(UEBuildPlugin plugin) =>

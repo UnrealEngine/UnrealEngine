@@ -1296,7 +1296,7 @@ namespace UnrealBuildTool
 				ActionMetrics? previousMetrics = previousActionMetrics.TryGetValue(action, out ActionMetrics loadedMetrics) ? loadedMetrics : null;
 				ulong predictedMemoryUsage = GetPredictedMemoryUsage(action, previousMetrics);
 
-				ProcessUserData userData = new ProcessUserData() { Action = action };
+				ProcessUserData userData = new() { Action = action };
 				scheduler.EnqueueProcess(startInfo, action.Weight, enableDetour, canRunRemotely, crossCapabilities, prereqActionsSortIndex, knownInputs, knownInputsCount, bucket, memoryGroup, predictedMemoryUsage, userData);
 
 				++totalActions;

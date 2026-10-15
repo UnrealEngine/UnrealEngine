@@ -25,7 +25,7 @@ namespace UnrealBuildTool
 			Arguments.ApplyTo(this);
 
 			// Create the build configuration object, and read the settings
-			BuildConfiguration BuildConfiguration = new BuildConfiguration();
+			BuildConfiguration BuildConfiguration = new();
 			XmlConfig.ApplyTo(BuildConfiguration);
 			Arguments.ApplyTo(BuildConfiguration);
 
@@ -190,7 +190,7 @@ namespace UnrealBuildTool
 							Logger.LogInformation(" {ModuleName} - {DepCount}", Module.Name, ModuleDepStacks.Count);
 							foreach (Stack<UEBuildModule> DepModuleStack in ModuleDepStacks)
 							{
-								StringBuilder Dependencies = new StringBuilder();
+								StringBuilder Dependencies = new();
 
 								if (UsesSharedPCH && DepModuleStack.Contains(ModulesUsingSharedPCHs[Module].Module))
 								{
@@ -225,7 +225,7 @@ namespace UnrealBuildTool
 				ModuleDepStacks.Add(new Stack<UEBuildModule>(CurrentStack.Reverse()));
 			}
 
-			List<UEBuildModule> AllDependencyModules = new List<UEBuildModule>(
+			List<UEBuildModule> AllDependencyModules = new(
 				((bIncludePrivateDependencyModules && CurrentBuildModule.PrivateDependencyModules != null) ? CurrentBuildModule.PrivateDependencyModules.Count : 0) +
 				(CurrentBuildModule.PublicDependencyModules != null ? CurrentBuildModule.PublicDependencyModules.Count : 0) +
 				(CurrentBuildModule.PublicIncludePathModules != null ? CurrentBuildModule.PublicIncludePathModules!.Count : 0)

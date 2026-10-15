@@ -15,7 +15,7 @@ namespace UnrealBuildTool
 		public string Label;
 		public Color Color;
 		public float Size;
-		public Dictionary<string, object> Attributes = new Dictionary<string, object>(StringComparer.InvariantCultureIgnoreCase);
+		public Dictionary<string, object> Attributes = new(StringComparer.InvariantCultureIgnoreCase);
 
 		public GraphNode(string Label, float Size = 1.0f)
 			: this(Label, Color.Black, Size)
@@ -88,12 +88,12 @@ namespace UnrealBuildTool
 				// export graph using invariant culture so "." is used as a decimal separator
 				CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 
-				XmlWriterSettings Settings = new XmlWriterSettings();
+				XmlWriterSettings Settings = new();
 				Settings.Indent = true;
 				Settings.IndentChars = "    ";
 
 				// Figure out all of the custom attribute types we're dealing with
-				Dictionary<string, GraphAttribute> AllAttributes = new Dictionary<string, GraphAttribute>(StringComparer.InvariantCultureIgnoreCase);
+				Dictionary<string, GraphAttribute> AllAttributes = new(StringComparer.InvariantCultureIgnoreCase);
 				foreach (GraphNode GraphNode in GraphNodes)
 				{
 					foreach ((string AttributeName, object AttributeValue) in GraphNode.Attributes)

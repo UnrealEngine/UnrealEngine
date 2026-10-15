@@ -81,7 +81,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Cache of Visual C++ installation directories
 		/// </summary>
-		private static readonly ConcurrentDictionary<WindowsCompiler, List<ToolChainInstallation>> CachedToolChainInstallations = new ConcurrentDictionary<WindowsCompiler, List<ToolChainInstallation>>();
+		private static readonly ConcurrentDictionary<WindowsCompiler, List<ToolChainInstallation>> CachedToolChainInstallations = new();
 
 		/// <summary>
 		/// Cache of Windows SDK installation directories
@@ -103,7 +103,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Cache of DIA SDK installation directories
 		/// </summary>
-		private static readonly ConcurrentDictionary<WindowsCompiler, List<DirectoryReference>> CachedDiaSdkDirs = new ConcurrentDictionary<WindowsCompiler, List<DirectoryReference>>();
+		private static readonly ConcurrentDictionary<WindowsCompiler, List<DirectoryReference>> CachedDiaSdkDirs = new();
 
 		#endregion
 
@@ -251,7 +251,7 @@ namespace UnrealBuildTool
 				if (FileReference.Exists(FileReference.Combine(InstallDir_8_1, "Include", "um", "windows.h")))
 				{
 					Logger.LogDebug("Found Windows 8.1 SDK at {InstallDir_8_1}", InstallDir_8_1);
-					VersionNumber Version_8_1 = new VersionNumber(8, 1);
+					VersionNumber Version_8_1 = new(8, 1);
 					WindowsSdkDirs[Version_8_1] = InstallDir_8_1;
 				}
 			}
@@ -395,7 +395,7 @@ namespace UnrealBuildTool
 		#region Private implementation
 
 		[SupportedOSPlatform("windows")]
-		static readonly Lazy<KeyValuePair<RegistryKey, string>[]> InstallDirRoots = new Lazy<KeyValuePair<RegistryKey, string>[]>(() =>
+		static readonly Lazy<KeyValuePair<RegistryKey, string>[]> InstallDirRoots = new(() =>
 			[
 				new KeyValuePair<RegistryKey, string>(Registry.CurrentUser, "SOFTWARE\\"),
 				new KeyValuePair<RegistryKey, string>(Registry.LocalMachine, "SOFTWARE\\"),
@@ -436,7 +436,7 @@ namespace UnrealBuildTool
 		[SupportedOSPlatform("windows")]
 		static string[] ReadInstallDirSubKeys32(string KeyName)
 		{
-			HashSet<string> AllSubKeys = new HashSet<string>(StringComparer.Ordinal);
+			HashSet<string> AllSubKeys = new(StringComparer.Ordinal);
 			foreach (KeyValuePair<RegistryKey, string> Root in InstallDirRoots.Value)
 			{
 				using (RegistryKey? Key = Root.Key.OpenSubKey(Root.Value + KeyName))
@@ -932,7 +932,7 @@ namespace UnrealBuildTool
 				{
 					try
 					{
-						SetupConfiguration Setup = new SetupConfiguration();
+						SetupConfiguration Setup = new();
 						IEnumSetupInstances Enumerator = Setup.EnumAllInstances();
 
 						ISetupInstance[] Instances = new ISetupInstance[1];
@@ -991,7 +991,7 @@ namespace UnrealBuildTool
 								}
 							}
 
-							DirectoryReference BaseDir = new DirectoryReference(Instance.GetInstallationPath());
+							DirectoryReference BaseDir = new(Instance.GetInstallationPath());
 							Installations.Add(new VisualStudioInstallation(Compiler, Version, BaseDir, bCommunity, ReleaseChannel, Packages));
 
 							Logger.LogDebug("Found {VisualStudio} installation: {BaseDir} (Product={ProductId}, Version={Version})", Compiler, BaseDir, ProductId, Version);
@@ -1152,8 +1152,8 @@ namespace UnrealBuildTool
 			if (FileReference.Exists(CompilerFile))
 			{
 				FileVersionInfo VersionInfo = FileVersionInfo.GetVersionInfo(CompilerFile.FullName);
-				VersionNumber Version = new VersionNumber(VersionInfo.FileMajorPart, VersionInfo.FileMinorPart, VersionInfo.FileBuildPart);
-				VersionNumber Family = new VersionNumber(VersionInfo.FileMajorPart);
+				VersionNumber Version = new(VersionInfo.FileMajorPart, VersionInfo.FileMinorPart, VersionInfo.FileBuildPart);
+				VersionNumber Family = new(VersionInfo.FileMajorPart);
 
 				int Rank = PreferredClangVersions.TakeWhile(x => !x.Contains(Version)).Count();
 
@@ -1227,8 +1227,8 @@ namespace UnrealBuildTool
 			if (FileReference.Exists(CompilerFile))
 			{
 				FileVersionInfo VersionInfo = FileVersionInfo.GetVersionInfo(CompilerFile.FullName);
-				VersionNumber Version = new VersionNumber(VersionInfo.FileMajorPart, VersionInfo.FileMinorPart, VersionInfo.FileBuildPart, VersionInfo.FilePrivatePart);
-				VersionNumber Family = new VersionNumber(VersionInfo.FileMajorPart);
+				VersionNumber Version = new(VersionInfo.FileMajorPart, VersionInfo.FileMinorPart, VersionInfo.FileBuildPart, VersionInfo.FilePrivatePart);
+				VersionNumber Family = new(VersionInfo.FileMajorPart);
 
 				// The icx.exe version may be lower than the toolchain folder version, so use that instead if available
 				if (VersionNumber.TryParse(ToolChainDir.GetDirectoryName(), out VersionNumber? FolderVersion) && FolderVersion > Version)
@@ -1331,7 +1331,7 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		static bool IsExecutableMachineType(FileReference File, ushort MachineType)
 		{
-			using (FileStream Stream = new FileStream(File.FullName, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+			using (FileStream Stream = new(File.FullName, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
 			{
 				byte[] Header = new byte[64];
 				if (Stream.Read(Header, 0, Header.Length) != Header.Length)
@@ -1670,7 +1670,7 @@ namespace UnrealBuildTool
 			if (FileReference.Exists(ldLLdPath))
 			{
 				FileVersionInfo versionInfo = FileVersionInfo.GetVersionInfo(ldLLdPath.FullName);
-				VersionNumber version = new VersionNumber(versionInfo.FileMajorPart, versionInfo.FileMinorPart, versionInfo.FileBuildPart);
+				VersionNumber version = new(versionInfo.FileMajorPart, versionInfo.FileMinorPart, versionInfo.FileBuildPart);
 				return version;
 			}
 

@@ -11,10 +11,10 @@ namespace UnrealBuildTool
 		private readonly Lock LockObject = new();
 
 		// holds a mapping of string name to single instance
-		private Dictionary<string, int> StringToInstanceMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+		private Dictionary<string, int> StringToInstanceMap = new(StringComparer.OrdinalIgnoreCase);
 
 		// holds a mapping of string aliases to original string name
-		private Dictionary<string, string> AliasToStringMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+		private Dictionary<string, string> AliasToStringMap = new(StringComparer.OrdinalIgnoreCase);
 
 		/// <summary>
 		/// Default constructor
@@ -46,7 +46,7 @@ namespace UnrealBuildTool
 					if (!StringToInstanceMap.TryGetValue(Name, out Instance))
 					{
 						// copy over the dictionary and add, so that other threads can keep reading out of the old one until it's time
-						Dictionary<string, int> NewStringToInstanceMap = new Dictionary<string, int>(StringToInstanceMap, StringComparer.OrdinalIgnoreCase);
+						Dictionary<string, int> NewStringToInstanceMap = new(StringToInstanceMap, StringComparer.OrdinalIgnoreCase);
 
 						// make and add a new instance number
 						Instance = StringToInstanceMap.Count;
@@ -123,7 +123,7 @@ namespace UnrealBuildTool
 				lock (LockObject)
 				{
 					// copy over the dictionary and add, so that other threads can keep reading out of the old one until it's time
-					Dictionary<string, string> NewAliasToStringMap = new Dictionary<string, string>(AliasToStringMap, StringComparer.OrdinalIgnoreCase);
+					Dictionary<string, string> NewAliasToStringMap = new(AliasToStringMap, StringComparer.OrdinalIgnoreCase);
 
 					// add a new alias
 					NewAliasToStringMap[Alias] = OriginalName;

@@ -230,7 +230,7 @@ namespace UnrealBuildTool
 		static void LogConflict(IExternalAction A, IExternalAction B, ActionConflictReasonFlags Reason, ILogger Logger)
 		{
 			// Convert some complex types in IExternalAction to strings when printing json
-			JsonSerializerOptions Options = new JsonSerializerOptions
+			JsonSerializerOptions Options = new()
 			{
 				WriteIndented = true,
 				DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
@@ -268,7 +268,7 @@ namespace UnrealBuildTool
 			using (UbtTracer.StartActiveSpan("ActionGraph.GetActionsToExecute()"))
 			{
 				// For all targets, build a set of all actions that are outdated.
-				ConcurrentDictionary<LinkedAction, bool> OutdatedActionDictionary = new ConcurrentDictionary<LinkedAction, bool>();
+				ConcurrentDictionary<LinkedAction, bool> OutdatedActionDictionary = new();
 				GatherAllOutdatedActions(Actions, History, OutdatedActionDictionary, CppDependencies, bIgnoreOutdatedImportLibraries, Logger);
 
 				// Build a list of actions that are both needed for this target and outdated.
@@ -360,7 +360,7 @@ namespace UnrealBuildTool
 
 				if (FailPaths.Count > 0)
 				{
-					StringBuilder Message = new StringBuilder();
+					StringBuilder Message = new();
 					Message.Append($"The following action paths are longer than {MAX_PATH} characters. Please move the engine to a directory with a shorter path.");
 					foreach (FileReference Path in FailPaths.OrderBy(x => x.FullName))
 					{
@@ -371,7 +371,7 @@ namespace UnrealBuildTool
 				}
 				if (WarnPaths.Count > 0)
 				{
-					StringBuilder Message = new StringBuilder();
+					StringBuilder Message = new();
 					Message.Append($"Detected paths more than {BuildConfiguration.MaxNestedPathLength.ToString()} characters below UE root directory. This may cause portability issues due to the {MAX_PATH.ToString()} character maximum path length on Windows:\n");
 					foreach (FileReference Path in WarnPaths.OrderBy(x => x.FullName))
 					{
@@ -1022,7 +1022,7 @@ namespace UnrealBuildTool
 		public static void ExportJson(IReadOnlyList<LinkedAction> Actions, FileReference OutputFile)
 		{
 			DirectoryReference.CreateDirectory(OutputFile.Directory);
-			using JsonWriter Writer = new JsonWriter(OutputFile);
+			using JsonWriter Writer = new(OutputFile);
 			Writer.WriteObjectStart();
 
 			Writer.WriteObjectStart("Environment");

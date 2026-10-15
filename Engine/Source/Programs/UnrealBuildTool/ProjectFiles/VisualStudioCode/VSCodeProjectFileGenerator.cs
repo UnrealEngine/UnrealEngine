@@ -366,7 +366,7 @@ namespace UnrealBuildTool
 			}
 			else if (OperatingSystem.IsMacOS())
 			{
-				MacToolChainSettings Settings = new MacToolChainSettings(false, Logger);
+				MacToolChainSettings Settings = new(false, Logger);
 				CompilerPath = FileReference.Combine(MacToolChainSettings.ToolchainDir, "clang++");
 				SysRootPath = Settings.GetSDKPath(UnrealArch.Host.Value);
 			}
@@ -387,7 +387,7 @@ namespace UnrealBuildTool
 					ForceIncludePaths.Add(ModuleCompileEnvironment.PrecompiledHeaderIncludeFilename);
 				}
 
-				StringBuilder CommandBuilder = new StringBuilder();
+				StringBuilder CommandBuilder = new();
 
 				foreach (FileReference ForceIncludeFile in ForceIncludePaths)
 				{
@@ -500,12 +500,12 @@ namespace UnrealBuildTool
 
 		private ProjectData GatherProjectData(List<ProjectFile> InProjects)
 		{
-			ProjectData ProjectData = new ProjectData();
+			ProjectData ProjectData = new();
 
 			foreach (ProjectFile Project in InProjects)
 			{
 				// Create new project record
-				ProjectData.Project NewProject = new ProjectData.Project(Project.ProjectFilePath.GetFileNameWithoutExtension(), Project);
+				ProjectData.Project NewProject = new(Project.ProjectFilePath.GetFileNameWithoutExtension(), Project);
 
 				ProjectData.AllProjects.Add(NewProject);
 
@@ -517,7 +517,7 @@ namespace UnrealBuildTool
 						UnrealTargetConfiguration[] Configs = (UnrealTargetConfiguration[])Enum.GetValues(typeof(UnrealTargetConfiguration));
 						List<UnrealTargetPlatform> Platforms = [.. Target.TargetRules!.GetSupportedPlatforms()];
 
-						ProjectData.Target NewTarget = new ProjectData.Target(NewProject, Target.TargetRules);
+						ProjectData.Target NewTarget = new(NewProject, Target.TargetRules);
 
 						if (HostPlatform != UnrealTargetPlatform.Win64)
 						{
@@ -555,7 +555,7 @@ namespace UnrealBuildTool
 
 					string ProjectName = Project.ProjectFilePath.GetFileNameWithoutExtension();
 
-					ProjectData.Target Target = new ProjectData.Target(NewProject, ProjectName, TargetType.Program);
+					ProjectData.Target Target = new(NewProject, ProjectName, TargetType.Program);
 
 					UnrealTargetConfiguration[] Configs = [UnrealTargetConfiguration.Debug, UnrealTargetConfiguration.Development];
 
@@ -618,7 +618,7 @@ namespace UnrealBuildTool
 		{
 			DirectoryReference.CreateDirectory(OutputDirectory);
 
-			JsonFile OutFile = new JsonFile();
+			JsonFile OutFile = new();
 
 			OutFile.BeginRootObject();
 			{
@@ -868,7 +868,7 @@ namespace UnrealBuildTool
 			// see VsCode Docs - https://code.visualstudio.com/docs/cpp/c-cpp-properties-schema-reference (compileCommands attribute)
 			// and the clang format description https://clang.llvm.org/docs/JSONCompilationDatabase.html
 
-			using (JsonWriter Writer = new JsonWriter(CompileCommandsFile))
+			using (JsonWriter Writer = new(CompileCommandsFile))
 			{
 				Writer.WriteArrayStart();
 
@@ -1647,7 +1647,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			StringBuilder OutFile = new StringBuilder();
+			StringBuilder OutFile = new();
 			if (!IncludeAllFiles)
 			{
 				// TODO: Adding ignore patterns to .ignore hides files from Open File Dialog but it does not hide them in the File Explorer
@@ -1692,7 +1692,7 @@ namespace UnrealBuildTool
 
 		private void WriteWorkspaceFile(ProjectData ProjectData)
 		{
-			JsonFile WorkspaceFile = new JsonFile();
+			JsonFile WorkspaceFile = new();
 
 			WorkspaceFile.BeginRootObject();
 			{

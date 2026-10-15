@@ -132,7 +132,7 @@ namespace UnrealBuildTool
 
 		private static void LogDiagnostics(IEnumerable<Diagnostic> Diagnostics, ILogger Logger)
 		{
-			using LogEventParser Parser = new LogEventParser(Logger);
+			using LogEventParser Parser = new(Logger);
 			Parser.AddMatchers(LogMatcherCollections.UBTMatchers);
 
 			foreach (Diagnostic Diag in Diagnostics)
@@ -225,7 +225,7 @@ namespace UnrealBuildTool
 			}
 
 			// Create the output directory if it doesn't exist already
-			DirectoryInfo DirInfo = new DirectoryInfo(OutputAssemblyPath.Directory.FullName);
+			DirectoryInfo DirInfo = new(OutputAssemblyPath.Directory.FullName);
 			if (!DirInfo.Exists)
 			{
 				try
@@ -286,7 +286,7 @@ namespace UnrealBuildTool
 				.. ReferenceAssemblyStrings.Select(x => MetadataReference.CreateFromFile(Assembly.Load(x).Location))
 			];
 
-			CSharpCompilationOptions CompilationOptions = new CSharpCompilationOptions(
+			CSharpCompilationOptions CompilationOptions = new(
 				outputKind: OutputKind.DynamicallyLinkedLibrary,
 #if DEBUG
 				optimizationLevel: OptimizationLevel.Debug,
@@ -393,7 +393,7 @@ namespace UnrealBuildTool
 					CompiledAssembly = await CompileAssemblyAsync(OutputAssemblyPath, SourceFileNames, Logger, ReferencedAssembies, PreprocessorDefines, TreatWarningsAsErrors);
 				}
 
-				using (JsonWriter Writer = new JsonWriter(AssemblyManifestFilePath))
+				using (JsonWriter Writer = new(AssemblyManifestFilePath))
 				{
 					ReadOnlyBuildVersion Version = ReadOnlyBuildVersion.Current;
 

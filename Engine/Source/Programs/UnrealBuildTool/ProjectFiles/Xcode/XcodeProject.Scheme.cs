@@ -24,7 +24,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 		public static void WriteSchemeFile(UnrealData UnrealData, UnrealTargetPlatform? Platform, string ProjectName, List<XcodeRunTarget> RunTargets, string? BuildTargetGuid, string? IndexTargetGuid)
 		{
-			StringBuilder Content = new StringBuilder();
+			StringBuilder Content = new();
 
 			string ProductName = UnrealData.ProductName;
 			string GameProjectPath = UnrealData.UProjectFileLocation != null ? UnrealData.UProjectFileLocation.FullName : "";

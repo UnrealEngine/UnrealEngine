@@ -216,7 +216,7 @@ namespace UnrealBuildTool
 				throw new BuildException($"Unknown {DefaultKey} value found ('{DefaultArchitecture}') in .ini");
 			}
 
-			UnrealArchitectures Result = new UnrealArchitectures(Architectures);
+			UnrealArchitectures Result = new(Architectures);
 			lock (ProjectArchitectureCache)
 			{
 				// Another thread could have beaten us to the add
@@ -482,7 +482,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public override void RegisterBuildPlatforms(ILogger Logger)
 		{
-			ApplePlatformSDK SDK = new ApplePlatformSDK(Logger);
+			ApplePlatformSDK SDK = new(Logger);
 
 			// Register this build platform for Mac
 			UEBuildPlatform.RegisterBuildPlatform(new MacPlatform(SDK, Logger), Logger);

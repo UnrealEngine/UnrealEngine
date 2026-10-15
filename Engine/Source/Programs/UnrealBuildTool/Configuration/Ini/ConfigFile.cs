@@ -147,7 +147,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Maps names to config sections
 		/// </summary>
-		readonly Dictionary<string, ConfigFileSection> Sections = new Dictionary<string, ConfigFileSection>(StringComparer.InvariantCultureIgnoreCase);
+		readonly Dictionary<string, ConfigFileSection> Sections = new(StringComparer.InvariantCultureIgnoreCase);
 
 		// Remap of config names/sections
 		private static readonly Dictionary<string, string> SectionNameRemap = [];
@@ -243,7 +243,7 @@ namespace UnrealBuildTool
 
 		private static void ReadIntoSections(FileReference Location, Dictionary<string, ConfigFileSection> Sections, ConfigLineAction DefaultAction)
 		{
-			using (StreamReader Reader = new StreamReader(Location.FullName))
+			using (StreamReader Reader = new(Location.FullName))
 			{
 				ConfigFileSection? CurrentSection = null;
 				Dictionary<string, string>? CurrentRemap = null;
@@ -513,7 +513,7 @@ namespace UnrealBuildTool
 		/// <param name="Location">The file to write</param>
 		public void Write(FileReference Location)
 		{
-			using (StreamWriter Writer = new StreamWriter(Location.FullName))
+			using (StreamWriter Writer = new(Location.FullName))
 			{
 				foreach (ConfigFileSection Section in Sections.Values)
 				{

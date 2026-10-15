@@ -41,9 +41,9 @@ namespace UnrealBuildTool
 							string vswhereExe = Path.Join(programFiles86, @"Microsoft Visual Studio\Installer\vswhere.exe");
 							if (File.Exists(vswhereExe))
 							{
-								using (Process p = new Process())
+								using (Process p = new())
 								{
-									ProcessStartInfo info = new ProcessStartInfo
+									ProcessStartInfo info = new()
 									{
 										FileName = vswhereExe,
 										Arguments = @"-find Common7\IDE\Extensions\*\Google.VisualStudio.Android.dll",
@@ -190,7 +190,7 @@ namespace UnrealBuildTool
 				&& (InVSSettings.Platform == UnrealTargetPlatform.Android)
 				&& ((InTargetRules.Type == TargetRules.TargetType.Client) || (InTargetRules.Type == TargetRules.TargetType.Game)))
 			{
-				StringBuilder Out = new StringBuilder();
+				StringBuilder Out = new();
 				Out.AppendLine("  <PropertyGroup " + InConditionString + ">");
 
 				Dictionary<DirectoryReference, DirectoryReference> SourceFileMap = ProjectFileGenerator.GenerateSourceMap(InTargetRules, InTargetRules.ProjectFile);
@@ -264,7 +264,7 @@ namespace UnrealBuildTool
 			try
 			{
 				string VersionFileName = Path.Combine(LLVMRoot, "AndroidVersion.txt");
-				using StreamReader VersionFile = new StreamReader(VersionFileName);
+				using StreamReader VersionFile = new(VersionFileName);
 				string LibsVersion = VersionFile.ReadLine()!;
 				int MajorVersionIndex = LibsVersion.IndexOf('.', StringComparison.Ordinal);
 				if (MajorVersionIndex != -1)

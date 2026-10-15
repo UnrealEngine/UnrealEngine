@@ -82,7 +82,7 @@ namespace UnrealBuildTool.Modes
 			Arguments.ApplyTo(this);
 
 			// Create the build configuration object, and read the settings
-			BuildConfiguration BuildConfiguration = new BuildConfiguration();
+			BuildConfiguration BuildConfiguration = new();
 			XmlConfig.ApplyTo(BuildConfiguration);
 			Arguments.ApplyTo(BuildConfiguration);
 
@@ -678,7 +678,7 @@ namespace UnrealBuildTool.Modes
 		{
 			Logger.LogDebug("PythonCmd: {PythonBin} {Args}", PythonBin.ToString(), Args);
 
-			Process Process = new Process();
+			Process Process = new();
 			Process.StartInfo.WindowStyle = ProcessWindowStyle.Hidden;
 			Process.StartInfo.CreateNoWindow = true;
 			Process.StartInfo.UseShellExecute = false;

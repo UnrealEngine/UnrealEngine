@@ -295,7 +295,7 @@ namespace UnrealBuildTool
 				ILogger logger = Log.Logger;
 
 				// Find all the input file locations
-				List<InputFile> inputFilesFound = new List<InputFile>(5);
+				List<InputFile> inputFilesFound = new(5);
 
 				// InputFile info and if a default file should be created if missing
 				List<KeyValuePair<InputFile, bool>> configs = [];
@@ -374,7 +374,7 @@ namespace UnrealBuildTool
 		static void CreateDefaultConfigFile(FileReference location)
 		{
 			DirectoryReference.CreateDirectory(location.Directory);
-			using (StreamWriter writer = new StreamWriter(location.FullName))
+			using (StreamWriter writer = new(location.FullName))
 			{
 				writer.WriteLine("<?xml version=\"1.0\" encoding=\"utf-8\" ?>");
 				writer.WriteLine("<Configuration xmlns=\"{0}\">", XmlConfigFile.SchemaNamespaceURI);
@@ -559,22 +559,22 @@ namespace UnrealBuildTool
 		static XmlSchema CreateSchema(Dictionary<string, Dictionary<string, XmlConfigData.TargetMember>> categoryToFields)
 		{
 			// Create elements for all the categories
-			XmlSchemaAll rootAll = new XmlSchemaAll();
+			XmlSchemaAll rootAll = new();
 			foreach (KeyValuePair<string, Dictionary<string, XmlConfigData.TargetMember>> categoryPair in categoryToFields)
 			{
 				string categoryName = categoryPair.Key;
 
-				XmlSchemaAll categoryAll = new XmlSchemaAll();
+				XmlSchemaAll categoryAll = new();
 				foreach (KeyValuePair<string, XmlConfigData.TargetMember> fieldPair in categoryPair.Value)
 				{
 					XmlSchemaElement element = CreateSchemaFieldElement(fieldPair.Key, fieldPair.Value.Type);
 					categoryAll.Items.Add(element);
 				}
 
-				XmlSchemaComplexType categoryType = new XmlSchemaComplexType();
+				XmlSchemaComplexType categoryType = new();
 				categoryType.Particle = categoryAll;
 
-				XmlSchemaElement categoryElement = new XmlSchemaElement();
+				XmlSchemaElement categoryElement = new();
 				categoryElement.Name = categoryName;
 				categoryElement.SchemaType = categoryType;
 				categoryElement.MinOccurs = 0;
@@ -584,20 +584,20 @@ namespace UnrealBuildTool
 			}
 
 			// Create the root element and schema object
-			XmlSchemaComplexType rootType = new XmlSchemaComplexType();
+			XmlSchemaComplexType rootType = new();
 			rootType.Particle = rootAll;
 
-			XmlSchemaElement rootElement = new XmlSchemaElement();
+			XmlSchemaElement rootElement = new();
 			rootElement.Name = XmlConfigFile.RootElementName;
 			rootElement.SchemaType = rootType;
 
-			XmlSchema schema = new XmlSchema();
+			XmlSchema schema = new();
 			schema.TargetNamespace = XmlConfigFile.SchemaNamespaceURI;
 			schema.ElementFormDefault = XmlSchemaForm.Qualified;
 			schema.Items.Add(rootElement);
 
 			// Finally compile it
-			XmlSchemaSet schemaSet = new XmlSchemaSet();
+			XmlSchemaSet schemaSet = new();
 			schemaSet.Add(schema);
 			schemaSet.Compile();
 			return schemaSet.Schemas().OfType<XmlSchema>().First();
@@ -611,7 +611,7 @@ namespace UnrealBuildTool
 		/// <returns>New schema element representing the field</returns>
 		static XmlSchemaElement CreateSchemaFieldElement(string name, Type type)
 		{
-			XmlSchemaElement element = new XmlSchemaElement();
+			XmlSchemaElement element = new();
 			element.Name = name;
 			element.MinOccurs = 0;
 			element.MaxOccurs = 1;
@@ -647,17 +647,17 @@ namespace UnrealBuildTool
 			}
 			else if (type.IsEnum)
 			{
-				XmlSchemaSimpleTypeRestriction restriction = new XmlSchemaSimpleTypeRestriction();
+				XmlSchemaSimpleTypeRestriction restriction = new();
 				restriction.BaseTypeName = XmlSchemaType.GetBuiltInSimpleType(XmlTypeCode.String).QualifiedName;
 
 				foreach (string enumName in Enum.GetNames(type))
 				{
-					XmlSchemaEnumerationFacet facet = new XmlSchemaEnumerationFacet();
+					XmlSchemaEnumerationFacet facet = new();
 					facet.Value = enumName;
 					restriction.Facets.Add(facet);
 				}
 
-				XmlSchemaSimpleType enumType = new XmlSchemaSimpleType();
+				XmlSchemaSimpleType enumType = new();
 				enumType.Content = restriction;
 				element.SchemaType = enumType;
 			}
@@ -666,10 +666,10 @@ namespace UnrealBuildTool
 				XmlSchemaElement itemElement = CreateSchemaFieldElement("Item", genericType);
 				itemElement.MaxOccursString = "unbounded";
 
-				XmlSchemaSequence sequence = new XmlSchemaSequence();
+				XmlSchemaSequence sequence = new();
 				sequence.Items.Add(itemElement);
 
-				XmlSchemaComplexType arrayType = new XmlSchemaComplexType();
+				XmlSchemaComplexType arrayType = new();
 				arrayType.Particle = sequence;
 				element.SchemaType = arrayType;
 			}
@@ -700,7 +700,7 @@ namespace UnrealBuildTool
 		/// <param name="location">Location to write to</param>
 		static void WriteSchema(XmlSchema schema, FileReference location)
 		{
-			XmlWriterSettings settings = new XmlWriterSettings();
+			XmlWriterSettings settings = new();
 			settings.Indent = true;
 			settings.IndentChars = "\t";
 			settings.NewLineChars = Environment.NewLine;
@@ -708,11 +708,11 @@ namespace UnrealBuildTool
 
 			s_cachedSchemaSerializer ??= XmlSerializer.FromTypes([typeof(XmlSchema)])[0]!;
 
-			StringBuilder output = new StringBuilder();
+			StringBuilder output = new();
 			output.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
 			using (XmlWriter writer = XmlWriter.Create(output, settings))
 			{
-				XmlSerializerNamespaces namespaces = new XmlSerializerNamespaces();
+				XmlSerializerNamespaces namespaces = new();
 				namespaces.Add("", "http://www.w3.org/2001/XMLSchema");
 				s_cachedSchemaSerializer.Serialize(writer, schema, namespaces);
 			}
@@ -808,7 +808,7 @@ namespace UnrealBuildTool
 							}
 
 							// Parse the corresponding value
-							XmlConfigData.ValueInfo fieldValue = new XmlConfigData.ValueInfo(field, value, location,
+							XmlConfigData.ValueInfo fieldValue = new(field, value, location,
 								field.MemberInfo.GetCustomAttribute<XmlConfigFileAttribute>()!);
 
 							fieldToValue[field] = fieldValue;
@@ -848,21 +848,21 @@ namespace UnrealBuildTool
 
 				fields.Add(field, value);
 			}
-			StringBuilder output = new StringBuilder();
+			StringBuilder output = new();
 			output.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
-			XmlWriterSettings xmlSettings = new XmlWriterSettings();
+			XmlWriterSettings xmlSettings = new();
 			xmlSettings.Indent = true;
 			xmlSettings.OmitXmlDeclaration = true;
 			using (XmlWriter writer = XmlWriter.Create(output, xmlSettings))
 			{
 				XNamespace ns = XNamespace.Get("https://www.unrealengine.com/BuildConfiguration");
-				XElement root = new XElement(ns + "Configuration");
+				XElement root = new(ns + "Configuration");
 				foreach (KeyValuePair<string, Dictionary<string, string>> CategoryItem in contents)
 				{
-					XElement categoryElement = new XElement(ns + CategoryItem.Key);
+					XElement categoryElement = new(ns + CategoryItem.Key);
 					foreach (KeyValuePair<string, string> FieldItem in CategoryItem.Value)
 					{
-						XElement fieldElement = new XElement(ns + FieldItem.Key);
+						XElement fieldElement = new(ns + FieldItem.Key);
 						if (FieldItem.Value.Contains(';', StringComparison.Ordinal))
 						{
 							foreach (string item in FieldItem.Value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))

@@ -138,10 +138,10 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected void CopyFile(string InSource, string InDest)
 		{
-			FileInfo SrcInfo = new FileInfo(InSource);
+			FileInfo SrcInfo = new(InSource);
 			if (SrcInfo.Exists)
 			{
-				FileInfo DstInfo = new FileInfo(InDest);
+				FileInfo DstInfo = new(InDest);
 				if (DstInfo.Exists)
 				{
 					if (SrcInfo.Length == DstInfo.Length && SrcInfo.LastWriteTimeUtc == DstInfo.LastWriteTimeUtc)

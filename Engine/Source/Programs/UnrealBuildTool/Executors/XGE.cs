@@ -320,7 +320,7 @@ namespace UnrealBuildTool
 				try
 				{
 					// will throw if the service doesn't exist, which it should if IB is present but just incase...
-					System.ServiceProcess.ServiceController SC = new System.ServiceProcess.ServiceController("Incredibuild Agent");
+					System.ServiceProcess.ServiceController SC = new("Incredibuild Agent");
 					if (SC.Status != System.ServiceProcess.ServiceControllerStatus.Running)
 					{
 						return false;
@@ -346,7 +346,7 @@ namespace UnrealBuildTool
 			// Check if there's an XGE build already running 
 			if (bUnavailableIfInUse)
 			{
-				Process XGEProcess = new Process()
+				Process XGEProcess = new()
 				{
 					StartInfo = new ProcessStartInfo(
 					XgConsoleExe,
@@ -438,7 +438,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			XmlDocument XGETaskDocument = new XmlDocument();
+			XmlDocument XGETaskDocument = new();
 
 			// <BuildSet FormatVersion="1">...</BuildSet>
 			XmlElement BuildSetElement = XGETaskDocument.CreateElement("BuildSet");
@@ -592,7 +592,7 @@ namespace UnrealBuildTool
 			}
 
 			// Write the XGE task XML to a temporary file.
-			using (FileStream OutputFileStream = new FileStream(TaskFilePath, FileMode.Create, FileAccess.Write))
+			using (FileStream OutputFileStream = new(TaskFilePath, FileMode.Create, FileAccess.Write))
 			{
 				XGETaskDocument.Save(OutputFileStream);
 			}
@@ -648,7 +648,7 @@ namespace UnrealBuildTool
 			bool bSilentCompileOutput = false;
 			string SilentOption = bSilentCompileOutput ? "/Silent" : "";
 
-			ProcessStartInfo XGEStartInfo = new ProcessStartInfo(
+			ProcessStartInfo XGEStartInfo = new(
 				XgConsolePath,
 				String.Format("\"{0}\" /Rebuild /NoWait {1} /NoLogo {2} /ShowAgent /ShowTime {3}",
 					TaskFilePath,
@@ -671,7 +671,7 @@ namespace UnrealBuildTool
 			try
 			{
 				// Start the process, redirecting stdout/stderr if requested.
-				Process XGEProcess = new Process();
+				Process XGEProcess = new();
 				XGEProcess.StartInfo = XGEStartInfo;
 				bool bShouldRedirectOuput = OutputEventHandler != null;
 				if (bShouldRedirectOuput)
@@ -710,7 +710,7 @@ namespace UnrealBuildTool
 		bool ExecuteTaskFileWithProgressMarkup(string TaskFilePath, LinkedAction[] Actions, ILogger Logger)
 		{
 			int NumActions = Actions.Length;
-			using (ProgressWriter Writer = new ProgressWriter("Compiling C++ source files...", false, Logger))
+			using (ProgressWriter Writer = new("Compiling C++ source files...", false, Logger))
 			{
 				int NumCompletedActions = 0;
 				string ProgressText = String.Empty;

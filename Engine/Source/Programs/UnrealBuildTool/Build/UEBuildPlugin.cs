@@ -172,7 +172,7 @@ namespace UnrealBuildTool
 				return null;
 			}
 
-			Dictionary<string, UEBuildPlugin> nameToDependency = new Dictionary<string, UEBuildPlugin>(StringComparer.InvariantCultureIgnoreCase);
+			Dictionary<string, UEBuildPlugin> nameToDependency = new(StringComparer.InvariantCultureIgnoreCase);
 			foreach (UEBuildPlugin dependency in Dependencies)
 			{
 				nameToDependency.TryAdd(dependency.Name, dependency);
@@ -180,8 +180,8 @@ namespace UnrealBuildTool
 
 			// Breadth-first search so the first path found is the shortest. Follow only reference edges that
 			// AddPlugin would have followed when building the recursive dependency set.
-			Dictionary<UEBuildPlugin, UEBuildPlugin?> pluginToReferencer = new Dictionary<UEBuildPlugin, UEBuildPlugin?> { { this, null } };
-			Queue<UEBuildPlugin> queue = new Queue<UEBuildPlugin>();
+			Dictionary<UEBuildPlugin, UEBuildPlugin?> pluginToReferencer = new() { { this, null } };
+			Queue<UEBuildPlugin> queue = new();
 			queue.Enqueue(this);
 			while (queue.TryDequeue(out UEBuildPlugin? plugin))
 			{

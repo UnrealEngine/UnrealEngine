@@ -83,7 +83,7 @@ namespace UnrealBuildTool
 		static ActionSerialization()
 		{
 			Dictionary<Type, IActionSerializer> TypeToSerializerDict = [];
-			Dictionary<string, IActionSerializer> NameToSerializerDict = new Dictionary<string, IActionSerializer>(StringComparer.Ordinal);
+			Dictionary<string, IActionSerializer> NameToSerializerDict = new(StringComparer.Ordinal);
 
 			Type[] Types = Assembly.GetExecutingAssembly().GetTypes();
 			foreach (Type Type in Types)

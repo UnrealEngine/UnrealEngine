@@ -97,8 +97,8 @@ namespace UnrealBuildTool
 			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
 			{
 				string BrokerHostName = "";
-				Regex FindHost = new Regex(@"Active broker is ""(\S +)"" \((\S+)\)");
-				Process LocalProcess = new Process();
+				Regex FindHost = new(@"Active broker is ""(\S +)"" \((\S+)\)");
+				Process LocalProcess = new();
 				LocalProcess.StartInfo = new ProcessStartInfo(SNDBSUtilExe, $"-connected");
 				LocalProcess.OutputDataReceived += (Sender, Args) =>
 				{
@@ -261,8 +261,8 @@ namespace UnrealBuildTool
 
 			if (SNDBSVersionString != null)
 			{
-				Version InstalledVersion = new Version(SNDBSVersionString);
-				Version RequiredVersion = new Version("2.6.10.1020");
+				Version InstalledVersion = new(SNDBSVersionString);
+				Version RequiredVersion = new("2.6.10.1020");
 
 				if (InstalledVersion >= RequiredVersion)
 				{
@@ -289,13 +289,13 @@ namespace UnrealBuildTool
 			int IdCounter = 0;
 			// Build the json script file to describe all the actions and their dependencies
 			Dictionary<LinkedAction, string> ActionIds = Actions.ToDictionary(a => a, a => new Guid(++IdCounter, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0).ToString());
-			JsonSerializerOptions JsonOption = new JsonSerializerOptions();
+			JsonSerializerOptions JsonOption = new();
 			JsonOption.Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping;
 			File.WriteAllText(ScriptFile.FullName, JsonSerializer.Serialize(new Dictionary<string, object>()
 			{
 				["jobs"] = Actions.Select(a =>
 				{
-					Dictionary<string, object> Job = new Dictionary<string, object>()
+					Dictionary<string, object> Job = new()
 					{
 						["id"] = ActionIds[a],
 						["title"] = a.StatusDescription,
@@ -373,7 +373,7 @@ namespace UnrealBuildTool
 
 			// The per-job "tool_template_directories" take precedent over the value passed to -templates. We use the
 			// -templates for GlobalTemplates.
-			ProcessStartInfo StartInfo = new ProcessStartInfo(
+			ProcessStartInfo StartInfo = new(
 				SNDBSBuildExe,
 				$"-q -p \"{ConfigDescription}\" -s \"{ScriptFile}\" -templates \"{IntermediateDir}\""
 				);
@@ -398,7 +398,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		private bool ExecuteProcessWithProgressMarkup(ProcessStartInfo SnDbsStartInfo, int NumActions, ILogger Logger)
 		{
-			using (ProgressWriter Writer = new ProgressWriter("Compiling C++ source files...", false, Logger))
+			using (ProgressWriter Writer = new("Compiling C++ source files...", false, Logger))
 			{
 				int NumCompletedActions = 0;
 				string CurrentStatus = "";
@@ -431,7 +431,7 @@ namespace UnrealBuildTool
 				{
 					// Start the process, redirecting stdout/stderr if requested.
 					DateTime startTimeUTC = DateTime.UtcNow;
-					Process LocalProcess = new Process();
+					Process LocalProcess = new();
 					LocalProcess.StartInfo = SnDbsStartInfo;
 					SnDbsStartInfo.RedirectStandardError = true;
 					SnDbsStartInfo.RedirectStandardOutput = true;

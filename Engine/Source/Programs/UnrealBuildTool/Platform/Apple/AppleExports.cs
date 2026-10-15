@@ -326,7 +326,7 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		public static DirectoryReference? FindLatestXcArchive(string TargetName, DirectoryReference? SearchPath=null)
 		{
-			DirectoryReference UserDir = new DirectoryReference(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+			DirectoryReference UserDir = new(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
 			DirectoryReference Library = SearchPath ?? DirectoryReference.Combine(UserDir, "Library/Developer/Xcode/Archives");
 
 			// order date named folders (use creating data, not name, but same thing)

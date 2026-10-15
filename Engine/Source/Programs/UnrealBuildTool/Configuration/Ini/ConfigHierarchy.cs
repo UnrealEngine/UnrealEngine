@@ -68,7 +68,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Map of key names to their values
 		/// </summary>
-		readonly Dictionary<string, List<string>> KeyToValue = new Dictionary<string, List<string>>(StringComparer.InvariantCultureIgnoreCase);
+		readonly Dictionary<string, List<string>> KeyToValue = new(StringComparer.InvariantCultureIgnoreCase);
 
 		/// <summary>
 		/// List of key names in the order they were first added (preserves INI file order)
@@ -473,7 +473,7 @@ namespace UnrealBuildTool
 				return false;
 			}
 
-			Dictionary<string, string> Map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+			Dictionary<string, string> Map = new(StringComparer.OrdinalIgnoreCase);
 			foreach (string Line in Lines)
 			{
 				if (!TryParseAsMap(Line, out Dictionary<string, string>? LineMap))
@@ -595,7 +595,7 @@ namespace UnrealBuildTool
 				string[] ComponentValues = Text.Split(Separators, StringSplitOptions.RemoveEmptyEntries);
 				if (ComponentValues.Length == 4)
 				{
-					StringBuilder HexString = new StringBuilder();
+					StringBuilder HexString = new();
 					for (int ComponentIndex = 0; ComponentIndex < 4; ComponentIndex++)
 					{
 						int IntegerValue;
@@ -683,7 +683,7 @@ namespace UnrealBuildTool
 			Dictionary<string, string> NewProperties = [];
 
 			// Read a sequence of key/value pairs
-			StringBuilder Value = new StringBuilder();
+			StringBuilder Value = new();
 			if (Chars[Idx] != ')')
 			{
 				for (; ; )
@@ -701,7 +701,7 @@ namespace UnrealBuildTool
 					}
 
 					// Extract the key string, and make sure it hasn't already been added
-					string Key = new string(Chars, NameIdx, Idx - NameIdx);
+					string Key = new(Chars, NameIdx, Idx - NameIdx);
 					if (NewProperties.ContainsKey(Key))
 					{
 						Properties = null;
@@ -864,7 +864,7 @@ namespace UnrealBuildTool
 			List<string> NewArray = [];
 
 			// Read a sequence items
-			StringBuilder Value = new StringBuilder();
+			StringBuilder Value = new();
 			if (Chars[Idx] != ')')
 			{
 				for (; ; )

@@ -2064,7 +2064,7 @@ namespace UnrealBuildTool
 
 		private VCCompileAction CreateBaseCompileAction(CppCompileEnvironment CompileEnvironment)
 		{
-			VCCompileAction BaseCompileAction = new VCCompileAction(EnvVars);
+			VCCompileAction BaseCompileAction = new(EnvVars);
 
 			// TODO: Revisit this code. We want to use d1trimfile to make outputs machine independent.
 			// but want to make sure we're not causing any frustration for devs (since __FILE__ will show a relative path with lines below)
@@ -2223,7 +2223,7 @@ namespace UnrealBuildTool
 
 		protected override CPPOutput CompileCPPFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, string ModuleName, IActionGraphBuilder Graph)
 		{
-			CPPOutput Result = new CPPOutput();
+			CPPOutput Result = new();
 
 			if (Target.StaticAnalyzer != StaticAnalyzer.None && CompileEnvironment.bDisableStaticAnalysis)
 			{
@@ -2236,7 +2236,7 @@ namespace UnrealBuildTool
 			List<VCCompileAction> Actions = [];
 			foreach (FileItem SourceFile in InputFiles)
 			{
-				VCCompileAction CompileAction = new VCCompileAction(BaseCompileAction);
+				VCCompileAction CompileAction = new(BaseCompileAction);
 				CompileAction.SourceFile = SourceFile;
 
 				bool bIsPlainCFile = Path.GetExtension(SourceFile.AbsolutePath).ToUpperInvariant() == ".C";
@@ -2441,7 +2441,7 @@ namespace UnrealBuildTool
 
 					FileItem IfcDepsFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, FileName + ".md.json"));
 
-					VCCompileAction CompileDepsAction = new VCCompileAction(CompileAction);
+					VCCompileAction CompileDepsAction = new(CompileAction);
 					CompileDepsAction.ActionType = ActionType.GatherModuleDependencies;
 					CompileDepsAction.ResponseFile = FileItem.GetItemByFileReference(GetResponseFileName(IfcDepsFile));
 					CompileDepsAction.ObjectFile = null;
@@ -3086,7 +3086,7 @@ namespace UnrealBuildTool
 			FileItem TypeLibraryFile = FileItem.GetItemByPath(TypeLibrary.FileName);
 
 			// Create the input file
-			StringBuilder Contents = new StringBuilder();
+			StringBuilder Contents = new();
 			Contents.AppendLine("#include <windows.h>");
 			Contents.AppendLine("#include <unknwn.h>");
 			Contents.AppendLine();
@@ -3192,7 +3192,7 @@ namespace UnrealBuildTool
 
 		public override CppCompileEnvironment CreateSharedResponseFile(CppCompileEnvironment CompileEnvironment, FileReference OutResponseFile, IActionGraphBuilder Graph)
 		{
-			CppCompileEnvironment NewCompileEnvironment = new CppCompileEnvironment(CompileEnvironment);
+			CppCompileEnvironment NewCompileEnvironment = new(CompileEnvironment);
 			List<string> Arguments = [];
 
 			AppendCLArguments_Global(NewCompileEnvironment, Arguments);
@@ -3238,7 +3238,7 @@ namespace UnrealBuildTool
 		/// <returns>The sanitized value</returns>
 		static string SanitizeMacroValue(string Value)
 		{
-			StringBuilder Result = new StringBuilder(Value.Length);
+			StringBuilder Result = new(Value.Length);
 			for (int Idx = 0; Idx < Value.Length; Idx++)
 			{
 				if (Value[Idx] != '\'' && Value[Idx] != '\"')
@@ -3656,7 +3656,7 @@ namespace UnrealBuildTool
 			// Create link repro if requested, this argument is intentionally not added to the response file
 			if (Target.WindowsPlatform.LinkReproDir != null)
 			{
-				DirectoryReference LinkReproRoot = new DirectoryReference(Target.WindowsPlatform.LinkReproDir);
+				DirectoryReference LinkReproRoot = new(Target.WindowsPlatform.LinkReproDir);
 				DirectoryReference LinkReproPath = DirectoryReference.Combine(LinkReproRoot, OutputFile.Name);
 				DirectoryReference.CreateDirectory(LinkReproPath);
 				LinkAction.CommandArguments = $"{LinkAction.CommandArguments} /LINKREPRO:{Utils.MakePathSafeToUseWithCommandLine(NormalizeCommandLinePath(LinkReproPath, RootPaths))}";
@@ -3948,7 +3948,7 @@ namespace UnrealBuildTool
 			// matches what UBT extracted from the vcvars*.bat using SetEnvironmentVariablesFromBatchFile().  We'll use the variables we
 			// extracted to populate the project file's list of include paths
 			// @todo projectfiles: Should we only do this for VC++ platforms?
-			StringBuilder IncludePaths = new StringBuilder();
+			StringBuilder IncludePaths = new();
 			foreach (DirectoryReference IncludePath in EnvVars.IncludePaths)
 			{
 				IncludePaths.AppendFormat("{0};", IncludePath);

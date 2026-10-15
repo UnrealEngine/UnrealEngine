@@ -77,9 +77,9 @@ namespace UnrealBuildTool
 			{
 				if (PlatformInfos == null)
 				{
-					Dictionary<string, ConfigDataDrivenPlatformInfo> PlatformInfosDict = new Dictionary<string, ConfigDataDrivenPlatformInfo>(StringComparer.OrdinalIgnoreCase);
+					Dictionary<string, ConfigDataDrivenPlatformInfo> PlatformInfosDict = new(StringComparer.OrdinalIgnoreCase);
 					PlatformInfos = PlatformInfosDict;
-					Dictionary<string, string> IniParents = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+					Dictionary<string, string> IniParents = new(StringComparer.OrdinalIgnoreCase);
 
 					// find all platform directories (skipping NFL/NoRedist)
 					foreach (DirectoryReference EngineConfigDir in Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Config", includeRestrictedDirectories: false))
@@ -87,7 +87,7 @@ namespace UnrealBuildTool
 						// look through all config dirs looking for the data driven ini file
 						foreach (string FilePath in Directory.EnumerateFiles(EngineConfigDir.FullName, "DataDrivenPlatformInfo.ini", SearchOption.AllDirectories))
 						{
-							FileReference FileRef = new FileReference(FilePath);
+							FileReference FileRef = new(FilePath);
 
 							// get the platform name from the path
 							string IniPlatformName;
@@ -103,14 +103,14 @@ namespace UnrealBuildTool
 							}
 
 							// load the DataDrivenPlatformInfo from the path (with Add support in a file that doesn't use +'s in the arrays for C++ usage)
-							ConfigFile Config = new ConfigFile(FileRef, ConfigLineAction.Add);
-							ConfigDataDrivenPlatformInfo NewInfo = new ConfigDataDrivenPlatformInfo();
+							ConfigFile Config = new(FileRef, ConfigLineAction.Add);
+							ConfigDataDrivenPlatformInfo NewInfo = new();
 
 							// we must have the key section 
 							ConfigFileSection? Section = null;
 							if (Config.TryGetSection("DataDrivenPlatformInfo", out Section))
 							{
-								ConfigHierarchySection ParsedSection = new ConfigHierarchySection([Section]);
+								ConfigHierarchySection ParsedSection = new([Section]);
 
 								// get string values
 								string? IniParent;

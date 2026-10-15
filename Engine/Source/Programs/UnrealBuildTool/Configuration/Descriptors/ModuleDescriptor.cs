@@ -258,7 +258,7 @@ namespace UnrealBuildTool
 		/// <returns>The new module descriptor</returns>
 		public static ModuleDescriptor FromJsonObject(JsonObject InObject, FileReference JsonFilePath)
 		{
-			ModuleDescriptor Module = new ModuleDescriptor(InObject.GetStringField("Name"), InObject.GetEnumField<ModuleHostType>("Type"));
+			ModuleDescriptor Module = new(InObject.GetStringField("Name"), InObject.GetEnumField<ModuleHostType>("Type"));
 
 			ModuleLoadingPhase LoadingPhase;
 			if (InObject.TryGetEnumField<ModuleLoadingPhase>("LoadingPhase", out LoadingPhase))
@@ -531,7 +531,7 @@ namespace UnrealBuildTool
 
 		JsonObject ToJsonObject()
 		{
-			JsonObject ModuleObject = new JsonObject();
+			JsonObject ModuleObject = new();
 			ModuleObject.AddOrSetFieldValue("Name", Name);
 			ModuleObject.AddOrSetFieldValue("Type", Type.ToString());
 			ModuleObject.AddOrSetFieldValue("LoadingPhase", LoadingPhase.ToString());

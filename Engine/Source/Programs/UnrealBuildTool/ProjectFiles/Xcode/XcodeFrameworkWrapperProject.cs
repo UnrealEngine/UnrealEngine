@@ -153,7 +153,7 @@ namespace UnrealBuildTool.ProjectFiles.Xcode
 			{
 				string ProjectContents = File.ReadAllText(ProjectFiles[0]);
 
-				Dictionary<string, string?> Settings = new Dictionary<string, string?>()
+				Dictionary<string, string?> Settings = new()
 				{
 					["FRAMEWORK_NAME"] = FrameworkName,
 					["SRC_FRAMEWORK_PATH"] = SrcFrameworkPath,
@@ -199,7 +199,7 @@ namespace UnrealBuildTool.ProjectFiles.Xcode
 
 			string SettingValueReplaceString = String.Format("$1\"{0}\";", SettingValue);
 
-			Regex SettingNameRegex = new Regex(SettingNameRegexString);
+			Regex SettingNameRegex = new(SettingNameRegexString);
 			return SettingNameRegex.Replace(ProjectContents, SettingValueReplaceString);
 		}
 

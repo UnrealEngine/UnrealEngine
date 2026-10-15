@@ -29,7 +29,7 @@ namespace UnrealBuildTool
 		public DirectoryReference? XCWorkspace;
 
 		// always seed the random number the same, so multiple runs of the generator will generate the same project
-		static readonly Random Rand = new Random(0);
+		static readonly Random Rand = new(0);
 
 		// how to handle multiple platforms
 		public static XcodePerPlatformMode PerPlatformMode = XcodePerPlatformMode.OneWorkspacePerPlatform;
@@ -224,7 +224,7 @@ namespace UnrealBuildTool
 
 		private static bool WriteWorkspaceSettingsFile(string Path, ILogger Logger)
 		{
-			StringBuilder WorkspaceSettingsContent = new StringBuilder();
+			StringBuilder WorkspaceSettingsContent = new();
 			WorkspaceSettingsContent.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + ProjectFileGenerator.NewLine);
 			WorkspaceSettingsContent.Append("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">" + ProjectFileGenerator.NewLine);
 			WorkspaceSettingsContent.Append("<plist version=\"1.0\">" + ProjectFileGenerator.NewLine);
@@ -253,7 +253,7 @@ namespace UnrealBuildTool
 
 		private static bool WriteWorkspaceSharedSettingsFile(string Path, ILogger Logger)
 		{
-			StringBuilder WorkspaceSettingsContent = new StringBuilder();
+			StringBuilder WorkspaceSettingsContent = new();
 			WorkspaceSettingsContent.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + ProjectFileGenerator.NewLine);
 			WorkspaceSettingsContent.Append("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">" + ProjectFileGenerator.NewLine);
 			WorkspaceSettingsContent.Append("<plist version=\"1.0\">" + ProjectFileGenerator.NewLine);
@@ -436,7 +436,7 @@ namespace UnrealBuildTool
 			{
 				if (bHasModernProjects)
 				{
-					DirectoryReference OutdatedWorkspaceDirectory = new DirectoryReference(PrimaryProjectPath + "/" + PrimaryProjectNameForPlatform(null) + ".xcworkspace");
+					DirectoryReference OutdatedWorkspaceDirectory = new(PrimaryProjectPath + "/" + PrimaryProjectNameForPlatform(null) + ".xcworkspace");
 					if (DirectoryReference.Exists(OutdatedWorkspaceDirectory))
 					{
 						DirectoryReference.Delete(OutdatedWorkspaceDirectory, true);
@@ -446,7 +446,7 @@ namespace UnrealBuildTool
 				{
 					foreach (UnrealTargetPlatform? Platform in WorkspacePlatforms)
 					{
-						DirectoryReference OutdatedWorkspaceDirectory = new DirectoryReference(PrimaryProjectPath + "/" + PrimaryProjectNameForPlatform(Platform) + ".xcworkspace");
+						DirectoryReference OutdatedWorkspaceDirectory = new(PrimaryProjectPath + "/" + PrimaryProjectNameForPlatform(Platform) + ".xcworkspace");
 						if (DirectoryReference.Exists(OutdatedWorkspaceDirectory))
 						{
 							DirectoryReference.Delete(OutdatedWorkspaceDirectory, true);
@@ -535,7 +535,7 @@ namespace UnrealBuildTool
 			using TelemetrySpan Timer = UbtTracer.StartActiveSpan("Adding additional Xcode project info");
 			DateTime MainStart = DateTime.UtcNow;
 
-			ParallelOptions Options = new ParallelOptions
+			ParallelOptions Options = new()
 			{
 				//MaxDegreeOfParallelism=1,
 			};
@@ -568,7 +568,7 @@ namespace UnrealBuildTool
 				foreach (UnrealTargetPlatform Platform in PlatformsToGenerate)
 				{
 					UnrealArch Arch = UnrealArch.Arm64;
-					TargetDescriptor TargetDesc = new TargetDescriptor(CurTarget.UnrealProjectFilePath, CurTarget.Name, Platform, NativeInfoConfiguration,
+					TargetDescriptor TargetDesc = new(CurTarget.UnrealProjectFilePath, CurTarget.Name, Platform, NativeInfoConfiguration,
 						new UnrealArchitectures(Arch), null);
 					TargetDesc.IntermediateEnvironment = UnrealIntermediateEnvironment.GenerateProjectFiles;
 					DateTime Start = DateTime.UtcNow;

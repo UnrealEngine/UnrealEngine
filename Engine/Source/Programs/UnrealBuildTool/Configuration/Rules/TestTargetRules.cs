@@ -202,7 +202,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Test metadata, set only if it can't be set through the main TestModuleRules derived class.
 		/// </summary>
-		protected static TestModuleRules.Metadata TestMetadata = new TestModuleRules.Metadata();
+		protected static TestModuleRules.Metadata TestMetadata = new();
 
 		/// <summary>
 		/// Constructor that explicit targets can inherit from.
@@ -453,7 +453,7 @@ namespace UnrealBuildTool
 				// Addresses linker errors when building LowLevelTests for Android
 				// TODO: This should be written to the intermediate directory, somewhere else not when TargetRules are being created
 				string IntermediatePath = Path.Combine(Unreal.EngineDirectory.FullName, "Intermediate", "Android");
-				FileReference versionScriptFile = new FileReference(Path.Combine(IntermediatePath, $"LLTWorkaroundScript-{Name}.ldscript"));
+				FileReference versionScriptFile = new(Path.Combine(IntermediatePath, $"LLTWorkaroundScript-{Name}.ldscript"));
 				string SymbolsLinkScriptContent = @"{
 					global: _Znwm*; _Znam*; _ZdlPv*; _ZdaPv*;
 					global: LowLevelTestsMain;

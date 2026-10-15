@@ -30,7 +30,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 		public static DirectoryReference ProjectDirPathForPlatform(DirectoryReference ProjectFilePath, UnrealTargetPlatform? Platform)
 		{
-			FileReference ProjectAsFile = new FileReference(ProjectFilePath.FullName);
+			FileReference ProjectAsFile = new(ProjectFilePath.FullName);
 			return DirectoryReference.Combine(ProjectAsFile.Directory, $"{ProjectAsFile.GetFileNameWithoutExtension()}{Suffix(Platform)}{ProjectAsFile.GetExtension()}");
 		}
 

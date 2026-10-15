@@ -56,7 +56,7 @@ internal static class RulesDocumentation
 			{
 				if (TryGetXmlComment(inputDocumentation, property, logger, out List<string>? lines))
 				{
-					SettingInfo setting = new SettingInfo(property.Name, property.PropertyType, lines);
+					SettingInfo setting = new(property.Name, property.PropertyType, lines);
 					if (property.SetMethod == null)
 					{
 						readOnlySettings.Add(setting);
@@ -100,7 +100,7 @@ internal static class RulesDocumentation
 	static void WriteDocumentationUdn(FileReference outputFile, List<SettingInfo> readOnlySettings, List<SettingInfo> readWriteSettings)
 	{
 		// Generate the UDN documentation file
-		using StreamWriter writer = new StreamWriter(outputFile.FullName);
+		using StreamWriter writer = new(outputFile.FullName);
 		writer.WriteLine("Availability: NoPublish");
 		writer.WriteLine("Title: Build Configuration Properties Page");
 		writer.WriteLine("Crumbs:");
@@ -186,7 +186,7 @@ internal static class RulesDocumentation
 	/// <returns>True if a comment was found for the field</returns>
 	private static bool TryGetXmlComment(XmlDocument documentation, string memberName, ILogger logger, [NotNullWhen(true)] out List<string>? lines)
 	{
-		HashSet<string> visitedProperties = new HashSet<string>(StringComparer.Ordinal);
+		HashSet<string> visitedProperties = new(StringComparer.Ordinal);
 
 		bool exclude = false;
 
@@ -279,7 +279,7 @@ internal static class RulesDocumentation
 
 	static void WriteDocumentationHtml(FileReference outputFile, List<SettingInfo> readOnlySettings, List<SettingInfo> readWriteSettings)
 	{
-		using StreamWriter writer = new StreamWriter(outputFile.FullName);
+		using StreamWriter writer = new(outputFile.FullName);
 		writer.WriteLine("<html>");
 		writer.WriteLine("  <body>");
 		if (readOnlySettings.Count > 0)

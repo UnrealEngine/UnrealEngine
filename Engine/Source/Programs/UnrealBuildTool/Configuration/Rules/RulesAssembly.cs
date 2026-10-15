@@ -195,7 +195,7 @@ namespace UnrealBuildTool
 			}
 
 			// Setup the module map
-			Dictionary<string, FileReference> ModuleNameToModuleFileDict = new Dictionary<string, FileReference>(StringComparer.InvariantCultureIgnoreCase);
+			Dictionary<string, FileReference> ModuleNameToModuleFileDict = new(StringComparer.InvariantCultureIgnoreCase);
 			ModuleNameToModuleFile = ModuleNameToModuleFileDict;
 			foreach (FileReference ModuleFile in ModuleFileToContext.Keys)
 			{
@@ -207,7 +207,7 @@ namespace UnrealBuildTool
 			}
 
 			// Setup the target map
-			Dictionary<string, FileReference> TargetNameToTargetFileDict = new Dictionary<string, FileReference>(StringComparer.InvariantCultureIgnoreCase);
+			Dictionary<string, FileReference> TargetNameToTargetFileDict = new(StringComparer.InvariantCultureIgnoreCase);
 			TargetNameToTargetFile = TargetNameToTargetFileDict;
 			foreach (FileReference TargetFile in TargetFiles)
 			{

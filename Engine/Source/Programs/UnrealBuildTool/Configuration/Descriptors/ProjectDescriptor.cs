@@ -226,7 +226,7 @@ namespace UnrealBuildTool
 			{
 				JsonObject RawObject = JsonObject.Read(FileName);
 
-				ProjectDescriptor Descriptor = new ProjectDescriptor(RawObject, FileName.Directory, FileName);
+				ProjectDescriptor Descriptor = new(RawObject, FileName.Directory, FileName);
 				if (Descriptor.Modules != null)
 				{
 					foreach (ModuleDescriptor Module in Descriptor.Modules)
@@ -291,7 +291,7 @@ namespace UnrealBuildTool
 		/// <param name="FileName">The filename to write to</param>
 		public void Save(FileReference FileName)
 		{
-			using (JsonWriter Writer = new JsonWriter(FileName))
+			using (JsonWriter Writer = new(FileName))
 			{
 				Writer.WriteObjectStart();
 				Write(Writer, FileName.Directory);
