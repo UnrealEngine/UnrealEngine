@@ -1,0 +1,667 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System;
+using System.Buffers.Binary;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
+using System.IO;
+using System.Security.Cryptography;
+using System.Threading;
+using System.Threading.Channels;
+using System.Threading.Tasks;
+using Jupiter.Common;
+using Jupiter.Common.Implementation;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace Jupiter.DataStore;
+
+/// <summary>Restart-selected local storage for immutable Block payloads.</summary>
+public sealed class BlockPayloadPagingSettings
+{
+	public bool Enabled { get; set; }
+	public string RootDir { get; set; } = "";
+	/// <summary>Optional per-process serving-file limit in bytes; zero allows unlimited growth.</summary>
+	public long MaxDiskBytes { get; set; }
+	public long MaxResidentBytes { get; set; } = 8L * 1024 * 1024 * 1024;
+	public TimeSpan IdleThreshold { get; set; } = TimeSpan.FromHours(24);
+	public TimeSpan SweepInterval { get; set; } = TimeSpan.FromMinutes(5);
+	public int MaxConcurrentReads { get; set; } = 16;
+	public long MaxReadBytes { get; set; } = 64L * 1024 * 1024;
+	public int MaxQueuedReads { get; set; } = 128;
+
+	public bool HasValidLimits() => !Enabled || (!string.IsNullOrWhiteSpace(RootDir) && Path.IsPathFullyQualified(RootDir)
+		&& MaxDiskBytes >= 0 && MaxResidentBytes >= 0 && IdleThreshold > TimeSpan.Zero && SweepInterval > TimeSpan.Zero
+		&& MaxConcurrentReads > 0 && MaxConcurrentReads <= 128 && MaxReadBytes > 0 && MaxQueuedReads >= 0 && MaxQueuedReads <= 65536);
+}
+
+/// <summary>A known payload could not be read; callers must not interpret this as a missing record.</summary>
+internal sealed class BlockPayloadUnavailableException : RemoteServiceException
+{
+	public BlockPayloadUnavailableException(string message, Exception? inner = null) : base(message, inner) { }
+}
+
+internal readonly record struct BlockPayloadChecksum(ulong A, ulong B, ulong C, ulong D)
+{
+	internal static BlockPayloadChecksum FromBytes(ReadOnlySpan<byte> hash) => new(
+		BinaryPrimitives.ReadUInt64LittleEndian(hash), BinaryPrimitives.ReadUInt64LittleEndian(hash[8..]),
+		BinaryPrimitives.ReadUInt64LittleEndian(hash[16..]), BinaryPrimitives.ReadUInt64LittleEndian(hash[24..]));
+	internal static BlockPayloadChecksum Compute(ReadOnlySpan<byte> payload)
+	{
+		Span<byte> hash = stackalloc byte[32];
+		SHA256.HashData(payload, hash);
+		return FromBytes(hash);
+	}
+}
+
+internal readonly record struct BlockPayloadRow(BlockPayloadChecksum Checksum);
+
+internal delegate void PayloadHeaderValidator(ReadOnlySpan<byte> header, int serializedLength);
+
+/// <summary>Retained Block payload ownership, with the same dimensions as logical partition size.</summary>
+internal sealed class BlockPayloadMemory(string table, string? keyspace)
+{
+	private static readonly UpDownCounter<long> s_bytes = DataStoreTelemetry.Meter.CreateUpDownCounter<long>(
+		"datastore.block.resident_payload_bytes", "By",
+		"Block payload bytes retained in pending records, resident blocks and the payload cache, including retained retired generations; excludes metadata, response copies and temporary buffers.");
+	private readonly KeyValuePair<string, object?>[] _tags = new KeyValuePair<string, object?>[]
+	{
+		new("datastore.table_type", table), new("datastore.keyspace", keyspace),
+	};
+	internal void Add(long bytes) => s_bytes.Add(bytes, _tags);
+}
+
+/// <summary>
+/// Process-owned files and bounded requested-record cache. Files remain authoritative for the lifetime of
+/// the serving generation; eviction removes only cached arrays. No file I/O runs under a partition lock.
+/// </summary>
+internal sealed class BlockPayloadStorage : BackgroundService
+{
+	internal const int HeaderBytes = 32;
+	private const long Magic = 0x31464444434B4C42; // BLKCDDF1, local format version 1
+	private readonly Lock _gate = new();
+	private readonly Lock _cleanupGate = new();
+	private LinkedListNode<CacheEntry>? _sweepCursor;
+	private readonly ILogger _logger;
+	private readonly Meter _meter = new(DataStoreTelemetry.Name);
+	private readonly Counter<long> _readBytes;
+	private readonly Counter<long> _errors;
+	private readonly Counter<long> _hits;
+	private readonly Histogram<double> _latency;
+	private readonly Dictionary<CacheKey, LinkedListNode<CacheEntry>> _cache = new();
+	private readonly LinkedList<CacheEntry> _lru = new();
+	private readonly ConcurrentQueue<PayloadFile> _cleanup = new();
+	private readonly Channel<byte> _sweepRequests = Channel.CreateBounded<byte>(new BoundedChannelOptions(1)
+	{
+		SingleReader = true, AllowSynchronousContinuations = false, FullMode = BoundedChannelFullMode.DropWrite,
+	});
+	private readonly HashSet<PayloadFile> _files = new();
+	private readonly BlockMaintenanceBudget _reads;
+	private readonly BlockPayloadPagingSettings _limits;
+	private readonly string? _directory;
+	private readonly FileStream? _ownership;
+	private long _diskBytes, _residentBytes, _cacheBytes;
+	private const int CacheEntryOverhead = 256;
+	private int _requests;
+	private int _referencedFiles;
+	private bool _disposed;
+	private int _shutdownCleanupQueued;
+	internal TimeProvider Clock { get; init; } = TimeProvider.System;
+	internal Action? BeforeRead { get; set; }
+	internal Action? BeforeCacheReadCopy { get; set; }
+	internal Action? BeforeDelete { get; set; }
+	internal Action? AfterBackgroundSweepBatch { get; set; }
+	internal Action? AfterBackgroundSweep { get; set; }
+	internal bool Enabled => _limits.Enabled;
+	internal string ReplayRoot { get; }
+	internal ILogger Logger => _logger;
+	private readonly record struct CacheKey(PayloadFile File, int Offset);
+	private sealed class CacheEntry(CacheKey key, byte[] payload, long touched)
+	{
+		// The cache owns one reference; copying readers retain their own until the copy completes.
+		private int _references = 1;
+		internal void Acquire() => Interlocked.Increment(ref _references);
+		internal bool Release() => Interlocked.Decrement(ref _references) == 0;
+		internal CacheKey Key { get; } = key;
+		internal byte[] Payload { get; } = payload;
+		internal long Touched { get; set; } = touched;
+	}
+
+	public BlockPayloadStorage(IOptionsMonitor<DataStoreSettings> settings, IOptionsMonitor<BufferedPayloadOptions> buffers, ILogger<BlockPayloadStorage> logger)
+	{
+		BlockPayloadPagingSettings source = settings.CurrentValue.BlockPartitions.PayloadPaging;
+		_limits = new()
+		{
+			Enabled = source.Enabled, RootDir = source.RootDir, MaxDiskBytes = source.MaxDiskBytes,
+			MaxResidentBytes = source.MaxResidentBytes, IdleThreshold = source.IdleThreshold, SweepInterval = source.SweepInterval,
+			MaxConcurrentReads = source.MaxConcurrentReads, MaxReadBytes = source.MaxReadBytes, MaxQueuedReads = source.MaxQueuedReads,
+		};
+		_logger = logger;
+		ReplayRoot = buffers.CurrentValue.FilesystemTempPayloadRoot;
+		if (!_limits.HasValidLimits())
+		{
+			throw new ArgumentException("Invalid Block payload paging settings.", nameof(settings));
+		}
+		_reads = new(Enabled ? _limits.MaxReadBytes : 1, Enabled ? _limits.MaxConcurrentReads : 1);
+		_readBytes = _meter.CreateCounter<long>("datastore.block.payload.read_bytes", "By");
+		_errors = _meter.CreateCounter<long>("datastore.block.payload.errors");
+		_hits = _meter.CreateCounter<long>("datastore.block.payload.cache_hits");
+		_latency = _meter.CreateHistogram<double>("datastore.block.payload.read_duration", "s");
+		_meter.CreateObservableGauge("datastore.block.payload.disk_bytes", () => Statistics.DiskBytes, "By");
+		_meter.CreateObservableGauge("datastore.block.payload.cache_bytes", () => Statistics.ResidentBytes, "By");
+		_meter.CreateObservableGauge("datastore.block.payload.read_buffer_bytes", () => _reads.Usage.ScratchBytes, "By");
+		_meter.CreateObservableGauge("datastore.block.payload.read_requests", () => Volatile.Read(ref _requests));
+		if (!Enabled)
+		{
+			return;
+		}
+		string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_limits.RootDir));
+		string temporary = Path.TrimEndingDirectorySeparator(Path.GetFullPath(buffers.CurrentValue.FilesystemTempPayloadRoot));
+		StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+		if (root.Equals(temporary, comparison) || root.StartsWith(temporary + Path.DirectorySeparatorChar, comparison))
+		{
+			throw new ArgumentException("Block payload storage must be outside the recursively cleaned temporary payload directory.", nameof(settings));
+		}
+		Directory.CreateDirectory(root);
+		CleanAbandonedRuns(root);
+		_directory = Path.Combine(root, $"run-{Guid.NewGuid():N}");
+		Directory.CreateDirectory(_directory);
+		_ownership = new FileStream(Path.Combine(_directory, "owner.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+	}
+
+	internal (long DiskBytes, long ResidentBytes, int Files) Statistics
+	{
+		get
+		{
+			lock (_gate)
+			{
+				return (_diskBytes, _residentBytes, _files.Count);
+			}
+		}
+	}
+
+	private static void CleanAbandonedRuns(string root)
+	{
+		foreach (string directory in Directory.EnumerateDirectories(root, "run-*"))
+		{
+			string marker = Path.Combine(directory, "owner.lock");
+			if (!File.Exists(marker))
+			{
+				continue; // Another process may be creating its marker.
+			}
+			using FileStream? ownership = TryOpenOwner(marker);
+			if (ownership == null)
+			{
+				continue; // A live process owns its independent quota.
+			}
+			try
+			{
+				using (ownership)
+				{
+					foreach (string file in Directory.EnumerateFiles(directory, "*.payload"))
+					{
+						File.Delete(file);
+					}
+				}
+				File.Delete(marker);
+				Directory.Delete(directory);
+			}
+			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+			{
+				throw new BlockPayloadUnavailableException("Cannot reclaim abandoned Block payload storage.", exception);
+			}
+		}
+	}
+
+	private static FileStream? TryOpenOwner(string marker)
+	{
+		try
+		{
+			return new FileStream(marker, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+		}
+		catch (IOException)
+		{
+			return null;
+		}
+	}
+
+	internal ValueTask<Writer> CreateAsync(int length, CancellationToken token) => CreateAsync(length, null, token);
+
+	internal async ValueTask<Writer> CreateAsync(int length, BlockPayloadMemory? memory, CancellationToken token)
+	{
+		token.ThrowIfCancellationRequested();
+		ArgumentOutOfRangeException.ThrowIfNegative(length);
+		if (!_cleanup.IsEmpty)
+		{
+			Sweep(); // Reclaim released generations before testing the disk quota.
+		}
+		PayloadFile file;
+		lock (_gate)
+		{
+			ObjectDisposedException.ThrowIf(_disposed, this);
+			if (!Enabled || (_limits.MaxDiskBytes > 0 && (long)length + HeaderBytes > _limits.MaxDiskBytes - _diskBytes))
+			{
+				throw new BlockPayloadUnavailableException("Block payload disk allowance exhausted.");
+			}
+			file = new(this, Path.Combine(_directory!, $"{Guid.NewGuid():N}.payload"), length, memory);
+			file.Acquire(); // Writer ownership survives storage shutdown until its stream closes.
+			_files.Add(file);
+			Interlocked.Increment(ref _referencedFiles);
+			_diskBytes += file.DiskBytes;
+		}
+		FileStreamOptions options = new()
+		{
+			Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.Read,
+			Options = FileOptions.Asynchronous | FileOptions.SequentialScan, BufferSize = 64 * 1024,
+		};
+		if (!OperatingSystem.IsWindows())
+		{
+			options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+		}
+		Writer writer;
+		try
+		{
+			writer = new(file, options);
+		}
+		catch
+		{
+			file.Retire();
+			file.Release();
+			throw;
+		}
+		try
+		{
+			await writer.Stream.WriteAsync(file.Header, token);
+			return writer;
+		}
+		catch
+		{
+			await writer.DisposeAsync();
+			throw;
+		}
+	}
+
+	internal ValueTask<byte[]> ReadAsync(PayloadFile file, int offset, int length, BlockPayloadChecksum checksum, bool foreground, CancellationToken token)
+	{
+		token.ThrowIfCancellationRequested();
+		CacheEntry? captured = null;
+		try
+		{
+			if (foreground)
+			{
+				CacheKey key = new(file, offset);
+				lock (_gate)
+				{
+					if (_cache.TryGetValue(key, out LinkedListNode<CacheEntry>? cached))
+					{
+						if (Clock.GetElapsedTime(cached.Value.Touched) < _limits.IdleThreshold)
+						{
+							captured = cached.Value;
+							captured.Acquire();
+							if (file.IsRetired)
+							{
+								RemoveCache(cached);
+							}
+							else
+							{
+								// Moving the scan cursor to the tail could skip retired entries during this pass.
+								if (ReferenceEquals(_sweepCursor, cached))
+								{
+									_sweepCursor = cached.Next;
+								}
+								_lru.Remove(cached);
+								cached.Value.Touched = Clock.GetTimestamp();
+								_lru.AddLast(cached);
+							}
+						}
+						else
+						{
+							RemoveCache(cached);
+						}
+					}
+				}
+				if (captured != null)
+				{
+					// Keep the array and its quota charge alive without serializing response allocations/copies.
+					BeforeCacheReadCopy?.Invoke();
+					token.ThrowIfCancellationRequested();
+					byte[] copy = captured.Payload.AsSpan().ToArray();
+					_hits.Add(1);
+					return ValueTask.FromResult(copy);
+				}
+			}
+		}
+		finally
+		{
+			if (captured != null)
+			{
+				ReleaseCacheReference(captured);
+			}
+		}
+		return ReadUncachedAsync(file, offset, length, checksum, foreground, token);
+	}
+
+	private async ValueTask<byte[]> ReadUncachedAsync(PayloadFile file, int offset, int length, BlockPayloadChecksum checksum, bool foreground, CancellationToken token)
+	{
+		CacheKey key = new(file, offset);
+		if (Interlocked.Increment(ref _requests) > _limits.MaxConcurrentReads + _limits.MaxQueuedReads)
+		{
+			Interlocked.Decrement(ref _requests);
+			throw new PartitionAdmissionException("Block payload read queue is full; retry the request.");
+		}
+		long started = Stopwatch.GetTimestamp();
+		try
+		{
+			using BlockMaintenanceBudget.Lease admission = await _reads.ReserveAsync(2L * length + HeaderBytes, token, allowOversizedRecord: true);
+			BeforeRead?.Invoke();
+			using Microsoft.Win32.SafeHandles.SafeFileHandle handle = File.OpenHandle(file.Path, FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.Asynchronous | FileOptions.RandomAccess);
+			byte[] header = new byte[HeaderBytes];
+			await ReadExactlyAsync(handle, header, 0, token);
+			if (!header.AsSpan().SequenceEqual(file.Header) || RandomAccess.GetLength(handle) != file.DiskBytes)
+			{
+				throw new InvalidDataException("Block payload file header or length does not match its serving generation.");
+			}
+			byte[] payload = new byte[length];
+			await ReadExactlyAsync(handle, payload, HeaderBytes + (long)offset, token);
+			if (BlockPayloadChecksum.Compute(payload) != checksum)
+			{
+				throw new InvalidDataException("Block payload checksum mismatch.");
+			}
+			_readBytes.Add(length, new KeyValuePair<string, object?>("reason", foreground ? "foreground" : "maintenance"));
+			if (foreground && (long)length + CacheEntryOverhead <= _limits.MaxResidentBytes)
+			{
+				// The read reservation covers both arrays until cache ownership is published.
+				byte[] cacheCopy = payload.AsSpan().ToArray();
+				lock (_gate)
+				{
+					if (!_disposed && !file.IsRetired && !_cache.ContainsKey(key))
+					{
+						while (_lru.First != null && (long)length + CacheEntryOverhead > _limits.MaxResidentBytes - _cacheBytes)
+						{
+							RemoveCache(_lru.First);
+						}
+						// Evicted entries still held by copying readers retain their quota charge.
+						if ((long)length + CacheEntryOverhead <= _limits.MaxResidentBytes - _cacheBytes)
+						{
+							LinkedListNode<CacheEntry> entry = _lru.AddLast(new CacheEntry(key, cacheCopy, Clock.GetTimestamp()));
+							_cache.Add(key, entry);
+							_residentBytes += length;
+							file.Memory?.Add(length);
+							_cacheBytes += (long)length + CacheEntryOverhead;
+						}
+					}
+				}
+			}
+			return payload;
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
+		{
+			_errors.Add(1, new KeyValuePair<string, object?>("operation", "read"));
+			throw new BlockPayloadUnavailableException("Unable to read a known Block payload.", exception);
+		}
+		finally
+		{
+			Interlocked.Decrement(ref _requests);
+			_latency.Record(Stopwatch.GetElapsedTime(started).TotalSeconds);
+		}
+	}
+
+	private static async ValueTask ReadExactlyAsync(Microsoft.Win32.SafeHandles.SafeFileHandle handle, Memory<byte> destination, long offset, CancellationToken token)
+	{
+		while (!destination.IsEmpty)
+		{
+			int read = await RandomAccess.ReadAsync(handle, destination, offset, token);
+			if (read == 0)
+			{
+				throw new EndOfStreamException("Block payload file is truncated.");
+			}
+			offset += read;
+			destination = destination[read..];
+		}
+	}
+
+	private void RemoveCache(LinkedListNode<CacheEntry> entry)
+	{
+		if (ReferenceEquals(_sweepCursor, entry))
+		{
+			_sweepCursor = entry.Next;
+		}
+		_cache.Remove(entry.Value.Key);
+		_lru.Remove(entry);
+		ReleaseCacheReference(entry.Value);
+	}
+
+	private void ReleaseCacheReference(CacheEntry entry)
+	{
+		// Normal hits only release a reader reference; they do not need to reacquire the shared gate.
+		if (entry.Release())
+		{
+			lock (_gate)
+			{
+				_residentBytes -= entry.Payload.Length;
+				entry.Key.File.Memory?.Add(-entry.Payload.LongLength);
+				_cacheBytes -= (long)entry.Payload.Length + CacheEntryOverhead;
+			}
+		}
+	}
+
+	internal void Sweep()
+	{
+		lock (_gate)
+		{
+			int count = Math.Min(256, _lru.Count);
+			for (int i = 0; i < count; i++)
+			{
+				LinkedListNode<CacheEntry>? entry = _sweepCursor ?? _lru.First;
+				if (entry == null)
+				{
+					break;
+				}
+				_sweepCursor = entry.Next;
+				if (entry.Value.Key.File.IsRetired || Clock.GetElapsedTime(entry.Value.Touched) >= _limits.IdleThreshold)
+				{
+					RemoveCache(entry);
+				}
+			}
+		}
+		lock (_cleanupGate)
+		{
+			int count = Math.Min(64, _cleanup.Count);
+			for (int i = 0; i < count && _cleanup.TryDequeue(out PayloadFile? file); i++)
+			{
+				try
+				{
+					BeforeDelete?.Invoke();
+					File.Delete(file.Path);
+					lock (_gate)
+					{
+						_files.Remove(file);
+						_diskBytes -= file.DiskBytes;
+					}
+				}
+				catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+				{
+					_cleanup.Enqueue(file); // Failed deletion remains charged until a later pass succeeds.
+					_errors.Add(1, new KeyValuePair<string, object?>("operation", "cleanup"));
+					_logger.LogWarning(exception, "Unable to reclaim Block payload file {PayloadPath}", file.Path);
+				}
+			}
+			bool releaseOwnership;
+			lock (_gate)
+			{
+				// Once all readers/builders have released ownership, a later process may safely retry
+				// failed deletion. Never release the marker while a captured reader can still use a file.
+				releaseOwnership = _disposed && Volatile.Read(ref _referencedFiles) == 0;
+			}
+			if (releaseOwnership)
+			{
+				_ownership?.Dispose();
+			}
+		}
+	}
+
+	private void QueueShutdownCleanup()
+	{
+		if (Volatile.Read(ref _disposed) && Interlocked.CompareExchange(ref _shutdownCleanupQueued, 1, 0) == 0)
+		{
+			ThreadPool.QueueUserWorkItem(_ =>
+			{
+				// Clear before sweeping so a release racing the final ownership check schedules another pass.
+				Volatile.Write(ref _shutdownCleanupQueued, 0);
+				Sweep();
+			});
+		}
+	}
+
+	private void RequestSweep() => _sweepRequests.Writer.TryWrite(0);
+
+	protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+	{
+		if (!Enabled)
+		{
+			return;
+		}
+		using ITimer timer = Clock.CreateTimer(_ => RequestSweep(), null, _limits.SweepInterval, _limits.SweepInterval);
+		await foreach (byte request in _sweepRequests.Reader.ReadAllAsync(stoppingToken))
+		{
+			// One pending notification coalesces many retirements. Notifications arriving during
+			// this pass remain queued for the next pass, including a reader's final file release.
+			int batches;
+			lock (_gate)
+			{
+				batches = Math.Max(1, (_cache.Count + 255) / 256);
+			}
+			batches = Math.Max(batches, (_cleanup.Count + 63) / 64);
+			for (int i = 0; i < batches; i++)
+			{
+				stoppingToken.ThrowIfCancellationRequested();
+				Sweep();
+				AfterBackgroundSweepBatch?.Invoke();
+				await Task.Yield(); // Bound each lock hold while still expiring the complete cache this interval.
+			}
+			AfterBackgroundSweep?.Invoke();
+		}
+	}
+
+	public override void Dispose()
+	{
+		lock (_gate)
+		{
+			if (_disposed)
+			{
+				return;
+			}
+			_disposed = true;
+			foreach (PayloadFile file in _files)
+			{
+				file.Retire();
+			}
+			while (_lru.First != null)
+			{
+				RemoveCache(_lru.First);
+			}
+		}
+		_sweepRequests.Writer.TryComplete();
+		base.Dispose();
+		Sweep();
+		// Late readers schedule a final bounded cleanup pass on release.
+		_meter.Dispose();
+	}
+
+	internal sealed class PayloadFile
+	{
+		private readonly BlockPayloadStorage _owner;
+		private int _references = 1;
+		private int _retired;
+		internal string Path { get; }
+		internal int Length { get; }
+		internal long DiskBytes => (long)Length + HeaderBytes;
+		internal byte[] Header { get; } = new byte[HeaderBytes];
+		internal bool IsRetired => Volatile.Read(ref _retired) != 0;
+		internal BlockPayloadMemory? Memory { get; }
+		internal PayloadFile(BlockPayloadStorage owner, string path, int length, BlockPayloadMemory? memory)
+		{
+			_owner = owner;
+			Memory = memory;
+			Path = path;
+			Length = length;
+			BinaryPrimitives.WriteInt64LittleEndian(Header, Magic);
+			BinaryPrimitives.WriteInt64LittleEndian(Header.AsSpan(8), length);
+			Guid.NewGuid().TryWriteBytes(Header.AsSpan(16));
+		}
+		internal void Acquire()
+		{
+			while (true)
+			{
+				int count = Volatile.Read(ref _references);
+				if (count == 0 || IsRetired)
+				{
+					throw new ObjectDisposedException(nameof(PayloadFile));
+				}
+				if (Interlocked.CompareExchange(ref _references, count + 1, count) == count)
+				{
+					return;
+				}
+			}
+		}
+		internal void Release()
+		{
+			if (Interlocked.Decrement(ref _references) == 0)
+			{
+				Interlocked.Decrement(ref _owner._referencedFiles);
+				_owner._cleanup.Enqueue(this);
+				_owner.RequestSweep();
+				_owner.QueueShutdownCleanup();
+			}
+		}
+		internal void Retire()
+		{
+			if (Interlocked.Exchange(ref _retired, 1) == 0)
+			{
+				Release();
+				_owner.RequestSweep();
+			}
+		}
+	}
+
+	internal sealed class Writer(PayloadFile file, FileStreamOptions options) : IAsyncDisposable
+	{
+		private readonly FileStream _stream = new(file.Path, options);
+		private bool _completed;
+		private bool _released;
+		internal Stream Stream => _stream;
+		internal async ValueTask<PayloadFile> CompleteAsync(CancellationToken token)
+		{
+			await _stream.FlushAsync(token);
+			if (_stream.Length != file.DiskBytes)
+			{
+				throw new InvalidDataException("Incomplete Block payload block write.");
+			}
+			await _stream.DisposeAsync();
+			_completed = true;
+			return file;
+		}
+		public async ValueTask DisposeAsync()
+		{
+			try
+			{
+				await _stream.DisposeAsync();
+			}
+			finally
+			{
+				if (!_released)
+				{
+					_released = true;
+					if (!_completed)
+					{
+						file.Retire();
+					}
+					file.Release();
+				}
+			}
+		}
+	}
+}

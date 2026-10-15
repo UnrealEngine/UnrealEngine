@@ -347,7 +347,7 @@ public class BlockPartitionStoreTests
 				expected[Key(i)] = value;
 			}
 		}
-		Assert.IsTrue(store.Drain());
+		Assert.IsTrue(await store.DrainAsync());
 		AssertContents(store, expected);
 	}
 
@@ -517,7 +517,7 @@ public class BlockPartitionStoreTests
 		AssertContents(store, new() { [Key(1)] = latest });
 		Assert.AreEqual(1, store.GetStatistics().PendingEntries);
 		store.BeforeFlushPublish = null;
-		Assert.IsTrue(store.Drain());
+		Assert.IsTrue(await store.DrainAsync());
 		AssertContents(store, new() { [Key(1)] = latest });
 		Assert.IsTrue(store.GetStatistics().PendingCapacity <= 3, "A drained store must release peak dictionary capacity.");
 	}
@@ -528,7 +528,7 @@ public class BlockPartitionStoreTests
 		BlockPartitionStore store = Store(cadence: 1000);
 		store.Upsert(Key(1), Value(1), deferMerge: true);
 		store.Upsert(Key(2), Value(2), deferMerge: true);
-		Assert.IsTrue(store.Drain());
+		Assert.IsTrue(await store.DrainAsync());
 		store.Remove(Key(2), deferMerge: true);
 		DataStorePartitionValue latest = new(Value(1).GetFirstRow(), true, new DateTime(9000, DateTimeKind.Utc));
 		using ManualResetEventSlim captured = new(), resume = new();
@@ -558,7 +558,7 @@ public class BlockPartitionStoreTests
 	{
 		BlockPartitionStore store = Store();
 		store.Upsert(Key(1), Value(1), deferMerge: true);
-		Assert.IsTrue(store.Drain());
+		Assert.IsTrue(await store.DrainAsync());
 		using ManualResetEventSlim captured = new(), resume = new();
 		store.AfterReadCapture = () =>
 		{
@@ -615,7 +615,7 @@ public class BlockPartitionStoreTests
 		Assert.IsTrue(await flush);
 		Assert.AreEqual(3, store.GetStatistics().PendingEntries);
 		store.BeforeFlushPublish = null;
-		Assert.IsTrue(store.Drain());
+		Assert.IsTrue(await store.DrainAsync());
 		AssertContents(store, new() { [Key(1)] = Value(1), [Key(3)] = Value(3) });
 		Assert.IsFalse(store.TryGetValue(Key(2), out _));
 	}
@@ -655,7 +655,7 @@ public class BlockPartitionStoreTests
 		{
 			store.Upsert(Key(i), Value(i), deferMerge: true);
 		}
-		Assert.IsTrue(store.Drain());
+		Assert.IsTrue(await store.DrainAsync());
 		store.Remove(Key(0), deferMerge: true);
 		using ManualResetEventSlim captured = new(), resume = new();
 		store.BeforeCompactionPublish = () =>
@@ -678,7 +678,7 @@ public class BlockPartitionStoreTests
 		await compaction;
 		AssertContents(store, new() { [Key(1)] = Value(50), [Key(2)] = Value(60), [Key(3)] = Value(3) });
 		store.BeforeCompactionPublish = null;
-		Assert.IsTrue(store.Drain());
+		Assert.IsTrue(await store.DrainAsync());
 		Assert.AreEqual(0L, store.GetStatistics().ObsoletePayloadBytes);
 	}
 
@@ -688,7 +688,7 @@ public class BlockPartitionStoreTests
 		BlockMaintenanceBudget budget = new();
 		BlockPartitionStore store = Store(budget: budget);
 		store.Upsert(Key(1), Value(1, 20000), deferMerge: true);
-		Assert.IsTrue(store.Drain());
+		Assert.IsTrue(await store.DrainAsync());
 		using ManualResetEventSlim captured = new(), resume = new();
 		store.AfterReadCapture = () =>
 		{
@@ -706,7 +706,7 @@ public class BlockPartitionStoreTests
 			store.Clear();
 			Assert.IsTrue(budget.Usage.RetiredBytes >= 20000);
 			store.Upsert(Key(1), Value(2, 20000), deferMerge: true);
-			Assert.IsTrue(store.Drain());
+			Assert.IsTrue(await store.DrainAsync());
 		}
 		finally
 		{
@@ -766,7 +766,7 @@ public class BlockPartitionStoreTests
 		}
 		await read;
 		store.AfterReadCapture = null;
-		Assert.IsTrue(store.Drain());
+		Assert.IsTrue(await store.DrainAsync());
 		AssertContents(store, new() { [Key(1)] = Value(2, 700) });
 		Assert.AreEqual(0L, budget.Usage.RetiredBytes);
 	}
@@ -833,7 +833,7 @@ public class BlockPartitionStoreTests
 		{
 			using BlockPartitionStore.WriteReservation admission = foreground.ReserveWrite(key, value.GetFirstRow());
 			admission.Publish(value);
-			Assert.IsTrue(foreground.Drain());
+			Assert.IsTrue(await foreground.DrainAsync());
 		}
 		AssertContents(foreground, expected);
 		foreground.Clear();
@@ -1085,7 +1085,7 @@ public class BlockPartitionStoreTests
 		Assert.IsFalse(await reader);
 		store.AfterReadAdmission = null;
 		SetPublicationSeam(store, compact, null);
-		Assert.IsTrue(store.Drain());
+		Assert.IsTrue(await store.DrainAsync());
 		AssertContents(store, new() { [Key(99)] = Value(99) });
 		Assert.AreEqual(0, store.GetStatistics().ReadersAwaitingCapture);
 		Assert.AreEqual((0L, 0L, 0), budget.Usage);
@@ -1122,7 +1122,7 @@ public class BlockPartitionStoreTests
 		store.Upsert(Key(1), Value(1), deferMerge: true);
 		if (path == "packed")
 		{
-			Assert.IsTrue(store.Drain());
+			Assert.IsTrue(await store.DrainAsync());
 		}
 		using ManualResetEventSlim admitted = new();
 		store.AfterReadAdmission = () =>
@@ -1166,7 +1166,7 @@ public class BlockPartitionStoreTests
 		store.Upsert(Key(1), Value(1), deferMerge: true);
 		Assert.IsTrue(await Task.Run(() => store.TryGetValue(Key(1), out _)).WaitAsync(TimeSpan.FromSeconds(10)));
 		Assert.IsFalse(await Task.Run(() => store.TryGetValue(Key(2), out _)).WaitAsync(TimeSpan.FromSeconds(10)));
-		Assert.IsTrue(store.Drain());
+		Assert.IsTrue(await store.DrainAsync());
 		Assert.IsTrue(await Task.Run(() => store.TryGetValue(Key(1), out _)).WaitAsync(TimeSpan.FromSeconds(10)));
 		store.AfterReadAdmission = () => throw new IOException("fail while owning the store lock");
 		await Assert.ThrowsExactlyAsync<IOException>(() => Task.Run(() => store.TryGetValue(Key(1), out _)));
@@ -1199,11 +1199,11 @@ public class BlockPartitionStoreTests
 				Assert.IsTrue(contended.Wait(TimeSpan.FromSeconds(10)));
 			}
 			// This reader has not registered or joined the store lock queue yet.
-			Assert.IsTrue(store.Drain());
+			Assert.IsTrue(await store.DrainAsync());
 			Assert.AreEqual(0L, store.GetStatistics().ReaderHandoffs);
 			store.Clear();
 			store.Upsert(Key(1), Value(99), deferMerge: true);
-			Assert.IsTrue(store.Drain());
+			Assert.IsTrue(await store.DrainAsync());
 		}
 		finally
 		{
@@ -1316,7 +1316,7 @@ public class BlockPartitionStoreTests
 		AssertContents(store, expected);
 		Assert.AreEqual((0L, 0L, 0), budget.Usage);
 		SetPublicationSeam(store, compact, null);
-		Assert.IsTrue(store.Drain());
+		Assert.IsTrue(await store.DrainAsync());
 		AssertContents(store, expected);
 		Assert.AreEqual(0L, store.GetStatistics().ObsoletePayloadBytes);
 	}
@@ -1436,7 +1436,7 @@ public class BlockPartitionStoreTests
 		Assert.AreEqual(0, store.GetStatistics().Blocks);
 		store.AfterReadCapture = null;
 		SetPublicationSeam(store, compact, null);
-		Assert.IsTrue(store.Drain());
+		Assert.IsTrue(await store.DrainAsync());
 		AssertContents(store, new() { [Key(99)] = Value(99) });
 	}
 
@@ -1494,7 +1494,7 @@ public class BlockPartitionStoreTests
 		Assert.AreEqual(1000, seen.Count);
 	}
 
-	private static async IAsyncEnumerable<(DataStorePartitionKey, DataStorePartitionValue)> History(bool fail = false)
+	private static async IAsyncEnumerable<(DataStorePartitionKey, DataStorePartitionValue)> HistoryAsync(bool fail = false)
 	{
 		byte[] reusable = new byte[100];
 		for (int i = 0; i < 100; i++)
@@ -1514,10 +1514,10 @@ public class BlockPartitionStoreTests
 	public async Task BulkLoadOwnsInputBuffersAndPublishesOnlyAfterSuccessfulReplayAsync()
 	{
 		BlockPartitionStore store = Store();
-		await Assert.ThrowsExactlyAsync<IOException>(() => store.BulkLoadAsync(History(fail: true)));
+		await Assert.ThrowsExactlyAsync<IOException>(() => store.BulkLoadAsync(HistoryAsync(fail: true)));
 		Assert.IsTrue(store.IsEmpty);
 		Assert.AreEqual(0L, store.GetStatistics().LogicalPayloadBytes);
-		Assert.AreEqual(1200L, await store.BulkLoadAsync(History()));
+		Assert.AreEqual(1200L, await store.BulkLoadAsync(HistoryAsync()));
 		Assert.AreEqual(12, store.Count);
 		Assert.IsFalse(store.TryGetValue(Key(0), out _));
 		for (int i = 1; i < 13; i++)
@@ -1527,7 +1527,7 @@ public class BlockPartitionStoreTests
 			CollectionAssert.AreEqual(Enumerable.Repeat((byte)last, 100).ToArray(), value.GetFirstRow());
 			Assert.AreEqual(1000L + last, value.LastLogWriteTimeUtc.Ticks);
 		}
-		await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => store.BulkLoadAsync(History()));
+		await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => store.BulkLoadAsync(HistoryAsync()));
 	}
 
 	[TestMethod]
@@ -1539,7 +1539,7 @@ public class BlockPartitionStoreTests
 			store.Clear();
 			store.Upsert(Key(1000), Value(1000), deferMerge: true);
 		};
-		await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => store.BulkLoadAsync(History()));
+		await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => store.BulkLoadAsync(HistoryAsync()));
 		AssertContents(store, new() { [Key(1000)] = Value(1000) });
 	}
 	[TestMethod]
@@ -1572,7 +1572,7 @@ public class BlockPartitionStoreTests
 			};
 			using (BlockMaintenanceBudget.Lease? held = failure == "admission" ? budget.TryReserve(1) : null)
 			{
-				Func<Task> build = () => store.BulkLoadFromDiskAsync(History(), new(), root, NullLogger.Instance, cancellation.Token);
+				Func<Task> build = () => store.BulkLoadFromDiskAsync(HistoryAsync(), new(), root, NullLogger.Instance, cancellation.Token);
 				if (failure == "admission")
 				{
 					Task waiting = build();
@@ -1598,7 +1598,7 @@ public class BlockPartitionStoreTests
 			Assert.AreEqual(0, Directory.GetFiles(PartitionReplaySpool.GetDirectory(root)).Length);
 			store.Clear();
 			store.BeforeBulkPublish = null;
-			Assert.AreEqual(1200L, await store.BulkLoadFromDiskAsync(History(), new(), root, NullLogger.Instance, default));
+			Assert.AreEqual(1200L, await store.BulkLoadFromDiskAsync(HistoryAsync(), new(), root, NullLogger.Instance, default));
 			Assert.AreEqual((0L, 0L, 0), budget.Usage);
 		}
 		finally

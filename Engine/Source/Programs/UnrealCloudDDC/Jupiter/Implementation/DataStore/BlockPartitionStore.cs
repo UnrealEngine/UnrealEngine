@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Runtime.CompilerServices;
 using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Extensions.Options;
 
 namespace Jupiter.DataStore;
@@ -13,6 +14,9 @@ namespace Jupiter.DataStore;
 /// <summary>Immutable layout and admission policy; defaults also support standalone evaluation.</summary>
 internal sealed record BlockPartitionStoreOptions
 {
+	public bool PagePayloads { get; init; }
+	public int PayloadHeaderLength { get; init; }
+	public PayloadHeaderValidator? ValidatePayloadHeader { get; init; }
 	public int TargetBlockBytes { get; init; } = 16 * 1024 * 1024;
 	public int MaxBlockRecords { get; init; } = 16384;
 	// Native cold replay capacity; independent of Compact's contiguous key-buffer limit.
@@ -31,7 +35,8 @@ internal sealed record BlockPartitionStoreOptions
 
 	public void Validate()
 	{
-		if (TargetBlockBytes < 1 || TargetBlockBytes > Array.MaxLength
+		if (PayloadHeaderLength < 0 || PayloadHeaderLength > 65536
+			|| TargetBlockBytes < 1 || TargetBlockBytes > Array.MaxLength
 			|| MaxPartitionRecords < 1 || MaxPartitionRecords > PartitionReplayBuffer.MaxReplayRecords || MaxBlockRecords < 1 || MaxBlockRecords > 65536
 			|| MaxPublishRecords < 1 || MaxPublishRecords > 65536 || RetryDelay < TimeSpan.Zero
 			|| MaxPendingBytes < 1 || MaxPendingEntries < 1
@@ -63,9 +68,12 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 	private readonly BlockPartitionStoreOptions _options;
 	private readonly BlockMaintenanceBudget _budget;
 	private readonly BlockMaintenanceService? _coordinator;
+	private readonly BlockPayloadStorage? _payloadStorage;
+	internal bool UsesPayloadFiles => _payloadStorage != null;
 	internal string Table => _options.Table;
 	private readonly Lock _gate = new();
-	private readonly Lock _maintenance = new();
+	private readonly BlockMaintenanceGate _maintenance = new();
+	private readonly BlockPayloadMemory _residentPayload;
 	private readonly BlockReaderHandoff? _readerHandoff;
 	private BlockRecordIndex<Location> _index;
 	private Dictionary<DataStorePartitionKey, Pending> _pending = new();
@@ -87,29 +95,52 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 
 	private readonly record struct Location(long BlockId, int Row);
 	private readonly record struct Pending(byte[]? Payload, long Ticks, long Version, bool Finalized);
-	private readonly record struct Row(DataStorePartitionKey Key, long Ticks, int Offset, int Length, bool Finalized);
+	internal readonly record struct Row(DataStorePartitionKey Key, long Ticks, int Offset, int Length, bool Finalized);
 
-	private sealed class Block(long id, byte[] payload, Row[] rows, BlockMaintenanceBudget budget)
+	internal sealed class Block(long id, byte[]? payload, Row[] rows, BlockMaintenanceBudget budget, BlockPayloadStorage.PayloadFile? file = null, BlockPayloadRow[]? payloadRows = null, byte[]? headers = null)
 	{
 		public long Id { get; } = id;
-		public byte[] Payload { get; } = payload;
+		public byte[] Payload => payload ?? throw new InvalidOperationException("Cold payloads require asynchronous acquisition.");
+		public bool IsResident => payload != null;
+		public int PayloadLength => payload?.Length ?? File!.Length;
+		public BlockPayloadStorage.PayloadFile? File { get; } = file;
+		public BlockPayloadRow[]? PayloadRows { get; } = payloadRows;
+		public byte[]? Headers { get; } = headers;
 		// Metadata is mutable only under _gate; readers capture a row by value under that lock.
 		public Row[] Rows { get; } = rows;
 		public long LiveBytes;
 		public int LiveRows;
 		// Protected by _gate. A destination may have no live rows between publication batches.
 		public bool PublicationInProgress;
-		public long Size => Payload.LongLength + (long)Rows.Length * Unsafe.SizeOf<Row>();
+		public long Size => (payload?.LongLength ?? 0) + (long)Rows.Length * Unsafe.SizeOf<Row>() + (long)(PayloadRows?.Length ?? 0) * Unsafe.SizeOf<BlockPayloadRow>() + (Headers?.LongLength ?? 0);
 		private readonly Lock _lifetime = new();
 		private int _readers;
 		private bool _retired;
+		private BlockPayloadMemory? _residentPayload;
 		public BlockMaintenanceBudget.Lease? ScratchCoverage { get; set; }
+
+		public void TrackResidentPayload(BlockPayloadMemory memory)
+		{
+			if (payload != null)
+			{
+				Debug.Assert(_residentPayload == null);
+				_residentPayload = memory;
+				memory.Add(payload.LongLength);
+			}
+		}
+
+		private void ReleaseResidentPayload()
+		{
+			_residentPayload?.Add(-(payload?.LongLength ?? 0));
+			_residentPayload = null;
+		}
 
 		public void Acquire()
 		{
 			lock (_lifetime)
 			{
 				Debug.Assert(!_retired);
+				File?.Acquire();
 				_readers++;
 			}
 		}
@@ -117,9 +148,11 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 		{
 			lock (_lifetime)
 			{
+				File?.Release();
 				if (--_readers == 0 && _retired)
 				{
 					budget.AddRetired(-Size, ScratchCoverage);
+					ReleaseResidentPayload();
 				}
 			}
 		}
@@ -127,11 +160,19 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 		{
 			lock (_lifetime)
 			{
-				Debug.Assert(!_retired);
+				if (_retired)
+				{
+					return;
+				}
 				_retired = true;
+				File?.Retire();
 				if (_readers != 0)
 				{
 					budget.AddRetired(Size, ScratchCoverage);
+				}
+				else
+				{
+					ReleaseResidentPayload();
 				}
 			}
 		}
@@ -144,11 +185,14 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 	}
 
 	[Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
-	public BlockPartitionStore(IOptionsMonitor<DataStoreSettings> settings, BlockPartitionStoreOptions? options = null, BlockMaintenanceBudget? budget = null, BlockMaintenanceService? coordinator = null)
+	public BlockPartitionStore(IOptionsMonitor<DataStoreSettings> settings, BlockPartitionStoreOptions? options = null, BlockMaintenanceBudget? budget = null, BlockMaintenanceService? coordinator = null, BlockPayloadStorage? payloadStorage = null)
 	{
 		_settings = settings;
 		_options = options ?? new();
 		_options.Validate();
+		_residentPayload = new(_options.Table, _options.Keyspace);
+		_residentPayload.Add(0);
+		_payloadStorage = _options.PagePayloads ? payloadStorage ?? throw new ArgumentNullException(nameof(payloadStorage)) : null;
 		_index = new(_options.MaxPartitionRecords);
 		_readerHandoff = _options.HandoffToReaders ? new() { Table = _options.Table } : null;
 		_coordinator = coordinator;
@@ -255,7 +299,75 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 		}
 	}
 
+	internal ReadLease? CaptureRead(DataStorePartitionKey key)
+	{
+		Block block;
+		Row row;
+		BlockPayloadRow? payloadRow;
+		ReadOnlyMemory<byte> header;
+		int cohort = -1;
+		bool lockTaken = false;
+		try
+		{
+			if (_options.HandoffOnlyOnContention)
+			{
+				// An unregistered reader never queues on the store lock. Either it owns the lock
+				// before a publisher can acquire it, or it registers before the blocking Enter.
+				lockTaken = _gate.TryEnter();
+				if (!lockTaken)
+				{
+					BeforeContendedReadAdmission?.Invoke();
+				}
+			}
+			if (!lockTaken)
+			{
+				cohort = _readerHandoff?.Enter() ?? -1;
+			}
+			AfterReadAdmission?.Invoke();
+			if (!lockTaken)
+			{
+				_gate.Enter();
+				lockTaken = true;
+			}
+			if (_pending.TryGetValue(key, out Pending pending))
+			{
+				if (pending.Payload == null)
+				{
+					return null;
+				}
+				return new ReadLease(new DataStorePartitionValue(pending.Payload!, pending.Finalized, new DateTime(pending.Ticks, DateTimeKind.Utc)), pending.Payload.AsMemory(0, Math.Min(pending.Payload.Length, _options.PayloadHeaderLength)));
+			}
+			if (!_index.TryGetValue(key, out Location location))
+			{
+				return null;
+			}
+			block = _blocks[location.BlockId];
+			row = block.Rows[location.Row];
+			payloadRow = block.PayloadRows?[location.Row];
+			header = block.Headers != null ? block.Headers.AsMemory(location.Row * _options.PayloadHeaderLength, _options.PayloadHeaderLength)
+				: block.Payload.AsMemory(row.Offset, Math.Min(row.Length, _options.PayloadHeaderLength));
+			// Capture ownership before dropping the metadata lock. Published arrays are never pooled or reused.
+			block.Acquire();
+		}
+		finally
+		{
+			if (lockTaken)
+			{
+				_gate.Exit();
+			}
+			// Handoff waits for metadata/value capture only. Payload copies retain their block independently.
+			if (cohort >= 0)
+			{
+				_readerHandoff!.Exit(cohort);
+			}
+		}
+		return new ReadLease(this, block, row, payloadRow, header);
+	}
+
 	public long Upsert(DataStorePartitionKey key, DataStorePartitionValue value, bool deferMerge = false)
+		=> UpsertCore(key, value, deferMerge, false, null);
+
+	private long UpsertCore(DataStorePartitionKey key, DataStorePartitionValue value, bool deferMerge, bool payloadMatches, BlockPayloadStorage.PayloadFile? prepared, BlockPayloadRow preparedRow = default, byte[]? preparedHeader = null)
 	{
 		byte[] payload = value.GetFirstRow();
 		long delta;
@@ -269,6 +381,7 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 			if (exists)
 			{
 				ReadOnlySpan<byte> resident;
+				bool canCompare = true;
 				long ticks;
 				bool finalized;
 				if (previous.BlockId == 0)
@@ -281,11 +394,13 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 				{
 					Block block = _blocks[previous.BlockId];
 					Row row = block.Rows[previous.Row];
-					resident = block.Payload.AsSpan(row.Offset, row.Length);
+					canCompare = block.IsResident;
+					resident = canCompare ? block.Payload.AsSpan(row.Offset, row.Length) : default;
+					previousSize = row.Length;
 					ticks = row.Ticks;
 					finalized = row.Finalized;
 				}
-				if (resident.SequenceEqual(payload))
+				if (payloadMatches || (canCompare && resident.SequenceEqual(payload)))
 				{
 					if (ticks == value.LastLogWriteTimeUtc.Ticks && finalized == value.IsFinalized)
 					{
@@ -306,7 +421,10 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 					_metadataUpdates++;
 					return 0; // Metadata neither invalidates payload nor advances the packing cadence.
 				}
-				previousSize = resident.Length;
+				if (canCompare)
+				{
+					previousSize = resident.Length;
+				}
 			}
 			if (!exists)
 			{
@@ -317,8 +435,13 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 			if (_options.MaxPendingBytes != long.MaxValue && payload.LongLength > Math.Min(_options.MaxPendingBytes, _options.TargetBlockBytes))
 			{
 				long directVersion = checked(_version + 1);
-				Block direct = new(Interlocked.Increment(ref s_nextBlockId), payload,
-					new[] { new Row(key, value.LastLogWriteTimeUtc.Ticks, 0, payload.Length, value.IsFinalized) }, _budget);
+				if (UsesPayloadFiles && prepared == null)
+				{
+					throw new InvalidOperationException("Oversized paged writes require asynchronous admission.");
+				}
+				BlockPayloadRow[]? payloadRows = prepared == null ? null : new[] { preparedRow };
+				Block direct = new(Interlocked.Increment(ref s_nextBlockId), prepared == null ? payload : null,
+					new[] { new Row(key, value.LastLogWriteTimeUtc.Ticks, 0, payload.Length, value.IsFinalized) }, _budget, prepared, payloadRows, preparedHeader);
 				direct.LiveRows = 1;
 				direct.LiveBytes = payload.Length;
 				AddBlock(direct);
@@ -332,7 +455,7 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 					throw;
 				}
 				_pending.Remove(key);
-				_pendingBytes -= oldPending.Payload?.Length ?? 0;
+				AdjustPendingBytes(-(oldPending.Payload?.Length ?? 0));
 				if (_pending.Count == 0)
 				{
 					_pendingSince = 0;
@@ -363,7 +486,7 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 			}
 			_pending[key] = new(payload, value.LastLogWriteTimeUtc.Ticks, version, value.IsFinalized);
 			_version = version;
-			_pendingBytes += payload.Length - (oldPending.Payload?.Length ?? 0);
+			AdjustPendingBytes(payload.Length - (oldPending.Payload?.Length ?? 0));
 			if (exists && previous.BlockId != 0)
 			{
 				RemoveLive(previous);
@@ -426,7 +549,7 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 			_pending[key] = new(null, 0, version, false);
 			_version = version;
 			_index.Remove(key);
-			_pendingBytes -= oldPending.Payload?.Length ?? 0;
+			AdjustPendingBytes(-(oldPending.Payload?.Length ?? 0));
 			if (previous.BlockId != 0)
 			{
 				RemoveLive(previous);
@@ -460,8 +583,8 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 	private void Retire(Block block)
 	{
 		_blocks.Remove(block.Id);
-		_physicalBytes -= block.Payload.Length;
-		_metadataBytes -= (long)block.Rows.Length * Unsafe.SizeOf<Row>();
+		_physicalBytes -= block.PayloadLength;
+		_metadataBytes -= (long)block.Rows.Length * Unsafe.SizeOf<Row>() + (long)(block.PayloadRows?.Length ?? 0) * Unsafe.SizeOf<BlockPayloadRow>() + (block.Headers?.LongLength ?? 0);
 		block.Retire();
 	}
 
@@ -498,9 +621,9 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 				RequestPacking(_packingRequested ? _flushTrigger : "cadence");
 			}
 		}
-		else
+		else if (!UsesPayloadFiles)
 		{
-			Maintain(force: false, CancellationToken.None);
+			CompleteResident(MaintainAsync(force: false, CancellationToken.None));
 		}
 		// Exact logical byte accounting happens at mutation publication; moving payload never changes it.
 		return 0;
@@ -530,11 +653,11 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 	}
 
 	/// <summary>Scheduled packing and selective reclamation; concurrent newer work remains eligible for a later pass.</summary>
-	internal bool Reclaim(CancellationToken token)
+	internal async ValueTask<bool> ReclaimAsync(CancellationToken token)
 	{
 		try
 		{
-			bool complete = Maintain(force: true, token);
+			bool complete = await MaintainAsync(force: true, token);
 			if (!complete)
 			{
 				QueueReclamationRetry();
@@ -558,8 +681,27 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 
 	/// <summary>Standalone test/benchmark entry point for the same reclamation policy.</summary>
 	internal bool Drain(CancellationToken token = default) => Reclaim(token);
+	internal bool Reclaim(CancellationToken token)
+	{
+		if (UsesPayloadFiles)
+		{
+			throw new InvalidOperationException("Paged maintenance requires the asynchronous API.");
+		}
+		return CompleteResident(ReclaimAsync(token));
+	}
+	internal ValueTask<bool> DrainAsync(CancellationToken token = default) => ReclaimAsync(token);
 
-	private bool Maintain(bool force, CancellationToken token)
+	private bool CompleteResident(ValueTask<bool> operation)
+	{
+		if (UsesPayloadFiles)
+		{
+			throw new InvalidOperationException("Paged maintenance requires the asynchronous API.");
+		}
+		// The resident path has no asynchronous I/O; legacy standalone callers retain their synchronous API.
+		return operation.GetAwaiter().GetResult();
+	}
+
+	private async ValueTask<bool> MaintainAsync(bool force, CancellationToken token)
 	{
 		if (!_maintenance.TryEnter())
 		{
@@ -586,7 +728,8 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 				while (true)
 				{
 					token.ThrowIfCancellationRequested();
-					if (!FlushBlock(generation, version, token, out bool finished))
+					(bool progress, bool finished) = await FlushBlockAsync(generation, version, token);
+					if (!progress)
 					{
 						return false;
 					}
@@ -628,7 +771,7 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 			foreach (long id in candidates)
 			{
 				token.ThrowIfCancellationRequested();
-				if (!CompactBlock(id, generation, token))
+				if (!await CompactBlockAsync(id, generation, token))
 				{
 					return false;
 				}
@@ -666,20 +809,20 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 		return lease;
 	}
 
-	private bool FlushBlock(long generation, long throughVersion, CancellationToken token, out bool finished)
+	private async ValueTask<(bool Progress, bool Finished)> FlushBlockAsync(long generation, long throughVersion, CancellationToken token)
 	{
 		KeyValuePair<DataStorePartitionKey, Pending>[] captured;
 		BlockMaintenanceBudget.Lease? reservation;
 		int payloadBytes = 0, rows = 0;
 		string trigger;
-		finished = false;
+		bool finished = false;
 		lock (_gate)
 		{
 			trigger = _flushTrigger;
 			if (_generation != generation)
 			{
 				finished = true;
-				return true;
+				return (true, finished);
 			}
 			int count = 0;
 			foreach (Pending pending in _pending.Values)
@@ -703,14 +846,14 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 			if (count == 0)
 			{
 				finished = true;
-				return true;
+				return (true, finished);
 			}
 			// Include captured input ownership (a concurrent overwrite can drop the original dictionary reference),
 			// the output payload, and both metadata arrays, before allocating any of them.
-			reservation = Reserve(2L * payloadBytes + (long)count * Unsafe.SizeOf<KeyValuePair<DataStorePartitionKey, Pending>>() + (long)rows * Unsafe.SizeOf<Row>());
+			reservation = Reserve((UsesPayloadFiles ? 1L : 2L) * payloadBytes + (long)count * Unsafe.SizeOf<KeyValuePair<DataStorePartitionKey, Pending>>() + (long)rows * (Unsafe.SizeOf<Row>() + (UsesPayloadFiles ? Unsafe.SizeOf<BlockPayloadRow>() + _options.PayloadHeaderLength : 0)));
 			if (reservation == null)
 			{
-				return false;
+				return (false, finished);
 			}
 			try
 			{
@@ -742,7 +885,10 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 			Block? block = null;
 			try
 			{
-				byte[] payload = new byte[payloadBytes];
+				byte[]? payload = UsesPayloadFiles ? null : new byte[payloadBytes];
+				await using BlockPayloadStorage.Writer? writer = UsesPayloadFiles ? await _payloadStorage!.CreateAsync(payloadBytes, _residentPayload, token) : null;
+				BlockPayloadRow[]? payloadRows = UsesPayloadFiles ? new BlockPayloadRow[rows] : null;
+				byte[]? headers = UsesPayloadFiles ? new byte[checked(rows * _options.PayloadHeaderLength)] : null;
 				Row[] packed = new Row[rows];
 				int offset = 0, rowIndex = 0;
 				foreach ((DataStorePartitionKey key, Pending pending) in captured)
@@ -752,12 +898,22 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 					{
 						continue;
 					}
-					pending.Payload.CopyTo(payload, offset);
+					if (writer != null)
+					{
+						CopyPayloadHeader(pending.Payload, pending.Payload.Length, headers!.AsSpan(rowIndex * _options.PayloadHeaderLength, _options.PayloadHeaderLength));
+						payloadRows![rowIndex] = new(BlockPayloadChecksum.Compute(pending.Payload));
+						await writer.Stream.WriteAsync(pending.Payload, token);
+					}
+					else
+					{
+						pending.Payload.CopyTo(payload!, offset);
+					}
 					packed[rowIndex++] = new(key, pending.Ticks, offset, pending.Payload.Length, pending.Finalized);
 					offset += pending.Payload.Length;
 					bytesCopied += pending.Payload.Length;
 				}
-				block = new(Interlocked.Increment(ref s_nextBlockId), payload, packed, _budget) { ScratchCoverage = reservation };
+				BlockPayloadStorage.PayloadFile? file = writer != null ? await writer.CompleteAsync(token) : null;
+				block = new(Interlocked.Increment(ref s_nextBlockId), payload, packed, _budget, file, payloadRows, headers) { ScratchCoverage = reservation };
 				BeforeFlushPublish?.Invoke();
 				rowIndex = 0;
 				for (int start = 0; start < captured.Length;)
@@ -769,7 +925,7 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 						if (_generation != generation)
 						{
 							finished = true;
-							return true;
+							return (true, finished);
 						}
 						if (start == 0)
 						{
@@ -790,7 +946,7 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 								block.LiveBytes += pending.Payload.Length;
 								block.LiveRows++;
 								_packedBytes += pending.Payload.Length;
-								_pendingBytes -= pending.Payload.Length;
+								AdjustPendingBytes(-pending.Payload.Length);
 							}
 							_pending.Remove(key);
 						}
@@ -808,7 +964,7 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 					}
 					_readerHandoff?.Wait(token);
 				}
-				return true;
+				return (true, finished);
 			}
 			finally
 			{
@@ -827,6 +983,11 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 	// The scratch lease owns all builder arrays until this cleanup finishes, including across Clear.
 	private void FinishPublication(Block? block, long generation)
 	{
+		if (block != null && (!_blocks.TryGetValue(block.Id, out Block? current) || !ReferenceEquals(current, block)))
+		{
+			block.Retire();
+			return;
+		}
 		if (block != null && _generation == generation && block.PublicationInProgress)
 		{
 			block.PublicationInProgress = false;
@@ -837,14 +998,21 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 		}
 	}
 
+	private void AdjustPendingBytes(long delta)
+	{
+		_pendingBytes += delta;
+		_residentPayload.Add(delta);
+	}
+
 	private void AddBlock(Block block)
 	{
 		_blocks.Add(block.Id, block);
-		_physicalBytes += block.Payload.Length;
-		_metadataBytes += (long)block.Rows.Length * Unsafe.SizeOf<Row>();
+		block.TrackResidentPayload(_residentPayload);
+		_physicalBytes += block.PayloadLength;
+		_metadataBytes += (long)block.Rows.Length * Unsafe.SizeOf<Row>() + (long)(block.PayloadRows?.Length ?? 0) * Unsafe.SizeOf<BlockPayloadRow>() + (block.Headers?.LongLength ?? 0);
 	}
 
-	private bool CompactBlock(long id, long generation, CancellationToken token)
+	private async ValueTask<bool> CompactBlockAsync(long id, long generation, CancellationToken token)
 	{
 		Block source;
 		BlockMaintenanceBudget.Lease? reservation;
@@ -861,7 +1029,7 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 				return true;
 			}
 			payloadBytes = checked((int)source.LiveBytes);
-			reservation = Reserve(source.Size + payloadBytes + (long)source.LiveRows * (Unsafe.SizeOf<Row>() + sizeof(int)));
+			reservation = Reserve(source.Size + payloadBytes + (long)source.LiveRows * (Unsafe.SizeOf<Row>() + sizeof(int) + (UsesPayloadFiles ? Unsafe.SizeOf<BlockPayloadRow>() + _options.PayloadHeaderLength : 0)));
 			if (reservation == null)
 			{
 				return false;
@@ -897,18 +1065,33 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 			Block? replacement = null;
 			try
 			{
-				byte[] payload = new byte[payloadBytes];
+				byte[]? payload = UsesPayloadFiles ? null : new byte[payloadBytes];
+				await using BlockPayloadStorage.Writer? writer = UsesPayloadFiles ? await _payloadStorage!.CreateAsync(payloadBytes, _residentPayload, token) : null;
+				BlockPayloadRow[]? payloadRows = UsesPayloadFiles ? new BlockPayloadRow[rows.Length] : null;
+				byte[]? headers = UsesPayloadFiles ? new byte[checked(rows.Length * _options.PayloadHeaderLength)] : null;
 				int offset = 0;
 				for (int i = 0; i < selected.Length; i++)
 				{
 					token.ThrowIfCancellationRequested();
 					Row row = rows[i];
-					source.Payload.AsSpan(row.Offset, row.Length).CopyTo(payload.AsSpan(offset));
+					if (writer != null)
+					{
+						byte[] bytes = source.IsResident ? source.Payload.AsSpan(row.Offset, row.Length).ToArray()
+							: await _payloadStorage!.ReadAsync(source.File!, row.Offset, row.Length, source.PayloadRows![selected[i]].Checksum, false, token);
+						CopyPayloadHeader(bytes, bytes.Length, headers!.AsSpan(i * _options.PayloadHeaderLength, _options.PayloadHeaderLength));
+						payloadRows![i] = source.PayloadRows?[selected[i]] ?? new(BlockPayloadChecksum.Compute(bytes));
+						await writer.Stream.WriteAsync(bytes, token);
+					}
+					else
+					{
+						source.Payload.AsSpan(row.Offset, row.Length).CopyTo(payload!.AsSpan(offset));
+					}
 					rows[i] = row with { Offset = offset };
 					offset += row.Length;
 					bytesCopied += row.Length;
 				}
-				replacement = new(Interlocked.Increment(ref s_nextBlockId), payload, rows, _budget) { ScratchCoverage = reservation };
+				BlockPayloadStorage.PayloadFile? file = writer != null ? await writer.CompleteAsync(token) : null;
+				replacement = new(Interlocked.Increment(ref s_nextBlockId), payload, rows, _budget, file, payloadRows, headers) { ScratchCoverage = reservation };
 				BeforeCompactionPublish?.Invoke();
 				for (int start = 0; start < rows.Length;)
 				{
@@ -1003,7 +1186,8 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 			_reclaimCandidates = null;
 			_coordinator?.Forget(this);
 			LastBulkLoad = null;
-			_logicalBytes = _pendingBytes = _packedBytes = _physicalBytes = _metadataBytes = _writes = _retryAfter = 0;
+			AdjustPendingBytes(-_pendingBytes);
+			_logicalBytes = _packedBytes = _physicalBytes = _metadataBytes = _writes = _retryAfter = 0;
 		}
 	}
 

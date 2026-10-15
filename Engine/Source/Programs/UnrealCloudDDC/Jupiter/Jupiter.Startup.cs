@@ -129,6 +129,7 @@ namespace Jupiter
 				.Validate(o => !o.DiskBackedRebuild.Enabled || o.DiskBackedRebuild.HasValidLimits(),
 					"Disk-backed rebuilds require positive spool limits with MaxConcurrentSpoolBytes at least MaxSpoolBytes.")
 				.Validate(o => !o.BlockPartitions.Enabled || o.BlockPartitions.HasValidLimits(), "Block partitions require finite positive pending limits, maintenance concurrency, and at least 16 MiB maintenance headroom.")
+				.Validate(o => !o.BlockPartitions.PayloadPaging.Enabled || (o.BlockPartitions.Enabled && o.CompactPartitionsEnabled && o.DiskBackedRebuild.HasValidLimits()), "Ref payload paging requires Block, Compact selection and valid disk replay limits.")
 				.Validate(o => o.SpeculativeHydration.IsValid(), "DataStore speculative hydration requires valid modes, positive concurrency, non-empty selectors, and no duplicate selectors.");
 			services.AddSingleton(typeof(CompressedBufferUtils), CreateCompressedBufferUtils);
 
@@ -142,6 +143,8 @@ namespace Jupiter
 			services.AddSingleton<ReplicationLogFactory>();
 
 			services.AddSingleton<BlockMaintenanceService>();
+			services.AddSingleton<BlockPayloadStorage>();
+			services.AddHostedService<BlockPayloadStorage>(p => p.GetRequiredService<BlockPayloadStorage>());
 
 			services.AddSingleton<DataStoreRefreshService>();
 			services.AddHostedService<DataStoreRefreshService>(p => p.GetRequiredService<DataStoreRefreshService>());

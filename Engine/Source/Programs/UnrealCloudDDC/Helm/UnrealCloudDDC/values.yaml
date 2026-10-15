@@ -5,6 +5,13 @@ config:
 ##
   HostSwaggerDocumentation: false
 
+## Local storage for optional Block payload paging
+## 
+  DataStore:
+    BlockPartitions:
+      PayloadPaging:
+        RootDir: /data/block-page-cache
+
 
 ## Number of replicas
 ##
@@ -521,6 +528,12 @@ dashboard:
 
 ## Worker configuration
 worker:
+
+  config:
+    DataStore:
+      BlockPartitions:
+        PayloadPaging:
+          RootDir: /data/block-page-cache
 
   ## Set to enable seperate deployments for background workers
   enabled: false

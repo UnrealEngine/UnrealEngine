@@ -303,6 +303,12 @@ public interface IDataStoreTableObject<TObjectType>
 	static abstract void Deserialize(byte[] payload, out TObjectType record);
 	static abstract bool HasSortKey();
 	static abstract byte[] GetSortKey(TObjectType self);
+
+	/// <summary>Serialized prefix retained in memory when payload paging is selected; zero opts out.</summary>
+	static virtual int PayloadHeaderLength => 0;
+
+	/// <summary>Validates the resident prefix against the complete serialized length without reading the payload.</summary>
+	static virtual void ValidatePayloadHeader(ReadOnlySpan<byte> header, int serializedLength) { }
 }
 
 /// <summary>
@@ -343,7 +349,7 @@ internal static class DataStoreRebuildTestHooks
 	internal static Action<DataStoreSegmentId>? DeferredSegmentReplayed;
 }
 
-internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectType : struct, IDataStoreTableObject<TObjectType>
+internal partial class DataStoreTablePartition<TObjectType> : IDisposable where TObjectType : struct, IDataStoreTableObject<TObjectType>
 {
 	private readonly ILogger<DataStoreTablePartition<TObjectType>> _logger;
 	private readonly Tracer _tracer;
@@ -457,7 +463,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				// "By" is the UCUM code for bytes, which is what OpenTelemetry expects here - "Byte" is not a
 				// unit any consumer recognises
 				unit: "By",
-				description: "Current total byte size of all values held in a DataStore partition."));
+				description: "Logical serialized-value bytes in hydrated DataStore partitions, including paged-out payloads; excludes metadata."));
 
 		// Only duration and entry count go to the meter, and deliberately without the prefix - a tag per prefix would be
 		// thousands of series per table. The per load log line carries the prefix and the rest of the detail.
@@ -506,7 +512,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	{
 		return _storeSelection.Engine switch
 		{
-			PartitionStoreEngine.Block => ActivatorUtilities.CreateInstance<BlockPartitionStore>(_provider, _storeSelection.BlockOptions with { Table = _type.ToString(), Keyspace = _keyspaceId.ToString(), Prefix = _prefix }),
+			PartitionStoreEngine.Block => ActivatorUtilities.CreateInstance<BlockPartitionStore>(_provider, _storeSelection.BlockOptions with { PayloadHeaderLength = TObjectType.PayloadHeaderLength, ValidatePayloadHeader = TObjectType.ValidatePayloadHeader, PagePayloads = _type == TableType.Ref && _provider.GetService<BlockPayloadStorage>()?.Enabled == true, Table = _type.ToString(), Keyspace = _keyspaceId.ToString(), Prefix = _prefix }),
 			PartitionStoreEngine.Compact => ActivatorUtilities.CreateInstance<CompactPartitionStore>(_provider),
 			_ => new DictionaryRecordStore(),
 		};
@@ -981,7 +987,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			}
 
 			DiskBackedRebuildSettings staging = _settings.CurrentValue.DiskBackedRebuild;
-			if (shadow is IPartitionDiskBuildStore disk && staging.Enabled)
+			if (shadow is IPartitionDiskBuildStore disk && (staging.Enabled || shadow is BlockPartitionStore { UsesPayloadFiles: true }))
 			{
 				using IDisposable? stagingScope = _logger.BeginScope(new Dictionary<string, object>
 				{
@@ -1030,14 +1036,15 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 					token.ThrowIfCancellationRequested();
 					try
 					{
-						shadowBytes += value.HasValue ? shadow.Upsert(key, value.Value, deferMerge: true) : shadow.Remove(key, deferMerge: true);
+						using BlockPartitionStore.WriteReservation admission = await ((BlockPartitionStore)shadow).ReserveWriteAsync(key, value?.GetFirstRow(), token);
+						shadowBytes += admission.Publish(value);
 						return;
 					}
 					catch (PartitionAdmissionException)
 					{
 						// This private replacement has no foreground reservations. Pack bounded work and
 						// retry this mutation, waiting cooperatively if other stores own the shared budget.
-						if (!((BlockPartitionStore)shadow).TryPackPending(token))
+						if (!await ((BlockPartitionStore)shadow).TryPackPendingAsync(token))
 						{
 							await Task.Delay(10, token);
 						}
@@ -1045,10 +1052,10 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				}
 			}
 
-			bool TryReadPending(DataStorePartitionKey key, out DataStorePartitionValue live)
+			async ValueTask<DataStorePartitionValue?> ReadPendingAsync(DataStorePartitionKey key)
 			{
-				live = default;
-				return !dirtyKeys.ContainsKey(key) && !replayedDeletes.Contains(key) && !shadow.TryGetValue(key, out _) && TryReadRecord(key, out live);
+				return !dirtyKeys.ContainsKey(key) && !replayedDeletes.Contains(key) && !((BlockPartitionStore)shadow).ContainsKey(key)
+					? await ReadRecordAsync(key, token) : null;
 			}
 			HashSet<DataStorePartitionKey> reconciledReads = new();
 
@@ -1065,7 +1072,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 					// budget waits must stay outside the publication monitor used by read reservations.
 					foreach (DataStorePartitionKey key in dirtyKeys.Keys)
 					{
-						await ReconcileBlockMutationAsync(key, TryReadRecord(key, out DataStorePartitionValue live) ? live : null);
+						await ReconcileBlockMutationAsync(key, await ReadRecordAsync(key, token));
 					}
 				}
 
@@ -1075,7 +1082,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 					{
 						foreach (DataStorePartitionKey key in _pendingRefreshes.Keys)
 						{
-							if (reconciledReads.Add(key) && TryReadPending(key, out DataStorePartitionValue live))
+							if (reconciledReads.Add(key) && await ReadPendingAsync(key) is DataStorePartitionValue live)
 							{
 								await ReconcileBlockMutationAsync(key, live);
 							}
@@ -1364,7 +1371,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 							// can repeatedly consume the allowance on older versions of these same keys.
 							using CancellationTokenSource packing = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 							packing.CancelAfter(_blockMaintenance?.TurnDuration ?? TimeSpan.FromMilliseconds(100));
-							if (!blockStore.TryPackPending(packing.Token))
+							if (!await blockStore.TryPackPendingAsync(packing.Token))
 							{
 								throw;
 							}
@@ -1391,7 +1398,12 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				// a partition that can then never hydrate again.
 				_store.Clear();
 				long residentBytes;
-				if (_store is IPartitionPayloadStore payloadStore && _tableLog is IDataStoreHydrationSource source)
+				if (_store is BlockPartitionStore { UsesPayloadFiles: true } paged)
+				{
+					residentBytes = await paged.BulkLoadFromDiskAsync(ReadLogAsync(), _settings.CurrentValue.DiskBackedRebuild,
+						_provider.GetRequiredService<IOptionsMonitor<BufferedPayloadOptions>>().CurrentValue.FilesystemTempPayloadRoot, _logger, cancellationToken);
+				}
+				else if (_store is IPartitionPayloadStore payloadStore && _tableLog is IDataStoreHydrationSource source)
 				{
 					residentBytes = await payloadStore.BulkLoadPayloadsAsync(async append =>
 					{
@@ -1496,7 +1508,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	private async Task ApplyReplayMutationAsync(DataStorePartitionKey key, DataStorePartitionValue value, CancellationToken token)
 	{
 		using IDisposable? mutation = _serializeMutations ? await _mutations.AcquireAsync(key, token) : null;
-		using BlockPartitionStore.WriteReservation? admission = (_store as BlockPartitionStore)?.ReserveWrite(key, value.IsDeleted() ? null : value.GetFirstRow());
+		using BlockPartitionStore.WriteReservation? admission = _store is BlockPartitionStore replayBlock ? await replayBlock.ReserveWriteAsync(key, value.IsDeleted() ? null : value.GetFirstRow(), token) : null;
 		if (value.IsDeleted())
 		{
 			RemoveRecord(key, deferMerge: true, admission: admission);
@@ -1519,7 +1531,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 		bool hasSortKey = TObjectType.HasSortKey();
 		byte[] payload = TObjectType.Serialize(record);
-		using BlockPartitionStore.WriteReservation? admission = (_store as BlockPartitionStore)?.ReserveWrite(key, payload);
+		using BlockPartitionStore.WriteReservation? admission = _store is BlockPartitionStore writeBlock ? await writeBlock.ReserveWriteAsync(key, payload, cancellationToken) : null;
 
 		// only commit to the log if this record is finalized
 		// we have to always commit values to the log even if they are not finalized as they are needed in redis to be able to finalize a put from a separate pod
@@ -1625,11 +1637,13 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		{
 			return;
 		}
-		if (!TryReadRecord(key, out DataStorePartitionValue value) || value.IsDeleted() || !value.IsFinalized)
+		DataStorePartitionValue? selected = await ReadRecordAsync(key, cancellationToken);
+		if (!selected.HasValue || selected.Value.IsDeleted() || !selected.Value.IsFinalized)
 		{
 			return;
 		}
 
+		DataStorePartitionValue value = selected.Value;
 		byte[] payload = value.GetFirstRow();
 		// Preserve knowledge from the consistent read even if that Redis entry has since expired.
 		if (knownRecentValue != null && !ByteArrayComparer.Default.Equals(payload, knownRecentValue))
@@ -1658,7 +1672,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		{
 			pending.AttemptedPayload = payload;
 		}
-		using BlockPartitionStore.WriteReservation? admission = (_store as BlockPartitionStore)?.ReserveWrite(key, payload);
+		using BlockPartitionStore.WriteReservation? admission = _store is BlockPartitionStore writeBlock ? await writeBlock.ReserveWriteAsync(key, payload, cancellationToken) : null;
 		async Task AppendAsync() => await InsertIntoLogAsync(key, payload, cancellationToken);
 		async Task NotifyAsync()
 		{
@@ -1745,6 +1759,9 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	/// wrong "no" destroys data, not for ordinary reads which are happy to treat a degraded miss as a miss.
 	/// </summary>
 	public async Task<DataStorePartitionValue?> FindAsync(DataStorePartitionKey key, bool consistentRead, bool throwOnIncompleteState, CancellationToken cancellationToken)
+		=> (await FindRecordAsync(key, consistentRead, throwOnIncompleteState, true, cancellationToken)).Value;
+
+	private async Task<DataStorePartitionValue?> FindResidentAsync(DataStorePartitionKey key, bool consistentRead, bool throwOnIncompleteState, CancellationToken cancellationToken)
 	{
 		using OperationScope op = BeginOperation();
 		bool shouldAttemptConsistentRead = consistentRead && _tableLog.ReadRecentValueSupported;
@@ -1850,7 +1867,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			foreach (DataStorePartitionKey key in block.EnumerateKeys(() => (BlockPartitionStore)_store))
 			{
 				cancellationToken.ThrowIfCancellationRequested();
-				if (TryReadRecord(key, out DataStorePartitionValue value))
+				if (await ReadRecordAsync(key, cancellationToken) is DataStorePartitionValue value)
 				{
 					yield return (key, value);
 				}
@@ -2026,7 +2043,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				return PartitionMaintenanceOutcome.Skipped;
 			}
 			// Packing, cohort waits and reservations run without the partition publication lock.
-			bool completed = block.Reclaim(cancellationToken);
+			bool completed = await block.ReclaimAsync(cancellationToken);
 			lock (_swapLock)
 			{
 				if (generation != _rebuildGeneration || !ReferenceEquals(block, _store))

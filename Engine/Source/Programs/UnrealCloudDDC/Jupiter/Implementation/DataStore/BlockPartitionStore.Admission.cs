@@ -28,7 +28,7 @@ internal sealed partial class BlockPartitionStore
 	/// The partition holds a keyed mutation lease until publication and fences replacement against that lease.
 	/// Reserve before the durable append; rejection leaves the log and serving state untouched.
 	/// </summary>
-	internal WriteReservation ReserveWrite(DataStorePartitionKey key, byte[]? payload)
+	internal WriteReservation ReserveWrite(DataStorePartitionKey key, byte[]? payload, DateTime? comparedWriteTime = null, bool compared = false)
 	{
 		lock (_gate)
 		{
@@ -38,7 +38,7 @@ internal sealed partial class BlockPartitionStore
 				EnsureRecordCapacity();
 			}
 			// Metadata-only writes need no pending storage. The keyed lease prevents deletion/overwrite until commit.
-			DateTime? matchingPayloadWriteTimeUtc = payload != null ? GetMatchingPayloadWriteTime(key, payload) : null;
+			DateTime? matchingPayloadWriteTimeUtc = compared ? comparedWriteTime : payload != null ? GetMatchingPayloadWriteTime(key, payload) : null;
 			bool unchanged = matchingPayloadWriteTimeUtc.HasValue;
 			bool direct = !unchanged && _options.MaxPendingBytes != long.MaxValue && payload != null && payload.LongLength > Math.Min(_options.MaxPendingBytes, _options.TargetBlockBytes);
 			// Packing can consume the previous pending entry while the append awaits. Reserve the full
@@ -85,6 +85,48 @@ internal sealed partial class BlockPartitionStore
 		}
 	}
 
+	internal async ValueTask<WriteReservation> ReserveWriteAsync(DataStorePartitionKey key, byte[]? payload, CancellationToken token)
+	{
+		if (!UsesPayloadFiles || payload == null)
+		{
+			return ReserveWrite(key, payload);
+		}
+		while (true)
+		{
+			token.ThrowIfCancellationRequested();
+			using ReadLease? read = CaptureRead(key);
+			DataStorePartitionValue? previous = read != null ? await read.ReadAsync(false, token) : null;
+			bool matches = previous.HasValue && previous.Value.GetFirstRow().AsSpan().SequenceEqual(payload);
+			WriteReservation reservation;
+			lock (_gate)
+			{
+				if (read != null ? !read.MatchesCurrent(this, key) : _index.TryGetValue(key, out _))
+				{
+					continue;
+				}
+				reservation = ReserveWrite(key, payload, matches ? previous!.Value.LastLogWriteTimeUtc : null, compared: true);
+			}
+			try
+			{
+				if (!matches && _options.MaxPendingBytes != long.MaxValue && payload.LongLength > Math.Min(_options.MaxPendingBytes, _options.TargetBlockBytes))
+				{
+					byte[] header = new byte[_options.PayloadHeaderLength];
+					CopyPayloadHeader(payload, payload.Length, header);
+					BlockPayloadRow row = new(BlockPayloadChecksum.Compute(payload));
+					await using BlockPayloadStorage.Writer writer = await _payloadStorage!.CreateAsync(payload.Length, _residentPayload, token);
+					await writer.Stream.WriteAsync(payload, token);
+					reservation.SetPrepared(await writer.CompleteAsync(token), row, header);
+				}
+				return reservation;
+			}
+			catch
+			{
+				reservation.Dispose();
+				throw;
+			}
+		}
+	}
+
 	private DateTime? GetMatchingPayloadWriteTime(DataStorePartitionKey key, byte[] payload)
 	{
 		if (_pending.TryGetValue(key, out Pending pending))
@@ -97,7 +139,7 @@ internal sealed partial class BlockPartitionStore
 		}
 		Block block = _blocks[location.BlockId];
 		Row row = block.Rows[location.Row];
-		return block.Payload.AsSpan(row.Offset, row.Length).SequenceEqual(payload) ? new DateTime(row.Ticks, DateTimeKind.Utc) : null;
+		return block.IsResident && block.Payload.AsSpan(row.Offset, row.Length).SequenceEqual(payload) ? new DateTime(row.Ticks, DateTimeKind.Utc) : null;
 	}
 
 	// Only one idle state is retained per partition. The value handle carries a version so copies cannot
@@ -111,6 +153,9 @@ internal sealed partial class BlockPartitionStore
 		internal int Entries;
 		internal bool NewKey, Active, Direct;
 		internal DateTime? MatchingPayloadWriteTimeUtc;
+		internal BlockPayloadStorage.PayloadFile? Prepared;
+		internal BlockPayloadRow PreparedRow;
+		internal byte[]? PreparedHeader;
 	}
 
 	internal readonly struct WriteReservation(WriteReservationState state, long version) : IDisposable
@@ -134,6 +179,21 @@ internal sealed partial class BlockPartitionStore
 			}
 		}
 
+		internal void SetPrepared(BlockPayloadStorage.PayloadFile file, BlockPayloadRow row, byte[] header)
+		{
+			lock (state.Owner._gate)
+			{
+				if (!IsActive)
+				{
+					file.Retire();
+					throw new InvalidOperationException("Paged write was invalidated during preparation.");
+				}
+				state.Prepared = file;
+				state.PreparedRow = row;
+				state.PreparedHeader = header;
+			}
+		}
+
 		private bool IsActive => state.Active && version == state.Version && state.Generation == state.Owner._generation;
 		internal long Publish(DataStorePartitionValue? value)
 		{
@@ -149,8 +209,21 @@ internal sealed partial class BlockPartitionStore
 					throw new InvalidOperationException("Block write reservation no longer matches its store or payload.");
 				}
 				DataStorePartitionKey key = state.Key;
+				bool matches = state.MatchingPayloadWriteTimeUtc.HasValue;
+				BlockPayloadStorage.PayloadFile? prepared = state.Prepared;
+				BlockPayloadRow preparedRow = state.PreparedRow;
+				byte[]? preparedHeader = state.PreparedHeader;
+				state.Prepared = null;
 				Dispose();
-				return value == null ? owner.Remove(key, deferMerge: true) : owner.Upsert(key, value.Value, deferMerge: true);
+				try
+				{
+					return value == null ? owner.Remove(key, deferMerge: true) : owner.UpsertCore(key, value.Value, true, matches, prepared, preparedRow, preparedHeader);
+				}
+				catch
+				{
+					prepared?.Retire();
+					throw;
+				}
 			}
 		}
 		public void Dispose()
@@ -182,6 +255,9 @@ internal sealed partial class BlockPartitionStore
 					owner._spareWriteReservation ??= state;
 				}
 				state.Active = false;
+				state.Prepared?.Retire();
+				state.Prepared = null;
+				state.PreparedHeader = null;
 				state.Payload = null;
 				state.MatchingPayloadWriteTimeUtc = null;
 				state.Key = default;
@@ -211,6 +287,15 @@ internal sealed partial class BlockPartitionStore
 	/// <summary>Packs one pending block for a background replay or private rebuild that needs room to continue.</summary>
 	internal bool TryPackPending(CancellationToken token)
 	{
+		if (UsesPayloadFiles)
+		{
+			throw new InvalidOperationException("Paged maintenance requires the asynchronous API.");
+		}
+		return CompleteResident(TryPackPendingAsync(token));
+	}
+
+	internal async ValueTask<bool> TryPackPendingAsync(CancellationToken token)
+	{
 		if (!_maintenance.TryEnter())
 		{
 			return false;
@@ -231,7 +316,8 @@ internal sealed partial class BlockPartitionStore
 				generation = _generation;
 				version = _version;
 			}
-			return FlushBlock(generation, version, token, out _);
+			(bool progress, _) = await FlushBlockAsync(generation, version, token);
+			return progress;
 		}
 		finally
 		{
@@ -249,11 +335,11 @@ internal sealed partial class BlockPartitionStore
 		}
 	}
 
-	private Task<BlockRetryOutcome> RetryPackingAsync(CancellationToken token)
+	private async Task<BlockRetryOutcome> RetryPackingAsync(CancellationToken token)
 	{
 		if (!_maintenance.TryEnter())
 		{
-			return Task.FromResult(BlockRetryOutcome.Deferred);
+			return BlockRetryOutcome.Deferred;
 		}
 		try
 		{
@@ -268,9 +354,10 @@ internal sealed partial class BlockPartitionStore
 				version = _version;
 			}
 			// One block per turn. Requeue at the tail so a large partition cannot monopolize the worker.
-			if (!FlushBlock(generation, version, token, out _))
+			(bool packed, _) = await FlushBlockAsync(generation, version, token);
+			if (!packed)
 			{
-				return Task.FromResult(BlockRetryOutcome.Deferred);
+				return BlockRetryOutcome.Deferred;
 			}
 			long candidate = 0;
 			bool reclaimed = false;
@@ -292,7 +379,7 @@ internal sealed partial class BlockPartitionStore
 			}
 			if (candidate != 0)
 			{
-				bool progress = CompactBlock(candidate, generation, token);
+				bool progress = await CompactBlockAsync(candidate, generation, token);
 				lock (_gate)
 				{
 					if (progress && _reclaimCandidates?.Count > 0 && _reclaimCandidates.Peek() == candidate)
@@ -300,7 +387,7 @@ internal sealed partial class BlockPartitionStore
 						_reclaimCandidates.Dequeue();
 					}
 				}
-				return Task.FromResult(progress ? BlockRetryOutcome.More : BlockRetryOutcome.Deferred);
+				return progress ? BlockRetryOutcome.More : BlockRetryOutcome.Deferred;
 			}
 			lock (_gate)
 			{
@@ -315,7 +402,7 @@ internal sealed partial class BlockPartitionStore
 						_pending.TrimExcess();
 					}
 				}
-				return Task.FromResult(finished ? BlockRetryOutcome.Complete : BlockRetryOutcome.More);
+				return finished ? BlockRetryOutcome.Complete : BlockRetryOutcome.More;
 			}
 		}
 		finally

@@ -19,7 +19,7 @@ internal sealed partial class BlockPartitionStore
 	public BlockBulkLoadStatistics? LastBulkLoad { get; private set; }
 
 	public Task<long> BulkLoadAsync(IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries)
-		=> BulkLoadPayloadsAsync(async append =>
+		=> UsesPayloadFiles ? BulkLoadFromDiskAsync(entries, _settings.CurrentValue.DiskBackedRebuild, _payloadStorage!.ReplayRoot, _payloadStorage.Logger, CancellationToken.None) : BulkLoadPayloadsAsync(async append =>
 		{
 			await foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in entries)
 			{
@@ -38,6 +38,10 @@ internal sealed partial class BlockPartitionStore
 	internal async Task<long> BulkLoadPayloadsAsync(Func<PartitionPayloadConsumer, Task> replay, CancellationToken token = default)
 	{
 		token.ThrowIfCancellationRequested();
+		if (UsesPayloadFiles)
+		{
+			throw new InvalidOperationException("Paged hydration requires the owned asynchronous disk replay path.");
+		}
 		(long generation, long version) = CaptureBulkLoadVersion();
 		using PartitionReplayBuffer buffer = new(20);
 		long sourceBytes = 0;
@@ -55,7 +59,7 @@ internal sealed partial class BlockPartitionStore
 		int count = entries.Length;
 		ulong[] prefixes = ArrayPool<ulong>.Shared.Rent(count);
 		int[]? order = null;
-		BlockPartitionStore built = new(_settings, _options, _budget);
+		BlockPartitionStore built = new(_settings, _options, _budget, null, _payloadStorage);
 		try
 		{
 			order = ArrayPool<int>.Shared.Rent(count);
@@ -177,7 +181,7 @@ internal sealed partial class BlockPartitionStore
 			(_blocks, built._blocks) = (built._blocks, _blocks);
 			(_pending, built._pending) = (built._pending, _pending);
 			_logicalBytes = built._logicalBytes;
-			_pendingBytes = 0;
+			AdjustPendingBytes(-_pendingBytes);
 			_packedBytes = built._packedBytes;
 			_physicalBytes = built._physicalBytes;
 			_metadataBytes = built._metadataBytes;

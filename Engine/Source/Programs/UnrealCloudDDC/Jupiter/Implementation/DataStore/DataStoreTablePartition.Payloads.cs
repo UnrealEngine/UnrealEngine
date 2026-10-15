@@ -1,0 +1,105 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Jupiter.DataStore;
+
+internal partial class DataStoreTablePartition<TObjectType>
+{
+	private BlockPartitionStore.ReadLease? CapturePagedRead(DataStorePartitionKey key)
+	{
+		BlockPartitionStore store;
+		do
+		{
+			store = (BlockPartitionStore)_store;
+			BlockPartitionStore.ReadLease? read = store.CaptureRead(key);
+			if (read != null)
+			{
+				return read;
+			}
+		} while (!ReferenceEquals(store, _store));
+		return null;
+	}
+
+	private async ValueTask<DataStorePartitionValue?> ReadRecordAsync(DataStorePartitionKey key, CancellationToken token)
+	{
+		if (_store is not BlockPartitionStore { UsesPayloadFiles: true })
+		{
+			return TryReadRecord(key, out DataStorePartitionValue value) ? value : null;
+		}
+		using BlockPartitionStore.ReadLease? read = CapturePagedRead(key);
+		return read != null ? await read.ReadAsync(false, token) : null;
+	}
+
+	internal async Task<PartitionReadResult> FindRecordAsync(DataStorePartitionKey key, bool consistentRead, bool throwOnIncompleteState, bool includePayload, CancellationToken token)
+	{
+		if (_store is not BlockPartitionStore { UsesPayloadFiles: true })
+		{
+			return new(await FindResidentAsync(key, consistentRead, throwOnIncompleteState, token), null);
+		}
+		using OperationScope operation = BeginOperation();
+		bool consistent = consistentRead && _tableLog.ReadRecentValueSupported;
+		Task<byte[]?> recentTask = consistent ? _tableLog.ReadRecentValueAsync(key) : Task.FromResult<byte[]?>(null);
+		await EnsureHydrationAsync(token);
+		token.ThrowIfCancellationRequested();
+		BlockPartitionStore.ReadLease? captured = CapturePagedRead(key);
+		RefreshWork? refresh = null;
+		try
+		{
+			if (captured != null && captured.IsFinalized && (ShouldRefresh(captured.LastLogWriteTimeUtc) || HasFailedRefresh(key)))
+			{
+				captured.Dispose();
+				captured = null;
+				lock (_swapLock)
+				{
+					// Reserve retention protection atomically with selection, before doing any cold I/O.
+					captured = CapturePagedRead(key);
+					if (captured != null && captured.IsFinalized && (ShouldRefresh(captured.LastLogWriteTimeUtc) || HasFailedRefresh(key))
+						&& (!_pendingRefreshes.TryGetValue(key, out RefreshWork? existing) || existing.Generation != _refreshGeneration))
+					{
+						refresh = new(this, key, _refreshGeneration, consistent ? recentTask : null);
+						_pendingRefreshes[key] = refresh;
+						Interlocked.Increment(ref _inFlightOperations);
+					}
+				}
+			}
+			if (_backgroundRefreshEnabled && refresh != null)
+			{
+				if (!_refreshService!.TryEnqueue(refresh))
+				{
+					refresh.Dispose();
+				}
+				refresh = null; // Ownership moved to the worker, or admission released it.
+			}
+			byte[]? recent = await recentTask.WaitAsync(token);
+			if (!_backgroundRefreshEnabled && refresh != null)
+			{
+				await RefreshAsync(key, token, refresh, knownRecentValue: recent);
+			}
+			if (recent != null)
+			{
+				if (recent.Length == 0)
+				{
+					ThrowIfStateIncomplete(throwOnIncompleteState);
+					return default;
+				}
+				bool finalized = captured?.IsFinalized ?? false;
+				return includePayload ? new(new DataStorePartitionValue(recent, finalized), null)
+					: new(null, new PartitionRecordMetadata(recent.AsMemory(0, Math.Min(recent.Length, TObjectType.PayloadHeaderLength)), recent.Length, DateTime.UtcNow, finalized));
+			}
+			if (captured == null)
+			{
+				ThrowIfStateIncomplete(throwOnIncompleteState);
+				return default;
+			}
+			return includePayload ? new(await captured.ReadAsync(true, token), null) : new(null, captured.Metadata);
+		}
+		finally
+		{
+			captured?.Dispose();
+			refresh?.Dispose();
+		}
+	}
+}

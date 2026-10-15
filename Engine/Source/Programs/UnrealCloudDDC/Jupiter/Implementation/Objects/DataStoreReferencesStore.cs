@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
-using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -37,7 +38,14 @@ public class DataStoreReferencesStore : IReferencesStore
 		// the caller can not afford a false miss, so let the partition raise instead of us turning that into a
 		// RefNotFoundException below
 		bool throwOnIncompleteState = opFlags.HasFlag(IReferencesStore.OperationFlags.ThrowOnIncompleteState);
-		DataStorePartitionValue? value = await _refTable.FindAsync(GetKeyspace(ns), bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), consistentRead: consistentRead, throwOnIncompleteState: throwOnIncompleteState, cancellationToken: cancellationToken);
+		PartitionReadResult result = await _refTable.FindRecordAsync(GetKeyspace(ns), bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key),
+			consistentRead, throwOnIncompleteState, fieldFlags.HasFlag(IReferencesStore.FieldFlags.IncludePayload), cancellationToken);
+		if (result.Metadata is { } metadata)
+		{
+			DataStoreRefRecord metadataRecord = DataStoreRefRecord.DeserializeMetadata(metadata.Header.Span, metadata.PayloadLength);
+			return metadataRecord.ToRefRecord(ns, bucket, key, metadata.IsFinalized, fieldFlags);
+		}
+		DataStorePartitionValue? value = result.Value;
 
 		if (value == null)
 		{
@@ -177,6 +185,24 @@ public class DataStoreReferencesStore : IReferencesStore
 
 internal record struct DataStoreRefRecord : IDataStoreTableObject<DataStoreRefRecord>
 {
+	private const int HashLength = 20;
+	public static int PayloadHeaderLength => HashLength + sizeof(int);
+
+	public static void ValidatePayloadHeader(ReadOnlySpan<byte> header, int serializedLength) => ReadHeader(header, serializedLength);
+
+	private static IoHash ReadHeader(ReadOnlySpan<byte> header, int serializedLength)
+	{
+		if (serializedLength < PayloadHeaderLength || header.Length < PayloadHeaderLength
+			|| BinaryPrimitives.ReadInt32LittleEndian(header[HashLength..]) != serializedLength - PayloadHeaderLength)
+		{
+			throw new InvalidDataException("Invalid serialized Ref record header.");
+		}
+		return new IoHash(header[..HashLength]);
+	}
+
+	public static DataStoreRefRecord DeserializeMetadata(ReadOnlySpan<byte> header, int serializedLength)
+		=> new() { BlobHash = ReadHeader(header, serializedLength), Blob = Array.Empty<byte>() };
+
 	public IoHash BlobHash { get; set; }
 
 	public byte[] Blob { get; set; }
@@ -214,10 +240,10 @@ internal record struct DataStoreRefRecord : IDataStoreTableObject<DataStoreRefRe
 
 	public static byte[] Serialize(DataStoreRefRecord self)
 	{
-		byte[] payload = new byte[20 + 4 + self.Blob.Length];
+		byte[] payload = new byte[PayloadHeaderLength + self.Blob.Length];
 		MemoryWriter writer = new MemoryWriter(payload);
 
-		writer.WriteFixedLengthBytes(self.BlobHash.ToByteArray().AsSpan()[..20]);
+		writer.WriteFixedLengthBytes(self.BlobHash.ToByteArray().AsSpan()[..HashLength]);
 		writer.WriteInt32(self.Blob.Length);
 		writer.WriteFixedLengthBytes(self.Blob);
 
@@ -226,13 +252,11 @@ internal record struct DataStoreRefRecord : IDataStoreTableObject<DataStoreRefRe
 
 	public static void Deserialize(byte[] payload, out DataStoreRefRecord record)
 	{
-		MemoryReader reader = new MemoryReader(payload);
-		BlobId hash = new BlobId(reader.ReadFixedLengthBytes(20).ToArray());
-		int blobLength = reader.ReadInt32();
-		Debug.Assert(reader.RemainingMemory.Length == blobLength);
-		byte[] blob = reader.ReadFixedLengthBytes(blobLength).ToArray();
-
-		record = new DataStoreRefRecord(hash, blob);
+		record = new DataStoreRefRecord
+		{
+			BlobHash = ReadHeader(payload, payload.Length),
+			Blob = payload.AsSpan(PayloadHeaderLength).ToArray(),
+		};
 	}
 
 	public static bool HasSortKey()

@@ -62,6 +62,13 @@ public class DataStoreTable<TObjectType> where TObjectType : struct, IDataStoreT
 		return value;
 	}
 
+	internal async Task<PartitionReadResult> FindRecordAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key,
+		bool consistentRead, bool throwOnIncompleteState, bool includePayload, CancellationToken token)
+	{
+		DataStoreTablePartition<TObjectType> partition = await GetPartitionForPrefixAsync(keyspace, prefix, token);
+		return await partition.FindRecordAsync(key, consistentRead, throwOnIncompleteState, includePayload, token);
+	}
+
 	private ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>> GetPartitionsForKeyspace(KeyspaceId keyspace)
 	{
 		ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>> partitions = _partitions.GetOrAdd(keyspace, _ => new ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>>());

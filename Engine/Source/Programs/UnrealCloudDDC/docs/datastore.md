@@ -259,7 +259,7 @@ Collection removes expired segments from local and remote storage. Rebuilding re
 
 The same schedule packs pending Block values and selectively reclaims partially obsolete blocks, including resident partitions with no collected segments. Fully dead blocks retire promptly; ordinary daytime packing does not compact partially live blocks. A retention rebuild takes precedence when both reasons are pending. Collections and writes that remain unfinished are kept for a later pass, and reclamation never hydrates a cold partition. `DeferRebuildToSchedule: false` changes the timing of retention replay only; resident Block reclamation still uses the schedule.
 
-Compact and Block partition rebuilds stage replay payloads in temporary files by default to reduce managed memory use while keeping the existing partition available for reads. Files use the `partition-rebuilds` subdirectory of `PayloadBuffering.FilesystemTempPayloadRoot`. `DataStore.DiskBackedRebuild.Enabled: false` returns subsequent rebuilds to in-memory replay. Cold hydration and incremental merges are unaffected.
+Compact and Block partition rebuilds stage replay payloads in temporary files by default to reduce managed memory use while keeping the existing partition available for reads. Files use the `partition-rebuilds` subdirectory of `PayloadBuffering.FilesystemTempPayloadRoot`. `DataStore.DiskBackedRebuild.Enabled: false` returns subsequent rebuilds to in-memory replay. Cold hydration and incremental merges are unaffected unless Block payload paging is enabled.
 
 Disk-backed rebuilds resolve keys and spool offsets in small metadata pages, avoiding whole-entry-array copies as the replay index grows. Survivor metadata and spool read order also use pages, and Block builds its final directory leaves directly. Replay metadata follows the peak live key count, and packing metadata follows the survivor count; page-reference arrays and Compact's final snapshot columns can still be large, and disk staging does not impose a total-memory bound.
 
@@ -412,7 +412,8 @@ DataStore metrics are exported through the normal OpenTelemetry pipeline. `OTEL_
 | `datastore.startup.reconcile.duration` | Startup reconciliation duration in milliseconds; a startup-only histogram may be lost by some collectors. |
 | `datastore.startup.duration`, `datastore.startup.count` | Re-emitted per-operation startup high-water duration in milliseconds and count; distinguish these from a single total startup duration. |
 | `datastore.operation.duration` | Operation latency in milliseconds, labeled by `datastore.operation`; includes flush and refresh work. |
-| `datastore.partition.size` | Resident value bytes by table/keyspace; compare with total process memory. |
+| `datastore.partition.size` | Logical value bytes in hydrated partitions by table/keyspace, including paged-out payloads; excludes metadata and is not a resident-memory metric. |
+| `datastore.block.resident_payload_bytes` | Retained Block payload bytes with the same table/keyspace labels: pending records, resident packed blocks and cached paged records, including retained retired generations. |
 | `datastore.partition.load.duration`, `.entries` | Replay duration and entry count; use load-operation tags to separate hydration and rebuild. |
 | `datastore.partition.load.segments_skipped` | Unreadable segments were skipped. Investigate incomplete state; readiness is insufficient. |
 | `datastore.partition.hydration.waits`, `.wait.duration` | Request-path cold-partition encounters and wait duration in milliseconds. |
@@ -486,3 +487,48 @@ A payload larger than the packing target or pending-byte allowance uses a dedica
 The durable log format and retention rules are unchanged. The current native cold-replay limit is 939,524,096 simultaneous live keys; allocation and available memory can constrain loads sooner. Intermediate replay occupancy can exceed the final survivor count.
 
 To switch back to Compact, drain incoming traffic and shut down normally, allowing refresh draining, Block worker shutdown and final log flushing/upload to complete. Restart with `DataStore.BlockPartitions.Enabled: false` and `DataStore.CompactPartitionsEnabled: true`, using the same durable log storage. Confirm the selected engine in startup logs. The switch changes the in-memory representation and requires no durable-log conversion; the target host still needs enough memory to hydrate the dataset.
+
+
+### Optional Block payload paging
+
+`DataStore.BlockPartitions.PayloadPaging.Enabled` defaults to `false`. Enabling it keeps immutable Block payloads on local disk and caches requested records in memory. The storage capability is generic (`PagePayloads` internally); the production factory selects it only for Ref tables. Blob and Cid payloads remain resident. Paging requires `CompactPartitionsEnabled: true` and `BlockPartitions.Enabled: true`; all paging settings require a restart.
+
+For a Helm canary, add this to the deployment's values:
+
+```yaml
+config:
+  DataStore:
+    CompactPartitionsEnabled: true
+    BlockPartitions:
+      Enabled: true
+      PayloadPaging:
+        Enabled: true
+        # MaxDiskBytes: 0 # default: no serving-file ceiling
+        # MaxResidentBytes: 8589934592 # default: 8 GiB retained record cache
+```
+
+The chart's `values.yaml` defaults `config.DataStore.BlockPartitions.PayloadPaging.RootDir` and `worker.config.DataStore.BlockPartitions.PayloadPaging.RootDir` to `/data/block-page-cache`. Configure worker enablement and quotas separately under `worker.config` if testing paging on workers. Ensure the path is backed by writable ordinary disk on each selected workload; workers do not mount a data volume by default. Override `RootDir` for a different mount. Outside Helm, an absolute `RootDir` is required. Keep it outside `PayloadBuffering.FilesystemTempPayloadRoot`, whose cleanup recursively removes old temporary files; do not alias it into that tree through symlinks or bind mounts.
+
+| `PayloadPaging` setting | Default | Meaning |
+|---|---|---|
+| `Enabled` | `false` | Page Ref payloads for the process lifetime. |
+| `RootDir` | Empty; `/data/block-page-cache` in Helm | Dedicated serving directory on local disk. |
+| `MaxDiskBytes` | `0` (unlimited) | Optional per-process hard ceiling on payload files, including file headers, retired generations and failed deletions; negative values are invalid. |
+| `MaxResidentBytes` | `8589934592` (8 GiB) | Retained payload cache allowance, including an estimated per-entry overhead; zero disables caching. |
+| `IdleThreshold` | `1.00:00:00` | Expire cached records after 24 hours without a foreground payload read. Capacity pressure can evict them earlier. |
+| `SweepInterval` | `00:05:00` | Periodic idle-cache expiry and failed file-deletion retries; retirement also requests prompt cleanup in bounded batches. |
+| `MaxConcurrentReads` | `16` | Maximum admitted file reads. |
+| `MaxReadBytes` | `67108864` | In-flight read allowance, including header and possible cache copy. An oversized record runs alone and is charged at its full size. |
+| `MaxQueuedReads` | `128` | Maximum additional waiting read requests; excess requests receive retryable admission errors. |
+
+Cold hydration and rebuilds use the disk replay spool even when `DiskBackedRebuild.Enabled` is false. Its byte limits still apply. Surviving payloads are copied in bounded chunks into immutable serving files; replay history and complete serving payloads are not retained in a managed arena. Packing new writes and compacting old blocks also produce cold files. Startup trades additional disk I/O for reduced managed memory, so measure readiness duration on the intended storage.
+
+Keys, timestamps, finalization, lengths, integrity checks and the record-defined serialized header remain resident. `DataStoreRefRecord` declares and validates its header; metadata reads deserialize that same header, so Block has no Ref-specific field layout. Complete serialized records remain on disk for full reads and integrity validation. Metadata-only Ref requests avoid payload reads unless the existing seven-day retention refresh is due. Full reads validate and load only the requested record; refreshes, scans and rebuilds do not warm the foreground cache. Exact serialized-byte comparison still controls duplicate-write suppression. The cache's idle policy does not change durable retention. Cached responses are copied outside the shared cache lock. Evicted arrays remain charged, including their entry overhead, until copying readers release them; if those charges leave insufficient room, a read succeeds without caching its payload.
+
+Serving files are required for the current process: do not remove them as if they were disposable cache entries while it is running. Missing, truncated or corrupt payloads produce service-unavailable errors instead of missing-record responses. Retiring a payload generation requests prompt background eviction of its cached records. Cleanup notifications are coalesced and processed in bounded batches. Files remain owned while captured readers or writers use them; final release requests file cleanup, and failed deletion stays charged until a later retry. Restart reconstructs payload files from the existing durable logs and reclaims abandoned run directories. There is no on-disk format migration or reuse across restarts.
+
+Serving files grow without a configured ceiling by default. `MaxResidentBytes` evicts cached records from memory while preserving their disk payloads for later reads; it does not limit disk usage. A positive `MaxDiskBytes` is an optional hard ceiling, not a disk-cache eviction target. Reaching it can fail hydration or rebuilds, reject direct writes, and stall pending-write packing until space is reclaimed; sustained packing failures can exhaust pending admission. Physical disk exhaustion can cause the same failures even with no configured ceiling.
+
+Budget disk for current payload files, replacement/rebuild generations, reader-held retired files and the separate replay spool, alongside log files and temporary requests. Any configured ceiling applies per process. The 8 GiB resident cache is populated on demand; larger production working sets may benefit from a higher limit. The retained cache, pending writes, read buffers, resident metadata, response arrays and OS file cache are separate memory consumers; `MaxResidentBytes` is not a process-memory limit. `datastore.block.payload.*` metrics report disk bytes, retained payload bytes, admitted read-buffer bytes, requests, cache hits, file-read bytes/duration and read/cleanup errors. `datastore.partition.size` continues to count paged data, tagged by `datastore.table_type` and `datastore.keyspace`; it is the logical serialized-value size, not resident memory. `datastore.block.payload.cache_bytes` reports only retained cached payload arrays across the process, including retired entries and evicted arrays still held by copying readers; it excludes cache-entry overhead, partition metadata, pending/reserved writes and read buffers. `datastore.block.resident_payload_bytes` provides the comparable resident-payload count for Block partitions using the same table/keyspace labels as `datastore.partition.size`. It includes pending record payloads, resident packed blocks (including obsolete rows and reader-held retired blocks), and cached paged payload arrays until both cache ownership and copying readers release them. Rebuilds and cache eviction leave logical size unchanged unless the logical contents change. Resident bytes may exceed logical bytes during replacement or while obsolete/retired payloads are retained. The new metric excludes metadata, cache-entry overhead, construction/read buffers, response copies and OS page cache; it is not total process memory and does not cover Compact or Dictionary stores. Continue observing those separate components and process/container memory. The original cache gauge remains process-wide.
+
+Compare readiness time, GET latency/error rate, managed heap/GC, RSS, container anonymous/file memory and disk occupancy before expanding a canary. To roll back, drain traffic, shut down normally and restart with `PayloadPaging.Enabled: false`; allow enough memory to hydrate resident payloads again.

@@ -168,7 +168,7 @@ public class BlockAdmissionTests
 				}
 			}
 			Assert.IsTrue(capacity >= 512);
-			Assert.IsTrue(store.Reclaim(default));
+			Assert.IsTrue(await store.ReclaimAsync(default));
 			Assert.IsTrue(store.GetStatistics().PendingCapacity <= 3);
 			store.Upsert(Key(1000), new(new byte[1], true), deferMerge: true);
 			store.Clear();
@@ -235,7 +235,7 @@ public class BlockAdmissionTests
 		await fixture.Partition.InsertAsync(Key(1), Record(1), !finalized, default);
 		if (packed)
 		{
-			Assert.IsTrue(fixture.Store.Reclaim(default));
+			Assert.IsTrue(await fixture.Store.ReclaimAsync(default));
 			Assert.AreEqual(0, fixture.Store.GetStatistics().PendingEntries);
 		}
 		Assert.IsTrue(fixture.Store.TryGetValue(Key(1), out DataStorePartitionValue before));
@@ -273,7 +273,7 @@ public class BlockAdmissionTests
 		}
 		if (packed)
 		{
-			Assert.IsTrue(fixture.Store.Reclaim(default));
+			Assert.IsTrue(await fixture.Store.ReclaimAsync(default));
 			Assert.AreEqual(0, fixture.Store.GetStatistics().PendingEntries);
 		}
 		if (state == "deleted")
@@ -568,7 +568,7 @@ public class BlockAdmissionTests
 		await Assert.ThrowsExactlyAsync<PartitionAdmissionException>(() => fixture.Partition.IncrementallyHydrateAsync(segment, default));
 		for (int attempt = 0; attempt < 12 && fixture.Coordinator.PendingWork != 0; attempt++)
 		{
-			Assert.IsTrue(fixture.Store.Drain());
+			Assert.IsTrue(await fixture.Store.DrainAsync());
 			await Task.Delay(15);
 			await fixture.Coordinator.RunPassAsync(default);
 		}
@@ -926,11 +926,11 @@ public class BlockAdmissionTests
 			{
 				store.Upsert(Key(i), new(new byte[8], true), deferMerge: true);
 			}
-			Assert.IsTrue(store.Reclaim(default));
+			Assert.IsTrue(await store.ReclaimAsync(default));
 			store.Remove(Key(0), deferMerge: true);
 			using (BlockMaintenanceBudget.Lease held = fixture.Coordinator.Budget.TryReserve(1)!)
 			{
-				Assert.IsFalse(store.Reclaim(default));
+				Assert.IsFalse(await store.ReclaimAsync(default));
 			}
 			await fixture.Coordinator.StartAsync(default);
 			await EventuallyAsync(() => fixture.Coordinator.PendingWork == 0);
@@ -977,7 +977,7 @@ public class BlockAdmissionTests
 		fixture.AddRemote(segment, Key(1), DataStoreBlobRecord.Serialize(Record(1)));
 		fixture.AddRemote(segment, Key(2), DataStoreBlobRecord.Serialize(Record(2)));
 		await Assert.ThrowsExactlyAsync<PartitionAdmissionException>(() => fixture.Partition.IncrementallyHydrateAsync(segment, default));
-		Assert.IsTrue(fixture.Store.Reclaim(default));
+		Assert.IsTrue(await fixture.Store.ReclaimAsync(default));
 		TaskCompletionSource captured = Signal(), release = Signal();
 		int replays = 0;
 		fixture.BeforeReplay = async () =>
@@ -994,7 +994,7 @@ public class BlockAdmissionTests
 		{
 			fixture.AddRemote(segment, Key(3), DataStoreBlobRecord.Serialize(Record(3)));
 			await Assert.ThrowsExactlyAsync<PartitionAdmissionException>(() => fixture.Partition.IncrementallyHydrateAsync(segment, default));
-			Assert.IsTrue(fixture.Store.Reclaim(default));
+			Assert.IsTrue(await fixture.Store.ReclaimAsync(default));
 		}
 		finally
 		{
@@ -1177,23 +1177,23 @@ public class BlockAdmissionTests
 		{
 			store.Upsert(Key(1), new(new byte[8], true), deferMerge: true);
 			store.Upsert(Key(2), new(new byte[8], true), deferMerge: true);
-			Assert.IsTrue(store.Reclaim(default));
+			Assert.IsTrue(await store.ReclaimAsync(default));
 			store.Remove(Key(1), deferMerge: true);
 			using (BlockMaintenanceBudget.Lease held = fixture.Coordinator.Budget.TryReserve(1)!)
 			{
-				Assert.IsFalse(store.Reclaim(default));
+				Assert.IsFalse(await store.ReclaimAsync(default));
 			}
-			Assert.IsTrue(store.TryPackPending(default));
+			Assert.IsTrue(await store.TryPackPendingAsync(default));
 			store.Upsert(Key(3), new(new byte[8], true), deferMerge: true);
 			store.Upsert(Key(4), new(new byte[8], true), deferMerge: true);
 			while (store.GetStatistics().PendingEntries != 0)
 			{
-				Assert.IsTrue(store.TryPackPending(default));
+				Assert.IsTrue(await store.TryPackPendingAsync(default));
 			}
 			store.Remove(Key(3), deferMerge: true);
 			using (BlockMaintenanceBudget.Lease held = fixture.Coordinator.Budget.TryReserve(1)!)
 			{
-				Assert.IsFalse(store.Reclaim(default));
+				Assert.IsFalse(await store.ReclaimAsync(default));
 			}
 			await fixture.Coordinator.StartAsync(default);
 			await EventuallyAsync(() => fixture.Coordinator.PendingWork == 0);
@@ -1241,7 +1241,7 @@ public class BlockAdmissionTests
 			Action pressure = () => Assert.ThrowsExactly<PartitionAdmissionException>(() => store.ReserveWrite(Key(5), new byte[8]));
 			if (compact)
 			{
-				Assert.IsTrue(store.Reclaim(default));
+				Assert.IsTrue(await store.ReclaimAsync(default));
 				store.Remove(Key(1), deferMerge: true);
 				store.BeforeCompactionPublish = () =>
 				{
@@ -1254,7 +1254,7 @@ public class BlockAdmissionTests
 			{
 				store.BeforeFlushPublish = pressure;
 			}
-			Assert.IsTrue(store.Reclaim(default));
+			Assert.IsTrue(await store.ReclaimAsync(default));
 			CollectionAssert.AreEqual(new[] { "schedule" }, triggers);
 		}
 		finally
@@ -1281,7 +1281,7 @@ public class BlockAdmissionTests
 			await Assert.ThrowsExactlyAsync<PartitionAdmissionException>(() => fixture.Partition.IncrementallyHydrateAsync(segment, default));
 		}
 		Assert.IsTrue(fixture.Partition.IsDegraded);
-		Assert.IsTrue(fixture.Store.Reclaim(default));
+		Assert.IsTrue(await fixture.Store.ReclaimAsync(default));
 		fixture.SkipSegment = false;
 		await fixture.Partition.IncrementallyHydrateAsync(segment, default);
 		Assert.AreEqual(2, fixture.Store.Count);

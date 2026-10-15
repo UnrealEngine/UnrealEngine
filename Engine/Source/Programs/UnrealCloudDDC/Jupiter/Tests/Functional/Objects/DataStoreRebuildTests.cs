@@ -44,6 +44,8 @@ namespace Jupiter.FunctionalTests.References
 	public class DataStoreRebuildTests : FunctionalTestBase
 	{
 		protected virtual bool BlockEnabled => false;
+		protected virtual bool PagePayloads => false;
+		protected TestServer Server => _server!;
 		private const string TestNamespaceName = "test-namespace-datastore-rebuild";
 		private const string TestBucket = "bucket";
 		private static readonly NamespaceId s_testNamespace = new NamespaceId(TestNamespaceName);
@@ -165,6 +167,8 @@ namespace Jupiter.FunctionalTests.References
 				// Exercise both packed engines through their production settings and factory.
 				new KeyValuePair<string, string?>("DataStore:CompactPartitionsEnabled", bool.TrueString),
 				new KeyValuePair<string, string?>("DataStore:BlockPartitions:Enabled", BlockEnabled.ToString()),
+				new KeyValuePair<string, string?>("DataStore:BlockPartitions:PayloadPaging:Enabled", PagePayloads.ToString()),
+				new KeyValuePair<string, string?>("DataStore:BlockPartitions:PayloadPaging:RootDir", Path.Combine(_rootDir, "block-page-cache")),
 				new KeyValuePair<string, string?>("PayloadBuffering:FilesystemTempPayloadRoot", Path.Combine(_rootDir, "temp-payloads")),
 				new KeyValuePair<string, string?>("DataStore:DiskBackedRebuild:MaxSpoolBytes", "67108864"),
 				new KeyValuePair<string, string?>("DataStore:DiskBackedRebuild:MaxConcurrentSpoolBytes", "134217728"),
@@ -455,7 +459,7 @@ namespace Jupiter.FunctionalTests.References
 		/// Closes the current segment so its entries become readable by a rebuild's enumeration - which deliberately
 		/// skips the segment still open for writing.
 		/// </summary>
-		private async Task FlushLogAsync()
+		protected async Task FlushLogAsync()
 		{
 			IDataStoreTableLogService logService = _server!.Services.GetRequiredService<IDataStoreTableLogService>();
 			await logService.GetLogFor(Keyspace, TableType.Ref, TestBucket).FlushAsync();
@@ -486,7 +490,7 @@ namespace Jupiter.FunctionalTests.References
 			return agedCount;
 		}
 
-		private async Task SubmitReferenceAsync(RefId key, string objectContents)
+		protected async Task SubmitReferenceAsync(RefId key, string objectContents)
 		{
 			byte[] data = Encoding.ASCII.GetBytes(objectContents);
 			BlobId objectHash = BlobId.FromBlob(data);
@@ -499,7 +503,7 @@ namespace Jupiter.FunctionalTests.References
 			await result.EnsureSuccessStatusCodeWithMessageAsync();
 		}
 
-		private async Task VerifyReferenceAsync(RefId key, string objectContents)
+		protected async Task VerifyReferenceAsync(RefId key, string objectContents)
 		{
 			byte[] data = Encoding.ASCII.GetBytes(objectContents);
 			BlobId objectHash = BlobId.FromBlob(data);

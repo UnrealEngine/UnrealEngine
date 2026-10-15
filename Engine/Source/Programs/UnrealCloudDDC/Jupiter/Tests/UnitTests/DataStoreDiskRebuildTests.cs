@@ -353,10 +353,10 @@ public class DataStoreDiskRebuildTests
 			for (int i = 1; i <= 6; i++)
 			{
 				await fixture.Partition.InsertAsync(Key(i), Record((byte)i), i % 2 == 0, default);
-				Assert.IsTrue(original.Drain());
+				Assert.IsTrue(await original.DrainAsync());
 			}
 			await fixture.Partition.DeleteAsync(fixture.Key, default);
-			Assert.IsTrue(original.Drain());
+			Assert.IsTrue(await original.DrainAsync());
 		};
 		Assert.IsTrue(await fixture.Partition.RebuildIfPendingAsync(default));
 		IPartitionRecordStore rebuilt = Store(fixture);
@@ -403,7 +403,7 @@ public class DataStoreDiskRebuildTests
 			for (int i = 1; i <= 6; i++)
 			{
 				await fixture.Partition.InsertAsync(Key(i), Record((byte)i), true, default);
-				Assert.IsTrue(original.Drain());
+				Assert.IsTrue(await original.DrainAsync());
 			}
 		};
 		TaskCompletionSource<BlockMaintenanceBudget.Lease> atSwap = new(TaskCreationOptions.RunContinuationsAsynchronously);
