@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if WITH_GRDK
-
 #include "Modules/ModuleManager.h"
+
+#if WITH_GRDK
 
 #include "Online/OnlineServicesRegistry.h"
 #include "Online/OnlineServicesXbl.h"
@@ -52,5 +52,10 @@ void FOnlineServicesXblModule::ShutdownModule()
 /* UE::Online */ }
 
 IMPLEMENT_MODULE(UE::Online::FOnlineServicesXblModule, OnlineServicesXbl);
+
+#else
+
+// Without the GDK the module is still enabled by projects, so it must initialize as an empty module rather than fail engine startup
+IMPLEMENT_MODULE(FDefaultModuleImpl, OnlineServicesXbl);
 
 #endif // WITH_GRDK
