@@ -1085,7 +1085,7 @@ bool FMediaPlateCustomization::IsMediaPlateEventAllowedForPlayer(EMediaPlateEven
 			&& (!InMediaPlayer->IsPlaying() || InMediaPlayer->GetRate() != -1.0f);
 
 	case EMediaPlateEventState::Open:
-		return true; // The condition is implemented by the media plate already.
+		return !InMediaPlayer->IsReady() && !InMediaPlayer->IsPreparing();
 
 	case EMediaPlateEventState::Close:
 		return !InMediaPlayer->GetUrl().IsEmpty();

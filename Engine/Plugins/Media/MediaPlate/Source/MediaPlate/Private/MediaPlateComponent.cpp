@@ -90,7 +90,7 @@ namespace UE::MediaPlateComponent
 	/**
 	 * Legacy support code to extract a media path compatible with SpawnMediaSourceForString from the
 	 * existing MediaSource.
-	 * 
+	 *
 	 * @param InExternalMediaSource Existing media source we want to extract a path from.
 	 * @param InOuter Outer object for the temporary creation of a media source to validate.
 	 * @return Extracted path.
@@ -110,7 +110,7 @@ namespace UE::MediaPlateComponent
 			// Special case of img sequence.
 			// We need to extract a path that is compatible with SpawnMediaSourceForString.
 			// As it currently stands, this requires a valid file path with extension.
-			
+
 			MediaPath = MediaPath.RightChop(ImgPrefix.Len());
 
 			// This is going to be a directory name
@@ -244,12 +244,12 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		// Move the existing media source.
 		ExternalMediaSource = MediaPlateResource.ExternalMedia_DEPRECATED;
 		MediaPlateResource.ExternalMedia_DEPRECATED = nullptr;
-		
+
 		// Update external media path to match (as best we can).
 		MediaPlateResource.LoadExternalMedia(UE::MediaPlateComponent::ExtractExternalMediaPath(ExternalMediaSource, this));
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
+
 	// Ensure the external media source is loaded.
 	if (MediaPlateResource.Type == EMediaPlateResourceType::External && !ExternalMediaSource)
 	{
@@ -338,7 +338,7 @@ void UMediaPlateComponent::BeginDestroy()
 
 	// Ensure media resources are properly released.
 	Close();
-	
+
 	Super::BeginDestroy();
 }
 
@@ -352,10 +352,14 @@ void UMediaPlateComponent::TickComponent(float DeltaTime, enum ELevelTick TickTy
 
 	if (MediaPlayer != nullptr)
 	{
-		// Pending rate changes?
-		if (IntendedPlaybackState != ActualPlaybackState)
+		// Keep the intended rate while visibility temporarily pauses playback.
+		const float PlaybackRate = IntendedPlaybackState == EPlaybackState::Paused ? 0.0f : IntendedPlaybackRate;
+		const bool bPlaybackRateChanged = CurrentRate != PlaybackRate;
+
+		// Pending state or rate changes?
+		if (IntendedPlaybackState != ActualPlaybackState || bPlaybackRateChanged)
 		{
-			if (IntendedPlaybackState != PendingPlaybackState)
+			if (IntendedPlaybackState != PendingPlaybackState || bPlaybackRateChanged)
 			{
 				if (IntendedPlaybackState == EPlaybackState::Resume)
 				{
@@ -366,16 +370,18 @@ void UMediaPlateComponent::TickComponent(float DeltaTime, enum ELevelTick TickTy
 				PendingPlaybackState = IntendedPlaybackState;
 				if (IntendedPlaybackState == EPlaybackState::Playing)
 				{
-					if (FMath::IsNearlyZero(CurrentRate) || !MediaPlayer->SupportsRate(CurrentRate, /* Unthinned */ true))
+					if (FMath::IsNearlyZero(IntendedPlaybackRate) || !MediaPlayer->SupportsRate(IntendedPlaybackRate, /* Unthinned */ true))
 					{
-						CurrentRate = 1.f;
+						IntendedPlaybackRate = 1.f;
 					}
 
-					MediaPlayer->SetRate(CurrentRate);
+					MediaPlayer->SetRate(IntendedPlaybackRate);
+					CurrentRate = IntendedPlaybackRate;
 				}
 				else
 				{
 					MediaPlayer->Pause();
+					CurrentRate = 0.0f;
 				}
 			}
 		}
@@ -387,7 +393,7 @@ void UMediaPlateComponent::TickComponent(float DeltaTime, enum ELevelTick TickTy
 		// Perform visibility check only when not currently transitioning.
 		if (PendingPlaybackState == EPlaybackState::Unset)
 		{
-			if ((CurrentRate != 0.0f) || bWantsToPlayWhenVisible)
+			if ((IntendedPlaybackRate != 0.0f) || bWantsToPlayWhenVisible)
 			{
 				bool bIsVisible = IsVisible();
 				if (bIsVisible)
@@ -457,7 +463,7 @@ bool UMediaPlateComponent::IsEventStateChangeAllowed(EMediaPlateEventState InEve
 void UMediaPlateComponent::Open()
 {
 	bIsMediaPlatePlaying = true;
-	CurrentRate = bPlayOnOpen ? 1.0f : 0.0f;
+	IntendedPlaybackRate = bPlayOnOpen ? 1.0f : 0.0f;
 	IntendedPlaybackState = bPlayOnOpen ? EPlaybackState::Playing : EPlaybackState::Paused;
 	PendingPlaybackState = EPlaybackState::Unset;
 	ActualPlaybackState = EPlaybackState::Paused;
@@ -474,7 +480,7 @@ void UMediaPlateComponent::Open()
 			{
 				if (!PlayMediaSource(MediaSource, bPlayOnOpen))
 				{
-					UE_LOGF(LogMediaPlate, Warning, "Open Failed: failed to open media source \"%ls\".", *MediaSource->GetUrl());	
+					UE_LOGF(LogMediaPlate, Warning, "Open Failed: failed to open media source \"%ls\".", *MediaSource->GetUrl());
 				}
 			}
 			else
@@ -541,19 +547,19 @@ bool UMediaPlateComponent::Next()
 void UMediaPlateComponent::Play()
 {
 	IntendedPlaybackState = EPlaybackState::Playing;
-	CurrentRate = 1.0f;
+	IntendedPlaybackRate = 1.0f;
 }
 
 void UMediaPlateComponent::PlayReverse()
 {
 	IntendedPlaybackState = EPlaybackState::Playing;
-	CurrentRate = -1.f;
+	IntendedPlaybackRate = -1.f;
 }
 
 void UMediaPlateComponent::Pause()
 {
 	IntendedPlaybackState = EPlaybackState::Paused;
-	CurrentRate = 0.0f;
+	IntendedPlaybackRate = 0.0f;
 }
 
 bool UMediaPlateComponent::Previous()
@@ -620,12 +626,15 @@ bool UMediaPlateComponent::GetLoop()
 
 void UMediaPlateComponent::SetLoop(bool bInLoop)
 {
-	if (bLoop != bInLoop)
+	bLoop = bInLoop;
+	if (MediaPlayer != nullptr)
 	{
-		bLoop = bInLoop;
-		if (MediaPlayer != nullptr)
+		// Playlist looping is handled by Next(), so do not loop the current source.
+		const bool bIsPlaylist = MediaPlateResource.GetResourceType() == EMediaPlateResourceType::Playlist;
+		const bool bShouldLoop = bLoop && (bIsPlaylist == false);
+		if (MediaPlayer->IsLooping() != bShouldLoop)
 		{
-			MediaPlayer->SetLooping(bLoop);
+			MediaPlayer->SetLooping(bShouldLoop);
 		}
 	}
 }
@@ -946,14 +955,14 @@ void UMediaPlateComponent::TickOutput()
 
 float UMediaPlateComponent::GetProxyRate() const
 {
-	return CurrentRate;
+	return IntendedPlaybackRate;
 }
 
 bool UMediaPlateComponent::SetProxyRate(float Rate)
 {
-	CurrentRate = Rate;
+	IntendedPlaybackRate = Rate;
 	IntendedPlaybackState = Rate == 0.0f ? EPlaybackState::Paused : EPlaybackState::Playing;
-	return MediaPlayer ? MediaPlayer->SetRate(Rate) : true;
+	return true;
 }
 
 bool UMediaPlateComponent::IsExternalControlAllowed()
@@ -1006,14 +1015,14 @@ UMediaTexture* UMediaPlateComponent::ProxyGetMediaTexture(int32 LayerIndex, int3
 	if (MediaTexture != nullptr)
 	{
 		IncreaseMediaTextureProxyCount(TextureIndex);
-		
+
 		// Ensure internal media player is closed to not interfere with external one (audio in particular).
 		// todo: revisit this when audio proxying is supported. It might be possible to be more permissive.
 		if (IsMediaPlatePlaying())
 		{
 			Close();
 		}
-		
+
 		SetNormalMode(false);
 		if (TextureLayers.Num() < LayerIndex + 1)
 		{
@@ -1045,7 +1054,7 @@ UMediaTexture* UMediaPlateComponent::ProxyGetMediaTexture(int32 LayerIndex, int3
 void UMediaPlateComponent::ProxyReleaseMediaTexture(int32 LayerIndex, int32 TextureIndex)
 {
 	DecreaseMediaTextureProxyCount(TextureIndex);
-	
+
 	ProxySetTextureBlend(LayerIndex, TextureIndex, 0.0f);
 
 	if (LayerIndex < TextureLayers.Num())
@@ -1198,7 +1207,7 @@ void UMediaPlateComponent::ResumeWhenVisible()
 		if (ActualPlaybackState == EPlaybackState::Paused)
 		{
 			// Should we be playing?
-			if (CurrentRate != 0.0f && PendingPlaybackState == EPlaybackState::Unset)
+			if (IntendedPlaybackRate != 0.0f && PendingPlaybackState == EPlaybackState::Unset)
 			{
 				IntendedPlaybackState = EPlaybackState::Resume;
 			}
@@ -1349,6 +1358,9 @@ void UMediaPlateComponent::RemoveLetterboxes()
 
 void UMediaPlateComponent::OnMediaOpened(FString DeviceUrl)
 {
+	// Opening a source resets the player rate, so apply the intended rate again if needed.
+	CurrentRate = MediaPlayer ? MediaPlayer->GetRate() : 0.0f;
+
 	if (bResumeWhenOpened)
 	{
 		bResumeWhenOpened = false;
@@ -1650,7 +1662,7 @@ void UMediaPlateComponent::RefreshExternalMediaSource()
 void UMediaPlateComponent::RefreshActivePlaylist()
 {
 	UMediaSource* SelectedMediaSource = nullptr;
-	
+
 	switch (MediaPlateResource.GetResourceType())
 	{
 	case EMediaPlateResourceType::Playlist:
@@ -1676,7 +1688,7 @@ void UMediaPlateComponent::RefreshActivePlaylist()
 	// Note: Must create a new playlist even if no media source is specified in
 	// order to reset the previous media source.
 	ActivePlaylist = NewObject<UMediaPlaylist>(this, NAME_None, RF_Transactional);
-	
+
 	if (SelectedMediaSource)
 	{
 		ActivePlaylist->Add(SelectedMediaSource);
@@ -1725,14 +1737,14 @@ UMediaSoundComponent* UMediaPlateComponent::CreateMediaSoundComponent()
 		UE_LOGF(LogMediaPlate, Error, "Failed to create MediaSoundComponent: Missing Media Player.");
 		return nullptr;
 	}
-	
+
 	// Create a sound component.
 	if (UMediaSoundComponent* NewSoundComponent = NewObject<UMediaSoundComponent>(this, NAME_None))
 	{
 		NewSoundComponent->bIsUISound = true;
 		return NewSoundComponent;
 	}
-			
+
 	UE_LOGF(LogMediaPlate, Error, "Failed to create MediaSoundComponent.");
 	return nullptr;
 }
@@ -1776,6 +1788,10 @@ void UMediaPlateComponent::PostEditChangeProperty(FPropertyChangedEvent& Propert
 	else if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, bPlayOnlyWhenVisible))
 	{
 		PlayOnlyWhenVisibleChanged();
+	}
+	else if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, bLoop))
+	{
+		SetLoop(bLoop);
 	}
 	else if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, CacheSettings))
 	{
@@ -1827,7 +1843,7 @@ void UMediaPlateComponent::PostEditChangeChainProperty(FPropertyChangedChainEven
 	static const FName SourcePlaylistPropertyName = GET_MEMBER_NAME_CHECKED(FMediaPlateResource, SourcePlaylist);
 
 	const FName MemberName = InPropertyChangedEvent.GetMemberPropertyName();
-	
+
 	if (MemberName == TypePropertyName
 		|| MemberName == MediaAssetPropertyName
 		|| MemberName == ExternalMediaPathPropertyName
@@ -1840,8 +1856,8 @@ void UMediaPlateComponent::PostEditChangeChainProperty(FPropertyChangedChainEven
 void UMediaPlateComponent::PostEditUndo()
 {
 	Super::PostEditUndo();
-	
-	// Try to salvage the restored component. 
+
+	// Try to salvage the restored component.
 	RefreshMediaSoundComponent();
 
 	RefreshMediaPlateResource();
@@ -1883,7 +1899,8 @@ void UMediaPlateComponent::SwitchStates(EMediaPlateEventState State)
 		{
 			if (MediaPlayer != nullptr)
 			{
-				MediaPlayer->SetRate(GetReverseRate(MediaPlayer));
+				IntendedPlaybackRate = GetReverseRate(MediaPlayer);
+				IntendedPlaybackState = EPlaybackState::Playing;
 			}
 		}
 		break;
@@ -1891,7 +1908,8 @@ void UMediaPlateComponent::SwitchStates(EMediaPlateEventState State)
 		{
 			if (MediaPlayer != nullptr)
 			{
-				MediaPlayer->SetRate(GetForwardRate(MediaPlayer));
+				IntendedPlaybackRate = GetForwardRate(MediaPlayer);
+				IntendedPlaybackState = EPlaybackState::Playing;
 			}
 		}
 		break;

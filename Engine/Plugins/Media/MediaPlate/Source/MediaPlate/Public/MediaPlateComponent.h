@@ -429,7 +429,10 @@ private:
 	UPROPERTY(Blueprintgetter = IsMediaPlatePlaying, Category = "MediaPlate", meta = (AllowPrivateAccess = true))
 	bool bIsMediaPlatePlaying = false;
 
-	/** Desired rate of play that we want. */
+	/** Desired playback rate, retained while playback is paused due to visibility. */
+	float IntendedPlaybackRate = 0.0f;
+
+	/** Last playback rate successfully requested from the player. */
 	float CurrentRate = 0.0f;
 
 	enum class EPlaybackState
