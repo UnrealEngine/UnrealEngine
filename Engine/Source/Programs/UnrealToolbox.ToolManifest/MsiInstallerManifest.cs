@@ -183,6 +183,10 @@ namespace UnrealToolbox
 					throw InvalidField("installer.installHandoff", "requires a contained .exe, manualInstall=true, requiresElevation=false and hidden=false");
 				}
 			}
+			if (installer.InstallHandoffProbe && (installHandoff == null || upgradeCode == null))
+			{
+				throw InvalidField("installer.installHandoffProbe", "requires installHandoff and upgradeCode");
+			}
 			if (installer.RequiresToolbox && (!config.ManualInstall || config.RequiresElevation || config.Hidden || installer.InstallHandoff != null))
 			{
 				throw InvalidField("installer.requiresToolbox", "requires manualInstall=true, requiresElevation=false, hidden=false and no installHandoff");
@@ -206,6 +210,7 @@ namespace UnrealToolbox
 			bool hasProductCode = false;
 			bool hasUpgradeCode = false;
 			bool hasInstallHandoff = false;
+			bool hasInstallHandoffProbe = false;
 			bool hasNativeRepair = false;
 			bool hasRequiresToolbox = false;
 			foreach (JsonProperty property in installerElement.EnumerateObject())
@@ -277,6 +282,14 @@ namespace UnrealToolbox
 						throw InvalidField("installer.nativeRepair", "must occur at most once as a boolean with canonical spelling");
 					}
 					hasNativeRepair = true;
+				}
+				else if (String.Equals(property.Name, "installHandoffProbe", StringComparison.OrdinalIgnoreCase))
+				{
+					if (hasInstallHandoffProbe || property.Name != "installHandoffProbe" || property.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+					{
+						throw InvalidField("installer.installHandoffProbe", "must occur at most once as a boolean with canonical spelling");
+					}
+					hasInstallHandoffProbe = true;
 				}
 				else if (String.Equals(property.Name, "installHandoff", StringComparison.OrdinalIgnoreCase))
 				{

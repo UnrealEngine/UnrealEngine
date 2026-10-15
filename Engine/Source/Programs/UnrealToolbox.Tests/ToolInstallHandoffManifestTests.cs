@@ -11,6 +11,43 @@ namespace UnrealToolbox.Tests
 	public class ToolInstallHandoffManifestTests
 	{
 		[Theory]
+		[InlineData("\"installHandoffProbe\":true", true, true, true)]
+		[InlineData("\"installHandoffProbe\":true", false, true, false)]
+		[InlineData("\"installHandoffProbe\":true", true, false, false)]
+		[InlineData("\"installHandoffProbe\":false", false, false, true)]
+		[InlineData("\"installHandoffProbe\":null", true, true, false)]
+		[InlineData("\"installHandoffProbe\":\"true\"", true, true, false)]
+		[InlineData("\"InstallHandoffProbe\":true", true, true, false)]
+		[InlineData("\"installHandoffProbe\":true,\"installHandoffProbe\":true", true, true, false)]
+		public void ProbeRequiresExplicitHelperAndUpgradeFamily(string field, bool helper, bool family, bool valid)
+		{
+			string root = Path.Combine(Path.GetTempPath(), "toolbox-probe-" + Guid.NewGuid().ToString("N"));
+			Directory.CreateDirectory(root);
+			try
+			{
+				File.WriteAllBytes(Path.Combine(root, "package.msi"), Array.Empty<byte>());
+				File.WriteAllBytes(Path.Combine(root, "coordinator.exe"), Array.Empty<byte>());
+				string optional = field
+					+ (helper ? ",\"installHandoff\":\"coordinator.exe\"" : "")
+					+ (family ? ",\"upgradeCode\":\"AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE\"" : "");
+				FileReference manifest = new FileReference(Path.Combine(root, "Toolbox.json"));
+				File.WriteAllText(manifest.FullName, "{\"manualInstall\":true,\"runCommand\":{\"fileName\":\"Tool.exe\"},\"installer\":{\"type\":\"msi\",\"path\":\"package.msi\",\"productCode\":\"AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE\"," + optional + "}}");
+				if (valid)
+				{
+					Assert.NotNull(MsiInstallerManifest.LoadIfPresent(manifest, new DirectoryReference(root)));
+				}
+				else
+				{
+					Assert.Throws<InvalidDataException>(() => MsiInstallerManifest.LoadIfPresent(manifest, new DirectoryReference(root)));
+				}
+			}
+			finally
+			{
+				Directory.Delete(root, true);
+			}
+		}
+
+		[Theory]
 		[InlineData("coordinator.exe", true, false, false, true)]
 		[InlineData("coordinator.exe", true, false, false, true, true)]
 		[InlineData("coordinator.exe", false, false, false, false)]

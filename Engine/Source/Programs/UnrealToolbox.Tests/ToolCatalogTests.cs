@@ -363,13 +363,13 @@ namespace UnrealToolbox.Tests
 			MsiProductVersionReader? msiProductVersionReader = null,
 			ManagedToolRootProbe? managedToolRootProbe = null,
 			ManagedToolPathProbe? managedToolPathProbe = null,
-			IToolboxTelemetry? telemetry = null, ToolboxSentry? sentry = null)
+			IToolboxTelemetry? telemetry = null, ToolboxSentry? sentry = null, IProcessRunner? processRunner = null, ILogger<ToolCatalog>? logger = null)
 		{
 			IToolboxTelemetry telemetrySink = telemetry ?? new NullToolboxTelemetry("test-session");
 			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetrySink.SessionId, "unknown", "unknown");
 			return new ToolCatalog(
 				Array.Empty<IToolMarketplace>(),
-				NullLogger<ToolCatalog>.Instance,
+				logger ?? NullLogger<ToolCatalog>.Instance,
 				telemetrySink,
 				builder,
 				NullToolLaunchSettingsService.Instance,
@@ -388,7 +388,7 @@ namespace UnrealToolbox.Tests
 				isWindows: isWindows,
 				msiExecutablePath: msiExecutablePath,
 				managedToolRootProbe: managedToolRootProbe,
-				managedToolPathProbe: managedToolPathProbe, sentry: sentry);
+				managedToolPathProbe: managedToolPathProbe, sentry: sentry, processRunner: processRunner);
 		}
 
 		ToolCatalog CreateCatalogWithManagedToolProbes(ManagedToolRootProbe rootProbe, ManagedToolPathProbe pathProbe, DirectoryReference? toolsDir = null)

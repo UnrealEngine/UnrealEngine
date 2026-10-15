@@ -37,6 +37,14 @@ namespace UnrealToolbox
 			{
 			}
 		}
+		// The message is shown to users unchanged. Keep diagnostics in the log or the inner exception.
+		sealed class InstallHandoffProbeException : Exception
+		{
+			public InstallHandoffProbeException(string message, Exception? innerException = null)
+				: base(message, innerException)
+			{
+			}
+		}
 
 		sealed record class ToolOperationResult(bool Success, ToolboxTelemetryErrorKind ErrorKind, int? ExitCode, ToolboxTelemetryInstallKind InstallKind, bool RequiresElevation, bool InstallerProcessStarted = false, MsiLifecycleIntent? DurableMsiLifecycleIntent = null, ToolboxTelemetryFailureStage? FailureStage = null);
 		sealed class ToolOperationContext

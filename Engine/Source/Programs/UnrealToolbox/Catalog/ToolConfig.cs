@@ -110,6 +110,10 @@ namespace UnrealToolbox
 		/// </summary>
 		public string? InstallHandoff { get; set; }
 
+		/// <summary>Uses native MSI servicing for registered products and probes for migration on first install.</summary>
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+		public bool InstallHandoffProbe { get; set; }
+
 		/// <summary>Allows native MSI Repair when the install handoff is not required for maintenance.</summary>
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
 		public bool NativeRepair { get; set; }

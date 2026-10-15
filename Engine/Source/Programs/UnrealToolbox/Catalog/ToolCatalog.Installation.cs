@@ -520,6 +520,10 @@ namespace UnrealToolbox
 		{
 			for (Exception? current = exception; current != null; current = current.InnerException)
 			{
+				if (current is InstallHandoffProbeException)
+				{
+					return current.Message;
+				}
 				if (current is ToolProcessRunningException)
 				{
 					return $"A {toolName} process is still running. Close it and retry.";
@@ -601,7 +605,7 @@ namespace UnrealToolbox
 			{
 				return ToolboxTelemetryErrorKind.ProcessFailed;
 			}
-			if (ex is MsiLifecycleIntentWriteException && ex.InnerException != null)
+			if (ex is MsiLifecycleIntentWriteException or InstallHandoffProbeException && ex.InnerException != null)
 			{
 				return ClassifyErrorKind(ex.InnerException);
 			}

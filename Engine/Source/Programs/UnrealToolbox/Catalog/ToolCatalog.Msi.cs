@@ -285,14 +285,17 @@ namespace UnrealToolbox
 			{
 				throw new InvalidDataException("The retained install handoff does not match this package.");
 			}
+			bool useInstallHandoff = declaration.InstallHandoff != null
+				&& (previousIntent != null || await RequiresInstallHandoffAsync(item, declaration, declaration.InstallHandoff, cancellationToken));
 			if (previousIntent == null)
 			{
-				await PersistMsiInstallIntentAsync(item, deploymentInfo, declaration.ProductCode, declaration.UpgradeCode, declaration.Config.Installer?.InstallHandoff);
+				await PersistMsiInstallIntentAsync(item, deploymentInfo, declaration.ProductCode, declaration.UpgradeCode,
+					useInstallHandoff ? declaration.Config.Installer?.InstallHandoff : null);
 			}
 			PendingToolDeploymentInfo waiting = new PendingToolDeploymentInfo(false, "Waiting to install...", deploymentInfo);
 			PendingToolDeploymentInfo running = new PendingToolDeploymentInfo(false, "Running installer...", deploymentInfo);
 			ProcessStartInfo startInfo = CreateMsiProcessStartInfo(toolDir.FullName, new[] { "/I", declaration.PackageFile.FullName, "/norestart" }, declaration.Config.RequiresElevation, declaration.Config.Hidden);
-			if (declaration.InstallHandoff != null)
+			if (useInstallHandoff && declaration.InstallHandoff != null)
 			{
 				startInfo.FileName = declaration.InstallHandoff.FullName;
 				startInfo.ArgumentList.Clear();
@@ -303,7 +306,7 @@ namespace UnrealToolbox
 			}
 			MsiProcessResult result = await RunMsiCommandWithSemaphoreAsync(item, waiting, running, startInfo, operationContext, cancellationToken);
 
-			if (declaration.InstallHandoff != null
+			if (useInstallHandoff
 				&& (!result.ProcessStarted || !result.TerminalExitObserved || result.Failure != null || result.Cancelled || result.ExitCode != 0))
 			{
 				PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, "Installation handoff did not complete. Retry to resume the package's recovery flow.", deploymentInfo, ShowLogLink: true);
@@ -330,6 +333,13 @@ namespace UnrealToolbox
 				UpdateStateAndNotify(item, state => state with { Pending = pending });
 				return new ToolOperationResult(false, ToolboxTelemetryErrorKind.ProcessFailed, result.ExitCode, installKind, declaration.Config.RequiresElevation, InstallerProcessStarted: result.ProcessStarted);
 			}
+			if (operationContext.PrimaryFailure is ToolOperationResult completedFailure)
+			{
+				// The failed native operation was already reconciled and saved under the MSI gate.
+				PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, result.Cancelled ? "Installation cancelled." : $"Installation failed ({result.ExitCode}).", deploymentInfo, ShowLogLink: !result.Cancelled);
+				UpdateStateAndNotify(item, state => state with { Pending = pending });
+				return completedFailure;
+			}
 			if (result.Cancelled)
 			{
 				ReconcileFailedManifestMsiUpdate(item);
@@ -337,24 +347,17 @@ namespace UnrealToolbox
 				UpdateStateAndNotify(item, state => state with { Pending = pending });
 				return new ToolOperationResult(false, ToolboxTelemetryErrorKind.Cancelled, result.ExitCode, installKind, declaration.Config.RequiresElevation, InstallerProcessStarted: result.ProcessStarted);
 			}
-			if (operationContext.PrimaryFailure is ToolOperationResult completedFailure)
-			{
-				// A failed first install was already reconciled and saved under the MSI gate.
-				PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, $"Installation failed ({result.ExitCode}).", deploymentInfo, ShowLogLink: true);
-				UpdateStateAndNotify(item, state => state with { Pending = pending });
-				return completedFailure;
-			}
 			MsiProductResolution installedProduct = ResolveMsiProductSafely(declaration.ProductCode, declaration.UpgradeCode, null, null);
 			if (result.ExitCode != 0
 				|| installedProduct.Status != MsiProductResolutionStatus.Installed
 				|| installedProduct.Instance == null
 				|| !String.Equals(installedProduct.Instance.ProductCode, declaration.ProductCode, StringComparison.Ordinal))
 			{
-				if (declaration.InstallHandoff == null)
+				if (!useInstallHandoff)
 				{
 					ReconcileFailedManifestMsiUpdate(item);
 				}
-				if (declaration.InstallHandoff == null && (installedProduct.Status == MsiProductResolutionStatus.Ambiguous
+				if (!useInstallHandoff && (installedProduct.Status == MsiProductResolutionStatus.Ambiguous
 					|| installedProduct.Status == MsiProductResolutionStatus.Advertised
 					|| installedProduct.Status == MsiProductResolutionStatus.QueryFailed))
 				{
@@ -387,6 +390,53 @@ namespace UnrealToolbox
 				HasValidManifestMsiPolicy = true,
 			});
 			return new ToolOperationResult(true, ToolboxTelemetryErrorKind.None, result.ExitCode, installKind, declaration.Config.RequiresElevation, InstallerProcessStarted: result.ProcessStarted, DurableMsiLifecycleIntent: durableMsiLifecycleIntent);
+		}
+
+		internal TimeSpan InstallHandoffProbeTimeout { get; set; } = TimeSpan.FromSeconds(30);
+
+		async Task<bool> RequiresInstallHandoffAsync(Item item, MsiInstallerDeclaration declaration, FileReference handoff, CancellationToken cancellationToken)
+		{
+			if (declaration.Config.Installer?.InstallHandoffProbe != true)
+			{
+				return true;
+			}
+			MsiProductResolution product = ResolveMsiProductSafely(declaration.ProductCode, declaration.UpgradeCode, null, null);
+			if (product.Status == MsiProductResolutionStatus.Installed && product.Instance != null)
+			{
+				return false;
+			}
+			if (product.Status != MsiProductResolutionStatus.NotInstalled)
+			{
+				throw new InstallHandoffProbeException("Windows Installer could not identify this application's installation. No installer was started. Keep the Toolbox log and contact the application support team to repair its Windows Installer registration.");
+			}
+
+			// A read-only probe runs before any durable installation intent is recorded.
+			ContainedLaunch probe = new ContainedLaunch(handoff.FullName, new[] { "--toolbox-probe" }, handoff.Directory)
+			{
+				CloseStandardInput = true,
+				Output = new MergedOutputBlock(line => _logger.LogInformation("{ToolId}> {Line}", item.Id, line)),
+			};
+			cancellationToken.ThrowIfCancellationRequested();
+			using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+			deadline.CancelAfter(InstallHandoffProbeTimeout);
+			try
+			{
+				_logger.LogInformation("{ToolId}> Running {FileName} --toolbox-probe", item.Id, handoff.FullName);
+				await using IAwaitableProcessHandle process = _processRunner.Start(probe);
+				int exitCode = await process.WaitForExitAsync(deadline.Token);
+				cancellationToken.ThrowIfCancellationRequested();
+				_logger.LogInformation("{ToolId}> Exit code {ExitCode}", item.Id, exitCode);
+				if (exitCode is not (0 or 10))
+				{
+					throw new InstallHandoffProbeException($"Installation detection stopped with exit code {exitCode}. No installer was started. Choose Show Log to see the reason the application reported, resolve it, then retry Install. If the check fails again, share the log with the application support team.");
+				}
+				return exitCode == 10;
+			}
+			catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
+			{
+				throw new InstallHandoffProbeException("Toolbox stopped installation detection because it did not finish in time. No installer was started. Retry Install. If the check times out again, choose Show Log and share the log with the application support team.",
+					new TimeoutException($"The install handoff probe did not exit within {InstallHandoffProbeTimeout}.", ex));
+			}
 		}
 
 		async Task PersistMsiInstallIntentAsync(Item item, ToolDeploymentInfo deploymentInfo, string expectedProductCode, string? upgradeCode, string? installHandoff = null)
@@ -471,7 +521,7 @@ namespace UnrealToolbox
 			}
 		}
 
-		async Task ClearFailedFirstMsiInstallIntentAsync(Item item, MsiProcessResult result, ToolOperationContext operationContext)
+		async Task ClearFailedMsiInstallIntentAsync(Item item, MsiProcessResult result, MsiProductResolution? preInstallResolution, ToolOperationContext operationContext)
 		{
 			// These MSI outcomes are terminal failures, not success-with-reboot or process crashes.
 			if (!result.ProcessStarted || !result.TerminalExitObserved || result.Failure != null
@@ -480,21 +530,30 @@ namespace UnrealToolbox
 				return;
 			}
 			ItemState state = GetItemStateSnapshot(item);
-			if (state.Current != null || state.CurrentMsiProductCode != null || state.IsManifestMsi
-				|| state.MsiLifecycleIntent is not { Operation: MsiLifecycleOperation.Install, PreviousProductCode: null, InstallHandoff: null, ToolboxOperationId: null } intent
+			if (state.MsiLifecycleIntent is not { Operation: MsiLifecycleOperation.Install or MsiLifecycleOperation.Update, InstallHandoff: null, ToolboxOperationId: null } intent
 				|| !IsValidMsiLifecycleIntent(intent))
 			{
 				return;
 			}
 
-			// The first install has no current MSI state to reconcile. Check the declared
-			// family as well as the product so an existing related installation stays protected.
 			MsiProductResolution resolution = ResolveMsiProductSafely(intent.ExpectedProductCode, intent.DeclaredUpgradeCode, intent.IntendedInstallContext, intent.IntendedUserSid);
-			if (resolution.Status == MsiProductResolutionStatus.NotInstalled)
+			bool firstInstallAbsent = state.Current == null && state.CurrentMsiProductCode == null && !state.IsManifestMsi
+				&& intent.Operation == MsiLifecycleOperation.Install && intent.PreviousProductCode == null
+				&& resolution.Status == MsiProductResolutionStatus.NotInstalled;
+			bool olderProductUnchanged = intent.DeclaredUpgradeCode != null
+				&& preInstallResolution is { Status: MsiProductResolutionStatus.Installed, Instance: not null }
+				&& resolution is { Status: MsiProductResolutionStatus.Installed, Instance: not null }
+				&& resolution.Instance == preInstallResolution.Instance
+				&& resolution.Instance.ProductCode != intent.ExpectedProductCode;
+			if (firstInstallAbsent || olderProductUnchanged)
 			{
 				operationContext.PrimaryFailure = operationContext.GetFailure(result.Cancelled ? ToolboxTelemetryErrorKind.Cancelled : GetMsiFailureKind(result.ExitCode), ToolboxTelemetryFailureStage.DeploymentApplication);
 				await ClearMsiLifecycleIntentAsync(item);
-				_logger.LogInformation("{ToolId}> MSI installation ended with {ExitCode} and no registered product. Cleared the first-install intent without retrying the installer.", item.Id, result.ExitCode);
+				if (state.IsManifestMsi && olderProductUnchanged)
+				{
+					ReconcileManifestMsiResolution(item, resolution, clearWhenNotInstalled: false);
+				}
+				_logger.LogInformation("{ToolId}> MSI installation ended with {ExitCode} and no target product. Cleared the failed intent while preserving any unchanged older installation.", item.Id, result.ExitCode);
 			}
 		}
 
@@ -927,6 +986,11 @@ namespace UnrealToolbox
 		async Task<MsiProcessResult> RunMsiCommandWithSemaphoreHeldAsync(Item item, PendingToolDeploymentInfo running, ProcessStartInfo startInfo, ToolOperationContext operationContext, CancellationToken cancellationToken)
 		{
 			UpdateStateAndNotify(item, state => state with { Pending = running });
+			MsiLifecycleIntent? intent = GetItemStateSnapshot(item).MsiLifecycleIntent;
+			MsiProductResolution? preInstallResolution = intent is { Operation: MsiLifecycleOperation.Install or MsiLifecycleOperation.Update, DeclaredUpgradeCode: not null, InstallHandoff: null, ToolboxOperationId: null }
+				&& IsValidMsiLifecycleIntent(intent)
+				? ResolveMsiProductSafely(intent.ExpectedProductCode, intent.DeclaredUpgradeCode, intent.IntendedInstallContext, intent.IntendedUserSid)
+				: null;
 			MsiProcessResult result;
 			using (ToolboxSentry.Operation? operation = _sentry.StartChild("msi.execute"))
 			{
@@ -963,7 +1027,7 @@ namespace UnrealToolbox
 			{
 				// Still under the MSI semaphore. Persist the resolved outcome before another
 				// operation can start, and retain the intent if that write fails.
-				await ClearFailedFirstMsiInstallIntentAsync(item, result, operationContext);
+				await ClearFailedMsiInstallIntentAsync(item, result, preInstallResolution, operationContext);
 			}
 			if (result.ProcessStarted && !result.TerminalExitObserved)
 			{
