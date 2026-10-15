@@ -110,12 +110,13 @@ void FRetargetProfile::FillProfileWithAssetSettings(const UIKRetargeter* InAsset
 	SourceRetargetPoseName = InAsset->GetCurrentRetargetPoseName(ERetargetSourceOrTarget::Source);
 	
 	// profile can apply op settings
-	RetargetOpProfiles.Reset();
-	TArray<FInstancedStruct> AssetOps = InAsset->GetRetargetOps();
-	for (int32 OpIndex=0; OpIndex<AssetOps.Num(); ++OpIndex)
+	// Run through op settings by const& instead of extra copy
+	const TArray<FInstancedStruct>& AssetOps = InAsset->GetRetargetOps();
+	RetargetOpProfiles.Reset(AssetOps.Num());
+	for (const FInstancedStruct& OpStruct : AssetOps)
 	{
-		FIKRetargetOpBase* Op = AssetOps[OpIndex].GetMutablePtr<FIKRetargetOpBase>();
-		RetargetOpProfiles.Emplace(Op->GetName(), Op->GetSettingsType(), Op->GetSettings());
+		const FIKRetargetOpBase* Op = OpStruct.GetPtr<FIKRetargetOpBase>();
+		RetargetOpProfiles.Emplace(Op->GetName(), Op->GetSettingsType(), Op->GetSettingsConst());
 	}
 
 	// now override any settings in the asset's current profile
