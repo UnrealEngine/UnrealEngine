@@ -760,6 +760,67 @@ void FSphericalHarmonicCalculator::ComputeSoundfieldChannelGains(
 }
 
 
+void FSphericalHarmonicCalculator::ComputeAmbiXChannelGains(
+	const int32 Order, const float Azimuth, const float Elevation, TArrayView<float> OutGains)
+{
+	// Not a check: those compile out in shipping, and past MaxAmbiXOrder the factorials underflow into garbage.
+	if (!ensureMsgf(Order >= 0 && Order <= MaxAmbiXOrder, TEXT("AmbiX order %d is outside 0..%d"), Order, MaxAmbiXOrder))
+	{
+		FMemory::Memzero(OutGains.GetData(), OutGains.NumBytes());
+		return;
+	}
+	check(OutGains.Num() >= OrderToNumChannels(Order));
+
+	const double SinElevation = FMath::Sin(static_cast<double>(Elevation));
+	const double CosElevation = FMath::Cos(static_cast<double>(Elevation));
+
+	// Associated Legendre without Condon-Shortley phase: P(m,m) = (2m-1)!! * cos(el)^m, then the three-term recurrence in l.
+	double Pmm = 1.0;
+	for (int32 M = 0; M <= Order; ++M)
+	{
+		if (M > 0)
+		{
+			Pmm *= (2 * M - 1) * CosElevation;
+		}
+
+		const double CosMAzimuth = FMath::Cos(M * static_cast<double>(Azimuth));
+		const double SinMAzimuth = FMath::Sin(M * static_cast<double>(Azimuth));
+
+		double PPrev = 0.0;
+		double P = Pmm;
+		for (int32 L = M; L <= Order; ++L)
+		{
+			if (L == M + 1)
+			{
+				PPrev = P;
+				P = (2 * M + 1) * SinElevation * Pmm;
+			}
+			else if (L > M + 1)
+			{
+				const double PNext = ((2 * L - 1) * SinElevation * P - (L + M - 1) * PPrev) / (L - M);
+				PPrev = P;
+				P = PNext;
+			}
+
+			// SN3D: sqrt((2 - delta(m)) * (l-m)! / (l+m)!)
+			double FactorialRatio = 1.0;
+			for (int32 K = L - M + 1; K <= L + M; ++K)
+			{
+				FactorialRatio /= K;
+			}
+			const double Norm = FMath::Sqrt((M == 0 ? 1.0 : 2.0) * FactorialRatio);
+
+			const int32 CenterAcn = L * L + L;
+			OutGains[CenterAcn + M] = static_cast<float>(Norm * P * CosMAzimuth);
+			if (M > 0)
+			{
+				OutGains[CenterAcn - M] = static_cast<float>(Norm * P * SinMAzimuth);
+			}
+		}
+	}
+}
+
+
 void FSphericalHarmonicCalculator::GenerateFirstOrderRotationMatrixGivenRadians(const float RotXRadians, const float RotYRadians, const float RotZRadians, FMatrix & OutMatrix)
 {
 	const float SinX = FMath::Sin(RotXRadians);

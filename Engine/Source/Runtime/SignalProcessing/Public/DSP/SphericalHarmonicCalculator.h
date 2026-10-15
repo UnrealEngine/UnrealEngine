@@ -29,6 +29,13 @@ public:
 	static SIGNALPROCESSING_API void ComputeSoundfieldChannelGains(const int32 Order, const float Azimuth, const float Elevation, float* OutGains);
 	static SIGNALPROCESSING_API void ComputeSoundfieldChannelGains(const int32 Order, const float Azimuth, const float Elevation, TArrayView<float> OutGains);
 
+	// Far past any real format (order 7 is 64 channels); the SN3D factorials underflow doubles past about order 85.
+	static constexpr int32 MaxAmbiXOrder = 32;
+
+	// Same angles as ComputeSoundfieldChannelGains, but AmbiX (ACN, SN3D, no Condon-Shortley), the convention ambisonic
+	// files use. An order outside 0..MaxAmbiXOrder gives silence.
+	static SIGNALPROCESSING_API void ComputeAmbiXChannelGains(const int32 Order, const float Azimuth, const float Elevation, TArrayView<float> OutGains);
+
 	static SIGNALPROCESSING_API void GenerateFirstOrderRotationMatrixGivenRadians(const float RotXRadians, const float RotYRadians, const float RotZRadians, FMatrix& OutMatrix);
 	static SIGNALPROCESSING_API void GenerateFirstOrderRotationMatrixGivenDegrees(const float RotXDegrees, const float RotYDegrees, const float RotZDegrees, FMatrix& OutMatrix);
 

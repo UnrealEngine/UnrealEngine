@@ -2,6 +2,7 @@
 
 #include "ChannelAgnostic/ChannelAgnosticTranscoding.h"
 
+#include "AmbisonicDecodeCache.h"
 #include "Algo/Transform.h"
 #include "DSP/Ambisonics.h"
 #include "DSP/MultiMono.h"
@@ -122,6 +123,12 @@ namespace Audio
 			return {};
 		}
 
+		static void ComputeSpeakerAmbisonicGains(const int32 InOrder, const FDiscreteChannelTypeFamily::FSpeaker& InSpeaker, TArrayView<float> OutGains)
+		{
+			const FVector2f Direction = GetAmbiXDirection(InSpeaker);
+			FSphericalHarmonicCalculator::ComputeAmbiXChannelGains(InOrder, Direction.X, Direction.Y, OutGains);
+		}
+
 		// Discrete to Ambisonics
 		FTranscoder GetTranscoder(const FDiscrete& InFromType, const FSoundfield& InToType, const FParams&)
 		{
@@ -142,10 +149,7 @@ namespace Audio
 					continue;
 				}
 			
-				const float AzimuthRads = FMath::DegreesToRadians(Speaker.AzimuthDegrees);
-				const float ElevationRads = FMath::DegreesToRadians(Speaker.ElevationDegrees);
-				FSphericalHarmonicCalculator::ComputeSoundfieldChannelGains(InToType.GetAmbisonicsOrder(), AzimuthRads, ElevationRads, GainArray);
-				FSphericalHarmonicCalculator::NormalizeGains(GainArray);
+				ComputeSpeakerAmbisonicGains(InToType.GetAmbisonicsOrder(), Speaker, GainArray);
 			}
 	
 			return [Gains = MoveTemp(AllChannelGainArrays)](const FTranscodeParams& InTranscode)
@@ -175,29 +179,8 @@ namespace Audio
 		// Ambisonics to Discrete
 		FTranscoder GetTranscoder(const FSoundfield& InFromType, const FDiscrete& InToType, const FParams&)
 		{
-			TArray<TArray<float>> AllChannelGainArrays;
-			AllChannelGainArrays.SetNum(InToType.NumChannels());
-			const TArray<FDiscreteChannelTypeFamily::FSpeaker>& Order = InToType.GetSpeakerOrder();
-			for (int32 i = 0; i < InToType.NumChannels(); ++i)
-			{
-				const FDiscreteChannelTypeFamily::FSpeaker& Speaker = Order[i];
-			
-				TArray<float>& GainArray = AllChannelGainArrays[i];
-				GainArray.SetNumZeroed(InFromType.NumChannels());
+			TArray<TArray<float>> AllChannelGainArrays = GetAmbisonicDecodeGains(InFromType.GetAmbisonicsOrder(), InToType);
 
-				// Skip LFE.
-				if (Order[i].ID == LexToName(ESpeakerShortNames::LFE))
-				{
-					continue;
-				}
-			
-				check(GainArray.Num() == FSoundfieldChannelTypeFamily::OrderToNumChannels(InFromType.GetAmbisonicsOrder()));
-				const float AzimuthRads = FMath::DegreesToRadians(Speaker.AzimuthDegrees);
-				const float ElevationRads = FMath::DegreesToRadians(Speaker.ElevationDegrees);
-				FSphericalHarmonicCalculator::ComputeSoundfieldChannelGains(InFromType.GetAmbisonicsOrder(), AzimuthRads, ElevationRads, GainArray);
-				FSphericalHarmonicCalculator::NormalizeGains(GainArray);
-			}
-	
 			return [NumSpeakers = InToType.NumChannels(), Gains = MoveTemp(AllChannelGainArrays)](const FTranscodeParams& InTranscode)
 				{
 					// Every speaker decodes from every ambisonic channel, so nothing passes through.
