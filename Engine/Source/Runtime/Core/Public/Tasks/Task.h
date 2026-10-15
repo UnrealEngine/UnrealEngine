@@ -590,12 +590,17 @@ namespace UE::Tasks
 	 * Adds the nested task to the task that is being currently executed by the current thread. A parent task is not flagged completed
 	 * until all nested tasks are completed. It's similar to explicitly waiting for a sub-task at the end of its parent task, except explicit waiting
 	 * blocks the worker executing the parent task until the sub-task is completed. With nested tasks, the worker won't be blocked.
+	 * An invalid (default-constructed) task is treated as already completed and is ignored, consistent with prerequisites.
 	 */
 	template<typename TaskType>
 	void AddNested(const TaskType& Nested)
 	{
 		Private::FTaskBase* Parent = Private::GetCurrentTask();
 		check(Parent != nullptr);
+		if (!Nested.IsValid())
+		{
+			return;
+		}
 		Parent->AddNested(*Nested.Pimpl);
 	}
 
