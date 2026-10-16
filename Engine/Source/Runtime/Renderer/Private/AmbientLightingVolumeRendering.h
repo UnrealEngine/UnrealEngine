@@ -39,7 +39,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeUniformParameters, )
 	// NOTE: this could be extended to 3D later.
 	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<uint>, AmbientLightingVolumeWorldCullingDataTexture)
 
-	// Packed instances stored directly in the shared constant buffer.
+	// Instances stored directly in the shared constant buffer, see FAmbientLightingVolumeGPUInstanceData for the layout.
 	SHADER_PARAMETER_ARRAY(FUintVector4, AmbientLightingVolumeInstances, [ALV_INSTANCE_DATA_UINT4_COUNT])
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
@@ -47,13 +47,22 @@ END_GLOBAL_SHADER_PARAMETER_STRUCT()
 	Ambient lighting volume rendering common data
 =============================================================================*/
 
-// Per-instance GPU data uploaded for each ambient lighting volume.
+// Per-instance GPU data uploaded for each ambient lighting volume, read by GetAmbientLightingVolumeGPUInstanceData() in AmbientLightingVolumeCommon.ush.
+// Stored as FP32 with everything that does not depend on the sample position precomputed, since shaders evaluate many instances per pixel.
 class FAmbientLightingVolumeGPUInstanceData
 {
 public:
-	uint32 Data0[4];
-	uint32 Data1[4];
-	uint32 Data2[4];
+	// Rows of the translated world to unit volume transform: the volume surface sits at 1 along each local axis.
+	FVector4f TranslatedWorldToUnitVolume[3];
+
+	// Box: half extent / SoftTransitionDistance per axis. Sphere: SoftTransitionDistance / half extent per axis.
+	FVector3f FalloffScale;
+	uint32 Flags;		// Bit 0: volume shape (0 box, 1 sphere). Bit 1: tint uses alpha blend mode.
+
+	FVector3f DiffuseTint;
+	uint32 Padding0;
+	FVector3f SpecularTint;
+	uint32 Padding1;
 
 	float GetMaximumScale() const;
 };

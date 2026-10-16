@@ -10,8 +10,8 @@
 // Instances are stored in a constant buffer array within the per view "ALV" uniform buffer (see FAmbientLightingVolumeUniformParameters).
 #define ALV_MAX_INSTANCE_COUNT			64
 
-// Number of uint4 used to pack a single instance (see FAmbientLightingVolumeGPUInstanceData).
-#define ALV_UINT4_PER_INSTANCE			3
+// Number of uint4 used to store a single instance (see FAmbientLightingVolumeGPUInstanceData).
+#define ALV_UINT4_PER_INSTANCE			6
 
-// Total uint4 count of the per view instance constant buffer array (192 uint4 = 3072 bytes).
+// Total uint4 count of the per view instance constant buffer array (384 uint4 = 6144 bytes).
 #define ALV_INSTANCE_DATA_UINT4_COUNT	(ALV_MAX_INSTANCE_COUNT * ALV_UINT4_PER_INSTANCE)

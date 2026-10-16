@@ -14,16 +14,13 @@
 ///////////////////////////////////////////////////////////////////////////////
 // Ambient Lighting Volume Data
 
+// See FAmbientLightingVolumeGPUInstanceData in AmbientLightingVolumeRendering.h for the layout. Tints are read separately by ApplyAmbientLightingVolumeInstance(), only for samples the volume covers.
 struct FAmbientLightingVolumeGPUInstanceData
 {
-	float3	TranslatedWorldPosition;
-	float3	X;
-	float3	Y;
-	float3	Z;
-	float3	Scales;
-	float3	DiffuseTint;
-	float3	SpecularTint;
-	float	SoftTransitionDistance;
+	float4	TranslatedWorldToUnitVolume0;
+	float4	TranslatedWorldToUnitVolume1;
+	float4	TranslatedWorldToUnitVolume2;
+	float3	FalloffScale;
 	uint	VolumeShape;
 	bool	bTintUsesAlphaBlendMode;
 };
@@ -49,33 +46,15 @@ FAmbientLightingVolumeGPUInstanceData GetAmbientLightingVolumeGPUInstanceData(ui
 	FAmbientLightingVolumeGPUInstanceData Data;
 	const uint Offset = Index * ALV_UINT4_PER_INSTANCE;
 
-	// Layout written by FAmbientLightingVolumeGPUInstanceData on the CPU side (see CreateViewAmbientLightingVolumeBufferSRV):
-	const uint4 Data0 = ALVInsts[Offset + 0];
-	const uint4 Data1 = ALVInsts[Offset + 1];
-	const uint4 Data2 = ALVInsts[Offset + 2];
+	// Layout written by FAmbientLightingVolumeGPUInstanceData on the CPU side. Stored as FP32 so there is nothing to decode per sample.
+	const uint4 Data3 = ALVInsts[Offset + 3];	// xyz = falloff scale, w = flags
 
-	// Data0.xyz = translated world position as FP32 (Data0.w unused)
-	Data.TranslatedWorldPosition		= asfloat(Data0.xyz);
-
-	// Data1.xyz = X and Y axes as FP16 pairs, Data1.w = soft transition distance as FP16 (16 bits unused)
-	const float2 Data1x					= UnpackFloat2FromUInt(Data1.x);
-	const float2 Data1y					= UnpackFloat2FromUInt(Data1.y);
-	const float2 Data1z					= UnpackFloat2FromUInt(Data1.z);
-	const float2 Data1w					= UnpackFloat2FromUInt(Data1.w);
-	Data.X								= float3(Data1x.x, Data1x.y, Data1y.x);
-	Data.Y								= float3(Data1y.y, Data1z.x, Data1z.y);
-	Data.Z								= cross(Data.X, Data.Y);
-	Data.SoftTransitionDistance			= Data1w.x;
-
-	// Data2.xy = diffuse and specular tint as FP11-11-10
-	Data.DiffuseTint					= UnpackR11G11B10F(Data2.x);
-	Data.SpecularTint					= UnpackR11G11B10F(Data2.y);
-
-	// Data2.z = scale XY as FP16, Data2.w = scale Z as FP16 + shape bit 30 + blend mode bit 31
-	const float2 Data2z					= UnpackFloat2FromUInt(Data2.z);
-	Data.Scales							= float3(Data2z.x, Data2z.y, f16tof32(Data2.w)) * METER_TO_CENTIMETER; // Scale is stored as meter, see AmbientLightingVolumeRendering.cpp for the packing.
-	Data.VolumeShape					= ((Data2.w >> 30) & 1u);
-	Data.bTintUsesAlphaBlendMode		= ((Data2.w >> 31) & 1u) ? true : false;
+	Data.TranslatedWorldToUnitVolume0	= asfloat(ALVInsts[Offset + 0]);
+	Data.TranslatedWorldToUnitVolume1	= asfloat(ALVInsts[Offset + 1]);
+	Data.TranslatedWorldToUnitVolume2	= asfloat(ALVInsts[Offset + 2]);
+	Data.FalloffScale					= asfloat(Data3.xyz);
+	Data.VolumeShape					= Data3.w & 1u;
+	Data.bTintUsesAlphaBlendMode		= (Data3.w & 2u) != 0;
 
 	return Data;
 }
@@ -153,30 +132,61 @@ FALVSample UnpackALVSample(uint2 In)
 	return Sample;
 }
 
-// Evaluates a single ALV instance at TranslatedWorldPosition, returning its raw tint and its coverage
-// (0 outside the volume, ramping to 1 over SoftTransitionDistance).
-void EvaluateAmbientLightingVolumeInstance(
-	FAmbientLightingVolumeGPUInstanceData ALVData, 
-	float3 TranslatedWorldPosition,
-	out float3 OutDiffuseTint,
-	out float3 OutSpecularTint,
-	out float OutCoverage)
+// Returns the coverage of a single ALV instance at TranslatedWorldPosition (0 outside the volume, ramping to 1 over SoftTransitionDistance).
+// Bypassing the shared GetAmbientLightingVolumeBoxFalloff/GetAmbientLightingVolumeSphereFalloff until we can revisit optimization of those functions.
+float GetAmbientLightingVolumeCoverage(FAmbientLightingVolumeGPUInstanceData ALVData, float3 TranslatedWorldPosition)
 {
-	OutDiffuseTint  = ALVData.DiffuseTint;
-	OutSpecularTint = ALVData.SpecularTint;
+	float Coverage;
 
-	const float3 CenterToWorldPos = TranslatedWorldPosition - ALVData.TranslatedWorldPosition;
-	const float3 LocalPos = float3(dot(CenterToWorldPos, ALVData.X), dot(CenterToWorldPos, ALVData.Y), dot(CenterToWorldPos, ALVData.Z));
+	// Position in unit volume space, where the volume surface sits at 1.
+	const float4 SamplePos = float4(TranslatedWorldPosition, 1.0f);
+	const float3 UnitPos = float3(dot(SamplePos, ALVData.TranslatedWorldToUnitVolume0), dot(SamplePos, ALVData.TranslatedWorldToUnitVolume1), dot(SamplePos, ALVData.TranslatedWorldToUnitVolume2));
 
+	// Equivalent to GetAmbientLightingVolumeBoxFalloff/GetAmbientLightingVolumeSphereFalloff with no edge inset. Positions outside the volume give a negative ramp, so no inside test is needed.
 	if (ALVData.VolumeShape == 0) // Box shape
 	{
-		OutCoverage = GetAmbientLightingVolumeBoxFalloff(LocalPos, ALVData.Scales, 0.0f, ALVData.SoftTransitionDistance);
+		// (HalfExtent - abs(LocalPos)) / SoftTransitionDistance per axis.
+		const float3 DistToEdgeNorm = (1.0f - abs(UnitPos)) * ALVData.FalloffScale;
+		Coverage = saturate(min3(DistToEdgeNorm.x, DistToEdgeNorm.y, DistToEdgeNorm.z));
 	}
 	else // ALVData.VolumeShape == 1, Sphere shape
 	{
-		// The sphere falloff works in normalized space, where the ellipsoid surface sits at length 1
-		const float3 InvScales = rcp(max(ALVData.Scales, 0.0001f));
-		OutCoverage = GetAmbientLightingVolumeSphereFalloff(LocalPos * InvScales, ALVData.Scales, InvScales, 0.0f, ALVData.SoftTransitionDistance);
+		const float LenSq = dot(UnitPos, UnitPos);
+		const float InvLen = rsqrt(max(LenSq, 1e-8f));
+		const float Len = LenSq * InvLen;
+
+		// Transition width along the sample direction as a fraction of the radius. Tends to 0 at the center, where the coverage saturates to 1.
+		const float TransitionSize = dot(ALVData.FalloffScale, UnitPos * UnitPos) * (InvLen * InvLen);
+		Coverage = saturate((1.0f - Len) / max(TransitionSize, 1e-8f));
+	}
+
+	return Coverage;
+}
+
+// Blends a single ALV instance over ALVSample at TranslatedWorldPosition.
+void ApplyAmbientLightingVolumeInstance(inout FALVSample ALVSample, uint InstanceIndex, float3 TranslatedWorldPosition)
+{
+	const FAmbientLightingVolumeGPUInstanceData ALVData = GetAmbientLightingVolumeGPUInstanceData(InstanceIndex);
+	const float Coverage = GetAmbientLightingVolumeCoverage(ALVData, TranslatedWorldPosition);
+
+	// Neighboring pixels usually miss the same volume, which keeps this branch coherent.
+	BRANCH
+	if (Coverage > 0.0f)
+	{
+		const uint Offset = InstanceIndex * ALV_UINT4_PER_INSTANCE;
+		const float3 InstanceDiffuseTint = asfloat(ALVInsts[Offset + 4].xyz);
+		const float3 InstanceSpecularTint = asfloat(ALVInsts[Offset + 5].xyz);
+
+		if (ALVData.bTintUsesAlphaBlendMode)
+		{
+			ALVSample.DiffuseTint = lerp(ALVSample.DiffuseTint, InstanceDiffuseTint, Coverage.xxx);
+			ALVSample.SpecularTint = lerp(ALVSample.SpecularTint, InstanceSpecularTint, Coverage.xxx);
+		}
+		else
+		{
+			ALVSample.DiffuseTint *= lerp(1.0f.xxx, InstanceDiffuseTint, Coverage.xxx);
+			ALVSample.SpecularTint *= lerp(1.0f.xxx, InstanceSpecularTint, Coverage.xxx);
+		}
 	}
 }
 
@@ -196,22 +206,7 @@ FALVSample SampleAmbientLightingVolumesFromTile(float2 SVPos, float2 ViewRectMin
 		for (int ALVIndex = 0; ALVIndex < ALVCount; ++ALVIndex)
 		{
 			const uint InstanceIndex = ALVTileDataTex[uint3(ALVTilePos, 1 + uint(ALVIndex))];
-			const FAmbientLightingVolumeGPUInstanceData ALVData = GetAmbientLightingVolumeGPUInstanceData(InstanceIndex);
-
-			float3 InstanceDiffuseTint;
-			float3 InstanceSpecularTint;
-			float InstanceCoverage;
-			EvaluateAmbientLightingVolumeInstance(ALVData, TranslatedWorldPosition, InstanceDiffuseTint, InstanceSpecularTint, InstanceCoverage);
-			if (ALVData.bTintUsesAlphaBlendMode)
-			{
-				ALVSample.DiffuseTint = lerp(ALVSample.DiffuseTint, InstanceDiffuseTint, InstanceCoverage.xxx);
-				ALVSample.SpecularTint = lerp(ALVSample.SpecularTint, InstanceSpecularTint, InstanceCoverage.xxx);
-			}
-			else
-			{
-				ALVSample.DiffuseTint *= lerp(1.0f.xxx, InstanceDiffuseTint, InstanceCoverage.xxx);
-				ALVSample.SpecularTint *= lerp(1.0f.xxx, InstanceSpecularTint, InstanceCoverage.xxx);
-			}
+			ApplyAmbientLightingVolumeInstance(ALVSample, InstanceIndex, TranslatedWorldPosition);
 		}
 	}
 	return ALVSample;
@@ -252,22 +247,7 @@ FALVSample SampleAmbientLightingVolumesFromWorld(float3 TranslatedWorldPosition)
 		#else
 			const uint InstanceIndex = ALVWorldCullingDataTex[uint3(ALVTilePos, 1 + uint(ALVIndex))];
 		#endif
-			const FAmbientLightingVolumeGPUInstanceData ALVData = GetAmbientLightingVolumeGPUInstanceData(InstanceIndex);
-
-			float3 InstanceDiffuseTint;
-			float3 InstanceSpecularTint;
-			float InstanceCoverage;
-			EvaluateAmbientLightingVolumeInstance(ALVData, TranslatedWorldPosition, InstanceDiffuseTint, InstanceSpecularTint, InstanceCoverage);
-			if (ALVData.bTintUsesAlphaBlendMode)
-			{
-				ALVSample.DiffuseTint = lerp(ALVSample.DiffuseTint, InstanceDiffuseTint, InstanceCoverage.xxx);
-				ALVSample.SpecularTint = lerp(ALVSample.SpecularTint, InstanceSpecularTint, InstanceCoverage.xxx);
-			}
-			else
-			{
-				ALVSample.DiffuseTint *= lerp(1.0f.xxx, InstanceDiffuseTint, InstanceCoverage.xxx);
-				ALVSample.SpecularTint *= lerp(1.0f.xxx, InstanceSpecularTint, InstanceCoverage.xxx);
-			}
+			ApplyAmbientLightingVolumeInstance(ALVSample, InstanceIndex, TranslatedWorldPosition);
 		}
 	}
 	return ALVSample;
