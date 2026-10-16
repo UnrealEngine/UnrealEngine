@@ -303,8 +303,8 @@ public:
 
 	bool Create();
 
-	CURL* GetCurl() { return Curl; }
-	void SetClient(FCurlHttpClient* InClient) { Client = InClient; }
+	CURL* GetCurl() const { return Curl.load(std::memory_order_relaxed); }
+	void SetClient(FCurlHttpClient* InClient) { Client.store(InClient, std::memory_order_release); }
 	void SetComplete(CURLcode Code);
 
 	TRefCountPtr<IHttpResponseMonitor> GetMonitor() final { return this; }
@@ -329,6 +329,13 @@ private:
 	~FCurlHttpResponse() final;
 	void Destroy() final;
 
+#if DO_CHECK
+	// Stored over ReferenceCount by the destructor. The allocator only overwrites the first word
+	// of a freed block, so a second deleter, or any other use after destruction, is caught by the
+	// next AddRef or Release with a stack that names it, instead of corrupting the allocator.
+	static constexpr uint32 DestroyedReferenceCount = 0xDEADDEAD;
+#endif
+
 	void ConditionallySetResponseStatus();
 	bool WriteHeader(FAnsiStringView Header);
 	bool WriteBody(FMemoryView Body);
@@ -347,9 +354,9 @@ private:
 	std::atomic<int32> StatusCode = -1;
 	mutable std::atomic<uint32> ReferenceCount = 0;
 
-	CURL* Curl; // null when complete
+	std::atomic<CURL*> Curl; // null when complete
 	IHttpReceiver* Receiver;
-	FCurlHttpClient* Client = nullptr;
+	std::atomic<FCurlHttpClient*> Client = nullptr;
 	TArray<FAnsiStringView, TInlineAllocator<32>> HeaderViews;
 	TArray<int32, TInlineAllocator<32>> HeaderLengths;
 	TAnsiStringBuilder<4096> Headers;
@@ -1037,13 +1044,13 @@ FCurlHttpResponse::FCurlHttpResponse(CURL* InCurl, EHttpMethod InMethod, FAnsiSt
 
 	Uri = InUri;
 
-	curl_easy_setopt(Curl, CURLOPT_ERRORBUFFER, ErrorBuffer);
-	curl_easy_setopt(Curl, CURLOPT_DEBUGDATA, this);
-	curl_easy_setopt(Curl, CURLOPT_DEBUGFUNCTION, CurlDebug);
-	curl_easy_setopt(Curl, CURLOPT_HEADERDATA, this);
-	curl_easy_setopt(Curl, CURLOPT_HEADERFUNCTION, CurlHeader);
-	curl_easy_setopt(Curl, CURLOPT_WRITEDATA, this);
-	curl_easy_setopt(Curl, CURLOPT_WRITEFUNCTION, CurlWrite);
+	curl_easy_setopt(InCurl, CURLOPT_ERRORBUFFER, ErrorBuffer);
+	curl_easy_setopt(InCurl, CURLOPT_DEBUGDATA, this);
+	curl_easy_setopt(InCurl, CURLOPT_DEBUGFUNCTION, CurlDebug);
+	curl_easy_setopt(InCurl, CURLOPT_HEADERDATA, this);
+	curl_easy_setopt(InCurl, CURLOPT_HEADERFUNCTION, CurlHeader);
+	curl_easy_setopt(InCurl, CURLOPT_WRITEDATA, this);
+	curl_easy_setopt(InCurl, CURLOPT_WRITEFUNCTION, CurlWrite);
 }
 
 bool FCurlHttpResponse::Create()
@@ -1062,14 +1069,24 @@ bool FCurlHttpResponse::Create()
 
 FCurlHttpResponse::~FCurlHttpResponse()
 {
-	checkf(!Curl, TEXT("Response must be completed before it is destroyed for %s"), *WriteToString<256>(*this));
+	checkf(!GetCurl(), TEXT("Response must be completed before it is destroyed for %s"), *WriteToString<256>(*this));
+#if DO_CHECK
+	ReferenceCount.store(DestroyedReferenceCount, std::memory_order_relaxed);
+#endif
 }
 
 void FCurlHttpResponse::Destroy()
 {
-	if (Curl)
+	if (Curl.load(std::memory_order_acquire))
 	{
 		Cancel();
+	}
+	else if (ReceiverFunction == EHttpReceiverFunction::None)
+	{
+		// SetComplete() nulls Curl before completion processing is complete.
+		// Wait on the event to ensure it is finished before proceeding with destruction.
+		// Skip the wait within a receiver function because that will deadlock.
+		CompleteEvent.Wait();
 	}
 
 	// AddRef() is called by the constructor.
@@ -1081,7 +1098,7 @@ void FCurlHttpResponse::ConditionallySetResponseStatus()
 	if (StatusCode < 0)
 	{
 		long ResponseCode;
-		curl_easy_getinfo(Curl, CURLINFO_RESPONSE_CODE, &ResponseCode);
+		curl_easy_getinfo(GetCurl(), CURLINFO_RESPONSE_CODE, &ResponseCode);
 		if (ResponseCode > 0)
 		{
 			StatusCode = int32(ResponseCode);
@@ -1172,9 +1189,15 @@ bool FCurlHttpResponse::WriteBody(FMemoryView Body)
 
 void FCurlHttpResponse::SetComplete(CURLcode Code)
 {
+	CURL* const LocalCurl = GetCurl();
+
 	UE_CLOGFMT(ReferenceCount.load(std::memory_order_relaxed) == 0, LogHttp, Fatal,
 		"{Method} {Uri}: SetComplete called on destroyed response {Response:#018x} with Curl {Curl:#018x}.",
-		LexToString(Method), Uri, uint64(this), uint64(Curl));
+		LexToString(Method), Uri, uint64(this), uint64(LocalCurl));
+
+	// Hold a reference to keep this alive through completion.
+	// Destroy() releases without canceling once Curl is null.
+	TRefCountPtr<FCurlHttpResponse> Self(this);
 
 	Error = ErrorBuffer;
 	if (IsCanceled())
@@ -1198,16 +1221,16 @@ void FCurlHttpResponse::SetComplete(CURLcode Code)
 		StatusCode = 0;
 	}
 
-	const auto GetSizeInfo = [this](CURLINFO Info)
+	const auto GetSizeInfo = [LocalCurl](CURLINFO Info)
 	{
 		curl_off_t Value;
-		curl_easy_getinfo(Curl, Info, &Value);
+		curl_easy_getinfo(LocalCurl, Info, &Value);
 		return uint64(Value);
 	};
-	const auto GetDoubleInfo = [this](CURLINFO Info)
+	const auto GetDoubleInfo = [LocalCurl](CURLINFO Info)
 	{
 		double Value;
-		curl_easy_getinfo(Curl, Info, &Value);
+		curl_easy_getinfo(LocalCurl, Info, &Value);
 		return Value;
 	};
 	Stats.SendSize = GetSizeInfo(CURLINFO_SIZE_UPLOAD_T);
@@ -1221,11 +1244,9 @@ void FCurlHttpResponse::SetComplete(CURLcode Code)
 	Stats.StartTransferTime = GetDoubleInfo(CURLINFO_STARTTRANSFER_TIME);
 	Stats.TotalTime = GetDoubleInfo(CURLINFO_TOTAL_TIME);
 
-	Curl = nullptr;
-	Client = nullptr;
+	Curl.store(nullptr, std::memory_order_release);
+	Client.store(nullptr, std::memory_order_release);
 
-	// Hold a reference to safely access Receiver, State, CompleteEvent, and FInheritedContextBase.
-	TRefCountPtr<FCurlHttpResponse> Self(this);
 	FInheritedContextScope InheritedContextScope = RestoreInheritedContext();
 
 	for (TGuardValue GuardReceiverFunction(ReceiverFunction, EHttpReceiverFunction::OnComplete);;)
@@ -1275,9 +1296,10 @@ void FCurlHttpResponse::Cancel()
 		// Queue cancellation of an async request when called from outside of a receiver function.
 		// Cancellation within a receiver is handled by WriterHeader or WriteBody returning false,
 		// which causes an error in curl that causes the request to complete immediately.
-		if (Client && LocalReceiverFunction == EHttpReceiverFunction::None)
+		FCurlHttpClient* const LocalClient = Client.load(std::memory_order_acquire);
+		if (LocalClient && LocalReceiverFunction == EHttpReceiverFunction::None)
 		{
-			Client->CancelAsyncRequest(this);
+			LocalClient->CancelAsyncRequest(this);
 		}
 	}
 
@@ -1296,7 +1318,7 @@ int32 FCurlHttpResponse::GetStatusCode() const
 
 const FHttpResponseStats& FCurlHttpResponse::GetStats() const
 {
-	checkf(!Curl, TEXT("Stats accessed before they are available for %s"), *WriteToString<256>(*this));
+	checkf(!GetCurl(), TEXT("Stats accessed before they are available for %s"), *WriteToString<256>(*this));
 	return Stats;
 }
 
@@ -1366,11 +1388,15 @@ EHttpErrorCode FCurlHttpResponse::ConvertErrorCode(CURLcode Code)
 
 void FCurlHttpResponse::AddRef() const
 {
+	checkf(ReferenceCount.load(std::memory_order_relaxed) != DestroyedReferenceCount,
+		TEXT("AddRef called on destroyed response 0x%p"), this);
 	ReferenceCount.fetch_add(1, std::memory_order_relaxed);
 }
 
 void FCurlHttpResponse::Release() const
 {
+	checkf(ReferenceCount.load(std::memory_order_relaxed) != DestroyedReferenceCount,
+		TEXT("Release called on destroyed response 0x%p"), this);
 	if (ReferenceCount.fetch_sub(1, std::memory_order_acq_rel) == 1)
 	{
 		delete this;
