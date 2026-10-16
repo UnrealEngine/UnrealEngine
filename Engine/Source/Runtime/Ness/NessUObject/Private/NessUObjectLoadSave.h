@@ -187,12 +187,6 @@ bool MatchBatchSchemas(const FSchemaBatch& TranslatedSchemas, TConstArrayView<FS
 class FLinkerBatchLoader
 {
 public:
-	static inline int32 NumMetaBound = 0;
-	static inline int32 NumLoaded = 0;
-	static inline int32 NumSkipped = 0;
-	static inline int32 NumPropertyBags = 0;
-	static inline int32 NumPlansUpdated = 0;
-
 	// Packet must outlive this loader: the decoded Objects/DefaultInstanceViews are byte views into it.
 	FLinkerBatchLoader(FCustomBindings& InCustoms, FUObjectBatch&& InBatch, const FUObjectPacket& Packet);
 	~FLinkerBatchLoader();

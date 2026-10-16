@@ -14,6 +14,7 @@
 #include "NessUObjectLoadSave.h"
 #include "NessUObjectPacketInternal.h"
 #include "NessUObjectRuntime.h"
+#include "NessUObjectStatsInternal.h"
 
 #include "Algo/Find.h"
 #include "Async/ParallelFor.h"
@@ -2106,11 +2107,11 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 	UE_LOGFMT(LogNessUObject, Display, "Loaded packages:      {Num}", SavedPackageNames.Num());
 	UE_LOGFMT(LogNessUObject, Display, "Excluded packages:    {NumExcludedPackages}", NumExcludedPackages);
 	UE_LOGFMT(LogNessUObject, Display, "Skipped packages:     {NumSkippedPackages}", NumSkippedPackages);
-	UE_LOGFMT(LogNessUObject, Display, "Loaded exports:       {NumLoaded}", FLinkerBatchLoader::NumLoaded);
-	UE_LOGFMT(LogNessUObject, Display, "Skipped exports:      {NumSkipped}", FLinkerBatchLoader::NumSkipped);
-	UE_LOGFMT(LogNessUObject, Display, "Loaded property bags: {NumPropertyBags}", FLinkerBatchLoader::NumPropertyBags);
-	UE_LOGFMT(LogNessUObject, Display, "Bound meta schemas:   {NumMetaBound}", FLinkerBatchLoader::NumMetaBound);
-	UE_LOGFMT(LogNessUObject, Display, "Updated load plans:   {NumPlansUpdated}", FLinkerBatchLoader::NumPlansUpdated);
+	UE_LOGFMT(LogNessUObject, Display, "Loaded exports:       {NumLoaded}", GetUObjectLoadStats().NumLoadedObjects.load());
+	UE_LOGFMT(LogNessUObject, Display, "Skipped exports:      {NumSkipped}", GetUObjectLoadStats().NumSkippedObjects.load());
+	UE_LOGFMT(LogNessUObject, Display, "Loaded property bags: {NumPropertyBags}", GetUObjectLoadStats().NumLoadedPropertyBags.load());
+	UE_LOGFMT(LogNessUObject, Display, "Bound meta schemas:   {NumMetaBound}", GetUObjectLoadStats().NumBoundMetaSchemas.load());
+	UE_LOGFMT(LogNessUObject, Display, "Updated load plans:   {NumPlansUpdated}", GetUObjectLoadStats().NumUpdatedLoadPlans.load());
 	UE_LOGFMT(LogNessUObject, Display, "Ignored diffs:        {NumIgnored}", NumIgnoredDiffs);
 	UE_LOGFMT(LogNessUObject, Display, "Detected diffs:       {NumDiffs}", NumDetectedDiffs);
 	UE_LOGFMT(LogNessUObject, Display, "Override diffs:       {NumOverrideDiffs}", NumOverrideDiffs);

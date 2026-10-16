@@ -11,8 +11,6 @@
 #include "NessUObjectLoadSave.h"
 #include "NessUObjectPacketInternal.h"
 
-#include <atomic>
-
 class FArchive;
 class UObject;
 
@@ -22,10 +20,6 @@ namespace UE::Ness
 class FLoadingHooks
 {
 public:
-	static inline std::atomic<uint32> PackageCount = 0;
-	static inline std::atomic<uint32> ObjectCount = 0;
-	static inline std::atomic<uint32> SkippedCount = 0;
-
 	struct FState;
 
 							~FLoadingHooks() = default;

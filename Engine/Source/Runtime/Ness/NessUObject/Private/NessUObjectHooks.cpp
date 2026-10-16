@@ -7,6 +7,7 @@
 #include "NessLinker.h"
 #include "NessUObjectBindingsInternal.h"
 #include "NessUObjectLoadSave.h"
+#include "NessUObjectStatsInternal.h"
 #include "HAL/CriticalSection.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/CoreDelegates.h"
@@ -60,8 +61,7 @@ FLoadingHooks::FLoadingHooks(FUObjectPacket&& InPacket, FUObjectBatch&& InBatch,
 , Customs(Properties, GUE.Customs)
 , BatchLoader(Customs.Overlay, MoveTemp(InBatch), Packet)
 {
-	// {,,UnrealEditor-NessUObject.dll}UE::Ness::FLoadingHooks::PackageCount
-	PackageCount.fetch_add(1, std::memory_order_relaxed);
+	GetUObjectLoadStats().NumHookedPackages.fetch_add(1, std::memory_order_relaxed);
 }
 
 bool FLoadingHooks::OnSerializeProperties(FArchive& Archive, UObject* Object)
@@ -72,12 +72,9 @@ bool FLoadingHooks::OnSerializeProperties(FArchive& Archive, UObject* Object)
 	// to do some impersonation as well).
 	if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Object))
 	{
-		SkippedCount.fetch_add(1, std::memory_order_relaxed);
+		GetUObjectLoadStats().NumSkippedObjects.fetch_add(1, std::memory_order_relaxed);
 		return false;
 	}
-
-	// {,,UnrealEditor-NessUObject.dll}UE::Ness::FLoadingHooks::ObjectCount
-	ObjectCount.fetch_add(1, std::memory_order_relaxed);
 
 	FUObjectSerializeContext& SerializeContext = *FUObjectThreadContext::Get().GetSerializeContext();
 	check(Object == SerializeContext.SerializedObject);
@@ -87,9 +84,6 @@ bool FLoadingHooks::OnSerializeProperties(FArchive& Archive, UObject* Object)
 	if (State != EObjectState::Properties)
 	{
 		BatchLoader.MarkSkipped(ExportIndex);
-
-		// {,,UnrealEditor-NessUObject.dll}UE::Ness::FLoadingHooks::SkippedCount
-		SkippedCount.fetch_add(1, std::memory_order_relaxed);
 		return false;
 	}
 
@@ -137,9 +131,6 @@ bool FLoadingHooks::OnSerializeObject(FArchive& Archive, UObject* Object)
 		return false;
 	}
 
-	// {,,UnrealEditor-NessUObject.dll}UE::Ness::FLoadingHooks::ObjectCount
-	ObjectCount.fetch_add(1, std::memory_order_relaxed);
-
 	FUObjectSerializeContext& SerializeContext = *FUObjectThreadContext::Get().GetSerializeContext();
 	check(Object == SerializeContext.SerializedObject);
 
@@ -183,9 +174,9 @@ void HooksSystemInit()
 		{
 			FString Line = FString::Printf(
 				TEXT("Ness: pkgs:%-7d objs:%-7d skip:%-7d"),
-				FLoadingHooks::PackageCount.load(std::memory_order_relaxed),
-				FLoadingHooks::ObjectCount.load(std::memory_order_relaxed),
-				FLoadingHooks::SkippedCount.load(std::memory_order_relaxed)
+				GetUObjectLoadStats().NumHookedPackages.load(std::memory_order_relaxed),
+				GetUObjectLoadStats().NumLoadedObjects.load(std::memory_order_relaxed),
+				GetUObjectLoadStats().NumSkippedObjects.load(std::memory_order_relaxed)
 			);
 
 			auto Info = FCoreDelegates::EOnScreenMessageSeverity::Info;

@@ -9,6 +9,7 @@
 #include "NessUObjectMetaBindingsInternal.h"
 #include "NessUObjectPacketInternal.h"
 #include "NessUObjectRuntime.h"
+#include "NessUObjectStatsInternal.h"
 #include "NessBindUECore.h"
 #include "NessUpgrade.h"
 #include "NessVisitSchema.h"
@@ -23,6 +24,15 @@
 
 namespace UE::Ness
 {
+
+////////////////////////////////////////////////////////////////////////////////
+// {,,UnrealEditor-NessUObject.dll}UE::Ness::GUObjectLoadStats
+static FUObjectLoadStats GUObjectLoadStats;
+
+FUObjectLoadStats& GetUObjectLoadStats()
+{
+	return GUObjectLoadStats;
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 template<typename T>
@@ -363,7 +373,7 @@ void FLinkerBatchLoader::CacheParametricPropertySchemas(TConstArrayView<FStructS
 		if (GUEIds.Indexer.Resolve(Id).Name.IsParametric() && !GUE.Customs.FindStruct(FBindId(Id)))
 		{
 			GUE.Factories->Fields.BindFromSchema(FDualStructId(Id));
-			++NumMetaBound;
+			GetUObjectLoadStats().NumBoundMetaSchemas.fetch_add(1, std::memory_order_relaxed);
 		}
 	}
 }
@@ -380,7 +390,7 @@ void FLinkerBatchLoader::LoadAndBindPropertyBags(FByteReader& It)
 
 		FPropertyBagMeta Meta;
 		LoadStruct(&Meta, PropertyBagIt, Id, *Plans);
-		++NumPropertyBags;
+		GetUObjectLoadStats().NumLoadedPropertyBags.fetch_add(1, std::memory_order_relaxed);
 
 		const UPropertyBag* PropertyBag = UPropertyBag::GetOrCreateFromDescs(Meta.Descs);
 		LoadedPropertyBags.AddUnique(PropertyBag);
@@ -389,7 +399,7 @@ void FLinkerBatchLoader::LoadAndBindPropertyBags(FByteReader& It)
 		if (!GUE.Schemas.FindStruct(BindId))
 		{
 			BindStruct(BindId, PropertyBag);
-			++NumMetaBound;
+			GetUObjectLoadStats().NumBoundMetaSchemas.fetch_add(1, std::memory_order_relaxed);
 			bBoundAny = true;
 		}
 	}
@@ -399,7 +409,7 @@ void FLinkerBatchLoader::LoadAndBindPropertyBags(FByteReader& It)
 	if (bBoundAny)
 	{
 		UpdateLoadPlans(*Plans, Customs, GUE.Schemas, Batch.LoadStructIds);
-		++NumPlansUpdated;
+		GetUObjectLoadStats().NumUpdatedLoadPlans.fetch_add(1, std::memory_order_relaxed);
 	}
 }
 
@@ -407,7 +417,7 @@ void FLinkerBatchLoader::MarkSkipped(int32 ObjectIndex)
 {
 	// todo: update once we actually use the Incomplete state at save
 	check(ObjectState[ObjectIndex] == EObjectState::NoData);
-	NumSkipped++;
+	GetUObjectLoadStats().NumSkippedObjects.fetch_add(1, std::memory_order_relaxed);
 }
 
 void FLinkerBatchLoader::LoadObject(UObject* Dst, int32 ObjectIndex)
@@ -430,11 +440,11 @@ void FLinkerBatchLoader::LoadObject(UObject* Dst, FStructView In)
 	if (!HasLoadPlan(In.Schema.Id, *Plans))
 	{
 		UpdateLoadPlans(*Plans, Customs, GUE.Schemas, Batch.LoadStructIds);
-		++NumPlansUpdated;
+		GetUObjectLoadStats().NumUpdatedLoadPlans.fetch_add(1, std::memory_order_relaxed);
 	}
 
 	LoadStruct(Dst, In.Values, In.Schema.Id, *Plans);
-	++NumLoaded;
+	GetUObjectLoadStats().NumLoadedObjects.fetch_add(1, std::memory_order_relaxed);
 }
 
 void FLinkerBatchLoader::LoadProperties(UObject* Dst, int32 ObjectIndex)
@@ -491,7 +501,7 @@ void FLinkerBatchLoader::LoadDefaultInstance(UStruct* Struct, int32 ObjectIndex)
 	}
 
 	UpdateLoadPlans(*Plans, Customs, GUE.Schemas, Batch.LoadStructIds);
-	++NumPlansUpdated;
+	GetUObjectLoadStats().NumUpdatedLoadPlans.fetch_add(1, std::memory_order_relaxed);
 
 	LoadStruct(Struct, DefaultInstanceView->Values, DefaultInstanceView->Schema.Id, *Plans);
 }
