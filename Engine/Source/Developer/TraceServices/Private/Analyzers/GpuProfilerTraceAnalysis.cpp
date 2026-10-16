@@ -9,10 +9,9 @@
 #include "Serialization/MemoryWriter.h"
 
 // TraceServices
-#include "AnalysisServicePrivate.h"
 #include "Common/Utils.h"
 #include "Model/CountersPrivate.h"
-#include "Model/TimingProfilerPrivate.h"
+#include "TraceServices/Model/TimingProfiler.h"
 
 #define GPUPROFILER_LOG_API_L1(Format, ...) UE_LOGF(LogTraceServices, Log, Format, ##__VA_ARGS__)
 #define GPUPROFILER_LOG_API_L2(Format, ...) //UE_LOGF(LogTraceServices, Verbose, Format, ##__VA_ARGS__)
@@ -23,11 +22,13 @@ namespace TraceServices
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FGpuProfilerAnalyzer::FGpuProfilerAnalyzer(FAnalysisSession& InSession, FTimingProfilerProvider& InTimingProfilerProvider, IEditableCounterProvider& InEditableCounterProvider)
+FGpuProfilerAnalyzer::FGpuProfilerAnalyzer(IAnalysisSession& InSession, IEditableTimingProfilerProvider& InTimingProfilerProvider, IEditableCounterProvider& InEditableCounterProvider)
 	: Session(InSession)
 	, TimingProfilerProvider(InTimingProfilerProvider)
+	, ReadProvider(InTimingProfilerProvider.GetReadProvider())
 	, EditableCounterProvider(InEditableCounterProvider)
 {
+	checkf(ReadProvider, TEXT("The GPU profiler analyzer requires a timing profiler provider that returns a read provider from GetReadProvider()."));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -184,7 +185,7 @@ bool FGpuProfilerAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 		else
 		{
 			FAnalysisSessionEditScope _(Session);
-			const ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider.GetTimerReader();
+			const ITimingProfilerTimerReader& TimerReader = ReadProvider->GetTimerReader();
 			const FTimingProfilerTimer* Timer = TimerReader.GetTimer(TimerId);
 			check(Timer);
 			if (Timer->HasValidMetadataSpecId())
@@ -392,7 +393,7 @@ void FGpuProfilerAnalyzer::BeginEvent(FQueue& Queue, int32 StackIndex, double Be
 			ErrorData.InterleavedEventsMaxDelta = FMath::Max(ErrorData.InterleavedEventsMaxDelta, LastTimestamp - BeginEventTime);
 			if (++ErrorData.NumWarnings < ErrorData.NumMaxWarnings)
 			{
-				uint32 OriginalBeginEventTimerId = TimingProfilerProvider.GetOriginalTimerIdFromMetadata(BeginEventTimerId);
+				uint32 OriginalBeginEventTimerId = ReadProvider->GetOriginalTimerIdFromMetadata(BeginEventTimerId);
 				UE_LOGF(LogTraceServices, Warning, "[GpuProfiler] Queue %u %s BEGIN %d \"%ls\" : Time %f < %f (last) !!!",
 					Queue.Id,
 					StackIndex == 1 ? "WORK" : "BREADCRUMB",
@@ -420,7 +421,7 @@ void FGpuProfilerAnalyzer::EndEvent(FQueue& Queue, int32 StackIndex, double EndE
 	uint32 BeginEventTimerId;
 	{
 		FAnalysisSessionReadScope _(Session);
-		BeginEventTimerId = TimingProfilerProvider.GetOriginalTimerIdFromMetadata(BeginEvent.TimerId);
+		BeginEventTimerId = ReadProvider->GetOriginalTimerIdFromMetadata(BeginEvent.TimerId);
 	}
 	if (EndEventTimerId != InvalidTimerId &&
 		EndEventTimerId != BeginEventTimerId)
@@ -606,7 +607,7 @@ void FGpuProfilerAnalyzer::OnEventBreadcrumbSpec(const FOnEventContext& Context)
 
 		uint32 MetadataSpecId = TimingProfilerProvider.AddMetadataSpec(MoveTemp(Spec));
 
-		const ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider.GetTimerReader();
+		const ITimingProfilerTimerReader& TimerReader = ReadProvider->GetTimerReader();
 		const FTimingProfilerTimer* PreviousTimer = TimerReader.GetTimer(TimerId);
 		if (PreviousTimer && PreviousTimer->HasValidMetadataSpecId())
 		{
@@ -614,7 +615,7 @@ void FGpuProfilerAnalyzer::OnEventBreadcrumbSpec(const FOnEventContext& Context)
 
 			if (++ErrorData.NumTimerWarnings < ErrorData.NumMaxWarnings)
 			{
-				const FMetadataSpec* PreviousMetadataSpec = TimingProfilerProvider.GetMetadataSpec(PreviousTimer->MetadataSpecId);
+				const FMetadataSpec* PreviousMetadataSpec = ReadProvider->GetMetadataSpec(PreviousTimer->MetadataSpecId);
 				check(PreviousMetadataSpec);
 				UE_LOGF(LogTraceServices, Warning, "[GpuProfiler] EventBreadcrumbSpec -- de-duplicated timer for SpecId %u -- old: %u (%ls) metadata=\"%ls\" (%d fields) --> new: %u (%ls) metadata=\"%ls\" (%d fields) !!!",
 					SpecId,
@@ -657,7 +658,7 @@ uint32 FGpuProfilerAnalyzer::AddGpuTimer(uint32 SpecId, const FString& Breadcrum
 	{
 		FAnalysisSessionEditScope _(Session);
 		TimerId = TimingProfilerProvider.AddGpuTimer(Breadcrumb);
-		const ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider.GetTimerReader();
+		const ITimingProfilerTimerReader& TimerReader = ReadProvider->GetTimerReader();
 		const FTimingProfilerTimer* Timer = TimerReader.GetTimer(TimerId);
 		if (Timer)
 		{

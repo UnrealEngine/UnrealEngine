@@ -70,4 +70,16 @@ TRACESERVICES_API TSharedPtr<UE::Trace::IAnalyzer> CreateCpuProfilerAnalyzer(IAn
 */
 TRACESERVICES_API TSharedPtr<UE::Trace::IAnalyzer> CreateCsvProfilerMinTraceAnalyzer(IAnalysisSession& InSession, IEditableTimingProfilerProvider& InEditableTimingProfilerProvider, IEditableThreadProvider& InEditableThreadProvider);
 
+/*
+* Create an IAnalyzer object for analyzing the GPU profiler events (the new GPU profiler, trace channel "GpuProfiler").
+*
+* The provider must return a read provider from GetReadProvider(). The analyzer reads timers, metadata and
+* metadata specs through it (for example to find the original timer id of an event that has metadata).
+*
+* @param InSession							The session object to interact with.
+* @param InEditableTimingProfilerProvider	The timing profiler provider interface to receive the gpu timing event callbacks.
+* @param InEditableCounterProvider			The counter provider interface to receive the gpu counter callbacks.
+*/
+TRACESERVICES_API TSharedPtr<UE::Trace::IAnalyzer> CreateGpuProfilerAnalyzer(IAnalysisSession& InSession, IEditableTimingProfilerProvider& InEditableTimingProfilerProvider, IEditableCounterProvider& InEditableCounterProvider);
+
 } // namespace TraceServices
