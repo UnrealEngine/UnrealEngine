@@ -13,6 +13,7 @@ namespace verse
 	class entity;
 }
 
+class AActor;
 class UCapsuleComponent;
 class USceneComponent;
 
@@ -36,10 +37,10 @@ private:
 	void RefreshTransformOffset();
 
 	/**
-	 * Uses the first origin selected by the entity's own components through transform_bridge_offset_interface.
-	 * If no component selects an origin, asks the entity itself, then defaults to the actor's transform.
+	 * Uses the origin selected by the entity through transform_bridge_offset_interface.
+	 * If the entity doesn't select one, uses UActorEntitySubsystem::GetDefaultTransformOrigin.
 	 */
-	Etransform_bridge_origin FindTransformOrigin() const;
+	Etransform_bridge_origin FindTransformOrigin(const AActor& Actor) const;
 
 	TWeakObjectPtr<USceneComponent> SceneComponent;
 	TWeakObjectPtr<verse::transform_component> TransformComponent;

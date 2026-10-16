@@ -28,6 +28,7 @@
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
+#include "SceneGraph.transform_bridge_origin.gen.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ActorEntitySubsystem)
 
@@ -236,6 +237,11 @@ void UActorEntitySubsystem::ConfigureSimulationEntityForPhysics(verse::simulatio
 			PhysicsSceneComponent->SetQueryConvertor(PhysicsQueryConvertor);
 		}
 	}
+}
+
+Etransform_bridge_origin UActorEntitySubsystem::GetDefaultTransformOrigin(TNotNull<const AActor*> Actor) const
+{
+	return Etransform_bridge_origin::Center;
 }
 
 void UActorEntitySubsystem::OnActorSpawned(AActor* Actor)

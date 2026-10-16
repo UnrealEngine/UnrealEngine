@@ -23,6 +23,8 @@ namespace verse
 	class simulation_entity;
 }
 
+enum class Etransform_bridge_origin : uint8;
+
 UENUM()
 enum class EConsideredForActorEntityInterop
 {
@@ -111,6 +113,9 @@ public:
 	void UnregisterActorEntity(verse::entity* Entity);
 
 	ACTORENTITY_API void ConfigureSimulationEntityForPhysics(verse::simulation_entity* SimEntity) const;
+
+	/** Origin a transform bridge uses for the actor when neither its entity nor the entity's prefab selects one. Read when the bridge binds. */
+	ACTORENTITY_API virtual Etransform_bridge_origin GetDefaultTransformOrigin(TNotNull<const AActor*> Actor) const;
 
 	struct FBridgeMappingInfo
 	{

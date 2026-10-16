@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TransformComponentBridge.h"
+#include "ActorEntitySubsystem.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SceneComponent.h"
 #include "Entity.h"
@@ -148,7 +149,7 @@ void FTransformComponentBridge::RefreshTransformOffset()
 		return;
 	}
 
-	if (FindTransformOrigin() != Etransform_bridge_origin::Ground)
+	if (FindTransformOrigin(*Actor) != Etransform_bridge_origin::Ground)
 	{
 		return;
 	}
@@ -168,46 +169,29 @@ void FTransformComponentBridge::RefreshTransformOffset()
 	TransformOffset = FVector(0.0, 0.0, -HalfHeight);
 }
 
-Etransform_bridge_origin FTransformComponentBridge::FindTransformOrigin() const
+Etransform_bridge_origin FTransformComponentBridge::FindTransformOrigin(const AActor& Actor) const
 {
-	TOptional<Etransform_bridge_origin> Origin;
-
 	verse::transform_component* LocalTransformComponent = TransformComponent.Get();
 	if (verse::entity* OwnerEntity = LocalTransformComponent ? LocalTransformComponent->GetEntity() : nullptr)
 	{
-		// The first of the entity's own components to pick an origin wins.
-		FForEachEntityComponentHelper::ForEachComponent(OwnerEntity, [&Origin](verse::component* Component)
-		{
-			if (!Component->GetClass()->ImplementsInterface(verse::transform_bridge_offset_interface::StaticClass()))
-			{
-				return true;
-			}
-
-			TIfNoRuntimeError<TOptional<Etransform_bridge_origin>> FoundOrigin = TInterfaceInstance<verse::transform_bridge_offset_interface>(Component)->GetTransformOrigin(verse::FExecutionContext::GetActiveContext());
-
-			if (FoundOrigin.IsSet() && FoundOrigin.GetValue().IsSet())
-			{
-				Origin = FoundOrigin.GetValue().GetValue();
-				return false;
-			}
-
-			return true;
-		});
-
 		// Prefabs can supply a default origin without overriding an explicit component choice.
-		if (!Origin.IsSet() && OwnerEntity->GetClass()->ImplementsInterface(verse::transform_bridge_offset_interface::StaticClass()))
+		if (OwnerEntity->GetClass()->ImplementsInterface(verse::transform_bridge_offset_interface::StaticClass()))
 		{
 			TIfNoRuntimeError<TOptional<Etransform_bridge_origin>> EntityOrigin = TInterfaceInstance<verse::transform_bridge_offset_interface>(OwnerEntity)->GetTransformOrigin(verse::FExecutionContext::GetActiveContext());
 			if (EntityOrigin.IsSet())
 			{
-				Origin = EntityOrigin.GetValue();
+				TOptional<Etransform_bridge_origin> Origin = EntityOrigin.GetValue();
+				if (Origin.IsSet())
+				{
+					return *Origin;
+				}
 			}
 		}
 	}
 
-	if (Origin.IsSet())
+	if (const UActorEntitySubsystem* ActorEntitySubsystem = UActorEntitySubsystem::Get(&Actor))
 	{
-		return *Origin;
+		return ActorEntitySubsystem->GetDefaultTransformOrigin(&Actor);
 	}
 
 	return Etransform_bridge_origin::Center;
