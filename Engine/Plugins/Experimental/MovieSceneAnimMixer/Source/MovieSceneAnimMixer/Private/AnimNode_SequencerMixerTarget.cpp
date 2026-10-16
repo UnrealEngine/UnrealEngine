@@ -1,10 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNode_SequencerMixerTarget.h"
 
 #include "AnimMixerStandaloneEvaluation.h"
 #include "AnimSubsystem_SequencerMixer.h"
-#include "DataRegistryTypes.h"
+#include "UAFDataRegistryTypes.h"
 #include "GenerationTools.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "EvaluationVM/EvaluationVM.h"

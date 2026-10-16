@@ -5,7 +5,7 @@
 #include "CoreTypes.h"
 #include "Animation/AnimCurveTypes.h"
 #include "Animation/AttributesRuntime.h"
-#include "DataRegistryTypes.h"
+#include "UAFDataRegistryTypes.h"
 #include "MovieSceneSequenceID.h"
 #include "EntitySystem/MovieSceneSequenceInstanceHandle.h"
 #include "LODPose.h"

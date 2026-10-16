@@ -14,7 +14,7 @@
 #include "Animation/AnimRootMotionProvider.h"
 #include "Animation/AttributesContainer.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "DataRegistry.h"
+#include "UAFDataRegistry.h"
 #include "Engine/DataTable.h"
 #include "ReferencePose.h"
 #include "Engine/SkeletalMesh.h"

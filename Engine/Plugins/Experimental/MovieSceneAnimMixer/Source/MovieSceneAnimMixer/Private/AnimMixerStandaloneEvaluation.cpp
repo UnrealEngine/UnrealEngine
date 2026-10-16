@@ -7,7 +7,7 @@
 #include "UAF/AbstractSkeleton/AbstractSkeletonUtils.h"
 #include "BonePose.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "DataRegistry.h"
+#include "UAFDataRegistry.h"
 #include "Engine/SkeletalMesh.h"
 #include "GenerationTools.h"
 #include "Misc/ScopeExit.h"

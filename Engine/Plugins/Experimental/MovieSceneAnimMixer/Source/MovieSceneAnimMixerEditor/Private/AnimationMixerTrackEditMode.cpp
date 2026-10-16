@@ -7,7 +7,7 @@
 #include "AnimMixerBakeHelper.h"
 #include "AnimMixerTrailHierarchy.h"
 #include "AnimMixerBoneMatching.h"
-#include "DataRegistry.h"
+#include "UAFDataRegistry.h"
 #include "ReferencePose.h"
 #include "Channels/MovieSceneDoubleChannel.h"
 #include "Components/SkeletalMeshComponent.h"

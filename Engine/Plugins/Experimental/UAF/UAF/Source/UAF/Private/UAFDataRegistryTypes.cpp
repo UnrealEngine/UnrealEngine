@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "DataRegistryTypes.h"
-#include "DataRegistry.h"
+#include "UAFDataRegistryTypes.h"
+#include "UAFDataRegistry.h"
 
 namespace UE::UAF
 {

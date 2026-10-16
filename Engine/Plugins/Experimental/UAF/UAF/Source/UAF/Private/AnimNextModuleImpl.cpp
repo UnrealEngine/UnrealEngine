@@ -4,7 +4,7 @@
 #include "AnimNextConfig.h"
 #include "AnimNextFunctionReference.h"
 #include "AnimNextRigVMAsset.h"
-#include "DataRegistry.h"
+#include "UAFDataRegistry.h"
 #include "IUniversalObjectLocatorModule.h"
 #include "RigVMRuntimeDataRegistry.h"
 #include "UniversalObjectLocator.h"

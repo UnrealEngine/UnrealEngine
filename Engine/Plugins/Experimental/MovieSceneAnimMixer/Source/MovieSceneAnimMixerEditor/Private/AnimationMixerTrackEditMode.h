@@ -9,7 +9,7 @@
 #include "HitProxies.h"
 #include "ISequencer.h"
 #include "LODPose.h"
-#include "DataRegistryTypes.h"
+#include "UAFDataRegistryTypes.h"
 #include "UObject/ObjectKey.h"
 #include "UObject/WeakObjectPtr.h"
 

@@ -3,7 +3,7 @@
 #include "AnimMixerNodes/MovieSceneLegacyEvalTaskNode.h"
 #include "AnimMixerDescReconcile.h"
 
-#include "DataRegistry.h"
+#include "UAFDataRegistry.h"
 #include "Engine/SkeletalMesh.h"
 #include "EvaluationVM/EvaluationVM.h"
 #include "EvaluationVM/KeyframeState.h"
