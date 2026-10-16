@@ -3992,6 +3992,9 @@ void ARecastNavMesh::DumpDetailedMemoryStats() const
 	int32 TotalDetailVertCount = 0;
 	int32 TotalDetailTriCount = 0;
 	int32 TotalOffMeshConCount = 0;
+#if WITH_NAVMESH_SEGMENT_LINKS
+	int32 TotalOffMeshSegConCount = 0;
+#endif
 	int32 MinPolysPerTile = MAX_int32;
 	int32 MaxPolysPerTile = 0;
 
@@ -4057,6 +4060,9 @@ void ARecastNavMesh::DumpDetailedMemoryStats() const
 		TotalDetailVertCount += Header->detailVertCount;
 		TotalDetailTriCount += Header->detailTriCount;
 		TotalOffMeshConCount += Header->offMeshConCount;
+#if WITH_NAVMESH_SEGMENT_LINKS
+		TotalOffMeshSegConCount += Header->offMeshSegConCount;
+#endif // WITH_NAVMESH_SEGMENT_LINKS
 
 		// Count actually used links by traversing polygon link chains
 		int32 UsedBaseLinks = 0;
@@ -4185,7 +4191,9 @@ void ARecastNavMesh::DumpDetailedMemoryStats() const
 	LogSection("Detail Tris",   TotalDetailTriBytes, TCHAR_TO_ANSI(*FString::Printf(TEXT("%d detail tris"), TotalDetailTriCount)));
 	LogSection("BV Tree",       TotalBvTreeBytes, TCHAR_TO_ANSI(*FString::Printf(TEXT("%d nodes, %d/%d tiles have BV tree"), TotalBvNodeCount, TilesWithBvTree, TotalActiveTiles)));
 	LogSection("OffMesh Cons",  TotalOffMeshConBytes, TCHAR_TO_ANSI(*FString::Printf(TEXT("%d connections"), TotalOffMeshConCount)));
-	LogSection("OffMesh Segs",  TotalOffMeshSegBytes, "");
+#if WITH_NAVMESH_SEGMENT_LINKS
+	LogSection("OffMesh Segs",  TotalOffMeshSegBytes, TCHAR_TO_ANSI(*FString::Printf(TEXT("%d seg connections"), TotalOffMeshSegConCount)));
+#endif
 	LogSection("Clusters",      TotalClusterBytes, "");
 	LogSection("PolyClusters",  TotalPolyClusterBytes, "");
 	UE_LOGF(LogNavigation, Display, "");
