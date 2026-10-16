@@ -1272,7 +1272,7 @@ namespace UnrealBuildTool
 				// VisualCpp static analysis requires MSVC
 				if (!Target.WindowsPlatform.Compiler.IsMSVC())
 				{
-					Target.WindowsPlatform.Compiler = WindowsCompiler.VisualStudio2022;
+					Target.WindowsPlatform.Compiler = WindowsCompiler.VisualStudio;
 				}
 				Target.StaticAnalyzer = StaticAnalyzer.Default;
 			}
