@@ -2019,6 +2019,14 @@ void FRenderAssetStreamingManager::UpdateResourceStreaming( float DeltaTime, boo
 	float DesiredDataLoadedPct = StreamingPoolStat == 0.0f ? 0.0f : 100.0f * (float)DisplayedStats.WantedMips / StreamingPoolStat;
 	CSV_CUSTOM_STAT(TextureStreaming, DesiredDataLoadedPercent, DesiredDataLoadedPct, ECsvCustomStatOp::Set);
 
+	CSV_CUSTOM_STAT(TextureStreaming, MissingMips, DisplayedStats.NumMissingMips, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, TexturesMissing1Mip, DisplayedStats.NumTexturesMissingMips[0], ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, TexturesMissing2Mips, DisplayedStats.NumTexturesMissingMips[1], ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, TexturesMissing3Mips, DisplayedStats.NumTexturesMissingMips[2], ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, TexturesMissing4Mips, DisplayedStats.NumTexturesMissingMips[3], ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, TexturesMissing5PlusMips, DisplayedStats.NumTexturesMissingMips[4], ECsvCustomStatOp::Set);
+	static_assert(FRenderAssetStreamingStats::MaxMissingMipsBucket == 5, "Update the TexturesMissing CSV stats to match the bucket count.");
+
 	RenderAssetInstanceAsyncWork->EnsureCompletion();
 
 	if (NumRenderAssetProcessingStages <= 0 || bProcessEverything)

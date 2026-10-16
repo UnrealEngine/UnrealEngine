@@ -267,6 +267,14 @@ TAutoConsoleVariable<int32> CVarStreamingMinMipForSplitRequest(
 	TEXT("If non-zero, the minimum hidden mip for which load requests will first load the visible mip"),
 	ECVF_Default);
 
+// A stream-in only becomes visible once every mip in the request has loaded, so with high IO latency
+// (e.g. on-demand HTTP) a single resident->wanted request hides the intermediate mips entirely.
+TAutoConsoleVariable<int32> CVarStreamingMaxMipsPerStreamIn(
+	TEXT("r.Streaming.MaxMipsPerStreamIn"),
+	0,
+	TEXT("If non-zero, the maximum number of mips (or mesh LODs) a single stream-in request adds. Larger increases are split into successive requests so lower mips become visible before the higher mips finish loading."),
+	ECVF_Default);
+
 TAutoConsoleVariable<float> CVarStreamingMinLevelRenderAssetScreenSize(
 	TEXT("r.Streaming.MinLevelRenderAssetScreenSize"),
 	100,
@@ -368,6 +376,7 @@ void FRenderAssetStreamingSettings::Update()
 	bFullyLoadMeshes = CVarStreamingFullyLoadMeshes.GetValueOnAnyThread() != 0;
 	bUseAllMips = CVarStreamingUseAllMips.GetValueOnAnyThread() != 0;
 	MinMipForSplitRequest = CVarStreamingMinMipForSplitRequest.GetValueOnAnyThread();
+	MaxMipsPerStreamIn = FMath::Max(0, CVarStreamingMaxMipsPerStreamIn.GetValueOnAnyThread());
 	PerTextureBiasViewBoostThreshold = CVarStreamingPerTextureBiasViewBoostThreshold.GetValueOnAnyThread();
 	MaxHiddenPrimitiveViewBoost = FMath::Max<float>(1.f, CVarStreamingMaxHiddenPrimitiveViewBoost.GetValueOnAnyThread());
 	MinLevelRenderAssetScreenSize = CVarStreamingMinLevelRenderAssetScreenSize.GetValueOnAnyThread();

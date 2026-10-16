@@ -963,7 +963,7 @@ void FRenderAssetStreamingMipCalcTask::UpdateLoadAndCancelationRequests_Async()
 				StreamingRenderAsset.RequestedMips > FMath::Max<int32>(StreamingRenderAsset.ResidentMips, StreamingRenderAsset.WantedMips + (bWasMissingTooManyMips ? 0 : 1)) ||
 				// If too many missing MIPs, cancel existing request if it is not loading enough so a high priority one can be created.
 				// Otherwise, only cancel if it is trying to unload resident MIPs.
-				StreamingRenderAsset.RequestedMips < (StreamingRenderAsset.IsMissingTooManyMips() ? StreamingRenderAsset.WantedMips : FMath::Min<int32>(StreamingRenderAsset.ResidentMips, StreamingRenderAsset.WantedMips)))
+				StreamingRenderAsset.RequestedMips < (StreamingRenderAsset.IsMissingTooManyMips() ? StreamingRenderAsset.GetStreamInStepMips(StreamingRenderAsset.WantedMips, StreamingRenderAsset.GetFlag(FStreamingRenderAssetFlags::ForceFullyLoadHeuristic), Settings) : FMath::Min<int32>(StreamingRenderAsset.ResidentMips, StreamingRenderAsset.WantedMips)))
 			{
 				CancelationRequests.Add(AssetIndex);
 			}
@@ -1006,7 +1006,7 @@ void FRenderAssetStreamingMipCalcTask::UpdateLoadAndCancelationRequests_Async()
 		// This assumes that the assets are streamed through a copy of all LODs.
 		// Even though this is only the case for non partially resident textures, 
 		// we still use this metric to limit the number of pending streaming requests.
-		const int64 TempMemoryRequired = StreamingRenderAsset.GetSize(StreamingRenderAsset.WantedMips);
+		const int64 TempMemoryRequired = StreamingRenderAsset.GetSize(StreamingRenderAsset.GetStreamInStepMips(StreamingRenderAsset.WantedMips, StreamingRenderAsset.GetFlag(FStreamingRenderAssetFlags::ForceFullyLoadHeuristic), Settings));
 
 		// Check whether the budget allows the update, with the exception of always allowing a single update of any size (otherwise completion might never happen).
 		if (StreamingRenderAsset.WantedMips < StreamingRenderAsset.ResidentMips && (TempMemoryRequired <= StreamOutMemoryBudget || !StreamOutRequests.Num()))
@@ -1108,6 +1108,16 @@ void FRenderAssetStreamingMipCalcTask::DoWork()
 #endif // STATS
 }
 
+static void TallyMissingMips(FRenderAssetStreamingStats& Stats, const FStreamingRenderAsset& StreamingRenderAsset)
+{
+	const int32 NumMissingMips = StreamingRenderAsset.BudgetedMips - StreamingRenderAsset.ResidentMips;
+	if (NumMissingMips > 0)
+	{
+		Stats.NumMissingMips += NumMissingMips;
+		++Stats.NumTexturesMissingMips[FMath::Min(NumMissingMips, FRenderAssetStreamingStats::MaxMissingMipsBucket) - 1];
+	}
+}
+
 void FRenderAssetStreamingMipCalcTask::UpdateStats_Async()
 {
 #if STATS
@@ -1177,6 +1187,8 @@ void FRenderAssetStreamingMipCalcTask::UpdateStats_Async()
 	Stats.NumTexturesAtWantedMip = 0;
 	Stats.NumTexturesWithinOneMip = 0;
 	Stats.NumTexturesWithinTwoMip = 0;
+	Stats.NumMissingMips = 0;
+	FMemory::Memzero(Stats.NumTexturesMissingMips);
 
 	for (const FStreamingRenderAsset& StreamingRenderAsset : StreamingRenderAssets)
 	{
@@ -1227,6 +1239,7 @@ void FRenderAssetStreamingMipCalcTask::UpdateStats_Async()
 				Stats.NumTexturesWithinOneMip += static_cast<int32>(Diff >= -1);
 				Stats.NumTexturesWithinTwoMip += static_cast<int32>(Diff >= -2);
 			}
+			TallyMissingMips(Stats, StreamingRenderAsset);
 		}
 
 		// How much the streamer would use if there was no limit.
@@ -1350,6 +1363,8 @@ void FRenderAssetStreamingMipCalcTask::UpdateCSVOnlyStats_Async()
 	Stats.NumTexturesAtWantedMip = 0;
 	Stats.NumTexturesWithinOneMip = 0;
 	Stats.NumTexturesWithinTwoMip = 0;
+	Stats.NumMissingMips = 0;
+	FMemory::Memzero(Stats.NumTexturesMissingMips);
 
 	for (const FStreamingRenderAsset& StreamingRenderAsset : StreamingRenderAssets)
 	{
@@ -1389,6 +1404,7 @@ void FRenderAssetStreamingMipCalcTask::UpdateCSVOnlyStats_Async()
 				Stats.NumTexturesWithinOneMip += static_cast<int32>(Diff >= -1);
 				Stats.NumTexturesWithinTwoMip += static_cast<int32>(Diff >= -2);
 			}
+			TallyMissingMips(Stats, StreamingRenderAsset);
 		}
 
 		if (StreamingRenderAsset.IsMesh())

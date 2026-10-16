@@ -202,6 +202,12 @@ struct FStreamingRenderAsset
 	/** Init load order. Return wether this texture has any load/unload request */
 	bool UpdateLoadOrderPriority_Async(const FRenderAssetStreamingSettings& Settings);
 
+	/**
+	 * Mip count a stream-in toward TargetMips requests next, limited by r.Streaming.MaxMipsPerStreamIn unless the asset is forced fully loaded.
+	 * bForceFullyLoadHeuristic is passed in because cached stream calls use CachedForceFullyLoadHeuristic alongside CachedWantedMips.
+	 */
+	int32 GetStreamInStepMips(int32 TargetMips, bool bForceFullyLoadHeuristic, const FRenderAssetStreamingSettings& Settings) const;
+
 	void UpdateOptionalMipsState_Async();
 	
 	void CancelStreamingRequest();

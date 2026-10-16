@@ -68,4 +68,10 @@ struct UE_EXPERIMENTAL(6.0, "Render asset streaming stats are experimental and t
 	int32 NumTexturesAtWantedMip;		// ResidentMips >= WantedMips      (at desired)
 	int32 NumTexturesWithinOneMip;		// ResidentMips >= WantedMips - 1  (within 1 mip of desired)
 	int32 NumTexturesWithinTwoMip;		// ResidentMips >= WantedMips - 2  (within 2 mips of desired)
+
+	// Missing-mip tally, measured against BudgetedMips rather than WantedMips: WantedMips can be a partial
+	// (visible-only) target, while BudgetedMips is the mip the streamer intends to have resident.
+	static constexpr int32 MaxMissingMipsBucket = 5;
+	int32 NumMissingMips;								// Sum over textures of BudgetedMips - ResidentMips
+	int32 NumTexturesMissingMips[MaxMissingMipsBucket];	// [N-1] = textures missing N mips; the last bucket is N or more
 };

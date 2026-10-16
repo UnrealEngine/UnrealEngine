@@ -165,6 +165,11 @@ struct FRenderAssetStreamingManager final : public IRenderAssetStreamingManager
 	 *  Returns Asset->StreamOut()'s result, or false if the asset is protected. */
 	bool StreamOutProtected(UStreamableRenderAsset* Asset, int32 NewMipCount);
 
+	const FRenderAssetStreamingSettings& GetSettings() const
+	{
+		return Settings;
+	}
+
 	/** Adds a ULevel to the streaming manager. */
 	virtual void AddLevel( class ULevel* Level ) override;
 

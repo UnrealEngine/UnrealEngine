@@ -122,6 +122,7 @@ struct FRenderAssetStreamingSettings
 	bool bUsePerTextureBias;
 	bool bUseMaterialData;
 	int32 MinMipForSplitRequest;
+	int32 MaxMipsPerStreamIn;
 	float MinLevelRenderAssetScreenSize;
 	float MaxTextureUVDensity;
 	int32 MaterialQualityLevel;

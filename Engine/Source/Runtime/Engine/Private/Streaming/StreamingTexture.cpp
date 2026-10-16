@@ -560,6 +560,16 @@ bool FStreamingRenderAsset::UpdateLoadOrderPriority_Async(const FRenderAssetStre
 	}
 }
 
+int32 FStreamingRenderAsset::GetStreamInStepMips(int32 TargetMips, bool bForceFullyLoadHeuristic, const FRenderAssetStreamingSettings& Settings) const
+{
+	const bool bIsForcedFullyLoaded = bForceFullyLoadHeuristic || GetFlag(FStreamingRenderAssetFlags::ForceFullyLoad);
+	if (Settings.MaxMipsPerStreamIn > 0 && TargetMips - ResidentMips > Settings.MaxMipsPerStreamIn && !bIsForcedFullyLoaded)
+	{
+		return ResidentMips + Settings.MaxMipsPerStreamIn;
+	}
+	return TargetMips;
+}
+
 void FStreamingRenderAsset::CancelStreamingRequest()
 {
 	if (RenderAsset)
@@ -603,6 +613,7 @@ void FStreamingRenderAsset::StreamWantedMips_Internal(FRenderAssetStreamingManag
 		{
 			LocalWantedMips = ResourceState.NumNonOptionalLODs;
 		}
+		LocalWantedMips = GetStreamInStepMips(LocalWantedMips, bLocalForceFullyLoadHeuristic != 0, Manager.GetSettings());
 
 #if !UE_BUILD_SHIPPING
 		RenderAsset->CachedNumWantedLODs = static_cast<uint8>(LocalWantedMips);
