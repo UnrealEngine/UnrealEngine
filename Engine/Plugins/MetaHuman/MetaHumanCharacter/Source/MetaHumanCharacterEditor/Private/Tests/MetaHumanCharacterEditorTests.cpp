@@ -1136,9 +1136,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterAutoRigServiceTest, "MetaHum
 
 bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 {
-	// EOS SDK reports an expected error during authentication when the user account doesn't have the
-	// 'friends_list' scope - the test does not require it, but the SDK still queries the block list.
-	AddExpectedError(TEXT("insufficient_scopes"), EAutomationExpectedMessageFlags::Contains, 0);
+	// EOS can query the block list despite MetaHuman requesting only BasicProfile, which may
+	// log this error. It doesn't occur on every run, so tolerate zero or more occurrences.
+	AddExpectedError(
+		TEXT("ServiceName=\\[Friend\\], OperationName=\\[GetBlockList\\].*HttpStatus=\\[403\\], ")
+		TEXT("ErrorCode=\\[errors\\.com\\.epicgames\\.common\\.insufficient_scopes\\].*Expected: \\[friends_list\\]"),
+		EAutomationExpectedErrorFlags::Contains, -1);
 
 	// Create a transient world where we can spawn an actor
 	FScopedTestWorld TestWorld;
