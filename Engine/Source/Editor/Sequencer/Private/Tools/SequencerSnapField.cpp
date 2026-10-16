@@ -118,6 +118,7 @@ void FSequencerSnapField::Initialize(const FSequencer& InSequencer, UE::Sequence
 	if (Extension.IsValid() && Extension->SupportsSnapping())
 	{
 		ClockExtension = Extension;
+		ClockSnapper = ClockExtension->MakeSnapper(&Candidate);
 	}
 
 	TSharedPtr<SOutlinerView> TreeView = InSequencer.GetUnderlyingSequencerWidget()->GetTreeView();
@@ -302,9 +303,9 @@ TOptional<FSequencerSnapField::FSnapResult> FSequencerSnapField::Snap(const TArr
 			ThisSnap = Snap(Time, FMath::Max(IntervalSnapThreshold, Threshold));
 		}
 
-		if (bSnapToClock && ClockExtension.IsValid() && ClockExtension->ShouldSnapFrameTime())
+		if (bSnapToClock && ClockSnapper.IsValid() && ClockExtension->ShouldSnapFrameTime())
 		{
-			FFrameNumber ClockSnapTime = ClockExtension->SnapFrameTime(Time).FrameNumber;
+			FFrameNumber ClockSnapTime = ClockSnapper->SnapFrameTime(Time).FrameNumber;
 			if (ClockSnapTime != Time)
 			{
 				if (ThisSnap.IsSet())

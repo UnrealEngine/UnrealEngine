@@ -3944,7 +3944,10 @@ void FSequencer::SnapSequencerTime(FFrameTime& ScrubTime)
 		TViewModelPtr<IClockExtension> Clock = GetViewModel()->GetRootSequenceModel().ImplicitCast();
 		if (Clock.IsValid() && Clock->SupportsSnapping() && Clock->ShouldSnapFrameTime())
 		{
-			ScrubTime = Clock->SnapFrameTime(ScrubTime);
+			if (TSharedPtr<IClockSnapper> Snapper = Clock->MakeSnapper(nullptr))
+			{
+				ScrubTime = Snapper->SnapFrameTime(ScrubTime);
+			}
 		}
 	}
 }

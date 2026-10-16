@@ -8,6 +8,15 @@
 namespace UE::Sequencer
 {
 
+struct ISnapCandidate;
+
+/** Snaps times to a clock for one snapping operation, such as a drag or a scrub. Made by IClockExtension::MakeSnapper. */
+struct IClockSnapper
+{
+	virtual ~IClockSnapper() = default;
+
+	virtual FFrameTime SnapFrameTime(FFrameTime InFrameTime) const = 0;
+};
 
 /**
  * Extension class that can be added to the sequence model in order to define a custom clock implementation
@@ -54,9 +63,10 @@ public:
 	{
 		return SupportsSnapping();
 	}
-	virtual FFrameTime SnapFrameTime(FFrameTime InFrameTime) const
+
+	virtual TSharedPtr<IClockSnapper> MakeSnapper(const ISnapCandidate* InCandidate) const
 	{
-		return InFrameTime;
+		return nullptr;
 	}
 };
 

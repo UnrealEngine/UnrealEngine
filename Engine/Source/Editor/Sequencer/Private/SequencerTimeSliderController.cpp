@@ -166,7 +166,10 @@ FFrameTime FSequencerTimeSliderController::SnapSequencerTime(FFrameTime InTime) 
 		TViewModelPtr<IClockExtension> Clock = Sequencer->GetViewModel()->GetRootSequenceModel().ImplicitCast();
 		if (Clock.IsValid() && Clock->SupportsSnapping() && Clock->ShouldSnapFrameTime())
 		{
-			InTime = Clock->SnapFrameTime(InTime);
+			if (TSharedPtr<IClockSnapper> Snapper = Clock->MakeSnapper(nullptr))
+			{
+				InTime = Snapper->SnapFrameTime(InTime);
+			}
 		}
 	}
 

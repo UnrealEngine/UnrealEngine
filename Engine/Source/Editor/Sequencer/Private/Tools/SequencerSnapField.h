@@ -13,6 +13,7 @@ class FSequencer;
 namespace UE::Sequencer
 {
 	class IClockExtension;
+	struct IClockSnapper;
 }
 
 enum class ESequencerScrubberStyle : uint8;
@@ -65,6 +66,7 @@ private:
 	ESequencerScrubberStyle ScrubStyle;
 
 	UE::Sequencer::TViewModelPtr<UE::Sequencer::IClockExtension> ClockExtension;
+	TSharedPtr<UE::Sequencer::IClockSnapper> ClockSnapper;
 
 	bool bSnapToInterval = false;
 	bool bSnapToLikeTypes = false;
