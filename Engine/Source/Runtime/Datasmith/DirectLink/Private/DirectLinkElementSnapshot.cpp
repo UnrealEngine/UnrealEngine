@@ -132,6 +132,10 @@ ESerializationStatus FElementSnapshot::Serialize(FArchive& Ar)
 
 		Ar << (int32&)NodeId;
 		DataSnapshot.SerializeAll(Ar);
+		if (Ar.IsError())
+		{
+			return ESerializationStatus::StreamError;
+		}
 		RefSnapshot.Serialize(Ar);
 
 		Ar << Magic;

@@ -74,7 +74,7 @@ void FParameterStore::Update(const FParameterStoreSnapshot& NewValues)
 		int32 Index = GetParameterIndex(ParamUpdate.Name);
 		if (Parameters.IsValidIndex(Index))
 		{
-			if (ensure(Reflect::GetStoreType(ParamUpdate.StorageMethod) == Reflect::GetStoreType(Parameters[Index].StorageMethod)))
+			if (ensure(Reflect::IsSameLayout(ParamUpdate.StorageMethod, Parameters[Index].StorageMethod)))
 			{
 				FMemoryReader Ar(ParamUpdate.Buffer);
 				Reflect::SerialAny(Ar, Parameters[Index].StorageLocation, ParamUpdate.StorageMethod);
@@ -136,6 +136,13 @@ void FParameterStoreSnapshot::SerializeAll(FArchive& Ar)
 			FParameterStoreSnapshot::FParameterDetails& Parameter = Parameters.AddDefaulted_GetRef();
 			Ar << Parameter.Name;
 			Ar << Parameter.StorageMethod;
+			if (!Reflect::IsKnownSerialMethod(Parameter.StorageMethod))
+			{
+				UE_LOGF(LogDirectLink, Warning, "Rejected parameter update [%ls]: unknown serialization method.", *Parameter.Name.ToString());
+				Ar.SetError();
+				break;
+			}
+
 			uint32 BufferSize = 0;
 			Ar.SerializeIntPacked(BufferSize);
 			Parameter.Buffer.SetNumUninitialized(BufferSize);

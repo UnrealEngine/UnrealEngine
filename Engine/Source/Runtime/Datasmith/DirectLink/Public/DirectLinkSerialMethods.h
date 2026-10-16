@@ -70,6 +70,48 @@ enum class ESerialMethod : uint8
 
 static constexpr EStoreType GetStoreType(ESerialMethod Method) { return EStoreType(uint8(Method) & _storeTypeMask); }
 
+// Two methods are only safe to interchange (e.g. across DirectLink protocol versions) if they
+// deserialize into the same destination C++ type. The array modifier changes the destination from
+// T to TArray<T>, so it must match exactly; the _alt1 modifier never does (Vector_f32/Vector_f64,
+// Quat_f32/Quat_f64 and Uint32_Default/Uint32_Packed all target the same destination type), so it
+// stays interchangeable.
+static constexpr bool IsSameLayout(ESerialMethod A, ESerialMethod B)
+{
+	return GetStoreType(A) == GetStoreType(B) && (uint8(A) & _array) == (uint8(B) & _array);
+}
+
+// Validates a StorageMethod byte read from an untrusted stream before it is used to interpret memory.
+inline bool IsKnownSerialMethod(ESerialMethod Method)
+{
+	switch (Method)
+	{
+		case ESerialMethod::None:
+		case ESerialMethod::Bool_Default:
+		case ESerialMethod::Uint8_Default:
+		case ESerialMethod::Int32_Default:
+		case ESerialMethod::Int32_Array:
+		case ESerialMethod::Uint32_Default:
+		case ESerialMethod::Uint64_Default:
+		case ESerialMethod::Uint32_Packed:
+		case ESerialMethod::String_Default:
+		case ESerialMethod::String_Array:
+		case ESerialMethod::Float_Default:
+		case ESerialMethod::Float_Array:
+		case ESerialMethod::Double_Default:
+		case ESerialMethod::Vector_f32:
+		case ESerialMethod::Vector_f64:
+		case ESerialMethod::Quat_f32:
+		case ESerialMethod::Quat_f64:
+		case ESerialMethod::LinearColor_Default:
+		case ESerialMethod::MD5Hash_Default:
+		case ESerialMethod::Transform_Default:
+		case ESerialMethod::Transform_Array:
+			return true;
+		default:
+			return false;
+	}
+}
+
 // This list maps which serialization method should be used for each Type reflected by directlink
 template<typename T> struct TDefaultSerialMethod           { constexpr static ESerialMethod Value = ESerialMethod::_NotImplementedYet; };
 template<> struct TDefaultSerialMethod<bool>               { constexpr static ESerialMethod Value = ESerialMethod::Uint8_Default;      };
