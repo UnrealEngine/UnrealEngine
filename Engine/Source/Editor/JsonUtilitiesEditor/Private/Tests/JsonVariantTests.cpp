@@ -405,9 +405,14 @@ void FJsonVariantSpec::Define()
 			const TSharedPtr<FJsonObject>* Properties = nullptr;
 			const TSharedPtr<FJsonObject>* StructType = nullptr;
 			TArray<FString> StructPaths;
-			if (TestTrue("_structType schema", Schema->TryGetObjectField(TEXT("properties"), Properties) && (*Properties)->TryGetObjectField(TEXT("_structType"), StructType)))
+			if (Schema->TryGetObjectField(TEXT("properties"), Properties) && Properties
+				&& (*Properties)->TryGetObjectField(TEXT("_structType"), StructType) && StructType)
 			{
 				(*StructType)->TryGetStringArrayField(TEXT("enum"), StructPaths);
+			}
+			else
+			{
+				AddError(TEXT("The schema has no _structType property"));
 			}
 			TArray<FString> ExpectedPaths;
 			for (const UScriptStruct* Struct : GetHoldableStructs())
@@ -417,11 +422,15 @@ void FJsonVariantSpec::Define()
 			TestTrue("_structType lists every core struct a variant can hold", StructPaths == ExpectedPaths);
 
 			const TSharedPtr<FJsonObject>* Items = nullptr;
-			if (TestTrue("Items schema", Schema->TryGetObjectField(TEXT("items"), Items)))
+			if (Schema->TryGetObjectField(TEXT("items"), Items) && Items)
 			{
 				TestEqual("Item type", (*Items)->GetStringField(TEXT("type")), FString(TEXT("integer")));
 				TestEqual("Item minimum", (*Items)->GetNumberField(TEXT("minimum")), 0.0);
 				TestEqual("Item maximum", (*Items)->GetNumberField(TEXT("maximum")), 255.0);
+			}
+			else
+			{
+				AddError(TEXT("The schema has no items"));
 			}
 		});
 	});
