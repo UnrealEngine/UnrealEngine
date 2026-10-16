@@ -20,6 +20,7 @@ struct VectorRegisterConstInit {};
 #endif
 
 #include "Math/Float16.h"
+#include "Math/FloatControlRegister.h"
 
 /*=============================================================================
  *	Helpers:
@@ -2155,70 +2156,6 @@ FORCEINLINE int32 VectorAnyGreaterThan(VectorRegister4Double Vec1, VectorRegiste
  * Resets the floating point registers so that they can be used again.
  */
 #define VectorResetFloatRegisters()
-
-
-/**
- * Disable arm64ec FPCR warnings for the time being
- * 
- * https://learn.microsoft.com/en-us/cpp/build/arm64ec-windows-abi-conventions
- * "...Avoid directly reading, writing, or computing mappings of FPCR and FPSR. These bits may be used in the future and are subject to change."
- */
-#if PLATFORM_WINDOWS_ARM64EC
-	#pragma warning(push)
-	#pragma warning(disable:5076) // warning C5076: read from FPCR
-	#pragma warning(disable:5077) // warning C5076: write to FPCR
-#endif
-
-
-/**
- * Returns the control register.
- *
- * @return			The uint32 control register
- */
-FORCEINLINE uint32_t VectorGetControlRegister()
-{
-#if PLATFORM_WINDOWS && !PLATFORM_COMPILER_CLANG
-	return (uint32_t)_ReadStatusReg(ARM64_FPCR);
-#else
-	uint64_t Value;
-	// The system register read/write instructions use 64-bit registers,
-	__asm__ volatile("mrs %0, fpcr" : "=r"(Value));
-	return (uint32_t)Value;
-#endif
-}
-
-/**
- * Sets the control register.
- *
- * @param ControlStatus		The uint32 control status value to set
- */
-FORCEINLINE void VectorSetControlRegister(uint32_t ControlStatus)
-{
-#if PLATFORM_WINDOWS && !PLATFORM_COMPILER_CLANG
-	_WriteStatusReg(ARM64_FPCR, ControlStatus);
-#else
-	uint64_t State64 = ControlStatus; // instruction needs a 64b reg, but all control bits fit in the lower 32b
-	__asm__ volatile("msr fpcr, %0" : : "r"(State64));
-#endif
-}
-
-/**
- * Restore arm64ec FPCR warnings
- */
-#if PLATFORM_WINDOWS_ARM64EC
-	#pragma warning(pop)
-#endif
-
-
-/**
- * Control status bit to round all floating point math results towards zero.
- */
-#define VECTOR_ROUND_TOWARD_ZERO		(3 << 22)
-
- /**
-  * Denormal operands and results will be flushed to zero
-  */
-#define VECTOR_DENORMALS_FLUSH_TO_ZERO	(1 << 24)
 
 
 /**

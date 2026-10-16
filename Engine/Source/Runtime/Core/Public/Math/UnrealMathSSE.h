@@ -3,13 +3,15 @@
 #pragma once
 
 #include "HAL/Platform.h"
-#include "HAL/PlatformMath.h"
-#include "Math/MathFwd.h"
-#include "Math/UnrealMathUtility.h"
 
 // IWYU pragma: begin_exports
 
 #if !PLATFORM_ENABLE_VECTORINTRINSICS_NEON && !(defined(__cplusplus_cli)) && PLATFORM_ENABLE_VECTORINTRINSICS
+
+#include "HAL/PlatformMath.h"
+#include "Math/FloatControlRegister.h"
+#include "Math/MathFwd.h"
+#include "Math/UnrealMathUtility.h"
 
 struct VectorRegisterConstInit {};
 
@@ -2549,37 +2551,6 @@ FORCEINLINE int VectorAnyGreaterThan(VectorRegister4Double Vec1, VectorRegister4
 // This is no longer necessary now that we don't use MMX instructions
 #define VectorResetFloatRegisters()
 // TODO: LWC: remove?
-
-/**
- * Returns the control register.
- *
- * @return			The uint32 control register
- */
-#define VectorGetControlRegister()		_mm_getcsr()
-
-#if PLATFORM_SUPPORTS_VECTOR_CONTROL_REGISTERS
-/**
- * Sets the control register.
- *
- * @param ControlStatus		The uint32 control status value to set
- */
-#define	VectorSetControlRegister(ControlStatus) _mm_setcsr( ControlStatus )
-
-/**
- * Control status bit to round all floating point math results towards zero.
- */
-#define VECTOR_ROUND_TOWARD_ZERO		_MM_ROUND_TOWARD_ZERO
-
- /**
-  * Denormal operands and results will be flushed to zero
-  */
-#define VECTOR_DENORMALS_FLUSH_TO_ZERO	_MM_FLUSH_ZERO_ON
-
-#else
-#define VectorSetControlRegister(...)
-#define VECTOR_ROUND_TOWARD_ZERO
-#define VECTOR_DENORMALS_FLUSH_TO_ZERO
-#endif
 
 /**
 * Multiplies two quaternions; the order matters.

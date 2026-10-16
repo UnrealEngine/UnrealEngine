@@ -1,117 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Math/FloatStateSaveRestore.h"
+
+#if PLATFORM_SUPPORTS_VECTOR_CONTROL_REGISTERS
+
+#include "Math/FloatControlRegister.h"
 #include "Misc/AssertionMacros.h"
 
 #include "AutoRTFM.h"
 
-// Not built on Core's VectorGet/SetControlRegister: the setter compiles to nothing where
-// PLATFORM_SUPPORTS_VECTOR_CONTROL_REGISTERS is 0, so the state would silently go unset
-// rather than fail the build. The masks below have no VECTOR_* equivalent either.
-struct AUTORTFM_DISABLE Helpers final
-{
-	static uint32 ReadFloatingPointState();
-	static void WriteFloatingPointState(uint32);
-	static uint32 DesiredFloatingPointState();
-	static bool DoRelevantBitsMatchInFloatingPointState(uint32 A, uint32 B);
-};
-
-// The way to access the control registers, and what should go
-// into these control registers, depends on the target
-// architecture.
-
-#if defined(_x86_64) || defined(__x86_64__) || defined(_M_AMD64)
-
-#include <pmmintrin.h>
-
-uint32 Helpers::ReadFloatingPointState()
-{
-	return _mm_getcsr();
-}
-
-void Helpers::WriteFloatingPointState(uint32 State)
-{
-	_mm_setcsr(State);
-}
-
-uint32 Helpers::DesiredFloatingPointState()
-{
-	// Our desired state is all floating point exceptions masked, round to nearest, no flush to zero.
-	return _MM_MASK_MASK | _MM_ROUND_NEAREST | _MM_FLUSH_ZERO_OFF | _MM_DENORMALS_ZERO_OFF;
-}
-
+// Our desired state is all floating point exceptions masked, round to nearest, no flush to zero.
+static constexpr uint32 DesiredFloatingPointState = VECTOR_EXCEPTIONS_MASKED | VECTOR_ROUND_TO_NEAREST | VECTOR_DENORMALS_KEEP | VECTOR_DENORMAL_OPERANDS_KEEP;
+// Our problematic state for x86-64 is FTZ enabled, DAZ off (it's SSE3+), rounding mode=RZ.
+static constexpr uint32 ProblematicFloatingPointState = VECTOR_EXCEPTIONS_MASKED | VECTOR_ROUND_TOWARD_ZERO | VECTOR_DENORMALS_FLUSH_TO_ZERO | VECTOR_DENORMAL_OPERANDS_KEEP;
 // Of these fields, we want to check the rounding mode, FTZ and DAZ fields, but don't care about exceptions.
-static constexpr uint32 FloatingPointStateCheckMask = _MM_ROUND_MASK | _MM_FLUSH_ZERO_MASK | _MM_DENORMALS_ZERO_MASK;
-// Our problematic state for x86-64 is FTZ enabled, DAZ off (it's SSE3+), rounding mode=RZ
-static constexpr uint32 ProblematicFloatingPointState = _MM_MASK_MASK | _MM_ROUND_TOWARD_ZERO | _MM_FLUSH_ZERO_ON | _MM_DENORMALS_ZERO_OFF;
-
-#elif defined(__aarch64__) || defined(_M_ARM64)
-
-#if defined(_MSC_VER) && !defined(__clang__)
-
-// With VC++, there are intrinsics
-#include <intrin.h>
-
-uint32 Helpers::ReadFloatingPointState()
-{
-	// The system register read/write instructions use 64-bit registers,
-	// but the actual register in AArch64 is defined to be 32-bit in the
-	// ARMv8 ARM.
-	return static_cast<uint32>(_ReadStatusReg(ARM64_FPCR));
-}
-
-void Helpers::WriteFloatingPointState(uint32_t State)
-{
-	_WriteStatusReg(ARM64_FPCR, State);
-}
-
-#elif defined(__GNUC__) || defined(__clang__)
-
-uint32 Helpers::ReadFloatingPointState()
-{
-	uint64 Value;
-	// The system register read/write instructions use 64-bit registers,
-	// but the actual register in AArch64 is defined to be 32-bit in the
-	// ARMv8 ARM.
-	__asm__ volatile("mrs %0, fpcr"
-					 : "=r"(Value));
-	return static_cast<uint32>(Value);
-}
-
-void Helpers::WriteFloatingPointState(uint32 State)
-{
-	uint64 State64 = State; // Actual reg is 32b, instruction wants a 64b reg
-	__asm__ volatile("msr fpcr, %0"
-					 :
-					 : "r"(State64));
-}
-
-#else
-
-#error Unsupported compiler for AArch64!
-
-#endif // Compiler select
-
-uint32 Helpers::DesiredFloatingPointState()
-{
-	// Our desired state is all floating point exceptions masked, round to nearest, no flush to zero.
-	return 0;
-}
-
-// We care about FZ (bit 24) = Flush-To-Zero enable and RMode (bits [23:22]) = rounding mode.
-static constexpr uint32 FloatingPointStateCheckMask = 0x01c00000;
-static constexpr uint32 ProblematicFloatingPointState = 0x01c00000;
-
-#else
-
-#error Unrecognized target platform!
-
-#endif // Target select
-
-bool Helpers::DoRelevantBitsMatchInFloatingPointState(uint32 A, uint32 B)
-{
-	return (A & FloatingPointStateCheckMask) == (B & FloatingPointStateCheckMask);
-}
+static constexpr uint32 FloatingPointStateCheckMask = VECTOR_ROUNDING_MASK | VECTOR_DENORMALS_FLUSH_TO_ZERO_MASK | VECTOR_DENORMAL_OPERANDS_ARE_ZERO_MASK;
 
 namespace UE
 {
@@ -130,21 +33,19 @@ struct PreviousSavedStateAndWasSetPair final
 
 void SetProblematicFloatingPointStateForTesting()
 {
-	Helpers::WriteFloatingPointState(ProblematicFloatingPointState);
+	VectorSetControlRegister(ProblematicFloatingPointState);
 }
 
 FFloatStateSaveRestoreGuard::FFloatStateSaveRestoreGuard()
 {
 	const PreviousSavedStateAndWasSetPair PreviousSavedStateAndWasSet = AutoRTFM::Open([&] {
-		SavedState = Helpers::ReadFloatingPointState();
+		SavedState = VectorGetControlRegister();
 
-		const uint32 DesiredState = Helpers::DesiredFloatingPointState();
-
-		bWasSet = !Helpers::DoRelevantBitsMatchInFloatingPointState(SavedState, DesiredState);
+		bWasSet = ((SavedState ^ DesiredFloatingPointState) & FloatingPointStateCheckMask) != 0;
 
 		if (bWasSet)
 		{
-			Helpers::WriteFloatingPointState(DesiredState);
+			VectorSetControlRegister(DesiredFloatingPointState);
 		}
 
 		return PreviousSavedStateAndWasSetPair(SavedState, bWasSet);
@@ -153,7 +54,7 @@ FFloatStateSaveRestoreGuard::FFloatStateSaveRestoreGuard()
 	if (PreviousSavedStateAndWasSet.bWasSet)
 	{
 		AutoRTFM::PushOnAbortHandler(this, [PreviousSavedState = PreviousSavedStateAndWasSet.PreviousSavedState] {
-			Helpers::WriteFloatingPointState(PreviousSavedState);
+			VectorSetControlRegister(PreviousSavedState);
 		});
 	}
 }
@@ -163,12 +64,9 @@ FFloatStateSaveRestoreGuard::~FFloatStateSaveRestoreGuard()
 	if (bWasSet)
 	{
 		AutoRTFM::Open([&] {
-			// Check that the floating point state remained as we set it. If this fails
-			// it is likely that someone trashed the control registers and did not set
-			// them back correctly (and thus all operations in the VM would have computed
-			// wrong results!).
-			checkSlow(Helpers::DoRelevantBitsMatchInFloatingPointState(Helpers::DesiredFloatingPointState(), Helpers::ReadFloatingPointState()));
-			Helpers::WriteFloatingPointState(SavedState);
+			// Check that the floating point state remained as we set it. Otherwise someone trashed the control register.
+			checkSlow(((VectorGetControlRegister() ^ DesiredFloatingPointState) & FloatingPointStateCheckMask) == 0);
+			VectorSetControlRegister(SavedState);
 		});
 
 		AutoRTFM::PopOnAbortHandler(this);
@@ -176,3 +74,5 @@ FFloatStateSaveRestoreGuard::~FFloatStateSaveRestoreGuard()
 }
 
 } // namespace UE
+
+#endif	//PLATFORM_SUPPORTS_VECTOR_CONTROL_REGISTERS
