@@ -212,6 +212,9 @@ namespace MetasoundNodeTestsPrivate
 				{ TEXT("DelayTime"),  AtVersion({ "UE", "Delay", "Audio" }, 1, 1),                   WithVariant(AtHighestVersion({ "UE", "Delay", "" }), "Type", "Time"),  0.f, EEquivalenceInput::GeneratedSine, TEXT("In") },
 				{ TEXT("DelayAudio"), AtVersion({ "Delay", "Delay", "AudioBufferDelayTime" }, 1, 1), WithVariant(AtHighestVersion({ "UE", "Delay", "" }), "Type", "Audio"), 0.f, EEquivalenceInput::GeneratedSine, TEXT("In") },
 
+				{ TEXT("ADSREnvelopeFloat"), AtVersion({ "ADSR Envelope", "ADSR Envelope", "Float" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "ADSR Envelope", "" }), "Type", "Float"), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("ADSREnvelopeAudio"), AtVersion({ "ADSR Envelope", "ADSR Envelope", "Audio" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "ADSR Envelope", "" }), "Type", "Audio"), 0.f, EEquivalenceInput::Fuzz },
+
 				// Math nodes are version 1.1, namespace "UE", primary input "PrimaryOperand", output "Out". The int32 fuzz range
 				// is bounded (see TTestTypeFuzzValue<int32>) so these binary ops cannot overflow or divide by zero. Audio variants
 				// pin "PrimaryOperand" to the sine and fuzz the additional operand.
