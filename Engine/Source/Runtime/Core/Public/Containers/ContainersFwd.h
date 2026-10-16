@@ -85,7 +85,17 @@ template<typename InKeyType, typename InValueType, typename ArrayAllocator = FDe
 template <typename InElementType, typename ArrayAllocator = FDefaultAllocator, typename SortPredicate = TLess<typename TTypeTraits<InElementType>::ConstPointerType>> class TSortedSet;
 template<typename InElementType, typename KeyFuncs = DefaultKeyFuncs<InElementType>, typename Allocator = FDefaultSparseSetAllocator> class TSparseSet;
 template<typename InElementType, typename KeyFuncs = DefaultKeyFuncs<InElementType>, typename Allocator = FDefaultCompactSetAllocator> class TCompactSet;
-template<typename InElementType, typename KeyFuncs = DefaultKeyFuncs<InElementType>, typename Allocator = FDefaultSetAllocator> class TSet;
+
+#ifndef UE_USE_COMPACT_SET_AS_DEFAULT
+#define UE_USE_COMPACT_SET_AS_DEFAULT 0
+#endif
+
+#if UE_USE_COMPACT_SET_AS_DEFAULT
+template<typename InElementType, typename KeyFuncs = DefaultKeyFuncs<InElementType>, typename Allocator = FDefaultSetAllocator> using TSet = TCompactSet<InElementType, KeyFuncs, Allocator>;
+#else
+template<typename InElementType, typename KeyFuncs = DefaultKeyFuncs<InElementType>, typename Allocator = FDefaultSetAllocator> using TSet = TSparseSet<InElementType, KeyFuncs, Allocator>;
+#endif
+
 template<typename InElementType, typename InSizeType = int32> class TStridedView;
 template<typename T, typename SizeType = int32> using TConstStridedView = TStridedView<const T, SizeType>;
 /// @endcond

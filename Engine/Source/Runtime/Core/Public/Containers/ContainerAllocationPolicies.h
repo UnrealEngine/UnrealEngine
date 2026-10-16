@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Containers/ContainerHelpers.h"
+#include "Containers/ContainersFwd.h"
 #include "HAL/PlatformMath.h"
 #include "HAL/UnrealMemory.h"
 #include "Math/NumericLimits.h"
@@ -1706,6 +1707,17 @@ namespace UE::Core::Private::CompactSetAllocatorHelpers
 	}
 }
 
+namespace UE
+{
+	/** Set-specific allocator traits, for set allocators to opt into behavior which depends on how they lay out the elements. */
+	template <typename AllocatorType>
+	struct TSetAllocatorTraits
+	{
+		/** Whether a set using this allocator stores its elements contiguously and may expose them as a TArrayView. */
+		static constexpr bool SupportsArrayView = false;
+	};
+}
+
 /** Regular iterator */
 template<typename InElementAllocator = FDefaultAllocator>
 struct TCompactSetAllocator
@@ -1730,6 +1742,12 @@ struct TAllocatorTraits<TCompactSetAllocator<InElementAllocator>> : TAllocatorTr
 	};
 };
 
+template<typename InElementAllocator>
+struct UE::TSetAllocatorTraits<TCompactSetAllocator<InElementAllocator>>
+{
+	static constexpr bool SupportsArrayView = true;
+};
+
 /** An inline allocator that allows sizing of the inline allocations for a set number of elements. */
 template<uint32 NumInlineElements, typename SecondaryAllocator = TCompactSetAllocator<>>
 struct TInlineCompactSetAllocator
@@ -1747,6 +1765,12 @@ struct TInlineCompactSetAllocator
 	};
 };
 
+template<uint32 NumInlineElements, typename SecondaryAllocator>
+struct UE::TSetAllocatorTraits<TInlineCompactSetAllocator<NumInlineElements, SecondaryAllocator>>
+{
+	static constexpr bool SupportsArrayView = true;
+};
+
 /** An inline allocator that doesn't have any secondary storage. */
 template <uint32 NumInlineElements>
 struct TFixedCompactSetAllocator
@@ -1762,6 +1786,12 @@ struct TFixedCompactSetAllocator
 		static constexpr size_t AllocatorAlignof = alignof(typename ElementAllocator<sizeof(ElementType)>::template ForElementType<uint8>);
 		static constexpr size_t Value = FGenericPlatformMath::Max(ElementAlignof, AllocatorAlignof);
 	};
+};
+
+template<uint32 NumInlineElements>
+struct UE::TSetAllocatorTraits<TFixedCompactSetAllocator<NumInlineElements>>
+{
+	static constexpr bool SupportsArrayView = true;
 };
 
 
@@ -1907,10 +1937,6 @@ class FDefaultCompactSetAllocator  : public TCompactSetAllocator<>  { public: ty
 class FDefaultBitArrayAllocator    : public TInlineAllocator<4>     { public: typedef TInlineAllocator<4>     Typedef; };
 class FDefaultSparseArrayAllocator : public TSparseArrayAllocator<> { public: typedef TSparseArrayAllocator<> Typedef; };
 
-#ifndef UE_USE_COMPACT_SET_AS_DEFAULT
-#define UE_USE_COMPACT_SET_AS_DEFAULT 0
-#endif
-
 #if UE_USE_COMPACT_SET_AS_DEFAULT
 class FDefaultSetAllocator         : public TCompactSetAllocator<>  { public: typedef TCompactSetAllocator<>  Typedef; };
 template<typename InSparseArrayAllocator = TSparseArrayAllocator<>, typename InHashAllocator = TInlineAllocator<1,FDefaultAllocator>, uint32... N>
@@ -1936,6 +1962,8 @@ template <> struct TAllocatorTraits<FDefaultSetAllocator>         : TAllocatorTr
 template <> struct TAllocatorTraits<FDefaultSparseSetAllocator>   : TAllocatorTraits<typename FDefaultSparseSetAllocator  ::Typedef> {};
 template <> struct TAllocatorTraits<FDefaultBitArrayAllocator>    : TAllocatorTraits<typename FDefaultBitArrayAllocator   ::Typedef> {};
 template <> struct TAllocatorTraits<FDefaultSparseArrayAllocator> : TAllocatorTraits<typename FDefaultSparseArrayAllocator::Typedef> {};
+
+template <> struct UE::TSetAllocatorTraits<FDefaultCompactSetAllocator> : UE::TSetAllocatorTraits<typename FDefaultCompactSetAllocator::Typedef> {};
 
 template <typename InElementAllocator, typename InBitArrayAllocator>
 struct TAllocatorTraits<TSparseArrayAllocator<InElementAllocator, InBitArrayAllocator>> : TAllocatorTraitsBase<TSparseArrayAllocator<InElementAllocator, InBitArrayAllocator>>

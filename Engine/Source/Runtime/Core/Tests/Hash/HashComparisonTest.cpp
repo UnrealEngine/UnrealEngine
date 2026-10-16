@@ -28,7 +28,7 @@
 //
 // Scope notes (so the numbers are not over-read):
 //  - TSet/TMap index a bucket as (GetTypeHash(key) & (HashSize-1)): a 32-bit hash, masked to its low
-//    bits, with NO extra mixing/folding (see Containers/SparseSet.h.inl, KeyHash & (HashSize-1)). So
+//    bits, with NO extra mixing/folding (see Containers/SparseSet.h, KeyHash & (HashSize-1)). So
 //    low-bit quality of the 32-bit hash is exactly what governs bucket spread - which is why these
 //    tests look at the low bits only. The guarded container mixers here (GetTypeHash / PointerHash /
 //    HashCombineFast) are 32-bit, zero-extended into the uint64 adapter, so masking the adapter's

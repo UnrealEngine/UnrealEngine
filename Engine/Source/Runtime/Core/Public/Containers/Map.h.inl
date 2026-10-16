@@ -1889,7 +1889,7 @@ struct TMAPPRIVATEFRIEND
 	template <typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs>
 	[[nodiscard]] static bool LegacyCompareEqual(const TMAPBASE<KeyType, ValueType, SetAllocator, KeyFuncs>& A, const TMAPBASE<KeyType, ValueType, SetAllocator, KeyFuncs>& B)
 	{
-		return TSetPrivateFriend::LegacyCompareEqual(A.Pairs, B.Pairs);
+		return ::LegacyCompareEqual(A.Pairs, B.Pairs);
 	}
 };
 
