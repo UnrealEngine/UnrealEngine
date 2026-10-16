@@ -668,18 +668,6 @@ bool UCookOnTheFlyServer::StartCookOnTheFly(FCookOnTheFlyStartupOptions InCookOn
 				bool bAlreadyInitialized = false;
 				CookOnTheFlyServerInterface->AddPlatform(Connection.GetPlatformName(), bAlreadyInitialized);
 			}
-			if (ODSCClientData)
-			{
-				ODSCClientData->OnClientConnected(&Connection);
-			}
-		});
-
-	CookOnTheFlyNetworkServer->OnClientDisconnected().AddLambda([this](ICookOnTheFlyClientConnection& Connection)
-		{
-			if (ODSCClientData)
-			{
-				ODSCClientData->OnClientDisconnected(&Connection);
-			}
 		});
 
 	CookOnTheFlyNetworkServer->OnRequest(ECookOnTheFlyMessage::RecompileShaders).BindLambda([this](ICookOnTheFlyClientConnection& Connection, const FCookOnTheFlyRequest& Request)
@@ -704,26 +692,14 @@ bool UCookOnTheFlyServer::StartCookOnTheFly(FCookOnTheFlyStartupOptions InCookOn
 					*Ar << RecompileData;
 				}
 
-				const void* ConnectionPtr = &Connection;
 				RecompileData.LoadedMaterialsToRecompile = &LoadedMaterialsToRecompile;
 				RecompileData.ODSCCustomLoadMaterial = &FODSCClientData::FindMaterial;
 
 				FEventRef RecompileCompletedEvent;
 				bool bRequestCancelled = false;
-				UE::Cook::FRecompileShaderCompletedCallback RecompileCompleted = [this, &RecompileCompletedEvent, &bRequestCancelled, ConnectionPtr, &LoadedMaterialsToRecompile, RecompileDataCommandType = RecompileData.CommandType](bool bCancelled)
+				UE::Cook::FRecompileShaderCompletedCallback RecompileCompleted = [&RecompileCompletedEvent, &bRequestCancelled, &LoadedMaterialsToRecompile](bool bCancelled)
 				{
 					bRequestCancelled = bCancelled;
-					if (ODSCClientData && !bCancelled)
-					{
-						if (RecompileDataCommandType == ODSCRecompileCommand::ResetMaterialCache)
-						{
-							ODSCClientData->FlushClientPersistentData(ConnectionPtr);
-						}
-						else
-						{
-							ODSCClientData->KeepClientPersistentData(ConnectionPtr, LoadedMaterialsToRecompile);
-						}
-					}
 					LoadedMaterialsToRecompile.Empty();
 
 					RecompileCompletedEvent->Trigger();
@@ -774,11 +750,6 @@ bool UCookOnTheFlyServer::StartCookOnTheFly(FCookOnTheFlyStartupOptions InCookOn
 		CookOnTheFlyRequestManager = MakeNetworkFileCookOnTheFlyRequestManager(*CookOnTheFlyServerInterface, CookOnTheFlyNetworkServer.ToSharedRef());
 	}
 
-	if (bRunningAsShaderServer)
-	{
-		BlockOnAssetRegistry(TConstArrayView<FString>());
-	}
-
 	if (CookOnTheFlyNetworkServer->Start())
 	{
 		TArray<TSharedPtr<FInternetAddr>> ListenAddresses;
@@ -819,7 +790,7 @@ void UCookOnTheFlyServer::AddCookOnTheFlyPlatformFromGameThread(ITargetPlatform*
 {
 	UE::Cook::FPlatformData* PlatformData = PlatformManager->GetPlatformData(TargetPlatform);
 	check(PlatformData != nullptr); // should have been checked by the caller
-	if (PlatformData->bIsSandboxInitialized || bRunningAsShaderServer)
+	if (PlatformData->bIsSandboxInitialized)
 	{
 		return;
 	}
@@ -4857,11 +4828,6 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 {
 	using namespace UE::Cook;
 
-	if (bRunningAsShaderServer)
-	{
-		return;
-	}
-
 	if (GetCookPhase() != ECookPhase::Cook)
 	{
 		// We no longer add unsolicited packages to the cook when we have started committing build dependencies
@@ -6742,14 +6708,6 @@ void UCookOnTheFlyServer::SetInitializeConfigSettings(UE::Cook::FInitializeConfi
 				"Invalid config setting Editor.ini:[CookSettings]:ProjectCookIncrementalVersion=%ls. Expected a hexadecimal guid string: ProjectCookIncrementalVersion=A0C50A4C-3305-4AB1-A401-66635AEFDD7F. FGuid(0,0,0,0) will be used instead.",
 				*GuidText);
 		}
-	}
-
-	bRunningAsShaderServer = FParse::Param(CommandLine, TEXT("odsc"));
-    ODSCClientData = nullptr;
-	if (bRunningAsShaderServer)
-	{
-		ODSCClientData = MakeUnique<UE::Cook::FODSCClientData>();
-		bAllowIncompleteShaderMapsDuringCookOnTheFly = true;
 	}
 
 	bSkipSave = FParse::Param(CommandLine, TEXT("CookSkipSave"));
@@ -10297,8 +10255,6 @@ void UCookOnTheFlyServer::ShutdownCookSession()
 {
 	using namespace UE::Cook;
 
-	ODSCClientData.Reset();
-
 	FEDLCookChecker::Shutdown();
 
 	if (CookDirector)
@@ -10795,16 +10751,9 @@ void FDependencyTrackingConfigParser::Parse()
 	const TCHAR* CommandLine = FCommandLine::Get();
 	GConfig->GetBool(TEXT("CookSettings"), TEXT("LegacyIterative"), bOutLegacyBuildDependencies, GEditorIni);
 
-	if (!bOutLegacyBuildDependencies && FParse::Param(CommandLine, TEXT("ODSC")))
-	{
-		// INCREMENTALCOOK_TODO: implement incremental cook for ODSC
-		UE_CLOGF(bInIssueLogs, LogCook, Display,
-			"INCREMENTAL COOK DEPENDENCIES: Disabled. The cooker is running as ODSC which forces use of legacyiterative.");
-		bOutLegacyBuildDependencies = true;
-	}
 	// TODO: Parse bIsUsingZenStore in this function from config and commandline, so that we can have a more accurate result
 	// for bDependencyTrackingEnabled for callers that don't know the value of bInUsingZenStore.
-	else if (!bOutLegacyBuildDependencies && bInUsingZenStore.IsSet() && !*bInUsingZenStore)
+	if (!bOutLegacyBuildDependencies && bInUsingZenStore.IsSet() && !*bInUsingZenStore)
 	{
 		// Incremental cook uses TargetDomain storage of dependencies which is only implemented in ZenStore
 		UE_CLOGF(bInIssueLogs, LogCook, Display,
@@ -11117,12 +11066,6 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 						*TargetPlatform->PlatformName());
 				}
 				bIncrementalOrLegacyIterativeAllowed = false;
-				if (!bForceRecookCommandLineArgPresent && bRunningAsShaderServer)
-				{
-					UE_LOGF(LogCook, Display,
-						"'-odsc' was passed on commandline, but '-legacyiterative' was not, so the cooker as a side effect is clearing cook results. The build will need to be recooked before it can be staged. Add the commandline argument '-legacyiterative' to avoid this unnecessary clear."
-					);
-				}
 			}
 
 			if (bIncrementalOrLegacyIterativeAllowed && !bLegacyBuildDependencies && !bDependencyTrackingEnabled)
@@ -11164,12 +11107,6 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 					UE_LOGF(LogCook, Display,
 						"FULL COOK: %ls was specified, but %ls settings have changed and all previously cooked packages are invalidated. Deleting previously cooked packages for platform %ls and recooking all packages discovered in the current cook.",
 						bLegacyBuildDependencies ? TEXT("-legacyiterative") : TEXT("-cookincremental"), *ArtifactName, *TargetPlatform->PlatformName());
-					if (bRunningAsShaderServer)
-					{
-						UE_LOGF(LogCook, Display,
-							"'-odsc -legacyiterative' was passed on commandline, but due to unrelated changes in global settings the cooker has to clear cook results. The build will need to be recooked before it can be staged."
-						);
-					}
 					bIncrementalOrLegacyIterativeAllowed = false;
 					break;
 				}
@@ -13160,11 +13097,6 @@ void UCookOnTheFlyServer::UnregisterCookByTheBookDelegates()
 TArray<FName> UCookOnTheFlyServer::GetNeverCookPackageNames(TArrayView<const FString> ExtraNeverCookDirectories) const
 {
 	TArray<FString> NeverCookDirectories(ExtraNeverCookDirectories);
-
-	if (bRunningAsShaderServer)
-	{
-		return TArray<FName>();
-	}
 
 	auto AddDirectoryPathArray = [&NeverCookDirectories](const TArray<FDirectoryPath>& DirectoriesToNeverCook, const TCHAR* SettingName)
 	{

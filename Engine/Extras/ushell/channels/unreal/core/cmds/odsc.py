@@ -25,12 +25,10 @@ class _OdscPrettyPrinter(uelogprinter.Printer):
 
 #-------------------------------------------------------------------------------
 class _Odsc(unrealcmd.MultiPlatformCmd):
-    odscargs = unrealcmd.Arg([str], "Additional arguments passed to the odsc (cook) commandlet")
-    cultures = unrealcmd.Opt("en", "Cultures to cook (comma separated, defaults to 'en')")
+    odscargs = unrealcmd.Arg([str], "Additional arguments passed to the ODSCServer commandlet")
     noxge    = unrealcmd.Opt(False, "Disable XGE-based shader compilation")
     unpretty = unrealcmd.Opt(False, "Turns off colourful pretty-printing")
     attach   = unrealcmd.Opt(False, "Attach a debugger to the commandlet")
-    skipassetscan = unrealcmd.Opt(False, "Skip asset scanning")
     debug    = unrealcmd.Opt(False, "Use debug executables")
     symbols    = unrealcmd.Opt(False, "Generate shader symbols")
 
@@ -45,23 +43,17 @@ class _Odsc(unrealcmd.MultiPlatformCmd):
             return False
 
         # Prepare arguments
-        cultures = self.args.cultures.replace(",", "+")
-
         dpcvars="r.ShaderDevelopmentMode=1"
 
         if self.args.symbols:
             dpcvars += ",r.Shaders.Symbols=1"
 
         commandlet_args = (
-            "-odsc",
+            "-RunAsCookCommandlet",
             ("-targetplatform=" + cook_form) if cook_form else None,
-            ("-cookcultures=" + cultures) if cultures else None,
-            "-unversioned",
             "-stdout",
-            "-cookonthefly",
             "-dpcvars="+dpcvars,
             "-noxgeshadercompile" if self.args.noxge else None,
-            "-skipassetscan" if self.args.skipassetscan else None,
             *unreal.cmdline.read_ueified(*self.args.odscargs),
         )
 
@@ -72,7 +64,7 @@ class _Odsc(unrealcmd.MultiPlatformCmd):
         # creates an awful lot of child processes.
 
         if self.args.attach:
-            args = ("_run", "commandlet", "cook", "--noplatforms", "--attach")
+            args = ("_run", "commandlet", "ODSCServer", "--noplatforms", "--attach")
             if self.args.debug:
                 args = (*args, "debug")
             args = (*args, "--", *commandlet_args)
@@ -100,7 +92,7 @@ class _Odsc(unrealcmd.MultiPlatformCmd):
         # Launch
         args = (
             project.get_path(),
-            "-run=cook",
+            "-run=ODSCServer",
             *commandlet_args,
         )
 

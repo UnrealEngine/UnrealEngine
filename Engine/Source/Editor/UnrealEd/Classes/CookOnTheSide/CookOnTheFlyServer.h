@@ -209,7 +209,6 @@ namespace UE::Cook
 	class FIncrementallyModifiedDiagnostics;
 	class FGlobalCookArtifact;
 	class FLogHandler;
-	class FODSCClientData;
 	class FPackagePreloader;
 	class FPackageWriterMPCollector;
 	class FRequestCluster;
@@ -1722,11 +1721,6 @@ private:
 	 * bLegacyIterativeIgnoreExe is true.
 	 */
 	bool bLegacyIterativeCalculateExe = true;
-	/**
-	 * When running as a shader server (-odsc) we avoid cooking packages; the cooker does not queue them and the game does not request them. 
-	 * This mode is used to respond to the shader requests and shares that implementation with cookonthefly.
-	 */
-	bool bRunningAsShaderServer = false;
 	/** Whether to skip saving packages that are cooked. When true, the cook will only load and process packages but not write them to disk */
 	bool bSkipSave = false;
 	/** Whether cooked packages should store extra data to debug indeterminism. */
@@ -1825,7 +1819,6 @@ private:
 	float DisplayUpdatePeriodSeconds = 0.0f;
 	int32 PhaseTransitionFence = -1;
 	EIdleStatus IdleStatus = EIdleStatus::Done;
-	TUniquePtr<UE::Cook::FODSCClientData> ODSCClientData;
 
 	TUniquePtr<UE::Cook::FStallDetector> StallDetector;
 

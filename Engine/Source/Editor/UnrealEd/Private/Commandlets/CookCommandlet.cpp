@@ -39,6 +39,7 @@
 #include "Misc/Paths.h"
 #include "Misc/RedirectCollector.h"
 #include "Modules/ModuleManager.h"
+#include "ODSCServerCommandlet.h"
 #include "PackageHelperFunctions.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "Serialization/ArrayWriter.h"
@@ -48,6 +49,7 @@
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Class.h"
 #include "UObject/GarbageCollection.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/MetaData.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
@@ -248,6 +250,15 @@ int32 UCookCommandlet::Main(const FString& CmdLineParams)
 	COOK_STAT(FParse::Value(*Params, TEXT("CookLabel="), DetailedCookStats::CookLabel));
 
 	ITargetPlatformManagerModule& TPM = GetTargetPlatformManagerRef();
+
+	if (Switches.Contains(TEXT("ODSC")))
+	{
+		// ODSC does not cook, so its own commandlet serves it.
+		// The strong pointer keeps the object alive across the garbage collections that the server runs.
+		TStrongObjectPtr<UODSCServerCommandlet> ODSCServerCommandlet(NewObject<UODSCServerCommandlet>(GetTransientPackage()));
+		return ODSCServerCommandlet->Main(CmdLineParams);
+	}
+
 	if ( bCookOnTheFly )
 	{
 		// In cook on the fly, if the user did not provide a targetplatform on the commandline, then we do not intialize any platforms up front; we wait for the first connection.
@@ -289,13 +300,6 @@ int32 UCookCommandlet::Main(const FString& CmdLineParams)
 			Timeout = 180;
 		}
 
-		if (Switches.Contains(TEXT("ODSC")))
-		{
-			// ODSC piggybacks on the cook commandlet but does not cook any packages. Turn -legacyiterative on to prevent
-			// an unnecessary clearing of the cook results.
-			bLegacyIterativeCooking = true;
-		}
-
 		CookOnTheFly( InstanceId, Port, Timeout, bForceClose, TargetPlatforms);
 	}
 	else if (Switches.Contains(TEXT("COOKWORKER")))
@@ -331,13 +335,6 @@ bool UCookCommandlet::CookByTheBook(const TArray<ITargetPlatform*>& Platforms)
 
 		bLegacyIterativeCooking = true;
 	}
-	if (Switches.Contains(TEXT("ODSC")))
-	{
-		// ODSC piggybacks on the cook commandlet but does not cook any packages. Turn -legacyiterative on to prevent
-		// an unnecessary clearing of the cook results.
-		bLegacyIterativeCooking = true;
-	}
-
 	ECookInitializationFlags CookFlags = ECookInitializationFlags::IncludeServerMaps;
 	CookFlags |= bLegacyIterativeCooking ? LegacyIterativeFlags : ECookInitializationFlags::None;
 	CookFlags |= bSkipEditorContent ? ECookInitializationFlags::SkipEditorContent : ECookInitializationFlags::None;
