@@ -205,7 +205,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The version number to write
 		/// </summary>
-		public const int CurrentVersion = 39;
+		public const int CurrentVersion = 40;
 
 		/// <summary>
 		/// The time at which the makefile was created
@@ -533,7 +533,7 @@ namespace UnrealBuildTool
 			Actions = Reader.ReadList(() => Reader.ReadAction())!;
 			EnvironmentVariables = Reader.ReadList(() => Tuple.Create(Reader.ReadString(), Reader.ReadString()))!;
 			OutputItems = Reader.ReadList(() => Reader.ReadFileItem())!;
-			ModuleNameToOutputItems = Reader.ReadDictionary(() => Reader.ReadString()!, () => Reader.ReadArray(() => Reader.ReadFileItem()), StringComparer.OrdinalIgnoreCase)!;
+			ModuleNameToOutputItems = Reader.ReadDictionary(() => Reader.ReadString()!, () => Reader.ReadObjectReference(() => Reader.ReadArray(() => Reader.ReadFileItem()!)!)!, StringComparer.OrdinalIgnoreCase)!;
 			HotReloadModuleNames = Reader.ReadHashSet(() => Reader.ReadString(), StringComparer.OrdinalIgnoreCase)!;
 			SourceDirectories = Reader.ReadList(() => Reader.ReadDirectoryItem())!;
 			DirectoryToSourceFiles = Reader.ReadDictionary(() => Reader.ReadDirectoryItem()!, () => Reader.ReadArray(() => new TargetMakefileSourceFileInfo(Reader)))!;
@@ -627,7 +627,7 @@ namespace UnrealBuildTool
 				Writer.WriteString(x.Item2);
 			});
 			Writer.WriteList(OutputItems, Item => Writer.WriteFileItem(Item));
-			Writer.WriteDictionary(ModuleNameToOutputItems, k => Writer.WriteString(k), v => Writer.WriteArray(v, e => Writer.WriteFileItem(e)));
+			Writer.WriteDictionary(ModuleNameToOutputItems, k => Writer.WriteString(k), v => Writer.WriteObjectReference(v, () => Writer.WriteArray(v, e => Writer.WriteFileItem(e))));
 			Writer.WriteHashSet(HotReloadModuleNames, x => Writer.WriteString(x));
 			Writer.WriteList(SourceDirectories, x => Writer.WriteDirectoryItem(x));
 			Writer.WriteDictionary(DirectoryToSourceFiles, k => Writer.WriteDirectoryItem(k), v => Writer.WriteArray(v, e => e.Write(Writer)));
