@@ -10412,7 +10412,7 @@ void UCookOnTheFlyServer::PrintDetailedCookStats()
 			{
 				DetailedCookStats::CookStartTime = GStartTime;
 			}
-			DetailedCookStats::CookWallTimeSec = Now - GStartTime;
+			DetailedCookStats::CookWallTimeSec = Now - GStartTime - DetailedCookStats::WaitOnCommandFileTimeSec;
 			DetailedCookStats::StartupWallTimeSec = DetailedCookStats::CookStartTime - GStartTime;
 			DetailedCookStats::SendLogCookStats(CurrentCookMode);
 		});
@@ -14110,6 +14110,11 @@ void ConditionalWaitOnCommandFile(FStringView GateName, TFunctionRef<void (FStri
 			FPlatformProcess::Sleep(20.f/1000.f);
 		}
 	}
+#if ENABLE_COOK_STATS
+	const double WaitTimeSec = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - WaitStartTime);
+	DetailedCookStats::WaitOnCommandFileTimeSec += WaitTimeSec;
+	DetailedCookStats::StartCookByTheBookTimeSec -= WaitTimeSec;
+#endif
 
 	CommandHandler(CommandContents);
 	UE_LOGF(LogCook, Display, "---- Waiting For Content: End ----");

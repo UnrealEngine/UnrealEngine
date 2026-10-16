@@ -216,6 +216,7 @@ extern double CookStartTime;
 extern double CookWallTimeSec;
 extern double StartupWallTimeSec;
 extern double StartCookByTheBookTimeSec;
+extern double WaitOnCommandFileTimeSec;
 extern double TickCookOnTheSideTimeSec;
 extern double TickCookOnTheSideLoadPackagesTimeSec;
 extern double TickCookOnTheSideResolveRedirectorsTimeSec;

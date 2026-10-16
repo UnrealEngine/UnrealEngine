@@ -322,6 +322,7 @@ namespace DetailedCookStats
 	double CookWallTimeSec;
 	double StartupWallTimeSec;
 	double StartCookByTheBookTimeSec;
+	double WaitOnCommandFileTimeSec;
 	double BlockOnAssetRegistryTimeSec;
 	double GameCookModificationDelegateTimeSec;
 	double TickCookOnTheSideTimeSec;
@@ -420,6 +421,7 @@ namespace DetailedCookStats
 			ADD_COOK_STAT_FLT(" 0. 1. 8", TickLoopFlushRenderingCommandsTimeSec);
 			ADD_COOK_STAT_FLT(" 0. 1. 9", ShaderFlushTimeSec);
 			ADD_COOK_STAT_FLT(" 0. 1. 10", ValidationTimeSec);
+			ADD_COOK_STAT_FLT(" 1", WaitOnCommandFileTimeSec);
 		});
 
 	void SendLogCookStats(ECookMode::Type CookMode)
