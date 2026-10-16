@@ -3532,7 +3532,7 @@ namespace uba
 					StringKey fileNameKey = fileKv.first;
 					BinaryReader reader(dirTable.m_memory, fileKv.second.internal);
 					reader.SkipString();
-					u32 attr = reader.ReadU32();
+					u32 attr = reader.ReadFileAttributes();
 					if (IsDirectory(attr))
 						continue;
 					reader.ReadVolumeSerial();
