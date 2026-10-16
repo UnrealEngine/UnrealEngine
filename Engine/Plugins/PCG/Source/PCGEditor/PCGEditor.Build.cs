@@ -11,6 +11,9 @@ namespace UnrealBuildTool.Rules
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"AsyncFunctionResult",
+					"EditorSubsystem",
+					"ToolsetCore",
 					"Core",
 					"Projects",
 					"Engine",
@@ -34,6 +37,9 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"ToolsetRegistry",
+					"ToolsetRegistryEditor",
+					"Json",
 					"AdvancedPreviewScene",
 					"AppFramework",
 					"ApplicationCore",
@@ -52,7 +58,6 @@ namespace UnrealBuildTool.Rules
 					"EditorFramework",
 					"EditorScriptingUtilities",
 					"EditorStyle",
-					"EditorSubsystem",
 					"EditorViewport",
 					"EditorWidgets",
 					"GameProjectGeneration",

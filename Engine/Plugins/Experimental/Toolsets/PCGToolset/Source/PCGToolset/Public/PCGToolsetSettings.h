@@ -40,6 +40,11 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Instants", meta = (ContentDir, LongPackageName, DisplayName = "Instant Graph Directories", Tooltip = "Directories containing instant PCG graphs for AI execution"))
 	TArray<FDirectoryPath> InstantGraphDirectories;
 
+	/** Returns configured graph directories as unique package paths for asset discovery. */
+	UE_API TSet<FName> GetSubgraphDirectories() const;
+	UE_API TSet<FName> GetExamplesDirectories() const;
+	UE_API TSet<FName> GetInstantGraphDirectories() const;
+
 	// UDeveloperSettings interface
 	UE_API virtual FName GetCategoryName() const override;
 	UE_API virtual FName GetSectionName() const override;

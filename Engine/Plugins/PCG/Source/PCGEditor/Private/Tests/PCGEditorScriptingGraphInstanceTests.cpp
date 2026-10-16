@@ -1,23 +1,51 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Editor.h"
-#include "Engine/World.h"
 #include "EngineUtils.h"
-#include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "PCGComponent.h"
 #include "PCGComponentLite.h"
+#include "PCGEditorSubsystem.h"
 #include "PCGGraph.h"
 #include "PCGModule.h"
-#include "PCGToolset.h"
 #include "PCGVolume.h"
 #include "PCGVolumeLite.h"
+#include "Engine/World.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "StructUtils/PropertyBag.h"
 #include "Templates/ValueOrError.h"
-#include "Tests/PCGToolsetTestFixture.h"
+#include "Tests/PCGEditorScriptingTestFixture.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+
+namespace PCGEditorScriptingTest
+{
+	FScopedTestWorld::FScopedTestWorld()
+	{
+		check(IsInGameThread() && GEditor);
+		PreviousEditorWorld.Reset(GEditor->GetEditorWorldContext().World());
+		PreviousGWorld.Reset(GWorld);
+
+		UWorld::InitializationValues Initialization;
+		Initialization.CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false);
+		const FName WorldName = MakeUniqueObjectName(GetTransientPackage(), UWorld::StaticClass(), TEXT("PCGEditorScriptingTestWorld"));
+		World.Reset(UWorld::CreateWorld(EWorldType::Editor, false, WorldName, GetTransientPackage(), false, SP_NumPlatforms, &Initialization));
+		check(World);
+		World->SetFlags(RF_Transient);
+
+		GEditor->GetEditorWorldContext().SetCurrentWorld(World.Get());
+		GWorld = World.Get();
+	}
+
+	FScopedTestWorld::~FScopedTestWorld()
+	{
+		check(IsInGameThread() && GEditor);
+		World->DestroyWorld(false);
+		GEditor->GetEditorWorldContext().SetCurrentWorld(PreviousEditorWorld.Get());
+		GWorld = PreviousGWorld.Get();
+	}
+}
 
 namespace GraphInstanceTestHelpers
 {
@@ -35,32 +63,27 @@ namespace GraphInstanceTestHelpers
 	}
 }
 
-BEGIN_DEFINE_SPEC(FPCGToolsetGraphInstanceSpec, "AIAssistant.Toolsets.PCGToolset.GraphInstance",
-	PCGToolsetTest::Flags)
+BEGIN_DEFINE_SPEC(FPCGEditorScriptingGraphInstanceSpec, "Plugins.PCG.Editor.Scripting.GraphInstance",
+	PCGEditorScriptingTest::Flags)
 	PCG_TEST_EXCEPTION_HELPERS()
 
+	TUniquePtr<PCGEditorScriptingTest::FScopedTestWorld> TestWorld;
 	TStrongObjectPtr<UWorld> World;
 	TStrongObjectPtr<UPCGGraph> Graph;
 	TStrongObjectPtr<APCGVolume> Volume;
 	TStrongObjectPtr<APCGVolume> SpawnedVolume;  // tracked by SpawnGraphInstance test for cleanup
-END_DEFINE_SPEC(FPCGToolsetGraphInstanceSpec)
+END_DEFINE_SPEC(FPCGEditorScriptingGraphInstanceSpec)
 
-void FPCGToolsetGraphInstanceSpec::Define()
+void FPCGEditorScriptingGraphInstanceSpec::Define()
 {
 	BeforeEach([this]()
 	{
 		ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
-		World.Reset(GEditor ? GEditor->GetEditorWorldContext(/*bEnsureIsGWorld=*/true).World() : nullptr);
+		TestWorld = MakeUnique<PCGEditorScriptingTest::FScopedTestWorld>();
+		World.Reset(TestWorld->GetWorld());
 		if (!World)
 		{
 			return;
-		}
-		/* Editor-world Destroy() is async, so leftovers from a prior run can still be
-		 * discoverable here and break ListGraphInstances assertions or collide with names.
-		 */
-		for (TActorIterator<APCGVolume> It(World.Get()); It; ++It)
-		{
-			It->Destroy();
 		}
 		Graph.Reset(NewObject<UPCGGraph>(GetTransientPackage()));
 		Volume.Reset(World->SpawnActor<APCGVolume>());
@@ -84,17 +107,63 @@ void FPCGToolsetGraphInstanceSpec::Define()
 		}
 		Graph.Reset();
 		World.Reset();
+		TestWorld.Reset();
 		if (ExceptionHandler.IsValid())
 		{
 			ExpectNoException();
 		}
 	});
 
+	Describe(TEXT("TestWorldIsolation"), [this]()
+	{
+		It(TEXT("routes spawning to the test world and restores the previous world"), [this]()
+		{
+			TestNotNull(TEXT("Outer test world"), World.Get());
+			TestNotNull(TEXT("Outer test volume"), Volume.Get());
+			if (World.Get() == nullptr || Volume.Get() == nullptr)
+			{
+				return;
+			}
+
+			{
+				PCGEditorScriptingTest::FScopedTestWorld NestedWorld;
+				TestNotNull(TEXT("Nested test world"), NestedWorld.GetWorld());
+				if (NestedWorld.GetWorld() == nullptr)
+				{
+					return;
+				}
+
+				TestTrue(TEXT("Worlds are distinct"), NestedWorld.GetWorld() != World.Get());
+				TestTrue(TEXT("New test world contains no PCG instances"), PCGEditorScriptingTest::GetSubsystem().ListGraphInstances().IsEmpty());
+				const FPCGGraphInstanceInfo Instance = PCGEditorScriptingTest::GetSubsystem().SpawnGraphInstance(
+					Graph.Get(), TEXT("IsolatedTestVolume"), FTransform::Identity, FString());
+				TestNotNull(TEXT("Spawned test volume"), Instance.Actor.Get());
+				if (Instance.Actor.Get() == nullptr)
+				{
+					return;
+				}
+
+				TestEqual(TEXT("Spawn belongs to nested test world"), Instance.Actor->GetWorld(), NestedWorld.GetWorld());
+			}
+
+			TestEqual(TEXT("Editor context restored"), GEditor->GetEditorWorldContext().World(), World.Get());
+			TestEqual(TEXT("GWorld restored"), static_cast<UWorld*>(GWorld), World.Get());
+			TestTrue(TEXT("Existing volume survives"), IsValid(Volume.Get()) && !Volume->IsActorBeingDestroyed());
+		});
+	});
+
 	Describe(TEXT("ListGraphInstances"), [this]()
 	{
 		It(TEXT("discovers the spawned APCGVolume"), [this]()
 		{
-			if (!TestNotNull(TEXT("World"), World.Get()) || !TestNotNull(TEXT("Volume"), Volume.Get()))
+			TestNotNull(TEXT("World"), World.Get());
+			if (World.Get() == nullptr)
+			{
+				return;
+			}
+
+			TestNotNull(TEXT("Volume"), Volume.Get());
+			if (World.Get() == nullptr || Volume.Get() == nullptr)
 			{
 				return;
 			}
@@ -102,12 +171,17 @@ void FPCGToolsetGraphInstanceSpec::Define()
 			TArray<FPCGGraphInstanceInfo> Instances;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				Instances = UPCGToolset::ListGraphInstances();
+				Instances = PCGEditorScriptingTest::GetSubsystem().ListGraphInstances();
 			});
 
 			const FPCGGraphInstanceInfo* Found = Instances.FindByPredicate(
 				[this](const FPCGGraphInstanceInfo& Info) { return Info.Actor == Volume.Get(); });
-			if (TestNotNull(TEXT("Volume listed"), Found))
+			TestNotNull(TEXT("Volume listed"), Found);
+			if (Found == nullptr)
+			{
+				return;
+			}
+
 			{
 				TestEqual(TEXT("Reported graph"), Found->Graph.Get(), Graph.Get());
 			}
@@ -118,7 +192,8 @@ void FPCGToolsetGraphInstanceSpec::Define()
 	{
 		It(TEXT("spawns a PCGVolume backed by the requested graph"), [this]()
 		{
-			if (!TestNotNull(TEXT("World"), World.Get()))
+			TestNotNull(TEXT("World"), World.Get());
+			if (World.Get() == nullptr)
 			{
 				return;
 			}
@@ -126,12 +201,13 @@ void FPCGToolsetGraphInstanceSpec::Define()
 			FPCGGraphInstanceInfo Info;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				Info = UPCGToolset::SpawnGraphInstance(
+				Info = PCGEditorScriptingTest::GetSubsystem().SpawnGraphInstance(
 					Graph.Get(), TEXT("AutoSpawnVol"), FTransform::Identity, FString());
 			});
 			SpawnedVolume.Reset(Info.Actor);  // claim for cleanup in AfterEach
 
-			if (!TestNotNull(TEXT("Spawned actor"), SpawnedVolume.Get()))
+			TestNotNull(TEXT("Spawned actor"), SpawnedVolume.Get());
+			if (SpawnedVolume.Get() == nullptr)
 			{
 				return;
 			}
@@ -154,7 +230,8 @@ void FPCGToolsetGraphInstanceSpec::Define()
 		{
 			It(bUseLite ? TEXT("spawns a PCG Volume Lite when the module option is on") : TEXT("spawns a legacy PCG Volume when the module option is off"), [this, bUseLite]()
 			{
-				if (!TestNotNull(TEXT("World"), World.Get()))
+				TestNotNull(TEXT("World"), World.Get());
+				if (World.Get() == nullptr)
 				{
 					return;
 				}
@@ -169,12 +246,13 @@ void FPCGToolsetGraphInstanceSpec::Define()
 				FPCGGraphInstanceInfo Info;
 				ExceptionHandler->CaptureErrorsIn([&]()
 				{
-					Info = UPCGToolset::SpawnGraphInstance(
+					Info = PCGEditorScriptingTest::GetSubsystem().SpawnGraphInstance(
 						Graph.Get(), TEXT("AutoSpawnPolicyVol"), FTransform::Identity, FString());
 				});
 				SpawnedVolume.Reset(Info.Actor);
 
-				if (!TestNotNull(TEXT("Spawned actor"), SpawnedVolume.Get()))
+				TestNotNull(TEXT("Spawned actor"), SpawnedVolume.Get());
+				if (SpawnedVolume.Get() == nullptr)
 				{
 					return;
 				}
@@ -184,7 +262,12 @@ void FPCGToolsetGraphInstanceSpec::Define()
 				TestTrue(TEXT("Volume class"), SpawnedVolume->GetClass() == ExpectedVolumeClass);
 
 				UPCGComponentBase* Component = SpawnedVolume->GetPCGComponentBase();
-				if (TestNotNull(TEXT("PCG component"), Component))
+				TestNotNull(TEXT("PCG component"), Component);
+				if (Component == nullptr)
+				{
+					return;
+				}
+
 				{
 					TestTrue(TEXT("Component class"), Component->GetClass() == ExpectedComponentClass);
 					TestEqual(TEXT("Component graph"), Component->GetGraph(), Graph.Get());
@@ -197,7 +280,8 @@ void FPCGToolsetGraphInstanceSpec::Define()
 	{
 		It(TEXT("returns the override bag with the graph's user parameters"), [this]()
 		{
-			if (!TestNotNull(TEXT("Volume"), Volume.Get()))
+			TestNotNull(TEXT("Volume"), Volume.Get());
+			if (Volume.Get() == nullptr)
 			{
 				return;
 			}
@@ -207,7 +291,7 @@ void FPCGToolsetGraphInstanceSpec::Define()
 			FInstancedPropertyBag Result;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				Result = UPCGToolset::GetGraphInstanceParams(Volume.Get());
+				Result = PCGEditorScriptingTest::GetSubsystem().GetGraphInstanceParams(Volume.Get());
 			});
 			TestNotNull(TEXT("Density present"),
 				Result.FindPropertyDescByName(FName(TEXT("Density"))));
@@ -218,27 +302,32 @@ void FPCGToolsetGraphInstanceSpec::Define()
 	{
 		It(TEXT("writes JSON overrides into the graph instance bag"), [this]()
 		{
-			if (!TestNotNull(TEXT("Volume"), Volume.Get()))
+			TestNotNull(TEXT("Volume"), Volume.Get());
+			if (Volume.Get() == nullptr)
 			{
 				return;
 			}
 			GraphInstanceTestHelpers::AddFloatUserParam(Graph.Get(), FName(TEXT("Density")));
 			Volume->PCGComponent->SetGraphLocal(Graph.Get());
 
-			bool bSuccess = false;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				bSuccess = UPCGToolset::SetGraphInstanceParams(Volume.Get(), TEXT("{\"Density\": 0.42}"));
+				PCGEditorScriptingTest::GetSubsystem().SetGraphInstanceParams(Volume.Get(), TEXT("{\"Density\": 0.42}"));
 			});
-			TestTrue(TEXT("SetGraphInstanceParams succeeded"), bSuccess);
 
 			UPCGGraphInstance* Instance = Volume->PCGComponent->GetGraphInstance();
-			if (!TestNotNull(TEXT("Graph instance"), Instance))
+			TestNotNull(TEXT("Graph instance"), Instance);
+			if (Instance == nullptr)
 			{
 				return;
 			}
 			const FProperty* DensityProp = GraphInstanceTestHelpers::FindParamProperty(Instance, FName(TEXT("Density")));
-			if (TestNotNull(TEXT("Density property reflected"), DensityProp))
+			TestNotNull(TEXT("Density property reflected"), DensityProp);
+			if (DensityProp == nullptr)
+			{
+				return;
+			}
+
 			{
 				TestTrue(TEXT("Density marked overridden"),
 					Instance->IsPropertyOverridden(DensityProp));
@@ -252,31 +341,93 @@ void FPCGToolsetGraphInstanceSpec::Define()
 			}
 		});
 
-		It(TEXT("fails quietly on malformed JSON"), [this]()
+		It(TEXT("restores values and override flags when property conversion fails"), [this]()
 		{
-			if (!TestNotNull(TEXT("Volume"), Volume.Get()))
+			if (Graph.Get() == nullptr || Volume.Get() == nullptr || Volume->PCGComponent == nullptr)
+			{
+				AddError(TEXT("Missing graph or test volume component"));
+				return;
+			}
+
+			GraphInstanceTestHelpers::AddFloatUserParam(Graph.Get(), FName("Density"));
+			GraphInstanceTestHelpers::AddFloatUserParam(Graph.Get(), FName("Radius"));
+			Volume->PCGComponent->SetGraphLocal(Graph.Get());
+			UPCGGraphInstance* Instance = Volume->PCGComponent->GetGraphInstance();
+			TestNotNull(TEXT("Graph instance"), Instance);
+			if (Instance == nullptr)
+			{
+				return;
+			}
+
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				PCGEditorScriptingTest::GetSubsystem().SetGraphInstanceParams(Volume.Get(), TEXT("{\"Density\": 0.42}"));
+			});
+			ExpectNoException();
+
+			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				PCGEditorScriptingTest::GetSubsystem().SetGraphInstanceParams(Volume.Get(), TEXT("{\"Density\": 0.9, \"Radius\": {}}"));
+			});
+			ExpectException();
+
+			const FProperty* DensityProperty = GraphInstanceTestHelpers::FindParamProperty(Instance, FName("Density"));
+			const FProperty* RadiusProperty = GraphInstanceTestHelpers::FindParamProperty(Instance, FName("Radius"));
+			TestNotNull(TEXT("Density property"), DensityProperty);
+			TestNotNull(TEXT("Radius property"), RadiusProperty);
+			if (DensityProperty == nullptr || RadiusProperty == nullptr)
+			{
+				return;
+			}
+
+			TestTrue(TEXT("Existing override preserved"), Instance->IsPropertyOverridden(DensityProperty));
+			TestFalse(TEXT("Failed write does not enable a new override"), Instance->IsPropertyOverridden(RadiusProperty));
+			const TValueOrError<float, EPropertyBagResult> Density = Instance->ParametersOverrides.Parameters.GetValueFloat(FName("Density"));
+			const TValueOrError<float, EPropertyBagResult> Radius = Instance->ParametersOverrides.Parameters.GetValueFloat(FName("Radius"));
+			TestTrue(TEXT("Density remains readable"), Density.IsValid());
+			TestTrue(TEXT("Radius remains readable"), Radius.IsValid());
+			if (Density.HasError() || Radius.HasError())
+			{
+				return;
+			}
+
+			TestEqual(TEXT("Existing value restored"), Density.GetValue(), 0.42f);
+			TestEqual(TEXT("Default value preserved"), Radius.GetValue(), 0.0f);
+		});
+
+		It(TEXT("raises on malformed JSON"), [this]()
+		{
+			TestNotNull(TEXT("Volume"), Volume.Get());
+			if (Volume.Get() == nullptr)
 			{
 				return;
 			}
 			GraphInstanceTestHelpers::AddFloatUserParam(Graph.Get(), FName(TEXT("Density")));
 			Volume->PCGComponent->SetGraphLocal(Graph.Get());
 
-			/* SetGraphInstanceParams returns false on bad JSON without raising. Pin this
-			 * fail-safe-quiet contract so a future unguarded raise would surface here.
-			 */
-			bool bSuccess = true;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				bSuccess = UPCGToolset::SetGraphInstanceParams(Volume.Get(), TEXT("{broken: json"));
+				PCGEditorScriptingTest::GetSubsystem().SetGraphInstanceParams(Volume.Get(), TEXT("{broken: json"));
 			});
-			TestFalse(TEXT("SetGraphInstanceParams returns false on bad JSON"), bSuccess);
-			ExpectNoException();
+
+			ExpectException();
 
 			UPCGGraphInstance* Instance = Volume->PCGComponent->GetGraphInstance();
-			if (TestNotNull(TEXT("Graph instance"), Instance))
+			TestNotNull(TEXT("Graph instance"), Instance);
+			if (Instance == nullptr)
+			{
+				return;
+			}
+
 			{
 				const FProperty* DensityProp = GraphInstanceTestHelpers::FindParamProperty(Instance, FName(TEXT("Density")));
-				if (TestNotNull(TEXT("Density property reflected"), DensityProp))
+				TestNotNull(TEXT("Density property reflected"), DensityProp);
+				if (DensityProp == nullptr)
+				{
+					return;
+				}
+
 				{
 					TestFalse(TEXT("Density not marked overridden after failed parse"),
 						Instance->IsPropertyOverridden(DensityProp));
@@ -286,7 +437,8 @@ void FPCGToolsetGraphInstanceSpec::Define()
 
 		It(TEXT("ignores valid JSON that names a non-existent param"), [this]()
 		{
-			if (!TestNotNull(TEXT("Volume"), Volume.Get()))
+			TestNotNull(TEXT("Volume"), Volume.Get());
+			if (Volume.Get() == nullptr)
 			{
 				return;
 			}
@@ -297,20 +449,25 @@ void FPCGToolsetGraphInstanceSpec::Define()
 			 * unknown fields. Pin the invariant the AI agent relies on: an unknown param name
 			 * does NOT spuriously mark a real param as overridden, and the call still returns true.
 			 */
-			bool bSuccess = false;
+
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				bSuccess = UPCGToolset::SetGraphInstanceParams(Volume.Get(), TEXT("{\"Ghost\": 99}"));
+				PCGEditorScriptingTest::GetSubsystem().SetGraphInstanceParams(Volume.Get(), TEXT("{\"Ghost\": 99}"));
 			});
-			TestTrue(TEXT("SetGraphInstanceParams returns true on tolerated unknown key"), bSuccess);
 
 			UPCGGraphInstance* Instance = Volume->PCGComponent->GetGraphInstance();
-			if (!TestNotNull(TEXT("Graph instance"), Instance))
+			TestNotNull(TEXT("Graph instance"), Instance);
+			if (Instance == nullptr)
 			{
 				return;
 			}
 			const FProperty* DensityProp = GraphInstanceTestHelpers::FindParamProperty(Instance, FName(TEXT("Density")));
-			if (TestNotNull(TEXT("Density property reflected"), DensityProp))
+			TestNotNull(TEXT("Density property reflected"), DensityProp);
+			if (DensityProp == nullptr)
+			{
+				return;
+			}
+
 			{
 				TestFalse(TEXT("Density not marked overridden by unknown-key write"),
 					Instance->IsPropertyOverridden(DensityProp));
@@ -324,7 +481,8 @@ void FPCGToolsetGraphInstanceSpec::Define()
 	{
 		It(TEXT("clears a previously-set override"), [this]()
 		{
-			if (!TestNotNull(TEXT("Volume"), Volume.Get()))
+			TestNotNull(TEXT("Volume"), Volume.Get());
+			if (Volume.Get() == nullptr)
 			{
 				return;
 			}
@@ -333,23 +491,27 @@ void FPCGToolsetGraphInstanceSpec::Define()
 
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				UPCGToolset::SetGraphInstanceParams(Volume.Get(), TEXT("{\"Density\": 0.42}"));
+				PCGEditorScriptingTest::GetSubsystem().SetGraphInstanceParams(Volume.Get(), TEXT("{\"Density\": 0.42}"));
 			});
 
-			bool bReset = false;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				bReset = UPCGToolset::ResetGraphInstanceParams(Volume.Get(), {FName(TEXT("Density"))});
+				PCGEditorScriptingTest::GetSubsystem().ResetGraphInstanceParams(Volume.Get(), {FName(TEXT("Density"))});
 			});
-			TestTrue(TEXT("ResetGraphInstanceParams succeeded"), bReset);
 
 			UPCGGraphInstance* Instance = Volume->PCGComponent->GetGraphInstance();
-			if (!TestNotNull(TEXT("Graph instance"), Instance))
+			TestNotNull(TEXT("Graph instance"), Instance);
+			if (Instance == nullptr)
 			{
 				return;
 			}
 			const FProperty* DensityProp = GraphInstanceTestHelpers::FindParamProperty(Instance, FName(TEXT("Density")));
-			if (TestNotNull(TEXT("Density property reflected"), DensityProp))
+			TestNotNull(TEXT("Density property reflected"), DensityProp);
+			if (DensityProp == nullptr)
+			{
+				return;
+			}
+
 			{
 				TestFalse(TEXT("Density no longer overridden"),
 					Instance->IsPropertyOverridden(DensityProp));
@@ -358,7 +520,8 @@ void FPCGToolsetGraphInstanceSpec::Define()
 
 		It(TEXT("reports param names that don't exist on the instance"), [this]()
 		{
-			if (!TestNotNull(TEXT("Volume"), Volume.Get()))
+			TestNotNull(TEXT("Volume"), Volume.Get());
+			if (Volume.Get() == nullptr)
 			{
 				return;
 			}
@@ -366,13 +529,12 @@ void FPCGToolsetGraphInstanceSpec::Define()
 			GraphInstanceTestHelpers::AddFloatUserParam(Graph.Get(), FName(TEXT("Density")));
 			Volume->PCGComponent->SetGraphLocal(Graph.Get());
 
-			bool bReset = true;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				bReset = UPCGToolset::ResetGraphInstanceParams(Volume.Get(),
+				PCGEditorScriptingTest::GetSubsystem().ResetGraphInstanceParams(Volume.Get(),
 					{FName(TEXT("Density")), FName(TEXT("Ghost"))});
 			});
-			TestFalse(TEXT("ResetGraphInstanceParams rejects mixed valid/invalid"), bReset);
+
 			ExpectExceptionContains(TEXT("Ghost"));
 		});
 	});

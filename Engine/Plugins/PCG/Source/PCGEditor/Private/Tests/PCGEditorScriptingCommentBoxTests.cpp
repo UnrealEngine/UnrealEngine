@@ -1,29 +1,29 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Misc/AutomationTest.h"
+#include "PCGEditorSubsystem.h"
 #include "PCGGraph.h"
 #include "PCGNode.h"
 #include "PCGSettings.h"
-#include "PCGToolset.h"
 #include "Elements/PCGAttributeNoise.h"
-#include "Tests/PCGToolsetTestFixture.h"
+#include "Misc/AutomationTest.h"
+#include "Tests/PCGEditorScriptingTestFixture.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FPCGToolsetCommentBoxSpec, "AIAssistant.Toolsets.PCGToolset.CommentBox", PCGToolsetTest::Flags)
+BEGIN_DEFINE_SPEC(FPCGEditorScriptingCommentBoxSpec, "Plugins.PCG.Editor.Scripting.CommentBox", PCGEditorScriptingTest::Flags)
 	PCG_TEST_EXCEPTION_HELPERS()
 
 	TStrongObjectPtr<UPCGGraph> Graph;
 	TStrongObjectPtr<UPCGNode> SeedNode;
-END_DEFINE_SPEC(FPCGToolsetCommentBoxSpec)
+END_DEFINE_SPEC(FPCGEditorScriptingCommentBoxSpec)
 
-void FPCGToolsetCommentBoxSpec::Define()
+void FPCGEditorScriptingCommentBoxSpec::Define()
 {
 	BeforeEach([this]()
 	{
 		ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
-		Graph.Reset(PCGToolsetTest::MakeTransientGraph());
+		Graph.Reset(PCGEditorScriptingTest::MakeTransientGraph());
 		UPCGSettings* IgnoredDefaults = nullptr;
 		SeedNode.Reset(Graph->AddNodeOfType(UPCGAttributeNoiseSettings::StaticClass(), IgnoredDefaults));
 	});
@@ -45,7 +45,7 @@ void FPCGToolsetCommentBoxSpec::Define()
 			FString CommentId;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				CommentId = UPCGToolset::AddCommentBox(Graph.Get(), {SeedNode.Get()}, TEXT("first"));
+				CommentId = PCGEditorScriptingTest::GetSubsystem().AddCommentBox(Graph.Get(), {SeedNode.Get()}, TEXT("first"));
 			});
 			TestFalse(TEXT("AddCommentBox returned an id"), CommentId.IsEmpty());
 
@@ -63,24 +63,27 @@ void FPCGToolsetCommentBoxSpec::Define()
 			FString CommentId;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				CommentId = UPCGToolset::AddCommentBox(Graph.Get(), {SeedNode.Get()}, TEXT("old"));
+				CommentId = PCGEditorScriptingTest::GetSubsystem().AddCommentBox(Graph.Get(), {SeedNode.Get()}, TEXT("old"));
 			});
 			if (!TestFalse(TEXT("AddCommentBox returned an id"), CommentId.IsEmpty()))
 			{
 				return;
 			}
 
-			bool bUpdated = false;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				bUpdated = UPCGToolset::UpdateCommentBox(Graph.Get(), CommentId, {}, TEXT("new"));
+				PCGEditorScriptingTest::GetSubsystem().UpdateCommentBox(Graph.Get(), CommentId, {}, TEXT("new"));
 			});
-			TestTrue(TEXT("UpdateCommentBox succeeded"), bUpdated);
 
 			const TArray<FPCGGraphCommentNodeData>& Comments = Graph->GetCommentNodes();
 			const FPCGGraphCommentNodeData* Found = Comments.FindByPredicate(
 				[&](const FPCGGraphCommentNodeData& C) { return C.GUID.ToString() == CommentId; });
-			if (TestNotNull(TEXT("Comment still on graph"), Found))
+			TestNotNull(TEXT("Comment still on graph"), Found);
+			if (Found == nullptr)
+			{
+				return;
+			}
+
 			{
 				TestEqual(TEXT("Comment text"), Found->NodeComment, TEXT("new"));
 			}
@@ -89,13 +92,13 @@ void FPCGToolsetCommentBoxSpec::Define()
 		It(TEXT("rejects a non-existent comment id"), [this]()
 		{
 			AddExpectedErrorPlain(TEXT("No Comment with the given id"));
-			bool bUpdated = true;
+
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				bUpdated = UPCGToolset::UpdateCommentBox(Graph.Get(),
+				PCGEditorScriptingTest::GetSubsystem().UpdateCommentBox(Graph.Get(),
 					TEXT("00000000-0000-0000-0000-000000000000"), {}, TEXT("new"));
 			});
-			TestFalse(TEXT("UpdateCommentBox rejects unknown id"), bUpdated);
+
 			ExpectExceptionContains(TEXT("No Comment with the given id"));
 		});
 	});
@@ -107,19 +110,17 @@ void FPCGToolsetCommentBoxSpec::Define()
 			FString CommentId;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				CommentId = UPCGToolset::AddCommentBox(Graph.Get(), {SeedNode.Get()}, TEXT("doomed"));
+				CommentId = PCGEditorScriptingTest::GetSubsystem().AddCommentBox(Graph.Get(), {SeedNode.Get()}, TEXT("doomed"));
 			});
 			if (!TestFalse(TEXT("AddCommentBox returned an id"), CommentId.IsEmpty()))
 			{
 				return;
 			}
 
-			bool bRemoved = false;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				bRemoved = UPCGToolset::RemoveCommentBox(Graph.Get(), CommentId);
+				PCGEditorScriptingTest::GetSubsystem().RemoveCommentBox(Graph.Get(), CommentId);
 			});
-			TestTrue(TEXT("RemoveCommentBox succeeded"), bRemoved);
 
 			const TArray<FPCGGraphCommentNodeData>& Comments = Graph->GetCommentNodes();
 			const bool bStillThere = Comments.ContainsByPredicate(
@@ -130,13 +131,13 @@ void FPCGToolsetCommentBoxSpec::Define()
 		It(TEXT("rejects a non-existent comment id"), [this]()
 		{
 			AddExpectedErrorPlain(TEXT("No Comment with the given id"));
-			bool bRemoved = true;
+
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				bRemoved = UPCGToolset::RemoveCommentBox(Graph.Get(),
+				PCGEditorScriptingTest::GetSubsystem().RemoveCommentBox(Graph.Get(),
 					TEXT("00000000-0000-0000-0000-000000000000"));
 			});
-			TestFalse(TEXT("RemoveCommentBox rejects unknown id"), bRemoved);
+
 			ExpectExceptionContains(TEXT("No Comment with the given id"));
 		});
 	});

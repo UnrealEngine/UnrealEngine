@@ -2,549 +2,210 @@
 
 #include "PCGToolset.h"
 
-#include "PCGToolsetLibraryCore.h"
-#include "PCGComponent.h"
-#include "PCGData.h"
-#include "PCGGraph.h"
-#include "PCGGraphExecutionInspection.h"
-#include "PCGGraphExecutionRegistry.h"
-#include "PCGGraphExecutionStateInterface.h"
-#include "PCGModule.h"
-#include "PCGNode.h"
-#include "PCGPin.h"
-#include "PCGSettings.h"
-#include "PCGSubgraph.h"
-#include "PCGVolume.h"
-#include "PCGVolumeLite.h"
-#include "Compute/Data/PCGProxyForGPUData.h"
-#include "Data/DataView/PCGDataView.h"
-#include "Data/DataView/PCGDataViewData.h"
-#include "Data/DataView/PCGDataViewNativeJsonConverters.h"
-#include "Data/PCGTexture2DBaseData.h"
-#include "Elements/PCGFilterByType.h"
-#include "Graph/PCGStackContext.h"
-#include "Helpers/PCGHelpers.h"
-#include "Helpers/PCGSubgraphHelpers.h"
-#include "Helpers/PCGPropertyHelpers.h"
-#include "Metadata/PCGAttributePropertySelector.h"
-#include "RuntimeGen/PCGRuntimeGenExecutionSource.h"
-#include "RuntimeGen/PCGRuntimeGenScheduler.h"
-#include "Subsystems/PCGSubsystem.h"
-
-#include "AssetToolsModule.h"
+#include "PCGEditorSubsystem.h"
+#include "PCGToolsetHelpers.h"
 #include "Editor.h"
-#include "EngineUtils.h"
-#include "IAssetTools.h"
-#include "ScopedTransaction.h"
-#include "ActorFactories/ActorFactory.h"
-#include "Algo/AnyOf.h"
-#include "AssetRegistry/AssetRegistryModule.h"
-#include "Builders/CubeBuilder.h"
-#include "Components/BrushComponent.h"
-#include "Dom/JsonObject.h"
-#include "Dom/JsonValue.h"
 #include "Kismet/KismetSystemLibrary.h"
-#include "Misc/App.h"
-#include "Misc/Guid.h"
-#include "Misc/PackageName.h"
-#include "StructUtils/InstancedStruct.h"
-#include "ToolsetRegistry/ToolsetLibrary.h"
+#include "Blueprint/ScriptExceptionCapture.h"
+#include "PCGToolsetSettings.h"
 
-namespace PCGToolset
+namespace UE::PCGToolset::Private
 {
-	FIntRect GetNodesBoundBox(const TArray<UPCGNode*>& Nodes)
+	UPCGEditorSubsystem* GetPCGEditorSubsystem()
 	{
-		const FIntPoint NodeSafeSize(200, 100);
-		TArray<FIntRect> NodeBoxes;
-		Algo::Transform(Nodes, NodeBoxes, [&NodeSafeSize](const UPCGNode* Node) -> FIntRect
+		UPCGEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UPCGEditorSubsystem>() : nullptr;
+		if (!Subsystem)
 		{
-			FIntPoint NodePos{Node->PositionX, Node->PositionY};
-			return FIntRect(NodePos, NodePos + NodeSafeSize);
-		});
-
-		FIntRect CommentBox = NodeBoxes[0];
-		for (const FIntRect& NodeBox : NodeBoxes)
-		{
-			CommentBox.Union(NodeBox);
+			UKismetSystemLibrary::RaiseScriptError(TEXT("PCG editor subsystem is unavailable"));
 		}
 
-		CommentBox.InflateRect(50);
-
-		return CommentBox;
-	}
-
-	bool SafeRenameNode(UPCGNode* Node, const FString& NewName)
-	{
-		// Only do the real call if the test succeeds.
-		return Node->Rename(*NewName, nullptr, REN_Test) && Node->Rename(*NewName);
-	}
-
-	TOptional<TArray<UPCGNode*>> TryAddConversionNodes(UPCGGraph* Graph, UPCGPin* OutPin, UPCGPin* InPin)
-	{
-		check(Graph && OutPin && InPin);
-		const FPCGDataTypeRegistry& Registry = FPCGModule::GetConstDataTypeRegistry();
-		const FPCGDataTypeIdentifier UpstreamTypes = OutPin->GetCurrentTypesID();
-		const FPCGDataTypeIdentifier DownstreamTypes = InPin->GetCurrentTypesID();
-
-		for (const FPCGDataTypeBaseId& Id : UpstreamTypes.GetIds())
-		{
-			if (const FPCGDataTypeInfo* Info = Registry.GetTypeInfo(Id))
-			{
-				if (TOptional<TArray<UPCGNode*>> Nodes = Info->AddConversionNodesTo(UpstreamTypes, DownstreamTypes, Graph, OutPin, InPin))
-				{
-					return Nodes;
-				}
-			}
-		}
-
-		for (const FPCGDataTypeBaseId& Id : DownstreamTypes.GetIds())
-		{
-			if (const FPCGDataTypeInfo* Info = Registry.GetTypeInfo(Id))
-			{
-				if (TOptional<TArray<UPCGNode*>> Nodes = Info->AddConversionNodesFrom(UpstreamTypes, DownstreamTypes, Graph, OutPin, InPin))
-				{
-					return Nodes;
-				}
-			}
-		}
-
-		return {};
+		return Subsystem;
 	}
 }
 
-// Graph -----------------------------------------------------------------------------------------------------------
 UPCGGraph* UPCGToolset::CreateGraph(const FString& Name, const FString& Path)
 {
-	if (Name.IsEmpty())
+	if (UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem())
 	{
-		UKismetSystemLibrary::RaiseScriptError("Name parameter must be provided");
-		return nullptr;
+		return Subsystem->CreateGraph(Name, Path);
 	}
 
-	FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
-	FString GraphUniqueAssetName;
-	FString GraphPackageNameToUse;
-	const FString FullPath = Path / Name;
-	AssetToolsModule.Get().CreateUniqueAssetName(FullPath, FString(), GraphPackageNameToUse, GraphUniqueAssetName);
-	const FString PackagePath = FPackageName::GetLongPackagePath(GraphPackageNameToUse);
-
-	if (!UToolsetLibrary::ValidateAssetPath(PackagePath))
-	{
-		return nullptr;
-	}
-
-	UObject* NewAsset = AssetToolsModule.Get().CreateAsset(GraphUniqueAssetName, PackagePath, UPCGGraph::StaticClass(), nullptr);
-	UPCGGraph* Graph = Cast<UPCGGraph>(NewAsset);
-
-	if (!Graph)
-	{
-		UKismetSystemLibrary::RaiseScriptError("Could not create PCG Graph");
-		return nullptr;
-	}
-
-	[[maybe_unused]] bool bDummy = Graph->MarkPackageDirty();
-	return Graph;
+	return {};
 }
 
-// Graph Params -----------------------------------------------------------------------------------------------------
 FPCGGraphStructure UPCGToolset::GetGraphStructure(const UPCGGraph* Graph)
 {
-	using namespace PCGToolsetLibrary;
-	if (!Graph)
+	if (UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem())
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Graph not found");
-		return {};
+		return Subsystem->GetGraphStructure(Graph);
 	}
 
-	FPCGGraphStructure Result;
-	Result.Name = Graph->GetFName().ToString();
-	Result.Description = Graph->Description.ToString();
-	Result.Nodes = Graph::GetGraphNodesInfo(Graph);
-	Result.Edges = Graph::GetGraphEdges(Graph);
-	return Result;
+	return {};
 }
 
 bool UPCGToolset::SetGraphParams(UPCGGraph* Graph, const TArray<FPCGParamDefinition>& Params)
 {
-	using namespace PCGToolsetLibrary;
-	if (!Graph)
+	UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem();
+	if (!Subsystem)
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Graph not found");
-		return false;
+		return {};
 	}
 
-	TArray<FPropertyBagPropertyDesc> NewDescs;
-	FString DefaultValueFields;
-	for (const FPCGParamDefinition& Param : Params)
+	FScopedScriptExceptionCapture Errors;
+	FScopedScriptExceptionCapture::CallWithinScriptContext([Subsystem, &Graph, &Params]()
 	{
-		FPropertyBagPropertyDesc NewDesc = PCGPropertyHelpers::CreatePropertyBagDescWithMetadataType(Param.Name, Param.Type);
-		// Assign IDs before the bag type is hashed so serialization preserves its identity.
-		NewDesc.ID = FGuid::NewGuid();
-		NewDesc.SetMetaData(TEXT("ToolTip"), Param.Description);
-		NewDesc.ContainerTypes = FPropertyBagContainerTypes{Param.ContainerType};
-		NewDescs.Add(NewDesc);
+		Subsystem->SetGraphParams(Graph, Params);
+	});
 
-		// Native property-bag initialization provides correct defaults (zero/identity) for every
-		// supported type, so we only need to override when the caller supplied a custom value.
-		if (Param.DefaultValueJson.IsEmpty())
-		{
-			continue;
-		}
-
-		if (!DefaultValueFields.IsEmpty())
-		{
-			DefaultValueFields += TEXT(",");
-		}
-
-		DefaultValueFields += FString::Printf(TEXT("\"%s\":%s"), *Param.Name.ToString(), *Param.DefaultValueJson);
-	}
-
-	EPropertyBagAlterationResult Result = Graph->AddUserParameters(NewDescs);
-	if (Result != EPropertyBagAlterationResult::Success)
-	{
-		FString ResultValue = StaticEnum<EPropertyBagAlterationResult>()->GetNameStringByValue(static_cast<int64>(Result));
-		FString ErrorMessage = FString::Format(TEXT("Error: Adding parameters failed due to -> {0}"), {ResultValue});
-		UKismetSystemLibrary::RaiseScriptError(ErrorMessage);
-		return false;
-	}
-
-	bool bSuccess = true;
-	if (!DefaultValueFields.IsEmpty())
-	{
-		// Wrap as {"UserParameters": {...}} so SetObjectProperties descends into the graph's bag.
-		const FString FullJson = FString::Printf(TEXT("{\"UserParameters\":{%s}}"), *DefaultValueFields);
-		bSuccess = UToolsetLibrary::SetObjectProperties(Graph, FullJson, EBypassContainerCheck::Yes);
-	}
-
-	Graph->OnGraphParametersChanged(EPCGGraphParameterEvent::MultiplePropertiesAdded, NAME_None);
-
-	return bSuccess;
+	return Errors.GetCapturedMessage().IsEmpty();
 }
 
 bool UPCGToolset::RemoveGraphParams(UPCGGraph* Graph, const TArray<FName>& ParamNames)
 {
-	if (!Graph)
+	UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem();
+	if (!Subsystem)
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Graph not found");
-		return false;
+		return {};
 	}
 
-	FInstancedPropertyBag* PropertyBag = Graph->GetMutableUserParametersStruct_Unsafe();
-	if (!PropertyBag)
+	FScopedScriptExceptionCapture Errors;
+	FScopedScriptExceptionCapture::CallWithinScriptContext([Subsystem, &Graph, &ParamNames]()
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Graph has no user parameters bag");
-		return false;
-	}
+		Subsystem->RemoveGraphParams(Graph, ParamNames);
+	});
 
-	EPropertyBagAlterationResult Result = PropertyBag->RemovePropertiesByName(ParamNames);
-	if (Result != EPropertyBagAlterationResult::Success)
-	{
-		FString ResultValue = StaticEnum<EPropertyBagAlterationResult>()->GetNameStringByValue(static_cast<int64>(Result));
-		FString ErrorMessage = FString::Format(TEXT("Error: Removing parameters failed due to -> {0}"), {ResultValue});
-		UKismetSystemLibrary::RaiseScriptError(ErrorMessage);
-		return false;
-	}
-
-	Graph->OnGraphParametersChanged(EPCGGraphParameterEvent::RemovedUsed, NAME_None);
-	return true;
+	return Errors.GetCapturedMessage().IsEmpty();
 }
 
 FPCGGraphSchema UPCGToolset::GetGraphSchema(const UPCGGraph* Graph)
 {
-	using namespace PCGToolsetLibrary;
-	if (!Graph)
+	if (UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem())
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Graph not found");
-		return {};
+		return Subsystem->GetGraphSchema(Graph);
 	}
 
-	FPCGGraphSchema Result;
-	Result.Name = Graph->GetFName().ToString();
-
-	FInstancedPropertyBag FilteredBag = Graph::GetGraphParams(Graph);
-	if (const UPropertyBag* BagStruct = FilteredBag.GetPropertyBagStruct())
-	{
-		Result.GraphParamsSchema = UToolsetLibrary::ListStructProperties(const_cast<UPropertyBag*>(BagStruct), /*bUserVisiblePropertiesOnly=*/false);
-	}
-
-	Result.InputPins = Graph::GetNodePinsSchema(Graph->GetInputNode()->OutputPinProperties());
-	Result.OutputPins = Graph::GetNodePinsSchema(Graph->GetOutputNode()->InputPinProperties());
-	return Result;
+	return {};
 }
 
 FString UPCGToolset::GetGraphDescription(const UPCGGraph* Graph)
 {
-	if (!Graph)
+	if (UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem())
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Graph not found");
-		return {};
+		return Subsystem->GetGraphDescription(Graph);
 	}
-	return Graph->Description.ToString();
+
+	return {};
 }
 
 bool UPCGToolset::SetGraphDescription(UPCGGraph* Graph, const FString& Description)
 {
-	if (!Graph)
+	UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem();
+	if (!Subsystem)
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Graph not found");
-		return false;
+		return {};
 	}
 
-	FScopedTransaction Transaction(INVTEXT("SetGraphDescriptionToolCall"));
-	Graph->Modify();
-	Graph->Description = FText::AsCultureInvariant(Description);
-	[[maybe_unused]] bool bDummy = Graph->MarkPackageDirty();
-	return true;
+	FScopedScriptExceptionCapture Errors;
+	FScopedScriptExceptionCapture::CallWithinScriptContext([Subsystem, &Graph, &Description]()
+	{
+		Subsystem->SetGraphDescription(Graph, Description);
+	});
+
+	return Errors.GetCapturedMessage().IsEmpty();
 }
 
-// Graph Instance --------------------------------------------------------------------------------------------------
 TArray<FPCGGraphInstanceInfo> UPCGToolset::ListGraphInstances()
 {
-	TArray<FPCGGraphInstanceInfo> Result;
-	const UWorld* World = GEditor ? GEditor->GetEditorWorldContext(true).World() : nullptr;
-	if (!World)
+	if (UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem())
 	{
-		return Result;
+		return Subsystem->ListGraphInstances();
 	}
 
-	for (TActorIterator<APCGVolume> It(World); It; ++It)
-	{
-		APCGVolume* PCGVolume = *It;
-		if (!PCGVolume || !PCGVolume->GetPCGComponentBase())
-		{
-			continue;
-		}
-
-		if (UPCGGraphInstance* GraphInstance = PCGVolume->GetPCGComponentBase()->GetGraphInstance())
-		{
-			FPCGGraphInstanceInfo Info;
-			Info.Actor = PCGVolume;
-			Info.Graph = PCGVolume->GetPCGComponentBase()->GetGraph();
-			Result.Add(Info);
-		}
-	}
-	return Result;
+	return {};
 }
 
 FPCGGraphInstanceInfo UPCGToolset::SpawnGraphInstance(UPCGGraph* Graph, const FString& Name, const FTransform& Transform, const FString& JsonParams)
 {
-	using namespace PCGToolsetLibrary;
-	if (!Graph)
+	if (UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem())
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Graph not found");
-		return {};
+		return Subsystem->SpawnGraphInstance(Graph, Name, Transform, JsonParams);
 	}
 
-	UWorld* World = GEditor ? GEditor->GetEditorWorldContext(true).World() : nullptr;
-	if (!World)
-	{
-		UKismetSystemLibrary::RaiseScriptError("Error: EditorWorldContext not found");
-		return {};
-	}
-
-	UClass* VolumeClass = FPCGModule::ShouldUsePCGVolumeLite() ? APCGVolumeLite::StaticClass() : APCGVolume::StaticClass();
-
-	FActorSpawnParameters ActorSpawnParams;
-	const FName ActorName(Name);
-	ActorSpawnParams.Name = MakeUniqueObjectName(World, VolumeClass, ActorName, EUniqueObjectNameOptions::UniversallyUnique);
-	ActorSpawnParams.InitialActorLabel = Name;
-
-	APCGVolume* PCGVolume = World->SpawnActor<APCGVolume>(VolumeClass, Transform.GetLocation(), Transform.Rotator(), ActorSpawnParams);
-	if (!PCGVolume)
-	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Spawning PCGVolume in the world failed");
-		return {};
-	}
-
-	PCGVolume->SetActorScale3D(Transform.GetScale3D());
-	PCGVolume->SetActorLabel(Name);
-
-	// Using ActorFactory/CubeBuilder to create valid BrushComp with valid bounds
-	// editor-equivalent to drag & drop.
-	// Makes it possible to render with custom depth stencil.
-	UCubeBuilder* CubeBuilder = NewObject<UCubeBuilder>(GetTransientPackage());
-	CubeBuilder->X = 200.f;
-	CubeBuilder->Y = 200.f;
-	CubeBuilder->Z = 200.f;
-	CubeBuilder->Hollow = false;
-
-	UActorFactory::CreateBrushForVolumeActor(PCGVolume, CubeBuilder);
-	if (UBrushComponent* BrushComp = PCGVolume->GetBrushComponent())
-	{
-		BrushComp->ReregisterComponent();
-		BrushComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		BrushComp->SetCanEverAffectNavigation(false);
-	}
-
-	// Set the PCG Component on the graph
-	UPCGComponentBase* Component = PCGVolume->GetPCGComponentBase();
-	if (!Component)
-	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Could not find PCG Component on PCGVolume");
-		PCGVolume->Destroy();
-		return {};
-	}
-
-	Component->SetGraphInterface(Graph);
-
-	// Finally, set it's graph params
-	if (!JsonParams.IsEmpty())
-	{
-		if (!Graph::SetGraphInstanceParams(Component->GetGraphInstance(), JsonParams))
-		{
-			UKismetSystemLibrary::RaiseScriptError("Warning: Graph instance was spawned, but there was an error when setting graph params");
-		}
-	}
-
-	FPCGGraphInstanceInfo GraphInstanceInfo;
-	GraphInstanceInfo.Actor = PCGVolume;
-	GraphInstanceInfo.Graph = Graph;
-	return GraphInstanceInfo;
+	return {};
 }
 
-// Graph Instance Param --------------------------------------------------------------------------------------------
 FInstancedPropertyBag UPCGToolset::GetGraphInstanceParams(const APCGVolume* PCGVolume)
 {
-	using namespace PCGToolsetLibrary;
-	if (!PCGVolume || !PCGVolume->GetPCGComponentBase() || !PCGVolume->GetPCGComponentBase()->GetGraphInstance())
+	if (UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: PCGVolume is invalid"));
-		return {};
+		return Subsystem->GetGraphInstanceParams(PCGVolume);
 	}
 
-	const FInstancedPropertyBag& PropertyBag = PCGVolume->GetPCGComponentBase()->GetGraphInstance()->ParametersOverrides.Parameters;
-	if (!PropertyBag.IsValid())
-	{
-		return {};
-	}
-
-	return Graph::BuildFilteredBag(PropertyBag);
+	return {};
 }
 
 bool UPCGToolset::SetGraphInstanceParams(const APCGVolume* PCGVolume, const FString& JsonParams)
 {
-	using namespace PCGToolsetLibrary;
-	if (!PCGVolume)
+	UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem();
+	if (!Subsystem)
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: PCGVolume not found");
-		return false;
+		return {};
 	}
 
-	if (!PCGVolume->GetPCGComponentBase())
+	FScopedScriptExceptionCapture Errors;
+	FScopedScriptExceptionCapture::CallWithinScriptContext([Subsystem, &PCGVolume, &JsonParams]()
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: PCGVolume has no PCG component");
-		return false;
-	}
+		Subsystem->SetGraphInstanceParams(PCGVolume, JsonParams);
+	});
 
-	UPCGGraphInstance* InOutGraphInstance = PCGVolume->GetPCGComponentBase()->GetGraphInstance();
-	if (!InOutGraphInstance)
-	{
-		UKismetSystemLibrary::RaiseScriptError("Error: The graph instance on the PCG Volume is invalid");
-		return false;
-	}
-
-	return Graph::SetGraphInstanceParams(InOutGraphInstance, JsonParams);
+	return Errors.GetCapturedMessage().IsEmpty();
 }
 
 bool UPCGToolset::ResetGraphInstanceParams(const APCGVolume* PCGVolume, const TArray<FName>& ParamNames)
 {
-	if (!PCGVolume || !PCGVolume->GetPCGComponentBase() || !PCGVolume->GetPCGComponentBase()->GetGraphInstance())
+	UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem();
+	if (!Subsystem)
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: PCGVolume is invalid"));
-		return false;
+		return {};
 	}
 
-	UPCGGraphInstance* GraphInstance = PCGVolume->GetPCGComponentBase()->GetGraphInstance();
-	FInstancedPropertyBag& Parameters = GraphInstance->ParametersOverrides.Parameters;
-
-	TArray<FString> NotFound;
-	for (const FName& ParamName : ParamNames)
+	FScopedScriptExceptionCapture Errors;
+	FScopedScriptExceptionCapture::CallWithinScriptContext([Subsystem, &PCGVolume, &ParamNames]()
 	{
-		if (const FPropertyBagPropertyDesc* Param = Parameters.FindPropertyDescByName(ParamName))
-		{
-			GraphInstance->UpdatePropertyOverride(Param->CachedProperty, false);
-		}
-		else
-		{
-			NotFound.Add(ParamName.ToString());
-		}
-	}
+		Subsystem->ResetGraphInstanceParams(PCGVolume, ParamNames);
+	});
 
-	if (!NotFound.IsEmpty())
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("ResetGraphInstanceParams: the following parameters were not found: %s"), *FString::Join(NotFound, TEXT(", "))));
-		return false;
-	}
-	return true;
+	return Errors.GetCapturedMessage().IsEmpty();
 }
 
-// Node Search -----------------------------------------------------------------------------------------------------
 TArray<FString> UPCGToolset::ListNativeNodes()
 {
-	using namespace PCGToolsetLibrary;
-	TArray<FString> Nodes;
-
-	const TMap<FName, UPCGSettings*>& NodeNameToSettingsMap = Graph::GetNodeNameToSettingsMap();
-	for (const auto& [Name, Settings] : NodeNameToSettingsMap)
+	if (UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem())
 	{
-		Nodes.Add(Name.ToString());
+		return Subsystem->ListNativeNodes();
 	}
 
-	return Nodes;
+	return {};
 }
 
 TArray<FString> UPCGToolset::ListAvailableSubgraphs()
 {
-	using namespace PCGToolsetLibrary;
-	return Graph::FindGraphPaths(Constants::GetSubgraphDirectories(), [](const FString& PathName)
+	if (UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem())
 	{
-		return !PathName.Contains(TEXT("Subgraphs/"))
-			&& !PathName.Contains(TEXT("Shared/"))
-			&& !PathName.Contains(TEXT("_Template_"));
-	});
+		return Subsystem->ListAvailableSubgraphs(GetDefault<UPCGToolsetSettings>()->GetSubgraphDirectories().Array());
+	}
+
+	return {};
 }
 
-// Nodes ----------------------------------------------------------------------------------------------------------
 FPCGNativeNodeSchema UPCGToolset::GetNativeNodeSchema(const FString& NodeName)
 {
-	using namespace PCGToolsetLibrary;
-	if (NodeName.IsEmpty())
+	if (UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem())
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: NodeName is empty");
-		return {};
+		return Subsystem->GetNativeNodeSchema(NodeName);
 	}
 
-	const TMap<FName, UPCGSettings*>& NodeNameToSettingsMap = Graph::GetNodeNameToSettingsMap();
-
-	UPCGSettings* const* SettingsPtr = NodeNameToSettingsMap.Find(FName(NodeName));
-	if (SettingsPtr == nullptr || *SettingsPtr == nullptr)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Error: NodeName %s is not in available nodes"), *NodeName));
-		return {};
-	}
-
-	UPCGSettings* Settings = *SettingsPtr;
-	FPCGNativeNodeSchema Result;
-	Result.Name = NodeName;
-	Result.Description = Settings->GetNodeTooltipText().ToString();
-
-	TArray<FProperty*> NodeProperties = Graph::GetNodePropertiesFromSettings(Settings->GetClass());
-	TArray<FPropertyBagPropertyDesc> Descs;
-	for (FProperty* Property : NodeProperties)
-	{
-		Descs.Emplace(Property->GetFName(), Property);
-	}
-
-	FInstancedPropertyBag SchemaBag;
-	SchemaBag.AddProperties(Descs);
-	if (const UPropertyBag* BagStruct = SchemaBag.GetPropertyBagStruct())
-	{
-		Result.PropertiesSchema = UToolsetLibrary::ListStructProperties(const_cast<UPropertyBag*>(BagStruct), /*bUserVisiblePropertiesOnly=*/false);
-	}
-
-	Result.InputPins = Graph::GetNodePinsSchema(Settings->InputPinProperties());
-	Result.OutputPins = Graph::GetNodePinsSchema(Settings->OutputPinProperties());
-	return Result;
+	return {};
 }
 
 UPCGNode* UPCGToolset::AddNode(
@@ -557,74 +218,12 @@ UPCGNode* UPCGToolset::AddNode(
 	const int32 XPositionIdx,
 	const int32 YPositionIdx)
 {
-	PCGUtils::FScopedCallOutputDevice OutputDevice;
-	PCGUtils::FScopedCall ScopedCall(nullptr, nullptr, OutputDevice);
-
-	using namespace PCGToolsetLibrary;
-	if (!Graph)
+	if (UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem())
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Graph not found");
-		return nullptr;
+		return Subsystem->AddNode(Graph, NativeNodeType, NodeName, JsonParams, NodeTitle, NodeComment, XPositionIdx, YPositionIdx);
 	}
 
-	const TMap<FName, UPCGSettings*>& AvailableNodes = Graph::GetNodeNameToSettingsMap();
-	UPCGSettings* const* FoundSettings = AvailableNodes.Find(FName(NativeNodeType));
-
-	if (!FoundSettings)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Format(TEXT("Error: Node type '{0}' does not exist"), {NativeNodeType}));
-		return nullptr;
-	}
-
-	FScopedTransaction Transaction(INVTEXT("AddGraphNodeToolCall"));
-	Graph->Modify();
-
-	UPCGSettings* DefaultSettings = nullptr;
-	UPCGNode* CreatedNode = Graph->AddNodeOfType((*FoundSettings)->GetClass(), DefaultSettings);
-	if (!CreatedNode)
-	{
-		Transaction.Cancel();
-		Graph::RaiseScopedErrors(ScopedCall);
-		FString ErrorMessage = FString::Format(TEXT("Unable to create node with type '{0}'."), {NativeNodeType});
-		UKismetSystemLibrary::RaiseScriptError(ErrorMessage);
-		return nullptr;
-	}
-
-	auto OnErrorCleanup = [&]()
-	{
-		Graph::RaiseScopedErrors(ScopedCall);
-		Transaction.Cancel();
-		Graph->RemoveNode(CreatedNode);
-	};
-
-	CreatedNode->NodeTitle = FName(NodeTitle);
-	CreatedNode->NodeComment = NodeComment;
-	CreatedNode->bCommentBubblePinned = false;
-	CreatedNode->bCommentBubbleVisible = !NodeComment.IsEmpty();
-
-	if (!PCGToolset::SafeRenameNode(CreatedNode, NodeName))
-	{
-		OnErrorCleanup();
-		UKismetSystemLibrary::RaiseScriptError(FString::Format(TEXT("Could not name node to '{0}' (name may already be in use)"), {NodeName}));
-		return nullptr;
-	}
-
-	if (!JsonParams.IsEmpty())
-	{
-		if (!UToolsetLibrary::SetObjectProperties(CreatedNode->GetSettings(), JsonParams, EBypassContainerCheck::Yes))
-		{
-			OnErrorCleanup();
-			UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to set graph params. Node not added."));
-			return nullptr;
-		}
-	}
-
-	CreatedNode->SetNodePosition(XPositionIdx, YPositionIdx);
-
-	[[maybe_unused]] bool bDummy = Graph->MarkPackageDirty();
-	Graph->ForceNotificationForEditor(EPCGChangeType::ExternalModification);
-
-	return CreatedNode;
+	return {};
 }
 
 UPCGNode* UPCGToolset::AddSubgraphNode(
@@ -637,443 +236,127 @@ UPCGNode* UPCGToolset::AddSubgraphNode(
 	const int32 XPositionIdx,
 	const int32 YPositionIdx)
 {
-	using namespace PCGToolsetLibrary;
-
-	PCGUtils::FScopedCallOutputDevice OutputDevice;
-	PCGUtils::FScopedCall ScopedCall(nullptr, nullptr, OutputDevice);
-
-	if (!Graph)
+	if (UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem())
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Graph not found");
-		return nullptr;
+		return Subsystem->AddSubgraphNode(Graph, SubGraphForNode, NodeName, JsonParams, NodeTitle, NodeComment, XPositionIdx, YPositionIdx);
 	}
 
-	if (!SubGraphForNode)
-	{
-		UKismetSystemLibrary::RaiseScriptError("Error: No PCGGraph asset for subgraph");
-		return nullptr;
-	}
-
-	FScopedTransaction Transaction(INVTEXT("AddGraphNodeToolCall"));
-	Graph->Modify();
-
-	UPCGSubgraphSettings* SubgraphSettings = nullptr;
-	UPCGNode* CreatedNode = Graph->AddNodeOfType(SubgraphSettings);
-	if (!CreatedNode)
-	{
-		Graph::RaiseScopedErrors(ScopedCall);
-		Transaction.Cancel();
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Unable to create subgraph node."));
-		return nullptr;
-	}
-
-	auto OnErrorCleanup = [&]()
-	{
-		Graph::RaiseScopedErrors(ScopedCall);
-		Transaction.Cancel();
-		Graph->RemoveNode(CreatedNode);
-	};
-
-	CreatedNode->NodeTitle = FName(NodeTitle);
-	CreatedNode->NodeComment = NodeComment;
-	CreatedNode->bCommentBubblePinned = false;
-	CreatedNode->bCommentBubbleVisible = !NodeComment.IsEmpty();
-
-	if (!PCGToolset::SafeRenameNode(CreatedNode, NodeName))
-	{
-		OnErrorCleanup();
-		UKismetSystemLibrary::RaiseScriptError(FString::Format(TEXT("Could not name node to '{0}' (name may already be in use)"), {NodeName}));
-		return nullptr;
-	}
-
-	SubgraphSettings->SetSubgraph(SubGraphForNode);
-
-	UPCGGraphInterface* SubgraphInterface = SubgraphSettings->GetSubgraphInterface();
-	if (!ensure(SubgraphInterface && SubgraphInterface->IsInstance()))
-	{
-		OnErrorCleanup();
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Subgraph failed to be instantiated"));
-		return nullptr;
-	}
-
-	if (!JsonParams.IsEmpty())
-	{
-		UPCGGraphInstance* SubgraphInstance = Cast<UPCGGraphInstance>(SubgraphInterface);
-		if (!Graph::SetGraphInstanceParams(SubgraphInstance, JsonParams))
-		{
-			OnErrorCleanup();
-			UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to set graph params. Node not added."));
-			return nullptr;
-		}
-	}
-
-	CreatedNode->SetNodePosition(XPositionIdx, YPositionIdx);
-
-	[[maybe_unused]] bool bDummy = Graph->MarkPackageDirty();
-	Graph->ForceNotificationForEditor(EPCGChangeType::ExternalModification);
-
-	return CreatedNode;
+	return {};
 }
 
 bool UPCGToolset::UpdateNode(UPCGNode* Node, const FString& JsonParams, const FString& NodeTitle)
 {
-	using namespace PCGToolsetLibrary;
-
-	PCGUtils::FScopedCallOutputDevice OutputDevice;
-	PCGUtils::FScopedCall ScopedCall(nullptr, nullptr, OutputDevice);
-
-	if (!Node)
+	UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem();
+	if (!Subsystem)
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Node not found");
-		return false;
+		return {};
 	}
 
-	if (!Node->GetSettings())
+	FScopedScriptExceptionCapture Errors;
+	FScopedScriptExceptionCapture::CallWithinScriptContext([Subsystem, &Node, &JsonParams, &NodeTitle]()
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Node does not have valid settings");
-		return false;
-	}
+		Subsystem->UpdateNode(Node, JsonParams, NodeTitle);
+	});
 
-	FScopedTransaction Transaction(INVTEXT("EditGraphNodeToolCall"));
-	Node->Modify();
-
-	if (!NodeTitle.IsEmpty())
-	{
-		Node->NodeTitle = FName(NodeTitle);
-	}
-
-	bool bSuccess = true;
-	if (!JsonParams.IsEmpty())
-	{
-		if (UPCGSubgraphSettings* SubgraphSettings = Cast<UPCGSubgraphSettings>(Node->GetSettings()))
-		{
-			UPCGGraphInterface* SubgraphInterface = SubgraphSettings->GetSubgraphInterface();
-			if (!ensure(SubgraphInterface && SubgraphInterface->IsInstance()))
-			{
-				Transaction.Cancel();
-				Graph::RaiseScopedErrors(ScopedCall);
-				UKismetSystemLibrary::RaiseScriptError(FString::Format(TEXT("Subgraph must be instantiated: {0}"), {Node->GetName()}));
-				return false;
-			}
-
-			UPCGGraphInstance* SubgraphInstance = Cast<UPCGGraphInstance>(SubgraphInterface);
-			SubgraphInstance->Modify();
-
-			// @todo_pcg: params not being set properly should return success: true but with warnings
-			if (!Graph::SetGraphInstanceParams(SubgraphInstance, JsonParams))
-			{
-				Graph::RaiseScopedErrors(ScopedCall);
-				Transaction.Cancel();
-				UKismetSystemLibrary::RaiseScriptError(FString::Format(TEXT("Could not set params on node '{0}'."), {Node->GetName()}));
-				return false;
-			}
-		}
-		else if (!UToolsetLibrary::SetObjectProperties(Node->GetSettings(), JsonParams, EBypassContainerCheck::Yes))
-		{
-			Graph::RaiseScopedErrors(ScopedCall);
-			Transaction.Cancel();
-			UKismetSystemLibrary::RaiseScriptError(FString::Format(TEXT("Could not set params on node '{0}'."), {Node->GetName()}));
-			return false;
-		}
-	}
-
-	if (UPCGGraph* Graph = Node->GetGraph())
-	{
-		[[maybe_unused]] bool bDummy = Graph->MarkPackageDirty();
-		Graph->ForceNotificationForEditor(EPCGChangeType::ExternalModification);
-	}
-	return bSuccess;
+	return Errors.GetCapturedMessage().IsEmpty();
 }
 
 bool UPCGToolset::SetNodeComment(UPCGNode* Node, const FString& NodeComment)
 {
-	if (!Node)
+	UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem();
+	if (!Subsystem)
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Node not found");
-		return false;
+		return {};
 	}
 
-	const bool bBubbleVisible = !NodeComment.IsEmpty();
-
-	if (Node->NodeComment == NodeComment && bBubbleVisible == Node->bCommentBubbleVisible)
+	FScopedScriptExceptionCapture Errors;
+	FScopedScriptExceptionCapture::CallWithinScriptContext([Subsystem, &Node, &NodeComment]()
 	{
-		// No changes
-		return true;
-	}
+		Subsystem->SetNodeComment(Node, NodeComment);
+	});
 
-	FScopedTransaction Transaction(INVTEXT("SetNodeComment"));
-	Node->Modify();
-	Node->NodeComment = NodeComment;
-	Node->bCommentBubbleVisible = bBubbleVisible;
-
-	if (UPCGGraph* Graph = Node->GetGraph())
-	{
-		[[maybe_unused]] bool bDummy = Graph->MarkPackageDirty();
-		Graph->ForceNotificationForEditor(EPCGChangeType::ExternalModification);
-	}
-
-	return true;
+	return Errors.GetCapturedMessage().IsEmpty();
 }
 
 FPCGNodeInfo UPCGToolset::GetNodeInfo(const UPCGNode* Node)
 {
-	using namespace PCGToolsetLibrary;
-	if (!Node)
+	if (UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem())
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Node not found");
-		return {};
+		return Subsystem->GetNodeInfo(Node);
 	}
 
-	return Graph::GetNodeInfo(Node);
+	return {};
 }
 
 bool UPCGToolset::RepositionNode(UPCGNode* Node, const int32 XPositionIdx, const int32 YPositionIdx)
 {
-	if (!Node)
+	UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem();
+	if (!Subsystem)
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Node not found");
-		return false;
+		return {};
 	}
 
-	Node->SetNodePosition(XPositionIdx, YPositionIdx);
-	return true;
+	FScopedScriptExceptionCapture Errors;
+	FScopedScriptExceptionCapture::CallWithinScriptContext([Subsystem, &Node, &XPositionIdx, &YPositionIdx]()
+	{
+		Subsystem->RepositionNode(Node, XPositionIdx, YPositionIdx);
+	});
+
+	return Errors.GetCapturedMessage().IsEmpty();
 }
 
 bool UPCGToolset::RemoveNode(UPCGGraph* Graph, UPCGNode* Node)
 {
-	if (!Graph)
+	UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem();
+	if (!Subsystem)
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Graph not found");
-		return false;
+		return {};
 	}
 
-	if (!Node)
+	FScopedScriptExceptionCapture Errors;
+	FScopedScriptExceptionCapture::CallWithinScriptContext([Subsystem, &Graph, &Node]()
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Node not found");
-		return false;
-	}
+		Subsystem->RemoveNode(Graph, Node);
+	});
 
-	// Check that the node belongs to the graph.
-	if (Node->GetGraph() != Graph)
-	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Node should belong to the Graph");
-		return false;
-	}
-
-	FScopedTransaction Transaction(INVTEXT("RemoveGraphNodeToolCall"));
-	Graph->RemoveNode(Node);
-	Graph->ForceNotificationForEditor(EPCGChangeType::ExternalModification);
-	return true;
+	return Errors.GetCapturedMessage().IsEmpty();
 }
 
 TArray<UPCGNode*> UPCGToolset::ConnectNodePins(UPCGNode* FromNode, const FString& FromPinLabel, UPCGNode* ToNode, const FString& ToPinLabel)
 {
-	using namespace PCGToolsetLibrary;
-	if (!FromNode)
+	if (UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem())
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: FromNode not found");
-		return {};
+		return Subsystem->ConnectNodePins(FromNode, FromPinLabel, ToNode, ToPinLabel);
 	}
 
-	if (!ToNode)
-	{
-		UKismetSystemLibrary::RaiseScriptError("Error: ToNode not found");
-		return {};
-	}
-
-	if (ToNode->GetGraph() != FromNode->GetGraph())
-	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Both nodes should belong to the same graph");
-		return {};
-	}
-
-	UPCGGraph* Graph = FromNode->GetGraph();
-	if (!Graph)
-	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Target graph is invalid");
-		return {};
-	}
-
-	// Check pin name validity
-	UPCGPin* OutPin = FromNode->GetOutputPin(FName(FromPinLabel));
-	if (!OutPin)
-	{
-		FString ErrorMessage = FString::Format(TEXT("[Add Graph Edge] From node '{0}' does not have an output pin named '{1}' within graph '{2}'"), {FromNode->GetName(), FromPinLabel, Graph->GetName()});
-		UKismetSystemLibrary::RaiseScriptError(ErrorMessage);
-		return {};
-	}
-
-	UPCGPin* InPin = ToNode->GetInputPin(FName(ToPinLabel));
-	if (!InPin)
-	{
-		FString ErrorMessage = FString::Format(TEXT("[Add Graph Edge] To node '{0}' does not have an input pin named '{1}' within graph '{2}'"), {ToNode->GetName(), ToPinLabel, Graph->GetName()});
-		UKismetSystemLibrary::RaiseScriptError(ErrorMessage);
-		return {};
-	}
-
-	FScopedTransaction Transaction(INVTEXT("ConnectNodePinsToolCall"));
-	Graph->Modify();
-
-	FText Reason;
-	const EPCGGraphConnectionResult Compatibility = Graph->TryAddEdge(FromNode, FName(FromPinLabel), ToNode, FName(ToPinLabel), Reason);
-	TArray<UPCGNode*> AddedNodes;
-
-	switch (Compatibility)
-	{
-		case EPCGGraphConnectionResult::RequiresFilter:
-		{
-			UPCGNode* ConversionPCGNode = FPCGSubgraphHelpers::SpawnNodeAndConnect(Graph, OutPin, InPin, UPCGFilterByTypeSettings::StaticClass(),
-				[InPin](UPCGSettings* NodeSettings)
-				{
-					UPCGFilterByTypeSettings* Settings = CastChecked<UPCGFilterByTypeSettings>(NodeSettings);
-					Settings->TargetType = InPin->Properties.AllowedTypes;
-					return true;
-				});
-
-			if (!ConversionPCGNode)
-			{
-				Transaction.Cancel();
-				UKismetSystemLibrary::RaiseScriptError(FString::Format(
-					TEXT("[Add Graph Edge] Output pin '{0}' on node '{1}' is incompatible with input pin '{2}' on node '{3}' within graph '{4}' And filter node failed to be added."),
-					{FromPinLabel, FromNode->GetName(), ToPinLabel, ToNode->GetName(), Graph->GetName()}));
-				return {};
-			}
-
-			AddedNodes.Add(ConversionPCGNode);
-			break;
-		}
-
-		case EPCGGraphConnectionResult::RequiresConversion:
-		{
-			TOptional<TArray<UPCGNode*>> Nodes = PCGToolset::TryAddConversionNodes(Graph, OutPin, InPin);
-			if (!Nodes)
-			{
-				Transaction.Cancel();
-				UKismetSystemLibrary::RaiseScriptError(FString::Format(
-					TEXT("[Add Graph Edge] Output pin '{0}' on node '{1}' is incompatible with input pin '{2}' on node '{3}' within graph '{4}' And conversion node failed to be added."),
-					{FromPinLabel, FromNode->GetName(), ToPinLabel, ToNode->GetName(), Graph->GetName()}));
-				return {};
-			}
-
-			AddedNodes = MoveTemp(*Nodes);
-			break;
-		}
-
-		case EPCGGraphConnectionResult::Success:
-			break;
-
-		default:
-			Transaction.Cancel();
-			UKismetSystemLibrary::RaiseScriptError(Reason.ToString());
-			return {};
-	}
-
-	Graph->ForceNotificationForEditor(EPCGChangeType::ExternalModification);
-	return AddedNodes;
+	return {};
 }
 
 bool UPCGToolset::DisconnectNodePins(UPCGNode* FromNode, const FString& FromPinLabel, UPCGNode* ToNode, const FString& ToPinLabel)
 {
-	if (!FromNode)
+	UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem();
+	if (!Subsystem)
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: FromNode not found");
-		return false;
+		return {};
 	}
 
-	if (!ToNode)
+	FScopedScriptExceptionCapture Errors;
+	FScopedScriptExceptionCapture::CallWithinScriptContext([Subsystem, &FromNode, &FromPinLabel, &ToNode, &ToPinLabel]()
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: ToNode not found");
-		return false;
-	}
+		Subsystem->DisconnectNodePins(FromNode, FromPinLabel, ToNode, ToPinLabel);
+	});
 
-	if (ToNode->GetGraph() != FromNode->GetGraph())
-	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Both nodes should belong to the same graph");
-		return false;
-	}
-
-	UPCGGraph* Graph = FromNode->GetGraph();
-	if (!Graph)
-	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Target graph is invalid");
-		return false;
-	}
-
-	// Check pin name validity
-	UPCGPin* OutPin = FromNode->GetOutputPin(FName(FromPinLabel));
-	if (!OutPin)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Format(
-			TEXT("[Disconnect Node Pins] From node '{0}' does not have an output pin named '{1}' within graph '{2}'"),
-			{ FromNode->GetName(), FromPinLabel, Graph->GetName() }));
-		return false;
-	}
-
-	UPCGPin* InPin = ToNode->GetInputPin(FName(ToPinLabel));
-	if (!InPin)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Format(
-			TEXT("[Disconnect Node Pins] To node '{0}' does not have an input pin named '{1}' within graph '{2}'"),
-			{ ToNode->GetName(), ToPinLabel, Graph->GetName() }));
-		return false;
-	}
-
-	FScopedTransaction Transaction(INVTEXT("DisconnectNodePinsToolCall"));
-	Graph->Modify();
-	if (!Graph->RemoveEdge(FromNode, FName(FromPinLabel), ToNode, FName(ToPinLabel)))
-	{
-		Transaction.Cancel();
-		UKismetSystemLibrary::RaiseScriptError(FString::Format(
-			TEXT("Unable to remove edge '{0}' on node '{1}' to edge '{2}' on node '{3}' in graph '{4}'"),
-			{ *FromPinLabel, *FromNode->GetName(), *ToPinLabel, *ToNode->GetName(), *Graph->GetName() }));
-		return false;
-	}
-
-	return true;
+	return Errors.GetCapturedMessage().IsEmpty();
 }
 
 FString UPCGToolset::GetExecutionSources(UObject* ExecutionSource)
 {
-	using namespace PCGToolsetLibrary;
-
-	const IPCGGraphExecutionSource* Source = Cast<IPCGGraphExecutionSource>(ExecutionSource);
-	if (ExecutionSource && !Source)
+	if (UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: ExecutionSource must implement PCGGraphExecutionSource"));
-		return {};
+		return Subsystem->GetExecutionSources(ExecutionSource);
 	}
 
-	const IPCGGraphExecutionSource* OriginalSource = Source ? Source->GetExecutionState().GetOriginalSource() : nullptr;
-	if (Source && !OriginalSource)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: ExecutionSource has no original source"));
-		return {};
-	}
-
-	TArray<TSharedPtr<FJsonValue>> Sources;
-	for (const FPCGGraphExecutionSourceDescriptor& Descriptor : FPCGModule::GetConstGraphExecutionRegistry().GatherExecutionSources())
-	{
-		IPCGGraphExecutionSource* Candidate = Descriptor.ExecutionSource;
-		const IPCGGraphExecutionSource* CandidateOriginal = Candidate ? Candidate->GetExecutionState().GetOriginalSource() : nullptr;
-		if (!CandidateOriginal)
-		{
-			continue;
-		}
-
-		if (OriginalSource && (CandidateOriginal->GetExecutionState().GetWorld() != OriginalSource->GetExecutionState().GetWorld()
-			|| CandidateOriginal->GetExecutionState().GetGraphInstance() != OriginalSource->GetExecutionState().GetGraphInstance()))
-		{
-			continue;
-		}
-
-		TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
-		Entry->SetStringField(TEXT("executionSource"), GetPathNameSafe(Cast<UObject>(Candidate)));
-		Entry->SetNumberField(TEXT("gridSize"), Candidate->GetExecutionState().GetGenerationGridSize());
-		Entry->SetStringField(TEXT("gridCoordinates"), Candidate->GetExecutionState().GetGenerationGridCoords().ToString());
-		Sources.Add(MakeShared<FJsonValueObject>(Entry));
-	}
-
-	return Json::ToJsonString(Sources);
+	return {};
 }
 
 FString UPCGToolset::GetNodeDataView(
@@ -1085,509 +368,75 @@ FString UPCGToolset::GetNodeDataView(
 	const int32 EndIndex,
 	const FString& ExecutionStack)
 {
-	using namespace PCGToolsetLibrary;
-
-	if (!Node)
+	if (UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem())
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: No Node found at that path");
-		return {};
+		return Subsystem->GetNodeDataView(ExecutionSource, Node, PinLabel, AttributeName, StartIndex, EndIndex, ExecutionStack);
 	}
 
-	IPCGGraphExecutionSource* Source = Cast<IPCGGraphExecutionSource>(ExecutionSource);
-	if (!Source)
-	{
-		UKismetSystemLibrary::RaiseScriptError("Error: ExecutionSource must implement PCGGraphExecutionSource");
-		return {};
-	}
-
-	if (UPCGComponent* Component = Cast<UPCGComponent>(Source))
-	{
-		const UPCGSubsystem* Subsystem = Cast<UPCGSubsystem>(Component->GetExecutionState().GetSubsystem());
-		const FPCGRuntimeGenScheduler* Scheduler = Subsystem ? Subsystem->GetRuntimeGenScheduler() : nullptr;
-		if (UPCGRuntimeGenExecutionSource* RuntimeSource = Scheduler ? Scheduler->GetOriginalRuntimeGenExecutionSource(Component) : nullptr)
-		{
-			Source = RuntimeSource;
-		}
-	}
-
-	const auto MakeStatus = [Source](const FString& Status, const FString& Reason)
-	{
-		TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
-		Result->SetStringField(TEXT("status"), Status);
-		Result->SetStringField(TEXT("reason"), Reason);
-		Result->SetStringField(TEXT("executionSource"), GetPathNameSafe(Cast<UObject>(Source)));
-		return Result;
-	};
-
-	IPCGGraphExecutionState& ExecutionState = Source->GetExecutionState();
-	const UPCGGraph* Graph = ExecutionState.GetGraph();
-	if (!Graph)
-	{
-		UKismetSystemLibrary::RaiseScriptError("Error: No graph found on the execution source");
-		return {};
-	}
-
-	const bool bIsInputNode = (Node == Graph->GetInputNode());
-	const bool bIsOutputNode = (Node == Graph->GetOutputNode());
-	const bool bIsInputOutputNode = bIsInputNode || bIsOutputNode;
-	bool bFoundInGraph = false;
-	if (!bIsInputOutputNode)
-	{
-		Graph->ForEachNodeRecursively([Node, &bFoundInGraph](UPCGNode* GraphNode)
-		{
-			if (GraphNode == Node)
-			{
-				bFoundInGraph = true;
-				return false;
-			}
-
-			return true;
-		});
-	}
-
-	if (!bIsInputOutputNode && !bFoundInGraph)
-	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Node does not belong to this graph instance");
-		return {};
-	}
-
-	if (StartIndex < 0 || EndIndex < -1 || (EndIndex != -1 && EndIndex < StartIndex))
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Use 0 <= StartIndex <= EndIndex, or EndIndex = -1 for all remaining elements."));
-		return {};
-	}
-
-	// Validate the requested output pin exists on the node
-	const UPCGPin* OutputPin = Node->GetOutputPin(FName(PinLabel));
-	if (!OutputPin)
-	{
-		FString AvailablePins = FString::JoinBy(Node->GetOutputPins(), TEXT(", "), [](const UPCGPin* Pin) { return Pin->Properties.Label.ToString(); });
-
-		FString ErrorMessage = FString::Printf(
-			TEXT("Error: Node '%s' has no output pin '%s'. Available: %s"),
-			*Node->GetFName().ToString(),
-			*PinLabel, *AvailablePins);
-		UKismetSystemLibrary::RaiseScriptError(ErrorMessage);
-		return {};
-	}
-
-	// Do not change capture requirements midway through an execution that was compiled without them.
-	if (ExecutionState.IsGenerating() || ExecutionState.IsRefreshInProgress())
-	{
-		return Json::ToJsonString(MakeStatus(TEXT("pending"), TEXT("execution")));
-	}
-
-	UPCGSettings* Settings = Node->GetSettings();
-	if (!Settings)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Node has no settings"));
-		return {};
-	}
-
-	FPCGGraphExecutionInspection& Inspection = ExecutionState.GetInspection();
-	const bool bEnableSourceInspection = !Inspection.IsInspecting();
-	const bool bWasNodeInspecting = Settings->bIsInspecting;
-	const bool bEnableGPUInspection = Settings->ShouldExecuteOnGPU() && !bWasNodeInspecting;
-	if (bEnableSourceInspection)
-	{
-		Inspection.EnableInspection();
-	}
-
-	Settings->bIsInspecting = true;
-	if (bEnableSourceInspection || bEnableGPUInspection)
-	{
-		const auto RestoreInspectionState = [&Inspection, Settings, bEnableSourceInspection, bWasNodeInspecting]()
-		{
-			if (bEnableSourceInspection)
-			{
-				Inspection.DisableInspection();
-			}
-
-			Settings->bIsInspecting = bWasNodeInspecting;
-		};
-
-		// Match the graph editor's inspection refresh, preserving runtime scheduling and local sources.
-		if (ExecutionState.IsManagedByRuntimeGenSystem())
-		{
-			UPCGSubsystem* Subsystem = Cast<UPCGSubsystem>(ExecutionState.GetSubsystem());
-			if (!Subsystem)
-			{
-				RestoreInspectionState();
-				UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Runtime execution source has no PCG world subsystem"));
-				return {};
-			}
-
-			Subsystem->RefreshRuntimeGenExecutionSource(Source, EPCGChangeType::Node);
-		}
-		else
-		{
-			IPCGGraphExecutionState::FGenerateParams GenerateParams;
-			GenerateParams.bEvenIfAlreadyGenerated = true;
-			GenerateParams.bGenerateLocalSources = false;
-			if (ExecutionState.Generate(GenerateParams) == InvalidPCGTaskId)
-			{
-				RestoreInspectionState();
-				UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Execution source could not schedule generation for inspection"));
-				return {};
-			}
-		}
-
-		return Json::ToJsonString(MakeStatus(TEXT("pending"), TEXT("capture")));
-	}
-
-	if (ExecutionState.IsManagedByRuntimeGenSystem())
-	{
-		const UPCGSubsystem* Subsystem = Cast<UPCGSubsystem>(ExecutionState.GetSubsystem());
-		const FPCGRuntimeGenScheduler* Scheduler = Subsystem ? Subsystem->GetRuntimeGenScheduler() : nullptr;
-		if (Scheduler && Scheduler->IsGenerationPending(Source))
-		{
-			return Json::ToJsonString(MakeStatus(TEXT("pending"), TEXT("capture")));
-		}
-
-		if (!ExecutionState.IsGenerated())
-		{
-			return Json::ToJsonString(MakeStatus(TEXT("unavailable"), TEXT("Runtime capture is unavailable. Generation may be paused, disabled or not queued. Check generation range and scheduling policy.")));
-		}
-	}
-
-	using FNodeExecData = FPCGGraphExecutionInspection::FNodeExecutedNotificationData;
-
-	const TSet<FNodeExecData> NodeStacks = Inspection.GetExecutedNodeStacks(Node);
-
-	if (NodeStacks.IsEmpty())
-	{
-		return Json::ToJsonString(MakeStatus(TEXT("unavailable"), TEXT("No captured execution for this node. Check execution, branching and source selection.")));
-	}
-
-	TArray<TSharedPtr<FJsonValue>> StackPaths;
-	const FNodeExecData* SelectedStack = nullptr;
-	for (const FNodeExecData& NodeStack : NodeStacks)
-	{
-		FString StackPath;
-		NodeStack.Stack.CreateStackFramePath(StackPath);
-		StackPaths.Add(MakeShared<FJsonValueString>(StackPath));
-		if (ExecutionStack == StackPath || (ExecutionStack.IsEmpty() && NodeStacks.Num() == 1))
-		{
-			SelectedStack = &NodeStack;
-		}
-	}
-
-	if (!SelectedStack && ExecutionStack.IsEmpty())
-	{
-		TSharedRef<FJsonObject> Result = MakeStatus(TEXT("selection_required"), TEXT("Select ExecutionStack for the desired node invocation."));
-		Result->SetArrayField(TEXT("executionStacks"), StackPaths);
-		return Json::ToJsonString(Result);
-	}
-
-	if (!SelectedStack)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: ExecutionStack is not present in the captured execution. Query without it to list current stacks."));
-		return {};
-	}
-
-	FPCGStack QueryStack = SelectedStack->Stack;
-	TArray<FPCGStackFrame>& StackFrames = QueryStack.GetStackFramesMutable();
-	StackFrames.Reserve(StackFrames.Num() + 2);
-	StackFrames.Emplace(Node);
-	StackFrames.Emplace(OutputPin);
-
-	TSharedPtr<FPCGInspectionData> InspectionData = Inspection.GetInspectionDataPtr(QueryStack);
-	if (!InspectionData || !InspectionData->Data)
-	{
-		return Json::ToJsonString(MakeStatus(TEXT("unavailable"),
-			TEXT("No inspection-cache entry for this pin. This does not establish that the output was empty.")));
-	}
-
-	const FPCGDataCollection& DataCollection = *InspectionData->Data;
-	if (DataCollection.TaggedData.IsEmpty())
-	{
-		return TEXT("[]");
-	}
-
-	TArray<const UPCGData*> ReadbackData;
-	const bool bRenderingAvailable = FApp::CanEverRender();
-	const auto MakeRenderingUnavailable = [&MakeStatus]()
-	{
-		return Json::ToJsonString(MakeStatus(TEXT("unavailable"), TEXT("GPU proxy or unread texture inspection is unavailable because rendering is unavailable.")));
-	};
-
-	bool bReadbacksComplete = true;
-	for (const FPCGTaggedData& TaggedData : DataCollection.TaggedData)
-	{
-		const UPCGData* Data = TaggedData.Data.Get();
-		if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(Data))
-		{
-			if (!bRenderingAvailable)
-			{
-				return MakeRenderingUnavailable();
-			}
-
-			const UPCGProxyForGPUData::FReadbackResult Readback = Proxy->GetCPUData(nullptr);
-			bReadbacksComplete &= Readback.bComplete;
-			Data = Readback.TaggedData.Data;
-			if (Readback.bComplete && !Data)
-			{
-				UKismetSystemLibrary::RaiseScriptError(TEXT("Error: GPU readback completed without CPU data"));
-				return {};
-			}
-		}
-		else if (const UPCGTexture2DBaseData* TextureData = Cast<UPCGTexture2DBaseData>(Data))
-		{
-			if (!bRenderingAvailable && !TextureData->IsReadbackComplete())
-			{
-				return MakeRenderingUnavailable();
-			}
-
-			bReadbacksComplete &= TextureData->RequestCPUReadback();
-		}
-
-		ReadbackData.Add(Data);
-	}
-
-	if (!bReadbacksComplete)
-	{
-		return Json::ToJsonString(MakeStatus(TEXT("pending"), TEXT("readback")));
-	}
-
-	// Serialize each data item with UPCGDataViewJsonConverter
-	FInstancedStruct Params;
-	Params.InitializeAs<FPCGDataViewJsonParameters>();
-	FPCGDataViewJsonParameters& JsonParams = Params.GetMutable<FPCGDataViewJsonParameters>();
-	JsonParams.AttributeLayout = EPCGDataViewAttributeLayout::ByElement;
-	JsonParams.bPrettyJson = false;
-
-	const UPCGDataViewJsonConverter* Converter = GetDefault<UPCGDataViewJsonConverter>();
-
-	TArray<FString> SerializedItems;
-	for (const UPCGData* Data : ReadbackData)
-	{
-		if (!Data)
-		{
-			continue;
-		}
-
-		FPCGDataView DataView;
-		if (const UPCGDataViewData* DataViewData = Cast<UPCGDataViewData>(Data))
-		{
-			DataView = DataViewData->GetDataView();
-		}
-		else
-		{
-			DataView.ViewedData = Data;
-		}
-
-		// Configure selection based on AttributeName
-		if (AttributeName.IsEmpty())
-		{
-			DataView.Selection.bAllAttributes = true;
-		}
-		else // Set the attribute explicitly
-		{
-			DataView.Selection.bAllAttributes = false;
-			DataView.Selection.Attributes.Reset();
-			DataView.Selection.Attributes.Add(FPCGAttributePropertySelector::CreateSelectorFromString<FPCGAttributePropertySelector>(AttributeName));
-		}
-
-		// Serialize to JSON string
-		TValueOrError<FString, FText> JsonResult = Converter->SerializeToString(DataView, Params);
-		if (JsonResult.HasError())
-		{
-			UKismetSystemLibrary::RaiseScriptError(JsonResult.GetError().ToString());
-			return {};
-		}
-
-		FString JsonString = JsonResult.StealValue();
-
-		// @todo_pcg: FPCGDataView/FPCGDataViewSelection could support element ranges natively.
-		// Apply element range if needed
-		if (StartIndex != 0 || EndIndex != -1)
-		{
-			TSharedPtr<FJsonObject> JsonObject = Json::ParseJson(JsonString);
-			if (JsonObject)
-			{
-				const int32 NumElements = PCGHelpers::GetNumberOfElements(Data);
-
-				if (StartIndex < 0 || StartIndex >= NumElements)
-				{
-					FString ErrorMessage = FString::Printf(TEXT("Error: StartIndex (%d) out of bounds. Data has %d elements."), StartIndex, NumElements);
-					UKismetSystemLibrary::RaiseScriptError(ErrorMessage);
-					return {};
-				}
-
-				const int32 EffectiveEnd = (EndIndex == -1) ? NumElements : FMath::Min(EndIndex, NumElements);
-
-				// Remove element_N fields outside [StartIndex, EffectiveEnd), preserving original numbering
-				for (int32 i = 0; i < NumElements; ++i)
-				{
-					if (i < StartIndex || i >= EffectiveEnd)
-					{
-						JsonObject->RemoveField(FString::Printf(TEXT("element_%d"), i));
-					}
-				}
-
-				JsonObject->SetNumberField(TEXT("totalElements"), NumElements);
-				JsonString = Json::ToJsonString(JsonObject);
-			}
-			else
-			{
-				FString ErrorMessage = FString::Printf(TEXT("Error: Failed to parse serialized JSON for range filtering (StartIndex=%d, EndIndex=%d)."), StartIndex, EndIndex);
-				UKismetSystemLibrary::RaiseScriptError(ErrorMessage);
-				return {};
-			}
-		}
-
-		SerializedItems.Add(MoveTemp(JsonString));
-	}
-
-	if (SerializedItems.IsEmpty())
-	{
-		FString ErrorMessage = FString::Printf(TEXT("Node '%s' was executed but had no qualified data on pin '%s'."), *Node->GetFName().ToString(), *PinLabel);
-		UKismetSystemLibrary::RaiseScriptError(ErrorMessage);
-		return {};
-	}
-
-	// Return single or by array
-	if (SerializedItems.Num() == 1)
-	{
-		return SerializedItems[0];
-	}
-
-	return FString::Printf(TEXT("[%s]"), *FString::Join(SerializedItems, TEXT(",")));
+	return {};
 }
 
-// Comment Boxes ---------------------------------------------------------------------------------------------------
 FString UPCGToolset::AddCommentBox(UPCGGraph* Graph, const TArray<UPCGNode*>& Nodes, const FString& Comment, FLinearColor Color)
 {
-	using namespace PCGToolsetLibrary;
-	if (!Graph)
+	if (UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem())
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Graph not found");
-		return {};
+		return Subsystem->AddCommentBox(Graph, Nodes, Comment, Color);
 	}
 
-	if (Nodes.IsEmpty())
-	{
-		UKismetSystemLibrary::RaiseScriptError("Error: No nodes to put in comment box");
-		return {};
-	}
-
-	if (Algo::AnyOf(Nodes, [](const UPCGNode* Node){ return Node == nullptr; }))
-	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Nodes cannot contain null object.");
-		return {};
-	}
-
-	// Check that the nodes belong to the graph.
-	if (!Algo::AllOf(Nodes, [Graph](UPCGNode* Node) { return Node->GetGraph() == Graph; }))
-	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Nodes should all belong to the Graph");
-		return {};
-	}
-
-	FIntRect CommentBox = PCGToolset::GetNodesBoundBox(Nodes);
-
-	TArray<FPCGGraphCommentNodeData> CommentNodes = Graph->GetCommentNodes();
-	FPCGGraphCommentNodeData& CommentAdded = CommentNodes.Emplace_GetRef(
-		CommentBox.Min.X,
-		CommentBox.Min.Y,
-		CommentBox.Width(),
-		CommentBox.Height(),
-		Comment, 
-		Color);
-	CommentAdded.GUID = FGuid::NewGuid();
-
-	FScopedTransaction Transaction(INVTEXT("AddCommentBoxToolCall"));
-	Graph->Modify();
-	Graph->SetCommentNodes(CommentNodes);
-	[[maybe_unused]] bool bDummy = Graph->MarkPackageDirty();
-	Graph->ForceNotificationForEditor(EPCGChangeType::ExternalModification);
-
-	return CommentAdded.GUID.ToString();
+	return {};
 }
 
 bool UPCGToolset::UpdateCommentBox(UPCGGraph* Graph, const FString& CommentId, const TArray<UPCGNode*>& Nodes, const FString& Comment,
                                         FLinearColor Color)
 {
-	using namespace PCGToolsetLibrary;
-	if (!Graph)
+	UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem();
+	if (!Subsystem)
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Graph not found");
-		return false;
+		return {};
 	}
 
-	TArray<FPCGGraphCommentNodeData> CommentNodes = Graph->GetCommentNodes();
-	FPCGGraphCommentNodeData* FoundComment = CommentNodes.FindByPredicate([&CommentId](const FPCGGraphCommentNodeData& Comment)
+	FScopedScriptExceptionCapture Errors;
+	FScopedScriptExceptionCapture::CallWithinScriptContext([Subsystem, &Graph, &CommentId, &Nodes, &Comment, &Color]()
 	{
-		return Comment.GUID.ToString() == CommentId;
+		Subsystem->UpdateCommentBox(Graph, CommentId, Nodes, Comment, Color);
 	});
 
-	if (!FoundComment)
-	{
-		UKismetSystemLibrary::RaiseScriptError("Error: No Comment with the given id.");
-		return false;
-	}
-
-	if (!Nodes.IsEmpty())
-	{
-		if (Algo::AnyOf(Nodes, [](const UPCGNode* Node) { return Node == nullptr; }))
-		{
-			UKismetSystemLibrary::RaiseScriptError("Error: Nodes cannot contain null object.");
-			return false;
-		}
-
-		// Check that the nodes belong to the graph.
-		if (!Algo::AllOf(Nodes, [Graph](UPCGNode* Node) { return Node->GetGraph() == Graph; }))
-		{
-			UKismetSystemLibrary::RaiseScriptError("Error: Nodes should all belong to the Graph");
-			return false;
-		}
-
-		const FIntRect CommentBox = PCGToolset::GetNodesBoundBox(Nodes);
-
-		FoundComment->NodePosX = CommentBox.Min.X;
-		FoundComment->NodePosY = CommentBox.Min.Y;
-		FoundComment->NodeWidth = CommentBox.Width();
-		FoundComment->NodeHeight = CommentBox.Height();
-	}
-
-	FoundComment->CommentColor = Color;
-	if (!Comment.IsEmpty())
-	{
-		FoundComment->NodeComment = Comment;
-	}
-
-	FScopedTransaction Transaction(INVTEXT("UpdateCommentBoxToolCall"));
-	Graph->Modify();
-	Graph->SetCommentNodes(CommentNodes);
-	[[maybe_unused]] bool bDummy = Graph->MarkPackageDirty();
-	Graph->ForceNotificationForEditor(EPCGChangeType::ExternalModification);
-	return true;
+	return Errors.GetCapturedMessage().IsEmpty();
 }
 
 bool UPCGToolset::RemoveCommentBox(UPCGGraph* Graph, const FString& CommentId)
 {
-	if (!Graph)
+	UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem();
+	if (!Subsystem)
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: Graph not found");
-		return false;
+		return {};
 	}
 
-	TArray<FPCGGraphCommentNodeData> CommentNodes = Graph->GetCommentNodes();
-	const int32 NbRemoved = CommentNodes.RemoveAll([&CommentId](const FPCGGraphCommentNodeData& Comment)
+	FScopedScriptExceptionCapture Errors;
+	FScopedScriptExceptionCapture::CallWithinScriptContext([Subsystem, &Graph, &CommentId]()
 	{
-		return Comment.GUID.ToString() == CommentId;
+		Subsystem->RemoveCommentBox(Graph, CommentId);
 	});
 
-	if (NbRemoved == 0)
+	return Errors.GetCapturedMessage().IsEmpty();
+}
+
+UPCGExecuteGraphInstanceAsyncResult* UPCGToolset::ExecuteGraphInstance(const APCGVolume* PCGVolume)
+{
+	if (UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem())
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: No Comment with the given id.");
-		return false;
+		return Subsystem->ExecuteGraphInstance(PCGVolume);
 	}
 
-	FScopedTransaction Transaction(INVTEXT("RemoveCommentBoxToolCall"));
-	Graph->Modify();
-	Graph->SetCommentNodes(CommentNodes);
-	[[maybe_unused]] bool bDummy = Graph->MarkPackageDirty();
-	Graph->ForceNotificationForEditor(EPCGChangeType::ExternalModification);
-	return true;
+	return {};
+}
+
+UAsyncFunctionResultVoid* UPCGToolset::DrawSpline(const FString& ActorLabel, const FString& ActorTag, bool bRedraw, bool bClosedSpline)
+{
+	if (UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem())
+	{
+		return Subsystem->DrawSpline(ActorLabel, ActorTag, bRedraw, bClosedSpline);
+	}
+
+	return {};
 }

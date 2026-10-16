@@ -5,13 +5,38 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Editor.h"
+#include "PCGEditorSubsystem.h"
 #include "PCGGraph.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/StrongObjectPtr.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "UObject/Package.h"
 
-namespace PCGToolsetTest
+namespace PCGEditorScriptingTest
 {
+	/** Routes editor-world operations to a transient world and restores the previous context on destruction. */
+	class FScopedTestWorld
+	{
+	public:
+		FScopedTestWorld();
+		~FScopedTestWorld();
+
+		UWorld* GetWorld() const { return World.Get(); }
+
+	private:
+		TStrongObjectPtr<UWorld> World;
+		TStrongObjectPtr<UWorld> PreviousEditorWorld;
+		TStrongObjectPtr<UWorld> PreviousGWorld;
+	};
+
+	inline UPCGEditorSubsystem& GetSubsystem()
+	{
+		UPCGEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UPCGEditorSubsystem>() : nullptr;
+		checkf(Subsystem, TEXT("PCG editor scripting tests require the editor subsystem"));
+		return *Subsystem;
+	}
+
 	// Default flags applied to every spec in this plugin.
 	const auto Flags =
 		EAutomationTestFlags::EditorContext |
@@ -23,7 +48,7 @@ namespace PCGToolsetTest
 		return NewObject<UPCGGraph>(GetTransientPackage(), Name);
 	}
 
-}  // namespace PCGToolsetTest
+}  // namespace PCGEditorScriptingTest
 
 /* Drops the standard ExceptionHandler storage + assertion helpers into a BEGIN_DEFINE_SPEC
  * body. Use CaptureErrorsIn([&]{...}) then ExpectNoException / ExpectException /

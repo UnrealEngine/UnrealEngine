@@ -1,14 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Misc/AutomationTest.h"
+#include "PCGEditorScriptingLibrary.h"
+#include "PCGEditorSubsystem.h"
 #include "PCGGraph.h"
 #include "PCGNode.h"
 #include "PCGPin.h"
 #include "PCGSettings.h"
-#include "PCGToolset.h"
-#include "PCGToolsetLibraryCore.h"
 #include "Elements/PCGAttributeNoise.h"
-#include "Tests/PCGToolsetTestFixture.h"
+#include "Misc/AutomationTest.h"
+#include "Tests/PCGEditorScriptingTestFixture.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -19,18 +19,18 @@ namespace NodesTestHelpers
 	const TCHAR* const TestNodeType = TEXT("Attribute Noise");
 }
 
-BEGIN_DEFINE_SPEC(FPCGToolsetNodesSpec, "AIAssistant.Toolsets.PCGToolset.Nodes", PCGToolsetTest::Flags)
+BEGIN_DEFINE_SPEC(FPCGEditorScriptingNodesSpec, "Plugins.PCG.Editor.Scripting.Nodes", PCGEditorScriptingTest::Flags)
 	PCG_TEST_EXCEPTION_HELPERS()
 
 	TStrongObjectPtr<UPCGGraph> Graph;
-END_DEFINE_SPEC(FPCGToolsetNodesSpec)
+END_DEFINE_SPEC(FPCGEditorScriptingNodesSpec)
 
-void FPCGToolsetNodesSpec::Define()
+void FPCGEditorScriptingNodesSpec::Define()
 {
 	BeforeEach([this]()
 	{
 		ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
-		Graph.Reset(PCGToolsetTest::MakeTransientGraph());
+		Graph.Reset(PCGEditorScriptingTest::MakeTransientGraph());
 	});
 
 	AfterEach([this]()
@@ -49,10 +49,11 @@ void FPCGToolsetNodesSpec::Define()
 			UPCGNode* Node = nullptr;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				Node = UPCGToolset::AddNode(Graph.Get(), NodesTestHelpers::TestNodeType, TEXT("N1"),
+				Node = PCGEditorScriptingTest::GetSubsystem().AddNode(Graph.Get(), NodesTestHelpers::TestNodeType, TEXT("N1"),
 					TEXT("{\"NoiseMin\": 0.25, \"NoiseMax\": 0.75}"));
 			});
-			if (!TestNotNull(TEXT("Node added"), Node))
+			TestNotNull(TEXT("Node added"), Node);
+			if (Node == nullptr)
 			{
 				return;
 			}
@@ -60,7 +61,12 @@ void FPCGToolsetNodesSpec::Define()
 
 			const UPCGAttributeNoiseSettings* Settings =
 				Cast<UPCGAttributeNoiseSettings>(Node->GetSettings());
-			if (TestNotNull(TEXT("Attribute Noise settings"), Settings))
+			TestNotNull(TEXT("Attribute Noise settings"), Settings);
+			if (Settings == nullptr)
+			{
+				return;
+			}
+
 			{
 				TestEqual(TEXT("NoiseMin applied"), Settings->NoiseMin, 0.25f);
 				TestEqual(TEXT("NoiseMax applied"), Settings->NoiseMax, 0.75f);
@@ -73,7 +79,7 @@ void FPCGToolsetNodesSpec::Define()
 			UPCGNode* Node = nullptr;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				Node = UPCGToolset::AddNode(Graph.Get(), TEXT("NotARealNode"), TEXT("N1"));
+				Node = PCGEditorScriptingTest::GetSubsystem().AddNode(Graph.Get(), TEXT("NotARealNode"), TEXT("N1"));
 			});
 			TestNull(TEXT("Unknown type yields no node"), Node);
 			ExpectExceptionContains(TEXT("does not exist"));
@@ -84,13 +90,18 @@ void FPCGToolsetNodesSpec::Define()
 	{
 		It(TEXT("wraps another UPCGGraph as a subgraph node"), [this]()
 		{
-			UPCGGraph* Sub = PCGToolsetTest::MakeTransientGraph(TEXT("SubGraph"));
+			UPCGGraph* Sub = PCGEditorScriptingTest::MakeTransientGraph(TEXT("SubGraph"));
 			UPCGNode* Node = nullptr;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				Node = UPCGToolset::AddSubgraphNode(Graph.Get(), Sub, TEXT("S1"));
+				Node = PCGEditorScriptingTest::GetSubsystem().AddSubgraphNode(Graph.Get(), Sub, TEXT("S1"));
 			});
-			if (TestNotNull(TEXT("Subgraph node added"), Node))
+			TestNotNull(TEXT("Subgraph node added"), Node);
+			if (Node == nullptr)
+			{
+				return;
+			}
+
 			{
 				TestTrue(TEXT("Graph contains subgraph node"), Graph->GetNodes().Contains(Node));
 			}
@@ -103,23 +114,28 @@ void FPCGToolsetNodesSpec::Define()
 		{
 			UPCGSettings* IgnoredDefaults = nullptr;
 			UPCGNode* Node = Graph->AddNodeOfType(UPCGAttributeNoiseSettings::StaticClass(), IgnoredDefaults);
-			if (!TestNotNull(TEXT("Seed node"), Node))
+			TestNotNull(TEXT("Seed node"), Node);
+			if (Node == nullptr)
 			{
 				return;
 			}
 
-			bool bSuccess = false;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				bSuccess = UPCGToolset::UpdateNode(Node,
+				PCGEditorScriptingTest::GetSubsystem().UpdateNode(Node,
 					TEXT("{\"NoiseMin\": 0.1, \"bClampResult\": true}"), TEXT("New Title"));
 			});
-			TestTrue(TEXT("UpdateNode succeeded"), bSuccess);
+
 			TestEqual(TEXT("Title applied"), Node->NodeTitle, FName(TEXT("New Title")));
 
 			const UPCGAttributeNoiseSettings* Settings =
 				Cast<UPCGAttributeNoiseSettings>(Node->GetSettings());
-			if (TestNotNull(TEXT("Attribute Noise settings"), Settings))
+			TestNotNull(TEXT("Attribute Noise settings"), Settings);
+			if (Settings == nullptr)
+			{
+				return;
+			}
+
 			{
 				TestEqual(TEXT("NoiseMin applied"), Settings->NoiseMin, 0.1f);
 				TestTrue(TEXT("bClampResult applied"), Settings->bClampResult);
@@ -132,17 +148,17 @@ void FPCGToolsetNodesSpec::Define()
 			AddExpectedErrorPlain(TEXT("Could not set params on node"));
 			UPCGSettings* IgnoredDefaults = nullptr;
 			UPCGNode* Node = Graph->AddNodeOfType(UPCGAttributeNoiseSettings::StaticClass(), IgnoredDefaults);
-			if (!TestNotNull(TEXT("Seed node"), Node))
+			TestNotNull(TEXT("Seed node"), Node);
+			if (Node == nullptr)
 			{
 				return;
 			}
 
-			bool bSuccess = true;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				bSuccess = UPCGToolset::UpdateNode(Node, TEXT("{not json"), TEXT(""));
+				PCGEditorScriptingTest::GetSubsystem().UpdateNode(Node, TEXT("{not json"), TEXT(""));
 			});
-			TestFalse(TEXT("UpdateNode rejects malformed JSON"), bSuccess);
+
 			ExpectException();
 		});
 
@@ -155,18 +171,18 @@ void FPCGToolsetNodesSpec::Define()
 			AddExpectedErrorPlain(TEXT("Could not set params on node"));
 			UPCGSettings* IgnoredDefaults = nullptr;
 			UPCGNode* Node = Graph->AddNodeOfType(UPCGAttributeNoiseSettings::StaticClass(), IgnoredDefaults);
-			if (!TestNotNull(TEXT("Seed node"), Node))
+			TestNotNull(TEXT("Seed node"), Node);
+			if (Node == nullptr)
 			{
 				return;
 			}
 
-			bool bSuccess = true;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				bSuccess = UPCGToolset::UpdateNode(Node,
+				PCGEditorScriptingTest::GetSubsystem().UpdateNode(Node,
 					TEXT("{\"NotARealSetting\": 42}"), TEXT(""));
 			});
-			TestFalse(TEXT("UpdateNode rejects unknown setting name"), bSuccess);
+
 			ExpectExceptionContains(TEXT("NotARealSetting"));
 		});
 	});
@@ -177,17 +193,17 @@ void FPCGToolsetNodesSpec::Define()
 		{
 			UPCGSettings* IgnoredDefaults = nullptr;
 			UPCGNode* Node = Graph->AddNodeOfType(UPCGAttributeNoiseSettings::StaticClass(), IgnoredDefaults);
-			if (!TestNotNull(TEXT("Seed node"), Node))
+			TestNotNull(TEXT("Seed node"), Node);
+			if (Node == nullptr)
 			{
 				return;
 			}
 
-			bool bSuccess = false;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				bSuccess = UPCGToolset::SetNodeComment(Node, TEXT("hi"));
+				PCGEditorScriptingTest::GetSubsystem().SetNodeComment(Node, TEXT("hi"));
 			});
-			TestTrue(TEXT("SetNodeComment succeeded"), bSuccess);
+
 			TestEqual(TEXT("Comment applied"), Node->NodeComment, TEXT("hi"));
 		});
 	});
@@ -198,7 +214,8 @@ void FPCGToolsetNodesSpec::Define()
 		{
 			UPCGSettings* IgnoredDefaults = nullptr;
 			UPCGNode* Node = Graph->AddNodeOfType(UPCGAttributeNoiseSettings::StaticClass(), IgnoredDefaults);
-			if (!TestNotNull(TEXT("Seed node"), Node))
+			TestNotNull(TEXT("Seed node"), Node);
+			if (Node == nullptr)
 			{
 				return;
 			}
@@ -207,7 +224,7 @@ void FPCGToolsetNodesSpec::Define()
 			FPCGNodeInfo Info;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				Info = UPCGToolset::GetNodeInfo(Node);
+				Info = PCGEditorScriptingTest::GetSubsystem().GetNodeInfo(Node);
 			});
 			TestEqual(TEXT("Node name"), Info.Name, TEXT("N1"));
 		});
@@ -219,17 +236,16 @@ void FPCGToolsetNodesSpec::Define()
 		{
 			UPCGSettings* IgnoredDefaults = nullptr;
 			UPCGNode* Node = Graph->AddNodeOfType(UPCGAttributeNoiseSettings::StaticClass(), IgnoredDefaults);
-			if (!TestNotNull(TEXT("Seed node"), Node))
+			TestNotNull(TEXT("Seed node"), Node);
+			if (Node == nullptr)
 			{
 				return;
 			}
 
-			bool bSuccess = false;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				bSuccess = UPCGToolset::RepositionNode(Node, 7, 11);
+				PCGEditorScriptingTest::GetSubsystem().RepositionNode(Node, 7, 11);
 			});
-			TestTrue(TEXT("RepositionNode succeeded"), bSuccess);
 
 			int32 X = 0, Y = 0;
 			Node->GetNodePosition(X, Y);
@@ -244,37 +260,37 @@ void FPCGToolsetNodesSpec::Define()
 		{
 			UPCGSettings* IgnoredDefaults = nullptr;
 			UPCGNode* Node = Graph->AddNodeOfType(UPCGAttributeNoiseSettings::StaticClass(), IgnoredDefaults);
-			if (!TestNotNull(TEXT("Seed node"), Node))
+			TestNotNull(TEXT("Seed node"), Node);
+			if (Node == nullptr)
 			{
 				return;
 			}
 
-			bool bRemoved = false;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				bRemoved = UPCGToolset::RemoveNode(Graph.Get(), Node);
+				PCGEditorScriptingTest::GetSubsystem().RemoveNode(Graph.Get(), Node);
 			});
-			TestTrue(TEXT("RemoveNode succeeded"), bRemoved);
+
 			TestFalse(TEXT("Graph no longer contains the node"), Graph->GetNodes().Contains(Node));
 		});
 
 		It(TEXT("rejects a node from a different graph"), [this]()
 		{
 			AddExpectedErrorPlain(TEXT("should belong to the Graph"));
-			UPCGGraph* OtherGraph = PCGToolsetTest::MakeTransientGraph();
+			UPCGGraph* OtherGraph = PCGEditorScriptingTest::MakeTransientGraph();
 			UPCGSettings* IgnoredDefaults = nullptr;
 			UPCGNode* Foreign = OtherGraph->AddNodeOfType(UPCGAttributeNoiseSettings::StaticClass(), IgnoredDefaults);
-			if (!TestNotNull(TEXT("Foreign node added"), Foreign))
+			TestNotNull(TEXT("Foreign node added"), Foreign);
+			if (Foreign == nullptr)
 			{
 				return;
 			}
 
-			bool bRemoved = true;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				bRemoved = UPCGToolset::RemoveNode(Graph.Get(), Foreign);
+				PCGEditorScriptingTest::GetSubsystem().RemoveNode(Graph.Get(), Foreign);
 			});
-			TestFalse(TEXT("RemoveNode rejects cross-graph node"), bRemoved);
+
 			ExpectExceptionContains(TEXT("should belong to the Graph"));
 			TestTrue(TEXT("Foreign node still on its own graph"),
 				OtherGraph->GetNodes().Contains(Foreign));
@@ -289,7 +305,14 @@ void FPCGToolsetNodesSpec::Define()
 			UPCGSettings* IgnoredB = nullptr;
 			UPCGNode* From = Graph->AddNodeOfType(UPCGAttributeNoiseSettings::StaticClass(), IgnoredA);
 			UPCGNode* To = Graph->AddNodeOfType(UPCGAttributeNoiseSettings::StaticClass(), IgnoredB);
-			if (!TestNotNull(TEXT("From added"), From) || !TestNotNull(TEXT("To added"), To))
+			TestNotNull(TEXT("From added"), From);
+			if (From == nullptr)
+			{
+				return;
+			}
+
+			TestNotNull(TEXT("To added"), To);
+			if (From == nullptr || To == nullptr)
 			{
 				return;
 			}
@@ -306,19 +329,18 @@ void FPCGToolsetNodesSpec::Define()
 
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				UPCGToolset::ConnectNodePins(From, OutLabel, To, InLabel);
+				PCGEditorScriptingTest::GetSubsystem().ConnectNodePins(From, OutLabel, To, InLabel);
 			});
 
 			const UPCGPin* DestPin = To->GetInputPin(Inputs[0].Label);
 			TestTrue(TEXT("Destination pin reports connected after Connect"),
 				DestPin && DestPin->IsConnected());
 
-			bool bDisconnected = false;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				bDisconnected = UPCGToolset::DisconnectNodePins(From, OutLabel, To, InLabel);
+				PCGEditorScriptingTest::GetSubsystem().DisconnectNodePins(From, OutLabel, To, InLabel);
 			});
-			TestTrue(TEXT("DisconnectNodePins succeeded"), bDisconnected);
+
 			TestFalse(TEXT("Destination pin no longer connected after Disconnect"),
 				DestPin && DestPin->IsConnected());
 		});
@@ -326,12 +348,19 @@ void FPCGToolsetNodesSpec::Define()
 		It(TEXT("rejects connecting nodes that live on different graphs"), [this]()
 		{
 			AddExpectedErrorPlain(TEXT("should belong to the same graph"));
-			UPCGGraph* OtherGraph = PCGToolsetTest::MakeTransientGraph();
+			UPCGGraph* OtherGraph = PCGEditorScriptingTest::MakeTransientGraph();
 			UPCGSettings* IgnoredA = nullptr;
 			UPCGSettings* IgnoredB = nullptr;
 			UPCGNode* From = Graph->AddNodeOfType(UPCGAttributeNoiseSettings::StaticClass(), IgnoredA);
 			UPCGNode* To = OtherGraph->AddNodeOfType(UPCGAttributeNoiseSettings::StaticClass(), IgnoredB);
-			if (!TestNotNull(TEXT("From added"), From) || !TestNotNull(TEXT("To added"), To))
+			TestNotNull(TEXT("From added"), From);
+			if (From == nullptr)
+			{
+				return;
+			}
+
+			TestNotNull(TEXT("To added"), To);
+			if (From == nullptr || To == nullptr)
 			{
 				return;
 			}
@@ -339,7 +368,7 @@ void FPCGToolsetNodesSpec::Define()
 			TArray<UPCGNode*> Added;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				Added = UPCGToolset::ConnectNodePins(From,
+				Added = PCGEditorScriptingTest::GetSubsystem().ConnectNodePins(From,
 					From->OutputPinProperties()[0].Label.ToString(), To,
 					To->InputPinProperties()[0].Label.ToString());
 			});
@@ -355,16 +384,21 @@ void FPCGToolsetNodesSpec::Define()
 			TArray<FString> Nodes;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				Nodes = UPCGToolset::ListNativeNodes();
+				Nodes = PCGEditorScriptingTest::GetSubsystem().ListNativeNodes();
 			});
 
 			const TMap<FName, UPCGSettings*>& Map =
-				PCGToolsetLibrary::Graph::GetNodeNameToSettingsMap();
+				PCGEditorScripting::Graph::GetNodeNameToSettingsMap();
 			TestEqual(TEXT("All-list size matches registry size"), Nodes.Num(), Map.Num());
 			for (const FString& Name : Nodes)
 			{
 				UPCGSettings* const* Found = Map.Find(FName(*Name));
-				if (TestNotNull(*FString::Printf(TEXT("'%s' present in node map"), *Name), Found))
+				TestNotNull(*FString::Printf(TEXT("'%s' present in node map"), *Name), Found);
+				if (Found == nullptr)
+				{
+					return;
+				}
+
 				{
 					TestNotNull(*FString::Printf(TEXT("'%s' settings non-null"), *Name), *Found);
 				}
@@ -379,7 +413,7 @@ void FPCGToolsetNodesSpec::Define()
 			FPCGNativeNodeSchema Schema;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				Schema = UPCGToolset::GetNativeNodeSchema(NodesTestHelpers::TestNodeType);
+				Schema = PCGEditorScriptingTest::GetSubsystem().GetNativeNodeSchema(NodesTestHelpers::TestNodeType);
 			});
 			TestEqual(TEXT("Schema name"), Schema.Name, FString(NodesTestHelpers::TestNodeType));
 		});
@@ -390,7 +424,7 @@ void FPCGToolsetNodesSpec::Define()
 			FPCGNativeNodeSchema Schema;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				Schema = UPCGToolset::GetNativeNodeSchema(TEXT("NotARealNode"));
+				Schema = PCGEditorScriptingTest::GetSubsystem().GetNativeNodeSchema(TEXT("NotARealNode"));
 			});
 			TestEqual(TEXT("Unknown name yields empty schema"), Schema.Name, FString());
 			ExpectExceptionContains(TEXT("not in available nodes"));

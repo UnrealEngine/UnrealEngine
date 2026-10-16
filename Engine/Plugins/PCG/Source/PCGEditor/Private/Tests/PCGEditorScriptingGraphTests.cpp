@@ -1,29 +1,32 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AssetRegistry/AssetRegistryModule.h"
-#include "AssetRegistry/IAssetRegistry.h"
-#include "Misc/AutomationTest.h"
+#include "EdGraphSchema_K2.h"
+#include "PCGEditorSubsystem.h"
 #include "PCGGraph.h"
 #include "PCGNode.h"
 #include "PCGPin.h"
 #include "PCGSettings.h"
-#include "PCGToolset.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Elements/PCGAttributeNoise.h"
 #include "Metadata/PCGMetadataCommon.h"
+#include "Misc/AutomationTest.h"
+#include "Modules/ModuleManager.h"
 #include "Serialization/ObjectReader.h"
 #include "Serialization/ObjectWriter.h"
 #include "StructUtils/PropertyBag.h"
-#include "ToolsetRegistry/Tests/TestAssetSandbox.h"
-#include "Tests/PCGToolsetTestFixture.h"
+#include "Tests/PCGEditorScriptingTestFixture.h"
+#include "ToolsetRegistry/ToolsetRegistry.h"
 #include "UObject/SoftObjectPath.h"
+#include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FPCGToolsetGraphSpec, "AIAssistant.Toolsets.PCGToolset.Graph", PCGToolsetTest::Flags)
+BEGIN_DEFINE_SPEC(FPCGEditorScriptingGraphSpec, "Plugins.PCG.Editor.Scripting.Graph", PCGEditorScriptingTest::Flags)
 	PCG_TEST_EXCEPTION_HELPERS()
-END_DEFINE_SPEC(FPCGToolsetGraphSpec)
+END_DEFINE_SPEC(FPCGEditorScriptingGraphSpec)
 
-void FPCGToolsetGraphSpec::Define()
+void FPCGEditorScriptingGraphSpec::Define()
 {
 	BeforeEach([this]()
 	{
@@ -38,17 +41,110 @@ void FPCGToolsetGraphSpec::Define()
 		}
 	});
 
+	Describe(TEXT("SubsystemIntegration"), [this]()
+	{
+		It(TEXT("resolves the live subsystem and executes registered tools"), [this]()
+		{
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			TestTrue(TEXT("Uses instance dispatch"), Subsystem.UsesInstanceDispatch());
+			TestEqual(TEXT("Dispatch target"), Subsystem.ResolveToolDispatchTarget(), static_cast<UObject*>(&Subsystem));
+
+			UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+			TestNotNull(TEXT("Registry"), Registry);
+			if (Registry == nullptr)
+			{
+				return;
+			}
+
+			TFuture<TValueOrError<FString, FString>> Result = Registry->ExecuteTool(
+				UE::ToolsetRegistry::FToolDescriptor{TEXT("PCGEditor.PCGEditorSubsystem"), TEXT("ListNativeNodes")}, TEXT("{}"));
+			TestTrue(TEXT("Read operation completes synchronously"), Result.IsReady());
+			if (!Result.IsReady())
+			{
+				return;
+			}
+
+			TValueOrError<FString, FString> Value = Result.Get();
+			TestTrue(TEXT("Registry dispatch succeeds"), Value.HasValue());
+			if (Value.HasValue())
+			{
+				TestTrue(TEXT("Returns node catalogue"), Value.GetValue().Contains(TEXT("Attribute Noise")));
+			}
+		});
+
+
+		It(TEXT("preserves legacy MCP dispatch when the adapter plugin is loaded"), [this]()
+		{
+			if (!FModuleManager::Get().IsModuleLoaded(TEXT("PCGToolset")))
+			{
+				AddInfo(TEXT("PCGToolset is not loaded; canonical subsystem tests run independently."));
+				return;
+			}
+
+			UClass* AdapterClass = FindObject<UClass>(nullptr, TEXT("/Script/PCGToolset.PCGToolset"));
+			TestNotNull(TEXT("Adapter class"), AdapterClass);
+			if (AdapterClass == nullptr)
+			{
+				return;
+			}
+
+			UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+			TestNotNull(TEXT("Registry"), Registry);
+			if (Registry == nullptr)
+			{
+				return;
+			}
+
+			TFuture<TValueOrError<FString, FString>> Result = Registry->ExecuteTool(
+				UE::ToolsetRegistry::FToolDescriptor{TEXT("PCGToolset.PCGToolset"), TEXT("ListNativeNodes")}, TEXT("{}"));
+			TestTrue(TEXT("Adapter call completes"), Result.IsReady());
+			if (!Result.IsReady())
+			{
+				return;
+			}
+
+			TValueOrError<FString, FString> Value = Result.Get();
+			TestTrue(TEXT("Adapter dispatch succeeds"), Value.HasValue());
+			if (Value.HasValue())
+			{
+				TestTrue(TEXT("Adapter returns node catalogue"), Value.GetValue().Contains(TEXT("Attribute Noise")));
+			}
+
+			const UFunction* Function = AdapterClass->FindFunctionByName(TEXT("ListNativeNodes"));
+			TestNotNull(TEXT("Adapter function"), Function);
+			if (Function == nullptr)
+			{
+				return;
+			}
+
+			TestFalse(TEXT("Adapter is not exposed to Python"), Function->HasMetaData(TEXT("PythonCallable")));
+			TestTrue(TEXT("Adapter remains an MCP tool"), Function->HasMetaData(TEXT("AICallable")));
+		});
+
+		It(TEXT("keeps execution messages internal to Blueprint while retaining async Value"), [this]()
+		{
+			UScriptStruct* MessageType = FPCGNodeExecutionMessage::StaticStruct();
+			TestFalse(TEXT("Hidden from Blueprint variable selection"), UEdGraphSchema_K2::IsAllowableBlueprintVariableType(MessageType, false));
+			TestTrue(TEXT("Allowed for internal Blueprint use"), UEdGraphSchema_K2::IsAllowableBlueprintVariableType(MessageType, true));
+		});
+	});
+
 	Describe(TEXT("CreateGraph"), [this]()
 	{
-		It(TEXT("creates a saved asset at the requested path"), [this]()
+		It(TEXT("creates an unsaved asset at the requested path"), [this]()
 		{
-			FTestAssetSandbox Sandbox(TEXT("PCGToolsetTest"));
+			FTestAssetSandbox Sandbox(TEXT("PCGEditorScriptingTest"));
 			UPCGGraph* Graph = nullptr;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				Graph = UPCGToolset::CreateGraph(TEXT("AutoTestCreate"), Sandbox.Folder());
+				Graph = PCGEditorScriptingTest::GetSubsystem().CreateGraph(TEXT("AutoTestCreate"), Sandbox.Folder());
 			});
 			TestNotNull(TEXT("Graph created"), Graph);
+			if (Graph == nullptr)
+			{
+				return;
+			}
+
 			if (Graph)
 			{
 				TestEqual(TEXT("Asset name"), Graph->GetName(), TEXT("AutoTestCreate"));
@@ -60,14 +156,21 @@ void FPCGToolsetGraphSpec::Define()
 	{
 		It(TEXT("reflects nodes and edges added through the PCG graph API"), [this]()
 		{
-			UPCGGraph* Graph = PCGToolsetTest::MakeTransientGraph(TEXT("StructureGraph"));
+			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph(TEXT("StructureGraph"));
 			Graph->Description = FText::FromString(TEXT("test desc"));
 
 			UPCGSettings* IgnoredA = nullptr;
 			UPCGSettings* IgnoredB = nullptr;
 			UPCGNode* NodeA = Graph->AddNodeOfType(UPCGAttributeNoiseSettings::StaticClass(), IgnoredA);
 			UPCGNode* NodeB = Graph->AddNodeOfType(UPCGAttributeNoiseSettings::StaticClass(), IgnoredB);
-			if (!TestNotNull(TEXT("NodeA added"), NodeA) || !TestNotNull(TEXT("NodeB added"), NodeB))
+			TestNotNull(TEXT("NodeA added"), NodeA);
+			if (NodeA == nullptr)
+			{
+				return;
+			}
+
+			TestNotNull(TEXT("NodeB added"), NodeB);
+			if (NodeA == nullptr || NodeB == nullptr)
 			{
 				return;
 			}
@@ -83,7 +186,7 @@ void FPCGToolsetGraphSpec::Define()
 			}
 			const FName OutLabel = Outputs[0].Label;
 			const FName InLabel = Inputs[0].Label;
-			/* AddLabeledEdge's bool return reports "broke incompatible edges", not success —
+			/* AddLabeledEdge's bool return reports "broke incompatible edges", not success â€”
 			 * verify by inspecting the destination pin instead.
 			 */
 			Graph->AddLabeledEdge(NodeA, OutLabel, NodeB, InLabel);
@@ -96,7 +199,7 @@ void FPCGToolsetGraphSpec::Define()
 			FPCGGraphStructure Structure;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				Structure = UPCGToolset::GetGraphStructure(Graph);
+				Structure = PCGEditorScriptingTest::GetSubsystem().GetGraphStructure(Graph);
 			});
 
 			TestEqual(TEXT("Name"), Structure.Name, TEXT("StructureGraph"));
@@ -128,22 +231,25 @@ void FPCGToolsetGraphSpec::Define()
 	{
 		It(TEXT("adds a parameter to the graph's user-parameters bag"), [this]()
 		{
-			UPCGGraph* Graph = PCGToolsetTest::MakeTransientGraph();
+			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph();
 
 			FPCGParamDefinition Density;
 			Density.Name = TEXT("Density");
 			Density.Type = EPCGMetadataTypes::Float;
 			Density.Description = TEXT("density factor");
 
-			bool bSuccess = false;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				bSuccess = UPCGToolset::SetGraphParams(Graph, {Density});
+				PCGEditorScriptingTest::GetSubsystem().SetGraphParams(Graph, {Density});
 			});
-			TestTrue(TEXT("SetGraphParams succeeded"), bSuccess);
 
 			const FInstancedPropertyBag* Bag = Graph->GetUserParametersStruct();
-			if (TestNotNull(TEXT("Graph has a user-parameters bag"), Bag))
+			TestNotNull(TEXT("Graph has a user-parameters bag"), Bag);
+			if (Bag == nullptr)
+			{
+				return;
+			}
+
 			{
 				TestNotNull(TEXT("Density param exists in bag"),
 					Bag->FindPropertyDescByName(FName(TEXT("Density"))));
@@ -156,7 +262,7 @@ void FPCGToolsetGraphSpec::Define()
 	{
 		It(TEXT("preserves the property bag type and values across serialization"), [this]()
 		{
-			UPCGGraph* Graph = PCGToolsetTest::MakeTransientGraph();
+			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph();
 
 			FPCGParamDefinition Actors;
 			Actors.Name = "Actor";
@@ -168,12 +274,11 @@ void FPCGToolsetGraphSpec::Define()
 			ScalarControl.Type = EPCGMetadataTypes::Double;
 			ScalarControl.DefaultValueJson = TEXT("1.0");
 
-			bool bSuccess = false;
-			ExceptionHandler->CaptureErrorsIn([Graph, &Actors, &ScalarControl, &bSuccess]()
+			ExceptionHandler->CaptureErrorsIn([Graph, &Actors, &ScalarControl]()
 			{
-				bSuccess = UPCGToolset::SetGraphParams(Graph, {Actors, ScalarControl});
+				PCGEditorScriptingTest::GetSubsystem().SetGraphParams(Graph, {Actors, ScalarControl});
 			});
-			if (!TestTrue(TEXT("SetGraphParams succeeded"), bSuccess))
+			if (!ExceptionHandler->GetException().IsEmpty())
 			{
 				return;
 			}
@@ -197,25 +302,28 @@ void FPCGToolsetGraphSpec::Define()
 	{
 		It(TEXT("removes a parameter from the graph's user-parameters bag"), [this]()
 		{
-			UPCGGraph* Graph = PCGToolsetTest::MakeTransientGraph();
+			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph();
 
 			FPCGParamDefinition Density;
 			Density.Name = TEXT("Density");
 			Density.Type = EPCGMetadataTypes::Float;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				UPCGToolset::SetGraphParams(Graph, {Density});
+				PCGEditorScriptingTest::GetSubsystem().SetGraphParams(Graph, {Density});
 			});
 
-			bool bRemoved = false;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				bRemoved = UPCGToolset::RemoveGraphParams(Graph, {FName(TEXT("Density"))});
+				PCGEditorScriptingTest::GetSubsystem().RemoveGraphParams(Graph, {FName(TEXT("Density"))});
 			});
-			TestTrue(TEXT("RemoveGraphParams succeeded"), bRemoved);
 
 			const FInstancedPropertyBag* Bag = Graph->GetUserParametersStruct();
-			if (TestNotNull(TEXT("Graph has a user-parameters bag"), Bag))
+			TestNotNull(TEXT("Graph has a user-parameters bag"), Bag);
+			if (Bag == nullptr)
+			{
+				return;
+			}
+
 			{
 				TestNull(TEXT("Density param removed from bag"),
 					Bag->FindPropertyDescByName(FName(TEXT("Density"))));
@@ -228,12 +336,12 @@ void FPCGToolsetGraphSpec::Define()
 	{
 		It(TEXT("returns the graph name"), [this]()
 		{
-			UPCGGraph* Graph = PCGToolsetTest::MakeTransientGraph(TEXT("SchemaGraph"));
+			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph(TEXT("SchemaGraph"));
 
 			FPCGGraphSchema Schema;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				Schema = UPCGToolset::GetGraphSchema(Graph);
+				Schema = PCGEditorScriptingTest::GetSubsystem().GetGraphSchema(Graph);
 			});
 			TestEqual(TEXT("Name"), Schema.Name, TEXT("SchemaGraph"));
 		});
@@ -243,13 +351,13 @@ void FPCGToolsetGraphSpec::Define()
 	{
 		It(TEXT("returns the graph's description"), [this]()
 		{
-			UPCGGraph* Graph = PCGToolsetTest::MakeTransientGraph();
+			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph();
 			Graph->Description = FText::FromString(TEXT("hello-desc"));
 
 			FString Description;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				Description = UPCGToolset::GetGraphDescription(Graph);
+				Description = PCGEditorScriptingTest::GetSubsystem().GetGraphDescription(Graph);
 			});
 			TestEqual(TEXT("Description"), Description, TEXT("hello-desc"));
 		});
@@ -259,14 +367,13 @@ void FPCGToolsetGraphSpec::Define()
 	{
 		It(TEXT("updates the graph description"), [this]()
 		{
-			UPCGGraph* Graph = PCGToolsetTest::MakeTransientGraph();
+			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph();
 
-			bool bSuccess = false;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				bSuccess = UPCGToolset::SetGraphDescription(Graph, TEXT("hello"));
+				PCGEditorScriptingTest::GetSubsystem().SetGraphDescription(Graph, TEXT("hello"));
 			});
-			TestTrue(TEXT("SetGraphDescription succeeded"), bSuccess);
+
 			TestEqual(TEXT("Description applied"), Graph->Description.ToString(), TEXT("hello"));
 		});
 	});
@@ -278,7 +385,7 @@ void FPCGToolsetGraphSpec::Define()
 			TArray<FString> Subgraphs;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				Subgraphs = UPCGToolset::ListAvailableSubgraphs();
+				Subgraphs = PCGEditorScriptingTest::GetSubsystem().ListAvailableSubgraphs({FName("/PCGPrimitives/Primitives")});
 			});
 
 			/* In a bare test environment the list is often empty; the loop earns its keep

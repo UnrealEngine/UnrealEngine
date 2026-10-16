@@ -15,6 +15,7 @@
 #include "Containers/Ticker.h"
 #include "Modules/ModuleInterface.h"
 #include "Toolkits/AssetEditorToolkit.h"
+#include "ToolsetCore/ToolsetRegistration.h"
 
 class FPCGLoadDataAssetChangeTracker;
 class FPCGManualEditPanelManager;
@@ -151,4 +152,7 @@ protected:
 
 	FPCGDeltaVisualizationRegistry DeltaVisualizationRegistry;
 	FPCGDeltaViewportExtensionRegistry DeltaViewportExtensionRegistry;
+
+private:
+	TOptional<UE::Toolset::FToolsetRegistration> ScriptingToolsetRegistration;
 };

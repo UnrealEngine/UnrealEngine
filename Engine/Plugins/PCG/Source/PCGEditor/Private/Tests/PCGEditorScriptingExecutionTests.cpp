@@ -1,16 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Editor.h"
-#include "EngineUtils.h"
 #include "PCGComponent.h"
+#include "PCGEditorScriptingTypes.h"
+#include "PCGEditorSubsystem.h"
 #include "PCGGraph.h"
 #include "PCGGraphExecutionInspection.h"
 #include "PCGNode.h"
 #include "PCGPin.h"
 #include "PCGSettings.h"
-#include "PCGToolset.h"
-#include "PCGToolsetCustomTypes.h"
 #include "PCGVolume.h"
+#include "PCGWorldActor.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/Ticker.h"
@@ -25,10 +25,11 @@
 #include "RuntimeGen/PCGRuntimeGenExecutionSource.h"
 #include "RuntimeGen/PCGRuntimeGenScheduler.h"
 #include "Subsystems/PCGSubsystem.h"
-#include "Tests/PCGToolsetTestFixture.h"
+#include "Tests/PCGEditorScriptingTestFixture.h"
 #include "UObject/Class.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
+#include "RuntimeGen/GenSources/PCGGenSourceComponent.h"
 #include "RuntimeGen/SchedulingPolicies/PCGSchedulingPolicyDistanceAndDirection.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -77,32 +78,28 @@ namespace ExecutionTestHelpers
 	}
 }
 
-BEGIN_DEFINE_SPEC(FPCGToolsetExecutionSpec, "AIAssistant.Toolsets.PCGToolset.Execution",
-	PCGToolsetTest::Flags)
+BEGIN_DEFINE_SPEC(FPCGEditorScriptingExecutionSpec, "Plugins.PCG.Editor.Scripting.Execution",
+	PCGEditorScriptingTest::Flags)
 	PCG_TEST_EXCEPTION_HELPERS()
 
+	TUniquePtr<PCGEditorScriptingTest::FScopedTestWorld> TestWorld;
 	TStrongObjectPtr<UWorld> World;
 	TStrongObjectPtr<UPCGGraph> Graph;
 	TStrongObjectPtr<UPCGNode> GridNode;
 	TStrongObjectPtr<UPCGNode> NoiseNode;
 	TStrongObjectPtr<APCGVolume> Volume;
-END_DEFINE_SPEC(FPCGToolsetExecutionSpec)
+END_DEFINE_SPEC(FPCGEditorScriptingExecutionSpec)
 
-void FPCGToolsetExecutionSpec::Define()
+void FPCGEditorScriptingExecutionSpec::Define()
 {
 	BeforeEach([this]()
 	{
 		ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
-		World.Reset(GEditor ? GEditor->GetEditorWorldContext(/*bEnsureIsGWorld=*/true).World() : nullptr);
+		TestWorld = MakeUnique<PCGEditorScriptingTest::FScopedTestWorld>();
+		World.Reset(TestWorld->GetWorld());
 		if (!World)
 		{
 			return;
-		}
-
-		// Destroy() is async, so leftovers from prior runs can still be in the world here.
-		for (TActorIterator<APCGVolume> It(World.Get()); It; ++It)
-		{
-			It->Destroy();
 		}
 
 		Graph.Reset(NewObject<UPCGGraph>(GetTransientPackage()));
@@ -149,17 +146,64 @@ void FPCGToolsetExecutionSpec::Define()
 		NoiseNode.Reset();
 		Graph.Reset();
 		World.Reset();
+		TestWorld.Reset();
 		if (ExceptionHandler.IsValid())
 		{
 			ExpectNoException();
 		}
 	});
 
+	Describe(TEXT("ExecuteTransientGraphAsync"), [this]()
+	{
+		It(TEXT("completes and returns warnings for unknown parameters"), [this]()
+		{
+			TestNotNull(TEXT("World"), World.Get());
+			if (World.Get() == nullptr)
+			{
+				return;
+			}
+
+			UPCGExecuteGraphInstanceAsyncResult* Result = PCGEditorScriptingTest::GetSubsystem().ExecuteTransientGraphAsync(Graph.Get(), {{TEXT("UnknownTestParameter"), TEXT("1")}});
+			TestNotNull(TEXT("Async result"), Result);
+			if (Result == nullptr)
+			{
+				return;
+			}
+
+			TestTrue(TEXT("Completes"), ExecutionTestHelpers::WaitForAsyncResult(Result, World.Get()));
+			TestTrue(TEXT("No execution error"), Result->Error.IsEmpty());
+			TestTrue(TEXT("Reports unknown parameter"), Result->Value.ContainsByPredicate([](const FPCGNodeExecutionMessage& Message)
+			{
+				return Message.Message.Contains(TEXT("UnknownTestParameter")) && !Message.Severity.IsEmpty();
+			}));
+		});
+
+		It(TEXT("returns a completed error for a null graph"), [this]()
+		{
+			UPCGExecuteGraphInstanceAsyncResult* Result = PCGEditorScriptingTest::GetSubsystem().ExecuteTransientGraphAsync(nullptr, {});
+			TestNotNull(TEXT("Async result"), Result);
+			if (Result == nullptr)
+			{
+				return;
+			}
+
+			TestTrue(TEXT("Complete"), Result->bIsComplete);
+			TestTrue(TEXT("Reports null graph"), Result->Error.Contains(TEXT("Graph is null")));
+		});
+	});
+
 	Describe(TEXT("ExecuteGraphInstance"), [this]()
 	{
 		It(TEXT("runs the volume's graph to completion"), [this]()
 		{
-			if (!TestNotNull(TEXT("World"), World.Get()) || !TestNotNull(TEXT("Volume"), Volume.Get()))
+			TestNotNull(TEXT("World"), World.Get());
+			if (World.Get() == nullptr)
+			{
+				return;
+			}
+
+			TestNotNull(TEXT("Volume"), Volume.Get());
+			if (World.Get() == nullptr || Volume.Get() == nullptr)
 			{
 				return;
 			}
@@ -167,9 +211,10 @@ void FPCGToolsetExecutionSpec::Define()
 			UPCGExecuteGraphInstanceAsyncResult* Result = nullptr;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				Result = UPCGToolset::ExecuteGraphInstance(Volume.Get());
+				Result = PCGEditorScriptingTest::GetSubsystem().ExecuteGraphInstance(Volume.Get());
 			});
-			if (!TestNotNull(TEXT("AsyncResult"), Result) || !Result)
+			TestNotNull(TEXT("AsyncResult"), Result);
+			if (Result == nullptr)
 			{
 				return;
 			}
@@ -181,9 +226,27 @@ void FPCGToolsetExecutionSpec::Define()
 
 		It(TEXT("populates Value with captured node-level warnings"), [this]()
 		{
-			if (!TestNotNull(TEXT("World"), World.Get()) ||
-				!TestNotNull(TEXT("Volume"), Volume.Get()) ||
-				!TestNotNull(TEXT("GridNode"), GridNode.Get()))
+			TestNotNull(TEXT("World"), World.Get());
+			if (World.Get() == nullptr)
+			{
+				return;
+			}
+
+			TestNotNull(TEXT("Volume"), Volume.Get());
+			if (Volume.Get() == nullptr)
+			{
+				return;
+			}
+
+			TestNotNull(TEXT("GridNode"), GridNode.Get());
+			if (GridNode.Get() == nullptr)
+			{
+				return;
+			}
+
+			if (World.Get() == nullptr ||
+				Volume.Get() == nullptr ||
+				GridNode.Get() == nullptr)
 			{
 				return;
 			}
@@ -205,13 +268,15 @@ void FPCGToolsetExecutionSpec::Define()
 			 * original verbosity (capture works) while the test-event suppression at AddEvent
 			 * still consults AddExpectedError and keeps the runner output clean.
 			 */
+			AddExpectedErrorPlain(TEXT("CellSize must not be less than 0"));
 			FFeedbackContext* SavedGWarn = GWarn;
 			GWarn = nullptr;
-			UPCGExecuteGraphInstanceAsyncResult* Result = UPCGToolset::ExecuteGraphInstance(Volume.Get());
+			UPCGExecuteGraphInstanceAsyncResult* Result = PCGEditorScriptingTest::GetSubsystem().ExecuteGraphInstance(Volume.Get());
 			const bool bCompleted = (Result != nullptr) && ExecutionTestHelpers::WaitForAsyncResult(Result, World.Get());
 			GWarn = SavedGWarn;
 
-			if (!TestNotNull(TEXT("AsyncResult"), Result) || !Result)
+			TestNotNull(TEXT("AsyncResult"), Result);
+			if (Result == nullptr)
 			{
 				return;
 			}
@@ -234,9 +299,10 @@ void FPCGToolsetExecutionSpec::Define()
 			UPCGExecuteGraphInstanceAsyncResult* Result = nullptr;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				Result = UPCGToolset::ExecuteGraphInstance(nullptr);
+				Result = PCGEditorScriptingTest::GetSubsystem().ExecuteGraphInstance(nullptr);
 			});
-			if (!TestNotNull(TEXT("AsyncResult"), Result) || !Result)
+			TestNotNull(TEXT("AsyncResult"), Result);
+			if (Result == nullptr)
 			{
 				return;
 			}
@@ -256,6 +322,11 @@ void FPCGToolsetExecutionSpec::Define()
 		It(TEXT("inspects the componentless runtime source through its original component"), [this]()
 		{
 			TestNotNull(TEXT("Volume"), Volume.Get());
+			if (Volume.Get() == nullptr)
+			{
+				return;
+			}
+
 			TestNotNull(TEXT("NoiseNode"), NoiseNode.Get());
 			if (Volume.Get() == nullptr || NoiseNode.Get() == nullptr)
 			{
@@ -265,11 +336,37 @@ void FPCGToolsetExecutionSpec::Define()
 			UPCGComponent* Component = Volume->PCGComponent;
 			UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(World.Get());
 			TestNotNull(TEXT("Component"), Component);
+			if (Component == nullptr)
+			{
+				return;
+			}
+
 			TestNotNull(TEXT("Subsystem"), Subsystem);
 			if (Component == nullptr || Subsystem == nullptr)
 			{
 				return;
 			}
+
+			APCGWorldActor* WorldActor = Subsystem->GetPCGWorldActor();
+			TestNotNull(TEXT("PCG world actor"), WorldActor);
+			if (WorldActor == nullptr)
+			{
+				return;
+			}
+
+			WorldActor->bTreatEditorViewportAsGenerationSource = false;
+			WorldActor->bTreatPlayerControllersAsGenerationSources = false;
+
+			// Runtime capture must have a generation source in the test world, independent of editor viewports.
+			UPCGGenSourceComponent* GenerationSource = NewObject<UPCGGenSourceComponent>(Volume.Get(), NAME_None, RF_Transient);
+			TestNotNull(TEXT("Generation source"), GenerationSource);
+			if (GenerationSource == nullptr)
+			{
+				return;
+			}
+
+			Volume->AddInstanceComponent(GenerationSource);
+			GenerationSource->RegisterComponent();
 
 			for (const FName PropertyName : { FName("bOverrideUseActorComponentlessGeneration"), FName("bUseActorComponentlessGeneration") })
 			{
@@ -305,7 +402,7 @@ void FPCGToolsetExecutionSpec::Define()
 			FString DataView;
 			ExceptionHandler->CaptureErrorsIn([this, Component, &DataView]()
 			{
-				DataView = UPCGToolset::GetNodeDataView(Component, NoiseNode.Get());
+				DataView = PCGEditorScriptingTest::GetSubsystem().GetNodeDataView(Component, NoiseNode.Get());
 			});
 
 			IPCGGraphExecutionState& RuntimeState = RuntimeSource->GetExecutionState();
@@ -325,7 +422,7 @@ void FPCGToolsetExecutionSpec::Define()
 
 			ExceptionHandler->CaptureErrorsIn([this, Component, &DataView]()
 			{
-				DataView = UPCGToolset::GetNodeDataView(Component, NoiseNode.Get());
+				DataView = PCGEditorScriptingTest::GetSubsystem().GetNodeDataView(Component, NoiseNode.Get());
 			});
 
 			TestTrue(TEXT("Active runtime generation reports pending execution"), DataView.Contains(TEXT("\"execution\"")));
@@ -336,7 +433,7 @@ void FPCGToolsetExecutionSpec::Define()
 				Subsystem->Tick(1.0f / 30.0f);
 				ExceptionHandler->CaptureErrorsIn([this, Component, &DataView]()
 				{
-					DataView = UPCGToolset::GetNodeDataView(Component, NoiseNode.Get());
+					DataView = PCGEditorScriptingTest::GetSubsystem().GetNodeDataView(Component, NoiseNode.Get());
 				});
 			}
 
@@ -351,7 +448,7 @@ void FPCGToolsetExecutionSpec::Define()
 			TestTrue(TEXT("Deferred refresh preserves generated state until the scheduler ticks"), RuntimeState.IsGenerated());
 			ExceptionHandler->CaptureErrorsIn([this, Component, &DataView]()
 			{
-				DataView = UPCGToolset::GetNodeDataView(Component, NoiseNode.Get());
+				DataView = PCGEditorScriptingTest::GetSubsystem().GetNodeDataView(Component, NoiseNode.Get());
 			});
 
 			TestTrue(TEXT("Deferred refresh reports pending instead of returning stale capture"), DataView.Contains(TEXT("\"pending\"")));
@@ -361,6 +458,11 @@ void FPCGToolsetExecutionSpec::Define()
 		It(TEXT("requires an execution source rather than an actor"), [this]()
 		{
 			TestNotNull(TEXT("Volume"), Volume.Get());
+			if (Volume.Get() == nullptr)
+			{
+				return;
+			}
+
 			TestNotNull(TEXT("NoiseNode"), NoiseNode.Get());
 			if (Volume.Get() == nullptr || NoiseNode.Get() == nullptr)
 			{
@@ -373,9 +475,9 @@ void FPCGToolsetExecutionSpec::Define()
 			AddExpectedErrorPlain(TEXT("ExecutionSource must implement PCGGraphExecutionSource"), EAutomationExpectedErrorFlags::Contains, 3);
 			ExceptionHandler->CaptureErrorsIn([this, &MissingSourceData, &ActorData, &ActorSources]()
 			{
-				MissingSourceData = UPCGToolset::GetNodeDataView(nullptr, NoiseNode.Get());
-				ActorData = UPCGToolset::GetNodeDataView(Volume.Get(), NoiseNode.Get());
-				ActorSources = UPCGToolset::GetExecutionSources(Volume.Get());
+				MissingSourceData = PCGEditorScriptingTest::GetSubsystem().GetNodeDataView(nullptr, NoiseNode.Get());
+				ActorData = PCGEditorScriptingTest::GetSubsystem().GetNodeDataView(Volume.Get(), NoiseNode.Get());
+				ActorSources = PCGEditorScriptingTest::GetSubsystem().GetExecutionSources(Volume.Get());
 			});
 
 			ExpectExceptionContains(TEXT("ExecutionSource must implement PCGGraphExecutionSource"));
@@ -387,7 +489,17 @@ void FPCGToolsetExecutionSpec::Define()
 		It(TEXT("reflects the upstream point count after execution"), [this]()
 		{
 			TestNotNull(TEXT("World"), World.Get());
+			if (World.Get() == nullptr)
+			{
+				return;
+			}
+
 			TestNotNull(TEXT("Volume"), Volume.Get());
+			if (Volume.Get() == nullptr)
+			{
+				return;
+			}
+
 			TestNotNull(TEXT("NoiseNode"), NoiseNode.Get());
 			if (World.Get() == nullptr || Volume.Get() == nullptr || NoiseNode.Get() == nullptr)
 			{
@@ -407,7 +519,7 @@ void FPCGToolsetExecutionSpec::Define()
 			 */
 			Component->GetExecutionState().GetInspection().EnableInspection();
 
-			UPCGExecuteGraphInstanceAsyncResult* Result = UPCGToolset::ExecuteGraphInstance(Volume.Get());
+			UPCGExecuteGraphInstanceAsyncResult* Result = PCGEditorScriptingTest::GetSubsystem().ExecuteGraphInstance(Volume.Get());
 			TestNotNull(TEXT("AsyncResult"), Result);
 			if (Result == nullptr)
 			{
@@ -422,19 +534,41 @@ void FPCGToolsetExecutionSpec::Define()
 			FString DataView;
 			ExceptionHandler->CaptureErrorsIn([this, Component, &DataView]()
 			{
-				DataView = UPCGToolset::GetNodeDataView(Component, NoiseNode.Get(), TEXT("Out"),
+				DataView = PCGEditorScriptingTest::GetSubsystem().GetNodeDataView(Component, NoiseNode.Get(), TEXT("Out"),
 					/*AttributeName=*/TEXT(""), /*StartIndex=*/0, /*EndIndex=*/-1);
 			});
 
 			TestFalse(TEXT("DataView non-empty"), DataView.IsEmpty());
 			TestEqual(TEXT("DataView contains exactly 4 element entries"),
 				ExecutionTestHelpers::CountElementKeys(DataView), 4);
+
+			for (const int32 BoundaryIndex : {0, 4})
+			{
+				ExceptionHandler->CaptureErrorsIn([this, Component, BoundaryIndex, &DataView]()
+				{
+					DataView = PCGEditorScriptingTest::GetSubsystem().GetNodeDataView(
+						Component, NoiseNode.Get(), TEXT("Out"), FString(), BoundaryIndex, BoundaryIndex);
+				});
+
+				TestFalse(TEXT("Empty slice still returns a data-view object"), DataView.IsEmpty());
+				TestEqual(TEXT("Empty slice contains no element entries"), ExecutionTestHelpers::CountElementKeys(DataView), 0);
+			}
 		});
 
 		It(TEXT("captures on request and polls without rescheduling generation"), [this]()
 		{
 			TestNotNull(TEXT("World"), World.Get());
+			if (World.Get() == nullptr)
+			{
+				return;
+			}
+
 			TestNotNull(TEXT("Volume"), Volume.Get());
+			if (Volume.Get() == nullptr)
+			{
+				return;
+			}
+
 			TestNotNull(TEXT("NoiseNode"), NoiseNode.Get());
 			if (World.Get() == nullptr || Volume.Get() == nullptr || NoiseNode.Get() == nullptr)
 			{
@@ -443,6 +577,11 @@ void FPCGToolsetExecutionSpec::Define()
 
 			UPCGComponent* Component = Volume->PCGComponent;
 			TestNotNull(TEXT("Component"), Component);
+			if (Component == nullptr)
+			{
+				return;
+			}
+
 			UPCGSettings* Settings = NoiseNode->GetSettings();
 			TestNotNull(TEXT("Settings"), Settings);
 			if (Component == nullptr || Settings == nullptr)
@@ -453,7 +592,7 @@ void FPCGToolsetExecutionSpec::Define()
 			FString DataView;
 			ExceptionHandler->CaptureErrorsIn([this, Component, &DataView]()
 			{
-				DataView = UPCGToolset::GetNodeDataView(Component, NoiseNode.Get());
+				DataView = PCGEditorScriptingTest::GetSubsystem().GetNodeDataView(Component, NoiseNode.Get());
 			});
 
 			TestTrue(TEXT("First request reports pending capture"), DataView.Contains(TEXT("\"pending\"")));
@@ -461,7 +600,7 @@ void FPCGToolsetExecutionSpec::Define()
 			const FPCGTaskId GenerationTask = Component->GetExecutionState().GetGenerationTaskId();
 			ExceptionHandler->CaptureErrorsIn([this, Component, &DataView]()
 			{
-				DataView = UPCGToolset::GetNodeDataView(Component, NoiseNode.Get());
+				DataView = PCGEditorScriptingTest::GetSubsystem().GetNodeDataView(Component, NoiseNode.Get());
 			});
 
 			TestTrue(TEXT("Immediate poll remains pending"), DataView.Contains(TEXT("\"pending\"")));
@@ -474,7 +613,7 @@ void FPCGToolsetExecutionSpec::Define()
 				World->Tick(LEVELTICK_All, 1.0f / 30.0f);
 				ExceptionHandler->CaptureErrorsIn([this, Component, &DataView]()
 				{
-					DataView = UPCGToolset::GetNodeDataView(Component, NoiseNode.Get());
+					DataView = PCGEditorScriptingTest::GetSubsystem().GetNodeDataView(Component, NoiseNode.Get());
 				});
 			}
 
@@ -484,7 +623,7 @@ void FPCGToolsetExecutionSpec::Define()
 			const uint64 CaptureGeneration = Component->GetExecutionState().GetInspection().GetExecutedStacksGeneration();
 			ExceptionHandler->CaptureErrorsIn([this, &DataView, Component]()
 			{
-				DataView = UPCGToolset::GetNodeDataView(Component, NoiseNode.Get(), TEXT("Out"), TEXT(""), 0, -1);
+				DataView = PCGEditorScriptingTest::GetSubsystem().GetNodeDataView(Component, NoiseNode.Get(), TEXT("Out"), TEXT(""), 0, -1);
 			});
 
 			TestEqual(TEXT("Cached source returns the same four points"), ExecutionTestHelpers::CountElementKeys(DataView), 4);
@@ -508,13 +647,13 @@ void FPCGToolsetExecutionSpec::Define()
 
 			ExceptionHandler->CaptureErrorsIn([this, Component, &DataView]()
 			{
-				DataView = UPCGToolset::GetNodeDataView(Component, NoiseNode.Get());
+				DataView = PCGEditorScriptingTest::GetSubsystem().GetNodeDataView(Component, NoiseNode.Get());
 			});
 
 			TestTrue(TEXT("Multiple invocations require selection"), DataView.Contains(TEXT("\"selection_required\"")));
 			ExceptionHandler->CaptureErrorsIn([this, &DataView, Component, &StackPath]()
 			{
-				DataView = UPCGToolset::GetNodeDataView(Component, NoiseNode.Get(), TEXT("Out"), TEXT(""), 0, -1, StackPath);
+				DataView = PCGEditorScriptingTest::GetSubsystem().GetNodeDataView(Component, NoiseNode.Get(), TEXT("Out"), TEXT(""), 0, -1, StackPath);
 			});
 
 			TestEqual(TEXT("Selected invocation returns its data"), ExecutionTestHelpers::CountElementKeys(DataView), 4);
@@ -542,7 +681,7 @@ void FPCGToolsetExecutionSpec::Define()
 				CachedData->Data->TaggedData.Emplace_GetRef().Data = TextureData;
 				ExceptionHandler->CaptureErrorsIn([this, &DataView, Component, &StackPath]()
 				{
-					DataView = UPCGToolset::GetNodeDataView(Component, NoiseNode.Get(), TEXT("Out"), TEXT(""), 0, -1, StackPath);
+					DataView = PCGEditorScriptingTest::GetSubsystem().GetNodeDataView(Component, NoiseNode.Get(), TEXT("Out"), TEXT(""), 0, -1, StackPath);
 				});
 
 				TestTrue(TEXT("GPU readback without rendering is unavailable"), DataView.Contains(TEXT("rendering is unavailable")));
@@ -552,7 +691,7 @@ void FPCGToolsetExecutionSpec::Define()
 			Inspection.ClearInspectionData(/*bClearPerNodeExecutionData=*/false);
 			ExceptionHandler->CaptureErrorsIn([this, &DataView, Component, &StackPath]()
 			{
-				DataView = UPCGToolset::GetNodeDataView(Component, NoiseNode.Get(), TEXT("Out"), TEXT(""), 0, -1, StackPath);
+				DataView = PCGEditorScriptingTest::GetSubsystem().GetNodeDataView(Component, NoiseNode.Get(), TEXT("Out"), TEXT(""), 0, -1, StackPath);
 			});
 
 			TestTrue(TEXT("Missing cache is unavailable, not empty data"), DataView.Contains(TEXT("\"unavailable\"")));
@@ -585,7 +724,7 @@ void FPCGToolsetExecutionSpec::Define()
 			AddExpectedErrorPlain(TEXT("Node does not belong"));
 			ExceptionHandler->CaptureErrorsIn([this, Component, &OtherGraph, &DataView]()
 			{
-				DataView = UPCGToolset::GetNodeDataView(Component, OtherGraph->GetInputNode());
+				DataView = PCGEditorScriptingTest::GetSubsystem().GetNodeDataView(Component, OtherGraph->GetInputNode());
 			});
 
 			ExpectExceptionContains(TEXT("Node does not belong"));

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PCGEditorModule.h"
+#include "PCGEditorSubsystem.h"
 
 #include "PCGComponent.h"
 #include "PCGComponentVisualizer.h"
@@ -140,6 +141,8 @@ namespace PCGEditorModule
 
 void FPCGEditorModule::StartupModule()
 {
+	ScriptingToolsetRegistration.Emplace(UPCGEditorSubsystem::StaticClass());
+
 	// The Build.cs dependency guarantees the module is built and
 	// staged; this explicit load guarantees it is registered, regardless of which plugins a project enables.
 	FModuleManager::Get().LoadModule(TEXT("BlueprintEditorLibrary"));
@@ -197,6 +200,8 @@ void FPCGEditorModule::StartupModule()
 
 void FPCGEditorModule::ShutdownModule()
 {
+	ScriptingToolsetRegistration.Reset();
+
 	FCoreDelegates::OnPreExit.RemoveAll(this);
 
 	IPCGEditorModule::SetEditorModule(nullptr);
@@ -430,6 +435,8 @@ void FPCGEditorModule::OnPostEngineInit()
 
 void FPCGEditorModule::OnPreExit()
 {
+	ScriptingToolsetRegistration.Reset();
+
 	UnregisterPinColorAndIcons();
 }
 

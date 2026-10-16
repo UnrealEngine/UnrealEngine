@@ -34,4 +34,37 @@ FText UPCGToolsetSettings::GetSectionDescription() const
 }
 #endif
 
+TSet<FName> UPCGToolsetSettings::GetSubgraphDirectories() const
+{
+	TSet<FName> Directories;
+	for (const FDirectoryPath& DirPath : SubgraphDirectories)
+	{
+		Directories.Add(FName(*DirPath.Path));
+	}
+
+	return Directories;
+}
+
+TSet<FName> UPCGToolsetSettings::GetExamplesDirectories() const
+{
+	TSet<FName> Directories;
+	for (const FDirectoryPath& DirPath : ExampleGraphDirectories)
+	{
+		Directories.Add(FName(*DirPath.Path));
+	}
+
+	return Directories;
+}
+
+TSet<FName> UPCGToolsetSettings::GetInstantGraphDirectories() const
+{
+	TSet<FName> Directories;
+	for (const FDirectoryPath& DirPath : InstantGraphDirectories)
+	{
+		Directories.Add(FName(*DirPath.Path));
+	}
+
+	return Directories;
+}
+
 #undef LOCTEXT_NAMESPACE

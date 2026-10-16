@@ -34,7 +34,7 @@ namespace
 	}
 }
 
-namespace UE::PCGToolset
+namespace UE::PCGEditorScripting
 {
 	FString FPCGAttributePropertySelectorConverter::GetName() const
 	{
