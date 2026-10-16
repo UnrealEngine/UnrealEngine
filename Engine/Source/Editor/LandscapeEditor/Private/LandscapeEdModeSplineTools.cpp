@@ -6,6 +6,7 @@
 #include "Modules/ModuleManager.h"
 #include "InputCoreTypes.h"
 #include "Engine/EngineTypes.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "CollisionQueryParams.h"
 #include "Components/MeshComponent.h"
@@ -1759,6 +1760,12 @@ public:
 		bRevalidateSplineSelection = true;
 	}
 
+	/** A removed level is garbage collected right away, so a selection in it can't wait for the revalidation in Tick */
+	void OnPreLevelRemovedFromWorld(ULevel* InLevel, UWorld* InWorld)
+	{
+		SplineSelection->RemoveSelectionForLevel(InLevel);
+	}
+
 	virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override
 	{
 		// Retargeting, ending a Level Instance edit and undo/redo (if the selection's landscape can't be targeted) can leave elements selected that
@@ -1780,6 +1787,7 @@ public:
 		SplineSelection = NewObject<ULandscapeSplineSelection>(GetTransientPackage(), TEXT("LandscapeSplineSelection"), RF_Transactional);
 		bRevalidateSplineSelection = false;
 		FEdModeLandscape::TargetsListUpdated.AddRaw(this, &FLandscapeToolSplines::OnTargetsListUpdated);
+		FWorldDelegates::PreLevelRemovedFromWorld.AddRaw(this, &FLandscapeToolSplines::OnPreLevelRemovedFromWorld);
 
 		for (const FLandscapeListInfo& Info : EdMode->GetLandscapeList())
 		{
@@ -1796,6 +1804,7 @@ public:
 	virtual void ExitTool() override
 	{
 		FEdModeLandscape::TargetsListUpdated.RemoveAll(this);
+		FWorldDelegates::PreLevelRemovedFromWorld.RemoveAll(this);
 
 		SplineSelection->UpdatePropertiesWindows();
 

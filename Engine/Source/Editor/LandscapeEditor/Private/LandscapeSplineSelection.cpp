@@ -5,6 +5,7 @@
 #include "LandscapeSplineControlPoint.h"
 #include "LandscapeSplineSegment.h"
 #include "LandscapeSplinesComponent.h"
+#include "Engine/Level.h"
 
 #include "UnrealEdGlobals.h"
 #include "Editor/UnrealEdEngine.h"
@@ -178,6 +179,36 @@ void ULandscapeSplineSelection::DeSelectSegment(ULandscapeSplineSegment* Segment
 	{
 		UpdatePropertiesWindows();
 	}
+}
+
+void ULandscapeSplineSelection::RemoveSelectionForLevel(const ULevel* InLevel)
+{
+	auto IsInLevel = [InLevel](const UObject* SplineElement) { return SplineElement->GetTypedOuter<ULevel>() == InLevel; };
+	const TArray<ULandscapeSplineControlPoint*> ControlPointsToDeselect = GetSelectedSplineControlPoints().FilterByPredicate(IsInLevel);
+	const TArray<ULandscapeSplineSegment*> SegmentsToDeselect = GetSelectedSplineSegments().FilterByPredicate(IsInLevel);
+	if (ControlPointsToDeselect.IsEmpty() && SegmentsToDeselect.IsEmpty())
+	{
+		return;
+	}
+
+	for (ULandscapeSplineControlPoint* ControlPoint : ControlPointsToDeselect)
+	{
+		DeselectControlPoint(ControlPoint, ESplineNavigationFlags::None);
+	}
+
+	for (ULandscapeSplineSegment* Segment : SegmentsToDeselect)
+	{
+		DeSelectSegment(Segment, ESplineNavigationFlags::None);
+	}
+
+	// The navigation path runs through elements that aren't selected themselves, so it is rebuilt from what remains selected rather than searched
+	ResetNavigationPath();
+	if (!SelectedSplineControlPoints.IsEmpty() || !SelectedSplineSegments.IsEmpty())
+	{
+		BuildLinearPathFromLastSelectedPointInternal();
+	}
+
+	UpdatePropertiesWindows();
 }
 
 void ULandscapeSplineSelection::SelectConnected()

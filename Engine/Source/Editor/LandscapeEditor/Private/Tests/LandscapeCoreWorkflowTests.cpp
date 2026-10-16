@@ -25,9 +25,15 @@
 #include "IAssetViewport.h"
 #include "LandscapeEditorDetailCustomization_NewLandscape.h"
 #include "LandscapeEditorObject.h"
+#include "LandscapeEditorPrivate.h"
 #include "LandscapeEdModeTools.h"
 #include "LandscapeSettings.h"
+#include "LandscapeSplineControlPoint.h"
+#include "LandscapeSplineSelection.h"
+#include "LandscapeSplinesComponent.h"
 #include "LevelEditor.h"
+#include "LevelInstance/LevelInstanceActor.h"
+#include "LevelInstance/LevelInstanceSubsystem.h"
 #include "Layers/LayersSubsystem.h"
 #include "Tests/AutomationEditorCommon.h"
 #include "Framework/Application/SlateApplication.h"
@@ -268,6 +274,67 @@ TEST_CLASS_WITH_FLAGS(LandscapeCoreWorkflow, "Editor.Landscape", EAutomationTest
 		ASSERT_THAT(IsTrue(CreatedLandscape->IsUpToDate(), TEXT("The landscape still has pending edit layers updates.")));
 		ASSERT_THAT(AreEqual(ExistingComponent, LandscapeInfo->XYtoComponentMap.FindRef(OverlappedComponentKey),
 			TEXT("The overlapping component unexpectedly got mapped.")));
+	}
+
+	// Test verifies that a spline selection inside a Level Instance doesn't keep the Level Instance's level alive once its edit ends
+	TEST_METHOD(Verify_Spline_Selection_Is_Released_With_Its_Level)
+	{
+		ULevelInstanceSubsystem* LevelInstanceSubsystem = World->GetSubsystem<ULevelInstanceSubsystem>();
+		ASSERT_THAT(IsNotNull(LevelInstanceSubsystem, TEXT("The world has no Level Instance subsystem.")));
+
+		FEditorModeTools& EditorModeTools = GLevelEditorModeTools();
+		EditorModeTools.ActivateMode(LandscapeMode);
+		LandscapeEditMode = static_cast<FEdModeLandscape*>(EditorModeTools.GetActiveMode(LandscapeMode));
+		ASSERT_THAT(IsNotNull(LandscapeEditMode, TEXT("Landscape Mode is not active.")));
+
+		// A landscape in the persistent level keeps the mode targeting a landscape, and so the Splines tool active, once the Level Instance's
+		// landscape is gone
+		ASSERT_THAT(IsNotNull(CreateLandscape(), TEXT("Failed to create the persistent level's landscape.")));
+
+		// Instance an engine level so the test doesn't depend on project content. The edit is discarded, so nothing is saved.
+		ALevelInstance* LevelInstance = World->SpawnActor<ALevelInstance>();
+		ASSERT_THAT(IsNotNull(LevelInstance, TEXT("Failed to spawn the Level Instance.")));
+		const TSoftObjectPtr<UWorld> LevelInstanceWorld(FSoftObjectPath(TEXT("/Engine/Maps/Entry.Entry")));
+		ASSERT_THAT(IsTrue(LevelInstance->SetWorldAsset(LevelInstanceWorld), TEXT("Failed to set the Level Instance's level.")));
+
+		FText CannotEditReason;
+		ASSERT_THAT(IsTrue(LevelInstanceSubsystem->CanEditLevelInstance(LevelInstance, &CannotEditReason), CannotEditReason.ToString()));
+		LevelInstanceSubsystem->EditLevelInstance(LevelInstance);
+		ASSERT_THAT(IsTrue(LevelInstanceSubsystem->IsEditingLevelInstance(LevelInstance), TEXT("The Level Instance is not being edited.")));
+		ULevel* EditLevel = LevelInstanceSubsystem->GetLevelInstanceLevel(LevelInstance);
+		ASSERT_THAT(IsNotNull(EditLevel, TEXT("The Level Instance has no edit level.")));
+		ASSERT_THAT(AreEqual(EditLevel, World->GetCurrentLevel(), TEXT("The edit level is not the current level.")));
+
+		// Editing the Level Instance deactivates the other modes. New landscapes are created in the current level, i.e. inside the Level Instance
+		EditorModeTools.ActivateMode(LandscapeMode);
+		LandscapeEditMode = static_cast<FEdModeLandscape*>(EditorModeTools.GetActiveMode(LandscapeMode));
+		ASSERT_THAT(IsNotNull(LandscapeEditMode, TEXT("Landscape Mode is not active while editing the Level Instance.")));
+		ALandscape* Landscape = CreateLandscape();
+		ASSERT_THAT(IsNotNull(Landscape, TEXT("Failed to create the Level Instance's landscape.")));
+		ASSERT_THAT(AreEqual(EditLevel, Landscape->GetLevel(), TEXT("The landscape was not created inside the Level Instance.")));
+
+		Landscape->CreateSplineComponent();
+		ULandscapeSplinesComponent* SplinesComponent = Landscape->GetSplinesComponent();
+		ASSERT_THAT(IsNotNull(SplinesComponent, TEXT("The landscape has no splines component.")));
+		ULandscapeSplineControlPoint* ControlPoint = NewObject<ULandscapeSplineControlPoint>(SplinesComponent, NAME_None, RF_Transactional);
+		SplinesComponent->GetControlPoints().Add(ControlPoint);
+
+		LandscapeEditMode->SetCurrentTool(UE::Landscape::Editor::Private::Tool::Splines);
+		ASSERT_THAT(IsTrue(LandscapeEditMode->IsToolActive(UE::Landscape::Editor::Private::Tool::Splines), TEXT("The Splines tool is not active.")));
+		LandscapeEditMode->SelectAllSplineControlPoints(ESplineNavigationFlags::None);
+		ASSERT_THAT(IsTrue(ControlPoint->IsSplineSelected(), TEXT("The control point was not selected.")));
+
+		// Ending the edit removes the level from the world and garbage collects it right away. A spline selection still referencing it
+		// keeps it alive, which is reported as a leak.
+		const TWeakObjectPtr<ULevel> WeakEditLevel(EditLevel);
+		ASSERT_THAT(IsTrue(LevelInstanceSubsystem->CommitLevelInstance(LevelInstance, /*bDiscardEdits =*/true),
+			TEXT("Failed to discard the Level Instance edit.")));
+		ASSERT_THAT(IsFalse(WeakEditLevel.IsValid(/*bEvenIfGarbage =*/true), TEXT("The Level Instance's level was not garbage collected.")));
+		ASSERT_THAT(IsTrue(LandscapeEditMode->IsToolActive(UE::Landscape::Editor::Private::Tool::Splines),
+			TEXT("The Splines tool is no longer active.")));
+		TSet<AActor*> SelectedSplineOwners;
+		LandscapeEditMode->GetSelectedSplineOwners(SelectedSplineOwners);
+		ASSERT_THAT(IsTrue(SelectedSplineOwners.IsEmpty(), TEXT("The spline selection is not empty.")));
 	}
 
 	AFTER_EACH()

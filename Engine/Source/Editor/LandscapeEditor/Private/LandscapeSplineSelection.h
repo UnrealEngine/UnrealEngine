@@ -10,6 +10,7 @@
 class ULandscapeSplineControlPoint;
 class ULandscapeSplineSegment;
 class ULandscapeInfo;
+class ULevel;
 
 enum class ESplineNavigationFlags : uint8
 {
@@ -45,6 +46,9 @@ class ULandscapeSplineSelection : public UObject
 	void ClearSelection();
 	void DeselectControlPoint(ULandscapeSplineControlPoint* ControlPoint, ESplineNavigationFlags Flags);
 	void DeSelectSegment(ULandscapeSplineSegment* Segment, ESplineNavigationFlags Flags);
+
+	/** Deselects the control points and segments of a level that is about to be removed from the world, so they can be garbage collected with it */
+	void RemoveSelectionForLevel(const ULevel* InLevel);
 
 	void SelectConnected();
 	void SelectAllSplineSegments(const ULandscapeInfo& InLandscapeInfo);
