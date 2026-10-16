@@ -16,9 +16,7 @@
 #include "ProfilingDebugging/ResourceSize.h"
 #include "UObject/PrimaryAssetId.h"
 #include "Containers/VersePathFwd.h"
-#if WITH_EDITOR
-#include "UObject/AtomicName.h"
-#endif
+#include "UObject/NameTypes.h"
 
 #include "Object.generated.h"
 
@@ -1383,15 +1381,15 @@ public:
 #if WITH_EDITOR
 	/**
 	 * Legacy global editor preview INI platform name, or NAME_None when preview is inactive.
-	 * Published by the active editor engine on the game thread; safe to Load from any thread.
+	 * Published by the active editor engine on the game thread; safe to load from any thread.
 	 * This synchronizes the name only, not per-platform property maps or config reloads.
 	 * Per-window previews must use explicit platform context instead of this global.
 	 */
-	COREUOBJECT_API static FAtomicName ActivePreviewPlatformName;
+	COREUOBJECT_API static std::atomic<FName> ActivePreviewPlatformName;
 
 	/** Compatibility delegate backed by ActivePreviewPlatformName. Do not rebind or unbind. */
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnGetPreviewPlatform, FName&);
-	UE_DEPRECATED(6.0, "Use UObject::ActivePreviewPlatformName.Load() and check against NAME_None instead.")
+	UE_DEPRECATED(6.0, "Use UObject::ActivePreviewPlatformName.load() and check against NAME_None instead.")
 	COREUOBJECT_API static FOnGetPreviewPlatform OnGetPreviewPlatform;
 #endif
 

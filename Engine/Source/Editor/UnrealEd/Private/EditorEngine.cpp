@@ -1671,7 +1671,7 @@ void UEditorEngine::PreExit()
 	if (GEditor == this)
 	{
 		check(IsInGameThread());
-		UObject::ActivePreviewPlatformName.Store(NAME_None);
+		UObject::ActivePreviewPlatformName.store(NAME_None);
 
 		SetEnabledPreviewPlatformInfo(FEnabledPreviewPlatformInfo());
 	}
@@ -6975,7 +6975,7 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 			{
 				ActivePlatformName = NAME_None;
 			}
-			UObject::ActivePreviewPlatformName.Store(ActivePlatformName);
+			UObject::ActivePreviewPlatformName.store(ActivePlatformName);
 
 			// Push enabled preview platform info to RenderCore so it can be queried without dependency on UnrealEd
 			FEnabledPreviewPlatformInfo EnabledPreviewPlatformInfo;

@@ -19,6 +19,8 @@
 #include "Misc/UEOps.h"
 #include "Trace/Trace.h"
 
+#include <atomic>
+
 /*----------------------------------------------------------------------------
 	Definitions.
 ----------------------------------------------------------------------------*/
@@ -60,6 +62,9 @@ struct FMinimalName;
 struct FScriptName;
 struct FNumberedEntry;
 class FName;
+
+// Prevent instantiating the primary template before the specialization below is defined.
+template <> struct std::atomic<FName>;
 
 // Generic constructor/initializer struct to make Clang keep type debug info needed for debug visualizers
 struct FClangKeepDebugInfo {};
@@ -1273,7 +1278,7 @@ private:
 	friend const TCHAR* DebugFName(int32, int32);
 	friend const TCHAR* DebugFName(FName&);
 
-	friend class FAtomicName;
+	friend struct std::atomic<FName>;
 	friend struct FNameHelper;
 	friend FScriptName NameToScriptName(FName InName);
 	friend FMinimalName NameToMinimalName(FName InName);
@@ -1955,3 +1960,210 @@ template <> struct TIsContiguousContainer<FNameBuilder> { static constexpr inlin
 /** Update the Hash with the FName's text and number */
 class FBlake3;
 CORE_API void AppendHash(FBlake3& Builder, FName In);
+
+/**
+ * Lock-free atomic FName using a packed 64-bit representation, including display casing and number.
+ * Defined with FName so every user sees the specialization before instantiating std::atomic<FName>.
+ * Operations do not insert name-pool entries. Load/store/exchange/compare-exchange take no locks;
+ * wait/notify have the usual standard-library blocking behavior. Construction/destruction must not
+ * overlap accesses. Memory orders default to seq_cst. When decoding needs name-pool metadata,
+ * relaxed/consume loads and relaxed stores are strengthened to acquire/release (RMWs to acq_rel)
+ * to safely publish that immutable metadata; the other layouts forward memory orders unchanged.
+ * Compare-exchange and wait compare the full name identity, not FName's case-insensitive operator==.
+ */
+template <>
+struct std::atomic<FName>
+{
+	using value_type = FName;
+	static constexpr bool is_always_lock_free = std::atomic<uint64>::is_always_lock_free;
+
+	/** Constant-initialized to NAME_None without accessing the name pool. */
+	constexpr atomic() noexcept = default;
+	constexpr atomic(FName InitialValue) noexcept : Value(Pack(InitialValue)) {}
+	atomic(const atomic&) = delete;
+	atomic& operator=(const atomic&) = delete;
+	atomic& operator=(const atomic&) volatile = delete;
+
+	bool is_lock_free() const noexcept { return Value.is_lock_free(); }
+	bool is_lock_free() const volatile noexcept { return Value.is_lock_free(); }
+
+	FName operator=(FName Desired) noexcept { store(Desired); return Desired; }
+	FName operator=(FName Desired) volatile noexcept { store(Desired); return Desired; }
+	operator FName() const noexcept { return load(); }
+	operator FName() const volatile noexcept { return load(); }
+
+	[[nodiscard]] FName load(std::memory_order Order = std::memory_order_seq_cst) const noexcept
+	{
+		return Unpack(Value.load(LoadOrder(Order)));
+	}
+	[[nodiscard]] FName load(std::memory_order Order = std::memory_order_seq_cst) const volatile noexcept
+	{
+		return Unpack(Value.load(LoadOrder(Order)));
+	}
+
+	void store(FName Desired, std::memory_order Order = std::memory_order_seq_cst) noexcept
+	{
+		Value.store(Pack(Desired), StoreOrder(Order));
+	}
+	void store(FName Desired, std::memory_order Order = std::memory_order_seq_cst) volatile noexcept
+	{
+		Value.store(Pack(Desired), StoreOrder(Order));
+	}
+
+	FName exchange(FName Desired, std::memory_order Order = std::memory_order_seq_cst) noexcept
+	{
+		return Unpack(Value.exchange(Pack(Desired), ReadModifyWriteOrder(Order)));
+	}
+	FName exchange(FName Desired, std::memory_order Order = std::memory_order_seq_cst) volatile noexcept
+	{
+		return Unpack(Value.exchange(Pack(Desired), ReadModifyWriteOrder(Order)));
+	}
+
+	bool compare_exchange_weak(FName& Expected, FName Desired, std::memory_order Success, std::memory_order Failure) noexcept
+	{
+		return CompareExchange<true>(Value, Expected, Desired, Success, Failure);
+	}
+	bool compare_exchange_weak(FName& Expected, FName Desired, std::memory_order Success, std::memory_order Failure) volatile noexcept
+	{
+		return CompareExchange<true>(Value, Expected, Desired, Success, Failure);
+	}
+	bool compare_exchange_weak(FName& Expected, FName Desired, std::memory_order Order = std::memory_order_seq_cst) noexcept
+	{
+		return compare_exchange_weak(Expected, Desired, Order, FailureOrder(Order));
+	}
+	bool compare_exchange_weak(FName& Expected, FName Desired, std::memory_order Order = std::memory_order_seq_cst) volatile noexcept
+	{
+		return compare_exchange_weak(Expected, Desired, Order, FailureOrder(Order));
+	}
+
+	bool compare_exchange_strong(FName& Expected, FName Desired, std::memory_order Success, std::memory_order Failure) noexcept
+	{
+		return CompareExchange<false>(Value, Expected, Desired, Success, Failure);
+	}
+	bool compare_exchange_strong(FName& Expected, FName Desired, std::memory_order Success, std::memory_order Failure) volatile noexcept
+	{
+		return CompareExchange<false>(Value, Expected, Desired, Success, Failure);
+	}
+	bool compare_exchange_strong(FName& Expected, FName Desired, std::memory_order Order = std::memory_order_seq_cst) noexcept
+	{
+		return compare_exchange_strong(Expected, Desired, Order, FailureOrder(Order));
+	}
+	bool compare_exchange_strong(FName& Expected, FName Desired, std::memory_order Order = std::memory_order_seq_cst) volatile noexcept
+	{
+		return compare_exchange_strong(Expected, Desired, Order, FailureOrder(Order));
+	}
+
+	// Match the standard library: some platforms do not yet support atomic wait/notify.
+#if defined(__cpp_lib_atomic_wait) && __cpp_lib_atomic_wait >= 201907L
+	void wait(FName Old, std::memory_order Order = std::memory_order_seq_cst) const noexcept
+	{
+		Value.wait(Pack(Old), Order);
+	}
+	void notify_one() noexcept { Value.notify_one(); }
+	void notify_all() noexcept { Value.notify_all(); }
+#endif // __cpp_lib_atomic_wait
+
+private:
+	static constexpr uint64 Pack(FName Name) noexcept
+	{
+#if WITH_CASE_PRESERVING_NAME
+		uint64 Packed = Name.DisplayIndex.ToUnstableInt();
+#else
+		uint64 Packed = Name.ComparisonIndex.ToUnstableInt();
+#endif
+#if UE_FNAME_OUTLINE_NUMBER
+#if WITH_CASE_PRESERVING_NAME
+		Packed |= uint64(Name.ComparisonIndex.ToUnstableInt()) << 32;
+#endif
+#else
+		Packed |= uint64(Name.Number) << 32;
+#endif
+		return Packed;
+	}
+
+	static FName Unpack(uint64 Snapshot) noexcept
+	{
+		const FNameEntryId DisplayId = FNameEntryId::FromUnstableInt(uint32(Snapshot));
+		FName Result;
+#if WITH_CASE_PRESERVING_NAME
+		Result.DisplayIndex = DisplayId;
+#endif
+#if UE_FNAME_OUTLINE_NUMBER
+		// Keep the original, potentially numbered entries. Do not resolve and re-intern them.
+#if WITH_CASE_PRESERVING_NAME
+		Result.ComparisonIndex = FNameEntryId::FromUnstableInt(uint32(Snapshot >> 32));
+#else
+		Result.ComparisonIndex = DisplayId;
+#endif
+#else
+		// Display entries retain their immutable comparison ID. Avoid the pool entirely for None.
+		Result.ComparisonIndex = DisplayId ? FName::GetComparisonIdFromDisplayId(DisplayId) : DisplayId;
+		Result.Number = uint32(Snapshot >> 32);
+#endif
+		return Result;
+	}
+
+	// The 12-byte layout omits ComparisonIndex from storage and reads it from the name pool.
+	// Even relaxed publication must synchronize construction of that entry before decoding it.
+	static constexpr std::memory_order LoadOrder(std::memory_order Order) noexcept
+	{
+#if WITH_CASE_PRESERVING_NAME && !UE_FNAME_OUTLINE_NUMBER
+		if (Order == std::memory_order_relaxed || Order == std::memory_order_consume)
+		{
+			return std::memory_order_acquire;
+		}
+#endif
+		return Order;
+	}
+
+	static constexpr std::memory_order StoreOrder(std::memory_order Order) noexcept
+	{
+#if WITH_CASE_PRESERVING_NAME && !UE_FNAME_OUTLINE_NUMBER
+		if (Order == std::memory_order_relaxed)
+		{
+			return std::memory_order_release;
+		}
+#endif
+		return Order;
+	}
+
+	static constexpr std::memory_order ReadModifyWriteOrder(std::memory_order Order) noexcept
+	{
+#if WITH_CASE_PRESERVING_NAME && !UE_FNAME_OUTLINE_NUMBER
+		if (Order != std::memory_order_seq_cst)
+		{
+			return std::memory_order_acq_rel;
+		}
+#endif
+		return Order;
+	}
+
+	static constexpr std::memory_order FailureOrder(std::memory_order Order) noexcept
+	{
+		return Order == std::memory_order_acq_rel ? std::memory_order_acquire
+			: Order == std::memory_order_release ? std::memory_order_relaxed : Order;
+	}
+
+	template <bool bWeak, typename AtomicType>
+	static bool CompareExchange(AtomicType& Storage, FName& Expected, FName Desired, std::memory_order Success, std::memory_order Failure) noexcept
+	{
+		uint64 ExpectedBits = Pack(Expected);
+		bool bExchanged;
+		if constexpr (bWeak)
+		{
+			bExchanged = Storage.compare_exchange_weak(ExpectedBits, Pack(Desired), ReadModifyWriteOrder(Success), LoadOrder(Failure));
+		}
+		else
+		{
+			bExchanged = Storage.compare_exchange_strong(ExpectedBits, Pack(Desired), ReadModifyWriteOrder(Success), LoadOrder(Failure));
+		}
+		if (!bExchanged)
+		{
+			Expected = Unpack(ExpectedBits);
+		}
+		return bExchanged;
+	}
+
+	static_assert(is_always_lock_free, "std::atomic<FName> requires lock-free 64-bit atomics");
+	std::atomic<uint64> Value{0};
+};

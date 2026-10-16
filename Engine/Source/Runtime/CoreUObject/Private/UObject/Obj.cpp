@@ -208,7 +208,7 @@ static UPackage*			GObjTransientPkg								= NULL;
 	static FUObjectAnnotationSparse<FPropagatedEditChangeAnnotation, true> PropagatedEditChangeAnnotation;
 	UObject::FAssetRegistryTag::FOnGetObjectAssetRegistryTagsWithContext UObject::FAssetRegistryTag::OnGetExtraObjectTagsWithContext;
 	UObject::FAssetRegistryTagMetadata::FOnGetObjectAssetRegistryTagMetadata UObject::FAssetRegistryTagMetadata::OnGetExtraObjectTagMetadata;
-	FAtomicName UObject::ActivePreviewPlatformName;
+	std::atomic<FName> UObject::ActivePreviewPlatformName;
 
 	// This delegate was always assumed to be bound/unbound only by the editor, not by user code.
 	// Preserve compatibility for legacy readers, not custom preview-platform providers.
@@ -216,7 +216,7 @@ static UPackage*			GObjTransientPkg								= NULL;
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UObject::FOnGetPreviewPlatform UObject::OnGetPreviewPlatform = UObject::FOnGetPreviewPlatform::CreateLambda([](FName& OutName)
 	{
-		const FName PreviewPlatformName = UObject::ActivePreviewPlatformName.Load();
+		const FName PreviewPlatformName = UObject::ActivePreviewPlatformName.load();
 		if (!PreviewPlatformName.IsNone())
 		{
 			OutName = PreviewPlatformName;
@@ -3181,7 +3181,7 @@ private:
 #if WITH_EDITOR
 		else if (bIsPerPlatformConfig)
 		{
-			const FName PreviewPlatform = UObject::ActivePreviewPlatformName.Load();
+			const FName PreviewPlatform = UObject::ActivePreviewPlatformName.load();
 			if (PreviewPlatform != NAME_None)
 			{
 				FString PreviewPlatformStr = PreviewPlatform.ToString();

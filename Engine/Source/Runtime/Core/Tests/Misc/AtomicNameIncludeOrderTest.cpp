@@ -1,0 +1,27 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Check the opposite include order from AtomicNameTest.cpp.
+#include <atomic>
+#include "UObject/NameTypes.h"
+
+#if WITH_TESTS
+
+#include "Tests/TestHarnessAdapter.h"
+
+static_assert(sizeof(std::atomic<FName>) == sizeof(uint64));
+static_assert(std::atomic<FName>::is_always_lock_free);
+
+TEST_CASE_NAMED(FAtomicNameIncludeOrderTest, "System::Core::Misc::AtomicName::IncludeOrder", "[ApplicationContextMask][EngineFilter]")
+{
+	static constinit std::atomic<FName> DefaultName;
+	CHECK(DefaultName.load().IsNone());
+
+	const FName Name(TEXT("AtomicNameIncludeOrder_17"));
+	std::atomic<FName> Initialized(Name);
+	CHECK(Initialized.load() == Name);
+	CHECK(Initialized.load().IsEqual(Name, ENameCase::CaseSensitive));
+	Initialized.store(NAME_None);
+	CHECK(Initialized.load().IsNone());
+}
+
+#endif // WITH_TESTS

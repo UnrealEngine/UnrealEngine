@@ -209,7 +209,7 @@ void SStaticMeshEditorViewport::RefreshViewport()
 
 #if WITH_EDITORONLY_DATA && WITH_EDITOR
 		// Snapshot the legacy global preview override without accessing editor-engine state.
-		const FName PlatformName = UObject::ActivePreviewPlatformName.Load();
+		const FName PlatformName = UObject::ActivePreviewPlatformName.load();
 		if (PlatformName != NAME_None)
 		{
 			LODVisualizer->SetCurrentPlatform(PlatformName.ToString());
