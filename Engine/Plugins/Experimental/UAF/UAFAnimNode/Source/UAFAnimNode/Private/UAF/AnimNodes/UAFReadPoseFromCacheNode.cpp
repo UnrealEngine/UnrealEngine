@@ -14,7 +14,7 @@ namespace UE::UAF
 	{
 		InitializeAs<FUAFReadPoseFromCacheNode>(Context);
 
-		PushCachedPoseAnimOp.SetCachedPoseName(InDesc.CachedPoseName.GetValue(Context.GetVariablesOwner()));
+		PushCachedPoseAnimOp.SetCachedPoseKey(FUAFCachedPoseKey::FromName(InDesc.CachedPoseName.GetValue(Context.GetVariablesOwner())));
 		SetPostAnimOp(&PushCachedPoseAnimOp);
 	}
 

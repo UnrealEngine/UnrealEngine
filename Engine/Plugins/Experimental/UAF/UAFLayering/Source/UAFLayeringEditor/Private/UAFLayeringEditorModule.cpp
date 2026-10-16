@@ -12,9 +12,11 @@
 #include "UAFLayeringEditorMode.h"
 #include "UAFLayeringStyle.h"
 #include "UAFLayerStack.h"
+#include "Customizations/UAFLayerContentInputSourceCustomization.h"
 #include "Customizations/UAFLayerDetailCustomization.h"
 #include "Features/IModularFeatures.h"
 #include "Layers/UAFLayer.h"
+#include "LayeringUncookedOnlyTypes.h"
 #include "PropertyEditorModule.h"
 #include "RewindDebugger/UAFLayeringTraceModule.h"
 #include "RewindDebugger/UAFLayerTrack.h"
@@ -52,6 +54,7 @@ void FUAFLayeringEditorModule::StartupModule()
 	// Detail customization for UAF Layer
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	PropertyEditorModule.RegisterCustomClassLayout(UUAFLayer::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FUAFLayerDetailCustomization::MakeInstance));
+	PropertyEditorModule.RegisterCustomPropertyTypeLayout(StaticEnum<EUAFLayerContentInputSource>()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FUAFLayerContentInputSourceCustomization::MakeInstance));
 
 	// Build Document Args
 	UE::Workspace::FObjectDocumentArgs LayerStackDocumentArgs;
@@ -117,6 +120,7 @@ void FUAFLayeringEditorModule::ShutdownModule()
 		if (FPropertyEditorModule* PropertyEditorModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 		{
 			PropertyEditorModule->UnregisterCustomClassLayout(UUAFLayer::StaticClass()->GetFName());
+			PropertyEditorModule->UnregisterCustomPropertyTypeLayout(StaticEnum<EUAFLayerContentInputSource>()->GetFName());
 		}
 		
 		// Unregister document type for layer stack class from workspace 

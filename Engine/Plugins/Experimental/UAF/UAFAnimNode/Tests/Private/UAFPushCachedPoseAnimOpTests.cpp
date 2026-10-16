@@ -62,14 +62,14 @@ namespace UE::UAF::Tests::PushCachedPose
 			return true;
 		}
 
-		void CachePose(FName PoseName)
+		void CachePose(const FUAFCachedPoseKey& Key)
 		{
 			FPoseValueBundleStack Bundle(Evaluator->GetActiveNamedSet());
 			Bundle.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local));
 			Evaluator->GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(Bundle)));
 
 			FUAFPopAndCachePoseAnimOp CacheOp;
-			CacheOp.SetCachedPoseName(PoseName);
+			CacheOp.SetCachedPoseKey(Key);
 			CacheOp.EvaluateValues(*Evaluator);
 		}
 
@@ -88,6 +88,8 @@ namespace UE::UAF::Tests::PushCachedPose
 	public:
 		FScopedMissingCachedPoseWarningCounter()
 		{
+			// Warnings of earlier tests may still be buffered, they must not reach this counter
+			GLog->Flush();
 			GLog->AddOutputDevice(this);
 		}
 
@@ -131,10 +133,10 @@ TEST_CASE("FUAFPushCachedPoseAnimOp.PushesCachedPose", "[UAF][UAFAnimNode][unit]
 	REQUIRE(Fixture.Setup());
 	FScopedMissingCachedPoseWarningCounter WarningCounter;
 
-	Fixture.CachePose("TestCachedPose");
+	Fixture.CachePose(FUAFCachedPoseKey::FromName("TestCachedPose"));
 
 	FUAFPushCachedPoseAnimOp PushOp;
-	PushOp.SetCachedPoseName("TestCachedPose");
+	PushOp.SetCachedPoseKey(FUAFCachedPoseKey::FromName("TestCachedPose"));
 	PushOp.EvaluateValues(*Fixture.Evaluator);
 
 	CHECK_FALSE(Fixture.PopIsRefPose());
@@ -151,7 +153,7 @@ TEST_CASE("FUAFPushCachedPoseAnimOp.MissingCachedPosePushesRefPoseAndWarnsOnce",
 	FScopedMissingCachedPoseWarningCounter WarningCounter;
 
 	FUAFPushCachedPoseAnimOp PushOp;
-	PushOp.SetCachedPoseName("TestCachedPose");
+	PushOp.SetCachedPoseKey(FUAFCachedPoseKey::FromName("TestCachedPose"));
 
 	PushOp.EvaluateValues(*Fixture.Evaluator);
 	CHECK(Fixture.PopIsRefPose());
@@ -172,13 +174,13 @@ TEST_CASE("FUAFPushCachedPoseAnimOp.CachedPoseMissingAgainWarnsAgain", "[UAF][UA
 	FScopedMissingCachedPoseWarningCounter WarningCounter;
 
 	FUAFPushCachedPoseAnimOp PushOp;
-	PushOp.SetCachedPoseName("TestCachedPose");
+	PushOp.SetCachedPoseKey(FUAFCachedPoseKey::FromName("TestCachedPose"));
 
 	PushOp.EvaluateValues(*Fixture.Evaluator);
 	CHECK(Fixture.PopIsRefPose());
 
 	REQUIRE(Fixture.ResetEvaluator());
-	Fixture.CachePose("TestCachedPose");
+	Fixture.CachePose(FUAFCachedPoseKey::FromName("TestCachedPose"));
 	PushOp.EvaluateValues(*Fixture.Evaluator);
 	CHECK_FALSE(Fixture.PopIsRefPose());
 
@@ -202,4 +204,45 @@ TEST_CASE("FUAFPushCachedPoseAnimOp.UnsetNameDoesNotWarn", "[UAF][UAFAnimNode][u
 
 	CHECK(Fixture.PopIsRefPose());
 	CHECK(WarningCounter.GetNumWarnings() == 0);
+}
+
+TEST_CASE("FUAFPushCachedPoseAnimOp.PrivateKeyPushesCachedPose", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	// Only the same owner and index find a privately cached pose, the debug name is not part of the key
+	FMemMark MemMark(FMemStack::Get());
+	FEvaluatorFixture Fixture;
+	REQUIRE(Fixture.Setup());
+
+	int32 Owner = 0;
+	int32 OtherOwner = 0;
+	Fixture.CachePose(FUAFCachedPoseKey::Private(&Owner, 1, "Writer"));
+
+	FUAFPushCachedPoseAnimOp PushOp;
+	PushOp.SetCachedPoseKey(FUAFCachedPoseKey::Private(&Owner, 1, "Reader"));
+	PushOp.EvaluateValues(*Fixture.Evaluator);
+	CHECK_FALSE(Fixture.PopIsRefPose());
+
+	PushOp.SetCachedPoseKey(FUAFCachedPoseKey::Private(&Owner, 2));
+	PushOp.EvaluateValues(*Fixture.Evaluator);
+	CHECK(Fixture.PopIsRefPose());
+
+	PushOp.SetCachedPoseKey(FUAFCachedPoseKey::Private(&OtherOwner, 1));
+	PushOp.EvaluateValues(*Fixture.Evaluator);
+	CHECK(Fixture.PopIsRefPose());
+}
+
+TEST_CASE("FUAFCachedPoseKey.Identity", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	int32 Owner = 0;
+
+	CHECK_FALSE(FUAFCachedPoseKey().IsValid());
+	CHECK(FUAFCachedPoseKey::FromName("Pose").IsValid());
+	CHECK(FUAFCachedPoseKey::Private(&Owner, 0).IsValid());
+
+	CHECK(FUAFCachedPoseKey::FromName("Pose") == FUAFCachedPoseKey::FromName("Pose"));
+	CHECK(FUAFCachedPoseKey::FromName("Pose") != FUAFCachedPoseKey::FromName("Other"));
+	CHECK(FUAFCachedPoseKey::FromName("Pose") != FUAFCachedPoseKey::Private(&Owner, 0, "Pose"));
+	CHECK(FUAFCachedPoseKey::Private(&Owner, 0) != FUAFCachedPoseKey::Private(&Owner, 1));
+	CHECK(FUAFCachedPoseKey::Private(&Owner, 0, "A") == FUAFCachedPoseKey::Private(&Owner, 0, "B"));
+	CHECK(GetTypeHash(FUAFCachedPoseKey::Private(&Owner, 0, "A")) == GetTypeHash(FUAFCachedPoseKey::Private(&Owner, 0, "B")));
 }

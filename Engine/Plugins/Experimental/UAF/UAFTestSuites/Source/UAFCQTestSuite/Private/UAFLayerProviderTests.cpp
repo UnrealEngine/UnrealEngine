@@ -6,9 +6,13 @@
 #include "CQTest.h"
 
 #include "AnimNode/UAFRunAnimNodeComponent.h"
+#include "AnimNodes/UAFCacheLayerInputNode.h"
+#include "AnimNodes/UAFReadCachedLayerInputNode.h"
+#include "Layers/UAFBaseLayer.h"
 #include "Layers/UAFExternalPoseProvider.h"
 #include "Layers/UAFLayer.h"
 #include "Layers/UAFLayerContentProviderBase.h"
+#include "Layers/UAFMontageProvider.h"
 #include "LayeringUncookedOnlyTypes.h"
 #include "Logging/TokenizedMessage.h"
 #include "Misc/AssertionMacros.h"
@@ -17,6 +21,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
+#include "UAF/AnimNodes/Montage/UAFMontageSlotNode.h"
 #include "UAF/AnimNodes/UAFMakeAndCacheAdditivePoseNode.h"
 #include "UAF/AnimNodes/UAFUseExternalPoseNode.h"
 #include "UAF/AnimNodes/UAFWritePoseToCacheNode.h"
@@ -225,6 +230,93 @@ TEST_CLASS(FUAFExternalPoseProviderTests, "Animation.UAF.Layering")
 
 		ASSERT_THAT(IsNull(Provider.GetMutable().CreateLayerContentTrait(Context),
 			TEXT("Trait generation is unsupported and must not produce an output pin")));
+	}
+};
+
+// Content that consumes its layer input must not depend on when it evaluates that input,
+// e.g. an override slot evaluates its fallback after the override while blending back to it.
+TEST_CLASS(FUAFLayerContentProviderWithInputTests, "Animation.UAF.Layering")
+{
+	static constexpr int32 TestLayerIndex = 2;
+
+	// A montage layer reads its layer input by default
+	static TInstancedStruct<FUAFLayerContentProviderBase> MakeMontageProvider()
+	{
+		TInstancedStruct<FUAFLayerContentProviderBase> Provider;
+		Provider.InitializeAsScriptStruct(FUAFMontageProvider::StaticStruct());
+		return Provider;
+	}
+
+	TEST_METHOD(AnimNodeDesc_LayerCachesPreviousLayerOutputAroundItsContent)
+	{
+		TStrongObjectPtr<UUAFLayer> Layer(NewObject<UUAFLayer>(GetTransientPackage()));
+		Layer->RenameLayer("MontageLayer");
+		TInstancedStruct<FUAFLayerContentProviderBase> Provider = MakeMontageProvider();
+
+		ExternalPoseProviderHelpers::FCompileReportScope Reports;
+		Layering::FLayerAnimNodeCreationContext Context(Reports.Settings);
+		Context.Layer = Layer.Get();
+		Context.LayerIndex = TestLayerIndex;
+
+		FUAFAnimNodeDescEx AnimNodeData;
+		ASSERT_THAT(IsTrue(Provider.GetMutable().CreateLayerContentAnimNodeDesc(Context, AnimNodeData)));
+
+		const Layering::FUAFCacheLayerInputNodeDesc* CacheDesc = AnimNodeData.Get().GetPtr<Layering::FUAFCacheLayerInputNodeDesc>();
+		ASSERT_THAT(IsNotNull(CacheDesc, TEXT("The cache node must wrap the content, so it runs before any of the content's AnimOps")));
+		ASSERT_THAT(AreEqual(TestLayerIndex, CacheDesc->LayerIndex, TEXT("The cache node must key the pose by the layer that reads it")));
+
+		const FUAFMontageSlotNodeDesc* SlotDesc = CacheDesc->Input.GetPtr<FUAFMontageSlotNodeDesc>();
+		ASSERT_THAT(IsNotNull(SlotDesc, TEXT("The montage slot must sit directly inside the cache node")));
+
+		const Layering::FUAFReadCachedLayerInputNodeDesc* ReadDesc = SlotDesc->Input.Get().GetPtr<Layering::FUAFReadCachedLayerInputNodeDesc>();
+		ASSERT_THAT(IsNotNull(ReadDesc, TEXT("The slot input must read the cached pose instead of copying the top of the stack")));
+		ASSERT_THAT(AreEqual(CacheDesc->LayerIndex, ReadDesc->LayerIndex, TEXT("The reader and the cache node must derive the same key")));
+
+		ASSERT_THAT(AreEqual(0, Reports.Errors.Num()));
+	}
+
+	// Without a valid layer index no key can be derived for the cached pose, which must fail the compile instead of producing a broken node
+	TEST_METHOD(AnimNodeDesc_InvalidLayerIndexReportsCompileError)
+	{
+		TStrongObjectPtr<UUAFLayer> Layer(NewObject<UUAFLayer>(GetTransientPackage()));
+		Layer->RenameLayer("MontageLayer");
+		TInstancedStruct<FUAFLayerContentProviderBase> Provider = MakeMontageProvider();
+
+		ExternalPoseProviderHelpers::FCompileReportScope Reports;
+		Layering::FLayerAnimNodeCreationContext Context(Reports.Settings);
+		Context.Layer = Layer.Get();
+
+		FUAFAnimNodeDescEx AnimNodeData;
+		ASSERT_THAT(IsFalse(Provider.GetMutable().CreateLayerContentAnimNodeDesc(Context, AnimNodeData),
+			TEXT("A layer that reads its layer input without a layer index must not compile")));
+		ASSERT_THAT(AreEqual(1, Reports.Errors.Num(), TEXT("The invalid layer index must be reported as a compile error")));
+	}
+
+	// The base layer caches the pose handed to the layer stack the same way every other layer caches the previous layer output
+	TEST_METHOD(AnimNodeDesc_BaseLayerCachesPoseHandedToLayerStack)
+	{
+		TStrongObjectPtr<UUAFBaseLayer> BaseLayer(NewObject<UUAFBaseLayer>(GetTransientPackage()));
+		TInstancedStruct<FUAFLayerContentProviderBase> Provider = MakeMontageProvider();
+
+		ExternalPoseProviderHelpers::FCompileReportScope Reports;
+		Layering::FLayerAnimNodeCreationContext Context(Reports.Settings);
+		Context.Layer = BaseLayer.Get();
+		Context.LayerIndex = 0;
+
+		FUAFAnimNodeDescEx AnimNodeData;
+		ASSERT_THAT(IsTrue(Provider.GetMutable().CreateLayerContentAnimNodeDesc(Context, AnimNodeData)));
+
+		const Layering::FUAFCacheLayerInputNodeDesc* CacheDesc = AnimNodeData.Get().GetPtr<Layering::FUAFCacheLayerInputNodeDesc>();
+		ASSERT_THAT(IsNotNull(CacheDesc, TEXT("The base layer must wrap its content in a cache node")));
+		ASSERT_THAT(AreEqual(0, CacheDesc->LayerIndex, TEXT("The base layer input must be keyed by the base layer index")));
+
+		const FUAFMontageSlotNodeDesc* SlotDesc = CacheDesc->Input.GetPtr<FUAFMontageSlotNodeDesc>();
+		ASSERT_THAT(IsNotNull(SlotDesc, TEXT("The montage slot must sit directly inside the cache node")));
+
+		const Layering::FUAFReadCachedLayerInputNodeDesc* ReadDesc = SlotDesc->Input.Get().GetPtr<Layering::FUAFReadCachedLayerInputNodeDesc>();
+		ASSERT_THAT(IsNotNull(ReadDesc, TEXT("The base layer must read the cached pose instead of copying the top of the stack")));
+		ASSERT_THAT(AreEqual(0, ReadDesc->LayerIndex, TEXT("The reader and the cache node must derive the same key")));
+		ASSERT_THAT(AreEqual(0, Reports.Errors.Num()));
 	}
 };
 

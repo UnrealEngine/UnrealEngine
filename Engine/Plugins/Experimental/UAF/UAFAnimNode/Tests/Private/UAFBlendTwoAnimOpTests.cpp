@@ -104,20 +104,20 @@ namespace UE::UAF::Tests::BlendTwo
 			Evaluator->GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(Pose)));
 
 			FUAFPopAndCachePoseAnimOp CacheOp;
-			CacheOp.SetCachedPoseName(PoseName);
+			CacheOp.SetCachedPoseKey(FUAFCachedPoseKey::FromName(PoseName));
 			CacheOp.EvaluateValues(*Evaluator);
 		}
 
 		void PushCachedPose(FName PoseName)
 		{
 			FUAFPushCachedPoseAnimOp PushOp;
-			PushOp.SetCachedPoseName(PoseName);
+			PushOp.SetCachedPoseKey(FUAFCachedPoseKey::FromName(PoseName));
 			PushOp.EvaluateValues(*Evaluator);
 		}
 
 		const FPoseValueBundle& GetCachedPose(FName PoseName) const
 		{
-			const FPoseValueBundleCoWRef* CachedPose = Evaluator->FindCachedPose(PoseName);
+			const FPoseValueBundleCoWRef* CachedPose = Evaluator->FindCachedPose(FUAFCachedPoseKey::FromName(PoseName));
 			REQUIRE(CachedPose != nullptr);
 			return CachedPose->Get();
 		}

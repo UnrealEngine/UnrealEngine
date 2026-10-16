@@ -15,9 +15,9 @@ namespace UE::UAF
 		InitializeAs<FUAFWritePoseToCacheNode>(Context);
 		InitializeModifier(Context, InDesc);
 
-		const FName CachedName = InDesc.CachedPoseName.GetValue(Context.GetVariablesOwner());
-		CachePoseAnimOp.SetCachedPoseName(CachedName);
-		PushCachedPoseAnimOp.SetCachedPoseName(CachedName);
+		const FUAFCachedPoseKey CachedPoseKey = FUAFCachedPoseKey::FromName(InDesc.CachedPoseName.GetValue(Context.GetVariablesOwner()));
+		CachePoseAnimOp.SetCachedPoseKey(CachedPoseKey);
+		PushCachedPoseAnimOp.SetCachedPoseKey(CachedPoseKey);
 
 		CachePoseOps.Add(&CachePoseAnimOp);
 		if (InDesc.bAutoPushCachedPoseReference)
