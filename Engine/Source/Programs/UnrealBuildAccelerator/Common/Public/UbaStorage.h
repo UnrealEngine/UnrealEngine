@@ -127,6 +127,7 @@ namespace uba
 		WorkManager& workManager;
 		const tchar* rootDir;
 		u64 casCapacityBytes = 20llu * 1024 * 1024 * 1024;
+		u64 casCapacityCount = 0; // Max number of cas files on disk. 0 means no limit
 		u64 ntfsCompressionMinFileSize = InvalidValue; // Set to enable NTFS compression for files at or above this size
 		u32 fileEntryTableWipeThreshold = 1'000'000;
 		u32 maxParallelCopyOrLink = 1000;
@@ -254,9 +255,12 @@ namespace uba
 
 		void CasEntryAccessed(CasEntry& entry);
 		void CasEntryWritten(CasEntry& entry, u64 size);
-		void CasEntryDeleted(CasEntry& entry, u64 size);
+		void CasEntryDeleted(CasEntry& entry);
 		void AttachEntry(CasEntry& entry);
+		void AttachEntryNewest(CasEntry& entry);
 		void DetachEntry(CasEntry& entry);
+		bool HasCasCapacity() const { return m_casCapacityBytes || m_casCapacityCount; }
+		bool IsWithinCasCapacity(u64 bytes, u64 count) const { return (!m_casCapacityBytes || bytes <= m_casCapacityBytes) && (!m_casCapacityCount || count <= m_casCapacityCount); }
 		void TraverseAllCasFiles(const tchar* dir, const Function<void(const StringBufferBase& fullPath, const DirectoryEntry& e)>& func, bool allowParallel = false);
 		void TraverseAllCasFiles(const Function<void(const CasKey& key, u64 size)>& func, bool allowParallel = false);
 		bool CheckAllCasFiles(u64 checkContentOfFilesNewerThanTime = ~u64(0));
@@ -367,6 +371,9 @@ namespace uba
 		u64 m_casQueuedDeleteBytes = 0;
 		u64 m_casMaxBytes = 0;
 		u64 m_casCapacityBytes = 0;
+		u64 m_casTotalCount = 0;
+		u64 m_casQueuedDeleteCount = 0;
+		u64 m_casCapacityCount = 0;
 		u64 m_ntfsCompressionMinFileSize = InvalidValue;
 		u64 m_casEvictedBytes = 0;
 		u32 m_casEvictedCount = 0;

@@ -52,6 +52,7 @@ namespace uba
 {
 	const tchar*	Version = GetVersionString();
 	u32				DefaultCapacityGb = 20;
+	u64				DefaultCapacityCount = 1'500'000; // Keep number of cas files bounded to not run out of file records on the volume
 	const tchar*	DefaultRootDir = []() {
 		static tchar buf[256];
 		if constexpr (IsWindows)
@@ -103,6 +104,8 @@ namespace uba
 		logger.Info(TC("   -uniqueid               Makes sure to always create session dir with a unique name"));
 		logger.Info(TC("   -loop=<count>           Loop the commandline <count> number of times. Will exit when/if it fails"));
 		logger.Info(TC("   -workdir=<dir>          Working directory"));
+		logger.Info(TC("   -capacity=<gb>          Max size of local cas storage in gigabytes. Defaults to %u"), DefaultCapacityGb);
+		logger.Info(TC("   -capacitycount=<count>  Max number of files in local cas storage. 0 means no limit. Defaults to %llu"), DefaultCapacityCount);
 		logger.Info(TC("   -config=<file>          Config file that contains options for various systems. Defaults to UbaCli.toml next to UbaCli, if it exists"));
 		logger.Info(TC("   -vfs=<virtual>;<local>  Will convert virtual path to local under the hood. Can have multiple -vfs."));
 		logger.Info(TC("   -cross=<from>;<to>.     Will add cross architecture/platform entries. Can have multiple -cross."));
@@ -311,6 +314,7 @@ namespace uba
 		#endif
 
 		u32 storageCapacityGb = DefaultCapacityGb;
+		u64 storageCapacityCount = DefaultCapacityCount;
 		StringBuffer<256> workDir;
 		StringBuffer<> directoryPoolPath;
 		bool hasExplicitDir = false;
@@ -454,6 +458,11 @@ namespace uba
 				{
 					if (!value.Parse(storageCapacityGb))
 						return PrintHelp(TC("Invalid value for -capacity"));
+				}
+				else if (name.Equals(TCV("-capacitycount")))
+				{
+					if (!value.Parse(storageCapacityCount))
+						return PrintHelp(TC("Invalid value for -capacitycount"));
 				}
 				else if (name.Equals(TCV("-port")))
 				{
@@ -1394,7 +1403,7 @@ namespace uba
 		#if UBA_DEBUG
 		dbgStr = TC(" (DEBUG)");
 		#endif
-		logger.Info(TC("UbaCli v%s%s (Rootdir: \"%s\", StoreCapacity: %uGb)\n"), Version, dbgStr, g_rootDir.data, storageCapacityGb);
+		logger.Info(TC("UbaCli v%s%s (Rootdir: \"%s\", StoreCapacity: %uGb, %llu files)\n"), Version, dbgStr, g_rootDir.data, storageCapacityGb, storageCapacityCount);
 
 		u64 storageCapacity = u64(storageCapacityGb)*1000*1000*1000;
 
@@ -1510,6 +1519,7 @@ namespace uba
 
 			StorageServerCreateInfo storageInfo(networkServer, g_rootDir.data, logWriter);
 			storageInfo.casCapacityBytes = storageCapacity;
+			storageInfo.casCapacityCount = storageCapacityCount;
 			storageInfo.storeCompressed = storeCompressed;
 			storageInfo.writeToDisk = writeToDisk;
 			storageInfo.Apply(config);

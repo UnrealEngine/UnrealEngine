@@ -45,6 +45,7 @@ namespace uba
 		table.GetValueAsBool(writeToDisk, TC("WriteToDisk"));
 		table.GetValueAsBool(asyncUnmapViewOfFile, TC("AsyncUnmapViewOfFile"));
 		table.GetValueAsBytes(casCapacityBytes, TC("CasCapacityBytes"));
+		table.GetValueAsU64(casCapacityCount, TC("CasCapacityCount"));
 		table.GetValueAsBytes(ntfsCompressionMinFileSize, TC("NtfsCompressionMinFileSize"));
 		table.GetValueAsBool(storeCompressed, TC("StoreCompressed"));
 		table.GetValueAsBool(allowDeferredDeletes, TC("AllowDeferredDeletes"));
@@ -195,15 +196,21 @@ namespace uba
 		m_casTotalBytes += size - casEntry.size;
 		m_casMaxBytes = Max(m_casTotalBytes, m_casMaxBytes);
 
+		if (!casEntry.size && size)
+			++m_casTotalCount;
+		else if (casEntry.size && !size && m_casTotalCount)
+			--m_casTotalCount;
+
 		casEntry.size = size;
 
-		UBA_ASSERT(!m_casCapacityBytes || !casEntry.memoryHandle.IsValid());
+		UBA_ASSERT(!HasCasCapacity() || !casEntry.memoryHandle.IsValid());
 
-		if (!m_casCapacityBytes || m_overflowReported || m_manuallyHandleOverflow)
+		if (!HasCasCapacity() || m_overflowReported || m_manuallyHandleOverflow)
 			return;
 
 		u64 casTotalBytes = m_casTotalBytes - m_casQueuedDeleteBytes;
-		if (casTotalBytes <= m_casCapacityBytes)
+		u64 casTotalCount = m_casTotalCount - Min(m_casQueuedDeleteCount, m_casTotalCount);
+		if (IsWithinCasCapacity(casTotalBytes, casTotalCount))
 		{
 			if (!casEntry.prevAccessed && !casEntry.nextAccessed && (!m_newestAccessed || m_newestAccessed != &casEntry))
 			{
@@ -221,7 +228,13 @@ namespace uba
 			++deleteCountNeeded;
 			casTotalBytes -= it->size;
 			m_casQueuedDeleteBytes += it->size;
-			if (casTotalBytes <= m_casCapacityBytes)
+			if (it->size) // Zero sized entries are not part of m_casTotalCount
+			{
+				if (casTotalCount)
+					--casTotalCount;
+				++m_casQueuedDeleteCount;
+			}
+			if (IsWithinCasCapacity(casTotalBytes, casTotalCount))
 				break;
 		}
 
@@ -284,6 +297,13 @@ namespace uba
 				m_casQueuedDeleteBytes -= ce.size;
 			else
 				m_casQueuedDeleteBytes = 0;
+			if (ce.size)
+			{
+				if (m_casTotalCount)
+					--m_casTotalCount;
+				if (m_casQueuedDeleteCount)
+					--m_casQueuedDeleteCount;
+			}
 
 			ce.exists = false;
 			ce.size = 0;
@@ -298,7 +318,7 @@ namespace uba
 		if (left != 0 && !m_overflowReported)
 		{
 			m_overflowReported = true;
-			m_logger.Info(TC("Exceeding maximum size set for cas (%s). Current session needs more storage to be able to finish (will now overflow). User memory reported on session exit"), BytesToText(m_casCapacityBytes).str);
+			m_logger.Info(TC("Exceeding maximum size set for cas (%s, %llu files). Current session needs more storage to be able to finish (will now overflow). User memory reported on session exit"), BytesToText(m_casCapacityBytes).str, m_casCapacityCount);
 		}
 
 		lock.Leave();
@@ -318,6 +338,14 @@ namespace uba
 					ce.exists = true;
 					ce.size = rec.size;
 					ce.internalLock.Leave();
+
+					// File is still on disk so it still counts against capacity and must be in access list to be saved and evicted later
+					SCOPED_FUTEX(m_accessLock, restoreLock);
+					m_casTotalBytes += rec.size;
+					if (rec.size)
+						++m_casTotalCount;
+					if (!ce.prevAccessed && !ce.nextAccessed && m_newestAccessed != &ce)
+						AttachEntryNewest(ce);
 					continue;
 				}
 			}
@@ -433,10 +461,13 @@ namespace uba
 		return dropped;
 	}
 
-	void StorageImpl::CasEntryDeleted(CasEntry& casEntry, u64 size)
+	void StorageImpl::CasEntryDeleted(CasEntry& casEntry)
 	{
 		SCOPED_FUTEX(m_accessLock, lock);
-		m_casTotalBytes -= size;
+		// Remove what is tracked for the entry, also when file was already missing on disk
+		m_casTotalBytes -= Min(casEntry.size, m_casTotalBytes);
+		if (casEntry.size && m_casTotalCount)
+			--m_casTotalCount;
 		casEntry.size = 0;
 		DetachEntry(casEntry);
 	}
@@ -450,6 +481,17 @@ namespace uba
 		if (!m_newestAccessed)
 			m_newestAccessed = &casEntry;
 		m_oldestAccessed = &casEntry;
+	}
+
+	void StorageImpl::AttachEntryNewest(CasEntry& casEntry)
+	{
+		if (m_newestAccessed)
+			m_newestAccessed->prevAccessed = &casEntry;
+		casEntry.nextAccessed = m_newestAccessed;
+		casEntry.prevAccessed = nullptr;
+		if (!m_oldestAccessed)
+			m_oldestAccessed = &casEntry;
+		m_newestAccessed = &casEntry;
 	}
 
 	void StorageImpl::DetachEntry(CasEntry& casEntry)
@@ -1045,6 +1087,7 @@ namespace uba
 		u64 startTime = GetTime();
 		u64 before = m_casTotalBytes;
 		m_casTotalBytes = 0;
+		m_casTotalCount = 0;
 		// Need to scan all files to see so there are no orphans in the folders
 		StringBuffer<> casRoot;
 		casRoot.Append(m_rootDir.data, m_rootDir.count - 1);
@@ -1117,6 +1160,8 @@ namespace uba
 				casEntry.exists = true;
 
 				m_casTotalBytes += size;
+				if (size)
+					++m_casTotalCount;
 				if (insres.second)
 				{
 					casEntry.size = size;
@@ -1143,6 +1188,8 @@ namespace uba
 				DetachEntry(casEntry);
 				m_casLookup.erase(insres.first);
 				m_casTotalBytes -= size;
+				if (size)
+					--m_casTotalCount;
 				lookupLock.Leave();
 
 				if (DeleteFileW(fullPath.data))
@@ -1189,29 +1236,50 @@ namespace uba
 
 	void StorageImpl::HandleOverflow(UnorderedSet<CasKey>* outDeletedFiles)
 	{
-		if (!m_casCapacityBytes)
+		if (!HasCasCapacity())
 			return;
 		u64 startTime = GetTime();
 		u64 before = m_casTotalBytes;
-		while (m_casTotalBytes > m_casCapacityBytes)
+		u64 beforeCount = m_casTotalCount;
+		Vector<CasEntry*> failedEntries;
+		while (!IsWithinCasCapacity(m_casTotalBytes, m_casTotalCount))
 		{
 			CasEntry* casEntry = m_oldestAccessed;
 			if (!casEntry)
 			{
-				UBA_ASSERT(m_casLookup.empty());
-				m_casTotalBytes = 0;
+				if (failedEntries.empty())
+				{
+					UBA_ASSERT(m_casLookup.empty());
+					m_casTotalBytes = 0;
+					m_casTotalCount = 0;
+				}
 				break;
 			}
-			DropCasFile(casEntry->key, true, TC("HandleOverflow"));
+			if (!DropCasFile(casEntry->key, true, TC("HandleOverflow")))
+			{
+				// File is still on disk so keep entry (and its size/count). Detach to not retry it in this loop
+				// DropCasFile marks entry as dropped before deleting. Unmark it so it is treated as existing and saved in cas table
+				{
+					CasEntryWriteLock casEntryLock(*casEntry);
+					if (!casEntry->refCount)
+						casEntry->dropped = false;
+				}
+				DetachEntry(*casEntry);
+				failedEntries.push_back(casEntry);
+				continue;
+			}
 			if (outDeletedFiles)
 				outDeletedFiles->insert(casEntry->key);
 			DetachEntry(*casEntry);
 			m_casLookup.erase(casEntry->key);
 		}
+		for (CasEntry* casEntry : failedEntries)
+			AttachEntryNewest(*casEntry);
 		m_overflowReported = false;
 		u64 after = m_casTotalBytes;
-		if (before != after)
-			m_logger.Info(TC("Evicted %s from storage (%s). Estimated new storage is now %s (there might be files db is not aware of)"), BytesToText(before - after).str, TimeToText(GetTime() - startTime).str, BytesToText(after).str);
+		u64 afterCount = m_casTotalCount;
+		if (before != after || beforeCount != afterCount)
+			m_logger.Info(TC("Evicted %s (%llu files) from storage (%s). Estimated new storage is now %s (%llu files) (there might be files db is not aware of)"), BytesToText(before - after).str, beforeCount - afterCount, TimeToText(GetTime() - startTime).str, BytesToText(after).str, afterCount);
 	}
 
 	bool StorageImpl::DeleteIsRunningFile()
@@ -1267,6 +1335,7 @@ namespace uba
 	,	m_casDataBuffer(m_logger, m_sharedMemory)
 	{
 		m_casCapacityBytes = info.casCapacityBytes;
+		m_casCapacityCount = info.casCapacityCount;
 		m_ntfsCompressionMinFileSize = info.ntfsCompressionMinFileSize;
 		m_fileEntryTableWipeThreshold = info.fileEntryTableWipeThreshold;
 		m_deleteCasBatchSize = info.deleteCasBatchSize;
@@ -1279,7 +1348,10 @@ namespace uba
 		m_allowUnDropOfCas = info.allowUnDropOfCas;
 		m_writeToDisk = info.writeToDisk;
 		if (!m_writeToDisk)
+		{
 			m_casCapacityBytes = 0;
+			m_casCapacityCount = 0;
+		}
 
 		m_casTableVersion = CasTableVersion;
 
@@ -1552,6 +1624,8 @@ namespace uba
 			casEntry.size = reader.ReadU64();
 			casEntry.exists = true;
 			m_casTotalBytes += casEntry.size;
+			if (casEntry.size)
+				++m_casTotalCount;
 
 			if (prev)
 			{
@@ -1599,7 +1673,7 @@ namespace uba
 		if (logStats)
 		{
 			u64 duration = GetTime() - startTime;
-			m_logger.Detail(TC("Database loaded from %s (v%u) in %s (contained %llu entries estimated to %s/%s)"), fileName.data, m_casTableVersion, TimeToText(duration).str, m_casLookup.size(), BytesToText(m_casTotalBytes).str, BytesToText(m_casCapacityBytes).str);
+			m_logger.Detail(TC("Database loaded from %s (v%u) in %s (contained %llu entries estimated to %s/%s, %llu/%llu files)"), fileName.data, m_casTableVersion, TimeToText(duration).str, m_casLookup.size(), BytesToText(m_casTotalBytes).str, BytesToText(m_casCapacityBytes).str, m_casTotalCount, m_casCapacityCount);
 		}
 
 		return true;
@@ -1944,6 +2018,7 @@ namespace uba
 		m_newestAccessed = nullptr;
 		m_oldestAccessed = nullptr;
 		m_casTotalBytes = 0;
+		m_casTotalCount = 0;
 		m_casMaxBytes = 0;
 
 		DeleteAllCas();
@@ -2756,8 +2831,6 @@ namespace uba
 
 		// Keep the logical cache-entry refs while the file is missing. Buckets release them when they consume the
 		// deletion broadcast. If the same content is restored first, the surviving entries still own these refs.
-		u64 sizeDeleted = 0;
-
 		if (casEntry.memoryHandle.IsValid())
 		{
 			if (m_casDataBuffer.IsIndependent(casEntry.memoryHandle))
@@ -2779,15 +2852,14 @@ namespace uba
 				m_casDroppedBytes += casEntry.size;
 				m_casDroppedCount++;
 				//m_logger.Debug(TC("Evicted %s from cache (%llukb)"), casFile, casEntry.size/1024);
-				sizeDeleted = casEntry.size;
 			}
 		}
 		casEntry.verified = true;
 		casEntry.exists = false;
 		casEntry.dropped = false;
 		casEntryLock.Leave();
-	
-		CasEntryDeleted(casEntry, sizeDeleted);
+
+		CasEntryDeleted(casEntry);
 
 		return true;
 	}
