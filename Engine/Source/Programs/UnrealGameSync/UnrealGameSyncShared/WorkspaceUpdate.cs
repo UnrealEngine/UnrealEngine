@@ -78,6 +78,7 @@ namespace UnrealGameSync
 
 		public const bool DefaultUseFastSync = false;
 		public const bool DefaultUseNativeLibrary = true;
+		public const bool DefaultCollectServerStats = true;
 
 		public int? NumThreads { get; set; }
 
@@ -91,15 +92,73 @@ namespace UnrealGameSync
 
 		public bool? UseNativeClient { get; set; }
 
+		/// <summary>
+		/// Whether syncs ask the Perforce server for its performance figures for each command ('p4 -Ztrack'), which the sync summary
+		/// uses to show how much data was sent. Costs a few KB per command. Null means <see cref="DefaultCollectServerStats"/>.
+		/// </summary>
+		public bool? CollectServerStats { get; set; }
+
 		public PerforceSyncOptions Clone()
 		{
 			return (PerforceSyncOptions)MemberwiseClone();
 		}
 	}
 
+	/// <summary>
+	/// What the sync reported doing to each file, counted as the parallel sync workers receive the records. Only the main sync's records
+	/// belong here: 'sync -k' (used when reusing files from another local branch) reports the same added/updated/deleted actions while
+	/// transferring nothing, so counting its records would show those files as downloaded.
+	/// </summary>
+	public sealed class SyncActionCounts
+	{
+		int _downloaded;
+		long _downloadedBytes;
+		int _deleted;
+		int _replaced;
+
+		/// <summary>Files added or updated, whose content was written to disk</summary>
+		public int Downloaded => _downloaded;
+
+		/// <summary>Size of the downloaded files</summary>
+		public long DownloadedBytes => Interlocked.Read(ref _downloadedBytes);
+
+		/// <summary>Files deleted</summary>
+		public int Deleted => _deleted;
+
+		/// <summary>
+		/// Files Perforce reported with any other action. After a stream switch nearly every file is "replaced": its depot path changes while
+		/// its local path stays the same. Perforce sends content only for the ones whose content differs, and the record doesn't say which,
+		/// so the summary works that out from the server's totals. EpicGames.Perforce doesn't know "replaced" yet and parses it as Unknown;
+		/// if it gains a value for it, that value should stay distinct from Updated, or every replaced file would be counted as downloaded.
+		/// </summary>
+		public int Replaced => _replaced;
+
+		/// <summary>
+		/// Counts one record from the sync output
+		/// </summary>
+		public void Add(SyncRecord record)
+		{
+			switch (record.Action)
+			{
+				case SyncAction.Added:
+				case SyncAction.Updated:
+					Interlocked.Increment(ref _downloaded);
+					Interlocked.Add(ref _downloadedBytes, record.FileSize);
+					break;
+				case SyncAction.Deleted:
+					Interlocked.Increment(ref _deleted);
+					break;
+				default:
+					Interlocked.Increment(ref _replaced);
+					break;
+			}
+		}
+	}
+
 	public class WorkspaceUpdateContext
 	{
 		public DateTime StartTime { get; set; } = DateTime.UtcNow;
+
 		public int ChangeNumber { get; set; }
 		public int? CodeChangeNumber { get; set; }
 		public WorkspaceUpdateOptions Options { get; set; }
@@ -461,10 +520,127 @@ namespace UnrealGameSync
 			return impact;
 		}
 
+		/// <summary>
+		/// What the sync preview ('p4 sync -n') returned and where the time went, reported in the sync summary. Perforce does
+		/// not know about UGS's local filters, so records for files the filters exclude are returned too and dropped here.
+		/// </summary>
+		internal class PreviewStats
+		{
+			/// <summary>Records returned by Perforce</summary>
+			public int Records;
+
+			/// <summary>Total size of the file content those records represent (not bytes transferred)</summary>
+			public long RecordBytes;
+
+			/// <summary>Files that will be synced</summary>
+			public int IncludedFiles;
+
+			/// <summary>Content size of the files that will be synced</summary>
+			public long IncludedBytes;
+
+			/// <summary>Files dropped by the filters, or held out because they were reused from another local branch</summary>
+			public int ExcludedFiles;
+
+			/// <summary>Content size of the excluded files</summary>
+			public long ExcludedBytes;
+
+			/// <summary>Time spent waiting for Perforce to deliver the next record (server work, network and parsing)</summary>
+			public TimeSpan WaitingOnPerforce;
+
+			/// <summary>Time spent on this machine turning each record into a sync entry</summary>
+			public TimeSpan HandlingRecords;
+
+			/// <summary>Time spent matching entries against the sync filters</summary>
+			public TimeSpan LocalFiltering;
+
+			/// <summary>Time from sending each preview to its first record: the server working out the list before it sends any of it</summary>
+			public TimeSpan ServerPreparing;
+
+			/// <summary>Time from each preview's first record to its last: the list arriving and being handled on this machine</summary>
+			public TimeSpan Receiving;
+		}
+
+		/// <summary>
+		/// What checking the workspace against changed sync filters did, for the summary
+		/// </summary>
+		internal class FilterChangeStats
+		{
+			public int WorkspaceFiles;
+			public TimeSpan Listing;
+			public bool ListingCached; // The workspace was listed earlier in this update (before a prompt), so no time was spent listing it here
+			public TimeSpan Matching;
+			public int RemovedFiles;
+			public TimeSpan Total;
+		}
+
+		/// <summary>
+		/// What syncing one kind of precompiled binaries did, for the summary
+		/// </summary>
+		internal class PrecompiledBinariesStats
+		{
+			public string Type = String.Empty;
+			public int? RemovedFiles;
+			public TimeSpan RemoveTime;
+			public long DownloadedBytes;
+			public TimeSpan DownloadTime;
+			public int ExtractedFiles;
+			public long ExtractedBytes;
+			public TimeSpan ExtractTime;
+		}
+
+		/// <summary>
+		/// Everything the end-of-update summary reads, kept outside the update method so a failed update can still report the steps that finished
+		/// </summary>
+		internal class SummaryData
+		{
+			public List<Tuple<string, TimeSpan>> Times = new List<Tuple<string, TimeSpan>>();
+			public int NumFilesSynced;
+			public long NumBytesSynced;
+			public int NumFilesReused;
+			public long NumBytesReused;
+			public PreviewStats Preview = new PreviewStats();
+			public FilterChangeStats? FilterChange;
+			public bool UsedFastSync;
+			public List<PrecompiledBinariesStats> Binaries = new List<PrecompiledBinariesStats>();
+			public SyncTrackRecorder? Track;
+			public SyncActionCounts? SyncActions;
+			public int ChangeNumber;
+			public bool SyncCompleted;
+		}
+
+		/// <summary>
+		/// Passes records through unchanged while adding up the time spent waiting for each next record to arrive, separating
+		/// that from the time the caller spends handling them.
+		/// </summary>
+		static async IAsyncEnumerable<T> TimeWaitsAsync<T>(IAsyncEnumerable<T> source, Stopwatch waitTimer, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+		{
+			await using IAsyncEnumerator<T> enumerator = source.GetAsyncEnumerator(cancellationToken);
+			for (; ; )
+			{
+				waitTimer.Start();
+				bool hasNext;
+				try
+				{
+					hasNext = await enumerator.MoveNextAsync();
+				}
+				finally
+				{
+					waitTimer.Stop();
+				}
+
+				if (!hasNext)
+				{
+					yield break;
+				}
+				yield return enumerator.Current;
+			}
+		}
+
 		class RecordCounter : IDisposable
 		{
 			readonly ProgressValue _progress;
-			readonly string _message;
+			string _message;
+			bool _showCount = true;
 			int _count;
 			readonly Stopwatch _timer = Stopwatch.StartNew();
 
@@ -490,9 +666,19 @@ namespace UnrealGameSync
 				}
 			}
 
+			/// <summary>
+			/// Moves on to the next phase. The count carries on, so it keeps counting the same records.
+			/// </summary>
+			public void SetMessage(string message, bool showCount)
+			{
+				_message = message;
+				_showCount = showCount;
+				UpdateMessage();
+			}
+
 			public void UpdateMessage()
 			{
-				_progress.Set(String.Format("{0} ({1:N0})", _message, _count));
+				_progress.Set(_showCount ? String.Format("{0} ({1:N0})", _message, _count) : _message);
 				_timer.Restart();
 			}
 		}
@@ -693,6 +879,28 @@ namespace UnrealGameSync
 		public WorkspaceUpdateContext Context { get; }
 		public ProgressValue Progress { get; } = new ProgressValue();
 
+		readonly Stopwatch _elapsedTimer = new Stopwatch();
+		SummaryData? _summary;
+
+		/// <summary>
+		/// Time since this update started
+		/// </summary>
+		public TimeSpan Elapsed => _elapsedTimer.Elapsed;
+
+		/// <summary>
+		/// The last line of the summary, once the update has finished or failed: what the update did, in one line ("1,234 files synced
+		/// (...) in 0m 42s."). Null if no summary was written, for example after a cancellation or an update that didn't sync.
+		/// </summary>
+		public string? SummaryLine { get; private set; }
+
+		/// <summary>
+		/// Formats a duration the way the progress text shows it: 0:38, 12:05, 1:02:10
+		/// </summary>
+		public static string FormatElapsed(TimeSpan elapsed)
+		{
+			return (elapsed.TotalHours >= 1) ? $"{(int)elapsed.TotalHours}:{elapsed.Minutes:00}:{elapsed.Seconds:00}" : $"{(int)elapsed.TotalMinutes}:{elapsed.Seconds:00}";
+		}
+
 		public WorkspaceUpdate(WorkspaceUpdateContext context)
 		{
 			Context = context;
@@ -778,16 +986,87 @@ namespace UnrealGameSync
 
 		public async Task<(WorkspaceUpdateResult, string)> ExecuteAsync(IPerforceSettings perforceSettings, ProjectInfo project, WorkspaceStateWrapper stateMgr, ILogger logger, CancellationToken cancellationToken)
 		{
-			using IPerforceConnection perforce = await PerforceConnection.CreateAsync(new PerforceSettings(perforceSettings) { EnableHangMonitor = false }, logger);
+			_elapsedTimer.Restart();
+			_summary = null;
+			SummaryLine = null;
+			try
+			{
+				(WorkspaceUpdateResult result, string message) = await ExecuteInternalAsync(perforceSettings, project, stateMgr, logger, cancellationToken);
+				if (result == WorkspaceUpdateResult.FailedToSync || result == WorkspaceUpdateResult.FailedToSyncLoginExpired || result == WorkspaceUpdateResult.FailedToCompile || result == WorkspaceUpdateResult.FailedToCompileWithCleanWorkspace)
+				{
+					WriteFailedSummary(logger, message);
+				}
+				return (result, message);
+			}
+			catch (Exception ex) when (ex is not OperationCanceledException)
+			{
+				WriteFailedSummary(logger, ex.Message);
+				throw;
+			}
+			finally
+			{
+				_elapsedTimer.Stop();
+			}
+		}
+
+		/// <summary>
+		/// After a failed update, reports the steps that finished, so the work already done isn't lost along with the summary
+		/// </summary>
+		void WriteFailedSummary(ILogger logger, string? reason)
+		{
+			if (_summary == null)
+			{
+				return;
+			}
+			try
+			{
+				logger.LogInformation("");
+				SummaryLine = WriteSummary(_summary, logger, _elapsedTimer.Elapsed, reason);
+			}
+			catch (Exception ex)
+			{
+				logger.LogDebug(ex, "Couldn't write the summary of the failed update");
+			}
+		}
+
+		async Task<(WorkspaceUpdateResult, string)> ExecuteInternalAsync(IPerforceSettings perforceSettings, ProjectInfo project, WorkspaceStateWrapper stateMgr, ILogger logger, CancellationToken cancellationToken)
+		{
+			// Collect the server's performance figures for the commands of this update, for the summary. On unless turned off in the sync options.
+			SyncTrackRecorder? trackRecorder = (Context.PerforceSyncOptions?.CollectServerStats ?? PerforceSyncOptions.DefaultCollectServerStats) ? new SyncTrackRecorder() : null;
+			PerforceSettings connectionSettings = new PerforceSettings(perforceSettings) { EnableHangMonitor = false };
+			if (trackRecorder != null)
+			{
+				connectionSettings.TrackHandler = trackRecorder.Record;
+			}
+			using IPerforceConnection perforce = await PerforceConnection.CreateAsync(connectionSettings, logger);
 
 			ReadOnlyWorkspaceState state = stateMgr.Current;
 
-			List<Tuple<string, TimeSpan>> times = new List<Tuple<string, TimeSpan>>();
+			// Counted per run: the GUI reuses the context when it restarts the update (for example after the clobber prompt), so counts kept
+			// on the context would add the earlier run's records to this one's
+			SyncActionCounts syncActions = new SyncActionCounts();
+			SummaryData summary = new SummaryData { Track = trackRecorder, SyncActions = syncActions, ChangeNumber = Context.ChangeNumber };
+			_summary = summary;
+			List<Tuple<string, TimeSpan>> times = summary.Times;
 
 			int numFilesSynced = 0;
 			long numBytesSynced = 0;
 			int numFilesReused = 0;
 			long numBytesReused = 0;
+			PreviewStats previewStats = summary.Preview;
+			FilterChangeStats? filterChangeStats = null;
+			bool usedFastSync = false;
+			List<PrecompiledBinariesStats> binariesStats = summary.Binaries;
+			PrecompiledBinariesStats GetBinariesStats(string type)
+			{
+				PrecompiledBinariesStats? stats = binariesStats.FirstOrDefault(x => x.Type == type);
+				if (stats == null)
+				{
+					stats = new PrecompiledBinariesStats { Type = type };
+					binariesStats.Add(stats);
+				}
+				return stats;
+			}
 			if (Context.Options.HasFlag(WorkspaceUpdateOptions.Sync) || Context.Options.HasFlag(WorkspaceUpdateOptions.SyncSingleChange))
 			{
 				// finally re-runs user post-sync if the sync block exited early (clobber,
@@ -835,6 +1114,7 @@ namespace UnrealGameSync
 							logger.LogInformation("Disabling fast sync as filters are being reconsidered.");
 							Context.Options &= ~WorkspaceUpdateOptions.FastSync;
 
+							trackRecorder?.SetStep(SyncTrackSteps.FilterChange);
 							using (TelemetryStopwatch filterStopwatch = new TelemetryStopwatch("Workspace_Sync_FilterChanged", project.TelemetryProjectIdentifier))
 							{
 								if (filterChanged)
@@ -850,6 +1130,8 @@ namespace UnrealGameSync
 
 								// Find all the files that are in this workspace
 								List<HaveRecord> haveFiles = Context.HaveFiles;
+								filterChangeStats ??= new FilterChangeStats();
+								filterChangeStats.ListingCached = haveFiles.Count > 0;
 								if (haveFiles.Count == 0)
 								{
 									Stopwatch haveTimer = Stopwatch.StartNew();
@@ -869,7 +1151,9 @@ namespace UnrealGameSync
 										}
 									}
 									logger.LogInformation("Enumerated {NumFiles} files in the workspace in {Time}.", haveFiles.Count, FormatTime((long)haveTimer.Elapsed.TotalSeconds));
+									filterChangeStats.Listing = haveTimer.Elapsed;
 								}
+								filterChangeStats.WorkspaceFiles = haveFiles.Count;
 
 								// Build a filter for the current sync paths
 								FileFilter syncPathsFilter = new FileFilter(FileFilterType.Exclude);
@@ -938,6 +1222,9 @@ namespace UnrealGameSync
 
 								List<(string DepotFile, string LocalPath)> removeFiles = removeFilesBag.ToList();
 								logger.LogInformation("Matched {NumFiles} workspace files against the sync filter in {Time}; {NumRemove} to remove.", haveFiles.Count, FormatTime((long)matchTimer.Elapsed.TotalSeconds), removeFiles.Count);
+								filterChangeStats ??= new FilterChangeStats();
+								filterChangeStats.Matching = matchTimer.Elapsed;
+								filterChangeStats.RemovedFiles = removeFiles.Count;
 								List<string> removeDepotPaths = removeFiles.Select(x => x.DepotFile).ToList();
 								for (int i=0; i<Math.Min(removeDepotPaths.Count, MaxLogFiles); i++)
 								{
@@ -991,7 +1278,8 @@ namespace UnrealGameSync
 									List<string> revisionsToRemove = new List<string>();
 									revisionsToRemove.AddRange(removeDepotPaths.Select(x => String.Format("{0}#0", x)));
 
-									(WorkspaceUpdateResult, string) removeResult = await SyncFileRevisions(perforce, "Removing files...", Context, revisionsToRemove, remainingDepotPathsToRemove, Progress, logger, cancellationToken);
+									// Not counted in the sync's actions: the summary reports these under the filter change
+									(WorkspaceUpdateResult, string) removeResult = await SyncFileRevisions(perforce, "Removing files...", Context, revisionsToRemove, remainingDepotPathsToRemove, null, Progress, logger, cancellationToken);
 									if (removeResult.Item1 != WorkspaceUpdateResult.Success)
 									{
 										return removeResult;
@@ -1004,6 +1292,11 @@ namespace UnrealGameSync
 								TimeSpan filterChangedTime = filterStopwatch.Stop("Success");
 								logger.LogInformation("Sync filter reconcile took {Time}.", FormatTime((long)filterChangedTime.TotalSeconds));
 								times.Add(new Tuple<string, TimeSpan>("Sync Filters Changed", filterChangedTime));
+								if (filterChangeStats != null)
+								{
+									filterChangeStats.Total = filterChangedTime;
+									summary.FilterChange = filterChangeStats;
+								}
 							}
 						}
 
@@ -1081,6 +1374,7 @@ namespace UnrealGameSync
 						List<string> syncDepotPaths = new List<string>();
 						using (RecordCounter counter = new RecordCounter(Progress, "Filtering files..."))
 						{
+							trackRecorder?.SetStep(SyncTrackSteps.WorkingOut);
 							using (TelemetryStopwatch filterStopwatch = new TelemetryStopwatch("Workspace_Sync_FilteringFiles", project.TelemetryProjectIdentifier))
 							{
 								filterStopwatch.AddData(new { MachineName = System.Net.Dns.GetHostName(), DomainName = Environment.UserDomainName, ServerAndPort = perforce.Settings.ServerAndPort, ClientName = perforce.Settings.ClientName, UserName = perforce.Settings.UserName });
@@ -1096,6 +1390,7 @@ namespace UnrealGameSync
 									{
 										syncFilter = $"{state.CurrentChangeNumber},{Context.ChangeNumber}";
 										logger.LogInformation("Using Fast Sync between current changelist {CurrentChangelist} and target changelist {TargetChangelist}", state.CurrentChangeNumber, Context.ChangeNumber);
+										usedFastSync = summary.UsedFastSync = true;
 									}
 									else
 									{
@@ -1119,7 +1414,15 @@ namespace UnrealGameSync
 									async Task<(WorkspaceUpdateResult, string)> inlineGetSyncRecords(bool firstTry, RecordCounter counter)
 									{
 										List<SyncFile> syncFiles = new List<SyncFile>();
-										await foreach (PerforceResponse<SyncRecord> response in perforce.TrySyncAsync(SyncOptions.PreviewOnly, -1, 0, -1, -1, -1, -1, $"{syncPath}@{syncFilter}", cancellationToken))
+										// Counted per attempt and only added to the totals once this attempt succeeds, so a retry without fast sync is not double counted
+											int attemptRecords = 0;
+											long attemptRecordBytes = 0;
+											Stopwatch previewTimer = Stopwatch.StartNew();
+											Stopwatch waitTimer = new Stopwatch();
+											// Perforce works out the whole list before it sends any of it, so the wait for the first record is its preparation time
+											TimeSpan timeToFirstRecord = TimeSpan.Zero;
+											counter.SetMessage("Waiting for Perforce to work out what changed...", false);
+											await foreach (PerforceResponse<SyncRecord> response in TimeWaitsAsync(perforce.TrySyncAsync(SyncOptions.PreviewOnly, -1, 0, -1, -1, -1, -1, $"{syncPath}@{syncFilter}", cancellationToken), waitTimer, cancellationToken))
 										{
 											if (!response.Succeeded)
 											{
@@ -1129,6 +1432,7 @@ namespace UnrealGameSync
 													// change sync filter
 													syncFilter = Context.Options.HasFlag(WorkspaceUpdateOptions.Sync) ? $"{Context.ChangeNumber}" : $"={Context.ChangeNumber}";
 													Context.Options &= ~WorkspaceUpdateOptions.FastSync;
+													usedFastSync = summary.UsedFastSync = false;
 													useFastSync = false;
 													// Deliberately still not tracking excluded files: paths already previewed by range have recorded none, so allowing
 													// directory wildcards now could sync files the filters exclude. Per-file commands are slower but correct.
@@ -1164,9 +1468,22 @@ namespace UnrealGameSync
 											// Create the sync record
 											long syncSize = (record.Action == SyncAction.Deleted) ? 0 : record.FileSize;
 											syncFiles.Add(new SyncFile(record.DepotFile.ToString(), relativePath, syncSize) { Revision = record.Revision });
+											if (attemptRecords == 0)
+											{
+												timeToFirstRecord = previewTimer.Elapsed;
+												counter.SetMessage("Receiving the file list from Perforce...", true);
+											}
+											attemptRecords++;
+											attemptRecordBytes += syncSize;
 											counter.Increment();
 										}
-										// Also sync the currently open files
+										previewTimer.Stop();
+										if (attemptRecords == 0)
+										{
+											timeToFirstRecord = previewTimer.Elapsed;
+										}
+
+											// Also sync the currently open files
 										await foreach (PerforceResponse<OpenedRecord> response in perforce.TryOpenedAsync(OpenedOptions.None, FileSpecList.Any, cancellationToken))
 										{
 											if (!response.Succeeded)
@@ -1294,6 +1611,11 @@ namespace UnrealGameSync
 											}
 										}
 
+										counter.SetMessage("Applying sync filters...", true);
+										Stopwatch filterTimer = Stopwatch.StartNew();
+										int attemptIncluded = 0;
+										long attemptIncludedBytes = 0;
+
 										// Enumerate all the files to be synced. NOTE: depotPath is escaped, whereas clientPath is not.
 										List<string> syncRelativePaths = new();
 										foreach (SyncFile syncRecord in syncFiles)
@@ -1311,6 +1633,8 @@ namespace UnrealGameSync
 											else if (filter.Matches(syncRecord.RelativePath))
 											{
 												syncTree.IncludeFile(PerforceUtils.EscapePath(syncRecord.RelativePath), syncRecord.Size, logger);
+												attemptIncluded++;
+												attemptIncludedBytes += syncRecord.Size;
 												syncDepotPaths.Add(syncRecord.DepotFile);
 												syncRelativePaths.Add(syncRecord.RelativePath);
 												requiredFreeSpace += syncRecord.Size;
@@ -1320,6 +1644,25 @@ namespace UnrealGameSync
 												syncTree.ExcludeFile(PerforceUtils.EscapePath(syncRecord.RelativePath));
 											}
 										}
+
+										filterTimer.Stop();
+
+										// Everything Perforce returned that is not being synced was dropped by the filters (or held out as reused from another local branch)
+										previewStats.Records += attemptRecords;
+										previewStats.RecordBytes += attemptRecordBytes;
+										previewStats.IncludedFiles += attemptIncluded;
+										previewStats.IncludedBytes += attemptIncludedBytes;
+										previewStats.ExcludedFiles += syncFiles.Count - attemptIncluded;
+										previewStats.ExcludedBytes += attemptRecordBytes - attemptIncludedBytes;
+										previewStats.WaitingOnPerforce += waitTimer.Elapsed;
+										previewStats.HandlingRecords += previewTimer.Elapsed - waitTimer.Elapsed;
+										previewStats.LocalFiltering += filterTimer.Elapsed;
+										previewStats.ServerPreparing += timeToFirstRecord;
+										previewStats.Receiving += previewTimer.Elapsed - timeToFirstRecord;
+
+										// Detail for the log file; the summary only reports the totals
+										logger.LogDebug("Sync preview of {SyncPath}@{SyncFilter}: {NumRecords:N0} records ({Size}), {NumIncluded:N0} to sync ({IncludedSize}), {NumExcluded:N0} dropped by filters ({ExcludedSize}); {WaitTime} waiting on Perforce, {FilterTime} matching filters.",
+											syncPath, syncFilter, attemptRecords, StringUtils.FormatBytesString(attemptRecordBytes), attemptIncluded, StringUtils.FormatBytesString(attemptIncludedBytes), syncFiles.Count - attemptIncluded, StringUtils.FormatBytesString(attemptRecordBytes - attemptIncludedBytes), waitTimer.Elapsed.ToString(@"m\:ss\.fff"), filterTimer.Elapsed.ToString(@"m\:ss\.fff"));
 
 										Parallel.ForEach(syncRelativePaths, syncRelativePath =>
 										{
@@ -1359,7 +1702,8 @@ namespace UnrealGameSync
 								}
 
 								TimeSpan filteringTime = filterStopwatch.Stop("Success");
-								logger.LogInformation("Enumerating and filtering the files to sync took {Time}.", FormatTime((long)filteringTime.TotalSeconds));
+								// The summary shows this time too, so it only goes to the log file
+								logger.LogDebug("Enumerating and filtering the files to sync took {Time}.", FormatTime((long)filteringTime.TotalSeconds).Trim());
 								times.Add(new Tuple<string, TimeSpan>("Sync Filtering Files", filteringTime));
 							}
 						}
@@ -1385,11 +1729,15 @@ namespace UnrealGameSync
 						HashSet<string> remainingDepotPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 						remainingDepotPaths.UnionWith(syncDepotPaths);
 
+						trackRecorder?.SetStep(SyncTrackSteps.Syncing);
 						using (TelemetryStopwatch transferStopwatch = new TelemetryStopwatch("Workspace_Sync_TransferFiles", project.TelemetryProjectIdentifier))
 						{
 							transferStopwatch.AddData(new { MachineName = System.Net.Dns.GetHostName(), DomainName = Environment.UserDomainName, ServerAndPort = perforce.Settings.ServerAndPort, ClientName = perforce.Settings.ClientName, UserName = perforce.Settings.UserName, IncludedFiles = syncTree.TotalIncludedFiles, ExcludedFiles = syncTree.TotalExcludedFiles, Size = syncTree.TotalSize, NumThreads = Context.PerforceSyncOptions?.NumThreads ?? PerforceSyncOptions.DefaultNumThreads });
 
-							(WorkspaceUpdateResult, string) syncResult = await SyncFileRevisions(perforce, "Syncing files...", Context, batchBuilder.Batches, remainingDepotPaths, Progress, logger, cancellationToken);
+							int transferThreads = Context.PerforceSyncOptions?.NumThreads ?? PerforceSyncOptions.DefaultNumThreads;
+							logger.LogDebug("Transferring {NumFiles:N0} files ({Size}) in {NumBatches:N0} sync commands on up to {NumThreads} connections.", syncTree.TotalIncludedFiles, StringUtils.FormatBytesString(syncTree.TotalSize), batchBuilder.Batches.Count, transferThreads);
+
+							(WorkspaceUpdateResult, string) syncResult = await SyncFileRevisions(perforce, "Syncing files...", Context, batchBuilder.Batches, remainingDepotPaths, syncActions, Progress, logger, cancellationToken);
 							if (syncResult.Item1 != WorkspaceUpdateResult.Success)
 							{
 								// For retryable results (e.g. FilesToClobber), restore the previous changelist
@@ -1414,7 +1762,18 @@ namespace UnrealGameSync
 							TimeSpan stop = transferStopwatch.Stop("Ok");
 							transferStopwatch.AddData(new { TransferRate = syncTree.TotalSize / Math.Max(transferStopwatch.Elapsed.TotalSeconds, 0.0001f) });
 
+							logger.LogDebug("Transfer finished in {Time:N1}s, {Rate}/s overall across all connections.", stop.TotalSeconds, StringUtils.FormatBytesString((long)(syncTree.TotalSize / Math.Max(stop.TotalSeconds, 0.0001))));
 							times.Add(new Tuple<string, TimeSpan>("Sync Files Transfer", stop));
+						}
+
+						// Record what was transferred now, so that if a later step fails (version files, post-sync tools) the failure
+						// summary still reports the transfer that finished
+						summary.NumFilesSynced = syncDepotPaths.Count;
+						summary.NumBytesSynced = syncTree.TotalSize;
+						if (crossBranchSession != null)
+						{
+							summary.NumFilesReused = crossBranchSession.ResolvedCount;
+							summary.NumBytesReused = crossBranchSession.ResolvedBytes;
 						}
 
 						// File transfer succeeded. Restore the previous changelist so that if a post-sync
@@ -1469,6 +1828,7 @@ namespace UnrealGameSync
 								int codeChangeNumber = Context.CodeChangeNumber ?? 0;
 								if (codeChangeNumber == 0)
 								{
+									trackRecorder?.SetStep(SyncTrackSteps.LastCodeChange);
 									using (TelemetryStopwatch findingLastCodeChangeStopwatch = new TelemetryStopwatch("Workspace_Sync_FindingLastCodeChange", project.TelemetryProjectIdentifier))
 									{
 										findingLastCodeChangeStopwatch.AddData(new
@@ -1627,6 +1987,7 @@ namespace UnrealGameSync
 
 							if (postSyncSteps != null || hasUserSteps)
 							{
+								trackRecorder?.SetStep(SyncTrackSteps.PostSyncTools);
 								using (TelemetryStopwatch postSyncStopwatch = new TelemetryStopwatch("Workspace_Sync_PostSyncSteps", project.TelemetryProjectIdentifier))
 								{
 									postSyncStopwatch.AddData(new
@@ -1768,12 +2129,13 @@ namespace UnrealGameSync
 
 						// Save the number of files synced (and, if cross-branch reuse is enabled, how many
 						// were instead copied locally from another branch enlistment on this machine)
-						numFilesSynced = syncDepotPaths.Count;
-						numBytesSynced = syncTree.TotalSize;
+						numFilesSynced = summary.NumFilesSynced = syncDepotPaths.Count;
+						numBytesSynced = summary.NumBytesSynced = syncTree.TotalSize;
+						summary.SyncCompleted = true;
 						if (crossBranchSession != null)
 						{
-							numFilesReused = crossBranchSession.ResolvedCount;
-							numBytesReused = crossBranchSession.ResolvedBytes;
+							numFilesReused = summary.NumFilesReused = crossBranchSession.ResolvedCount;
+							numBytesReused = summary.NumBytesReused = crossBranchSession.ResolvedBytes;
 						}
 						logger.LogInformation("");
 					}
@@ -1802,6 +2164,7 @@ namespace UnrealGameSync
 			{
 				if (!project.IsUEFNProject || Context.Options.HasFlag(WorkspaceUpdateOptions.SyncBaseContent))
 				{
+					trackRecorder?.SetStep(SyncTrackSteps.PrecompiledBinaries);
 					using (TelemetryStopwatch stopwatch = new TelemetryStopwatch("Workspace_SyncArchives", project.TelemetryProjectIdentifier))
 					{
 						stopwatch.AddData(new { MachineName = System.Net.Dns.GetHostName(), DomainName = Environment.UserDomainName, ServerAndPort = perforce.Settings.ServerAndPort, ClientName = perforce.Settings.ClientName, UserName = perforce.Settings.UserName });
@@ -1836,7 +2199,11 @@ namespace UnrealGameSync
 								{
 									logger.LogInformation("Removing {ArchiveType} binaries...", archiveType);
 									Progress.Set(String.Format("Removing {0} binaries...", archiveType), 0.0f);
-									ArchiveUtils.RemoveExtractedFiles(project.LocalRootPath, manifestFileName, Progress, logger);
+									Stopwatch removeTimer = Stopwatch.StartNew();
+									int removedFiles = ArchiveUtils.RemoveExtractedFiles(project.LocalRootPath, manifestFileName, Progress, logger, $"Removing previous {archiveType} binaries...");
+									PrecompiledBinariesStats removedStats = GetBinariesStats(archiveType);
+									removedStats.RemovedFiles = removedFiles;
+									removedStats.RemoveTime = removeTimer.Elapsed;
 									FileReference.Delete(manifestFileName);
 									logger.LogInformation("");
 								}
@@ -1853,6 +2220,15 @@ namespace UnrealGameSync
 									if (!await archive.DownloadAsync(perforce, project.LocalRootPath, manifestFileName, logger, Progress, CancellationToken.None))
 									{
 										return (WorkspaceUpdateResult.FailedToSync, $"Couldn't read {archiveKey}");
+									}
+									if (archive is IArchiveDownloadStats downloadStats && downloadStats.DownloadedBytes > 0)
+									{
+										PrecompiledBinariesStats downloadedStats = GetBinariesStats(archiveType);
+										downloadedStats.DownloadedBytes = downloadStats.DownloadedBytes;
+										downloadedStats.DownloadTime = downloadStats.DownloadTime;
+										downloadedStats.ExtractedFiles = downloadStats.ExtractedFiles;
+										downloadedStats.ExtractedBytes = downloadStats.ExtractedBytes;
+										downloadedStats.ExtractTime = downloadStats.ExtractTime;
 									}
 									// Update last synced editor archive
 									if (archiveType == IArchiveChannel.EditorArchiveType)
@@ -2229,38 +2605,7 @@ namespace UnrealGameSync
 				}
 			}
 
-			// Write out all the timing information. "Sync Total" (syncTelemetryStopwatch) spans the
-			// entire sync block and already includes each of the "Sync ..." sub-phase entries below,
-			// plus sync work that isn't individually instrumented (config/stream filter reads, version
-			// file updates, unresolved-file finding/resolve, etc.) -- summing "Sync Total" alongside
-			// its own sub-phases would double-count just the sub-phases. Excluding "Sync Total"
-			// entirely instead (as an earlier version of this code did) fixed that double-count but
-			// silently dropped the unmeasured work along with it, under-reporting the real total. Only
-			// the specific sub-phase entries are excluded here; "Sync Total" itself, and every phase
-			// that runs outside the sync block entirely (Archive, ImportSnapshots, Prj gen, Build), are
-			// all counted.
-			HashSet<string> syncSubPhaseNames = new HashSet<string>
-			{
-				"Sync Filters Changed",
-				"Sync Filtering Files",
-				"Sync Files Transfer",
-				"Sync Finding Last Code Change",
-				"Sync Post Sync Steps",
-			};
-			long totalSeconds = times.Where(x => !syncSubPhaseNames.Contains(x.Item1)).Sum(x => (long)(x.Item2.TotalMilliseconds / 1000));
-			logger.LogInformation("Total time: {TotalTime}", FormatTime(totalSeconds));
-			foreach (Tuple<string, TimeSpan> time in times)
-			{
-				logger.LogInformation("    {TimeSeconds,-16} {Name}", FormatTime((long)(time.Item2.TotalMilliseconds / 1000)), time.Item1);
-			}
-			if (numFilesReused > 0)
-			{
-				logger.LogInformation("{NumFiles} files synced ({Size}); {NumFilesReused} files ({SizeReused}) reused from other local branches instead of Perforce.", numFilesSynced, StringUtils.FormatBytesString(numBytesSynced), numFilesReused, StringUtils.FormatBytesString(numBytesReused));
-			}
-			else if (numFilesSynced > 0)
-			{
-				logger.LogInformation("{NumFiles} files synced ({Size}).", numFilesSynced, StringUtils.FormatBytesString(numBytesSynced));
-			}
+			SummaryLine = WriteSummary(summary, logger, null);
 
 			DateTime finishTime = DateTime.Now;
 			logger.LogInformation("");
@@ -2673,17 +3018,18 @@ namespace UnrealGameSync
 			}
 		}
 
-		static Task<(WorkspaceUpdateResult, string)> SyncFileRevisions(IPerforceConnection perforce, string prefix, WorkspaceUpdateContext context, List<string> syncCommands, HashSet<string> remainingDepotPaths, ProgressValue progress, ILogger logger, CancellationToken cancellationToken)
+		static Task<(WorkspaceUpdateResult, string)> SyncFileRevisions(IPerforceConnection perforce, string prefix, WorkspaceUpdateContext context, List<string> syncCommands, HashSet<string> remainingDepotPaths, SyncActionCounts? syncActions, ProgressValue progress, ILogger logger, CancellationToken cancellationToken)
 		{
 			Queue<List<string>> syncCommandLists = new Queue<List<string>>();
 			foreach (IReadOnlyList<string> batch in syncCommands.Batch(2000))
 			{
 				syncCommandLists.Enqueue(batch.ToList());
 			}
-			return SyncFileRevisions(perforce, prefix, context, syncCommandLists, remainingDepotPaths, progress, logger, cancellationToken);
+			return SyncFileRevisions(perforce, prefix, context, syncCommandLists, remainingDepotPaths, syncActions, progress, logger, cancellationToken);
 		}
 
-		static async Task<(WorkspaceUpdateResult, string)> SyncFileRevisions(IPerforceConnection perforce, string prefix, WorkspaceUpdateContext context, Queue<List<string>> syncCommandLists, HashSet<string> remainingDepotPaths, ProgressValue progress, ILogger logger, CancellationToken cancellationToken)
+		// syncActions counts what the sync reported doing to each file, for the summary; it is null for syncs the summary reports separately
+		static async Task<(WorkspaceUpdateResult, string)> SyncFileRevisions(IPerforceConnection perforce, string prefix, WorkspaceUpdateContext context, Queue<List<string>> syncCommandLists, HashSet<string> remainingDepotPaths, SyncActionCounts? syncActions, ProgressValue progress, ILogger logger, CancellationToken cancellationToken)
 		{
 			// Figure out the number of additional background threads we want to run with. We can run worker on the current thread.
 			int numThreads = context.PerforceSyncOptions?.NumThreads ?? PerforceSyncOptions.DefaultNumThreads;
@@ -2762,6 +3108,10 @@ namespace UnrealGameSync
 
 				Action<SyncRecord, ILogger> syncOutput = (record, localLog) =>
 				{
+					if (!record.Path.IsEmpty)
+					{
+						syncActions?.Add(record);
+					}
 					if ((record.Action == SyncAction.Added || record.Action == SyncAction.Updated || record.Action == SyncAction.Deleted) && !record.Path.IsEmpty)
 					{
 						context.SyncedFiles.Add(record.Path.ToString());
@@ -2851,7 +3201,10 @@ namespace UnrealGameSync
 				float fraction = Math.Min((float)(state.TotalDepotPaths - state.RemainingDepotPaths.Count) / (float)state.TotalDepotPaths, 1.0f);
 				progress.Set(message, fraction);
 
-				logger.LogInformation("p4>   {Action} {Path}", record.Action, record.Path);
+				// EpicGames.Perforce parses "replaced" (a stream switch) as Unknown; in this path that is the only action it doesn't know, so it
+				// is logged under Perforce's own word, which front ends such as UnrealGameSyncUi already count
+				string action = (record.Action == SyncAction.Unknown) ? "Replaced" : record.Action.ToString();
+				logger.LogInformation("p4>   {Action} {Path}", action, record.Path);
 			}
 		}
 
@@ -3033,6 +3386,281 @@ namespace UnrealGameSync
 			}
 
 			return response.Data.Contents?.Select(x => x.Trim()).Where(x => x.Length > 0).ToList().AsReadOnly();
+		}
+
+		/// <summary>
+		/// Writes the end-of-update summary. After a failure, failedAfter is the time until the failure, failureReason says what failed if known,
+		/// and only the steps that finished are shown.
+		/// </summary>
+		/// <returns>The summary's last line (see <see cref="SummaryLine"/>), or null if it has none</returns>
+		static string? WriteSummary(SummaryData d, ILogger logger, TimeSpan? failedAfter, string? failureReason = null)
+		{
+			// Write out all the timing information. "Sync Total" (syncTelemetryStopwatch) spans the
+			// entire sync block and already includes each of the "Sync ..." sub-phase entries below,
+			// plus sync work that isn't individually instrumented (config/stream filter reads, version
+			// file updates, unresolved-file finding/resolve, etc.) -- summing "Sync Total" alongside
+			// its own sub-phases would double-count just the sub-phases. Excluding "Sync Total"
+			// entirely instead (as an earlier version of this code did) fixed that double-count but
+			// silently dropped the unmeasured work along with it, under-reporting the real total. Only
+			// the specific sub-phase entries are excluded here; "Sync Total" itself, and every phase
+			// that runs outside the sync block entirely (Archive, ImportSnapshots, Prj gen, Build), are
+			// all counted.
+			HashSet<string> syncSubPhaseNames = new HashSet<string>
+			{
+				"Sync Filters Changed",
+				"Sync Filtering Files",
+				"Sync Files Transfer",
+				"Sync Finding Last Code Change",
+				"Sync Post Sync Steps",
+			};
+			long totalSeconds = d.Times.Where(x => !syncSubPhaseNames.Contains(x.Item1)).Sum(x => (long)(x.Item2.TotalMilliseconds / 1000));
+			if (failedAfter != null)
+			{
+				logger.LogInformation("Update failed after {Time}. The steps that finished:", FormatTime((long)failedAfter.Value.TotalSeconds).Trim());
+			}
+			else
+			{
+				logger.LogInformation("Update took {Time}", FormatTime(totalSeconds).Trim());
+			}
+			
+			// One block per phase, in the order the progress showed them, then one line for each step that has no breakdown. Phases that did
+			// not run are left out.
+			TimeSpan StepTime(string name) => d.Times.Where(x => x.Item1 == name).Aggregate(TimeSpan.Zero, (total, x) => total + x.Item2);
+			bool StepRan(string name) => d.Times.Any(x => x.Item1 == name);
+			string Time(TimeSpan time) => FormatTime((long)time.TotalSeconds);
+			// Each step is a header with its time, then rows of a time (or blank), a short label and the figures, so runs can be compared by eye
+			string Size(long bytes) => StringUtils.FormatBytesString(bytes);
+			string Rate(long bytes, TimeSpan time) => (time.TotalSeconds >= 1) ? $"  {StringUtils.FormatBytesString((long)(bytes / time.TotalSeconds))}/s" : String.Empty;
+			string Files(long count) => (count == 1) ? "1 file" : $"{count:N0} files";
+			void Header(string title, TimeSpan time)
+			{
+				// "-- Title (1m 31s) -----", so each step's total stands apart from the times of its parts
+				string head = $"-- {title} ({Time(time).Trim()}) ";
+				logger.LogInformation("{Header}", head + new string('-', Math.Max(4, 72 - head.Length)));
+			}
+			void Row(TimeSpan? time, string label, string text) => logger.LogInformation("{Time}  {Label,-18} {Text}", (time != null) ? Time(time.Value) : new string(' ', 8), label, text);
+			
+			// Data sizes come from the server's performance output, when it was asked for. It reports them in whole megabytes.
+			IReadOnlyList<(string Step, int Commands, long SentToClientMb, long FileDataSentMb, double ServerSeconds, double CpuSeconds, double SendSeconds)> serverTotals = d.Track?.Totals() ?? [];
+			long previewBytes = serverTotals.Where(x => x.Step == SyncTrackSteps.WorkingOut).Sum(x => x.SentToClientMb) * 1024 * 1024;
+			long transferBytes = serverTotals.Where(x => x.Step == SyncTrackSteps.Syncing).Sum(x => x.SentToClientMb) * 1024 * 1024;
+
+			// Files whose content the server actually sent during the transfer, or -1 without server stats
+			List<SyncTrackEntry> transferEntries = (d.Track?.Entries ?? []).Where(x => x.Step == SyncTrackSteps.Syncing).ToList();
+			long serverFilesSent = (transferEntries.Count > 0) ? transferEntries.Sum(x => x.FilesSent) : -1;
+			
+			if (d.FilterChange != null && d.FilterChange.Total > TimeSpan.Zero)
+			{
+				TimeSpan removing = d.FilterChange.Total - d.FilterChange.Listing - d.FilterChange.Matching;
+				Header("Checking workspace against changed filters", d.FilterChange.Total);
+				if (d.FilterChange.ListingCached)
+				{
+					Row(null, "workspace", $"{Files(d.FilterChange.WorkspaceFiles)} (listed before the earlier prompt)");
+				}
+				else
+				{
+					Row(d.FilterChange.Listing, "listing", Files(d.FilterChange.WorkspaceFiles));
+				}
+				Row(d.FilterChange.Matching, "matching", "against the sync filters");
+				Row((removing > TimeSpan.Zero) ? removing : TimeSpan.Zero, "removing", $"{Files(d.FilterChange.RemovedFiles)} now excluded");
+			}
+			
+			// Perforce does not know about the local filters, so its list includes every file the filters exclude
+			if (d.Preview.Records > 0)
+			{
+				Header(d.UsedFastSync ? "Working out what to sync with Fast Sync" : "Working out what to sync", StepTime("Sync Filtering Files"));
+				Row(d.Preview.ServerPreparing, "server listing", Files(d.Preview.Records));
+				Row(d.Preview.Receiving, "receiving", (previewBytes > 0) ? $"{Size(previewBytes)}{Rate(previewBytes, d.Preview.Receiving)}" : "file list");
+				Row(d.Preview.LocalFiltering, "filtering", $"{d.Preview.ExcludedFiles:N0} excluded -> {Files(d.Preview.IncludedFiles)} to sync ({Size(d.Preview.IncludedBytes)})");
+			}
+			
+			if (d.NumFilesSynced > 0)
+			{
+				TimeSpan transferTime = StepTime("Sync Files Transfer");
+				Header("Syncing files", transferTime);
+				bool showNetwork = transferBytes >= 100L * 1024 * 1024;
+
+				// After a stream switch most files are "replaced": same local path, new depot path. Perforce sends content only where it differs,
+				// so the server's count of files sent, less the added and updated files, is how many replaced files were downloaded. The size of
+				// those isn't known, so no disk figure is shown rather than one that leaves them out.
+				SyncActionCounts? actions = d.SyncActions;
+				bool replacedFiles = actions != null && actions.Replaced > 0;
+				if (actions == null || (actions.Downloaded == 0 && actions.Deleted == 0 && actions.Replaced == 0))
+				{
+					// No sync records were seen
+					Row(null, "files", Files(d.NumFilesSynced));
+				}
+				else if (replacedFiles && serverFilesSent < 0)
+				{
+					// Without server stats, replaced files can't be split into downloaded and unchanged
+					Row(null, "added or updated", Files(actions.Downloaded));
+					Row(null, "replaced", $"{Files(actions.Replaced)} (content sent only where it changed)");
+				}
+				else
+				{
+					int replacedSent = replacedFiles ? (int)Math.Clamp(serverFilesSent - actions.Downloaded, 0, actions.Replaced) : 0;
+					Row(null, "downloaded", Files(actions.Downloaded + replacedSent));
+					if (actions.Replaced - replacedSent > 0)
+					{
+						Row(null, "unchanged", Files(actions.Replaced - replacedSent));
+					}
+				}
+				if (actions != null && actions.Deleted > 0)
+				{
+					Row(null, "deleted", Files(actions.Deleted));
+				}
+				if (d.NumFilesReused > 0)
+				{
+					Row(null, "reused", $"{Files(d.NumFilesReused)}  {Size(d.NumBytesReused)} (copied from other local branches)");
+				}
+				if (showNetwork)
+				{
+					Row(null, "network", $"{Size(transferBytes)}{Rate(transferBytes, transferTime)}");
+				}
+				if (!replacedFiles)
+				{
+					// Files are usually sent compressed, so more can land on disk than came over the network. After a stream switch the size of the
+					// replaced files that were downloaded isn't known, so no disk figure is shown rather than one that leaves them out.
+					Row(null, "disk", $"{Size(d.NumBytesSynced)} written{Rate(d.NumBytesSynced, transferTime)}");
+				}
+			}
+			
+			foreach (PrecompiledBinariesStats binaries in d.Binaries)
+			{
+				Header($"Precompiled binaries: {binaries.Type}", binaries.RemoveTime + binaries.DownloadTime + binaries.ExtractTime);
+				if (binaries.RemovedFiles != null)
+				{
+					Row(binaries.RemoveTime, "removing", Files(binaries.RemovedFiles.Value));
+				}
+				if (binaries.DownloadedBytes > 0)
+				{
+					Row(binaries.DownloadTime, "downloading", $"{Size(binaries.DownloadedBytes)}{Rate(binaries.DownloadedBytes, binaries.DownloadTime)}");
+					Row(binaries.ExtractTime, "unpacking", $"{Files(binaries.ExtractedFiles)}  {Size(binaries.ExtractedBytes)}{Rate(binaries.ExtractedBytes, binaries.ExtractTime)}");
+				}
+			}
+			if (d.Binaries.Count == 0 && StepTime("Archive") >= TimeSpan.FromSeconds(1))
+			{
+				// Binaries from a source that does not report its figures
+				Header("Precompiled binaries", StepTime("Archive"));
+			}
+			
+			foreach ((string step, string title) in new[] { ("Sync Post Sync Steps", "Post-sync tools"), ("ImportSnapshots", "Importing snapshots"), ("Prj gen", "Generating project files"), ("Build", "Building") })
+			{
+				if (StepRan(step))
+				{
+					Header(title, StepTime(step));
+				}
+			}
+			
+			string? summaryLine = FormatSummaryLine(d, failedAfter, TimeSpan.FromSeconds(totalSeconds), transferBytes, serverFilesSent, failureReason);
+			if (summaryLine != null)
+			{
+				logger.LogInformation("");
+				logger.LogInformation("{SummaryLine}", summaryLine);
+			}
+
+			// Detail for support, in the log file only. Commands that took under 0.1s and sent nothing are counted rather than listed.
+			int quietCommands = 0;
+			foreach (SyncTrackEntry entry in d.Track?.Entries ?? [])
+			{
+				double lapseSeconds = entry.Lapse?.TotalSeconds ?? 0;
+				if (lapseSeconds < 0.1 && entry.SentToClientMb == 0 && entry.FilesSent == 0)
+				{
+					quietCommands++;
+					continue;
+				}
+
+				// 'print -o' and similar don't count their files in the server's totals, so a zero count is left out rather than shown next to the data sent
+				string files = (entry.FilesSent > 0) ? $" | {entry.FilesSent:N0} {(entry.FilesSent == 1 ? "file" : "files")} ({entry.FileDataSentMb:N0} MB of file data)" : String.Empty;
+				logger.LogDebug("Perforce performance: {Step} | {Command} | {Lapse:N1}s on the server ({Cpu:N1}s CPU, {Send:N1}s waiting to send) | {Sent:N0} MB sent{Files}", entry.Step, entry.Command, lapseSeconds, entry.CpuSeconds, entry.SendSeconds, entry.SentToClientMb, files);
+			}
+			if (quietCommands > 0)
+			{
+				logger.LogDebug("Perforce performance: {Count} more {Commands} took under 0.1s and sent nothing", quietCommands, quietCommands == 1 ? "command" : "commands");
+			}
+			if (serverFilesSent >= 0)
+			{
+				logger.LogDebug("Perforce performance: {Step} total | {Files:N0} files to sync | sync reported {Downloaded:N0} added or updated, {Replaced:N0} replaced, {Deleted:N0} deleted | server sent {Sent:N0} files ({Data:N0} MB of file data) in {Commands:N0} commands", SyncTrackSteps.Syncing, d.NumFilesSynced, d.SyncActions?.Downloaded ?? 0, d.SyncActions?.Replaced ?? 0, d.SyncActions?.Deleted ?? 0, serverFilesSent, transferEntries.Sum(x => x.FileDataSentMb), transferEntries.Count);
+			}
+
+			return summaryLine;
+		}
+
+		/// <summary>
+		/// The summary's last line: what the update did, in one line that can be read or shared on its own. Synced files keep the form
+		/// "N files synced (...)", with no parentheses inside the brackets, which earlier versions of UnrealGameSyncUi match to show it.
+		/// </summary>
+		/// <param name="d">The summary data</param>
+		/// <param name="failedAfter">Time until the failure, or null if the update succeeded</param>
+		/// <param name="total">Time the whole update took</param>
+		/// <param name="transferBytes">Data the server sent while syncing files, or zero without server stats</param>
+		/// <param name="serverFilesSent">Files whose content the server sent while syncing, or -1 without server stats</param>
+		/// <param name="failureReason">What failed, for a failed update; only its first line is used</param>
+		internal static string? FormatSummaryLine(SummaryData d, TimeSpan? failedAfter, TimeSpan total, long transferBytes, long serverFilesSent, string? failureReason = null)
+		{
+			if (failedAfter != null)
+			{
+				// The reason goes in the last line because front ends such as UnrealGameSyncUi show only that line
+				string failedLine = $"Update failed after {FormatTime((long)failedAfter.Value.TotalSeconds).Trim()}";
+				string? reason = failureReason?.Split('\n')[0].Trim().TrimEnd('.');
+				return String.IsNullOrEmpty(reason) ? $"{failedLine}." : $"{failedLine}: {reason}.";
+			}
+
+			string took = FormatTime((long)total.TotalSeconds).Trim();
+			if (d.NumFilesSynced == 0 && d.NumFilesReused == 0)
+			{
+				if (!d.SyncCompleted)
+				{
+					// An update that didn't sync (building only, say) has nothing to report here
+					return null;
+				}
+				return d.Binaries.Any(x => x.DownloadedBytes > 0)
+					? $"No files to sync at changelist {d.ChangeNumber}; precompiled binaries updated in {took}."
+					: $"Already up to date at changelist {d.ChangeNumber}.";
+			}
+
+			List<string> parts = new List<string>();
+			SyncActionCounts? actions = d.SyncActions;
+			int replaced = actions?.Replaced ?? 0;
+
+			// Data size of what was downloaded: what came over the network when the server reported enough of it to be worth showing, otherwise
+			// the files' size on the server. After a stream switch that size would include files that were already present, so it is left out.
+			long? downloadedBytes = (transferBytes >= 100L * 1024 * 1024 || (replaced > 0 && transferBytes > 0)) ? transferBytes : (replaced == 0) ? d.NumBytesSynced : null;
+			string size = (downloadedBytes != null) ? $", {StringUtils.FormatBytesString(downloadedBytes.Value)}" : String.Empty;
+
+			if (actions == null || (actions.Downloaded == 0 && actions.Deleted == 0 && replaced == 0))
+			{
+				// No sync records were seen, so say no more than the original line did
+				parts.Add(StringUtils.FormatBytesString(d.NumBytesSynced));
+			}
+			else if (replaced > 0 && serverFilesSent < 0)
+			{
+				// Without server stats, replaced files can't be split into downloaded and unchanged
+				parts.Add($"{actions.Downloaded:N0} added or updated, {replaced:N0} replaced");
+			}
+			else
+			{
+				int replacedSent = (replaced > 0) ? (int)Math.Clamp(serverFilesSent - actions.Downloaded, 0, replaced) : 0;
+				int downloaded = actions.Downloaded + replacedSent;
+				if (downloaded > 0)
+				{
+					parts.Add($"{downloaded:N0} downloaded{size}");
+				}
+				if (replaced - replacedSent > 0)
+				{
+					parts.Add($"{replaced - replacedSent:N0} unchanged");
+				}
+			}
+			if (d.NumFilesReused > 0)
+			{
+				parts.Add($"{d.NumFilesReused:N0} copied from other local branches");
+			}
+			if (actions != null && actions.Deleted > 0)
+			{
+				parts.Add($"{actions.Deleted:N0} deleted");
+			}
+
+			return $"{d.NumFilesSynced + d.NumFilesReused:N0} files synced ({String.Join("; ", parts)}) in {took}.";
 		}
 
 		static string FormatTime(long seconds)
@@ -3267,6 +3895,17 @@ namespace UnrealGameSync
 			return line.Substring(startIdx, lineIdx - startIdx);
 		}
 
-		public Tuple<string, float> CurrentProgress => Progress.Current;
+		/// <summary>
+		/// The progress for display, with the time since the update started. Worked out when it is read, so a display that redraws
+		/// often shows the time counting up even while nothing else changes.
+		/// </summary>
+		public Tuple<string, float> CurrentProgress
+		{
+			get
+			{
+				Tuple<string, float> current = Progress.Current;
+				return _elapsedTimer.IsRunning ? Tuple.Create($"{current.Item1} ({FormatElapsed(Elapsed)})", current.Item2) : current;
+			}
+		}
 	}
 }

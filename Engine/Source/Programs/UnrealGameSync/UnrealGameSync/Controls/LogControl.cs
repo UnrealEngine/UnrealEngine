@@ -150,7 +150,12 @@ namespace UnrealGameSync
 		int _autoScrollRate = 0;
 
 		Timer? _updateTimer;
-		ConcurrentQueue<string> _queuedLines = new ConcurrentQueue<string>();
+		ConcurrentQueue<(string Line, bool FileOnly)> _queuedLines = new ConcurrentQueue<(string Line, bool FileOnly)>();
+
+		/// <summary>
+		/// Written before each file-only line, so that reloading the log file into the window can leave them out again
+		/// </summary>
+		const string FileOnlyPrefix = "[detail] ";
 		FileStream? _logFileStream;
 
 		public LogControl()
@@ -340,7 +345,12 @@ namespace UnrealGameSync
 			List<string> lines = new List<string>(batchSize);
 			while (!reader.EndOfStream)
 			{
-				lines.Add(reader.ReadLine()!.TrimEnd('\r', '\n'));
+				string line = reader.ReadLine()!.TrimEnd('\r', '\n');
+				if (line.StartsWith(FileOnlyPrefix, StringComparison.Ordinal))
+				{
+					continue;
+				}
+				lines.Add(line);
 
 				if (lines.Count >= batchSize)
 				{
@@ -372,7 +382,7 @@ namespace UnrealGameSync
 			_allLines.Clear();
 			ResetView();
 
-			_queuedLines = new ConcurrentQueue<string>();
+			_queuedLines = new ConcurrentQueue<(string Line, bool FileOnly)>();
 			if (_logFileStream != null)
 			{
 				try
@@ -415,7 +425,15 @@ namespace UnrealGameSync
 
 		public void AppendLine(string line)
 		{
-			_queuedLines.Enqueue(line);
+			_queuedLines.Enqueue((line, false));
+		}
+
+		/// <summary>
+		/// Adds a line to the log file without showing it in the window, for detail that is worth keeping but not worth the reader's attention
+		/// </summary>
+		public void AppendFileOnlyLine(string line)
+		{
+			_queuedLines.Enqueue((line, true));
 		}
 
 		private void Tick()
@@ -423,23 +441,28 @@ namespace UnrealGameSync
 			if (!Focused || !Capture)
 			{
 				List<string> newLines = new List<string>();
+				StringBuilder textToAppendBuilder = new StringBuilder();
 				for (; ; )
 				{
-					string? nextLine;
-					if (!_queuedLines.TryDequeue(out nextLine))
+					(string Line, bool FileOnly) next;
+					if (!_queuedLines.TryDequeue(out next))
 					{
 						break;
 					}
-					newLines.Add(nextLine.TrimEnd('\r', '\n') + "\n");
-				}
-				if (newLines.Count > 0)
-				{
-					StringBuilder textToAppendBuilder = new StringBuilder();
-					foreach (string newLine in newLines)
-					{
-						textToAppendBuilder.AppendLine(newLine.TrimEnd('\n'));
-					}
 
+					string nextLine = next.Line.TrimEnd('\r', '\n');
+					if (next.FileOnly)
+					{
+						textToAppendBuilder.Append(FileOnlyPrefix).AppendLine(nextLine);
+					}
+					else
+					{
+						textToAppendBuilder.AppendLine(nextLine);
+						newLines.Add(nextLine + "\n");
+					}
+				}
+				if (textToAppendBuilder.Length > 0)
+				{
 					string textToAppend = textToAppendBuilder.ToString();
 					if (_logFileStream != null)
 					{
@@ -455,7 +478,10 @@ namespace UnrealGameSync
 						}
 					}
 
-					AddLinesInternal(newLines);
+					if (newLines.Count > 0)
+					{
+						AddLinesInternal(newLines);
+					}
 				}
 			}
 		}
@@ -1093,6 +1119,7 @@ namespace UnrealGameSync
 	public class LogControlTextWriter : ILogger
 	{
 		const LogLevel MinLogLevel = LogLevel.Information;
+		const LogLevel MinFileLogLevel = LogLevel.Debug;
 
 		class NullDisposable : IDisposable
 		{
@@ -1108,24 +1135,41 @@ namespace UnrealGameSync
 
 		public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
 		{
-			if (logLevel < MinLogLevel)
+			if (logLevel < MinFileLogLevel)
 			{
 				return;
 			}
+
+			// Debug messages are detail for the log file only; the window shows Information and above
+			bool fileOnly = logLevel < MinLogLevel;
 
 			// The control holds one string per line and paints each at its own row, so a message containing line breaks
 			// has to be split here. Appending it whole draws every line of it into the first line's row instead.
 			string message = formatter(state, exception);
 			foreach (string line in message.Split('\n'))
 			{
-				_logControl.AppendLine(line);
+				if (fileOnly)
+				{
+					_logControl.AppendFileOnlyLine(line);
+				}
+				else
+				{
+					_logControl.AppendLine(line);
+				}
 			}
 
 			if (exception != null)
 			{
 				foreach (string line in exception.ToString().Trim().Split('\n'))
 				{
-					_logControl.AppendLine(line);
+					if (fileOnly)
+					{
+						_logControl.AppendFileOnlyLine(line);
+					}
+					else
+					{
+						_logControl.AppendLine(line);
+					}
 				}
 			}
 		}

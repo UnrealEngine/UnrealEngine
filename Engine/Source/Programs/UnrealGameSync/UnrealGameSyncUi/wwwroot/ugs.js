@@ -999,17 +999,21 @@ async function startSync(change, only) {
 // p4 prints one line per file through the sync workers, eg "2:p4> Deleted d:/.../Foo.uasset".
 // There is no total in stdout, so report a running count rather than a fake percentage.
 const FILE_OP_PATTERN = /p4>\s+(Deleted|Updated|Added|Refreshed|Replaced|Reverted)\b/;
+// "summary> 1,234 files synced (1,200 downloaded, 2.1 GB; 34 deleted) in 0m 42s." - the summary's last line, logged by
+// SyncCommand after the update finishes or fails. Older CLIs don't write it; for those, fall back to their "files synced" line.
+const SUMMARY_LINE_PATTERN = /summary>\s+(.+)$/;
 const SUMMARY_PATTERN = /([\d,]+) files synced \(([^)]+)\)/;
 // "progress> Syncing files... (1,234/5,678) [22%]" - logged by SyncCommand.ReportProgressAsync.
 const PROGRESS_PATTERN = /progress>\s+(.*?)\s*\(([\d,]+)\/([\d,]+)\)/;
 
-const jobCounter = { files: 0, approximate: false, lastLine: null, summary: null, stage: null, done: 0, total: 0 };
+const jobCounter = { files: 0, approximate: false, lastLine: null, summary: null, summaryFromCli: false, stage: null, done: 0, total: 0 };
 
 function resetJobCounter() {
 	jobCounter.files = 0;
 	jobCounter.approximate = false;
 	jobCounter.lastLine = null;
 	jobCounter.summary = null;
+	jobCounter.summaryFromCli = false;
 	jobCounter.stage = null;
 	jobCounter.done = 0;
 	jobCounter.total = 0;
@@ -1036,9 +1040,16 @@ function summariseJob(lines) {
 		if (FILE_OP_PATTERN.test(lines[i])) {
 			jobCounter.files++;
 		}
-		const match = SUMMARY_PATTERN.exec(lines[i]);
-		if (match) {
-			jobCounter.summary = match[0];
+		// The summary> line wins over the older line, which newer CLIs still write (in a form that matches it) just above
+		const summaryLine = SUMMARY_LINE_PATTERN.exec(lines[i]);
+		if (summaryLine) {
+			jobCounter.summary = summaryLine[1];
+			jobCounter.summaryFromCli = true;
+		} else if (!jobCounter.summaryFromCli) {
+			const match = SUMMARY_PATTERN.exec(lines[i]);
+			if (match) {
+				jobCounter.summary = match[0];
+			}
 		}
 	}
 	// A real fraction beats a bare count; take the newest progress line in this batch.

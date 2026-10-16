@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
@@ -25,6 +26,27 @@ namespace UnrealGameSync
 		bool? RemoveOldBinaries { get; }
 
 		Task<bool> DownloadAsync(IPerforceConnection perforce, DirectoryReference localRootPath, FileReference manifestFileName, ILogger logger, ProgressValue progress, CancellationToken cancellationToken);
+	}
+
+	/// <summary>
+	/// Optionally implemented by an archive to say what its last download did, for the sync summary
+	/// </summary>
+	public interface IArchiveDownloadStats
+	{
+		/// <summary>Size of the archive that was downloaded</summary>
+		long DownloadedBytes { get; }
+
+		/// <summary>Time taken to download it</summary>
+		TimeSpan DownloadTime { get; }
+
+		/// <summary>Number of files extracted from it</summary>
+		int ExtractedFiles { get; }
+
+		/// <summary>Total size of the files extracted from it</summary>
+		long ExtractedBytes { get; }
+
+		/// <summary>Time taken to extract them</summary>
+		TimeSpan ExtractTime { get; }
 	}
 
 	public interface IArchiveChannel
@@ -122,10 +144,16 @@ namespace UnrealGameSync
 			throw new NotSupportedException();
 		}
 
-		class PerforceArchive : IArchive
+		class PerforceArchive : IArchive, IArchiveDownloadStats
 		{
 			public string Key { get; }
 			public bool? RemoveOldBinaries { get; } = true;
+
+			public long DownloadedBytes { get; private set; }
+			public TimeSpan DownloadTime { get; private set; }
+			public int ExtractedFiles { get; private set; }
+			public long ExtractedBytes { get; private set; }
+			public TimeSpan ExtractTime { get; private set; }
 
 			public PerforceArchive(string key)
 				=> Key = key;
@@ -138,13 +166,37 @@ namespace UnrealGameSync
 				FileReference tempZipFileName = FileReference.Combine(configDir, "archive.zip");
 				try
 				{
-					PrintRecord record = await perforce.PrintAsync(tempZipFileName.FullName, Key, cancellationToken);
+					DownloadedBytes = 0;
+					DownloadTime = TimeSpan.Zero;
+					ExtractedFiles = 0;
+					ExtractedBytes = 0;
+					ExtractTime = TimeSpan.Zero;
 
-					if (tempZipFileName.ToFileInfo().Length == 0)
+					// The size is known before the download starts, so it can be shown while it runs. The file is written in a way that does
+					// not show how much has arrived, so there is no running total.
+					long expectedSize = 0;
+					await foreach (PerforceResponse<FStatRecord> response in perforce.TryFStatAsync(FStatOptions.IncludeFileSizes, Key, cancellationToken))
+					{
+						if (response.Succeeded)
+						{
+							expectedSize = response.Data.FileSize;
+						}
+					}
+					progress.Set((expectedSize > 0) ? $"Downloading precompiled binaries ({StringUtils.FormatBytesString(expectedSize)})..." : "Downloading precompiled binaries...", 0.0f);
+
+					Stopwatch timer = Stopwatch.StartNew();
+					await perforce.PrintAsync(tempZipFileName.FullName, Key, cancellationToken);
+					DownloadTime = timer.Elapsed;
+
+					DownloadedBytes = tempZipFileName.ToFileInfo().Length;
+					if (DownloadedBytes == 0)
 					{
 						return false;
 					}
-					ArchiveUtils.ExtractFiles(tempZipFileName, localRootPath, manifestFileName, progress, logger);
+
+					timer.Restart();
+					(ExtractedFiles, ExtractedBytes) = ArchiveUtils.ExtractFiles(tempZipFileName, localRootPath, manifestFileName, progress, logger, "Extracting precompiled binaries...");
+					ExtractTime = timer.Elapsed;
 				}
 				finally
 				{

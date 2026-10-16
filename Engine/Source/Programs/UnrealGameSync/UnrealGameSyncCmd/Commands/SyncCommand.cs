@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -243,6 +244,13 @@ namespace UnrealGameSyncCmd.Commands
 				// next Task.Delay raises ObjectDisposedException into a task nobody observes.
 				await progressCancellation.CancelAsync();
 				await progressTask;
+
+				// The summary's last line again, behind a fixed prefix like the progress lines, so that tools reading this output (such as
+				// UnrealGameSyncUi) can find it without depending on its wording. Also written when the update failed.
+				if (update.SummaryLine != null)
+				{
+					logger.LogInformation("summary> {SummaryLine}", update.SummaryLine);
+				}
 			}
 			if (result == WorkspaceUpdateResult.FilesToClobber)
 			{
@@ -274,13 +282,18 @@ namespace UnrealGameSyncCmd.Commands
 			}
 		}
 
+		// A trailing running count, "(93,487)", and a done/total count, "(1,234/5,678)"
+		static readonly Regex s_runningCount = new Regex(@"\s*\([\d,]+\)$");
+		static readonly Regex s_doneOfTotal = new Regex(@"\([\d,]+/[\d,]+\)");
+
 		/// <summary>
-		/// Polls the update's progress and logs it whenever the text changes, in the same
-		/// "Syncing files... (1,234/5,678)" form the GUI shows, followed by the percentage.
+		/// Polls the update's progress and logs it, followed by the percentage and the time since the update started. Lines with a
+		/// done/total count, such as "Syncing files... (1,234/5,678)", are logged whenever they change; other phases are logged once.
 		/// </summary>
 		private static async Task ReportProgressAsync(WorkspaceUpdate update, ILogger logger, CancellationToken cancellationToken)
 		{
 			string lastMessage = String.Empty;
+			string lastPhase = String.Empty;
 			while (!cancellationToken.IsCancellationRequested)
 			{
 				try
@@ -293,10 +306,32 @@ namespace UnrealGameSyncCmd.Commands
 				}
 
 				Tuple<string, float> current = update.Progress.Current;
-				if (!String.IsNullOrEmpty(current.Item1) && !String.Equals(current.Item1, lastMessage, StringComparison.Ordinal))
+				if (String.IsNullOrEmpty(current.Item1) || String.Equals(current.Item1, lastMessage, StringComparison.Ordinal))
 				{
-					lastMessage = current.Item1;
-					logger.LogInformation("progress> {Message} [{Percent:n0}%]", current.Item1, current.Item2 * 100.0f);
+					continue;
+				}
+
+				// Lines with a done/total count (the file transfer) are printed whenever they change, as before; readers such as
+				// UnrealGameSyncUi follow them. A count that only goes up (records arriving) is printed once per phase.
+				string phase = s_runningCount.Replace(current.Item1, String.Empty);
+				bool hasTotal = s_doneOfTotal.IsMatch(current.Item1);
+				if (!hasTotal && String.Equals(phase, lastPhase, StringComparison.Ordinal))
+				{
+					continue;
+				}
+
+				lastMessage = current.Item1;
+				lastPhase = phase;
+
+				// Only phases that know their total report a fraction; for the others the stored fraction is just whatever was set
+				// last, so a percentage would read as "0% done" when nothing is known
+				if (hasTotal)
+				{
+					logger.LogInformation("progress> {Message} [{Percent:n0}%] [{Elapsed}]", current.Item1, current.Item2 * 100.0f, WorkspaceUpdate.FormatElapsed(update.Elapsed));
+				}
+				else
+				{
+					logger.LogInformation("progress> {Message} [{Elapsed}]", current.Item1, WorkspaceUpdate.FormatElapsed(update.Elapsed));
 				}
 			}
 		}

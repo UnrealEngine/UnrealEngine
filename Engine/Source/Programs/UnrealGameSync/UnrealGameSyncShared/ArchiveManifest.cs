@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Text;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -79,7 +80,11 @@ namespace UnrealGameSync
 
 	public static class ArchiveUtils
 	{
-		public static void ExtractFiles(FileReference archiveFileName, DirectoryReference baseDirectoryName, FileReference? manifestFileName, ProgressValue progress, ILogger logger)
+		/// <summary>
+		/// Extracts an archive. If a progress message is given, the progress shows it with a count of the files extracted so far.
+		/// </summary>
+		/// <returns>The number of files extracted, and their total size</returns>
+		public static (int Files, long Bytes) ExtractFiles(FileReference archiveFileName, DirectoryReference baseDirectoryName, FileReference? manifestFileName, ProgressValue progress, ILogger logger, string? progressMessage = null)
 		{
 			DateTime timeStamp = DateTime.UtcNow;
 			using (ZipArchive zip = new ZipArchive(File.OpenRead(archiveFileName.FullName)))
@@ -109,6 +114,9 @@ namespace UnrealGameSync
 
 				// Extract all the files
 				int entryIdx = 0;
+				int extracted = 0;
+				long extractedBytes = 0;
+				int fileCount = zip.Entries.Count(x => !IsDirectoryEntry(x));
 				foreach (ZipArchiveEntry entry in zip.Entries)
 				{
 					if (!entry.FullName.EndsWith("/", StringComparison.Ordinal) && !entry.FullName.EndsWith("\\", StringComparison.Ordinal))
@@ -119,13 +127,30 @@ namespace UnrealGameSync
 
 						entry.ExtractToFile(fileName.FullName, true);
 						FileReference.SetLastWriteTimeUtc(fileName, timeStamp);
+						extracted++;
+						extractedBytes += entry.Length;
 					}
-					progress.Set((float)++entryIdx / (float)zip.Entries.Count);
+					float fraction = (float)++entryIdx / (float)zip.Entries.Count;
+					if (progressMessage != null)
+					{
+						progress.Set($"{progressMessage} ({extracted:N0}/{fileCount:N0})", fraction);
+					}
+					else
+					{
+						progress.Set(fraction);
+					}
 				}
+				return (extracted, extractedBytes);
 			}
 		}
 
-		public static void RemoveExtractedFiles(DirectoryReference baseDirectoryName, FileReference manifestFileName, ProgressValue progress, ILogger logWriter)
+		static bool IsDirectoryEntry(ZipArchiveEntry entry) => entry.FullName.EndsWith('/') || entry.FullName.EndsWith('\\');
+
+		/// <summary>
+		/// Removes the files a previous extraction wrote. If a progress message is given, the progress shows it with a count.
+		/// </summary>
+		/// <returns>The number of files removed</returns>
+		public static int RemoveExtractedFiles(DirectoryReference baseDirectoryName, FileReference manifestFileName, ProgressValue progress, ILogger logWriter, string? progressMessage = null)
 		{
 			// Read the manifest in
 			ArchiveManifest manifest;
@@ -135,6 +160,7 @@ namespace UnrealGameSync
 			}
 
 			// Remove every file listed in the manifest so we have a clean environment to extract a new archive
+			int removed = 0;
 			for (int idx = 0; idx < manifest.Files.Count; idx++)
 			{
 				FileInfo file = FileReference.Combine(baseDirectoryName, manifest.Files[idx].FileName).ToFileInfo();
@@ -145,9 +171,19 @@ namespace UnrealGameSync
 					// ForceDeleteFile clears the read-only flag, retries transient sharing violations from AV scans,
 					// and reports which process holds the file if it still can't be removed.
 					FileUtils.ForceDeleteFile(file, usePosixFallback: true, logWriter);
+					removed++;
 				}
-				progress.Set((float)(idx + 1) / (float)manifest.Files.Count);
+				float fraction = (float)(idx + 1) / (float)manifest.Files.Count;
+				if (progressMessage != null)
+				{
+					progress.Set($"{progressMessage} ({idx + 1:N0}/{manifest.Files.Count:N0})", fraction);
+				}
+				else
+				{
+					progress.Set(fraction);
+				}
 			}
+			return removed;
 		}
 	}
 }
