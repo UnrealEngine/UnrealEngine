@@ -6,6 +6,7 @@
 #include "Decorations/MovieSceneDecorationContainer.h"
 #include "Math/Color.h"
 #include "Misc/FrameNumber.h"
+#include "Misc/Guid.h"
 #include "MovieSceneFrameMigration.h"
 
 #include "MovieSceneMarkedFrame.generated.h"
@@ -20,8 +21,14 @@ struct FFrameRate;
  * A mark is also a decoration container, so a feature can attach its own data to a mark without the mark
  * knowing about it (see FMovieSceneDecorationContainer). Only struct decorations belong on a mark: they are
  * stored by value and copy with the mark, so they survive sorting, SetMarkedFrame's canonicalizing copy and
- * Blueprint round trips. A UObject decoration would be shared between those copies, and a mark has no stable
- * identity to outer one to.
+ * Blueprint round trips. A UObject decoration would be shared between those copies, and a mark is a value
+ * struct with no UObject of its own to outer one to.
+ *
+ * In the editor a mark a movie scene has taken also carries a stable identity (GetId). Marks re-sort as they
+ * move, so an index can name a different mark by the time a menu or dialog that captured it acts. Capture
+ * the id instead and re-find the mark with UMovieScene::FindMarkedFrameById. UMovieScene mints the id when a
+ * mark is added and keeps it when a mark is stored back over itself, so a mark keeps its identity across
+ * every edit.
  *
  * The copy overload of UMovieScene::SetMarkedFrame replaces the decorations along with the rest of the mark,
  * which is also how they are edited: copy the stored mark, change its decorations and set it back.
@@ -114,10 +121,37 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API bool ContainsFrame(const FFrameNumber InFrameNumber, const bool bInInclusiveEnd = false) const;
 
 	/**
-	 * Check whether this marked frame holds data identical to another.
+	 * Check whether this marked frame holds data identical to another. Content is compared through the
+	 * struct's reflected equality, and in the editor two marks that both carry an identity must agree on it
+	 * too, so two marks one scene has stored differ even when alike in everything else. A mark with no
+	 * identity, such as one built by value, is compared by content alone.
 	 * Empty TRanges all compare equal, so the frame bounds are compared before the remaining struct data.
 	 */
 	UE_API bool IsIdenticalTo(const FMovieSceneMarkedFrame& InOther) const;
+
+	/**
+	 * Reflected equality, used by Blueprint array Find and Contains and by the save path when deciding
+	 * whether a mark differs from its archetype. Compares content only and ignores the editor-only identity,
+	 * so the answer is the same in the editor and in a cooked build, and an instanced scene whose marks
+	 * were minted apart from its archetype's does not read as changed. IsIdenticalTo adds the identity.
+	 */
+	bool Identical(const FMovieSceneMarkedFrame* InOther, const uint32 InPortFlags) const;
+
+#if WITH_EDITORONLY_DATA
+	/**
+	 * @return The mark's stable identity, invalid for a mark that has never been in a movie scene. Only
+	 *         UMovieScene mints one and it keeps them across edits, so callers read this and never assign
+	 *         it. A mark built by value or authored in a Blueprint variable carries none until a scene
+	 *         takes it, and a copy taken back out of a scene keeps the id it was given.
+	 *
+	 * An id survives a save, so it keeps naming its mark across sessions. A mark saved before ids existed is
+	 * stamped on load without dirtying the package, with an id derived from the scene's path so it is the
+	 * same on every load from that path. A load from another path, such as the depot copy a source control
+	 * diff opens in a temporary package, stamps different ids until the asset is saved with them. Duplicating
+	 * a sequence copies its marks' ids, so an id names a mark only within one scene.
+	 */
+	UE_API const FGuid& GetId() const;
+#endif
 
 	/** Registers FUE5MainStreamObjectVersion, which PostSerialize's gate reads, then defers to the
 	 * default property serialization. Only UMovieScene registers it otherwise, so a package holding a
@@ -140,6 +174,32 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API void RepairRange();
 
 private:
+#if WITH_EDITORONLY_DATA
+	friend class UMovieScene;
+
+	/**
+	 * The stable identity. UMovieScene::AddMarkedFrame mints it for a new mark, UMovieScene::PostLoad stamps
+	 * one onto a mark saved before ids existed, UMovieScene::PostEditChangeProperty stamps a mark a reflection
+	 * write left without one and re-mints the copy a duplicate made, and UMovieScene::SetMarkedFrame keeps the
+	 * stored mark's.
+	 * Private so no hand-written code outside UMovieScene writes it: a copy of a mark this scene already
+	 * holds must not keep a shared identity, and AddMarkedFrame re-mints in that case. A mark arriving from
+	 * another scene keeps its id, because ids are unique within one scene only. Serialization, transactions
+	 * and CopyScriptStruct reach it through reflection regardless, which is what carries an id through a
+	 * save, an undo and the details panel's backing copy.
+	 * The friend declaration is wider than this member: it also opens Range and the private frame setters,
+	 * which must still only be written through SetRange and SetRangeStartAndEnd.
+	 *
+	 * Editor-only because nothing outside the editor reads or maintains it: GetId, UMovieScene::FindMarkedFrameById
+	 * and all four write paths are editor-only too. Runtime names a mark by its label instead, which is what
+	 * FMovieSceneSequencePlaybackParams and FindMarkedFrameByLabel resolve against. PostLoad stamps a legacy
+	 * mark with an id derived from the scene's path, so a cook that keeps editor-only data is deterministic
+	 * even though the stamp never dirties the asset.
+	 */
+	UPROPERTY()
+	FGuid Id;
+#endif
+
 	/** Private so every write goes through SetRange/SetRangeStartAndEnd, which keep the stored range
 	 * canonical ([min, max) for a range, inclusive [S, S] for a single-frame mark, Start <= End) and
 	 * preserve the HasSerializedRange migration sentinel. Serialization and the details panel access
@@ -196,6 +256,7 @@ struct TStructOpsTypeTraits<FMovieSceneMarkedFrame> : public TStructOpsTypeTrait
 {
 	enum
 	{
+		WithIdentical = true,
 		WithSerializer = true,
 		WithNessCompatibleSerializer = true,
 		WithPostSerialize = true

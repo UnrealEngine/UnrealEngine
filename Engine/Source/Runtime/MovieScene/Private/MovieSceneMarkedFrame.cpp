@@ -4,6 +4,7 @@
 #include "Misc/FrameRate.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Class.h"
+#include "UObject/UnrealType.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 
 namespace UE::MovieScene::Private
@@ -188,12 +189,48 @@ bool FMovieSceneMarkedFrame::ContainsFrame(const FFrameNumber InFrameNumber, con
 		&& StartFrame <= InFrameNumber;
 }
 
+bool FMovieSceneMarkedFrame::Identical(const FMovieSceneMarkedFrame* InOther, const uint32 InPortFlags) const
+{
+#if WITH_EDITORONLY_DATA
+	const FName IdName = GET_MEMBER_NAME_CHECKED(FMovieSceneMarkedFrame, Id);
+#endif
+	for (TFieldIterator<FProperty> It(StaticStruct()); It; ++It)
+	{
+#if WITH_EDITORONLY_DATA
+		if (It->GetFName() == IdName)
+		{
+			continue;
+		}
+#endif
+		if (!It->Identical_InContainer(this, InOther, 0, InPortFlags))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 bool FMovieSceneMarkedFrame::IsIdenticalTo(const FMovieSceneMarkedFrame& InOther) const
 {
+	// Two marks with different ids are different marks, whatever their content. The content check below
+	// skips the id, so a mark with no id is compared by content alone.
+#if WITH_EDITORONLY_DATA
+	if (Id.IsValid() && InOther.Id.IsValid() && Id != InOther.Id)
+	{
+		return false;
+	}
+#endif
 	return GetStartFrame() == InOther.GetStartFrame()
 		&& GetEndFrame() == InOther.GetEndFrame()
 		&& StaticStruct()->CompareScriptStruct(this, &InOther, 0);
 }
+
+#if WITH_EDITORONLY_DATA
+const FGuid& FMovieSceneMarkedFrame::GetId() const
+{
+	return Id;
+}
+#endif
 
 bool FMovieSceneMarkedFrame::Serialize(FArchive& Ar)
 {

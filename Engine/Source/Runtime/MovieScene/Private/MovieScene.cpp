@@ -155,6 +155,24 @@ void UMovieScene::PostLoad()
 		}
 	}
 
+	// Marks saved before identities existed are stamped here, so every mark this scene holds carries one.
+	// Kept out of the color migration above because that one goes away with Color_DEPRECATED and this has
+	// to outlive it. The stamp derives from the scene's path and a running seed rather than a random guid,
+	// so a mark that predates the feature gets the same id on every load from that path without dirtying the
+	// package, and a cook that keeps editor-only data stays deterministic. A hand-edited or externally written
+	// asset can also carry two marks sharing an id, which would make FindMarkedFrameById resolve both to the
+	// first, so the later holder is re-minted. The loop retries until the id is unique in the scene.
+	const FString ScenePath = GetPathName();
+	uint64 Seed = 0;
+	for (int32 Index = 0; Index < MarkedFrames.Num(); ++Index)
+	{
+		FMovieSceneMarkedFrame& MarkedFrame = MarkedFrames[Index];
+		while (!MarkedFrame.Id.IsValid() || FindMarkedFrameById(MarkedFrame.Id) != Index)
+		{
+			MarkedFrame.Id = FGuid::NewDeterministicGuid(ScenePath, Seed++);
+		}
+	}
+
 #endif
 
 	// Sort after the migration of legacy FrameNumber to Range above. Legacy marks have an empty range
@@ -291,15 +309,49 @@ void UMovieScene::PostEditUndo()
 
 void UMovieScene::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	// Generic property paths (raw details panels, Python set_editor_property) can write range data
-	// directly into a mark, bypassing SetRange -- including open bounds, which carry no frame value
-	// and only read through the accessors' fallbacks. RepairRange canonicalizes the bounds and
-	// refreshes the deprecated FrameNumber mirror for older branches.
-	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UMovieScene, MarkedFrames))
+	// A reflection write into MarkedFrames bypasses SetRange, and can leave open bounds, which carry no
+	// frame value and only read through the accessors' fallbacks. RepairRange canonicalizes the bounds and
+	// refreshes the deprecated FrameNumber mirror for older branches. Nothing in the engine reaches this
+	// today, since the array has no CPF_Edit, so this is a defence against paths that do not yet exist.
+	const FName MarkedFramesName = GET_MEMBER_NAME_CHECKED(UMovieScene, MarkedFrames);
+	if (PropertyChangedEvent.GetMemberPropertyName() == MarkedFramesName)
 	{
 		for (FMovieSceneMarkedFrame& MarkedFrame : MarkedFrames)
 		{
 			MarkedFrame.RepairRange();
+		}
+
+		// A duplicate copies the source's id onto the new element. The new element is the one to re-mint,
+		// never its source, or an id captured for the source goes stale mid-edit. The property editor inserts
+		// the copy at the duplicated index. In a multi-object edit only the first object receives the copy and
+		// the index, so every other object resolves no index here and the scan below finds nothing to do. Only a
+		// duplicate of the MarkedFrames array itself qualifies. A duplicate inside a mark also names MarkedFrames
+		// as the member, and an event that carried the enclosing mark's index would re-mint a mark no one copied.
+		const FProperty* const MarkedFramesProperty = GetClass()->FindPropertyByName(MarkedFramesName);
+		check(MarkedFramesProperty);
+		if (PropertyChangedEvent.ChangeType == EPropertyChangeType::Duplicate
+			&& PropertyChangedEvent.Property == MarkedFramesProperty)
+		{
+			const FPropertyChangeEventContainerKey MarkedFramesKey(MarkedFramesProperty);
+			const int32 DuplicatedIndex = PropertyChangedEvent.GetArrayIndex(MarkedFramesKey);
+			if (MarkedFrames.IsValidIndex(DuplicatedIndex))
+			{
+				MarkedFrames[DuplicatedIndex].Id = FGuid::NewGuid();
+			}
+		}
+
+		// Any mark still without an id, from an append or a write that supplied none, gets one here. A paste
+		// copies a valid id with no event index to target, so a later holder of an id already seen is also
+		// re-minted. When the Duplicate branch above resolved its index it has already moved the copy off its
+		// source's id, so this never touches a duplicate's source. When it did not, this re-mints the later
+		// holder, which after a duplicate is the source.
+		for (int32 Index = 0; Index < MarkedFrames.Num(); ++Index)
+		{
+			FMovieSceneMarkedFrame& MarkedFrame = MarkedFrames[Index];
+			if (!MarkedFrame.Id.IsValid() || FindMarkedFrameById(MarkedFrame.Id) != Index)
+			{
+				MarkedFrame.Id = FGuid::NewGuid();
+			}
 		}
 	}
 
@@ -1979,6 +2031,13 @@ void UMovieScene::SetMarkedFrame(const int32 InMarkIndex, const FMovieSceneMarke
 	// frame 0, and a non-canonical reflection-authored range is repaired rather than persisted.
 	FMovieSceneMarkedFrame NewMarkedFrame = InMarkedFrame;
 	NewMarkedFrame.RepairRange();
+
+#if WITH_EDITORONLY_DATA
+	// A store into an existing index edits the same mark, so it keeps its identity whatever the incoming
+	// copy carries. Minting happens in AddMarkedFrame, PostLoad and PostEditChangeProperty, never here.
+	NewMarkedFrame.Id = PreEditMarkedFrame.Id;
+#endif
+
 	MarkedFrames[InMarkIndex] = NewMarkedFrame;
 
 	// Pass the local copy. A handler that adds or deletes marks reallocates the array, which would
@@ -2033,9 +2092,33 @@ int32 UMovieScene::AddMarkedFrame(const FMovieSceneMarkedFrame& InMarkedFrame)
 		NewMarkedFrame.Label = GenerateUniqueMarkedFrameLabel();
 	}
 
-	MarkedFrames.Add(NewMarkedFrame);
+#if WITH_EDITORONLY_DATA
+	// A mark keeps the identity it arrives with unless it is unassigned or this scene already holds it.
+	// A collision means a copy of a mark this scene still holds is being added, and a copy is a new mark.
+	// That covers a paste or duplicate within the scene, and a mark carried back from a duplicated
+	// sequence, which kept its source's ids. Keeping an unheld id is what carries ids through a retime,
+	// which empties the array with DeleteMarkedFrames and adds every mark back. Identities are unique per
+	// scene only.
+	if (!NewMarkedFrame.Id.IsValid() || FindMarkedFrameById(NewMarkedFrame.Id) != INDEX_NONE)
+	{
+		NewMarkedFrame.Id = FGuid::NewGuid();
+	}
+#endif
 
-	const int32 SortedIndex = SortMarkedFramesAndFind(NewMarkedFrame);
+	// Track the appended mark through the sort rather than searching for it afterwards. A content search
+	// cannot tell two marks apart when they differ only by identity, and outside the editor there is no
+	// identity at all, so it would return the first of a content-identical pair instead of the new one.
+	// Appending leaves the new mark last. If the array is still sorted that position is final and no
+	// sort is needed, which is the common case of marks added in time order. Only an out-of-order add
+	// pays for the remap, which deep-copies every mark to track one index through the sort. The remap
+	// checks this too and skips the copy itself, so checking here first saves only the call.
+	int32 AddedIndex[1] = { MarkedFrames.Add(NewMarkedFrame) };
+	if (!AreMarkedFramesSorted())
+	{
+		SortMarkedFramesAndRemapIndices(AddedIndex);
+	}
+
+	const int32 SortedIndex = AddedIndex[0];
 	EventHandlers.Trigger(&UE::MovieScene::ISequenceDataEventHandler::OnMarkedFrameAdded, NewMarkedFrame, SortedIndex);
 
 	return SortedIndex;
@@ -2163,24 +2246,6 @@ void UMovieScene::SortMarkedFramesAndRemapIndices(const TArrayView<int32> InOutM
 	EventHandlers.Trigger(&UE::MovieScene::ISequenceDataEventHandler::OnMarkedFramesSorted);
 }
 
-int32 UMovieScene::SortMarkedFramesAndFind(const FMovieSceneMarkedFrame& InMarkedFrame)
-{
-	// InMarkedFrame may reference an element in the array being sorted
-	const FMovieSceneMarkedFrame MarkedFrameToFind = InMarkedFrame;
-
-	SortMarkedFrames();
-
-	for (int32 Index = 0; Index < MarkedFrames.Num(); ++Index)
-	{
-		if (MarkedFrames[Index].IsIdenticalTo(MarkedFrameToFind))
-		{
-			return Index;
-		}
-	}
-
-	return INDEX_NONE;
-}
-
 int32 UMovieScene::FindMarkedFrameByLabel(const FString& InLabel) const
 {
 	for (int32 Index = 0; Index < MarkedFrames.Num(); ++Index)
@@ -2192,6 +2257,21 @@ int32 UMovieScene::FindMarkedFrameByLabel(const FString& InLabel) const
 	}
 	return INDEX_NONE;
 }
+
+#if WITH_EDITORONLY_DATA
+int32 UMovieScene::FindMarkedFrameById(const FGuid& InId) const
+{
+	if (!InId.IsValid())
+	{
+		return INDEX_NONE;
+	}
+
+	return MarkedFrames.IndexOfByPredicate([&InId](const FMovieSceneMarkedFrame& InMarkedFrame)
+		{
+			return InMarkedFrame.Id == InId;
+		});
+}
+#endif
 
 int32 UMovieScene::FindMarkedFrameByFrameNumber(const FFrameNumber InFrameNumber) const
 {

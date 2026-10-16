@@ -6,8 +6,10 @@
 #include "Math/Range.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FrameRate.h"
+#include "Misc/Guid.h"
 #include "MovieScene.h"
 #include "MovieSceneMarkedFrame.h"
+#include "MovieSceneTimeHelpers.h"
 #include "Serialization/CustomVersion.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
@@ -155,12 +157,14 @@ bool FMovieSceneMarkedFrameSortTest::RunTest(const FString& InParameters)
 	{
 		TestEqual(TEXT("Marks sort by start frame first"), TiebreakMarkedFrames[0].GetStartFrame(), FFrameNumber(5));
 		TestEqual(TEXT("Equal starts sort by end frame"), TiebreakMarkedFrames[1].GetEndFrame(), FFrameNumber(20));
-		TestEqual(TEXT("Equal starts keep the later end last"), TiebreakMarkedFrames[2].GetEndFrame(), FFrameNumber(40));
+		TestEqual(TEXT("Equal starts keep the later end last")
+			, TiebreakMarkedFrames[2].GetEndFrame(), FFrameNumber(40));
 	}
 	TestTrue(TEXT("The sort checker accepts the tiebroken order"), TiebreakMovieScene->AreMarkedFramesSorted());
 
 	TiebreakMovieScene->SetMarkedFrame(1, FFrameNumber(10), FFrameNumber(90));
-	TestFalse(TEXT("The sort checker rejects an equal-start end-frame inversion"), TiebreakMovieScene->AreMarkedFramesSorted());
+	TestFalse(TEXT("The sort checker rejects an equal-start end-frame inversion")
+		, TiebreakMovieScene->AreMarkedFramesSorted());
 
 	return true;
 }
@@ -183,9 +187,12 @@ bool FMovieSceneMarkedFrameContainmentTest::RunTest(const FString& InParameters)
 	TestFalse(TEXT("A single-frame mark contains no frames"), SingleMark.ContainsFrame(10));
 
 	TestTrue(TEXT("Range overlaps a range crossing it"), RangeMark.OverlapsRange(TRange<FFrameNumber>(15, 25)));
-	TestFalse(TEXT("Range does not overlap a range starting at its exclusive end"), RangeMark.OverlapsRange(TRange<FFrameNumber>(20, 30)));
-	TestTrue(TEXT("Single-frame mark overlaps a range containing its frame"), SingleMark.OverlapsRange(TRange<FFrameNumber>(5, 15)));
-	TestFalse(TEXT("Single-frame mark does not overlap a range ending exclusively at its frame"), SingleMark.OverlapsRange(TRange<FFrameNumber>(0, 10)));
+	TestFalse(TEXT("Range does not overlap a range starting at its exclusive end")
+		, RangeMark.OverlapsRange(TRange<FFrameNumber>(20, 30)));
+	TestTrue(TEXT("Single-frame mark overlaps a range containing its frame")
+		, SingleMark.OverlapsRange(TRange<FFrameNumber>(5, 15)));
+	TestFalse(TEXT("Single-frame mark does not overlap a range ending exclusively at its frame")
+		, SingleMark.OverlapsRange(TRange<FFrameNumber>(0, 10)));
 
 	return true;
 }
@@ -204,16 +211,20 @@ bool FMovieSceneMarkedFrameRepairTest::RunTest(const FString& InParameters)
 	FMovieSceneMarkedFrame OpenUpperMark(10, 20);
 	RangeProperty->ContainerPtrToValuePtr<FMovieSceneFrameRange>(&OpenUpperMark)->Value = TRange<FFrameNumber>::AtLeast(10);
 	OpenUpperMark.RepairRange();
-	TestEqual(TEXT("Open upper bound keeps the lower bound's start frame"), OpenUpperMark.GetStartFrame(), FFrameNumber(10));
-	TestEqual(TEXT("Open upper bound falls back to the lower bound's frame"), OpenUpperMark.GetEndFrame(), FFrameNumber(10));
+	TestEqual(TEXT("Open upper bound keeps the lower bound's start frame")
+		, OpenUpperMark.GetStartFrame(), FFrameNumber(10));
+	TestEqual(TEXT("Open upper bound falls back to the lower bound's frame")
+		, OpenUpperMark.GetEndFrame(), FFrameNumber(10));
 
 	FMovieSceneMarkedFrame AllOpenMark(10, 20);
 	RangeProperty->ContainerPtrToValuePtr<FMovieSceneFrameRange>(&AllOpenMark)->Value = TRange<FFrameNumber>::All();
 	AllOpenMark.RepairRange();
 	TestEqual(TEXT("Fully open bounds fall back to frame zero"), AllOpenMark.GetStartFrame(), FFrameNumber(0));
-	TestEqual(TEXT("Fully open bounds fall back to a single mark at frame zero"), AllOpenMark.GetEndFrame(), FFrameNumber(0));
+	TestEqual(TEXT("Fully open bounds fall back to a single mark at frame zero")
+		, AllOpenMark.GetEndFrame(), FFrameNumber(0));
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	TestEqual(TEXT("RepairRange refreshes the legacy mirror to the repaired start frame"), AllOpenMark.FrameNumber, FFrameNumber(0));
+	TestEqual(TEXT("RepairRange refreshes the legacy mirror to the repaired start frame")
+		, AllOpenMark.FrameNumber, FFrameNumber(0));
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// PostSerialize repairs an inverted-but-closed range on load and must leave a legacy (unserialized)
@@ -229,6 +240,15 @@ bool FMovieSceneMarkedFrameRepairTest::RunTest(const FString& InParameters)
 	FMovieSceneMarkedFrame InvertedMark(10, 20);
 	RangeProperty->ContainerPtrToValuePtr<FMovieSceneFrameRange>(&InvertedMark)->Value =
 		TRange<FFrameNumber>(TRangeBound<FFrameNumber>::Inclusive(20), TRangeBound<FFrameNumber>::Exclusive(10));
+
+	// Two inverted ranges are both empty and compare equal as TRanges, so before repair only the frame bounds
+	// tell the marks apart
+	FMovieSceneMarkedFrame OtherInvertedMark(10, 20);
+	RangeProperty->ContainerPtrToValuePtr<FMovieSceneFrameRange>(&OtherInvertedMark)->Value =
+		TRange<FFrameNumber>(TRangeBound<FFrameNumber>::Inclusive(30), TRangeBound<FFrameNumber>::Exclusive(10));
+	TestFalse(TEXT("Marks with different inverted ranges are not identical")
+		, InvertedMark.IsIdenticalTo(OtherInvertedMark));
+
 	InvertedMark.PostSerialize(LoadingArchive);
 	TestEqual(TEXT("Inverted serialized range start is repaired"), InvertedMark.GetStartFrame(), FFrameNumber(10));
 	TestEqual(TEXT("Inverted serialized range end is repaired"), InvertedMark.GetEndFrame(), FFrameNumber(20));
@@ -241,8 +261,10 @@ bool FMovieSceneMarkedFrameRepairTest::RunTest(const FString& InParameters)
 	DivergedMirrorMark.FrameNumber = 99;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	DivergedMirrorMark.PostSerialize(LoadingArchive);
-	TestEqual(TEXT("Diverged mirror moves the range start to the saved FrameNumber"), DivergedMirrorMark.GetStartFrame(), FFrameNumber(99));
-	TestEqual(TEXT("Diverged mirror preserves the range duration"), DivergedMirrorMark.GetEndFrame(), FFrameNumber(109));
+	TestEqual(TEXT("Diverged mirror moves the range start to the saved FrameNumber")
+		, DivergedMirrorMark.GetStartFrame(), FFrameNumber(99));
+	TestEqual(TEXT("Diverged mirror preserves the range duration")
+		, DivergedMirrorMark.GetEndFrame(), FFrameNumber(109));
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	TestEqual(TEXT("Diverged mirror keeps the saved FrameNumber"), DivergedMirrorMark.FrameNumber, FFrameNumber(99));
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -253,7 +275,8 @@ bool FMovieSceneMarkedFrameRepairTest::RunTest(const FString& InParameters)
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	LegacyMark.PostSerialize(LoadingArchive);
 	TestTrue(TEXT("PostSerialize migrates an unserialized legacy mark"), LegacyMark.HasSerializedRange());
-	TestEqual(TEXT("PostSerialize places a legacy mark at its FrameNumber"), LegacyMark.GetStartFrame(), FFrameNumber(35));
+	TestEqual(TEXT("PostSerialize places a legacy mark at its FrameNumber")
+		, LegacyMark.GetStartFrame(), FFrameNumber(35));
 
 	// In data saved since MarkedFrameRangeAdded, the serialized range is authoritative and a diverged
 	// mirror is only a stale reflection-write artifact, so the range is kept and the mirror re-synced
@@ -266,10 +289,13 @@ bool FMovieSceneMarkedFrameRepairTest::RunTest(const FString& InParameters)
 	ReflectionWrittenMark.FrameNumber = 99;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	ReflectionWrittenMark.PostSerialize(NewFormatArchive);
-	TestEqual(TEXT("New-format diverged mirror keeps the serialized range start"), ReflectionWrittenMark.GetStartFrame(), FFrameNumber(10));
-	TestEqual(TEXT("New-format diverged mirror keeps the serialized range end"), ReflectionWrittenMark.GetEndFrame(), FFrameNumber(20));
+	TestEqual(TEXT("New-format diverged mirror keeps the serialized range start")
+		, ReflectionWrittenMark.GetStartFrame(), FFrameNumber(10));
+	TestEqual(TEXT("New-format diverged mirror keeps the serialized range end")
+		, ReflectionWrittenMark.GetEndFrame(), FFrameNumber(20));
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	TestEqual(TEXT("New-format diverged mirror is re-synced to the range start"), ReflectionWrittenMark.FrameNumber, FFrameNumber(10));
+	TestEqual(TEXT("New-format diverged mirror is re-synced to the range start")
+		, ReflectionWrittenMark.FrameNumber, FFrameNumber(10));
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// A single-frame mark must store a NON-empty range (inclusive [S, S], not exclusive [S, S)). All
@@ -280,7 +306,8 @@ bool FMovieSceneMarkedFrameRepairTest::RunTest(const FString& InParameters)
 	const FMovieSceneFrameRange* const FirstSingleRange = RangeProperty->ContainerPtrToValuePtr<FMovieSceneFrameRange>(&FirstSingleMark);
 	const FMovieSceneFrameRange* const SecondSingleRange = RangeProperty->ContainerPtrToValuePtr<FMovieSceneFrameRange>(&SecondSingleMark);
 	TestFalse(TEXT("A single-frame mark stores a non-empty range"), FirstSingleRange->Value.IsEmpty());
-	TestNotEqual(TEXT("Distinct single-frame marks store unequal ranges"), FirstSingleRange->Value, SecondSingleRange->Value);
+	TestNotEqual(TEXT("Distinct single-frame marks store unequal ranges")
+		, FirstSingleRange->Value, SecondSingleRange->Value);
 
 	FMovieSceneMarkedFrame TransformedMark(10, 20);
 	TransformedMark.TransformFrames(FFrameRate(30, 1), FFrameRate(60, 1));
@@ -296,7 +323,8 @@ bool FMovieSceneMarkedFrameRepairTest::RunTest(const FString& InParameters)
 	FMovieSceneMarkedFrame CollapsingMark(10, 11);
 	CollapsingMark.TransformFrames(FFrameRate(30, 1), FFrameRate(1, 1));
 	TestEqual(TEXT("Collapsing transform keeps the rounded start"), CollapsingMark.GetStartFrame(), FFrameNumber(0));
-	TestEqual(TEXT("Collapsing transform keeps the range one frame wide"), CollapsingMark.GetEndFrame(), FFrameNumber(1));
+	TestEqual(TEXT("Collapsing transform keeps the range one frame wide")
+		, CollapsingMark.GetEndFrame(), FFrameNumber(1));
 
 	FMovieSceneMarkedFrame CollapsingSingleMark(10);
 	CollapsingSingleMark.TransformFrames(FFrameRate(30, 1), FFrameRate(1, 1));
@@ -377,6 +405,12 @@ bool FMovieSceneMarkedFrameMigrationTest::RunTest(const FString& InParameters)
 	RawMarkedFrames->Add(LateLegacyMark);
 	RawMarkedFrames->Add(EarlyLegacyMark);
 
+#if WITH_EDITORONLY_DATA
+	// Before PostLoad both marks carry no id, so this is the one state where the invalid-id guard decides the answer
+	TestEqual(TEXT("An invalid identity finds nothing even when a mark carries none")
+		, MovieScene->FindMarkedFrameById(FGuid()), INDEX_NONE);
+#endif // WITH_EDITORONLY_DATA
+
 	MovieScene->PostLoad();
 
 	const TArray<FMovieSceneMarkedFrame>& MarkedFrames = MovieScene->GetMarkedFrames();
@@ -390,6 +424,36 @@ bool FMovieSceneMarkedFrameMigrationTest::RunTest(const FString& InParameters)
 		TestEqual(TEXT("Migrated mark keeps its legacy frame as a single-frame mark")
 			, FirstMark.GetEndFrame(), FFrameNumber(15));
 		TestFalse(TEXT("Migrated single-frame mark is not a range"), FirstMark.IsRange());
+
+#if WITH_EDITORONLY_DATA
+		const FGuid FirstMarkId = FirstMark.GetId();
+
+		// The injected marks carry no id, so PostLoad is the only thing that could have given them one
+		TestTrue(TEXT("PostLoad stamps an identity onto a mark saved before identities existed")
+			, FirstMarkId.IsValid());
+		TestNotEqual(TEXT("PostLoad stamps a distinct identity onto each mark"), FirstMarkId, MarkedFrames[1].GetId());
+
+		// Re-running PostLoad must not re-mint, so anything that captured an id keeps resolving
+		MovieScene->PostLoad();
+		TestEqual(TEXT("PostLoad keeps an identity a mark already carries"), MarkedFrames[0].GetId(), FirstMarkId);
+
+		// The stamp is derived from the scene's path, so a second load of the same asset lands on the same id.
+		// The frame-15 mark was injected second, so the stamp loop reached it with seed 1 before the sort.
+		const FString ScenePath = MovieScene->GetPathName();
+		TestEqual(TEXT("PostLoad stamps a legacy mark deterministically")
+			, FirstMarkId, FGuid::NewDeterministicGuid(ScenePath, 1));
+
+		// A later mark whose stamp collides with an id the scene already holds is retried. The marks hold seeds
+		// 1 and 0, so a copy at index 2 collides on seed 0, collides again on seed 1, and lands on seed 2.
+		const FMovieSceneMarkedFrame CollidingCopy = MarkedFrames[0];
+		RawMarkedFrames->Add(CollidingCopy);
+		RawMarkedFrames->Last().SetRange(50, 50);
+		MovieScene->PostLoad();
+		const FGuid RetriedId = MarkedFrames[2].GetId();
+		TestEqual(TEXT("A stamp that collides is retried until unique"), MovieScene->FindMarkedFrameById(RetriedId), 2);
+		TestEqual(TEXT("The retried stamp takes the next free seed")
+			, RetriedId, FGuid::NewDeterministicGuid(ScenePath, 2));
+#endif // WITH_EDITORONLY_DATA
 	}
 
 	// A mark whose Range was genuinely serialized must not be re-migrated from the FrameNumber mirror
@@ -412,6 +476,34 @@ bool FMovieSceneMarkedFrameMigrationTest::RunTest(const FString& InParameters)
 		TestEqual(TEXT("Serialized range keeps its end frame")
 			, SentinelMarkedFrames[0].GetEndFrame(), FFrameNumber(20));
 	}
+
+	// Two saved marks sharing an id. PostLoad must keep the id on the first and re-mint the second, or
+	// FindMarkedFrameById would resolve both to the first for the whole session.
+#if WITH_EDITORONLY_DATA
+	UMovieScene* const DuplicateIdMovieScene = NewObject<UMovieScene>(GetTransientPackage());
+	const TArray<FMovieSceneMarkedFrame>& DuplicateIdFrames = DuplicateIdMovieScene->GetMarkedFrames();
+	const int32 SourceIndex = DuplicateIdMovieScene->AddMarkedFrame(FMovieSceneMarkedFrame(10, 20));
+	TestTrue(TEXT("The source mark lands at a valid index"), DuplicateIdFrames.IsValidIndex(SourceIndex));
+	if (DuplicateIdFrames.IsValidIndex(SourceIndex))
+	{
+		const FGuid SharedId = DuplicateIdFrames[SourceIndex].GetId();
+
+		// Inject the copy raw so the id is not re-minted on the way in, as a hand-edited asset would carry it. A
+		// later range keeps the copy sorted after its source, so index 0 is the holder PostLoad must leave alone.
+		TArray<FMovieSceneMarkedFrame>* const RawDuplicateFrames =
+			MarkedFramesProperty->ContainerPtrToValuePtr<TArray<FMovieSceneMarkedFrame>>(DuplicateIdMovieScene);
+		const FMovieSceneMarkedFrame SourceCopy = DuplicateIdFrames[SourceIndex];
+		RawDuplicateFrames->Add(SourceCopy);
+		RawDuplicateFrames->Last().SetRange(30, 40);
+
+		DuplicateIdMovieScene->PostLoad();
+
+		const FGuid RemintedId = DuplicateIdFrames[1].GetId();
+		TestEqual(TEXT("PostLoad keeps the id on the first holder"), DuplicateIdFrames[0].GetId(), SharedId);
+		TestNotEqual(TEXT("PostLoad re-mints the later holder of a shared id"), RemintedId, SharedId);
+		TestTrue(TEXT("The re-minted id is valid"), RemintedId.IsValid());
+	}
+#endif // WITH_EDITORONLY_DATA
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FMovieSceneMarkedFrame EagerLegacyMark;
@@ -450,9 +542,63 @@ bool FMovieSceneMarkedFrameLabelTest::RunTest(const FString& InParameters)
 	if (MarkedFrames.Num() == 3)
 	{
 		TestFalse(TEXT("An empty label is auto-generated"), MarkedFrames[FirstIndex].Label.IsEmpty());
-		TestNotEqual(TEXT("Generated labels are unique"), MarkedFrames[FirstIndex].Label, MarkedFrames[SecondIndex].Label);
+		TestNotEqual(TEXT("Generated labels are unique")
+			, MarkedFrames[FirstIndex].Label, MarkedFrames[SecondIndex].Label);
 		TestEqual(TEXT("A provided label is kept"), MarkedFrames[NamedIndex].Label, FString(TEXT("Keep")));
 	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMovieSceneMarkedFrameAddIndexTest
+	, "System.Engine.Sequencer.MarkedFrames.AddIndex"
+	// Not EditorContext only. The returned index has to be right without an id, and that case only exists
+	// in a target built without editor data.
+	, EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FMovieSceneMarkedFrameAddIndexTest::RunTest(const FString& InParameters)
+{
+	// AddMarkedFrame appends and then sorts, so its return has to follow the mark through that sort. These
+	// cover the two paths: the array already sorted after the append, and the append leaving it unsorted.
+	UMovieScene* const MovieScene = NewObject<UMovieScene>(GetTransientPackage());
+	const TArray<FMovieSceneMarkedFrame>& MarkedFrames = MovieScene->GetMarkedFrames();
+
+	// Appending in order leaves the array sorted, so the appended position is already final
+	UTEST_EQUAL(TEXT("First mark lands at zero"), MovieScene->AddMarkedFrame(FMovieSceneMarkedFrame(10, 20)), 0);
+	UTEST_EQUAL(TEXT("A later mark appends without a sort")
+		, MovieScene->AddMarkedFrame(FMovieSceneMarkedFrame(30, 40)), 1);
+
+	// Appending out of order forces the sort, and the return must follow the mark to its sorted position
+	const int32 EarliestIndex = MovieScene->AddMarkedFrame(FMovieSceneMarkedFrame(1, 2));
+	UTEST_EQUAL(TEXT("An out-of-order mark reports its sorted index, not where it was appended"), EarliestIndex, 0);
+	UTEST_EQUAL(TEXT("The sorted mark is the one reported")
+		, MarkedFrames[EarliestIndex].GetStartFrame(), FFrameNumber(1));
+
+	// Equal ranges tie under the comparator. A new mark sorts after the marks already there, and the
+	// returned index has to name the new one rather than its twin.
+	FMovieSceneMarkedFrame FirstTwin(50, 60);
+	FirstTwin.Label = TEXT("Twin");
+	const int32 FirstTwinIndex = MovieScene->AddMarkedFrame(FirstTwin);
+	UTEST_TRUE(TEXT("The first twin lands at a valid index"), MarkedFrames.IsValidIndex(FirstTwinIndex));
+
+	FMovieSceneMarkedFrame SecondTwin(50, 60);
+	SecondTwin.Label = TEXT("Twin");
+	const int32 SecondTwinIndex = MovieScene->AddMarkedFrame(SecondTwin);
+	UTEST_TRUE(TEXT("The second twin lands at a valid index"), MarkedFrames.IsValidIndex(SecondTwinIndex));
+	UTEST_NOT_EQUAL(TEXT("A content-identical mark does not report its twin's index"), SecondTwinIndex, FirstTwinIndex);
+	UTEST_EQUAL(TEXT("A tied mark sorts after the marks already there"), SecondTwinIndex, FirstTwinIndex + 1);
+
+	// The same tie, but with the array left unsorted first, so the remap path runs instead of the early-out.
+	// This is the case a content search gets wrong, because a twin already present sorts ahead of the new one.
+	MovieScene->SetMarkedFrame(0, FFrameNumber(99), FFrameNumber(100));
+	UTEST_FALSE(TEXT("The write left the array unsorted"), MovieScene->AreMarkedFramesSorted());
+
+	// Sorted, the array reads [(10,20), (30,40), (50,60), (50,60), (50,60), (99,100)], so the new twin lands at 4
+	FMovieSceneMarkedFrame ThirdTwin(50, 60);
+	ThirdTwin.Label = TEXT("Twin");
+	const int32 ThirdTwinIndex = MovieScene->AddMarkedFrame(ThirdTwin);
+	UTEST_EQUAL(TEXT("The remap reports the new twin's own index, after the two already there"), ThirdTwinIndex, 4);
+	UTEST_TRUE(TEXT("Adding settled the array"), MovieScene->AreMarkedFramesSorted());
 
 	return true;
 }
@@ -533,7 +679,8 @@ bool FMovieSceneMarkedFrameEventTest::RunTest(const FString& InParameters)
 	TestEqual(TEXT("Write then sort broadcasts exactly once"), Handler.BroadcastCount, 3);
 	TestEqual(TEXT("Write pre-edit range"), Handler.LastPreEditRange, TRange<FFrameNumber>(50, 60));
 	TestEqual(TEXT("Write post-edit range"), Handler.LastPostEditRange, TRange<FFrameNumber>(200, 210));
-	TestEqual(TEXT("Edited mark lands at the post-sort index"), MovieScene->FindMarkedFrameByFrameNumber(FFrameNumber(200)), 1);
+	TestEqual(TEXT("Edited mark lands at the post-sort index")
+		, MovieScene->FindMarkedFrameByFrameNumber(FFrameNumber(200)), 1);
 
 	MovieScene->SetMarkedFrame(99, FFrameNumber(1), FFrameNumber(2));
 	MovieScene->DeleteMarkedFrame(99);
@@ -556,6 +703,13 @@ bool FMovieSceneMarkedFrameEventTest::RunTest(const FString& InParameters)
 	TestEqual(TEXT("Bulk delete reports marks by value"), Handler.LastRemovedRange, TRange<FFrameNumber>(200, 210));
 	TestEqual(TEXT("Bulk delete does not broadcast OnMarkedFrameChanged"), Handler.BroadcastCount, 3);
 
+	// An add that sorts away from the end reports its post-sort index to handlers, not where it was appended
+	MovieScene->AddMarkedFrame(FMovieSceneMarkedFrame(100, 110));
+	MovieScene->AddMarkedFrame(FMovieSceneMarkedFrame(1, 2));
+	TestEqual(TEXT("Out-of-order add reports its sorted index"), Handler.LastAddedIndex, 0);
+	TestEqual(TEXT("Out-of-order add reports the added mark by value")
+		, Handler.LastAddedRange, TRange<FFrameNumber>(1, 2));
+
 	return true;
 }
 
@@ -568,6 +722,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMovieSceneMarkedFrameDecorationTest
 bool FMovieSceneMarkedFrameDecorationTest::RunTest(const FString& InParameters)
 {
 	UMovieScene* const MovieScene = NewObject<UMovieScene>(GetTransientPackage());
+	const TArray<FMovieSceneMarkedFrame>& MarkedFrames = MovieScene->GetMarkedFrames();
 
 	FMovieSceneMarkedFrame LateRange(30, 40);
 	LateRange.Label = TEXT("Late");
@@ -577,26 +732,27 @@ bool FMovieSceneMarkedFrameDecorationTest::RunTest(const FString& InParameters)
 
 	const int32 LateIndex = MovieScene->AddMarkedFrame(LateRange);
 	{
-		const FTestMovieSceneDecorationStruct* const Stored = MovieScene->GetMarkedFrames()[LateIndex].FindDecoration<FTestMovieSceneDecorationStruct>();
+		const FTestMovieSceneDecorationStruct* const Stored =
+			MarkedFrames[LateIndex].FindDecoration<FTestMovieSceneDecorationStruct>();
 		UTEST_NOT_NULL(TEXT("AddMarkedFrame keeps the decoration"), Stored);
 		UTEST_EQUAL(TEXT("AddMarkedFrame keeps the decoration's data"), Stored->Value, 7);
 	}
 
 	// Decoration edits copy the stored mark, change the copy and set it back
 	{
-		FMovieSceneMarkedFrame Edited = MovieScene->GetMarkedFrames()[LateIndex];
+		FMovieSceneMarkedFrame Edited = MarkedFrames[LateIndex];
 		Edited.GetOrCreateDecoration<FTestMovieSceneDecorationStruct>()->Value = 8;
 		MovieScene->SetMarkedFrame(LateIndex, Edited);
 		UTEST_EQUAL(TEXT("A decoration edit set back through SetMarkedFrame is stored")
-			, MovieScene->GetMarkedFrames()[LateIndex].FindDecoration<FTestMovieSceneDecorationStruct>()->Value, 8);
+			, MarkedFrames[LateIndex].FindDecoration<FTestMovieSceneDecorationStruct>()->Value, 8);
 		UTEST_EQUAL(TEXT("Setting the mark back does not move it")
-			, MovieScene->GetMarkedFrames()[LateIndex].GetRange(), TRange<FFrameNumber>(30, 40));
+			, MarkedFrames[LateIndex].GetRange(), TRange<FFrameNumber>(30, 40));
 	}
 
 	// A range edit keeps the decoration
 	MovieScene->SetMarkedFrame(LateIndex, FFrameNumber(31), FFrameNumber(41));
 	UTEST_NOT_NULL(TEXT("A range edit keeps the decoration")
-		, MovieScene->GetMarkedFrames()[LateIndex].FindDecoration<FTestMovieSceneDecorationStruct>());
+		, MarkedFrames[LateIndex].FindDecoration<FTestMovieSceneDecorationStruct>());
 
 	// Sorting moves the decoration with its mark
 	FMovieSceneMarkedFrame EarlyRange(10, 20);
@@ -607,17 +763,22 @@ bool FMovieSceneMarkedFrameDecorationTest::RunTest(const FString& InParameters)
 	const int32 SortedEarlyIndex = MovieScene->FindMarkedFrameByLabel(TEXT("Early"));
 	UTEST_TRUE(TEXT("Sorting placed the early range first"), SortedEarlyIndex < SortedLateIndex);
 	UTEST_NOT_NULL(TEXT("Sorting keeps the decoration on its mark")
-		, MovieScene->GetMarkedFrames()[SortedLateIndex].FindDecoration<FTestMovieSceneDecorationStruct>());
+		, MarkedFrames[SortedLateIndex].FindDecoration<FTestMovieSceneDecorationStruct>());
 	UTEST_NULL(TEXT("Sorting does not spread the decoration to other marks")
-		, MovieScene->GetMarkedFrames()[SortedEarlyIndex].FindDecoration<FTestMovieSceneDecorationStruct>());
+		, MarkedFrames[SortedEarlyIndex].FindDecoration<FTestMovieSceneDecorationStruct>());
 
 	// The copy overload replaces the decorations along with the rest of the mark
 	MovieScene->SetMarkedFrame(SortedLateIndex, FMovieSceneMarkedFrame(31, 41));
 	UTEST_NULL(TEXT("SetMarkedFrame's copy overload replaces the decorations")
-		, MovieScene->GetMarkedFrames()[SortedLateIndex].FindDecoration<FTestMovieSceneDecorationStruct>());
+		, MarkedFrames[SortedLateIndex].FindDecoration<FTestMovieSceneDecorationStruct>());
 
-	// A struct decoration serializes with its mark
-	FMovieSceneMarkedFrame SavedMark(10, 20);
+	// A struct decoration serializes with its mark. Take the mark from the scene so it carries an identity,
+	// which has to survive the archive as well. Its range sits past the marks above so it sorts last and
+	// leaves their indices alone.
+	const int32 SavedIndex = MovieScene->AddMarkedFrame(FMovieSceneMarkedFrame(100, 110));
+	UTEST_TRUE(TEXT("The mark to serialize lands at a valid index"), MarkedFrames.IsValidIndex(SavedIndex));
+
+	FMovieSceneMarkedFrame SavedMark = MarkedFrames[SavedIndex];
 	SavedMark.GetOrCreateDecoration<FTestMovieSceneDecorationStruct>()->Value = 42;
 
 	UScriptStruct* const MarkedFrameStruct = FMovieSceneMarkedFrame::StaticStruct();
@@ -637,9 +798,274 @@ bool FMovieSceneMarkedFrameDecorationTest::RunTest(const FString& InParameters)
 	const FTestMovieSceneDecorationStruct* const LoadedDecoration = LoadedMark.FindDecoration<FTestMovieSceneDecorationStruct>();
 	UTEST_NOT_NULL(TEXT("A struct decoration round-trips through serialization"), LoadedDecoration);
 	UTEST_EQUAL(TEXT("A round-tripped decoration keeps its data"), LoadedDecoration->Value, 42);
-	UTEST_EQUAL(TEXT("A round-tripped decorated mark keeps its range"), LoadedMark.GetEndFrame(), FFrameNumber(20));
+	UTEST_EQUAL(TEXT("A round-tripped decorated mark keeps its range"), LoadedMark.GetEndFrame(), FFrameNumber(110));
+
+#if WITH_EDITORONLY_DATA
+	const FGuid SavedMarkId = SavedMark.GetId();
+
+	// The id is what a captured reference resolves against after a load, so it has to survive the archive
+	UTEST_TRUE(TEXT("The mark to serialize carries an identity"), SavedMarkId.IsValid());
+	UTEST_EQUAL(TEXT("A round-tripped mark keeps its identity"), LoadedMark.GetId(), SavedMarkId);
+#endif // WITH_EDITORONLY_DATA
 
 	return true;
 }
+
+#if WITH_EDITORONLY_DATA
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMovieSceneMarkedFrameIdentityTest
+	, "System.Engine.Sequencer.MarkedFrames.Identity"
+	, EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMovieSceneMarkedFrameIdentityTest::RunTest(const FString& InParameters)
+{
+	UMovieScene* const MovieScene = NewObject<UMovieScene>(GetTransientPackage());
+	const TArray<FMovieSceneMarkedFrame>& MarkedFrames = MovieScene->GetMarkedFrames();
+
+	// A second scene, used below for a mark carrying an identity this scene does not own
+	UMovieScene* const OtherMovieScene = NewObject<UMovieScene>(GetTransientPackage());
+	const TArray<FMovieSceneMarkedFrame>& OtherMarkedFrames = OtherMovieScene->GetMarkedFrames();
+
+	// A mark outside a scene has no identity. Adding it mints one.
+	FMovieSceneMarkedFrame LateRange(30, 40);
+	LateRange.Label = TEXT("Late");
+	UTEST_FALSE(TEXT("A mark no scene has added carries no identity"), LateRange.GetId().IsValid());
+
+	const int32 LateIndex = MovieScene->AddMarkedFrame(LateRange);
+	UTEST_TRUE(TEXT("AddMarkedFrame returns a valid index"), MarkedFrames.IsValidIndex(LateIndex));
+
+	const FGuid LateId = MarkedFrames[LateIndex].GetId();
+	UTEST_TRUE(TEXT("AddMarkedFrame mints an identity"), LateId.IsValid());
+
+	// Duplicating the scene copies the id, so a duplicated sequence's marks keep naming the same things
+	const UMovieScene* const DuplicateMovieScene = DuplicateObject(MovieScene, GetTransientPackage());
+	const TArray<FMovieSceneMarkedFrame>& DuplicateMarkedFrames = DuplicateMovieScene->GetMarkedFrames();
+	UTEST_TRUE(TEXT("The duplicate holds the mark"), DuplicateMarkedFrames.IsValidIndex(LateIndex));
+	UTEST_EQUAL(TEXT("A duplicated scene keeps its marks' ids"), DuplicateMarkedFrames[LateIndex].GetId(), LateId);
+
+	// LateRange still carries no id, so content alone decides and it matches the stored mark it was added as
+	UTEST_TRUE(TEXT("A mark built by value matches a stored mark by content alone")
+		, LateRange.IsIdenticalTo(MarkedFrames[LateIndex]));
+	UTEST_TRUE(TEXT("The comparison is symmetric when only one side carries an id")
+		, MarkedFrames[LateIndex].IsIdenticalTo(LateRange));
+
+	// Decorations live on the base struct, so they have to count as content too
+	FMovieSceneMarkedFrame Decorated = MarkedFrames[LateIndex];
+	Decorated.GetOrCreateDecoration<FTestMovieSceneDecorationStruct>();
+	UTEST_FALSE(TEXT("A decoration makes a copy differ from its mark")
+		, Decorated.IsIdenticalTo(MarkedFrames[LateIndex]));
+	UTEST_EQUAL(TEXT("The identity finds its mark"), MovieScene->FindMarkedFrameById(LateId), LateIndex);
+	UTEST_EQUAL(TEXT("An invalid identity finds nothing"), MovieScene->FindMarkedFrameById(FGuid()), INDEX_NONE);
+	UTEST_EQUAL(TEXT("An unknown identity finds nothing")
+		, MovieScene->FindMarkedFrameById(FGuid::NewGuid()), INDEX_NONE);
+
+	// Edits keep the identity, whichever SetMarkedFrame overload stores them and whatever id the copy carries
+	MovieScene->SetMarkedFrame(LateIndex, FFrameNumber(31), FFrameNumber(41));
+	UTEST_EQUAL(TEXT("A range edit keeps the identity"), MarkedFrames[LateIndex].GetId(), LateId);
+
+	FMovieSceneMarkedFrame Edited = MarkedFrames[LateIndex];
+	Edited.Label = TEXT("Late edited");
+	MovieScene->SetMarkedFrame(LateIndex, Edited);
+	UTEST_EQUAL(TEXT("A copy stored back over its mark keeps the identity"), MarkedFrames[LateIndex].GetId(), LateId);
+
+	MovieScene->SetMarkedFrame(LateIndex, FMovieSceneMarkedFrame(31, 41));
+	UTEST_EQUAL(TEXT("A fresh struct stored over a mark takes the mark's identity, never an unassigned one")
+		, MarkedFrames[LateIndex].GetId(), LateId);
+
+	// The case that would actually corrupt identity: a copy carrying a different valid id, as a mark taken
+	// from another scene does. The stored mark keeps its own id whatever the incoming copy claims.
+	FMovieSceneMarkedFrame Foreign(31, 41);
+	Foreign.Label = TEXT("Foreign");
+	const int32 ForeignIndex = OtherMovieScene->AddMarkedFrame(Foreign);
+	UTEST_TRUE(TEXT("The foreign mark lands at a valid index"), OtherMarkedFrames.IsValidIndex(ForeignIndex));
+	UTEST_NOT_EQUAL(TEXT("The foreign mark carries a different identity")
+		, OtherMarkedFrames[ForeignIndex].GetId(), LateId);
+
+	MovieScene->SetMarkedFrame(LateIndex, OtherMarkedFrames[ForeignIndex]);
+	UTEST_EQUAL(TEXT("A copy carrying another mark's identity does not overwrite this one")
+		, MarkedFrames[LateIndex].GetId(), LateId);
+
+	// Adding a copy of a mark this scene already holds is a new mark, so it is re-minted. The mark carries
+	// the foreign mark's non-empty label from the store above, so AddMarkedFrame generates no new one and
+	// the copy matches its source in every field but the id, so only the id tells the two apart
+	// afterwards.
+	const FMovieSceneMarkedFrame Pasted = MarkedFrames[LateIndex];
+	const int32 PastedIndex = MovieScene->AddMarkedFrame(Pasted);
+	UTEST_TRUE(TEXT("The paste lands at a valid index"), MarkedFrames.IsValidIndex(PastedIndex));
+
+	const FGuid PastedId = MarkedFrames[PastedIndex].GetId();
+	UTEST_TRUE(TEXT("A pasted copy gets an identity"), PastedId.IsValid());
+	UTEST_NOT_EQUAL(TEXT("A pasted copy gets a new identity"), PastedId, LateId);
+
+	const int32 LateIndexAfterPaste = MovieScene->FindMarkedFrameById(LateId);
+	UTEST_TRUE(TEXT("The original keeps its identity beside the paste")
+		, MarkedFrames.IsValidIndex(LateIndexAfterPaste));
+	UTEST_NOT_EQUAL(TEXT("The paste landed beside the original, not over it"), PastedIndex, LateIndexAfterPaste);
+
+	// The two differ in nothing but the id, so this is exactly the comparison the sidebar relies on to tell them apart.
+	// Pasted was copied before the add and still carries LateId, so it matches the stored original on every field.
+	UTEST_TRUE(TEXT("A copy carrying a mark's id is identical to that mark")
+		, Pasted.IsIdenticalTo(MarkedFrames[LateIndexAfterPaste]));
+	UTEST_FALSE(TEXT("A content-identical mark is not identical once ids differ")
+		, MarkedFrames[PastedIndex].IsIdenticalTo(MarkedFrames[LateIndexAfterPaste]));
+	UTEST_TRUE(TEXT("Reflected equality compares content only and ignores the ids")
+		, FMovieSceneMarkedFrame::StaticStruct()->CompareScriptStruct(
+			&MarkedFrames[PastedIndex], &MarkedFrames[LateIndexAfterPaste], 0));
+
+	// And a shared id alone is not enough, the content has to match too
+	FMovieSceneMarkedFrame Relabelled = MarkedFrames[LateIndexAfterPaste];
+	Relabelled.Label = TEXT("Relabelled");
+	UTEST_FALSE(TEXT("A mark sharing an id is not identical once its content differs")
+		, Relabelled.IsIdenticalTo(MarkedFrames[LateIndexAfterPaste]));
+
+	// A mark added with an identity no mark here holds keeps it, so a mark moved between scenes stays traceable
+	const int32 MovedIndex = OtherMovieScene->AddMarkedFrame(MarkedFrames[LateIndexAfterPaste]);
+	UTEST_TRUE(TEXT("The moved mark lands at a valid index"), OtherMarkedFrames.IsValidIndex(MovedIndex));
+	UTEST_EQUAL(TEXT("A mark added to another scene keeps its identity there")
+		, OtherMarkedFrames[MovedIndex].GetId(), LateId);
+
+	// Identities follow their marks through a sort, which is the whole point
+	FMovieSceneMarkedFrame EarlyRange(10, 20);
+	EarlyRange.Label = TEXT("Early");
+	const int32 EarlyIndexAtAdd = MovieScene->AddMarkedFrame(EarlyRange);
+	UTEST_TRUE(TEXT("The early mark lands at a valid index"), MarkedFrames.IsValidIndex(EarlyIndexAtAdd));
+
+	const FGuid EarlyId = MarkedFrames[EarlyIndexAtAdd].GetId();
+	MovieScene->SetMarkedFrame(EarlyIndexAtAdd, FFrameNumber(50), FFrameNumber(60));
+	MovieScene->SortMarkedFrames();
+
+	const int32 EarlyIndexAfterSort = MovieScene->FindMarkedFrameById(EarlyId);
+	UTEST_TRUE(TEXT("The identity still finds the mark after the sort")
+		, MarkedFrames.IsValidIndex(EarlyIndexAfterSort));
+	UTEST_NOT_EQUAL(TEXT("The moved mark re-sorted to a new index"), EarlyIndexAfterSort, EarlyIndexAtAdd);
+	UTEST_EQUAL(TEXT("The identity re-finds the moved mark")
+		, MarkedFrames[EarlyIndexAfterSort].Label, FString(TEXT("Early")));
+
+	// Deleting a mark retires its identity
+	MovieScene->DeleteMarkedFrame(EarlyIndexAfterSort);
+	UTEST_EQUAL(TEXT("A deleted mark's identity finds nothing"), MovieScene->FindMarkedFrameById(EarlyId), INDEX_NONE);
+
+	// A tick resolution change rebuilds the array through DeleteMarkedFrames and AddMarkedFrame. Every id
+	// has to come through it, which is what AddMarkedFrame keeping an unheld id is for.
+	TArray<FGuid> IdsBeforeRetime;
+	for (const FMovieSceneMarkedFrame& MarkedFrame : MarkedFrames)
+	{
+		IdsBeforeRetime.Add(MarkedFrame.GetId());
+	}
+	UE::MovieScene::TimeHelpers::MigrateFrameTimes(FFrameRate(24, 1), FFrameRate(48, 1), MovieScene);
+	UTEST_EQUAL(TEXT("A retime keeps every mark"), MarkedFrames.Num(), IdsBeforeRetime.Num());
+	for (const FGuid& Id : IdsBeforeRetime)
+	{
+		UTEST_TRUE(TEXT("A retime keeps a mark's identity"), MovieScene->FindMarkedFrameById(Id) != INDEX_NONE);
+	}
+
+	return true;
+}
+
+#endif // WITH_EDITORONLY_DATA
+
+#if WITH_EDITOR
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMovieSceneMarkedFramePostEditDuplicateTest
+	, "System.Engine.Sequencer.MarkedFrames.PostEditDuplicate"
+	, EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMovieSceneMarkedFramePostEditDuplicateTest::RunTest(const FString& InParameters)
+{
+	UMovieScene* const MovieScene = NewObject<UMovieScene>(GetTransientPackage());
+	const TArray<FMovieSceneMarkedFrame>& MarkedFrames = MovieScene->GetMarkedFrames();
+
+	// A leading mark keeps the duplicated one off index 0, so a Duplicate branch that ignored the event's index
+	// and used 0 would re-mint the wrong mark and fail below
+	MovieScene->AddMarkedFrame(FMovieSceneMarkedFrame(0, 5));
+	const int32 SourceIndex = MovieScene->AddMarkedFrame(FMovieSceneMarkedFrame(10, 20));
+	UTEST_EQUAL(TEXT("The source lands after the leading mark"), SourceIndex, 1);
+	const FGuid SourceId = MarkedFrames[SourceIndex].GetId();
+	const FGuid LeadingId = MarkedFrames[0].GetId();
+
+	// Mirror the property editor's Duplicate exactly. DuplicateArrayEntry inserts a new element at the duplicated
+	// index and copies the source, which has shifted to Index+1, into it. So the copy sits at SourceIndex and the
+	// source at SourceIndex+1, both carrying SourceId.
+	FProperty* const MarkedFramesProperty = UMovieScene::StaticClass()->FindPropertyByName(TEXT("MarkedFrames"));
+	UTEST_NOT_NULL(TEXT("MarkedFrames is reflected"), MarkedFramesProperty);
+	const FArrayProperty* const MarkedFramesArrayProperty = CastFieldChecked<FArrayProperty>(MarkedFramesProperty);
+	TArray<FMovieSceneMarkedFrame>* const RawMarkedFrames =
+		MarkedFramesArrayProperty->ContainerPtrToValuePtr<TArray<FMovieSceneMarkedFrame>>(MovieScene);
+	// Copy first. TArray::Insert and Add check that the item does not live inside the array they grow.
+	const FMovieSceneMarkedFrame SourceCopy = MarkedFrames[SourceIndex];
+	RawMarkedFrames->Insert(SourceCopy, SourceIndex);
+	UTEST_EQUAL(TEXT("The copy carries the source's id before the fix-up")
+		, MarkedFrames[SourceIndex].GetId(), SourceId);
+	UTEST_EQUAL(TEXT("The source still carries its id at the shifted index")
+		, MarkedFrames[SourceIndex + 1].GetId(), SourceId);
+
+	FPropertyChangedEvent DuplicateEvent(MarkedFramesProperty, EPropertyChangeType::Duplicate);
+	TMap<FPropertyChangeEventContainerKey, int32> ArrayIndices;
+	ArrayIndices.Add(FPropertyChangeEventContainerKey(MarkedFramesProperty), SourceIndex);
+	DuplicateEvent.SetArrayIndexPerObject(MakeArrayView(&ArrayIndices, 1));
+	DuplicateEvent.ObjectIteratorIndex = 0;
+	MovieScene->PostEditChangeProperty(DuplicateEvent);
+
+	// The copy at the duplicated index is re-minted. The source, now one past it, keeps its id.
+	const FGuid CopyIdAfterDuplicate = MarkedFrames[SourceIndex].GetId();
+	UTEST_NOT_EQUAL(TEXT("The duplicate's copy gets a new id"), CopyIdAfterDuplicate, SourceId);
+	UTEST_TRUE(TEXT("The new id is valid"), CopyIdAfterDuplicate.IsValid());
+	UTEST_EQUAL(TEXT("The duplicate's source keeps its id"), MarkedFrames[SourceIndex + 1].GetId(), SourceId);
+	UTEST_EQUAL(TEXT("The leading mark is untouched by the duplicate"), MarkedFrames[0].GetId(), LeadingId);
+
+	// A Duplicate whose Property is not the MarkedFrames array, a nested array inside a mark, must not touch ids,
+	// even though MarkedFrames is still the member property and an index is reported for it
+	FProperty* const DecorationsProperty =
+		FMovieSceneDecorationContainer::StaticStruct()->FindPropertyByName(TEXT("Decorations"));
+	UTEST_NOT_NULL(TEXT("Decorations is reflected"), DecorationsProperty);
+	FPropertyChangedEvent NestedEvent(DecorationsProperty, EPropertyChangeType::Duplicate);
+	NestedEvent.SetActiveMemberProperty(MarkedFramesProperty);
+	NestedEvent.SetArrayIndexPerObject(MakeArrayView(&ArrayIndices, 1));
+	NestedEvent.ObjectIteratorIndex = 0;
+	MovieScene->PostEditChangeProperty(NestedEvent);
+	UTEST_EQUAL(TEXT("A duplicate inside a mark does not re-mint the mark")
+		, MarkedFrames[SourceIndex].GetId(), CopyIdAfterDuplicate);
+	UTEST_EQUAL(TEXT("A duplicate inside a mark does not re-mint its neighbour")
+		, MarkedFrames[SourceIndex + 1].GetId(), SourceId);
+
+	// Editing a field of a mark reports the mark's index with ValueSet. Only a Duplicate may re-mint at an index.
+	FPropertyChangedEvent IndexedEditEvent(MarkedFramesProperty, EPropertyChangeType::ValueSet);
+	IndexedEditEvent.SetArrayIndexPerObject(MakeArrayView(&ArrayIndices, 1));
+	IndexedEditEvent.ObjectIteratorIndex = 0;
+	MovieScene->PostEditChangeProperty(IndexedEditEvent);
+	UTEST_EQUAL(TEXT("A non-duplicate event carrying an index does not re-mint")
+		, MarkedFrames[SourceIndex].GetId(), CopyIdAfterDuplicate);
+
+	// A Duplicate that reports no index has nothing to re-mint and must not read past the array
+	FPropertyChangedEvent BareDuplicateEvent(MarkedFramesProperty, EPropertyChangeType::Duplicate);
+	MovieScene->PostEditChangeProperty(BareDuplicateEvent);
+	UTEST_EQUAL(TEXT("A duplicate without an index leaves the copy alone")
+		, MarkedFrames[SourceIndex].GetId(), CopyIdAfterDuplicate);
+	UTEST_EQUAL(TEXT("A duplicate without an index leaves the source alone")
+		, MarkedFrames[SourceIndex + 1].GetId(), SourceId);
+
+	// A non-Duplicate write that pastes a shared id is caught by the dedupe scan instead
+	const FMovieSceneMarkedFrame PastedCopy = MarkedFrames[SourceIndex + 1];
+	RawMarkedFrames->Add(PastedCopy);
+	FPropertyChangedEvent PasteEvent(MarkedFramesProperty, EPropertyChangeType::ValueSet);
+	MovieScene->PostEditChangeProperty(PasteEvent);
+	const FGuid PastedId = MarkedFrames.Last().GetId();
+	UTEST_EQUAL(TEXT("The pasted source keeps its id as the first holder")
+		, MarkedFrames[SourceIndex + 1].GetId(), SourceId);
+	UTEST_NOT_EQUAL(TEXT("The pasted copy is re-minted as the later holder"), PastedId, SourceId);
+	UTEST_TRUE(TEXT("The re-minted paste carries a valid id"), PastedId.IsValid());
+
+	// A reflection append supplies no id at all, and the same scan stamps one
+	RawMarkedFrames->Add(FMovieSceneMarkedFrame(70, 80));
+	MovieScene->PostEditChangeProperty(PasteEvent);
+	const FGuid StampedId = MarkedFrames.Last().GetId();
+	UTEST_TRUE(TEXT("A reflection append without an id is stamped"), StampedId.IsValid());
+	UTEST_EQUAL(TEXT("The stamped id is unique in the scene")
+		, MovieScene->FindMarkedFrameById(StampedId), MarkedFrames.Num() - 1);
+
+	return true;
+}
+
+#endif // WITH_EDITOR
 
 #endif // WITH_DEV_AUTOMATION_TESTS

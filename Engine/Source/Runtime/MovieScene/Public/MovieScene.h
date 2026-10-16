@@ -1135,8 +1135,9 @@ public:
 	 * Sets the marked frame for the given index. Does not maintain sort. Call SortMarkedFrames.
 	 * The struct is canonicalized before being stored, so a legacy struct lands at its deprecated
 	 * FrameNumber and a non-canonical range shape is repaired. Replaces the whole marked frame, its
-	 * decorations included. To edit a mark's decorations, copy the stored mark from GetMarkedFrames,
-	 * change the copy and set it back here.
+	 * decorations included, but never its identity: a store into an existing index edits the same
+	 * mark, so the stored mark's id is kept whatever the incoming copy carries. To edit a mark's
+	 * decorations, copy the stored mark from GetMarkedFrames, change the copy and set it back here.
 	 *
 	 * @InMarkIndex The given user marked frame index to edit
 	 * @InMarkedFrame The marked frame data
@@ -1150,10 +1151,13 @@ public:
 	 * Add a given user marked frame.
 	 * A unique label will be generated if the marked frame label is empty
 	 * The struct is canonicalized before being stored, so a legacy struct lands at its deprecated
-	 * FrameNumber and a non-canonical range shape is repaired.
+	 * FrameNumber and a non-canonical range shape is repaired. In the editor the added mark is given
+	 * a stable identity (FMovieSceneMarkedFrame::GetId), a fresh one when the copy carries none or one
+	 * this movie scene already holds, so a mark pasted or duplicated within a scene is a new mark.
 	 *
 	 * @InMarkedFrame The given user marked frame to add
-	 * @return The index to the newly added marked frame
+	 * @return The index of the mark that was added, tracked through the sort, so it names the new mark even
+	 *         when a content-identical one is already present. Holds in editor and non-editor builds alike.
 	 */
 	UE_API int32 AddMarkedFrame(const FMovieSceneMarkedFrame& InMarkedFrame);
 
@@ -1183,14 +1187,13 @@ public:
 	/**
 	 * Sort the marked frames and remap the supplied indices to their new positions.
 	 * Invalid input indices are replaced with INDEX_NONE.
+	 * This is how AddMarkedFrame learns where the mark it appended ended up when the append left the array unsorted.
+	 *
+	 * For indices held only across this call. Editor code that holds a mark across anything that can pump
+	 * the message loop should capture FMovieSceneMarkedFrame::GetId and re-find the mark with
+	 * FindMarkedFrameById instead. Both of those are editor-only.
 	 */
 	UE_API void SortMarkedFramesAndRemapIndices(const TArrayView<int32> InOutMarkedFrameIndices);
-
-	/**
-	 * Sort the marked frames and return the new index of the supplied mark.
-	 * InMarkedFrame may reference an element in the marked frame array.
-	 */
-	UE_API int32 SortMarkedFramesAndFind(const FMovieSceneMarkedFrame& InMarkedFrame);
 
 	/*
 	 * Find the user marked frame by label
@@ -1205,6 +1208,17 @@ public:
 	 * @InFrameNumber The frame number of the user marked frame to find
 	 */
 	UE_API int32 FindMarkedFrameByFrameNumber(const FFrameNumber InFrameNumber) const;
+
+#if WITH_EDITORONLY_DATA
+	/**
+	 * Find the mark carrying the stable identity. Menus and dialogs pump the message loop and marks can
+	 * re-sort meanwhile, so a captured index can name a different mark by the time it is used. Capture
+	 * FMovieSceneMarkedFrame::GetId instead and re-find the mark here.
+	 *
+	 * @return The mark's current index, or INDEX_NONE when the id is invalid or no mark carries it
+	 */
+	UE_API int32 FindMarkedFrameById(const FGuid& InId) const;
+#endif
 
 	/*
 	 * Find a single-frame mark at the specified frame
