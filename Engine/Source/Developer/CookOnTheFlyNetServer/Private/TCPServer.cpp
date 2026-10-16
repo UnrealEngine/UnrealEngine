@@ -4,9 +4,11 @@
 #include "HAL/RunnableThread.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/OutputDeviceRedirector.h"
+#include "Misc/Timespan.h"
 #include "IPAddress.h"
 #include "Sockets.h"
 #include "SocketSubsystem.h"
+#include "SocketTypes.h"
 #include "NetworkMessage.h"
 
 class FCookOnTheFlyClientConnectionTCP
@@ -29,7 +31,16 @@ public:
 
 	virtual bool ReceivePayload(FArrayReader& Payload) override
 	{
-		return FNFSMessageHeader::ReceivePayload(Payload, FSimpleAbstractSocket_FSocket(Socket));
+		// A client that died without closing its socket, for example one frozen in its crash handler, never sends a FIN.
+		// Waiting in slices keeps Stop effective, so shutdown never hangs joining this worker behind a dead client.
+		while (!IsStopRequested())
+		{
+			if (Socket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromMilliseconds(250)))
+			{
+				return FNFSMessageHeader::ReceivePayload(Payload, FSimpleAbstractSocket_FSocket(Socket));
+			}
+		}
+		return false;
 	}
 
 	virtual bool SendPayload(const TArray<uint8>& Payload) override
@@ -39,8 +50,8 @@ public:
 
 	virtual void OnStop() override
 	{
-		// Shutdown makes the worker's blocking receive return so Run can exit and OnExit can close the socket. The lock
-		// keeps it from racing that close, which would shut down a handle that is closed or already reused.
+		// Shutdown makes a receive on a live connection return at once, the poll in ReceivePayload covers a dead one.
+		// The lock keeps this from racing the close in OnExit, which would shut down a handle that is closed or already reused.
 		FScopeLock ScopeLock(&SocketLock);
 		if (!bSocketClosed)
 		{

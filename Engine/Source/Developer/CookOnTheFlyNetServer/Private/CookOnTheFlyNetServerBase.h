@@ -59,6 +59,9 @@ protected:
 	 */
 	void StopWorkerThread();
 
+	/** True once Stop has been called. Transports whose blocking wait cannot be interrupted from another thread poll this between slices. */
+	bool IsStopRequested() const { return bStopRequested; }
+
 private:
 	virtual void OnInit() {}
 
