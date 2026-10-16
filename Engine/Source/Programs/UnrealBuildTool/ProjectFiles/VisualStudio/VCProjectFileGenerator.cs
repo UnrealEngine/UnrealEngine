@@ -503,6 +503,15 @@ namespace UnrealBuildTool
 					_ = WriteFileIfChanged(SlnFilePath.FullName, slnContents, Logger);
 					Logger.LogInformation("Writing '{SolutionPath}'...", SlnxFilePath);
 					_ =WriteFileIfChanged(SlnxFilePath.FullName, slnxContents, Logger);
+
+					// Save a solution config file which selects the development configuration by default.
+					// .suo file writable only on Windows, requires ole32
+					const string DefaultAutomationConfiguration = "Development";
+					if (Settings.bWriteSolutionOptionFile && OperatingSystem.IsWindows() &&
+						SolutionConfigurations.Contains(DefaultAutomationConfiguration, StringComparer.OrdinalIgnoreCase))
+					{
+						WriteSolutionOptionFile(SolutionFileName, $"{DefaultAutomationConfiguration}|Any CPU", StartupProject: null);
+					}
 				}
 			}
 			finally
@@ -789,7 +798,12 @@ namespace UnrealBuildTool
 			// .suo file writable only on Windows, requires ole32
 			if (bSuccess && Settings.bWriteSolutionOptionFile && OperatingSystem.IsWindows())
 			{
-				WriteSolutionOptionFile(SolutionFileName, ProjectParamsList);
+				VisualStudioPrimarySolutionProjectParams? DefaultConfig = ProjectParamsList.Find(x =>
+					x.ProjectConfiguration == UnrealTargetConfiguration.Development &&
+					x.ProjectPlatform == UnrealTargetPlatform.Win64 &&
+					(x.ProjectArchitecture == null || x.ProjectArchitecture == UnrealArch.X64) &&
+					(bMakeProjectPerTarget || x.ProjectTargetType == TargetType.Editor));
+				WriteSolutionOptionFile(SolutionFileName, DefaultConfig?.SolutionConfigurationAndPlatform, DefaultProject);
 			}
 
 			if (bSuccess && Settings.bVsConfigFile && OperatingSystem.IsWindows())
@@ -800,8 +814,15 @@ namespace UnrealBuildTool
 			return bSuccess;
 		}
 
+		/// <summary>
+		/// Writes a solution options (.suo) file for the given solution, selecting the given configuration and startup project by default.
+		/// Does nothing if the file already exists, since it stores the user's preferences.
+		/// </summary>
+		/// <param name="SolutionFileName">File name of the solution, relative to the primary project path</param>
+		/// <param name="ActiveConfiguration">Solution configuration and platform to select by default (eg. "Development Editor|Win64"), or null to leave it unset</param>
+		/// <param name="StartupProject">Project to set as the startup project, or null to leave it unset. Ignored if ActiveConfiguration is null.</param>
 		[SupportedOSPlatform("windows")]
-		private void WriteSolutionOptionFile(string SolutionFileName, List<VisualStudioPrimarySolutionProjectParams> SolutionVcxProjectParamsList)
+		private void WriteSolutionOptionFile(string SolutionFileName, string? ActiveConfiguration, ProjectFile? StartupProject)
 		{
 			// Figure out the filename for the SUO file. VS will automatically import the options from earlier versions if necessary.
 			FileReference SolutionOptionsFileName = Settings.ProjectFileFormat switch
@@ -819,17 +840,12 @@ namespace UnrealBuildTool
 				VCSolutionOptions Options = new(Settings.ProjectFileFormat);
 
 				// Set the default configuration and startup project
-				VisualStudioPrimarySolutionProjectParams? DefaultConfig = SolutionVcxProjectParamsList.Find(x =>
-					x.ProjectConfiguration == UnrealTargetConfiguration.Development &&
-					x.ProjectPlatform == UnrealTargetPlatform.Win64 &&
-					(x.ProjectArchitecture == null || x.ProjectArchitecture == UnrealArch.X64) &&
-					(bMakeProjectPerTarget || x.ProjectTargetType == TargetType.Editor));
-				if (DefaultConfig != null)
+				if (ActiveConfiguration != null)
 				{
-					List<VCBinarySetting> Settings = [new VCBinarySetting("ActiveCfg", DefaultConfig.SolutionConfigurationAndPlatform)];
-					if (DefaultProject != null)
+					List<VCBinarySetting> Settings = [new VCBinarySetting("ActiveCfg", ActiveConfiguration)];
+					if (StartupProject != null)
 					{
-						Settings.Add(new VCBinarySetting("StartupProject", ((MSBuildProjectFile)DefaultProject).ProjectGUID.ToString("B")));
+						Settings.Add(new VCBinarySetting("StartupProject", ((MSBuildProjectFile)StartupProject).ProjectGUID.ToString("B")));
 					}
 					Options.SetConfiguration(Settings);
 				}
