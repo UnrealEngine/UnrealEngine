@@ -412,7 +412,7 @@ void SAvaRundownPageDetails::QueueUpdateAndRefreshSelectedPage()
 			RCControllerPanel->Refresh({SelectedPage.GetPageId()});
 			RefreshPageDetailView();
 		}
-		bUpdateAndRefreshSelectedPageQueued = true;
+		bUpdateAndRefreshSelectedPageQueued = false;
 		return false;
 	}));
 }
