@@ -4436,6 +4436,39 @@ bool URigVMController::CanImportNodesFromText(const FString& InText)
 	return Factory.CanCreateObjectsFromText(InText);
 }
 
+// True when a pasted function definition's Guid is already in use: by another function in its library, or by a public
+// function registered from another host.
+static bool IsPastedFunctionGuidTaken(const URigVMCollapseNode* InPastedFunction, const UObject* InTargetHost)
+{
+	const FGuid FunctionGuid = InPastedFunction->GetFunctionGuid();
+	if (!FunctionGuid.IsValid())
+	{
+		return true;
+	}
+
+	if (const URigVMFunctionLibrary* Library = InPastedFunction->GetTypedOuter<URigVMFunctionLibrary>())
+	{
+		for (const URigVMLibraryNode* Function : Library->GetFunctions())
+		{
+			const URigVMCollapseNode* OtherFunction = Cast<URigVMCollapseNode>(Function);
+			if (OtherFunction && OtherFunction != InPastedFunction && OtherFunction->GetFunctionGuid() == FunctionGuid)
+			{
+				return true;
+			}
+		}
+	}
+
+	if (URigVMBuildData* BuildData = URigVMBuildData::Get())
+	{
+		const FSoftObjectPath RegisteredHostPath = BuildData->FindFunctionHeader(InPastedFunction->GetFunctionIdentifier()).LibraryPointer.GetHostPath();
+		if (!RegisteredHostPath.IsNull() && RegisteredHostPath != FSoftObjectPath(InTargetHost))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 TArray<FName> URigVMController::ImportNodesFromText(const FString& InText, bool bSetupUndoRedo, bool bPrintPythonCommands)
 {
 	if (!IsValidGraph())
@@ -4494,6 +4527,10 @@ TArray<FName> URigVMController::ImportNodesFromText(const FString& InText, bool 
 		}
 	}
 
+	bool bReGuidedFunctions = false;
+	TMap<FGuid, FGuid> PastedFunctionGuidOldToNew;
+	TMap<FGuid, FGuid> PastedArgumentGuidOldToNew;
+	TMap<FGuid, URigVMCollapseNode*> PastedFunctionsByNewGuid;
 	TMap<URigVMGraph*, TArray<FName>> NodeNamesPerGraph;
 	{
 		TArray<URigVMNode*> FilteredNodes;
@@ -4508,16 +4545,57 @@ TArray<FName> URigVMController::ImportNodesFromText(const FString& InText, bool 
 
 			if(URigVMController* ControllerForGraph = GetControllerForGraph(Graph))
 			{
+				// The pasted text carries the source's FunctionGuid. Re-guid it before it is added when that identity is
+				// already taken, so it never aliases the original. A free Guid is kept, so cut+paste reconnects the callers.
+				// Only for user-initiated imports: undo/redo re-imports must restore the exact identity they removed.
+				URigVMCollapseNode* PastedFunction = nullptr;
+				if (bSetupUndoRedo)
+				{
+					if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(CreatedNode))
+					{
+						const IRigVMClientHost* TargetClientHost = GetClientHost();
+						const UObject* TargetFunctionHost = TargetClientHost ? TargetClientHost->GetRigVMGraphFunctionHost().GetObject() : nullptr;
+						if (CollapseNode->IsGraphFunctionDefinition() && IsPastedFunctionGuidTaken(CollapseNode, TargetFunctionHost))
+						{
+							CollapseNode->ReGuidAsDuplicatedFunction(PastedFunctionGuidOldToNew, PastedArgumentGuidOldToNew);
+							PastedFunction = CollapseNode;
+							bReGuidedFunctions = true;
+						}
+					}
+				}
+
 				if(!ControllerForGraph->AddGraphNode(CreatedNode, false))
 				{
 					continue;
 				}
 
+				if (PastedFunction)
+				{
+					PastedFunctionsByNewGuid.Add(PastedFunction->GetFunctionGuid(), PastedFunction);
+				}
 				FilteredNodes.Add(CreatedNode);
 			}
 		}
 
 		Swap(Factory.CreatedNodes, FilteredNodes);
+	}
+
+	// A pasted function calling another pasted function should call the copy, so the pasted set is self-contained.
+	// Runs before the references are registered with the build data below, so they register under the new Guid.
+	for (URigVMNode* CreatedNode : Factory.CreatedNodes)
+	{
+		URigVMFunctionReferenceNode* ReferenceNode = Cast<URigVMFunctionReferenceNode>(CreatedNode);
+		const FGuid* NewFunctionGuid = ReferenceNode ? PastedFunctionGuidOldToNew.Find(ReferenceNode->GetReferencedFunctionHeader().LibraryPointer.GetGuid()) : nullptr;
+		const URigVMCollapseNode* PastedFunction = NewFunctionGuid ? PastedFunctionsByNewGuid.FindRef(*NewFunctionGuid) : nullptr;
+		if (PastedFunction == nullptr)
+		{
+			continue;
+		}
+
+		ReferenceNode->RewriteReferencedFunctionGuid(*NewFunctionGuid, PastedArgumentGuidOldToNew);
+		// The copy may carry a suffixed name; keep the stored name in step or the load-time realign moves it back.
+		ReferenceNode->ReferencedFunctionHeader.Name = PastedFunction->GetFName();
+		ReferenceNode->ReferencedFunctionHeader.LibraryPointer = PastedFunction->GetFunctionIdentifier();
 	}
 
 	// Some nodes inside these graphs might have been deleted, we need to clean up the graph
@@ -4724,6 +4802,19 @@ TArray<FName> URigVMController::ImportNodesFromText(const FString& InText, bool 
 	if (bSetupUndoRedo)
 	{
 		FRigVMImportFromTextAction Action(this, InText, NodeNames);
+		if (bReGuidedFunctions)
+		{
+			// Redo re-imports the action's content without re-guiding, so it has to hold the new identities.
+			TArray<URigVMNode*> ImportedTopLevelNodes;
+			for (const FName& NodeName : NodeNames)
+			{
+				if (URigVMNode* ImportedNode = GetGraph()->FindNodeByName(NodeName))
+				{
+					ImportedTopLevelNodes.Add(ImportedNode);
+				}
+			}
+			Action.SetContent(ImportedTopLevelNodes, true);
+		}
 		Action.SetTitle(TEXT("Importing Nodes from Text"));
 		GetActionStack()->AddAction(Action);
 	}

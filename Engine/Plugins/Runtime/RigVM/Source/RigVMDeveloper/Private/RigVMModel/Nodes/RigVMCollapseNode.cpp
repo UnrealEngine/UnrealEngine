@@ -102,7 +102,7 @@ void URigVMCollapseNode::BootstrapFunctionGuidIfNeeded()
 	// Dirtying is left to the caller: one MarkPackageDirty covers the whole pass, not every Guid-less asset on open.
 }
 
-void URigVMCollapseNode::ReGuidAsDuplicatedFunction(TMap<FGuid, FGuid>& OutFunctionGuidOldToNew, TMap<FGuid, FGuid>& OutArgumentGuidOldToNew)
+void URigVMCollapseNode::ReGuidAsDuplicatedFunction(TMap<FGuid, FGuid>& OutFunctionGuidOldToNew, TMap<FGuid, FGuid>& OutArgumentGuidOldToNew, const FString& InDeterministicSeed)
 {
 	// Only function definitions own a FunctionGuid (valid FunctionGuid <=> function definition).
 	if (!IsGraphFunctionDefinition())
@@ -110,9 +110,14 @@ void URigVMCollapseNode::ReGuidAsDuplicatedFunction(TMap<FGuid, FGuid>& OutFunct
 		return;
 	}
 
+	auto MakeGuid = [&InDeterministicSeed](const FString& InSuffix)
+	{
+		return InDeterministicSeed.IsEmpty() ? FGuid::NewGuid() : FGuid::NewDeterministicGuid(InDeterministicSeed + InSuffix);
+	};
+
 	// Fresh identity for the duplicate; record old->new so the caller re-aims internal refs. Skip invalid old Guids.
 	const FGuid OldFunctionGuid = FunctionGuid;
-	FunctionGuid = FGuid::NewGuid();
+	FunctionGuid = MakeGuid(FString());
 	if (OldFunctionGuid.IsValid())
 	{
 		OutFunctionGuidOldToNew.Add(OldFunctionGuid, FunctionGuid);
@@ -122,7 +127,7 @@ void URigVMCollapseNode::ReGuidAsDuplicatedFunction(TMap<FGuid, FGuid>& OutFunct
 	for (TPair<FName, FGuid>& Pair : PinNameToGuid)
 	{
 		const FGuid OldArgumentGuid = Pair.Value;
-		Pair.Value = FGuid::NewGuid();
+		Pair.Value = MakeGuid(TEXT(".") + Pair.Key.ToString());
 		if (OldArgumentGuid.IsValid())
 		{
 			OutArgumentGuidOldToNew.Add(OldArgumentGuid, Pair.Value);

@@ -2072,17 +2072,135 @@ FRigVMClientPatchResult FRigVMClient::PatchFunctionGuidsOnLoad()
 				Result.bChangedContent = true;
 			}
 		}
+
+#if WITH_EDITOR
+		// Pasting a function used to keep the source's FunctionGuid, leaving sibling functions that share one
+		// identity. The function store is keyed by Guid, so keep it on the original and re-guid the copies.
+		// Only this load's splits; a host-less client never consumes the list. Kept while a rebuild is still pending
+		// (a mid-remap pass skipped it), since the Guids are already split and would not be found again.
+		if (!bFunctionStoreRebuildPending)
+		{
+			ReGuidedSharedFunctionGuids.Reset();
+		}
+		TMap<FGuid, TArray<URigVMCollapseNode*>> FunctionsByGuid;
+		for (URigVMNode* Node : Library->GetNodes())
+		{
+			URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(Node);
+			if (CollapseNode && CollapseNode->GetFunctionGuid().IsValid())
+			{
+				FunctionsByGuid.FindOrAdd(CollapseNode->GetFunctionGuid()).Add(CollapseNode);
+			}
+		}
+
+		const FString LiveHostPath = FSoftObjectPath(GetRigVMGraphFunctionHost().GetObject()).ToString();
+		for (const TPair<FGuid, TArray<URigVMCollapseNode*>>& Pair : FunctionsByGuid)
+		{
+			const TArray<URigVMCollapseNode*>& Aliases = Pair.Value;
+			if (Aliases.Num() < 2)
+			{
+				continue;
+			}
+
+			ReGuidedSharedFunctionGuids.AddUnique(Pair.Key);
+			bFunctionStoreRebuildPending = true;
+
+			// The build data may hold the copy's header under the shared Guid, which would refuse the keeper at the store rebuild.
+			// Only drop an entry this host owns: copies pasted from another asset share that asset's Guid.
+			if (URigVMBuildData* BuildData = URigVMBuildData::Get())
+			{
+				const FRigVMGraphFunctionIdentifier SharedIdentifier(FSoftObjectPath(LiveHostPath), FString(), Pair.Key);
+				const FString RegisteredHostPath = BuildData->FindFunctionHeader(SharedIdentifier).LibraryPointer.GetStoredHostPath().ToString();
+				if (RegisteredHostPath.Equals(LiveHostPath, ESearchCase::IgnoreCase))
+				{
+					BuildData->UnregisterPublicFunction(SharedIdentifier);
+				}
+			}
+
+			// Pasted copies are renamed with a numeric suffix, so an unsuffixed name is the original.
+			// If all are suffixed, keep the first; references to the others are re-aimed by name below.
+			int32 KeeperIndex = 0;
+			for (int32 AliasIndex = 0; AliasIndex < Aliases.Num(); ++AliasIndex)
+			{
+				if (Aliases[AliasIndex]->GetFName().GetNumber() == NAME_NO_NUMBER_INTERNAL)
+				{
+					KeeperIndex = AliasIndex;
+					break;
+				}
+			}
+
+			for (int32 AliasIndex = 0; AliasIndex < Aliases.Num(); ++AliasIndex)
+			{
+				if (AliasIndex == KeeperIndex)
+				{
+					continue;
+				}
+
+				URigVMCollapseNode* Copy = Aliases[AliasIndex];
+				const FString Message = FString::Printf(TEXT("Function '%s' shared its identity with '%s'; assigning it a new one."),
+					*Copy->GetPathName(), *Aliases[KeeperIndex]->GetPathName());
+				// Display under a commandlet (cook): warnings are errors in FN there.
+				if (IsRunningCommandlet())
+				{
+					UE_LOGF(LogRigVMDeveloper, Display, "%ls", *Message);
+				}
+				else
+				{
+					UE_LOGF(LogRigVMDeveloper, Warning, "%ls", *Message);
+				}
+
+				// Deterministic so every cook of the unsaved asset agrees; the shared Guid keeps it apart from the bootstrap stamp.
+				const FString Seed = Copy->GetFunctionIdentifier().GetDeterministicGuidSourceString() + TEXT("|SplitFrom|") + Pair.Key.ToString();
+				TMap<FGuid, FGuid> FunctionGuidOldToNew;
+				TMap<FGuid, FGuid> ArgumentGuidOldToNew;
+				Copy->ReGuidAsDuplicatedFunction(FunctionGuidOldToNew, ArgumentGuidOldToNew, Seed);
+
+				// References still hold the shared Guid, so tell them apart by the name the copy was pasted under.
+				for (URigVMGraph* Graph : GetAllModels(true, true))
+				{
+					for (URigVMNode* Node : Graph->GetNodes())
+					{
+						URigVMFunctionReferenceNode* ReferenceNode = Cast<URigVMFunctionReferenceNode>(Node);
+						if (ReferenceNode == nullptr)
+						{
+							continue;
+						}
+
+						const FRigVMGraphFunctionHeader& ReferenceHeader = ReferenceNode->GetReferencedFunctionHeader();
+						if (ReferenceHeader.LibraryPointer.GetGuid() == Pair.Key &&
+							ReferenceHeader.Name == Copy->GetFName() &&
+							ReferenceHeader.LibraryPointer.GetHostPath().ToString().Equals(LiveHostPath, ESearchCase::IgnoreCase))
+						{
+							const FRigVMGraphFunctionIdentifier OldIdentifier = ReferenceHeader.LibraryPointer;
+							ReferenceNode->RewriteReferencedFunctionGuid(Copy->GetFunctionGuid(), ArgumentGuidOldToNew);
+							// Move the registration too, or a keeper update looked up by the shared Guid re-points it at the keeper.
+							if (URigVMBuildData* BuildData = URigVMBuildData::Get())
+							{
+								BuildData->UnregisterFunctionReference(OldIdentifier, ReferenceNode);
+								BuildData->RegisterFunctionReference(ReferenceNode->GetReferencedFunctionHeader().LibraryPointer, ReferenceNode);
+							}
+						}
+					}
+				}
+
+				// Dirty anyway: the old shared Guid is still on disk until the package is saved.
+				Result.bChangedContent = true;
+				Result.bRequiresToMarkPackageDirty = true;
+			}
+		}
+#endif
 	}
 	return Result;
 }
 
 #if WITH_EDITOR
-void FRigVMClient::PatchFunctionReferencesOnLoad()
+FRigVMClientPatchResult FRigVMClient::PatchFunctionReferencesOnLoad()
 {
+	FRigVMClientPatchResult Result;
+
 	// Mid-remap the data is half-mutated: the host's later patch point re-runs this once the remap is done.
 	if (bIsRemappingFunctionIdentifiers)
 	{
-		return;
+		return Result;
 	}
 
 	// If the asset was copied from one project to another, the function referenced might have a different
@@ -2193,10 +2311,40 @@ void FRigVMClient::PatchFunctionReferencesOnLoad()
 					}
 				}
 
+				// Own references to a Guid split this load were already sorted by the split. The store isn't rebuilt
+				// yet and may resolve that Guid to the other function, so a refresh would copy the wrong header.
+				const bool bReferencesFunctionSplitThisLoad = bFunctionStoreRebuildPending &&
+					ReGuidedSharedFunctionGuids.Contains(LibraryPointer.GetGuid()) &&
+					LibraryPointer.GetHostPath() == FSoftObjectPath(GetRigVMGraphFunctionHost().GetObject());
+
 				// Refresh the embedded header from the host's current store so a definition edited while this
 				// dependent was unloaded is reflected before recompile. Guarded to a resident host; runs after the seed.
-				if (const FRigVMGraphFunctionData* HostData = FunctionReferenceNode->GetReferencedFunctionData(/*bLoadIfNecessary=*/false))
+				const FRigVMGraphFunctionData* HostData = bReferencesFunctionSplitThisLoad ? nullptr :
+					FunctionReferenceNode->GetReferencedFunctionData(/*bLoadIfNecessary=*/false);
+				if (HostData)
 				{
+					// The host may hold several functions that used to share this Guid; resolve by the stored name
+					// before the header refresh below overwrites it with whichever function the Guid found.
+					const FRigVMGraphFunctionIdentifier PreRealignIdentifier = LibraryPointer;
+					if (FunctionReferenceNode->RealignToNamedFunctionIfAliased())
+					{
+						if (const FRigVMGraphFunctionData* RealignedData = FunctionReferenceNode->GetReferencedFunctionData(/*bLoadIfNecessary=*/false))
+						{
+							HostData = RealignedData;
+						}
+						if (URigVMBuildData* BuildData = URigVMBuildData::Get())
+						{
+							BuildData->UnregisterFunctionReference(PreRealignIdentifier, FunctionReferenceNode);
+							BuildData->RegisterFunctionReference(LibraryPointer, FunctionReferenceNode);
+						}
+
+						// Save the heal: if the function is later renamed, a reference still on the shared Guid is lost.
+						UE_LOGF(LogRigVMDeveloper, Display, "Function reference '%ls' was re-aimed at the function it names.",
+							*FunctionReferenceNode->GetPathName());
+						Result.bChangedContent = true;
+						Result.bRequiresToMarkPackageDirty = true;
+					}
+
 					// A stored host naming a different asset than the resident host means the host was
 					// renamed/moved while this dependent was unloaded; the refresh below re-points the header.
 					const FString StoredHost = LibraryPointer.GetStoredHostPath().ToString();
@@ -2216,6 +2364,61 @@ void FRigVMClient::PatchFunctionReferencesOnLoad()
 			}
 		}
 	}
+
+	return Result;
+}
+
+void FRigVMClient::PatchExternalReferencesToReGuidedFunctions()
+{
+	// Mid-remap PatchFunctionsOnLoad skipped the store rebuild; keep the list for the host's later re-run.
+	if (ReGuidedSharedFunctionGuids.IsEmpty() || bIsRemappingFunctionIdentifiers)
+	{
+		return;
+	}
+
+	if (URigVMBuildData* BuildData = URigVMBuildData::Get())
+	{
+		const FSoftObjectPath HostPath(GetRigVMGraphFunctionHost().GetObject());
+		for (const FGuid& SharedGuid : ReGuidedSharedFunctionGuids)
+		{
+			const FRigVMGraphFunctionIdentifier SharedIdentifier(HostPath, FString(), SharedGuid);
+
+			// Collect first: realigning moves a reference between the registry's Guid buckets.
+			TArray<URigVMFunctionReferenceNode*> References;
+			BuildData->ForEachFunctionReference(SharedIdentifier, [&References](URigVMFunctionReferenceNode* Reference)
+			{
+				References.Add(Reference);
+			}, false);
+
+			for (URigVMFunctionReferenceNode* Reference : References)
+			{
+				const FRigVMGraphFunctionIdentifier OldIdentifier = Reference->GetReferencedFunctionHeader().LibraryPointer;
+				if (Reference->RealignToNamedFunctionIfAliased())
+				{
+					// The store is rebuilt by now, so the header can follow the new Guid as on the in-asset path.
+					Reference->UpdateFunctionHeaderFromHost();
+					BuildData->UnregisterFunctionReference(OldIdentifier, Reference);
+					BuildData->RegisterFunctionReference(Reference->GetReferencedFunctionHeader().LibraryPointer, Reference);
+
+					// Save the heal: if the function is later renamed, a reference still on the shared Guid is lost.
+					// SetDirtyFlag, not MarkPackageDirty: the editor ignores the latter while this host is loading.
+					// MarkDirtyDuringLoad too: a dependent whose PostLoad loaded this host would reset its flag at the end.
+					UE_LOGF(LogRigVMDeveloper, Display, "Function reference '%ls' was re-aimed at the function it names; marking '%ls' dirty.",
+						*Reference->GetPathName(), *Reference->GetOutermost()->GetName());
+					if (!IsRunningCookCommandlet())
+					{
+						Reference->GetPackage()->SetDirtyFlag(true);
+						if (IRigVMEditorAssetInterface* DependentAsset = Reference->GetImplementingOuter<IRigVMEditorAssetInterface>())
+						{
+							DependentAsset->MarkDirtyDuringLoad();
+						}
+					}
+				}
+			}
+		}
+	}
+
+	ReGuidedSharedFunctionGuids.Reset();
 }
 
 #endif // WITH_EDITOR
@@ -2300,23 +2503,25 @@ void FRigVMClient::PatchFunctionsOnLoad(IRigVMGraphFunctionHost* FunctionHost, T
 					Header.Variant = *Variant;
 				}
 
-				FRigVMGraphFunctionData* FunctionData = Store->AddFunction(Header, bIsPublic);
-				if (bIsPublic)
+				if (FRigVMGraphFunctionData* FunctionData = Store->AddFunction(Header, bIsPublic))
 				{
-					// The rebuilt header carries the authoritative live paths for this Guid: (re)assert the
-					// BuildData registration so fresh duplicates register at their first store rebuild and
-					// renamed hosts refresh stale entries. Transient hosts (PIE/reinstance) stay out.
-					const FString HostPathString = Header.LibraryPointer.GetStoredHostPath().ToString();
-					if (!HostPathString.StartsWith(TEXT("/Engine/Transient")) && !HostPathString.StartsWith(TEXT("/Temp/")))
+					if (bIsPublic)
 					{
-						URigVMBuildData::Get()->RegisterPublicFunction(Header.LibraryPointer, Header);
+						// The rebuilt header carries the authoritative live paths for this Guid: (re)assert the
+						// BuildData registration so fresh duplicates register at their first store rebuild and
+						// renamed hosts refresh stale entries. Transient hosts (PIE/reinstance) stay out.
+						const FString HostPathString = Header.LibraryPointer.GetStoredHostPath().ToString();
+						if (!HostPathString.StartsWith(TEXT("/Engine/Transient")) && !HostPathString.StartsWith(TEXT("/Temp/")))
+						{
+							URigVMBuildData::Get()->RegisterPublicFunction(Header.LibraryPointer, Header);
+						}
+						UpdateGraphFunctionSerializedGraph(LibraryNode);
 					}
-					UpdateGraphFunctionSerializedGraph(LibraryNode);
-				}
-				else
-				{
-					FunctionData->SerializedCollapsedNode_DEPRECATED.Empty();
-					FunctionData->CollapseNodeArchive.Empty();
+					else
+					{
+						FunctionData->SerializedCollapsedNode_DEPRECATED.Empty();
+						FunctionData->CollapseNodeArchive.Empty();
+					}
 				}
 			}
 
@@ -2326,6 +2531,7 @@ void FRigVMClient::PatchFunctionsOnLoad(IRigVMGraphFunctionHost* FunctionHost, T
 				UpdateExternalVariablesForFunction(LibraryNode);
 				UpdateDependenciesForFunction(LibraryNode);
 			}
+			bFunctionStoreRebuildPending = false;
 		}
 	}
 }

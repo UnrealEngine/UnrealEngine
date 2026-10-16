@@ -590,7 +590,8 @@ void URigVMBuildData::RegisterPublicFunction(const FRigVMGraphFunctionIdentifier
 		const FString IncomingOwner = InFunction.GetDeterministicGuidSourceString();
 		if (!ExistingOwner.IsEmpty() && ExistingOwner != IncomingOwner)
 		{
-			UE_LOGF(LogRigVMDeveloper, Display, "RegisterPublicFunction: kept existing entry '%ls', refused '%ls' (same Guid, different source).", *ExistingOwner, *IncomingOwner);
+			// Display: it also fires for cases the user can't act on (functions pasted across assets, stale registry tags).
+			UE_LOGF(LogRigVMDeveloper, Display, "RegisterPublicFunction: kept existing entry '%ls', refused '%ls' (same Guid, different source; one may have been pasted from the other).", *ExistingOwner, *IncomingOwner);
 			return;
 		}
 	}

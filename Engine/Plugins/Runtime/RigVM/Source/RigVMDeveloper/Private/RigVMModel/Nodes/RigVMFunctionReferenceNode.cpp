@@ -409,6 +409,53 @@ void URigVMFunctionReferenceNode::RewriteReferencedFunctionGuid(const FGuid& New
 	InvalidateCache();
 }
 
+bool URigVMFunctionReferenceNode::RealignToNamedFunctionIfAliased()
+{
+	TScriptInterface<IRigVMGraphFunctionHost> Host = ReferencedFunctionHeader.GetFunctionHostObject(false);
+	FRigVMGraphFunctionStore* Store = Host ? Host->GetRigVMGraphFunctionStore() : nullptr;
+	if (Store == nullptr)
+	{
+		return false;
+	}
+
+	const FName StoredName = ReferencedFunctionHeader.LibraryPointer.GetFunctionFName();
+	const FRigVMGraphFunctionData* DataByGuid = Store->FindFunction(ReferencedFunctionHeader.LibraryPointer);
+	if (StoredName.IsNone() || DataByGuid == nullptr || DataByGuid->Header.Name == StoredName)
+	{
+		return false;
+	}
+
+	// A renamed function also resolves to a differently named one by Guid, so only trust the stored name when the
+	// function carrying it is shaped like the one this reference was saved against.
+	const FRigVMGraphFunctionData* NamedData = Store->FindFunctionByName(StoredName);
+	if (NamedData == nullptr || NamedData->Header.Arguments.Num() != ReferencedFunctionHeader.Arguments.Num())
+	{
+		return false;
+	}
+
+	TMap<FGuid, FGuid> ArgumentGuidOldToNew;
+	for (const FRigVMGraphFunctionArgument& Argument : ReferencedFunctionHeader.Arguments)
+	{
+		const FRigVMGraphFunctionArgument* NamedArgument = NamedData->Header.Arguments.FindByPredicate(
+			[&Argument](const FRigVMGraphFunctionArgument& Candidate)
+			{
+				return Candidate.Name == Argument.Name;
+			});
+		if (NamedArgument == nullptr)
+		{
+			return false;
+		}
+		// Guid-less arguments (input variables, old headers) would all share the FGuid() key.
+		if (Argument.Guid.IsValid())
+		{
+			ArgumentGuidOldToNew.Add(Argument.Guid, NamedArgument->Guid);
+		}
+	}
+
+	RewriteReferencedFunctionGuid(NamedData->Header.LibraryPointer.GetGuid(), ArgumentGuidOldToNew);
+	return true;
+}
+
 const FRigVMGraphFunctionData* URigVMFunctionReferenceNode::GetReferencedFunctionData(bool bLoadIfNecessary) const
 {
 	if (TScriptInterface<IRigVMGraphFunctionHost> Host = ReferencedFunctionHeader.GetFunctionHostObject(bLoadIfNecessary))
