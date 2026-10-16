@@ -154,6 +154,7 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 		.QualityLevel = Params.QualityLevel,
 		.BlendMode = Params.Material->GetBlendMode(),
 		.StaticParameters = Params.StaticParameters,
+		.ShaderMapId = Params.ShaderMapId,
 		.TargetInsights = Params.TargetInsights,
 		.PreviewExpression = Params.PreviewExpression,
 		.PreviewOutputIndex = Params.PreviewOutputIndex,
@@ -314,10 +315,11 @@ static bool ShouldRunLegacyCompatibilityValidation(FTranslateMaterialParams cons
 // Translate, so on failure they have to be mirrored.
 static bool RunLegacyCompatibilityValidation(FTranslateMaterialParams const& Params)
 {
-	// Copy the id with the flag cleared, so the legacy DDC key matches the key a real legacy translation
-	// of this resource would produce and the pass can hit entries already populated by legacy mode runs.
+	// Copy the id with the flag cleared and the forced-dynamic switches restored, so the legacy DDC key matches the key a
+	// real legacy translation of this resource would produce and the pass can hit entries already populated by legacy mode runs.
 	FMaterialShaderMapId LegacyShaderMapId = *Params.ShaderMapId;
 	LegacyShaderMapId.bUsingNewHLSLGenerator = false;
+	UMaterial::RestoreForcedDynamicStaticSwitches(LegacyShaderMapId, *Params.StaticParameters);
 
 	// TargetInsights is nulled so the pass cannot clobber the MIR insights payload the material editor reads.
 	FTranslateMaterialParams LegacyParams = Params;

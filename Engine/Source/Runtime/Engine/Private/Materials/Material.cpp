@@ -34,6 +34,7 @@
 #include "Materials/MaterialExpressionGetMaterialAttributes.h"
 #include "Materials/MaterialExpressionSetMaterialAttributes.h"
 #include "Materials/MaterialExpressionRuntimeVirtualTextureOutput.h"
+#include "Materials/MaterialStaticSwitchBranchOverrideRegistry.h"
 #include "Materials/MaterialExpressionStaticSwitchParameter.h"
 #include "Materials/MaterialExpressionTextureBase.h"
 #include "Materials/MaterialExpressionUtils.h"
@@ -388,12 +389,20 @@ void FMaterialResource::BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Ar
 
 		FStaticParameterSet CompositedStaticParameters;
 		MaterialInstance->GetStaticParameterValues(CompositedStaticParameters);
+		if (OutId.bUsingNewHLSLGenerator)
+		{
+			Material->RemoveForcedDynamicStaticSwitches(CompositedStaticParameters, Args.Platform);
+		}
 		OutId.UpdateFromParameterSet(CompositedStaticParameters);
 	}
 	else
 	{
 		FStaticParameterSet CompositedStaticParameters;
 		Material->GetStaticParameterValues(CompositedStaticParameters);
+		if (OutId.bUsingNewHLSLGenerator)
+		{
+			Material->RemoveForcedDynamicStaticSwitches(CompositedStaticParameters, Args.Platform);
+		}
 		OutId.UpdateFromParameterSet(CompositedStaticParameters);
 	}
 #endif // WITH_EDITOR
@@ -1788,6 +1797,74 @@ bool UMaterial::SetStaticSwitchParameterValueEditorOnly(FName ParameterName, boo
 	Meta.Value = InValue;
 	Meta.ExpressionGuid = InExpressionGuid;
 	return SetParameterValueEditorOnly(ParameterName, Meta);
+}
+
+static bool ContainsForceDynamicOverride(TConstArrayView<FMaterialStaticSwitchBranchOverride> Overrides, FName ParameterName, FName ShaderPlatformName)
+{
+	return Overrides.ContainsByPredicate(
+		[ParameterName, ShaderPlatformName](const FMaterialStaticSwitchBranchOverride& Entry)
+		{
+			return Entry.Override == EMaterialStaticSwitchBranchOverride::ForceDynamic && Entry.AppliesTo(ParameterName, ShaderPlatformName);
+		});
+}
+
+EMaterialStaticSwitchBranchOverride UMaterial::GetStaticSwitchBranchOverride(const UMaterialExpressionStaticBoolParameter* Expression, FName ShaderPlatform) const
+{
+	return Expression
+		? UMaterialStaticSwitchBranchOverrideRegistry::GetOverride(*this, *Expression, ShaderPlatform)
+		: EMaterialStaticSwitchBranchOverride::Inherit;
+}
+
+bool UMaterial::IsStaticSwitchForcedDynamic(FName ParameterName, EShaderPlatform ShaderPlatform) const
+{
+	const FName ShaderPlatformName = FDataDrivenShaderPlatformInfo::GetName(ShaderPlatform);
+	bool bForcedDynamic = false;
+	UMaterialStaticSwitchBranchOverrideRegistry::ReadOverrides(*this,
+		[ParameterName, ShaderPlatformName, &bForcedDynamic](TConstArrayView<FMaterialStaticSwitchBranchOverride> Overrides)
+		{
+			bForcedDynamic = ContainsForceDynamicOverride(Overrides, ParameterName, ShaderPlatformName);
+		});
+	return bForcedDynamic;
+}
+
+void UMaterial::RemoveForcedDynamicStaticSwitches(FStaticParameterSet& InOutParameters, EShaderPlatform ShaderPlatform) const
+{
+	const FName ShaderPlatformName = FDataDrivenShaderPlatformInfo::GetName(ShaderPlatform);
+	UMaterialStaticSwitchBranchOverrideRegistry::ReadOverrides(*this,
+		[&InOutParameters, ShaderPlatformName](TConstArrayView<FMaterialStaticSwitchBranchOverride> Overrides)
+		{
+			if (Overrides.IsEmpty())
+			{
+				return;
+			}
+			InOutParameters.StaticSwitchParameters.RemoveAll(
+				[Overrides, ShaderPlatformName](const FStaticSwitchParameter& Parameter)
+				{
+					return ContainsForceDynamicOverride(Overrides, Parameter.ParameterInfo.Name, ShaderPlatformName);
+				});
+		});
+}
+
+void UMaterial::RestoreForcedDynamicStaticSwitches(FMaterialShaderMapId& InOutId, const FStaticParameterSet& UnfilteredParameters)
+{
+	// The id's switches are the unfiltered switches minus the forced-dynamic ones, so equal counts mean none was removed.
+	if (InOutId.GetStaticSwitchParameters().Num() != UnfilteredParameters.StaticSwitchParameters.Num())
+	{
+		InOutId.UpdateFromParameterSet(UnfilteredParameters);
+	}
+}
+
+bool UMaterial::SetStaticSwitchBranchOverride(UMaterialExpressionStaticBoolParameter* Expression, FName ShaderPlatform, EMaterialStaticSwitchBranchOverride Override)
+{
+	if (!Expression)
+	{
+		return false;
+	}
+
+	UMaterialStaticSwitchBranchOverrideRegistry* Registry = Override == EMaterialStaticSwitchBranchOverride::Inherit
+		? UMaterialStaticSwitchBranchOverrideRegistry::Get()
+		: UMaterialStaticSwitchBranchOverrideRegistry::GetOrCreate();
+	return Registry && Registry->SetOverride(*this, *Expression, ShaderPlatform, Override);
 }
 
 bool UMaterial::SetStaticComponentMaskParameterValueEditorOnly(FName ParameterName, bool R, bool G, bool B, bool A, FGuid InExpressionGuid)

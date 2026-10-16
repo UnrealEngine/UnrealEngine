@@ -15,6 +15,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialRenderProxy.h"
+#include "Materials/MaterialStaticSwitchBranchOverrideRegistry.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -28,6 +29,7 @@
 #include "LandscapeMaterialInstanceConstant.h"
 #include "EngineModule.h"
 #include "EngineUtils.h"
+#include "StaticParameterSet.h"
 #include "TextureResource.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogLightmassRender, Error, All);
@@ -286,6 +288,12 @@ public:
 				ResourceId.Usage = GetShaderMapUsage();
 				// TODO: MIR does not implement the FLightmassMaterialCompiler overrides this proxy relies on.
 				ResourceId.bUsingNewHLSLGenerator = false;
+				if (UMaterialStaticSwitchBranchOverrideRegistry::MayHaveOverrides())
+				{
+					FStaticParameterSet StaticParameters;
+					Resource->GetStaticParameterSet(StaticParameters);
+					UMaterial::RestoreForcedDynamicStaticSwitches(ResourceId, StaticParameters);
+				}
 				CacheShaders(ResourceId);
 			}
 		}

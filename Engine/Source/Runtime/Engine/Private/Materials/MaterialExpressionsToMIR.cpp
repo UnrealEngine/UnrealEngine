@@ -945,7 +945,7 @@ static MIR::FValueRef BuildBoolParameterValue(MIR::FEmitter& Em, UMaterialExpres
 
 	check(Metadata.Value.Type == EMaterialParameterType::StaticSwitch);
 
-	if (Expr->DynamicBranch)
+	if (MaterialToMIR::IsStaticSwitchBranchDynamic(Em, Expr))
 	{
 		MIR::FValueRef DefaultValue = Em.ConstantBool(Metadata.Value.Bool[0]);
 		return Em.NamedPrimitiveUniform(Expr->GetParameterName(), DefaultValue);
@@ -1090,7 +1090,7 @@ FExpressionInput* UMaterialExpressionStaticSwitch::GetEffectiveInputMIR(MIR::FEm
 		else if (UMaterialExpressionStaticBoolParameter* BoolParam = Cast<UMaterialExpressionStaticBoolParameter>(SourceExpr))
 		{
 			// Dynamic bool params cannot resolve to a static value, topology depends on the runtime value.
-			if (BoolParam->DynamicBranch)
+			if (MaterialToMIR::IsStaticSwitchBranchDynamic(Em, BoolParam))
 			{
 				return nullptr;
 			}

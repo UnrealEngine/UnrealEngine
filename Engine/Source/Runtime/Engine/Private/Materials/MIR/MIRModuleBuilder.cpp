@@ -285,6 +285,7 @@ struct MIR::Internal::FModuleBuilder
 		Emitter.Module = Module;
 		Emitter.BuildUserDataPtr = Params.UserData;
 		Emitter.StaticParameterSet = Params.StaticParameters;
+		Emitter.ShaderMapId = Params.ShaderMapId;
 		Emitter.SubstrateTranslatorData = Params.SubstrateTranslatorData;
 		Emitter.MetadataBuilder = Params.MetadataBuilder;
 		Params.MetadataBuilder->Setup(Params.TargetInsights);

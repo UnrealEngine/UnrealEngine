@@ -41,6 +41,8 @@
 #include "Materials/MaterialInstanceSupport.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialExpressionUtils.h"
+#include "Materials/MaterialToMIR.h"
+#include "Materials/MIR/MIREmitter.h"
 #include "Engine/TextureCube.h"
 #include "Engine/Texture2DArray.h"
 #include "Engine/TextureCubeArray.h"
@@ -9182,7 +9184,10 @@ static FExpressionInput* GetEffectiveInputForSubstrateTopology(T& InExpression,	
 
 FSubstrateOperator* UMaterialExpressionStaticSwitchParameter::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	if (DynamicBranch)
+	const bool bEffectiveDynamicBranch = SubstrateTranslatorData.GetCompilerNew()
+		? MaterialToMIR::IsStaticSwitchBranchDynamic(*SubstrateTranslatorData.GetCompilerNew(), this)
+		: DynamicBranch != 0;
+	if (bEffectiveDynamicBranch)
 	{
 		SubstrateTranslatorData.Errorf(TEXT("Static Switch nodes processing Substrate data do not support dynamic branching. The compiler must know the topology when translating HLSL (different branches could have different topologies)."));
 		return nullptr;

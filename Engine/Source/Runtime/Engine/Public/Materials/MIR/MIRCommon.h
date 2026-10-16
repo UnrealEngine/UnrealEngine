@@ -19,6 +19,7 @@ enum EMaterialDomain : int;
 enum EMaterialUsage : int;
 
 class FMaterial;
+class FMaterialShaderMapId;
 class FMemStackBase;
 class ITargetPlatform;
 class UMaterial;

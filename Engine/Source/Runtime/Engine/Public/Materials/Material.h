@@ -28,6 +28,8 @@
 
 enum EMaterialDomain : int;
 enum class EMaterialTranslateValidationFlags : uint32;
+enum class EMaterialStaticSwitchBranchOverride : uint8;
+class FMaterialShaderMapId;
 class ITargetPlatform;
 class UMaterialExpressionComment;
 class UPhysicalMaterial;
@@ -1548,6 +1550,36 @@ public:
 	ENGINE_API bool SetFontParameterValueEditorOnly(FName ParameterName, class UFont* InFontValue, int32 InFontPage);
 	ENGINE_API bool SetStaticComponentMaskParameterValueEditorOnly(FName ParameterName, bool R, bool G, bool B, bool A, FGuid OutExpressionGuid);
 	ENGINE_API bool SetStaticSwitchParameterValueEditorOnly(FName ParameterName, bool OutValue, FGuid OutExpressionGuid);
+
+	/**
+	 * Returns the override that UMaterialStaticSwitchBranchOverrideRegistry applies to a static bool expression of this
+	 * material on a shader platform name, or Inherit when none does.
+	 */
+	ENGINE_API EMaterialStaticSwitchBranchOverride GetStaticSwitchBranchOverride(const class UMaterialExpressionStaticBoolParameter* Expression, FName ShaderPlatform) const;
+
+	/** Returns true if the override registry forces a static switch parameter of this material dynamic on a shader platform. Safe on any thread. */
+	ENGINE_API bool IsStaticSwitchForcedDynamic(FName ParameterName, EShaderPlatform ShaderPlatform) const;
+
+	/**
+	 * Removes the static switch parameters the override registry forces dynamic for this material on a shader platform.
+	 * Applied only to static parameters that build the shader map id of a MIR translation; MIR translates a switch in the
+	 * static parameter set but absent from that id as a dynamic branch.
+	 */
+	ENGINE_API void RemoveForcedDynamicStaticSwitches(struct FStaticParameterSet& InOutParameters, EShaderPlatform ShaderPlatform) const;
+
+	/**
+	 * Puts back the static switches RemoveForcedDynamicStaticSwitches removed from a shader map id. Call it on an id
+	 * copied from a MIR translation before translating with the legacy translator, which reads every switch as static.
+	 */
+	static ENGINE_API void RestoreForcedDynamicStaticSwitches(FMaterialShaderMapId& InOutId, const struct FStaticParameterSet& UnfilteredParameters);
+
+	/**
+	 * Sets or clears the override registry's entry for a static bool expression of this material on a shader platform
+	 * name, creating the registry asset when needed, and dirties the registry package. The change takes effect the next
+	 * time the material caches shaders; call ForceRecompileForRendering inside an FMaterialUpdateContext to apply it right
+	 * away. Returns false if nothing changed or no registry is configured.
+	 */
+	ENGINE_API bool SetStaticSwitchBranchOverride(class UMaterialExpressionStaticBoolParameter* Expression, FName ShaderPlatform, EMaterialStaticSwitchBranchOverride Override);
 #endif // WITH_EDITOR
 
 	/** Tracking of in-flight uniform expression cache update operations for the DefaultMaterialInstance, for thread safety destroying the resource. */

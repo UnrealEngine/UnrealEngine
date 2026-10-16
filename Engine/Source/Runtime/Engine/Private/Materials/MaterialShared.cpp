@@ -5091,6 +5091,7 @@ bool FMaterial::GetMaterialExpressionSource(FString& OutSource)
 			if (ShaderMapId.bUsingNewHLSLGenerator)
 			{
 				ShaderMapId.bUsingNewHLSLGenerator = false;
+				UMaterial::RestoreForcedDynamicStaticSwitches(ShaderMapId, StaticParameterSet);
 
 				// Translate_Legacy will fill out FMaterialInsights::Legacy_ShaderStringParameters
 				FMaterialCompilationOutput LegacyNewCompilationOutput;

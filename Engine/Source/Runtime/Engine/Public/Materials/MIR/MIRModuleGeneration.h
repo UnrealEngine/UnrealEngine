@@ -50,6 +50,10 @@ struct FBuildModuleParams
 	// Static parameter overrides used to specialize the material graph.
 	const FStaticParameterSet* StaticParameters{};
 
+	// Shader map id the module is translated for, if any. Its static switches decide which forced-dynamic switches
+	// build as dynamic branches, so the module always matches the id it is cached under.
+	const FMaterialShaderMapId* ShaderMapId{};
+
 	// Optional destination for editor-facing material insights.
 	FMaterialInsights* TargetInsights{};
 

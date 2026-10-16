@@ -9,6 +9,7 @@
 #include "Materials/MaterialExpressionViewProperty.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
 
+class UMaterialExpressionStaticBoolParameter;
 class UObject;
 class UTexture;
 class UTextureCollection;
@@ -76,6 +77,11 @@ UE_API MIR::FExternFromMaterialDecl MakeExternFromMaterialDecl(FName Name);
 
 // Emits a zero-argument material declaration implemented by a feature module, or returns null when unhandled.
 UE_API MIR::FValueRef TryEmitFeatureOwnedExternFromMaterialDecl(MIR::FEmitter& Em, FName Name);
+
+// Returns true if a static bool parameter is emitted as a dynamic branch: its expression is dynamic, or the static
+// parameter set holds it and it is forced dynamic. Forced means absent from the shader map id's static switches when
+// translating for an id, otherwise forced by the static switch branch override registry on the emitter's shader platform.
+UE_API bool IsStaticSwitchBranchDynamic(MIR::FEmitter& Em, const UMaterialExpressionStaticBoolParameter* Expression);
 
 template <typename... TArguments>
 requires (std::same_as<TArguments, MIR::FValueRef> && ...)

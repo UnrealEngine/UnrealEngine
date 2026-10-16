@@ -20,6 +20,7 @@
 #include "Materials/MaterialExpressionConstant4Vector.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialRenderProxy.h"
+#include "Materials/MaterialStaticSwitchBranchOverrideRegistry.h"
 #include "Engine/TextureCube.h"
 #include "Engine/Texture2DArray.h"
 #include "SceneView.h"
@@ -31,6 +32,7 @@
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "MaterialCompiler.h"
 #include "MaterialDomain.h"
+#include "StaticParameterSet.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Engine/StaticMesh.h"
@@ -511,6 +513,12 @@ public:
 		Usage = ResourceId.Usage;
 		// TODO: MIR does not implement the FProxyMaterialCompiler overrides this proxy relies on.
 		ResourceId.bUsingNewHLSLGenerator = false;
+		if (UMaterialStaticSwitchBranchOverrideRegistry::MayHaveOverrides())
+		{
+			FStaticParameterSet StaticParameters;
+			Resource->GetStaticParameterSet(StaticParameters);
+			UMaterial::RestoreForcedDynamicStaticSwitches(ResourceId, StaticParameters);
+		}
 		ResourceId.BaseMaterialId = Material->StateId;
 
 		SetAllowPixelDepthOffset(bAllowPixelDepthOffset);

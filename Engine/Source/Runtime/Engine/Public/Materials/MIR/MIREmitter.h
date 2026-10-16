@@ -1173,6 +1173,9 @@ public:
 	//
 	const FStaticParameterSet* GetStaticParameterSet() const { return StaticParameterSet; }
 
+	// Returns the shader map id this translation is cached under, or null when translating without one.
+	const FMaterialShaderMapId* GetShaderMapId() const { return ShaderMapId; }
+
 	// Returns the Substrate translator data in use.
 	UE_API Substrate::FSubstrateTranslatorData* GetSubstrateTranslatorData() const;
 
@@ -1228,6 +1231,9 @@ private:
 
 	// The set of static parameter assignments to use during this translation.
 	const FStaticParameterSet* StaticParameterSet{};
+
+	// The shader map id this translation is cached under, if any.
+	const FMaterialShaderMapId* ShaderMapId{};
 
 	// The current expression being built (set by the builder).
 	UMaterialExpression* Expression{};

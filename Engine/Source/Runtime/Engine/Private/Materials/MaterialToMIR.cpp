@@ -13,11 +13,15 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialExpressionReroute.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
+#include "Materials/MaterialExpressionStaticBoolParameter.h"
 #include "Materials/MaterialSharedPrivate.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
+#include "Materials/MaterialStaticSwitchBranchOverrideRegistry.h"
 #include "Engine/Texture.h"
 #include "Engine/TextureCollection.h"
+#include "MaterialShared.h"
 #include "SceneTypes.h"
+#include "StaticParameterSet.h"
 
 namespace MaterialToMIR
 {
@@ -1121,6 +1125,50 @@ MIR::FValueRef EmitCustomPrimitiveDataFloat4(MIR::FEmitter& Em, int32 Index, con
 		EmitCustomPrimitiveDataFloat1(Em, Index + 1, SourceExpression),
 		EmitCustomPrimitiveDataFloat1(Em, Index + 2, SourceExpression),
 		EmitCustomPrimitiveDataFloat1(Em, Index + 3, SourceExpression));
+}
+
+bool IsStaticSwitchBranchDynamic(MIR::FEmitter& Em, const UMaterialExpressionStaticBoolParameter* Expression)
+{
+	if (Expression->DynamicBranch)
+	{
+		return true;
+	}
+
+	const UMaterial* BaseMaterial = Em.GetBaseMaterial();
+	const FStaticParameterSet* StaticParameters = Em.GetStaticParameterSet();
+	if (!BaseMaterial || !StaticParameters)
+	{
+		return false;
+	}
+
+	// The id's switches are the set's switches minus the forced-dynamic ones, so equal counts mean none is forced. Without
+	// an id the override registry decides, and it forces nothing while no overrides exist.
+	const FMaterialShaderMapId* ShaderMapId = Em.GetShaderMapId();
+	const bool bNoneForced = ShaderMapId
+		? ShaderMapId->GetStaticSwitchParameters().Num() == StaticParameters->StaticSwitchParameters.Num()
+		: !UMaterialStaticSwitchBranchOverrideRegistry::MayHaveOverrides();
+	if (bNoneForced)
+	{
+		return false;
+	}
+
+	// Resolves the parameter owner the same way the static switch value lookup does.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const FMaterialParameterInfo ParameterInfo = Em.MakeParameterInfo(Expression->GetParameterName());
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	const auto MatchesParameter = [&ParameterInfo](const FStaticSwitchParameter& Candidate) { return Candidate.ParameterInfo == ParameterInfo; };
+	if (!StaticParameters->StaticSwitchParameters.ContainsByPredicate(MatchesParameter))
+	{
+		return false;
+	}
+
+	// The id was built on the game thread from the overrides in effect then, so deciding from it keeps the module matching
+	// the id it is cached under even when an override changes during translation.
+	if (ShaderMapId)
+	{
+		return !ShaderMapId->GetStaticSwitchParameters().ContainsByPredicate(MatchesParameter);
+	}
+	return BaseMaterial->IsStaticSwitchForcedDynamic(ParameterInfo.Name, Em.GetShaderPlatform());
 }
 
 } // MaterialToMIR
