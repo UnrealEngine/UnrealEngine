@@ -25,7 +25,7 @@ static int32 GStripInitCDOFromClientCooks = 1;
 static FAutoConsoleVariableRef CVarStripInitCDOFromClientCooks(
 	TEXT("Verse.StripInitCDOFromClientCooks"),
 	GStripInitCDOFromClientCooks,
-	TEXT("Exclude $InitCDO functions from client cooks. 0: off, 1: non-Windows clients, 2: all clients (Windows client cooks are shared with the editor)."));
+	TEXT("Exclude $InitCDO functions from client cooks. 0: off, 1: clients other than Windows and Linux, 2: all clients (Windows and Linux client cooks are shared with the cooked editor)."));
 #endif
 
 #if WITH_VERSE_BPVM
@@ -82,12 +82,15 @@ bool UVerseFunction::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPla
 #if WITH_EDITOR
 	// $InitCDO only runs while the Verse compiler builds the CDO, and clients never compile Verse.
 	// Servers and editors compile against loaded classes, which requires $InitCDO to exist on them.
+	// Windows and Linux client cooks are also the base of the cooked editor on those platforms.
 	static const FName WindowsPlatformName(TEXT("Windows"));
+	static const FName LinuxPlatformName(TEXT("Linux"));
+	const FName IniPlatformName = TargetPlatform->GetPlatformInfo().IniPlatformName;
 	if (GStripInitCDOFromClientCooks > 0
 		&& GetFName() == UVerseClass::InitCDOFunctionName
 		&& !TargetPlatform->IsServerOnly()
 		&& !TargetPlatform->AllowsEditorObjects()
-		&& (GStripInitCDOFromClientCooks > 1 || TargetPlatform->GetPlatformInfo().IniPlatformName != WindowsPlatformName))
+		&& (GStripInitCDOFromClientCooks > 1 || (IniPlatformName != WindowsPlatformName && IniPlatformName != LinuxPlatformName)))
 	{
 		return false;
 	}
