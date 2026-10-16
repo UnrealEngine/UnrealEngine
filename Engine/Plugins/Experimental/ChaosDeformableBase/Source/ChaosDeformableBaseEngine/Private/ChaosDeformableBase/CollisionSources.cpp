@@ -1,12 +1,58 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ChaosDeformableBase/CollisionSources.h"
 
-// ChaosCloth is required only for FClothingSimulationCollider::ExtractPhysicsAssetCollision, shared here to avoid duplicating the physics asset extraction code.
+// ChaosCloth is required only for the physics asset and aggregate geometry collision extraction, shared here to avoid duplicating the extraction code.
 #include "ChaosCloth/ChaosClothingSimulationCollider.h"
 #include "Components/SkinnedMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/SkinnedAsset.h"
+#include "Engine/StaticMesh.h"
+#include "PhysicsEngine/BodySetup.h"
 #include "PhysicsEngine/EnvironmentalCollisions.h"
 #include "PhysicsEngine/PhysicsAsset.h"
+
+namespace UE::Chaos::Deformable::Private
+{
+	// Bake a component scale into the shapes, radii and lengths assume uniform scale like the cloth environmental collisions
+	static void ScaleCollisionData(FClothCollisionData& CollisionData, const FVector& Scale3D)
+	{
+		const float UniformScale = (float)FMath::Abs(Scale3D.X);
+		for (FClothCollisionPrim_Sphere& Sphere : CollisionData.Spheres)
+		{
+			Sphere.LocalPosition *= Scale3D;
+			Sphere.Radius *= UniformScale;
+		}
+		for (FClothCollisionPrim_Box& Box : CollisionData.Boxes)
+		{
+			Box.LocalPosition *= Scale3D;
+			Box.HalfExtents *= Scale3D.GetAbs();
+		}
+		const bool bCanScaleNormals = Scale3D.GetAbsMin() > UE_SMALL_NUMBER;
+		for (FClothCollisionPrim_Convex& Convex : CollisionData.Convexes)
+		{
+			for (FVector& SurfacePoint : Convex.SurfacePoints)
+			{
+				SurfacePoint *= Scale3D;
+			}
+			for (FClothCollisionPrim_ConvexFace& Face : Convex.Faces)
+			{
+				if (bCanScaleNormals && Face.Indices.Num() && Convex.SurfacePoints.IsValidIndex(Face.Indices[0]))
+				{
+					// Normals transform with the inverse scale
+					Face.Plane = FPlane(Convex.SurfacePoints[Face.Indices[0]], (FVector(Face.Plane) / Scale3D).GetSafeNormal());
+				}
+			}
+		}
+		for (FClothCollisionPrim_ExtrudedTaperedCapsule& ExtrudedTaperedCapsule : CollisionData.ExtrudedTaperedCapsules)
+		{
+			ExtrudedTaperedCapsule.LocalPosition *= Scale3D;
+			ExtrudedTaperedCapsule.Length *= UniformScale;
+			ExtrudedTaperedCapsule.Width *= UniformScale;
+			ExtrudedTaperedCapsule.Radius1 *= UniformScale;
+			ExtrudedTaperedCapsule.Radius2 *= UniformScale;
+		}
+	}
+}
 
 namespace UE::Chaos::Deformable
 {
@@ -79,6 +125,33 @@ namespace UE::Chaos::Deformable
 		}
 	}
 
+	void FCollisionSources::Add(UStaticMeshComponent* SourceComponent)
+	{
+		if (OwnerComponent.IsValid() && SourceComponent)
+		{
+			const bool bIsFound = StaticMeshCollisionSources.ContainsByPredicate([SourceComponent](const FStaticMeshCollisionSource& CollisionSource)
+				{
+					return CollisionSource.SourceComponent == SourceComponent;
+				});
+
+			if (!bIsFound)
+			{
+				StaticMeshCollisionSources.Emplace(SourceComponent);
+			}
+		}
+	}
+
+	void FCollisionSources::Remove(const UStaticMeshComponent* SourceComponent)
+	{
+		if (SourceComponent)
+		{
+			StaticMeshCollisionSources.RemoveAll([SourceComponent](const FStaticMeshCollisionSource& CollisionSource)
+				{
+					return !CollisionSource.SourceComponent.IsValid() || CollisionSource.SourceComponent == SourceComponent;
+				});
+		}
+	}
+
 	void FCollisionSources::AddExternalCollisions(const FClothCollisionData& InExternalCollisions)
 	{
 		ExternalCollisions.Append(InExternalCollisions);
@@ -92,6 +165,7 @@ namespace UE::Chaos::Deformable
 	void FCollisionSources::Reset()
 	{
 		CollisionSources.Reset();
+		StaticMeshCollisionSources.Reset();
 		++Version;
 	}
 
@@ -113,9 +187,25 @@ namespace UE::Chaos::Deformable
 		}
 	}
 
+	void FCollisionSources::ExtractStaticMeshCollisionData(FClothCollisionData& CollisionData)
+	{
+		CollisionData.Reset();
+		if (OwnerComponent.IsValid())
+		{
+			for (FStaticMeshCollisionSource& CollisionSource : StaticMeshCollisionSources)
+			{
+				CollisionSource.ExtractCollisionData(*OwnerComponent, CollisionData);
+			}
+		}
+	}
+
 	void FCollisionSources::ResolveWeakComponentPtrs()
 	{
 		for (FCollisionSource& CollisionSource : CollisionSources)
+		{
+			CollisionSource.ResolvedSourceComponent = CollisionSource.SourceComponent.Get();
+		}
+		for (FStaticMeshCollisionSource& CollisionSource : StaticMeshCollisionSources)
 		{
 			CollisionSource.ResolvedSourceComponent = CollisionSource.SourceComponent.Get();
 		}
@@ -184,6 +274,12 @@ namespace UE::Chaos::Deformable
 			bCollisionDataChanged = true;
 		}
 
+		// StaticMeshCollisionData changes every frame, so if we had some before, it's now stale.
+		bCollisionDataChanged |= !StaticMeshCollisionData.IsEmpty();
+
+		CollisionSources.ExtractStaticMeshCollisionData(StaticMeshCollisionData);
+		bCollisionDataChanged |= !StaticMeshCollisionData.IsEmpty();
+
 		// EnvironmentalCollisionData changes every frame, so if we had some before, it's now stale.
 		bCollisionDataChanged |= !EnvironmentalCollisionData.IsEmpty();
 
@@ -199,6 +295,7 @@ namespace UE::Chaos::Deformable
 		if (bCollisionDataChanged)
 		{
 			CollisionData = SkinnedMeshCollisionData;
+			CollisionData.Append(StaticMeshCollisionData);
 			CollisionData.Append(EnvironmentalCollisionData);
 			CollisionData.Append(ExternalCollisionData);
 		}
@@ -237,7 +334,7 @@ namespace UE::Chaos::Deformable
 
 					// Extract collisions
 					constexpr bool bSkipMissingBones = true;
-					::Chaos::FClothingSimulationCollider::ExtractPhysicsAssetCollision(
+					::Chaos::FDeformableSimulationColliderBase::ExtractPhysicsAssetCollision(
 						PhysicsAsset,
 						&SkinnedAsset->GetRefSkeleton(),
 						CachedCollisionData,
@@ -272,6 +369,46 @@ namespace UE::Chaos::Deformable
 				// Append the transformed collision elements
 				CollisionData.AppendTransformed(CachedCollisionData, BoneTransforms);
 			}
+		}
+	}
+
+	FCollisionSources::FStaticMeshCollisionSource::FStaticMeshCollisionSource(UStaticMeshComponent* InSourceComponent)
+		: SourceComponent(InSourceComponent)
+	{}
+
+	void FCollisionSources::FStaticMeshCollisionSource::ExtractCollisionData(const USkinnedMeshComponent& InOwnerComponent, FClothCollisionData& CollisionData)
+	{
+		if (!ResolvedSourceComponent)
+		{
+			return;
+		}
+
+		// Convert the simple collision shapes only when the mesh or its scale changes
+		const UStaticMesh* const StaticMesh = ResolvedSourceComponent->GetStaticMesh();
+		FTransform SourceComponentTransform = ResolvedSourceComponent->GetComponentTransform();
+		const FVector Scale3D = SourceComponentTransform.GetScale3D();
+		if (CachedStaticMesh != StaticMesh || !CachedScale3D.Equals(Scale3D))
+		{
+			CachedStaticMesh = StaticMesh;
+			CachedScale3D = Scale3D;
+			CachedCollisionData.Reset();
+			if (const UBodySetup* const BodySetup = StaticMesh ? StaticMesh->GetBodySetup() : nullptr)
+			{
+				// External collisions don't carry extended data
+				::Chaos::FClothCollisionDataExtended ExtendedData;
+				TArray<int32> UsedSubBoneIndices;
+				::Chaos::FDeformableSimulationColliderBase::ExtractAggregateGeomCollision(
+					BodySetup->AggGeom, /*MappedBoneIndex =*/ 0, /*ReferenceSkeleton =*/ nullptr, CachedCollisionData, ExtendedData, UsedSubBoneIndices);
+				Private::ScaleCollisionData(CachedCollisionData, Scale3D);
+			}
+		}
+
+		if (!CachedCollisionData.IsEmpty())
+		{
+			FTransform OwnerComponentTransform = InOwnerComponent.GetComponentTransform();
+			OwnerComponentTransform.RemoveScaling();
+			SourceComponentTransform.RemoveScaling();  // Already baked into the cached shapes
+			CollisionData.AppendTransformed(CachedCollisionData, { SourceComponentTransform * OwnerComponentTransform.Inverse() });
 		}
 	}
 }  // End namespace UE::Chaos::Deformable

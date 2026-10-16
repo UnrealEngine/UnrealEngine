@@ -25,7 +25,7 @@ public class ChaosDeformableBaseEngine : ModuleRules
 			new string[]
 			{
 				"Chaos",
-				"ChaosCloth",  // Only for FClothingSimulationCollider::ExtractPhysicsAssetCollision (CollisionSources.cpp)
+				"ChaosCloth",  // Only for the physics asset and aggregate geometry collision extraction (CollisionSources.cpp)
 				"Core",
 				"RenderCore",
 				"RHI"

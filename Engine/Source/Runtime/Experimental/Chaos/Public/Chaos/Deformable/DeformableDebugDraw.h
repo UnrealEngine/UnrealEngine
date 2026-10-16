@@ -6,58 +6,6 @@
 #include "Math/Color.h"
 #include "Math/Vector.h"
 
-enum class EDeformableDebugDraw : uint8
-{
-	None,
-	// Mesh
-	PhysMeshWired,
-	PhysMeshShaded,
-	AnimMeshWired,
-	// Particles
-	ParticleIndices,
-	ParticleMass,
-	ElementIndices,
-	PointNormals,
-	PointVelocities,
-	AnimNormals,
-	OpenEdges,
-	Gravity,
-	LocalSpace,
-	LocalSpaceBoneNames,
-	FictitiousAngularForces,
-	TeleportReset,
-	MaxDistancesAsNumbers,
-	// Constraints
-	EdgeConstraints,
-	BendingConstraints,
-	LongRangeConstraints,
-	Backstops,
-	BackstopDistances,
-	MaxDistances,
-	AnimDrive,
-	SelfCollision,
-	SelfIntersection,
-	SelfCollisionThickness,
-	ExtremeDeformation,
-	Wind,
-	CollisionSprings,
-	StaticSprings,
-	Collision,
-	SimMorphTarget,
-	ClothClothConstraints,
-	CollisionWireframe,
-	ClothCollisionThickness,
-	InnerCollisionThickness,
-	KinematicColliderWired,
-	KinematicColliderShaded,
-	// Shaded mesh
-	WeightMap,
-	InpaintWeightsMatched,
-	SelfCollisionLayers,
-	MuscleActivation,
-	MuscleActivationStatistics,
-};
-
 struct FDeformableDebugDrawFilter
 {
 	int32 SoftBodyIndex = INDEX_NONE;   // INDEX_NONE = all soft bodies
@@ -68,13 +16,8 @@ struct FDeformableDebugDrawFilter
 
 struct FDeformableDebugDrawParams
 {
-	float PointNormalLength = 20.f;
-	float AnimatedNormalLength = 20.f;
-	float AerodynamicsLengthScale = 10.f;
 	float LocalSpaceScale = 1.f;
 	FVector LocalSpaceLocation = FVector::ZeroVector;
-	FName WeightMapName;
-	FName MorphTargetName;
 	FDeformableDebugDrawFilter Filter;
 };
 

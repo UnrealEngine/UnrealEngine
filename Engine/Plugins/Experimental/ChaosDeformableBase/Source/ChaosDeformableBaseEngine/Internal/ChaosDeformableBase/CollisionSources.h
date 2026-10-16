@@ -9,6 +9,8 @@
 class USkinnedMeshComponent;
 class USkinnedAsset;
 class UPhysicsAsset;
+class UStaticMesh;
+class UStaticMeshComponent;
 
 namespace UE::Chaos::Deformable
 {
@@ -26,6 +28,11 @@ namespace UE::Chaos::Deformable
 		UE_API void Remove(const USkinnedMeshComponent* SourceComponent);
 
 		UE_API void Remove(const USkinnedMeshComponent* SourceComponent, const UPhysicsAsset* SourcePhysicsAsset);
+
+		/** Add the simple collision shapes of a static mesh component, these are re-placed at every update. */
+		UE_API void Add(UStaticMeshComponent* SourceComponent);
+
+		UE_API void Remove(const UStaticMeshComponent* SourceComponent);
 
 		UE_API void AddExternalCollisions(const FClothCollisionData& InExternalCollisions);
 
@@ -67,13 +74,29 @@ namespace UE::Chaos::Deformable
 			void ExtractCollisionData(const USkinnedMeshComponent& InOwnerComponent, FClothCollisionData& CollisionData);
 		};
 
+		struct FStaticMeshCollisionSource
+		{
+			const TWeakObjectPtr<UStaticMeshComponent> SourceComponent;
+			// Resolved copy of SourceComponent, refreshed prior to each update to avoid multiple TWeakObjectPtr resolves
+			const UStaticMeshComponent* ResolvedSourceComponent = nullptr;
+			TWeakObjectPtr<const UStaticMesh> CachedStaticMesh;
+			FVector CachedScale3D = FVector::OneVector;
+			FClothCollisionData CachedCollisionData;  // Scaled shapes in the static mesh space, all on bone 0
+
+			explicit FStaticMeshCollisionSource(UStaticMeshComponent* InSourceComponent);
+
+			void ExtractCollisionData(const USkinnedMeshComponent& InOwnerComponent, FClothCollisionData& CollisionData);
+		};
+
 		void ExtractSkinnedMeshCollisionData(FClothCollisionData& CollisionData);
+		void ExtractStaticMeshCollisionData(FClothCollisionData& CollisionData);
 		void ExtractEnvironmentalCollisionData(FClothCollisionData& CollisionData);
 		void ExtractExternalCollisionData(FClothCollisionData& CollisionData);
 		void ResolveWeakComponentPtrs();
 
 		TWeakObjectPtr<USkinnedMeshComponent> OwnerComponent;
 		TArray<FCollisionSource> CollisionSources;
+		TArray<FStaticMeshCollisionSource> StaticMeshCollisionSources;
 		FClothCollisionData ExternalCollisions;
 		int32 Version = INDEX_NONE;
 		bool bCollideWithEnvironment = false;
@@ -99,6 +122,7 @@ namespace UE::Chaos::Deformable
 
 		FCollisionSources& CollisionSources;
 		FClothCollisionData SkinnedMeshCollisionData;
+		FClothCollisionData StaticMeshCollisionData;
 		FClothCollisionData EnvironmentalCollisionData;
 		FClothCollisionData ExternalCollisionData;
 
