@@ -18,6 +18,7 @@ public class AudioEditor : ModuleRules
 				"DeveloperSettings",
 				"EditorSubsystem",
 				"GameProjectGeneration",
+				"SharedSettingsWidgets",
 				"ToolMenus",
 				"ToolWidgets",
 				"UMG",

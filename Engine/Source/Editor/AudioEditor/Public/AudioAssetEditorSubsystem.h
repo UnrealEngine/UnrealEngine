@@ -10,7 +10,7 @@
 
 class USoundSubmixBase;
 
-/** Scriptable editing of mix routing assets. Edits apply the same rules as the asset's own editor. */
+/** Scriptable editing of mix routing assets and audio project settings. Edits apply the same rules as their own editors. */
 UCLASS(MinimalAPI)
 class UAudioAssetEditorSubsystem : public UEditorSubsystem
 {
@@ -24,6 +24,13 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Submix")
 	UE_API void SetSubmixParent(USoundSubmixBase* Submix, USoundSubmixBase* NewParent);
+
+	/**
+	 * Saves the audio project settings (unreal.AudioSettings) to the project's DefaultEngine.ini, checking it out first.
+	 * Edits made from script live only in memory until this is called. Raises if the file can't be written.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Settings")
+	UE_API void SaveAudioSettings();
 };
 
 #undef UE_API

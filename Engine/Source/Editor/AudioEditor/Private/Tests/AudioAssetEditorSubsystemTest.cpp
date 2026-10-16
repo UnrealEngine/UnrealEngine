@@ -6,11 +6,17 @@
 
 #include "AssetToolsModule.h"
 #include "AudioAssetEditorSubsystem.h"
+#include "AudioEditorScriptingUtils.h"
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "Editor.h"
 #include "Factories/SoundSubmixFactory.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
+#include "Misc/Paths.h"
 #include "ObjectTools.h"
+#include "Sound/AudioSettings.h"
 #include "Sound/SoundSubmix.h"
 #include "UObject/UnrealType.h"
 
@@ -37,15 +43,41 @@ BEGIN_DEFINE_SPEC(
 		return NewSubmix<USoundSubmix, USoundSubmixFactory>();
 	}
 
+	FString ConfigFile;
+	int32 OriginalMaximumConcurrentStreams = 0;
+
 	// RaiseScriptError only reports from inside a script frame, which a direct C++ call doesn't have.
-	FString CallAndCaptureErrors(USoundSubmixBase* Submix, USoundSubmixBase* NewParent)
+	FString CaptureErrors(TFunction<void()>&& Call)
 	{
 		FScopedScriptExceptionCapture Capture;
-		FScopedScriptExceptionCapture::CallWithinScriptContext([this, Submix, NewParent]()
+		FScopedScriptExceptionCapture::CallWithinScriptContext(MoveTemp(Call));
+		return Capture.GetCapturedMessage();
+	}
+
+	FString CallAndCaptureErrors(USoundSubmixBase* Submix, USoundSubmixBase* NewParent)
+	{
+		return CaptureErrors([this, Submix, NewParent]()
 		{
 			Subsystem->SetSubmixParent(Submix, NewParent);
 		});
-		return Capture.GetCapturedMessage();
+	}
+
+	void SaveAudioSettingsTo(const FString& File)
+	{
+		const FString Raised = CaptureErrors([&File]()
+		{
+			UE::Audio::EditorScripting::SaveDefaultConfig(TEXT("SaveAudioSettings"), *GetMutableDefault<UAudioSettings>(), File);
+		});
+		TestEqual(TEXT("Raised error"), Raised, FString());
+	}
+
+	void ExpectSavedStreams(int32 Expected)
+	{
+		FString Text;
+		TestTrue(TEXT("Config file loads"), FFileHelper::LoadFileToString(Text, *ConfigFile));
+		TestTrue(TEXT("Has the AudioSettings section"), Text.Contains(TEXT("[/Script/Engine.AudioSettings]")));
+		const FString Line = FString::Printf(TEXT("MaximumConcurrentStreams=%d"), Expected);
+		TestTrue(FString::Printf(TEXT("Has '%s'"), *Line), Text.Contains(Line));
 	}
 
 	void SetParent(USoundSubmixBase* Submix, USoundSubmixBase* NewParent)
@@ -178,6 +210,43 @@ void FAudioAssetEditorSubsystemSpec::Define()
 			IsDynamic->SetPropertyValue_InContainer(Dynamic, true);
 			ExpectRaise(Dynamic, NewSoundSubmix(), TEXT("is dynamic"));
 			TestNull(TEXT("Parent"), Dynamic->ParentSubmix.Get());
+		});
+	});
+
+	// Exercises the save path SaveAudioSettings uses, pointed at a temp file so the project's DefaultEngine.ini is untouched.
+	Describe(TEXT("SaveAudioSettings"), [this]()
+	{
+		BeforeEach([this]()
+		{
+			ConfigFile = FPaths::CreateTempFilename(*FPaths::AutomationTransientDir(), TEXT("AudioSettingsSpec"), TEXT(".ini"));
+			OriginalMaximumConcurrentStreams = GetDefault<UAudioSettings>()->MaximumConcurrentStreams;
+		});
+
+		AfterEach([this]()
+		{
+			GetMutableDefault<UAudioSettings>()->MaximumConcurrentStreams = OriginalMaximumConcurrentStreams;
+			FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*ConfigFile, false);
+			IFileManager::Get().Delete(*ConfigFile);
+		});
+
+		It(TEXT("writes edited settings to a new config file"), [this]()
+		{
+			GetMutableDefault<UAudioSettings>()->MaximumConcurrentStreams = OriginalMaximumConcurrentStreams + 7;
+			SaveAudioSettingsTo(ConfigFile);
+			ExpectSavedStreams(OriginalMaximumConcurrentStreams + 7);
+		});
+
+		// When the file can't be checked out, it's made writable, as Project Settings does.
+		It(TEXT("overwrites a read-only config file"), [this]()
+		{
+			// The temp file is outside any workspace, so an editor with source control enabled logs a failed checkout first.
+			AddExpectedMessagePlain(TEXT("Command: CheckOut"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, -1);
+			TestTrue(TEXT("Seed file"), FFileHelper::SaveStringToFile(TEXT("[/Script/Engine.AudioSettings]\nMaximumConcurrentStreams=1\n"), *ConfigFile));
+			TestTrue(TEXT("Set read-only"), FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*ConfigFile, true));
+
+			GetMutableDefault<UAudioSettings>()->MaximumConcurrentStreams = OriginalMaximumConcurrentStreams + 3;
+			SaveAudioSettingsTo(ConfigFile);
+			ExpectSavedStreams(OriginalMaximumConcurrentStreams + 3);
 		});
 	});
 

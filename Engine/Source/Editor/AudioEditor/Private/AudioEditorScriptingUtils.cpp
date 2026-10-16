@@ -5,9 +5,12 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetToolsModule.h"
 #include "ContentBrowserDataSubsystem.h"
+#include "HAL/PlatformFileManager.h"
 #include "IContentBrowserDataModule.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "SSettingsEditorCheckoutNotice.h"
 #include "UObject/Package.h"
 
 namespace UE::Audio::EditorScripting
@@ -148,6 +151,33 @@ namespace UE::Audio::EditorScripting
 		{
 			RaiseError(FunctionName, FString::Printf(TEXT("an asset already exists at '%s'"), *ToDisplayPath(PackageName)));
 			return false;
+		}
+		return true;
+	}
+
+	bool SaveDefaultConfig(const TCHAR* FunctionName, UObject& Settings, const FString& ConfigFile)
+	{
+		const FString FullPath = FPaths::ConvertRelativePathToFull(ConfigFile);
+		const bool bIsNewFile = !FPlatformFileManager::Get().GetPlatformFile().FileExists(*FullPath);
+
+		FText Error;
+		if (!SettingsHelpers::CheckOutOrAddFile(FullPath, false /* bForceSourceControlUpdate */, false /* ShowErrorInNotification */)
+			&& !SettingsHelpers::MakeWritable(FullPath, false /* ShowErrorInNotification */, &Error))
+		{
+			RaiseError(FunctionName, Error.ToString());
+			return false;
+		}
+
+		if (!Settings.TryUpdateDefaultConfigFile(FullPath, false /* bWarnIfFail */))
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("'%s' is read-only"), *FullPath));
+			return false;
+		}
+
+		// Only a file that exists can be marked for add.
+		if (bIsNewFile)
+		{
+			SettingsHelpers::CheckOutOrAddFile(FullPath, false /* bForceSourceControlUpdate */, false /* ShowErrorInNotification */);
 		}
 		return true;
 	}

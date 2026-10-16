@@ -33,6 +33,13 @@ namespace UE::Audio::EditorScripting
 
 	/** Fails if AssetName is empty, the path is invalid or not writable, or an asset already exists there. PackagePath may be internal or virtual; OutInternalPackagePath receives the internal form. */
 	UE_API bool CheckCanCreateAsset(const TCHAR* FunctionName, const FString& PackagePath, const FString& AssetName, FString& OutInternalPackagePath);
+
+	/**
+	 * Writes the config section of Settings, a defaultconfig settings object, to ConfigFile the way Project Settings does:
+	 * checks the file out or adds it under source control, falling back to making it writable. Raises and returns false if
+	 * the file can't be written.
+	 */
+	UE_API bool SaveDefaultConfig(const TCHAR* FunctionName, UObject& Settings, const FString& ConfigFile);
 }
 
 #undef UE_API

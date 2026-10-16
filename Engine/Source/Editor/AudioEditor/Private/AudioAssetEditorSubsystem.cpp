@@ -4,6 +4,7 @@
 
 #include "AudioEditorScriptingUtils.h"
 #include "ScopedTransaction.h"
+#include "Sound/AudioSettings.h"
 #include "Sound/SoundSubmix.h"
 #include "UObject/UnrealType.h"
 
@@ -85,6 +86,12 @@ void UAudioAssetEditorSubsystem::SetSubmixParent(USoundSubmixBase* Submix, USoun
 	static_cast<UObject*>(SubmixWithParent)->PostEditChangeProperty(ChangedEvent);
 
 	SubmixUtils::RefreshEditorForSubmix(Submix);
+}
+
+void UAudioAssetEditorSubsystem::SaveAudioSettings()
+{
+	UAudioSettings* Settings = GetMutableDefault<UAudioSettings>();
+	UE::Audio::EditorScripting::SaveDefaultConfig(TEXT("SaveAudioSettings"), *Settings, Settings->GetDefaultConfigFilename());
 }
 
 #undef LOCTEXT_NAMESPACE
