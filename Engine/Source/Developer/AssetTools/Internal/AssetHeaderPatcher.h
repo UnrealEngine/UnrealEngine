@@ -21,6 +21,12 @@ UE_INTERNAL struct FAssetHeaderPatcher
 {
 	static const EUnrealEngineObjectUE5Version MinimumSupportedUE5FileVersion = EUnrealEngineObjectUE5Version::ADD_SOFTOBJECTPATH_LIST;
 
+	/**
+	 * Version of the patcher's output.
+	 * Used for invalidating a cached files that need to be re-generated.
+	 */
+	UE_API static const TCHAR* GetVersion();
+
 	enum class EResult
 	{
 		NotStarted,

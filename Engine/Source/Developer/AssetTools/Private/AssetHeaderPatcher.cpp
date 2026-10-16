@@ -114,6 +114,14 @@ FString LexToString(FAssetHeaderPatcher::EResult InResult)
 	}
 }
 
+const TCHAR* FAssetHeaderPatcher::GetVersion()
+{
+	// Change this whenever a patcher change alters what is written for the same input, e.g. a fix for a reference
+	// that used to be left unpatched or patched incorrectly. Use a new unique name describing the fix rather than an
+	// incrementing number, which can collide when branches merge.
+	return TEXT("InitialVersion");
+}
+
 FAssetHeaderPatcher::FContext::FContext(const TMap<FString, FString>& SourceAndDestPackages, const bool bInGatherDependentPackages, const TArray<FString>* InSrcPackagePathsToPatch)
 	: PackagePathRenameMap(SourceAndDestPackages)
 {
