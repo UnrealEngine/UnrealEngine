@@ -124,6 +124,14 @@ public:
 	UE_API void SetEventPath(UMVVMBlueprintViewEvent* Event, FMVVMBlueprintPropertyPath PropertyPath, bool bRequestBindingConversion);
 	UE_API void SetEventDestinationPath(UMVVMBlueprintViewEvent* Event, FMVVMBlueprintPropertyPath PropertyPath);
 	UE_API void SetEventArgumentPath(UMVVMBlueprintViewEvent* Event, const FMVVMBlueprintPinId& PinId, const FMVVMBlueprintPropertyPath& PropertyPath) const;
+
+	/**
+	 * Sets the literal value of a bool, int, int64, float, name or string input pin of an event, as one undoable edit.
+	 * The value is validated by the K2 schema; an empty value resets the pin to its default. Does not recompile the blueprint.
+	 * @return true if the pin has the value, false with OutError set otherwise.
+	 */
+	UE_API bool SetEventArgumentLiteral(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintViewEvent* Event, const FString& PinName, const FString& Value, FText& OutError) const;
+
 	UE_API void SetEnabledForEvent(UMVVMBlueprintViewEvent* Event, bool bEnabled);
 	UE_API void SetCompileForEvent(UMVVMBlueprintViewEvent* Event, bool bCompile);
 

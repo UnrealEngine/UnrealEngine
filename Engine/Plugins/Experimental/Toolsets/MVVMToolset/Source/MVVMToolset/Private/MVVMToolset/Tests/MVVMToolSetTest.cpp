@@ -3,21 +3,28 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Blueprint/WidgetTree.h"
+#include "Components/Button.h"
 #include "Components/Image.h"
+#include "Components/WidgetSwitcher.h"
 #include "EdGraphSchema_K2.h"
 #include "Editor.h"
 #include "GameFramework/Actor.h"
+#include "HAL/FileManager.h"
+#include "Misc/PackageName.h"
 #include "MVVMBlueprintViewBinding.h"
 #include "MVVMBlueprintViewCondition.h"
+#include "MVVMBlueprintViewEvent.h"
 #include "MVVMDeveloperProjectSettings.h"
 #include "MVVMEditorSubsystem.h"
 #include "MVVMTestFlags.h"
 #include "MVVMTestFixtures.h"
 #include "MVVMToolset/MVVMToolset.h"
+#include "PackageTools.h"
 #include "ScopedTransaction.h"
 #include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "Serialization/ObjectWriter.h"
 #include "UObject/Package.h"
+#include "UObject/SavePackage.h"
 #include "Types/MVVMConditionOperation.h"
 #include "WidgetBlueprint.h"
 
@@ -2328,6 +2335,200 @@ void FMVVMTest_Conditions::Define()
 			UMVVMToolset::RemoveViewCondition(WidgetBlueprint, Condition);
 		});
 		TestTrue(TEXT("Remove error"), Handler->GetException().Contains(TEXT("is not in the MVVM View")));
+	});
+}
+
+// ============================================================================
+// Event Argument Tests
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FMVVMTest_EventArgument,
+	"AIAssistant.Toolsets.MVVM.EventArgument", MVVMToolSetTest::Flags)
+	TUniquePtr<FTestAssetSandbox> Sandbox;
+	UWidgetBlueprint* WidgetBlueprint = nullptr;
+	UMVVMBlueprintViewEvent* EventA = nullptr;
+	UMVVMBlueprintViewEvent* EventB = nullptr;
+
+	// Calls a tool with a script context and returns the script errors it raised.
+	FString CallTool(TFunction<void()> Tool)
+	{
+		UE::ToolsetRegistry::FToolCallExceptionHandler LocalHandler;
+		LocalHandler.CaptureErrorsIn([&Tool]()
+		{
+			Tool();
+		});
+		return LocalHandler.GetException();
+	}
+
+	// Tests that ListWidgetViewEventBindings reports Expected as the Index literal of the event raised by the widget WidgetName.
+	void TestIndexLiteral(UWidgetBlueprint* InWidgetBlueprint, FName WidgetName, const FString& Expected)
+	{
+		for (const FMVVMViewEventBindingDescription& EventDescription : UMVVMToolset::ListWidgetViewEventBindings(InWidgetBlueprint))
+		{
+			const FMVVMViewBindingSource* Source = EventDescription.Arguments.FindByPredicate([](const FMVVMViewBindingSource& Other) { return Other.ArgumentName == TEXT("Index"); });
+			if (EventDescription.EventWidgetName == WidgetName && Source != nullptr)
+			{
+				TestEqual(FString::Printf(TEXT("%s Index read-back value"), *WidgetName.ToString()), Source->Path, Expected);
+				TestTrue(FString::Printf(TEXT("%s Index read-back is a literal"), *WidgetName.ToString()), Source->bIsLiteralValue);
+				return;
+			}
+		}
+		AddError(FString::Printf(TEXT("ListWidgetViewEventBindings reports no Index for %s"), *WidgetName.ToString()));
+	}
+END_DEFINE_SPEC(FMVVMTest_EventArgument)
+
+void FMVVMTest_EventArgument::Define()
+{
+	BeforeAll([this]()
+	{
+		Sandbox = MakeUnique<FTestAssetSandbox>(TEXT("MVVMToolSetTest"));
+	});
+
+	AfterAll([this]()
+	{
+		Sandbox.Reset();
+	});
+
+	// BtnA and BtnB inside Switcher, each button's OnClicked bound to Switcher.SetActiveWidgetIndex(Index), compiled.
+	BeforeEach([this]()
+	{
+		// A unique name, so the package the save/reload test writes to disk never collides with one from another run.
+		WidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("WWidgetBlueprint_EventArgument")));
+		if (!TestNotNull(TEXT("WidgetBlueprint created"), WidgetBlueprint))
+		{
+			return;
+		}
+
+		UWidgetSwitcher* Switcher = WidgetBlueprint->WidgetTree->ConstructWidget<UWidgetSwitcher>(UWidgetSwitcher::StaticClass(), TEXT("Switcher"));
+		Switcher->bIsVariable = true;
+		WidgetBlueprint->WidgetTree->RootWidget = Switcher;
+		UButton* BtnA = WidgetBlueprint->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("BtnA"));
+		BtnA->bIsVariable = true;
+		Switcher->AddChild(BtnA);
+		UButton* BtnB = WidgetBlueprint->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("BtnB"));
+		BtnB->bIsVariable = true;
+		Switcher->AddChild(BtnB);
+		FKismetEditorUtilities::CompileBlueprint(WidgetBlueprint, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+
+		EventA = UMVVMToolset::CreateViewEventBinding(WidgetBlueprint, BtnA, TEXT("OnClicked"), Switcher, TEXT("SetActiveWidgetIndex"));
+		EventB = UMVVMToolset::CreateViewEventBinding(WidgetBlueprint, BtnB, TEXT("OnClicked"), Switcher, TEXT("SetActiveWidgetIndex"));
+		TestNotNull(TEXT("BtnA event binding created"), EventA);
+		TestNotNull(TEXT("BtnB event binding created"), EventB);
+
+		// Start up to date, so that only an edit recompiles.
+		FKismetEditorUtilities::CompileBlueprint(WidgetBlueprint, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+	});
+
+	AfterEach([this]()
+	{
+		WidgetBlueprint = nullptr;
+		EventA = nullptr;
+		EventB = nullptr;
+	});
+
+	It("SetEventBindingArgumentLiteral sets a different literal per event that ListWidgetViewEventBindings reads back and recompiles only on a change", [this]()
+	{
+		if (!IsValid(WidgetBlueprint) || !IsValid(EventA) || !IsValid(EventB))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		int32 CompileCount = 0;
+		const FDelegateHandle CompiledHandle = WidgetBlueprint->OnCompiled().AddLambda([&CompileCount](UBlueprint*) { ++CompileCount; });
+		ON_SCOPE_EXIT
+		{
+			WidgetBlueprint->OnCompiled().Remove(CompiledHandle);
+		};
+
+		FString Exception;
+		Exception = CallTool([this]() { UMVVMToolset::SetEventBindingArgumentLiteral(WidgetBlueprint, EventA, TEXT("Index"), TEXT("1")); });
+		TestEqual(TEXT("Set on BtnA raised no error"), Exception, FString());
+		Exception = CallTool([this]() { UMVVMToolset::SetEventBindingArgumentLiteral(WidgetBlueprint, EventB, TEXT("Index"), TEXT("2")); });
+		TestEqual(TEXT("Set on BtnB raised no error"), Exception, FString());
+		TestEqual(TEXT("Each set recompiled the blueprint once"), CompileCount, 2);
+		TestTrue(TEXT("Widget blueprint compiles after the sets"), WidgetBlueprint->Status != BS_Error);
+
+		TestIndexLiteral(WidgetBlueprint, TEXT("BtnA"), TEXT("1"));
+		TestIndexLiteral(WidgetBlueprint, TEXT("BtnB"), TEXT("2"));
+
+		CompileCount = 0;
+		Exception = CallTool([this]() { UMVVMToolset::SetEventBindingArgumentLiteral(WidgetBlueprint, EventA, TEXT("Index"), TEXT("1")); });
+		TestEqual(TEXT("Second set on BtnA raised no error"), Exception, FString());
+		TestEqual(TEXT("Second set on BtnA did not recompile"), CompileCount, 0);
+	});
+
+	It("SetEventBindingArgumentLiteral reports the refusal reason as a script error", [this]()
+	{
+		if (!IsValid(WidgetBlueprint) || !IsValid(EventA))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		AddExpectedErrorPlain(TEXT("Failed to set event binding argument"), EAutomationExpectedErrorFlags::Contains, 0);
+
+		const FString Exception = CallTool([this]() { UMVVMToolset::SetEventBindingArgumentLiteral(WidgetBlueprint, EventA, TEXT("NoSuchPin"), TEXT("1")); });
+		TestTrue(FString::Printf(TEXT("Set on an unknown pin reports it ('%s')"), *Exception), Exception.Contains(TEXT("Failed to set event binding argument 'NoSuchPin'")) && Exception.Contains(TEXT("has no input pin")));
+		TestIndexLiteral(WidgetBlueprint, TEXT("BtnA"), TEXT("0"));
+	});
+
+	It("A literal set by SetEventBindingArgumentLiteral is still reported after the widget blueprint is saved and reloaded", [this]()
+	{
+		if (!IsValid(WidgetBlueprint) || !IsValid(EventA) || !IsValid(EventB))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		FString Exception;
+		Exception = CallTool([this]() { UMVVMToolset::SetEventBindingArgumentLiteral(WidgetBlueprint, EventA, TEXT("Index"), TEXT("1")); });
+		TestEqual(TEXT("Set on BtnA raised no error"), Exception, FString());
+		Exception = CallTool([this]() { UMVVMToolset::SetEventBindingArgumentLiteral(WidgetBlueprint, EventB, TEXT("Index"), TEXT("2")); });
+		TestEqual(TEXT("Set on BtnB raised no error"), Exception, FString());
+
+		UPackage* Package = WidgetBlueprint->GetPackage();
+		const FString PackageName = Package->GetName();
+		const FString Filename = FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension());
+		// The sandbox cleans up in-memory packages only, so the saved file is deleted here on every exit path.
+		ON_SCOPE_EXIT
+		{
+			// The reloaded package keeps the file open until its loader is reset.
+			if (UPackage* LoadedPackage = FindPackage(nullptr, *PackageName))
+			{
+				ResetLoaders(LoadedPackage);
+			}
+			const bool bRequireExists = false;
+			const bool bEvenReadOnly = true;
+			IFileManager::Get().Delete(*Filename, bRequireExists, bEvenReadOnly);
+		};
+		FSavePackageArgs SaveArgs;
+		SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
+		if (!TestTrue(TEXT("Widget blueprint saved"), UPackage::SavePackage(Package, WidgetBlueprint, *Filename, SaveArgs)))
+		{
+			return;
+		}
+
+		// The reload replaces the widget blueprint and its events with new objects.
+		const FString ObjectPath = WidgetBlueprint->GetPathName();
+		WidgetBlueprint = nullptr;
+		EventA = nullptr;
+		EventB = nullptr;
+		FText ReloadError;
+		const bool bReloaded = UPackageTools::ReloadPackages(TArray<UPackage*>{ Package }, ReloadError, EReloadPackagesInteractionMode::AssumePositive);
+		if (!TestTrue(FString::Printf(TEXT("Widget blueprint reloaded ('%s')"), *ReloadError.ToString()), bReloaded))
+		{
+			return;
+		}
+
+		UWidgetBlueprint* ReloadedWidgetBlueprint = FindObject<UWidgetBlueprint>(nullptr, *ObjectPath);
+		if (!TestNotNull(TEXT("Reloaded widget blueprint"), ReloadedWidgetBlueprint))
+		{
+			return;
+		}
+
+		TestIndexLiteral(ReloadedWidgetBlueprint, TEXT("BtnA"), TEXT("1"));
+		TestIndexLiteral(ReloadedWidgetBlueprint, TEXT("BtnB"), TEXT("2"));
 	});
 }
 

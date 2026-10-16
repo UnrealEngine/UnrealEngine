@@ -27,6 +27,27 @@ struct FMVVMViewConversionFunctionDescription
 	TSubclassOf<UK2Node> ConversionNode;
 };
 
+USTRUCT(BlueprintType)
+struct FMVVMViewBindingSource
+{
+	GENERATED_BODY()
+
+	/* True when Path holds a literal default value rather than a bound property path. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	bool bIsLiteralValue = false;
+
+	/* Name of the function or event input pin this feeds. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FString ArgumentName;
+
+	/*
+	The source property path (e.g. "ViewModel.Health"), or a literal default value
+	when the input pin is not bound to a property path (see bIsLiteralValue).
+	*/
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FString Path;
+};
+
 /* Information about an existing MVVM View event binding. */
 USTRUCT(BlueprintType)
 struct FMVVMViewEventBindingDescription
@@ -60,6 +81,10 @@ struct FMVVMViewEventBindingDescription
 	/* Whether the event binding is enabled. */
 	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
 	bool bEnabled = false;
+
+	/* One entry per event input pin; a split struct pin is listed by its sub-pins. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	TArray<FMVVMViewBindingSource> Arguments;
 };
 
 /* Information about an existing MVVM View condition. */
@@ -99,27 +124,6 @@ struct FMVVMViewConditionDescription
 	/* Warnings of the condition from the last compile of the widget blueprint. */
 	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
 	TArray<FString> CompileWarnings;
-};
-
-USTRUCT(BlueprintType)
-struct FMVVMViewBindingSource
-{
-	GENERATED_BODY()
-
-	/* True when Path holds a literal default value rather than a bound property path. */
-	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
-	bool bIsLiteralValue = false;
-	
-	/* Name of the conversion function input pin this source feeds. */
-	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
-	FString ArgumentName;
-
-	/*
-	The source property path (e.g. "ViewModel.Health"), or a literal default value
-	when the conversion input pin is not bound to a property path (see bIsLiteralValue).
-	*/
-	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
-	FString Path;
 };
 
 /* One direction of a binding's conversion (source -> destination, or destination -> source). */
@@ -361,7 +365,8 @@ struct FMVVMBindingConversionResult
 	  - Set literal values on a binding's conversion function arguments, or unbind
 	    an argument from its property path.
 	  - Create event bindings from widget multicast delegates to ViewModel
-	    handlers, and enumerate the events available to bind.
+	    handlers, enumerate the events available to bind, and set the literal
+	    values an event binding sends.
 	  - Create, list, and remove conditions that run a destination when a source
 	    value compares true against a constant, and change their comparison.
 	  - Repair MVVM state on a WidgetBlueprint by regenerating its binding graphs
@@ -647,6 +652,19 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
 	static TArray<FString> ListWidgetViewEvents(UWidgetBlueprint* WidgetBlueprint);
+
+	/*
+	Sets a literal value on an input pin of an event binding, then recompiles the WidgetBlueprint if the edit changed it.
+	A pin bound to a property path is refused. If the recompile fails the value is kept; use CompileWidgetBlueprint to
+	read the errors. Not supported during PIE.
+
+	@param WidgetBlueprint - WidgetBlueprint to use
+	@param Event - Event binding to change, from ListWidgetViewEventBindings
+	@param ArgumentName - ArgumentName from ListWidgetViewEventBindings
+	@param Value - Literal value (e.g. "true", "42", "0.5"); empty resets the pin to its default
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
+	static void SetEventBindingArgumentLiteral(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintViewEvent* Event, const FString& ArgumentName, const FString& Value);
 
 	/*
 	Adds a condition to the WidgetBlueprint's View: when the source value changes and compares true against Value (Value to

@@ -1345,6 +1345,27 @@ TArray<FMVVMViewEventBindingDescription> UMVVMToolset::ListWidgetViewEventBindin
 		Description.EventWidgetName = EventPath.GetWidgetName();
 		Description.EventViewModelId = EventPath.GetViewModelId();
 		Description.bEnabled = Event->bEnabled;
+		for (const FMVVMBlueprintPin& Pin : Event->GetPins())
+		{
+			// A split struct pin carries no value of its own; its inputs are the sub-pins that follow it.
+			if (Pin.IsSplit())
+			{
+				continue;
+			}
+
+			FMVVMViewBindingSource& Source = Description.Arguments.Emplace_GetRef();
+			Source.ArgumentName = Pin.GetId().ToString();
+			if (Pin.UsedPathAsValue())
+			{
+				Source.Path = Pin.GetPath().ToString(WidgetBlueprint, false, false);
+			}
+			else
+			{
+				// Unbound pin: report its literal default value instead of a property path.
+				Source.Path = Pin.GetValueAsString(WidgetBlueprint->SkeletonGeneratedClass);
+				Source.bIsLiteralValue = true;
+			}
+		}
 	}
 
 	return Results;
@@ -1517,6 +1538,44 @@ TArray<FString> UMVVMToolset::ListWidgetViewEvents(UWidgetBlueprint* WidgetBluep
 	}
 
 	return OutEventProperties;
+}
+
+void UMVVMToolset::SetEventBindingArgumentLiteral(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintViewEvent* Event, const FString& ArgumentName, const FString& Value)
+{
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetEventBindingArgumentLiteral: Not supported during PIE."));
+
+		return;
+	}
+
+	const TCHAR* FailurePrefix = TEXT("Failed to set event binding argument");
+
+	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+	if (!IsValid(MVVMEditorSubsystem))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. UMVVMEditorSubsystem not loaded."), FailurePrefix, *ArgumentName));
+
+		return;
+	}
+
+	FText Error;
+	if (!MVVMEditorSubsystem->SetEventArgumentLiteral(WidgetBlueprint, Event, ArgumentName, Value, Error))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. %s"), FailurePrefix, *ArgumentName, *Error.ToString()));
+
+		return;
+	}
+
+	// Only an edit marks the blueprint as modified. A failed compile keeps the edit; the caller reads the errors with CompileWidgetBlueprint.
+	if (!WidgetBlueprint->IsUpToDate())
+	{
+		FKismetEditorUtilities::CompileBlueprint(WidgetBlueprint, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+		if (WidgetBlueprint->Status == BS_Error)
+		{
+			UE_LOGF(LogMVVMToolset, Warning, "Event binding argument '%ls' was edited, but widget blueprint '%ls' failed to compile. Use CompileWidgetBlueprint to read the errors.", *ArgumentName, *WidgetBlueprint->GetPathName());
+		}
+	}
 }
 
 UMVVMBlueprintViewCondition* UMVVMToolset::AddViewCondition(UWidgetBlueprint* WidgetBlueprint, UObject* SourceContext, const FString& SourcePropertyPath, UObject* DestinationContext, const FString& DestinationPropertyPath, EMVVMConditionOperation Operation, float Value, float MaxValue)
