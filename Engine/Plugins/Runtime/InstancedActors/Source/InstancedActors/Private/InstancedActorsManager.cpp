@@ -812,8 +812,12 @@ UInstancedActorsData& AInstancedActorsManager::GetOrCreateActorInstanceData(TSub
 
 		// Create stand-in 'editor only' ISMC's to preview instances in the level editor. These will be stripped
 		// out at cook time and in PostLoad for game worlds (PIE)
-		FInstancedActorsVisualizationDesc DefaultVisualiation = EditorInstancedActorSubsystem->CreateVisualDescriptionFromActor(*ExemplarActor);
-		CreateISMComponents(DefaultVisualiation, NewInstanceData->SharedSettings, NewInstanceData->EditorPreviewISMComponents, /*bEditorPreviewISMCs*/ true);
+		FInstancedActorsVisualizationDesc DefaultVisualization = EditorInstancedActorSubsystem->CreateVisualDescriptionFromActor(*ExemplarActor);
+		CreateISMComponents(DefaultVisualization, NewInstanceData->SharedSettings, NewInstanceData->EditorPreviewISMComponents, /*bEditorPreviewISMCs*/ true);
+
+		// In editor, register the default visualization so the preview ISM components can access relative transform info.
+		// This visualization info is only used for editor preview. At runtime, all visualization descriptions are reconstructed.
+		NewInstanceData->SetEditorPreviewVisualization(DefaultVisualization);
 
 		// Add EditorPreviewISMComponents to the known ISMComponent-to-InstanceData map (ISMComponentToInstanceDataMap)
 		// so that we can identify Instanced Actors instances by ISM instance id coming from one of the EditorPreviewISMComponents
@@ -1340,13 +1344,8 @@ void AInstancedActorsManager::CompactInstances(FOutputDevice& Ar)
 
 			InstanceData->NumValidInstances = InstanceData->InstanceTransforms.Num();
 
-#if WITH_EDITORONLY_DATA
-			// Modify the ISMCs here since the components might have been serialized before this change.
-			for (TObjectPtr<UInstancedStaticMeshComponent> ISMComponent : InstanceData->EditorPreviewISMComponents)
-			{
-				ISMComponent->ClearInstances();
-				ISMComponent->AddInstances(InstanceData->InstanceTransforms, false, false, false);
-			}
+#if WITH_EDITOR
+			InstanceData->RepopulateEditorInstancePreviews();
 #endif
 		}
 	}

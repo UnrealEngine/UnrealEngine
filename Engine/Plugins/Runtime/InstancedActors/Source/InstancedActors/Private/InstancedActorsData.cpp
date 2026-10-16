@@ -656,6 +656,50 @@ bool UInstancedActorsData::IsValidInstance(const FInstancedActorsInstanceHandle&
 }
 
 #if WITH_EDITOR
+void UInstancedActorsData::SetEditorPreviewVisualization(const FInstancedActorsVisualizationDesc& Info)
+{
+	EditorPreviewVisualization = Info;
+}
+
+void UInstancedActorsData::RepopulateEditorInstancePreviews()
+{
+	// Display each ISM at the same relative transform as the original static mesh component.
+	const bool bHasValidPreviewDescriptors = EditorPreviewVisualization.ISMComponentDescriptors.Num() == EditorPreviewISMComponents.Num();
+	if (!bHasValidPreviewDescriptors)
+	{
+		UE_LOGF(LogInstancedActors, Warning, "UInstancedActorsData '%ls' num preview components mismatch with saved component descriptors. Falling back to identity relative transform.", *GetDebugName(/*bCompact*/ false))
+	}
+
+	// Batch re-add ISMC instances, taking into account each ISM's relative transform.
+	for (int32 ISMCIndex = 0; ISMCIndex < EditorPreviewISMComponents.Num(); ++ISMCIndex)
+	{
+		TObjectPtr<UInstancedStaticMeshComponent> ISMComponent = EditorPreviewISMComponents[ISMCIndex];
+
+		if (ISMComponent == nullptr)
+		{
+			ensureMsgf(false, TEXT("UInstancedActorsData has a null EditorPreviewISMComponents element: %s"), *GetDebugName(/*bCompact*/ false));
+			continue;
+		}
+
+		ISMComponent->ClearInstances();
+		if (bHasValidPreviewDescriptors)
+		{
+			TArray<FTransform> RelativeInstanceTransforms;
+			RelativeInstanceTransforms.Reserve(InstanceTransforms.Num());
+			const FTransform& LocalTransform = EditorPreviewVisualization.ISMComponentDescriptors[ISMCIndex].LocalTransform;
+			for (const FTransform& InstanceTransform : InstanceTransforms)
+			{
+				RelativeInstanceTransforms.Add(LocalTransform * InstanceTransform);
+			}
+			ISMComponent->AddInstances(RelativeInstanceTransforms, false, false, false);
+		}
+		else
+		{
+			ISMComponent->AddInstances(InstanceTransforms, false, false, false);
+		}
+	}
+}
+
 FInstancedActorsInstanceHandle UInstancedActorsData::AddInstance(const FTransform& Transform, const bool bWorldSpace)
 {
 	checkf(GetManagerChecked().HasActorBegunPlay() == false, TEXT("UInstancedActorsData doesn't yet support runtime addition of instances"));
@@ -670,13 +714,33 @@ FInstancedActorsInstanceHandle UInstancedActorsData::AddInstance(const FTransfor
 	int32 NewInstanceIndex = UE::InstancedActors::CVars::bRecycleInvalidInstances ? InstanceTransforms.IndexOfByPredicate([](const FTransform& InstanceTransform)
 		{ return !UE::InstancedActors::Helpers::IsValidInstanceTransform(InstanceTransform); })
 		: INDEX_NONE;
+
+	// If available, a relative transform is applied to each ISM that matches the original actor's SM's relative transform. 
+	// This way, the editor preview looks the same as the actor's static mesh layout. The relative transform info is cached
+	// once at the creation of the instance data. For editor-time, manually created InstancedActorsManagers it may get out of
+	// sync if the actor BP is modified. Converting back to actors and then instanced actors is a way to force refresh.
+	const bool bHasValidPreviewDescriptors = EditorPreviewVisualization.ISMComponentDescriptors.Num() == EditorPreviewISMComponents.Num();
+	if (!bHasValidPreviewDescriptors)
+	{
+		UE_LOGF(LogInstancedActors, Warning, "UInstancedActorsData '%ls' num preview components mismatch with saved component descriptors. Falling back to identity relative transform.", *GetDebugName(/*bCompact*/ false))
+	}
+	
 	if (NewInstanceIndex != INDEX_NONE)
 	{
 		InstanceTransforms[NewInstanceIndex] = Transform;
 
-		for (UInstancedStaticMeshComponent* EditorPreviewISMComponent : EditorPreviewISMComponents)
+		for (int32 ISMCIndex = 0; ISMCIndex < EditorPreviewISMComponents.Num(); ++ISMCIndex)
 		{
-			EditorPreviewISMComponent->UpdateInstanceTransform(NewInstanceIndex, Transform, bWorldSpace, /*bMarkRenderStateDirty*/ true, /*bTeleport*/ true);
+			TObjectPtr<UInstancedStaticMeshComponent> ISMComponent = EditorPreviewISMComponents[ISMCIndex];
+
+			if (ISMComponent == nullptr)
+			{
+				ensureMsgf(false, TEXT("UInstancedActorsData has a null EditorPreviewISMComponents element: %s"), *GetDebugName(/*bCompact*/ false));
+				continue;
+			}
+
+			const FTransform& LocalTransform = bHasValidPreviewDescriptors ? EditorPreviewVisualization.ISMComponentDescriptors[ISMCIndex].LocalTransform : FTransform::Identity;
+			ISMComponent->UpdateInstanceTransform(NewInstanceIndex, LocalTransform * Transform, bWorldSpace, /*bMarkRenderStateDirty*/ true, /*bTeleport*/ true);
 		}
 	}
 	// Add a new instance
@@ -688,9 +752,18 @@ FInstancedActorsInstanceHandle UInstancedActorsData::AddInstance(const FTransfor
 	{
 		NewInstanceIndex = InstanceTransforms.Add(Transform);
 
-		for (UInstancedStaticMeshComponent* EditorPreviewISMComponent : EditorPreviewISMComponents)
+		for (int32 ISMCIndex = 0; ISMCIndex < EditorPreviewISMComponents.Num(); ++ISMCIndex)
 		{
-			EditorPreviewISMComponent->AddInstance(Transform, bWorldSpace);
+			TObjectPtr<UInstancedStaticMeshComponent> ISMComponent = EditorPreviewISMComponents[ISMCIndex];
+
+			if (ISMComponent == nullptr)
+			{
+				ensureMsgf(false, TEXT("UInstancedActorsData has a null EditorPreviewISMComponents element: %s"), *GetDebugName(/*bCompact*/ false));
+				continue;
+			}
+
+			const FTransform& LocalTransform = bHasValidPreviewDescriptors ? EditorPreviewVisualization.ISMComponentDescriptors[ISMCIndex].LocalTransform : FTransform::Identity;
+			ISMComponent->AddInstance(LocalTransform * Transform, bWorldSpace);
 		}
 	}
 
@@ -722,6 +795,12 @@ bool UInstancedActorsData::RemoveInstance(const FInstancedActorsInstanceHandle& 
 		const static FTransform ScaleZeroTransform(FQuat::Identity, FVector::ZeroVector, FVector::ZeroVector);
 		for (UInstancedStaticMeshComponent* EditorPreviewISMComponent : EditorPreviewISMComponents)
 		{
+			if (EditorPreviewISMComponent == nullptr)
+			{
+				ensureMsgf(false, TEXT("UInstancedActorsData has a null EditorPreviewISMComponents element: %s"), *GetDebugName(/*bCompact*/ false));
+				continue;
+			}
+
 			EditorPreviewISMComponent->UpdateInstanceTransform(InstanceToRemove.GetIndex(), ScaleZeroTransform, /*bWorldSpace*/ false, /*bMarkRenderStateDirty*/ true, /*bTeleport*/ true);
 		}
 
@@ -752,9 +831,27 @@ bool UInstancedActorsData::SetInstanceTransform(const FInstancedActorsInstanceHa
 		return false;
 	}
 
-	for (UInstancedStaticMeshComponent* EditorPreviewISMComponent : EditorPreviewISMComponents)
+	// Display each ISM at the same relative transform as the original static mesh component.
+	const bool bHasValidPreviewDescriptors = EditorPreviewVisualization.ISMComponentDescriptors.Num() == EditorPreviewISMComponents.Num();
+	if (!bHasValidPreviewDescriptors)
 	{
-		EditorPreviewISMComponent->UpdateInstanceTransform(InstanceHandle.GetIndex(), Transform, bWorldSpace, /*bMarkRenderStateDirty*/ true, /*bTeleport*/ true);
+		// Component descriptors are saved along with the preview ISMs when the InstancedActorsManager created this InstancedActorsData.
+		// Recreate the IAD to ensure that ISM components and ISM component descriptors in EditorPreviewVisualization are in sync.
+		UE_LOGF(LogInstancedActors, Warning, "UInstancedActorsData '%ls' num preview components mismatch with saved component descriptors. Falling back to identity relative transform.", *GetDebugName(/*bCompact*/ false))
+	}
+
+	for (int32 ISMCIndex = 0; ISMCIndex < EditorPreviewISMComponents.Num(); ++ISMCIndex)
+	{
+		TObjectPtr<UInstancedStaticMeshComponent> ISMComponent = EditorPreviewISMComponents[ISMCIndex];
+
+		if (ISMComponent == nullptr)
+		{
+			ensureMsgf(false, TEXT("UInstancedActorsData has a null EditorPreviewISMComponents element: %s"), *GetDebugName(/*bCompact*/ false));
+			continue;
+		}
+
+		const FTransform& LocalTransform = bHasValidPreviewDescriptors ? EditorPreviewVisualization.ISMComponentDescriptors[ISMCIndex].LocalTransform : FTransform::Identity;
+		ISMComponent->UpdateInstanceTransform(InstanceHandle.GetIndex(), LocalTransform * Transform, bWorldSpace, /*bMarkRenderStateDirty*/ true, /*bTeleport*/ true);
 	}
 
 	InstanceTransforms[InstanceHandle.GetIndex()] = Transform;
