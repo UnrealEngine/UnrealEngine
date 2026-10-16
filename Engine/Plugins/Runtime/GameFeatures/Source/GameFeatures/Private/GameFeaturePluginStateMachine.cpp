@@ -175,7 +175,7 @@ namespace UE::GameFeatures
 		TEXT("Don't fail on missing on demand (IAD) asset dependencies"));
 
 
-	// when true request install of iad content on gfp load, ForceEntireGFPDownload is only enabled when EnableBuiltinGFPStreaming is enabled
+	// when true GfpRequiredOnly installs also request per-plugin IAD tag sets, ForceEntireGFPDownload is only enabled when EnableBuiltinGFPStreaming is enabled
 	static TAutoConsoleVariable<bool> CVarEnableBuiltinGFPStreaming(TEXT("GameFeaturePlugin.EnableBuiltinGFPStreaming"),
 		false,
 		TEXT("Enable downloading through streamable manager requests for gfp installs for built in content."));
@@ -3334,25 +3334,26 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 			InstallArgs.MountId = InstallBundle.ToString();
 			InstallArgs.EnabledContentFilters = GetDefault<UGameFeaturesSubsystemSettings>()->OnDemandContentFilters;
 
-			if (UE::GameFeatures::CVarEnableBuiltinGFPStreaming.GetValueOnGameThread())
-			{
-				if (UE::GameFeatures::CVarForceEntireGFPDownload.GetValueOnGameThread())
-				{
-					InstallArgs.TagSets.Emplace(StateProperties.PluginName);
-				}
-				else
-				{
-					// Horde builds tag each GFP's GameFeatureData under "<PluginName>_GFD" because
-					// multiple GFPs share one pakchunk and "required" would be ambiguous; UEFN uses
-					// "required", so requesting both works across build types. Depends on the cooked
-					// _GFD tagset (FortProductChunkAssigner / FortCosmeticsBundlingCommandlet), which
-					// does not exist until that content ships -- so this path is inert until then.
-					InstallArgs.TagSets.Emplace(FString::Printf(TEXT("%s_GFD"), *StateProperties.PluginName));
-				}
-			}
-
+			// Full sends no tag sets so FOnDemandIoStore::GetContainersAndPackagesForInstall installs every package in the mount.
 			if (InstallMode == EStreamingAssetInstallMode::GfpRequiredOnly)
 			{
+				if (UE::GameFeatures::CVarEnableBuiltinGFPStreaming.GetValueOnGameThread())
+				{
+					if (UE::GameFeatures::CVarForceEntireGFPDownload.GetValueOnGameThread())
+					{
+						InstallArgs.TagSets.Emplace(StateProperties.PluginName);
+					}
+					else
+					{
+						// Horde builds tag each GFP's GameFeatureData under "<PluginName>_GFD" because
+						// multiple GFPs share one pakchunk and "required" would be ambiguous; UEFN uses
+						// "required", so requesting both works across build types. Depends on the cooked
+						// _GFD tagset (FortProductChunkAssigner / FortCosmeticsBundlingCommandlet), which
+						// does not exist until that content ships -- so this path is inert until then.
+						InstallArgs.TagSets.Emplace(FString::Printf(TEXT("%s_GFD"), *StateProperties.PluginName));
+					}
+				}
+
 				InstallArgs.TagSets.Emplace(TEXTVIEW("required"));
 			}
 			InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::InstallSoftReferences;
