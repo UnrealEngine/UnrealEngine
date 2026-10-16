@@ -696,6 +696,7 @@ public class DeploymentContext //: ProjectParams
 			"editorusersettings.ini",
 			"lightmass.ini",
 			"pakfilerules.ini",
+			"shaderstatdefinitions.ini",
 			"sourcecontrolsettings.ini"
 		};
 
