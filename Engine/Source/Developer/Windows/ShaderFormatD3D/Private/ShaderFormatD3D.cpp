@@ -9,6 +9,7 @@
 #include "Interfaces/IShaderFormat.h"
 #include "Interfaces/IShaderFormatModule.h"
 #include "DXCWrapper.h"
+#include "ShaderBuildFunction.h"
 
 DEFINE_LOG_CATEGORY(LogD3DShaderCompiler);
 
@@ -20,10 +21,13 @@ static FName NAME_PCD3D_ES3_1(TEXT("PCD3D_ES31"));
 // Preferred shader code formats
 static FName NAME_DXIL(TEXT("DXIL"));
 
-static const FGuid UE_SHADER_PCD3D_SHARED_VER = FGuid("9D405D9B-44C0-4747-8E88-1EDB7413F5C3");
-static const FGuid UE_SHADER_PCD3D_SM6_VER    = FGuid("9F161D26-8918-45C2-9B70-96319D86564E");
-static const FGuid UE_SHADER_PCD3D_SM5_VER    = FGuid("F30C5AFA-77F7-48DE-8CC1-A075F179443C");
-static const FGuid UE_SHADER_PCD3D_ES3_1_VER  = FGuid("952939D9-1156-4347-97E9-9FFEA1A9FE14");
+static constexpr FGuid UE_SHADER_PCD3D_SHARED_VER("9D405D9B-44C0-4747-8E88-1EDB7413F5C3");
+static constexpr FGuid UE_SHADER_PCD3D_SM6_VER("9F161D26-8918-45C2-9B70-96319D86564E");
+static constexpr FGuid UE_SHADER_PCD3D_SM5_VER("F30C5AFA-77F7-48DE-8CC1-A075F179443C");
+static constexpr FGuid UE_SHADER_PCD3D_ES3_1_VER("952939D9-1156-4347-97E9-9FFEA1A9FE14");
+
+/** Version for any code in this module that affects build function input/output in a way that is not covered by GetVersion. */
+static constexpr FGuid UE_SHADER_PCD3D_BUILD_VER("0B3C8F2E-6A41-4C77-8D52-3F1E9A7B4D10");
 
 class FShaderFormatD3D : public UE::ShaderCompilerCommon::FBaseShaderFormat
 {
@@ -258,8 +262,14 @@ class FShaderFormatD3DModule : public IShaderFormatModule, public FDxcModuleWrap
 public:
 	virtual ~FShaderFormatD3DModule()
 	{
+		BuildFunctions.Unregister();
 		delete Singleton;
 		Singleton = nullptr;
+	}
+
+	virtual void StartupModule() override
+	{
+		BuildFunctions.Register(GetShaderFormat(), UE_SHADER_PCD3D_BUILD_VER);
 	}
 
 	virtual IShaderFormat* GetShaderFormat()
@@ -270,6 +280,9 @@ public:
 		}
 		return Singleton;
 	}
+
+private:
+	UE::ShaderBuild::FShaderBuildFunctions BuildFunctions;
 };
 
 IMPLEMENT_MODULE( FShaderFormatD3DModule, ShaderFormatD3D);

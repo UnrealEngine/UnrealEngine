@@ -11,6 +11,7 @@
 #include "Modules/ModuleManager.h"
 #include "Interfaces/IShaderFormat.h"
 #include "Interfaces/IShaderFormatModule.h"
+#include "ShaderBuildFunction.h"
 #include "ShaderCore.h"
 #include "ShaderCompilerCore.h"
 
@@ -26,7 +27,10 @@ extern void CompileOpenGLShader(
 	GLSLVersion Version);
 
 /** Version for shader format, this becomes part of the DDC key. */
-static const FGuid UE_SHADER_GLSL_VER = FGuid("16563EF4-3474-4296-8DA3-AEFF2B0547F1");
+static constexpr FGuid UE_SHADER_GLSL_VER("16563EF4-3474-4296-8DA3-AEFF2B0547F1");
+
+/** Version for any code in this module that affects build function input/output in a way that is not covered by GetVersion. */
+static constexpr FGuid UE_SHADER_GLSL_BUILD_VER("93F37499-0383-4D77-9F8C-4930C9DAF21F");
 
 class FShaderFormatGLSL : public UE::ShaderCompilerCommon::FBaseShaderFormat 
 {
@@ -139,9 +143,16 @@ class FShaderFormatOpenGLModule : public IShaderFormatModule, public FShaderCond
 public:
 	virtual ~FShaderFormatOpenGLModule() override
 	{
+		BuildFunctions.Unregister();
 		delete Singleton;
 		Singleton = nullptr;
 	}
+
+	virtual void StartupModule() override
+	{
+		BuildFunctions.Register(GetShaderFormat(), UE_SHADER_GLSL_BUILD_VER);
+	}
+
 	virtual IShaderFormat* GetShaderFormat() override
 	{
 		if (!Singleton)
@@ -150,6 +161,9 @@ public:
 		}
 		return Singleton;
 	}
+
+private:
+	UE::ShaderBuild::FShaderBuildFunctions BuildFunctions;
 };
 
 IMPLEMENT_MODULE( FShaderFormatOpenGLModule, ShaderFormatOpenGL);

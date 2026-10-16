@@ -7,6 +7,7 @@
 #include "Modules/ModuleManager.h"
 #include "Interfaces/IShaderFormat.h"
 #include "Interfaces/IShaderFormatModule.h"
+#include "ShaderBuildFunction.h"
 #include "hlslcc.h"
 #include "ShaderCompilerCommon.h"
 #include "ShaderCompilerCore.h"
@@ -20,7 +21,10 @@ extern bool CompileVectorVMShader(
 	FShaderCompilerOutput& Output);
 
 static FName NAME_VVM_1_0(TEXT("VVM_1_0"));
-static const FGuid UE_SHADER_VECTORVM_VER = FGuid("1CE37345-2E28-45F3-A6F1-801CD19D9139");
+static constexpr FGuid UE_SHADER_VECTORVM_VER("1CE37345-2E28-45F3-A6F1-801CD19D9139");
+
+/** Version for any code in this module that affects build function input/output in a way that is not covered by GetVersion. */
+static constexpr FGuid UE_SHADER_VECTORVM_BUILD_VER("87D28E8B-C348-45EA-A97B-533BF8F5A504");
 
 class FShaderFormatVectorVM : public UE::ShaderCompilerCommon::FBaseShaderFormat
 {
@@ -98,9 +102,16 @@ class FShaderFormatVectorVMModule : public IShaderFormatModule
 public:
 	virtual ~FShaderFormatVectorVMModule()
 	{
+		BuildFunctions.Unregister();
 		delete Singleton;
 		Singleton = NULL;
 	}
+
+	virtual void StartupModule() override
+	{
+		BuildFunctions.Register(GetShaderFormat(), UE_SHADER_VECTORVM_BUILD_VER);
+	}
+
 	virtual IShaderFormat* GetShaderFormat()
 	{
 		if (!Singleton)
@@ -109,6 +120,9 @@ public:
 		}
 		return Singleton;
 	}
+
+private:
+	UE::ShaderBuild::FShaderBuildFunctions BuildFunctions;
 };
 
 IMPLEMENT_MODULE( FShaderFormatVectorVMModule, ShaderFormatVectorVM);

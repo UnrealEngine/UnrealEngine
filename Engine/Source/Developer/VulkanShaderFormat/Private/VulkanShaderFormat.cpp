@@ -5,6 +5,7 @@
 #include "Modules/ModuleManager.h"
 #include "Interfaces/IShaderFormat.h"
 #include "Interfaces/IShaderFormatModule.h"
+#include "ShaderBuildFunction.h"
 #include "ShaderCore.h"
 #include "ShaderCompilerCommon.h"
 #include "ShaderCompilerCore.h"
@@ -22,9 +23,12 @@ extern void CompileVulkanShader(
 	const FShaderPreprocessOutput& InPreprocessOutput,
 	FShaderCompilerOutput& Output);
 
-static const FGuid UE_SHADER_VULKAN_ES3_1_VER = FGuid("00CA23E5-FD5D-489C-BD16-8C1BCCC2F740");
-static const FGuid UE_SHADER_VULKAN_SM5_VER = FGuid("11B201DB-96EC-45F1-A149-5B9F8694F381");
-static const FGuid UE_SHADER_VULKAN_SM6_VER = FGuid("506C4300-261F-4B9B-97AE-3921B3CFFF34");
+static constexpr FGuid UE_SHADER_VULKAN_ES3_1_VER("00CA23E5-FD5D-489C-BD16-8C1BCCC2F740");
+static constexpr FGuid UE_SHADER_VULKAN_SM5_VER("11B201DB-96EC-45F1-A149-5B9F8694F381");
+static constexpr FGuid UE_SHADER_VULKAN_SM6_VER("506C4300-261F-4B9B-97AE-3921B3CFFF34");
+
+/** Version for any code in this module that affects build function input/output in a way that is not covered by GetVersion. */
+static constexpr FGuid UE_SHADER_VULKAN_BUILD_VER("5EE7B519-C906-42D8-8954-9C52F5F26CD9");
 
 class FShaderFormatVulkan : public UE::ShaderCompilerCommon::FBaseShaderFormat
 {
@@ -112,8 +116,14 @@ class FVulkanShaderFormatModule : public IShaderFormatModule, public FShaderCond
 public:
 	virtual ~FVulkanShaderFormatModule()
 	{
+		BuildFunctions.Unregister();
 		delete Singleton;
 		Singleton = nullptr;
+	}
+
+	virtual void StartupModule() override
+	{
+		BuildFunctions.Register(GetShaderFormat(), UE_SHADER_VULKAN_BUILD_VER);
 	}
 
 	virtual IShaderFormat* GetShaderFormat()
@@ -130,6 +140,9 @@ public:
 	{
 		CrossCompiler::FShaderConductorContext::Shutdown();
 	}
+
+private:
+	UE::ShaderBuild::FShaderBuildFunctions BuildFunctions;
 };
 
 IMPLEMENT_MODULE( FVulkanShaderFormatModule, VulkanShaderFormat);

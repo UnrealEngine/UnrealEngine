@@ -17,6 +17,7 @@ public class ShaderFormatVectorVM : ModuleRules
 			new string[] {
 				"Core",
 				"RenderCore",
+				"ShaderBuild",
 				"ShaderCompilerCommon",
 				"ShaderPreprocessor",
 				"VectorVM",

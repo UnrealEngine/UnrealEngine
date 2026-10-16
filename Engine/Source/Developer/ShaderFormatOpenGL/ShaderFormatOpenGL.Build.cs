@@ -20,6 +20,7 @@ public class ShaderFormatOpenGL : ModuleRules
 			new string[] {
 				"Core",
 				"RenderCore",
+				"ShaderBuild",
 				"ShaderCompilerCommon",
 				"ShaderPreprocessor",
 				"RHI" // @todo platplug: this is caused by the DataDrivenShaderPlatformInfo stuff - maybe it should move to somewhere else, like RenderCore?

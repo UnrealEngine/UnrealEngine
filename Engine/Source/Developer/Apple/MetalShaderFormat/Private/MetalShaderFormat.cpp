@@ -6,6 +6,7 @@
 #include "Modules/ModuleManager.h"
 #include "Interfaces/IShaderFormat.h"
 #include "Interfaces/IShaderFormatModule.h"
+#include "ShaderBuildFunction.h"
 #include "ShaderCore.h"
 #include "ShaderCodeArchive.h"
 #include "ShaderPreprocessTypes.h"
@@ -61,7 +62,10 @@ extern uint64 AppendShader_Metal(class FString const& ArchivePath, const FShader
 extern bool FinalizeLibrary_Metal(class FName const& Format, class FString const& ArchivePath, class FString const& LibraryPath, TArrayView<const uint64> Shaders, class FString const& DebugOutputDir, bool bStripLibs);
 
 /** Version for shader format, this becomes part of the DDC key. */
-static const FGuid UE_SHADER_METAL_VER = FGuid("B0DC25EF-C34D-437A-94E5-5E5146AF1B9A");
+static constexpr FGuid UE_SHADER_METAL_VER("B0DC25EF-C34D-437A-94E5-5E5146AF1B9A");
+
+/** Version for any code in this module that affects build function input/output in a way that is not covered by GetVersion. */
+static constexpr FGuid UE_SHADER_METAL_BUILD_VER("25EB93E0-F97A-4887-804E-48DEDEA978E3");
 
 class FMetalShaderFormat : public UE::ShaderCompilerCommon::FBaseShaderFormat 
 {
@@ -551,6 +555,7 @@ class FMetalShaderFormatModule : public IShaderFormatModule, public FShaderCondu
 public:
 	virtual ~FMetalShaderFormatModule()
 	{
+		BuildFunctions.Unregister();
 		Singleton = nullptr;
 	}
 
@@ -562,16 +567,21 @@ public:
 	virtual void StartupModule() override
 	{
 		Singleton = new FMetalShaderFormat(FShaderConductorModuleWrapper::GetModuleVersionHash());
+		BuildFunctions.Register(Singleton, UE_SHADER_METAL_BUILD_VER);
 	}
 
 	virtual void ShutdownModule() override
 	{
+		BuildFunctions.Unregister();
 		if (Singleton != nullptr)
 		{
 			delete Singleton;
 			Singleton = nullptr;
 		}
 	}
+
+private:
+	UE::ShaderBuild::FShaderBuildFunctions BuildFunctions;
 };
 
 IMPLEMENT_MODULE(FMetalShaderFormatModule, MetalShaderFormat);

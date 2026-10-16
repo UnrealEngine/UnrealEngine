@@ -17,6 +17,7 @@ public class MetalShaderFormat : ModuleRules
 			new string[] {
 				"Core",
 				"RenderCore",
+				"ShaderBuild",
 				"ShaderCompilerCommon",
 				"HlslParser",
 				"ShaderPreprocessor",

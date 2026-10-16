@@ -16,6 +16,7 @@ public class VulkanShaderFormat : ModuleRules
 			new string[] {
 				"Core",
 				"RenderCore",
+				"ShaderBuild",
 				"ShaderCompilerCommon",
 				"ShaderPreprocessor",
 				"RHI", // @todo platplug: This would not be needed if we could move FDataDriveShaderPlatformInfo (and ERHIFeatureLevel) into RenderCore or maybe its own module?
