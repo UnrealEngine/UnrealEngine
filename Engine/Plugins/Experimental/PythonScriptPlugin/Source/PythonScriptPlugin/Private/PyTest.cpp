@@ -186,6 +186,37 @@ FInstancedStruct UPyTestObject::FuncTakingInstancedStruct(const FInstancedStruct
 	return InStruct;
 }
 
+FVariant UPyTestObject::FuncTakingVariant(const FVariant& InVariant) const
+{
+	return InVariant;
+}
+
+/** A variant type registered outside Core, so with no Python form */
+struct FPyTestCustomVariantValue
+{
+	int32 Value = 0;
+
+	friend FArchive& operator<<(FArchive& Ar, FPyTestCustomVariantValue& InValue)
+	{
+		return Ar << InValue.Value;
+	}
+};
+
+template<> struct TVariantTraits<FPyTestCustomVariantValue>
+{
+	static constexpr EVariantTypes GetType() { return static_cast<EVariantTypes>(static_cast<int32>(EVariantTypes::Custom) + 1); }
+};
+
+TArray<FVariant> UPyTestObject::GetVariantsWithNoPythonForm()
+{
+	return
+	{
+		FVariant(TEnumAsByte<ESearchCase::Type>(ESearchCase::IgnoreCase)),
+		FVariant(FNetworkGUID::CreateFromIndex(1, false)),
+		FVariant(FPyTestCustomVariantValue{ 3 }),
+	};
+}
+
 void UPyTestObject::FuncTakingPyTestStructDefault(const FPyTestStruct& InStruct)
 {
 }

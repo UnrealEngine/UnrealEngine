@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "PyTestInterface.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "Misc/Variant.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
 #include "Templates/SubclassOf.h"
@@ -340,6 +341,9 @@ public:
 	UPROPERTY(meta=(PythonReadOnly))
 	int32 PythonReadOnlyInt = 0;
 
+	UPROPERTY(meta=(PythonReadWrite))
+	FVariant VariantProp;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
 	bool Bool;
 
@@ -515,6 +519,13 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Python|Internal")
 	FInstancedStruct FuncTakingInstancedStruct(const FInstancedStruct& InStruct) const;
+
+	UFUNCTION(meta = (PythonCallable), Category = "Python|Internal")
+	FVariant FuncTakingVariant(const FVariant& InVariant) const;
+
+	/** @return Variants that hold a value with no Python form: an enum, a network GUID and a custom type */
+	UFUNCTION(meta = (PythonCallable), Category = "Python|Internal")
+	static TArray<FVariant> GetVariantsWithNoPythonForm();
 
 	UFUNCTION(BlueprintCallable, Category = "Python|Internal", meta=(DeprecatedFunction, DeprecationMessage="LegacyFuncTakingPyTestStruct is deprecated. Please use FuncTakingPyTestStruct instead."))
 	void LegacyFuncTakingPyTestStruct(const FPyTestStruct& InStruct) const;

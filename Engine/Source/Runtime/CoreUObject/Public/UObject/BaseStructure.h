@@ -36,6 +36,7 @@ struct FRemoteObjectReference;
 struct FRemoteObjectTables;
 struct FRemoteServerId;
 struct FTwoVectors;
+class FVariant;
 template <class T> class FInterpCurvePoint;
 
 namespace UE::CoreUObject::Private
@@ -242,6 +243,11 @@ template<> struct TBaseStructure<FFrameRate>
 };
 
 template<> struct TBaseStructure<FDateTime>
+{
+	static COREUOBJECT_API UScriptStruct* Get();
+};
+
+template<> struct TBaseStructure<FVariant>
 {
 	static COREUOBJECT_API UScriptStruct* Get();
 };

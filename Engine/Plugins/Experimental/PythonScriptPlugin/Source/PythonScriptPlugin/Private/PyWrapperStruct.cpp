@@ -4,6 +4,7 @@
 #include "PyWrapperInstancedStruct.h"
 #include "PyWrapperElementEditor.h"
 #include "PyWrapperTypeRegistry.h"
+#include "PyWrapperVariant.h"
 #include "PyGIL.h"
 #include "PyCore.h"
 #include "PyReferenceCollector.h"
@@ -302,6 +303,18 @@ FPyWrapperStruct* FPyWrapperStruct::CastPyObject(PyObject* InPyObject, PyTypeObj
 		}
 	}
 
+	// A native Python value (None, bool, int, float, str, bytes, Name, or a core struct) can be stored in an FVariant
+	if (UE::Python::Variant::IsVariantType(FPyWrapperStructMetaData::GetStruct(InType)))
+	{
+		if (FPyWrapperStruct* Variant = UE::Python::Variant::WrapValue(InPyObject, InType))
+		{
+			SetOptionalPyConversionResult(FPyConversionResult::SuccessWithCoercion(), OutCastResult);
+			return Variant;
+		}
+		// The generic sequence and mapping conversions below would build a variant from its raw members
+		return nullptr;
+	}
+
 	if (PyUtil::HasLength(InPyObject) && !PyUtil::IsMappingType(InPyObject))
 	{
 		FPyWrapperStructPtr NewStruct = FPyWrapperStructPtr::StealReference(FPyWrapperStruct::New(InType));
@@ -427,6 +440,12 @@ int FPyWrapperStruct::MakeStruct(FPyWrapperStruct* InSelf, PyObject* InArgs, PyO
 	if (UE::Python::InstancedStruct::IsInstancedStructType(InSelf->ScriptStruct))
 	{
 		return UE::Python::InstancedStruct::Init(InSelf, InArgs, InKwds);
+	}
+
+	// FVariant has no reflected form of its value, so it is built from a native Python value
+	if (UE::Python::Variant::IsVariantType(InSelf->ScriptStruct))
+	{
+		return UE::Python::Variant::Init(InSelf, InArgs, InKwds);
 	}
 
 	// If this struct has a custom make function, use that rather than the generic version
@@ -1455,7 +1474,12 @@ PyTypeObject InitializePyWrapperStructType()
 
 			FErrorPipe ErrorPipe(InSelf);
 			InSelf->ScriptStruct->ImportText(*TextToImport, InSelf->StructInstance, nullptr, PPF_None, &ErrorPipe, InSelf->ScriptStruct->GetName());
-			return PyConversion::Pythonize(ErrorPipe.NumErrors == 0);
+			if (ErrorPipe.NumErrors > 0)
+			{
+				// The first error is already set as the Python exception, so a result can't also be returned
+				return nullptr;
+			}
+			return PyConversion::Pythonize(true);
 		}
 	};
 

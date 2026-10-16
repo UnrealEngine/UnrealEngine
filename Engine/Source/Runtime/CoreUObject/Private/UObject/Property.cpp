@@ -20,6 +20,7 @@
 #include "Misc/QualifiedFrameTime.h"
 #include "Misc/FrameNumber.h"
 #include "Misc/Timecode.h"
+#include "Misc/Variant.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "Serialization/TestUndeclaredScriptStructObjectReferences.h"
 #include "Templates/Casts.h"
@@ -538,6 +539,19 @@ struct TStructOpsTypeTraits<FDateTime> : public TStructOpsTypeTraitsBase2<FDateT
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
 UE_IMPLEMENT_STRUCT("/Script/CoreUObject", DateTime);
+
+template<>
+struct TStructOpsTypeTraits<FVariant> : public TStructOpsTypeTraitsBase2<FVariant>
+{
+	enum
+	{
+		WithCopy = true,
+		WithSerializer = true,
+		WithIdenticalViaEquality = true,
+	};
+	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
+};
+UE_IMPLEMENT_STRUCT("/Script/CoreUObject", Variant);
 
 template<>
 struct TStructOpsTypeTraits<FTimespan> : public TStructOpsTypeTraitsBase2<FTimespan>
