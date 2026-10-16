@@ -367,6 +367,19 @@ bool URigVMHost::InitializeVM(const FName& InEventName)
 				}
 			}
 		}
+
+		const TArray<FRigVMExternalVariableDef>& ExternalVariableDefs = VM->GetExternalVariableDefs();
+		for (int32 VariableIndex = 0; VariableIndex < ExternalVariables.Num(); VariableIndex++)
+		{
+			const FRigVMExternalVariable& ExternalVariable = ExternalVariables[VariableIndex];
+			const FRigVMExternalVariableDef& ExternalVariableDef = ExternalVariableDefs[VariableIndex];
+			if (ExternalVariableDef.GetName() != ExternalVariable.GetName() ||
+				ExternalVariableDef.GetProperty() != ExternalVariable.GetProperty() ||
+				ExternalVariable.GetMemory() == nullptr)
+			{
+				return false;
+			}
+		}
 	}
 
 	// update the VM's external variables
