@@ -1238,6 +1238,26 @@ public:
 	}
 
 	/**
+	 * Get information about the opened media, e.g. the name of the video decoder in use.
+	 * Unlike GetMediaInfo, raises a script error if no media is open, or if the player does not provide the information
+	 * (unknown name, not supported by the player, or not known yet, such as the decoder before decoding starts).
+	 *
+	 * @param InfoName Name of the information, e.g. one of ListMediaInfoNames.
+	 * @return The information, of the type its name documents.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Media|MediaPlayer")
+	MEDIAASSETS_API FVariant GetMediaInfoValue(FName InfoName) const;
+
+	/**
+	 * The common information names, with the type of their value: SourceNumMips (int32), SourceNumTiles (FIntPoint),
+	 * StartTimecodeValue (FString, HH:MM:SS:FF), StartTimecodeFrameRate (FString), KeyframeInterval (int32),
+	 * VideoDecoderProvider (FString), AudioDecoderProvider (FString).
+	 * A player may support others, and may not support all of these.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Media|MediaPlayer")
+	static MEDIAASSETS_API TArray<FName> ListMediaInfoNames();
+
+	/**
 	 * Get meta data contained in the current stream
 	 *
 	 * @return Map with arrays of IMediaMetaDataItem entries describing any metadata found in the current stream
