@@ -198,6 +198,12 @@ private:
 	/** All nodes in the graph */
 	TArray<TSharedPtr<FGraphNode>> AllNodes;
 
+public:
+	/** Node count, for scripted UI state dumps -- it is how a test sees that a rebuild happened. */
+	int32 GetNodeCount() const { return AllNodes.Num(); }
+
+private:
+
 	/** Root node */
 	TSharedPtr<FGraphNode> RootNode;
 

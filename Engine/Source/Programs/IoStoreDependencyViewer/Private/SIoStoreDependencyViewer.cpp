@@ -37,6 +37,17 @@
 #include "HAL/PlatformFileManager.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "Tasks/Task.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonSerializer.h"
+#include "Misc/FileHelper.h"
+#include "IImageWrapper.h"
+#include "IImageWrapperModule.h"
+#include "Modules/ModuleManager.h"
+#if PLATFORM_WINDOWS
+#include "Windows/AllowWindowsPlatformTypes.h"
+#include "Windows/WindowsHWrapper.h"
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif
 
 #define LOCTEXT_NAMESPACE "IoStoreDependencyViewer"
 
@@ -652,7 +663,7 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 					.FillWidth(1.0f)
 					.Padding(4.0f, 0.0f)
 					[
-						SNew(SSearchBox)
+						SAssignNew(GraphSearchBox, SSearchBox)
 						.HintText(LOCTEXT("GraphSearchHint", "Regex pattern..."))
 						.OnTextChanged(this, &SIoStoreDependencyViewer::OnGraphSearchTextChanged)
 					]
@@ -1331,6 +1342,8 @@ void SIoStoreDependencyViewer::UpdateAssetInfoPanel(TSharedPtr<FIoStoreAssetInfo
 
 void SIoStoreDependencyViewer::BuildDependencyGraph(TSharedPtr<FIoStoreAssetInfo> RootAsset)
 {
+	++GraphBuildCount;
+
 	if (!GraphPanel.IsValid() || !Loader.IsValid())
 	{
 		return;
@@ -2433,6 +2446,221 @@ void SIoStoreDependencyViewer::SelectAsset(const FString& AssetName)
 		AssetListView->SetSelection(FilteredAssets[0], ESelectInfo::Direct);
 		AssetListView->RequestScrollIntoView(FilteredAssets[0]);
 	}
+}
+
+bool SIoStoreDependencyViewer::SetGraphViewModeByName(const FString& ModeName)
+{
+	// Routed through the combo's own handler rather than assigning CurrentGraphViewMode, so a
+	// script exercises the same rebuild path a user's click does.
+	if (ModeName != TEXT("Selected Asset Dependencies")
+		&& ModeName != TEXT("All Assets")
+		&& ModeName != TEXT("Container Dependencies"))
+	{
+		return false;
+	}
+
+	OnGraphViewModeChanged(MakeShared<FString>(ModeName), ESelectInfo::Direct);
+	return true;
+}
+
+bool SIoStoreDependencyViewer::SetContainerVariantByName(const FString& VariantName)
+{
+	// Validated explicitly: OnContainerVariantChanged treats anything that is not
+	// ".uondemandtoc" as ".utoc", so an unknown name would silently select a variant instead of
+	// reporting the typo.
+	if (VariantName != TEXT(".utoc") && VariantName != TEXT(".uondemandtoc"))
+	{
+		return false;
+	}
+
+	OnContainerVariantChanged(MakeShared<FString>(VariantName), ESelectInfo::Direct);
+	return true;
+}
+
+void SIoStoreDependencyViewer::ClearAssetSelection()
+{
+	if (AssetListView.IsValid())
+	{
+		// Fires OnSelectionChanged, which is what clears CurrentSelectedAsset and the panels.
+		AssetListView->ClearSelection();
+	}
+	CurrentSelectedAsset.Reset();
+}
+
+bool SIoStoreDependencyViewer::ExportViewStateToJson(const FString& OutputPath) const
+{
+	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+
+	Root->SetStringField(TEXT("viewMode"), GetCurrentGraphViewModeText().ToString());
+	Root->SetStringField(TEXT("containerVariant"), GetCurrentContainerVariantText().ToString());
+	Root->SetBoolField(TEXT("hasSelection"), CurrentSelectedAsset.IsValid());
+	Root->SetStringField(TEXT("selectedAsset"),
+		CurrentSelectedAsset.IsValid() ? GetDisplayFileNameLocked(CurrentSelectedAsset) : FString());
+	Root->SetNumberField(TEXT("graphNodeCount"), GraphPanel.IsValid() ? GraphPanel->GetNodeCount() : 0);
+	Root->SetNumberField(TEXT("graphBuildCount"), GraphBuildCount);
+	Root->SetNumberField(TEXT("filteredAssetCount"), FilteredAssets.Num());
+
+	FString Json;
+	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Json);
+	if (!FJsonSerializer::Serialize(Root, Writer))
+	{
+		return false;
+	}
+	return FFileHelper::SaveStringToFile(Json, *OutputPath);
+}
+
+void SIoStoreDependencyViewer::SetGraphDepth(int32 NewDepth)
+{
+	OnDepthChanged(FMath::Max(0, NewDepth));
+}
+
+void SIoStoreDependencyViewer::SetReferencerDepth(int32 NewDepth)
+{
+	OnReferencerDepthChanged(FMath::Max(0, NewDepth));
+}
+
+void SIoStoreDependencyViewer::SetMatchTags(bool bEnabled)
+{
+	// Drive the checkbox rather than bSearchIncludeTags directly, so the box's visible state and
+	// the filter stay in step and the same refresh runs.
+	if (SearchIncludeTagsCheckBox.IsValid())
+	{
+		SearchIncludeTagsCheckBox->SetIsChecked(bEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked);
+	}
+	bSearchIncludeTags = bEnabled;
+	UpdateAssetList();
+}
+
+void SIoStoreDependencyViewer::SetGraphSearch(const FString& Pattern)
+{
+	// Set the box as well as the filter: SetText fires OnTextChanged, so the filter still
+	// runs through the same path a user typing would, and the box shows what is applied.
+	if (GraphSearchBox.IsValid())
+	{
+		GraphSearchBox->SetText(FText::FromString(Pattern));
+		return;
+	}
+	OnGraphSearchTextChanged(FText::FromString(Pattern));
+}
+
+void SIoStoreDependencyViewer::ZoomGraphToFit()
+{
+	OnZoomToFitClicked();
+}
+
+bool SIoStoreDependencyViewer::CaptureScreenshot(const FString& OutputPath)
+{
+	if (!FSlateApplication::IsInitialized())
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Screenshot: Slate is not initialised.");
+		return false;
+	}
+
+	TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(AsShared());
+	if (!Window.IsValid() || !Window->GetNativeWindow().IsValid())
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Screenshot: the viewer has no native window.");
+		return false;
+	}
+
+	// Draw first: a script reaches here in the same tick as the state it just set, and a capture
+	// of the previous frame is worse than none -- it looks like the change did nothing.
+	FSlateApplication::Get().Tick();
+
+	// Not FSlateApplication::TakeScreenshot: that goes through FSlateRenderer::
+	// PrepareToTakeScreenshot, which is an empty virtual on the base class and is not overridden
+	// by StandaloneRenderer (the renderer this program uses), so it always returns no pixels.
+	// Capturing the OS window is the only route available here.
+#if PLATFORM_WINDOWS
+	TArray<FColor> Pixels;
+	int32 Width = 0;
+	int32 Height = 0;
+	{
+		HWND WindowHandle = static_cast<HWND>(Window->GetNativeWindow()->GetOSWindowHandle());
+		if (WindowHandle == nullptr)
+		{
+			UE_LOGF(LogIoStoreDependencyViewer, Error, "Screenshot: null window handle.");
+			return false;
+		}
+
+		RECT Rect;
+		if (!GetClientRect(WindowHandle, &Rect) || Rect.right <= Rect.left || Rect.bottom <= Rect.top)
+		{
+			UE_LOGF(LogIoStoreDependencyViewer, Error, "Screenshot: the window has no client area.");
+			return false;
+		}
+
+		Width = Rect.right - Rect.left;
+		Height = Rect.bottom - Rect.top;
+
+		HDC WindowDC = GetDC(WindowHandle);
+		HDC MemoryDC = CreateCompatibleDC(WindowDC);
+		HBITMAP Bitmap = CreateCompatibleBitmap(WindowDC, Width, Height);
+		HGDIOBJ Previous = SelectObject(MemoryDC, Bitmap);
+
+		// PW_RENDERFULLCONTENT (0x2): the window is GPU-composited, so a plain BitBlt of the
+		// screen can come back blank or pick up whatever is in front of it.
+		const bool bPrinted = PrintWindow(WindowHandle, MemoryDC, 0x2) != 0;
+
+		BITMAPINFO Info = {};
+		Info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+		Info.bmiHeader.biWidth = Width;
+		Info.bmiHeader.biHeight = -Height;  // negative: top-down rows, matching FColor order
+		Info.bmiHeader.biPlanes = 1;
+		Info.bmiHeader.biBitCount = 32;
+		Info.bmiHeader.biCompression = BI_RGB;
+
+		// Deselect before reading: GetDIBits documents that the bitmap must not be selected into
+		// a device context when it is called. Reading it while still selected happened to work,
+		// but it is not a contract the API offers.
+		SelectObject(MemoryDC, Previous);
+
+		Pixels.SetNumUninitialized(Width * Height);
+		const bool bCopied = bPrinted
+			&& GetDIBits(MemoryDC, Bitmap, 0, Height, Pixels.GetData(), &Info, DIB_RGB_COLORS) != 0;
+
+		DeleteObject(Bitmap);
+		DeleteDC(MemoryDC);
+		ReleaseDC(WindowHandle, WindowDC);
+
+		if (!bCopied)
+		{
+			UE_LOGF(LogIoStoreDependencyViewer, Error, "Screenshot: could not copy the window pixels.");
+			return false;
+		}
+	}
+
+	// GDI leaves alpha at 0, which would write a fully transparent PNG.
+	for (FColor& Pixel : Pixels)
+	{
+		Pixel.A = 255;
+	}
+
+	IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+	TSharedPtr<IImageWrapper> PngWrapper = ImageWrapperModule.CreateImageWrapper(EImageFormat::PNG);
+	if (!PngWrapper.IsValid()
+		|| !PngWrapper->SetRaw(Pixels.GetData(), Pixels.Num() * sizeof(FColor), Width, Height, ERGBFormat::BGRA, 8))
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Screenshot: could not encode the captured pixels.");
+		return false;
+	}
+
+	const TArray64<uint8>& Png = PngWrapper->GetCompressed();
+	if (Png.Num() == 0 || !FFileHelper::SaveArrayToFile(Png, *OutputPath))
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Screenshot: could not write %ls", *OutputPath);
+		return false;
+	}
+
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Screenshot: wrote %dx%d to %ls", Width, Height, *OutputPath);
+	return true;
+#else
+	// Deliberately not silently succeeding: a script asserting on a screenshot should fail here
+	// rather than carry on against a file that was never written.
+	UE_LOGF(LogIoStoreDependencyViewer, Error,
+		"Screenshot: only implemented for Windows (StandaloneRenderer provides no Slate capture path).");
+	return false;
+#endif
 }
 
 #undef LOCTEXT_NAMESPACE

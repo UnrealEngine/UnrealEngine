@@ -76,6 +76,26 @@ bool FIoStoreScript::LoadFromFile(const FString& FilePath, FIoStoreScript& OutSc
 			Action = EIoStoreScriptAction::ExportDeps;
 		else if (ActionStr == TEXT("SelectAsset"))
 			Action = EIoStoreScriptAction::SelectAsset;
+		else if (ActionStr == TEXT("ClearSelection"))
+			Action = EIoStoreScriptAction::ClearSelection;
+		else if (ActionStr == TEXT("SetViewMode"))
+			Action = EIoStoreScriptAction::SetViewMode;
+		else if (ActionStr == TEXT("SetContainerVariant"))
+			Action = EIoStoreScriptAction::SetContainerVariant;
+		else if (ActionStr == TEXT("ExportViewState"))
+			Action = EIoStoreScriptAction::ExportViewState;
+		else if (ActionStr == TEXT("SetGraphDepth"))
+			Action = EIoStoreScriptAction::SetGraphDepth;
+		else if (ActionStr == TEXT("SetReferencerDepth"))
+			Action = EIoStoreScriptAction::SetReferencerDepth;
+		else if (ActionStr == TEXT("SetMatchTags"))
+			Action = EIoStoreScriptAction::SetMatchTags;
+		else if (ActionStr == TEXT("SetGraphSearch"))
+			Action = EIoStoreScriptAction::SetGraphSearch;
+		else if (ActionStr == TEXT("ZoomToFit"))
+			Action = EIoStoreScriptAction::ZoomToFit;
+		else if (ActionStr == TEXT("Screenshot"))
+			Action = EIoStoreScriptAction::Screenshot;
 		else if (ActionStr == TEXT("Quit"))
 			Action = EIoStoreScriptAction::Quit;
 		else

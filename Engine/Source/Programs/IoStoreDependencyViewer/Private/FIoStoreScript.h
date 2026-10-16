@@ -18,6 +18,16 @@ enum class EIoStoreScriptAction
 	ExportAssets,        // Write assets JSON
 	ExportDeps,          // Write dependencies JSON
 	SelectAsset,         // Set asset search filter
+	ClearSelection,      // Deselect the current asset
+	SetViewMode,         // Set the graph "View:" combo
+	SetContainerVariant, // Set the "Follow:" container-variant combo
+	ExportViewState,     // Write the current UI state as JSON (for GUI tests)
+	SetGraphDepth,       // Set the "Graph Depth:" spinner
+	SetReferencerDepth,  // Set the "Referencer Depth:" spinner
+	SetMatchTags,        // Toggle the "Match tags" checkbox
+	SetGraphSearch,      // Set the graph regex filter
+	ZoomToFit,           // Press Zoom to Fit
+	Screenshot,          // Capture the window to a PNG
 	Quit,                // Close the app (0; 1 if an export ran over a partial load, unless -AllowPartialLoad)
 };
 

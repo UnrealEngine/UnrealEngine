@@ -23,6 +23,7 @@ public class IoStoreDependencyViewer : ModuleRules
 			"CoreUObject",
 			"DesktopPlatform",
 			"HTTP",
+			"ImageWrapper",
 			"InputCore",
 			"IoStoreOnDemand",
 			"IoStoreOnDemandCore",

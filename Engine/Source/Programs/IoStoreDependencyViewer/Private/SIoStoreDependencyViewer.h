@@ -68,6 +68,50 @@ public:
 	/** Set search filter text (for script-based asset selection) */
 	void SelectAsset(const FString& AssetName);
 
+	/**
+	 * Script-driven equivalents of the two toolbar combos and the selection, so the UI decisions
+	 * can be driven headlessly. Each routes through the same handler the combo does, rather than
+	 * setting state directly -- a script that bypassed the handler would not exercise the thing
+	 * a test is there to cover.
+	 *
+	 * @return false if the name is not one of the combo's values.
+	 */
+	bool SetGraphViewModeByName(const FString& ModeName);
+	bool SetContainerVariantByName(const FString& VariantName);
+
+	/** Deselect, so the no-selection branches of the refresh decision can be scripted. */
+	void ClearAssetSelection();
+
+	/**
+	 * Write the current view state as JSON: view mode, container-variant preference, selected
+	 * asset, graph node count, filtered asset count. This is what makes a scripted UI run
+	 * assertable -- an export of the loader's data would not reflect what the UI rebuilt.
+	 *
+	 * @return false if the file could not be written.
+	 */
+	bool ExportViewStateToJson(const FString& OutputPath) const;
+
+	/** Graph depth / referencer depth spinners. Clamped to >= 0; depth 0 means the root only. */
+	void SetGraphDepth(int32 NewDepth);
+	void SetReferencerDepth(int32 NewDepth);
+
+	/** The "Match tags" checkbox next to the search box. */
+	void SetMatchTags(bool bEnabled);
+
+	/** The graph's regex filter box. */
+	void SetGraphSearch(const FString& Pattern);
+
+	/** The Zoom-to-Fit button. */
+	void ZoomGraphToFit();
+
+	/**
+	 * Capture the viewer window to a PNG. Uses FSlateApplication so the capture is of what the
+	 * app actually rendered, independent of which window happens to be in front.
+	 *
+	 * @return false if Slate is unavailable, the widget has no window, or the file write failed.
+	 */
+	bool CaptureScreenshot(const FString& OutputPath);
+
 	/** Block until any in-flight background task completes. Call before destroying the widget. */
 	void WaitForBackgroundTask();
 
@@ -175,6 +219,9 @@ private:
 	TSharedPtr<SMultiLineEditableText> AssetInfoText;
 	TSharedPtr<SDependencyGraphPanel> GraphPanel;
 	TSharedPtr<SSearchBox> SearchBox;
+	/** The graph's regex filter box. Held so SetGraphSearch can show the pattern it applied --
+	 * a screenshot with an active filter and an empty box misreports what the tool is doing. */
+	TSharedPtr<SSearchBox> GraphSearchBox;
 	// Opt-in toggle so a query like "BR" doesn't accidentally pick up every
 	// asset tagged BR_CORE when the user actually meant the filename.
 	TSharedPtr<SCheckBox> SearchIncludeTagsCheckBox;
@@ -240,6 +287,14 @@ private:
 	EGraphViewMode CurrentGraphViewMode = EGraphViewMode::SelectedAssetDependencies;
 
 	// Tree depth
+	/**
+	 * Bumped by every BuildDependencyGraph call, and reported in ExportViewStateToJson.
+	 * Node counts cannot tell a rebuild from a no-op when the rebuild produces the same
+	 * graph -- which is the normal case on a build with only one container variant -- so a
+	 * scripted test needs this to assert that the refresh decision fired.
+	 */
+	int32 GraphBuildCount = 0;
+
 	int32 CurrentTreeDepth = 1;
 	int32 CurrentReferencerDepth = 0;
 

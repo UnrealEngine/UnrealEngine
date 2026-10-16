@@ -427,6 +427,119 @@ bool FIoStoreScriptRunner::ExecuteStep(const FIoStoreScriptStep& Step, FString& 
 			return true;
 		}
 
+		case EIoStoreScriptAction::ClearSelection:
+		{
+			Viewer->ClearAssetSelection();
+			return true;
+		}
+
+		case EIoStoreScriptAction::SetViewMode:
+		{
+			FString Mode = Step.Params.FindRef(TEXT("mode"));
+			if (!Viewer->SetGraphViewModeByName(Mode))
+			{
+				OutError = FString::Printf(
+					TEXT("SetViewMode requires mode= one of: Selected Asset Dependencies, All Assets, Container Dependencies (got '%s')"),
+					*Mode);
+				return false;
+			}
+			return true;
+		}
+
+		case EIoStoreScriptAction::SetContainerVariant:
+		{
+			FString Variant = Step.Params.FindRef(TEXT("variant"));
+			if (!Viewer->SetContainerVariantByName(Variant))
+			{
+				OutError = FString::Printf(
+					TEXT("SetContainerVariant requires variant= .utoc or .uondemandtoc (got '%s')"), *Variant);
+				return false;
+			}
+			return true;
+		}
+
+		case EIoStoreScriptAction::SetGraphDepth:
+		{
+			FString Value = Step.Params.FindRef(TEXT("depth"));
+			if (!Value.IsNumeric())
+			{
+				OutError = TEXT("SetGraphDepth requires: depth (a number)");
+				return false;
+			}
+			Viewer->SetGraphDepth(FCString::Atoi(*Value));
+			return true;
+		}
+
+		case EIoStoreScriptAction::SetReferencerDepth:
+		{
+			FString Value = Step.Params.FindRef(TEXT("depth"));
+			if (!Value.IsNumeric())
+			{
+				OutError = TEXT("SetReferencerDepth requires: depth (a number)");
+				return false;
+			}
+			Viewer->SetReferencerDepth(FCString::Atoi(*Value));
+			return true;
+		}
+
+		case EIoStoreScriptAction::SetMatchTags:
+		{
+			FString Value = Step.Params.FindRef(TEXT("enabled")).ToLower();
+			if (Value != TEXT("true") && Value != TEXT("false"))
+			{
+				OutError = TEXT("SetMatchTags requires: enabled (true or false)");
+				return false;
+			}
+			Viewer->SetMatchTags(Value == TEXT("true"));
+			return true;
+		}
+
+		case EIoStoreScriptAction::SetGraphSearch:
+		{
+			// An empty pattern is meaningful here -- it clears the filter -- so this does not
+			// reject an absent value the way the required-argument steps do.
+			Viewer->SetGraphSearch(Step.Params.FindRef(TEXT("pattern")));
+			return true;
+		}
+
+		case EIoStoreScriptAction::ZoomToFit:
+		{
+			Viewer->ZoomGraphToFit();
+			return true;
+		}
+
+		case EIoStoreScriptAction::Screenshot:
+		{
+			FString OutputPath = Step.Params.FindRef(TEXT("output"));
+			if (OutputPath.IsEmpty())
+			{
+				OutError = TEXT("Screenshot requires: output");
+				return false;
+			}
+			if (!Viewer->CaptureScreenshot(OutputPath))
+			{
+				OutError = FString::Printf(TEXT("Screenshot failed: %s"), *OutputPath);
+				return false;
+			}
+			return true;
+		}
+
+		case EIoStoreScriptAction::ExportViewState:
+		{
+			FString OutputPath = Step.Params.FindRef(TEXT("output"));
+			if (OutputPath.IsEmpty())
+			{
+				OutError = TEXT("ExportViewState requires: output");
+				return false;
+			}
+			if (!Viewer->ExportViewStateToJson(OutputPath))
+			{
+				OutError = FString::Printf(TEXT("Failed to write view state: %s"), *OutputPath);
+				return false;
+			}
+			return true;
+		}
+
 		case EIoStoreScriptAction::Quit:
 		{
 			UE_LOGF(LogTemp, Display, "Script reached Quit action; exit code %d", ExitCode);
