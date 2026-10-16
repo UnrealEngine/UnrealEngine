@@ -6796,7 +6796,13 @@ public:
 				{
 					continue;
 				}
-				const uLang::CScope* const* ImportScope = Exports.Find(FTopLevelAssetPath(PackageImport.ObjectName, ClassImport.ObjectName));
+				// Packages saved before an asset rename reference classes by their old names. Resolve through
+				// the same class redirects the linker applies on load (registered by VPackage::ApplyRedirects),
+				// or the dependency is missed.
+				const FCoreRedirectObjectName RedirectedClassName = FCoreRedirects::GetRedirectedName(
+					ECoreRedirectFlags::Type_Class,
+					FCoreRedirectObjectName(ClassImport.ObjectName, NAME_None, PackageImport.ObjectName));
+				const uLang::CScope* const* ImportScope = Exports.Find(FTopLevelAssetPath(RedirectedClassName.PackageName, RedirectedClassName.ObjectName));
 				if (!ImportScope)
 				{
 					continue;
