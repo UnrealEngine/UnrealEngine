@@ -165,6 +165,9 @@ public:
 	 *        active conversation.
 	 * @return Async result resolving with the conversation as a JSON string,
 	 *         or an error string on failure.
+	 *
+	 * Unlike the other calls, this never opens or focuses the assistant panel;
+	 * it fails with the unavailable error when the panel isn't open.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AIAssistant")
 	static UE_API UAsyncFunctionResultString* GetConversationJson(
@@ -210,10 +213,12 @@ private:
 
 	// Run UsingActiveState against the singleton's state, ensuring the state
 	// is bound to the currently active WebApplication. Returns an immediate
-	// error result if the panel is unavailable.
+	// error result if the panel is unavailable. bInvokePanel=false uses the
+	// panel only if it is already open, without opening or focusing it.
 	static UAsyncFunctionResultString* WithActiveState(
 		TFunctionRef<TStrongObjectPtr<UAsyncFunctionResultString>(
-			UE::AIAssistant::FAIAssistantInstanceState&)> UsingActiveState);
+			UE::AIAssistant::FAIAssistantInstanceState&)> UsingActiveState,
+		bool bInvokePanel = true);
 
 	TSharedPtr<UE::AIAssistant::FAIAssistantInstanceState> State;
 	TWeakPtr<UE::AIAssistant::FWebApplication> BoundWebApplication;

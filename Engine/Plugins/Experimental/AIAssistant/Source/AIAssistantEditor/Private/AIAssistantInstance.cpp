@@ -27,11 +27,17 @@ namespace UE::AIAssistant
 	static const FString AIAssistantShutDownMessage =
 		TEXT("AI Assistant shut down before the operation completed");
 
+	// Invoking the panel moves a tab hosted in a panel drawer into a floating window, so callers that only
+	// read pass bInvokePanel=false and get OnUnavailable when the panel isn't open.
 	static void WithAvailableWebApplication(
 		TFunction<void(TSharedRef<FWebApplication>)>&& UsingWebApplication,
-		TFunction<void(const FString&)>&& OnUnavailable)
+		TFunction<void(const FString&)>&& OnUnavailable,
+		const bool bInvokePanel = true)
 	{
-		UAIAssistantSubsystem::GetAIAssistantModule().EnsureAssistantPanelOpen();
+		if (bInvokePanel)
+		{
+			UAIAssistantSubsystem::GetAIAssistantModule().EnsureAssistantPanelOpen();
+		}
 		TSharedPtr<SAIAssistantWebBrowser> WebBrowser =
 			UAIAssistantSubsystem::GetAIAssistantWebBrowserWidget();
 		if (!WebBrowser)
@@ -699,7 +705,8 @@ UAIAssistantInstance* UAIAssistantInstance::EnsureSingleton()
 
 UAsyncFunctionResultString* UAIAssistantInstance::WithActiveState(
 	TFunctionRef<TStrongObjectPtr<UAsyncFunctionResultString>(
-		FAIAssistantInstanceState&)> UsingActiveState)
+		FAIAssistantInstanceState&)> UsingActiveState,
+	const bool bInvokePanel)
 {
 	UAIAssistantInstance* InstanceSingleton = EnsureSingleton();
 	TStrongObjectPtr<UAsyncFunctionResultString> Result;
@@ -712,7 +719,8 @@ UAsyncFunctionResultString* UAIAssistantInstance::WithActiveState(
 		[&Result](const FString& Error)
 		{
 			Result = MakeImmediateErrorResult(Error);
-		});
+		},
+		bInvokePanel);
 	return Result.Get();
 }
 
@@ -779,5 +787,6 @@ UAsyncFunctionResultString* UAIAssistantInstance::GetConversationJson(
 		[&InConversationId](FAIAssistantInstanceState& State)
 		{
 			return State.GetConversationJson(InConversationId);
-		});
+		},
+		/*bInvokePanel=*/false);
 }
