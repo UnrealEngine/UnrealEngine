@@ -90,7 +90,10 @@ void UMaterialInstanceThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y,
 
 			// If the material doesn't have the static mesh usage flag then create a child
 			// instance with the usage flag set and use that for the thumbnail rendering.
-			if (!MaterialInterface->GetUsageByFlag(MATUSAGE_StaticMesh))
+			// Not done when the base is a special engine material that already has the usage: an instance without a parent
+			// resolves to the default material which will result in a full permutation set synchronously compiled.
+			const bool bBaseCoversStaticMesh = BaseMaterial && BaseMaterial->bUsedAsSpecialEngineMaterial && BaseMaterial->GetUsageByFlag(MATUSAGE_StaticMesh);
+			if (!bBaseCoversStaticMesh && !MaterialInterface->GetUsageByFlag(MATUSAGE_StaticMesh))
 			{
 				UMaterialInstanceConstant* OverrideInstance = OverrideMaterialInstance.Get();
 				if (!OverrideInstance || OverrideInstance->Parent != MaterialInterface)
