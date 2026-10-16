@@ -18,6 +18,7 @@
 #if ENABLE_ANIM_DEBUG
 #include "Misc/FileHelper.h"
 #endif //ENABLE_ANIM_DEBUG
+#include "Misc/Optional.h"
 #include "PoseSearch/PoseSearchAnimNotifies.h"
 #include "PoseSearch/PoseSearchAssetIndexer.h"
 #include "PoseSearch/PoseSearchDatabase.h"
@@ -1764,7 +1765,8 @@ struct FPoseSearchDatabaseAsyncCacheTask
 	FPoseSearchDatabaseAsyncCacheTask(UPoseSearchDatabase* InDatabase, bool bPerformConditionalPostLoadIfRequired, FPartialKeyHashes& PartialKeyHashes);
 	void ClearAnimSequenceResidency();
 	void StartNewRequestIfNeeded(bool bPerformConditionalPostLoadIfRequired, FPartialKeyHashes& PartialKeyHashes);
-	void Update(FCriticalSection& OuterMutex, FPartialKeyHashes& PartialKeyHashes);
+	// returns the result of a request terminated since the previous Update, to be broadcast by the caller once OuterMutex is released
+	TOptional<EAsyncBuildIndexResult> Update(FCriticalSection& OuterMutex, FPartialKeyHashes& PartialKeyHashes);
 	void Wait(FCriticalSection& OuterMutex);
 	void PreCancelIfDependsOn(const UObject* Object);
 	void Cancel();
@@ -1803,7 +1805,7 @@ private:
 	TSet<TWeakObjectPtr<const UObject>> DatabaseDependencies;
 		
 	FThreadSafeCounter ThreadSafeState = int32(EState::Notstarted);
-	bool bBroadcastOnDerivedDataRebuild = false;
+	TOptional<EAsyncBuildIndexResult> PendingCompletionResult;
 	bool bResidencyCleared = true;
 };
 
@@ -1980,7 +1982,7 @@ void FPoseSearchDatabaseAsyncCacheTask::Cancel()
 	ClearAnimSequenceResidency();
 }
 
-void FPoseSearchDatabaseAsyncCacheTask::Update(FCriticalSection& OuterMutex, FPartialKeyHashes& PartialKeyHashes)
+TOptional<EAsyncBuildIndexResult> FPoseSearchDatabaseAsyncCacheTask::Update(FCriticalSection& OuterMutex, FPartialKeyHashes& PartialKeyHashes)
 {
 	check(IsInGameThread());
 
@@ -1997,14 +1999,18 @@ void FPoseSearchDatabaseAsyncCacheTask::Update(FCriticalSection& OuterMutex, FPa
 		Wait(OuterMutex);
 	}
 
-	if (GetState() != EState::PreCancelled)
+	TOptional<EAsyncBuildIndexResult> CompletionResult;
+	if (GetState() != EState::PreCancelled && PendingCompletionResult.IsSet())
 	{
-		if (bBroadcastOnDerivedDataRebuild)
+		CompletionResult = PendingCompletionResult;
+		PendingCompletionResult.Reset();
+
+		if (CompletionResult.GetValue() == EAsyncBuildIndexResult::Success)
 		{
 			Database->NotifyDerivedDataRebuild();
-			bBroadcastOnDerivedDataRebuild = false;
 		}
 	}
+	return CompletionResult;
 }
 
 // it waits for the task to be done and SetSearchIndex on the database. SetState to Ended/Failed
@@ -2024,13 +2030,13 @@ void FPoseSearchDatabaseAsyncCacheTask::Wait(FCriticalSection& OuterMutex)
 
 		SetState(EState::Ended);
 		ClearAnimSequenceResidency();
-		bBroadcastOnDerivedDataRebuild = true;
+		PendingCompletionResult = EAsyncBuildIndexResult::Success;
 	}
 	else
 	{
-		check(!bBroadcastOnDerivedDataRebuild);
 		ClearAnimSequenceResidency();
 		SetState(EState::Failed);
+		PendingCompletionResult = EAsyncBuildIndexResult::Failed;
 	}
 	ResetSearchIndex();
 }
@@ -2396,6 +2402,7 @@ void FPoseSearchDatabaseAsyncCacheTask::AddReferencedObjects(FReferenceCollector
 //////////////////////////////////////////////////////////////////////////
 // FAsyncPoseSearchDatabasesManagement
 FCriticalSection FAsyncPoseSearchDatabasesManagement::Mutex;
+FAsyncPoseSearchDatabasesManagement::FOnAsyncBuildIndexCompleted FAsyncPoseSearchDatabasesManagement::OnAsyncBuildIndexCompleted;
 
 FAsyncPoseSearchDatabasesManagement& FAsyncPoseSearchDatabasesManagement::Get()
 {
@@ -2657,6 +2664,9 @@ void FAsyncPoseSearchDatabasesManagement::Tick(float DeltaTime)
 	FScopeLock Lock(&Mutex);
 
 	check(IsInGameThread());
+
+	// OnAsyncBuildIndexCompleted is broadcast after releasing Mutex, so handlers can wait on threads calling RequestAsyncBuildIndex without deadlocking
+	TArray<TPair<const UPoseSearchDatabase*, EAsyncBuildIndexResult>, TInlineAllocator<16>> CompletedTasks;
 
 #if ENABLE_ANIM_DEBUG
 	// testing sampler determinism
@@ -2944,10 +2954,14 @@ void FAsyncPoseSearchDatabasesManagement::Tick(float DeltaTime)
 		}
 		else
 		{
-			Tasks[TaskIndex]->Update(Mutex, PartialKeyHashes);
+			const TOptional<EAsyncBuildIndexResult> CompletionResult = Tasks[TaskIndex]->Update(Mutex, PartialKeyHashes);
+			if (CompletionResult.IsSet())
+			{
+				CompletedTasks.Emplace(Tasks[TaskIndex]->GetDatabase(), CompletionResult.GetValue());
+			}
 		}
 	}
-	
+
 #if ENABLE_ANIM_DEBUG
 	if (GVarMotionMatchTestDeterminismDDCKey)
 	{
@@ -2977,6 +2991,13 @@ void FAsyncPoseSearchDatabasesManagement::Tick(float DeltaTime)
 		}
 	}
 #endif // ENABLE_ANIM_DEBUG
+
+	Lock.Unlock();
+
+	for (const TPair<const UPoseSearchDatabase*, EAsyncBuildIndexResult>& CompletedTask : CompletedTasks)
+	{
+		OnAsyncBuildIndexCompleted.Broadcast(CompletedTask.Key, CompletedTask.Value);
+	}
 }
 
 void FAsyncPoseSearchDatabasesManagement::TickCook(float DeltaTime, bool bCookCompete)
