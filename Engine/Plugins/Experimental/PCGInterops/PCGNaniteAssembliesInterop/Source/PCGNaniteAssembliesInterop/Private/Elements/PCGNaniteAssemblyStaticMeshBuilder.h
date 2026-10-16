@@ -5,6 +5,7 @@
 #include "PCGSettings.h"
 
 #include "PCGAssetExporter.h"
+#include "PCGAssetExporterUtils.h"
 #include "PCGContext.h"
 #include "Async/PCGAsyncLoadingContext.h"
 
@@ -54,7 +55,7 @@ public:
 	bool bSynchronousLoad = false;
 };
 
-struct FPCGNaniteAssemblyStaticMeshBuilderContext : public FPCGContext, public IPCGAsyncLoadingContext
+struct FPCGNaniteAssemblyStaticMeshBuilderContext : public FPCGAssetExportContext, public IPCGAsyncLoadingContext
 {
 	TArray<TTuple<TSoftObjectPtr<UStaticMesh>, TArray<TSoftObjectPtr<UMaterialInterface>>, TArray<int32>>> Mapping;
 	bool bPartitionDone = false;
@@ -66,6 +67,7 @@ class FPCGNaniteAssemblyStaticMeshBuilderElement : public IPCGElementWithCustomC
 protected:
 	virtual bool PrepareDataInternal(FPCGContext* InContext) const override;
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
+	static bool ExecuteExportInternal(FPCGContext* InContext);
 	
     virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
 	

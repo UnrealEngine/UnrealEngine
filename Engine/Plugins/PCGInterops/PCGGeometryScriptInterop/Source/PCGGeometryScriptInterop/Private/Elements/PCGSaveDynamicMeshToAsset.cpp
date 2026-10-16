@@ -54,6 +54,12 @@ TArray<FPCGPinProperties> UPCGSaveDynamicMeshToAssetSettings::OutputPinPropertie
 
 bool FPCGSaveDynamicMeshToAssetElement::ExecuteInternal(FPCGContext* InContext) const
 {
+	check(InContext);
+	return static_cast<FPCGAssetExportContext*>(InContext)->ExecuteExport(&ExecuteExportInternal);
+}
+
+bool FPCGSaveDynamicMeshToAssetElement::ExecuteExportInternal(FPCGContext* InContext)
+{
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSaveDynamicMeshToAssetElement::Execute);
 
 	check(InContext);

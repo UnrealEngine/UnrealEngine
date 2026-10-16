@@ -198,6 +198,12 @@ bool FPCGNaniteAssemblyStaticMeshBuilderElement::PrepareDataInternal(FPCGContext
 
 bool FPCGNaniteAssemblyStaticMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 {
+	check(InContext);
+	return static_cast<FPCGAssetExportContext*>(InContext)->ExecuteExport(&ExecuteExportInternal);
+}
+
+bool FPCGNaniteAssemblyStaticMeshBuilderElement::ExecuteExportInternal(FPCGContext* InContext)
+{
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGNaniteAssemblyStaticMeshBuilderElement::Execute);
 
 	FPCGNaniteAssemblyStaticMeshBuilderContext* Context = static_cast<FPCGNaniteAssemblyStaticMeshBuilderContext*>(InContext);
