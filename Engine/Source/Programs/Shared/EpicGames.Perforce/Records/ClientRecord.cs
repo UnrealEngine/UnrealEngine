@@ -91,7 +91,7 @@ namespace EpicGames.Perforce
 		/// <summary>
 		/// Specifies the mappings between files in the depot and files in the workspace.
 		/// </summary>
-		[PerforceTag("View")]
+		[PerforceTag("View", Optional = true)]
 		public List<string> View { get; } = [];
 
 		/// <summary>
