@@ -332,46 +332,6 @@ void UDeformableSKMClothingAssetBase::OnAssetChanged(const bool bReregisterCompo
 				}
 			}
 		}
-
-		// Warn when another Clothing Data binds the identical set of assets and models
-		auto HasSameAssetModels = [this](const UDeformableSKMClothingAssetBase& Other)
-			{
-				if (Other.AssetModels.Num() != AssetModels.Num() || !AssetModels.Num())
-				{
-					return false;
-				}
-				// Order matters: asset models in a different order recompose differently, so compare pairwise by index
-				for (int32 AssetModelIndex = 0; AssetModelIndex < AssetModels.Num(); ++AssetModelIndex)
-				{
-					if (Other.AssetModels[AssetModelIndex].Asset != AssetModels[AssetModelIndex].Asset ||
-						Other.AssetModels[AssetModelIndex].SimulationModelIndex != AssetModels[AssetModelIndex].SimulationModelIndex)
-					{
-						return false;
-					}
-				}
-				return true;
-			};
-
-		for (const UClothingAssetBase* const& MeshClothingAsset : OwnerMesh->GetMeshClothingAssets())
-		{
-			if (const UDeformableSKMClothingAssetBase* const Other = Cast<const UDeformableSKMClothingAssetBase>(MeshClothingAsset))
-			{
-				if (Other != this && HasSameAssetModels(*Other))
-				{
-					const FText Text = FText::Format(
-						LOCTEXT("WarningUsingDuplicateAssetModel",
-							"Clothing Data [{0}]: these Assets and simulation models are already used by another Clothing Data [{1}].\n"
-							"For performance, bind a single Clothing Data to multiple LOD sections instead."),
-						FText::FromString(GetName()),
-						FText::FromString(Other->GetName()));
-					FNotificationInfo NotificationInfo(Text);
-					NotificationInfo.ExpireDuration = 10.f;
-					FSlateNotificationManager::Get().AddNotification(NotificationInfo);
-					UE_LOGF(LogChaosDeformableSKMClothing, Warning, "%ls", *NotificationInfo.Text.Get().ToString());
-					break;
-				}
-			}
-		}
 	}
 }
 
