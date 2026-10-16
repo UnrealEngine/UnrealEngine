@@ -15,6 +15,7 @@
 #include "UObject/FieldPathProperty.h"
 #include "JsonSchema/JsonSchemaMetadata.h"
 #include "JsonSchema/JsonSchemaVisitorStack.h"
+#include "JsonVariant.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
 
@@ -511,6 +512,12 @@ private:
 			TSharedPtr<FJsonObject> Properties = MakeShared<FJsonObject>();
 			Properties->SetObjectField(TEXT("_structType"), StructTypeSchema);
 			OutputSchema->SetObjectField(TEXT("properties"), Properties);
+			return true;
+		}
+
+		if (UE::Json::Private::IsVariantStruct(StructProperty.Struct))
+		{
+			UE::Json::Private::MakeVariantSchema(OutputSchema);
 			return true;
 		}
 

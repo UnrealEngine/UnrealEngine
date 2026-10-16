@@ -12,6 +12,7 @@
 #include "Math/MathFwd.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
+#include "Misc/Variant.h"
 
 #include "JsonSchemaGeneratorTests.generated.h"
 
@@ -301,6 +302,10 @@ class UJsonSchemaGeneratorFakeClass : public UObject
 	UPROPERTY(EditAnywhere, Category = "Main", meta = (ClampMin = "-101.0", ClampMax = "102.0"))
 	float TestFloat = 1.0f;
 	
+	/** Not Blueprint: FVariant is exposed to script only. */
+	UFUNCTION()
+	FVariant TestVariantFunc(const FVariant& VariantParam) { return VariantParam; }
+
 	/**
 	 * TestFuncDesc	 
 	 * @param RequiredParam TestRequiredDesc

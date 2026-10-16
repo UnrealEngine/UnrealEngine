@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/Variant.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
 #include "Templates/SubclassOf.h"
@@ -163,6 +164,30 @@ struct FJsonObjectConverterPropertyBag
 
 	UPROPERTY()
 	FInstancedPropertyBag Bag;
+};
+
+/** An FVariant member, which converts to and from a plain JSON value. */
+USTRUCT()
+struct FJsonObjectConverterVariant
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FVariant TestVariant;
+};
+
+/** A function that takes and returns an FVariant, called through JSON as a tool function is. */
+UCLASS()
+class UJsonObjectConverterVariantFunctionObject : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UFUNCTION()
+	FVariant EchoVariant(const FVariant& InVariant) const
+	{
+		return InVariant;
+	}
 };
 
 /**

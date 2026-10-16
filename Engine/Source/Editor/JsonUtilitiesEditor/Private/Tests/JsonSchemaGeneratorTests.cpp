@@ -1967,6 +1967,56 @@ void FJsonSchemaGeneratorSpec::Define()
 			}
 		});
 	});
+
+	Describe("FVariant", [this]()
+	{
+		It("Takes any JSON value, and documents _structType for an object", [this]()
+		{
+			UFunction* Function = UJsonSchemaGeneratorFakeClass::StaticClass()->FindFunctionByName(TEXT("TestVariantFunc"));
+			if (!Function)
+			{
+				AddError(TEXT("TestVariantFunc not found."));
+				return;
+			}
+
+			for (FProperty* Property : { Function->FindPropertyByName(TEXT("VariantParam")), Function->GetReturnProperty() })
+			{
+				const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Property);
+				if (!Schema.IsValid())
+				{
+					AddError(TEXT("No schema."));
+					return;
+				}
+				TArray<FString> TypeNames;
+				const TArray<TSharedPtr<FJsonValue>>* Types = nullptr;
+				if (Schema->TryGetArrayField(TEXT("type"), Types) && Types)
+				{
+					for (const TSharedPtr<FJsonValue>& Type : *Types)
+					{
+						TypeNames.Add(Type->AsString());
+					}
+				}
+				for (const TCHAR* Expected : { TEXT("null"), TEXT("boolean"), TEXT("integer"), TEXT("number"), TEXT("string"), TEXT("array"), TEXT("object") })
+				{
+					TestTrue(FString::Printf(TEXT("%s takes %s"), *Property->GetName(), Expected), TypeNames.Contains(Expected));
+				}
+
+				const TSharedPtr<FJsonObject>* Properties = nullptr;
+				const TSharedPtr<FJsonObject>* StructType = nullptr;
+				const TArray<TSharedPtr<FJsonValue>>* StructPaths = nullptr;
+				TestTrue(FString::Printf(TEXT("%s documents _structType"), *Property->GetName()),
+					Schema->TryGetObjectField(TEXT("properties"), Properties) && Properties && (*Properties)->TryGetObjectField(TEXT("_structType"), StructType) && StructType);
+				TestTrue(FString::Printf(TEXT("%s lists the structs a variant can hold"), *Property->GetName()),
+					StructType && (*StructType)->TryGetArrayField(TEXT("enum"), StructPaths) && StructPaths
+					&& StructPaths->ContainsByPredicate([](const TSharedPtr<FJsonValue>& Path) { return Path->AsString() == TBaseStructure<FIntPoint>::Get()->GetPathName(); })
+					&& !StructPaths->ContainsByPredicate([](const TSharedPtr<FJsonValue>& Path) { return Path->AsString() == TBaseStructure<FRandomStream>::Get()->GetPathName(); }));
+				TestTrue(FString::Printf(TEXT("%s documents byte items"), *Property->GetName()), Schema->HasField(TEXT("items")));
+				const TArray<TSharedPtr<FJsonValue>>* Required = nullptr;
+				TestTrue(FString::Printf(TEXT("%s requires _structType on an object"), *Property->GetName()),
+					Schema->TryGetArrayField(TEXT("required"), Required) && Required && Required->Num() == 1 && (*Required)[0]->AsString() == TEXT("_structType"));
+			}
+		});
+	});
 }
 
 #endif

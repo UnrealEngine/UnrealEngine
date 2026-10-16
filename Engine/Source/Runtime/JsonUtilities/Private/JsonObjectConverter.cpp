@@ -3,9 +3,11 @@
 #include "JsonObjectConverter.h"
 #include "JsonObjectStructInterface.h"
 #include "JsonObjectWrapper.h"
+#include "JsonVariant.h"
 #include "JsonSchema/JsonSchemaMetadata.h"
 #include "Internationalization/Culture.h"
 #include "Misc/PackageName.h"
+#include "Misc/Variant.h"
 #include "Misc/ScopeExit.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Class.h"
@@ -381,6 +383,17 @@ TSharedPtr<FJsonValue> ConvertScalarFPropertyToJsonValueWithContainer(FProperty*
 					return MakeShared<FJsonValueObject>(Out);
 				}
 				return TSharedPtr<FJsonValue>();
+			}
+
+			// FVariant: the held value as a plain JSON value. As for FInstancedStruct, defaults are not omitted for a held
+			// core struct, whose type is only known at runtime.
+			if (UE::Json::Private::IsVariantStruct(StructProperty->Struct))
+			{
+				return UE::Json::Private::VariantToJsonValue(*static_cast<const FVariant*>(Value),
+					[Container, ExportedObjects, CheckFlags, SkipFlags, ExportCb, ConversionFlags](const UScriptStruct* InStruct, const void* InStructValue, TSharedRef<FJsonObject> Out)
+					{
+						return UStructToJsonAttributesWithContainer(InStruct, InStructValue, Container, ExportedObjects, Out, CheckFlags & (~CPF_ParmFlags), SkipFlags, ExportCb, ConversionFlags, /*DefaultsCtx*/nullptr);
+					});
 			}
 
 			// Default converter behavior is to use ExportTextItem if the struct has that function.
@@ -1066,6 +1079,15 @@ namespace
 		}
 		else if (FStructProperty *StructProperty = CastField<FStructProperty>(Property))
 		{
+			if (UE::Json::Private::IsVariantStruct(StructProperty->Struct))
+			{
+				return UE::Json::Private::JsonValueToVariant(JsonValue, *Property, *static_cast<FVariant*>(OutValue), OutFailReason,
+					[ContainerStruct, Container, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics, PathNode](const TSharedRef<FJsonObject>& InObject, const UScriptStruct* InStruct, void* OutStructValue)
+					{
+						return JsonAttributesToUStructWithContainer(InObject->Values, InStruct, OutStructValue, ContainerStruct, Container, CheckFlags & (~CPF_ParmFlags), SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics, PathNode);
+					});
+			}
+
 			if (JsonValue->Type == EJson::Object)
 			{
 				TSharedPtr<FJsonObject> Obj = JsonValue->AsObject();
@@ -1456,7 +1478,8 @@ namespace
 			}
 		}
 		const bool bArrayOrSetProperty = PropertyForArrayOrSetCheck->IsA<FArrayProperty>() || PropertyForArrayOrSetCheck->IsA<FSetProperty>();
-		const bool bJsonArray = JsonValue->Type == EJson::Array;
+		// An FVariant reads a JSON array itself, as a byte array, rather than as a static array of variants
+		const bool bJsonArray = JsonValue->Type == EJson::Array && !(Property->ArrayDim == 1 && UE::Json::Private::IsVariantProperty(PropertyForArrayOrSetCheck));
 
 		if (!bJsonArray)
 		{

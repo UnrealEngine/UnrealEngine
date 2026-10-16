@@ -6,7 +6,9 @@
 #include "JsonObjectConverter.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
 #include "Misc/AutomationTest.h"
+#include "Serialization/JsonSerializer.h"
 #include "UObject/Package.h"
+#include "UObject/StructOnScope.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -1700,6 +1702,205 @@ void FJsonObjectConverterSpec::Define()
 			{
 				TestEqual("TestInnerMap[Key].TestA", Imported->TestA, 1);
 			}
+		});
+	});
+
+	Describe("FVariant", [this]()
+	{
+		// Exports a variant member and returns its JSON value
+		auto Export = [](const FVariant& Value) -> TSharedPtr<FJsonValue>
+		{
+			FJsonObjectConverterVariant Source;
+			Source.TestVariant = Value;
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterVariant::StaticStruct(), &Source, Json);
+			return Json->TryGetField(TEXT("testVariant"));
+		};
+
+		// Imports a JSON value into a variant member that held "previous"
+		auto Import = [](const TSharedPtr<FJsonValue>& Value, FVariant& OutVariant) -> bool
+		{
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetField(TEXT("testVariant"), Value);
+			FJsonObjectConverterVariant Target;
+			Target.TestVariant = FString(TEXT("previous"));
+			const bool bImported = FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterVariant::StaticStruct(), &Target);
+			OutVariant = Target.TestVariant;
+			return bImported;
+		};
+
+		It("Exports the held value as a plain JSON value", [this, Export]()
+		{
+			TSharedPtr<FJsonValue> Json = Export(FVariant());
+			TestTrue("Empty is null", Json.IsValid() && Json->Type == EJson::Null);
+
+			Json = Export(FVariant(FString(TEXT("NVDEC"))));
+			TestTrue("String", Json.IsValid() && Json->Type == EJson::String && Json->AsString() == TEXT("NVDEC"));
+
+			Json = Export(FVariant(int32(7)));
+			TestTrue("int32", Json.IsValid() && Json->Type == EJson::Number && Json->AsNumber() == 7.0);
+
+			Json = Export(FVariant(MAX_int64));
+			int64 LargeValue = 0;
+			TestTrue("int64 stays exact", Json.IsValid() && Json->TryGetNumber(LargeValue) && LargeValue == MAX_int64);
+
+			Json = Export(FVariant(true));
+			TestTrue("bool", Json.IsValid() && Json->Type == EJson::Boolean && Json->AsBool());
+
+			Json = Export(FVariant(TArray<uint8>({ 1, 255 })));
+			TestTrue("Byte array is an array", Json.IsValid() && Json->Type == EJson::Array && Json->AsArray().Num() == 2);
+
+			Json = Export(FVariant(FIntPoint(8, 5)));
+			const TSharedPtr<FJsonObject> Object = Json.IsValid() && Json->Type == EJson::Object ? Json->AsObject() : nullptr;
+			if (TestTrue("IntPoint is an object", Object.IsValid()))
+			{
+				TestEqual("_structType", Object->GetStringField(TEXT("_structType")), TBaseStructure<FIntPoint>::Get()->GetPathName());
+				TestEqual("x", static_cast<int32>(Object->GetNumberField(TEXT("x"))), 8);
+				TestEqual("y", static_cast<int32>(Object->GetNumberField(TEXT("y"))), 5);
+			}
+		});
+
+		It("Fails to export a variant type that has no JSON form", [this]()
+		{
+			AddExpectedError(TEXT("has no JSON form"), EAutomationExpectedErrorFlags::Contains, 2);
+			AddExpectedError(TEXT("Unhandled property type"), EAutomationExpectedErrorFlags::Contains, 2);
+
+			// An enum variant holds only the underlying byte, not the enum type its name would come from
+			const FVariant NoJsonForm[] = { FVariant(FNetworkGUID::CreateFromIndex(1, false)), FVariant(TEnumAsByte<ESearchCase::Type>(ESearchCase::IgnoreCase)) };
+			for (const FVariant& Value : NoJsonForm)
+			{
+				FJsonObjectConverterVariant Source;
+				Source.TestVariant = Value;
+				TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+				TestFalse("Export fails", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterVariant::StaticStruct(), &Source, Json));
+			}
+		});
+
+		It("Converts a UFUNCTION's FVariant argument and return value", [this]()
+		{
+			UFunction* Function = UJsonObjectConverterVariantFunctionObject::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UJsonObjectConverterVariantFunctionObject, EchoVariant));
+			if (!Function)
+			{
+				AddError(TEXT("EchoVariant not found"));
+				return;
+			}
+			UJsonObjectConverterVariantFunctionObject* Object = NewObject<UJsonObjectConverterVariantFunctionObject>();
+
+			const TSharedRef<FJsonObject> IntPointJson = MakeShared<FJsonObject>();
+			IntPointJson->SetStringField(TEXT("_structType"), TBaseStructure<FIntPoint>::Get()->GetPathName());
+			IntPointJson->SetNumberField(TEXT("x"), 8);
+			IntPointJson->SetNumberField(TEXT("y"), 5);
+			const TSharedPtr<FJsonValue> Arguments[] =
+			{
+				MakeShared<FJsonValueNull>(),
+				MakeShared<FJsonValueBoolean>(true),
+				MakeShared<FJsonValueNumber>(7.0),
+				MakeShared<FJsonValueNumber>(2.5),
+				MakeShared<FJsonValueNumberString>(TEXT("9223372036854775807")),
+				MakeShared<FJsonValueString>(TEXT("NVDEC")),
+				MakeShared<FJsonValueArray>(TArray<TSharedPtr<FJsonValue>>({ MakeShared<FJsonValueNumber>(1.0), MakeShared<FJsonValueNumber>(255.0) })),
+				MakeShared<FJsonValueObject>(IntPointJson),
+			};
+			for (const TSharedPtr<FJsonValue>& Argument : Arguments)
+			{
+				FString ArgumentText;
+				FJsonSerializer::Serialize(Argument, FString(), TJsonWriterFactory<>::Create(&ArgumentText));
+
+				const TSharedRef<FJsonObject> Call = MakeShared<FJsonObject>();
+				Call->SetField(TEXT("inVariant"), Argument);
+				FStructOnScope Parameters(Function);
+				TestTrue(*FString::Printf(TEXT("%s imports as the argument"), *ArgumentText),
+					FJsonObjectConverter::JsonObjectToUStruct(Call, Function, Parameters.GetStructMemory()));
+
+				Object->ProcessEvent(Function, Parameters.GetStructMemory());
+
+				const TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
+				TestTrue(*FString::Printf(TEXT("%s: the return value exports"), *ArgumentText),
+					FJsonObjectConverter::UStructToJsonObject(Function, Parameters.GetStructMemory(), Result, CPF_ReturnParm));
+				const TSharedPtr<FJsonValue> Returned = Result->TryGetField(TEXT("returnValue"));
+				TestTrue(*FString::Printf(TEXT("%s is returned"), *ArgumentText), Returned.IsValid() && FJsonValue::CompareEqual(*Returned, *Argument));
+			}
+		});
+
+		It("Imports null, booleans, numbers and strings", [this, Import]()
+		{
+			// As for any member, a null member value is skipped and leaves the variant as it was
+			FVariant Value;
+			TestTrue("null member", Import(MakeShared<FJsonValueNull>(), Value));
+			TestTrue("null member leaves the value", Value.GetType() == EVariantTypes::String && Value.GetValue<FString>() == TEXT("previous"));
+
+			// Imported directly, null empties the variant
+			FJsonObjectConverterVariant Direct;
+			Direct.TestVariant = FString(TEXT("previous"));
+			FProperty* Property = FJsonObjectConverterVariant::StaticStruct()->FindPropertyByName(TEXT("TestVariant"));
+			TestTrue("null value", Property && FJsonObjectConverter::JsonValueToUProperty(MakeShared<FJsonValueNull>(), Property, &Direct.TestVariant));
+			TestTrue("null value empties", Direct.TestVariant.IsEmpty());
+
+			TestTrue("bool", Import(MakeShared<FJsonValueBoolean>(true), Value));
+			TestTrue("bool type", Value.GetType() == EVariantTypes::Bool && Value.GetValue<bool>());
+
+			TestTrue("whole number", Import(MakeShared<FJsonValueNumber>(42.0), Value));
+			TestTrue("whole number is Int64", Value.GetType() == EVariantTypes::Int64 && Value.GetValue<int64>() == 42);
+
+			TestTrue("uint64 max", Import(MakeShared<FJsonValueNumberString>(TEXT("18446744073709551615")), Value));
+			TestTrue("uint64 max is an exact UInt64", Value.GetType() == EVariantTypes::UInt64 && Value.GetValue<uint64>() == MAX_uint64);
+
+			// The edges of the int64 range, where the integer parsers saturate
+			TestTrue("int64 max", Import(MakeShared<FJsonValueNumberString>(TEXT("9223372036854775807")), Value));
+			TestTrue("int64 max is an exact Int64", Value.GetType() == EVariantTypes::Int64 && Value.GetValue<int64>() == MAX_int64);
+			TestTrue("just above int64", Import(MakeShared<FJsonValueNumberString>(TEXT("9223372036854775808")), Value));
+			TestTrue("just above int64 is an exact UInt64", Value.GetType() == EVariantTypes::UInt64 && Value.GetValue<uint64>() == static_cast<uint64>(MAX_int64) + 1);
+			TestTrue("int64 min", Import(MakeShared<FJsonValueNumberString>(TEXT("-9223372036854775808")), Value));
+			TestTrue("int64 min is an exact Int64", Value.GetType() == EVariantTypes::Int64 && Value.GetValue<int64>() == MIN_int64);
+			TestTrue("just below int64", Import(MakeShared<FJsonValueNumberString>(TEXT("-9223372036854775809")), Value));
+			TestTrue("just below int64 is a Double", Value.GetType() == EVariantTypes::Double);
+
+			TestTrue("fraction", Import(MakeShared<FJsonValueNumber>(2.5), Value));
+			TestTrue("fraction is Double", Value.GetType() == EVariantTypes::Double && Value.GetValue<double>() == 2.5);
+
+			TestTrue("string", Import(MakeShared<FJsonValueString>(TEXT("text")), Value));
+			TestTrue("string type", Value.GetType() == EVariantTypes::String && Value.GetValue<FString>() == TEXT("text"));
+		});
+
+		It("Imports back what it exports, including byte arrays and core structs", [this, Export, Import]()
+		{
+			const TArray<FVariant> Values = {
+				FVariant(FString(TEXT("NVDEC"))),
+				FVariant(true),
+				FVariant(MAX_int64),
+				FVariant(2.5),
+				FVariant(TArray<uint8>({ 0, 7, 255 })),
+				FVariant(FIntPoint(8, 5)),
+				FVariant(FVector(1.0, 2.5, -3.0)),
+			};
+			for (const FVariant& Source : Values)
+			{
+				FVariant RoundTrip;
+				const FString What = FString::Printf(TEXT("Variant type %d"), static_cast<int32>(Source.GetType()));
+				TestTrue(*(What + TEXT(" imports")), Import(Export(Source), RoundTrip));
+				const bool bSame = RoundTrip == Source;
+				TestTrue(*(What + TEXT(" comes back unchanged")), bSame);
+			}
+		});
+
+		It("Refuses JSON that has no variant form", [this, Import]()
+		{
+			AddExpectedErrorPlain(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+
+			TSharedRef<FJsonObject> NoType = MakeShared<FJsonObject>();
+			NoType->SetNumberField(TEXT("x"), 1);
+			FVariant Value;
+			TestFalse("Object without _structType", Import(MakeShared<FJsonValueObject>(NoType), Value));
+
+			TSharedRef<FJsonObject> NotCore = MakeShared<FJsonObject>();
+			NotCore->SetStringField(TEXT("_structType"), FJsonObjectConverterPrimitives::StaticStruct()->GetPathName());
+			TestFalse("Object whose _structType a variant cannot hold", Import(MakeShared<FJsonValueObject>(NotCore), Value));
+
+			TArray<TSharedPtr<FJsonValue>> NotBytes = { MakeShared<FJsonValueNumber>(256.0) };
+			TestFalse("Array with a value above 255", Import(MakeShared<FJsonValueArray>(NotBytes), Value));
+
+			TArray<TSharedPtr<FJsonValue>> Fractions = { MakeShared<FJsonValueNumber>(1.4) };
+			TestFalse("Array with a fraction", Import(MakeShared<FJsonValueArray>(Fractions), Value));
 		});
 	});
 }
