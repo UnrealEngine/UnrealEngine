@@ -740,7 +740,7 @@ private:
 	bool bDrawBounds;
 
 	/** Disable processing this modifier completely. */
-	UPROPERTY(EditInstanceOnly, Category = "Modifier|ModifierSettings", Meta = (DisplayName = "Disabled"))
+	UPROPERTY(EditAnywhere, Category = "Modifier|ModifierSettings", Meta = (DisplayName = "Disabled"))
 	bool bIsDisabled = false;
 
 	/**
