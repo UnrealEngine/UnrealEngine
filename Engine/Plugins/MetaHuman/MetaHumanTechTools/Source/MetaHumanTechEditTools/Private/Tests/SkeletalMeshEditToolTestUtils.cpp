@@ -683,6 +683,10 @@ namespace UE::MetaHuman::SkelMeshToolTest
 		{
 			return nullptr;
 		}
+
+		// Match MHC-produced DNA assets: a plain Init keeps the reader in Y-up source space, while the
+		// conform extractors read vertex positions as UE space through the legacy-wrapped reader.
+		Dna->RestoreLegacyUEMHCCompatibility();
 		return Dna;
 	}
 
