@@ -982,19 +982,13 @@ namespace UnrealBuildTool
 				string reasonNotLoaded2 = "";
 
 				// First collect file timestamps by caching directories. This is much faster than letting each file do a GetFileAttribute
-				List<FileItem> fileItems = [.. Makefile.InternalDependencies];
-				fileItems.Sort(static (a, b) => a.Location.CompareTo(b.Location));
-				List<DirectoryItem> dirs = [];
-				DirectoryItem? lastDir = null;
-				foreach (FileItem item in fileItems)
+				HashSet<DirectoryItem> uniqueDirs = [];
+				foreach (FileItem item in Makefile.InternalDependencies)
 				{
-					DirectoryItem dir = item.Directory;
-					if (dir != lastDir)
-					{
-						dirs.Add(dir);
-						lastDir = dir;
-					}
+					uniqueDirs.Add(item.Directory);
 				}
+				// Copy to a list so Parallel2.ForEach can hand out work by index instead of locking a shared enumerator
+				List<DirectoryItem> dirs = [.. uniqueDirs];
 				Parallel2.ForEach(dirs, dir =>
 				{
 					dir.CacheFiles();
@@ -1098,20 +1092,20 @@ namespace UnrealBuildTool
 				{
 					foreach (DirectoryItem SourceDirectory in Makefile.SourceDirectories)
 					{
-						Queue.Enqueue(() => FindFilesOfInterest(SourceDirectory, MetadataCache!, ExcludedFolderNames, NewFilesWithMarkupBag, NewVerseSourceFilesBag, Queue));
+						Queue.Enqueue(() => FindFilesOfInterest(SourceDirectory, true, true, false, MetadataCache!, ExcludedFolderNames, NewFilesWithMarkupBag, NewVerseSourceFilesBag, Queue));
 					}
 					Queue.Drain();
 				}
 
 				// Check whether the header file list has changed
-				if (CheckForFileListChange(Makefile, NewFilesWithMarkupBag, x => x.HeaderFiles))
+				if (CheckForFileListChange(Makefile, NewFilesWithMarkupBag, x => x.HeaderFiles, "UHT file", Logger))
 				{
 					ReasonNotLoaded = "UHT files changed";
 					return false;
 				}
 
 				// Check whether the native verse file list has changed
-				if (CheckForFileListChange(Makefile, NewVerseSourceFilesBag, x => x.VerseSourceFiles))
+				if (CheckForFileListChange(Makefile, NewVerseSourceFilesBag, x => x.VerseSourceFiles, "Native verse file", Logger))
 				{
 					ReasonNotLoaded = "Native verse files changed";
 					return false;
@@ -1150,7 +1144,7 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		static bool CheckForFileListChange(TargetMakefile Makefile, ConcurrentBag<FileItem> NewFilesBag, Func<UHTModuleHeaderInfo, IEnumerable<FileItem>> Selector)
+		static bool CheckForFileListChange(TargetMakefile Makefile, ConcurrentBag<FileItem> NewFilesBag, Func<UHTModuleHeaderInfo, IEnumerable<FileItem>> Selector, string Description, ILogger Logger)
 		{
 			// Check whether the header file list has changed
 			List<FileReference> PrevFiles = [.. Makefile.UObjectModuleHeaders
@@ -1161,7 +1155,29 @@ namespace UnrealBuildTool
 			List<FileReference> NewFiles = [.. NewFilesBag
 					.Select(x => x.Location)
 					.Order()];
-			return !PrevFiles.SequenceEqual(NewFiles);
+			if (PrevFiles.SequenceEqual(NewFiles))
+			{
+				return false;
+			}
+
+			Logger.LogDebug("{Description} list changed: {PrevCount} file(s) in makefile, {NewCount} file(s) found", Description, PrevFiles.Count, NewFiles.Count);
+			foreach (FileReference File in NewFiles.Except(PrevFiles).Take(20))
+			{
+				Logger.LogDebug("  {File} has been added", File);
+			}
+			foreach (FileReference File in PrevFiles.Except(NewFiles).Take(20))
+			{
+				Logger.LogDebug("  {File} has been removed", File);
+			}
+			foreach (IGrouping<FileReference, FileReference> Group in PrevFiles.GroupBy(x => x).Where(x => x.Count() > 1).Take(20))
+			{
+				Logger.LogDebug("  {File} is listed {Count} times in makefile", Group.Key, Group.Count());
+			}
+			foreach (IGrouping<FileReference, FileReference> Group in NewFiles.GroupBy(x => x).Where(x => x.Count() > 1).Take(20))
+			{
+				Logger.LogDebug("  {File} was found {Count} times", Group.Key, Group.Count());
+			}
+			return true;
 		}
 
 		/// <summary>
@@ -1197,14 +1213,19 @@ namespace UnrealBuildTool
 
 		/// <summary>
 		/// Finds all the header files under a directory that contain reflection markup or native verse files.
+		/// Native verse files are only gathered from the module's Verse directory, matching UHTExecution.FindVerseFiles, so verse
+		/// files elsewhere in the module (such as ScriptTemplates/*.vmodule) do not invalidate the makefile on every run.
 		/// </summary>
 		/// <param name="Directory">The directory to search</param>
+		/// <param name="bIsModuleDirectory">Whether this is a module source directory, whose Verse subdirectory holds its native verse files</param>
+		/// <param name="bFindHeaders">Whether to look for headers with reflection markup in this directory</param>
+		/// <param name="bFindVerseFiles">Whether to look for native verse files in this directory</param>
 		/// <param name="MetadataCache">Cache of source file metadata</param>
-		/// <param name="ExcludedFolderNames">Set of folder names to ignore when recursing the directory tree</param>
+		/// <param name="ExcludedFolderNames">Set of folder names to ignore when recursing the directory tree for headers</param>
 		/// <param name="FilesWithMarkup">Receives the set of files which contain reflection markup</param>
 		/// <param name="VerseSourceFiles">Located verse source files</param>
 		/// <param name="Queue">Queue to add sub-tasks to</param>
-		static void FindFilesOfInterest(DirectoryItem Directory, SourceFileMetadataCache MetadataCache, IReadOnlySet<string> ExcludedFolderNames, ConcurrentBag<FileItem> FilesWithMarkup, ConcurrentBag<FileItem> VerseSourceFiles, ParallelQueue Queue)
+		static void FindFilesOfInterest(DirectoryItem Directory, bool bIsModuleDirectory, bool bFindHeaders, bool bFindVerseFiles, SourceFileMetadataCache MetadataCache, IReadOnlySet<string> ExcludedFolderNames, ConcurrentBag<FileItem> FilesWithMarkup, ConcurrentBag<FileItem> VerseSourceFiles, ParallelQueue Queue)
 		{
 			if (Directory.TryGetFile(".ubtignore", out FileItem? OutFile))
 			{
@@ -1216,23 +1237,32 @@ namespace UnrealBuildTool
 			{
 				if (File.HasExtension(".h"))
 				{
-					if (MetadataCache.ContainsReflectionMarkup(File))
+					if (bFindHeaders && MetadataCache.ContainsReflectionMarkup(File))
 					{
 						FilesWithMarkup.Add(File);
 					}
 				}
-				else if (File.HasExtension(".native.verse") || File.HasExtension(".vmodule"))
+				else if (bFindVerseFiles && (File.HasExtension(".native.verse") || File.HasExtension(".vmodule")))
 				{
 					VerseSourceFiles.Add(File);
 				}
 			}
 
+			// Same lookup as UEBuildModuleCPP uses to find the module's Verse directory
+			DirectoryItem? VerseDirectory = null;
+			if (bIsModuleDirectory)
+			{
+				Directory.TryGetDirectory("Verse", out VerseDirectory);
+			}
+
 			// Search through all the subfolders
 			foreach (DirectoryItem SubDirectory in Directory.EnumerateDirectories())
 			{
-				if (!ExcludedFolderNames.Contains(SubDirectory.Name))
+				bool bSubFindHeaders = bFindHeaders && !ExcludedFolderNames.Contains(SubDirectory.Name);
+				bool bSubFindVerseFiles = bFindVerseFiles || SubDirectory == VerseDirectory;
+				if (bSubFindHeaders || bSubFindVerseFiles)
 				{
-					Queue.Enqueue(() => FindFilesOfInterest(SubDirectory, MetadataCache, ExcludedFolderNames, FilesWithMarkup, VerseSourceFiles, Queue));
+					Queue.Enqueue(() => FindFilesOfInterest(SubDirectory, false, bSubFindHeaders, bSubFindVerseFiles, MetadataCache, ExcludedFolderNames, FilesWithMarkup, VerseSourceFiles, Queue));
 				}
 			}
 		}
