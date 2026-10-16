@@ -58,6 +58,12 @@ const onRenderIntentCard = (item: TestHealthItem): JSX.Element => {
     return <Stack style={{pointerEvents: 'none', padding: 10, maxWidth: 300, border: `1px solid ${borderCardColor()}`}} tokens={{childrenGap: 5}}>{item.intent}</Stack>
 }
 
+// Blocks hover cards while the details dialog is open and briefly after
+let hoverCardsBlocked = false;
+let hoverCardsUnblockTimer: ReturnType<typeof setTimeout> | undefined;
+
+const shouldBlockHoverCard = () => hoverCardsBlocked;
+
 const renderTestTitle = (item: TestHealthItem): JSX.Element => {
     const maskMetaString = item.displayMeta;
     let title = item.name;
@@ -68,7 +74,7 @@ const renderTestTitle = (item: TestHealthItem): JSX.Element => {
         directionalHint: DirectionalHint.topLeftEdge,
         calloutProps: { isBeakVisible: true }
     } : { onRenderPlainCard: () => null /** empty card */ };
-    return <HoverCard plainCardProps={DetailsCardProps} type={HoverCardType.plain} cardOpenDelay={300} sticky={false} styles={{host: {width: '100%'}}}>
+    return <HoverCard shouldBlockHoverCard={shouldBlockHoverCard} plainCardProps={DetailsCardProps} type={HoverCardType.plain} cardOpenDelay={300} sticky={false} styles={{host: {width: '100%'}}}>
                 <Text title={title} style={{textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap'}}>
                     {item.name}{maskMetaString && <span style={{fontSize: 11}}> - {maskMetaString}</span>}
                 </Text>
@@ -112,7 +118,7 @@ const renderIssuesBadge = (item: TestHealthItem, withCard: boolean = true): JSX.
     if (!withCard) {
         return chip;
     }
-    return <HoverCard plainCardProps={StatusCardProps} type={HoverCardType.plain} cardOpenDelay={20} sticky={false} styles={{host: {width: '100%'}}}>
+    return <HoverCard shouldBlockHoverCard={shouldBlockHoverCard} plainCardProps={StatusCardProps} type={HoverCardType.plain} cardOpenDelay={20} sticky={false} styles={{host: {width: '100%'}}}>
                 {chip}
             </HoverCard>
 }
@@ -187,7 +193,7 @@ const renderHealthBadge = (item: TestHealthItem, width?: number): JSX.Element =>
         directionalHint: DirectionalHint.rightCenter,
         calloutProps: { isBeakVisible: true }
     } : { onRenderPlainCard: () => null /** empty card */ };
-    return <HoverCard plainCardProps={StatusCardProps} type={HoverCardType.plain} cardOpenDelay={20} sticky={false}>
+    return <HoverCard shouldBlockHoverCard={shouldBlockHoverCard} plainCardProps={StatusCardProps} type={HoverCardType.plain} cardOpenDelay={20} sticky={false}>
                 <Stack style={{backgroundColor: item.underAudit? booleanColors.get(true) : healthBadgeBackground(), padding: 3, borderRadius: 4, width: width, height: 24, cursor: 'inherit'}} horizontal verticalAlign="center" tokens={{childrenGap: 3}} horizontalAlign="center">
                     {new Array(healthStars.get(item.health)).fill(1).map((_, i) => <FontIcon key={`star-${i}`} style={{ fontSize: 11, color: healthColors.get(item.health) }} iconName="Star" />)}
                 </Stack>
@@ -311,7 +317,7 @@ const getHealthColumns = (items: TestHealthItem[], columns: TestHealthColumn[], 
         },
         {
             key: 'owner',
-            name: 'Owner',
+            name: 'Owners',
             minWidth: 70,
             maxWidth: 120,
             isResizable: true,
@@ -319,15 +325,19 @@ const getHealthColumns = (items: TestHealthItem[], columns: TestHealthColumn[], 
             isSorted: false,
             isSortedDescending: true,
             onRender: (item: TestHealthItem) => {
-                return <Stack style={{...healthStyles.userTag, backgroundColor: booleanColors.get(!item.owner), cursor: 'default', height: '100%'}} horizontalAlign="center" verticalAlign="center" horizontal>
-                            <Text title={usersInfoCache.getInfo(item.owner)?.name} style={{textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap'}}>
-                                {!!item.owner && (usersInfoCache.getInfo(item.owner)?.name ?? <Spinner size={SpinnerSize.small}/>)}
-                                {!item.owner && "N/A"}
+                const owners = item.owners ?? [];
+                const firstName = usersInfoCache.getInfo(owners[0])?.name;
+                const allNames = owners.map(o => usersInfoCache.getInfo(o)?.name ?? o).join(", ");
+                return <Stack style={{...healthStyles.userTag, backgroundColor: booleanColors.get(owners.length === 0), cursor: 'default', height: '100%'}} horizontalAlign="center" verticalAlign="center" horizontal>
+                            <Text title={allNames} style={{textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap'}}>
+                                {owners.length > 0 && (firstName ?? <Spinner size={SpinnerSize.small}/>)}
+                                {owners.length > 1 && ` +${owners.length - 1}`}
+                                {owners.length === 0 && "N/A"}
                             </Text>
                         </Stack>
             },
             onColumnClick: (_, column) => onClickColumn(column),
-            compare: (a: TestHealthItem, b: TestHealthItem) => a.owner?.localeCompare(b.owner ?? "") ?? -1
+            compare: (a: TestHealthItem, b: TestHealthItem) => a.owners?.[0]?.localeCompare(b.owners?.[0] ?? "") ?? -1
         },
         {
             key: 'hasNotification',
@@ -686,18 +696,18 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
         if (test.user) {
             userIds.push(test.user);
         }
-        if (test.owner) {
-            userIds.push(test.owner);
+        if (test.owners) {
+            userIds = userIds.concat(test.owners);
         }
         if (test.customers) {
             userIds = userIds.concat(test.customers);
         }
         if (userIds.length > 0) {
-            usersInfoCache.fetchUsersInfo(userIds).then((fetchedUsers) => { if (fetchedUsers.length > 0) { test.setUpdated(); if (fetchedUsers.some(u => u?.id === test.owner)) onUpdateItem(test); } });
+            usersInfoCache.fetchUsersInfo(userIds).then((fetchedUsers) => { if (fetchedUsers.length > 0) { test.setUpdated(); if (fetchedUsers.some(u => !!u && !!test.owners?.includes(u.id))) onUpdateItem(test); } });
         }
         // reset deep link direct message state when users info changes
         setDeepLinkState(prev => ({...prev, directMessage: {}}));
-    }, [test.user,test.owner, test.customers]);
+    }, [test.user, test.owners, test.customers]);
 
     // this view is always scoped to one test, backfill its full history for the current stream
     // in case query()'s capped whole-stream pass truncated it
@@ -775,11 +785,11 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
         }
     }, [notificationReportChannel, deepLinkState.notification.url]);
     const getDirectMessageLinkAsync = useCallback(async () => {
-        if (!!test.owner || !!test.customers) {
+        if (!!test.owners || !!test.customers) {
             if (!!deepLinkState.directMessage.url) {
                 return deepLinkState.directMessage.url;
             }
-            const userIds = [test.owner, ...(test.customers ?? [])].filter(id => !!id) as string[];
+            const userIds = [...(test.owners ?? []), ...(test.customers ?? [])].filter(id => !!id) as string[];
             setDeepLinkState(prev => ({...prev, directMessage: {isFetching: true}}));
             let response: DeepLinkResponse | undefined;
             try {
@@ -796,7 +806,7 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
                 }
             }
         }
-    }, [test.owner, test.customers, deepLinkState.directMessage.url]);
+    }, [test.owners, test.customers, deepLinkState.directMessage.url]);
 
     const tags = useMemo(() => test.nameRef?.tagRefs?.keys().map(t => t.name).toArray().sort(), [test]);
 
@@ -819,8 +829,12 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
                         onSelect={(userId?: string) => {
                             switch(userPicker.target) {
                                 case UserType.Owner :
-                                    test.owner = userId;
-                                    onUpdateItem(test);
+                                    if (userId) {
+                                        const owners = new Set(test.owners ?? []);
+                                        owners.add(userId);
+                                        test.owners = owners.keys().toArray();
+                                        onUpdateItem(test);
+                                    }
                                     break;
                                 case UserType.Customers :
                                     if (userId) {
@@ -939,23 +953,21 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
 
                                 <Stack horizontal verticalAlign="start" tokens={{childrenGap: 12}} grow>
                                     <Stack tokens={{childrenGap: 6}} style={{borderRadius: 4}} verticalAlign="start">
-                                        <Label>Owner: </Label>
+                                        <Label>Owners: </Label>
                                         <Stack horizontal tokens={{childrenGap: 6}} wrap>
-                                            {!!test.owner &&
-                                                <Stack style={healthStyles.userTag} horizontal verticalAlign="center">
-                                                    <Text style={{cursor: 'pointer', color:textEmphasisColor(), whiteSpace: 'nowrap'}} title="change owner"
-                                                        onClick={() => setUserPicker({target: UserType.Owner, defaultUser: usersInfoCache.getInfo(test.owner)})}
-                                                    >{usersInfoCache.getInfo(test.owner)?.name ?? <Spinner size={SpinnerSize.xSmall} />}</Text>
-                                                    <FontIcon iconName="Cancel" style={{cursor: 'pointer', fontSize: 11, paddingLeft: 6}} title="remove" onClick={() => {test.owner = undefined; onUpdateItem(test);}}/>
+                                            {test.owners?.map((user, index) =>
+                                                <Stack key={`o-${user}`} style={healthStyles.userTag} horizontal verticalAlign="center">
+                                                    <Text style={{color:textEmphasisColor(), whiteSpace: 'nowrap'}} title={index === 0 ? "primary owner" : undefined}>
+                                                        {usersInfoCache.getInfo(user)?.name ?? <Spinner size={SpinnerSize.xSmall} />}
+                                                    </Text>
+                                                    <FontIcon iconName="Cancel" style={{cursor: 'pointer', fontSize: 11, paddingLeft: 6}} title="remove" onClick={() => {test.owners = test.owners?.filter(o => o !== user); onUpdateItem(test);}}/>
                                                 </Stack>
-                                            }
-                                            {!test.owner &&
-                                                <Stack style={{...healthStyles.userTag, width: 46}} horizontal verticalAlign="center" horizontalAlign="center">
-                                                    <FontIcon iconName="AddTo" style={{cursor: 'pointer', fontSize: 15, padding: 2}} title="add an owner"
-                                                        onClick={() => setUserPicker({target: UserType.Owner})}
-                                                    />
-                                                </Stack>
-                                            }
+                                            )}
+                                            <Stack style={{...healthStyles.userTag, width: 46}} horizontal verticalAlign="center" horizontalAlign="center">
+                                                <FontIcon iconName="AddTo" style={{cursor: 'pointer', fontSize: 15, padding: 2}} title="add an owner"
+                                                    onClick={() => setUserPicker({target: UserType.Owner})}
+                                                />
+                                            </Stack>
                                         </Stack>
                                     </Stack>
                                     <Stack tokens={{childrenGap: 6}} style={{borderRadius: 4}} verticalAlign="start" grow>
@@ -976,8 +988,8 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
                                             </Stack>
                                         </Stack>
                                     </Stack>
-                                    {(!!test.owner || !!test.customers) &&
-                                        <Link onClick={() => { getDirectMessageLinkAsync().then(link => link && window.open(link, '_blank')); }} title="start chat with owner and customers" disabled={deepLinkState.directMessage.isFetching}>
+                                    {(!!test.owners || !!test.customers) &&
+                                        <Link onClick={() => { getDirectMessageLinkAsync().then(link => link && window.open(link, '_blank')); }} title="start chat with owners and customers" disabled={deepLinkState.directMessage.isFetching}>
                                             {!deepLinkState.directMessage.isFetching && <FontIcon iconName="OfficeChatSolid" style={{cursor: 'pointer', fontSize: 17, padding: 2}}/>}
                                             {!!deepLinkState.directMessage.isFetching && <Spinner style={{width: 24}} size={SpinnerSize.small} />}
                                         </Link>
@@ -1122,6 +1134,12 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
 const TestHealthDetailsModal: React.FC<{ test: TestHealthItem, handler: TestDataHandler, onDismiss: () => void, onUpdateItem: (item: TestHealthItem) => void }> = observer(({ test, handler, onDismiss, onUpdateItem }) => {
     const [isCalloutVisible, setCalloutVisible] = useState(false);
     const [isCommitting, setCommitting] = useState(false);
+
+    useEffect(() => {
+        clearTimeout(hoverCardsUnblockTimer);
+        hoverCardsBlocked = true;
+        return () => { hoverCardsUnblockTimer = setTimeout(() => { hoverCardsBlocked = false; }, 500); };
+    }, []);
 
     useEffect(() => {
         if (test.loadStashedTransaction()) {
@@ -1279,7 +1297,7 @@ export const TestAutomationHealth: React.FC<{ handler: TestDataHandler}> = obser
 
             // load audit async
             handler.queryAudits(stateRef.current.items.map(i => i.nameRef))
-                    .then(() => usersInfoCache.fetchUsersInfo(stateRef.current.items.map(i => i.owner).filter(i => !!i) as string[]))
+                    .then(() => usersInfoCache.fetchUsersInfo(stateRef.current.items.flatMap(i => i.owners ?? [])))
                     .then((fetchedUsers) => fetchedUsers.length > 0 && setHealthListState((prev) => ({...prev, items: prev.items.slice()})));
 
             // fetch known test issues for the filtered tests, post aggregation

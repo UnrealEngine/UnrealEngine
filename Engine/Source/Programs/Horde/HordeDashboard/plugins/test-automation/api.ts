@@ -530,8 +530,11 @@ export type TestAuditPost = {
     /// Whether or not the test is under audit
     isUnderAudit?: boolean,
 
-    /// The owner of the test
+    /// The first owner of the test
     owner?: string,
+
+    /// The additional owners of the test (all owners but the first one)
+    altOwners?: string[],
 
     /// The customers of the test
     customers?: string[],

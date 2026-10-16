@@ -794,6 +794,7 @@ export class TestAudit {
     clone(): TestAudit {
         return {
             ...this,
+            owners: this.owners?.slice(),
             customers: this.customers?.slice(),
             notifications: this.notifications? new Map(this.notifications.entries()) : undefined
         };
@@ -805,7 +806,7 @@ export class TestAudit {
     enableSchedule: boolean;
     lastAuditDate?: Date;
     isUnderAudit?: boolean;
-    owner?: string;
+    owners?: string[];
     customers?: string[];
     notifications?: Map<StreamId, WorkflowId>;
     team?: string;

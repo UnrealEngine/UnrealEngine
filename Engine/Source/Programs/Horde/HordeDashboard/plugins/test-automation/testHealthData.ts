@@ -393,12 +393,13 @@ export class TestHealthItem {
         return this.audit?.userInputDate;
     }
 
-    get owner() {
-        return this.audit?.owner;
+    get owners() {
+        return this.audit?.owners;
     }
 
-    set owner(value: string | undefined) {
-        this.getOrStartTransaction().owner = value;
+    set owners(value: string[] | undefined) {
+        if (value && value.length === 0) value = undefined;
+        this.getOrStartTransaction().owners = value;
         this.setUpdated()
     }
 
@@ -472,7 +473,7 @@ export class TestHealthItem {
             this.harness ?? "",
             this.intent ?? "",
             this.notes ?? "",
-            usersInfo?.getInfo(this.owner)?.name ?? this.owner ?? "",
+            this.owners?.map(o => usersInfo?.getInfo(o)?.name ?? o).join(", ") ?? "",
             this.customers?.map(c => usersInfo?.getInfo(c)?.name ?? c).join(', ') ?? "",
             this.notification ?? "",
             this.underAudit.toString(),
@@ -494,7 +495,7 @@ export class TestHealthItem {
             'Harness',
             'Intent',
             'Notes',
-            'Owner',
+            'Owners',
             'Customers',
             'Notification',
             'Under Audit',

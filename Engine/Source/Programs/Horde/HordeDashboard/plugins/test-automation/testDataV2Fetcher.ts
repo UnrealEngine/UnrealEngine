@@ -55,7 +55,8 @@ class TestAuditRecordsV2 extends TestAuditRecords {
             profile: entry.profile,
             intent: entry.intent,
             notes: entry.notes,
-            owner: entry.owner,
+            owner: entry.owners?.[0],
+            altOwners: entry.owners && entry.owners.length > 1 ? entry.owners.slice(1) : undefined,
             customers: entry.customers,
             notifications: entry.notifications?.entries().reduce((obj, [stream, workflow]) => { obj[stream] = workflow; return obj }, {})
         };
@@ -627,7 +628,8 @@ export class TestDataV2 implements TestVersionFetcher {
         const audit = new TestAudit(item.testId, item.userId, auditDate, item.enableSchedule);
         audit.isUnderAudit = item.isUnderAudit;
         audit.lastAuditDate = item.lastAuditDate? new Date(item.lastAuditDate) : undefined;
-        audit.owner = item.owner;
+        const owners = [item.owner, ...(item.altOwners ?? [])].filter(o => !!o) as string[];
+        audit.owners = owners.length > 0 ? owners : undefined;
         audit.customers = item.customers;
         audit.notifications = item.notifications ? new Map(Object.keys(item.notifications).map(stream => [stream, item.notifications![stream]])): undefined;
         audit.team = item.team;
