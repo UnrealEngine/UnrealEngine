@@ -368,11 +368,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Write"))
 	UE_API FMovieSceneBindingProxy AddSpawnableFromClass(UMovieSceneSequence* Sequence, UClass* ClassToSpawn);
 
-	/** Create a cine camera actor and add it to Sequencer */
+	/**
+	 * Create a cine camera actor and add it to Sequencer. When bSpawnable is false and the Sequencer supports Replaceable
+	 * bindings, the camera becomes a Replaceable binding whose actor exists only in the editor preview, so it does not render
+	 * in Movie Render Queue or PIE without a binding override. Use CreateCameraBinding for a camera placed in the level as a
+	 * plain possessable.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
 	UE_API FMovieSceneBindingProxy CreateCamera(bool bSpawnable, ACineCameraActor*& OutActor);
 
-	/** Create a cine camera in the active Sequencer and return its binding. */
+	/**
+	 * Create a cine camera in the active Sequencer and return its binding. A spawnable camera is owned by the sequence.
+	 * Otherwise the camera is a CineCameraActor placed in the level and bound as a plain possessable, so it renders in
+	 * Movie Render Queue and PIE without a binding override.
+	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
 	UE_API FMovieSceneBindingProxy CreateCameraBinding(bool bSpawnable);
 

@@ -33,6 +33,7 @@
 #include "Modules/ModuleManager.h"
 
 #include "Camera/CameraComponent.h"
+#include "CineCameraActor.h"
 #include "ClassViewerFilter.h"
 #include "ClassViewerModule.h"
 #include "Components/ActorComponent.h"
@@ -1848,8 +1849,39 @@ FMovieSceneBindingProxy ULevelSequenceEditorSubsystem::CreateCamera(bool bSpawna
 
 FMovieSceneBindingProxy ULevelSequenceEditorSubsystem::CreateCameraBinding(bool bSpawnable)
 {
+	// One transaction covers the creation and the conversion below, so undo removes the camera in one step
+	const FScopedTransaction Transaction(LOCTEXT("CreateCameraBinding", "Create Camera"));
+
 	ACineCameraActor* CameraActor = nullptr;
-	return CreateCamera(bSpawnable, CameraActor);
+	const FMovieSceneBindingProxy Binding = CreateCamera(bSpawnable, CameraActor);
+	if (bSpawnable || !Binding.BindingID.IsValid() || !GetCustomBindingType(Binding))
+	{
+		return Binding;
+	}
+
+	// FSequencerUtilities::CreateCamera turns a non-spawnable camera into a Replaceable binding, whose actor exists only in the editor preview.
+	// Convert it to a plain possessable so the camera is a level actor that renders in Movie Render Queue and PIE.
+	// The binding GUID is kept, so the Camera Cut section created for the camera still resolves.
+	const FMovieSceneBindingProxy Possessable = ConvertToPossessable(Binding);
+	if (!Possessable.BindingID.IsValid())
+	{
+		RaiseScriptingError(TEXT("CreateCameraBinding failed: the camera binding could not be converted to a possessable"));
+		return Possessable;
+	}
+
+	// CreateCamera piloted the viewport to the preview actor, which the conversion destroyed. Pilot the level camera instead, as the spawnable path does.
+	if (const TSharedPtr<ISequencer> Sequencer = GetActiveSequencer())
+	{
+		for (const TWeakObjectPtr<> WeakObject : Sequencer->FindBoundObjects(Possessable.BindingID, Sequencer->GetFocusedTemplateID()))
+		{
+			if (ACineCameraActor* const LevelCamera = Cast<ACineCameraActor>(WeakObject.Get()))
+			{
+				FSequencerUtilities::LockCameraActorToViewport(Sequencer, LevelCamera);
+				break;
+			}
+		}
+	}
+	return Possessable;
 }
 
 namespace
