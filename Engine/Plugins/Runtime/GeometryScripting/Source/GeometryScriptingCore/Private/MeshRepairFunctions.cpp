@@ -192,6 +192,17 @@ UDynamicMesh* UGeometryScriptLibrary_MeshRepairFunctions::FillAllMeshHoles(
 	case EGeometryScriptFillHolesMethod::PlanarProjection:
 		HoleFiller.FillType = EHoleFillOpFillType::Planar;
 		break;
+	case EGeometryScriptFillHolesMethod::SmoothFill:
+		HoleFiller.FillType = EHoleFillOpFillType::Smooth;
+		HoleFiller.SmoothFillOptions.bConstrainToHoleInterior = FillOptions.SmoothFillOptions.bConstrainToHoleInterior;
+		// Clamp the numeric options to the ranges the Hole Fill tool enforces, as scripted callers bypass the property metadata clamps
+		HoleFiller.SmoothFillOptions.InteriorSmoothness = FMath::Clamp(FillOptions.SmoothFillOptions.InteriorSmoothness, 0.0, 100.0);
+		HoleFiller.SmoothFillOptions.RemeshingExteriorRegionWidth = FMath::Max(0, FillOptions.SmoothFillOptions.RemeshingExteriorRegionWidth);
+		HoleFiller.SmoothFillOptions.SmoothingExteriorRegionWidth = FMath::Max(0, FillOptions.SmoothFillOptions.SmoothingExteriorRegionWidth);
+		HoleFiller.SmoothFillOptions.SmoothingInteriorRegionWidth = FMath::Max(0, FillOptions.SmoothFillOptions.SmoothingInteriorRegionWidth);
+		HoleFiller.SmoothFillOptions.FillDensityScalar = FMath::Clamp(FillOptions.SmoothFillOptions.FillDensityScalar, 0.001, 10.0);
+		HoleFiller.SmoothFillOptions.bProjectDuringRemesh = FillOptions.SmoothFillOptions.bProjectDuringRemesh;
+		break;
 	}
 	HoleFiller.FillOptions.bRemoveIsolatedTriangles = FillOptions.bDeleteIsolatedTriangles;
 	HoleFiller.FillOptions.bQuickFillSmallHoles = true;
