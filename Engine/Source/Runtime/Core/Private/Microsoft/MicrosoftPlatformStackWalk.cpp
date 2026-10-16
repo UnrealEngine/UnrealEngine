@@ -138,6 +138,7 @@ int32 FMicrosoftPlatformStackWalk::CaptureStackTraceInternal(uint64* OutBacktrac
 				// ARM64 leaf functions have no unwind metadata and retain their return address in LR;
 				// unlike x64, a return address must not be popped from SP when simulating their return.
 				ProgramCounter = ContextCopy.Lr;
+				ContextCopy.Lr = 0;
 #else
 				// https://docs.microsoft.com/en-us/cpp/build/x64-calling-convention?view=msvc-170
 				// Some functions are 'leaf' functions and do not have unwind info, they can be unwound

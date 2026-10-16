@@ -70,10 +70,15 @@ static HANDLE GProcessHandle = INVALID_HANDLE_VALUE;
 static const TCHAR* CrashReporterSettings = TEXT("/Script/UnrealEd.CrashReporterSettings");
 
 // NOTE: Make sure to enable Stack Frame pointers: bOmitFramePointers = false, or /Oy-
+// RtlCaptureStackBackTrace drops frames on native ARM64, so it uses the unwind-table walk instead.
+#if PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
+#define USE_FAST_STACKTRACE 0
+#else
 #define USE_FAST_STACKTRACE 1
+#endif
 
-// Uses StackWalk64 interface which is more reliable, but 500-1000x slower than the fast stacktrace.
-#define USE_SLOW_STACKTRACE 0
+// Walks the unwind tables via RtlVirtualUnwind, which is more reliable than the fast stacktrace but slower.
+#define USE_SLOW_STACKTRACE !USE_FAST_STACKTRACE
 
 // Use _NT_SYMBOL_PATH for non development builds. We don't want shipping crash reporter to try to 
 // access build servers for example.
