@@ -190,6 +190,10 @@ int32 UODSCServerCommandlet::Main(FString const& InParams)
 	int32 IdleTimeoutSeconds = 180;
 	FParse::Value(*InParams, TEXT("timeout="), IdleTimeoutSeconds);
 
+	// How often the server logs that it is listening and how many clients are connected. Zero turns the periodic line off.
+	float HeartbeatSeconds = 30.0f;
+	FParse::Value(*InParams, TEXT("heartbeat="), HeartbeatSeconds);
+
 	FCookOnTheFlyNetworkServerOptions NetworkServerOptions;
 	NetworkServerOptions.Protocol = FParse::Param(*InParams, TEXT("PlatformProtocol")) ? ECookOnTheFlyNetworkServerProtocol::Platform : ECookOnTheFlyNetworkServerProtocol::Tcp;
 	FParse::Value(*InParams, TEXT("port="), NetworkServerOptions.Port);
@@ -328,6 +332,8 @@ int32 UODSCServerCommandlet::Main(FString const& InParams)
 	bool bHadConnection = false;
 	double LastConnectionTime = FPlatformTime::Seconds();
 	double LastTickTime = FPlatformTime::Seconds();
+	double LastHeartbeatTime = FPlatformTime::Seconds();
+	int32 LastLoggedConnections = 0;
 
 	// Commandlets never reach FEngineLoop::Init, which is where GIsRunning is normally set.
 	// The platform error output devices clear it on a fatal error, so a crash handled on another thread ends this loop instead of leaving 
@@ -373,6 +379,17 @@ int32 UODSCServerCommandlet::Main(FString const& InParams)
 		{
 			CollectOdscGarbage();
 			bCollectWhenIdle = false;
+		}
+
+		// The ready line is logged once and scrolls away, so repeat it with the client count, and log at once when the count changes.
+		const double HeartbeatNow = FPlatformTime::Seconds();
+		const int32 NumConnections = NetworkServer->NumConnections();
+		const bool bConnectionsChanged = NumConnections != LastLoggedConnections;
+		if (bConnectionsChanged || (HeartbeatSeconds > 0.0f && HeartbeatNow - LastHeartbeatTime >= HeartbeatSeconds))
+		{
+			UE_LOGF(LogCook, Display, "ODSC server is ready for connections on %ls, %d client(s) connected", *ListenAddresses[0]->ToString(true), NumConnections);
+			LastHeartbeatTime = HeartbeatNow;
+			LastLoggedConnections = NumConnections;
 		}
 
 		if (bForceClose)
