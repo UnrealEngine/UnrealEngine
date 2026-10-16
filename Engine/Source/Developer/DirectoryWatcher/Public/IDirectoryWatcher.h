@@ -62,7 +62,12 @@ public:
 	virtual ~IDirectoryWatcher() = default;
 
 	/**
-	 * Register a callback to fire when directories are changed
+	 * Register a callback to fire when directories are changed. Callbacks are always invoked on the game thread.
+	 * Can be called from any thread. Off the game thread the registration is applied later on the game thread: this returns
+	 * true with a valid handle, a failure is only logged, and changes made before the registration is applied are not reported.
+	 * The same applies when called from within a callback, where the registration is applied once all callbacks have been invoked.
+	 * If the delegate stops being bound (eg, its object is destroyed) without being unregistered, the registration is removed the next
+	 * time a change is reported to it, and unregistering it afterwards returns false.
 	 *
 	 * @param	Directory to watch
 	 * @param	Delegate to add to our callback list
@@ -73,6 +78,9 @@ public:
 
 	/**
 	 * Unregisters a callback to fire when directories are changed
+	 * Can be called from any thread. Off the game thread the unregistration is applied later on the game thread, in order with
+	 * other requests, and this returns true; the callback can still fire until then. When called from within a callback, this also
+	 * returns true and the unregistration is applied once all callbacks have been invoked, but the callback isn't invoked again.
 	 *
 	 * @param	Directory to stop watching
 	 * @param	Handle to the delegate to remove from our callback list

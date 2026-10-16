@@ -3,9 +3,12 @@
 #include "DirectoryWatcherProxy.h"
 #include "DirectoryWatcherPrivate.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Async/UniqueLock.h"
+#include "CoreGlobals.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Tasks/Task.h"
+#include "Templates/UnrealTemplate.h"
 
 namespace DirectoryWatcherProxyUtil
 {
@@ -22,6 +25,8 @@ FString GetAbsolutePath(const FString& InDirectory)
 FDirectoryWatcherProxy::FDirectoryWatcherProxy()
 	: Inner(nullptr)
 	, bWatchMapPendingSort(false)
+	, bIsTicking(false)
+	, DeferredOperations(MakeShared<FDeferredOperations, ESPMode::ThreadSafe>())
 {
 	if (FParse::Param(FCommandLine::Get(), TEXT("NoDirectoryWatcher")))
 	{
@@ -40,49 +45,192 @@ FDirectoryWatcherProxy::~FDirectoryWatcherProxy()
 
 bool FDirectoryWatcherProxy::RegisterDirectoryChangedCallback_Handle(const FString& Directory, const FDirectoryChanged& InDelegate, FDelegateHandle& Handle, uint32 Flags)
 {
-	if (!Inner)
+	// The handle is the proxy's own rather than the OS watcher's so that it can be returned before a deferred registration is applied
+	const FDelegateHandle NewHandle(FDelegateHandle::GenerateNewHandle);
+
+	// During Tick's dispatch the request is queued too, because applying it would modify the containers being iterated
+	if (IsInGameThread() && !bIsTicking)
 	{
-		Handle = FDelegateHandle(FDelegateHandle::GenerateNewHandle);
+		ApplyDeferredOperations();
+		if (!RegisterDirectoryChangedCallback_GameThread(Directory, InDelegate, NewHandle, Flags))
+		{
+			return false;
+		}
+	}
+	else
+	{
+		QueueDeferredOperation(FDeferredOperation{ Directory, InDelegate, NewHandle, Flags, /*bIsRegistration*/ true });
 	}
 
-	if (!Inner || Inner->RegisterDirectoryChangedCallback_Handle(Directory, InDelegate, Handle, Flags))
-	{
-		TArray<FWatchCallback>& WatchCallbacks = WatchMap.FindOrAdd(DirectoryWatcherProxyUtil::GetAbsolutePath(Directory));
-		WatchCallbacks.Add(FWatchCallback{ InDelegate, Handle, Flags });
-		bWatchMapPendingSort = true;
-		return true;
-	}
-
-	return false;
+	Handle = NewHandle;
+	return true;
 }
 
 bool FDirectoryWatcherProxy::UnregisterDirectoryChangedCallback_Handle(const FString& Directory, FDelegateHandle InHandle)
 {
-	const bool bSuccess = !Inner || Inner->UnregisterDirectoryChangedCallback_Handle(Directory, InHandle);
-
-	const FString WatchPath = DirectoryWatcherProxyUtil::GetAbsolutePath(Directory);
-	if (TArray<FWatchCallback>* WatchCallbacks = WatchMap.Find(WatchPath))
+	// During Tick's dispatch the request is queued too, because applying it would modify the containers being iterated
+	if (IsInGameThread() && !bIsTicking)
 	{
-		WatchCallbacks->RemoveAll([&InHandle](const FWatchCallback& InWatchCallback)
+		ApplyDeferredOperations();
+		return UnregisterDirectoryChangedCallback_GameThread(Directory, InHandle);
+	}
+
+	if (IsInGameThread())
+	{
+		// Unregistering from within a callback: stop the callback being invoked straight away, as it was before unregistrations from
+		// callbacks were queued, so that what it's bound to can be destroyed. Only a flag is set, so nothing being iterated is modified.
+		if (TArray<FWatchCallback>* WatchCallbacks = WatchMap.Find(DirectoryWatcherProxyUtil::GetAbsolutePath(Directory)))
 		{
-			return InWatchCallback.InnerHandle == InHandle;
-		});
-		if (WatchCallbacks->Num() == 0)
-		{
-			WatchMap.Remove(WatchPath);
+			if (FWatchCallback* WatchCallback = WatchCallbacks->FindByPredicate([&InHandle](const FWatchCallback& InWatchCallback) { return InWatchCallback.Handle == InHandle; }))
+			{
+				*WatchCallback->UnregisterPending = true;
+			}
 		}
+	}
+
+	QueueDeferredOperation(FDeferredOperation{ Directory, FDirectoryChanged(), InHandle, 0, /*bIsRegistration*/ false });
+	return true;
+}
+
+bool FDirectoryWatcherProxy::RegisterDirectoryChangedCallback_GameThread(const FString& Directory, const FDirectoryChanged& InDelegate, FDelegateHandle Handle, uint32 Flags)
+{
+	TSharedRef<bool> UnregisterPending = MakeShared<bool>(false);
+
+	FDelegateHandle InnerHandle;
+	if (Inner)
+	{
+		// The internal directory watcher calls its delegates directly, so it's given a wrapper that can suppress the callback while an
+		// unregistration is pending. Each wrapper also has its own handle, so registrations of copies of one delegate stay independent.
+		// The wrapper is only invoked during Tick's dispatch, so unregistering from it is deferred. The wrapper is destroyed with Inner,
+		// before the proxy, so capturing this is safe.
+		const FDirectoryChanged InnerDelegate = FDirectoryChanged::CreateLambda([this, Directory, Handle, InDelegate, UnregisterPending](const TArray<FFileChangeData>& FileChanges)
+		{
+			if (*UnregisterPending)
+			{
+				return;
+			}
+
+			if (!InDelegate.IsBound())
+			{
+				// What the delegate was bound to was destroyed without unregistering, so clean up the registration
+				UnregisterDirectoryChangedCallback_Handle(Directory, Handle);
+				return;
+			}
+
+			InDelegate.Execute(FileChanges);
+		});
+
+		if (!Inner->RegisterDirectoryChangedCallback_Handle(Directory, InnerDelegate, InnerHandle, Flags))
+		{
+			return false;
+		}
+	}
+
+	TArray<FWatchCallback>& WatchCallbacks = WatchMap.FindOrAdd(DirectoryWatcherProxyUtil::GetAbsolutePath(Directory));
+	WatchCallbacks.Add(FWatchCallback{ InDelegate, Handle, InnerHandle, Flags, MoveTemp(UnregisterPending), Directory });
+	bWatchMapPendingSort = true;
+	return true;
+}
+
+bool FDirectoryWatcherProxy::UnregisterDirectoryChangedCallback_GameThread(const FString& Directory, FDelegateHandle InHandle)
+{
+	const FString WatchPath = DirectoryWatcherProxyUtil::GetAbsolutePath(Directory);
+	TArray<FWatchCallback>* WatchCallbacks = WatchMap.Find(WatchPath);
+	if (!WatchCallbacks)
+	{
+		return false;
+	}
+
+	const int32 CallbackIndex = WatchCallbacks->IndexOfByPredicate([&InHandle](const FWatchCallback& InWatchCallback)
+	{
+		return InWatchCallback.Handle == InHandle;
+	});
+	if (CallbackIndex == INDEX_NONE)
+	{
+		return false;
+	}
+
+	const bool bSuccess = !Inner || Inner->UnregisterDirectoryChangedCallback_Handle(Directory, (*WatchCallbacks)[CallbackIndex].InnerHandle);
+
+	WatchCallbacks->RemoveAt(CallbackIndex);
+	if (WatchCallbacks->Num() == 0)
+	{
+		WatchMap.Remove(WatchPath);
 	}
 
 	return bSuccess;
 }
 
+void FDirectoryWatcherProxy::QueueDeferredOperation(FDeferredOperation&& Operation)
+{
+	bool bScheduleApply = false;
+	{
+		UE::TUniqueLock Lock(DeferredOperations->Mutex);
+		DeferredOperations->Operations.Add(MoveTemp(Operation));
+		if (!DeferredOperations->bIsApplyScheduled)
+		{
+			DeferredOperations->bIsApplyScheduled = true;
+			bScheduleApply = true;
+		}
+	}
+
+	if (bScheduleApply)
+	{
+		// A game-thread task rather than Tick, because only the editor engine ticks the directory watcher and commandlets also
+		// register watches. The task and the proxy's destruction both happen on the game thread, so the pin can't race the destructor.
+		// If the task runs from within a callback during Tick it leaves the operations queued, and Tick applies them after dispatch.
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, WeakDeferredOperations = TWeakPtr<FDeferredOperations, ESPMode::ThreadSafe>(DeferredOperations)]()
+		{
+			if (WeakDeferredOperations.Pin() && !bIsTicking)
+			{
+				ApplyDeferredOperations();
+			}
+		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+	}
+}
+
+void FDirectoryWatcherProxy::ApplyDeferredOperations()
+{
+	check(IsInGameThread());
+
+	TArray<FDeferredOperation> Operations;
+	{
+		UE::TUniqueLock Lock(DeferredOperations->Mutex);
+		Operations = MoveTemp(DeferredOperations->Operations);
+		DeferredOperations->bIsApplyScheduled = false;
+	}
+
+	for (const FDeferredOperation& Operation : Operations)
+	{
+		if (Operation.bIsRegistration)
+		{
+			if (!RegisterDirectoryChangedCallback_GameThread(Operation.Directory, Operation.Delegate, Operation.Handle, Operation.WatchFlags))
+			{
+				UE_LOGF(LogDirectoryWatcher, Warning, "Failed to watch %ls; the watch was deferred, so the failure can't be returned to the caller.", *Operation.Directory);
+			}
+		}
+		else
+		{
+			UnregisterDirectoryChangedCallback_GameThread(Operation.Directory, Operation.Handle);
+		}
+	}
+}
+
 void FDirectoryWatcherProxy::Tick(float DeltaSeconds)
 {
-	if (Inner)
+	ApplyDeferredOperations();
+
 	{
-		Inner->Tick(DeltaSeconds);
+		TGuardValue<bool> TickingGuard(bIsTicking, true);
+		if (Inner)
+		{
+			Inner->Tick(DeltaSeconds);
+		}
+		ProcessPendingChanges();
 	}
-	ProcessPendingChanges();
+
+	// Apply anything queued during dispatch, which the scheduled task skipped
+	ApplyDeferredOperations();
 }
 
 bool FDirectoryWatcherProxy::DumpStats()
@@ -178,6 +326,20 @@ void FDirectoryWatcherProxy::ProcessPendingChanges()
 	// Notify everything
 	for (const auto& PendingNotifyPair : PendingNotifies)
 	{
-		PendingNotifyPair.Key->Delegate.ExecuteIfBound(PendingNotifyPair.Value);
+		const FWatchCallback& WatchCallback = *PendingNotifyPair.Key;
+		if (*WatchCallback.UnregisterPending)
+		{
+			continue;
+		}
+
+		if (!WatchCallback.Delegate.IsBound())
+		{
+			// What the delegate was bound to was destroyed without unregistering, so clean up the registration (deferred, as this is
+			// called during Tick's dispatch)
+			UnregisterDirectoryChangedCallback_Handle(WatchCallback.Directory, WatchCallback.Handle);
+			continue;
+		}
+
+		WatchCallback.Delegate.Execute(PendingNotifyPair.Value);
 	}
 }

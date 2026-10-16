@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
+#include "Async/Async.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -17,7 +18,10 @@ struct FDirectoryWatcherTestPayload
 	FString WorkingDir;
 	TMap<FString, FFileChangeData::EFileChangeAction> ReportedChanges;
 
-	FDirectoryWatcherTestPayload(const FString& InWorkingDir, uint32 Flags = 0)
+	/** Whether the registration call returned true; set before the constructor returns, even when registering off the game thread */
+	bool bRegistrationSucceeded = false;
+
+	FDirectoryWatcherTestPayload(const FString& InWorkingDir, uint32 Flags = 0, bool bRegisterOffGameThread = false)
 		: WorkingDir(InWorkingDir)
 	{
 		IFileManager::Get().MakeDirectory(*WorkingDir, true);
@@ -26,7 +30,19 @@ struct FDirectoryWatcherTestPayload
 		if (IDirectoryWatcher* DirectoryWatcher = Module.Get())
 		{
 			auto Callback = IDirectoryWatcher::FDirectoryChanged::CreateRaw(this, &FDirectoryWatcherTestPayload::OnDirectoryChanged);
-			DirectoryWatcher->RegisterDirectoryChangedCallback_Handle(WorkingDir, Callback, WatcherDelegate, Flags);
+			if (bRegisterOffGameThread)
+			{
+				// A dedicated thread rather than a task, because waiting on a task from the game thread can run it inline
+				Async(EAsyncExecution::Thread, [this, DirectoryWatcher, Callback, Flags]()
+				{
+					check(!IsInGameThread());
+					bRegistrationSucceeded = DirectoryWatcher->RegisterDirectoryChangedCallback_Handle(WorkingDir, Callback, WatcherDelegate, Flags);
+				}).Wait();
+			}
+			else
+			{
+				bRegistrationSucceeded = DirectoryWatcher->RegisterDirectoryChangedCallback_Handle(WorkingDir, Callback, WatcherDelegate, Flags);
+			}
 		}
 	}
 	~FDirectoryWatcherTestPayload()
@@ -386,6 +402,253 @@ bool FDirectoryWatcherCreateDualWatchersTest::RunTest(const FString& Parameters)
 			}, TestTickDelay));
 
 		}, TestTickDelay));
+
+	return true;
+}
+
+// Registering off the game thread is deferred to the game thread; the handle must be usable immediately.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDirectoryWatcherRegisterOffGameThreadTest, "System.Plugins.Directory Watcher.Register Off Game Thread", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDirectoryWatcherRegisterOffGameThreadTest::RunTest(const FString& Parameters)
+{
+	const FString WorkingDir = DirectoryWatcherTests::GetWorkingDir();
+
+	static const TCHAR* Filename = TEXT("offgamethread.tmp");
+
+	TSharedPtr<FDirectoryWatcherTestPayload> Test = MakeShareable(new FDirectoryWatcherTestPayload(WorkingDir, 0, /*bRegisterOffGameThread*/ true));
+	TestTrue(TEXT("Registration off the game thread returns true"), Test->bRegistrationSucceeded);
+	TestTrue(TEXT("Registration off the game thread returns a valid handle"), Test->WatcherDelegate.IsValid());
+
+	// Give the deferred registration and the stream time to start up before doing the test
+	AddCommand(new FDelayedFunctionLatentCommand([this, WorkingDir, Test]{
+
+		FFileHelper::SaveStringToFile(TEXT(""), *(WorkingDir / Filename));
+
+		AddCommand(new FDelayedFunctionLatentCommand([this, Test]{
+
+			FFileChangeData::EFileChangeAction* Action = Test->ReportedChanges.Find(Filename);
+
+			if (!Action || *Action != FFileChangeData::FCA_Added)
+			{
+				UE_LOGF(LogDirectoryWatcherTests, Error, "New file '%ls' was not reported as being added to a directory watched from off the game thread.", Filename);
+			}
+
+		}, TestTickDelay));
+
+	}, TestTickDelay));
+
+	return true;
+}
+
+namespace DirectoryWatcherTests
+{
+	IDirectoryWatcher* GetDirectoryWatcher()
+	{
+		return FModuleManager::LoadModuleChecked<FDirectoryWatcherModule>(TEXT("DirectoryWatcher")).Get();
+	}
+
+	/** Reports a change to a file in the given directory, either by writing the file or as an external change */
+	void ReportFileChange(const FString& Directory, const TCHAR* Filename, bool bExternal)
+	{
+		if (bExternal)
+		{
+			const FFileChangeData FileChange(Directory / Filename, FFileChangeData::FCA_Added);
+			FModuleManager::LoadModuleChecked<FDirectoryWatcherModule>(TEXT("DirectoryWatcher")).RegisterExternalChanges(MakeArrayView(&FileChange, 1));
+		}
+		else
+		{
+			FFileHelper::SaveStringToFile(TEXT(""), *(Directory / Filename));
+		}
+	}
+
+	/** Two watches of one directory, each of which unregisters the other when it's invoked, so only one should ever be invoked */
+	struct FMutualUnregisterPayload
+	{
+		FString WorkingDir;
+		FDelegateHandle Handles[2];
+		int32 NumInvocations[2] = { 0, 0 };
+
+		/** The handle unregistered from within a callback, kept to check that the unregistration was applied */
+		FDelegateHandle UnregisteredHandle;
+
+		bool bUnregisterFromCallbackSucceeded = true;
+
+		explicit FMutualUnregisterPayload(const FString& InWorkingDir)
+			: WorkingDir(InWorkingDir)
+		{
+			IFileManager::Get().MakeDirectory(*WorkingDir, true);
+
+			if (IDirectoryWatcher* DirectoryWatcher = GetDirectoryWatcher())
+			{
+				for (int32 Index = 0; Index < UE_ARRAY_COUNT(Handles); ++Index)
+				{
+					DirectoryWatcher->RegisterDirectoryChangedCallback_Handle(WorkingDir, IDirectoryWatcher::FDirectoryChanged::CreateRaw(this, &FMutualUnregisterPayload::OnDirectoryChanged, Index), Handles[Index]);
+				}
+			}
+		}
+
+		~FMutualUnregisterPayload()
+		{
+			if (IDirectoryWatcher* DirectoryWatcher = GetDirectoryWatcher())
+			{
+				for (const FDelegateHandle& Handle : Handles)
+				{
+					if (Handle.IsValid())
+					{
+						DirectoryWatcher->UnregisterDirectoryChangedCallback_Handle(WorkingDir, Handle);
+					}
+				}
+			}
+
+			IFileManager::Get().DeleteDirectory(*WorkingDir, false, true);
+		}
+
+		void OnDirectoryChanged(const TArray<FFileChangeData>& InFileChanges, int32 Index)
+		{
+			++NumInvocations[Index];
+
+			FDelegateHandle& OtherHandle = Handles[1 - Index];
+			if (OtherHandle.IsValid())
+			{
+				bUnregisterFromCallbackSucceeded &= GetDirectoryWatcher()->UnregisterDirectoryChangedCallback_Handle(WorkingDir, OtherHandle);
+				UnregisteredHandle = OtherHandle;
+				OtherHandle.Reset();
+			}
+		}
+
+		void CheckResults(const TCHAR* ChangeDescription)
+		{
+			if (NumInvocations[0] == 0 && NumInvocations[1] == 0)
+			{
+				UE_LOGF(LogDirectoryWatcherTests, Error, "Neither watch was invoked for %ls.", ChangeDescription);
+			}
+			else if (NumInvocations[0] != 0 && NumInvocations[1] != 0)
+			{
+				UE_LOGF(LogDirectoryWatcherTests, Error, "A watch was invoked for %ls after being unregistered from within another watch's callback.", ChangeDescription);
+			}
+
+			if (!bUnregisterFromCallbackSucceeded)
+			{
+				UE_LOGF(LogDirectoryWatcherTests, Error, "Unregistering from within a callback for %ls returned false.", ChangeDescription);
+			}
+
+			// Outside of dispatch, so this is applied immediately, and fails if the earlier unregistration was applied
+			if (UnregisteredHandle.IsValid() && GetDirectoryWatcher()->UnregisterDirectoryChangedCallback_Handle(WorkingDir, UnregisteredHandle))
+			{
+				UE_LOGF(LogDirectoryWatcherTests, Error, "Unregistering from within a callback for %ls was not applied after the callbacks were invoked.", ChangeDescription);
+			}
+		}
+	};
+
+	/** A watch whose delegate is unbound straight after registering, as if its object had been destroyed without unregistering */
+	struct FDeadDelegatePayload
+	{
+		struct FReceiver
+		{
+			void OnDirectoryChanged(const TArray<FFileChangeData>& InFileChanges)
+			{
+			}
+		};
+
+		FString WorkingDir;
+		FDelegateHandle Handle;
+		bool bRegistrationSucceeded = false;
+
+		explicit FDeadDelegatePayload(const FString& InWorkingDir)
+			: WorkingDir(InWorkingDir)
+		{
+			IFileManager::Get().MakeDirectory(*WorkingDir, true);
+
+			if (IDirectoryWatcher* DirectoryWatcher = GetDirectoryWatcher())
+			{
+				// The receiver is destroyed when this goes out of scope, which unbinds the delegate
+				TSharedRef<FReceiver> Receiver = MakeShared<FReceiver>();
+				bRegistrationSucceeded = DirectoryWatcher->RegisterDirectoryChangedCallback_Handle(WorkingDir, IDirectoryWatcher::FDirectoryChanged::CreateSP(Receiver, &FReceiver::OnDirectoryChanged), Handle);
+			}
+		}
+
+		~FDeadDelegatePayload()
+		{
+			if (IDirectoryWatcher* DirectoryWatcher = GetDirectoryWatcher())
+			{
+				DirectoryWatcher->UnregisterDirectoryChangedCallback_Handle(WorkingDir, Handle);
+			}
+
+			IFileManager::Get().DeleteDirectory(*WorkingDir, false, true);
+		}
+
+		void CheckResults(const TCHAR* ChangeDescription)
+		{
+			if (!bRegistrationSucceeded)
+			{
+				UE_LOGF(LogDirectoryWatcherTests, Error, "Registering a watch to be left with an unbound delegate failed.");
+			}
+			// Fails if the registration was cleaned up when the change was reported
+			else if (GetDirectoryWatcher()->UnregisterDirectoryChangedCallback_Handle(WorkingDir, Handle))
+			{
+				UE_LOGF(LogDirectoryWatcherTests, Error, "A watch with an unbound delegate was not removed when %ls was reported to it.", ChangeDescription);
+			}
+		}
+	};
+}
+
+// Unregistering a watch from within another watch's callback must stop it being invoked straight away, and must be applied once the callbacks have been invoked.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDirectoryWatcherUnregisterDuringCallbackTest, "System.Plugins.Directory Watcher.Unregister During Callback", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDirectoryWatcherUnregisterDuringCallbackTest::RunTest(const FString& Parameters)
+{
+	const FString OSWorkingDir = DirectoryWatcherTests::GetWorkingDir() / TEXT("UnregisterDuringCallbackOS") / TEXT("");
+	const FString ExternalWorkingDir = DirectoryWatcherTests::GetWorkingDir() / TEXT("UnregisterDuringCallbackExternal") / TEXT("");
+
+	static const TCHAR* Filename = TEXT("unregister.tmp");
+
+	// The OS watcher and the proxy's external changes are dispatched separately, so each is tested in its own directory
+	TSharedPtr<DirectoryWatcherTests::FMutualUnregisterPayload> OSTest = MakeShared<DirectoryWatcherTests::FMutualUnregisterPayload>(OSWorkingDir);
+	TSharedPtr<DirectoryWatcherTests::FMutualUnregisterPayload> ExternalTest = MakeShared<DirectoryWatcherTests::FMutualUnregisterPayload>(ExternalWorkingDir);
+
+	// Give the stream time to start up before doing the test
+	AddCommand(new FDelayedFunctionLatentCommand([this, OSWorkingDir, ExternalWorkingDir, OSTest, ExternalTest]{
+
+		DirectoryWatcherTests::ReportFileChange(OSWorkingDir, Filename, /*bExternal*/ false);
+		DirectoryWatcherTests::ReportFileChange(ExternalWorkingDir, Filename, /*bExternal*/ true);
+
+		AddCommand(new FDelayedFunctionLatentCommand([this, OSTest, ExternalTest]{
+
+			OSTest->CheckResults(TEXT("a change reported by the OS"));
+			ExternalTest->CheckResults(TEXT("an external change"));
+
+		}, TestTickDelay));
+
+	}, TestTickDelay));
+
+	return true;
+}
+
+// A watch whose delegate stops being bound without being unregistered must be removed the next time a change is reported to it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDirectoryWatcherDeadDelegateCleanupTest, "System.Plugins.Directory Watcher.Dead Delegate Cleanup", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDirectoryWatcherDeadDelegateCleanupTest::RunTest(const FString& Parameters)
+{
+	const FString OSWorkingDir = DirectoryWatcherTests::GetWorkingDir() / TEXT("DeadDelegateOS") / TEXT("");
+	const FString ExternalWorkingDir = DirectoryWatcherTests::GetWorkingDir() / TEXT("DeadDelegateExternal") / TEXT("");
+
+	static const TCHAR* Filename = TEXT("deaddelegate.tmp");
+
+	// The OS watcher and the proxy's external changes are dispatched separately, so each is tested in its own directory
+	TSharedPtr<DirectoryWatcherTests::FDeadDelegatePayload> OSTest = MakeShared<DirectoryWatcherTests::FDeadDelegatePayload>(OSWorkingDir);
+	TSharedPtr<DirectoryWatcherTests::FDeadDelegatePayload> ExternalTest = MakeShared<DirectoryWatcherTests::FDeadDelegatePayload>(ExternalWorkingDir);
+
+	// Give the stream time to start up before doing the test
+	AddCommand(new FDelayedFunctionLatentCommand([this, OSWorkingDir, ExternalWorkingDir, OSTest, ExternalTest]{
+
+		DirectoryWatcherTests::ReportFileChange(OSWorkingDir, Filename, /*bExternal*/ false);
+		DirectoryWatcherTests::ReportFileChange(ExternalWorkingDir, Filename, /*bExternal*/ true);
+
+		AddCommand(new FDelayedFunctionLatentCommand([this, OSTest, ExternalTest]{
+
+			OSTest->CheckResults(TEXT("a change reported by the OS"));
+			ExternalTest->CheckResults(TEXT("an external change"));
+
+		}, TestTickDelay));
+
+	}, TestTickDelay));
 
 	return true;
 }
