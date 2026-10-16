@@ -176,6 +176,12 @@ namespace UE::SemanticSearch
 
 	bool FAssetProcessorManager::GetOrCreateTask(const FAssetData& InAssetData, TFunctionRef<void(const TSharedRef<Private::FSemanticSearchBuildCacheTask>&)> InApply)
 	{
+		if (!ISemanticSearchModule::IsEnabled())
+		{
+			UE_LOGF(LogSemanticSearch, Warning, "Indexing data request rejected: semantic search is disabled.");
+			return false;
+		}
+
 		TSharedPtr<IAssetProcessor> AssetProcessor = GetProcessorForAsset(InAssetData);
 		if (!AssetProcessor)
 		{
@@ -353,6 +359,15 @@ namespace UE::SemanticSearch
 		TFunction<void(const FAssetData& Asset, FAssetIndexingResult&&, FString&&, EAssetIndexFailureReason)> OnAssetResult,
 		bool bBuildOnMiss)
 	{
+		if (!ISemanticSearchModule::IsEnabled())
+		{
+			for (const FAssetData& Asset : Assets)
+			{
+				OnAssetResult(Asset, {}, FString(TEXT("Semantic search is disabled.")), EAssetIndexFailureReason::None);
+			}
+			return;
+		}
+
 		using namespace DerivedData;
 
 		TArray<Private::FBatchDDCEntry> Entries;
@@ -407,6 +422,15 @@ namespace UE::SemanticSearch
 		TFunction<void(const FAssetData& Asset, FAssetIndexingResult&&, FString&&, EAssetIndexFailureReason)> OnAssetResult,
 		bool bBuildOnMiss)
 	{
+		if (!ISemanticSearchModule::IsEnabled())
+		{
+			for (const FAssetData& Asset : Assets)
+			{
+				OnAssetResult(Asset, {}, FString(TEXT("Semantic search is disabled.")), EAssetIndexFailureReason::None);
+			}
+			return;
+		}
+
 		using namespace DerivedData;
 
 		TArray<Private::FBatchDDCEntry> Entries;

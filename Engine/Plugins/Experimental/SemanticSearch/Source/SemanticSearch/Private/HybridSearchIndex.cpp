@@ -3,6 +3,7 @@
 #include "HybridSearchIndex.h"
 
 #include "SemanticSearchModule.h"
+#include "ISemanticSearchModule.h"
 #include "AssetRegistry/AssetData.h"
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
@@ -116,6 +117,7 @@ using FPendingMutation = TVariant<
 
 struct FPendingSearch
 {
+	uint32 EnabledStateRevision = 0;
 	FString QueryText;
 	TArray<float> QueryEmbedding;
 	int32 K = 0;
@@ -383,13 +385,31 @@ void FHybridSearchIndex::SearchAsync(FString QueryText, TArray<float> QueryEmbed
 	int32 K, TArray<int64> IDFilter, float DistanceCutoff,
 	TFunction<void(TArray<FHybridSearchResult>&&)> Callback)
 {
+	if (!ISemanticSearchModule::IsEnabled() || !bInitialized.load(std::memory_order_acquire))
+	{
+		UE_CLOGF(!ISemanticSearchModule::IsEnabled(), LogSemanticSearch, Warning, "SearchAsync rejected: semantic search is disabled.");
+		AsyncTask(ENamedThreads::GameThread, [Callback = MoveTemp(Callback)]() mutable
+		{
+			Callback({});
+		});
+		return;
+	}
+
 	FPendingSearch PendingSearch;
+	PendingSearch.EnabledStateRevision = Private::FSemanticSearchModule::GetEnabledStateRevision();
 	PendingSearch.QueryText = MoveTemp(QueryText);
 	PendingSearch.QueryEmbedding = MoveTemp(QueryEmbedding);
 	PendingSearch.K = K;
 	PendingSearch.IDFilter = MoveTemp(IDFilter);
 	PendingSearch.DistanceCutoff = DistanceCutoff;
-	PendingSearch.Callback = MoveTemp(Callback);
+	PendingSearch.Callback = [Callback = MoveTemp(Callback), Revision = PendingSearch.EnabledStateRevision](TArray<FHybridSearchResult>&& Results) mutable
+	{
+		if (!ISemanticSearchModule::IsEnabled() || Revision != Private::FSemanticSearchModule::GetEnabledStateRevision())
+		{
+			Results.Reset();
+		}
+		Callback(MoveTemp(Results));
+	};
 
 	QueueData->PendingQueries.Enqueue(FPendingQuery(TInPlaceType<FPendingSearch>{}, MoveTemp(PendingSearch)));
 	EnsureProcessingTask(UE::Tasks::ETaskPriority::Normal);
@@ -483,6 +503,14 @@ void FHybridSearchIndex::ProcessCommandBatch()
 		{
 			if (FPendingSearch* Search = Query.TryGet<FPendingSearch>())
 			{
+				if (!ISemanticSearchModule::IsEnabled() || Search->EnabledStateRevision != Private::FSemanticSearchModule::GetEnabledStateRevision())
+				{
+					AsyncTask(ENamedThreads::GameThread, [Callback = MoveTemp(Search->Callback)]() mutable
+					{
+						Callback({});
+					});
+					continue;
+				}
 				SearchDirect(
 					MoveTemp(Search->QueryText),
 					MoveTemp(Search->QueryEmbedding),

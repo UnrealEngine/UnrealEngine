@@ -37,7 +37,33 @@
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 
+#include <atomic>
+
 DEFINE_LOG_CATEGORY(LogSemanticSearch);
+
+static TAutoConsoleVariable<bool> CVarSemanticSearchEnabled(
+	TEXT("SemanticSearch.Enabled"),
+	true,
+	TEXT("Enable semantic search, indexing, remote provider requests, tool APIs and editor UI. Changes take effect live; disabling cancels outstanding work."));
+
+static std::atomic<uint32> GSemanticSearchEnabledStateRevision{0};
+static std::atomic<bool> GSemanticSearchShuttingDown{false};
+
+bool UE::SemanticSearch::ISemanticSearchModule::IsEnabled()
+{
+	return !GSemanticSearchShuttingDown.load(std::memory_order_acquire) && CVarSemanticSearchEnabled.GetValueOnAnyThread();
+}
+
+FSimpleMulticastDelegate& UE::SemanticSearch::ISemanticSearchModule::OnEnabledChanged()
+{
+	static FSimpleMulticastDelegate Delegate;
+	return Delegate;
+}
+
+uint32 UE::SemanticSearch::Private::FSemanticSearchModule::GetEnabledStateRevision()
+{
+	return GSemanticSearchEnabledStateRevision.load(std::memory_order_acquire);
+}
 
 struct FHttpSettingsSnapshot
 {
@@ -142,9 +168,11 @@ FString USemanticSearchSettings::GetDefaultAudioExclusionRegex()
 void USemanticSearchSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	UE::SemanticSearch::ISemanticSearchModule& Module = UE::SemanticSearch::ISemanticSearchModule::Get();
 	if (!PropertyChangedEvent.MemberProperty)
 	{
-		UE::SemanticSearch::ISemanticSearchModule::Get().RegisterEmbeddingProvider(CreateConfiguredEmbeddingProvider(), true);
+		Module.RegisterEmbeddingProvider(CreateConfiguredEmbeddingProvider(), true);
 		return;
 	}
 
@@ -154,7 +182,7 @@ void USemanticSearchSettings::PostEditChangeProperty(FPropertyChangedEvent& Prop
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(USemanticSearchSettings, EmbeddingDimension))
 	{
 		// Re-register provider and invalidate index
-		UE::SemanticSearch::ISemanticSearchModule::Get().RegisterEmbeddingProvider(CreateConfiguredEmbeddingProvider(), true);
+		Module.RegisterEmbeddingProvider(CreateConfiguredEmbeddingProvider(), true);
 		UE_LOGF(LogSemanticSearch, Log, "Re-registered embedding provider after settings change (%ls).",
 			PropertyName == GET_MEMBER_NAME_CHECKED(USemanticSearchSettings, Provider)
 				? TEXT("provider switched")
@@ -164,7 +192,7 @@ void USemanticSearchSettings::PostEditChangeProperty(FPropertyChangedEvent& Prop
 		|| PropertyChangedEvent.MemberProperty->GetMetaData(TEXT("Category")) == TEXT("HTTP"))
 	{
 		// Re-register provider but keep current index
-		UE::SemanticSearch::ISemanticSearchModule::Get().RegisterEmbeddingProvider(CreateConfiguredEmbeddingProvider(), false);
+		Module.RegisterEmbeddingProvider(CreateConfiguredEmbeddingProvider(), false);
 		UE_LOGF(LogSemanticSearch, Log, "Re-registered embedding provider after settings change (%ls).",
 			PropertyName == GET_MEMBER_NAME_CHECKED(USemanticSearchSettings, Provider)
 				? TEXT("provider switched")
@@ -262,7 +290,7 @@ FString FSemanticSearchModule::GetPreProcessorFailedPath()
 
 bool FSemanticSearchModule::IsIndexingInProgress() const
 {
-	return bIndexingInProgress.load(std::memory_order_acquire);
+	return IsEnabled() && bIndexingInProgress.load(std::memory_order_acquire);
 }
 
 FSemanticSearchModule& FSemanticSearchModule::Get()
@@ -275,25 +303,8 @@ TSharedRef<const FAssetVisibilityFilter> FSemanticSearchModule::GetVisibilityFil
 {
 	check(IsInGameThread());
 
-	// Commandlets get an unrestricted filter, so there is nothing to keep current.
-	if (VisibilityListSubscriptions.IsEmpty() && !IsRunningCommandlet())
-	{
-		IAssetTools& AssetTools = IAssetTools::Get();
-		IContentBrowserSingleton& ContentBrowser = IContentBrowserSingleton::Get();
-		const TSharedPtr<FPathPermissionList> Lists[] = {
-			AssetTools.GetAssetClassPathPermissionList(EAssetClassAction::ViewAsset),
-			AssetTools.GetFolderPermissionList(),
-			ContentBrowser.GetShowPrivateContentPermissionList(),
-			ContentBrowser.GetShowEpicInternalContentPermissionList(),
-		};
-		for (const TSharedPtr<FPathPermissionList>& List : Lists)
-		{
-			if (List)
-			{
-				VisibilityListSubscriptions.Emplace(List, List->OnFilterChanged().AddRaw(this, &FSemanticSearchModule::MarkVisibilityFilterStale));
-			}
-		}
-	}
+	bTrackVisibilityChanges = true;
+	StartTrackingEvents();
 
 	// Aliases change without a notification, so compare revisions instead.
 	uint32 AliasesRevision = 0;
@@ -313,18 +324,6 @@ TSharedRef<const FAssetVisibilityFilter> FSemanticSearchModule::GetVisibilityFil
 	return VisibilityFilter.ToSharedRef();
 }
 
-void FSemanticSearchModule::UnsubscribeFromVisibilityChanges()
-{
-	for (const TPair<TWeakPtr<FPathPermissionList>, FDelegateHandle>& Subscription : VisibilityListSubscriptions)
-	{
-		if (const TSharedPtr<FPathPermissionList> List = Subscription.Key.Pin())
-		{
-			List->OnFilterChanged().Remove(Subscription.Value);
-		}
-	}
-	VisibilityListSubscriptions.Empty();
-}
-
 /**
  * When true, FSemanticSearchModule::StartupModule() skips loading the index, starting the
  * consumer queue, and binding asset-registry delegates. The owning module (or a plugin that
@@ -340,29 +339,74 @@ static FAutoConsoleVariableRef CVarSemanticSearchDelayInitialization(
 
 void FSemanticSearchModule::StartupModule()
 {
-	UE_LOGF(LogSemanticSearch, Verbose, "SemanticSearch module starting up");
-	TUniquePtr<IEmbeddingProvider> Provider = CreateConfiguredEmbeddingProvider();
-	RegisteredEmbeddingProvider = MakeShareable<IEmbeddingProvider>(Provider.Release());
-	RegisterDefaultAssetProcessors();
+	GSemanticSearchShuttingDown.store(false, std::memory_order_release);
+	EnabledStateSink = MakeUnique<FAutoConsoleVariableSink>(
+		FConsoleCommandDelegate::CreateRaw(this, &FSemanticSearchModule::UpdateEnabledState));
+	UpdateEnabledState();
+}
 
-	if (!GSemanticSearchDelayInitialization)
+void FSemanticSearchModule::UpdateEnabledState()
+{
+	check(IsInGameThread());
+	if (bFeatureEnabled == IsEnabled())
 	{
-		Initialize();
+		return;
+	}
+
+	bFeatureEnabled = IsEnabled();
+	++GSemanticSearchEnabledStateRevision;
+	UE_LOGF(LogSemanticSearch, Log, "Semantic search enabled=%d (Editor=%d, Commandlet=%d)",
+		bFeatureEnabled, GIsEditor, IsRunningCommandlet());
+	if (bFeatureEnabled)
+	{
+		RegisterCommands();
+		if (!RegisteredEmbeddingProvider)
+		{
+			TUniquePtr<IEmbeddingProvider> Provider = CreateConfiguredEmbeddingProvider();
+			RegisteredEmbeddingProvider = MakeShareable<IEmbeddingProvider>(Provider.Release());
+			RegisterDefaultAssetProcessors();
+		}
+		if (!GSemanticSearchDelayInitialization)
+		{
+			Initialize();
+		}
+		StartTrackingEvents();
+		OnEnabledChanged().Broadcast();
 	}
 	else
 	{
-		UE_LOGF(LogSemanticSearch, Log, "SemanticSearch.DelayInitialization=1; waiting for explicit Initialize() call");
+		UnregisterCommands();
+		StopTrackingEvents();
+		OnEnabledChanged().Broadcast();
+		FSemanticHttpRequest::CancelAll();
+		// Retain the index and provider for re-enabling. The on-demand queue drains
+		// existing callbacks, but no new search or indexing work is accepted.
+		CancelIndexing();
+		bIsSwitchingIndexType = false;
 	}
 }
 
 void FSemanticSearchModule::Initialize()
 {
+	if (!IsEnabled())
+	{
+		UE_LOGF(LogSemanticSearch, Warning, "Initialize rejected: semantic search is disabled.");
+		return;
+	}
+
 	check(IsInGameThread());
 
 	if (bIsInitialized)
 	{
 		UE_LOGF(LogSemanticSearch, Verbose, "Initialize: already initialized; ignoring");
 		return;
+	}
+
+	if (!RegisteredEmbeddingProvider)
+	{
+		TUniquePtr<IEmbeddingProvider> Provider = CreateConfiguredEmbeddingProvider();
+		RegisteredEmbeddingProvider = MakeShareable<IEmbeddingProvider>(Provider.Release());
+		RegisterDefaultAssetProcessors();
 	}
 
 	// Load saved index before starting the command queue (LoadFromFile is not thread-safe with consumer)
@@ -410,6 +454,44 @@ void FSemanticSearchModule::Initialize()
 
 	Index.StartCommandQueue();
 
+	bIsInitialized = true;
+	StartTrackingEvents();
+}
+
+void FSemanticSearchModule::StartTrackingEvents()
+{
+	check(IsInGameThread());
+	if (!IsEnabled())
+	{
+		return;
+	}
+
+	// Commandlets get an unrestricted filter, so there is nothing to keep current.
+	if (bTrackVisibilityChanges && VisibilityListSubscriptions.IsEmpty() && !IsRunningCommandlet())
+	{
+		bVisibilityFilterStale = true;
+		IAssetTools& AssetTools = IAssetTools::Get();
+		IContentBrowserSingleton& ContentBrowser = IContentBrowserSingleton::Get();
+		const TSharedPtr<FPathPermissionList> Lists[] = {
+			AssetTools.GetAssetClassPathPermissionList(EAssetClassAction::ViewAsset),
+			AssetTools.GetFolderPermissionList(),
+			ContentBrowser.GetShowPrivateContentPermissionList(),
+			ContentBrowser.GetShowEpicInternalContentPermissionList(),
+		};
+		for (const TSharedPtr<FPathPermissionList>& List : Lists)
+		{
+			if (List)
+			{
+				VisibilityListSubscriptions.Emplace(List, List->OnFilterChanged().AddRaw(this, &FSemanticSearchModule::MarkVisibilityFilterStale));
+			}
+		}
+	}
+
+	if (!bIsInitialized || PackageSavedDelegateHandle.IsValid())
+	{
+		return;
+	}
+
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 
 	// Todo Speed UP
@@ -421,14 +503,66 @@ void FSemanticSearchModule::Initialize()
 
 	PreExitDelegateHandle = FCoreDelegates::OnEnginePreExit.AddRaw(this, &FSemanticSearchModule::SaveIndex);
 
-	bIsInitialized = true;
+	if (!AssetRegistry.IsLoadingAssets())
+	{
+		OnFilesLoaded();
+	}
+}
+
+void FSemanticSearchModule::StopTrackingEvents()
+{
+	check(IsInGameThread());
+	for (const TPair<TWeakPtr<FPathPermissionList>, FDelegateHandle>& Subscription : VisibilityListSubscriptions)
+	{
+		if (const TSharedPtr<FPathPermissionList> List = Subscription.Key.Pin())
+		{
+			List->OnFilterChanged().Remove(Subscription.Value);
+		}
+	}
+	VisibilityListSubscriptions.Empty();
+	bVisibilityFilterStale = true;
+
+	bFilesLoaded = false;
+	if (GEditor)
+	{
+		GEditor->GetTimerManager()->ClearTimer(PeriodicSaveTimerHandle);
+		for (TPair<FName, FTimerHandle>& Pair : PendingPackageSavedTimers)
+		{
+			GEditor->GetTimerManager()->ClearTimer(Pair.Value);
+		}
+	}
+	PendingPackageSavedTimers.Empty();
+
+	FCoreDelegates::OnEnginePreExit.Remove(PreExitDelegateHandle);
+	UPackage::PackageSavedWithContextEvent.Remove(PackageSavedDelegateHandle);
+
+	if (FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>(TEXT("AssetRegistry")))
+	{
+		IAssetRegistry& AssetRegistry = AssetRegistryModule->Get();
+
+		// Todo Speed UP
+		//AssetRegistry.OnAssetAdded().Remove(AssetAddedDelegateHandle);
+		AssetRegistry.OnAssetRenamed().Remove(AssetRenamedDelegateHandle);
+		AssetRegistry.OnAssetRemoved().Remove(AssetRemovedDelegateHandle);
+		AssetRegistry.OnFilesLoaded().Remove(FilesLoadedDelegateHandle);
+	}
+
+	PackageSavedDelegateHandle.Reset();
+	AssetRenamedDelegateHandle.Reset();
+	AssetRemovedDelegateHandle.Reset();
+	FilesLoadedDelegateHandle.Reset();
+	PreExitDelegateHandle.Reset();
 }
 
 void FSemanticSearchModule::ShutdownModule()
 {
+	GSemanticSearchShuttingDown.store(true, std::memory_order_release);
+	++GSemanticSearchEnabledStateRevision;
+	UnregisterCommands();
+	StopTrackingEvents();
+	FSemanticHttpRequest::CancelAll();
+	EnabledStateSink.Reset();
 	UE_LOGF(LogSemanticSearch, Verbose, "SemanticSearch module shutting down");
-
-	UnsubscribeFromVisibilityChanges();
 
 	// Keep an IndexAllAssets filter pass from enumerating the asset registry while it shuts down.
 	++IndexAllAssetsPass;
@@ -448,27 +582,7 @@ void FSemanticSearchModule::ShutdownModule()
 	if (GEditor)
 	{
 		GEditor->GetTimerManager()->ClearTimer(DismissTimerHandle);
-		GEditor->GetTimerManager()->ClearTimer(PeriodicSaveTimerHandle);
 		GEditor->GetTimerManager()->ClearTimer(PendingOpTimeoutHandle);
-		for (TPair<FName, FTimerHandle>& Pair : PendingPackageSavedTimers)
-		{
-			GEditor->GetTimerManager()->ClearTimer(Pair.Value);
-		}
-		PendingPackageSavedTimers.Empty();
-	}
-
-	FCoreDelegates::OnEnginePreExit.Remove(PreExitDelegateHandle);
-
-	if (FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>(TEXT("AssetRegistry")))
-	{
-		IAssetRegistry& AssetRegistry = AssetRegistryModule->Get();
-
-		// Todo Speed UP
-		//AssetRegistry.OnAssetAdded().Remove(AssetAddedDelegateHandle);
-		UPackage::PackageSavedWithContextEvent.Remove(PackageSavedDelegateHandle);
-		AssetRegistry.OnAssetRenamed().Remove(AssetRenamedDelegateHandle);
-		AssetRegistry.OnAssetRemoved().Remove(AssetRemovedDelegateHandle);
-		AssetRegistry.OnFilesLoaded().Remove(FilesLoadedDelegateHandle);
 	}
 
 	bIsInitialized = false;
@@ -476,6 +590,11 @@ void FSemanticSearchModule::ShutdownModule()
 
 void FSemanticSearchModule::TriggerIndexing(const FAssetData& AssetData, bool bBuildOnMiss)
 {
+	if (!IsEnabled() || !bIsInitialized)
+	{
+		return;
+	}
+
 	if (!FAssetProcessorManager::Get().GetProcessorForAsset(AssetData) || !IsAssetVisible(AssetData))
 	{
 		return;
@@ -725,7 +844,7 @@ void FSemanticSearchModule::OnAssetRemoved(const FAssetData& AssetData)
 
 TSharedPtr<IEmbeddingProvider> FSemanticSearchModule::GetEmbeddingProvider() const
 {
-	return RegisteredEmbeddingProvider;
+	return IsEnabled() ? RegisteredEmbeddingProvider : nullptr;
 }
 
 void FSemanticSearchModule::RegisterEmbeddingProvider(TUniquePtr<IEmbeddingProvider>&& EmbeddingProvider, bool bRebuildIndex)
@@ -814,11 +933,23 @@ void FSemanticSearchModule::RebuildVectorIndexForProvider(int32 NewDimension)
 
 void FSemanticSearchModule::IndexAsset(const FAssetData& AssetData)
 {
+	if (!IsEnabled() || !bIsInitialized)
+	{
+		UE_CLOGF(!IsEnabled(), LogSemanticSearch, Warning, "IndexAsset rejected: semantic search is disabled.");
+		return;
+	}
+
 	TriggerIndexing(AssetData, /*bBuildOnMiss=*/true);
 }
 
 void FSemanticSearchModule::IndexAssets(TConstArrayView<FAssetData> Assets)
 {
+	if (!IsEnabled() || !bIsInitialized)
+	{
+		UE_CLOGF(!IsEnabled(), LogSemanticSearch, Warning, "IndexAssets rejected: semantic search is disabled.");
+		return;
+	}
+
 	// Filter to visible assets that have a registered processor
 	const TSharedRef<const FAssetVisibilityFilter> Visibility = GetVisibilityFilter();
 	TArray<FAssetData> Filtered;
@@ -957,7 +1088,7 @@ void FSemanticSearchModule::OnIndexingFinished(bool bSuccess, uint32 Epoch, EAss
 {
 	AsyncTask(ENamedThreads::GameThread, [this, bSuccess, Epoch, Reason]()
 	{
-		if (Epoch != IndexingEpoch)
+		if (!IsEnabled() || Epoch != IndexingEpoch)
 		{
 			return;
 		}
@@ -1140,6 +1271,11 @@ void FSemanticSearchModule::OnFilesLoaded()
 
 FSemanticSearchIndexStats FSemanticSearchModule::GetIndexStats() const
 {
+	if (!IsEnabled())
+	{
+		return {};
+	}
+
 	FSemanticSearchIndexStats Stats = FHybridSearchIndex::Get().GetCachedIndexStats();
 
 	Stats.bIsIndexTypeLocked = ShouldUseShippedCodebook();
@@ -1154,6 +1290,11 @@ FSemanticSearchIndexStats FSemanticSearchModule::GetIndexStats() const
 
 void FSemanticSearchModule::SetIndexingPending()
 {
+	if (!IsEnabled())
+	{
+		return;
+	}
+
 	check(IsInGameThread());
 	bHasPendingIndexingOp = true;
 
@@ -1189,6 +1330,7 @@ void FSemanticSearchModule::ClearIndexingPending()
 void FSemanticSearchModule::CancelIndexing()
 {
 	check(IsInGameThread());
+	++IndexingEpoch;
 	++IndexAllAssetsPass;
 	FHybridSearchIndex::Get().InvalidateIndexId();
 
@@ -1215,8 +1357,15 @@ void FSemanticSearchModule::CancelIndexing()
 		ProgressHandle = FProgressNotificationHandle();
 	}
 	
+	if (TrainingProgressHandle.IsValid())
+	{
+		FSlateNotificationManager::Get().CancelProgressNotification(TrainingProgressHandle);
+		TrainingProgressHandle = FProgressNotificationHandle();
+	}
+
 	const int32 PersistableOutcomes = IndexingCompleted + IndexingPreProcessorFailed;
-	if (PersistableOutcomes > 0 && !IsEngineExitRequested())
+	// Disable removes periodic and pre-exit saves, including for batches whose counters were reset.
+	if ((PersistableOutcomes > 0 || !IsEnabled()) && !IsEngineExitRequested())
 	{
 		SaveIndex();
 	}
@@ -1236,6 +1385,12 @@ void FSemanticSearchModule::CancelIndexing()
 
 void FSemanticSearchModule::SwitchIndexType(ESemanticSearchIndexType NewType)
 {
+	if (!IsEnabled() || !bIsInitialized)
+	{
+		UE_CLOGF(!IsEnabled(), LogSemanticSearch, Warning, "SwitchIndexType rejected: semantic search is disabled.");
+		return;
+	}
+
 	if (ShouldUseShippedCodebook())
 	{
 		UE_LOGF(LogSemanticSearch, Warning, "SwitchIndexType: disabled by the shipped-codebook policy");
@@ -1381,8 +1536,12 @@ void FSemanticSearchModule::SwitchToQuantizedIndex(
 		}
 
 		Index.ExtractEmbeddingsAsync(MoveTemp(CandidateIDs),
-			[this, NewType, Dimension, Settings](TArray<int64>&& AllIDs, TArray<float>&& TrainingVectors, int32 Dim)
+			[this, NewType, Dimension, Settings, Revision = GetEnabledStateRevision()](TArray<int64>&& AllIDs, TArray<float>&& TrainingVectors, int32 Dim)
 			{
+				if (!IsEnabled() || Revision != GetEnabledStateRevision())
+				{
+					return;
+				}
 				if (AllIDs.Num() == 0)
 				{
 					UE_LOGF(LogSemanticSearch, Warning, "SwitchToQuantizedIndex: Could not retrieve any vectors for training");
@@ -1398,12 +1557,21 @@ void FSemanticSearchModule::SwitchToQuantizedIndex(
 
 				FProgressNotificationHandle SwitchProgress = FSlateNotificationManager::Get().StartProgressNotification(
 					NSLOCTEXT("SemanticSearch", "TrainingIndex", "Training quantized index..."), 0);
+				TrainingProgressHandle = SwitchProgress;
 
 				// Train on background thread, then swap and re-index from DDC on game thread
 				Async(EAsyncExecution::ThreadPool,
-					[this, NewType, TrainedIndex, TrainingVectors = MoveTemp(TrainingVectors), NumVectors = AllIDs.Num(), SwitchProgress]() mutable
+					[this, NewType, TrainedIndex, TrainingVectors = MoveTemp(TrainingVectors), NumVectors = AllIDs.Num(), Revision]() mutable
 					{
+						if (!IsEnabled() || Revision != GetEnabledStateRevision())
+						{
+							return;
+						}
 						TrainedIndex->Train(TrainingVectors, NumVectors);
+						if (!IsEnabled() || Revision != GetEnabledStateRevision())
+						{
+							return;
+						}
 
 						auto* QuantizedIndex = static_cast<IQuantizedVectorIndex*>(TrainedIndex.Get());
 
@@ -1426,8 +1594,12 @@ void FSemanticSearchModule::SwitchToQuantizedIndex(
 
 						// Finalize on game thread — swap index and re-index all assets from DDC
 						AsyncTask(ENamedThreads::GameThread,
-							[this, NewType, TrainedIndex = MoveTemp(TrainedIndex), NumVectors, SwitchProgress]() mutable
+							[this, NewType, TrainedIndex = MoveTemp(TrainedIndex), NumVectors, Revision]() mutable
 							{
+								if (!IsEnabled() || Revision != GetEnabledStateRevision())
+								{
+									return;
+								}
 								CancelIndexing();
 
 								FHybridSearchIndex::Get().SetVectorIndex(MoveTemp(TrainedIndex));
@@ -1436,7 +1608,6 @@ void FSemanticSearchModule::SwitchToQuantizedIndex(
 								USemanticSearchSettings* MutableSettings = GetMutableDefault<USemanticSearchSettings>();
 								MutableSettings->IndexType = NewType;
 								MutableSettings->SaveConfig();
-								FSlateNotificationManager::Get().CancelProgressNotification(SwitchProgress);
 								bIsSwitchingIndexType = false;
 
 						UE_LOGF(LogSemanticSearch, Log, "Quantized index trained, re-indexing %d assets from DDC...", NumVectors);
@@ -1450,6 +1621,12 @@ void FSemanticSearchModule::SwitchToQuantizedIndex(
 
 void FSemanticSearchModule::IndexAllAssets(bool bForceBuild)
 {
+	if (!IsEnabled() || !bIsInitialized)
+	{
+		UE_CLOGF(!IsEnabled(), LogSemanticSearch, Warning, "IndexAllAssets rejected: semantic search is disabled.");
+		return;
+	}
+
 	ResetProgressState();
 	
 	if (bForceBuild)
@@ -1524,7 +1701,7 @@ void FSemanticSearchModule::IndexAllAssets(bool bForceBuild)
 		{
 			// The module may have shut down, or the pass been cancelled or superseded, while it ran.
 			FSemanticSearchModule* Module = FModuleManager::GetModulePtr<FSemanticSearchModule>(TEXT("SemanticSearch"));
-			if (!Module || Pass != Module->IndexAllAssetsPass)
+			if (!Module || !Module->IsEnabled() || Pass != Module->IndexAllAssetsPass)
 			{
 				return;
 			}
@@ -1558,8 +1735,12 @@ void FSemanticSearchModule::IndexFilteredAssets(TArray<FAssetData>&& AssetsToInd
 		}
 
 		FHybridSearchIndex::Get().IsFailedAsync(MoveTemp(CandidateIDs),
-			[this, AssetsToIndex = MoveTemp(AssetsToIndex), bBuildOnMiss](TSet<int64>&& FailedIDs) mutable
+			[this, AssetsToIndex = MoveTemp(AssetsToIndex), bBuildOnMiss, Pass = IndexAllAssetsPass](TSet<int64>&& FailedIDs) mutable
 			{
+				if (!IsEnabled() || Pass != IndexAllAssetsPass)
+				{
+					return;
+				}
 				TArray<FAssetData> Remaining;
 				Remaining.Reserve(AssetsToIndex.Num() - FailedIDs.Num());
 				for (const FAssetData& Asset : AssetsToIndex)
@@ -1659,6 +1840,12 @@ void FSemanticSearchModule::IndexAssetsBatch(TArray<FAssetData> AssetsToIndex, b
 
 void FSemanticSearchModule::RetrainIndex()
 {
+	if (!IsEnabled() || !bIsInitialized)
+	{
+		UE_CLOGF(!IsEnabled(), LogSemanticSearch, Warning, "RetrainIndex rejected: semantic search is disabled.");
+		return;
+	}
+
 	if (ShouldUseShippedCodebook())
 	{
 		UE_LOGF(LogSemanticSearch, Warning, "RetrainIndex: disabled by the shipped-codebook policy");

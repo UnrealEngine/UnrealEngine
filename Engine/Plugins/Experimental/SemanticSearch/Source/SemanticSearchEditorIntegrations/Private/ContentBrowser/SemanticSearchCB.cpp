@@ -13,6 +13,7 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/HashTable.h"
 #include "Containers/Ticker.h"
+#include "Delegates/Delegate.h"
 #include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserModule.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -45,6 +46,10 @@
 #include <atomic>
 
 DEFINE_LOG_CATEGORY_STATIC(LogSemanticSearchCB, Log, All);
+
+// Navigation-bar indexing callbacks must stay invalid after disabling and re-enabling.
+static uint32 GIndexRequestRevision = 0;
+static FDelegateHandle GIndexEnabledChangedHandle;
 
 namespace UE::SemanticSearch::ContentBrowser
 {
@@ -157,6 +162,20 @@ namespace Private
 	{
 	public:
 		virtual TSharedRef<SWidget> GetOverrideModeToggleWidget() override;
+
+		void OnFeatureEnabledChanged()
+		{
+			if (!ISemanticSearchModule::IsEnabled())
+			{
+				ActiveQuery = FText::GetEmpty();
+				OnFilteringResetImplementation();
+				bIsAIActive = false;
+				if (IsOverrideActive())
+				{
+					ToggleOverride();
+				}
+			}
+		}
 
 		virtual bool HasPendingResults() const override { return bHasInFlightRequest; }
 
@@ -445,6 +464,11 @@ namespace Private
 
 		void SubmitQueryAsync(FString QueryText)
 		{
+			if (!ISemanticSearchModule::IsEnabled())
+			{
+				FinalizeEmptyResults();
+				return;
+			}
 			// A semantic query is now actually being dispatched; subsequent filter passes
 			// default back to immediate unless another keystroke re-arms the debounce.
 			bDebounceNextSemantic = false;
@@ -1041,7 +1065,9 @@ namespace Private
 	public:
 		virtual TSharedRef<ICBSearchOverrideInstance> MakePerViewOverride() const override
 		{
-			return MakeShared<FSemanticSearchAssetViewOverride>();
+			TSharedRef<FSemanticSearchAssetViewOverride> Instance = MakeShared<FSemanticSearchAssetViewOverride>();
+			ISemanticSearchModule::OnEnabledChanged().AddSP(Instance, &FSemanticSearchAssetViewOverride::OnFeatureEnabledChanged);
+			return Instance;
 		}
 	};
 
@@ -1050,11 +1076,19 @@ namespace Private
 	TSharedRef<SWidget> FSemanticSearchAssetViewOverride::GetOverrideModeToggleWidget()
 	{
 		return SNew(SButton)
+			.Visibility_Lambda([]()
+			{
+				return ISemanticSearchModule::IsEnabled() ? EVisibility::Visible : EVisibility::Collapsed;
+			})
 			.ButtonStyle(FAppStyle::Get(), "HoverOnlyButton")
 			.ContentPadding(FMargin(4.f, 0.f))
 			.ToolTipText(NSLOCTEXT("SemanticSearch", "ToggleButtonTooltip", "Toggle semantic search"))
 			.OnClicked_Lambda([this]()
 			{
+				if (!ISemanticSearchModule::IsEnabled())
+				{
+					return FReply::Handled();
+				}
 				ToggleOverride();
 				bIsAIActive = IsOverrideActive();
 				if (bIsAIActive)
@@ -1087,6 +1121,10 @@ namespace Private
 
 void RegisterContentBrowserExtension()
 {
+	GIndexEnabledChangedHandle = ISemanticSearchModule::OnEnabledChanged().AddLambda([]()
+	{
+		++GIndexRequestRevision;
+	});
 	FContentBrowserModule& ContentBrowserModule =
 		FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
 
@@ -1099,6 +1137,8 @@ void RegisterContentBrowserExtension()
 
 void UnregisterContentBrowserExtension()
 {
+	ISemanticSearchModule::OnEnabledChanged().Remove(GIndexEnabledChangedHandle);
+	++GIndexRequestRevision;
 	if (FContentBrowserModule* ContentBrowserModule = FModuleManager::GetModulePtr<FContentBrowserModule>("ContentBrowser"))
 	{
 		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
@@ -1175,7 +1215,7 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 							.Padding(FMargin(4.f, 0.f, 4.f, 0.f))
 							.Visibility_Lambda([]()
 							{
-								return UE::SemanticSearch::ContentBrowser::bIsAIActive
+								return UE::SemanticSearch::ISemanticSearchModule::IsEnabled() && UE::SemanticSearch::ContentBrowser::bIsAIActive
 									? EVisibility::Visible
 									: EVisibility::Collapsed;
 							})
@@ -1267,9 +1307,14 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 											// desyncing it from the CB "unindexed" counter.
 											TArray<int64> CandidateIDsCopy = CandidateIDs;
 											UE::SemanticSearch::FHybridSearchIndex::Get().ContainsAsync(MoveTemp(CandidateIDsCopy),
-												[CandidateIDs = MoveTemp(CandidateIDs), IDToAsset = MoveTemp(IDToAsset)]
+												[CandidateIDs = MoveTemp(CandidateIDs), IDToAsset = MoveTemp(IDToAsset), Revision = GIndexRequestRevision]
 												(TSet<int64>&& IndexedIDs) mutable
 												{
+													if (!UE::SemanticSearch::ISemanticSearchModule::IsEnabled()
+														|| Revision != GIndexRequestRevision)
+													{
+														return;
+													}
 													TArray<int64> RemainingIDs;
 													RemainingIDs.Reserve(CandidateIDs.Num() - IndexedIDs.Num());
 													for (int64 ID : CandidateIDs)
@@ -1281,9 +1326,14 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 													}
 
 													UE::SemanticSearch::FHybridSearchIndex::Get().IsFailedAsync(RemainingIDs,
-														[RemainingIDs, IDToAsset = MoveTemp(IDToAsset)]
+														[RemainingIDs, IDToAsset = MoveTemp(IDToAsset), Revision]
 														(TSet<int64>&& FailedIDs) mutable
 														{
+															if (!UE::SemanticSearch::ISemanticSearchModule::IsEnabled()
+																|| Revision != GIndexRequestRevision)
+															{
+																return;
+															}
 															TArray<FAssetData> AssetsToIndex;
 															AssetsToIndex.Reserve(RemainingIDs.Num() - FailedIDs.Num());
 															for (int64 ID : RemainingIDs)
@@ -1391,8 +1441,13 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 											// Retryable only: pre-processor failures are permanent and must not be looped back
 											// into indexing (they'd just fail the same way again).
 											UE::SemanticSearch::FHybridSearchIndex::Get().IsRetryableFailedAsync(MoveTemp(CandidateIDs),
-												[IDToAsset = MoveTemp(IDToAsset)](TSet<int64>&& FailedIDs)
+												[IDToAsset = MoveTemp(IDToAsset), Revision = GIndexRequestRevision](TSet<int64>&& FailedIDs)
 												{
+													if (!UE::SemanticSearch::ISemanticSearchModule::IsEnabled()
+														|| Revision != GIndexRequestRevision)
+													{
+														return;
+													}
 													TArray<FAssetData> AssetsToRetry;
 													AssetsToRetry.Reserve(FailedIDs.Num());
 													for (int64 ID : FailedIDs)
@@ -1473,7 +1528,7 @@ static FDelayedAutoRegisterHelper SemanticSearchFindSimilarContextMenu(
 						return;
 					}
 
-					if (!UE::SemanticSearch::ContentBrowser::bIsAIActive)
+					if (!UE::SemanticSearch::ISemanticSearchModule::IsEnabled() || !UE::SemanticSearch::ContentBrowser::bIsAIActive)
 					{
 						return;
 					}

@@ -6,6 +6,7 @@
 #include "ContentBrowser/SearchResultScoreStore.h"
 #include "ContentBrowser/SemanticSearchCB.h"
 #include "CoreGlobals.h"
+#include "ISemanticSearchModule.h"
 #include "Details/SemanticSearchSettingsDetails.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
@@ -25,11 +26,17 @@ namespace UE::SemanticSearch
 
 	private:
 		void RegisterToolsMenuEntry();
+		void UpdateEnabledState();
+		FDelegateHandle EnabledChangedHandle;
 	};
 
 	void FSemanticSearchEditorIntegrationsModule::StartupModule()
 	{
+		// Existing Content Browsers retain an inert, hidden override while disabled so live enabling works.
 		ContentBrowser::RegisterContentBrowserExtension();
+		EnabledChangedHandle = ISemanticSearchModule::OnEnabledChanged().AddRaw(
+			this, &FSemanticSearchEditorIntegrationsModule::UpdateEnabledState);
+		UpdateEnabledState();
 		ContentBrowser::RegisterScoreBadgeGenerator();
 
 		UToolMenus::RegisterStartupCallback(
@@ -43,6 +50,9 @@ namespace UE::SemanticSearch
 
 	void FSemanticSearchEditorIntegrationsModule::ShutdownModule()
 	{
+		ISemanticSearchModule::OnEnabledChanged().Remove(EnabledChangedHandle);
+		UToolMenus::UnRegisterStartupCallback(this);
+		UToolMenus::UnregisterOwner(this);
 		if (UObjectInitialized() && !IsEngineExitRequested() && FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
 		{
 			FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
@@ -53,8 +63,17 @@ namespace UE::SemanticSearch
 		ContentBrowser::UnregisterContentBrowserExtension();
 	}
 
+	void FSemanticSearchEditorIntegrationsModule::UpdateEnabledState()
+	{
+		if (!ISemanticSearchModule::IsEnabled())
+		{
+			ContentBrowser::FSearchResultScoreStore::Get().Clear();
+		}
+	}
+
 	void FSemanticSearchEditorIntegrationsModule::RegisterToolsMenuEntry()
 	{
+		FToolMenuOwnerScoped Owner(this);
 		UToolMenu* ToolsMenu = UToolMenus::Get()->ExtendMenu("LevelEditor.MainMenu.Tools");
 		if (!ToolsMenu)
 		{
@@ -70,7 +89,10 @@ namespace UE::SemanticSearch
 			FUIAction(FExecuteAction::CreateLambda([]()
 			{
 				SSemanticSearchIndexDialog::Open();
-			}))
+			}),
+			FCanExecuteAction::CreateStatic(&ISemanticSearchModule::IsEnabled),
+			FIsActionChecked(),
+			FIsActionButtonVisible::CreateStatic(&ISemanticSearchModule::IsEnabled))
 		);
 	}
 }

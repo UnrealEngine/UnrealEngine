@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AssetRegistry/AssetData.h"
+#include "Delegates/Delegate.h"
 #include "HybridSearchIndex.h"
 #include "Interfaces/IEmbeddingProvider.h"
 #include "Modules/ModuleInterface.h"
@@ -18,15 +19,26 @@ namespace UE::SemanticSearch
 	class ISemanticSearchModule : public IModuleInterface
 	{
 	public:
+		/**
+		 * Whether SemanticSearch.Enabled permits search, indexing, providers, tools and editor UI.
+		 * This is a feature policy, not a backend health check. Any thread.
+		 */
+		SEMANTICSEARCH_API static bool IsEnabled();
+
+		/** Broadcast on the game thread after a live feature transition. */
+		SEMANTICSEARCH_API static FSimpleMulticastDelegate& OnEnabledChanged();
+
+		/** Load the module. Check IsEnabled() before starting feature operations. */
 		static ISemanticSearchModule& Get()
 		{
 			static const FName ModuleName = "SemanticSearch";
 			return FModuleManager::LoadModuleChecked<ISemanticSearchModule>(ModuleName);
 		}
 		
+		/** Register or replace a provider, including while disabled. Provider use requires IsEnabled(). Game thread only. */
 		virtual void RegisterEmbeddingProvider(TUniquePtr<IEmbeddingProvider>&& EmbeddingProvider, bool bRebuildIndex) = 0;
 
-		/** Returns the active embedding provider, or nullptr if none has been registered. */
+		/** Returns the active provider, or nullptr while disabled or if none is registered. Re-query per operation. */
 		virtual TSharedPtr<IEmbeddingProvider> GetEmbeddingProvider() const = 0;
 
 		/**
@@ -46,7 +58,7 @@ namespace UE::SemanticSearch
 		 */
 		virtual void Initialize() = 0;
 
-		/** True once Initialize() has run successfully. */
+		/** True while enabled and Initialize() has run successfully. */
 		virtual bool IsInitialized() const = 0;
 		/** Index a single asset, always building from the backend if not already cached. */
 		virtual void IndexAsset(const FAssetData& AssetData) = 0;
@@ -107,7 +119,8 @@ namespace UE::SemanticSearch
 
 		/**
 		 * Perform a hybrid search asynchronously via the index command queue.
-		 * The callback is invoked on the game thread with the results.
+		 * The callback is invoked on the game thread with results, or an empty array if the
+		 * feature is disabled, uninitialized, or disabled before completion.
 		 *
 		 * @param DistanceCutoff  Forwarded to the vector search; results with
 		 *                        Distance >= cutoff are dropped before fusion.

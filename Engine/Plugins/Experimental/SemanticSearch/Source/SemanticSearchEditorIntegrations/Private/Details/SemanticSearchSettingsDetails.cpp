@@ -7,11 +7,14 @@
 #include "DetailWidgetRow.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
+#include "IPropertyUtilities.h"
+#include "ISemanticSearchModule.h"
 #include "PropertyHandle.h"
 #include "Settings/SemanticSearchSettings.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SemanticSearchSettingsDetails"
 
@@ -33,6 +36,11 @@ namespace
 	}
 }
 
+FSemanticSearchSettingsDetails::~FSemanticSearchSettingsDetails()
+{
+	ISemanticSearchModule::OnEnabledChanged().Remove(EnabledChangedHandle);
+}
+
 TSharedRef<IDetailCustomization> FSemanticSearchSettingsDetails::MakeInstance()
 {
 	return MakeShared<FSemanticSearchSettingsDetails>();
@@ -40,6 +48,30 @@ TSharedRef<IDetailCustomization> FSemanticSearchSettingsDetails::MakeInstance()
 
 void FSemanticSearchSettingsDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
+	ISemanticSearchModule::OnEnabledChanged().Remove(EnabledChangedHandle);
+	EnabledChangedHandle = ISemanticSearchModule::OnEnabledChanged().AddSP(
+		DetailBuilder.GetPropertyUtilities(), &IPropertyUtilities::RequestForceRefresh);
+
+	if (!ISemanticSearchModule::IsEnabled())
+	{
+		TArray<FName> CategoryNames;
+		DetailBuilder.GetCategoryNames(CategoryNames);
+		for (FName CategoryName : CategoryNames)
+		{
+			DetailBuilder.HideCategory(CategoryName);
+		}
+
+		const FText DisabledText = LOCTEXT("FeatureDisabled", "Semantic search is disabled");
+		DetailBuilder.EditCategory("SemanticSearchStatus", LOCTEXT("StatusCategory", "Semantic Search"))
+			.AddCustomRow(DisabledText)
+			.WholeRowContent()
+			[
+				SNew(STextBlock)
+				.Text(DisabledText)
+			];
+		return;
+	}
+
 	TArray<TWeakObjectPtr<UObject>> Objects;
 	DetailBuilder.GetObjectsBeingCustomized(Objects);
 

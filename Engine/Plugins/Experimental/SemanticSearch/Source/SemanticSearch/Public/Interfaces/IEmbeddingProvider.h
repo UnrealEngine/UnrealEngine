@@ -87,6 +87,9 @@ namespace UE::SemanticSearch
 	/**
 	 * Interface for embedding generation providers.
 	 * Can support both remote (HTTP API) and local (on-device) implementations.
+	 * Implementations must respect ISemanticSearchModule::IsEnabled(), complete rejected requests
+	 * with ErrorMessage, and cancel outstanding work on OnEnabledChanged(). A disabled feature
+	 * is cancellation, so FailureReason remains None and assets are not marked as failed.
 	 */
 	class IEmbeddingProvider
 	{
@@ -128,7 +131,7 @@ namespace UE::SemanticSearch
 		virtual uint32 GetConfigHash() const = 0;
 
 		/**
-		 * Cancel all pending requests that have not yet been dispatched.
+		 * Cancel all pending requests that have not yet been dispatched and complete their callbacks.
 		 * Default implementation is no-op for providers that don't queue requests.
 		 */
 		virtual void CancelAllPendingRequests() {}

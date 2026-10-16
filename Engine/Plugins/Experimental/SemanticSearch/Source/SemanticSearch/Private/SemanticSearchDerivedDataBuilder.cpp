@@ -13,6 +13,7 @@
 #include "Misc/Guid.h"
 #include "Misc/ScopeRWLock.h"
 #include "SemanticSearchModule.h"
+#include "ISemanticSearchModule.h"
 #include "Serialization/MemoryHasher.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
@@ -474,27 +475,50 @@ void FSemanticSearchBuildCacheTask::BuildDerivedData()
 
 void FSemanticSearchBuildCacheTask::DispatchBuildAttempt(ESlowPathMode Mode)
 {
+	if (!ISemanticSearchModule::IsEnabled() || IsCanceled())
+	{
+		BroadcastQueuedRequests({}, {}, FString(TEXT("Semantic search indexing was canceled or disabled.")), EAssetIndexFailureReason::None);
+		return;
+	}
+
 	const bool bSlowPath = (Mode == ESlowPathMode::Force);
 
 	DerivedData::FRequestBarrier Barrier(*this);
 	AssetProcessor->GenerateCaptionRequest(Asset, bSlowPath, *this,
-		[this, Mode, SelfKeepAlive = AsShared()]
+		[this, Mode, SelfKeepAlive = AsShared(), Revision = FSemanticSearchModule::GetEnabledStateRevision()]
 		(bool bHasGeneratedRequest, FCaptionRequest&& CaptionRequest, FString&& ErrorMessage, EAssetIndexFailureReason ProcessorReason)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::BuildDerivedData::CaptionRequestReady");
+			if (!ISemanticSearchModule::IsEnabled() || IsCanceled() || Revision != FSemanticSearchModule::GetEnabledStateRevision())
+			{
+				BroadcastQueuedRequests({}, {}, FString(TEXT("Semantic search indexing was canceled or disabled.")), EAssetIndexFailureReason::None);
+				return;
+			}
 			if (bHasGeneratedRequest)
 			{
 				if (TSharedPtr<IEmbeddingProvider> EmbeddingProvider = FSemanticSearchModule::Get().GetEmbeddingProvider())
 				{
-					EmbeddingProvider->GenerateCaptionAsync(MoveTemp(CaptionRequest), [this, EmbeddingProvider, SelfKeepAlive = AsShared()](FCaptionResponse&& Caption)
+					EmbeddingProvider->GenerateCaptionAsync(MoveTemp(CaptionRequest), [this, EmbeddingProvider, SelfKeepAlive = AsShared(), Revision](FCaptionResponse&& Caption)
 						{
 							TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::BuildDerivedData::CaptionResponseReceived");
+							if (!ISemanticSearchModule::IsEnabled() || IsCanceled() || Revision != FSemanticSearchModule::GetEnabledStateRevision())
+							{
+								BroadcastQueuedRequests({}, {}, FString(TEXT("Semantic search indexing was canceled or disabled.")), EAssetIndexFailureReason::None);
+								return;
+							}
 							if (Caption.ErrorMessage.IsEmpty())
 							{
 								FString CaptionString = Caption.Caption;
-								EmbeddingProvider->GenerateEmbeddingAsync(CaptionString, [this, UsedCaption = MoveTemp(Caption), SelfKeepAlive = AsShared()](FEmbeddingResponse&& Embedding) mutable
+								EmbeddingProvider->GenerateEmbeddingAsync(CaptionString, [this, UsedCaption = MoveTemp(Caption), SelfKeepAlive = AsShared(), Revision](FEmbeddingResponse&& Embedding) mutable
 									{
 										TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::BuildDerivedData::EmbeddingResponseReceived");
+										// Once this check passes, the final provider response may finish processing and
+										// writing DDC even if disable races with this callback; cancellation drains the task.
+										if (!ISemanticSearchModule::IsEnabled() || IsCanceled() || Revision != FSemanticSearchModule::GetEnabledStateRevision())
+										{
+											BroadcastQueuedRequests({}, {}, FString(TEXT("Semantic search indexing was canceled or disabled.")), EAssetIndexFailureReason::None);
+											return;
+										}
 										if (Embedding.ErrorMessage.IsEmpty())
 										{
 											FCaptionDerivedData CaptionDerivedData;

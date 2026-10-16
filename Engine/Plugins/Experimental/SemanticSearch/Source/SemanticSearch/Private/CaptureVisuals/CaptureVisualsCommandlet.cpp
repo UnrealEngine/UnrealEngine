@@ -33,6 +33,12 @@ USemanticSearchCaptureCommandlet::USemanticSearchCaptureCommandlet()
 
 int32 USemanticSearchCaptureCommandlet::Main(const FString& Params)
 {
+	if (!UE::SemanticSearch::ISemanticSearchModule::IsEnabled())
+	{
+		UE_LOGF(LogSemanticSearchCaptureCommandlet, Error, "Semantic search is disabled.");
+		return 1;
+	}
+
 	// -AssetList=<path> — required; one object path per line
 	FString AssetListPath;
 	if (!FParse::Value(*Params, TEXT("-AssetList="), AssetListPath))

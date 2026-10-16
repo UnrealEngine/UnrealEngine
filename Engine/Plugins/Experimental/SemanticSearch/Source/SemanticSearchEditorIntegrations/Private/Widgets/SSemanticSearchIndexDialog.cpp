@@ -91,6 +91,10 @@ SSemanticSearchIndexDialog::~SSemanticSearchIndexDialog()
 
 void SSemanticSearchIndexDialog::RefreshStats()
 {
+	if (!ISemanticSearchModule::IsEnabled())
+	{
+		return;
+	}
 	CachedStats = ISemanticSearchModule::Get().GetIndexStats();
 
 	if (!StatsBox.IsValid())
@@ -299,6 +303,10 @@ void SSemanticSearchIndexDialog::OnIndexChanged(bool bSuccess)
 
 void SSemanticSearchIndexDialog::Open()
 {
+	if (!ISemanticSearchModule::IsEnabled())
+	{
+		return;
+	}
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(LOCTEXT("WindowTitle", "Semantic Search"))
 		.SizingRule(ESizingRule::Autosized)
@@ -308,6 +316,16 @@ void SSemanticSearchIndexDialog::Open()
 			SNew(SSemanticSearchIndexDialog)
 		];
 
+	ISemanticSearchModule::OnEnabledChanged().Add(FSimpleMulticastDelegate::FDelegate::CreateSPLambda(Window, [WeakWindow = TWeakPtr<SWindow>(Window)]()
+	{
+		if (!ISemanticSearchModule::IsEnabled())
+		{
+			if (TSharedPtr<SWindow> PinnedWindow = WeakWindow.Pin())
+			{
+				PinnedWindow->RequestDestroyWindow();
+			}
+		}
+	}));
 	FSlateApplication::Get().AddWindow(Window);
 }
 

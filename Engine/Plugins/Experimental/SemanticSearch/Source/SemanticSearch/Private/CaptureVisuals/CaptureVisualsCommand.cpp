@@ -23,6 +23,7 @@
 #include "HAL/ThreadSafeCounter.h"
 #include "IContentBrowserSingleton.h"
 #include "ISemanticSearchModule.h"
+#include "SemanticSearchModule.h"
 #include "Interfaces/IEmbeddingProvider.h"
 #include "Misc/DateTime.h"
 #include "Misc/FileHelper.h"
@@ -233,11 +234,17 @@ void RunCaptureWithCaptions(
 
 	// Runs caption → embedding → SaveMetadataJson, then calls OnDone.
 	// OnDone is called exactly once (success or failure).
-	auto RunCaptionChain = [Provider, SaveMetadataJson](
+	auto RunCaptionChain = [Provider, SaveMetadataJson, Revision = UE::SemanticSearch::Private::FSemanticSearchModule::GetEnabledStateRevision()](
 		const TSharedPtr<FRunCaptureAssetState>& S,
 		TArray<FCaptureResult>&& Results,
 		TFunction<void()> OnDone)
 	{
+		if (!UE::SemanticSearch::ISemanticSearchModule::IsEnabled()
+			|| Revision != UE::SemanticSearch::Private::FSemanticSearchModule::GetEnabledStateRevision())
+		{
+			OnDone();
+			return;
+		}
 		if (!Provider.IsValid())
 		{
 			SaveMetadataJson(S, {}, {}, {}, {});
@@ -255,7 +262,7 @@ void RunCaptureWithCaptions(
 
 		Provider->GenerateCaptionAsync(
 			MoveTemp(CaptionRequest),
-			[S, Provider, SaveMetadataJson, OnDone = MoveTemp(OnDone)](
+			[S, Provider, SaveMetadataJson, Revision, OnDone = MoveTemp(OnDone)](
 				UE::SemanticSearch::FCaptionResponse&& CaptionResponse) mutable
 			{
 				if (!CaptionResponse.ErrorMessage.IsEmpty())
@@ -274,6 +281,14 @@ void RunCaptureWithCaptions(
 
 				FString Caption          = MoveTemp(CaptionResponse.Caption);
 				TArray<FString> Keywords = MoveTemp(CaptionResponse.Keywords);
+
+				if (!UE::SemanticSearch::ISemanticSearchModule::IsEnabled()
+					|| Revision != UE::SemanticSearch::Private::FSemanticSearchModule::GetEnabledStateRevision())
+				{
+					SaveMetadataJson(S, Caption, Keywords, {}, {});
+					OnDone();
+					return;
+				}
 
 				Provider->GenerateEmbeddingAsync(
 					Caption,
@@ -437,8 +452,14 @@ void RunCaptureWithCaptions(
 				StrongAsset, StrongAnimMesh,
 				AssetPath, AssetType, AssetName,
 				OrbitSaveDir, OutPendingAssets, RunCaptionChain,
-				bIsAnimation, OrbitNumShots]() mutable
+				bIsAnimation, OrbitNumShots, Revision = UE::SemanticSearch::Private::FSemanticSearchModule::GetEnabledStateRevision()]() mutable
 			{
+				if (!UE::SemanticSearch::ISemanticSearchModule::IsEnabled()
+					|| Revision != UE::SemanticSearch::Private::FSemanticSearchModule::GetEnabledStateRevision())
+				{
+					OutPendingAssets->Decrement();
+					return;
+				}
 				UObject*       OrbitAsset  = StrongAsset.Get();
 				USkeletalMesh* AnimMesh    = StrongAnimMesh.Get();
 
@@ -568,185 +589,189 @@ void RunCaptureWithCaptions(
 // SemanticSearch.CaptureVisuals.CaptureSelectedAssets command
 // ---------------------------------------------------------------------------
 
-static FAutoConsoleCommand GRunCaptureCmd(
-	TEXT("SemanticSearch.CaptureVisuals.CaptureSelectedAssets"),
-	TEXT("Captures Content Browser selection and optionally captions + embeds the results.\n"
-	     "Flags (may be combined):\n"
-	     "  --WithCaption        Enable captioning, embedding, and JSON output\n"
-	     "  --Headless           Spawn a child commandlet process instead of running in-editor\n"
-	     "  --OnlyThumbnail      Use AssetThumbnail instead of orbit/animation for all asset types\n"
-	     "  --OrbitNumShots <N>  Number of orbit shots per asset (default 2, ignored with --OnlyThumbnail)\n"
-	     "  --Assets=a,b,c       Comma-separated asset object paths; bypasses Content Browser selection\n"
-	     "                       (useful for scripted batch captures)\n"
-	     "Examples:\n"
-	     "  SemanticSearch.CaptureVisuals.CaptureSelectedAssets\n"
-	     "  SemanticSearch.CaptureVisuals.CaptureSelectedAssets --WithCaption\n"
-	     "  SemanticSearch.CaptureVisuals.CaptureSelectedAssets --OnlyThumbnail --WithCaption\n"
-	     "  SemanticSearch.CaptureVisuals.CaptureSelectedAssets --Headless\n"
-	     "  SemanticSearch.CaptureVisuals.CaptureSelectedAssets --Headless --WithCaption\n"
-	     "  SemanticSearch.CaptureVisuals.CaptureSelectedAssets --OrbitNumShots 4\n"
-	     "Output: <Project>/Saved/SemanticSearchCapture/<timestamp>/Asset_N_<name>/"),
-	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
-		{
-			const bool bWithCaption   = Args.Contains(TEXT("--WithCaption"));
-			const bool bHeadless      = Args.Contains(TEXT("--Headless"));
-			const bool bOnlyThumbnail = Args.Contains(TEXT("--OnlyThumbnail"));
-
-			int32 OrbitNumShots = 2;
-			for (int32 i = 0; i + 1 < Args.Num(); ++i)
+TUniquePtr<FAutoConsoleCommand> UE::SemanticSearch::Private::FSemanticSearchModule::CreateCaptureCommand()
+{
+	return MakeUnique<FAutoConsoleCommand>(
+		TEXT("SemanticSearch.CaptureVisuals.CaptureSelectedAssets"),
+		TEXT("Captures Content Browser selection and optionally captions + embeds the results.\n"
+		     "Flags (may be combined):\n"
+		     "  --WithCaption        Enable captioning, embedding, and JSON output\n"
+		     "  --Headless           Spawn a child commandlet process instead of running in-editor\n"
+		     "  --OnlyThumbnail      Use AssetThumbnail instead of orbit/animation for all asset types\n"
+		     "  --OrbitNumShots <N>  Number of orbit shots per asset (default 2, ignored with --OnlyThumbnail)\n"
+		     "  --Assets=a,b,c       Comma-separated asset object paths; bypasses Content Browser selection\n"
+		     "                       (useful for scripted batch captures)\n"
+		     "Examples:\n"
+		     "  SemanticSearch.CaptureVisuals.CaptureSelectedAssets\n"
+		     "  SemanticSearch.CaptureVisuals.CaptureSelectedAssets --WithCaption\n"
+		     "  SemanticSearch.CaptureVisuals.CaptureSelectedAssets --OnlyThumbnail --WithCaption\n"
+		     "  SemanticSearch.CaptureVisuals.CaptureSelectedAssets --Headless\n"
+		     "  SemanticSearch.CaptureVisuals.CaptureSelectedAssets --Headless --WithCaption\n"
+		     "  SemanticSearch.CaptureVisuals.CaptureSelectedAssets --OrbitNumShots 4\n"
+		     "Output: <Project>/Saved/SemanticSearchCapture/<timestamp>/Asset_N_<name>/"),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 			{
-				if (Args[i].Equals(TEXT("--OrbitNumShots"), ESearchCase::IgnoreCase))
-				{
-					OrbitNumShots = FMath::Max(1, FCString::Atoi(*Args[i + 1]));
-					break;
-				}
-			}
+				const bool bWithCaption   = Args.Contains(TEXT("--WithCaption"));
+				const bool bHeadless      = Args.Contains(TEXT("--Headless"));
+				const bool bOnlyThumbnail = Args.Contains(TEXT("--OnlyThumbnail"));
 
-			// Allow `--Assets=path1,path2,...` to bypass Content Browser selection for
-			// scripted/batch captures (e.g. sweep.py). Comma-separated full object paths.
-			TArray<FString> ExplicitObjectPaths;
-			for (const FString& Arg : Args)
-			{
-				const FString Prefix = TEXT("--Assets=");
-				if (Arg.StartsWith(Prefix))
+				int32 OrbitNumShots = 2;
+				for (int32 i = 0; i + 1 < Args.Num(); ++i)
 				{
-					Arg.RightChop(Prefix.Len()).ParseIntoArray(ExplicitObjectPaths, TEXT(","), true);
-					break;
-				}
-			}
-
-			TArray<FAssetData> SelectedAssets;
-			if (!ExplicitObjectPaths.IsEmpty())
-			{
-				IAssetRegistry& AssetRegistry =
-					FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
-				for (const FString& Path : ExplicitObjectPaths)
-				{
-					FAssetData Data = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(Path));
-					if (Data.IsValid())
+					if (Args[i].Equals(TEXT("--OrbitNumShots"), ESearchCase::IgnoreCase))
 					{
-						SelectedAssets.Add(MoveTemp(Data));
-					}
-					else
-					{
-						UE_LOGF(LogSemanticSearchCapture, Warning,
-							"CaptureVisuals: --Assets entry '%ls' not found in AssetRegistry.", *Path);
+						OrbitNumShots = FMath::Max(1, FCString::Atoi(*Args[i + 1]));
+						break;
 					}
 				}
-			}
-			else
-			{
-				FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser")
-					.Get().GetSelectedAssets(SelectedAssets);
-			}
-			if (SelectedAssets.IsEmpty())
-			{
-				UE_LOGF(LogSemanticSearchCapture, Warning,
-					"CaptureVisuals: no assets selected (Content Browser empty and no --Assets= flag).");
-				return;
-			}
 
-			if (bHeadless)
-			{
-				// Write CB selection to assets.txt and spawn a commandlet child process.
-				TArray<FString> Lines;
-				for (const FAssetData& A : SelectedAssets)
-					Lines.Add(A.GetObjectPathString());
-
-				const FString AssetListPath = FPaths::Combine(
-					FPaths::ProjectSavedDir(), TEXT("SemanticSearchCapture"), TEXT("assets.txt"));
-				IFileManager::Get().MakeDirectory(*FPaths::GetPath(AssetListPath), /*Tree=*/true);
-				if (!FFileHelper::SaveStringToFile(FString::Join(Lines, TEXT("\n")), *AssetListPath))
+				// Allow `--Assets=path1,path2,...` to bypass Content Browser selection for
+				// scripted/batch captures (e.g. sweep.py). Comma-separated full object paths.
+				TArray<FString> ExplicitObjectPaths;
+				for (const FString& Arg : Args)
 				{
-					UE_LOGF(LogSemanticSearchCapture, Error,
-						"CaptureVisuals: failed to write asset list to %ls", *AssetListPath);
-					return;
-				}
-				UE_LOGF(LogSemanticSearchCapture, Display,
-					"CaptureVisuals: wrote %d asset(s) to %ls", Lines.Num(), *AssetListPath);
-
-				FString ExePath = FPlatformProcess::ExecutablePath();
-				ExePath.ReplaceInline(TEXT("UnrealEditor"), TEXT("UnrealEditor-Cmd"), ESearchCase::CaseSensitive);
-				if (!FPaths::FileExists(ExePath))
-				{
-					UE_LOGF(LogSemanticSearchCapture, Warning,
-						"CaptureVisuals: UnrealEditor-Cmd not found at %ls, using current executable.", *ExePath);
-					ExePath = FPlatformProcess::ExecutablePath();
+					const FString Prefix = TEXT("--Assets=");
+					if (Arg.StartsWith(Prefix))
+					{
+						Arg.RightChop(Prefix.Len()).ParseIntoArray(ExplicitObjectPaths, TEXT(","), true);
+						break;
+					}
 				}
 
-				const FString ProjectPath      = FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath());
-				const FString AbsAssetListPath = FPaths::ConvertRelativePathToFull(AssetListPath);
-
-				const FString Timestamp = FDateTime::Now().ToString(TEXT("%Y-%m-%d_%H-%M-%S"));
-				const FString OutputDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("SemanticSearchCapture"), Timestamp);
-				UE_LOGF(LogSemanticSearchCapture, Display,
-					"CaptureVisuals: images will be stored in %ls", *OutputDir);
-
-				FString ExtraCmds;
-				if (const IConsoleVariable* CV = IConsoleManager::Get().FindConsoleVariable(TEXT("SemanticSearch.CaptureVisuals.Debug")))
+				TArray<FAssetData> SelectedAssets;
+				if (!ExplicitObjectPaths.IsEmpty())
 				{
-					if (CV->GetInt() != 0)
-						ExtraCmds = TEXT(" -ExecCmds=\"SemanticSearch.CaptureVisuals.Debug 1\"");
-				}
-
-				const FString CaptionFlag   = bWithCaption   ? TEXT(" -WithCaption")   : TEXT("");
-				const FString ThumbnailFlag = bOnlyThumbnail ? TEXT(" -OnlyThumbnail") : TEXT("");
-				// Commandlet flags use single-dash (-WithCaption, -OnlyThumbnail, -OrbitNumShots) for FParse compatibility.
-				const FString CmdArgs = FString::Printf(
-					TEXT("\"%s\" -run=SemanticSearchCapture -AssetList=\"%s\"%s%s -OrbitNumShots=%d -Timestamp=%s -AllowCommandletRendering -stdout -fullstdoutlogoutput%s"),
-					*ProjectPath, *AbsAssetListPath, *CaptionFlag, *ThumbnailFlag, OrbitNumShots, *Timestamp, *ExtraCmds);
-
-				UE_LOGF(LogSemanticSearchCapture, Display,
-					"CaptureVisuals: launching %ls %ls", *ExePath, *CmdArgs);
-
-				uint32 ProcessID = 0;
-				FProcHandle Handle = FPlatformProcess::CreateProc(
-					*ExePath, *CmdArgs,
-					/*bLaunchDetached=*/true, /*bLaunchHidden=*/false, /*bLaunchReallyHidden=*/false,
-					&ProcessID, 0, nullptr, nullptr);
-
-				if (Handle.IsValid())
-				{
-					UE_LOGF(LogSemanticSearchCapture, Display,
-						"CaptureVisuals: commandlet started (PID=%u).", ProcessID);
-					FPlatformProcess::CloseProc(Handle);
+					IAssetRegistry& AssetRegistry =
+						FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+					for (const FString& Path : ExplicitObjectPaths)
+					{
+						FAssetData Data = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(Path));
+						if (Data.IsValid())
+						{
+							SelectedAssets.Add(MoveTemp(Data));
+						}
+						else
+						{
+							UE_LOGF(LogSemanticSearchCapture, Warning,
+								"CaptureVisuals: --Assets entry '%ls' not found in AssetRegistry.", *Path);
+						}
+					}
 				}
 				else
 				{
-					UE_LOGF(LogSemanticSearchCapture, Error,
-						"CaptureVisuals: failed to launch commandlet. Run manually:\n  %ls %ls",
-						*ExePath, *CmdArgs);
+					FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser")
+						.Get().GetSelectedAssets(SelectedAssets);
 				}
-				return;
-			}
-
-			// In-editor path.
-			TArray<FString> ObjectPaths;
-			for (const FAssetData& A : SelectedAssets)
-				ObjectPaths.Add(A.GetObjectPathString());
-
-			const FString Timestamp = FDateTime::Now().ToString(TEXT("%Y-%m-%d_%H-%M-%S"));
-			const FString BaseDir   = FPaths::Combine(
-				FPaths::ProjectSavedDir(), TEXT("SemanticSearchCapture"), Timestamp);
-			IFileManager::Get().MakeDirectory(*BaseDir, /*Tree=*/true);
-
-			UE_LOGF(LogSemanticSearchCapture, Display,
-				"CaptureVisuals: saving results to %ls", *BaseDir);
-
-			TSharedRef<FThreadSafeCounter> Ignored = MakeShared<FThreadSafeCounter>();
-			if (bWithCaption)
-			{
-				TSharedPtr<UE::SemanticSearch::IEmbeddingProvider> Provider =
-					UE::SemanticSearch::ISemanticSearchModule::Get().GetEmbeddingProvider();
-				if (!Provider.IsValid())
+				if (SelectedAssets.IsEmpty())
 				{
 					UE_LOGF(LogSemanticSearchCapture, Warning,
-						UTF8TEXT("CaptureVisuals: no embedding provider — caption and embedding will be skipped."));
+						"CaptureVisuals: no assets selected (Content Browser empty and no --Assets= flag).");
+					return;
 				}
-				RunCaptureWithCaptions(ObjectPaths, BaseDir, Provider, Ignored, OrbitNumShots, bOnlyThumbnail);
-			}
-			else
-			{
-				RunCaptureOnly(ObjectPaths, BaseDir, Ignored, OrbitNumShots, bOnlyThumbnail);
-			}
-		}));
+
+				if (bHeadless)
+				{
+					// Write CB selection to assets.txt and spawn a commandlet child process.
+					TArray<FString> Lines;
+					for (const FAssetData& A : SelectedAssets)
+						Lines.Add(A.GetObjectPathString());
+
+					const FString AssetListPath = FPaths::Combine(
+						FPaths::ProjectSavedDir(), TEXT("SemanticSearchCapture"), TEXT("assets.txt"));
+					IFileManager::Get().MakeDirectory(*FPaths::GetPath(AssetListPath), /*Tree=*/true);
+					if (!FFileHelper::SaveStringToFile(FString::Join(Lines, TEXT("\n")), *AssetListPath))
+					{
+						UE_LOGF(LogSemanticSearchCapture, Error,
+							"CaptureVisuals: failed to write asset list to %ls", *AssetListPath);
+						return;
+					}
+					UE_LOGF(LogSemanticSearchCapture, Display,
+						"CaptureVisuals: wrote %d asset(s) to %ls", Lines.Num(), *AssetListPath);
+
+					FString ExePath = FPlatformProcess::ExecutablePath();
+					ExePath.ReplaceInline(TEXT("UnrealEditor"), TEXT("UnrealEditor-Cmd"), ESearchCase::CaseSensitive);
+					if (!FPaths::FileExists(ExePath))
+					{
+						UE_LOGF(LogSemanticSearchCapture, Warning,
+							"CaptureVisuals: UnrealEditor-Cmd not found at %ls, using current executable.", *ExePath);
+						ExePath = FPlatformProcess::ExecutablePath();
+					}
+
+					const FString ProjectPath      = FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath());
+					const FString AbsAssetListPath = FPaths::ConvertRelativePathToFull(AssetListPath);
+
+					const FString Timestamp = FDateTime::Now().ToString(TEXT("%Y-%m-%d_%H-%M-%S"));
+					const FString OutputDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("SemanticSearchCapture"), Timestamp);
+					UE_LOGF(LogSemanticSearchCapture, Display,
+						"CaptureVisuals: images will be stored in %ls", *OutputDir);
+
+					FString ExtraCmds;
+					if (const IConsoleVariable* CV = IConsoleManager::Get().FindConsoleVariable(TEXT("SemanticSearch.CaptureVisuals.Debug")))
+					{
+						if (CV->GetInt() != 0)
+							ExtraCmds = TEXT(" -ExecCmds=\"SemanticSearch.CaptureVisuals.Debug 1\"");
+					}
+
+					const FString CaptionFlag   = bWithCaption   ? TEXT(" -WithCaption")   : TEXT("");
+					const FString ThumbnailFlag = bOnlyThumbnail ? TEXT(" -OnlyThumbnail") : TEXT("");
+					// Commandlet flags use single-dash (-WithCaption, -OnlyThumbnail, -OrbitNumShots) for FParse compatibility.
+					const FString CmdArgs = FString::Printf(
+						TEXT("\"%s\" -run=SemanticSearchCapture -AssetList=\"%s\"%s%s -OrbitNumShots=%d -Timestamp=%s -AllowCommandletRendering -stdout -fullstdoutlogoutput%s"),
+						*ProjectPath, *AbsAssetListPath, *CaptionFlag, *ThumbnailFlag, OrbitNumShots, *Timestamp, *ExtraCmds);
+
+					UE_LOGF(LogSemanticSearchCapture, Display,
+						"CaptureVisuals: launching %ls %ls", *ExePath, *CmdArgs);
+
+					uint32 ProcessID = 0;
+					FProcHandle Handle = FPlatformProcess::CreateProc(
+						*ExePath, *CmdArgs,
+						/*bLaunchDetached=*/true, /*bLaunchHidden=*/false, /*bLaunchReallyHidden=*/false,
+						&ProcessID, 0, nullptr, nullptr);
+
+					if (Handle.IsValid())
+					{
+						UE_LOGF(LogSemanticSearchCapture, Display,
+							"CaptureVisuals: commandlet started (PID=%u).", ProcessID);
+						FPlatformProcess::CloseProc(Handle);
+					}
+					else
+					{
+						UE_LOGF(LogSemanticSearchCapture, Error,
+							"CaptureVisuals: failed to launch commandlet. Run manually:\n  %ls %ls",
+							*ExePath, *CmdArgs);
+					}
+					return;
+				}
+
+				// In-editor path.
+				TArray<FString> ObjectPaths;
+				for (const FAssetData& A : SelectedAssets)
+					ObjectPaths.Add(A.GetObjectPathString());
+
+				const FString Timestamp = FDateTime::Now().ToString(TEXT("%Y-%m-%d_%H-%M-%S"));
+				const FString BaseDir   = FPaths::Combine(
+					FPaths::ProjectSavedDir(), TEXT("SemanticSearchCapture"), Timestamp);
+				IFileManager::Get().MakeDirectory(*BaseDir, /*Tree=*/true);
+
+				UE_LOGF(LogSemanticSearchCapture, Display,
+					"CaptureVisuals: saving results to %ls", *BaseDir);
+
+				TSharedRef<FThreadSafeCounter> Ignored = MakeShared<FThreadSafeCounter>();
+				if (bWithCaption)
+				{
+					TSharedPtr<UE::SemanticSearch::IEmbeddingProvider> Provider =
+						UE::SemanticSearch::ISemanticSearchModule::Get().GetEmbeddingProvider();
+					if (!Provider.IsValid())
+					{
+						UE_LOGF(LogSemanticSearchCapture, Warning,
+							UTF8TEXT("CaptureVisuals: no embedding provider — caption and embedding will be skipped."));
+					}
+					RunCaptureWithCaptions(ObjectPaths, BaseDir, Provider, Ignored, OrbitNumShots, bOnlyThumbnail);
+				}
+				else
+				{
+					RunCaptureOnly(ObjectPaths, BaseDir, Ignored, OrbitNumShots, bOnlyThumbnail);
+				}
+			}));
+}
+

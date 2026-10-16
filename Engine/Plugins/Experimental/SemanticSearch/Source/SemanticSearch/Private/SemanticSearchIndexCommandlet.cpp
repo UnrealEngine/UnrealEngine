@@ -37,6 +37,12 @@ USemanticSearchIndexCommandlet::USemanticSearchIndexCommandlet()
 
 int32 USemanticSearchIndexCommandlet::Main(const FString& Params)
 {
+	if (!UE::SemanticSearch::ISemanticSearchModule::IsEnabled())
+	{
+		UE_LOGF(LogSemanticSearchCommandlet, Error, "Semantic search is disabled.");
+		return 1;
+	}
+
 	using namespace UE::SemanticSearch;
 
 	LogSemanticSearch.SetVerbosity(ELogVerbosity::Verbose);
@@ -81,6 +87,7 @@ int32 USemanticSearchIndexCommandlet::Main(const FString& Params)
 
 	// 2. Kick off full indexing
 	ISemanticSearchModule& Module = ISemanticSearchModule::Get();
+	Module.Initialize();
 	Module.IndexAllAssets(/*bForceBuild=*/true);
 
 	// 3. Pump engine systems until indexing completes or timeout

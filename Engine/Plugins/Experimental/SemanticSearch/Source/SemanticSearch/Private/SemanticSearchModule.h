@@ -6,10 +6,13 @@
 
 #include "AssetVisibilityFilter.h"
 #include "CoreMinimal.h"
+#include "Containers/Array.h"
 #include "HAL/CriticalSection.h"
+#include "HAL/IConsoleManager.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 #include "AssetRegistry/AssetData.h"
 #include "IO/IoHash.h"
 #include "Tasks/Task.h"
@@ -29,6 +32,10 @@ class FSemanticSearchModule : public ISemanticSearchModule
 {
 public:
 	static FSemanticSearchModule& Get();
+
+	/** Capture before async work to reject completions from before a feature transition. Any thread. */
+	static uint32 GetEnabledStateRevision();
+
 	virtual TSharedPtr<IEmbeddingProvider> GetEmbeddingProvider() const override;
 
 	virtual void StartupModule() override;
@@ -36,7 +43,10 @@ public:
 
 	virtual void RegisterEmbeddingProvider(TUniquePtr<IEmbeddingProvider>&& EmbeddingProvider, bool bRebuildIndex) override;
 	virtual void Initialize() override;
-	virtual bool IsInitialized() const override { return bIsInitialized; }
+	virtual bool IsInitialized() const override
+	{
+		return IsEnabled() && bIsInitialized;
+	}
 	virtual void IndexAsset(const FAssetData& AssetData) override;
 	virtual void IndexAssets(TConstArrayView<FAssetData> Assets) override;
 	virtual FSemanticSearchIndexStats GetIndexStats() const override;
@@ -55,8 +65,18 @@ public:
 	TSharedRef<const FAssetVisibilityFilter> GetVisibilityFilter();
 
 private:
+	void UpdateEnabledState();
+	void RegisterCommands();
+	void UnregisterCommands();
+	[[nodiscard]] static TUniquePtr<FAutoConsoleCommand> CreateCaptureCommand();
+	void StartTrackingEvents();
+	void StopTrackingEvents();
+
+	TArray<TUniquePtr<FAutoConsoleCommand>> ConsoleCommands;
+	TUniquePtr<FAutoConsoleVariableSink> EnabledStateSink;
+	bool bFeatureEnabled = false;
+
 	void MarkVisibilityFilterStale() { bVisibilityFilterStale = true; }
-	void UnsubscribeFromVisibilityChanges();
 
 	/** The rest of IndexAllAssets, run on the game thread once its asset filter pass has finished. */
 	void IndexFilteredAssets(TArray<FAssetData>&& AssetsToIndex, bool bForceBuild, bool bBuildOnMiss);
@@ -103,7 +123,7 @@ private:
 	/** Startup snapshot so rebuilds keep the same quantizer even if the file changes during the session. */
 	TArray<uint8> ShippedCodebookData;
 
-	/** True after Initialize() has loaded the index, started the consumer queue, and bound delegates. */
+	/** True after Initialize() has loaded the index and started the consumer queue. */
 	bool bIsInitialized = false;
 
 	FDelegateHandle AssetAddedDelegateHandle;
@@ -114,12 +134,15 @@ private:
 	FDelegateHandle PreExitDelegateHandle;
 
 	TSharedPtr<const FAssetVisibilityFilter> VisibilityFilter;
+	/** Defer Content Browser subscriptions until visibility rules are first requested. */
+	bool bTrackVisibilityChanges = false;
 	bool bVisibilityFilterStale = true;
 	uint32 VisibilityFilterAliasesRevision = 0;
 	/** Permission lists whose OnFilterChanged marks VisibilityFilter stale. */
 	TArray<TPair<TWeakPtr<FPathPermissionList>, FDelegateHandle>> VisibilityListSubscriptions;
 
 	FProgressNotificationHandle ProgressHandle;
+	FProgressNotificationHandle TrainingProgressHandle;
 	int32 IndexingTotal = 0;
 	int32 IndexingCompleted = 0;
 	/** Retryable failures (Provider). Progress chip shows this under "Failed". */

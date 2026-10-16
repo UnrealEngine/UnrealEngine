@@ -2,13 +2,20 @@
 
 #pragma once
 
+#include "Async/ManualResetEvent.h"
+#include "Containers/Array.h"
 #include "Containers/Queue.h"
+#include "Containers/Set.h"
 #include "DerivedDataRequest.h"
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataRequestTypes.h"
 #include "Dom/JsonObject.h"
 #include "HttpRetrySystem.h"
 #include "HybridSearchIndex.h"
+#include "HAL/CriticalSection.h"
+#include "ISemanticSearchModule.h"
+#include "Misc/ScopeLock.h"
+#include "Templates/RefCounting.h"
 #include "Interfaces/IEmbeddingProvider.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
@@ -45,6 +52,7 @@ struct FThrottledRequestQueue
 	{
 		int64 TokenCost;
 		TFunction<void()> Dispatch;
+		TFunction<void()> Cancel;
 	};
 
 	FCriticalSection Lock;
@@ -63,19 +71,20 @@ struct FThrottledRequestQueue
 	}
 
 	/** Try to dispatch a request. If at capacity (either gate), queues it for later. */
-	inline void Enqueue(int64 TokenCost, TFunction<void()>&& DispatchFn)
+	inline void Enqueue(int64 TokenCost, TFunction<void()>&& DispatchFn, TFunction<void()>&& CancelFn)
 	{
-		FScopeLock ScopeLock(&Lock);
-		if (CanDispatchLocked(TokenCost))
 		{
+			FScopeLock ScopeLock(&Lock);
+			if (!CanDispatchLocked(TokenCost))
+			{
+				PendingRequests.Enqueue(FQueueEntry{ TokenCost, MoveTemp(DispatchFn), MoveTemp(CancelFn) });
+				return;
+			}
 			++InFlightCount;
 			InFlightTokens += TokenCost;
-			DispatchFn();
 		}
-		else
-		{
-			PendingRequests.Enqueue(FQueueEntry{ TokenCost, MoveTemp(DispatchFn) });
-		}
+		// Cancellation or an immediate failure can release the slot synchronously.
+		DispatchFn();
 	}
 
 	/**
@@ -106,13 +115,22 @@ struct FThrottledRequestQueue
 		}
 	}
 
-	/** Clear all pending (not yet dispatched) requests. In-flight requests are not affected. */
+	/** Complete pending requests as canceled without consuming a queue slot. */
 	inline void CancelPending()
 	{
-		FScopeLock ScopeLock(&Lock);
-		PendingRequests.Empty();
-		UE_LOGF(LogSemanticSearch, Log, "Cancelled pending HTTP requests (InFlight: %d, InFlightTokens: %lld)",
-			InFlightCount, InFlightTokens);
+		TArray<TFunction<void()>> ToCancel;
+		{
+			FScopeLock ScopeLock(&Lock);
+			FQueueEntry Entry;
+			while (PendingRequests.Dequeue(Entry))
+			{
+				ToCancel.Add(MoveTemp(Entry.Cancel));
+			}
+		}
+		for (TFunction<void()>& Cancel : ToCancel)
+		{
+			Cancel();
+		}
 	}
 };
 
@@ -164,9 +182,9 @@ public:
 			FHttpRetrySystem::RetryLimitCount(MaxRetries),
 			FHttpRetrySystem::RetryTimeoutRelativeSeconds(RetryTimeoutSeconds)))
 	{
-		CaptionQueue.MaxConcurrent = MaxConcurrentCaption;
-		CaptionQueue.MaxConcurrentTokens = GCaptionMaxConcurrentTokens;
-		EmbedQueue.MaxConcurrent = MaxConcurrentEmbed;
+		CaptionQueue->MaxConcurrent = MaxConcurrentCaption;
+		CaptionQueue->MaxConcurrentTokens = GCaptionMaxConcurrentTokens;
+		EmbedQueue->MaxConcurrent = MaxConcurrentEmbed;
 		// EmbedQueue.MaxConcurrentTokens stays 0 — token gate is caption-only.
 	}
 
@@ -195,42 +213,52 @@ public:
 			RetryVerbs);
 	}
 
-	FThrottledRequestQueue& GetCaptionQueue() { return CaptionQueue; }
-	FThrottledRequestQueue& GetEmbedQueue()   { return EmbedQueue; }
+	const TSharedRef<FThrottledRequestQueue, ESPMode::ThreadSafe>& GetCaptionQueue() const
+	{
+		return CaptionQueue;
+	}
+	const TSharedRef<FThrottledRequestQueue, ESPMode::ThreadSafe>& GetEmbedQueue() const
+	{
+		return EmbedQueue;
+	}
 
 	/** Clear pending (un-dispatched) requests in both queues. In-flight requests are unaffected. */
 	void CancelAllPendingRequests()
 	{
-		CaptionQueue.CancelPending();
-		EmbedQueue.CancelPending();
+		CaptionQueue->CancelPending();
+		EmbedQueue->CancelPending();
 	}
 
 private:
 	TSharedRef<FHttpRetrySystem::FManager> RetryManager;
-	FThrottledRequestQueue CaptionQueue;
-	FThrottledRequestQueue EmbedQueue;
+	TSharedRef<FThrottledRequestQueue, ESPMode::ThreadSafe> CaptionQueue = MakeShared<FThrottledRequestQueue, ESPMode::ThreadSafe>();
+	TSharedRef<FThrottledRequestQueue, ESPMode::ThreadSafe> EmbedQueue = MakeShared<FThrottledRequestQueue, ESPMode::ThreadSafe>();
 };
 
 /**
- * Wraps an IHttpRequest as a DerivedData::FRequest so it can be tracked / canceled
- * by the DDC subsystem. Mirrors the priority and cancel signals from the owner
- * down to the underlying HTTP request.
+ * Tracks every provider request for feature shutdown, including requests without a DDC owner.
+ * When an owner is supplied, also forwards its priority and cancellation to HTTP.
  */
 class FSemanticHttpRequest : public DerivedData::FRequestBase
 {
 public:
 	FSemanticHttpRequest(
 		const TSharedRef<IHttpRequest, ESPMode::ThreadSafe>& InHttpRequest,
-		DerivedData::FRequestOwner& InRequestOwner,
-		TSharedRef<std::atomic<bool>, ESPMode::ThreadSafe> InCanceledBeforeSendFlag)
+		DerivedData::FRequestOwner* InRequestOwner,
+		TSharedRef<std::atomic<bool>, ESPMode::ThreadSafe> InCanceledBeforeSendFlag,
+		uint32 InRevision)
 		: FRequestBase()
 		, HttpRequest(InHttpRequest)
-		, RequestOwner(&static_cast<DerivedData::IRequestOwner&>(InRequestOwner))
+		, RequestOwner(InRequestOwner ? &static_cast<DerivedData::IRequestOwner&>(*InRequestOwner) : nullptr)
 		, CanceledBeforeSendFlag(MoveTemp(InCanceledBeforeSendFlag))
+		, Revision(InRevision)
 	{
 		RequestCompleteDelegate = MoveTemp(HttpRequest->OnProcessRequestComplete());
 		HttpRequest->OnProcessRequestComplete().BindRaw(this, &FSemanticHttpRequest::OnRequestComplete);
-		RequestOwner->Begin(this);
+		if (RequestOwner)
+		{
+			RequestOwner->Begin(this);
+		}
 	}
 
 	/**
@@ -240,13 +268,56 @@ public:
 	 */
 	bool Start()
 	{
-		EState Expected = EState::Pending;
-		if (State.compare_exchange_strong(Expected, EState::Started))
+		if (!ISemanticSearchModule::IsEnabled() || Revision != FSemanticSearchModule::GetEnabledStateRevision())
 		{
-			HttpRequest->ProcessRequest();
-			return true;
+			RequestCancel();
+			return false;
 		}
-		return false;
+		EState Expected = EState::Pending;
+		if (!State.compare_exchange_strong(Expected, EState::Starting))
+		{
+			return false;
+		}
+		HttpRequest->ProcessRequest();
+		// Cancel can race ProcessRequest or run from a synchronous completion. It must
+		// not cancel HTTP before ProcessRequest has registered with the retry manager.
+		Expected = EState::Starting;
+		if (!State.compare_exchange_strong(Expected, EState::Started) && Expected == EState::CancelRequested)
+		{
+			HttpRequest->CancelRequest();
+		}
+		return true;
+	}
+
+	/** Register before enqueueing so disabling also cancels requests waiting for a slot. */
+	void Register()
+	{
+		{
+			FScopeLock ScopeLock(&RequestsLock);
+			if (ISemanticSearchModule::IsEnabled() && Revision == FSemanticSearchModule::GetEnabledStateRevision())
+			{
+				if (State.load(std::memory_order_acquire) != EState::Completed)
+				{
+					Requests.Add(TRefCountPtr<FSemanticHttpRequest>(this));
+				}
+				return;
+			}
+		}
+		RequestCancel();
+	}
+
+	/** Cancel queued and active requests, including retry backoff, without holding the registry lock. */
+	static void CancelAll()
+	{
+		TArray<TRefCountPtr<FSemanticHttpRequest>> ToCancel;
+		{
+			FScopeLock ScopeLock(&RequestsLock);
+			ToCancel = Requests.Array();
+		}
+		for (const TRefCountPtr<FSemanticHttpRequest>& Request : ToCancel)
+		{
+			Request->RequestCancel();
+		}
 	}
 
 	virtual ~FSemanticHttpRequest()
@@ -288,53 +359,89 @@ public:
 
 	virtual void Cancel() override
 	{
-		EState Expected = EState::Pending;
-		if (State.compare_exchange_strong(Expected, EState::Canceled))
+		RequestCancel();
+		CompletionEvent.Wait();
+	}
+
+	/** Non-blocking cancellation for feature transitions and queue cleanup. */
+	void RequestCancel()
+	{
+		EState Expected = State.load(std::memory_order_acquire);
+		bool bCancelRequested = false;
+		while (!bCancelRequested && (Expected == EState::Pending || Expected == EState::Starting || Expected == EState::Started))
 		{
-			// Cancel() raced ahead of Start(); Start() will no-op when it runs.
-			// Avoids the slow HttpRequest->CancelRequest() path on an unsent request.
-			// Signal downstream and synthesize a failure completion so the caller's
-			// OnComplete callback still fires with a canceled error.
-			CanceledBeforeSendFlag->store(true, std::memory_order_release);
-			OnRequestComplete(HttpRequest, nullptr, false);
-			return;
+			const EState NewState = Expected == EState::Pending ? EState::Canceled : EState::CancelRequested;
+			bCancelRequested = State.compare_exchange_weak(Expected, NewState);
 		}
-		if (Expected == EState::Started)
+
+		if (Expected == EState::Pending)
+		{
+			CanceledBeforeSendFlag->store(true, std::memory_order_release);
+			// Unsent requests have no HTTP completion; callers still need one.
+			OnRequestComplete(HttpRequest, nullptr, false);
+		}
+		else if (Expected == EState::Started)
 		{
 			HttpRequest->CancelRequest();
 		}
-		// else: already canceled or completed, nothing to do.
 	}
 
 	virtual void Wait() override
 	{
-		HttpRequest->ProcessRequestUntilComplete();
+		CompletionEvent.Wait();
 	}
 
 private:
 	void OnRequestComplete(FHttpRequestPtr Request, FHttpResponsePtr Response, bool bConnected)
 	{
-		// Mark completed so a late Cancel() skips the redundant HttpRequest->CancelRequest().
-		State.store(EState::Completed, std::memory_order_release);
+		TRefCountPtr<FSemanticHttpRequest> KeepAlive(this);
+		if (State.exchange(EState::Completed, std::memory_order_acq_rel) == EState::Completed)
+		{
+			return;
+		}
+		{
+			FScopeLock ScopeLock(&RequestsLock);
+			Requests.Remove(KeepAlive);
+		}
 
-		// This will die after the scope
-		RequestOwner->End(this, [this, &Request, &Response, bConnected]()
-			{
-				// Free the http request thread asap
-				RequestOwner->LaunchTask(TEXT("SemanticSearch_RemoteRequestComplete"), [InRequestCompleteDelegate = MoveTemp(RequestCompleteDelegate), Request, Response, bConnected]()
-					{
-						InRequestCompleteDelegate.ExecuteIfBound(Request, Response, bConnected);
-					});
-			});
+		if (RequestOwner)
+		{
+			RequestOwner->End(this, [this, &Request, &Response, bConnected]()
+				{
+					RequestOwner->LaunchTask(TEXT("SemanticSearch_RemoteRequestComplete"),
+						[InRequestCompleteDelegate = MoveTemp(RequestCompleteDelegate), Request, Response, bConnected]()
+						{
+							InRequestCompleteDelegate.ExecuteIfBound(Request, Response, bConnected);
+						});
+				});
+		}
+		else
+		{
+			FHttpRequestCompleteDelegate OnComplete = MoveTemp(RequestCompleteDelegate);
+			OnComplete.ExecuteIfBound(Request, Response, bConnected);
+		}
+		CompletionEvent.Notify();
 	}
 
-	enum class EState : uint8 { Pending, Started, Canceled, Completed };
+	enum class EState : uint8
+	{
+		Pending,
+		Starting,
+		Started,
+		CancelRequested,
+		Canceled,
+		Completed
+	};
 
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> HttpRequest;
 	DerivedData::IRequestOwner* RequestOwner;
 	FHttpRequestCompleteDelegate RequestCompleteDelegate;
 	TSharedRef<std::atomic<bool>, ESPMode::ThreadSafe> CanceledBeforeSendFlag;
 	std::atomic<EState> State { EState::Pending };
+	const uint32 Revision;
+	FManualResetEvent CompletionEvent;
+	inline static FCriticalSection RequestsLock;
+	inline static TSet<TRefCountPtr<FSemanticHttpRequest>> Requests;
 };
 
 /**
@@ -385,19 +492,25 @@ inline ResponseT ParseHttpJsonResponse(FHttpResponsePtr Resp, bool bConnected, B
 
 /**
  * Bind the cancel-aware completion delegate on Http, then enqueue the request through Queue.
- * When RequestOwner is provided, wraps the request as an FSemanticHttpRequest so DDC can cancel it;
- * when null, dispatches directly through the queue.
+ * FSemanticHttpRequest participates in feature cancellation with or without a DDC owner.
  */
 template <typename ResponseT, typename OnCompleteT, typename BodyParserT>
 inline void DispatchHttpJsonRequest(
 	const TSharedRef<IHttpRequest, ESPMode::ThreadSafe>& Http,
-	FThrottledRequestQueue& Queue,
+	const TSharedRef<FThrottledRequestQueue, ESPMode::ThreadSafe>& Queue,
 	DerivedData::FRequestOwner* RequestOwner,
 	OnCompleteT&& InOnComplete,
 	BodyParserT&& ParseBody,
 	int64 TokenCost = 0)
 {
-	// Short-circuit when the owner has already been canceled.
+	const uint32 Revision = FSemanticSearchModule::GetEnabledStateRevision();
+	if (!ISemanticSearchModule::IsEnabled())
+	{
+		ResponseT Response;
+		Response.ErrorMessage = TEXT("Semantic search is disabled.");
+		InOnComplete(MoveTemp(Response));
+		return;
+	}
 	if (RequestOwner && RequestOwner->IsCanceled())
 	{
 		ResponseT Response;
@@ -409,47 +522,51 @@ inline void DispatchHttpJsonRequest(
 	TSharedRef<std::atomic<bool>, ESPMode::ThreadSafe> CanceledBeforeSendFlag =
 		MakeShared<std::atomic<bool>, ESPMode::ThreadSafe>(false);
 
-	auto OnComplete = MakeShared<OnCompleteT>(MoveTemp(InOnComplete));
+	auto OnComplete = MakeShared<OnCompleteT, ESPMode::ThreadSafe>(Forward<OnCompleteT>(InOnComplete));
 
 	Http->OnProcessRequestComplete().BindLambda(
-		[&Queue, OnComplete, CanceledBeforeSendFlag, TokenCost, ParseBody = Forward<BodyParserT>(ParseBody)]
-		(FHttpRequestPtr /*Req*/, FHttpResponsePtr Resp, bool bConnected)
+		[Queue, OnComplete, CanceledBeforeSendFlag, TokenCost, Revision, ParseBody = Forward<BodyParserT>(ParseBody)]
+		(FHttpRequestPtr Request, FHttpResponsePtr Resp, bool bConnected)
 		{
-			if (CanceledBeforeSendFlag->load(std::memory_order_acquire))
+			const bool bCanceledBeforeSend = CanceledBeforeSendFlag->load(std::memory_order_acquire);
+			if (!bCanceledBeforeSend)
 			{
-				// Request was canceled before it hit the wire. The throttled queue slot
-				// is released separately by the enqueued dispatch lambda when Start() no-ops.
-				// Reason stays None — cancellation isn't a failure to mark; the module
-				// callback skips MarkFailed when Reason == None.
+				Queue->OnRequestComplete(TokenCost);
+			}
+			if (!ISemanticSearchModule::IsEnabled() || Revision != FSemanticSearchModule::GetEnabledStateRevision())
+			{
+				ResponseT Response;
+				Response.ErrorMessage = TEXT("Request canceled because semantic search was disabled.");
+				(*OnComplete)(MoveTemp(Response));
+			}
+			else if (bCanceledBeforeSend || Request->GetFailureReason() == EHttpFailureReason::Cancelled)
+			{
+				// Cancellation is not an asset indexing failure.
 				ResponseT Response;
 				Response.ErrorMessage = TEXT("Request canceled");
 				(*OnComplete)(MoveTemp(Response));
-				return;
 			}
-
-			Queue.OnRequestComplete(TokenCost);
-			(*OnComplete)(ParseHttpJsonResponse<ResponseT>(Resp, bConnected, ParseBody));
-		});
-
-	if (RequestOwner)
-	{
-		// Create DDC request wrapper immediately so Begin() runs in the caller's barrier context.
-		TRefCountPtr<FSemanticHttpRequest> DdcRequest =
-			new FSemanticHttpRequest(Http, *RequestOwner, CanceledBeforeSendFlag);
-		Queue.Enqueue(TokenCost, [&Queue, DdcRequest, TokenCost]()
-		{
-			if (!DdcRequest->Start())
+			else
 			{
-				// Start was a no-op because Cancel() already fired; release the slot
-				// the queue handed to us so pending requests can dispatch.
-				Queue.OnRequestComplete(TokenCost);
+				(*OnComplete)(ParseHttpJsonResponse<ResponseT>(Resp, bConnected, ParseBody));
 			}
 		});
-	}
-	else
-	{
-		Queue.Enqueue(TokenCost, [Http]() { Http->ProcessRequest(); });
-	}
+
+	TRefCountPtr<FSemanticHttpRequest> TrackedRequest =
+		new FSemanticHttpRequest(Http, RequestOwner, CanceledBeforeSendFlag, Revision);
+	TrackedRequest->Register();
+	Queue->Enqueue(TokenCost,
+		[Queue, TrackedRequest, TokenCost]()
+		{
+			if (!TrackedRequest->Start())
+			{
+				Queue->OnRequestComplete(TokenCost);
+			}
+		},
+		[TrackedRequest]()
+		{
+			TrackedRequest->RequestCancel();
+		});
 }
 
 /** Apply POST/timeout/thread-policy settings common to every request. */

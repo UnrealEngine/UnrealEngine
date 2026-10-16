@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Delegates/Delegate.h"
 #include "IDetailCustomization.h"
 
 namespace UE::SemanticSearch
@@ -16,9 +17,14 @@ namespace UE::SemanticSearch
 	class FSemanticSearchSettingsDetails : public IDetailCustomization
 	{
 	public:
+		virtual ~FSemanticSearchSettingsDetails() override;
+
 		static TSharedRef<IDetailCustomization> MakeInstance();
 
 		virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
+
+	private:
+		FDelegateHandle EnabledChangedHandle;
 	};
 
 }
