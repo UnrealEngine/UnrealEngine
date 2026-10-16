@@ -2,13 +2,15 @@
 
 #include "ChooserParameters.h"
 #include "ChooserParameterUtils.h"
-#include "AnimNextRigVMAsset.h"
 #include "ProxyTable.h"
+#include "PropertyBindingDataView.h"
+#include "PropertyBindingPath.h"
 #include "UAFAssetInstance.h"
+#include "Param/ParamType.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
-#include "Variables/UAFVariableScope.h"
+#include "Variables/UAFVariableTypeConversion.h"
 
 #define LOCTEXT_NAMESPACE "UAFChooserParameters"
 
@@ -29,21 +31,136 @@ FUAFAssetInstance* GetFirstUAFAssetInstance(FChooserEvaluationContext& Context)
 	return nullptr;
 }
 
-template <typename ValueType>
-EPropertyBagResult GetVariableValue(const FUAFAssetInstance* Instance, const FAnimNextVariableReference& Variable, ValueType& OutValue)
+// Bindables only resolve values for reading.  Parameters which write, or which need the live
+// storage itself, resolve Variable and SubProperty bindings to the bound property here.
+// Function bindings have no storage, so never resolve.
+bool AccessBoundProperty(const FBindableValueBase& Bindable, FUAFAssetInstance* Instance, TFunctionRef<bool(const FProperty*, uint8*)> InFunction)
 {
-	return Instance->GetVariable(Variable, OutValue);
+	const FUAFPropertyBinding* Binding = Bindable.GetBinding();
+	if (Instance == nullptr || Binding == nullptr || Binding->SourceType == EUAFBindingSourceType::Function)
+	{
+		return false;
+	}
+
+	bool bResult = false;
+	const EPropertyBagResult Result = Instance->AccessVariableProperty(Binding->SourceVariable,
+		[Binding, &InFunction, &bResult](const FProperty* Property, TArrayView<uint8> Data)
+		{
+			if (Binding->SourceType == EUAFBindingSourceType::Variable)
+			{
+				bResult = InFunction(Property, Data.GetData());
+				return;
+			}
+
+			const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
+			if (StructProperty == nullptr || StructProperty->Struct == nullptr)
+			{
+				return;
+			}
+
+			TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>> Indirections;
+			const FPropertyBindingDataView DataView(StructProperty->Struct, Data.GetData());
+			if (!Binding->SubPropertyPath.ResolveIndirectionsWithValue(DataView, Indirections) || Indirections.IsEmpty())
+			{
+				return;
+			}
+
+			const FPropertyBindingPathIndirection& Leaf = Indirections.Last();
+			if (Leaf.GetProperty() != nullptr && Leaf.GetMutablePropertyAddress() != nullptr)
+			{
+				bResult = InFunction(Leaf.GetProperty(), static_cast<uint8*>(Leaf.GetMutablePropertyAddress()));
+			}
+		});
+
+	return Result == EPropertyBagResult::Success && bResult;
 }
 
+// Read parameters are also used by columns which both filter and output, so they still write.
 template <typename ValueType>
-EPropertyBagResult SetVariableValue(const FUAFAssetInstance* Instance, const FAnimNextVariableReference& Variable, const ValueType& Value)
+bool SetBoundValue(const FBindableValueBase& Bindable, FUAFAssetInstance* Instance, const ValueType& InValue)
 {
-	return Instance->SetVariable(Variable, Value);
+	const FUAFPropertyBinding* Binding = Bindable.GetBinding();
+	if (Instance == nullptr || Binding == nullptr)
+	{
+		return false;
+	}
+
+	if (Binding->SourceType == EUAFBindingSourceType::Variable)
+	{
+		return Instance->SetVariable(Binding->SourceVariable, InValue) == EPropertyBagResult::Success;
+	}
+
+	return AccessBoundProperty(Bindable, Instance, [&InValue](const FProperty* Property, uint8* Address)
+		{
+			const TConstArrayView<uint8> ValueBytes(reinterpret_cast<const uint8*>(&InValue), sizeof(ValueType));
+			return CopyVariableToProperty(FAnimNextParamType::GetType<ValueType>(), ValueBytes, Property, Address) == EPropertyBagResult::Success;
+		});
 }
+
+#if WITH_EDITOR
+// The property a Variable or SubProperty binding resolves to, for deriving the bound type.
+const FProperty* ResolveBoundProperty(const FBindableValueBase& Bindable)
+{
+	const FUAFPropertyBinding* Binding = Bindable.GetBinding();
+	if (Binding == nullptr)
+	{
+		return nullptr;
+	}
+
+	const FProperty* VariableProperty = Binding->SourceVariable.ResolveProperty();
+	if (Binding->SourceType == EUAFBindingSourceType::Variable)
+	{
+		return VariableProperty;
+	}
+
+	if (Binding->SourceType == EUAFBindingSourceType::SubProperty)
+	{
+		if (const FStructProperty* StructProperty = CastField<FStructProperty>(VariableProperty))
+		{
+			TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>> Indirections;
+			if (Binding->SubPropertyPath.ResolveIndirections(StructProperty->Struct, Indirections, nullptr, /*bHandleRedirects*/ true) && !Indirections.IsEmpty())
+			{
+				return Indirections.Last().GetProperty();
+			}
+		}
+	}
+
+	return nullptr;
+}
+
+// Binding from the menus stamps the bound type onto the bindable, but upgraded bindings are
+// created during serialization, before the bound variable's asset can be resolved.  Called from
+// the owning column's PostLoad, which runs after it.
+const FProperty* ResolveBoundPropertyForPostLoad(const FBindableValueBase& Bindable)
+{
+	if (const FUAFPropertyBinding* Binding = Bindable.GetBinding())
+	{
+		if (UObject* SourceObject = const_cast<UObject*>(Binding->SourceVariable.GetObject().Get()))
+		{
+			SourceObject->ConditionalPostLoad();
+		}
+	}
+
+	return ResolveBoundProperty(Bindable);
+}
+
+UEnum* GetPropertyEnum(const FProperty* Property)
+{
+	if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
+	{
+		return EnumProperty->GetEnum();
+	}
+	if (const FByteProperty* ByteProperty = CastField<FByteProperty>(Property))
+	{
+		return ByteProperty->Enum;
+	}
+	return nullptr;
+}
+#endif
 
 // Variable names are stored qualified by their containing scope; the chooser table column
 // header only has room for the leaf.
-void GetVariableDisplayName(const FAnimNextVariableReference& Variable, FText& OutName)
+FString GetVariableLeafName(const FAnimNextVariableReference& Variable)
 {
 	FString DisplayName = Variable.GetName().ToString();
 	int Index = -1;
@@ -53,70 +170,122 @@ void GetVariableDisplayName(const FAnimNextVariableReference& Variable, FText& O
 		DisplayName = DisplayName.RightChop(Index + 1);
 	}
 
-	OutName = FText::FromString(DisplayName);
+	return DisplayName;
 }
 
-void GetVariableContainerName(const FAnimNextVariableReference& Variable, FText& OutName)
+FString GetBindingLabel(const FUAFPropertyBinding& Binding)
 {
-	OutName = FText::FromString(Variable.GetObject().GetName());
-}
-
-void AddVariableSearchName(const FAnimNextVariableReference& Variable, FStringBuilderBase& Builder)
-{
-	Builder.Append(Variable.GetName().ToString());
-	Builder.Append(";");
-}
-
-// Write only parameters can only ever resolve for variables UAF itself owns: Input scope
-// storage is written from outside UAF and is read only from within it.  Parameters which
-// only read are fine either way and should not use this.
-bool HasInputScopeError(const FAnimNextVariableReference& Variable, FText& OutMessage)
-{
-	if (const UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(Variable.GetObject()))
+	if (Binding.SourceType == EUAFBindingSourceType::Function)
 	{
-		if (Asset->GetVariableScope(Variable.GetName()) == EUAFVariableScope::Input)
-		{
-			OutMessage = LOCTEXT("InputScopeVariableError", "Input scope variables can not be accessed from inside UAF.  Bind an Internal scope variable instead.");
-			return true;
-		}
+		return Binding.SourceFunction.GetDebugName();
 	}
 
-	return false;
+	FString Label = GetVariableLeafName(Binding.SourceVariable);
+	if (Binding.SourceType == EUAFBindingSourceType::SubProperty && Binding.SubPropertyPath.NumSegments() > 0)
+	{
+		Label += TEXT(".") + Binding.SubPropertyPath.ToString();
+	}
+
+	return Label;
 }
+
+// Unbound parameters show their constant value in place of a binding.
+template <typename BindableType>
+void GetBindableDisplayName(const BindableType& Bindable, FText& OutName)
+{
+	if (const FUAFPropertyBinding* Binding = Bindable.GetBinding())
+	{
+		OutName = FText::FromString(GetBindingLabel(*Binding));
+		return;
+	}
+
+	static const FName ConstantValueName("ConstantValue");
+	if (const FProperty* ConstantProperty = BindableType::StaticStruct()->FindPropertyByName(ConstantValueName))
+	{
+		FString ValueString;
+		ConstantProperty->ExportText_InContainer(0, ValueString, &Bindable, nullptr, nullptr, PPF_None);
+		OutName = FText::FromString(ValueString);
+		return;
+	}
+
+	OutName = FText::GetEmpty();
+}
+
+void GetBindableContainerName(const FBindableValueBase& Bindable, FText& OutName)
+{
+	const UObject* SourceObject = nullptr;
+	if (const FUAFPropertyBinding* Binding = Bindable.GetBinding())
+	{
+		SourceObject = Binding->SourceType == EUAFBindingSourceType::Function
+			? Binding->SourceFunction.GetObject().Get()
+			: Binding->SourceVariable.GetObject().Get();
+	}
+
+	OutName = SourceObject ? FText::FromString(SourceObject->GetName()) : FText::GetEmpty();
+}
+
+void AddBindableSearchName(const FBindableValueBase& Bindable, FStringBuilderBase& Builder)
+{
+	if (const FUAFPropertyBinding* Binding = Bindable.GetBinding())
+	{
+		Builder.Append(GetBindingLabel(*Binding));
+		Builder.Append(";");
+	}
+}
+
+#if WITH_EDITORONLY_DATA
+void UpgradeVariableToBindable(FAnimNextVariableReference& Variable, FBindableValueBase& Bindable)
+{
+	if (!Variable.IsNone() && !Bindable.HasBinding())
+	{
+		FUAFPropertyBinding Binding;
+		Binding.SourceType = EUAFBindingSourceType::Variable;
+		Binding.SourceVariable = Variable;
+		Bindable.SetBinding(MoveTemp(Binding));
+	}
+
+	Variable = FAnimNextVariableReference();
+}
+
+void UpgradeVariableNameToBindable(const FArchive& Ar, FName VariableName, FAnimNextVariableReference& Variable, FBindableValueBase& Bindable)
+{
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AnimNextVariableReferences)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		Variable = FAnimNextVariableReference(VariableName);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	UpgradeVariableToBindable(Variable, Bindable);
+}
+#endif
 
 }
 
 bool FBoolAnimProperty::GetValue(FChooserEvaluationContext& Context, bool& OutResult) const
 {
-	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
-	{
-		return UE::UAF::Private::GetVariableValue(Instance, Variable, OutResult) == EPropertyBagResult::Success;
-	}
-	return false;
+	OutResult = Value.GetValue(UE::UAF::Private::GetFirstUAFAssetInstance(Context));
+	return true;
 }
 
 bool FBoolAnimProperty::SetValue(FChooserEvaluationContext& Context, bool InValue) const
 {
-	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
-	{
-		return UE::UAF::Private::SetVariableValue(Instance, Variable, InValue) == EPropertyBagResult::Success;
-	}
-	return false;
+	return UE::UAF::Private::SetBoundValue(Value, UE::UAF::Private::GetFirstUAFAssetInstance(Context), InValue);
 }
 
 void FBoolAnimProperty::GetDisplayName(FText& OutName) const
 {
-	UE::UAF::Private::GetVariableDisplayName(Variable, OutName);
+	UE::UAF::Private::GetBindableDisplayName(Value, OutName);
 }
 
 void FBoolAnimProperty::GetContainerName(IHasContextClass* Owner, FText& OutName) const
 {
-	UE::UAF::Private::GetVariableContainerName(Variable, OutName);
+	UE::UAF::Private::GetBindableContainerName(Value, OutName);
 }
 
 void FBoolAnimProperty::AddSearchNames(FStringBuilderBase& Builder) const
 {
-	UE::UAF::Private::AddVariableSearchName(Variable, Builder);
+	UE::UAF::Private::AddBindableSearchName(Value, Builder);
 }
 
 #if WITH_EDITORONLY_DATA
@@ -128,46 +297,37 @@ bool FBoolAnimProperty::Serialize(FArchive& Ar)
 
 void FBoolAnimProperty::PostSerialize(const FArchive& Ar)
 {
-	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AnimNextVariableReferences)
+	if (Ar.IsLoading())
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Variable = FAnimNextVariableReference(VariableName_DEPRECATED);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		UE::UAF::Private::UpgradeVariableNameToBindable(Ar, VariableName_DEPRECATED, Variable_DEPRECATED, Value);
 	}
 }
 #endif
 
 bool FFloatAnimProperty::GetValue(FChooserEvaluationContext& Context, double& OutResult) const
 {
-	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
-	{
-		return UE::UAF::Private::GetVariableValue(Instance, Variable, OutResult) == EPropertyBagResult::Success;
-	}
-	return false;
+	OutResult = Value.GetValue(UE::UAF::Private::GetFirstUAFAssetInstance(Context));
+	return true;
 }
 
 bool FFloatAnimProperty::SetValue(FChooserEvaluationContext& Context, double InValue) const
 {
-	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
- 	{
-		return UE::UAF::Private::SetVariableValue(Instance, Variable, InValue) == EPropertyBagResult::Success;
- 	}
- 	return false;
+	return UE::UAF::Private::SetBoundValue(Value, UE::UAF::Private::GetFirstUAFAssetInstance(Context), InValue);
 }
 
 void FFloatAnimProperty::GetDisplayName(FText& OutName) const
 {
-	UE::UAF::Private::GetVariableDisplayName(Variable, OutName);
+	UE::UAF::Private::GetBindableDisplayName(Value, OutName);
 }
 
 void FFloatAnimProperty::GetContainerName(IHasContextClass* Owner, FText& OutName) const
 {
-	UE::UAF::Private::GetVariableContainerName(Variable, OutName);
+	UE::UAF::Private::GetBindableContainerName(Value, OutName);
 }
 
 void FFloatAnimProperty::AddSearchNames(FStringBuilderBase& Builder) const
 {
-	UE::UAF::Private::AddVariableSearchName(Variable, Builder);
+	UE::UAF::Private::AddBindableSearchName(Value, Builder);
 }
 
 #if WITH_EDITORONLY_DATA
@@ -179,46 +339,43 @@ bool FFloatAnimProperty::Serialize(FArchive& Ar)
 
 void FFloatAnimProperty::PostSerialize(const FArchive& Ar)
 {
-	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AnimNextVariableReferences)
+	if (Ar.IsLoading())
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Variable = FAnimNextVariableReference(VariableName_DEPRECATED);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		UE::UAF::Private::UpgradeVariableNameToBindable(Ar, VariableName_DEPRECATED, Variable_DEPRECATED, Value);
 	}
 }
 #endif
 
 bool FEnumAnimProperty::GetValue(FChooserEvaluationContext& Context, uint8& OutResult) const
 {
-	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
-	{
-		return UE::UAF::Private::GetVariableValue(Instance, Variable, OutResult) == EPropertyBagResult::Success;
-	}
-	return false;
+	OutResult = static_cast<uint8>(Value.GetValue(UE::UAF::Private::GetFirstUAFAssetInstance(Context)));
+	return true;
 }
 
 bool FEnumAnimProperty::SetValue(FChooserEvaluationContext& Context, uint8 InValue) const
 {
-	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
-	{
-		return UE::UAF::Private::SetVariableValue(Instance, Variable, InValue) == EPropertyBagResult::Success;
-	}
-	return false;
+	return UE::UAF::Private::SetBoundValue(Value, UE::UAF::Private::GetFirstUAFAssetInstance(Context), InValue);
 }
 
 void FEnumAnimProperty::GetDisplayName(FText& OutName) const
 {
-	UE::UAF::Private::GetVariableDisplayName(Variable, OutName);
+	if (!Value.HasBinding() && Value.GetEnumClass() != nullptr)
+	{
+		OutName = Value.GetEnumClass()->GetDisplayNameTextByValue(Value.GetConstantValue());
+		return;
+	}
+
+	UE::UAF::Private::GetBindableDisplayName(Value, OutName);
 }
 
 void FEnumAnimProperty::GetContainerName(IHasContextClass* Owner, FText& OutName) const
 {
-	UE::UAF::Private::GetVariableContainerName(Variable, OutName);
+	UE::UAF::Private::GetBindableContainerName(Value, OutName);
 }
 
 void FEnumAnimProperty::AddSearchNames(FStringBuilderBase& Builder) const
 {
-	UE::UAF::Private::AddVariableSearchName(Variable, Builder);
+	UE::UAF::Private::AddBindableSearchName(Value, Builder);
 }
 
 #if WITH_EDITORONLY_DATA
@@ -230,219 +387,272 @@ bool FEnumAnimProperty::Serialize(FArchive& Ar)
 
 void FEnumAnimProperty::PostSerialize(const FArchive& Ar)
 {
-	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AnimNextVariableReferences)
+	if (Ar.IsLoading())
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Variable = FAnimNextVariableReference(VariableName_DEPRECATED);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		UE::UAF::Private::UpgradeVariableNameToBindable(Ar, VariableName_DEPRECATED, Variable_DEPRECATED, Value);
 	}
 }
 #endif
 
+#if WITH_EDITOR
+const UEnum* FEnumAnimProperty::GetEnum() const
+{
+	if (const UEnum* EnumClass = Value.GetEnumClass())
+	{
+		return EnumClass;
+	}
+
+	// For bindings PostLoad couldn't stamp, such as ones whose variable didn't resolve yet.
+	return UE::UAF::Private::GetPropertyEnum(UE::UAF::Private::ResolveBoundProperty(Value));
+}
+#endif
+
+void FEnumAnimProperty::PostLoad()
+{
+#if WITH_EDITOR
+	if (Value.HasBinding() && Value.GetEnumClass() == nullptr)
+	{
+		Value.SetEnumClass(UE::UAF::Private::GetPropertyEnum(UE::UAF::Private::ResolveBoundPropertyForPostLoad(Value)));
+	}
+#endif
+}
 
 bool FNameAnimProperty::GetValue(FChooserEvaluationContext& Context, FName& OutResult) const
 {
-	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
-	{
-		return UE::UAF::Private::GetVariableValue(Instance, Variable, OutResult) == EPropertyBagResult::Success;
-	}
-	return false;
+	OutResult = Value.GetValue(UE::UAF::Private::GetFirstUAFAssetInstance(Context));
+	return true;
 }
 
 bool FNameAnimProperty::SetValue(FChooserEvaluationContext& Context, const FName& InValue) const
 {
-	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
- 	{
-		return UE::UAF::Private::SetVariableValue(Instance, Variable, InValue) == EPropertyBagResult::Success;
- 	}
- 	return false;
+	return UE::UAF::Private::SetBoundValue(Value, UE::UAF::Private::GetFirstUAFAssetInstance(Context), InValue);
 }
 
 void FNameAnimProperty::GetDisplayName(FText& OutName) const
 {
-	UE::UAF::Private::GetVariableDisplayName(Variable, OutName);
+	UE::UAF::Private::GetBindableDisplayName(Value, OutName);
 }
 
 void FNameAnimProperty::GetContainerName(IHasContextClass* Owner, FText& OutName) const
 {
-	UE::UAF::Private::GetVariableContainerName(Variable, OutName);
+	UE::UAF::Private::GetBindableContainerName(Value, OutName);
 }
 
 void FNameAnimProperty::AddSearchNames(FStringBuilderBase& Builder) const
 {
-	UE::UAF::Private::AddVariableSearchName(Variable, Builder);
+	UE::UAF::Private::AddBindableSearchName(Value, Builder);
 }
+
+#if WITH_EDITORONLY_DATA
+void FNameAnimProperty::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		UE::UAF::Private::UpgradeVariableToBindable(Variable_DEPRECATED, Value);
+	}
+}
+#endif
 
 bool FObjectAnimProperty::GetValue(FChooserEvaluationContext& Context, FSoftObjectPath& OutResult) const
 {
-	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
+	// todo: support reading soft object reference variables
+	if (UObject* Result = Value.GetValue(UE::UAF::Private::GetFirstUAFAssetInstance(Context)))
 	{
-		UObject* Result = nullptr;
-		if (UE::UAF::Private::GetVariableValue(Instance, Variable, Result) == EPropertyBagResult::Success)
-		{
-			if (Result)
-			{
-				// todo: support reading soft object reference variables
-				OutResult = Result;
-			}
-			return true;
-		}
+		OutResult = Result;
 	}
-	return false;
+	else
+	{
+		OutResult.Reset();
+	}
+	return true;
 }
 
 bool FObjectAnimProperty::GetValue(FChooserEvaluationContext& Context, UObject*& OutResult) const
 {
-	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
-	{
-		return UE::UAF::Private::GetVariableValue(Instance, Variable, OutResult) == EPropertyBagResult::Success;
-	}
-	return false;
+	OutResult = Value.GetValue(UE::UAF::Private::GetFirstUAFAssetInstance(Context));
+	return true;
 }
 
 bool FObjectAnimProperty::SetValue(FChooserEvaluationContext& Context, const FSoftObjectPath& InValue) const
 {
-	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
-	{
-		// todo: support writing to a Soft Object Ptr property without loading the asset
-		UObject* Value = InValue.ResolveObject();
-		return UE::UAF::Private::SetVariableValue(Instance, Variable, Value) == EPropertyBagResult::Success;
-	}
-	return false;
+	// todo: support writing to a Soft Object Ptr property without loading the asset
+	UObject* ResolvedValue = InValue.ResolveObject();
+	return UE::UAF::Private::SetBoundValue(Value, UE::UAF::Private::GetFirstUAFAssetInstance(Context), ResolvedValue);
 }
 
 bool FObjectAnimProperty::SetValue(FChooserEvaluationContext& Context, UObject* InValue) const
 {
-	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
-	{
-		return UE::UAF::Private::SetVariableValue(Instance, Variable, InValue) == EPropertyBagResult::Success;
-	}
-	return false;
+	return UE::UAF::Private::SetBoundValue(Value, UE::UAF::Private::GetFirstUAFAssetInstance(Context), InValue);
 }
 
 void FObjectAnimProperty::GetDisplayName(FText& OutName) const
 {
-	UE::UAF::Private::GetVariableDisplayName(Variable, OutName);
+	UE::UAF::Private::GetBindableDisplayName(Value, OutName);
 }
 
 void FObjectAnimProperty::GetContainerName(IHasContextClass* Owner, FText& OutName) const
 {
-	UE::UAF::Private::GetVariableContainerName(Variable, OutName);
+	UE::UAF::Private::GetBindableContainerName(Value, OutName);
 }
 
 void FObjectAnimProperty::AddSearchNames(FStringBuilderBase& Builder) const
 {
-	UE::UAF::Private::AddVariableSearchName(Variable, Builder);
+	UE::UAF::Private::AddBindableSearchName(Value, Builder);
 }
 
 #if WITH_EDITOR
 UClass* FObjectAnimProperty::GetAllowedClass() const
 {
-	if (Variable.IsValid())
+	if (UClass* ObjectClass = Value.GetObjectClass())
 	{
-		if (const UUAFSharedVariables* Asset = Cast<UUAFSharedVariables>(Variable.GetObject()))
-		{
-			if (const FPropertyBagPropertyDesc* Desc = Asset->FindVariableDescByName(Variable.GetName()))
-			{
-				if (const UClass* VariableClass = Cast<UClass>(Desc->ValueTypeObject))
-				{
-					return const_cast<UClass*>(VariableClass);
-				}
-			}
+		return ObjectClass;
+	}
 
-		}
+	// For bindings PostLoad couldn't stamp, such as ones whose variable didn't resolve yet.
+	if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(UE::UAF::Private::ResolveBoundProperty(Value)))
+	{
+		return ObjectProperty->PropertyClass;
 	}
 
 	return FChooserParameterObjectBase::GetAllowedClass();
 }
 #endif
 
+void FObjectAnimProperty::PostLoad()
+{
+#if WITH_EDITOR
+	if (Value.HasBinding() && Value.GetObjectClass() == nullptr)
+	{
+		if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(UE::UAF::Private::ResolveBoundPropertyForPostLoad(Value)))
+		{
+			Value.SetObjectClass(ObjectProperty->PropertyClass);
+		}
+	}
+#endif
+}
+
+#if WITH_EDITORONLY_DATA
+void FObjectAnimProperty::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		UE::UAF::Private::UpgradeVariableToBindable(Variable_DEPRECATED, Value);
+	}
+}
+#endif
+
+FRandomizeAnimProperty::FRandomizeAnimProperty()
+	: Value(FChooserRandomizationContext::StaticStruct())
+{
+}
+
 bool FRandomizeAnimProperty::GetValue(FChooserEvaluationContext& Context, FChooserRandomizationContext*& OutResult) const
 {
-	if (FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
-	{
-		EPropertyBagResult Result = Instance->AccessVariable<FChooserRandomizationContext>(Variable, [&OutResult](FChooserRandomizationContext& Variable) { OutResult = &Variable; });
-		return Result == EPropertyBagResult::Success;
-	}
-	return false;
+	return UE::UAF::Private::AccessBoundProperty(Value, UE::UAF::Private::GetFirstUAFAssetInstance(Context),
+		[&OutResult](const FProperty* Property, uint8* Address)
+		{
+			const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
+			if (StructProperty != nullptr && StructProperty->Struct == FChooserRandomizationContext::StaticStruct())
+			{
+				OutResult = reinterpret_cast<FChooserRandomizationContext*>(Address);
+				return true;
+			}
+			return false;
+		});
 }
 
 void FRandomizeAnimProperty::GetDisplayName(FText& OutName) const
 {
-	UE::UAF::Private::GetVariableDisplayName(Variable, OutName);
+	UE::UAF::Private::GetBindableDisplayName(Value, OutName);
 }
 
 void FRandomizeAnimProperty::GetContainerName(IHasContextClass* Owner, FText& OutName) const
 {
-	UE::UAF::Private::GetVariableContainerName(Variable, OutName);
+	UE::UAF::Private::GetBindableContainerName(Value, OutName);
 }
 
 void FRandomizeAnimProperty::AddSearchNames(FStringBuilderBase& Builder) const
 {
-	UE::UAF::Private::AddVariableSearchName(Variable, Builder);
+	UE::UAF::Private::AddBindableSearchName(Value, Builder);
 }
+
+#if WITH_EDITORONLY_DATA
+void FRandomizeAnimProperty::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		UE::UAF::Private::UpgradeVariableToBindable(Variable_DEPRECATED, Value);
+	}
+}
+#endif
 
 bool FStructAnimProperty::SetValue(FChooserEvaluationContext& Context, const FInstancedStruct& InValue) const
 {
 	const UScriptStruct* ScriptStruct = InValue.GetScriptStruct();
-	if (ScriptStruct == nullptr)
+	const FUAFOutputPropertyBinding* Binding = Output.GetBinding();
+	FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context);
+	if (ScriptStruct == nullptr || Binding == nullptr || Instance == nullptr || Binding->TargetVariable.IsNone())
 	{
 		return false;
 	}
 
-	if (FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
-	{
-		bool bWritten = false;
+	bool bWritten = false;
 
-		// Copying through the raw property keeps this to an exact type match.  Handing the
-		// payload to SetVariable instead would let a struct which is merely a base of the
-		// variable's type through, and copy only that base slice over the variable, leaving
-		// the remainder of it stale.
-		EPropertyBagResult Result = Instance->AccessVariableProperty(Variable,
-			[ScriptStruct, &InValue, &bWritten](const FProperty* Property, TArrayView<uint8> Data)
+	// Copying through the raw property keeps this to an exact type match.  Writing through
+	// FBindableOutputStruct instead would let a struct which is merely a base of the bound type
+	// through, and copy only that base slice over it, leaving the remainder of it stale.
+	const EPropertyBagResult Result = Instance->AccessVariableProperty(Binding->TargetVariable,
+		[Binding, ScriptStruct, &InValue, &bWritten](const FProperty* RootProperty, TArrayView<uint8> Data)
+		{
+			uint8* Address = Data.GetData();
+			const FStructProperty* StructProperty = CastField<FStructProperty>(Binding->ResolveTargetProperty(RootProperty, &Address));
+			if (StructProperty != nullptr && StructProperty->Struct.Get() == ScriptStruct)
 			{
-				const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
-				if (StructProperty != nullptr && StructProperty->Struct.Get() == ScriptStruct)
-				{
-					ScriptStruct->CopyScriptStruct(Data.GetData(), InValue.GetMemory());
-					bWritten = true;
-				}
-			});
+				ScriptStruct->CopyScriptStruct(Address, InValue.GetMemory());
+				bWritten = true;
+			}
+		});
 
-		return Result == EPropertyBagResult::Success && bWritten;
-	}
-	return false;
+	return Result == EPropertyBagResult::Success && bWritten;
 }
 
 void FStructAnimProperty::GetDisplayName(FText& OutName) const
 {
-	UE::UAF::Private::GetVariableDisplayName(Variable, OutName);
+	OutName = UE::UAF::Private::OutputLabel(Output, false);
 }
 
 void FStructAnimProperty::GetContainerName(IHasContextClass* Owner, FText& OutName) const
 {
-	UE::UAF::Private::GetVariableContainerName(Variable, OutName);
+	OutName = UE::UAF::Private::OutputLabel(Output, true);
 }
 
 void FStructAnimProperty::AddSearchNames(FStringBuilderBase& Builder) const
 {
-	UE::UAF::Private::AddVariableSearchName(Variable, Builder);
+	if (Output.HasBinding())
+	{
+		Builder.Append(UE::UAF::Private::OutputLabel(Output, false).ToString());
+		Builder.Append(";");
+	}
 }
 
 bool FStructAnimProperty::HasCompileErrors(FText& OutMessage) const
 {
-	if (UE::UAF::Private::HasInputScopeError(Variable, OutMessage))
-	{
-		return true;
-	}
-
 #if WITH_EDITOR
-	// Without a resolvable struct type the owning column has no type for its row values, and
-	// would silently write nothing.
-	if (!Variable.IsNone() && GetStructType() == nullptr)
+	if (Output.HasBinding())
 	{
-		OutMessage = LOCTEXT("UnresolvedStructTypeError", "Could not resolve the struct type of the bound variable.");
-		return true;
+		// Without a resolvable struct type the owning column has no type for its row values, and
+		// would silently write nothing.
+		UScriptStruct* StructType = GetStructType();
+		if (StructType == nullptr)
+		{
+			OutMessage = LOCTEXT("UnresolvedStructTypeError", "Could not resolve the struct type of the bound output.");
+			return true;
+		}
+
+		// Upgraded bindings are not stamped with their struct on load, so validate against the resolved type.
+		FBindableOutputStruct ResolvedOutput = Output;
+		ResolvedOutput.StructClass = StructType;
+		return UE::UAF::Private::OutputHasErrors(ResolvedOutput, FBindableOutputStruct::StaticStruct(), OutMessage);
 	}
 #endif
 
@@ -452,42 +662,72 @@ bool FStructAnimProperty::HasCompileErrors(FText& OutMessage) const
 #if WITH_EDITOR
 UScriptStruct* FStructAnimProperty::GetStructType() const
 {
-	if (const FStructProperty* StructProperty = CastField<FStructProperty>(Variable.ResolveProperty()))
+	if (Output.StructClass != nullptr)
 	{
-		return StructProperty->Struct;
+		return Output.StructClass;
+	}
+
+	if (const FUAFOutputPropertyBinding* Binding = Output.GetBinding())
+	{
+		if (const FStructProperty* StructProperty = CastField<FStructProperty>(Binding->ResolveTargetProperty()))
+		{
+			return StructProperty->Struct;
+		}
 	}
 
 	return nullptr;
 }
 #endif
 
+#if WITH_EDITORONLY_DATA
+void FStructAnimProperty::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		if (!Variable_DEPRECATED.IsNone() && !Output.HasBinding())
+		{
+			Output.SetBinding(FUAFOutputPropertyBinding::Make(Variable_DEPRECATED));
+		}
+
+		Variable_DEPRECATED = FAnimNextVariableReference();
+	}
+}
+#endif
+
+FProxyTableAnimProperty::FProxyTableAnimProperty()
+	: Value(UProxyTable::StaticClass())
+{
+}
+
 bool FProxyTableAnimProperty::GetValue(FChooserEvaluationContext& Context, const UProxyTable*& OutResult) const
 {
-	if (FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
-	{
-		UObject* Result = nullptr;
-		if (UE::UAF::Private::GetVariableValue(Instance, Variable, Result) == EPropertyBagResult::Success)
-		{
-			OutResult = Cast<UProxyTable>(Result);
-			return true;
-		}
-	}
-	return false;
+	OutResult = Cast<UProxyTable>(Value.GetValue(UE::UAF::Private::GetFirstUAFAssetInstance(Context)));
+	return true;
 }
 
 void FProxyTableAnimProperty::GetDisplayName(FText& OutName) const
 {
-	UE::UAF::Private::GetVariableDisplayName(Variable, OutName);
+	UE::UAF::Private::GetBindableDisplayName(Value, OutName);
 }
 
 void FProxyTableAnimProperty::GetContainerName(IHasContextClass* Owner, FText& OutName) const
 {
-	UE::UAF::Private::GetVariableContainerName(Variable, OutName);
+	UE::UAF::Private::GetBindableContainerName(Value, OutName);
 }
 
 void FProxyTableAnimProperty::AddSearchNames(FStringBuilderBase& Builder) const
 {
-	UE::UAF::Private::AddVariableSearchName(Variable, Builder);
+	UE::UAF::Private::AddBindableSearchName(Value, Builder);
 }
+
+#if WITH_EDITORONLY_DATA
+void FProxyTableAnimProperty::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		UE::UAF::Private::UpgradeVariableToBindable(Variable_DEPRECATED, Value);
+	}
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE

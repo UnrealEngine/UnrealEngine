@@ -13,6 +13,7 @@
 #include "PropertyCustomizationHelpers.h"
 #include "ScopedTransaction.h"
 #include "Modules/ModuleManager.h"
+#include "Styling/AppStyle.h"
 #include "Widgets/Text/STextBlock.h"
 #include "ObjectChooserWidgetFactories.h"
 
@@ -20,6 +21,10 @@
 #include "UAFChooserOutputParameters.h"
 #include "Features/IModularFeatures.h"
 #include "AnimNextRigVMAssetEditorData.h"
+#include "AssetRegistry/AssetData.h"
+#include "BindingPropertyUtils.h"
+#include "Param/ParamType.h"
+#include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "UncookedOnlyUtils.h"
 #include "Variables/IAnimNextRigVMVariableInterface.h"
 #include "Variables/UAFVariableScope.h"
@@ -45,6 +50,65 @@ namespace UE::UAF::ChooserEditor
 		}
 	}
 
+	// Polymorphic input bindables carry the bound enum, class or struct, which the chooser uses
+	// to type the values in the parameter's column.
+	void ApplyBoundType(FBindableValueBase& Bindable, const FAnimNextParamType& BoundType)
+	{
+	}
+
+	void ApplyBoundType(FBindableEnum& Bindable, const FAnimNextParamType& BoundType)
+	{
+		Bindable.SetEnumClass(const_cast<UEnum*>(Cast<UEnum>(BoundType.GetValueTypeObject())));
+	}
+
+	void ApplyBoundType(FBindableObject& Bindable, const FAnimNextParamType& BoundType)
+	{
+		if (UClass* BoundClass = const_cast<UClass*>(Cast<UClass>(BoundType.GetValueTypeObject())))
+		{
+			Bindable.SetObjectClass(BoundClass);
+		}
+	}
+
+	void ApplyBoundType(FBindableStruct& Bindable, const FAnimNextParamType& BoundType)
+	{
+		Bindable.SetStructClass(const_cast<UScriptStruct*>(Cast<UScriptStruct>(BoundType.GetValueTypeObject())));
+	}
+
+	// Chooser bindings are evaluated from outside the asset, so only its public functions are callable.
+	void GetBindableFunctions(const UUAFRigVMAsset* Asset, const FAnimNextParamType& TargetType, const FString& TypeFilter, TArray<FRigVMGraphFunctionHeader>& OutHeaders)
+	{
+		const FArrayProperty* HeadersProperty = CastField<FArrayProperty>(FRigVMGraphFunctionHeaderArray::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FRigVMGraphFunctionHeaderArray, Headers)));
+		if (Asset == nullptr || HeadersProperty == nullptr)
+		{
+			return;
+		}
+
+		const FAssetData AssetData(Asset);
+		const FString TagValue = AssetData.GetTagValueRef<FString>(AnimNextPublicGraphFunctionsExportsRegistryTag);
+		FRigVMGraphFunctionHeaderArray Exports;
+		if (TagValue.IsEmpty() || HeadersProperty->ImportText_Direct(*TagValue, &Exports, nullptr, EPropertyPortFlags::PPF_None) == nullptr)
+		{
+			return;
+		}
+
+		using FValidation = UncookedOnly::BindingPropertyUtils::Validation;
+		for (FRigVMGraphFunctionHeader& Header : Exports.Headers)
+		{
+			if (!FValidation::CanFunctionBindToType(Header, TargetType))
+			{
+				continue;
+			}
+
+			// Enum parameters accept any enum, so have no single target type to check against.
+			if (TypeFilter == "enum" && FValidation::GetFunctionReturnType(Header).GetValueType() != EPropertyBagPropertyType::Enum)
+			{
+				continue;
+			}
+
+			OutHeaders.Add(MoveTemp(Header));
+		}
+	}
+
 	// bRequireWritableScope filters out Input scope variables, for write only parameters.  UAF
 	// can not write Input scope storage, so such a binding would never resolve at runtime.
 	template <typename PropertyType>
@@ -53,6 +117,19 @@ namespace UE::UAF::ChooserEditor
 		constexpr bool bOutput = requires(PropertyType P) { P.Output; };
 		if (ContextClassOwner)
 		{
+			// Taken from a default parameter rather than the edited one, so that the type stamped by a
+			// previous binding does not hide functions returning other enums or classes.
+			// Constructed through reflection, as the parameter types are not exported from their module.
+			FAnimNextParamType TargetType;
+			if constexpr (!bOutput)
+			{
+				FInstancedStruct DefaultParameter;
+				DefaultParameter.InitializeAs(PropertyType::StaticStruct());
+				using FBindableType = decltype(PropertyType::Value);
+				const FBindableType& DefaultValue = DefaultParameter.Get<PropertyType>().Value;
+				TargetType = FBindableValueBase::GetBindableValueType(FBindableType::StaticStruct(), &DefaultValue);
+			}
+
 			FString AlternateTypeFilter;
 			if (TypeFilter.Len() > 0)
 			{
@@ -99,7 +176,7 @@ namespace UE::UAF::ChooserEditor
 					// Show struct properties.
 					MenuBuilder.AddSubMenu(
 						SNew(STextBlock).Text(FText::FromName(SharedVariables->GetFName())),
-						FNewMenuDelegate::CreateLambda([TypeFilter, AlternateTypeFilter, TransactionObject, InternalStruct, InputStruct, OutputStruct, Parameter, ContextClassOwner, SharedVariables, BindingChanged, bRequireWritableScope](FMenuBuilder& MenuBuilder)
+						FNewMenuDelegate::CreateLambda([TypeFilter, AlternateTypeFilter, TargetType, TransactionObject, InternalStruct, InputStruct, OutputStruct, Parameter, ContextClassOwner, SharedVariables, BindingChanged, bRequireWritableScope](FMenuBuilder& MenuBuilder)
 							{
 								// Make first chain element representing the index in the context array.
 								TArray<TSharedPtr<FBindingChainElement>> BindingChain;
@@ -114,23 +191,16 @@ namespace UE::UAF::ChooserEditor
 
 								auto CanBindProperty = [TypeFilter, AlternateTypeFilter, TransactionObject, SharedVariables, bRequireWritableScope](FProperty* Property, TConstArrayView<FBindingChainElement> InBindingChain)
 									{
-										if (!bOutput && InBindingChain.Num() > 2)
+										// Struct members bind as sub-property paths, which can only pass through
+										// single value structs.
+										for (int32 Index = 1; Index < InBindingChain.Num(); ++Index)
 										{
-											// for now, we only support binding directly to UAF variables (eg not members of structs)
-											// so filter out anything with a deeper binding chain
-											return false;
-										}
-										if constexpr (bOutput)
-										{
-											for (int32 Index = 1; Index < InBindingChain.Num(); ++Index)
+											const FBindingChainElement& Element = InBindingChain[Index];
+											const FProperty* Field = Element.Field.IsUObject() ? nullptr : CastField<FProperty>(Element.Field.ToField());
+											if (Element.ArrayIndex != INDEX_NONE || !Field || Field->ArrayDim != 1
+												|| (Index + 1 < InBindingChain.Num() && !CastField<FStructProperty>(Field)))
 											{
-												const FBindingChainElement& Element = InBindingChain[Index];
-												const FProperty* Field = Element.Field.IsUObject() ? nullptr : CastField<FProperty>(Element.Field.ToField());
-												if (Element.ArrayIndex != INDEX_NONE || !Field || Field->ArrayDim != 1
-													|| (Index + 1 < InBindingChain.Num() && !CastField<FStructProperty>(Field)))
-												{
-													return false;
-												}
+												return false;
 											}
 										}
 
@@ -270,7 +340,9 @@ namespace UE::UAF::ChooserEditor
 								Args.OnAddBinding = FOnAddBinding::CreateLambda(
 									[Parameter, TransactionObject, ContextClassOwner, SharedVariables, BindingChanged](FName InPropertyName, const TArray<FBindingChainElement>& InBindingChain)
 									{
-										if (Parameter == nullptr)
+										// The first element is the context index, the second the variable, and any further
+										// elements a path to a member of it.
+										if (Parameter == nullptr || InBindingChain.Num() < 2)
 										{
 											return;
 										}
@@ -278,10 +350,6 @@ namespace UE::UAF::ChooserEditor
 										FUAFOutputPropertyBinding OutputBinding;
 										if constexpr (bOutput)
 										{
-											if (InBindingChain.Num() < 2)
-											{
-												return;
-											}
 											TArray<FName> FieldPath;
 											for (int32 Index = 2; Index < InBindingChain.Num(); ++Index)
 											{
@@ -311,7 +379,16 @@ namespace UE::UAF::ChooserEditor
 										}
 										else
 										{
-											Property.Variable = FAnimNextVariableReference::FromName(InBindingChain.Last().Field.GetFName(), SharedVariables);
+											FUAFPropertyBinding Binding;
+											Binding.SourceVariable = FAnimNextVariableReference::FromName(InBindingChain[1].Field.GetFName(), SharedVariables);
+											Binding.SourceType = InBindingChain.Num() > 2 ? EUAFBindingSourceType::SubProperty : EUAFBindingSourceType::Variable;
+											for (int32 Index = 2; Index < InBindingChain.Num(); ++Index)
+											{
+												Binding.SubPropertyPath.AddPathSegment(InBindingChain[Index].Field.GetFName());
+											}
+
+											ApplyBoundType(Property.Value, FAnimNextParamType::FromProperty(CastField<FProperty>(InBindingChain.Last().Field.ToField())));
+											Property.Value.SetBinding(MoveTemp(Binding));
 										}
 										TransactionObject->PostEditChange();
 
@@ -343,6 +420,57 @@ namespace UE::UAF::ChooserEditor
 									// MenuBuilder.BeginSection(NAME_None, LOCTEXT("InputVariablesSection", "Input"));
 									PropertyAccessEditor.FillPropertyMenu(MenuBuilder, Args, NAME_None, InputStruct, BindingChain);
 									// MenuBuilder.EndSection();
+								}
+
+								if constexpr (!bOutput)
+								{
+									TArray<FRigVMGraphFunctionHeader> FunctionHeaders;
+									GetBindableFunctions(SharedVariables.Get(), TargetType, TypeFilter, FunctionHeaders);
+									if (FunctionHeaders.Num() > 0)
+									{
+										MenuBuilder.AddSubMenu(
+											LOCTEXT("FunctionsSubMenu", "Functions"),
+											LOCTEXT("FunctionsSubMenuTooltip", "Bind to the return value of a function"),
+											FNewMenuDelegate::CreateLambda([FunctionHeaders = MoveTemp(FunctionHeaders), Parameter, TransactionObject, SharedVariables, BindingChanged](FMenuBuilder& FunctionMenuBuilder)
+												{
+													for (const FRigVMGraphFunctionHeader& Header : FunctionHeaders)
+													{
+														FunctionMenuBuilder.AddMenuEntry(
+															FText::FromName(Header.Name),
+															FText::FromString(Header.Description),
+															FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.Function_16x"),
+															FUIAction(FExecuteAction::CreateLambda([Header, Parameter, TransactionObject, SharedVariables, BindingChanged]()
+																{
+																	if (Parameter == nullptr)
+																	{
+																		return;
+																	}
+
+																	const FScopedTransaction Transaction(NSLOCTEXT("ContextPropertyWidget", "Change Property Binding", "Change Property Binding"));
+																	TransactionObject->Modify(true);
+
+																	if (!Parameter->GetPtr<PropertyType>())
+																	{
+																		Parameter->InitializeAs(PropertyType::StaticStruct());
+																	}
+
+																	FUAFPropertyBinding Binding;
+																	Binding.SourceType = EUAFBindingSourceType::Function;
+																	Binding.SourceFunction = FAnimNextFunctionReference::FromHeader(Header, SharedVariables.Get());
+
+																	PropertyType& Property = Parameter->GetMutable<PropertyType>();
+																	ApplyBoundType(Property.Value, UncookedOnly::BindingPropertyUtils::Validation::GetFunctionReturnType(Header));
+																	Property.Value.SetBinding(MoveTemp(Binding));
+																	TransactionObject->PostEditChange();
+
+																	if (BindingChanged)
+																	{
+																		BindingChanged();
+																	}
+																})));
+													}
+												}));
+									}
 								}
 							}
 						));
