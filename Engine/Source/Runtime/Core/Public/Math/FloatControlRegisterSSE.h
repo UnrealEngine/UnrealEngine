@@ -16,9 +16,17 @@
  *
  * @return			The uint32 control register
  */
-FORCEINLINE uint32 VectorGetControlRegister()
+[[nodiscard]] FORCEINLINE uint32 VectorGetControlRegister()
 {
+#if PLATFORM_COMPILER_CLANG
+	// LLVM models _mm_getcsr() as only writing its result, not as reading MXCSR, so wrappers
+	// around it are treated as pure and calls can be merged across a mode change.
+	uint32 Result;
+	__asm__ volatile("stmxcsr %0" : "=m"(Result));
+	return Result;
+#else
 	return _mm_getcsr();
+#endif
 }
 
 /**
