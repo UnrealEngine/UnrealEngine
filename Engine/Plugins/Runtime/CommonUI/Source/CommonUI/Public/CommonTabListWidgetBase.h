@@ -170,9 +170,12 @@ public:
 	FOnContainedWidgetChanged& OnContainedWidgetRemoved() override { return ContainedWidgetRemovedEvent; }
 	//~ End IWidgetContainer
 
+	// UUserWidget interface
+	UE_API virtual bool Initialize() override;
+	// End UUserWidget
+
 protected:
 	// UUserWidget interface
-	UE_API virtual void NativeOnInitialized() override;
 	UE_API virtual void NativeConstruct() override;
 	UE_API virtual void NativeDestruct() override;
 	UE_API virtual void ReleaseSlateResources(bool bReleaseChildren) override;

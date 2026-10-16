@@ -180,7 +180,7 @@ void UCommonTabListWidgetBase::SetListeningForInput(bool bShouldListen)
 {
 	if (bShouldListen && !TabButtonGroup)
 	{
-		// If there's no tab button group, it means we haven't been constructed and we shouldn't listen to anything
+		// If there's no tab button group, it means we haven't been initialized and we shouldn't listen to anything
 		return;
 	}
 
@@ -417,14 +417,18 @@ void UCommonTabListWidgetBase::SetSelectionRequired(bool bSelectionRequired)
 	}
 }
 
-void UCommonTabListWidgetBase::NativeOnInitialized()
+bool UCommonTabListWidgetBase::Initialize()
 {
-	Super::NativeOnInitialized();
+	// Created before Super::Initialize so the group exists in NativeOnInitialized/OnInitialized, and also in the
+	// Designer or without a player context, where NativeOnInitialized is skipped.
+	if (TabButtonGroup == nullptr && !HasAnyFlags(RF_ClassDefaultObject))
+	{
+		TabButtonGroup = NewObject<UCommonButtonGroupBase>(this, TEXT("TabButtonGroup"), RF_Transient);
+		TabButtonGroup->SetSelectionRequired(true);
+		TabButtonGroup->OnSelectedButtonBaseChanged.AddDynamic(this, &UCommonTabListWidgetBase::HandleTabButtonSelected);
+	}
 
-	// Create the button group once up-front
-	TabButtonGroup = NewObject<UCommonButtonGroupBase>(this);
-	SetSelectionRequired(true);
-	TabButtonGroup->OnSelectedButtonBaseChanged.AddDynamic(this, &UCommonTabListWidgetBase::HandleTabButtonSelected);
+	return Super::Initialize();
 }
 
 void UCommonTabListWidgetBase::NativeConstruct()
