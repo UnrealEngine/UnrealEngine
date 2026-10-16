@@ -30,7 +30,6 @@ namespace Chaos
 		}
 
 		bNeedsResim = ResimCache && ResimCache->IsResimming();
-		bSingleWorker = bSingleWorkerPhysics;
 
 		// Reset stats
 		NumBroadPhasePairs = 0;
@@ -66,6 +65,7 @@ namespace Chaos
 
 			const int32 NumContextTask = PendingTasks.Num();
 			check(NumContextTask <= NumActiveBroadphaseContexts);
+			BroadToNarrowTasks.Reset();
 			// If bSingleWorker is true, NumActiveBroadphaseContexts shouldn't bigger than 1
 			check(!bSingleWorker || NumActiveBroadphaseContexts <= 1);
 			// If bSingleWorker is true, PendingTasks should be empty
@@ -76,7 +76,6 @@ namespace Chaos
 			}
 			else
 			{
-				BroadToNarrowTasks.Reset();
 				for (int32 ContextIndex = 0; ContextIndex < NumContextTask; ContextIndex++)
 				{
 					Private::FBroadPhaseContext& BroadPhaseContext = BroadphaseContexts[ContextIndex];

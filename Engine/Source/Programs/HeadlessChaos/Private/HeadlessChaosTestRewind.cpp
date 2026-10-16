@@ -4,6 +4,7 @@
 #include "Chaos/ParticleHandle.h"
 #include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/ErrorReporter.h"
+#include "Chaos/Framework/Parallel.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "PhysicsProxy/GeometryCollectionPhysicsProxy.h"
 #include "Chaos/Utilities.h"
@@ -4350,6 +4351,69 @@ namespace ChaosTest {
 		RunHelper(ThirdRun, NumSteps * 2, 1 / 60.f, InitLambda);
 
 		FSimComparisonHelper::ComputeMaxErrors(FirstRun, ThirdRun, MaxLinearError, MaxAngularError, 2);
+	}
+
+	// Inline single-batch collision detection must produce exactly the same results as the task path
+	GTEST_TEST(AllTraits, DeterministicSim_InlineSingleBatchStackCollide)
+	{
+		auto SmallBox = Chaos::FImplicitObjectPtr(new TBox<FReal, 3>(FVec3(-50, -50, -50), FVec3(50, 50, 50)));
+		auto Box = Chaos::FImplicitObjectPtr(new TBox<FReal, 3>(FVec3(-1000, -1000, -1000), FVec3(1000, 1000, 0)));
+
+		const auto InitLambda = [&SmallBox, &Box](auto& Solver, auto)
+		{
+			Solver->GetEvolution()->GetGravityForces().SetAcceleration(FVec3(0, 0, -980), 0);
+			TArray<FPhysicsActorHandle> Storage;
+			for (int Idx = 0; Idx < 5; ++Idx)
+			{
+				auto DynamicProxy = FSingleParticlePhysicsProxy::Create(Chaos::FPBDRigidParticle::CreateParticle());
+				auto& Dynamic = DynamicProxy->GetGameThreadAPI();
+
+				Dynamic.SetGeometry(SmallBox);
+				Solver->RegisterObject(DynamicProxy);
+				Dynamic.SetObjectState(EObjectStateType::Dynamic);
+				Dynamic.SetGravityEnabled(true);
+				Dynamic.SetX(FVec3(0, 20 * Idx, 100 * Idx));	//slightly offset
+
+				Storage.Add(DynamicProxy);
+			}
+
+			auto KinematicProxy = FSingleParticlePhysicsProxy::Create(Chaos::FKinematicGeometryParticle::CreateParticle());
+			auto& Kinematic = KinematicProxy->GetGameThreadAPI();
+
+			Kinematic.SetGeometry(Box);
+			Solver->RegisterObject(KinematicProxy);
+			Kinematic.SetX(FVec3(0, 0, -50));
+
+			Storage.Add(KinematicProxy);
+
+			for (int i = 0; i < Storage.Num(); ++i)
+			{
+				for (int j = i + 1; j < Storage.Num(); ++j)
+				{
+					ChaosTest::SetParticleSimDataToCollide({ Storage[i]->GetParticle_LowLevel(),Storage[j]->GetParticle_LowLevel() });
+				}
+			}
+
+			return Storage;
+		};
+
+		const int32 NumSteps = 20;
+		FSimComparisonHelper TaskRun;
+		{
+			TGuardValue<bool> InlineGuard(Chaos::bCollisionInlineSingleBatch, false);
+			RunHelper(TaskRun, NumSteps, 1 / 30.f, InitLambda);
+		}
+
+		FSimComparisonHelper InlineRun;
+		{
+			TGuardValue<bool> InlineGuard(Chaos::bCollisionInlineSingleBatch, true);
+			RunHelper(InlineRun, NumSteps, 1 / 30.f, InitLambda);
+		}
+
+		FReal MaxLinearError, MaxAngularError;
+		FSimComparisonHelper::ComputeMaxErrors(TaskRun, InlineRun, MaxLinearError, MaxAngularError, 1);
+		EXPECT_EQ(MaxLinearError, 0);
+		EXPECT_EQ(MaxAngularError, 0);
 	}
 	
 	GTEST_TEST(AllTraits, DeterministicSim_DifferentCreationOrder)

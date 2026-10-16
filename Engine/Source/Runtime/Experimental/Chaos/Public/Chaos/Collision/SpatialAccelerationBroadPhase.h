@@ -12,6 +12,7 @@
 #include "Chaos/Capsule.h"
 #include "ChaosStats.h"
 #include "Chaos/EvolutionResimCache.h"
+#include "Chaos/Framework/Parallel.h"
 #include "Chaos/GeometryParticlesfwd.h"
 #include "Chaos/AABBTree.h"
 #include "ChaosVisualDebugger/ChaosVDContextProvider.h"
@@ -643,10 +644,12 @@ namespace Chaos
 				// and sleeping-dynamics, even though this means we visit sleeping pairs.
 				if(DynamicSleepingView.Num() < DynamicMovingKinematicView.Num())
 				{
+					LatchSingleWorker(DynamicSleepingView.Num());
 					ComputeParticlesOverlaps<true>(DynamicSleepingView, Dt, InSpatialAcceleration, Allocator, Settings);
 				}
 				else
 				{
+					LatchSingleWorker(DynamicMovingKinematicView.Num());
 					ComputeParticlesOverlaps<false>(DynamicMovingKinematicView, Dt, InSpatialAcceleration, Allocator, Settings);
 				}
 			}
@@ -654,6 +657,7 @@ namespace Chaos
 			{
 				const TParticleView<TGeometryParticles<FReal, 3>>& DesyncedView = ResimCache->GetDesyncedView();
 				
+				LatchSingleWorker(DesyncedView.Num());
 				ComputeParticlesOverlaps<false>(DesyncedView, Dt, InSpatialAcceleration, Allocator, Settings);
 			}
 		}
@@ -672,6 +676,12 @@ namespace Chaos
 		}
 
 	private:
+		// Steps just over one batch, or split across several small views, still launch a task per batch
+		void LatchSingleWorker(const int32 NumOuterParticles)
+		{
+			bSingleWorker = bSingleWorkerPhysics || (bCollisionInlineSingleBatch && NumOuterParticles <= CollisionSmallBatchSize);
+		}
+
 		template<bool bOnlyRigid, typename SpatialAccelerationType, typename THandle, typename LambdaType>
 		void DispatchTasks(int32& ContextIndex, int32 NumParticles, const SpatialAccelerationType& InSpatialAcceleration, FReal Dt, LambdaType ReturnHandle)
 		{
@@ -833,8 +843,8 @@ namespace Chaos
 		int32 NumActiveBroadphaseContexts;
 		bool bNeedsResim;
 
-		// bSingleWorkerPhysics latched at the start of ProduceOverlaps. The CVar can change on the game thread during a
-		// step, and the overlap, midphase and gather stages must all take the same inline or task path.
+		// Latched per step in ProduceOverlaps from bSingleWorkerPhysics or a single outer-loop batch. The CVars can change on
+		// the game thread during a step, and the overlap, midphase and gather stages must all take the same inline or task path.
 		bool bSingleWorker;
 
 		int32 NumBroadPhasePairs;

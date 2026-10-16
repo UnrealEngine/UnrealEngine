@@ -28,4 +28,5 @@ namespace Chaos
 	CHAOS_API extern bool bDisablePhysicsParallelFor;
 	CHAOS_API extern bool bDisableParticleParallelFor;
 	CHAOS_API extern bool bDisableCollisionParallelFor;
+	CHAOS_API extern bool bCollisionInlineSingleBatch;
 }
