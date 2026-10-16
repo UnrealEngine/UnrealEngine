@@ -2,7 +2,11 @@
 
 #pragma once
 
+#include "Containers/Queue.h"
+#include "Containers/Set.h"
 #include "EnhancedPlayerInput.h"
+#include "InputCoreTypes.h"
+#include "InputKeyEventArgs.h"
 #include "UObject/Interface.h"
 
 #include "EnhancedPlayerInputAsyncMirror.generated.h"
@@ -72,6 +76,45 @@ public:
 	UE_EXPERIMENTAL(6.0, "Async player-input mirroring is experimental")
 	UE_API virtual void ApplyContinuousInjections();
 
+	/**
+	 * Start receiving the source player input's simulated key events (FInputKeyEventArgs::IsSimulatedInput,
+	 * e.g. synthetic touch-button keys), which never pass through the platform input pump. Forward only while
+	 * the async evaluation calls ApplySimulatedKeyEvents, or the queue grows without bound.
+	 * Game thread.
+	 */
+	UE_EXPERIMENTAL(6.0, "Async player-input mirroring is experimental")
+	UE_API void StartForwardingSimulatedKeys(UEnhancedPlayerInput* SourcePlayerInput);
+
+	/**
+	 * Stop receiving the source's simulated key events and discard any still queued.
+	 * Game thread, synchronized by the owning listener against the async evaluation.
+	 */
+	UE_EXPERIMENTAL(6.0, "Async player-input mirroring is experimental")
+	UE_API void StopForwardingSimulatedKeys(UEnhancedPlayerInput* SourcePlayerInput);
+
+	/**
+	 * Called on the game thread for each simulated key event a forwarding source receives. The default queues
+	 * presses and axis events, but repeats and releases only for keys whose press it queued: a source
+	 * synthesizes releases for every held key when it flushes, and those must not release keys a device is
+	 * still holding in this mirror.
+	 */
+	UE_EXPERIMENTAL(6.0, "Async player-input mirroring is experimental")
+	UE_API virtual void HandleSourceSimulatedKeyEvent(const FInputKeyEventArgs& Args);
+
+	/**
+	 * Async evaluation thread, once per evaluation after device input is drained and before ProcessInputStack,
+	 * synchronized by the owning listener.
+	 */
+	UE_EXPERIMENTAL(6.0, "Async player-input mirroring is experimental")
+	UE_API virtual void ApplySimulatedKeyEvents();
+
+	/**
+	 * Discard queued simulated key events and forget which presses were forwarded.
+	 * Game thread, synchronized by the owning listener against the async evaluation.
+	 */
+	UE_EXPERIMENTAL(6.0, "Async player-input mirroring is experimental")
+	UE_API virtual void DiscardSimulatedKeyEvents();
+
 protected:
 
 	/**
@@ -85,6 +128,12 @@ protected:
 	 * and returns it here.
 	 */
 	virtual TMap<TObjectPtr<const UInputAction>, FInjectedInput>& GetContinuousInjectionStorage() = 0;
+
+	/** Game-thread producer, async-evaluation consumer. */
+	TQueue<FInputKeyEventArgs, EQueueMode::Mpsc> QueuedSimulatedKeyEvents;
+
+	/** Keys whose simulated press was queued, so their repeats and releases are too. Game thread. */
+	TSet<FKey> ForwardedSimulatedKeys;
 };
 
 #undef UE_API

@@ -6,6 +6,7 @@
 #include "InputAction.h"
 #include "UObject/ObjectKey.h"
 #include "UObject/ScriptInterface.h"
+#include "UObject/WeakInterfacePtr.h"
 #include "GameplayTagContainer.h"
 #include "NativeGameplayTags.h"
 
@@ -21,6 +22,7 @@ struct FEnhancedActionKeyMapping;
 struct FEnhancedInputActionEventBinding;
 class UEnhancedInputUserSettings;
 class IEnhancedInputSubsystemInterface;
+class IEnhancedPlayerInputAsyncMirror;
 
 // Internal representation containing event variants
 enum class ETriggerEventInternal : uint8;
@@ -562,6 +564,13 @@ private:
 	 * controller path, which resolves its local player subsystem directly.
 	 */
 	TWeakObjectPtr<UObject> WeakOwningInputSubsystem;
+
+	/**
+	 * Async mirrors receiving this player input's simulated key events, which never pass through the
+	 * platform input pump. Managed by IEnhancedPlayerInputAsyncMirror::StartForwardingSimulatedKeys.
+	 * Game thread.
+	 */
+	TArray<TWeakInterfacePtr<IEnhancedPlayerInputAsyncMirror>> SimulatedKeyMirrors;
 };
 
 #undef UE_API

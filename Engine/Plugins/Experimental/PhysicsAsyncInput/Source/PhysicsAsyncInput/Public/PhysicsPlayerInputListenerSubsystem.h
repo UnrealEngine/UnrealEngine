@@ -81,6 +81,9 @@ struct FPhysicsInputRegistration
 	UPROPERTY(Transient)
 	TMap<TObjectPtr<const UInputAction>, FInjectedInput> MirroredInjections;
 
+	/** The source player input whose simulated key events Mirror is receiving, if any. */
+	TWeakObjectPtr<UEnhancedPlayerInput> SimulatedKeySource;
+
 	/** Set when the authoritative subsystem rebuilt its mappings; consumed by the next tick's mirror pass. */
 	bool bMirrorPending = false;
 
@@ -108,6 +111,9 @@ struct FPhysicsInputRegistration
  *   so that they are processed correctly.
  * - Continuous input injections (StartContinuousInputInjectionForAction etc.) on the registered subsystem are
  *   mirrored every tick too, so touch controls and other injected input reach physics-thread bindings.
+ * - Simulated key events (FInputKeyEventArgs::IsSimulatedInput, e.g. synthetic touch-button keys sent through
+ *   APlayerController::InputKey) on the registered subsystem's player input are forwarded to the mirror, since
+ *   they never pass through the platform input pump. PhysicsAsyncInput.ForwardSimulatedKeys turns this off.
  *
  * Note: This requires that the input thread be enabled (input.UseInputThread 1) to function.
  */
@@ -239,6 +245,13 @@ private:
 
 	/** Brings the mirror's continuous injections in line with its source subsystem's. Caller holds the evaluation lock. */
 	void SyncContinuousInjections(FPhysicsInputRegistration& Registration);
+
+	/**
+	 * Points the mirror's simulated key forwarding at the source's current player input while the physics
+	 * route is on, and stops it otherwise. Caller holds the evaluation lock.
+	 */
+	void UpdateSimulatedKeyForwarding(FPhysicsInputRegistration& Registration);
+	void StopSimulatedKeyForwarding(FPhysicsInputRegistration& Registration);
 
 	/** Bound to every registered subsystem's ControlMappingsRebuiltDelegate (marks all registrations pending). */
 	UFUNCTION()

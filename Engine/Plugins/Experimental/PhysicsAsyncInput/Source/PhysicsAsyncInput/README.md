@@ -10,7 +10,8 @@ status_remark: 'plugin is EnabledByDefault=false; dormant until gameplay registe
 - `UPhysicsPlayerInputListenerSubsystem` is the only supported entry point. Use this to push and pop UInputComponent's for processing on the physics thread. You should not not add an input component to both the player controller and the physics thread subsystem.
 - Two runtime switches govern routing: the physics route only carries events while the input thread is running (`input.UseInputThread`), and `PhysicsAsyncInput.Enable` (default on, runtime-togglable) selects between physics-thread evaluation and the game-thread fallback.
 - Handlers fire mid-sim-step: results must go to physics-owned state, not game-thread systems. For Chaos modular vehicles the sanctioned merge point is `FModularVehicleSimulation::PreInputRecordCallback` - merging any later (e.g. presimulate) bypasses input recording and breaks resim and networked-input parity.
-- For now, touch-driven gameplay must keep a game-thread input path: the consumers drop touch/motion/gesture and absolute mouse-move payloads by design.
+- For now, raw touch-driven gameplay must keep a game-thread input path: the consumers drop touch/motion/gesture and absolute mouse-move payloads by design. Touch widgets that press simulated keys (`FInputKeyEventArgs::IsSimulatedInput`) or use continuous injection on the registered subsystem do reach the physics thread.
+- Simulated key events bypass the pump, so while the physics route is on the subsystem has the source player input hand them to the mirror (`IEnhancedPlayerInputAsyncMirror::HandleSourceSimulatedKeyEvent`, `PhysicsAsyncInput.ForwardSimulatedKeys`). A release forwards only after its key's simulated press did, which keeps the releases `UPlayerInput` synthesizes when flushing from releasing device-held keys in the mirror.
 
 ## Testing
 

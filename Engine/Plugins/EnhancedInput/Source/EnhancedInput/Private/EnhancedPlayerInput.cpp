@@ -2,18 +2,21 @@
 
 #include "EnhancedPlayerInput.h"
 
+#include "CoreGlobals.h"
 #include "DeepCopyPtrArray.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputDeveloperSettings.h"
 #include "EnhancedInputModule.h"
+#include "EnhancedPlayerInputAsyncMirror.h"
 #include "EnhancedInputSubsystemInterface.h"
 #include "EnhancedInputSubsystems.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerInputDebugging.h"
 #include "GameFramework/WorldSettings.h"
 #include "HAL/IConsoleManager.h"
+#include "InputKeyEventArgs.h"
 #include "InputMappingContext.h"
 #include "InputModifiers.h"
 #include "InputTriggers.h"
@@ -627,6 +630,21 @@ bool UEnhancedPlayerInput::InputKey(const FInputKeyEventArgs& Params)
 		if (RemoveIgnoredKey(Params.Key))
 		{
 			UE_LOGF(LogEnhancedInput, Verbose, "Key %ls is no longer ignored", *Params.Key.ToString());
+		}
+	}
+
+	if (Params.IsSimulatedInput() && !SimulatedKeyMirrors.IsEmpty() && IsInGameThread())
+	{
+		for (int32 MirrorIndex = SimulatedKeyMirrors.Num() - 1; MirrorIndex >= 0; --MirrorIndex)
+		{
+			if (IEnhancedPlayerInputAsyncMirror* Mirror = SimulatedKeyMirrors[MirrorIndex].Get())
+			{
+				Mirror->HandleSourceSimulatedKeyEvent(Params);
+			}
+			else
+			{
+				SimulatedKeyMirrors.RemoveAtSwap(MirrorIndex);
+			}
 		}
 	}
 

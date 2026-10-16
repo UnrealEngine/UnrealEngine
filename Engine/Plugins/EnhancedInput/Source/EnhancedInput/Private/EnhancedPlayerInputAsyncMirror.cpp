@@ -2,10 +2,12 @@
 
 #include "EnhancedPlayerInputAsyncMirror.h"
 
+#include "CoreGlobals.h"
 #include "DeepCopyPtrArray.h"
 #include "EnhancedInputDeveloperSettings.h"
 #include "EnhancedInputLibrary.h"
 #include "EnhancedInputModule.h"
+#include "InputKeyEventArgs.h"
 #include "InputMappingContext.h"
 #include "InputModifiers.h"
 #include "InputTriggers.h"
@@ -166,4 +168,73 @@ void IEnhancedPlayerInputAsyncMirror::ApplyContinuousInjections()
 			MirrorPlayerInput.InjectInputForAction(Action, InjectionPair.Value.RawValue, InjectionPair.Value.Modifiers, InjectionPair.Value.Triggers);
 		}
 	}
+}
+
+void IEnhancedPlayerInputAsyncMirror::StartForwardingSimulatedKeys(UEnhancedPlayerInput* SourcePlayerInput)
+{
+	check(IsInGameThread());
+
+	if (SourcePlayerInput != nullptr)
+	{
+		SourcePlayerInput->SimulatedKeyMirrors.AddUnique(TWeakInterfacePtr<IEnhancedPlayerInputAsyncMirror>(this));
+	}
+}
+
+void IEnhancedPlayerInputAsyncMirror::StopForwardingSimulatedKeys(UEnhancedPlayerInput* SourcePlayerInput)
+{
+	check(IsInGameThread());
+
+	if (SourcePlayerInput != nullptr)
+	{
+		SourcePlayerInput->SimulatedKeyMirrors.Remove(TWeakInterfacePtr<IEnhancedPlayerInputAsyncMirror>(this));
+	}
+
+	DiscardSimulatedKeyEvents();
+}
+
+void IEnhancedPlayerInputAsyncMirror::HandleSourceSimulatedKeyEvent(const FInputKeyEventArgs& Args)
+{
+	switch (Args.Event)
+	{
+	case IE_Pressed:
+	case IE_DoubleClick:
+		ForwardedSimulatedKeys.Add(Args.Key);
+		break;
+	case IE_Repeat:
+		if (!ForwardedSimulatedKeys.Contains(Args.Key))
+		{
+			return;
+		}
+		break;
+	case IE_Released:
+		if (ForwardedSimulatedKeys.Remove(Args.Key) == 0)
+		{
+			return;
+		}
+		break;
+	default:
+		break;
+	}
+
+	// The viewport is game-thread state and the queue drains on the async thread.
+	FInputKeyEventArgs QueuedArgs = Args;
+	QueuedArgs.Viewport = nullptr;
+	QueuedSimulatedKeyEvents.Enqueue(MoveTemp(QueuedArgs));
+}
+
+void IEnhancedPlayerInputAsyncMirror::ApplySimulatedKeyEvents()
+{
+	UEnhancedPlayerInput& MirrorPlayerInput = *CastChecked<UEnhancedPlayerInput>(this);
+
+	FInputKeyEventArgs Args;
+	while (QueuedSimulatedKeyEvents.Dequeue(Args))
+	{
+		MirrorPlayerInput.InputKey(Args);
+	}
+}
+
+void IEnhancedPlayerInputAsyncMirror::DiscardSimulatedKeyEvents()
+{
+	QueuedSimulatedKeyEvents.Empty();
+	ForwardedSimulatedKeys.Reset();
 }

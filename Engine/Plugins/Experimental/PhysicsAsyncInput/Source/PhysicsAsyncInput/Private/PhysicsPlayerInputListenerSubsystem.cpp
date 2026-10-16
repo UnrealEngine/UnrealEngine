@@ -45,6 +45,12 @@ namespace PhysicsAsyncInputCVars
 		TEXT("PhysicsAsyncInput.RestrictMirrorToListenedActions"),
 		bRestrictMirrorToListenedActions,
 		TEXT("When true, the physics-thread player input only keeps the key mappings of actions bound on its pushed input components (plus their chord dependencies), instead of every mapping of the authoritative player"));
+
+	static bool bForwardSimulatedKeys = true;
+	static FAutoConsoleVariableRef CVarForwardSimulatedKeys(
+		TEXT("PhysicsAsyncInput.ForwardSimulatedKeys"),
+		bForwardSimulatedKeys,
+		TEXT("When true, simulated key events a registered player input receives on the game thread (synthetic touch keys, key injection) are forwarded to its physics-thread player input"));
 }
 
 UPhysicsPlayerInputListenerSubsystem* UPhysicsPlayerInputListenerSubsystem::Get(const UWorld* World)
@@ -181,6 +187,10 @@ void UPhysicsPlayerInputListenerSubsystem::Tick(float DeltaTime)
 			if (Registration.GameConsumer.IsValid())
 			{
 				Registration.GameConsumer->DiscardQueuedInput();
+			}
+			if (Registration.Mirror != nullptr)
+			{
+				Registration.Mirror->DiscardSimulatedKeyEvents();
 			}
 			if (Registration.PlayerInput)
 			{
@@ -533,6 +543,8 @@ void UPhysicsPlayerInputListenerSubsystem::UpdateRegistrations()
 			// Polled rather than event-driven: the subsystem has no injection-changed hook, and UI
 			// injectors (touch widgets) update values every frame anyway.
 			SyncContinuousInjections(Registration);
+
+			UpdateSimulatedKeyForwarding(Registration);
 		}
 	}
 }
@@ -641,6 +653,39 @@ void UPhysicsPlayerInputListenerSubsystem::SyncContinuousInjections(FPhysicsInpu
 			Registration.Mirror->UpdateContinuousInjectionValue(Action, SourceInjection.RawValue);
 		}
 	}
+}
+
+void UPhysicsPlayerInputListenerSubsystem::UpdateSimulatedKeyForwarding(FPhysicsInputRegistration& Registration)
+{
+	UEnhancedPlayerInput* DesiredSource = nullptr;
+	if (bPhysicsRouteActive && PhysicsAsyncInputCVars::bForwardSimulatedKeys && Registration.PlatformConsumer.IsValid())
+	{
+		if (const UEnhancedInputLocalPlayerSubsystem* Source = Registration.Source.Get())
+		{
+			DesiredSource = Source->GetPlayerInput();
+		}
+	}
+
+	if (Registration.Mirror == nullptr || Registration.SimulatedKeySource.Get() == DesiredSource)
+	{
+		return;
+	}
+
+	StopSimulatedKeyForwarding(Registration);
+	if (DesiredSource != nullptr)
+	{
+		Registration.Mirror->StartForwardingSimulatedKeys(DesiredSource);
+		Registration.SimulatedKeySource = DesiredSource;
+	}
+}
+
+void UPhysicsPlayerInputListenerSubsystem::StopSimulatedKeyForwarding(FPhysicsInputRegistration& Registration)
+{
+	if (Registration.Mirror != nullptr)
+	{
+		Registration.Mirror->StopForwardingSimulatedKeys(Registration.SimulatedKeySource.Get());
+	}
+	Registration.SimulatedKeySource.Reset();
 }
 
 void UPhysicsPlayerInputListenerSubsystem::ReconcileRoute()
@@ -847,12 +892,14 @@ void UPhysicsPlayerInputListenerSubsystem::UnregisterConsumers(FPhysicsInputRegi
 	if (ThreadState.IsValid())
 	{
 		FScopeLock Lock(&ThreadState->EvaluationLock);
+		StopSimulatedKeyForwarding(Registration);
 		RetireConsumer(Registration.PlatformConsumer);
 		RetireConsumer(Registration.GameConsumer);
 	}
 	else
 	{
 		// Only reachable through a double-Deinitialize; stay null-safe like our callers.
+		StopSimulatedKeyForwarding(Registration);
 		RetireConsumer(Registration.PlatformConsumer);
 		RetireConsumer(Registration.GameConsumer);
 	}
@@ -923,6 +970,10 @@ void UPhysicsPlayerInputListenerSubsystem::EvaluateInput_PhysicsThread(float Del
 
 		Registration.PlatformConsumer->DrainToPlayerInput(DeltaSeconds);
 		Registration.GameConsumer->DrainToPlayerInput(DeltaSeconds);
+
+		// After both drains, so a flush the consumers replay cannot clear a simulated press that
+		// followed it on the game thread.
+		Registration.Mirror->ApplySimulatedKeyEvents();
 
 		Registration.Mirror->ApplyContinuousInjections();
 		Registration.PlayerInput->Tick(DeltaSeconds);
