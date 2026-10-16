@@ -956,11 +956,6 @@ void URigHierarchy::Reset_Impl(bool bResetElements, bool bRecreateEmptyTopology)
 		FGCScopeGuard Guard;
 		Notify(ERigHierarchyNotification::HierarchyReset, {});
 	}
-
-	if(HierarchyForCacheValidation)
-	{
-		HierarchyForCacheValidation->Reset();
-	}
 }
 
 void URigHierarchy::ResetState_Impl(bool bResetElements, bool bRecreateEmptyTopology)
@@ -1006,6 +1001,14 @@ void URigHierarchy::ResetState_Impl(bool bResetElements, bool bRecreateEmptyTopo
 	ElementDependencyCache.Reset();
 
 	InvalidateCachedChildren();
+
+	// EnsureCacheValidityImpl only copies storage into the validation hierarchy while the
+	// topologies compare equal, so it has to be reset along with this one. Nothing listens
+	// to it, so reset its state only: this runs under ElementsLock from Load and CopyHierarchy.
+	if(HierarchyForCacheValidation)
+	{
+		HierarchyForCacheValidation->ResetState_Impl(true);
+	}
 
 	SetMaxNameLength(GetDefaultMaxNameLength());
 }
