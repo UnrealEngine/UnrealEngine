@@ -40,6 +40,19 @@ TestPhysicsHook<epic_internal> := module:
     # UE-386246: long enough for the dropped sphere to land and raise collision events before removal.
     CollisionRemovalDelaySeconds:float = 1.0
 
+    # UE-397945: inputs that the has_dynamics functions must reject.
+    NonFiniteTestVectors:[]vector3 = array:
+        vector3{Left:=NaN,Up:=NaN,Forward:=NaN}
+        vector3{Left:=Inf,Up:=Inf,Forward:=Inf}
+        vector3{Left:=-Inf,Up:=-Inf,Forward:=-Inf}
+        # One invalid component must be enough to reject the whole vector
+        vector3{Left:=NaN,Up:=2.0,Forward:=3.0}
+        vector3{Left:=1.0,Up:=Inf,Forward:=3.0}
+        vector3{Left:=1.0,Up:=2.0,Forward:=-Inf}
+
+    # UE-397945: long enough for an applied impulse, force or torque to show in the velocity read on the game thread.
+    NonFiniteApplyWaitSeconds:float = 0.2
+
     @available{MinUploadedAtFNVersion := 4100}
     physics_test<epic_internal><native> := enum<open>:
         Test_SetDynamic
@@ -85,6 +98,15 @@ TestPhysicsHook<epic_internal> := module:
         Test_FindOverlapHits_DynamicMeshPart_AfterRemoval
         Test_CollisionEventsStopAfterRemoveFromParent
         Test_FindSweepHits_DynamicMeshParts
+        Test_SetLinearVelocity_NonFinite
+        Test_SetAngularVelocity_NonFinite
+        Test_ApplyLinearImpulse_NonFinite
+        Test_ApplyAngularImpulse_NonFinite
+        Test_ApplyForce_NonFinite
+        Test_ApplyTorque_NonFinite
+        Test_Getters_NoBody
+        Test_Getters_SingleBody
+        Test_KinematicBodyIgnoresMotionChanges
 
     # These names key the CVD recording, so they have to stay stable and match the spelling the automation spec uses.
     @available{MinUploadedAtFNVersion := 4100}
@@ -130,6 +152,15 @@ TestPhysicsHook<epic_internal> := module:
             physics_test.Test_LateListenerSeesPlacedMoverExit => "Test_LateListenerSeesPlacedMoverExit"
             physics_test.Test_CollisionEventsStopAfterRemoveFromParent => "Test_CollisionEventsStopAfterRemoveFromParent"
             physics_test.Test_FindSweepHits_DynamicMeshParts => "Test_FindSweepHits_DynamicMeshParts"
+            physics_test.Test_SetLinearVelocity_NonFinite => "Test_SetLinearVelocity_NonFinite"
+            physics_test.Test_SetAngularVelocity_NonFinite => "Test_SetAngularVelocity_NonFinite"
+            physics_test.Test_ApplyLinearImpulse_NonFinite => "Test_ApplyLinearImpulse_NonFinite"
+            physics_test.Test_ApplyAngularImpulse_NonFinite => "Test_ApplyAngularImpulse_NonFinite"
+            physics_test.Test_ApplyForce_NonFinite => "Test_ApplyForce_NonFinite"
+            physics_test.Test_ApplyTorque_NonFinite => "Test_ApplyTorque_NonFinite"
+            physics_test.Test_Getters_NoBody => "Test_Getters_NoBody"
+            physics_test.Test_Getters_SingleBody => "Test_Getters_SingleBody"
+            physics_test.Test_KinematicBodyIgnoresMotionChanges => "Test_KinematicBodyIgnoresMotionChanges"
         if:
             String := Mapping[In]
         then:
@@ -461,6 +492,12 @@ TestPhysicsHook<epic_internal> := module:
     @experimental
     HasDynamicsGetLinearVelocityForwardAxis<internal>(Dyn:has_dynamics):float = Dyn.GetLinearVelocity().Forward
 
+    # Succeeds when every component of V is finite and within AbsoluteTolerance of Expected.
+    # The IsFinite check makes the result independent of how comparisons with NaN behave.
+    IsFiniteAndAlmostEqual<internal>(V:vector3, Expected:vector3, AbsoluteTolerance:float)<decides><computes>:void =
+        V.IsFinite[]
+        IsAlmostEqual[V, Expected, AbsoluteTolerance]
+
     ################################################################################################################
     # End Conditional <suspends>
     ################################################################################################################
@@ -580,6 +617,24 @@ TestPhysicsHook<epic_internal> := module:
                     set Result = Test_CollisionEventsStopAfterRemoveFromParent()
                 physics_test.Test_FindSweepHits_DynamicMeshParts =>
                     set Result = Test_FindSweepHits_DynamicMeshParts()
+                physics_test.Test_SetLinearVelocity_NonFinite =>
+                    set Result = Test_SetLinearVelocity_NonFinite()
+                physics_test.Test_SetAngularVelocity_NonFinite =>
+                    set Result = Test_SetAngularVelocity_NonFinite()
+                physics_test.Test_ApplyLinearImpulse_NonFinite =>
+                    set Result = Test_ApplyLinearImpulse_NonFinite()
+                physics_test.Test_ApplyAngularImpulse_NonFinite =>
+                    set Result = Test_ApplyAngularImpulse_NonFinite()
+                physics_test.Test_ApplyForce_NonFinite =>
+                    set Result = Test_ApplyForce_NonFinite()
+                physics_test.Test_ApplyTorque_NonFinite =>
+                    set Result = Test_ApplyTorque_NonFinite()
+                physics_test.Test_Getters_NoBody =>
+                    set Result = Test_Getters_NoBody()
+                physics_test.Test_Getters_SingleBody =>
+                    set Result = Test_Getters_SingleBody()
+                physics_test.Test_KinematicBodyIgnoresMotionChanges =>
+                    set Result = Test_KinematicBodyIgnoresMotionChanges()
                 _ =>
                     Print("physics_test wasn't added to RunTest. Cannot be tested in real time.")
 
@@ -884,6 +939,273 @@ TestPhysicsHook<epic_internal> := module:
                     SphereB.SetLocalTransform(SphereBStartingTransform)
                     SphereMeshA.Body.SetLinearVelocity(vector3{Left:=0.0,Up:=0.0,Forward:=0.0})
                     SphereMeshA.Body.SetAngularVelocity(vector3{Left:=0.0,Up:=0.0,Forward:=0.0})
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # UE-397945: spawns a dynamic sphere with gravity disabled, so its velocity changes only through the test.
+        @experimental
+        Init_DynamicSphereWithoutGravity<epic_internal>(Sim:entity):test_physics_sphere_mesh_component =
+            SphereMesh := Init_Sphere(Sim, vector3{Left:=0.0,Up:=150.0,Forward:=0.0} + LocationOffset)
+            SphereMesh.Body.SetDynamic(true)
+            SphereMesh.Body.SetGravityEnabled(false)
+            return SphereMesh
+
+        # UE-397945: SetLinearVelocity must ignore a NaN or Inf input and keep the last valid velocity.
+        @experimental
+        Test_SetLinearVelocity_NonFinite<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                SphereMesh := Init_DynamicSphereWithoutGravity(Sim)
+                ValidVelocity:vector3 = vector3{Left:=1.0,Up:=2.0,Forward:=3.0}
+                # Run
+                # Each check reads the velocity in the same frame as the set, so the solver never steps with an
+                # invalid velocity. The valid velocity is set again after each check, so the checks are independent.
+                SphereMesh.Body.SetLinearVelocity(ValidVelocity)
+                ValidResult:vector3 = SphereMesh.Body.GetLinearVelocity()
+                if (not IsFiniteAndAlmostEqual[ValidResult, ValidVelocity, UE_KINDA_SMALL_NUMBER]) then return Fail("SetLinearVelocity({ValidVelocity}) didn't set the velocity. Got {ValidResult}")
+
+                for (InvalidVelocity : NonFiniteTestVectors):
+                    SphereMesh.Body.SetLinearVelocity(InvalidVelocity)
+                    Result:vector3 = SphereMesh.Body.GetLinearVelocity()
+                    SphereMesh.Body.SetLinearVelocity(ValidVelocity)
+                    if (not IsFiniteAndAlmostEqual[Result, ValidVelocity, UE_KINDA_SMALL_NUMBER]) then return Fail("SetLinearVelocity({InvalidVelocity}) changed the velocity. Expected {ValidVelocity}, got {Result}")
+
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # UE-397945: SetAngularVelocity must ignore a NaN or Inf input and keep the last valid angular velocity.
+        @experimental
+        Test_SetAngularVelocity_NonFinite<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                SphereMesh := Init_DynamicSphereWithoutGravity(Sim)
+                ValidVelocity:vector3 = vector3{Left:=1.0,Up:=2.0,Forward:=3.0}
+                # Run
+                # Each check reads the angular velocity in the same frame as the set, so the solver never steps with an
+                # invalid value. The valid value is set again after each check, so the checks are independent.
+                SphereMesh.Body.SetAngularVelocity(ValidVelocity)
+                ValidResult:vector3 = SphereMesh.Body.GetAngularVelocity()
+                if (not IsFiniteAndAlmostEqual[ValidResult, ValidVelocity, UE_KINDA_SMALL_NUMBER]) then return Fail("SetAngularVelocity({ValidVelocity}) didn't set the angular velocity. Got {ValidResult}")
+
+                for (InvalidVelocity : NonFiniteTestVectors):
+                    SphereMesh.Body.SetAngularVelocity(InvalidVelocity)
+                    Result:vector3 = SphereMesh.Body.GetAngularVelocity()
+                    SphereMesh.Body.SetAngularVelocity(ValidVelocity)
+                    if (not IsFiniteAndAlmostEqual[Result, ValidVelocity, UE_KINDA_SMALL_NUMBER]) then return Fail("SetAngularVelocity({InvalidVelocity}) changed the angular velocity. Expected {ValidVelocity}, got {Result}")
+
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # UE-397945: ApplyLinearImpulse must ignore a NaN or Inf input.
+        # The sphere starts at rest each time, so any change in its velocity shows that the impulse was applied.
+        @experimental
+        Test_ApplyLinearImpulse_NonFinite<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                SphereMesh := Init_DynamicSphereWithoutGravity(Sim)
+                ZeroVector:vector3 = vector3{Left:=0.0,Up:=0.0,Forward:=0.0}
+                # Run
+                # A valid impulse must change the velocity. Otherwise the checks below cannot detect an applied impulse.
+                SphereMesh.Body.ApplyLinearImpulse(vector3{Left:=0.0,Up:=100.0,Forward:=0.0})
+                Sleep(NonFiniteApplyWaitSeconds)
+                ValidResult:vector3 = SphereMesh.Body.GetLinearVelocity()
+                if (ValidResult.IsAlmostZero[UE_KINDA_SMALL_NUMBER]) then return Fail("ApplyLinearImpulse with a valid impulse didn't change the velocity")
+
+                for (InvalidImpulse : NonFiniteTestVectors):
+                    SphereMesh.Body.SetLinearVelocity(ZeroVector)
+                    SphereMesh.Body.ApplyLinearImpulse(InvalidImpulse)
+                    Sleep(NonFiniteApplyWaitSeconds)
+                    Result:vector3 = SphereMesh.Body.GetLinearVelocity()
+                    if (not IsFiniteAndAlmostEqual[Result, ZeroVector, UE_KINDA_SMALL_NUMBER]) then return Fail("ApplyLinearImpulse({InvalidImpulse}) changed the velocity. Expected {ZeroVector}, got {Result}")
+
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # UE-397945: ApplyAngularImpulse must ignore a NaN or Inf input.
+        # The sphere starts at rest each time, so any change in its angular velocity shows that the impulse was applied.
+        @experimental
+        Test_ApplyAngularImpulse_NonFinite<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                SphereMesh := Init_DynamicSphereWithoutGravity(Sim)
+                ZeroVector:vector3 = vector3{Left:=0.0,Up:=0.0,Forward:=0.0}
+                # Run
+                # A valid impulse must change the angular velocity. Otherwise the checks below cannot detect an applied impulse.
+                SphereMesh.Body.ApplyAngularImpulse(vector3{Left:=0.0,Up:=10.0,Forward:=0.0})
+                Sleep(NonFiniteApplyWaitSeconds)
+                ValidResult:vector3 = SphereMesh.Body.GetAngularVelocity()
+                if (ValidResult.IsAlmostZero[UE_KINDA_SMALL_NUMBER]) then return Fail("ApplyAngularImpulse with a valid impulse didn't change the angular velocity")
+
+                for (InvalidImpulse : NonFiniteTestVectors):
+                    SphereMesh.Body.SetAngularVelocity(ZeroVector)
+                    SphereMesh.Body.ApplyAngularImpulse(InvalidImpulse)
+                    Sleep(NonFiniteApplyWaitSeconds)
+                    Result:vector3 = SphereMesh.Body.GetAngularVelocity()
+                    if (not IsFiniteAndAlmostEqual[Result, ZeroVector, UE_KINDA_SMALL_NUMBER]) then return Fail("ApplyAngularImpulse({InvalidImpulse}) changed the angular velocity. Expected {ZeroVector}, got {Result}")
+
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # UE-397945: ApplyForce must ignore a NaN or Inf input.
+        # The sphere starts at rest each time, so any change in its velocity shows that the force was applied.
+        @experimental
+        Test_ApplyForce_NonFinite<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                SphereMesh := Init_DynamicSphereWithoutGravity(Sim)
+                ZeroVector:vector3 = vector3{Left:=0.0,Up:=0.0,Forward:=0.0}
+                # Run
+                # A valid force must change the velocity. Otherwise the checks below cannot detect an applied force.
+                SphereMesh.Body.ApplyForce(vector3{Left:=0.0,Up:=10000.0,Forward:=0.0})
+                Sleep(NonFiniteApplyWaitSeconds)
+                ValidResult:vector3 = SphereMesh.Body.GetLinearVelocity()
+                if (ValidResult.IsAlmostZero[UE_KINDA_SMALL_NUMBER]) then return Fail("ApplyForce with a valid force didn't change the velocity")
+
+                for (InvalidForce : NonFiniteTestVectors):
+                    SphereMesh.Body.SetLinearVelocity(ZeroVector)
+                    SphereMesh.Body.ApplyForce(InvalidForce)
+                    Sleep(NonFiniteApplyWaitSeconds)
+                    Result:vector3 = SphereMesh.Body.GetLinearVelocity()
+                    if (not IsFiniteAndAlmostEqual[Result, ZeroVector, UE_KINDA_SMALL_NUMBER]) then return Fail("ApplyForce({InvalidForce}) changed the velocity. Expected {ZeroVector}, got {Result}")
+
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # UE-397945: ApplyTorque must ignore a NaN or Inf input.
+        # The sphere starts at rest each time, so any change in its angular velocity shows that the torque was applied.
+        @experimental
+        Test_ApplyTorque_NonFinite<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                SphereMesh := Init_DynamicSphereWithoutGravity(Sim)
+                ZeroVector:vector3 = vector3{Left:=0.0,Up:=0.0,Forward:=0.0}
+                # Run
+                # A valid torque must change the angular velocity. Otherwise the checks below cannot detect an applied torque.
+                SphereMesh.Body.ApplyTorque(vector3{Left:=0.0,Up:=500.0,Forward:=0.0})
+                Sleep(NonFiniteApplyWaitSeconds)
+                ValidResult:vector3 = SphereMesh.Body.GetAngularVelocity()
+                if (ValidResult.IsAlmostZero[UE_KINDA_SMALL_NUMBER]) then return Fail("ApplyTorque with a valid torque didn't change the angular velocity")
+
+                for (InvalidTorque : NonFiniteTestVectors):
+                    SphereMesh.Body.SetAngularVelocity(ZeroVector)
+                    SphereMesh.Body.ApplyTorque(InvalidTorque)
+                    Sleep(NonFiniteApplyWaitSeconds)
+                    Result:vector3 = SphereMesh.Body.GetAngularVelocity()
+                    if (not IsFiniteAndAlmostEqual[Result, ZeroVector, UE_KINDA_SMALL_NUMBER]) then return Fail("ApplyTorque({InvalidTorque}) changed the angular velocity. Expected {ZeroVector}, got {Result}")
+
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # UE-397945: the has_dynamics getters must return NaN for a mesh part with no associated physics body, and a
+        # finite value for a mesh part with a body.
+        @experimental
+        Test_Getters_NoBody<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                NoBodyEntity:entity = entity{}
+                Transform:transform = transform:
+                    Translation := LocationOffset
+                NoBodyEntity.SetLocalTransform(Transform)
+                Mesh:association_noop_cube_mesh_component = association_noop_cube_mesh_component{Entity := NoBodyEntity}
+                NoBodyEntity.AddComponents(array{Mesh})
+                Sim.AddEntities(array{NoBodyEntity})
+                set TestEntities += array{NoBodyEntity}
+                # Run
+                # Mesh.Shapes has has_dynamics but no associated body. Mesh.Bodies has an associated body.
+                if:
+                    ShapesDyn := has_dynamics[Mesh.Shapes]
+                    BodiesDyn := has_dynamics[Mesh.Bodies]
+                then:
+                    BodiesDyn.SetDynamic(true)
+
+                    ShapesMass:float = ShapesDyn.GetMass()
+                    if (ShapesMass.IsFinite[]) then return Fail("GetMass on a mesh part without a body returned {ShapesMass}. Expected NaN")
+                    BodiesMass:float = BodiesDyn.GetMass()
+                    if (not (BodiesMass.IsFinite[] and BodiesMass > 0.0)) then return Fail("GetMass on a mesh part with a body returned {BodiesMass}. Expected a finite value greater than zero")
+
+                    ShapesVelocity:vector3 = ShapesDyn.GetLinearVelocity()
+                    if (ShapesVelocity.Left.IsFinite[] or ShapesVelocity.Up.IsFinite[] or ShapesVelocity.Forward.IsFinite[]) then return Fail("GetLinearVelocity on a mesh part without a body returned {ShapesVelocity}. Expected NaN in all components")
+                    BodiesVelocity:vector3 = BodiesDyn.GetLinearVelocity()
+                    if (not BodiesVelocity.IsFinite[]) then return Fail("GetLinearVelocity on a mesh part with a body returned {BodiesVelocity}. Expected a finite value")
+
+                    ShapesAngularVelocity:vector3 = ShapesDyn.GetAngularVelocity()
+                    if (ShapesAngularVelocity.Left.IsFinite[] or ShapesAngularVelocity.Up.IsFinite[] or ShapesAngularVelocity.Forward.IsFinite[]) then return Fail("GetAngularVelocity on a mesh part without a body returned {ShapesAngularVelocity}. Expected NaN in all components")
+                    BodiesAngularVelocity:vector3 = BodiesDyn.GetAngularVelocity()
+                    if (not BodiesAngularVelocity.IsFinite[]) then return Fail("GetAngularVelocity on a mesh part with a body returned {BodiesAngularVelocity}. Expected a finite value")
+
+                    return Succeed()
+                return Fail("Mesh.Shapes or Mesh.Bodies doesn't implement has_dynamics")
+            return Fail("Failed to find simulation entity")
+
+        # UE-397945: for a mesh part with one physics body, the has_dynamics getters must return the values of that body.
+        @experimental
+        Test_Getters_SingleBody<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                SphereMesh := Init_DynamicSphereWithoutGravity(Sim)
+                Mass:float = 50.0
+                LinearVelocity:vector3 = vector3{Left:=1.0,Up:=2.0,Forward:=3.0}
+                AngularVelocity:vector3 = vector3{Left:=0.5,Up:=-1.0,Forward:=1.5}
+                # Run
+                # All reads are in the same frame as the sets, so the solver does not change the values first
+                SphereMesh.Body.SetMassOverride(Mass)
+                SphereMesh.Body.SetLinearVelocity(LinearVelocity)
+                SphereMesh.Body.SetAngularVelocity(AngularVelocity)
+
+                MassResult:float = SphereMesh.Body.GetMass()
+                if (not (MassResult.IsFinite[] and Abs(MassResult - Mass) <= UE_KINDA_SMALL_NUMBER)) then return Fail("GetMass returned {MassResult}. Expected {Mass}")
+
+                LinearVelocityResult:vector3 = SphereMesh.Body.GetLinearVelocity()
+                if (not IsFiniteAndAlmostEqual[LinearVelocityResult, LinearVelocity, UE_KINDA_SMALL_NUMBER]) then return Fail("GetLinearVelocity returned {LinearVelocityResult}. Expected {LinearVelocity}")
+
+                AngularVelocityResult:vector3 = SphereMesh.Body.GetAngularVelocity()
+                if (not IsFiniteAndAlmostEqual[AngularVelocityResult, AngularVelocity, UE_KINDA_SMALL_NUMBER]) then return Fail("GetAngularVelocity returned {AngularVelocityResult}. Expected {AngularVelocity}")
+
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # UE-397945: the has_dynamics functions that change motion must have no effect on a kinematic body
+        @experimental
+        Test_KinematicBodyIgnoresMotionChanges<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                SphereMesh := Init_Sphere(Sim, vector3{Left:=0.0,Up:=150.0,Forward:=0.0} + LocationOffset)
+                SphereMesh.Body.SetDynamic(false)
+                if (SphereMesh.Body.GetDynamic()?) then return Fail("GetDynamic returned true after SetDynamic(false)")
+                StartLinearVelocity:vector3 = SphereMesh.Body.GetLinearVelocity()
+                StartAngularVelocity:vector3 = SphereMesh.Body.GetAngularVelocity()
+                # Run
+                SphereMesh.Body.SetLinearVelocity(vector3{Left:=1.0,Up:=2.0,Forward:=3.0})
+                LinearVelocityAfterSet:vector3 = SphereMesh.Body.GetLinearVelocity()
+                if (not IsFiniteAndAlmostEqual[LinearVelocityAfterSet, StartLinearVelocity, UE_KINDA_SMALL_NUMBER]) then return Fail("SetLinearVelocity changed the velocity of a kinematic body from {StartLinearVelocity} to {LinearVelocityAfterSet}")
+
+                SphereMesh.Body.SetAngularVelocity(vector3{Left:=0.5,Up:=-1.0,Forward:=1.5})
+                AngularVelocityAfterSet:vector3 = SphereMesh.Body.GetAngularVelocity()
+                if (not IsFiniteAndAlmostEqual[AngularVelocityAfterSet, StartAngularVelocity, UE_KINDA_SMALL_NUMBER]) then return Fail("SetAngularVelocity changed the angular velocity of a kinematic body from {StartAngularVelocity} to {AngularVelocityAfterSet}")
+
+                SphereMesh.Body.ApplyLinearImpulse(vector3{Left:=0.0,Up:=100.0,Forward:=0.0})
+                Sleep(NonFiniteApplyWaitSeconds)
+                LinearVelocityAfterImpulse:vector3 = SphereMesh.Body.GetLinearVelocity()
+                if (not IsFiniteAndAlmostEqual[LinearVelocityAfterImpulse, StartLinearVelocity, UE_KINDA_SMALL_NUMBER]) then return Fail("ApplyLinearImpulse changed the velocity of a kinematic body from {StartLinearVelocity} to {LinearVelocityAfterImpulse}")
+
                 return Succeed()
             return Fail("Failed to find simulation entity")
 

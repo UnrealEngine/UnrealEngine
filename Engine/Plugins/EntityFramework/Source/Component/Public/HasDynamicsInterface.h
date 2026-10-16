@@ -29,7 +29,7 @@ namespace verse
 
 	public:
 
-		// Verse API
+		// Verse API (documented in verse)
 		bool UE_API GetDynamicImpl() const;
 		void UE_API SetDynamicImpl(bool In);
 		void UE_API ApplyLinearImpulseImpl(::FVVector3 const& LinearImpulse);

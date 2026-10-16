@@ -4,11 +4,17 @@ using { /Verse.org/SpatialMath }
 using { /Verse.org/Native }
 using { /Verse.org/Temporary/EpicGamesRestricted/Network }
 
+@doc("Gives access to the motion of the physics bodies of a mesh part.\n{
+     }  * If the mesh part has more than one physics body, the functions treat the bodies as one aggregate body: a single body with their total mass, combined center of mass and combined inertia. Functions that read motion return the motion of the aggregate body. Functions that change motion give each body the change that it would have as part of the aggregate body.\n{
+     }  * Bodies that are not joined together then move apart over time, but the instantaneous result is the same as for the aggregate body.\n{
+     }  * The functions that change motion apply only the change that the call causes. They do not apply the forces that keep moving bodies together.\n{
+     }  * Kinematic bodies are part of the aggregate body, with the mass and inertia that they would have if they were dynamic. The functions that change motion calculate the change for the whole aggregate body, but they change only the dynamic bodies. Kinematic bodies keep their own motion.")
 @experimental
 @available{MinUploadedAtFNVersion := 4100}
 has_dynamics<epic_internal><native> := interface<epic_internal>(has_mesh_part_support):
 
-    @doc("By default, true if any associated physics objects are physically simulated")
+    @doc("Returns true if the mesh part has at least one physics body and all of its bodies are dynamic (physically simulated). A sleeping body counts as dynamic.\n{
+         }  * If any body is kinematic, returns false.")
     GetDynamic<epic_internal><final><native_callable>()<reads>:logic = 
         if:
             Part := mesh_part[Self]
@@ -16,69 +22,126 @@ has_dynamics<epic_internal><native> := interface<epic_internal>(has_mesh_part_su
             return Part.HasDynamicsImpl.GetDynamicImpl()
         return false
 
-    @doc("By default, set the dynamic state for all associated physics objects")
+    @doc("Makes all of this mesh part's physics bodies dynamic (`true`) or kinematic (`false`).")
     SetDynamic<epic_internal><final><native_callable>(In:logic):void = 
         if:
             Part := mesh_part[Self]
         then:
             Part.HasDynamicsImpl.SetDynamicImpl(In)
 
+    @doc("Applies a linear impulse at the combined center of mass of this mesh part's physics bodies, in global space, in newton-seconds.\n{
+         }  * If the mesh part has more than one physics body, divides the impulse between the bodies in proportion to their mass. Every body gets the same change in velocity, so the bodies do not start to rotate.\n{
+         }  * The change in velocity is visible after the next simulation step.\n{
+         }  * Has no effect on kinematic bodies. They are still part of the calculation.\n{
+         }  * Rejects the call if any component of `LinearImpulse` is `NaN`, `Inf` or `-Inf`, or if the mesh part has more than one body and their total mass is too small for the physics engine to combine their mass properties, or if the values calculated for the physics bodies are not finite. A rejected call applies no impulse, and logs a warning.\n{
+         }    If the console variable `SceneGraph.Physics.RejectedInputIsRuntimeError` is true, a rejected call triggers a runtime error.\n{
+         }  * Has no effect if the mesh part has no associated physics body.")
     ApplyLinearImpulse<epic_internal><final><native_callable>(LinearImpulse:vector3):void = 
         if: 
             Part := mesh_part[Self]
         then:
             Part.HasDynamicsImpl.ApplyLinearImpulseImpl(LinearImpulse)
 
+    @doc("Applies an angular impulse to this mesh part's physics bodies, in global space, in newton-meter-seconds.\n{
+         }  * The direction of `AngularImpulse` is the rotation axis.\n{
+         }  * If the mesh part has more than one physics body, gives each body the change in motion that it would have as part of the aggregate body. The bodies start to rotate about their combined center of mass, and the velocity of that point does not change.\n{
+         }  * The change in angular velocity is visible after the next simulation step.\n{
+         }  * Has no effect on kinematic bodies. They are still part of the calculation.\n{
+         }  * Rejects the call if any component of `AngularImpulse` is `NaN`, `Inf` or `-Inf`, or if the mesh part has more than one body and their total mass is too small for the physics engine to combine their mass properties or their combined inertia tensor is too close to singular to invert accurately, or if the values calculated for the physics bodies are not finite. A rejected call applies no impulse, and logs a warning.\n{
+         }    If the console variable `SceneGraph.Physics.RejectedInputIsRuntimeError` is true, a rejected call triggers a runtime error.\n{
+         }  * Has no effect if the mesh part has no associated physics body.")
     ApplyAngularImpulse<epic_internal><final><native_callable>(AngularImpulse:vector3):void = 
         if: 
             Part := mesh_part[Self]
         then:
             Part.HasDynamicsImpl.ApplyAngularImpulseImpl(AngularImpulse)
 
+    @doc("Returns the linear velocity of this mesh part, in global space, in meters per second.\n{
+         }  * If the mesh part has more than one physics body, returns the velocity of their combined center of mass. This is the mean of the body velocities, weighted by body mass.\n{
+         }  * Returns `NaN` in all components if the mesh part has no associated physics body, if it has more than one body and their total mass is too small for the physics engine to combine their mass properties, or if the result is not finite.")
     GetLinearVelocity<epic_internal><final><native_callable>():vector3 = 
         if: 
             Part := mesh_part[Self]
         then:
             return Part.HasDynamicsImpl.GetLinearVelocityImpl()
-        return vector3{Left:=0.0,Up:=0.0,Forward:=0.0}
+        return vector3{Left:=NaN,Up:=NaN,Forward:=NaN}
 
+    @doc("Sets the linear velocity of this mesh part, in global space, in meters per second.\n{
+         }  * If the mesh part has more than one physics body, sets the velocity of their combined center of mass. Every body gets the same change in velocity, so any rotation of the bodies does not change.\n{
+         }  * If all bodies are dynamic, `GetLinearVelocity` returns the new velocity immediately, without waiting for a simulation step. If some bodies are kinematic, they keep their own velocity, so `GetLinearVelocity` returns a value that includes their velocity.\n{
+         }  * Wakes the bodies if they are asleep.\n{
+         }  * Has no effect on kinematic bodies. They are still part of the calculation.\n{
+         }  * Rejects the call if any component of `LinearVelocity` is `NaN`, `Inf` or `-Inf`, or if the mesh part has more than one body and their total mass is too small for the physics engine to combine their mass properties, or if the values calculated for the physics bodies are not finite. A rejected call does not change the velocity, and logs a warning.\n{
+         }    If the console variable `SceneGraph.Physics.RejectedInputIsRuntimeError` is true, a rejected call triggers a runtime error.\n{
+         }  * Has no effect if the mesh part has no associated physics body.")
     SetLinearVelocity<epic_internal><final><native_callable>(LinearVelocity:vector3):void = 
         if: 
             Part := mesh_part[Self]
         then:
             Part.HasDynamicsImpl.SetLinearVelocityImpl(LinearVelocity)
 
+    @doc("Returns the angular velocity of this mesh part, in global space, in radians per second.\n{
+         }  * The direction of the result is the rotation axis, and its length is the angular speed.\n{
+         }  * If the mesh part has more than one physics body, treats the bodies as one aggregate body. The result is their total angular momentum about their combined center of mass, multiplied by the inverse of their combined inertia tensor about that point. If the bodies move together rigidly, this is the angular velocity that they share.\n{
+         }  * Returns `NaN` in all components if the mesh part has no associated physics body, if it has more than one body and their total mass is too small for the physics engine to combine their mass properties or their combined inertia tensor is too close to singular to invert accurately, or if the result is not finite.")
     GetAngularVelocity<epic_internal><final><native_callable>():vector3 = 
         if: 
             Part := mesh_part[Self]
         then:
             return Part.HasDynamicsImpl.GetAngularVelocityImpl()
-        return vector3{Left:=0.0,Up:=0.0,Forward:=0.0}
+        return vector3{Left:=NaN,Up:=NaN,Forward:=NaN}
 
+    @doc("Sets the angular velocity of this mesh part, in global space, in radians per second.\n{
+         }  * The direction of `AngularVelocity` is the rotation axis, and its length is the angular speed.\n{
+         }  * If the mesh part has more than one physics body, adds a rotation of the aggregate body about the combined center of mass of the bodies, so that the angular velocity of the aggregate body becomes `AngularVelocity`. The velocity of the combined center of mass does not change.\n{
+         }  * If all bodies are dynamic, `GetAngularVelocity` returns the new angular velocity immediately, without waiting for a simulation step. If some bodies are kinematic, they keep their own velocities, so `GetAngularVelocity` returns a value that includes their motion.\n{
+         }  * Wakes the bodies if they are asleep.\n{
+         }  * Has no effect on kinematic bodies. They are still part of the calculation.\n{
+         }  * Rejects the call if any component of `AngularVelocity` is `NaN`, `Inf` or `-Inf`, or if the mesh part has more than one body and their total mass is too small for the physics engine to combine their mass properties or their combined inertia tensor is too close to singular to invert accurately, or if the values calculated for the physics bodies are not finite. A rejected call does not change the angular velocity, and logs a warning.\n{
+         }    If the console variable `SceneGraph.Physics.RejectedInputIsRuntimeError` is true, a rejected call triggers a runtime error.\n{
+         }  * Has no effect if the mesh part has no associated physics body.")
     SetAngularVelocity<epic_internal><final><native_callable>(AngularVelocity:vector3):void = 
         if: 
             Part := mesh_part[Self]
         then:
             Part.HasDynamicsImpl.SetAngularVelocityImpl(AngularVelocity)
 
+    @doc("Applies a force at the combined center of mass of this mesh part's physics bodies, in global space, in newtons.\n{
+         }  * If the mesh part has more than one physics body, divides the force between the bodies in proportion to their mass. Every body gets the same acceleration, so the bodies do not start to rotate.\n{
+         }  * The change in velocity is visible after the next simulation step.\n{
+         }  * Has no effect on kinematic bodies. They are still part of the calculation.\n{
+         }  * Rejects the call if any component of `Force` is `NaN`, `Inf` or `-Inf`, or if the mesh part has more than one body and their total mass is too small for the physics engine to combine their mass properties, or if the values calculated for the physics bodies are not finite. A rejected call applies no force, and logs a warning.\n{
+         }    If the console variable `SceneGraph.Physics.RejectedInputIsRuntimeError` is true, a rejected call triggers a runtime error.\n{
+         }  * Has no effect if the mesh part has no associated physics body.")
     ApplyForce<epic_internal><final><native_callable>(Force:vector3):void = 
         if: 
             Part := mesh_part[Self]
         then:
             Part.HasDynamicsImpl.ApplyForceImpl(Force)
 
+    @doc("Applies a torque to this mesh part's physics bodies, in global space, in newton-meters.\n{
+         }  * The direction of `Torque` is the rotation axis.\n{
+         }  * If the mesh part has more than one physics body, gives each body the force and torque that give it the acceleration it would have as part of the aggregate body. The combined center of mass does not accelerate.\n{
+         }  * The change in angular velocity is visible after the next simulation step.\n{
+         }  * The forces and torques on the bodies depend only on `Torque`, and not on the existing motion of the bodies.\n{
+         }  * Has no effect on kinematic bodies. They are still part of the calculation.\n{
+         }  * Rejects the call if any component of `Torque` is `NaN`, `Inf` or `-Inf`, or if the mesh part has more than one body and their total mass is too small for the physics engine to combine their mass properties or their combined inertia tensor is too close to singular to invert accurately, or if the values calculated for the physics bodies are not finite. A rejected call applies no torque, and logs a warning.\n{
+         }    If the console variable `SceneGraph.Physics.RejectedInputIsRuntimeError` is true, a rejected call triggers a runtime error.\n{
+         }  * Has no effect if the mesh part has no associated physics body.")
     ApplyTorque<epic_internal><final><native_callable>(Torque:vector3):void = 
         if: 
             Part := mesh_part[Self]
         then:
             Part.HasDynamicsImpl.ApplyTorqueImpl(Torque)
 
+    @doc("Returns the total mass of this mesh part's physics bodies, in kilograms.\n{
+         }  * Returns `NaN` if the mesh part has no associated physics body, or if the total mass is not finite.")
     GetMass<epic_internal><final><native_callable>():float = 
         if: 
             Part := mesh_part[Self]
         then:
             return Part.HasDynamicsImpl.GetMassImpl()
-        return 0.0
+        return NaN
 
 # Temp workaround for no support for <native> interface members:
 @available{MinUploadedAtFNVersion := 4100}

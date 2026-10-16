@@ -1324,6 +1324,102 @@ namespace FEntityTest
 						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_LUF, /*bDoCleanup=*/ false, TOptional<FVVector3>());
 						TEST_PHYS_TASK(Task, 40.0f);
 					});
+
+				It("SetLinearVelocity_NonFinite", [this]()
+					{
+						SERVER_SCOPE();
+
+						// One warning for each entry of NonFiniteTestVectors in SceneGraphPhysicsTests.native.verse
+						AddExpectedMessage(TEXT("SetLinearVelocity on '.*' rejected the input"), ELogVerbosity::Warning,
+							EAutomationExpectedMessageFlags::Contains, 6);
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_SetLinearVelocity_NonFinite, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 1.0f);
+					});
+
+				It("SetAngularVelocity_NonFinite", [this]()
+					{
+						SERVER_SCOPE();
+
+						// One warning for each entry of NonFiniteTestVectors in SceneGraphPhysicsTests.native.verse
+						AddExpectedMessage(TEXT("SetAngularVelocity on '.*' rejected the input"), ELogVerbosity::Warning,
+							EAutomationExpectedMessageFlags::Contains, 6);
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_SetAngularVelocity_NonFinite, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 1.0f);
+					});
+
+				It("ApplyLinearImpulse_NonFinite", [this]()
+					{
+						SERVER_SCOPE();
+
+						// One warning for each entry of NonFiniteTestVectors in SceneGraphPhysicsTests.native.verse
+						AddExpectedMessage(TEXT("ApplyLinearImpulse on '.*' rejected the input"), ELogVerbosity::Warning,
+							EAutomationExpectedMessageFlags::Contains, 6);
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_ApplyLinearImpulse_NonFinite, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 5.0f);
+					});
+
+				It("ApplyAngularImpulse_NonFinite", [this]()
+					{
+						SERVER_SCOPE();
+
+						// One warning for each entry of NonFiniteTestVectors in SceneGraphPhysicsTests.native.verse
+						AddExpectedMessage(TEXT("ApplyAngularImpulse on '.*' rejected the input"), ELogVerbosity::Warning,
+							EAutomationExpectedMessageFlags::Contains, 6);
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_ApplyAngularImpulse_NonFinite, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 5.0f);
+					});
+
+				It("ApplyForce_NonFinite", [this]()
+					{
+						SERVER_SCOPE();
+
+						// One warning for each entry of NonFiniteTestVectors in SceneGraphPhysicsTests.native.verse
+						AddExpectedMessage(TEXT("ApplyForce on '.*' rejected the input"), ELogVerbosity::Warning,
+							EAutomationExpectedMessageFlags::Contains, 6);
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_ApplyForce_NonFinite, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 5.0f);
+					});
+
+				It("ApplyTorque_NonFinite", [this]()
+					{
+						SERVER_SCOPE();
+
+						// One warning for each entry of NonFiniteTestVectors in SceneGraphPhysicsTests.native.verse
+						AddExpectedMessage(TEXT("ApplyTorque on '.*' rejected the input"), ELogVerbosity::Warning,
+							EAutomationExpectedMessageFlags::Contains, 6);
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_ApplyTorque_NonFinite, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 5.0f);
+					});
+
+				It("Getters_NoBody", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_Getters_NoBody, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 1.0f);
+					});
+
+				It("Getters_SingleBody", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_Getters_SingleBody, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 1.0f);
+					});
+
+				It("KinematicBodyIgnoresMotionChanges", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_KinematicBodyIgnoresMotionChanges, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 2.0f);
+					});
 			});
 
 		Describe("has_collision", [this]()
