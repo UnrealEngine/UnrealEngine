@@ -2,6 +2,7 @@
 
 using System;
 using System.IO;
+using System.Reflection;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -292,6 +293,12 @@ namespace UnrealToolbox.Tests
 				await operation();
 				OnItemChanged();
 				await expectedStatePublished.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+				// Current is published before the deployment finishes saving its state.
+				FieldInfo taskField = item.GetType().GetField("_deploymentTask", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+				ToolCatalog.DeploymentTask deploymentTask = Assert.IsType<ToolCatalog.DeploymentTask>(taskField.GetValue(item));
+				await deploymentTask.WaitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Equal(expectedDeploymentId, item.Current?.Id);
 			}
 			finally
 			{
