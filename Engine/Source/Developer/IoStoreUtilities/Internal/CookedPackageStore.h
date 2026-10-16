@@ -3,19 +3,23 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/StringFwd.h"
 #include "Containers/UnrealString.h"
+#include "Containers/Utf8String.h"
 #include "IO/IoBuffer.h"
 #include "IO/IoChunkId.h"
 #include "IO/IoHash.h"
 #include "IO/IoStatus.h"
 #include "IoStoreChunkAssignment.h"
 #include "Misc/Optional.h"
+#include "Serialization/CompactBinary.h"
 #include "Serialization/PackageStore.h"
 #include "Serialization/FileRegions.h"
 #include "Tasks/Task.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
 
 namespace UE { class FZenStoreHttpClient; }
@@ -34,7 +38,9 @@ public:
 		TArray<FFileRegion> FileRegions;
 	};
 
-	IOSTOREUTILITIES_API FCookedPackageStore(FStringView InCookedDir);
+	IOSTOREUTILITIES_API FCookedPackageStore(
+		FStringView InCookedDir,
+		TConstArrayView<FUtf8String> InInlineAttachmentKeysToRetain = {});
 
 	FIoStatus LoadManifest(const TCHAR* ManifestFilename);
 	IOSTOREUTILITIES_API FIoStatus LoadProjectStore(const TCHAR* ProjectStoreFilename);
@@ -66,6 +72,12 @@ public:
 	 */
 	IOSTOREUTILITIES_API const FString& GetMetadataFilesDir();
 
+	/**
+	 * Every package whose op carries the inline oplog field Key, paired with that field, in oplog order.  Empty if Key
+	 * was not among the keys passed to the constructor.
+	 */
+	const TMap<FPackageId, FCbObject>* FindOplogAttachments(FUtf8StringView Key) const;
+
 private:
 	void ParseOplog(FCbObject& OplogObject);
 	FIoStatus LoadChunkHashes();
@@ -78,6 +90,7 @@ private:
 	FString CookedDir;
 	FString MetadataFilesDir;
 	TMap<FPackageId, FPackageStoreEntryResource> PackageIdToEntry;
+	TMap<FUtf8String, TMap<FPackageId, FCbObject>> RetainedInlineAttachments;
 	TMap<FString, FIoChunkId> FilenameToChunkIdMap;
 	TMap<FIoChunkId, FChunkInfo> ChunkInfoMap;
 	TMap<FPackageId, TSet<FPackageId>> ReferencesOfUncooked;

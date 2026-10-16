@@ -376,5 +376,16 @@ int32 GetFullExtensionStartIndex(FStringView Path);
 
 FStringView GetFullExtension(FStringView Path);
 
+using FPackageIdMap = TMap<FPackageId, FCookedPackage*>;
+	
+/** The inline oplog fields the registered middlewares want. */
+TArray<FUtf8String> GatherMiddlewareOplogAttachmentKeys();
+
+/** Gives every registered IIoStoreMiddleware a chance to change each container. */
+void PostprocessWithModularFeatures(
+	const FIoStoreArguments& Arguments,
+	const FPackageIdMap& PackageIdMap,
+	TConstArrayView<TUniquePtr<FContainerTargetSpec>> ContainerTargets);
+
 } // namespace UE::IoStore::Private
 

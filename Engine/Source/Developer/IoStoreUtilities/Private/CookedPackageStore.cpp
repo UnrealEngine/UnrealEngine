@@ -13,6 +13,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
+#include "Misc/StringBuilder.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinarySerialization.h"
@@ -23,9 +24,15 @@
 
 #define COOKEDPACKAGESTORE_CPU_SCOPE(NAME) TRACE_CPUPROFILER_EVENT_SCOPE(CookedPackageStore##NAME);
 
-FCookedPackageStore::FCookedPackageStore(FStringView InCookedDir)
+FCookedPackageStore::FCookedPackageStore(
+	FStringView InCookedDir,
+	TConstArrayView<FUtf8String> InInlineAttachmentKeysToRetain)
 	: CookedDir(InCookedDir)
 {
+	for (const FUtf8String& Key : InInlineAttachmentKeysToRetain)
+	{
+		RetainedInlineAttachments.FindOrAdd(Key);
+	}
 }
 
 FIoStatus FCookedPackageStore::LoadManifest(const TCHAR* ManifestFilename)
@@ -223,6 +230,14 @@ void FCookedPackageStore::ParseOplog(FCbObject& OplogObject)
 		AddChunksFromOplog("bulkdata");
 		AddChunksFromOplog("files");
 
+		for (TPair<FUtf8String, TMap<FPackageId, FCbObject>>& KeyAndAttachments : RetainedInlineAttachments)
+		{
+			if (FCbFieldView Field = OplogObj[KeyAndAttachments.Key])
+			{
+				KeyAndAttachments.Value.Add(PackageStoreEntry.GetPackageId(), FCbObject::Clone(Field.AsObjectView()));
+			}
+		}
+
 		PackageIdToEntry.Add(PackageStoreEntry.GetPackageId(), MoveTemp(PackageStoreEntry));
 	}
 
@@ -385,6 +400,11 @@ void FCookedPackageStore::TrimReferencesOfUncooked(const TArray<UE::IoStore::Pri
 	}
 
 	UE_LOGF(LogIoStore, Display, "Trimmed %d soft package reference(s) to uncooked packages", RemovedCount);
+}
+
+const TMap<FPackageId, FCbObject>* FCookedPackageStore::FindOplogAttachments(FUtf8StringView Key) const
+{
+	return RetainedInlineAttachments.FindByHash(GetTypeHash(Key), Key);
 }
 
 bool FCookedPackageStore::HasZenStoreClient() const

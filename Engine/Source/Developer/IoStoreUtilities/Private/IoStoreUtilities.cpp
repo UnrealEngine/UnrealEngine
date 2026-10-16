@@ -835,7 +835,6 @@ public:
 }
 
 using FPackageNameMap = TMap<FName, FCookedPackage*>;
-using FPackageIdMap = TMap<FPackageId, FCookedPackage*>;
 
 enum EAggregate
 {
@@ -4732,6 +4731,25 @@ void ProcessRedirects(const FIoStoreArguments& Arguments, const TMap<FPackageId,
 	}
 }
 
+/**
+ * Puts each container's packages in GlobalPackageId order, the order the container header is written in.
+ */
+static void SortContainerPackagesById(TConstArrayView<TUniquePtr<FContainerTargetSpec>> ContainerTargets)
+{
+	IOSTORE_CPU_SCOPE(SortContainerPackagesById);
+
+	for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
+	{
+		if (ContainerTarget->IoStoreWriter)
+		{
+			Algo::SortBy(ContainerTarget->Packages, [](const FCookedPackage* Package)
+			{
+				return Package->GlobalPackageId;
+			});
+		}
+	}
+}
+
 void CreateContainerHeader(FContainerTargetSpec& ContainerTarget, bool bIsOptional)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(CreateContainerHeader);
@@ -4877,12 +4895,6 @@ void CreateContainerHeader(FContainerTargetSpec& ContainerTarget, bool bIsOption
 		FLargeMemoryWriter	DataAr;
 	};
 
-	TArray<const FCookedPackage*> SortedPackages(ContainerTarget.Packages);
-	Algo::Sort(SortedPackages, [](const FCookedPackage* A, const FCookedPackage* B)
-		{
-			return A->GlobalPackageId < B->GlobalPackageId;
-		});
-
 	Header.PackageIds.Reserve(NonOptionalSegmentStoreEntriesCount);
 	Header.OptionalSegmentPackageIds.Reserve(OptionalSegmentStoreEntriesCount);
 	FPackageStoreNameMapBuilder RedirectsNameMapBuilder;
@@ -4890,7 +4902,7 @@ void CreateContainerHeader(FContainerTargetSpec& ContainerTarget, bool bIsOption
 	TSet<FName> AllLocalizedPackages;
 	if (bIsOptional)
 	{
-		for (const FCookedPackage* Package : SortedPackages)
+		for (const FCookedPackage* Package : ContainerTarget.Packages)
 		{
 			const FPackageStoreEntryResource& Entry = Package->PackageStoreEntry;
 			if (Entry.HasOptionalSegment())
@@ -4924,7 +4936,7 @@ void CreateContainerHeader(FContainerTargetSpec& ContainerTarget, bool bIsOption
 	else
 	{
 		TSet<FPackageId> AllSoftPackageReferences;
-		for (const FCookedPackage* Package : SortedPackages)
+		for (const FCookedPackage* Package : ContainerTarget.Packages)
 		{
 			for (FPackageId SoftRef : Package->PackageStoreEntry.SoftPackageReferences)
 			{
@@ -4949,7 +4961,7 @@ void CreateContainerHeader(FContainerTargetSpec& ContainerTarget, bool bIsOption
 		const bool bHasRefOnlySoftPackageReferences = AllRefOnlySoftPackageReferences.IsEmpty() == false;
 		FSoftPackageReferenceWriter SoftRefsWriter(MoveTemp(AllSoftPackageReferences), NonOptionalSegmentStoreEntriesCount, bHasRefOnlySoftPackageReferences);
 
-		for (const FCookedPackage* Package : SortedPackages)
+		for (const FCookedPackage* Package : ContainerTarget.Packages)
 		{
 			const FPackageStoreEntryResource& Entry = Package->PackageStoreEntry;
 			Header.PackageIds.Add(Package->GlobalPackageId);
@@ -5885,6 +5897,8 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 
 	SortPackagesInLoadOrder(Packages, PackageIdMap);
 	CreateDiskLayout(ContainerTargets, Packages, Arguments.OrderMaps, PackageIdMap, Arguments.OrderingOptions, OrderingOptionsOverrides);
+	SortContainerPackagesById(ContainerTargets);
+	PostprocessWithModularFeatures(Arguments, PackageIdMap, ContainerTargets);
 
 	{
 		IOSTORE_CPU_SCOPE(AppendContainerHeaderChunks);
@@ -10750,10 +10764,15 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 		Arguments.bWritePluginSizeSummaryJsons = FParse::Param(FCommandLine::Get(), TEXT("WritePluginSizeSummaryJsons"));
 	}
 
+	// Gathered before either store is built, because retaining an inline oplog field happens during the single
+	// pass that parses the oplog - there is no second chance to ask for one.
+	const TArray<FUtf8String> InlineAttachmentKeys = GatherMiddlewareOplogAttachmentKeys();
+
 	FString PackageStoreManifestFilename;
 	if (FParse::Value(FCommandLine::Get(), TEXT("PackageStoreManifest="), PackageStoreManifestFilename))
 	{
-		TUniquePtr<FCookedPackageStore> PackageStore = MakeUnique<FCookedPackageStore>(Arguments.CookedDir);
+		TUniquePtr<FCookedPackageStore> PackageStore =
+			MakeUnique<FCookedPackageStore>(Arguments.CookedDir, InlineAttachmentKeys);
 		FIoStatus Status = PackageStore->LoadManifest(*PackageStoreManifestFilename);
 		if (Status.IsOk())
 		{
@@ -10769,7 +10788,8 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 		FString ProjectStoreFilename;
 		if (FParse::Value(FCommandLine::Get(), TEXT("ProjectStore="), ProjectStoreFilename))
 		{
-			TUniquePtr<FCookedPackageStore> PackageStore = MakeUnique<FCookedPackageStore>(Arguments.CookedDir);
+			TUniquePtr<FCookedPackageStore> PackageStore =
+				MakeUnique<FCookedPackageStore>(Arguments.CookedDir, InlineAttachmentKeys);
 			FIoStatus Status = PackageStore->LoadProjectStore(*ProjectStoreFilename);
 			if (Status.IsOk())
 			{

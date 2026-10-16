@@ -12,10 +12,13 @@ public class IoStoreUtilities : ModuleRules
 			"TargetPlatform",
 		});
 
+		PublicDependencyModuleNames.AddRange([
+			"Core",
+		]);
+
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"AssetRegistry",
 			"CookMetadata",
-			"Core",
 			"CoreUObject",
 			"DerivedDataCache",
 			"DeveloperToolSettings",
