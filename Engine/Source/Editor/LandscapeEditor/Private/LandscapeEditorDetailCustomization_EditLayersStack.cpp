@@ -427,9 +427,23 @@ bool FLandscapeEditorCustomNodeBuilder_Layers::CanRenameLayerTo(const FText& InN
 {
 	if (const FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
-		if (!LandscapeEdMode->CanRenameLayerTo(InLayerIndex, *InNewText.ToString()))
+		if (ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayer(InLayerIndex))
 		{
-			OutErrorMessage = LOCTEXT("Landscape_Layers_RenameFailed_AlreadyExists", "This edit layer name already exists");
+			const FName NewName(InNewText.ToString());
+			if (EditLayer->GetName() == NewName)
+			{
+				return true;
+			}
+
+			if (!LandscapeEdMode->CanRenameLayerTo(InLayerIndex, NewName))
+			{
+				OutErrorMessage = LOCTEXT("Landscape_Layers_RenameFailed_AlreadyExists", "This edit layer name already exists");
+				return false;
+			}
+		}
+		else
+		{
+			OutErrorMessage = LOCTEXT("Landscape_Layers_RenameFailed_InvalidLayer", "This edit layer is invalid");
 			return false;
 		}
 	}
