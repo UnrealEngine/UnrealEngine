@@ -190,7 +190,7 @@ namespace UE::ControlRigEditor
 		{
 			// Identify the broken module by its class when the model still references it, otherwise by name
 			const FRigModuleReference* Reference = ModularRig.GetModularRigModel().FindModule(ModuleName);
-			const FString ModuleIdentifier = Reference ? Reference->ControlRigAssetReference.GetPathName() : ModuleName.ToString();
+			const FString ModuleIdentifier = Reference ? Reference->GetModuleAssetPath().ToString() : ModuleName.ToString();
 
 			const FText FormatText = LOCTEXT("NoModuleInstanceTooltip", "{0} cannot be found.\nThis module won't be functional in the rig. Right click on the module to replace it with a valid Control Rig Module.");
 			ToolTipArray.Add(FText::Format(FormatText, FText::FromString(ModuleIdentifier)).ToString());

@@ -248,9 +248,10 @@ bool SModularRigHierarchyTreeView::AddElement(const FModularRigHierarchyTreeElem
 
 			if (bModuleClassColumnVisible)
 			{
-				const FControlRigAssetSoftReference SoftModuleSource = ViewModel->GetModuleAssetReference(*ModulePath);
-				if (!SoftModuleSource.IsValid() &&
-					!TextFilter.TestTextFilter(FBasicStringFilterExpressionContext(SoftModuleSource.GetPathName())))
+				// The saved path, so a module whose asset is not in memory still matches by name
+				const FRigModuleReference* Module = ViewModel->FindModule(*ModulePath);
+				const FString ModuleAssetPath = Module ? Module->GetModuleAssetPath().ToString() : FString();
+				if (!TextFilter.TestTextFilter(FBasicStringFilterExpressionContext(ModuleAssetPath)))
 				{
 					bFilteredOutModuleClass |= true;
 				}

@@ -629,7 +629,7 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 
 			if (const FRigModuleReference* ModuleReference = PerModuleInfos[0].GetReference())
 			{
-				FControlRigAssetStrongReference AssetReference = ModuleReference->ControlRigAssetReference.LoadStrongReference();
+				const FControlRigAssetStrongReference AssetReference = ModuleReference->GetModuleAsset();
 				if (AssetReference.GetControlRigAsset())
 				{
 					if (URigVMRuntimeAsset* RuntimeAsset = Cast<URigVMRuntimeAsset>(AssetReference.Get()))
@@ -1135,7 +1135,7 @@ void FRigModuleInstanceDetails::OnConfigValueChanged(const FPropertyChangedEvent
 
 		// Root the override on the asset, since that is what the model stores, but read the value off the
 		// live module rig where the user changed it - SetFromSubject re-resolves the path there.
-		const FControlRigAssetStrongReference AssetReference = ModuleReference->ControlRigAssetReference.LoadStrongReference();
+		const FControlRigAssetStrongReference AssetReference = ModuleReference->GetModuleAsset();
 		FControlRigOverrideValue ConfigValue(PropertyPathString, AssetReference.GetOverrideOwnerStruct(), AssetReference.GetOverrideSubjectMemory());
 		if (ConfigValue.SetFromSubject(ModuleRig->GetOverrideSubjectMemory(), ModuleRig->GetOverrideOwnerStruct()))
 		{

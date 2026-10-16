@@ -131,9 +131,6 @@ namespace UE::ControlRigEditor
 		/** Finds the module with given name */
 		const FRigModuleReference* FindModule(const FName& ModuleName) const;
 
-		/** Returns the module class of the module */
-		FControlRigAssetSoftReference GetModuleAssetReference(const FName& ModuleName) const;
-
 	private:
 		/** Gets the name of the module and its children recursively */
 		TArray<FName> GetModuleAndDecendants(const FRigModuleReference* ModuleRef) const;

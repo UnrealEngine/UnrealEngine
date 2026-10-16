@@ -521,20 +521,12 @@ void UAnimGraphNode_ControlRig::PreloadRequiredAssets()
 	{
 		PreloadObject(CDO);
 		const FModularRigModel& Model = Node.ControlRigAssetReference.GetModularRigModel();
-		Model.ForEachModule([this](const FRigModuleReference* Module) -> bool
+		Model.ForEachModule([](const FRigModuleReference* Module) -> bool
 		{
-				// Need to make sure rig modules are loaded before compiling the AnimBP
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				if (!Module->Class_DEPRECATED.IsNull())
-				{
-					(void)Module->Class_DEPRECATED.LoadSynchronous();
-				}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-				else if (Module->ControlRigAssetReference.IsValid())
-				{
-					constexpr bool bForceLoad = true;
-					(void)Module->ControlRigAssetReference.LoadSynchronous(bForceLoad);
-				}
+			// Need to make sure rig modules are loaded before compiling the AnimBP. The path covers whichever field
+			// still names the asset, and a hard reference only guarantees the object exists: TryLoad finishes its
+			// package, PostLoad included.
+			(void)Module->GetModuleAssetPath().TryLoad();
 			return true;
 		});
 	}

@@ -5,6 +5,7 @@
 #include "ControlRig.h"
 #include "ControlRigBlueprintGeneratedClass.h"
 #include "ControlRigRuntimeAsset.h"
+#include "Misc/PackageName.h"
 #include "ModularRig.h"
 #include "StructUtils/PropertyBag.h"
 #include "UObject/PropertyTag.h"
@@ -84,6 +85,11 @@ FString FControlRigAssetStrongReference::GetPathName() const
 		return ControlRigAsset.GetPathName();
 	}
 	return FString();
+}
+
+FSoftObjectPath FControlRigAssetStrongReference::ToSoftObjectPath() const
+{
+	return FSoftObjectPath(Get());
 }
 
 UObject* FControlRigAssetStrongReference::Get() const
@@ -643,19 +649,24 @@ bool FControlRigAssetSoftReference::SerializeFromMismatchedTag(FPropertyTag cons
 	{
 		FSoftObjectPtr LegacyPtr;
 		Slot << LegacyPtr;
-		
-		if (LegacyPtr.GetAssetName().EndsWith(TEXT("_C")))
-		{
-			BlueprintRigClass = TSoftClassPtr<UControlRig>(LegacyPtr.ToSoftObjectPath());
-			ControlRigAsset.Reset();
-			return true;
-		}
-		
-		ControlRigAsset = TSoftObjectPtr<UControlRigRuntimeAsset>(LegacyPtr.ToSoftObjectPath());
-		BlueprintRigClass.Reset();
+		*this = FControlRigAssetSoftReference(LegacyPtr.ToSoftObjectPath());
 		return true;
 	}
 	return false;
+}
+
+FControlRigAssetSoftReference::FControlRigAssetSoftReference(const FSoftObjectPath& InAssetPath)
+{
+	// A generated class ends in _C; a native class lives in a script package
+	const bool bIsClass = InAssetPath.GetAssetName().EndsWith(TEXT("_C")) || FPackageName::IsScriptPackage(InAssetPath.GetLongPackageName());
+	if (bIsClass)
+	{
+		BlueprintRigClass = TSoftClassPtr<UControlRig>(InAssetPath);
+	}
+	else
+	{
+		ControlRigAsset = TSoftObjectPtr<UControlRigRuntimeAsset>(InAssetPath);
+	}
 }
 
 uint32 GetTypeHash(const FControlRigAssetSoftReference& InSource)

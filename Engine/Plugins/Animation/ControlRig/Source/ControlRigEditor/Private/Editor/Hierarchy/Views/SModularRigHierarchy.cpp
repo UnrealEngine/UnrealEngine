@@ -960,7 +960,8 @@ bool SModularRigHierarchy::CanSwapModules() const
 	UModularRig* Rig = ViewModel->GetModularRig();
 	if (Rig)
 	{
-		FControlRigAssetSoftReference CommonClass = nullptr;
+		// By path rather than by asset, so a module whose asset is unavailable can still be swapped for one that is.
+		FSoftObjectPath CommonAssetPath;
 		const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = GetSelectedItems();
 		for (const TSharedPtr<FModularRigHierarchyTreeElement>& SelectedItem : SelectedItems)
 		{
@@ -968,23 +969,20 @@ bool SModularRigHierarchy::CanSwapModules() const
 			{
 				continue;
 			}
-			FControlRigAssetSoftReference ModuleClass;
+			FSoftObjectPath ModuleAssetPath;
 			if (const FRigModuleReference* Module = ControlRigBlueprint->GetModularRigModel().FindModule(SelectedItem->GetModuleName()))
 			{
-				if (Module->ControlRigAssetReference.IsValid())
-				{
-					ModuleClass = Module->ControlRigAssetReference;
-				}
+				ModuleAssetPath = Module->GetModuleAssetPath();
 			}
-			if(!ModuleClass.IsValid())
+			if(ModuleAssetPath.IsNull())
 			{
 				return false;
 			}
-			if(!CommonClass.IsValid())
+			if(CommonAssetPath.IsNull())
 			{
-				CommonClass = ModuleClass;
+				CommonAssetPath = ModuleAssetPath;
 			}
-			if(ModuleClass.Get() != CommonClass.Get())
+			if(ModuleAssetPath != CommonAssetPath)
 			{
 				return false;
 			}
@@ -1017,18 +1015,20 @@ void SModularRigHierarchy::HandleSwapClassForModules(const TArray<FName>& InModu
 		return ModulePath;
 	});
 
-	FControlRigAssetSoftReference SourceClass;
+	FSoftObjectPath SourcePath;
 	if (FRigModuleReference* Module = ControlRigBlueprint->GetModularRigModel().FindModule(InModuleNames[0]))
 	{
-		SourceClass = Module->ControlRigAssetReference;
+		SourcePath = Module->GetModuleAssetPath();
 	}
 
-	if (!SourceClass.IsValid())
+	if (SourcePath.IsNull())
 	{
 		return;
 	}
 
-	FAssetData SourceAsset(SourceClass.Get());
+	// Empty when the asset is unavailable: the picker then offers a replacement for a module it cannot show.
+	const UObject* SourceObject = SourcePath.ResolveObject();
+	const FAssetData SourceAsset = SourceObject ? FAssetData(SourceObject) : FAssetData();
 	
 	SRigVMSwapAssetReferencesWidget::FArguments WidgetArgs;
 	FRigVMAssetDataFilter FilterModules = FRigVMAssetDataFilter::CreateLambda([](const FAssetData& AssetData)

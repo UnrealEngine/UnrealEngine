@@ -70,13 +70,14 @@ public:
 		ConfigOverrides.SetUsesKeyForSubject(false);
 	}
 	
-	FRigModuleReference(const FName& InName, FControlRigAssetSoftReference InClass, const FName& InParentModuleName, const FModularRigModel* InModel)
+	FRigModuleReference(const FName& InName, FControlRigAssetStrongReference InClass, const FName& InParentModuleName, const FModularRigModel* InModel)
 		: Name(InName)
 		, bShortNameBasedOnPath_DEPRECATED(true)
 		, ParentModuleName(InParentModuleName)
-		, ControlRigAssetReference(InClass)
 		, PreviousName(NAME_None)
 		, PreviousParentName(NAME_None)
+		, ModuleAsset(InClass)
+		, ModuleAssetPath(InClass.ToSoftObjectPath())
 		, Model(InModel)
 	{
 		ConfigOverrides.SetUsesKeyForSubject(false);
@@ -99,9 +100,9 @@ public:
 
 	UPROPERTY(meta=(DeprecatedProperty))
 	TSoftClassPtr<UControlRig> Class_DEPRECATED;
-	
-	UPROPERTY()
-	FControlRigAssetSoftReference ControlRigAssetReference;
+
+	UPROPERTY(meta=(DeprecatedProperty))
+	FControlRigAssetSoftReference ControlRigAssetReference_DEPRECATED;
 
 	UPROPERTY(meta = (DeprecatedProperty))
 	TMap<FRigElementKey, FRigElementKey> Connections_DEPRECATED; // Connectors to Connection element
@@ -170,7 +171,33 @@ public:
 
 	UE_API void PatchModelsOnLoad();
 
+	/** Sets the rig module asset this module instantiates. */
+	UE_API void SetModuleAsset(const FControlRigAssetStrongReference& InModuleAsset);
+
+	/**
+	 * Returns the rig module asset this module instantiates. An asset that is not in memory is loaded when
+	 * forced; unforced, a load is declined while a package is loading, as FControlRigAssetSoftReference does.
+	 */
+	UE_API FControlRigAssetStrongReference GetModuleAsset(const bool bForceLoad = false) const;
+
+	/** Returns the path of the module's asset; null only for a module without an asset. */
+	UE_API FSoftObjectPath GetModuleAssetPath() const;
+
 private:
+
+	/** The rig module asset this module instantiates, with its path kept alongside so an asset that is unavailable, say because its plugin is not loaded, is still named after a save. */
+	UPROPERTY()
+	FControlRigAssetStrongReference ModuleAsset;
+
+	UPROPERTY()
+	FSoftObjectPath ModuleAssetPath;
+
+	/**
+	 * Upgrade path. Fills an empty ModuleAsset from the fields older data saved it in, and keeps at least the path
+	 * when the asset cannot be loaded. Unforced it only takes an asset already in memory, which is all PostLoad can
+	 * afford; HandlePackageDone forces the load once the package has finished.
+	 */
+	UE_API void ResolveModuleAsset(const bool bForceLoad);
 
 	// Re-roots overrides recorded against this module's property bag onto the asset itself.
 	UE_API void ConvertOverridesRootedOnPropertyBag();
@@ -178,6 +205,7 @@ private:
 
 	friend class UModularRigController;
 	friend struct FModularRigModel;
+	friend class IControlRigEditorAssetInterface;
 };
 
 USTRUCT(BlueprintType)

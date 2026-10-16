@@ -89,7 +89,7 @@ namespace UE::ControlRigDeveloper::ModularRigProjection
 	bool SameModule(const FRigModuleReference& InA, const FRigModuleReference& InB)
 	{
 		return InA.ParentModuleName == InB.ParentModuleName
-			&& InA.ControlRigAssetReference == InB.ControlRigAssetReference;
+			&& InA.GetModuleAssetPath() == InB.GetModuleAssetPath();
 	}
 
 	bool SameOrder(const FModularRigModel& InA, const FModularRigModel& InB)

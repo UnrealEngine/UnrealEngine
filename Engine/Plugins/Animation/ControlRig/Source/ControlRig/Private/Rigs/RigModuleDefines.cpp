@@ -16,10 +16,8 @@ FModuleReferenceData::FModuleReferenceData(const FRigModuleReference* InModule)
 	if (InModule)
 	{
 		ModulePath = InModule->GetModulePath();
-		if (InModule->ControlRigAssetReference.IsValid())
-		{
-			ReferencedModuleAsset = InModule->ControlRigAssetReference;
-		}
+		// The path keeps the identity of a module whose asset is not in memory
+		ReferencedModuleAsset = FControlRigAssetSoftReference(InModule->GetModuleAssetPath());
 	}
 }
 

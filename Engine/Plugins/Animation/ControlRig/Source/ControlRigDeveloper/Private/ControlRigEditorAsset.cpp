@@ -958,7 +958,9 @@ void IControlRigEditorAssetInterface::Serialize(FArchive& Ar)
 		{
 			GetModularRigModel().ForEachModule([&Ar](const FRigModuleReference* Module)
 				{
-					UObject* Asset = Module->ControlRigAssetReference.Get();
+					// Never load from Serialize: reference the asset only if it is already in memory. The path is a
+					// property too, so soft reference collectors still see an asset that is not.
+					UObject* Asset = Module->GetModuleAssetPath().ResolveObject();
 					Ar << Asset;
 					return true;
 				});
@@ -1596,11 +1598,13 @@ void IControlRigEditorAssetInterface::HandlePackageDone()
 	
 	if(IsModularRig())
 	{
-		// force load all dependencies
+		// The package has finished loading, so a module saved with a soft reference can be loaded now.
 		GetModularRigModel().ForEachModule([](const FRigModuleReference* Element) -> bool
 		{
-			(void)Element->ControlRigAssetReference.LoadSynchronous(/*bForceLoad=*/true);
-			const_cast<FRigModuleReference*>(Element)->PatchModelsOnLoad();
+			FRigModuleReference* Module = const_cast<FRigModuleReference*>(Element);
+			constexpr bool bForceLoad = true;
+			Module->ResolveModuleAsset(bForceLoad);
+			Module->PatchModelsOnLoad();
 			return true;
 		});
 
@@ -1712,7 +1716,7 @@ void IControlRigEditorAssetInterface::GetPreloadDependencies(TArray<UObject*>& O
 {
 	for (FRigModuleReference& Module : GetModularRigModel().Modules)
 	{
-		OutDeps.Add(Module.ControlRigAssetReference.Get());
+		OutDeps.Add(Module.GetModuleAsset().Get());
 	}
 }
 
@@ -2083,7 +2087,7 @@ void IControlRigEditorAssetInterface::FinalizeModuleDependenciesFirst(TSet<UObje
 		// Resolve the module's editor asset (its blueprint) via the established strong-reference path. The
 		// module package is already loaded by now (HandlePackageDone force-loads dependencies), so this does
 		// not trigger a new load - GetEditorAsset just returns the in-memory asset.
-		UObject* ModuleAssetObject = Element->ControlRigAssetReference.LoadStrongReference().GetEditorAsset();
+		UObject* ModuleAssetObject = Element->GetModuleAsset().GetEditorAsset();
 		if (ModuleAssetObject == nullptr || InOutVisited.Contains(ModuleAssetObject))
 		{
 			return true;
@@ -2713,7 +2717,7 @@ void IControlRigEditorAssetInterface::UpdateModularDependencyDelegates()
 	TArray<FControlRigAssetInterfacePtr> VisitList;
 	GetModularRigModel().ForEachModule([&VisitList, this](const FRigModuleReference* Element) -> bool
 	{
-		if(FControlRigAssetInterfacePtr ModuleBlueprint = Element->ControlRigAssetReference.LoadStrongReference().GetEditorAsset())
+		if(FControlRigAssetInterfacePtr ModuleBlueprint = Element->GetModuleAsset().GetEditorAsset())
 		{
 				if(!VisitList.Contains(ModuleBlueprint))
 				{
@@ -2838,7 +2842,8 @@ void IControlRigEditorAssetInterface::RefreshModuleConnectors(const FRigModuleRe
 	}
 
 	// avoid dead class pointers
-	if(!InModule->ControlRigAssetReference.IsValid())
+	const FControlRigAssetStrongReference ModuleSource = InModule->GetModuleAsset();
+	if(!ModuleSource.IsValid())
 	{
 		return;
 	}
@@ -2848,7 +2853,6 @@ void IControlRigEditorAssetInterface::RefreshModuleConnectors(const FRigModuleRe
 	// Reconciling against a module we cannot read would treat every one of its connectors as deleted and drop
 	// the connections authored on them. The unforced load declines during async loading - in every cook, and
 	// while the editor loads a map - so leave the rig as saved and let a later refresh that can read the module do the work.
-	const FControlRigAssetStrongReference ModuleSource = InModule->ControlRigAssetReference.LoadStrongReference();
 	if (!bRemoveAllConnectors && !AreModuleSettingsLoaded(ModuleSource))
 	{
 		return;

@@ -404,12 +404,7 @@ void FControlRigBaseEditor::InitRigVMEditorImpl(const EToolkitMode::Type Mode, c
 			TArray<FString> UnresolvedModuleNames;
 			ControlRigBlueprint->GetModularRigModel().ForEachModule([&UnresolvedModuleNames](const FRigModuleReference* InModuleReference) -> bool
 			{
-				FControlRigAssetStrongReference AssetReference = InModuleReference->ControlRigAssetReference.Get();
-				if (!AssetReference.IsValid())
-				{
-					AssetReference = InModuleReference->ControlRigAssetReference.LoadStrongReference(/*bForceLoad=*/true);
-				}
-				if (!AssetReference.IsValid())
+				if (!InModuleReference->GetModuleAsset().IsValid())
 				{
 					UnresolvedModuleNames.Add(InModuleReference->Name.ToString());
 				}
@@ -1613,7 +1608,7 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 						}
 
 						UControlRig* ModuleRig = const_cast<UControlRig*>(InModuleRig.GetObject());
-						const FControlRigAssetStrongReference AssetReference = ModuleReference->ControlRigAssetReference.LoadStrongReference();
+						const FControlRigAssetStrongReference AssetReference = ModuleReference->GetModuleAsset();
 
 						// Root the override on the asset, since that is what the model stores, but read the
 						// value off the live module rig - SetFromSubject re-resolves the path there.
@@ -1751,7 +1746,7 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 
 							// An override is rooted on the asset, so both the path and the memory it is
 							// compared against have to come from the asset too.
-							const FControlRigAssetStrongReference AssetReference = ModuleReference->ControlRigAssetReference.LoadStrongReference();
+							const FControlRigAssetStrongReference AssetReference = ModuleReference->GetModuleAsset();
 							uint8* AssetDefaults = AssetReference.GetOverrideSubjectMemory();
 							const FString& OverrideRootPath = AssetReference.GetOverrideRootPath();
 							
@@ -7137,7 +7132,7 @@ void FControlRigBaseEditor::OnPostConstruction_AnyThread(UControlRig* InRig, con
 				
 				if(ControlRigAssetReference.IsValid())
 				{
-					if(ControlRigAssetReference.Get() == RootModule.ControlRigAssetReference.Get())
+					if(ControlRigAssetReference.Get() == RootModule.GetModuleAsset().Get())
 					{
 						if(const FRigConnectorElement* PrimaryConnector = RootModule.FindPrimaryConnector(RigBlueprint->GetHierarchy()))
 						{
