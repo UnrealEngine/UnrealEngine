@@ -2076,8 +2076,9 @@ namespace AutomationScripts
 							MovieDenyList = new List<string>();
 						}
 
-						// UFS is required when using a file server
-						StagedFileType MovieFileType = !Params.UsePak(SC.StageTargetPlatform) && Params.ShouldTreatAsFileServer(SC) ? StagedFileType.UFS : StagedFileType.NonUFS;
+						// Movies are always staged as NonUFS. Some movie streamers (e.g. WindowsMoviePlayer, XboxCommonGDKMoviePlayer, AppleMoviePlayer) open their source with native OS/media APIs rather than through IPlatformFile,
+						// so they can only play loose files on the device. A UFS-only movie served by a file server or zen store would never be found by those players.
+						StagedFileType MovieFileType = StagedFileType.NonUFS;
 
 						DirectoryReference EngineMoviesDir = DirectoryReference.Combine(SC.EngineRoot, "Content", "Movies");
 						if (DirectoryReference.Exists(EngineMoviesDir))
