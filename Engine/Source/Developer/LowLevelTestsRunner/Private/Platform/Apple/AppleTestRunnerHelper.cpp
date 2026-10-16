@@ -15,6 +15,10 @@
 
 #include "TestRunner.h"
 
+// Secondary NSThreads get a 512 KB stack by default; the Linux and Windows runners execute tests on the main
+// thread (8 MB / 12 MB), so give the tests thread the Win64 default to keep deep-recursion tests portable.
+static const NSUInteger TestsThreadStackSize = 12 * 1024 * 1024;
+
 @implementation AppleTestsRunnerHelper
 
 int Argc;
@@ -36,6 +40,7 @@ int _Result;
 - (void)startTestsOnThread
 {
 	TestsThread = [[NSThread alloc] initWithTarget:self selector: @selector(runTestsThread:) object: nil];
+	[TestsThread setStackSize:TestsThreadStackSize];
 	[TestsThread start];
 }
 
