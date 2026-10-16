@@ -2,12 +2,7 @@
 #pragma once
 
 #include "RelativeBodyAnimAttributes.h"
-
-#if WITH_EDITOR
-#include "Animation/AnimSequence.h"
-#include "Animation/AnimData/AttributeIdentifier.h"
-#include "Animation/AnimData/IAnimationDataModel.h"
-#endif // WITH_EDITOR
+#include "RelativeBodyAnnotation.h"
 
 class UAnimSequence;
 class USkeletalMeshComponent;
@@ -15,9 +10,14 @@ class USkeletalMeshComponent;
 class FRelativeBodyAttribDataLoader
 {
 public:
-	static bool LoadAttribData(FRelativeBodyGraphData& OutGraphData, FRelativeBodyFrameData& OutFrameData, int32 RootBoneIndex, const USkeletalMeshComponent& SourceMeshComponent);
-	
+	/**
+	 * Copies the annotation the source mesh's evaluated pose names (FRelativeBodyAnnotationRef), sampled at the pose's time in it. InOutCache spares
+	 * the asset lookup while the pose names the same asset.
+	 */
+	static bool LoadAttribData(FRelativeBodyGraphData& OutGraphData, FRelativeBodyFrameData& OutFrameData, int32 RootBoneIndex, const USkeletalMeshComponent& SourceMeshComponent, FRelativeBodyAnnotationCache& InOutCache);
+
 #if WITH_EDITOR
+	/** Copies the annotation of Sequence sampled at FrameTime */
 	static bool LoadAttribDataFromSequence(FRelativeBodyGraphData& OutGraphData, FRelativeBodyFrameData& OutFrameData, int32 RootBoneIndex, UAnimSequence* Sequence, float FrameTime);
 #endif // WITH_EDITOR
 };

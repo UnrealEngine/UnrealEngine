@@ -118,5 +118,22 @@ void FRelativeBodyFrameDataBlend::Interpolate(const void* FromData, const void* 
 	}
 }
 
+void FRelativeBodyAnnotationRefBlend::Interpolate(const void* FromData, const void* ToData, float Alpha, void* InOutData) const
+{
+	// The keys of one sequence name the same annotation, so the time interpolates between them; values naming different annotations (two
+	// sequences when the update rate interpolates frames) do not mix
+	const FRelativeBodyAnnotationRef& From = *static_cast<const FRelativeBodyAnnotationRef*>(FromData);
+	const FRelativeBodyAnnotationRef& To = *static_cast<const FRelativeBodyAnnotationRef*>(ToData);
+	FRelativeBodyAnnotationRef& Out = *static_cast<FRelativeBodyAnnotationRef*>(InOutData);
+	if (From.Annotation != To.Annotation)
+	{
+		Out = Alpha < 0.5f ? From : To;
+		return;
+	}
+	Out = From;
+	Out.Time = FMath::Lerp(From.Time, To.Time, Alpha);
+}
+
 template class TRelativeAttributeBlendBase<FRelativeBodyGraphData>;
 template class TRelativeAttributeBlendBase<FRelativeBodyFrameData>;
+template class TRelativeAttributeBlendBase<FRelativeBodyAnnotationRef>;

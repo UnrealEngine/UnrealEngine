@@ -404,7 +404,7 @@ void FIKRetargetRelativePelvicMotionOp::AnimGraphPreUpdateMainThread(USkeletalMe
 	const FTransform CompTfm = SourceMeshComponent.GetComponentTransform();
 	UpdateFloorData(CompTfm);
 	
-	bValidBakeData = FRelativeBodyAttribDataLoader::LoadAttribData(BakeGraphData, BakeFrameData, 0, SourceMeshComponent);
+	bValidBakeData = FRelativeBodyAttribDataLoader::LoadAttribData(BakeGraphData, BakeFrameData, 0, SourceMeshComponent, AnnotationCache);
 	
 #if WITH_EDITOR
 	// Feed editor-only debug-attach preview components into their matching pin

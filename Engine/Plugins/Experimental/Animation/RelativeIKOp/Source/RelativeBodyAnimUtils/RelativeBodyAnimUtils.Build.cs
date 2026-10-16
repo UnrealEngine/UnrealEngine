@@ -40,6 +40,8 @@ namespace UnrealBuildTool.Rules
 				"CoreUObject",
 				"Engine",
 				"AnimationCore",
+				"AssetRegistry",
+				"SourceControl",
 				"GeometryCore",
 				"DynamicMesh",
 				"IKRig",

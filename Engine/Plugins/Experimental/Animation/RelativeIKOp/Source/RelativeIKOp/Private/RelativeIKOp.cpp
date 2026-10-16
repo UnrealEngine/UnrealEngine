@@ -473,7 +473,7 @@ void FIKRetargetRelativeIKOp::AnimGraphPreUpdateMainThread(USkeletalMeshComponen
 	}
 	else
 	{
-		bValidBakeData = FRelativeBodyAttribDataLoader::LoadAttribData(BakeGraphData, BakeFrameData, 0, SourceMeshComponent);
+		bValidBakeData = FRelativeBodyAttribDataLoader::LoadAttribData(BakeGraphData, BakeFrameData, 0, SourceMeshComponent, AnnotationCache);
 	}
 	
 #if WITH_EDITOR

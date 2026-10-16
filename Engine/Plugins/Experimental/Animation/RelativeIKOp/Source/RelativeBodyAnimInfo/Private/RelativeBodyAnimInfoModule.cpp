@@ -11,12 +11,14 @@ void FRelativeBodyAnimInfoModule::StartupModule()
 {
 	UE::Anim::AttributeTypes::RegisterTypeWithOperator<FRelativeBodyGraphData, FRelativeBodyGraphDataBlend>();
 	UE::Anim::AttributeTypes::RegisterTypeWithOperator<FRelativeBodyFrameData, FRelativeBodyFrameDataBlend>();
+	UE::Anim::AttributeTypes::RegisterTypeWithOperator<FRelativeBodyAnnotationRef, FRelativeBodyAnnotationRefBlend>();
 }
 
 void FRelativeBodyAnimInfoModule::ShutdownModule()
 {
 	UE::Anim::AttributeTypes::UnregisterType<FRelativeBodyGraphData>();
 	UE::Anim::AttributeTypes::UnregisterType<FRelativeBodyFrameData>();
+	UE::Anim::AttributeTypes::UnregisterType<FRelativeBodyAnnotationRef>();
 }
 
 #undef LOCTEXT_NAMESPACE

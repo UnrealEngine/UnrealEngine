@@ -5,10 +5,12 @@
 #include "AnimationModifier.h"
 #include "RelativePropsAnimModifier.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/SoftObjectPtr.h"
 
 #include "RelativeGraphAnimModifier.generated.h"
 
 class UPhysicsAsset;
+class URelativeBodyAnnotationData;
 class USkeletalMesh;
 
 USTRUCT(MinimalAPI, BlueprintType)
@@ -51,6 +53,10 @@ public:
 	// Body skeletal mesh to bake distances for
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	TObjectPtr<USkeletalMesh> SkeletalMeshAsset;
+
+	/** The asset to bake the annotation into. Unset, the bake writes to the asset the sequence already uses, else to "<Sequence>_RelIK" next to it */
+	UPROPERTY(EditAnywhere, Category = "Settings", AdvancedDisplay)
+	TSoftObjectPtr<URelativeBodyAnnotationData> AnnotationAsset;
 
 	// Used for computing local scale-transforms for tracking/effector bodies
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")

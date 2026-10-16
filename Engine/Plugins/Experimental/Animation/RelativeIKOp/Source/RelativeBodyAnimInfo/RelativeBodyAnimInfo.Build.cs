@@ -29,6 +29,9 @@ namespace UnrealBuildTool.Rules
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
+				"Core",
+				"CoreUObject",
+				"Engine",
 				}
 				);
 
@@ -36,12 +39,15 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
-				"Core",
-				"CoreUObject",
-				"Engine",
 				"AnimationCore"
 				}
 				);
+
+			if (Target.bBuildEditor)
+			{
+				// Cook-time sample stripping reads the target platform's ini name
+				PrivateDependencyModuleNames.Add("TargetPlatform");
+			}
 
 
 			DynamicallyLoadedModuleNames.AddRange(

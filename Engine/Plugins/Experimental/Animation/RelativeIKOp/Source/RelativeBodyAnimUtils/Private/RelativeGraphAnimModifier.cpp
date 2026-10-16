@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RelativeGraphAnimModifier.h"
+#include "RelativeBodyAnnotation.h"
+#include "RelativeBodyAnnotationWriter.h"
 #include "RelativeBodyBakeUtils.h"
 
 #include "RelativeBodyAnimNotifies.h"
@@ -75,24 +77,26 @@ void URelativeGraphAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 	
 	// Write anim attributes
 	FName RootBoneName = SkeletalMeshAsset->GetRefSkeleton().GetBoneName(0);
-	IAnimationDataController& Controller = InAnimation->GetController();
-	
+
 	if (!bBakeOldGraphNotify)
 	{
-		FAnimationAttributeIdentifier GraphAttribId = UAnimationAttributeIdentifierExtensions::CreateAttributeIdentifier(
-			InAnimation, FRelativeBodyGraphData::GetAttributeName(), RootBoneName, FRelativeBodyGraphData::StaticStruct());
-	
-		FAnimationAttributeIdentifier FramesAttribId = UAnimationAttributeIdentifierExtensions::CreateAttributeIdentifier(
-			InAnimation, FRelativeBodyFrameData::GetAttributeName(), RootBoneName, FRelativeBodyFrameData::StaticStruct());
-	
-		Controller.AddAttribute(GraphAttribId);
-		Controller.SetTypedAttributeKey<FRelativeBodyGraphData>(GraphAttribId, 0.0f, BakeData.AttributeGraph);
-	
-		Controller.AddAttribute(FramesAttribId);
-		Controller.SetTypedAttributeKeys<FRelativeBodyFrameData>(FramesAttribId, SmoothedSampleData.SampleTimes, SmoothedSampleData.PairSamples);
-	
-		GeneratedAttributes.Add(GraphAttribId);
-		GeneratedAttributes.Add(FramesAttribId);
+		// The graph and samples go to their own asset, which the sequence keeps loaded through its user data
+		FRelativeBodyAnnotation Annotation;
+		Annotation.Graph = BakeData.AttributeGraph;
+		Annotation.SampleTimes = SmoothedSampleData.SampleTimes;
+		for (const FRelativeBodyFrameData& Sample : SmoothedSampleData.PairSamples)
+		{
+			Annotation.SamplePairPoints.Append(Sample.LocalPairPts);
+		}
+
+		FAnimationAttributeIdentifier RefAttribId;
+		FText Error;
+		if (!UE::RelativeBody::WriteAnnotation(*InAnimation, MoveTemp(Annotation), RootBoneName, AnnotationAsset.LoadSynchronous(), RefAttribId, Error))
+		{
+			FMessageLog(RelativeBodyBakeLogName).Error(FText::Format(LOCTEXT("GraphBake.AnnotationFailed", "Cannot write the Relative IK annotation. Reason: {0}"), Error));
+			return;
+		}
+		GeneratedAttributes.Add(RefAttribId);
 	}
 	else
 	{
@@ -122,6 +126,8 @@ void URelativeGraphAnimModifier::OnRevert_Implementation(UAnimSequence* InAnimat
 		UAnimationBlueprintLibrary::RemoveAnimationNotifyTrack(InAnimation, TrackName);
 	}
 	
+	// The sequence keeps its link to the annotation asset: a re-bake reverts first, and must find the asset again wherever it was moved to. Without the
+	// attribute the ops do not read it
 	// Remove generated attributes
 	IAnimationDataModel* Model = InAnimation->GetDataModel();
 	IAnimationDataController& Controller = InAnimation->GetController();

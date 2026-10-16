@@ -2,6 +2,7 @@
 #pragma once
 
 #include "PoseOverlay.h"
+#include "RelativeBodyAnnotation.h"
 #include "RelativeBodyNotifyDataHelper.h"
 #include "RelativeBodyVolumeDebugHelpers.h"
 #include "RelativeConstraintsDebugHelpers.h"
@@ -401,6 +402,8 @@ private:
 	// Are we using baked data
 	bool bUseBakedData = false;
 	bool bValidBakeData = false;
+	// The annotation the source pose last named, see FRelativeBodyAttribDataLoader::LoadAttribData
+	FRelativeBodyAnnotationCache AnnotationCache;
 	// Baked anim attribute graph/frame data (Loaded from animation annotation)
 	FRelativeBodyGraphData BakeGraphData;
 	FRelativeBodyFrameData BakeFrameData;

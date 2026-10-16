@@ -2,6 +2,7 @@
 #pragma once
 
 #include "RelativeBodyAnimAttributes.h"
+#include "RelativeBodyAnnotation.h"
 #include "Animation/AttributeBlendData.h"
 
 //
@@ -27,6 +28,12 @@ public:
 };
 
 class FRelativeBodyFrameDataBlend : public TRelativeAttributeBlendBase<FRelativeBodyFrameData>
+{
+public:
+	virtual void Interpolate(const void* FromData, const void* ToData, float Alpha, void* InOutData) const override;
+};
+
+class FRelativeBodyAnnotationRefBlend : public TRelativeAttributeBlendBase<FRelativeBodyAnnotationRef>
 {
 public:
 	virtual void Interpolate(const void* FromData, const void* ToData, float Alpha, void* InOutData) const override;
