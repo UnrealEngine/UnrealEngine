@@ -13,6 +13,8 @@
 
 #include "UObject/PropertyOptional.h"
 #include "VerseVM/VVMCVars.h"
+#include "VerseVM/VVMVerseClass.h"
+#include "VerseVM/VVMVerseStruct.h"
 
 #define LOCTEXT_NAMESPACE "ItemPropertyNode"
 
@@ -161,8 +163,17 @@ void FItemPropertyNode::InitExpansionFlags(void)
 		}
 		else
 		{
-			// To preserve legacy behavior, if the TEDS UI property editor override is not enabled all nodes that support dynamic instancing are edit inlined
-			SetNodeFlags(EPropertyNodeFlags::EditInlineNew, true);
+			// To preserve legacy behavior, if the TEDS UI property editor override is not enabled edit inline only Verse-declared properties
+			// that support dynamic instancing.
+			const UStruct* OwnerStruct = MyProperty->GetOwnerStruct();
+			if (OwnerStruct && (OwnerStruct->IsA<UVerseClass>() || OwnerStruct->IsA<UVerseStruct>()))
+			{
+				SetNodeFlags(EPropertyNodeFlags::EditInlineNew, true);
+			}
+			else if (bIsDynamicInstanced)
+			{
+				bExpandableType = true;
+			}
 		}
 	}
 
