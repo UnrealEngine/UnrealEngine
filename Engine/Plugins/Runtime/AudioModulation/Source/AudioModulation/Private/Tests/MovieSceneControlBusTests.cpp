@@ -10,6 +10,7 @@
 #include "AudioModulation.h"
 #include "AudioModulationLogging.h"
 #include "AudioModulationStatics.h"
+#include "Channels/MovieSceneChannelProxy.h"
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "EntitySystem/MovieSceneEntitySystemRunner.h"
 #include "Evaluation/MovieScenePlaybackManager.h"
@@ -862,6 +863,43 @@ namespace UE::MovieScene::Tests
 		UTEST_FALSE("Track control bus mix should be removed after the sequence stops", UAudioModulationStatics::IsControlBusMixActive(TestWorld, TrackActiveMix));
 		UTEST_FALSE("Mix A should be removed after the sequence stops", UAudioModulationStatics::IsControlBusMixActive(TestWorld, MixActiveA));
 		UTEST_FALSE("Mix B should be removed after the sequence stops", UAudioModulationStatics::IsControlBusMixActive(TestWorld, MixActiveB));
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMovieSceneControlBusSectionChannelProxyTest,
+		"System.Engine.AudioModulation.ControlBusTrack.SectionChannelProxy",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+		bool FMovieSceneControlBusSectionChannelProxyTest::RunTest(const FString& Parameters)
+	{
+		// A section created without a bus (what a script gets from add_section()) used to assert in CacheChannelProxy once its channels were queried.
+		ULevelSequence* Sequence = CreateTestSequence();
+		UTEST_NOT_NULL(TEXT("Failed to create level sequence."), Sequence);
+
+		UMovieScene* MovieScene = SetUpDefaultMovieScene(Sequence);
+		UTEST_NOT_NULL(TEXT("Failed to get MovieScene."), MovieScene);
+
+		UMovieSceneAudioControlBusTrack* BusTrack = Cast<UMovieSceneAudioControlBusTrack>(MovieScene->AddTrack(UMovieSceneAudioControlBusTrack::StaticClass()));
+		UTEST_NOT_NULL(TEXT("Failed to add control bus track."), BusTrack);
+
+		// Section with no bus
+		UMovieSceneAudioControlBusSection* NoBusSection = Cast<UMovieSceneAudioControlBusSection>(BusTrack->CreateNewSection());
+		UTEST_NOT_NULL(TEXT("Failed to create control bus section."), NoBusSection);
+		BusTrack->AddSection(*NoBusSection);
+		UTEST_NULL(TEXT("A newly created section should have no control bus."), NoBusSection->ControlBus.Get());
+
+		const TArrayView<FMovieSceneFloatChannel*> NoBusChannels = NoBusSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
+		UTEST_EQUAL("A section with no control bus should still expose its value channel", NoBusChannels.Num(), 1);
+
+		// Section with a bus keeps working
+		USoundControlBus* ControlBus = CreateDefaultVolumeControlBus(Sequence);
+		UTEST_NOT_NULL(TEXT("Failed to create control bus."), ControlBus);
+
+		UMovieSceneAudioControlBusSection* BusSection = Cast<UMovieSceneAudioControlBusSection>(BusTrack->AddNewControlBus(ControlBus));
+		UTEST_NOT_NULL(TEXT("Failed to add control bus section."), BusSection);
+
+		const TArrayView<FMovieSceneFloatChannel*> BusChannels = BusSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
+		UTEST_EQUAL("A section with a control bus should expose its value channel", BusChannels.Num(), 1);
 
 		return true;
 	}
