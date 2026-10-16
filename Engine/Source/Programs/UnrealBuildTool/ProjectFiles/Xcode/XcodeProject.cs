@@ -1664,7 +1664,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 						"fi",
 						"UPL_BUILD_DIR=${UE_PROJECT_DIR}/Intermediate/IOS/UPLBuild/",
 						"if [[ -e \\\"${UPL_BUILD_DIR}\\\" ]]; then",
-						"cp -r \\\"${UPL_BUILD_DIR}\\\" \\\"${CONFIGURATION_BUILD_DIR}/${CONTENTS_FOLDER_PATH}\\\"",
+						"  echo \\\"Syncing ${UPL_BUILD_DIR} to ${CONFIGURATION_BUILD_DIR}/${CONTENTS_FOLDER_PATH}\\\"",
+						"  rsync -a \\\"${UPL_BUILD_DIR}\\\" \\\"${CONFIGURATION_BUILD_DIR}/${CONTENTS_FOLDER_PATH}\\\"",
 						"fi"
 					});
 				}
