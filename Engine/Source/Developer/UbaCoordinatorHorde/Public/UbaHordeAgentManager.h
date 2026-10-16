@@ -72,6 +72,7 @@ private:
 	TArray<TUniquePtr<FHordeAgentWrapper>> Agents;
 
 	TAtomic<uint64> LastRequestFailTime;
+	uint64 LastConnectFailTime = 0; // protected by BundleRefPathsLock
 	TAtomic<uint32> TargetCoreCount;
 	TAtomic<uint32> EstimatedCoreCount;
 	TAtomic<uint32> ActiveCoreCount;
@@ -79,6 +80,7 @@ private:
 	TAtomic<uint32> AgentsRequesting;
 	TAtomic<uint32> AgentsInProgress;
 	TAtomic<bool> bAskForAgents;
+	TAtomic<bool> bStopping; // Set by Stop(). Once set, ShouldExit no longer means the agent thread has finished
 	uint32 NextAgentId = 0; // protected by AgentsLock
 
 	FAddClientCallback* AddClientCallback = nullptr;

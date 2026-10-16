@@ -48,6 +48,7 @@ FUbaHordeAgentManager::FUbaHordeAgentManager(const FString& InWorkingDir, const 
 	,	AgentsRequesting(0)
 	,	AgentsInProgress(0)
 	,	bAskForAgents(true)
+	,	bStopping(false)
 {
 }
 
@@ -75,6 +76,9 @@ FUbaHordeAgentManager::~FUbaHordeAgentManager()
 
 void FUbaHordeAgentManager::Stop()
 {
+	// bStopping must be set before ShouldExit is triggered below (under AgentsLock) so
+	// SetTargetCoreCount never mistakes a still-running agent for a finished one.
+	bStopping = true;
 	bAskForAgents = false;
 
 	{
@@ -107,6 +111,27 @@ void FUbaHordeAgentManager::Stop()
 
 void FUbaHordeAgentManager::SetTargetCoreCount(uint32 Count)
 {
+	// Reap finished agent threads first, even when no longer asking for agents, so dead
+	// wrappers neither accumulate nor count against HordeMaxWorkers below.
+	// Before Stop(), ShouldExit is only triggered by the agent thread itself as its last action.
+	{
+		FScopeLock AgentsScopeLock(&AgentsLock);
+		if (bStopping)
+		{
+			return;
+		}
+		for (auto Iterator = Agents.CreateIterator(); Iterator; ++Iterator)
+		{
+			TUniquePtr<FHordeAgentWrapper>& Agent = *Iterator;
+			if (Agent->ShouldExit->Wait(0))
+			{
+				Agent->Thread.Join();
+				FGenericPlatformProcess::ReturnSynchEventToPool(Agent->ShouldExit);
+				Iterator.RemoveCurrentSwap();
+			}
+		}
+	}
+
 	if (!bAskForAgents)
 	{
 		return;
@@ -126,22 +151,6 @@ void FUbaHordeAgentManager::SetTargetCoreCount(uint32 Count)
 	}
 
 	UpdateStatus(nullptr);
-
-	FScopeLock AgentsScopeLock(&AgentsLock);
-	if (!bAskForAgents)
-	{
-		return;
-	}
-	for (auto Iterator = Agents.CreateIterator(); Iterator; ++Iterator)
-	{
-		TUniquePtr<FHordeAgentWrapper>& Agent = *Iterator;
-		if (Agent->ShouldExit->Wait(0))
-		{
-			Agent->Thread.Join();
-			FGenericPlatformProcess::ReturnSynchEventToPool(Agent->ShouldExit);
-			Iterator.RemoveCurrentSwap();
-		}
-	}
 }
 
 void FUbaHordeAgentManager::SetAddClientCallback(FAddClientCallback* Callback, void* UserData)
@@ -392,6 +401,14 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 		#endif
 
 		FScopeLock ScopeLock(&BundleRefPathsLock);
+
+		// An earlier agent may have hit a permanent failure while this one was waiting for the lock.
+		// Leave its status in place instead of retrying (and possibly overwriting it with "Running").
+		if (!bAskForAgents)
+		{
+			return;
+		}
+
 		if (BundleRefPaths.IsEmpty())
 		{
 			struct FBundleRec
@@ -449,14 +466,37 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 
 		if (!bHttpClientInitialized)
 		{
+			// Failing to connect is treated as transient (login/token hiccups recover). Agents queued on
+			// BundleRefPathsLock retry one at a time, no more often than every 5 seconds.
+			if (LastConnectFailTime != 0)
+			{
+				uint64 CurrentTime = FPlatformTime::Cycles64();
+				uint32 MsSinceLastFail = uint32(double(CurrentTime - LastConnectFailTime) * FPlatformTime::GetSecondsPerCycle() * 1000);
+				if (MsSinceLastFail < 5000)
+				{
+					if (ShouldExit.Wait(5000 - MsSinceLastFail))
+					{
+						return;
+					}
+				}
+			}
+
 			UpdateStatus(TEXT("Connecting..."));
 			// Initialize HTTP lazily so configuration has been read before we connect.
 			if (!HordeMetaClient->RefreshHttpClient())
 			{
-				Log(ELogVerbosity::Error, TEXT("Failed to create HttpClient for UbaAgent"));
-				bAskForAgents = false;
-				UpdateStatus(TEXT("Failed to connect"));
+				if (LastConnectFailTime == 0)
+				{
+					Log(ELogVerbosity::Warning, TEXT("Failed to create HttpClient for UbaAgent. Will keep retrying every 5 seconds"));
+				}
+				LastConnectFailTime = FPlatformTime::Cycles64();
+				UpdateStatus(TEXT("Failed to connect. Retrying..."));
 				return;
+			}
+			if (LastConnectFailTime != 0)
+			{
+				Log(ELogVerbosity::Display, TEXT("Created HttpClient for UbaAgent after earlier failure"));
+				LastConnectFailTime = 0;
 			}
 			bHttpClientInitialized = true;
 			UpdateStatus(TEXT("Running"));
