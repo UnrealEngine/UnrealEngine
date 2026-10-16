@@ -2894,6 +2894,165 @@ HWND FWindowsPlatformMisc::GetTopLevelWindowHandle(uint32 ProcessId)
 	return Data.Handle;
 }
 
+namespace
+{
+	constexpr int32 BadgeIconSize = 32;
+	// A larger count is drawn as this value and a plus sign, so the text fits the icon.
+	constexpr int32 MaximumBadgeCount = 99;
+
+	// Builds a red circle with the count in white, for use as a taskbar overlay icon. The caller
+	// owns the returned icon.
+	HICON MakeBadgeIcon(int32 Count)
+	{
+		const FString BadgeText = Count > MaximumBadgeCount
+			? FString::Printf(TEXT("%d+"), MaximumBadgeCount)
+			: FString::FromInt(Count);
+
+		HDC ScreenDeviceContext = ::GetDC(nullptr);
+		HDC ColorDeviceContext = ::CreateCompatibleDC(ScreenDeviceContext);
+		HDC MaskDeviceContext = ::CreateCompatibleDC(ScreenDeviceContext);
+		HBITMAP ColorBitmap = ::CreateCompatibleBitmap(ScreenDeviceContext, BadgeIconSize, BadgeIconSize);
+		HBITMAP MaskBitmap = ::CreateBitmap(BadgeIconSize, BadgeIconSize, 1, 1, nullptr);
+		HGDIOBJ PreviousColorBitmap = ::SelectObject(ColorDeviceContext, ColorBitmap);
+		HGDIOBJ PreviousMaskBitmap = ::SelectObject(MaskDeviceContext, MaskBitmap);
+
+		// In the mask, white is transparent and black is opaque.
+		RECT IconRect = { 0, 0, BadgeIconSize, BadgeIconSize };
+		::FillRect(MaskDeviceContext, &IconRect, static_cast<HBRUSH>(::GetStockObject(WHITE_BRUSH)));
+		::SelectObject(MaskDeviceContext, ::GetStockObject(BLACK_BRUSH));
+		::SelectObject(MaskDeviceContext, ::GetStockObject(BLACK_PEN));
+		::Ellipse(MaskDeviceContext, 0, 0, BadgeIconSize, BadgeIconSize);
+
+		::FillRect(ColorDeviceContext, &IconRect, static_cast<HBRUSH>(::GetStockObject(BLACK_BRUSH)));
+		HBRUSH RedBrush = ::CreateSolidBrush(RGB(214, 38, 38));
+		HGDIOBJ PreviousBrush = ::SelectObject(ColorDeviceContext, RedBrush);
+		HGDIOBJ PreviousPen = ::SelectObject(ColorDeviceContext, ::GetStockObject(NULL_PEN));
+		::Ellipse(ColorDeviceContext, 0, 0, BadgeIconSize, BadgeIconSize);
+
+		const int32 FontHeight = BadgeText.Len() == 1 ? 24 : (BadgeText.Len() == 2 ? 18 : 14);
+		HFONT Font = ::CreateFontW(
+			-FontHeight, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET,
+			OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
+			DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+		HGDIOBJ PreviousFont = ::SelectObject(ColorDeviceContext, Font);
+		::SetBkMode(ColorDeviceContext, TRANSPARENT);
+		::SetTextColor(ColorDeviceContext, RGB(255, 255, 255));
+		::DrawTextW(
+			ColorDeviceContext, *BadgeText, BadgeText.Len(), &IconRect,
+			DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP);
+
+		::SelectObject(ColorDeviceContext, PreviousFont);
+		::SelectObject(ColorDeviceContext, PreviousPen);
+		::SelectObject(ColorDeviceContext, PreviousBrush);
+		::SelectObject(ColorDeviceContext, PreviousColorBitmap);
+		::SelectObject(MaskDeviceContext, PreviousMaskBitmap);
+
+		ICONINFO IconInfo = {};
+		IconInfo.fIcon = 1;
+		IconInfo.hbmMask = MaskBitmap;
+		IconInfo.hbmColor = ColorBitmap;
+		HICON Icon = ::CreateIconIndirect(&IconInfo);
+
+		::DeleteObject(Font);
+		::DeleteObject(RedBrush);
+		::DeleteObject(ColorBitmap);
+		::DeleteObject(MaskBitmap);
+		::DeleteDC(ColorDeviceContext);
+		::DeleteDC(MaskDeviceContext);
+		::ReleaseDC(nullptr, ScreenDeviceContext);
+		return Icon;
+	}
+}
+
+namespace
+{
+	struct FFindBadgeWindowData
+	{
+		HWND Handle = nullptr;
+		HWND ConsoleWindow = nullptr;
+		DWORD ProcessId = 0;
+	};
+
+	// Finds the process's first visible window with no owner, which has a taskbar button of its
+	// own. The console window of a -log run is such a window, but is not the application's.
+	BOOL CALLBACK FindBadgeWindowCallback(HWND Handle, LPARAM Param)
+	{
+		FFindBadgeWindowData& Data = *reinterpret_cast<FFindBadgeWindowData*>(Param);
+
+		DWORD ProcessId = 0;
+		::GetWindowThreadProcessId(Handle, &ProcessId);
+		if (ProcessId != Data.ProcessId || Handle == Data.ConsoleWindow ||
+			::GetWindow(Handle, GW_OWNER) != nullptr || !::IsWindowVisible(Handle))
+		{
+			return 1;
+		}
+
+		Data.Handle = Handle;
+		return 0;
+	}
+
+	// A null icon removes the overlay. The icon is a parameter because the SDK annotates it as
+	// non-null, which the analyzer would otherwise report for a literal null at the call site.
+	void SetTaskbarOverlayIcon(ITaskbarList3& TaskbarButton, HWND Window, HICON Icon, const FString& Description)
+	{
+		TaskbarButton.SetOverlayIcon(Window, Icon, *Description);
+	}
+
+	// The window SetBadgeCount last badged. The window found can change with the z-order, so a
+	// badge is cleared from this window rather than from whichever one is found next.
+	HWND BadgedWindow = nullptr;
+}
+
+void FWindowsPlatformMisc::SetBadgeCount(int32 Count)
+{
+	HWND TargetWindow = nullptr;
+	if (Count > 0)
+	{
+		FFindBadgeWindowData Data;
+		Data.ConsoleWindow = ::GetConsoleWindow();
+		Data.ProcessId = ::GetCurrentProcessId();
+		::EnumWindows(FindBadgeWindowCallback, reinterpret_cast<LPARAM>(&Data));
+		TargetWindow = Data.Handle;
+	}
+	if (TargetWindow == nullptr && BadgedWindow == nullptr)
+	{
+		return;
+	}
+	if (!CoInitialize())
+	{
+		return;
+	}
+
+	ITaskbarList3* TaskbarButton = nullptr;
+	if (SUCCEEDED(::CoCreateInstance(
+		__uuidof(TaskbarList), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&TaskbarButton))))
+	{
+		TaskbarButton->HrInit();
+		if (BadgedWindow != nullptr && BadgedWindow != TargetWindow)
+		{
+			if (::IsWindow(BadgedWindow))
+			{
+				SetTaskbarOverlayIcon(*TaskbarButton, BadgedWindow, nullptr, FString());
+			}
+			BadgedWindow = nullptr;
+		}
+		if (TargetWindow != nullptr)
+		{
+			HICON Icon = MakeBadgeIcon(Count);
+			const FString Description = FString::FromInt(Count);
+			SetTaskbarOverlayIcon(*TaskbarButton, TargetWindow, Icon, Description);
+			BadgedWindow = TargetWindow;
+			if (Icon != nullptr)
+			{
+				// The taskbar copies the icon.
+				::DestroyIcon(Icon);
+			}
+		}
+		TaskbarButton->Release();
+	}
+	CoUninitialize();
+}
+
 FORCENOINLINE void FWindowsPlatformMisc::RaiseException( uint32 ExceptionCode )
 {
 	/** This is the last place to gather memory stats before exception. */
