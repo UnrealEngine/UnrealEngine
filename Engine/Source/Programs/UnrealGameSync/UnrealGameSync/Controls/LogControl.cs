@@ -3,7 +3,9 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Data;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -16,6 +18,19 @@ using Microsoft.Extensions.Logging;
 
 namespace UnrealGameSync
 {
+	/// <summary>
+	/// Which kinds of log line are shown. Warnings and errors are the lines the log already colours as such.
+	/// </summary>
+	[Flags]
+	public enum LogLineFilter
+	{
+		None = 0,
+		Messages = 1,
+		Warnings = 2,
+		Errors = 4,
+		All = Messages | Warnings | Errors,
+	}
+
 	public class LogControl : UserControl, ICustomThemeHandler
 	{
 		[Flags]
@@ -105,8 +120,16 @@ namespace UnrealGameSync
 			}
 		}
 
+		// Every line received, and the subset the current filter lets through. Everything that draws, selects or
+		// scrolls works on _lines, so filtering only has to decide what goes into it.
+		readonly List<string> _allLines = new List<string>();
 		readonly List<string> _lines = new List<string>();
+		LogLineFilter _filter = LogLineFilter.All;
+		FileReference? _logFileName;
 		int _maxLineLength;
+
+		static readonly Regex s_errorPattern = new Regex("(?<!\\w)error[: ]", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+		static readonly Regex s_warningPattern = new Regex("(?<!\\w)warning[: ]", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
 		int _scrollLine;
 		int _scrollLinesPerPage;
@@ -138,6 +161,8 @@ namespace UnrealGameSync
 			DoubleBuffered = true;
 
 			ContextMenuStrip = new ContextMenuStrip();
+			AddLogMenuItems(ContextMenuStrip.Items);
+			ContextMenuStrip.Items.Add("-");
 			ContextMenuStrip.Items.Add("Copy", null, new EventHandler(ContextMenu_CopySelection));
 			ContextMenuStrip.Items.Add("-");
 			ContextMenuStrip.Items.Add("Select All", null, new EventHandler(ContextMenu_SelectAll));
@@ -146,6 +171,110 @@ namespace UnrealGameSync
 
 			SetStyle(ControlStyles.Selectable, true);
 		}
+
+		/// <summary>
+		/// Raised when the filter changes, so the owner can remember it.
+		/// </summary>
+		public event Action<LogLineFilter>? OnFilterChanged;
+
+		[DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+		public LogLineFilter Filter
+		{
+			get => _filter;
+			set
+			{
+				if (_filter != value)
+				{
+					_filter = value;
+
+					// Rebuilding resets scrolling and selection, so only do it when the visible lines actually change.
+					// Hiding a kind the log has no lines of would otherwise jump the view for no visible reason.
+					List<string> visibleLines = _allLines.Where(IsLineVisible).ToList();
+					if (!visibleLines.SequenceEqual(_lines))
+					{
+						ResetView();
+						if (visibleLines.Count > 0)
+						{
+							AddVisibleLines(visibleLines);
+						}
+						Invalidate();
+					}
+					OnFilterChanged?.Invoke(value);
+				}
+			}
+		}
+
+		/// <summary>
+		/// Adds "Open Log Location..." and the "Filter Log" submenu. Used for both this control's right-click menu
+		/// and the log caption's menu, so the two can't drift apart.
+		/// </summary>
+		public void AddLogMenuItems(ToolStripItemCollection items)
+		{
+			items.Add("Open Log Location...", null, (_, _) => OpenLogLocation());
+
+			ToolStripMenuItem filterItem = new ToolStripMenuItem("Filter Log");
+			ToolStripMenuItem allItem = new ToolStripMenuItem("All");
+			List<ToolStripMenuItem> flagItems = new List<ToolStripMenuItem>();
+
+			// The submenu stays open after a click, so the checkmarks are refreshed after every change as well as
+			// when it opens - otherwise they would keep showing the filter as it was. All is ticked only while every
+			// kind is shown.
+			void UpdateChecks()
+			{
+				allItem.Checked = (_filter == LogLineFilter.All);
+				foreach (ToolStripMenuItem flagItem in flagItems)
+				{
+					flagItem.Checked = (_filter & (LogLineFilter)flagItem.Tag!) != 0;
+				}
+			}
+
+			allItem.Click += (_, _) =>
+			{
+				Filter = LogLineFilter.All;
+				UpdateChecks();
+			};
+			filterItem.DropDownItems.Add(allItem);
+			filterItem.DropDownItems.Add("-");
+
+			foreach ((string text, LogLineFilter flag) in new[] { ("Messages", LogLineFilter.Messages), ("Warnings", LogLineFilter.Warnings), ("Errors", LogLineFilter.Errors) })
+			{
+				ToolStripMenuItem flagItem = new ToolStripMenuItem(text) { Tag = flag };
+				flagItem.Click += (_, _) =>
+				{
+					Filter ^= flag;
+					UpdateChecks();
+				};
+				filterItem.DropDownItems.Add(flagItem);
+				flagItems.Add(flagItem);
+			}
+			filterItem.DropDownOpening += (_, _) => UpdateChecks();
+			// Stay open after a click, so several kinds can be toggled in one go.
+			filterItem.DropDown.Closing += (_, e) => e.Cancel = (e.CloseReason == ToolStripDropDownCloseReason.ItemClicked);
+			items.Add(filterItem);
+		}
+
+		private void OpenLogLocation()
+		{
+			if (_logFileName != null)
+			{
+				Process.Start("explorer.exe", String.Format("/select,\"{0}\"", _logFileName.FullName));
+			}
+		}
+
+		private static LogLineFilter GetLineKind(string line)
+		{
+			if (s_errorPattern.IsMatch(line))
+			{
+				return LogLineFilter.Errors;
+			}
+			if (s_warningPattern.IsMatch(line))
+			{
+				return LogLineFilter.Warnings;
+			}
+			return LogLineFilter.Messages;
+		}
+
+		private bool IsLineVisible(string line) => (_filter & GetLineKind(line)) != 0;
 
 		protected override void OnCreateControl()
 		{
@@ -193,6 +322,7 @@ namespace UnrealGameSync
 		{
 			CloseFile();
 			Clear();
+			_logFileName = newLogFileName;
 			try
 			{
 				_logFileStream = FileReference.Open(newLogFileName, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read);
@@ -239,6 +369,26 @@ namespace UnrealGameSync
 
 		public void Clear()
 		{
+			_allLines.Clear();
+			ResetView();
+
+			_queuedLines = new ConcurrentQueue<string>();
+			if (_logFileStream != null)
+			{
+				try
+				{
+					_logFileStream.SetLength(0);
+				}
+				catch { }
+			}
+			Invalidate();
+		}
+
+		/// <summary>
+		/// Empties the visible lines and resets scrolling and selection, leaving the full line history alone.
+		/// </summary>
+		private void ResetView()
+		{
 			_lines.Clear();
 			_maxLineLength = 0;
 
@@ -255,17 +405,6 @@ namespace UnrealGameSync
 				SetScrollInfo(Handle, ScrollBarType.SbHorz, scrollInfo, true);
 				SetScrollInfo(Handle, ScrollBarType.SbVert, scrollInfo, true);
 			}
-
-			_queuedLines = new ConcurrentQueue<string>();
-			if (_logFileStream != null)
-			{
-				try
-				{
-					_logFileStream.SetLength(0);
-				}
-				catch { }
-			}
-			Invalidate();
 		}
 
 		public void ScrollToEnd()
@@ -322,6 +461,17 @@ namespace UnrealGameSync
 		}
 
 		private void AddLinesInternal(List<string> newLines)
+		{
+			_allLines.AddRange(newLines);
+
+			List<string> visibleLines = (_filter == LogLineFilter.All) ? newLines : newLines.Where(IsLineVisible).ToList();
+			if (visibleLines.Count > 0)
+			{
+				AddVisibleLines(visibleLines);
+			}
+		}
+
+		private void AddVisibleLines(List<string> newLines)
 		{
 			_lines.AddRange(newLines);
 
@@ -777,19 +927,12 @@ namespace UnrealGameSync
 				int selectMaxIdx;
 				ClipSelectionToLine(idx, out selectMinIdx, out selectMaxIdx);
 
-				Color textColor;
-				if (Regex.IsMatch(_lines[idx], "(?<!\\w)error[: ]", RegexOptions.IgnoreCase))
+				Color textColor = GetLineKind(_lines[idx]) switch
 				{
-					textColor = _errorColor;
-				}
-				else if (Regex.IsMatch(_lines[idx], "(?<!\\w)warning[: ]", RegexOptions.IgnoreCase))
-				{
-					textColor = _warningColor;
-				}
-				else
-				{
-					textColor = _textColor;
-				}
+					LogLineFilter.Errors => _errorColor,
+					LogLineFilter.Warnings => _warningColor,
+					_ => _textColor,
+				};
 
 				int textY = (idx - _scrollLine) * _fontSize.Height;
 				if (selectMinIdx > 0)

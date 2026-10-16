@@ -431,6 +431,13 @@ namespace UnrealGameSync
 		// splitter keeps its designer-supplied proportional position.
 		public int LogWindowHeight { get; set; }
 
+		// Which kinds of line this tab's log shows, and whether clicking its caption collapses it. Default to true so
+		// that settings saved before these existed load as everything shown and the caption working as it did.
+		public bool ShowLogMessages { get; set; } = true;
+		public bool ShowLogWarnings { get; set; } = true;
+		public bool ShowLogErrors { get; set; } = true;
+		public bool AllowLogCaptionToggle { get; set; } = true;
+
 		/// <summary>
 		/// Converts a stored "RRGGBB" tab color to a <see cref="Color"/>, returning null if it's missing or malformed.
 		/// </summary>

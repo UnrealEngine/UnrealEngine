@@ -577,6 +577,16 @@ namespace UnrealGameSync
 			}
 			Splitter.SetLogVisibility(_settings.ShowLogWindow);
 
+			// The log's filter and caption behaviour are per tab, like its height. The filter is applied before
+			// subscribing so that restoring it doesn't immediately write it back.
+			SyncLog.Filter = (_workspaceSettings.ShowLogMessages ? LogLineFilter.Messages : LogLineFilter.None)
+				| (_workspaceSettings.ShowLogWarnings ? LogLineFilter.Warnings : LogLineFilter.None)
+				| (_workspaceSettings.ShowLogErrors ? LogLineFilter.Errors : LogLineFilter.None);
+			SyncLog.OnFilterChanged += SyncLog_OnFilterChanged;
+			UpdateLogCaption(SyncLog.Filter);
+			Splitter.AllowCaptionToggle = _workspaceSettings.AllowLogCaptionToggle;
+			Splitter.CaptionMenu = CreateLogCaptionMenu();
+
 			BuildList.Items.Clear();
 			UpdateBuildList();
 			UpdateBuildSteps();
@@ -6289,6 +6299,54 @@ namespace UnrealGameSync
 				_workspaceSettings.LogWindowHeight = logHeight;
 				_workspaceSettings.Save(_logger);
 			}
+		}
+
+		/// <summary>
+		/// The menu behind the button at the right of the log's caption. Owned by the components container so it is
+		/// disposed with the tab.
+		/// </summary>
+		private ContextMenuStrip CreateLogCaptionMenu()
+		{
+			ContextMenuStrip menu = new ContextMenuStrip(components!);
+
+			ToolStripMenuItem minimizeItem = new ToolStripMenuItem("Minimize Log Window") { CheckOnClick = true, Checked = Splitter.AllowCaptionToggle };
+			minimizeItem.CheckedChanged += (_, _) =>
+			{
+				Splitter.AllowCaptionToggle = minimizeItem.Checked;
+
+				// Unticking it says "keep this log open", so open it if it's collapsed. Only done here, when the user
+				// changes it: doing it on startup would rewrite the app-wide ShowLogWindow setting from one tab.
+				if (!minimizeItem.Checked && !Splitter.IsLogVisible())
+				{
+					Splitter.SetLogVisibility(true);
+				}
+
+				_workspaceSettings.AllowLogCaptionToggle = minimizeItem.Checked;
+				_workspaceSettings.Save(_logger);
+			};
+			menu.Items.Add(minimizeItem);
+			menu.Items.Add("-");
+			SyncLog.AddLogMenuItems(menu.Items);
+
+			return menu;
+		}
+
+		private void SyncLog_OnFilterChanged(LogLineFilter filter)
+		{
+			_workspaceSettings.ShowLogMessages = (filter & LogLineFilter.Messages) != 0;
+			_workspaceSettings.ShowLogWarnings = (filter & LogLineFilter.Warnings) != 0;
+			_workspaceSettings.ShowLogErrors = (filter & LogLineFilter.Errors) != 0;
+			_workspaceSettings.Save(_logger);
+
+			UpdateLogCaption(filter);
+		}
+
+		// The filter is remembered across restarts, so say on the bar when it's hiding anything - otherwise a filter
+		// set days ago can make a clean log look empty, as if UGS had stopped logging.
+		private void UpdateLogCaption(LogLineFilter filter)
+		{
+			Splitter.Caption = (filter == LogLineFilter.All) ? "Log" : "Log (filtered)";
+			Splitter.Invalidate();
 		}
 
 		private void OptionsContextMenu_AutoResolveConflicts_Click(object sender, EventArgs e)

@@ -1,7 +1,6 @@
 # UGS Customizations
 
-Six additions to UnrealGameSync, documented together because they share a build and are
-maintained as one change:
+Seven additions to UnrealGameSync, documented together because they share a build:
 
 | Feature | Where it shows up |
 |---|---|
@@ -9,11 +8,12 @@ maintained as one change:
 | [Suggested GPU driver versions](#suggested-gpu-driver-versions) | Bottom of the Windows group in the **SDK Info** window |
 | [Custom tab labels](#custom-tab-labels) | Right-click a tab > **Labels > Custom...** |
 | [Remembered log panel height](#remembered-log-panel-height) | The **Log** splitter at the bottom of a workspace tab |
+| [Log filtering and log menu](#log-filtering-and-log-menu) | The button at the right of the **Log** bar, or right-click the log |
 | [Import / export of editor arguments](#import--export-of-editor-arguments) | **Import...** / **Export...** in the command line arguments dialog |
 | [Functionality column](#functionality-column) | Second column in the command line arguments dialog |
 
 [Building and running locally](#building-and-running-locally) and [troubleshooting](#troubleshooting)
-are shared across all six and covered once at the end.
+are shared across all seven and covered once at the end.
 
 ---
 
@@ -410,6 +410,69 @@ applied, and the rescaled value was then what got saved. Each session drifted fu
 `UpdateLogHeightFromSplitter` ignores any height below `Panel2MinSize`. Layout runs before the control
 has a usable size, and recording a height then produced zero — which, being the "never set" sentinel,
 didn't merely resize the log but discarded the saved value entirely.
+
+---
+
+# Log Filtering and Log Menu
+
+Filter the log down to messages, warnings or errors, similar to Unreal Engine's log filter, and get to
+the log file without hunting for it.
+
+The button at the right of the **Log** bar now opens a menu instead of collapsing the log:
+
+```
+Minimize Log Window          (checkmark)
+------------------------------
+Open Log Location...
+Filter Log  >  All           (checkmark while all three are on)
+               -----------
+               Messages      (checkmark)
+               Warnings      (checkmark)
+               Errors        (checkmark)
+```
+
+- **Minimize Log Window** — while ticked (the default), clicking the **Log** bar collapses and restores
+  the log as before. Untick it and clicking the bar does nothing, so the log can't be collapsed by
+  accident. Unticking it while the log is collapsed also opens the log, since unticking it means "keep
+  this log open". The button itself always works, so this can always be changed back
+- **Open Log Location...** — opens Explorer with this tab's log file selected
+- **Filter Log** — show or hide each kind of line, or click **All** to turn every kind back on. The
+  submenu stays open while you click, so several can be changed in one go
+
+Right-clicking inside the log now starts with the same **Open Log Location...** and **Filter Log** items,
+followed by the existing **Copy**, **Select All** and **Clear**.
+
+What counts as a warning or an error is exactly what the log already colours: a line containing the
+word `error` is red and filtered as an error, `warning` is yellow and filtered as a warning, and
+everything else is a message. Filtering only changes what's shown. Every line is kept, so turning a
+kind back on brings its lines back, and **Copy** copies what's on screen.
+
+All of this is **per tab**, like the log height, and remembered across restarts. Because a filter
+outlives the session, the bar reads **Log (filtered)** whenever any kind is hidden, so a filter set days
+ago can't make the log look mysteriously empty.
+
+## Where settings are stored
+
+In the per-workspace file, alongside `LogWindowHeight`:
+
+```
+<workspace_root>\.ugs\settings.json
+```
+
+`ShowLogMessages`, `ShowLogWarnings`, `ShowLogErrors` and `AllowLogCaptionToggle`, all `true` by
+default, so a workspace saved before these existed shows everything and keeps the old bar behaviour.
+
+## Implementation notes
+
+`LogControl` keeps every line in `_allLines` and the visible subset in `_lines`. Drawing, selection,
+copy and scrolling all read `_lines` unchanged, so filtering only decides what goes into it; changing
+the filter rebuilds it from `_allLines`. One `GetLineKind` classifier serves both the colouring and the
+filter, so they can't disagree. `AddLogMenuItems` builds **Open Log Location...** and **Filter Log** and is
+called for both menus.
+
+`LogSplitContainer` gained `CaptionMenu`, shown when the caption's button is clicked, and
+`AllowCaptionToggle`, which the bar click checks. `WorkspaceControl` builds the caption menu, inside its
+`components` container so it's disposed with the tab, and handles the per-tab settings.
 
 ---
 

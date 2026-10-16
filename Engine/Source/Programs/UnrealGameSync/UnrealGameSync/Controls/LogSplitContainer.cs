@@ -13,6 +13,9 @@ namespace UnrealGameSync
 
 		bool _hoverOverClose;
 		bool _mouseDownOverClose;
+		// Where the current press started. Unlike _mouseDownOverClose, which drives painting, it isn't cleared when the
+		// pointer leaves the control mid-press.
+		bool _pressStartedOnButton;
 		bool _logVisible = true;
 		bool _splitterMoved = false;
 		bool _changingLogVisibility = false;
@@ -96,6 +99,20 @@ namespace UnrealGameSync
 		/// raised for every intermediate position, so handlers can persist the value without throttling.
 		/// </summary>
 		public event Action<int>? OnLogHeightChanged;
+
+		/// <summary>
+		/// Menu shown when the button at the right of the caption is clicked. Without one, that button toggles the log
+		/// like the rest of the caption.
+		/// </summary>
+		[DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+		public ContextMenuStrip? CaptionMenu { get; set; }
+
+		/// <summary>
+		/// Whether clicking the caption shows and hides the log. Turning it off stops the log being collapsed by
+		/// accident; it can still be resized by dragging.
+		/// </summary>
+		[DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+		public bool AllowCaptionToggle { get; set; } = true;
 
 		[Browsable(true)]
 		[DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -309,8 +326,9 @@ namespace UnrealGameSync
 		protected override void OnMouseDown(MouseEventArgs e)
 		{
 			_splitterMoved = false;
+			_pressStartedOnButton = CloseButtonRectangle.Contains(e.Location);
 
-			if (CloseButtonRectangle.Contains(e.Location))
+			if (_pressStartedOnButton)
 			{
 				_mouseDownOverClose = _hoverOverClose;
 			}
@@ -322,15 +340,33 @@ namespace UnrealGameSync
 
 		protected override void OnMouseUp(MouseEventArgs e)
 		{
+			bool pressStartedOnButton = _pressStartedOnButton;
+			bool releasedOnButton = CloseButtonRectangle.Contains(e.Location);
+			_pressStartedOnButton = false;
 			_mouseDownOverClose = false;
 
 			base.OnMouseUp(e);
 
 			if (e.Button.HasFlag(MouseButtons.Left))
 			{
-				if (!_splitterMoved)
+				if (CaptionMenu != null && pressStartedOnButton)
 				{
-					SetLogVisibility(!IsLogVisible());
+					// A press that starts on the button belongs to the button, as with any button: releasing elsewhere
+					// cancels it, rather than counting as a click on the caption and collapsing the log.
+					if (releasedOnButton)
+					{
+						// Right-aligned under the button, so the menu opens towards the log rather than off-screen.
+						Rectangle button = CloseButtonRectangle;
+						CaptionMenu.Show(this, new Point(button.Right, button.Bottom), ToolStripDropDownDirection.BelowLeft);
+						ProgramApplicationContext.GetThemeManager()?.ApplyThemeRecursively(CaptionMenu);
+					}
+				}
+				else if (!_splitterMoved)
+				{
+					if (AllowCaptionToggle)
+					{
+						SetLogVisibility(!IsLogVisible());
+					}
 				}
 				else if (_logVisible)
 				{
@@ -447,6 +483,8 @@ namespace UnrealGameSync
 			_inactiveCaptionText = themeManager.Theme.InactiveCaptionText;
 		}
 
-		Rectangle CloseButtonRectangle => new Rectangle(ClientRectangle.Right - 20, SplitterDistance, 20, SplitterWidth);
+		// A square as tall as the caption. SplitterWidth follows the caption font, as the drawn button does, so the
+		// clickable area grows with display scaling instead of staying a fixed 20px that the button outgrows.
+		Rectangle CloseButtonRectangle => new Rectangle(ClientRectangle.Right - SplitterWidth, SplitterDistance, SplitterWidth, SplitterWidth);
 	}
 }
