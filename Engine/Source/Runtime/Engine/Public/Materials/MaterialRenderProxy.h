@@ -271,7 +271,7 @@ public:
 
 	int32 GetExpressionCacheSerialNumber() const { return UniformExpressionCacheSerialNumber; }
 
-#if WITH_EDITOR
+#if WITH_EDITOR || WITH_ODSC
 	 // Changes every time any proxy releases a cached uniform buffer. Used to provoke an update of the Nanite shading bins.
 	static uint32 GetReleasedUniformBufferSerialNumber() { return ReleasedUniformBufferSerialNumber; }
 #endif
@@ -329,7 +329,9 @@ private:
 	 * Lock that guards the access to the render proxy map
 	 */
 	static ENGINE_API FCriticalSection MaterialRenderProxyMapLock;
+#endif
 
+#if WITH_EDITOR || WITH_ODSC
 	static ENGINE_API std::atomic<uint32> ReleasedUniformBufferSerialNumber;
 #endif
 

@@ -2,20 +2,24 @@
 
 #include "NaniteMaterialsSceneExtension.h"
 
-#include "ScenePrivate.h"
+#include "Async/ParallelFor.h"
 #include "IndirectLightingSceneExtension.h"
-#include "RenderUtils.h"
-#include "SpanAllocatorStatsSceneContext.h"
-#include "NaniteShading.h"
-#include "NaniteDrawList.h"
-#include "NaniteSceneProxy.h"
-#include "Lumen/LumenSceneCardCapture.h"
 #include "LogRenderer.h"
+#include "Lumen/LumenSceneCardCapture.h"
 #include "MaterialCache/MaterialCacheMeshProcessor.h"
 #include "Materials/MaterialRenderProxy.h"
-#include "PrimitiveTracing.h"
-#include "Async/ParallelFor.h"
 #include "Misc/App.h"
+#include "NaniteDrawList.h"
+#include "NaniteSceneProxy.h"
+#include "NaniteShading.h"
+#include "PrimitiveTracing.h"
+#include "RenderUtils.h"
+#include "ScenePrivate.h"
+#include "SpanAllocatorStatsSceneContext.h"
+
+#if WITH_ODSC
+#include "ODSC/ODSCManager.h"
+#endif
 
 static TAutoConsoleVariable<int32> CVarNaniteMaterialDataBufferMinSizeBytes(
 	TEXT("r.Nanite.MaterialBuffers.MaterialDataMinSizeBytes"),
@@ -85,7 +89,7 @@ static TAutoConsoleVariable<bool> CVarNaniteCacheMaterialBinsAsync(
 	TEXT("Whether to cache raster and shading bins for Nanite materials in an async task."),
 	ECVF_RenderThreadSafe);
 
-#if WITH_EDITOR
+#if WITH_EDITOR || WITH_ODSC
 static TAutoConsoleVariable<bool> CVarNaniteRefreshStaleMaterialUB(
 	TEXT("r.Nanite.MaterialBins.RefreshStaleMaterialUB"),
 	true,
@@ -492,11 +496,19 @@ void FMaterialsSceneExtension::RemoveCachedNaniteMaterialBins(FPrimitiveBinsWrit
 	SetNaniteRasterBinsRenderCustomDepth(ScenePrimitiveId, false);
 }
 
-#if WITH_EDITOR
+#if WITH_EDITOR || WITH_ODSC
 
 void FMaterialsSceneExtension::MarkPrimitivesWithStaleMaterialBins()
 {
 	check(IsInRenderingThread());
+
+#if !WITH_EDITOR
+	// Outside the editor an ODSC update is the only release that is not followed by a render state recreate.
+	if (!FODSCManager::IsODSCActive())
+	{
+		return;
+	}
+#endif
 
 	if (!CVarNaniteRefreshStaleMaterialUB.GetValueOnRenderThread())
 	{
@@ -601,7 +613,7 @@ void FMaterialsSceneExtension::MarkPrimitivesWithStaleMaterialBins()
 		NumMarked, StaleBinIds.Num());
 }
 
-#endif // WITH_EDITOR
+#endif // WITH_EDITOR || WITH_ODSC
 
 void FMaterialsSceneExtension::WaitForCacheMaterialBinsTask() const
 {
@@ -950,7 +962,7 @@ void FMaterialsSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilde
 		SceneData->CompletedStaticMeshUpdates.Reset();
 	}
 
-#if WITH_EDITOR
+#if WITH_EDITOR || WITH_ODSC
 	// Marking here rather than in PostStaticMeshUpdate puts the primitives in PrimitivesNeedingBinUpdate before that
 	// pass builds its filter, so the rebuild lands this update.
 	SceneData->MarkPrimitivesWithStaleMaterialBins();

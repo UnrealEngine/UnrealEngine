@@ -1086,7 +1086,7 @@ void FMaterialRenderProxy::ReleaseCachedUniformBuffer(FUniformBufferRHIRef& Unif
 	if (IsValidRef(UniformBuffer))
 	{
 		UniformBuffer = nullptr;
-#if WITH_EDITOR
+#if WITH_EDITOR || WITH_ODSC
 		++ReleasedUniformBufferSerialNumber;
 #endif
 	}
@@ -1115,8 +1115,10 @@ bool FMaterialRenderProxy::HasDeferredUniformExpressionCacheRequests()
 #if WITH_EDITOR
 TSet<FMaterialRenderProxy*> FMaterialRenderProxy::MaterialRenderProxyMap;
 FCriticalSection FMaterialRenderProxy::MaterialRenderProxyMapLock;
-std::atomic<uint32> FMaterialRenderProxy::ReleasedUniformBufferSerialNumber { 0u };
 #endif // WITH_EDITOR
+#if WITH_EDITOR || WITH_ODSC
+std::atomic<uint32> FMaterialRenderProxy::ReleasedUniformBufferSerialNumber { 0u };
+#endif
 TSet<FMaterialRenderProxy*> FMaterialRenderProxy::DeferredUniformExpressionCacheRequests;
 UE::FMutex FMaterialRenderProxy::DeferredUniformExpressionCacheRequestsMutex;
 
