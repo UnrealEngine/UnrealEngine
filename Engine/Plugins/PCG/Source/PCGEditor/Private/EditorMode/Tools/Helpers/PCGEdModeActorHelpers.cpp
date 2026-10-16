@@ -5,6 +5,8 @@
 #include "PCGComponentBase.h"
 #include "PCGGraph.h"
 #include "ActorFactories/ActorFactoryEmptyActor.h"
+#include "Engine/Level.h"
+#include "Engine/World.h"
 #include "Helpers/PCGActorHelpers.h"
 
 #define LOCTEXT_NAMESPACE "PCGEditorMode"
@@ -34,14 +36,17 @@ namespace UE::PCG::EditorMode
 
 		AActor* SpawnWorking(UWorld* World, const FTransform& Transform, TSubclassOf<AActor> ActorClass)
 		{
-			if (!UPCGActorHelpers::IsClassAllowedToSpawn(ActorClass))
+			if (!ensure(World && World->PersistentLevel) || !UPCGActorHelpers::IsClassAllowedToSpawn(ActorClass))
 			{
 				return nullptr;
 			}
 
+			ULevel* Level = World->PersistentLevel;
+
 			FActorSpawnParameters SpawnParams;
-			SpawnParams.Name = DefaultWorkingActorName;
-			SpawnParams.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Requested;
+			// SpawnActor doesn't give transient actors a globally unique name, but the actor needs one to be made external on Apply.
+			SpawnParams.Name = FActorSpawnUtils::MakeUniqueActorName(Level, ActorClass, DefaultWorkingActorName, Level->ShouldCreateNewExternalActors());
+			SpawnParams.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Required_ErrorAndReturnNull;
 			// Actor needs to be transactional, otherwise it can't be deleted.
 			SpawnParams.ObjectFlags = RF_Transient | RF_Transactional;
 
