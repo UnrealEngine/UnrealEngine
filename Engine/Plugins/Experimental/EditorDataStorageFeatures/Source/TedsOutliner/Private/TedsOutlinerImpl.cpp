@@ -45,6 +45,7 @@
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "Filters/FilterBase.h"
+#include "ScopedTransaction.h"
 #include "Widgets/SWidget.h"
 
 #define LOCTEXT_NAMESPACE "TedsOutliner"
@@ -597,6 +598,8 @@ void FTedsOutlinerImpl::SetSelection(const TArray<DataStorage::RowHandle>& InSel
 	{
 		return;
 	}
+
+	const FScopedTransaction Transaction(LOCTEXT("SelectOutlinerItems", "Select Outliner Items"));
 
 	// Clear the current selection first using the UTypedElementSelectionSet
 	ClearSelection();
