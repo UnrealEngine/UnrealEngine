@@ -22,7 +22,7 @@ class UNavLocalGridManager;
 
 #define GET_AI_CONFIG_VAR(a) (GetDefault<UAISystem>()->a)
 
-UCLASS(config=Engine, defaultconfig, MinimalAPI)
+UCLASS(config=Engine, defaultconfig, MinimalAPI, meta=(PythonType))
 class UAISystem : public UAISystemBase
 {
 	GENERATED_BODY()
