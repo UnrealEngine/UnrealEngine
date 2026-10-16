@@ -3,6 +3,7 @@
 #pragma once
 
 #if WITH_EDITOR
+#include "Delegates/Delegate.h"
 #include "PoseSearch/PoseSearchDerivedDataKey.h"
 #include "TickableEditorObject.h"
 #include "UObject/GCObject.h"
@@ -37,7 +38,16 @@ namespace UE::PoseSearch
 	{
 	public:
 		static UE_API EAsyncBuildIndexResult RequestAsyncBuildIndex(const UPoseSearchDatabase* Database, ERequestAsyncBuildFlag Flag);
-		
+
+		// Broadcast on the game thread once an indexing task for Database terminates with Success or Failed, whoever requested it
+		// (RequestAsyncBuildIndex callers, UPoseSearchDatabase::PostLoad, editor modifications), so project code can react to a
+		// pre-existing request without having to kick off its own and WaitForCompletion on it.
+		// Cancelled tasks don't broadcast: the next RequestAsyncBuildIndex on that Database starts a new task that will.
+		// Database is valid for the duration of the broadcast and its search index is already set on Success.
+		// The broadcast happens outside the internal Mutex, so handlers are free to call RequestAsyncBuildIndex or wait on threads that do.
+		DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAsyncBuildIndexCompleted, const UPoseSearchDatabase*, EAsyncBuildIndexResult);
+		static UE_API FOnAsyncBuildIndexCompleted OnAsyncBuildIndexCompleted;
+
 		static void Clear();
 
 	private:
