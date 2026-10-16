@@ -531,6 +531,9 @@ void FEntityStreamingStateMachine::SetStreamingCellState(TNotNull<FStreamingCell
 #endif // DO_CHECK
 	};
 
+	// Queue consumers check the cell state on another thread, so enqueue only after the state is written.
+	TSpscQueue<FStreamingCellInstance*>* TargetQueue = nullptr;
+
 	switch (InStreamingCell->State)
 	{
 		case FStreamingCellInstance::EState::Unloaded:
@@ -556,7 +559,7 @@ void FEntityStreamingStateMachine::SetStreamingCellState(TNotNull<FStreamingCell
 			switch (InTargetState)
 			{
 				case FStreamingCellInstance::EState::Loaded:
-					LoadedQueue.Enqueue(InStreamingCell);
+					TargetQueue = &LoadedQueue;
 					break;
 				case FStreamingCellInstance::EState::Unloaded:
 					check(InStreamingCell->bIsTransitioning);
@@ -595,7 +598,7 @@ void FEntityStreamingStateMachine::SetStreamingCellState(TNotNull<FStreamingCell
 						InStreamingCell->bIsTransitioning = true;
 						InStreamingCell->AssetUserData->NumTransitioningCells++;
 					}
-					PendingInitQueue.Enqueue(InStreamingCell);
+					TargetQueue = &PendingInitQueue;
 					break;
 				default:
 					checkNoEntry();
@@ -610,7 +613,7 @@ void FEntityStreamingStateMachine::SetStreamingCellState(TNotNull<FStreamingCell
 			switch (InTargetState)
 			{
 				case FStreamingCellInstance::EState::Loaded:
-					LoadedQueue.Enqueue(InStreamingCell);
+					TargetQueue = &LoadedQueue;
 					InitializeCell = nullptr;
 					break;
 				case FStreamingCellInstance::EState::Initialize:
@@ -657,7 +660,7 @@ void FEntityStreamingStateMachine::SetStreamingCellState(TNotNull<FStreamingCell
 					check(!InStreamingCell->bIsTransitioning);
 					InStreamingCell->bIsTransitioning = true;
 					InStreamingCell->AssetUserData->NumTransitioningCells++;
-					PendingUninitQueue.Enqueue(InStreamingCell);
+					TargetQueue = &PendingUninitQueue;
 					break;
 				default:
 					checkNoEntry();
@@ -701,7 +704,7 @@ void FEntityStreamingStateMachine::SetStreamingCellState(TNotNull<FStreamingCell
 					break;
 				case FStreamingCellInstance::EState::Loaded:
 					InStreamingCell->LoadedEntities.Empty();
-					LoadedQueue.Enqueue(InStreamingCell);
+					TargetQueue = &LoadedQueue;
 					UninitializeCell = nullptr;
 					break;
 				default:
@@ -713,4 +716,9 @@ void FEntityStreamingStateMachine::SetStreamingCellState(TNotNull<FStreamingCell
 	UE_LOGF(LogEntityStreaming, Verbose, "Streaming cell '%ls' state change: '%ls'->'%ls'", *InStreamingCell->StreamingCell.Guid.ToString(EGuidFormats::Base36Encoded), *LexToString(InStreamingCell->State), *LexToString(InTargetState));
 
 	InStreamingCell->State = InTargetState;
+
+	if (TargetQueue)
+	{
+		TargetQueue->Enqueue(InStreamingCell);
+	}
 }
