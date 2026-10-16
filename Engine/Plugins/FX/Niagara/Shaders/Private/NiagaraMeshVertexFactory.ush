@@ -222,6 +222,10 @@ struct FVertexFactoryIntermediates
 	float3x3 TangentToLocal;
 	float TangentDeterminant;
 
+	/** Final tangent basis, computed up front so only these outputs (not the particle transforms) stay live across WPO and fog evaluation. */
+	float3 TangentToWorld0;
+	float4 TangentToWorld2;
+
 	/** Cached primitive and instance data */
 	FSceneDataIntermediates SceneData;
 };
@@ -524,6 +528,24 @@ float3x3 CalculateTangentToLocal(FVertexFactoryInput Input, out float TangentDet
 	return Result;
 }
 
+void CalcTangentToWorld(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates, out float3 TangentToWorld0, out float4 TangentToWorld2)
+{
+	const float3x3 TangentToLocal = Intermediates.TangentToLocal;
+
+	// Use the particle's unscaled transform for rotating normals to match static mesh
+	const float3x3 TransformNoScale = GetParticleTangentRotation(Intermediates);
+	const float3x3 TangentToWorld = mul(TangentToLocal, TransformNoScale);
+	const float DetSign = Intermediates.SceneData.InstanceData.DeterminantSign;
+
+	TangentToWorld0 = TangentToWorld[0];
+	TangentToWorld2 = float4(TangentToWorld[2], TangentBias(Intermediates.TangentDeterminant) * DetSign);
+	if ( NiagaraMeshVF.bUseScaleWithTangentBasis )
+	{
+		TangentToWorld0 = NiagaraSafeNormalize(TangentToWorld[0]);
+		TangentToWorld2.xyz = NiagaraSafeNormalize(TangentToWorld[2].xyz);
+	}
+}
+
 FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput Input)
 {
 	FVertexFactoryIntermediates Intermediates = (FVertexFactoryIntermediates)0;
@@ -730,6 +752,7 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 #endif // MANUAL_VERTEX_FETCH
 
 	Intermediates.TangentToLocal = CalculateTangentToLocal(Input, Intermediates.TangentDeterminant);
+	CalcTangentToWorld(Input, Intermediates, Intermediates.TangentToWorld0, Intermediates.TangentToWorld2);
 
 	return Intermediates;
 }
@@ -772,26 +795,6 @@ float3 VertexFactoryGetWorldNormal(FVertexFactoryInput Input, FVertexFactoryInte
 float3 VertexFactoryGetPositionForVertexLighting(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates, float3 TranslatedWorldPosition)
 {
 	return TranslatedWorldPosition;
-}
-
-void CalcTangentToWorld(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates, out float3 TangentToWorld0, out float4 TangentToWorld2)
-{
-	const float3x3 TangentToLocal = VertexFactoryGetTangentToLocal(Input, Intermediates);
-
-	// Use the particle's unscaled transform for rotating normals to match static mesh
-	const float3x3 TransformNoScale = GetParticleTangentRotation(Intermediates);
-	const float3x3 TangentToWorld = mul(TangentToLocal, TransformNoScale);
-	const float DetSign = Intermediates.SceneData.InstanceData.DeterminantSign;
-
-	// Note: We only normalize if using scale with the tangent basis, as the other path does not contain scale
-	//       If for some reason we need to add the normalize back in you will need to consider UE-195371 as some mesh data is 0,0,0
-	TangentToWorld0 = TangentToWorld[0];
-	TangentToWorld2 = float4(TangentToWorld[2], TangentBias(Intermediates.TangentDeterminant) * DetSign);
-	if ( NiagaraMeshVF.bUseScaleWithTangentBasis )
-	{
-		TangentToWorld0 = NiagaraSafeNormalize(TangentToWorld[0]);
-		TangentToWorld2.xyz = NiagaraSafeNormalize(TangentToWorld[2].xyz);
-	}	
 }
 
 FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates, FMaterialVertexParameters VertexParameters)
@@ -838,7 +841,8 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 
 
 	Interpolants.TangentToWorld0.w = 0;
-	CalcTangentToWorld(Input, Intermediates, Interpolants.TangentToWorld0.xyz, Interpolants.TangentToWorld2);
+	Interpolants.TangentToWorld0.xyz = Intermediates.TangentToWorld0;
+	Interpolants.TangentToWorld2 = Intermediates.TangentToWorld2;
 #if USE_WORLDVERTEXNORMAL_CENTER_INTERPOLATION
 	Interpolants.TangentToWorld2_Center = Interpolants.TangentToWorld2;
 #endif

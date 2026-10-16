@@ -59,7 +59,7 @@ void ComputeFreeIDs(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_GroupTh
 
 #else
 
-// Temporary buffer where we compute the number of elements to write before each input element.
+// Temporary buffer for the inclusive count of free IDs
 groupshared uint GroupWriteOffsets[2*THREADGROUP_SIZE];
 // The offset where this thread group will start writing its output.
 groupshared uint GroupWriteStart;
@@ -73,16 +73,9 @@ void ComputeFreeIDs(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_GroupTh
 
 	int OutBuffer = 0, InBuffer = 1;
 
-	// Evaluate predicate for each input slot, then shift down by one position because we need an exclusive sum.
-	if(Thread > 0)
-	{
-		uint IsFree = (IDToIndexTable[ParticleID - 1] == -1) ? 1 : 0;
-		GroupWriteOffsets[Thread] = IsFree;
-	}
-	else
-	{
-		GroupWriteOffsets[0] = 0;
-	}
+	uint IsFree = (IDToIndexTable[ParticleID] == -1) ? 1 : 0;
+	uint PrefixCount = IsFree;
+	GroupWriteOffsets[Thread] = PrefixCount;
 	GroupMemoryBarrierWithGroupSync();
 
 	// Compute prefix sum.
@@ -94,29 +87,27 @@ void ComputeFreeIDs(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_GroupTh
 		InBuffer = 1 - InBuffer;
 		if(Thread >= Offset)
 		{
-			GroupWriteOffsets[OutBuffer*THREADGROUP_SIZE + Thread] = GroupWriteOffsets[InBuffer*THREADGROUP_SIZE + Thread - Offset] + GroupWriteOffsets[InBuffer*THREADGROUP_SIZE + Thread];
+			PrefixCount += GroupWriteOffsets[InBuffer*THREADGROUP_SIZE + Thread - Offset];
 		}
-		else
+		if (Offset < THREADGROUP_SIZE / 2)
 		{
-			GroupWriteOffsets[OutBuffer*THREADGROUP_SIZE + Thread] = GroupWriteOffsets[InBuffer*THREADGROUP_SIZE + Thread];
+			GroupWriteOffsets[OutBuffer*THREADGROUP_SIZE + Thread] = PrefixCount;
+			GroupMemoryBarrierWithGroupSync();
 		}
-		GroupMemoryBarrierWithGroupSync();
 	}
 
-	if(Thread == 0)
+	if(Thread == THREADGROUP_SIZE - 1)
 	{
-		// Add the value of the last predicate to get the total number of IDs that this group will write.
-		uint LastIsFree = (IDToIndexTable[InputStart + THREADGROUP_SIZE - 1] == -1) ? 1 : 0;
-		uint NumGroupFreeIDs = GroupWriteOffsets[(OutBuffer + 1)*THREADGROUP_SIZE - 1] + LastIsFree;
+		uint NumGroupFreeIDs = PrefixCount;
 		// Add to the global write offset. The previous offset is where we start writing in the output buffer.
 		InterlockedAdd(RWFreeIDListSizes[FreeIDListIndex], NumGroupFreeIDs, GroupWriteStart);
 	}
 	GroupMemoryBarrierWithGroupSync();
 
-	if(IDToIndexTable[ParticleID] == -1)
+	if(IsFree)
 	{
 		// This is a free ID, output it.
-		uint WriteOffset = GroupWriteStart + GroupWriteOffsets[OutBuffer*THREADGROUP_SIZE + Thread];
+		uint WriteOffset = GroupWriteStart + PrefixCount - IsFree;
 		// TODO: consider buffering the results before writing to the output UAV.
 		RWFreeIDList[WriteOffset] = ParticleID;
 	}
