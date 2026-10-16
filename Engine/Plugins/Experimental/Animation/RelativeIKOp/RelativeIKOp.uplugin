@@ -23,7 +23,7 @@
 		{
 			"Name": "RelativeBodyAnimInfo",
 			"Type": "Runtime",
-			"LoadingPhase": "Default"
+			"LoadingPhase": "PreDefault"
 		},
 		{
 			"Name": "BodyIntersectIKOp",
