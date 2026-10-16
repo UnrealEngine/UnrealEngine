@@ -1682,10 +1682,10 @@ void FPImplRecastNavMesh::PostProcessPath(dtStatus FindPathStatus, FNavMeshPath&
 			// collect all custom links Ids
 			for (int32 Idx = 0; Idx < Path.PathCorridor.Num(); Idx++)
 			{
-				const dtOffMeshConnection* OffMeshCon = DetourNavMesh->getOffMeshConnectionByRef(Path.PathCorridor[Idx]);
-				if (OffMeshCon)
+				const FNavLinkId LinkId = GetNavLinkUserId(Path.PathCorridor[Idx]);
+				if (LinkId.IsValid())
 				{
-					Path.CustomNavLinkIds.Add(FNavLinkId(OffMeshCon->userId));
+					Path.CustomNavLinkIds.Add(LinkId);
 				}
 			}
 		}
@@ -1751,11 +1751,11 @@ bool FPImplRecastNavMesh::FindStraightPath(const FVector& StartLoc, const FVecto
 			// if there will be more "edge types" we change this implementation to something more generic
 			if (CustomLinks && (CurNodeFlags.PathFlags & DT_STRAIGHTPATH_OFFMESH_CONNECTION))
 			{
-				const dtOffMeshConnection* OffMeshCon = DetourNavMesh->getOffMeshConnectionByRef(CurVert->NodeRef);
-				if (OffMeshCon)
+				const FNavLinkId LinkId = GetNavLinkUserId(CurVert->NodeRef);
+				if (LinkId.IsValid())
 				{
-					CurVert->CustomNavLinkId.SetId(OffMeshCon->userId);
-					CustomLinks->Add(FNavLinkId(OffMeshCon->userId));
+					CurVert->CustomNavLinkId = LinkId;
+					CustomLinks->Add(LinkId);
 				}
 			}
 
@@ -2766,9 +2766,7 @@ bool FPImplRecastNavMesh::GetClosestPointOnPoly(NavNodeRef PolyID, const FVector
 
 FNavLinkId FPImplRecastNavMesh::GetNavLinkUserId(NavNodeRef LinkPolyID) const
 {
-	const dtOffMeshConnection* offmeshCon = DetourNavMesh ? DetourNavMesh->getOffMeshConnectionByRef(LinkPolyID) : nullptr;
-
-	return offmeshCon ? FNavLinkId(offmeshCon->userId) : FNavLinkId::Invalid;
+	return DetourNavMesh ? FNavLinkId(DetourNavMesh->getOffMeshUserIdByRef(LinkPolyID)) : FNavLinkId::Invalid;
 }
 
 bool FPImplRecastNavMesh::GetLinkEndPoints(NavNodeRef LinkPolyID, FVector& PointA, FVector& PointB) const
@@ -2792,13 +2790,7 @@ bool FPImplRecastNavMesh::GetLinkEndPoints(NavNodeRef LinkPolyID, FVector& Point
 
 bool FPImplRecastNavMesh::IsCustomLink(NavNodeRef PolyRef) const
 {
-	if (DetourNavMesh)
-	{
-		const dtOffMeshConnection* offMeshCon = DetourNavMesh->getOffMeshConnectionByRef(PolyRef);
-		return offMeshCon && FNavLinkId(offMeshCon->userId) != FNavLinkId::Invalid;
-	}
-
-	return false;
+	return GetNavLinkUserId(PolyRef).IsValid();
 }
 
 #if WITH_NAVMESH_CLUSTER_LINKS

@@ -2970,6 +2970,27 @@ const dtOffMeshConnection* dtNavMesh::getOffMeshConnectionByRef(dtPolyRef ref) c
 }
 
 //@UE BEGIN
+unsigned long long int dtNavMesh::getOffMeshUserIdByRef(dtPolyRef ref) const
+{
+	const dtMeshTile* tile = 0;
+	const dtPoly* poly = 0;
+	if (dtStatusFailed(getTileAndPolyByRef(ref, &tile, &poly)))
+		return 0;
+
+	const int polyIdx = (int)decodePolyIdPoly(ref);
+	if (const dtOffMeshConnection* con = getOffMeshConnectionByPolyIdx(tile, polyIdx))
+		return con->userId;
+
+#if WITH_NAVMESH_SEGMENT_LINKS
+	if (const dtOffMeshSegmentConnection* segCon = getOffMeshSegmentConnectionByPolyIdx(tile, polyIdx))
+		return segCon->userId;
+#endif // WITH_NAVMESH_SEGMENT_LINKS
+
+	return 0;
+}
+//@UE END
+
+//@UE BEGIN
 #if WITH_NAVMESH_SEGMENT_LINKS
 const dtOffMeshSegmentConnection* dtNavMesh::getOffMeshSegmentConnectionByRef(dtPolyRef ref) const
 {

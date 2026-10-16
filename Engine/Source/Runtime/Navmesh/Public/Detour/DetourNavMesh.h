@@ -731,6 +731,13 @@ public:
 	}
 	//@UE END
 
+	//@UE BEGIN
+	/// Gets the user id of the specified off-mesh connection polygon, point or segment type.
+	///  @param[in]	ref		The polygon reference of the off-mesh connection.
+	/// @return The user id of the off-mesh connection, or 0 if the polygon reference is not valid or is not an off-mesh connection.
+	NAVMESH_API unsigned long long int getOffMeshUserIdByRef(dtPolyRef ref) const;
+	//@UE END
+
 	/// Updates area and flags for specified off-mesh connection: point type
 	///  @param[in] userId	User Id of connection
 	///	 @param[in] newArea	Area code to apply
