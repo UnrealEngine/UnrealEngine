@@ -15,26 +15,26 @@ namespace UE::UAF
 
 	void FUAFPushCachedPoseAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
-		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "CachedPoseName", CachedPoseName);
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "CachedPoseKey", CachedPoseKey.GetDebugName());
 
-		if (!CachedPoseName.IsNone())
+		if (CachedPoseKey.IsValid())
 		{
-			if (const FPoseValueBundleCoWRef* FoundPose = Evaluator.FindCachedPose(CachedPoseName))
+			if (const FPoseValueBundleCoWRef* FoundPose = Evaluator.FindCachedPose(CachedPoseKey))
 			{
 				bHasWarnedMissingCachedPose = false;
 				UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "IsCachedPoseMissing", false);
-				
+
 				// Push a non-owning immutable reference to the cached pose. Because the cache entry is only written once per eval pass the reference stays valid for the rest of the pass. 
 				// Downstream ops that need to mutate will pay the copy cost lazily via GetMutable().
-				// If we were to allow multi-writes per eval pass to the same cached pose name in the future, this would need to become a copy instead
+				// If we were to allow multi-writes per eval pass to the same cached pose key in the future, this would need to become a copy instead
 				Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeImmutable(*FoundPose));
 				return;
 			}
 
 			// E.g. a cache only layer that was disabled and pruned no longer writes its cache
 			UE_CLOGFMT(!bHasWarnedMissingCachedPose, LogAnimation, Warning,
-				"FUAFPushCachedPoseAnimOp::EvaluateValues: No pose is cached under '{PoseName}' in this evaluation. Pushing a ref pose instead. [Host: {HostName}]",
-				CachedPoseName, GetPathNameSafe(Evaluator.GetHostObject()));
+				"FUAFPushCachedPoseAnimOp::EvaluateValues: No pose is cached under '{PoseKey}' in this evaluation. Pushing a ref pose instead. [Host: {HostName}]",
+				CachedPoseKey.ToString(), GetPathNameSafe(Evaluator.GetHostObject()));
 			bHasWarnedMissingCachedPose = true;
 		}
 
@@ -46,9 +46,9 @@ namespace UE::UAF
 		Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(EmptyBundle)));
 	}
 
-	void FUAFPushCachedPoseAnimOp::SetCachedPoseName(const FName InPoseName)
+	void FUAFPushCachedPoseAnimOp::SetCachedPoseKey(const FUAFCachedPoseKey& InKey)
 	{
-		CachedPoseName = InPoseName;
+		CachedPoseKey = InKey;
 		bHasWarnedMissingCachedPose = false;
 	}
 }

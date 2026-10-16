@@ -6,6 +6,7 @@
 #include "Misc/Optional.h"
 #include "Templates/NonNullPointer.h"
 #include "UAF/AnimOpCore/UAFAnimOpEvaluator.h"
+#include "UAF/AnimOpCore/UAFCachedPoseKey.h"
 #include "UAF/Attributes/UAFAttributeSchema.h"
 #include "UAF/UAFCoWRef.h"
 #include "UAF/AbstractSkeleton/LabelReference.h"
@@ -152,15 +153,13 @@ namespace UE::UAF
 		// Returns the value transformer map
 		[[nodiscard]] const FValueTransformerMapPtr& GetTransformerMap() const;
 		
-		// Caches a pose value bundle under the specified name for the duration of this evaluation pass.
-		// Each name may only be written once per pass — subsequent writes under the same name are ignored and logged as a warning.
-		// Read back via FindCachedPose.
-		UE_API void CachePose(const FName InPoseName, FPoseValueBundleCoWRef&& Value);
+		// Caches a pose value bundle under the specified key for the duration of this evaluation pass.
+		// Each key may be written once per pass. Subsequent writes are ignored and logged as a warning.
+		UE_API void CachePose(const FUAFCachedPoseKey& InKey, FPoseValueBundleCoWRef&& Value);
 
-		// Returns a pointer to a previously cached pose in the cached pose map, or nullptr if no entry exists under PoseName.
-		// Be aware that holding onto this pointer is not advised. 
-		// All cached poses are only valid during the current eval pass and the pointer may be invalidated during that pass if the map grows.
-		[[nodiscard]] UE_API const FPoseValueBundleCoWRef* FindCachedPose(const FName InPoseName) const;
+		// Returns a cached pose, or nullptr if the key is absent. The returned pointer may be invalidated
+		// by subsequent cache insertions and must not be retained beyond the current evaluation pass.
+		[[nodiscard]] UE_API const FPoseValueBundleCoWRef* FindCachedPose(const FUAFCachedPoseKey& InKey) const;
 		
 #if UAF_TRACE_ENABLED
 		// Shared per-frame debug context copied from the update pass for value tracing
@@ -174,8 +173,8 @@ namespace UE::UAF
 		// The internal context that controls what values we are producing
 		TArray<FUAFAnimOpValueEvaluationContext> EvaluationContextStack;
 		
-		// Named poses cached by ops during the current evaluation pass
-		TMap<FName, FPoseValueBundleCoWRef> CachedPoses;
+		// Poses cached by ops during the current evaluation pass
+		TMap<FUAFCachedPoseKey, FPoseValueBundleCoWRef> CachedPoses;
 
 		// Shared map of value transformers
 		FValueTransformerMapPtr ValueTransformerMap;

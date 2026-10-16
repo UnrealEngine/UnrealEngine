@@ -134,6 +134,7 @@ void UUAFLayerStack_EditorData::GenerateAnimNodeData(const FRigVMCompileSettings
 	UE::UAF::Layering::FLayerAnimNodeCreationContext LayerCreationContext(InSettings);
 	LayerCreationContext.LayerStack = LayerStack;
 	LayerCreationContext.Layer = BaseLayer;
+	LayerCreationContext.LayerIndex = 0;
 
 	if (!BaseLayer)
 	{
@@ -145,6 +146,7 @@ void UUAFLayerStack_EditorData::GenerateAnimNodeData(const FRigVMCompileSettings
 	{
 		return;
 	}
+	LayerStack->AnimNodeLayerConfig.BaseLayerName = BaseLayer->GetLayerName();
 
 	for (TObjectPtr<UUAFLayer>& Layer : Layers)
 	{
@@ -154,6 +156,8 @@ void UUAFLayerStack_EditorData::GenerateAnimNodeData(const FRigVMCompileSettings
 		}
 		
 		LayerCreationContext.Layer = Layer;
+		// The base layer takes index 0
+		LayerCreationContext.LayerIndex = LayerStack->AnimNodeLayerConfig.LayerNodeDescs.Num() + 1;
 		TInstancedStruct<UE::UAF::Layering::FUAFDefaultLayerNodeDesc> LayerDesc;
 		if (Layer->CreateLayerAnimNodeDesc(LayerCreationContext, LayerDesc))
 		{

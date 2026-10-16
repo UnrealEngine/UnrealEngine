@@ -25,7 +25,7 @@ enum class EUAFLayerState : uint8
 UENUM(BlueprintType)
 enum class EUAFLayerContentInputSource : uint8
 {
-	NestedInput			UMETA(DisplayName = "Nested Input", ToolTip = "The pose this layer is nested on: the output of the layer before this one, or on the base layer the pose handed to the layer stack from the outside. The pose is copied, so it stays available for this layer's own blend."),
+	NestedInput			UMETA(DisplayName = "Nested Input", ToolTip = "The pose this layer is nested on, cached before this layer's content evaluates: the pose handed to the layer stack on the base layer, the previous layer output on any other layer."),
 	CachedPose			UMETA(DisplayName = "Cached Pose", ToolTip = "A pose cached earlier in the same evaluation pass."),
 	Custom				UMETA(DisplayName = "Custom", ToolTip = "A subtree authored on this provider, for example an asset player or a nested layer stack."),
 	None				UMETA(DisplayName = "None", ToolTip = "Provide no input pose and let the content node fall back to whatever it does without one.")
@@ -93,8 +93,12 @@ namespace UE::UAF::Layering
 		// The stack this layer creation takes place in 
 		TObjectPtr<UUAFLayerStack> LayerStack = nullptr;
 	
-		// The layer currently being generated 
+		// The layer currently being generated
 		TObjectPtr<UUAFLayer> Layer = nullptr;
+
+		// Index of the layer in the layer stack at runtime: 0 for the base layer, N + 1 for FUAFLayerConfig::LayerNodeDescs[N].
+		// Not the index in the editor's layer list, disabled layers are not generated and take no index.
+		int32 LayerIndex = INDEX_NONE;
 	};
 }
 

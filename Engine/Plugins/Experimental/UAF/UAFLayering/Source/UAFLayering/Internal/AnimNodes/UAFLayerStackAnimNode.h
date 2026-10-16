@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AnimNodes/UAFLayerStackScope.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
@@ -28,7 +29,11 @@ namespace UE::UAF::Layering
 		// Base layer
 		UPROPERTY(EditAnywhere, Category = Layering)
 		FUAFAnimNodeDescEx BaseNodeDesc;
-		
+
+		// The name of the base layer
+		UPROPERTY(EditAnywhere, Category = Layering)
+		FName BaseLayerName = NAME_None;
+
 		// All additional layers and their content
 		UPROPERTY(EditAnywhere, Category = Layering)
 		TArray<TInstancedStruct<FUAFDefaultLayerNodeDesc>> LayerNodeDescs;
@@ -37,6 +42,7 @@ namespace UE::UAF::Layering
 		void Reset()
 		{
 			BaseNodeDesc = FUAFAnimNodeDescEx();
+			BaseLayerName = NAME_None;
 			LayerNodeDescs.Reset();
 		}
 #endif
@@ -102,6 +108,7 @@ namespace UE::UAF::Layering
 		UE_API void Reinitialize(FUAFAnimGraphUpdateContext& Context);
 		UE_API void Initialize(FUAFAnimGraphUpdateContext& Context);
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
+		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
 
 #if DO_CHECK
 		UE_API virtual uint32 ValidateAnimOps(uint32 NumAnimOpInputs) override;
@@ -112,7 +119,10 @@ namespace UE::UAF::Layering
 		
 		// Keeps track of the state of layers so we can prune or re-add them when needed
 		TArray<FUAFLayerSlot> LayerStateTracker;
-		
+
+		// Pushed while our layers update, see FUAFLayerStackScope
+		FUAFLayerStackScope LayerStackScope;
+
 #if WITH_EDITOR
 		int CompileCounter = 0;
 #endif

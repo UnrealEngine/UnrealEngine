@@ -52,34 +52,36 @@ namespace UE::UAF::Layering
 	}
 
 	FUAFLayerStackNode::FUAFLayerStackNode(FUAFAnimGraphUpdateContext& Context, const FUAFLayerStackNodeDesc& InLayers)
-		: FUAFAnimNode(Context) 
+		: FUAFAnimNode(Context)
 		, NodeDesc(InLayers)
 	{
 		InitializeAs<FUAFLayerStackNode>(Context);
-		
+
 		Initialize(Context);
 	}
-	
+
 	void FUAFLayerStackNode::Reinitialize(FUAFAnimGraphUpdateContext& Context)
 	{
 		ResetChildren();
 		LayerStateTracker.Reset();
 		SetPostAnimOp(nullptr);
-		
+
 		Initialize(Context);
 	}
-	
+
 	void FUAFLayerStackNode::Initialize(FUAFAnimGraphUpdateContext& Context)
 	{
+		LayerStackScope.BuildLayerNames(NodeDesc.LayerStack->AnimNodeLayerConfig);
+
 		if (NodeDesc.LayerStack->AnimNodeLayerConfig.BaseNodeDesc.IsValid())
 		{
-			// Create base layer 
+			// Create base layer
 			if (const FUAFAnimNodePtr BaseChild = NodeDesc.LayerStack->AnimNodeLayerConfig.BaseNodeDesc.Get()->CreateInstance(Context))
 			{
 				AddChild(BaseChild);
 			}
-			
-			// Create all other layers 
+
+			// Create all other layers
 			// Anim nodes will only be instantiated if they are active here
 			// Otherwise tracking their lifetime at runtime via the LayerStateTracker will instantiate them when needed
 			LayerStateTracker.Reserve(NodeDesc.LayerStack->AnimNodeLayerConfig.LayerNodeDescs.Num());
@@ -128,6 +130,8 @@ namespace UE::UAF::Layering
 		
 		FUAFAnimNode::PreUpdate(Context);
 
+		Context.PushScoped(&LayerStackScope);
+
 		// Trace the asset on the node, and an AssetInfo line to show up in the AssetInfo tracks
 		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", FConstStructView::Make(FUAFAssetTraceInfo(NodeDesc.LayerStack)));
 		UAF_TRACE_ASSETINFO(Context, GetDebugInstanceId(), NodeDesc.LayerStack, Context.GetTotalWeight(), "Asset");
@@ -173,6 +177,13 @@ namespace UE::UAF::Layering
 				}
 			}
 		}
+	}
+
+	void FUAFLayerStackNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
+	{
+		Context.PopScoped(&LayerStackScope);
+
+		FUAFAnimNode::PostUpdate(Context);
 	}
 
 #if DO_CHECK

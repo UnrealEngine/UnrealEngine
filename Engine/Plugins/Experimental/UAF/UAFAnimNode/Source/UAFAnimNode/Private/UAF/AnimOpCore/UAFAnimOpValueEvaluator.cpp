@@ -180,22 +180,22 @@ namespace UE::UAF
 		return false;
 	}
 
-	void FUAFAnimOpValueEvaluator::CachePose(const FName InPoseName, FPoseValueBundleCoWRef&& Value)
+	void FUAFAnimOpValueEvaluator::CachePose(const FUAFCachedPoseKey& InKey, FPoseValueBundleCoWRef&& Value)
 	{
-		if (FPoseValueBundleCoWRef* Existing = CachedPoses.Find(InPoseName))
+		if (CachedPoses.Contains(InKey))
 		{
-			// For now, we only allow writing to a cached pose once per eval pass - if an entry under that name already exists we emit a warning.
-			// If we identify a genuine use case to allow multi-writes to the same cached pose name within a frame we can revisit this limitation
-			UE_LOGFMT(LogAnimation, Warning, "A cached pose with the name {0} has already been written this frame - cannot write again", InPoseName);
+			// For now, we only allow writing to a cached pose once per eval pass - if an entry under that key already exists we emit a warning.
+			// If we identify a genuine use case to allow multi-writes to the same cached pose key within a frame we can revisit this limitation
+			UE_LOGFMT(LogAnimation, Warning, "Cached pose {PoseKey} has already been written during this evaluation pass. Subsequent writes are ignored.", InKey.ToString());
 		}
 		else
 		{
-			CachedPoses.Emplace(InPoseName, MoveTemp(Value));
+			CachedPoses.Emplace(InKey, MoveTemp(Value));
 		}
 	}
 
-	const FPoseValueBundleCoWRef* FUAFAnimOpValueEvaluator::FindCachedPose(const FName InPoseName) const
+	const FPoseValueBundleCoWRef* FUAFAnimOpValueEvaluator::FindCachedPose(const FUAFCachedPoseKey& InKey) const
 	{
-		return CachedPoses.Find(InPoseName);
+		return CachedPoses.Find(InKey);
 	}
 }

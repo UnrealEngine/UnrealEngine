@@ -3,7 +3,8 @@
 
 #include "Layers/UAFLayerContentProviderWithInput.h"
 
-#include "AnimNodes/UAFNestedLayerInputNode.h"
+#include "AnimNodes/UAFCacheLayerInputNode.h"
+#include "AnimNodes/UAFReadCachedLayerInputNode.h"
 #include "UAFLayeringStyle.h"
 #include "Layers/UAFLayer.h"
 #include "UAF/AnimNodes/UAFReadPoseFromCacheNode.h"
@@ -16,6 +17,16 @@
 
 bool FUAFLayerContentProviderWithInput::CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, UE::UAF::FUAFAnimNodeDescEx& OutAnimNodeData)
 {
+	const bool bReadsLayerInput = UsesInputPose() && InputSource == EUAFLayerContentInputSource::NestedInput;
+
+	if (bReadsLayerInput && LayerCreationContext.LayerIndex < 0)
+	{
+		LayerCreationContext.CompileSettings.ReportErrorf(
+			TEXT("Layer [%s] reads its layer input but has an invalid layer index (%d)."),
+			LayerCreationContext.Layer != nullptr ? *LayerCreationContext.Layer->GetLayerName().ToString() : TEXT("[INVALID]"), LayerCreationContext.LayerIndex);
+		return false;
+	}
+
 	UE::UAF::FUAFAnimNodeDescEx InputPoseNodeDesc;
 
 	if (UsesInputPose() && !CreateInputPoseAnimNodeDesc(LayerCreationContext, InputPoseNodeDesc))
@@ -23,7 +34,21 @@ bool FUAFLayerContentProviderWithInput::CreateLayerContentAnimNodeDesc(const UE:
 		return false;
 	}
 
-	return CreateContentAnimNodeDescWithInput(LayerCreationContext, InputPoseNodeDesc, OutAnimNodeData);
+	if (!CreateContentAnimNodeDescWithInput(LayerCreationContext, InputPoseNodeDesc, OutAnimNodeData))
+	{
+		return false;
+	}
+
+	if (bReadsLayerInput)
+	{
+		// Must be the only node of the layer content whose PreAnimOp uses the evaluation stack, so that it runs while the layer input is still on top.
+		// The modifiers UUAFLayer::CreateLayerContentAnimNodeDesc wraps around it afterwards only use PostAnimOps.
+		UE::UAF::Layering::FUAFCacheLayerInputNodeDesc CacheDesc;
+		CacheDesc.LayerIndex = LayerCreationContext.LayerIndex;
+		OutAnimNodeData.AddModifier(TInstancedStruct<UE::UAF::Layering::FUAFCacheLayerInputNodeDesc>::Make(CacheDesc));
+	}
+
+	return true;
 }
 
 bool FUAFLayerContentProviderWithInput::CreateInputPoseAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, UE::UAF::FUAFAnimNodeDescEx& OutInputPoseNodeDesc) const
@@ -32,8 +57,10 @@ bool FUAFLayerContentProviderWithInput::CreateInputPoseAnimNodeDesc(const UE::UA
 	{
 	case EUAFLayerContentInputSource::NestedInput:
 		{
-			// Pushes a copy of the pose already on the evaluation stack, which leaves it in place for this layer's blend to consume as its own input.
-			OutInputPoseNodeDesc = UE::UAF::FUAFAnimNodeDescEx::Make(TInstancedStruct<UE::UAF::Layering::FUAFNestedLayerInputNodeDesc>::Make(), {});
+			// Reads the layer input FUAFCacheLayerInputNode cached before the content evaluated, see CreateLayerContentAnimNodeDesc.
+			UE::UAF::Layering::FUAFReadCachedLayerInputNodeDesc ReadDesc;
+			ReadDesc.LayerIndex = LayerCreationContext.LayerIndex;
+			OutInputPoseNodeDesc = UE::UAF::FUAFAnimNodeDescEx::Make(TInstancedStruct<UE::UAF::Layering::FUAFReadCachedLayerInputNodeDesc>::Make(ReadDesc), {});
 			return true;
 		}
 	case EUAFLayerContentInputSource::CachedPose:

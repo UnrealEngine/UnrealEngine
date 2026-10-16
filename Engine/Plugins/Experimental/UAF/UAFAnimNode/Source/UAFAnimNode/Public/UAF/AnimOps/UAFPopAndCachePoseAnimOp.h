@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
+#include "UAF/AnimOpCore/UAFCachedPoseKey.h"
 
 #include "UAFPopAndCachePoseAnimOp.generated.h"
 
@@ -11,7 +12,7 @@
 
 namespace UE::UAF
 {
-	// Pops the top entry off the evaluation stack and moves it into the cache under the given CachedPoseName.
+	// Pops the top entry off the evaluation stack and moves it into the cache under the given key.
 	// Ownership transfers to the cache on the evaluator, the pose is no longer on the stack after this op runs.
 	// Cached entries live for the current eval pass and can be read back by FUAFPushCachedPoseAnimOp.
 	USTRUCT()
@@ -23,10 +24,13 @@ namespace UE::UAF
 		UE_API FUAFPopAndCachePoseAnimOp();
 		UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
 
-		UE_API void SetCachedPoseName(const FName InPoseName);
+		UE_API void SetCachedPoseKey(const FUAFCachedPoseKey& InKey);
 	private:
-		// Name to store the cached pose under. The same name is used to read it back later in the eval pass.
-		FName CachedPoseName = NAME_None;
+		// Key to store the cached pose under. The same key is used to read it back later in the eval pass.
+		FUAFCachedPoseKey CachedPoseKey;
+
+		// Set after logging the invalid key, so a key that stays invalid logs once and not every evaluation
+		bool bHasWarnedInvalidKey = false;
 	};
 }
 

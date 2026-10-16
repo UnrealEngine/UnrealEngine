@@ -2,6 +2,7 @@
 
 #include "UAF/AnimOps/UAFPopAndCachePoseAnimOp.h"
 
+#include "Logging/StructuredLog.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 
 namespace UE::UAF
@@ -14,23 +15,27 @@ namespace UE::UAF
 
 	void FUAFPopAndCachePoseAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
-		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "CachedPoseName", CachedPoseName);
+		UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "CachedPoseKey", CachedPoseKey.GetDebugName());
 
 		// Always pop to keep the stack accounting consistent with the (1,0) input/output.
-		// If no cache name is set the source is discarded, otherwise ownership moves into the cache map.
+		// If no valid key is set the source is discarded, otherwise ownership moves into the cache map.
 		FPoseValueBundleCoWRef Input = Evaluator.GetEvaluationStack().Pop();
-		if (!CachedPoseName.IsNone())
+		if (CachedPoseKey.IsValid())
 		{
-			Evaluator.CachePose(CachedPoseName, MoveTemp(Input));
+			Evaluator.CachePose(CachedPoseKey, MoveTemp(Input));
 		}
 		else
 		{
-			UE_LOGF(LogAnimation, Error, "Tried to cache a pose with an invalid Name, the pose will be popped but not cached.");
+			UE_CLOGFMT(!bHasWarnedInvalidKey, LogAnimation, Error,
+				"Tried to cache a pose with an invalid key, the pose will be popped but not cached. [Host: {HostName}]",
+				GetPathNameSafe(Evaluator.GetHostObject()));
+			bHasWarnedInvalidKey = true;
 		}
 	}
 
-	void FUAFPopAndCachePoseAnimOp::SetCachedPoseName(const FName InPoseName)
+	void FUAFPopAndCachePoseAnimOp::SetCachedPoseKey(const FUAFCachedPoseKey& InKey)
 	{
-		CachedPoseName = InPoseName;
+		CachedPoseKey = InKey;
+		bHasWarnedInvalidKey = false;
 	}
 }

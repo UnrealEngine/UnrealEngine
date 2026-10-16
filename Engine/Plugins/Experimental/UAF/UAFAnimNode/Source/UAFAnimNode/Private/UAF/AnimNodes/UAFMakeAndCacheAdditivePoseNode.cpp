@@ -15,8 +15,8 @@ namespace UE::UAF
 		InitializeAs<FUAFMakeAndCacheAdditivePoseNode>(Context);
 		InitializeModifier(Context, InDesc);
 
-		PushCachedPoseAnimOp.SetCachedPoseName(InDesc.CachedPoseName.GetValue(Context.GetVariablesOwner()));
-		CacheAdditivePoseAnimOp.SetCachedPoseName(InDesc.AdditiveCachedPoseName.GetValue(Context.GetVariablesOwner()));
+		PushCachedPoseAnimOp.SetCachedPoseKey(FUAFCachedPoseKey::FromName(InDesc.CachedPoseName.GetValue(Context.GetVariablesOwner())));
+		CacheAdditivePoseAnimOp.SetCachedPoseKey(FUAFCachedPoseKey::FromName(InDesc.AdditiveCachedPoseName.GetValue(Context.GetVariablesOwner())));
 
 		MakeDynamicAdditiveAnimOp.SetMeshSpaceAdditive(InDesc.bCreateMeshSpaceAdditive);
 
