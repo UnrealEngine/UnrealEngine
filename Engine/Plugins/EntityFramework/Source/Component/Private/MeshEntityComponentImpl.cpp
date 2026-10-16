@@ -739,6 +739,11 @@ FSceneInterface* FMeshEntityComponentImpl::GetScene() const
 	return nullptr;
 }
 
+FPrimitiveComponentId FMeshEntityComponentImpl::GetPrimitiveSceneId() const
+{
+	return PrimitiveSceneData.PrimitiveSceneId;
+}
+
 FPrimitiveSceneProxy* FMeshEntityComponentImpl::GetSceneProxy() const 
 {
 	return PrimitiveSceneData.SceneProxy;

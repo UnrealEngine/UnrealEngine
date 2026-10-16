@@ -18,6 +18,7 @@ class FRDGBuffer;
 class FRDGBufferSRV;
 class FSceneInterface;
 class FSkeletalMeshObject;
+class ISkinnedMeshComponent;
 class USkinnedMeshComponent;
 class USkinnedAsset;
 
@@ -93,7 +94,7 @@ class FOptimusHalfEdgeDataProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
 	FOptimusHalfEdgeDataProviderProxy(
-		USkinnedMeshComponent* InSkinnedMeshComponent, 
+		ISkinnedMeshComponent* InSkinnedMeshComponent, 
 		TArray<FHalfEdgeBuffers>& InOnDemandHalfEdgeBuffers);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface

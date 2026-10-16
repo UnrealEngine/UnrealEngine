@@ -13,6 +13,7 @@
 
 class FSceneInterface;
 class FSkeletalMeshObject;
+class ISkinnedMeshComponent;
 class FSkinnedMeshVertexAttributeDataInterfaceParameters;
 
 
@@ -86,7 +87,7 @@ class FOptimusSkinnedMeshVertexAttributeDataProviderProxy : public FComputeDataP
 {
 public:
 	FOptimusSkinnedMeshVertexAttributeDataProviderProxy(
-		USkinnedMeshComponent* InSkinnedMeshComponent,
+		ISkinnedMeshComponent* InSkinnedMeshComponent,
 		FName InAttributeName,
 		float InDefaultValue);
 

@@ -21,6 +21,16 @@ USkinnedAsset* FActorSkinnedMeshComponentInterface::GetSkinnedAsset() const
 	return USkinnedMeshComponent::GetSkinnedMeshComponent(this)->GetSkinnedAsset();
 }
 
+FSkeletalMeshObject* FActorSkinnedMeshComponentInterface::GetMeshObject() const
+{
+	return USkinnedMeshComponent::GetSkinnedMeshComponent(this)->MeshObject;
+}
+
+int32 FActorSkinnedMeshComponentInterface::GetPredictedLODLevel() const
+{
+	return USkinnedMeshComponent::GetSkinnedMeshComponent(this)->GetPredictedLODLevel();
+}
+
 IPrimitiveComponent* FActorSkinnedMeshComponentInterface::GetPrimitiveComponentInterface()
 {
 	return USkinnedMeshComponent::GetSkinnedMeshComponent(this)->GetPrimitiveComponentInterface();

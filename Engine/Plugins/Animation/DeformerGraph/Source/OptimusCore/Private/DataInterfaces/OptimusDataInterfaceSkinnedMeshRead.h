@@ -16,6 +16,7 @@ class FRDGBuffer;
 class FRDGBufferSRV;
 class FSceneInterface;
 class FSkeletalMeshObject;
+class ISkinnedMeshComponent;
 class FSkinnedMeshReadDataInterfaceParameters;
 class USkinnedMeshComponent;
 enum class EMeshDeformerOutputBuffer : uint8;
@@ -80,7 +81,11 @@ private:
 class FOptimusSkinnedMeshReadDataProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
-	FOptimusSkinnedMeshReadDataProviderProxy(USkinnedMeshComponent* InSkinnedMeshComponent, uint64 InInputMask, bool bInIsPrimaryComponent, FName InReaderExecutionGroup);
+	FOptimusSkinnedMeshReadDataProviderProxy(
+		ISkinnedMeshComponent* InSkinnedMeshComponent,
+		uint64 InInputMask,
+		bool bInIsPrimaryComponent,
+		FName InReaderExecutionGroup);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	bool IsValid(FValidationData const& InValidationData) const override;

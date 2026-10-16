@@ -2,6 +2,7 @@
 
 #include "OptimusSkinnedMeshComponentSource.h"
 
+#include "Components/ComponentInterfaces.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
@@ -38,7 +39,7 @@ TArray<FName> UOptimusSkinnedMeshComponentSource::GetExecutionDomains() const
 int32 UOptimusSkinnedMeshComponentSource::GetLodIndex(const UActorComponent* InComponent) const
 {
 	const USkinnedMeshComponent* SkinnedMeshComponent = Cast<USkinnedMeshComponent>(InComponent);
-	return SkinnedMeshComponent ? SkinnedMeshComponent->GetPredictedLODLevel() : 0;
+	return SkinnedMeshComponent ? SkinnedMeshComponent->GetSkinnedMeshComponentInterface()->GetPredictedLODLevel() : 0;
 }
 
 uint32 UOptimusSkinnedMeshComponentSource::GetDefaultNumInvocations(const UActorComponent* InComponent,
@@ -50,7 +51,7 @@ uint32 UOptimusSkinnedMeshComponentSource::GetDefaultNumInvocations(const UActor
 		return 0;
 	}
 
-	const FSkeletalMeshObject* SkeletalMeshObject = SkinnedMeshComponent->MeshObject;
+	const FSkeletalMeshObject* SkeletalMeshObject = SkinnedMeshComponent->GetSkinnedMeshComponentInterface()->GetMeshObject();
 	if (!SkeletalMeshObject)
 	{
 		return 0;
@@ -75,7 +76,7 @@ bool UOptimusSkinnedMeshComponentSource::GetComponentElementCountsForExecutionDo
 		return false;
 	}
 
-	const FSkeletalMeshObject* SkeletalMeshObject = SkinnedMeshComponent->MeshObject;
+	const FSkeletalMeshObject* SkeletalMeshObject = SkinnedMeshComponent->GetSkinnedMeshComponentInterface()->GetMeshObject();
 	if (!SkeletalMeshObject)
 	{
 		return false;

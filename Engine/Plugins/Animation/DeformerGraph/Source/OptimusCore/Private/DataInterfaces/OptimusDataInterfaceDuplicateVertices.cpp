@@ -2,6 +2,7 @@
 
 #include "OptimusDataInterfaceDuplicateVertices.h"
 
+#include "Components/ComponentInterfaces.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "ComponentSources/OptimusSkinnedMeshComponentSource.h"
 #include "ComputeFramework/ComputeKernelPermutationVector.h"
@@ -115,16 +116,17 @@ UComputeDataProvider* UOptimusDuplicateVerticesDataInterface::CreateDataProvider
 
 FComputeDataProviderRenderProxy* UOptimusDuplicateVerticesDataProvider::GetRenderProxy()
 {
-	return new FOptimusDuplicateVerticesDataProviderProxy(SkinnedMesh.Get());
+	return new FOptimusDuplicateVerticesDataProviderProxy(SkinnedMesh.IsValid() ? SkinnedMesh->GetSkinnedMeshComponentInterface() : nullptr);
 }
 
 
-FOptimusDuplicateVerticesDataProviderProxy::FOptimusDuplicateVerticesDataProviderProxy(USkinnedMeshComponent* SkinnedMeshComponent)
+FOptimusDuplicateVerticesDataProviderProxy::FOptimusDuplicateVerticesDataProviderProxy(ISkinnedMeshComponent* SkinnedMeshComponent)
 {
-	if (SkinnedMeshComponent != nullptr && SkinnedMeshComponent->IsRegistered())
+	IPrimitiveComponent* PrimitiveComponent = SkinnedMeshComponent ? SkinnedMeshComponent->GetPrimitiveComponentInterface() : nullptr;
+	if (PrimitiveComponent && PrimitiveComponent->IsRegistered())
 	{
-		SceneInterface = SkinnedMeshComponent->GetScene();
-		ComponentId = SkinnedMeshComponent->GetPrimitiveSceneId();
+		SceneInterface = PrimitiveComponent->GetScene();
+		ComponentId = PrimitiveComponent->GetPrimitiveSceneId();
 	}
 }
 

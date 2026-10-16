@@ -2,6 +2,7 @@
 
 #include "OptimusDataInterfaceSkeleton.h"
 
+#include "Components/ComponentInterfaces.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "ComputeFramework/ComputeKernelPermutationVector.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
@@ -126,18 +127,17 @@ UComputeDataProvider* UOptimusSkeletonDataInterface::CreateDataProvider(TObjectP
 
 FComputeDataProviderRenderProxy* UOptimusSkeletonDataProvider::GetRenderProxy()
 {
-	return new FOptimusSkeletonDataProviderProxy(SkinnedMesh.Get());
+	return new FOptimusSkeletonDataProviderProxy(SkinnedMesh.IsValid() ? SkinnedMesh->GetPrimitiveComponentInterface() : nullptr);
 }
 
 
-FOptimusSkeletonDataProviderProxy::FOptimusSkeletonDataProviderProxy(USkinnedMeshComponent* SkinnedMeshComponent)
+FOptimusSkeletonDataProviderProxy::FOptimusSkeletonDataProviderProxy(IPrimitiveComponent* PrimitiveComponent)
 {
-	if (SkinnedMeshComponent != nullptr && SkinnedMeshComponent->IsRegistered())
+	if (PrimitiveComponent && PrimitiveComponent->IsRegistered())
 	{
-		SceneInterface = SkinnedMeshComponent->GetScene();
-		ComponentId = SkinnedMeshComponent->GetPrimitiveSceneId();
+		SceneInterface = PrimitiveComponent->GetScene();
+		ComponentId = PrimitiveComponent->GetPrimitiveSceneId();
 	}
-	BoneRevisionNumber = SkinnedMeshComponent != nullptr ? SkinnedMeshComponent->GetBoneTransformRevisionNumber() : 0;
 }
 
 bool FOptimusSkeletonDataProviderProxy::IsValid(FValidationData const& InValidationData) const

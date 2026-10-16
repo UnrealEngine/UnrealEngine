@@ -12,5 +12,7 @@ public:
 	virtual void PostSkeletalHierarchyChange() override;
 #endif
 	virtual USkinnedAsset* GetSkinnedAsset() const override;
+	virtual FSkeletalMeshObject* GetMeshObject() const override;
+	virtual int32 GetPredictedLODLevel() const override;
 	virtual IPrimitiveComponent* GetPrimitiveComponentInterface() override;
 };

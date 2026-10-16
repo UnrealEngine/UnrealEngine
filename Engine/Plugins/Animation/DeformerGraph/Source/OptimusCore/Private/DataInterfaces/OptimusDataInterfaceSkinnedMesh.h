@@ -13,6 +13,7 @@
 
 class FSceneInterface;
 class FSkeletalMeshObject;
+class ISkinnedMeshComponent;
 class FSkinnedMeshDataInterfaceParameters;
 class USkinnedMeshComponent;
 
@@ -62,7 +63,7 @@ public:
 class FOptimusSkinnedMeshDataProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
-	FOptimusSkinnedMeshDataProviderProxy(USkinnedMeshComponent* SkinnedMeshComponent);
+	FOptimusSkinnedMeshDataProviderProxy(ISkinnedMeshComponent* SkinnedMeshComponent);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	virtual bool IsValid(FValidationData const& InValidationData) const override;

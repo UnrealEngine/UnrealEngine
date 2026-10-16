@@ -16,6 +16,7 @@ class UStaticMesh;
 class UStreamableRenderAsset;
 class USkinnedAsset;
 class FPrimitiveSceneProxy;
+class FSkeletalMeshObject;
 class UMaterialInterface;
 class HHitProxy;
 class FStreamingTextureLevelContext;
@@ -151,6 +152,8 @@ public:
 
 	virtual UWorld* GetWorld() const = 0;
 	virtual FSceneInterface* GetScene() const = 0;
+	// Scene id, valid between registration and unregistration (unlike GetSceneProxy(), which needs a render state).
+	virtual FPrimitiveComponentId GetPrimitiveSceneId() const = 0;
 	virtual FPrimitiveSceneProxy* GetSceneProxy() const = 0;
 	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const = 0;		
 	virtual void MarkRenderStateDirty() = 0;
@@ -233,6 +236,10 @@ public:
 	virtual void PostSkeletalHierarchyChange() = 0;
 #endif
 	virtual USkinnedAsset* GetSkinnedAsset() const = 0;
+	// Render-side skinning state, or null before the render state exists.
+	virtual FSkeletalMeshObject* GetMeshObject() const = 0;
+	// The LOD this host expects to render at, which a deformer sizes its dispatch against.
+	virtual int32 GetPredictedLODLevel() const = 0;
 
 	virtual IPrimitiveComponent* GetPrimitiveComponentInterface() = 0;
 	inline const IPrimitiveComponent* GetPrimitiveComponentInterface() const

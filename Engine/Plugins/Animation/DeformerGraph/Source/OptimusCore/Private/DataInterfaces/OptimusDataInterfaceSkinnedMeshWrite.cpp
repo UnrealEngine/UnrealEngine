@@ -2,6 +2,7 @@
 
 #include "OptimusDataInterfaceSkinnedMeshWrite.h"
 
+#include "Components/ComponentInterfaces.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 #include "ComputeWorkerInterface.h"
@@ -177,10 +178,11 @@ FComputeDataProviderRenderProxy* UOptimusSkinnedMeshWriteDataProvider::GetRender
 {
 	FOptimusSkinnedMeshWriteDataProviderProxy* Proxy = new FOptimusSkinnedMeshWriteDataProviderProxy();
 
-	if (SkinnedMesh.IsValid() && SkinnedMesh->IsRegistered())
+	IPrimitiveComponent* PrimitiveComponent = SkinnedMesh.IsValid() ? SkinnedMesh->GetPrimitiveComponentInterface() : nullptr;
+	if (PrimitiveComponent && PrimitiveComponent->IsRegistered())
 	{
-		Proxy->SceneInterface = SkinnedMesh->GetScene();
-		Proxy->ComponentId = SkinnedMesh->GetPrimitiveSceneId();
+		Proxy->SceneInterface = PrimitiveComponent->GetScene();
+		Proxy->ComponentId = PrimitiveComponent->GetPrimitiveSceneId();
 	}
 	Proxy->OutputMask = OutputMask;
 	Proxy->PerKernelMasks = PerKernelMasks;
@@ -192,7 +194,9 @@ FComputeDataProviderRenderProxy* UOptimusSkinnedMeshWriteDataProvider::GetRender
 
 #if WITH_EDITORONLY_DATA
 	Proxy->FrameNumber = GFrameNumber;
-	Proxy->SkeletalMeshAsset = Cast<USkeletalMesh>(SkinnedMesh->GetSkinnedAsset());
+	
+	ISkinnedMeshComponent* SkinnedMeshComponent = SkinnedMesh.IsValid() ? SkinnedMesh->GetSkinnedMeshComponentInterface() : nullptr;
+	Proxy->SkeletalMeshAsset = SkinnedMeshComponent ? Cast<USkeletalMesh>(SkinnedMeshComponent->GetSkinnedAsset()) : nullptr;
 	for (TUniquePtr<FMeshDeformerGeometryReadbackRequest>& Request : GeometryReadbackRequests)
 	{
 		Proxy->GeometryReadbackRequests.Add(MoveTemp(Request));

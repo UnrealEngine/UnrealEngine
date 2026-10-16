@@ -2,6 +2,7 @@
 
 #include "OptimusDataInterfaceSkinnedMeshVertexAttribute.h"
 
+#include "Components/ComponentInterfaces.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "SkeletalMeshDeformerHelpers.h"
 #include "OptimusDataTypeRegistry.h"
@@ -158,7 +159,8 @@ FComputeDataProviderRenderProxy* UOptimusSkinnedMeshVertexAttributeDataProvider:
 		}
 	}
 	
-	return new FOptimusSkinnedMeshVertexAttributeDataProviderProxy(SkinnedMeshComponent.Get(), AttributeName, DefaultValue);
+	ISkinnedMeshComponent* SkinnedComponent = SkinnedMeshComponent.IsValid() ? SkinnedMeshComponent->GetSkinnedMeshComponentInterface() : nullptr;
+	return new FOptimusSkinnedMeshVertexAttributeDataProviderProxy(SkinnedComponent, AttributeName, DefaultValue);
 }
 
 void UOptimusSkinnedMeshVertexAttributeDataProvider::SetDeformerInstance(UOptimusDeformerInstance* InInstance)
@@ -168,15 +170,16 @@ void UOptimusSkinnedMeshVertexAttributeDataProvider::SetDeformerInstance(UOptimu
 
 
 FOptimusSkinnedMeshVertexAttributeDataProviderProxy::FOptimusSkinnedMeshVertexAttributeDataProviderProxy(
-	USkinnedMeshComponent* InSkinnedMeshComponent, 
+	ISkinnedMeshComponent* InSkinnedMeshComponent, 
 	FName InAttributeName,
 	float InDefaultValue
 	)
 {
-	if (InSkinnedMeshComponent && InSkinnedMeshComponent->IsRegistered())
+	IPrimitiveComponent* PrimitiveComponent = InSkinnedMeshComponent ? InSkinnedMeshComponent->GetPrimitiveComponentInterface() : nullptr;
+	if (PrimitiveComponent && PrimitiveComponent->IsRegistered())
 	{
-		SceneInterface = InSkinnedMeshComponent->GetScene();
-		ComponentId = InSkinnedMeshComponent->GetPrimitiveSceneId();
+		SceneInterface = PrimitiveComponent->GetScene();
+		ComponentId = PrimitiveComponent->GetPrimitiveSceneId();
 	}
 	AttributeName = InAttributeName;
 	DefaultValue = InDefaultValue;

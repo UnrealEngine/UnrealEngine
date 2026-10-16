@@ -12,6 +12,7 @@
 #include "SkeletalRenderPublic.h"
 #include "Animation/SkinWeightProfileManager.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "Components/ComponentInterfaces.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "StructUtils/UserDefinedStruct.h"
 
@@ -581,7 +582,7 @@ void Optimus::RequestSkinWeightProfileForDeformer(USkeletalMeshComponent* InSkel
 	{
 		return;
 	}
-	FSkeletalMeshObject* SkeletalMeshObject = InSkeletalMeshComponent->MeshObject;
+	FSkeletalMeshObject* SkeletalMeshObject = InSkeletalMeshComponent->GetSkinnedMeshComponentInterface()->GetMeshObject();
 	if (!SkeletalMeshObject)
 	{
 		return;

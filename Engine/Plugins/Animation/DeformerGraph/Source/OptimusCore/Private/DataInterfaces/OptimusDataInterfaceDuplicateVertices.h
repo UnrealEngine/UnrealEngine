@@ -13,6 +13,7 @@
 class FDuplicateVerticesDataInterfaceParameters;
 class FSceneInterface;
 class FSkeletalMeshObject;
+class ISkinnedMeshComponent;
 class USkinnedMeshComponent;
 
 /** 
@@ -64,7 +65,7 @@ public:
 class FOptimusDuplicateVerticesDataProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
-	FOptimusDuplicateVerticesDataProviderProxy(USkinnedMeshComponent* SkinnedMeshComponent);
+	FOptimusDuplicateVerticesDataProviderProxy(ISkinnedMeshComponent* SkinnedMeshComponent);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	bool IsValid(FValidationData const& InValidationData) const override;

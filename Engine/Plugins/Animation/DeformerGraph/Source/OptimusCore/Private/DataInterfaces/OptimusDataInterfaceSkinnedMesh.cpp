@@ -2,6 +2,7 @@
 
 #include "OptimusDataInterfaceSkinnedMesh.h"
 
+#include "Components/ComponentInterfaces.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "SkeletalMeshDeformerHelpers.h"
 #include "OptimusDataDomain.h"
@@ -145,16 +146,17 @@ UComputeDataProvider* UOptimusSkinnedMeshDataInterface::CreateDataProvider(TObje
 
 FComputeDataProviderRenderProxy* UOptimusSkinnedMeshDataProvider::GetRenderProxy()
 {
-	return new FOptimusSkinnedMeshDataProviderProxy(SkinnedMesh.Get());
+	return new FOptimusSkinnedMeshDataProviderProxy(SkinnedMesh.IsValid() ? SkinnedMesh->GetSkinnedMeshComponentInterface() : nullptr);
 }
 
 
-FOptimusSkinnedMeshDataProviderProxy::FOptimusSkinnedMeshDataProviderProxy(USkinnedMeshComponent* SkinnedMeshComponent)
+FOptimusSkinnedMeshDataProviderProxy::FOptimusSkinnedMeshDataProviderProxy(ISkinnedMeshComponent* SkinnedMeshComponent)
 {
-	if (SkinnedMeshComponent && SkinnedMeshComponent->IsRegistered())
+	IPrimitiveComponent* PrimitiveComponent = SkinnedMeshComponent ? SkinnedMeshComponent->GetPrimitiveComponentInterface() : nullptr;
+	if (PrimitiveComponent && PrimitiveComponent->IsRegistered())
 	{
-		SceneInterface = SkinnedMeshComponent->GetScene();
-		ComponentId = SkinnedMeshComponent->GetPrimitiveSceneId();
+		SceneInterface = PrimitiveComponent->GetScene();
+		ComponentId = PrimitiveComponent->GetPrimitiveSceneId();
 	}
 }
 

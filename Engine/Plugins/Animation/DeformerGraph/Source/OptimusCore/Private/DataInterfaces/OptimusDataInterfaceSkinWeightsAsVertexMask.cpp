@@ -15,6 +15,7 @@
 #include "Nodes/OptimusNode_DataInterface.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Animation/SkinWeightProfileManager.h"
+#include "Components/ComponentInterfaces.h"
 #include "Components/SkeletalMeshComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OptimusDataInterfaceSkinWeightsAsVertexMask)
@@ -188,7 +189,8 @@ FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::Ge
 {
 	FOptimusSkinWeightsAsVertexMaskDataProviderProxy* Proxy = new FOptimusSkinWeightsAsVertexMaskDataProviderProxy();
 
-	if (SkeletalMesh.Get() && SkeletalMesh->MeshObject)
+	ISkinnedMeshComponent* SkinnedMeshInterface = SkeletalMesh.Get() ? SkeletalMesh->GetSkinnedMeshComponentInterface() : nullptr;
+	if (SkinnedMeshInterface && SkinnedMeshInterface->GetMeshObject())
 	{
 		const UOptimusSkinWeightsAsVertexMaskDataInterface* DataInterface = WeakDataInterface.Get();
 		UOptimusDeformerInstance* DeformerInstance = WeakDeformerInstance.Get();
@@ -275,10 +277,10 @@ FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::Ge
 		ExpandTowardsRoot = FMath::Max(0, ExpandTowardsRoot);
 		ExpandTowardsLeaf = FMath::Max(0, ExpandTowardsLeaf);
 		
-		FSkeletalMeshObject* SkeletalMeshObject = SkeletalMesh->MeshObject;
+		FSkeletalMeshObject* SkeletalMeshObject = SkinnedMeshInterface->GetMeshObject();
 		// Not a good idea to get lod from mesh object, which is from last frame and not updated until later by render thread.
 		// So using predicted lod level here, which mirrors the way we get lod during SendRenderDynamicData_Concurrent
-		const int32 CurrentLodIndex = SkeletalMesh->GetPredictedLODLevel();
+		const int32 CurrentLodIndex = SkinnedMeshInterface->GetPredictedLODLevel();
 		FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 		FSkeletalMeshLODRenderData const& CurrentLodRenderData = SkeletalMeshRenderData.LODRenderData[CurrentLodIndex];
 
@@ -295,7 +297,7 @@ FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::Ge
 				CachedSelectedBones.Reset();
 				CachedBoneIsSelectedPerSectionPerLod.Reset();
 				
-				const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetSkinnedAsset()->GetRefSkeleton();
+				const FReferenceSkeleton& RefSkeleton = SkinnedMeshInterface->GetSkinnedAsset()->GetRefSkeleton();
 				const bool bUnifiedBoneMap = SkeletalMeshRenderData.HasUnifiedBoneMap();
 
 				// Negative distance : Towards Root
@@ -403,10 +405,11 @@ FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::Ge
 					{
 						if (WeakThis.IsValid())
 						{
-							if (USkeletalMeshComponent* Mesh = WeakThis->SkeletalMesh.Get())
+							USkeletalMeshComponent* Mesh = WeakThis->SkeletalMesh.Get();
+							ISkinnedMeshComponent* SkinnedMeshInterface = Mesh ? Mesh->GetSkinnedMeshComponentInterface() : nullptr;
+							if (USkinnedAsset* SkinnedAsset = SkinnedMeshInterface ? SkinnedMeshInterface->GetSkinnedAsset() : nullptr)
 							{
-								const FReferenceSkeleton& RefSkeleton = Mesh->GetSkinnedAsset()->GetRefSkeleton();
-
+								const FReferenceSkeleton& RefSkeleton = SkinnedAsset->GetRefSkeleton();
 								const TArray<FTransform>& CurrentComponentSpaceBoneMatrix = Mesh->GetComponentSpaceTransforms();
 
 								for (int32 Index = 0; Index < CurrentComponentSpaceBoneMatrix.Num(); Index++)
@@ -426,10 +429,11 @@ FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::Ge
 			}
 			
 			
-			if (SkeletalMesh.IsValid() && SkeletalMesh->IsRegistered())
+			IPrimitiveComponent* PrimitiveComponent = SkeletalMesh.IsValid() ? SkeletalMesh->GetPrimitiveComponentInterface() : nullptr;
+			if (PrimitiveComponent && PrimitiveComponent->IsRegistered())
 			{
-				Proxy->SceneInterface = SkeletalMesh->GetScene();
-				Proxy->ComponentId = SkeletalMesh->GetPrimitiveSceneId();
+				Proxy->SceneInterface = PrimitiveComponent->GetScene();
+				Proxy->ComponentId = PrimitiveComponent->GetPrimitiveSceneId();
 			}
 			Proxy->SkinWeightProfile = SkinWeightProfile;
 			Proxy->BoneIsSelectedPerSectionPerLod = CachedBoneIsSelectedPerSectionPerLod;

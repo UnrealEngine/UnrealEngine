@@ -17,6 +17,7 @@ public:
 
 	UWorld* GetWorld() const override;
 	FSceneInterface* GetScene() const override;
+	FPrimitiveComponentId GetPrimitiveSceneId() const override;
 	FPrimitiveSceneProxy* GetSceneProxy() const override;
 	void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const;
 	void MarkRenderStateDirty() override;

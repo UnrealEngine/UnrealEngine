@@ -148,6 +148,8 @@ struct FMeshEntityComponentImpl_Skinned : public FMeshEntityComponentImpl, publi
 	virtual void PostSkeletalHierarchyChange() override;
 #endif
 	virtual USkinnedAsset* GetSkinnedAsset() const override;
+	virtual FSkeletalMeshObject* GetMeshObject() const override { return MeshObject; }
+	virtual int32 GetPredictedLODLevel() const override { return PredictedLODLevel; }
 	virtual IPrimitiveComponent* GetPrimitiveComponentInterface() override;
 
 	void GetMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterials) const;
@@ -158,7 +160,6 @@ struct FMeshEntityComponentImpl_Skinned : public FMeshEntityComponentImpl, publi
 	UPhysicsAsset* GetPhysicsAsset() const;
 	FSkeletalMeshObject* CreateMeshObject() const;
 	void DestroyMeshObject();
-	FSkeletalMeshObject* GetMeshObject() const { return MeshObject; }
 	void InitializeSkinning();
 	void UpdateSkinning(bool bInRenderStateRecreating = false);
 	void ComputePredictedLODLevel();

@@ -12,6 +12,7 @@
 
 class FSceneInterface;
 class FSkeletalMeshObject;
+class IPrimitiveComponent;
 class FSkeletonDataInterfaceParameters;
 class USkinnedMeshComponent;
 
@@ -63,7 +64,7 @@ public:
 class FOptimusSkeletonDataProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
-	FOptimusSkeletonDataProviderProxy(USkinnedMeshComponent* SkinnedMeshComponent);
+	FOptimusSkeletonDataProviderProxy(IPrimitiveComponent* PrimitiveComponent);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	bool IsValid(FValidationData const& InValidationData) const override;
@@ -76,7 +77,6 @@ private:
 
 	FSceneInterface* SceneInterface = nullptr;
 	FPrimitiveComponentId ComponentId;
-	uint32 BoneRevisionNumber = 0;
 };
 
 #undef UE_API

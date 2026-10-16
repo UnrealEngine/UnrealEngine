@@ -13,6 +13,7 @@
 class FMorphTargetDataInterfaceParameters;
 class FSceneInterface;
 class FSkeletalMeshObject;
+class ISkinnedMeshComponent;
 class USkinnedMeshComponent;
 
 /** Compute Framework Data Interface for reading skeletal mesh. */
@@ -62,7 +63,7 @@ public:
 class FOptimusMorphTargetDataProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
-	FOptimusMorphTargetDataProviderProxy(USkinnedMeshComponent* SkinnedMeshComponent);
+	FOptimusMorphTargetDataProviderProxy(ISkinnedMeshComponent* SkinnedMeshComponent);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	bool IsValid(FValidationData const& InValidationData) const override;

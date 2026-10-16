@@ -2,6 +2,7 @@
 
 #include "OptimusDataInterfaceSkinnedMeshRead.h"
 
+#include "Components/ComponentInterfaces.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 #include "OptimusDataDomain.h"
@@ -159,7 +160,8 @@ FComputeDataProviderRenderProxy* UOptimusSkinnedMeshReadDataProvider::GetRenderP
 		ExecGroup = Instance->CurrentExecutionGroupName;
 	}
 
-	return new FOptimusSkinnedMeshReadDataProviderProxy(SkinnedMesh.Get(), InputMask, bIsPrimary, ExecGroup);
+	ISkinnedMeshComponent* SkinnedMeshComponent = SkinnedMesh.IsValid() ? SkinnedMesh->GetSkinnedMeshComponentInterface() : nullptr;
+	return new FOptimusSkinnedMeshReadDataProviderProxy(SkinnedMeshComponent, InputMask, bIsPrimary, ExecGroup);
 }
 
 void UOptimusSkinnedMeshReadDataProvider::SetDeformerInstance(UOptimusDeformerInstance* InInstance)
@@ -167,12 +169,17 @@ void UOptimusSkinnedMeshReadDataProvider::SetDeformerInstance(UOptimusDeformerIn
 	WeakDeformerInstance = InInstance;
 }
 
-FOptimusSkinnedMeshReadDataProviderProxy::FOptimusSkinnedMeshReadDataProviderProxy(USkinnedMeshComponent* InSkinnedMeshComponent, uint64 InInputMask, bool bInIsPrimaryComponent, FName InReaderExecutionGroup)
+FOptimusSkinnedMeshReadDataProviderProxy::FOptimusSkinnedMeshReadDataProviderProxy(
+	ISkinnedMeshComponent* InSkinnedMeshComponent,
+	uint64 InInputMask,
+	bool bInIsPrimaryComponent,
+	FName InReaderExecutionGroup)
 {
-	if (InSkinnedMeshComponent && InSkinnedMeshComponent->IsRegistered())
+	IPrimitiveComponent* PrimitiveComponent = InSkinnedMeshComponent ? InSkinnedMeshComponent->GetPrimitiveComponentInterface() : nullptr;
+	if (PrimitiveComponent && PrimitiveComponent->IsRegistered())
 	{
-		SceneInterface = InSkinnedMeshComponent->GetScene();
-		ComponentId = InSkinnedMeshComponent->GetPrimitiveSceneId();
+		SceneInterface = PrimitiveComponent->GetScene();
+		ComponentId = PrimitiveComponent->GetPrimitiveSceneId();
 	}
 	InputMask = InInputMask;
 	bIsPrimaryComponent = bInIsPrimaryComponent;

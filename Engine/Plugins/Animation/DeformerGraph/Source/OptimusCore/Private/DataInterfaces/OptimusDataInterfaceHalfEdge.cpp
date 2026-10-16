@@ -2,6 +2,7 @@
 
 #include "OptimusDataInterfaceHalfEdge.h"
 
+#include "Components/ComponentInterfaces.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "SkeletalMeshDeformerHelpers.h"
 #include "ComponentSources/OptimusSkinnedMeshComponentSource.h"
@@ -16,6 +17,7 @@
 #include "ShaderParameterMetadataBuilder.h"
 #include "SystemTextures.h"
 #include "SkeletalRenderPublic.h"
+#include "SkinnedMeshComponentHelper.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OptimusDataInterfaceHalfEdge)
 /*
@@ -159,7 +161,8 @@ UComputeDataProvider* UOptimusHalfEdgeDataInterface::CreateDataProvider(TObjectP
 
 	if (Provider->SkinnedMesh != nullptr)
 	{
-		FSkeletalMeshRenderData const* SkeletalMeshRenderData = Provider->SkinnedMesh->GetSkeletalMeshRenderData();
+		FSkeletalMeshRenderData const* SkeletalMeshRenderData =
+			FSkinnedMeshComponentHelper::GetSkeletalMeshRenderData(*Provider->SkinnedMesh->GetSkinnedMeshComponentInterface());
 		if (SkeletalMeshRenderData != nullptr)
 		{
 			// Items in this array are initialized on demand by the render proxy
@@ -201,8 +204,9 @@ FComputeDataProviderRenderProxy* UOptimusHalfEdgeDataProvider::GetRenderProxy()
 			});
 	}
 #endif
-		
-	return new FOptimusHalfEdgeDataProviderProxy(SkinnedMesh.Get(), OnDemandHalfEdgeBuffers);
+	
+	ISkinnedMeshComponent* SkinnedMeshComponent = SkinnedMesh.IsValid() ? SkinnedMesh->GetSkinnedMeshComponentInterface() : nullptr; 
+	return new FOptimusHalfEdgeDataProviderProxy(SkinnedMeshComponent, OnDemandHalfEdgeBuffers);
 }
 
 void UOptimusHalfEdgeDataProvider::SetOptimusDeformerAssetPath(const FTopLevelAssetPath& InPath)
@@ -217,18 +221,20 @@ void UOptimusHalfEdgeDataProvider::ValidateSkinnedAsset()
 {
 	check(IsInGameThread());
 
-	if (!SkinnedMesh.IsValid())
+	const ISkinnedMeshComponent* SkinnedMeshInterface = SkinnedMesh.IsValid() ? SkinnedMesh->GetSkinnedMeshComponentInterface() : nullptr;
+	if (!SkinnedMeshInterface)
 	{
 		return;
 	}
 	
-	if (USkinnedAsset* Asset = SkinnedMesh->GetSkinnedAsset())
+	
+	if (USkinnedAsset* Asset = SkinnedMeshInterface->GetSkinnedAsset())
 	{
 		if (!ValidatedAssets.Contains(Asset))
 		{
 			ValidatedAssets.Add(Asset);
 					
-			if (FSkeletalMeshObject* MeshObject = SkinnedMesh->MeshObject)
+			if (FSkeletalMeshObject* MeshObject = SkinnedMeshInterface->GetMeshObject())
 			{
 				if (!Asset->HasHalfEdgeBuffer(MeshObject->GetLOD()))
 				{
@@ -249,14 +255,15 @@ void UOptimusHalfEdgeDataProvider::ValidateSkinnedAsset()
 #endif
 
 FOptimusHalfEdgeDataProviderProxy::FOptimusHalfEdgeDataProviderProxy(
-	USkinnedMeshComponent* InSkinnedMeshComponent, 
+	ISkinnedMeshComponent* InSkinnedMeshComponent, 
 	TArray<FHalfEdgeBuffers>& InOnDemandHalfEdgeBuffers)
 	: OnDemandHalfEdgeBuffers(InOnDemandHalfEdgeBuffers)
 {
-	if (InSkinnedMeshComponent && InSkinnedMeshComponent->IsRegistered())
+	IPrimitiveComponent* PrimitiveComponent = InSkinnedMeshComponent ? InSkinnedMeshComponent->GetPrimitiveComponentInterface() : nullptr;
+	if (PrimitiveComponent && PrimitiveComponent->IsRegistered())
 	{
-		SceneInterface = InSkinnedMeshComponent->GetScene();
-		ComponentId = InSkinnedMeshComponent->GetPrimitiveSceneId();
+		SceneInterface = PrimitiveComponent->GetScene();
+		ComponentId = PrimitiveComponent->GetPrimitiveSceneId();
 	}
 }
 

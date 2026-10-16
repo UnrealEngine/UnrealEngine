@@ -120,6 +120,7 @@ protected:
 	UE_API virtual bool IsMipStreamingForced() const override;
 	UE_API virtual UWorld* GetWorld() const override;
 	UE_API virtual FSceneInterface* GetScene() const override;
+	UE_API virtual FPrimitiveComponentId GetPrimitiveSceneId() const override;
 	UE_API virtual FPrimitiveSceneProxy* GetSceneProxy() const override;
 	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override PURE_VIRTUAL(FMeshEntityComponentImpl::GetUsedMaterials, );
 	UE_API virtual void GetPrimitiveStats(FPrimitiveStats& PrimitiveStats) const override;

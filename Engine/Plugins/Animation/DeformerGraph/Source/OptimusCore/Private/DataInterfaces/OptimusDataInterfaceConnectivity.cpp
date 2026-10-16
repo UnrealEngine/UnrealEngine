@@ -2,6 +2,7 @@
 
 #include "OptimusDataInterfaceConnectivity.h"
 
+#include "Components/ComponentInterfaces.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "ComputeFramework/ComputeKernelPermutationVector.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
@@ -13,6 +14,7 @@
 #include "ShaderParameterMetadataBuilder.h"
 #include "SkeletalMeshDeformerHelpers.h"
 #include "SkeletalRenderPublic.h"
+#include "SkinnedMeshComponentHelper.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OptimusDataInterfaceConnectivity)
 
@@ -211,7 +213,8 @@ UComputeDataProvider* UOptimusConnectivityDataInterface::CreateDataProvider(TObj
 	{
 		// Build adjacency and store with the provider.
 		// todo[CF]: We need to move this to the skeletal mesh and make part of cooked mesh data instead.
-		FSkeletalMeshRenderData const* SkeletalMeshRenderData = Provider->SkinnedMesh->GetSkeletalMeshRenderData();
+		FSkeletalMeshRenderData const* SkeletalMeshRenderData =
+			FSkinnedMeshComponentHelper::GetSkeletalMeshRenderData(*Provider->SkinnedMesh->GetSkinnedMeshComponentInterface());
 		if (SkeletalMeshRenderData != nullptr)
 		{
 			Provider->AdjacencyBufferPerLod.SetNum(SkeletalMeshRenderData->NumInlinedLODs);
@@ -229,17 +232,21 @@ UComputeDataProvider* UOptimusConnectivityDataInterface::CreateDataProvider(TObj
 
 FComputeDataProviderRenderProxy* UOptimusConnectivityDataProvider::GetRenderProxy()
 {
-	return new FOptimusConnectivityDataProviderProxy(SkinnedMesh.Get(), AdjacencyBufferPerLod);
+	ISkinnedMeshComponent* SkinnedMeshComponent = SkinnedMesh.IsValid() ? SkinnedMesh->GetSkinnedMeshComponentInterface() : nullptr;
+	return new FOptimusConnectivityDataProviderProxy(SkinnedMeshComponent, AdjacencyBufferPerLod);
 }
 
 
-FOptimusConnectivityDataProviderProxy::FOptimusConnectivityDataProviderProxy(USkinnedMeshComponent* SkinnedMeshComponent, TArray< TArray<uint32> >& InAdjacencyBufferPerLod)
+FOptimusConnectivityDataProviderProxy::FOptimusConnectivityDataProviderProxy(
+	ISkinnedMeshComponent* SkinnedMeshComponent,
+	TArray< TArray<uint32> >& InAdjacencyBufferPerLod)
 	: AdjacencyBufferPerLod(InAdjacencyBufferPerLod)
 {
-	if (SkinnedMeshComponent != nullptr && SkinnedMeshComponent->IsRegistered())
+	IPrimitiveComponent* PrimitiveComponent = SkinnedMeshComponent ? SkinnedMeshComponent->GetPrimitiveComponentInterface() : nullptr;
+	if (PrimitiveComponent && PrimitiveComponent->IsRegistered())
 	{
-		SceneInterface = SkinnedMeshComponent->GetScene();
-		ComponentId = SkinnedMeshComponent->GetPrimitiveSceneId();
+		SceneInterface = PrimitiveComponent->GetScene();
+		ComponentId = PrimitiveComponent->GetPrimitiveSceneId();
 	}
 }
 

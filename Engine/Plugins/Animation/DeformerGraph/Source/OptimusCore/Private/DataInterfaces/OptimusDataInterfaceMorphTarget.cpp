@@ -2,6 +2,7 @@
 
 #include "OptimusDataInterfaceMorphTarget.h"
 
+#include "Components/ComponentInterfaces.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "ComputeFramework/ComputeKernelPermutationVector.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
@@ -100,17 +101,18 @@ UComputeDataProvider* UOptimusMorphTargetDataInterface::CreateDataProvider(TObje
 
 FComputeDataProviderRenderProxy* UOptimusMorphTargetDataProvider::GetRenderProxy()
 {
-	return new FOptimusMorphTargetDataProviderProxy(SkinnedMesh.Get());
+	return new FOptimusMorphTargetDataProviderProxy(SkinnedMesh.IsValid() ? SkinnedMesh->GetSkinnedMeshComponentInterface() : nullptr);
 }
 
 
-FOptimusMorphTargetDataProviderProxy::FOptimusMorphTargetDataProviderProxy(USkinnedMeshComponent* SkinnedMeshComponent)
+FOptimusMorphTargetDataProviderProxy::FOptimusMorphTargetDataProviderProxy(ISkinnedMeshComponent* SkinnedMeshComponent)
 {
-	if (SkinnedMeshComponent != nullptr && SkinnedMeshComponent->IsRegistered())
+	IPrimitiveComponent* PrimitiveComponent = SkinnedMeshComponent ? SkinnedMeshComponent->GetPrimitiveComponentInterface() : nullptr;
+	if (PrimitiveComponent && PrimitiveComponent->IsRegistered())
 	{
-		SceneInterface = SkinnedMeshComponent->GetScene();
-		ComponentId = SkinnedMeshComponent->GetPrimitiveSceneId();
-		FrameNumber = SkinnedMeshComponent->GetScene()->GetFrameNumber() + 1; // +1 matches the logic for FrameNumberToPrepare in FSkeletalMeshObjectGPUSkin::Update()
+		SceneInterface = PrimitiveComponent->GetScene();
+		ComponentId = PrimitiveComponent->GetPrimitiveSceneId();
+		FrameNumber = PrimitiveComponent->GetScene()->GetFrameNumber() + 1; // +1 matches the logic for FrameNumberToPrepare in FSkeletalMeshObjectGPUSkin::Update()
 	}
 }
 

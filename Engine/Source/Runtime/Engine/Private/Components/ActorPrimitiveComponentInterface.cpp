@@ -50,6 +50,11 @@ FSceneInterface* FActorPrimitiveComponentInterface::GetScene() const
 	return UPrimitiveComponent::GetPrimitiveComponent(this)->GetScene();
 }
 
+FPrimitiveComponentId FActorPrimitiveComponentInterface::GetPrimitiveSceneId() const
+{
+	return UPrimitiveComponent::GetPrimitiveComponent(this)->GetPrimitiveSceneId();
+}
+
 FPrimitiveSceneProxy* FActorPrimitiveComponentInterface::GetSceneProxy() const
 {
 	return UPrimitiveComponent::GetPrimitiveComponent(this)->GetSceneProxy();

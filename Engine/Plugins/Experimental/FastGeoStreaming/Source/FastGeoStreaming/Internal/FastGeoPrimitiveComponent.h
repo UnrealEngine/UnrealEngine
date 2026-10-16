@@ -41,7 +41,7 @@ public:
 	TArray<URuntimeVirtualTexture*> const& GetRuntimeVirtualTextures() const { return RuntimeVirtualTextures; }
 	bool IsFirstPersonRelevant() const;
 
-	FPrimitiveComponentId GetPrimitiveSceneId() const { return PrimitiveSceneData.PrimitiveSceneId; }
+	virtual FPrimitiveComponentId GetPrimitiveSceneId() const override { return PrimitiveSceneData.PrimitiveSceneId; }
 	virtual UObject const* AdditionalStatObject() const { return nullptr; }
 		
 	FMatrix GetRenderMatrix() const;

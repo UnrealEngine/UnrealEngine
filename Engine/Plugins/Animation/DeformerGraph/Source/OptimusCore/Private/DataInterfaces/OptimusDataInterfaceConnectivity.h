@@ -14,6 +14,7 @@ class FRDGBuffer;
 class FRDGBufferSRV;
 class FSceneInterface;
 class FSkeletalMeshObject;
+class ISkinnedMeshComponent;
 class USkinnedMeshComponent;
 
 
@@ -68,7 +69,7 @@ public:
 class FOptimusConnectivityDataProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
-	FOptimusConnectivityDataProviderProxy(USkinnedMeshComponent* SkinnedMeshComponent, TArray< TArray<uint32> >& InAdjacencyBufferPerLod);
+	FOptimusConnectivityDataProviderProxy(ISkinnedMeshComponent* SkinnedMeshComponent, TArray< TArray<uint32> >& InAdjacencyBufferPerLod);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	bool IsValid(FValidationData const& InValidationData) const override;
