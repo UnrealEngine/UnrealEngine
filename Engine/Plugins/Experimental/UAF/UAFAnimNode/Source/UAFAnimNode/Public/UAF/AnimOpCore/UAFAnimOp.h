@@ -64,6 +64,12 @@ namespace UE::UAF
 		// Whether or not this op implements EvaluateSynchronization(..)
 		[[nodiscard]] bool HasEvaluateSynchronization() const;
 
+		// Whether or not this op outputs rotations that are not normalized (e.g. a partial weighted sum)
+		// A later op is responsible for normalizing them, value validation skips the normalization check for this op
+		// To opt in, declare in the derived type: static constexpr bool bProducesUnnormalizedRotations = true;
+		// Types derived from an op that opted in inherit the declaration, declare it as false to opt out
+		[[nodiscard]] bool ProducesUnnormalizedRotations() const;
+
 		// Entry point for AnimOps that manipulate animated values
 		// Values are evaluated first
 		UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator);
@@ -122,6 +128,10 @@ namespace UE::UAF
 
 		// Whether or not this op implements EvaluateSynchronization(..)
 		bool bHasEvaluateSynchronization : 1 = false;
+
+		// Whether or not this op outputs rotations that are not normalized
+		// Copied from AnimOpType::bProducesUnnormalizedRotations, a distinct name keeps the lookup in InitializeAs from finding this member
+		bool bOutputsUnnormalizedRotations : 1 = false;
 
 #if DO_CHECK
 		// Whether or not InitializeAs<T>(..) has been called
@@ -183,9 +193,20 @@ namespace UE::UAF
 		bHasEvaluateNotifies = !std::is_same_v<decltype(&AnimOpType::EvaluateNotifies), decltype(&FUAFAnimOp::EvaluateNotifies)>;
 		bHasEvaluateSynchronization = !std::is_same_v<decltype(&AnimOpType::EvaluateSynchronization), decltype(&FUAFAnimOp::EvaluateSynchronization)>;
 
+		// Derived types opt in by declaring: static constexpr bool bProducesUnnormalizedRotations = true;
+		if constexpr (requires { AnimOpType::bProducesUnnormalizedRotations; })
+		{
+			bOutputsUnnormalizedRotations = AnimOpType::bProducesUnnormalizedRotations;
+		}
+
 #if DO_CHECK
 		bIsInitialized = true;
 #endif
+	}
+
+	inline bool FUAFAnimOp::ProducesUnnormalizedRotations() const
+	{
+		return bOutputsUnnormalizedRotations;
 	}
 
 	inline const FUAFAnimNode* FUAFAnimOp::GetDebugOwner() const

@@ -43,6 +43,9 @@ MOVIESCENEANIMMIXER_API void BlendRootMotionAttributes(
  */
 struct FMovieSceneBlendOverwriteWithRootMotionAnimOp : public UE::UAF::FUAFAnimOp
 {
+	// Like the stock op, this outputs a partial weighted sum, FMovieSceneSanitizeWithRootMotionAnimOp normalizes it once the run is closed
+	static constexpr bool bProducesUnnormalizedRotations = true;
+
 	MOVIESCENEANIMMIXER_API FMovieSceneBlendOverwriteWithRootMotionAnimOp();
 
 	MOVIESCENEANIMMIXER_API virtual void EvaluateValues(UE::UAF::FUAFAnimOpValueEvaluator& Evaluator) override;
@@ -52,6 +55,9 @@ struct FMovieSceneBlendOverwriteWithRootMotionAnimOp : public UE::UAF::FUAFAnimO
 
 struct FMovieSceneAccumulateWithRootMotionAnimOp : public UE::UAF::FUAFAnimOp
 {
+	// Like the stock op, this outputs a partial weighted sum, FMovieSceneSanitizeWithRootMotionAnimOp normalizes it once the run is closed
+	static constexpr bool bProducesUnnormalizedRotations = true;
+
 	MOVIESCENEANIMMIXER_API FMovieSceneAccumulateWithRootMotionAnimOp();
 
 	MOVIESCENEANIMMIXER_API virtual void EvaluateValues(UE::UAF::FUAFAnimOpValueEvaluator& Evaluator) override;

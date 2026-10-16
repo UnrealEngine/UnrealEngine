@@ -26,6 +26,9 @@ namespace UE::UAF
 		GENERATED_BODY()
 		UAF_DECLARE_ANIMOP(FUAFBlendAccumulateAnimOp)
 
+		// We output a partial weighted sum, a later AnimOp normalizes it once all weights are accumulated
+		static constexpr bool bProducesUnnormalizedRotations = true;
+
 		UE_API FUAFBlendAccumulateAnimOp();
 
 		// Returns the scale factor to apply to the top-1 result of the evaluation stack
