@@ -35,19 +35,19 @@ namespace UnrealBuildTool
 		/// Sets the path to use for the repository. Interpreted relative to the Unreal Engine root directory (the folder above the Engine folder) -- if relative.
 		/// </summary>
 		[XmlConfigFile]
-		public static string? RepositoryPath = null;
+		internal static string? RepositoryPath = null;
 
 		/// <summary>
 		/// Sets the path to use for the Git executable. Defaults to "git" (assuming it is in the PATH).
 		/// </summary>
 		[XmlConfigFile]
-		public static string GitPath = "git";
+		internal static string GitPath = "git";
 
 		/// <summary>
 		/// Sets the path to use for the Lore executable. Defaults to "lore" (assuming it is in the PATH).
 		/// </summary>
 		[XmlConfigFile]
-		public static string LorePath = "lore";
+		internal static string LorePath = "lore";
 
 		/// <summary>
 		/// Create an ISourceFileWorkingSet instance suitable for the given project or root directory

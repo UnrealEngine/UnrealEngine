@@ -1383,74 +1383,39 @@ namespace UnrealBuildTool
 	public static class CodeSigningConfig
 	{
 		/// <summary>
-		/// The display name in title bars, popups, etc ...
-		/// </summary>
-		public static string AppDisplayName = "Unreal iOS Configuration";
-
-		/// <summary>
 		/// The game directory
 		/// </summary>
-		public static string GameDirectory = "";        // "..\\..\\..\\..\\Engine\\Source\\UE4";
+		internal static string GameDirectory = "";        // "..\\..\\..\\..\\Engine\\Source\\UE4";
 
 		/// <summary>
 		/// The binaries directory
 		/// </summary>
-		public static string BinariesDirectory = "";    // "..\\..\\..\\..\\Engine\\Binaries\\IOS\\"
+		internal static string BinariesDirectory = "";    // "..\\..\\..\\..\\Engine\\Binaries\\IOS\\"
 
 		/// <summary>
 		/// Optional Prefix to append to .xcent and .mobileprovision files, for handling multiple certificates on same source game
 		/// </summary>
-		public static string SigningPrefix = "";
+		internal static string SigningPrefix = "";
 
 		/// <summary>
 		/// PCStagingRootDir
 		/// </summary>
-		public static string PCStagingRootDir = "";
-
-		/// <summary>
-		/// The local staging directory for files needed by Xcode on the Mac (on PC)
-		/// </summary>
-		public static string PCXcodeStagingDir = "";
+		internal static string PCStagingRootDir = "";
 
 		/// <summary>
 		/// The staging directory from UAT that is passed into IPP (for repackaging, etc...)
 		/// </summary>
-		public static string RepackageStagingDirectory = "";
-
-		/// <summary>
-		/// The delta manifest for deploying files for iterative deploy
-		/// </summary>
-		public static string DeltaManifest = "";
-
-		/// <summary>
-		/// The files to be retrieved from the device
-		/// </summary>
-		public static List<string> FilesForBackup = [];
+		internal static string RepackageStagingDirectory = "";
 
 		/// <summary>
 		/// The project file that is passed into IPP from UAT
 		/// </summary>
-		public static string ProjectFile = "";
-
-		/// <summary>
-		/// The device to deploy or launch on
-		/// </summary>
-		public static string DeviceId = "";
-
-		/// <summary>
-		/// Determine whether to use RPC Util or not
-		/// </summary>
-		public static bool bUseRPCUtil = true;
-
-		/// <summary>
-		/// Optional override for the dev root on the target mac for remote builds.
-		/// </summary>
-		public static string? OverrideDevRoot = null;
+		internal static string ProjectFile = "";
 
 		/// <summary>
 		/// Optional value specifying that we are working with tvOS
 		/// </summary>
-		public static string OSString = "IOS";
+		internal static string OSString = "IOS";
 
 		/// <summary>
 		/// The local build directory (on PC)
@@ -1513,14 +1478,9 @@ namespace UnrealBuildTool
 		public static string PayloadRootDirectory => Path.GetFullPath(PCStagingRootDir + @"\Payload");
 
 		/// <summary>
-		/// Program_Architecture
-		/// </summary>
-		public static string Program_Architecture = "";
-
-		/// <summary>
 		/// Program_GameName
 		/// </summary>
-		public static string Program_GameName = "";
+		internal static string Program_GameName = "";
 
 		/// <summary>
 		/// Returns the name of the file containing user overrides that will be applied when packaging on PC
@@ -1545,133 +1505,49 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Whether or not to output extra information (like every file copy and date/time stamp)
-		/// </summary>
-		public static bool bVerbose = true;
-
-		/// <summary>
-		/// Whether or not to output extra information in code signing
-		/// </summary>
-		public static bool bCodeSignVerbose = false;
-
-		/// <summary>
-		/// Whether or not non-critical files will be packaged (critical == required for signing or .app validation, the app may still fail to
-		/// run with only 'critical' files present).  Also affects the name and location of the IPA back on the PC
-		/// </summary>
-		public static bool bCreateStubSet = false;
-
-		/// <summary>
 		/// Is this a distribution packaging build?  Controls a number of aspects of packing (which signing prefix and provisioning profile to use, etc...)
 		/// </summary>
-		public static bool bForDistribution = false;
-
-		/// <summary>
-		/// Is this a c++ code based project?  So far used on repackagefromstage to properly choose the .ipa name
-		/// </summary>
-		public static bool bIsCodeBasedProject = false;
-
-		/// <summary>
-		/// Is this going to try automatic signing?
-		/// </summary>
-		public static bool bAutomaticSigning = false;
+		internal static bool bForDistribution = false;
 
 		/// <summary>
 		/// Whether or not to strip symbols (they will always be stripped when packaging for distribution)
 		/// </summary>
-		public static bool bForceStripSymbols = false;
-
-		/// <summary>
-		/// Do a code signing update when repackaging?
-		/// </summary>
-		public static bool bPerformResignWhenRepackaging = false;
-
-		/// <summary>
-		/// Whether the cooked data will be cooked on the fly or was already cooked by the books.
-		/// </summary>
-		public static bool bCookOnTheFly = false;
+		internal static bool bForceStripSymbols = false;
 
 		/// <summary>
 		/// Whether the install should be performed on a provision
 		/// </summary>
-		public static bool bProvision = false;
+		internal static bool bProvision = false;
 
 		/// <summary>
 		/// provision to be installed
 		/// </summary>
-		public static string Provision = "";
+		internal static string Provision = "";
 
 		/// <summary>
 		/// provision to be installed
 		/// </summary>
-		public static string ProvisionUUID = "";
-
-		/// <summary>
-		/// provision to extract certificate for
-		/// </summary>
-		public static string? ProvisionFile;
-
-		/// <summary>
-		/// target name specificied by the command line, if not set GameName + optional Client will be used
-		/// </summary>
-		public static string TargetName = "";
-
-		/// <summary>
-		/// IOS Team ID to be used for automatic signing
-		/// </summary>
-		public static string TeamID = "";
+		internal static string ProvisionUUID = "";
 
 		/// <summary>
 		/// Whether the install should be performed on a certificate
 		/// </summary>
-		public static bool bCert = false;
+		internal static bool bCert = false;
 
 		/// <summary>
 		/// Certificate to be installed
 		/// </summary>
-		public static string Certificate = "";
-
-		/// <summary>
-		/// Certificate to be output
-		/// </summary>
-		public static string? OutputCertificate = null;
-
-		/// <summary>
-		/// An override server Mac name
-		/// </summary>
-		public static string? OverrideMacName = null;
+		internal static string Certificate = "";
 
 		/// <summary>
 		/// A name to use for the bundle indentifier and display name when resigning
 		/// </summary>
-		public static string? OverrideBundleName = null;
-
-		/// <summary>
-		/// Whether to use None or Best for the compression setting when repackaging IPAs (int version of Ionic.Zlib.CompressionLevel)
-		/// By making this an int, we are able to delay load the Ionic assembly from a different path (which is required)
-		/// </summary>
-		[Obsolete("Deprecated in 5.8. The Ionic compression library is no longer used.")]
-		public static int RecompressionSetting = 0;
-
-		/// <summary>
-		/// If the requirements blob is present in the existing executable when code signing, should it be carried forward
-		/// (true) or should a dummy requirements blob be created with no actual requirements (false)
-		/// </summary>
-		public static bool bMaintainExistingRequirementsWhenCodeSigning = false;
+		internal static string? OverrideBundleName = null;
 
 		/// <summary>
 		/// The code signing identity to use when signing via RPC
 		/// </summary>
-		public static string? CodeSigningIdentity;
-
-		/// <summary>
-		/// The minimum OS version
-		/// </summary>
-		public static string? MinOSVersion;
-
-		/// <summary>
-		/// Create an iterative IPA (i.e. a stub only with Icons and Splash images)
-		/// </summary>
-		public static bool bIterate = false;
+		internal static string? CodeSigningIdentity;
 
 		/// <summary>
 		/// Returns a path to the place to back up documents from a device

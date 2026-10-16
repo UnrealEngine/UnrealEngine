@@ -183,27 +183,27 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Legacy. Should not be used any more.
 		/// </summary>
-		public static RestrictedFolder EpicInternal = FindOrAddByName("EpicInternal");
+		public static RestrictedFolder EpicInternal { get; } = FindOrAddByName("EpicInternal");
 
 		/// <summary>
 		/// Can be used by UE but not required
 		/// </summary>
-		public static RestrictedFolder CarefullyRedist = FindOrAddByName("CarefullyRedist");
+		public static RestrictedFolder CarefullyRedist { get; } = FindOrAddByName("CarefullyRedist");
 
 		/// <summary>
 		/// Epic Employees and Contractors as well as some explicitly permitted external groups
 		/// </summary>
-		public static RestrictedFolder LimitedAccess = FindOrAddByName("LimitedAccess");
+		public static RestrictedFolder LimitedAccess { get; } = FindOrAddByName("LimitedAccess");
 
 		/// <summary>
 		/// Epic Employees and Contractors
 		/// </summary>
-		public static RestrictedFolder NotForLicensees = FindOrAddByName("NotForLicensees");
+		public static RestrictedFolder NotForLicensees { get; } = FindOrAddByName("NotForLicensees");
 
 		/// <summary>
 		/// Epic Employees only
 		/// </summary>
-		public static RestrictedFolder NoRedist = FindOrAddByName("NoRedist");
+		public static RestrictedFolder NoRedist { get; } = FindOrAddByName("NoRedist");
 	}
 
 	/// <summary>

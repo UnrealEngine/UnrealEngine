@@ -13,7 +13,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Global setting controlling whether to output markup
 		/// </summary>
-		public static bool bWriteMarkup = false;
+		internal static bool bWriteMarkup = false;
 
 		/// <summary>
 		/// Logger for output

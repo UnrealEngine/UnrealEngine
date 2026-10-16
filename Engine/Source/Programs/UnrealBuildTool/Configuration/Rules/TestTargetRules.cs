@@ -2,6 +2,7 @@
 
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using UnrealBuildBase;
@@ -202,6 +203,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Test metadata, set only if it can't be set through the main TestModuleRules derived class.
 		/// </summary>
+		[SuppressMessage("Usage", "CA2211:Non-constant fields should not be visible", Justification = "Rules API assigned by Target.cs files and read by TestMode through reflection")]
 		protected static TestModuleRules.Metadata TestMetadata = new();
 
 		/// <summary>

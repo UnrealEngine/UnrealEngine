@@ -28,7 +28,3 @@ dotnet_diagnostic.CA1850.severity = warning
 # CA2000: Dispose objects before losing scope
 #@TODO Fix and remove to use the warning from Shared.globalconfig
 dotnet_diagnostic.CA2000.severity = none
-
-# CA2211: Non-constant fields should not be visible
-#@TODO Fix and remove to use the warning from Shared.globalconfig
-dotnet_diagnostic.CA2211.severity = none

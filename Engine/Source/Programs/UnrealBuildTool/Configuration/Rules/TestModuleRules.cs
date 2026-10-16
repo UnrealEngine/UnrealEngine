@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Diagnostics.CodeAnalysis;
 using System.Xml.Linq;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -27,6 +28,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Check if running in test mode.
 		/// </summary>
+		[SuppressMessage("Usage", "CA2211:Non-constant fields should not be visible", Justification = "Rules API used by Build.cs and Target.cs files")]
 		public static bool InTestMode = Environment.GetCommandLineArgs().Contains("-Mode=Test");
 
 		/// <summary>
@@ -37,6 +39,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Test metadata, used with BuildGraph only.
 		/// </summary>
+		[SuppressMessage("Usage", "CA2211:Non-constant fields should not be visible", Justification = "Rules API assigned by Build.cs files and read by TestMode through reflection")]
 		protected static Metadata TestMetadata = new();
 
 		/// <summary>
