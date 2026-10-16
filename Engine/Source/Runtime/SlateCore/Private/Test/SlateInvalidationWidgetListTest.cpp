@@ -594,12 +594,15 @@ bool FSlateInvalidationWidgetListVolatileUpdateTest::RunTest(const FString& Para
 	TSharedPtr<SVerticalBox> WidgetC, WidgetE, WidgetF;
 	TSharedRef<SVerticalBox> RootChildOrder = BuildTestUI_ChildOrder(WidgetC, WidgetE, WidgetF);
 
+	// SEmptyLeftWidget does not override Tick, so SNew disables ticking. Enabling it again for the following tests.
+	TSharedRef<SWidget> LeafWidget = WidgetE->GetAllChildren()->GetChildAt(0);
+	LeafWidget->SetCanTick(true);
+
 	FSlateInvalidationWidgetList::FArguments Args = { 4, 2 };
 	FSlateInvalidationWidgetList List = { FSlateInvalidationRootHandle(), Args };
 	List.BuildWidgetList(RootChildOrder);
 	AddErrorIfFalse(List.VerifyWidgetsIndex(), TEXT("The widget list integrity has failed."));
 
-	TSharedRef<SWidget> LeafWidget = WidgetE->GetAllChildren()->GetChildAt(0);
 	const FSlateInvalidationWidgetIndex LeafIndex = List.FindWidget(LeafWidget.Get());
 	AddErrorIfFalse(List.IsValidIndex(LeafIndex), TEXT("The index of the leaf widget is not valid."));
 
@@ -618,8 +621,7 @@ bool FSlateInvalidationWidgetListVolatileUpdateTest::RunTest(const FString& Para
 	}
 	AddErrorIfFalse(List.Debug_GetNumberOfVolatileLock() == 0, TEXT("The volatile lock should release on scope exit."));
 
-	// Every widget defaults to NeedsTick, so the leaf starts in the volatile update list.
-	AddErrorIfFalse(IsInVolatileList(List, LeafIndex), TEXT("The leaf should start in the volatile update list (default NeedsTick)."));
+	AddErrorIfFalse(IsInVolatileList(List, LeafIndex), TEXT("The leaf should start in the volatile update list (NeedsTick)."));
 
 	LeafWidget->SetCanTick(false);
 	List.ProcessVolatileUpdateInvalidation(List[LeafIndex]);

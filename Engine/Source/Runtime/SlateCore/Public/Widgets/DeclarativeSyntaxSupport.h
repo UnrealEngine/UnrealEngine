@@ -924,6 +924,16 @@ struct TSlateDecl
 		{
 			/** Normal widgets are allocated directly by the TSlateDecl. */
 			_Widget = MakeShared<WidgetType>();
+
+			/**
+			 * Widgets that do not override Tick do not need to tick.
+			 * This check does not run for SUserWidgets. Their New returns a subclass declared in another file,
+			 * and the Tick override of that subclass is not visible here.
+			 */
+			if constexpr (requires { requires std::is_same_v<decltype(&WidgetType::Tick), decltype(&SWidget::Tick)>; })
+			{
+				_Widget->SetCanTick(false);
+			}
 		}
 
 		_Widget->SetDebugInfo(InType, InFile, OnLine, sizeof(WidgetType));
