@@ -127,39 +127,40 @@ class TUniformGridBase
 		MDx = TVector<T, d>(0);
 	}
 
-#ifdef PLATFORM_COMPILER_CLANG
-	// Disable optimization (-ffast-math) since its currently causing regressions.
-	//		freciprocal-math:
-	//		x / y = x * rccps(y) 
-	//		rcpps is faster but less accurate (12 bits of precision), this can causes incorrect CellIdx
-	DISABLE_FUNCTION_OPTIMIZATION 
-#endif
 	TVector<int32, d> CellUnsafe(const TVector<T, d>& X) const
 	{
+#if PLATFORM_COMPILER_CLANG
+		// Enforce strict IEEE-754 precision for this block scope.
+		// This disables -freciprocal-math and automatically restores context on exit.
+#		pragma float_control(precise, on)
+#endif
+		// The division must be written in this scope - the pragma does not apply to TVector::operator/
 		const TVector<T, d> Delta = X - MMinCorner;
-		TVector<int32, d> Result = Delta / MDx;
+		TVector<int32, d> Result;
 		for (int Axis = 0; Axis < d; ++Axis)
 		{
+			Result[Axis] = static_cast<int32>(Delta[Axis] / MDx[Axis]);
 			if (Delta[Axis] < 0)
 			{
 				Result[Axis] -= 1;	//negative snaps to the right which is wrong. Consider -50 x for DX of 100: -50 / 100 = 0 but we actually want -1
 			}
 		}
 		return Result;
-	} 
-#ifdef PLATFORM_COMPILER_CLANG
-	// Disable optimization (-ffast-math) since its currently causing regressions.
-	//		freciprocal-math:
-	//		x / y = x * rccps(y) 
-	//		rcpps is faster but less accurate (12 bits of precision), this can causes incorrect CellIdx
-	DISABLE_FUNCTION_OPTIMIZATION
-#endif
+	}
+
 	TVector<int32, d> Cell(const TVector<T, d>& X) const
 	{
+#if PLATFORM_COMPILER_CLANG
+		// Enforce strict IEEE-754 precision for this block scope.
+		// This disables -freciprocal-math and automatically restores context on exit.
+#		pragma float_control(precise, on)
+#endif
+		// The division must be written in this scope - the pragma does not apply to TVector::operator/
 		const TVector<T, d> Delta = X - MMinCorner;
-		TVector<int32, d> Result = Delta / MDx;
+		TVector<int32, d> Result;
 		for (int Axis = 0; Axis < d; ++Axis)
 		{
+			Result[Axis] = static_cast<int32>(Delta[Axis] / MDx[Axis]);
 			Result[Axis] = Result[Axis] >= MCells[Axis] ? MCells[Axis] - 1 : (Result[Axis] < 0 ? 0 : Result[Axis]);
 		}
 		return Result;
