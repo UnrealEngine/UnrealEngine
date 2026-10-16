@@ -3,6 +3,7 @@
 #include "DoodleEditorAnalytics.h"
 #include "AnalyticsEventAttribute.h"
 #include "Containers/UnrealString.h"
+#include "CoreGlobals.h"
 #include "EngineAnalytics.h"
 #include "IAnalyticsProviderET.h"
 #include "UObject/NameTypes.h"
@@ -11,10 +12,22 @@ namespace UE::Doodle
 {
 namespace Analytics
 {
+namespace Private
+{
+namespace
+{
+
+bool CanRecord()
+{
+	return FEngineAnalytics::IsAvailable() && !GIsAutomationTesting;
+}
+
+} // Anonymous namespace
+} // Private
 
 void RecordStarted(const FString& InContext)
 {
-	if (FEngineAnalytics::IsAvailable())
+	if (Private::CanRecord())
 	{
 		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.Doodle.Started"), TEXT("Context"), InContext);
 	}
@@ -22,7 +35,7 @@ void RecordStarted(const FString& InContext)
 
 void RecordShared(FName InShareTargetName, const FString& InContext)
 {
-	if (FEngineAnalytics::IsAvailable())
+	if (Private::CanRecord())
 	{
 		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.Doodle.Shared"), MakeAnalyticsEventAttributeArray(
 			TEXT("Target"), InShareTargetName.ToString(),
@@ -32,7 +45,7 @@ void RecordShared(FName InShareTargetName, const FString& InContext)
 
 void RecordClearAll(const FString& InContext)
 {
-	if (FEngineAnalytics::IsAvailable())
+	if (Private::CanRecord())
 	{
 		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.Doodle.ClearAll"), TEXT("Context"), InContext);
 	}
@@ -40,7 +53,7 @@ void RecordClearAll(const FString& InContext)
 
 void RecordLoadWorldBookmark()
 {
-	if (FEngineAnalytics::IsAvailable())
+	if (Private::CanRecord())
 	{
 		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.Doodle.LoadWorldBookmark"));
 	}
