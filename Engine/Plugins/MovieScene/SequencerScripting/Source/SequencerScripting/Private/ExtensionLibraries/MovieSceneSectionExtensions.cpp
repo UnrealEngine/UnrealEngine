@@ -24,6 +24,7 @@
 #include "Math/Range.h"
 #include "Misc/FrameNumber.h"
 #include "Misc/FrameRate.h"
+#include "MovieSceneTrack.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "Sections/MovieSceneCameraCutSection.h"
 #include "MovieSceneBindingProxy.h"
@@ -175,7 +176,6 @@ bool UMovieSceneSectionExtensions::HasEndFrame(UMovieSceneSection* Section)
 
 	return Section->HasEndFrame();
 }
-
 
 int32 UMovieSceneSectionExtensions::GetEndFrame(UMovieSceneSection* Section)
 {
@@ -783,6 +783,27 @@ void UMovieSceneSectionExtensions::SetSkeletalAnimation(UMovieSceneSkeletalAnima
 	Section->Params.Animation = Animation;
 }
 
+bool UMovieSceneSectionExtensions::IsDeactivated(UMovieSceneSection* Section)
+{
+	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Section, false, TEXT("Cannot call IsDeactivated on a null section")))
+	{
+		return false;
+	}
+
+	if (!Section->IsActive())
+	{
+		return true;
+	}
+
+	if (const UMovieSceneTrack* const Track = Section->GetTypedOuter<UMovieSceneTrack>())
+	{
+		return Track->IsEvalDisabled(/*bInCheckLocal=*/false)
+			|| Track->IsRowEvalDisabled(Section->GetRowIndex(), /*bInCheckLocal=*/false);
+	}
+
+	return false;
+}
+
 template<>
 void SetScriptingChannelHandle<FMovieSceneFloatChannel, UMovieSceneScriptingFloatChannel>(UMovieSceneScriptingFloatChannel* ScriptingChannel, FMovieSceneChannelProxy& ChannelProxy, int32 ChannelIndex)
 {
@@ -793,8 +814,6 @@ void SetScriptingChannelHandle<FMovieSceneDoubleChannel, UMovieSceneScriptingFlo
 {
 	ScriptingChannel->DoubleChannelHandle = ChannelProxy.MakeHandle<FMovieSceneDoubleChannel>(ChannelIndex);
 }
-
-
 
 TMap<FGuid,TFunction<bool(UMovieSceneSection* Section, TSubclassOf<UMovieSceneScriptingChannel> ChannelType, TArray<UMovieSceneScriptingChannel*>& OutChannels)>>  UMovieSceneSectionExtensions::CustomChannelsCallbacks;
 
@@ -867,8 +886,6 @@ TArray<UMovieSceneScriptingChannel*> UMovieSceneSectionExtensions::GetChannelsBy
 			return Channels;
 		}
 	}
-
-
 
 	if (ChannelType == UMovieSceneScriptingBoolChannel::StaticClass())					{ GetScriptingChannelsForChannel<FMovieSceneBoolChannel, UMovieSceneScriptingBoolChannel>(ChannelProxy, Sequence, Section, Channels); }
 	else if (ChannelType == UMovieSceneScriptingByteChannel::StaticClass())				{ GetScriptingChannelsForChannel<FMovieSceneByteChannel, UMovieSceneScriptingByteChannel>(ChannelProxy, Sequence, Section, Channels); }
@@ -981,7 +998,6 @@ bool GetSubSectionChain(UMovieSceneSubSection* InSubSection, UMovieSceneSequence
 	}
 	return false;
 }
-
 
 int32 UMovieSceneSectionExtensions::GetParentSequenceFrame(UMovieSceneSubSection* InSubSection, int32 InFrame, UMovieSceneSequence* ParentSequence)
 {

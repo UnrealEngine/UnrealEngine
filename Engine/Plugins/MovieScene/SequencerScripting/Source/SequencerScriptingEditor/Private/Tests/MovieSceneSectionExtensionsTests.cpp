@@ -202,7 +202,8 @@ void FMovieSceneSectionExtensionsSpec::Define()
 		const TArray<FString> ReadNames = { TEXT("GetChannelNames"), TEXT("GetChannelKeys"), TEXT("GetChannelKeysByIndex"), TEXT("EvaluateChannelKeys"),
 			TEXT("GetStartFrame"), TEXT("GetEndFrame"), TEXT("HasStartFrame"), TEXT("HasEndFrame"),
 			TEXT("GetPreRollFrames"), TEXT("GetPostRollFrames"), TEXT("GetBlendType"), TEXT("GetCompletionMode"), TEXT("GetSectionRowIndex"),
-			TEXT("GetNumericChannels"), TEXT("GetKeys"), TEXT("GetKeyTime"), TEXT("GetFloatKeyValue"), TEXT("GetDoubleKeyValue"), TEXT("HasDefault"), TEXT("GetFloatDefault"), TEXT("GetDoubleDefault") };
+			TEXT("GetNumericChannels"), TEXT("GetKeys"), TEXT("GetKeyTime"), TEXT("GetFloatKeyValue"), TEXT("GetDoubleKeyValue"), TEXT("HasDefault"), TEXT("GetFloatDefault"), TEXT("GetDoubleDefault"),
+			TEXT("IsDeactivated") };
 		const TArray<FString> WriteNames = { TEXT("SetCameraCutBinding"), TEXT("RemoveChannelKeyAtFrame"), TEXT("SetRange"), TEXT("SetStartFrameBounded"), TEXT("SetEndFrameBounded"),
 			TEXT("SetPreRollFrames"), TEXT("SetPostRollFrames"), TEXT("SetBlendType"), TEXT("SetCompletionMode"),
 			TEXT("SetSectionRowIndex"), TEXT("SetSkeletalAnimation"),
@@ -226,7 +227,23 @@ void FMovieSceneSectionExtensionsSpec::Define()
 				TestEqual(TEXT("Access mode"), Function->GetMetaData("AIAccessMode"), bRead ? FString(TEXT("Read")) : FString(TEXT("Write")));
 			}
 		}
-		TestEqual(TEXT("Tool count"), ToolCount, 44);
+		TestEqual(TEXT("Tool count"), ToolCount, 45);
+	});
+
+	It("reports a section as deactivated through its own flag, its row or its track", [this]()
+	{
+		TestFalse(TEXT("Active"), UMovieSceneSectionExtensions::IsDeactivated(Section.Get()));
+
+		Section->SetIsActive(false);
+		TestTrue(TEXT("Own flag"), UMovieSceneSectionExtensions::IsDeactivated(Section.Get()));
+		Section->SetIsActive(true);
+
+		Track->SetRowEvalDisabled(true, Section->GetRowIndex());
+		TestTrue(TEXT("Row"), UMovieSceneSectionExtensions::IsDeactivated(Section.Get()));
+		Track->SetRowEvalDisabled(false, Section->GetRowIndex());
+
+		Track->SetEvalDisabled(true);
+		TestTrue(TEXT("Track"), UMovieSceneSectionExtensions::IsDeactivated(Section.Get()));
 	});
 
 	It("converts display frames to tick bounds and permits an empty range", [this]()

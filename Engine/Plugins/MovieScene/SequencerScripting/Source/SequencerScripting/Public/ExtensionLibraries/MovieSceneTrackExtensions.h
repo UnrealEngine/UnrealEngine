@@ -146,6 +146,26 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod, DevelopmentOnly))
 	static UE_API void SetSectionToKey(UMovieSceneTrack* Track, UMovieSceneSection* Section);
+
+	/**
+	 * Get whether this track has been deactivated, which is the state saved with the asset. Local mute and solo are not included.
+	 *
+	 * @param Track        The track to query
+	 * @return Whether evaluation of this track is disabled
+	 */
+	UFUNCTION(BlueprintPure, Category = "Sequencer|Track", meta=(ScriptMethod, AICallable, AIAccessMode="Read"))
+	static UE_API bool IsDeactivated(UMovieSceneTrack* Track);
+
+	/**
+	 * Get whether a row of this track has been deactivated, which is the state saved with the asset. Local mute and solo are not included.
+	 *
+	 * @param Track        The track to query
+	 * @param RowIndex     The row index to query
+	 * @return Whether this row itself is deactivated. A deactivated track also skips every row, see IsDeactivated. Raises when the row index is above the track's last row
+	 */
+	UFUNCTION(BlueprintPure, Category = "Sequencer|Track", meta=(ScriptMethod, AICallable, AIAccessMode="Read"))
+	static UE_API bool IsRowDeactivated(UMovieSceneTrack* Track, int32 RowIndex);
+
 };
 
 #undef UE_API

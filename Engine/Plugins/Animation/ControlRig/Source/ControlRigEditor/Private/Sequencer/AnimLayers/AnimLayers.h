@@ -239,6 +239,9 @@ public:
 	virtual void PostLoad() override;
 
 	void GetAnimLayerObjects(FAnimLayerObjects& InLayerObjects) const;
+
+	/** The sections that make up this layer */
+	UFUNCTION(BlueprintPure, Category = "State")
 	void GetSections(TArray<UMovieSceneSection*>& OutSections) const;
 
 	/** Whether any of this layer's items reference the given section */

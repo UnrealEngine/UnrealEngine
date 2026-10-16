@@ -210,5 +210,28 @@ void UMovieSceneTrackExtensions::SetSectionToKey(UMovieSceneTrack* Track, UMovie
 	Track->SetSectionToKey(Section); 
 }
 
+bool UMovieSceneTrackExtensions::IsDeactivated(UMovieSceneTrack* Track)
+{
+	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Track, false, TEXT("Cannot call IsDeactivated on a null track")))
+	{
+		return false;
+	}
 
+	return Track->IsEvalDisabled(/*bInCheckLocal=*/false);
+}
 
+bool UMovieSceneTrackExtensions::IsRowDeactivated(UMovieSceneTrack* Track, int32 RowIndex)
+{
+	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Track, false, TEXT("Cannot call IsRowDeactivated on a null track")))
+	{
+		return false;
+	}
+
+	if (RowIndex < 0 || RowIndex > Track->GetMaxRowIndex())
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("IsRowDeactivated: the track has no row at the given index"));
+		return false;
+	}
+
+	return Track->IsRowEvalDisabled(RowIndex, /*bInCheckLocal=*/false);
+}

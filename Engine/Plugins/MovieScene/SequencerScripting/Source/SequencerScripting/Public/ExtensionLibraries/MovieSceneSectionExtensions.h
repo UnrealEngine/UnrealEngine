@@ -391,6 +391,15 @@ public:
 	static UE_API void SetSkeletalAnimation(UMovieSceneSkeletalAnimationSection* Section, const FString& AnimationAssetPath);
 
 	/**
+	 * Get whether this section is skipped during evaluation because it is inactive, or because its track row or track has been deactivated. Local mute and solo are not included.
+	 *
+	 * @param Section        The section being queried
+	 * @return Whether evaluation of this section is disabled
+	 */
+	UFUNCTION(BlueprintPure, Category = "Sequencer|Section", meta = (ScriptMethod, AICallable, AIAccessMode="Read"))
+	static UE_API bool IsDeactivated(UMovieSceneSection* Section);
+
+	/**
 	* Find all channels that belong to the specified UMovieSceneSection. Some sections have many channels (such as
 	* Transforms containing 9 double channels to represent Translation/Rotation/Scale), and a section may have mixed
 	* channel types.
@@ -412,8 +421,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (ScriptMethod, DeterminesOutputType="TrackType", DevelopmentOnly))
 	static UE_API TArray<UMovieSceneScriptingChannel*> GetChannelsByType(UMovieSceneSection* Section, TSubclassOf<UMovieSceneScriptingChannel> ChannelType);
 
-
-
 	/**
 	* Get channel from specified section and channel name
 	*
@@ -423,7 +430,6 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (ScriptMethod, DeterminesOutputType = "TrackType", DevelopmentOnly))
 	static UE_API UMovieSceneScriptingChannel* GetChannel(UMovieSceneSection* Section, const FName& ChannelName);
-
 
 	/**
 	 * Get the frame in the space of its parent sequence
@@ -459,7 +465,6 @@ private:
 
 	static TMap<FGuid,TFunction<bool(UMovieSceneSection* Section, TSubclassOf<UMovieSceneScriptingChannel> ChannelType, TArray<UMovieSceneScriptingChannel*>& OutChannels)>> CustomChannelsCallbacks;
 };
-
 
 /**
 *   Set of template functions that will help with making custom channel types

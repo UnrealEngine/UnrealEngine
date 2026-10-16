@@ -123,27 +123,55 @@ void FMovieSceneTrackExtensionsSpec::Define()
 		UMovieScene::IsTrackClassAllowedEvent = PreviousClassFilter;
 	});
 
-	It("exposes the six selected section and display methods as tools", [this]()
+	It("exposes the reviewed track methods as tools", [this]()
 	{
 		UClass* LibraryClass = UMovieSceneTrackExtensions::StaticClass();
 		TestTrue(TEXT("Provider interface"), LibraryClass->ImplementsInterface(UToolsetProvider::StaticClass()));
+		const TArray<FString> ReadNames = { TEXT("GetSections"), TEXT("GetDisplayName"), TEXT("GetSectionToKey"), TEXT("IsDeactivated"), TEXT("IsRowDeactivated") };
+		const TArray<FString> WriteNames = { TEXT("AddSection"), TEXT("RemoveSection"), TEXT("SetDisplayName") };
 		int32 ToolCount = 0;
 		for (TFieldIterator<UFunction> Function(LibraryClass, EFieldIteratorFlags::ExcludeSuper); Function; ++Function)
 		{
 			if (Function->HasMetaData("AICallable"))
 			{
 				++ToolCount;
-				const bool bRead = Function->GetName() == TEXT("GetSections")
-					|| Function->GetName() == TEXT("GetDisplayName") || Function->GetName() == TEXT("GetSectionToKey");
-				TestTrue(TEXT("Selected track method only"), Function->GetName() == TEXT("AddSection")
-					|| Function->GetName() == TEXT("RemoveSection") || Function->GetName() == TEXT("SetDisplayName") || bRead);
+				const bool bRead = ReadNames.Contains(Function->GetName());
+				TestTrue(TEXT("Selected track method only"), bRead || WriteNames.Contains(Function->GetName()));
 				TestTrue(TEXT("Static"), Function->HasAnyFunctionFlags(FUNC_Static));
 				TestTrue(TEXT("Blueprint callable"), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable));
 				TestTrue(TEXT("Script method"), Function->HasMetaData("ScriptMethod"));
 				TestEqual(TEXT("Access mode"), Function->GetMetaData("AIAccessMode"), bRead ? FString(TEXT("Read")) : FString(TEXT("Write")));
 			}
 		}
-		TestEqual(TEXT("Tool count"), ToolCount, 6);
+		TestEqual(TEXT("Tool count"), ToolCount, 8);
+	});
+
+	It("reports track and row deactivation from the saved eval flags", [this]()
+	{
+		UMovieSceneSection* const First = UMovieSceneTrackExtensions::AddSection(Track.Get());
+		UMovieSceneSection* const Second = UMovieSceneTrackExtensions::AddSection(Track.Get());
+		if (!TestNotNull(TEXT("First section"), First) || !TestNotNull(TEXT("Second section"), Second))
+		{
+			return;
+		}
+		Second->SetRowIndex(1);
+
+		TestFalse(TEXT("Track active"), UMovieSceneTrackExtensions::IsDeactivated(Track.Get()));
+		TestFalse(TEXT("Row 1 active"), UMovieSceneTrackExtensions::IsRowDeactivated(Track.Get(), 1));
+
+		Track->SetRowEvalDisabled(true, 1);
+		TestFalse(TEXT("Row 0 still active"), UMovieSceneTrackExtensions::IsRowDeactivated(Track.Get(), 0));
+		TestTrue(TEXT("Row 1 deactivated"), UMovieSceneTrackExtensions::IsRowDeactivated(Track.Get(), 1));
+		TestFalse(TEXT("Row state is not track state"), UMovieSceneTrackExtensions::IsDeactivated(Track.Get()));
+
+		Track->SetEvalDisabled(true);
+		TestTrue(TEXT("Track deactivated"), UMovieSceneTrackExtensions::IsDeactivated(Track.Get()));
+
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this]()
+		{
+			UMovieSceneTrackExtensions::IsRowDeactivated(Track.Get(), 5);
+		});
+		TestTrue(TEXT("Missing row raises"), UE::SequencerScripting::Tests::IsSingleError(Errors, TEXT("IsRowDeactivated: the track has no row at the given index")));
 	});
 
 	It("creates track-owned sections and returns them in native order", [this]()
