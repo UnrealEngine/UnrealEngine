@@ -38,7 +38,13 @@ namespace Harmonix::Midi::Ops
 		// ensure the pulse generator is lined up with the current clock phase
 		if (NextPulses.IsEmpty())
 		{
-			CurrentTimeSignature = *MidiClock.GetSongMapEvaluator().GetTimeSignatureAtTick(MidiClock.GetLastProcessedMidiTick());
+			const FTimeSignature* TimeSignature = MidiClock.GetSongMapEvaluator().GetTimeSignatureAtTick(MidiClock.GetLastProcessedMidiTick());
+			if (!TimeSignature)
+			{
+				return;
+			}
+
+			CurrentTimeSignature = *TimeSignature;
 			bTimeSigIsValid = CurrentTimeSignature.Numerator > 0 && CurrentTimeSignature.Denominator > 0;
 			
 			// Find the next pulse and line up phase with the current bar
