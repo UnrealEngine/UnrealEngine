@@ -458,12 +458,6 @@ void FChaosClothAssetEditorToolkit::PostInitAssetEditor()
 		Client->ViewFOV = 45.0;
 	};
 
-	{
-		// when CreateEditorViewportClient() is called, RestSpaceViewport is null. Set it here instead
-		TSharedPtr<FChaosClothEditorRestSpaceViewportClient> VC = StaticCastSharedPtr<FChaosClothEditorRestSpaceViewportClient>(ViewportClient);
-		VC->SetEditorViewportWidget(RestSpaceViewportWidget);
-	}
-
 	SetCommonViewportClientOptions(ViewportClient.Get());
 
 	// Ortho has too many problems with rendering things, unfortunately, so we should use perspective.

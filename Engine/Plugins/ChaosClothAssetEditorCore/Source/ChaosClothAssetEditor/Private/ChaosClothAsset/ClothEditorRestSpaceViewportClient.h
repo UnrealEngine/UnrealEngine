@@ -38,7 +38,6 @@ public:
 	UE_API void SetConstructionViewMode(EClothPatternVertexType InViewMode);
 	UE_API EClothPatternVertexType GetConstructionViewMode() const;
 
-	UE_API void SetEditorViewportWidget(TWeakPtr<SEditorViewport> InEditorViewportWidget);
 	UE_API void SetToolCommandList(TWeakPtr<FUICommandList> ToolCommandList);
 
 	UE_API float GetCameraPointLightIntensity() const;
