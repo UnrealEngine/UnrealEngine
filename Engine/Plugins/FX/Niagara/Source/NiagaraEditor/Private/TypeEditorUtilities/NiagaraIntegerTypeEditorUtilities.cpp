@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraIntegerTypeEditorUtilities.h"
+#include "StructUtils/StructView.h"
 
 #include "EdGraphSchema_Niagara.h"
 #include "GraphEditorSettings.h"
@@ -209,17 +210,17 @@ void SNiagaraIntegerParameterEditor::Construct(const FArguments& InArgs, EUnit D
 	}
 }
 
-void SNiagaraIntegerParameterEditor::UpdateInternalValueFromStruct(TSharedRef<FStructOnScope> Struct)
+void SNiagaraIntegerParameterEditor::UpdateInternalValueFromStruct(FConstStructView Struct)
 {
-	checkf(Struct->GetStruct() == FNiagaraTypeDefinition::GetIntStruct(), TEXT("Struct type not supported."));
-	IntValue = reinterpret_cast<FNiagaraInt32*>(Struct->GetStructMemory())->Value;
+	checkf(Struct.GetScriptStruct() == FNiagaraTypeDefinition::GetIntStruct(), TEXT("Struct type not supported."));
+	IntValue = Struct.Get<FNiagaraInt32>().Value;
 	SliderValue = IntValue;
 }
 
-void SNiagaraIntegerParameterEditor::UpdateStructFromInternalValue(TSharedRef<FStructOnScope> Struct)
+void SNiagaraIntegerParameterEditor::UpdateStructFromInternalValue(FStructView Struct)
 {
-	checkf(Struct->GetStruct() == FNiagaraTypeDefinition::GetIntStruct(), TEXT("Struct type not supported."));
-	reinterpret_cast<FNiagaraInt32*>(Struct->GetStructMemory())->Value = IntValue;
+	checkf(Struct.GetScriptStruct() == FNiagaraTypeDefinition::GetIntStruct(), TEXT("Struct type not supported."));
+	Struct.Get<FNiagaraInt32>().Value = IntValue;
 }
 
 void SNiagaraIntegerParameterEditor::BeginSliderMovement()

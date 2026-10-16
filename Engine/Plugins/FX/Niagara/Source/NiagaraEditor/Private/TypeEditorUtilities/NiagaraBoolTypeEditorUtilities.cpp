@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraBoolTypeEditorUtilities.h"
+#include "StructUtils/StructView.h"
 #include "NiagaraClipboard.h"
 #include "NiagaraTypes.h"
 #include "NiagaraVariant.h"
@@ -31,18 +32,18 @@ public:
 		];
 	}
 
-	virtual void UpdateInternalValueFromStruct(TSharedRef<FStructOnScope> Struct) override
+	virtual void UpdateInternalValueFromStruct(FConstStructView Struct) override
 	{
-		checkf(Struct->GetStruct() == FNiagaraTypeDefinition::GetBoolStruct(), TEXT("Struct type not supported."));
-		bBoolValue = ((FNiagaraBool*)Struct->GetStructMemory())->GetValue();
+		checkf(Struct.GetScriptStruct() == FNiagaraTypeDefinition::GetBoolStruct(), TEXT("Struct type not supported."));
+		bBoolValue = Struct.Get<FNiagaraBool>().GetValue();
 	}
 
-	virtual void UpdateStructFromInternalValue(TSharedRef<FStructOnScope> Struct) override
+	virtual void UpdateStructFromInternalValue(FStructView Struct) override
 	{
 		// Note that while bool conventionally have false = 0 and true = 1 (or any non-zero value), Niagara internally uses true == -1. Make 
 		// sure to enforce this convention when setting the value in memory.
-		checkf(Struct->GetStruct() == FNiagaraTypeDefinition::GetBoolStruct(), TEXT("Struct type not supported."));
-		((FNiagaraBool*)Struct->GetStructMemory())->SetValue(bBoolValue);
+		checkf(Struct.GetScriptStruct() == FNiagaraTypeDefinition::GetBoolStruct(), TEXT("Struct type not supported."));
+		Struct.Get<FNiagaraBool>().SetValue(bBoolValue);
 	}
 
 private:

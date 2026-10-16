@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraEnumTypeEditorUtilities.h"
+#include "StructUtils/StructView.h"
 #include "SNiagaraParameterEditor.h"
 #include "NiagaraClipboard.h"
 #include "NiagaraTypes.h"
@@ -95,16 +96,16 @@ public:
 		}
 	}
 
-	virtual void UpdateInternalValueFromStruct(TSharedRef<FStructOnScope> Struct) override
+	virtual void UpdateInternalValueFromStruct(FConstStructView Struct) override
 	{
-		checkf(Struct->GetStruct() == FNiagaraTypeDefinition::GetIntStruct(), TEXT("Struct type not supported."));
-		IntValue = reinterpret_cast<FNiagaraInt32*>(Struct->GetStructMemory())->Value;
+		checkf(Struct.GetScriptStruct() == FNiagaraTypeDefinition::GetIntStruct(), TEXT("Struct type not supported."));
+		IntValue = Struct.Get<FNiagaraInt32>().Value;
 	}
 
-	virtual void UpdateStructFromInternalValue(TSharedRef<FStructOnScope> Struct) override
+	virtual void UpdateStructFromInternalValue(FStructView Struct) override
 	{
-		checkf(Struct->GetStruct() == FNiagaraTypeDefinition::GetIntStruct(), TEXT("Struct type not supported."));
-		reinterpret_cast<FNiagaraInt32*>(Struct->GetStructMemory())->Value = IntValue;
+		checkf(Struct.GetScriptStruct() == FNiagaraTypeDefinition::GetIntStruct(), TEXT("Struct type not supported."));
+		Struct.Get<FNiagaraInt32>().Value = IntValue;
 	}
 
 private:

@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraParameterBindingAdapterCustomization.h"
+#include "StructUtils/StructView.h"
+#include "StructUtils/InstancedStruct.h"
+#include "StructUtils/SharedStruct.h"
 
 #include "Customizations/NiagaraTypeCustomizations.h"
 #include "Widgets/SNiagaraParameterName.h"
@@ -257,11 +260,10 @@ void FNiagaraParameterBindingAdapterCustomization::CustomizeHeader(TSharedRef<IP
 	FNiagaraParameterBindingAdapter* ParameterBinding = GetParameterBindingAdapter();
 	if (ParameterBinding && ParameterBinding->AllowConstantValue())
 	{
-		// Create scope for constant value
 		const FNiagaraTypeDefinition ConstantValueTypeDef = ParameterBinding->GetConstantTypeDef();
 		TConstArrayView<uint8> ConstantValue = ParameterBinding->GetConstantValue();
-		ConstantValueStructOnScope = MakeShared<FStructOnScope>(ConstantValueTypeDef.GetStruct());
-		FMemory::Memcpy(ConstantValueStructOnScope->GetStructMemory(), ConstantValue.GetData(), ConstantValue.Num());
+		ConstantValueData.InitializeAs(ConstantValueTypeDef.GetScriptStruct(), nullptr);
+		FMemory::Memcpy(ConstantValueData.GetMemory(), ConstantValue.GetData(), ConstantValue.Num());
 
 		// Create editor for constant value
 		FNiagaraEditorModule& NiagaraEditorModule = FModuleManager::GetModuleChecked<FNiagaraEditorModule>("NiagaraEditor");
@@ -271,7 +273,7 @@ void FNiagaraParameterBindingAdapterCustomization::CustomizeHeader(TSharedRef<IP
 			FNiagaraInputParameterCustomization CustomizationOptions;
 			CustomizationOptions.bBroadcastValueChangesOnCommitOnly = true; // each broadcast usually forces a recompile, so we only want to do it on commits
 			ConstantValueParameterEditor = TypeEditorUtilities->CreateParameterEditor(ConstantValueTypeDef, EUnit::Unspecified, CustomizationOptions);
-			ConstantValueParameterEditor->UpdateInternalValueFromStruct(ConstantValueStructOnScope.ToSharedRef());
+			ConstantValueParameterEditor->UpdateInternalValueFromStruct(FConstStructView(ConstantValueData));
 			ConstantValueParameterEditor->SetOnValueChanged(SNiagaraParameterEditor::FOnValueChange::CreateSP(this, &FNiagaraParameterBindingAdapterCustomization::OnConstantValueChanged));
 
 			ParameterPanel->AddSlot()
@@ -459,8 +461,8 @@ void FNiagaraParameterBindingAdapterCustomization::OnConstantValueChanged() cons
 	}
 	PropertyHandle->NotifyPreChange();
 	
-	ConstantValueParameterEditor->UpdateStructFromInternalValue(ConstantValueStructOnScope.ToSharedRef());
-	ParameterBinding->SetConstantValue(MakeArrayView(ConstantValueStructOnScope->GetStructMemory(), ConstantValueStructOnScope->GetStruct()->GetStructureSize()));
+	ConstantValueParameterEditor->UpdateStructFromInternalValue(FStructView(ConstantValueData));
+	ParameterBinding->SetConstantValue(MakeArrayView(ConstantValueData.GetMemory(), ConstantValueData.GetScriptStruct()->GetStructureSize()));
 	
 	PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 	PropertyHandle->NotifyFinishedChangingProperties();
@@ -673,11 +675,11 @@ FReply FNiagaraParameterBindingAdapterCustomization::OnResetToDefaultsClicked()
 	{
 		ParameterBinding->SetToDefault();
 
-		if (ConstantValueStructOnScope.IsValid())
+		if (ConstantValueData.IsValid())
 		{
 			TConstArrayView<uint8> ConstantValue = ParameterBinding->GetConstantValue();
-			FMemory::Memcpy(ConstantValueStructOnScope->GetStructMemory(), ConstantValue.GetData(), ConstantValue.Num());
-			ConstantValueParameterEditor->UpdateInternalValueFromStruct(ConstantValueStructOnScope.ToSharedRef());
+			FMemory::Memcpy(ConstantValueData.GetMemory(), ConstantValue.GetData(), ConstantValue.Num());
+			ConstantValueParameterEditor->UpdateInternalValueFromStruct(FConstStructView(ConstantValueData));
 		}
 
 		PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);

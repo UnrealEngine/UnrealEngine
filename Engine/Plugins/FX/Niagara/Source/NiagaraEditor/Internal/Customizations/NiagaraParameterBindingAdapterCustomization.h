@@ -6,8 +6,8 @@
 #include "EdGraph/EdGraphSchema.h"
 #include "IPropertyTypeCustomization.h"
 #include "Layout/Visibility.h"
-#include "UObject/StructOnScope.h"
 #include "StructUtils/InstancedStruct.h"
+#include "StructUtils/SharedStruct.h"
 
 #include "NiagaraCommon.h"
 
@@ -102,5 +102,5 @@ protected:
 	TWeakObjectPtr<UNiagaraSystem>				SystemWeakPtr;
 
 	TSharedPtr<SNiagaraParameterEditor>			ConstantValueParameterEditor;
-	TSharedPtr<FStructOnScope>					ConstantValueStructOnScope;
+	FSharedStruct								ConstantValueData;
 };

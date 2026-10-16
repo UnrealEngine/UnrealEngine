@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewModels/Stack/NiagaraStackFunctionInput.h"
+#include "NiagaraTypes.h"
+#include "StructUtils/InstancedStruct.h"
+#include "StructUtils/StructView.h"
 #include "Utilities/NiagaraDynamicMaterialParameterUtils.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -41,7 +44,6 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionDynamicParameter.h"
-#include "UObject/StructOnScope.h"
 #include "ViewModels/NiagaraEmitterViewModel.h"
 #include "ViewModels/NiagaraPlaceholderDataInterfaceManager.h"
 #include "ViewModels/NiagaraScratchPadScriptViewModel.h"
@@ -686,7 +688,7 @@ FText UNiagaraStackFunctionInput::GetCollapsedStateText() const
 				FNiagaraEditorModule& EditorModule = FNiagaraEditorModule::Get();
 				auto TypeUtilityValue = EditorModule.GetTypeUtilities(InputType);
 				FNiagaraVariable Var(InputType, NAME_None);
-				Var.SetData(InputValues.LocalStruct->GetStructMemory());
+				Var.SetData(InputValues.LocalStruct.GetMemory());
 				CollapsedTextCache = TypeUtilityValue->GetStackDisplayText(Var);
 			}
 			break;
@@ -843,9 +845,8 @@ TArray<FNiagaraStackFunctionInputActions> UNiagaraStackFunctionInput::GetCustomA
 			FExecuteAction::CreateLambda(
 				[this, DefaultValue]()
 				{
-					TSharedRef<FStructOnScope> ValueStruct = MakeShared<FStructOnScope>(GetInputType().GetStruct());
-					float* FloatData = reinterpret_cast<float*>(ValueStruct->GetStructMemory());
-					*FloatData = DefaultValue;
+					FInstancedStruct ValueStruct(GetInputType().GetScriptStruct());
+					ValueStruct.GetMutable<FNiagaraFloat>().Value = DefaultValue;
 					SetLocalValue(ValueStruct);
 				}
 			)
@@ -907,7 +908,7 @@ void UNiagaraStackFunctionInput::RefreshChildrenInternal(const TArray<UNiagaraSt
 	// it can happen if a module version changes or a module in use is modified to lose options that were in use
 	if(InputMetaData.IsSet() && InputMetaData->WidgetCustomization.WidgetType == ENiagaraInputWidgetType::EnumStyle && GetInputType() == FNiagaraTypeDefinition::GetIntDef() && GetValueMode() == EValueMode::Local)
 	{
-		int32 LocalValue = *((int32*) GetLocalValueStruct()->GetStructMemory());
+		int32 LocalValue = *((int32*) GetLocalValueStruct().GetMemory());
 		if(LocalValue < 0 || LocalValue >= InputMetaData->WidgetCustomization.EnumStyleDropdownValues.Num())
 		{
 			NewIssues.Add(FStackIssue(
@@ -1503,14 +1504,14 @@ void UNiagaraStackFunctionInput::RefreshValues()
 			// If the value is a rapid iteration parameter it's a local value so copy it's value from the rapid iteration parameter store if it's in there,
 			// otherwise copy the value from the default.
 			InputValues.Mode = EValueMode::Local;
-			InputValues.LocalStruct = MakeShared<FStructOnScope>(InputType.GetStruct());
+			InputValues.LocalStruct.InitializeAs(InputType.GetScriptStruct(), nullptr);
 
-			uint8* DestinationData = InputValues.LocalStruct->GetStructMemory();
+			uint8* DestinationData = InputValues.LocalStruct.GetMemory();
 			if (!SourceScript->RapidIterationParameters.CopyParameterData(RapidIterationParameter, DestinationData))
 			{
 				if (InputType.GetSize() > 0 && DestinationData && DefaultInputValues.LocalStruct.IsValid())
 				{
-					FMemory::Memcpy(DestinationData, DefaultInputValues.LocalStruct->GetStructMemory(), InputType.GetSize());
+					FMemory::Memcpy(DestinationData, DefaultInputValues.LocalStruct.GetMemory(), InputType.GetSize());
 				}
 				else
 				{
@@ -1732,7 +1733,7 @@ void UNiagaraStackFunctionInput::SetLinkedParameterValue(const FNiagaraVariableB
 					if (InputValues.Mode == EValueMode::Local && InputValues.LocalStruct.IsValid())
 					{
 						// If the current value is local, and valid transfer that value to the user parameter.
-						ParameterWithData.SetData(InputValues.LocalStruct->GetStructMemory());
+						ParameterWithData.SetData(InputValues.LocalStruct.GetMemory());
 					}
 					else
 					{
@@ -2213,7 +2214,15 @@ void UNiagaraStackFunctionInput::SetScratch()
 	}
 }
 
-TSharedPtr<const FStructOnScope> UNiagaraStackFunctionInput::GetLocalValueStruct()
+void UNiagaraStackFunctionInput::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	UNiagaraStackFunctionInput* This = CastChecked<UNiagaraStackFunctionInput>(InThis);
+	This->InputValues.LocalStruct.AddStructReferencedObjects(Collector);
+	This->DefaultInputValues.LocalStruct.AddStructReferencedObjects(Collector);
+	Super::AddReferencedObjects(InThis, Collector);
+}
+
+FConstSharedStruct UNiagaraStackFunctionInput::GetLocalValueStruct() const
 {
 	return InputValues.LocalStruct;
 }
@@ -2262,11 +2271,11 @@ bool UNiagaraStackFunctionInput::IsRapidIterationCandidate() const
 	return !IsStaticParameter() && FNiagaraStackGraphUtilities::IsRapidIterationType(InputType) && DefaultInputValues.Mode == EValueMode::Local;
 }
 
-void UNiagaraStackFunctionInput::SetLocalValue(TSharedRef<FStructOnScope> InLocalValue)
+void UNiagaraStackFunctionInput::SetLocalValue(FConstStructView InLocalValue)
 {
-	checkf(InLocalValue->GetStruct() == InputType.GetStruct(), TEXT("Can not set an input to an unrelated type."));
+	checkf(InLocalValue.GetScriptStruct() == InputType.GetStruct(), TEXT("Can not set an input to an unrelated type."));
 
-	if (InputValues.Mode == EValueMode::Local && FNiagaraEditorUtilities::DataMatches(*InputValues.LocalStruct.Get(), InLocalValue.Get()))
+	if (InputValues.Mode == EValueMode::Local && FNiagaraEditorUtilities::DataMatches(FConstStructView(InputValues.LocalStruct), InLocalValue))
 	{
 		// The value matches the current value so noop.
 		return;
@@ -2300,7 +2309,7 @@ void UNiagaraStackFunctionInput::SetLocalValue(TSharedRef<FStructOnScope> InLoca
 		{
 			bool bAddParameterIfMissing = true;
 			Script->Modify();
-			Script->RapidIterationParameters.SetParameterData(InLocalValue->GetStructMemory(), RapidIterationParameter, bAddParameterIfMissing);
+			Script->RapidIterationParameters.SetParameterData(InLocalValue.GetMemory(), RapidIterationParameter, bAddParameterIfMissing);
 			if (InputMetaData.IsSet())
 			{
 				Script->RapidIterationParameters.ParameterGuidMapping.Add(RapidIterationParameter, InputMetaData->GetVariableGuid());
@@ -2327,7 +2336,7 @@ void UNiagaraStackFunctionInput::SetLocalValue(TSharedRef<FStructOnScope> InLoca
 		// for this input.  For static switch inputs the override pin in on the owning function call node and for standard parameter
 		// pins the override pin is on the override parameter map set node.
 		FNiagaraVariable LocalValueVariable(InputType, NAME_None);
-		LocalValueVariable.SetData(InLocalValue->GetStructMemory());
+		LocalValueVariable.SetData(InLocalValue.GetMemory());
 		FString PinDefaultValue;
 		const UEdGraphSchema_Niagara* NiagaraSchema = GetDefault<UEdGraphSchema_Niagara>();
 		if (ensureMsgf(NiagaraSchema->TryGetPinDefaultValueFromNiagaraVariable(LocalValueVariable, PinDefaultValue),
@@ -2473,8 +2482,8 @@ bool UNiagaraStackFunctionInput::CanReset() const
 			case EValueMode::Local:
 				bNewCanReset =
 					DefaultInputValues.LocalStruct.IsValid() &&
-					InputValues.LocalStruct->GetStruct() == DefaultInputValues.LocalStruct->GetStruct() &&
-					FMemory::Memcmp(InputValues.LocalStruct->GetStructMemory(), DefaultInputValues.LocalStruct->GetStructMemory(), InputType.GetSize());
+					InputValues.LocalStruct.GetScriptStruct() == DefaultInputValues.LocalStruct.GetScriptStruct() &&
+					FMemory::Memcmp(InputValues.LocalStruct.GetMemory(), DefaultInputValues.LocalStruct.GetMemory(), InputType.GetSize());
 				break;
 			}
 		}
@@ -2549,7 +2558,8 @@ void UNiagaraStackFunctionInput::Reset()
 		else if (DefaultInputValues.Mode == EValueMode::Local)
 		{
 			FScopedTransaction ScopedTransaction(LOCTEXT("ResetInputLocalValueTransaction", "Reset the input to its default local value."));
-			SetLocalValue(DefaultInputValues.LocalStruct.ToSharedRef());
+			const FConstSharedStruct DefaultValue = DefaultInputValues.LocalStruct;
+			SetLocalValue(FConstStructView(DefaultValue));
 		}
 		else if (DefaultInputValues.Mode == EValueMode::DefaultFunction ||
 			DefaultInputValues.Mode == EValueMode::UnsupportedDefault)
@@ -3209,7 +3219,7 @@ const UNiagaraClipboardFunctionInput* UNiagaraStackFunctionInput::ToClipboardFun
 	{
 		TArray<uint8> LocalValueData;
 		LocalValueData.AddUninitialized(InputType.GetSize());
-		FMemory::Memcpy(LocalValueData.GetData(), InputValues.LocalStruct->GetStructMemory(), InputType.GetSize());
+		FMemory::Memcpy(LocalValueData.GetData(), InputValues.LocalStruct.GetMemory(), InputType.GetSize());
 		ClipboardInput = UNiagaraClipboardFunctionInput::CreateLocalValue(InOuter, InputName, InputType, bEditConditionValue, LocalValueData);
 		break;
 	}
@@ -3278,9 +3288,7 @@ void UNiagaraStackFunctionInput::SetValueFromClipboardFunctionInput(const UNiaga
 		{
 		case ENiagaraClipboardFunctionInputValueMode::Local:
 		{
-			TSharedRef<FStructOnScope> ValueStruct = MakeShared<FStructOnScope>(InputType.GetStruct());
-			FMemory::Memcpy(ValueStruct->GetStructMemory(), ClipboardFunctionInput.Local.GetData(), InputType.GetSize());
-			SetLocalValue(ValueStruct);
+			SetLocalValue(FConstStructView(InputType.GetScriptStruct(), ClipboardFunctionInput.Local.GetData()));
 			break;
 		}
 		case ENiagaraClipboardFunctionInputValueMode::Linked:
@@ -3430,10 +3438,10 @@ void UNiagaraStackFunctionInput::GetSearchItems(TArray<FStackSearchItem>& Search
 	{
 		SearchItems.Add({ FName("DisplayName"), GetDisplayName() });
 
-		if (InputValues.Mode == EValueMode::Local && InputType.IsValid() && InputValues.LocalStruct->IsValid())
+		if (InputValues.Mode == EValueMode::Local && InputType.IsValid() && InputValues.LocalStruct.IsValid())
 		{
 			FNiagaraVariable LocalValue = FNiagaraVariable(InputType, "");
-			LocalValue.SetData(InputValues.LocalStruct->GetStructMemory());
+			LocalValue.SetData(InputValues.LocalStruct.GetMemory());
 			TSharedPtr<INiagaraEditorTypeUtilities, ESPMode::ThreadSafe> ParameterTypeUtilities = FNiagaraEditorModule::Get().GetTypeUtilities(RapidIterationParameter.GetType());
 			if (ParameterTypeUtilities.IsValid() && ParameterTypeUtilities->CanHandlePinDefaults())
 			{
@@ -3714,7 +3722,7 @@ void UNiagaraStackFunctionInput::GetDefaultLocalValueFromDefaultPin(UEdGraphPin*
 	InInputValues.Mode = EValueMode::Local;
 	const UEdGraphSchema_Niagara* NiagaraSchema = GetDefault<UEdGraphSchema_Niagara>();
 	FNiagaraVariable LocalValueVariable = NiagaraSchema->PinToNiagaraVariable(DefaultPin);
-	InInputValues.LocalStruct = MakeShared<FStructOnScope>(InputType.GetStruct());
+	InInputValues.LocalStruct.InitializeAs(InputType.GetScriptStruct(), nullptr);
 	if (LocalValueVariable.IsDataAllocated() == false)
 	{
 		FNiagaraEditorUtilities::ResetVariableToDefaultValue(LocalValueVariable);
@@ -3723,7 +3731,7 @@ void UNiagaraStackFunctionInput::GetDefaultLocalValueFromDefaultPin(UEdGraphPin*
 	{
 		LocalValueVariable.AllocateData();
 	}
-	FMemory::Memcpy(InInputValues.LocalStruct->GetStructMemory(), LocalValueVariable.GetData(), InputType.GetSize());
+	FMemory::Memcpy(InInputValues.LocalStruct.GetMemory(), LocalValueVariable.GetData(), InputType.GetSize());
 }
 
 struct FLinkedParameterOrFunctionNode
@@ -3829,11 +3837,11 @@ void UNiagaraStackFunctionInput::UpdateValuesFromScriptDefaults(FInputValues& In
 		// Static switch parameters are always locally set values.
 		if (StaticSwitchDefaultValue.IsSet())
 		{
-			TSharedPtr<FStructOnScope> StaticSwitchLocalStruct = FNiagaraEditorUtilities::StaticSwitchDefaultIntToStructOnScope(*StaticSwitchDefaultValue, InputType);
+			FSharedStruct StaticSwitchLocalStruct = FNiagaraEditorUtilities::StaticSwitchDefaultIntToStruct(*StaticSwitchDefaultValue, InputType);
 			if(ensureMsgf(StaticSwitchLocalStruct.IsValid(), TEXT("Unsupported static struct default value.")))
 			{ 
 				InInputValues.Mode = EValueMode::Local;
-				InInputValues.LocalStruct = StaticSwitchLocalStruct;
+				InInputValues.LocalStruct = MoveTemp(StaticSwitchLocalStruct);
 			}
 		}
 	}
@@ -3977,20 +3985,20 @@ void UNiagaraStackFunctionInput::UpdateValuesFromOverridePin(const FInputValues&
 		if (InputType.IsUObject() == false)
 		{
 			// If there was an old local struct, reuse it if it's of the correct type.
-			TSharedPtr<FStructOnScope> LocalStruct;
-			if (OldInputValues.Mode == EValueMode::Local && OldInputValues.LocalStruct.IsValid() && OldInputValues.LocalStruct->GetStruct() == InputType.GetStruct())
+			FSharedStruct LocalStruct;
+			if (OldInputValues.Mode == EValueMode::Local && OldInputValues.LocalStruct.IsValid() && OldInputValues.LocalStruct.GetScriptStruct() == InputType.GetStruct())
 			{
 				LocalStruct = OldInputValues.LocalStruct;
 			}
 			else
 			{
-				LocalStruct = MakeShared<FStructOnScope>(InputType.GetStruct());
+				LocalStruct.InitializeAs(InputType.GetScriptStruct(), nullptr);
 			}
 			const UEdGraphSchema_Niagara* NiagaraSchema = GetDefault<UEdGraphSchema_Niagara>();
 			FNiagaraVariable ValueVariable = NiagaraSchema->PinToNiagaraVariable(&InOverridePin, false);
 			if (ValueVariable.IsDataAllocated())
 			{
-				ValueVariable.CopyTo(LocalStruct->GetStructMemory());
+				ValueVariable.CopyTo(LocalStruct.GetMemory());
 				NewInputValues.Mode = EValueMode::Local;
 				NewInputValues.LocalStruct = LocalStruct;
 			}

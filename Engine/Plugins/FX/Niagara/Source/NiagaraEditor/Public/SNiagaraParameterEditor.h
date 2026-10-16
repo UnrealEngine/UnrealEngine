@@ -3,7 +3,7 @@
 #pragma once
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
-#include "UObject/StructOnScope.h"
+#include "StructUtils/StructView.h"
 #include "Widgets/Input/NumericTypeInterface.h"
 #include "Widgets/Input/NumericUnitTypeInterface.inl"
 
@@ -27,11 +27,11 @@ public:
 
 	NIAGARAEDITOR_API void Construct(const FArguments& InArgs);
 
-	/** Updates the internal value of the widget from a struct. */
-	virtual void UpdateInternalValueFromStruct(TSharedRef<FStructOnScope> Struct) = 0;
+	/** Reads a value borrowed for this call; implementations must not retain the view. */
+	virtual void UpdateInternalValueFromStruct(FConstStructView Struct) = 0;
 
-	/** Updates a struct from the internal value of the widget. */
-	virtual void UpdateStructFromInternalValue(TSharedRef<FStructOnScope> Struct) = 0;
+	/** Writes a value borrowed for this call; implementations must not retain the view. */
+	virtual void UpdateStructFromInternalValue(FStructView Struct) = 0;
 	
 	/** Gets whether this is currently the exclusive editor of this parameter, meaning that the corresponding details view
 		should not be updated.  This hack is necessary because the details view closes all color pickers when

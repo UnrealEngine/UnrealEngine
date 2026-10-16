@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Core/CascadeNiagaraConversionContexts.h"
+#include "StructUtils/InstancedStruct.h"
 
 #include "CascadeNiagaraConverterV2Module.h"
 
@@ -16,6 +17,7 @@
 #include "NiagaraScriptSource.h"
 #include "NiagaraSettings.h"
 #include "NiagaraSystem.h"
+#include "NiagaraTypes.h"
 #include "Stateless/NiagaraStatelessEmitter.h"
 
 #include "Particles/ParticleEmitter.h"
@@ -116,13 +118,13 @@ void UCascadeConvSystemContext::ApplyKillOnDeactivate()
 			{
 				continue;
 			}
-			if (const UStruct* ValueStruct = Input->GetInputType().GetStruct())
+			if (const UScriptStruct* ValueStruct = Input->GetInputType().GetScriptStruct())
 			{
-				TSharedRef<FStructOnScope> Value = MakeShared<FStructOnScope>(ValueStruct);
-				if (Value->GetStructMemory() != nullptr)
+				FInstancedStruct Value(ValueStruct);
+				if (FNiagaraInt32* IntValue = Value.GetMutablePtr<FNiagaraInt32>())
 				{
 					// The static-switch enum value is stored as an int32; ENiagaraSystemInactiveResponse: Complete=0, Kill=1.
-					*reinterpret_cast<int32*>(Value->GetStructMemory()) = 1;
+					IntValue->Value = 1;
 					Input->SetLocalValue(Value);
 				}
 			}

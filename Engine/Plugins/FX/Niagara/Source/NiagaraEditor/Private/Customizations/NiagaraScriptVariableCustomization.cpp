@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
  
 #include "NiagaraScriptVariableCustomization.h"
+#include "StructUtils/StructView.h"
+#include "StructUtils/InstancedStruct.h"
 
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
@@ -183,13 +185,13 @@ void FNiagaraScriptVariableDetails::CustomizeDetailsStaticSwitchScriptVariable(I
 		IDetailCategoryBuilder& CategoryBuilder = DetailBuilder.EditCategory(DefaultValueCategoryName);
 		ParameterEditorStaticSwitchValue = TypeUtilityStaticSwitchValue->CreateParameterEditor(Variable->Variable.GetType());
 
-		TSharedPtr<FStructOnScope> ParameterValue = MakeShareable(new FStructOnScope(Variable->Variable.GetType().GetStruct()));
 		if (Variable->GetDefaultValueData() != nullptr)
 		{
 			Variable->Variable.SetData(Variable->GetDefaultValueData());
 		}
-		Variable->Variable.CopyTo(ParameterValue->GetStructMemory());
-		ParameterEditorStaticSwitchValue->UpdateInternalValueFromStruct(ParameterValue.ToSharedRef());
+
+		check(Variable->Variable.IsDataAllocated());
+		ParameterEditorStaticSwitchValue->UpdateInternalValueFromStruct(FConstStructView(Variable->Variable.GetType().GetScriptStruct(), Variable->Variable.GetData()));
 		ParameterEditorStaticSwitchValue->SetOnValueChanged(SNiagaraParameterEditor::FOnValueChange::CreateSP(this, &FNiagaraScriptVariableDetails::OnStaticSwitchValueChanged));
 
 		FDetailWidgetRow& DefaultValueWidget = CategoryBuilder.AddCustomRow(LOCTEXT("DefaultValueFilterText", "Default Value"));
@@ -312,9 +314,8 @@ void FNiagaraScriptVariableDetails::AddGraphDefaultValueCustomRow(IDetailCategor
 			ParameterEditorValue = TypeUtilityValue->CreateParameterEditor(Variable->Variable.GetType());
 
 			TypeUtilityValue->SetValueFromPinDefaultString(Pin->DefaultValue, Variable->Variable);
-			TSharedPtr<FStructOnScope> ParameterValue = MakeShareable(new FStructOnScope(Variable->Variable.GetType().GetStruct()));
-			Variable->Variable.CopyTo(ParameterValue->GetStructMemory());
-			ParameterEditorValue->UpdateInternalValueFromStruct(ParameterValue.ToSharedRef());
+			check(Variable->Variable.IsDataAllocated());
+			ParameterEditorValue->UpdateInternalValueFromStruct(FConstStructView(Variable->Variable.GetType().GetScriptStruct(), Variable->Variable.GetData()));
 			ParameterEditorValue->SetOnValueChanged(SNiagaraParameterEditor::FOnValueChange::CreateSP(this, &FNiagaraScriptVariableDetails::OnValueChanged));
 			ParameterEditorValue->SetOnBeginValueChange(SNiagaraParameterEditor::FOnValueChange::CreateSP(this, &FNiagaraScriptVariableDetails::OnBeginValueChanged));
 			ParameterEditorValue->SetOnEndValueChange(SNiagaraParameterEditor::FOnValueChange::CreateSP(this, &FNiagaraScriptVariableDetails::OnEndValueChanged));
@@ -366,10 +367,9 @@ void FNiagaraScriptVariableDetails::AddLibraryDefaultValueCustomRow(IDetailCateg
 	{
 		ParameterEditorLibraryValue = TypeUtilityLibraryValue->CreateParameterEditor(Variable->Variable.GetType());
 
-		TSharedPtr<FStructOnScope> ParameterValue = MakeShareable(new FStructOnScope(Variable->Variable.GetType().GetStruct()));
-		Variable->CopyDefaultValueDataTo(ParameterValue->GetStructMemory());
+		check(Variable->Variable.IsDataAllocated() && Variable->GetDefaultValueVariant().GetNumBytes() == Variable->Variable.GetSizeInBytes());
 		ParameterEditorLibraryValue->SetEnabled(bInLibraryAsset);
-		ParameterEditorLibraryValue->UpdateInternalValueFromStruct(ParameterValue.ToSharedRef());
+		ParameterEditorLibraryValue->UpdateInternalValueFromStruct(FConstStructView(Variable->Variable.GetType().GetScriptStruct(), Variable->GetDefaultValueData()));
 		ParameterEditorLibraryValue->SetOnBeginValueChange(SNiagaraParameterEditor::FOnValueChange::CreateSP(this, &FNiagaraScriptVariableDetails::OnBeginLibraryValueChanged));
 		ParameterEditorLibraryValue->SetOnValueChanged(SNiagaraParameterEditor::FOnValueChange::CreateSP(this, &FNiagaraScriptVariableDetails::OnLibraryValueChanged));
 		ParameterEditorLibraryValue->SetOnEndValueChange(SNiagaraParameterEditor::FOnValueChange::CreateSP(this, &FNiagaraScriptVariableDetails::OnEndLibraryValueChanged));
@@ -419,9 +419,9 @@ void FNiagaraScriptVariableDetails::OnValueChanged()
 			const FScopedTransaction Transaction(NSLOCTEXT("ScriptVariableCustomization", "ChangeValue", "Change Default Value"));
 			Variable->Modify();
 
-			TSharedPtr<FStructOnScope> ParameterValue = MakeShareable(new FStructOnScope(Variable->Variable.GetType().GetStruct()));
-			ParameterEditorValue->UpdateStructFromInternalValue(ParameterValue.ToSharedRef());
-			Variable->Variable.SetData(ParameterValue->GetStructMemory());
+			FInstancedStruct ParameterValue(Variable->Variable.GetType().GetScriptStruct());
+			ParameterEditorValue->UpdateStructFromInternalValue(FStructView(ParameterValue));
+			Variable->Variable.SetData(ParameterValue.GetMutableMemory());
 			const FString NewDefaultValue = TypeUtilityValue->GetPinDefaultStringFromValue(Variable->Variable);
 
 			for (UEdGraphPin* Pin : GetDefaultPins())
@@ -432,9 +432,9 @@ void FNiagaraScriptVariableDetails::OnValueChanged()
 		}
 		else
 		{
-			TSharedPtr<FStructOnScope> ParameterValue = MakeShareable(new FStructOnScope(Variable->Variable.GetType().GetStruct()));
-			ParameterEditorValue->UpdateStructFromInternalValue(ParameterValue.ToSharedRef());
-			Variable->Variable.SetData(ParameterValue->GetStructMemory());
+			FInstancedStruct ParameterValue(Variable->Variable.GetType().GetScriptStruct());
+			ParameterEditorValue->UpdateStructFromInternalValue(FStructView(ParameterValue));
+			Variable->Variable.SetData(ParameterValue.GetMutableMemory());
 			const FString NewDefaultValue = TypeUtilityValue->GetPinDefaultStringFromValue(Variable->Variable);
 
 			for (UEdGraphPin* Pin : GetDefaultPins())
@@ -461,9 +461,9 @@ void FNiagaraScriptVariableDetails::OnBeginValueChanged()
 	{
 		GEditor->BeginTransaction(NSLOCTEXT("ScriptVariableCustomization", "ChangeValue", "Change Default Value"));
 		Variable->Modify();
-		TSharedPtr<FStructOnScope> ParameterValue = MakeShareable(new FStructOnScope(Variable->Variable.GetType().GetStruct()));
-		ParameterEditorValue->UpdateStructFromInternalValue(ParameterValue.ToSharedRef());
-		Variable->Variable.SetData(ParameterValue->GetStructMemory());
+		FInstancedStruct ParameterValue(Variable->Variable.GetType().GetScriptStruct());
+		ParameterEditorValue->UpdateStructFromInternalValue(FStructView(ParameterValue));
+		Variable->Variable.SetData(ParameterValue.GetMutableMemory());
 		const FString NewDefaultValue = TypeUtilityValue->GetPinDefaultStringFromValue(Variable->Variable);
 
 		for (UEdGraphPin* Pin : GetDefaultPins())
@@ -501,9 +501,9 @@ void FNiagaraScriptVariableDetails::OnStaticSwitchValueChanged()
 	{
 		const FScopedTransaction Transaction(NSLOCTEXT("ScriptVariableCustomization", "ChangeStaticSwitchValue", "Change Static Switch Default Value"));
 		Variable->Modify();
-		TSharedPtr<FStructOnScope> ParameterValue = MakeShareable(new FStructOnScope(Variable->Variable.GetType().GetStruct()));
-		ParameterEditorStaticSwitchValue->UpdateStructFromInternalValue(ParameterValue.ToSharedRef());
-		Variable->Variable.SetData(ParameterValue->GetStructMemory());
+		FInstancedStruct ParameterValue(Variable->Variable.GetType().GetScriptStruct());
+		ParameterEditorStaticSwitchValue->UpdateStructFromInternalValue(FStructView(ParameterValue));
+		Variable->Variable.SetData(ParameterValue.GetMutableMemory());
 		Variable->SetStaticSwitchDefaultValue(Variable->Variable.GetValue<int>()); 
 		
 #if WITH_EDITOR
@@ -526,15 +526,15 @@ void FNiagaraScriptVariableDetails::OnBeginLibraryValueChanged()
 	{
 		const TSharedPtr<IPropertyHandle> DefaultValueHandle = CachedDetailBuilder.Pin()->GetProperty("DefaultValueVariant", UNiagaraScriptVariable::StaticClass());
 		
-		TSharedPtr<FStructOnScope> ParameterValue = MakeShareable(new FStructOnScope(Variable->Variable.GetType().GetStruct()));
-		ParameterEditorLibraryValue->UpdateStructFromInternalValue(ParameterValue.ToSharedRef());
+		FInstancedStruct ParameterValue(Variable->Variable.GetType().GetScriptStruct());
+		ParameterEditorLibraryValue->UpdateStructFromInternalValue(FStructView(ParameterValue));
 		 
-		if (FMemory::Memcmp(Variable->GetDefaultValueData(), ParameterValue->GetStructMemory(), Variable->Variable.GetType().GetSize()) != 0)
+		if (FMemory::Memcmp(Variable->GetDefaultValueData(), ParameterValue.GetMutableMemory(), Variable->Variable.GetType().GetSize()) != 0)
 		{
 			GEditor->BeginTransaction(NSLOCTEXT("ScriptVariableCustomization", "ChangeLibraryValue", "Change Default Value"));
 			DefaultValueHandle->NotifyPreChange();
 			Variable->Modify();
-			Variable->SetDefaultValueData(ParameterValue->GetStructMemory());
+			Variable->SetDefaultValueData(ParameterValue.GetMutableMemory());
 		}
 	}
 }
@@ -568,9 +568,9 @@ void FNiagaraScriptVariableDetails::OnLibraryValueChanged()
 			const FScopedTransaction Transaction(NSLOCTEXT("ScriptVariableCustomization", "ChangeLibraryValue", "Change Default Value"));
 			DefaultValueHandle->NotifyPreChange();
 			Variable->Modify();
-			TSharedPtr<FStructOnScope> ParameterValue = MakeShareable(new FStructOnScope(Variable->Variable.GetType().GetStruct()));
-			ParameterEditorLibraryValue->UpdateStructFromInternalValue(ParameterValue.ToSharedRef());
-			Variable->SetDefaultValueData(ParameterValue->GetStructMemory());
+			FInstancedStruct ParameterValue(Variable->Variable.GetType().GetScriptStruct());
+			ParameterEditorLibraryValue->UpdateStructFromInternalValue(FStructView(ParameterValue));
+			Variable->SetDefaultValueData(ParameterValue.GetMutableMemory());
 
 			if (UNiagaraParameterDefinitions* OuterParameterDefinitions = Cast<UNiagaraParameterDefinitions>(Variable->GetOuter()))
 			{
@@ -582,9 +582,9 @@ void FNiagaraScriptVariableDetails::OnLibraryValueChanged()
 		else
 		{
 			DefaultValueHandle->NotifyPreChange();
-			TSharedPtr<FStructOnScope> ParameterValue = MakeShareable(new FStructOnScope(Variable->Variable.GetType().GetStruct()));
-			ParameterEditorLibraryValue->UpdateStructFromInternalValue(ParameterValue.ToSharedRef());
-			Variable->SetDefaultValueData(ParameterValue->GetStructMemory());
+			FInstancedStruct ParameterValue(Variable->Variable.GetType().GetScriptStruct());
+			ParameterEditorLibraryValue->UpdateStructFromInternalValue(FStructView(ParameterValue));
+			Variable->SetDefaultValueData(ParameterValue.GetMutableMemory());
 		}
 	}
 }

@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraComponentUserParametersBuilder.h"
+#include "StructUtils/InstancedStruct.h"
+#include "StructUtils/StructView.h"
+#include "UObject/StructOnScope.h"
 #include "ViewModels/HierarchyEditor/NiagaraUserParametersHierarchyViewModel.h"
 #include "PropertyHandle.h"
 #include "NiagaraComponent.h"
@@ -118,8 +121,8 @@ public:
 			return;
 		}
 
-		TSharedRef<FStructOnScope> ParameterEditorData = MakeShared<FStructOnScope>(ParameterKey.GetType().GetStruct());
-		ParameterEditor->UpdateStructFromInternalValue(ParameterEditorData);
+		FInstancedStruct ParameterEditorData(ParameterKey.GetType().GetScriptStruct());
+		ParameterEditor->UpdateStructFromInternalValue(FStructView(ParameterEditorData));
 		
 		if (GIsTransacting)
 		{
@@ -131,16 +134,16 @@ public:
 		
 		bool bCancelTransaction = true;
 		// with 'BroadcastValueChangesPerKey' enabled, this function can get called even when just clicking in or out of the value without modifying it. We don't want that to create a transaction.
-		if(FMemory::Memcmp(DisplayData->GetStructMemory(), ParameterEditorData->GetStructMemory(), ParameterKey.GetType().GetSize()) != 0)
+		if(FMemory::Memcmp(DisplayData->GetStructMemory(), ParameterEditorData.GetMemory(), ParameterKey.GetType().GetSize()) != 0)
 		{
 			bCancelTransaction = false;
 		    Component->Modify();
 		}
 		
-		ParameterValue.SetBytes(ParameterEditorData->GetStructMemory(), ParameterKey.GetType().GetSize());
+		ParameterValue.SetBytes(ParameterEditorData.GetMemory(), ParameterKey.GetType().GetSize());
 
 		DisplayDataPropertyHandle->NotifyPreChange();
-		ParameterEditor->UpdateStructFromInternalValue(DisplayData.ToSharedRef());
+		ParameterEditor->UpdateStructFromInternalValue(FStructView(CastChecked<UScriptStruct>(DisplayData->GetStruct()), DisplayData->GetStructMemory()));
 		// NotifyPostChange will trigger 'OnParameterPostChange', actually setting up the override on the component & calling NotifyPostChange on the override handles, triggering PostEditChangeProperty on the component
 		DisplayDataPropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 		DisplayDataPropertyHandle->NotifyFinishedChangingProperties();
@@ -167,7 +170,7 @@ public:
 				if(ParameterEditor.IsValid())
 				{
 					// we have to make sure the internal parameter editor data is in sync with the display data (copy paste, reset etc. write to display data)
-					ParameterEditor->UpdateInternalValueFromStruct(DisplayData.ToSharedRef());
+					ParameterEditor->UpdateInternalValueFromStruct(FConstStructView(CastChecked<UScriptStruct>(DisplayData->GetStruct()), DisplayData->GetStructMemory()));
 				}
 				
 				ParameterValue.SetBytes(DisplayData->GetStructMemory(), ParameterValue.GetNumBytes());

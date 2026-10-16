@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SNiagaraOverviewInlineParameterBox.h"
+#include "StructUtils/SharedStruct.h"
 #include "Engine/Texture2D.h"
 #include "INiagaraEditorTypeUtilities.h"
 #include "Logging/StructuredLog.h"
@@ -188,7 +189,8 @@ TSharedRef<SWidget> SNiagaraOverviewInlineParameterBox::GenerateParameterWidgetF
 
 	// we construct a variable with the data from our local struct memory because type utilities don't work on raw data
 	FNiagaraVariable Variable(Type, FunctionInput->GetInputParameterHandle().GetParameterHandleString());
-	Variable.SetData(FunctionInput->GetLocalValueStruct()->GetStructMemory());
+	const FConstSharedStruct LocalValue = FunctionInput->GetLocalValueStruct();
+	Variable.SetData(LocalValue.GetMemory());
 	
 	// by default we display type information. In some cases we have overrides, but even then we want to keep the type information as we continue using it in the tooltips
 	const FText ValueText = TypeUtilities->GetStackDisplayText(Variable);
@@ -202,7 +204,7 @@ TSharedRef<SWidget> SNiagaraOverviewInlineParameterBox::GenerateParameterWidgetF
 	UTexture2D* Icon = nullptr;
 	if (const UEnum* Enum = Type.GetEnum())
 	{
-		int32 EnumIndex = Enum->GetIndexByValue(*(int32*)FunctionInput->GetLocalValueStruct()->GetStructMemory());
+		int32 EnumIndex = Enum->GetIndexByValue(LocalValue.Get<FNiagaraInt32>().Value);
 		if(InputMetaData->InlineParameterEnumOverrides.IsValidIndex(EnumIndex))
 		{
 			const FNiagaraEnumParameterMetaData& EnumParameterMetaData = InputMetaData->InlineParameterEnumOverrides[EnumIndex];
@@ -215,7 +217,7 @@ TSharedRef<SWidget> SNiagaraOverviewInlineParameterBox::GenerateParameterWidgetF
 	}
 	else if(Type == FNiagaraTypeDefinition::GetIntDef() && InputMetaData->WidgetCustomization.WidgetType == ENiagaraInputWidgetType::EnumStyle)
 	{
-		int32 Value = *(int32*)FunctionInput->GetLocalValueStruct()->GetStructMemory();
+		int32 Value = LocalValue.Get<FNiagaraInt32>().Value;
 		if(InputMetaData->WidgetCustomization.EnumStyleDropdownValues.IsValidIndex(Value))
 		{
 			FString ValueString = FString::FromInt(Value);
@@ -259,7 +261,7 @@ TSharedRef<SWidget> SNiagaraOverviewInlineParameterBox::GenerateParameterWidgetF
 	{
 		const FNiagaraBoolParameterMetaData& BoolParameterMetaData = InputMetaData->InlineParameterBoolOverride;
 
-		int32 Val = *(int32*)FunctionInput->GetLocalValueStruct()->GetStructMemory();
+		int32 Val = LocalValue.Get<FNiagaraBool>().GetValue() ? -1 : 0;
 		bool bParameterValue = Val == 0 ? false : true;
 
 		if(bParameterValue == true)
@@ -286,7 +288,7 @@ TSharedRef<SWidget> SNiagaraOverviewInlineParameterBox::GenerateParameterWidgetF
 	else if(Type == FNiagaraTypeDefinition::GetColorDef())
 	{
 		DisplayedText = FText::FromName(FunctionInput->GetInputParameterHandle().GetName());
-		DisplayedColor = *(FLinearColor*)FunctionInput->GetLocalValueStruct()->GetStructMemory();
+		DisplayedColor = LocalValue.Get<FLinearColor>();
 	}
 
 	TSharedPtr<SWidget> ParameterWidget;

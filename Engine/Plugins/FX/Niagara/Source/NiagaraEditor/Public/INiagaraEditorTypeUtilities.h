@@ -9,7 +9,6 @@
 #include "NiagaraVariant.h"
 #include "NiagaraVariableMetaData.h"
 
-class FStructOnScope;
 class IPropertyHandle;
 class SNiagaraParameterEditor;
 class SWidget;

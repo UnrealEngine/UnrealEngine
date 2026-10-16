@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SNiagaraParameterCollection.h"
+#include "StructUtils/StructView.h"
+#include "UObject/StructOnScope.h"
 #include "NiagaraEditorModule.h"
 #include "ViewModels/NiagaraParameterCollectionViewModel.h"
 #include "ViewModels/NiagaraParameterViewModel.h"
@@ -495,7 +497,7 @@ TSharedRef<ITableRow> SNiagaraParameterCollection::OnGenerateRowForParameter(TSh
 		if (TypeEditorUtilities.IsValid() && TypeEditorUtilities->CanCreateParameterEditor())
 		{
 			ParameterEditor = TypeEditorUtilities->CreateParameterEditor(ParameterType);
-			ParameterEditor->UpdateInternalValueFromStruct(Item->GetDefaultValueStruct());
+			ParameterEditor->UpdateInternalValueFromStruct(FConstStructView(CastChecked<UScriptStruct>(Item->GetDefaultValueStruct()->GetStruct()), Item->GetDefaultValueStruct()->GetStructMemory()));
 			ParameterEditor->SetOnBeginValueChange(SNiagaraParameterEditor::FOnValueChange::CreateSP(
 				this, &SNiagaraParameterCollection::ParameterEditorBeginValueChange, Item));
 			ParameterEditor->SetOnEndValueChange(SNiagaraParameterEditor::FOnValueChange::CreateSP(
@@ -726,7 +728,7 @@ void SNiagaraParameterCollection::ParameterViewModelDefaultValueChanged(TSharedR
 {
 	if (ParameterEditor.IsValid())
 	{
-		ParameterEditor->UpdateInternalValueFromStruct(Item->GetDefaultValueStruct());
+		ParameterEditor->UpdateInternalValueFromStruct(FConstStructView(CastChecked<UScriptStruct>(Item->GetDefaultValueStruct()->GetStruct()), Item->GetDefaultValueStruct()->GetStructMemory()));
 
 		// Only update the details view if the parameter editor isn't currently the exclusive editor.  This hack is necessary because the details 
 		// view closes all color pickers when it's changed! */
@@ -906,7 +908,7 @@ void SNiagaraParameterCollection::ParameterEditorEndValueChange(TSharedRef<INiag
 
 void SNiagaraParameterCollection::ParameterEditorValueChanged(TSharedRef<SNiagaraParameterEditor> ParameterEditor, TSharedRef<INiagaraParameterViewModel> Item)
 {
-	ParameterEditor->UpdateStructFromInternalValue(Item->GetDefaultValueStruct());
+	ParameterEditor->UpdateStructFromInternalValue(FStructView(CastChecked<UScriptStruct>(Item->GetDefaultValueStruct()->GetStruct()), Item->GetDefaultValueStruct()->GetStructMemory()));
 	Item->NotifyDefaultValueChanged();
 }
 

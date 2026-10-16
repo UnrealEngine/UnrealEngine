@@ -3,6 +3,7 @@
 #pragma once
 
 #include "INiagaraEditorTypeUtilities.h"
+#include "StructUtils/StructView.h"
 #include "SNiagaraParameterEditor.h"
 
 class FNiagaraEditorIntegerTypeUtilities : public FNiagaraEditorTypeUtilities
@@ -36,8 +37,8 @@ public:
 	SLATE_END_ARGS();
 
 	void Construct(const FArguments& InArgs, EUnit DisplayUnit, const FNiagaraInputParameterCustomization& WidgetCustomization);
-	virtual void UpdateInternalValueFromStruct(TSharedRef<FStructOnScope> Struct) override;
-	virtual void UpdateStructFromInternalValue(TSharedRef<FStructOnScope> Struct) override;
+	virtual void UpdateInternalValueFromStruct(FConstStructView Struct) override;
+	virtual void UpdateStructFromInternalValue(FStructView Struct) override;
 	virtual bool CanChangeContinuously() const override { return true; }
 private:
 	void BeginSliderMovement();

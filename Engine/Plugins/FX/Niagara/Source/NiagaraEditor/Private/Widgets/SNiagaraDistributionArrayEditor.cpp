@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/SNiagaraDistributionArrayEditor.h"
+#include "StructUtils/StructView.h"
 
 #include "Widgets/INiagaraDistributionAdapter.h"
 #include "Widgets/SNiagaraDistributionLookupValueWidget.h"
@@ -15,7 +16,6 @@
 #include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
-#include "UObject/StructOnScope.h"
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyEditorModule.h"
 #include "IDetailCustomization.h"
@@ -308,12 +308,10 @@ namespace SNiagaraDistributionArrayEditorPrivate
 
 					ElementData = GetArrayElement(DistributionAdapter, *RowIndexPtr);
 
-					ValueStructOnScope = MakeShared<FStructOnScope>(TypeDef.GetStruct(), reinterpret_cast<uint8*>(ElementData.GetData()));
-
 					FNiagaraInputParameterCustomization CustomizationOptions;
 					CustomizationOptions.bBroadcastValueChangesOnCommitOnly = true;
 					ValueParameterEditor = TypeEditorUtilities->CreateParameterEditor(TypeDef, EUnit::Unspecified, CustomizationOptions);
-					ValueParameterEditor->UpdateInternalValueFromStruct(ValueStructOnScope.ToSharedRef());
+					ValueParameterEditor->UpdateInternalValueFromStruct(FConstStructView(DistributionAdapter->GetExpressionTypeDef().GetScriptStruct(), reinterpret_cast<const uint8*>(ElementData.GetData())));
 					ValueParameterEditor->SetOnValueChanged(
 						SNiagaraParameterEditor::FOnValueChange::CreateSP(this, &SArrayEntryWidget::OnValueChanged)
 					);
@@ -437,9 +435,9 @@ namespace SNiagaraDistributionArrayEditorPrivate
 			OnValueChangedDelegate.ExecuteIfBound();
 		}
 
-		void OnValueChanged() const
+		void OnValueChanged()
 		{
-			ValueParameterEditor->UpdateStructFromInternalValue(ValueStructOnScope.ToSharedRef());
+			ValueParameterEditor->UpdateStructFromInternalValue(FStructView(DistributionAdapter->GetExpressionTypeDef().GetScriptStruct(), reinterpret_cast<uint8*>(ElementData.GetData())));
 			SetArrayElement(DistributionAdapter, *RowIndexPtr, ElementData);
 		}
 
@@ -456,15 +454,13 @@ namespace SNiagaraDistributionArrayEditorPrivate
 			{
 				ElementData[i] = NewElementData[i];
 			}
-			ValueParameterEditor->UpdateInternalValueFromStruct(ValueStructOnScope.ToSharedRef());
+			ValueParameterEditor->UpdateInternalValueFromStruct(FConstStructView(DistributionAdapter->GetExpressionTypeDef().GetScriptStruct(), reinterpret_cast<const uint8*>(ElementData.GetData())));
 		}
 
 		TSharedPtr<INiagaraDistributionAdapter>		DistributionAdapter;
 		TSharedPtr<int32>							RowIndexPtr;
 		TArray<float>								ElementData;
 		FSimpleDelegate								OnValueChangedDelegate;
-
-		TSharedPtr<FStructOnScope>					ValueStructOnScope;
 		TSharedPtr<SNiagaraParameterEditor>			ValueParameterEditor;
 	};
 }

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraUserParametersBuilderBase.h"
+#include "StructUtils/StructView.h"
+#include "UObject/StructOnScope.h"
 #include "PropertyCustomizationHelpers.h"
 #include "NiagaraTypes.h"
 #include "IDetailChildrenBuilder.h"
@@ -103,7 +105,7 @@ IDetailPropertyRow* FNiagaraUserParameterNodeBuilder::AddValueParameterAsRow(IDe
 				{
 					ParameterEditor->SetMinimumDesiredWidth(350.f);
 				}
-				ParameterEditor->UpdateInternalValueFromStruct(CurrentParameterValueData);
+				ParameterEditor->UpdateInternalValueFromStruct(FConstStructView(CastChecked<UScriptStruct>(CurrentParameterValueData->GetStruct()), CurrentParameterValueData->GetStructMemory()));
 				ParameterEditor->SetOnEndValueChange(SNiagaraParameterEditor::FOnValueChange::CreateSP(this, &FNiagaraUserParameterNodeBuilder::OnParameterEditorValueChanged, ChoppedUserParameter));			
 				
 				NiagaraParameterEditors.Add(ChoppedUserParameter, ParameterEditor.ToSharedRef());

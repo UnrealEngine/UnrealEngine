@@ -9,6 +9,8 @@
 #include "SGraphActionMenu.h"
 #include "Widgets/SItemSelector.h"
 #include "Widgets/SNiagaraFilterBox.h"
+#include "StructUtils/InstancedStruct.h"
+#include "UObject/GCObject.h"
 
 class FNiagaraHLSLSyntaxHighlighter;
 class UNiagaraStackFunctionInput;
@@ -24,7 +26,7 @@ class FMenuBuilder;
 
 typedef SItemSelector<FString, TSharedPtr<FNiagaraMenuAction_Generic>, ENiagaraMenuSections> SNiagaraMenuActionSelector;
 
-class SNiagaraStackFunctionInputValue: public SCompoundWidget
+class SNiagaraStackFunctionInputValue: public SCompoundWidget, public FGCObject
 {
 public:
 	DECLARE_DELEGATE_OneParam(FOnColumnWidthChanged, float)
@@ -50,6 +52,9 @@ public:
 	void Construct(const FArguments& InArgs, UNiagaraStackFunctionInput* InFunctionInput);
 
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	virtual FString GetReferencerName() const override;
 
 private:
 	TSharedRef<SWidget> ConstructValueWidgets();
@@ -185,7 +190,7 @@ private:
 	TSharedPtr<SBox> ValueContainer;
 	UNiagaraStackFunctionInput::EValueMode ValueModeForGeneratedWidgets = UNiagaraStackFunctionInput::EValueMode::None;
 
-	TSharedPtr<FStructOnScope> DisplayedLocalValueStruct;
+	TSharedPtr<FInstancedStruct> DisplayedLocalValueStruct;
 	TSharedPtr<SNiagaraParameterEditor> LocalValueStructParameterEditor;
 	TSharedPtr<IStructureDetailsView> LocalValueStructDetailsView;
 

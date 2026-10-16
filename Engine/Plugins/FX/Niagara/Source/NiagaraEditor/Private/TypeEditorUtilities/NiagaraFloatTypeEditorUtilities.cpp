@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraFloatTypeEditorUtilities.h"
+#include "StructUtils/StructView.h"
 
 #include "EdGraphSchema_Niagara.h"
 #include "GraphEditorSettings.h"
@@ -171,20 +172,20 @@ void SNiagaraFloatParameterEditor::Construct(const FArguments& InArgs, EUnit Dis
 	}
 }
 
-void SNiagaraFloatParameterEditor::UpdateInternalValueFromStruct(TSharedRef<FStructOnScope> Struct)
+void SNiagaraFloatParameterEditor::UpdateInternalValueFromStruct(FConstStructView Struct)
 {
-	checkf(Struct->GetStruct() == FNiagaraTypeDefinition::GetFloatStruct(), TEXT("Struct type not supported."));
-	FloatValue = reinterpret_cast<FNiagaraFloat*>(Struct->GetStructMemory())->Value;
+	checkf(Struct.GetScriptStruct() == FNiagaraTypeDefinition::GetFloatStruct(), TEXT("Struct type not supported."));
+	FloatValue = Struct.Get<FNiagaraFloat>().Value;
 	if (!bMuted)
 	{
 		SliderValue = FloatValue;
 	}
 }
 
-void SNiagaraFloatParameterEditor::UpdateStructFromInternalValue(TSharedRef<FStructOnScope> Struct)
+void SNiagaraFloatParameterEditor::UpdateStructFromInternalValue(FStructView Struct)
 {
-	checkf(Struct->GetStruct() == FNiagaraTypeDefinition::GetFloatStruct(), TEXT("Struct type not supported."));
-	reinterpret_cast<FNiagaraFloat*>(Struct->GetStructMemory())->Value = FloatValue;
+	checkf(Struct.GetScriptStruct() == FNiagaraTypeDefinition::GetFloatStruct(), TEXT("Struct type not supported."));
+	Struct.Get<FNiagaraFloat>().Value = FloatValue;
 }
 
 void SNiagaraFloatParameterEditor::BeginSliderMovement()

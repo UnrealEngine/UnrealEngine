@@ -8,6 +8,8 @@
 #include "ViewModels/Stack/NiagaraStackFunctionInputCondition.h"
 #include "NiagaraStackEditorData.h"
 #include "NiagaraStackScriptHierarchyRoot.h"
+#include "StructUtils/SharedStruct.h"
+#include "StructUtils/StructView.h"
 #include "NiagaraStackFunctionInput.generated.h"
 
 #define UE_API NIAGARAEDITOR_API
@@ -18,7 +20,6 @@ class UNiagaraNodeCustomHlsl;
 class UNiagaraNodeAssignment;
 class UNiagaraNodeInput;
 class UNiagaraNodeParameterMapSet;
-class FStructOnScope;
 class UNiagaraStackObject;
 class UNiagaraScript;
 class UEdGraphNode;
@@ -44,6 +45,8 @@ class UNiagaraStackFunctionInput : public UNiagaraStackItemContent
 	GENERATED_BODY()
 
 public:
+	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+
 	/** Defines different modes which are used to provide the value for this function input. */
 	enum class EValueMode
 	{
@@ -223,8 +226,9 @@ public:
 	/** Create a new scratch pad dynamic inputs and set this input to use it. */
 	NIAGARAEDITOR_API void SetScratch();
 
-	/** Gets the current struct value of this input is there is one. */
-	NIAGARAEDITOR_API TSharedPtr<const FStructOnScope> GetLocalValueStruct();
+	/** Returns shared read-only access to the current allocation, whose contents may change during refresh.
+	 * Reacquire after refresh to observe replacement allocations; copy to FInstancedStruct before editing. */
+	NIAGARAEDITOR_API FConstSharedStruct GetLocalValueStruct() const;
 
 	/** Gets the current data object value of this input is there is one. */
 	NIAGARAEDITOR_API UNiagaraDataInterface* GetDataValueObject();
@@ -244,8 +248,8 @@ public:
 	/** Is this pin editable or should it show as disabled?*/
 	NIAGARAEDITOR_API bool IsEnabled() const;
 
-	/** Sets this input's local value. */
-	NIAGARAEDITOR_API void SetLocalValue(TSharedRef<FStructOnScope> InLocalValue);
+	/** Sets this input's local value without retaining the view. Its backing storage must remain valid throughout the call. */
+	NIAGARAEDITOR_API void SetLocalValue(FConstStructView InLocalValue);
 	
 	/** Sets this input's data interface value via a caller-supplied function. The function receives
 	 *  the placeholder DI; the graph-side override is synced via the manager's OnChanged handler. */
@@ -419,7 +423,7 @@ private:
 		}
 
 		EValueMode Mode = EValueMode::None;
-		TSharedPtr<FStructOnScope> LocalStruct;
+		FSharedStruct LocalStruct;
 		FNiagaraVariableBase LinkedParameter;
 		TWeakObjectPtr<UNiagaraNodeAssignment> SharedSourceAssignmentNode;
 		TWeakObjectPtr<UNiagaraNodeFunctionCall> DynamicNode;

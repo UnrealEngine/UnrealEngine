@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraColorTypeEditorUtilities.h"
+#include "StructUtils/StructView.h"
 
 #include "NiagaraEditorSettings.h"
 #include "SNiagaraParameterEditor.h"
@@ -38,16 +39,16 @@ public:
 		];
 	}
 
-	virtual void UpdateInternalValueFromStruct(TSharedRef<FStructOnScope> Struct) override
+	virtual void UpdateInternalValueFromStruct(FConstStructView Struct) override
 	{
-		checkf(Struct->GetStruct() == FNiagaraTypeDefinition::GetColorStruct(), TEXT("Struct type not supported."));
-		ColorValue = *((FLinearColor*)Struct->GetStructMemory());
+		checkf(Struct.GetScriptStruct() == FNiagaraTypeDefinition::GetColorStruct(), TEXT("Struct type not supported."));
+		ColorValue = Struct.Get<FLinearColor>();
 	}
 
-	virtual void UpdateStructFromInternalValue(TSharedRef<FStructOnScope> Struct) override
+	virtual void UpdateStructFromInternalValue(FStructView Struct) override
 	{
-		checkf(Struct->GetStruct() == FNiagaraTypeDefinition::GetColorStruct(), TEXT("Struct type not supported."));
-		*((FLinearColor*)Struct->GetStructMemory()) = ColorValue;
+		checkf(Struct.GetScriptStruct() == FNiagaraTypeDefinition::GetColorStruct(), TEXT("Struct type not supported."));
+		Struct.Get<FLinearColor>() = ColorValue;
 	}
 
 	virtual bool CanChangeContinuously() const override { return true; }

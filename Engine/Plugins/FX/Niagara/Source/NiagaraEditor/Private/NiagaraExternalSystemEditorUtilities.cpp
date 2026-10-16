@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraExternalSystemEditorUtilities.h"
+#include "StructUtils/InstancedStruct.h"
+#include "StructUtils/SharedStruct.h"
+#include "StructUtils/StructView.h"
 #include "Stateless/NiagaraStatelessEmitter.h"
 #include "Stateless/NiagaraStatelessEmitterData.h"
 #include "NiagaraSystemEditorData.h"
@@ -2917,9 +2920,9 @@ void FNiagaraExt_StackInputValue::InitFromStackInput(const FNiagaraExt_StackItem
 	{
 	case UNiagaraStackFunctionInput::EValueMode::Local:
 	{
-		TSharedPtr<const FStructOnScope> LocalData = Input->GetLocalValueStruct();
-		const UScriptStruct* InScriptStruct = LocalData.IsValid() ? Cast<const UScriptStruct>(LocalData->GetStruct()) : nullptr;
-		if (LocalData.IsValid() && InScriptStruct && LocalData->IsValid())
+		const FConstSharedStruct LocalData = Input->GetLocalValueStruct();
+		const UScriptStruct* InScriptStruct = LocalData.GetScriptStruct();
+		if (LocalData.IsValid())
 		{
 			if (UEnum* Enum = InputType.GetEnum())
 			{
@@ -2927,14 +2930,14 @@ void FNiagaraExt_StackInputValue::InitFromStackInput(const FNiagaraExt_StackItem
 				EnumVal.Enum = Enum;
 				if (Enum && ensure(InScriptStruct == FNiagaraInt32::StaticStruct()))
 				{
-					int32 EnumValue = *(int32*)LocalData->GetStructMemory();
+					int32 EnumValue = *(int32*)LocalData.GetMemory();
 					EnumVal.EnumName = Enum->GetNameByValue(EnumValue);
 					EnumVal.DisplayName = Enum->GetDisplayNameTextByValue(EnumValue);
 				}
 			}
 			else
 			{
-				InitializeAs(InScriptStruct, LocalData->GetStructMemory());
+				InitializeAs(InScriptStruct, LocalData.GetMemory());
 			}
 		}
 		else
@@ -2999,9 +3002,9 @@ void FNiagaraExt_StackInputValue::InitStackInputFromValue(const FNiagaraExt_Stac
 		if(UEnum* Enum = EnumValue->Enum)
 		{			
 			int32 NewEnumValue = Enum->GetValueByName(EnumValue->EnumName);
-			TSharedPtr<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(FNiagaraInt32::StaticStruct());
-			FMemory::Memcpy(StructOnScope->GetStructMemory(), &NewEnumValue, sizeof(FNiagaraInt32));
-			Input->SetLocalValue(StructOnScope.ToSharedRef());
+			FInstancedStruct LocalValue(FNiagaraInt32::StaticStruct());
+			FMemory::Memcpy(LocalValue.GetMutableMemory(), &NewEnumValue, sizeof(FNiagaraInt32));
+			Input->SetLocalValue(LocalValue);
 		}
 	}
 	else if (const FNiagaraExt_StackInputData_Linked* LinkedValue = GetPtr<FNiagaraExt_StackInputData_Linked>())
@@ -3090,9 +3093,7 @@ void FNiagaraExt_StackInputValue::InitStackInputFromValue(const FNiagaraExt_Stac
 			}
 		}
 
-		TSharedPtr<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(ScriptStruct);
-		FMemory::Memcpy(StructOnScope->GetStructMemory(), GetMemory(), ScriptStruct->GetStructureSize());
-		Input->SetLocalValue(StructOnScope.ToSharedRef());
+		Input->SetLocalValue(FConstStructView(ScriptStruct.Get(), GetMemory()));
 	}
 	else
 	{

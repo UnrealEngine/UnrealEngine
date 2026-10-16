@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraEditorUtilities.h"
+#include "StructUtils/InstancedStruct.h"
+#include "StructUtils/SharedStruct.h"
+#include "StructUtils/StructView.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
@@ -1126,6 +1129,16 @@ bool FNiagaraEditorUtilities::DataMatches(const FStructOnScope& StructOnScopeA, 
 	return FMemory::Memcmp(StructOnScopeA.GetStructMemory(), StructOnScopeB.GetStructMemory(), StructOnScopeA.GetStruct()->GetStructureSize()) == 0;
 }
 
+bool FNiagaraEditorUtilities::DataMatches(FConstStructView StructA, FConstStructView StructB)
+{
+	if (!StructA.IsValid() || !StructB.IsValid() || StructA.GetScriptStruct() != StructB.GetScriptStruct())
+	{
+		return false;
+	}
+
+	return FMemory::Memcmp(StructA.GetMemory(), StructB.GetMemory(), StructA.GetScriptStruct()->GetStructureSize()) == 0;
+}
+
 void FNiagaraEditorUtilities::CopyDataTo(FStructOnScope& DestinationStructOnScope, const FStructOnScope& SourceStructOnScope, bool bCheckTypes)
 {
 	checkf(DestinationStructOnScope.GetStruct()->GetStructureSize() == SourceStructOnScope.GetStruct()->GetStructureSize() &&
@@ -1448,7 +1461,7 @@ bool FNiagaraEditorUtilities::ResolveConstantValue(UEdGraphPin* Pin, int32& Valu
 	return false;
 }
 
-TSharedPtr<FStructOnScope> FNiagaraEditorUtilities::StaticSwitchDefaultIntToStructOnScope(int32 InStaticSwitchDefaultValue, FNiagaraTypeDefinition InSwitchType)
+FSharedStruct FNiagaraEditorUtilities::StaticSwitchDefaultIntToStruct(int32 InStaticSwitchDefaultValue, FNiagaraTypeDefinition InSwitchType)
 {
 	if (InSwitchType.IsSameBaseDefinition(FNiagaraTypeDefinition::GetBoolDef()))
 	{
@@ -1457,10 +1470,7 @@ TSharedPtr<FStructOnScope> FNiagaraEditorUtilities::StaticSwitchDefaultIntToStru
 		FNiagaraBool BoolValue;
 		BoolValue.SetValue(InStaticSwitchDefaultValue != 0);
 
-		TSharedPtr<FStructOnScope> StructValue = MakeShared<FStructOnScope>(InSwitchType.GetStruct());
-		FMemory::Memcpy(StructValue->GetStructMemory(), &BoolValue, InSwitchType.GetSize());
-
-		return StructValue;
+		return FSharedStruct::Make(InSwitchType.GetScriptStruct(), FConstStructView::Make(BoolValue).GetMemory());
 	}
 	else if (InSwitchType.IsSameBaseDefinition(FNiagaraTypeDefinition::GetIntDef()) || InSwitchType.IsEnum())
 	{
@@ -1469,13 +1479,10 @@ TSharedPtr<FStructOnScope> FNiagaraEditorUtilities::StaticSwitchDefaultIntToStru
 		FNiagaraInt32 IntValue;
 		IntValue.Value = InStaticSwitchDefaultValue;
 
-		TSharedPtr<FStructOnScope> StructValue = MakeShared<FStructOnScope>(InSwitchType.GetStruct());
-		FMemory::Memcpy(StructValue->GetStructMemory(), &IntValue, InSwitchType.GetSize());
-
-		return StructValue;
+		return FSharedStruct::Make(InSwitchType.GetScriptStruct(), FConstStructView::Make(IntValue).GetMemory());
 	}
 
-	return TSharedPtr<FStructOnScope>();
+	return FSharedStruct();
 }
 
 /* Go through the graph and attempt to auto-detect the type of any numeric pins by working back from the leaves of the graph. Only change the types of pins, not FNiagaraVariables.*/
@@ -3007,12 +3014,12 @@ void FNiagaraEditorUtilities::UserParameters::DeleteUserParameterReferences(TSha
 				const UScriptStruct* LocalValueStruct = LinkedStackFunctionInput->GetInputType().GetScriptStruct();
 				if (LocalValueStruct != nullptr)
 				{
-					TSharedRef<FStructOnScope> LocalValue = MakeShared<FStructOnScope>(LocalValueStruct);
+					FInstancedStruct LocalValue(LocalValueStruct);
 						
 					const uint8* Memory = SystemViewModel->GetSystem().GetExposedParameters().GetParameterData(UserParameterToDelete);
 					if(Memory)
 					{
-						FMemory::Memcpy(LocalValue->GetStructMemory(), Memory, LocalValueStruct->GetStructureSize());
+						FMemory::Memcpy(LocalValue.GetMutableMemory(), Memory, LocalValueStruct->GetStructureSize());
 						LinkedStackFunctionInput->SetLocalValue(LocalValue);
 					}
 				}

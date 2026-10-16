@@ -13,6 +13,7 @@
 #include "Misc/StringOutputDevice.h"
 #include "NiagaraNodeFunctionCall.h"
 #include "Engine/UserDefinedEnum.h"
+#include "StructUtils/InstancedStruct.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "NiagaraEditorModule.h"
 #include "INiagaraEditorTypeUtilities.h"
@@ -595,11 +596,11 @@ UNiagaraClipboardFunctionInput* UNiagaraClipboardEditorScriptingUtilities::Creat
 UNiagaraClipboardFunctionInput* UNiagaraClipboardEditorScriptingUtilities::CreateStructLocalValueInput(UObject* InOuter, FName InInputName, bool bInHasEditCondition, bool bInEditConditionValue, UUserDefinedStruct* InStructValue)
 {
 	FNiagaraTypeDefinition InputType = FNiagaraTypeDefinition(InStructValue);
-	FStructOnScope StructOnScope = FStructOnScope(InStructValue);
+	FInstancedStruct StructData(InStructValue);
 	TArray<uint8> StructValue;
 	const int32 StructSize = InStructValue->GetStructureSize();
 	StructValue.AddUninitialized(StructSize);
-	FMemory::Memcpy(StructValue.GetData(), StructOnScope.GetStructMemory(), StructSize);
+	FMemory::Memcpy(StructValue.GetData(), StructData.GetMemory(), StructSize);
 	
 	return const_cast<UNiagaraClipboardFunctionInput*>(UNiagaraClipboardFunctionInput::CreateLocalValue(
 		InOuter != nullptr ? InOuter : GetTransientPackage(),

@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Stack/SNiagaraStackFunctionInputValue.h"
+#include "Stack/NiagaraStackValueStructOnScope.h"
+#include "StructUtils/SharedStruct.h"
+#include "StructUtils/StructView.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "EditorFontGlyphs.h"
 #include "Framework/Application/SlateApplication.h"
@@ -568,13 +571,11 @@ void SNiagaraStackFunctionInputValue::SetToLocalValue()
 		const UScriptStruct* LocalValueStruct = FunctionInput->GetInputType().GetScriptStruct();
 		if (LocalValueStruct != nullptr)
 		{
-			TSharedRef<FStructOnScope> LocalValue = MakeShared<FStructOnScope>(LocalValueStruct);
 			TArray<uint8> DefaultValueData;
 			FNiagaraEditorUtilities::GetTypeDefaultValue(FunctionInput->GetInputType(), DefaultValueData);
 			if (DefaultValueData.Num() == LocalValueStruct->GetStructureSize())
 			{
-				FMemory::Memcpy(LocalValue->GetStructMemory(), DefaultValueData.GetData(), DefaultValueData.Num());
-				FunctionInput->SetLocalValue(LocalValue);
+				FunctionInput->SetLocalValue(FConstStructView(LocalValueStruct, DefaultValueData.GetData()));
 			}
 		}
 	}
@@ -602,14 +603,26 @@ void SNiagaraStackFunctionInputValue::ConstructTextValueWidgets(TSharedRef<SHori
 		];
 }
 
+void SNiagaraStackFunctionInputValue::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	if (DisplayedLocalValueStruct.IsValid())
+	{
+		DisplayedLocalValueStruct->AddStructReferencedObjects(Collector);
+	}
+}
+
+FString SNiagaraStackFunctionInputValue::GetReferencerName() const
+{
+	return TEXT("SNiagaraStackFunctionInputValue");
+}
+
 void SNiagaraStackFunctionInputValue::ConstructLocalValueStructWidgets(TSharedRef<SHorizontalBox>& ValueBox)
 {
 	LocalValueStructParameterEditor.Reset();
 	LocalValueStructDetailsView.Reset();
 
-	DisplayedLocalValueStruct = MakeShared<FStructOnScope>(FunctionInput->GetInputType().GetStruct());
-	FNiagaraEditorUtilities::CopyDataTo(*DisplayedLocalValueStruct.Get(), *FunctionInput->GetLocalValueStruct().Get());
-	if (DisplayedLocalValueStruct.IsValid())
+	DisplayedLocalValueStruct = MakeShared<FInstancedStruct>(FConstStructView(FunctionInput->GetLocalValueStruct()));
+	if (DisplayedLocalValueStruct->IsValid())
 	{
 		FNiagaraEditorModule& NiagaraEditorModule = FModuleManager::GetModuleChecked<FNiagaraEditorModule>("NiagaraEditor");
 		TSharedPtr<INiagaraEditorTypeUtilities, ESPMode::ThreadSafe> TypeEditorUtilities = NiagaraEditorModule.GetTypeUtilities(FunctionInput->GetInputType());
@@ -620,7 +633,7 @@ void SNiagaraStackFunctionInputValue::ConstructLocalValueStructWidgets(TSharedRe
 			{
 				ParameterEditor->SetMinimumDesiredWidth(ParameterEditor->GetMinimumDesiredWidth().GetValue() / 2.0f);
 			}
-			ParameterEditor->UpdateInternalValueFromStruct(DisplayedLocalValueStruct.ToSharedRef());
+			ParameterEditor->UpdateInternalValueFromStruct(FConstStructView(*DisplayedLocalValueStruct));
 			ParameterEditor->SetOnBeginValueChange(SNiagaraParameterEditor::FOnValueChange::CreateSP(
 				this, &SNiagaraStackFunctionInputValue::ParameterBeginValueChange));
 			ParameterEditor->SetOnEndValueChange(SNiagaraParameterEditor::FOnValueChange::CreateSP(
@@ -655,7 +668,7 @@ void SNiagaraStackFunctionInputValue::ConstructLocalValueStructWidgets(TSharedRe
 				FStructureDetailsViewArgs(),
 				nullptr);
 
-			StructureDetailsView->SetStructureData(DisplayedLocalValueStruct);
+			StructureDetailsView->SetStructureData(MakeShared<FNiagaraStackValueStructOnScope>(DisplayedLocalValueStruct.ToSharedRef()));
 			StructureDetailsView->GetOnFinishedChangingPropertiesDelegate().AddSP(this, &SNiagaraStackFunctionInputValue::ParameterPropertyValueChanged);
 
 			LocalValueStructDetailsView = StructureDetailsView;
@@ -792,17 +805,18 @@ void SNiagaraStackFunctionInputValue::OnInputValueChanged()
 	if (ValueModeForGeneratedWidgets == FunctionInput->GetValueMode() &&
 		ValueModeForGeneratedWidgets == UNiagaraStackFunctionInput::EValueMode::Local &&
 		DisplayedLocalValueStruct.IsValid() &&
-		DisplayedLocalValueStruct->GetStruct() == FunctionInput->GetLocalValueStruct()->GetStruct())
+		DisplayedLocalValueStruct->GetScriptStruct() == FunctionInput->GetInputType().GetScriptStruct())
 	{
-		FNiagaraEditorUtilities::CopyDataTo(*DisplayedLocalValueStruct.Get(), *FunctionInput->GetLocalValueStruct().Get());
+		const FConstSharedStruct CurrentValue = FunctionInput->GetLocalValueStruct();
+		DisplayedLocalValueStruct->GetScriptStruct()->CopyScriptStruct(DisplayedLocalValueStruct->GetMutableMemory(), CurrentValue.GetMemory());
 		if (LocalValueStructParameterEditor.IsValid())
 		{
-			LocalValueStructParameterEditor->UpdateInternalValueFromStruct(DisplayedLocalValueStruct.ToSharedRef());
+			LocalValueStructParameterEditor->UpdateInternalValueFromStruct(FConstStructView(*DisplayedLocalValueStruct));
 		}
 		if (LocalValueStructDetailsView.IsValid())
 		{
 			LocalValueStructDetailsView->SetStructureData(TSharedPtr<FStructOnScope>());
-			LocalValueStructDetailsView->SetStructureData(DisplayedLocalValueStruct);
+			LocalValueStructDetailsView->SetStructureData(MakeShared<FNiagaraStackValueStructOnScope>(DisplayedLocalValueStruct.ToSharedRef()));
 		}
 	}
 	else
@@ -827,14 +841,16 @@ void SNiagaraStackFunctionInputValue::ParameterValueChanged(TWeakPtr<SNiagaraPar
 	TSharedPtr<SNiagaraParameterEditor> ParameterEditorPinned = ParameterEditor.Pin();
 	if (ParameterEditorPinned.IsValid())
 	{
-		ParameterEditorPinned->UpdateStructFromInternalValue(DisplayedLocalValueStruct.ToSharedRef());
-		FunctionInput->SetLocalValue(DisplayedLocalValueStruct.ToSharedRef());
+		const TSharedRef<FInstancedStruct> LocalValue = DisplayedLocalValueStruct.ToSharedRef();
+		ParameterEditorPinned->UpdateStructFromInternalValue(FStructView(*LocalValue));
+		FunctionInput->SetLocalValue(FConstStructView(*LocalValue));
 	}
 }
 
 void SNiagaraStackFunctionInputValue::ParameterPropertyValueChanged(const FPropertyChangedEvent& PropertyChangedEvent)
 {
-	FunctionInput->SetLocalValue(DisplayedLocalValueStruct.ToSharedRef());
+	const TSharedRef<FInstancedStruct> LocalValue = DisplayedLocalValueStruct.ToSharedRef();
+	FunctionInput->SetLocalValue(FConstStructView(*LocalValue));
 }
 
 FName SNiagaraStackFunctionInputValue::GetLinkedValueHandleName() const

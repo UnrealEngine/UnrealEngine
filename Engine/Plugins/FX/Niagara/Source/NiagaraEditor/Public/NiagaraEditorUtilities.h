@@ -31,6 +31,8 @@ struct FNiagaraEmitterHandle;
 class UNiagaraEmitter;
 class UNiagaraScript;
 class FStructOnScope;
+struct FConstStructView;
+struct FSharedStruct;
 class UEdGraph;
 class UEdGraphNode;
 class SToolTip;
@@ -169,6 +171,9 @@ namespace FNiagaraEditorUtilities
 	/** Returns whether the data in two structs on scope matches. */
 	bool DataMatches(const FStructOnScope& StructOnScopeA, const FStructOnScope& StructOnScopeB);
 
+	/** Compares payload bytes; struct-view equality only compares type and memory address. */
+	bool DataMatches(FConstStructView StructA, FConstStructView StructB);
+
 	void NIAGARAEDITOR_API CopyDataTo(FStructOnScope& DestinationStructOnScope, const FStructOnScope& SourceStructOnScope, bool bCheckTypes = true);
 
 	TSharedPtr<SWidget> CreateInlineErrorText(TAttribute<FText> ErrorMessage, TAttribute<FText> ErrorTooltip);
@@ -196,7 +201,7 @@ namespace FNiagaraEditorUtilities
 
 	bool ResolveConstantValue(UEdGraphPin* Pin, int32& Value);
 
-	TSharedPtr<FStructOnScope> StaticSwitchDefaultIntToStructOnScope(int32 InStaticSwitchDefaultValue, FNiagaraTypeDefinition InSwitchType);
+	FSharedStruct StaticSwitchDefaultIntToStruct(int32 InStaticSwitchDefaultValue, FNiagaraTypeDefinition InSwitchType);
 
 	void PreprocessFunctionGraph(const UEdGraphSchema_Niagara* Schema, UNiagaraGraph* Graph, TArrayView<UEdGraphPin* const> CallInputs, TArrayView<UEdGraphPin* const> CallOutputs, ENiagaraScriptUsage ScriptUsage, const FCompileConstantResolver& ConstantResolver);
 

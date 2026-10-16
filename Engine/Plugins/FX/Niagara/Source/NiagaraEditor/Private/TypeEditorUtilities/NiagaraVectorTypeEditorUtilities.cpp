@@ -1,11 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraVectorTypeEditorUtilities.h"
+#include "StructUtils/StructView.h"
 
 #include "NiagaraEditorSettings.h"
 #include "SNiagaraParameterEditor.h"
 #include "NiagaraEditorStyle.h"
 #include "NiagaraTypes.h"
+#include "UObject/Class.h"
 
 #include "Misc/AxisDisplayInfo.h"
 #include "Misc/DefaultValueHelper.h"
@@ -188,16 +190,16 @@ public:
 			.ComponentCount(2), DisplayUnit, WidgetCustomization);
 	}
 
-	virtual void UpdateInternalValueFromStruct(TSharedRef<FStructOnScope> Struct) override
+	virtual void UpdateInternalValueFromStruct(FConstStructView Struct) override
 	{
-		checkf(Struct->GetStruct() == FNiagaraTypeDefinition::GetVec2Struct(), TEXT("Struct type not supported."));
-		VectorValue = *((FVector2f*)Struct->GetStructMemory());
+		checkf(Struct.GetScriptStruct() == FNiagaraTypeDefinition::GetVec2Struct(), TEXT("Struct type not supported."));
+		FNiagaraTypeDefinition::GetVec2Struct()->CopyScriptStruct(&VectorValue, Struct.GetMemory());
 	}
 
-	virtual void UpdateStructFromInternalValue(TSharedRef<FStructOnScope> Struct) override
+	virtual void UpdateStructFromInternalValue(FStructView Struct) override
 	{
-		checkf(Struct->GetStruct() == FNiagaraTypeDefinition::GetVec2Struct(), TEXT("Struct type not supported."));
-		*((FVector2f*)Struct->GetStructMemory()) = VectorValue;
+		checkf(Struct.GetScriptStruct() == FNiagaraTypeDefinition::GetVec2Struct(), TEXT("Struct type not supported."));
+		FNiagaraTypeDefinition::GetVec2Struct()->CopyScriptStruct(Struct.GetMemory(), &VectorValue);
 	}
 
 protected:
@@ -269,16 +271,16 @@ public:
 			.ComponentCount(3), DisplayUnit, WidgetCustomization);
 	}
 
-	virtual void UpdateInternalValueFromStruct(TSharedRef<FStructOnScope> Struct) override
+	virtual void UpdateInternalValueFromStruct(FConstStructView Struct) override
 	{
-		checkf(Struct->GetStruct() == FNiagaraTypeDefinition::GetVec3Struct() || Struct->GetStruct() == FNiagaraTypeDefinition::GetPositionStruct(), TEXT("Struct type not supported."));	// LWC_TODO: Support for FVector3d likely required here.
-		VectorValue = *((FVector3f*)Struct->GetStructMemory());
+		checkf(Struct.GetScriptStruct() == FNiagaraTypeDefinition::GetVec3Struct() || Struct.GetScriptStruct() == FNiagaraTypeDefinition::GetPositionStruct(), TEXT("Struct type not supported."));	// LWC_TODO: Support for FVector3d likely required here.
+		FNiagaraTypeDefinition::GetVec3Struct()->CopyScriptStruct(&VectorValue, Struct.GetMemory());
 	}
 
-	virtual void UpdateStructFromInternalValue(TSharedRef<FStructOnScope> Struct) override
+	virtual void UpdateStructFromInternalValue(FStructView Struct) override
 	{
-		checkf(Struct->GetStruct() == FNiagaraTypeDefinition::GetVec3Struct() || Struct->GetStruct() == FNiagaraTypeDefinition::GetPositionStruct(), TEXT("Struct type not supported."));
-		*((FVector3f*)Struct->GetStructMemory()) = VectorValue;
+		checkf(Struct.GetScriptStruct() == FNiagaraTypeDefinition::GetVec3Struct() || Struct.GetScriptStruct() == FNiagaraTypeDefinition::GetPositionStruct(), TEXT("Struct type not supported."));
+		FNiagaraTypeDefinition::GetVec3Struct()->CopyScriptStruct(Struct.GetMemory(), &VectorValue);
 	}
 
 protected:
@@ -352,16 +354,16 @@ public:
 			.ComponentCount(4), DisplayUnit, WidgetCustomization);
 	}
 
-	virtual void UpdateInternalValueFromStruct(TSharedRef<FStructOnScope> Struct) override
+	virtual void UpdateInternalValueFromStruct(FConstStructView Struct) override
 	{
-		checkf(Struct->GetStruct() == FNiagaraTypeDefinition::GetVec4Struct(), TEXT("Struct type not supported."));
-		VectorValue = *((FVector4f*)Struct->GetStructMemory());
+		checkf(Struct.GetScriptStruct() == FNiagaraTypeDefinition::GetVec4Struct(), TEXT("Struct type not supported."));
+		FNiagaraTypeDefinition::GetVec4Struct()->CopyScriptStruct(&VectorValue, Struct.GetMemory());
 	}
 
-	virtual void UpdateStructFromInternalValue(TSharedRef<FStructOnScope> Struct) override
+	virtual void UpdateStructFromInternalValue(FStructView Struct) override
 	{
-		checkf(Struct->GetStruct() == FNiagaraTypeDefinition::GetVec4Struct(), TEXT("Struct type not supported."));
-		*((FVector4f*)Struct->GetStructMemory()) = VectorValue;
+		checkf(Struct.GetScriptStruct() == FNiagaraTypeDefinition::GetVec4Struct(), TEXT("Struct type not supported."));
+		FNiagaraTypeDefinition::GetVec4Struct()->CopyScriptStruct(Struct.GetMemory(), &VectorValue);
 	}
 
 protected:
@@ -435,16 +437,16 @@ public:
 			.ComponentCount(4), DisplayUnit, WidgetCustomization);
 	}
 
-	virtual void UpdateInternalValueFromStruct(TSharedRef<FStructOnScope> Struct) override
+	virtual void UpdateInternalValueFromStruct(FConstStructView Struct) override
 	{
-		checkf(Struct->GetStruct() == FNiagaraTypeDefinition::GetQuatStruct(), TEXT("Struct type not supported."));
-		VectorValue = *((FQuat4f*)Struct->GetStructMemory());
+		checkf(Struct.GetScriptStruct() == FNiagaraTypeDefinition::GetQuatStruct(), TEXT("Struct type not supported."));
+		FNiagaraTypeDefinition::GetQuatStruct()->CopyScriptStruct(&VectorValue, Struct.GetMemory());
 	}
 
-	virtual void UpdateStructFromInternalValue(TSharedRef<FStructOnScope> Struct) override
+	virtual void UpdateStructFromInternalValue(FStructView Struct) override
 	{
-		checkf(Struct->GetStruct() == FNiagaraTypeDefinition::GetQuatStruct(), TEXT("Struct type not supported."));
-		*((FQuat4f*)Struct->GetStructMemory()) = VectorValue;
+		checkf(Struct.GetScriptStruct() == FNiagaraTypeDefinition::GetQuatStruct(), TEXT("Struct type not supported."));
+		FNiagaraTypeDefinition::GetQuatStruct()->CopyScriptStruct(Struct.GetMemory(), &VectorValue);
 	}
 
 protected:

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SNiagaraStatelessExpressionWidget.h"
+#include "StructUtils/StructView.h"
 
 #include "Stateless/NiagaraStatelessExpression.h"
 #include "NiagaraStatelessExpressionTypeData.h"
@@ -302,17 +303,14 @@ namespace SNiagaraStatelessExpressionPrivate
 				TSharedPtr<INiagaraEditorTypeUtilities, ESPMode::ThreadSafe> TypeEditorUtilities = NiagaraEditorModule.GetTypeUtilities(TypeData.TypeDef);
 				if (TypeEditorUtilities.IsValid())
 				{
-					TSharedRef<FStructOnScope> ValueStructOnScope = MakeShared<FStructOnScope>(
-						TypeData.TypeDef.GetStruct(),
-						const_cast<uint8*>(TypeData.ValueProperty->ContainerPtrToValuePtr<uint8>(ExpressionStruct->GetMemory()))	//-TODO: Remove?
-					);
+					const FConstStructView ValueView(TypeData.TypeDef.GetScriptStruct(), TypeData.ValueProperty->ContainerPtrToValuePtr<uint8>(ExpressionStruct->GetMemory()));
 
 					FNiagaraInputParameterCustomization CustomizationOptions;
 					CustomizationOptions.bBroadcastValueChangesOnCommitOnly = true;
 					TSharedPtr<SNiagaraParameterEditor> ValueParameterEditor = TypeEditorUtilities->CreateParameterEditor(TypeData.TypeDef, EUnit::Unspecified, CustomizationOptions);
-					ValueParameterEditor->UpdateInternalValueFromStruct(ValueStructOnScope);
+					ValueParameterEditor->UpdateInternalValueFromStruct(ValueView);
 					ValueParameterEditor->SetOnValueChanged(
-						SNiagaraParameterEditor::FOnValueChange::CreateSP(this, &SExpressionWidget::OnValueChanged, ValueParameterEditor, ValueStructOnScope)
+						SNiagaraParameterEditor::FOnValueChange::CreateSP(this, &SExpressionWidget::OnValueChanged, ValueParameterEditor)
 					);
 
 					return
@@ -424,13 +422,14 @@ namespace SNiagaraStatelessExpressionPrivate
 			RebuildChildren();
 		}
 
-		void OnValueChanged(TSharedPtr<SNiagaraParameterEditor> ParameterEditor, TSharedRef<FStructOnScope> ValueStructOnScope) const
+		void OnValueChanged(TSharedPtr<SNiagaraParameterEditor> ParameterEditor) const
 		{
 			ExecuteTransaction.ExecuteIfBound(
 				LOCTEXT("ChangeValue", " Change Expression Value"),		//-TODO: Make more verbose
-				[&]()
+				[this, ParameterEditor]()
 				{
-					ParameterEditor->UpdateStructFromInternalValue(ValueStructOnScope);
+					const FNiagaraStatelessExpressionTypeData& TypeData = FNiagaraStatelessExpressionTypeData::GetTypeData(ExpressionStruct);
+					ParameterEditor->UpdateStructFromInternalValue(FStructView(TypeData.TypeDef.GetScriptStruct(), TypeData.ValueProperty->ContainerPtrToValuePtr<uint8>(ExpressionStruct->GetMutableMemory())));
 				}
 			);
 		}

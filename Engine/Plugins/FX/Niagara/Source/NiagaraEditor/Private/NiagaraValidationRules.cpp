@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraValidationRules.h"
+#include "StructUtils/InstancedStruct.h"
 
 #include "NiagaraClipboard.h"
 #include "NiagaraComponentRendererProperties.h"
@@ -343,7 +344,7 @@ TOptional<int32> NiagaraValidation::GetModuleStaticInt32Value(const UNiagaraStac
 	{
 		if (Input->IsStaticParameter() && Input->GetInputParameterHandle().GetName() == ParameterName)
 		{
-			return TOptional<int32>(*(int32*)Input->GetLocalValueStruct()->GetStructMemory());
+			return TOptional<int32>(*(int32*)Input->GetLocalValueStruct().GetMemory());
 		}
 	}
 	return TOptional<int32>();
@@ -358,8 +359,8 @@ void NiagaraValidation::SetModuleStaticInt32Value(UNiagaraStackModuleItem* Modul
 	{
 		if (Input->IsStaticParameter() && Input->GetInputParameterHandle().GetName() == ParameterName)
 		{
-			TSharedRef<FStructOnScope> ValueStruct = MakeShared<FStructOnScope>(Input->GetLocalValueStruct()->GetStruct());
-			*(int32*)ValueStruct->GetStructMemory() = NewValue;
+			FInstancedStruct ValueStruct(Input->GetInputType().GetScriptStruct());
+			*(int32*)ValueStruct.GetMutableMemory() = NewValue;
 			Input->SetLocalValue(ValueStruct);
 		}
 	}

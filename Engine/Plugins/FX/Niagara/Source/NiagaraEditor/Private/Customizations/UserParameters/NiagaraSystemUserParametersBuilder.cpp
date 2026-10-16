@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraSystemUserParametersBuilder.h"
+#include "StructUtils/InstancedStruct.h"
+#include "StructUtils/StructView.h"
+#include "UObject/StructOnScope.h"
 #include "ViewModels/HierarchyEditor/NiagaraUserParametersHierarchyViewModel.h"
 #include "Toolkits/SystemToolkitModes/NiagaraSystemToolkitModeBase.h"
 #include "DetailWidgetRow.h"
@@ -510,9 +513,9 @@ void FNiagaraSystemUserParameterBuilder::OnParameterEditorValueChanged(FNiagaraV
 		return;
 	}
 
-	TSharedRef<FStructOnScope> ParameterEditorData = MakeShared<FStructOnScope>(UserParameter.GetType().GetStruct());
-	NiagaraParameterEditors[UserParameter]->UpdateStructFromInternalValue(ParameterEditorData);
-	if(FMemory::Memcmp(ParameterEditorData->GetStructMemory(), DisplayData[UserParameter]->GetStructMemory(), UserParameter.GetType().GetSize()) == 0)
+	FInstancedStruct ParameterEditorData(UserParameter.GetType().GetScriptStruct());
+	NiagaraParameterEditors[UserParameter]->UpdateStructFromInternalValue(FStructView(ParameterEditorData));
+	if(FMemory::Memcmp(ParameterEditorData.GetMemory(), DisplayData[UserParameter]->GetStructMemory(), UserParameter.GetType().GetSize()) == 0)
 	{
 		return;
 	}
@@ -522,7 +525,7 @@ void FNiagaraSystemUserParameterBuilder::OnParameterEditorValueChanged(FNiagaraV
 
 	// we forward the change in the parameter editor into the display data. NotifyPostChange will take care of forwarding the change into the user parameter store.
 	DisplayDataPropertyHandles[UserParameter]->NotifyPreChange();
-	NiagaraParameterEditors[UserParameter]->UpdateStructFromInternalValue(DisplayData[UserParameter]);
+	NiagaraParameterEditors[UserParameter]->UpdateStructFromInternalValue(FStructView(CastChecked<UScriptStruct>(DisplayData[UserParameter]->GetStruct()), DisplayData[UserParameter]->GetStructMemory()));
 	DisplayDataPropertyHandles[UserParameter]->NotifyPostChange(EPropertyChangeType::ValueSet);
 	DisplayDataPropertyHandles[UserParameter]->NotifyFinishedChangingProperties();
 }
@@ -536,7 +539,7 @@ void FNiagaraSystemUserParameterBuilder::OnDisplayDataPostChange(const FProperty
 		if(NiagaraParameterEditors.Contains(UserParameter))
 		{
 			// we have to make sure the internal parameter editor data is in sync with the display data (copy paste, reset etc. write to display data)
-			NiagaraParameterEditors[UserParameter]->UpdateInternalValueFromStruct(DisplayData[UserParameter]);
+			NiagaraParameterEditors[UserParameter]->UpdateInternalValueFromStruct(FConstStructView(CastChecked<UScriptStruct>(DisplayData[UserParameter]->GetStruct()), DisplayData[UserParameter]->GetStructMemory()));
 		}
 		
 		TGuardValue<bool> UpdateSystemGuard(bUpdatingSystem, true);
@@ -649,9 +652,9 @@ bool FNiagaraSystemUserParameterBuilder::IsLocalPropertyResetToDefaultVisible(TS
 		static UPackage* CoreUObjectPkg = FindObjectChecked<UPackage>(nullptr, TEXT("/Script/CoreUObject"));
 		static UScriptStruct* VectorStruct = FindObjectChecked<UScriptStruct>(CoreUObjectPkg, TEXT("Vector"));
 
-		TSharedRef<FStructOnScope> VectorData = MakeShared<FStructOnScope>(VectorStruct);
-		VectorStruct->InitializeDefaultValue(VectorData->GetStructMemory());
-		return FMemory::Memcmp(DisplayData[UserParameter]->GetStructMemory(), VectorData->GetStructMemory(), VectorStruct->GetStructureSize()) != 0;
+		FInstancedStruct VectorData(VectorStruct);
+		VectorStruct->InitializeDefaultValue(VectorData.GetMutableMemory());
+		return FMemory::Memcmp(DisplayData[UserParameter]->GetStructMemory(), VectorData.GetMemory(), VectorStruct->GetStructureSize()) != 0;
 	}
 	
 	FNiagaraEditorUtilities::ResetVariableToDefaultValue(UserParameter);
@@ -665,33 +668,35 @@ void FNiagaraSystemUserParameterBuilder::OnHandleLocalPropertyReset(TSharedPtr<I
 	
 	FNiagaraTypeDefinition Type = UserParameter.GetType();
 
-	UStruct* Struct = Type.GetStruct();
-	TSharedPtr<FStructOnScope> DefaultData;
+	UScriptStruct* Struct = Type.GetScriptStruct();
+	FInstancedStruct PositionDefaultData;
+	FConstStructView DefaultData;
 	if(UserParameter.GetType() == FNiagaraTypeDefinition::GetPositionDef())
 	{
 		static UPackage* CoreUObjectPkg = FindObjectChecked<UPackage>(nullptr, TEXT("/Script/CoreUObject"));
 		static UScriptStruct* VectorStruct = FindObjectChecked<UScriptStruct>(CoreUObjectPkg, TEXT("Vector"));
 
-		DefaultData = MakeShared<FStructOnScope>(VectorStruct);
-		VectorStruct->InitializeDefaultValue(DefaultData->GetStructMemory());
+		PositionDefaultData.InitializeAs(VectorStruct);
+		VectorStruct->InitializeDefaultValue(PositionDefaultData.GetMutableMemory());
+		DefaultData = FConstStructView(PositionDefaultData);
 		Struct = VectorStruct;
 
-		FVector* Vector = reinterpret_cast<FVector*>(DefaultData->GetStructMemory());
+		const FVector& Vector = DefaultData.Get<FVector>();
 		FVector* CurrentVector = reinterpret_cast<FVector*>(DisplayData[UserParameter]->GetStructMemory());
 
 		UE_LOGF(LogNiagaraEditor, Warning, "Current: %ls", *CurrentVector->ToString());
-		UE_LOGF(LogNiagaraEditor, Warning, "Default: %ls", *Vector->ToString());
+		UE_LOGF(LogNiagaraEditor, Warning, "Default: %ls", *Vector.ToString());
 
 	}
 	else
 	{
 		FNiagaraEditorUtilities::ResetVariableToDefaultValue(UserParameter);
-		DefaultData = MakeShared<FStructOnScope>(Struct, UserParameter.GetData());
+		DefaultData = FConstStructView(Struct, UserParameter.GetData());
 	}
 	
 	
 	DisplayDataPropertyHandles[UserParameter]->NotifyPreChange();
-	FMemory::Memcpy(DisplayData[UserParameter]->GetStructMemory(), DefaultData->GetStructMemory(), Struct->GetStructureSize());
+	FMemory::Memcpy(DisplayData[UserParameter]->GetStructMemory(), DefaultData.GetMemory(), Struct->GetStructureSize());
 	DisplayDataPropertyHandles[UserParameter]->NotifyPostChange(EPropertyChangeType::ValueSet);
 	DisplayDataPropertyHandles[UserParameter]->NotifyFinishedChangingProperties();
 }

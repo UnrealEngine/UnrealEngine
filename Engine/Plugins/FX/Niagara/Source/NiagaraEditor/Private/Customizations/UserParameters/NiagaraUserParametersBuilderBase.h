@@ -8,6 +8,7 @@
 #include "SNiagaraParameterEditor.h"
 #include "DataHierarchyViewModelBase.h"
 
+class FStructOnScope;
 class UNiagaraScriptVariable;
 
 /** A base class for generating rows based on a given hierarchy root that contains sections, categories and user parameters. */

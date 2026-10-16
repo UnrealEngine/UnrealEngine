@@ -13,7 +13,7 @@
 #include "NiagaraBlueprintUtil.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 
-#include "UObject/StructOnScope.h"
+#include "StructUtils/InstancedStruct.h"
 #include "UObject/TextProperty.h"
 
 #define LOCTEXT_NAMESPACE "UK2Node_WriteDataChannel_WithContext"
@@ -341,8 +341,8 @@ void UK2Node_DataChannelAccessContext_Make::AllocateDefaultPins()
 	Super::AllocateDefaultPins();
 	if(ContextStruct)
 	{
-		FStructOnScope StructOnScope(ContextStruct);
-		FK2Node_MakeNDCAccessContextInst_OptionalPinManager OptionalPinManager(StructOnScope.GetStructMemory(), GetBlueprint());
+		FInstancedStruct ContextData(ContextStruct);
+		FK2Node_MakeNDCAccessContextInst_OptionalPinManager OptionalPinManager(ContextData.GetMutableMemory(), GetBlueprint());
 		OptionalPinManager.RebuildPropertyList(ShowPinForProperties, ContextStruct);
 		OptionalPinManager.CreateVisiblePins(ShowPinForProperties, ContextStruct, EGPD_Input, this);
 	}
@@ -448,8 +448,8 @@ void UK2Node_DataChannelAccessContext_SetMembers::AllocateDefaultPins()
 	Super::AllocateDefaultPins();
 	if (ContextStruct)
 	{
-		FStructOnScope StructOnScope(ContextStruct);
-		FK2Node_SetMembersInNDCAccessContext_OptionalPinManager OptionalPinManager(StructOnScope.GetStructMemory(), GetBlueprint());
+		FInstancedStruct ContextData(ContextStruct);
+		FK2Node_SetMembersInNDCAccessContext_OptionalPinManager OptionalPinManager(ContextData.GetMutableMemory(), GetBlueprint());
 		OptionalPinManager.RebuildPropertyList(ShowPinForProperties, ContextStruct);
 		OptionalPinManager.CreateVisiblePins(ShowPinForProperties, ContextStruct, EGPD_Input, this);
 	}
@@ -508,8 +508,8 @@ void UK2Node_DataChannelAccessContext_Prepare::AllocateDefaultPins()
 	Super::AllocateDefaultPins();
 	if (ContextStruct)
 	{
-		FStructOnScope StructOnScope(ContextStruct);
-		FK2Node_SetMembersInNDCAccessContext_OptionalPinManager OptionalPinManager(StructOnScope.GetStructMemory(), GetBlueprint());
+		FInstancedStruct ContextData(ContextStruct);
+		FK2Node_SetMembersInNDCAccessContext_OptionalPinManager OptionalPinManager(ContextData.GetMutableMemory(), GetBlueprint());
 		OptionalPinManager.RebuildPropertyList(ShowPinForProperties, ContextStruct);
 		OptionalPinManager.CreateVisiblePins(ShowPinForProperties, ContextStruct, EGPD_Input, this);
 	}
