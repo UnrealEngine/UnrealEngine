@@ -27,6 +27,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeLock.h"
 #include "PipelineCacheChunkDataGenerator.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinaryWriter.h"
@@ -101,7 +102,7 @@ void UCookOnTheFlyServer::TickRecompileShaderRequestsPrivate(UE::Cook::FTickStac
 			RecompileShadersForRemote(RecompileShaderRequest.RecompileArguments, GetSandboxDirectory(RecompileShaderRequest.RecompileArguments.PlatformName));
 		}
 
-		RecompileShaderRequest.CompletionCallback();
+		RecompileShaderRequest.CompletionCallback(/*bCancelled*/ false);
 		bProcessedRequests = true;
 	}
 	if (PackageTracker->RecompileRequests.HasItems())
@@ -113,6 +114,24 @@ void UCookOnTheFlyServer::TickRecompileShaderRequestsPrivate(UE::Cook::FTickStac
 	{
 		// Ask for GC to run again when we processed some shaders requests to ensure material get evicted and we don't keep their package open
 		StackData.ResultFlags |= COSR_RequiresGC | COSR_RequiresGC_Periodic | COSR_YieldTick;
+	}
+}
+
+void UCookOnTheFlyServer::CancelPendingRecompileRequests(bool bInStopAcceptingNewRequests)
+{
+	using namespace UE::Cook;
+
+	// Holding the accept lock across the drain guarantees nothing is enqueued between the last dequeue and the flag flip.
+	FScopeLock AcceptLock(&RecompileRequestsAcceptLock);
+	if (bInStopAcceptingNewRequests)
+	{
+		bAcceptingRecompileRequests = false;
+	}
+
+	FRecompileShaderRequest RecompileShaderRequest;
+	while (PackageTracker->RecompileRequests.Dequeue(&RecompileShaderRequest))
+	{
+		RecompileShaderRequest.CompletionCallback(/*bCancelled*/ true);
 	}
 }
 

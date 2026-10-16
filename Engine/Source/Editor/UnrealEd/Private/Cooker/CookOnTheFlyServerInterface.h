@@ -13,7 +13,8 @@ class ITargetPlatform;
 namespace UE { namespace Cook
 {
 
-using FRecompileShaderCompletedCallback = TFunction<void()>;
+/** Invoked once per recompile request. bCancelled is true when the request was dropped unprocessed because the server is shutting down. */
+using FRecompileShaderCompletedCallback = TFunction<void(bool bCancelled)>;
 
 using FPrecookedFileList = TMap<FString, FDateTime>;
 

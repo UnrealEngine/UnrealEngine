@@ -652,6 +652,11 @@ private:
 	void PollQueuedCancel(UE::Cook::FTickStackData& StackData);
 	void WaitForAsync(UE::Cook::FTickStackData& StackData);
 	void TickRecompileShaderRequestsPrivate(UE::Cook::FTickStackData& StackData);
+	/**
+	 * Completes every queued recompile request as cancelled so the connection threads blocked on them wake up.
+	 * With bInStopAcceptingNewRequests, later requests are refused immediately instead of being queued.
+	 */
+	void CancelPendingRecompileRequests(bool bInStopAcceptingNewRequests);
 
 public:
 
@@ -1806,6 +1811,9 @@ private:
 	/** Together with bPollablesInTick, provides a lock around Pollables. */
 	FCriticalSection PollablesLock;
 	TRefCountPtr<FPollable> RecompileRequestsPollable;
+	/** Orders connection-thread enqueues against CancelPendingRecompileRequests, so a request can never be queued after the drain and wait forever. */
+	FCriticalSection RecompileRequestsAcceptLock;
+	bool bAcceptingRecompileRequests = true;
 	TRefCountPtr<FPollable> QueuedCancelPollable;
 	TRefCountPtr<FPollable> DirectorPollable;
 	double PollNextTimeSeconds = 0.;

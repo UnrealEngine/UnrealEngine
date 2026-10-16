@@ -689,9 +689,11 @@ bool UCookOnTheFlyServer::StartCookOnTheFly(FCookOnTheFlyStartupOptions InCookOn
 				RecompileData.ODSCCustomLoadMaterial = &FODSCClientData::FindMaterial;
 
 				FEventRef RecompileCompletedEvent;
-				UE::Cook::FRecompileShaderCompletedCallback RecompileCompleted = [this, &RecompileCompletedEvent, ConnectionPtr, &LoadedMaterialsToRecompile, RecompileDataCommandType = RecompileData.CommandType]()
+				bool bRequestCancelled = false;
+				UE::Cook::FRecompileShaderCompletedCallback RecompileCompleted = [this, &RecompileCompletedEvent, &bRequestCancelled, ConnectionPtr, &LoadedMaterialsToRecompile, RecompileDataCommandType = RecompileData.CommandType](bool bCancelled)
 				{
-					if (ODSCClientData)
+					bRequestCancelled = bCancelled;
+					if (ODSCClientData && !bCancelled)
 					{
 						if (RecompileDataCommandType == ODSCRecompileCommand::ResetMaterialCache)
 						{
@@ -707,11 +709,33 @@ bool UCookOnTheFlyServer::StartCookOnTheFly(FCookOnTheFlyStartupOptions InCookOn
 					RecompileCompletedEvent->Trigger();
 				};
 
-				PackageTracker->RecompileRequests.Enqueue({ RecompileData, MoveTemp(RecompileCompleted) });
-				RecompileRequestsPollable->Trigger(*this);
+				// The callback captures this thread's stack, so the request must either be queued and waited on, or never queued at all.
+				bool bRequestQueued = false;
+				{
+					FScopeLock AcceptLock(&RecompileRequestsAcceptLock);
+					if (bAcceptingRecompileRequests)
+					{
+						PackageTracker->RecompileRequests.Enqueue({ RecompileData, MoveTemp(RecompileCompleted) });
+						bRequestQueued = true;
+					}
+				}
 
-				RecompileCompletedEvent->Wait();
+				if (bRequestQueued)
+				{
+					RecompileRequestsPollable->Trigger(*this);
+					RecompileCompletedEvent->Wait();
+				}
+				else
+				{
+					bRequestCancelled = true;
+				}
 
+				if (bRequestCancelled)
+				{
+					UE_LOGF(LogCook, Display, "RecompileShaders request cancelled because the cook on the fly server is shutting down or clearing its cooked data");
+					Response.SetStatus(UE::Cook::ECookOnTheFlyMessageStatus::Error);
+				}
+				else
 				{
 					TUniquePtr<FArchive> Ar = Response.WriteBody();
 					*Ar << MeshMaterialMaps;
@@ -5886,6 +5910,8 @@ void UCookOnTheFlyServer::ShutdownCookOnTheFly()
 	if (CookOnTheFlyRequestManager.IsValid())
 	{
 		UE_LOGF(LogCook, Display, "Shutting down cook on the fly server");
+		// Shutting down the request manager joins the connection threads, which hangs if one is still waiting on a queued recompile.
+		CancelPendingRecompileRequests(/*bInStopAcceptingNewRequests*/ true);
 		CookOnTheFlyRequestManager->Shutdown();
 		CookOnTheFlyRequestManager.Reset();
 
@@ -10518,7 +10544,7 @@ void UCookOnTheFlyServer::StopAndClearCookedData()
 		CancelAllQueues();
 	}
 
-	PackageTracker->RecompileRequests.Empty();
+	CancelPendingRecompileRequests(/*bInStopAcceptingNewRequests*/ false);
 	PackageTracker->UnsolicitedCookedPackages.Empty();
 	PackageDatas->ClearCookedPlatforms();
 }
