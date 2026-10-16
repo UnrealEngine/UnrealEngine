@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ScriptMacros.h"
+#include "UObject/SoftObjectPath.h"
 #include "IMovieScenePlayer.h"
 #include "MovieScene.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
@@ -767,6 +768,10 @@ protected:
 	/** Replicated playback status and current time that are replicated to clients */
 	UPROPERTY(replicated)
 	FMovieSceneSequenceReplProperties NetSyncProps;
+
+	/** The path of the sequence NetSyncProps belongs to */
+	UPROPERTY(replicated)
+	FSoftObjectPath NetSyncSequencePath;
 
 	/** External client pointer in charge of playing back this sequence */
 	UPROPERTY(Transient)

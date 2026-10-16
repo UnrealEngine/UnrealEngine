@@ -224,6 +224,7 @@ void UMovieSceneSequencePlayer::GetLifetimeReplicatedProps(TArray<FLifetimePrope
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(UMovieSceneSequencePlayer, NetSyncProps);
+	DOREPLIFETIME(UMovieSceneSequencePlayer, NetSyncSequencePath);
 	DOREPLIFETIME(UMovieSceneSequencePlayer, bReversePlayback);
 	DOREPLIFETIME(UMovieSceneSequencePlayer, StartTime);
 	DOREPLIFETIME(UMovieSceneSequencePlayer, DurationFrames);
@@ -1070,6 +1071,10 @@ void UMovieSceneSequencePlayer::Initialize(UMovieSceneSequence* InSequence)
 	TimeController->Reset(GetCurrentTime());
 
 	// Update the sync properties on the server.
+	if (HasAuthority())
+	{
+		NetSyncSequencePath = FSoftObjectPath(Sequence);
+	}
 	UpdateNetworkSyncProperties();
 	// On the client, we also update LastKnownPosition. This is because our first PostNetReceive
 	// could be called with an incomplete set of replicated values in very rare cases... so for instance we might
@@ -1078,7 +1083,13 @@ void UMovieSceneSequencePlayer::Initialize(UMovieSceneSequence* InSequence)
 	// frame of the sequence, as initialized above (SetFrameRange). At this point, we would incorrectly assume that the server 
 	// jumped to frame 0 and we would do the same, when really the server hasn't moved and it's just that the correct
 	// LastKnownPosition value is coming in a later net packet.
-	NetSyncProps.LastKnownPosition = PlayPosition.GetCurrentPosition();
+	// That doesn't apply if NetSyncSequencePath already matches (e.g. a client joining mid-playback): the server writes it and
+	// LastKnownPosition in this same call, so they replicate together and the position we hold is the server's latest for this
+	// sequence. Keep it, or we would play from the start.
+	if (!HasAuthority() && NetSyncSequencePath != FSoftObjectPath(InSequence))
+	{
+		NetSyncProps.LastKnownPosition = PlayPosition.GetCurrentPosition();
+	}
 }
 
 void UMovieSceneSequencePlayer::Update(const float DeltaSeconds)
