@@ -1942,17 +1942,41 @@ void FShaderCompilingManager::BlockOnShaderMapCompletion(const TArray<int32>& Sh
 	}
 	else
 	{
+		// Jobs only reach the compile queue once their SubmitJobs preprocess task, and any async per-shader DDC query, has
+		// finished, so idle compiling threads do not mean these shader maps are done; wait on their pending counts as well.
 		int32 NumActiveWorkers = 0;
-		do 
+		bool bHasPendingJobs = false;
+		do
 		{
+			NumActiveWorkers = 0;
 			for (const TUniquePtr<FShaderCompileThreadRunnableBase>& Thread : Threads)
 			{
-				NumActiveWorkers = Thread->CompilingLoop();
+				NumActiveWorkers += Thread->CompilingLoop();
 			}
-		} 
-		while (NumActiveWorkers > 0);
 
-		check(AllJobs.GetNumPendingJobs() == 0);
+			bHasPendingJobs = false;
+			{
+				FScopeLock Lock(&CompileQueueSection);
+				for (int32 ShaderMapId : ShaderMapIdsToFinishCompiling)
+				{
+					if (FPendingShaderMapCompileResultsPtr* ResultsPtr = ShaderMapJobs.Find(ShaderMapId))
+					{
+						FShaderMapCompileResults* Results = *ResultsPtr;
+						if (Results->NumPendingJobs.GetValue() > 0)
+						{
+							Results->CheckIfHung();
+							bHasPendingJobs = true;
+						}
+					}
+				}
+			}
+
+			if (NumActiveWorkers == 0 && bHasPendingJobs)
+			{
+				FPlatformProcess::Sleep(0.01f);
+			}
+		}
+		while (NumActiveWorkers > 0 || bHasPendingJobs);
 
 		for (int32 ShaderMapIndex = 0; ShaderMapIndex < ShaderMapIdsToFinishCompiling.Num(); ShaderMapIndex++)
 		{
@@ -2058,21 +2082,38 @@ void FShaderCompilingManager::BlockOnAllShaderMapCompletion(TMap<int32, FShaderM
 	}
 	else
 	{
+		// Jobs only reach the compile queue once their SubmitJobs preprocess task, and any async per-shader DDC query, has
+		// finished, so idle compiling threads do not mean the shader maps are done; wait on their pending counts as well.
 		int32 NumActiveWorkers = 0;
-		do 
+		bool bHasPendingJobs = false;
+		do
 		{
+			NumActiveWorkers = 0;
 			for (const TUniquePtr<FShaderCompileThreadRunnableBase>& Thread : Threads)
 			{
-				NumActiveWorkers = Thread->CompilingLoop();
+				NumActiveWorkers += Thread->CompilingLoop();
 			}
 
-			for (TMap<int32, FPendingShaderMapCompileResultsPtr>::TIterator It(ShaderMapJobs); It; ++It)
+			bHasPendingJobs = false;
 			{
-				FShaderMapCompileResults* Results = It.Value();
-				Results->CheckIfHung();
+				FScopeLock Lock(&CompileQueueSection);
+				for (TMap<int32, FPendingShaderMapCompileResultsPtr>::TIterator It(ShaderMapJobs); It; ++It)
+				{
+					FShaderMapCompileResults* Results = It.Value();
+					if (Results->NumPendingJobs.GetValue() > 0)
+					{
+						Results->CheckIfHung();
+						bHasPendingJobs = true;
+					}
+				}
 			}
-		} 
-		while (NumActiveWorkers > 0);
+
+			if (NumActiveWorkers == 0 && bHasPendingJobs)
+			{
+				FPlatformProcess::Sleep(0.01f);
+			}
+		}
+		while (NumActiveWorkers > 0 || bHasPendingJobs);
 
 		check(AllJobs.GetNumPendingJobs() == 0);
 
@@ -2931,6 +2972,16 @@ void FShaderCompilingManager::ProcessAsyncResults(float TimeSlice, bool bBlockOn
 	if (!bBlockOnGlobalShaderCompletion && BuildDistributionController)
 	{
 		BuildDistributionController->Tick(0.0f);
+	}
+
+	// Without asynchronous compiling there is no compiling thread, so jobs nobody blocks on (e.g. on-demand requests from
+	// FMaterial::TryGetShaders) only make progress when the game thread pumps the compiling loop.
+	if (!bAllowAsynchronousShaderCompiling && !bBlockOnGlobalShaderCompletion && GetNumOutstandingJobs() > 0)
+	{
+		for (const TUniquePtr<FShaderCompileThreadRunnableBase>& Thread : Threads)
+		{
+			Thread->CompilingLoop();
+		}
 	}
 
 	// Block on global shaders before checking for shader maps to finalize
