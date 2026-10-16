@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "../RayTracing/RayTracingHitObject.ush"
+
 struct FHitObjectRayResult
 {
 	bool bHit;
@@ -10,16 +12,12 @@ struct FHitObjectRayResult
 	float HitT;
 	uint SceneInstanceIndex;
 	float3 WorldGeometryNormal;
-
-#if !COMPUTESHADER
-	NvHitObject HitObject;
-#endif
 };
 
 #if COMPUTESHADER
 
 // Compute shaders don't support hit objects and instead trace inline
-FHitObjectRayResult TraceHitObject(RaytracingAccelerationStructure TLAS, FRayDesc Ray, FRayTracedLightingContext Context)
+FHitObjectRayResult TraceHitObject(RaytracingAccelerationStructure TLAS, FRayDesc Ray, FRayTracedLightingContext Context, inout FRayHitObject HitObject)
 {
 	Context.bMeshSectionVisibilityTest = Context.bMeshSectionVisibilityTest && !Context.bForceOpaque;
 
@@ -47,8 +45,7 @@ FHitObjectRayResult TraceHitObject(RaytracingAccelerationStructure TLAS, FRayDes
 
 #else // !COMPUTESHADER
 
-// #LUMEN_PT_TODO: Replace with dxr::HitObject when GetClusterID will be available (6.10 shader model)
-FHitObjectRayResult TraceHitObject(RaytracingAccelerationStructure TLAS, FRayDesc Ray, FRayTracedLightingContext Context)
+FHitObjectRayResult TraceHitObject(RaytracingAccelerationStructure TLAS, FRayDesc Ray, FRayTracedLightingContext Context, inout FRayHitObject HitObject)
 {
 	uint RayFlags = 0;
 	RayFlags |= Context.bAcceptFirstHitAndEndSearch ? RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH : 0;
@@ -59,64 +56,43 @@ FHitObjectRayResult TraceHitObject(RaytracingAccelerationStructure TLAS, FRayDes
 	Payload.SetLumenPayload();
 	Payload.SetIgnoreTranslucentMaterials();
 
-	NvHitObject HitObject;
-	NvTraceRayHitObject(TLAS, RayFlags, Context.InstanceMask, RAY_TRACING_SHADER_SLOT_MATERIAL, RAY_TRACING_NUM_SHADER_SLOTS, 0, Ray.GetNativeDesc(), Payload, HitObject);
+	HitObjectTraceRay(TLAS, RayFlags, Context.InstanceMask, RAY_TRACING_SHADER_SLOT_MATERIAL, RAY_TRACING_NUM_SHADER_SLOTS, 0, Ray.GetNativeDesc(), Payload, HitObject);
 
 	FHitObjectRayResult RayResult;
-	RayResult.bHit = HitObject.IsHit();
+	RayResult.bHit = HitObjectIsHit(HitObject);
 	RayResult.bFrontFace = true;
 	RayResult.bTwoSided = false;
 	RayResult.HitT = Ray.TMax;
 	RayResult.SceneInstanceIndex = 0;
 	RayResult.WorldGeometryNormal = float3(0, 0, 1);
-	RayResult.HitObject = HitObject;
 
 	if (RayResult.bHit)
 	{
-		RayResult.HitT = HitObject.GetRayDesc().TMax;
-		RayResult.bFrontFace = HitObject.GetHitKind() == HIT_KIND_TRIANGLE_FRONT_FACE;
-		const FDecodedRayTracingInstanceId DecodedInstanceId = DecodeRayTracingInstanceId(HitObject.GetInstanceID());
+		RayResult.HitT = HitObjectGetRayTMax(HitObject);
+		RayResult.bFrontFace = HitObjectGetHitKind(HitObject) == HIT_KIND_TRIANGLE_FRONT_FACE;
+		const FDecodedRayTracingInstanceId DecodedInstanceId = DecodeRayTracingInstanceId(HitObjectGetInstanceID(HitObject));
 		RayResult.SceneInstanceIndex = DecodedInstanceId.GPUSceneInstanceId;
 
-		const uint GeometryIndex = HitObject.GetGeometryIndex();
-		const uint InstanceContributionToHitGroupIndex = HitObject.GetShaderTableIndex() - RAY_TRACING_SHADER_SLOT_MATERIAL - GeometryIndex * RAY_TRACING_NUM_SHADER_SLOTS;
+		const uint GeometryIndex = HitObjectGetGeometryIndex(HitObject);
+		const uint InstanceContributionToHitGroupIndex = HitObjectGetShaderTableIndex(HitObject) - RAY_TRACING_SHADER_SLOT_MATERIAL - GeometryIndex * RAY_TRACING_NUM_SHADER_SLOTS;
 
 		const FHitGroupRootConstants HitData = Context.HitGroupData[GeometryIndex + InstanceContributionToHitGroupIndex / RAY_TRACING_NUM_SHADER_SLOTS];
 		RayResult.bTwoSided = (HitData.UserData >> 30) & 0x1;
 
 		const FInstanceSceneData InstanceData = GetInstanceSceneData(RayResult.SceneInstanceIndex);
+		const float3x3 WorldToObject = transpose(DFToFloat3x3(InstanceData.WorldToLocal));
 
-		uint ClusterID = 0;
-		#if NANITE_RAY_TRACING && PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
-		if (UsingCLAS)
-		{
-			ClusterID = HitObject.GetClusterID();
-
-			// #LUMEN_PT_TODO: handle assembly part transform, since InstanceData.WorldToLocal below doesn't include it:
-			// - needs the hit's ObjectToWorld (dxr::HitObject, SM 6.10) to match NaniteVertexFactory.ush
-			// - or bind the instance buffer used to build the TLAS here and index using HitObject.GetInstanceIndex()
-		}
-		#endif
-
-		float3 WorldGeometryNormal = GetGeometryNormalFromInlineRayTracingTriangleAttributes(
-			Context.RayTracingSceneMetadata,
-			RayResult.SceneInstanceIndex,
-			InstanceContributionToHitGroupIndex,
-			GeometryIndex,
-			HitObject.GetPrimitiveIndex(),
-			ClusterID,
-			transpose(DFToFloat3x3(InstanceData.WorldToLocal)));
-
+		const float3 WorldGeometryNormal = HitObjectGetWorldGeometryNormal(HitObject, Context.RayTracingSceneMetadata, RayResult.SceneInstanceIndex, InstanceContributionToHitGroupIndex, GeometryIndex, WorldToObject);
 		RayResult.WorldGeometryNormal = RayResult.bFrontFace ? WorldGeometryNormal : -WorldGeometryNormal;
 	}
 
 	return RayResult;
 }
 
-void InvokeHitObject(RaytracingAccelerationStructure TLAS, FHitObjectRayResult RayResult, inout FPackedMaterialClosestHitPayload Payload)
+void InvokeHitObject(RaytracingAccelerationStructure TLAS, inout FRayHitObject HitObject, inout FPackedMaterialClosestHitPayload Payload)
 {
-	NvReorderThread(RayResult.HitObject);
-	NvInvokeHitObject(TLAS, RayResult.HitObject, Payload);
+	HitObjectReorderThread(HitObject);
+	HitObjectInvoke(TLAS, HitObject, Payload);
 }
 
 #endif // COMPUTESHADER

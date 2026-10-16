@@ -1,0 +1,77 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*=============================================================================
+	RayTracingHitObject.ush: Platform-neutral Shader Execution Reordering (SER)
+	hit object API, available on shader platforms that report
+	bSupportsShaderExecutionReordering.
+
+	Hit objects are opaque handles: keep them in local variables and pass them
+	to functions as inout parameters, never store them in structs or arrays.
+	Every payload type used with HitObjectTraceRay / HitObjectInvoke must be
+	declared once per shader with DECLARE_RAY_TRACING_HIT_OBJECT_PAYLOAD, on a
+	single line.
+=============================================================================*/
+
+#pragma once
+
+#include "RayTracingCommon.ush"
+
+#if RAYGENSHADER || RAYHITGROUPSHADER || RAYMISSSHADER
+
+// :todo: Currently supports Vulkan through intrinsics and D3D12 throuw NvAPI, replace with dxr::HitObject when GetClusterID will be available (6.10 shader model)
+#if COMPILER_VULKAN
+
+#include "RayTracingHitObjectVulkan.ush"
+
+#else // NVAPI
+
+#include "/Engine/Public/NvidiaExtensionsCommon.ush"
+
+#define FRayHitObject NvHitObject
+
+#define DECLARE_RAY_TRACING_HIT_OBJECT_PAYLOAD(PayloadType)
+
+#define HitObjectTraceRay(AccelerationStructure, RayFlags, InstanceInclusionMask, RayContributionToHitGroupIndex, MultiplierForGeometryContributionToHitGroupIndex, MissShaderIndex, Ray, Payload, OutHitObject) \
+	NvTraceRayHitObject(AccelerationStructure, RayFlags, InstanceInclusionMask, RayContributionToHitGroupIndex, MultiplierForGeometryContributionToHitGroupIndex, MissShaderIndex, Ray, Payload, OutHitObject)
+#define HitObjectInvoke(AccelerationStructure, InHitObject, Payload) NvInvokeHitObject(AccelerationStructure, InHitObject, Payload)
+#define HitObjectReorderThread(InHitObject) NvReorderThread(InHitObject)
+
+#define HitObjectIsHit(InHitObject) (InHitObject).IsHit()
+#define HitObjectGetHitKind(InHitObject) (InHitObject).GetHitKind()
+#define HitObjectGetInstanceID(InHitObject) (InHitObject).GetInstanceID()
+#define HitObjectGetInstanceIndex(InHitObject) (InHitObject).GetInstanceIndex()
+#define HitObjectGetGeometryIndex(InHitObject) (InHitObject).GetGeometryIndex()
+#define HitObjectGetPrimitiveIndex(InHitObject) (InHitObject).GetPrimitiveIndex()
+#define HitObjectGetShaderTableIndex(InHitObject) (InHitObject).GetShaderTableIndex()
+#define HitObjectGetRayTMax(InHitObject) (InHitObject).GetRayDesc().TMax
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+#define HitObjectGetClusterID(InHitObject) (InHitObject).GetClusterID()
+#endif
+
+#if NANITE_RAY_TRACING && PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+	// #LUMEN_PT_TODO: handle assembly part transform, since the caller's WorldToObject doesn't include it:
+	// - needs the hit's ObjectToWorld (dxr::HitObject, SM 6.10) to match NaniteVertexFactory.ush
+	// - or bind the instance buffer used to build the TLAS and index it with HitObjectGetInstanceIndex
+	#define HitObjectGetClusterIDOrZero(InHitObject) (UsingCLAS ? (InHitObject).GetClusterID() : 0)
+#else
+	#define HitObjectGetClusterIDOrZero(InHitObject) 0
+#endif
+
+// Reads the triangle through the per-geometry metadata buffer, so the caller must have inline ray tracing enabled
+#define HitObjectGetWorldGeometryNormal(InHitObject, RayTracingSceneMetadata, SceneInstanceIndex, InstanceContributionToHitGroupIndex, GeometryIndex, WorldToObject) \
+	GetGeometryNormalFromInlineRayTracingTriangleAttributes(RayTracingSceneMetadata, SceneInstanceIndex, InstanceContributionToHitGroupIndex, GeometryIndex, (InHitObject).GetPrimitiveIndex(), HitObjectGetClusterIDOrZero(InHitObject), WorldToObject)
+
+#endif // COMPILER_VULKAN
+
+// The material payload is shared by every hit object user, other payload types are declared by their owners
+DECLARE_RAY_TRACING_HIT_OBJECT_PAYLOAD(FPackedMaterialClosestHitPayload)
+
+#else // !(RAYGENSHADER || RAYHITGROUPSHADER || RAYMISSSHADER)
+
+// Hit objects only exist in ray tracing stages, this placeholder lets code shared with compute variants declare and pass them around
+struct FRayHitObject
+{
+	uint Unused;
+};
+
+#endif // RAYGENSHADER || RAYHITGROUPSHADER || RAYMISSSHADER

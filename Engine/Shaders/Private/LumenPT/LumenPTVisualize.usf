@@ -92,8 +92,9 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenPTVisualizeHardwareRayTracing)
 			Payload.SetIgnoreTranslucentMaterials();
 			Payload.SetRandom(0.5);
 
-			FHitObjectRayResult RayResult = TraceHitObject(TLAS, Ray, Context);
-			InvokeHitObject(TLAS, RayResult, Payload);
+			FRayHitObject HitObject;
+			FHitObjectRayResult RayResult = TraceHitObject(TLAS, Ray, Context, HitObject);
+			InvokeHitObject(TLAS, HitObject, Payload);
 
 			float3 Lighting = SampleSky(Ray.Direction) * View.PreExposure;
 
@@ -136,7 +137,8 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenPTVisualizeHardwareRayTracing)
 		}
 		else
 		{
-			FHitObjectRayResult RayResult = TraceHitObject(TLAS, Ray, Context);
+			FRayHitObject HitObject;
+			FHitObjectRayResult RayResult = TraceHitObject(TLAS, Ray, Context, HitObject);
 
 			if (RayResult.bHit)
 			{

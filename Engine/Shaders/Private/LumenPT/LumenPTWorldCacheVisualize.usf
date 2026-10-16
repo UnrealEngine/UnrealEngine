@@ -62,7 +62,8 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenPTWorldCacheVisualize)
 	Context.RayTracingSceneMetadata = RayTracingSceneMetadata;
 	Context.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
 
-	FHitObjectRayResult RayResult = TraceHitObject(TLAS, Ray, Context);
+	FRayHitObject HitObject;
+	FHitObjectRayResult RayResult = TraceHitObject(TLAS, Ray, Context, HitObject);
 
 	FDebugContext DebugContext = InitDebugContext(true, float2(0.7, 0.05));
 	Print(DebugContext, TEXT("WorldCache"), FontTitle);

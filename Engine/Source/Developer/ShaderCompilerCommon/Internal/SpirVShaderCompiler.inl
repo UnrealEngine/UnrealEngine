@@ -1566,6 +1566,9 @@ static void ModifyCompilerInput(FSpirvShaderCompilerInternalState& InternalState
 		// Always remove dead code for ray tracing shaders regardless of cvar settings, 
 		// we can't support multiple entrypoints remaining in the binaries
 		Input.Environment.CompilerFlags.Add(CFLAG_RemoveDeadCode);
+
+		// VK_EXT_ray_tracing_invocation_reorder is only expected on desktop
+		Input.Environment.SetDefine(TEXT("VULKAN_SUPPORTS_SHADER_EXECUTION_REORDERING"), InternalState.IsAndroid() ? 0 : 1);
 	}
 }
 

@@ -34,7 +34,8 @@
 #endif
 
 #if PATH_TRACER_USE_SER
-#include "/Engine/Public/NvidiaExtensionsCommon.ush"
+#include "../RayTracing/RayTracingHitObject.ush"
+DECLARE_RAY_TRACING_HIT_OBJECT_PAYLOAD(FPackedPathTracingPayload)
 #endif
 
 uint Iteration;
@@ -106,8 +107,8 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 	OpaquePayload.SetFlag(PATH_TRACING_PAYLOAD_INPUT_FLAG_IGNORE_TRANSLUCENT);
 #if PATH_TRACER_USE_SER 
 	{
-		NvHitObject Hit;
-		NvTraceRayHitObject(
+		FRayHitObject Hit;
+		HitObjectTraceRay(
 			TLAS,
 			RayFlags,
 			InstanceInclusionMaskOpaque,
@@ -118,9 +119,9 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 			OpaquePayload,
 			Hit);
 	#if PATH_TRACER_KERNEL_TYPE != PATH_TRACER_KERNEL_CAMERA
-		NvReorderThread(Hit);
+		HitObjectReorderThread(Hit);
 	#endif
-		NvInvokeHitObject(TLAS, Hit, OpaquePayload);
+		HitObjectInvoke(TLAS, Hit, OpaquePayload);
 	}
 #else
 	// Trace the ray
@@ -173,8 +174,8 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 
 #if PATH_TRACER_USE_SER 
 		{
-			NvHitObject Hit;
-			NvTraceRayHitObject(
+			FRayHitObject Hit;
+			HitObjectTraceRay(
 				TLAS,
 				RayFlags,
 				InstanceInclusionMaskTranslucent,
@@ -185,9 +186,9 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 				PackedPayload,
 				Hit);
 		#if PATH_TRACER_KERNEL_TYPE != PATH_TRACER_KERNEL_CAMERA
-			NvReorderThread(Hit);
+			HitObjectReorderThread(Hit);
 		#endif
-			NvInvokeHitObject(TLAS, Hit, PackedPayload);
+			HitObjectInvoke(TLAS, Hit, PackedPayload);
 		}
 #else
 		// Trace the ray

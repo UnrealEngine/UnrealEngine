@@ -74,7 +74,8 @@ float3 SampleIndirectLighting(inout FRandomSequence RandSequence, float3 Transla
 		Context.RayTracingSceneMetadata = RayTracingSceneMetadata;
 		Context.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
 
-		FHitObjectRayResult RayResult = TraceHitObject(TLAS, Ray, Context);
+		FRayHitObject HitObject;
+		FHitObjectRayResult RayResult = TraceHitObject(TLAS, Ray, Context, HitObject);
 
 		float3 RayRadiance = 0.0;
 
@@ -221,7 +222,8 @@ float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 Translate
 			RayContext.RayTracingSceneMetadata = RayTracingSceneMetadata;
 			RayContext.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
 
-			FHitObjectRayResult TraceResult = TraceHitObject(TLAS, Ray, RayContext);
+			FRayHitObject HitObject;
+			FHitObjectRayResult TraceResult = TraceHitObject(TLAS, Ray, RayContext, HitObject);
 			bRayHit = TraceResult.bHit;
 			RayHitT = TraceResult.HitT;
 		}

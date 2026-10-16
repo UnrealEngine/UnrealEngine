@@ -166,7 +166,8 @@ float3 SampleDirectLighting(
 			RayContext.RayTracingSceneMetadata = RayTracingSceneMetadata;
 			RayContext.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
 
-			FHitObjectRayResult TraceResult = TraceHitObject(TLAS, Ray, RayContext);
+			FRayHitObject HitObject;
+			FHitObjectRayResult TraceResult = TraceHitObject(TLAS, Ray, RayContext, HitObject);
 			bRayHit = TraceResult.bHit;
 		}
 

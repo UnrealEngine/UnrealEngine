@@ -220,7 +220,8 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenPTInitialSampling)
 				Payload.SetIgnoreTranslucentMaterials();
 				Payload.SetRandom(0.5);
 
-				FHitObjectRayResult RayResult = TraceHitObject(TLAS, Ray, Context);
+				FRayHitObject HitObject;
+				FHitObjectRayResult RayResult = TraceHitObject(TLAS, Ray, Context, HitObject);
 				if (RayResult.bHit)
 				{
 					bRayHit = true;
@@ -258,7 +259,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenPTInitialSampling)
 					else
 					{
 						// Compute material at hit point and shade it
-						InvokeHitObject(TLAS, RayResult, Payload);
+						InvokeHitObject(TLAS, HitObject, Payload);
 						RayHitMaterial = GetMegaLightsMaterialFromPayload(Payload);
 
 						// Emissive

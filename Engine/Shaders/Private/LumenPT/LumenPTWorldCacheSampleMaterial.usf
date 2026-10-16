@@ -71,8 +71,9 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenPTWorldCacheSampleMaterial)
 	Payload.SetIndirectLightingRay();
 	Payload.SetRandom(0.5f);
 
-	FHitObjectRayResult RayResult = TraceHitObject(TLAS, Ray, Context);
-	InvokeHitObject(TLAS, RayResult, Payload);
+	FRayHitObject HitObject;
+	FHitObjectRayResult RayResult = TraceHitObject(TLAS, Ray, Context, HitObject);
+	InvokeHitObject(TLAS, HitObject, Payload);
 
 	FWorldCacheMaterial Material;
 	Material.BaseColor = 0.0;

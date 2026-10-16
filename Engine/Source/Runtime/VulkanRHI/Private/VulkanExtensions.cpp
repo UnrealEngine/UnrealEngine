@@ -57,6 +57,14 @@ TAutoConsoleVariable<int32> GVulkanRayTracingCVar(
 	ECVF_ReadOnly
 );
 
+TAutoConsoleVariable<int32> GVulkanRayTracingInvocationReorderCVar(
+	TEXT("r.Vulkan.RayTracing.InvocationReorder"),
+	1,
+	TEXT("0: Do not enable VK_EXT_ray_tracing_invocation_reorder (shader execution reordering)\n")
+	TEXT("1: Enable shader execution reordering when the device supports it (default)"),
+	ECVF_ReadOnly
+);
+
 TAutoConsoleVariable<int32> GVulkanAllowHostQueryResetCVar(
 	TEXT("r.Vulkan.AllowHostQueryReset"),
 	1,
@@ -1509,6 +1517,70 @@ public:
 private:
 	VkPhysicalDeviceRayTracingPositionFetchFeaturesKHR  RayTracingPositionFetchFeatures;
 };
+
+
+// ***** VK_EXT_ray_tracing_invocation_reorder
+class FVulkanEXTRayTracingInvocationReorderExtension : public FVulkanDeviceExtension
+{
+public:
+
+	FVulkanEXTRayTracingInvocationReorderExtension(FVulkanDevice* InDevice)
+		: FVulkanDeviceExtension(InDevice, VK_EXT_RAY_TRACING_INVOCATION_REORDER_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED)
+	{
+		bEnabledInCode = bEnabledInCode && 
+			GVulkanRayTracingCVar.GetValueOnAnyThread() &&
+			GVulkanRayTracingInvocationReorderCVar.GetValueOnAnyThread() && 
+			!FParse::Param(FCommandLine::Get(), TEXT("noraytracing")) &&
+			FDataDrivenShaderPlatformInfo::GetSupportsShaderExecutionReordering(GMaxRHIShaderPlatform);
+	}
+
+	virtual void PrePhysicalDeviceFeatures(VkPhysicalDeviceFeatures2KHR& PhysicalDeviceFeatures2) override final
+	{
+		ZeroVulkanStruct(RayTracingInvocationReorderFeatures, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_INVOCATION_REORDER_FEATURES_EXT);
+		AddToPNext(PhysicalDeviceFeatures2, RayTracingInvocationReorderFeatures);
+	}
+
+	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		// The extension requires VK_KHR_ray_tracing_pipeline, so it is registered after it
+		bRequirementsPassed = ExtensionFlags.HasRayTracingPipeline && (RayTracingInvocationReorderFeatures.rayTracingInvocationReorder == VK_TRUE);
+		GRHIGlobals.SupportsShaderExecutionReordering = bRequirementsPassed;
+	}
+
+	virtual void PrePhysicalDeviceProperties(VkPhysicalDeviceProperties2KHR& PhysicalDeviceProperties2) override final
+	{
+		if (bRequirementsPassed)
+		{
+			ZeroVulkanStruct(RayTracingInvocationReorderProperties, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_INVOCATION_REORDER_PROPERTIES_EXT);
+			AddToPNext(PhysicalDeviceProperties2, RayTracingInvocationReorderProperties);
+		}
+	}
+
+	virtual void PostPhysicalDeviceProperties(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		if (bRequirementsPassed)
+		{
+			GRHIGlobals.SupportsAcceleratedShaderExecutionReordering = (RayTracingInvocationReorderProperties.rayTracingInvocationReorderReorderingHint == VK_RAY_TRACING_INVOCATION_REORDER_MODE_REORDER_EXT);
+
+			UE_LOGF(LogVulkanRHI, Display, "InvocationReorderProperties:  maxShaderBindingTableRecordIndex=%u  rayTracingInvocationReorderReorderingHint=%ls",
+				RayTracingInvocationReorderProperties.maxShaderBindingTableRecordIndex,
+				VK_TYPE_TO_STRING(VkRayTracingInvocationReorderModeEXT, RayTracingInvocationReorderProperties.rayTracingInvocationReorderReorderingHint));
+		}
+	}
+
+	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
+	{
+		if (bRequirementsPassed)
+		{
+			AddToPNext(DeviceCreateInfo, RayTracingInvocationReorderFeatures);
+		}
+	}
+
+private:
+	VkPhysicalDeviceRayTracingInvocationReorderFeaturesEXT RayTracingInvocationReorderFeatures;
+	VkPhysicalDeviceRayTracingInvocationReorderPropertiesEXT RayTracingInvocationReorderProperties;
+};
+
 
 // ***** VK_KHR_timeline_semaphore
 class FVulkanKHRTimelineSemaphoreExtension : public FVulkanDeviceExtension
@@ -3530,6 +3602,7 @@ FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensio
 	ADD_CUSTOM_EXTENSION(FVulkanKHRRayTracingPipelineExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanKHRRayQueryExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanKHRRayTracingPositionFetchExtension);
+	ADD_CUSTOM_EXTENSION(FVulkanEXTRayTracingInvocationReorderExtension);  // must be kept AFTER KHRRayTracingPipeline (dependency)!
 
 	// Vendor extensions
 	ADD_CUSTOM_EXTENSION(FVulkanAMDBufferMarkerExtension);

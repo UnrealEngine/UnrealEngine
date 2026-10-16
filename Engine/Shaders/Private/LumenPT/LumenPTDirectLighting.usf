@@ -270,7 +270,8 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenPTDirectLighting)
 					RayContext.RayTracingSceneMetadata = RayTracingSceneMetadata;
 					RayContext.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
 
-					FHitObjectRayResult TraceResult = TraceHitObject(TLAS, Ray, RayContext);
+					FRayHitObject HitObject;
+					FHitObjectRayResult TraceResult = TraceHitObject(TLAS, Ray, RayContext, HitObject);
 					bRayHit = TraceResult.bHit;
 					RayHitT = TraceResult.HitT;
 				}
