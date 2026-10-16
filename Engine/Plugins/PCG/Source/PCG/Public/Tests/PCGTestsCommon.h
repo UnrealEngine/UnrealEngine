@@ -4,6 +4,7 @@
 
 #include "PCGData.h"
 #include "PCGGraph.h"
+#include "PCGNode.h"
 #include "PCGPoint.h"
 #include "PCGSettings.h"
 #include "Data/PCGBasePointData.h"
@@ -95,6 +96,7 @@ namespace PCGTestsCommon
 		else if constexpr (std::is_same_v<T, FSoftObjectPath>) { Attr.Type = EPCGMetadataTypes::SoftObjectPath; Attr.SoftObjectPathValue = Value; }
 		else { static_assert(sizeof(T) == 0, "Unsupported type for AddCreateAttributeSetNode"); }
 
+		Node->UpdateAfterSettingsChangeDuringCreation();
 		return Node;
 	}
 #endif // WITH_EDITOR

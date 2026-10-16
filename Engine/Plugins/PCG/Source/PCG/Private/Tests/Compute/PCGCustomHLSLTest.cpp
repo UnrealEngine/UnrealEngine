@@ -6,6 +6,7 @@
 
 #include "PCGCommon.h"
 #include "PCGGraph.h"
+#include "PCGNode.h"
 #include "Compute/Elements/PCGCustomHLSL.h"
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGPinPropertiesGPU.h"
@@ -710,9 +711,10 @@ bool FPCGCustomHLSLNestedAttributeArgTest::RunTest(const FString& Parameters)
     UPCGCustomHLSLSettings* ASPSettings = nullptr;
     UPCGNode* ASPNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(ASPSettings);
     ASPSettings->SetKernelType(EPCGKernelType::AttributeSetProcessor);
+    ASPNode->UpdateAfterSettingsChangeDuringCreation();
     // Empty body - just forces the attribute set onto the GPU.
 
-    Runner.Graph->AddEdge(CreateAttrNode, PCGPinConstants::DefaultOutputLabel, ASPNode, PCGPinConstants::DefaultInputLabel);
+    UTEST_TRUE_EXPR(Runner.Graph->AddEdge(CreateAttrNode, PCGPinConstants::DefaultOutputLabel, ASPNode, PCGPinConstants::DefaultInputLabel) != nullptr);
 
     // PointGenerator with an extra LayerData attribute set input pin.
     UPCGCustomHLSLSettings* HLSLSettings = nullptr;
@@ -734,8 +736,8 @@ bool FPCGCustomHLSLNestedAttributeArgTest::RunTest(const FString& Parameters)
     UPCGGatherSettings* GatherSettings = nullptr;
     UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
 
-    Runner.Graph->AddEdge(ASPNode,   PCGPinConstants::DefaultOutputLabel, HLSLNode,  LayerDataPinLabel);
-    Runner.Graph->AddEdge(HLSLNode,  PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
+    UTEST_TRUE_EXPR(Runner.Graph->AddEdge(ASPNode, PCGPinConstants::DefaultOutputLabel, HLSLNode, LayerDataPinLabel) != nullptr);
+    UTEST_TRUE_EXPR(Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel) != nullptr);
 
     TArray<FPCGDataCollection> OutNodeData;
     if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
@@ -812,14 +814,15 @@ bool FPCGCustomHLSLAttributeSetProcessorEmptyOutputTest::RunTest(const FString& 
     UPCGCustomHLSLSettings* ASPSettings = nullptr;
     UPCGNode* ASPNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(ASPSettings);
     ASPSettings->SetKernelType(EPCGKernelType::AttributeSetProcessor);
+    ASPNode->UpdateAfterSettingsChangeDuringCreation();
 
     // Gather output collected by the test runner - readback should yield no tagged data items.
     UPCGGatherSettings* GatherSettings = nullptr;
     UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
 
-    Runner.Graph->AddEdge(CreateAttrNode, PCGPinConstants::DefaultOutputLabel,    FilterNode, PCGPinConstants::DefaultInputLabel);
-    Runner.Graph->AddEdge(FilterNode,     PCGPinConstants::DefaultOutFilterLabel, ASPNode,    PCGPinConstants::DefaultInputLabel);
-    Runner.Graph->AddEdge(ASPNode,        PCGPinConstants::DefaultOutputLabel,    GatherNode, PCGPinConstants::DefaultInputLabel);
+    UTEST_TRUE_EXPR(Runner.Graph->AddEdge(CreateAttrNode, PCGPinConstants::DefaultOutputLabel, FilterNode, PCGPinConstants::DefaultInputLabel) != nullptr);
+    UTEST_TRUE_EXPR(Runner.Graph->AddEdge(FilterNode, PCGPinConstants::DefaultOutFilterLabel, ASPNode, PCGPinConstants::DefaultInputLabel) != nullptr);
+    UTEST_TRUE_EXPR(Runner.Graph->AddEdge(ASPNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel) != nullptr);
 
     TArray<FPCGDataCollection> OutNodeData;
     if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))

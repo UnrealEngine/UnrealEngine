@@ -7,12 +7,15 @@
 #include "PCGCommon.h"
 #include "PCGGraph.h"
 #include "PCGInputOutputSettings.h"
+#include "PCGNode.h"
+#include "PCGPin.h"
 #include "PCGSubgraph.h"
 #include "Compute/Elements/PCGCustomHLSL.h"
 #include "Data/PCGBasePointData.h"
 #include "Elements/PCGGather.h"
 #include "Elements/PCGGetLoopIndex.h"
 #include "Elements/PCGLoopElement.h"
+#include "Templates/Casts.h"
 #include "UObject/SoftObjectPath.h"
 
 /**
@@ -43,6 +46,9 @@ bool FPCGSubgraphGPU_StaticTest::RunTest(const FString& Parameters)
 	UPCGNode* SubInputNode = SubGraph->GetInputNode();
 	UPCGNode* SubOutputNode = SubGraph->GetOutputNode();
 
+	const FName PointInputPinLabel = CastChecked<UPCGGraphInputOutputSettings>(SubInputNode->GetSettings())->AddPin(FPCGPinProperties("Points", EPCGDataType::Point)).Label;
+	SubInputNode->UpdateAfterSettingsChangeDuringCreation();
+
 	UPCGCustomHLSLSettings* HLSLSettingsX = nullptr;
 	UPCGNode* HLSLNodeX = SubGraph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettingsX);
 	HLSLSettingsX->SetKernelType(EPCGKernelType::PointProcessor);
@@ -67,10 +73,10 @@ bool FPCGSubgraphGPU_StaticTest::RunTest(const FString& Parameters)
 		"Pos.z += 300.0f;\n"
 		"Out_SetPosition(Out_DataIndex, ElementIndex, Pos);\n"));
 
-	SubGraph->AddLabeledEdge(SubInputNode, PCGPinConstants::DefaultInputLabel, HLSLNodeX, PCGPinConstants::DefaultInputLabel);
-	SubGraph->AddLabeledEdge(HLSLNodeX, PCGPinConstants::DefaultOutputLabel, HLSLNodeY, PCGPinConstants::DefaultInputLabel);
-	SubGraph->AddLabeledEdge(HLSLNodeY, PCGPinConstants::DefaultOutputLabel, HLSLNodeZ, PCGPinConstants::DefaultInputLabel);
-	SubGraph->AddLabeledEdge(HLSLNodeZ, PCGPinConstants::DefaultOutputLabel, SubOutputNode, PCGPinConstants::DefaultOutputLabel);
+	UTEST_TRUE_EXPR(SubGraph->AddEdge(SubInputNode, PointInputPinLabel, HLSLNodeX, PCGPinConstants::DefaultInputLabel) != nullptr);
+	UTEST_TRUE_EXPR(SubGraph->AddEdge(HLSLNodeX, PCGPinConstants::DefaultOutputLabel, HLSLNodeY, PCGPinConstants::DefaultInputLabel) != nullptr);
+	UTEST_TRUE_EXPR(SubGraph->AddEdge(HLSLNodeY, PCGPinConstants::DefaultOutputLabel, HLSLNodeZ, PCGPinConstants::DefaultInputLabel) != nullptr);
+	UTEST_TRUE_EXPR(SubGraph->AddEdge(HLSLNodeZ, PCGPinConstants::DefaultOutputLabel, SubOutputNode, PCGPinConstants::DefaultOutputLabel) != nullptr);
 
 	TArray<FTransform> InputTransforms;
 	InputTransforms.Reserve(InputPositions.Num());
@@ -87,8 +93,8 @@ bool FPCGSubgraphGPU_StaticTest::RunTest(const FString& Parameters)
 	UPCGGatherSettings* GatherSettings = nullptr;
 	UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
 
-	Runner.Graph->AddEdge(CreatePointsNode, PCGPinConstants::DefaultOutputLabel, SubgraphNode, PCGPinConstants::DefaultInputLabel);
-	Runner.Graph->AddEdge(SubgraphNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
+	UTEST_TRUE_EXPR(Runner.Graph->AddEdge(CreatePointsNode, PCGPinConstants::DefaultOutputLabel, SubgraphNode, PointInputPinLabel) != nullptr);
+	UTEST_TRUE_EXPR(Runner.Graph->AddEdge(SubgraphNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel) != nullptr);
 
 	TArray<FPCGDataCollection> OutNodeData;
 	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
@@ -148,6 +154,9 @@ bool FPCGSubgraphGPU_DynamicTest::RunTest(const FString& Parameters)
 	UPCGNode* SubInputNode = SubGraph->GetInputNode();
 	UPCGNode* SubOutputNode = SubGraph->GetOutputNode();
 
+	const FName PointInputPinLabel = CastChecked<UPCGGraphInputOutputSettings>(SubInputNode->GetSettings())->AddPin(FPCGPinProperties("Points", EPCGDataType::Point)).Label;
+	SubInputNode->UpdateAfterSettingsChangeDuringCreation();
+
 	UPCGCustomHLSLSettings* HLSLSettings = nullptr;
 	UPCGNode* HLSLNode = SubGraph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettings);
 	HLSLSettings->SetKernelType(EPCGKernelType::PointProcessor);
@@ -155,8 +164,8 @@ bool FPCGSubgraphGPU_DynamicTest::RunTest(const FString& Parameters)
 		"float3 Pos = In_GetPosition(In_DataIndex, ElementIndex);\n"
 		"Pos.x += 100.0f;\n"
 		"Out_SetPosition(Out_DataIndex, ElementIndex, Pos);\n"));
-	SubGraph->AddLabeledEdge(SubInputNode, PCGPinConstants::DefaultInputLabel, HLSLNode, PCGPinConstants::DefaultInputLabel);
-	SubGraph->AddLabeledEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, SubOutputNode, PCGPinConstants::DefaultOutputLabel);
+	UTEST_TRUE_EXPR(SubGraph->AddEdge(SubInputNode, PointInputPinLabel, HLSLNode, PCGPinConstants::DefaultInputLabel) != nullptr);
+	UTEST_TRUE_EXPR(SubGraph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, SubOutputNode, PCGPinConstants::DefaultOutputLabel) != nullptr);
 
 	TArray<FTransform> InputTransforms;
 	InputTransforms.Reserve(InputPositions.Num());
@@ -175,9 +184,9 @@ bool FPCGSubgraphGPU_DynamicTest::RunTest(const FString& Parameters)
 	UPCGGatherSettings* GatherSettings = nullptr;
 	UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
 
-	Runner.Graph->AddEdge(CreatePointsNode, PCGPinConstants::DefaultOutputLabel, SubgraphNode, PCGPinConstants::DefaultInputLabel);
-	Runner.Graph->AddEdge(OverridePinFeedNode, PCGPinConstants::DefaultOutputLabel, SubgraphNode, GET_MEMBER_NAME_CHECKED(UPCGSubgraphSettings, SubgraphOverride));
-	Runner.Graph->AddEdge(SubgraphNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
+	UTEST_TRUE_EXPR(Runner.Graph->AddEdge(CreatePointsNode, PCGPinConstants::DefaultOutputLabel, SubgraphNode, PointInputPinLabel) != nullptr);
+	UTEST_TRUE_EXPR(Runner.Graph->AddEdge(OverridePinFeedNode, PCGPinConstants::DefaultOutputLabel, SubgraphNode, GET_MEMBER_NAME_CHECKED(UPCGSubgraphSettings, SubgraphOverride)) != nullptr);
+	UTEST_TRUE_EXPR(Runner.Graph->AddEdge(SubgraphNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel) != nullptr);
 
 	TestTrue(TEXT("Subgraph reports dynamic when the override pin is connected"), SubgraphSettings->IsDynamicGraph());
 
@@ -241,6 +250,11 @@ bool FPCGSubgraphGPU_LoopTest::RunTest(const FString& Parameters)
 	UPCGNode* BodyInputNode = BodyGraph->GetInputNode();
 	UPCGNode* BodyOutputNode = BodyGraph->GetOutputNode();
 
+	FPCGPinProperties PointInputPinProperties("Points", EPCGDataType::Point);
+	PointInputPinProperties.Usage = EPCGPinUsage::Loop;
+	const FName PointInputPinLabel = CastChecked<UPCGGraphInputOutputSettings>(BodyInputNode->GetSettings())->AddPin(PointInputPinProperties).Label;
+	BodyInputNode->UpdateAfterSettingsChangeDuringCreation();
+
 	UPCGGetLoopIndexSettings* GetLoopIndexSettings = nullptr;
 	UPCGNode* GetLoopIndexNode = BodyGraph->AddNodeOfType<UPCGGetLoopIndexSettings>(GetLoopIndexSettings);
 
@@ -255,9 +269,9 @@ bool FPCGSubgraphGPU_LoopTest::RunTest(const FString& Parameters)
 		TEXT("Pos.x += 100.0f * (float)Idx;\n")
 		TEXT("Out_SetPosition(Out_DataIndex, ElementIndex, Pos);\n"));
 
-	BodyGraph->AddLabeledEdge(BodyInputNode, PCGPinConstants::DefaultInputLabel, HLSLNode, PCGPinConstants::DefaultInputLabel);
-	BodyGraph->AddLabeledEdge(GetLoopIndexNode, PCGPinConstants::DefaultOutputLabel, HLSLNode, LoopIndexPinLabel);
-	BodyGraph->AddLabeledEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, BodyOutputNode, PCGPinConstants::DefaultOutputLabel);
+	UTEST_TRUE_EXPR(BodyGraph->AddEdge(BodyInputNode, PointInputPinLabel, HLSLNode, PCGPinConstants::DefaultInputLabel) != nullptr);
+	UTEST_TRUE_EXPR(BodyGraph->AddEdge(GetLoopIndexNode, PCGPinConstants::DefaultOutputLabel, HLSLNode, LoopIndexPinLabel) != nullptr);
+	UTEST_TRUE_EXPR(BodyGraph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, BodyOutputNode, PCGPinConstants::DefaultOutputLabel) != nullptr);
 
 	// Main graph: produce NumIterations separate point data items (one point each at a known X), so the Loop
 	// iterates once per item with loop indices 0..NumIterations-1.
@@ -271,12 +285,12 @@ bool FPCGSubgraphGPU_LoopTest::RunTest(const FString& Parameters)
 	{
 		const FTransform PointTransform(FVector(BaseX[i], 0.0, 0.0));
 		UPCGNode* CreateNode = PCGTestsCommon::AddCreatePointsNode(Runner.Graph, MakeArrayView(&PointTransform, 1));
-		Runner.Graph->AddEdge(CreateNode, PCGPinConstants::DefaultOutputLabel, LoopNode, PCGPinConstants::DefaultInputLabel);
+		UTEST_TRUE_EXPR(Runner.Graph->AddEdge(CreateNode, PCGPinConstants::DefaultOutputLabel, LoopNode, PointInputPinLabel) != nullptr);
 	}
 
 	UPCGGatherSettings* GatherSettings = nullptr;
 	UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
-	Runner.Graph->AddEdge(LoopNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
+	UTEST_TRUE_EXPR(Runner.Graph->AddEdge(LoopNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel) != nullptr);
 
 	TArray<FPCGDataCollection> OutNodeData;
 	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
