@@ -14,7 +14,7 @@
 
 extern uint32 GVulkanRHIDeletionFrameNumber;
 
-int32 GVulkanUsePoolAllocator = 0;
+int32 GVulkanUsePoolAllocator = 1;
 static FAutoConsoleVariableRef CVarVulkanUsePoolAllocator(
 	TEXT("r.Vulkan.UsePoolAllocator"),
 	GVulkanUsePoolAllocator,
@@ -22,7 +22,7 @@ static FAutoConsoleVariableRef CVarVulkanUsePoolAllocator(
 	ECVF_ReadOnly
 );
 
-static int32 GVulkanPoolDefragMode = (int32)EVulkanPoolDefragMode::Off;
+static int32 GVulkanPoolDefragMode = (int32)EVulkanPoolDefragMode::All;
 static FAutoConsoleVariableRef CVarVulkanPoolDefragMode(
 	TEXT("r.Vulkan.PoolAllocator.Defrag"),
 	GVulkanPoolDefragMode,
