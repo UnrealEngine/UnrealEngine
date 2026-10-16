@@ -30,6 +30,7 @@
 #include "Concepts/Const.h"
 #include "Concepts/DerivedFrom.h"
 #include "Containers/Array.h"
+#include "Containers/ContainersFwd.h"
 #include "Misc/CString.h"
 #include "Misc/Crc.h"
 #include "Math/UnrealMathUtility.h"

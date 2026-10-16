@@ -9,7 +9,6 @@
 #if WITH_SHARED_POINTER_TESTS
 
 enum class ESPMode : uint8;
-template<typename KeyType,typename ValueType,typename SetAllocator ,typename KeyFuncs > class TMap;
 
 /**
  * Shared pointer testing suite

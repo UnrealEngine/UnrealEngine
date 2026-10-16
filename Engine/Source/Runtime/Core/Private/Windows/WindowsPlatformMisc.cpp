@@ -4838,7 +4838,7 @@ void FWindowsPlatformMisc::ApplyWindowsCompatConfigRules(void)
 #endif // WITH_APPLICATION_CORE && WITH_WINDOWS_CONFIGRULES
 }
 
-const class TMap<FString, FString>& FWindowsPlatformMisc::GetConfigRuleVars()
+const TMap<FString, FString>& FWindowsPlatformMisc::GetConfigRuleVars()
 {
 #if WITH_APPLICATION_CORE && WITH_WINDOWS_CONFIGRULES
 	return FWindowsConfigRules::GetConfigRulesMap();

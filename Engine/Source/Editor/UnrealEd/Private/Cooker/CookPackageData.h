@@ -99,7 +99,7 @@ class FMapOfCachedCookedPlatformDataState : public TMap<UObject*, FCachedCookedP
 {
 public:
 	using Super = TMap<UObject*, FCachedCookedPlatformDataState>;
-	using Super::TMap;
+	using Super::Super;
 
 	FCachedCookedPlatformDataState& Add(UObject* Object, const FCachedCookedPlatformDataState& Value);
 	FCachedCookedPlatformDataState& FindOrAdd(UObject* Object);

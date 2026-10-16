@@ -620,8 +620,8 @@ protected:
 	/**
 	 * Version that accepts Maps
 	 */
-	template <typename KeyType, typename ValueType, typename ...Extra>
-	TArray<PCGMetadataValueKey> AddValues(TConstArrayView<TMap<KeyType, ValueType, Extra...>> InValues, int32 ExistingIndex = INDEX_NONE, bool bLockless = false)
+	template <typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs>
+	TArray<PCGMetadataValueKey> AddValues(TConstArrayView<TMap<KeyType, ValueType, SetAllocator, KeyFuncs>> InValues, int32 ExistingIndex = INDEX_NONE, bool bLockless = false)
 	{
 		if (InValues.IsEmpty())
 		{

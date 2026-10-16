@@ -283,7 +283,7 @@ struct FIOSPlatformMisc : public FApplePlatformMisc
 	static CORE_API bool IsConsoleOpen();
 #endif
 
-	static CORE_API const class TMap<FString, FString>& GetConfigRuleVars();
+	static CORE_API const TMap<FString, FString>& GetConfigRuleVars();
 };
 
 typedef FIOSPlatformMisc FPlatformMisc;

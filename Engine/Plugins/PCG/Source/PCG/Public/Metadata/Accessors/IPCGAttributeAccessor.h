@@ -579,8 +579,8 @@ protected:
 	/**
 	 * Version that accepts Maps
 	 */
-	template <typename KeyType, typename ValueType, typename ...Extra>
-	bool SetRange_Internal(TConstArrayView<TMap<KeyType, ValueType, Extra...>> InValues, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags)
+	template <typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs>
+	bool SetRange_Internal(TConstArrayView<TMap<KeyType, ValueType, SetAllocator, KeyFuncs>> InValues, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags)
 	{
 		const FPCGMetadataAttributeDesc& ReadDesc = PCG::Private::GetDefaultAttributeDesc<TMap<std::remove_const_t<KeyType>, std::remove_const_t<ValueType>>>();
 		PCG::Private::EPCGAttributeAccessorOperation OpType = PCG::Private::GetOpType(ReadDesc, UnderlyingDesc, Flags);

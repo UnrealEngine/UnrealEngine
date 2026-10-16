@@ -2088,7 +2088,7 @@ public:
 	/*
 	* Returns the map containing all config rule variables.
 	*/
-	static CORE_API const class TMap<FString, FString>& GetConfigRuleVars();
+	static CORE_API const TMap<FString, FString>& GetConfigRuleVars();
  
 	/**
 	 * Returns true if PGO is currently enabled

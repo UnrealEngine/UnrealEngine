@@ -31,7 +31,6 @@
 #endif
 
 struct FStringFormatArg;
-template<typename InKeyType,typename InValueType,typename SetAllocator ,typename KeyFuncs > class TMap;
 
 using UE_JOIN(UE_STRING_CLASS, FormatNamedArguments) = TMap<UE_STRING_CLASS, FStringFormatArg>;
 using FStringFormatOrderedArguments = TArray<FStringFormatArg>;

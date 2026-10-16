@@ -6,10 +6,9 @@
 
 #pragma once
 
+#include "Containers/ContainersFwd.h"
 #include "Containers/UnrealString.h"
 #include "HAL/CriticalSection.h"
-
-template<typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs> class TMap;
 
 // One rounded display corner as reported by dumpsys display (position 0..3 = TL, TR, BR, BL).
 struct FAndroidDeviceRoundedCorner
