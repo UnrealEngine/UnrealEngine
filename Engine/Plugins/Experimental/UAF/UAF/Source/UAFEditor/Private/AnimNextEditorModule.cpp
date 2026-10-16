@@ -1162,8 +1162,9 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 			const FText NodeCategory = FText::FromString(Template.GetCategory());
 			const FText MenuDesc = FText::FromName(Template.GetName());
 			const FText ToolTip = Template.GetTooltipText();
+			const FText Keywords = FText::FromString(Template.GetKeywords());
 
-			InContextMenuBuilder.AddAction(MakeShared<FUAFSchemaAction_Template>(Template.GetNotation(), NodeCategory, MenuDesc, ToolTip));
+			InContextMenuBuilder.AddAction(MakeShared<FUAFSchemaAction_Template>(Template.GetNotation(), NodeCategory, MenuDesc, ToolTip, Keywords));
 		}
 
 		for (const FRigVMDispatchFactory* Factory : FRigVMRegistry::Get().GetFactories())
@@ -1194,8 +1195,9 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 			FText NodeCategory = FText::FromString(Factory->GetCategory());
 			FText MenuDesc = FText::FromString(Factory->GetNodeTitle(FRigVMTemplateTypeMap()));
 			FText ToolTip = Factory->GetNodeTooltip(FRigVMTemplateTypeMap());
+			FText Keywords = FText::FromString(Factory->GetKeywords());
 
-			InContextMenuBuilder.AddAction(MakeShared<FUAFSchemaAction_Template>(Template->GetNotation(), NodeCategory, MenuDesc, ToolTip));
+			InContextMenuBuilder.AddAction(MakeShared<FUAFSchemaAction_Template>(Template->GetNotation(), NodeCategory, MenuDesc, ToolTip, Keywords));
 		};
 
 		if (URigVMFunctionLibrary* LocalFunctionLibrary = RigVMClientHost->GetLocalFunctionLibrary())
