@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Chaos/Declares.h"
+#include "ChaosMover/MoverDataCollectionHistory.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "ChaosMover/ChaosMoverStateMachine.h"
 #include "ChaosMover/ChaosMoverSimulationBehavior.h"
@@ -213,6 +214,11 @@ public:
 
 	const FMoverSyncState& GetCurrentSyncState() const { return CurrentSyncState; }
 
+	// Local simulation state: per-frame, never replicated. The step writes this frame's collection and reads the previous frame's.
+	FMoverDataCollection& GetLocalSimState_Mutable() { return LocalSimStateHistory.Current(); }
+	const FMoverDataCollection& GetLocalSimState() const { return LocalSimStateHistory.Current(); }
+	const FMoverDataCollection& GetPreviousLocalSimState() const { return LocalSimStateHistory.Previous(); }
+
 	// Physics state accessors -- callable from IChaosMoverSimulationTickInterface implementations.
 	CHAOSMOVER_API Chaos::FPBDRigidParticleHandle* GetControlledParticle() const;
 	CHAOSMOVER_API Chaos::FCharacterGroundConstraintHandle* GetCharacterGroundConstraintHandle() const;
@@ -246,6 +252,9 @@ protected:
 	
 	// State structs
 	FMoverSyncState CurrentSyncState;
+
+	// See GetLocalSimState
+	FMoverDataCollectionHistory LocalSimStateHistory;
 	// Data internal to the simulation
 	FMoverDataCollection InternalSimData;
 	// Local input data, usually sent by the gameplay side locally, that is not expected to differ from that on the server so doesn't warrant networking

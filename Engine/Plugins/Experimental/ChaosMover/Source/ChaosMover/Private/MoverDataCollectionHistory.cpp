@@ -6,31 +6,49 @@ void FMoverDataCollectionHistory::Reset(int32 InCapacity)
 {
 	Slots.Reset();
 	Slots.SetNum(FMath::Max(InCapacity, 1));
+	CurrentIndex = INDEX_NONE;
+	PreviousIndex = INDEX_NONE;
+	NoFrame.Empty();
 }
 
-void FMoverDataCollectionHistory::Record(int32 ServerFrame, const FMoverDataCollection& State)
+void FMoverDataCollectionHistory::BeginFrame(int32 ServerFrame)
 {
 	if (Slots.IsEmpty() || ServerFrame < 0)
 	{
 		return;
 	}
-	FSlot& Slot = Slots[ServerFrame % Slots.Num()];
+
+	// The newest recorded frame below this one, among the frames whose slot this one does not reuse
+	PreviousIndex = INDEX_NONE;
+	const int32 OldestCandidate = ServerFrame - Slots.Num() + 1;
+	for (int32 Frame = ServerFrame - 1; Frame >= OldestCandidate && Frame >= 0; --Frame)
+	{
+		const int32 Index = Frame % Slots.Num();
+		if (Slots[Index].ServerFrame == Frame)
+		{
+			PreviousIndex = Index;
+			break;
+		}
+	}
+
+	CurrentIndex = ServerFrame % Slots.Num();
+	FSlot& Slot = Slots[CurrentIndex];
 	Slot.ServerFrame = ServerFrame;
-	// Assignment: the collection's copy constructor shares struct instances, operator= copies them
-	Slot.State = State;
+	Slot.State.Empty();
+	NoFrame.Empty();
 }
 
-bool FMoverDataCollectionHistory::Restore(int32 ServerFrame, FMoverDataCollection& Out) const
+FMoverDataCollection& FMoverDataCollectionHistory::Current()
 {
-	if (Slots.IsEmpty() || ServerFrame < 0)
-	{
-		return false;
-	}
-	const FSlot& Slot = Slots[ServerFrame % Slots.Num()];
-	if (Slot.ServerFrame != ServerFrame)
-	{
-		return false;
-	}
-	Out = Slot.State;
-	return true;
+	return CurrentIndex != INDEX_NONE ? Slots[CurrentIndex].State : NoFrame;
+}
+
+const FMoverDataCollection& FMoverDataCollectionHistory::Current() const
+{
+	return CurrentIndex != INDEX_NONE ? Slots[CurrentIndex].State : NoFrame;
+}
+
+const FMoverDataCollection& FMoverDataCollectionHistory::Previous() const
+{
+	return PreviousIndex != INDEX_NONE ? Slots[PreviousIndex].State : NoFrame;
 }

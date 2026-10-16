@@ -474,6 +474,14 @@ void UChaosMoverSimulation::OnInit()
 			CachedBehaviors = &BehaviorSys->GetBehaviors();
 		}
 	}
+
+	int32 HistorySize = UE::ChaosMover::CVars::LocalSimStateHistorySize;
+	if (HistorySize <= 0)
+	{
+		// A rewind can start up to Capacity frames back and the resimulated frame reads the frame before that one.
+		HistorySize = ((Solver && Solver->GetRewindData()) ? Solver->GetRewindData()->Capacity() : 64) + 2;
+	}
+	LocalSimStateHistory.Reset(HistorySize);
 }
 
 void UChaosMoverSimulation::OnDeinit()
@@ -600,6 +608,9 @@ void UChaosMoverSimulation::SimulationTick(const FMoverSimContext& SimContext, c
 	if (bShouldTick)
 	{
 		RollbackBlackboard->BeginSimulationFrame(TimeStep);
+
+		// The local state's frame: the step writes this frame's slot and reads the previous frame's
+		LocalSimStateHistory.BeginFrame(TimeStep.ServerFrame);
 
 		OnPreSimulationTick(TimeStep, InputData);
 		OnSimulationTick(SimContext, TimeStep, InputData, OutputData);
@@ -1147,12 +1158,14 @@ void UChaosMoverSimulation::TraceMoverData(const FMoverTimeStep& TimeStep, const
 
 		// Prepare tracing of LocalSimInput, InternalSimData and DebugSimData
 		static FName NAME_LocalSimInput("LocalSimInput");
+		static FName NAME_LocalSimState("LocalSimState");
 		static FName NAME_InternalSimData("InternalSimData");
 		static FName NAME_DebugSimData("DebugSimData");
 		static FName NAME_AdditionalOutputData("AdditionalOutputData");
 		UE::MoverUtils::NamedDataCollections LocalSimDataCollections (
 			{
 				{ NAME_LocalSimInput, &LocalSimInput},
+				{ NAME_LocalSimState, &LocalSimStateHistory.Current()},
 				{ NAME_InternalSimData, &InternalSimData},
 				{ NAME_DebugSimData, &DebugSimData},
 				{ NAME_AdditionalOutputData, &OutputData.AdditionalOutputData}

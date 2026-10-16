@@ -5,21 +5,24 @@
 #include "CoreMinimal.h"
 #include "MoverTypes.h"
 
-// Per-frame record of a data collection, indexed by server frame: a ring of Capacity slots, each its own deep copy of
-// the collection as it was at the end of that frame. Made for state a rollback must put back to where the resimulated
-// frame started (the simulation's local state); any collection kept per frame fits. A frame older than Capacity frames
-// is gone. Nothing in it is specific to ChaosMover; it lives here until another Mover backend needs it.
+// Ring of data collections indexed by server frame. The frame being simulated writes its own slot (Current) and reads
+// the newest earlier frame (Previous). Slots are independent: a replayed frame starts over in its slot.
 struct FMoverDataCollectionHistory
 {
 	CHAOSMOVER_API void Reset(int32 InCapacity);
 
-	// Stores State as the collection at the end of ServerFrame.
-	CHAOSMOVER_API void Record(int32 ServerFrame, const FMoverDataCollection& State);
+	// Makes ServerFrame current: its slot is emptied; Previous becomes the newest earlier frame still held.
+	CHAOSMOVER_API void BeginFrame(int32 ServerFrame);
 
-	// Copies the collection recorded for ServerFrame into Out and returns true. Returns false and leaves Out untouched
-	// when that frame was never recorded or has been overwritten.
-	CHAOSMOVER_API bool Restore(int32 ServerFrame, FMoverDataCollection& Out) const;
+	// The current frame's collection (a scratch one before the first BeginFrame).
+	CHAOSMOVER_API FMoverDataCollection& Current();
+	CHAOSMOVER_API const FMoverDataCollection& Current() const;
 
+	// The newest earlier frame still held, or an empty collection.
+	CHAOSMOVER_API const FMoverDataCollection& Previous() const;
+
+	int32 CurrentFrame() const { return CurrentIndex != INDEX_NONE ? Slots[CurrentIndex].ServerFrame : INDEX_NONE; }
+	int32 PreviousFrame() const { return PreviousIndex != INDEX_NONE ? Slots[PreviousIndex].ServerFrame : INDEX_NONE; }
 	int32 Capacity() const { return Slots.Num(); }
 
 private:
@@ -30,4 +33,9 @@ private:
 	};
 
 	TArray<FSlot> Slots;
+	int32 CurrentIndex = INDEX_NONE;
+	int32 PreviousIndex = INDEX_NONE;
+
+	// Returned when there is no such frame
+	FMoverDataCollection NoFrame;
 };
