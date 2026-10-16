@@ -195,18 +195,21 @@ TEST_CASE_NAMED(FAtomicNameStandardOperationsTest, "System::Core::Misc::AtomicNa
 		CheckName(Expected, Cased);
 #endif
 
-		// MSVC diagnoses volatile free functions using sizeof(FName), ignoring the specialization
-		// being lock-free. Exercise them without changing standard-library implementation details.
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		std::atomic_store_explicit(&Value, First, std::memory_order_release);
-		CheckName(std::atomic_load_explicit(&Value, std::memory_order_acquire), First);
-		CheckName(std::atomic_exchange(&Value, Second), First);
-		Expected = First;
-		CHECK_FALSE(std::atomic_compare_exchange_strong(&Value, &Expected, Cased));
-		CheckName(Expected, Second);
-		CHECK(std::atomic_compare_exchange_strong(&Value, &Expected, Cased));
-		CheckName(std::atomic_load(&Value), Cased);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		// Microsoft's STL diagnoses volatile free functions using sizeof(FName), ignoring the
+		// specialization being lock-free. Clang can emit this diagnostic from the template
+		// definition despite call-site suppression. Test free functions on non-volatile values;
+		// the volatile member functions are still exercised above and below.
+		if constexpr (!std::is_volatile_v<std::remove_reference_t<decltype(Value)>>)
+		{
+			std::atomic_store_explicit(&Value, First, std::memory_order_release);
+			CheckName(std::atomic_load_explicit(&Value, std::memory_order_acquire), First);
+			CheckName(std::atomic_exchange(&Value, Second), First);
+			Expected = First;
+			CHECK_FALSE(std::atomic_compare_exchange_strong(&Value, &Expected, Cased));
+			CheckName(Expected, Second);
+			CHECK(std::atomic_compare_exchange_strong(&Value, &Expected, Cased));
+			CheckName(std::atomic_load(&Value), Cased);
+		}
 		Value.store(NAME_None);
 		Expected = Cased;
 		CHECK_FALSE(Value.compare_exchange_strong(Expected, Second));
