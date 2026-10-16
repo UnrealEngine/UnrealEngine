@@ -19,9 +19,12 @@
 #include "EdGraph/EdGraphSchema.h"
 #include "EdGraph/FindInBlueprintSearchTags.h"
 #include "Editor/IEditorBlueprintUtilsProvider.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/FeedbackContext.h"
 #include "ScopedTransaction.h"
 #include "UObject/LinkerLoad.h"
+#include "UObject/Package.h"
+#include "UObject/TopLevelAssetPath.h"
 #include "DiffResults.h"
 
 FDiffSingleReflectedPropertyDelegate GDiffSingleReflectedProperty;
@@ -36,6 +39,93 @@ static FAutoConsoleVariableRef CVarEdGraphStripNodeComment(
 	TEXT("cook.StripGraphNodeComments"),
 	GEdGraphStripNodeComment,
 	TEXT("1 = Strip graph node comments on cook. 0 = off"));
+
+#if WITH_EDITOR
+namespace UE::EdGraph::Private
+{
+	/**
+	* Owning asset exemptions from cook.StripGraphNodeComments , read once from the engine ini
+	* [EdGraph.CookNodeCommentExemptions]
+	* +ExemptPackage=/SomePlugin/Templates/DF_Example
+	* +ExemptOwnerClass=/Script/DataflowEngine.Dataflow
+	* every entry has to be spelled out in full , we deliberately do not support wildcards or
+	* subclasses here so that an entry can never quietly cover more than what it names
+	* we key the exemption on the owning asset and not on the node , so that template graphs where the
+	* comments are the actual user facing documentation can keep them while everything else is still stripped
+	*/
+	struct FCookNodeCommentExemptions
+	{
+		/** Exact package names of the exempt assets */
+		TSet<FName> Packages;
+
+		/** Exact class paths of the assets owning an exempt graph */
+		TSet<FTopLevelAssetPath> OwnerClasses;
+
+		FCookNodeCommentExemptions()
+		{
+			static const TCHAR* SectionName = TEXT("EdGraph.CookNodeCommentExemptions");
+
+			TArray<FString> PackageEntries;
+			GConfig->GetArray(SectionName, TEXT("ExemptPackage"), PackageEntries, GEngineIni);
+			for (const FString& Entry : PackageEntries)
+			{
+				if (!Entry.IsEmpty())
+				{
+					Packages.Emplace(*Entry);
+				}
+			}
+
+			TArray<FString> ClassEntries;
+			GConfig->GetArray(SectionName, TEXT("ExemptOwnerClass"), ClassEntries, GEngineIni);
+			for (const FString& Entry : ClassEntries)
+			{
+				if (!Entry.IsEmpty())
+				{
+					OwnerClasses.Emplace(Entry);
+				}
+			}
+		}
+
+		bool IsEmpty() const
+		{
+			return Packages.IsEmpty() && OwnerClasses.IsEmpty();
+		}
+	};
+
+	/** True when the asset owning this node is exempt from the cook time node comment stripping */
+	static bool IsNodeCommentStrippingExempt(const UEdGraphNode& Node)
+	{
+		// parsed on first use and const after that , so the parallel package saves can share it without a lock
+		static const FCookNodeCommentExemptions Exemptions;
+		if (Exemptions.IsEmpty())
+		{
+			return false;
+		}
+
+		if (const UPackage* const Package = Node.GetPackage())
+		{
+			if (Exemptions.Packages.Contains(Package->GetFName()))
+			{
+				return true;
+			}
+		}
+
+		if (!Exemptions.OwnerClasses.IsEmpty())
+		{
+			// walk the outer chain so that we also match a graph embedded in another asset and not just a standalone graph asset
+			for (const UObject* Owner = Node.GetOuter(); Owner; Owner = Owner->GetOuter())
+			{
+				if (Exemptions.OwnerClasses.Contains(Owner->GetClass()->GetClassPathName()))
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+}
+#endif // WITH_EDITOR
 
 FEdGraphTerminalType FEdGraphTerminalType::FromPinType(const FEdGraphPinType& PinType)
 {
@@ -220,7 +310,11 @@ void UEdGraphNode::Serialize(FArchive& Ar)
 #endif
 
 	FString StrippedNodeComment;
-	if (GEdGraphStripNodeComment && Ar.IsCooking())
+	if (GEdGraphStripNodeComment && Ar.IsCooking()
+#if WITH_EDITOR
+		&& !UE::EdGraph::Private::IsNodeCommentStrippingExempt(*this)
+#endif
+		)
 	{
 		StrippedNodeComment = NodeComment;
 		NodeComment = FString();
