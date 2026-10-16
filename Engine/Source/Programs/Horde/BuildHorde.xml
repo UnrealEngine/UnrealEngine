@@ -243,6 +243,8 @@
 	</Agent>
 
 	<Agent Name="UnrealToolbox Mac" Type="TestMacArm64">
+		<!-- This agent runs ARM64 macOS even when BuildGraph setup runs on another platform. -->
+		<Property Name="ToolboxMacDotNetPath" Value="$(DotNetRootPath)/mac-arm64/dotnet"/>
 		<Property Name="ToolboxDir" Value="$(RootDir)/Engine/Source/Programs/UnrealToolbox"/>
 		<Property Name="ToolboxMacPublishDir" Value="$(RootDir)/Engine/Saved/UnrealToolboxMac-$(Change)"/>
 		<Property Name="ToolboxMacPackageDir" Value="$(RootDir)/Engine/Saved/UnrealToolboxMacPackage-$(Change)"/>
@@ -255,14 +257,14 @@
 
 		<Node Name="Build UnrealToolbox Mac" Produces="#UnrealToolboxMacFiles;#UnrealToolboxMacSigningInputs">
 			<Spawn Exe="/bin/bash" Arguments="&quot;$(ToolboxDir)/Build/Mac/TestPackageToolbox.sh&quot;"/>
-			<DotNet DotNetPath="$(DotNetPath)" BaseDir="$(ToolboxDir)" Arguments="restore ../UnrealToolbox.Tests/UnrealToolbox.Tests.csproj"/>
-			<DotNet DotNetPath="$(DotNetPath)" BaseDir="$(ToolboxDir)" Arguments="build ../UnrealToolbox.Tests/UnrealToolbox.Tests.csproj -c Development --no-restore"/>
-			<DotNet DotNetPath="$(DotNetPath)" BaseDir="$(ToolboxDir)" Arguments="test ../UnrealToolbox.Tests/UnrealToolbox.Tests.csproj -c Development --no-build --no-restore --filter FullyQualifiedName~MacPlatformCompatibilityTests"/>
+			<DotNet DotNetPath="$(ToolboxMacDotNetPath)" BaseDir="$(ToolboxDir)" Arguments="restore ../UnrealToolbox.Tests/UnrealToolbox.Tests.csproj"/>
+			<DotNet DotNetPath="$(ToolboxMacDotNetPath)" BaseDir="$(ToolboxDir)" Arguments="build ../UnrealToolbox.Tests/UnrealToolbox.Tests.csproj -c Development --no-restore"/>
+			<DotNet DotNetPath="$(ToolboxMacDotNetPath)" BaseDir="$(ToolboxDir)" Arguments="test ../UnrealToolbox.Tests/UnrealToolbox.Tests.csproj -c Development --no-build --no-restore --filter FullyQualifiedName~MacPlatformCompatibilityTests"/>
 			<Spawn Exe="/bin/test" Arguments="-f $(ToolboxDir)/bin/Development/net10.0/UnrealToolbox.dll"/>
 			<Spawn Exe="/bin/test" Arguments="-f $(RootDir)/Engine/Source/Programs/UnrealToolbox.Tests/bin/Development/net10.0/UnrealToolbox.Tests.dll"/>
-			<DotNet DotNetPath="$(DotNetPath)" BaseDir="$(ToolboxDir)" Arguments="restore UnrealToolbox.csproj -r osx-arm64"/>
+			<DotNet DotNetPath="$(ToolboxMacDotNetPath)" BaseDir="$(ToolboxDir)" Arguments="restore UnrealToolbox.csproj -r osx-arm64"/>
 			<Delete Files="$(ToolboxMacPublishDir)/..."/>
-			<DotNet DotNetPath="$(DotNetPath)" BaseDir="$(ToolboxDir)" Arguments="publish UnrealToolbox.csproj -c Development -r osx-arm64 --self-contained --no-restore -o &quot;$(ToolboxMacPublishDir)&quot;"/>
+			<DotNet DotNetPath="$(ToolboxMacDotNetPath)" BaseDir="$(ToolboxDir)" Arguments="publish UnrealToolbox.csproj -c Development -r osx-arm64 --self-contained --no-restore -o &quot;$(ToolboxMacPublishDir)&quot;"/>
 			<!-- ARM64 uses the managed Perforce client. Retain its assembly and exclude legacy native payloads. -->
 			<Delete Files="$(ToolboxMacPublishDir)/EpicGames.Perforce.Native.*;$(ToolboxMacPublishDir)/MSVCP140.dll;$(ToolboxMacPublishDir)/VCRUNTIME140.dll;$(ToolboxMacPublishDir)/VCRUNTIME140_1.dll"/>
 			<WriteTextFile File="$(ToolboxMacPublishDir)/Version.json" Text="{ &quot;version&quot;: &quot;$(InformationalVersion)&quot; }"/>
