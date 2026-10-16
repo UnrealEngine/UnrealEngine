@@ -41,8 +41,12 @@ namespace UE::UAF
 			}
 
 			AnimOp->EvaluateValues(Evaluator);
+
+#if UE_UAF_VALIDATE_MAPPED_VALUES
+			Evaluator.ValidateAnimOpOutput(*AnimOp);
+#endif
 		}
-		
+
 #if UAF_TRACE_ENABLED
 		// trace child op references
 		if (UE_TRACE_CHANNELEXPR_IS_ENABLED(UAFChannel))

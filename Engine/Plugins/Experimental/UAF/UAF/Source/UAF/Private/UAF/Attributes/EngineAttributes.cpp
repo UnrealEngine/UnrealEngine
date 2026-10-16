@@ -11,6 +11,7 @@
 #include "UAF/ValueRuntime/Transformers/Normalize.h"
 #include "UAF/ValueRuntime/Transformers/Extrapolate.h"
 #include "UAF/ValueRuntime/Transformers/Inertialize.h"
+#include "UAF/ValueRuntime/Transformers/Validate.h"
 
 namespace UE::UAF
 {
@@ -77,11 +78,16 @@ namespace UE::UAF
 		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FOverwrite_QuaternionAttribute>();
 		
 		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FNormalize_BoneTransformAttribute>();
-#if UE_UAF_VALIDATE_MAPPED_VALUES
-		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FNormalize_FloatAttribute>();
-#endif
 		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FNormalize_TransformAttribute>();
 		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FNormalize_QuaternionAttribute>();
+
+#if UE_UAF_VALIDATE_MAPPED_VALUES
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FValidate_BoneTransformAttribute>();
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FValidate_FloatAttribute>();
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FValidate_TransformAttribute>();
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FValidate_VectorAttribute>();
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FValidate_QuaternionAttribute>();
+#endif
 
 		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FExtrapolateTowards_BoneTransformAttribute>();
 		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FExtrapolateTowards_FloatAttribute>();

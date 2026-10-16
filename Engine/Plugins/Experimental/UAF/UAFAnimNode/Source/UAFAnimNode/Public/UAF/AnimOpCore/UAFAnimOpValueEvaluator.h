@@ -12,6 +12,7 @@
 #include "UAF/AbstractSkeleton/LabelReference.h"
 #include "UAF/ValueRuntime/BoneTransformType.h"
 #include "UAF/ValueRuntime/Transformers/Transformer.h"
+#include "UAF/ValueRuntime/Transformers/Validate.h"
 #include "UAF/ValueRuntime/PoseValueBundle.h"
 #include "RewindDebugger/UAFTrace.h"
 #include "UObject/StrongObjectPtr.h"
@@ -25,6 +26,8 @@ struct FUAFLabelBinding;
 
 namespace UE::UAF
 {
+	struct FUAFAnimOp;
+
 	// A stack of FPoseValueBundle instances used when sampling sequences and blending their results
 	// Their container instances will use the MemStack but internally they can use any allocator
 	using FPoseValueBundleCoWRef = TUAFCoWRef<FPoseValueBundle, TMemStackAllocator<>>;
@@ -160,7 +163,19 @@ namespace UE::UAF
 		// Returns a cached pose, or nullptr if the key is absent. The returned pointer may be invalidated
 		// by subsequent cache insertions and must not be retained beyond the current evaluation pass.
 		[[nodiscard]] UE_API const FPoseValueBundleCoWRef* FindCachedPose(const FUAFCachedPoseKey& InKey) const;
-		
+
+#if UE_UAF_VALIDATE_MAPPED_VALUES
+		// Checks the value on top of the evaluation stack for NaN and non-normalized rotations, call it after an AnimOp evaluated its values.
+		// The normalization check is skipped for AnimOps that declare they produce unnormalized rotations (see FUAFAnimOp::ProducesUnnormalizedRotations).
+		// AnimOps without EvaluateValues and lists (already validated per contained AnimOp) are skipped. UAF.ValidateAnimOpOutput disables the check.
+		// Invalid values spread to every AnimOp that follows, so only the first AnimOp that produced one is reported.
+		UE_API void ValidateAnimOpOutput(const FUAFAnimOp& AnimOp);
+
+		// Returns the first AnimOp that produced invalid values during this evaluation pass, nullptr if none did
+		// The AnimOp is only guaranteed to be alive for the duration of the evaluation pass
+		[[nodiscard]] const FUAFAnimOp* GetFirstInvalidAnimOp() const;
+#endif
+
 #if UAF_TRACE_ENABLED
 		// Shared per-frame debug context copied from the update pass for value tracing
 		FUAFAnimDebugContext DebugContext;
@@ -181,6 +196,11 @@ namespace UE::UAF
 
 		// Current LOD we are evaluating at
 		int32 CurrentLOD = 0;
+
+#if UE_UAF_VALIDATE_MAPPED_VALUES
+		// The first AnimOp that produced invalid values during this evaluation pass
+		const FUAFAnimOp* FirstInvalidAnimOp = nullptr;
+#endif
 	};
 
 	//////////////////////////////////////////////////////////////////////////
@@ -245,6 +265,13 @@ namespace UE::UAF
 	{
 		return ValueTransformerMap;
 	}
+
+#if UE_UAF_VALIDATE_MAPPED_VALUES
+	inline const FUAFAnimOp* FUAFAnimOpValueEvaluator::GetFirstInvalidAnimOp() const
+	{
+		return FirstInvalidAnimOp;
+	}
+#endif
 }
 
 #undef UE_API

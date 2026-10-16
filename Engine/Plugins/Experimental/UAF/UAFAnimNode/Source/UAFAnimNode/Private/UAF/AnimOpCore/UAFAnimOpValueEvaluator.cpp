@@ -7,6 +7,8 @@
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "UAF/AbstractSkeleton/LabelBinding.h"
+#include "UAF/AnimOpCore/UAFAnimOp.h"
+#include "UAF/AnimOpCore/UAFAnimOpListBase.h"
 #include "UAF/Attributes/UAFAttributeSchema.h"
 #include "UAF/ValueRuntime/ValueRuntimeRegistry.h"
 
@@ -16,6 +18,31 @@ namespace UE::UAF
 	{
 		int32 GForceBoneTransformType = -1;
 		static FAutoConsoleVariableRef CVar_ForceBoneTransformType(TEXT("UAF.ForceBoneTransformType"), GForceBoneTransformType, TEXT("Forces the UAF bone transform type. [-1: Default (VQVd), 0: VQSf, 1: VQSd, 2: VQVf, 3: VQVd]"));
+
+#if UE_UAF_VALIDATE_MAPPED_VALUES
+		bool GValidateAnimOpOutput = true;
+		static FAutoConsoleVariableRef CVar_ValidateAnimOpOutput(TEXT("UAF.ValidateAnimOpOutput"), GValidateAnimOpOutput, TEXT("Checks the output of each AnimOp for NaN and non-normalized rotations. Only available in development builds. [0: Off, 1: On]"));
+
+		// Returns whether the last AnimOp that a list evaluates declares that it produces unnormalized rotations
+		static bool EndsWithUnnormalizedRotations(const FUAFAnimOpListBase& List)
+		{
+			TArray<const FUAFAnimOp*, TInlineAllocator<16>> AnimOps;
+			List.GetAnimOps(AnimOps);
+
+			if (AnimOps.IsEmpty())
+			{
+				return false;
+			}
+
+			const FUAFAnimOp* LastAnimOp = AnimOps.Last();
+			if (LastAnimOp->GetStruct()->IsChildOf(FUAFAnimOpListBase::StaticStruct()))
+			{
+				return EndsWithUnnormalizedRotations(*static_cast<const FUAFAnimOpListBase*>(LastAnimOp));
+			}
+
+			return LastAnimOp->ProducesUnnormalizedRotations();
+		}
+#endif
 	}
 
 	const FUAFStackName VALUE_STACK_NAME = FName("Value Stack");
@@ -198,4 +225,45 @@ namespace UE::UAF
 	{
 		return CachedPoses.Find(InKey);
 	}
+
+#if UE_UAF_VALIDATE_MAPPED_VALUES
+	void FUAFAnimOpValueEvaluator::ValidateAnimOpOutput(const FUAFAnimOp& AnimOp)
+	{
+		if (!Private::GValidateAnimOpOutput || FirstInvalidAnimOp != nullptr || EvaluationStack.IsEmpty())
+		{
+			// Disabled, already reported, or nothing to validate
+			return;
+		}
+
+		if (!AnimOp.HasEvaluateValues())
+		{
+			// This AnimOp does not change values
+			return;
+		}
+
+		// A list validates each AnimOp it contains, so its output was validated with its last AnimOp
+		// The exception is a list that ends on a partial result: the AnimOps that follow the list expect normalized rotations
+		if (AnimOp.GetStruct()->IsChildOf(FUAFAnimOpListBase::StaticStruct()) &&
+			!Private::EndsWithUnnormalizedRotations(static_cast<const FUAFAnimOpListBase&>(AnimOp)))
+		{
+			return;
+		}
+
+		const FPoseValueBundle& Output = EvaluationStack.Peek()->Get();
+		if (Output.IsEmpty())
+		{
+			return;
+		}
+
+		const Transformers::EValidateRotations ValidateRotations = AnimOp.ProducesUnnormalizedRotations()
+			? Transformers::EValidateRotations::AllowUnnormalized
+			: Transformers::EValidateRotations::MustBeNormalized;
+
+		if (!Transformers::FValidate::Apply(ValueTransformerMap, Output, ValidateRotations))
+		{
+			FirstInvalidAnimOp = &AnimOp;
+			ensureMsgf(false, TEXT("AnimOp (%s) produced invalid values (NaN or non-normalized rotations), see the log for details."), *AnimOp.GetStruct()->GetName());
+		}
+	}
+#endif
 }

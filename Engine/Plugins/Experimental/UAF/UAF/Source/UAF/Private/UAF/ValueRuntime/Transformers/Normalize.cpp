@@ -42,53 +42,6 @@ namespace UE::UAF::Transformers
 
 	namespace Private
 	{
-#if UE_UAF_VALIDATE_MAPPED_VALUES
-		// Don't inline this function to keep the stack usage down
-		template <typename TransformAttributeType>
-		static FORCENOINLINE void IsTransformMapValid(const TBoundValueMap<TransformAttributeType>* Transforms)
-		{
-			const int32 NumValues = Transforms->Num();
-			for (FAttributeSetIndex ValueIndex(0); ValueIndex < NumValues; ++ValueIndex)
-			{
-				const TransformAttributeType Transform = Transforms->GetValue(ValueIndex);
-
-				if (Transform.Value.ContainsNaN())
-				{
-					ensureMsgf(false, TEXT("Transform (%s) contains NaN with Value:[%s]"),
-						*Transforms->GetTypedSet().GetName(ValueIndex).ToString(),
-						*Transform.Value.ToString());
-				}
-				else if (!Transform.Value.IsRotationNormalized())
-				{
-					ensureMsgf(false, TEXT("Transform (%s) rotation not normalized with Rotation:[%s]"),
-						*Transforms->GetTypedSet().GetName(ValueIndex).ToString(),
-						*Transform.Value.GetRotation().ToString());
-				}
-			}
-		}
-
-		// Don't inline this function to keep the stack usage down
-		template <typename TransformAttributeType>
-		static FORCENOINLINE void IsTransformMapValid(const TUnboundValueMap<TransformAttributeType>* Transforms)
-		{
-			for (auto It = Transforms->CreateConstIterator(); It; ++It)
-			{
-				if (It.GetValue()->Value.ContainsNaN())
-				{
-					ensureMsgf(false, TEXT("Transform attribute (%s) contains NaN with Value:[%s]"),
-						*It.GetName().ToString(),
-						*It.GetValue()->Value.ToString());
-				}
-				else if (!It.GetValue()->Value.IsRotationNormalized())
-				{
-					ensureMsgf(false, TEXT("Transform attribute (%s) rotation not normalized with Rotation:[%s]"),
-						*It.GetName().ToString(),
-						*It.GetValue()->Value.GetRotation().ToString());
-				}
-			}
-		}
-#endif
-
 		using FNormalizeTransformRotationsFun = void(*)(TBoundValueMap<FBoneTransformAnimationAttribute>& Input);
 
 		template<class TransformType>
@@ -123,10 +76,6 @@ namespace UE::UAF::Transformers
 
 			const FNormalizeTransformRotationsFun ImplFun = NormalizeTransformRotationsFunMap[(uint8)BoneTransforms->GetTransformType()];
 			(*ImplFun)(*BoneTransforms);
-
-#if UE_UAF_VALIDATE_MAPPED_VALUES
-			IsTransformMapValid(BoneTransforms);
-#endif
 		}
 
 		void FNormalize_BoneTransformAttribute::TransformUnboundValueMap(FUnboundValueMap* Map)
@@ -137,42 +86,7 @@ namespace UE::UAF::Transformers
 			{
 				It.GetValue()->Value.NormalizeRotation();
 			}
-
-#if UE_UAF_VALIDATE_MAPPED_VALUES
-			IsTransformMapValid(BoneTransforms);
-#endif
 		}
-
-#if UE_UAF_VALIDATE_MAPPED_VALUES
-		void FNormalize_FloatAttribute::TransformBoundValueMap(FBoundValueMap* Map)
-		{
-			const TBoundValueMap<FFloatAnimationAttribute>* Floats = CastChecked<FFloatAnimationAttribute>(Map);
-
-			const FFloatAnimationAttribute* FloatsPtr = Floats->GetData();
-			const FFloatAnimationAttribute* FloatsPtrEnd = FloatsPtr + Floats->Num();
-
-			while (FloatsPtr < FloatsPtrEnd)
-			{
-				ensureMsgf(!FMath::IsNaN(FloatsPtr->Value), TEXT("Float attribute (%s) contains NaN with Value:[%3.3f]"),
-					*Floats->GetTypedSet().GetName(FAttributeSetIndex(FloatsPtr - Floats->GetData())).ToString(),
-					FloatsPtr->Value);
-
-				FloatsPtr++;
-			}
-		}
-
-		void FNormalize_FloatAttribute::TransformUnboundValueMap(FUnboundValueMap* Map)
-		{
-			const TUnboundValueMap<FFloatAnimationAttribute>* Floats = CastChecked<FFloatAnimationAttribute>(Map);
-
-			for (auto It = Floats->CreateConstIterator(); It; ++It)
-			{
-				ensureMsgf(!FMath::IsNaN(It.GetValue()->Value), TEXT("Float attribute (%s) contains NaN with Value:[%3.3f]"),
-					*It.GetName().ToString(),
-					It.GetValue()->Value);
-			}
-		}
-#endif
 
 		void FNormalize_TransformAttribute::TransformBoundValueMap(FBoundValueMap* Map)
 		{
@@ -187,10 +101,6 @@ namespace UE::UAF::Transformers
 
 				TransformPtr++;
 			}
-
-#if UE_UAF_VALIDATE_MAPPED_VALUES
-			IsTransformMapValid(Transforms);
-#endif
 		}
 
 		void FNormalize_TransformAttribute::TransformUnboundValueMap(FUnboundValueMap* Map)
@@ -201,10 +111,6 @@ namespace UE::UAF::Transformers
 			{
 				It.GetValue()->Value.NormalizeRotation();
 			}
-
-#if UE_UAF_VALIDATE_MAPPED_VALUES
-			IsTransformMapValid(Transforms);
-#endif
 		}
 
 		void FNormalize_QuaternionAttribute::TransformBoundValueMap(FBoundValueMap* Map)

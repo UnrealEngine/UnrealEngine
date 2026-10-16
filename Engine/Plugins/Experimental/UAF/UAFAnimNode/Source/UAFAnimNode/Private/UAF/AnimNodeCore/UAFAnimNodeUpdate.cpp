@@ -1215,6 +1215,10 @@ namespace UE::UAF
 
 			AnimOp->EvaluateValues(Evaluator);
 
+#if UE_UAF_VALIDATE_MAPPED_VALUES
+			Evaluator.ValidateAnimOpOutput(*AnimOp);
+#endif
+
 #if DO_CHECK
 			{
 				// Simulate what the AnimOp should have consumed and produced
