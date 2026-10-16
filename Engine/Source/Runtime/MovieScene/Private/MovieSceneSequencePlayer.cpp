@@ -326,6 +326,8 @@ void UMovieSceneSequencePlayer::PlayInternal()
 		const FString SequenceName = GetSequenceName(true);
 		UE_LOGF(LogMovieScene, Verbose, "PlayInternal - %ls (current status: %ls)", *SequenceName, *UEnum::GetValueAsString(Status));
 
+		UnobservedServerSerialNumber.Reset();
+
 		// Set playback status to playing before any calls to update the position
 		Status = EMovieScenePlayerStatus::Playing;
 
@@ -445,7 +447,9 @@ void UMovieSceneSequencePlayer::StopAtCurrentTime()
 
 void UMovieSceneSequencePlayer::StopInternal(FFrameTime TimeToResetTo)
 {
-	if (Observer && !Observer->CanObserveSequence())
+	// A running player must always be able to stop, even if it became unobservable during playback,
+	// otherwise the state it changed (cinematic mode, camera, animated objects) is never restored.
+	if (Observer && !IsPlaying() && !IsPaused() && !Observer->CanObserveSequence())
 	{
 		return;
 	}
@@ -1102,6 +1106,24 @@ void UMovieSceneSequencePlayer::Update(const float DeltaSeconds)
 	}
 
 	UpdateNetworkSync();
+
+	// Observability can change mid-playback (e.g. a replicated instigator arriving before the server's stop),
+	// in which case every further update would be refused. Stop locally instead of freezing in place.
+	// A paused player is included: its state is still applied and network updates can no longer reach it.
+	// Never do this on the authority: its stop is multicast and would stop clients that can still observe.
+	if ((IsPlaying() || IsPaused()) && Observer && !HasAuthority() && !Observer->CanObserveSequence())
+	{
+		const FString SequenceName = GetSequenceName(true);
+		UE_LOGF(LogMovieScene, Warning, "Stopping sequence %ls because it became unobservable during playback.", *SequenceName);
+
+		// If the server is running this playback, its Playing status would restart us as soon as we become
+		// observable again, so sit the rest of it out.
+		if (NetSyncProps.LastKnownStatus != EMovieScenePlayerStatus::Stopped)
+		{
+			UnobservedServerSerialNumber = NetSyncProps.LastKnownSerialNumber;
+		}
+		StopInternal(PlayPosition.GetCurrentPosition());
+	}
 
 	if (TimeControllerState == ETimeControllerState::PreparingToPlay && TimeController->IsReadyToPlay())
 	{
@@ -1961,6 +1983,16 @@ void UMovieSceneSequencePlayer::PostNetReceive()
 				*UEnum::GetValueAsString(NetSyncProps.LastKnownStatus.GetValue()), *LexToString(NetSyncProps.LastKnownPosition));
 #endif
 		return;
+	}
+
+	if (UnobservedServerSerialNumber.IsSet())
+	{
+		if (NetSyncProps.LastKnownStatus != EMovieScenePlayerStatus::Stopped && NetSyncProps.LastKnownSerialNumber == UnobservedServerSerialNumber.GetValue())
+		{
+			UE_LOGF(LogMovieSceneRepl, Verbose, "Ignoring network update for sequence %ls: it was stopped locally after becoming unobservable during this playback.", *GetSequenceName(true));
+			return;
+		}
+		UnobservedServerSerialNumber.Reset();
 	}
 
 	const bool bHasStartedPlaying = NetSyncProps.LastKnownStatus == EMovieScenePlayerStatus::Playing && Status != EMovieScenePlayerStatus::Playing;

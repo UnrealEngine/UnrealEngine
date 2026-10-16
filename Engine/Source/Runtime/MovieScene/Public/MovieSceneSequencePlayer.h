@@ -724,6 +724,12 @@ protected:
 	UPROPERTY(transient)
 	int32 SerialNumber;
 
+	/**
+	 * Server serial number of a playback this client stopped locally because it became unobservable.
+	 * Network updates for that playback are ignored until the server stops or passes another gate.
+	 */
+	TOptional<int32> UnobservedServerSerialNumber;
+
 	/** Specific playback settings for the animation. */
 	UPROPERTY(replicated)
 	FMovieSceneSequencePlaybackSettings PlaybackSettings;
