@@ -419,12 +419,15 @@ namespace UnrealBuildTool
 		{
 			Logger.LogInformation("Using {ExecutorName} executor to run {ActionCount} action(s)", Executor.Name, ActionsToExecute.Count);
 
-			// Force an aggressive garbage collection in the background before running actions to free up as much memory as possible as compiling and linking can use a significant amount of memory
-			Task gcTask = Task.Run(() => {
-				using TelemetrySpan _ = UbtTracer.StartActiveSpan("GarbageCollect");
-				GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-				GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, true, true);
-			});
+			// Force an aggressive garbage collection in the background before running actions to free up as much memory as possible as compiling and linking can use a significant amount of memory.
+			if (ActionsToExecute.Count > 0)
+			{
+				Task gcTask = Task.Run(() => {
+					using TelemetrySpan _ = UbtTracer.StartActiveSpan("GarbageCollect");
+					GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+					GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, true, true);
+				});
+			}
 
 			// Execute the build
 			Stopwatch Timer = Stopwatch.StartNew();
@@ -801,8 +804,15 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					foreach (FileItem DependencyFile in DependencyFiles.Except(RootAction.PrerequisiteItems))
+					// Same verdict as iterating DependencyFiles.Except(PrerequisiteItems), without growing a set of every
+					// dependency per action: the checks below are pure, so a repeated dependency only repeats its answer.
+					HashSet<FileItem> PrerequisiteItemSet = [.. RootAction.PrerequisiteItems];
+					foreach (FileItem DependencyFile in DependencyFiles)
 					{
+						if (PrerequisiteItemSet.Contains(DependencyFile))
+						{
+							continue;
+						}
 						if (!DependencyFile.Exists)
 						{
 							Logger.LogTrace("{StatusDescription}: Dependency {DependencyFile} doesn't exist", RootAction.StatusDescription, DependencyFile.AbsolutePath);
