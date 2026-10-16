@@ -256,6 +256,31 @@ export class TestDataV2 implements TestVersionFetcher {
    
     }
 
+    async refetchStreamTests(streamRef: TestStreamRef) {
+
+        const streamInfo = (await getStreamTestsV2([streamRef.id])).find(s => s.streamId === streamRef.id);
+        if (!streamInfo) {
+            return;
+        }
+
+        const known = new Set(streamRef.tests);
+        streamInfo.tests.forEach((test) => {
+            // refs are map keys, update in place
+            const existing = this.testNameRefMap.get(test.id);
+            if (existing) {
+                existing.team = test.team;
+                existing.harness = test.harness;
+                existing.profile = test.profile;
+            }
+            const ref = this.createTestNameRef(test);
+            if (!known.has(ref)) {
+                streamRef.addTest(ref);
+            }
+        });
+
+        streamRef.refreshTestMeta();
+    }
+
     async fetchTestSessions(streamRef: TestStreamRef, status: TestStatus, weeks: number, onAdd?: (session: TestSessionResult) => void, testsToFetch?: TestNameRef[], maxSessionsPerTest?: number) {
 
         const streamId = streamRef.id;

@@ -270,9 +270,25 @@ export class TestHealthItem {
     async commitTransaction() {
         if (!this.isTransient) return;
 
-        await this.handler.testAudits.get(this.nameRef)?.post(this.transientCopy!);
+        const copy = this.transientCopy!;
+        const differs = (a?: string, b?: string) => (a ?? "").toLowerCase() !== (b ?? "").toLowerCase();
+        // unset audit fields fall back to the name ref
+        const team = copy.team ?? this.nameRef.team;
+        const teamChanged = differs(team, this.nameRef.team);
+        const metaChanged = teamChanged || differs(copy.harness ?? this.nameRef.harness, this.nameRef.harness) || differs(copy.profile ?? this.nameRef.profile, this.nameRef.profile);
+
+        // keep the edits on failure so the user can retry
+        if (!await this.handler.testAudits.get(this.nameRef)?.post(this.transientCopy!)) {
+            return;
+        }
 
         this.transientCopy = undefined;
+        if (metaChanged) {
+            await this.handler.refetchCurrentStreamTests();
+        }
+        if (teamChanged) {
+            this.handler.ensureTeamInFilter(team);
+        }
         this.setUpdated();
     }
 

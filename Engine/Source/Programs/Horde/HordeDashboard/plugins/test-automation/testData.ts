@@ -35,6 +35,9 @@ export interface TestVersionFetcher {
     /// fetch stream information and populate stream map
     fetchStreamsInfo(streamMap: Map<string, TestStreamRef>): Promise<void>;
 
+    /// refetch one stream's tests, updating refs in place
+    refetchStreamTests(streamRef: TestStreamRef): Promise<void>;
+
     /// fetch test sessions and populate test status session, optionally restricted to the given tests and capped per (test, metadata) pair
     fetchTestSessions(streamRef: TestStreamRef, status: TestStatus, weeks: number, onAdd?: (session: TestSessionResult) => void, tests?: TestNameRef[], maxSessionsPerTest?: number): Promise<void>;
 
@@ -1026,7 +1029,16 @@ export class TestStreamRef {
     addTest(item: TestNameRef) {
         this.tests.push(item);
         this.testNames.add(item.name);
-        // test metadata
+        this.indexTestMeta(item);
+    }
+
+    refreshTestMeta() {
+        this.testmetaMap.forEach(values => values.clear());
+        this.missingTestMetaKeys.clear();
+        this.tests.forEach(test => this.indexTestMeta(test));
+    }
+
+    private indexTestMeta(item: TestNameRef) {
         if (item.team) {
             this.testmetaMap.get('team')!.add(item.team);
         }
@@ -2278,6 +2290,35 @@ export class TestDataHandler {
     @action
     setFilterUpdated() {
         this.filterUpdated++;
+    }
+
+    /// Add team (none if empty) to an active team filter
+    ensureTeamInFilter(team?: string) {
+        const selected = this.filterState.testmeta?.get("team");
+        if (!selected?.length) {
+            return;
+        }
+
+        const value = team || NoMetaValue;
+        if (!selected.some(t => t.toLowerCase() === value.toLowerCase())) {
+            this.addTestMeta("team", value);
+        }
+    }
+
+    async refetchCurrentStreamTests() {
+        const streamRef = this.filterState.stream ? this.testStreams.get(this.filterState.stream) : undefined;
+        if (!streamRef) {
+            return;
+        }
+
+        for (const fetcherVersion of TestDataVersionRegistrar.manifest) {
+            try {
+                await fetcherVersion.refetchStreamTests(streamRef);
+            } catch (reason) {
+                console.debug(`Failed to refetch tests from version ${fetcherVersion.version}: ${reason}`);
+            }
+        }
+        this.setFilterUpdated();
     }
 
     @action
