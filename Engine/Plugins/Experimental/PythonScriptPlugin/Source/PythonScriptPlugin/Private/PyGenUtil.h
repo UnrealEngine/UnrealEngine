@@ -44,6 +44,7 @@ namespace PyGenUtil
 	extern const FName ScriptMethodMetaDataKey;
 	extern const FName ScriptMethodSelfReturnMetaDataKey;
 	extern const FName ScriptMethodMutableMetaDataKey;
+	extern const FName ScriptMethodNotifyOwnerMetaDataKey;
 	extern const FName ScriptOperatorMetaDataKey;
 	extern const FName ScriptConstantMetaDataKey;
 	extern const FName ScriptConstantHostMetaDataKey;
@@ -263,6 +264,9 @@ namespace PyGenUtil
 
 		/** The 'self' return information (this value overwrites the instance that calls the method) */
 		FGeneratedWrappedMethodParameter SelfReturn;
+
+		/** True if the 'self' return value should be applied inside pre/post change notifications for the object that owns the instance (ScriptMethodNotifyOwner, only valid for mutable methods) */
+		bool bNotifyOwner = false;
 	};
 
 	/** Stores the data needed by a runtime generated Python method that is dynamically created and registered post-finalize of its owner struct type (for hoisting util functions onto other types) */

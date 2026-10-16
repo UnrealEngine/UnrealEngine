@@ -1780,6 +1780,17 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 			GeneratedWrappedDynamicMethod.SelfReturn = SelfParam;
 		}
 
+		// The function may ask for the object that owns the struct to be notified of the change, which only makes sense if the struct is written back
+		if (InFunc->HasMetaData(PyGenUtil::ScriptMethodNotifyOwnerMetaDataKey))
+		{
+			if (!InFunc->HasMetaData(PyGenUtil::ScriptMethodMutableMetaDataKey))
+			{
+				REPORT_PYTHON_GENERATION_ISSUE(Error, "Function '%ls.%ls' is marked as 'ScriptMethodNotifyOwner' but is not marked as 'ScriptMethodMutable'.", *InFunc->GetOwnerClass()->GetPathName(), *InFunc->GetName());
+				return;
+			}
+			GeneratedWrappedDynamicMethod.bNotifyOwner = true;
+		}
+
 		// Set-up some data needed to build the tooltip correctly for the hoisted method
 		const bool bIsStaticOverride = false;
 		TSet<FName> ParamsToIgnore;

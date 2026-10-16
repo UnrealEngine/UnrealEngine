@@ -689,10 +689,17 @@ PyObject* FPyWrapperStruct::CallBreakFunction_Impl(FPyWrapperStruct* InSelf, con
 	Py_RETURN_NONE;
 }
 
-PyObject* FPyWrapperStruct::CallDynamicFunction_Impl(FPyWrapperStruct* InSelf, PyObject* InArgs, PyObject* InKwds, const PyGenUtil::FGeneratedWrappedFunction& InFuncDef, const PyGenUtil::FGeneratedWrappedMethodParameter& InSelfParam, const PyGenUtil::FGeneratedWrappedMethodParameter& InSelfReturn, const char* InPythonFuncName)
+PyObject* FPyWrapperStruct::CallDynamicFunction_Impl(FPyWrapperStruct* InSelf, PyObject* InArgs, PyObject* InKwds, const PyGenUtil::FGeneratedWrappedFunction& InFuncDef, const PyGenUtil::FGeneratedWrappedMethodParameter& InSelfParam, const PyGenUtil::FGeneratedWrappedMethodParameter& InSelfReturn, const bool bInNotifyOwner, const char* InPythonFuncName)
 {
 	TArray<PyObject*> Params;
 	if ((InArgs || InKwds) && !PyGenUtil::ParseMethodParameters(InArgs, InKwds, InFuncDef.InputParams, InPythonFuncName, Params))
+	{
+		return nullptr;
+	}
+
+	// A method that notifies the owner of its change is checked as setting the property that holds the struct would be (eg, it can't be read-only, or refused by CanEditChange)
+	// A copy (eg, the value of an element editor) is checked when it's written back
+	if (bInNotifyOwner && !InSelf->bOwnsStructInstance && !PyUtil::ValidateCanEditOwnerProperty(InSelf->OwnerContext, *PyUtil::GetErrorContext(InSelf)))
 	{
 		return nullptr;
 	}
@@ -741,8 +748,16 @@ PyObject* FPyWrapperStruct::CallDynamicFunction_Impl(FPyWrapperStruct* InSelf, P
 		if (InSelfReturn.ParamProp && ensureAlways(CastField<FStructProperty>(InSelfReturn.ParamProp) && CastFieldChecked<const FStructProperty>(InSelfReturn.ParamProp)->Struct->IsChildOf(InSelf->ScriptStruct)))
 		{
 			// Copy the 'self' return value back onto ourself
+			// If asked, the object that owns us is notified around the write, as it would be for setting a property (this does nothing if we're a copy, or have no owner that is an object)
+			TUniquePtr<FPropertyAccessChangeNotify> ChangeNotify;
+			if (bInNotifyOwner && !InSelf->bOwnsStructInstance)
+			{
+				ChangeNotify = InSelf->OwnerContext.BuildChangeNotify(EPropertyAccessChangeNotifyMode::Default);
+			}
+			PropertyAccessUtil::EmitPreChangeNotify(ChangeNotify.Get(), /*InIdenticalValue*/ false);
 			const void* SelfReturnInstance = InSelfReturn.ParamProp->ContainerPtrToValuePtr<void>(FuncParams.GetMemory());
 			InSelf->ScriptStruct->CopyScriptStruct(InSelf->StructInstance, SelfReturnInstance);
+			PropertyAccessUtil::EmitPostChangeNotify(ChangeNotify.Get(), /*InIdenticalValue*/ false);
 		}
 		return PyGenUtil::PackReturnValues(FuncParams.GetMemory(), InFuncDef.OutputParams, *ErrorCtxt, *FString::Printf(TEXT("function '%s.%s' on '%s'"), *Class->GetName(), *InFuncDef.Func->GetName(), *Obj->GetName()));
 	}
@@ -758,7 +773,7 @@ PyObject* FPyWrapperStruct::CallDynamicMethodNoArgs_Impl(FPyWrapperStruct* InSel
 	}
 
 	const PyGenUtil::FGeneratedWrappedDynamicMethod* Closure = (PyGenUtil::FGeneratedWrappedDynamicMethod*)InClosure;
-	return CallDynamicFunction_Impl(InSelf, nullptr, nullptr, Closure->MethodFunc, Closure->SelfParam, Closure->SelfReturn, Closure->MethodName.GetData());
+	return CallDynamicFunction_Impl(InSelf, nullptr, nullptr, Closure->MethodFunc, Closure->SelfParam, Closure->SelfReturn, Closure->bNotifyOwner, Closure->MethodName.GetData());
 }
 
 PyObject* FPyWrapperStruct::CallDynamicMethodWithArgs_Impl(FPyWrapperStruct* InSelf, PyObject* InArgs, PyObject* InKwds, void* InClosure)
@@ -769,7 +784,7 @@ PyObject* FPyWrapperStruct::CallDynamicMethodWithArgs_Impl(FPyWrapperStruct* InS
 	}
 
 	const PyGenUtil::FGeneratedWrappedDynamicMethod* Closure = (PyGenUtil::FGeneratedWrappedDynamicMethod*)InClosure;
-	return CallDynamicFunction_Impl(InSelf, InArgs, InKwds, Closure->MethodFunc, Closure->SelfParam, Closure->SelfReturn, Closure->MethodName.GetData());
+	return CallDynamicFunction_Impl(InSelf, InArgs, InKwds, Closure->MethodFunc, Closure->SelfParam, Closure->SelfReturn, Closure->bNotifyOwner, Closure->MethodName.GetData());
 }
 
 PyObject* FPyWrapperStruct::CallOperatorFunction_Impl(FPyWrapperStruct* InSelf, PyObject* InRHS, const PyGenUtil::FGeneratedWrappedOperatorFunction& InOpFunc, const TOptional<EPyConversionResultState> InRequiredConversionResult, FPyConversionResult* OutRHSConversionResult)

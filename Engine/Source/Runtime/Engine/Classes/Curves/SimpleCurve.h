@@ -65,7 +65,7 @@ struct TStructOpsTypeTraits<FSimpleCurveKey>
 
 
 /** A rich, editable float curve */
-USTRUCT()
+USTRUCT(meta=(PythonType))
 struct FSimpleCurve
 	: public FRealCurve
 {
@@ -211,6 +211,6 @@ public:
 	TEnumAsByte<ERichCurveInterpMode> InterpMode;
 
 	/** Sorted array of keys */
-	UPROPERTY(EditAnywhere, EditFixedSize, Category="Curve", meta=(EditFixedOrder))
+	UPROPERTY(EditAnywhere, EditFixedSize, Category="Curve", meta=(EditFixedOrder, ScriptNoExport))
 	TArray<FSimpleCurveKey> Keys;
 };

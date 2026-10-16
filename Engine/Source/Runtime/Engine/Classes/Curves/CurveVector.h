@@ -13,7 +13,7 @@ struct FRuntimeVectorCurve
 {
 	GENERATED_USTRUCT_BODY()
 
-	UPROPERTY()
+	UPROPERTY(meta=(PythonReadWrite))
 	FRichCurve VectorCurves[3];
 
 	UPROPERTY(EditAnywhere, Category = RuntimeFloatCurve)
@@ -32,7 +32,7 @@ class UCurveVector : public UCurveBase
 	GENERATED_UCLASS_BODY()
 
 	/** Keyframe data, one curve for X, Y and Z */
-	UPROPERTY()
+	UPROPERTY(meta=(PythonReadWrite))
 	FRichCurve FloatCurves[3];
 
 	/** Evaluate this float curve at the specified time */

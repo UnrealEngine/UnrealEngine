@@ -302,6 +302,12 @@ class UPyTestStructLibrary : public UBlueprintFunctionLibrary
 
 	UFUNCTION(BlueprintCallable, Category = "Python|Internal", meta=(ScriptMethod, ScriptMethodMutable))
 	static void ClearBoolMutableViaRef(UPARAM(ref) FPyTestStruct& InStruct);
+
+	UFUNCTION(BlueprintCallable, Category = "Python|Internal", meta=(ScriptMethod, ScriptMethodMutable, ScriptMethodNotifyOwner))
+	static void SetBoolMutableNotifyOwner(UPARAM(ref) FPyTestStruct& InStruct);
+
+	UFUNCTION(BlueprintCallable, Category = "Python|Internal", meta=(ScriptMethod, ScriptMethodMutable, ScriptMethodNotifyOwner))
+	static void ClearBoolMutableNotifyOwner(UPARAM(ref) FPyTestStruct& InStruct);
 };
 
 /**
@@ -413,6 +419,12 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
 	FPyTestStruct Struct;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Python|Internal")
+	FPyTestStruct ReadOnlyStruct;
+
+	UPROPERTY(meta=(PythonReadOnly))
+	FPyTestStruct PythonReadOnlyStruct;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
 	TArray<FPyTestStruct> StructArray;

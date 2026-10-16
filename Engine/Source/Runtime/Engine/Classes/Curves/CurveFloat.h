@@ -13,7 +13,7 @@ struct FRuntimeFloatCurve
 {
 	GENERATED_USTRUCT_BODY()
 
-	UPROPERTY()
+	UPROPERTY(meta=(PythonReadWrite))
 	FRichCurve EditorCurveData;
 
 	UPROPERTY(EditAnywhere,Category=RuntimeFloatCurve)
@@ -32,7 +32,7 @@ class UCurveFloat : public UCurveBase
 	GENERATED_UCLASS_BODY()
 
 	/** Keyframe data */
-	UPROPERTY()
+	UPROPERTY(meta=(PythonReadWrite))
 	FRichCurve FloatCurve;
 
 	/** Flag to represent event curve */

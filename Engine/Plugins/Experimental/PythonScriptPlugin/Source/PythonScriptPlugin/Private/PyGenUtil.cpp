@@ -66,6 +66,7 @@ const FName PythonCallableMetaDataKey = TEXT("PythonCallable");
 const FName ScriptMethodMetaDataKey = TEXT("ScriptMethod");
 const FName ScriptMethodSelfReturnMetaDataKey = TEXT("ScriptMethodSelfReturn");
 const FName ScriptMethodMutableMetaDataKey = TEXT("ScriptMethodMutable");
+const FName ScriptMethodNotifyOwnerMetaDataKey = TEXT("ScriptMethodNotifyOwner");
 const FName ScriptOperatorMetaDataKey = TEXT("ScriptOperator");
 const FName ScriptConstantMetaDataKey = TEXT("ScriptConstant");
 const FName ScriptConstantHostMetaDataKey = TEXT("ScriptConstantHost");

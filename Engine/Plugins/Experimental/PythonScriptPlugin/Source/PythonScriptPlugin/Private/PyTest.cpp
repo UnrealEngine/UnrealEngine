@@ -72,6 +72,16 @@ void UPyTestStructLibrary::ClearBoolMutableViaRef(FPyTestStruct& InStruct)
 	InStruct.BoolMutable = false;
 }
 
+void UPyTestStructLibrary::SetBoolMutableNotifyOwner(FPyTestStruct& InStruct)
+{
+	InStruct.BoolMutable = true;
+}
+
+void UPyTestStructLibrary::ClearBoolMutableNotifyOwner(FPyTestStruct& InStruct)
+{
+	InStruct.BoolMutable = false;
+}
+
 UPyTestInterface::UPyTestInterface(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

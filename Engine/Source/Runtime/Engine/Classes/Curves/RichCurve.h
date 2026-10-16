@@ -102,19 +102,19 @@ struct FRichCurveKey
 	float Value;
 
 	/** If RCIM_Cubic, the arriving tangent at this key */
-	UPROPERTY()
+	UPROPERTY(meta=(PythonReadWrite))
 	float ArriveTangent;
 
 	/** If RCTWM_WeightedArrive or RCTWM_WeightedBoth, the weight of the left tangent */
-	UPROPERTY()
+	UPROPERTY(meta=(PythonReadWrite))
 	float ArriveTangentWeight;
 
 	/** If RCIM_Cubic, the leaving tangent at this key */
-	UPROPERTY()
+	UPROPERTY(meta=(PythonReadWrite))
 	float LeaveTangent;
 
 	/** If RCTWM_WeightedLeave or RCTWM_WeightedBoth, the weight of the right tangent */
-	UPROPERTY()
+	UPROPERTY(meta=(PythonReadWrite))
 	float LeaveTangentWeight;
 
 	FRichCurveKey()
@@ -353,7 +353,7 @@ public:
 public:
 
 	/** Sorted array of keys */
-	UPROPERTY(EditAnywhere, EditFixedSize, Category="Curve", meta=(EditFixedOrder))
+	UPROPERTY(EditAnywhere, EditFixedSize, Category="Curve", meta=(EditFixedOrder, ScriptNoExport))
 	TArray<FRichCurveKey> Keys;
 };
 
