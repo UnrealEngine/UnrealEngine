@@ -1,0 +1,430 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "RHIRayTracingUtils.h"
+#include "RHIUniformBufferLayoutInitializer.h"
+#include "Async/Async.h"
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace UE::RHICore::PersistentSBT::Tests
+{
+	using UE::RHICore::FPersistentSBTRecordCache;
+
+	struct FTestUniformBuffer final : FRHIUniformBuffer
+	{
+		FRHIBindingInvalidationNotifier Notifier;
+		explicit FTestUniformBuffer(const FRHIUniformBufferLayout* InLayout) : FRHIUniformBuffer(InLayout) {}
+	};
+
+	struct FTestGeometry final : FRHIRayTracingGeometry
+	{
+		mutable FRHIBindingInvalidationNotifier Notifier;
+		explicit FTestGeometry(int32 NumSegments) { Initializer.Segments.SetNum(NumSegments); }
+		void SetNumSegments(int32 NumSegments) { Initializer.Segments.SetNum(NumSegments); }
+	};
+
+	struct FTestPipeline final : FRHIRayTracingPipelineState
+	{
+		FTestPipeline() : FRHIRayTracingPipelineState(FRayTracingPipelineStateInitializer()) {}
+	};
+
+	static FRHIBindingInvalidationNotifier& GetUniformBufferNotifier(FRHIUniformBuffer* UniformBuffer)
+	{
+		return static_cast<FTestUniformBuffer*>(UniformBuffer)->Notifier;
+	}
+
+	static FRHIBindingInvalidationNotifier& GetGeometryNotifier(const FRHIRayTracingGeometry* Geometry)
+	{
+		return static_cast<const FTestGeometry*>(Geometry)->Notifier;
+	}
+
+	struct FFixture
+	{
+		TRefCountPtr<FRHIUniformBufferLayout> Layout = new FRHIUniformBufferLayout(FRHIUniformBufferLayoutInitializer(TEXT("PersistentSBTTest"), 16));
+		TRefCountPtr<FTestUniformBuffer> A = new FTestUniformBuffer(Layout);
+		TRefCountPtr<FTestUniformBuffer> B = new FTestUniformBuffer(Layout);
+		TRefCountPtr<FTestGeometry> Geometry = new FTestGeometry(4);
+		TRefCountPtr<FTestPipeline> Pipeline = new FTestPipeline();
+		TRefCountPtr<FTestPipeline> FallbackPipeline = new FTestPipeline();
+		FPersistentSBTRecordCache Cache{ 16, &GetUniformBufferNotifier, &GetGeometryNotifier };
+	};
+
+	// Uniform buffer arrays must outlive the bindings that point at them, so callers pass storage in.
+	static FRayTracingLocalShaderBindings MakeBinding(ERayTracingLocalShaderBindingType Type, uint32 RecordIndex, const FRHIRayTracingGeometry* Geometry, uint32 SegmentIndex, TArrayView<FRHIUniformBuffer*> UniformBuffers, TArrayView<uint8> LooseData = {})
+	{
+		FRayTracingLocalShaderBindings Binding;
+		Binding.BindingType = Type;
+		Binding.RecordIndex = RecordIndex;
+		Binding.Geometry = Geometry;
+		Binding.SegmentIndex = SegmentIndex;
+		Binding.ShaderIndexInPipeline = RecordIndex + 100;
+		Binding.UserData = RecordIndex + 200;
+		Binding.NumUniformBuffers = (uint16)UniformBuffers.Num();
+		Binding.UniformBuffers = UniformBuffers.GetData();
+		Binding.LooseParameterDataSize = (uint16)LooseData.Num();
+		Binding.LooseParameterData = LooseData.GetData();
+		return Binding;
+	}
+
+	// Same sequence an RHI runs: CheckRecordsUnique, ShouldWrite per written binding on workers, then Update for the batch.
+	static void Write(FPersistentSBTRecordCache& Cache, TConstArrayView<FRayTracingLocalShaderBindings> Bindings, FRHIRayTracingPipelineState* Pipeline)
+	{
+		Cache.CheckRecordsUnique(Bindings);
+		for (const FRayTracingLocalShaderBindings& Binding : Bindings)
+		{
+			if (Binding.BindingType != ERayTracingLocalShaderBindingType::Clear)
+			{
+				Cache.ShouldWrite(Binding, Pipeline);
+			}
+		}
+		Cache.Update(Bindings, Pipeline);
+	}
+
+	static void Clear(FPersistentSBTRecordCache& Cache, uint32 RecordIndex)
+	{
+		FRayTracingLocalShaderBindings Binding;
+		Binding.BindingType = ERayTracingLocalShaderBindingType::Clear;
+		Binding.RecordIndex = RecordIndex;
+		Write(Cache, MakeArrayView(&Binding, 1), nullptr);
+	}
+
+	static TArray<uint32> TakeStaleRecordIndices(FPersistentSBTRecordCache& Cache)
+	{
+		TArray<FPersistentSBTRecordCache::FStaleBatch> Batches;
+		Cache.TakeStaleBindings(Batches);
+		TArray<uint32> Result;
+		for (const FPersistentSBTRecordCache::FStaleBatch& Batch : Batches)
+		{
+			for (const FRayTracingLocalShaderBindings& Binding : Batch.Bindings)
+			{
+				Result.Add(Binding.RecordIndex);
+			}
+		}
+		Result.Sort();
+		return Result;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRHIPersistentSBTRebindTest, "System.RHI.PersistentSBT.Rebind",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FRHIPersistentSBTRebindTest::RunTest(const FString&)
+{
+	using namespace UE::RHICore::PersistentSBT::Tests;
+
+	FFixture F;
+	const uint32 BaseRefs = F.A->GetRefCount();
+	FRHIUniformBuffer* UniformBuffers[] = { F.A, F.B };
+	uint8 LooseData[] = { 1, 2, 3, 4, 5 };
+	const FRayTracingLocalShaderBindings Binding = MakeBinding(ERayTracingLocalShaderBindingType::Persistent, 3, F.Geometry, 1, UniformBuffers, LooseData);
+	Write(F.Cache, MakeArrayView(&Binding, 1), F.Pipeline);
+
+	TestEqual(TEXT("A uniform buffer is referenced while persistent"), F.A->GetRefCount(), BaseRefs + 1);
+	TestEqual(TEXT("The geometry is referenced while persistent"), F.Geometry->GetRefCount(), BaseRefs + 1);
+	TestEqual(TEXT("The pipeline is referenced while persistent"), F.Pipeline->GetRefCount(), BaseRefs + 1);
+	TestFalse(TEXT("Nothing is stale right after the write"), F.Cache.HasStaleRecords());
+
+	// The RHI's binding arrays are transient, so the cache must keep its own copy
+	UniformBuffers[0] = UniformBuffers[1] = nullptr;
+	FMemory::Memzero(LooseData);
+	const uint8 ExpectedLooseData[] = { 1, 2, 3, 4, 5 };
+
+	F.B->Notifier.Notify();
+	TArray<FPersistentSBTRecordCache::FStaleBatch> Batches;
+	F.Cache.TakeStaleBindings(Batches);
+	if (TestEqual(TEXT("One batch"), Batches.Num(), 1) && TestEqual(TEXT("One binding"), Batches[0].Bindings.Num(), 1))
+	{
+		const FRayTracingLocalShaderBindings& Rebind = Batches[0].Bindings[0];
+		TestTrue(TEXT("Batch pipeline"), Batches[0].Pipeline == F.Pipeline);
+		TestTrue(TEXT("Rebinds are persistent"), Rebind.BindingType == ERayTracingLocalShaderBindingType::Persistent);
+		TestEqual(TEXT("Record"), Rebind.RecordIndex, 3u);
+		TestTrue(TEXT("Geometry"), Rebind.Geometry == F.Geometry);
+		TestEqual(TEXT("Segment"), Rebind.SegmentIndex, 1u);
+		TestEqual(TEXT("Shader index"), Rebind.ShaderIndexInPipeline, Binding.ShaderIndexInPipeline);
+		TestEqual(TEXT("User data"), Rebind.UserData, Binding.UserData);
+		TestTrue(TEXT("Uniform buffers"), Rebind.NumUniformBuffers == 2 && Rebind.UniformBuffers[0] == F.A && Rebind.UniformBuffers[1] == F.B);
+		TestTrue(TEXT("Loose data"), Rebind.LooseParameterDataSize == sizeof(ExpectedLooseData) && FMemory::Memcmp(Rebind.LooseParameterData, ExpectedLooseData, sizeof(ExpectedLooseData)) == 0);
+		F.Cache.ShouldWrite(Rebind, F.Pipeline); // The RHI writes rebinds without Update
+	}
+	UniformBuffers[0] = F.A;
+	UniformBuffers[1] = F.B;
+	TestEqual(TEXT("A second take is empty"), TakeStaleRecordIndices(F.Cache).Num(), 0);
+
+	F.Geometry->Notifier.Notify();
+	TestTrue(TEXT("A geometry update marks the record stale"), TakeStaleRecordIndices(F.Cache) == TArray<uint32>{ 3 });
+
+	F.A->Notifier.Notify();
+	Clear(F.Cache, 3);
+	TestEqual(TEXT("Clear drops a pending rebind"), TakeStaleRecordIndices(F.Cache).Num(), 0);
+	TestEqual(TEXT("Clear releases the uniform buffer"), F.A->GetRefCount(), BaseRefs);
+	TestEqual(TEXT("Clear releases the geometry"), F.Geometry->GetRefCount(), BaseRefs);
+	TestEqual(TEXT("Clear releases the pipeline"), F.Pipeline->GetRefCount(), BaseRefs);
+	F.A->Notifier.Notify();
+	TestFalse(TEXT("Clear unregisters the record"), F.Cache.HasStaleRecords());
+
+	// Clear leaves the record in the stale list, so a record stored again and notified is listed twice
+	Write(F.Cache, MakeArrayView(&Binding, 1), F.Pipeline);
+	F.A->Notifier.Notify();
+	Clear(F.Cache, 3);
+	Write(F.Cache, MakeArrayView(&Binding, 1), F.Pipeline);
+	F.A->Notifier.Notify();
+	TestTrue(TEXT("A record stored again is rebound once"), TakeStaleRecordIndices(F.Cache) == TArray<uint32>{ 3 });
+	Clear(F.Cache, 3);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRHIPersistentSBTRegistrationRaceTest, "System.RHI.PersistentSBT.RegistrationRace",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FRHIPersistentSBTRegistrationRaceTest::RunTest(const FString&)
+{
+	using namespace UE::RHICore::PersistentSBT::Tests;
+
+	FFixture F;
+	FRHIUniformBuffer* UniformBuffers[] = { F.A };
+	const FRayTracingLocalShaderBindings Before = MakeBinding(ERayTracingLocalShaderBindingType::Persistent, 0, nullptr, 0, UniformBuffers);
+	const FRayTracingLocalShaderBindings Between = MakeBinding(ERayTracingLocalShaderBindingType::Persistent, 1, F.Geometry, 0, UniformBuffers);
+
+	F.A->Notifier.Notify();
+	F.Cache.ShouldWrite(Before, F.Pipeline);
+	F.Cache.Update(MakeArrayView(&Before, 1), F.Pipeline);
+	TestFalse(TEXT("An update before the write is already in the record"), F.Cache.HasStaleRecords());
+
+	F.Cache.ShouldWrite(Between, F.Pipeline);
+	F.Geometry->Notifier.Notify(); // Lands after the RHI read the geometry but before the record is registered
+	F.Cache.Update(MakeArrayView(&Between, 1), F.Pipeline);
+	TestTrue(TEXT("An update between the write and the registration still rebinds"), TakeStaleRecordIndices(F.Cache) == TArray<uint32>{ 1 });
+
+	Clear(F.Cache, 0);
+	Clear(F.Cache, 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRHIPersistentSBTSharedListenersTest, "System.RHI.PersistentSBT.SharedListeners",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FRHIPersistentSBTSharedListenersTest::RunTest(const FString&)
+{
+	using namespace UE::RHICore::PersistentSBT::Tests;
+
+	FFixture F;
+	const uint32 BaseRefs = F.A->GetRefCount();
+	FRHIUniformBuffer* Twice[] = { F.A, F.A };
+	FRHIUniformBuffer* Once[] = { F.A, nullptr };
+	const FRayTracingLocalShaderBindings Bindings[] =
+	{
+		MakeBinding(ERayTracingLocalShaderBindingType::Persistent, 0, F.Geometry, 0, Twice),
+		MakeBinding(ERayTracingLocalShaderBindingType::Persistent, 1, F.Geometry, 1, Once),
+		MakeBinding(ERayTracingLocalShaderBindingType::Persistent, 2, nullptr, 0, Once),
+	};
+	Write(F.Cache, Bindings, F.Pipeline);
+	TestEqual(TEXT("Each slot holds a reference"), F.A->GetRefCount(), BaseRefs + 4);
+
+	F.A->Notifier.Notify();
+	TestTrue(TEXT("A record registered twice is rebound once"), TakeStaleRecordIndices(F.Cache) == TArray<uint32>{ 0, 1, 2 });
+
+	// Removing record 0's two registrations moves the later ones down the notifier's list
+	Clear(F.Cache, 0);
+	F.A->Notifier.Notify();
+	TestTrue(TEXT("The remaining registrations still reach their records"), TakeStaleRecordIndices(F.Cache) == TArray<uint32>{ 1, 2 });
+
+	Clear(F.Cache, 1);
+	F.A->Notifier.Notify();
+	F.Geometry->Notifier.Notify();
+	TestTrue(TEXT("Only the remaining record goes stale"), TakeStaleRecordIndices(F.Cache) == TArray<uint32>{ 2 });
+
+	Clear(F.Cache, 2);
+
+	// Removing the first of these two registrations moves the second, so Reset must read its index after that move
+	const FRayTracingLocalShaderBindings SelfMove = MakeBinding(ERayTracingLocalShaderBindingType::Persistent, 3, nullptr, 0, Twice);
+	Write(F.Cache, MakeArrayView(&SelfMove, 1), F.Pipeline);
+	Clear(F.Cache, 3);
+	TestEqual(TEXT("Every reference is released"), F.A->GetRefCount(), BaseRefs);
+	TestEqual(TEXT("The geometry is released"), F.Geometry->GetRefCount(), BaseRefs);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRHIPersistentSBTTransientOverrideTest, "System.RHI.PersistentSBT.TransientOverride",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FRHIPersistentSBTTransientOverrideTest::RunTest(const FString&)
+{
+	using namespace UE::RHICore::PersistentSBT::Tests;
+
+	FFixture F;
+	const uint32 BaseRefs = F.A->GetRefCount();
+	FRHIUniformBuffer* UniformBuffers[] = { F.A };
+	const FRayTracingLocalShaderBindings Persistent = MakeBinding(ERayTracingLocalShaderBindingType::Persistent, 5, F.Geometry, 0, UniformBuffers);
+	const FRayTracingLocalShaderBindings Fallback = MakeBinding(ERayTracingLocalShaderBindingType::Transient, 5, F.Geometry, 0, UniformBuffers);
+	Write(F.Cache, MakeArrayView(&Persistent, 1), F.Pipeline);
+
+	F.A->Notifier.Notify();
+	Write(F.Cache, MakeArrayView(&Fallback, 1), F.FallbackPipeline);
+	TestEqual(TEXT("A fallback written after the update already used the current resources"), TakeStaleRecordIndices(F.Cache).Num(), 0);
+	TestEqual(TEXT("The fallback pipeline isn't referenced"), F.FallbackPipeline->GetRefCount(), BaseRefs);
+	TestEqual(TEXT("The persistent references are kept"), F.A->GetRefCount(), BaseRefs + 1);
+
+	F.A->Notifier.Notify();
+	TArray<FPersistentSBTRecordCache::FStaleBatch> Batches;
+	F.Cache.TakeStaleBindings(Batches);
+	if (TestTrue(TEXT("An update after the fallback rebinds the persistent inputs"), Batches.Num() == 1 && Batches[0].Pipeline == F.Pipeline && Batches[0].Bindings.Num() == 1))
+	{
+		F.Cache.ShouldWrite(Batches[0].Bindings[0], F.Pipeline);
+		F.A->Notifier.Notify();
+		TestTrue(TEXT("A rebound record that was overridden goes stale again"), TakeStaleRecordIndices(F.Cache) == TArray<uint32>{ 5 });
+	}
+
+	Clear(F.Cache, 5);
+	const FRayTracingLocalShaderBindings Transient = MakeBinding(ERayTracingLocalShaderBindingType::Transient, 6, F.Geometry, 0, UniformBuffers);
+	Write(F.Cache, MakeArrayView(&Transient, 1), F.Pipeline);
+	F.A->Notifier.Notify();
+	TestFalse(TEXT("Transient records aren't tracked"), F.Cache.HasStaleRecords());
+	TestEqual(TEXT("Transient records hold no references"), F.A->GetRefCount(), BaseRefs);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRHIPersistentSBTBatchingTest, "System.RHI.PersistentSBT.Batching",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FRHIPersistentSBTBatchingTest::RunTest(const FString&)
+{
+	using namespace UE::RHICore::PersistentSBT::Tests;
+
+	FFixture F;
+	FRHIUniformBuffer* UniformBuffers[] = { F.A };
+	const FRayTracingLocalShaderBindings First[] =
+	{
+		MakeBinding(ERayTracingLocalShaderBindingType::Persistent, 0, F.Geometry, 1, UniformBuffers),
+		MakeBinding(ERayTracingLocalShaderBindingType::Persistent, 1, F.Geometry, 3, UniformBuffers),
+	};
+	const FRayTracingLocalShaderBindings Second = MakeBinding(ERayTracingLocalShaderBindingType::Persistent, 2, F.Geometry, 0, UniformBuffers);
+	const FRayTracingLocalShaderBindings InlineOnly = MakeBinding(ERayTracingLocalShaderBindingType::Persistent, 3, F.Geometry, 2, {});
+	Write(F.Cache, First, F.Pipeline);
+	Write(F.Cache, MakeArrayView(&Second, 1), F.FallbackPipeline);
+	Write(F.Cache, MakeArrayView(&InlineOnly, 1), nullptr);
+
+	// A geometry rebuilt with fewer segments must not be bound past its end
+	F.Geometry->SetNumSegments(2);
+	F.Geometry->Notifier.Notify();
+	TArray<FPersistentSBTRecordCache::FStaleBatch> Batches;
+	F.Cache.TakeStaleBindings(Batches);
+	// Three batches with every record under its own pipeline means each pipeline, including none, has exactly one batch
+	const FRHIRayTracingPipelineState* ExpectedPipelines[] = { F.Pipeline, F.Pipeline, F.FallbackPipeline, nullptr };
+	TestEqual(TEXT("Batches"), Batches.Num(), 3);
+	TArray<uint32> RecordIndices;
+	for (const FPersistentSBTRecordCache::FStaleBatch& Batch : Batches)
+	{
+		for (const FRayTracingLocalShaderBindings& Rebind : Batch.Bindings)
+		{
+			RecordIndices.Add(Rebind.RecordIndex);
+			TestTrue(TEXT("Records are batched under their pipeline"), Rebind.RecordIndex < 4 && Batch.Pipeline == ExpectedPipelines[Rebind.RecordIndex]);
+			const bool bSegmentValid = Rebind.SegmentIndex < 2;
+			TestTrue(TEXT("Segments past the end bind no geometry"), (Rebind.Geometry == F.Geometry) == bSegmentValid);
+		}
+	}
+	RecordIndices.Sort();
+	TestTrue(TEXT("Every record is rebound once"), RecordIndices == TArray<uint32>{ 0, 1, 2, 3 });
+
+	for (uint32 RecordIndex = 0; RecordIndex < 4; ++RecordIndex)
+	{
+		Clear(F.Cache, RecordIndex);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRHIPersistentSBTValidationTest, "System.RHI.PersistentSBT.Validation",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FRHIPersistentSBTValidationTest::RunTest(const FString&)
+{
+	using namespace UE::RHICore::PersistentSBT::Tests;
+
+	const uint32 BaseRefs = 1;
+	TRefCountPtr<FTestUniformBuffer> A;
+	TRefCountPtr<FTestGeometry> Geometry;
+	TRefCountPtr<FTestPipeline> Pipeline;
+	{
+		FFixture F;
+		A = F.A;
+		Geometry = F.Geometry;
+		Pipeline = F.Pipeline;
+		FRHIUniformBuffer* UniformBuffers[] = { F.A };
+		uint8 LooseData[] = { 7, 8 };
+		FRayTracingLocalShaderBindings Binding = MakeBinding(ERayTracingLocalShaderBindingType::Persistent, 4, F.Geometry, 2, UniformBuffers, LooseData);
+		Write(F.Cache, MakeArrayView(&Binding, 1), F.Pipeline);
+
+		Binding.BindingType = ERayTracingLocalShaderBindingType::Validation;
+		TestFalse(TEXT("Validation bindings are never written"), F.Cache.ShouldWrite(Binding, F.Pipeline));
+		F.Cache.Update(MakeArrayView(&Binding, 1), F.Pipeline);
+
+		// Records keep their pipeline across RTPSO changes, where the same hit group can have another index. A mismatch fails the test through the ensure, unless it already fired this session.
+		Binding.ShaderIndexInPipeline += 1;
+		TestFalse(TEXT("Validation against a newer pipeline"), F.Cache.ShouldWrite(Binding, F.FallbackPipeline));
+		TestEqual(TEXT("Validation bindings don't change references"), F.A->GetRefCount(), BaseRefs + 2);
+	}
+	TestEqual(TEXT("Destroying the cache releases the uniform buffer"), A->GetRefCount(), BaseRefs);
+	TestEqual(TEXT("Destroying the cache releases the geometry"), Geometry->GetRefCount(), BaseRefs);
+	TestEqual(TEXT("Destroying the cache releases the pipeline"), Pipeline->GetRefCount(), BaseRefs);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRHIPersistentSBTConcurrentNotifyTest, "System.RHI.PersistentSBT.ConcurrentNotify",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FRHIPersistentSBTConcurrentNotifyTest::RunTest(const FString&)
+{
+	using namespace UE::RHICore::PersistentSBT::Tests;
+
+	FFixture F;
+	const uint32 BaseRefs = F.A->GetRefCount();
+	FRHIUniformBuffer* UniformBuffers[] = { F.A, F.B };
+	const FRayTracingLocalShaderBindings Bindings[] =
+	{
+		MakeBinding(ERayTracingLocalShaderBindingType::Persistent, 0, F.Geometry, 0, UniformBuffers),
+		MakeBinding(ERayTracingLocalShaderBindingType::Persistent, 1, F.Geometry, 1, UniformBuffers),
+	};
+
+	// Notify takes the listener lock and calls into the cache while Store and Reset hold it and call into the notifiers
+	std::atomic<bool> bStarted = false;
+	std::atomic<bool> bStop = false;
+	TFuture<void> Notifier = Async(EAsyncExecution::Thread, [&F, &bStarted, &bStop]
+	{
+		bStarted = true;
+		while (!bStop.load(std::memory_order_relaxed))
+		{
+			F.A->Notifier.Notify();
+			F.Geometry->Notifier.Notify();
+		}
+	});
+
+	while (!bStarted)
+	{
+		FPlatformProcess::Yield();
+	}
+
+	TArray<FPersistentSBTRecordCache::FStaleBatch> Batches;
+	for (int32 Iteration = 0; Iteration < 2000; ++Iteration)
+	{
+		Write(F.Cache, Bindings, F.Pipeline);
+		Batches.Reset();
+		F.Cache.TakeStaleBindings(Batches);
+		Clear(F.Cache, 0);
+		Clear(F.Cache, 1);
+	}
+
+	Write(F.Cache, Bindings, F.Pipeline);
+	bStop = true;
+	Notifier.Wait();
+	TakeStaleRecordIndices(F.Cache);
+	F.B->Notifier.Notify();
+	TestTrue(TEXT("A notification after the last write rebinds both records"), TakeStaleRecordIndices(F.Cache) == TArray<uint32>{ 0, 1 });
+
+	Clear(F.Cache, 0);
+	Clear(F.Cache, 1);
+	TestEqual(TEXT("Every uniform buffer reference is released"), F.A->GetRefCount(), BaseRefs);
+	TestEqual(TEXT("Every geometry reference is released"), F.Geometry->GetRefCount(), BaseRefs);
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS
