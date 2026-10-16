@@ -443,7 +443,7 @@ FSharedBuffer WriteParameterStructures(const FShaderParametersMetadata& Root)
 	return MakeSharedBufferFromArray(MoveTemp(Bytes));
 }
 
-TUniquePtr<FParameterStructures> FParameterStructures::Read(FMemoryView Blob, FString& OutError)
+TSharedPtr<const FParameterStructures> FParameterStructures::Read(FMemoryView Blob, FString& OutError)
 {
 	if (!ValidateExternalizedSharedInput(Blob, FExternalizedSharedInputHeader::ParameterStructureMagic, TEXTVIEW("ParameterStructures"), OutError))
 	{
@@ -461,7 +461,7 @@ TUniquePtr<FParameterStructures> FParameterStructures::Read(FMemoryView Blob, FS
 		return nullptr;
 	}
 
-	TUniquePtr<FParameterStructures> Result = MakeUnique<FParameterStructures>();
+	TSharedRef<FParameterStructures> Result = MakeShared<FParameterStructures>();
 	Result->Structures.Reserve(NumStructures);
 	bool bBadReference = false;
 	for (int32 Index = 0; Index < NumStructures; ++Index)

@@ -13,6 +13,7 @@
 #include "Misc/StringBuilder.h"
 #include "Serialization/CompactBinary.h"
 #include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 
@@ -113,7 +114,7 @@ class FParameterStructures
 public:
 	[[nodiscard]] const FShaderParametersMetadata* GetRoot() const { return Structures.IsEmpty() ? nullptr : Structures.Last().Get(); }
 
-	[[nodiscard]] RENDERCORE_API static TUniquePtr<FParameterStructures> Read(FMemoryView Blob, FString& OutError);
+	[[nodiscard]] RENDERCORE_API static TSharedPtr<const FParameterStructures> Read(FMemoryView Blob, FString& OutError);
 
 private:
 	// Strings are referenced by raw pointer from the structures, which are destroyed first.

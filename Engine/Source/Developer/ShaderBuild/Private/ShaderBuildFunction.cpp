@@ -1,0 +1,337 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ShaderBuildFunction.h"
+
+#include "Async/Mutex.h"
+#include "Async/UniqueLock.h"
+#include "Containers/Array.h"
+#include "Containers/Map.h"
+#include "Containers/Set.h"
+#include "DerivedDataBuildFunctionFactory.h"
+#include "DerivedDataBuildVersion.h"
+#include "DerivedDataCacheKey.h"
+#include "DerivedDataCachePolicy.h"
+#include "DerivedDataValueId.h"
+#include "Interfaces/IShaderFormat.h"
+#include "IO/IoHash.h"
+#include "Logging/LogMacros.h"
+#include "Misc/StringBuilder.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ShaderBuildSchema.h"
+#include "ShaderCompilerCore.h"
+#include "ShaderCompilerJobTypes.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
+#include "UObject/NameTypes.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogShaderBuild, Log, All);
+
+// Version for the build code and the schema. Shader formats and compilers are covered by IShaderFormat::GetVersion.
+static constexpr FGuid ShaderBuildFunctionVersion("5d0f1ac4-6f4e-4f0a-9f3b-0b6a9c1d2e77");
+static constexpr FGuid ShaderSingleBuildFunctionVersion("3c61f0e9-8d2a-4b47-a1f5-7e09c4d2b813");
+static constexpr FGuid ShaderPipelineBuildFunctionVersion("a7e2c94b-31d8-4b6e-9c05-5f8d1e3b7a62");
+
+namespace UE::ShaderBuild
+{
+
+/** Parameter structures are a bounded set, so closures are kept for the lifetime of the process, keyed by hash. */
+static TSharedPtr<const FParameterStructures> FindOrReadParameterStructures(const FSharedBuffer& Blob, FString& OutError)
+{
+	static FMutex Mutex;
+	static TMap<FIoHash, TSharedPtr<const FParameterStructures>> Cache;
+
+	const FIoHash Hash = FIoHash::HashBuffer(Blob);
+	{
+		TUniqueLock Lock(Mutex);
+		if (const TSharedPtr<const FParameterStructures>* Existing = Cache.Find(Hash))
+		{
+			return *Existing;
+		}
+	}
+
+	TSharedPtr<const FParameterStructures> Read = FParameterStructures::Read(Blob, OutError);
+	if (!Read)
+	{
+		return nullptr;
+	}
+
+	TUniqueLock Lock(Mutex);
+	// Keep the first if a concurrent build added it, so that every build shares one instance.
+	return Cache.FindOrAdd(Hash, MoveTemp(Read));
+}
+
+static bool CheckFormat(const IShaderFormat& ShaderFormat, FName FunctionFormat, FName JobFormat, uint32 HostFormatVersion, FString& OutError)
+{
+	if (JobFormat != FunctionFormat)
+	{
+		OutError = WriteToString<128>("Shader format ", JobFormat, " does not match the format ", FunctionFormat, " of this function.");
+		return false;
+	}
+
+	if (const uint32 FormatVersion = ShaderFormat.GetVersion(FunctionFormat); FormatVersion != HostFormatVersion)
+	{
+		OutError = WriteToString<128>("Mismatched shader version for format ", FunctionFormat,
+			": found version ", FormatVersion, " but expected ", HostFormatVersion, ".");
+		return false;
+	}
+	return true;
+}
+
+static FSharedBuffer FindJobInput(const DerivedData::FBuildContext& Context, FAnsiStringView Key, int32 StageIndex)
+{
+	return StageIndex == INDEX_NONE ? Context.FindInput(Key) : Context.FindInput(MakeStageKey(Key, StageIndex));
+}
+
+static bool LoadJobInputs(
+	const DerivedData::FBuildContext& Context,
+	int32 StageIndex,
+	FShaderCompileJob& Job,
+	TArray<TSharedPtr<const FParameterStructures>>& OutParameterStructures,
+	FString& OutError)
+{
+	auto LoadSource = [&Context, StageIndex](FAnsiStringView Key, FShaderPreprocessOutput& PreprocessOutput) -> bool
+	{
+		const FSharedBuffer Source = FindJobInput(Context, Key, StageIndex);
+		if (Source.IsNull())
+		{
+			return false;
+		}
+		TArray<uint8>& Compressed = PreprocessOutput.EditSource().EditCompressed();
+		Compressed.Reset();
+		Compressed.Append(static_cast<const uint8*>(Source.GetData()), int32(Source.GetSize()));
+		return !Compressed.IsEmpty();
+	};
+
+	if (!LoadSource(SourceKey, Job.PreprocessOutput))
+	{
+		OutError = "Missing source input.";
+		return false;
+	}
+	if (Job.SecondaryPreprocessOutput && !LoadSource(SecondarySourceKey, *Job.SecondaryPreprocessOutput))
+	{
+		OutError = "Missing secondary source input.";
+		return false;
+	}
+
+	if (const FSharedBuffer SharedEnvironment = FindJobInput(Context, SharedEnvironmentKey, StageIndex))
+	{
+		FShaderCompilerEnvironment Environment;
+		if (!ReadSharedEnvironment(SharedEnvironment, Environment, OutError))
+		{
+			return false;
+		}
+		Job.Input.Environment.Merge(Environment);
+	}
+
+	if (const FSharedBuffer Blob = FindJobInput(Context, ParameterStructuresKey, StageIndex))
+	{
+		TSharedPtr<const FParameterStructures> ParameterStructures = FindOrReadParameterStructures(Blob, OutError);
+		if (!ParameterStructures)
+		{
+			return false;
+		}
+		Job.Input.RootParametersStructure = ParameterStructures->GetRoot();
+		OutParameterStructures.Add(MoveTemp(ParameterStructures));
+	}
+
+	return true;
+}
+
+FGuid FShaderBuildFunctionBase::ComposeVersion(const FGuid& KindVersion, const FGuid& ModuleVersion, FName Format, uint32 FormatVersion)
+{
+	DerivedData::FBuildVersionBuilder Builder;
+	Builder << ShaderBuildFunctionVersion;
+	Builder << KindVersion;
+	Builder << UE_SHADER_CACHE_VERSION;
+	Builder << ShaderCompileWorkerInputVersion;
+	Builder << ShaderCompileWorkerOutputVersion;
+	Builder << ModuleVersion;
+	Builder << Format; // Format name is part of the version because formats can share a FormatVersion.
+	Builder << FormatVersion;
+	return Builder.Build();
+}
+
+FShaderBuildFunctionBase::FShaderBuildFunctionBase(
+	const IShaderFormat& InShaderFormat,
+	FName InFormat,
+	EShaderBuildFunction Kind,
+	const FGuid& ModuleVersion)
+	: ShaderFormat(InShaderFormat)
+	, Format(InFormat)
+	, Name(MakeShaderBuildFunctionName(InFormat, Kind))
+	, Version(ComposeVersion(
+		Kind == EShaderBuildFunction::Pipeline ? ShaderPipelineBuildFunctionVersion : ShaderSingleBuildFunctionVersion,
+		ModuleVersion,
+		InFormat,
+		InShaderFormat.GetVersion(InFormat)))
+{
+}
+
+void FShaderBuildFunctionBase::ConfigureBuild(DerivedData::FBuildConfigContext& Context) const
+{
+	using namespace DerivedData;
+
+	Context.SetTypeName(UTF8TEXTVIEW("Shader"));
+	Context.SetCacheBucket(FCacheBucket(ANSITEXTVIEW("ShaderBuild")));
+	Context.SetCachePolicyMask(~ECachePolicy::Default);
+}
+
+FShaderBuildFunction::FShaderBuildFunction(const IShaderFormat& InShaderFormat, FName InFormat, const FGuid& ModuleVersion)
+	: FShaderBuildFunctionBase(InShaderFormat, InFormat, EShaderBuildFunction::Shader, ModuleVersion)
+{
+}
+
+void FShaderBuildFunction::Configure(DerivedData::FBuildConfigContext& Context) const
+{
+	ConfigureBuild(Context);
+}
+
+void FShaderBuildFunction::Build(DerivedData::FBuildContext& Context) const
+{
+	using namespace DerivedData;
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderBuildFunction::Build);
+
+	// Errors go to the context because FSCWErrorCode is process-wide and builds may run concurrently.
+	FShaderCompileJob Job;
+	FString Error;
+
+	uint32 HostFormatVersion = 0;
+	if (!ReadConstants(Context.FindConstant(ConstantsKey), Job, HostFormatVersion, Error) ||
+		!CheckFormat(ShaderFormat, Format, Job.Input.ShaderFormat, HostFormatVersion, Error))
+	{
+		Context.AddError(Error);
+		return;
+	}
+
+	TArray<TSharedPtr<const FParameterStructures>> ParameterStructures;
+	if (!LoadJobInputs(Context, INDEX_NONE, Job, ParameterStructures, Error))
+	{
+		Context.AddError(Error);
+		return;
+	}
+
+	CompileShader({ &ShaderFormat }, Job);
+
+	static const FValueId OutputId = FValueId::FromName(OutputKey);
+	Context.AddValue(OutputId, WriteOutput(Job));
+}
+
+FShaderPipelineBuildFunction::FShaderPipelineBuildFunction(const IShaderFormat& InShaderFormat, FName InFormat, const FGuid& ModuleVersion)
+	: FShaderBuildFunctionBase(InShaderFormat, InFormat, EShaderBuildFunction::Pipeline, ModuleVersion)
+{
+}
+
+void FShaderPipelineBuildFunction::Configure(DerivedData::FBuildConfigContext& Context) const
+{
+	ConfigureBuild(Context);
+}
+
+void FShaderPipelineBuildFunction::Build(DerivedData::FBuildContext& Context) const
+{
+	using namespace DerivedData;
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderPipelineBuildFunction::Build);
+
+	FString PipelineName;
+	FString Error;
+	uint32 HostFormatVersion = 0;
+	TUniquePtr<FShaderPipelineCompileJob> Job = ReadPipelineConstants(Context.FindConstant(ConstantsKey), PipelineName, HostFormatVersion, Error);
+	if (!Job || !CheckFormat(ShaderFormat, Format, Job->StageJobs[0]->Input.ShaderFormat, HostFormatVersion, Error))
+	{
+		Context.AddError(Error);
+		return;
+	}
+
+	TArray<TSharedPtr<const FParameterStructures>> ParameterStructures;
+	for (int32 StageIndex = 0; StageIndex < Job->StageJobs.Num(); ++StageIndex)
+	{
+		if (!LoadJobInputs(Context, StageIndex, *Job->StageJobs[StageIndex], ParameterStructures, Error))
+		{
+			Context.AddError(WriteToString<256>(TEXT("Pipeline '"), PipelineName, TEXT("' stage "), StageIndex, TEXT(": "), Error));
+			return;
+		}
+	}
+
+	CompileShaderPipeline({ &ShaderFormat }, Job.Get());
+
+	for (int32 StageIndex = 0; StageIndex < Job->StageJobs.Num(); ++StageIndex)
+	{
+		Context.AddValue(FValueId::FromName(MakeStageKey(OutputKey, StageIndex)), WriteOutput(*Job->StageJobs[StageIndex]));
+	}
+}
+
+/** Names of the functions registered by every FShaderBuildFunctions, to reject formats whose names collide after normalization. */
+struct FRegisteredFunctionNames
+{
+	FMutex Mutex;
+	TSet<FUtf8SharedString> Names;
+};
+
+static FRegisteredFunctionNames& GetRegisteredFunctionNames()
+{
+	static FRegisteredFunctionNames RegisteredNames;
+	return RegisteredNames;
+}
+
+FShaderBuildFunctions::FShaderBuildFunctions() = default;
+
+FShaderBuildFunctions::~FShaderBuildFunctions()
+{
+	Unregister();
+}
+
+void FShaderBuildFunctions::Register(TNotNull<const IShaderFormat*> ShaderFormat, const FGuid& ModuleVersion)
+{
+	using namespace DerivedData;
+
+	if (!ShaderFormat->CanCompileBinaryShaders())
+	{
+		return;
+	}
+
+	// The name is reserved before the factory is constructed because the factory registers the function on construction.
+	FRegisteredFunctionNames& RegisteredNames = GetRegisteredFunctionNames();
+	auto TryReserveName = [&RegisteredNames](FName Format, EShaderBuildFunction Kind)
+	{
+		const FUtf8SharedString Name = MakeShaderBuildFunctionName(Format, Kind);
+		bool bIsAlreadyRegistered = false;
+		{
+			TUniqueLock Lock(RegisteredNames.Mutex);
+			RegisteredNames.Names.Add(Name, &bIsAlreadyRegistered);
+		}
+		UE_CLOGF(bIsAlreadyRegistered, LogShaderBuild, Error,
+			"Build function %ls is already registered. Shader formats must have distinct names after normalization.", *FString(FUtf8StringView(Name)));
+		return !bIsAlreadyRegistered;
+	};
+
+	TArray<FName> Formats;
+	ShaderFormat->GetSupportedFormats(Formats);
+	for (const FName Format : Formats)
+	{
+		if (TryReserveName(Format, EShaderBuildFunction::Shader))
+		{
+			Factories.Add(MakeUnique<TBuildFunctionFactory<FShaderBuildFunction>>(*ShaderFormat, Format, ModuleVersion));
+		}
+		if (TryReserveName(Format, EShaderBuildFunction::Pipeline))
+		{
+			Factories.Add(MakeUnique<TBuildFunctionFactory<FShaderPipelineBuildFunction>>(*ShaderFormat, Format, ModuleVersion));
+		}
+	}
+}
+
+void FShaderBuildFunctions::Unregister()
+{
+	if (!Factories.IsEmpty())
+	{
+		FRegisteredFunctionNames& RegisteredNames = GetRegisteredFunctionNames();
+		TUniqueLock Lock(RegisteredNames.Mutex);
+		for (const TUniquePtr<DerivedData::IBuildFunctionFactory>& Factory : Factories)
+		{
+			RegisteredNames.Names.Remove(Factory->GetFunction().GetName());
+		}
+		Factories.Empty();
+	}
+}
+
+} // UE::ShaderBuild
