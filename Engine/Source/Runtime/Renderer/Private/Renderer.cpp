@@ -134,7 +134,7 @@ void FRendererModule::StartupModule()
 	}
 #endif
 
-	if (FApp::CanEverRender() && !FApp::IsUnattended())
+	if (FApp::CanEverRender())
 	{
 		FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
 		{
