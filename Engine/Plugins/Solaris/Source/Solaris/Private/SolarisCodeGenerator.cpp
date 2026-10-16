@@ -29,6 +29,7 @@
 #include "VerseVM/VBPVMFunctionProperty.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMVerseClass.h"
+#include "VerseVM/VVMVerseFunction.h"
 #include "VerseDynamicallyTypedValueLibrary.h"
 #include "VerseTask.h"
 #include "VerseProfilingLibrary.h"
@@ -224,6 +225,32 @@ FCodeGenerator::FCodeGenerator(
 {
 	ULANG_ASSERTF(InTargetFunction->Script.Num() == 0 || EnumHasAnyFlags(InTargetFunction->GetOuterUClass()->ClassFlags, CLASS_Native), "The script container of the target function must be empty prior to new code generation.");
 
+	bool bCanRunOnClient{false};
+	if (InDefinition)
+	{
+		if (InDefinition->_EnclosingScope.CanAccessEpicInternal())
+		{
+			bCanRunOnClient = true;
+		}
+		else if (auto* Func = InDefinition->AsNullable<uLang::CFunction>())
+		{
+			bCanRunOnClient = Func->CanBeCalledFromPredicts();
+		}
+	}
+
+	// Recorded even when the AutoRTFM guard below is not emitted, so client cooks other than Windows and Linux can strip the bytecode.
+	if (UVerseFunction* TargetVerseFunction = Cast<UVerseFunction>(InTargetFunction))
+	{
+		if (bCanRunOnClient)
+		{
+			EnumRemoveFlags(TargetVerseFunction->VerseFunctionFlags, EVerseFunctionFlags::CannotRunOnClient);
+		}
+		else
+		{
+			EnumAddFlags(TargetVerseFunction->VerseFunctionFlags, EVerseFunctionFlags::CannotRunOnClient);
+		}
+	}
+
 	// Need to be first in function, without the FScopedScriptLayer other instructions may, and will, be inserted before.
 	{
 		FScopedScriptLayer TempLayer(ScriptWriter);
@@ -232,19 +259,6 @@ FCodeGenerator::FCodeGenerator(
 		{
 			ScriptWriter << EX_JumpIfNot;
 			AutoRTFMStartLabel = ScriptWriter.EmitJumpTarget();
-
-			bool bCanRunOnClient{false};
-			if (InDefinition)
-			{
-				if (InDefinition->_EnclosingScope.CanAccessEpicInternal())
-				{
-					bCanRunOnClient = true;
-				}
-				else if (auto* Func = InDefinition->AsNullable<uLang::CFunction>())
-				{
-					bCanRunOnClient = Func->CanBeCalledFromPredicts();
-				}
-			}
 
 			UFunction* StmEnabled = UVerseStmLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UVerseStmLibrary, StmEnabled));
 			ScriptWriter << EX_CallMath;

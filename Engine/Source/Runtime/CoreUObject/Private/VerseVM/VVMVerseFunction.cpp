@@ -26,6 +26,27 @@ static FAutoConsoleVariableRef CVarStripInitCDOFromClientCooks(
 	TEXT("Verse.StripInitCDOFromClientCooks"),
 	GStripInitCDOFromClientCooks,
 	TEXT("Exclude $InitCDO functions from client cooks. 0: off, 1: clients other than Windows and Linux, 2: all clients (Windows and Linux client cooks are shared with the cooked editor)."));
+
+static int32 GStripServerOnlyBytecodeFromClientCooks = 1;
+static FAutoConsoleVariableRef CVarStripServerOnlyBytecodeFromClientCooks(
+	TEXT("Verse.StripServerOnlyBytecodeFromClientCooks"),
+	GStripServerOnlyBytecodeFromClientCooks,
+	TEXT("Cook Verse functions that cannot run on clients without their bytecode in client cooks. 0: off, 1: clients other than Windows and Linux, 2: all clients (Windows and Linux client cooks are shared with the cooked editor)."));
+
+namespace
+{
+bool IsStrippedClientCook(const ITargetPlatform* TargetPlatform, int32 StripMode)
+{
+	// Windows and Linux client cooks are also the base of the cooked editor on those platforms.
+	static const FName WindowsPlatformName(TEXT("Windows"));
+	static const FName LinuxPlatformName(TEXT("Linux"));
+	const FName IniPlatformName = TargetPlatform->GetPlatformInfo().IniPlatformName;
+	return StripMode > 0
+		&& !TargetPlatform->IsServerOnly()
+		&& !TargetPlatform->AllowsEditorObjects()
+		&& (StripMode > 1 || (IniPlatformName != WindowsPlatformName && IniPlatformName != LinuxPlatformName));
+}
+} // namespace
 #endif
 
 #if WITH_VERSE_BPVM
@@ -82,15 +103,7 @@ bool UVerseFunction::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPla
 #if WITH_EDITOR
 	// $InitCDO only runs while the Verse compiler builds the CDO, and clients never compile Verse.
 	// Servers and editors compile against loaded classes, which requires $InitCDO to exist on them.
-	// Windows and Linux client cooks are also the base of the cooked editor on those platforms.
-	static const FName WindowsPlatformName(TEXT("Windows"));
-	static const FName LinuxPlatformName(TEXT("Linux"));
-	const FName IniPlatformName = TargetPlatform->GetPlatformInfo().IniPlatformName;
-	if (GStripInitCDOFromClientCooks > 0
-		&& GetFName() == UVerseClass::InitCDOFunctionName
-		&& !TargetPlatform->IsServerOnly()
-		&& !TargetPlatform->AllowsEditorObjects()
-		&& (GStripInitCDOFromClientCooks > 1 || (IniPlatformName != WindowsPlatformName && IniPlatformName != LinuxPlatformName)))
+	if (GetFName() == UVerseClass::InitCDOFunctionName && IsStrippedClientCook(TargetPlatform, GStripInitCDOFromClientCooks))
 	{
 		return false;
 	}
@@ -135,7 +148,24 @@ void UVerseFunction::Serialize(FArchive& Ar)
 	}
 	else
 	{
+#if WITH_EDITOR
+		// Keeps the function and its signature for reflection; only the never executed body is dropped.
+		TArray<uint8> ServerOnlyScript;
+		const ITargetPlatform* CookingTarget = Ar.CookingTarget();
+		if (CookingTarget
+			&& EnumHasAnyFlags(VerseFunctionFlags, EVerseFunctionFlags::CannotRunOnClient)
+			&& IsStrippedClientCook(CookingTarget, GStripServerOnlyBytecodeFromClientCooks))
+		{
+			ServerOnlyScript = MoveTemp(Script);
+		}
+#endif
 		Super::Serialize(Ar);
+#if WITH_EDITOR
+		if (!ServerOnlyScript.IsEmpty())
+		{
+			Script = MoveTemp(ServerOnlyScript);
+		}
+#endif
 	}
 
 	Ar << AlternateName;

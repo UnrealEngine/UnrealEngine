@@ -22,7 +22,9 @@ enum class EVerseFunctionFlags : uint32
 	UHTNative = 0x00000001u,
 	UHTTaskUpdate = 0x00000002u,
 	AccessibleFromEngineGameplay = 0x00000004u,
-	CanAccessEpicInternal = 0x00000008u
+	CanAccessEpicInternal = 0x00000008u,
+	// Creator code that is neither epic_internal nor callable from <predicts>: clients never run it (SOL-4610).
+	CannotRunOnClient = 0x00000010u
 };
 ENUM_CLASS_FLAGS(EVerseFunctionFlags)
 
