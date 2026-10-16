@@ -517,6 +517,12 @@ namespace PyUtil
 	bool IsWrappedCopy(PyObject* InPyObj);
 
 	/**
+	 * Whether the memory referenced by the given Python object is still valid to access.
+	 * A wrapped reference's owner chain only keeps the owner wrappers alive, so once the Unreal object at the root of the chain is destroyed, the memory it referenced is freed.
+	 */
+	bool IsWrappedValueMemoryValid(PyObject* InPyObj);
+
+	/**
 	 * Validate that the given property can be read from the given struct, using the same gate as GetPropertyValue but without getting the value (will set an error state on failure).
 	 */
 	bool ValidateCanGetPropertyValue(const UStruct* InStruct, const FProperty* InProp, const char* InAttributeName, const TCHAR* InErrorCtxt);

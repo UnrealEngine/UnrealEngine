@@ -234,6 +234,12 @@ bool FPyWrapperStruct::ValidateInternalState(FPyWrapperStruct* InSelf)
 		return false;
 	}
 
+	if (!PyUtil::IsWrappedValueMemoryValid((PyObject*)InSelf))
+	{
+		PyUtil::SetPythonError(PyExc_Exception, Py_TYPE(InSelf), TEXT("Struct is no longer valid as the object that owns it has been destroyed"));
+		return false;
+	}
+
 	return true;
 }
 

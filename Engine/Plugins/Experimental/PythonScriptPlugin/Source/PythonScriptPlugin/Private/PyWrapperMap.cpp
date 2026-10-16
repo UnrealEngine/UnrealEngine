@@ -845,6 +845,12 @@ bool FPyWrapperMap::ValidateInternalState(FPyWrapperMap* InSelf)
 		return false;
 	}
 
+	if (!PyUtil::IsWrappedValueMemoryValid((PyObject*)InSelf))
+	{
+		PyUtil::SetPythonError(PyExc_Exception, Py_TYPE(InSelf), TEXT("Map is no longer valid as the object that owns it has been destroyed"));
+		return false;
+	}
+
 	return true;
 }
 
@@ -854,6 +860,11 @@ FPyWrapperMap* FPyWrapperMap::CastPyObject(PyObject* InPyObject, FPyConversionRe
 
 	if (PyObject_TypeCheck(InPyObject, &PyWrapperMapType))
 	{
+		if (!ValidateInternalState((FPyWrapperMap*)InPyObject))
+		{
+			return nullptr;
+		}
+
 		SetOptionalPyConversionResult(FPyConversionResult::Success(), OutCastResult);
 
 		Py_INCREF(InPyObject);

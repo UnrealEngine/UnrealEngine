@@ -1395,6 +1395,28 @@ bool IsWrappedCopy(PyObject* InPyObj)
 	return GetWrappedValueOwnerContext(InPyObj, bIsCopy) && bIsCopy;
 }
 
+bool IsWrappedValueMemoryValid(PyObject* InPyObj)
+{
+	for (PyObject* PyObj = InPyObj; PyObj;)
+	{
+		if (PyObject_TypeCheck(PyObj, &PyWrapperObjectType))
+		{
+			// GC clears the instance of a wrapped object once it's destroyed
+			return ((FPyWrapperObject*)PyObj)->ObjectInstance != nullptr;
+		}
+
+		bool bIsCopy = false;
+		const FPyWrapperOwnerContext* OwnerContext = GetWrappedValueOwnerContext(PyObj, bIsCopy);
+		if (!OwnerContext || bIsCopy)
+		{
+			break;
+		}
+		PyObj = OwnerContext->GetOwnerObject();
+	}
+
+	return true;
+}
+
 namespace
 {
 
