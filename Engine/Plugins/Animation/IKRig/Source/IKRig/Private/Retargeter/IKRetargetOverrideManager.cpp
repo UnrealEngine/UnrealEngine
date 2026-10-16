@@ -122,7 +122,7 @@ void FIKRetargetRuntimeOverrideManager::UpdateFullListOfOverrideSets(FIKRetarget
 	
 	for (const FName& OverrideSetName : InOverrideSetsToApply)
 	{
-		TArray<FName> CurrentChain;
+		TArray<FName, TInlineAllocator<8>> CurrentChain;
 		FName CurrentName = OverrideSetName;
 		while (CurrentName != NAME_None)
 		{
@@ -164,40 +164,8 @@ void FIKRetargetRuntimeOverrideManager::RebuildCache(FIKRetargetProcessor& Proce
 	
 	const UPropertyBag* BagStruct = InVariables ? InVariables->GetPropertyBagStruct() : nullptr;
 
-	// first we calculate total memory needed for the pool
-	int32 TotalPoolSize = 0;
-	for (const FName& ProfileName : OverrideSetsToApply)
-	{
-		const FRetargetOverrideSet* OverrideSet = Asset->GetOverrideSetByName(ProfileName);
-		if (!OverrideSet)
-		{
-			continue;
-		}
-		
-		for (const FRetargetOpOverrides& OpOverrides : OverrideSet->OpOverrides)
-		{
-			const UScriptStruct* OpScriptStruct = OpOverrides.ScriptStruct;
-			if (!ensure(OpScriptStruct))
-			{
-				continue;
-			}
-
-			for (const FRetargetOpPropertyOverride& PropOverride : OpOverrides.PropertyOverrides)
-			{
-				TArray<FRetargetOpPropertyOverride::FPropertySegment> Segments;
-				if (FRetargetOpPropertyOverride::GetSegmentsFromProperyPath(PropOverride.GetPropertyPath(), OpScriptStruct, Segments))
-				{
-					if (FProperty* LeafProp = FRetargetOpPropertyOverride::GetLeafProperty(Segments))
-					{
-						TotalPoolSize += LeafProp->GetSize();
-					}
-				}
-			}
-		}
-	}
-	CachedValuePool.Reserve(TotalPoolSize);
-
-	// now bake values into the pool and cache the pointers
+	// bake values into the pool and cache the pointers
+	// NOTE: Drop pre-alloc since parsing is slower than alloc
 	for (const FName& ProfileName : OverrideSetsToApply)
 	{
 		const FRetargetOverrideSet* OverrideSet = Asset->GetOverrideSetByName(ProfileName);
