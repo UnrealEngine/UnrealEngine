@@ -307,6 +307,15 @@ DEFINE_LOG_CATEGORY_STATIC(LogEditor, Log, All);
 //////////////////////////////////////////////////////////////////////////
 // Globals
 
+namespace EditorEnginePrivate
+{
+	// Set while UEditorEngine::Tick or the modal-loop audio update runs, so a modal loop entered from either skips its audio update
+	static bool bIsModalAudioUpdateBlocked = false;
+
+	// Game ticking state UEditorEngine::Tick last passed to the audio devices, reused by modal loops so they never change the pause state
+	static bool bLastAudioGameTicking = true;
+}
+
 namespace PrivateEditorSelection
 {
 
@@ -1355,6 +1364,43 @@ void UEditorEngine::Init(IEngineLoop* InEngineLoop)
 
 	IAssetRegistry::GetChecked().OnInMemoryAssetCreated().AddUObject(this, &UEditorEngine::OnAssetCreated);
 
+	// Modal windows block the editor tick that updates audio, so sounds previewed from a modal would never start.
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().GetOnModalLoopTickEvent().AddWeakLambda(this, [this](float InDeltaTime)
+		{
+			// Some editor operations broadcast this event by hand without a modal open, so require an actual modal window.
+			const bool bModalOpen = FSlateApplication::Get().GetActiveModalWindow().IsValid();
+
+			// Skip modals raised mid-frame (world ticks, PIE startup, an audio update already in progress) or during PIE teardown; modals opened from UI input run outside the engine tick.
+			const bool bEngineMidFrame = EditorEnginePrivate::bIsModalAudioUpdateBlocked || GIsPlayInEditorWorld || bIsEndingPlay;
+
+			if (AudioDeviceManager && bModalOpen && !bEngineMidFrame)
+			{
+				// A nested modal opened from inside this update must not re-enter it.
+				TGuardValue<bool> ModalAudioUpdateGuard(EditorEnginePrivate::bIsModalAudioUpdateBlocked, true);
+
+				// Audio reads its frame time from FApp, which the modal loop does not advance.
+				TGuardValueAccessors<double> DeltaTimeGuard(FApp::GetDeltaTime, FApp::SetDeltaTime, InDeltaTime);
+
+				const bool bSwitchToPlayWorld = PlayWorld != nullptr;
+				UWorld* OldGWorld = nullptr;
+
+				if (bSwitchToPlayWorld)
+				{
+					OldGWorld = SetPlayInEditorWorld(PlayWorld);
+				}
+
+				AudioDeviceManager->UpdateActiveAudioDevices(EditorEnginePrivate::bLastAudioGameTicking);
+
+				if (bSwitchToPlayWorld)
+				{
+					RestoreEditorWorld(OldGWorld);
+				}
+			}
+		});
+	}
+
 	UE::Editor::PIE::OnBegin.AddLambda([](bool)
 	{
 		FTextLocalizationManager::Get().PushAutoEnableGameLocalizationPreview();
@@ -1744,6 +1790,11 @@ void UEditorEngine::FinishDestroy()
 		FWorldDelegates::OnSeamlessTravelTransition.RemoveAll(this);
 		GetMutableDefault<UEditorStyleSettings>()->OnSettingChanged().RemoveAll(this);
 
+		if (FSlateApplication::IsInitialized())
+		{
+			FSlateApplication::Get().GetOnModalLoopTickEvent().RemoveAll(this);
+		}
+
 		FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>("AssetRegistry");
 		if (AssetRegistryModule)
 		{
@@ -1825,6 +1876,8 @@ void UEditorEngine::AddReferencedObjects(UObject* InThis, FReferenceCollector& C
 
 void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 {
+	TGuardValue<bool> ModalAudioUpdateGuard(EditorEnginePrivate::bIsModalAudioUpdateBlocked, true);
+
 	NETWORK_PROFILER(GNetworkProfiler.TrackFrameBegin());
 
 	UWorld* CurrentGWorld = GWorld;
@@ -2565,7 +2618,8 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 		}
 
 		// Update audio device.
-		AudioDeviceManager->UpdateActiveAudioDevices((!PlayWorld && bIsLevelEditorAudioEnabled) || (PlayWorld && !PlayWorld->IsPaused()));
+		EditorEnginePrivate::bLastAudioGameTicking = (!PlayWorld && bIsLevelEditorAudioEnabled) || (PlayWorld && !PlayWorld->IsPaused());
+		AudioDeviceManager->UpdateActiveAudioDevices(EditorEnginePrivate::bLastAudioGameTicking);
 		if (bEndPlayMapThisFrame)
 		{
 			// Shutdown all audio devices if we've requested end playmap now to avoid issues with GC running
