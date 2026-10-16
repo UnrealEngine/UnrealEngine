@@ -5,7 +5,6 @@
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
 #include "UAF/ValueRuntime/Transformers/Extrapolate.h"
-#include "UAF/ValueRuntime/Transformers/Normalize.h"
 
 namespace UE::UAF
 {
@@ -70,7 +69,6 @@ namespace UE::UAF
 				TransformSettings.ScaleThreshold = Settings.ScaleThreshold;
 
 				Transformers::FExtrapolateTowards::Apply(Evaluator.GetTransformerMap(), PrevSource, CurrSource, PrevTarget, CurrTarget, TransformSettings, Output);
-				Transformers::FNormalize::Apply(Evaluator.GetTransformerMap(), Output);
 			}
 			// Otherwise simply return the Current Source Pose
 			else

@@ -12,8 +12,15 @@
 #include "UAF/AnimOpCore/UAFAnimOpArrayView.h"
 #include "UAF/AnimOpCore/UAFAnimOpTuple.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
+#include "UAF/AnimOps/Montage/UAFPerBoneApplyAdditiveAnimOp.h"
+#include "UAF/AnimOps/Montage/UAFPerBoneBlendAnimOp.h"
+#include "UAF/AnimOps/UAFApplyAdditiveAnimOp.h"
 #include "UAF/AnimOps/UAFBlendAccumulateAnimOp.h"
 #include "UAF/AnimOps/UAFBlendOverwriteAnimOp.h"
+#include "UAF/AnimOps/UAFBlendTwoAnimOp.h"
+#include "UAF/AnimOps/UAFBlendTwoPerValueAnimOp.h"
+#include "UAF/AnimOps/UAFExtrapolateTowardsPoseAnimOp.h"
+#include "UAF/AnimOps/UAFInertializePoseAnimOp.h"
 #include "UAF/AnimOps/UAFNormalizeAnimOp.h"
 #include "UAF/ValueRuntime/PoseValueBundle.h"
 #include "UObject/Package.h"
@@ -123,6 +130,80 @@ namespace UE::UAF::Tests::ValidateAnimOpOutput
 	using FPushNaNPoseAnimOp = TPushPoseAnimOp<ERootTransform::NaN>;
 	using FPushUnnormalizedPoseAnimOp = TPushPoseAnimOp<ERootTransform::Unnormalized>;
 	using FPushAllowedUnnormalizedPoseAnimOp = TPushPoseAnimOp<ERootTransform::Unnormalized, true>;
+
+	// Pushes an identity pose with the specified root transform, in the specified value space
+	struct FPushTransformPoseAnimOp : public FUAFAnimOp
+	{
+		UAF_DECLARE_ANIMOP(FPushTransformPoseAnimOp)
+
+		explicit FPushTransformPoseAnimOp(const FTransform& InRootTransform, FValueSpace InValueSpace = FValueSpace(EValueSpaceType::Local))
+			: FUAFAnimOp(0, 1)
+			, RootTransform(InRootTransform)
+			, ValueSpace(InValueSpace)
+		{
+			InitializeAs<FPushTransformPoseAnimOp>();
+		}
+
+		virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override
+		{
+			FPoseValueBundleStack Pose(Evaluator.GetActiveNamedSet());
+			Pose.InitPoseWithValueSpace(ValueSpace);
+
+			TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Pose.FindBoneTransforms();
+			REQUIRE(BoneTransforms != nullptr);
+			REQUIRE(BoneTransforms->Num() > 0);
+
+			BoneTransforms->FillWithIdentity(ValueSpace.IsAdditive());
+
+			FBoneTransformAnimationAttribute RootAttribute;
+			RootAttribute.Value = RootTransform;
+			BoneTransforms->SetValue(FAttributeSetIndex(0), RootAttribute);
+
+			Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(Pose)));
+		}
+
+		FTransform RootTransform;
+		FValueSpace ValueSpace;
+	};
+
+	// Local space poses with distinct rotations, so blends of them have non-trivial rotations
+	inline FTransform MakeLocalTransform(const FVector& Axis, double AngleRad)
+	{
+		return FTransform(FQuat(Axis.GetSafeNormal(), AngleRad), FVector(10.0, 20.0, 30.0), FVector(1.0));
+	}
+
+	// Additive poses use a zero scale as their identity
+	inline FTransform MakeAdditiveTransform(const FVector& Axis, double AngleRad)
+	{
+		return FTransform(FQuat(Axis.GetSafeNormal(), AngleRad), FVector(1.0, 2.0, 3.0), FVector(0.0));
+	}
+
+	// Returns the root transform of the pose on top of the evaluation stack
+	inline FTransform GetTopRootTransform(const FUAFAnimOpValueEvaluator& Evaluator)
+	{
+		REQUIRE(!Evaluator.GetEvaluationStack().IsEmpty());
+
+		const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Evaluator.GetEvaluationStack().Peek()->Get().FindBoneTransforms();
+		REQUIRE(BoneTransforms != nullptr);
+
+		return BoneTransforms->GetValue(FAttributeSetIndex(0)).Value;
+	}
+
+	// Evaluates the AnimOps the way a node's AnimOp list is evaluated, then checks that nothing was reported
+	// Returns the root transform of the single resulting pose
+	inline FTransform EvaluateAndRequireValid(FUAFAnimOpValueEvaluator& Evaluator, TArray<FUAFAnimOp*>& AnimOps)
+	{
+		FUAFAnimOpArrayView ArrayView = FUAFAnimOpArrayView::Make(AnimOps);
+		ArrayView.EvaluateValues(Evaluator);
+		Evaluator.ValidateAnimOpOutput(ArrayView);
+
+		CHECK(Evaluator.GetFirstInvalidAnimOp() == nullptr);
+		REQUIRE(Evaluator.GetEvaluationStack().Num() == 1);
+
+		const FTransform Result = GetTopRootTransform(Evaluator);
+		CHECK(Result.IsRotationNormalized());
+		return Result;
+	}
 
 	// Leaves its input on the stack as-is
 	struct FPassThroughAnimOp : public FUAFAnimOp
@@ -437,6 +518,234 @@ TEST_CASE("FUAFAnimOpValueEvaluator.ValidateAnimOpOutput.CVarDisablesValidation"
 	Fixture.Evaluator->ValidateAnimOpOutput(PushOp);
 
 	CHECK(Fixture.Evaluator->GetFirstInvalidAnimOp() == nullptr);
+}
+
+// The blend AnimOps below rely on their transformers to return normalized rotations, they do not normalize their output themselves
+
+TEST_CASE("FUAFAnimOpValueEvaluator.ValidateAnimOpOutput.BlendTwoOutputIsValid", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::Tests::ValidateAnimOpOutput;
+
+	FMemMark MemMark(FMemStack::Get());
+	FEvaluatorFixture Fixture;
+	REQUIRE(Fixture.Setup());
+
+	FEnsureScope EnsureScope;
+
+	const FTransform TransformA = MakeLocalTransform(FVector::UpVector, 0.3);
+	const FTransform TransformB = MakeLocalTransform(FVector::ForwardVector, 1.2);
+	FPushTransformPoseAnimOp PushPoseA(TransformA);
+	FPushTransformPoseAnimOp PushPoseB(TransformB);
+	FUAFBlendTwoAnimOp BlendOp;
+	BlendOp.SetInterpolationAlpha(0.5f);
+
+	TArray<FUAFAnimOp*> AnimOps = { &PushPoseA, &PushPoseB, &BlendOp };
+	const FTransform Result = EvaluateAndRequireValid(*Fixture.Evaluator, AnimOps);
+
+	// The blend ran, the result matches neither input
+	CHECK_FALSE(Result.GetRotation().Equals(TransformA.GetRotation()));
+	CHECK_FALSE(Result.GetRotation().Equals(TransformB.GetRotation()));
+}
+
+TEST_CASE("FUAFAnimOpValueEvaluator.ValidateAnimOpOutput.BlendTwoPerValueOutputIsValid", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::Tests::ValidateAnimOpOutput;
+
+	FMemMark MemMark(FMemStack::Get());
+	FEvaluatorFixture Fixture;
+	REQUIRE(Fixture.Setup());
+
+	FEnsureScope EnsureScope;
+
+	const FTransform TransformA = MakeLocalTransform(FVector::UpVector, 0.3);
+	const FTransform TransformB = MakeLocalTransform(FVector::ForwardVector, 1.2);
+	FPushTransformPoseAnimOp PushPoseA(TransformA);
+	FPushTransformPoseAnimOp PushPoseB(TransformB);
+	FUAFBlendTwoPerValueAnimOp BlendOp;
+	BlendOp.SetLinearWeightB(0.5f);
+
+	TArray<FUAFAnimOp*> AnimOps = { &PushPoseA, &PushPoseB, &BlendOp };
+	const FTransform Result = EvaluateAndRequireValid(*Fixture.Evaluator, AnimOps);
+
+	CHECK_FALSE(Result.GetRotation().Equals(TransformA.GetRotation()));
+	CHECK_FALSE(Result.GetRotation().Equals(TransformB.GetRotation()));
+}
+
+TEST_CASE("FUAFAnimOpValueEvaluator.ValidateAnimOpOutput.PerBoneBlendOutputIsValid", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::Tests::ValidateAnimOpOutput;
+
+	FMemMark MemMark(FMemStack::Get());
+	FEvaluatorFixture Fixture;
+	REQUIRE(Fixture.Setup());
+
+	FEnsureScope EnsureScope;
+
+	const FTransform TransformA = MakeLocalTransform(FVector::UpVector, 0.3);
+	const FTransform TransformB = MakeLocalTransform(FVector::ForwardVector, 1.2);
+
+	// Uniform weight, then per-bone weights
+	for (const bool bUsePerBoneWeights : { false, true })
+	{
+		INFO("bUsePerBoneWeights=" << bUsePerBoneWeights);
+
+		FPushTransformPoseAnimOp PushPoseA(TransformA);
+		FPushTransformPoseAnimOp PushPoseB(TransformB);
+		FUAFPerBoneBlendAnimOp BlendOp;
+		BlendOp.SetSkeleton(Fixture.Skeleton.Get());
+		BlendOp.SetUniformWeight(0.5f);
+		if (bUsePerBoneWeights)
+		{
+			const float BoneWeights[] = { 0.25f };
+			BlendOp.SetBoneWeights(BoneWeights);
+		}
+
+		TArray<FUAFAnimOp*> AnimOps = { &PushPoseA, &PushPoseB, &BlendOp };
+		const FTransform Result = EvaluateAndRequireValid(*Fixture.Evaluator, AnimOps);
+
+		CHECK_FALSE(Result.GetRotation().Equals(TransformA.GetRotation()));
+		CHECK_FALSE(Result.GetRotation().Equals(TransformB.GetRotation()));
+
+		// Clear the result for the next iteration
+		const FPoseValueBundleCoWRef PoppedPose = Fixture.Evaluator->GetEvaluationStack().Pop();
+	}
+}
+
+TEST_CASE("FUAFAnimOpValueEvaluator.ValidateAnimOpOutput.ApplyAdditiveOutputIsValid", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::Tests::ValidateAnimOpOutput;
+
+	FMemMark MemMark(FMemStack::Get());
+	FEvaluatorFixture Fixture;
+	REQUIRE(Fixture.Setup());
+
+	FEnsureScope EnsureScope;
+
+	const FTransform BaseTransform = MakeLocalTransform(FVector::UpVector, 0.3);
+	const FTransform AdditiveTransform = MakeAdditiveTransform(FVector::ForwardVector, 0.8);
+
+	// A local space additive, then a mesh rotation additive, which converts the base to mesh space and back
+	// A weight above 1.0 extrapolates the additive
+	for (const bool bMeshRotationAdditive : { false, true })
+	{
+		for (const float AdditiveWeight : { 0.5f, 1.5f })
+		{
+			INFO("bMeshRotationAdditive=" << bMeshRotationAdditive << " AdditiveWeight=" << AdditiveWeight);
+
+			const FValueSpace AdditiveSpace = bMeshRotationAdditive ? FValueSpace(EMixedSpaceFlags::MeshRotation, true) : FValueSpace(EValueSpaceType::Local, true);
+			FPushTransformPoseAnimOp PushBase(BaseTransform);
+			FPushTransformPoseAnimOp PushAdditive(AdditiveTransform, AdditiveSpace);
+			FUAFApplyAdditiveAnimOp ApplyAdditiveOp;
+			ApplyAdditiveOp.SetAdditiveWeight(AdditiveWeight);
+
+			TArray<FUAFAnimOp*> AnimOps = { &PushBase, &PushAdditive, &ApplyAdditiveOp };
+			const FTransform Result = EvaluateAndRequireValid(*Fixture.Evaluator, AnimOps);
+
+			CHECK_FALSE(Result.GetRotation().Equals(BaseTransform.GetRotation()));
+
+			// Clear the result for the next iteration
+		const FPoseValueBundleCoWRef PoppedPose = Fixture.Evaluator->GetEvaluationStack().Pop();
+		}
+	}
+}
+
+TEST_CASE("FUAFAnimOpValueEvaluator.ValidateAnimOpOutput.PerBoneApplyAdditiveOutputIsValid", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::Tests::ValidateAnimOpOutput;
+
+	FMemMark MemMark(FMemStack::Get());
+	FEvaluatorFixture Fixture;
+	REQUIRE(Fixture.Setup());
+
+	FEnsureScope EnsureScope;
+
+	const FTransform BaseTransform = MakeLocalTransform(FVector::UpVector, 0.3);
+	const FTransform AdditiveTransform = MakeAdditiveTransform(FVector::ForwardVector, 0.8);
+
+	// Uniform weight, then per-bone weights
+	for (const bool bUsePerBoneWeights : { false, true })
+	{
+		INFO("bUsePerBoneWeights=" << bUsePerBoneWeights);
+
+		FPushTransformPoseAnimOp PushBase(BaseTransform);
+		FPushTransformPoseAnimOp PushAdditive(AdditiveTransform, FValueSpace(EValueSpaceType::Local, true));
+		FUAFPerBoneApplyAdditiveAnimOp ApplyAdditiveOp;
+		ApplyAdditiveOp.SetSkeleton(Fixture.Skeleton.Get());
+		ApplyAdditiveOp.SetUniformWeight(1.0f);
+		if (bUsePerBoneWeights)
+		{
+			const float BoneWeights[] = { 0.5f };
+			ApplyAdditiveOp.SetBoneWeights(BoneWeights);
+		}
+
+		TArray<FUAFAnimOp*> AnimOps = { &PushBase, &PushAdditive, &ApplyAdditiveOp };
+		const FTransform Result = EvaluateAndRequireValid(*Fixture.Evaluator, AnimOps);
+
+		CHECK_FALSE(Result.GetRotation().Equals(BaseTransform.GetRotation()));
+
+		// Clear the result for the next iteration
+		const FPoseValueBundleCoWRef PoppedPose = Fixture.Evaluator->GetEvaluationStack().Pop();
+	}
+}
+
+TEST_CASE("FUAFAnimOpValueEvaluator.ValidateAnimOpOutput.InertializeOutputIsValid", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::Tests::ValidateAnimOpOutput;
+
+	FMemMark MemMark(FMemStack::Get());
+	FEvaluatorFixture Fixture;
+	REQUIRE(Fixture.Setup());
+
+	FEnsureScope EnsureScope;
+
+	// Source and target both move between their snapshots, so the offset has a velocity term
+	FPushTransformPoseAnimOp PushPrevSource(MakeLocalTransform(FVector::UpVector, 0.2));
+	FPushTransformPoseAnimOp PushCurrSource(MakeLocalTransform(FVector::UpVector, 0.35));
+	FPushTransformPoseAnimOp PushPrevTarget(MakeLocalTransform(FVector::ForwardVector, 1.0));
+	FPushTransformPoseAnimOp PushCurrTarget(MakeLocalTransform(FVector::ForwardVector, 1.1));
+	FUAFInertializePoseAnimOp InertializeOp;
+	InertializeOp.SetPoseDeltaTime(1.0f / 30.0f);
+	InertializeOp.SetDuration(0.3f);
+	InertializeOp.SetTimeElapsed(0.1f);
+
+	TArray<FUAFAnimOp*> AnimOps = { &PushPrevSource, &PushCurrSource, &PushPrevTarget, &PushCurrTarget, &InertializeOp };
+	const FTransform Result = EvaluateAndRequireValid(*Fixture.Evaluator, AnimOps);
+
+	// The offset is not identity while the transition runs
+	CHECK_FALSE(Result.GetRotation().Equals(FQuat::Identity));
+}
+
+TEST_CASE("FUAFAnimOpValueEvaluator.ValidateAnimOpOutput.ExtrapolateTowardsOutputIsValid", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::Tests::ValidateAnimOpOutput;
+
+	FMemMark MemMark(FMemStack::Get());
+	FEvaluatorFixture Fixture;
+	REQUIRE(Fixture.Setup());
+
+	FEnsureScope EnsureScope;
+
+	const FTransform CurrSource = MakeLocalTransform(FVector::UpVector, 0.35);
+	FPushTransformPoseAnimOp PushPrevSource(MakeLocalTransform(FVector::UpVector, 0.2));
+	FPushTransformPoseAnimOp PushCurrSource(CurrSource);
+	FPushTransformPoseAnimOp PushPrevTarget(MakeLocalTransform(FVector::ForwardVector, 1.0));
+	FPushTransformPoseAnimOp PushCurrTarget(MakeLocalTransform(FVector::ForwardVector, 1.1));
+	FUAFExtrapolateTowardsPoseAnimOp ExtrapolateOp;
+	ExtrapolateOp.SetPoseDeltaTime(1.0f / 30.0f);
+	ExtrapolateOp.SetExtrapolationTime(0.1f);
+
+	TArray<FUAFAnimOp*> AnimOps = { &PushPrevSource, &PushCurrSource, &PushPrevTarget, &PushCurrTarget, &ExtrapolateOp };
+	const FTransform Result = EvaluateAndRequireValid(*Fixture.Evaluator, AnimOps);
+
+	// The source moves, so the extrapolation moves past the current source
+	CHECK_FALSE(Result.GetRotation().Equals(CurrSource.GetRotation()));
 }
 
 #endif

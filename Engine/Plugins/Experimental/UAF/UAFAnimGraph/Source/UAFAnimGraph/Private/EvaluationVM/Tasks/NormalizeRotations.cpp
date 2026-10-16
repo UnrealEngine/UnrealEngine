@@ -6,7 +6,6 @@
 #include "EvaluationVM/KeyframeState.h"
 #include "TransformArrayOperations.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
-#include "UAF/ValueRuntime/Transformers/Normalize.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NormalizeRotations)
 

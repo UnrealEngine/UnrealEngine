@@ -7,7 +7,6 @@
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/ValueRuntime/Transformers/AdditiveSpace.h"
 #include "UAF/ValueRuntime/Transformers/BoneSpace.h"
-#include "UAF/ValueRuntime/Transformers/Normalize.h"
 
 namespace UE::UAF
 {
@@ -100,7 +99,6 @@ namespace UE::UAF
 			Transformers::FBoneSpace::MeshRotationToLocal(Base, Base);
 		}
 
-		Transformers::FNormalize::Apply(Evaluator.GetTransformerMap(), Base);
 		Evaluator.GetEvaluationStack().Push(MoveTemp(BaseInput));
 	}
 
