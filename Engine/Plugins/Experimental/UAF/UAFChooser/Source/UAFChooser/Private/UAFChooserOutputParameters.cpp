@@ -11,7 +11,7 @@
 namespace UE::UAF::Private
 {
 
-static bool OutputHasErrors(const FBindableOutputBase& Output, const UScriptStruct* Type, FText& Message)
+bool OutputHasErrors(const FBindableOutputBase& Output, const UScriptStruct* Type, FText& Message)
 {
 #if WITH_EDITOR
 	if (const FUAFOutputPropertyBinding* Binding = Output.GetBinding())
@@ -35,7 +35,7 @@ static bool OutputHasErrors(const FBindableOutputBase& Output, const UScriptStru
 	return false;
 }
 
-static FText OutputLabel(const FBindableOutputBase& Output, bool bContainer)
+FText OutputLabel(const FBindableOutputBase& Output, bool bContainer)
 {
 	const FUAFOutputPropertyBinding* Binding = Output.GetBinding();
 	if (!Binding)

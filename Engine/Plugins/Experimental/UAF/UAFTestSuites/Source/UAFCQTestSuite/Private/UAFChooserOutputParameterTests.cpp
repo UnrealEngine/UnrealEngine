@@ -174,11 +174,17 @@ TEST_CLASS(FUAFChooserOutputParameterTests, "Animation.UAF.Chooser")
 
 				FInstancedStruct Legacy;
 				Legacy.InitializeAs(FFloatAnimProperty::StaticStruct());
-				Legacy.GetMutable<FFloatAnimProperty>().Variable = Ref(TEXT("V"));
+				auto BindLegacy = [&Legacy](const FAnimNextVariableReference& InVariable)
+				{
+					FUAFPropertyBinding Binding;
+					Binding.SourceVariable = InVariable;
+					Legacy.GetMutable<FFloatAnimProperty>().Value.SetBinding(Binding);
+				};
+				BindLegacy(Ref(TEXT("V")));
 				FChooserParameterFloatBase& LegacyParameter = Legacy.GetMutable<FChooserParameterFloatBase>();
 				Results.Add(TEXT("Legacy"), LegacyParameter.SetValue(ChooserContext, 22.0)
 					&& Instance.GetVariable(Ref(TEXT("V")), Value) == EPropertyBagResult::Success && Value == 22.0f);
-				Legacy.GetMutable<FFloatAnimProperty>().Variable = Ref(TEXT("Input"));
+				BindLegacy(Ref(TEXT("Input")));
 				Results.Add(TEXT("LegacyInputRejected"), !LegacyParameter.SetValue(ChooserContext, 99.0));
 			});
 			SystemRef.RunEvent(FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName, 0.1f);
