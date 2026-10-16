@@ -40,6 +40,9 @@ namespace UE::UAF::AnimNodeEditor
 		/** The asset selector, sat between the input pins and the output pose pin. */
 		TSharedRef<SWidget> CreateAssetSelector();
 
+		/** Collapsed while the descriptor asks for its asset selector to be hidden, e.g. when its asset input is bound. */
+		EVisibility GetAssetSelectorVisibility() const;
+
 		/** The chevron that toggles between the properties tagged to show on the node and all of them. */
 		TSharedRef<SWidget> CreateExpansionToggle();
 

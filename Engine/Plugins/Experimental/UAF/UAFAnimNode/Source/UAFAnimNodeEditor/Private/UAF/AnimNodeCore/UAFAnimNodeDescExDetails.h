@@ -45,6 +45,9 @@ namespace UE::UAF::AnimNodeEditor
 		 */
 		FUAFAnimNodeDescSelection GetBaseNodeSelection() const;
 
+		// Collapses the header row's selector when any base node desc being edited asks for its asset widget to be hidden
+		EVisibility GetBaseNodeSelectorVisibility() const;
+
 		// Set Node Desc from factory asset
 		void SetBaseNodeFromAsset(UObject* Asset);
 
