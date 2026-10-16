@@ -295,7 +295,9 @@ namespace EpicGames.ProjectStore
 
 				File.WriteAllBytes(tempInputFile, writer.ToByteArray());
 
-				string cmdline = $"builds list {_options.Value.GetHostCliArgs(optionsOverride)} --namespace {ns} --query-path \"{tempInputFile}\" --result-path \"{tempOutputFile}\"";
+				string http2Options = searchOptions?.AssumeHttp2 ?? false ? "--assume-http2" : "";
+
+				string cmdline = $"builds list {_options.Value.GetHostCliArgs(optionsOverride)} --namespace {ns} --query-path \"{tempInputFile}\" --result-path \"{tempOutputFile}\" {http2Options}";
 
 				int exitCode = RunZenCliAsync(cmdline, optionsOverride: optionsOverride, cancellationToken: cancellationToken).Result;
 

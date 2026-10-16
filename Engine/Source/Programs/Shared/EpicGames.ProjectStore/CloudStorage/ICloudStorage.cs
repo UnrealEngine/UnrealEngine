@@ -151,6 +151,11 @@ namespace EpicGames.ProjectStore
 		/// Set to true to include how long the build will live, makes the search slower
 		/// </summary>
 		public bool? IncludeTTL { get; set; }
+
+		/// <summary>
+		/// Set to opt out of http upgrade - needed if using http2 without TLS
+		/// </summary>
+		public bool AssumeHttp2 { get; set; }
 	}
 
 	/// <summary>
@@ -538,6 +543,11 @@ namespace EpicGames.ProjectStore
 		public string? Host { get; set; }
 
 		/// <summary>
+		/// Explicitly define which host to use ignoring any service discovery. When set, this is passed as --override-host to zen to bypass region discovery.
+		/// </summary>
+		public string? OverrideHost { get; set; }
+
+		/// <summary>
 		///  The namespace to use when connecting to cloud storage
 		/// </summary>
 		[Required]
@@ -671,9 +681,10 @@ namespace EpicGames.ProjectStore
 				args += $"--host {defaultHost}";
 			}
 
-			if (optionsOverride?.OverrideHost != null)
+			string? overrideHost = optionsOverride?.OverrideHost ?? OverrideHost;
+			if (overrideHost != null)
 			{
-				args += $" --override-host {optionsOverride.OverrideHost}";
+				args += $" --override-host {overrideHost}";
 			}
 
 			return args;

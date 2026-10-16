@@ -144,7 +144,7 @@ namespace UnrealGameSync
 			}
 
 			string zenStateArg = zenStateDirectory == null ? "" : $" --zen-folder-path {zenStateDirectory} ";
-			string cmdline = $"builds download --host {host} --namespace {namespaceId} --bucket {bucketId} {zenStateArg} --plain-progress \"{outputDir}\" {buildId}";
+			string cmdline = $"builds download --host {host} --override-host {host} --assume-http2 --namespace {namespaceId} --bucket {bucketId} {zenStateArg} --plain-progress \"{outputDir}\" {buildId}";
 
 			return await RunZenCli(cmdline, accessToken, progress, cancellationToken);
 		}
@@ -235,7 +235,7 @@ namespace UnrealGameSync
 				writer.EndObject();
 
 				await File.WriteAllBytesAsync(tempInputFile, writer.ToByteArray(), cancellationToken);
-				string cmdline = $"builds list --host {host} --namespace {namespaceId} --query-path \"{tempInputFile}\" --result-path \"{tempOutputFile}\"";
+				string cmdline = $"builds list --host {host} --override-host {host} --assume-http2 --namespace {namespaceId} --query-path \"{tempInputFile}\" --result-path \"{tempOutputFile}\"";
 
 				Progress<string> progress = new Progress<string>();
 				bool failed = await RunZenCli(cmdline, accessToken, progress, cancellationToken);

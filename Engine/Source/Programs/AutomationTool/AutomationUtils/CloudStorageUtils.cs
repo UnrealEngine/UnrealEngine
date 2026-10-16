@@ -80,7 +80,13 @@ namespace AutomationUtils
 				return defaultValue;
 			}
 
-			options.Host = SetFromEnv(ZenEnvKeys.CloudPublishHost, options.Host);
+			string? envHost = Environment.GetEnvironmentVariable(ToEnvKey(ZenEnvKeys.CloudPublishHost));
+			if (!String.IsNullOrEmpty(envHost))
+			{
+				// Map the env var to OverrideHost so it produces --override-host in zen CLI args,
+				// bypassing region discovery that would otherwise redirect to the public endpoint.
+				options.OverrideHost = envHost;
+			}
 			options.NamespaceId = SetFromEnv(ZenEnvKeys.CloudPublishNamespace, options.NamespaceId);
 			options.BaselineBranch = SetFromEnv(ZenEnvKeys.CloudPublishBaselineBranch, options.BaselineBranch);
 		}
