@@ -1278,8 +1278,6 @@ void UMovieGraphPipeline::RenderFrame()
 
 int32 UMovieGraphPipeline::ResolveVersionForShot(const TObjectPtr<UMoviePipelineExecutorShot>& Shot, const TObjectPtr<UMovieGraphEvaluatedConfig>& EvaluatedConfig)
 {	
-	int32 HighestVersionFound = 1;
-	
 	FMovieGraphFilenameResolveParams ResolveParams;
 	ResolveParams.EvaluatedConfig = EvaluatedConfig;
 	ResolveParams.Shot = Shot;
@@ -1313,18 +1311,8 @@ int32 UMovieGraphPipeline::ResolveVersionForShot(const TObjectPtr<UMoviePipeline
 	// ResolveParams.ShotFrameNumberRel = ?
 	ResolveParams.ZeroPadFrameNumberCount = BranchOutputSettingNode->ZeroPadFrameNumbers;
 
-	for (const FName& BranchName : EvaluatedConfig->GetBranchNames())
-	{
-		ResolveParams.RenderDataIdentifier.RootBranchName = BranchName;
-
-		const int32 BranchVersion = UMovieGraphBlueprintLibrary::ResolveVersionNumber(ResolveParams);
-		if (BranchVersion > HighestVersionFound)
-		{
-			HighestVersionFound = BranchVersion;
-		}
-	}
-	
-	return HighestVersionFound;
+	const int32 HighestVersion = UMovieGraphBlueprintLibrary::ResolveVersionNumberForAllBranches(ResolveParams);
+	return FMath::Max(1, HighestVersion);
 }
 
 void UMovieGraphPipeline::RequestShutdownImpl(bool bIsError)

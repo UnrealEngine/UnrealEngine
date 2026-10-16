@@ -657,6 +657,28 @@ int32 UMovieGraphBlueprintLibrary::ResolveVersionNumber(FMovieGraphFilenameResol
 	return HighestVersion + (bGetNextVersion ? 1 : 0);
 }
 
+int32 UMovieGraphBlueprintLibrary::ResolveVersionNumberForAllBranches(FMovieGraphFilenameResolveParams InParams, const bool bGetNextVersion)
+{
+	if (!InParams.EvaluatedConfig)
+	{
+		ReportResolveError(TEXT("Cannot resolve version number across branches without a valid evaluated graph."));
+		return INDEX_NONE;
+	}
+
+	int32 HighestVersion = INDEX_NONE;
+	for (const FName& BranchName : InParams.EvaluatedConfig->GetBranchNames())
+	{
+		InParams.RenderDataIdentifier.RootBranchName = BranchName;
+		const int32 BranchVersion = ResolveVersionNumber(InParams, bGetNextVersion);
+		if (BranchVersion > HighestVersion)
+		{
+			HighestVersion = BranchVersion;
+		}
+	}
+
+	return HighestVersion;
+}
+
 int32 UMovieGraphBlueprintLibrary::GetCurrentVersionNumber(const UMovieGraphPipeline* InMovieGraphPipeline)
 {
 	// This is effectively identical to UMoviePipelineBlueprintLibrary::GetCurrentVersionNumber (since the

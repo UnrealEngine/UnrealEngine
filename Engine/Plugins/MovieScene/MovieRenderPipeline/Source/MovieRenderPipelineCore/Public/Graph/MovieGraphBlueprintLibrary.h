@@ -64,6 +64,14 @@ public:
 	static UE_API int32 ResolveVersionNumber(FMovieGraphFilenameResolveParams InParams, const bool bGetNextVersion = true);
 
 	/**
+	 * Returns the highest ResolveVersionNumber result across all branches of InParams.EvaluatedConfig, leaving the caller's parameters unchanged.
+	 * With automatic versioning and no existing version, returns -1 for the current version or 0 for the next version.
+	 * Returns -1 for a missing or empty evaluated config. Callers are responsible for applying any minimum or fallback version.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Movie Graph")
+	static UE_API int32 ResolveVersionNumberForAllBranches(FMovieGraphFilenameResolveParams InParams, const bool bGetNextVersion = true);
+
+	/**
 	* Retrieves the cached version number calculated for the current shot, which depends on where the version token was used in the File Name Output
 	* ie: If {version} comes before {shot_name} then all shots will use the same version number, but if it comes afterwards then each shot may
 	* have a different version (which is the highest number found of that particular shot). This function should retrieve what is used in the

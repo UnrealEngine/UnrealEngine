@@ -320,6 +320,17 @@ bool UMoviePipelineEditorBlueprintLibrary::GetDisplayOutputPathFromJob(UMoviePip
 				return true;
 			}
 		}
+		else if (InJob->IsUsingBasicConfiguration())
+		{
+			// Basic jobs still carry a legacy configuration, but it is not used for rendering, so don't fall back to it.
+			if (const UMoviePipelineBasicConfig* BasicConfig = InJob->GetBasicConfig())
+			{
+				OutOutputPath = BasicConfig->OutputDirectory.Path;
+				return true;
+			}
+
+			return false;
+		}
 
 		if (InJob->GetConfiguration())
 		{
@@ -357,13 +368,36 @@ FString UMoviePipelineEditorBlueprintLibrary::TryResolveOutputDirectoryFromJob(U
 	// If using the graph, don't rely on GetDisplayOutputPathFromJob() because it may not take into account variables and other more complicated ways
 	// the output path can be set. It's good for display purposes because it runs fast, but since ResolveOutputDirectoryFromJob() is not called
 	// continuously from the UI, we can take a slower approach here and ensure that the fully correct path is fetched. This needs the evaluated graph.
-	if (InJob->IsUsingGraphConfiguration())
+	// Basic jobs are rendered with a graph generated from the Basic config, so generate the same graph here to resolve the path exactly as the render will.
+	const bool bUseGraphResolve = InJob->IsUsingGraphConfiguration() || InJob->IsUsingBasicConfiguration();
+	if (bUseGraphResolve)
 	{
-		UMovieGraphConfig* GraphPreset = InJob->GetGraphPreset();
-		if (!GraphPreset)
+		UMovieGraphConfig* GraphPreset = nullptr;
+		if (InJob->IsUsingGraphConfiguration())
 		{
-			OutError = LOCTEXT("ResolveOutputDir_MissingGraphPreset", "The job is set to use a Movie Render Graph but no graph asset is assigned.");
-			return FString();
+			GraphPreset = InJob->GetGraphPreset();
+			if (!GraphPreset)
+			{
+				OutError = LOCTEXT("ResolveOutputDir_MissingGraphPreset", "The job is set to use a Movie Render Graph but no graph asset is assigned.");
+				return FString();
+			}
+		}
+		else
+		{
+			if (!InJob->GetBasicConfig())
+			{
+				OutError = LOCTEXT("ResolveOutputDir_MissingBasicConfig", "The job is set to use Basic configuration but no Basic config has been set up.");
+				return FString();
+			}
+
+			// GenerateGraph enforces invariants on its input, so resolve against a copy of the job's settings.
+			UMoviePipelineBasicConfig* BasicConfigCopy = DuplicateObject(InJob->GetBasicConfig(), GetTransientPackage());
+			GraphPreset = UMoviePipelineBasicConfig::GenerateGraph(BasicConfigCopy, GetTransientPackage());
+			if (!GraphPreset)
+			{
+				OutError = LOCTEXT("ResolveOutputDir_BasicGraphGenerationFailed", "Could not generate a Movie Render Graph from the job's Basic config.");
+				return FString();
+			}
 		}
 
 		FString OutTraversalError;
@@ -398,7 +432,7 @@ FString UMoviePipelineEditorBlueprintLibrary::TryResolveOutputDirectoryFromJob(U
 
 	FPaths::NormalizeFilename(FormatString);
 
-	if (InJob->IsUsingGraphConfiguration())
+	if (bUseGraphResolve)
 	{
 		FMovieGraphFilenameResolveParams Params;
 		Params.Job = InJob;
@@ -407,9 +441,16 @@ FString UMoviePipelineEditorBlueprintLibrary::TryResolveOutputDirectoryFromJob(U
 		Params.RenderDataIdentifier.RootBranchName = UMovieGraphNode::GlobalsPinName;
 		Params.EvaluatedConfig = EvaluatedGraph;
 
-		// The version lookup reads the evaluated graph and branch name from Params, so it must happen after they're set.
+		// This job-level lookup has no shot/camera context, so resolution would substitute "NoShot" or an empty camera name.
+		// Preserve the literal tokens so the trimming below returns their parent directory instead of using those fallback values.
+		// For example, "Renders/{shot_name}/Images" should resolve to "Renders/".
+		Params.FileNameFormatOverrides.Add(TEXT("shot_name"), TEXT("{shot_name}"));
+		Params.FileNameFormatOverrides.Add(TEXT("camera_name"), TEXT("{camera_name}"));
+
+		// The version lookup reads the evaluated graph and format overrides from Params, so it must happen after they're set.
 		constexpr bool bGetNextVersion = false;
-		Params.Version = UMovieGraphBlueprintLibrary::ResolveVersionNumber(Params, bGetNextVersion);
+		const int32 HighestVersion = UMovieGraphBlueprintLibrary::ResolveVersionNumberForAllBranches(Params, bGetNextVersion);
+		Params.Version = FMath::Max(1, HighestVersion);
 
 		FMovieGraphResolveArgs Dummy;
 		OutResolvedPath = UMovieGraphBlueprintLibrary::ResolveFilenameFormatArguments(FormatString, Params, Dummy);
