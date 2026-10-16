@@ -692,6 +692,7 @@ namespace HordeServer.Tests.Jobs.TestData
 				Intent = "Test intent",
 				Team = "TeamTest",
 				Owner = userIdString,
+				AltOwners = ["000000000000000000000001", null!], // null entries are ignored
 				Customers = [userIdString!],
 				Notifications = new Dictionary<string, string>(){ { _mainStreamId.ToString(), "test-workflow1" } , { _releaseStreamId.ToString(), "test-workflow2" } }
 			};
@@ -724,6 +725,7 @@ namespace HordeServer.Tests.Jobs.TestData
 			testauditPost = testaudits[0];
 			Assert.AreEqual("Some audit notes updated", testauditPost.Notes);
 			Assert.AreEqual(userIdString, testauditPost.Owner);
+			CollectionAssert.AreEqual(new List<string>(["000000000000000000000001"]), testauditPost.AltOwners);
 			Assert.IsTrue(testauditPost.Customers?.All(c => c == userIdString));
 			Assert.IsTrue(streamIds.All(s => testauditPost.Notifications?.Any(n => n.Key == s) ?? false));
 			Assert.IsTrue(new List<string>(["test-workflow1", "test-workflow2"]).All(w => testauditPost.Notifications?.Any(n => n.Value == w) ?? false));

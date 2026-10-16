@@ -445,9 +445,14 @@ namespace EpicGames.Horde.Jobs.TestData
 		public bool? IsUnderAudit { get; set; }
 
 		/// <summary>
-		/// The owner id of the related test
+		/// The first owner id of the related test
 		/// </summary>
 		public string? Owner { get; set; }
+
+		/// <summary>
+		/// The additional owner ids of the related test (all owners but the first one)
+		/// </summary>
+		public List<string>? AltOwners { get; set; }
 
 		/// <summary>
 		/// The customer ids of the related test
@@ -532,9 +537,14 @@ namespace EpicGames.Horde.Jobs.TestData
 		public bool? IsUnderAudit { get; set; }
 
 		/// <summary>
-		/// The owner id of the related test
+		/// The first owner id of the related test
 		/// </summary>
 		public string? Owner { get; set; }
+
+		/// <summary>
+		/// The additional owner ids of the related test (all owners but the first one)
+		/// </summary>
+		public List<string>? AltOwners { get; set; }
 
 		/// <summary>
 		/// The customer ids of the related test

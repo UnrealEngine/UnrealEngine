@@ -438,9 +438,9 @@ namespace HordeServer.Jobs.TestData
 		public bool? IsUnderAudit {  get; set; }
 
 		/// <summary>
-		/// The owner of the related test
+		/// The owners of the related test
 		/// </summary>
-		public UserId? Owner { get; set; }
+		public List<UserId>? Owners { get; set; }
 
 		/// <summary>
 		/// The customers of the related test

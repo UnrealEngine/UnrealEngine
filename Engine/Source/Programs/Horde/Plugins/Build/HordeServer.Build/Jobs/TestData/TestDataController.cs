@@ -980,7 +980,7 @@ namespace HordeServer.Jobs.TestData
 				LastAuditDate = request.LastAuditDate?.UtcDateTime,
 				IsUnderAudit = request.IsUnderAudit,
 				EnableSchedule = request.EnableSchedule ?? true,
-				Owner = request.Owner == null || request.Owner.Length == 0 || !UserId.TryParse(request.Owner, out _) ? null : UserId.Parse(request.Owner),
+				Owners = GetRequestOwners(request),
 				Customers = request.Customers?.Where(u => u.Length > 0 && UserId.TryParse(u, out _)).Select(u => UserId.Parse(u)).ToList(),
 				Notifications = request.Notifications?.Select(
 					n => new TestNotificationSettingsOptions()
@@ -1001,6 +1001,14 @@ namespace HordeServer.Jobs.TestData
 			await LogAuditChangesAsync(userId!.Value, testId, options, prevAudit, cancellationToken);
 
 			return GetNewTestAutditResponse(audit);
+		}
+
+		private static List<UserId>? GetRequestOwners(AddTestAuditRequest request)
+		{
+			// Owner is the first owner, followed by the alternate ones
+			IEnumerable<string>? owners = request.Owner is null ? request.AltOwners : request.AltOwners is null ? [request.Owner] : request.AltOwners.Prepend(request.Owner);
+			List<UserId>? result = owners?.Where(o => !String.IsNullOrEmpty(o) && UserId.TryParse(o, out _)).Select(o => UserId.Parse(o)).Distinct().ToList();
+			return result?.Count > 0 ? result : null;
 		}
 
 		private async Task LogAuditChangesAsync(UserId userId, TestId testId, TestAuditOptions options, ITestAudit? prevAudit, CancellationToken cancellationToken = default)
@@ -1036,10 +1044,15 @@ namespace HordeServer.Jobs.TestData
 			{
 				logger.LogInformation("Is Under Audit changed to {IsUnderAudit} by {UserName}", options.IsUnderAudit?.ToString() ?? "none", userName);
 			}
-			if (options.Owner != prevAudit?.Owner)
+			if (options.Owners is null ? prevAudit?.Owners?.Count > 0 : (prevAudit?.Owners is null ? options.Owners.Count > 0 : !options.Owners.SequenceEqual(prevAudit.Owners)))
 			{
-				string ownerName = options.Owner is null ? "none" : (await _userCollection.GetCachedUserAsync(options.Owner.Value, cancellationToken))?.Name ?? options.Owner.Value.ToString();
-				logger.LogInformation("Owner changed to {Owner} by {UserName}", ownerName, userName);
+				string ownerNames = "none";
+				if (options.Owners?.Count > 0)
+				{
+					IEnumerable<Task<IUser?>> tasks = options.Owners.Select(o => _userCollection.GetCachedUserAsync(o, cancellationToken).AsTask());
+					ownerNames = String.Join(", ", options.Owners.Zip(await Task.WhenAll(tasks), (id, user) => user?.Name ?? id.ToString()));
+				}
+				logger.LogInformation("Owners changed to {Owners} by {UserName}", ownerNames, userName);
 			}
 			if (options.Customers is null && prevAudit?.Customers is not null)
 			{
@@ -1103,7 +1116,8 @@ namespace HordeServer.Jobs.TestData
 				UserInputDate = audit.UserInputDate,
 				LastAuditDate = audit.LastAuditDate,
 				IsUnderAudit = audit.IsUnderAudit,
-				Owner = audit.Owner?.ToString(),
+				Owner = audit.Owners?.Count > 0 ? audit.Owners[0].ToString() : null,
+				AltOwners = audit.Owners?.Count > 1 ? audit.Owners.Skip(1).Select(o => o.ToString()).ToList() : null,
 				Customers = audit.Customers == null ? null : audit.Customers.Select(c => c.ToString()).ToList(),
 				Notifications = audit.Notifications?.Where(
 						n => _buildConfig.Value.TryGetStream(n.Stream, out StreamConfig? streamConfig) && streamConfig.Authorize(JobAclAction.ViewJob, User)

@@ -569,9 +569,9 @@ namespace HordeServer.Jobs.TestData
 		bool? IsUnderAudit { get; }
 
 		/// <summary>
-		/// The owner user id of the associated test
+		/// The owner user ids of the associated test
 		/// </summary>
-		UserId? Owner { get; }
+		IReadOnlyList<UserId>? Owners { get; }
 
 		/// <summary>
 		/// The customer user ids of the associated test

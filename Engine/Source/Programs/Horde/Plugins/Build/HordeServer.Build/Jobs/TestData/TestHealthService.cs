@@ -373,14 +373,14 @@ namespace HordeServer.Jobs.TestData
 		private static string[]? GetAuditAttachedUsers(ITestAudit testAudit)
 		{
 			List<string>? userIds = null;
-			bool hasOwner = testAudit.Owner is not null;
+			bool hasOwner = testAudit.Owners?.Any() ?? false;
 			bool hasCustomers = testAudit.Customers?.Any() ?? false;
 			if (hasOwner || hasCustomers)
 			{
 				userIds = new List<string>();
 				if (hasOwner)
 				{
-					userIds.Add(testAudit.Owner!.Value.ToString());
+					userIds.AddRange(testAudit.Owners!.Select(o => o.ToString()));
 				}
 				if (hasCustomers)
 				{

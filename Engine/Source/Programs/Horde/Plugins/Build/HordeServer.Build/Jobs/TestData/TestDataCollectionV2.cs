@@ -612,8 +612,13 @@ namespace HordeServer.Jobs.TestData
 			[BsonIgnoreIfNull, BsonElement("ua")]
 			public bool? IsUnderAudit { get; set; }
 
+			// Single owner field, kept in sync with the first owner for backward compatibility
 			[BsonIgnoreIfNull, BsonElement("o")]
 			public UserId? Owner { get; set; }
+
+			[BsonIgnoreIfNull, BsonElement("os")]
+			public IReadOnlyList<UserId>? Owners { get; set; }
+			IReadOnlyList<UserId>? ITestAudit.Owners => Owners ?? (Owner is null ? null : new List<UserId> { Owner.Value });
 
 			[BsonIgnoreIfNull, BsonElement("c")]
 			public IReadOnlyList<UserId>? Customers { get; set; }
@@ -654,7 +659,8 @@ namespace HordeServer.Jobs.TestData
 				EnableSchedule = options.EnableSchedule;
 				LastAuditDate = options.LastAuditDate;
 				IsUnderAudit = options.IsUnderAudit;
-				Owner = options.Owner;
+				Owner = options.Owners?.Count > 0 ? options.Owners[0] : null;
+				Owners = options.Owners;
 				Customers = options.Customers;
 				Notifications = options.Notifications?.Select(
 					n => new TestNotificationSettingsEntry()
