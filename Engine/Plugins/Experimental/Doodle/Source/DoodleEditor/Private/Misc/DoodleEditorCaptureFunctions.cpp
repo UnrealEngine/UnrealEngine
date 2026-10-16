@@ -286,10 +286,20 @@ bool CanCaptureScene(const SEditorOverlay* InOverlay, FCaptureSceneOptions InOpt
 	return InOverlay && Private::ResolveCaptureSource(InOverlay, InOptions).HasValue();
 }
 
+bool CanCaptureScene(TYPE_OF_NULLPTR, FCaptureSceneOptions InOptions)
+{
+	return false;
+}
+
 bool CaptureScene(const UDoodleEditorToolboxContext* InContext, TFunctionRef<bool(FImageView)> InFunc, FCaptureSceneOptions InOptions)
 {
 	const TSharedPtr<SEditorOverlay> Overlay = InContext ? InContext->GetEditorOverlay() : nullptr;
 	return CaptureScene(Overlay.Get(), InFunc, InOptions);
+}
+
+bool CaptureScene(TYPE_OF_NULLPTR, TFunctionRef<bool(FImageView)> InFunc, FCaptureSceneOptions InOptions)
+{
+	return false;
 }
 
 bool CaptureScene(const SEditorOverlay* InOverlay, TFunctionRef<bool(FImageView)> InFunc, FCaptureSceneOptions InOptions)

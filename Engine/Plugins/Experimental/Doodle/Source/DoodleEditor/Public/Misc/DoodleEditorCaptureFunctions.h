@@ -32,8 +32,14 @@ UE_API bool CanCaptureScene(const UDoodleEditorToolboxContext* InContext, FCaptu
 /** Returns true if, for the given overlay, CaptureScene with the same options has something to capture */
 UE_API bool CanCaptureScene(const SEditorOverlay* InOverlay, FCaptureSceneOptions InOptions = FCaptureSceneOptions());
 
+/** Always false: there is nothing to capture without an overlay or toolbox context */
+UE_API bool CanCaptureScene(TYPE_OF_NULLPTR, FCaptureSceneOptions InOptions = FCaptureSceneOptions());
+
 /** Captures the overlay of the given toolbox context. See the overlay version of CaptureScene. */
 UE_API bool CaptureScene(const UDoodleEditorToolboxContext* InContext, TFunctionRef<bool(FImageView)> InFunc, FCaptureSceneOptions InOptions);
+
+/** Always false: there is nothing to capture without an overlay or toolbox context */
+UE_API bool CaptureScene(TYPE_OF_NULLPTR, TFunctionRef<bool(FImageView)> InFunc, FCaptureSceneOptions InOptions);
 
 /**
  * Captures the given overlay and if it succeeds, calls the given functor to process the image view of the scene.
