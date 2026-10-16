@@ -87,6 +87,12 @@ namespace UnrealBuildTool.Rules
 
 			PublicDefinitions.Add("ENABLE_USD_MATERIALX=" + (bEnableUsdMaterialX ? "1" : "0"));
 
+			if (Target.Platform == UnrealTargetPlatform.Linux)
+			{
+				// The USD Python bindings resolve their CPython symbols at load time, from the interpreter the Python plugin loads.
+				bIgnoreUnresolvedSymbols = true;
+			}
+
 			UnrealUSDWrapper.CheckAndSetupUsdSdk(Target, this);
 		}
 	}

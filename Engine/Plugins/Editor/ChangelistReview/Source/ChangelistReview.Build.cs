@@ -40,5 +40,10 @@ public class ChangelistReview : ModuleRules
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenSSL");
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "zlib");
 		}
+		else if (Target.Platform == UnrealTargetPlatform.Linux)
+		{
+			// The Perforce libraries resolve their OpenSSL symbols at load time rather than linking the engine's.
+			bIgnoreUnresolvedSymbols = true;
+		}
 	}
 }

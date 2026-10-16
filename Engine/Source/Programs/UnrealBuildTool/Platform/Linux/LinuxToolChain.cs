@@ -1385,11 +1385,10 @@ namespace UnrealBuildTool
 			LinkArguments.Add("-Wl,--start-group");
 			LinkArguments.AddRange(ExternalLibraries);
 
-			// make unresolved symbols an error, unless a) building a cross-referenced DSO  b) we opted out
-			if ((!LinkEnvironment.bIsBuildingDLL || !LinkEnvironment.bIsCrossReferenced) && !LinkEnvironment.bIgnoreUnresolvedSymbols)
+			// Make unresolved symbols an error unless the module opted out.
+			if (!LinkEnvironment.bIgnoreUnresolvedSymbols)
 			{
-				// This will make the linker report undefined symbols the current module, but ignore in the dependent DSOs.
-				// It is tempting, but may not be possible to change that report-all - due to circular dependencies between our libs.
+				// Report undefined symbols in the current module, but ignore them in the dependent DSOs.
 				LinkArguments.Add("-Wl,--unresolved-symbols=ignore-in-shared-libs");
 			}
 			LinkArguments.Add("-Wl,--end-group");
