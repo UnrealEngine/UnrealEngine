@@ -96,9 +96,10 @@ public:
 	static ENGINE_API UMaterialStaticSwitchBranchOverrideRegistry* GetOrCreate();
 
 	/**
-	 * Resolves the configured path again and switches to the registry it names. Loaded materials pick up the change the
-	 * next time they cache shaders. Runs automatically when a config layer change reloads the registry's config section;
-	 * call it after setting the path any other way. Game thread only.
+	 * Resolves the configured path again and switches to the registry it names, including one that appeared at an unchanged
+	 * path after a failed load. Loaded materials pick up the change the next time they cache shaders. Runs automatically
+	 * when a config layer change reloads the registry's config section; call it after setting the path any other way.
+	 * Game thread only.
 	 */
 	static ENGINE_API void RefreshFromConfig();
 

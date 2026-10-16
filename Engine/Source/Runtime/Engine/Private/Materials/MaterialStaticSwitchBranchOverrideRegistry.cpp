@@ -185,13 +185,8 @@ UMaterialStaticSwitchBranchOverrideRegistry* UMaterialStaticSwitchBranchOverride
 
 void UMaterialStaticSwitchBranchOverrideRegistry::RefreshFromConfig()
 {
-	using namespace MaterialStaticSwitchBranchOverrideRegistry;
 	check(IsInGameThread());
-
-	if (!bResolved || GetConfiguredPath() != ResolvedPath)
-	{
-		Resolve();
-	}
+	MaterialStaticSwitchBranchOverrideRegistry::Resolve();
 }
 
 bool UMaterialStaticSwitchBranchOverrideRegistry::MayHaveOverrides()

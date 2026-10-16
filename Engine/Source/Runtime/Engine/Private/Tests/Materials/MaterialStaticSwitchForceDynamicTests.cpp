@@ -552,6 +552,7 @@ bool FMaterialStaticSwitchForceDynamicRegistryTest::RunTest(const FString& Param
 	const FString PackageName = FString::Printf(TEXT("/Temp/MaterialStaticSwitchForceDynamicTests/Registry_%s"), *FGuid::NewGuid().ToString());
 	const FString RegistryPath = FString::Printf(TEXT("%s.%s"), *PackageName, *FPackageName::GetShortName(PackageName));
 	const FString Filename = FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension());
+	const FString MovedFilename = Filename + TEXT(".moved");
 
 	FString PreviousRegistryPath;
 	const bool bHadRegistryPath = GConfig->GetString(RegistryConfigSection, RegistryConfigKey, PreviousRegistryPath, GEngineIni);
@@ -569,6 +570,7 @@ bool FMaterialStaticSwitchForceDynamicRegistryTest::RunTest(const FString& Param
 		UMaterialStaticSwitchBranchOverrideRegistry::RefreshFromConfig();
 		UnloadPackage(PackageName, true);
 		IFileManager::Get().Delete(*Filename, false, true, true);
+		IFileManager::Get().Delete(*MovedFilename, false, true, true);
 	};
 
 	SetConfiguredRegistryPath(RegistryPath);
@@ -603,9 +605,14 @@ bool FMaterialStaticSwitchForceDynamicRegistryTest::RunTest(const FString& Param
 	UnloadPackage(PackageName, false);
 	UTEST_NULL(TEXT("The saved registry is no longer loaded"), FindPackage(nullptr, *PackageName));
 
+	// A registry that is missing when the path resolves is picked up by a refresh once it appears at the same path.
+	UTEST_TRUE(TEXT("The saved registry file moves aside"), IFileManager::Get().Move(*MovedFilename, *Filename));
 	SetConfiguredRegistryPath(RegistryPath);
+	UTEST_NULL(TEXT("A missing registry asset resolves to no registry"), UMaterialStaticSwitchBranchOverrideRegistry::Get());
+	UTEST_TRUE(TEXT("The saved registry file moves back"), IFileManager::Get().Move(*Filename, *MovedFilename));
+	UMaterialStaticSwitchBranchOverrideRegistry::RefreshFromConfig();
 	Registry = UMaterialStaticSwitchBranchOverrideRegistry::Get();
-	UTEST_NOT_NULL(TEXT("The registry loads from disk"), Registry);
+	UTEST_NOT_NULL(TEXT("Refreshing an unchanged path loads a registry that appeared there"), Registry);
 	UTEST_FALSE(TEXT("The loaded entry removes the switch from the shader map id"), ContainsTestSwitch(BuildShaderMapId(Material).GetStaticSwitchParameters()));
 	UTEST_TRUE(TEXT("The loaded entry is reported for the expression and shader platform"),
 		Material.GetStaticSwitchBranchOverride(Switch, ShaderPlatform) == EMaterialStaticSwitchBranchOverride::ForceDynamic);
