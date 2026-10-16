@@ -232,38 +232,28 @@ namespace HordeServer.Jobs.TestData
 			_forceReport = false;
 		}
 
-		/// <summary>
-		/// Compute Health Heuristic
-		/// </summary>
-		/// <param name="history"></param>
-		/// <returns></returns>
-		private static ComputedTestHealth? ComputeHealthHeuristic(List<ITestSession> history)
+		private sealed record HealthCounts(double PhaseCount, double FailureCount, double UndefinedCount, double SuccessCount, int FingerprintCount);
+
+		private sealed record MetaHealth(int Stars, double Weight);
+
+		private sealed class MetaCounts
 		{
-			double totalPhaseCount = 0;
-			double totalUndefinedCount = 0;
-			double totalFailureCount = 0;
-			double totalSuccessCount = 0;
-			HashSet<string> errorFingerprints = new HashSet<string>();
+			public double Phase { get; set; }
+			public double Failure { get; set; }
+			public double Undefined { get; set; }
+			public double Success { get; set; }
+			public HashSet<string> Fingerprints { get; } = new();
+		}
 
-			foreach (ITestSession session in history)
-			{
-				totalPhaseCount += session.PhasesSucceededCount + session.PhasesUndefinedCount + session.PhasesFailedCount;
-				totalFailureCount += session.PhasesUndefinedCount + session.PhasesFailedCount;
-				totalUndefinedCount += session.PhasesUndefinedCount;
-				totalSuccessCount += session.PhasesSucceededCount;
+		// Metadata with fewer phases than this can't cap the overall health
+		private const int MinMetaHealthWeight = 3;
 
-				session.ErrorFingerprints?.ToList().ForEach(f => errorFingerprints.Add(f.Key));
-			}
-
-			if (totalPhaseCount == 0)
-			{
-				return null;
-			}
-
-			int catastrophicFailureRate = totalFailureCount == 0 ? 0 : (int)Math.Round(totalUndefinedCount / totalFailureCount * 100);
-			int failureRate = (int)Math.Round(totalFailureCount / totalPhaseCount * 100);
-			int successRate = (int)Math.Round(totalSuccessCount / totalPhaseCount * 100);
-			int redundantErrorRate = totalFailureCount == 0 ? 0 : (int)Math.Round((1 - (double)errorFingerprints.Count / totalFailureCount) * 100);
+		private static (int Stars, int SuccessRate, int FailureRate, int CatastrophicFailureRate, int RedundantErrorRate) ComputeStars(HealthCounts counts)
+		{
+			int catastrophicFailureRate = counts.FailureCount == 0 ? 0 : (int)Math.Round(counts.UndefinedCount / counts.FailureCount * 100);
+			int failureRate = (int)Math.Round(counts.FailureCount / counts.PhaseCount * 100);
+			int successRate = (int)Math.Round(counts.SuccessCount / counts.PhaseCount * 100);
+			int redundantErrorRate = counts.FailureCount == 0 ? 0 : (int)Math.Round((1 - (double)counts.FingerprintCount / counts.FailureCount) * 100);
 			int nStars = (int)TestHealthState.Fair;
 			if (failureRate > 15)
 			{
@@ -288,6 +278,61 @@ namespace HordeServer.Jobs.TestData
 			{
 				nStars += 1;
 			}
+			return (nStars, successRate, failureRate, catastrophicFailureRate, redundantErrorRate);
+		}
+
+		/// <summary>
+		/// Compute Health Heuristic
+		/// </summary>
+		/// <param name="history"></param>
+		/// <returns></returns>
+		private static ComputedTestHealth? ComputeHealthHeuristic(List<ITestSession> history)
+		{
+			double totalPhaseCount = 0;
+			double totalUndefinedCount = 0;
+			double totalFailureCount = 0;
+			double totalSuccessCount = 0;
+			HashSet<string> errorFingerprints = new HashSet<string>();
+			Dictionary<TestMetaId, MetaCounts> metaCounts = new();
+
+			foreach (ITestSession session in history)
+			{
+				double phases = session.PhasesSucceededCount + session.PhasesUndefinedCount + session.PhasesFailedCount;
+				double failures = session.PhasesUndefinedCount + session.PhasesFailedCount;
+				totalPhaseCount += phases;
+				totalFailureCount += failures;
+				totalUndefinedCount += session.PhasesUndefinedCount;
+				totalSuccessCount += session.PhasesSucceededCount;
+
+				if (!metaCounts.TryGetValue(session.Metadata, out MetaCounts? meta))
+				{
+					meta = new MetaCounts();
+					metaCounts[session.Metadata] = meta;
+				}
+				meta.Phase += phases;
+				meta.Failure += failures;
+				meta.Undefined += session.PhasesUndefinedCount;
+				meta.Success += session.PhasesSucceededCount;
+
+				session.ErrorFingerprints?.ToList().ForEach(f =>
+				{
+					errorFingerprints.Add(f.Key);
+					meta.Fingerprints.Add(f.Key);
+				});
+			}
+
+			if (totalPhaseCount == 0)
+			{
+				return null;
+			}
+
+			// Overall rates are pooled, the stars weigh in each metadata health
+			(int pooledStars, int successRate, int failureRate, int catastrophicFailureRate, int redundantErrorRate) = ComputeStars(new HealthCounts(totalPhaseCount, totalFailureCount, totalUndefinedCount, totalSuccessCount, errorFingerprints.Count));
+			List<MetaHealth> metaHealths = metaCounts.Values
+				.Where(m => m.Phase > 0)
+				.Select(m => new MetaHealth(ComputeStars(new HealthCounts(m.Phase, m.Failure, m.Undefined, m.Success, m.Fingerprints.Count)).Stars, m.Phase))
+				.ToList();
+			int nStars = AggregateMetaStars(metaHealths) ?? pooledStars;
 
 			bool isHealthy = nStars >= (int)TestHealthState.Fair;
 			string state = Enum.GetName(typeof(TestHealthState), nStars) ?? "Unknown";
@@ -305,6 +350,24 @@ namespace HordeServer.Jobs.TestData
 				CatastrophicFailureRate = catastrophicFailureRate,
 				RedundantErrorRate = redundantErrorRate
 			};
+		}
+
+		// Weighted average of per-metadata stars, capped to one star above the worst well-sampled metadata
+		private static int? AggregateMetaStars(List<MetaHealth> metaHealths)
+		{
+			double totalWeight = metaHealths.Sum(m => m.Weight);
+			if (totalWeight == 0)
+			{
+				return null;
+			}
+
+			int nStars = (int)Math.Round(metaHealths.Sum(m => m.Stars * m.Weight) / totalWeight, MidpointRounding.AwayFromZero);
+			List<MetaHealth> sampled = metaHealths.Where(m => m.Weight >= MinMetaHealthWeight).ToList();
+			if (sampled.Count > 0)
+			{
+				nStars = Math.Min(nStars, sampled.Min(m => m.Stars) + 1);
+			}
+			return nStars;
 		}
 
 		private static string[]? GetAuditAttachedUsers(ITestAudit testAudit)

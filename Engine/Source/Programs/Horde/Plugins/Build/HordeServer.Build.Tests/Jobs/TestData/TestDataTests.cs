@@ -867,6 +867,104 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.IsNull(reports[1].NotificationLastDate);
 		}
 
+		static (string key, BsonDocument)[] ParseTestDataItems(string[] lines, Func<string, string>? transform = null)
+		{
+			string json = String.Join('\n', lines);
+			BsonDocument testData = BsonDocument.Parse(transform is null ? json : transform(json));
+			return testData.GetValue("items").AsBsonArray
+				.Select(item => (item.AsBsonDocument.GetValue("key").AsString, item.AsBsonDocument.GetValue("data").AsBsonDocument))
+				.ToArray();
+		}
+
+		[TestMethod]
+		public async Task TestHealthReportDegradedEnvironmentAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+
+			// Healthy environment: 21 phases, 1 failure
+			(string key, BsonDocument)[] healthyItems = ParseTestDataItems(_sessionTestDataV2Lines4,
+				json => json.Replace("\"phasesTotalCount\": 3", "\"phasesTotalCount\": 21", StringComparison.Ordinal).Replace("\"phasesSucceededCount\": 2", "\"phasesSucceededCount\": 20", StringComparison.Ordinal));
+			// Broken environment: same test on another RHI, 3 runs failing all phases
+			(string key, BsonDocument)[] brokenItems = ParseTestDataItems(_sessionTestDataV2Lines5, json => json.Replace("\"RHI\": \"default\"", "\"RHI\": \"broken\"", StringComparison.Ordinal));
+
+			IJob healthyJob = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+			await TestDataCollectionV2.AddAsync(healthyJob, healthyJob.Batches[0].Steps[0], healthyItems);
+			foreach (int change in new[] { 106, 107, 108 })
+			{
+				IJob brokenJob = CreateJob(_mainStreamId, change, "Test Build", _graph);
+				await TestDataCollectionV2.AddAsync(brokenJob, brokenJob.Batches[0].Steps[0], brokenItems);
+			}
+
+			await TestDataService.TickForTestingAsync();
+
+			GetStreamTestsRequest streamRequest = new GetStreamTestsRequest() { StreamIds = [_mainStreamId.ToString()] };
+			ActionResult<List<GetTestSessionStreamResponse>> streamResult = await TestDataController.GetTestStreamsV2Async(streamRequest);
+			string testId = streamResult.Value!.SelectMany(s => s.Tests.Select(t => t.Id)).Distinct().Single();
+
+			string? userIdString = TestDataController.HttpContext.User.GetUserId()?.ToString();
+			await TestDataController.AddTestAuditV2Async(new AddTestAuditRequest()
+			{
+				TestId = testId,
+				Owner = userIdString,
+				Customers = [userIdString!],
+				Notifications = new Dictionary<string, string>() { { _mainStreamId.ToString(), "test-workflow" } }
+			});
+
+			await TestHealthService.TickForTestingAsync(true);
+
+			GetTestHealthReportRequest request = new GetTestHealthReportRequest() { StreamIds = [_mainStreamId.ToString()], TestIds = [testId] };
+			ActionResult<List<GetTestHealthReportResponse>> result = await TestDataController.GetTestHealthReportsV2Async(request);
+			Assert.IsNotNull(result.Value);
+			Assert.AreEqual(1, result.Value.Count);
+			GetTestHealthReportResponse report = result.Value[0];
+
+			// Pooled rates alone would be Fair (4 stars); the broken environment caps the health at Unstable
+			Assert.AreEqual(false, report.IsHealthy);
+			Assert.AreEqual("Unstable[3 stars]", report.State);
+			Assert.AreEqual(67, report.SuccessRate);
+			Assert.AreEqual(33, report.FailureRate);
+			Assert.AreEqual(30, report.CatastrophicFailureRate);
+			Assert.AreEqual(70, report.RedundantErrorRate);
+			Assert.IsNotNull(report.NotificationLastDate);
+		}
+
+		[TestMethod]
+		public async Task TestHealthReportSingleEnvironmentUnchangedAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+
+			// One environment only: aggregate must equal the pooled heuristic
+			(string key, BsonDocument)[] items = ParseTestDataItems(_sessionTestDataV2Lines5);
+			foreach (int change in new[] { 105, 106 })
+			{
+				IJob job = CreateJob(_mainStreamId, change, "Test Build", _graph);
+				await TestDataCollectionV2.AddAsync(job, job.Batches[0].Steps[0], items);
+			}
+
+			await TestDataService.TickForTestingAsync();
+
+			GetStreamTestsRequest streamRequest = new GetStreamTestsRequest() { StreamIds = [_mainStreamId.ToString()] };
+			ActionResult<List<GetTestSessionStreamResponse>> streamResult = await TestDataController.GetTestStreamsV2Async(streamRequest);
+			string testId = streamResult.Value!.SelectMany(s => s.Tests.Select(t => t.Id)).Distinct().Single();
+
+			string? userIdString = TestDataController.HttpContext.User.GetUserId()?.ToString();
+			await TestDataController.AddTestAuditV2Async(new AddTestAuditRequest()
+			{
+				TestId = testId,
+				Owner = userIdString,
+				Notifications = new Dictionary<string, string>() { { _mainStreamId.ToString(), "test-workflow" } }
+			});
+
+			await TestHealthService.TickForTestingAsync(true);
+
+			GetTestHealthReportRequest request = new GetTestHealthReportRequest() { StreamIds = [_mainStreamId.ToString()], TestIds = [testId] };
+			ActionResult<List<GetTestHealthReportResponse>> result = await TestDataController.GetTestHealthReportsV2Async(request);
+			Assert.IsNotNull(result.Value);
+			Assert.AreEqual(1, result.Value.Count);
+			Assert.AreEqual(false, result.Value[0].IsHealthy);
+			Assert.AreEqual("Unstable[3 stars]", result.Value[0].State);
+		}
+
 		[TestMethod]
 		public async Task FindTestSessionsMaxSessionsPerTestAsync()
 		{
