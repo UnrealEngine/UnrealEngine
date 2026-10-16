@@ -209,7 +209,12 @@ struct FUtils
 	static bool GetExportsOfTypeFromAssetRegistry(TMap<FAssetData, FAnimNextAssetRegistryExports>& OutExports)
 	{
 		TArray<FAssetData> AssetData;
-		IAssetRegistry::GetChecked().GetAssetsByTags({UE::UAF::ExportsAnimNextAssetRegistryTag}, AssetData);
+		{
+			FARFilter Filter;
+			Filter.TagsAndValues.Add(UE::UAF::ExportsAnimNextAssetRegistryTag);
+			Filter.bIncludeOnlyOnDiskAssets = IsRunningCookCommandlet();
+			IAssetRegistry::GetChecked().GetAssets(Filter, AssetData);
+		}
 
 		for (const FAssetData& Asset : AssetData)
 		{

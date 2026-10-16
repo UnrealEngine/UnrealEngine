@@ -1673,7 +1673,7 @@ FAnimNextParamType FUtils::FindVariableType(const FAnimNextSoftVariableReference
 	else
 	{
 		// Query the asset registry for the asset
-		FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(InSoftVariableReference.GetSoftObjectPath());
+		FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(InSoftVariableReference.GetSoftObjectPath(), IsRunningCookCommandlet());
 
 		// If the asset is loaded, just use it
 		if (const UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(AssetData.FastGetAsset(false)))
@@ -1750,7 +1750,12 @@ void FUtils::GetAssetPrivateFunctions(const UUAFRigVMAssetEditorData* InEditorDa
 bool FUtils::GetExportedFunctionsFromAssetRegistry(FName Tag, TMap<FAssetData, FRigVMGraphFunctionHeaderArray>& OutExports)
 {
 	TArray<FAssetData> AssetData;
-	IAssetRegistry::GetChecked().GetAssetsByTags({ Tag }, AssetData);
+	{
+		FARFilter Filter;
+		Filter.TagsAndValues.Add(Tag);
+		Filter.bIncludeOnlyOnDiskAssets = IsRunningCookCommandlet();
+		IAssetRegistry::GetChecked().GetAssets(Filter, AssetData);
+	}
 
 	const FArrayProperty* HeadersProperty = CastField<FArrayProperty>(FRigVMGraphFunctionHeaderArray::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FRigVMGraphFunctionHeaderArray, Headers)));
 	if (!HeadersProperty)
@@ -1822,7 +1827,7 @@ FRigVMGraphFunctionHeader FUtils::ResolveFunctionHeader(const FAnimNextFunctionR
 		else
 		{
 			// Asset not fully loaded — pull both exports tags from the AR
-			const FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(Asset));
+			const FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(Asset), IsRunningCookCommandlet());
 			if (const FArrayProperty* HeadersProperty = CastField<FArrayProperty>(FRigVMGraphFunctionHeaderArray::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FRigVMGraphFunctionHeaderArray, Headers))))
 			{
 				auto AppendFromTag = [&AssetData, HeadersProperty, &FunctionExports](FName Tag)
