@@ -450,14 +450,16 @@ bool FUAFRigVMComponent::CopyArgumentCoerced(const FProperty* SrcProp, const voi
 		return false;
 	}
 
-	// A side has no reflection info: the caller opted into a raw fixed-size copy
-	if (DstSize > 0 && DstSize == SrcSize)
+	// A side has no reflection info: the caller opted into a raw fixed-size copy, which is only safe for plain old data
+	const FProperty* TypedProperty = SrcProp != nullptr ? SrcProp : DstProp;
+	const bool bIsPlainOldData = TypedProperty == nullptr || TypedProperty->HasAnyPropertyFlags(CPF_IsPlainOldData);
+	if (bIsPlainOldData && DstSize > 0 && DstSize == SrcSize)
 	{
 		FMemory::Memcpy(DstMem, SrcMem, SrcSize);
 		return true;
 	}
 
-	UE_LOGF(LogAnimation, Warning, "FUAFRigVMComponent::CopyArgumentCoerced: type/size mismatch (src %ls %d bytes, dst %ls %d bytes).",
+	UE_LOGF(LogAnimation, Warning, "FUAFRigVMComponent::CopyArgumentCoerced: can't raw-copy src %ls (%d bytes) into dst %ls (%d bytes), since a raw copy needs matching sizes and a typed side that is plain old data.",
 		SrcProp ? *SrcProp->GetClass()->GetName() : TEXT("(raw)"), SrcSize,
 		DstProp ? *DstProp->GetClass()->GetName() : TEXT("(raw)"), DstSize);
 	return false;
@@ -470,6 +472,16 @@ bool FUAFRigVMComponent::CopyInputArgument(const UE::UAF::FFunctionArg& InputArg
 
 bool FUAFRigVMComponent::CopyOutputArgument(const UE::UAF::FFunctionArg& OutputArg, const FProperty* ArgProperty, const void* ArgMemory)
 {
+	if (OutputArg.Struct != nullptr)
+	{
+		const FStructProperty* StructProperty = CastField<FStructProperty>(ArgProperty);
+		if (StructProperty == nullptr || StructProperty->Struct == nullptr || !StructProperty->Struct->IsChildOf(OutputArg.Struct))
+		{
+			return false;
+		}
+		OutputArg.Struct->CopyScriptStruct(OutputArg.Memory, ArgMemory);
+		return true;
+	}
 	return CopyArgumentCoerced(ArgProperty, ArgMemory, ArgProperty ? ArgProperty->GetElementSize() : 0, OutputArg.Property, OutputArg.Memory, OutputArg.Size);
 }
 

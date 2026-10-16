@@ -2,15 +2,19 @@
 
 #include "BindableValue/UAFBindableTypes.h"
 
+#include "EngineLogs.h"
 #include "Misc/AsciiSet.h"
+#include "Misc/MemStack.h"
 #include "Misc/NotNull.h"
 #include "Misc/OutputDeviceNull.h"
+#include "Misc/ScopeExit.h"
 #include "UAFAssetInstance.h"
 #include "Misc/Parse.h"
 #include "Param/ParamType.h"
 #include "PropertyBindingDataView.h"
 #include "PropertyBindingPath.h"
 #include "StructUtils/PropertyBag.h"
+#include "Templates/Function.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/UnrealType.h"
 #include "Variables/UAFVariableTypeConversion.h"
@@ -23,10 +27,55 @@
 
 namespace UE::UAF::Private
 {
-	/**
-	 * Resolves a SubProperty binding into OutMem (slow path), converting the leaf into TargetProp's type the same way
-	 * variable and function bindings convert (CopyPropertyValueCoerced). Returns false if the leaf can't convert.
-	 */
+	// Reads the struct variable that Binding's sub-property path starts from, resolves the path against its value, and calls VisitLeaf with the leaf.
+	// The leaf memory is scratch memory that is only valid during VisitLeaf.
+	// Returns false if the variable can't be read or the path doesn't resolve, otherwise what VisitLeaf returns.
+	static bool VisitSubPropertyLeaf(
+		const FUAFPropertyBinding& Binding,
+		FUAFAssetInstance&         Instance,
+		TFunctionRef<bool(TNonNullPtr<const FProperty> LeafProp, const void* LeafMemory)> VisitLeaf)
+	{
+		const FStructProperty* SourceStructProp = CastField<FStructProperty>(Binding.SourceVariable.ResolveProperty());
+		if (!SourceStructProp || !SourceStructProp->Struct)
+		{
+			return false;
+		}
+
+		const UScriptStruct* SourceStruct = SourceStructProp->Struct;
+		const int32 StructSize = SourceStruct->GetStructureSize();
+
+		FMemMark Mark(FMemStack::Get());
+		uint8* StructMemory = static_cast<uint8*>(FMemStack::Get().Alloc(StructSize, SourceStruct->GetMinAlignment()));
+		SourceStruct->InitializeStruct(StructMemory);
+		ON_SCOPE_EXIT
+		{
+			SourceStruct->DestroyStruct(StructMemory);
+		};
+
+		const FAnimNextParamType SourceParamType(EPropertyBagPropertyType::Struct, EPropertyBagContainerType::None, SourceStruct);
+		const EPropertyBagResult GetResult = Instance.GetVariable(Binding.SourceVariable, SourceParamType, TArrayView<uint8>(StructMemory, StructSize));
+		if (GetResult != EPropertyBagResult::Success)
+		{
+			return false;
+		}
+
+		TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>> Indirections;
+		const FPropertyBindingDataView DataView(SourceStruct, StructMemory);
+		if (!Binding.SubPropertyPath.ResolveIndirectionsWithValue(DataView, Indirections) || Indirections.IsEmpty())
+		{
+			return false;
+		}
+
+		const FPropertyBindingPathIndirection& Leaf = Indirections.Last();
+		if (!Leaf.GetProperty() || !Leaf.GetPropertyAddress())
+		{
+			return false;
+		}
+		return VisitLeaf(Leaf.GetProperty(), Leaf.GetPropertyAddress());
+	}
+
+	// Resolves a SubProperty binding into OutMem (slow path), converting the leaf into TargetProp's type with CopyPropertyValueCoerced, as variable and function bindings do.
+	// Returns false if the leaf can't convert.
 	static bool ResolveSubPropertyToMem(
 		const FUAFPropertyBinding& Binding,
 		const FProperty*           TargetProp,
@@ -38,63 +87,18 @@ namespace UE::UAF::Private
 			return false;
 		}
 
-		const FProperty*       SourceProp      = Binding.SourceVariable.ResolveProperty();
-		const FStructProperty* SourceStructProp = SourceProp ? CastField<FStructProperty>(SourceProp) : nullptr;
-		if (!SourceStructProp || !SourceStructProp->Struct)
+		return VisitSubPropertyLeaf(Binding, Instance, [TargetProp, OutMem](TNonNullPtr<const FProperty> LeafProp, const void* LeafMemory)
 		{
-			return false;
-		}
-
-		const int32 StructSize = SourceStructProp->Struct->GetStructureSize();
-		TArray<uint8, TInlineAllocator<128>> StructBuf;
-		StructBuf.SetNumUninitialized(StructSize);
-		SourceStructProp->Struct->InitializeStruct(StructBuf.GetData());
-
-		const FAnimNextParamType StructParamType(
-			EPropertyBagPropertyType::Struct,
-			EPropertyBagContainerType::None,
-			SourceStructProp->Struct);
-
-		const EPropertyBagResult GetResult = Instance.GetVariable(
-			Binding.SourceVariable,
-			StructParamType,
-			TArrayView<uint8>(StructBuf.GetData(), StructSize));
-
-		if (GetResult != EPropertyBagResult::Success)
-		{
-			SourceStructProp->Struct->DestroyStruct(StructBuf.GetData());
-			return false;
-		}
-
-		TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>> Indirections;
-		const FPropertyBindingDataView DataView(SourceStructProp->Struct, StructBuf.GetData());
-
-		if (!Binding.SubPropertyPath.ResolveIndirectionsWithValue(DataView, Indirections) || Indirections.IsEmpty())
-		{
-			SourceStructProp->Struct->DestroyStruct(StructBuf.GetData());
-			return false;
-		}
-
-		const FPropertyBindingPathIndirection& Leaf     = Indirections.Last();
-		const FProperty*                       LeafProp = Leaf.GetProperty();
-		if (!LeafProp || !Leaf.GetPropertyAddress())
-		{
-			SourceStructProp->Struct->DestroyStruct(StructBuf.GetData());
-			return false;
-		}
-
-		// Copies the leaf, converting it exactly as variable and function bindings do
-		const bool bCopied = CopyPropertyValueCoerced(LeafProp, Leaf.GetPropertyAddress(), TargetProp, OutMem);
-		if (!bCopied)
-		{
-			UE_LOGF(LogAnimation, Warning,
-				"ResolveSubPropertyToMem: sub-property leaf '%ls' (%ls) can't convert to target '%ls' (%ls); binding ignored.",
-				*LeafProp->GetName(), *LeafProp->GetClass()->GetName(),
-				*TargetProp->GetName(), *TargetProp->GetClass()->GetName());
-		}
-
-		SourceStructProp->Struct->DestroyStruct(StructBuf.GetData());
-		return bCopied;
+			const bool bCopied = CopyPropertyValueCoerced(LeafProp, LeafMemory, TargetProp, OutMem);
+			if (!bCopied)
+			{
+				UE_LOGF(LogAnimation, Warning,
+					"ResolveSubPropertyToMem: sub-property leaf '%ls' (%ls) can't convert to target '%ls' (%ls); binding ignored.",
+					*LeafProp->GetName(), *LeafProp->GetClass()->GetName(),
+					*TargetProp->GetName(), *TargetProp->GetClass()->GetName());
+			}
+			return bCopied;
+		});
 	}
 
 	static bool ResolveSubStructPropertyToMem(
@@ -103,60 +107,25 @@ namespace UE::UAF::Private
 		void*                      OutMem,
 		FUAFAssetInstance&         Instance)
 	{
-		const FProperty*       SourceProp      = Binding.SourceVariable.ResolveProperty();
-		const FStructProperty* SourceStructProp = SourceProp ? CastField<FStructProperty>(SourceProp) : nullptr;
-		if (!SourceStructProp || !SourceStructProp->Struct)
+		return VisitSubPropertyLeaf(Binding, Instance, [ExpectedStruct, OutMem](TNonNullPtr<const FProperty> LeafProp, const void* LeafMemory)
 		{
-			return false;
-		}
+			const FStructProperty* LeafStructProp = CastField<FStructProperty>(LeafProp.Get());
+			if (!LeafStructProp || !LeafStructProp->Struct)
+			{
+				return false;
+			}
 
-		const int32 StructSize = SourceStructProp->Struct->GetStructureSize();
-		TArray<uint8> StructBuf;
-		StructBuf.SetNumUninitialized(StructSize);
-		SourceStructProp->Struct->InitializeStruct(StructBuf.GetData());
+			if (!ensureMsgf(LeafStructProp->Struct->IsChildOf(ExpectedStruct),
+				TEXT("FBindableStruct SubProperty type mismatch: expected %s, leaf is %s"),
+				*ExpectedStruct->GetName(), *LeafStructProp->Struct->GetName()))
+			{
+				return false;
+			}
 
-		const FAnimNextParamType SourceParamType(
-			EPropertyBagPropertyType::Struct, EPropertyBagContainerType::None,
-			SourceStructProp->Struct);
-
-		const EPropertyBagResult GetResult = Instance.GetVariable(
-			Binding.SourceVariable, SourceParamType,
-			TArrayView<uint8>(StructBuf.GetData(), StructSize));
-
-		if (GetResult != EPropertyBagResult::Success)
-		{
-			SourceStructProp->Struct->DestroyStruct(StructBuf.GetData());
-			return false;
-		}
-
-		TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>> Indirections;
-		const FPropertyBindingDataView DataView(SourceStructProp->Struct, StructBuf.GetData());
-
-		if (!Binding.SubPropertyPath.ResolveIndirectionsWithValue(DataView, Indirections) || Indirections.IsEmpty())
-		{
-			SourceStructProp->Struct->DestroyStruct(StructBuf.GetData());
-			return false;
-		}
-
-		const FPropertyBindingPathIndirection& Leaf          = Indirections.Last();
-		const FStructProperty*                 LeafStructProp = CastField<FStructProperty>(Leaf.GetProperty());
-		if (!LeafStructProp || !LeafStructProp->Struct || !Leaf.GetPropertyAddress())
-		{
-			SourceStructProp->Struct->DestroyStruct(StructBuf.GetData());
-			return false;
-		}
-
-		if (!ensureMsgf(LeafStructProp->Struct == ExpectedStruct,
-			TEXT("FBindableStruct SubProperty type mismatch: expected %s, leaf is %s"),
-			*ExpectedStruct->GetName(), *LeafStructProp->Struct->GetName()))
-		{
-			SourceStructProp->Struct->DestroyStruct(StructBuf.GetData());
-			return false;
-		}
-
-		LeafStructProp->CopySingleValue(OutMem, Leaf.GetPropertyAddress());
-		SourceStructProp->Struct->DestroyStruct(StructBuf.GetData());
-		return true;
+			// Copy as ExpectedStruct, since a derived leaf is larger than OutMem.
+			ExpectedStruct->CopyScriptStruct(OutMem, LeafMemory);
+			return true;
+		});
 	}
 
 	/**
@@ -179,38 +148,47 @@ namespace UE::UAF::Private
 		return Result == EPropertyBagResult::Success;
 	}
 
-	/**
-	 * Executes a parameterless function binding, using FProperty or explicitly provided memory size, and writes the return value into OutMem.
-	 * Returns true if successful, false if the function couldn't be called.
-	 */
-	static bool ResolveFunctionBindingToMem(
-		const FUAFPropertyBinding& Binding,
-		const FProperty*           TargetProp,
-		void*                      OutMem,
-		int32                      OutMemSize,
-		FUAFAssetInstance&         Instance)
+	// Reads a struct variable into OutMem, an already-constructed instance of ExpectedStruct.
+	// A variable of a struct derived from ExpectedStruct is read as its ExpectedStruct part.
+	static bool ResolveStructVariableToMem(
+		const FAnimNextVariableReference& SourceVariable,
+		const UScriptStruct*              ExpectedStruct,
+		void*                             OutMem,
+		FUAFAssetInstance&                Instance)
 	{
-		if (Binding.SourceFunction.IsNone())
+		const FStructProperty* SourceStructProp = CastField<FStructProperty>(SourceVariable.ResolveProperty());
+		if (SourceStructProp == nullptr)
 		{
-			UE_LOGF(LogAnimation, Warning, "ResolveFunctionBindingToMem: binding has no source function.");
-			return false;
-		}
-		
-		if (TargetProp == nullptr && OutMemSize < 0)
-		{
-			UE_LOGF(LogAnimation, Warning, "ResolveFunctionBindingToMem: expecting either valid target property or explicit memory size.");
 			return false;
 		}
 
+		const FAnimNextParamType ParamType(EPropertyBagPropertyType::Struct, EPropertyBagContainerType::None, ExpectedStruct);
+		const EPropertyBagResult Result = Instance.GetVariable(SourceVariable, ParamType,
+			TArrayView<uint8>(static_cast<uint8*>(OutMem), ExpectedStruct->GetStructureSize()));
+		if (Result == EPropertyBagResult::TypeMismatch)
+		{
+			UE_LOGF(LogAnimation, Warning,
+				"FBindableStruct: variable '%ls' in '%ls' holds %ls, which can't be read as %ls, so the constant is used.",
+				*SourceVariable.GetName().ToString(), *GetNameSafe(SourceVariable.GetObject()),
+				*GetNameSafe(SourceStructProp->Struct), *ExpectedStruct->GetName());
+		}
+		return Result == EPropertyBagResult::Success;
+	}
+
+	/**
+	 * Executes a parameterless function binding and writes its return value into ReturnValue's memory.
+	 * Returns false if the instance has no script component, or the call or the copy of its return value fails.
+	 */
+	static bool TryResolveFunctionBinding(const FUAFPropertyBinding& Binding, FUAFAssetInstance& Instance, FFunctionArg ReturnValue)
+	{
 		FUAFScriptComponent* ScriptComponent = Instance.TryGetComponent<FUAFScriptComponent>();
 		if (ScriptComponent == nullptr)
 		{
-			UE_LOGF(LogAnimation, Warning, "ResolveFunctionBindingToMem: instance has no script component to dispatch '%ls'.", *Binding.SourceFunction.GetDebugName());
+			UE_LOGF(LogAnimation, Warning, "TryResolveFunctionBinding: instance has no script component to dispatch '%ls'.", *Binding.SourceFunction.GetDebugName());
 			return false;
 		}
 
-		FFunctionArg ReturnValueArg = TargetProp ? FFunctionArg::TypedReturnValue(TargetProp, OutMem) : FFunctionArg::ReturnValue(OutMem, OutMemSize);
-		return ScriptComponent->CallFunction(FFunctionCall::ReturnValueFunctionCall(Binding.SourceFunction, ReturnValueArg));
+		return ScriptComponent->CallFunction(FFunctionCall::ReturnValueFunctionCall(Binding.SourceFunction, ReturnValue));
 	}
 
 	/**
@@ -268,9 +246,8 @@ namespace UE::UAF::Private
 					return ConstantValue;
 				}
 
-				// Zero-init: the function return type may be smaller than T (e.g. uint8 enum → int32).
 				T Out{};
-				if (!ResolveFunctionBindingToMem(*Binding, CachedProp, &Out, sizeof(T), *Instance))
+				if (!TryResolveFunctionBinding(*Binding, *Instance, FFunctionArg::TypedReturnValue(CachedProp, &Out)))
 				{
 					return ConstantValue;
 				}
@@ -423,7 +400,7 @@ int32 FBindableEnum::GetValue(FUAFAssetInstance* Instance) const
 				return ConstantValue;
 			}
 			int32 Out = 0;
-			if (!UE::UAF::Private::ResolveFunctionBindingToMem(ResolvedBinding, CachedProp, &Out, sizeof(int32), *Instance))
+			if (!UE::UAF::Private::TryResolveFunctionBinding(ResolvedBinding, *Instance, UE::UAF::FFunctionArg::TypedReturnValue(CachedProp, &Out)))
 			{
 				return ConstantValue;
 			}
@@ -445,94 +422,45 @@ void FBindableStruct::GetValueToMem(
 	const UScriptStruct* ExpectedStruct,
 	void*                OutMem) const
 {
-	// No binding or null instance: copy ConstantValue
 	const FUAFPropertyBinding* OptBinding = GetBinding();
-	if (!OptBinding || !Instance)
+	if (OptBinding && Instance)
 	{
-		if (ensureMsgf(!ConstantValue.IsValid() || ConstantValue.GetScriptStruct() == ExpectedStruct,
-			TEXT("FBindableStruct::GetValue type mismatch: expected %s, ConstantValue is %s"),
-			*ExpectedStruct->GetName(),
-			ConstantValue.IsValid() ? *ConstantValue.GetScriptStruct()->GetName() : TEXT("(empty)")))
+		bool bResolved = false;
+		switch (OptBinding->SourceType)
 		{
-			if (ConstantValue.IsValid())
-			{
-				ExpectedStruct->CopyScriptStruct(OutMem, ConstantValue.GetMemory());
-			}
-			else
-			{
-				ExpectedStruct->InitializeStruct(OutMem);
-			}
+		case EUAFBindingSourceType::Variable:
+			bResolved = !OptBinding->SourceVariable.IsNone()
+				&& UE::UAF::Private::ResolveStructVariableToMem(OptBinding->SourceVariable, ExpectedStruct, OutMem, *Instance);
+			break;
+		case EUAFBindingSourceType::SubProperty:
+			bResolved = !OptBinding->SourceVariable.IsNone()
+				&& UE::UAF::Private::ResolveSubStructPropertyToMem(*OptBinding, ExpectedStruct, OutMem, *Instance);
+			break;
+		case EUAFBindingSourceType::Function:
+			bResolved = !OptBinding->SourceFunction.IsNone()
+				&& UE::UAF::Private::TryResolveFunctionBinding(*OptBinding, *Instance, UE::UAF::FFunctionArg::StructReturnValue(ExpectedStruct, OutMem));
+			break;
+		default:
+			checkNoEntry();
 		}
-		return;
+
+		if (bResolved)
+		{
+			return;
+		}
 	}
 
-	const FUAFPropertyBinding& ResolvedBinding = *OptBinding;
-
-	// Helper: fall back to ConstantValue or zero-init
-	auto CopyConstantOrInit = [this, ExpectedStruct, OutMem]()
+	// Without a constant, OutMem is reset to ExpectedStruct's default value.
+	// A constant of an unrelated struct type is not copied, since its memory has a different layout.
+	if (!ConstantValue.IsValid())
 	{
-		if (ConstantValue.IsValid())
-		{
-			ExpectedStruct->CopyScriptStruct(OutMem, ConstantValue.GetMemory());
-		}
-		else
-		{
-			ExpectedStruct->InitializeStruct(OutMem);
-		}
-	};
-
-	switch (ResolvedBinding.SourceType)
+		ExpectedStruct->ClearScriptStruct(OutMem);
+	}
+	else if (ensureMsgf(ConstantValue.GetScriptStruct()->IsChildOf(ExpectedStruct),
+		TEXT("FBindableStruct::GetValue type mismatch: expected %s, ConstantValue is %s"),
+		*ExpectedStruct->GetName(), *ConstantValue.GetScriptStruct()->GetName()))
 	{
-	case EUAFBindingSourceType::Variable:
-		{
-			if (ResolvedBinding.SourceVariable.IsNone())
-			{
-				CopyConstantOrInit();
-				return;
-			}
-
-			const FProperty*       SourceProp      = ResolvedBinding.SourceVariable.ResolveProperty();
-			const FStructProperty* SourceStructProp = SourceProp ? CastField<FStructProperty>(SourceProp) : nullptr;
-			if (!SourceStructProp || !SourceStructProp->Struct)
-			{
-				return;
-			}
-
-			ensureMsgf(SourceStructProp->Struct == ExpectedStruct,
-				TEXT("FBindableStruct::GetValue type mismatch: expected %s, source variable is %s"),
-				*ExpectedStruct->GetName(), *SourceStructProp->Struct->GetName());
-
-			const FAnimNextParamType ParamType(
-				EPropertyBagPropertyType::Struct, EPropertyBagContainerType::None,
-				SourceStructProp->Struct);
-
-			Instance->GetVariable(
-				ResolvedBinding.SourceVariable, ParamType,
-				TArrayView<uint8>(static_cast<uint8*>(OutMem), ExpectedStruct->GetStructureSize()));
-			return;
-		}
-	case EUAFBindingSourceType::SubProperty:
-		{
-			if (ResolvedBinding.SourceVariable.IsNone())
-			{
-				CopyConstantOrInit();
-				return;
-			}
-			UE::UAF::Private::ResolveSubStructPropertyToMem(ResolvedBinding, ExpectedStruct, OutMem, *Instance);
-			return;
-		}
-	case EUAFBindingSourceType::Function:
-		{
-			if (!ResolvedBinding.SourceFunction.IsNone() &&
-				UE::UAF::Private::ResolveFunctionBindingToMem(ResolvedBinding, nullptr, OutMem, ExpectedStruct->GetStructureSize(), *Instance))
-			{
-				return;
-			}
-			CopyConstantOrInit();
-			return;
-		}
-	default:
-		checkNoEntry();
+		ExpectedStruct->CopyScriptStruct(OutMem, ConstantValue.GetMemory());
 	}
 }
 
@@ -594,8 +522,7 @@ UObject* FBindableObject::GetValue(FUAFAssetInstance* Instance) const
 				return ConstantValue;
 			}
 			TObjectPtr<UObject> Out = ConstantValue;
-			UE::UAF::Private::ResolveFunctionBindingToMem(
-				*OptBinding, CachedProp, &Out, sizeof(TObjectPtr<UObject>), *Instance);
+			UE::UAF::Private::TryResolveFunctionBinding(*OptBinding, *Instance, UE::UAF::FFunctionArg::TypedReturnValue(CachedProp, &Out));
 			return Out;
 		}
 	default:
@@ -800,7 +727,7 @@ void FBindableContainer::GetValueToMem(FUAFAssetInstance* Instance, void* OutMem
 			break;
 		case EUAFBindingSourceType::Function:
 			bResolved = !OptBinding->SourceFunction.IsNone()
-				&& UE::UAF::Private::ResolveFunctionBindingToMem(*OptBinding, ValueProperty, OutMem, /*OutMemSize*/ -1, *Instance);
+				&& UE::UAF::Private::TryResolveFunctionBinding(*OptBinding, *Instance, UE::UAF::FFunctionArg::TypedReturnValue(ValueProperty, OutMem));
 			break;
 		default:
 			checkNoEntry();

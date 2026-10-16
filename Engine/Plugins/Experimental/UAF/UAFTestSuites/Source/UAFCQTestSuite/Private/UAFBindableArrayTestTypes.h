@@ -29,43 +29,6 @@ struct FUAFContainerElementStruct
 	}
 };
 
-// One member per conversion case, so a sub-property binding can read the same value a variable or a function holds.
-USTRUCT(meta = (Hidden))
-struct FUAFConversionSourceStruct
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	int32 Int32 = 0;
-
-	UPROPERTY()
-	int64 Int64 = 0;
-
-	UPROPERTY()
-	float Float = 0.f;
-
-	UPROPERTY()
-	double Double = 0.0;
-
-	UPROPERTY()
-	bool Bool = false;
-
-	UPROPERTY()
-	TArray<float> Floats;
-
-	UPROPERTY()
-	TArray<double> Doubles;
-
-	UPROPERTY()
-	TObjectPtr<UUAFSystem> System;
-
-	UPROPERTY()
-	TArray<TObjectPtr<UUAFSystem>> Systems;
-
-	UPROPERTY()
-	TArray<TObjectPtr<UObject>> Objects;
-};
-
 // Two owners of the same container member declared as different types, as when a node changes its Make<> type. Data saved
 // from one and loaded into the other shows which type wins.
 USTRUCT(meta = (Hidden))
@@ -114,6 +77,86 @@ struct FUAFArrayBindingSourceStruct
 
 	UPROPERTY()
 	TArray<FUAFContainerElementStruct> Elements;
+};
+
+// Larger than its base, so a binding that copies it into its base at full size would write past the end.
+USTRUCT(meta = (Hidden))
+struct FUAFDerivedArrayBindingSourceStruct : public FUAFArrayBindingSourceStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<float> ExtraFloats;
+};
+
+// One member per conversion case, so a sub-property binding can read the same value a variable or a function holds.
+USTRUCT(meta = (Hidden))
+struct FUAFConversionSourceStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 Int32 = 0;
+
+	UPROPERTY()
+	int64 Int64 = 0;
+
+	UPROPERTY()
+	float Float = 0.f;
+
+	UPROPERTY()
+	double Double = 0.0;
+
+	UPROPERTY()
+	bool Bool = false;
+
+	UPROPERTY()
+	TArray<float> Floats;
+
+	UPROPERTY()
+	TArray<double> Doubles;
+
+	UPROPERTY()
+	TObjectPtr<UUAFSystem> System;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UUAFSystem>> Systems;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UObject>> Objects;
+
+	UPROPERTY()
+	FUAFDerivedArrayBindingSourceStruct DerivedStruct;
+};
+
+// Counts its live instances, so a test can tell when a value is constructed over without being destroyed first.
+USTRUCT(meta = (Hidden))
+struct FUAFLiveCountTestStruct
+{
+	GENERATED_BODY()
+
+	FUAFLiveCountTestStruct()
+	{
+		++NumLive;
+	}
+
+	FUAFLiveCountTestStruct(const FUAFLiveCountTestStruct& Other)
+		: Value(Other.Value)
+	{
+		++NumLive;
+	}
+
+	FUAFLiveCountTestStruct& operator=(const FUAFLiveCountTestStruct& Other) = default;
+
+	~FUAFLiveCountTestStruct()
+	{
+		--NumLive;
+	}
+
+	UPROPERTY()
+	int32 Value = 0;
+
+	static inline int32 NumLive = 0;
 };
 
 // Property layouts saved before containers existed. Serialized with tagged properties and loaded into

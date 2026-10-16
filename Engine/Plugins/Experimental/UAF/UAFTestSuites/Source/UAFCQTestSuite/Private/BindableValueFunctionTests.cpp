@@ -1003,6 +1003,30 @@ TEST_CLASS(FBindableConversionConsistencyTests, "Animation.UAF.Functional")
 					});
 			});
 	}
+
+	TEST_METHOD(DerivedStruct_ReadsAsBase)
+	{
+		TestCommandBuilder
+			.Do(TEXT("a struct derived from FBindableStruct's struct into FBindableStruct"), [this]()
+			{
+				FUAFConversionSourceStruct Source;
+				Source.DerivedStruct.Floats = { 1.f, 2.f };
+				Source.DerivedStruct.ExtraFloats = { 3.f };
+				const UScriptStruct* ReturnStruct = FUAFDerivedArrayBindingSourceStruct::StaticStruct();
+				ForEachBindingSource(*TestRunner, Source, &FUAFConversionSourceStruct::DerivedStruct, TEXT("DerivedStruct"), *ReturnStruct->GetStructCPPName(),
+					TEXT("(Floats=(1.000000,2.000000),ExtraFloats=(3.000000))"), *ReturnStruct->GetPathName(),
+					[this](const TCHAR* SourceName, const FUAFPropertyBinding& Binding, FUAFAssetInstance& Instance)
+					{
+						FUAFArrayBindingSourceStruct Constant;
+						Constant.Floats = { 99.f };
+						FBindableStruct Field(Constant);
+						Field.SetBinding(Binding);
+						FUAFArrayBindingSourceStruct Value;
+						Field.GetValue(&Instance, Value);
+						Expect(Value.Floats == TArray<float>{ 1.f, 2.f }, SourceName, TEXT("the derived struct reads as its base part"));
+					});
+			});
+	}
 };
 
 // Setting a variable from a value of another type converts the caller's value into the variable, as reads do
@@ -1528,6 +1552,158 @@ TEST_CLASS(FBindableContainerTests, "Animation.UAF.Functional")
 				ASSERT_THAT(IsTrue(Target.GetValueType() == FAnimNextParamType::GetType<TArray<double>>()));
 				const TArray<double>* Values = Target.GetConstantValuePtr<TArray<double>>();
 				ASSERT_THAT(IsTrue(Values && *Values == TArray<double>{ 1.0, 2.0 }));
+			});
+	}
+};
+
+// FBindableStruct: a function's struct return value is copied as its struct type, a binding that fails gives the constant,
+// and falling back to an empty constant destroys the old value.
+// The source structs hold arrays, so a raw copy would share their allocations.
+TEST_CLASS(FBindableStructTests, "Animation.UAF.Functional")
+{
+	TEST_METHOD(EmptyConstant_ResetsValueWithoutLeaking)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Falling back to an empty constant destroys the old value before resetting it"), [this]()
+			{
+				FUAFLiveCountTestStruct Value;
+				Value.Value = 5;
+				const int32 NumLiveBefore = FUAFLiveCountTestStruct::NumLive;
+
+				FBindableStruct Unbound(FUAFLiveCountTestStruct::StaticStruct());
+				Unbound.GetValue(nullptr, Value);
+				ASSERT_THAT(AreEqual(0, Value.Value));
+				ASSERT_THAT(AreEqual(NumLiveBefore, FUAFLiveCountTestStruct::NumLive));
+
+				// A binding without a source falls back the same way
+				Value.Value = 5;
+				FBindableStruct Bound(FUAFLiveCountTestStruct::StaticStruct());
+				Bound.SetBinding(FUAFPropertyBinding());
+				FUAFAssetInstance Instance;
+				Bound.GetValue(&Instance, Value);
+				ASSERT_THAT(AreEqual(0, Value.Value));
+				ASSERT_THAT(AreEqual(NumLiveBefore, FUAFLiveCountTestStruct::NumLive));
+			});
+	}
+
+	TEST_METHOD(FunctionReturningAnotherStruct_FallsBackToConstant)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A function returning a different struct of the same size gives the constant"), [this]()
+			{
+				const UScriptStruct* ReturnStruct = FUAFLiveCountTestStruct::StaticStruct();
+				UUAFSystem* Asset = CreateAssetWithParameterlessFunction(TEXT("GetSource"), ReturnStruct->GetStructCPPName(),
+					TEXT("(Value=7)"), FName(ReturnStruct->GetPathName()));
+				ASSERT_THAT(IsNotNull(Asset));
+				FUAFAssetInstance Instance;
+				FFixture::InitInstanceFromAsset(Instance, Asset);
+
+				// Both are four bytes, so only the type tells them apart
+				const FColor Constant(1, 2, 3, 4);
+				FBindableStruct Field(Constant);
+				Field.SetBinding(MakeFunctionBinding(TEXT("GetSource"), Asset));
+
+				TestRunner->AddExpectedError(TEXT("single-output copy-out failed for 'GetSource'"), EAutomationExpectedErrorFlags::Contains, 1);
+				FColor Value;
+				Field.GetValue(&Instance, Value);
+				ASSERT_THAT(IsTrue(Value == Constant));
+			});
+	}
+
+	TEST_METHOD(RawReturnIntoStructOwningMemory_IsRefused)
+	{
+		TestCommandBuilder
+			.Do(TEXT("An untyped return value is not byte-copied out of a struct that owns memory"), [this]()
+			{
+				const UScriptStruct* ReturnStruct = FUAFArrayBindingSourceStruct::StaticStruct();
+				UUAFSystem* Asset = CreateAssetWithParameterlessFunction(TEXT("GetSource"), ReturnStruct->GetStructCPPName(),
+					TEXT("(Floats=(1.000000,2.000000))"), FName(ReturnStruct->GetPathName()));
+				ASSERT_THAT(IsNotNull(Asset));
+				FUAFAssetInstance Instance;
+				FFixture::InitInstanceFromAsset(Instance, Asset);
+				FUAFRigVMComponent* Component = Instance.TryGetComponent<FUAFRigVMComponent>();
+				ASSERT_THAT(IsNotNull(Component));
+
+				FUAFArrayBindingSourceStruct Value;
+				Value.Floats = { 99.f };
+				UE::UAF::FFunctionArg ReturnValue = UE::UAF::FFunctionArg::ReturnValue(&Value, sizeof(Value));
+
+				TestRunner->AddExpectedError(TEXT("single-output copy-out failed for 'GetSource'"), EAutomationExpectedErrorFlags::Contains, 1);
+				const bool bCalled = Component->CallFunction(
+					UE::UAF::FFunctionCall::ReturnValueFunctionCall(MakeFunctionBinding(TEXT("GetSource"), Asset).SourceFunction, ReturnValue));
+				ASSERT_THAT(IsFalse(bCalled));
+				ASSERT_THAT(IsTrue(Value.Floats == TArray<float>{ 99.f }));
+			});
+	}
+
+	TEST_METHOD(FunctionBinding_CopiesReturnValueAsStruct)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Each resolve of a function returning a struct gets its own copy of the struct's array"), [this]()
+			{
+				// RigVM finds basic types such as bool by object name, so the struct's sub-pins must not be named after them
+				const UScriptStruct* ReturnStruct = FUAFArrayBindingSourceStruct::StaticStruct();
+				UUAFSystem* Asset = CreateAssetWithParameterlessFunction(TEXT("GetSource"), ReturnStruct->GetStructCPPName(),
+					TEXT("(Floats=(1.000000,2.000000))"), FName(ReturnStruct->GetPathName()));
+				ASSERT_THAT(IsNotNull(Asset));
+				FUAFAssetInstance Instance;
+				FFixture::InitInstanceFromAsset(Instance, Asset);
+
+				FUAFArrayBindingSourceStruct Constant;
+				Constant.Floats = { 99.f };
+				FBindableStruct Field(Constant);
+				Field.SetBinding(MakeFunctionBinding(TEXT("GetSource"), Asset));
+
+				FUAFArrayBindingSourceStruct First;
+				Field.GetValue(&Instance, First);
+				FUAFArrayBindingSourceStruct Second;
+				Field.GetValue(&Instance, Second);
+
+				ASSERT_THAT(IsTrue(First.Floats == TArray<float>{ 1.f, 2.f }));
+				ASSERT_THAT(IsTrue(Second.Floats == TArray<float>{ 1.f, 2.f }));
+				ASSERT_THAT(IsTrue(First.Floats.GetData() != Second.Floats.GetData()));
+			});
+	}
+
+	TEST_METHOD(VariableOfAnotherStruct_FallsBackToConstant)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A variable holding a different struct type gives the constant"), [this]()
+			{
+				const FName VariableName(TEXT("Source"));
+				UUAFSystem* Asset = CreateAssetWithVariable(FAnimNextParamType::GetType<FUAFConversionSourceStruct>(), VariableName);
+				FUAFAssetInstance Instance;
+				FFixture::InitInstanceFromAsset(Instance, Asset);
+
+				FUAFArrayBindingSourceStruct Constant;
+				Constant.Floats = { 99.f };
+				FBindableStruct Field(Constant);
+				Field.SetBinding(MakeVariableSourceBinding(EUAFBindingSourceType::Variable, VariableName, Asset));
+
+				FUAFArrayBindingSourceStruct Value;
+				Field.GetValue(&Instance, Value);
+				ASSERT_THAT(IsTrue(Value.Floats == TArray<float>{ 99.f }));
+			});
+	}
+
+	TEST_METHOD(UnresolvedSubProperty_FallsBackToConstant)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A sub-property path that does not resolve gives the constant"), [this]()
+			{
+				const FName VariableName(TEXT("Source"));
+				UUAFSystem* Asset = CreateAssetWithVariable(FAnimNextParamType::GetType<FUAFConversionSourceStruct>(), VariableName);
+				FUAFAssetInstance Instance;
+				FFixture::InitInstanceFromAsset(Instance, Asset);
+
+				FUAFArrayBindingSourceStruct Constant;
+				Constant.Floats = { 99.f };
+				FBindableStruct Field(Constant);
+				Field.SetBinding(MakeVariableSourceBinding(EUAFBindingSourceType::SubProperty, VariableName, Asset, TEXT("Missing")));
+
+				FUAFArrayBindingSourceStruct Value;
+				Field.GetValue(&Instance, Value);
+				ASSERT_THAT(IsTrue(Value.Floats == TArray<float>{ 99.f }));
 			});
 	}
 };
