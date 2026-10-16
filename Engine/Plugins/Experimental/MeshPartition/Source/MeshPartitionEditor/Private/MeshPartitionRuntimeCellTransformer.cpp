@@ -5,6 +5,7 @@
 #include "MeshPartitionEditorSubsystem.h"
 #include "MeshPartitionCompiledSection.h"
 #include "MeshPartitionModifierActor.h"
+#include "MeshPartitionCluster.h"
 #include "MeshPartitionDependencyContext.h"
 #include "MeshPartitionModifierComponent.h"
 #include "MeshPartitionWorldUpdater.h"
@@ -233,10 +234,26 @@ void URuntimeCellTransformer::Transform(ULevel* InLevel)
 			}
 
 			// Remove any MegaMeshModifierActors
-			if (Actor->IsA<MeshPartition::AModifierActor>())
+			if (MeshPartition::AModifierActor* ModifierActor = Cast<MeshPartition::AModifierActor>(Actor))
 			{
 				MEGAMESH_DEBUG_LOG("    REMOVING MeshPartition::AModifierActor (%p %ls)", Actor.Get(), *Actor->GetActorNameOrLabel());
+
+				// The actor is only dropped from the level's actor list, not destroyed, so sever its references:
+				// - Modifier still points at the component destroyed (garbage) above
+				// - its attach parent holds it in AttachChildren, which would otherwise keep this actor, and through it the garbage modifier, reachable
+				ModifierActor->Modifier = nullptr;
+				ModifierActor->DetachFromActor(FDetachmentTransformRules(EDetachmentRule::KeepRelative, /*bCallModify*/ false));
 				return true;
+			}
+
+			// Clusters are editor-only and never cooked, so a kept actor cannot stay attached to one;
+			// the cluster would also keep a reference into this cell from outside it.
+			// World Partition has already baked the editor-only parent's transform into the root's relative transform
+			// (EditorOnlyParentTransform), so keep the relative transform as-is; ComponentToWorld may not be up to date here.
+			if (const AActor* AttachParentActor = Actor->GetAttachParentActor(); AttachParentActor && AttachParentActor->IsA<MeshPartition::AMeshPartitionCluster>())
+			{
+				MEGAMESH_DEBUG_LOG("    DETACHING actor (%p %ls) from editor-only cluster (%ls)", Actor.Get(), *Actor->GetActorNameOrLabel(), *AttachParentActor->GetActorNameOrLabel());
+				Actor->DetachFromActor(FDetachmentTransformRules(EDetachmentRule::KeepRelative, /*bCallModify*/ false));
 			}
 
 			MEGAMESH_DEBUG_LOG("    KEEPING actor (%p %ls)", Actor.Get(), *Actor->GetActorNameOrLabel());
