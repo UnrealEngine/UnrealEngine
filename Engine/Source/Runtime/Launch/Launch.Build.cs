@@ -103,6 +103,7 @@ public class Launch : ModuleRules
 
 			DynamicallyLoadedModuleNames.AddRange(new string[] {
 					"AudioMixerPlatformAudioLink",
+					"AudioMixerPlatformNull",
 				});
 
 			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
