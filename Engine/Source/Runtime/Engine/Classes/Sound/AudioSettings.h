@@ -122,7 +122,7 @@ struct FDefaultAudioBusSettings
 /**
  * Audio settings.
  */
-UCLASS(config=Engine, defaultconfig, meta=(DisplayName="Audio"), MinimalAPI)
+UCLASS(config=Engine, defaultconfig, meta=(DisplayName="Audio", PythonType), MinimalAPI)
 class UAudioSettings : public UDeveloperSettings
 {
 	GENERATED_UCLASS_BODY()
