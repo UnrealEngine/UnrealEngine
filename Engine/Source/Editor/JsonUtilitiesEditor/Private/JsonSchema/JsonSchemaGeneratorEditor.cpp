@@ -38,6 +38,8 @@ public:
 		while (!VisitorStack.IsEmpty())
 		{
 			const FVisitorStackElement StackElement = VisitorStack.Pop();
+			const int32 FirstChildIndex = VisitorStack.Num();
+			bool bChildStructDefaultsOverridden = EnumHasAnyFlags(StackElement.Flags, EVisitorStackElementFlags::EnclosingDefaultOverridesStruct);
 
 			if (StackElement.VisitorTarget.IsType<FValidConstUStruct>())
 			{
@@ -47,8 +49,19 @@ public:
 			}
 			else if (StackElement.VisitorTarget.IsType<FValidConstFProperty>())
 			{
-				VisitFProperty(StackElement.VisitorTarget.Get<FValidConstFProperty>(),
+				const FValidConstFProperty Property = StackElement.VisitorTarget.Get<FValidConstFProperty>();
+				VisitFProperty(Property,
 					StackElement.MemberPath, StackElement.PropertyFilter, StackElement.Flags, StackElement.InstanceMemory);
+				// A default that differs from its struct's own applies to what is below, not to the member itself.
+				bChildStructDefaultsOverridden |= UE::JsonSchema::Metadata::HasOverriddenNestedStructDefaults(Property);
+			}
+
+			if (bChildStructDefaultsOverridden)
+			{
+				for (int32 ChildIndex = FirstChildIndex; ChildIndex < VisitorStack.Num(); ++ChildIndex)
+				{
+					VisitorStack[ChildIndex].Flags |= EVisitorStackElementFlags::EnclosingDefaultOverridesStruct;
+				}
 			}
 		}
 	}
@@ -65,7 +78,8 @@ public:
 			return;
 		}
 
-		const TSharedRef<FJsonObject> PropertyMetadata = UE::JsonSchema::Metadata::GetPropertyMetadata(Property, PropertyFilter);
+		const TSharedRef<FJsonObject> PropertyMetadata = UE::JsonSchema::Metadata::GetPropertyMetadata(
+			Property, PropertyFilter, EnumHasAnyFlags(Flags, EVisitorStackElementFlags::EnclosingDefaultOverridesStruct));
 
 		if (PropertyMetadata->Values.Num())
 		{

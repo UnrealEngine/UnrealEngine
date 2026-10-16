@@ -21,7 +21,9 @@ namespace UE::JsonSchema
 		None					= 0,
 		IsRootStruct			= 1 << 0,
 		RequireAllProperties	= 1 << 1,
-		SkipDescription			= 1 << 2
+		SkipDescription			= 1 << 2,
+		/** An enclosing struct's default overrides the default of this target's struct, so nothing below advertises a default. */
+		EnclosingDefaultOverridesStruct = 1 << 3
 	};
 	ENUM_CLASS_FLAGS(EVisitorStackElementFlags);
 

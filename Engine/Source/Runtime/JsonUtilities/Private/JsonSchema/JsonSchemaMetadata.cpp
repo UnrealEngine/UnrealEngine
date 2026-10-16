@@ -647,6 +647,94 @@ namespace UE::JsonSchema::Metadata
 		}
 	}
 
+	TSharedPtr<FStructOnScope> MakeDefaultStructInstance(const UScriptStruct* Struct)
+	{
+		// An unlinked struct has no valid size or layout to construct an instance from.
+		if (Struct->GetStructureSize() <= 0)
+		{
+			return nullptr;
+		}
+		const_cast<UScriptStruct*>(Struct)->PrepareCppStructOps();
+		const TSharedRef<FStructOnScope> DefaultInstance = MakeShared<FStructOnScope>(Struct);
+		return DefaultInstance->IsValid() ? DefaultInstance.ToSharedPtr() : nullptr;
+	}
+
+	bool HasOverriddenNestedStructDefaults(const FProperty* Member, const void* OwnerDefaultMemory)
+	{
+		// Only a direct member of a struct has a value in that struct's default instance.
+		const UScriptStruct* Owner = Member->GetOwnerVariant().IsUObject() ? Cast<UScriptStruct>(Member->GetOwnerStruct()) : nullptr;
+		if (!Owner)
+		{
+			return false;
+		}
+
+		const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Member);
+		const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Member);
+		const FStructProperty* NestedStructProperty = CastField<FStructProperty>(
+			ArrayProperty ? ArrayProperty->Inner : (OptionalProperty ? OptionalProperty->GetValueProperty() : Member));
+		if (!NestedStructProperty)
+		{
+			return false;
+		}
+
+		TSharedPtr<FStructOnScope> OwnerDefaultInstance;
+		if (!OwnerDefaultMemory)
+		{
+			OwnerDefaultInstance = MakeDefaultStructInstance(Owner);
+			if (!OwnerDefaultInstance)
+			{
+				return false;
+			}
+			OwnerDefaultMemory = OwnerDefaultInstance->GetStructMemory();
+		}
+		const TSharedPtr<FStructOnScope> NestedDefaultInstance = MakeDefaultStructInstance(NestedStructProperty->Struct);
+		if (!NestedDefaultInstance)
+		{
+			return false;
+		}
+
+		const void* MemberValue = Member->ContainerPtrToValuePtr<void>(OwnerDefaultMemory);
+		const auto DiffersFromNestedDefault = [&](const void* NestedValue)
+		{
+			return !NestedStructProperty->Struct->CompareScriptStruct(NestedValue, NestedDefaultInstance->GetStructMemory(), PPF_None);
+		};
+
+		// Importing into an existing array or optional updates its elements in place. Sets and maps are
+		// rebuilt from default-constructed elements, so they are never affected.
+		if (ArrayProperty)
+		{
+			FScriptArrayHelper Helper(ArrayProperty, MemberValue);
+			for (int32 Index = 0; Index < Helper.Num(); ++Index)
+			{
+				if (DiffersFromNestedDefault(Helper.GetRawPtr(Index)))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+		if (OptionalProperty)
+		{
+			for (int32 Index = 0; Index < Member->ArrayDim; ++Index)
+			{
+				const void* NestedValue = OptionalProperty->GetValuePointerForReadIfSet(static_cast<const uint8*>(MemberValue) + Index * Member->GetElementSize());
+				if (NestedValue && DiffersFromNestedDefault(NestedValue))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+		for (int32 Index = 0; Index < Member->ArrayDim; ++Index)
+		{
+			if (DiffersFromNestedDefault(static_cast<const uint8*>(MemberValue) + Index * Member->GetElementSize()))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	// Unlike a UFunction parameter, a plain USTRUCT member has no "unset" state a caller must fill
 	// in: once the struct exists, every member already holds a well-defined value from the struct's
 	// own default constructor. Reflect that real value as the schema default, sourced directly from
@@ -656,18 +744,12 @@ namespace UE::JsonSchema::Metadata
 		const UScriptStruct* OwnerStruct, const FProperty* Property, const FJsonSchemaPropertyFilter& PropertyFilter,
 		const TSharedRef<FJsonObject>& OutPropertyMetadata)
 	{
-		// An unlinked struct has no valid size or layout to construct an instance from.
-		if (OwnerStruct->GetStructureSize() <= 0)
+		const TSharedPtr<FStructOnScope> DefaultInstance = MakeDefaultStructInstance(OwnerStruct);
+		if (!DefaultInstance)
 		{
 			return;
 		}
-		const_cast<UScriptStruct*>(OwnerStruct)->PrepareCppStructOps();
-		const FStructOnScope DefaultInstance(OwnerStruct);
-		if (!DefaultInstance.IsValid())
-		{
-			return;
-		}
-		const void* ValuePtr = Property->ContainerPtrToValuePtr<void>(DefaultInstance.GetStructMemory());
+		const void* ValuePtr = Property->ContainerPtrToValuePtr<void>(DefaultInstance->GetStructMemory());
 
 		// A registered converter may have replaced this property's schema type; let it override the
 		// default too.
@@ -695,7 +777,7 @@ namespace UE::JsonSchema::Metadata
 		}
 	}
 
-	TSharedRef<FJsonObject> GetPropertyMetadata(TNotNull<const FProperty*> Property, const FJsonSchemaPropertyFilter& PropertyFilter)
+	TSharedRef<FJsonObject> GetPropertyMetadata(TNotNull<const FProperty*> Property, const FJsonSchemaPropertyFilter& PropertyFilter, bool bEnclosingDefaultOverridesStruct)
 	{
 		const TSharedRef<FJsonObject> PropertyMetadata = MakeShared<FJsonObject>();
 
@@ -749,7 +831,7 @@ namespace UE::JsonSchema::Metadata
 			{
 				SetFunctionPropertyDefaultInPropertyMetadata(PropertyOwnerFunction, Property, PropertyFilter, PropertyMetadata);
 			}
-			else if (const UScriptStruct* OwnerStruct = Cast<UScriptStruct>(Property->GetOwnerStruct()))
+			else if (const UScriptStruct* OwnerStruct = Cast<UScriptStruct>(Property->GetOwnerStruct()); OwnerStruct && !bEnclosingDefaultOverridesStruct)
 			{
 				SetStructPropertyDefaultInPropertyMetadata(OwnerStruct, Property, PropertyFilter, PropertyMetadata);
 			}

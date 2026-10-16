@@ -218,3 +218,82 @@ struct FJsonObjectConverterReferences
 	UPROPERTY()
 	FSoftClassPath TestSoftClassPath;
 };
+
+/**
+ * Fixtures for EJsonObjectConversionFlags::OmitStructMemberDefaults. Most defaults are
+ * deliberately non-zero so that "omitted" cannot be confused with "zero-valued".
+ */
+USTRUCT()
+struct FJsonObjectConverterDefaultsInner
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 TestA = 1;
+
+	UPROPERTY()
+	int32 TestB = 2;
+};
+
+USTRUCT()
+struct FJsonObjectConverterDefaultsOuter
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 TestCount = 5;
+
+	UPROPERTY()
+	FString TestLabel = TEXT("Default");
+
+	UPROPERTY()
+	FJsonObjectConverterDefaultsInner TestInner;
+
+	UPROPERTY()
+	TArray<FJsonObjectConverterDefaultsInner> TestInnerArray;
+
+	UPROPERTY()
+	TOptional<int32> TestOptionalInt;
+};
+
+/** Defaults its nested structs to values that differ from FJsonObjectConverterDefaultsInner's own. */
+USTRUCT()
+struct FJsonObjectConverterDefaultsOverride
+{
+	GENERATED_BODY()
+
+	FJsonObjectConverterDefaultsOverride()
+	{
+		TestInner.TestA = 9;
+		TestStaticInners[1].TestA = 9;
+		TestInnerArray.AddDefaulted_GetRef().TestA = 9;
+	}
+
+	UPROPERTY()
+	FJsonObjectConverterDefaultsInner TestInner;
+
+	UPROPERTY()
+	FJsonObjectConverterDefaultsInner TestStaticInners[2];
+
+	UPROPERTY()
+	TArray<FJsonObjectConverterDefaultsInner> TestInnerArray;
+
+	// Rebuilt from default-constructed values on import, so never affected by the overrides above.
+	UPROPERTY()
+	TMap<FString, FJsonObjectConverterDefaultsInner> TestInnerMap;
+};
+
+/** A UObject whose constructor overrides a nested struct's defaults. */
+UCLASS()
+class UJsonObjectConverterDefaultsObject : public UObject
+{
+	GENERATED_BODY()
+public:
+	UJsonObjectConverterDefaultsObject()
+	{
+		TestInner.TestA = 9;
+	}
+
+	UPROPERTY()
+	FJsonObjectConverterDefaultsInner TestInner;
+};

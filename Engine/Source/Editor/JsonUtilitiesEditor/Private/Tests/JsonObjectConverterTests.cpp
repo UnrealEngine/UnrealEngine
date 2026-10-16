@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "JsonObjectConverter.h"
+#include "JsonSchema/JsonSchemaGenerator.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/Package.h"
 
@@ -23,6 +24,46 @@
 // parked the new subobject under GetTransientPackage() and the inline-ownership contract
 // is broken.
 //
+namespace
+{
+	template <typename StructType>
+	TSharedRef<FJsonObject> ExportOmittingDefaults(
+		FAutomationTestBase& Test,
+		const StructType& Source,
+		const FJsonObjectConverter::CustomExportCallback* ExportCb = nullptr)
+	{
+		TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+		Test.TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(
+			StructType::StaticStruct(), &Source, Json, 0, 0, ExportCb,
+			EJsonObjectConversionFlags::OmitStructMemberDefaults));
+		return Json;
+	}
+
+	/** The object at Path below Root, or null. */
+	TSharedPtr<FJsonObject> FindObject(const TSharedPtr<FJsonObject>& Root, TArrayView<const TCHAR* const> Path)
+	{
+		TSharedPtr<FJsonObject> Current = Root;
+		for (const TCHAR* Field : Path)
+		{
+			const TSharedPtr<FJsonObject>* Child = nullptr;
+			if (!Current || !Current->TryGetObjectField(Field, Child))
+			{
+				return nullptr;
+			}
+			Current = *Child;
+		}
+		return Current;
+	}
+
+	/** Whether a schema object lists Name as required. */
+	bool IsRequired(const TSharedPtr<FJsonObject>& Schema, const TCHAR* Name)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* Required = nullptr;
+		return Schema && Schema->TryGetArrayField(TEXT("required"), Required) &&
+			Required->ContainsByPredicate([Name](const TSharedPtr<FJsonValue>& Value) { return Value->AsString() == Name; });
+	}
+}
+
 BEGIN_DEFINE_SPEC(FJsonObjectConverterSpec,
 	"System.Engine.JsonUtilities.JsonObjectConverter",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -1311,6 +1352,354 @@ void FJsonObjectConverterSpec::Define()
 
 			TestEqual("No diagnostics", Diagnostics.Num(), 0);
 			TestEqual("String parsed to int", Target.TestInt32, 42);
+		});
+	});
+
+	//
+	// EJsonObjectConversionFlags::OmitStructMemberDefaults
+	//
+	// Omitting a member must be equivalent to the schema's "default" for it, so these tests also
+	// check the data against what JsonSchemaGenerator advertises.
+	//
+	Describe("OmitStructMemberDefaults", [this]()
+	{
+		It("Without the flag every member is exported", [this]()
+		{
+			const FJsonObjectConverterDefaultsOuter Source;
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterDefaultsOuter::StaticStruct(), &Source, Json));
+
+			TestTrue("testCount present", Json->HasField(TEXT("testCount")));
+			TestTrue("testLabel present", Json->HasField(TEXT("testLabel")));
+			TestTrue("testInner present", Json->HasField(TEXT("testInner")));
+			TestTrue("testInnerArray present", Json->HasField(TEXT("testInnerArray")));
+		});
+
+		It("A default-constructed struct exports as an empty object", [this]()
+		{
+			TestEqual("No members", ExportOmittingDefaults(*this, FJsonObjectConverterDefaultsOuter())->Values.Num(), 0);
+		});
+
+		It("Only members that differ from the default are exported", [this]()
+		{
+			FJsonObjectConverterDefaultsOuter Source;
+			Source.TestCount = 6;
+
+			TSharedRef<FJsonObject> Json = ExportOmittingDefaults(*this, Source);
+
+			TestEqual("One member", Json->Values.Num(), 1);
+			int32 Count = 0;
+			TestTrue("testCount present", Json->TryGetNumberField(TEXT("testCount"), Count));
+			TestEqual("testCount", Count, 6);
+		});
+
+		It("A member set to zero is exported because its default is non-zero", [this]()
+		{
+			FJsonObjectConverterDefaultsOuter Source;
+			Source.TestCount = 0;
+
+			TSharedRef<FJsonObject> Json = ExportOmittingDefaults(*this, Source);
+
+			int32 Count = -1;
+			TestTrue("testCount present", Json->TryGetNumberField(TEXT("testCount"), Count));
+			TestEqual("testCount", Count, 0);
+		});
+
+		It("A member explicitly set to its default is omitted", [this]()
+		{
+			FJsonObjectConverterDefaultsOuter Source;
+			Source.TestCount = 5;
+			Source.TestLabel = TEXT("Default");
+
+			TestEqual("No members", ExportOmittingDefaults(*this, Source)->Values.Num(), 0);
+		});
+
+		It("A nested struct exports only its members that differ", [this]()
+		{
+			FJsonObjectConverterDefaultsOuter Source;
+			Source.TestInner.TestA = 9;
+
+			TSharedRef<FJsonObject> Json = ExportOmittingDefaults(*this, Source);
+
+			TestEqual("Only the nested struct", Json->Values.Num(), 1);
+			const TSharedPtr<FJsonObject>* Inner = nullptr;
+			TestTrue("testInner present", Json->TryGetObjectField(TEXT("testInner"), Inner));
+			if (Inner)
+			{
+				TestEqual("Only testA", (*Inner)->Values.Num(), 1);
+				int32 A = 0;
+				TestTrue("testA present", (*Inner)->TryGetNumberField(TEXT("testA"), A));
+				TestEqual("testA", A, 9);
+			}
+		});
+
+		It("Struct elements of an array are pruned individually", [this]()
+		{
+			FJsonObjectConverterDefaultsOuter Source;
+			Source.TestInnerArray.AddDefaulted();
+			Source.TestInnerArray[0].TestA = 9;
+			Source.TestInnerArray.AddDefaulted();
+
+			TSharedRef<FJsonObject> Json = ExportOmittingDefaults(*this, Source);
+
+			const TArray<TSharedPtr<FJsonValue>>* Array = nullptr;
+			TestTrue("testInnerArray present", Json->TryGetArrayField(TEXT("testInnerArray"), Array));
+			if (Array && TestEqual("Both elements kept", Array->Num(), 2))
+			{
+				const TSharedPtr<FJsonObject> First = (*Array)[0]->AsObject();
+				TestTrue("First is an object", First.IsValid());
+				if (First)
+				{
+					TestEqual("First has only testA", First->Values.Num(), 1);
+				}
+				const TSharedPtr<FJsonObject> Second = (*Array)[1]->AsObject();
+				TestTrue("Second is an object", Second.IsValid());
+				if (Second)
+				{
+					TestEqual("Second is empty", Second->Values.Num(), 0);
+				}
+			}
+		});
+
+		It("A set optional is exported even when its value is zero", [this]()
+		{
+			FJsonObjectConverterDefaultsOuter Source;
+			Source.TestOptionalInt = 0;
+
+			TSharedRef<FJsonObject> Json = ExportOmittingDefaults(*this, Source);
+
+			int32 Value = -1;
+			TestTrue("testOptionalInt present", Json->TryGetNumberField(TEXT("testOptionalInt"), Value));
+			TestEqual("testOptionalInt", Value, 0);
+		});
+
+		It("Importing the pruned JSON onto a default-constructed struct restores the source", [this]()
+		{
+			FJsonObjectConverterDefaultsOuter Source;
+			Source.TestCount = 6;
+			Source.TestInner.TestB = 7;
+			Source.TestInnerArray.AddDefaulted();
+
+			TSharedRef<FJsonObject> Json = ExportOmittingDefaults(*this, Source);
+
+			FJsonObjectConverterDefaultsOuter Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterDefaultsOuter::StaticStruct(), &Target));
+			TestEqual("TestCount", Target.TestCount, 6);
+			TestEqual("TestLabel is the default", Target.TestLabel, FString(TEXT("Default")));
+			TestEqual("TestInner.TestA is the default", Target.TestInner.TestA, 1);
+			TestEqual("TestInner.TestB", Target.TestInner.TestB, 7);
+			if (TestEqual("TestInnerArray", Target.TestInnerArray.Num(), 1))
+			{
+				TestEqual("Element TestA is the default", Target.TestInnerArray[0].TestA, 1);
+			}
+		});
+
+		It("Defaults are derived through the export callback", [this]()
+		{
+			// An export callback that respells strings: a default must be respelled the same way to compare equal.
+			FJsonObjectConverter::CustomExportCallback ExportCb;
+			ExportCb.BindLambda([](FProperty* Property, const void* Value) -> TSharedPtr<FJsonValue>
+			{
+				if (const FStrProperty* StringProperty = CastField<FStrProperty>(Property))
+				{
+					return MakeShared<FJsonValueString>(StringProperty->GetPropertyValue(Value).ToUpper());
+				}
+				return nullptr;
+			});
+
+			TestEqual("A default-constructed struct omits everything", ExportOmittingDefaults(*this, FJsonObjectConverterDefaultsOuter(), &ExportCb)->Values.Num(), 0);
+
+			FJsonObjectConverterDefaultsOuter Source;
+			Source.TestLabel = TEXT("other");
+			TSharedRef<FJsonObject> Json = ExportOmittingDefaults(*this, Source, &ExportCb);
+			FString Label;
+			TestTrue("testLabel present", Json->TryGetStringField(TEXT("testLabel"), Label));
+			TestEqual("testLabel is respelled", Label, FString(TEXT("OTHER")));
+		});
+
+		It("Omitted values equal the defaults the schema advertises", [this]()
+		{
+			const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(FJsonObjectConverterDefaultsOuter::StaticStruct());
+			const TSharedPtr<FJsonObject> Properties = FindObject(Schema, { TEXT("properties") });
+			if (!TestTrue("Schema has properties", Properties.IsValid()))
+			{
+				return;
+			}
+			TestFalse("No member is required", Schema->HasField(TEXT("required")));
+
+			// The default-constructed value of every member, as the unflagged converter exports it.
+			const FJsonObjectConverterDefaultsOuter Source;
+			TSharedRef<FJsonObject> FullJson = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterDefaultsOuter::StaticStruct(), &Source, FullJson));
+
+			for (const TPair<FString, TSharedPtr<FJsonValue>>& Member : FullJson->Values)
+			{
+				const TSharedPtr<FJsonObject>* MemberSchema = nullptr;
+				if (TestTrue(FString::Printf(TEXT("%s has a schema"), *Member.Key), Properties->TryGetObjectField(Member.Key, MemberSchema)))
+				{
+					const TSharedPtr<FJsonValue> Default = (*MemberSchema)->TryGetField(TEXT("default"));
+					if (TestTrue(FString::Printf(TEXT("%s advertises a default"), *Member.Key), Default.IsValid()))
+					{
+						TestTrue(FString::Printf(TEXT("%s default matches its data"), *Member.Key), FJsonValue::CompareEqual(*Default, *Member.Value));
+					}
+				}
+			}
+		});
+	});
+
+	//
+	// A nested struct's own defaults do not apply where an enclosing struct defaults it to something else:
+	// importing leaves omitted members at the destination's value, so they take the enclosing default.
+	//
+	Describe("Nested struct defaults overridden by an enclosing struct", [this]()
+	{
+		It("The schema advertises no defaults inside an overridden struct member", [this]()
+		{
+			const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(FJsonObjectConverterDefaultsOverride::StaticStruct());
+			const TSharedPtr<FJsonObject> Inner = FindObject(Schema, { TEXT("properties"), TEXT("testInner") });
+			if (!TestTrue("testInner schema", Inner.IsValid())) return;
+
+			// The member's own default is the enclosing struct's value.
+			const TSharedPtr<FJsonObject> Default = FindObject(Inner, { TEXT("default") });
+			if (TestTrue("testInner advertises a default", Default.IsValid()))
+			{
+				double A = 0;
+				TestTrue("testInner default holds the override", Default->TryGetNumberField(TEXT("testA"), A) && A == 9);
+			}
+
+			const TSharedPtr<FJsonObject> InnerA = FindObject(Inner, { TEXT("properties"), TEXT("testA") });
+			if (TestTrue("testA schema", InnerA.IsValid()))
+			{
+				TestFalse("testA advertises no default", InnerA->HasField(TEXT("default")));
+			}
+			TestFalse("testA is not required", IsRequired(Inner, TEXT("testA")));
+			TestFalse("testB is not required", IsRequired(Inner, TEXT("testB")));
+		});
+
+		It("The schema advertises no defaults inside overridden fixed-size and TArray elements", [this]()
+		{
+			const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(FJsonObjectConverterDefaultsOverride::StaticStruct());
+			const TSharedPtr<FJsonObject> StaticItems = FindObject(Schema, { TEXT("properties"), TEXT("testStaticInners"), TEXT("items") });
+			if (TestTrue("testStaticInners items schema", StaticItems.IsValid()))
+			{
+				const TSharedPtr<FJsonObject> StaticA = FindObject(StaticItems, { TEXT("properties"), TEXT("testA") });
+				if (TestTrue("Static array element testA schema", StaticA.IsValid()))
+				{
+					TestFalse("Static array element testA advertises no default", StaticA->HasField(TEXT("default")));
+				}
+				TestFalse("Static array element testA is not required", IsRequired(StaticItems, TEXT("testA")));
+			}
+			const TSharedPtr<FJsonObject> ArrayItems = FindObject(Schema, { TEXT("properties"), TEXT("testInnerArray"), TEXT("items") });
+			if (TestTrue("testInnerArray items schema", ArrayItems.IsValid()))
+			{
+				const TSharedPtr<FJsonObject> ArrayA = FindObject(ArrayItems, { TEXT("properties"), TEXT("testA") });
+				if (TestTrue("Array element testA schema", ArrayA.IsValid()))
+				{
+					TestFalse("Array element testA advertises no default", ArrayA->HasField(TEXT("default")));
+				}
+				TestFalse("Array element testA is not required", IsRequired(ArrayItems, TEXT("testA")));
+			}
+		});
+
+		It("The schema still advertises defaults inside a member that is not overridden", [this]()
+		{
+			const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(FJsonObjectConverterDefaultsOuter::StaticStruct());
+			const TSharedPtr<FJsonObject> InnerA = FindObject(Schema, { TEXT("properties"), TEXT("testInner"), TEXT("properties"), TEXT("testA") });
+			if (TestTrue("testA schema", InnerA.IsValid()))
+			{
+				TestTrue("testA advertises its default", InnerA->HasField(TEXT("default")));
+			}
+		});
+
+		It("A default-constructed struct exports as an empty object", [this]()
+		{
+			TestEqual("No members", ExportOmittingDefaults(*this, FJsonObjectConverterDefaultsOverride())->Values.Num(), 0);
+		});
+
+		It("An overridden struct member is exported in full, so its members are not lost on import", [this]()
+		{
+			FJsonObjectConverterDefaultsOverride Source;
+			Source.TestInner.TestA = 1; // FJsonObjectConverterDefaultsInner's own default, but not the enclosing one
+
+			TSharedRef<FJsonObject> Json = ExportOmittingDefaults(*this, Source);
+			const TSharedPtr<FJsonObject>* Inner = nullptr;
+			if (TestTrue("testInner present", Json->TryGetObjectField(TEXT("testInner"), Inner)))
+			{
+				TestTrue("testA present", (*Inner)->HasField(TEXT("testA")));
+				TestTrue("testB present", (*Inner)->HasField(TEXT("testB")));
+			}
+
+			FJsonObjectConverterDefaultsOverride Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterDefaultsOverride::StaticStruct(), &Target));
+			TestEqual("TestInner.TestA", Target.TestInner.TestA, 1);
+		});
+
+		It("Overridden fixed-size array elements round-trip", [this]()
+		{
+			FJsonObjectConverterDefaultsOverride Source;
+			Source.TestStaticInners[1].TestA = 1;
+
+			TSharedRef<FJsonObject> Json = ExportOmittingDefaults(*this, Source);
+
+			FJsonObjectConverterDefaultsOverride Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterDefaultsOverride::StaticStruct(), &Target));
+			TestEqual("TestStaticInners[0].TestA", Target.TestStaticInners[0].TestA, 1);
+			TestEqual("TestStaticInners[1].TestA", Target.TestStaticInners[1].TestA, 1);
+		});
+
+		It("Overridden TArray elements round-trip", [this]()
+		{
+			FJsonObjectConverterDefaultsOverride Source;
+			Source.TestInnerArray[0].TestA = 1;
+
+			TSharedRef<FJsonObject> Json = ExportOmittingDefaults(*this, Source);
+
+			FJsonObjectConverterDefaultsOverride Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterDefaultsOverride::StaticStruct(), &Target));
+			if (TestEqual("TestInnerArray", Target.TestInnerArray.Num(), 1))
+			{
+				TestEqual("TestInnerArray[0].TestA", Target.TestInnerArray[0].TestA, 1);
+			}
+		});
+
+		It("Nothing is omitted below an object root, as its constructor can override nested defaults", [this]()
+		{
+			UJsonObjectConverterDefaultsObject* Source = NewObject<UJsonObjectConverterDefaultsObject>(GetTransientPackage());
+			Source->TestInner.TestA = 1; // FJsonObjectConverterDefaultsInner's own default, but not the object's
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(
+				UJsonObjectConverterDefaultsObject::StaticClass(), Source, Json, 0, 0, nullptr,
+				EJsonObjectConversionFlags::OmitStructMemberDefaults));
+
+			const TSharedPtr<FJsonObject> Inner = FindObject(Json, { TEXT("testInner") });
+			if (TestTrue("testInner present", Inner.IsValid()))
+			{
+				TestTrue("testA present", Inner->HasField(TEXT("testA")));
+				TestTrue("testB present", Inner->HasField(TEXT("testB")));
+			}
+		});
+
+		It("TMap values are still pruned, as they are rebuilt from default-constructed values", [this]()
+		{
+			FJsonObjectConverterDefaultsOverride Source;
+			Source.TestInnerMap.Add(TEXT("Key"));
+
+			TSharedRef<FJsonObject> Json = ExportOmittingDefaults(*this, Source);
+			const TSharedPtr<FJsonObject> Value = FindObject(Json, { TEXT("testInnerMap"), TEXT("Key") });
+			if (TestTrue("Map value present", Value.IsValid()))
+			{
+				TestEqual("Map value is pruned", Value->Values.Num(), 0);
+			}
+
+			FJsonObjectConverterDefaultsOverride Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterDefaultsOverride::StaticStruct(), &Target));
+			const FJsonObjectConverterDefaultsInner* Imported = Target.TestInnerMap.Find(TEXT("Key"));
+			if (TestNotNull("Map value imported", Imported))
+			{
+				TestEqual("TestInnerMap[Key].TestA", Imported->TestA, 1);
+			}
 		});
 	});
 }

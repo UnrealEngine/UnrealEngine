@@ -44,6 +44,12 @@ enum class EJsonObjectConversionFlags
 	 * need to reserialize back into UObjects, as the _ClassName would be unnecessary.
 	*/
 	SuppressClassNameForPersistentObject = 1 << 2,
+
+	/**
+	 * Omit USTRUCT members equal to the "default" JsonSchemaGenerator advertises for them, so the data
+	 * matches the schema.
+	 */
+	OmitStructMemberDefaults = 1 << 3,
 };
 
 ENUM_CLASS_FLAGS(EJsonObjectConversionFlags)

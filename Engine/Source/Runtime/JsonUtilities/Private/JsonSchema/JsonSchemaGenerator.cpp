@@ -75,6 +75,8 @@ public:
 		while (!VisitorStack.IsEmpty())
 		{
 			const FVisitorStackElement StackElement = VisitorStack.Pop();
+			const int32 FirstChildIndex = VisitorStack.Num();
+			bool bChildStructDefaultsOverridden = EnumHasAnyFlags(StackElement.Flags, EVisitorStackElementFlags::EnclosingDefaultOverridesStruct);
 
 			if (StackElement.VisitorTarget.IsType<FValidConstUStruct>())
 			{
@@ -87,11 +89,22 @@ public:
 			}
 			else if (StackElement.VisitorTarget.IsType<FValidConstFProperty>())
 			{
-				if (!VisitFProperty(StackElement.VisitorTarget.Get<FValidConstFProperty>(),
+				const FValidConstFProperty Property = StackElement.VisitorTarget.Get<FValidConstFProperty>();
+				if (!VisitFProperty(Property,
 					StackElement.OutputSchema.ToSharedRef(), StackElement.MemberPath, StackElement.PropertyFilter,
 					StackElement.Flags, StackElement.InstanceMemory))
 				{
 					return nullptr;
+				}
+				// A default that differs from its struct's own applies to what is below, not to the member itself.
+				bChildStructDefaultsOverridden |= UE::JsonSchema::Metadata::HasOverriddenNestedStructDefaults(Property);
+			}
+
+			if (bChildStructDefaultsOverridden)
+			{
+				for (int32 ChildIndex = FirstChildIndex; ChildIndex < VisitorStack.Num(); ++ChildIndex)
+				{
+					VisitorStack[ChildIndex].Flags |= EVisitorStackElementFlags::EnclosingDefaultOverridesStruct;
 				}
 			}
 		}
@@ -185,8 +198,8 @@ public:
 		{
 			// This means we've hit an unsupported property, which is either an error or a warning depending on
 			// whether all properties are required or not. Generally all properties are only required for UFunctions.
-			const FString Message = FString::Printf(TEXT("Property \"%s\" type %s unhandled during Json schema generation."),
-				*Property->GetName(), *Property->GetCPPType());
+			const FString Message = FString::Printf(TEXT("Property \"%s\" (path \"%s\") type %s unhandled during Json schema generation."),
+				*Property->GetName(), *MemberPath, *Property->GetCPPType());
 			if ((static_cast<uint8>(Flags) & static_cast<uint8>(EVisitorStackElementFlags::RequireAllProperties)) == 0)
 			{
 				UE_LOGF(LogJson, Warning, "%ls", *Message);
@@ -200,7 +213,8 @@ public:
 		}
 
 		// Add all property metadata, if any -- skipping anything already set on OutputSchema.
-		if (const TSharedPtr<FJsonObject> PropertyMetadataJson = GetPropertyMetadata(Property, PropertyFilter))
+		if (const TSharedPtr<FJsonObject> PropertyMetadataJson = GetPropertyMetadata(
+			Property, PropertyFilter, EnumHasAnyFlags(Flags, EVisitorStackElementFlags::EnclosingDefaultOverridesStruct)))
 		{
 			for (const TTuple<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Tuple : PropertyMetadataJson->Values)
 			{
@@ -293,7 +307,8 @@ public:
 					PropertySchema,
 					PropertyInstanceMemory);
 
-				const TSharedPtr<FJsonObject> PropertyMetadata = GetPropertyMetadata(Property, PropertyFilter);
+				const bool bEnclosingDefaultOverridesStruct = EnumHasAnyFlags(Flags, EVisitorStackElementFlags::EnclosingDefaultOverridesStruct);
+				const TSharedPtr<FJsonObject> PropertyMetadata = GetPropertyMetadata(Property, PropertyFilter, bEnclosingDefaultOverridesStruct);
 
 				if (PropertyFilter.IsPropertyMemberPathRequired(*EditorMetadata.CurrentPropertyMemberPath))
 				{
@@ -301,10 +316,12 @@ public:
 					RequiredPropertiesArray.Add(MakeShared<FJsonValueString>(JsonMemberName));
 				}
 				else if (!(PropertyMetadata && PropertyMetadata->HasField(TEXT("default"))) &&
-					!Property->IsA<FOptionalProperty>())
+					!Property->IsA<FOptionalProperty>() && !bEnclosingDefaultOverridesStruct)
 				{
 					// Property has not been explicitly required.
-					// Only require non-optional properties that don't have default values.
+					// Only require non-optional properties that don't have default values. Members below an
+					// enclosing default that overrides their struct's own advertise no default, but they stay
+					// optional: an omitted one takes the enclosing struct's value.
 					RequiredPropertiesArray.Add(MakeShared<FJsonValueString>(JsonMemberName));
 				}
 				
@@ -402,12 +419,12 @@ public:
 	
 private:
 
-	TSharedPtr<FJsonObject> GetPropertyMetadata(TNotNull<const FProperty*> Property, const FJsonSchemaPropertyFilter& PropertyFilter)
+	TSharedPtr<FJsonObject> GetPropertyMetadata(TNotNull<const FProperty*> Property, const FJsonSchemaPropertyFilter& PropertyFilter, bool bEnclosingDefaultOverridesStruct)
 	{
 		TSharedPtr<FJsonObject> PropertyMetadata = EditorMetadata.GetPropertyMetadataForCurrentPropertyMemberPath();
 		if (!PropertyMetadata && bUseRuntimeMetadata && !PropertyFilter.IsPropertyIgnored(Property))
 		{
-			const TSharedRef<FJsonObject> RuntimeMetadata = UE::JsonSchema::Metadata::GetPropertyMetadata(Property, PropertyFilter);
+			const TSharedRef<FJsonObject> RuntimeMetadata = UE::JsonSchema::Metadata::GetPropertyMetadata(Property, PropertyFilter, bEnclosingDefaultOverridesStruct);
 			if (!RuntimeMetadata->Values.IsEmpty())
 			{
 				EditorMetadata.SetPropertyMetadataForCurrentPropertyMemberPath(RuntimeMetadata);
@@ -580,8 +597,8 @@ private:
 		if (!DispatchPropertyType(Property, PropertyFilter, ItemsJson, InstanceMemory))
 		{
 			const FString Message = FString::Printf(
-				TEXT("Property \"%s\" element type %s unhandled during Json schema generation for fixed-size array."),
-				*Property.GetName(), *Property.GetCPPType());
+				TEXT("Property \"%s\" (path \"%s\") element type %s unhandled during Json schema generation for fixed-size array."),
+				*Property.GetName(), *EditorMetadata.CurrentPropertyMemberPath, *Property.GetCPPType());
 			if (!EnumHasAnyFlags(Flags, EVisitorStackElementFlags::RequireAllProperties))
 			{
 				UE_LOGF(LogJson, Warning, "%ls", *Message);

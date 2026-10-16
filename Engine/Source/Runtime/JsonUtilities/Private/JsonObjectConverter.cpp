@@ -3,6 +3,7 @@
 #include "JsonObjectConverter.h"
 #include "JsonObjectStructInterface.h"
 #include "JsonObjectWrapper.h"
+#include "JsonSchema/JsonSchemaMetadata.h"
 #include "Internationalization/Culture.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
@@ -14,6 +15,7 @@
 #include "UObject/TextProperty.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/PropertyPortFlags.h"
+#include "UObject/StructOnScope.h"
 #include "UObject/Package.h"
 #include "UObject/VerseStringProperty.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
@@ -49,9 +51,87 @@ namespace
 	const FName NAME_DateTime("DateTime");
 	const FName NAME_Guid("Guid");
 
-	TSharedPtr<FJsonValue> FPropertyToJsonValueWithContainer(FProperty* Property, const void* Value, const UObject* Container, TSet<const UObject*>* ExportedObjects, int64 CheckFlags, int64 SkipFlags, const FJsonObjectConverter::CustomExportCallback* ExportCb, FProperty* OuterProperty, EJsonObjectConversionFlags ConversionFlags);
-	bool UStructToJsonAttributesWithContainer(const UStruct* StructDefinition, const void* Struct, const UObject* Container, TSet<const UObject*>* ExportedObjects, TSharedRef<FJsonObject> OutJsonObject, int64 CheckFlags, int64 SkipFlags, const FJsonObjectConverter::CustomExportCallback* ExportCb, EJsonObjectConversionFlags ConversionFlags);
-	
+	struct FDefaultsContext;
+	TSharedPtr<FJsonValue> FPropertyToJsonValueWithContainer(FProperty* Property, const void* Value, const UObject* Container, TSet<const UObject*>* ExportedObjects, int64 CheckFlags, int64 SkipFlags, const FJsonObjectConverter::CustomExportCallback* ExportCb, FProperty* OuterProperty, EJsonObjectConversionFlags ConversionFlags, FDefaultsContext* DefaultsCtx);
+	bool UStructToJsonAttributesWithContainer(const UStruct* StructDefinition, const void* Struct, const UObject* Container, TSet<const UObject*>* ExportedObjects, TSharedRef<FJsonObject> OutJsonObject, int64 CheckFlags, int64 SkipFlags, const FJsonObjectConverter::CustomExportCallback* ExportCb, EJsonObjectConversionFlags ConversionFlags, FDefaultsContext* DefaultsCtx);
+
+	/** The default-constructed instance of a UScriptStruct and the JSON each of its members exports as. */
+	struct FStructDefaults
+	{
+		TSharedPtr<FStructOnScope> Instance;
+		/** Members with no entry have no default, so are always exported. */
+		TMap<const FProperty*, TSharedPtr<FJsonValue>> MemberDefaults;
+		/** Members whose nested structs are exported in full, as their default differs from those structs' own. */
+		TSet<const FProperty*> OverriddenMembers;
+	};
+
+	/** State for one conversion that omits struct member defaults. */
+	struct FDefaultsContext
+	{
+		FDefaultsContext(const FJsonObjectConverter::CustomExportCallback* InExportCb, EJsonObjectConversionFlags InConversionFlags)
+			: ExportCb(InExportCb)
+			, ConversionFlags(InConversionFlags & ~EJsonObjectConversionFlags::OmitStructMemberDefaults)
+		{
+		}
+
+		/** The struct's defaults, or null if it has no usable default instance. */
+		const FStructDefaults* FindOrAdd(const UScriptStruct* Struct)
+		{
+			if (const TUniquePtr<FStructDefaults>* Existing = Structs.Find(Struct))
+			{
+				return Existing->Get();
+			}
+
+			TUniquePtr<FStructDefaults> Defaults;
+			// A property bag's layout is per instance, so it has no meaningful default instance.
+			if (!Struct->IsA<UPropertyBag>())
+			{
+				if (TSharedPtr<FStructOnScope> Instance = UE::JsonSchema::Metadata::MakeDefaultStructInstance(Struct))
+				{
+					Defaults = MakeUnique<FStructDefaults>();
+					Defaults->Instance = MoveTemp(Instance);
+					for (TFieldIterator<FProperty> It(Struct); It; ++It)
+					{
+						if (UE::JsonSchema::Metadata::HasOverriddenNestedStructDefaults(*It, Defaults->Instance->GetStructMemory()))
+						{
+							Defaults->OverriddenMembers.Add(*It);
+						}
+						// An optional is omitted while unset, and when set it never equals its unset default.
+						if (It->IsA<FOptionalProperty>())
+						{
+							continue;
+						}
+						// Exported as a member is, so an exported member compares equal to its default.
+						const void* DefaultValue = It->ContainerPtrToValuePtr<void>(Defaults->Instance->GetStructMemory());
+						if (TSharedPtr<FJsonValue> DefaultJson = FPropertyToJsonValueWithContainer(*It, DefaultValue, nullptr, nullptr, 0, 0, ExportCb, nullptr, ConversionFlags, nullptr))
+						{
+							Defaults->MemberDefaults.Add(*It, MoveTemp(DefaultJson));
+						}
+					}
+				}
+			}
+			return Structs.Add(Struct, MoveTemp(Defaults)).Get();
+		}
+
+	private:
+		const FJsonObjectConverter::CustomExportCallback* ExportCb;
+		EJsonObjectConversionFlags ConversionFlags;
+		TMap<const UScriptStruct*, TUniquePtr<FStructDefaults>> Structs;
+	};
+
+	/** Whether every element of the member is identical to the one in the default instance. */
+	bool IsMemberIdenticalToDefault(const FProperty* Property, const void* Struct, const void* DefaultStruct)
+	{
+		for (int32 Index = 0; Index < Property->ArrayDim; ++Index)
+		{
+			if (!Property->Identical_InContainer(Struct, DefaultStruct, Index))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
 	bool ShouldExportObjectPropertyByValue(const FObjectProperty* Property, const UObject* Value, const UObject* Container, const TSet<const UObject*>* ExportedObjects, const FProperty* OuterProperty)
 	{
 		// Nothing to export if NULL.
@@ -93,7 +173,7 @@ namespace
 	}
 
 /** Convert property to JSON, assuming either the property is not an array or the value is an individual array element */
-TSharedPtr<FJsonValue> ConvertScalarFPropertyToJsonValueWithContainer(FProperty* Property, const void* Value, const UObject* Container, TSet<const UObject*>* ExportedObjects, int64 CheckFlags, int64 SkipFlags, const FJsonObjectConverter::CustomExportCallback* ExportCb, FProperty* OuterProperty, EJsonObjectConversionFlags ConversionFlags)
+TSharedPtr<FJsonValue> ConvertScalarFPropertyToJsonValueWithContainer(FProperty* Property, const void* Value, const UObject* Container, TSet<const UObject*>* ExportedObjects, int64 CheckFlags, int64 SkipFlags, const FJsonObjectConverter::CustomExportCallback* ExportCb, FProperty* OuterProperty, EJsonObjectConversionFlags ConversionFlags, FDefaultsContext* DefaultsCtx)
 {
 	// See if there's a custom export callback first, so it can override default behavior
 	if (ExportCb && ExportCb->IsBound())
@@ -163,7 +243,7 @@ TSharedPtr<FJsonValue> ConvertScalarFPropertyToJsonValueWithContainer(FProperty*
 		FScriptArrayHelper Helper(ArrayProperty, Value);
 		for (int32 i=0, n=Helper.Num(); i<n; ++i)
 		{
-			TSharedPtr<FJsonValue> Elem = FPropertyToJsonValueWithContainer(ArrayProperty->Inner, Helper.GetRawPtr(i), Container, ExportedObjects, CheckFlags & ( ~CPF_ParmFlags ), SkipFlags, ExportCb, ArrayProperty, ConversionFlags);
+			TSharedPtr<FJsonValue> Elem = FPropertyToJsonValueWithContainer(ArrayProperty->Inner, Helper.GetRawPtr(i), Container, ExportedObjects, CheckFlags & ( ~CPF_ParmFlags ), SkipFlags, ExportCb, ArrayProperty, ConversionFlags, DefaultsCtx);
 			if ( Elem.IsValid() )
 			{
 				// add to the array
@@ -178,7 +258,7 @@ TSharedPtr<FJsonValue> ConvertScalarFPropertyToJsonValueWithContainer(FProperty*
 		FScriptSetHelper Helper(SetProperty, Value);
 		for (FScriptSetHelper::FIterator It(Helper); It; ++It)
 		{
-			TSharedPtr<FJsonValue> Elem = FPropertyToJsonValueWithContainer(SetProperty->ElementProp, Helper.GetElementPtr(It), Container, ExportedObjects, CheckFlags & (~CPF_ParmFlags), SkipFlags, ExportCb, SetProperty, ConversionFlags);
+			TSharedPtr<FJsonValue> Elem = FPropertyToJsonValueWithContainer(SetProperty->ElementProp, Helper.GetElementPtr(It), Container, ExportedObjects, CheckFlags & (~CPF_ParmFlags), SkipFlags, ExportCb, SetProperty, ConversionFlags, DefaultsCtx);
 			if (Elem.IsValid())
 			{
 				// add to the array
@@ -194,8 +274,8 @@ TSharedPtr<FJsonValue> ConvertScalarFPropertyToJsonValueWithContainer(FProperty*
 		FScriptMapHelper Helper(MapProperty, Value);
 		for (FScriptMapHelper::FIterator It(Helper); It; ++It)
 		{
-			TSharedPtr<FJsonValue> KeyElement = FPropertyToJsonValueWithContainer(MapProperty->KeyProp, Helper.GetKeyPtr(It), Container, ExportedObjects, CheckFlags & (~CPF_ParmFlags), SkipFlags, ExportCb, MapProperty, ConversionFlags);
-			TSharedPtr<FJsonValue> ValueElement = FPropertyToJsonValueWithContainer(MapProperty->ValueProp, Helper.GetValuePtr(It), Container, ExportedObjects, CheckFlags & (~CPF_ParmFlags), SkipFlags, ExportCb, MapProperty, ConversionFlags);
+			TSharedPtr<FJsonValue> KeyElement = FPropertyToJsonValueWithContainer(MapProperty->KeyProp, Helper.GetKeyPtr(It), Container, ExportedObjects, CheckFlags & (~CPF_ParmFlags), SkipFlags, ExportCb, MapProperty, ConversionFlags, DefaultsCtx);
+			TSharedPtr<FJsonValue> ValueElement = FPropertyToJsonValueWithContainer(MapProperty->ValueProp, Helper.GetValuePtr(It), Container, ExportedObjects, CheckFlags & (~CPF_ParmFlags), SkipFlags, ExportCb, MapProperty, ConversionFlags, DefaultsCtx);
 			if (KeyElement.IsValid() && ValueElement.IsValid())
 			{
 				FString KeyString;
@@ -263,6 +343,8 @@ TSharedPtr<FJsonValue> ConvertScalarFPropertyToJsonValueWithContainer(FProperty*
 			}
 
 			// FInstancedStruct: serialize the inner struct's fields as a flat object with _structType for round-trip.
+			// Defaults are not omitted (here or for the property bag below): the inner struct is only
+			// known at runtime, so the schema does not advertise defaults for its members.
 			if (StructProperty->Struct == FInstancedStruct::StaticStruct())
 			{
 				const FInstancedStruct* InstancedStruct = static_cast<const FInstancedStruct*>(Value);
@@ -272,7 +354,7 @@ TSharedPtr<FJsonValue> ConvertScalarFPropertyToJsonValueWithContainer(FProperty*
 				}
 				TSharedRef<FJsonObject> Out = MakeShared<FJsonObject>();
 				Out->SetStringField(TEXT("_structType"), InstancedStruct->GetScriptStruct()->GetPathName());
-				if (UStructToJsonAttributesWithContainer(InstancedStruct->GetScriptStruct(), InstancedStruct->GetMemory(), Container, ExportedObjects, Out, CheckFlags & (~CPF_ParmFlags), SkipFlags, ExportCb, ConversionFlags))
+				if (UStructToJsonAttributesWithContainer(InstancedStruct->GetScriptStruct(), InstancedStruct->GetMemory(), Container, ExportedObjects, Out, CheckFlags & (~CPF_ParmFlags), SkipFlags, ExportCb, ConversionFlags, /*DefaultsCtx*/nullptr))
 				{
 					return MakeShared<FJsonValueObject>(Out);
 				}
@@ -294,7 +376,7 @@ TSharedPtr<FJsonValue> ConvertScalarFPropertyToJsonValueWithContainer(FProperty*
 					return MakeShared<FJsonValueObject>(MakeShared<FJsonObject>());
 				}
 				TSharedRef<FJsonObject> Out = MakeShared<FJsonObject>();
-				if (UStructToJsonAttributesWithContainer(BagStruct, Bag->GetValue().GetMemory(), Container, ExportedObjects, Out, CheckFlags & (~CPF_ParmFlags), SkipFlags, ExportCb, ConversionFlags))
+				if (UStructToJsonAttributesWithContainer(BagStruct, Bag->GetValue().GetMemory(), Container, ExportedObjects, Out, CheckFlags & (~CPF_ParmFlags), SkipFlags, ExportCb, ConversionFlags, /*DefaultsCtx*/nullptr))
 				{
 					return MakeShared<FJsonValueObject>(Out);
 				}
@@ -312,7 +394,7 @@ TSharedPtr<FJsonValue> ConvertScalarFPropertyToJsonValueWithContainer(FProperty*
 		}
 
 		TSharedRef<FJsonObject> Out = MakeShared<FJsonObject>();
-		if (UStructToJsonAttributesWithContainer(StructProperty->Struct, Value, Container, ExportedObjects, Out, CheckFlags & (~CPF_ParmFlags), SkipFlags, ExportCb, ConversionFlags))
+		if (UStructToJsonAttributesWithContainer(StructProperty->Struct, Value, Container, ExportedObjects, Out, CheckFlags & (~CPF_ParmFlags), SkipFlags, ExportCb, ConversionFlags, DefaultsCtx))
 		{
 			return MakeShared<FJsonValueObject>(Out);
 		}
@@ -337,7 +419,8 @@ TSharedPtr<FJsonValue> ConvertScalarFPropertyToJsonValueWithContainer(FProperty*
 
 			// Use the subobject as the container context for this conversion so that we only create inner JsonObject values for instanced subobjects contained within.
 			// Also note we don't clear the ExportedObjects set here to ensure the subobject does not convert references we've already exported by value on an ancestor.
-			if (UStructToJsonAttributesWithContainer(Object->GetClass(), Object, Object, ExportedObjects, Out, CheckFlags, SkipFlags, ExportCb, ConversionFlags))
+			// Defaults are not omitted inside it: the schema describes an object as a reference, so advertises no defaults for its contents.
+			if (UStructToJsonAttributesWithContainer(Object->GetClass(), Object, Object, ExportedObjects, Out, CheckFlags, SkipFlags, ExportCb, ConversionFlags, /*DefaultsCtx*/nullptr))
 			{
 				TSharedRef<FJsonValueObject> JsonObject = MakeShared<FJsonValueObject>(Out);
 				JsonObject->Type = EJson::Object;
@@ -355,7 +438,7 @@ TSharedPtr<FJsonValue> ConvertScalarFPropertyToJsonValueWithContainer(FProperty*
 	{
 		if (const void* InnerValue = OptionalProperty->GetValuePointerForReadIfSet(Value))
 		{
-			return ConvertScalarFPropertyToJsonValueWithContainer(OptionalProperty->GetValueProperty(), InnerValue, Container, ExportedObjects, CheckFlags, SkipFlags, ExportCb, OptionalProperty, ConversionFlags);
+			return ConvertScalarFPropertyToJsonValueWithContainer(OptionalProperty->GetValueProperty(), InnerValue, Container, ExportedObjects, CheckFlags, SkipFlags, ExportCb, OptionalProperty, ConversionFlags, DefaultsCtx);
 		}
 		else
 		{
@@ -386,22 +469,22 @@ TSharedPtr<FJsonValue> ConvertScalarFPropertyToJsonValueWithContainer(FProperty*
 	return TSharedPtr<FJsonValue>();
 }
 
-TSharedPtr<FJsonValue> FPropertyToJsonValueWithContainer(FProperty* Property, const void* Value, const UObject* Container, TSet<const UObject*>* ExportedObjects, int64 CheckFlags, int64 SkipFlags, const FJsonObjectConverter::CustomExportCallback* ExportCb, FProperty* OuterProperty, EJsonObjectConversionFlags ConversionFlags)
+TSharedPtr<FJsonValue> FPropertyToJsonValueWithContainer(FProperty* Property, const void* Value, const UObject* Container, TSet<const UObject*>* ExportedObjects, int64 CheckFlags, int64 SkipFlags, const FJsonObjectConverter::CustomExportCallback* ExportCb, FProperty* OuterProperty, EJsonObjectConversionFlags ConversionFlags, FDefaultsContext* DefaultsCtx)
 {
 	if (Property->ArrayDim == 1)
 	{
-		return ConvertScalarFPropertyToJsonValueWithContainer(Property, Value, Container, ExportedObjects, CheckFlags, SkipFlags, ExportCb, OuterProperty, ConversionFlags);
+		return ConvertScalarFPropertyToJsonValueWithContainer(Property, Value, Container, ExportedObjects, CheckFlags, SkipFlags, ExportCb, OuterProperty, ConversionFlags, DefaultsCtx);
 	}
 
 	TArray< TSharedPtr<FJsonValue> > Array;
 	for (int Index = 0; Index != Property->ArrayDim; ++Index)
 	{
-		Array.Add(ConvertScalarFPropertyToJsonValueWithContainer(Property, (char*)Value + Index * Property->GetElementSize(), Container, ExportedObjects, CheckFlags, SkipFlags, ExportCb, OuterProperty, ConversionFlags));
+		Array.Add(ConvertScalarFPropertyToJsonValueWithContainer(Property, (char*)Value + Index * Property->GetElementSize(), Container, ExportedObjects, CheckFlags, SkipFlags, ExportCb, OuterProperty, ConversionFlags, DefaultsCtx));
 	}
 	return MakeShared<FJsonValueArray>(Array);
 }
 
-bool UStructToJsonAttributesWithContainer(const UStruct* StructDefinition, const void* Struct, const UObject* Container, TSet<const UObject*>* ExportedObjects, TSharedRef<FJsonObject> OutJsonObject, int64 CheckFlags, int64 SkipFlags, const FJsonObjectConverter::CustomExportCallback* ExportCb, EJsonObjectConversionFlags ConversionFlags)
+bool UStructToJsonAttributesWithContainer(const UStruct* StructDefinition, const void* Struct, const UObject* Container, TSet<const UObject*>* ExportedObjects, TSharedRef<FJsonObject> OutJsonObject, int64 CheckFlags, int64 SkipFlags, const FJsonObjectConverter::CustomExportCallback* ExportCb, EJsonObjectConversionFlags ConversionFlags, FDefaultsContext* DefaultsCtx)
 {
 	if (SkipFlags == 0)
 	{
@@ -421,6 +504,16 @@ bool UStructToJsonAttributesWithContainer(const UStruct* StructDefinition, const
 		return true;
 	}
 
+	// Only direct members of a UScriptStruct have schema defaults.
+	const FStructDefaults* StructDefaults = nullptr;
+	if (DefaultsCtx)
+	{
+		if (const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(StructDefinition))
+		{
+			StructDefaults = DefaultsCtx->FindOrAdd(ScriptStruct);
+		}
+	}
+
 	for (TFieldIterator<FProperty> It(StructDefinition); It; ++It)
 	{
 		FProperty* Property = *It;
@@ -434,8 +527,15 @@ bool UStructToJsonAttributesWithContainer(const UStruct* StructDefinition, const
 		{
 			continue;
 		}
-		
+
 		const void* Value = Property->ContainerPtrToValuePtr<uint8>(Struct);
+
+		// Skip a member that is identical to its default, without the cost of exporting it
+		const TSharedPtr<FJsonValue>* DefaultJson = StructDefaults ? StructDefaults->MemberDefaults.Find(Property) : nullptr;
+		if (DefaultJson && IsMemberIdenticalToDefault(Property, Struct, StructDefaults->Instance->GetStructMemory()))
+		{
+			continue;
+		}
 
 		// Skip unset optional properties
 		if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
@@ -453,12 +553,20 @@ bool UStructToJsonAttributesWithContainer(const UStruct* StructDefinition, const
 		}
 
 		// convert the property to a FJsonValue
-		TSharedPtr<FJsonValue> JsonValue = FPropertyToJsonValueWithContainer(Property, Value, Container, ExportedObjects, CheckFlags, SkipFlags, ExportCb, nullptr, ConversionFlags);
+		FDefaultsContext* MemberDefaultsCtx = StructDefaults && StructDefaults->OverriddenMembers.Contains(Property) ? nullptr : DefaultsCtx;
+		TSharedPtr<FJsonValue> JsonValue = FPropertyToJsonValueWithContainer(Property, Value, Container, ExportedObjects, CheckFlags, SkipFlags, ExportCb, nullptr, ConversionFlags, MemberDefaultsCtx);
 		if (!JsonValue.IsValid())
 		{
 			FFieldClass* PropClass = Property->GetClass();
 			UE_LOGF(LogJson, Error, "UStructToJsonObject - Unhandled property type '%ls': %ls", *PropClass->GetName(), *Property->GetPathName());
 			return false;
+		}
+
+		// A member not identical to its default can still export to the default's JSON, e.g. a converter
+		// that normalizes values
+		if (DefaultJson && FJsonValue::CompareEqual(*JsonValue, **DefaultJson))
+		{
+			continue;
 		}
 
 		// set the value on the output object
@@ -471,7 +579,8 @@ bool UStructToJsonAttributesWithContainer(const UStruct* StructDefinition, const
 
 TSharedPtr<FJsonValue> FJsonObjectConverter::UPropertyToJsonValue(FProperty* Property, const void* Value, int64 CheckFlags, int64 SkipFlags, const CustomExportCallback* ExportCb, FProperty* OuterProperty, EJsonObjectConversionFlags ConversionFlags)
 {
-	return FPropertyToJsonValueWithContainer(Property, Value, nullptr, nullptr, CheckFlags, SkipFlags, ExportCb, OuterProperty, ConversionFlags);
+	FDefaultsContext DefaultsCtx(ExportCb, ConversionFlags);
+	return FPropertyToJsonValueWithContainer(Property, Value, nullptr, nullptr, CheckFlags, SkipFlags, ExportCb, OuterProperty, ConversionFlags, EnumHasAnyFlags(ConversionFlags, EJsonObjectConversionFlags::OmitStructMemberDefaults) ? &DefaultsCtx : nullptr);
 }
 
 bool FJsonObjectConverter::UStructToJsonObject(const UStruct* StructDefinition, const void* Struct, TSharedRef<FJsonObject> OutJsonObject, int64 CheckFlags, int64 SkipFlags, const CustomExportCallback* ExportCb, EJsonObjectConversionFlags ConversionFlags)
@@ -481,14 +590,19 @@ bool FJsonObjectConverter::UStructToJsonObject(const UStruct* StructDefinition, 
 
 bool FJsonObjectConverter::UStructToJsonAttributes(const UStruct* StructDefinition, const void* Struct, TSharedRef<FJsonObject> OutJsonObject, int64 CheckFlags, int64 SkipFlags, const CustomExportCallback* ExportCb, EJsonObjectConversionFlags ConversionFlags)
 {
+	FDefaultsContext DefaultsCtx(ExportCb, ConversionFlags);
 	const UObject* ContainerObject = nullptr;
 	if (StructDefinition->IsA<UClass>())
 	{
 		ContainerObject = static_cast<const UObject*>(Struct);
 	}
 
+	// Defaults are not omitted below an object: its constructor can override a nested struct's defaults, and
+	// importing onto an existing object keeps what it holds for an omitted member.
+	const bool bOmitDefaults = !ContainerObject && EnumHasAnyFlags(ConversionFlags, EJsonObjectConversionFlags::OmitStructMemberDefaults);
+
 	TSet<const UObject*> ExportedObjects;
-	return UStructToJsonAttributesWithContainer(StructDefinition, Struct, ContainerObject, &ExportedObjects, OutJsonObject, CheckFlags, SkipFlags, ExportCb, ConversionFlags);
+	return UStructToJsonAttributesWithContainer(StructDefinition, Struct, ContainerObject, &ExportedObjects, OutJsonObject, CheckFlags, SkipFlags, ExportCb, ConversionFlags, bOmitDefaults ? &DefaultsCtx : nullptr);
 }
 
 template<class CharType, class PrintPolicy>

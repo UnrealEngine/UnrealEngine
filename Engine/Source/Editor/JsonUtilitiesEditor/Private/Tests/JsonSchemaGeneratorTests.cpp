@@ -217,15 +217,25 @@ void TestNumericProperties(FAutomationTestBase& Test, const TSharedPtr<FJsonObje
 	}
 }
 
-void TestVector(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, const FString& Description, TOptional<FVector> Default = TOptional<FVector>())
+void TestVector(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, const FString& Description, TOptional<FVector> Default = TOptional<FVector>(), bool bDefaultOverriddenByEnclosingStruct = false)
 {
 	TestBasics(Test, Schema, "object", Description, FString("Vector"));
 	TArray<FString> PropertyNames({ "x", "y", "z" });
-	// FVector is zero-constructed, so each member's real default-constructed value (0) is now its own
-	// "default", and none of x/y/z are required.
-	TestNumericProperties<float>(Test, Schema, PropertyNames, TArray<FString>(), TOptional<float>(), TOptional<float>(),
-		TArray<TOptional<float>>({ 0.f, 0.f, 0.f }));
-	TestRequired(Test, Schema, TArray<FString>());
+	if (bDefaultOverriddenByEnclosingStruct)
+	{
+		// The enclosing struct defaults the vector to something other than FVector's own default, so a
+		// default-constructed destination holds the enclosing value: x/y/z advertise no default, and stay optional.
+		TestNumericProperties<float>(Test, Schema, PropertyNames, TArray<FString>());
+		TestRequired(Test, Schema, TArray<FString>());
+	}
+	else
+	{
+		// FVector is zero-constructed, so each member's real default-constructed value (0) is now its own
+		// "default", and none of x/y/z are required.
+		TestNumericProperties<float>(Test, Schema, PropertyNames, TArray<FString>(), TOptional<float>(), TOptional<float>(),
+			TArray<TOptional<float>>({ 0.f, 0.f, 0.f }));
+		TestRequired(Test, Schema, TArray<FString>());
+	}
 
 	const TSharedPtr<FJsonObject>* FieldDefault = nullptr;
 	Test.TestEqual("Default", Schema->TryGetObjectField(TEXT("default"), FieldDefault), (bool)Default);
@@ -359,8 +369,8 @@ void TestTransform(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Sch
 		Test.TestTrue("Input", Properties->Get()->TryGetObjectField(TEXT("scale3D"), Scale));
 		if (Scale)
 		{
-			// An identity FTransform's Scale3D is (1,1,1), not the zero vector.
-			TestVector(Test, *Scale, "3D scale (always applied in local space) as a vector.", FVector::OneVector);
+			// An identity FTransform's Scale3D is (1,1,1), not FVector's own default of zero.
+			TestVector(Test, *Scale, "3D scale (always applied in local space) as a vector.", FVector::OneVector, true);
 		}
 	}
 	
