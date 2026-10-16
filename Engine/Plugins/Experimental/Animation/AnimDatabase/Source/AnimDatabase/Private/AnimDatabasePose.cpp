@@ -478,6 +478,11 @@ namespace UE::AnimDatabase
 		return AttributeActive[FrameIdx][AttributeIdx];
 	}
 
+	int32 FPoseAttributeDataConstView::FindAttribute(const FName AttributeName) const
+	{
+		return AttributeNames.ArrayView().Find(AttributeName);
+	}
+
 	bool FPoseAttributeDataConstView::GetBool(const int32 FrameIdx, const int32 AttributeIdx) const
 	{
 		check(AttributeTypes[AttributeIdx] == EAnimDatabaseAttributeType::Bool);
@@ -615,6 +620,7 @@ namespace UE::AnimDatabase
 	int32 FPoseAttributeDataView::GetAttributeOffset(const int32 AttributeIdx) const { return ConstView().GetAttributeOffset(AttributeIdx); }
 	int32 FPoseAttributeDataView::GetAttributeSize(const int32 AttributeIdx) const { return ConstView().GetAttributeSize(AttributeIdx); }
 	bool FPoseAttributeDataView::GetAttributeActive(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetAttributeActive(FrameIdx, AttributeIdx); }
+	int32 FPoseAttributeDataView::FindAttribute(const FName AttributeName) const { return ConstView().FindAttribute(AttributeName); }
 	bool FPoseAttributeDataView::GetBool(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetBool(FrameIdx, AttributeIdx); }
 	float FPoseAttributeDataView::GetFloat(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetFloat(FrameIdx, AttributeIdx); }
 	float FPoseAttributeDataView::GetAngle(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetAngle(FrameIdx, AttributeIdx); }
@@ -723,6 +729,7 @@ namespace UE::AnimDatabase
 	int32 FPoseAttributeData::GetAttributeOffset(const int32 AttributeIdx) const { return ConstView().GetAttributeOffset(AttributeIdx); }
 	int32 FPoseAttributeData::GetAttributeSize(const int32 AttributeIdx) const { return ConstView().GetAttributeSize(AttributeIdx); }
 	bool FPoseAttributeData::GetAttributeActive(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetAttributeActive(FrameIdx, AttributeIdx); }
+	int32 FPoseAttributeData::FindAttribute(const FName AttributeName) const { return ConstView().FindAttribute(AttributeName); }
 	bool FPoseAttributeData::GetBool(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetBool(FrameIdx, AttributeIdx); }
 	float FPoseAttributeData::GetFloat(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetFloat(FrameIdx, AttributeIdx); }
 	float FPoseAttributeData::GetAngle(const int32 FrameIdx, const int32 AttributeIdx) const { return ConstView().GetAngle(FrameIdx, AttributeIdx); }

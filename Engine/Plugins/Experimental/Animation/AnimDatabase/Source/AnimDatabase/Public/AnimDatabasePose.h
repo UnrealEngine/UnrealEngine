@@ -217,6 +217,8 @@ namespace UE::AnimDatabase
 		UE_API int32 GetAttributeSize(const int32 AttributeIdx) const;
 		UE_API bool GetAttributeActive(const int32 FrameIdx, const int32 AttributeIdx) const;
 
+		UE_API int32 FindAttribute(const FName AttributeName) const;
+
 		UE_API bool GetBool(const int32 FrameIdx, const int32 AttributeIdx) const;
 		UE_API float GetFloat(const int32 FrameIdx, const int32 AttributeIdx) const;
 		UE_API float GetAngle(const int32 FrameIdx, const int32 AttributeIdx) const;
@@ -253,6 +255,8 @@ namespace UE::AnimDatabase
 		UE_API int32 GetAttributeOffset(const int32 AttributeIdx) const;
 		UE_API int32 GetAttributeSize(const int32 AttributeIdx) const;
 		UE_API bool GetAttributeActive(const int32 FrameIdx, const int32 AttributeIdx) const;
+
+		UE_API int32 FindAttribute(const FName AttributeName) const;
 
 		UE_API bool GetBool(const int32 FrameIdx, const int32 AttributeIdx) const;
 		UE_API float GetFloat(const int32 FrameIdx, const int32 AttributeIdx) const;
@@ -311,6 +315,8 @@ namespace UE::AnimDatabase
 		UE_API int32 GetAttributeOffset(const int32 AttributeIdx) const;
 		UE_API int32 GetAttributeSize(const int32 AttributeIdx) const;
 		UE_API bool GetAttributeActive(const int32 FrameIdx, const int32 AttributeIdx) const;
+
+		UE_API int32 FindAttribute(const FName AttributeName) const;
 
 		UE_API bool GetBool(const int32 FrameIdx, const int32 AttributeIdx) const;
 		UE_API float GetFloat(const int32 FrameIdx, const int32 AttributeIdx) const;
