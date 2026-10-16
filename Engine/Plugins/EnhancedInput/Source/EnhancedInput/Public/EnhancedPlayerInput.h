@@ -532,8 +532,12 @@ private:
 
 protected:
 
-	// We need to grab the down states of all keys before calling Super::ProcessInputStack as it will leave bDownPrevious in the same state as bDown (i.e. this frame, not last).
-	TMap<FKey, bool> KeyDownPrevious;
+	/**
+	 * Whether any non-analog key counted as actuated during the previous evaluation, for mappings to EKeys::AnyKey.
+	 * Per-key previous actuation lives in FKeyState::bActuatedPrevious; both are captured in EvaluateKeyMapState
+	 * before Super::ProcessInputStack leaves bDownPrevious equal to bDown (this update, not the last).
+	 */
+	bool bAnyKeyActuatedPrevious = false;
 	
 	/** 
 	* If true, then FlushPressedKeys has been called and the input key state map has been flushed.

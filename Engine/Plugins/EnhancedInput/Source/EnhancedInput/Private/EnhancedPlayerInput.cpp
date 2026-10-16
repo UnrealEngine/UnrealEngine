@@ -1268,11 +1268,9 @@ void UEnhancedPlayerInput::EvaluateKeyMapState(const float DeltaTime, const bool
 	const UEnhancedInputDeveloperSettings* Settings = GetDefault<UEnhancedInputDeveloperSettings>();
 	bool bWasAnyKeyDownLastFrame = false;
 
-	KeyDownPrevious.Reset();
-	KeyDownPrevious.Reserve(GetKeyStateMap().Num());
 	for (TPair<FKey, FKeyState>& KeyPair : GetKeyStateMap())
 	{
-		const FKeyState& KeyState = KeyPair.Value;
+		FKeyState& KeyState = KeyPair.Value;
 		// TODO: Can't just use bDownPrevious as paired axis event edges may not fire due to axial deadzoning/missing axis properties. Need to change how this is detected in PlayerInput.cpp.
 		bool bWasDown = KeyState.bDownPrevious || KeyState.EventCounts[IE_Pressed].Num() || KeyState.EventCounts[IE_Repeat].Num();
 
@@ -1299,10 +1297,10 @@ void UEnhancedPlayerInput::EvaluateKeyMapState(const float DeltaTime, const bool
 			bWasAnyKeyDownLastFrame |= bWasDown;
 		}
 
-		KeyDownPrevious.Emplace(KeyPair.Key, bWasDown);
+		KeyState.bActuatedPrevious = bWasDown;
 	}
 
-	KeyDownPrevious.Emplace(EKeys::AnyKey, bWasAnyKeyDownLastFrame);
+	bAnyKeyActuatedPrevious = bWasAnyKeyDownLastFrame;
 	
 	
 	Super::EvaluateKeyMapState(DeltaTime, bGamePaused, KeysWithEvents);
@@ -1482,8 +1480,9 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 			}
 		}
 		
-		// Establish update type.
-		bool bDownLastTick = KeyDownPrevious.FindRef(Mapping.Key.GetVirtualKey());
+		// Establish update type. KeyState already resolved the virtual key (and the AnyKey substitute, whose
+		// previous state is tracked across all keys rather than per substitute).
+		const bool bDownLastTick = (Mapping.Key == EKeys::AnyKey) ? bAnyKeyActuatedPrevious : (KeyState != nullptr && KeyState->bActuatedPrevious);
 		// TODO: Can't just use bDown as paired axis event edges may not fire due to axial deadzoning/missing axis properties. Need to change how this is detected in PlayerInput.cpp.
 		bool bKeyIsDown = KeyState && (KeyState->bDown || KeyState->EventCounts[IE_Pressed].Num() || KeyState->EventCounts[IE_Repeat].Num());
 		// Analog inputs should pulse every (non-zero) tick to retain compatibility with UE4. TODO: This would be better handled at the device level.

@@ -35,6 +35,14 @@ struct FKeyState
 	*/
 	uint8 bWasJustFlushed:1;
 
+	/**
+	 * Whether action-mapping evaluation counted this key as actuated during the previous evaluation: down,
+	 * pressed at some point within that update, or an analog axis with a non-zero value. Differs from
+	 * bDownPrevious for a press released within the same update and for analog axes, which is what the
+	 * mapping evaluation needs to tell a release from a hold.
+	 */
+	uint8 bActuatedPrevious:1;
+
 	/** Flag paired axes that have been sampled this tick. X = LSB, Z = MSB */
 	uint8 PairSampledAxes : 3;
 
@@ -70,6 +78,7 @@ struct FKeyState
 		, bDownPrevious(false)
 		, bConsumed(false)
 		, bWasJustFlushed(false)
+		, bActuatedPrevious(false)
 		, PairSampledAxes(0)
 		, bAltPressedAtLastPressEvent(false)
 		, bCtrlPressedAtLastPressEvent(false)
