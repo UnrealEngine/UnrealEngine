@@ -1635,11 +1635,19 @@ static void GetAvailableResolutionsForOutput(IDXGIOutput* Output, ID3D11Device* 
 		HRESULT HResult;
 		do
 		{
-			VERIFYD3D11RESULT(Output->GetDisplayModeList(Format, 0, &NumModes, nullptr));
-			ModeList.SetNum(NumModes);
-			HResult = Output->GetDisplayModeList(Format, 0, &NumModes, ModeList.GetData());
+			HResult = Output->GetDisplayModeList(Format, 0, &NumModes, nullptr);
+			if (SUCCEEDED(HResult))
+			{
+				ModeList.SetNum(NumModes);
+				HResult = Output->GetDisplayModeList(Format, 0, &NumModes, ModeList.GetData());
+			}
 		} while (HResult == DXGI_ERROR_MORE_DATA);
-		VERIFYD3D11RESULT(HResult);
+
+		if (FAILED(HResult))
+		{
+			UE_LOGF(LogD3D11RHI, Warning, "RHIGetAvailableResolutions failed to read display modes (0x%08X).", HResult);
+			return;
+		}
 
 		constexpr int32 MinAllowableResolutionX = 0;
 		constexpr int32 MinAllowableResolutionY = 0;

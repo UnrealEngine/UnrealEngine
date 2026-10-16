@@ -1017,7 +1017,13 @@ void FD3D12DynamicRHI::RHIGetSupportedResolution(uint32& Width, uint32& Height)
 				return;
 			}
 			DXGI_MODE_DESC* ModeList = new DXGI_MODE_DESC[NumModes];
-			VERIFYD3D12RESULT(Output->GetDisplayModeList(Format, 0, &NumModes, ModeList));
+			HResult = Output->GetDisplayModeList(Format, 0, &NumModes, ModeList);
+			if (FAILED(HResult))
+			{
+				delete[] ModeList;
+				UE_LOGF(LogD3D12RHI, Warning, "RHIGetSupportedResolution failed to read display modes (0x%08X).", HResult);
+				return;
+			}
 
 			for (uint32 m = 0; m < NumModes; m++)
 			{
