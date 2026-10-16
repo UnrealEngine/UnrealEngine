@@ -96,6 +96,12 @@ public:
 	bool operator==(const FKeyHandleMap& Other) const { return KeyHandles == Other.KeyHandles; }
 	bool operator!=(const FKeyHandleMap& Other) const { return !(*this==Other); }
 
+	/**
+	 * Key handles only identify keys within the curve that made them, and aren't copied (see above), so they aren't part of what makes two curves the same.
+	 * Comparing them would make a curve with handles different from a copy of itself, or from a curve built separately with the same keys.
+	 */
+	bool Identical(const FKeyHandleMap* Other, uint32 PortFlags) const { return true; }
+
 	friend FArchive& operator<<(FArchive& Ar,FKeyHandleMap& P)
 	{
 		P.Serialize(Ar);
@@ -124,7 +130,7 @@ struct TStructOpsTypeTraits<FKeyHandleMap>
 		WithSerializer = true,
 		WithNessCompatibleSerializer = true,
 		WithCopy = false,
-		WithIdenticalViaEquality = true,
+		WithIdentical = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
