@@ -2251,7 +2251,7 @@ void FConsoleManager::CallAllConsoleVariableSinks()
 	{
 		for (int32 i = 0; i < ConsoleVariableChangeSinks.Num(); ++i)
 		{
-			ConsoleVariableChangeSinks[i].ExecuteIfBound();
+			ConsoleVariableChangeSinks[i].Value.ExecuteIfBound();
 		}
 
 		bCallAllConsoleVariableSinks = false;
@@ -2260,13 +2260,14 @@ void FConsoleManager::CallAllConsoleVariableSinks()
 
 FConsoleVariableSinkHandle FConsoleManager::RegisterConsoleVariableSink_Handle(const FConsoleCommandDelegate& Command)
 {
-	ConsoleVariableChangeSinks.Add(Command);
-	return FConsoleVariableSinkHandle(Command.GetHandle());
+	FDelegateHandle Handle = Command.GetHandle();
+	ConsoleVariableChangeSinks.Emplace(Handle, Command);
+	return FConsoleVariableSinkHandle(Handle);
 }
 
 void FConsoleManager::UnregisterConsoleVariableSink_Handle(FConsoleVariableSinkHandle Handle)
 {
-	ConsoleVariableChangeSinks.RemoveAll([=](const FConsoleCommandDelegate& Delegate){ return Handle.HasSameHandle(Delegate); });
+	ConsoleVariableChangeSinks.RemoveAll([=](const TPair<FDelegateHandle, FConsoleCommandDelegate>& Sink){ return Handle.HasSameHandle(Sink.Key); });
 }
 
 class FConsoleCommand : public FConsoleCommandBase

@@ -899,6 +899,11 @@ public:
 		return Delegate.GetHandle() == Handle;
 	}
 
+	bool HasSameHandle(FDelegateHandle InHandle) const
+	{
+		return InHandle == Handle;
+	}
+
 private:
 	FDelegateHandle Handle;
 };

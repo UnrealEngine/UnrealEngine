@@ -160,7 +160,7 @@ private:
 
 	bool bHistoryWasLoaded;
 	TMap<FString, TArray<FString>> HistoryEntriesMap;
-	TArray<FConsoleCommandDelegate> ConsoleVariableChangeSinks;
+	TArray<TPair<FDelegateHandle, FConsoleCommandDelegate>> ConsoleVariableChangeSinks;
 	FConsoleVariableMulticastDelegate ConsoleVariableUnregisteredDelegate;
 	FConsoleObjectWithNameMulticastDelegate ConsoleObjectUnregisteredDelegate;
 	IConsoleThreadPropagation* ThreadPropagationCallback;
