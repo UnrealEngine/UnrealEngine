@@ -2268,9 +2268,12 @@ FString FGenericPlatformMisc::GetLocalCurrencySymbol()
 	return FString();
 }
 
+static FDelegateHandle GPlatformMiscConfigReadyForUseHandle;
+
 void FGenericPlatformMisc::PlatformPreInit()
 {
 	FGenericCrashContext::Initialize();
+	GPlatformMiscConfigReadyForUseHandle = FCoreDelegates::TSConfigReadyForUse().AddStatic(&FPlatformMisc::ApplyConfigRules);
 }
 
 namespace
@@ -2547,6 +2550,16 @@ bool FGenericPlatformMisc::RemoveNetworkListener(FDelegateHandle Handle)
 	return false;
 }
 
+void FGenericPlatformMisc::ApplyConfigRules()
+{
+	FCoreDelegates::TSConfigReadyForUse().Remove(GPlatformMiscConfigReadyForUseHandle);
+}
+
+TArray<FString> FGenericPlatformMisc::GetConfigRulesFilePaths()
+{
+	return TArray<FString>();
+}
+
 const TMap<FString, FString>& FGenericPlatformMisc::GetConfigRuleVars()
 {
 	static TMap<FString, FString> Temp;
@@ -2561,4 +2574,39 @@ const FUtf8StringView FGenericPlatformMisc::GetConfigRulesVariableAsUtf8(const F
 const FString* FGenericPlatformMisc::GetConfigRulesVariable(const FString& Key) 
 {
 	return FPlatformMisc::GetConfigRuleVars().Find(Key);
+}
+
+void FGenericPlatformMisc::ApplyConfigRulesForCompatCVars(const FString& Prefix)
+{
+	bool bSkipAllowList = false;
+#if !UE_BUILD_SHIPPING
+	bSkipAllowList = FParse::Param(FCommandLine::Get(), TEXT("SkipConfigRulesAllowList"));
+#endif
+
+	TArray<FString> AllowedCVars;
+	const FString ConfigSectionName = Prefix + TEXT("CompatCVars");
+	if (bSkipAllowList || (ensure(GConfig && GConfig->IsReadyForUse()) && GConfig->GetArray(*ConfigSectionName, TEXT("CVars"), AllowedCVars, GEngineIni)))
+	{
+		const FString ConfigRuleVarPrefix = Prefix + TEXT("Compat.");
+		TSet<FString> AllowedCVarsSet(AllowedCVars);
+		const TMap<FString, FString>& ConfigRuleVars = FPlatformMisc::GetConfigRuleVars();
+		for (const TTuple<FString, FString>& Pair : ConfigRuleVars)
+		{
+			const FString& Key = Pair.Key;
+			const FString& Value = Pair.Value;
+			if (Key.StartsWith(ConfigRuleVarPrefix))
+			{
+				const FString CVarName = Key.Mid(ConfigRuleVarPrefix.Len());
+				if (bSkipAllowList || AllowedCVarsSet.Contains(CVarName))
+				{
+					if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*CVarName))
+					{
+						// Set with HF priority to be higher than device profiles
+						CVar->Set(*Value, ECVF_SetByHotfix);
+						UE_LOGF(LogGenericPlatformMisc, Log, "Config rules successfully set %ls = %ls", *CVarName, *Value);
+					}
+				}
+			}
+		}
+	}
 }

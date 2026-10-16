@@ -2074,21 +2074,38 @@ public:
 		// Generic platform has no limit.
 		return MAX_int32;
 	}
+
+	/*
+	 * Top-level call for platforms to initialize, load, and apply ConfigRules.
+	 */
+	static CORE_API void ApplyConfigRules();
+
+	/*
+	 * Returns the file paths where we can look for ConfigRule files.
+	 */
+	static CORE_API TArray<FString> GetConfigRulesFilePaths();
 	
 	/*
-	* Returns the value of config rule variable or null if not found.
-	*/
+	 * Returns the value of config rule variable or null if not found.
+	 */
 	static CORE_API const FString* GetConfigRulesVariable(const FString& Key);
 
 	/*
-	* Returns the utf8 view of the config rule variable or empty if not found.
-	*/
+	 * Returns the utf8 view of the config rule variable or empty if not found.
+	 */
 	static CORE_API const FUtf8StringView GetConfigRulesVariableAsUtf8(const FUtf8StringView Key);
 
 	/*
-	* Returns the map containing all config rule variables.
-	*/
+	 * Returns the map containing all config rule variables.
+	 */
 	static CORE_API const TMap<FString, FString>& GetConfigRuleVars();
+
+	/*
+	 * Applies config rules changes to compatible CVars.
+	 * The list of compatible CVars are retrieved from Engine config under the section [<Prefix>CompatCVars].
+	 * And the config rule CVar names must also be prefixed by "<Prefix>Compat." in order to match.
+	 */
+	static CORE_API void ApplyConfigRulesForCompatCVars(const FString& Prefix);
  
 	/**
 	 * Returns true if PGO is currently enabled
