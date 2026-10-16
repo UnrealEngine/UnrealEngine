@@ -433,6 +433,9 @@ void UChaosClothAsset::Build(
 {
 	using namespace UE::Chaos::ClothAsset;
 
+	// The post load can still read the cloth collections under a read lock, which the access below does not wait on
+	FinishAsyncCompilation();
+
 	// Reset the asset's collection
 	TArray<TSharedRef<const FManagedArrayCollection>>& OutClothCollections = GetClothCollectionsInternal();
 	OutClothCollections.Reset(InClothCollections.Num());
