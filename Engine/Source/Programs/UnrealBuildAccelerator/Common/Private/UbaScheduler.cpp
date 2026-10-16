@@ -1324,7 +1324,12 @@ namespace uba
 				AtomicStatsLoad(m_stats.activeRemoteCrossArchCount)               + AtomicStatsLoad(m_stats.readyRemoteCrossArchCount)               + AtomicStatsLoad(m_stats.pendingRemoteCrossArchCount) +
 				AtomicStatsLoad(m_stats.activeRemoteCrossPlatformCount)           + AtomicStatsLoad(m_stats.readyRemoteCrossPlatformCount)           + AtomicStatsLoad(m_stats.pendingRemoteCrossPlatformCount) +
 				AtomicStatsLoad(m_stats.activeRemoteCrossArchAndPlatformCount)    + AtomicStatsLoad(m_stats.readyRemoteCrossArchAndPlatformCount)    + AtomicStatsLoad(m_stats.pendingRemoteCrossArchAndPlatformCount);
-		if (count < m_maxLocalProcessors)
+				
+		// Memory can hold the local machine well below its processor count, and work it can't start would sit queued behind helpers that left
+		u32 localCapacity = m_maxLocalProcessors;
+		if (u32 memoryLimitedCount = m_memoryLimitedLocalCount)
+			localCapacity = Min(localCapacity, Max(memoryLimitedCount, 1u));
+		if (count < localCapacity)
 			m_session.DisableRemoteExecution();
 		else
 			m_session.SetMaxRemoteProcessCount(count);
@@ -1609,6 +1614,13 @@ namespace uba
 		// run but was held back by memory, and we didn't end up picking anything else.
 		outMemoryBlocked = entry == ~0u && outMemoryBlocked;
 		m_memoryWatchdog.SetSpawningDelayed(outMemoryBlocked);
+
+		// Not cleared on a spawn, since a throttled build alternates one exit and one spawn. Raising instead lets it climb back once memory frees up
+		u32 runningLocalCount = AtomicStatsLoad(m_stats.runningLocalCount);
+		if (outMemoryBlocked)
+			m_memoryLimitedLocalCount = runningLocalCount;
+		else if (entry != ~0u && m_memoryLimitedLocalCount)
+			AtomicMax(m_memoryLimitedLocalCount, runningLocalCount + 1);
 
 		if (entry != ~0u)
 			m_activeLocalProcessWeight += m_processEntries[entry].info->weight;

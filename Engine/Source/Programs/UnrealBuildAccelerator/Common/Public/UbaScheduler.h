@@ -381,6 +381,7 @@ namespace uba
 		Atomic<u64> m_memQueueOvertakes = 0;
 		Atomic<u64> m_memQueueHeadWaits = 0;
 		Atomic<u64> m_memQueueMaxSkipsSeen = 0;
+		Atomic<u32> m_memoryLimitedLocalCount = 0; // How many local processes memory allowed when it last held a spawn back, raised by every spawn past it. Zero until memory has blocked once. Lets helpers stay while the local machine can't absorb their work
 
 		Futex m_racingProcessesLock;
 		List<ProcessHandle> m_racingProcesses;
