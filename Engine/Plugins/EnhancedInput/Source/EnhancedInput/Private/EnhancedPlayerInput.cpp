@@ -62,6 +62,11 @@ namespace UE::Input
 		ReconcileRemovedMappingDelegates,
 		TEXT("When the mappings are rebuilt, they have been 'in process'. If this is true, we will set their value to zero so that they fire the 'Canceled' event on their next evaluation."));
 
+	static bool bTraceDetailedEvaluation = false;
+	static FAutoConsoleVariableRef CVarTraceDetailedEvaluation(TEXT("EnhancedInput.TraceDetailedEvaluation"),
+		bTraceDetailedEvaluation,
+		TEXT("Emit a cpu trace event per key mapping, injected action, action instance and modifier pass during evaluation. Off by default: with ~100 mappings this is a few thousand events per second per evaluating thread, costing more than the work it measures."));
+
 	static bool bEnableListenerConsumption = true;
 	static FAutoConsoleVariableRef CVarEnableListenerConsumption(TEXT("EnhancedInput.EnableListenerConsumption"),
 		bEnableListenerConsumption,
@@ -1359,7 +1364,7 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 	// Handle input devices, applying modifiers and triggers
 	for (FEnhancedActionKeyMapping& Mapping : EnhancedActionMappings)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(EnhPIS_Devices);
+		TRACE_CPUPROFILER_EVENT_SCOPE_CONDITIONAL(EnhPIS_Devices, UE::Input::bTraceDetailedEvaluation);
 
 		if (!Mapping.Action)
 		{
@@ -1508,7 +1513,7 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 	// Strip stored injected input states that weren't re-injected this tick
 	for (auto It = LastInjectedActions.CreateIterator(); It; ++It)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(EnhPIS_InjectedStrip);
+		TRACE_CPUPROFILER_EVENT_SCOPE_CONDITIONAL(EnhPIS_InjectedStrip, UE::Input::bTraceDetailedEvaluation);
 		TObjectPtr<const UInputAction> InjectedAction = *It;
 
 		if (!InjectedAction)
@@ -1535,7 +1540,7 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 	// Handle injected inputs, applying modifiers and triggers
 	for (TPair<TObjectPtr<const UInputAction>, FInjectedInputArray>& InjectedPair : InputsInjectedThisTick)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(EnhPIS_Injected);
+		TRACE_CPUPROFILER_EVENT_SCOPE_CONDITIONAL(EnhPIS_Injected, UE::Input::bTraceDetailedEvaluation);
 		TObjectPtr<const UInputAction> InjectedAction = InjectedPair.Key;
 		if (!InjectedAction)
 		{
@@ -1559,7 +1564,7 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 	// Post tick action instance updates
 	for (TPair<TObjectPtr<const UInputAction>, FInputActionInstance>& ActionPair : ActionInstanceData)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(EnhPIS_PostTick);
+		TRACE_CPUPROFILER_EVENT_SCOPE_CONDITIONAL(EnhPIS_PostTick, UE::Input::bTraceDetailedEvaluation);
 
 		TObjectPtr<const UInputAction> Action = ActionPair.Key;
 		FInputActionInstance& ActionData = ActionPair.Value;
@@ -2125,7 +2130,7 @@ void UEnhancedPlayerInput::ConditionalBuildKeyMappings_Internal() const
 
 FInputActionValue UEnhancedPlayerInput::ApplyModifiers(const TArray<UInputModifier*>& Modifiers, FInputActionValue RawValue, float DeltaTime) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(EnhPIS_Modifiers);
+	TRACE_CPUPROFILER_EVENT_SCOPE_CONDITIONAL(EnhPIS_Modifiers, UE::Input::bTraceDetailedEvaluation);
 
 	FInputActionValue ModifiedValue = RawValue;
 	for (UInputModifier* Modifier : Modifiers)
