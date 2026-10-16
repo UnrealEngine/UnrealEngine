@@ -529,6 +529,12 @@ void FSlateNavigationDebugger::PaintDashedLine(const FSlateUserNavigationData& I
 {
 	check(InNavigationData.CanPaint());
 
+	// Callers pass absolute (paint space) points, but MakeDashedLines treats them as local to the paint geometry
+	for (FVector2f& Point : PointsToConnect)
+	{
+		Point = InNavigationData.WindowGeometry.AbsoluteToLocal(Point);
+	}
+
 	FSlateDrawElement::MakeDashedLines(
 		OutDrawElements,
 		LayerId,
