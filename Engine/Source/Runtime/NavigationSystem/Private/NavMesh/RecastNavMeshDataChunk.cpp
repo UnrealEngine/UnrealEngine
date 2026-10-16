@@ -97,6 +97,8 @@ void URecastNavMeshDataChunk::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 
+	Ar.UsingCustomVersion(FRecastNavMeshCustomVersion::GUID);
+
 	int32 NavMeshVersion = NAVMESHVER_LATEST;
 	Ar << NavMeshVersion;
 
