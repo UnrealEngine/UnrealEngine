@@ -411,10 +411,8 @@ public:
 
 	void CountBytes(FArchive& Ar) const;
 
-	void Empty()
-	{
-		Buffer.Empty();
-	}
+	// Destructs the shadowed properties (freeing any memory they own) and frees the buffer.
+	void Empty();
 
 private:
 

@@ -8549,6 +8549,11 @@ void FRepState::CountBytes(FArchive& Ar) const
 
 FRepStateStaticBuffer::~FRepStateStaticBuffer()
 {
+	Empty();
+}
+
+void FRepStateStaticBuffer::Empty()
+{
 	if (Buffer.Num() > 0)
 	{
 		RepLayout->DestructProperties(*this);
