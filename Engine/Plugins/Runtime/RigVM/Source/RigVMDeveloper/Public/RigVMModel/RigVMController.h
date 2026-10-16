@@ -1556,6 +1556,13 @@ private:
 	// pin per external variable the function reads, and every reference remaps the variable through it.
 	UE_API URigVMPin* FindInputVariablePinOnFunction(const FName& InVariableName) const;
 
+	// The counterpart of PatchExternalVariablesToArguments, which only ever adds input variable pins: on a public
+	// function's own graph, removes the pins generated for the given variables once nothing in the function reads
+	// them anymore. RemoveNodes passes only the variables of the variable nodes it removes, so a function that stops
+	// reading a variable through a bound pin, a collapse node or a call keeps the pin. References in other assets
+	// drop the pin, and with it their remapping, on their next refresh.
+	UE_API void RemoveUnreadInputVariablePins(const TSet<FName>& InVariableNames, bool bSetupUndoRedo);
+
 	// The name a variable node in this graph spells for a given asset variable. The asset already carries
 	// the new name by the time OnExternalVariableRenamed / OnExternalVariableRemoved run, so the graph is
 	// the only place the pre-edit spelling survives.
@@ -1825,6 +1832,13 @@ private:
 
 	bool bEnableSchemaRemoveNodeCheck;
 
+	// Set while removing an unbound variable node, which must not cost the function its input variable pin.
+	bool bKeepInputVariablePinsOnNodeRemoval;
+
+	// Set while undoing the addition of an input variable pin. The variable nodes reading the variable predate the
+	// pin and are undone by their own actions, so RemoveExposedPin must leave them in place.
+	bool bKeepVariableNodesOnExposedPinRemoval;
+
 	int32 UpdateGraphSectionsBracket;
 
 	friend class URigVMGraph;
@@ -1841,6 +1855,7 @@ private:
 	friend struct FRigVMEjectNodeFromPinAction;
 	friend struct FRigVMChangeNodePinCategoriesAction;
 	friend struct FRigVMSetPinCategoryAction;
+	friend struct FRigVMAddExposedPinAction;
 	friend class FRigVMParserAST;
 	friend class FRigVMControllerCompileBracketScope;
 	friend struct FRigVMPinInfoArray;

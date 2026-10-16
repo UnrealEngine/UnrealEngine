@@ -120,6 +120,8 @@ URigVMController::URigVMController()
 	, bCacheAllEventNames(false)
 #endif
 	, bEnableSchemaRemoveNodeCheck(true)
+	, bKeepInputVariablePinsOnNodeRemoval(false)
+	, bKeepVariableNodesOnExposedPinRemoval(false)
 	, UpdateGraphSectionsBracket(0)
 {
 	SetActionStack(URigVMActionStack::GetDisabledActionStack());
@@ -147,6 +149,8 @@ URigVMController::URigVMController(const FObjectInitializer& ObjectInitializer)
 	, bCacheAllEventNames(false)
 #endif
 	, bEnableSchemaRemoveNodeCheck(true)
+	, bKeepInputVariablePinsOnNodeRemoval(false)
+	, bKeepVariableNodesOnExposedPinRemoval(false)
 	, UpdateGraphSectionsBracket(0)
 {
 	SetActionStack(URigVMActionStack::GetDisabledActionStack());
@@ -2352,6 +2356,125 @@ FName URigVMController::FindVariableNameInGraphByGuid(const FGuid& InVarGuid) co
 	return NAME_None;
 }
 
+// Every variable name the node reads - through a variable node, a bound pin, a function it calls, or a node
+// inside it. Input variables count too, so this is wider than URigVMGraph::GetExternalVariables.
+static void CollectVariableNamesReadByNode(const URigVMNode* InNode, TSet<FName>& OutVariableNames)
+{
+	if (const URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(InNode))
+	{
+		OutVariableNames.Add(VariableNode->GetVariableName());
+	}
+	else if (const URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(InNode))
+	{
+		// Never load the referenced asset for this - fall back to the header the reference cached.
+		const FRigVMGraphFunctionData* FunctionData = FunctionReferenceNode->GetReferencedFunctionData(/*bLoadIfNecessary=*/false);
+		const FRigVMGraphFunctionHeader& Header = FunctionData ? FunctionData->Header : FunctionReferenceNode->GetReferencedFunctionHeader();
+		for (const FRigVMExternalVariable& ExternalVariable : Header.ExternalVariables)
+		{
+			OutVariableNames.Add(ExternalVariable.GetName());
+		}
+	}
+	else if (const URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(InNode))
+	{
+		if (const URigVMGraph* ContainedGraph = CollapseNode->GetContainedGraph())
+		{
+			for (const URigVMNode* ContainedNode : ContainedGraph->GetNodes())
+			{
+				CollectVariableNamesReadByNode(ContainedNode, OutVariableNames);
+			}
+		}
+	}
+	for (const URigVMPin* Pin : InNode->GetAllPinsRecursively())
+	{
+		if (Pin->IsBoundToVariable())
+		{
+			OutVariableNames.Add(FName(*Pin->GetBoundVariableName()));
+		}
+	}
+}
+
+void URigVMController::RemoveUnreadInputVariablePins(const TSet<FName>& InVariableNames, bool bSetupUndoRedo)
+{
+	// A replayed edit replays the pin removal it recorded, too.
+	if (bIsTransacting || InVariableNames.IsEmpty())
+	{
+		return;
+	}
+
+	URigVMGraph* FunctionGraph = GetGraph();
+	if (FunctionGraph == nullptr)
+	{
+		return;
+	}
+	const URigVMFunctionLibrary* FunctionLibrary = Cast<URigVMFunctionLibrary>(FunctionGraph->GetParentGraph());
+	const URigVMLibraryNode* Function = Cast<URigVMLibraryNode>(FunctionGraph->GetOuter());
+	if (FunctionLibrary == nullptr || Function == nullptr || !FunctionLibrary->PublicFunctionNames.Contains(Function->GetFName()))
+	{
+		return;
+	}
+
+	const URigVMFunctionEntryNode* EntryNode = FunctionGraph->GetEntryNode();
+	if (EntryNode == nullptr)
+	{
+		return;
+	}
+
+	// Only the pins PatchExternalVariablesToArguments generates - one per asset variable, never one shadowed by a
+	// local variable. An input variable the user marked by hand has to stay, even once nothing reads it.
+	if (!GetExternalVariablesDelegate.IsBound())
+	{
+		return;
+	}
+	TSet<FName> AssetVariableNames;
+	for (const FRigVMExternalVariable& AssetVariable : GetExternalVariablesDelegate.Execute(FunctionGraph))
+	{
+		AssetVariableNames.Add(AssetVariable.GetName());
+	}
+	for (const FRigVMGraphVariableDescription& LocalVariable : FunctionGraph->GetLocalVariables(false))
+	{
+		AssetVariableNames.Remove(LocalVariable.Name);
+	}
+
+	TArray<FName> UnreadVariableNames;
+	for (const URigVMPin* Pin : Function->GetPins())
+	{
+		if (Pin->IsDefinedAsInputVariable() && InVariableNames.Contains(Pin->GetFName()) && AssetVariableNames.Contains(Pin->GetFName()))
+		{
+			UnreadVariableNames.Add(Pin->GetFName());
+		}
+	}
+	if (UnreadVariableNames.IsEmpty())
+	{
+		return;
+	}
+
+	TSet<FName> VariableNamesStillRead;
+	for (const URigVMNode* Node : FunctionGraph->GetNodes())
+	{
+		CollectVariableNamesReadByNode(Node, VariableNamesStillRead);
+	}
+	UnreadVariableNames.RemoveAll([&VariableNamesStillRead](const FName& VariableName) -> bool
+	{
+		return VariableNamesStillRead.Contains(VariableName);
+	});
+	UnreadVariableNames.RemoveAll([EntryNode](const FName& VariableName) -> bool
+	{
+		const URigVMPin* EntryPin = EntryNode->FindRootPinByName(VariableName);
+		return EntryPin != nullptr && EntryPin->IsLinked(true);
+	});
+	if (UnreadVariableNames.IsEmpty())
+	{
+		return;
+	}
+
+	FRigVMControllerCompileBracketScope CompileScope(this);
+	TGuardValue<FRigVMController_RequestBulkEditDialogDelegate> SuppressBulkEditDialog(RequestBulkEditDialogDelegate, FRigVMController_RequestBulkEditDialogDelegate());
+	for (const FName& VariableName : UnreadVariableNames)
+	{
+		RemoveExposedPin(VariableName, bSetupUndoRedo);
+	}
+}
+
 void URigVMController::OnExternalVariableRemoved(const FGuid& InVarGuid, bool bSetupUndoRedo)
 {
 	if (!IsValidGraph())
@@ -3781,6 +3904,9 @@ bool URigVMController::RemoveInjectedNode(const FString& InPinPath, bool bAsInpu
 	}
 	
 	// 3.- Remove node
+	// An unbound variable node is no longer injected by now - and an unbind is how a pin gets rebound, so it mustn't
+	// take the function's input variable pin, and every reference's remapping, with it.
+	TGuardValue<bool> KeepInputVariablePins(bKeepInputVariablePinsOnNodeRemoval, true);
 	if (!RemoveNode(NodeEjected, bSetupUndoRedo, false))
 	{
 		if (bSetupUndoRedo)
@@ -4839,9 +4965,16 @@ TArray<FName> URigVMController::ImportNodesFromText(const FString& InText, bool 
 	
 	const TArray<FName>& NodeNames = NodeNamesPerGraph.FindChecked(GetGraph());
 
+	// Pasted variable nodes need their input variable pins, which may have gone with the nodes that were cut. A replayed
+	// import replays the recorded pin addition instead.
+	const bool bIsFunctionGraph = GetGraph()->GetParentGraph() && GetGraph()->GetParentGraph()->IsA<URigVMFunctionLibrary>();
 	if (bSetupUndoRedo)
 	{
-		FRigVMImportFromTextAction Action(this, InText, NodeNames);
+		FRigVMBaseAction Action(this);
+		Action.SetTitle(TEXT("Importing Nodes from Text"));
+		GetActionStack()->BeginAction(Action);
+
+		FRigVMImportFromTextAction ImportAction(this, InText, NodeNames);
 		if (bReGuidedFunctions)
 		{
 			// Redo re-imports the action's content without re-guiding, so it has to hold the new identities.
@@ -4853,10 +4986,18 @@ TArray<FName> URigVMController::ImportNodesFromText(const FString& InText, bool 
 					ImportedTopLevelNodes.Add(ImportedNode);
 				}
 			}
-			Action.SetContent(ImportedTopLevelNodes, true);
+			ImportAction.SetContent(ImportedTopLevelNodes, true);
 		}
-		Action.SetTitle(TEXT("Importing Nodes from Text"));
-		GetActionStack()->AddAction(Action);
+		GetActionStack()->AddAction(ImportAction);
+		if (bIsFunctionGraph)
+		{
+			PatchExternalVariablesToArguments(bSetupUndoRedo);
+		}
+		GetActionStack()->EndAction(Action);
+	}
+	else if (bIsFunctionGraph && !bIsTransacting)
+	{
+		PatchExternalVariablesToArguments(bSetupUndoRedo);
 	}
 
 #if WITH_EDITOR
@@ -7512,6 +7653,18 @@ bool URigVMController::RemoveNodes(TArray<URigVMNode*> InNodes, bool bSetupUndoR
 		GetActionStack()->AddAction(FRigVMRemoveNodesAction(this, FilteredNodes));
 	}
 
+	TSet<FName> RemovedVariableNames;
+	if (!bKeepInputVariablePinsOnNodeRemoval)
+	{
+		for (const URigVMNode* Node : FilteredNodes)
+		{
+			if (const URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(Node))
+			{
+				RemovedVariableNames.Add(VariableNode->GetVariableName());
+			}
+		}
+	}
+
 	for(URigVMNode* InNode : FilteredNodes)
 	{
 		if (URigVMInjectionInfo* InjectionInfo = InNode->GetInjectionInfo())
@@ -7737,6 +7890,8 @@ bool URigVMController::RemoveNodes(TArray<URigVMNode*> InNodes, bool bSetupUndoR
 
 		DestroyObject(InNode);
 	}
+
+	RemoveUnreadInputVariablePins(RemovedVariableNames, bSetupUndoRedo);
 
 	if (bSetupUndoRedo)
 	{
@@ -14439,7 +14594,8 @@ bool URigVMController::RemoveExposedPin_Internal(const FName& InPinName, bool bS
 		}
 
 		TArray<URigVMVariableNode*> NodesToRemove;
-		for (URigVMNode* Node : Graph->GetNodes())
+		const TArray<URigVMNode*> NodesToCheck = bKeepVariableNodesOnExposedPinRemoval ? TArray<URigVMNode*>() : Graph->GetNodes();
+		for (URigVMNode* Node : NodesToCheck)
 		{
 			if (URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(Node))
 			{
@@ -20662,7 +20818,7 @@ void URigVMController::GenerateRepopulatePinLists(const FRigVMRegistry& Registry
 						NodeData.bRequirePinStates = true;
 					}
 
-					if (NodeData.bSetupOrphanPinsForThisNode)
+					if (NodeData.bSetupOrphanPinsForThisNode && !NodeData.PreviousPinInfos[RootIndex].bIsInputVariable)
 					{
 						if (!NodeData.PreviousPinsToOrphan.Contains(RootIndex))
 						{
