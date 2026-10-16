@@ -292,7 +292,7 @@ namespace PythonContentModuleLifecycleTests
 	{
 	public:
 		explicit FContentModuleFixture(const FString& InName, const FString& InParentPythonDirectory = FString())
-			: Tag(FString::Printf(TEXT("PyContentTest%s%s"), *InName, *FGuid::NewGuid().ToString(EGuidFormats::Short).Left(6).Replace(TEXT("-"), TEXT("")).Replace(TEXT("_"), TEXT(""))))
+			: Tag(FString::Printf(TEXT("PyContentTest%s%s"), *InName, *FGuid::NewGuid().ToString(EGuidFormats::Digits).Right(8)))
 			, ModuleName(Tag.ToLower() + TEXT("_mod"))
 			, ContentDir(FPaths::ConvertRelativePathToFull((InParentPythonDirectory.IsEmpty() ? FPaths::ProjectIntermediateDir() / TEXT("PyContentTests") : InParentPythonDirectory) / Tag))
 			, PythonDir(ContentDir / TEXT("Python"))
@@ -4602,8 +4602,11 @@ bool FPythonContentModuleLifecycleTestBase::RunContentModuleNaming(
 	for (const FString& Filename : Filenames)
 	{
 		const FPythonContentModuleInfo* Owner = Implementation->FindContentModuleForFilename(Filename);
+		// IsUnderDirectory treats a leading single backslash as relative on non-Windows platforms, so normalize first as ownership lookup does.
+		FString NormalizedFilename = Filename;
+		FPaths::NormalizeFilename(NormalizedFilename);
 		TestEqual(FString::Printf(TEXT("Filename ownership preserves directory matching for %s"), *Filename),
-			Owner && Owner->Name == Fixture.GetContentModuleName(), FPaths::IsUnderDirectory(Filename, Fixture.GetPythonDir()));
+			Owner && Owner->Name == Fixture.GetContentModuleName(), FPaths::IsUnderDirectory(NormalizedFilename, Fixture.GetPythonDir()));
 	}
 	TestNull(TEXT("An empty filename has no owner"), Implementation->FindContentModuleForFilename(FStringView()));
 	FString RelativeRoot = Fixture.GetPythonDir();

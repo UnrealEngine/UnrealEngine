@@ -2567,8 +2567,10 @@ void GetGeneratedTypeOuterAndName(PyTypeObject* InPyType, UObject*& OutOuter, FS
 	if (!TypeFilename.IsEmpty())
 	{
 		FPaths::NormalizeFilename(TypeFilename);
-		if (!FPackageName::TryConvertFilenameToLongPackageName(TypeFilename, TypePackageName))
+		// An unmapped absolute filename can come back as a "package name" that is just the filename without its extension (a drive colon rejects it on Windows, but nothing does on other platforms), so require that the result is under a mounted root
+		if (!FPackageName::TryConvertFilenameToLongPackageName(TypeFilename, TypePackageName) || FPackageName::GetPackageMountPoint(TypePackageName).IsNone())
 		{
+			TypePackageName.Reset();
 			if (!FPythonAdditionalPaths::Get().TryConvertFilenameToAdditionalPathMountPoint(TypeFilename, TypePackageName))
 			{
 				if (FPaths::IsUnderDirectory(TypeFilename, FPaths::EngineDir()))
