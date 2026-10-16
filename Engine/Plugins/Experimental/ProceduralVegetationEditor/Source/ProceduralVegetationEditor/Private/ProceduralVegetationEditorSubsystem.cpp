@@ -236,6 +236,33 @@ FPVENodeDescription UProceduralVegetationEditorSubsystem::DescribeNode(const FSt
 	return Description;
 }
 
+UProceduralVegetationGraph* UProceduralVegetationEditorSubsystem::GetGraph(UObject* Asset) const
+{
+	if (const UProceduralVegetationInstance* Instance = Cast<UProceduralVegetationInstance>(Asset))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("GetGraph: '%s' is the instance inside a Subgraph node, not a PVE asset. It points at '%s'; call GetGraph on that asset instead."),
+			*Asset->GetPathName(), *GetPathNameSafe(Instance->GetProceduralVegetationAsset())));
+		return nullptr;
+	}
+
+	UProceduralVegetation* PVEAsset = Cast<UProceduralVegetation>(Asset);
+	if (!PVEAsset)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("GetGraph: '%s' isn't a PVE asset."), *GetPathNameSafe(Asset)));
+		return nullptr;
+	}
+
+	UProceduralVegetationGraph* Graph = Cast<UProceduralVegetationGraph>(PVEAsset->GetGraph());
+	if (!Graph)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("GetGraph: PVE asset '%s' has no graph."), *PVEAsset->GetPathName()));
+	}
+	return Graph;
+}
+
 TArray<FPVEDataAssetSummary> UProceduralVegetationEditorSubsystem::ListDataAssets(const FString& ClassName, const FString& FolderPath, const FString& NameContains) const
 {
 	using namespace UE::ProceduralVegetationEditor::SubsystemPrivate;

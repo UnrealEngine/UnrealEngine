@@ -57,7 +57,7 @@ public:
 /**
  * Asset type for procedural plant generation
  */
-UCLASS()
+UCLASS(meta = (PythonType))
 class PROCEDURALVEGETATION_API UProceduralVegetation : public UProceduralVegetationInterface
 {
 	GENERATED_BODY()

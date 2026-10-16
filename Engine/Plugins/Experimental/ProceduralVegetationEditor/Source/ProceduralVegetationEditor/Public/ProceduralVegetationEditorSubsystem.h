@@ -44,6 +44,17 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write", PythonCallable), Category = "PVE")
 	PROCEDURALVEGETATIONEDITOR_API UProceduralVegetationGraph* CreateGraph(const FString& Name, const FString& Path = TEXT("/Game/PVE"));
+	
+	/**
+	 * Returns the graph inside a PVE asset. Pass it to AddNode and to PCG's graph tools.
+	 * Raises an error if the object isn't a PVE asset or has no graph. The instance inside a
+	 * Subgraph node is refused too: its graph belongs to the PVE asset it points at, so call
+	 * GetGraph on that asset instead.
+	 *
+	 * @param Asset A PVE asset (ProceduralVegetation).
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable), Category = "PVE")
+	PROCEDURALVEGETATIONEDITOR_API UProceduralVegetationGraph* GetGraph(UObject* Asset) const;
 
 	/**
 	 * Returns the type names of all PVE nodes that can be added, sorted. These are the exact,
