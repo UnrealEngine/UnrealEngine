@@ -146,6 +146,11 @@ private:
 		int32 NumRequestedBoneNames = 0;
 		int32 NumRequestedCurveNames = 0;
 
+		// The template hash is built from FName indices, so it can collide between requests with
+		// equal counts; these decide which controls the hierarchy holds and are compared exactly.
+		TArray<FName> RequestedBoneNames;
+		TArray<FName> RequestedCurveNames;
+
 		bool Equals(const FTemplateHierarchyIdentity& InOther, bool bLogInfo = false) const;
 	};
 

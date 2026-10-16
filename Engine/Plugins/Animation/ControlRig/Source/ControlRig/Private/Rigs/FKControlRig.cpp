@@ -512,6 +512,8 @@ void UFKControlRig::CreateRigElements(const FReferenceSkeleton& InReferenceSkele
 	Identity.NumSkeletonCurves = NumSkeletonCurves;
 	Identity.NumRequestedBoneNames = InitializationOptions.BoneNames.Num();
 	Identity.NumRequestedCurveNames = InitializationOptions.CurveNames.Num();
+	Identity.RequestedBoneNames = InitializationOptions.BoneNames;
+	Identity.RequestedCurveNames = InitializationOptions.CurveNames;
 
 	// This rig's own hierarchy already has the requested topology, so there is nothing to build or
 	// copy -- only the pose has to go back to its initial state. The reference is deliberately kept.
@@ -998,6 +1000,34 @@ bool UFKControlRig::FTemplateHierarchyIdentity::Equals(const FTemplateHierarchyI
 				"FKControlRig: Comparing Template Hierarchy Skeletons: NumRequestedCurveNames differs (%d vs %d)",
 				NumRequestedCurveNames,
 				InOther.NumRequestedCurveNames
+			);
+		}
+		return false;
+	}
+	if (RequestedBoneNames != InOther.RequestedBoneNames)
+	{
+		if (bLogInfo)
+		{
+			UE_LOGF(
+				LogControlRig,
+				Display,
+				"FKControlRig: Comparing Template Hierarchy Skeletons: RequestedBoneNames differ"
+			);
+		}
+		return false;
+	}
+	if (RequestedCurveNames != InOther.RequestedCurveNames)
+	{
+		if (bLogInfo)
+		{
+			const FString CurveNamesA = FString::JoinBy(RequestedCurveNames, TEXT(","), [](const FName& InName) { return InName.ToString(); });
+			const FString CurveNamesB = FString::JoinBy(InOther.RequestedCurveNames, TEXT(","), [](const FName& InName) { return InName.ToString(); });
+			UE_LOGF(
+				LogControlRig,
+				Display,
+				"FKControlRig: Comparing Template Hierarchy Skeletons: RequestedCurveNames differ ('%ls' vs '%ls')",
+				*CurveNamesA,
+				*CurveNamesB
 			);
 		}
 		return false;
