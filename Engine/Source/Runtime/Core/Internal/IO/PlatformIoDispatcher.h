@@ -22,6 +22,8 @@ CORE_API DECLARE_LOG_CATEGORY_EXTERN(LogPlatformIoDispatcher, Log, All);
 namespace UE
 {
 
+class FInheritedContextBase;
+
 /** Handle to a file on disk. */
 struct FIoFileHandle
 {
@@ -128,12 +130,14 @@ public:
 		FIoBuffer& InDestination,
 		uint64 InDestinationSize,
 		void* InUserData,
-		int32 InPriority)
+		int32 InPriority,
+		FInheritedContextBase* InInheritedContext = nullptr)
 			: FileHandle(InFileHandle)
 			, Destination(InDestination)
 			, DestinationSize(InDestinationSize)
 			, UserData(InUserData)
 			, Priority(InPriority)
+			, InheritedContext(InInheritedContext)
 	{ }
 
 	/**
@@ -188,6 +192,7 @@ public:
 	uint64					DestinationSize;
 	void*					UserData;
 	int32					Priority;
+	FInheritedContextBase*	InheritedContext;
 	FScatterParamsArray		Params;
 };
 

@@ -1121,7 +1121,7 @@ void FFileIoDispatcherBackend::ResolveIoRequests(FIoRequestList Requests, FIoReq
 		FContainerPartition& Partition						= Container.GetPartition(FirstBlock.GetOffset(), FirstBlockOffsetInPartition);
 		ResolvedRequest.FileHandle							= Partition.FileHandle;
 
-		FIoScatterGatherRequestParams ScatterGather(Partition.FileHandle, Dst, ResolvedRequest.Size, DispatcherRequest, DispatcherRequest->Priority);
+		FIoScatterGatherRequestParams ScatterGather(Partition.FileHandle, Dst, ResolvedRequest.Size, DispatcherRequest, DispatcherRequest->Priority, &DispatcherRequest->GetInheritedContext());
 
 		// Scatter offsets
 		uint64 RequestRemainingBytes	= ResolvedRequest.Size;

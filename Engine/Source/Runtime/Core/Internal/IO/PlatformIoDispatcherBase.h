@@ -140,7 +140,6 @@ using FIoFileBlockLinkAllocator = TSingleThreadedSlabAllocator<FIoFileBlockLink,
 ////////////////////////////////////////////////////////////////////////////////
 struct FIoPlatformReadRequest
 	: public TIntrusiveListElement<FIoPlatformReadRequest>
-	, public FInheritedContextBase
 {
 	enum class EType : uint8
 	{
@@ -154,13 +153,15 @@ struct FIoPlatformReadRequest
 		uint64 InDstSize,
 		void* InUserData,
 		uint32 InFileId,
-		EType InType)
+		EType InType,
+		FInheritedContextBase* InOriginContext)
 			: OnCompleted(MoveTemp(InOnCompleted))
 			, Dst(InDst)
 			, DstSize(InDstSize)
 			, UserData(InUserData)
 			, FileId(InFileId)
 			, Type(InType)
+			, OriginContext(InOriginContext)
 	{
 	}
 
@@ -178,6 +179,7 @@ struct FIoPlatformReadRequest
 	uint32						FailedBlockId = MAX_uint32;
 	std::atomic<EIoErrorCode>	ErrorCode{EIoErrorCode::Ok};
 	EType						Type = EType::ScatterGather;
+	FInheritedContextBase*		OriginContext = nullptr;
 	std::atomic_uint16_t		RemainingBlocks{0};
 	bool						bAnyFileBlockReadStarted = false;
 };
@@ -412,7 +414,8 @@ public:
 											FIoBuffer& Dst,
 											uint64 DstSize,
 											void* UserData,
-											uint32 FileId);
+											uint32 FileId,
+											FInheritedContextBase* OriginContext);
 	FIoPlatformReadRequest&				CreateDirectReadRequest(
 											FIoFileReadRequestCompleted&& OnCompleted,
 											FIoBuffer& Dst,

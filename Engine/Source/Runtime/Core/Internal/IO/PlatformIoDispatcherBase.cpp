@@ -598,7 +598,8 @@ FIoPlatformReadRequest& FPlatformIoDispatcherRequestMgr::CreateScatterGatherRequ
 	FIoBuffer& Dst,
 	uint64 DstSize,
 	void* UserData,
-	uint32 FileId)
+	uint32 FileId,
+	FInheritedContextBase* OriginContext)
 {
 	FIoPlatformReadRequest* ReadRequest = ReadRequestAllocator.Construct(
 		MoveTemp(OnCompleted),
@@ -606,7 +607,8 @@ FIoPlatformReadRequest& FPlatformIoDispatcherRequestMgr::CreateScatterGatherRequ
 		DstSize,
 		UserData,
 		FileId,
-		FIoPlatformReadRequest::EType::ScatterGather);
+		FIoPlatformReadRequest::EType::ScatterGather,
+		OriginContext);
 
 	return *ReadRequest;
 }
@@ -624,7 +626,8 @@ FIoPlatformReadRequest& FPlatformIoDispatcherRequestMgr::CreateDirectReadRequest
 		DstSize,
 		UserData,
 		FileId,
-		FIoPlatformReadRequest::EType::DirectRead);
+		FIoPlatformReadRequest::EType::DirectRead,
+		nullptr);
 
 	return *ReadRequest;
 }
@@ -1009,7 +1012,8 @@ FIoFileReadRequest FPlatformIoDispatcherBase::ReadScatterGather(FIoScatterGather
 			Params.Destination,
 			Params.DestinationSize,
 			Params.UserData,
-			FileInfo.FileId);
+			FileInfo.FileId,
+			Params.InheritedContext);
 
 		// The caller and the dispatcher has shared ownership of the read request
 		++ReadRequest.RefCount;
@@ -1655,8 +1659,15 @@ bool FPlatformIoDispatcherBase::ProcessBlocksToDecode()
 					check(Request.IsScatterGather());
 					if (Request.Dst.GetSize() == 0)
 					{
-						UE::FInheritedContextScope InheritedContextScope = Request.RestoreInheritedContext();
-						Request.Dst = FIoBuffer(ScatterTarget.Request->DstSize);
+						if (Request.OriginContext != nullptr)
+						{
+							UE::FInheritedContextScope InheritedContextScope = Request.OriginContext->RestoreInheritedContext();
+							Request.Dst = FIoBuffer(Request.DstSize);
+						}
+						else
+						{
+							Request.Dst = FIoBuffer(Request.DstSize);
+						}
 					}
 				}
 			}

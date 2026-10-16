@@ -80,6 +80,11 @@ public:
 		return Buffer.IsSet();
 	}
 
+	UE::FInheritedContextBase& GetInheritedContext()
+	{
+		return *this;
+	}
+
 	/** Creates a new buffer for the request. */
 	CORE_API void CreateBuffer(uint64 Size);
 
