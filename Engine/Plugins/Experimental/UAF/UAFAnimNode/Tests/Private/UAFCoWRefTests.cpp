@@ -63,6 +63,43 @@ namespace
 		int32 Value = 0;
 	};
 
+	// A value type that poisons itself when destroyed and tracks how many instances are alive.
+	// Reading an instance after its destruction yields the poison rather than the value it held.
+	struct FCoWPoisonedValue
+	{
+		static constexpr int32 Poison = 0x0BADF00D;
+
+		// Shared rather than held by pointer so that reading a destroyed instance never follows a stale pointer.
+		static inline int32 NumAlive = 0;
+
+		explicit FCoWPoisonedValue(int32 InValue)
+			: Value(InValue)
+		{
+			NumAlive++;
+		}
+
+		FCoWPoisonedValue(const FCoWPoisonedValue& Other)
+			: Value(Other.Value)
+		{
+			NumAlive++;
+		}
+
+		FCoWPoisonedValue(FCoWPoisonedValue&& Other)
+			: Value(Other.Value)
+		{
+			NumAlive++;
+		}
+
+		~FCoWPoisonedValue()
+		{
+			// Written through volatile so the optimizer cannot discard a store into an object being destroyed
+			*static_cast<volatile int32*>(&Value) = Poison;
+			NumAlive--;
+		}
+
+		int32 Value = 0;
+	};
+
 	// Detects whether a mutable accessor is callable on a given value category. Naming a deleted function
 	// inside decltype is a substitution failure, so the deleted rvalue overloads select the false case.
 	template<typename RefType, typename = void>
@@ -608,6 +645,70 @@ TEST_CASE("TUAFCoWRef.ValueAssignPreservesValue", "[UAF][UAFAnimNode][unit][Must
 	Ref = FCoWTestValue{777};
 
 	CHECK_EQUAL(Ref.Get().Value, 777);
+}
+
+TEST_CASE("TUAFCoWRef.SelfValueAssignOwnedPreservesValue", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	{
+		TUAFCoWRef<FCoWPoisonedValue> Ref = TUAFCoWRef<FCoWPoisonedValue>::MakeFrom(FCoWPoisonedValue(17));
+		REQUIRE(FCoWPoisonedValue::NumAlive == 1);
+
+		// The assigned value is the one the reference owns, it must be read before that memory is released
+		Ref = MoveTemp(Ref.GetMutable());
+
+		CHECK(Ref.IsMutable());
+		CHECK(Ref.IsUnique());
+		CHECK_EQUAL(Ref.Get().Value, 17);
+		CHECK_EQUAL(FCoWPoisonedValue::NumAlive, 1);
+	}
+
+	CHECK_EQUAL(FCoWPoisonedValue::NumAlive, 0);
+}
+
+TEST_CASE("TUAFCoWRef.SelfValueAssignMutableBorrowedPreservesValue", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	{
+		FCoWPoisonedValue OriginalValue(29);
+		TUAFCoWRef<FCoWPoisonedValue> Ref = TUAFCoWRef<FCoWPoisonedValue>::MakeMutable(&OriginalValue);
+
+		Ref = MoveTemp(Ref.GetMutable());
+
+		// The borrowed value is not ours to destroy, the reference now owns a value moved out of it
+		CHECK(Ref.IsMutable());
+		CHECK(Ref.IsUnique());
+		CHECK(&Ref.Get() != &OriginalValue);
+		CHECK_EQUAL(Ref.Get().Value, 29);
+		CHECK_EQUAL(OriginalValue.Value, 29);
+		CHECK_EQUAL(FCoWPoisonedValue::NumAlive, 2);
+	}
+
+	CHECK_EQUAL(FCoWPoisonedValue::NumAlive, 0);
+}
+
+TEST_CASE("TUAFCoWRef.SelfValueAssignImmutableBorrowedPreservesValue", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	{
+		FCoWPoisonedValue OriginalValue(31);
+		TUAFCoWRef<FCoWPoisonedValue> Ref = TUAFCoWRef<FCoWPoisonedValue>::MakeImmutable(&OriginalValue);
+
+		// GetMutable() first forks a copy that the reference owns, and that copy is then the assigned value
+		Ref = MoveTemp(Ref.GetMutable());
+
+		CHECK(Ref.IsMutable());
+		CHECK(Ref.IsUnique());
+		CHECK(&Ref.Get() != &OriginalValue);
+		CHECK_EQUAL(Ref.Get().Value, 31);
+		CHECK_EQUAL(OriginalValue.Value, 31);
+		CHECK_EQUAL(FCoWPoisonedValue::NumAlive, 2);
+	}
+
+	CHECK_EQUAL(FCoWPoisonedValue::NumAlive, 0);
 }
 
 // ---------------------------------------------------------------------------
