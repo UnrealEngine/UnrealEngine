@@ -51,15 +51,19 @@
 	<Option Name="NullCookCustomConfig" DefaultValue="" Description="What custom configuration to apply if doing a null cook (see -CustomConfig commandline argument)"/>
 	<Option Name="NullCookInterleaveAlternatePlatform" DefaultValue="" Description="Optional platform cook to do betwen priming null cook and null cook (useful for testing independence of platforms when cooking)"/>
 	<Option Name="PublishCloudSnapshot" DefaultValue="false" Restrict="true|false" Description="Publish build to cloud host" />
-	<Option Name="WithNullCookUTRACECapture" DefaultValue="false" Restrict="true|false" Description="Whether to record an Unreal Insights trace of the null incremental cook (director and CookWorkers) and store the .utrace files as Horde step artifacts."/>
-	<Option Name="NullCookTraceChannels" DefaultValue="cpu" Description="Trace channels to record when WithNullCookUTRACECapture is true, passed to -trace="/>
+	<!-- Compatibility with loaded Horde schedules; this alias enables the same build-wide capture. -->
+	<Option Name="WithNullCookUTRACECapture" DefaultValue="false" Restrict="true|false" Description="Deprecated alias for WithCookUTRACECapture; applies to all cook passes, not only Null Cook."/>
+	<Option Name="WithCookUTRACECapture" DefaultValue="$(WithNullCookUTRACECapture)" Restrict="true|false" Description="Record cooker director, CookWorkers and local Zen server during Natural, Null (when enabled) and Full Cook; store traces as Horde step artifacts. Requires Zen 5.8.25 or later."/>
+	<Option Name="NullCookTraceChannels" DefaultValue="cpu" Description="Deprecated alias for the shared CookTraceChannels option."/>
+	<Option Name="CookTraceChannels" DefaultValue="$(NullCookTraceChannels)" Description="Cooker trace channels for all captured cook passes, passed to -trace="/>
+	<Option Name="ZenServerTraceChannels" DefaultValue="cpu,zenlog" Description="Zen server trace channels for all captured cook passes; channels remain enabled after stop"/>
 
 	<Property Name="EditorPlatform" Value="Win64"/>
 	<Property Name="CommonCookArgsNoTargetPlatform" Value="-cookcultures=en -unversioned -zenstore -cookincremental"/>
 	<Property Name="CommonCookArgsNoTargetPlatform" Value="$(CommonCookArgsNoTargetPlatform) -ZenStoreProject=$(ZenStoreProject)" If="'$(ZenStoreProject)' != ''"/>
 	<Property Name="CommonCookArgsNoTargetPlatform" Value="$(CommonCookArgsNoTargetPlatform) -CookProcessCount=$(CookProcessCount)" If="'$(CookProcessCount)' != ''"/>
 	<Property Name="CommonCookArgsNoTargetPlatform" Value="$(CommonCookArgsNoTargetPlatform) -MPCookCoreSubscription=$(MPCookCoreSubscription)" If="'$(MPCookCoreSubscription)' != ''"/>
-	<Property Name="CommonCookArgsNoTargetPlatform" Value="$(CommonCookArgsNoTargetPlatform) -CustomConfig=$(NullCookCustomConfig)" If="'$(WithNullCook) and $(NullCookCustomConfig)' != ''"/>
+	<Property Name="CommonCookArgsNoTargetPlatform" Value="$(CommonCookArgsNoTargetPlatform) -CustomConfig=$(NullCookCustomConfig)" If="$(WithNullCook) and '$(NullCookCustomConfig)' != ''"/>
 	<Property Name="CommonCookArgsNoTargetPlatform" Value="-targetplatform=$(TargetPlatform) $(CommonCookArgsNoTargetPlatform)"/>
 	<Property Name="CommonCookArgs" Value="$(CommonCookArgsNoTargetPlatform)"/>
 	<Property Name="CommonCookArgs" Value="$(CommonCookArgs) $(ExtraCookArgs)" If="'$(ExtraCookArgs)' != ''"/>
@@ -67,10 +71,17 @@
 	<Property Name="CompareDirIncremental" Value="$(ProjectDir)/Intermediate/IncrementalCompare/Iter/$(TargetPlatform)"/>
 	<Property Name="CompareDirRecook" Value="$(ProjectDir)/Intermediate/IncrementalCompare/Recook/$(TargetPlatform)"/>
 	<Property Name="NewLine" Value="&#10;"/>
-	<Property Name="ProfilingFilesLocalRootPath" Value="$(RootDir)/Engine/Intermediate/Profiling"/>
 	<Property Name="HordeArtifactDir" Value="$(RootDir)/Engine/Programs/AutomationTool/Saved/Logs"/>
+	<!-- Director and worker traces go straight to Horde's logs, including on cook failure. -->
+	<Property Name="NullCookTraceBasePath" Value="$(HordeArtifactDir)/$(ProjectName)_NullIncrementalCook_$(TargetPlatform)"/>
 	<Property Name="NullCookTraceArgs" Value=""/>
-	<Property Name="NullCookTraceArgs" Value="-trace=$(NullCookTraceChannels) -tracefile=&quot;$(ProfilingFilesLocalRootPath)/$(ProjectName)_NullIncrementalCook_$(TargetPlatform).utrace&quot;" If="$(WithNullCookUTRACECapture)"/>
+	<Property Name="NullCookTraceArgs" Value="-trace=$(CookTraceChannels) -tracefile=&quot;$(NullCookTraceBasePath).utrace&quot;" If="$(WithCookUTRACECapture)"/>
+	<Property Name="NaturalCookTraceBasePath" Value="$(HordeArtifactDir)/$(ProjectName)_NaturalIncrementalCook_$(TargetPlatform)"/>
+	<Property Name="NaturalCookTraceArgs" Value=""/>
+	<Property Name="NaturalCookTraceArgs" Value="-trace=$(CookTraceChannels) -tracefile=&quot;$(NaturalCookTraceBasePath).utrace&quot;" If="$(WithCookUTRACECapture)"/>
+	<Property Name="FullCookTraceBasePath" Value="$(HordeArtifactDir)/$(ProjectName)_FullCook_$(TargetPlatform)"/>
+	<Property Name="FullCookTraceArgs" Value=""/>
+	<Property Name="FullCookTraceArgs" Value="-trace=$(CookTraceChannels) -tracefile=&quot;$(FullCookTraceBasePath).utrace&quot;" If="$(WithCookUTRACECapture)"/>
 
 	<Property Name="CompileNodeName" Value="Compile $(EditorPlatform) $(ProjectName)"/>
 		<Property Name="DiffCDOsNodeName" Value="Diff the CDOs $(ProjectName) $(TargetPlatform)"/>
@@ -132,7 +143,12 @@
 			<Log Message="ShowFlags: $(ShowFlags)"/>
 			<!-- Execute the incremental cook (we don't pass -forcerecook). -->
 			<Log Message="$(NewLine)========== IncrementalCompare.xml: Incremental Cook =========="/>
-			<Commandlet Name="Cook" Project="$(ProjectFile)" Arguments="$(CommonCookArgs)"/>
+			<Do If="$(WithCookUTRACECapture)">
+				<ZenServerTraceStart Project="$(ProjectFile)" TraceFile="$(NaturalCookTraceBasePath)_ZenServer.utrace" Channels="$(ZenServerTraceChannels)" CookArguments="$(CommonCookArgs)"/>
+				<Delete Files="$(NaturalCookTraceBasePath).utrace;$(NaturalCookTraceBasePath)_Worker*.utrace"/>
+			</Do>
+			<Commandlet Name="Cook" Project="$(ProjectFile)" Arguments="$(CommonCookArgs) $(NaturalCookTraceArgs)"/>
+			<ZenServerTraceStop TraceFile="$(NaturalCookTraceBasePath)_ZenServer.utrace" If="$(WithCookUTRACECapture)"/>
 		</Node>
 		<Node Name="$(StoreIncrementalCookNodeName)" Requires="$(NaturalIncrementalCookNodeName)">
 			<!-- Move all cook artifacts to the compare_incremental dir. -->
@@ -185,16 +201,12 @@
 				<!-- Execute the null incremental cook. -->
 				<Log Message="$(NewLine)========== IncrementalCompare.xml: Null Incremental Cook =========="/>
 				<Property Name="NullCookArgs" Value="$(CommonCookArgs) -CookIncrementallyModifiedDiagnostics -WriteCookIncrementallyModifiedDiagnosticsToLogs"/>
-				<Do If="$(WithNullCookUTRACECapture) and Exists('$(ProfilingFilesLocalRootPath)')">
-					<Delete Files="$(ProfilingFilesLocalRootPath)/..."/>
+				<Do If="$(WithCookUTRACECapture)">
+					<ZenServerTraceStart Project="$(ProjectFile)" TraceFile="$(NullCookTraceBasePath)_ZenServer.utrace" Channels="$(ZenServerTraceChannels)" CookArguments="$(CommonCookArgs)"/>
+					<Delete Files="$(NullCookTraceBasePath).utrace;$(NullCookTraceBasePath)_Worker*.utrace"/>
 				</Do>
 				<Commandlet Name="Cook" Project="$(ProjectFile)" Arguments="$(NullCookArgs) $(NullCookTraceArgs)"/>
-				<Do If="$(WithNullCookUTRACECapture)">
-					<!-- The cook director writes one .utrace per CookWorker next to its own. Horde stores this folder as the step artifact
-					     and clears it before the next step, so the copies must stay out of this node's output set: the next node verifies
-					     that node's manifest against the workspace and fails with "Files have been modified" if they are listed but gone. -->
-					<Copy Files="*.utrace" From="$(ProfilingFilesLocalRootPath)" To="$(HordeArtifactDir)" TagInDefaultSet="false"/>
-				</Do>
+				<ZenServerTraceStop TraceFile="$(NullCookTraceBasePath)_ZenServer.utrace" If="$(WithCookUTRACECapture)"/>
 			</Node>
 			<Node Name="$(PublishingNullIncrementalCookNodeName)" Requires="$(NullIncrementalCookNodeName)">
 				<!-- Publish the null incremental cook. -->
@@ -213,7 +225,12 @@
 		<Node Name="$(FullCookNodeName)" Requires="$(FullCookPrequisiteNodeName)">
 			<!-- Execute the forcerecook cook. -->
 			<Log Message="$(NewLine)========== IncrementalCompare.xml: Non-Incremental Cook =========="/>
-			<Commandlet Name="Cook" Project="$(ProjectFile)" Arguments="$(CommonCookArgs) -forcerecook"/>
+			<Do If="$(WithCookUTRACECapture)">
+				<ZenServerTraceStart Project="$(ProjectFile)" TraceFile="$(FullCookTraceBasePath)_ZenServer.utrace" Channels="$(ZenServerTraceChannels)" CookArguments="$(CommonCookArgs)"/>
+				<Delete Files="$(FullCookTraceBasePath).utrace;$(FullCookTraceBasePath)_Worker*.utrace"/>
+			</Do>
+			<Commandlet Name="Cook" Project="$(ProjectFile)" Arguments="$(CommonCookArgs) -forcerecook $(FullCookTraceArgs)"/>
+			<ZenServerTraceStop TraceFile="$(FullCookTraceBasePath)_ZenServer.utrace" If="$(WithCookUTRACECapture)"/>
 		</Node>
 		<Node Name="$(DiffCDOsNodeName)" Requires="$(FullCookNodeName)">
 			<!-- Generate and Diff the two CDO folders -->

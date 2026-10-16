@@ -35,13 +35,18 @@ namespace AutomationTool.Tasks
 		/// This ensures that zen does not live longer than the lifetime of a particular a process that needs Zen to be running
 		/// </summary>
 		/// <param name="projectFile"></param>
-		public static void ZenLaunch(FileReference projectFile)
+		/// <param name="customConfig">Optional custom configuration shared with the workload.</param>
+		public static void ZenLaunch(FileReference projectFile, string customConfig = null)
 		{
 			// Get the ZenLaunch executable path
 			FileReference zenLaunchExe = ResolveFile(String.Format("Engine/Binaries/{0}/ZenLaunch{1}", HostPlatform.Current.HostEditorPlatform.ToString(), RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? ".exe" : ""));
 
 			StringBuilder zenLaunchCommandline = new StringBuilder();
 			zenLaunchCommandline.AppendFormat("{0} -SponsorProcessID={1}", CommandUtils.MakePathSafeToUseWithCommandLine(projectFile.FullName), Environment.ProcessId);
+			if (!String.IsNullOrEmpty(customConfig))
+			{
+				zenLaunchCommandline.Append(" -CustomConfig=" + CommandUtils.MakePathSafeToUseWithCommandLine(customConfig));
+			}
 
 			CommandUtils.RunAndLog(CommandUtils.CmdEnv, zenLaunchExe.FullName, zenLaunchCommandline.ToString(), Options: CommandUtils.ERunOptions.Default);
 		}
