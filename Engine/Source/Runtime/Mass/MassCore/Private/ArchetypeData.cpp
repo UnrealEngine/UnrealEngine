@@ -792,6 +792,14 @@ void FMassArchetypeData::InvalidateChunkSpaceHint(int32 ChunkIndex
 	}
 }
 
+void FMassArchetypeData::TrimTrailingEmptyChunks()
+{
+	while ((Chunks.Num() > 0) && (Chunks.Last().GetNumInstances() == 0))
+	{
+		Chunks.RemoveAt(Chunks.Num() - 1, EAllowShrinking::No);
+	}
+}
+
 void FMassArchetypeData::RemoveEntity(FMassEntityHandle Entity)
 {
 	const int32 AbsoluteIndex = EntityMap.FindAndRemoveChecked(Entity.Index);
@@ -863,11 +871,7 @@ void FMassArchetypeData::RemoveEntityInternal(const int32 AbsoluteIndex)
 	InvalidateChunkSpaceHint(ChunkIndex, Chunk.GetSharedFragmentValues(), Chunk.GetNumInstances() == 0);
 
 	// If the chunk itself is empty now, see if we can remove it entirely
-	// Note: This is only possible for trailing chunks, to avoid messing up the absolute indices in the entities map
-	while ((Chunks.Num() > 0) && (Chunks.Last().GetNumInstances() == 0))
-	{
-		Chunks.RemoveAt(Chunks.Num() - 1, EAllowShrinking::No);
-	}
+	TrimTrailingEmptyChunks();
 }
 
 void FMassArchetypeData::HandleEntitiesRemoved()
@@ -960,14 +964,10 @@ void FMassArchetypeData::BatchDestroyEntityChunks(FMassArchetypeEntityCollection
 	}
 
 	// If the chunk itself is empty now, see if we can remove it entirely
-	// Note: This is only possible for trailing chunks, to avoid messing up the absolute indices in the entities map
 	{
 		// scoped separately since BatchRemoveEntitiesInternal called above claims the non-reentrant detector itself
 		UE_MT_SCOPED_WRITE_ACCESS(ChunkIterationDetector);
-		while ((Chunks.Num() > 0) && (Chunks.Last().GetNumInstances() == 0))
-		{
-			Chunks.RemoveAt(Chunks.Num() - 1, EAllowShrinking::No);
-		}
+		TrimTrailingEmptyChunks();
 	}
 
 	if (OutEntitiesRemoved.Num() > InitialOutEntitiesCount)
@@ -1493,7 +1493,14 @@ int32 FMassArchetypeData::CompactEntities(const double TimeAllowed)
 		}
 	}
 
-	if (TotalEntitiesMoved > 0)
+	// Batch operations over whole-archetype collections rely on the archetype never ending in an empty chunk.
+	const int32 NumChunksBeforeTrim = Chunks.Num();
+	{
+		UE_MT_SCOPED_WRITE_ACCESS(ChunkIterationDetector);
+		TrimTrailingEmptyChunks();
+	}
+
+	if (TotalEntitiesMoved > 0 || Chunks.Num() != NumChunksBeforeTrim)
 	{
 		++EntityOrderVersion;
 		++ArchetypeVersion;
@@ -2428,11 +2435,7 @@ void FMassArchetypeData::BatchRemoveEntitiesInternal(const int32 ChunkIndex, con
 	InvalidateChunkSpaceHint(ChunkIndex, Chunk.GetSharedFragmentValues(), Chunk.GetNumInstances() == 0);
 
 	// If the chunk itself is empty now, see if we can remove it entirely
-	// Note: This is only possible for trailing chunks, to avoid messing up the absolute indices in the entities map
-	while ((Chunks.Num() > 0) && (Chunks.Last().GetNumInstances() == 0))
-	{
-		Chunks.RemoveAt(Chunks.Num() - 1, EAllowShrinking::No);
-	}
+	TrimTrailingEmptyChunks();
 }
 
 void FMassArchetypeData::MoveFragmentsToAnotherArchetypeInternal(FMassArchetypeData& TargetArchetype, FMassArchetypeChunk& TargetChunk, const int32 NewIndexWithinChunk

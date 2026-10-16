@@ -3,7 +3,9 @@
 #include "MassEntityLLTFixture.h"
 #include "MassEntityLLTProcessors.h"
 #include "MassEntityLLTTypes.h"
+#include "MassArchetypeData.h"
 
+#include "Mass/ArchetypeTypes.h"
 #include "Mass/CommandBuffer.h"
 #include "Mass/EntityManager.h"
 #include "Mass/ExecutionContext.h"
@@ -256,6 +258,90 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::BatchDestroy::TypesInOp
 	CHECK(FloatsIntsRunForFloat.TypesInOperation.Num() == 2);
 	INFO("The float observer runs with the float fragment current");
 	CHECK(FloatsIntsRunForFloat.CurrentType == FloatType);
+}
+
+// Fills two exactly-full chunks of FloatsArchetype for the whole-archetype destroy tests, which split and compact them per test.
+struct FBatchDestroyAfterCompactionFixture : FMassLLTEntityFixture
+{
+	FMassArchetypeData* ArchetypeData = nullptr;
+	TArray<FMassEntityHandle> Entities;
+	int32 EntitiesPerChunk = 0;
+
+	FBatchDestroyAfterCompactionFixture()
+	{
+		ArchetypeData = &FMassArchetypeHelper::ArchetypeDataFromHandleChecked(FloatsArchetype);
+		EntitiesPerChunk = ArchetypeData->GetNumEntitiesPerChunk();
+		EntityManager->BatchCreateEntities(FloatsArchetype, EntitiesPerChunk * 2, Entities);
+	}
+
+	/** Destroys the whole archetype through a gathered collection and checks that every entity and chunk is gone. */
+	void DestroyWholeArchetypeAndVerify()
+	{
+		EntityManager->BatchDestroyEntityChunks(FMassArchetypeEntityCollection(FloatsArchetype));
+		INFO("Destroying the whole archetype leaves no entities");
+		CHECK(ArchetypeData->GetNumEntities() == 0);
+		INFO("Destroying the whole archetype leaves no chunks");
+		CHECK(ArchetypeData->GetChunkCount() == 0);
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			INFO("Every handle is released");
+			CHECK_FALSE(EntityManager->IsEntityValid(Entity));
+		}
+	}
+};
+
+/**
+ * Destroying a whole-archetype collection after compaction emptied the last chunk releases every entity without an ensure.
+ * A collection gathered over an archetype ending in an empty chunk holds a range for it, which the removal of an earlier chunk
+ * could otherwise trim away before the range was reached.
+ */
+TEST_CASE_METHOD(FBatchDestroyAfterCompactionFixture, "Mass::Coverage::BatchDestroy::WholeArchetypeAfterCompaction"
+	, "[Mass][Coverage][BatchDestroy]")
+{
+	INFO("Test needs chunks holding at least four entities");
+	REQUIRE(EntitiesPerChunk >= 4);
+	INFO("Setup: two exactly-full chunks");
+	CHECK(ArchetypeData->GetChunkCount() == 2);
+
+	// Leave chunk 0 a quarter full and chunk 1 three-quarters full, so compaction drains chunk 1, the trailing one.
+	const int32 Quarter = EntitiesPerChunk / 4;
+	EntityManager->BatchDestroyEntities(MakeArrayView(Entities.GetData(), EntitiesPerChunk - Quarter));
+	EntityManager->BatchDestroyEntities(MakeArrayView(Entities.GetData() + EntitiesPerChunk, Quarter));
+	const int32 NumEntitiesBeforeCompaction = ArchetypeData->GetNumEntities();
+
+	EntityManager->DoEntityCompaction(TNumericLimits<double>::Max());
+	INFO("Compaction moves entities without destroying any");
+	CHECK(ArchetypeData->GetNumEntities() == NumEntitiesBeforeCompaction);
+	INFO("Compaction trims the trailing chunk it emptied");
+	CHECK(ArchetypeData->GetChunkCount() == 1);
+
+	DestroyWholeArchetypeAndVerify();
+}
+
+/**
+ * Destroying a whole-archetype collection after compaction emptied a leading chunk releases every entity without an ensure.
+ * The empty chunk stays in the array with a range of its own, which the removal of a later chunk must not trim away first.
+ */
+TEST_CASE_METHOD(FBatchDestroyAfterCompactionFixture, "Mass::Coverage::BatchDestroy::WholeArchetypeAfterCompactionEmptiedLeadingChunk"
+	, "[Mass][Coverage][BatchDestroy]")
+{
+	INFO("Test needs chunks holding at least four entities");
+	REQUIRE(EntitiesPerChunk >= 4);
+	INFO("Setup: two exactly-full chunks");
+	CHECK(ArchetypeData->GetChunkCount() == 2);
+
+	// Leave chunk 0 three-quarters full and chunk 1 a quarter full, so compaction drains chunk 0, the leading one.
+	const int32 Quarter = EntitiesPerChunk / 4;
+	EntityManager->BatchDestroyEntities(MakeArrayView(Entities.GetData(), Quarter));
+	EntityManager->BatchDestroyEntities(MakeArrayView(Entities.GetData() + EntitiesPerChunk, EntitiesPerChunk - Quarter));
+
+	EntityManager->DoEntityCompaction(TNumericLimits<double>::Max());
+	INFO("Compaction keeps the emptied leading chunk in the array");
+	CHECK(ArchetypeData->GetChunkCount() == 2);
+	INFO("Compaction leaves one chunk populated");
+	CHECK(ArchetypeData->GetNonEmptyChunkCount() == 1);
+
+	DestroyWholeArchetypeAndVerify();
 }
 
 } // namespace UE::Mass::LLT

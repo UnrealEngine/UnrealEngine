@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AITestsCommon.h"
+#include "Mass/ArchetypeTypes.h"
 #include "Mass/CommandBuffer.h"
 #include "Mass/EntityManager.h"
+#include "MassArchetypeData.h"
 #include "MassEntityTestTypes.h"
 #include "Mass/ExecutionContext.h"
 #include "Mass/ObserverNotificationTypes.h"
@@ -259,6 +261,91 @@ struct FBatchDestroy_TypesInOperationFollowEachArchetype : FEntityTestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FBatchDestroy_TypesInOperationFollowEachArchetype, "System.Mass.Coverage.BatchDestroy.TypesInOperationFollowEachArchetype");
+
+/** Shared setup for the whole-archetype destroy tests: two exactly-full chunks of FloatsArchetype, split and compacted per test. */
+struct FBatchDestroyAfterCompactionTestBase : FEntityTestBase
+{
+	FMassArchetypeData* ArchetypeData = nullptr;
+	TArray<FMassEntityHandle> Entities;
+	int32 EntitiesPerChunk = 0;
+
+	virtual bool SetUp() override
+	{
+		if (FEntityTestBase::SetUp() == false)
+		{
+			return false;
+		}
+
+		CA_ASSUME(EntityManager);
+		ArchetypeData = &FMassArchetypeHelper::ArchetypeDataFromHandleChecked(FloatsArchetype);
+		EntitiesPerChunk = ArchetypeData->GetNumEntitiesPerChunk();
+		AITEST_TRUE("Test needs chunks holding at least four entities", EntitiesPerChunk >= 4);
+
+		EntityManager->BatchCreateEntities(FloatsArchetype, EntitiesPerChunk * 2, Entities);
+		AITEST_EQUAL("Setup: two exactly-full chunks", ArchetypeData->GetChunkCount(), 2);
+		return true;
+	}
+
+	/** Destroys the whole archetype through a gathered collection and checks that every entity and chunk is gone. */
+	bool DestroyWholeArchetypeAndVerify()
+	{
+		EntityManager->BatchDestroyEntityChunks(FMassArchetypeEntityCollection(FloatsArchetype));
+		AITEST_EQUAL("Destroying the whole archetype leaves no entities", ArchetypeData->GetNumEntities(), 0);
+		AITEST_EQUAL("Destroying the whole archetype leaves no chunks", ArchetypeData->GetChunkCount(), 0);
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			AITEST_FALSE("Every handle is released", EntityManager->IsEntityValid(Entity));
+		}
+		return true;
+	}
+};
+
+/**
+ * Destroying a whole-archetype collection after compaction emptied the last chunk releases every entity without an ensure.
+ * A collection gathered over an archetype ending in an empty chunk holds a range for it, which the removal of an earlier chunk
+ * could otherwise trim away before the range was reached.
+ */
+struct FBatchDestroy_WholeArchetypeAfterCompaction : FBatchDestroyAfterCompactionTestBase
+{
+	virtual bool InstantTest() override
+	{
+		// Leave chunk 0 a quarter full and chunk 1 three-quarters full, so compaction drains chunk 1, the trailing one.
+		const int32 Quarter = EntitiesPerChunk / 4;
+		EntityManager->BatchDestroyEntities(MakeArrayView(Entities.GetData(), EntitiesPerChunk - Quarter));
+		EntityManager->BatchDestroyEntities(MakeArrayView(Entities.GetData() + EntitiesPerChunk, Quarter));
+		const int32 NumEntitiesBeforeCompaction = ArchetypeData->GetNumEntities();
+
+		EntityManager->DoEntityCompaction(TNumericLimits<double>::Max());
+		AITEST_EQUAL("Compaction moves entities without destroying any", ArchetypeData->GetNumEntities(), NumEntitiesBeforeCompaction);
+		AITEST_EQUAL("Compaction trims the trailing chunk it emptied", ArchetypeData->GetChunkCount(), 1);
+
+		return DestroyWholeArchetypeAndVerify();
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FBatchDestroy_WholeArchetypeAfterCompaction, "System.Mass.Coverage.BatchDestroy.WholeArchetypeAfterCompaction");
+
+/**
+ * Destroying a whole-archetype collection after compaction emptied a leading chunk releases every entity without an ensure.
+ * The empty chunk stays in the array with a range of its own, which the removal of a later chunk must not trim away first.
+ */
+struct FBatchDestroy_WholeArchetypeAfterCompactionEmptiedLeadingChunk : FBatchDestroyAfterCompactionTestBase
+{
+	virtual bool InstantTest() override
+	{
+		// Leave chunk 0 three-quarters full and chunk 1 a quarter full, so compaction drains chunk 0, the leading one.
+		const int32 Quarter = EntitiesPerChunk / 4;
+		EntityManager->BatchDestroyEntities(MakeArrayView(Entities.GetData(), Quarter));
+		EntityManager->BatchDestroyEntities(MakeArrayView(Entities.GetData() + EntitiesPerChunk, EntitiesPerChunk - Quarter));
+
+		EntityManager->DoEntityCompaction(TNumericLimits<double>::Max());
+		AITEST_EQUAL("Compaction keeps the emptied leading chunk in the array", ArchetypeData->GetChunkCount(), 2);
+		AITEST_EQUAL("Compaction leaves one chunk populated", ArchetypeData->GetNonEmptyChunkCount(), 1);
+
+		return DestroyWholeArchetypeAndVerify();
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FBatchDestroy_WholeArchetypeAfterCompactionEmptiedLeadingChunk
+	, "System.Mass.Coverage.BatchDestroy.WholeArchetypeAfterCompactionEmptiedLeadingChunk");
 
 } // namespace UE::Mass::Test::Coverage
 

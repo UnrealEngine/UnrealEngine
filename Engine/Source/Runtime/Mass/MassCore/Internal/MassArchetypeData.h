@@ -1358,6 +1358,12 @@ protected:
 	 */
 	void InvalidateChunkSpaceHint(int32 ChunkIndex, const FMassArchetypeSharedFragmentValues& ChunkSharedFragmentValues, bool bChunkIsNowEmpty);
 
+	/**
+	 * Removes the empty chunks at the end of Chunks. Only trailing chunks can go, since removing any other would shift
+	 * the absolute indices stored in EntityMap. The caller must hold ChunkIterationDetector write access.
+	 */
+	void TrimTrailingEmptyChunks();
+
 private:
 	/** 
 	 *  Ensure-checked read of FirstChunkWithSpaceHint, used to seed every placement scan: a value past

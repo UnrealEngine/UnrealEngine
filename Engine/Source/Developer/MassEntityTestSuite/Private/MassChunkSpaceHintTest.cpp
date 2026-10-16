@@ -373,6 +373,76 @@ struct FChunkSpaceHint_BatchAdvancesHint : FEntityTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FChunkSpaceHint_BatchAdvancesHint, "System.Mass.ChunkSpaceHint.BatchAdvancesHint");
 
+// Compaction trims the trailing chunk it empties, which makes the InvalidateChunkSpaceHint sweep on that chunk
+// load-bearing: a per-hash entry that sat at the old chunk count has to be pulled down by it, or the next add of
+// that group reports the entry as past Chunks.Num().
+struct FChunkSpaceHint_CompactionTrimKeepsHintsInRange : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		FMassArchetypeSharedFragmentValues SharedValuesA;
+		SharedValuesA.Add(FSharedStruct::Make<FTestSharedFragment_Int>(10));
+		SharedValuesA.Sort();
+		FMassArchetypeSharedFragmentValues SharedValuesB;
+		SharedValuesB.Add(FSharedStruct::Make<FTestSharedFragment_Int>(20));
+		SharedValuesB.Sort();
+
+		const FMassEntityHandle FirstA = EntityManager->CreateEntity(FloatsArchetype, SharedValuesA);
+		const FMassArchetypeHandle Archetype = EntityManager->GetArchetypeForEntity(FirstA);
+		FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(Archetype);
+		const int32 EntitiesPerChunk = ArchetypeData.GetNumEntitiesPerChunk();
+		AITEST_TRUE("Test needs chunks holding at least four entities", EntitiesPerChunk >= 4);
+
+		// Chunk 0: full A. Chunk 1: full B, added one at a time so B's entry tracks it. Chunk 2: full A.
+		TArray<FMassEntityHandle> LeadingA;
+		LeadingA.Add(FirstA);
+		EntityManager->BatchCreateEntities(Archetype, SharedValuesA, EntitiesPerChunk - 1, LeadingA);
+		for (int32 Index = 0; Index < EntitiesPerChunk; ++Index)
+		{
+			EntityManager->CreateEntity(FloatsArchetype, SharedValuesB);
+		}
+		TArray<FMassEntityHandle> TrailingA;
+		EntityManager->BatchCreateEntities(Archetype, SharedValuesA, EntitiesPerChunk, TrailingA);
+		AITEST_EQUAL("Setup: full A, full B and full A chunks", ArchetypeData.GetChunkCount(), 3);
+
+		// A B add scans past the full chunks and appends chunk 3. Destroying it trims chunk 3 again but leaves
+		// B's entry at 3, the chunk count.
+		const FMassEntityHandle ExtraB = EntityManager->CreateEntity(FloatsArchetype, SharedValuesB);
+		EntityManager->DestroyEntity(ExtraB);
+		AITEST_EQUAL("Setup: the extra B chunk is trimmed", ArchetypeData.GetChunkCount(), 3);
+		AITEST_EQUAL("Setup: B's entry sits at the chunk count", ArchetypeData.DebugGetChunkSpaceHintForValues(SharedValuesB), 3);
+
+		// Leave chunk 0 a quarter full and chunk 2 three-quarters full, so compaction drains chunk 2, the trailing one.
+		const int32 Quarter = EntitiesPerChunk / 4;
+		EntityManager->BatchDestroyEntities(MakeArrayView(LeadingA.GetData(), EntitiesPerChunk - Quarter));
+		EntityManager->BatchDestroyEntities(MakeArrayView(TrailingA.GetData(), Quarter));
+
+		EntityManager->DoEntityCompaction(TNumericLimits<double>::Max());
+		AITEST_EQUAL("Compaction trims the trailing chunk it emptied", ArchetypeData.GetChunkCount(), 2);
+		AITEST_EQUAL("The emptied chunk's sweep keeps B's entry within the trimmed chunk count"
+			, ArchetypeData.DebugGetChunkSpaceHintForValues(SharedValuesB), 2);
+
+		const FMassEntityHandle NewB = EntityManager->CreateEntity(FloatsArchetype, SharedValuesB);
+		AITEST_EQUAL("New B entity lands in the same archetype", EntityManager->GetArchetypeForEntity(NewB), Archetype);
+		AITEST_EQUAL("The single B add appends a chunk", ArchetypeData.GetChunkCount(), 3);
+
+		TArray<FMassEntityHandle> MoreB;
+		EntityManager->BatchCreateEntities(Archetype, SharedValuesB, EntitiesPerChunk - 1, MoreB);
+		AITEST_EQUAL("The batch B add fills the new B chunk", ArchetypeData.GetChunkCount(), 3);
+
+		EntityManager->CreateEntity(FloatsArchetype, SharedValuesA);
+		AITEST_EQUAL("The single A add appends a chunk", ArchetypeData.GetChunkCount(), 4);
+
+		TArray<FMassEntityHandle> MoreA;
+		EntityManager->BatchCreateEntities(Archetype, SharedValuesA, EntitiesPerChunk - 1, MoreA);
+		AITEST_EQUAL("The batch A add fills the new A chunk", ArchetypeData.GetChunkCount(), 4);
+		AITEST_EQUAL("Every chunk ends up full", ArchetypeData.GetNumEntities(), EntitiesPerChunk * 4);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FChunkSpaceHint_CompactionTrimKeepsHintsInRange, "System.Mass.ChunkSpaceHint.CompactionTrimKeepsHintsInRange");
+
 #endif // WITH_MASSENTITY_DEBUG
 
 // The batch scan stops at a matching empty chunk even when a later chunk of the same group still has room, so
