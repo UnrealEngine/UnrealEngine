@@ -15,6 +15,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildTool;
@@ -52,6 +53,9 @@ namespace AutomationScripts.Oplog
 		/// default so consumers never have to null-check an absent selector.
 		/// </summary>
 		public static readonly SelectorFile Empty = new SelectorFile { Version = 1 };
+
+		/// <summary>Prefix marking a <see cref="SelectorPolicy.Paths"/> entry as a regex (case-insensitive).</summary>
+		internal const string RegexPathPrefix = "regex:";
 
 		/// <summary>
 		/// Parses and validates a selector file. Sparse documents are legal — every field is optional
@@ -103,10 +107,21 @@ namespace AutomationScripts.Oplog
 				throw Error(path, $"missing or unsupported 'version' {Version}; only version 1 is supported.");
 			}
 
+			// JSON nulls deserialize as null here (nullable annotations are not enforced), so an explicit null
+			// list or list entry is rejected up front rather than surfacing later as a NullReferenceException.
+			if (Policies == null)
+			{
+				throw Error(path, "'policies' must be an array, not null.");
+			}
+
 			var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 			for (int p = 0; p < Policies.Count; p++)
 			{
-				SelectorPolicy policy = Policies[p];
+				SelectorPolicy? policy = Policies[p];
+				if (policy == null)
+				{
+					throw Error(path, $"policy {p} is null.");
+				}
 				if (string.IsNullOrWhiteSpace(policy.Name))
 				{
 					throw Error(path, $"policy {p} is missing a required 'name'.");
@@ -115,6 +130,11 @@ namespace AutomationScripts.Oplog
 				{
 					throw Error(path, $"policy {p} has duplicate name '{policy.Name}'; policy names must be unique within a file.");
 				}
+				RejectNullEntries(path, $"policy {p}", "searchClasses", policy.SearchClasses);
+				RejectNullEntries(path, $"policy {p}", "folder", policy.Folder);
+				RejectNullEntries(path, $"policy {p}", "paths", policy.Paths);
+				RejectNullEntries(path, $"policy {p}", "assets", policy.Assets);
+				RejectInvalidRegexPaths(path, p, policy);
 
 				// moveOnDemand and moveToPak are mutually exclusive actions — a policy must not specify both.
 				SelectorActions? actions = policy.Actions;
@@ -134,7 +154,12 @@ namespace AutomationScripts.Oplog
 				}
 				for (int f = 0; f < filters.Count; f++)
 				{
-					SelectorFilter filter = filters[f];
+					SelectorFilter? filter = filters[f];
+					if (filter == null)
+					{
+						throw Error(path, $"policy {p} filter {f} is null.");
+					}
+					RejectNullEntries(path, $"policy {p} filter {f}", "classes", filter.Classes);
 
 					// A filter with no selection action does nothing; warn and ignore it rather than failing
 					// the build (a bare class gate, or everything defaulted to false, is a no-op).
@@ -163,6 +188,48 @@ namespace AutomationScripts.Oplog
 					{
 						throw Error(path, $"policy {p} filter {f} meshLod minLod {minL} > maxLod {maxL}.");
 					}
+				}
+			}
+		}
+
+		// Throws if a string list contains a JSON null entry. A null list itself is legal (the field is absent).
+		private static void RejectNullEntries(string path, string owner, string field, IReadOnlyList<string>? values)
+		{
+			if (values == null)
+			{
+				return;
+			}
+			for (int i = 0; i < values.Count; i++)
+			{
+				if (values[i] == null)
+				{
+					throw Error(path, $"{owner} '{field}' entry {i} is null.");
+				}
+			}
+		}
+
+		// Parses each "regex:" path with PackageGraph.QueryNodesByRegex's options (Compiled doesn't affect syntax),
+		// so a bad pattern fails here rather than mid-resolve.
+		private static void RejectInvalidRegexPaths(string path, int index, SelectorPolicy policy)
+		{
+			if (policy.Paths == null)
+			{
+				return;
+			}
+			foreach (string entry in policy.Paths)
+			{
+				if (!entry.StartsWith(RegexPathPrefix, StringComparison.OrdinalIgnoreCase))
+				{
+					continue;
+				}
+				string pattern = entry.Substring(RegexPathPrefix.Length);
+				try
+				{
+					_ = new Regex(pattern, RegexOptions.IgnoreCase);
+				}
+				catch (ArgumentException ex)
+				{
+					throw Error(path, $"policy {index} ('{policy.Name}') has an invalid 'paths' regex '{pattern}': {ex.Message}");
 				}
 			}
 		}

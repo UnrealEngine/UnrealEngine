@@ -216,6 +216,48 @@ namespace AutomationScripts.Oplog
 		}
 
 		/// <summary>
+		/// Builds one scope per <see cref="SelectorFileGFPOp"/>, masked to the packages under that plugin's mount point.
+		/// Public because the FortniteGame.Automation ChunkAssignerShared forwarder has no InternalsVisibleTo grant.
+		/// </summary>
+		public static List<ResolveScope> BuildGfpSelectorScopes(PackageGraph graph, IEnumerable<SelectorFileGFPOp> gfpOps, string logContext)
+		{
+			List<SelectorFileGFPOp> ops = new List<SelectorFileGFPOp>(gfpOps);
+			var gfpScopes = new List<ResolveScope>(ops.Count);
+			if (ops.Count == 0)
+			{
+				return gfpScopes;
+			}
+
+			// Case-insensitive: cooked mount points are lowercase but op-key plugin names keep the authored case.
+			var pluginToNodes = new Dictionary<string, HashSet<PackageNode>>(StringComparer.OrdinalIgnoreCase);
+			foreach (PackageNode node in graph.AllNodes)
+			{
+				string mount = PackageGraph.ExtractMountPoint(graph.GetMetadata(node).PackageName);
+				if (mount.Length == 0)
+				{
+					continue;
+				}
+				if (!pluginToNodes.TryGetValue(mount, out HashSet<PackageNode>? set))
+				{
+					set = new HashSet<PackageNode>();
+					pluginToNodes[mount] = set;
+				}
+				set.Add(node);
+			}
+
+			foreach (SelectorFileGFPOp op in ops)
+			{
+				HashSet<PackageNode> owned = pluginToNodes.TryGetValue(op.PluginName, out HashSet<PackageNode>? nodes)
+					? nodes : new HashSet<PackageNode>();
+				Log.Logger.LogInformation(
+					"{Context}: GFP '{Plugin}' selector scoped to {Count} owned package(s).",
+					logContext, op.PluginName, owned.Count);
+				gfpScopes.Add(new ResolveScope(new[] { op.Selector }, owned));
+			}
+			return gfpScopes;
+		}
+
+		/// <summary>
 		/// Resolves <paramref name="files"/> against <paramref name="graph"/> for a single
 		/// <paramref name="platform"/> in one unrestricted scope. Policies are evaluated in file order then
 		/// authored order.
@@ -640,10 +682,9 @@ namespace AutomationScripts.Oplog
 				return Array.Empty<PackageNode>();
 			}
 
-			const string RegexPrefix = "regex:";
-			if (pattern.StartsWith(RegexPrefix, StringComparison.OrdinalIgnoreCase))
+			if (pattern.StartsWith(SelectorFile.RegexPathPrefix, StringComparison.OrdinalIgnoreCase))
 			{
-				return graph.QueryNodesByRegex(pattern.Substring(RegexPrefix.Length), extraFilter);
+				return graph.QueryNodesByRegex(pattern.Substring(SelectorFile.RegexPathPrefix.Length), extraFilter);
 			}
 
 			if (pattern.EndsWith("...", StringComparison.Ordinal))

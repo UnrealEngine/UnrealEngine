@@ -23,8 +23,15 @@ public:
 	FString GetArtifactName() const override;
 	void StoreDataInOplog(UE::Cook::Artifact::FStoreDataInOplogContext& Context) override;
 
+	/**
+	 * Adds the classes in policies[].searchClasses[] and policies[].filters[].classes[] to OutClasses.
+	 * Malformed JSON and non-object-path class names are skipped with a warning naming Source.
+	 */
+	static void HarvestClassesFromJson(const FString& Source, const FString& JsonText, TSet<FTopLevelAssetPath>& OutClasses);
+
 private:
-	// Harvests every class referenced by the configured selector file(s), plus the always-implied seed classes.
+	// Harvests every class referenced by the configured selector file(s) and by documents contributed through
+	// FGFPSelectorClassHarvest, plus the always-implied seed classes.
 	void GatherSelectorClasses(TSet<FTopLevelAssetPath>& OutClasses) const;
 	// Expands the input classes to the full set of their descendant classes via the AssetRegistry.
 	void GatherClassesAndSubClasses(const TArray<FTopLevelAssetPath>& InputClasses, TSet<FTopLevelAssetPath>& OutClasses) const;

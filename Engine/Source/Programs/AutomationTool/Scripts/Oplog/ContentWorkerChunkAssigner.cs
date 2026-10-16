@@ -16,7 +16,8 @@ namespace AutomationScripts.Oplog
 	///
 	/// Export data always lands in a single container named 'plugin'. Bulk data (.ubulk/.uptnl) is routed to an
 	/// on-demand container 'pluginondemand' based on the following precedence:
-	///   1. Selector: if one or more SelectorFile GFP ops are present in the oplog, the selector policies decide
+	///   1. Selector: if one or more SelectorFile GFP ops own at least one package in this cook (each GFP is masked
+	///      to its own plugin's packages), the selector policies decide
 	///      - per package - whether that package's bulk streams on-demand. This ALWAYS wins over the global
 	///      switch, even when the global switch is on.
 	///   2. Global IAS: otherwise, if the [ValkyrieContentWorker] EnableIAS config switch is set, ALL bulk data
@@ -135,27 +136,46 @@ namespace AutomationScripts.Oplog
 		}
 
 		/// <summary>
-		/// Resolves every SelectorFile GFP op present in the oplog against the package graph. Returns null when no
-		/// selector op with policies is present, so the caller falls back to the global IAS switch.
+		/// Resolves the oplog's GFP selector ops, each masked to its own plugin's packages. Returns null when no GFP
+		/// owns a package in this cook, so the caller falls back to the global IAS switch. An op whose selector
+		/// failed to parse is skipped with a warning, so a base-game GFP's mistake can't fail a creator cook.
 		/// </summary>
-		private static SelectorResolution? TryResolveSelectors(IReadOnlyList<OplogEntry> oplogEntries, PackageGraph graph, UnrealTargetPlatform platform)
+		internal static SelectorResolution? TryResolveSelectors(IReadOnlyList<OplogEntry> oplogEntries, PackageGraph graph, UnrealTargetPlatform platform, ILogger? logger = null)
 		{
-			List<SelectorFile> selectorFiles = oplogEntries
-				.OfType<SelectorFileGFPOp>()
-				.Select(op => op.Selector)
-				.Where(selector => selector.Policies.Count > 0)
-				.ToList();
-
-			if (selectorFiles.Count == 0)
+			logger ??= Log.Logger;
+			var gfpOps = new List<SelectorFileGFPOp>();
+			foreach (SelectorFileGFPOp op in oplogEntries.OfType<SelectorFileGFPOp>())
+			{
+				if (op.ParseError != null)
+				{
+					logger.LogWarning("ContentWorkerChunkAssigner: GFP selector file for plugin '{Plugin}' is invalid and is ignored: {Error}", op.PluginName, op.ParseError);
+					continue;
+				}
+				gfpOps.Add(op);
+			}
+			List<ResolveScope> gfpScopes = SelectorFileUtils.BuildGfpSelectorScopes(graph, gfpOps, "ContentWorkerChunkAssigner");
+			if (gfpScopes.Count == 0)
 			{
 				return null;
 			}
 
-			Log.Logger.LogInformation("ContentWorkerChunkAssigner: {Count} selector-file op(s) present; selector policies decide on-demand (overrides the global IAS switch).", selectorFiles.Count);
+			// An empty mask (e.g. a base-game GFP op in a creator oplog) selects nothing; drop it so it can't
+			// switch off the global IAS fallback.
+			List<ResolveScope> scopes = gfpScopes
+				.Where(scope => scope.AllowedNodes is { Count: > 0 })
+				.ToList();
+
+			if (scopes.Count == 0)
+			{
+				logger.LogInformation("ContentWorkerChunkAssigner: {Count} GFP selector-file op(s) present but none owns a package in this cook; falling back to the global IAS switch.", gfpScopes.Count);
+				return null;
+			}
+
+			logger.LogInformation("ContentWorkerChunkAssigner: {Count} of {Total} GFP selector-file op(s) own packages in this cook; selector policies decide on-demand (overrides the global IAS switch).", scopes.Count, gfpScopes.Count);
 
 			SelectorClassHierarchyOp? classOp = oplogEntries.OfType<SelectorClassHierarchyOp>().FirstOrDefault();
 			SelectorClassHierarchy classes = SelectorClassHierarchy.FromOp(classOp);
-			return SelectorFileUtils.Resolve(graph, selectorFiles, platform, classes, Log.Logger);
+			return SelectorFileUtils.Resolve(graph, scopes, platform, classes, logger);
 		}
 
 	}

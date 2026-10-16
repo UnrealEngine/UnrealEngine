@@ -3,6 +3,7 @@
 #include "Cooker/SelectorFileArtifact.h"
 
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Cooker/GFPSelectorClassHarvest.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Engine/StaticMesh.h"
@@ -11,16 +12,20 @@
 #include "Misc/Char.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "UObject/NameTypes.h"
 #include "UObject/TopLevelAssetPath.h"
 
 namespace UE::Cook
 {
 
 DEFINE_LOG_CATEGORY_STATIC(LogSelectorFileArtifact, Log, All);
+
+FGatherSelectorClassHarvestDocuments FGFPSelectorClassHarvest::GatherDocuments;
 
 // Strips // line comments, /* */ block comments, and trailing commas from a JSON string so the strict
 // FJsonSerializer accepts the same lenient input the C# selector-file reader already tolerates. String
@@ -134,6 +139,27 @@ static void StripJsonCommentsAndTrailingCommas(FString& InOut)
 	InOut = MoveTemp(Cleaned);
 }
 
+namespace SelectorFileArtifact_Private
+{
+	// FTopLevelAssetPath raises an ensure for a class name that is neither an object path nor an ExportText path wrapping
+	// one (e.g. "StaticMesh"). This applies the same test so such names can be skipped with a warning instead.
+	static bool IsShortClassName(const FString& ClassPathString)
+	{
+		if (ClassPathString.IsEmpty() || ClassPathString.Equals(TEXT("None"), ESearchCase::CaseSensitive))
+		{
+			return false;
+		}
+
+		if (ClassPathString[0] == TEXT('/') && ClassPathString[ClassPathString.Len() - 1] != TEXT('\''))
+		{
+			return false;
+		}
+
+		const FString ObjectPath = FPackageName::ExportTextPathToObjectPath(ClassPathString);
+		return ObjectPath.IsEmpty() || ObjectPath[0] != TEXT('/');
+	}
+}
+
 FString FSelectorFileArtifact::GetArtifactName() const
 {
 	return FString(TEXT("SelectorFile"));
@@ -147,31 +173,100 @@ void FSelectorFileArtifact::GatherClassesAndSubClasses(const TArray<FTopLevelAss
 	OutClasses.Append(Derived);
 }
 
+void FSelectorFileArtifact::HarvestClassesFromJson(const FString& Source, const FString& JsonText, TSet<FTopLevelAssetPath>& OutClasses)
+{
+	using namespace SelectorFileArtifact_Private;
+
+	auto HarvestClassArray = [&Source, &OutClasses](const TArray<TSharedPtr<FJsonValue>>& ClassValues)
+	{
+		for (const TSharedPtr<FJsonValue>& ClassValue : ClassValues)
+		{
+			// TryGetString would also stringify numbers and booleans; those are a wrong shape, not a class name.
+			FString ClassString;
+			if (!ClassValue.IsValid() || ClassValue->Type != EJson::String || !ClassValue->TryGetString(ClassString))
+			{
+				continue;
+			}
+
+			// FName creation fatally asserts on names this long, so it must be rejected before FTopLevelAssetPath.
+			if (ClassString.Len() >= NAME_SIZE)
+			{
+				UE_LOGF(LogSelectorFileArtifact, Warning, "Selector file '%ls' names a class of %d characters, over the %d-character name limit; skipping that class.", *Source, ClassString.Len(), NAME_SIZE - 1);
+				continue;
+			}
+
+			if (IsShortClassName(ClassString))
+			{
+				UE_LOGF(LogSelectorFileArtifact, Warning, "Selector file '%ls' names class '%ls', which is not a full object path (e.g. /Script/Engine.StaticMesh); skipping that class.", *Source, *ClassString);
+				continue;
+			}
+
+			FTopLevelAssetPath ClassPath(ClassString);
+			if (!ClassPath.IsNull())
+			{
+				OutClasses.Add(ClassPath);
+			}
+		}
+	};
+
+	FString JsonString = JsonText;
+	StripJsonCommentsAndTrailingCommas(JsonString);
+
+	TSharedPtr<FJsonObject> RootObject;
+	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonString);
+	if (!FJsonSerializer::Deserialize(Reader, RootObject) || !RootObject.IsValid())
+	{
+		UE_LOGF(LogSelectorFileArtifact, Warning, "Selector file '%ls' is not valid JSON; skipping.", *Source);
+		return;
+	}
+
+	// Schema is sparse: harvest classes from policies[].searchClasses[] and policies[].filters[].classes[],
+	// tolerating any missing key or field.
+	const TArray<TSharedPtr<FJsonValue>>* Policies = nullptr;
+	if (!RootObject->TryGetArrayField(TEXT("policies"), Policies))
+	{
+		return;
+	}
+
+	for (const TSharedPtr<FJsonValue>& PolicyValue : *Policies)
+	{
+		const TSharedPtr<FJsonObject>* Policy = nullptr;
+		if (!PolicyValue.IsValid() || !PolicyValue->TryGetObject(Policy))
+		{
+			continue;
+		}
+
+		const TArray<TSharedPtr<FJsonValue>>* SearchClasses = nullptr;
+		if ((*Policy)->TryGetArrayField(TEXT("searchClasses"), SearchClasses))
+		{
+			HarvestClassArray(*SearchClasses);
+		}
+
+		const TArray<TSharedPtr<FJsonValue>>* Filters = nullptr;
+		if ((*Policy)->TryGetArrayField(TEXT("filters"), Filters))
+		{
+			for (const TSharedPtr<FJsonValue>& FilterValue : *Filters)
+			{
+				const TSharedPtr<FJsonObject>* Filter = nullptr;
+				if (!FilterValue.IsValid() || !FilterValue->TryGetObject(Filter))
+				{
+					continue;
+				}
+
+				const TArray<TSharedPtr<FJsonValue>>* FilterClasses = nullptr;
+				if ((*Filter)->TryGetArrayField(TEXT("classes"), FilterClasses))
+				{
+					HarvestClassArray(*FilterClasses);
+				}
+			}
+		}
+	}
+}
+
 void FSelectorFileArtifact::GatherSelectorClasses(TSet<FTopLevelAssetPath>& OutClasses) const
 {
 	TArray<FString> SelectorFiles;
 	GConfig->GetArray(TEXT("OplogChunkAssignment"), TEXT("SelectorFile"), SelectorFiles, GGameIni);
-
-	auto AddClass = [&OutClasses](const FString& ClassPathString)
-	{
-		FTopLevelAssetPath ClassPath(ClassPathString);
-		if (!ClassPath.IsNull())
-		{
-			OutClasses.Add(ClassPath);
-		}
-	};
-
-	auto HarvestClassArray = [&AddClass](const TArray<TSharedPtr<FJsonValue>>& ClassValues)
-	{
-		for (const TSharedPtr<FJsonValue>& ClassValue : ClassValues)
-		{
-			FString ClassString;
-			if (ClassValue.IsValid() && ClassValue->TryGetString(ClassString))
-			{
-				AddClass(ClassString);
-			}
-		}
-	};
 
 	// A filter may select textures or static meshes purely through dimension/lod-group predicates with no explicit
 	// "classes"; the resolver implies the class in that case. Their descendant hierarchies must therefore always be
@@ -194,57 +289,14 @@ void FSelectorFileArtifact::GatherSelectorClasses(TSet<FTopLevelAssetPath>& OutC
 			continue;
 		}
 
-		StripJsonCommentsAndTrailingCommas(JsonString);
+		HarvestClassesFromJson(ResolvedPath, JsonString, OutClasses);
+	}
 
-		TSharedPtr<FJsonObject> RootObject;
-		const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonString);
-		if (!FJsonSerializer::Deserialize(Reader, RootObject) || !RootObject.IsValid())
-		{
-			UE_LOGF(LogSelectorFileArtifact, Warning, "Selector file '%ls' is not valid JSON; skipping.", *ResolvedPath);
-			continue;
-		}
-
-		// Schema is sparse: harvest classes from policies[].searchClasses[] and policies[].filters[].classes[],
-		// tolerating any missing key or field.
-		const TArray<TSharedPtr<FJsonValue>>* Policies = nullptr;
-		if (!RootObject->TryGetArrayField(TEXT("policies"), Policies))
-		{
-			continue;
-		}
-
-		for (const TSharedPtr<FJsonValue>& PolicyValue : *Policies)
-		{
-			const TSharedPtr<FJsonObject>* Policy = nullptr;
-			if (!PolicyValue.IsValid() || !PolicyValue->TryGetObject(Policy))
-			{
-				continue;
-			}
-
-			const TArray<TSharedPtr<FJsonValue>>* SearchClasses = nullptr;
-			if ((*Policy)->TryGetArrayField(TEXT("searchClasses"), SearchClasses))
-			{
-				HarvestClassArray(*SearchClasses);
-			}
-
-			const TArray<TSharedPtr<FJsonValue>>* Filters = nullptr;
-			if ((*Policy)->TryGetArrayField(TEXT("filters"), Filters))
-			{
-				for (const TSharedPtr<FJsonValue>& FilterValue : *Filters)
-				{
-					const TSharedPtr<FJsonObject>* Filter = nullptr;
-					if (!FilterValue.IsValid() || !FilterValue->TryGetObject(Filter))
-					{
-						continue;
-					}
-
-					const TArray<TSharedPtr<FJsonValue>>* FilterClasses = nullptr;
-					if ((*Filter)->TryGetArrayField(TEXT("classes"), FilterClasses))
-					{
-						HarvestClassArray(*FilterClasses);
-					}
-				}
-			}
-		}
+	TArray<FSelectorClassHarvestDocument> HarvestDocuments;
+	FGFPSelectorClassHarvest::GatherDocuments.Broadcast(HarvestDocuments);
+	for (const FSelectorClassHarvestDocument& Document : HarvestDocuments)
+	{
+		HarvestClassesFromJson(Document.Key, Document.Value, OutClasses);
 	}
 }
 
