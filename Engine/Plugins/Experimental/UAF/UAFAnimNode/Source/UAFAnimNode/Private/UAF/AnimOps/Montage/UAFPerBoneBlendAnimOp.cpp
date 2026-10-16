@@ -5,7 +5,6 @@
 #include "Animation/SkeletonRemappingRegistry.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/ValueRuntime/Transformers/Interpolate.h"
-#include "UAF/ValueRuntime/Transformers/Normalize.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
 
 namespace UE::UAF
@@ -93,8 +92,6 @@ namespace UE::UAF
 		{
 			Transformers::FInterpolate::Apply(Evaluator.GetTransformerMap(), InputA, InputB, PerValueWeights, UniformWeight, 1.0f, Output);
 		}
-
-		Transformers::FNormalize::Apply(Evaluator.GetTransformerMap(), Output);
 
 		Evaluator.GetEvaluationStack().Push(MoveTemp(OutputRef));
 	}
