@@ -1,3 +1,4 @@
+#nullable enable
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
@@ -24,7 +25,7 @@ namespace AutomationUtils
 			Dictionary<UnrealTargetPlatform, ConfigHierarchy> gameConfigs = new Dictionary<UnrealTargetPlatform, ConfigHierarchy>();
 			foreach (UnrealTargetPlatform targetPlatformType in UnrealTargetPlatform.GetValidPlatforms())
 			{
-				DirectoryReference projectDir = projectPath?.Directory;
+				DirectoryReference? projectDir = projectPath?.Directory;
 
 				ConfigHierarchy engineConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, projectDir, targetPlatformType);
 				engineConfigs.Add(targetPlatformType, engineConfig);
@@ -69,12 +70,13 @@ namespace AutomationUtils
 				}
 			}
 
-			string SetFromEnv(string envVar, string defaultValue)
+			string? SetFromEnv(string envVar, string? defaultValue)
 			{
 				string key = ToEnvKey(envVar);
-				if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable(key)))
+				string? value = Environment.GetEnvironmentVariable(key);
+				if (!String.IsNullOrEmpty(value))
 				{
-					return Environment.GetEnvironmentVariable(key);
+					return value;
 				}
 
 				return defaultValue;
