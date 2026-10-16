@@ -1651,6 +1651,14 @@ bool UMediaCapture::ProcessCapture_RenderThread(const TSharedPtr<UE::MediaCaptur
 				Args.MediaCapture->CaptureRenderPipeline->InitializeResources_RenderThread(CapturingFrame, Args.GraphBuilder, Args.RDGResourceToCapture);
 			}
 
+			// Resources are only initialized while the capture is active, so a frame dispatched right before a stop can arrive here without any.
+			if (!CapturingFrame->HasValidResource())
+			{
+				UE_LOGF(LogMediaIOCore, Verbose, "[%ls] - Skipping frame %d since it has no render resource.", *MediaOutputName, CapturingFrame->FrameId);
+				FrameManager->MarkAvailable(*CapturingFrame);
+				return true;
+			}
+
 			bool bIsReadyToStartOutput = Args.MediaCapture->IsReadyToOutput();
 
 			if (!CapturingFrame->bPrerollFrame && !bIsReadyToStartOutput && !bLoggedOutputNotReady)
