@@ -347,7 +347,7 @@ public:
 		const ITargetPlatform* TargetPlatform = AddPlatformInternal(PlatformName);
 		if (!TargetPlatform)
 		{
-			UE_LOGF(LogCook, Warning, "Trying to add invalid platform '%ls' on the fly", *PlatformName.ToString());
+			UE_CLOGF(!IsEngineExitRequested(), LogCook, Warning, "Trying to add invalid platform '%ls' on the fly", *PlatformName.ToString());
 			bOutAlreadyInitialized = false;
 			return nullptr;
 		}
@@ -456,14 +456,34 @@ private:
 			return TargetPlatform;
 		}
 
-		FEventRef Event;
-		Cooker.WorkerRequests->AddCookOnTheFlyCallback([this, &Event, &TargetPlatform]()
+		// This runs on a connection thread. Once exit has been requested the game thread no longer services these
+		// callbacks, and shutdown has to be able to join this thread, so never wait on a callback that cannot run.
+		if (IsEngineExitRequested())
+		{
+			return nullptr;
+		}
+
+		struct FAddPlatformRequest
+		{
+			FEventRef Completed;
+			ITargetPlatform* TargetPlatform = nullptr;
+		};
+		// Heap state, because the wait below can give up while the callback is still queued.
+		TSharedRef<FAddPlatformRequest> Request = MakeShared<FAddPlatformRequest>();
+		Request->TargetPlatform = TargetPlatform;
+		Cooker.WorkerRequests->AddCookOnTheFlyCallback([this, Request]()
 			{
-				Cooker.AddCookOnTheFlyPlatformFromGameThread(TargetPlatform);
-				Event->Trigger();
+				Cooker.AddCookOnTheFlyPlatformFromGameThread(Request->TargetPlatform);
+				Request->Completed->Trigger();
 			});
 
-		Event->Wait();
+		while (!Request->Completed->Wait(100))
+		{
+			if (IsEngineExitRequested())
+			{
+				return nullptr;
+			}
+		}
 		return TargetPlatform;
 	}
 
@@ -5914,6 +5934,11 @@ void UCookOnTheFlyServer::ShutdownCookOnTheFly()
 		CancelPendingRecompileRequests(/*bInStopAcceptingNewRequests*/ true);
 		CookOnTheFlyRequestManager->Shutdown();
 		CookOnTheFlyRequestManager.Reset();
+
+		// Tear the network server down here, while this object is intact. Left to the destructor, a client that
+		// reconnects during exit could still be served a RecompileShaders request by a connection thread after the
+		// members that handler touches had been destroyed.
+		CookOnTheFlyNetworkServer.Reset();
 
 		ShutdownCookSession();
 
