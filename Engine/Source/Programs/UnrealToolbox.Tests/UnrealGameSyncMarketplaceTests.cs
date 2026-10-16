@@ -101,7 +101,7 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
-		readonly DirectoryReference _tempRoot = new DirectoryReference(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(UnrealGameSyncMarketplaceTests), Guid.NewGuid().ToString("N")));
+		readonly DirectoryReference _tempRoot = new DirectoryReference(Path.Combine(TestDirectories.GetTempPath(), "UnrealToolbox.Tests", nameof(UnrealGameSyncMarketplaceTests), Guid.NewGuid().ToString("N")));
 
 		public void Dispose()
 		{

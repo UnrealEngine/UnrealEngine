@@ -21,7 +21,7 @@ namespace UnrealToolbox.Tests
 		[InlineData("\"installHandoffProbe\":true,\"installHandoffProbe\":true", true, true, false)]
 		public void ProbeRequiresExplicitHelperAndUpgradeFamily(string field, bool helper, bool family, bool valid)
 		{
-			string root = Path.Combine(Path.GetTempPath(), "toolbox-probe-" + Guid.NewGuid().ToString("N"));
+			string root = Path.Combine(TestDirectories.GetTempPath(), "toolbox-probe-" + Guid.NewGuid().ToString("N"));
 			Directory.CreateDirectory(root);
 			try
 			{
@@ -59,7 +59,7 @@ namespace UnrealToolbox.Tests
 		[InlineData("coordinator.cmd", true, false, false, false)]
 		public void HandoffRequiresAnExplicitVisibleContainedExecutable(string handoff, bool manualInstall, bool requiresElevation, bool hidden, bool valid, bool nativeRepair = false)
 		{
-			string root = Path.Combine(Path.GetTempPath(), "toolbox-handoff-" + Guid.NewGuid().ToString("N"));
+			string root = Path.Combine(TestDirectories.GetTempPath(), "toolbox-handoff-" + Guid.NewGuid().ToString("N"));
 			Directory.CreateDirectory(root);
 			try
 			{

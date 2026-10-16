@@ -95,6 +95,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public async Task StalledClientTimesOutAndDoesNotBlockTheNextClient()
 		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Tool update commands currently require Windows.");
 			string pipeName = "ToolUpdateTests." + Guid.NewGuid().ToString("N");
 			int handled = 0;
 			await using ToolUpdateServer server = new ToolUpdateServer(request =>
@@ -118,6 +119,7 @@ namespace UnrealToolbox.Tests
 		[InlineData(true)]
 		public async Task ServerShutdownDoesNotWaitForAnIdleOrIncompleteClient(bool connect)
 		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Tool update commands currently require Windows.");
 			string pipeName = "ToolUpdateTests." + Guid.NewGuid().ToString("N");
 			int handled = 0;
 			ToolUpdateServer server = new ToolUpdateServer(request =>
@@ -149,6 +151,7 @@ namespace UnrealToolbox.Tests
 		[InlineData("identity")]
 		public async Task RecoverableListenerFailureBacksOffBeforeAcceptingAnotherClient(string failure)
 		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Tool update commands currently require Windows.");
 			string pipeName = "ToolUpdateTests." + Guid.NewGuid().ToString("N");
 			Exception exception = failure switch
 			{
@@ -283,6 +286,7 @@ namespace UnrealToolbox.Tests
 		[InlineData(true)]
 		public async Task LoggingFailureDoesNotEscapeListenerShutdown(bool clientError)
 		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Tool update commands currently require Windows.");
 			string pipeName = "ToolUpdateTests." + Guid.NewGuid().ToString("N");
 			ListenerLogger logger = new ListenerLogger(throwOnLog: true);
 			NamedPipeServerStream Create() => clientError ? CreatePipe(pipeName) : throw new InvalidOperationException("Injected listener bug.");
@@ -303,6 +307,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public async Task RepeatedMalformedAndDisconnectedClientsDoNotApplyListenerBackoff()
 		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Tool update commands currently require Windows.");
 			string pipeName = "ToolUpdateTests." + Guid.NewGuid().ToString("N");
 			int backoffs = 0;
 			int handled = 0;
@@ -343,6 +348,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public async Task DelayedReaderStillReceivesTheResponseBeforePipeReuse()
 		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Tool update commands currently require Windows.");
 			string pipeName = "ToolUpdateTests." + Guid.NewGuid().ToString("N");
 			TaskCompletionSource handled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			NamedPipeServerStream? serverPipe = null;
@@ -370,6 +376,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public async Task RejectedClientCanKeepItsHandleOpenWithoutBlockingTheNextClient()
 		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Tool update commands currently require Windows.");
 			string pipeName = "ToolUpdateTests." + Guid.NewGuid().ToString("N");
 			await using ToolUpdateServer server = new ToolUpdateServer(Ready, NullLogger<ToolUpdateServer>.Instance, pipeName);
 			server.Start();
@@ -384,6 +391,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public async Task UnrelatedHandlerCancellationReturnsAnErrorAndKeepsTheListenerAvailable()
 		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Tool update commands currently require Windows.");
 			string pipeName = "ToolUpdateTests." + Guid.NewGuid().ToString("N");
 			int requests = 0;
 			await using ToolUpdateServer server = new ToolUpdateServer(request =>
@@ -432,6 +440,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public async Task ClientHoldingACompletedResponseOpenIsStillBoundedByTheRequestDeadline()
 		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Tool update commands currently require Windows.");
 			string pipeName = "ToolUpdateTests." + Guid.NewGuid().ToString("N");
 			await using ToolUpdateServer server = new ToolUpdateServer(Ready, NullLogger<ToolUpdateServer>.Instance, pipeName);
 			server.Start();
@@ -448,6 +457,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public async Task ASecondRequestOnTheSameConnectionIsNotExecuted()
 		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Tool update commands currently require Windows.");
 			string pipeName = "ToolUpdateTests." + Guid.NewGuid().ToString("N");
 			int handled = 0;
 			await using ToolUpdateServer server = new ToolUpdateServer(request =>

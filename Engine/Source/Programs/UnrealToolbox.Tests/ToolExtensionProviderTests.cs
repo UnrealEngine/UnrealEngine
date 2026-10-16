@@ -1645,6 +1645,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void FilterIconConversionPreservesAlphaAndAppliesOneColor()
 		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "System.Drawing requires Windows.");
 			using System.Drawing.Bitmap sourceBitmap = new System.Drawing.Bitmap(2, 1, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
 			sourceBitmap.SetPixel(0, 0, System.Drawing.Color.FromArgb(128, 240, 64, 32));
 			sourceBitmap.SetPixel(1, 0, System.Drawing.Color.FromArgb(0, 16, 32, 64));
@@ -1669,6 +1670,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void FilterIconConversionDropsDarkNeutralExecutableBackdrop()
 		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "System.Drawing requires Windows.");
 			using System.Drawing.Bitmap sourceBitmap = new System.Drawing.Bitmap(3, 1, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
 			sourceBitmap.SetPixel(0, 0, System.Drawing.Color.FromArgb(255, 24, 24, 28));
 			sourceBitmap.SetPixel(1, 0, System.Drawing.Color.FromArgb(255, 80, 40, 20));

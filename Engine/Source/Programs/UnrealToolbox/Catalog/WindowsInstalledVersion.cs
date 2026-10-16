@@ -92,8 +92,9 @@ namespace UnrealToolbox
 		}
 
 		internal static string? ReadArpDisplayVersion(WindowsArpDisplayVersionConfig? config, Action<Exception>? failureLogger = null)
-			=> ReadArpDisplayVersion(OperatingSystem.IsWindows(), config, ReadArpDisplayVersionValue, failureLogger);
+			=> OperatingSystem.IsWindows() ? ReadArpDisplayVersion(true, config, ReadArpDisplayVersionValue, failureLogger) : null;
 
+		[SupportedOSPlatform("windows")]
 		internal static string? ReadArpDisplayVersion(bool isWindows, WindowsArpDisplayVersionConfig? config, ArpDisplayVersionReader arpDisplayVersionReader, Action<Exception>? failureLogger = null)
 		{
 			if (!isWindows || config == null || !TryGetRegistryHive(config.Hive, out RegistryHive hive) || !TryGetRegistryView(config.View, out RegistryView view) || String.IsNullOrWhiteSpace(config.Key))
@@ -130,6 +131,7 @@ namespace UnrealToolbox
 				&& !path.Contains('/', StringComparison.Ordinal)
 				&& !path.Contains(':', StringComparison.Ordinal);
 
+		[SupportedOSPlatform("windows")]
 		static bool TryGetRegistryHive(string hiveName, out RegistryHive hive)
 		{
 			if (String.Equals(hiveName, "currentUser", StringComparison.Ordinal))
@@ -146,6 +148,7 @@ namespace UnrealToolbox
 			return false;
 		}
 
+		[SupportedOSPlatform("windows")]
 		static bool TryGetRegistryView(string viewName, out RegistryView view)
 		{
 			if (String.Equals(viewName, "registry32", StringComparison.Ordinal))

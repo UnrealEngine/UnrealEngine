@@ -137,7 +137,7 @@ namespace UnrealToolbox.Tests
 		{
 			_previousSyncContext = SynchronizationContext.Current;
 			SynchronizationContext.SetSynchronizationContext(null);
-			_tempRoot = new DirectoryReference(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(ToolCatalogTests), Guid.NewGuid().ToString("N")));
+			_tempRoot = new DirectoryReference(Path.Combine(TestDirectories.GetTempPath(), "UnrealToolbox.Tests", nameof(ToolCatalogTests), Guid.NewGuid().ToString("N")));
 			_configFile = FileReference.Combine(_tempRoot, "Tools.json");
 			_toolsDir = DirectoryReference.Combine(_tempRoot, "Tools");
 		}
@@ -970,7 +970,7 @@ namespace UnrealToolbox.Tests
 			async Task ControlledStateWriter(FileReference file, byte[] data, CancellationToken cancellationToken)
 			{
 				stateWriteEntered.TrySetResult();
-				await releaseStateWrite.Task;
+				await releaseStateWrite.Task.WaitAsync(TimeSpan.FromSeconds(30));
 				FileReference.WriteAllBytes(file, data);
 			}
 
@@ -1901,7 +1901,7 @@ namespace UnrealToolbox.Tests
 			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000209"));
 			DirectoryReference directory = CreateManagedStagingDirectory(toolId, deploymentId);
 			FileReference.WriteAllText(FileReference.Combine(directory, "ObservedTool.exe"), String.Empty);
-			FileReference.WriteAllText(FileReference.Combine(directory, "Toolbox.json"), """{"installedVersion":{"windowsFileVersionPath":"ObservedTool"}}""");
+			FileReference.WriteAllText(FileReference.Combine(directory, "Toolbox.json"), """{"installedVersion":{"windowsFileVersionPath":"ObservedTool.exe"}}""");
 			WriteState(new PersistedToolState(toolId, deploymentId, ManagedToolsRoot: _toolsDir.FullName));
 			bool available = true;
 			int versionReads = 0;
@@ -5286,7 +5286,7 @@ namespace UnrealToolbox.Tests
 				if (Interlocked.Increment(ref stateWriteCount) == 1)
 				{
 					terminalWriteEntered.TrySetResult();
-					await releaseTerminalWrite.Task;
+					await releaseTerminalWrite.Task.WaitAsync(TimeSpan.FromSeconds(30));
 				}
 				FileReference.WriteAllBytes(file, data);
 			}
@@ -5402,7 +5402,7 @@ namespace UnrealToolbox.Tests
 			{
 				Assert.Equal("/x", startInfo.ArgumentList[0]);
 				runnerStarted.TrySetResult();
-				await releaseRunner.Task;
+				await releaseRunner.Task.WaitAsync(TimeSpan.FromSeconds(30));
 				return new MsiProcessResult(true, true, false, 1603, null);
 			};
 			MsiPackageProductCodeReader packageReader = (FileReference _, out string productCode) =>
@@ -7894,7 +7894,7 @@ namespace UnrealToolbox.Tests
 			{
 				InstalledVersion = new ToolInstalledVersionConfig
 				{
-					WindowsFileVersionPath = "ObservedTool",
+					WindowsFileVersionPath = "ObservedTool.exe",
 				},
 			};
 			CurrentToolDeploymentInfo current = MakeCurrent("toolbox-deployment", config);

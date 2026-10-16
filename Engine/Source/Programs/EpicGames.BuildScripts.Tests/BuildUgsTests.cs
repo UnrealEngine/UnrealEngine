@@ -3,7 +3,7 @@
 using System.Reflection;
 using AutomationTool;
 using EpicGames.BuildGraph;
-using EpicGames.BuildScripts.Graphs;
+using EpicGames.BuildScripts.Tools;
 using EpicGames.Core;
 using EpicGames.Horde.Utilities;
 using Microsoft.VisualStudio.TestTools.UnitTesting;

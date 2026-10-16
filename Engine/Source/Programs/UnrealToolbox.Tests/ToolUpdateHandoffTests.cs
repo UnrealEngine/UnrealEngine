@@ -28,7 +28,7 @@ namespace UnrealToolbox.Tests
 		const string NewProductCode = "22222222-2222-4222-8222-222222222222";
 		int _installerCalls;
 		int _downloadCalls;
-		readonly DirectoryReference _root = new DirectoryReference(Path.Combine(Path.GetTempPath(), "ToolUpdateHandoffTests", Guid.NewGuid().ToString("N")));
+		readonly DirectoryReference _root = new DirectoryReference(Path.Combine(TestDirectories.GetTempPath(), "ToolUpdateHandoffTests", Guid.NewGuid().ToString("N")));
 
 		public ToolUpdateHandoffTests()
 		{
@@ -462,6 +462,7 @@ namespace UnrealToolbox.Tests
 		[InlineData(6, "process_capture_failed")]
 		public async Task NativeProcessCaptureFailureReturnsAnActionableRejectionWithoutReservingTheTool(int errorCode, string expectedState)
 		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Tool update commands currently require Windows.");
 			await using ToolCatalog catalog = CreateCatalog();
 			catalog.SetMarketplaceTools(new[] { MakeTool() });
 			IToolUpdateProcessWait FailCapture(int[] _) => throw new Win32Exception(errorCode);
@@ -489,6 +490,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public async Task LostAcknowledgementKeepsTheAcceptedHandoffGuarded()
 		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Tool update commands currently require Windows.");
 			await using ToolCatalog catalog = CreateCatalog();
 			catalog.SetMarketplaceTools(new[] { MakeTool() });
 			ProcessWait processWait = new ProcessWait();
@@ -594,6 +596,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public async Task PipeRoundTripUsesAnIsolatedTestEndpoint()
 		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Tool update commands currently require Windows.");
 			string pipeName = "ToolUpdateTests." + Guid.NewGuid().ToString("N");
 			ToolUpdateResponse expected = new ToolUpdateResponse(true, "ready", "test", ToolName, "1.0.0", "2.0.0", LatestId, true);
 			await using ToolUpdateServer server = new ToolUpdateServer(request =>
@@ -610,6 +613,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public async Task RequestFailureDoesNotDisableSubsequentCliRequests()
 		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Tool update commands currently require Windows.");
 			string pipeName = "ToolUpdateTests." + Guid.NewGuid().ToString("N");
 			int requests = 0;
 			await using ToolUpdateServer server = new ToolUpdateServer(_ =>
@@ -637,6 +641,7 @@ namespace UnrealToolbox.Tests
 		[InlineData("truncated-payload")]
 		public async Task MalformedRequestDoesNotDisableTheNextClient(string failure)
 		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Tool update commands currently require Windows.");
 			string pipeName = "ToolUpdateTests." + Guid.NewGuid().ToString("N");
 			int handled = 0;
 			await using ToolUpdateServer server = new ToolUpdateServer(_ =>

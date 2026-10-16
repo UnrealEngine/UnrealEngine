@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Runtime.Versioning;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
@@ -194,6 +195,11 @@ namespace UnrealToolbox
 
 		static byte[]? ExtractAssociatedIconBytes(string fileName)
 		{
+			if (!OperatingSystem.IsWindowsVersionAtLeast(6, 1))
+			{
+				return null;
+			}
+
 			try
 			{
 				using DrawingIcon? icon = DrawingIcon.ExtractAssociatedIcon(fileName);
@@ -215,6 +221,11 @@ namespace UnrealToolbox
 
 		internal static byte[]? TryCreateMonochromeIconBytes(byte[] iconBytes, Color color)
 		{
+			if (!OperatingSystem.IsWindowsVersionAtLeast(6, 1))
+			{
+				return null;
+			}
+
 			try
 			{
 				using MemoryStream inputStream = new MemoryStream(iconBytes);
@@ -241,6 +252,7 @@ namespace UnrealToolbox
 			}
 		}
 
+		[SupportedOSPlatform("windows6.1")]
 		static bool ShouldRemoveDarkBackground(DrawingBitmap bitmap)
 		{
 			int visiblePixelCount = 0;

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Reflection;
+using System.Runtime.Versioning;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -473,25 +474,28 @@ namespace UnrealToolbox
 
 			if (OperatingSystem.IsWindows())
 			{
-				string exeFile = Path.ChangeExtension(Assembly.GetExecutingAssembly().Location, ".exe");
-				RegisterProtocolHandlers(protocols, protocol =>
+				RegisterProtocolHandlers(protocols, RegisterProtocol, _logger);
+			}
+		}
+
+		[SupportedOSPlatform("windows")]
+		static void RegisterProtocol(string protocol)
+		{
+			string exeFile = Path.ChangeExtension(Assembly.GetExecutingAssembly().Location, ".exe");
+			using (RegistryKey baseKey = Registry.CurrentUser.CreateSubKey($"SOFTWARE\\Classes\\{protocol}"))
+			{
+				baseKey.SetValue(null, $"URL:{protocol} protocol");
+				baseKey.SetValue("URL Protocol", "");
+
+				using (RegistryKey iconKey = baseKey.CreateSubKey("DefaultIcon"))
 				{
-					using (RegistryKey baseKey = Registry.CurrentUser.CreateSubKey($"SOFTWARE\\Classes\\{protocol}"))
-					{
-						baseKey.SetValue(null, $"URL:{protocol} protocol");
-						baseKey.SetValue("URL Protocol", "");
+					iconKey.SetValue(null, $"\"{exeFile}\",0");
+				}
 
-						using (RegistryKey iconKey = baseKey.CreateSubKey("DefaultIcon"))
-						{
-							iconKey.SetValue(null, $"\"{exeFile}\",0");
-						}
-
-						using (RegistryKey commandKey = baseKey.CreateSubKey("shell\\open\\command"))
-						{
-							commandKey.SetValue(null, GetProtocolCommand(exeFile));
-						}
-					}
-				}, _logger);
+				using (RegistryKey commandKey = baseKey.CreateSubKey("shell\\open\\command"))
+				{
+					commandKey.SetValue(null, GetProtocolCommand(exeFile));
+				}
 			}
 		}
 

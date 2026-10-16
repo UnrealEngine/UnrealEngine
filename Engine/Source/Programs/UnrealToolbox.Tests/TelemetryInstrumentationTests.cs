@@ -28,7 +28,7 @@ namespace UnrealToolbox.Tests
 		{
 			_previousSyncContext = SynchronizationContext.Current;
 			SynchronizationContext.SetSynchronizationContext(null);
-			_tempRoot = new DirectoryReference(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(TelemetryInstrumentationTests), Guid.NewGuid().ToString("N")));
+			_tempRoot = new DirectoryReference(Path.Combine(TestDirectories.GetTempPath(), "UnrealToolbox.Tests", nameof(TelemetryInstrumentationTests), Guid.NewGuid().ToString("N")));
 			_configFile = FileReference.Combine(_tempRoot, "Tools.json");
 			_toolsDir = DirectoryReference.Combine(_tempRoot, "Tools");
 		}
@@ -732,7 +732,7 @@ namespace UnrealToolbox.Tests
 		{
 			RecordingTelemetry telemetry = new RecordingTelemetry();
 			int extractionCalls = 0;
-			await using ToolCatalog catalog = new ToolCatalog(Array.Empty<IToolMarketplace>(), NullLogger<ToolCatalog>.Instance, telemetry, CreateBuilder(telemetry), NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir, toolProcessIdProbe: _ => 123);
+			await using ToolCatalog catalog = new ToolCatalog(Array.Empty<IToolMarketplace>(), NullLogger<ToolCatalog>.Instance, telemetry, CreateBuilder(telemetry), NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir, isWindows: () => true, toolProcessIdProbe: _ => 123);
 			CurrentToolDeploymentInfo current = MakeCurrent(new ToolConfig());
 			DirectoryReference.CreateDirectory(current.Dir!);
 			MarketplaceToolDeployment latest = new MarketplaceToolDeployment(new ToolDeploymentId(BinaryId.Parse("000000000000000000000002")), "2.0")

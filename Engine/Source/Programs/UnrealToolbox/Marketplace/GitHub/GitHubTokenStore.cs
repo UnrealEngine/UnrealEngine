@@ -54,7 +54,7 @@ namespace UnrealToolbox
 					{
 						byte[] cipherText = Convert.FromBase64String(encoded);
 						byte[] entropy = GetEntropy(hostname);
-						byte[] plainText = ProtectedData.Unprotect(cipherText, entropy, DataProtectionScope.CurrentUser);
+						byte[] plainText = OperatingSystem.IsWindows() ? ProtectedData.Unprotect(cipherText, entropy, DataProtectionScope.CurrentUser) : throw new PlatformNotSupportedException("GitHub token storage currently requires Windows.");
 						token = Encoding.UTF8.GetString(plainText);
 						return !String.IsNullOrEmpty(token);
 					}
@@ -91,7 +91,7 @@ namespace UnrealToolbox
 
 					byte[] plainText = Encoding.UTF8.GetBytes(token);
 					byte[] entropy = GetEntropy(hostname);
-					byte[] cipherText = ProtectedData.Protect(plainText, entropy, DataProtectionScope.CurrentUser);
+					byte[] cipherText = OperatingSystem.IsWindows() ? ProtectedData.Protect(plainText, entropy, DataProtectionScope.CurrentUser) : throw new PlatformNotSupportedException("GitHub token storage currently requires Windows.");
 					entries[hostname] = Convert.ToBase64String(cipherText);
 
 					WriteStore(entries);
