@@ -13,7 +13,9 @@
 #include "HAL/PlatformTime.h"
 #include "Misc/AssertionMacros.h"
 
+#ifndef UE_TASK_TIMING_ENABLE
 #define UE_TASK_TIMING_ENABLE 0
+#endif
 
 #if UE_TASK_TIMING_ENABLE
 
