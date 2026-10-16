@@ -389,7 +389,7 @@ void FIKRetargetRelativeIKOp::Run(
 		// Update delta accumulators for next frame
 		// TODO: Handle invsourcescell better since it's used in so many places now
 		const double InvSourceScale = (Settings.bIgnoreSourceScale) ? 1.0 / SourceScale : 1.0;
-		UpdateConstraintNodeDeltas(SolverContext, SolveDeltas, IntersectDeltas, FloorResults, InvSourceScale, Settings.bPropDampingWithPushOut);
+		UpdateConstraintNodeDeltas(SolverContext, SolveDeltas, IntersectDeltas, FloorResults, InvSourceScale, Settings.PropDampingWithPushOut);
 		
 		// Mark damping initialized after first solve/apply
 		if (Settings.bSolveWithPropDamping && !bPropDampingInitialized)
@@ -1549,6 +1549,7 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 	const TArray<FRelativeBodyEdgeNodeData>& GraphEdgeNodes = GraphData.EdgeNodes;
 	
 	FTransform FloorTfm;
+	FVector FloorNormal;
 	bool bApplyPropFloorPushout = Settings.bEnablePropFloorPushout && GraphFloorNodeIndex!=INDEX_NONE && NodeFrameData[GraphFloorNodeIndex].Weight>0.0;
 	if (bApplyPropFloorPushout)
 	{
@@ -1556,6 +1557,7 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 		FVector FloorOffset;
 		GetFloorData(FloorOrient, FloorOffset);
 		FloorTfm = BuildFloorTransform(FloorOrient, FloorOffset, 1.0);
+		FloorNormal = FloorOrient.RotateVector(FVector::UpVector);
 	}
 	
 	TArray<FVector> GluedBodyDelta;
@@ -1650,8 +1652,6 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 							const double FloorDist = FRelativeBodyVolumeHelpers::ComputeClosestFloorWeightedVolumes(DistOffset, SurfaceA, PlanePt, ApplyBoneTfm, FloorTfm, PinShapes, Settings.SmoothMinK, 1.0);
 							if (FloorDist > 0.0)
 							{
-								const FQuat FloorOrient = FloorTfm.GetRotation();
-								const FVector FloorNormal = FloorOrient.RotateVector(FVector::UpVector);
 								UpdateDelta += FloorDist * FloorNormal;
 							}
 						}
@@ -1664,26 +1664,23 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 							
 							FRelativeBodyTransform SourcePropTfm;
 							FRelativeBodyTransform TargetPropTfm;
-							ComputeBodyTransform(SourcePropTfm, NodeFrameData[TargetNodeIdx].SourceOffsetTfm, SourceBoneTfm, FQuat::Identity, 1.0);
+							ComputeBodyTransform(SourcePropTfm, NodeFrameData[TargetNodeIdx].SourceOffsetTfm, SourceBoneTfm, FQuat::Identity, SourceScale);
 							ComputeBodyTransform(TargetPropTfm, NodeFrameData[TargetNodeIdx].TargetOffsetTfm, ApplyBoneTfm, NodeFrameData[TargetNodeIdx].TargetDeltaRot);
 							FVector SourceWorldLowestPoint = ApplyBodyTransform(SourcePropTfm, LocalLowestPoint);
 							FVector TargetWorldLowestPoint = ApplyBodyTransform(TargetPropTfm, LocalLowestPoint);
 							
-							const FQuat FloorOrient = FloorTfm.GetRotation();
-							const FVector FloorNormal = FloorOrient.RotateVector(FVector::UpVector);
 							const FVector SourcePlaneVec = FloorTfm.GetTranslation() - SourceWorldLowestPoint;
 							const FVector TargetPlaneVec = FloorTfm.GetTranslation() - TargetWorldLowestPoint;
-							const double SourceFloorDist = FVector::DotProduct(SourcePlaneVec, FloorNormal)*SourceScale;
+							const double SourceFloorDist = FVector::DotProduct(SourcePlaneVec, FloorNormal);
 							const double TargetFloorDist = FVector::DotProduct(TargetPlaneVec, FloorNormal);
-							
-							
-							if (TargetFloorDist > 0.0) // Floor pushout part
+							const double FloorRelativeScale = (FloorNormal*ApplyBoneTfm.GetScale3D()/SourceBoneTfm.GetScale3D()).Length();
+							if (SourceFloorDist>-Settings.FloorThreshold*Settings.DistHalfPointLambda) // Keep on ground part
 							{
-								UpdateDelta += TargetFloorDist * FloorNormal;
+								UpdateDelta += (TargetFloorDist-SourceFloorDist*FloorRelativeScale) * FloorNormal;
 							}
-							else if (-SourceFloorDist <= Settings.FloorThreshold*Settings.DistHalfPointLambda) // Keep on ground part
+							else if (TargetFloorDist > 0.0) // Floor pushout part
 							{
-								UpdateDelta += (TargetFloorDist-SourceFloorDist)*FloorNormal;
+								UpdateDelta += TargetFloorDist* FloorNormal;
 							}
 						}
 					}

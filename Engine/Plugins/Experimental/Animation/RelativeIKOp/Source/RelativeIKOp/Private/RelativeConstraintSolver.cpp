@@ -1139,7 +1139,7 @@ void UpdateConstraintNodeDeltas(
 	const TArray<FVector>& IntersectDeltas,
 	const TArray<FNodeFloorResult>& NodeFloorResults,
 	const double InvSourceScale,
-	bool bSolveWithPushOutDamping)
+	const double SolveWithPushOutDamping)
 {
 	TArray<FNodeTargetDeltaData>& OutDeltaData = SolverContext.DeltaData;
 	
@@ -1201,10 +1201,10 @@ void UpdateConstraintNodeDeltas(
 			// Damping needs fast accumulation to handle proportion diffs
 			// TODO: Find a generalization/better way to estimate fixed offsets for proportion differences
 			const FVector AccumWeight = (NodeFrameData[TargetNodeIdx].bIsDamped) ? FVector::OneVector : BlendWeight;
-			if (bSolveWithPushOutDamping && NodeFrameData[TargetNodeIdx].bIsDamped)
+			if (SolveWithPushOutDamping>0.0 && NodeFrameData[TargetNodeIdx].bIsDamped)
 			{
 				// IntersectDelta is only 0.25 added into damping posit for smoothness
-				OutDeltaData[TargetNodeIdx].AccumDeltaPos += AccumWeight * (PosDelta+0.25*OutDeltaData[TargetNodeIdx].PrevIntersectDelta);
+				OutDeltaData[TargetNodeIdx].AccumDeltaPos += AccumWeight * (PosDelta+0.25*SolveWithPushOutDamping*OutDeltaData[TargetNodeIdx].PrevIntersectDelta);
 			}
 			else
 			{
