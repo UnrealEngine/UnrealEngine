@@ -78,6 +78,23 @@ namespace UE::UAF
 		float AttributeSmoothingTime = 0.0f;
 
 
+		/** Array of curve outputs, produced from the attributes of the Auto-Encoder */
+		UPROPERTY(EditAnywhere, Category = "Additional Outputs")
+		TArray<FUAFAnimDatabasePoseCurveOutput> CurveOutputs;
+
+		/** Array of animation attribute outputs, produced from the attributes of the Auto-Encoder */
+		UPROPERTY(EditAnywhere, Category = "Additional Outputs")
+		TArray<FUAFAnimDatabasePoseAttributeOutput> AttributeOutputs;
+
+		/** Array of Anim Notify outputs, produced from the Event attributes of the Auto-Encoder */
+		UPROPERTY(EditAnywhere, Category = "Additional Outputs")
+		TArray<FUAFAnimDatabasePoseAnimNotifyOutput> AnimNotifyOutputs;
+
+		/** Array of Anim Notify State outputs, produced from the attributes of the Auto-Encoder */
+		UPROPERTY(EditAnywhere, Category = "Additional Outputs")
+		TArray<FUAFAnimDatabasePoseAnimNotifyStateOutput> AnimNotifyStateOutputs;
+
+
 		/** If to clamp to zero root velocities that are below a given threshold */
 		UPROPERTY(EditAnywhere, Category = "Root Velocity Deadzone")
 		bool bApplyRootVelocityDeadzone = true;
@@ -104,6 +121,7 @@ namespace UE::UAF
 
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
+		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 
 #if UAF_TRACE_ENABLED
 		UE_API virtual FString GetDebugName() const override;
