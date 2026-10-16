@@ -181,6 +181,7 @@ namespace UE::UAF::AnimNodeEditor
 			.HAlign(HAlign_Fill)
 			[
 				SNew(SUAFAnimNodeDescSelector)
+					.Visibility(this, &FUAFAnimNodeDescExDetails::GetBaseNodeSelectorVisibility)
 					.OnGetSelection(this, &FUAFAnimNodeDescExDetails::GetBaseNodeSelection)
 					.OnSetAsset(this, &FUAFAnimNodeDescExDetails::SetBaseNodeFromAsset)
 					.OnSetStruct(this, &FUAFAnimNodeDescExDetails::OnBaseNodeTypePicked)
@@ -395,6 +396,34 @@ namespace UE::UAF::AnimNodeEditor
 		}
 
 		return Selection;
+	}
+
+	EVisibility FUAFAnimNodeDescExDetails::GetBaseNodeSelectorVisibility() const
+	{
+		if (!DataListHandle.IsValid() || !DataListHandle->IsValidHandle())
+		{
+			return EVisibility::Visible;
+		}
+
+		bool bShowAssetWidget = true;
+
+		DataListHandle->EnumerateConstRawData([&bShowAssetWidget](const void* RawData, const int32, const int32)
+			{
+				if (const FUAFAnimNodeDescEx* DataList = static_cast<const FUAFAnimNodeDescEx*>(RawData))
+				{
+					if (const FUAFAnimNodeDesc* BaseDesc = DataList->GetBase().GetPtr())
+					{
+						if (const IUAFAnimNodeDescHasAsset* HasAsset = Cast<IUAFAnimNodeDescHasAsset>(BaseDesc))
+						{
+							bShowAssetWidget = HasAsset->ShowAssetWidget();
+						}
+					}
+				}
+
+				return bShowAssetWidget; // stop at the first desc that hides it
+			});
+
+		return bShowAssetWidget ? EVisibility::Visible : EVisibility::Collapsed;
 	}
 
 	void FUAFAnimNodeDescExDetails::OnClearBaseNode()

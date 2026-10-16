@@ -130,16 +130,16 @@ namespace UE::UAF
 #endif
 	{
 		GENERATED_BODY()
+		
+		// The databases to search, resolved as one unit to support binding.
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
+		FBindableContainer Databases = FBindableContainer::Make<TArray<TObjectPtr<UObject>>>();
 
 		// Variable reference to read the pose history from, written by a Pose History node. Only needed to
 		// reach a collector this node does not sit under: left unset, the node takes the history off the
 		// nearest Pose History node above it through IUAFAnimNodePoseHistory.
 		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 		FAnimNextVariableReference PoseHistory;
-
-		// The databases to search, resolved as one unit to support binding.
-		UPROPERTY(EditAnywhere, Category = Properties)
-		FBindableContainer Databases = FBindableContainer::Make<TArray<TObjectPtr<UObject>>>();
 
 		// @todo: let the node make its own transition node for the blend stack. This needs FUAFBlendStackNode::TransitionTo
 		// to accept a FUAFAnimNodePtr as the transition. Until then, the node uses the Transition property below.
@@ -161,7 +161,7 @@ namespace UE::UAF
 		FBindableFloat SearchThrottleTime = 0.f;
 
 		// Effective range of play rate that can be applied to the animations.
-		UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.2", ClampMax = "3.0", UIMin = "0.2", UIMax = "3.0", ShowOnNode))
+		UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.2", ClampMax = "3.0", UIMin = "0.2", UIMax = "3.0"))
 		FFloatInterval PlayRate = FFloatInterval(1.f, 1.f);
 
 		//UPROPERTY(EditAnywhere, Category = Settings)
@@ -234,5 +234,8 @@ namespace UE::UAF
 		// NAME_None keeps Databases editable in place: unlike the single-asset player nodes, motion matching
 		// searches an array of databases, which the header's single-slot asset selector can't represent.
 		virtual FName GetAssetPropertyName() const override { return NAME_None; }
+
+		// A bound Databases input has no constant asset for the selector to show or replace
+		virtual bool ShowAssetWidget() const override { return !Databases.HasBinding(); }
 	};
 }

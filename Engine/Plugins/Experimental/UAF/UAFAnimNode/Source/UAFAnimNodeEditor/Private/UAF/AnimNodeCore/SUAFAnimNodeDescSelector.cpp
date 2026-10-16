@@ -132,10 +132,16 @@ namespace UE::UAF::AnimNodeEditor
 				StructProperty != nullptr && StructProperty->Struct == FBindableObject::StaticStruct())
 			{
 				const FBindableObject* BindableObject = StructProperty->ContainerPtrToValuePtr<FBindableObject>(Temp.GetMemory());
-				return BindableObject != nullptr ? BindableObject->GetObjectClass() : nullptr;
+				if (const UClass* BindableClass = BindableObject != nullptr ? BindableObject->GetObjectClass() : nullptr)
+				{
+					return BindableClass;
+				}
 			}
 
-			return nullptr;
+			// A type with no single asset property (e.g. motion matching's database array) still takes whatever asset
+			// class its factory registration names, provided there is just the one.
+			const TArray<UClass*> RegisteredClasses = FUAFAnimNodeDataFactory::GetRegisteredObjectClasses(const_cast<UScriptStruct*>(StructType));
+			return RegisteredClasses.Num() == 1 ? RegisteredClasses[0] : nullptr;
 		}
 
 		// A quick-filter button shown above the asset picker
@@ -160,6 +166,7 @@ namespace UE::UAF::AnimNodeEditor
 				{ TEXT("UAFLayerStack"),          LOCTEXT("FilterLayerStack", "Layer Stack") },
 				{ TEXT("UAFAnimChooserTable"),    LOCTEXT("FilterChooserTable", "Chooser Table") },
 				{ TEXT("ProxyAsset"),             LOCTEXT("FilterProxyAsset", "Proxy Asset") },
+				{ TEXT("PoseSearchDatabase"),     LOCTEXT("FilterPoseSearchDatabase", "Pose Search Database") },
 			};
 
 			TMap<FName, const UClass*> RegisteredByName;

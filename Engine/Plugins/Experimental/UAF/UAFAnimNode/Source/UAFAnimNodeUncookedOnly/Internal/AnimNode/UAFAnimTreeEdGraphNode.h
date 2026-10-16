@@ -94,6 +94,9 @@ public:
 	/** Whether this node's descriptor is built around an asset */
 	UE_API bool IsAssetBacked() const;
 
+	/** Whether an asset backed descriptor wants its asset selector shown in its current state */
+	UE_API bool ShowAssetWidget() const;
+
 	/** Problems the last compile reported against this node. Empty means the node is fine. */
 	const TArray<FUAFAnimTreeNodeMessage>& GetCompilerMessages() const
 	{

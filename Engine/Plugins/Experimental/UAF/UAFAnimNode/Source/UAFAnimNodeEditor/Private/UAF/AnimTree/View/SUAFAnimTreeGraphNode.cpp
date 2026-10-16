@@ -317,20 +317,33 @@ namespace UE::UAF::AnimNodeEditor
 	TSharedRef<SWidget> SUAFAnimTreeGraphNode::CreateAssetSelector()
 	{
 		// Custom Asset selector for Anim Nodes with anim asset quick filtering etc.
+		// The outer box always stays visible: a collapsed widget drops its fill slot out of the pin row, which would pull
+		// the output pins over to the left
 		return SNew(SBox)
-			.MinDesiredWidth(Private::AssetSelectorWidth)
-			.IsEnabled(this, &SUAFAnimTreeGraphNode::IsNodeEditable)
 			[
-				SNew(SUAFAnimNodeDescSelector)
-					.OnGetSelection(this, &SUAFAnimTreeGraphNode::GetSelectorSelection)
-					.OnSetAsset(this, &SUAFAnimTreeGraphNode::OnAssetSelected)
-					.OnGetNodeTypes_Static(&UncookedOnly::AnimTreeGraph::GetInstantiableDescStructs)
-					.AssetReferenceFilter(AssetReferenceFilter)
-					.ThumbnailPool(UThumbnailManager::Get().GetSharedThumbnailPool())
-					.ThumbnailSize(Private::AssetSelectorThumbnailSize)
-					.AllowAssetContextMenu(false)
-					.ShowOtherNodesMenu(false)
+				SNew(SBox)
+					.MinDesiredWidth(Private::AssetSelectorWidth)
+					.IsEnabled(this, &SUAFAnimTreeGraphNode::IsNodeEditable)
+					// Polled rather than built in, since binding the asset input doesn't rebuild the node's widgets
+					.Visibility(this, &SUAFAnimTreeGraphNode::GetAssetSelectorVisibility)
+					[
+						SNew(SUAFAnimNodeDescSelector)
+							.OnGetSelection(this, &SUAFAnimTreeGraphNode::GetSelectorSelection)
+							.OnSetAsset(this, &SUAFAnimTreeGraphNode::OnAssetSelected)
+							.OnGetNodeTypes_Static(&UncookedOnly::AnimTreeGraph::GetInstantiableDescStructs)
+							.AssetReferenceFilter(AssetReferenceFilter)
+							.ThumbnailPool(UThumbnailManager::Get().GetSharedThumbnailPool())
+							.ThumbnailSize(Private::AssetSelectorThumbnailSize)
+							.AllowAssetContextMenu(false)
+							.ShowOtherNodesMenu(false)
+					]
 			];
+	}
+
+	EVisibility SUAFAnimTreeGraphNode::GetAssetSelectorVisibility() const
+	{
+		const UUAFAnimTreeEdGraphNode* Node = GetAnimTreeNode();
+		return (Node != nullptr && Node->ShowAssetWidget()) ? EVisibility::Visible : EVisibility::Collapsed;
 	}
 
 	TSharedRef<SWidget> SUAFAnimTreeGraphNode::CreateExpansionToggle()

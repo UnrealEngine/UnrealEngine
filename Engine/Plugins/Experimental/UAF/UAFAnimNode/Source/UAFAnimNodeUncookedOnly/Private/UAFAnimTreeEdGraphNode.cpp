@@ -148,6 +148,19 @@ bool UUAFAnimTreeEdGraphNode::IsAssetBacked() const
 	return false;
 }
 
+bool UUAFAnimTreeEdGraphNode::ShowAssetWidget() const
+{
+	if (const UE::UAF::FUAFAnimNodeDesc* Desc = NodeData.GetPtr<UE::UAF::FUAFAnimNodeDesc>())
+	{
+		if (const UE::UAF::IUAFAnimNodeDescHasAsset* HasAsset = UE::UAF::Cast<UE::UAF::IUAFAnimNodeDescHasAsset>(Desc))
+		{
+			return HasAsset->ShowAssetWidget();
+		}
+	}
+
+	return false;
+}
+
 void UUAFAnimTreeEdGraphNode::AddCompilerMessage(EMessageSeverity::Type Severity, FString Message)
 {
 	CompilerMessages.Emplace(Severity, MoveTemp(Message));
