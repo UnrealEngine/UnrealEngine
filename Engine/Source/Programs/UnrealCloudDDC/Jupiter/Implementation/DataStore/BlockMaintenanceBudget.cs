@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Buffers;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -16,6 +17,7 @@ internal sealed class BlockMaintenanceBudget(long maxBytes = 256L * 1024 * 1024,
 	// Standalone evaluation fallback. Production stores receive their service-owned budget.
 	internal static BlockMaintenanceBudget Shared { get; } = new();
 	private readonly Lock _gate = new();
+	internal const int ColdWriteBufferBytes = 1024 * 1024;
 	private long _scratchBytes;
 	private long _retiredBytes;
 	private int _operations;
@@ -24,6 +26,13 @@ internal sealed class BlockMaintenanceBudget(long maxBytes = 256L * 1024 * 1024,
 	public int WaitingOperations => Volatile.Read(ref _waitingOperations);
 	public long MaxBytes { get; } = maxBytes > 0 ? maxBytes : throw new ArgumentOutOfRangeException(nameof(maxBytes));
 	private readonly int _maxOperations = maxOperations > 0 ? maxOperations : throw new ArgumentOutOfRangeException(nameof(maxOperations));
+
+	// Only the 1 MiB bucket is used, bounding idle retention separately from active scratch.
+	private readonly ArrayPool<byte> _coldWriteBuffers = ArrayPool<byte>.Create(ColdWriteBufferBytes, maxOperations);
+
+	internal byte[] RentColdWriteBuffer() => _coldWriteBuffers.Rent(ColdWriteBufferBytes);
+
+	internal void ReturnColdWriteBuffer(byte[] buffer) => _coldWriteBuffers.Return(buffer);
 
 	public (long ScratchBytes, long RetiredBytes, int Operations) Usage
 	{

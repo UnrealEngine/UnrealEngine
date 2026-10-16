@@ -21,6 +21,150 @@ namespace Jupiter.Tests.Unit;
 public class BlockPayloadPagingTests
 {
 	[TestMethod]
+	public void ColdWritePoolReusesReturnedBufferWithoutSharingActiveRentals()
+	{
+		BlockMaintenanceBudget budget = new(maxOperations: 2);
+		byte[] first = budget.RentColdWriteBuffer();
+		byte[] second = budget.RentColdWriteBuffer();
+		budget.ReturnColdWriteBuffer(first);
+		byte[] reused = budget.RentColdWriteBuffer();
+		try
+		{
+			Assert.AreSame(first, reused);
+			Assert.AreNotSame(second, reused);
+			Assert.AreEqual(BlockMaintenanceBudget.ColdWriteBufferBytes, reused.Length);
+			Assert.AreEqual(BlockMaintenanceBudget.ColdWriteBufferBytes, second.Length);
+		}
+		finally
+		{
+			budget.ReturnColdWriteBuffer(reused);
+			budget.ReturnColdWriteBuffer(second);
+		}
+	}
+
+	[TestMethod]
+	public async Task ColdOutputReusePreservesDifferentBlocksAndShortFinalBlockAsync()
+	{
+		using Fixture fixture = new(targetBlockBytes: 4 * 1024 * 1024);
+		byte[] output = fixture.Budget.RentColdWriteBuffer();
+		fixture.Budget.ReturnColdWriteBuffer(output);
+		List<(byte Key, byte[] Payload, DateTime Timestamp)> entries = new();
+		DateTime timestamp = DateTime.UtcNow;
+		for (byte key = 1; key <= 8; key++)
+		{
+			entries.Add((key, Payload(key, 400 * 1024 + key), timestamp));
+		}
+		await fixture.Store.BulkLoadFromDiskAsync(EntriesAsync(entries.ToArray()), fixture.Settings.DiskBackedRebuild,
+			fixture.SpoolRoot, NullLogger.Instance, default);
+		Assert.AreEqual(3, fixture.Storage.Statistics.Files, "Three-row blocks force repeated rentals and a short final block.");
+		AssertColdWriteBufferReturned(fixture.Budget, output);
+		Assert.AreEqual(0L, fixture.Budget.Usage.ScratchBytes);
+		foreach ((byte key, byte[] payload, DateTime _) in entries)
+		{
+			using BlockPartitionStore.ReadLease read = fixture.Store.CaptureRead(Key(key))!;
+			CollectionAssert.AreEqual(payload, (await read.ReadAsync(false, default)).GetFirstRow());
+		}
+		fixture.Store.Clear();
+		fixture.Storage.Sweep();
+		Assert.AreEqual(0L, fixture.Storage.Statistics.DiskBytes);
+		Assert.AreEqual(0L, fixture.Storage.Statistics.ResidentBytes);
+		Assert.AreEqual(0, Directory.GetFiles(PartitionReplaySpool.GetDirectory(fixture.SpoolRoot)).Length);
+	}
+
+	[TestMethod]
+	public async Task ColdOutputRentalReturnsWhenWriterCreationFailsAsync()
+	{
+		using Fixture fixture = new(diskBytes: 200, targetBlockBytes: 4 * 1024 * 1024);
+		byte[] output = fixture.Budget.RentColdWriteBuffer();
+		fixture.Budget.ReturnColdWriteBuffer(output);
+		await Assert.ThrowsExactlyAsync<BlockPayloadUnavailableException>(() => fixture.Store.BulkLoadFromDiskAsync(
+			EntriesAsync((1, Payload(1, 1024 * 1024), DateTime.UtcNow)), fixture.Settings.DiskBackedRebuild,
+			fixture.SpoolRoot, NullLogger.Instance, default));
+		AssertColdWriteBufferReturned(fixture.Budget, output);
+		Assert.AreEqual(0L, fixture.Budget.Usage.ScratchBytes);
+		Assert.AreEqual(0L, fixture.Storage.Statistics.DiskBytes);
+		Assert.IsTrue(fixture.Store.IsEmpty);
+		await fixture.Store.BulkLoadAsync(EntriesAsync((1, Payload(1, 40), DateTime.UtcNow)));
+		Assert.AreEqual(1, fixture.Store.Count);
+	}
+
+	[TestMethod]
+	[DataRow(1024 * 1024 + 37)]
+	[DataRow(4 * 1024 * 1024 + 37)]
+	public async Task ColdBatchesPreserveRecordsAcrossWindowsAndSpoolGapsAsync(int middleBytes)
+	{
+		using Fixture fixture = new(targetBlockBytes: 4 * 1024 * 1024);
+		byte[][] payloads = new[] { Payload(1, 1024 * 1024 - 37), Payload(2, 1024 * 1024 + 77), Payload(3, middleBytes - 24) };
+		DateTime timestamp = DateTime.UtcNow;
+		await fixture.Store.BulkLoadFromDiskAsync(EntriesAsync(
+			(1, payloads[0], timestamp), (2, Payload(9, 43), timestamp), (3, payloads[2], timestamp),
+			(2, payloads[1], timestamp), (4, Payload(4, 37), timestamp), (4, Array.Empty<byte>(), timestamp)),
+			fixture.Settings.DiskBackedRebuild, fixture.SpoolRoot, NullLogger.Instance, default);
+		Assert.AreEqual(3, fixture.Store.Count);
+		Assert.IsFalse(fixture.Store.ContainsKey(Key(4)));
+		for (byte key = 1; key <= 3; key++)
+		{
+			using BlockPartitionStore.ReadLease read = fixture.Store.CaptureRead(Key(key))!;
+			Assert.AreEqual(timestamp, read.Metadata.LastLogWriteTimeUtc);
+			Assert.IsTrue(read.Metadata.IsFinalized);
+			Assert.IsTrue(read.Metadata.Header.Span.SequenceEqual(payloads[key - 1].AsSpan(0, 24)));
+			CollectionAssert.AreEqual(payloads[key - 1], (await read.ReadAsync(false, default)).GetFirstRow());
+		}
+		Assert.AreEqual(0L, fixture.Storage.Statistics.ResidentBytes);
+		Assert.AreEqual(0L, fixture.Budget.Usage.ScratchBytes);
+		fixture.Store.Clear();
+		fixture.Storage.Sweep();
+		Assert.AreEqual(0L, fixture.Storage.Statistics.DiskBytes);
+		Assert.AreEqual(0, Directory.GetFiles(PartitionReplaySpool.GetDirectory(fixture.SpoolRoot)).Length);
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task ColdBatchFailureAfterWritingReleasesPrivateFilesAndScratchAsync(bool cancel)
+	{
+		using CancellationTokenSource cancellation = new();
+		int validated = 0;
+		using Fixture fixture = new(targetBlockBytes: 4 * 1024 * 1024, validatePayloadHeader: (header, length) =>
+		{
+			DataStoreRefRecord.ValidatePayloadHeader(header, length);
+			if (++validated == 2)
+			{
+				if (cancel)
+				{
+					cancellation.Cancel();
+				}
+				else
+				{
+					throw new InvalidDataException("Injected second-row header validation failure.");
+				}
+			}
+		});
+		byte[] output = fixture.Budget.RentColdWriteBuffer();
+		fixture.Budget.ReturnColdWriteBuffer(output);
+		Task build = fixture.Store.BulkLoadFromDiskAsync(EntriesAsync(
+			(1, Payload(1, 1024 * 1024 + 13), DateTime.UtcNow), (2, Payload(2, 40), DateTime.UtcNow),
+			(3, Payload(3, 40), DateTime.UtcNow)), fixture.Settings.DiskBackedRebuild, fixture.SpoolRoot, NullLogger.Instance, cancellation.Token);
+		if (cancel)
+		{
+			await Assert.ThrowsAsync<OperationCanceledException>(() => build);
+		}
+		else
+		{
+			await Assert.ThrowsExactlyAsync<InvalidDataException>(() => build);
+		}
+		Assert.AreEqual(2, validated);
+		Assert.IsTrue(fixture.Store.IsEmpty);
+		Assert.AreEqual(0L, fixture.Budget.Usage.ScratchBytes);
+		AssertColdWriteBufferReturned(fixture.Budget, output);
+		fixture.Storage.Sweep();
+		Assert.AreEqual(0L, fixture.Storage.Statistics.DiskBytes);
+		Assert.AreEqual(0, Directory.GetFiles(PartitionReplaySpool.GetDirectory(fixture.SpoolRoot)).Length);
+		await fixture.Store.BulkLoadAsync(EntriesAsync((1, Payload(1, 40), DateTime.UtcNow)));
+		Assert.AreEqual(1, fixture.Store.Count);
+	}
+
+	[TestMethod]
 	[DataRow(false)]
 	[DataRow(true)]
 	public async Task ColdReplayChecksumsHandleMixedWindowSizesAsync(bool captureRefMetadata)
@@ -835,6 +979,19 @@ public class BlockPayloadPagingTests
 		}
 		internal void Tick() => Volatile.Read(ref _tick)!.Invoke();
 	}
+	private static void AssertColdWriteBufferReturned(BlockMaintenanceBudget budget, byte[] expected)
+	{
+		byte[] actual = budget.RentColdWriteBuffer();
+		try
+		{
+			Assert.AreSame(expected, actual, "The single pooled output buffer must be returned after packing finishes.");
+		}
+		finally
+		{
+			budget.ReturnColdWriteBuffer(actual);
+		}
+	}
+
 	private sealed class Fixture : IDisposable
 	{
 		internal string Root { get; } = Path.Combine(Path.GetTempPath(), "jupiter-paging-tests", Guid.NewGuid().ToString("N"));
@@ -843,7 +1000,9 @@ public class BlockPayloadPagingTests
 		internal TestClock Clock { get; } = new();
 		internal BlockPayloadStorage Storage { get; }
 		internal BlockPartitionStore Store { get; }
-		internal Fixture(long? diskBytes = null, long cacheBytes = 4096, bool captureRefMetadata = true, int targetBlockBytes = 128, int maxBlockRecords = 3)
+		internal BlockMaintenanceBudget Budget { get; } = new();
+		internal Fixture(long? diskBytes = null, long cacheBytes = 4096, bool captureRefMetadata = true,
+			int targetBlockBytes = 128, int maxBlockRecords = 3, PayloadHeaderValidator? validatePayloadHeader = null)
 		{
 			Settings = new()
 			{
@@ -860,7 +1019,7 @@ public class BlockPayloadPagingTests
 			IOptionsMonitor<DataStoreSettings> options = Mock.Of<IOptionsMonitor<DataStoreSettings>>(o => o.CurrentValue == Settings);
 			BufferedPayloadOptions buffers = new() { FilesystemTempPayloadRoot = SpoolRoot };
 			Storage = new(options, Mock.Of<IOptionsMonitor<BufferedPayloadOptions>>(o => o.CurrentValue == buffers), NullLogger<BlockPayloadStorage>.Instance) { Clock = Clock };
-			Store = new(options, new BlockPartitionStoreOptions { PagePayloads = true, PayloadHeaderLength = captureRefMetadata ? DataStoreRefRecord.PayloadHeaderLength : 0, ValidatePayloadHeader = captureRefMetadata ? DataStoreRefRecord.ValidatePayloadHeader : null, TargetBlockBytes = targetBlockBytes, MaxBlockRecords = maxBlockRecords, MaxPendingBytes = 1024, MaxPendingEntries = 100 }, new BlockMaintenanceBudget(), null, Storage);
+			Store = new(options, new BlockPartitionStoreOptions { PagePayloads = true, PayloadHeaderLength = captureRefMetadata ? DataStoreRefRecord.PayloadHeaderLength : 0, ValidatePayloadHeader = validatePayloadHeader ?? (captureRefMetadata ? DataStoreRefRecord.ValidatePayloadHeader : null), TargetBlockBytes = targetBlockBytes, MaxBlockRecords = maxBlockRecords, MaxPendingBytes = 1024, MaxPendingEntries = 100 }, Budget, null, Storage);
 		}
 		public void Dispose()
 		{

@@ -56,7 +56,7 @@ internal sealed partial class BlockPartitionStore
 					bytes = checked(bytes + length);
 					rows++;
 				}
-				long scratch = (UsesPayloadFiles ? Math.Max(_options.PayloadHeaderLength, Math.Min(bytes, 1024 * 1024)) : (long)bytes) + (long)rows * (Unsafe.SizeOf<Row>() + Unsafe.SizeOf<BlockRecordIndex<Location>.Entry>() + (UsesPayloadFiles ? Unsafe.SizeOf<BlockPayloadRow>() + _options.PayloadHeaderLength : 0));
+				long scratch = (UsesPayloadFiles ? (long)Math.Max(_options.PayloadHeaderLength, Math.Min(bytes, 1024 * 1024)) + Math.Min(bytes, BlockMaintenanceBudget.ColdWriteBufferBytes) : bytes) + (long)rows * (Unsafe.SizeOf<Row>() + Unsafe.SizeOf<BlockRecordIndex<Location>.Entry>() + (UsesPayloadFiles ? Unsafe.SizeOf<BlockPayloadRow>() + _options.PayloadHeaderLength : 0));
 				using BlockMaintenanceBudget.Lease reservation = await _budget.ReserveAsync(scratch, token, allowOversizedRecord: rows == 1);
 				if (UsesPayloadFiles)
 				{
@@ -98,75 +98,105 @@ internal sealed partial class BlockPartitionStore
 		PartitionBuildArray<KeyValuePair<DataStorePartitionKey, PartitionSpoolEntry>> sorted, PartitionBuildArray<int> readOrder,
 		BlockRecordIndex<Location>.SortedBuilder directory, PartitionReplaySpool spool, int first, int count, int bytes, CancellationToken token)
 	{
-		await using BlockPayloadStorage.Writer writer = await _payloadStorage!.CreateAsync(bytes, _residentPayload, token);
-		byte[] buffer = new byte[Math.Max(_options.PayloadHeaderLength, Math.Min(bytes, 1024 * 1024))];
-		Row[] rows = new Row[count];
-		BlockPayloadRow[] payloadRows = new BlockPayloadRow[count];
-		byte[] headers = new byte[checked(count * _options.PayloadHeaderLength)];
-		long id = Interlocked.Increment(ref s_nextBlockId);
-		int offset = 0;
-		long windowOffset = -1;
-		int windowLength = 0;
-		PartitionSpoolEntry last = sorted[readOrder[first + count - 1]].Value;
-		long lastEnd = last.Offset + last.Length;
-		XxHash3? hash = null;
-		for (int row = 0; row < count; row++)
-		{
-			int position = readOrder[first + row];
-			(DataStorePartitionKey key, PartitionSpoolEntry entry) = sorted[position];
-			BlockPayloadChecksum checksum = default;
-			for (int copied = 0; copied < entry.Length;)
-			{
-				long positionInSpool = entry.Offset + copied;
-				int required = copied == 0 ? Math.Max(1, _options.PayloadHeaderLength) : 1;
-				if (positionInSpool < windowOffset || positionInSpool + required > windowOffset + windowLength)
-				{
-					windowOffset = positionInSpool;
-					windowLength = (int)Math.Min(buffer.Length, lastEnd - windowOffset);
-					await spool.ReadExactlyAsync(windowOffset, buffer.AsMemory(0, windowLength), token);
-				}
-				int bufferOffset = (int)(positionInSpool - windowOffset);
-				int length = Math.Min(windowLength - bufferOffset, entry.Length - copied);
-				if (copied == 0)
-				{
-					CopyPayloadHeader(buffer.AsSpan(bufferOffset, length), entry.Length, headers.AsSpan(row * _options.PayloadHeaderLength, _options.PayloadHeaderLength));
-				}
-				if (length == entry.Length)
-				{
-					// Most rows fit in the read window; avoid incremental state and reset costs for them.
-					checksum = BlockPayloadChecksum.Compute(buffer.AsSpan(bufferOffset, length));
-				}
-				else
-				{
-					hash ??= new XxHash3();
-					hash.Append(buffer.AsSpan(bufferOffset, length));
-					if (copied + length == entry.Length)
-					{
-						checksum = new(hash.GetCurrentHashAsUInt64());
-						hash.Reset();
-					}
-				}
-				await writer.Stream.WriteAsync(buffer.AsMemory(bufferOffset, length), token);
-				copied += length;
-			}
-			rows[row] = new(key, entry.Ticks, offset, entry.Length, entry.Finalized);
-			payloadRows[row] = new(checksum);
-			directory.Set(position, new(key, new(id, row)));
-			offset += entry.Length;
-		}
-		BlockPayloadStorage.PayloadFile file = await writer.CompleteAsync(token);
+		bool reuseOutput = bytes >= BlockMaintenanceBudget.ColdWriteBufferBytes;
+		byte[] output = reuseOutput ? _budget.RentColdWriteBuffer() : new byte[bytes];
 		try
 		{
-			built.AddBlock(new(id, null, rows, _budget, file, payloadRows, headers) { LiveRows = count, LiveBytes = bytes });
+			await using BlockPayloadStorage.Writer writer = await _payloadStorage!.CreateAsync(bytes, _residentPayload, token);
+			byte[] buffer = new byte[Math.Max(_options.PayloadHeaderLength, Math.Min(bytes, 1024 * 1024))];
+			int buffered = 0;
+			Row[] rows = new Row[count];
+			BlockPayloadRow[] payloadRows = new BlockPayloadRow[count];
+			byte[] headers = new byte[checked(count * _options.PayloadHeaderLength)];
+			long id = Interlocked.Increment(ref s_nextBlockId);
+			int offset = 0;
+			long windowOffset = -1;
+			int windowLength = 0;
+			PartitionSpoolEntry last = sorted[readOrder[first + count - 1]].Value;
+			long lastEnd = last.Offset + last.Length;
+			XxHash3? hash = null;
+			for (int row = 0; row < count; row++)
+			{
+				token.ThrowIfCancellationRequested();
+				int position = readOrder[first + row];
+				(DataStorePartitionKey key, PartitionSpoolEntry entry) = sorted[position];
+				BlockPayloadChecksum checksum = default;
+				for (int copied = 0; copied < entry.Length;)
+				{
+					long positionInSpool = entry.Offset + copied;
+					int required = copied == 0 ? Math.Max(1, _options.PayloadHeaderLength) : 1;
+					if (positionInSpool < windowOffset || positionInSpool + required > windowOffset + windowLength)
+					{
+						windowOffset = positionInSpool;
+						windowLength = (int)Math.Min(buffer.Length, lastEnd - windowOffset);
+						await spool.ReadExactlyAsync(windowOffset, buffer.AsMemory(0, windowLength), token);
+					}
+					int bufferOffset = (int)(positionInSpool - windowOffset);
+					int length = Math.Min(windowLength - bufferOffset, entry.Length - copied);
+					if (copied == 0)
+					{
+						CopyPayloadHeader(buffer.AsSpan(bufferOffset, length), entry.Length, headers.AsSpan(row * _options.PayloadHeaderLength, _options.PayloadHeaderLength));
+					}
+					if (length == entry.Length)
+					{
+						// Most rows fit in the read window; avoid incremental state and reset costs for them.
+						checksum = BlockPayloadChecksum.Compute(buffer.AsSpan(bufferOffset, length));
+					}
+					else
+					{
+						hash ??= new XxHash3();
+						hash.Append(buffer.AsSpan(bufferOffset, length));
+						if (copied + length == entry.Length)
+						{
+							checksum = new(hash.GetCurrentHashAsUInt64());
+							hash.Reset();
+						}
+					}
+					// Omit superseded spool gaps while coalescing surviving bytes into bounded writes.
+					for (int written = 0; written < length;)
+					{
+						int chunk = Math.Min(output.Length - buffered, length - written);
+						buffer.AsSpan(bufferOffset + written, chunk).CopyTo(output.AsSpan(buffered));
+						buffered += chunk;
+						written += chunk;
+						if (buffered == output.Length)
+						{
+							await writer.Stream.WriteAsync(output, token);
+							buffered = 0;
+						}
+					}
+					copied += length;
+				}
+				rows[row] = new(key, entry.Ticks, offset, entry.Length, entry.Finalized);
+				payloadRows[row] = new(checksum);
+				directory.Set(position, new(key, new(id, row)));
+				offset += entry.Length;
+			}
+			if (buffered != 0)
+			{
+				await writer.Stream.WriteAsync(output.AsMemory(0, buffered), token);
+			}
+			BlockPayloadStorage.PayloadFile file = await writer.CompleteAsync(token);
+			try
+			{
+				built.AddBlock(new(id, null, rows, _budget, file, payloadRows, headers) { LiveRows = count, LiveBytes = bytes });
+			}
+			catch
+			{
+				file.Retire();
+				throw;
+			}
+			built._logicalBytes += bytes;
+			built._packedBytes += bytes;
+			built._flushCopiedBytes += bytes;
+			built._flushCount++;
 		}
-		catch
+		finally
 		{
-			file.Retire();
-			throw;
+			if (reuseOutput)
+			{
+				_budget.ReturnColdWriteBuffer(output);
+			}
 		}
-		built._logicalBytes += bytes;
-		built._packedBytes += bytes;
-		built._flushCopiedBytes += bytes;
-		built._flushCount++;
 	}
 }
