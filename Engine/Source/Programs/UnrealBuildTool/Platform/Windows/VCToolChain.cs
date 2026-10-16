@@ -729,6 +729,11 @@ namespace UnrealBuildTool
 				Arguments.Add("/Zc:checkGwOdr");
 			}
 
+			if (Target.WindowsPlatform.bStrictVolatileConformance)
+			{
+				Arguments.Add("/volatile:iso");
+			}
+
 			// Ignore secure CRT warnings on Clang
 			if (Target.WindowsPlatform.Compiler.IsClang())
 			{
@@ -787,11 +792,6 @@ namespace UnrealBuildTool
 			if (Target.WindowsPlatform.bEnableInstrumentation)
 			{
 				AddDefinition(Arguments, "USING_INSTRUMENTATION=1");
-
-				// clang-cl defaults to /volatile:ms on x64, which makes volatile accesses acquire/release and hides races
-				// that are real on every other platform (where volatile has ISO semantics). Use ISO semantics so the
-				// race detector catches them.
-				Arguments.Add("/volatile:iso");
 
 				// EpicClang-cl provides instrumentation via -fepictsan.
 				if (Target.WindowsPlatform.Compiler == WindowsCompiler.EpicClang)
@@ -1088,12 +1088,6 @@ namespace UnrealBuildTool
 				// Define /arch:AVX[2,512] for the current compilation unit.  Machines without AVX support will crash on any SSE/AVX instructions if they run this compilation unit.
 				if (Target.WindowsPlatform.Compiler.IsMSVC())
 				{
-					// Downgrade AVX if unsupported by MSVC version
-					if (MinCpuArchX64 >= MinimumCpuArchitectureX64.AVX10_2 && EnvVars.CompilerVersion < new VersionNumber(14, 50))
-					{
-						MinCpuArchX64 = MinimumCpuArchitectureX64.AVX10_1;
-					}
-
 					Arguments.Add($"/arch:{MinCpuArchX64}".Replace('_', '.'));
 				}
 				else if (Target.WindowsPlatform.Compiler.IsClang())

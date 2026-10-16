@@ -675,6 +675,13 @@ namespace UnrealBuildTool
 		public bool bStrictODRViolationConformance { get; set; } = false;
 
 		/// <summary>
+		/// Enables ISO standard volatile semantics (/volatile:iso). When disabled, the compiler default of /volatile:ms is used, which gives volatile accesses acquire/release semantics and can hide races that occur on other platforms.
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		[XmlConfigFile(Category = "WindowsPlatform")]
+		public bool bStrictVolatileConformance { get; set; } = false;
+
+		/// <summary>
 		/// Volatile Metadata is enabled by default and improves x64 emulation on arm64, but may come at a small performance cost (/volatileMetadata-).
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
@@ -1249,9 +1256,12 @@ namespace UnrealBuildTool
 				Target.WindowsPlatform.Compiler = WindowsCompiler.EpicClang;
 			}
 
-			if (Target.WindowsPlatform.bEnableInstrumentation && Target.WindowsPlatform.Compiler != WindowsCompiler.EpicClang)
+			if (Target.WindowsPlatform.bEnableInstrumentation)
 			{
 				Target.WindowsPlatform.Compiler = WindowsCompiler.EpicClang;
+
+				// The race detector needs ISO semantics, otherwise /volatile:ms hides races that are real on every other platform.
+				Target.WindowsPlatform.bStrictVolatileConformance = true;
 			}
 
 			// Set the compiler version if necessary
