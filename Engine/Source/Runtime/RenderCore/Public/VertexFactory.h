@@ -667,6 +667,7 @@ public:
 	FVertexFactory(ERHIFeatureLevel::Type InFeatureLevel)
 		: FRenderResource(GetFeatureLevelShaderPlatform(InFeatureLevel))
 	{
+		ResolveShaderPlatformOnInit(InFeatureLevel);
 		for (int32 i = 0; i < UE_ARRAY_COUNT(PrimitiveIdStreamIndex); ++i)
 		{
 			PrimitiveIdStreamIndex[i] = INDEX_NONE;

@@ -220,6 +220,7 @@ void FTexture3DResource::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	if (ProxiedResource)
 	{
+		ResolvePendingTextureReference();
 		TextureRHI = ProxiedResource->TextureRHI;
 		RHICmdList.UpdateTextureReference(TextureReferenceRHI, TextureRHI);
 		SamplerStateRHI = ProxiedResource->SamplerStateRHI;

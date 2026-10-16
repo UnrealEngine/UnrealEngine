@@ -38,10 +38,14 @@ class FRenderResource
 public:
 	////////////////////////////////////////////////////////////////////////////////////
 
-	/** Controls initialization order of render resources. Early engine resources utilize the 'Pre' phase to avoid static init ordering issues. */
+	/**
+	 * Controls initialization order of render resources. Early engine resources utilize the 'Pre' phase to avoid static init ordering issues.
+	 * 'PreDefault' resources initialize after 'Pre' ones and before 'Default' ones, for resources that both depend on and are depended on.
+	 */
 	enum class EInitPhase : uint8
 	{
 		Pre,
+		PreDefault,
 		Default,
 		MAX
 	};
@@ -158,8 +162,16 @@ public:
 
 protected:
 	// Source of truth for this resource's shader platform; SP_NumPlatforms when unset. Drives GetFeatureLevel().
-	void SetShaderPlatform(EShaderPlatform InShaderPlatform) { ResourceShaderPlatform = InShaderPlatform; }
+	void SetShaderPlatform(EShaderPlatform InShaderPlatform)
+	{
+		ResourceShaderPlatform = InShaderPlatform;
+		PendingFeatureLevel = ERHIFeatureLevel::Num;
+	}
 	inline bool HasValidShaderPlatform() const { return ResourceShaderPlatform != SP_NumPlatforms; }
+
+	// For a resource constructed with a feature level before the RHI maps feature levels to shader platforms: the platform
+	// is resolved from it once the RHI exists, before the resource's RHI resources are created.
+	RENDERCORE_API void ResolveShaderPlatformOnInit(ERHIFeatureLevel::Type InFeatureLevel);
 
 #if WITH_EDITOR
 	inline EShaderPlatform GetShaderPlatform() const { return ResourceShaderPlatform != SP_NumPlatforms ? ResourceShaderPlatform : GMaxRHIShaderPlatform; }
@@ -208,6 +220,7 @@ protected:
 
 private:
 	static RENDERCORE_API bool ShouldFreeResourceObject(void* ResourceObject, FResourceArrayInterface* ResourceArray);
+	void ResolvePendingShaderPlatform();
 	static RENDERCORE_API FBufferRHIRef CreateRHIBufferInternal(
 		FRHICommandListBase& RHICmdList,
 		const TCHAR* InDebugName,
@@ -225,7 +238,9 @@ private:
 
 	int32 ListIndex;
 	EShaderPlatform ResourceShaderPlatform = SP_NumPlatforms;
-	EInitPhase InitPhase = EInitPhase::Default;
+	EInitPhase InitPhase : 4 = EInitPhase::Default;
+	uint8 PendingFeatureLevel : 4 = ERHIFeatureLevel::Num;
+	static_assert(ERHIFeatureLevel::Num < 16 && uint8(EInitPhase::MAX) < 16);
 
 public:
 	ERenderResourceState ResourceState = ERenderResourceState::Default;

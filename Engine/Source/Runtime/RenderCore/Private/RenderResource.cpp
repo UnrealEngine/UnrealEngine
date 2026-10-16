@@ -35,6 +35,8 @@ public:
 		{
 		case FRenderResource::EInitPhase::Pre:
 			return Get<FRenderResource::EInitPhase::Pre>();
+		case FRenderResource::EInitPhase::PreDefault:
+			return Get<FRenderResource::EInitPhase::PreDefault>();
 		default:
 			return Get<FRenderResource::EInitPhase::Default>();
 		}
@@ -116,6 +118,7 @@ void FRenderResource::ReleaseRHIForAllResources()
 {
 	const auto Lambda = [](FRenderResource* Resource) { check(Resource->IsInitialized()); Resource->ReleaseRHI(); };
 	FRenderResourceList::Get<FRenderResource::EInitPhase::Default>().ForEachReverse(Lambda);
+	FRenderResourceList::Get<FRenderResource::EInitPhase::PreDefault>().ForEachReverse(Lambda);
 	FRenderResourceList::Get<FRenderResource::EInitPhase::Pre>().ForEachReverse(Lambda);
 }
 
@@ -128,15 +131,23 @@ void FRenderResource::InitPreRHIResources()
 	RHICmdList.InitializeImmediateContexts();
 
 	FRenderResourceList& PreResourceList = FRenderResourceList::Get<FRenderResource::EInitPhase::Pre>();
+	FRenderResourceList& PreDefaultResourceList = FRenderResourceList::Get<FRenderResource::EInitPhase::PreDefault>();
 	FRenderResourceList& DefaultResourceList = FRenderResourceList::Get<FRenderResource::EInitPhase::Default>();
 
 	// Notify all initialized FRenderResources that there's a valid RHI device to create their RHI resources for now.
-	const auto Lambda = [&](FRenderResource* Resource) { Resource->InitRHI(RHICmdList); };
+	const auto Lambda = [&RHICmdList](FRenderResource* Resource)
+	{
+		// The RHI has mapped feature levels to shader platforms by now, though GIsRHIInitialized is not set yet.
+		Resource->ResolvePendingShaderPlatform();
+		Resource->InitRHI(RHICmdList);
+	};
 	PreResourceList.ForEach(Lambda);
+	PreDefaultResourceList.ForEach(Lambda);
 	DefaultResourceList.ForEach(Lambda);
 
 #if !PLATFORM_NEEDS_RHIRESOURCELIST
 	PreResourceList.Clear();
+	PreDefaultResourceList.Clear();
 	DefaultResourceList.Clear();
 #endif
 }
@@ -158,6 +169,7 @@ void FRenderResource::ChangeShaderPlatform(EShaderPlatform NewShaderPlatform)
 		};
 
 		FRenderResourceList::Get<FRenderResource::EInitPhase::Pre>().ForEach(Lambda);
+		FRenderResourceList::Get<FRenderResource::EInitPhase::PreDefault>().ForEach(Lambda);
 		FRenderResourceList::Get<FRenderResource::EInitPhase::Default>().ForEach(Lambda);
 	});
 }
@@ -195,6 +207,11 @@ FRHICommandListBase& FRenderResource::GetImmediateCommandList()
 
 void FRenderResource::InitResource(FRHICommandListBase& RHICmdList)
 {
+	if (GIsRHIInitialized)
+	{
+		ResolvePendingShaderPlatform();
+	}
+
 	if (ListIndex == INDEX_NONE)
 	{
 		int32 LocalListIndex = INDEX_NONE;
@@ -263,6 +280,24 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FRenderResource::FRenderResource(ERHIFeatureLevel::Type InFeatureLevel)
 	: FRenderResource(GetFeatureLevelShaderPlatform(InFeatureLevel))
 {
+	ResolveShaderPlatformOnInit(InFeatureLevel);
+}
+
+void FRenderResource::ResolveShaderPlatformOnInit(ERHIFeatureLevel::Type InFeatureLevel)
+{
+	check(InFeatureLevel <= ERHIFeatureLevel::Num);
+	if (!HasValidShaderPlatform())
+	{
+		PendingFeatureLevel = uint8(InFeatureLevel);
+	}
+}
+
+void FRenderResource::ResolvePendingShaderPlatform()
+{
+	if (!HasValidShaderPlatform() && PendingFeatureLevel != ERHIFeatureLevel::Num)
+	{
+		SetShaderPlatform(GetFeatureLevelShaderPlatform(ERHIFeatureLevel::Type(PendingFeatureLevel)));
+	}
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -511,6 +546,9 @@ void FTextureWithSRV::ReleaseRHI()
 FTextureReference::FTextureReference()
 	: TextureReferenceRHI(NULL)
 {
+	// The reference falls back to the global black texture, a Pre resource, and texture resources created before RHI
+	// initialization pick up their owner's reference in their own InitRHI, so it must initialize between the two.
+	SetInitPhase(EInitPhase::PreDefault);
 }
 
 FTextureReference::~FTextureReference()

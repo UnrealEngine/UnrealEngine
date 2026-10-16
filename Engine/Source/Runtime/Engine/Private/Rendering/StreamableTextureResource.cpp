@@ -224,6 +224,7 @@ void FStreamableTextureResource::InitRHI(FRHICommandListBase& RHICmdList)
 		CreateTexture(RHICmdList);
 	}
 
+	ResolvePendingTextureReference();
 	if (ensure(TextureReferenceRHI.IsValid()))
 	{
 		RHICmdList.UpdateTextureReference(TextureReferenceRHI, TextureRHI);

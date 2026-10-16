@@ -444,6 +444,10 @@ void UTexture::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
 			{
 				PrivateResourceRenderThread = NewResource;
 				NewResource->SetTextureReference(TextureReference.TextureReferenceRHI);
+				if (!TextureReference.TextureReferenceRHI.IsValid())
+				{
+					NewResource->SetPendingTextureReference(&TextureReference);
+				}
 				NewResource->InitResource(RHICmdList);
 			});
 

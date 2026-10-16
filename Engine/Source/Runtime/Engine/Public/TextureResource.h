@@ -149,6 +149,15 @@ public:
 		TextureReferenceRHI = TextureReference;
 	}
 
+	/**
+	 * For a resource created before RHI initialization, when the owner's texture reference has no RHI object yet:
+	 * InitRHI picks the reference up from here once it does.
+	 */
+	void SetPendingTextureReference(const FTextureReference* InTextureReference)
+	{
+		PendingTextureReference = InTextureReference;
+	}
+
 	FRHITextureReference* GetTextureReference() const
 	{
 		return TextureReferenceRHI;
@@ -163,6 +172,19 @@ protected :
 	// A FRHITextureReference to update whenever the FTexture::TextureRHI changes.
 	// It allows to prevent dereferencing the UAsset pointers when updating a texture resource.
 	FTextureReferenceRHIRef TextureReferenceRHI;
+
+	/** Takes the owner's texture reference RHI object if the resource was created before it existed. Call from InitRHI. */
+	void ResolvePendingTextureReference()
+	{
+		if (!TextureReferenceRHI.IsValid() && PendingTextureReference)
+		{
+			TextureReferenceRHI = PendingTextureReference->TextureReferenceRHI;
+		}
+		PendingTextureReference = nullptr;
+	}
+
+private:
+	const FTextureReference* PendingTextureReference = nullptr;
 };
 
 class FVirtualTexture2DResource : public FTextureResource
