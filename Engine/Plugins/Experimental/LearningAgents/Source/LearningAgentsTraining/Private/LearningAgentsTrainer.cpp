@@ -11,6 +11,7 @@
 #include "Engine/GameViewportClient.h"
 
 #if WITH_EDITOR
+#include "Editor.h"
 #include "Editor/EditorPerformanceSettings.h"
 #endif
 
@@ -18,6 +19,24 @@
 
 namespace UE::Learning::Agents
 {
+#if WITH_EDITOR
+	namespace Private
+	{
+		// A no-op for a handle that was already removed, since callers keep the state around between training runs
+		static void RemoveCPUThrottlingOptOut(const FDelegateHandle Handle)
+		{
+			if (Handle.IsValid() && GEditor)
+			{
+				GEditor->ShouldDisableCPUThrottlingDelegates.RemoveAllSwap(
+					[Handle](const UEditorEngine::FShouldDisableCPUThrottling& Delegate)
+					{
+						return Delegate.GetHandle() == Handle;
+					});
+			}
+		}
+	}
+#endif
+
 	ELearningAgentsTrainingDevice GetLearningAgentsTrainingDevice(const ETrainerDevice Device)
 	{
 		switch (Device)
@@ -73,7 +92,6 @@ namespace UE::Learning::Agents
 		UEditorPerformanceSettings* EditorPerformanceSettings = GetMutableDefault<UEditorPerformanceSettings>();
 		if (EditorPerformanceSettings)
 		{
-			OutGameSettingsState.bUseLessCPUInTheBackground = EditorPerformanceSettings->bThrottleCPUWhenNotForeground;
 			OutGameSettingsState.bEditorVSyncEnabled = EditorPerformanceSettings->bEnableVSync;
 		}
 #endif
@@ -112,10 +130,13 @@ namespace UE::Learning::Agents
 		}
 
 #if WITH_EDITOR
-		if (Settings.bDisableUseLessCPUInTheBackground && EditorPerformanceSettings)
+		Private::RemoveCPUThrottlingOptOut(OutGameSettingsState.CPUThrottlingOptOutHandle);
+		OutGameSettingsState.CPUThrottlingOptOutHandle.Reset();
+		if (Settings.bDisableUseLessCPUInTheBackground && GEditor)
 		{
-			EditorPerformanceSettings->bThrottleCPUWhenNotForeground = false;
-			EditorPerformanceSettings->PostEditChange();
+			OutGameSettingsState.CPUThrottlingOptOutHandle = GEditor->ShouldDisableCPUThrottlingDelegates.Add_GetRef(
+				UEditorEngine::FShouldDisableCPUThrottling::CreateLambda([]() { return true; }))
+				.GetHandle();
 		}
 
 		if (Settings.bDisableEditorVSync && EditorPerformanceSettings)
@@ -159,10 +180,11 @@ namespace UE::Learning::Agents
 		UEditorPerformanceSettings* EditorPerformanceSettings = GetMutableDefault<UEditorPerformanceSettings>();
 		if (EditorPerformanceSettings)
 		{
-			EditorPerformanceSettings->bThrottleCPUWhenNotForeground = Settings.bUseLessCPUInTheBackground;
 			EditorPerformanceSettings->bEnableVSync = Settings.bEditorVSyncEnabled;
 			EditorPerformanceSettings->PostEditChange();
 		}
+
+		Private::RemoveCPUThrottlingOptOut(Settings.CPUThrottlingOptOutHandle);
 #endif
 	}
 }

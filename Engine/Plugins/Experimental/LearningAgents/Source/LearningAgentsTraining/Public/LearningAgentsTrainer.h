@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Delegates/IDelegateInstance.h"
 #include "LearningTrainer.h"
 
 #include "LearningAgentsTrainer.generated.h"
@@ -84,7 +85,7 @@ namespace UE::Learning::Agents
 		bool bVSyncEnabled = true;
 		int32 ViewModeIndex = -1;
 
-		bool bUseLessCPUInTheBackground = true;
+		FDelegateHandle CPUThrottlingOptOutHandle;
 		bool bEditorVSyncEnabled = true;
 	};
 
