@@ -72,6 +72,16 @@ namespace UE::GameFeatures
 		const FText& GetGenericConnectionError();
 		const FText& GetGenericMountError();
 		const FText& GetGenericReleaseResult();
+
+		/**
+		 * Error code ending for a plugin loaded with bDoNotDownload that needs content, its own or a dependency's, that is not installed.
+		 * The error state is recoverable: requesting the plugin again with downloads allowed retries the transition. A dependency
+		 * keeps the options it was created with, so when the dependency reported it, that dependency must also be requested again.
+		 */
+		extern UE_API const TCHAR* const DownloadNotAllowed;
+
+		/** True if Result failed because bDoNotDownload prevented a download the plugin or one of its dependencies needed. */
+		[[nodiscard]] UE_API bool IsDownloadNotAllowed(const FResult& Result);
 	}
 }
 
