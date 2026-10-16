@@ -839,9 +839,11 @@ uLang::TSRef<uLang::CDiagnostics> CreateDiagnostics(const TSharedRef<ISolarisIde
 /* FVerseSymbolIndexSourceInjection
  *****************************************************************************/
  // Build a definition's qualified name relative to its enclosing package.
- // Precondition: Def is owned by a CModulePart, and therefore by a CAstPackage.
- // Guaranteed structurally by CollectFromPart's part-walk — CModuleParts always
- // have an enclosing package, while the shared CModule does not.
+ // Precondition: Def._EnclosingScope.GetPackage() is non-null. The compiler creates every
+ // definition inside a CModulePart (or a scope nested within one), and CModuleParts always
+ // belong to a CAstPackage — so this holds for definitions reached by the part-walk in
+ // CollectFromPart and for definitions resolved from identifiers in
+ // FVerseSymbolIndexReferenceVisitor alike.
 AUTORTFM_DISABLE static FString GetPackageRelativeQualifiedName(const uLang::CDefinition& Def)
 {
 	checkf(Def._EnclosingScope.GetPackage() != nullptr,
@@ -852,6 +854,90 @@ AUTORTFM_DISABLE static FString GetPackageRelativeQualifiedName(const uLang::CDe
 	// Empty ScopeStr means the def lives directly at the package root.
 	return ScopeStr.IsEmpty() ? DefName : (ScopeStr + TEXT(".") + DefName);
 }
+// Collects cross-package identifier references from a source-compiled package's AST.
+// Must run on the source pass: the later external pass compiles from digests, which
+// hold only the public interface (no function bodies) and report the digest as the file.
+struct AUTORTFM_DISABLE FVerseSymbolIndexReferenceVisitor : public uLang::SAstVisitor
+{
+	const uLang::CSemanticProgram& Program;
+	const uLang::CUTF8String& ConsumerPackageName;
+	// One TSV row per reference: "ConsumerFile\tReferencedSymbol\tQualifiedName\tReferencedPackage"
+	TArray<FString>& OutRows;
+
+	FVerseSymbolIndexReferenceVisitor(const uLang::CSemanticProgram& InProgram, const uLang::CUTF8String& InConsumerPackageName, TArray<FString>& InOutRows)
+		: Program(InProgram)
+		, ConsumerPackageName(InConsumerPackageName)
+		, OutRows(InOutRows)
+	{
+	}
+
+	virtual void Visit(const char* FieldName, uLang::CAstNode& AstNode) override
+	{
+		VisitElement(AstNode);
+	}
+
+	virtual void VisitElement(uLang::CAstNode& AstNode) override
+	{
+		switch (AstNode.GetNodeType())
+		{
+		case uLang::EAstNodeType::Identifier_Class:
+			if (const uLang::CClass* Class = static_cast<const uLang::CExprIdentifierClass&>(AstNode).GetClass(Program))
+			{
+				AddReference(AstNode, *Class);
+			}
+			break;
+		case uLang::EAstNodeType::Identifier_Function:
+			AddReference(AstNode, static_cast<const uLang::CExprIdentifierFunction&>(AstNode)._Function);
+			break;
+		case uLang::EAstNodeType::Identifier_Data:
+			AddReference(AstNode, static_cast<const uLang::CExprIdentifierData&>(AstNode)._DataDefinition);
+			break;
+		default:
+			break;
+		}
+		AstNode.VisitChildren(*this);
+	}
+
+	void AddReference(const uLang::CAstNode& IdentifierNode, const uLang::CDefinition& ReferencedDefinition)
+	{
+		// Non-null for any resolved identifier: definitions are always created inside a CModulePart,
+		// which always has an enclosing package (see GetPackageRelativeQualifiedName).
+		const uLang::CAstPackage* ReferencedPackage = ReferencedDefinition._EnclosingScope.GetPackage();
+		if (!ensureMsgf(ReferencedPackage, TEXT("VerseSymbolIndex: referenced definition '%s' has no enclosing package"), UTF8_TO_TCHAR(ReferencedDefinition.AsNameCString())))
+		{
+			return;
+		}
+		if (ReferencedPackage->_Name == ConsumerPackageName)
+		{
+			return;
+		}
+		// Skip the compiler's notional built-in package. With bodies included, every operator on a
+		// built-in type (+, -, =, <, ...) resolves there. Those definitions are created by the compiler,
+		// not by any .verse file, so no Verse change can rename or remove them and the breakage check
+		// never asks about them; recording them only bloats the blobs. Operators defined in Verse
+		// source (e.g. a vector3 '+' overload) live in normal packages and are still recorded.
+		if (ReferencedPackage == Program._BuiltInPackage.Get())
+		{
+			return;
+		}
+		const Verse::Vst::Node* VstNode = IdentifierNode.GetMappedVstNode();
+		if (!VstNode)
+		{
+			return;
+		}
+		const uLang::CUTF8String& ConsumerFile = VstNode->GetSnippetPath();
+		const char* SymbolName = ReferencedDefinition.AsNameCString();
+		if (ConsumerFile.IsEmpty() || !SymbolName || SymbolName[0] == '\0')
+		{
+			return;
+		}
+		OutRows.Add(FString::Printf(TEXT("%s\t%s\t%s\t%s"),
+			UTF8_TO_TCHAR(ConsumerFile.AsCString()),
+			UTF8_TO_TCHAR(SymbolName),
+			*GetPackageRelativeQualifiedName(ReferencedDefinition),
+			UTF8_TO_TCHAR(ReferencedPackage->_Name.AsCString())));
+	}
+};
 // Captures source file paths for definitions during SOURCE compilation passes.
 // When a package is compiled as "source" (not external/digest), the definitions'
 // VstNode->GetSnippetPath() returns the real .verse/.native.verse file path.
@@ -871,6 +957,9 @@ public:
 	// Accumulated across compile passes. Only populated for source-compiled packages.
 	TMap<FString, FString> DefSourcePaths;
 	// Path to write the DefSourcePaths map (TSV file). Set from command line.
+	// Cross-package references are appended per pass to source_references.tsv in the same
+	// directory (see Ingest). Deliberately NOT accumulated in memory: the commandlet deletes that
+	// file before each project compile, so its contents are exactly what this build source-compiled.
 	FString OutputPath;
 	// Stats
 	int32 IngestCount = 0;
@@ -1086,6 +1175,9 @@ bool FVerseSymbolIndexSourceInjection::Ingest(
 	}
 	int32 SourceCount = 0;
 	int32 ExternalCount = 0;
+	// Consumer PackageName → its cross-package reference rows, for packages source-compiled in
+	// THIS pass only (see FVerseSymbolIndexReferenceVisitor). Local on purpose — see OutputPath.
+	TMap<FString, TArray<FString>> PassReferences;
 	for (const uLang::TSRef<uLang::CAstCompilationUnit>& Unit : SemanticResult->_AstProject->OrderedCompilationUnits())
 	{
 		for (const uLang::TSRef<uLang::CAstPackage>& Package : Unit->Packages())
@@ -1097,6 +1189,13 @@ bool FVerseSymbolIndexSourceInjection::Ingest(
 			}
 			SourceCount++;
 			CollectFromPackage(*SemanticResult, *Package);
+			if (uLang::CAstPackage* AstPkg = Package->_RootModule ? Package->_RootModule->GetIrPackage() : nullptr)
+			{
+				TArray<FString>& Rows = PassReferences.FindOrAdd(UTF8_TO_TCHAR(Package->_Name.AsCString()));
+				Rows.Reset();
+				FVerseSymbolIndexReferenceVisitor Visitor(*SemanticResult, Package->_Name, Rows);
+				AstPkg->VisitChildren(Visitor);
+			}
 		}
 	}
 	SourcePackagesCaptured += SourceCount;
@@ -1122,6 +1221,50 @@ bool FVerseSymbolIndexSourceInjection::Ingest(
 		else
 		{
 			UE_LOGF(LogSolarisIde, Error, "VerseSymbolIndex: failed to write %d path entries to %ls", DefSourcePaths.Num(), *OutputPath);
+		}
+	}
+	// Same handoff for references. Two row shapes, both keyed by the consumer package:
+	//   "ConsumerPackage\t#captured"                                                 (one per source-compiled package)
+	//   "ConsumerPackage\tConsumerFile\tReferencedSymbol\tQualifiedName\tReferencedPackage"  (one per reference)
+	// The marker row lets the writer tell "captured from source with zero cross-package references"
+	// apart from "never captured", so only the latter falls back to the digest walk.
+	//
+	// APPENDED per pass, not overwritten from an accumulated map. The injection outlives every
+	// project compile in this editor process (startup compiles, earlier commandlet iterations), so
+	// an accumulated map would re-emit a package captured earlier even when THIS build did not
+	// source-compile it — and that stale marker would pass the commandlet's per-package check.
+	// Appending only what this pass compiled, into a file the commandlet deletes before each
+	// project, makes the file's contents exactly "captured during this build". If a package is
+	// source-compiled in several passes of one build, its marker and rows repeat; the loader
+	// treats each marker as a reset so the last pass wins.
+	if (!OutputPath.IsEmpty() && PassReferences.Num() > 0)
+	{
+		const FString ReferencesPath = FPaths::GetPath(OutputPath) / TEXT("source_references.tsv");
+		FString Content;
+		int32 RowCount = 0;
+		for (const TPair<FString, TArray<FString>>& Entry : PassReferences)
+		{
+			Content += Entry.Key + TEXT("\t#captured\n");
+			for (const FString& Row : Entry.Value)
+			{
+				Content += Entry.Key + TEXT("\t") + Row + TEXT("\n");
+				RowCount++;
+			}
+		}
+		const FString ParentDir = FPaths::GetPath(ReferencesPath);
+		if (!ParentDir.IsEmpty() && !IFileManager::Get().DirectoryExists(*ParentDir))
+		{
+			IFileManager::Get().MakeDirectory(*ParentDir, /*Tree=*/true);
+		}
+		// Fixed encoding: AutoDetect could switch to UTF-16 for a pass with a non-ASCII path and
+		// corrupt a file earlier passes wrote as ANSI. BOM-less UTF-8 is what LoadFileToString assumes.
+		if (FFileHelper::SaveStringToFile(Content, *ReferencesPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append))
+		{
+			UE_LOGF(LogSolarisIde, Log, "VerseSymbolIndex: appended %d reference entries for %d source packages to %ls", RowCount, PassReferences.Num(), *ReferencesPath);
+		}
+		else
+		{
+			UE_LOGF(LogSolarisIde, Error, "VerseSymbolIndex: failed to append %d reference entries to %ls", RowCount, *ReferencesPath);
 		}
 	}
 	return false;
