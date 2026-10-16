@@ -532,7 +532,7 @@ bool UStructToJsonAttributesWithContainer(const UStruct* StructDefinition, const
 
 		// Skip a member that is identical to its default, without the cost of exporting it
 		const TSharedPtr<FJsonValue>* DefaultJson = StructDefaults ? StructDefaults->MemberDefaults.Find(Property) : nullptr;
-		if (DefaultJson && IsMemberIdenticalToDefault(Property, Struct, StructDefaults->Instance->GetStructMemory()))
+		if (StructDefaults && DefaultJson && IsMemberIdenticalToDefault(Property, Struct, StructDefaults->Instance->GetStructMemory()))
 		{
 			continue;
 		}
