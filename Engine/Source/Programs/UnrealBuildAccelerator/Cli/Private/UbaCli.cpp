@@ -51,7 +51,7 @@
 namespace uba
 {
 	const tchar*	Version = GetVersionString();
-	u32				DefaultCapacityGb = 0;
+	u32				DefaultCapacityGb = 20;
 	const tchar*	DefaultRootDir = []() {
 		static tchar buf[256];
 		if constexpr (IsWindows)
@@ -103,7 +103,7 @@ namespace uba
 		logger.Info(TC("   -uniqueid               Makes sure to always create session dir with a unique name"));
 		logger.Info(TC("   -loop=<count>           Loop the commandline <count> number of times. Will exit when/if it fails"));
 		logger.Info(TC("   -workdir=<dir>          Working directory"));
-		logger.Info(TC("   -config=<file>          Config file that contains options for various systems"));
+		logger.Info(TC("   -config=<file>          Config file that contains options for various systems. Defaults to UbaCli.toml next to UbaCli, if it exists"));
 		logger.Info(TC("   -vfs=<virtual>;<local>  Will convert virtual path to local under the hood. Can have multiple -vfs."));
 		logger.Info(TC("   -cross=<from>;<to>.     Will add cross architecture/platform entries. Can have multiple -cross."));
 		logger.Info(TC("   -checkcas               Check so all cas entries are correct. Combine with -deleteCas to delete bad ones"));
@@ -865,8 +865,18 @@ namespace uba
 
 		Config config;
 		if (!configFile.empty())
+		{
 			if (!config.LoadFromFile(logger, configFile.c_str()))
 				logger.Warning(TC(" Failed to read config file %s"), configFile.c_str());
+		}
+		else
+		{
+			// Same convention as UbaHost.toml next to UbaHost. Absolute, so a UbaCli.toml in the working directory is not picked up instead
+			StringBuffer<> defaultConfigFile;
+			if (GetDirectoryOfCurrentModule(logger, defaultConfigFile) && FileExists(logger, defaultConfigFile.EnsureEndsWithSlash().Append(TCV("UbaCli.toml")).data))
+				if (!config.LoadFromFile(logger, defaultConfigFile.data))
+					logger.Warning(TC(" Failed to read config file %s"), defaultConfigFile.data);
+		}
 
 		if constexpr (!IsHostArm)
 			if (IsRunningArm())
