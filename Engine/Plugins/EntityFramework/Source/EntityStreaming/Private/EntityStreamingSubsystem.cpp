@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EntityStreamingSubsystem.h"
+#include "AutoRTFM.h"
 #include "EntityContainerInterface.h"
 #include "Streaming/EntityStreamingStateMachine.h"
 #include "Streaming/EntityStreamingContainerSpatialIndex.h"
@@ -395,6 +396,12 @@ void UEntityStreamingSubsystem::Tick(float InDeltaTime)
 
 void UEntityStreamingSubsystem::OnUpdateStreamingState()
 {
+	// The gather task and state machine are AutoRTFM hazards inside a transaction; OnFlushStreaming retries outside it.
+	if (AutoRTFM::IsTransactional())
+	{
+		return;
+	}
+
 	if (DeltaSeconds <= 0.0)
 	{
 		return;
@@ -491,6 +498,34 @@ void UEntityStreamingSubsystem::OnUpdateStreamingState()
 
 void UEntityStreamingSubsystem::OnFlushStreaming()
 {
+	// The OnRetry flush below bypasses UWorld::FlushLevelStreaming's nesting guard; a nested flush should not happen, and if it does, the outer flush finishes the work.
+	if (!ensure(!bIsFlushingStreaming))
+	{
+		return;
+	}
+
+	// Streaming cannot progress inside a transaction, so flush outside it and retry, as FlushLoading does for pending loads.
+	if (AutoRTFM::IsTransactional())
+	{
+		AutoRTFM::Open([this]()
+		{
+			if (StreamingStateInterface.IsValid() && (!UpdateStreamingTask.IsCompleted() || HasPendingStreamingWork()))
+			{
+				AutoRTFM::OnRetry<AutoRTFM::EOpenBehavior::SameAsClosed>([WeakThis = TWeakObjectPtr<UEntityStreamingSubsystem>(this)]()
+				{
+					if (UEntityStreamingSubsystem* This = WeakThis.Get())
+					{
+						UE_LOGF(LogEntityStreaming, Display, "A blocking entity streaming flush is causing Verse to abort and retry.");
+						This->OnFlushStreaming();
+						UE_LOGF(LogEntityStreaming, Display, "Entity streaming flush has completed after Verse aborted, and we are now retrying.");
+					}
+				});
+				AutoRTFM::CascadingRetryTransaction();
+			}
+		});
+		return;
+	}
+
 	if (StreamingStateInterface.IsValid())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UEntityStreamingSubsystem::OnFlushStreaming);
@@ -508,22 +543,25 @@ void UEntityStreamingSubsystem::OnFlushStreaming()
 			UpdateStreamingTask.Wait();
 			FlushAsyncLoading();
 
-			bWorkToDo = false;
-		
-			UE::TScopeLock Lock(EntityContainersStreamingDataLock);
-			for (const TPair<FObjectKey, FContainerInstance>& EntityContainerStreamingDataEntry : EntityContainersStreamingData)
-			{
-				if (EntityContainerStreamingDataEntry.Value.ContainerInterface->IsActive())
-				{
-					bWorkToDo = true;
-					break;
-				}
-			}
+			bWorkToDo = HasPendingStreamingWork();
 		}
 		while (bWorkToDo);
 
 		StreamingStateInterface->SetIsFlushingStreaming_GameThread(false);
 	}
+}
+
+bool UEntityStreamingSubsystem::HasPendingStreamingWork()
+{
+	UE::TScopeLock Lock(EntityContainersStreamingDataLock);
+	for (const TPair<FObjectKey, FContainerInstance>& EntityContainerStreamingDataEntry : EntityContainersStreamingData)
+	{
+		if (EntityContainerStreamingDataEntry.Value.ContainerInterface->IsActive())
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 void UEntityStreamingSubsystem::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)

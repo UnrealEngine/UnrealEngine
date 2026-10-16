@@ -72,6 +72,8 @@ private:
 	virtual void OnFlushStreaming() override;
 	//~End IStreamingWorldSubsystemInterface interface
 
+	bool HasPendingStreamingWork();
+
 	struct FContainerInstance
 	{
 		TUniquePtr<IEntityStreamingContainerInterface> ContainerInterface;
