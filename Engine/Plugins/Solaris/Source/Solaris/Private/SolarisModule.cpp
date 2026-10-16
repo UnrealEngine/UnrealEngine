@@ -11,6 +11,10 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/UnrealMemory.h"
 #include "HAL/PlatformOutputDevices.h"
+#include "IO/IoChunkId.h"
+#include "IO/IoDispatcher.h"
+#include "IO/IoStatus.h"
+#include "IO/PackageId.h"
 #include "Interfaces/IPluginManager.h"
 #include "Interfaces/IProjectManager.h"
 #include "Internationalization/Regex.h"
@@ -25,6 +29,7 @@
 #include "Misc/VarArgs.h"
 #include "Misc/EngineBuildSettings.h"
 #include "Modules/ModuleManager.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "ProjectDescriptor.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -95,6 +100,8 @@
 #include "SolarisLogging.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SolarisGameFeatureObserver)
+
+CSV_DEFINE_CATEGORY(Verse, true);
 
 #if WITH_ENGINE
 #include "GameFeaturesSubsystem.h"
@@ -1950,6 +1957,7 @@ void FSolarisModule::TryHandlingDeferredPlugins(const TSharedPtr<IPlugin>& Maybe
 			bAllPluginsAreCooked &= FindCookedVerseContent(CurrentPlugin);
 		}
 		DeferredPluginsToHandle.Empty();
+		UpdateMaxPackageSizeCsvStats();
 	}
 #if WITH_VERSE_COMPILER
 	if (bShouldScheduleBuild)
@@ -2094,7 +2102,32 @@ void FSolarisModule::RemoveMountedPlugin(const TSharedRef<IPlugin>& Plugin)
 	if (ensure(FoundIndex != INDEX_NONE))
 	{
 		VerseMountedPlugins.RemoveAt(FoundIndex);
+		UpdateMaxPackageSizeCsvStats();
 	}
+}
+
+void FSolarisModule::UpdateMaxPackageSizeCsvStats() const
+{
+#if CSV_PROFILER_STATS
+	auto GetUncompressedPackageSize = [](FStringView PackageName) -> uint64
+	{
+		TIoStatusOr<uint64> ChunkSize = FIoDispatcher::Get().GetSizeForChunk(CreatePackageDataChunkId(FPackageId::FromName(FName(PackageName))));
+		return ChunkSize.IsOk() ? ChunkSize.ValueOrDie() : 0;
+	};
+
+	uint64 MaxContentPackageBytes = 0;
+	uint64 MaxAssetsPackageBytes = 0;
+	for (const FVersePluginContentInfo& MountedPlugin : VerseMountedPlugins)
+	{
+		const FStringView MountPointName(MountedPlugin.Plugin->GetName());
+		MaxContentPackageBytes = FMath::Max(MaxContentPackageBytes, GetUncompressedPackageSize(Verse::Names::GetUPackagePathForContent(MountPointName)));
+		MaxAssetsPackageBytes = FMath::Max(MaxAssetsPackageBytes, GetUncompressedPackageSize(Verse::Names::GetUPackagePathForAssets(MountPointName)));
+	}
+	static TCsvPersistentCustomStat<float>* MaxContentPackageMBStat = FCsvProfiler::Get()->GetOrCreatePersistentCustomStatFloat("MaxContentPackageMB", CSV_CATEGORY_INDEX(Verse));
+	static TCsvPersistentCustomStat<float>* MaxAssetsPackageMBStat = FCsvProfiler::Get()->GetOrCreatePersistentCustomStatFloat("MaxAssetsPackageMB", CSV_CATEGORY_INDEX(Verse));
+	MaxContentPackageMBStat->Set(float(MaxContentPackageBytes) / (1024.0f * 1024.0f));
+	MaxAssetsPackageMBStat->Set(float(MaxAssetsPackageBytes) / (1024.0f * 1024.0f));
+#endif
 }
 
 void FSolarisModule::OnNewPluginMounted(IPlugin& Plugin)
