@@ -69,8 +69,7 @@ struct FSmoothFillOptions
 };
 
 /**
- * This fills a hole in a mesh by doing a trivial fill, then doing a remesh, then a laplacian smooth, then a second 
- * remesh.
+ * This fills a hole in a mesh by doing a trivial fill and a remesh, then alternating laplacian smoothing and remeshing.
  */
 class FSmoothHoleFiller : public IHoleFiller
 {
