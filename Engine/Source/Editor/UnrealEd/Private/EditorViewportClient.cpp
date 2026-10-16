@@ -89,6 +89,8 @@
 #include "WorldPartition/WorldPartition.h"
 #include "RenderViewportFeedback.h"
 #include "Slate/SceneViewport.h"
+#include "Widgets/SViewport.h"
+#include "EditorViewportOwnerMetaData.h"
 
 #define LOCTEXT_NAMESPACE "EditorViewportClient"
 
@@ -5203,6 +5205,23 @@ void FEditorViewportClient::AddAssociation(FViewport& InViewport)
 	{
 		Viewport = &InViewport;
 	}
+
+	// Clients created before their SEditorViewport (asset editor toolkits, for example) take the widget that
+	// owns this viewport. A live widget, including one given to the constructor, is never replaced.
+	if (!EditorViewportWidget.IsValid())
+	{
+		const FSceneViewport* const SceneViewport = InViewport.AsSceneViewport();
+		const TSharedPtr<SViewport> ViewportWidget = SceneViewport ? SceneViewport->GetViewportWidget().Pin() : nullptr;
+		const TSharedPtr<FEditorViewportOwnerMetaData> OwnerMetaData = ViewportWidget ? ViewportWidget->GetMetaData<FEditorViewportOwnerMetaData>() : nullptr;
+		if (OwnerMetaData && OwnerMetaData->Owner.IsValid())
+		{
+			EditorViewportWidget = OwnerMetaData->Owner;
+			EditorViewportWidgetAssociation = &InViewport;
+
+			// The cached DPI scale is read from the widget's window, so re-read it now that there is a widget.
+			RequestUpdateDPIScale();
+		}
+	}
 }
 
 void FEditorViewportClient::RemoveAssociation(FViewport& InViewport)
@@ -5210,6 +5229,13 @@ void FEditorViewportClient::RemoveAssociation(FViewport& InViewport)
 	if (Viewport == &InViewport)
 	{
 		Viewport = nullptr;
+	}
+
+	if (EditorViewportWidgetAssociation == &InViewport)
+	{
+		EditorViewportWidget.Reset();
+		EditorViewportWidgetAssociation = nullptr;
+		RequestUpdateDPIScale();
 	}
 }
 

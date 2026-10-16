@@ -5,6 +5,7 @@
 #include "DeviceProfiles/DeviceProfile.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
 #include "EditorInteractiveGizmoManager.h"
+#include "EditorViewportOwnerMetaData.h"
 #include "Misc/Paths.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Misc/App.h"
@@ -99,6 +100,10 @@ void SEditorViewport::Construct( const FArguments& InArgs )
 	{
 		Client->VisibilityDelegate.BindSP(this, &SEditorViewport::IsVisible);
 	}
+
+	// Must precede FSceneViewport::Create: the client's AddAssociation fires inside it and reads this tag to find
+	// its editor viewport widget when it was constructed without one.
+	ViewportWidget->AddMetadata(MakeShared<FEditorViewportOwnerMetaData>(SharedThis(this)));
 
 	ensure(Client->Viewport == nullptr);
 	SceneViewport = FSceneViewport::Create(Client, ViewportWidget);

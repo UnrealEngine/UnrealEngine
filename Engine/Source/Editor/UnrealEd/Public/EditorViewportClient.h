@@ -2039,6 +2039,12 @@ private:
 
 	TSharedPtr<ICustomTemporalUpscalerData> CustomTemporalUpscalerData;
 
+	/**
+	 * The viewport whose association supplied EditorViewportWidget, for a client that was constructed without one.
+	 * Null when the widget came from the constructor. Only compared against, never dereferenced.
+	 */
+	const FViewport* EditorViewportWidgetAssociation = nullptr;
+
 private:
 	/** Controles resolution fraction for previewing in editor viewport at different screen percentage. */
 	bool bIsPreviewingResolutionFraction = false;
