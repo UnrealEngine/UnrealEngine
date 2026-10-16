@@ -351,6 +351,7 @@ int32 UODSCServerCommandlet::Main(FString const& InParams)
 			const bool bIsReset = Request.RecompileData.CommandType == ODSCRecompileCommand::ResetMaterialCache;
 			if (!bIsReset)
 			{
+				FODSCClientData::ReloadChangedPackages();
 				RecompileShadersForRemote(Request.RecompileData, FString());
 			}
 			Request.CompletionCallback(/*bCancelled*/ false);

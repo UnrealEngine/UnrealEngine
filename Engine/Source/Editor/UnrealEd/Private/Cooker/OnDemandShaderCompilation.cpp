@@ -4,11 +4,21 @@
 
 #include "Async/TaskGraphInterfaces.h"
 #include "Async/Async.h"
+#include "HAL/FileManager.h"
+#include "CoreGlobals.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/DateTime.h"
+#include "Misc/PackageName.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/AssetData.h"
 #include "LandscapeMaterialInstanceConstant.h"
 #include "MaterialShared.h"
+#include "Materials/MaterialFunctionInterface.h"
+#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialParameterCollection.h"
 #include "UObject/CoreRedirects.h"
+#include "UObject/Linker.h"
+#include "UObject/UObjectIterator.h"
 #include "PackageTools.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "WorldPartition/ContentBundle/ContentBundlePaths.h"
@@ -79,11 +89,42 @@ void FODSCClientData::PurgeMaterialShaderMaps(int32 Lifetime, int32 NumMapsToDel
 	}
 }
 
+namespace ODSCPrivate
+{
+	template <typename AssetType>
+	static void AddPackagesOfLoadedAssets(TSet<UPackage*>& InOutPackages)
+	{
+		for (TObjectIterator<AssetType> It; It; ++It)
+		{
+			UPackage* Package = It->GetPackage();
+			if (!Package->HasAnyPackageFlags(PKG_CompiledIn) && Package != GetTransientPackage() && !Package->GetName().StartsWith(TEXT("/Temp/")))
+			{
+				InOutPackages.Add(Package);
+			}
+		}
+	}
+
+	/** The content packages a material's shaders are built from: materials, instances, functions and parameter collections. */
+	static TArray<UPackage*> GatherLoadedMaterialPackages()
+	{
+		TSet<UPackage*> Packages;
+		AddPackagesOfLoadedAssets<UMaterialInterface>(Packages);
+		AddPackagesOfLoadedAssets<UMaterialFunctionInterface>(Packages);
+		AddPackagesOfLoadedAssets<UMaterialParameterCollection>(Packages);
+		return Packages.Array();
+	}
+}
+
 void FODSCClientData::FlushClientPersistentData(const void* ConnectionPtr)
 {
 	FScopeLock PollablesScopeLock(&ODSCClientPersistentDataLock);
 	int32 NumMapsToDelete = (GODSCNumShaderMapsBeforeGC >= 0) ? ODSCClientPersistentData.MaterialShaderMapsKeptAlive.Num() - GODSCNumShaderMapsBeforeGC : 0;
 	PurgeMaterialShaderMaps(GODSCShaderMapsLifetime, NumMapsToDelete, ODSCClientPersistentData.MaterialShaderMapsKeptAlive);
+
+	// The editor sends a reset before it saves, and a save fails while this server holds the file open.
+	// Release the material files, they are reopened on demand.
+	TArray<UObject*> MaterialPackages(ODSCPrivate::GatherLoadedMaterialPackages());
+	ResetLoaders(MaterialPackages);
 }
 
 void FODSCClientData::KeepClientPersistentData(const void* ConnectionPtr, const TArray<TStrongObjectPtr<UMaterialInterface>>& LoadedMaterialsToRecompile)
@@ -193,6 +234,83 @@ bool ExtractMaterialPath(FSoftObjectPath& MaterialPath, FSoftObjectPath& ActorPa
 		}
 	}
 	return true;
+}
+
+void FODSCClientData::ReloadChangedPackages()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FODSCClientData::ReloadChangedPackages);
+
+	const double ScanStartTime = FPlatformTime::Seconds();
+
+	// Packages seen for the first time are compared against the process start, so an edit saved after the startup load
+	// but before the first request still counts as changed. Filenames are resolved once, an empty one means no file.
+	static const FDateTime ProcessStartTime = FDateTime::UtcNow() - FTimespan::FromSeconds(FPlatformTime::Seconds() - GStartTime);
+	static TMap<FName, FDateTime> LastSeenFileTimes;
+	static TMap<FName, FString> PackageFilenames;
+
+	struct FChangedPackage
+	{
+		UPackage* Package;
+		FName Name;
+		FDateTime FileTime;
+	};
+	TArray<FChangedPackage> ChangedPackages;
+	const TArray<UPackage*> MaterialPackages = ODSCPrivate::GatherLoadedMaterialPackages();
+	for (UPackage* Package : MaterialPackages)
+	{
+		FString* Filename = PackageFilenames.Find(Package->GetFName());
+		if (!Filename)
+		{
+			FString ResolvedFilename;
+			FPackageName::DoesPackageExist(Package->GetName(), &ResolvedFilename);
+			Filename = &PackageFilenames.Add(Package->GetFName(), MoveTemp(ResolvedFilename));
+		}
+		if (Filename->IsEmpty())
+		{
+			continue;
+		}
+		const FDateTime FileTime = IFileManager::Get().GetTimeStamp(**Filename);
+		if (FileTime > LastSeenFileTimes.FindOrAdd(Package->GetFName(), ProcessStartTime))
+		{
+			ChangedPackages.Add({ Package, Package->GetFName(), FileTime });
+		}
+	}
+
+	UE_LOGF(LogShaders, Verbose, "ODSC checked %d material packages for changes in %.1f ms", MaterialPackages.Num(), (FPlatformTime::Seconds() - ScanStartTime) * 1000.0);
+	if (ChangedPackages.IsEmpty())
+	{
+		return;
+	}
+
+	TArray<UPackage*> PackagesToReload;
+	for (FChangedPackage const& Changed : ChangedPackages)
+	{
+		PackagesToReload.Add(Changed.Package);
+	}
+	FText ErrorMessage;
+	UPackageTools::ReloadPackages(PackagesToReload, ErrorMessage, EReloadPackagesInteractionMode::AssumePositive);
+
+	// The return value only says whether any package reloaded, so each one is checked on its own. A reloaded package is
+	// replaced under its name and the old object renamed away, a failed one is renamed back. Only a reloaded package's
+	// timestamp is recorded, so a failure is retried on the next request instead of leaving the loaded copy stale.
+	TArray<FString> ReloadedNames;
+	TArray<FString> FailedNames;
+	for (FChangedPackage const& Changed : ChangedPackages)
+	{
+		if (FindPackage(nullptr, *Changed.Name.ToString()) != Changed.Package)
+		{
+			LastSeenFileTimes.FindOrAdd(Changed.Name) = Changed.FileTime;
+			ReloadedNames.Add(Changed.Name.ToString());
+		}
+		else
+		{
+			FailedNames.Add(Changed.Name.ToString());
+		}
+	}
+	UE_CLOGF(!ReloadedNames.IsEmpty(), LogShaders, Display, "ODSC reloaded %d package(s) whose files changed since they were loaded: %ls",
+		ReloadedNames.Num(), *FString::Join(ReloadedNames, TEXT(", ")));
+	UE_CLOGF(!FailedNames.IsEmpty(), LogShaders, Warning, "ODSC could not reload %d changed package(s), retrying on the next request: %ls. %ls",
+		FailedNames.Num(), *FString::Join(FailedNames, TEXT(", ")), *ErrorMessage.ToString());
 }
 
 UMaterialInterface* FODSCClientData::FindMaterial(const FString& InMaterialKey)

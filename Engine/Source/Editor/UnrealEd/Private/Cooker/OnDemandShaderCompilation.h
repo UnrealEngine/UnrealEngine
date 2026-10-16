@@ -21,6 +21,15 @@ public:
 
 	static UMaterialInterface* FindMaterial(const FString& MaterialKey);
 
+	/**
+	 * Reloads every loaded material, instance, function and parameter collection package whose file changed since this
+	 * server last looked at it. Call it before serving a request. Packages loaded during engine startup are rooted and
+	 * referenced by native class defaults, so a cache reset never releases them and FindMaterial would keep returning the
+	 * graph loaded at startup. Scanning all of them rather than the requested material alone also catches edited parents
+	 * and functions. Costs one file stat per loaded material package.
+	 */
+	static void ReloadChangedPackages();
+
 private:
 	
 	friend class FODSCClientDataAccess;
