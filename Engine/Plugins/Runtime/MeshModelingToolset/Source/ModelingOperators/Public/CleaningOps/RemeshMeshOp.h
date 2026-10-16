@@ -78,6 +78,7 @@ public:
 	bool bReproject = true;
 	bool bPreventNormalFlips = true;
 	bool bPreventTinyTriangles = true;
+	bool bHandleDegenerateTriangles = false;
 	bool bReprojectConstraints = false;
 	// See FRemesher::SetMinAngleFlipThreshold; 0 disables
 	double MinAngleFlipThresholdDeg = 0.0;

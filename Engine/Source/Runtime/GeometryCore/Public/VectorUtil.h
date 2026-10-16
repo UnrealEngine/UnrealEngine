@@ -109,6 +109,20 @@ namespace VectorUtil
 	}
 
 	/**
+	 * @return mean-ratio quality of 3D triangle V0,V1,V2 (4*sqrt(3)*Area / sum of squared edge lengths): 1 for equilateral, 0 for degenerate
+	 */
+	template <typename RealType>
+	inline RealType MeanRatioQuality(const TVector<RealType>& V0, const TVector<RealType>& V1, const TVector<RealType>& V2)
+	{
+		const RealType SumEdgeLengthsSqr = DistanceSquared(V0, V1) + DistanceSquared(V1, V2) + DistanceSquared(V2, V0);
+		if (SumEdgeLengthsSqr <= (RealType)0)
+		{
+			return (RealType)0;
+		}
+		return (RealType)2 * TMathUtil<RealType>::Sqrt3 * (V1 - V0).Cross(V2 - V0).Length() / SumEdgeLengthsSqr;
+	}
+
+	/**
 	 * @return area of 2D triangle V0,V1,V2
 	 */
 	template <typename RealType>

@@ -158,6 +158,7 @@ void FRemeshMeshOp::CalculateResult(FProgressCancel* Progress)
 
 	Remesher->bPreventNormalFlips = bPreventNormalFlips;
 	Remesher->bPreventTinyTriangles = bPreventTinyTriangles;
+	Remesher->bHandleDegenerateTriangles = bHandleDegenerateTriangles;
 	Remesher->SetMinAngleFlipThreshold(MinAngleFlipThresholdDeg);
 
 	Remesher->DEBUG_CHECK_LEVEL = 0;

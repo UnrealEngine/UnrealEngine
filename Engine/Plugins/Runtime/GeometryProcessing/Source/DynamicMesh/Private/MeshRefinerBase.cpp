@@ -29,6 +29,10 @@ bool FMeshRefinerBase::CheckIfCollapseCreatesFlipOrInvalid(int vid, int vother, 
 		}
 		Mesh->GetTriVertices(tid, va, vb, vc);
 		FVector3d ncur = (vb - va).Cross(vc - va);
+		if (ShouldSkipFlipCheck(va, vb, vc))
+		{
+			continue;
+		}
 		double sign = 0;
 		if (curt[0] == vid) 
 		{
@@ -107,13 +111,15 @@ bool FMeshRefinerBase::CheckIfFlipInvertsNormals(int a, int b, int c, int d, int
 	FVector3d vOA = Mesh->GetVertex(oa), vOB = Mesh->GetVertex(ob);
 	FVector3d n0 = VectorUtil::NormalDirection(vOA, vOB, vC);
 	FVector3d n1 = VectorUtil::NormalDirection(vOB, vOA, vD);
+	const bool bSkipN0 = ShouldSkipFlipCheck(vOA, vOB, vC);
+	const bool bSkipN1 = ShouldSkipFlipCheck(vOB, vOA, vD);
 	FVector3d f0 = VectorUtil::NormalDirection(vC, vD, vOB);
-	if (ComputeEdgeFlipMetric(n0, f0) <= EdgeFlipTolerance || ComputeEdgeFlipMetric(n1, f0) <= EdgeFlipTolerance)
+	if ((!bSkipN0 && ComputeEdgeFlipMetric(n0, f0) <= EdgeFlipTolerance) || (!bSkipN1 && ComputeEdgeFlipMetric(n1, f0) <= EdgeFlipTolerance))
 	{
 		return true;
 	}
 	FVector3d f1 = VectorUtil::NormalDirection(vD, vC, vOA);
-	if (ComputeEdgeFlipMetric(n0, f1) <= EdgeFlipTolerance || ComputeEdgeFlipMetric(n1, f1) <= EdgeFlipTolerance)
+	if ((!bSkipN0 && ComputeEdgeFlipMetric(n0, f1) <= EdgeFlipTolerance) || (!bSkipN1 && ComputeEdgeFlipMetric(n1, f1) <= EdgeFlipTolerance))
 	{
 		return true;
 	}

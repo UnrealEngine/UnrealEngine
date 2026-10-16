@@ -386,7 +386,8 @@ abort_collapse:
 
 	// if edge length is too long, we want to split it
 	bool bTriedSplit = false;
-	if (bEnableSplits && constraint.CanSplit() && edge_len_sqr > MaxEdgeLength*MaxEdgeLength) 
+	if (bEnableSplits && constraint.CanSplit() && edge_len_sqr > MaxEdgeLength*MaxEdgeLength
+		&& !(bHandleDegenerateTriangles && IsDegenerateTriangle(t0) && (bIsBoundaryEdge || IsDegenerateTriangle(t1))))
 	{
 		SaveEdgeBeforeModify(edgeID);
 		FDynamicMesh3::FEdgeSplitInfo SplitInfo;

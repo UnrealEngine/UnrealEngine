@@ -91,6 +91,12 @@ public:
 	*/
 	bool AllowCollapseFixedVertsWithSameSetID = true;
 
+	/**
+	 * If true, degenerate (near-zero area) triangles can be collapsed or flipped away --
+	 * normal-flip checks will ignore them, and edges with only degenerate triangles on both sides will not be split.
+	 */
+	bool bHandleDegenerateTriangles = false;
+
 	/** Set to true to profile various passes @todo re-enable this! */
 	bool ENABLE_PROFILING = false;
 
@@ -167,6 +173,27 @@ protected:
 		}
 	}
 
+
+	/** @return true if triangle ABC is too thin to have a reliable orientation */
+	static bool IsDegenerateTriangle(const FVector3d& A, const FVector3d& B, const FVector3d& C)
+	{
+		constexpr double DegenerateQualityTolerance = 1e-5;
+		return VectorUtil::MeanRatioQuality(A, B, C) <= DegenerateQualityTolerance;
+	}
+
+	/** @return true if valid triangle TriangleID is too thin to have a reliable orientation */
+	bool IsDegenerateTriangle(int TriangleID) const
+	{
+		FVector3d A, B, C;
+		Mesh->GetTriVertices(TriangleID, A, B, C);
+		return IsDegenerateTriangle(A, B, C);
+	}
+
+	/** @return true if bHandleDegenerateTriangles is set and triangle ABC has no orientation for a flip check to preserve */
+	bool ShouldSkipFlipCheck(const FVector3d& A, const FVector3d& B, const FVector3d& C) const
+	{
+		return bHandleDegenerateTriangles && IsDegenerateTriangle(A, B, C);
+	}
 
 	/**
 	 * Check if edge collapse will create a face-normal flip.
