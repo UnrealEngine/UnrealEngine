@@ -113,6 +113,7 @@ namespace UE::UAF
 
 		// Move assign a value into a reference by performing a move of the input.
 		// The reference will be unique as its memory will be owned by us.
+		// The input may be the value this reference already points to.
 		TUAFCoWRef<ValueType, AllocatorType>& operator=(ValueType&& Value);
 
 		// Returns an immutable reference to the value contained within
@@ -318,10 +319,11 @@ namespace UE::UAF
 	template<class ValueType, class AllocatorType>
 	inline TUAFCoWRef<ValueType, AllocatorType>& TUAFCoWRef<ValueType, AllocatorType>::operator=(ValueType&& Value)
 	{
-		ReleaseOwnedMemory();
-
+		// Value may be the value we own, so it must be moved out before that value is released.
 		uint8* CopyPtr = FAllocatorTypeTrait<AllocatorType>::Realloc(nullptr, 0, sizeof(ValueType));
 		new(CopyPtr) ValueType(MoveTemp(Value));
+
+		ReleaseOwnedMemory();
 
 		ValuePtrAndFlags = reinterpret_cast<uintptr_t>(CopyPtr);
 		checkf((ValuePtrAndFlags & FLAGS_MASK) == 0, TEXT("Pointer must be aligned to 4 bytes to support CoW."));
