@@ -6,19 +6,31 @@
 #include "Editor/EditorEngine.h"
 #include "Engine/GameViewportClient.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Slate/SceneViewport.h"
+#include "Styling/CoreStyle.h"
+#include "Styling/SlateStyleRegistry.h"
+#include "Styling/StyleColors.h"
 #include "ToolMenus.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/SOverlay.h"
+#include "Widgets/Text/STextBlock.h"
 #include "Templates/UnrealTemplate.h"
 
 #include "AIAssistantCommands.h"
+#include "AIAssistantConversationNotifications.h"
 #include "AIAssistantCurrentConfig.h"
 #include "AIAssistantHostServices.h"
 #include "AIAssistantInputProcessor.h"
 #include "AIAssistantLog.h"
+#include "AIAssistantNotificationOutputs.h"
+#include "AIAssistantNotificationPresenter.h"
+#include "AIAssistantNotificationSettings.h"
 #include "AIAssistantSlateQuerier.h"
+#include "AIAssistantStatusBarBadge.h"
 #include "AIAssistantStyle.h"
 #include "AIAssistantWebBrowser.h"
 #include "AIAssistantFileLockManager.h"
@@ -33,6 +45,164 @@
 
 
 static const FName AIAssistantTabName("AIAssistant");
+
+static TAutoConsoleVariable<bool> CVarAttentionBadgeAlongsideUnreadCount(
+	TEXT("AIAssistant.AttentionBadge.AlongsideUnreadCount"),
+	false,
+	TEXT("When true, the \"Ask AI\" button's needs-attention badge is drawn together with the ")
+	TEXT("unread count instead of replacing it. The badge's position is chosen when a status bar ")
+	TEXT("is created, so open a new window to see a change in layout."));
+
+static TAutoConsoleVariable<bool> CVarAttentionButtonGlow(
+	TEXT("AIAssistant.AttentionButtonGlow"),
+	false,
+	TEXT("Experimental. When true, the \"Ask AI\" button pulses orange while a conversation needs ")
+	TEXT("attention. The unread badge is unaffected."));
+
+namespace
+{
+	// How often the taskbar badge is refreshed from the notification counts.
+	constexpr float NotificationRefreshPeriodSeconds = 0.5f;
+
+	// Pulse rate of the attention glow, and how far toward the tint color it reaches.
+	constexpr float AttentionGlowRadiansPerSecond = 4.0f;
+	constexpr float AttentionGlowTintStrength = 0.6f;
+
+	// The brush attributes are polled every frame, so the names are built once.
+	const FName OpenPluginWindowBrushName(TEXT("AIAssistant.OpenPluginWindow"));
+	const FName UnreadBadgeBrushName(TEXT("AIAssistant.Badge.Unread"));
+	const FName AttentionBadgeBrushName(TEXT("AIAssistant.Badge.Attention"));
+
+	// Looks the brush up each time rather than holding a pointer, because status bars and
+	// their attributes can outlive the style set.
+	const FSlateBrush* FindAIAssistantBrush(FName BrushName)
+	{
+		const ISlateStyle* Style =
+			FSlateStyleRegistry::FindSlateStyle(FAIAssistantStyle::GetStyleSetName());
+		return Style ? Style->GetBrush(BrushName) : nullptr;
+	}
+
+	UE::AIAssistant::EAttentionBadgeStyle GetAttentionBadgeStyle()
+	{
+		return CVarAttentionBadgeAlongsideUnreadCount.GetValueOnGameThread()
+			? UE::AIAssistant::EAttentionBadgeStyle::AlongsideUnreadCount
+			: UE::AIAssistant::EAttentionBadgeStyle::ReplacesUnreadCount;
+	}
+
+	UE::AIAssistant::FStatusBarBadgeState ResolveBadgeState(
+		const TWeakPtr<UE::AIAssistant::FConversationNotifications>& WeakNotifications)
+	{
+		const TSharedPtr<UE::AIAssistant::FConversationNotifications> Notifications =
+			WeakNotifications.Pin();
+		if (!Notifications.IsValid())
+		{
+			return UE::AIAssistant::FStatusBarBadgeState();
+		}
+		return UE::AIAssistant::ResolveStatusBarBadgeState(
+			Notifications->GetUnreadConversationCount(),
+			Notifications->GetAttentionConversationCount(),
+			GetAttentionBadgeStyle());
+	}
+
+	constexpr int32 UnreadBadgeFontSize = 9;
+	// Where the overflow "+" hangs, past the count badge's top-right edge.
+	const FMargin UnreadOverflowMargin(0.0f, -4.0f, -4.0f, 0.0f);
+
+	// The Ask AI button's icon with its badges. Neither badge is larger than the icon, so the
+	// button does not change size as they appear. One per status bar, since a widget can live in
+	// only one. The attributes hold the notifications weakly, because status bars can outlive
+	// this module.
+	TSharedRef<SWidget> MakeAskAIIconWidget(
+		const TWeakPtr<UE::AIAssistant::FConversationNotifications>& WeakNotifications,
+		bool bAttentionBesideCount)
+	{
+		const FSlateFontInfo CountFont =
+			FCoreStyle::GetDefaultFontStyle("Bold", UnreadBadgeFontSize);
+
+		return SNew(SOverlay)
+			+ SOverlay::Slot()
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			[
+				SNew(SImage)
+				.Image_Lambda(
+					[]() -> const FSlateBrush*
+					{
+						return FindAIAssistantBrush(OpenPluginWindowBrushName);
+					})
+				.ColorAndOpacity(FSlateColor::UseForeground())
+			]
+			+ SOverlay::Slot()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Top)
+			[
+				SNew(SOverlay)
+				.Visibility_Lambda(
+					[WeakNotifications]() -> EVisibility
+					{
+						return ResolveBadgeState(WeakNotifications).bShowUnreadCount
+							? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+					})
+				+ SOverlay::Slot()
+				[
+					SNew(SImage)
+					.Image_Lambda(
+						[]() -> const FSlateBrush*
+						{
+							return FindAIAssistantBrush(UnreadBadgeBrushName);
+						})
+				]
+				+ SOverlay::Slot()
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Font(CountFont)
+					.ColorAndOpacity(FStyleColors::White)
+					.Text_Lambda(
+						[WeakNotifications]() -> FText
+						{
+							return ResolveBadgeState(WeakNotifications).UnreadDigitsText;
+						})
+				]
+				+ SOverlay::Slot()
+				.HAlign(HAlign_Right)
+				.VAlign(VAlign_Top)
+				.Padding(UnreadOverflowMargin)
+				[
+					SNew(STextBlock)
+					.Font(CountFont)
+					.ColorAndOpacity(FStyleColors::White)
+					.Text(FText::FromString(TEXT("+")))
+					.Visibility_Lambda(
+						[WeakNotifications]() -> EVisibility
+						{
+							return ResolveBadgeState(WeakNotifications).bUnreadOverflows
+								? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+						})
+				]
+			]
+			// Drawn after the count badge, so it covers it where they overlap.
+			+ SOverlay::Slot()
+			.HAlign(HAlign_Right)
+			.VAlign(bAttentionBesideCount ? VAlign_Bottom : VAlign_Top)
+			[
+				SNew(SImage)
+				.Image_Lambda(
+					[]() -> const FSlateBrush*
+					{
+						return FindAIAssistantBrush(AttentionBadgeBrushName);
+					})
+				.ColorAndOpacity(FStyleColors::Warning)
+				.Visibility_Lambda(
+					[WeakNotifications]() -> EVisibility
+					{
+						return ResolveBadgeState(WeakNotifications).bShowAttention
+							? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+					})
+			];
+	}
+}
 
 
 //
@@ -50,6 +220,14 @@ static const FName AIAssistantTabName("AIAssistant");
 	FAIAssistantStyle::ReloadTextures();
 	
 	FAIAssistantCommands::Register();
+
+	ConversationNotifications = MakeShared<UE::AIAssistant::FConversationNotifications>();
+	// Some scenarios, like commandlets, don't have slate initialized, so there is no window to
+	// flash or badge.
+	if (FSlateApplication::IsInitialized())
+	{
+		StartNotificationPresenter();
+	}
 
 	PluginCommands = MakeShareable(new FUICommandList);
 
@@ -118,6 +296,8 @@ static const FName AIAssistantTabName("AIAssistant");
 	}
 
 	UnregisterStatusBarPanelDrawerSummon();
+	StopNotificationPresenter();
+	ConversationNotifications.Reset();
 	InputProcessor.Reset();
 
 
@@ -302,9 +482,10 @@ void FAIAssistantModule::RegisterStatusBarPanelDrawerSummon()
 		FModuleManager::Get().LoadModuleChecked(TEXT("StatusBar"));
 		if (UStatusBarSubsystem* StatusBarSubsystem = GEditor->GetEditorSubsystem<UStatusBarSubsystem>())
 		{
-			StatusBarPanelDrawerSummonHandle = StatusBarSubsystem->RegisterPanelDrawerSummon(
-				UStatusBarSubsystem::FRegisterPanelDrawerSummonDelegate::FDelegate::CreateRaw(this, &FAIAssistantModule::GenerateStatusBarPanelDrawerSummon)
-			);
+			UStatusBarSubsystem::FRegisterPanelDrawerSummonButtonsDelegate::FDelegate Callback;
+			Callback.BindRaw(this, &FAIAssistantModule::GenerateStatusBarPanelDrawerSummon);
+			StatusBarPanelDrawerSummonHandle =
+				StatusBarSubsystem->RegisterPanelDrawerSummon(MoveTemp(Callback));
 		}
 	}
 }
@@ -320,15 +501,80 @@ void FAIAssistantModule::UnregisterStatusBarPanelDrawerSummon()
 	}
 }
 
-void FAIAssistantModule::GenerateStatusBarPanelDrawerSummon(TArray<UStatusBarSubsystem::FTabIdAndButtonLabel>& OutTabIdsAndLabels, const TSharedRef<SDockTab>& InParentTab) const
+void FAIAssistantModule::GenerateStatusBarPanelDrawerSummon(
+	TArray<UStatusBarSubsystem::FPanelDrawerSummonButton>& OutSummonButtons,
+	const TSharedRef<SDockTab>& InParentTab) const
 {
+	using namespace UE::AIAssistant;
+
 	// Don't offer "Ask AI" on the AI tab's own status bar.
 	if (InParentTab->GetLayoutIdentifier().TabType == AIAssistantTabName)
 	{
 		return;
 	}
 
-	OutTabIdsAndLabels.Emplace(AIAssistantTabName, LOCTEXT("StatusBarSummonAI", "Ask AI"));
+	// The attributes below are polled by status bars that can outlive this module, so they
+	// hold the notifications weakly rather than capturing the module.
+	const TWeakPtr<FConversationNotifications> WeakNotifications = ConversationNotifications;
+	const bool bAlongsideUnreadCount =
+		GetAttentionBadgeStyle() == EAttentionBadgeStyle::AlongsideUnreadCount;
+
+	UStatusBarSubsystem::FPanelDrawerSummonButton& Button = OutSummonButtons.AddDefaulted_GetRef();
+	Button.TabId = AIAssistantTabName;
+	Button.Label = LOCTEXT("StatusBarSummonAI", "Ask AI");
+	Button.IconWidget = MakeAskAIIconWidget(WeakNotifications, bAlongsideUnreadCount);
+
+	Button.ButtonColorAndOpacity = TAttribute<FSlateColor>::CreateLambda(
+		[WeakNotifications]() -> FSlateColor
+		{
+			const TSharedPtr<FConversationNotifications> Notifications = WeakNotifications.Pin();
+			if (!CVarAttentionButtonGlow.GetValueOnGameThread() || !Notifications.IsValid() ||
+				Notifications->GetAttentionConversationCount() == 0 ||
+				!FSlateApplication::IsInitialized())
+			{
+				return FSlateColor(FLinearColor::White);
+			}
+			// Pulse between the button's own color and an orange tint.
+			const float Time = static_cast<float>(FSlateApplication::Get().GetCurrentTime());
+			const float Pulse = 0.5f + 0.5f * FMath::Sin(Time * AttentionGlowRadiansPerSecond);
+			return FSlateColor(FMath::Lerp(
+				FLinearColor::White, FStyleColors::Warning.GetSpecifiedColor(),
+				Pulse * AttentionGlowTintStrength));
+		});
+}
+
+void FAIAssistantModule::StartNotificationPresenter()
+{
+	using namespace UE::AIAssistant;
+
+	NotificationPresenter = MakeShared<FNotificationPresenter>(
+		*ConversationNotifications,
+		MakeEditorNotificationOutputs(),
+		[]() -> FNotificationPreferences
+		{
+			return GetDefault<UAIAssistantNotificationSettings>()->ToPreferences();
+		});
+
+	// The counts fall when the user looks at a conversation, which raises no notification, so
+	// the taskbar badge is refreshed on a timer.
+	NotificationRefreshTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateLambda(
+			[this](float) -> bool
+			{
+				if (NotificationPresenter.IsValid())
+				{
+					NotificationPresenter->Refresh();
+				}
+				return true;
+			}),
+		NotificationRefreshPeriodSeconds);
+}
+
+void FAIAssistantModule::StopNotificationPresenter()
+{
+	FTSTicker::GetCoreTicker().RemoveTicker(NotificationRefreshTickerHandle);
+	NotificationRefreshTickerHandle.Reset();
+	NotificationPresenter.Reset();
 }
 
 TSharedRef<SDockTab> FAIAssistantModule::OnSpawnPluginTab(const FSpawnTabArgs& SpawnTabArgs)
@@ -345,6 +591,7 @@ TSharedRef<SDockTab> FAIAssistantModule::OnSpawnPluginTab(const FSpawnTabArgs& S
 	AIAssistantWebBrowserWidget = SNew(SAIAssistantWebBrowser)
 		.Clipping(EWidgetClipping::ClipToBounds)
 		.CurrentConfig(CurrentConfig)
+		.ConversationNotifications(ConversationNotifications)
 		.HostServices(UE::AIAssistant::CreateEditorWebApplicationHostServices());
 
 	DockTabWidget->SetContent(AIAssistantWebBrowserWidget.ToSharedRef());

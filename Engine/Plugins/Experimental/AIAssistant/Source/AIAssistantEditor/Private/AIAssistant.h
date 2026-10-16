@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Ticker.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Modules/ModuleInterface.h"
 #include "StatusBarSubsystem.h"
@@ -16,6 +17,13 @@
 
 class FAIAssistantInputProcessor;
 class FSpawnTabArgs;
+
+namespace UE::AIAssistant
+{
+	class FConversationNotifications;
+	class FNotificationPresenter;
+}
+
 class SAIAssistantWebBrowser;
 class SDockTab;
 class UAIAssistantSubsystem;
@@ -98,15 +106,29 @@ private:
 	
 	void RegisterStatusBarPanelDrawerSummon();
 	void UnregisterStatusBarPanelDrawerSummon();
-	void GenerateStatusBarPanelDrawerSummon(TArray<UStatusBarSubsystem::FTabIdAndButtonLabel>& OutTabIdsAndLabels, const TSharedRef<SDockTab>& InParentTab) const;
+	void GenerateStatusBarPanelDrawerSummon(
+		TArray<UStatusBarSubsystem::FPanelDrawerSummonButton>& OutSummonButtons,
+		const TSharedRef<SDockTab>& InParentTab) const;
 
 	TSharedRef<SDockTab> OnSpawnPluginTab(const FSpawnTabArgs& SpawnTabArgs);
-	
+
+	/**
+	 * Start presenting notifications outside the editor's own UI: the taskbar flash and badge
+	 * and the optional sound.
+	 */
+	void StartNotificationPresenter();
+	void StopNotificationPresenter();
+
 	TSharedPtr<UE::AIAssistant::FCurrentConfig> CurrentConfig;
 	UE::AIAssistant::FToolMenuPrompts ToolMenuPrompts;
 	TSharedPtr<FUICommandList> PluginCommands;
 	TSharedPtr<FAIAssistantInputProcessor> InputProcessor;
 	TSharedPtr<SAIAssistantWebBrowser> AIAssistantWebBrowserWidget;
+	// Valid from startup to shutdown while the plugin is enabled. Shared with each web browser
+	// widget, and weakly with the status bar button's badge attributes.
+	TSharedPtr<UE::AIAssistant::FConversationNotifications> ConversationNotifications;
+	TSharedPtr<UE::AIAssistant::FNotificationPresenter> NotificationPresenter;
+	FTSTicker::FDelegateHandle NotificationRefreshTickerHandle;
 
 	FDelegateHandle StatusBarPanelDrawerSummonHandle;
 	UE::ToolsetRegistry::FDelegateHandleRaii OnPostEngineInitHandle;
