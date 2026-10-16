@@ -1533,10 +1533,10 @@ void FJsonObjectConverterSpec::Define()
 			TSharedRef<FJsonObject> FullJson = MakeShared<FJsonObject>();
 			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterDefaultsOuter::StaticStruct(), &Source, FullJson));
 
-			for (const TPair<FString, TSharedPtr<FJsonValue>>& Member : FullJson->Values)
+			for (const auto& Member : FullJson->Values)
 			{
 				const TSharedPtr<FJsonObject>* MemberSchema = nullptr;
-				if (TestTrue(FString::Printf(TEXT("%s has a schema"), *Member.Key), Properties->TryGetObjectField(Member.Key, MemberSchema)))
+				if (TestTrue(FString::Printf(TEXT("%s has a schema"), *Member.Key), Properties->TryGetObjectField(Member.Key.ToView(), MemberSchema)))
 				{
 					const TSharedPtr<FJsonValue> Default = (*MemberSchema)->TryGetField(TEXT("default"));
 					if (TestTrue(FString::Printf(TEXT("%s advertises a default"), *Member.Key), Default.IsValid()))
