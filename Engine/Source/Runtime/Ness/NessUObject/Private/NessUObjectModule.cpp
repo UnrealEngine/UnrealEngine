@@ -429,26 +429,7 @@ struct FNessBindingScope
 	// MulticastDelegate declaration is shared with MulticastSparseDelegate
 	TScopedStructBinding<FMulticastScriptDelegate, FDefaultRuntime> InlineMulticast{FSplitStructId{GUEIds.Structs.MulticastInlineDelegate, GUEIds.Structs.MulticastDelegate}};
 
-	// FText: a top-level binding at GUEIds.Structs.Text saving one dynamic-struct payload, dispatched to one of the per-kind bindings below.
-	TScopedEnumDeclaration<ERoundingMode, EEnumMode::Flat, FDefaultRuntime> RoundingMode;
-	TScopedStructBinding<FNumberFormattingOptions, FDefaultRuntime> NumberFormattingOptions;
-	TScopedStructBinding<FText, FDefaultRuntime> Text{GUEIds.Structs.Text};
-	TScopedStructBinding<FTextId, FDefaultRuntime> TextId;
-	TScopedStructBinding<FTextFormat, FDefaultRuntime> TextFormat;
-	TScopedStructBinding<FFormatArgumentValue, FDefaultRuntime> FormatArgumentValue;
-	TScopedStructBinding<FTextNamedFormatBinding::FTextArgumentPair, FDefaultRuntime, TPairBinding<FString, FFormatArgumentValue>> TextArgumentPair;
-	TScopedStructBinding<FText, FDefaultRuntime, FTextInvariantBinding> TextInvariant;
-	TScopedStructBinding<FText, FDefaultRuntime, FTextLocalizedBinding> TextLocalized;
-	TScopedStructBinding<FText, FDefaultRuntime, FTextStringTableBinding> TextStringTable;
-	TScopedStructBinding<FText, FDefaultRuntime, FTextNamedFormatBinding> TextNamedFormat;
-	TScopedStructBinding<FText, FDefaultRuntime, FTextOrderedFormatBinding> TextOrderedFormat;
-	TScopedStructBinding<FText, FDefaultRuntime, FTextAsNumberBinding> TextAsNumber;
-	TScopedStructBinding<FText, FDefaultRuntime, FTextAsPercentBinding> TextAsPercent;
-	TScopedStructBinding<FText, FDefaultRuntime, FTextAsCurrencyBinding> TextAsCurrency;
-	TScopedStructBinding<FText, FDefaultRuntime, FTextAsDateBinding> TextAsDate;
-	TScopedStructBinding<FText, FDefaultRuntime, FTextAsTimeBinding> TextAsTime;
-	TScopedStructBinding<FText, FDefaultRuntime, FTextAsDateTimeBinding> TextAsDateTime;
-	TScopedStructBinding<FText, FDefaultRuntime, FTextTransformBinding> TextTransform;
+	TPimplPtr<FTextBindings> TextBindings = BindTextTypes();
 
 	TScopedEnumDeclaration<EClassFlags, EEnumMode::Flag, FDefaultRuntime> ClassFlags;
 	TScopedEnumDeclaration<EFunctionFlags, EEnumMode::Flag, FDefaultRuntime> FunctionFlags;
