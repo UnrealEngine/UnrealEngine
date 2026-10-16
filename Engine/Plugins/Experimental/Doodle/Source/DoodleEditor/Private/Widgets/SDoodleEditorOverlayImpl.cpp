@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SDoodleEditorOverlay.h"
+#include "SDoodleEditorOverlayImpl.h"
 #include "Algo/AnyOf.h"
 #include "Containers/UnrealString.h"
 #include "DoodleEditorAnalytics.h"
@@ -12,9 +12,11 @@
 #include "Framework/Commands/UICommandInfo.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Input/Events.h"
+#include "Math/IntPoint.h"
 #include "Modes/DoodleEditorContext.h"
 #include "Modes/DoodleEditorDefaultMode.h"
 #include "Modes/DoodleEditorModeRegistry.h"
+#include "Templates/Function.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SConstraintCanvas.h"
 #include "Widgets/SNullWidget.h"
@@ -59,6 +61,14 @@ public:
 	{
 		return ESizeMode::Fit;
 	}
+	virtual TOptional<FIntPoint> GetCaptureSize() const override
+	{
+		return {};
+	}
+	virtual bool CaptureImage(TFunctionRef<void(FImageView)> InFunc) const override
+	{
+		return false;
+	}
 	virtual FString GetDescription() const override
 	{
 		return FString();
@@ -77,13 +87,18 @@ protected:
 } // Anonymous namespace
 } // Private
 
-SEditorOverlay::SEditorOverlay()
+TSharedRef<SEditorOverlay> SEditorOverlay::New()
+{
+	return MakeShared<SEditorOverlayImpl>();
+}
+
+SEditorOverlayImpl::SEditorOverlayImpl()
 	: CommandList(MakeShared<FUICommandList>())
 	, Toolbox(MakeShared<FEditorToolbox>())
 {
 }
 
-SEditorOverlay::~SEditorOverlay()
+SEditorOverlayImpl::~SEditorOverlayImpl()
 {
 	if (FModeRegistry* const ModeRegistry = FModeRegistry::GetPtr())
 	{
@@ -95,7 +110,7 @@ SEditorOverlay::~SEditorOverlay()
 	}
 }
 
-void SEditorOverlay::Construct(const FArguments& InArgs)
+void SEditorOverlayImpl::Construct(const FArguments& InArgs)
 {
 	if (InArgs._Context.IsValid())
 	{
@@ -113,7 +128,7 @@ void SEditorOverlay::Construct(const FArguments& InArgs)
 
 	if (FModeRegistry* const ModeRegistry = FModeRegistry::GetPtr())
 	{
-		OnModeUnregisteredHandle = ModeRegistry->OnModeUnregistered().AddSP(this, &SEditorOverlay::HandleModeUnregistered);
+		OnModeUnregisteredHandle = ModeRegistry->OnModeUnregistered().AddSP(this, &SEditorOverlayImpl::HandleModeUnregistered);
 	}
 
 	ChildSlot
@@ -144,7 +159,7 @@ void SEditorOverlay::Construct(const FArguments& InArgs)
 	}
 }
 
-TSharedPtr<FMode> SEditorOverlay::ActivateMode(FName InModeName)
+TSharedPtr<FMode> SEditorOverlayImpl::ActivateMode(FName InModeName)
 {
 	if (TSharedPtr<FMode> ExistingMode = CastActiveMode(InModeName))
 	{
@@ -159,7 +174,7 @@ TSharedPtr<FMode> SEditorOverlay::ActivateMode(FName InModeName)
 	return Mode;
 }
 
-TSharedPtr<FMode> SEditorOverlay::FindMode(FName InModeName) const
+TSharedPtr<FMode> SEditorOverlayImpl::FindMode(FName InModeName) const
 {
 	if (const TSharedRef<FMode>* const CreatedMode = Modes.Find(InModeName))
 	{
@@ -168,7 +183,7 @@ TSharedPtr<FMode> SEditorOverlay::FindMode(FName InModeName) const
 	return nullptr;
 }
 
-TSharedPtr<FMode> SEditorOverlay::FindOrCreateMode(FName InModeName)
+TSharedPtr<FMode> SEditorOverlayImpl::FindOrCreateMode(FName InModeName)
 {
 	if (TSharedPtr<FMode> CreatedMode = FindMode(InModeName))
 	{
@@ -192,7 +207,7 @@ TSharedPtr<FMode> SEditorOverlay::FindOrCreateMode(FName InModeName)
 	return Mode;
 }
 
-void SEditorOverlay::SetActiveMode(TSharedRef<FMode> InMode)
+void SEditorOverlayImpl::SetActiveMode(TSharedRef<FMode> InMode)
 {
 	if (ActiveMode.IsValid())
 	{
@@ -209,7 +224,7 @@ void SEditorOverlay::SetActiveMode(TSharedRef<FMode> InMode)
 	InMode->Enter();
 }
 
-void SEditorOverlay::ClearActiveMode()
+void SEditorOverlayImpl::ClearActiveMode()
 {
 	if (ActiveMode.IsValid())
 	{
@@ -223,7 +238,7 @@ void SEditorOverlay::ClearActiveMode()
 	RebuildToolboxWidget();
 }
 
-void SEditorOverlay::RebuildCommandList()
+void SEditorOverlayImpl::RebuildCommandList()
 {
 	CommandList = MakeShared<FUICommandList>();
 
@@ -239,12 +254,12 @@ void SEditorOverlay::RebuildCommandList()
 	}
 }
 
-void SEditorOverlay::RebuildToolboxWidget()
+void SEditorOverlayImpl::RebuildToolboxWidget()
 {
 	ToolboxBox->SetContent(Toolbox->GenerateWidget(CommandList));
 }
 
-void SEditorOverlay::HandleModeUnregistered(FName InModeName)
+void SEditorOverlayImpl::HandleModeUnregistered(FName InModeName)
 {
 	if (CastActiveMode(InModeName).IsValid())
 	{
@@ -257,12 +272,12 @@ void SEditorOverlay::HandleModeUnregistered(FName InModeName)
 	Modes.Remove(InModeName);
 }
 
-void SEditorOverlay::RequestKeyboardFocus()
+void SEditorOverlayImpl::RequestKeyboardFocus()
 {
-	RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &SEditorOverlay::RestoreKeyboardFocus));
+	RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &SEditorOverlayImpl::RestoreKeyboardFocus));
 }
 
-EActiveTimerReturnType SEditorOverlay::RestoreKeyboardFocus(double InCurrentTime, float InDeltaTime)
+EActiveTimerReturnType SEditorOverlayImpl::RestoreKeyboardFocus(double InCurrentTime, float InDeltaTime)
 {
 	FSlateApplication& SlateApplication = FSlateApplication::Get();
 	if (!SlateApplication.GetKeyboardFocusedWidget().IsValid())
@@ -272,22 +287,22 @@ EActiveTimerReturnType SEditorOverlay::RestoreKeyboardFocus(double InCurrentTime
 	return EActiveTimerReturnType::Stop;
 }
 
-TSharedRef<IEditorContext> SEditorOverlay::GetOverlayContext() const
+TSharedRef<IEditorContext> SEditorOverlayImpl::GetOverlayContext() const
 {
 	return OverlayContext.ToSharedRef();
 }
 
-UObject* SEditorOverlay::FindContextObject(UClass* InContextObjectClass) const
+UObject* SEditorOverlayImpl::FindContextObject(UClass* InContextObjectClass) const
 {
 	return OverlayContext->FindContextObject(InContextObjectClass);
 }
 
-TSharedPtr<FMode> SEditorOverlay::GetActiveMode() const
+TSharedPtr<FMode> SEditorOverlayImpl::GetActiveMode() const
 {
 	return ActiveMode;
 }
 
-TSharedPtr<FMode> SEditorOverlay::CastActiveMode(FName InModeName) const
+TSharedPtr<FMode> SEditorOverlayImpl::CastActiveMode(FName InModeName) const
 {
 	if (ActiveMode.IsValid() && ActiveMode->GetModeName() == InModeName)
 	{
@@ -296,17 +311,17 @@ TSharedPtr<FMode> SEditorOverlay::CastActiveMode(FName InModeName) const
 	return nullptr;
 }
 
-bool SEditorOverlay::SupportsKeyboardFocus() const
+bool SEditorOverlayImpl::SupportsKeyboardFocus() const
 {
 	return true;
 }
 
-FReply SEditorOverlay::OnKeyChar(const FGeometry& InGeometry, const FCharacterEvent& InCharacterEvent)
+FReply SEditorOverlayImpl::OnKeyChar(const FGeometry& InGeometry, const FCharacterEvent& InCharacterEvent)
 {
 	return GetDefaultReply();
 }
 
-FReply SEditorOverlay::OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+FReply SEditorOverlayImpl::OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	if (CommandList->ProcessCommandBindings(InKeyEvent))
 	{
@@ -318,72 +333,72 @@ FReply SEditorOverlay::OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& I
 		: GetDefaultReply();
 }
 
-FReply SEditorOverlay::OnAnalogValueChanged(const FGeometry& InGeometry, const FAnalogInputEvent& InAnalogInputEvent)
+FReply SEditorOverlayImpl::OnAnalogValueChanged(const FGeometry& InGeometry, const FAnalogInputEvent& InAnalogInputEvent)
 {
 	return GetDefaultReply();
 }
 
-FReply SEditorOverlay::OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+FReply SEditorOverlayImpl::OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
 	return GetDefaultReply();
 }
 
-FReply SEditorOverlay::OnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+FReply SEditorOverlayImpl::OnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
 	return GetDefaultReply();
 }
 
-FReply SEditorOverlay::OnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+FReply SEditorOverlayImpl::OnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
 	return GetDefaultReply();
 }
 
-FReply SEditorOverlay::OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+FReply SEditorOverlayImpl::OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
 	return GetDefaultReply();
 }
 
-FReply SEditorOverlay::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply SEditorOverlayImpl::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	return GetDefaultReply();
 }
 
-FReply SEditorOverlay::OnTouchGesture(const FGeometry& MyGeometry, const FPointerEvent& GestureEvent)
+FReply SEditorOverlayImpl::OnTouchGesture(const FGeometry& MyGeometry, const FPointerEvent& GestureEvent)
 {
 	return GetDefaultReply();
 }
 
-FReply SEditorOverlay::OnTouchStarted(const FGeometry& InGeometry, const FPointerEvent& InTouchEvent)
+FReply SEditorOverlayImpl::OnTouchStarted(const FGeometry& InGeometry, const FPointerEvent& InTouchEvent)
 {
 	return GetDefaultReply();
 }
 
-FReply SEditorOverlay::OnTouchMoved(const FGeometry& InGeometry, const FPointerEvent& InTouchEvent)
+FReply SEditorOverlayImpl::OnTouchMoved(const FGeometry& InGeometry, const FPointerEvent& InTouchEvent)
 {
 	return GetDefaultReply();
 }
 
-FReply SEditorOverlay::OnTouchEnded(const FGeometry& InGeometry, const FPointerEvent& InTouchEvent)
+FReply SEditorOverlayImpl::OnTouchEnded(const FGeometry& InGeometry, const FPointerEvent& InTouchEvent)
 {
 	return GetDefaultReply();
 }
 
-FReply SEditorOverlay::OnTouchForceChanged(const FGeometry& InGeometry, const FPointerEvent& InTouchEvent)
+FReply SEditorOverlayImpl::OnTouchForceChanged(const FGeometry& InGeometry, const FPointerEvent& InTouchEvent)
 {
 	return GetDefaultReply();
 }
 
-FReply SEditorOverlay::OnTouchFirstMove(const FGeometry& InGeometry, const FPointerEvent& InTouchEvent)
+FReply SEditorOverlayImpl::OnTouchFirstMove(const FGeometry& InGeometry, const FPointerEvent& InTouchEvent)
 {
 	return GetDefaultReply();
 }
 
-FReply SEditorOverlay::OnMotionDetected(const FGeometry& InGeometry, const FMotionEvent& InMotionEvent)
+FReply SEditorOverlayImpl::OnMotionDetected(const FGeometry& InGeometry, const FMotionEvent& InMotionEvent)
 {
 	return GetDefaultReply();
 }
 
-FReply SEditorOverlay::GetDefaultReply() const
+FReply SEditorOverlayImpl::GetDefaultReply() const
 {
 	return ActiveMode.IsValid()
 		? ActiveMode->GetDefaultReply()

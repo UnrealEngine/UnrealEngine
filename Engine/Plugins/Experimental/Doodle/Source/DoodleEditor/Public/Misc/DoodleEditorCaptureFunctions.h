@@ -14,6 +14,7 @@ struct FImageView;
 namespace UE::Doodle
 {
 
+class SEditorOverlay;
 class UDoodleEditorToolboxContext;
 
 struct FCaptureSceneOptions
@@ -28,15 +29,21 @@ struct FCaptureSceneOptions
 /** Returns true if, for the given context, CaptureScene with the same options has something to capture */
 UE_API bool CanCaptureScene(const UDoodleEditorToolboxContext* InContext, FCaptureSceneOptions InOptions = FCaptureSceneOptions());
 
+/** Returns true if, for the given overlay, CaptureScene with the same options has something to capture */
+UE_API bool CanCaptureScene(const SEditorOverlay* InOverlay, FCaptureSceneOptions InOptions = FCaptureSceneOptions());
+
+/** Captures the overlay of the given toolbox context. See the overlay version of CaptureScene. */
+UE_API bool CaptureScene(const UDoodleEditorToolboxContext* InContext, TFunctionRef<bool(FImageView)> InFunc, FCaptureSceneOptions InOptions);
+
 /**
- * Captures the given context and if it succeeds, calls the given functor to process the image view of the scene.
- * Captures the context viewport, with the active mode's content widget, if the mode has one.
- * Without a viewport, captures the mode content widget on its own.
+ * Captures the given overlay and if it succeeds, calls the given functor to process the image view of the scene.
+ * Captures the pixels the overlay context puts under the drawings (e.g. its viewport), with the active mode's content widget on top, if the mode has one.
+ * Without such pixels, captures the mode content widget on its own.
  * NOTE: A short-lived non-owning image view is passed through the functor and is only valid in the scope of the functor.
  * For cases that need to persist the data, copy the FImageView into a data struct that owns the memory allocation (e.g. FImage)
  * @return true if the functor was called and the functor returned true.
  */
-UE_API bool CaptureScene(const UDoodleEditorToolboxContext* InContext, TFunctionRef<bool(FImageView)> InFunc, FCaptureSceneOptions InOptions);
+UE_API bool CaptureScene(const SEditorOverlay* InOverlay, TFunctionRef<bool(FImageView)> InFunc, FCaptureSceneOptions InOptions);
 
 /** Exports the scene image to a PNG. Returns true if operation succeeded. */
 UE_API bool SaveImageAsPNG(FImageView InImageView, FString InFilepath, TOptional<FString> InFilename);

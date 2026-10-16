@@ -6,6 +6,7 @@
 #include "Containers/Ticker.h"
 #include "DoodleEditorToolboxContext.h"
 #include "DoodleLog.h"
+#include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Engine/Texture.h"
 #include "Engine/TextureDefines.h"
@@ -16,21 +17,22 @@
 #include "ImageCore.h"
 #include "ImageUtils.h"
 #include "Layout/Geometry.h"
+#include "Math/IntPoint.h"
+#include "Misc/NotNull.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/Zip.h"
+#include "Modes/DoodleEditorContext.h"
 #include "Modes/DoodleEditorMode.h"
 #include "Modules/ModuleManager.h"
-#include "SEditorViewport.h"
-#include "Slate/SceneViewport.h"
 #include "Slate/WidgetRenderer.h"
+#include "Templates/Function.h"
 #include "Templates/ValueOrError.h"
 #include "TextureResource.h"
 #include "UObject/Package.h"
-#include "UnrealClient.h"
-#include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "Widgets/SDoodleEditorOverlay.h"
 #include "Widgets/SNullWidget.h"
 
 #define LOCTEXT_NAMESPACE "DoodleEditorCaptureFunctions"
@@ -41,16 +43,6 @@ namespace Private
 {
 namespace 
 {
-
-/** Retrieves the scene viewport from the viewport toolbar context */
-TSharedPtr<FSceneViewport> GetSceneViewport(TNotNull<const UUnrealEdViewportToolbarContext*> InViewportContext)
-{
-	if (const TSharedPtr<SEditorViewport> EditorViewport = InViewportContext->Viewport.Pin())
-	{
-		return EditorViewport->GetSceneViewport();
-	}
-	return nullptr;
-}
 
 /** Returns the content widget of the given mode, or null if there is no mode or it has no content */
 TSharedPtr<SWidget> GetContentWidget(const TSharedPtr<FMode>& InMode)
@@ -97,39 +89,35 @@ bool GetContentColorData(TArray<FColor>& OutColorData, FMode& InMode, TSharedRef
 	return ContentResource && ContentResource->ReadPixels(OutColorData);
 }
 
-/** Viewport and mode content a capture is made of */
+/** Context pixels and mode content a capture is made of */
 struct FCaptureSource
 {
 	/** Mode whose content is captured */
 	TSharedPtr<FMode> ActiveMode;
 	/** Content widget of the active mode, if it has one */
 	TSharedPtr<SWidget> ContentWidget;
-	/** Viewport whose pixels go under the content, if the context is included */
-	TSharedPtr<FSceneViewport> SceneViewport;
+	/** Whether the context's pixels go under the content */
+	bool bIncludeContextPixels = false;
 	/** Size of the captured image */
 	FIntPoint Size = FIntPoint::ZeroValue;
 };
 
 /** Resolves what CaptureScene should capture, or error if the source cannot be retrieved */
-TValueOrError<FCaptureSource, FString> ResolveCaptureSource(TNotNull<const UDoodleEditorToolboxContext*> InContext, const FCaptureSceneOptions& InOptions)
+TValueOrError<FCaptureSource, FString> ResolveCaptureSource(TNotNull<const SEditorOverlay*> InOverlay, const FCaptureSceneOptions& InOptions)
 {
 	FCaptureSource Source;
-	Source.ActiveMode = InContext->GetActiveMode();
+	Source.ActiveMode = InOverlay->GetActiveMode();
 	Source.ContentWidget = GetContentWidget(Source.ActiveMode);
 
-	if (const UUnrealEdViewportToolbarContext* const ViewportContext = InContext->FindOverlayContext<UUnrealEdViewportToolbarContext>())
+	if (const TOptional<FIntPoint> ContextSize = InOverlay->GetOverlayContext()->GetCaptureSize())
 	{
-		const TSharedPtr<FSceneViewport> SceneViewport = GetSceneViewport(ViewportContext);
-		if (!SceneViewport)
+		if (ContextSize->X <= 0 || ContextSize->Y <= 0)
 		{
-			return MakeError(TEXT("Unable to retrieve scene viewport from context."));
+			return MakeError(TEXT("The context cannot read its pixels."));
 		}
 
-		Source.Size = SceneViewport->GetSizeXY();
-		if (InOptions.bIncludeContext)
-		{
-			Source.SceneViewport = SceneViewport;
-		}
+		Source.Size = *ContextSize;
+		Source.bIncludeContextPixels = InOptions.bIncludeContext;
 	}
 	else if (Source.ContentWidget.IsValid())
 	{
@@ -137,7 +125,7 @@ TValueOrError<FCaptureSource, FString> ResolveCaptureSource(TNotNull<const UDood
 		Source.Size = GetWidgetSize(Source.ContentWidget.ToSharedRef());
 	}
 
-	if (!Source.SceneViewport.IsValid() && !Source.ContentWidget.IsValid())
+	if (!Source.bIncludeContextPixels && !Source.ContentWidget.IsValid())
 	{
 		return MakeError(TEXT("Nothing to capture without the context or mode content."));
 	}
@@ -289,40 +277,61 @@ bool CreatePng(const FImageView& InImage, FString&& InCustomOutputPath, const FS
 
 bool CanCaptureScene(const UDoodleEditorToolboxContext* InContext, FCaptureSceneOptions InOptions)
 {
-	return InContext && Private::ResolveCaptureSource(InContext, InOptions).HasValue();
+	const TSharedPtr<SEditorOverlay> Overlay = InContext ? InContext->GetEditorOverlay() : nullptr;
+	return CanCaptureScene(Overlay.Get(), InOptions);
+}
+
+bool CanCaptureScene(const SEditorOverlay* InOverlay, FCaptureSceneOptions InOptions)
+{
+	return InOverlay && Private::ResolveCaptureSource(InOverlay, InOptions).HasValue();
 }
 
 bool CaptureScene(const UDoodleEditorToolboxContext* InContext, TFunctionRef<bool(FImageView)> InFunc, FCaptureSceneOptions InOptions)
 {
-	if (!InContext)
+	const TSharedPtr<SEditorOverlay> Overlay = InContext ? InContext->GetEditorOverlay() : nullptr;
+	return CaptureScene(Overlay.Get(), InFunc, InOptions);
+}
+
+bool CaptureScene(const SEditorOverlay* InOverlay, TFunctionRef<bool(FImageView)> InFunc, FCaptureSceneOptions InOptions)
+{
+	if (!InOverlay)
 	{
 		return false;
 	}
 
-	TValueOrError<Private::FCaptureSource, FString> SourceResult = Private::ResolveCaptureSource(InContext, InOptions);
+	const TSharedRef<IEditorContext> Context = InOverlay->GetOverlayContext();
+
+	TValueOrError<Private::FCaptureSource, FString> SourceResult = Private::ResolveCaptureSource(InOverlay, InOptions);
 	if (SourceResult.HasError())
 	{
-		UE_LOGF(LogDoodle, Warning, "Doodle capture failed for context '%ls'. %ls", *InContext->GetPathName(), *SourceResult.GetError());
+		UE_LOGF(LogDoodle, Warning, "Doodle capture failed for context '%ls'. %ls", *Context->GetDescription(), *SourceResult.GetError());
 		return false;
 	}
 
 	const Private::FCaptureSource Source = SourceResult.StealValue();
 	const FIntPoint CaptureSize = Source.Size;
 
-	TArray<FColor> ContextColorData;
-	if (Source.SceneViewport.IsValid())
+	FImage ContextImage;
+	if (Source.bIncludeContextPixels)
 	{
-		if (!Source.SceneViewport->ReadPixels(ContextColorData))
+		const bool bCapturedContext = Context->CaptureImage(
+			[&ContextImage](FImageView InContextImage)
+			{
+				InContextImage.CopyTo(ContextImage, ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+			});
+
+		if (!bCapturedContext)
 		{
-			UE_LOGF(LogDoodle, Warning, "Doodle capture failed for context '%ls'. Unable to retrieve viewport pixels.", *InContext->GetPathName());
+			UE_LOGF(LogDoodle, Warning, "Doodle capture failed for context '%ls'. Unable to capture the context image.", *Context->GetDescription());
 			return false;
 		}
 
-		if (ContextColorData.Num() != CaptureSize.X * CaptureSize.Y)
+		if (ContextImage.GetWidth() != CaptureSize.X || ContextImage.GetHeight() != CaptureSize.Y)
 		{
-			UE_LOGF(LogDoodle, Warning, "Doodle capture failed for context '%ls'. Context color data (%d) does not match the capture size (%dx%d)."
-				, *InContext->GetPathName()
-				, ContextColorData.Num()
+			UE_LOGF(LogDoodle, Warning, "Doodle capture failed for context '%ls'. Context image (%lld x %lld) does not match the capture size (%d x %d)."
+				, *Context->GetDescription()
+				, ContextImage.GetWidth()
+				, ContextImage.GetHeight()
 				, CaptureSize.X
 				, CaptureSize.Y);
 			return false;
@@ -331,42 +340,45 @@ bool CaptureScene(const UDoodleEditorToolboxContext* InContext, TFunctionRef<boo
 
 	if (!Source.ContentWidget.IsValid())
 	{
-		// Viewport alpha is not opacity
-		for (FColor& ContextPixel : ContextColorData)
-		{
-			ContextPixel.A = 255;
-		}
-		return InFunc(FImageView(ContextColorData.GetData(), CaptureSize.X, CaptureSize.Y, EGammaSpace::sRGB));
+		return InFunc(ContextImage);
 	}
 
 	TArray<FColor> ContentColorData;
 	if (!Private::GetContentColorData(ContentColorData, *Source.ActiveMode, Source.ContentWidget.ToSharedRef(), CaptureSize))
 	{
-		UE_LOGF(LogDoodle, Warning, "Doodle capture failed for context '%ls'. Unable to retrieve mode content color data.", *InContext->GetPathName());
+		UE_LOGF(LogDoodle, Warning, "Doodle capture failed for context '%ls'. Unable to retrieve mode content color data.", *Context->GetDescription());
 		return false;
 	}
 
 	if (ContentColorData.Num() != CaptureSize.X * CaptureSize.Y)
 	{
-		UE_LOGF(LogDoodle, Warning, "Doodle capture failed for context '%ls'. Content color data (%d) does not match the capture size (%dx%d)."
-			, *InContext->GetPathName()
+		UE_LOGF(LogDoodle, Warning, "Doodle capture failed for context '%ls'. Content color data (%d) does not match the capture size (%d x %d)."
+			, *Context->GetDescription()
 			, ContentColorData.Num()
 			, CaptureSize.X
 			, CaptureSize.Y);
 		return false;
 	}
 
-	if (!ContextColorData.IsEmpty())
+	if (Source.bIncludeContextPixels)
 	{
-		// Composite the content on top of the context.
-		// Rendered widget color data is already alpha premultiplied
-		for (const auto& [ContextPixel, ContentPixel] : UE::Zip(AsConst(ContextColorData), ContentColorData))
+		// Composite the content over the context, keeping the context's alpha where there is no content.
+		// Rendered widget color data is already alpha premultiplied, the context color data is not.
+		const TArrayView64<const FColor> ContextColorData = AsConst(ContextImage).AsBGRA8();
+		for (const auto& [ContextPixel, ContentPixel] : UE::Zip(ContextColorData, ContentColorData))
 		{
-			const float InvAlpha = 1.f - ContentPixel.A / 255.f;
-			ContentPixel.R = (uint8)FMath::Clamp(FMath::RoundToInt(ContentPixel.R + ContextPixel.R * InvAlpha), 0, 255);
-			ContentPixel.G = (uint8)FMath::Clamp(FMath::RoundToInt(ContentPixel.G + ContextPixel.G * InvAlpha), 0, 255);
-			ContentPixel.B = (uint8)FMath::Clamp(FMath::RoundToInt(ContentPixel.B + ContextPixel.B * InvAlpha), 0, 255);
-			ContentPixel.A = 255;
+			const float ContentAlpha = ContentPixel.A / 255.f;
+			const float ContextAlpha = ContextPixel.A / 255.f * (1.f - ContentAlpha);
+			const float OutAlpha = ContentAlpha + ContextAlpha;
+			if (OutAlpha <= 0.f)
+			{
+				ContentPixel = FColor(0, 0, 0, 0);
+				continue;
+			}
+			ContentPixel.R = (uint8)FMath::Clamp(FMath::RoundToInt((ContentPixel.R + ContextPixel.R * ContextAlpha) / OutAlpha), 0, 255);
+			ContentPixel.G = (uint8)FMath::Clamp(FMath::RoundToInt((ContentPixel.G + ContextPixel.G * ContextAlpha) / OutAlpha), 0, 255);
+			ContentPixel.B = (uint8)FMath::Clamp(FMath::RoundToInt((ContentPixel.B + ContextPixel.B * ContextAlpha) / OutAlpha), 0, 255);
+			ContentPixel.A = (uint8)FMath::Clamp(FMath::RoundToInt(OutAlpha * 255.f), 0, 255);
 		}
 	}
 	else

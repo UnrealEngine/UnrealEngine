@@ -43,13 +43,13 @@ public:
 	virtual ~FDefaultMode() override;
 
 	/** Returns the scratch doodle scene */
-	const FDoodleScene* GetScratchScene() const;
+	UE_API const FDoodleScene* GetScratchScene() const;
 
 	/** Modifies every scene the canvas draws into. */
-	void ModifyScenes(FText InDescription, TFunctionRef<bool(FDoodleScene&)> InFunc, bool bInTransact);
+	UE_API void ModifyScenes(FText InDescription, TFunctionRef<bool(FDoodleScene&)> InFunc, bool bInTransact);
 
 	/** Modifies this canvas' own scratch drawing. */
-	void ModifyScratchScene(FText InDescription, TFunctionRef<bool(FDoodleScene&)> InFunc, bool bInTransact);
+	UE_API void ModifyScratchScene(FText InDescription, TFunctionRef<bool(FDoodleScene&)> InFunc, bool bInTransact);
 
 	/** Sets the draw order to the highest draw order found in the scene. This is so that the next drawn primitive is drawn above the rest */
 	void ResetDrawOrder();

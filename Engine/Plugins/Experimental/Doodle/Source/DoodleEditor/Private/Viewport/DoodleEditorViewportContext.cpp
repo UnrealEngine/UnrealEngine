@@ -5,8 +5,12 @@
 #include "EditorViewportClient.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/World.h"
+#include "ImageCore.h"
+#include "Math/IntPoint.h"
 #include "SEditorViewport.h"
 #include "Settings/LevelEditorViewportSettings.h"
+#include "Slate/SceneViewport.h"
+#include "Templates/Function.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 
 namespace UE::Doodle
@@ -83,6 +87,49 @@ ESizeMode FViewportContext::GetSizeMode() const
 
 	ensureMsgf(0, TEXT("Unable to determine the Doodle Canvas size mode. Is there an unhandled AspectRatioAxisConstraint entry?"));
 	return ESizeMode::Fit;
+}
+
+TOptional<FIntPoint> FViewportContext::GetCaptureSize() const
+{
+	if (const TSharedPtr<FSceneViewport> SceneViewport = GetSceneViewport())
+	{
+		return SceneViewport->GetSizeXY();
+	}
+	return FIntPoint::ZeroValue;
+}
+
+bool FViewportContext::CaptureImage(TFunctionRef<void(FImageView)> InFunc) const
+{
+	const TSharedPtr<FSceneViewport> SceneViewport = GetSceneViewport();
+	if (!SceneViewport)
+	{
+		return false;
+	}
+
+	TArray<FColor> Pixels;
+	const FIntPoint Size = SceneViewport->GetSizeXY();
+	if (!SceneViewport->ReadPixels(Pixels) || Pixels.Num() != Size.X * Size.Y)
+	{
+		return false;
+	}
+
+	// Viewport alpha is not opacity
+	for (FColor& Pixel : Pixels)
+	{
+		Pixel.A = 255;
+	}
+
+	InFunc(FImageView(Pixels.GetData(), Size.X, Size.Y, EGammaSpace::sRGB));
+	return true;
+}
+
+TSharedPtr<FSceneViewport> FViewportContext::GetSceneViewport() const
+{
+	if (const TSharedPtr<SEditorViewport> Viewport = ViewportWeak.Pin())
+	{
+		return Viewport->GetSceneViewport();
+	}
+	return nullptr;
 }
 
 FString FViewportContext::GetDescription() const

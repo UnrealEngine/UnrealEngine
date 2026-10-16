@@ -19,6 +19,7 @@
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/Commands/UICommandInfo.h"
 #include "Framework/Commands/UICommandList.h"
+#include "Misc/Attribute.h"
 #include "Misc/ITransaction.h"
 #include "Modes/DoodleEditorContext.h"
 #include "ScopedTransaction.h"
@@ -81,6 +82,10 @@ void FDefaultMode::OnInitialize(TSharedRef<IEditorContext> InContext)
 
 	SAssignNew(DrawCanvas, SSlateCanvas)
 		.VisitScenes(this, &FDefaultMode::VisitCanvasScenes)
+		.ViewBox(TAttribute<FDoodleViewBox>::CreateSPLambda(this, [this]
+			{
+				return OverlayContext->GetViewBox().Get(SSlateCanvas::GetDefaultViewBox());
+			}))
 		.SizeMode(InContext, &IEditorContext::GetSizeMode)
 		.OnBeginMoveSelection(FSimpleDelegate::CreateSPLambda(this, [this]
 			{

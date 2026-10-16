@@ -20,6 +20,7 @@ public class DoodleTests : ModuleRules
                 "Engine",
                 "GeometryAlgorithms",
                 "GeometryCore",
+                "ImageCore",
                 "Slate",
                 "SlateCore",
             }

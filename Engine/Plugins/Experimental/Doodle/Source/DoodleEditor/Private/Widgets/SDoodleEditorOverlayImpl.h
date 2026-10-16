@@ -4,81 +4,40 @@
 
 #include "Containers/Map.h"
 #include "Delegates/IDelegateInstance.h"
-#include "Modes/DoodleEditorMode.h"
-#include "Widgets/SCompoundWidget.h"
+#include "Widgets/SDoodleEditorOverlay.h"
 
 class FUICommandList;
 class SBox;
-class UClass;
-class UObject;
 
 namespace UE::Doodle
 {
 
 class FEditorToolbox;
-class IEditorContext;
 
-/** Overlay widget hosting the toolbox over the content of the active mode */
-class SEditorOverlay : public SCompoundWidget
+/** Implementation of the SEditorOverlay */
+class SEditorOverlayImpl : public SEditorOverlay
 {
 public:
-	SLATE_BEGIN_ARGS(SEditorOverlay)
-	{
-	}
-		/** Host of the overlay. Defaults to a context with no scope, no context objects and the Fit size mode. */
-		SLATE_ARGUMENT(TSharedPtr<IEditorContext>, Context)
-		SLATE_EVENT(TDelegate<void(TSharedRef<SEditorOverlay>)>, OnRequestExit)
-	SLATE_END_ARGS()
+	using Super = SEditorOverlay;
 
-	SEditorOverlay();
-	virtual ~SEditorOverlay() override;
+	using Super::CastActiveMode;
+	using Super::FindMode;
+	using Super::FindOrCreateMode;
 
-	void Construct(const FArguments& InArgs);
+	SEditorOverlayImpl();
+	virtual ~SEditorOverlayImpl() override;
 
-	/** Returns the host of the overlay */
-	TSharedRef<IEditorContext> GetOverlayContext() const;
-
-	/** Find the first context object for the overlay of the given class */
-	UObject* FindContextObject(UClass* InContextObjectClass) const;
-
-	/** Returns the mode currently hosted by the overlay */
-	TSharedPtr<FMode> GetActiveMode() const;
-
-	/** Activates the mode with the given mode name, creating it if needed. Null if the mode is not supported. */
-	TSharedPtr<FMode> ActivateMode(FName InModeName);
-
-	/** Returns the active mode if it is of the given type */
-	template<CMode T>
-	TSharedPtr<T> CastActiveMode() const
-	{
-		return CastMode<T>(this->ActiveMode);
-	}
-
-	/** Returns the active mode if it has the given mode name */
-	TSharedPtr<FMode> CastActiveMode(FName InModeName) const;
-
-	/** Returns the mode of the given type if the overlay has created it */
-	template<CMode T>
-	TSharedPtr<T> FindMode() const
-	{
-		return ::StaticCastSharedPtr<T>(this->FindMode(TModeTraits<T>::GetModeName()));
-	}
-
-	/** Returns the mode with the given mode name if the overlay has created it */
-	TSharedPtr<FMode> FindMode(FName InModeName) const;
-
-	/** Returns the mode of the given type, creating it without activating it if needed. Null if the mode is not supported. */
-	template<CMode T>
-	TSharedPtr<T> FindOrCreateMode()
-	{
-		return ::StaticCastSharedPtr<T>(this->FindOrCreateMode(TModeTraits<T>::GetModeName()));
-	}
-
-	/** Returns the mode with the given mode name, creating it without activating it if needed. Null if the mode is not supported. */
-	TSharedPtr<FMode> FindOrCreateMode(FName InModeName);
-
-	/** Gives the overlay keyboard focus on the next tick, unless another widget has it by then */
-	void RequestKeyboardFocus();
+	//~ Begin SEditorOverlay
+	virtual void Construct(const FArguments& InArgs) override;
+	virtual TSharedRef<IEditorContext> GetOverlayContext() const override;
+	virtual UObject* FindContextObject(UClass* InContextObjectClass) const override;
+	virtual TSharedPtr<FMode> GetActiveMode() const override;
+	virtual TSharedPtr<FMode> ActivateMode(FName InModeName) override;
+	virtual TSharedPtr<FMode> CastActiveMode(FName InModeName) const override;
+	virtual TSharedPtr<FMode> FindMode(FName InModeName) const override;
+	virtual TSharedPtr<FMode> FindOrCreateMode(FName InModeName) override;
+	virtual void RequestKeyboardFocus() override;
+	//~ End SEditorOverlay
 
 	//~ Begin SWidget
 	virtual bool SupportsKeyboardFocus() const override;

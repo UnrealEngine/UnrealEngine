@@ -252,6 +252,15 @@ TSharedRef<SSlateCanvas> SSlateCanvas::New()
 	return MakeShared<SSlateCanvasImpl>();
 }
 
+FDoodleViewBox SSlateCanvas::GetDefaultViewBox()
+{
+	return FDoodleViewBox
+		{
+			.Position = FVector2f::ZeroVector,
+			.Size = FVector2f(1920.f, 1080.f)
+		};
+}
+
 SSlateCanvasImpl::SSlateCanvasImpl()
 	: CurrentTool(FSlateDefaultTool())
 	, StylusProcessor(this)
@@ -739,11 +748,7 @@ ESizeMode SSlateCanvasImpl::GetSizeMode() const
 
 FDoodleViewBox SSlateCanvasImpl::GetViewBox() const
 {
-	return ViewBoxAttribute.Get(FDoodleViewBox
-		{
-			.Position = FVector2f::ZeroVector,
-			.Size = FVector2f(1920.f, 1080.f)
-		});
+	return ViewBoxAttribute.Get(GetDefaultViewBox());
 }
 
 FViewTransform SSlateCanvasImpl::MakeViewTransform(const FGeometry& InGeometry) const

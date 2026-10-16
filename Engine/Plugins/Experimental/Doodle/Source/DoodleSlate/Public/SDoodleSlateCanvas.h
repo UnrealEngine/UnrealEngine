@@ -42,6 +42,9 @@ public:
 
 	[[nodiscard]] static UE_API TSharedRef<SSlateCanvas> New();
 
+	/** View box the canvas maps drawings from when its ViewBox argument is not set */
+	[[nodiscard]] static UE_API FDoodleViewBox GetDefaultViewBox();
+
 	virtual void Construct(const FArguments& InArgs) = 0;
 
 	/** Returns whether this canvas is currently in 'cinematic' mode. */

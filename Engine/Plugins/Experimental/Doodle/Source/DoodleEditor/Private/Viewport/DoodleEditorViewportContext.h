@@ -7,6 +7,7 @@
 #include "UObject/StrongObjectPtr.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 
+class FSceneViewport;
 class SEditorViewport;
 
 namespace UE::Doodle
@@ -21,6 +22,8 @@ public:
 	//~ Begin IEditorContext
 	virtual UObject* GetProviderScope() const override;
 	virtual ESizeMode GetSizeMode() const override;
+	virtual TOptional<FIntPoint> GetCaptureSize() const override;
+	virtual bool CaptureImage(TFunctionRef<void(FImageView)> InFunc) const override;
 	virtual FString GetDescription() const override;
 	//~ End IEditorContext
 
@@ -30,11 +33,14 @@ protected:
 	//~ End IEditorContext
 
 private:
+	/** Returns the scene viewport of the viewport the overlay is in, or null */
+	TSharedPtr<FSceneViewport> GetSceneViewport() const;
+
 	/** The viewport toolbar context this context wraps, kept alive with the overlay */
 	TStrongObjectPtr<UUnrealEdViewportToolbarContext> ViewportToolbarContext;
 
 	/** The viewport the overlay is in */
-	TWeakPtr<const SEditorViewport> ViewportWeak;
+	TWeakPtr<SEditorViewport> ViewportWeak;
 };
 
 } // UE::Doodle

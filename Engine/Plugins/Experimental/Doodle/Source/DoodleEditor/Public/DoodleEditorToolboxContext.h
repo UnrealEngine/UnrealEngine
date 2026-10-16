@@ -53,9 +53,10 @@ public:
 	/** Gets the command list for this context. Internal use only. */
 	TSharedPtr<FUICommandList> GetCommandList() const;
 
-private:
+	/** Returns the overlay hosting the toolbox, or null. Internal use only. */
 	TSharedPtr<SEditorOverlay> GetEditorOverlay() const;
 
+private:
 	/** Toolbox that created this context */
 	TWeakPtr<const FEditorToolbox> ToolboxWeak;
 

@@ -5,12 +5,16 @@
 #include "Concepts/StaticClassProvider.h"
 #include "DoodleView.h"
 #include "HAL/Platform.h"
+#include "Math/MathFwd.h"
+#include "Misc/Optional.h"
 #include "Templates/Casts.h"
+#include "Templates/FunctionFwd.h"
 #include "Templates/Models.h"
 
 class FString;
 class UClass;
 class UObject;
+struct FImageView;
 
 namespace UE::Doodle
 {
@@ -38,6 +42,18 @@ public:
 
 	/** How drawings are sized to the overlay. Queried every frame. */
 	virtual ESizeMode GetSizeMode() const = 0;
+
+	/** View box the drawings are mapped from, or unset for the canvas default. Queried every frame. */
+	virtual TOptional<FDoodleViewBox> GetViewBox() const
+	{
+		return {};
+	}
+
+	/** Size of the pixels a capture puts under the drawings (e.g. the viewport). Unset if the host has none, zero if it cannot read them now. */
+	virtual TOptional<FIntPoint> GetCaptureSize() const = 0;
+
+	/** Calls the given function with a view of the pixels a capture puts under the drawings, sized as GetCaptureSize, with straight alpha. False if they cannot be read. */
+	virtual bool CaptureImage(TFunctionRef<void(FImageView)> InFunc) const = 0;
 
 	/** Non-localized description of where the overlay is hosted (e.g. SLevelViewport). Not meant for display. */
 	virtual FString GetDescription() const = 0;
