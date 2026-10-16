@@ -37,12 +37,27 @@ internal class LinkedActionComparer : Comparer<LinkedAction>
 		// Secondary sort criteria is a hash of the inputs based on the given seed.
 		// This is to accommodate cache population, where different hosts can run different actions first
 		// and be more likely to get cache hits for later actions.
-		ulong aHash = GetSeededActionHash(a);
-		ulong bHash = GetSeededActionHash(b);
+		ulong aHash = GetCachedSeededActionHash(a);
+		ulong bHash = GetCachedSeededActionHash(b);
 		return Comparer<ulong>.Default.Compare(aHash, bHash);
 	}
 
 	private readonly XxHash3 _hasher;
+
+	/// <summary>
+	/// Sorting calls Compare O(n log n) times, so hash each action's command line once rather than on every comparison
+	/// </summary>
+	private readonly Dictionary<LinkedAction, ulong> _hashCache = [];
+
+	private ulong GetCachedSeededActionHash(LinkedAction action)
+	{
+		ref ulong hash = ref CollectionsMarshal.GetValueRefOrAddDefault(_hashCache, action, out bool exists);
+		if (!exists)
+		{
+			hash = GetSeededActionHash(action);
+		}
+		return hash;
+	}
 
 	/// <summary>
 	/// Deliberately separate from ActionHasher as it introduces variance that is desired here but not there.
