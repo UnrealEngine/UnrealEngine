@@ -2554,14 +2554,40 @@ namespace UnrealBuildTool
 				foreach (FileItem File in CompileEnvironment.AutoRTFMExternalMappingFiles)
 				{
 					CompileAction.AdditionalPrerequisiteItems.Add(File);
-					CompileAction.Arguments.Add($"-Xclang -autortfm-mappings -Xclang \"{NormalizeCommandLinePath(File.Location, CompileEnvironment.RootPaths)}\"");
 				}
 
 				if (CompileEnvironment.AutoRTFMModuleDefaultsFile != null)
 				{
 					CompileAction.AdditionalPrerequisiteItems.Add(CompileEnvironment.AutoRTFMModuleDefaultsFile);
-					CompileAction.Arguments.Add($"-Xclang -autortfm-module-defaults -Xclang \"{NormalizeCommandLinePath(CompileEnvironment.AutoRTFMModuleDefaultsFile.Location, CompileEnvironment.RootPaths)}\"");
 				}
+
+				// The shared response file carries the arguments when there is one
+				if (!CompileEnvironment.bHasSharedResponseFile)
+				{
+					AppendCLArguments_AutoRTFM(CompileEnvironment, CompileAction.Arguments);
+				}
+			}
+		}
+
+		/// <summary>
+		/// Adds the AutoRTFM arguments, which are the same for every file compiled with the environment. They go in the
+		/// shared response file when there is one, rather than being repeated in every action's arguments.
+		/// </summary>
+		private void AppendCLArguments_AutoRTFM(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		{
+			if (!Target.WindowsPlatform.Compiler.IsClang() || !CompileEnvironment.bUseAutoRTFMCompiler || GetCppCompilerPath() == null)
+			{
+				return;
+			}
+
+			foreach (FileItem File in CompileEnvironment.AutoRTFMExternalMappingFiles)
+			{
+				Arguments.Add($"-Xclang -autortfm-mappings -Xclang \"{NormalizeCommandLinePath(File.Location, CompileEnvironment.RootPaths)}\"");
+			}
+
+			if (CompileEnvironment.AutoRTFMModuleDefaultsFile != null)
+			{
+				Arguments.Add($"-Xclang -autortfm-module-defaults -Xclang \"{NormalizeCommandLinePath(CompileEnvironment.AutoRTFMModuleDefaultsFile.Location, CompileEnvironment.RootPaths)}\"");
 			}
 		}
 
@@ -3191,6 +3217,7 @@ namespace UnrealBuildTool
 
 			AppendCLArguments_Global(NewCompileEnvironment, Arguments);
 			AddIncludePathArguments(NewCompileEnvironment, Target.WindowsPlatform.Compiler, Arguments);
+			AppendCLArguments_AutoRTFM(NewCompileEnvironment, Arguments);
 
 			// Stash shared include paths for validation purposes
 			NewCompileEnvironment.SharedUserIncludePaths = [.. NewCompileEnvironment.UserIncludePaths];

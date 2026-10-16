@@ -1438,6 +1438,7 @@ namespace UnrealBuildTool
 			List<string> Arguments = [];
 
 			GetCompileArguments_Global(CompileEnvironment, Arguments);
+			GetCompileArguments_AutoRTFM(CompileEnvironment, Arguments);
 
 			// Stash shared include paths for validation purposes
 			NewCompileEnvironment.SharedUserIncludePaths = [.. NewCompileEnvironment.UserIncludePaths];
@@ -1485,6 +1486,28 @@ namespace UnrealBuildTool
 			Graph.AddAction(new ClangSpecificFileAction(SourceDir, OutputDir, Action, GraphBuilder.ContentLines));
 		}
 
+		/// <summary>
+		/// Adds the AutoRTFM arguments, which are the same for every file compiled with the environment. They go in the
+		/// shared response file when there is one, rather than being repeated in every action's response file.
+		/// </summary>
+		void GetCompileArguments_AutoRTFM(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		{
+			if (!CompileEnvironment.bUseAutoRTFMCompiler)
+			{
+				return;
+			}
+
+			foreach (FileItem File in CompileEnvironment.AutoRTFMExternalMappingFiles)
+			{
+				Arguments.Add($"-Xclang -autortfm-mappings -Xclang \"{NormalizeCommandLinePath(File.Location, CompileEnvironment.RootPaths)}\"");
+			}
+
+			if (CompileEnvironment.AutoRTFMModuleDefaultsFile != null)
+			{
+				Arguments.Add($"-Xclang -autortfm-module-defaults -Xclang \"{NormalizeCommandLinePath(CompileEnvironment.AutoRTFMModuleDefaultsFile.Location, CompileEnvironment.RootPaths)}\"");
+			}
+		}
+
 		protected virtual Action CompileCPPFile(CppCompileEnvironment CompileEnvironment, FileItem SourceFile, DirectoryReference OutputDir, string ModuleName, IActionGraphBuilder Graph, IReadOnlyCollection<string> GlobalArguments, CPPOutput Result)
 		{
 			Action CompileAction = Graph.CreateAction(ActionType.Compile);
@@ -1507,14 +1530,18 @@ namespace UnrealBuildTool
 				foreach (FileItem File in CompileEnvironment.AutoRTFMExternalMappingFiles)
 				{
 					CompileAction.PrerequisiteItems.Add(File);
-					FileArguments.Add($"-Xclang -autortfm-mappings -Xclang \"{NormalizeCommandLinePath(File.Location, CompileEnvironment.RootPaths)}\"");
 				}
 
 				if (CompileEnvironment.AutoRTFMModuleDefaultsFile != null)
 				{
 					CompileAction.PrerequisiteItems.Add(CompileEnvironment.AutoRTFMModuleDefaultsFile);
-					FileArguments.Add($"-Xclang -autortfm-module-defaults -Xclang \"{NormalizeCommandLinePath(CompileEnvironment.AutoRTFMModuleDefaultsFile.Location, CompileEnvironment.RootPaths)}\"");
 				}
+			}
+
+			// The shared response file carries the AutoRTFM arguments when there is one
+			if (!CompileEnvironment.bHasSharedResponseFile)
+			{
+				GetCompileArguments_AutoRTFM(CompileEnvironment, FileArguments);
 			}
 
 			// Add C or C++ specific compiler arguments and get the target file so we can get the correct output path.
