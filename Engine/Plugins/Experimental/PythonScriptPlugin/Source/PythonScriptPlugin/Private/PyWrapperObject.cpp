@@ -662,6 +662,12 @@ PyTypeObject InitializePyWrapperObjectType()
 
 			// Create the instance
 			UClass* ObjClass = FPyWrapperObjectMetaData::GetClass(InSelf);
+			if (!ObjClass)
+			{
+				// A type generated from Python loses its class when it's redefined (eg, by the file that defines it being executed again), as its class is replaced by the class of the new type
+				PyUtil::SetPythonError(PyExc_Exception, InSelf, *FString::Printf(TEXT("Type '%s' is missing its class! Was the type reinstanced?"), UTF8_TO_TCHAR(Py_TYPE(InSelf)->tp_name)));
+				return -1;
+			}
 			InitValue = PyUtil::NewObject(ObjClass, ObjectOuter, ObjectName, nullptr, *PyUtil::GetErrorContext(InSelf));
 			if (!InitValue)
 			{

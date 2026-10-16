@@ -6,6 +6,7 @@
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "PythonScriptTypes.h"
 
@@ -110,6 +111,48 @@ protected:
 	}
 
 	/**
+	 * Whether the given python file should be executed as a script.
+	 * A module within a package (a directory containing an __init__.py) is skipped unless it checks whether it's being executed as a script (if __name__ == "__main__"), as it's imported rather than executed
+	 * (eg, a unittest module that's run by a PythonTestRunner). Executing it as a script would only run its module level code, which may redefine the types defined when it was imported.
+	 */
+	static bool IsPythonScript(const FString& Filename)
+	{
+		if (!FPaths::FileExists(FPaths::Combine(FPaths::GetPath(Filename), TEXT("__init__.py"))))
+		{
+			return true;
+		}
+
+		// Look for the check, allowing whitespace around the comparison (eg, 'if __name__ == "__main__":')
+		bool bHasMainCheck = false;
+		FFileHelper::LoadFileToStringWithLineVisitor(*Filename, [&bHasMainCheck](FStringView Line)
+		{
+			if (bHasMainCheck)
+			{
+				return;
+			}
+
+			const FStringView NameCheck = TEXTVIEW("__name__");
+			const int32 NameCheckIndex = Line.Find(NameCheck);
+			if (NameCheckIndex == INDEX_NONE)
+			{
+				return;
+			}
+
+			FStringView NameCheckValue = Line.RightChop(NameCheckIndex + NameCheck.Len());
+			NameCheckValue.TrimStartInline();
+			if (!NameCheckValue.StartsWith(TEXTVIEW("=="), ESearchCase::CaseSensitive))
+			{
+				return;
+			}
+
+			NameCheckValue.RightChopInline(2);
+			NameCheckValue.TrimStartInline();
+			bHasMainCheck = NameCheckValue.StartsWith(TEXTVIEW("\"__main__\""), ESearchCase::CaseSensitive) || NameCheckValue.StartsWith(TEXTVIEW("'__main__'"), ESearchCase::CaseSensitive);
+		});
+		return bHasMainCheck;
+	}
+
+	/**
 	 * Searches for python tests recursively based upon the given search path.
 	 * The results are then placed in the OutBeatifiedNames and the python file name in OutFileNames
 	 * This function is used to create additional UE automation tests by searching for python tests under the given directory in the given module
@@ -125,6 +168,10 @@ protected:
 		{
 			// Skip files from site-packages
 			if (Filename.Contains(TEXT("/site-packages/")))
+			{
+				continue;
+			}
+			if (!IsPythonScript(Filename))
 			{
 				continue;
 			}
