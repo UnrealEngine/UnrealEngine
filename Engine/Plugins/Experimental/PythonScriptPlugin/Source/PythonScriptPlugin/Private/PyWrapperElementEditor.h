@@ -10,6 +10,7 @@
 #include "PyWrapperOwnerContext.h"
 #include "PyWriteScope.h"
 #include "Misc/ScopeExit.h"
+#include "ScopedTransaction.h"
 #include "Templates/MemoryOps.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/StrongObjectPtr.h"
@@ -941,6 +942,14 @@ private:
 			ElementInvalidated,
 			ElementDuplicated,
 		};
+
+#if WITH_EDITOR
+		// Undoable when it notifies the owner, as the pre-change notification modifies the owner (adding it to the transaction)
+		// A transaction that records no changes (eg, as the value was identical) is discarded when it ends
+		const FProperty* WriteOwnerProp = WriteOwnerContext.GetOwnerProperty();
+		const bool bShouldTransact = ChangeNotify && WriteOwnerProp;
+		FScopedTransaction Transaction(bShouldTransact ? FText::Format(NSLOCTEXT("PythonScriptPlugin", "EditPropertyTransaction", "Edit '{0}'"), WriteOwnerProp->GetDisplayNameText()) : FText::GetEmpty(), bShouldTransact);
+#endif	// WITH_EDITOR
 
 		// The GIL is only released for the notifications, as the container must only be accessed with it held since other Python threads may also access the container
 		Py_BEGIN_ALLOW_THREADS
