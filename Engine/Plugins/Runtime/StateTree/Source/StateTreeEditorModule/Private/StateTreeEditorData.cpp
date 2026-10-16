@@ -23,6 +23,7 @@
 #include "Blueprint/StateTreeTaskBlueprintBase.h"
 #include "Customizations/StateTreeBindingExtension.h"
 #include "Customizations/StateTreeEditorNodeUtils.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/UE5SpecialProjectStreamObjectVersion.h"
 
@@ -638,11 +639,73 @@ namespace UE::StateTree::Editor::Private
 
 		return Binding;
 	}
+
+	/** Script edits report refusal by raising, so a caller cannot miss it; the C++ service keeps returning the full result. */
+	static void RaiseScriptErrorOnFailure(const FStateTreeEditorResult& Result)
+	{
+		if (!Result.bSuccess)
+		{
+			UKismetSystemLibrary::RaiseScriptError(Result.ToString());
+		}
+	}
+
+	/** Script queries raise on an address that does not resolve, so a bad address is not mistaken for an empty answer. */
+	static bool RaiseScriptErrorIfUnresolved(const UStateTreeEditorData& EditorData, const FPropertyBindingPath& Path)
+	{
+		FPropertyBindingDataView DataView;
+		if (!EditorData.GetBindingDataViewByID(Path.GetStructID(), DataView))
+		{
+			RaiseScriptErrorOnFailure(FStateTreeEditorResult::MakeFailure(LOCTEXT("ScriptBindingOwnerMissing", "The binding owner does not exist in this asset.")));
+			return true;
+		}
+
+		TArray<FPropertyBindingPathIndirection> Indirections;
+		FString Error;
+		if (!Path.ResolveIndirectionsWithValue(DataView, Indirections, &Error))
+		{
+			RaiseScriptErrorOnFailure(FStateTreeEditorResult::MakeFailure(FText::AsCultureInvariant(Error)));
+			return true;
+		}
+
+		return false;
+	}
+
+	static FStateTreeEditorResult ResolveScriptBindingPath(const UStateTreeEditorData& EditorData, const FGuid OwnerID, const FString& Path, FPropertyBindingPath& OutPath)
+	{
+		OutPath = FPropertyBindingPath();
+		FPropertyBindingPath ResolvedPath(OwnerID);
+		if (!OwnerID.IsValid() || !ResolvedPath.FromString(Path))
+		{
+			return FStateTreeEditorResult::MakeFailure(FText::Format(
+				LOCTEXT("InvalidScriptBindingAddress", "Invalid binding address '{0}: {1}'."),
+				FText::FromString(OwnerID.ToString()), FText::FromString(Path)));
+		}
+
+		FPropertyBindingDataView DataView;
+		if (!EditorData.GetBindingDataViewByID(OwnerID, DataView))
+		{
+			return FStateTreeEditorResult::MakeFailure(LOCTEXT("ScriptBindingOwnerMissing", "The binding owner does not exist in this asset."));
+		}
+
+		FString Error;
+		if (!ResolvedPath.UpdateSegmentsFromValue(DataView, &Error))
+		{
+			return FStateTreeEditorResult::MakeFailure(FText::AsCultureInvariant(Error));
+		}
+
+		OutPath = MoveTemp(ResolvedPath);
+		return FStateTreeEditorResult::MakeSuccess();
+	}
 }
 
 TArray<FStateTreeBindingEndpoint> UStateTreeEditorData::GetBindableProperties(const FGuid OwnerID) const
 {
 	TArray<FStateTreeBindingEndpoint> Result;
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfUnresolved(*this, FPropertyBindingPath(OwnerID)))
+	{
+		return Result;
+	}
+
 	for (const FPropertyBindingPath& Path : UE::StateTree::Editor::Bindings::GetBindableProperties(*this, OwnerID))
 	{
 		Result.Add(UE::StateTree::Editor::Bindings::MakeEndpoint(*this, Path));
@@ -653,34 +716,19 @@ TArray<FStateTreeBindingEndpoint> UStateTreeEditorData::GetBindableProperties(co
 
 TArray<FStateTreeBindingEndpoint> UStateTreeEditorData::GetBindingOptions(const FPropertyBindingPath& Target, const bool bExactOnly, const TOptional<int32> MaxDepth) const
 {
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfUnresolved(*this, Target))
+	{
+		return {};
+	}
+
 	return UE::StateTree::Editor::Bindings::GetBindingOptions(*this, Target, bExactOnly, MaxDepth);
 }
 
-FStateTreeEditorResult UStateTreeEditorData::ResolveBindingPath(const FGuid OwnerID, const FString& Path, FPropertyBindingPath& OutPath) const
+FPropertyBindingPath UStateTreeEditorData::ResolveBindingPath(const FGuid OwnerID, const FString& Path) const
 {
-	OutPath = FPropertyBindingPath();
-	FPropertyBindingPath ResolvedPath(OwnerID);
-	if (!OwnerID.IsValid() || !ResolvedPath.FromString(Path))
-	{
-		return FStateTreeEditorResult::MakeFailure(FText::Format(
-			LOCTEXT("InvalidScriptBindingAddress", "Invalid binding address '{0}: {1}'."),
-			FText::FromString(OwnerID.ToString()), FText::FromString(Path)));
-	}
-
-	FPropertyBindingDataView DataView;
-	if (!GetBindingDataViewByID(OwnerID, DataView))
-	{
-		return FStateTreeEditorResult::MakeFailure(LOCTEXT("ScriptBindingOwnerMissing", "The binding owner does not exist in this asset."));
-	}
-
-	FString Error;
-	if (!ResolvedPath.UpdateSegmentsFromValue(DataView, &Error))
-	{
-		return FStateTreeEditorResult::MakeFailure(FText::AsCultureInvariant(Error));
-	}
-
-	OutPath = MoveTemp(ResolvedPath);
-	return FStateTreeEditorResult::MakeSuccess();
+	FPropertyBindingPath ResolvedPath;
+	UE::StateTree::Editor::Private::RaiseScriptErrorOnFailure(UE::StateTree::Editor::Private::ResolveScriptBindingPath(*this, OwnerID, Path, ResolvedPath));
+	return ResolvedPath;
 }
 
 FStateTreeEditorResult UStateTreeEditorData::CanBind(
@@ -700,6 +748,8 @@ FStateTreeBindingInfo UStateTreeEditorData::GetBinding(const FPropertyBindingPat
 		return UE::StateTree::Editor::Bindings::MakeBindingInfo(*this, *Binding);
 	}
 
+	// Checked only when nothing is stored, so a stale binding whose target property was removed can still be read and cleared.
+	UE::StateTree::Editor::Private::RaiseScriptErrorIfUnresolved(*this, Target);
 	return {};
 }
 
@@ -714,17 +764,26 @@ TArray<FStateTreeBindingInfo> UStateTreeEditorData::GetBindings(const UStateTree
 	return Result;
 }
 
-FStateTreeEditorResult UStateTreeEditorData::SetBinding(
+void UStateTreeEditorData::SetBinding(
 	const FPropertyBindingPath& Target,
 	const FPropertyBindingPath& Source,
 	const TOptional<UE::StateTree::ETaskCompletionCondition> CompletionCondition)
 {
-	return UE::StateTree::Editor::Bindings::SetBinding(*this, UE::StateTree::Editor::Private::MakeScriptBinding(Target, Source, CompletionCondition));
+	UE::StateTree::Editor::Private::RaiseScriptErrorOnFailure(
+		UE::StateTree::Editor::Bindings::SetBinding(*this, UE::StateTree::Editor::Private::MakeScriptBinding(Target, Source, CompletionCondition)));
 }
 
-FStateTreeEditorResult UStateTreeEditorData::ClearBinding(const FPropertyBindingPath& Target)
+void UStateTreeEditorData::ClearBinding(const FPropertyBindingPath& Target)
 {
-	return UE::StateTree::Editor::Bindings::ClearBinding(*this, Target);
+	UE::StateTree::Editor::Private::RaiseScriptErrorOnFailure(UE::StateTree::Editor::Bindings::ClearBinding(*this, Target));
+}
+
+FPropertyBindingPath UStateTreeEditorData::PromoteToParameter(const FPropertyBindingPath& Target, const UStateTreeState* ParameterState, const FName ParameterName)
+{
+	const FGuid ParameterID = ParameterState ? ParameterState->Parameters.ID : RootParametersGuid;
+	FPropertyBindingPath ParameterPath;
+	UE::StateTree::Editor::Private::RaiseScriptErrorOnFailure(UE::StateTree::Editor::Bindings::PromoteToParameter(*this, Target, ParameterID, ParameterName, ParameterPath));
+	return ParameterPath;
 }
 
 UStateTreeEditorDataExtension* UStateTreeEditorData::K2_GetExtension(TSubclassOf<UStateTreeEditorDataExtension> InExtensionType)

@@ -285,35 +285,15 @@ struct FStateTreeCachedBindingData : public FStateTreeBindingAdapter, TSharedFro
 		const FStructProperty* StructProperty = CastField<const FStructProperty>(&Property);
 		if (StructProperty && StructProperty->Struct && StructProperty->Struct->IsChildOf(FStateTreePropertyRef::StaticStruct()))
 		{
-			TArray<FEdGraphPinType, TInlineAllocator<1>> PinTypes;
-			if (StructProperty->Struct->IsChildOf(FStateTreeBlueprintPropertyRef::StaticStruct()))
+			void* PropertyRefAddress = nullptr;
+			if (StructProperty->Struct->IsChildOf(FStateTreeBlueprintPropertyRef::StaticStruct())
+				&& GetPropertyHandle()->GetValueData(PropertyRefAddress) != FPropertyAccess::Result::Success)
 			{
-				void* PropertyRefAddress = nullptr;
-				if (GetPropertyHandle()->GetValueData(PropertyRefAddress) == FPropertyAccess::Result::Success)
-				{
-					check(PropertyRefAddress);
-					PinTypes.Add(PropertyRefHelpers::GetBlueprintPropertyRefInternalTypeAsPin(*static_cast<const FStateTreeBlueprintPropertyRef*>(PropertyRefAddress)));
-				}
-			}
-			else
-			{
-				PinTypes = PropertyRefHelpers::GetPropertyRefInternalTypesAsPins(Property);
+				PropertyRefAddress = nullptr;
 			}
 
-			// If Property supports Arrays, add the Array version of these pin types
-			if (GetPropertyHandle()->HasMetaData(PropertyRefHelpers::CanRefToArrayName))
-			{
-				const int32 PinTypeNum = PinTypes.Num();
-				for (int32 Index = 0; Index < PinTypeNum; ++Index)
-				{
-					const FEdGraphPinType& SourcePinType = PinTypes[Index];
-					if (!SourcePinType.IsArray())
-					{
-						FEdGraphPinType& PinType = PinTypes.Emplace_GetRef(SourcePinType);
-						PinType.ContainerType = EPinContainerType::Array;
-					}
-				}
-			}
+			const TArray<FEdGraphPinType, TInlineAllocator<1>> PinTypes = UE::StateTree::Editor::Bindings::Private::GetPropertyRefParameterTypes(
+				Property, PropertyRefAddress, GetPropertyHandle()->HasMetaData(PropertyRefHelpers::CanRefToArrayName));
 
 			for (const FEdGraphPinType& PinType : PinTypes)
 			{

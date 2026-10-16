@@ -6,6 +6,7 @@
 #include "Math/Vector.h"
 #include "StateTreeDelegate.h"
 #include "StateTreeEditorData.h"
+#include "StateTreePropertyRef.h"
 #include "StateTreePropertyFunctionBase.h"
 #include "StateTreeTypes.h"
 #include "StateTreeTaskBase.h"
@@ -46,6 +47,12 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = Parameter)
 	FStateTreeDelegateDispatcher Dispatcher;
+
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	int32 FixedValues[2] = { 7, 42 };
+
+	UPROPERTY(EditAnywhere, Category = Parameter, meta = (RefType = "/Script/CoreUObject.Vector"))
+	FStateTreePropertyRef VectorRef;
 };
 
 USTRUCT(meta = (Hidden))

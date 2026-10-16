@@ -5,6 +5,7 @@
 #include "StateTreeBindingQueryPrivate.h"
 
 #include "Algo/StableSort.h"
+#include "EdGraph/EdGraphPin.h"
 #include "Misc/StringBuilder.h"
 #include "PropertyBindingBindableStructDescriptor.h"
 #include "PropertyBindingExtension.h"
@@ -126,6 +127,67 @@ bool ResolvePath(
 	}
 
 	return InPath.ResolveIndirectionsWithValue(OutDataView, OutIndirections, OutError, /*bHandleRedirects*/ true);
+}
+
+/** Mirrors the details panel's NoPromoteToParameter check, which looks at the property and at its struct or class. */
+static bool HasNoPromoteToParameterMetaData(const FProperty& InProperty)
+{
+	const FName MetaData = UE::PropertyBinding::MetaDataNoPromoteToParameter;
+	if (InProperty.HasMetaData(MetaData))
+	{
+		return true;
+	}
+
+	if (const FStructProperty* StructProperty = CastField<FStructProperty>(&InProperty))
+	{
+		return StructProperty->Struct != nullptr && StructProperty->Struct->HasMetaData(MetaData);
+	}
+
+	if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(&InProperty))
+	{
+		return ObjectProperty->PropertyClass != nullptr && ObjectProperty->PropertyClass->HasMetaData(MetaData);
+	}
+
+	return false;
+}
+
+TArray<FEdGraphPinType, TInlineAllocator<1>> GetPropertyRefParameterTypes(const FProperty& InPropertyRef, const void* InPropertyRefAddress, const bool bInCanRefToArray)
+{
+	TArray<FEdGraphPinType, TInlineAllocator<1>> PinTypes;
+	const FStructProperty* StructProperty = CastField<const FStructProperty>(&InPropertyRef);
+	if (!StructProperty || !StructProperty->Struct || !StructProperty->Struct->IsChildOf(FStateTreePropertyRef::StaticStruct()))
+	{
+		return PinTypes;
+	}
+
+	if (StructProperty->Struct->IsChildOf(FStateTreeBlueprintPropertyRef::StaticStruct()))
+	{
+		if (InPropertyRefAddress)
+		{
+			PinTypes.Add(PropertyRefHelpers::GetBlueprintPropertyRefInternalTypeAsPin(*static_cast<const FStateTreeBlueprintPropertyRef*>(InPropertyRefAddress)));
+		}
+	}
+	else
+	{
+		PinTypes = PropertyRefHelpers::GetPropertyRefInternalTypesAsPins(InPropertyRef);
+	}
+
+	if (bInCanRefToArray)
+	{
+		const int32 PinTypeNum = PinTypes.Num();
+		for (int32 Index = 0; Index < PinTypeNum; ++Index)
+		{
+			// Copied before adding: the add can reallocate the array the source element lives in.
+			FEdGraphPinType PinType = PinTypes[Index];
+			if (!PinType.IsArray())
+			{
+				PinType.ContainerType = EPinContainerType::Array;
+				PinTypes.Add(MoveTemp(PinType));
+			}
+		}
+	}
+
+	return PinTypes;
 }
 
 } // namespace Private
@@ -1034,6 +1096,84 @@ FStateTreeEditorResult CanBindToNewParameter(const IStateTreeEditorPropertyBindi
 	const FPropertyBindingDataView ProposedValue(ProposedParameters.GetMutableValue());
 	const FStateTreePropertyPathBinding ProposedBinding(FPropertyBindingPath(InParameterID, ProposedProperty.PropertyDesc.Name), InTargetPath, false);
 	return CanBindWithSourceData(InEditorData, ProposedBinding, &ProposedValue);
+}
+
+FStateTreeEditorResult PromoteToParameter(IStateTreeEditorPropertyBindingsOwner& InEditorData, const FPropertyBindingPath& InTargetPath,
+	const FGuid InParameterID, const FName InParameterName, FPropertyBindingPath& OutParameterPath)
+{
+	OutParameterPath = FPropertyBindingPath();
+
+	FPropertyBindingDataView TargetDataView;
+	TArray<FPropertyBindingPathIndirection> TargetIndirections;
+	if (!Private::ResolvePath(InEditorData, InTargetPath, TargetDataView, TargetIndirections, nullptr) || TargetIndirections.IsEmpty())
+	{
+		return FStateTreeEditorResult::MakeFailure(LOCTEXT("PromoteTargetUnresolved", "The target address does not resolve."));
+	}
+
+	if (!InParameterName.IsNone() && !FInstancedPropertyBag::IsPropertyNameValid(InParameterName))
+	{
+		return FStateTreeEditorResult::MakeFailure(FText::Format(LOCTEXT("PromoteNameInvalid", "'{0}' is not a valid parameter name."), FText::FromName(InParameterName)));
+	}
+
+	if (!InEditorData.CanCreateParameter(InParameterID))
+	{
+		return FStateTreeEditorResult::MakeFailure(LOCTEXT("PromoteParametersFixed",
+			"These parameters cannot receive new properties. Use the tree's global parameters or the parameters of a state that is not linked."));
+	}
+
+	const FPropertyBindingPathIndirection& TargetLeaf = TargetIndirections.Last();
+	const FProperty& TargetProperty = *TargetLeaf.GetProperty();
+	const FName ParameterName = InParameterName.IsNone() ? TargetProperty.GetFName() : InParameterName;
+
+	// Checked before the property-reference case too: the details panel lets any reference through, but the metadata is an explicit opt-out.
+	for (const FPropertyBindingPathIndirection& Indirection : TargetIndirections)
+	{
+		if (Private::HasNoPromoteToParameterMetaData(*Indirection.GetProperty()))
+		{
+			return FStateTreeEditorResult::MakeFailure(LOCTEXT("PromoteDisallowed", "The target is marked as not promotable to a parameter."));
+		}
+	}
+
+	TArray<FEdGraphPinType, TInlineAllocator<1>> RefParameterTypes;
+	if (PropertyRefHelpers::IsPropertyRef(TargetProperty))
+	{
+		// As in the details panel, a reference is promoted to a parameter of the referenced type, which the reference can then point at.
+		RefParameterTypes = Private::GetPropertyRefParameterTypes(TargetProperty, TargetLeaf.GetContainerAddress() != nullptr ? TargetLeaf.GetPropertyAddress() : nullptr,
+			TargetProperty.HasMetaData(PropertyRefHelpers::CanRefToArrayName));
+		if (RefParameterTypes.Num() != 1)
+		{
+			return FStateTreeEditorResult::MakeFailure(LOCTEXT("PromoteRefTypeAmbiguous",
+				"The property reference does not name exactly one type, so the parameter type is ambiguous. Promote it from the details panel, which offers each type."));
+		}
+	}
+	else if (!UE::PropertyBinding::IsPropertyTypePromotableToParameter(TargetProperty))
+	{
+		return FStateTreeEditorResult::MakeFailure(LOCTEXT("PromoteTypeUnsupported", "The target's type cannot be a parameter."));
+	}
+
+	UE::PropertyBinding::FPropertyCreationDescriptor Parameter;
+	if (!UE::PropertyBinding::MakePromotedParameter(InEditorData, InTargetPath, TargetProperty, ParameterName,
+		RefParameterTypes.IsEmpty() ? nullptr : &RefParameterTypes[0], Parameter))
+	{
+		return FStateTreeEditorResult::MakeFailure(LOCTEXT("PromoteNoBindings", "The editor data has no bindings to record the promotion in."));
+	}
+
+	FStateTreeEditorResult Result = CanBindToNewParameter(InEditorData, InParameterID, Parameter, InTargetPath);
+	if (!Result.bSuccess)
+	{
+		return Result;
+	}
+
+	const FPropertyBindingPath ParameterPath = UE::PropertyBinding::AddPromotedParameter(InEditorData, InParameterID, Parameter);
+	Result = SetBinding(InEditorData, FStateTreePropertyPathBinding(ParameterPath, InTargetPath, false));
+	ensureMsgf(Result.bSuccess, TEXT("Promotion passed CanBindToNewParameter but binding to the created parameter '%s' failed: %s"),
+		*ParameterPath.ToString(), *Result.ToString());
+	if (Result.bSuccess)
+	{
+		OutParameterPath = ParameterPath;
+	}
+
+	return Result;
 }
 
 const FStateTreePropertyPathBinding* FindBinding(const IStateTreeEditorPropertyBindingsOwner& InEditorData, const FPropertyBindingPath& InTargetPath)

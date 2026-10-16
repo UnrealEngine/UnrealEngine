@@ -876,6 +876,31 @@ struct FTestTask_PropertyRefOnNodeAndInstance : public FStateTreeTaskBase
 };
 
 USTRUCT()
+struct FTestTask_PromotionTargets_InstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = Parameter, meta = (RefType = "int32", Optional, NoPromoteToParameter))
+	FStateTreePropertyRef NoPromoteRef;
+
+	UPROPERTY(EditAnywhere, Category = Parameter, meta = (RefType = "int32", CanRefToArray, Optional))
+	FStateTreePropertyRef IntOrArrayRef;
+
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	int32 FixedValues[2] = { 7, 42 };
+};
+
+USTRUCT()
+struct FTestTask_PromotionTargets : public FStateTreeTaskBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FTestTask_PromotionTargets_InstanceData;
+
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+};
+
+USTRUCT()
 struct FTestCondition_PropertyRefOnNodeAndInstance : public FStateTreeConditionBase
 {
 	GENERATED_BODY()

@@ -906,69 +906,22 @@ void FCachedBindingData::PromoteToParameter(const FName InPropertyName, TConstSt
 		return;
 	}
 
-	const FProperty* TargetProperty = nullptr;
-	const void* TargetContainerAddress = nullptr;
-
-	FPropertyBindingDataView TargetDataView;
-	if (BindingsOwner->GetBindingDataViewByID(TargetPath.GetStructID(), TargetDataView) && TargetDataView.IsValid())
-	{
-		TArray<FPropertyBindingPathIndirection> TargetIndirections;
-		FString Error;
-		const bool bResolved = TargetPath.ResolveIndirectionsWithValue(TargetDataView, TargetIndirections, &Error);
-
-		if (ensureMsgf(bResolved, TEXT("Failed to resolve indirections: %s"), *Error))
-		{
-			const FPropertyBindingPathIndirection& LastIndirection = TargetIndirections.Last();
-			TargetProperty = LastIndirection.GetProperty();
-			TargetContainerAddress = LastIndirection.GetContainerAddress();
-		}
-	}
-
-	FPropertyBindingBindingCollection* EditorBindings = BindingsOwner->GetEditorPropertyBindings();
-	if (!EditorBindings)
+	FPropertyCreationDescriptor Parameter;
+	if (!MakePromotedParameter(*BindingsOwner, TargetPath, *Property, InPropertyName,
+		InPropertyInfoOverride ? &InPropertyInfoOverride->PinType : nullptr, Parameter))
 	{
 		return;
 	}
 
 	const FGuid StructID = InStructDesc.Get().ID;
-
-	TArray<FPropertyCreationDescriptor, TFixedAllocator<1>> PropertyCreationDescs;
-	{
-		FPropertyCreationDescriptor& PropertyCreationDesc = PropertyCreationDescs.AddDefaulted_GetRef();
-
-		if (InPropertyInfoOverride)
-		{
-			PropertyCreationDesc.PropertyDesc.Name = InPropertyName;
-			StructUtils::SetPropertyDescFromPin(PropertyCreationDesc.PropertyDesc, InPropertyInfoOverride->PinType);
-		}
-		else
-		{
-			PropertyCreationDesc.PropertyDesc = FPropertyBagPropertyDesc(InPropertyName, Property);
-		}
-
-		BindingsOwner->OnPromotingToParameter(PropertyCreationDesc.PropertyDesc);
-
-		// Set the Property & Container Address to copy
-		if (TargetProperty && TargetContainerAddress)
-		{
-			PropertyCreationDesc.SourceProperty = TargetProperty;
-			PropertyCreationDesc.SourceContainerAddress = TargetContainerAddress;
-		}
-	}
-
-	const FPropertyBindingPath ProposedSourcePath(StructID, PropertyCreationDescs[0].PropertyDesc.Name);
-	if (!ValidateBinding(InStructDesc, ProposedSourcePath, TargetPath, &PropertyCreationDescs[0]))
+	const FPropertyBindingPath ProposedSourcePath(StructID, Parameter.PropertyDesc.Name);
+	if (!ValidateBinding(InStructDesc, ProposedSourcePath, TargetPath, &Parameter))
 	{
 		return;
 	}
 
 	const FScopedTransaction Transaction(LOCTEXT("PromoteToParameter", "Promote to Parameter"));
-	Cast<UObject>(BindingsOwner)->Modify();
-
-	BindingsOwner->CreateParametersForStruct(StructID, /*InOut*/PropertyCreationDescs);
-
-	// Use the name in PropertyDescs, as it might contain a different name than the desired InPropertyName (for uniqueness)
-	FPropertyBindingPath SourcePath(StructID, PropertyCreationDescs[0].PropertyDesc.Name);
+	FPropertyBindingPath SourcePath = AddPromotedParameter(*BindingsOwner, StructID, Parameter);
 	SetBindingInternal(InStructDesc, SourcePath, TargetPath);
 }
 
@@ -1230,6 +1183,103 @@ void FCachedBindingData::ConditionallyUpdateData()
 	{
 		UpdateData();
 	}
+}
+
+bool IsPropertyTypePromotableToParameter(const FProperty& Property)
+{
+	// Property Bag picker only detects Blueprint Types, so only allow properties that are blueprint types
+	// FPropertyBagInstanceDataDetails::OnPropertyNameContent uses SPinTypeSelector to generate the property type picker.
+	// UEdGraphSchema_K2::GetVariableTypeTree (GatherPinsImpl: FindEnums, FindStructs, FindObjectsAndInterfaces) is used there which only allows bp types.
+	// The below behavior mirrors the behavior in the pin gathering but for properties
+	if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(&Property))
+	{
+		if (!UEdGraphSchema_K2::IsAllowableBlueprintVariableType(EnumProperty->GetEnum()))
+		{
+			return false;
+		}
+	}
+	else if (const FStructProperty* StructProperty = CastField<FStructProperty>(&Property))
+	{
+		if (!UEdGraphSchema_K2::IsAllowableBlueprintVariableType(StructProperty->Struct, /*bForInternalUse*/true))
+		{
+			return false;
+		}
+	}
+	else if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(&Property))
+	{
+		if (!UEdGraphSchema_K2::IsAllowableBlueprintVariableType(ObjectProperty->PropertyClass))
+		{
+			return false;
+		}
+	}
+	else if (const FInterfaceProperty* InterfaceProperty = CastField<FInterfaceProperty>(&Property))
+	{
+		if (!UEdGraphSchema_K2::IsAllowableBlueprintVariableType(InterfaceProperty->InterfaceClass))
+		{
+			return false;
+		}
+	}
+
+	// Is the type supported by the property bag
+	return FPropertyBagPropertyDesc(Property.GetFName(), &Property).ValueType != EPropertyBagPropertyType::None;
+}
+
+bool MakePromotedParameter(IPropertyBindingBindingCollectionOwner& InBindingsOwner, const FPropertyBindingPath& InTargetPath, const FProperty& InTargetProperty,
+	const FName InParameterName, const FEdGraphPinType* InParameterType, FPropertyCreationDescriptor& OutParameter)
+{
+	OutParameter = FPropertyCreationDescriptor();
+	if (!InBindingsOwner.GetEditorPropertyBindings())
+	{
+		return false;
+	}
+
+	if (InParameterType)
+	{
+		OutParameter.PropertyDesc.Name = InParameterName;
+		StructUtils::SetPropertyDescFromPin(OutParameter.PropertyDesc, *InParameterType);
+	}
+	else
+	{
+		OutParameter.PropertyDesc = FPropertyBagPropertyDesc(InParameterName, &InTargetProperty);
+	}
+
+	InBindingsOwner.OnPromotingToParameter(OutParameter.PropertyDesc);
+
+	// The bag's copy only compares property classes, so it would read a target of another type as the replaced one.
+	if (InParameterType)
+	{
+		return true;
+	}
+
+	FPropertyBindingDataView TargetDataView;
+	if (InBindingsOwner.GetBindingDataViewByID(InTargetPath.GetStructID(), TargetDataView) && TargetDataView.IsValid())
+	{
+		TArray<FPropertyBindingPathIndirection> TargetIndirections;
+		FString Error;
+		const bool bResolved = InTargetPath.ResolveIndirectionsWithValue(TargetDataView, TargetIndirections, &Error, /*bHandleRedirects*/ true);
+
+		if (ensureMsgf(bResolved, TEXT("Failed to resolve indirections: %s"), *Error) && TargetIndirections.Last().GetContainerAddress())
+		{
+			const FPropertyBindingPathIndirection& LastIndirection = TargetIndirections.Last();
+			OutParameter.SourceProperty = LastIndirection.GetProperty();
+			// The bag copies from the property's offset in the container, which is element 0 of a fixed array. Shift the
+			// container so that offset lands on the element the path indexes.
+			OutParameter.SourceContainerAddress = static_cast<const uint8*>(LastIndirection.GetPropertyAddress()) - LastIndirection.GetProperty()->GetOffset_ForInternal();
+		}
+	}
+
+	return true;
+}
+
+FPropertyBindingPath AddPromotedParameter(IPropertyBindingBindingCollectionOwner& InBindingsOwner, const FGuid InParameterStructID, FPropertyCreationDescriptor& InOutParameter)
+{
+	if (UObject* OwnerObject = Cast<UObject>(&InBindingsOwner))
+	{
+		OwnerObject->Modify();
+	}
+
+	InBindingsOwner.CreateParametersForStruct(InParameterStructID, MakeArrayView(&InOutParameter, 1));
+	return FPropertyBindingPath(InParameterStructID, InOutParameter.PropertyDesc.Name);
 }
 
 bool IsPropertyBindable(const FProperty& Property)
@@ -1646,43 +1696,7 @@ bool FPropertyBindingExtension::CanPromoteToParameter(const TSharedPtr<IProperty
 		return bCanPromoteOverride;
 	}
 
-	// Property Bag picker only detects Blueprint Types, so only allow properties that are blueprint types
-	// FPropertyBagInstanceDataDetails::OnPropertyNameContent uses SPinTypeSelector to generate the property type picker.
-	// UEdGraphSchema_K2::GetVariableTypeTree (GatherPinsImpl: FindEnums, FindStructs, FindObjectsAndInterfaces) is used there which only allows bp types.
-	// The below behavior mirrors the behavior in the pin gathering but for properties
-
-	if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
-	{
-		if (!UEdGraphSchema_K2::IsAllowableBlueprintVariableType(EnumProperty->GetEnum()))
-		{
-			return false;
-		}
-	}
-	else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
-	{
-		if (!UEdGraphSchema_K2::IsAllowableBlueprintVariableType(StructProperty->Struct, /*bForInternalUse*/true))
-		{
-			return false;
-		}
-	}
-	else if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
-	{
-		if (!UEdGraphSchema_K2::IsAllowableBlueprintVariableType(ObjectProperty->PropertyClass))
-		{
-			return false;
-		}
-	}
-	else if (const FInterfaceProperty* InterfaceProperty = CastField<FInterfaceProperty>(Property))
-	{
-		if (!UEdGraphSchema_K2::IsAllowableBlueprintVariableType(InterfaceProperty->InterfaceClass))
-		{
-			return false;
-		}
-	}
-
-	// Is the type supported by the property bag
-	const FPropertyBagPropertyDesc Desc = FPropertyBagPropertyDesc(Property->GetFName(), Property);
-	if (Desc.ValueType == EPropertyBagPropertyType::None)
+	if (!UE::PropertyBinding::IsPropertyTypePromotableToParameter(*Property))
 	{
 		return false;
 	}

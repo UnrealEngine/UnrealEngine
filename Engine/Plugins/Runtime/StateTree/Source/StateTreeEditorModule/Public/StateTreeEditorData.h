@@ -134,6 +134,7 @@ public:
 #endif
 
 	/** @return the public parameters ID that could be used for bindings within the Tree. */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
 	FGuid GetRootParametersGuid() const
 	{
 		return RootParametersGuid;
@@ -446,20 +447,30 @@ public:
 		return false;
 	}
 
-	/** Lists typed property addresses, descending through value structs. Owner IDs must be refreshed after duplicating an asset. */
+	// Script binding API. Refusals and unresolvable addresses raise a script error, which only reaches a caller from script (Python);
+	// C++ callers should use UE::StateTree::Editor::Bindings, which returns the full result.
+
+	/**
+	 * Lists typed property addresses, descending through value structs. Owner IDs must be refreshed after duplicating an asset.
+	 * Raises a script error for an owner that does not exist in this asset.
+	 */
 	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
 	UE_API TArray<FStateTreeBindingEndpoint> GetBindableProperties(FGuid OwnerID) const;
 
 	/**
 	 * Lists compatible sources in scope, exact matches before numeric promotions. Unset MaxDepth is unlimited; 1 is top-level only.
 	 * Function options identify templates. Whole-task listener options require an explicit CompletionCondition when binding.
+	 * Raises a script error for a target that does not resolve.
 	 */
 	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
 	UE_API TArray<FStateTreeBindingEndpoint> GetBindingOptions(const FPropertyBindingPath& Target, bool bExactOnly, TOptional<int32> MaxDepth) const;
 
-	/** Resolves a known address using internal names and array indices. Prefer paths returned by discovery. OutPath is empty on failure. */
+	/**
+	 * Resolves a known address using internal names and array indices. Prefer paths returned by discovery.
+	 * Raises a script error when the owner or path does not resolve.
+	 */
 	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
-	UE_API FStateTreeEditorResult ResolveBindingPath(FGuid OwnerID, const FString& Path, FPropertyBindingPath& OutPath) const;
+	UE_API FPropertyBindingPath ResolveBindingPath(FGuid OwnerID, const FString& Path) const;
 
 	/** Checks a proposed binding without editing. Leave CompletionCondition unset except for a whole-task source bound to a listener. */
 	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
@@ -468,7 +479,10 @@ public:
 		const FPropertyBindingPath& Source,
 		TOptional<UE::StateTree::ETaskCompletionCondition> CompletionCondition) const;
 
-	/** Returns an exact target binding. bOutFound is false for an invalid address or an unbound target. */
+	/**
+	 * Returns an exact target binding; bOutFound is false when the target has none. A stored binding is returned even if its
+	 * target property no longer exists. Raises a script error for an unbound target that does not resolve.
+	 */
 	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
 	UE_API FStateTreeBindingInfo GetBinding(const FPropertyBindingPath& Target, bool& bOutFound) const;
 
@@ -477,18 +491,33 @@ public:
 	UE_API TArray<FStateTreeBindingInfo> GetBindings(const UStateTreeState* State = nullptr) const;
 
 	/**
-	 * Validates and replaces a binding, preserving the previous binding on refusal. Output targets write into the source address.
+	 * Validates and replaces a binding. Output targets write into the source address.
 	 * Leave CompletionCondition unset except for a whole-task source bound to a listener. Caller owns the undo transaction.
+	 * On refusal, raises a script error with CanBind's diagnostics and keeps the previous binding.
 	 */
 	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
-	UE_API FStateTreeEditorResult SetBinding(
+	UE_API void SetBinding(
 		const FPropertyBindingPath& Target,
 		const FPropertyBindingPath& Source,
 		TOptional<UE::StateTree::ETaskCompletionCondition> CompletionCondition);
 
-	/** Removes bindings at or below Target, including owned functions. A whole-owner path removes all its bindings. Caller owns the undo transaction. */
+	/**
+	 * Removes bindings at or below Target, including owned functions. A whole-owner path removes all its bindings. Caller owns the undo transaction.
+	 * Raises a script error when there is nothing to remove.
+	 */
 	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
-	UE_API FStateTreeEditorResult ClearBinding(const FPropertyBindingPath& Target);
+	UE_API void ClearBinding(const FPropertyBindingPath& Target);
+
+	/**
+	 * Creates a parameter from Target's type and current value and binds Target to it, like Promote to Parameter in the details panel.
+	 * The parameter goes to ParameterState's parameters, or the tree's global parameters when ParameterState is null. ParameterState must
+	 * be Target's state or an ancestor, in this tree, and neither linked nor linked-asset. A None ParameterName uses the property's name,
+	 * and the created name is made unique. An existing binding on Target is replaced; its old source is left as is.
+	 * Caller owns the undo transaction.
+	 * @return the created parameter's address. Raises a script error and changes nothing when refused.
+	 */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
+	UE_API FPropertyBindingPath PromoteToParameter(const FPropertyBindingPath& Target, const UStateTreeState* ParameterState, FName ParameterName);
 
 #if WITH_STATETREE_TRACE_DEBUGGER
 	UE_API bool HasAnyBreakpoint(FGuid ID) const;

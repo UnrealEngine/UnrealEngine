@@ -422,6 +422,58 @@ bool FStateTreeBindingPromotionUndoTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStateTreeBindingPromotionValueTest,
+	"System.StateTree.BindingExtension.PromotionValue", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FStateTreeBindingPromotionValueTest::RunTest(const FString& Parameters)
+{
+	FScopedTestTransactor Transactions;
+	if (!TestNotNull(TEXT("An isolated transaction buffer is available"), Transactions.Get()))
+	{
+		return false;
+	}
+
+	FBindingExtensionFixture Fixture;
+	TInstancedStruct<FPropertyBindingBindableStructDescriptor> ParameterDesc;
+	const TSharedPtr<ISinglePropertyView> ArrayView = Fixture.MakePropertyView(FName("FixedValues"));
+	const TSharedPtr<ISinglePropertyView> RefView = Fixture.MakePropertyView(FName("VectorRef"));
+	if (!TestTrue(TEXT("The parameter scope exists"), Fixture.EditorData->GetBindableStructByID(Fixture.Root->Parameters.ID, ParameterDesc))
+		|| !TestTrue(TEXT("Property views exist"), ArrayView.IsValid() && RefView.IsValid()))
+	{
+		return false;
+	}
+
+	const TSharedPtr<IPropertyHandle> ElementHandle = ArrayView->GetPropertyHandle()->GetChildHandle(1);
+	if (!TestTrue(TEXT("The fixed-array element has a handle"), ElementHandle.IsValid()))
+	{
+		return false;
+	}
+
+	FPropertyBindingPath ElementTarget(Fixture.TargetID);
+	ElementTarget.AddPathSegment(FName("FixedValues"), 1);
+	TSharedRef<UE::PropertyBinding::FCachedBindingData> Element = PropertyBinding::CreateCachedBindingData(
+		Fixture.EditorData, ElementTarget, ElementHandle, Fixture.Descriptors);
+	Element->PromoteToParameter(FName("PromotedElement"), ParameterDesc, nullptr);
+	const TValueOrError<int32, EPropertyBagResult> ElementValue = Fixture.Root->Parameters.Parameters.GetValueInt32(FName("PromotedElement"));
+	TestTrue(TEXT("A fixed-array element is promoted with its own value"), ElementValue.HasValue() && ElementValue.GetValue() == 42);
+
+	const FPropertyBindingPath RefTarget(Fixture.TargetID, FName("VectorRef"));
+	TSharedRef<UE::PropertyBinding::FCachedBindingData> Ref = PropertyBinding::CreateCachedBindingData(
+		Fixture.EditorData, RefTarget, RefView->GetPropertyHandle(), Fixture.Descriptors);
+	TArray<TSharedPtr<const UE::PropertyBinding::FPropertyInfoOverride>> RefTypes;
+	if (!TestTrue(TEXT("The reference can be promoted"), Ref->CanCreateParameter(ParameterDesc.Get(), RefTypes))
+		|| !TestEqual(TEXT("The reference offers its one type"), RefTypes.Num(), 1))
+	{
+		return false;
+	}
+
+	Ref->PromoteToParameter(FName("PromotedRef"), ParameterDesc, RefTypes[0]);
+	const TValueOrError<FVector*, EPropertyBagResult> RefValue = Fixture.Root->Parameters.Parameters.GetValueStruct<FVector>(FName("PromotedRef"));
+	TestTrue(TEXT("A reference promoted to a struct type starts at the type's default rather than the reference's bytes"),
+		RefValue.HasValue() && *RefValue.GetValue() == FVector::ZeroVector);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStateTreeBindingRemovalUndoTest,
 	"System.StateTree.BindingExtension.RemovalUndo", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

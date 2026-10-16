@@ -2,7 +2,9 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "EdGraph/EdGraphPin.h"
 
 class FProperty;
 class IStateTreeEditorPropertyBindingsOwner;
@@ -26,6 +28,13 @@ struct FBindingSourceData
 
 /** Checks whole-struct compatibility, including whether a task-completion condition is required. */
 [[nodiscard]] bool CanBindToWholeSource(const FStateTreeBindableStructDesc& InSource, const FProperty& InTarget, bool bIsOutput, bool bTaskCompletion);
+
+/**
+ * Lists the parameter types a property reference can be promoted to, as the details panel offers them.
+ * @param InPropertyRefAddress The reference's value, which types a Blueprint property reference. Without it, a Blueprint reference has no types.
+ * @param bInCanRefToArray Whether the reference also accepts arrays, which adds the array variant of each type.
+ */
+[[nodiscard]] TArray<FEdGraphPinType, TInlineAllocator<1>> GetPropertyRefParameterTypes(const FProperty& InPropertyRef, const void* InPropertyRefAddress, bool bInCanRefToArray);
 
 /** Commits after validation, including promotion's prospective-source validation. The owner must have a binding collection. */
 void ApplyValidatedBinding(IStateTreeEditorPropertyBindingsOwner& InEditorData, const FStateTreePropertyPathBinding& InBinding);

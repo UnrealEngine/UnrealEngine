@@ -86,6 +86,20 @@ namespace UE::StateTree::Editor::Bindings
 	[[nodiscard]] UE_API FStateTreeEditorResult CanBindToNewParameter(const IStateTreeEditorPropertyBindingsOwner& InEditorData, FGuid InParameterID, const UE::PropertyBinding::FPropertyCreationDescriptor& InProperty, const FPropertyBindingPath& InTargetPath);
 
 	/**
+	 * Creates a parameter from the target's type and current value in the parameter bag InParameterID, then binds the target to it,
+	 * as the details panel's Promote to Parameter does: a property reference gets a parameter of its single referenced type, and types
+	 * the parameter type picker cannot show or NoPromoteToParameter targets are refused. A None name uses the property's name; the
+	 * created name is made unique. Validates before changing anything. Caller owns the undo transaction.
+	 * @param OutParameterPath the created parameter's address on success, otherwise empty.
+	 */
+	[[nodiscard]] UE_API FStateTreeEditorResult PromoteToParameter(
+		IStateTreeEditorPropertyBindingsOwner& InEditorData,
+		const FPropertyBindingPath& InTargetPath,
+		FGuid InParameterID,
+		FName InParameterName,
+		FPropertyBindingPath& OutParameterPath);
+
+	/**
 	 * Replaces a target with a processed clipboard graph, retaining function values and instance IDs. Caller owns the transaction.
 	 * Validates the root binding only; dependency bindings are trusted to have been processed by the clipboard importer.
 	 * Rejects function identities owned by another target; process the clipboard again before importing to a different target.

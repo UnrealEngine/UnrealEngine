@@ -84,6 +84,33 @@ PROPERTYBINDINGUTILSEDITOR_API extern TSharedPtr<const IPropertyHandle> MakeStru
  */
 PROPERTYBINDINGUTILSEDITOR_API bool IsPropertyBindable(const FProperty& Property);
 
+/**
+ * @return whether a property of this type can be promoted to a parameter: a property bag must be able to hold it, and an enum,
+ * struct, object or interface type must be one the parameter type picker offers. Property references and metadata are not considered.
+ */
+[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API bool IsPropertyTypePromotableToParameter(const FProperty& Property);
+
+/**
+ * Describes the parameter that promoting a binding target would create, without changing the owner.
+ * Validate the binding to it, then pass it to AddPromotedParameter and bind the target to the returned path.
+ * @param InTargetProperty The target's property. The parameter takes its type and the target's current value.
+ * @param InParameterType Replaces the parameter's type, e.g. with the type a property reference points at. The value is then not copied.
+ * @return false if the owner has no binding collection to receive the binding.
+ */
+[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API bool MakePromotedParameter(
+	IPropertyBindingBindingCollectionOwner& InBindingsOwner,
+	const FPropertyBindingPath& InTargetPath,
+	const FProperty& InTargetProperty,
+	FName InParameterName,
+	const FEdGraphPinType* InParameterType,
+	FPropertyCreationDescriptor& OutParameter);
+
+/**
+ * Adds a parameter made by MakePromotedParameter to a parameter struct. The caller owns the transaction.
+ * @return the path to the parameter, which the struct may have renamed to keep it unique.
+ */
+[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API FPropertyBindingPath AddPromotedParameter(IPropertyBindingBindingCollectionOwner& InBindingsOwner, FGuid InParameterStructID, FPropertyCreationDescriptor& InOutParameter);
+
 /** Converts a property-picker selection to an address, retaining array indices and instance types. */
 PROPERTYBINDINGUTILSEDITOR_API void MakeStructPropertyPathFromBindingChain(FGuid StructID, TConstArrayView<FBindingChainElement> InBindingChain, FPropertyBindingDataView DataView, FPropertyBindingPath& OutPath);
 
