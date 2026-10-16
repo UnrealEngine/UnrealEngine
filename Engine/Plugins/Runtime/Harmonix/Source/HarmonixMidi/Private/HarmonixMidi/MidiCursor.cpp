@@ -270,8 +270,19 @@ bool FMidiCursor::FReceiver::HandleMessage(int32 TrackIndex, const FMidiTrack& T
 		OnTempo(TrackIndex, Event.GetTick(), Msg.GetMicrosecPerQuarterNote(), bIsPreroll);
 		break;
 	case FMidiMsg::EType::Text:
-		OnText(TrackIndex, Event.GetTick(), Msg.GetTextIndex(), Track.GetTextAtIndex(Msg.GetTextIndex()), Msg.GetTextType(), bIsPreroll);
+	{
+		const int32 TextIndex = Msg.GetTextIndex();
+		const FString* Text = Track.FindTextForMsg(Msg);
+		if (!Text)
+		{
+			const FString* TrackName = Track.GetName();
+			ensureMsgf(false, TEXT("Skipping text event on track %d (%s) at tick %d: text index %d is out of range"),
+				TrackIndex, TrackName ? **TrackName : TEXT("unnamed"), Event.GetTick(), TextIndex);
+			break;
+		}
+		OnText(TrackIndex, Event.GetTick(), TextIndex, *Text, Msg.GetTextType(), bIsPreroll);
 		break;
+	}
 	case FMidiMsg::EType::TimeSig:
 		OnTimeSig(TrackIndex, Event.GetTick(), Msg.GetTimeSigNumerator(), Msg.GetTimeSigDenominator(), bIsPreroll);
 		break;

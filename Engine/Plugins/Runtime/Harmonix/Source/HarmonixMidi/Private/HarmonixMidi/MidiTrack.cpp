@@ -22,8 +22,7 @@ FMidiTrack::FMidiTrack(const FString& Name)
 	: Sorted(true)
 	, PrimaryMidiChannel(-1)
 {
-	uint16 stringIndex = AddText(Name);
-	AddEvent(FMidiEvent(0, FMidiMsg::CreateText(stringIndex, Harmonix::Midi::Constants::GMeta_TrackName)));
+	AddTextEvent(0, Name, Harmonix::Midi::Constants::GMeta_TrackName);
 }
 
 bool FMidiTrack::operator==(const FMidiTrack& Other) const
@@ -73,7 +72,7 @@ void FMidiTrack::SetName(const FString& InName)
 		if (Event.GetMsg().MsgType() == FMidiMsg::EType::Text)
 		{
 			FMidiMsg& Message = Event.GetMsg();
-			if (Message.GetTextType() == Harmonix::Midi::Constants::GMeta_TrackName)
+			if (Message.GetTextType() == Harmonix::Midi::Constants::GMeta_TrackName && IsValidTextIndex(Message.GetTextIndex()))
 			{
 				Strings[Message.GetTextIndex()] = InName;
 				return;
@@ -92,15 +91,45 @@ const FString* FMidiTrack::GetName() const
 			const FMidiMsg& Message = Event.GetMsg();
 			if (Message.GetTextType() == Harmonix::Midi::Constants::GMeta_TrackName)
 			{
-				return &GetTextAtIndex(Message.GetTextIndex());
+				if (const FString* Name = FindTextForMsg(Message))
+				{
+					return Name;
+				}
 			}
 		}
 	}
 	return nullptr;
 }
 
-void FMidiTrack::AddEvent(const FMidiEvent& Event)
+const FString* FMidiTrack::FindTextForMsg(const FMidiMsg& Message) const
 {
+	if (!Message.IsText() || !IsValidTextIndex(Message.GetTextIndex()))
+	{
+		return nullptr;
+	}
+	return &Strings[Message.GetTextIndex()];
+}
+
+bool FMidiTrack::AddTextEvent(int32 Tick, const FString& Text, uint8 TextType)
+{
+	const int32 TextIndex = AddText(Text);
+	if (TextIndex == INDEX_NONE)
+	{
+		UE_LOGF(LogMIDI, Warning, "Failed to add text event at tick %d", Tick);
+		return false;
+	}
+	return AddEvent(FMidiEvent(Tick, FMidiMsg::CreateText(TextIndex, TextType)));
+}
+
+bool FMidiTrack::AddEvent(const FMidiEvent& Event)
+{
+	if (Event.GetMsg().IsText() && !IsValidTextIndex(Event.GetMsg().GetTextIndex()))
+	{
+		UE_LOGF(LogMIDI, Warning, "Rejected text event at tick %d: text index %d is not in this track's %d strings",
+			Event.GetTick(), Event.GetMsg().GetTextIndex(), Strings.Num());
+		return false;
+	}
+
 	if (!Events.IsEmpty() && Event < Events.Last())
 	{
 		Sorted = false;
@@ -124,12 +153,13 @@ void FMidiTrack::AddEvent(const FMidiEvent& Event)
 			if (Message.MsgType() == FMidiMsg::EType::Text && Message.GetTextType() == Harmonix::Midi::Constants::GMeta_TrackName)
 			{
 				ExistingEvent = Event;
-				return;
+				return true;
 			}
 		}
 	}
 
 	Events.Add(Event);
+	return true;
 }
 
 void FMidiTrack::ChangeTick(FMidiEventList::TIterator Iterator, int32 NewTick)
@@ -235,17 +265,11 @@ int32 FMidiTrack::CopyEvents(FMidiTrack& SourceTrack,	int32 FromTick, int32 Thru
 				continue;
 			}
 
-			// get a const char* to the text in the src track...
-			const FString& EventText = SourceTrack.GetTextAtIndex(SourceMessage.GetTextIndex());
-
-			// copy string to this track and capture new index...
-			int32 TextIndex = AddText(EventText);
-
-			// make a new msg with this new text index...
-			FMidiMsg NewMessage = FMidiMsg::CreateText(TextIndex, SourceMessage.GetTextType());
-
-			// now add the event to this track...
-			AddEvent(FMidiEvent(SourceEvent.GetTick() + TickOffset, NewMessage));
+			const FString* EventText = SourceTrack.FindTextForMsg(SourceMessage);
+			if (!EventText || !AddTextEvent(SourceEvent.GetTick() + TickOffset, *EventText, SourceMessage.GetTextType()))
+			{
+				continue;
+			}
 		}
 		else
 		{

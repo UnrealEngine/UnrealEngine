@@ -39,31 +39,13 @@ namespace Harmonix::Midi::Ops
 				FMidiTrack& MidiTrack = MidiTracks.FindOrAdd(MidiEvent.TrackIndex);
 				if (MidiEvent.MidiMessage.IsText())
 				{
-					uint16 TextIndex = MidiEvent.MidiMessage.GetTextIndex();
-					const FString* EventText = InStream.GetMidiTrackText(MidiEvent.TrackIndex, TextIndex);
+					const FString* EventText = InStream.GetMidiTrackText(MidiEvent.TrackIndex, MidiEvent.MidiMessage.GetTextIndex());
 					if (EventText == nullptr)
 					{
 						continue;
 					}
 
-					// make sure the text index is the same in the TextRepository as the event
-					// this can potentially leave empty strings in the repository, which isn't optimal
-					FMidiTextRepository& TextRepository = *MidiTrack.GetTextRepository();
-					if (!TextRepository.IsValidIndex(TextIndex))
-					{
-						TextRepository.SetNum(TextIndex + 1);
-						TextRepository[TextIndex] = *EventText;
-					}
-
-					// found a text entry mismatch - should we overrwrite or ignore?
-					if (!ensure(TextRepository[TextIndex] == *EventText))
-					{
-						TextRepository[TextIndex] = *EventText;
-					}
-
-					// only add text events we have strings for
-					MidiTrack.AddEvent(FMidiEvent(MidiTick, MidiEvent.MidiMessage));
-					AddedEvents = true;	
+					AddedEvents |= MidiTrack.AddTextEvent(MidiTick, *EventText, MidiEvent.MidiMessage.GetTextType());
 				}
 				else
 				{

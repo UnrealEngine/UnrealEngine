@@ -39,7 +39,8 @@ public:
 	UE_API void SetName(const FString& InName);
 	UE_API const FString* GetName() const;
 
-	UE_API void AddEvent(const FMidiEvent& Event);
+	UE_API bool AddEvent(const FMidiEvent& Event);
+	UE_API bool AddTextEvent(int32 Tick, const FString& Text, uint8 TextType);
 
 	/**
 		* This will not move the event's location in the list so that iterators into
@@ -68,6 +69,10 @@ public:
 		return Strings[Index];
 	}
 
+	/** Max strings per track; text indices are uint16. */
+	static constexpr int32 MaxNumStrings = MAX_uint16 + 1;
+
+	/** @return String's index, INDEX_NONE if table full. */
 	int32 AddText(const FString& Str)
 	{
 		int32 Index = INDEX_NONE;
@@ -79,18 +84,33 @@ public:
 				break;
 			}
 		}
-		
+
 		if (Index != INDEX_NONE)
 		{
 			return Index;
 		}
-		
+
+		if (Strings.Num() >= MaxNumStrings)
+		{
+			return INDEX_NONE;
+		}
+
 		return Strings.Add(Str);
+	}
+
+	bool IsValidTextIndex(int32 Index) const { return Index < MaxNumStrings && Strings.IsValidIndex(Index); }
+
+	/** @return Message's string, null if not Text or index not in this track's strings. */
+	UE_API const FString* FindTextForMsg(const FMidiMsg& Message) const;
+
+	FString GetTextForMsg(const FMidiMsg& Message) const
+	{
+		const FString* Text = FindTextForMsg(Message);
+		return Text ? *Text : FString();
 	}
 
 	FMidiTextRepository* GetTextRepository() { return &Strings; }
 	const FMidiTextRepository* GetTextRepository() const { return &Strings; }
-	FString GetTextForMsg(const FMidiMsg& Message) const { check(Message.MsgType() == FMidiMsg::EType::Text); return GetTextAtIndex(Message.GetTextIndex()); }
 
 	UE_API SIZE_T GetAllocatedSize() const;
 

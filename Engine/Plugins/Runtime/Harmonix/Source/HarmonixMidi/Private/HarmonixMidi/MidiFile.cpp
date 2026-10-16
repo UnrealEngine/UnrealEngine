@@ -266,13 +266,18 @@ FMarkerProviderResults UMidiFile::GatherMarkers(const UFrameBasedMusicMap* Map) 
 			const FMidiMsg& Msg = Event.GetMsg();
 			if (Msg.IsText() && (Msg.GetTextType() == Harmonix::Midi::Constants::GMeta_CuePoint || Msg.GetTextType() == Harmonix::Midi::Constants::GMeta_Marker))
 			{
+				const FString* MarkerText = ConductorTrack.FindTextForMsg(Msg);
+				if (!MarkerText)
+				{
+					continue;
+				}
 				if (Results.Channels.IsEmpty())
 				{
 					Results.Channels.Emplace(TEXT("Conductor"));
 				}
 				float Ms = TheMidiData.SongMaps.TickToMs(static_cast<float>(Event.GetTick()));
 				FFrameNumber Location = Map->FrameResolution.AsFrameNumber(static_cast<double>(Ms) / 1000.0);;
-				Results.Channels[0].Markers.Emplace(ConductorTrack.GetTextForMsg(Msg), Location);
+				Results.Channels[0].Markers.Emplace(*MarkerText, Location);
 			}
 		}
 	}
@@ -633,9 +638,10 @@ bool FMidiEventReceiver::OnEndOfTrack(int InLastTick)
 		}
 
 		FMidiTrack& Track = MidiData.Tracks.Last();
-		uint16 StringIndex = Track.AddText("track_1");
-
-		Track.AddEvent(FMidiEvent(0, FMidiMsg::CreateText(StringIndex, Harmonix::Midi::Constants::GMeta_TrackName)));
+		if (!Track.AddTextEvent(0, "track_1", Harmonix::Midi::Constants::GMeta_TrackName))
+		{
+			return false;
+		}
 		Track.Sort();
 		CurrentTrackHasName = true;
 	}
@@ -674,7 +680,6 @@ bool FMidiEventReceiver::OnText(int32 Tick, const FString& Str, uint8 Type)
 	}
 
 	FMidiTrack& Track = MidiData.Tracks.Last();
-	uint16 StringIndex = Track.AddText(Str);
 
 	if (Type == Harmonix::Midi::Constants::GMeta_TrackName)
 	{
@@ -693,9 +698,7 @@ bool FMidiEventReceiver::OnText(int32 Tick, const FString& Str, uint8 Type)
 		CurrentTrackHasName = true;
 	}
 
-	Track.AddEvent(FMidiEvent(Tick, FMidiMsg::CreateText(StringIndex, Type)));
-
-	return true;
+	return Track.AddTextEvent(Tick, Str, Type);
 }
 
 bool FMidiEventReceiver::OnTimeSignature(int32 Tick, int32 Numerator, int32 Denominator, bool FailOnError)

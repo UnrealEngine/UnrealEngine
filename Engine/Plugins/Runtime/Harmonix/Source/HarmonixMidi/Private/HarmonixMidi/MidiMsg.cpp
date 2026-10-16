@@ -104,7 +104,14 @@ void FMidiMsg::WriteStdMidi(int32 Tick, FMidiWriter& Writer, const FMidiTrack& T
 		Writer.TimeSignature(Tick, Numerator, Denominator);
 		break;
 	case EType::Text:
-		Writer.Text(Tick, *Track.GetTextAtIndex(GetTextIndex()), GetTextType());
+		if (const FString* Text = Track.FindTextForMsg(*this))
+		{
+			Writer.Text(Tick, **Text, GetTextType());
+		}
+		else
+		{
+			UE_LOGF(LogMIDI, Warning, "Not writing text event at tick %d: text index %d is not in the track's strings", Tick, GetTextIndex());
+		}
 		break;
 	case EType::Runtime:
 		// Runtime messages are non-standard midi and are not saved.
@@ -170,7 +177,8 @@ FString FMidiMsg::ToString(const FMidiMsg& Message, const FMidiTrack* Track /*= 
 		Args.Add(GetTextTypeName(Message.GetTextType()));
 		if (Track)
 		{
-			Args.Add(Track->GetTextAtIndex(Message.GetTextIndex()));
+			const FString* Text = Track->FindTextForMsg(Message);
+			Args.Add(Text ? *Text : FString(TEXT("!<invalid>!")));
 		}
 		else
 		{

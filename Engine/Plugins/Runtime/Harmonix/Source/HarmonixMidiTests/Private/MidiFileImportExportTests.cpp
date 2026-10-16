@@ -901,10 +901,11 @@ namespace HarmonixMidiTests::ImportExportTests
 		FMidiFileData Data;
 		Data.Tracks.Emplace("Conductor");
 		FMidiTrack& Lead = Data.Tracks.Emplace_GetRef();
-		Lead.AddEvent(FMidiEvent(0, FMidiMsg::CreateText(600, GMeta_TrackName)));
-		Lead.AddEvent(FMidiEvent(10, FMidiMsg::CreateText(Lead.AddText(TEXT("Fine")), GMeta_Text)));
-		Lead.AddEvent(FMidiEvent(20, FMidiMsg::CreateText(500, GMeta_Text)));
-		Lead.AddEvent(FMidiEvent(30, FMidiMsg::CreateText(0xFFFF, GMeta_Lyric)));
+		Lead.AddTextEvent(10, TEXT("Fine"), GMeta_Text);
+		Lead.AddTextEvent(0, TEXT("Lead"), GMeta_TrackName);
+		Lead.AddTextEvent(20, TEXT("Dangling"), GMeta_Text);
+		Lead.AddTextEvent(30, TEXT("AlsoDangling"), GMeta_Lyric);
+		Lead.GetTextRepository()->SetNum(1);
 		const int32 NumEventsBefore = Lead.GetNumEvents();
 
 		AddExpectedMessage(TEXT("Removed 3 text event"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
@@ -916,7 +917,9 @@ namespace HarmonixMidiTests::ImportExportTests
 		UTEST_EQUAL("The three dangling text events were dropped", Lead.GetNumEvents(), NumEventsBefore - 3);
 		UTEST_EQUAL("Only the valid text event is left", Lead.GetNumEvents(), 1);
 		const FMidiMsg& Remaining = Lead.GetEvent(0)->GetMsg();
-		UTEST_EQUAL("The valid text event is untouched", Lead.GetTextForMsg(Remaining), FString(TEXT("Fine")));
+		const FString* RemainingText = Lead.FindTextForMsg(Remaining);
+		UTEST_NOT_NULL("The valid text event still resolves", RemainingText);
+		UTEST_EQUAL("The valid text event is untouched", *RemainingText, FString(TEXT("Fine")));
 		UTEST_NULL("The dangling track name event is gone", Lead.GetName());
 		UTEST_NOT_NULL("The conductor keeps its name", Data.Tracks[0].GetName());
 
