@@ -121,9 +121,22 @@ namespace EpicGames.Core
 		/// <returns>Handle to the mutex. Must be disposed when complete.</returns>
 		public static IDisposable Acquire(string name)
 		{
-#pragma warning disable CA2000 // Don't need to dispose of tasks.
-			return AcquireAsync(name).GetAwaiter().GetResult();
-#pragma warning restore CA2000
+			// Block on the scheduler task directly rather than on AcquireAsync. The await continuation in AcquireAsync cannot run
+			// inline on the scheduler thread, so it is queued to the thread pool, and blocking on it here stalls for as long as the
+			// pool is saturated (e.g. by the file metadata prefetch UBT starts just before taking its mutex).
+			SingleInstanceMutex mutex = new();
+			try
+			{
+				mutex.RunActionOnScheduler(() => mutex.GetMutex(name, true)).GetAwaiter().GetResult();
+			}
+			catch
+			{
+				// Calling dispose would try to release the mutex, so don't do that - instead just dispose the bits we need to.
+				mutex._globalMutex?.Dispose();
+				mutex._scheduler.Dispose();
+				throw;
+			}
+			return mutex;
 		}
 
 		/// <summary>
