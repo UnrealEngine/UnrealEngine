@@ -514,10 +514,21 @@ void FTemplateSequenceSection::BuildSectionContextMenu(FMenuBuilder& MenuBuilder
 
 	MenuBuilder.AddMenuSeparator();
 
+	// The submenu is bound through a lambda rather than the interface itself so the delegate stays bound after the
+	// interface dies. Slate asserts on an unbound submenu builder in the frame between the hover and the open timer,
+	// and an empty submenu is the safe outcome there.
+	const TWeakPtr<FTemplateSequenceSection> WeakThis = AsWeak();
+
 	MenuBuilder.AddSubMenu(
 		LOCTEXT("AddPropertyScalingMenu", "Property Multipliers"),
 		LOCTEXT("AddPropertyScalingMenuTooltip", "Adds a multiplier channel that affects an animated property of the child sequence"),
-		FNewMenuDelegate::CreateRaw(this, &FTemplateSequenceSection::BuildPropertyScalingSubMenu, ObjectBinding),
+		FNewMenuDelegate::CreateLambda([WeakThis, ObjectBinding](FMenuBuilder& InSubMenuBuilder)
+			{
+				if (const TSharedPtr<FTemplateSequenceSection> PinnedThis = WeakThis.Pin())
+				{
+					PinnedThis->BuildPropertyScalingSubMenu(InSubMenuBuilder, ObjectBinding);
+				}
+			}),
 		false /*bInOpenSubMenuOnClick*/,
 		FSlateIcon()//"LevelSequenceEditorStyle", "LevelSequenceEditor.PossessNewActor")
 	);
@@ -531,27 +542,25 @@ void FTemplateSequenceSection::BuildPropertyScalingSubMenu(FMenuBuilder& MenuBui
 
 	if (AllAnimatedProperties.Num() > 0)
 	{
+		const TWeakPtr<FTemplateSequenceSection> WeakThis = AsWeak();
+
 		for (const FScalablePropertyInfo& AnimatedProperty : AllAnimatedProperties)
 		{
 			const FMovieScenePropertyBinding& SubPropertyBinding = AnimatedProperty.Get<1>();
 			FText ScaleTypeSuffix = GetAnimatedPropertyScaleTypeSuffix(AnimatedProperty);
 
-			// We need to explicitly capture a non-const version of "this" otherwise the c++ compiler gets confused about 
-			// which "GetSectionObjectAs<T>" to call inside of the lambda below.
-			FTemplateSequenceSection* NonConstThis = this;
-
 			FUIAction MenuEntryAction = FUIAction(
-					FExecuteAction::CreateLambda(
-						[NonConstThis, AnimatedProperty]()
+				FExecuteAction::CreateLambda([WeakThis, AnimatedProperty]()
+					{
+						if (const TSharedPtr<FTemplateSequenceSection> PinnedThis = WeakThis.Pin())
 						{
 							FScopedTransaction TogglePropertyMultiplierTransaction(LOCTEXT("TogglePropertyMultiplier_Transaction", "Toggle Property Multiplier"));
 
-							TSharedPtr<ISequencer> Sequencer = NonConstThis->GetSequencer();
-							UTemplateSequenceSection& TemplateSequenceSection = NonConstThis->GetSectionObjectAs<UTemplateSequenceSection>();
+							UTemplateSequenceSection& TemplateSequenceSection = PinnedThis->GetSectionObjectAs<UTemplateSequenceSection>();
 
 							TemplateSequenceSection.Modify();
 
-							const int32 AlreadyAddedPropertyIndex = NonConstThis->GetPropertyScaleFor(AnimatedProperty);
+							const int32 AlreadyAddedPropertyIndex = PinnedThis->GetPropertyScaleFor(AnimatedProperty);
 							if (AlreadyAddedPropertyIndex == INDEX_NONE)
 							{
 								FTemplateSectionPropertyScale NewPropertyScale;
@@ -567,16 +576,26 @@ void FTemplateSequenceSection::BuildPropertyScalingSubMenu(FMenuBuilder& MenuBui
 								TemplateSequenceSection.RemovePropertyScale(AlreadyAddedPropertyIndex);
 							}
 
-							Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
-						}),
-					FCanExecuteAction::CreateLambda([]() { return true; }),
-					FGetActionCheckState::CreateLambda(
-						[this, AnimatedProperty]() -> ECheckBoxState
+							if (const TSharedPtr<ISequencer> Sequencer = PinnedThis->GetSequencer())
+							{
+								Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+							}
+						}
+					}),
+				FCanExecuteAction::CreateLambda([WeakThis]()
+					{
+						return WeakThis.IsValid();
+					}),
+				FGetActionCheckState::CreateLambda([WeakThis, AnimatedProperty]() -> ECheckBoxState
+					{
+						if (const TSharedPtr<FTemplateSequenceSection> PinnedThis = WeakThis.Pin())
 						{
-							const int32 AlreadyAddedPropertyIndex = GetPropertyScaleFor(AnimatedProperty);
+							const int32 AlreadyAddedPropertyIndex = PinnedThis->GetPropertyScaleFor(AnimatedProperty);
 							return AlreadyAddedPropertyIndex != INDEX_NONE ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-						})
-					);
+						}
+						return ECheckBoxState::Undetermined;
+					})
+			);
 
 			MenuBuilder.AddMenuEntry(
 				FText::Format(LOCTEXT("AddPropertyScaling", "{0}{1}"), FText::FromName(SubPropertyBinding.PropertyPath), ScaleTypeSuffix),
