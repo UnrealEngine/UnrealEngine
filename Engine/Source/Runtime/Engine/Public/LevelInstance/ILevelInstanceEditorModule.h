@@ -6,6 +6,7 @@
 #include "UObject/UnrealType.h"
 
 class ILevelInstanceInterface;
+struct FNewLevelInstanceParams;
 
 /**
  * The module holding all of the UI related pieces for LevelInstance management
@@ -44,6 +45,9 @@ public:
 	virtual bool IsSubSelectionEnabled() const = 0;
 
 	virtual void UpdateAllPackedLevelActorsForWorldAsset(const TSoftObjectPtr<UWorld>& InWorldAsset, bool bInLoadedOnly = false) = 0;
+
+	/** Sets the level instance class and streaming of the creation params from the level instance editor settings, as the Create Level Instance menu does. */
+	virtual void ApplyEditorCreationSettings(FNewLevelInstanceParams& InOutCreationParams) const {}
 
 protected:
 	friend class ULevelInstanceSubsystem;
