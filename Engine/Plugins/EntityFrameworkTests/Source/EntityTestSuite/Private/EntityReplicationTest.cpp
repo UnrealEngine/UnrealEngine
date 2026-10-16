@@ -3334,7 +3334,7 @@ bool FEntityReplication_AlwaysRelevantEntities::RunTest(const FString& Parameter
 
 			ClientEntityWeakPtr = ClientAlwaysRelevantEntity.Entity;
 
-			ClientAlwaysRelevantEntity.ReplicationComponent = ClientAlwaysRelevantEntity.Entity->GetComponentByType<verse::replication_component>();
+			ClientAlwaysRelevantEntity.ReplicationComponent = ClientAlwaysRelevantEntity.Entity->template GetComponentByType<verse::replication_component>();
 			TestTrue(TEXT("Always relevant entity should have a replication component"), ClientAlwaysRelevantEntity.ReplicationComponent != nullptr);
 			if (!ClientAlwaysRelevantEntity.ReplicationComponent)
 			{
@@ -3472,7 +3472,7 @@ bool FEntityReplication_SpatialEntities::RunTest(const FString& Parameters)
 				}
 
 				// Cache the replication component
-				SpatialEntity.ReplicationComponent = SpatialEntity.Entity->GetComponentByType<verse::replication_component>();
+				SpatialEntity.ReplicationComponent = SpatialEntity.Entity->template GetComponentByType<verse::replication_component>();
 				if (!TestTrue(TEXT("Replication component should have been created by now on the server entity"), IsValid(SpatialEntity.ReplicationComponent)))
 				{
 					return FTestEntity{};
@@ -3532,8 +3532,8 @@ bool FEntityReplication_SpatialEntities::RunTest(const FString& Parameters)
 				// Cache the client info
 				FTestEntity ClientEntity;
 				ClientEntity.Entity = TestWorld.FindReplicatedObjectOnClient<verse::entity>(ServerEntity.Entity, ClientId);
-				ClientEntity.ReplicationComponent = ClientEntity.Entity->GetComponentByType<verse::replication_component>();
-				ClientEntity.TransformComponent = ClientEntity.Entity->GetComponentByType<verse::transform_component>();
+				ClientEntity.ReplicationComponent = ClientEntity.Entity->template GetComponentByType<verse::replication_component>();
+				ClientEntity.TransformComponent = ClientEntity.Entity->template GetComponentByType<verse::transform_component>();
 
 				// See if the transform component match
 				const bool bHasSameTransform = ClientEntity.TransformComponent->GetGlobalFTransform().Equals(ServerEntity.TransformComponent->GetGlobalFTransform());
