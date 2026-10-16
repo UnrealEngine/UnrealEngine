@@ -2769,6 +2769,30 @@ bool FSequencerUtilities::PasteSections(const FString& TextToImport, FMovieScene
 
 			Track->Modify();
 
+			// On a blendable track a pasted section would otherwise sit on top of the sections it overlaps on its row and blend
+			// with them, with nothing visible to show it, so it replaces them instead
+			if (Track->GetSupportedBlendTypes().Num() > 0 && Track->SupportsMultipleRows())
+			{
+				const FFrameNumber PasteOffset = Section->HasStartFrame() && FirstFrame.IsSet() ? PasteSectionsParams.Time.FrameNumber - FirstFrame.GetValue() : FFrameNumber(0);
+				const TRange<FFrameNumber> PastedRange = UE::MovieScene::TranslateRange(Section->GetRange(), PasteOffset);
+
+				TArray<UMovieSceneSection*> OverlappedSections;
+				for (UMovieSceneSection* ExistingSection : Track->GetAllSections())
+				{
+					if (!OutSections.Contains(ExistingSection)
+						&& ExistingSection->GetRowIndex() == RowIndex
+						&& ExistingSection->GetRange().Overlaps(PastedRange))
+					{
+						OverlappedSections.Add(ExistingSection);
+					}
+				}
+
+				for (UMovieSceneSection* OverlappedSection : OverlappedSections)
+				{
+					Track->RemoveSection(*OverlappedSection);
+				}
+			}
+
 			Section->ClearFlags(RF_Transient);
 			Section->PostPaste();
 			Section->Rename(nullptr, Track);
