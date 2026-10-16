@@ -39,6 +39,12 @@ namespace PhysicsAsyncInputCVars
 		TEXT("PhysicsAsyncInput.Enable"),
 		bEnablePhysicsThreadInput,
 		TEXT("When true, input components pushed onto the Physics Player Input Listener subsystem are evaluated on the physics thread"));
+
+	static bool bRestrictMirrorToListenedActions = true;
+	static FAutoConsoleVariableRef CVarRestrictMirrorToListenedActions(
+		TEXT("PhysicsAsyncInput.RestrictMirrorToListenedActions"),
+		bRestrictMirrorToListenedActions,
+		TEXT("When true, the physics-thread player input only keeps the key mappings of actions bound on its pushed input components (plus their chord dependencies), instead of every mapping of the authoritative player"));
 }
 
 UPhysicsPlayerInputListenerSubsystem* UPhysicsPlayerInputListenerSubsystem::Get(const UWorld* World)
@@ -276,7 +282,7 @@ void UPhysicsPlayerInputListenerSubsystem::RegisterEnhancedInputSubsystem(UEnhan
 		FPhysicsInputRegistration& Registration = Registrations.Add_GetRef(MoveTemp(NewRegistration));
 
 		// Initial mirror so input flows without waiting for the source's next rebuild.
-		Registration.Mirror->MirrorFromAuthoritative(Subsystem->GetPlayerInput(), Subsystem->GetUserSettings());
+		MirrorRegistration(Registration, *Subsystem);
 		SyncContinuousInjections(Registration);
 
 		if (bPhysicsRouteActive)
@@ -355,6 +361,14 @@ void UPhysicsPlayerInputListenerSubsystem::PushInputComponent(UEnhancedInputComp
 		FScopeLock Lock(&ThreadState->EvaluationLock);
 		Registration->ComponentStack.Add(Component);
 		RebuildStackSnapshot(*Registration);
+
+		// The mirror may be restricted to what the stack listens to, so a stack change re-mirrors right away
+		// rather than on the next tick: the component's input must not miss the steps in between. Not gated
+		// on the restriction CVar: a mirror restricted while it was on must still widen after it is turned off.
+		if (UEnhancedInputLocalPlayerSubsystem* Source = Registration->Source.Get())
+		{
+			MirrorRegistration(*Registration, *Source);
+		}
 	}
 
 	// Game-thread fallback: the component also has to ride the controller stack right away.
@@ -383,6 +397,11 @@ void UPhysicsPlayerInputListenerSubsystem::PopInputComponent(UEnhancedInputCompo
 			{
 				FScopeLock Lock(&ThreadState->EvaluationLock);
 				RebuildStackSnapshot(Registration);
+
+				if (UEnhancedInputLocalPlayerSubsystem* Source = Registration.Source.Get())
+				{
+					MirrorRegistration(Registration, *Source);
+				}
 			}
 
 			if (!bPhysicsRouteActive)
@@ -503,10 +522,12 @@ void UPhysicsPlayerInputListenerSubsystem::UpdateRegistrations()
 			// way (and the strong snapshot must drop pruned components promptly).
 			RebuildStackSnapshot(Registration);
 
-			if (Registration.bMirrorPending)
+			// A runtime toggle of the restriction CVar has to re-mirror too: off -> on prunes, on -> off
+			// restores the full mapping set, neither of which another event may ever trigger.
+			if (Registration.bMirrorPending || Registration.bMirrorRestricted != PhysicsAsyncInputCVars::bRestrictMirrorToListenedActions)
 			{
 				Registration.bMirrorPending = false;
-				Registration.Mirror->MirrorFromAuthoritative(Source->GetPlayerInput(), Source->GetUserSettings());
+				MirrorRegistration(Registration, *Source);
 			}
 
 			// Polled rather than event-driven: the subsystem has no injection-changed hook, and UI
@@ -534,6 +555,46 @@ void UPhysicsPlayerInputListenerSubsystem::RebuildStackSnapshot(FPhysicsInputReg
 		{
 			return A->Priority < B->Priority;
 		});
+}
+
+void UPhysicsPlayerInputListenerSubsystem::MirrorRegistration(FPhysicsInputRegistration& Registration, UEnhancedInputLocalPlayerSubsystem& Source)
+{
+	Registration.Mirror->MirrorFromAuthoritative(Source.GetPlayerInput(), Source.GetUserSettings());
+
+	Registration.bMirrorRestricted = PhysicsAsyncInputCVars::bRestrictMirrorToListenedActions;
+	if (!Registration.bMirrorRestricted)
+	{
+		return;
+	}
+
+	// Bindings are added before a component is pushed (the usage contract), so the stack's bindings
+	// are the complete listener set for this lane.
+	TSet<TObjectPtr<const UInputAction>> ListenedActions;
+	for (const TWeakObjectPtr<UEnhancedInputComponent>& Component : Registration.ComponentStack)
+	{
+		const UEnhancedInputComponent* LiveComponent = Component.Get();
+		if (LiveComponent == nullptr)
+		{
+			continue;
+		}
+
+		for (const TUniquePtr<FEnhancedInputActionEventBinding>& Binding : LiveComponent->GetActionEventBindings())
+		{
+			if (Binding.IsValid() && Binding->GetAction() != nullptr)
+			{
+				ListenedActions.Add(Binding->GetAction());
+			}
+		}
+		for (const FEnhancedInputActionValueBinding& Binding : LiveComponent->GetActionValueBindings())
+		{
+			if (Binding.GetAction() != nullptr)
+			{
+				ListenedActions.Add(Binding.GetAction());
+			}
+		}
+	}
+
+	Registration.Mirror->RestrictMirroredMappingsToActions(ListenedActions);
 }
 
 void UPhysicsPlayerInputListenerSubsystem::SyncContinuousInjections(FPhysicsInputRegistration& Registration)

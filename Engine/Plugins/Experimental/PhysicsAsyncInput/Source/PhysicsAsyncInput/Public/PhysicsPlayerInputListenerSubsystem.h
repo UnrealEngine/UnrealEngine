@@ -83,6 +83,9 @@ struct FPhysicsInputRegistration
 
 	/** Set when the authoritative subsystem rebuilt its mappings; consumed by the next tick's mirror pass. */
 	bool bMirrorPending = false;
+
+	/** Whether the last mirror was pruned to the stack's listened actions (PhysicsAsyncInput.RestrictMirrorToListenedActions at the time). */
+	bool bMirrorRestricted = false;
 };
 
 /**
@@ -227,6 +230,12 @@ private:
 
 	/** Rebuilds the raw component stack the physics thread evaluates. Caller holds the evaluation lock. */
 	void RebuildStackSnapshot(FPhysicsInputRegistration& Registration);
+
+	/**
+	 * Re-mirrors the registration's player input from its source and restricts it to the actions its
+	 * pushed components listen to. Caller holds the evaluation lock and has checked Source is alive.
+	 */
+	void MirrorRegistration(FPhysicsInputRegistration& Registration, UEnhancedInputLocalPlayerSubsystem& Source);
 
 	/** Brings the mirror's continuous injections in line with its source subsystem's. Caller holds the evaluation lock. */
 	void SyncContinuousInjections(FPhysicsInputRegistration& Registration);

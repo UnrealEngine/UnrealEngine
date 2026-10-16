@@ -58,6 +58,76 @@ void IEnhancedPlayerInputAsyncMirror::MirrorFromAuthoritative(const UEnhancedPla
 		MirroredContexts.Num(), *GetNameSafe(SourcePlayerInput), MirrorPlayerInput.GetEnhancedActionMappings().Num(), *MirrorPlayerInput.GetClass()->GetName());
 }
 
+void IEnhancedPlayerInputAsyncMirror::RestrictMirroredMappingsToActions(const TSet<TObjectPtr<const UInputAction>>& ListenedActions)
+{
+	UEnhancedPlayerInput& MirrorPlayerInput = *CastChecked<UEnhancedPlayerInput>(this);
+
+	TSet<TObjectPtr<const UInputAction>> KeptActions = ListenedActions;
+
+	// A kept mapping's chord trigger reads the chording action's trigger state, which only updates while
+	// that action's mappings are evaluated. Blocker entries run from the blocked action to the chord
+	// action, so the same walk covers them. Chains are short; iterate to a fixed point.
+	bool bAddedAction = true;
+	while (bAddedAction)
+	{
+		bAddedAction = false;
+		for (const UEnhancedPlayerInput::FDependentChordTracker& Dependency : MirrorPlayerInput.DependentChordActions)
+		{
+			if (Dependency.DependantAction && KeptActions.Contains(Dependency.SourceAction) && !KeptActions.Contains(Dependency.DependantAction))
+			{
+				KeptActions.Add(Dependency.DependantAction);
+				bAddedAction = true;
+			}
+		}
+	}
+
+	// Injected actions have no mapping but are evaluated through their instance data, and the strip pass
+	// for an injection that stopped since the last evaluation still touches that data once more. Both must
+	// keep it, or the async evaluation would have to create it (UObject construction) off the game thread.
+	for (const TPair<TObjectPtr<const UInputAction>, FInjectedInput>& InjectionPair : GetContinuousInjectionStorage())
+	{
+		if (InjectionPair.Key)
+		{
+			KeptActions.Add(InjectionPair.Key);
+		}
+	}
+	for (const TObjectPtr<const UInputAction>& LastInjectedAction : MirrorPlayerInput.LastInjectedActions)
+	{
+		if (LastInjectedAction)
+		{
+			KeptActions.Add(LastInjectedAction);
+		}
+	}
+
+	const int32 NumMappingsBefore = MirrorPlayerInput.EnhancedActionMappings.Num();
+
+	// RemoveAll keeps the relative order, which FinalizeMappingOrder established for chord evaluation.
+	MirrorPlayerInput.EnhancedActionMappings.RemoveAll(
+		[&KeptActions](const FEnhancedActionKeyMapping& Mapping)
+		{
+			return !KeptActions.Contains(Mapping.Action);
+		});
+
+	MirrorPlayerInput.DependentChordActions.RemoveAll(
+		[&KeptActions](const UEnhancedPlayerInput::FDependentChordTracker& Dependency)
+		{
+			return !KeptActions.Contains(Dependency.SourceAction);
+		});
+
+	// Instance data for a dropped action would otherwise still be ticked by every evaluation's
+	// post-tick pass, and nothing on this lane can observe it.
+	for (TMap<TObjectPtr<const UInputAction>, FInputActionInstance>::TIterator It(MirrorPlayerInput.ActionInstanceData); It; ++It)
+	{
+		if (!KeptActions.Contains(It.Key()))
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	UE_LOGF(LogEnhancedInput, Verbose, "Restricted %ls to %d listened action(s) (%d kept with chord dependencies): %d -> %d enhanced key mappings.",
+		*MirrorPlayerInput.GetName(), ListenedActions.Num(), KeptActions.Num(), NumMappingsBefore, MirrorPlayerInput.EnhancedActionMappings.Num());
+}
+
 void IEnhancedPlayerInputAsyncMirror::StartContinuousInjection(const UInputAction* Action, const FInputActionValue& Value, const TArray<UInputModifier*>& Modifiers, const TArray<UInputTrigger*>& Triggers)
 {
 	if (Action == nullptr)

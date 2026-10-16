@@ -42,6 +42,17 @@ public:
 	UE_API virtual void MirrorFromAuthoritative(const UEnhancedPlayerInput* SourcePlayerInput, UEnhancedInputUserSettings* UserSettings);
 
 	/**
+	 * Drop every mirrored key mapping (and its action instance data) whose action nothing on the async
+	 * lane listens to, so each async evaluation only walks the mappings it can dispatch. The authoritative
+	 * player input keeps evaluating the full set, so this changes nothing for the game thread.
+	 *
+	 * Call after MirrorFromAuthoritative, and again (after a fresh MirrorFromAuthoritative) whenever the
+	 * listened set changes. Game thread, synchronized by the owning listener against the async evaluation.
+	 */
+	UE_EXPERIMENTAL(6.0, "Async player-input mirroring is experimental")
+	UE_API virtual void RestrictMirroredMappingsToActions(const TSet<TObjectPtr<const UInputAction>>& ListenedActions);
+
+	/**
 	 * Start (or restart) injecting an action every async evaluation. The modifiers and triggers are
 	 * duplicated so the mirror owns its own stateful instances, which the async thread evaluates
 	 * independently of the authoritative subsystem's copies.
