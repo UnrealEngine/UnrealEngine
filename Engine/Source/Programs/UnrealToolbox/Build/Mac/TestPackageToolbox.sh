@@ -4,10 +4,11 @@ set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # Exercise the real verifier with fixed codesign output without Apple credentials.
-source <(/usr/bin/sed -n -e '/^fail()$/,/^}/p' -e '/^verify_signature()$/,/^}/p' "$script_dir/PackageToolbox.sh")
+# Bash 3.2 cannot source a process-substitution pipe.
+eval "$(/usr/bin/sed -n -e '/^fail()$/,/^}/p' -e '/^verify_signature()$/,/^}/p' "$script_dir/PackageToolbox.sh")"
 
-identity="Developer ID Application: Epic Games International, S.a.r.l. (96DBZ92D3Y)"
-expected_team_id="96DBZ92D3Y"
+identity="Developer ID Application: Test Company (TESTTEAM01)"
+expected_team_id="TESTTEAM01"
 output_dmg="/UnrealToolboxMac.dmg"
 staging_dir="$(mktemp -d)"
 trap 'rm -rf -- "$staging_dir"' EXIT
@@ -65,9 +66,9 @@ check()
 }
 
 check 'valid application signature and JIT entitlement' pass
-mock_details="${valid_details/$identity/Developer ID Application: Other Company (96DBZ92D3Y)}"
+mock_details="${valid_details/$identity/Developer ID Application: Other Company (TESTTEAM01)}"
 check 'wrong Developer ID authority' fail
-mock_details="${valid_details/TeamIdentifier=96DBZ92D3Y/TeamIdentifier=0123456789}"
+mock_details="${valid_details/TeamIdentifier=TESTTEAM01/TeamIdentifier=0123456789}"
 check 'wrong Apple Team ID' fail
 mock_details="$(printf '%s\n' "$valid_details" | sed '/^Timestamp=/d')"
 check 'missing secure timestamp' fail
