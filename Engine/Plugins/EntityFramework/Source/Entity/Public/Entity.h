@@ -98,6 +98,8 @@ namespace UE::EntityPackage
 	ENTITY_API FString GetEntityPackageName(TNotNull<const verse::entity*> Entity);
 	ENTITY_API UPackage* CreateEntityPackage(const FString& EntityPackageName, bool bForTemplate);
 	ENTITY_API UPackage* CreateEntityPackage(TNotNull<const verse::entity*> Entity);
+	/** False for an entity in a PIE world, which never saves an entity package (like ULevel::ShouldCreateNewExternalActors). */
+	ENTITY_API bool ShouldCreateEntityPackage(TNotNull<const verse::entity*> Entity);
 	ENTITY_API FName GetDontLoadExternalEntitiesTag();
 };
 #endif

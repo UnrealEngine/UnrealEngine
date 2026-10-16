@@ -302,9 +302,9 @@ void FEntityExternalObjectsOverrideHelper::PostLoadAndSubObjectInstanceFixUp()
 		//can't do this operation if we still have archetype objects pending a replacement
 		ensure(OwnedEntity->GetOuter() == Outer);
 
-		if (!OwnedEntity->IsPackageExternal())
+		if (!OwnedEntity->IsPackageExternal() && UE::EntityPackage::ShouldCreateEntityPackage(OwnedEntity))
 		{
-			// All owned entities must be externally packaged fix it up if not up to date
+			// All owned entities must be externally packaged fix it up if not up to date (not in PIE: they stay in the world package)
 			CreateExternalObjectPackage(OwnedEntity, false);
 		}
 
@@ -1681,7 +1681,7 @@ bool entity::Rename(const TCHAR* NewName, UObject* NewOuter, ERenameFlags Flags)
 		//  - the entity is not being reinstantiated.
 		//	- the entity is outered to an entity with owned entities saved as external.
 		const entity* ParentEntity = Cast<entity>(GetOuter());
-		const bool bCreateExternalPackage = bIsValid && ParentEntity && ParentEntity->GetSaveOwnedEntitiesAsExternalFiles();
+		const bool bCreateExternalPackage = bIsValid && ParentEntity && ParentEntity->GetSaveOwnedEntitiesAsExternalFiles() && UE::EntityPackage::ShouldCreateEntityPackage(this);
 
 		bool bPackageChanged = false;
 
@@ -1749,7 +1749,12 @@ void entity::PostRenameFromRoot(const FWorldRenameFromRootContext& RenameContext
 	{
 		if (Entity->IsPackageExternal())
 		{
-			UPackage* EntityPackage = UE::EntityPackage::CreateEntityPackage(Entity);
+			// An entity that gets no package of its own (PIE) moves into the world package rather than keep the old one.
+			UPackage* EntityPackage = nullptr;
+			if (UE::EntityPackage::ShouldCreateEntityPackage(Entity))
+			{
+				EntityPackage = UE::EntityPackage::CreateEntityPackage(Entity);
+			}
 			Entity->SetExternalPackage(EntityPackage);
 		}
 		return EIteration::Continue;
@@ -5204,6 +5209,11 @@ UPackage* UE::EntityPackage::CreateEntityPackage(TNotNull<const verse::entity*> 
 {
 	const FString EntityPackageName = GetEntityPackageName(Entity);
 	return CreateEntityPackage(EntityPackageName, Entity->IsTemplate());
+}
+
+bool UE::EntityPackage::ShouldCreateEntityPackage(TNotNull<const verse::entity*> Entity)
+{
+	return !Entity->GetOutermostObject()->GetPackage()->HasAnyPackageFlags(PKG_PlayInEditor);
 }
 
 FName UE::EntityPackage::GetDontLoadExternalEntitiesTag()

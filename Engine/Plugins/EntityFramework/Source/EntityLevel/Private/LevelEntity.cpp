@@ -2391,7 +2391,7 @@ TNotNull<verse::entity*> ALevelEntity::CreateEntityInternal(TNotNull<const UClas
 #if WITH_EDITOR
 	// If the entity is not transient, store it in its own package if the parent entity supports it
 	const verse::entity* ParentEntity = Cast<verse::entity>(EntityOuter);
-	const bool bCreateEntityPackage = ParentEntity && ParentEntity->GetSaveOwnedEntitiesAsExternalFiles() && !(EntityFlags & RF_Transient);
+	const bool bCreateEntityPackage = ParentEntity && ParentEntity->GetSaveOwnedEntitiesAsExternalFiles() && !(EntityFlags & RF_Transient) && UE::EntityPackage::ShouldCreateEntityPackage(ParentEntity);
 
 	// Entity needs a universally unique name in the outer context, to allow multiple users creating entities at the same time and avoid name clashes
 	if (!bForceExactName)
