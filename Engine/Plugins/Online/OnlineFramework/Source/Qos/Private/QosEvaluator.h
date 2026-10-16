@@ -20,10 +20,10 @@ enum class EQosResponseType : uint8;
  */
 struct FQosParams
 {
-	/** Number of ping requests per region */
-	int32 NumTestsPerRegion;
+	/** Number of ping requests per region and address family */
+	int32 NumTestsPerRegion = 0;
 	/** Amount of time to wait for each request */
-	float Timeout;
+	float Timeout = 0.0f;
 };
 
 /*
@@ -109,7 +109,7 @@ private:
 	static UE_API FDatacenterQosInstance *const FindDatacenterByAddress(TArray<FDatacenterQosInstance>& Datacenters,
 		const FString& ServerAddress, int32 ServerPort);
 
-	UE_API void OnEchoManyCompleted(FIcmpEchoManyCompleteResult FinalResult, int32 NumTestsPerRegion, const FOnQosSearchComplete& InQosSearchCompleteDelegate);
+	UE_API void OnEchoManyCompleted(FIcmpEchoManyCompleteResult FinalResult, const FOnQosSearchComplete& InQosSearchCompleteDelegate);
 
 private:
 

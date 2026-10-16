@@ -3,7 +3,7 @@
 #include "QosStats.h"
 #include "Interfaces/IAnalyticsProvider.h"
 
-#define QOS_STATS_VERSION 2
+#define QOS_STATS_VERSION 3
 #define DEBUG_QOS_STATS 0
 
 // Events
@@ -93,6 +93,12 @@ void FQosDatacenterStats::RecordRegionInfo(const FDatacenterQosInstance& RegionI
 		NewRegion.AvgPing = RegionInfo.AvgPingMs;
 		NewRegion.bUsable = RegionInfo.bUsable;
 		NewRegion.NumResults = NumResults;
+		NewRegion.NumResultsV4 = RegionInfo.IPv4Stats.NumResponses;
+		NewRegion.MinPingV4 = RegionInfo.IPv4Stats.MinPingMs;
+		NewRegion.AvgPingV4 = RegionInfo.IPv4Stats.AvgPingMs;
+		NewRegion.NumResultsV6 = RegionInfo.IPv6Stats.NumResponses;
+		NewRegion.MinPingV6 = RegionInfo.IPv6Stats.MinPingMs;
+		NewRegion.AvgPingV6 = RegionInfo.IPv6Stats.AvgPingMs;
 	}
 }
 

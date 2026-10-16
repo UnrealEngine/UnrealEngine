@@ -88,12 +88,25 @@ private:
 		int32 AvgPing;
 		/** Is the region usable by the player */
 		bool bUsable;
+		/** Per address family: answered pings, lowest and average raw ping */
+		int32 NumResultsV4;
+		int32 MinPingV4;
+		int32 AvgPingV4;
+		int32 NumResultsV6;
+		int32 MinPingV6;
+		int32 AvgPingV6;
 		FQosStats_RegionInfo()
 			: RegionId(TEXT("Unknown"))
 			, ParentRegionId(TEXT("Unknown"))
 			, NumResults(0)
 			, AvgPing(UNREACHABLE_PING)
 			, bUsable(false)
+			, NumResultsV4(0)
+			, MinPingV4(UNREACHABLE_PING)
+			, AvgPingV4(UNREACHABLE_PING)
+			, NumResultsV6(0)
+			, MinPingV6(UNREACHABLE_PING)
+			, AvgPingV6(UNREACHABLE_PING)
 		{}
 
 		BEGIN_JSON_SERIALIZER
@@ -102,6 +115,12 @@ private:
 			JSON_SERIALIZE("bUsable", bUsable);
 			JSON_SERIALIZE("AvgPing", AvgPing);
 			JSON_SERIALIZE("NumResults", NumResults);
+			JSON_SERIALIZE("NumResultsV4", NumResultsV4);
+			JSON_SERIALIZE("MinPingV4", MinPingV4);
+			JSON_SERIALIZE("AvgPingV4", AvgPingV4);
+			JSON_SERIALIZE("NumResultsV6", NumResultsV6);
+			JSON_SERIALIZE("MinPingV6", MinPingV6);
+			JSON_SERIALIZE("AvgPingV6", AvgPingV6);
 		END_JSON_SERIALIZER
 	};
 

@@ -9,6 +9,14 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(QosEvaluator)
 
+namespace
+{
+	bool IsIPv6Literal(const FString& Address)
+	{
+		return Address.Contains(TEXT(":"));
+	}
+}
+
 UQosEvaluator::UQosEvaluator(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, ParentWorld(nullptr)
@@ -95,14 +103,12 @@ void UQosEvaluator::CalculatePingAverages(int32 TimeToDiscount)
 	UE_LOGF(LogQos, Verbose, "ping average detail per datacenter:");
 	for (FDatacenterQosInstance& Datacenter : Datacenters)
 	{
-		int32 TotalPingInMs = 0;
 		int32 NumResults = 0;
 		int32 NumUnreachable = 0;
 		for (int32 PingIdx = 0; PingIdx < Datacenter.PingResults.Num(); PingIdx++)
 		{
 			if (Datacenter.PingResults[PingIdx] != UNREACHABLE_PING)
 			{
-				TotalPingInMs += Datacenter.PingResults[PingIdx];
 				NumResults++;
 			}
 			else
@@ -111,15 +117,24 @@ void UQosEvaluator::CalculatePingAverages(int32 TimeToDiscount)
 			}
 		}
 
+		// The datacenter's figure is its better family's average: a connection to it takes the faster family.
 		int32 RawAvgPing = UNREACHABLE_PING;
-		Datacenter.AvgPingMs = RawAvgPing;
-		if (NumResults > 0)
+		for (FQosFamilyPingStats* FamilyStats : { &Datacenter.IPv4Stats, &Datacenter.IPv6Stats })
 		{
-			RawAvgPing = TotalPingInMs / NumResults;
+			FamilyStats->AvgPingMs = FamilyStats->NumResponses > 0 ? FamilyStats->TotalPingMs / FamilyStats->NumResponses : UNREACHABLE_PING;
+			RawAvgPing = FMath::Min(RawAvgPing, FamilyStats->AvgPingMs);
+		}
+
+		Datacenter.AvgPingMs = RawAvgPing;
+		if (RawAvgPing != UNREACHABLE_PING)
+		{
 			Datacenter.AvgPingMs = FMath::Max<int32>(RawAvgPing - TimeToDiscount, 1);
 		}
 
-		UE_LOGF(LogQos, Verbose, "\t%ls (%ls): %d/%d queries succeeded, average ping: %dms (adj: %dms)", *Datacenter.Definition.Id, *Datacenter.Definition.RegionId, NumResults, NumResults + NumUnreachable, Datacenter.AvgPingMs, RawAvgPing);
+		UE_LOGF(LogQos, Verbose, "\t%ls (%ls): %d/%d queries succeeded, average ping: %dms (adj: %dms); IPv4 %d min %dms avg %dms, IPv6 %d min %dms avg %dms",
+			*Datacenter.Definition.Id, *Datacenter.Definition.RegionId, NumResults, NumResults + NumUnreachable, Datacenter.AvgPingMs, RawAvgPing,
+			Datacenter.IPv4Stats.NumResponses, Datacenter.IPv4Stats.MinPingMs, Datacenter.IPv4Stats.AvgPingMs,
+			Datacenter.IPv6Stats.NumResponses, Datacenter.IPv6Stats.MinPingMs, Datacenter.IPv6Stats.AvgPingMs);
 
 		if (QosStats.IsValid())
 		{
@@ -141,7 +156,7 @@ bool UQosEvaluator::AreAllRegionsComplete()
 	return true;
 }
 
-void UQosEvaluator::OnEchoManyCompleted(FIcmpEchoManyCompleteResult FinalResult, int32 NumTestsPerRegion, const FOnQosSearchComplete& InQosSearchCompleteDelegate)
+void UQosEvaluator::OnEchoManyCompleted(FIcmpEchoManyCompleteResult FinalResult, const FOnQosSearchComplete& InQosSearchCompleteDelegate)
 {
 	UE_LOGF(LogQos, Log, "UQosEvaluator OnEchoManyCompleted; result status=%d", int(FinalResult.Status));
 
@@ -168,9 +183,12 @@ void UQosEvaluator::OnEchoManyCompleted(FIcmpEchoManyCompleteResult FinalResult,
 			if (bSuccess)
 			{
 				PingInMs = static_cast<int32>(Result.Time * 1000.0f);
-				++Region.NumResponses;
+
+				FQosFamilyPingStats& FamilyStats = IsIPv6Literal(Result.ResolvedAddress) ? Region.IPv6Stats : Region.IPv4Stats;
+				++FamilyStats.NumResponses;
+				FamilyStats.TotalPingMs += PingInMs;
+				FamilyStats.MinPingMs = FMath::Min(FamilyStats.MinPingMs, PingInMs);
 			}
-			Region.PingResults.Add(PingInMs);
 
 			if (QosStats.IsValid())
 			{
@@ -180,18 +198,37 @@ void UQosEvaluator::OnEchoManyCompleted(FIcmpEchoManyCompleteResult FinalResult,
 				QosStats->RecordQosAttempt(DatacenterId, Result.ResolvedAddress, PingInMs, bSuccess);
 			}
 
-			if (Region.PingResults.Num() == NumTestsPerRegion)
+			// A family this host cannot use resolves to nothing; those pings are not held against the datacenter.
+			if (Result.Status == EIcmpResponseStatus::Unresolvable)
 			{
-				Region.LastCheckTimestamp = FDateTime::UtcNow();
-				Region.Result = (Region.NumResponses == NumTestsPerRegion) ? EQosDatacenterResult::Success : EQosDatacenterResult::Incomplete;
+				continue;
 			}
 
-			UE_LOGF(LogQos, VeryVerbose, "Got %d/%d ping results (%d reachable) for datacenter (%ls, %ls); status=%d",
-						 Region.PingResults.Num(), NumTestsPerRegion, Region.NumResponses, *Region.Definition.Id, *Region.Definition.RegionId, int(Region.Result));
+			if (bSuccess)
+			{
+				++Region.NumResponses;
+			}
+			Region.PingResults.Add(PingInMs);
+
+			UE_LOGF(LogQos, VeryVerbose, "Got %d ping results (%d reachable) for datacenter (%ls, %ls)",
+						 Region.PingResults.Num(), Region.NumResponses, *Region.Definition.Id, *Region.Definition.RegionId);
 		}
 		else
 		{
 			UE_LOGF(LogQos, Verbose, "could not find matching datacenter for result (%ls) from %ls:%d!", LexToString(Result.Status), *Target.Address, Target.Port);
+		}
+	}
+
+	if (FinalResult.Status == EIcmpEchoManyStatus::Success)
+	{
+		for (FDatacenterQosInstance& Datacenter : Datacenters)
+		{
+			if (Datacenter.Definition.IsPingable() && Datacenter.Result == EQosDatacenterResult::Invalid)
+			{
+				Datacenter.LastCheckTimestamp = FPlatformTime::Seconds();
+				const bool bAllAnswered = Datacenter.PingResults.Num() > 0 && Datacenter.NumResponses == Datacenter.PingResults.Num();
+				Datacenter.Result = bAllAnswered ? EQosDatacenterResult::Success : EQosDatacenterResult::Incomplete;
+			}
 		}
 	}
 
@@ -319,20 +356,29 @@ TArray<FIcmpTarget>& UQosEvaluator::PopulatePingRequestList(TArray<FIcmpTarget>&
 TArray<FIcmpTarget>& UQosEvaluator::PopulatePingRequestList(TArray<FIcmpTarget>& OutTargets,
 	const FQosDatacenterInfo& DatacenterDefinition, int32 NumTestsPerRegion)
 {
-	const TArray<FQosPingServerInfo>& Servers = DatacenterDefinition.Servers;
-	const int NumServers = Servers.Num();
-
-	const int ServerStartIdx = FMath::RandHelper(NumServers);
-	const int NumPings = NumTestsPerRegion;
-
-	for (int PingIdx = 0; PingIdx < NumPings; ++PingIdx)
+	TArray<const FQosPingServerInfo*> IPv4Servers;
+	TArray<const FQosPingServerInfo*> IPv6Servers;
+	for (const FQosPingServerInfo& Server : DatacenterDefinition.Servers)
 	{
-		const int ServerIdx = (ServerStartIdx + PingIdx) % NumServers;
-		const FQosPingServerInfo& Server = Servers[ServerIdx];
-
-		FIcmpTarget Target(Server.Address, Server.Port);
-		OutTargets.Add(Target);
+		(IsIPv6Literal(Server.Address) ? IPv6Servers : IPv4Servers).Add(&Server);
 	}
+
+	auto AddRoundRobin = [&OutTargets](const TArray<const FQosPingServerInfo*>& Servers, const int32 NumPings)
+	{
+		if (Servers.Num() == 0)
+		{
+			return;
+		}
+		const int32 StartIdx = FMath::RandHelper(Servers.Num());
+		for (int32 PingIdx = 0; PingIdx < NumPings; ++PingIdx)
+		{
+			const FQosPingServerInfo& Server = *Servers[(StartIdx + PingIdx) % Servers.Num()];
+			OutTargets.Add(FIcmpTarget(Server.Address, Server.Port));
+		}
+	};
+
+	AddRoundRobin(IPv4Servers, NumTestsPerRegion);
+	AddRoundRobin(IPv6Servers, NumTestsPerRegion);
 
 	return OutTargets;
 }
@@ -373,10 +419,10 @@ bool UQosEvaluator::PingRegionServers(const FQosParams& InParams, const FOnQosSe
 	ResetDatacenterPingResults();
 
 	auto PingCompletionCallback = FIcmpEchoManyCompleteDelegate::CreateWeakLambda(this,
-		[this, NumTestsPerRegion, InQosSearchCompleteDelegate](FIcmpEchoManyCompleteResult FinalResult)
+		[this, InQosSearchCompleteDelegate](FIcmpEchoManyCompleteResult FinalResult)
 	{
 		// Process total data set from async task
-		OnEchoManyCompleted(FinalResult, NumTestsPerRegion, InQosSearchCompleteDelegate);
+		OnEchoManyCompleted(FinalResult, InQosSearchCompleteDelegate);
 	});
 
 	FUDPPing::UDPEchoMany(Targets, InParams.Timeout, PingCompletionCallback);

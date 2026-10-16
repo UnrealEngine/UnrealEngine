@@ -255,6 +255,30 @@ struct FQosRegionInfo
 	}
 };
 
+/** Ping results for one address family of a datacenter */
+USTRUCT()
+struct FQosFamilyPingStats
+{
+	GENERATED_USTRUCT_BODY()
+
+	/** Number of pings answered */
+	UPROPERTY(Transient)
+	int32 NumResponses = 0;
+	/** Lowest ping answered, UNREACHABLE_PING when none */
+	UPROPERTY(Transient)
+	int32 MinPingMs = UNREACHABLE_PING;
+	/** Average ping over the answered pings, UNREACHABLE_PING when none */
+	UPROPERTY(Transient)
+	int32 AvgPingMs = UNREACHABLE_PING;
+	/** Sum of the answered pings, for the average */
+	int32 TotalPingMs = 0;
+
+	void Reset()
+	{
+		*this = FQosFamilyPingStats();
+	}
+};
+
 /** Runtime information about a given region */
 USTRUCT()
 struct FDatacenterQosInstance
@@ -275,9 +299,14 @@ struct FDatacenterQosInstance
 	TArray<int32> PingResults;
 	/** Number of good results */
 	int32 NumResponses;
-	/** Last time this datacenter was checked */
+	/** Results split by the address family that answered */
 	UPROPERTY(Transient)
-	FDateTime LastCheckTimestamp;
+	FQosFamilyPingStats IPv4Stats;
+	UPROPERTY(Transient)
+	FQosFamilyPingStats IPv6Stats;
+	/** FPlatformTime::Seconds() when this datacenter was last checked */
+	UPROPERTY(Transient)
+	double LastCheckTimestamp;
 	/** Is the parent region usable */
 	UPROPERTY(Transient)
 	bool bUsable;
@@ -309,7 +338,9 @@ struct FDatacenterQosInstance
 		AvgPingMs = UNREACHABLE_PING;
 		PingResults.Empty();
 		NumResponses = 0;
-		LastCheckTimestamp = FDateTime(0);
+		IPv4Stats.Reset();
+		IPv6Stats.Reset();
+		LastCheckTimestamp = 0.0;
 		bUsable = false;
 	}
 
@@ -649,7 +680,7 @@ private:
 	 */
 	void RefreshUsableSubregions();
 
-	/** Number of times to ping a given region using random sampling of available servers */
+	/** Number of times to ping each address family a region lists, using random sampling of that family's servers */
 	UPROPERTY(Config)
 	int32 NumTestsPerRegion;
 

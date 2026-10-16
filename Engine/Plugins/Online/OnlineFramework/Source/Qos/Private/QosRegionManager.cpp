@@ -890,7 +890,7 @@ bool UQosRegionManager::AllRegionsFound() const
 	{
 		for (const FDatacenterQosInstance& Datacenter : Region.DatacenterOptions)
 		{
-			const bool bGoodPercentage = (((float)Datacenter.NumResponses / (float)NumTestsPerRegion) >= 0.5f);
+			const bool bGoodPercentage = Datacenter.PingResults.Num() > 0 && (((float)Datacenter.NumResponses / (float)Datacenter.PingResults.Num()) >= 0.5f);
 			NumDatacentersWithGoodResponses += bGoodPercentage ? 1 : 0;
 		}
 	}
@@ -1036,7 +1036,7 @@ void UQosRegionManager::DumpRegionStats() const
 					if (DatacenterDef->Id == Datacenter.Definition.Id)
 					{
 						FoundSubregions.Add(DatacenterDef->Id);
-						float ResponsePercent = (static_cast<float>(Datacenter.NumResponses) / static_cast<float>(NumTestsPerRegion)) * 100.0f;
+						float ResponsePercent = Datacenter.PingResults.Num() > 0 ? (static_cast<float>(Datacenter.NumResponses) / static_cast<float>(Datacenter.PingResults.Num())) * 100.0f : 0.0f;
 						UE_LOGF(LogQos, Display, "\t  Datacenter: %ls%ls %dms (%0.2f%%) %ls", 
 							*DatacenterDef->Id, !DatacenterDef->bEnabled ? TEXT(" Disabled") : TEXT(""),
 							Datacenter.AvgPingMs, ResponsePercent, ToString(Datacenter.Result)

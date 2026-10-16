@@ -52,13 +52,11 @@ bool ResolveIp(ISocketSubsystem* SocketSub, const FString& HostName, FString& Ou
 	//ISocketSubsystem* SocketSub = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 	if (SocketSub)
 	{
-		TSharedRef<FInternetAddr> HostAddr = SocketSub->CreateInternetAddr();
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		ESocketErrors HostResolveError = SocketSub->GetHostByName(TCHAR_TO_ANSI(*HostName), *HostAddr);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		if (HostResolveError == SE_NO_ERROR || HostResolveError == SE_EWOULDBLOCK)
+		// Only address families this host is configured for, so a target it cannot reach fails here rather than at the ping timeout.
+		const FAddressInfoResult Result = SocketSub->GetAddressInfo(*HostName, nullptr, EAddressInfoFlags::OnlyUsableAddresses, NAME_None, ESocketType::SOCKTYPE_Datagram);
+		if (Result.ReturnCode == SE_NO_ERROR && Result.Results.Num() > 0)
 		{
-			OutIp = HostAddr->ToString(false);
+			OutIp = Result.Results[0].Address->ToString(false);
 			return true;
 		}
 	}
