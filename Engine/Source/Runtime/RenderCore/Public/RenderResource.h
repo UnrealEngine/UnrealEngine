@@ -240,7 +240,8 @@ private:
 	EShaderPlatform ResourceShaderPlatform = SP_NumPlatforms;
 	EInitPhase InitPhase : 4 = EInitPhase::Default;
 	uint8 PendingFeatureLevel : 4 = ERHIFeatureLevel::Num;
-	static_assert(ERHIFeatureLevel::Num < 16 && uint8(EInitPhase::MAX) < 16);
+	static_assert(ERHIFeatureLevel::Num < 16, "PendingFeatureLevel must fit in 4 bits.");
+	static_assert(uint8(EInitPhase::MAX) < 16, "InitPhase must fit in 4 bits.");
 
 public:
 	ERenderResourceState ResourceState = ERenderResourceState::Default;
