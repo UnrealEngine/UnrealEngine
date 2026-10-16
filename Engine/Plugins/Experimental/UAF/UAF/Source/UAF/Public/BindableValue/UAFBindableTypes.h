@@ -512,12 +512,16 @@ DECLARE_BINDABLE_STRUCT_OPS(FBindableEnum)
  * Bindable struct value.
  *
  * Call GetValue<T>(Instance, OutValue) to resolve the binding into caller-provided storage:
- *   - No binding (or null Instance): copies ConstantValue into OutValue,
- *     or zero-initializes OutValue if ConstantValue is empty.
+ *   - No binding (or null Instance): copies ConstantValue into OutValue, or resets OutValue to its default value if ConstantValue is empty.
  *   - Variable binding: reads the named variable from Instance into OutValue.
  *   - SubProperty binding: reads the leaf sub-property from a struct variable into OutValue.
+ *   - Function binding: calls the parameterless function and copies its return value into OutValue.
+ * A binding that fails falls back the same way as having no binding.
  *
- * T must be a USTRUCT. A runtime ensure verifies that T matches the bound or constant struct type.
+ * T must be a USTRUCT.
+ * A source or constant of a struct derived from T is read as its T part.
+ * A source of an unrelated struct type falls back to ConstantValue, and fires an ensure when it is a sub-property leaf.
+ * A ConstantValue of an unrelated struct type fires an ensure and leaves OutValue unchanged.
  *
  * Type restriction: for a single property, set StructClass in the declaring node's constructor.
  * For a TArray<FBindableStruct> (whose elements are default-constructed), restrict the element type
@@ -543,7 +547,7 @@ struct FBindableStruct : public FBindableValueBase
 
 	/**
 	 * Resolves the binding into OutValue, falling back to ConstantValue on failure.
-	 * T must be a USTRUCT. Runtime-asserts that T matches the bound or constant struct type.
+	 * T must be a USTRUCT, and ConstantValue must be T or derived from T.
 	 */
 	template<typename T>
 	void GetValue(FUAFAssetInstance* Instance, T& OutValue) const

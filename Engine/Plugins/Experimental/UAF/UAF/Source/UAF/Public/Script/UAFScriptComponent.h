@@ -5,6 +5,7 @@
 #include "UAFAssetInstanceComponent.h"
 #include "AnimNextFunctionReference.h"
 #include "Engine/EngineBaseTypes.h"
+#include "Misc/NotNull.h"
 #include "Script/ScriptEventPhase.h"
 #include "Script/ScriptEventTickFunctionBindings.h"
 #include "StructUtils/PropertyBag.h"
@@ -21,18 +22,27 @@ struct FUAFScriptComponent;
 namespace UE::UAF
 {
 
-// Per-arg binding for a function call. Caller owns Memory; Property selects the typed copy path, otherwise a raw size-based memcpy is used.
+// Per-arg binding for a function call.
+// Caller owns Memory.
+// Property, or Struct on a return value, selects the typed copy path.
+// Otherwise Memory is copied raw by Size, which is only done when the function's argument is plain old data of the same size.
 struct FFunctionArg
 {
 	static FFunctionArg NamedArgument(const FName& InName, void* Memory, int32 Size) { return FFunctionArg(InName, nullptr, Memory, Size); }
 	static FFunctionArg ReturnValue(void* Memory, int32 Size) { return FFunctionArg(NAME_None, nullptr, Memory, Size); }
 
-	static FFunctionArg TypedReturnValue(const FProperty* InProperty, void* InMemory)
+	// Return value copied through InProperty, converting it where needed.
+	// Use ReturnValue for untyped buffers.
+	static FFunctionArg TypedReturnValue(TNotNull<const FProperty*> InProperty, TNotNull<void*> InMemory)
 	{
-		checkf(InProperty, TEXT("FFunctionArg::TypedReturnValue requires a non-null FProperty — use ReturnValue(Memory, Size) for untyped buffers."));
 		return FFunctionArg(NAME_None, InProperty, InMemory, InProperty->GetElementSize());
 	}
 
+	// Return value written into an instance of InStruct, for struct values that have no FProperty.
+	static FFunctionArg StructReturnValue(TNotNull<const UScriptStruct*> InStruct, TNotNull<void*> InMemory)
+	{
+		return FFunctionArg(NAME_None, nullptr, InMemory, InStruct->GetStructureSize(), InStruct);
+	}
 
 	// This assumes the property bag naming matches the function argument
 	static FFunctionArg FromPropertyBagDesc(const FPropertyBagPropertyDesc& InDesc, void* Memory)
@@ -75,19 +85,24 @@ struct FFunctionArg
 	// Argument name for name-based routing. NAME_None on a single-output call selects the function's return value.
 	FName Name;
 
-	// Optional typed property for typed copy + coercion; null falls back to a raw size-based copy.
+	// Optional typed property for typed copy + coercion.
+	// With no Property and no Struct, Memory is copied raw by Size.
 	const FProperty* Property = nullptr;
+
+	// Optional struct type of a return value's Memory, for struct values that have no FProperty.
+	// The function must return this struct or a struct derived from it, and only this struct's part is copied.
+	const UScriptStruct* Struct = nullptr;
 
 	// Caller-owned memory the dispatch reads from (Inputs) or writes to (Outputs).
 	void* Memory = nullptr;
 
-	// Raw byte size — only used when Property is null. For typed (Property != null) bindings the
-	// property's element size is authoritative.
+	// Raw byte size, only used when Property and Struct are both null.
+	// For typed bindings the property's element size or the struct's size is authoritative.
 	int32 Size = 0;
 	
 	// TODO can reduce size of struct by union-ing size and name, needs protected variables + accessors
 protected:
-	FFunctionArg(const FName& InName, const FProperty* InProperty, void* InMemory, int32 InSize) : Name(InName), Property(InProperty), Memory(InMemory), Size(InSize)
+	FFunctionArg(const FName& InName, const FProperty* InProperty, void* InMemory, int32 InSize, const UScriptStruct* InStruct = nullptr) : Name(InName), Property(InProperty), Struct(InStruct), Memory(InMemory), Size(InSize)
 	{
 		checkf(InMemory, TEXT("FFunctionArg requires a non-null Memory pointer."));
 		checkf(InProperty || InSize > 0, TEXT("FFunctionArg requires either a non-null Property or a non-zero Size."));
