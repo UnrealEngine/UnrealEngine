@@ -14,6 +14,7 @@
 #include "InteractiveToolManager.h"
 #include "LevelEditorSubsystem.h"
 #include "BaseBehaviors/KeyInputBehavior.h"
+#include "Engine/Level.h"
 #include "Logging/StructuredLog.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGInteractiveToolSettings)
@@ -225,6 +226,14 @@ void UPCGInteractiveToolSettings::Apply(UInteractiveTool* OwningTool)
 
 				Obj->ClearFlags(RF_Transient);
 			}, EGetObjectsFlags::IncludeNestedObjects);
+
+		// The actor was spawned transient, so SpawnActor didn't create its external package.
+		AActor* SpawnedActor = GeneratedResources.SpawnedActor.Get();
+		const ULevel* Level = SpawnedActor->GetLevel();
+		if (Level && Level->ShouldCreateNewExternalActors() && SpawnedActor->SupportsExternalPackaging())
+		{
+			SpawnedActor->SetPackageExternal(true);
+		}
 	}
 	
 	if (GeneratedResources.GeneratedPCGComponent.IsValid())
