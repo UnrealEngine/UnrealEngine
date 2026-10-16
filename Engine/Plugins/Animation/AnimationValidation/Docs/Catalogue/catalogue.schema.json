@@ -1,0 +1,248 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "urn:unreal:animation-validation:catalogue",
+	"type": "object",
+	"title": "AnimationValidationCatalogue",
+	"description": "The authored catalogue of one asset type: <Name>.catalogue.json under the plugin's Docs/Catalogue directory. The\nproperty surface is not authored here; the catalogue commandlet generates it from reflection next to this file.",
+	"properties":
+	{
+		"assetClass":
+		{
+			"type": "string",
+			"description": "Class path of the asset type, e.g. /Script/<Module>.<AssetType>",
+			"default": ""
+		},
+		"bAppliesToSubclasses":
+		{
+			"type": "boolean",
+			"default": true
+		},
+		"parentCatalogue":
+		{
+			"type": "string",
+			"description": "Catalogue this one inherits from; its asset class must be a strict subclass of the parent's. Empty for a root",
+			"default": ""
+		},
+		"notes":
+		{
+			"type": "array",
+			"items":
+			{
+				"type": "string"
+			},
+			"default": []
+		},
+		"rules":
+		{
+			"type": "array",
+			"items":
+			{
+				"title": "AnimationValidationRuleEntry",
+				"type": "object",
+				"additionalProperties": false,
+				"properties":
+				{
+					"id":
+					{
+						"type": "string",
+						"description": "Stable id, <TYPE>-nnnn",
+						"default": ""
+					},
+					"severity":
+					{
+						"type": "string",
+						"title": "EAnimationValidationRuleSeverity",
+						"enum": [
+							"Error",
+							"Warning",
+							"Info"
+						],
+						"default": "Error"
+					},
+					"appliesTo":
+					{
+						"type": "array",
+						"items":
+						{
+							"type": "string"
+						},
+						"description": "Class paths the rule applies to, each with its subclasses; empty means the catalogue's class and every subclass",
+						"default": []
+					},
+					"notApplicableTo":
+					{
+						"type": "array",
+						"items":
+						{
+							"title": "AnimationValidationRuleExclusion",
+							"type": "object",
+							"properties":
+							{
+								"assetClass":
+								{
+									"type": "string",
+									"description": "Class path, e.g. /Script/<Module>.<AssetSubType>; the exclusion covers its subclasses too",
+									"default": ""
+								},
+								"reason":
+								{
+									"type": "string",
+									"description": "Why the rule does not hold there",
+									"default": ""
+								},
+								"source":
+								{
+									"type": "string",
+									"description": "The override that makes it moot, cited as path Class::Function with no line number",
+									"default": ""
+								}
+							}
+						},
+						"description": "Classes the rule does not hold for, each citing the override that makes it moot",
+						"default": []
+					},
+					"title":
+					{
+						"type": "string",
+						"default": ""
+					},
+					"description":
+					{
+						"type": "string",
+						"description": "For people: what the rule protects, what breaking it does to the asset, the engine fact behind it (which path reads the value and what it does with it), what to do about it",
+						"default": ""
+					},
+					"rule":
+					{
+						"type": "string",
+						"description": "The constraint itself, in plain words",
+						"default": ""
+					},
+					"edge":
+					{
+						"type": "string",
+						"description": "Edge id; present on cross-asset rules only, and its presence is what makes a rule cross-asset (ids 0101-0199)",
+						"default": ""
+					},
+					"sources":
+					{
+						"type": "array",
+						"items":
+						{
+							"type": "string"
+						},
+						"description": "Engine code the rule rests on, cited as path Class::Function with no line number",
+						"default": []
+					},
+					"status":
+					{
+						"type": "string",
+						"title": "EAnimationValidationRuleStatus",
+						"description": "On a pending row only: Draft or Reviewed. A catalogue row carries no status; the catalogue is the status",
+						"enum": [
+							"Draft",
+							"Reviewed"
+						]
+					}
+				}
+			},
+			"default": []
+		},
+		"edges":
+		{
+			"type": "array",
+			"items":
+			{
+				"title": "AnimationValidationEdgeEntry",
+				"type": "object",
+				"properties":
+				{
+					"id":
+					{
+						"type": "string",
+						"default": ""
+					},
+					"path":
+					{
+						"type": "string",
+						"description": "Property path on the owning asset, e.g. SampleData[].Animation",
+						"default": ""
+					},
+					"targetClass":
+					{
+						"type": "string",
+						"description": "Class path of the referenced asset, e.g. /Script/Engine.AnimSequence",
+						"default": ""
+					},
+					"minCount":
+					{
+						"type": "integer",
+						"default": 0
+					},
+					"cardinality":
+					{
+						"type": "string",
+						"default": ""
+					},
+					"bEditorOnly":
+					{
+						"type": "boolean",
+						"description": "The reference only exists in editor builds (preview data); it never reaches a cooked asset",
+						"default": false
+					},
+					"rules":
+					{
+						"type": "array",
+						"items":
+						{
+							"type": "string"
+						},
+						"default": []
+					}
+				}
+			},
+			"default": []
+		},
+		"operations":
+		{
+			"type": "array",
+			"items":
+			{
+				"title": "AnimationValidationOperationEntry",
+				"type": "object",
+				"properties":
+				{
+					"name":
+					{
+						"type": "string",
+						"default": ""
+					},
+					"source":
+					{
+						"type": "string",
+						"default": ""
+					},
+					"preconditions":
+					{
+						"type": "array",
+						"items":
+						{
+							"type": "string"
+						},
+						"default": []
+					},
+					"postconditions":
+					{
+						"type": "array",
+						"items":
+						{
+							"type": "string"
+						},
+						"default": []
+					}
+				}
+			},
+			"default": []
+		}
+	}
+}
