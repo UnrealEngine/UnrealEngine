@@ -74,10 +74,9 @@ FSoleMemberSpec FLinkerPropertyBatch::Spec(FObjectHandle*, FDeclId Id)
 	return {Id, GUEIds.Members.Id, Specify<int32>()};
 }
 
-void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FObjectHandle& In, const FSaveContext&)
+int32 FLinkerPropertyBatch::MapObject(const UObject* Object) const
 {
 	// see FLinkerSave::MapObject
-	UObject* Object = FObjectPtr(In).Get();
 	FPackageIndex Index = LinkerSave->ObjectIndicesMap.FindRef(Object);
 	int32 Idx = *reinterpret_cast<int32*>(&Index);
 	if (Object && Index.IsNull())
@@ -88,32 +87,34 @@ void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FObjectHandle& In, co
 			Idx = 9999999; // temp: make these objects easy to identify when looking at text output
 		}
 	}
-	Out.Add(GUEIds.Members.Id, Idx);
+	return Idx;
+}
+
+UObject* FLinkerPropertyBatch::ResolveObject(int32 Idx) const
+{
+	Idx = (Idx == 9999999) ? 0 : Idx; // todo: 9999999 is prototype code
+	const FPackageIndex PackageIdx = *reinterpret_cast<const FPackageIndex*>(&Idx);
+	if (PackageIdx.IsNull())
+	{
+		return nullptr;
+	}
+
+	UObject* Object = PackageIdx.IsImport()
+		? LinkerLoad->ImportMap[PackageIdx.ToImport()].XObject
+		: LinkerLoad->ExportMap[PackageIdx.ToExport()].Object;
+	return Object ? Object : ::UE::Private::Serialization::ResolveResource(*LinkerLoad, PackageIdx);
+}
+
+void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FObjectHandle& In, const FSaveContext&)
+{
+	Out.Add(GUEIds.Members.Id, MapObject(FObjectPtr(In).Get()));
 }
 
 void FLinkerPropertyBatch::Load(FObjectHandle& Out, FStructLoadView In)
 {
 	int32 Idx;
 	LoadSole<int32>(&Idx, In);
-	Idx = (Idx == 9999999) ? 0 : Idx; // todo: 9999999 is prototype code
-	FPackageIndex& PackageIdx = *reinterpret_cast<FPackageIndex*>(&Idx);
-	if (PackageIdx.IsImport())
-	{
-		UObject* Object = LinkerLoad->ImportMap[PackageIdx.ToImport()].XObject;
-		Object = Object ? Object : ::UE::Private::Serialization::ResolveResource(*LinkerLoad, PackageIdx);
-		Out = ::UE::CoreUObject::Private::MakeObjectHandle(Object);
-	}
-	else if (PackageIdx.IsExport())
-	{
-		UObject* Object = LinkerLoad->ExportMap[PackageIdx.ToExport()].Object;
-		Object = Object ? Object : ::UE::Private::Serialization::ResolveResource(*LinkerLoad, PackageIdx);
-		Out = ::UE::CoreUObject::Private::MakeObjectHandle(Object);
-	}
-	else
-	{
-		check(PackageIdx.IsNull());
-		Out = FObjectHandle();
-	}
+	Out = ::UE::CoreUObject::Private::MakeObjectHandle(ResolveObject(Idx));
 }
 
 FSoleMemberSpec FLinkerPropertyBatch::Spec(FWeakObjectPtr*, FDeclId Id)

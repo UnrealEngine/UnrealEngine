@@ -56,6 +56,9 @@ struct FLinkerPropertyBatch
 	void Save(FMemberBuilder& Out, const FWeakObjectPtr& In, const FSaveContext& Ctx);
 
 private:
+	int32		MapObject(const UObject* Object) const;
+	UObject*	ResolveObject(int32 Idx) const;
+
 	union
 	{
 		const FLinkerSave* LinkerSave = nullptr;
