@@ -2968,7 +2968,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GetWrappedStructType(const UScriptStruct* 
 
 	for (const UScriptStruct* Struct = InStruct; Struct; Struct = Cast<UScriptStruct>(Struct->GetSuperStruct()))
 	{
-		if (PyTypeObject* StructPyType = PythonWrappedStructs.FindRef(InStruct))
+		if (PyTypeObject* StructPyType = PythonWrappedStructs.FindRef(Struct))
 		{
 			PyType = StructPyType;
 			break;
