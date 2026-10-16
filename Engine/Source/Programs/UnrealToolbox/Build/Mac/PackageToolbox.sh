@@ -287,16 +287,15 @@ assemble()
 sign()
 {
 	local file
-	local file_output
 
 	[[ "$identity" != "-" ]] || fail "sign requires a Developer ID identity"
 	require_directory "application bundle" "$app_path"
 	require_file "staging ownership marker" "$staging_marker"
 
+	# codesign treats every file in Contents/MacOS as nested code. Signing the main executable seals the bundle.
 	while IFS= read -r -d '' file
 	do
-		file_output="$(/usr/bin/file "$file")"
-		if [[ "$file_output" == *"Mach-O"* ]]
+		if [[ "$file" != "$macos_dir/UnrealToolbox" ]]
 		then
 			/usr/bin/codesign --force --options runtime --timestamp --sign "$identity" "$file"
 		fi
