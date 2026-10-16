@@ -3,7 +3,7 @@
 	"Version": 1,
 	"VersionName": "1.0",
 	"FriendlyName": "Niagara Lightweight",
-	"Description": "Optional Niagara Lightweight extension, modules and template builder.",
+	"Description": "Optional Niagara Lightweight extension, modules, template builder and editor conversion tools.",
 	"Category": "FX",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://epicgames.com",
@@ -23,6 +23,11 @@
 		},
 		{
 			"Name": "NiagaraLightweightEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "NiagaraLightweightConversion",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
 		}
