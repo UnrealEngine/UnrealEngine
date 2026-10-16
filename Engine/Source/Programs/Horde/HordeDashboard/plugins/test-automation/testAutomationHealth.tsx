@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { DetailsList, FontIcon, IColumn, IconButton, Label, Modal, SelectionMode, Stack, Text, HoverCard, HoverCardType, IPlainCardProps, DirectionalHint, DetailsListLayoutMode, Spinner, SpinnerSize, Toggle, DatePicker, ComboBox, IComboBoxOption, FocusZone, FocusZoneTabbableElements, FocusTrapCallout, PrimaryButton, DefaultButton, TooltipHost, TooltipOverflowMode, TooltipDelay, Link, IRenderFunction, IDetailsHeaderProps, Sticky, StickyPositionType, ScrollablePane, IContextualMenuProps, Pivot, PivotItem, IPivotItemProps, mergeStyles } from "@fluentui/react";
-import { MetadataRef, TestDataHandler, TestNameRef, TestSessionResult } from "./testData";
+import { MetadataRef, TestDataHandler, TestMetaStatus, TestNameRef, TestSessionResult } from "./testData";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react-lite";
 import { TestOutcome } from "./api";
@@ -11,7 +11,7 @@ import { StoreKey, userStorage } from "./testAutomationUserStorage";
 import { projectStore } from "horde/backend/ProjectStore";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { getShortNiceTime, msecToElapsed } from "horde/base/utilities/timeUtils";
-import { booleanColors, cadenceColors, cadenceOrders, computeCadence, healthColors, healthStars, TestCadence, TestHealth, TestHealthExplain, TestHealthItem, TestHealthTiming, UsersInfoCache } from "./testHealthData";
+import { aggregateMetaHealth, booleanColors, cadenceColors, cadenceOrders, computeCadence, computeHealth, healthColors, healthStars, minHealthWeight, TestCadence, TestHealth, TestHealthCounts, TestHealthExplain, TestHealthItem, TestHealthTiming, TestMetaHealth, UsersInfoCache } from "./testHealthData";
 import { GetUserResponse, DeepLinkResponse } from "horde/backend/Api";
 import { errorDialogStore } from "horde/components/error/ErrorStore";
 import backend from "horde/backend";
@@ -117,31 +117,66 @@ const renderIssuesBadge = (item: TestHealthItem, withCard: boolean = true): JSX.
             </HoverCard>
 }
 
+const maxProblematicMeta = 5;
+
+// Metadata dragging the health down: worse than the overall health, or Unstable and below
+const getProblematicMeta = (item: TestHealthItem): TestMetaHealth[] => {
+    if (item.metaHealths.length < 2) return [];
+    const overallStars = healthStars.get(item.health)!;
+    const unstableStars = healthStars.get(TestHealth.Unstable)!;
+    return item.metaHealths
+        .filter(m => { if (m.weight < minHealthWeight) return false; const stars = healthStars.get(m.health)!; return stars > 0 && (stars < overallStars || stars <= unstableStars); })
+        .sort((a, b) => healthStars.get(a.health)! - healthStars.get(b.health)! || b.explain.failureRate - a.explain.failureRate);
+}
+
+const onRenderProblematicMeta = (item: TestHealthItem): JSX.Element | null => {
+    const problematic = getProblematicMeta(item);
+    if (!problematic.length) return null;
+    const commonKeys = MetadataRef.identifyCommonKeys(item.metaHealths.map(m => m.meta));
+    return <Stack tokens={{childrenGap: 3}} style={{borderTop: "1px solid rgba(128, 128, 128, 0.5)", paddingTop: 8, marginTop: 3}}>
+                <Text style={{fontWeight: 600}}>Environments</Text>
+                <Stack style={{paddingLeft: 10, fontWeight: 600}}>Failure</Stack>
+                {problematic.slice(0, maxProblematicMeta).map(m =>
+                    <Stack key={m.meta.id} horizontal verticalAlign="center" style={{paddingLeft: 20, fontSize: 11}}>
+                        <Stack grow>&bull; {m.meta.getValuesExcept(commonKeys).join(" / ") || m.meta.orderedValues.join(" / ")} &nbsp;</Stack>
+                        <Stack horizontal horizontalAlign="end" verticalAlign="center" tokens={{childrenGap: 6}}>
+                            <Stack horizontal>{new Array(healthStars.get(m.health)).fill(1).map((_, i) => <FontIcon key={`star-${i}`} style={{ fontSize: 9, color: healthColors.get(m.health) }} iconName="Star" />)}</Stack>
+                            <span>{m.explain.failureRate}%</span>
+                        </Stack>
+                    </Stack>)}
+                {problematic.length > maxProblematicMeta && <Text style={{paddingLeft: 20, fontSize: 11}}>+{problematic.length - maxProblematicMeta} more</Text>}
+            </Stack>
+}
+
 const onRenderExplainCard = (item: TestHealthItem): JSX.Element => {
     const explainData: TestHealthExplain = item.healthExplain!;
     return <Stack style={{pointerEvents: 'none', padding: 10}} tokens={{childrenGap: 5}}>
                 {!!item.underAudit && <Stack style={{ padding: 4, borderRadius: 4, backgroundColor: booleanColors.get(true) }}><Text>Under Audit</Text></Stack>}
                 <Stack style={{ padding: 4, borderRadius: 4, backgroundColor: healthBadgeBackground()}}><Text style={{color: healthColors.get(item.health), fontWeight: 800}}>{item.health}</Text></Stack>
-                {!!explainData.successRate &&
-                    <Stack horizontal>
-                        <Stack grow style={{fontWeight: 600}}>Success &nbsp;</Stack><Stack horizontalAlign="end">{explainData.successRate}%</Stack>
-                    </Stack>
-                }
-                {!!explainData.failureRate &&
-                    <Stack>
-                        <Stack horizontal><Stack grow style={{fontWeight: 600}}>Failure &nbsp;</Stack><Stack horizontalAlign="end">{explainData.failureRate}%</Stack></Stack>
-                        {!!explainData.catastrophicFailureRate &&
-                            <Stack style={{paddingLeft: 10, fontSize: 11}} horizontal>
-                                <Stack grow>&bull; Catastrophic &nbsp;</Stack><Stack horizontalAlign="end">{explainData.catastrophicFailureRate}%</Stack>
-                            </Stack>
-                        }
-                        {!!explainData.redundantErrorRate &&
-                            <Stack style={{paddingLeft: 10, fontSize: 11}} horizontal>
-                                <Stack grow>&bull; Redundant &nbsp;</Stack><Stack horizontalAlign="end">{explainData.redundantErrorRate}%</Stack>
-                            </Stack>
-                        }
-                    </Stack>
-                }
+                {item.metaHealths.length > 1 && <Text style={{fontWeight: 600}}>Global</Text>}
+                <Stack style={{paddingLeft: item.metaHealths.length > 1 ? 10 : 0}} tokens={{childrenGap: 5}}>
+                    {!!explainData.successRate &&
+                        <Stack horizontal>
+                            <Stack grow style={{fontWeight: 600}}>Success &nbsp;</Stack><Stack horizontalAlign="end">{explainData.successRate}%</Stack>
+                        </Stack>
+                    }
+                    {!!explainData.failureRate &&
+                        <Stack>
+                            <Stack horizontal><Stack grow style={{fontWeight: 600}}>Failure &nbsp;</Stack><Stack horizontalAlign="end">{explainData.failureRate}%</Stack></Stack>
+                            {!!explainData.catastrophicFailureRate &&
+                                <Stack style={{paddingLeft: 10, fontSize: 11}} horizontal>
+                                    <Stack grow>&bull; Catastrophic &nbsp;</Stack><Stack horizontalAlign="end">{explainData.catastrophicFailureRate}%</Stack>
+                                </Stack>
+                            }
+                            {!!explainData.redundantErrorRate &&
+                                <Stack style={{paddingLeft: 10, fontSize: 11}} horizontal>
+                                    <Stack grow>&bull; Redundant &nbsp;</Stack><Stack horizontalAlign="end">{explainData.redundantErrorRate}%</Stack>
+                                </Stack>
+                            }
+                        </Stack>
+                    }
+                </Stack>
+                {onRenderProblematicMeta(item)}
             </Stack>
 }
 
@@ -389,8 +424,6 @@ const getHealthColumns = (items: TestHealthItem[], columns: TestHealthColumn[], 
     return innerState.columns;
 }
 
-const percRound = (value: number) => Math.round(value * 100);
-
 const getTestHealthItems = (handler: TestDataHandler, stream?: string, test?: TestNameRef) => {
     if (!stream) {
         return [];
@@ -435,6 +468,7 @@ const getTestHealthItems = (handler: TestDataHandler, stream?: string, test?: Te
         const recipeIds: Set<string> = new Set<string>();
 
         const metaRefs: MetadataRef[] = [];
+        const metaHealths: TestMetaHealth[] = [];
         const testRefMeta: [TestNameRef, MetadataRef[]][] = testMeta.get(test.name) ?? testMeta.set(test.name, []).get(test.name)!;
         testRefMeta.push([test, metaRefs]);
 
@@ -449,6 +483,9 @@ const getTestHealthItems = (handler: TestDataHandler, stream?: string, test?: Te
 
             // Latest aggregate: fingerprints from this metadata's most recent session only.
             session.errorFingerprints?.keys().forEach(fp => latestErrorFingerprints.add(fp));
+
+            const metaCounts: TestHealthCounts = { phaseCount: 0, failureCount: 0, undefinedCount: 0, successCount: 0, fingerprintCount: 0 };
+            const metaFingerprints: Set<string> = new Set<string>();
 
             metaStatus.history.forEach(session => {
                 const outcome = session.outcome;
@@ -473,7 +510,19 @@ const getTestHealthItems = (handler: TestDataHandler, stream?: string, test?: Te
                 totalUndefinedCount += session.phasesUnspecifiedCount;
                 totalSuccessCount += session.phasesSucceededCount;
                 session.errorFingerprints?.keys().forEach(error => errorFingerprints.add(error));
+
+                metaCounts.phaseCount += session.phasesSucceededCount + session.phasesUnspecifiedCount + session.phasesFailedCount;
+                metaCounts.failureCount += session.phasesUnspecifiedCount + session.phasesFailedCount;
+                metaCounts.undefinedCount += session.phasesUnspecifiedCount;
+                metaCounts.successCount += session.phasesSucceededCount;
+                session.errorFingerprints?.keys().forEach(error => metaFingerprints.add(error));
             })
+
+            metaCounts.fingerprintCount = metaFingerprints.size;
+            const metaHealth = computeHealth(metaCounts);
+            if (metaHealth) {
+                metaHealths.push({ meta, health: metaHealth.health, explain: metaHealth.explain, weight: metaCounts.phaseCount });
+            }
 
             metaRefs.push(meta);
         });
@@ -493,34 +542,10 @@ const getTestHealthItems = (handler: TestDataHandler, stream?: string, test?: Te
         // Compute Health Heuristic
         let healthValue = TestHealth.NA;
         let healthExplain: TestHealthExplain | undefined;
-        if (totalPhaseCount > 0) {
-            const catastrophicFailureRate = totalFailureCount === 0 ? 0: percRound(totalUndefinedCount/totalFailureCount);
-            const failureRate = percRound(totalFailureCount/totalPhaseCount);
-            const successRate = percRound(totalSuccessCount/totalPhaseCount);
-            const redundantErrorRate = totalFailureCount === 0 ? 0: percRound(1 - errorFingerprints.size/totalFailureCount);
-            let nStars = healthStars.get(TestHealth.Fair)!;
-            if (failureRate > 15) {
-                if (catastrophicFailureRate > 40 || successRate === 0) {
-                    nStars -= 2;
-                } else {
-                    nStars -= 1;
-                }
-                if (redundantErrorRate < 80) {
-                    nStars += redundantErrorRate < 60 ? 1 : 0;
-                } else if (failureRate > 40) {
-                    nStars -= 1;
-                }
-            }
-            if (successRate > 60) {
-                nStars += 1;
-            }
-            healthValue = healthStars.entries().find(([_, value]) => value === nStars)?.[0] ?? healthValue;
-            healthExplain = {
-                catastrophicFailureRate: catastrophicFailureRate,
-                failureRate: failureRate,
-                successRate: successRate,
-                redundantErrorRate: redundantErrorRate
-            }
+        const pooled = computeHealth({ phaseCount: totalPhaseCount, failureCount: totalFailureCount, undefinedCount: totalUndefinedCount, successCount: totalSuccessCount, fingerprintCount: errorFingerprints.size });
+        if (pooled) {
+            healthValue = aggregateMetaHealth(metaHealths) ?? pooled.health;
+            healthExplain = pooled.explain;
         }
 
         // Compute timings
@@ -542,6 +567,7 @@ const getTestHealthItems = (handler: TestDataHandler, stream?: string, test?: Te
         testHealthItem.metaRefs = metaRefs;
         testHealthItem.health = healthValue;
         testHealthItem.healthExplain = healthExplain;
+        testHealthItem.metaHealths = metaHealths;
         testHealthItem.cadence = cadenceValue;
         testHealthItem.setLazyDisplayMeta(() => status.sessions.keys().find((meta) => !!meta)?.getCommonValues(testMetaKeys?.get(test.name))?.join(" / "));
         testHealthItem.timings = timings;
@@ -684,7 +710,9 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
     test.subscribeUpdate();
 
     // collecting metadata
-    const testStatus = handler.getStatusStream(streams.current)!.tests.get(test.nameRef)!;
+    const testStatus = handler.getStatusStream(streams.current)!.tests.get(test.nameRef) ?? new TestMetaStatus(test.nameRef);
+    const hasResults = testStatus.sessions.size > 0;
+    const compareHasResults = !!handler.getStatusStream(streams.toCompare!)?.tests.get(test.nameRef)?.sessions.size;
     let metadataSet = new Set(testStatus.getMetadata());
     if (!!streams.toCompare) {
         const toCompareMetadataList = handler.getStatusStream(streams.toCompare!)?.tests.get(test.nameRef)?.getMetadata();
@@ -694,7 +722,7 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
     }
 
     const commonMetaKeys = metadataSet.size === 1? handler.filterState.metadata?.keys().toArray() : MetadataRef.identifyCommonKeys(Array.from(metadataSet));
-    const availableStreams = handler.availableStreams.filter((s) => s !== streams.current);
+    const availableStreams = handler.getStreamsWithTest(test.nameRef).filter((s) => s !== streams.current);
 
     const onClickStream = useCallback((targetStream: string) => {
         setStreams(prev => ({...prev, toCompare: undefined}));
@@ -1026,7 +1054,12 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
                                 </Stack>
                                 <Stack horizontal tokens={{childrenGap: 16}}>
                                     <Stack style={{backgroundColor: booleanColors.get(false), width: 6, borderRadius: 3}}></Stack>
-                                    <TestHistoryGraphWidget test={test.nameRef} stream={streams.current} commonMetaKeys={commonMetaKeys} handler={handler} onClick={onDetailsClick} />
+                                    {hasResults && <TestHistoryGraphWidget test={test.nameRef} stream={streams.current} commonMetaKeys={commonMetaKeys} handler={handler} onClick={onDetailsClick} />}
+                                    {!hasResults &&
+                                        <Stack horizontalAlign='center' style={{ padding: 4 }}>
+                                            <Text style={{ fontSize: 12 }}>No Results</Text>
+                                        </Stack>
+                                    }
                                 </Stack>
                             </Stack>
                             <Stack style={{paddingLeft: 12}} tokens={{childrenGap: 16}}>
@@ -1047,10 +1080,10 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
                                     {!streams.toCompare && !handler.subQueryLoading &&
                                         <Stack style={{minHeight: 40}} verticalAlign="center"><Text>select a stream</Text></Stack>
                                     }
-                                    {!!streams.toCompare && !!testHealthToCompare && 
+                                    {!!streams.toCompare && !!testHealthToCompare && compareHasResults &&
                                         <TestHistoryGraphWidget test={test.nameRef} stream={streams.toCompare} commonMetaKeys={commonMetaKeys} handler={handler} onClick={onDetailsClick} />
                                     }
-                                    {!!streams.toCompare && !testHealthToCompare && 
+                                    {!!streams.toCompare && (!testHealthToCompare || !compareHasResults) &&
                                         <Stack horizontalAlign='center' style={{ padding: 4 }}>
                                             <Text style={{ fontSize: 12 }}>No Results</Text>
                                         </Stack>

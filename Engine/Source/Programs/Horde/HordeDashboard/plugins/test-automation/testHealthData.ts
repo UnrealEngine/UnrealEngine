@@ -114,6 +114,65 @@ export type TestHealthExplain = {
     redundantErrorRate: number;
 }
 
+export type TestHealthCounts = {
+    phaseCount: number;
+    failureCount: number;
+    undefinedCount: number;
+    successCount: number;
+    fingerprintCount: number;
+}
+
+export type TestMetaHealth = {
+    meta: MetadataRef;
+    health: TestHealth;
+    explain: TestHealthExplain;
+    weight: number;
+}
+
+// Metadata with fewer phases than this can't cap the overall health
+export const minHealthWeight = 3;
+
+const percRound = (value: number) => Math.round(value * 100);
+
+export function computeHealth(counts: TestHealthCounts): { health: TestHealth, stars: number, explain: TestHealthExplain } | undefined {
+    if (counts.phaseCount <= 0) return undefined;
+    const catastrophicFailureRate = counts.failureCount === 0 ? 0 : percRound(counts.undefinedCount / counts.failureCount);
+    const failureRate = percRound(counts.failureCount / counts.phaseCount);
+    const successRate = percRound(counts.successCount / counts.phaseCount);
+    const redundantErrorRate = counts.failureCount === 0 ? 0 : percRound(1 - counts.fingerprintCount / counts.failureCount);
+    let nStars = healthStars.get(TestHealth.Fair)!;
+    if (failureRate > 15) {
+        if (catastrophicFailureRate > 40 || successRate === 0) {
+            nStars -= 2;
+        } else {
+            nStars -= 1;
+        }
+        if (redundantErrorRate < 80) {
+            nStars += redundantErrorRate < 60 ? 1 : 0;
+        } else if (failureRate > 40) {
+            nStars -= 1;
+        }
+    }
+    if (successRate > 60) {
+        nStars += 1;
+    }
+    const health = healthStars.entries().find(([_, value]) => value === nStars)?.[0] ?? TestHealth.NA;
+    return { health, stars: healthStars.get(health)!, explain: { catastrophicFailureRate, failureRate, successRate, redundantErrorRate } };
+}
+
+// Weighted average of per-metadata stars, capped to one star above the worst well-sampled metadata
+export function aggregateMetaHealth(metaHealths: TestMetaHealth[]): TestHealth | undefined {
+    const rated = metaHealths.filter(m => healthStars.get(m.health)! > 0);
+    const totalWeight = rated.reduce((acc, m) => acc + m.weight, 0);
+    if (!totalWeight) return undefined;
+    let nStars = Math.round(rated.reduce((acc, m) => acc + healthStars.get(m.health)! * m.weight, 0) / totalWeight);
+    const sampled = rated.filter(m => m.weight >= minHealthWeight);
+    if (sampled.length) {
+        nStars = Math.min(nStars, Math.min(...sampled.map(m => healthStars.get(m.health)!)) + 1);
+    }
+    return healthStars.entries().find(([_, value]) => value === nStars)?.[0];
+}
+
 export type TestHealthTiming = {
     medianToInterruptSecs: number;
     medianToCompleteRunSecs: number;
@@ -143,6 +202,7 @@ export class TestHealthItem {
     stream: string;
 
     healthExplain?: TestHealthExplain;
+    metaHealths: TestMetaHealth[] = [];
     timings?: TestHealthTiming;
 
     // Error fingerprints from the latest filtered sessions.
