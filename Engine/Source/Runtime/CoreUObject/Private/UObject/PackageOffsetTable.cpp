@@ -203,7 +203,12 @@ bool FPackageOffsetTable::Read(FArchive& Archive)
 {
 	Reset();
 
-	Archive.Seek(Align(Archive.Tell(), alignof(FHeader)));
+	const int64 AlignedStart = Align(Archive.Tell(), alignof(FHeader));
+	if (AlignedStart > Archive.TotalSize())
+	{
+		return false;
+	}
+	Archive.Seek(AlignedStart);
 
 	auto Return = [this, &Archive, StartPos=Archive.Tell()] (bool bValue)
 	{
