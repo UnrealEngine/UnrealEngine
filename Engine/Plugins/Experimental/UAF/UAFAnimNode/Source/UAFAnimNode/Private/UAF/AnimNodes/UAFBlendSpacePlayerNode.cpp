@@ -77,7 +77,7 @@ namespace UE::UAF
 			}
 
 			ReserveChildren(NumChildrenEstimate);
-			BlendAnimOps.Reserve(NumChildrenEstimate + 1);				// +1 for sanitize
+			BlendAnimOps.Reserve(NumChildrenEstimate + 1);				// +1 for normalize
 			BlendAccumulateAnimOps.Reserve(NumChildrenEstimate - 1);	// -1 since one child uses overwrite
 		}
 		else
@@ -145,7 +145,7 @@ namespace UE::UAF
 			if (NumActiveSamples >= 3)
 			{
 				BlendAnimOps.Reset();
-				BlendAnimOps.AddUninitialized(NumActiveSamples + 1);		// +1 for sanitize
+				BlendAnimOps.AddUninitialized(NumActiveSamples + 1);		// +1 for normalize
 				BlendAccumulateAnimOps.Reset();
 				BlendAccumulateAnimOps.AddDefaulted(NumActiveSamples - 1);	// -1 since one child uses overwrite
 
@@ -163,7 +163,7 @@ namespace UE::UAF
 					BlendAnimOps[AnimOpIndex] = &BlendAccumulateAnimOps[ChildIndex];
 				}
 
-				BlendAnimOps[AnimOpIndex] = &SanitizeAnimOp;
+				BlendAnimOps[AnimOpIndex] = &NormalizeAnimOp;
 				AnimOpIndex++;
 
 				BlendAnimOpsView = FUAFAnimOpArrayView::Make(BlendAnimOps, AnimOpIndex);
@@ -174,7 +174,7 @@ namespace UE::UAF
 			{
 				// Only two samples, interpolate them using our local AnimOps to re-use them
 				BlendAnimOps.Reset();
-				BlendAnimOps.AddUninitialized(NumActiveSamples + 1);		// +1 for sanitize
+				BlendAnimOps.AddUninitialized(NumActiveSamples + 1);		// +1 for normalize
 				BlendAccumulateAnimOps.Reset();
 				BlendAccumulateAnimOps.AddDefaulted(NumActiveSamples - 1);	// -1 since one child uses overwrite
 
@@ -183,7 +183,7 @@ namespace UE::UAF
 
 				BlendAnimOps[0] = &BlendOverwriteAnimOp;
 				BlendAnimOps[1] = &BlendAccumulateAnimOps[0];
-				BlendAnimOps[2] = &SanitizeAnimOp;
+				BlendAnimOps[2] = &NormalizeAnimOp;
 				BlendAnimOpsView = FUAFAnimOpArrayView::Make(BlendAnimOps, 3);
 
 				SetPostAnimOp(&BlendAnimOpsView);

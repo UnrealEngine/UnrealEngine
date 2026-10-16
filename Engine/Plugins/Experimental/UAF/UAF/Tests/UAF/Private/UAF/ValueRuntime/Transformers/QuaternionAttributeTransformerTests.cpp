@@ -12,7 +12,7 @@
 #include "UAF/ValueRuntime/Transformers/AdditiveSpace.h"
 #include "UAF/ValueRuntime/Transformers/Interpolate.h"
 #include "UAF/ValueRuntime/Transformers/Overwrite.h"
-#include "UAF/ValueRuntime/Transformers/Sanitize.h"
+#include "UAF/ValueRuntime/Transformers/Normalize.h"
 #include "UObject/Package.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -311,27 +311,27 @@ namespace UE::UAF::Tests
 			}
 		}
 
-		// Sanitize
+		// Normalize
 		{
-			INFO("Sanitize");
+			INFO("Normalize");
 			FTransformerUnaryTest<FQuaternionAnimationAttribute, true> BoneTransformTest;
 			BoneTransformTest.AttributeName = "AttrA";
 			BoneTransformTest.Input.Value = FQuat(0.2f, 0.5f, 0.3f, 0.1f);
 			BoneTransformTest.ApplyTransformer = [](FValueBundleHeap& InputValues)
 				{
 					const auto& TransformerMap = FValueRuntimeRegistry::Get().GetTransformerMap();
-					Transformers::FSanitize::Apply(TransformerMap, InputValues);
+					Transformers::FNormalize::Apply(TransformerMap, InputValues);
 				};
 			BoneTransformTest.IsExpectedResult = [&](TOptional<FQuaternionAnimationAttribute> Result) -> TOptional<FString>
 				{
 					if (!Result.IsSet())
 					{
-						return FString("Sanitize - expected to produce a value but received none");
+						return FString("Normalize - expected to produce a value but received none");
 					}
 					const FQuat ExpectedValue = FQuat(0.2f, 0.5f, 0.3f, 0.1f).GetNormalized();
 					if (!ExpectedValue.Equals(Result->Value))
 					{
-						return FString::Format(TEXT("Sanitize - expected {0}, Received {1}"), { ExpectedValue.ToString(), Result->Value.ToString() });
+						return FString::Format(TEXT("Normalize - expected {0}, Received {1}"), { ExpectedValue.ToString(), Result->Value.ToString() });
 					}
 
 					return TOptional<FString>();

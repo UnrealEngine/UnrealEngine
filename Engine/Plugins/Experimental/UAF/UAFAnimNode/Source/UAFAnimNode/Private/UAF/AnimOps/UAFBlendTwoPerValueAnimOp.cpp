@@ -7,7 +7,7 @@
 #include "UAF/BlendProfile/UAFBlendProfile.h"
 #include "UAF/BlendMask/UAFSkeletonBlendMask.h"
 #include "UAF/ValueRuntime/Transformers/Interpolate.h"
-#include "UAF/ValueRuntime/Transformers/Sanitize.h"
+#include "UAF/ValueRuntime/Transformers/Normalize.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
 #include "Logging/StructuredLog.h"
 
@@ -165,7 +165,7 @@ namespace UE::UAF
 				Transformers::FInterpolate::Apply(Evaluator.GetTransformerMap(), InputA, InputB, GlobalEasedWeightB, Output);
 			}
 
-			Transformers::FSanitize::Apply(Evaluator.GetTransformerMap(), Output);
+			Transformers::FNormalize::Apply(Evaluator.GetTransformerMap(), Output);
 
 			Evaluator.GetEvaluationStack().Push(MoveTemp(OutputRef));
 		}

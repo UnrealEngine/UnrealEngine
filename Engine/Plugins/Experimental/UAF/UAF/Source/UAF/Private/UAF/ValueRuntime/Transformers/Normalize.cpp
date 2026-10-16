@@ -1,14 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UAF/ValueRuntime/Transformers/Sanitize.h"
+#include "UAF/ValueRuntime/Transformers/Normalize.h"
 
 #include "UAF/ValueRuntime/IteratorUtils.h"
 
 namespace UE::UAF::Transformers
 {
-	FName FSanitize::TransformerName = TEXT("UAF::Transformers::Sanitize");
+	FName FNormalize::TransformerName = TEXT("UAF::Transformers::Normalize");
 
-	void FSanitize::Apply(const FValueTransformerMapPtr& TransformerMap, FValueBundle& Collection)
+	void FNormalize::Apply(const FValueTransformerMapPtr& TransformerMap, FValueBundle& Collection)
 	{
 		const FValueTransformerList* TransformerList = TransformerMap->Find(TransformerName);
 		if (TransformerList == nullptr)
@@ -115,7 +115,7 @@ namespace UE::UAF::Transformers
 			&NormalizeTransformRotations<FVQVTransformd>,
 		};
 
-		void FSanitize_BoneTransformAttribute::TransformBoundValueMap(FBoundValueMap* Map)
+		void FNormalize_BoneTransformAttribute::TransformBoundValueMap(FBoundValueMap* Map)
 		{
 			TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Map);
 
@@ -129,7 +129,7 @@ namespace UE::UAF::Transformers
 #endif
 		}
 
-		void FSanitize_BoneTransformAttribute::TransformUnboundValueMap(FUnboundValueMap* Map)
+		void FNormalize_BoneTransformAttribute::TransformUnboundValueMap(FUnboundValueMap* Map)
 		{
 			TUnboundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Map);
 
@@ -144,7 +144,7 @@ namespace UE::UAF::Transformers
 		}
 
 #if UE_UAF_VALIDATE_MAPPED_VALUES
-		void FSanitize_FloatAttribute::TransformBoundValueMap(FBoundValueMap* Map)
+		void FNormalize_FloatAttribute::TransformBoundValueMap(FBoundValueMap* Map)
 		{
 			const TBoundValueMap<FFloatAnimationAttribute>* Floats = CastChecked<FFloatAnimationAttribute>(Map);
 
@@ -161,7 +161,7 @@ namespace UE::UAF::Transformers
 			}
 		}
 
-		void FSanitize_FloatAttribute::TransformUnboundValueMap(FUnboundValueMap* Map)
+		void FNormalize_FloatAttribute::TransformUnboundValueMap(FUnboundValueMap* Map)
 		{
 			const TUnboundValueMap<FFloatAnimationAttribute>* Floats = CastChecked<FFloatAnimationAttribute>(Map);
 
@@ -174,7 +174,7 @@ namespace UE::UAF::Transformers
 		}
 #endif
 
-		void FSanitize_TransformAttribute::TransformBoundValueMap(FBoundValueMap* Map)
+		void FNormalize_TransformAttribute::TransformBoundValueMap(FBoundValueMap* Map)
 		{
 			TBoundValueMap<FTransformAnimationAttribute>* Transforms = CastChecked<FTransformAnimationAttribute>(Map);
 
@@ -193,7 +193,7 @@ namespace UE::UAF::Transformers
 #endif
 		}
 
-		void FSanitize_TransformAttribute::TransformUnboundValueMap(FUnboundValueMap* Map)
+		void FNormalize_TransformAttribute::TransformUnboundValueMap(FUnboundValueMap* Map)
 		{
 			TUnboundValueMap<FTransformAnimationAttribute>* Transforms = CastChecked<FTransformAnimationAttribute>(Map);
 
@@ -207,7 +207,7 @@ namespace UE::UAF::Transformers
 #endif
 		}
 
-		void FSanitize_QuaternionAttribute::TransformBoundValueMap(FBoundValueMap* Map)
+		void FNormalize_QuaternionAttribute::TransformBoundValueMap(FBoundValueMap* Map)
 		{
 			TBoundValueMap<FQuaternionAnimationAttribute>* Quaternions = CastChecked<FQuaternionAnimationAttribute>(Map);
 
@@ -222,7 +222,7 @@ namespace UE::UAF::Transformers
 			}
 		}
 
-		void FSanitize_QuaternionAttribute::TransformUnboundValueMap(FUnboundValueMap* Map)
+		void FNormalize_QuaternionAttribute::TransformUnboundValueMap(FUnboundValueMap* Map)
 		{
 			TUnboundValueMap<FQuaternionAnimationAttribute>* Quaternions = CastChecked<FQuaternionAnimationAttribute>(Map);
 

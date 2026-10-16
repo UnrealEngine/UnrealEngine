@@ -5,7 +5,7 @@
 #include "Animation/InputScaleBias.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/ValueRuntime/Transformers/Interpolate.h"
-#include "UAF/ValueRuntime/Transformers/Sanitize.h"
+#include "UAF/ValueRuntime/Transformers/Normalize.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
 #include "Logging/StructuredLog.h"
 
@@ -110,7 +110,7 @@ namespace UE::UAF
 			check(&InputA.GetNamedSet() == &InputB.GetNamedSet());
 
 			Transformers::FInterpolate::Apply(Evaluator.GetTransformerMap(), InputA, InputB, WeightOfPoseB, Output);
-			Transformers::FSanitize::Apply(Evaluator.GetTransformerMap(), Output);
+			Transformers::FNormalize::Apply(Evaluator.GetTransformerMap(), Output);
 
 			Evaluator.GetEvaluationStack().Push(MoveTemp(OutputRef));
 		}
