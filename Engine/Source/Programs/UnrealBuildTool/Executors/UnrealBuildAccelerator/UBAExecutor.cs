@@ -573,7 +573,8 @@ namespace UnrealBuildTool
 			{
 				return Task.CompletedTask;
 			}
-			return WriteActionsYamlAsync(UBAConfig.ActionsOutputFile, inputActions, action => GetCacheBucket(logger, action), logger);
+			WriteActionsYamlFile(UBAConfig.ActionsOutputFile, inputActions, action => GetCacheBucket(logger, action), logger);
+			return Task.CompletedTask;
 		}
 
 		/// <summary>
@@ -581,80 +582,91 @@ namespace UnrealBuildTool
 		/// </summary>
 		internal static Task WriteActionsYamlAsync(string outputFile, IEnumerable<LinkedAction> inputActions, UnrealBuildAcceleratorConfig config, ILogger logger)
 		{
-			return WriteActionsYamlAsync(outputFile, inputActions, action => GetCacheBucket(config, action, out _), logger);
+			WriteActionsYamlFile(outputFile, inputActions, action => GetCacheBucket(config, action, out _), logger);
+			return Task.CompletedTask;
 		}
 
-		private static async Task WriteActionsYamlAsync(string outputFile, IEnumerable<LinkedAction> inputActions, Func<LinkedAction, uint> getCacheBucket, ILogger logger)
+		private static void WriteActionsYamlFile(string outputFile, IEnumerable<LinkedAction> inputActions, Func<LinkedAction, uint> getCacheBucket, ILogger logger)
 		{
+			using OpenTelemetry.Trace.TelemetrySpan _ = UbtTracer.StartActiveSpan("WriteActionsYaml");
+
 			if (!outputFile.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase))
 			{
 				logger.LogError("UBA actions output file needs to have extension .yaml for UbaCli to understand it");
 			}
-			using System.IO.StreamWriter streamWriter = new(outputFile);
+
+			// Memory groups scan every prerequisite of every compile action, so compute them up front in parallel
+			LinkedAction[] actions = [.. inputActions];
+			ulong[] memoryGroups = new ulong[actions.Length];
+			Parallel.For(0, actions.Length, i => memoryGroups[i] = GetMemoryGroup(actions[i]));
+
+			// The file is tens of MB for large targets; write it synchronously through a large buffer. Per-line async writes
+			// cost more in continuations than the I/O itself.
+			using System.IO.StreamWriter streamWriter = new(outputFile, false, new System.Text.UTF8Encoding(false), 1024 * 1024);
 			using System.CodeDom.Compiler.IndentedTextWriter writer = new(streamWriter, "  ");
-			await writer.WriteAsync("environment: ");
-			await writer.WriteLineAsync(Environment.GetEnvironmentVariable("PATH"));
-			await writer.WriteLineAsync("processes:");
+			writer.Write("environment: ");
+			writer.WriteLine(Environment.GetEnvironmentVariable("PATH"));
+			writer.WriteLine("processes:");
 			writer.Indent++;
-			int index = 0;
-			foreach (LinkedAction action in inputActions)
+			for (int index = 0; index < actions.Length; index++)
 			{
-				action.SortIndex = index++;
-				await writer.WriteLineAsync($"- id: {action.SortIndex}");
+				LinkedAction action = actions[index];
+				action.SortIndex = index;
+				writer.WriteLine($"- id: {action.SortIndex}");
 				writer.Indent++;
-				await writer.WriteLineAsync($"app: {action.CommandPath}");
-				await writer.WriteLineAsync($"arg: {action.CommandArguments}");
-				await writer.WriteLineAsync($"dir: {action.WorkingDirectory}");
-				await writer.WriteLineAsync($"desc: {action.StatusDescription}");
+				writer.WriteLine($"app: {action.CommandPath}");
+				writer.WriteLine($"arg: {action.CommandArguments}");
+				writer.WriteLine($"dir: {action.WorkingDirectory}");
+				writer.WriteLine($"desc: {action.StatusDescription}");
 				// TODO: Add cache roots
 				if (action.Weight != 1.0f)
 				{
-					await writer.WriteLineAsync($"weight: {action.Weight}");
+					writer.WriteLine($"weight: {action.Weight}");
 				}
 				if (!action.bCanExecuteInUBA)
 				{
-					await writer.WriteLineAsync("detour: false");
+					writer.WriteLine("detour: false");
 				}
 				else if (!action.bCanExecuteRemotely)
 				{
-					await writer.WriteLineAsync("remote: false");
+					writer.WriteLine("remote: false");
 				}
 				uint bucket = getCacheBucket(action);
 				if (bucket != 0)
 				{
-					await writer.WriteLineAsync($"cache: {bucket}");
+					writer.WriteLine($"cache: {bucket}");
 				}
-				ulong memoryGroup = GetMemoryGroup(action);
+				ulong memoryGroup = memoryGroups[index];
 				if (memoryGroup != 0)
 				{
-					await writer.WriteLineAsync($"memgroup: {memoryGroup}");
+					writer.WriteLine($"memgroup: {memoryGroup}");
 				}
 				if (action.PrerequisiteActions.Any())
 				{
-					await writer.WriteAsync("dep: [");
-					await writer.WriteAsync(String.Join(", ", action.PrerequisiteActions.Select(x => x.SortIndex)));
-					await writer.WriteLineAsync("]");
+					writer.Write("dep: [");
+					writer.Write(String.Join(", ", action.PrerequisiteActions.Select(x => x.SortIndex)));
+					writer.WriteLine("]");
 				}
 				if (action.RootPaths.bUseVfs && action.RootPaths.Any())
 				{
-					await writer.WriteAsync("vfs: [");
+					writer.Write("vfs: [");
 					bool isFirst = true;
 					foreach ((uint id, DirectoryReference vfs, DirectoryReference local) in action.RootPaths)
 					{
 						if (!isFirst)
 						{
-							await writer.WriteAsync(", ");
+							writer.Write(", ");
 						}
 
 						isFirst = false;
-						await writer.WriteAsync(vfs.FullName);
-						await writer.WriteAsync(';');
-						await writer.WriteAsync(local.FullName);
+						writer.Write(vfs.FullName);
+						writer.Write(';');
+						writer.Write(local.FullName);
 					}
-					await writer.WriteLineAsync("]");
+					writer.WriteLine("]");
 				}
 				writer.Indent--;
-				await writer.WriteLineNoTabsAsync(null);
+				writer.WriteLineNoTabs(null);
 			}
 		}
 
