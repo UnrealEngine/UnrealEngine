@@ -19,28 +19,26 @@
 	"MinimumClangVersion": "20.1.8",
 
 	"//01.1": "this is a strange format, but instead of a version range, this maps min clang version for each MSVC version",
-	"//01.2": "14.44 = VS2022 17.14.x -> clang 19",
+	"//01.2": "14.52 = VS2026 18.12 -> clang 22",
+	"//01.3": "14.50 = VS2026 18.0 -> clang 19",
 	"MinimumRequiredClangVersion": [
-		"14.44-19"
+		"14.52-22",
+		"14.50-19"
 	],
 
 	"//02.1": "Version number is the MSVC family, which is the version in the Visual Studio folder",
 	"//02.2": "14.50.35717-14.50.99999 = VS2026 18.0",
-	"//02.3": "14.44.35207-14.44.99999 = VS2022 17.14",
 	"PreferredVisualCppVersions": [
-		"14.50.35717-14.50.99999",
-		"14.44.35207-14.44.99999"
+		"14.50.35717-14.50.99999"
 	],
 
 	"//03.1": "14.51 -- VS2026 18.10.x: Optimizer miscompile causes memory corruption. No fixed version yet",
 	"//03.2": "14.50.35717 -- VS2026 18.0.0 - 18.2.0: Internal compiler errors. Resolved with 14.50.35723",
-	"//03.3": "14.44.35207 -- VS2022 17.14.0 - 17.4.3: Template compile error. Resolved with 14.44.35211",
 	"BannedVisualCppVersions": [
 		"14.51.0-14.51.99999",
-		"14.50.0-14.50.35722",
-		"14.44.0-14.44.35210"
+		"14.50.0-14.50.35722"
 	],
-	"MinimumVisualCppVersion": "14.44.35211",
+	"MinimumVisualCppVersion": "14.50.35723",
 
 	"PreferredIntelOneApiVersions": [
 		"2026.1.0-2026.1.9999",
@@ -66,11 +64,7 @@
 		"Microsoft.VisualStudio.Workload.NativeCrossPlat"
 	],
 
-	"//04.1": "Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64 -- Only LTSC versions of MSVC should be suggested",
-	"//04.2": "Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL -- Match version of MSVC",
 	"VisualStudio2022SuggestedComponents": [
-		"Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64",
-		"Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL"
 	],
 
 	"//05.1": "Microsoft.VisualStudio.Component.VC.14.50.18.0.x86.x64 -- Only LTSC versions of MSVC should be suggested",

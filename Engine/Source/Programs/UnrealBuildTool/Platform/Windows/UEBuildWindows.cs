@@ -1299,6 +1299,16 @@ namespace UnrealBuildTool
 				Target.bUsePCHFiles = false;
 			}
 
+			// VS2022 IDE is supported but compiler is not
+			if (Target.WindowsPlatform.Compiler == WindowsCompiler.VisualStudio2022)
+			{
+				Target.WindowsPlatform.Compiler = WindowsCompiler.VisualStudio;
+			}
+			if (Target.WindowsPlatform.ToolChain == WindowsCompiler.VisualStudio2022)
+			{
+				Target.WindowsPlatform.ToolChain = WindowsCompiler.VisualStudio;
+			}
+
 			// Disable linking and ignore build outputs if we're using a static analyzer
 			if (Target.StaticAnalyzer != StaticAnalyzer.None)
 			{
