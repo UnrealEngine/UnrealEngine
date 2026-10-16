@@ -237,7 +237,7 @@ FGlobals::~FGlobals() = default;
 FGlobalIds GUEIds;
 FGlobals GUE(GUEIds);
 
-FBindContext FDefaultRuntime::MakeBindContext(FCustomBindings& Customs)
+FBindContext FDefaultRuntime::MakeBindContext(const FCustomBindings& Customs)
 {
 	return FBindContext{GUE.Schemas, Customs, GUEDynamicIds};
 }

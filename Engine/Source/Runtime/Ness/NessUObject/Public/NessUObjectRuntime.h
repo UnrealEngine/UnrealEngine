@@ -104,7 +104,7 @@ struct FDefaultRuntime
 	static FCustomBindings&		GetCustoms()		{ return GUE.Customs; }
 	static IDefaultStructs*		GetDefaults()		{ return nullptr; }
 	static FBindContext			MakeBindContext()	{ return MakeBindContext(GetCustoms()); }
-	UE_API static FBindContext	MakeBindContext(FCustomBindings& Customs);
+	UE_API static FBindContext	MakeBindContext(const FCustomBindings& Customs);
 };
 
 //////////////////////////////////////////////////////////////////////////
