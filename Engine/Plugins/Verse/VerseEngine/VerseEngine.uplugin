@@ -31,6 +31,12 @@
 			"Name": "VerseAssetsEditor",
 			"Type": "UncookedOnly",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "VerseAssetsToolset",
+			"Type": "Editor",
+			"LoadingPhase": "PostEngineInit",
+			"TargetAllowList": ["Editor"]
 		}
 	],
 	"Plugins": [
@@ -85,6 +91,11 @@
 		{
 			"Name": "UAF",
 			"Enabled": true
+		},
+		{
+			"Name": "ToolsetRegistry",
+			"Enabled": true,
+			"TargetAllowList": ["Editor"]
 		}
 	]
 }
