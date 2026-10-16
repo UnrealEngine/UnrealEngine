@@ -83,7 +83,19 @@ bool FIKRetargetRelativePelvicMotionOp::Initialize(
 		InLog.LogWarning(FText::Format(LOCTEXT("InvalidPelvicBone", "{0}: GetPelvisBone returned invalid pelvis check IKRig settings"), FText::FromName(GetName())));
 		return false;
 	}
-	
+
+	SourcePelvisIndex = InSourceSkeleton.FindBoneIndexByName(SourcePelvisBone);
+	TargetPelvisIndex = InTargetSkeleton.FindBoneIndexByName(TargetPelvisBone);
+
+	// Mark all bones below the target pelvis for node update checks
+	TArray<int32> TargetPelvisChildIndices;
+	InTargetSkeleton.GetChildrenIndicesRecursive(TargetPelvisIndex, TargetPelvisChildIndices);
+	TargetPelvisSubtree.Init(false, InTargetSkeleton.BoneNames.Num());
+	for (const int32 ChildIdx : TargetPelvisChildIndices)
+	{
+		TargetPelvisSubtree[ChildIdx] = true;
+	}
+
 	// TODO: Could auto-add pelvic bone, but then we have to have a separate interface for the settings?
 	// Verify that the pelvic bone is in our list of tracking volumes
 	const FName SourcePelvisBoneName = SourcePelvisBone;
@@ -109,7 +121,7 @@ bool FIKRetargetRelativePelvicMotionOp::Initialize(
 	// Force delta-data reset on reinit
 	NodeDeltaData.Reset();
 	bForceReset = false;
-    bPelvisDampingInitialized = false;
+	bPelvisDampingInitialized = false;
 	
 	bIsInitialized = true;
 	return bIsInitialized;
@@ -130,18 +142,10 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 		return;
 	}
 	
-	const FRetargetSkeleton& SourceSkeleton = InProcessor.GetSkeleton(ERetargetSourceOrTarget::Source);
-    int32 SourcePelvisIdx = SourceSkeleton.FindBoneIndexByName(SourcePelvisBone);
-	const FRetargetSkeleton& TargetSkeleton = InProcessor.GetSkeleton(ERetargetSourceOrTarget::Target);
-	int32 TargetPelvisIdx = TargetSkeleton.FindBoneIndexByName(TargetPelvisBone);
-	if (SourcePelvisIdx == INDEX_NONE || TargetPelvisIdx == INDEX_NONE)
-	{
-		return;
-	}
-	// Apply delta to all children (recursive)
-	TArray<int32> TargetPelvisChildIndices;
-	TargetSkeleton.GetChildrenIndicesRecursive(TargetPelvisIdx, TargetPelvisChildIndices);
-	
+	// Validated in Initialize
+	const int32 SourcePelvisIdx = SourcePelvisIndex;
+	const int32 TargetPelvisIdx = TargetPelvisIndex;
+
 	// Initialize pose overlay per-frame
 	TargetPoseOverlay.Reset(OutTargetGlobalPose);
 	// Clear target container
@@ -192,9 +196,20 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 		return;
 	}
 	
+	// We only need to store/update pelvis-subtree nodes until actual write at end
+	TArray<int32, TInlineAllocator<32>> PelvisNodeBones;
+	for (const FNodeTargetFrameData& Node : NodeFrameData)
+	{
+		// IsValidIndex also skips the floor node (GlobalIndicatorIndex) and unmapped nodes
+		if (TargetPelvisSubtree.IsValidIndex(Node.TargetSkelIndex) && TargetPelvisSubtree[Node.TargetSkelIndex])
+		{
+			PelvisNodeBones.Add(Node.TargetSkelIndex);
+		}
+	}
+
 	const double SourceScale = InProcessor.GetSourceScaleFactor();
 	{
-		// Initial guess Pelivis position based on Anchor Point
+		// Initial guess Pelvis position based on Anchor Point
 		FRelativeBodyTransform SourcePelvisBodyTfm;
 		FRelativeBodyTransform TargetPelvisBodyTfm;
 		const FNodeTargetFrameData PelvisNodeData = NodeFrameData[PelvisNodeIdx];
@@ -205,10 +220,10 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 		const FVector TargetAnchorPos = ApplyBodyTransform(TargetPelvisBodyTfm, Settings.InitialAnchor);
 		const FVector AnchorDelta = Settings.InitialAnchorWeight * (SourceAnchorPos-TargetAnchorPos);
 		TargetPoseOverlay.OverlayTransform(TargetPelvisIdx).AddToTranslation(AnchorDelta);
-		// Apply delta to all children (recursive)
-		for (int32 ChildIdx : TargetPelvisChildIndices)
+		// Apply delta to the node bones below the pelvis
+		for (const int32 BoneIdx : PelvisNodeBones)
 		{
-			TargetPoseOverlay.OverlayTransform(ChildIdx).AddToTranslation(AnchorDelta);
+			TargetPoseOverlay.OverlayTransform(BoneIdx).AddToTranslation(AnchorDelta);
 		}
 	}
 
@@ -216,10 +231,10 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 	{
 		const FVector AccumDelta = NodeDeltaData[PelvisNodeIdx].AccumDeltaPos;
 		TargetPoseOverlay.OverlayTransform(TargetPelvisIdx).AddToTranslation(AccumDelta);
-		// Apply delta to all children (recursive)
-		for (int32 ChildIdx : TargetPelvisChildIndices)
+		// Apply delta to the node bones below the pelvis
+		for (const int32 BoneIdx : PelvisNodeBones)
 		{
-			TargetPoseOverlay.OverlayTransform(ChildIdx).AddToTranslation(AccumDelta);
+			TargetPoseOverlay.OverlayTransform(BoneIdx).AddToTranslation(AccumDelta);
 		}
 	}
 
@@ -342,12 +357,10 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 		ApplyConstraintDeltas(SolverContext, SolveDeltas, {PelvisBaseLoc});
 		const FVector PelvisUpdateLoc = TargetPoseOverlay[TargetPelvisIdx].GetLocation();
 		const FVector ApplyDelta = PelvisUpdateLoc - PelvisBaseLoc;
-		// Apply delta to all children (recursive)
-		TArray<int32> ChildIndices;
-		TargetSkeleton.GetChildrenIndicesRecursive(TargetPelvisIdx, ChildIndices);
-		for (int32 ChildIdx : ChildIndices)
+		// Apply delta to the node bones below the pelvis
+		for (const int32 BoneIdx : PelvisNodeBones)
 		{
-			TargetPoseOverlay.OverlayTransform(ChildIdx).AddToTranslation(ApplyDelta);
+			TargetPoseOverlay.OverlayTransform(BoneIdx).AddToTranslation(ApplyDelta);
 		}
 		
 		// Update delta accumulators for next frame
@@ -358,7 +371,7 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 	UpdateDebugInfo(GraphData, SourceScale, InProcessor, InSourceGlobalPose, TargetPoseOverlay, SolveDeltas, ConstraintSpaces);
 #endif
 
-	// Update ik goals from pose overlay data (pure copy)
+	// Update pelvis bone and subtree
 	if (!Settings.bDryRun || !Settings.bDebugDraw)
 	{
 		// Add pelvic bone delta to bone/children
@@ -647,8 +660,6 @@ void FIKRetargetRelativePelvicMotionOp::PreupdateTargetPins(
 
 void FIKRetargetRelativePelvicMotionOp::UpdatePelvisTarget(TArray<FTransform>& OutTargetPose, const FIKRetargetProcessor& Processor, const FPoseOverlay& PoseOverlay, int32 TargetPelvisIdx)
 {
-	const FRetargetSkeleton& TargetSkel = Processor.GetSkeleton(ERetargetSourceOrTarget::Target);
-	
 	// TODO: Could just return applied delta directly, but this just takes the data from update applydelta makes
 	const FVector PelvisBaseLoc = PoseOverlay.GetBasePose()[TargetPelvisIdx].GetLocation();
 	const FVector PelvisUpdateLoc = PoseOverlay[TargetPelvisIdx].GetLocation();
@@ -658,12 +669,10 @@ void FIKRetargetRelativePelvicMotionOp::UpdatePelvisTarget(TArray<FTransform>& O
 	// Apply to pelvis
 	OutTargetPose[TargetPelvisIdx].AddToTranslation(ApplyDelta);
 	
-	// Apply delta to all children (recursive)
-	TArray<int32> ChildIndices;
-	TargetSkel.GetChildrenIndicesRecursive(TargetPelvisIdx, ChildIndices);
-	for (int32 ChildIdx : ChildIndices)
+	// Apply delta to all bones below the pelvis
+	for (TConstSetBitIterator<> It(TargetPelvisSubtree); It; ++It)
 	{
-		OutTargetPose[ChildIdx].AddToTranslation(ApplyDelta);
+		OutTargetPose[It.GetIndex()].AddToTranslation(ApplyDelta);
 	}
 }
 

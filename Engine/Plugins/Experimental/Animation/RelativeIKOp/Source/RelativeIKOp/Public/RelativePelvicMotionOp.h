@@ -384,7 +384,12 @@ private:
 	TObjectPtr<UPhysicsAsset> TargetPhysicsAsset = nullptr;
 	FName SourcePelvisBone = NAME_None;
 	FName TargetPelvisBone = NAME_None;
-	
+	// Pelvis bone indices, resolved at Initialize (skeletons don't change until the next Initialize)
+	int32 SourcePelvisIndex = INDEX_NONE;
+	int32 TargetPelvisIndex = INDEX_NONE;
+	// Target skeleton bones below the pelvis (pelvis bit clear), used to move node bones with the pelvis and for the final subtree update
+	TBitArray<> TargetPelvisSubtree;
+
 	// TODO: Get rid of all or nearly all cache vars (compute per-frame)
 	// Init pose reference so we can get bone delta rotations
 	const FResolvedRetargetPose* SourceInitPose = nullptr;
