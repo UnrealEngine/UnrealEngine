@@ -768,8 +768,14 @@ UDynamicMesh* UGeometryScriptLibrary_MeshPrimitiveFunctions::AppendRevolvePolygo
 
 	FDynamicMesh3 ResultMesh = RevolveGen.GenerateMesh();
 
+	if (ResultMesh.TriangleCount() == 0)
+	{
+		UE::Geometry::AppendWarning(Debug, EGeometryScriptErrorType::OperationFailed, LOCTEXT("AppendRevolvePolygon_EmptyResult", "AppendRevolvePolygon: the revolve produced no geometry"));
+		return TargetMesh;
+	}
+
 	// generate hard normals
-	if (RevolveOptions.bHardNormals)
+	if (RevolveOptions.bHardNormals && ResultMesh.HasAttributes())
 	{
 		float NormalDotProdThreshold = FMathf::Cos( FMathf::Clamp(RevolveOptions.HardNormalAngle, 0.0, 180.0) * FMathf::DegToRad);
 		FMeshNormals FaceNormalsCalc(&ResultMesh);
@@ -825,8 +831,14 @@ UDynamicMesh* UGeometryScriptLibrary_MeshPrimitiveFunctions::AppendSpiralRevolve
 
 	FDynamicMesh3 ResultMesh = RevolveGen.GenerateMesh();
 
+	if (ResultMesh.TriangleCount() == 0)
+	{
+		UE::Geometry::AppendWarning(Debug, EGeometryScriptErrorType::OperationFailed, LOCTEXT("AppendSpiralRevolvePolygon_EmptyResult", "AppendSpiralRevolvePolygon: the revolve produced no geometry"));
+		return TargetMesh;
+	}
+
 	// generate hard normals
-	if (RevolveOptions.bHardNormals)
+	if (RevolveOptions.bHardNormals && ResultMesh.HasAttributes())
 	{
 		float NormalDotProdThreshold = FMathf::Cos( FMathf::Clamp(RevolveOptions.HardNormalAngle, 0.0, 180.0) * FMathf::DegToRad);
 		FMeshNormals FaceNormalsCalc(&ResultMesh);
@@ -883,8 +895,14 @@ UDynamicMesh* UGeometryScriptLibrary_MeshPrimitiveFunctions::AppendRevolvePath(
 
 	FDynamicMesh3 ResultMesh = RevolveGen.GenerateMesh();
 
+	if (ResultMesh.TriangleCount() == 0)
+	{
+		UE::Geometry::AppendWarning(Debug, EGeometryScriptErrorType::OperationFailed, LOCTEXT("AppendRevolvePath_EmptyResult", "AppendRevolvePath: the revolve produced no geometry (do all path points lie on the revolve axis?)"));
+		return TargetMesh;
+	}
+
 	// generate hard normals
-	if (RevolveOptions.bHardNormals)
+	if (RevolveOptions.bHardNormals && ResultMesh.HasAttributes())
 	{
 		float NormalDotProdThreshold = FMathf::Cos(FMathf::Clamp(RevolveOptions.HardNormalAngle, 0.0, 180.0) * FMathf::DegToRad);
 		FMeshNormals FaceNormalsCalc(&ResultMesh);
