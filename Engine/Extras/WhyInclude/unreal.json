@@ -1,0 +1,52 @@
+{
+	"description": "Unreal Engine project options (docs/DeveloperTools.md \"Project options\"). Foreman passes whyinclude:unreal.json on every staged response.",
+	"scopeGuards": [{"open": "HAL/AllowTCHAR*", "close": "HAL/HideTCHAR*"}],
+	"platformSdks": [
+		{
+			"name": "Windows",
+			"directories": ["Windows Kits/**"],
+			"scopeIndependent": ["ucrt/**"],
+			"wrapperHeader": "Windows/WindowsHWrapper.h",
+			"scopeWrappers": [
+				{"open": "Windows/AllowWindowsPlatformTypes.h", "close": "Windows/HideWindowsPlatformTypes.h"},
+				{"open": "Microsoft/AllowMicrosoftPlatformTypes.h", "close": "Microsoft/HideMicrosoftPlatformTypes.h"}
+			],
+			"scopeGuards": [
+				{"open": "Windows/AllowWindows*", "close": "Windows/HideWindows*"},
+				{"open": "Microsoft/AllowMicrosoft*", "close": "Microsoft/HideMicrosoft*"}
+			],
+			"preambles": [{"open": "Windows/PreWindowsApi.h", "close": "Windows/PostWindowsApi.h"}],
+			"entryHeaders": ["Windows/MinWindows.h"],
+			"facades": [
+				"Windows/WindowsSystemIncludes.h",
+				"Windows/MinimalWindowsApi.h",
+				"Microsoft/WindowsHWrapper.h",
+				"Microsoft/MinimalWindowsApi.h",
+				"Microsoft/MinWindows.h",
+				"Microsoft/PreWindowsApi.h",
+				"Microsoft/PostWindowsApi.h"
+			]
+		},
+		{
+			"name": "Linux",
+			"directories": ["*-linux-gnu*/usr/include/**"]
+		}
+	],
+	"vendoredSdkDirectories": ["ThirdParty/**", "Private/External/**"],
+	"compileContextFiles": ["Intermediate/Build/**/Definitions.h"],
+	"generatedTextDirectories": ["Intermediate/**/UHT/**", "Intermediate/Build/**"],
+	"generatedHeaderSuffixes": [".generated.h"],
+	"generatedImplementationSuffixes": [".gen.cpp"],
+	"generatedHeaderPartners": [{"header": ".gen.h", "implementation": ".gen.cpp"}],
+	"generatedFileIdentityMacros": ["CURRENT_FILE_ID"],
+	"monolithicHeaderMacros": ["MONOLITHIC_HEADER_BOILERPLATE"],
+	"contextDependentHeaderMarkers": ["HEADER_UNIT_SKIP"],
+	"headerCompileExclusionMarkers": ["HEADER_UNIT_SKIP", "HEADER_UNIT_UNSUPPORTED"],
+	"headerCompileExclusionLineMarkers": ["UE_DEPRECATED_HEADER"],
+	"ignoredIncludeLineMarkers": ["HEADER_UNIT_IGNORE"],
+	"includeRootDirectories": ["Public", "Classes"],
+	"headerHarnessSourceSuffixes": [".cpp", ".cxx", ".cc", ".c"],
+	"unharnessedHeaderSuffixes": [".hpp", ".hh", ".hxx"],
+	"analysisCompilerArguments": ["-Wno-invalid-token-paste"],
+	"serviceOptions": "unreal.service.json"
+}

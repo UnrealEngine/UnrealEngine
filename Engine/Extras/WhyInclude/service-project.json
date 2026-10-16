@@ -1,0 +1,5 @@
+{
+	"exportMacroPatterns": ["{MODULE}_API", "{MODULE}_NON_ATTRIBUTED_API"],
+	"moduleExtensionRoots": ["Platforms/*", "Restricted/*", "Restricted/*/Platforms/*"],
+	"testUnits": ["*/Source/Runtime/*/Tests/*"]
+}
