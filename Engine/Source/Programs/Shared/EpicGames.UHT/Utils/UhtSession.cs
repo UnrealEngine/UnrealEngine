@@ -1056,6 +1056,13 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		private void ResolveWellKnownTypes()
 		{
+			UhtType? FindSourceType(UhtFindOptions options, string name)
+			{
+				UhtTokenList tokens = UhtTokenList.FromName(name);
+				tokens.IsAbsolute = true;
+				return SourceSymbolTable.FindType(null, null, options, tokens);
+			}
+
 			_uobject = (UhtClass?)FindSourceType(UhtFindOptions.Class, "UObject");
 			_upackage = (UhtClass?)FindSourceType(UhtFindOptions.Class, "UPackage");
 			_uclass = (UhtClass?)FindSourceType(UhtFindOptions.Class, "UClass");
@@ -1218,6 +1225,9 @@ namespace EpicGames.UHT.Utils
 
 			_engineVersion = new Lazy<EngineVersion>(() => LoadEngineVersion(), true);
 			_namespaces.TryAdd(GlobalNamespace.SourceName, GlobalNamespace);
+
+			_sourceSymbolTable = new(GlobalNamespace);
+			_engineSymbolTable = new(Modules);
 		}
 
 		#region Type counters
@@ -2248,20 +2258,21 @@ namespace EpicGames.UHT.Utils
 
 			// The following code creates a reader task for both symbol tables that will complete once all
 			// the queued reads have been completed.
-			Task RunPopulationConsumer(Channel<UhtModule> channel, UhtTypeTableType typeTable)
+			Task sourcePopulationTask = Task.Run(async () =>
 			{
-				return Task.Run(async () =>
+				await foreach (UhtModule module in _sourceSymbolPopulationChannel.Reader.ReadAllAsync())
 				{
-					await foreach (UhtModule module in channel.Reader.ReadAllAsync())
-					{
-						LockSymbolTable(typeTable);
-						module.PopulateSymbolTables(_globalSymbolTable, typeTable);
-						UnlockSymbolTable(typeTable);
-					}
-				});
-			}
-			Task sourcePopulationTask = RunPopulationConsumer(_sourceSymbolPopulationChannel, UhtTypeTableType.Source);
-			Task enginePopulationTask = RunPopulationConsumer(_engineSymbolPopulationChannel, UhtTypeTableType.Engine);
+					module.PopulateSymbolTable(_sourceSymbolTable);
+				}
+			});
+
+			Task enginePopulationTask = Task.Run(async () =>
+			{
+				await foreach (UhtModule module in _engineSymbolPopulationChannel.Reader.ReadAllAsync())
+				{
+					module.PopulateSymbolTable(_engineSymbolTable);
+				}
+			});
 
 			// Populate the symbol tables on background consumers while parsing continues.
 			// Modules are enqueued by OnSourceParsed as their last source finishes, so population
@@ -2325,12 +2336,11 @@ namespace EpicGames.UHT.Utils
 			// Mark the source symbol writer population as complete and wait for the reader to finish
 			_sourceSymbolPopulationChannel.Writer.Complete();
 			sourcePopulationTask.Wait();
-			LockSymbolTable(UhtTypeTableType.Source);
 
 			// Mark the engine symbol writer population as complete and wait for the writer to finish
 			_engineSymbolPopulationChannel.Writer.Complete();
 			enginePopulationTask.Wait();
-			LockSymbolTable(UhtTypeTableType.Engine);
+			_symbolTablesPopulated = true;
 		}
 
 		/// <summary>
@@ -2508,18 +2518,31 @@ namespace EpicGames.UHT.Utils
 		#endregion
 
 		#region Symbol table support
-		/// <summary>
-		/// Handles the lookup for global symbols
-		/// </summary>
-		private readonly UhtGlobalSymbolTable _globalSymbolTable = new();
+		private readonly UhtSourceSymbolTable _sourceSymbolTable;
+		private readonly UhtEngineSymbolTable _engineSymbolTable;
 
 		/// <summary>
-		/// Return the global symbol table without a global lock
+		/// Symbol table for the UE type's source name
 		/// </summary>
-		/// <returns>The global symbol table</returns>
-		public UhtGlobalSymbolTable GetGlobalSymbolTableNoLock()
+		public IUhtReadOnlySourceSymbolTable SourceSymbolTable
 		{
-			return _globalSymbolTable;
+			get
+			{
+				CheckReadOnlyAccess();
+				return _sourceSymbolTable;
+			}
+		}
+
+		/// <summary>
+		/// Symbol table for the UE type's engine name
+		/// </summary>
+		public IUhtReadOnlyEngineSymbolTable EngineSymbolTable
+		{
+			get
+			{
+				CheckReadOnlyAccess();
+				return _engineSymbolTable;
+			}
 		}
 
 		/// <summary>
@@ -2533,150 +2556,22 @@ namespace EpicGames.UHT.Utils
 		private readonly Channel<UhtModule> _engineSymbolPopulationChannel = Channel.CreateUnbounded<UhtModule>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
 
 		/// <summary>
-		/// Lock status of the source table
+		/// If true, the symbol tables have been populated
 		/// </summary>
-		private bool _sourceTableLockStatus = false;
+		private bool _symbolTablesPopulated = false;
 
 		/// <summary>
-		/// Lock status of the engine table
+		/// Make sure that a symbol table has been populated before the read only interface is returned
 		/// </summary>
-		private bool _engineTableLockStatus = false;
-
-		/// <summary>
-		/// Given the name of a regular enum value, return the enum type
-		/// </summary>
-		/// <param name="name">Enum value</param>
-		/// <returns>Associated regular enum type or null if not found or enum isn't a regular enum.</returns>
-		public UhtEnum? FindRegularEnumValue(string name)
+		/// <exception cref="UhtIceException"></exception>
+		private void CheckReadOnlyAccess()
 		{
-			return _globalSymbolTable.FindRegularEnumValue(name);
-		}
-
-		/// <summary>
-		/// Find the given type in the type hierarchy
-		/// </summary>
-		/// <param name="startingType">Starting point for searches</param>
-		/// <param name="options">Options controlling what is searched</param>
-		/// <param name="name">Name of the type.</param>
-		/// <param name="messageSite">If supplied, then a error message will be generated if the type can not be found</param>
-		/// <param name="lineNumber">Source code line number requesting the lookup.</param>
-		/// <returns>The located type of null if not found</returns>
-		public UhtType? FindEngineType(UhtType? startingType, UhtFindOptions options, string name, IUhtMessageSite? messageSite = null, int lineNumber = -1)
-		{
-			ValidateFindOptions(options, UhtTypeTableType.Engine);
-			return _globalSymbolTable.EngineSearch.FindEngineType(Modules, startingType, options, name, messageSite, lineNumber);
-		}
-
-		/// <summary>
-		/// Helper method to find a well known engine source type
-		/// </summary>
-		/// <param name="options">Options controlling what is searched</param>
-		/// <param name="name">Name of the symbol</param>
-		/// <returns>The located type of null if not found</returns>
-		private UhtType? FindSourceType(UhtFindOptions options, string name)
-		{
-			UhtTokenList tokens = UhtTokenList.FromName(name);
-			tokens.IsAbsolute = true; // TODO - Should this be set?
-			return FindSourceType(null, null, options, tokens);
-		}
-
-		/// <summary>
-		/// Find the given type in the type hierarchy
-		/// </summary>
-		/// <param name="startingNamespace">If specified, this is the starting namespace when resolving relative identifiers</param>
-		/// <param name="startingType">If specified, this represents the starting type to use when searching base/owner chain for a match</param>
-		/// <param name="options">Options controlling what is searched</param>
-		/// <param name="identifiers">Enumeration of identifiers.</param>
-		/// <param name="messageSite">If supplied, then a error message will be generated if the type can not be found</param>
-		/// <param name="lineNumber">Source code line number requesting the lookup.</param>
-		/// <returns>The located type of null if not found</returns>
-		public UhtType? FindSourceType(UhtNamespace? startingNamespace, UhtType? startingType, UhtFindOptions options, UhtTokenList identifiers, IUhtMessageSite? messageSite = null, int lineNumber = -1)
-		{
-			ValidateFindOptions(options, UhtTypeTableType.Source);
-			return _globalSymbolTable.SourceSearch.FindSourceType(GlobalNamespace, startingNamespace, startingType, options, identifiers, messageSite, lineNumber);
-		}
-
-		/// <summary>
-		/// Verify that the options are valid.  Will also check to make sure the symbol table has been populated.
-		/// </summary>
-		/// <param name="options">Find options</param>
-		/// <param name="typeTable">Type of table being searched</param>
-		private void ValidateFindOptions(UhtFindOptions options, UhtTypeTableType typeTable)
-		{
-			UhtFindOptions typeOptions = options & UhtFindOptions.TypesMask;
-			if (typeOptions == 0)
+			if (!_symbolTablesPopulated)
 			{
-				throw new UhtIceException("No type options specified");
-			}
-
-			CheckLockStatus(typeTable);
-		}
-
-		private void CheckLockStatus(UhtTypeTableType typeTable)
-		{
-			if (!GetLockStatus(typeTable))
-			{
-				throw new UhtIceException("Symbol table has not been populated, don't call FindType until headers are parsed.");
+				throw new UhtIceException("Access to the read only interface is prohibited until the symbol table is populated.");
 			}
 		}
-
-		private void SetLockStatus(UhtTypeTableType typeTable, bool locked)
-		{
-			switch (typeTable)
-			{
-				case UhtTypeTableType.Source:
-					_sourceTableLockStatus = locked;
-					break;
-
-				case UhtTypeTableType.Engine:
-					_engineTableLockStatus = locked;
-					break;
-
-				default:
-					throw new NotImplementedException("Unexpected symbol table type");
-			}
-		}
-
-		private bool GetLockStatus(UhtTypeTableType typeTable)
-		{
-			return typeTable switch
-			{
-				UhtTypeTableType.Source => _sourceTableLockStatus,
-				UhtTypeTableType.Engine => _engineTableLockStatus,
-				_ => throw new NotImplementedException("Unexpected symbol table type")
-			};
-		}
-
-		private void LockSymbolTable(UhtTypeTableType typeTable)
-		{
-			if (GetLockStatus(typeTable))
-			{
-				throw new UhtIceException("Attempt to lock a symbol table while it was already locked");
-			}
-			SetLockStatus(typeTable, true);
-		}
-
-		private void UnlockSymbolTable(UhtTypeTableType typeTable)
-		{
-			if (!GetLockStatus(typeTable))
-			{
-				throw new UhtIceException("Attempt to unlock a symbol table while it was unlocked");
-			}
-			SetLockStatus(typeTable, false);
-		}
-
-		/// <summary>
-		/// Given an existing and a new instance, replace the given type in the symbol table.
-		/// This is used by the property resolution system to replace properties created during
-		/// the parsing phase that couldn't be resoled until after all headers are parsed.
-		/// </summary>
-		/// <param name="oldType"></param>
-		/// <param name="newType"></param>
-		public void ReplaceTypeInSymbolTable(UhtType oldType, UhtType newType)
-		{
-			_globalSymbolTable.Replace(oldType, newType);
-		}
-#endregion
+		#endregion
 
 		#region Topological testing of headers and structs
 		private enum TopologicalState

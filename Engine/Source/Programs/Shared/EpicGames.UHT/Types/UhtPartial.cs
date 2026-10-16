@@ -103,7 +103,7 @@ namespace EpicGames.UHT.Types
 					// Resolve the owner class reference
 					if (!String.IsNullOrEmpty(OwnerClassName))
 					{
-						OwnerClass = Session.FindSourceType(Namespace, null, UhtFindOptions.Class, UhtTokenList.FromName(OwnerClassName)) as UhtClass;
+						OwnerClass = Session.SourceSymbolTable.FindType(Namespace, null, UhtFindOptions.Class, UhtTokenList.FromName(OwnerClassName)) as UhtClass;
 						if (OwnerClass == null)
 						{
 							this.LogError($"Partial '{SourceName}' extends unknown class '{OwnerClassName}'");

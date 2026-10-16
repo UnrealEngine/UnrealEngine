@@ -1103,13 +1103,12 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// For UhtStructs, populate the local symbol table with properties and functions so we don't pollute the symbol table
 		/// </summary>
-		/// <param name="globalSymbolTable">The global symbol table used to get symbol indices</param>
-		/// <param name="typeTable">Which symbol table to populate</param>
-		public virtual void PopulateLocalSymbolTable(UhtGlobalSymbolTable globalSymbolTable, UhtTypeTableType typeTable)
+		/// <param name="nameTable">The name table and type being populated</param>
+		public virtual void PopulateLocalSymbolTable(IUhtNameTable nameTable)
 		{
 			foreach (UhtType type in Children)
 			{
-				type.PopulateLocalSymbolTable(globalSymbolTable, typeTable);
+				type.PopulateLocalSymbolTable(nameTable);
 			}
 		}
 
@@ -1134,7 +1133,11 @@ namespace EpicGames.UHT.Types
 		/// <param name="newType"></param>
 		public virtual void ReplaceTypeInSymbolTable(UhtType oldType, UhtType newType)
 		{
-			Session.ReplaceTypeInSymbolTable(oldType, newType);
+			Session.SourceSymbolTable.ReplaceType(oldType, newType);
+			if (oldType.EngineType.HasEngineName)
+			{
+				Session.EngineSymbolTable.ReplaceType(oldType, newType);
+			}
 		}
 
 		/// <summary>
@@ -1147,7 +1150,7 @@ namespace EpicGames.UHT.Types
 		/// <returns>The located type of null if not found</returns>
 		public UhtType? FindEngineType(UhtFindOptions options, string name, IUhtMessageSite? messageSite = null, int lineNumber = -1)
 		{
-			return Session.FindEngineType(this, options, name, messageSite, lineNumber);
+			return Session.EngineSymbolTable.FindType(this, options, name, messageSite, lineNumber);
 		}
 
 		/// <summary>
@@ -1161,7 +1164,7 @@ namespace EpicGames.UHT.Types
 		public UhtType? FindSourceType(UhtFindOptions options, UhtTokenList identifiers, IUhtMessageSite? messageSite = null, int lineNumber = -1)
 		{
 			UhtNamespace? namespaceObj = this is UhtField fieldObj ? fieldObj.Namespace : null;
-			return Session.FindSourceType(namespaceObj, this, options, identifiers, messageSite, lineNumber);
+			return Session.SourceSymbolTable.FindType(namespaceObj, this, options, identifiers, messageSite, lineNumber);
 		}
 		#endregion
 

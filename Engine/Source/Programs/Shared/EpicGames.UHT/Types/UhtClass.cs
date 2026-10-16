@@ -1415,7 +1415,7 @@ namespace EpicGames.UHT.Types
 			// Process all of the class specifiers
 			if (!String.IsNullOrEmpty(ClassWithinIdentifier))
 			{
-				UhtClass? specifiedClassWithin = (UhtClass?)Session.FindEngineType(null, UhtFindOptions.Class, ClassWithinIdentifier);
+				UhtClass? specifiedClassWithin = (UhtClass?)Session.EngineSymbolTable.FindType(null, UhtFindOptions.Class, ClassWithinIdentifier);
 
 				if (specifiedClassWithin == null)
 				{

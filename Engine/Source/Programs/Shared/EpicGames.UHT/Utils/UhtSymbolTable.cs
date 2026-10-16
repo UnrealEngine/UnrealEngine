@@ -184,24 +184,6 @@ namespace EpicGames.UHT.Utils
 		}
 
 		/// <summary>
-		/// Hide the given type in the symbol table
-		/// </summary>
-		/// <param name="typeToHide">Type to be hidden</param>
-		/// <param name="symbolIndex">Index of the symbol name</param>
-		/// <exception cref="UhtIceException">Thrown if the symbol wasn't found.</exception>
-		public void Hide(UhtType typeToHide, int symbolIndex)
-		{
-			if (symbolIndex == 0)
-			{
-				throw new UhtIceException("Attempt to hide a type where the name doesn't already exist");
-			}
-			if (!UpdateSymbol(typeToHide, typeToHide, UhtFindOptions.None, symbolIndex))
-			{
-				throw new UhtIceException("Attempt to hide a type that wasn't found");
-			}
-		}
-
-		/// <summary>
 		/// Update an entry in the symbol table with the new type and match options
 		/// </summary>
 		/// <param name="oldType">Existing old type</param>
@@ -361,152 +343,20 @@ namespace EpicGames.UHT.Utils
 	}
 
 	/// <summary>
-	/// Collection of all who's outer is a UhtPackage
+	/// Helper class containing methods to generate errors in the log
 	/// </summary>
-	/// <remarks>
-	/// IMPORTANT: This class avoids using concurrent containers for performance reasons.
-	/// 
-	/// Before and finds are executed, all entries must be added to the symbol table during header parsing.
-	/// When the module needs to add their symbols to the symbol table, it is done during an exclusive lock
-	/// on the whole symbol table.
-	/// </remarks>
-	public class UhtGlobalSymbolTable
+	public static class UhtSymbolTableErrors
 	{
 		/// <summary>
-		/// Pair that represents a specific value for an enumeration
+		/// Verify that the options are valid.  Will also check to make sure the symbol table has been populated.
 		/// </summary>
-		private struct EnumAndValue
+		/// <param name="options">Find options</param>
+		public static void ValidateFindOptions(UhtFindOptions options)
 		{
-			public UhtEnum Enum { get; set; }
-			public long Value { get; set; }
-		}
-
-		/// <summary>
-		/// Collection of reserved names
-		/// </summary>
-		private static readonly HashSet<string> s_reservedNames = ["none"];
-
-		/// <summary>
-		/// Symbol table for names as they appear in the C++ source.  This is case sensitive
-		/// </summary>
-		public UhtTypeTable SourceTypes { get; } = new(1 << 18);
-
-		/// <summary>
-		/// Symbol table for the engine names derived from the source name.  This is case insensitive
-		/// </summary>
-		public UhtTypeTable EngineTypes { get; } = new(1 << 18);
-
-		/// <summary>
-		/// Dictionary that maps a cased string to an index
-		/// </summary>
-		public UhtNameIndices SourceIndices { get; } = new(StringComparer.Ordinal, 1 << 18);
-
-		/// <summary>
-		/// Dictionary that maps a caseless string to an index
-		/// </summary>
-		public UhtNameIndices EngineIndices { get; } = new(StringComparer.OrdinalIgnoreCase, 1 << 18);
-
-		/// <summary>
-		/// Return the symbol table search structure for source searches
-		/// </summary>
-		public UhtSymbolTableSearch SourceSearch => new(UhtTypeTableType.Source, SourceTypes, SourceIndices);
-
-		/// <summary>
-		/// Return the symbol table search structure for engine searches
-		/// </summary>
-		public UhtSymbolTableSearch EngineSearch => new(UhtTypeTableType.Engine, EngineTypes, EngineIndices);
-
-		/// <summary>
-		/// Dictionary of all enum::value pairs. This is only used by FindRegularEnumValue.
-		/// </summary>
-		private readonly Dictionary<string, EnumAndValue> _fullEnumValueLookup = [];
-
-		/// <summary>
-		/// Dictionary of all enum names. This is only used by FindRegularEnumValue.
-		/// </summary>
-		private readonly Dictionary<string, UhtEnum> _shortEnumValueLookup = [];
-
-		/// <summary>
-		/// Add the given type to the source-name side of the global symbol table.  Touches only
-		/// SourceTypes/SourceIndices so it can run concurrently with AddEngine for other types.
-		/// </summary>
-		/// <param name="type">The type to be added</param>
-		public void AddSource(UhtType type)
-		{
-			UhtEngineType engineExtendedType = type.EngineType;
-			if (engineExtendedType.ToFindOptions != UhtFindOptions.None)
+			UhtFindOptions typeOptions = options & UhtFindOptions.TypesMask;
+			if (typeOptions == 0)
 			{
-				SourceTypes.Add(type, SourceIndices.Add(type.SourceName));
-			}
-		}
-
-		/// <summary>
-		/// Add the given type to the engine-name side of the global symbol table.  Touches only
-		/// EngineTypes/EngineIndices and the enum value lookups so it can run concurrently with
-		/// AddSource for other types.
-		/// </summary>
-		/// <param name="type">The type to be added</param>
-		public void AddEngine(UhtType type)
-		{
-			UhtEngineType engineExtendedType = type.EngineType;
-
-			if (type is UhtEnum enumObj)
-			{
-				//COMPATIBILITY-TODO: We can get more reliable results by only adding regular enums to the table
-				// and then in the lookup code in the property system to look for the '::' and just lookup
-				// the raw enum name.  In UHT we only care about the enum and not the value.
-				//
-				// The current algorithm has issues with two cases:
-				//
-				//		EnumNamespaceName::EnumTypeName::Value - Where the enum type name is included with a namespace enum
-				//		EnumName::Value - Where the value is defined in terms that can't be parsed.  The -1 check causes it
-				//			to be kicked out.
-				//if (Enum.CppForm == UhtEnumCppForm.Regular)
-				//{
-				//	foreach (UhtEnumValue Value in Enum.EnumValues)
-				//	{
-				//		RegularEnumValueLookup.Add(Value.Name.ToString(), Enum);
-				//	}
-				//}
-				bool addShortNames = enumObj.CppForm == UhtEnumCppForm.Namespaced || enumObj.CppForm == UhtEnumCppForm.EnumClass;
-				string checkName = $"{enumObj.SourceName}::";
-				foreach (UhtEnumValue value in enumObj.EnumValues)
-				{
-					if (!_fullEnumValueLookup.TryAdd(value.Name, new EnumAndValue { Enum = enumObj, Value = value.Value }))
-					{
-						//TODO - add a warning
-					}
-					if (addShortNames)
-					{
-						if (value.Name.StartsWith(checkName, StringComparison.Ordinal))
-						{
-							_shortEnumValueLookup.TryAdd(value.Name[checkName.Length..], enumObj);
-						}
-					}
-				}
-			}
-
-			if (engineExtendedType.ToFindOptions != UhtFindOptions.None && engineExtendedType.HasEngineName)
-			{
-				if (engineExtendedType.MustNotBeReserved)
-				{
-					if (s_reservedNames.Contains(type.EngineName))
-					{
-						type.HeaderFile.LogError(type.LineNumber, $"{engineExtendedType.CapitalizedText} '{type.EngineName}' uses a reserved type name.");
-					}
-				}
-
-				int caselessSymbolIndex = EngineIndices.Add(type.EngineName);
-				UhtFindOptions uniqueOptions = engineExtendedType.EngineNameGloballyUniqueFindOptions;
-				if (uniqueOptions != UhtFindOptions.None)
-				{
-					UhtValueFastList<UhtType> found = EngineTypes.FindTypesInPackage(type.Package, uniqueOptions, caselessSymbolIndex);
-					foreach (UhtType existingType in found)
-					{
-						DuplicateEngineNameError(type, existingType);
-					}
-				}
-				EngineTypes.Add(type, caselessSymbolIndex);
+				throw new UhtIceException("No type options specified");
 			}
 		}
 
@@ -532,49 +382,6 @@ namespace EpicGames.UHT.Utils
 			duplicateType.HeaderFile.LogError(duplicateType.LineNumber,
 				$"{duplicateType.EngineType.CapitalizedText} '{duplicateType.SourceName}' shares engine name '{duplicateType.EngineName}' with " +
 				$"{existingType.EngineType.LowercaseText} '{existingType.SourceName}' in {existingType.HeaderFile.FilePath}({existingType.LineNumber})");
-		}
-
-		/// <summary>
-		/// Given an existing and a new instance, replace the given type in the symbol table.
-		/// This is used by the property resolution system to replace properties created during
-		/// the parsing phase that couldn't be resoled until after all headers are parsed.
-		/// </summary>
-		/// <param name="oldType"></param>
-		/// <param name="newType"></param>
-		public void Replace(UhtType oldType, UhtType newType)
-		{
-			SourceTypes.Replace(oldType, newType, SourceIndices.Find(oldType.SourceName), true);
-			if (oldType.EngineType.HasEngineName)
-			{
-				EngineTypes.Replace(oldType, newType, EngineIndices.Find(oldType.EngineName), true);
-			}
-		}
-
-		/// <summary>
-		/// Given the name of a regular enum value, return the enum type
-		/// </summary>
-		/// <param name="name">Enum value</param>
-		/// <returns>Associated regular enum type or null if not found or enum isn't a regular enum.</returns>
-		public UhtEnum? FindRegularEnumValue(string name)
-		{
-			//COMPATIBILITY-TODO - See comment below on a more robust version of the enum lookup
-			//if (RegularEnumValueLookup.TryGetValue(name, out UhtEnum? enumObj))
-			//{
-			//	return enumObj;
-			//}
-			if (_fullEnumValueLookup.TryGetValue(name, out EnumAndValue value))
-			{
-				if (value.Value != -1)
-				{
-					return value.Enum;
-				}
-			}
-
-			if (!name.Contains("::", StringComparison.Ordinal) && _shortEnumValueLookup.TryGetValue(name, out UhtEnum? enumObj))
-			{
-				return enumObj;
-			}
-			return null;
 		}
 	}
 
@@ -1131,5 +938,374 @@ namespace EpicGames.UHT.Utils
 			return scratch;
 		}
 		#endregion
+	}
+
+	/// <summary>
+	/// Read-only version of a name table.  Used to fetch the symbol table type and 
+	/// lookup name indices.
+	/// </summary>
+	public interface IUhtReadOnlyNameTable
+	{
+		/// <summary>
+		/// Return the type of symbol table this is
+		/// </summary>
+		public UhtTypeTableType TypeTableType { get; }
+
+		/// <summary>
+		/// Return the symbol index associated with the given name
+		/// </summary>
+		/// <param name="name">Name being searched</param>
+		/// <returns>Index or zero if not found</returns>
+		public int FindName(string name);
+	}
+
+	/// <summary>
+	/// Writable name table
+	/// </summary>
+	public interface IUhtNameTable : IUhtReadOnlyNameTable
+	{
+		/// <summary>
+		/// Add the given name to the cased symbol table
+		/// </summary>
+		/// <param name="name"></param>
+		/// <returns></returns>
+		public int AddName(string name);
+
+	}
+
+	/// <summary>
+	/// Read only version of the source symbol table
+	/// </summary>
+	public interface IUhtReadOnlySourceSymbolTable : IUhtReadOnlyNameTable
+	{
+		/// <summary>
+		/// Find the given type in the type hierarchy
+		/// </summary>
+		/// <param name="startingNamespace">If specified, this is the starting namespace when resolving relative identifiers</param>
+		/// <param name="startingType">If specified, this represents the starting type to use when searching base/owner chain for a match</param>
+		/// <param name="options">Options controlling what is searched</param>
+		/// <param name="identifiers">Enumeration of identifiers.</param>
+		/// <param name="messageSite">If supplied, then a error message will be generated if the type can not be found</param>
+		/// <param name="lineNumber">Source code line number requesting the lookup.</param>
+		/// <returns>The located type of null if not found</returns>
+		public UhtType? FindType(UhtNamespace? startingNamespace, UhtType? startingType, UhtFindOptions options, UhtTokenList identifiers, IUhtMessageSite? messageSite = null, int lineNumber = -1);
+
+		/// <summary>
+		/// Given an existing and a new instance, replace the given type in the symbol table.
+		/// This is used by the property resolution system to replace properties created during
+		/// the parsing phase that couldn't be resoled until after all headers are parsed.
+		/// 
+		/// NOTE: This is considered a ReadOnly method even though it does modify the table.  This is ok
+		/// since replacing the type only modifies an existing entry and doesn't add/remove entries.
+		/// </summary>
+		/// <param name="oldType"></param>
+		/// <param name="newType"></param>
+		public void ReplaceType(UhtType oldType, UhtType newType);
+	}
+
+	/// <summary>
+	/// Writable version of the source symbol table
+	/// </summary>
+	public interface IUhtSourceSymbolTable : IUhtReadOnlySourceSymbolTable, IUhtNameTable
+	{
+
+		/// <summary>
+		/// Add the given type to the symbol table.
+		/// </summary>
+		/// <param name="type">The type to be added</param>
+		public void AddType(UhtType type);
+	}
+
+	/// <summary>
+	/// Read only version of the engine symbol table
+	/// </summary>
+	public interface IUhtReadOnlyEngineSymbolTable : IUhtReadOnlyNameTable
+	{
+		/// <summary>
+		/// Find the given type in the type hierarchy
+		/// </summary>
+		/// <param name="startingType">Starting point for searches</param>
+		/// <param name="options">Options controlling what is searched</param>
+		/// <param name="name">Name of the type.</param>
+		/// <param name="messageSite">If supplied, then a error message will be generated if the type can not be found</param>
+		/// <param name="lineNumber">Source code line number requesting the lookup.</param>
+		/// <returns>The located type of null if not found</returns>
+		public UhtType? FindType(UhtType? startingType, UhtFindOptions options, string name, IUhtMessageSite? messageSite = null, int lineNumber = -1);
+
+		/// <summary>
+		/// Given an existing and a new instance, replace the given type in the symbol table.
+		/// This is used by the property resolution system to replace properties created during
+		/// the parsing phase that couldn't be resoled until after all headers are parsed.
+		/// 
+		/// NOTE: This is considered a ReadOnly method even though it does modify the table.  This is ok
+		/// since replacing the type only modifies an existing entry and doesn't add/remove entries.
+		/// </summary>
+		/// <param name="oldType"></param>
+		/// <param name="newType"></param>
+		public void ReplaceType(UhtType oldType, UhtType newType);
+
+		/// <summary>
+		/// Given the name of a regular enum value, return the enum type
+		/// </summary>
+		/// <param name="name">Enum value</param>
+		/// <returns>Associated regular enum type or null if not found or enum isn't a regular enum.</returns>
+		public UhtEnum? FindRegularEnumValue(string name);
+	}
+
+	/// <summary>
+	/// Writable version of the engine symbol table
+	/// </summary>
+	public interface IUhtEngineSymbolTable : IUhtReadOnlyEngineSymbolTable, IUhtNameTable
+	{
+
+		/// <summary>
+		/// Add the given type to the symbol table.
+		/// </summary>
+		/// <param name="type">The type to be added</param>
+		public void AddType(UhtType type);
+	}
+
+	/// <summary>
+	/// Implementation of all the source symbol table interfaces
+	/// </summary>
+	public class UhtSourceSymbolTable : IUhtSourceSymbolTable
+	{
+		private readonly UhtNamespace _globalNamespace;
+
+		/// <summary>
+		/// Symbol table for names as they appear in the C++ source.  This is case sensitive
+		/// </summary>
+		private readonly UhtTypeTable _sourceTypes = new(1 << 18);
+
+		/// <summary>
+		/// Dictionary that maps a cased string to an index
+		/// </summary>
+		private readonly UhtNameIndices _sourceIndices = new(StringComparer.Ordinal, 1 << 18);
+
+		/// <summary>
+		/// Return the symbol table search structure for source searches
+		/// </summary>
+		private readonly UhtSymbolTableSearch _sourceSearch;
+
+		/// <inheritdoc/>
+		public UhtTypeTableType TypeTableType => UhtTypeTableType.Source;
+
+		/// <summary>
+		/// Construct a new source symbol table
+		/// </summary>
+		/// <param name="globalNamespace">The root C++ namespace</param>
+		public UhtSourceSymbolTable(UhtNamespace globalNamespace)
+		{
+			_globalNamespace = globalNamespace;
+			_sourceSearch = new(UhtTypeTableType.Source, _sourceTypes, _sourceIndices);
+		}
+
+		/// <inheritdoc/>
+		public int AddName(string name)
+		{
+			return _sourceIndices.Add(name);
+		}
+
+		/// <inheritdoc/>
+		public int FindName(string name)
+		{
+			return _sourceIndices.Find(name);
+		}
+
+		/// <inheritdoc/>
+		public void AddType(UhtType type)
+		{
+			UhtEngineType engineExtendedType = type.EngineType;
+			if (engineExtendedType.ToFindOptions != UhtFindOptions.None)
+			{
+				_sourceTypes.Add(type, _sourceIndices.Add(type.SourceName));
+			}
+		}
+
+		/// <inheritdoc/>
+		public UhtType? FindType(UhtNamespace? startingNamespace, UhtType? startingType, UhtFindOptions options, UhtTokenList identifiers, IUhtMessageSite? messageSite = null, int lineNumber = -1)
+		{
+			UhtSymbolTableErrors.ValidateFindOptions(options);
+			return _sourceSearch.FindSourceType(_globalNamespace, startingNamespace, startingType, options, identifiers, messageSite, lineNumber);
+		}
+
+		/// <inheritdoc/>
+		public void ReplaceType(UhtType oldType, UhtType newType)
+		{
+			_sourceTypes.Replace(oldType, newType, FindName(oldType.SourceName), true);
+		}
+	}
+
+	/// <summary>
+	/// Implementation of all the engine symbol table interfaces
+	/// </summary>
+	public class UhtEngineSymbolTable : IUhtEngineSymbolTable
+	{
+		/// <summary>
+		/// Pair that represents a specific value for an enumeration
+		/// </summary>
+		private struct EnumAndValue
+		{
+			public UhtEnum Enum { get; set; }
+			public long Value { get; set; }
+		}
+
+		/// <summary>
+		/// Collection of reserved names
+		/// </summary>
+		private static readonly HashSet<string> s_reservedNames = ["none"];
+
+		private readonly IReadOnlyList<UhtModule> _modules;
+
+		/// <summary>
+		/// Dictionary of all enum::value pairs. This is only used by FindRegularEnumValue.
+		/// </summary>
+		private readonly Dictionary<string, EnumAndValue> _fullEnumValueLookup = [];
+
+		/// <summary>
+		/// Dictionary of all enum names. This is only used by FindRegularEnumValue.
+		/// </summary>
+		private readonly Dictionary<string, UhtEnum> _shortEnumValueLookup = [];
+
+		/// <summary>
+		/// Symbol table for the engine names derived from the source name.  This is case insensitive
+		/// </summary>
+		private readonly UhtTypeTable _engineTypes = new(1 << 18);
+
+		/// <summary>
+		/// Dictionary that maps a caseless string to an index
+		/// </summary>
+		private readonly UhtNameIndices _engineIndices = new(StringComparer.OrdinalIgnoreCase, 1 << 18);
+
+		/// <summary>
+		/// Return the symbol table search structure for engine searches
+		/// </summary>
+		private readonly UhtSymbolTableSearch _engineSearch;
+
+		/// <inheritdoc/>
+		public UhtTypeTableType TypeTableType => UhtTypeTableType.Engine;
+
+		/// <summary>
+		/// Construct an instance of the engine symbol table
+		/// </summary>
+		/// <param name="modules">Collection of known modules</param>
+		public UhtEngineSymbolTable(IReadOnlyList<UhtModule> modules)
+		{
+			_modules = modules;
+			_engineSearch = new(UhtTypeTableType.Engine, _engineTypes, _engineIndices);
+		}
+
+		/// <inheritdoc/>
+		public int AddName(string name)
+		{
+			return _engineIndices.Add(name);
+		}
+
+		/// <inheritdoc/>
+		public int FindName(string name)
+		{
+			return _engineIndices.Find(name);
+		}
+
+		/// <inheritdoc/>
+		public void AddType(UhtType type)
+		{
+			if (type is UhtEnum enumObj)
+			{
+				//COMPATIBILITY-TODO: We can get more reliable results by only adding regular enums to the table
+				// and then in the lookup code in the property system to look for the '::' and just lookup
+				// the raw enum name.  In UHT we only care about the enum and not the value.
+				//
+				// The current algorithm has issues with two cases:
+				//
+				//		EnumNamespaceName::EnumTypeName::Value - Where the enum type name is included with a namespace enum
+				//		EnumName::Value - Where the value is defined in terms that can't be parsed.  The -1 check causes it
+				//			to be kicked out.
+				//if (Enum.CppForm == UhtEnumCppForm.Regular)
+				//{
+				//	foreach (UhtEnumValue Value in Enum.EnumValues)
+				//	{
+				//		RegularEnumValueLookup.Add(Value.Name.ToString(), Enum);
+				//	}
+				//}
+				bool addShortNames = enumObj.CppForm == UhtEnumCppForm.Namespaced || enumObj.CppForm == UhtEnumCppForm.EnumClass;
+				string checkName = $"{enumObj.SourceName}::";
+				foreach (UhtEnumValue value in enumObj.EnumValues)
+				{
+					if (!_fullEnumValueLookup.TryAdd(value.Name, new EnumAndValue { Enum = enumObj, Value = value.Value }))
+					{
+						//TODO - add a warning
+					}
+					if (addShortNames)
+					{
+						if (value.Name.StartsWith(checkName, StringComparison.Ordinal))
+						{
+							_shortEnumValueLookup.TryAdd(value.Name[checkName.Length..], enumObj);
+						}
+					}
+				}
+			}
+
+			UhtEngineType engineExtendedType = type.EngineType;
+
+			if (engineExtendedType.ToFindOptions != UhtFindOptions.None && engineExtendedType.HasEngineName)
+			{
+				if (engineExtendedType.MustNotBeReserved)
+				{
+					if (s_reservedNames.Contains(type.EngineName))
+					{
+						type.HeaderFile.LogError(type.LineNumber, $"{engineExtendedType.CapitalizedText} '{type.EngineName}' uses a reserved type name.");
+					}
+				}
+
+				int caselessSymbolIndex = _engineIndices.Add(type.EngineName);
+				UhtFindOptions uniqueOptions = engineExtendedType.EngineNameGloballyUniqueFindOptions;
+				if (uniqueOptions != UhtFindOptions.None)
+				{
+					UhtValueFastList<UhtType> found = _engineTypes.FindTypesInPackage(type.Package, uniqueOptions, caselessSymbolIndex);
+					foreach (UhtType existingType in found)
+					{
+						UhtSymbolTableErrors.DuplicateEngineNameError(type, existingType);
+					}
+				}
+				_engineTypes.Add(type, caselessSymbolIndex);
+			}
+		}
+
+		/// <inheritdoc/>
+		public UhtType? FindType(UhtType? startingType, UhtFindOptions options, string name, IUhtMessageSite? messageSite = null, int lineNumber = -1)
+		{
+			UhtSymbolTableErrors.ValidateFindOptions(options);
+			return _engineSearch.FindEngineType(_modules, startingType, options, name, messageSite, lineNumber);
+		}
+
+		/// <inheritdoc/>
+		public void ReplaceType(UhtType oldType, UhtType newType)
+		{
+			_engineTypes.Replace(oldType, newType, FindName(oldType.EngineName), true);
+		}
+
+		/// <inheritdoc/>
+		public UhtEnum? FindRegularEnumValue(string name)
+		{
+			//COMPATIBILITY-TODO - See comment below on a more robust version of the enum lookup
+			//if (RegularEnumValueLookup.TryGetValue(name, out UhtEnum? enumObj))
+			//{
+			//	return enumObj;
+			//}
+			if (_fullEnumValueLookup.TryGetValue(name, out EnumAndValue value))
+			{
+				if (value.Value != -1)
+				{
+					return value.Enum;
+				}
+			}
+
+			if (!name.Contains("::", StringComparison.Ordinal) && _shortEnumValueLookup.TryGetValue(name, out UhtEnum? enumObj))
+			{
+				return enumObj;
+			}
+			return null;
+		}
 	}
 }

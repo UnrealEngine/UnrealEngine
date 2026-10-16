@@ -555,34 +555,21 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// Populate the local symbol tables for all the defined types.  Also add all global types (regardless of namespace)
-		/// to the global symbol table.  The source and engine parts touch fully disjoint state, so the
-		/// two population consumers each call this with their own part concurrently without a lock.
+		/// Populate the local symbol tables for all the defined types.  Also add all global types to the 
+		/// symbol table, regardless of the namespace namespace.  When invoked, this method is the 
+		/// exclusive owner of the symbol table.
 		/// </summary>
-		/// <param name="globalSymbolTable">The global symbol table to populate</param>
-		/// <param name="typeTable">Which symbol table to populate</param>
-		internal void PopulateSymbolTables(UhtGlobalSymbolTable globalSymbolTable, UhtTypeTableType typeTable)
+		/// <param name="sourceSymbolTable">The symbol table to populate</param>
+		internal void PopulateSymbolTable(IUhtSourceSymbolTable sourceSymbolTable)
 		{
-			void PopulateSymbolTable(Action<UhtType> addType)
+			foreach (UhtHeaderFile headerFile in _headers)
 			{
-				foreach (UhtHeaderFile headerFile in _headers)
+				foreach (UhtType child in headerFile.Children)
 				{
-					foreach (UhtType child in headerFile.Children)
-					{
-						child.PopulateLocalSymbolTable(globalSymbolTable, typeTable);
-					}
-					foreach (UhtType child in headerFile.Children)
-					{
-						addType(child);
-					}
+					child.PopulateLocalSymbolTable(sourceSymbolTable);
 				}
-			}
-
-			if (typeTable == UhtTypeTableType.Source)
-			{
-				PopulateSymbolTable(child =>
+				foreach (UhtType child in headerFile.Children)
 				{
-
 					// The child starts a member of only the header's child list.  This adds the child
 					// to the child's intended package.  Since the packages are module specific, this is
 					// thread safe.
@@ -598,23 +585,37 @@ namespace EpicGames.UHT.Types
 					{
 						throw new UhtIceException($"Type \"{child.SourceName}\" is a root level type but does not have a package outer");
 					}
-					globalSymbolTable.AddSource(child);
-				});
-
-				// Bind the verse types. This has the potential to change the engine name of types
-				// which is why we delay the population of the engine symbol table until after 
-				// verse types have been bound
-				BindVerseTypes();
-
-				// Queue the engine symbol table population
-				Session.QueueModuleSymbolPopulation(this, UhtTypeTableType.Engine);
+					sourceSymbolTable.AddType(child);
+				}
 			}
-			else if (typeTable == UhtTypeTableType.Engine)
+
+			// Bind the verse types. This has the potential to change the engine name of types
+			// which is why we delay the population of the engine symbol table until after 
+			// verse types have been bound
+			BindVerseTypes();
+
+			// Queue the engine symbol table population
+			Session.QueueModuleSymbolPopulation(this, UhtTypeTableType.Engine);
+		}
+
+		/// <summary>
+		/// Populate the local symbol tables for all the defined types.  Also add all global types to the 
+		/// symbol table, regardless of the namespace namespace.  When invoked, this method is the 
+		/// exclusive owner of the symbol table.
+		/// </summary>
+		/// <param name="engineSymbolTable">The symbol table to populate</param>
+		internal void PopulateSymbolTable(IUhtEngineSymbolTable engineSymbolTable)
+		{
+			foreach (UhtHeaderFile headerFile in _headers)
 			{
-				PopulateSymbolTable(child =>
+				foreach (UhtType child in headerFile.Children)
 				{
-					globalSymbolTable.AddEngine(child);
-				});
+					child.PopulateLocalSymbolTable(engineSymbolTable);
+				}
+				foreach (UhtType child in headerFile.Children)
+				{
+					engineSymbolTable.AddType(child);
+				}
 			}
 		}
 

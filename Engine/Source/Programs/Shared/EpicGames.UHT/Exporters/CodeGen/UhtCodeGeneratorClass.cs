@@ -1828,7 +1828,7 @@ static class UhtCodeGeneratorClass
 				{
 					foreach (string sparseDataType in sparseDataTypes)
 					{
-						UhtType? type = session.FindEngineType(classObj, UhtFindOptions.ScriptStruct, sparseDataType);
+						UhtType? type = session.EngineSymbolTable.FindType(classObj, UhtFindOptions.ScriptStruct, sparseDataType);
 						if (type != null)
 						{
 							hashBuilder.Append(type.EngineName).Append("\r\n");

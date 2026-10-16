@@ -175,9 +175,8 @@ namespace EpicGames.UHT.Types
 				//	  are read only.
 				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.Cloned))
 				{
-					UhtGlobalSymbolTable globalSymbolTable = Session.GetGlobalSymbolTableNoLock();
-					_sourceNameTable.Add(property, globalSymbolTable.SourceIndices.Find(property.SourceName));
-					_engineNameTable.Add(property, globalSymbolTable.EngineIndices.Find(property.EngineName));
+					_sourceNameTable.Add(property, Session.SourceSymbolTable.FindName(property.SourceName));
+					_engineNameTable.Add(property, Session.EngineSymbolTable.FindName(property.EngineName));
 				}
 			}
 			else if (child is UhtFunction function)
@@ -214,50 +213,49 @@ namespace EpicGames.UHT.Types
 		#region Resolution support
 
 		/// <inheritdoc/>
-		public override void PopulateLocalSymbolTable(UhtGlobalSymbolTable globalSymbolTable, UhtTypeTableType typeTable)
+		public override void PopulateLocalSymbolTable(IUhtNameTable nameTable)
 		{
 			foreach (UhtType type in Children)
 			{
-				if (typeTable == UhtTypeTableType.Source)
+				if (nameTable.TypeTableType == UhtTypeTableType.Source)
 				{
-					int sourceSymbolIndex = globalSymbolTable.SourceIndices.Add(type.SourceName);
+					int sourceSymbolIndex = nameTable.AddName(type.SourceName);
 					UhtFindOptions sourceUniqueOptions = type.EngineType.SourceNameLocallyUniqueFindOptions;
 					if (sourceUniqueOptions != UhtFindOptions.None)
 					{
 						UhtValueFastList<UhtType> found = _sourceNameTable.FindTypes(sourceUniqueOptions, sourceSymbolIndex);
 						foreach (UhtType existingType in found)
 						{
-							UhtGlobalSymbolTable.DuplicateSourceNameError(type, existingType);
+							UhtSymbolTableErrors.DuplicateSourceNameError(type, existingType);
 						}
 					}
 					_sourceNameTable.Add(type, sourceSymbolIndex);
 				}
-				else if (typeTable == UhtTypeTableType.Engine && type.EngineType.HasEngineName)
+				else if (nameTable.TypeTableType == UhtTypeTableType.Engine && type.EngineType.HasEngineName)
 				{
-					int engineSymbolIndex = globalSymbolTable.EngineIndices.Add(type.EngineName);
+					int engineSymbolIndex = nameTable.AddName(type.EngineName);
 					UhtFindOptions engineUniqueOptions = type.EngineType.EngineNameLocallyUniqueFindOptions;
 					if (engineUniqueOptions != UhtFindOptions.None)
 					{
 						UhtValueFastList<UhtType> found = _engineNameTable.FindTypes(engineUniqueOptions, engineSymbolIndex);
 						foreach (UhtType existingType in found)
 						{
-							UhtGlobalSymbolTable.DuplicateEngineNameError(type, existingType);
+							UhtSymbolTableErrors.DuplicateEngineNameError(type, existingType);
 						}
 					}
 					_engineNameTable.Add(type, engineSymbolIndex);
 				}
 			}
-			base.PopulateLocalSymbolTable(globalSymbolTable, typeTable);
+			base.PopulateLocalSymbolTable(nameTable);
 		}
 
 		/// <inheritdoc/>
 		public override void ReplaceTypeInSymbolTable(UhtType oldType, UhtType newType)
 		{
-			UhtGlobalSymbolTable globalSymbolTable = newType.Session.GetGlobalSymbolTableNoLock();
-			bool replaced = _sourceNameTable.Replace(oldType, newType, globalSymbolTable.SourceIndices.Find(oldType.SourceName), false);
+			bool replaced = _sourceNameTable.Replace(oldType, newType, newType.Session.SourceSymbolTable.FindName(oldType.SourceName), false);
 			if (oldType.EngineType.HasEngineName)
 			{
-				replaced |= _engineNameTable.Replace(oldType, newType, globalSymbolTable.EngineIndices.Find(oldType.EngineName), false);
+				replaced |= _engineNameTable.Replace(oldType, newType, newType.Session.EngineSymbolTable.FindName(oldType.EngineName), false);
 			}
 			if (!replaced)
 			{
@@ -551,7 +549,7 @@ namespace EpicGames.UHT.Types
 
 			foreach (string sparseClassDataTypeName in sparseClassDataTypes)
 			{
-				SparseClassDataStruct = Session.FindEngineType(null, UhtFindOptions.ScriptStruct, sparseClassDataTypeName) as UhtScriptStruct;
+				SparseClassDataStruct = Session.EngineSymbolTable.FindType(null, UhtFindOptions.ScriptStruct, sparseClassDataTypeName) as UhtScriptStruct;
 
 				// make sure the sparse class data struct actually exists
 				if (SparseClassDataStruct == null)
@@ -590,7 +588,7 @@ namespace EpicGames.UHT.Types
 					{
 						foreach (string superSparseClassDataTypeName in superSparseClassDataTypes)
 						{
-							UhtScriptStruct? superSparseScriptStruct = Session.FindEngineType(null, UhtFindOptions.ScriptStruct, superSparseClassDataTypeName) as UhtScriptStruct;
+							UhtScriptStruct? superSparseScriptStruct = Session.EngineSymbolTable.FindType(null, UhtFindOptions.ScriptStruct, superSparseClassDataTypeName) as UhtScriptStruct;
 							if (superSparseScriptStruct != null)
 							{
 								if (!SparseClassDataStruct.IsChildOf(superSparseScriptStruct))
