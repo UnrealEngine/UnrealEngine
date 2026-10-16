@@ -23,6 +23,7 @@
 
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Misc/ScopeExit.h"
 
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
@@ -1950,6 +1951,192 @@ void FMVVMTest_Errors::Define()
 			UMVVMToolset::SetWidgetViewConfig(nullptr, Config);
 		});
 		TestFalse(TEXT("Exception on null widget"), Handler->GetException().IsEmpty());
+	});
+}
+
+// ============================================================================
+// Conversion Function Argument Tests
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FMVVMTest_ConversionFunctionArgument,
+	"AIAssistant.Toolsets.MVVM.ConversionFunctionArgument", MVVMToolSetTest::Flags)
+	TUniquePtr<FTestAssetSandbox> Sandbox;
+	UWidgetBlueprint* WidgetBlueprint = nullptr;
+	FGuid BindingId;
+	int32 TestCounter = 0;
+
+	// Calls a tool with a script context and returns the script errors it raised.
+	FString CallTool(TFunction<void()> Tool)
+	{
+		UE::ToolsetRegistry::FToolCallExceptionHandler LocalHandler;
+		LocalHandler.CaptureErrorsIn([&Tool]()
+		{
+			Tool();
+		});
+		return LocalHandler.GetException();
+	}
+
+	// The source ListWidgetViewBindings reports for a pin of the binding's source-to-destination conversion, if any.
+	TOptional<FMVVMViewBindingSource> FindSource(const FString& ArgumentName)
+	{
+		for (const FMVVMViewBindingDescription& BindingDescription : UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint))
+		{
+			if (BindingDescription.BindingId == BindingId)
+			{
+				for (const FMVVMViewBindingSource& Source : BindingDescription.SourceToDestinationConversion.Sources)
+				{
+					if (Source.ArgumentName == ArgumentName)
+					{
+						return Source;
+					}
+				}
+			}
+		}
+		return {};
+	}
+END_DEFINE_SPEC(FMVVMTest_ConversionFunctionArgument)
+
+void FMVVMTest_ConversionFunctionArgument::Define()
+{
+	BeforeAll([this]()
+	{
+		Sandbox = MakeUnique<FTestAssetSandbox>(TEXT("MVVMToolSetTest"));
+	});
+
+	AfterAll([this]()
+	{
+		Sandbox.Reset();
+	});
+
+	// A ViewModel float bound to an Image's Brush through Conv_SetScalarParameter(Brush, ParameterName, Value): the Value pin
+	// is bound to the ViewModel's Health and ParameterName holds a literal.
+	BeforeEach([this]()
+	{
+		UBlueprint* ViewModel = UMVVMToolset::CreateViewModel(FString::Printf(TEXT("VM_ConversionArgument_%d"), TestCounter), Sandbox->Folder(), nullptr);
+		WidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), FString::Printf(TEXT("WWidgetBlueprint_ConversionArgument_%d"), TestCounter++));
+		if (!TestNotNull(TEXT("ViewModel created"), ViewModel) || !TestNotNull(TEXT("WidgetBlueprint created"), WidgetBlueprint))
+		{
+			return;
+		}
+
+		UMVVMToolset::AddViewModelProperty(ViewModel, TEXT("Health"), TEXT("float"), TEXT(""));
+		// The widget blueprint compiles in these tests, so it references the ViewModel's compiled class rather than its skeleton class.
+		FKismetEditorUtilities::CompileBlueprint(ViewModel, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+		UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, ViewModel->GeneratedClass);
+
+		UImage* Img = WidgetBlueprint->WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Img"));
+		Img->bIsVariable = true;
+		WidgetBlueprint->WidgetTree->RootWidget = Img;
+
+		BindingId = UMVVMToolset::CreateViewBinding(WidgetBlueprint, ViewModel->GeneratedClass, TEXT("Health"), Img, TEXT("Brush"), TEXT("Conv_SetScalarParameter"));
+		TestTrue(TEXT("Conv_SetScalarParameter binding created"), BindingId.IsValid());
+	});
+
+	AfterEach([this]()
+	{
+		WidgetBlueprint = nullptr;
+		BindingId.Invalidate();
+	});
+
+	It("SetConversionFunctionArgumentLiteral sets a literal that ListWidgetViewBindings reads back and recompiles only on a change", [this]()
+	{
+		if (!IsValid(WidgetBlueprint) || !BindingId.IsValid())
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		int32 CompileCount = 0;
+		const FDelegateHandle CompiledHandle = WidgetBlueprint->OnCompiled().AddLambda([&CompileCount](UBlueprint*) { ++CompileCount; });
+		ON_SCOPE_EXIT
+		{
+			WidgetBlueprint->OnCompiled().Remove(CompiledHandle);
+		};
+
+		FString Exception;
+		Exception = CallTool([this]() { UMVVMToolset::SetConversionFunctionArgumentLiteral(WidgetBlueprint, BindingId, TEXT("ParameterName"), TEXT("Anim_StartValue")); });
+		TestEqual(TEXT("Set raised no error"), Exception, FString());
+		TestEqual(TEXT("Set recompiled the blueprint once"), CompileCount, 1);
+
+		const TOptional<FMVVMViewBindingSource> Source = FindSource(TEXT("ParameterName"));
+		if (TestTrue(TEXT("ListWidgetViewBindings reports ParameterName"), Source.IsSet()))
+		{
+			TestEqual(TEXT("Read-back value"), Source->Path, FString(TEXT("Anim_StartValue")));
+			TestTrue(TEXT("Read-back is a literal"), Source->bIsLiteralValue);
+		}
+
+		// Same check as UMGToolSet.CompileWidgetBlueprint.
+		FKismetEditorUtilities::CompileBlueprint(WidgetBlueprint, EBlueprintCompileOptions::SkipSave);
+		TestTrue(TEXT("Widget blueprint compiles after the set"), WidgetBlueprint->Status != BS_Error);
+
+		CompileCount = 0;
+		Exception = CallTool([this]() { UMVVMToolset::SetConversionFunctionArgumentLiteral(WidgetBlueprint, BindingId, TEXT("ParameterName"), TEXT("Anim_StartValue")); });
+		TestEqual(TEXT("Second set raised no error"), Exception, FString());
+		TestEqual(TEXT("Second set did not recompile"), CompileCount, 0);
+	});
+
+	It("SetConversionFunctionArgumentLiteral and ClearConversionFunctionArgumentPath report the refusal reason as a script error", [this]()
+	{
+		if (!IsValid(WidgetBlueprint) || !BindingId.IsValid())
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		AddExpectedErrorPlain(TEXT("Failed to set conversion function argument"), EAutomationExpectedErrorFlags::Contains, 0);
+		AddExpectedErrorPlain(TEXT("Failed to clear the path of conversion function argument"), EAutomationExpectedErrorFlags::Contains, 0);
+
+		FString Exception;
+		Exception = CallTool([this]() { UMVVMToolset::SetConversionFunctionArgumentLiteral(WidgetBlueprint, BindingId, TEXT("NoSuchPin"), TEXT("1")); });
+		TestTrue(FString::Printf(TEXT("Set on an unknown pin reports it ('%s')"), *Exception), Exception.Contains(TEXT("has no input pin")));
+
+		Exception = CallTool([this]() { UMVVMToolset::ClearConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("NoSuchPin")); });
+		TestTrue(FString::Printf(TEXT("Clear on an unknown pin reports it ('%s')"), *Exception), Exception.Contains(TEXT("no such input pin")));
+
+		Exception = CallTool([this]() { UMVVMToolset::ClearConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("ParameterName")); });
+		TestTrue(FString::Printf(TEXT("Clear on a literal pin reports it is not bound ('%s')"), *Exception), Exception.Contains(TEXT("not bound to a property path")));
+
+		const TOptional<FMVVMViewBindingSource> Source = FindSource(TEXT("Value"));
+		TestTrue(TEXT("Value is still bound to a path"), Source.IsSet() && !Source->bIsLiteralValue);
+	});
+
+	It("ClearConversionFunctionArgumentPath turns a path-bound pin into a literal that can then be set, even when the blueprint fails to compile", [this]()
+	{
+		UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+		if (!IsValid(WidgetBlueprint) || !BindingId.IsValid() || !IsValid(MVVMEditorSubsystem))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		const TOptional<FMVVMViewBindingSource> BoundSource = FindSource(TEXT("Value"));
+		if (!TestTrue(TEXT("Value starts bound to a path"), BoundSource.IsSet() && !BoundSource->bIsLiteralValue))
+		{
+			return;
+		}
+
+		// A second binding without paths makes every compile of the blueprint fail; both edits are kept and a warning names the blueprint.
+		MVVMEditorSubsystem->AddBinding(WidgetBlueprint);
+		AddExpectedErrorPlain(TEXT("A source path is required, but not set."), EAutomationExpectedErrorFlags::Contains, 0);
+		AddExpectedMessagePlain(FString::Printf(TEXT("widget blueprint '%s' failed to compile"), *WidgetBlueprint->GetPathName()), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+
+		FString Exception;
+		Exception = CallTool([this]() { UMVVMToolset::ClearConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("Value")); });
+		TestEqual(TEXT("Clear raised no error"), Exception, FString());
+		TestTrue(TEXT("The blueprint failed to compile"), WidgetBlueprint->Status == BS_Error);
+
+		const TOptional<FMVVMViewBindingSource> ClearedSource = FindSource(TEXT("Value"));
+		TestTrue(TEXT("Value is a literal after the clear"), ClearedSource.IsSet() && ClearedSource->bIsLiteralValue);
+
+		Exception = CallTool([this]() { UMVVMToolset::SetConversionFunctionArgumentLiteral(WidgetBlueprint, BindingId, TEXT("Value"), TEXT("0.5")); });
+		TestEqual(TEXT("Set raised no error"), Exception, FString());
+
+		const TOptional<FMVVMViewBindingSource> SetSource = FindSource(TEXT("Value"));
+		if (TestTrue(TEXT("ListWidgetViewBindings reports Value"), SetSource.IsSet()))
+		{
+			TestEqual(TEXT("Read-back value"), SetSource->Path, FString(TEXT("0.5")));
+			TestTrue(TEXT("Read-back is a literal"), SetSource->bIsLiteralValue);
+		}
 	});
 }
 

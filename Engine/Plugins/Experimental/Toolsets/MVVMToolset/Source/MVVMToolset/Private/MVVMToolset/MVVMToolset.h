@@ -358,6 +358,8 @@ struct FMVVMBindingConversionResult
 	  - Create, list, and remove property-to-property view bindings between
 	    widgets, ViewModels, and the WidgetBlueprint itself, optionally selecting
 	    a conversion function when types don't match.
+	  - Set literal values on a binding's conversion function arguments, or unbind
+	    an argument from its property path.
 	  - Create event bindings from widget multicast delegates to ViewModel
 	    handlers, and enumerate the events available to bind.
 	  - Create, list, and remove conditions that run a destination when a source
@@ -470,6 +472,33 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
 	static bool SetBindingMode(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingID, EMVVMBindingMode Mode);
+
+	/*
+	Sets a literal value on an input pin of a binding's conversion function, then recompiles the WidgetBlueprint.
+	A pin bound to a property path must be cleared first with ClearConversionFunctionArgumentPath. If the recompile fails
+	the value is kept; use CompileWidgetBlueprint to read the errors. Not supported during PIE.
+
+	@param WidgetBlueprint - WidgetBlueprint to use
+	@param BindingID - The guid of the binding to change
+	@param ArgumentName - ArgumentName from ListWidgetViewBindings. Edits to split struct sub-pins (e.g. "InVector_X") may be lost on reload.
+	@param Value - "true"/"false" for bool, a decimal integer for int/int64, a number for float, any text for name/string (empty resets to default)
+	@param bSourceToDestination - True for the source-to-destination conversion, false for destination-to-source
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
+	static void SetConversionFunctionArgumentLiteral(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingID, const FString& ArgumentName, const FString& Value, bool bSourceToDestination = true);
+
+	/*
+	Removes the property path bound to an input pin of a binding's conversion function, resetting the pin to its default
+	literal, then recompiles the WidgetBlueprint. The compiler does not warn if the cleared pin carried the binding's source
+	value. If the recompile fails the edit is kept; use CompileWidgetBlueprint to read the errors. Not supported during PIE.
+
+	@param WidgetBlueprint - WidgetBlueprint to use
+	@param BindingID - The guid of the binding to change
+	@param ArgumentName - ArgumentName from ListWidgetViewBindings
+	@param bSourceToDestination - True for the source-to-destination conversion, false for destination-to-source
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
+	static void ClearConversionFunctionArgumentPath(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingID, const FString& ArgumentName, bool bSourceToDestination = true);
 
 	/*
 	Lists the bindable property paths available on a widget (binding source/destination candidates).

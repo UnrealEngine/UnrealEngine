@@ -22,6 +22,7 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/KismetNameValidators.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
 #include "Templates/ValueOrError.h"
@@ -46,6 +47,8 @@
 #include "ToolsetRegistry/ToolsetPermissionProvider.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MVVMToolset)
+
+DEFINE_LOG_CATEGORY_STATIC(LogMVVMToolset, Log, All);
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -809,6 +812,120 @@ bool UMVVMToolset::SetBindingMode(UWidgetBlueprint* WidgetBlueprint, const FGuid
 	return true;
 }
 
+void UMVVMToolset::SetConversionFunctionArgumentLiteral(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingID, const FString& ArgumentName, const FString& Value, bool bSourceToDestination)
+{
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetConversionFunctionArgumentLiteral: Not supported during PIE."));
+
+		return;
+	}
+
+	const TCHAR* FailurePrefix = TEXT("Failed to set conversion function argument");
+
+	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+	if (!IsValid(MVVMEditorSubsystem))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. UMVVMEditorSubsystem not loaded."), FailurePrefix, *ArgumentName));
+		
+		return;
+	}
+
+	FText Error;
+	if (!MVVMEditorSubsystem->SetConversionFunctionArgumentLiteral(WidgetBlueprint, BindingID, ArgumentName, Value, bSourceToDestination, Error))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. %s"), FailurePrefix, *ArgumentName, *Error.ToString()));
+		
+		return;
+	}
+
+	// Only an edit marks the blueprint as modified. A failed compile keeps the edit; the caller reads the errors with CompileWidgetBlueprint.
+	if (!WidgetBlueprint->IsUpToDate())
+	{
+		FKismetEditorUtilities::CompileBlueprint(WidgetBlueprint, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+		if (WidgetBlueprint->Status == BS_Error)
+		{
+			UE_LOGF(LogMVVMToolset, Warning, "Conversion function argument '%ls' was edited, but widget blueprint '%ls' failed to compile. Use CompileWidgetBlueprint to read the errors.", *ArgumentName, *WidgetBlueprint->GetPathName());
+		}
+	}
+}
+
+void UMVVMToolset::ClearConversionFunctionArgumentPath(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingID, const FString& ArgumentName, bool bSourceToDestination)
+{
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("ClearConversionFunctionArgumentPath: Not supported during PIE."));
+
+		return;
+	}
+
+	const TCHAR* FailurePrefix = TEXT("Failed to clear the path of conversion function argument");
+
+	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+	if (!IsValid(MVVMEditorSubsystem))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. UMVVMEditorSubsystem not loaded."), FailurePrefix, *ArgumentName));
+
+		return;
+	}
+
+	UMVVMBlueprintView* View = GetWidgetView(WidgetBlueprint);
+	if (!IsValid(View))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. Invalid MVVM View."), FailurePrefix, *ArgumentName));
+
+		return;
+	}
+
+	FMVVMBlueprintViewBinding* Binding = View->GetBinding(BindingID);
+	if (Binding == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. Invalid BindingId '%s'."), FailurePrefix, *ArgumentName, *BindingID.ToString()));
+
+		return;
+	}
+
+	if (Binding->Conversion.GetConversionFunction(bSourceToDestination) == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. The binding has no %s conversion function."), FailurePrefix, *ArgumentName, bSourceToDestination ? TEXT("source to destination") : TEXT("destination to source")));
+
+		return;
+	}
+
+	TArray<FString> Segments;
+	ArgumentName.ParseIntoArray(Segments, TEXT("."));
+	TArray<FName> Names;
+	for (const FString& Segment : Segments)
+	{
+		Names.Add(FName(*Segment));
+	}
+	const FMVVMBlueprintPinId PinId(MoveTemp(Names));
+
+	const UEdGraphPin* Pin = PinId.GetNames().Num() > 0 ? MVVMEditorSubsystem->GetConversionFunctionArgumentPin(WidgetBlueprint, *Binding, PinId, bSourceToDestination) : nullptr;
+	if (Pin == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. The conversion function has no such input pin."), FailurePrefix, *ArgumentName));
+
+		return;
+	}
+
+	if (Pin->LinkedTo.Num() == 0)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. The pin is not bound to a property path."), FailurePrefix, *ArgumentName));
+
+		return;
+	}
+
+	MVVMEditorSubsystem->SetPathForConversionFunctionArgument(WidgetBlueprint, *Binding, PinId, FMVVMBlueprintPropertyPath(), bSourceToDestination);
+
+	// A failed compile keeps the edit; the caller reads the errors with CompileWidgetBlueprint.
+	FKismetEditorUtilities::CompileBlueprint(WidgetBlueprint, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+	if (WidgetBlueprint->Status == BS_Error)
+	{
+		UE_LOGF(LogMVVMToolset, Warning, "Conversion function argument '%ls' was edited, but widget blueprint '%ls' failed to compile. Use CompileWidgetBlueprint to read the errors.", *ArgumentName, *WidgetBlueprint->GetPathName());
+	}
+}
+
 TArray<FString> UMVVMToolset::ListBindableWidgetProperties(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget)
 {
 	if (!IsValid(WidgetBlueprint))
@@ -1068,7 +1185,7 @@ void UMVVMToolset::SetWidgetViewConfig(UWidgetBlueprint* WidgetBlueprint, const 
 	const bool bClampedInitializeBindings = Configuration.bInitializeBindingsOnConstruct && Configuration.bInitializeSourcesOnConstruct;
 	if (bClampedInitializeBindings != Configuration.bInitializeBindingsOnConstruct)
 	{
-		UE_LOGF(LogTemp, Warning, "SetWidgetViewConfig on '%ls': bInitializeBindingsOnConstruct forced to false because bInitializeSourcesOnConstruct is false.", *WidgetBlueprint->GetPathName());
+		UE_LOGF(LogMVVMToolset, Warning, "SetWidgetViewConfig on '%ls': bInitializeBindingsOnConstruct forced to false because bInitializeSourcesOnConstruct is false.", *WidgetBlueprint->GetPathName());
 	}
 
 	WidgetBlueprint->Modify();
