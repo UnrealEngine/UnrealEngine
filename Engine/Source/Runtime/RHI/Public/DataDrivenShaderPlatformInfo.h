@@ -61,6 +61,7 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 bRequiresVendorExtensionsForAtomics : 1;
 	uint32 bSupportsNanite : 1;
 	uint32 bSupportsLumenGI : 1;
+	uint32 bSupportsHeterogeneousVolumes : 1;
 	uint32 bSupportsSSDIndirect : 1;
 	uint32 bSupportsTemporalHistoryUpscale : 1;
 	uint32 bSupportsRTIndexFromVS : 1;
@@ -551,6 +552,12 @@ public:
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsLumenGI;
+	}
+
+	static inline const bool GetSupportsHeterogeneousVolumes(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return Infos[Platform].bSupportsHeterogeneousVolumes;
 	}
 
 	static inline const bool GetSupportsSSDIndirect(const FStaticShaderPlatform Platform)

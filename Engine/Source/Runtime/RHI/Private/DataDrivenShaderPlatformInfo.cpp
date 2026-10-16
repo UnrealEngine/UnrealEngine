@@ -254,6 +254,7 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	GET_SECTION_BOOL_HELPER(bRequiresVendorExtensionsForAtomics);
 	GET_SECTION_BOOL_HELPER(bSupportsNanite);
 	GET_SECTION_BOOL_HELPER(bSupportsLumenGI);
+	GET_SECTION_BOOL_HELPER(bSupportsHeterogeneousVolumes);
 	GET_SECTION_BOOL_HELPER(bSupportsSSDIndirect);
 	GET_SECTION_BOOL_HELPER(bSupportsTemporalHistoryUpscale);
 	GET_SECTION_BOOL_HELPER(bSupportsRTIndexFromVS);
@@ -586,6 +587,7 @@ void FGenericDataDrivenShaderPlatformInfo::UpdatePreviewPlatforms()
 				// Settings that should be kept true if the runtime also supports it.
 				PREVIEW_DISABLE_IF_RUNTIME_UNSUPPORTED(bSupportsNanite);
 				PREVIEW_DISABLE_IF_RUNTIME_UNSUPPORTED(bSupportsLumenGI);
+				PREVIEW_DISABLE_IF_RUNTIME_UNSUPPORTED(bSupportsHeterogeneousVolumes);
 				PREVIEW_DISABLE_IF_RUNTIME_UNSUPPORTED(bSupportsPrimitiveShaders);
 				PREVIEW_DISABLE_IF_RUNTIME_UNSUPPORTED(bSupportsUInt64ImageAtomics);
 				PREVIEW_DISABLE_IF_RUNTIME_UNSUPPORTED(bSupportsGen5TemporalAA);

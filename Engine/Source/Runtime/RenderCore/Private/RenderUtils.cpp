@@ -1567,8 +1567,7 @@ bool DoesRuntimeSupportHeterogeneousVolumes(EShaderPlatform Platform)
 bool DoesPlatformSupportHeterogeneousVolumes(EShaderPlatform Platform)
 {
 	return IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5)
-		// TODO:
-		// && FDataDrivenShaderPlatformInfo::GetSupportsHeterogeneousVolumes(Platform)
+		&& FDataDrivenShaderPlatformInfo::GetSupportsHeterogeneousVolumes(Platform)
 		&& !IsForwardShadingEnabled(Platform);
 }
 
