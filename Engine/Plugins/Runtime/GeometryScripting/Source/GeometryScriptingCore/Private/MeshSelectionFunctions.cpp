@@ -352,7 +352,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::SelectMeshElementsB
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOGF(LogGeometry, Warning, "CreateMeshSelectionByPolygroup: TargetMesh is Null");
+		UE_LOGF(LogGeometry, Warning, "SelectMeshElementsByPolygroup: TargetMesh is Null");
 		return TargetMesh;
 	}
 
@@ -367,9 +367,9 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::SelectMeshElementsB
 		}
 		else
 		{
-			if (!ReadMesh.HasAttributes() || ReadMesh.Attributes()->NumPolygroupLayers() <= GroupLayer.ExtendedLayerIndex)
+			if (!GroupLayer.CheckExists(ReadMesh))
 			{
-				UE_LOGF(LogGeometry, Warning, "CreateMeshSelectionByPolygroup: Requested Polygroup Layer (%d) not found", GroupLayer.ExtendedLayerIndex);
+				UE_LOGF(LogGeometry, Warning, "SelectMeshElementsByPolygroup: Requested Polygroup Layer (%d) not found", GroupLayer.ExtendedLayerIndex);
 				return;
 			}
 
@@ -1222,7 +1222,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::SelectMeshPolyGroup
 		}
 		else
 		{
-			if (!Mesh.HasAttributes() || Mesh.Attributes()->NumPolygroupLayers() <= GroupLayer.ExtendedLayerIndex)
+			if (!GroupLayer.CheckExists(Mesh))
 			{
 				UE_LOGF(LogGeometry, Warning, "SelectMeshPolyGroupBoundaryEdges: Requested Polygroup Layer (%d) not found", GroupLayer.ExtendedLayerIndex);
 				return;

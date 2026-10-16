@@ -5,6 +5,7 @@
 
 #include "Curve/GeneralPolygon2.h"
 #include "CompGeom/ConvexDecomposition3.h"
+#include "Polygroups/PolygroupSet.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryScriptTypes)
 
@@ -105,6 +106,12 @@ void FGeometryScriptSphereCovering::Reset()
 		Spheres = MakeShared<UE::Geometry::FSphereCovering>();
 	}
 	Spheres->Reset();
+}
+
+
+bool FGeometryScriptGroupLayer::CheckExists(const UE::Geometry::FDynamicMesh3& Mesh) const
+{
+	return UE::Geometry::FPolygroupLayer{ bDefaultLayer, ExtendedLayerIndex }.CheckExists(&Mesh);
 }
 
 
