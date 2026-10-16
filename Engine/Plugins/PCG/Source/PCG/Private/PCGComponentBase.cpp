@@ -1021,7 +1021,7 @@ FPCGGridDescriptor UPCGComponentBase::MakeGridDescriptor(uint32 InGridSize, bool
 		.SetIsRuntime(bIsRuntime)
 		.SetGridOffset(GetGridCellOffset());
 
-	// Runtime-generated partition actors carry no data layers or HLOD layer, hence no hash either.
+	// Runtime-generated partition actors are managed by PCG rather than World Partition, so they carry no WP targeting settings.
 	if (!bIsRuntime)
 	{
 #if WITH_EDITORONLY_DATA
@@ -1033,6 +1033,7 @@ FPCGGridDescriptor UPCGComponentBase::MakeGridDescriptor(uint32 InGridSize, bool
 		{
 			GridDescriptor.SetDataLayerAssets(GetOwner()->GetDataLayerAssets());
 			GridDescriptor.SetHLODLayer(GetOwner()->GetHLODLayer());
+			GridDescriptor.SetRuntimeGrid(UWorld::IsPartitionedWorld(GetWorld()) ? GetOwner()->GetRuntimeGrid() : NAME_None);
 		}
 #else
 		GridDescriptor.SetRuntimeHash(GetRuntimeGridDescriptorHash());

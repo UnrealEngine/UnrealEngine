@@ -13,8 +13,20 @@
 
 namespace PCGGridDescriptor
 {
-	void Serialize(FArchive& Ar, const TArray<TSoftObjectPtr<UDataLayerAsset>>& InDataLayerAssets, TSoftObjectPtr<UHLODLayer> InHLODLayer)
+	void Serialize(FArchive& Ar, const TArray<TSoftObjectPtr<UDataLayerAsset>>& InDataLayerAssets, TSoftObjectPtr<UHLODLayer> InHLODLayer, FName InRuntimeGrid)
 	{
+		// Retain the legacy serialization when no runtime grid is assigned so existing descriptor hashes and partition actor names do not change.
+		// Could probably promote this to an object version we make further additions to the descriptor in the future.
+		const bool bLegacyHash = InRuntimeGrid.IsNone();
+
+		if (!bLegacyHash)
+		{
+			// MIN_int32 cannot be a valid serialized FString length, distinguishing this format from the legacy string sequence.
+			int32 RuntimeGridFormatMarker = MIN_int32;
+			int32 DataLayerCount = InDataLayerAssets.Num();
+			Ar << RuntimeGridFormatMarker << DataLayerCount;
+		}
+
 		for (const TSoftObjectPtr<UDataLayerAsset>& DataLayerAsset : InDataLayerAssets)
 		{
 			FString DataLayerAssetString = DataLayerAsset.ToString();
@@ -26,6 +38,18 @@ namespace PCGGridDescriptor
 			FString HLODAssetString = InHLODLayer.ToString();
 			Ar << HLODAssetString;
 		}
+		else if (!bLegacyHash)
+		{
+			bool bHasHLODLayer = false;
+			Ar << bHasHLODLayer;
+		}
+
+		if (!bLegacyHash)
+		{
+			// FName equality ignores case; actor names and hashes must do the same across editor sessions.
+			FString RuntimeGridString = InRuntimeGrid.ToString().ToLower();
+			Ar << RuntimeGridString;
+		}
 	}
 }
 
@@ -35,7 +59,7 @@ bool FPCGGridDescriptor::operator==(const FPCGGridDescriptor& Other) const
 	if (GridSize == Other.GridSize && bIs2DGrid == Other.bIs2DGrid && bIsRuntime == Other.bIsRuntime && RuntimeHash == Other.RuntimeHash && GridOffset == Other.GridOffset)
 	{
 #if WITH_EDITORONLY_DATA
-		return DataLayerAssets == Other.DataLayerAssets && HLODLayer == Other.HLODLayer;
+		return DataLayerAssets == Other.DataLayerAssets && HLODLayer == Other.HLODLayer && RuntimeGrid == Other.RuntimeGrid;
 #else
 		return true;
 #endif
@@ -54,7 +78,7 @@ uint32 FPCGGridDescriptor::ComputeHash() const
 
 #if WITH_EDITORONLY_DATA	
 	// Hashing of Editor only properties
-	PCGGridDescriptor::Serialize(Ar, DataLayerAssets, HLODLayer);
+	PCGGridDescriptor::Serialize(Ar, DataLayerAssets, HLODLayer, RuntimeGrid);
 #endif
 
 	return Ar.GetCrc();
@@ -63,13 +87,13 @@ uint32 FPCGGridDescriptor::ComputeHash() const
 #if WITH_EDITOR
 uint32 FPCGGridDescriptor::GetRuntimeHash() const
 {
-	if (DataLayerAssets.IsEmpty())
+	if (DataLayerAssets.IsEmpty() && RuntimeGrid.IsNone())
 	{
 		return 0;
 	}
 
 	FArchiveCrc32 Ar;
-	PCGGridDescriptor::Serialize(Ar, DataLayerAssets, HLODLayer);
+	PCGGridDescriptor::Serialize(Ar, DataLayerAssets, HLODLayer, RuntimeGrid);
 	return Ar.GetCrc();
 }
 
@@ -136,10 +160,10 @@ FString FPCGGridDescriptor::GetPartitionActorName(const FIntVector& GridCoords) 
 	}
 
 #if WITH_EDITORONLY_DATA
-	// For Data Layer Instances, build a hash to add as a suffix
+	// Distinguish output targeting different data layers, HLOD layers or runtime grids.
 	{
 		FArchiveCrc32 Ar;
-		PCGGridDescriptor::Serialize(Ar, DataLayerAssets, HLODLayer);
+		PCGGridDescriptor::Serialize(Ar, DataLayerAssets, HLODLayer, RuntimeGrid);
 		
 		uint32 NameHash = Ar.GetCrc();
 		if (NameHash != 0)

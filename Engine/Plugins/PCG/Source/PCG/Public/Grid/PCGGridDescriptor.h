@@ -39,6 +39,9 @@ private:
 
 	UPROPERTY()
 	TSoftObjectPtr<UHLODLayer> HLODLayer;
+
+	UPROPERTY()
+	FName RuntimeGrid;
 #endif // WITH_EDITORONLY_DATA
 		
 	// Some descriptor properties do not exist in non editor builds / game worlds. This is the hash that represents those editor only properties.
@@ -82,6 +85,10 @@ public:
 
 	FPCGGridDescriptor& SetHLODLayer(const TSoftObjectPtr<UHLODLayer>& InHLODLayer) { check(!Hash.IsSet()); HLODLayer = InHLODLayer; return *this; }
 	const TSoftObjectPtr<UHLODLayer>& GetHLODLayer() const { return HLODLayer; }
+
+	/** Selects the World Partition runtime grid for editor-generated output; None leaves the choice to World Partition. */
+	FPCGGridDescriptor& SetRuntimeGrid(FName InRuntimeGrid) { check(!Hash.IsSet()); RuntimeGrid = InRuntimeGrid; return *this; }
+	FName GetRuntimeGrid() const { return RuntimeGrid; }
 #endif // WITH_EDITOR
 
 	bool operator==(const FPCGGridDescriptor& Other) const;

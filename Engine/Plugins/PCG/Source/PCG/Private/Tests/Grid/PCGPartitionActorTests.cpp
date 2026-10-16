@@ -19,7 +19,10 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
+#include "Serialization/ArchiveCrc32.h"
+#include "Serialization/ObjectWriter.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "UObject/PropertyPortFlags.h"
 #include "UObject/UnrealType.h"
 #include "WorldPartition/ActorDescContainerInstance.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
@@ -787,6 +790,330 @@ bool FPCGSerializedPartitionPreviewOffsetCleanupTest::RunTest(const FString&)
 	for (const TWeakObjectPtr<UPCGComponent>& Local : RetainedLocals)
 	{
 		TestTrue("Saved local component survives preview grid change", Local.IsValid());
+	}
+
+	return true;
+}
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGPartitionRuntimeGridDescriptorTest, FPCGTestBaseClass, "Plugins.PCG.Partitioning.RuntimeGridDescriptor", PCGTestsCommon::TestFlags)
+
+bool FPCGPartitionRuntimeGridDescriptorTest::RunTest(const FString&)
+{
+	PCGTestsCommon::FRuntimeGenTestWorldConfig Config;
+	Config.bCreateEditorWorld = true;
+	Config.bCreateWorldPartition = true;
+	PCGTestsCommon::FRuntimeGenTestWorld Fixture(Config);
+	TestTrue("Test world has World Partition", Fixture.World->IsPartitionedWorld());
+	Fixture.Component->GenerationTrigger = EPCGComponentGenerationTrigger::GenerateOnDemand;
+	Fixture.Component->SetGraph(Fixture.Graph.Get());
+	AActor* Owner = Fixture.Component->GetOwner();
+	TestNotNull("Source actor", Owner);
+
+	if (Owner == nullptr)
+	{
+		return false;
+	}
+
+	const FPCGGridDescriptor DefaultDescriptor = Fixture.Component->GetGridDescriptor(400);
+	TestTrue("Default target remains None", DefaultDescriptor.GetRuntimeGrid().IsNone());
+	TestEqual("Default partition name is unchanged", DefaultDescriptor.GetPartitionActorName(FIntVector::ZeroValue), FString(TEXT("PCGPartitionGridActor_400_0_0")));
+	TestEqual("Default runtime hash is unchanged", DefaultDescriptor.GetRuntimeHash(), 0u);
+
+	TSet<FPCGGridDescriptor> Descriptors;
+	Descriptors.Add(DefaultDescriptor);
+	TSet<uint32> RuntimeHashes;
+	UActorDescContainerInstance* Container = NewObject<UActorDescContainerInstance>(Fixture.World.Get());
+	UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(Fixture.World.Get());
+	TestNotNull("PCG subsystem", Subsystem);
+
+	if (Subsystem == nullptr)
+	{
+		return false;
+	}
+
+	for (FName RuntimeGrid : { FName("NearGrid"), FName("FarGrid") })
+	{
+		Owner->SetRuntimeGrid(RuntimeGrid);
+		const FPCGGridDescriptor Descriptor = Fixture.Component->GetGridDescriptor(400);
+		TestEqual("Source runtime grid reaches descriptor", Descriptor.GetRuntimeGrid(), RuntimeGrid);
+		TestFalse("Each target has a distinct identity", Descriptors.Contains(Descriptor));
+		Descriptors.Add(Descriptor);
+		TestNotEqual("Grid-only targeting survives runtime hashing", Descriptor.GetRuntimeHash(), 0u);
+		TestNotEqual("Grid targeting distinguishes partition names", Descriptor.GetPartitionActorName(FIntVector::ZeroValue), DefaultDescriptor.GetPartitionActorName(FIntVector::ZeroValue));
+
+		const FPCGGridDescriptor LowercaseDescriptor = FPCGGridDescriptor().SetGridSize(400).SetRuntimeGrid(FName(*RuntimeGrid.ToString().ToLower()));
+		TestTrue("Grid names compare without case", Descriptor == LowercaseDescriptor);
+		TestEqual("Equal grid names have equal hashes", GetTypeHash(Descriptor), GetTypeHash(LowercaseDescriptor));
+		TestEqual("Equal grid names have equal actor names", Descriptor.GetPartitionActorName(FIntVector::ZeroValue), LowercaseDescriptor.GetPartitionActorName(FIntVector::ZeroValue));
+
+		APCGPartitionActor* Partition = Subsystem->FindOrCreatePCGPartitionActor(Descriptor, FIntVector::ZeroValue);
+		TestNotNull("Partition actor", Partition);
+
+		if (Partition == nullptr)
+		{
+			return false;
+		}
+
+		TestEqual("Partition inherits runtime grid", Partition->GetRuntimeGrid(), RuntimeGrid);
+		TestTrue("Loaded actor retains descriptor", Partition->GetGridDescriptor() == Descriptor);
+		TestEqual("Same target reuses its partition", Subsystem->FindOrCreatePCGPartitionActor(Descriptor, FIntVector::ZeroValue), Partition);
+
+		TUniquePtr<FWorldPartitionActorDesc> ActorDesc = Partition->CreateActorDesc();
+		TestNotNull("Actor descriptor", ActorDesc.Get());
+
+		if (ActorDesc == nullptr)
+		{
+			return false;
+		}
+
+		FWorldPartitionActorDescInitData InitData;
+		InitData.SetNativeClass(APCGPartitionActor::StaticClass()).SetPackageName(Partition->GetPackage()->GetFName()).SetActorPath(FSoftObjectPath(Partition));
+		ActorDesc->SerializeTo(InitData.GetSerializedData());
+		FPCGPartitionActorDesc Restored;
+		static_cast<FWorldPartitionActorDesc&>(Restored).Init(InitData);
+		FWorldPartitionActorDescInstance Instance(Container, &Restored);
+		TestTrue("Unloaded actor metadata retains runtime grid identity", Restored.GetGridDescriptor(&Instance) == Descriptor);
+
+		// Exercise the descriptor paths used after editor-only targeting fields are stripped from cooked actors.
+		TArray<uint8> ComponentData;
+		FObjectWriter Writer(Fixture.Component.Get(), ComponentData, false, false, true, PPF_DuplicateForPIE);
+		Fixture.World->WorldType = EWorldType::PIE;
+		const FPCGGridDescriptor RuntimeDescriptor = Fixture.Component->GetGridDescriptor(400);
+		TestTrue("PIE component and partition identities match", RuntimeDescriptor == Partition->GetGridDescriptor());
+		TestEqual("PIE component and partition hashes match", GetTypeHash(RuntimeDescriptor), GetTypeHash(Partition->GetGridDescriptor()));
+		TestFalse("Different runtime targets remain separate in PIE", RuntimeHashes.Contains(GetTypeHash(RuntimeDescriptor)));
+		RuntimeHashes.Add(GetTypeHash(RuntimeDescriptor));
+		Fixture.World->WorldType = EWorldType::Editor;
+	}
+
+	Fixture.Component->GenerationTrigger = EPCGComponentGenerationTrigger::GenerateAtRuntime;
+	const FPCGGridDescriptor RuntimeGeneratedDescriptor = Fixture.Component->GetGridDescriptor(400);
+	TestTrue("Runtime generation remains managed by PCG", RuntimeGeneratedDescriptor.IsRuntime());
+	TestTrue("Runtime generation ignores source WP grid", RuntimeGeneratedDescriptor.GetRuntimeGrid().IsNone());
+	TestEqual("Runtime generation has no WP targeting hash", RuntimeGeneratedDescriptor.GetRuntimeHash(), 0u);
+
+	return true;
+}
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGPartitionRuntimeGridChangeTest, FPCGTestBaseClass, "Plugins.PCG.Partitioning.RuntimeGridChange", PCGTestsCommon::TestFlags)
+
+bool FPCGPartitionRuntimeGridChangeTest::RunTest(const FString&)
+{
+	PCGTestsCommon::FRuntimeGenTestWorldConfig Config;
+	Config.bCreateEditorWorld = true;
+	Config.bCreateWorldPartition = true;
+	PCGTestsCommon::FRuntimeGenTestWorld Fixture(Config);
+	TestTrue("Test world has World Partition", Fixture.World->IsPartitionedWorld());
+	Fixture.Component->GenerationTrigger = EPCGComponentGenerationTrigger::GenerateOnDemand;
+	Fixture.Component->bOnlyTrackItself = true;
+	TArray<FTransform> Points = { FTransform(FVector(-50.0, -50.0, 0.0)), FTransform(FVector(50.0, 50.0, 0.0)) };
+	UPCGNode* PointsNode = PCGTestsCommon::AddCreatePointsNode(Fixture.Graph.Get(), Points);
+	TestNotNull("Points node", PointsNode);
+
+	if (PointsNode == nullptr)
+	{
+		return false;
+	}
+
+	Fixture.Graph->AddEdge(PointsNode, PCGPinConstants::DefaultOutputLabel, Fixture.Graph->GetOutputNode(), PCGPinConstants::DefaultOutputLabel);
+	Fixture.Start();
+	Fixture.Component->GenerateLocal(/*bForce=*/true);
+
+	const auto IsGeneratedOnGrid = [&Fixture](FName RuntimeGrid)
+	{
+		const TArray<UPCGComponent*> Locals = Fixture.GetLocalComponents();
+		if (!Fixture.Component->bGenerated || Fixture.Component->IsGenerating() || Fixture.Component->IsRefreshInProgress() || Locals.Num() != 4)
+		{
+			return false;
+		}
+
+		for (const UPCGComponent* Local : Locals)
+		{
+			if (Local == nullptr)
+			{
+				return false;
+			}
+
+			const AActor* Partition = Local->GetOwner();
+			if (Partition == nullptr)
+			{
+				return false;
+			}
+
+			if (!Local->bGenerated || Local->IsGenerating() || Partition->GetRuntimeGrid() != RuntimeGrid)
+			{
+				return false;
+			}
+		}
+
+		return true;
+	};
+
+	if (!Fixture.TickUntil(*this, TEXT("generation on the default grid"), [&IsGeneratedOnGrid]() { return IsGeneratedOnGrid(NAME_None); }))
+	{
+		return false;
+	}
+
+	AActor* Owner = Fixture.Component->GetOwner();
+	FProperty* Property = FindFProperty<FProperty>(AActor::StaticClass(), AActor::GetRuntimeGridPropertyName());
+	TestNotNull("Source actor", Owner);
+	TestNotNull("Runtime grid property", Property);
+
+	if (Owner == nullptr || Property == nullptr)
+	{
+		return false;
+	}
+
+	for (FName RuntimeGrid : { FName("NearGrid"), FName("FarGrid"), FName() })
+	{
+		const bool bAutomaticRefresh = RuntimeGrid == FName("FarGrid");
+		Fixture.Component->bRegenerateInEditor = bAutomaticRefresh;
+		Owner->SetRuntimeGrid(RuntimeGrid);
+		FPropertyChangedEvent Event(Property, EPropertyChangeType::ValueSet);
+		Owner->PostEditChangeProperty(Event);
+
+		if (!bAutomaticRefresh)
+		{
+			// Manual generation must consume a grid change even when the editor declines automatic refresh.
+			Fixture.Component->GenerateLocal(/*bForce=*/true);
+		}
+
+		if (!Fixture.TickUntil(*this, TEXT("generation on the changed runtime grid"), [&IsGeneratedOnGrid, RuntimeGrid]() { return IsGeneratedOnGrid(RuntimeGrid); }))
+		{
+			return false;
+		}
+
+		int32 PartitionCount = 0;
+		for (TActorIterator<APCGPartitionActor> It(Fixture.World.Get()); It; ++It)
+		{
+			++PartitionCount;
+			TestEqual("Only the current target remains", It->GetRuntimeGrid(), RuntimeGrid);
+			TestTrue("Remaining partition has output", It->HasGraphInstances());
+		}
+
+		TestEqual("Obsolete partitions are retired", PartitionCount, 4);
+	}
+
+	return true;
+}
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGPartitionRuntimeGridNonWPTest, FPCGTestBaseClass, "Plugins.PCG.Partitioning.RuntimeGridNonWP", PCGTestsCommon::TestFlags)
+
+bool FPCGPartitionRuntimeGridNonWPTest::RunTest(const FString&)
+{
+	PCGTestsCommon::FRuntimeGenTestWorldConfig Config;
+	Config.bCreateEditorWorld = true;
+	PCGTestsCommon::FRuntimeGenTestWorld Fixture(Config);
+	TestFalse("Test world is not partitioned", Fixture.World->IsPartitionedWorld());
+	Fixture.Component->GenerationTrigger = EPCGComponentGenerationTrigger::GenerateOnDemand;
+	Fixture.Component->SetGraph(Fixture.Graph.Get());
+
+	AActor* Owner = Fixture.Component->GetOwner();
+	FActorSpawnParameters SpawnParameters;
+	SpawnParameters.ObjectFlags = RF_Transient;
+	AActor* OtherOwner = Fixture.World->SpawnActor<AActor>(SpawnParameters);
+	UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(Fixture.World.Get());
+	TestNotNull("Source owner", Owner);
+	TestNotNull("Other source owner", OtherOwner);
+	TestNotNull("PCG subsystem", Subsystem);
+
+	if (Owner == nullptr || OtherOwner == nullptr || Subsystem == nullptr)
+	{
+		return false;
+	}
+
+	UPCGComponent* OtherComponent = NewObject<UPCGComponent>(OtherOwner, NAME_None, RF_Transient, Fixture.Component.Get());
+	OtherOwner->AddInstanceComponent(OtherComponent);
+	OtherComponent->SetGraph(Fixture.Graph.Get());
+	Owner->SetRuntimeGrid("NearGrid");
+	OtherOwner->SetRuntimeGrid("FarGrid");
+	const FPCGGridDescriptor DefaultDescriptor = FPCGGridDescriptor().SetGridSize(400);
+	APCGPartitionActor* SharedPartition = Subsystem->FindOrCreatePCGPartitionActor(DefaultDescriptor, FIntVector::ZeroValue);
+	TestNotNull("Default partition actor", SharedPartition);
+
+	if (SharedPartition == nullptr)
+	{
+		return false;
+	}
+
+	for (UPCGComponent* Component : { Fixture.Component.Get(), OtherComponent })
+	{
+		const FPCGGridDescriptor Descriptor = Component->GetGridDescriptor(400);
+		TestTrue("Source WP grid is ignored", Descriptor == DefaultDescriptor);
+		TestEqual("Source WP grid does not change the hash", GetTypeHash(Descriptor), GetTypeHash(DefaultDescriptor));
+		TestEqual("Source WP grid does not change the actor name", Descriptor.GetPartitionActorName(FIntVector::ZeroValue), DefaultDescriptor.GetPartitionActorName(FIntVector::ZeroValue));
+		TestEqual("Different source grids reuse one PA", Subsystem->FindOrCreatePCGPartitionActor(Descriptor, FIntVector::ZeroValue), SharedPartition);
+	}
+
+	TestTrue("Created PA has no WP target", SharedPartition->GetRuntimeGrid().IsNone());
+	SharedPartition->SetRuntimeGrid("StaleGrid");
+	TestTrue("Stored PA grid is ignored outside WP", SharedPartition->GetGridDescriptor() == DefaultDescriptor);
+
+	int32 PartitionCount = 0;
+	for (TActorIterator<APCGPartitionActor> It(Fixture.World.Get()); It; ++It)
+	{
+		++PartitionCount;
+	}
+
+	TestEqual("Source grid assignments do not multiply PAs", PartitionCount, 1);
+	return true;
+}
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGRuntimeGridHashBoundariesTest, FPCGTestBaseClass, "Plugins.PCG.Partitioning.RuntimeGridHashBoundaries", PCGTestsCommon::TestFlags)
+
+bool FPCGRuntimeGridHashBoundariesTest::RunTest(const FString& Parameters)
+{
+	const TSoftObjectPtr<UDataLayerAsset> DataLayer(FSoftObjectPath(TEXT("/game/layers/foo.foo")));
+	const TSoftObjectPtr<UHLODLayer> HLODLayer(FSoftObjectPath(TEXT("/game/layers/foo.foo")));
+	const TArray<TSoftObjectPtr<UDataLayerAsset>> DataLayers = { DataLayer };
+	const FPCGGridDescriptor LayerOnly = FPCGGridDescriptor().SetGridSize(20000).SetDataLayerAssets(DataLayers);
+	const FPCGGridDescriptor GridOnly = FPCGGridDescriptor().SetGridSize(20000).SetRuntimeGrid("/game/layers/foo.foo");
+	const FPCGGridDescriptor LayerAndGrid = FPCGGridDescriptor().SetGridSize(20000).SetDataLayerAssets(DataLayers).SetRuntimeGrid("NearGrid");
+	const FPCGGridDescriptor HLODAndGrid = FPCGGridDescriptor().SetGridSize(20000).SetHLODLayer(HLODLayer).SetRuntimeGrid("NearGrid");
+
+	TestNotEqual("Data-layer path and grid name have distinct hashes", GetTypeHash(LayerOnly), GetTypeHash(GridOnly));
+	TestNotEqual("Data-layer path and grid name have distinct runtime hashes", LayerOnly.GetRuntimeHash(), GridOnly.GetRuntimeHash());
+	TestNotEqual("Data-layer path and grid name have distinct actor names", LayerOnly.GetPartitionActorName(FIntVector::ZeroValue), GridOnly.GetPartitionActorName(FIntVector::ZeroValue));
+	TestNotEqual("Data-layer and HLOD fields have distinct hashes with a grid", GetTypeHash(LayerAndGrid), GetTypeHash(HLODAndGrid));
+	TestNotEqual("Data-layer and HLOD fields have distinct runtime hashes with a grid", LayerAndGrid.GetRuntimeHash(), HLODAndGrid.GetRuntimeHash());
+	TestNotEqual("Data-layer and HLOD fields have distinct actor names with a grid", LayerAndGrid.GetPartitionActorName(FIntVector::ZeroValue), HLODAndGrid.GetPartitionActorName(FIntVector::ZeroValue));
+
+	// Reproduce the established encoding to protect identities of existing partitions with no runtime grid.
+	for (bool bHasDataLayer : { false, true })
+	{
+		for (bool bHasHLODLayer : { false, true })
+		{
+			FPCGGridDescriptor Descriptor = FPCGGridDescriptor().SetGridSize(20000);
+			FArchiveCrc32 LegacyTargetHash;
+			FArchiveCrc32 LegacyDescriptorHash;
+			uint32 GridSize = 20000;
+			bool bIs2DGrid = true;
+			bool bIsRuntime = false;
+			FVector GridOffset = FVector::ZeroVector;
+			LegacyDescriptorHash << GridSize << bIs2DGrid << bIsRuntime << GridOffset;
+
+			if (bHasDataLayer)
+			{
+				Descriptor.SetDataLayerAssets(DataLayers);
+				FString Path = DataLayer.ToString();
+				LegacyTargetHash << Path;
+				LegacyDescriptorHash << Path;
+			}
+
+			if (bHasHLODLayer)
+			{
+				Descriptor.SetHLODLayer(HLODLayer);
+				FString Path = HLODLayer.ToString();
+				LegacyTargetHash << Path;
+				LegacyDescriptorHash << Path;
+			}
+
+			const FString ExpectedName = LegacyTargetHash.GetCrc() == 0 ? TEXT("PCGPartitionGridActor_20000_0_0")
+				: FString::Printf(TEXT("PCGPartitionGridActor_20000_0_0_%X"), LegacyTargetHash.GetCrc());
+			TestEqual("None preserves descriptor hash", GetTypeHash(Descriptor), LegacyDescriptorHash.GetCrc());
+			TestEqual("None preserves runtime hash", Descriptor.GetRuntimeHash(), bHasDataLayer ? LegacyTargetHash.GetCrc() : 0u);
+			TestEqual("None preserves actor name", Descriptor.GetPartitionActorName(FIntVector::ZeroValue), ExpectedName);
+		}
 	}
 
 	return true;

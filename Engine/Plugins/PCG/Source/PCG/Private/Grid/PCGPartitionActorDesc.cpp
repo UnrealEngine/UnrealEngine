@@ -39,7 +39,8 @@ FPCGGridDescriptor FPCGPartitionActorDesc::GetGridDescriptor(const FWorldPartiti
 		.SetIs2DGrid(bUse2DGrid)
 		.SetGridOffset(GridOffset)
 		.SetIsRuntime(false)
-		.SetHLODLayer(TSoftObjectPtr<UHLODLayer>(GetHLODLayer()));
+		.SetHLODLayer(TSoftObjectPtr<UHLODLayer>(GetHLODLayer()))
+		.SetRuntimeGrid(GetRuntimeGrid());
 
 	TArray<TSoftObjectPtr<UDataLayerAsset>> DataLayerAssets;
 	// Because of deprecation DataLayerAssets in ActorDescs are stored in FNames (we can convert them to SoftObjectPtrs if IsUsingDataLayerAsset() returns true)

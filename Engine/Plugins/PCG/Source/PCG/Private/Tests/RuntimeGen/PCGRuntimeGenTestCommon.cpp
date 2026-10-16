@@ -61,7 +61,8 @@ FRuntimeGenTestWorld::FRuntimeGenTestWorld(const FRuntimeGenTestWorldConfig& Con
 	const FName WorldName = MakeUniqueObjectName(GetTransientPackage(), UWorld::StaticClass(), "PCGRuntimeGenTestWorld");
 	const UWorld::InitializationValues InitializationValues = UWorld::InitializationValues()
 		.InitializeScenes(false).CreatePhysicsScene(false).CreateNavigation(false).CreateAISystem(false)
-		.ShouldSimulatePhysics(false).CreateFXSystem(false).AllowAudioPlayback(false);
+		.ShouldSimulatePhysics(false).CreateFXSystem(false).AllowAudioPlayback(false)
+		.CreateWorldPartition(Config.bCreateWorldPartition);
 
 	World = UWorld::CreateWorld(WorldType, false, WorldName, GetTransientPackage(), false, GMaxRHIShaderPlatform, &InitializationValues);
 	check(World);

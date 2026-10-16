@@ -32,6 +32,7 @@ struct FRuntimeGenTestWorldConfig
 	EPCGHiGenGrid GridSize = EPCGHiGenGrid::Grid4;
 	bool bUse2DGrid = true;
 	bool bCreateEditorWorld = false;
+	bool bCreateWorldPartition = false;
 };
 
 /** Isolated, scene-free world for CPU runtime generation tests. Build Graph, then call Start(). */

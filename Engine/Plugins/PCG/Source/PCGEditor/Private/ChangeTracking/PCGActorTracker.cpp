@@ -4,6 +4,9 @@
 
 #include "ChangeTracking/PCGActorTracker.h"
 
+#include "PCGCommon.h"
+#include "PCGComponentBase.h"
+#include "PCGGraphExecutionStateInterface.h"
 #include "PCGTrackingManager.h"
 #include "PCGWorldActor.h"
 #include "Helpers/PCGHelpers.h"
@@ -568,6 +571,20 @@ bool FPCGActorTracker::OnObjectPropertyChanged(const UObject* InObject, FPropert
 	}
 
 	const bool bInteractiveChange = (InEvent.ChangeType == EPropertyChangeType::Interactive);
+	if (!bInteractiveChange && InObject == Actor && UWorld::IsPartitionedWorld(Actor->GetWorld()) && InEvent.GetPropertyName() == AActor::GetRuntimeGridPropertyName())
+	{
+		// Retire obsolete partitions even when they are unloaded or automatic regeneration is disabled.
+		TInlineComponentArray<UPCGComponentBase*> Components;
+		Actor->GetComponents(Components);
+		for (UPCGComponentBase* Component : Components)
+		{
+			if (Component->IsPartitioned() && !Component->IsLocalComponent() && !Component->GetExecutionState().IsManagedByRuntimeGenSystem())
+			{
+				Component->Refresh(EPCGChangeType::GenerationGrid);
+			}
+		}
+	}
+
 	// Special exception for actor tags, as we can't track otherwise an actor "losing" a tag
 	const bool bActorTagChange = (InEvent.Property && InEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(AActor, Tags));
 

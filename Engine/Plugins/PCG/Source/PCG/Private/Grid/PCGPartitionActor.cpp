@@ -369,8 +369,7 @@ FPCGGridDescriptor APCGPartitionActor::GetGridDescriptor() const
 		.SetIsRuntime(IsRuntimeGenerated())
 		.SetGridOffset(PCGGridOffset);
 
-	// Runtime generated Partition Actors should never have any Data Layer Assets / HLOD Layer assigned as they are spawned at runtime
-	// but skip this code anyways.
+	// Runtime-generated partition actors are managed by PCG rather than World Partition.
 	if (!IsRuntimeGenerated())
 	{
 #if WITH_EDITORONLY_DATA
@@ -382,6 +381,7 @@ FPCGGridDescriptor APCGPartitionActor::GetGridDescriptor() const
 		{
 			GridDescriptor.SetDataLayerAssets(GetDataLayerAssets());
 			GridDescriptor.SetHLODLayer(GetHLODLayer());
+			GridDescriptor.SetRuntimeGrid(UWorld::IsPartitionedWorld(GetWorld()) ? GetRuntimeGrid() : NAME_None);
 		}
 #else
 		GridDescriptor.SetRuntimeHash(RuntimeGridDescriptorHash);
@@ -785,7 +785,7 @@ bool APCGPartitionActor::CanEditChange(const FProperty* InProperty) const
 		return false;
 	}
 
-	if (InProperty && InProperty->GetFName() == AActor::GetHLODLayerPropertyName())
+	if (InProperty && (InProperty->GetFName() == AActor::GetHLODLayerPropertyName() || InProperty->GetFName() == AActor::GetRuntimeGridPropertyName()))
 	{
 		return false;
 	}
@@ -819,6 +819,7 @@ void APCGPartitionActor::PostCreation(const FPCGGridDescriptor& GridDescriptor)
 		DataLayerAssets = DescriptorDataLayerAssets;
 
 		SetHLODLayer(GridDescriptor.GetHLODLayer().LoadSynchronous());
+		SetRuntimeGrid(UWorld::IsPartitionedWorld(GetWorld()) ? GridDescriptor.GetRuntimeGrid() : NAME_None);
 	}
 
 	// Set only once upon creation, can't change for a Partition Actor
