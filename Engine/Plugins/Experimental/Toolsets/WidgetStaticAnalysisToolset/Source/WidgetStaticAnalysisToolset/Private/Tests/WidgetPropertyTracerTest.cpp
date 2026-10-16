@@ -14,6 +14,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/SlateWrapperTypes.h"
 #include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
 #include "Components/Widget.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphPin.h"
@@ -167,9 +168,13 @@ bool FWidgetPropertyTracerTest::AddBoolMemberVariable(FName VariableName)
 void FWidgetPropertyTracerTest::BuildTwoWidgetsWithVisibilityWrites()
 {
 	TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
+	UVerticalBox* Root = TestBP->WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("Root"));
 	UTextBlock* WidgetA = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("WidgetA"));
 	UTextBlock* WidgetB = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("WidgetB"));
-	TestBP->WidgetTree->RootWidget = WidgetA;
+	// Both widgets must be in the tree; the widget compiler skips orphans.
+	Root->AddChildToVerticalBox(WidgetA);
+	Root->AddChildToVerticalBox(WidgetB);
+	TestBP->WidgetTree->RootWidget = Root;
 	WidgetA->bIsVariable = true;
 	WidgetB->bIsVariable = true;
 	FKismetEditorUtilities::CompileBlueprint(TestBP);
@@ -221,9 +226,12 @@ void FWidgetPropertyTracerTest::Define()
 		It("does not misattribute a write when the widget only feeds the assigned value, not the write's target", [this]()
 		{
 			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerEngine_"), TestCounter);
+			UVerticalBox* Root = TestBP->WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("Root"));
 			UTextBlock* Text = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Solo"));
 			UTextBlock* Other = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Other"));
-			TestBP->WidgetTree->RootWidget = Text;
+			Root->AddChildToVerticalBox(Text);
+			Root->AddChildToVerticalBox(Other);
+			TestBP->WidgetTree->RootWidget = Root;
 			Text->bIsVariable = true;
 			Other->bIsVariable = true;
 			FKismetEditorUtilities::CompileBlueprint(TestBP);
@@ -899,49 +907,32 @@ void FWidgetPropertyTracerTest::Define()
 
 		It("keeps the same property name on two different widgets in one tree as two independent Winners groups, never flagging one widget's write Redundant/Conflict against another's", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
-			UTextBlock* WidgetA = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("WidgetA"));
-			UTextBlock* WidgetB = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("WidgetB"));
-			TestBP->WidgetTree->RootWidget = WidgetA;
-			WidgetA->bIsVariable = true;
-			WidgetB->bIsVariable = true;
-			FKismetEditorUtilities::CompileBlueprint(TestBP);
+			BuildTwoWidgetsWithVisibilityWrites();
 
-			UEdGraph* EventGraph = TestBP->UbergraphPages.Num() > 0 ? ToRawPtr(TestBP->UbergraphPages[0]) : nullptr;
-			TestNotNull(TEXT("EventGraph"), EventGraph);
-			if (!EventGraph)
-			{
-				return;
-			}
-
-			UK2Node_VariableGet* GetA = AddSelfVariableGetNode(EventGraph, TEXT("WidgetA"));
-			UK2Node_VariableSet* VarSetA = AddVariableSetNode(EventGraph, WidgetA->GetClass()->FindPropertyByName(TEXT("Visibility")));
-			VarSetA->FindPin(UEdGraphSchema_K2::PN_Self)->MakeLinkTo(GetA->GetValuePin());
-			UK2Node_Event* MouseEvent = AddOverrideEventNode(EventGraph, TEXT("OnMouseButtonDown"), UUserWidget::StaticClass());
-			MouseEvent->FindPin(UEdGraphSchema_K2::PN_Then)->MakeLinkTo(VarSetA->FindPin(UEdGraphSchema_K2::PN_Execute));
-
-			UK2Node_VariableGet* GetB = AddSelfVariableGetNode(EventGraph, TEXT("WidgetB"));
-			UK2Node_CallFunction* CallNodeB = AddCallFunctionNode(EventGraph, UWidget::StaticClass()->FindFunctionByName(TEXT("SetVisibility")));
-			CallNodeB->FindPin(UEdGraphSchema_K2::PN_Self)->MakeLinkTo(GetB->GetValuePin());
-			UK2Node_Event* ConstructEvent = AddOverrideEventNode(EventGraph, TEXT("Construct"), UUserWidget::StaticClass());
-			ConstructEvent->FindPin(UEdGraphSchema_K2::PN_Then)->MakeLinkTo(CallNodeB->FindPin(UEdGraphSchema_K2::PN_Execute));
-
+			// The panel root holding both widgets contributes its own NativeClassDefault group.
 			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(TestBP, TEXT("Visibility"));
-			TestEqual(TEXT("two independent Winners groups, one per widget"), Result.Winners.Num(), 2);
-			TestEqual(TEXT("two (widget, property) pairs traced"), Result.AvailablePropertyCount, 2);
-			TestEqual(TEXT("two Chains rows, one per widget, each its own single-entry chain"), Result.Chains.Num(), 2);
-			if (Result.Chains.Num() == 2)
+			TestEqual(TEXT("three independent Winners groups, one per widget (Root, WidgetA, WidgetB)"), Result.Winners.Num(), 3);
+			TestEqual(TEXT("three (widget, property) pairs traced"), Result.AvailablePropertyCount, 3);
+			TestEqual(TEXT("three Chains rows, one per widget, each its own single-entry chain"), Result.Chains.Num(), 3);
+
+			const auto ChainCount = [&Result](const TCHAR* WidgetName)
 			{
-				TestEqual(TEXT("WidgetA's own chain entry is scoped to WidgetA"), Result.Chains[0].WidgetName, FName(TEXT("WidgetA")));
-				TestEqual(TEXT("WidgetB's own chain entry is scoped to WidgetB"), Result.Chains[1].WidgetName, FName(TEXT("WidgetB")));
-			}
-			if (Result.Winners.Num() == 2)
+				return Result.Chains.FilterByPredicate([WidgetName](const FWidgetPropertyOverrideEntry& Entry) { return Entry.WidgetName == FName(WidgetName); }).Num();
+			};
+			TestEqual(TEXT("WidgetA has its own single-entry chain"), ChainCount(TEXT("WidgetA")), 1);
+			TestEqual(TEXT("WidgetB has its own single-entry chain"), ChainCount(TEXT("WidgetB")), 1);
+
+			const FWidgetPropertyWinner* WinnerA = Result.Winners.FindByPredicate([](const FWidgetPropertyWinner& Winner) { return Winner.WidgetName == FName(TEXT("WidgetA")); });
+			const FWidgetPropertyWinner* WinnerB = Result.Winners.FindByPredicate([](const FWidgetPropertyWinner& Winner) { return Winner.WidgetName == FName(TEXT("WidgetB")); });
+			TestNotNull(TEXT("WidgetA has its own Winner"), WinnerA);
+			TestNotNull(TEXT("WidgetB has its own Winner"), WinnerB);
+			if (WinnerA && WinnerB)
 			{
-				TestTrue(TEXT("both winners are certain (each is its widget's sole, unconditional write)"), Result.Winners[0].bCertain && Result.Winners[1].bCertain);
-				TestTrue(TEXT("WidgetA's winner names WidgetA"), Result.Winners[0].WinningSourceDetail.Contains(TEXT("WidgetA")));
-				TestTrue(TEXT("WidgetB's winner names WidgetB"), Result.Winners[1].WinningSourceDetail.Contains(TEXT("WidgetB")));
+				TestTrue(TEXT("both winners are certain (each is its widget's sole, unconditional write)"), WinnerA->bCertain && WinnerB->bCertain);
+				TestTrue(TEXT("WidgetA's winner names WidgetA"), WinnerA->WinningSourceDetail.Contains(TEXT("WidgetA")));
+				TestTrue(TEXT("WidgetB's winner names WidgetB"), WinnerB->WinningSourceDetail.Contains(TEXT("WidgetB")));
 			}
-			TestEqual(TEXT("no Flags at all, since neither widget's single-entry chain has anything to flag against the other"), Result.Flags.Num(), 0);
+			TestEqual(TEXT("no Flags at all, since no widget's single-entry chain has anything to flag against another's"), Result.Flags.Num(), 0);
 		});
 
 		It("limits the trace to the widget named by WidgetNameFilter", [this]()
