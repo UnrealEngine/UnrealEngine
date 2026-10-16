@@ -13,23 +13,9 @@
 #include "SkeletalRenderPublic.h"
 #include "SkinningCacheDefinitions.h"
 
-static_assert(SKINNING_INSTANCE_STATE_ENTRY_MASK == INSTANCE_LOD_OVERRIDE_PAYLOAD_MASK, "The raster entry is the instance state payload");
+static_assert((SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK | SKINNING_INSTANCE_STATE_CURRENT_POSE_HALF) == INSTANCE_LOD_OVERRIDE_PAYLOAD_MASK, "The raster entry and its current half are the instance state payload");
 
 CSV_DEFINE_CATEGORY(SkinningVisibility, true);
-
-static int32 GSkinningInstanceLOD = 1;
-static FAutoConsoleVariableRef CVarSkinningInstanceLOD(
-	TEXT("r.Skinning.InstanceLOD"),
-	GSkinningInstanceLOD,
-	TEXT("Instanced skinned mesh instances drawn from or traced through the skinning cache each select a LOD from their screen size (with the\n")
-	TEXT("skeletal mesh LOD settings), and instance culling draws each instance only at that LOD."),
-	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
-	{
-		// Whether the skinning cache serves primitives depends on it: every primitive registers again.
-		FGlobalComponentRecreateRenderStateContext Context;
-	}),
-	ECVF_RenderThreadSafe
-);
 
 static int32 GSkinningInstanceLODVisibility = 1;
 static FAutoConsoleVariableRef CVarSkinningInstanceLODVisibility(
@@ -87,11 +73,6 @@ namespace UE::SkinningCacheInstances::Private
 	}
 }
 
-bool UE::SkinningInstanceLOD::IsEnabled()
-{
-	return GSkinningInstanceLOD != 0;
-}
-
 bool UE::SkinningInstanceLOD::IsValidationEnabled()
 {
 #if !UE_BUILD_SHIPPING
@@ -141,6 +122,16 @@ void FSkinningCacheInstances::FreeRange(FInstanceRange& Range)
 	Range.FirstInstance = 0;
 	Range.NumInstances = 0;
 	Range.LayoutGeneration = ++LayoutGeneration;
+}
+
+void FSkinningCacheInstances::SetRangeLOD(const FInstanceRange& Range, uint8 LODIndex, float ScreenRadiusSquared)
+{
+	for (uint32 StateIndex = Range.FirstInstance; StateIndex < Range.FirstInstance + Range.NumInstances; ++StateIndex)
+	{
+		Instances[StateIndex].LODIndex = LODIndex;
+		Instances[StateIndex].ScreenRadiusSquared = ScreenRadiusSquared;
+		Instances[StateIndex].bIsVisible = true;
+	}
 }
 
 void FSkinningCacheInstances::ResizeRange(FInstanceRange& Range, uint32 NumInstances, uint8 InitialLOD)
@@ -300,7 +291,7 @@ void FSkinningCacheInstances::SelectLODs(TConstArrayView<FViewSnapshot> Views, T
 				const Views::FScreenRadii Radii = Views::ComputeScreenRadii(Sphere.Center, Sphere.Radius, ViewSnapshots, LODRadiusScale);
 
 				Instance.RayTracingRadiusSquared = Radii.RayTracing;
-				Instance.ScreenSize = Radii.LOD;
+				Instance.ScreenRadiusSquared = Radii.LOD;
 				LODIndex = LODSelection::SelectRasterLOD(Radii.LOD, Rules, Instance.LODIndex);
 
 				const bool bIsInViews = !bVisibilityEnabled || Views::IsInstanceInViews(Sphere.Center, Sphere.Radius, ViewSnapshots, RayTracingVisibilityRadius);
@@ -390,64 +381,73 @@ void FSkinningCacheInstances::ApplyVisibilityFeedback(TConstArrayView<const FIns
 	}
 }
 
-void FSkinningCacheInstances::Upload(FRDGBuilder& GraphBuilder)
+UE::Tasks::FTask FSkinningCacheInstances::Upload(FRDGBuilder& GraphBuilder, const FLayoutBounds& Bounds, const UE::Tasks::FTask& FillTask)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCacheInstances::Upload);
 
-	while (!StateRanges.IsEmpty() && StateRanges.Last().Y == 0)
-	{
-		StateRanges.Pop(EAllowShrinking::No);
-	}
+	const uint32 NumStateRangesBound = Bounds.NumStateRanges;
+	const int32 NumStatesBound = Bounds.NumStates;
 
 	// One buffer: each primitive's state range (two words), then the state words. The ranges' capacity only grows (powers of two); when it
 	// grows the states move up, so everything is uploaded again.
-	const int32 NumRanges = StateRanges.Num();
-	const int32 NumStates = StateAllocator.GetMaxSize();
-	const uint32 RangeCapacity = FMath::Max(UploadedRangeCapacity, FMath::RoundUpToPowerOfTwo(FMath::Max(uint32(NumRanges), 64u)));
+	const uint32 RangeCapacity = FMath::Max(UploadedRangeCapacity, FMath::RoundUpToPowerOfTwo(FMath::Max(NumStateRangesBound, 64u)));
 	const bool bUploadsAll = (RangeCapacity != UploadedRangeCapacity);
 	const int32 FirstStateWord = int32(2u * RangeCapacity);
+	const uint32 NumPreviousStateRanges = NumUploadedStateRanges;
 
-	TByteAddressBufferScatterUploader<uint32> Uploader;
-	UploadedStateRanges.SetNum(NumRanges, EAllowShrinking::No);
-
-	for (int32 PrimitiveIndex = 0; PrimitiveIndex < NumRanges; ++PrimitiveIndex)
-	{
-		const bool bIsNew = bUploadsAll || (PrimitiveIndex >= int32(NumUploadedStateRanges));
-		if (!bIsNew && UploadedStateRanges[PrimitiveIndex] == StateRanges[PrimitiveIndex])
-		{
-			continue;
-		}
-
-		Uploader.Add(StateRanges[PrimitiveIndex].X, 2 * PrimitiveIndex);
-		Uploader.Add(StateRanges[PrimitiveIndex].Y, 2 * PrimitiveIndex + 1);
-		UploadedStateRanges[PrimitiveIndex] = StateRanges[PrimitiveIndex];
-	}
-
-	const int32 NumRangeScatters = Uploader.GetNumScatters();
-
-	for (int32 StateIndex = 0; StateIndex < NumStates; ++StateIndex)
-	{
-		if (!bUploadsAll && !StatesToUpload[StateIndex] && UploadedStateWords[StateIndex] == StateWords[StateIndex])
-		{
-			continue;
-		}
-
-		Uploader.Add(StateWords[StateIndex], FirstStateWord + StateIndex);
-		UploadedStateWords[StateIndex] = StateWords[StateIndex];
-		StatesToUpload[StateIndex] = false;
-	}
-
-	CSV_CUSTOM_STAT(SkinningVisibility, UploadedStates, Uploader.GetNumScatters() - NumRangeScatters, ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT(SkinningVisibility, TrackedInstances, StateAllocator.GetSparselyAllocatedSize(), ECsvCustomStatOp::Set);
-
-	Uploader.ResizeAndUploadTo(GraphBuilder, StateDataBuffer, FirstStateWord + FMath::Max(NumStates, 1));
 	UploadedRangeCapacity = RangeCapacity;
-	NumUploadedStateRanges = uint32(NumRanges);
-	NumUploadedStates = NumStates;
-	UploadedLayoutGeneration = LayoutGeneration;
+	NumUploadedStateRanges = NumStateRangesBound;
+
+	// Every range below the bound holds its value (zero when unpublished): instance culling reads up to the bound.
+	TAsyncByteAddressBufferScatterUploader<uint32>* Uploader = TAsyncByteAddressBufferScatterUploader<uint32>::Allocate(GraphBuilder);
+
+	const UE::Tasks::FTask UploadTask = GraphBuilder.AddSetupTask([this, Uploader, NumStateRangesBound, NumStatesBound, NumPreviousStateRanges, FirstStateWord, bUploadsAll]()
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCacheInstances::FillUpload);
+
+		const int32 NumRanges = int32(NumStateRangesBound);
+		StateRanges.SetNumZeroed(FMath::Max(StateRanges.Num(), NumRanges), EAllowShrinking::No);
+		UploadedStateRanges.SetNumZeroed(NumRanges, EAllowShrinking::No);
+
+		for (int32 PrimitiveIndex = 0; PrimitiveIndex < NumRanges; ++PrimitiveIndex)
+		{
+			const bool bIsNew = bUploadsAll || (PrimitiveIndex >= int32(NumPreviousStateRanges));
+			if (!bIsNew && UploadedStateRanges[PrimitiveIndex] == StateRanges[PrimitiveIndex])
+			{
+				continue;
+			}
+
+			Uploader->Add(StateRanges[PrimitiveIndex].X, 2 * PrimitiveIndex);
+			Uploader->Add(StateRanges[PrimitiveIndex].Y, 2 * PrimitiveIndex + 1);
+			UploadedStateRanges[PrimitiveIndex] = StateRanges[PrimitiveIndex];
+		}
+
+		const int32 NumRangeScatters = Uploader->GetNumScatters();
+
+		for (int32 StateIndex = 0; StateIndex < NumStatesBound; ++StateIndex)
+		{
+			if (!bUploadsAll && !StatesToUpload[StateIndex] && UploadedStateWords[StateIndex] == StateWords[StateIndex])
+			{
+				continue;
+			}
+
+			Uploader->Add(StateWords[StateIndex], FirstStateWord + StateIndex);
+			UploadedStateWords[StateIndex] = StateWords[StateIndex];
+			StatesToUpload[StateIndex] = false;
+		}
+
+		CSV_CUSTOM_STAT(SkinningVisibility, UploadedStates, Uploader->GetNumScatters() - NumRangeScatters, ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(SkinningVisibility, TrackedInstances, StateAllocator.GetSparselyAllocatedSize(), ECsvCustomStatOp::Set);
+
+		NumUploadedStates = NumStatesBound;
+		UploadedLayoutGeneration = LayoutGeneration;
+
+	}, MakeArrayView({ FillTask }));
+
+	Uploader->ResizeAndUploadToAsync(GraphBuilder, StateDataBuffer, FirstStateWord + FMath::Max(NumStatesBound, 1));
 
 	// One seen bit per state; a size change starts a new buffer (cleared).
-	const uint32 NumSeenWords = FMath::Max(uint32(FMath::DivideAndRoundUp(NumStates, 32)), 1u);
+	const uint32 NumSeenWords = FMath::Max(uint32(FMath::DivideAndRoundUp(NumStatesBound, 32)), 1u);
 
 	if (!VisibilityFeedbackBuffer || VisibilityFeedbackBuffer->Desc.NumElements != NumSeenWords)
 	{
@@ -458,6 +458,8 @@ void FSkinningCacheInstances::Upload(FRDGBuilder& GraphBuilder)
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Buffer), 0u);
 		VisibilityFeedbackBuffer = GraphBuilder.ConvertToExternalBuffer(Buffer);
 	}
+
+	return UploadTask;
 }
 
 void FSkinningCacheInstances::CaptureVisibilityFeedback(FRDGBuilder& GraphBuilder)
@@ -475,8 +477,13 @@ void FSkinningCacheInstances::CaptureVisibilityFeedback(FRDGBuilder& GraphBuilde
 	{
 		TUniquePtr<FVisibilityFeedbackReadback> Feedback = MakeUnique<FVisibilityFeedbackReadback>();
 		Feedback->Seconds = SceneUpdateSeconds;
-		Feedback->LayoutGeneration = UploadedLayoutGeneration;
 		Feedback->NumWords = VisibilityFeedbackBuffer->Desc.NumElements;
+
+		// The readback belongs to the layout this graph's upload writes.
+		GraphBuilder.AddPostExecuteCallback([this, FeedbackPtr = Feedback.Get()]()
+		{
+			FeedbackPtr->LayoutGeneration = UploadedLayoutGeneration;
+		});
 
 		AddEnqueueCopyPass(GraphBuilder, &Feedback->Readback, Buffer, Feedback->NumWords * sizeof(uint32));
 		VisibilityFeedbackReadbacks.Add(MoveTemp(Feedback));

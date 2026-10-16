@@ -41,7 +41,7 @@ namespace UE::SkinningCache
 	class FStorage final : public IBlockSource
 	{
 	public:
-		static constexpr uint32 Alignment = 16;
+		static constexpr uint32 Alignment = 32;
 		static constexpr uint64 DefaultReservedBytes = uint64(2048) << 20;
 
 		explicit FStorage(uint64 InReservedBytes = DefaultReservedBytes);
@@ -127,6 +127,7 @@ namespace UE::SkinningCache
 		struct FEntry
 		{
 			FBlock Block;
+			uint8 CurrentPoseHalf = 0;
 			bool bWasSkinnedLastPlan = false;
 			bool bHasPose = false;
 
@@ -138,8 +139,8 @@ namespace UE::SkinningCache
 
 		static constexpr uint32 MaxActivationBackoff = 64;
 
-		explicit FSlotTable(uint32 InEntryBytes)
-			: EntryBytes(InEntryBytes)
+		explicit FSlotTable(uint32 InNumEntryBytes)
+			: NumEntryBytes(InNumEntryBytes)
 		{
 		}
 
@@ -148,9 +149,9 @@ namespace UE::SkinningCache
 			return uint32(Entries.Num());
 		}
 
-		uint32 GetEntryBytes() const
+		uint32 GetNumEntryBytes() const
 		{
-			return EntryBytes;
+			return NumEntryBytes;
 		}
 
 		uint32 GetNumActive() const
@@ -197,7 +198,7 @@ namespace UE::SkinningCache
 
 	private:
 		TArray<FEntry> Entries;
-		uint32 EntryBytes = 0;
+		uint32 NumEntryBytes = 0;
 		uint32 NumActive = 0;
 		uint32 ActivationBackoff = 0;
 		uint32 NumPlansUntilActivation = 0;
@@ -251,7 +252,7 @@ namespace UE::SkinningCache
 
 				if (!bIsDelayed)
 				{
-					Entry.Block = Source.AllocateBlock(RHICmdList, EntryBytes);
+					Entry.Block = Source.AllocateBlock(RHICmdList, NumEntryBytes);
 				}
 
 				if (!Entry.IsActive())

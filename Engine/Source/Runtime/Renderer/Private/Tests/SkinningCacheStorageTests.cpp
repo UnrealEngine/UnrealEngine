@@ -19,11 +19,13 @@ bool FSkinningCacheStorageAllocationTest::RunTest(const FString& Parameters)
 	FRHICommandList RHICmdList;
 	UE::SkinningCache::FStorage Storage(1024);
 
+	constexpr uint32 Alignment = UE::SkinningCache::FStorage::Alignment;
+
 	const UE::SkinningCache::FBlock A = Storage.AllocateBlock(RHICmdList, 100);
 	const UE::SkinningCache::FBlock B = Storage.AllocateBlock(RHICmdList, 20);
-	TestTrue(TEXT("Blocks are aligned and rounded up"), A.IsValid() && B.IsValid() && A.Offset % UE::SkinningCache::FStorage::Alignment == 0 && B.Offset % UE::SkinningCache::FStorage::Alignment == 0 && A.Size == 112 && B.Size == 32);
+	TestTrue(TEXT("Blocks are aligned and rounded up"), A.IsValid() && B.IsValid() && A.Offset % Alignment == 0 && B.Offset % Alignment == 0 && A.Size == Align(100u, Alignment) && B.Size == Align(20u, Alignment));
 	TestTrue(TEXT("Blocks do not overlap"), A.Offset + A.Size <= B.Offset || B.Offset + B.Size <= A.Offset);
-	TestEqual(TEXT("Used bytes"), Storage.GetUsedBytes(), uint64(144));
+	TestEqual(TEXT("Used bytes"), Storage.GetUsedBytes(), uint64(Align(100u, Alignment) + Align(20u, Alignment)));
 
 	Storage.FreeBlock(A);
 	const UE::SkinningCache::FBlock C = Storage.AllocateBlock(RHICmdList, 64);
@@ -31,7 +33,7 @@ bool FSkinningCacheStorageAllocationTest::RunTest(const FString& Parameters)
 
 	const UE::SkinningCache::FBlock TooLarge = Storage.AllocateBlock(RHICmdList, 1024);
 	TestFalse(TEXT("Blocks beyond the reservation fail"), TooLarge.IsValid());
-	TestEqual(TEXT("A failed allocation leaves the used bytes"), Storage.GetUsedBytes(), uint64(96));
+	TestEqual(TEXT("A failed allocation leaves the used bytes"), Storage.GetUsedBytes(), uint64(Align(20u, Alignment) + Align(64u, Alignment)));
 
 	Storage.FreeBlock(B);
 	Storage.FreeBlock(C);

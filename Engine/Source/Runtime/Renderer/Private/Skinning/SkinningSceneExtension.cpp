@@ -12,6 +12,7 @@
 #include "RenderUtils.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "GPUSkinCache.h"
+#include "SkinningSceneExtensionInterface.h"
 #include "SkeletalRenderPublic.h"
 #include "SkinningDefinitions.h"
 #include "ViewData.h"
@@ -473,7 +474,8 @@ void FSkinningSceneExtension::PerformSkinning(
 	FRDGBuilder& GraphBuilder,
 	const FGameTime& CurrentTime,
 	FRDGBufferSRVRef InBatchAnimSlotUsageSRV,
-	ESkinningProviderPhase Phase)
+	ESkinningProviderPhase Phase,
+	const UE::Tasks::FTask& SkeletalMeshUploadTask)
 {
 	FRDGScatterUploadBuilder& ScatterUploadBuilder = *FRDGScatterUploadBuilder::Create(GraphBuilder);
 
@@ -511,14 +513,16 @@ void FSkinningSceneExtension::PerformSkinning(
 				Data.MeshObject->UpdateSceneExtensionHeader(Data.Pack(), Buffers->TransformDataBufferSRV);
 			});
 
-			ScatterUploadBuilder.AddFunction([this, bFullUpload, ForEachVertexFactoryHeader, TaskVertexFactoryUpdateList = MoveTemp(VertexFactoryUpdateList)] (FRHICommandListBase& RHICmdList)
+			// The uniform buffers bind the mesh objects' morph target buffers, which the skeletal mesh updater's upload writes. Their own
+			// task keeps the bone and transform uploads from waiting on it.
+			GraphBuilder.AddCommandListSetupTask([this, bFullUpload, ForEachVertexFactoryHeader, TaskVertexFactoryUpdateList = MoveTemp(VertexFactoryUpdateList)] (FRHICommandList& RHICmdList)
 			{
 				ForEachVertexFactoryHeader(bFullUpload, TaskVertexFactoryUpdateList, [this, &RHICmdList](FHeaderData& Data)
 				{
 					Data.MeshObject->UpdateSceneExtensionUniformBuffers(RHICmdList, Data.Pack(), Buffers->TransformDataBufferSRV);
 					Data.bVertexFactoryDirty = false;
 				});
-			});
+			}, MakeArrayView({ SkeletalMeshUploadTask }));
 
 			VertexFactoryUpdateList.Reset();
 		}
@@ -1111,6 +1115,8 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(STAT_SkinningSceneExtension);
 	CSV_SCOPED_TIMING_STAT(SkinningRasterCache, SceneUpdateRenderThread);
 
+	bRendersViews = ChangeSet.ViewUpdateChangeSet && !ChangeSet.ViewUpdateChangeSet->Views.IsEmpty();
+
 	// A scene update with rendered views is the frame's render update. Renders of thumbnails only do not update the skinning cache; views
 	// out of focus update it without selecting LODs.
 	if (ChangeSet.ViewUpdateChangeSet)
@@ -1391,6 +1397,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(STAT_SkinningSceneExtension);
 
 	check(SkeletalMeshSubmitData);
+	SkeletalMeshUploadTask = SkeletalMeshSubmitData->GetUploadTask();
 
 	SetTaskHandle(InitUpdateListTask, GraphBuilder.AddSetupTask([this, UpdatedSceneInfoList, SkeletalMeshSubmitData]
 		{
@@ -1444,6 +1451,20 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 					const bool bFlipTransformSlots = true;
 					UpdateLambda(*HeaderData, PrimitiveIndex, UpdateEvent.LODIndex, bFlipTransformSlots);
 					HeaderData->UpdateCounter = SceneData->UpdateCounter;
+
+					const FSkeletalMeshObject* MeshObject = UpdateEvent.MeshObject;
+					if (MeshObject->SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::Raster))
+					{
+						SkinningCacheMeshObjectUpdates.Add(
+						{
+							  .PrimitiveIndex = PrimitiveIndex
+							, .LODIndex = (UpdateEvent.LODIndex != INDEX_NONE) ? UpdateEvent.LODIndex : MeshObject->GetLOD()
+							, .ScreenRadiusSquared = MeshObject->MaxDistanceFactor
+							, .PoseUpdate = (MeshObject->GetBoneTransforms().UpdateMode == EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious)
+								? UE::SkinningCache::EPoseUpdate::ResetsHistory
+								: UE::SkinningCache::EPoseUpdate::Changed
+						});
+					}
 				}
 			}
 
@@ -2035,7 +2056,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 	// The skinning cache's selection for the render's views, once the headers are allocated (before any render's visibility).
 	if (HasRenderViews())
 	{
-		SceneData->SkinningCacheScheduler->LaunchSelection(GraphBuilder, MoveTemp(*RenderViews), TaskHandles[AllocBufferSpaceTask], bEnableAsync);
+		SceneData->SkinningCacheScheduler->LaunchSelection(GraphBuilder, MoveTemp(*RenderViews), SkinningCacheMeshObjectUpdates, TaskHandles[AllocBufferSpaceTask], bEnableAsync);
 		RenderViews.Reset();
 	}
 }
@@ -2155,7 +2176,7 @@ void UE::InstanceLODOverrides::DeclareReadAccess(const FScene& Scene, SceneData:
 
 void UE::InstanceLODOverrides::ModifyCompilationEnvironment(EShaderPlatform Platform, FShaderCompilerEnvironment& OutEnvironment)
 {
-	OutEnvironment.SetDefine(TEXT("INSTANCE_LOD_OVERRIDES"), IsInstancedSkinningCacheSupported(Platform) ? 1 : 0);
+	OutEnvironment.SetDefine(TEXT("INSTANCE_LOD_OVERRIDES"), UE::SkinningCache::IsSupported(Platform) ? 1 : 0);
 }
 
 FRDGBufferUAVRef UE::InstanceLODOverrides::GetInstancesInViewUAV(FRDGBuilder& GraphBuilder, const FScene* Scene)
@@ -2313,6 +2334,7 @@ void FSkinningSceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 
 UE::SkinningCache::FPrimitiveDesc FSkinningSceneExtension::MakePrimitiveDesc(const FHeaderData& Data) const
 {
+	using UE::SkinningCache::EMeshKind;
 	using UE::SkinningCache::EUse;
 
 	// The extension is enabled only with a transform provider.
@@ -2322,14 +2344,41 @@ UE::SkinningCache::FPrimitiveDesc FSkinningSceneExtension::MakePrimitiveDesc(con
 	UE::SkinningCache::FPrimitiveDesc Desc;
 	Desc.MeshObject = Data.MeshObject;
 
-	const bool bIsInstanced = Data.bIsInstanced && !Data.bIsNanite && Data.MeshObject;
-	if (!bIsInstanced)
+	if (!Data.MeshObject || Data.bIsNanite)
 	{
 		return Desc;
 	}
 
+#if RHI_RAYTRACING
+	const FPrimitiveSceneProxy& SceneProxy = *Data.PrimitiveSceneInfo->Proxy;
+	const bool bHasDynamicRayTracing = SceneProxy.HasRayTracingRepresentation() && !SceneProxy.IsRayTracingStaticRelevant();
+	const bool bProviderRunsInSceneUpdate = TransformProvider->ShouldRunInPhase(Data.ProviderId, ESkinningProviderPhase::SceneUpdate);
+	const bool bCanRayTraceCache = IsRayTracingEnabled() && SkinningCacheScheduler->GetCache().SupportsRayTracing() && !Data.bRefPoseFallback
+		&& bHasDynamicRayTracing && bProviderRunsInSceneUpdate;
+#else
+	const bool bCanRayTraceCache = false;
+#endif
+
+	const FSkeletalMeshObject::FSkinningSceneExtensionPrivateData& PrivateData = Data.MeshObject->SkinningSceneExtensionPrivateData;
+	Desc.bUseRasterSkinningCache = PrivateData.bUseRasterSkinningCache;
+
+	// Single meshes the mesh object chose for the cache: one slot, skinned when the skeletal mesh updater reports a new pose.
+	if (!Data.bIsInstanced)
+	{
+		if (PrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::Raster))
+		{
+			const bool bUsesRayTracing = bCanRayTraceCache && PrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::RayTracing);
+
+			Desc.NumSlots = 1;
+			Desc.Use = EUse::Raster | (bUsesRayTracing ? EUse::RayTracing : EUse::None);
+			Desc.MeshKind = EMeshKind::Single;
+			Desc.PreviousMeshObject = PrivateData.PreviousMeshObject;
+		}
+
+		return Desc;
+	}
+
 	const FInstancedSkinningCacheState& CacheState = static_cast<const FInstancedSkinningSceneExtensionProxy&>(*Data.Proxy).GetSkinningCacheState();
-	Desc.bUseRasterSkinningCache = Data.MeshObject->SkinningSceneExtensionPrivateData.bUseRasterSkinningCache;
 	Desc.bRequired = (CacheState.Mode == ESkinningCacheMode::Required);
 
 	// Batched primitives share transforms across primitives; the cache only serves unbatched ones.
@@ -2340,18 +2389,8 @@ UE::SkinningCache::FPrimitiveDesc FSkinningSceneExtension::MakePrimitiveDesc(con
 
 	const bool bUsesRaster = CacheState.bUsesInstanceLODs;
 
-#if RHI_RAYTRACING
-	const FPrimitiveSceneProxy& SceneProxy = *Data.PrimitiveSceneInfo->Proxy;
-	const bool bHasDynamicRayTracing = SceneProxy.HasRayTracingRepresentation() && !SceneProxy.IsRayTracingStaticRelevant();
-	const bool bProviderRunsInSceneUpdate = TransformProvider->ShouldRunInPhase(Data.ProviderId, ESkinningProviderPhase::SceneUpdate);
-	const bool bUsesRayTracing = IsRayTracingEnabled() && SkinningCacheScheduler->GetCache().SupportsRayTracing() && !Data.bRefPoseFallback
-		&& bHasDynamicRayTracing && bProviderRunsInSceneUpdate;
-#else
-	const bool bUsesRayTracing = false;
-#endif
-
 	Desc.NumSlots = Data.UniqueAnimationCount;
-	Desc.Use = (bUsesRaster ? EUse::Raster : EUse::None) | (bUsesRayTracing ? EUse::RayTracing : EUse::None);
+	Desc.Use = (bUsesRaster ? EUse::Raster : EUse::None) | (bCanRayTraceCache ? EUse::RayTracing : EUse::None);
 	Desc.bReportsActiveSlots = (TransformProvider->GetActiveSlotsMode(Data.ProviderId) == ESkinningActiveSlotsMode::Reported);
 	Desc.PreviousMeshObject = CacheState.PreviousMeshObject;
 	return Desc;
@@ -2500,7 +2539,9 @@ void FSkinningSceneExtension::FUpdater::PerformSkinningSceneUpdate(FRDGBuilder& 
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::FUpdater::PerformSkinningSceneUpdate);
 
-	if (!SceneData->IsEnabled())
+	// Providers run only for scene updates that render a view (thumbnails included): an update without one would consume the dirty
+	// transforms and drop the active slots the next render's skinning cache plan needs.
+	if (!SceneData->IsEnabled() || !bRendersViews)
 	{
 		return;
 	}
@@ -2517,7 +2558,7 @@ void FSkinningSceneExtension::FUpdater::PerformSkinningSceneUpdate(FRDGBuilder& 
 	SceneData->FinishSkinningBufferUpload(GraphBuilder, &Parameters, /*bUpdateStats*/false);
 
 	RDG_EVENT_SCOPE(GraphBuilder, "Skinning");
-	SceneData->PerformSkinning(Parameters, GraphBuilder, ResolvedTime, nullptr, ESkinningProviderPhase::SceneUpdate);
+	SceneData->PerformSkinning(Parameters, GraphBuilder, ResolvedTime, nullptr, ESkinningProviderPhase::SceneUpdate, SkeletalMeshUploadTask);
 }
 
 void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer)
@@ -2532,7 +2573,8 @@ void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& G
 		RDG_EVENT_SCOPE(GraphBuilder, "Skinning");
 		if (SceneData->HasProvidersForPhase(ESkinningProviderPhase::Renderer))
 		{
-			SceneData->PerformSkinning(Parameters, GraphBuilder, ViewFamily.Time, BatchAnimSlotUsageSRV, ESkinningProviderPhase::Renderer);
+			const UE::Tasks::FTask NoSkeletalMeshUploadTask;
+			SceneData->PerformSkinning(Parameters, GraphBuilder, ViewFamily.Time, BatchAnimSlotUsageSRV, ESkinningProviderPhase::Renderer, NoSkeletalMeshUploadTask);
 		}
 		SceneData->ResolveAttachments(GraphBuilder);
 	}
@@ -2566,7 +2608,8 @@ void FSkinningSceneExtension::ValidateDrawsFromCache() const
 		int32 NumBindPose = 0;
 		for (const FHeaderData& Data : HeaderDatas)
 		{
-			if (Data.bIsInstanced && !Data.bIsNanite && Data.MeshObject && Data.MeshObject->SkinningSceneExtensionPrivateData.bUseRasterSkinningCache)
+			const bool bIsRasterCacheEligible = !Data.bIsNanite && Data.MeshObject && (Data.bIsInstanced || Data.MeshObject->SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::Raster));
+			if (bIsRasterCacheEligible && Data.MeshObject->SkinningSceneExtensionPrivateData.bUseRasterSkinningCache)
 			{
 				NumBindPose += SkinningCacheScheduler->GetCache().HasRasterEntriesForDraws(Data.PrimitiveSceneInfo->GetSceneDataId().Index) ? 0 : 1;
 			}

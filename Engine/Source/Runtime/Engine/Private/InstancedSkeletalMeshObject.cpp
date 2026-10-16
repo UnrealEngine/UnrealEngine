@@ -6,6 +6,7 @@
 #include "InstanceLODOverrideDefinitions.h"
 #include "SkinningCacheDefinitions.h"
 #include "SkeletalRenderGPUSkin.h"
+#include "SkinningCacheEligibility.h"
 #include "SceneInterface.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/RenderCommandPipes.h"
@@ -17,133 +18,23 @@ extern void InitGPUSkinVertexFactoryComponents(
 	const FSkeletalMeshObjectGPUSkin::FVertexFactoryBuffers& VertexBuffers,
 	FGPUBaseSkinVertexFactory* VertexFactory);
 
-static void RecreateRenderStates(IConsoleVariable*)
-{
-	FGlobalComponentRecreateRenderStateContext Context;
-}
-
-static int32 GSkinningRasterCacheDefaultBehavior = 0;
-static FAutoConsoleVariableRef CVarSkinningRasterCacheDefaultBehavior(
-	TEXT("r.Skinning.Cache.Raster.DefaultBehavior"),
-	GSkinningRasterCacheDefaultBehavior,
-	TEXT("What instanced skinned mesh components with Skin Cache Usage 'Auto' do when inline skinning shaders are compiled.\n")
-	TEXT(" 0: Exclusive, they skin inline (default)\n")
-	TEXT(" 1: Inclusive, they use the skinning cache"),
-	FConsoleVariableDelegate::CreateStatic(&RecreateRenderStates),
-	ECVF_Default
-);
-
-#if !UE_BUILD_SHIPPING
-static int32 GSkinningRasterCacheDebugRequire = 0;
-static FAutoConsoleVariableRef CVarSkinningRasterCacheDebugRequire(
-	TEXT("r.Skinning.Cache.Raster.DebugRequire"),
-	GSkinningRasterCacheDebugRequire,
-	TEXT("Treats every instanced skinned mesh as if inline skinning shaders were not compiled (mandatory cache, reference pose over budget)."),
-	FConsoleVariableDelegate::CreateStatic(&RecreateRenderStates),
-	ECVF_Default
-);
-#endif
-
-// The renderer's raster skinning cache and instance LOD tracking (r.Skinning.Cache.Raster, r.Skinning.InstanceLOD).
-static bool IsInstanceLODActive()
-{
-	static const IConsoleVariable* InstanceLOD = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Skinning.InstanceLOD"));
-	return InstanceLOD && InstanceLOD->GetInt() != 0;
-}
-
-static bool IsSkinningRasterCacheActive()
-{
-	static const IConsoleVariable* RasterCache = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Skinning.Cache.Raster"));
-	return RasterCache && RasterCache->GetInt() != 0 && IsInstanceLODActive();
-}
-
-bool IsInstancedSkinningCacheSupported(EShaderPlatform Platform)
-{
-	/**
-	 * @todo: Replace the Nintendo check with a platform capability for the 16 storage buffer (SSBO) slot limit.
-	 * The instance LOD override bindings push some BuildInstanceDrawCommands permutations past that limit.
-	 */
-	return IsGPUSkinCacheAvailable(Platform)
-		&& IsGPUSkinPassThroughSupported(Platform)
-		&& IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5)
-		&& !FDataDrivenShaderPlatformInfo::GetIsLanguageNintendo(Platform);
-}
-
-bool AreInstancedSkinningCacheShadersRequired(EShaderPlatform Platform)
-{
-	return !AreInlineSkinningShadersEnabled(Platform) && IsInstancedSkinningCacheSupported(Platform);
-}
-
-bool FInstancedSkeletalMeshObject::MayDrawFromSkinningCache(ESkinCacheUsage Usage, EShaderPlatform ShaderPlatform)
-{
-	const bool bUsesCache = (Usage == ESkinCacheUsage::Enabled) || (Usage != ESkinCacheUsage::Disabled && GSkinningRasterCacheDefaultBehavior != 0);
-	return AreInstancedSkinningCacheShadersRequired(ShaderPlatform) || (IsInstancedSkinningCacheSupported(ShaderPlatform) && bUsesCache);
-}
-
 void FInstancedSkeletalMeshObject::InitSkinningCacheState(const FInstancedSkinnedMeshSceneProxyDesc& InMeshDesc, ERHIFeatureLevel::Type InFeatureLevel)
 {
-	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(InFeatureLevel);
-	const FSkeletalMeshRenderData& RenderData = GetSkeletalMeshRenderData();
-	const bool bIsGPUSkin = (Type == EType::GPUSkin);
-
-	bool bCacheCanServe = bIsGPUSkin
-		&& IsGPUSkinSceneExtensionEnabled()
-		&& uint32(RenderData.LODRenderData.Num()) <= INSTANCE_LOD_OVERRIDE_MAX_LODS
-		&& RenderData.HasUnifiedBoneMap()
-		&& !(TransformProvider && TransformProvider->UsesSkeletonBatching());
-
-	const uint64 MaxDispatchVertices = uint64(GRHIMaxDispatchThreadGroupsPerDimension.X) * SKINNING_CACHE_THREAD_GROUP_SIZE;
-	for (const FSkeletalMeshLODRenderData& LODData : RenderData.LODRenderData)
-	{
-		bCacheCanServe &= uint64(LODData.GetNumVertices()) * SKINNING_CACHE_VERTEX_BYTES <= SKINNING_CACHE_VF_MAX_PREVIOUS_POSITIONS_OFFSET;
-		bCacheCanServe &= uint64(LODData.GetNumVertices()) <= MaxDispatchVertices;
-	}
-
-	// The mode: mandatory without inline skinning shaders (or with the debug override), else the component's usage.
 	ESkinningCacheMode Mode = ESkinningCacheMode::Disabled;
-	if (bCacheCanServe)
+	if (Type == EType::GPUSkin)
 	{
-#if !UE_BUILD_SHIPPING
-		const bool bDebugRequired = (GSkinningRasterCacheDebugRequire != 0) && IsInstancedSkinningCacheSupported(ShaderPlatform);
-#else
-		const bool bDebugRequired = false;
-#endif
-		if (bDebugRequired || AreInstancedSkinningCacheShadersRequired(ShaderPlatform))
-		{
-			Mode = ESkinningCacheMode::Required;
-		}
-		else if (MayDrawFromSkinningCache(InMeshDesc.InstancedSkinCacheUsage, ShaderPlatform))
-		{
-			Mode = ESkinningCacheMode::Allowed;
-		}
-	}
-	else if (bIsGPUSkin && AreInstancedSkinningCacheShadersRequired(ShaderPlatform))
-	{
-		static FCriticalSection WarnedAssetsLock;
-		static TSet<FName> WarnedAssets;
-
-		const FName AssetName = InMeshDesc.SkinnedAsset ? FName(*InMeshDesc.SkinnedAsset->GetPathName()) : NAME_None;
-		bool bAlreadyWarned = false;
-		{
-			FScopeLock Lock(&WarnedAssetsLock);
-			WarnedAssets.Add(AssetName, &bAlreadyWarned);
-		}
-
-		if (!bAlreadyWarned)
-		{
-			UE_LOGF(LogSkeletalMesh, Warning, "%ls: the instanced skinning cache cannot serve it (too many LODs or vertices, no unified bone map, or skeleton batching), and this platform has no inline skinning shaders for instanced skinned meshes.",
-				*AssetName.ToString());
-		}
+		const bool bUsesSkeletonBatching = TransformProvider && TransformProvider->UsesSkeletonBatching();
+		Mode = UE::SkinningCache::GetInstancedSkinnedMeshMode(InMeshDesc, GetSkeletalMeshRenderData(), bUsesSkeletonBatching, InFeatureLevel);
 	}
 
 	SkinningCacheState.Mode = Mode;
 	SkinningCacheState.PreviousMeshObject = InMeshDesc.PreviousMeshObject;
-	SkinningCacheState.bUsesInstanceLODs = (Mode != ESkinningCacheMode::Disabled) && IsInstanceLODActive();
+	SkinningCacheState.bUsesInstanceLODs = (Mode != ESkinningCacheMode::Disabled) && UE::SkinningCache::IsInstanceLODActive();
 
 	// Draws start from the cache when it is active, so the common case never switches vertex factory (the cache switches over budget meshes
 	// to inline). Without inline skinning shaders the cached vertex factory is the only one.
 	SkinningSceneExtensionPrivateData.bUseRasterSkinningCache = (Mode == ESkinningCacheMode::Required)
-		|| (Mode == ESkinningCacheMode::Allowed && IsSkinningRasterCacheActive());
+		|| (Mode == ESkinningCacheMode::Allowed && UE::SkinningCache::IsRasterCacheActive());
 }
 
 FInstancedSkeletalMeshObject::FInstancedSkeletalMeshObject(
@@ -461,19 +352,7 @@ void FInstancedSkeletalMeshObject::FLOD::InitResources(
 		// Same streams; the vertex shader replaces positions and tangents with each instance's skinned vertices.
 		if (InType == EType::GPUSkin && SkinningCacheMode != ESkinningCacheMode::Disabled)
 		{
-			SkinningCacheVertexFactory = MakeUnique<FSkinningCacheVertexFactory>(InFeatureLevel, "FInstancedSkeletalMeshObjectLODCached");
-			FLocalVertexFactory::FDataType Data;
-			LODData.StaticVertexBuffers.PositionVertexBuffer.BindPositionVertexBuffer(SkinningCacheVertexFactory.Get(), Data);
-			LODData.StaticVertexBuffers.StaticMeshVertexBuffer.BindTangentVertexBuffer(SkinningCacheVertexFactory.Get(), Data);
-			LODData.StaticVertexBuffers.StaticMeshVertexBuffer.BindPackedTexCoordVertexBuffer(SkinningCacheVertexFactory.Get(), Data);
-			LODData.StaticVertexBuffers.StaticMeshVertexBuffer.BindLightMapVertexBuffer(SkinningCacheVertexFactory.Get(), Data, 0);
-			if (VertexBuffers.ColorVertexBuffer)
-			{
-				VertexBuffers.ColorVertexBuffer->BindColorVertexBuffer(SkinningCacheVertexFactory.Get(), Data);
-			}
-			SkinningCacheVertexFactory->SetSkinningCacheDrawLayout(LODData.GetNumVertices());
-			SkinningCacheVertexFactory->SetData(RHICmdList, Data);
-			SkinningCacheVertexFactory->InitResource(RHICmdList);
+			SkinningCacheVertexFactory = FSkinningCacheVertexFactory::Create(RHICmdList, InFeatureLevel, "FInstancedSkeletalMeshObjectLODCached", LODData.StaticVertexBuffers, VertexBuffers.ColorVertexBuffer);
 		}
 	});
 }

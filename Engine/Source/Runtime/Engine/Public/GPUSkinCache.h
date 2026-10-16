@@ -70,12 +70,6 @@ extern ENGINE_API bool GPUSkinCacheStoreDuplicatedVertices();
 
 extern ENGINE_API ESkinCacheDefaultBehavior GetSkinCacheDefaultBehavior();
 
-/** The platform can draw instanced skinned meshes from the skinning cache. */
-extern ENGINE_API bool IsInstancedSkinningCacheSupported(EShaderPlatform Platform);
-
-/** Instanced skinned meshes can only draw from the skinning cache: inline skinning shaders are not compiled (r.SkinCache.CompileShaders=2). */
-extern ENGINE_API bool AreInstancedSkinningCacheShadersRequired(EShaderPlatform Platform);
-
 UE_DEPRECATED(5.8, "Use FGPUSkinCache::IsGPUSkinCacheEnabled()" )
 extern ENGINE_API int32 GEnableGPUSkinCache;
 

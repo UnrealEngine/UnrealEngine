@@ -30,8 +30,6 @@ enum class ELocalVertexFactoryFlags : uint32
 {
 	None = 0,
 	GPUSkinPassThrough = 1 << 0,
-	/** Ray tracing hit shaders read SNORM8x4 tangents from the hit group vertex buffer, right after the float3 position. */
-	TangentsInHitGroupVertexBuffer = 1 << 1,
 	/** Vertex shaders read each instance's positions and tangents from the skinning cache. */
 	SkinningCache = 1 << 2,
 };

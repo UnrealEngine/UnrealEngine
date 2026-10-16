@@ -5,8 +5,7 @@
 #include "/Engine/Shared/SkinningDefinitions.h"
 #include "/Engine/Shared/SkinningCacheDefinitions.h"
 
-// Two entries per record: the slot with SKINNING_CACHE_RECORD_* flags, and the entry's offset in uints.
-Buffer<uint> SlotList;
+Buffer<uint> SlotWrites;
 
 Buffer<float> SourcePositions;
 Buffer<float4> SourceTangents;
@@ -15,14 +14,11 @@ Buffer<float4> SourceTangents;
 Buffer<uint> Weights;
 Buffer<uint> WeightLookup;
 
-// Entries: [float3 Position][SNORM8x4 TangentX][SNORM8x4 TangentZ] per vertex, then (raster entries) the previous positions
-// PreviousPositionsByteOffset bytes in.
 RWByteAddressBuffer OutVertices;
 
-uint PrimitiveIndex;
 uint NumVertices;
-uint FirstSkinRecord;
-uint PreviousPositionsByteOffset;
+uint FirstSlotWrite;
+uint NumPoseBytes;
 uint WeightStride;
 uint MaxInfluences;
 uint WeightIndexSize;
@@ -77,7 +73,6 @@ float3 SafeNormalizeTangent(float3 Tangent)
 	return Tangent * rsqrt(max(dot(Tangent, Tangent), 1e-12f));
 }
 
-// Must round trip with UnpackHitGroupTangent in LocalVertexFactory.ush.
 uint PackTangent(float4 Tangent)
 {
 	const uint4 Bytes = asuint(int4(round(clamp(Tangent, -1.0f, 1.0f) * 127.0f))) & 0xFFu;
@@ -91,19 +86,40 @@ struct FSkinnedVertex
 	uint TangentZ;
 };
 
-FSkinnedVertex SkinVertex(uint Slot, uint VertexIndex)
+float3 LoadSourcePosition(uint VertexIndex)
 {
-	const FSkinningHeader Header = LoadSkinningHeader(PrimitiveIndex);
+	return float3(SourcePositions[VertexIndex * 3 + 0], SourcePositions[VertexIndex * 3 + 1], SourcePositions[VertexIndex * 3 + 2]);
+}
 
-	float3 Position = float3(SourcePositions[VertexIndex * 3 + 0], SourcePositions[VertexIndex * 3 + 1], SourcePositions[VertexIndex * 3 + 2]);
+// Each slot holds its current and previous transforms back to back.
+uint GetSlotTransformOffset(FSkinningHeader Header, uint Slot, bool bPrevious)
+{
+	const uint TransformSlot = bPrevious ? (1u - Header.CurrentTransformSlot) : Header.CurrentTransformSlot;
+	return Header.TransformBufferOffset + (2 * Slot + TransformSlot) * Header.MaxTransformCount;
+}
+
+float3 SkinPreviousPosition(FSkinningHeader Header, uint Slot, uint VertexIndex)
+{
+	const float3 Position = LoadSourcePosition(VertexIndex);
+	if (Header.bIsRefPose)
+	{
+		return Position;
+	}
+
+	const bool bPrevious = true;
+	return mul(LoadBlendMatrix(GetSlotTransformOffset(Header, Slot, bPrevious), VertexIndex), float4(Position, 1.0f));
+}
+
+FSkinnedVertex SkinVertex(FSkinningHeader Header, uint Slot, uint VertexIndex)
+{
+	float3 Position = LoadSourcePosition(VertexIndex);
 	float4 TangentX = SourceTangents[VertexIndex * 2 + 0];
 	float4 TangentZ = SourceTangents[VertexIndex * 2 + 1];
 
 	if (!Header.bIsRefPose)
 	{
-		// Each slot stores its current and previous transforms back to back (instance skinning data is 2 * Slot).
-		const uint TransformOffset = Header.TransformBufferOffset + (2 * Slot + Header.CurrentTransformSlot) * Header.MaxTransformCount;
-		const float3x4 BlendMatrix = LoadBlendMatrix(TransformOffset, VertexIndex);
+		const bool bPrevious = false;
+		const float3x4 BlendMatrix = LoadBlendMatrix(GetSlotTransformOffset(Header, Slot, bPrevious), VertexIndex);
 
 		Position = mul(BlendMatrix, float4(Position, 1.0f));
 		TangentX.xyz = SafeNormalizeTangent(mul(BlendMatrix, float4(TangentX.xyz, 0.0f)));
@@ -117,6 +133,36 @@ FSkinnedVertex SkinVertex(uint Slot, uint VertexIndex)
 	return Vertex;
 }
 
+struct FSlotWrite
+{
+	uint Slot;
+	uint EntryAddress;
+	uint PrimitiveIndex;
+	uint CurrentPoseHalf;
+	bool bHolds;
+	bool bSkinsPreviousPose;
+};
+
+FSlotWrite LoadSlotWrite(uint SlotWriteIndex)
+{
+	const uint FirstWord = SlotWriteIndex * SKINNING_CACHE_NUM_SLOT_WRITE_WORDS;
+	const uint SlotAndFlags = SlotWrites[FirstWord + 0];
+
+	FSlotWrite SlotWrite;
+	SlotWrite.Slot = SlotAndFlags & SKINNING_CACHE_SLOT_WRITE_SLOT_MASK;
+	SlotWrite.EntryAddress = SlotWrites[FirstWord + 1] * 4u;
+	SlotWrite.PrimitiveIndex = SlotWrites[FirstWord + 2];
+	SlotWrite.CurrentPoseHalf = (SlotAndFlags & SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF) != 0u ? 1u : 0u;
+	SlotWrite.bHolds = (SlotAndFlags & SKINNING_CACHE_SLOT_WRITE_HOLD) != 0u;
+	SlotWrite.bSkinsPreviousPose = (SlotAndFlags & SKINNING_CACHE_SLOT_WRITE_SKIN_PREVIOUS) != 0u;
+	return SlotWrite;
+}
+
+uint GetPoseAddress(FSlotWrite SlotWrite, uint PoseHalf)
+{
+	return SlotWrite.EntryAddress + PoseHalf * NumPoseBytes;
+}
+
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void SkinningCacheSkinCS(uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV_DispatchThreadID)
 {
@@ -127,24 +173,26 @@ void SkinningCacheSkinCS(uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV
 		return;
 	}
 
-	const uint SlotRecord = (FirstSkinRecord + GroupId.y) * 2;
-	const uint SlotAndFlags = SlotList[SlotRecord + 0];
-	const uint EntryWordOffset = SlotList[SlotRecord + 1];
-	const FSkinnedVertex Vertex = SkinVertex(SlotAndFlags & SKINNING_CACHE_RECORD_SLOT_MASK, VertexIndex);
-	const uint VertexAddress = EntryWordOffset * 4u + VertexIndex * SKINNING_CACHE_VERTEX_BYTES;
-	const uint PreviousAddress = EntryWordOffset * 4u + PreviousPositionsByteOffset + VertexIndex * SKINNING_CACHE_PREVIOUS_POSITION_BYTES;
+	const FSlotWrite SlotWrite = LoadSlotWrite(FirstSlotWrite + GroupId.y);
+	const uint CurrentPoseAddress = GetPoseAddress(SlotWrite, SlotWrite.CurrentPoseHalf);
+	const uint CurrentPositionAddress = GetSkinningCachePositionAddress(CurrentPoseAddress, VertexIndex);
+	const uint OtherPositionAddress = GetSkinningCachePositionAddress(GetPoseAddress(SlotWrite, 1u - SlotWrite.CurrentPoseHalf), VertexIndex);
 
-	// Last frame's position becomes the previous one before this frame's overwrites it (same thread); a restarted entry has no motion.
-	if ((SlotAndFlags & SKINNING_CACHE_RECORD_COPY_PREVIOUS) != 0u)
+	if (SlotWrite.bHolds)
 	{
-		OutVertices.Store3(PreviousAddress, OutVertices.Load3(VertexAddress));
-	}
-	else if ((SlotAndFlags & SKINNING_CACHE_RECORD_RESET_PREVIOUS) != 0u)
-	{
-		OutVertices.Store3(PreviousAddress, asuint(Vertex.Position));
+		OutVertices.Store3(OtherPositionAddress, OutVertices.Load3(CurrentPositionAddress));
+		return;
 	}
 
-	OutVertices.Store3(VertexAddress, asuint(Vertex.Position));
-	OutVertices.Store2(VertexAddress + 12u, uint2(Vertex.TangentX, Vertex.TangentZ));
+	const FSkinningHeader Header = LoadSkinningHeader(SlotWrite.PrimitiveIndex);
+	const FSkinnedVertex Vertex = SkinVertex(Header, SlotWrite.Slot, VertexIndex);
+
+	OutVertices.Store3(CurrentPositionAddress, asuint(Vertex.Position));
+	OutVertices.Store2(GetSkinningCacheTangentAddress(CurrentPoseAddress, NumPoseBytes, VertexIndex), uint2(Vertex.TangentX, Vertex.TangentZ));
+
+	if (SlotWrite.bSkinsPreviousPose)
+	{
+		OutVertices.Store3(OtherPositionAddress, asuint(SkinPreviousPosition(Header, SlotWrite.Slot, VertexIndex)));
+	}
 }
 

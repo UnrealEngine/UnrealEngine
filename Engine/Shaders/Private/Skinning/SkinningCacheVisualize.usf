@@ -19,13 +19,12 @@ void VisualizeVS(
 	out float3 OutToCamera : TEXCOORD1)
 {
 	ResolvedView = ResolveView();
-	// Not named Instance: that is a reserved word in PSSL.
 	const uint4 Entry = Instances[FirstInstance + InstanceIndex];
 
 	float3 LocalPosition;
 	if (Entry.y != 0xFFFFFFFFu)
 	{
-		LocalPosition = asfloat(Scene.Skinning.SkinningCacheVertexBuffer.Load3(Entry.y + VertexId * SKINNING_CACHE_VERTEX_BYTES));
+		LocalPosition = asfloat(Scene.Skinning.SkinningCacheVertexBuffer.Load3(Entry.y + VertexId * SKINNING_CACHE_NUM_POSITION_BYTES));
 	}
 	else
 	{

@@ -4,6 +4,7 @@
 #include "LocalVertexFactory.h"
 #include "PSOPrecache.h"
 #include "InstancedSkeletalMeshObject.h"
+#include "SkinningCacheEligibility.h"
 #include "Hash/CityHash.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/Skeleton.h"
@@ -297,7 +298,7 @@ void UInstancedSkinnedMeshComponent::CollectPSOPrecacheData(const FPSOPrecachePa
 	const ERHIFeatureLevel::Type FeatureLevel = GetWorld() ? GetWorld()->GetFeatureLevel() : GMaxRHIFeatureLevel;
 	const FSkeletalMeshRenderData* RenderData = GetSkinnedAsset() ? GetSkinnedAsset()->GetResourceForRendering() : nullptr;
 	const int32 FirstLODIndex = (RenderData && RenderData->IsLODDataReady()) ? RenderData->GetFirstValidLODIdx(RenderData->CurrentFirstLODIdx) : INDEX_NONE;
-	if (FirstLODIndex == INDEX_NONE || !FInstancedSkeletalMeshObject::MayDrawFromSkinningCache(InstancedSkinCacheUsage, GetFeatureLevelShaderPlatform(FeatureLevel)))
+	if (FirstLODIndex == INDEX_NONE || !UE::SkinningCache::IsInstancedSkinnedMeshSupported(InstancedSkinCacheUsage, GetFeatureLevelShaderPlatform(FeatureLevel)))
 	{
 		return;
 	}

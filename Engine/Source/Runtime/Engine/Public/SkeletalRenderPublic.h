@@ -83,6 +83,15 @@ enum class EPreviousBoneTransformUpdateMode
 	DuplicateCurrentToPrevious,
 };
 
+/** What the skinning cache serves for a single skeletal mesh: skinning for raster draws, and the ray tracing geometry. */
+enum class ESkinningCacheEligibility : uint8
+{
+	None = 0,
+	Raster = 1 << 0,
+	RayTracing = 1 << 1,
+};
+ENUM_CLASS_FLAGS(ESkinningCacheEligibility);
+
 enum class EBoneTransformAllocationMode : uint8
 {
 	// Transforms are allocated and sourced from the scene extension buffer.
@@ -553,11 +562,21 @@ public:
 	/** Private data for the skinning scene extension. */
 	mutable class FSkinningSceneExtensionPrivateData
 	{
+	public:
+		bool IsSkinningCacheEligible(ESkinningCacheEligibility Use) const
+		{
+			return EnumHasAnyFlags(SkinningCacheEligibility, Use);
+		}
+
 	private:
 		friend class FSkinningSceneExtension;
 		friend class FInstancedSkeletalMeshObject;
+		friend class FSkeletalMeshObjectGPUSkin;
+
+		const FSkeletalMeshObject* PreviousMeshObject = nullptr;
 		int32 CachedPrimitiveIndex = INDEX_NONE;
 		bool bUseRasterSkinningCache = false;
+		ESkinningCacheEligibility SkinningCacheEligibility = ESkinningCacheEligibility::None;
 
 	} SkinningSceneExtensionPrivateData;
 

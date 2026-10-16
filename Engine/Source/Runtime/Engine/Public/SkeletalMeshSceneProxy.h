@@ -24,6 +24,19 @@ class IMaterial;
 struct FSkinnedMeshSceneProxyDesc;
 struct FSkelMeshRenderSection;
 
+/** How the instances of an instanced skinned mesh select their LOD. */
+enum class EInstanceLODSelection : uint8
+{
+	/** The mesh object's LOD. */
+	None,
+
+	/** Instance culling selects each instance's LOD from screen size bands. */
+	ScreenSize,
+
+	/** The skinning cache selects each instance's LOD: draws cover every LOD, without screen size bands. */
+	Override,
+};
+
 /**
  * A skeletal mesh component scene proxy.
  */
@@ -211,17 +224,15 @@ protected:
 	uint8 bCanHighlightSelectedSections : 1;
 	uint8 bRenderStatic:1;
 	uint8 bRenderShadowStatic : 1;
-	/** Dynamic draws cover every LOD instead of the mesh object's (instances select their own LOD). */
-	uint8 bDrawsAllDynamicLODs : 1 = false;
 #if RHI_RAYTRACING
 	uint8 bHasRayTracingRepresentation : 1;
 	uint8 bRayTraceStatic : 1;
+	uint8 bUseRayTracingCache : 1 = false;
 #endif
 #if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
 	uint8 bDrawDebugSkeleton:1;
 #endif
 	uint8 bAllowDynamicMeshBounds:1;
-	uint8 bUseGpuLodSelection:1;
 #if WITH_EDITOR
 	uint8 bPreferTrianglesForWireframe:1;
 	
@@ -229,6 +240,7 @@ protected:
 #else
 	static const bool bHasSelectedInstances = false;
 #endif
+	EInstanceLODSelection InstanceLODSelection = EInstanceLODSelection::None;
 	TEnumAsByte<ERHIFeatureLevel::Type> FeatureLevel;
 
 	bool bMaterialsNeedMorphUsage_GameThread;
@@ -319,6 +331,9 @@ protected:
 	 * Outputs nothing for LODs outside [MinLODLevel, NumLODs). Callers are responsible for LOD residency.
 	 */
 	ENGINE_API void GetRayTracingMeshBatches(int32 LODIndex, bool bIncludeOverlays, TArray<FMeshBatch>& OutMeshBatches) const;
+
+	/** Instances of the skinning cache's ray traced slots, and the static pose geometry for instances of slots it does not ray trace. */
+	void GetSkinningCacheRayTracingInstances(FRayTracingInstanceCollector& Collector);
 #endif
 
 private:

@@ -23,6 +23,7 @@
 #include "Animation/MeshDeformerGeometry.h"
 #include "SkinnedMeshSceneProxyDesc.h"
 #include "InstancedSkeletalMeshObject.h"
+#include "SkinningCacheVertexFactory.h"
 
 enum class EGPUSkinCacheEntryMode;
 class FGPUSkinCache;
@@ -513,7 +514,9 @@ public:
 
 private:
 	friend class FSkeletalMeshDeformerHelpers;
-	
+
+	bool IsSkinningCacheActive(ESkinVertexFactoryMode VFMode) const;
+
 	friend class FSkeletalMeshObjectNanite;
 	static void CreateVertexFactory(
 		FRHICommandList& RHICmdList,
@@ -554,6 +557,8 @@ private:
 		/** Optional vertex factory used to render as a static mesh in shadow depths  */
 		TUniquePtr<FLocalVertexFactory> StaticVertexFactory;
 
+		TUniquePtr<FSkinningCacheVertexFactory> SkinningCacheVertexFactory;
+
 		uint32 NumVertices;
 
 		/**
@@ -571,7 +576,8 @@ private:
 			FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags VertexAttributeMask,
 			ESkeletalMeshGPUSkinTechnique GPUSkinTechnique,
 			bool bUnifiedBoneMap,
-			bool bRenderShadowStatic);
+			bool bRenderShadowStatic,
+			ESkinningCacheEligibility SkinningCacheEligibility);
 
 		void ReleaseVertexFactories();
 
@@ -611,7 +617,8 @@ private:
 			FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags VertexAttributeMask,
 			EBoneTransformStorageMode BoneTransformStorageMode,
 			EBoneTransformAllocationMode InBoneTransformAllocationMode,
-			bool bRenderShadowStatic);
+			bool bRenderShadowStatic,
+			ESkinningCacheEligibility SkinningCacheEligibility);
 
 		/** 
 		 * Release rendering resources for this LOD 
@@ -716,6 +723,7 @@ private:
 	{
 #if RHI_RAYTRACING
 		return DynamicData->RayTracingLODIndex != -1
+			&& !SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::RayTracing)
 			&& DynamicData->GPUSkinTechnique != ESkeletalMeshGPUSkinTechnique::MeshDeformer
 			&& ShouldUseSeparateSkinCacheEntryForRayTracing()
 			&& GetSkeletalMeshRenderData().bSupportRayTracing;

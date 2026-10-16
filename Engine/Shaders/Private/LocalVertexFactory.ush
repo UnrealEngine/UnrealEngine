@@ -110,15 +110,6 @@ struct FVertexFactoryInput
 
 // Bits of LocalVF.Flags. Must match ELocalVertexFactoryFlags in LocalVertexFactory.h.
 #define LOCAL_VF_FLAG_GPU_SKIN_PASSTHROUGH					0x1u
-#define LOCAL_VF_FLAG_TANGENTS_IN_HIT_GROUP_VERTEX_BUFFER	0x2u
-
-#ifndef LOCAL_VF_SKINNING_CACHE_MATERIAL
-#define LOCAL_VF_SKINNING_CACHE_MATERIAL 0
-#endif
-#define LOCAL_VF_SKINNING_CACHE (LOCAL_VF_SKINNING_CACHE_MATERIAL && SUPPORT_GPUSKIN_PASSTHROUGH && VF_USE_PRIMITIVE_SCENE_DATA && !RAYHITGROUPSHADER && !COMPUTESHADER)
-#if LOCAL_VF_SKINNING_CACHE
-#include "Skinning/SkinningCacheVertexFactory.ush"
-#endif
 
 bool IsGPUSkinPassThrough()
 {
@@ -137,13 +128,6 @@ uint GetNumRayTracingDynamicMeshVerticesIndirect()
 #endif
 
 #if RAYHITGROUPSHADER
-
-/** Decodes an SNORM8x4 tangent (x in the low byte) stored in the hit group vertex buffer. */
-half4 UnpackHitGroupTangent(uint Packed)
-{
-	const int4 Signed = asint(uint4(Packed << 24, Packed << 16, Packed << 8, Packed)) >> 24;
-	return half4(max(float4(Signed) * (1.0f / 127.0f), -1.0f));
-}
 
 FVertexFactoryInput LoadVertexFactoryInputForHGS(uint TriangleIndex, int VertexIndex)
 {
@@ -267,6 +251,8 @@ struct FVertexFactoryIntermediatesCommon
 #endif
 };
 
+#include "Skinning/SkinningCacheVertexFactory.ush"
+
 /** 
  * Caches intermediates that would otherwise have to be computed multiple times.  Avoids relying on the compiler to optimize out redundant operations.
  */
@@ -297,9 +283,7 @@ struct FVertexFactoryIntermediates
 
 	float3 PreSkinPosition;
 
-#if LOCAL_VF_SKINNING_CACHE
 	FSkinningCacheInput SkinningCache;
-#endif
 };
 
 FPrimitiveSceneData GetPrimitiveData(FVertexFactoryIntermediatesCommon Intermediates)
@@ -542,9 +526,8 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 	Result.bEvaluateWorldPositionOffset = Intermediates.bEvaluateWorldPositionOffset;
 
 	Result.PreSkinnedPosition = Intermediates.PreSkinPosition.xyz;
-#if LOCAL_VF_SKINNING_CACHE
 	// Cached draws skin the tangent basis; the pre-skinned normal is the bind pose stream's.
-	if (Intermediates.SkinningCache.bCached)
+	if (IsSkinningCacheVertex(Intermediates.SkinningCache))
 	{
 #if MANUAL_VERTEX_FETCH
 		Result.PreSkinnedNormal = TangentBias(LocalVF.VertexFetch_PackedTangentsBuffer[2 * (LocalVF.VertexFetch_Parameters[VF_VertexOffset] + Input.VertexId) + 1].xyz);
@@ -553,7 +536,6 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 #endif
 	}
 	else
-#endif
 #if SUPPORT_GPUSKIN_PASSTHROUGH
 	if (IsGPUSkinPassThrough())
 	{
@@ -646,20 +628,26 @@ float4 CalcPositionPrimitiveSpace(FVertexFactoryIntermediatesCommon Intermediate
 
 half3x3 CalcTangentToLocal(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates, inout float TangentSign)
 {
+	bool bSkinnedTangents = IsGPUSkinPassThrough();
+
 #if MANUAL_VERTEX_FETCH
 	half3 TangentInputX;
 	half4 TangentInputZ;
 
 #if RAYHITGROUPSHADER
-	// Vertices laid out as [float3 Position][SNORM8x4 TangentX][SNORM8x4 TangentZ], e.g. by the skinning ray tracing cache.
-	if ((LocalVF.Flags & LOCAL_VF_FLAG_TANGENTS_IN_HIT_GROUP_VERTEX_BUFFER) != 0)
+	if (IsSkinningCacheHitGroupVertex(LocalVF.Flags))
 	{
-		const uint2 PackedTangents = HitGroupSystemVertexBuffer.Load2(Input.VertexId * HitGroupSystemRootConstants.GetVertexStride() + 12);
-		TangentInputX = UnpackHitGroupTangent(PackedTangents.x).xyz;
-		TangentInputZ = UnpackHitGroupTangent(PackedTangents.y);
+		GetSkinningCacheHitGroupTangents(LocalVF.Flags, Input.VertexId, TangentInputX, TangentInputZ);
+		bSkinnedTangents = true;
 	}
 	else
 #endif
+	if (IsSkinningCacheVertex(Intermediates.SkinningCache))
+	{
+		GetSkinningCacheTangents(Intermediates.SkinningCache, TangentInputX, TangentInputZ);
+		bSkinnedTangents = true;
+	}
+	else
 	{
 		TangentInputX = LocalVF.VertexFetch_PackedTangentsBuffer[2 * (LocalVF.VertexFetch_Parameters[VF_VertexOffset] + Input.VertexId) + 0].xyz;
 		TangentInputZ = LocalVF.VertexFetch_PackedTangentsBuffer[2 * (LocalVF.VertexFetch_Parameters[VF_VertexOffset] + Input.VertexId) + 1].xyzw;
@@ -667,16 +655,6 @@ half3x3 CalcTangentToLocal(FVertexFactoryInput Input, FVertexFactoryIntermediate
 #else
 	half3 TangentInputX = Input.TangentX;
 	half4 TangentInputZ = Input.TangentZ;
-#endif
-
-	bool bSkinnedTangents = IsGPUSkinPassThrough();
-#if LOCAL_VF_SKINNING_CACHE
-	if (Intermediates.SkinningCache.bCached)
-	{
-		TangentInputX = Intermediates.SkinningCache.Vertex.TangentX;
-		TangentInputZ = Intermediates.SkinningCache.Vertex.TangentZ;
-		bSkinnedTangents = true;
-	}
 #endif
 
 	half3 TangentX = TangentInputX;
@@ -765,10 +743,7 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 	// Calculate the local (within the range of instance IDs belonging to a given primitive), as this can be used to load custom stuff
 	Intermediates.PrimitiveLocalInstanceIndex = Intermediates.Common.SceneData.InstanceId - PrimitiveData.InstanceSceneDataOffset;
 
-#if LOCAL_VF_SKINNING_CACHE
-	const uint SkinningCacheVertexIndex = LocalVF.VertexFetch_Parameters[VF_VertexOffset] + Input.VertexId;
-	Intermediates.SkinningCache = LoadSkinningCacheInput(LocalVF.Flags, Intermediates.Common.SceneData.PrimitiveId, Intermediates.PrimitiveLocalInstanceIndex, SkinningCacheVertexIndex);
-#endif
+	Intermediates.SkinningCache = LoadSkinningCacheInput(Intermediates.Common, Input.VertexId);
 
 #if USE_INSTANCE_CULLING
 
@@ -906,12 +881,11 @@ half3x3 VertexFactoryGetTangentToLocal( FVertexFactoryInput Input, FVertexFactor
 
 float4 GetLocalPosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
 {
-#if LOCAL_VF_SKINNING_CACHE
-	if (Intermediates.SkinningCache.bCached)
+	if (IsSkinningCacheVertex(Intermediates.SkinningCache))
 	{
-		return float4(Intermediates.SkinningCache.Vertex.Position, 1.0f);
+		return GetSkinningCachePosition(Intermediates.SkinningCache);
 	}
-#endif
+
 	return Input.Position;
 }
 
@@ -1041,7 +1015,14 @@ float4 VertexFactoryGetWorldPosition(FPositionOnlyVertexFactoryInput Input)
 	FVertexFactoryIntermediatesCommon Intermediates = LOCALVF_GET_COMMON_INTERMEDIATES(Input);
 	FDFMatrix LocalToWorld = GetInstanceData(Intermediates).LocalToWorld;
 
-	return TransformLocalToTranslatedWorld(CalcPositionPrimitiveSpace(Intermediates, Input.Position).xyz, LocalToWorld);
+	float4 LocalPosition = Input.Position;
+	const FSkinningCacheInput SkinningCache = LoadSkinningCacheInput(Intermediates, Input);
+	if (IsSkinningCacheVertex(SkinningCache))
+	{
+		LocalPosition = GetSkinningCachePosition(SkinningCache);
+	}
+
+	return TransformLocalToTranslatedWorld(CalcPositionPrimitiveSpace(Intermediates, LocalPosition).xyz, LocalToWorld);
 }
 
 /** for depth-only pass (slope depth bias) */
@@ -1050,7 +1031,14 @@ float4 VertexFactoryGetWorldPosition(FPositionAndNormalOnlyVertexFactoryInput In
 	FVertexFactoryIntermediatesCommon Intermediates = LOCALVF_GET_COMMON_INTERMEDIATES(Input);
 	FDFMatrix LocalToWorld = GetInstanceData(Intermediates).LocalToWorld;
 
-	return TransformLocalToTranslatedWorld(CalcPositionPrimitiveSpace(Intermediates, Input.Position).xyz, LocalToWorld);
+	float4 LocalPosition = Input.Position;
+	const FSkinningCacheInput SkinningCache = LoadSkinningCacheInput(Intermediates, Input);
+	if (IsSkinningCacheVertex(SkinningCache))
+	{
+		LocalPosition = GetSkinningCachePosition(SkinningCache);
+	}
+
+	return TransformLocalToTranslatedWorld(CalcPositionPrimitiveSpace(Intermediates, LocalPosition).xyz, LocalToWorld);
 }
 
 float3 VertexFactoryGetWorldNormal(FPositionAndNormalOnlyVertexFactoryInput Input)
@@ -1059,6 +1047,11 @@ float3 VertexFactoryGetWorldNormal(FPositionAndNormalOnlyVertexFactoryInput Inpu
 	FDFMatrix LocalToWorld = GetInstanceData(Intermediates).LocalToWorld;
 	float3 InvScale = GetInstanceData(Intermediates).InvNonUniformScale;
 	float3 Normal = Input.Normal.xyz;
+	const FSkinningCacheInput SkinningCache = LoadSkinningCacheInput(Intermediates, Input);
+	if (IsSkinningCacheVertex(SkinningCache))
+	{
+		Normal = GetSkinningCacheNormal(SkinningCache);
+	}
 
 	return RotateLocalToWorld(Normal, LocalToWorld, InvScale);
 }
@@ -1073,14 +1066,12 @@ float3 VertexFactoryGetPreviousInstanceSpacePosition(FVertexFactoryInput Input, 
 {
 	float4 PrevLocalPosition = Input.Position;
 
-#if LOCAL_VF_SKINNING_CACHE
-	if (Intermediates.SkinningCache.bCached)
+	if (IsSkinningCacheVertex(Intermediates.SkinningCache))
 	{
-		const float3 PreviousPosition = (ResolvedView.WorldIsPaused == 0) ? Intermediates.SkinningCache.Vertex.PreviousPosition : Intermediates.SkinningCache.Vertex.Position;
-		PrevLocalPosition = float4(PreviousPosition, 1.0f);
+		const bool bWorldIsPaused = (ResolvedView.WorldIsPaused != 0);
+		PrevLocalPosition = float4(GetSkinningCachePreviousPosition(Intermediates.SkinningCache, bWorldIsPaused), 1.0f);
 	}
 	else
-#endif
 #if SUPPORT_GPUSKIN_PASSTHROUGH
 	if (IsGPUSkinPassThrough())
 	{

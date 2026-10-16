@@ -8,18 +8,118 @@
 #include "Skinning/SkinningCacheTypes.h"
 #include "SkinningCacheDefinitions.h"
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningRasterEntrySkinTest,
-	"System.Renderer.SkinningCache.Raster.EntrySkinRecords",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningRasterSlotWriteTest,
+	"System.Renderer.SkinningCache.Raster.SlotWrites",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
-bool FSkinningRasterEntrySkinTest::RunTest(const FString& Parameters)
+bool FSkinningRasterSlotWriteTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::SkinningCache;
 
-	TestEqual(TEXT("Skinned by the previous plan: the current pose moves to the previous positions"), Layout::GetSkinRecordFlags(true, true), SKINNING_CACHE_RECORD_COPY_PREVIOUS);
-	TestEqual(TEXT("New, held or compacted entry: the current pose is also the previous one (no motion)"), Layout::GetSkinRecordFlags(true, false), SKINNING_CACHE_RECORD_RESET_PREVIOUS);
-	TestEqual(TEXT("Ray tracing entries have no previous positions"), Layout::GetSkinRecordFlags(false, true) | Layout::GetSkinRecordFlags(false, false), 0u);
-	TestEqual(TEXT("Flags leave the slot readable"), (7u | Layout::GetSkinRecordFlags(true, false)) & SKINNING_CACHE_RECORD_SLOT_MASK, 7u);
+	FSlotTable::FEntry Entry;
+	Entry.Block = { .Offset = 64, .Size = 64 };
+
+	// Applies a plan's decision the way Emit does.
+	const auto Plan = [&Entry](const Layout::FSlotWriteInputs& Inputs)
+	{
+		const Layout::FSlotWriteDecision Decision = Layout::DecideSlotWrite(Entry, Inputs);
+		Entry.CurrentPoseHalf = Decision.CurrentPoseHalf;
+		Entry.bWasSkinnedLastPlan = (Decision.Action == Layout::ESlotWriteAction::Skin);
+		Entry.bHasPose = true;
+		return Decision;
+	};
+
+	const auto IsCurrentPoseHalfOne = [](const Layout::FSlotWriteDecision& Decision)
+	{
+		return (Decision.SlotWriteFlags & SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF) != 0;
+	};
+
+	const Layout::FSlotWriteInputs Unchanged = { .bHasPreviousPositions = true };
+	const Layout::FSlotWriteInputs Changed = { .bHasPreviousPositions = true, .bPoseChanged = true };
+	const Layout::FSlotWriteInputs ChangedWithReset = { .bHasPreviousPositions = true, .bPoseChanged = true, .bResetsHistory = true };
+	const Layout::FSlotWriteInputs UnchangedWithReset = { .bHasPreviousPositions = true, .bResetsHistory = true };
+	const Layout::FSlotWriteInputs OnePose = {};
+
+	{
+		const Layout::FSlotWriteDecision Decision = Plan(Unchanged);
+		TestTrue(TEXT("New entry: skinned without a pose change"), Decision.Action == Layout::ESlotWriteAction::Skin);
+		TestEqual(TEXT("New entry: the previous pose is skinned into the other half (no stored history)"), Decision.SlotWriteFlags & ~SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF, SKINNING_CACHE_SLOT_WRITE_SKIN_PREVIOUS);
+		TestTrue(TEXT("New entry: the current pose goes to half 1"), Entry.CurrentPoseHalf == 1 && IsCurrentPoseHalfOne(Decision));
+	}
+
+	{
+		const Layout::FSlotWriteDecision Decision = Plan(Changed);
+		TestEqual(TEXT("Steady skin: no copy, no previous-pose skin"), Decision.SlotWriteFlags & ~SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF, 0u);
+		TestTrue(TEXT("Steady skin: the current pose moves to the other half (the old one is the previous pose)"), Entry.CurrentPoseHalf == 0 && !IsCurrentPoseHalfOne(Decision));
+		Plan(Changed);
+		TestEqual(TEXT("Steady skins alternate halves"), uint32(Entry.CurrentPoseHalf), 1u);
+	}
+
+	{
+		const Layout::FSlotWriteDecision Decision = Plan(Unchanged);
+		TestTrue(TEXT("Held start: a write without a skin"), Decision.Action == Layout::ESlotWriteAction::Hold);
+		TestEqual(TEXT("Held start: copies the current half over the other one (no motion while held)"), Decision.SlotWriteFlags & ~SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF, SKINNING_CACHE_SLOT_WRITE_HOLD);
+		TestTrue(TEXT("Held start: the current half stays and is named in the record"), Entry.CurrentPoseHalf == 1 && IsCurrentPoseHalfOne(Decision));
+	}
+
+	{
+		const Layout::FSlotWriteDecision Decision = Plan(Unchanged);
+		TestTrue(TEXT("Still held: nothing to write"), Decision.Action == Layout::ESlotWriteAction::None);
+		TestEqual(TEXT("Still held: the current half stays"), uint32(Entry.CurrentPoseHalf), 1u);
+	}
+
+	{
+		const Layout::FSlotWriteDecision Decision = Plan(Changed);
+		TestEqual(TEXT("Resume: an ordinary skin (the other half holds the held pose)"), Decision.SlotWriteFlags & ~SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF, 0u);
+		TestEqual(TEXT("Resume: the current pose moves to the other half"), uint32(Entry.CurrentPoseHalf), 0u);
+	}
+
+	{
+		const Layout::FSlotWriteDecision Decision = Plan(ChangedWithReset);
+		TestEqual(TEXT("History reset (teleport): the previous pose is skinned from the previous bones"), Decision.SlotWriteFlags & ~SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF, SKINNING_CACHE_SLOT_WRITE_SKIN_PREVIOUS);
+		TestEqual(TEXT("History reset: halves still alternate"), uint32(Entry.CurrentPoseHalf), 1u);
+		TestEqual(TEXT("A history reset without a pose change only holds"), Plan(UnchangedWithReset).SlotWriteFlags & ~SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF, SKINNING_CACHE_SLOT_WRITE_HOLD);
+	}
+
+	{
+		FSlotTable::FEntry RayTracingEntry;
+		RayTracingEntry.Block = { .Offset = 0, .Size = 32 };
+		const Layout::FSlotWriteDecision New = Layout::DecideSlotWrite(RayTracingEntry, OnePose);
+		TestTrue(TEXT("Ray tracing entry without a pose: skinned"), New.Action == Layout::ESlotWriteAction::Skin);
+		TestEqual(TEXT("Ray tracing entries hold one pose: no flags, no half"), New.SlotWriteFlags | uint32(New.CurrentPoseHalf), 0u);
+
+		RayTracingEntry.bHasPose = true;
+		RayTracingEntry.bWasSkinnedLastPlan = true;
+		TestTrue(TEXT("Ray tracing entry unchanged: no hold copy"), Layout::DecideSlotWrite(RayTracingEntry, OnePose).Action == Layout::ESlotWriteAction::None);
+	}
+
+	TestEqual(TEXT("Flags leave the slot readable"), (7u | SKINNING_CACHE_SLOT_WRITE_SKIN_PREVIOUS | SKINNING_CACHE_SLOT_WRITE_HOLD | SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF) & SKINNING_CACHE_SLOT_WRITE_SLOT_MASK, 7u);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningRasterInstanceStateTest,
+	"System.Renderer.SkinningCache.Raster.InstanceState",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningRasterInstanceStateTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::SkinningCache;
+
+	FSlotTable::FEntry Entry;
+	TestEqual(TEXT("No entry: the reference pose marker"), Layout::GetInstanceStateEntryBits(Entry), SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK);
+
+	Entry.Block = { .Offset = 3 * FStorage::Alignment, .Size = FStorage::Alignment };
+	TestEqual(TEXT("Offset in alignment units, half 0"), Layout::GetInstanceStateEntryBits(Entry), 3u);
+
+	Entry.CurrentPoseHalf = 1;
+	const uint32 Bits = Layout::GetInstanceStateEntryBits(Entry);
+	TestEqual(TEXT("Half 1 sets the half bit and keeps the offset"), Bits & SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK, 3u);
+	TestTrue(TEXT("Half 1 sets the half bit"), (Bits & SKINNING_INSTANCE_STATE_CURRENT_POSE_HALF) != 0);
+	TestTrue(TEXT("An entry in half 1 is not mistaken for no entry"), (Bits & SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK) != SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK);
+
+	Entry.Block.Offset = (SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK - 1) * FStorage::Alignment;
+	TestEqual(TEXT("The last addressable unit (4 GB less one unit) stays distinct from no entry"), Layout::GetInstanceStateEntryBits(Entry) & SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK, SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK - 1);
+	TestEqual(TEXT("The offset bits address 4 GB"), (uint64(SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK) + 1) * FStorage::Alignment, uint64(1) << 32);
 	return true;
 }
 
@@ -163,6 +263,47 @@ bool FSkinningCacheHandOffTest::RunTest(const FString& Parameters)
 	Registered = Removed;
 	Registered.bReportsActiveSlots = false;
 	TestFalse(TEXT("Provider no longer reports active slots"), CanHandOff(Removed, Registered));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheSlotWriteGroupingTest,
+	"System.Renderer.SkinningCache.SlotWriteGrouping",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningCacheSlotWriteGroupingTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::SkinningCache::Dispatch;
+
+	int32 SourceA = 0;
+	int32 SourceB = 0;
+	constexpr uint32 SlotWriteWords = 3;
+
+	// Three primitives: two read source A as raster (two poses), one reads source B; a fourth range reads A as ray tracing (one pose).
+	TArray<uint32> SlotWrites = { 10, 0, 1,  11, 0, 1,  20, 0, 2,  30, 0, 3,  31, 0, 3,  40, 0, 4 };
+	const TArray<FSlotWriteRange> Ranges =
+	{
+		{ .SourceKey = &SourceA, .SourceIndex = 0, .FirstSlotWrite = 0, .NumSlotWrites = 2, .bHasPreviousPositions = true },
+		{ .SourceKey = &SourceB, .SourceIndex = 1, .FirstSlotWrite = 2, .NumSlotWrites = 1, .bHasPreviousPositions = true },
+		{ .SourceKey = &SourceA, .SourceIndex = 2, .FirstSlotWrite = 3, .NumSlotWrites = 2, .bHasPreviousPositions = true },
+		{ .SourceKey = &SourceA, .SourceIndex = 3, .FirstSlotWrite = 5, .NumSlotWrites = 1, .bHasPreviousPositions = false },
+	};
+
+	TArray<FSlotWriteRange> Groups;
+	GroupSlotWriteRanges(Ranges, SlotWrites, SlotWriteWords, Groups);
+
+	TestEqual(TEXT("One group per source and pose count"), Groups.Num(), 3);
+	TestTrue(TEXT("Source A raster group merges both primitives"), Groups.Num() == 3 && Groups[0].SourceIndex == 0 && Groups[0].bHasPreviousPositions && Groups[0].FirstSlotWrite == 0 && Groups[0].NumSlotWrites == 4);
+	TestTrue(TEXT("Source B keeps its own group"), Groups.Num() == 3 && Groups[1].SourceIndex == 1 && Groups[1].FirstSlotWrite == 4 && Groups[1].NumSlotWrites == 1);
+	TestTrue(TEXT("Ray tracing records of the same source keep their own group"), Groups.Num() == 3 && Groups[2].SourceIndex == 3 && !Groups[2].bHasPreviousPositions && Groups[2].FirstSlotWrite == 5 && Groups[2].NumSlotWrites == 1);
+
+	const TArray<uint32> ExpectedSlotWrites = { 10, 0, 1,  11, 0, 1,  30, 0, 3,  31, 0, 3,  20, 0, 2,  40, 0, 4 };
+	TestTrue(TEXT("SlotWrites move with their runs, each kept once"), SlotWrites == ExpectedSlotWrites);
+
+	TArray<uint32> NoSlotWrites;
+	TArray<FSlotWriteRange> NoGroups;
+	GroupSlotWriteRanges({}, NoSlotWrites, SlotWriteWords, NoGroups);
+	TestTrue(TEXT("No runs, no groups"), NoGroups.IsEmpty() && NoSlotWrites.IsEmpty());
 
 	return true;
 }

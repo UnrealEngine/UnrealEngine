@@ -269,7 +269,8 @@ private:
 		FRDGBuilder& GraphBuilder,
 		const FGameTime& CurrentTime,
 		FRDGBufferSRVRef BatchAnimSlotUsageSRV,
-		ESkinningProviderPhase Phase
+		ESkinningProviderPhase Phase,
+		const UE::Tasks::FTask& SkeletalMeshUploadTask
 	);
 
 	bool HasProvidersForPhase(ESkinningProviderPhase Phase);
@@ -380,9 +381,15 @@ private:
 	TOptional<FSkinningCacheScheduler::FViewSnapshots> RenderViews;
 	TArray<int32, FSceneRenderingArrayAllocator> AllocationUpdateList;
 	TArray<int32, FSceneRenderingArrayAllocator> HeaderDataUpdateList;
+	FSkinningCacheScheduler::FMeshObjectUpdates SkinningCacheMeshObjectUpdates;
+
+	/** The skeletal mesh updater's buffer upload (morph target buffers) for this scene update. */
+	UE::Tasks::FTask SkeletalMeshUploadTask;
+
 	const bool bEnableAsync = true;
 	bool bForceFullUpload = false;
 	bool bDefragging = false;
+	bool bRendersViews = false;
 
 	TStaticArray<UE::Tasks::FTask, FSkinningSceneExtension::ETask::NumTasks> TaskHandles;
 

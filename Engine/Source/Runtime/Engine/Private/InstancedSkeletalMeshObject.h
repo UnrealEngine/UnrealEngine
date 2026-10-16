@@ -93,8 +93,6 @@ public:
 		return SkinningCacheState;
 	}
 
-	/** A component with this usage can draw from the skinning cache on the platform (its mesh may still not qualify). */
-	static bool MayDrawFromSkinningCache(ESkinCacheUsage Usage, EShaderPlatform ShaderPlatform);
 
 protected:
 	void InitSkinningCacheState(const FInstancedSkinnedMeshSceneProxyDesc& InMeshDesc, ERHIFeatureLevel::Type InFeatureLevel);

@@ -21,9 +21,52 @@ namespace UE::SkinningCache
 
 namespace UE::SkinningCache::Layout
 {
-	uint32 GetSkinRecordFlags(bool bHasPreviousPositions, bool bWasSkinnedLastPlan)
+	FSlotWriteDecision DecideSlotWrite(const FSlotTable::FEntry& Entry, const FSlotWriteInputs& Inputs)
 	{
-		return !bHasPreviousPositions ? 0u : (bWasSkinnedLastPlan ? SKINNING_CACHE_RECORD_COPY_PREVIOUS : SKINNING_CACHE_RECORD_RESET_PREVIOUS);
+		FSlotWriteDecision Decision;
+		Decision.CurrentPoseHalf = Entry.CurrentPoseHalf;
+
+		const bool bSkins = Inputs.bPoseChanged || !Entry.bHasPose;
+
+		if (!Inputs.bHasPreviousPositions)
+		{
+			Decision.Action = bSkins ? ESlotWriteAction::Skin : ESlotWriteAction::None;
+			return Decision;
+		}
+
+		if (bSkins)
+		{
+			const bool bRestartsHistory = !Entry.bHasPose || Inputs.bResetsHistory;
+
+			Decision.Action = ESlotWriteAction::Skin;
+			Decision.CurrentPoseHalf = uint8(Entry.CurrentPoseHalf ^ 1u);
+			Decision.SlotWriteFlags = bRestartsHistory ? SKINNING_CACHE_SLOT_WRITE_SKIN_PREVIOUS : 0u;
+		}
+		else if (Entry.bWasSkinnedLastPlan)
+		{
+			Decision.Action = ESlotWriteAction::Hold;
+			Decision.SlotWriteFlags = SKINNING_CACHE_SLOT_WRITE_HOLD;
+		}
+		else
+		{
+			return Decision;
+		}
+
+		Decision.SlotWriteFlags |= (Decision.CurrentPoseHalf != 0) ? SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF : 0u;
+		return Decision;
+	}
+
+	uint32 GetInstanceStateEntryBits(const FSlotTable::FEntry& Entry)
+	{
+		if (!Entry.IsActive())
+		{
+			return SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK;
+		}
+
+		const uint32 OffsetUnits = Entry.Block.Offset / FStorage::Alignment;
+		check(OffsetUnits < SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK);
+
+		return OffsetUnits | ((Entry.CurrentPoseHalf != 0) ? SKINNING_INSTANCE_STATE_CURRENT_POSE_HALF : 0u);
 	}
 }
 
@@ -106,19 +149,19 @@ namespace UE::SkinningCache::LODSelection
 		return FMath::Clamp(RayTracingLOD, FMath::Min(MinLOD, MaxLOD), MaxLOD);
 	}
 
-	bool ShouldKeepOlderLOD(int32 AdmittedLOD, EBLASState AdmittedState, int32 TracedLOD, int32 MinLOD)
+	bool ShouldKeepOlderLOD(int32 AdmittedLOD, EBLASState AdmittedState, int32 RayTracedLOD, int32 MinLOD)
 	{
-		return AdmittedLOD != INDEX_NONE && TracedLOD != AdmittedLOD && TracedLOD >= MinLOD && AdmittedState != EBLASState::Built;
+		return AdmittedLOD != INDEX_NONE && RayTracedLOD != AdmittedLOD && RayTracedLOD >= MinLOD && AdmittedState != EBLASState::Built;
 	}
 
-	int32 SelectTracedLOD(int32 AdmittedLOD, EBLASState AdmittedState, int32 TracedLOD, EBLASState TracedState, int32 MinLOD)
+	int32 SelectRayTracedLOD(int32 AdmittedLOD, EBLASState AdmittedState, int32 RayTracedLOD, EBLASState RayTracedState, int32 MinLOD)
 	{
-		if (ShouldKeepOlderLOD(AdmittedLOD, AdmittedState, TracedLOD, MinLOD) && IsTraceable(TracedState))
+		if (ShouldKeepOlderLOD(AdmittedLOD, AdmittedState, RayTracedLOD, MinLOD) && IsRayTraceable(RayTracedState))
 		{
-			return TracedLOD;
+			return RayTracedLOD;
 		}
 
-		return IsTraceable(AdmittedState) ? AdmittedLOD : INDEX_NONE;
+		return IsRayTraceable(AdmittedState) ? AdmittedLOD : INDEX_NONE;
 	}
 
 	int32 GetMaxLOD(const FSkeletalMeshRenderData& RenderData)
@@ -361,5 +404,89 @@ namespace UE::SkinningCache::Budget
 		}
 
 		return UsedBytes;
+	}
+}
+
+namespace UE::SkinningCache::Dispatch
+{
+	void GroupSlotWriteRanges(TConstArrayView<FSlotWriteRange> Ranges, TArray<uint32>& SlotWrites, uint32 SlotWriteWords, TArray<FSlotWriteRange>& OutGroups)
+	{
+		OutGroups.Reset();
+
+		if (Ranges.IsEmpty())
+		{
+			return;
+		}
+
+		// Ranges of one source key and pose count become adjacent; a stable sort keeps their order of appearance.
+		TArray<int32, TInlineAllocator<64>> SortedRanges;
+		SortedRanges.SetNumUninitialized(Ranges.Num());
+
+		for (int32 RangeIndex = 0; RangeIndex < Ranges.Num(); ++RangeIndex)
+		{
+			SortedRanges[RangeIndex] = RangeIndex;
+		}
+
+		const auto IsSameGroup = [&Ranges](int32 A, int32 B)
+		{
+			return Ranges[A].SourceKey == Ranges[B].SourceKey && Ranges[A].bHasPreviousPositions == Ranges[B].bHasPreviousPositions;
+		};
+
+		Algo::StableSort(SortedRanges, [&Ranges](int32 A, int32 B)
+		{
+			if (Ranges[A].SourceKey != Ranges[B].SourceKey)
+			{
+				return Ranges[A].SourceKey < Ranges[B].SourceKey;
+			}
+
+			return int32(Ranges[A].bHasPreviousPositions) < int32(Ranges[B].bHasPreviousPositions);
+		});
+
+		struct FGroupRange
+		{
+			int32 FirstSorted = 0;
+			int32 EndSorted = 0;
+		};
+
+		TArray<FGroupRange, TInlineAllocator<16>> GroupRanges;
+
+		for (int32 Sorted = 0; Sorted < SortedRanges.Num(); ++Sorted)
+		{
+			const bool bStartsGroup = (Sorted == 0) || !IsSameGroup(SortedRanges[Sorted - 1], SortedRanges[Sorted]);
+			if (bStartsGroup)
+			{
+				GroupRanges.Add({ .FirstSorted = Sorted, .EndSorted = Sorted + 1 });
+				continue;
+			}
+
+			GroupRanges.Last().EndSorted = Sorted + 1;
+		}
+
+		Algo::Sort(GroupRanges, [&SortedRanges](const FGroupRange& A, const FGroupRange& B)
+		{
+			return SortedRanges[A.FirstSorted] < SortedRanges[B.FirstSorted];
+		});
+
+		TArray<uint32> GroupedSlotWrites;
+		GroupedSlotWrites.Reserve(SlotWrites.Num());
+
+		for (const FGroupRange& GroupRange : GroupRanges)
+		{
+			const FSlotWriteRange& FirstRange = Ranges[SortedRanges[GroupRange.FirstSorted]];
+			FSlotWriteRange& Group = OutGroups.AddDefaulted_GetRef();
+			Group.SourceKey = FirstRange.SourceKey;
+			Group.SourceIndex = FirstRange.SourceIndex;
+			Group.bHasPreviousPositions = FirstRange.bHasPreviousPositions;
+			Group.FirstSlotWrite = uint32(GroupedSlotWrites.Num()) / SlotWriteWords;
+
+			for (int32 Sorted = GroupRange.FirstSorted; Sorted < GroupRange.EndSorted; ++Sorted)
+			{
+				const FSlotWriteRange& Range = Ranges[SortedRanges[Sorted]];
+				GroupedSlotWrites.Append(&SlotWrites[Range.FirstSlotWrite * SlotWriteWords], Range.NumSlotWrites * SlotWriteWords);
+				Group.NumSlotWrites += Range.NumSlotWrites;
+			}
+		}
+
+		SlotWrites = MoveTemp(GroupedSlotWrites);
 	}
 }

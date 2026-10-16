@@ -138,7 +138,7 @@ int32 FSkinningCache::GatherVisualization(
 				if (LODTable && LODTable->RasterEntries[Slot].IsActive())
 				{
 					const UE::SkinningCache::FSlotTable::FEntry& Entry = LODTable->RasterEntries[Slot];
-					EntryByteOffset = Entry.Block.Offset;
+					EntryByteOffset = UE::SkinningCache::Layout::GetCurrentPoseOffset(Entry, UE::SkinningCache::Layout::GetNumPoseBytes(LODTable->NumVertices));
 					Color = Entry.bWasSkinnedLastPlan ? SkinnedColor : HeldColor;
 
 #if RHI_RAYTRACING

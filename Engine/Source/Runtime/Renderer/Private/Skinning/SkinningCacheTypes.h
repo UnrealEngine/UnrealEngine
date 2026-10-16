@@ -28,34 +28,49 @@ CSV_DECLARE_CATEGORY_EXTERN(SkinningCache);
 
 namespace UE::SkinningCache
 {
-	/** What a primitive uses the skinning cache for. */
 	enum class EUse : uint8
 	{
 		None = 0,
-		/** Its raster draws may read cached vertices. */
 		Raster = 1 << 0,
-		/** Its ray tracing instances trace cached slots. */
 		RayTracing = 1 << 1,
 	};
 	ENUM_CLASS_FLAGS(EUse);
 
-	/** Registration data of a primitive, read from its mesh object by the scene extension. */
+	enum class EMeshKind : uint8
+	{
+		Instanced,
+		Single,
+	};
+
 	struct FPrimitiveDesc
 	{
 		const FSkeletalMeshObject* MeshObject = nullptr;
-		/** The mesh object this one replaced (render state recreation). */
 		const FSkeletalMeshObject* PreviousMeshObject = nullptr;
 
 		uint32 NumSlots = 0;
 		EUse Use = EUse::None;
+		EMeshKind MeshKind = EMeshKind::Instanced;
 
-		/** The cache is mandatory: no inline skinning shaders, or r.Skinning.Cache.Raster.DebugRequire. */
 		bool bRequired = false;
 		bool bUseRasterSkinningCache = false;
 		bool bReportsActiveSlots = false;
 	};
 
-	/** Debug view: the instances of one LOD drawing from the cache (FSkinningCache::GatherVisualization). */
+	enum class EPoseUpdate : uint8
+	{
+		None,
+		Changed,
+		ResetsHistory,
+	};
+
+	struct FMeshObjectUpdate
+	{
+		int32 PrimitiveIndex = INDEX_NONE;
+		int32 LODIndex = 0;
+		float ScreenRadiusSquared = 0.0f;
+		EPoseUpdate PoseUpdate = EPoseUpdate::Changed;
+	};
+
 	struct FVisualizationDraw
 	{
 		const FSkeletalMeshLODRenderData* LODData = nullptr;
@@ -83,7 +98,7 @@ namespace UE::SkinningCache::Private
 	struct FRayTracingEntries
 	{
 		explicit FRayTracingEntries(uint32 NumVertices)
-			: Entries(Layout::GetCurrentPoseBytes(NumVertices))
+			: Entries(Layout::GetNumPoseBytes(NumVertices))
 		{
 		}
 
@@ -95,14 +110,14 @@ namespace UE::SkinningCache::Private
 	struct FRayTracingSlot
 	{
 		int8 AdmittedLOD = INDEX_NONE;
-		int8 TracedLOD = INDEX_NONE;
+		int8 RayTracedLOD = INDEX_NONE;
 	};
 #endif
 
 	struct FLODTable
 	{
 		explicit FLODTable(uint32 InNumVertices)
-			: RasterEntries(Layout::GetRasterEntryBytes(InNumVertices))
+			: RasterEntries(Layout::GetNumRasterEntryBytes(InNumVertices))
 			, NumVertices(InNumVertices)
 		{
 		}
@@ -158,16 +173,39 @@ namespace UE::SkinningCache::Private
 	{
 		TArray<FRayTracingSlot> Slots;
 		TBitArray<> ProviderActiveSlots;
-		/** Grouped by slot (SlotOffsets); the last group holds instances with invalid slots. */
+
+		/** Grouped by slot (SlotOffsets): one group per slot, then the invalid slot group for instances whose slot is out of range. */
 		TArray<uint32> InstanceIndices;
 		TArray<uint32> SlotOffsets;
+
+		static uint32 GetInvalidSlotGroup(uint32 NumSlots)
+		{
+			return NumSlots;
+		}
+
+		static int32 GetNumSlotOffsets(uint32 NumSlots)
+		{
+			return int32(GetInvalidSlotGroup(NumSlots)) + 2;
+		}
+
+		bool HasSlotGroups(uint32 NumSlots) const
+		{
+			return SlotOffsets.Num() == GetNumSlotOffsets(NumSlots);
+		}
+
+		TConstArrayView<uint32> GetGroupInstances(uint32 Group) const
+		{
+			const uint32 FirstInstance = SlotOffsets[Group];
+			return MakeArrayView(InstanceIndices).Slice(FirstInstance, SlotOffsets[Group + 1] - FirstInstance);
+		}
+
 		/** What GetRayTracingView returns. */
-		TArray<FSkinningRayTracingSlot> TracedSlots;
+		TArray<FSkinningRayTracingSlot> RayTracedSlots;
 		TArray<uint32> StaticPoseInstanceIndices;
 
 		uint32 NumPlansSinceRelevant = 0;
 
-		/** No ray tracing LOD bias: ray tracing traces the raster entries. */
+		/** No ray tracing LOD bias: ray traced slots use the raster entries. */
 		bool bSharesRasterEntries = false;
 		bool bHasBuiltSlots = false;
 	};
@@ -217,6 +255,7 @@ namespace UE::SkinningCache::Private
 
 		FRasterState Raster;
 		EUse Use = EUse::None;
+		EMeshKind MeshKind = EMeshKind::Instanced;
 
 		bool bRequired = false;
 		bool bReportsActiveSlots = false;

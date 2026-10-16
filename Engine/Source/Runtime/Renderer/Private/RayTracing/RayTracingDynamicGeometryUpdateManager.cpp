@@ -1170,9 +1170,9 @@ void FRayTracingDynamicGeometryUpdateManager::AddRequestsToBuildList(FRDGBuilder
 		}
 	}
 
-	// External geometries own their vertex buffers: no segment override.
-	auto AddExternalRequestToBuildList = [this, &BLASScratchSize, &NumBuildPrimitives](FRayTracingGeometry& RayTracingGeometry, EAccelerationStructureBuildMode BuildMode)
+	auto AddExternalRequestToBuildList = [this, &GraphBuilder, &BLASScratchSize, &NumBuildPrimitives](const FRayTracingExternalUpdateRequest& Request, EAccelerationStructureBuildMode BuildMode)
 	{
+		FRayTracingGeometry& RayTracingGeometry = *Request.Geometry;
 		RayTracingGeometry.LastUpdatedFrame = GFrameCounterRenderThread;
 
 		uint64 ScratchSize = 0;
@@ -1196,9 +1196,21 @@ void FRayTracingDynamicGeometryUpdateManager::AddRequestsToBuildList(FRDGBuilder
 
 		BLASScratchSize = Align(BLASScratchSize + ScratchSize, GRHIRayTracingScratchBufferAlignment);
 
+		TArray<FRayTracingGeometrySegment, SceneRenderingAllocator>& Segments = GraphBuilder.AllocArray<FRayTracingGeometrySegment>();
+		Segments.Append(RayTracingGeometry.GetInitializer().Segments);
+
+		if (Request.VertexBufferOffset.IsSet())
+		{
+			for (FRayTracingGeometrySegment& Segment : Segments)
+			{
+				Segment.VertexBufferOffset = Request.VertexBufferOffset.GetValue();
+			}
+		}
+
 		FRayTracingGeometryBuildParams RTGeoBuildParams;
 		RTGeoBuildParams.Geometry = RayTracingGeometry.GetRHI();
 		RTGeoBuildParams.BuildMode = BuildMode;
+		RTGeoBuildParams.Segments = Segments;
 
 		BuildParams->Add(MoveTemp(RTGeoBuildParams));
 		BuildScratchSizes->Add(ScratchSize);
@@ -1208,12 +1220,12 @@ void FRayTracingDynamicGeometryUpdateManager::AddRequestsToBuildList(FRDGBuilder
 	{
 		for (const FRayTracingExternalUpdateRequest& Build : External.Builds)
 		{
-			AddExternalRequestToBuildList(*Build.Geometry, EAccelerationStructureBuildMode::Build);
+			AddExternalRequestToBuildList(Build, EAccelerationStructureBuildMode::Build);
 		}
 
 		for (int32 Index = 0; Index < External.GrantedRefits.Num(); ++Index)
 		{
-			AddExternalRequestToBuildList(*External.GrantedRefits[Index].Geometry, External.GrantedRefitModes[Index]);
+			AddExternalRequestToBuildList(External.GrantedRefits[Index], External.GrantedRefitModes[Index]);
 		}
 	}
 

@@ -23,11 +23,9 @@ class FSkinningCacheScheduler
 {
 public:
 	using FViewSnapshots = TArray<UE::SkinningCache::Views::FViewSnapshot, TInlineAllocator<4>>;
-
-	/** A primitive's descriptor from its owner (the skinning scene extension); unset once the primitive is gone. Called from the selection task. */
+	using FMeshObjectUpdates = TArray<UE::SkinningCache::FMeshObjectUpdate, FSceneRenderingArrayAllocator>;
 	using FDescribePrimitive = TFunction<TOptional<UE::SkinningCache::FPrimitiveDesc>(int32 ScenePrimitiveId)>;
 
-	/** Created with the scene, before primitives are added (the LOD range array is scene primitive data). */
 	FSkinningCacheScheduler(FScene& InScene, FDescribePrimitive InDescribePrimitive);
 	~FSkinningCacheScheduler();
 
@@ -52,8 +50,11 @@ public:
 	/** The primitive's instances changed (count or slots): the next plan reads them again. */
 	void InvalidateInstances(int32 ScenePrimitiveId);
 
-	/** Launches registration, instance LOD selection for Views and the LOD range write in this graph, once HeadersReady completed. */
-	void LaunchSelection(FRDGBuilder& GraphBuilder, FViewSnapshots Views, const UE::Tasks::FTask& HeadersReady, bool bRunAsync);
+	/**
+	 * Launches registration, instance LOD selection for Views and the LOD range write in this graph, once HeadersReady completed.
+	 * MeshObjectUpdates (complete once HeadersReady completed) set the LODs of single meshes and which of them skin.
+	 */
+	void LaunchSelection(FRDGBuilder& GraphBuilder, FViewSnapshots Views, const FMeshObjectUpdates& MeshObjectUpdates, const UE::Tasks::FTask& HeadersReady, bool bRunAsync);
 
 	/** A selection was launched in this graph (its transform providers write active slots for the plan). */
 	bool IsUpdating(FRDGBuilder& GraphBuilder) const;

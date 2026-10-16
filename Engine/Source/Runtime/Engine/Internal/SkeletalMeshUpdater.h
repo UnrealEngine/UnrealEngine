@@ -488,6 +488,12 @@ public:
 			return Tasks.SkinCache;
 		}
 
+		// Completes when the updated mesh objects' buffer data (bone and morph target buffers) has been written.
+		const UE::Tasks::FTask& GetUploadTask() const
+		{
+			return Tasks.Upload;
+		}
+
 	protected:
 		TArray<FSkeletalMeshUpdateEvent, FConcurrentLinearArrayAllocator> UpdateEvents;
 
@@ -497,6 +503,7 @@ public:
 			UE::Tasks::FTask Inline;
 			UE::Tasks::FTask MeshDeformer;
 			UE::Tasks::FTask SkinCache;
+			UE::Tasks::FTask Upload;
 
 		} Tasks;
 

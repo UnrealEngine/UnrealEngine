@@ -72,20 +72,31 @@ namespace UE::SkinningCache
 	void FStorage::Update(FRDGBuilder& GraphBuilder)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::UpdateStorage);
-		// Freed tail blocks lower the high-water mark, which decommits the tail.
-		Allocator.Consolidate();
 
-		constexpr uint32 CommitGranularity = 1u << 20;
-		constexpr uint64 ShrinkSlackBytes = uint64(4) << 20;
-
-		uint64 NeededBytes = Align(FMath::Max(uint64(Allocator.GetMaxSize()) * Alignment, uint64(CommitGranularity)), uint64(CommitGranularity));
-		const uint64 CommittedBytes = GetCommittedBytes();
-		if (NeededBytes < CommittedBytes && CommittedBytes - NeededBytes < ShrinkSlackBytes)
+		const auto GetNeededWords = [this]()
 		{
-			NeededBytes = CommittedBytes;
+			Allocator.Consolidate();
+
+			constexpr uint32 CommitGranularity = 1u << 20;
+			constexpr uint64 ShrinkSlackBytes = uint64(4) << 20;
+
+			uint64 NeededBytes = Align(FMath::Max(uint64(Allocator.GetMaxSize()) * Alignment, uint64(CommitGranularity)), uint64(CommitGranularity));
+			const uint64 CommittedBytes = GetCommittedBytes();
+			if (NeededBytes < CommittedBytes && CommittedBytes - NeededBytes < ShrinkSlackBytes)
+			{
+				NeededBytes = CommittedBytes;
+			}
+
+			return int32(FMath::Min(NeededBytes, ReservedBytes) / sizeof(uint32));
+		};
+
+		if (Buffer.IsReserved() && PooledBuffer)
+		{
+			Buffer.ResizeReservedBufferIfNeeded(GraphBuilder, GetNeededWords);
+			return;
 		}
 
-		Buffer.ResizeBufferIfNeeded(GraphBuilder, int32(FMath::Min(NeededBytes, ReservedBytes) / sizeof(uint32)));
+		Buffer.ResizeBufferIfNeeded(GraphBuilder, GetNeededWords());
 		PooledBuffer = Buffer.GetPooledBuffer();
 	}
 
@@ -143,9 +154,9 @@ namespace UE::SkinningCache
 			const FEntry& Entry = Entries[Slot];
 			if (Entry.IsActive())
 			{
-				if (Entry.Block.Size < EntryBytes)
+				if (Entry.Block.Size < NumEntryBytes)
 				{
-					OutErrors.Add(FString::Printf(TEXT("slot %d has a block of %u bytes, entries need %u"), Slot, Entry.Block.Size, EntryBytes));
+					OutErrors.Add(FString::Printf(TEXT("slot %d has a block of %u bytes, entries need %u"), Slot, Entry.Block.Size, NumEntryBytes));
 				}
 
 				Blocks.Add(Entry.Block);

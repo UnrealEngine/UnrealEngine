@@ -370,6 +370,20 @@ FRDGBuffer* FPersistentBuffer::ResizeAndClearBufferIfNeeded(FRDGBuilder& GraphBu
 	return NewBuffer;
 }
 
+FRDGBuffer* FPersistentBuffer::ResizeReservedBufferIfNeeded(FRDGBuilder& GraphBuilder, TFunction<FRDGBufferDesc()>&& BufferDescCallback)
+{
+	check(IsReserved() && PooledBuffer);
+
+	FRDGBuffer* Buffer = GraphBuilder.RegisterExternalBuffer(PooledBuffer);
+	GraphBuilder.QueueCommitReservedBuffer(Buffer, [this, BufferDescCallback = MoveTemp(BufferDescCallback)]()
+	{
+		const FRDGBufferDesc BufferDesc = BufferDescCallback();
+		NumRequestedElements = BufferDesc.NumElements;
+		return uint64(BufferDesc.GetSize());
+	});
+	return Buffer;
+}
+
 } 
 
 TGlobalResource<FTileTexCoordVertexBuffer> GOneTileQuadVertexBuffer(1);

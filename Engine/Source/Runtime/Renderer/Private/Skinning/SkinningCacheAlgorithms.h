@@ -10,7 +10,7 @@
 
 class FSkeletalMeshRenderData;
 
-/** Value types and utilities the skinning cache's plan, records and tests share. */
+/** Value types and utilities the skinning cache's plan and tests share. */
 namespace UE::SkinningCache
 {
 	/** The indices of a bit array's set bits: for (const uint32 Slot : EnumerateSetBits(Bits)). */
@@ -114,23 +114,23 @@ namespace UE::SkinningCache
 	/** The registration replaces the removed primitive's mesh object, with the same render data, slot count and cache use. */
 	bool CanHandOff(const FHandOffKey& Removed, const FHandOffKey& Registered);
 
-	/** Whether a slot's BLAS can be traced, and its build progress. */
+	/** Whether a slot's BLAS can be ray traced, and its build progress. */
 	enum class EBLASState : uint8
 	{
 		None,
 		Unbuilt,
-		/** Selected for this frame's initial builds (never skipped): traced from this frame. */
+		/** Selected for this frame's initial builds (never skipped): ray traced from this frame. */
 		Pending,
 		Built,
 	};
 
-	inline bool IsTraceable(EBLASState State)
+	inline bool IsRayTraceable(EBLASState State)
 	{
 		return State == EBLASState::Built || State == EBLASState::Pending;
 	}
 }
 
-/** Sizes of cache entries and encodings of skin records and ray tracing user data. */
+/** Sizes of cache entries and encodings of slot writes and ray tracing user data. */
 namespace UE::SkinningCache::Layout
 {
 	inline uint64 PackSlotRef(const FSlotRef& Ref)
@@ -143,22 +143,95 @@ namespace UE::SkinningCache::Layout
 		return { .LODTableIndex = int32(uint32(UserData >> 32)), .Slot = uint32(UserData) };
 	}
 
-	static_assert(FStorage::Alignment == SKINNING_CACHE_ENTRY_ALIGNMENT, "The cached vertex factory locates previous positions with SKINNING_CACHE_ENTRY_ALIGNMENT.");
-	static_assert(SKINNING_CACHE_PREVIOUS_POSITION_BYTES == sizeof(FVector3f), "Previous positions are FVector3f.");
+	static_assert(FStorage::Alignment == SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES, "Instance states and vertex factory flags count entries and poses in SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES units.");
 
-	inline uint32 GetCurrentPoseBytes(uint32 NumVertices)
+	inline uint32 GetNumPoseBytes(uint32 NumVertices)
 	{
-		return Align(NumVertices * uint32(SKINNING_CACHE_VERTEX_BYTES), FStorage::Alignment);
+		return uint32(UE::HLSL::GetSkinningCacheNumPoseBytes(NumVertices));
 	}
 
-	/** Raster entries hold the current pose, then the previous positions. */
-	inline uint32 GetRasterEntryBytes(uint32 NumVertices)
+	/** Raster entries hold two poses back to back: the current one and the previous one, alternating. */
+	inline uint32 GetNumRasterEntryBytes(uint32 NumVertices)
 	{
-		return GetCurrentPoseBytes(NumVertices) + Align(NumVertices * uint32(SKINNING_CACHE_PREVIOUS_POSITION_BYTES), FStorage::Alignment);
+		return 2 * GetNumPoseBytes(NumVertices);
 	}
 
-	/** SKINNING_CACHE_RECORD_* flags of an entry's skin record: copy forward when skinned by the previous plan, else no motion. */
-	uint32 GetSkinRecordFlags(bool bHasPreviousPositions, bool bWasSkinnedLastPlan);
+	/** Byte offset of the entry's current pose (entries holding one pose keep current half 0). */
+	inline uint32 GetCurrentPoseOffset(const FSlotTable::FEntry& Entry, uint32 NumPoseBytes)
+	{
+		return Entry.Block.Offset + Entry.CurrentPoseHalf * NumPoseBytes;
+	}
+
+	/** One entry of one slot the skin pass skins or holds. */
+	struct FSlotWrite
+	{
+		uint32 Slot = 0;
+		uint32 Flags = 0;
+		uint32 EntryOffset = 0;
+		uint32 PrimitiveIndex = 0;
+	};
+
+	inline void AppendSlotWrite(TArray<uint32>& SlotWrites, const FSlotWrite& SlotWrite)
+	{
+		SlotWrites.Add(SlotWrite.Slot | SlotWrite.Flags);
+		SlotWrites.Add(SlotWrite.EntryOffset / sizeof(uint32));
+		SlotWrites.Add(SlotWrite.PrimitiveIndex);
+	}
+
+	inline FSlotWrite GetSlotWrite(TConstArrayView<uint32> SlotWrites, uint32 SlotWriteIndex)
+	{
+		const uint32 FirstWord = SlotWriteIndex * SKINNING_CACHE_NUM_SLOT_WRITE_WORDS;
+		const uint32 SlotAndFlags = SlotWrites[FirstWord + 0];
+
+		return
+		{
+			  .Slot = SlotAndFlags & SKINNING_CACHE_SLOT_WRITE_SLOT_MASK
+			, .Flags = SlotAndFlags & ~SKINNING_CACHE_SLOT_WRITE_SLOT_MASK
+			, .EntryOffset = SlotWrites[FirstWord + 1] * uint32(sizeof(uint32))
+			, .PrimitiveIndex = SlotWrites[FirstWord + 2]
+		};
+	}
+
+	inline uint32 GetNumSlotWrites(TConstArrayView<uint32> SlotWrites)
+	{
+		return uint32(SlotWrites.Num()) / SKINNING_CACHE_NUM_SLOT_WRITE_WORDS;
+	}
+
+	/** A slot's write this plan: none, a skin, or a hold (the current pose copied over the previous one, no skin). */
+	enum class ESlotWriteAction : uint8
+	{
+		None,
+		Skin,
+		Hold,
+	};
+
+	/** What a slot's write does this plan, and the entry's state after it. */
+	struct FSlotWriteDecision
+	{
+		uint32 SlotWriteFlags = 0;
+
+		uint8 CurrentPoseHalf = 0;
+		ESlotWriteAction Action = ESlotWriteAction::None;
+	};
+
+	/**
+	 * Entries with previous positions hold two poses and alternate the current one. A skin writes the other half, so the old current
+	 * pose becomes the previous one. Restarting history (no pose yet, or a history reset) also skins the previous pose into the old
+	 * half. The first plan without a skin copies the current half over the other one, so a held pose has no motion. Entries without
+	 * previous positions hold one pose, skinned in place.
+	 */
+	struct FSlotWriteInputs
+	{
+		bool bHasPreviousPositions = false;
+		bool bPoseChanged = false;
+		bool bResetsHistory = false;
+	};
+
+	FSlotWriteDecision DecideSlotWrite(const FSlotTable::FEntry& Entry, const FSlotWriteInputs& Inputs);
+
+
+	/** The instance state payload for a raster entry: its offset in FStorage::Alignment units and its current half, or no entry. */
+	uint32 GetInstanceStateEntryBits(const FSlotTable::FEntry& Entry);
 }
 
 /** Instance bounds measured against the views the frame selects for: screen sizes and visibility. */
@@ -198,7 +271,7 @@ namespace UE::SkinningCache::Views
 	FInstanceLODSphere MakeInstanceLODSphere(const FMatrix& InstanceToWorld, const FVector3f& LocalCenter, const FVector3f& LocalExtent);
 }
 
-/** LOD decisions: raster LOD per instance, ray tracing LOD per slot, the traced LOD during a hand-off, and table lookup. */
+/** LOD decisions: raster LOD per instance, ray tracing LOD per slot, the ray traced LOD during a hand-off, and table lookup. */
 namespace UE::SkinningCache::LODSelection
 {
 	struct FRasterLODRules
@@ -222,10 +295,10 @@ namespace UE::SkinningCache::LODSelection
 	/** LOD plus a positive ray tracing bias, at least RayTracingMinLOD, clamped to [MinLOD, coarsest]. */
 	int32 SelectRayTracingLOD(int32 LOD, int32 GlobalLODBias, int32 RayTracingMinLOD, int32 MinLOD, int32 NumLODs);
 
-	bool ShouldKeepOlderLOD(int32 AdmittedLOD, EBLASState AdmittedState, int32 TracedLOD, int32 MinLOD);
+	bool ShouldKeepOlderLOD(int32 AdmittedLOD, EBLASState AdmittedState, int32 RayTracedLOD, int32 MinLOD);
 
-	/** The LOD a ray traced slot traces: its kept older LOD while that is traceable, else the admitted LOD if traceable, else none. */
-	int32 SelectTracedLOD(int32 AdmittedLOD, EBLASState AdmittedState, int32 TracedLOD, EBLASState TracedState, int32 MinLOD);
+	/** The LOD a ray traced slot ray traces: its kept older LOD while that is ray traceable, else the admitted LOD if ray traceable, else none. */
+	int32 SelectRayTracedLOD(int32 AdmittedLOD, EBLASState AdmittedState, int32 RayTracedLOD, EBLASState RayTracedState, int32 MinLOD);
 
 	/** The last LOD with vertices (coarser LODs of the render data may be stripped), else 0. */
 	int32 GetMaxLOD(const FSkeletalMeshRenderData& RenderData);
@@ -283,4 +356,24 @@ namespace UE::SkinningCache::Budget
 		TConstArrayView<FRayTracingCandidate> Candidates,
 		uint64 BudgetBytes,
 		TArrayView<int32> OutLODs);
+}
+
+/** Slot write dispatches: slot writes of every primitive that read the same source with the same pose count share one dispatch. */
+namespace UE::SkinningCache::Dispatch
+{
+	/** Slot writes of one LOD table (grouping input) or of one dispatch (grouping output): SourceIndex identifies the source, SourceKey its buffers. */
+	struct FSlotWriteRange
+	{
+		const void* SourceKey = nullptr;
+		int32 SourceIndex = INDEX_NONE;
+		uint32 FirstSlotWrite = 0;
+		uint32 NumSlotWrites = 0;
+		bool bHasPreviousPositions = false;
+	};
+
+	/**
+	 * Reorders SlotWrites (SlotWriteWords uints each) so the ranges of one source key and pose count are contiguous, and returns one group per
+	 * source key and pose count, in order of first appearance.
+	 */
+	void GroupSlotWriteRanges(TConstArrayView<FSlotWriteRange> Ranges, TArray<uint32>& SlotWrites, uint32 SlotWriteWords, TArray<FSlotWriteRange>& OutGroups);
 }

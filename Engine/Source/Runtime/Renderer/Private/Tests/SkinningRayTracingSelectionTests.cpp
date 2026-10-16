@@ -102,7 +102,7 @@ bool FSkinningRayTracingInitialBuildsTest::RunTest(const FString& Parameters)
 
 #if RHI_RAYTRACING
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningRayTracingTracedLODTest,
-	"System.Renderer.SkinningCache.TracedLOD",
+	"System.Renderer.SkinningCache.RayTracedLOD",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FSkinningRayTracingTracedLODTest::RunTest(const FString& Parameters)
@@ -115,16 +115,16 @@ bool FSkinningRayTracingTracedLODTest::RunTest(const FString& Parameters)
 	constexpr EBLASState Pending = EBLASState::Pending;
 	constexpr EBLASState Built = EBLASState::Built;
 
-	// Admitted LOD 2, older traced LOD 3.
-	TestEqual(TEXT("Admitted built: traced"), LODSelection::SelectTracedLOD(2, Built, 3, Built, MinLOD), 2);
-	TestEqual(TEXT("Admitted pending, older traceable: older kept"), LODSelection::SelectTracedLOD(2, Pending, 3, Built, MinLOD), 3);
-	TestEqual(TEXT("Admitted pending, older gone: admitted traced"), LODSelection::SelectTracedLOD(2, Pending, 3, None, MinLOD), 2);
-	TestEqual(TEXT("Admitted unbuilt, older traceable: older kept"), LODSelection::SelectTracedLOD(2, Unbuilt, 3, Pending, MinLOD), 3);
-	TestEqual(TEXT("Admitted unbuilt, older gone: static fallback"), LODSelection::SelectTracedLOD(2, Unbuilt, 3, Unbuilt, MinLOD), int32(INDEX_NONE));
-	TestEqual(TEXT("Older below the selectable LODs is not kept"), LODSelection::SelectTracedLOD(2, Pending, 0, Built, MinLOD), 2);
-	TestEqual(TEXT("Same LOD traceable"), LODSelection::SelectTracedLOD(2, Pending, 2, Pending, MinLOD), 2);
-	TestEqual(TEXT("Not admitted (over budget): static fallback, the older LOD is released"), LODSelection::SelectTracedLOD(INDEX_NONE, None, 3, Built, MinLOD), int32(INDEX_NONE));
-	TestEqual(TEXT("Not admitted, nothing traced"), LODSelection::SelectTracedLOD(INDEX_NONE, None, INDEX_NONE, None, MinLOD), int32(INDEX_NONE));
+	// Admitted LOD 2, older ray traced LOD 3.
+	TestEqual(TEXT("Admitted built: traced"), LODSelection::SelectRayTracedLOD(2, Built, 3, Built, MinLOD), 2);
+	TestEqual(TEXT("Admitted pending, older traceable: older kept"), LODSelection::SelectRayTracedLOD(2, Pending, 3, Built, MinLOD), 3);
+	TestEqual(TEXT("Admitted pending, older gone: admitted traced"), LODSelection::SelectRayTracedLOD(2, Pending, 3, None, MinLOD), 2);
+	TestEqual(TEXT("Admitted unbuilt, older traceable: older kept"), LODSelection::SelectRayTracedLOD(2, Unbuilt, 3, Pending, MinLOD), 3);
+	TestEqual(TEXT("Admitted unbuilt, older gone: static fallback"), LODSelection::SelectRayTracedLOD(2, Unbuilt, 3, Unbuilt, MinLOD), int32(INDEX_NONE));
+	TestEqual(TEXT("Older below the selectable LODs is not kept"), LODSelection::SelectRayTracedLOD(2, Pending, 0, Built, MinLOD), 2);
+	TestEqual(TEXT("Same LOD traceable"), LODSelection::SelectRayTracedLOD(2, Pending, 2, Pending, MinLOD), 2);
+	TestEqual(TEXT("Not admitted (over budget): static fallback, the older LOD is released"), LODSelection::SelectRayTracedLOD(INDEX_NONE, None, 3, Built, MinLOD), int32(INDEX_NONE));
+	TestEqual(TEXT("Not admitted, nothing traced"), LODSelection::SelectRayTracedLOD(INDEX_NONE, None, INDEX_NONE, None, MinLOD), int32(INDEX_NONE));
 
 	TestTrue(TEXT("The older LOD's entry stays while the admitted BLAS is not built"), LODSelection::ShouldKeepOlderLOD(2, Pending, 3, MinLOD));
 	TestFalse(TEXT("Released once the admitted BLAS is built"), LODSelection::ShouldKeepOlderLOD(2, Built, 3, MinLOD));

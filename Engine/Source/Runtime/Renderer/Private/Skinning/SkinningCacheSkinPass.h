@@ -15,9 +15,9 @@ namespace UE::SkinningCache
 {
 	constexpr uint32 SkinThreadGroupSize = SKINNING_CACHE_THREAD_GROUP_SIZE;
 
-	/** Bind-pose vertices and skin weights of one skeletal mesh LOD, as read by the skinning cache skin pass. */
 	struct FLODSource
 	{
+		const FSkeletalMeshLODRenderData* LODRenderData = nullptr;
 		FShaderResourceViewRHIRef Positions;
 		FShaderResourceViewRHIRef Tangents;
 		FShaderResourceViewRHIRef Weights;
@@ -33,26 +33,19 @@ namespace UE::SkinningCache
 		bool Init(FRHICommandListBase& RHICmdList, const FSkeletalMeshLODRenderData& LODData);
 	};
 
-	/**
-	 * Skins NumRecords records of one LOD source into OutputBuffer (one of the pass outputs). Records: (slot | SKINNING_CACHE_RECORD_* flags,
-	 * entry offset in uints); raster entries hold their previous positions PreviousPositionsByteOffset bytes after the entry.
-	 */
-	struct FSkinDispatch
+	struct FSlotWriteDispatch
 	{
-		const FLODSource* Source = nullptr;
-		FRDGBufferRef OutputBuffer = nullptr;
-		uint32 PreviousPositionsByteOffset = 0;
-		uint32 PrimitiveIndex = 0;
-		uint32 FirstSkinRecord = 0;
-		uint32 NumRecords = 0;
+		FLODSource Source;
+		uint32 FirstSlotWrite = 0;
+		uint32 NumSlotWrites = 0;
+		bool bHasPreviousPositions = false;
 	};
 
-	/** Dispatches and SlotList must live as long as the graph (graph allocated). Outputs are the buffers the dispatches write. */
 	void AddSkinPass(
 		FRDGBuilder& GraphBuilder,
 		ERDGPassFlags PassFlags,
 		TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformBuffer,
-		TConstArrayView<FSkinDispatch> Dispatches,
-		TConstArrayView<uint32> SlotList,
-		TConstArrayView<FRDGBufferRef> Outputs);
+		const TArray<FSlotWriteDispatch>& SlotWriteDispatches,
+		const TArray<uint32>& SlotWrites,
+		FRDGBufferRef Output);
 }

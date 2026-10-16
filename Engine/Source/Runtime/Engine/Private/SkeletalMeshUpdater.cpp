@@ -592,7 +592,7 @@ const FSkeletalMeshUpdater::FSubmitData& FSkeletalMeshUpdater::Submit(FRDGBuilde
 
 	}, UE::Tasks::ETaskPriority::High);
 
-	GraphBuilder.AddSetupTask([this, &TaskData]
+	TaskData.Tasks.Upload = GraphBuilder.AddSetupTask([this, &TaskData]
 	{
 		TaskData.ProcessUpload();
 		TaskData.End();

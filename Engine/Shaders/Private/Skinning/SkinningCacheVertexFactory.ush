@@ -2,6 +2,16 @@
 
 #pragma once
 
+#include "/Engine/Shared/SkinningCacheDefinitions.h"
+
+#ifndef LOCAL_VF_SKINNING_CACHE_MATERIAL
+#define LOCAL_VF_SKINNING_CACHE_MATERIAL 0
+#endif
+
+#define LOCAL_VF_SKINNING_CACHE (LOCAL_VF_SKINNING_CACHE_MATERIAL && SUPPORT_GPUSKIN_PASSTHROUGH && VF_USE_PRIMITIVE_SCENE_DATA && MANUAL_VERTEX_FETCH && !RAYHITGROUPSHADER && !COMPUTESHADER)
+
+#if LOCAL_VF_SKINNING_CACHE
+
 #include "SkinningCacheVertex.ush"
 #include "../InstanceCulling/InstanceLODOverride.ush"
 
@@ -11,24 +21,128 @@ struct FSkinningCacheInput
 	bool bCached;
 };
 
-FSkinningCacheInput LoadSkinningCacheInput(uint VertexFactoryFlags, uint PrimitiveId, uint InstanceIndex, uint VertexId)
+FSkinningCacheInput LoadSkinningCacheInput(FVertexFactoryIntermediatesCommon Intermediates, uint VertexId)
 {
-	FSkinningCacheInput Input = (FSkinningCacheInput)0;
-	if (!UsesSkinningCache(VertexFactoryFlags))
+	FSkinningCacheInput SkinningCache = (FSkinningCacheInput)0;
+	if (!UsesSkinningCache(LocalVF.Flags))
 	{
-		return Input;
+		return SkinningCache;
 	}
 
+	const uint LocalInstanceIndex = Intermediates.SceneData.InstanceId - Intermediates.SceneData.Primitive.InstanceSceneDataOffset;
 	uint State;
-	if (!TryGetInstanceLODOverrideState(PrimitiveId, InstanceIndex, State))
+	if (!TryGetInstanceLODOverrideState(Intermediates.SceneData.PrimitiveId, LocalInstanceIndex, State))
 	{
-		return Input;
+		return SkinningCache;
 	}
 
-	Input.bCached = HasSkinningCacheEntry(State);
-	if (Input.bCached)
+	SkinningCache.bCached = HasSkinningCacheEntry(State);
+	if (SkinningCache.bCached)
 	{
-		Input.Vertex = LoadSkinningCacheVertex(State, GetSkinningCachePreviousPositionsOffset(VertexFactoryFlags), VertexId);
+		const uint VertexIndex = LocalVF.VertexFetch_Parameters[VF_VertexOffset] + VertexId;
+		SkinningCache.Vertex = LoadSkinningCacheVertex(State, UnpackSkinningCacheNumPoseBytes(LocalVF.Flags), VertexIndex);
 	}
-	return Input;
+
+	return SkinningCache;
 }
+
+FSkinningCacheInput LoadSkinningCacheInput(FVertexFactoryIntermediatesCommon Intermediates, FPositionOnlyVertexFactoryInput Input)
+{
+	return LoadSkinningCacheInput(Intermediates, Input.VertexId);
+}
+
+FSkinningCacheInput LoadSkinningCacheInput(FVertexFactoryIntermediatesCommon Intermediates, FPositionAndNormalOnlyVertexFactoryInput Input)
+{
+	return LoadSkinningCacheInput(Intermediates, Input.VertexId);
+}
+
+float4 GetSkinningCachePosition(FSkinningCacheInput SkinningCache)
+{
+	return float4(SkinningCache.Vertex.Position, 1.0f);
+}
+
+float3 GetSkinningCacheNormal(FSkinningCacheInput SkinningCache)
+{
+	return SkinningCache.Vertex.TangentZ.xyz;
+}
+
+void GetSkinningCacheTangents(FSkinningCacheInput SkinningCache, out half3 TangentX, out half4 TangentZ)
+{
+	TangentX = SkinningCache.Vertex.TangentX;
+	TangentZ = SkinningCache.Vertex.TangentZ;
+}
+
+float3 GetSkinningCachePreviousPosition(FSkinningCacheInput SkinningCache, bool bWorldIsPaused)
+{
+	if (bWorldIsPaused)
+	{
+		return SkinningCache.Vertex.Position;
+	}
+
+	return SkinningCache.Vertex.PreviousPosition;
+}
+
+#else
+
+struct FSkinningCacheInput
+{
+	bool bCached;
+};
+
+FSkinningCacheInput LoadSkinningCacheInput(FVertexFactoryIntermediatesCommon Intermediates, uint VertexId)
+{
+	return (FSkinningCacheInput)0;
+}
+
+FSkinningCacheInput LoadSkinningCacheInput(FVertexFactoryIntermediatesCommon Intermediates, FPositionOnlyVertexFactoryInput Input)
+{
+	return (FSkinningCacheInput)0;
+}
+
+FSkinningCacheInput LoadSkinningCacheInput(FVertexFactoryIntermediatesCommon Intermediates, FPositionAndNormalOnlyVertexFactoryInput Input)
+{
+	return (FSkinningCacheInput)0;
+}
+
+float4 GetSkinningCachePosition(FSkinningCacheInput SkinningCache)
+{
+	return 0;
+}
+
+float3 GetSkinningCacheNormal(FSkinningCacheInput SkinningCache)
+{
+	return 0;
+}
+
+void GetSkinningCacheTangents(FSkinningCacheInput SkinningCache, out half3 TangentX, out half4 TangentZ)
+{
+	TangentX = 0;
+	TangentZ = 0;
+}
+
+float3 GetSkinningCachePreviousPosition(FSkinningCacheInput SkinningCache, bool bWorldIsPaused)
+{
+	return 0;
+}
+
+#endif
+
+bool IsSkinningCacheVertex(FSkinningCacheInput SkinningCache)
+{
+	return SkinningCache.bCached;
+}
+
+#if RAYHITGROUPSHADER
+bool IsSkinningCacheHitGroupVertex(uint VertexFactoryFlags)
+{
+	return UsesSkinningCache(VertexFactoryFlags);
+}
+
+void GetSkinningCacheHitGroupTangents(uint VertexFactoryFlags, uint VertexId, out half3 TangentX, out half4 TangentZ)
+{
+	const uint TangentAddress = GetSkinningCacheTangentAddress(0u, UnpackSkinningCacheNumPoseBytes(VertexFactoryFlags), VertexId);
+	const uint2 PackedTangents = HitGroupSystemVertexBuffer.Load2(TangentAddress);
+	TangentX = UnpackSkinningCacheTangent(PackedTangents.x).xyz;
+	TangentZ = UnpackSkinningCacheTangent(PackedTangents.y);
+}
+#endif

@@ -154,6 +154,9 @@ protected:
 
 	RENDERER_API FRDGBuffer* ResizeAndClearBufferIfNeeded(FRDGBuilder& GraphBuilder, const FRDGBufferDesc& BufferDesc);
 
+	/** Commits a reserved buffer to the size the callback returns; the callback runs when the graph compiles, so its inputs must be ready by then. */
+	RENDERER_API FRDGBuffer* ResizeReservedBufferIfNeeded(FRDGBuilder& GraphBuilder, TFunction<FRDGBufferDesc()>&& BufferDescCallback);
+
 	TRefCountPtr<FRDGPooledBuffer> PooledBuffer;
 	const TCHAR *Name = nullptr;
 	uint64 ReservedBytes = 0;
@@ -278,6 +281,14 @@ public:
 	FRDGBuffer* ResizeAndClearBufferIfNeeded(FRDGBuilder& GraphBuilder, int32 InNewMinNumElements)
 	{
 		return FPersistentBuffer::ResizeAndClearBufferIfNeeded(GraphBuilder, BufferTraits::CreateDesc(BytesPerElement, GetNumElements(GetNumValuesToAllocate(InNewMinNumElements))));
+	}
+
+	FRDGBuffer* ResizeReservedBufferIfNeeded(FRDGBuilder& GraphBuilder, TFunction<int32()>&& NewMinNumElementsCallback)
+	{
+		return FPersistentBuffer::ResizeReservedBufferIfNeeded(GraphBuilder, [this, Callback = MoveTemp(NewMinNumElementsCallback)]()
+		{
+			return BufferTraits::CreateDesc(BytesPerElement, GetNumElements(GetNumValuesToAllocate(Callback())));
+		});
 	}
 
 	template <typename ValueCheckFuncType>

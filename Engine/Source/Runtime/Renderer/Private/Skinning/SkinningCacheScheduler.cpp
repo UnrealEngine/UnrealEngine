@@ -2,6 +2,7 @@
 
 #include "Skinning/SkinningCacheScheduler.h"
 
+#include "SkinningSceneExtensionInterface.h"
 #include "RayTracingDynamicGeometryUpdateManager.h"
 #include "RenderGraphBuilder.h"
 #include "ScenePrimitiveDataRenderer.h"
@@ -96,13 +97,16 @@ void FSkinningCacheScheduler::InvalidateInstances(int32 ScenePrimitiveId)
 	Cache->MarkInstancesDirty(ScenePrimitiveId);
 }
 
-void FSkinningCacheScheduler::LaunchSelection(FRDGBuilder& GraphBuilder, FViewSnapshots Views, const UE::Tasks::FTask& HeadersReady, bool bRunAsync)
+void FSkinningCacheScheduler::LaunchSelection(FRDGBuilder& GraphBuilder, FViewSnapshots Views, const FMeshObjectUpdates& MeshObjectUpdates, const UE::Tasks::FTask& HeadersReady, bool bRunAsync)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningCacheScheduler::LaunchSelection);
 	CSV_SCOPED_TIMING_STAT(SkinningRasterCache, SceneUpdateRenderThread);
 
-	// Descriptors depend on how transform providers run (phase, active slots): a registration change describes every primitive again.
-	// The skinning scene extension (and with it the scheduler) exists only with a transform provider.
+	if (!UE::SkinningCache::IsSupported(Scene.GetShaderPlatform()))
+	{
+		return;
+	}
+
 	const FSkinningTransformProvider* TransformProvider = Scene.GetExtensionPtr<FSkinningTransformProvider>();
 	check(TransformProvider);
 
@@ -112,6 +116,13 @@ void FSkinningCacheScheduler::LaunchSelection(FRDGBuilder& GraphBuilder, FViewSn
 	{
 		bAreAllPrimitivesInvalidated = true;
 		LastProviderSerial = ProviderSerial;
+	}
+
+	// Without registered primitives or primitives to describe the cache has no work: no plan, storage, uploads or skin pass.
+	const bool bHasPrimitivesToDescribe = bAreAllPrimitivesInvalidated || InvalidatedPrimitives.Contains(true);
+	if (!Cache->HasPrimitives() && !bHasPrimitivesToDescribe)
+	{
+		return;
 	}
 
 	Cache->ApplyVisibilityFeedback();
@@ -132,7 +143,7 @@ void FSkinningCacheScheduler::LaunchSelection(FRDGBuilder& GraphBuilder, FViewSn
 			.Priority = UE::Tasks::ETaskPriority::Normal,
 			.bCondition = bRunAsync
 		},
-		[this, Views = MoveTemp(Views)]
+		[this, &Packet, &MeshObjectUpdates, Views = MoveTemp(Views)]
 		{
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::RegisterPrimitives);
@@ -157,10 +168,12 @@ void FSkinningCacheScheduler::LaunchSelection(FRDGBuilder& GraphBuilder, FViewSn
 
 			const FScenePrimitiveData::TReadViewSparse<FPrimitiveInstanceData> InstanceDatas = Scene.PrimitiveData.InstanceData.GetReadView();
 
-			Cache->SelectInstanceLODs(Views, [&InstanceDatas](int32 PrimitiveIndex)
+			const auto GetInstanceData = [&InstanceDatas](int32 PrimitiveIndex)
 			{
 				return FPrimitiveInstanceData::GetDataBuffers(InstanceDatas, SceneData::FPrimitiveId{ PrimitiveIndex });
-			});
+			};
+
+			Packet.StateLayoutBounds = Cache->SelectInstanceLODs(Views, GetInstanceData, MeshObjectUpdates, Packet.PoseUpdates);
 
 			// The LOD ranges relevance reads.
 			{
@@ -194,11 +207,9 @@ bool FSkinningCacheScheduler::IsUpdating(FRDGBuilder& GraphBuilder) const
 
 TBitArray<SceneRenderingBitArrayAllocator>* FSkinningCacheScheduler::AllocateActiveSlots(FRDGBuilder& GraphBuilder, int32 ScenePrimitiveId, uint32 NumSlots)
 {
-	// Callers allocate only while a selection is in flight in this graph (IsUpdating).
 	UE::SkinningCache::FUpdatePacket* Packet = UE::SkinningCacheScheduler::Private::FindPacket(GraphBuilder);
 	check(Packet);
 
-	// Graph allocated, so the pointers handed to providers stay valid.
 	TBitArray<SceneRenderingBitArrayAllocator>* Bits = GraphBuilder.AllocObject<TBitArray<SceneRenderingBitArrayAllocator>>(false, int32(NumSlots));
 	Packet->ActiveSlots.Add({ ScenePrimitiveId, Bits });
 	return Bits;
@@ -215,10 +226,10 @@ void FSkinningCacheScheduler::LaunchPlan(FRDGBuilder& GraphBuilder)
 	LastPlanFrame = GFrameCounterRenderThread;
 	Packet->bIsPlanned = true;
 
-	// The plan creates LOD tables and BLASes (command list) and only touches the cache; it reads the active slots written before this call.
 	Packet->PlanTask = GraphBuilder.AddCommandListSetupTask([this, Packet](FRHICommandList& RHICmdList)
 	{
 		Cache->Plan(RHICmdList, *Packet);
+
 	}, MakeArrayView({ Packet->SelectTask }));
 }
 
@@ -230,12 +241,16 @@ bool FSkinningCacheScheduler::CommitPlan(FRDGBuilder& GraphBuilder)
 		return false;
 	}
 
-	// Every scene update that launches a selection launches its plan, after its transform providers.
 	check(Packet->bIsPlanned);
 
 	Packet->bIsCommitted = true;
-	Packet->PlanTask.Wait();
-	Cache->CommitPlan(GraphBuilder);
+
+	if (!Cache->IsAsyncPlanSupported())
+	{
+		Packet->PlanTask.Wait();
+	}
+
+	Cache->CommitPlan(GraphBuilder, *Packet);
 	return true;
 }
 

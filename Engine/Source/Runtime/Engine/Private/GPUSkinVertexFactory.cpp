@@ -8,6 +8,7 @@
 #include "Animation/MeshDeformerProvider.h"
 #include "MeshBatch.h"
 #include "GPUSkinCache.h"
+#include "SkinningSceneExtensionInterface.h"
 #include "MeshDrawShaderBindings.h"
 #include "MeshMaterialShader.h"
 #include "Misc/DelayedAutoRegister.h"
@@ -854,7 +855,7 @@ static bool ShouldCompileSkinningPermutation(FVertexFactoryShaderPermutationPara
 	}
 
 	// Instanced skinned meshes skin inline unless the skinning cache replaces it (r.SkinCache.CompileShaders=2 on platforms that support it).
-	if (bInSupportsInstancedSkinnedMesh && Parameters.MaterialParameters.bIsUsedWithInstancedSkinnedMesh && !AreInstancedSkinningCacheShadersRequired(Parameters.Platform))
+	if (bInSupportsInstancedSkinnedMesh && Parameters.MaterialParameters.bIsUsedWithInstancedSkinnedMesh && !UE::SkinningCache::IsRequired(Parameters.Platform))
 	{
 		return true;
 	}

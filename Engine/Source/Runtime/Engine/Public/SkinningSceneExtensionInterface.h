@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RHIShaderPlatform.h"
 
 #ifndef ENABLE_SKINNING_DEBUG_NAME
 #define ENABLE_SKINNING_DEBUG_NAME (UE_BUILD_DEBUG | UE_BUILD_DEVELOPMENT)
@@ -15,12 +16,26 @@ class FRayTracingGeometry;
 class FRHIUniformBuffer;
 class FRDGPooledBuffer;
 
-/**
- * Returns whether the skinning ray tracing cache is enabled (r.Skinning.Cache.RayTracing), instanced skeletal meshes are
- * ray traced (r.RayTracing.Geometry.InstancedSkeletalMeshes) and ray tracing is allowed.
- * Individual meshes may still be ineligible, e.g. without a unified bone map or when rendering static.
- */
-ENGINE_API bool IsSkinningRayTracingCacheEnabled();
+namespace UE::SkinningCache
+{
+	/** The shader platform can draw skinned meshes from the skinning cache. */
+	ENGINE_API bool IsSupported(EShaderPlatform Platform);
+
+	/** Instanced skinned meshes can only draw from the skinning cache on the shader platform: inline skinning shaders are not compiled (r.SkinCache.CompileShaders=2). */
+	ENGINE_API bool IsRequired(EShaderPlatform Platform);
+
+	/** r.Skinning.InstanceLOD: instances drawn from or ray traced through the skinning cache select their own LOD. */
+	ENGINE_API bool IsInstanceLODActive();
+
+	/** r.Skinning.Cache.Raster, with instance LODs active. */
+	ENGINE_API bool IsRasterCacheActive();
+
+	/**
+	 * r.Skinning.Cache.RayTracing, with instanced skeletal meshes ray traced (r.RayTracing.Geometry.InstancedSkeletalMeshes) and ray tracing allowed.
+	 * Individual meshes may still be ineligible, e.g. without a unified bone map or when rendering static.
+	 */
+	ENGINE_API bool IsRayTracingCacheActive();
+}
 
 /**
  * Ray tracing geometry skinned for one transform slot (animation index) of an instanced skinned mesh.

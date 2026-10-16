@@ -21,16 +21,15 @@ public:
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
-		SHADER_PARAMETER_SRV(Buffer<uint>, SlotList)
+		SHADER_PARAMETER_SRV(Buffer<uint>, SlotWrites)
 		SHADER_PARAMETER_SRV(Buffer<float>, SourcePositions)
 		SHADER_PARAMETER_SRV(Buffer<float4>, SourceTangents)
 		SHADER_PARAMETER_SRV(Buffer<uint>, Weights)
 		SHADER_PARAMETER_SRV(Buffer<uint>, WeightLookup)
 		SHADER_PARAMETER_UAV(RWByteAddressBuffer, OutVertices)
-		SHADER_PARAMETER(uint32, PrimitiveIndex)
 		SHADER_PARAMETER(uint32, NumVertices)
-		SHADER_PARAMETER(uint32, FirstSkinRecord)
-		SHADER_PARAMETER(uint32, PreviousPositionsByteOffset)
+		SHADER_PARAMETER(uint32, FirstSlotWrite)
+		SHADER_PARAMETER(uint32, NumPoseBytes)
 		SHADER_PARAMETER(uint32, WeightStride)
 		SHADER_PARAMETER(uint32, MaxInfluences)
 		SHADER_PARAMETER(uint32, WeightIndexSize)
@@ -56,8 +55,8 @@ IMPLEMENT_GLOBAL_SHADER(FSkinningCacheSkinCS, "/Engine/Private/Skinning/Skinning
 
 BEGIN_SHADER_PARAMETER_STRUCT(FSkinningCacheSkinPassParameters, )
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, SlotList)
-	RDG_BUFFER_ACCESS_ARRAY(Outputs)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, SlotWrites)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, OutVertices)
 END_SHADER_PARAMETER_STRUCT()
 
 bool UE::SkinningCache::FLODSource::Init(FRHICommandListBase& RHICmdList, const FSkeletalMeshLODRenderData& LODData)
@@ -73,6 +72,7 @@ bool UE::SkinningCache::FLODSource::Init(FRHICommandListBase& RHICmdList, const 
 		return false;
 	}
 
+	LODRenderData = &LODData;
 	Positions = SourcePositions;
 	Tangents = SourceTangents;
 	NumVertices = LODData.GetNumVertices();
@@ -92,56 +92,60 @@ void UE::SkinningCache::AddSkinPass(
 	FRDGBuilder& GraphBuilder,
 	ERDGPassFlags PassFlags,
 	TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformBuffer,
-	TConstArrayView<UE::SkinningCache::FSkinDispatch> Dispatches,
-	TConstArrayView<uint32> SlotList,
-	TConstArrayView<FRDGBufferRef> Outputs)
+	const TArray<UE::SkinningCache::FSlotWriteDispatch>& SlotWriteDispatches,
+	const TArray<uint32>& SlotWrites,
+	FRDGBufferRef Output)
 {
-	if (Dispatches.IsEmpty())
+	const auto GetNumSlotWriteWords = [&SlotWrites]()
 	{
-		return;
-	}
+		return FMath::Max(uint32(SlotWrites.Num()), 1u);
+	};
+
+	const auto GetSlotWriteData = [&SlotWrites]() -> const void*
+	{
+		return SlotWrites.GetData();
+	};
+
+	const auto GetNumSlotWriteBytes = [&SlotWrites]() -> uint64
+	{
+		return SlotWrites.Num() * sizeof(uint32);
+	};
+
+	FRDGBufferRef SlotWriteBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateUploadDesc(sizeof(uint32), 1), TEXT("SkinningCache.SlotWrites"), GetNumSlotWriteWords);
+	GraphBuilder.QueueBufferUpload(SlotWriteBuffer, GetSlotWriteData, GetNumSlotWriteBytes);
 
 	FSkinningCacheSkinPassParameters* PassParameters = GraphBuilder.AllocParameters<FSkinningCacheSkinPassParameters>();
 	PassParameters->Scene = SceneUniformBuffer;
-	PassParameters->SlotList = GraphBuilder.CreateSRV(CreateUploadBuffer(GraphBuilder, TEXT("SkinningCache.SlotList"), SlotList, ERDGInitialDataFlags::NoCopy), PF_R32_UINT);
-
-	for (FRDGBufferRef Output : Outputs)
-	{
-		PassParameters->Outputs.Emplace(Output, ERHIAccess::UAVCompute);
-	}
+	PassParameters->SlotWrites = GraphBuilder.CreateSRV(SlotWriteBuffer, PF_R32_UINT);
+	PassParameters->OutVertices = GraphBuilder.CreateUAV(Output);
 
 	TShaderMapRef<FSkinningCacheSkinCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("Skin (%d dispatches, %d records)", Dispatches.Num(), SlotList.Num() / 2),
+		RDG_EVENT_NAME("Skin"),
 		PassParameters,
 		PassFlags | ERDGPassFlags::NeverCull,
-		[PassParameters, ComputeShader, Dispatches](FRHIComputeCommandList& RHICmdList)
+		[PassParameters, ComputeShader, &SlotWriteDispatches](FRHIComputeCommandList& RHICmdList)
 	{
+		if (SlotWriteDispatches.IsEmpty())
+		{
+			return;
+		}
+
 		FSkinningCacheSkinCS::FParameters Parameters;
 		Parameters.Scene = PassParameters->Scene;
-		Parameters.SlotList = PassParameters->SlotList->GetRHI();
+		Parameters.SlotWrites = PassParameters->SlotWrites->GetRHI();
+		Parameters.OutVertices = PassParameters->OutVertices->GetRHI();
 
-		FRHIBuffer* OutputBuffer = nullptr;
-		FUnorderedAccessViewRHIRef Output;
-
-		for (const UE::SkinningCache::FSkinDispatch& Dispatch : Dispatches)
+		for (const UE::SkinningCache::FSlotWriteDispatch& SlotWriteDispatch : SlotWriteDispatches)
 		{
-			const UE::SkinningCache::FLODSource& Source = *Dispatch.Source;
-
-			if (Dispatch.OutputBuffer->GetRHI() != OutputBuffer)
-			{
-				OutputBuffer = Dispatch.OutputBuffer->GetRHI();
-				Output = RHICmdList.CreateUnorderedAccessView(OutputBuffer, FRHIViewDesc::CreateBufferUAV().SetType(FRHIViewDesc::EBufferType::Raw));
-			}
+			const UE::SkinningCache::FLODSource& Source = SlotWriteDispatch.Source;
 
 			Parameters.SourcePositions = Source.Positions;
 			Parameters.SourceTangents = Source.Tangents;
 			Parameters.Weights = Source.Weights;
 			Parameters.WeightLookup = Source.WeightLookup;
-			Parameters.OutVertices = Output;
-			Parameters.PreviousPositionsByteOffset = Dispatch.PreviousPositionsByteOffset;
-			Parameters.PrimitiveIndex = Dispatch.PrimitiveIndex;
+			Parameters.NumPoseBytes = UE::HLSL::GetSkinningCacheNumPoseBytes(Source.NumVertices);
 			Parameters.NumVertices = Source.NumVertices;
 			Parameters.WeightStride = Source.WeightStride;
 			Parameters.MaxInfluences = Source.MaxInfluences;
@@ -150,12 +154,13 @@ void UE::SkinningCache::AddSkinPass(
 			Parameters.bVariableInfluences = Source.bVariableInfluences ? 1u : 0u;
 
 			const uint32 NumVertexGroups = FMath::DivideAndRoundUp(Source.NumVertices, FSkinningCacheSkinCS::ThreadGroupSize);
-			const uint32 MaxSlotsPerDispatch = uint32(GRHIMaxDispatchThreadGroupsPerDimension.Y);
+			const uint32 MaxSlotWritesPerDispatch = uint32(GRHIMaxDispatchThreadGroupsPerDimension.Y);
 
-			for (uint32 FirstSlot = 0; FirstSlot < Dispatch.NumRecords; FirstSlot += MaxSlotsPerDispatch)
+			for (uint32 SlotWriteOffset = 0; SlotWriteOffset < SlotWriteDispatch.NumSlotWrites; SlotWriteOffset += MaxSlotWritesPerDispatch)
 			{
-				Parameters.FirstSkinRecord = Dispatch.FirstSkinRecord + FirstSlot;
-				FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters, FIntVector(NumVertexGroups, FMath::Min(Dispatch.NumRecords - FirstSlot, MaxSlotsPerDispatch), 1));
+				const uint32 NumDispatchSlotWrites = FMath::Min(SlotWriteDispatch.NumSlotWrites - SlotWriteOffset, MaxSlotWritesPerDispatch);
+				Parameters.FirstSlotWrite = SlotWriteDispatch.FirstSlotWrite + SlotWriteOffset;
+				FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters, FIntVector(NumVertexGroups, NumDispatchSlotWrites, 1));
 			}
 		}
 	});

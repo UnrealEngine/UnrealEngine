@@ -6,6 +6,7 @@
 
 #if RHI_RAYTRACING
 
+#include "Misc/Optional.h"
 #include "RHI.h"
 #include "RHIUtilities.h"
 #include "RenderGraphDefinitions.h"
@@ -27,6 +28,10 @@ DECLARE_UNIFORM_BUFFER_STRUCT(FSceneUniformParameters, RENDERER_API)
 struct FRayTracingExternalUpdateRequest
 {
 	FRayTracingGeometry* Geometry = nullptr;
+
+	/** When set, every segment of the build or refit reads its vertices at this byte offset; the geometry's initializer is unchanged. */
+	TOptional<uint32> VertexBufferOffset;
+
 	float Priority = 0.0f;
 	uint64 UserData = 0;
 };

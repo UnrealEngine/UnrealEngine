@@ -154,7 +154,7 @@ public:
 	{
 		// Kept on the box half-diagonal: instances with per-instance animation bounds skip the shared sphere on the GPU (see FBoxCull::ScreenSize),
 		// and for shared bounds min(sphere, box half-diagonal) with this value reproduces the box result exactly.
-		return bUseGpuLodSelection ? PreSkinnedLocalBounds.BoxExtent.Length() : 0.0f;
+		return (InstanceLODSelection != EInstanceLODSelection::None) ? PreSkinnedLocalBounds.BoxExtent.Length() : 0.0f;
 	}
 
 	virtual uint8 GetCurrentFirstLODIdx_RenderThread() const override
@@ -164,7 +164,7 @@ public:
 
 	virtual FDesiredLODLevel GetDesiredLODLevel_RenderThread(const FSceneView* View) const override
 	{
-		if (bUseGpuLodSelection)
+		if (InstanceLODSelection != EInstanceLODSelection::None)
 		{
 			return FDesiredLODLevel::CreateFirst(GetCurrentFirstLODIdx_Internal());
 		}
@@ -181,8 +181,4 @@ public:
 
 private:
 	FInstancedSkinnedMeshData Data;
-
-#if RHI_RAYTRACING
-	bool bUseRayTracingCache = false;
-#endif
 };

@@ -28,24 +28,19 @@ namespace UE::SkinningCache
 	/** The work of the scene update that drives a frame, handed to that frame's first renderer through the RDG blackboard. */
 	struct FUpdatePacket
 	{
-		struct FSkinBatch
-		{
-			FLODSource Source;
-			uint32 PrimitiveIndex = 0;
-			uint32 PreviousPositionsByteOffset = 0;
-			uint32 FirstRecord = 0;
-			uint32 NumRecords = 0;
-		};
-
 		/** Registration, instance LOD selection and the LOD range write. Empty when RDG ran the work inline (no parallel setup). */
 		UE::Tasks::FTask SelectTask;
 		UE::Tasks::FTask PlanTask;
+		/** Fills the instance state upload once the plan has written the state words. */
+		UE::Tasks::FTask StateUploadTask;
+		FSkinningCacheInstances::FLayoutBounds StateLayoutBounds;
 
 		/** Slots transform providers animated this frame (graph allocated bits). */
 		TArray<TPair<int32, TBitArray<SceneRenderingBitArrayAllocator>*>, SceneRenderingAllocator> ActiveSlots;
-		TArray<FSkinBatch> SkinBatches;
-		/** (slot | SKINNING_CACHE_RECORD_* flags, entry offset in uints) per skinned entry. */
-		TArray<uint32> SkinRecords;
+		/** By primitive handle: single meshes' pose updates of this scene update. */
+		TArray<UE::SkinningCache::EPoseUpdate, SceneRenderingAllocator> PoseUpdates;
+		TArray<FSlotWriteDispatch> SlotWriteDispatches;
+		TArray<uint32> SlotWrites;
 
 		bool bIsPlanned = false;
 		bool bIsCommitted = false;
@@ -62,9 +57,9 @@ namespace UE::SkinningCache
  * A plan's data lives in its update packet; the cache keeps what persists (primitives, LOD tables, allocations, BLASes).
  *
  * Entries are keyed by (LOD table, slot, format). Raster entries (current pose and previous positions) serve the instances' LODs; ray
- * tracing traces one entry per slot at the slot's finest instance LOD plus the ray tracing LOD bias: the raster entry without a bias (the
- * same key, so raster and ray tracing share it), its own entry (current pose only) with one. Each traced slot has one BLAS per LOD table,
- * kept for the previous traced LOD until the new one is built.
+ * each ray traced slot uses one entry at the slot's finest instance LOD plus the ray tracing LOD bias: the raster entry without a bias (the
+ * same key, so raster and ray tracing share it), its own entry (current pose only) with one. Each ray traced slot has one BLAS per LOD table,
+ * kept for the previous ray traced LOD until the new one is built.
  *
  * Invariants:
  * - An entry skips skinning (held) only when no view has seen its instances for the tracker's visibility hold; an entry not skinned by the
@@ -106,8 +101,13 @@ public:
 	/**
 	 * [Task, after registration] Sizes and groups the instances of primitives marked dirty, bounds each primitive's instance LODs by streaming,
 	 * selects every instance's LOD and visibility for Views (kept when empty) and the LOD ranges relevance reads.
+	 * Returns the bounds of the instance state layout: the plan only frees states.
 	 */
-	void SelectInstanceLODs(TConstArrayView<UE::SkinningCache::Views::FViewSnapshot> Views, TFunctionRef<const FInstanceSceneDataBuffers*(int32 PrimitiveIndex)> GetInstanceData);
+	FSkinningCacheInstances::FLayoutBounds SelectInstanceLODs(
+		TConstArrayView<UE::SkinningCache::Views::FViewSnapshot> Views,
+		TFunctionRef<const FInstanceSceneDataBuffers*(int32 PrimitiveIndex)> GetInstanceData,
+		TConstArrayView<UE::SkinningCache::FMeshObjectUpdate> MeshObjectUpdates,
+		TArray<UE::SkinningCache::EPoseUpdate, SceneRenderingAllocator>& OutPoseUpdates);
 
 	struct FPrimitiveLODRange
 	{
@@ -131,8 +131,11 @@ public:
 	/** Before the plan: the storage buffer exists (ray tracing geometry points at it). */
 	void PrepareStorage(FRDGBuilder& GraphBuilder);
 
-	/** After the plan (the frame's first renderer): commits the storage it allocated, uploads the instance states and reports the frame's stats. */
-	void CommitPlan(FRDGBuilder& GraphBuilder);
+	/** The frame's first renderer commits the plan: the storage commit and the instance state upload take the plan's results when the graph compiles. */
+	void CommitPlan(FRDGBuilder& GraphBuilder, FUpdatePacket& Packet);
+
+	/** The plan can still run while CommitPlan and Dispatch add their passes: reserved storage, and no validation of plan results. */
+	bool IsAsyncPlanSupported() const;
 
 	/** Instance state buffers (instance culling, cache vertex shaders) and the seen bits renders write. */
 	FSkinningCacheInstances& GetInstances()
@@ -167,6 +170,12 @@ public:
 	/** Skins the vertices of the entries the frame's plan scheduled: raster entries and ray tracing entries alike (the frame's first renderer). */
 	void Dispatch(FRDGBuilder& GraphBuilder, TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformBuffer, FUpdatePacket& Packet);
 
+	/** Primitives are registered or waiting to hand off their resources. */
+	bool HasPrimitives() const
+	{
+		return !Primitives.IsEmpty() || !HandOffPrimitives.IsEmpty();
+	}
+
 	/** The primitive's state words address entries: its draws read them this frame or the next (validation of draws). */
 	bool HasRasterEntriesForDraws(int32 PrimitiveIndex) const;
 
@@ -184,7 +193,7 @@ public:
 	bool SupportsRayTracing() const;
 
 #if RHI_RAYTRACING
-	/** What views trace for the primitive: per-slot BLASes, the slot groups of its instances, and the instances tracing the static fallback. */
+	/** What views ray trace for the primitive: per-slot BLASes, the slot groups of its instances, and the instances ray tracing the static fallback. */
 	FSkinningRayTracingView GetRayTracingView(int32 PrimitiveIndex, const FSkeletalMeshObject* MeshObject) const;
 
 	// IRayTracingExternalGeometryUpdater (each render that ray traces)
@@ -265,7 +274,7 @@ private:
 	UE::SkinningCache::EBLASState GetBLASState(const FPrimitive& Primitive, int32 LODIndex, uint32 Slot) const;
 	void CancelInitialBuilds();
 	UE::SkinningCache::Private::FRayTracingSlotGeometry* FindSlotGeometry(const UE::SkinningCache::FSlotRef& Ref);
-	/** Emit: the primitive's traced LOD and geometry per slot (SelectTracedLOD), and the instances tracing the static fallback. */
+	/** The primitive's ray traced LOD and geometry per slot, and the instances ray tracing the static fallback. */
 	void PublishRayTracingView(FPrimitive& Primitive);
 	void ReleaseGeometry(UE::SkinningCache::Private::FRayTracingEntries& RayTracing, uint32 Slot);
 #endif
@@ -277,6 +286,9 @@ private:
 #if !UE_BUILD_SHIPPING
 	/** r.Skinning.Cache.Audit: storage and BLAS bookkeeping against the slot tables. */
 	void Audit() const;
+
+	/** r.Skinning.Cache.ValidateHistory: reads back both poses of a few raster entries this frame skins or holds. */
+	void ValidateHistory(FRDGBuilder& GraphBuilder, const FUpdatePacket& Packet, FRDGBufferRef StorageBuffer);
 #endif
 
 	TSharedRef<FStorage> Storage;
@@ -284,6 +296,7 @@ private:
 	TArray<FPrimitiveLODRange> LODRanges;
 #if !UE_BUILD_SHIPPING
 	FSkinningCacheStateValidation StateValidation;
+	FSkinningCacheHistoryValidation HistoryValidation;
 #endif
 
 	// Registered primitives; PrimitiveHandles maps a scene primitive id to its element (INDEX_NONE when not registered). LOD tables
