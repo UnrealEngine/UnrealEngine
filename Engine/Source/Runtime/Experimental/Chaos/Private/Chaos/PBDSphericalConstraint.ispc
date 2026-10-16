@@ -84,26 +84,6 @@ export void ApplySphericalConstraintsWithoutMap(uniform FVector4f ParticlesPandI
 	}
 }
 
-// Deprecated since 5.3
-export void ApplySphericalConstraints(uniform FVector4f ParticlesPandInvM[],
-									const uniform FVector3f AnimationPositions[],
-									const uniform float SphereRadii[],
-									const uniform float SphereRadiiMultiplier,
-									const uniform int32 ParticleOffset,
-									const uniform int32 ParticleCount)
-{
-	static const uniform float SphereRadiiBase = 0.f;
-
-	ApplySphericalConstraintsWithMap(
-		ParticlesPandInvM,
-		AnimationPositions,
-		SphereRadii,
-		SphereRadiiBase,
-		SphereRadiiMultiplier,
-		ParticleOffset,
-		ParticleCount);
-}
-
 export void ApplyLegacySphericalBackstopConstraintsWithMaps(uniform FVector4f ParticlesPandInvM[],
 													const uniform FVector3f AnimationPositions[],
 													const uniform FVector3f AnimationNormals[],
@@ -295,34 +275,6 @@ export void ApplyLegacySphericalBackstopConstraintsWithoutMaps(uniform FVector4f
 	}
 }
 
-// Deprecated since 5.3
-export void ApplyLegacySphericalBackstopConstraints(uniform FVector4f ParticlesPandInvM[],
-													const uniform FVector3f AnimationPositions[],
-													const uniform FVector3f AnimationNormals[],
-													const uniform float SphereOffsetDistances[],
-													const uniform float SphereRadii[],
-													const uniform float SphereRadiiMultiplier,
-													const uniform int32 ParticleOffset,
-													const uniform int32 ParticleCount)
-{
-	static const uniform float SphereOffsetDistancesBase = 0.f;
-	static const uniform float SphereOffsetDistancesRange = 1.f;
-	static const uniform float SphereRadiiBase = 0.f;
-
-	ApplyLegacySphericalBackstopConstraintsWithMaps(
-		ParticlesPandInvM,
-		AnimationPositions,
-		AnimationNormals,
-		SphereOffsetDistances,
-		SphereRadii,
-		SphereOffsetDistancesBase,
-		SphereOffsetDistancesRange,
-		SphereRadiiBase,
-		SphereRadiiMultiplier,
-		ParticleOffset,
-		ParticleCount);
-}
-
 export void ApplySphericalBackstopConstraintsWithMaps(uniform FVector4f ParticlesPandInvM[],
 												const uniform FVector3f AnimationPositions[],
 												const uniform FVector3f AnimationNormals[],
@@ -512,32 +464,4 @@ export void ApplySphericalBackstopConstraintsWithoutMaps(uniform FVector4f Parti
 			VectorStore(&ParticlesPandInvM[Offset], SetVector4(NewP, IM));
 		}
 	}
-}
-
-// Deprecated since 5.3
-export void ApplySphericalBackstopConstraints(uniform FVector4f ParticlesPandInvM[],
-												const uniform FVector3f AnimationPositions[],
-												const uniform FVector3f AnimationNormals[],
-												const uniform float SphereOffsetDistances[],
-												const uniform float SphereRadii[],
-												const uniform float SphereRadiiMultiplier,
-												const uniform int32 ParticleOffset,
-												const uniform int32 ParticleCount)
-{
-	static const uniform float SphereOffsetDistancesBase = 0.f;
-	static const uniform float SphereOffsetDistancesRange = 1.f;
-	static const uniform float SphereRadiiBase = 0.f;
-
-	ApplySphericalBackstopConstraintsWithMaps(
-		ParticlesPandInvM,
-		AnimationPositions,
-		AnimationNormals,
-		SphereOffsetDistances,
-		SphereRadii,
-		SphereOffsetDistancesBase,
-		SphereOffsetDistancesRange,
-		SphereRadiiBase,
-		SphereRadiiMultiplier,
-		ParticleOffset,
-		ParticleCount);
 }
