@@ -131,8 +131,10 @@ namespace MaterialReflection
 	 * newly supported types and kMaterialReflectionVersion bumped to take that into account.
 	 */
 	// Folded into the reflection config hash: bump when the generated classes change without a config change, so cached digests are regenerated.
-	// 1: unsupported texture types omitted. 2: colors of content uploaded at 44.00 or later keep the material's alpha.
-	static uint32 kMaterialReflectionVersion = 2;
+	// 1: unsupported texture types omitted.
+	// 2: colors of content uploaded at 44.00 or later keep the material's alpha.
+	// 3: a child also omits unsupported texture parameters that the Verse base class at the top of its chain omits.
+	static uint32 kMaterialReflectionVersion = 3;
 	 
 	static UObject* GetTextureValueIfUnsupported(const FMaterialParameterValue& ParameterValue)
 	{
@@ -144,6 +146,13 @@ namespace MaterialReflection
 		UObject* Value = ParameterValue.AsTextureObject();
 		return (Value && !Value->IsA<UTexture2D>()) ? Value : nullptr;
 	}
+
+	/** Where an unsupported texture value was found: the value itself, and the material in the chain holding it. */
+	struct FUnsupportedTextureUse
+	{
+		UObject* Texture = nullptr;
+		const UMaterialInterface* Owner = nullptr;
+	};
 
 	/** One parameter that survived every cull, with its value already converted. */
 	struct FEmittedParameter
@@ -225,6 +234,91 @@ namespace MaterialReflection
 		return false;
 	}
 
+	/**
+	* Resolves the Verse type that an instance's generated class inherits from, or returns empty if it's generated without a
+	* parent.  AccessLevel and ReferencingFolderPath are the instance's own, as the asset doing the referencing.
+	*/
+	static uLang::CUTF8String FindVerseParentType(
+		const Verse::AssetReflection::FRootModule& RootModule,
+		const UMaterialInstanceConstant& Material,
+		Verse::AssetReflection::EAccessLevel AccessLevel,
+		const FString& ReferencingFolderPath)
+	{
+		UMaterialInterface* MICParent = Material.Parent;
+		if (!MICParent)
+		{
+			return {};
+		}
+
+		/**
+		* An instance whose layer stack differs from its parent's is deliberately reflected as parentless, so it declares its
+		* whole parameter list rather than inheriting one.  Layer overrides can introduce new parameters, and the assumption is
+		* made that the base material class declares a full parameter set, and child classes can subsequently assume all member
+		* parameters should be marked <override>.
+		*
+		* Compares the resolved function lists rather than merely checking FStaticParameterSet::bHasMaterialLayers.  That flag is
+		* set from FMaterialLayersFunctions::MatchesParent, whose final check reads:
+		*
+		*     if (LayerIndex > 0 && Runtime.Blends[LayerIndex - 1] == ParentRuntime.Blends[...])
+		*         return false;
+		*
+		* Which seems like a bug -- the comparison appears inverted and that it should be "!=".  Even if that were fixed, this
+		* comparison is narrower, only checking what specifically matters to reflection, so it's not unreasonable to separate
+		* it out either way (although that bug should be independently investigated).
+		*/
+		FMaterialLayersFunctions InstanceLayers;
+		FMaterialLayersFunctions ParentLayers;
+		const bool bInstanceHasLayers = Material.GetMaterialLayers(InstanceLayers);
+		const bool bParentHasLayers = MICParent->GetMaterialLayers(ParentLayers);
+
+		const bool bLayerStackDiffers = bInstanceHasLayers != bParentHasLayers
+			|| (bInstanceHasLayers
+				&& (InstanceLayers.Layers != ParentLayers.Layers || InstanceLayers.Blends != ParentLayers.Blends));
+
+		if (bLayerStackDiffers)
+		{
+			return {};
+		}
+
+		// The result becomes the base class in "class<...>(<InheritedType>)", so only a Type declaration will work.
+		// The referencing folder path lets the lookup distinguish an in-scope parent (same or enclosing module) from a
+		// cross-branch one, which needs intermediate modules on the way to the target to be <public> to be accessible.
+		return RootModule.FindVerseAssetDecl(
+			AccessLevel,
+			Verse::AssetReflection::EAssetDeclKind::Type,
+			MICParent->GetPathName(),
+			ReferencingFolderPath);
+	}
+
+	/**
+	* Whether an ancestor of the asset being reflected is itself generated with a Verse parent, making the same decision that
+	* OptionalParentRemapping makes when the ancestor is the one being reflected.  The ancestor is an instance of the same
+	* asset type, so only its package's access specifier can make its access level differ.
+	*/
+	static bool AncestorHasVerseParent(const IPropertyReflection::FPropertyGeneratorInput& Input, const UMaterialInterface& Ancestor)
+	{
+		// OptionalParentRemapping only gives a parent to exactly a MIC.
+		if (!Input.RootModule || Ancestor.GetClass() != UMaterialInstanceConstant::StaticClass())
+		{
+			return false;
+		}
+
+		const FAssetData AncestorData(&Ancestor, FAssetData::ECreationFlags::SkipAssetRegistryTagsGathering);
+		const Verse::AssetReflection::FAsset AncestorAsset =
+		{
+			.Data = AncestorData,
+			.Type = Input.AssetType,
+			.RedirectorTarget = FAssetData(),
+			.AssetTypeConfig = nullptr,
+		};
+
+		return FindVerseParentType(
+			*Input.RootModule,
+			*CastChecked<UMaterialInstanceConstant>(&Ancestor),
+			AncestorAsset.GetAccessLevel(),
+			FPaths::GetPath(AncestorData.PackageName.ToString())).IsFilled();
+	}
+
 	bool FMaterialInstancedReflection::OptionalParentRemapping(
 		const FInstancedAssetReflectionInput& Input,
 		const uLang::CUTF8String& DefaultQualifier,
@@ -236,54 +330,15 @@ namespace MaterialReflection
 		{ 
 			if (const UMaterialInstanceConstant* Material = Cast<UMaterialInstanceConstant>(Input.Asset.Data.GetAsset()))
 			{
-				/**
-				* An instance whose layer stack differs from its parent's is deliberately reflected as parentless, so it declares its
-				* whole parameter list rather than inheriting one.  Layer overrides can introduce new parameters, and the assumption is
-				* made that the base material class declares a full parameter set, and child classes can subsequently assume all member
-				* parameters should be marked <override>.
-				*
-				* Compares the resolved function lists rather than merely checking FStaticParameterSet::bHasMaterialLayers.  That flag is
-				* set from FMaterialLayersFunctions::MatchesParent, whose final check reads:
-				*
-				*     if (LayerIndex > 0 && Runtime.Blends[LayerIndex - 1] == ParentRuntime.Blends[...])
-				*         return false;
-				*
-				* Which seems like a bug -- the comparison appears inverted and that it should be "!=".  Even if that were fixed, this
-				* comparison is narrower, only checking what specifically matters to reflection, so it's not unreasonable to separate
-				* it out either way (although that bug should be independently investigated).
-				*/
-				if (UMaterialInterface* MICParent = Material->Parent)
+				const uLang::CUTF8String MICParentVersePath = FindVerseParentType(
+					*Input.RootModule,
+					*Material,
+					Input.Asset.GetAccessLevel(),
+					FPaths::GetPath(Input.Asset.Data.PackageName.ToString()));
+				if (MICParentVersePath.IsFilled())
 				{
-					FMaterialLayersFunctions InstanceLayers;
-					FMaterialLayersFunctions ParentLayers;
-					const bool bInstanceHasLayers = Material->GetMaterialLayers(InstanceLayers);
-					const bool bParentHasLayers = MICParent->GetMaterialLayers(ParentLayers);
-
-					const bool bLayerStackDiffers = bInstanceHasLayers != bParentHasLayers
-						|| (bInstanceHasLayers
-							&& (InstanceLayers.Layers != ParentLayers.Layers || InstanceLayers.Blends != ParentLayers.Blends));
-
-					if (bLayerStackDiffers)
-					{
-						return IPropertyReflection::InstancedReflection::OptionalParentRemapping(Input, DefaultQualifier, DefaultType, OutInheritedType);
-					}
-				}
-
-				if (UMaterialInterface* MICParent = Material->Parent)
-				{
-					// The result becomes the base class in "class<...>(<InheritedType>)", so only a Type declaration will work.
-					// The referencing folder path lets the lookup distinguish an in-scope parent (same or enclosing module) from a
-					// cross-branch one, which needs intermediate modules on the way to the target to be <public> to be accessible.
-					const uLang::CUTF8String MICParentVersePath = Input.RootModule->FindVerseAssetDecl(
-						Input.Asset.GetAccessLevel(),
-						Verse::AssetReflection::EAssetDeclKind::Type,
-						MICParent->GetPathName(),
-						FPaths::GetPath(Input.Asset.Data.PackageName.ToString()));
-					if (MICParentVersePath.IsFilled())
-					{
-						OutInheritedType = MICParentVersePath;
-						return true;
-					}
+					OutInheritedType = MICParentVersePath;
+					return true;
 				}
 			}
 		}
@@ -367,9 +422,130 @@ namespace MaterialReflection
 				TMap<FMaterialParameterInfo, FMaterialParameterMetadata> ParamData;
 				Asset->GetAllParametersOfType(ParameterType, ParamData);
 
-				// Built lazily, and only if some value actually fails to convert.
+				/** Built lazily, nearest ancestor first, when a value has to be looked up further up the chain. */
 				TArray<TMap<FMaterialParameterInfo, FMaterialParameterMetadata>> AncestorParamData;
+				TArray<const UMaterialInterface*> AncestorAssets;
 				bool bAncestorParamDataBuilt = false;
+
+				auto BuildAncestorParamData = [&AncestorParamData, &AncestorAssets, &bAncestorParamDataBuilt, Asset, ParameterType]()
+				{
+					if (bAncestorParamDataBuilt)
+					{
+						return;
+					}
+					bAncestorParamDataBuilt = true;
+
+					const UMaterialInstance* Instance = Cast<UMaterialInstance>(Asset);
+					const UMaterialInterface* Ancestor = Instance ? ToRawPtr(Instance->Parent) : nullptr;
+					while (Ancestor)
+					{
+						Ancestor->GetAllParametersOfType(ParameterType, AncestorParamData.AddDefaulted_GetRef());
+						AncestorAssets.Add(Ancestor);
+						const UMaterialInstance* AncestorInstance = Cast<UMaterialInstance>(Ancestor);
+						Ancestor = AncestorInstance ? ToRawPtr(AncestorInstance->Parent) : nullptr;
+					}
+				};
+
+				/**
+				* Verse base class handling.  The "base class" in this context is the ancestor in the material instance parent
+				* chain that can't further inherit from another Verse class, because its parent is inaccessible, or we reached
+				* the terminal UMaterial.  Values that fail to convert can either be null/missing, or valid references to
+				* unsupported texture types.  Unsupported texture types fail immediately, while null references continue
+				* searching the non-Verse parents for anything valid, matching the behavior of the renderer runtime.  Returns
+				* whether a value converted, and sets OutUnsupported to what stopped it from converting, where applicable.
+				*/
+				auto ResolveBaseClassValue = [this, &Input, &Conversion, &AncestorParamData, &AncestorAssets, &BuildAncestorParamData](
+					const FMaterialParameterInfo& Info,
+					const FMaterialParameterValue& Value,
+					const UMaterialInterface* Owner,
+					int32 FirstAncestorIndex,			// First ancestor after the "base class"
+					FVerseProperty& Property,
+					FUnsupportedTextureUse& OutUnsupported) -> bool
+				{
+					if (TryConvertParameterValue(Input, Conversion, Property, Value))
+					{
+						return true;
+					}
+					if (UObject* Unsupported = GetTextureValueIfUnsupported(Value))
+					{
+						OutUnsupported = FUnsupportedTextureUse{ Unsupported, Owner };
+						return false;
+					}
+
+					BuildAncestorParamData();
+
+					// Nearest ancestor first, matching how the runtime lookup resolves.
+					for (int32 AncestorIndex = FirstAncestorIndex; AncestorIndex < AncestorParamData.Num(); ++AncestorIndex)
+					{
+						if (const FMaterialParameterMetadata* Inherited = AncestorParamData[AncestorIndex].Find(Info))
+						{
+							if (TryConvertParameterValue(Input, Conversion, Property, Inherited->Value))
+							{
+								return true;
+							}
+							if (UObject* Unsupported = GetTextureValueIfUnsupported(Inherited->Value))
+							{
+								OutUnsupported = FUnsupportedTextureUse{ Unsupported, AncestorAssets[AncestorIndex] };
+								return false;
+							}
+						}
+					}
+					return false;
+				};
+
+				/**
+				* Verse child class handling.  A child declares only <override>s of parameters declared by the base class at the
+				* top of its chain of Verse parents, so on top of its own unsupported values, it has to skip whatever that base
+				* class skipped, to avoid script error 3523.  Children in between don't matter, since skipping their own value
+				* removes nothing from the base class.  Keyed by name rather than by FMaterialParameterInfo because the
+				* duplicate-name cull keeps only the first association of a name; deciding per association would make the
+				* outcome depend on which one ParamData happened to yield first.
+				*/
+				TMap<FName, FUnsupportedTextureUse> UnsupportedTextureByName;
+				if (ParameterType == EMaterialParameterType::Texture && !bAllowInheritedValueFallback)
+				{
+					for (const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& Param : ParamData)
+					{
+						if (UObject* Unsupported = GetTextureValueIfUnsupported(Param.Value.Value))
+						{
+							if (!UnsupportedTextureByName.Contains(Param.Key.Name))
+							{
+								UnsupportedTextureByName.Add(Param.Key.Name, FUnsupportedTextureUse{ Unsupported, Asset });
+							}
+						}
+					}
+
+					// Up through the ancestors that have a Verse parent of their own, to the first one that doesn't.
+					BuildAncestorParamData();
+					int32 BaseIndex = 0;
+					while (BaseIndex < AncestorAssets.Num() && AncestorHasVerseParent(Input, *AncestorAssets[BaseIndex]))
+					{
+						++BaseIndex;
+					}
+
+					if (AncestorAssets.IsValidIndex(BaseIndex))
+					{
+						// Replays the decision the base class made for itself, which went by the first association of a name.
+						TSet<FName> BaseNames;
+						for (const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& BaseParam : AncestorParamData[BaseIndex])
+						{
+							bool bAlreadySeen = false;
+							BaseNames.Add(BaseParam.Key.Name, &bAlreadySeen);
+							if (bAlreadySeen || UnsupportedTextureByName.Contains(BaseParam.Key.Name))
+							{
+								continue;
+							}
+
+							FVerseProperty Unused;
+							FUnsupportedTextureUse BaseUnsupported;
+							if (!ResolveBaseClassValue(BaseParam.Key, BaseParam.Value.Value, AncestorAssets[BaseIndex], BaseIndex + 1, Unused, BaseUnsupported)
+								&& BaseUnsupported.Texture)
+							{
+								UnsupportedTextureByName.Add(BaseParam.Key.Name, BaseUnsupported);
+							}
+						}
+					}
+				}
 
 				for (const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& ParamInfo : ParamData)
 				{
@@ -498,46 +674,14 @@ namespace MaterialReflection
 					Entry.Property.Name = FULangConversionUtils::FNameToULangStr(ParamInfo.Key.Name);
 					Entry.Property.bIsEditable = false;
 
-					bool bConverted = TryConvertParameterValue(Input, Conversion, Entry.Property, ParamInfo.Value.Value);
-
-					UObject* UnsupportedTexture = GetTextureValueIfUnsupported(ParamInfo.Value.Value);
-
-					if (!bConverted && !UnsupportedTexture && bAllowInheritedValueFallback)
+					FUnsupportedTextureUse UnsupportedTexture;
+					bool bConverted = false;
+					if (bAllowInheritedValueFallback)
 					{
-						if (!bAncestorParamDataBuilt)
-						{
-							bAncestorParamDataBuilt = true;
-							const UMaterialInstance* Instance = Cast<UMaterialInstance>(Asset);
-							const UMaterialInterface* Ancestor = Instance ? ToRawPtr(Instance->Parent) : nullptr;
-							while (Ancestor)
-							{
-								Ancestor->GetAllParametersOfType(ParameterType, AncestorParamData.AddDefaulted_GetRef());
-								const UMaterialInstance* AncestorInstance = Cast<UMaterialInstance>(Ancestor);
-								Ancestor = AncestorInstance ? ToRawPtr(AncestorInstance->Parent) : nullptr;
-							}
-						}
-
-						// Nearest ancestor first, matching how the runtime lookup resolves.
-						for (const TMap<FMaterialParameterInfo, FMaterialParameterMetadata>& AncestorParams : AncestorParamData)
-						{
-							if (const FMaterialParameterMetadata* Inherited = AncestorParams.Find(ParamInfo.Key))
-							{
-								if (TryConvertParameterValue(Input, Conversion, Entry.Property, Inherited->Value))
-								{
-									bConverted = true;
-									break;
-								}
-
-								UnsupportedTexture = GetTextureValueIfUnsupported(Inherited->Value);
-								if (UnsupportedTexture)
-								{
-									break;
-								}
-							}
-						}
+						bConverted = ResolveBaseClassValue(ParamInfo.Key, ParamInfo.Value.Value, Asset, 0, Entry.Property, UnsupportedTexture);
 
 						/** Nothing in the chain converts.  Declare the parameter as a placeholder. */
-						if (!bConverted && !UnsupportedTexture && ParameterType == EMaterialParameterType::Texture)
+						if (!bConverted && !UnsupportedTexture.Texture && ParameterType == EMaterialParameterType::Texture)
 						{
 							if (UTexture2D* Placeholder = GetPlaceholderTexture())
 							{
@@ -546,18 +690,29 @@ namespace MaterialReflection
 							}
 						}
 					}
+					else
+					{
+						bConverted = TryConvertParameterValue(Input, Conversion, Entry.Property, ParamInfo.Value.Value);
+						if (const FUnsupportedTextureUse* ChildUnsupported = UnsupportedTextureByName.Find(ParamInfo.Key.Name))
+						{
+							UnsupportedTexture = *ChildUnsupported;
+						}
+					}
 
-					if (!bConverted)
+					// If UnsupportedTexture is set, it means the base class skipped the parameter, and we need to skip it here,
+					// even if the child class value for the parameter converted successfully.
+					if (!bConverted || UnsupportedTexture.Texture)
 					{
 						// Report to the digest, since this is a known content limitation rather than an authoring error.
-						if (UnsupportedTexture && OptionalOutput)
+						if (UnsupportedTexture.Texture && OptionalOutput)
 						{
 							OptionalOutput->DigestNotes.AppendFormat(
-								"\n%s<#> Parameter (%s) for (%s) is a %s, which the Verse `texture` type doesn't support, and is therefore skipped\n",
+								"\n%s<#> Parameter (%s) for (%s) resolves to a %s on (%s), which the Verse `texture` type doesn't support, and is therefore skipped\n",
 								*Input.Indent,
 								*FULangConversionUtils::FNameToULangStr(ParamInfo.Key.Name),
 								*FULangConversionUtils::FStringToULangStr(Asset->GetName()),
-								*FULangConversionUtils::FStringToULangStr(UnsupportedTexture->GetClass()->GetName()));
+								*FULangConversionUtils::FStringToULangStr(UnsupportedTexture.Texture->GetClass()->GetName()),
+								*FULangConversionUtils::FStringToULangStr(GetNameSafe(UnsupportedTexture.Owner)));
 						}
 						continue;
 					}

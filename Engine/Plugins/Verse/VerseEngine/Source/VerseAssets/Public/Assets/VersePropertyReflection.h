@@ -166,6 +166,7 @@ namespace IPropertyReflection
 	struct FPropertyGeneratorInput
 	{
 		FPropertyGeneratorInput(const FAssetData* InAssetData, 
+			const Verse::AssetReflection::FAssetType& InAssetType,
 			const Verse::AssetReflection::EAccessLevel InAssetAccessLevel,
 			const TArray<FPropertyConversion>& InPropertyConversions, 
 			const uLang::TSet<uLang::CUTF8String>& InReservedWords, 
@@ -175,6 +176,7 @@ namespace IPropertyReflection
 			bool bInHasParent,
 			uint32 InVerseUploadedAtFNVersion)
 			: AssetData(InAssetData), 
+			AssetType(InAssetType),
 			AssetAccessLevel(InAssetAccessLevel),
 			PropertyConversions(InPropertyConversions), 
 			ReservedWords(InReservedWords), 
@@ -186,6 +188,7 @@ namespace IPropertyReflection
 		{}
 
 		const FAssetData* AssetData = nullptr;
+		const Verse::AssetReflection::FAssetType& AssetType;
 		const Verse::AssetReflection::EAccessLevel AssetAccessLevel;
 		const TArray<FPropertyConversion>& PropertyConversions;
 		const uLang::TSet<uLang::CUTF8String>& ReservedWords;

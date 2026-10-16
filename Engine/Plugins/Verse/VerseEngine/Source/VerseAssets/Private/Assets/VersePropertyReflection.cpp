@@ -317,6 +317,7 @@ namespace IPropertyReflection
 
 		const FPropertyGeneratorInput GeneratorInputs(
 			&Input.Asset.Data, 
+			Input.Asset.Type,
 			AssetAccessLevel, 
 			AvailableConversions, 
 			Input.ReservedWords, 
