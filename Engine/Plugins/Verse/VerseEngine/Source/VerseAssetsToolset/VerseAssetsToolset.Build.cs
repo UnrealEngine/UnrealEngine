@@ -17,12 +17,13 @@ public class VerseAssetsToolset : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"Json",
-				"PropertyEditor",      // PropertyAccessCheck.h: the project's asset reference policy.
+				"PropertyEditor",
 				"ToolsetRegistry",
-				"ToolsetRegistryEditor", // UToolsetLibrary, the path the specs write through.
+				"ToolsetRegistryEditor",
 				"UnrealEd",
 				"VerseAssets",
 				"VerseAssetsEditor",
+				"VerseNative",
 			}
 		);
 	}
