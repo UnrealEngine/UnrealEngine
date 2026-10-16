@@ -122,8 +122,8 @@ TSharedPtr<SWidget> FMeshPartitionLayerPriorityHeaderConstructor::CreateWidget(
 {
 	DataStorage->AddColumn(WidgetRow, FHeaderWidgetSizeColumn
 		{
-			.ColumnSizeMode = EColumnSizeMode::Manual,
-			.Width = 75.0f
+			.ColumnSizeMode = EColumnSizeMode::Fill,
+			.Width = 0.75f
 		});
 
 	return SNew(STextBlock)

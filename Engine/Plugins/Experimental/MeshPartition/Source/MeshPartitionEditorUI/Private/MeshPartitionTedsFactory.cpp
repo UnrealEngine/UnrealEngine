@@ -41,7 +41,9 @@
 #include "UI/MeshPartitionLayerNameWidget.h"
 #include "UI/MeshPartitionLayerPriorityWidget.h"
 #include "UI/MeshPartitionBuildCostWidget.h"
+#include "UI/MeshPartitionSccStatusWidget.h"
 #include "UI/ParentActorWidget.h"
+#include "Elements/Columns/TypedElementPackageColumns.h"
 
 #include "ToolMenuSection.h"
 #include "ToolMenu.h"
@@ -1047,6 +1049,11 @@ void UMegaMeshTedsFactory::RegisterWidgetConstructors(Editor::DataStorage::ICore
 
 	DataStorageUi.RegisterWidgetFactory<FParentActorWidgetHeaderConstructor>(DataStorageUi.FindPurpose(HeaderPurpose.GeneratePurposeID()), TColumn<FParentActorRefColumn>());
 	DataStorageUi.RegisterWidgetFactory<FParentActorWidgetConstructor>(DataStorageUi.FindPurpose(OutlinerPurpose.GeneratePurposeID()), TColumn<FParentActorRefColumn>());
+
+	// Revision control status of the row object's package (for modifiers: the owning actor's package).
+	// The package reference column is added to object-backed rows by the TedsRevisionControl module.
+	DataStorageUi.RegisterWidgetFactory<FMeshPartitionSccStatusHeaderConstructor>(DataStorageUi.FindPurpose(HeaderPurpose.GeneratePurposeID()), TColumn<FTypedElementPackageReference>());
+	DataStorageUi.RegisterWidgetFactory<FMeshPartitionSccStatusWidgetConstructor>(DataStorageUi.FindPurpose(OutlinerPurpose.GeneratePurposeID()), TColumn<FTypedElementPackageReference>());
 
 	DataStorageUi.RegisterWidgetFactory<FMeshPartitionLayerPriorityHeaderConstructor>(DataStorageUi.FindPurpose(HeaderPurpose.GeneratePurposeID()), TColumn<FMegaMeshPriorityColumn>());
 	DataStorageUi.RegisterWidgetFactory<FMeshPartitionLayerPriorityCellConstructor>(DataStorageUi.FindPurpose(OutlinerPurpose.GeneratePurposeID()), TColumn<FMegaMeshPriorityColumn>());

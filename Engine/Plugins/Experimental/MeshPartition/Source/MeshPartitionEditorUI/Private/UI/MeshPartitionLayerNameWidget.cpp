@@ -70,10 +70,12 @@ TSharedPtr<SWidget> FNameWidgetHeaderConstructor::CreateWidget(UE::Editor::DataS
 	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 	UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow, const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
+	// The name column fills the width left over by the fixed/manually-sized columns, so the table spans
+	// the full panel and the rightmost column sits at the right edge (like the level editor outliner)
 	DataStorage->AddColumn(WidgetRow, FHeaderWidgetSizeColumn
 		{
-			.ColumnSizeMode = EColumnSizeMode::Manual,
-			.Width = 200.0f
+			.ColumnSizeMode = EColumnSizeMode::Fill,
+			.Width = 2.0f
 		});
 
 	return SNew(STextBlock)
@@ -103,8 +105,8 @@ TSharedPtr<SWidget> FMeshPartitionTypeInfoHeaderConstructor::CreateWidget(UE::Ed
 {
 	DataStorage->AddColumn(WidgetRow, FHeaderWidgetSizeColumn
 		{
-			.ColumnSizeMode = EColumnSizeMode::Manual,
-			.Width = 150.0f
+			.ColumnSizeMode = EColumnSizeMode::Fill,
+			.Width = 1.5f
 		});
 
 	return SNew(STextBlock)

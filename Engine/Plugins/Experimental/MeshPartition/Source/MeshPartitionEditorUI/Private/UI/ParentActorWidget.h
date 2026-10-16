@@ -15,6 +15,8 @@
 
 #include "ParentActorWidget.generated.h"
 
+class AActor;
+
 namespace UE::MeshPartition
 {
 
@@ -78,6 +80,12 @@ namespace UE::MeshPartition
 
 
 		FText GetParentActorLabel() const;
+
+		/** @return the actor owning the modifier represented by TargetRow, or null if it cannot be resolved */
+		AActor* GetParentActor() const;
+
+		/** Replace the level editor selection with the owning actor (does not affect the outliner row selection) */
+		void OnNavigateToParentActor() const;
 
 		static UE::Editor::DataStorage::ICoreProvider* GetDataStorage();
 		static UE::Editor::DataStorage::ICoreProvider* GetDataStorageUI();

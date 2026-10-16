@@ -38,8 +38,9 @@ TSharedPtr<SWidget> FMegaMeshBuildCostWidgetHeaderConstructor::CreateWidget(UE::
 {
 	DataStorage->AddColumn(WidgetRow, FHeaderWidgetSizeColumn
 		{
-			.ColumnSizeMode = EColumnSizeMode::Manual,
-			.Width = 24.0f
+			.ColumnSizeMode = EColumnSizeMode::Fixed,
+			// wide enough for the timing cell text (e.g. "999.99") rather than just the header icon
+			.Width = 48.0f
 		});
 
 	return SNew(SImage)

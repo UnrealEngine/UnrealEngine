@@ -49,6 +49,7 @@ public class MeshPartitionEditorUI : ModuleRules
 				"Slate",
 				"SlateCore",
 				"SourceControl",
+				"SourceControlWindows",
 				"TypedElementFramework",
 				"TypedElementRuntime",
 				"UnrealEd",

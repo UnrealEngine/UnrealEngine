@@ -32,6 +32,14 @@
 #include "WorkspaceMenuStructureModule.h"
 #include "WorkspaceMenuStructure.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "FileHelpers.h"
+#include "ISourceControlModule.h"
+#include "ISourceControlProvider.h"
+#include "ISourceControlWindowsModule.h"
+#include "RevisionControlStyle/RevisionControlStyle.h"
+#include "SourceControlHelpers.h"
+#include "SourceControlOperations.h"
+#include "SourceControlWindows.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementPackageColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
@@ -763,6 +771,10 @@ TSharedRef<SSceneOutliner> SMegaMeshSettingsWidget::CreateOutliner(const FSceneO
 	return TedsOutlinerShared;
 }
 
+// NOTE: this is the LEGACY Mesh Partition Outliner implementation, only used when the cvar
+// MeshPartitionOutliner.EnableTedsHierarchyWidget is false (it defaults to true). The implementation
+// normally shown in the editor is the STedsCompositeHierarchyViewer built by CreateHierarchyWidget()
+// below. Changes to columns, selection behavior, etc. usually need to be made in BOTH functions.
 TSharedRef<SSceneOutliner> SMegaMeshSettingsWidget::CreateOutlinerWidget()
 {
 	using namespace Editor;
@@ -782,15 +794,23 @@ TSharedRef<SSceneOutliner> SMegaMeshSettingsWidget::CreateOutlinerWidget()
 	GenericMetaData.AddOrSetMutableData("bAllowSorting", false);
 	GenericMetaData.AddOrSetMutableData("bColumnInitialSortIsAscending", false);
 	
+	const TMap<TWeakObjectPtr<const UScriptStruct>, FTedsOutlinerColumnParams> ColumnParams =
+	{
+		{ FMegaMeshBuildUpToThisLayerColumn::StaticStruct(),
+			FTedsOutlinerColumnParams(FTedsOutlinerColumnParams::EColumnPriorityGroup::Left) },
+		{ FTypedElementPackageReference::StaticStruct(),
+			FTedsOutlinerColumnParams(FTedsOutlinerColumnParams::EColumnPriorityGroup::Right) }
+	};
 	const FTedsOutlinerColumnDescription ColumnDescription ({
-		FTypedElementLabelColumn::StaticStruct(),
-		FMegaMeshPriorityColumn::StaticStruct(),
-		FTypedElementClassTypeInfoColumn::StaticStruct(),
-		FMegaMeshDrawBoundsColumn::StaticStruct(),
 		FMegaMeshBuildUpToThisLayerColumn::StaticStruct(),
+		FTypedElementLabelColumn::StaticStruct(),
+		FParentActorRefColumn::StaticStruct(),
+		FMegaMeshDrawBoundsColumn::StaticStruct(),
+		FMegaMeshPriorityColumn::StaticStruct(),
 		FMegaMeshModifierTiming::StaticStruct(),
-		FParentActorRefColumn::StaticStruct()
-	}, GenericMetaData);
+		FTypedElementClassTypeInfoColumn::StaticStruct(),
+		FTypedElementPackageReference::StaticStruct()
+	}, ColumnParams, {}, GenericMetaData);
 
 	FSceneOutlinerInitializationOptions InitOptions;
 	InitOptions.bShowHeaderRow = true;
@@ -887,6 +907,10 @@ TSharedRef<SSceneOutliner> SMegaMeshSettingsWidget::CreateOutlinerWidget()
 	return TEDSOutlinerShared;
 }
 
+// NOTE: this is the ACTIVE Mesh Partition Outliner implementation (the cvar
+// MeshPartitionOutliner.EnableTedsHierarchyWidget defaults to true). The legacy SSceneOutliner-based
+// implementation in CreateOutlinerWidget() above is still selectable via the cvar, so changes to
+// columns, selection behavior, etc. usually need to be made in BOTH functions.
 TSharedRef<UE::Editor::DataStorage::STedsCompositeHierarchyViewer> SMegaMeshSettingsWidget::CreateHierarchyWidget()
 {
 
@@ -960,13 +984,14 @@ TSharedRef<UE::Editor::DataStorage::STedsCompositeHierarchyViewer> SMegaMeshSett
 		.HierarchyViewerArgs(SHierarchyViewer::FArguments()	
 			.AllNodeProvider(FinalNode)
 			.Columns({
-				FTypedElementLabelColumn::StaticStruct(),
-				FMegaMeshPriorityColumn::StaticStruct(),
-				FTypedElementClassTypeInfoColumn::StaticStruct(),
-				FMegaMeshDrawBoundsColumn::StaticStruct(),
 				FMegaMeshBuildUpToThisLayerColumn::StaticStruct(),
+				FTypedElementLabelColumn::StaticStruct(),
+				FParentActorRefColumn::StaticStruct(),
+				FMegaMeshDrawBoundsColumn::StaticStruct(),
+				FMegaMeshPriorityColumn::StaticStruct(),
 				FMegaMeshModifierTiming::StaticStruct(),
-				FParentActorRefColumn::StaticStruct()
+				FTypedElementClassTypeInfoColumn::StaticStruct(),
+				FTypedElementPackageReference::StaticStruct()
 				})
 			.GenericMetaData(GenericMetaData)
 			.ColumnMetaData({TypeInfoColumnMetaData})
@@ -1658,6 +1683,135 @@ void SMegaMeshSettingsWidget::RenormalizeLayerPriorities()
 	}
 }
 
+namespace RevisionControlMenuLocals
+{
+	static TArray<FString> GetSelectedRowPackageNames(
+		const Editor::DataStorage::ICoreProvider* DataStorage,
+		const TSharedPtr<Editor::DataStorage::STedsCompositeHierarchyViewer>& HierarchyViewer)
+	{
+		TSet<FString> PackageNames;
+		if (DataStorage != nullptr && HierarchyViewer.IsValid())
+		{
+			HierarchyViewer->ForEachSelectedRow([DataStorage, &PackageNames](Editor::DataStorage::RowHandle SelectedRow)
+			{
+				const FTypedElementUObjectColumn* ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(SelectedRow);
+				if (ObjectColumn)
+				{
+					const UObject* Object = ObjectColumn->Object.Get();
+					if (IsValid(Object))
+					{
+						UPackage* Package = Object->GetPackage();
+						if (Package != nullptr && Package != GetTransientPackage() && !Package->HasAnyFlags(RF_Transient))
+						{
+							PackageNames.Add(Package->GetName());
+						}
+					}
+				}
+			});
+		}
+		return PackageNames.Array();
+	}
+
+	// Mirrors FSceneOutlinerSCCHandler::FillSourceControlSubMenu (the level editor outliner's Revision
+	// Control submenu), operating on package names instead of outliner tree items
+	static void FillRevisionControlSubMenu(FMenuBuilder& SubMenu, const TArray<FString>& PackageNames)
+	{
+		ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+		const TArray<FString> Filenames = SourceControlHelpers::PackageFilenames(PackageNames);
+
+		bool bCanCheckOut = false;
+		bool bCanCheckIn = false;
+		bool bCanShowHistory = false;
+		for (const FString& Filename : Filenames)
+		{
+			const FSourceControlStatePtr State = Provider.GetState(Filename, EStateCacheUsage::Use);
+			if (State.IsValid())
+			{
+				bCanCheckOut |= State->CanCheckout();
+				bCanCheckIn |= State->CanCheckIn();
+				bCanShowHistory |= State->IsSourceControlled() && !State->IsAdded();
+			}
+		}
+
+		SubMenu.BeginSection("MeshPartitionRevisionControlActions", LOCTEXT("RevisionControlActionsHeading", "Revision Control"));
+
+		if (bCanCheckOut)
+		{
+			SubMenu.AddMenuEntry(
+				LOCTEXT("SCCCheckOut", "Check Out"),
+				LOCTEXT("SCCCheckOutTooltip", "Checks out the selected rows' actor files from revision control."),
+				FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.Actions.CheckOut"),
+				FUIAction(FExecuteAction::CreateLambda([PackageNames]()
+				{
+					FEditorFileUtils::CheckoutPackages(PackageNames, nullptr, /*bErrorIfAlreadyCheckedOut=*/false);
+				})));
+		}
+
+		if (bCanCheckIn)
+		{
+			SubMenu.AddMenuEntry(
+				LOCTEXT("SCCCheckIn", "Check In"),
+				LOCTEXT("SCCCheckInTooltip", "Checks in the selected rows' actor files to revision control."),
+				FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.Actions.Submit"),
+				FUIAction(FExecuteAction::CreateLambda([PackageNames]()
+				{
+					TArray<UPackage*> Packages;
+					for (const FString& PackageName : PackageNames)
+					{
+						if (UPackage* Package = FindPackage(nullptr, *PackageName))
+						{
+							Packages.Add(Package);
+						}
+					}
+					// Prompt the user to save any dirty packages they are trying to check in first
+					const FEditorFileUtils::EPromptReturnCode UserResponse = FEditorFileUtils::PromptForCheckoutAndSave(Packages, true, true);
+					if (UserResponse == FEditorFileUtils::EPromptReturnCode::PR_Success || UserResponse == FEditorFileUtils::EPromptReturnCode::PR_Declined)
+					{
+						FSourceControlWindows::PromptForCheckin(/*bUseSourceControlStateCache*/ true, PackageNames);
+					}
+				})));
+		}
+
+		SubMenu.AddMenuEntry(
+			LOCTEXT("SCCRefresh", "Refresh"),
+			LOCTEXT("SCCRefreshTooltip", "Updates the revision control status of the selected rows' actor files."),
+			FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.Actions.Refresh"),
+			FUIAction(FExecuteAction::CreateLambda([Filenames]()
+			{
+				const TSharedRef<FUpdateStatus> Operation = ISourceControlOperation::Create<FUpdateStatus>();
+				Operation->SetForceUpdate(true);
+				ISourceControlModule::Get().GetProvider().Execute(Operation, Filenames, EConcurrency::Asynchronous);
+			})));
+
+		if (bCanShowHistory)
+		{
+			SubMenu.AddMenuEntry(
+				LOCTEXT("SCCHistory", "History"),
+				LOCTEXT("SCCHistoryTooltip", "Displays the revision control revision history of the selected rows' actor files."),
+				FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.Actions.History"),
+				FUIAction(FExecuteAction::CreateLambda([PackageNames]()
+				{
+					FSourceControlWindows::DisplayRevisionHistory(PackageNames);
+				})));
+		}
+
+		if (Provider.UsesChangelists())
+		{
+			SubMenu.AddSeparator();
+			SubMenu.AddMenuEntry(
+				LOCTEXT("SCCShowInChangelist", "Show in Changelist"),
+				LOCTEXT("SCCShowInChangelistTooltip", "Show the selected rows' actor files in the Changelist window."),
+				FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.ChangelistsTab"),
+				FUIAction(FExecuteAction::CreateLambda([Filenames]()
+				{
+					ISourceControlWindowsModule::Get().SelectFiles(Filenames);
+				})));
+		}
+
+		SubMenu.EndSection();
+	}
+}
+
 TSharedPtr<SWidget> SMegaMeshSettingsWidget::BuildContextMenu()
 {
 	using namespace Editor::DataStorage;
@@ -1700,6 +1854,21 @@ TSharedPtr<SWidget> SMegaMeshSettingsWidget::BuildContextMenu()
 				FCanExecuteAction::CreateSP(this, &SMegaMeshSettingsWidget::CanRenormalizeSelectedModifierPriorities)
 			)
 		);
+	}
+
+	// Revision control actions on the selected rows' actor files, matching the level editor outliner
+	const TArray<FString> SelectedPackageNames = RevisionControlMenuLocals::GetSelectedRowPackageNames(GetDataStorage(), HierarchyViewer);
+	if (ISourceControlModule::Get().IsEnabled() && SelectedPackageNames.Num() > 0)
+	{
+		MenuBuilder.AddSubMenu(
+			LOCTEXT("RevisionControlSubMenu", "Revision Control"),
+			LOCTEXT("RevisionControlSubMenuTooltip", "Revision control actions for the selected rows' actor files."),
+			FNewMenuDelegate::CreateLambda([SelectedPackageNames](FMenuBuilder& SubMenu)
+			{
+				RevisionControlMenuLocals::FillRevisionControlSubMenu(SubMenu, SelectedPackageNames);
+			}),
+			/*bInOpenSubMenuOnClick*/ false,
+			FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.Icon"));
 	}
 
 	return MenuBuilder.MakeWidget();

@@ -9,6 +9,12 @@
 
 #include "MeshPartitionEditorUIStyle.h"
 
+#include "Editor.h"
+#include "GameFramework/Actor.h"
+#include "ScopedTransaction.h"
+#include "Selection.h"
+#include "Styling/AppStyle.h"
+#include "Widgets/Input/SHyperlink.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SBoxPanel.h"
 
@@ -17,6 +23,7 @@
 
 #include "Columns/LayerOutlinerColumns.h"
 #include "Columns/SlateHeaderColumns.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 
 #define LOCTEXT_NAMESPACE "ParentActorWidget"
@@ -39,8 +46,8 @@ namespace UE::MeshPartition
 	{
 		DataStorage->AddColumn(WidgetRow, FHeaderWidgetSizeColumn
 			{
-				.ColumnSizeMode = EColumnSizeMode::Manual,
-				.Width = 100.0f
+				.ColumnSizeMode = EColumnSizeMode::Fill,
+				.Width = 1.0f
 			});
 
 		return SNew(STextBlock)
@@ -67,7 +74,7 @@ namespace UE::MeshPartition
 			.VAlign(VAlign_Center)
 			[
 				SNew(SParentActorWidget, TargetRow, WidgetRow)
-					.ToolTipText(LOCTEXT("ParentActorWidget_Tooltip", "Owning actor for this Modifier"))
+					.ToolTipText(LOCTEXT("ParentActorWidget_Tooltip", "Owning actor for this Modifier. Click to select the actor in the level editor."))
 			];
 	}
 
@@ -82,10 +89,41 @@ namespace UE::MeshPartition
 
 		ChildSlot
 			[
-				SNew(STextBlock)
+				SNew(SHyperlink)
+				.Style(FAppStyle::Get(), "HoverOnlyHyperlink")
 				.Text(this, &SParentActorWidget::GetParentActorLabel)
-				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				.OnNavigate(this, &SParentActorWidget::OnNavigateToParentActor)
 			];
+	}
+
+	AActor* SParentActorWidget::GetParentActor() const
+	{
+		Editor::DataStorage::ICoreProvider* const DataStorage = GetDataStorage();
+		if (DataStorage)
+		{
+			const FParentActorRefColumn* const ParentActorRef = DataStorage->GetColumn<FParentActorRefColumn>(TargetRow);
+			if (ParentActorRef)
+			{
+				const FTypedElementUObjectColumn* const ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(ParentActorRef->ParentActor);
+				if (ObjectColumn)
+				{
+					return Cast<AActor>(ObjectColumn->Object.Get());
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	void SParentActorWidget::OnNavigateToParentActor() const
+	{
+		AActor* const ParentActor = GetParentActor();
+		if (ParentActor != nullptr && GEditor != nullptr)
+		{
+			const FScopedTransaction Transaction(LOCTEXT("SelectParentActor", "Select Parent Actor"));
+			GEditor->GetSelectedActors()->Modify();
+			GEditor->SelectNone(/*bNoteSelectionChange*/ false, /*bDeselectBSPSurfs*/ true);
+			GEditor->SelectActor(ParentActor, /*bInSelected*/ true, /*bNotify*/ true);
+		}
 	}
 
 	FText SParentActorWidget::GetParentActorLabel() const
