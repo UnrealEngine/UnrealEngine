@@ -565,7 +565,12 @@ bool FDetailItemNode::ShouldBeExpanded() const
 	{
 		FPropertyNode* PropertyNode = Customization.GetPropertyNode().Get();
 		bShouldBeExpanded = PropertyNode->HasNodeFlags( EPropertyNodeFlags::Expanded ) != 0;
-		bShouldBeExpanded |= PropertyNode->HasNodeFlags( EPropertyNodeFlags::IsSeenDueToChildFiltering ) != 0;
+
+		// Matching descendants auto-expand unless the user collapsed this node during the current filter
+		if (!bShouldBeExpanded && !PropertyNode->HasNodeFlags(EPropertyNodeFlags::CollapsedWhileFiltered))
+		{
+			bShouldBeExpanded = PropertyNode->HasNodeFlags( EPropertyNodeFlags::IsSeenDueToChildFiltering ) != 0;
+		}
 	}
 	return bShouldBeExpanded;
 }

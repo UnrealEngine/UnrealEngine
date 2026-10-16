@@ -3173,6 +3173,10 @@ void FPropertyNode::FilterNodes( const TArray<FString>& InFilterStrings, const b
 	//clear flags first.  Default to hidden
 	SetNodeFlags(EPropertyNodeFlags::IsSeenDueToFiltering | EPropertyNodeFlags::IsSeenDueToChildFiltering | EPropertyNodeFlags::IsParentSeenDueToFiltering, false);
 	SetNodeFlags(EPropertyNodeFlags::IsBeingFiltered, InFilterStrings.Num() > 0 );
+	if (InFilterStrings.Num() == 0)
+	{
+		SetNodeFlags(EPropertyNodeFlags::CollapsedWhileFiltered, false);
+	}
 
 	//FObjectPropertyNode* ParentPropertyNode = FindObjectItemParent();
 	//@todo slate property window

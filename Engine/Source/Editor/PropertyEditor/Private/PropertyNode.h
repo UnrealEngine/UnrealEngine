@@ -90,6 +90,8 @@ namespace EPropertyNodeFlags
 	inline const Type   DynamicInstance					= 1 << 28;  /** This property is pointing to an instance object.
 																		Convenience and optimization without requiring inspecting the outer of the child Objects
 																		*/
+
+	inline const Type	CollapsedWhileFiltered			= 1 << 29;	/** User collapsed this node while a filter was active; do not auto-expand it on re-filter */
 	
 	inline const Type 	NoFlags							= 0;
 

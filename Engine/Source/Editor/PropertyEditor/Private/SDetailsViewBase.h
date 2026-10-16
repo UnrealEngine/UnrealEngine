@@ -627,6 +627,9 @@ protected:
 	/** Are we currently running deferred actions? */
 	bool bRunningDeferredActions : 1;
 
+	/** True while applying filter-driven expansion so those changes are not treated as user toggles */
+	bool bApplyingFilterExpansionStates : 1;
+
 	/** Handle to the pending refresh request, if any */
 	FTimerHandle PendingRefreshTimerHandle;
 

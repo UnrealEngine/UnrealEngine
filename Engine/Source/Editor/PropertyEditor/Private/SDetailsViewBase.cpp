@@ -69,6 +69,7 @@ SDetailsViewBase::SDetailsViewBase() :
 	, bDisableCustomDetailLayouts(false)
 	, bPendingCleanupTimerSet(false)
 	, bRunningDeferredActions(false)
+	, bApplyingFilterExpansionStates(false)
 {
 
 	using namespace UE::Editor::DataStorage;
@@ -233,6 +234,18 @@ void SDetailsViewBase::SetNodeExpansionState(TSharedRef<FDetailTreeNode> InTreeN
 	RequestItemExpanded(InTreeNode, bExpand);
 	constexpr bool bShouldSaveState = true;
 	InTreeNode->OnItemExpansionChanged(bExpand, bShouldSaveState);
+
+	// User expand/collapse while filtering; ignored when Tick applies filter-driven states
+	if (!bApplyingFilterExpansionStates)
+	{
+		if (TSharedPtr<FPropertyNode> PropertyNode = InTreeNode->GetPropertyNode())
+		{
+			if (PropertyNode->HasNodeFlags(EPropertyNodeFlags::IsBeingFiltered))
+			{
+				PropertyNode->SetNodeFlags(EPropertyNodeFlags::CollapsedWhileFiltered, !bExpand);
+			}
+		}
+	}
 
 	if (bRecursive && !Children.IsEmpty())
 	{
@@ -1529,6 +1542,9 @@ void SDetailsViewBase::Tick( const FGeometry& AllottedGeometry, const double InC
 
 	if (FilteredNodesRequestingExpansionState.Num() > 0)
 	{
+		bApplyingFilterExpansionStates = true;
+		ON_SCOPE_EXIT{ bApplyingFilterExpansionStates = false; };
+
 		// change expansion state on the nodes that request it
 		for (TMap<TWeakPtr<FDetailTreeNode>, bool>::TConstIterator It(FilteredNodesRequestingExpansionState); It; ++It)
 		{
