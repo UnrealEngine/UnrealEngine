@@ -93,6 +93,7 @@ import android.os.Bundle;
 import android.os.PersistableBundle;
 import android.util.Log;
 import android.system.Os;
+import android.system.OsConstants;
 import android.system.ErrnoException;
 
 import android.hardware.input.InputManager;
@@ -2532,6 +2533,14 @@ Trace.endSection();
 		int totalMemory = (int)(memoryInfo.totalMem / 1024 / 1024);
 		SystemInfo_Log("Memory: " + totalMemory + " MB");
 		variables.put("memory", Integer.toString(totalMemory));
+
+		// Kernel physical RAM (bionic derives _SC_PHYS_PAGES from sysinfo totalram, same as FPlatformMemory TotalPhysical).
+		// Some budget devices inflate totalMem / /proc/meminfo to a marketing figure; this value can't be inflated that way. Excludes swap.
+		long physPages = Os.sysconf(OsConstants._SC_PHYS_PAGES);
+		long physPageSize = Os.sysconf(OsConstants._SC_PAGESIZE);
+		int physicalMemory = (physPages > 0 && physPageSize > 0) ? (int)(physPages * physPageSize / 1024 / 1024) : totalMemory;
+		SystemInfo_Log("PhysicalMemory: " + physicalMemory + " MB");
+		variables.put("SRC_PhysicalMemory", Integer.toString(physicalMemory));
 
 		boolean bIsLowRamDevice = activityManager.isLowRamDevice();
 		SystemInfo_Log("LowRamDevice: " + bIsLowRamDevice);
