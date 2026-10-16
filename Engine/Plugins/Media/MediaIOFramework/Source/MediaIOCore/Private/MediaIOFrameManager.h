@@ -253,7 +253,10 @@ namespace UE::MediaCaptureData
 		{
 			if (IsTextureResource())
 			{
-				return RenderPassResources.GetLastRenderTarget()->GetRHI();
+				if (const TRefCountPtr<IPooledRenderTarget> RenderTarget = RenderPassResources.GetLastRenderTarget())
+				{
+					return RenderTarget->GetRHI();
+				}
 			}
 
 			return nullptr;
@@ -267,7 +270,10 @@ namespace UE::MediaCaptureData
 		{
 			if (IsBufferResource())
 			{
-				return RenderPassResources.GetLastBuffer()->GetRHI();
+				if (const TRefCountPtr<FRDGPooledBuffer> Buffer = RenderPassResources.GetLastBuffer())
+				{
+					return Buffer->GetRHI();
+				}
 			}
 
 			return nullptr;
