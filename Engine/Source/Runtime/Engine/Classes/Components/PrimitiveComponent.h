@@ -80,6 +80,21 @@ namespace PrimitiveComponentCVars
 	extern float InitialOverlapToleranceCVar;
 	ENGINE_API extern int32 bAllowCachedOverlapsCVar;
 	ENGINE_API extern int32 bEnableFastOverlapCheck;
+
+	/** Scope of the hit-result blocking-hit events (p.HitResultBlockingHitDispatch). */
+	enum class EHitResultBlockingHitDispatch : int32
+	{
+		/** The hit-result events never fire; blocking hits without a hit component are dropped as before. */
+		Off = 0,
+		/** Fires only for blocking hits without a hit component, which NotifyHit/OnComponentHit don't report. */
+		ComponentlessOnly = 1,
+		/** Fires for every swept-move blocking hit. */
+		All = 2,
+	};
+	ENGINE_API extern int32 HitResultBlockingHitDispatch;
+
+	/** p.HitResultBlockingHitDispatch, with out-of-range values treated as Off. */
+	ENGINE_API EHitResultBlockingHitDispatch GetHitResultBlockingHitDispatch();
 }
 
 /** Determines whether a Character can attempt to step up onto a component when they walk in to it. */
@@ -272,6 +287,7 @@ struct FCustomPrimitiveDataParameter
  * NormalImpulse will be filled in for physics-simulating bodies, but will be zero for swept-component blocking collisions. 
  */
 DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_FiveParams( FComponentHitSignature, UPrimitiveComponent, OnComponentHit, UPrimitiveComponent*, HitComponent, AActor*, OtherActor, UPrimitiveComponent*, OtherComp, FVector, NormalImpulse, const FHitResult&, Hit );
+DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_ThreeParams( FComponentBlockingHitResultSignature, UPrimitiveComponent, OnComponentBlockingHitResult, UPrimitiveComponent*, HitComponent, bool, bSelfMoved, const FHitResult&, Hit );
 /** Delegate for notification of start of overlap with a specific component */
 DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_SixParams( FComponentBeginOverlapSignature, UPrimitiveComponent, OnComponentBeginOverlap, UPrimitiveComponent*, OverlappedComponent, AActor*, OtherActor, UPrimitiveComponent*, OtherComp, int32, OtherBodyIndex, bool, bFromSweep, const FHitResult &, SweepResult);
 /** Delegate for notification of end of overlap with a specific component */
@@ -1459,6 +1475,10 @@ public:
 	 */
 	UPROPERTY(BlueprintAssignable, Category="Collision")
 	FComponentHitSignature OnComponentHit;
+
+	/** Blocking hits against objects with no actor or component (Hit.PhysicsObjectOwner), which OnComponentHit doesn't report. Scope: p.HitResultBlockingHitDispatch. */
+	UPROPERTY(BlueprintAssignable, Category="Collision")
+	FComponentBlockingHitResultSignature OnComponentBlockingHitResult;
 
 	/** 
 	 *	Event called when something starts to overlaps this component, for example a player walking into a trigger.
@@ -2678,6 +2698,7 @@ public:
 
 	/**
 	 * Dispatch notifications for the given HitResult.
+	 * Also dispatches the hit-result events (AActor::DispatchBlockingHitResult) per p.HitResultBlockingHitDispatch, including hits without a hit component.
 	 *
 	 * @param Owner: AActor that owns this component
 	 * @param BlockingHit: FHitResult that generated the blocking hit.

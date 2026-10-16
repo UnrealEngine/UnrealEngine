@@ -183,6 +183,23 @@ namespace PrimitiveComponentCVars
 		bEnableFastOverlapCheck,
 		TEXT("Enable fast overlap check against sweep hits, avoiding UpdateOverlaps (for the swept component)."));
 
+	int32 HitResultBlockingHitDispatch = static_cast<int32>(EHitResultBlockingHitDispatch::ComponentlessOnly);
+	static FAutoConsoleVariableRef CVarHitResultBlockingHitDispatch(
+		TEXT("p.HitResultBlockingHitDispatch"),
+		HitResultBlockingHitDispatch,
+		TEXT("Scope of the hit-result blocking-hit events (AActor::NotifyBlockingHitResult, ReceiveBlockingHitResult, OnComponentBlockingHitResult) for blocking hits from swept moves.\n")
+		TEXT("0: off - blocking hits without a hit component are dropped as before\n")
+		TEXT("1: only blocking hits without a hit component, which NotifyHit/OnComponentHit don't report (default)\n")
+		TEXT("2: every blocking hit from swept moves"),
+		ECVF_Default);
+
+	EHitResultBlockingHitDispatch GetHitResultBlockingHitDispatch()
+	{
+		const bool bInRange = HitResultBlockingHitDispatch >= static_cast<int32>(EHitResultBlockingHitDispatch::Off)
+			&& HitResultBlockingHitDispatch <= static_cast<int32>(EHitResultBlockingHitDispatch::All);
+		return bInRange ? static_cast<EHitResultBlockingHitDispatch>(HitResultBlockingHitDispatch) : EHitResultBlockingHitDispatch::Off;
+	}
+
 	static TAutoConsoleVariable<bool> CVarDisplayExcludeFromHLODLevelsProperty(
 		TEXT("p.DisplayExcludeFromHLODLevelsProperty"),
 		false,
@@ -213,6 +230,7 @@ DEFINE_STAT(STAT_MoveComponent_FastOverlap);
 
 DECLARE_CYCLE_STAT(TEXT("EndComponentOverlap"), STAT_EndComponentOverlap, STATGROUP_Game);
 DECLARE_CYCLE_STAT(TEXT("PrimComp DispatchBlockingHit"), STAT_DispatchBlockingHit, STATGROUP_Game);
+DECLARE_CYCLE_STAT(TEXT("PrimComp DispatchBlockingHitResult"), STAT_DispatchBlockingHitResult, STATGROUP_Game);
 
 FOverlapInfo::FOverlapInfo(UPrimitiveComponent* InComponent, int32 InBodyIndex)
 	: bFromSweep(false)
@@ -3717,6 +3735,28 @@ void UPrimitiveComponent::DispatchBlockingHit(AActor& Owner, FHitResult const& B
 			if (AActor* const BlockingHitActor = BlockingHit.HitObjectHandle.GetManagingActor())
 			{
 				BlockingHitActor->DispatchBlockingHit(BlockingHitComponent, this, false, BlockingHit);
+			}
+		}
+	}
+
+	// A hit component that has since been destroyed doesn't make this a component-less hit.
+	using PrimitiveComponentCVars::EHitResultBlockingHitDispatch;
+	const bool bComponentless = BlockingHit.Component.IsExplicitlyNull();
+	const EHitResultBlockingHitDispatch HitResultDispatch = PrimitiveComponentCVars::GetHitResultBlockingHitDispatch();
+	const bool bDispatchHitResult = (HitResultDispatch == EHitResultBlockingHitDispatch::All && (bComponentless || BlockingHitComponent))
+		|| (HitResultDispatch == EHitResultBlockingHitDispatch::ComponentlessOnly && bComponentless);
+
+	if (bDispatchHitResult)
+	{
+		SCOPE_CYCLE_COUNTER(STAT_DispatchBlockingHitResult);
+
+		Owner.DispatchBlockingHitResult(this, true, BlockingHit);
+
+		if (BlockingHitComponent && IsValid(BlockingHitComponent))
+		{
+			if (AActor* const BlockingHitActor = BlockingHit.HitObjectHandle.GetManagingActor())
+			{
+				BlockingHitActor->DispatchBlockingHitResult(BlockingHitComponent, false, BlockingHit);
 			}
 		}
 	}
