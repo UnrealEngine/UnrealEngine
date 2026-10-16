@@ -2115,11 +2115,11 @@ void FDynamicMeshEditor::AppendMesh(const FDynamicMesh3* AppendMesh,
 			}
 		}
 		
-		for (const TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : AppendMesh->Attributes()->GetAttachedAttributes())
+		for (const TPair<FDynamicMeshAttachedAttributeKey, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : AppendMesh->Attributes()->GetAllAttachedAttributes())
 		{
-			if (Mesh->Attributes()->HasAttachedAttribute(AttribPair.Key))
+			FDynamicMeshAttributeBase* ToAttrib = Mesh->Attributes()->GetAttachedAttribute(AttribPair.Key);
+			if (ToAttrib && FDynamicMeshAttributeSet::CanCopyAttachedAttributeValues(AttribPair.Key, *ToAttrib, *AttribPair.Value))
 			{
-				FDynamicMeshAttributeBase* ToAttrib = Mesh->Attributes()->GetAttachedAttribute(AttribPair.Key);
 				ToAttrib->CopyThroughMapping(AttribPair.Value.Get(), IndexMapsOut);
 			}
 		}
@@ -2481,11 +2481,11 @@ static void AppendVertexAttributes(const FDynamicMesh3* FromMesh, FDynamicMesh3*
 		}
 	}
 	
-	for (const TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : FromMesh->Attributes()->GetAttachedAttributes())
+	for (const TPair<FDynamicMeshAttachedAttributeKey, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : FromMesh->Attributes()->GetAllAttachedAttributes())
 	{
-		if (ToMesh->Attributes()->HasAttachedAttribute(AttribPair.Key))
+		FDynamicMeshAttributeBase* ToAttrib = ToMesh->Attributes()->GetAttachedAttribute(AttribPair.Key);
+		if (ToAttrib && FDynamicMeshAttributeSet::CanCopyAttachedAttributeValues(AttribPair.Key, *ToAttrib, *AttribPair.Value))
 		{
-			FDynamicMeshAttributeBase* ToAttrib = ToMesh->Attributes()->GetAttachedAttribute(AttribPair.Key);
 			ToAttrib->CopyThroughMapping(AttribPair.Value.Get(), IndexMaps);
 		}
 	}

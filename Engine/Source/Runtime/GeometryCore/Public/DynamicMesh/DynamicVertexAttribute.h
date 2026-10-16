@@ -241,6 +241,16 @@ public:
 		return true;
 	}
 
+	static constexpr FDynamicAttributeValueLayout StaticValueLayout()
+	{
+		return MakeDynamicAttributeValueLayout<AttribValueType, AttribDimension>(EDynamicAttributeElement::Vertex);
+	}
+
+	virtual FDynamicAttributeValueLayout GetValueLayout() const override
+	{
+		return StaticValueLayout();
+	}
+
 	/** Get the element at a given index */
 	inline void GetValue(int VertexID, AttribValueType* Data) const
 	{

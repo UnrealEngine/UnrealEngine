@@ -260,6 +260,16 @@ public:
 		return true;
 	}
 
+	static constexpr FDynamicAttributeValueLayout StaticValueLayout()
+	{
+		return MakeDynamicAttributeValueLayout<AttribValueType, AttribDimension>(EDynamicAttributeElement::Triangle);
+	}
+
+	virtual FDynamicAttributeValueLayout GetValueLayout() const override
+	{
+		return StaticValueLayout();
+	}
+
 	/** Get the element at a given index */
 	inline void GetValue(int TriangleID, AttribValueType* Data) const
 	{

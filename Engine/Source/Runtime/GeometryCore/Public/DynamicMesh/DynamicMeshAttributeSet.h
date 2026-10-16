@@ -18,6 +18,7 @@
 #include "Math/UnrealMathSSE.h"
 #include "Math/Vector2D.h"
 #include "Math/Vector4.h"
+#include "Templates/TypeHash.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 #include "Util/DynamicVector.h"
@@ -69,6 +70,45 @@ using FDynamicMeshBoneNameAttribute = TDynamicBoneAttributeBase<FDynamicMesh3, F
 using FDynamicMeshBoneParentIndexAttribute = TDynamicBoneAttributeBase<FDynamicMesh3, int32>;
 using FDynamicMeshBoneColorAttribute = TDynamicBoneAttributeBase<FDynamicMesh3, FVector4f>;
 using FDynamicMeshBonePoseAttribute = TDynamicBoneAttributeBase<FDynamicMesh3, FTransform>;
+
+/** Ownership scope of an attached attribute. Attributes with the same name in different scopes are distinct. */
+enum class EDynamicMeshAttachedAttributeScope : uint8
+{
+	/** Attached by the C++ code that owns it and knows its concrete type. Opaque to generic code. */
+	Native,
+	/** Created by AddUserAttribute. Generic code (e.g. Geometry Script) may list, edit, rename, and remove it. */
+	User
+};
+
+/** True for the attribute types that User-scope attached attributes can have */
+template<typename AttribType>
+struct TIsUserAttributeType : std::false_type
+{
+};
+
+template<typename AttribValueType, int AttribDimension>
+struct TIsUserAttributeType<TDynamicMeshVertexAttribute<AttribValueType, AttribDimension>> : std::true_type
+{
+};
+
+template<typename AttribValueType, int AttribDimension>
+struct TIsUserAttributeType<TDynamicMeshTriangleAttribute<AttribValueType, AttribDimension>> : std::true_type
+{
+};
+
+/** Identifies an attached attribute on a FDynamicMeshAttributeSet */
+struct FDynamicMeshAttachedAttributeKey
+{
+	FName Name;
+	EDynamicMeshAttachedAttributeScope Scope = EDynamicMeshAttachedAttributeScope::Native;
+
+	bool operator==(const FDynamicMeshAttachedAttributeKey&) const = default;
+
+	friend uint32 GetTypeHash(const FDynamicMeshAttachedAttributeKey& Key)
+	{
+		return HashCombineFast(GetTypeHash(Key.Name), static_cast<uint32>(Key.Scope));
+	}
+};
 
 
 /**
@@ -311,6 +351,9 @@ public:
 
 	/** Set the number of Polygroup layers */
 	GEOMETRYCORE_API virtual void SetNumPolygroupLayers(int32 Num);
+
+	/** Remove a Polygroup layer at the specified index. @return true if the layer was removed, false if Index was out of range */
+	GEOMETRYCORE_API bool RemovePolygroupLayer(int32 Index);
 
 	/** @return the Polygroup layer at the given Index */
 	GEOMETRYCORE_API FDynamicMeshPolygroupAttribute* GetPolygroupLayer(int Index);
@@ -588,57 +631,122 @@ public:
 	GEOMETRYCORE_API void DiscardSculptLayers();
 
 
-	// Attach a new attribute (and transfer ownership of it to the attribute set)
+	// Attach a new Native-scope attribute (and transfer ownership of it to the attribute set)
 	void AttachAttribute(FName AttribName, FDynamicMeshAttributeBase* Attribute)
 	{
-		if (GenericAttributes.Contains(AttribName))
-		{
-			UnregisterExternalAttribute(GenericAttributes[AttribName].Get());
-		}
-		GenericAttributes.Add(AttribName, TUniquePtr<FDynamicMeshAttributeBase>(Attribute));
-		RegisterExternalAttribute(Attribute);
+		AttachAttribute(FDynamicMeshAttachedAttributeKey{ AttribName }, Attribute);
 	}
 
 	void RemoveAttribute(FName AttribName)
 	{
-		if (GenericAttributes.Contains(AttribName))
-		{
-			UnregisterExternalAttribute(GenericAttributes[AttribName].Get());
-			GenericAttributes.Remove(AttribName);
-		}
+		RemoveAttribute(FDynamicMeshAttachedAttributeKey{ AttribName });
 	}
 
+	/** @return the Native-scope attribute named AttribName, or nullptr if there is none */
 	FDynamicMeshAttributeBase* GetAttachedAttribute(FName AttribName)
 	{
-		if (TUniquePtr<FDynamicMeshAttributeBase>* AttribPtrPtr = GenericAttributes.Find(AttribName))
+		return GetAttachedAttribute(FDynamicMeshAttachedAttributeKey{ AttribName });
+	}
+
+	/** @return the Native-scope attribute named AttribName, or nullptr if there is none */
+	const FDynamicMeshAttributeBase* GetAttachedAttribute(FName AttribName) const
+	{
+		return GetAttachedAttribute(FDynamicMeshAttachedAttributeKey{ AttribName });
+	}
+
+	FDynamicMeshAttributeBase* GetAttachedAttribute(const FDynamicMeshAttachedAttributeKey& Key)
+	{
+		if (TUniquePtr<FDynamicMeshAttributeBase>* AttribPtrPtr = GenericAttributes.Find(Key))
 		{
 			return AttribPtrPtr->Get();
 		}
 		return nullptr;
 	}
 
-	const FDynamicMeshAttributeBase* GetAttachedAttribute(FName AttribName) const
+	const FDynamicMeshAttributeBase* GetAttachedAttribute(const FDynamicMeshAttachedAttributeKey& Key) const
 	{
-		if (const TUniquePtr<FDynamicMeshAttributeBase>* AttribPtrPtr = GenericAttributes.Find(AttribName))
+		if (const TUniquePtr<FDynamicMeshAttributeBase>* AttribPtrPtr = GenericAttributes.Find(Key))
 		{
 			return AttribPtrPtr->Get();
 		}
 		return nullptr;
 	}
+
+	/** @return number of attached attributes in all scopes */
 	int NumAttachedAttributes() const
 	{
 		return GenericAttributes.Num();
 	}
 
+	/** @return true if there is a Native-scope attribute named AttribName */
 	bool HasAttachedAttribute(FName AttribName) const
 	{
-		return GenericAttributes.Contains(AttribName);
+		return HasAttachedAttribute(FDynamicMeshAttachedAttributeKey{ AttribName });
 	}
 
-	const TMap<FName, TUniquePtr<FDynamicMeshAttributeBase>>& GetAttachedAttributes() const
+	bool HasAttachedAttribute(const FDynamicMeshAttachedAttributeKey& Key) const
+	{
+		return GenericAttributes.Contains(Key);
+	}
+
+	/** @return attached attributes in all scopes */
+	const TMap<FDynamicMeshAttachedAttributeKey, TUniquePtr<FDynamicMeshAttributeBase>>& GetAllAttachedAttributes() const
 	{
 		return GenericAttributes;
 	}
+
+	/** @return true if values can be copied from Source to Target (same Key, different meshes): their layouts match, or neither is known. Logs a warning otherwise. */
+	static GEOMETRYCORE_API bool CanCopyAttachedAttributeValues(const FDynamicMeshAttachedAttributeKey& Key, const FDynamicMeshAttributeBase& Target, const FDynamicMeshAttributeBase& Source);
+
+	UE_DEPRECATED(6.0, "Attached attributes are now keyed by FDynamicMeshAttachedAttributeKey (name + scope). Use GetAllAttachedAttributes() instead; this function always returns an empty map.")
+	GEOMETRYCORE_API const TMap<FName, TUniquePtr<FDynamicMeshAttributeBase>>& GetAttachedAttributes() const;
+
+	//
+	// User-scope attributes handling
+	// Note: These are always plain TDynamicMeshVertexAttribute or TDynamicMeshTriangleAttribute instances created by AddUserAttribute,
+	//  so generic code can safely list, edit, rename, and remove them. They never collide with Native-scope attributes of the same name.
+	//
+
+	/**
+	 * Add a default-valued User-scope attribute with the given layout. Supports Bool, Int32, Float, and Double values with 1 to 4 components.
+	 * @return the new attribute, or nullptr if UserName is None or already used, or the layout is unsupported
+	 */
+	GEOMETRYCORE_API FDynamicMeshAttributeBase* AddUserAttribute(FName UserName, const FDynamicAttributeValueLayout& Layout);
+
+	FDynamicMeshAttributeBase* FindUserAttribute(FName UserName)
+	{
+		return GetAttachedAttribute(MakeUserAttributeKey(UserName));
+	}
+
+	const FDynamicMeshAttributeBase* FindUserAttribute(FName UserName) const
+	{
+		return GetAttachedAttribute(MakeUserAttributeKey(UserName));
+	}
+
+	/** @return the User-scope attribute named UserName as an AttribType, or nullptr if there is none or it has a different layout */
+	template<typename AttribType>
+	AttribType* FindUserAttributeAs(FName UserName)
+	{
+		static_assert(TIsUserAttributeType<AttribType>::value, "User attributes are always a TDynamicMeshVertexAttribute or TDynamicMeshTriangleAttribute");
+		FDynamicMeshAttributeBase* Attribute = FindUserAttribute(UserName);
+		return Attribute && Attribute->GetValueLayout() == AttribType::StaticValueLayout() ? static_cast<AttribType*>(Attribute) : nullptr;
+	}
+
+	template<typename AttribType>
+	const AttribType* FindUserAttributeAs(FName UserName) const
+	{
+		static_assert(TIsUserAttributeType<AttribType>::value, "User attributes are always a TDynamicMeshVertexAttribute or TDynamicMeshTriangleAttribute");
+		const FDynamicMeshAttributeBase* Attribute = FindUserAttribute(UserName);
+		return Attribute && Attribute->GetValueLayout() == AttribType::StaticValueLayout() ? static_cast<const AttribType*>(Attribute) : nullptr;
+	}
+
+	/** @return true if the User-scope attribute existed and was removed */
+	GEOMETRYCORE_API bool RemoveUserAttribute(FName UserName);
+
+	/** Rename a User-scope attribute. @return false if OldUserName doesn't exist, or NewUserName is None or used by another attribute */
+	GEOMETRYCORE_API bool RenameUserAttribute(FName OldUserName, FName NewUserName);
+
+	GEOMETRYCORE_API void GetUserAttributeNames(TArray<FName>& OutUserNames) const;
 
 	/**
 	 * Returns true if this AttributeSet is the same as Other.
@@ -698,10 +806,34 @@ protected:
 	TUniquePtr<FDynamicMeshBonePoseAttribute> BonePoseAttrib;
 	TUniquePtr<FDynamicMeshBoneColorAttribute> BoneColorAttrib;
 
-	using GenericAttributesMap = TMap<FName, TUniquePtr<FDynamicMeshAttributeBase>>;
+	using GenericAttributesMap = TMap<FDynamicMeshAttachedAttributeKey, TUniquePtr<FDynamicMeshAttributeBase>>;
 	GenericAttributesMap GenericAttributes;
 
 private:
+
+	static FDynamicMeshAttachedAttributeKey MakeUserAttributeKey(FName UserName)
+	{
+		return FDynamicMeshAttachedAttributeKey{ UserName, EDynamicMeshAttachedAttributeScope::User };
+	}
+
+	// Accepts keys in either scope. For a User-scope Key, Attribute must come from AddUserAttribute or be a MakeCopy/MakeNew/MakeCompactCopy of one.
+	void AttachAttribute(const FDynamicMeshAttachedAttributeKey& Key, FDynamicMeshAttributeBase* Attribute)
+	{
+		RemoveAttribute(Key);
+		GenericAttributes.Add(Key, TUniquePtr<FDynamicMeshAttributeBase>(Attribute));
+		RegisterExternalAttribute(Attribute);
+	}
+
+	bool RemoveAttribute(const FDynamicMeshAttachedAttributeKey& Key)
+	{
+		if (const TUniquePtr<FDynamicMeshAttributeBase>* Attribute = GenericAttributes.Find(Key))
+		{
+			UnregisterExternalAttribute(Attribute->Get());
+			GenericAttributes.Remove(Key);
+			return true;
+		}
+		return false;
+	}
 
 	// Class to manage sculpt layer data, separated out mainly for clearer organization
 	FDynamicMeshSculptLayers SculptLayers;

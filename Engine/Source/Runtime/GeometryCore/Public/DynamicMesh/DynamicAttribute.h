@@ -6,6 +6,8 @@
 #include "MeshIndexMappings.h"
 #include "Serialization/NameAsStringProxyArchive.h"
 
+#include <type_traits>
+
 namespace UE
 {
 namespace Geometry
@@ -15,6 +17,80 @@ struct FMeshIndexMappings;
 
 template<typename ParentType>
 class TDynamicAttributeBase;
+
+/** Mesh element that an attribute stores one value per */
+enum class EDynamicAttributeElement : uint8
+{
+	Unknown,
+	Vertex,
+	Triangle
+};
+
+/** Scalar storage type of an attribute value component */
+enum class EDynamicAttributeValueType : uint8
+{
+	Unknown,
+	Bool,
+	Int32,
+	Float,
+	Double
+};
+
+/** Stores an attribute's per-element data layout if known, to allow safe generic code access. */
+struct FDynamicAttributeValueLayout
+{
+	EDynamicAttributeElement Element = EDynamicAttributeElement::Unknown;
+	EDynamicAttributeValueType ValueType = EDynamicAttributeValueType::Unknown;
+	/** Number of AttribValueType components per element */
+	int32 Dimension = 0;
+
+	constexpr bool IsKnown() const
+	{
+		return ValueType != EDynamicAttributeValueType::Unknown;
+	}
+
+	bool operator==(const FDynamicAttributeValueLayout&) const = default;
+};
+
+template<typename AttribValueType>
+constexpr EDynamicAttributeValueType GetDynamicAttributeValueType()
+{
+	if constexpr (std::is_same_v<AttribValueType, bool>)
+	{
+		return EDynamicAttributeValueType::Bool;
+	}
+	else if constexpr (std::is_same_v<AttribValueType, int32>)
+	{
+		return EDynamicAttributeValueType::Int32;
+	}
+	else if constexpr (std::is_same_v<AttribValueType, float>)
+	{
+		return EDynamicAttributeValueType::Float;
+	}
+	else if constexpr (std::is_same_v<AttribValueType, double>)
+	{
+		return EDynamicAttributeValueType::Double;
+	}
+	else
+	{
+		return EDynamicAttributeValueType::Unknown;
+	}
+}
+
+/** @return the layout for AttribDimension values of AttribValueType per Element, or an unknown layout if AttribValueType has no EDynamicAttributeValueType */
+template<typename AttribValueType, int32 AttribDimension>
+constexpr FDynamicAttributeValueLayout MakeDynamicAttributeValueLayout(EDynamicAttributeElement Element)
+{
+	constexpr EDynamicAttributeValueType ValueType = GetDynamicAttributeValueType<AttribValueType>();
+	if constexpr (ValueType == EDynamicAttributeValueType::Unknown)
+	{
+		return FDynamicAttributeValueLayout();
+	}
+	else
+	{
+		return FDynamicAttributeValueLayout{ Element, ValueType, AttribDimension };
+	}
+}
 
 /**
 * Generic base class for change tracking of an attribute layer
@@ -130,6 +206,12 @@ public:
 
 	/** Generic function to copy data in to an attribute; it's up to the derived class to map RawID to chunks of attribute data */
 	virtual bool CopyIn(int RawID, void* Buffer, int BufferSize) = 0;
+
+	/** @return the layout of this attribute's values, or an unknown layout if the attribute type doesn't report one */
+	virtual FDynamicAttributeValueLayout GetValueLayout() const
+	{
+		return FDynamicAttributeValueLayout();
+	}
 
 	virtual void OnNewVertex(int VertexID, bool bInserted)
 	{

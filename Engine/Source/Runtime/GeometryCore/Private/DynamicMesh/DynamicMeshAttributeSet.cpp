@@ -4,6 +4,7 @@
 
 #include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
 #include "DynamicMesh/DynamicBoneAttribute.h"
+#include "GeometryBase.h"
 #include "IndexTypes.h"
 #include "Tasks/Task.h"
 #include "Serialization/NameAsStringProxyArchive.h"
@@ -101,7 +102,7 @@ void FDynamicMeshAttributeSet::Copy(const FDynamicMeshAttributeSet& Copy)
 	CopyBoneAttributes(Copy);
 	
 	GenericAttributes.Reset();
-	for (const TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : Copy.GenericAttributes)
+	for (const TPair<FDynamicMeshAttachedAttributeKey, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : Copy.GenericAttributes)
 	{
 		AttachAttribute(AttribPair.Key, AttribPair.Value->MakeCopy(ParentMesh));
 	}
@@ -212,7 +213,7 @@ void FDynamicMeshAttributeSet::CompactCopy(const FCompactMaps& CompactMaps, cons
 	CopyBoneAttributes(Copy);
 	
 	GenericAttributes.Reset();
-	for (const TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : Copy.GenericAttributes)
+	for (const TPair<FDynamicMeshAttachedAttributeKey, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : Copy.GenericAttributes)
 	{
 		AttachAttribute(AttribPair.Key, AttribPair.Value->MakeCompactCopy(CompactMaps, ParentMesh));
 	}
@@ -309,10 +310,10 @@ void FDynamicMeshAttributeSet::Append(const FDynamicMeshAttributeSet& ToAppend, 
 		AppendHelper(*AttribPair.Value, ToAppend.GetMorphTargetAttribute(AttribPair.Key));
 	}
 
-	for (TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : GenericAttributes)
+	for (TPair<FDynamicMeshAttachedAttributeKey, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : GenericAttributes)
 	{
-		const TUniquePtr<FDynamicMeshAttributeBase>* AppendAttr = ToAppend.GenericAttributes.Find(AttribPair.Key);
-		AppendHelper(*AttribPair.Value, AppendAttr ? AppendAttr->Get() : nullptr);
+		const FDynamicMeshAttributeBase* AppendAttr = ToAppend.GetAttachedAttribute(AttribPair.Key);
+		AppendHelper(*AttribPair.Value, AppendAttr && CanCopyAttachedAttributeValues(AttribPair.Key, *AttribPair.Value, *AppendAttr) ? AppendAttr : nullptr);
 	}
 
 	for (int32 Idx = 0; Idx < SculptLayers.NumLayers(); ++Idx)
@@ -372,7 +373,7 @@ void FDynamicMeshAttributeSet::AppendDefaulted(const FDynamicMesh3::FAppendInfo&
 
 	// Note: In the 'defaulted' case, there is nothing to append re the Bone attributes (since they are not tied to the base mesh elements)
 
-	for (const TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : GenericAttributes)
+	for (const TPair<FDynamicMeshAttachedAttributeKey, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : GenericAttributes)
 	{
 		AppendHelper(*AttribPair.Value);
 	}
@@ -471,6 +472,17 @@ void FDynamicMeshAttributeSet::SplitAllBowties(bool bParallel)
 
 
 
+namespace FDynamicMeshAttributeSet_Local
+{
+// Make a new, empty attribute with the same type and name as ToMatch
+FDynamicMeshAttributeBase* MakeNewNamedAttribute(const FDynamicMeshAttributeBase& ToMatch, FDynamicMesh3* ParentMesh)
+{
+	FDynamicMeshAttributeBase* NewAttribute = ToMatch.MakeNew(ParentMesh);
+	NewAttribute->SetName(ToMatch.GetName());
+	return NewAttribute;
+}
+} // namespace FDynamicMeshAttributeSet_Local
+
 void FDynamicMeshAttributeSet::EnableMatchingAttributes(const FDynamicMeshAttributeSet& ToMatch, bool bClearExisting, bool bDiscardExtraAttributes)
 {
 	int32 ExistingUVLayers = NumUVLayers();
@@ -561,9 +573,9 @@ void FDynamicMeshAttributeSet::EnableMatchingAttributes(const FDynamicMeshAttrib
 			AttachMorphTargetAttribute(AttribPair.Key,
 				static_cast<FDynamicMeshMorphTargetAttribute *>(AttribPair.Value->MakeNew(ParentMesh)));	
 		}
-		for (const TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : ToMatch.GenericAttributes)
+		for (const TPair<FDynamicMeshAttachedAttributeKey, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : ToMatch.GenericAttributes)
 		{
-			AttachAttribute(AttribPair.Key, AttribPair.Value->MakeNew(ParentMesh));
+			AttachAttribute(AttribPair.Key, FDynamicMeshAttributeSet_Local::MakeNewNamedAttribute(*AttribPair.Value, ParentMesh));
 		}
 	}
 	else
@@ -593,7 +605,7 @@ void FDynamicMeshAttributeSet::EnableMatchingAttributes(const FDynamicMeshAttrib
 					AttachSkinWeightsAttribute(AttribPair.Key, AttribPair.Value.Release());
 				}
 			}
-			for (TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : ExistingGenericAttributes)
+			for (TPair<FDynamicMeshAttachedAttributeKey, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : ExistingGenericAttributes)
 			{
 				if ( ToMatch.GenericAttributes.Contains(AttribPair.Key) )
 				{
@@ -623,13 +635,15 @@ void FDynamicMeshAttributeSet::EnableMatchingAttributes(const FDynamicMeshAttrib
 			}
 		}
 
-		// add any new Generic attributes that did not previously exist, matching by name
-		for (const TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : ToMatch.GenericAttributes)
+		// add any new Generic attributes that did not previously exist, matching by key, and replace User attributes with a different layout
+		for (const TPair<FDynamicMeshAttachedAttributeKey, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : ToMatch.GenericAttributes)
 		{
 			TUniquePtr<FDynamicMeshAttributeBase>* FoundMatch = GenericAttributes.Find(AttribPair.Key);
-			if (FoundMatch == nullptr)
+			const bool bUserLayoutMismatch = FoundMatch && AttribPair.Key.Scope == EDynamicMeshAttachedAttributeScope::User
+				&& (*FoundMatch)->GetValueLayout() != AttribPair.Value->GetValueLayout();
+			if (FoundMatch == nullptr || bUserLayoutMismatch)
 			{
-				AttachAttribute(AttribPair.Key, AttribPair.Value->MakeNew(ParentMesh));	
+				AttachAttribute(AttribPair.Key, FDynamicMeshAttributeSet_Local::MakeNewNamedAttribute(*AttribPair.Value, ParentMesh));
 			}
 		}
 	}
@@ -811,6 +825,16 @@ void FDynamicMeshAttributeSet::SetNumPolygroupLayers(int32 Num)
 		PolygroupLayers.RemoveAt(Num, PolygroupLayers.Num() - Num);
 	}
 	ensure(PolygroupLayers.Num() == Num);
+}
+
+bool FDynamicMeshAttributeSet::RemovePolygroupLayer(int32 Index)
+{
+	if (Index >= 0 && Index < PolygroupLayers.Num())
+	{
+		PolygroupLayers.RemoveAt(Index);
+		return true;
+	}
+	return false;
 }
 
 FDynamicMeshPolygroupAttribute* FDynamicMeshAttributeSet::GetPolygroupLayer(int Index)
@@ -1211,11 +1235,6 @@ void FDynamicMeshAttributeSet::OnNewVertex(int VertexID, bool bInserted)
 		WeightLayer.SetNewValue(VertexID, &NewWeight);
 	}
 
-	for (TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : GenericAttributes)
-	{
-		AttribPair.Value->OnNewVertex(VertexID, bInserted);
-	}
-
 	// When adding a new vertex (note: not via a edge split or triangle poke!) want to default layer 0 to use the new position
 	// even if we're operating on a different layer, so we don't end up with the base geometry collapsed at the origin
 	// (need to handle this here instead of in the layer itself since it depends on the layer index / active layer info)
@@ -1230,13 +1249,6 @@ void FDynamicMeshAttributeSet::OnNewVertex(int VertexID, bool bInserted)
 void FDynamicMeshAttributeSet::OnRemoveVertex(int VertexID)
 {
 	FDynamicMeshAttributeSetBase::OnRemoveVertex(VertexID);
-
-	// no standard attributes need to update on vertex removals, but custom generic attributes may need to
-
-	for (TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : GenericAttributes)
-	{
-		AttribPair.Value->OnRemoveVertex(VertexID);
-	}
 }
 
 
@@ -2304,12 +2316,144 @@ SIZE_T FDynamicMeshAttributeSet::GetByteCount() const
 		ByteCount += SculptLayers.Layers[SculptLayerIndex].GetByteCount();
 	}
 	
-	for (const TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& GenericAttribute : GenericAttributes)
+	for (const TPair<FDynamicMeshAttachedAttributeKey, TUniquePtr<FDynamicMeshAttributeBase>>& GenericAttribute : GenericAttributes)
 	{
 		ByteCount += GenericAttribute.Value->GetByteCount();
 	}
 
 	return ByteCount;
+}
+
+
+const TMap<FName, TUniquePtr<FDynamicMeshAttributeBase>>& FDynamicMeshAttributeSet::GetAttachedAttributes() const
+{
+	ensureMsgf(false, TEXT("FDynamicMeshAttributeSet::GetAttachedAttributes() is deprecated and always returns an empty map. Use GetAllAttachedAttributes() instead."));
+	static const TMap<FName, TUniquePtr<FDynamicMeshAttributeBase>> EmptyAttributes;
+	return EmptyAttributes;
+}
+
+bool FDynamicMeshAttributeSet::CanCopyAttachedAttributeValues(const FDynamicMeshAttachedAttributeKey& Key, const FDynamicMeshAttributeBase& Target, const FDynamicMeshAttributeBase& Source)
+{
+	const FDynamicAttributeValueLayout TargetLayout = Target.GetValueLayout();
+	const FDynamicAttributeValueLayout SourceLayout = Source.GetValueLayout();
+	if ((!TargetLayout.IsKnown() && !SourceLayout.IsKnown()) || TargetLayout == SourceLayout)
+	{
+		return true;
+	}
+	UE_LOGF(LogGeometry, Warning, "Not copying values of %s attached attribute '%ls' between meshes: the source and target attributes have different value layouts",
+		Key.Scope == EDynamicMeshAttachedAttributeScope::User ? "User" : "Native", *Key.Name.ToString());
+	return false;
+}
+
+namespace FDynamicMeshAttributeSet_Local
+{
+template<typename AttribValueType, int32 AttribDimension>
+FDynamicMeshAttributeBase* MakeAttribute(FDynamicMesh3* Mesh, EDynamicAttributeElement Element)
+{
+	if (Element == EDynamicAttributeElement::Vertex)
+	{
+		return new TDynamicMeshVertexAttribute<AttribValueType, AttribDimension>(Mesh);
+	}
+	return new TDynamicMeshTriangleAttribute<AttribValueType, AttribDimension>(Mesh);
+}
+
+template<typename AttribValueType>
+FDynamicMeshAttributeBase* MakeAttribute(FDynamicMesh3* Mesh, EDynamicAttributeElement Element, int32 Dimension)
+{
+	switch (Dimension)
+	{
+	case 1:
+		return MakeAttribute<AttribValueType, 1>(Mesh, Element);
+	case 2:
+		return MakeAttribute<AttribValueType, 2>(Mesh, Element);
+	case 3:
+		return MakeAttribute<AttribValueType, 3>(Mesh, Element);
+	case 4:
+		return MakeAttribute<AttribValueType, 4>(Mesh, Element);
+	default:
+		return nullptr;
+	}
+}
+
+FDynamicMeshAttributeBase* MakeAttributeFromLayout(FDynamicMesh3* Mesh, const FDynamicAttributeValueLayout& Layout)
+{
+	if (Layout.Element != EDynamicAttributeElement::Vertex && Layout.Element != EDynamicAttributeElement::Triangle)
+	{
+		return nullptr;
+	}
+
+	switch (Layout.ValueType)
+	{
+	case EDynamicAttributeValueType::Bool:
+		return MakeAttribute<bool>(Mesh, Layout.Element, Layout.Dimension);
+	case EDynamicAttributeValueType::Int32:
+		return MakeAttribute<int32>(Mesh, Layout.Element, Layout.Dimension);
+	case EDynamicAttributeValueType::Float:
+		return MakeAttribute<float>(Mesh, Layout.Element, Layout.Dimension);
+	case EDynamicAttributeValueType::Double:
+		return MakeAttribute<double>(Mesh, Layout.Element, Layout.Dimension);
+	default:
+		return nullptr;
+	}
+}
+} // namespace FDynamicMeshAttributeSet_Local
+
+FDynamicMeshAttributeBase* FDynamicMeshAttributeSet::AddUserAttribute(FName UserName, const FDynamicAttributeValueLayout& Layout)
+{
+	const FDynamicMeshAttachedAttributeKey Key = MakeUserAttributeKey(UserName);
+	if (UserName.IsNone() || GenericAttributes.Contains(Key))
+	{
+		return nullptr;
+	}
+	FDynamicMeshAttributeBase* Attribute = FDynamicMeshAttributeSet_Local::MakeAttributeFromLayout(ParentMesh, Layout);
+	if (Attribute)
+	{
+		Attribute->SetName(UserName);
+		AttachAttribute(Key, Attribute);
+	}
+	return Attribute;
+}
+
+bool FDynamicMeshAttributeSet::RemoveUserAttribute(FName UserName)
+{
+	return RemoveAttribute(MakeUserAttributeKey(UserName));
+}
+
+bool FDynamicMeshAttributeSet::RenameUserAttribute(FName OldUserName, FName NewUserName)
+{
+	const FDynamicMeshAttachedAttributeKey OldKey = MakeUserAttributeKey(OldUserName);
+	const FDynamicMeshAttachedAttributeKey NewKey = MakeUserAttributeKey(NewUserName);
+	if (NewUserName.IsNone() || !GenericAttributes.Contains(OldKey))
+	{
+		return false;
+	}
+	if (OldKey == NewKey)
+	{
+		return true;
+	}
+	if (GenericAttributes.Contains(NewKey))
+	{
+		return false;
+	}
+
+	// Same attribute object, so its registration stays valid
+	TUniquePtr<FDynamicMeshAttributeBase> Attribute;
+	GenericAttributes.RemoveAndCopyValue(OldKey, Attribute);
+	Attribute->SetName(NewUserName);
+	GenericAttributes.Add(NewKey, MoveTemp(Attribute));
+	return true;
+}
+
+void FDynamicMeshAttributeSet::GetUserAttributeNames(TArray<FName>& OutUserNames) const
+{
+	OutUserNames.Reset();
+	for (const TPair<FDynamicMeshAttachedAttributeKey, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : GenericAttributes)
+	{
+		if (AttribPair.Key.Scope == EDynamicMeshAttachedAttributeScope::User)
+		{
+			OutUserNames.Add(AttribPair.Key.Name);
+		}
+	}
 }
 
 
