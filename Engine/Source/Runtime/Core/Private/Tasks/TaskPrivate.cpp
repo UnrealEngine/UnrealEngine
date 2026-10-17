@@ -4,6 +4,7 @@
 #include "Tasks/Pipe.h"
 
 #include "Async/TaskGraphInterfaces.h"
+#include "Stats/ThreadIdleStats.h"
 
 CORE_API bool GTaskGraphAlwaysWaitWithNamedThreadSupport = 0;
 static FAutoConsoleVariableRef CVarTaskGraphAlwaysWaitWithNamedThreadSupport(
@@ -301,6 +302,7 @@ namespace UE::Tasks
 
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(FTaskBase::WaitImpl_StateChangeEvent_WaitFor);
+					UE::Stats::FThreadIdleStats::FScopeIdle IdleScope;
 
 					// Always flush events before entering a wait to make sure there's nothing missing in Unreal Insights that could prevent us understanding what's going on.
 					TRACE_CPUPROFILER_EVENT_FLUSH();
