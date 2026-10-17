@@ -68,20 +68,7 @@ public:
 	}
 
 	UE_DEPRECATED(5.8, "Please use the TSharedRef<const FSoundWaveData> overload instead")
-	void SetSampleSourceReset(TSharedPtr<FSoundWaveProxy> InSoundWave, TSharedPtr<IAudioDataRenderer, ESPMode::ThreadSafe> InAudioRenderer, const FTimeStretchConfig* ShifterSettings)
-	{
-		if (InSoundWave.IsValid())
-		{
-			SetSampleSourceReset(InSoundWave->GetSoundWaveDataRef(), InAudioRenderer, ShifterSettings);
-
-			return;
-		}
-
-		MySoundWaveData.Reset();
-		MyAudioRenderer = InAudioRenderer;
-
-		SetupAndResetImpl(ShifterSettings);
-	}
+	HARMONIXDSP_API void SetSampleSourceReset(TSharedPtr<FSoundWaveProxy> InSoundWave, TSharedPtr<IAudioDataRenderer, ESPMode::ThreadSafe> InAudioRenderer, const FTimeStretchConfig* ShifterSettings);
 
 	virtual double Render(TAudioBuffer<float>& OutputData, double Pos, int32 MaxFrame, double ResampleInc, double PitchShift, double Speed, bool MaintainPitchWhenSpeedChanges, const FGainMatrix& Gain) = 0;
 

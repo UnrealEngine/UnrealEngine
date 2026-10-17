@@ -237,6 +237,24 @@ EDataValidationResult CombineDataValidationResults(EDataValidationResult Result1
 	return EDataValidationResult::NotValidated;
 }
 	
+FDataValidationContext::FIssue::FIssue(TSharedRef<FTokenizedMessage> InTokenizedMessage)
+	: Message()
+	, Severity(InTokenizedMessage->GetSeverity())
+	, TokenizedMessage(InTokenizedMessage)
+{}
+
+void FDataValidationContext::AddWarning(const FText& Text)
+{
+	Issues.Emplace(Text, EMessageSeverity::Warning);
+	NumWarnings++;
+}
+
+void FDataValidationContext::AddError(const FText& Text)
+{
+	Issues.Emplace(Text, EMessageSeverity::Error);
+	NumErrors++;
+}
+
 void FDataValidationContext::AddMessage(TSharedRef<FTokenizedMessage> InMessage)
 {
 	switch(InMessage->GetSeverity())

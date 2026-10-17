@@ -381,6 +381,11 @@ void UWidget::ResetCursor()
 	}
 }
 
+bool UWidget::CanSafelyRouteCall()
+{
+	return !(GIntraFrameDebuggingGameThread || IsUnreachable() || FUObjectThreadContext::Get().IsRoutingPostLoad);
+}
+
 bool UWidget::IsRendered() const
 {
 	TSharedPtr<SWidget> SafeWidget = GetCachedWidget();

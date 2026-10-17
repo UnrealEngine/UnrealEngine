@@ -746,6 +746,26 @@ void SSceneOutliner::FullRefresh()
 	Refresh();
 }
 
+FSceneOutlinerItemSelection::FSceneOutlinerItemSelection(SSceneOutlinerTreeView& Tree)
+	: FSceneOutlinerItemSelection(Tree.GetSelectedItems())
+{
+}
+
+const STreeView<FSceneOutlinerTreeItemPtr>& SSceneOutliner::GetTree() const
+{
+	return *OutlinerTreeView;
+}
+
+TArray<FSceneOutlinerTreeItemPtr> SSceneOutliner::GetSelectedItems() const
+{
+	return OutlinerTreeView->GetSelectedItems();
+}
+
+bool SSceneOutliner::HasSelectorFocus(FSceneOutlinerTreeItemPtr Item) const
+{
+	return OutlinerTreeView->Private_HasSelectorFocus(Item);
+}
+
 void SSceneOutliner::RefreshSelection()
 {
 	bSelectionDirty = true;

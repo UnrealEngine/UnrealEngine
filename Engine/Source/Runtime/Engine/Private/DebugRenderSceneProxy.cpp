@@ -477,6 +477,31 @@ void FDebugRenderSceneProxy::GetDynamicMeshElementsForView(const FSceneView* Vie
 	}
 }
 
+bool FDebugRenderSceneProxy::PointInView(const FVector& Location, const FSceneView* View)
+{
+	return View ? PointInFrustum(Location, View->ViewFrustum) : false;
+}
+
+bool FDebugRenderSceneProxy::SegmentInView(const FVector& StartPoint, const FVector& EndPoint, const FSceneView* View)
+{
+	return View ? SegmentInFrustum(StartPoint, EndPoint, View->ViewFrustum) : false;
+}
+
+bool FDebugRenderSceneProxy::BoxInView(const FVector& Origin, const FVector& Extent, const FSceneView* View)
+{
+	return View ? BoxInFrustum(Origin, Extent, View->ViewFrustum) : false;
+}
+
+bool FDebugRenderSceneProxy::SphereInView(const FVector& Center, double Radius, const FSceneView* View)
+{
+	return View ? SphereInFrustum(Center, Radius, View->ViewFrustum) : false;
+}
+
+bool FDebugRenderSceneProxy::PointInRange(const FVector& Start, const FSceneView* View, double Range)
+{
+	return FVector::DistSquared(Start, View->ViewMatrices.GetViewOrigin()) <= FMath::Square(Range);
+}
+
 FConvexVolume FDebugRenderSceneProxy::AdjustViewFrustumForFarClipping(const FSceneView* InView, double InFarClippingDistance)
 {
 	if (InView == nullptr)

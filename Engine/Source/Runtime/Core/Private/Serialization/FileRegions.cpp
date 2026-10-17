@@ -96,3 +96,17 @@ void FFileRegion::AccumulateFileRegions(TArray<FFileRegion>& InOutRegions, int64
 		AppendRegion(FFileRegion(CurrentOffset, EndOffset - CurrentOffset, EFileRegionType::None));
 	}
 }
+
+EFileRegionType FFileRegion::SelectType(EPixelFormat Format)
+{
+	switch (Format)
+	{
+	case PF_DXT1: return EFileRegionType::BC1;
+	case PF_DXT3: return EFileRegionType::BC2;
+	case PF_DXT5: return EFileRegionType::BC3;
+	case PF_BC4:  return EFileRegionType::BC4;
+	case PF_BC5:  return EFileRegionType::BC5;
+	}
+
+	return EFileRegionType::None;
+}

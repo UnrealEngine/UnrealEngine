@@ -97,30 +97,7 @@ public:
 	}
 
 	/** Called by the UI to show/hide the reset widgets */
-	bool IsResetToDefaultVisible(TSharedPtr<IPropertyHandle> Property) const
-	{
-		if (bForceShow)
-		{
-			return true;
-		}
-
-		if (bForceHide)
-		{
-			return false;
-		}
-
-		if (IsVisiblePropertyDelegate.IsBound())
-		{
-			return IsVisiblePropertyDelegate.Execute(Property);
-		}
-
-		if (IsVisibleAttribute.IsSet())
-		{
-			return IsVisibleAttribute.Get();
-		}
-		
-		return false;
-	}
+	PROPERTYEDITOR_API bool IsResetToDefaultVisible(TSharedPtr<IPropertyHandle> Property) const;
 
 	/** Does this have a custom reset to default handler? */
 	bool HasResetToDefaultHandler() const
@@ -129,17 +106,7 @@ public:
 	}
 
 	/** Called by the property editor to actually reset the property to default */
-	void OnResetToDefaultClicked(TSharedPtr<IPropertyHandle> PropertyHandle) const
-	{
-		if (PropertyHandle.IsValid() && OnClickedPropertyDelegate.IsBound())
-		{
-			PropertyHandle->ExecuteCustomResetToDefault(*this);
-		} 
-		else
-		{
-			OnClickedDelegate.ExecuteIfBound();
-		}
-	}
+	PROPERTYEDITOR_API void OnResetToDefaultClicked(TSharedPtr<IPropertyHandle> PropertyHandle) const;
 
 	/** Get the actual delegate bound to this reset to default handler. */
 	FResetToDefaultHandler GetPropertyResetToDefaultDelegate() const { return OnClickedPropertyDelegate; }

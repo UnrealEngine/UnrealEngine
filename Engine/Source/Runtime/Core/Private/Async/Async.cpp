@@ -3,6 +3,7 @@
 #include "Async/Async.h"
 
 #include "HAL/ThreadSafeCounter.h"
+#include "Misc/CoreStats.h"
 
 
 /* Private types
@@ -44,6 +45,11 @@ private:
 
 /* Global functions
  *****************************************************************************/
+
+TStatId FAsyncGraphTaskBase::GetStatId() const
+{
+	return GET_STATID(STAT_TaskGraph_OtherTasks);
+}
 
 CORE_API int32 FAsyncThreadIndex::GetNext()
 {

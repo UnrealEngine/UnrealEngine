@@ -262,25 +262,13 @@ RENDERCORE_API FVertexDeclarationRHIRef& GetVertexDeclarationFVector3();
 RENDERCORE_API FVertexDeclarationRHIRef& GetVertexDeclarationFVector2();
 
 /** True if HDR is enabled for the mobile renderer. */
-inline bool IsMobileHDR()
-{
-	return FReadOnlyCVARCache::MobileHDR();
-}
+RENDERCORE_API bool IsMobileHDR();
 
-inline bool IsMobileDeferredShadingEnabled(const FStaticShaderPlatform Platform)
-{
-	return FReadOnlyCVARCache::MobileDeferredShading(Platform) && IsMobileHDR();
-}
+RENDERCORE_API bool IsMobileDeferredShadingEnabled(const FStaticShaderPlatform Platform);
 
-inline bool MobileForwardEnableLocalLights(const FStaticShaderPlatform Platform)
-{
-	return FReadOnlyCVARCache::MobileForwardLocalLights(Platform) > 0;
-}
+RENDERCORE_API bool MobileForwardEnableLocalLights(const FStaticShaderPlatform Platform);
 
-inline bool MobileForwardEnableParticleLights(const FStaticShaderPlatform Platform)
-{
-	return MobileForwardEnableLocalLights(Platform) && FReadOnlyCVARCache::MobileForwardParticleLights(Platform);
-}
+RENDERCORE_API bool MobileForwardEnableParticleLights(const FStaticShaderPlatform Platform);
 
 RENDERCORE_API bool PlatformGPUSceneUsesUniformBufferView(const FStaticShaderPlatform Platform);
 
@@ -660,10 +648,7 @@ inline bool IsRayTracingEnableOnDemandSupported()
 RENDERCORE_API bool ShouldGenerateRayTracingProxiesByDefault();
 
 // Returns 'true' when static lighting is enabled for the project
-inline bool IsStaticLightingAllowed()
-{
-	return FReadOnlyCVARCache::AllowStaticLighting();
-}
+RENDERCORE_API bool IsStaticLightingAllowed();
 
 // Returns 'true' when first person primitives are tagged in the GBuffer.
 RENDERCORE_API bool HasFirstPersonGBufferBit(EShaderPlatform ShaderPlatform);

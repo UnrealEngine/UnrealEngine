@@ -625,3 +625,16 @@ FField* FMemberReference::FindRemappedField(FFieldClass* FieldClass, UClass* Ini
 	return FindRemappedFieldImpl<FField>(GLongCoreUObjectPackageName, FieldClass->GetFName(), InitialScope, InitialName,
 		bInitialScopeMustBeOwnerOfFieldForParentScopeRedirect);
 }
+
+UPackage* FMemberReference::GetMemberParentPackage() const
+{
+	if (UPackage* ParentAsPackage = Cast<UPackage>(MemberParent))
+	{
+		return ParentAsPackage;
+	}
+	else if (MemberParent != nullptr)
+	{
+		return MemberParent->GetOutermost();
+	}
+	return nullptr;
+}

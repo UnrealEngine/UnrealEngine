@@ -98,3 +98,15 @@ FSlotBase::~FSlotBase()
 {
 	DetatchParentFromContent();
 }
+
+#if UE_WITH_SLATE_CHILDREN_DEBUGGING
+FChildren::~FChildren()
+{
+	Debug_TestDestroyTag();
+	Debug_DestroyedTag = 0xA3;
+	UE_CLOGF(Debug_bIsIteratingChildren, LogSlate, Fatal,
+		"Destroying widget while iterating children! Owner: %ls [%ls]",
+		*FReflectionMetaData::GetWidgetDebugInfo(Owner),
+		*Name.ToString());
+}
+#endif

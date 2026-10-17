@@ -102,20 +102,7 @@ protected:
 		return true;
 	}
 
-	bool SetPropertyValue(TArray<FText>& Value, const TArray<FText>& NewValue, UE::FieldNotification::FFieldId FieldId)
-	{
-		if (Algo::Compare(Value, NewValue, [](const FText& LHS, const FText& RHS)
-			{
-				return LHS.IdenticalTo(RHS);
-			}))
-		{
-			return false;
-		}
-
-		Value = NewValue;
-		BroadcastFieldValueChanged(FieldId);
-		return true;
-	}
+	UE_API bool SetPropertyValue(TArray<FText>& Value, const TArray<FText>& NewValue, UE::FieldNotification::FFieldId FieldId);
 
 private:
 	DECLARE_FUNCTION(execK2_SetPropertyValue);

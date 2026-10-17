@@ -137,19 +137,6 @@ public:
 	virtual void GenerateHeaderRowContent(FDetailWidgetRow& NodeRow) override;
 };
 
-class FInstancedStructArrayBuilder : public FDetailArrayBuilder, public TSharedFromThis<FInstancedStructArrayBuilder>
-{
-public:
-	FInstancedStructArrayBuilder(TSharedRef<IPropertyHandle> InArrayHandle);
-	virtual ~FInstancedStructArrayBuilder() override = default;
-	
-	virtual void GenerateHeaderRowContent(FDetailWidgetRow& NodeRow) override;
-	virtual void GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder) override;
-	
-private:
-	TSharedPtr<IPropertyHandle> ArrayHandle;
-};
-
 class FInstancedStructArrayDetails : public IPropertyTypeCustomization
 {
 public:

@@ -224,33 +224,9 @@ namespace UE::UAF
 			return reinterpret_cast<const TraitInterfaceType*>(reinterpret_cast<const uint8*>(TraitImpl) + InterfaceThisOffset);
 		}
 
-		bool AsInterfaceImpl(FTraitInterfaceUID InterfaceUID, FTraitBinding& OutBinding) const
-		{
-			if (!IsValid())
-			{
-				return false;
-			}
+		UE_API bool AsInterfaceImpl(FTraitInterfaceUID InterfaceUID, FTraitBinding& OutBinding) const;
 
-			if (const ITraitInterface* NewInterface = TraitImpl->GetTraitInterface(InterfaceUID))
-			{
-				const int32 NewInterfaceThisOffset = reinterpret_cast<const uint8*>(NewInterface) - reinterpret_cast<const uint8*>(TraitImpl);
-
-				OutBinding = FTraitBinding(Stack, TraitImpl, TraitIndex, NewInterfaceThisOffset);
-				return true;
-			}
-
-			return false;
-		}
-
-		bool HasInterfaceImpl(FTraitInterfaceUID InterfaceUID) const
-		{
-			if (!IsValid())
-			{
-				return false;
-			}
-
-			return TraitImpl->GetTraitInterface(InterfaceUID) != nullptr;
-		}
+		UE_API bool HasInterfaceImpl(FTraitInterfaceUID InterfaceUID) const;
 
 		// A pointer to the bound trait stack or nullptr if we are not bound
 		const FTraitStackBinding* Stack = nullptr;

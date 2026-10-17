@@ -9,10 +9,8 @@
 #include "Math/NumericLimits.h"
 #include "Misc/Attribute.h"
 #include "Textures/SlateIcon.h"
+#include "Tools/EditorModeID.h"
 #include "UObject/NameTypes.h"
-
-/** The shorthand identifier used for editor modes */
-typedef FName FEditorModeID;
 
 struct FEditorModeInfo
 {

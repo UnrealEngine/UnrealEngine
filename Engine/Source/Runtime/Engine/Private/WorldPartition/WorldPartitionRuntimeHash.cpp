@@ -904,4 +904,10 @@ FWorldPartitionPackageHash URuntimeHashExternalStreamingObjectBase::GetGeneratio
 }
 #endif
 
+int32 FWorldPartitionStreamingContext::GetResolvingDataLayersRuntimeStateEpoch() const
+{
+	check(IsValid());
+	return DataLayerEffectiveStates->GetUpdateEpoch();
+}
+
 #undef LOCTEXT_NAMESPACE

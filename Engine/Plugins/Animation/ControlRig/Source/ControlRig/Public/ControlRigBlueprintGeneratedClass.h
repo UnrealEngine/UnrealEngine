@@ -97,8 +97,8 @@ public:
 	UE_API virtual TMap<FRigElementKey, FRigElementKeyCollection>& GetArrayConnectionMap() override;
 	UE_API virtual TSoftObjectPtr<UObject>& GetSourceCurveImport() override;
 	UE_API virtual TSoftObjectPtr<UObject>& GetSourceHierarchyImport() override;
-	virtual TSoftObjectPtr<USkeletalMesh> GetPreviewSkeletalMesh() const override { return Cast<USkeletalMesh>(PreviewSkeletalMesh.ResolveObject()); }
-	virtual void SetPreviewSkeletalMesh(TSoftObjectPtr<USkeletalMesh> InMesh) override { PreviewSkeletalMesh = InMesh.Get();}
+	UE_API virtual TSoftObjectPtr<USkeletalMesh> GetPreviewSkeletalMesh() const override;
+	UE_API virtual void SetPreviewSkeletalMesh(TSoftObjectPtr<USkeletalMesh> InMesh) override;
 
 private:
 	// Helper to get CDO

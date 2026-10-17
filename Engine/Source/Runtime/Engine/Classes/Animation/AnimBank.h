@@ -606,66 +606,26 @@ public:
 	/////////////////////////////////////////////////////////////////////////////////////////////////
 	// AutoPlay
 
-	static FAnimBankTrackPackedData Pack(FAnimSequenceTrackAutoPlayData AutoPlayData)
-	{
-		FAnimBankTrackPackedData Data;
-		Data.ItemIndex            = AutoPlayData.SequenceIndex;
-		Data.bAutoPlay            = 1;
-		Data.LoopMode             = static_cast<uint32>(AutoPlayData.LoopMode);
-		Data.bHasPreviousPosition = true;
-		Data.Position             = AutoPlayData.Position;
-		Data.PreviousPosition     = AutoPlayData.Position;
-		Data.PlayRate             = AutoPlayData.PlayRate;
-		return Data;
-	}
+	static ENGINE_API FAnimBankTrackPackedData Pack(FAnimSequenceTrackAutoPlayData AutoPlayData);
 
 	bool IsAutoPlay() const
 	{
 		return bAutoPlay;
 	}
 
-	FAnimSequenceTrackAutoPlayData UnpackAutoPlay() const
-	{
-		check(IsAutoPlay());
-
-		FAnimSequenceTrackAutoPlayData Data;
-		Data.SequenceIndex = ItemIndex;
-		Data.Position  = Position;
-		Data.PlayRate  = PlayRate;
-		Data.LoopMode  = static_cast<EAnimSequenceTrackLoopMode>(LoopMode);
-		return Data;
-	}
+	ENGINE_API FAnimSequenceTrackAutoPlayData UnpackAutoPlay() const;
 
 	/////////////////////////////////////////////////////////////////////////////////////////////////
 	// Manual
 
-	static FAnimBankTrackPackedData Pack(FAnimSequenceTrackManualData ManualData)
-	{
-		FAnimBankTrackPackedData Data;
-		Data.ItemIndex            = ManualData.SequenceIndex;
-		Data.bAutoPlay            = 0;
-		Data.LoopMode             = 0;
-		Data.bHasPreviousPosition = false;
-		Data.Position             = ManualData.Position;
-		Data.PreviousPosition     = ManualData.Position;
-		Data.PlayRate             = 0.0f;
-		return Data;
-	}
+	static ENGINE_API FAnimBankTrackPackedData Pack(FAnimSequenceTrackManualData ManualData);
 
 	bool IsManual() const
 	{
 		return !bAutoPlay;
 	}
 
-	FAnimSequenceTrackManualData UnpackManual() const
-	{
-		check(IsManual());
-
-		FAnimSequenceTrackManualData Data;
-		Data.SequenceIndex        = ItemIndex;
-		Data.Position             = Position;
-		return Data;
-	}
+	ENGINE_API FAnimSequenceTrackManualData UnpackManual() const;
 
 	/////////////////////////////////////////////////////////////////////////////////////////////////
 

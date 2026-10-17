@@ -3245,7 +3245,7 @@ public:
 	//~ End INavRelevantInterface Interface
 
 	// Returns true if we should check the GetGenerateOverlapEvents() flag when gathering overlaps, otherwise we'll always just do it.
-	inline bool ShouldCheckOverlapFlagToQueueOverlaps(const UPrimitiveComponent& ThisComponent) const;
+	ENGINE_API bool ShouldCheckOverlapFlagToQueueOverlaps(const UPrimitiveComponent& ThisComponent) const;
 
 	/** Set value of HasCustomNavigableGeometry */
 	ENGINE_API void SetCustomNavigableGeometry(const EHasCustomNavigableGeometry::Type InType);
@@ -3476,17 +3476,6 @@ inline bool UPrimitiveComponent::K2_IsPhysicsCollisionEnabled() const
 inline bool UPrimitiveComponent::GetGenerateOverlapEvents() const
 {
 	return bGenerateOverlapEvents;
-}
-
-inline bool UPrimitiveComponent::ShouldCheckOverlapFlagToQueueOverlaps(const UPrimitiveComponent& ThisComponent) const
-{
-	const FScopedMovementUpdate* CurrentUpdate = ThisComponent.GetCurrentScopedMovement();
-	if (CurrentUpdate)
-	{
-		return CurrentUpdate->RequiresOverlapsEventFlag();
-	}
-	// By default we require the GetGenerateOverlapEvents() to queue up overlaps, since we require it to trigger events.
-	return true;
 }
 
 //////////////////////////////////////////////////////////////////////////

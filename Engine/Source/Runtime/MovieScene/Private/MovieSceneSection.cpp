@@ -350,6 +350,25 @@ void UMovieSceneSection::MoveSectionImpl(FFrameNumber DeltaFrame)
 	}
 }
 
+void UMovieSceneSection::ExpandToFrame(FFrameNumber InFrame)
+{
+	UMovieSceneTrack* Track = GetTypedOuter<UMovieSceneTrack>();
+	check(Track != nullptr);
+
+	if (!Track->bAutoExpandToKeyframes)
+	{
+		return;
+	}
+
+	FFrameNumber StartOffset = HasStartFrame() ? FMath::Min(GetInclusiveStartFrame(), InFrame) - GetInclusiveStartFrame() : 0;
+
+	SetRange(TRange<FFrameNumber>::Hull(GetRange(), TRange<FFrameNumber>::Inclusive(InFrame, InFrame)));
+	if (StartOffset != 0)
+	{
+		FixupRelativeKeyframes(StartOffset);
+	}
+}
+
 void UMovieSceneSection::FixupRelativeKeyframes(FFrameNumber Offset)
 {
 #if WITH_EDITOR

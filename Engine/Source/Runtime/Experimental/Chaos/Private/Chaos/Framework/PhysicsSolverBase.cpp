@@ -912,3 +912,69 @@ namespace Chaos
 		}
 	}
 }
+
+bool Chaos::FPhysicsSolverBase::IsNetworkPhysicsPredictionEnabled()
+{
+	const bool NetworkPhysicsEnabled = FChaosSolversModule::GetModule()->GetSettingsProvider().GetPhysicsPredictionEnabled();
+	return NetworkPhysicsEnabled;
+}
+
+float Chaos::FPhysicsSolverBase::GetPhysicsHistoryTimeLength()
+{
+	const float PhysicsHistoryTimeLength = FChaosSolversModule::GetModule()->GetSettingsProvider().GetPhysicsHistoryTimeLength();
+	return PhysicsHistoryTimeLength;
+}
+
+int32 Chaos::FPhysicsSolverBase::GetPhysicsHistoryCount()
+{
+	const int32 PhysicsHistoryCount = FChaosSolversModule::GetModule()->GetSettingsProvider().GetPhysicsHistoryCount();
+	return PhysicsHistoryCount;
+}
+
+bool Chaos::FPhysicsSolverBase::GetResimulationErrorPositionThresholdEnabled()
+{
+	const bool ResimulationErrorPositionThresholdEnabled = FChaosSolversModule::GetModule()->GetSettingsProvider().GetResimulationErrorPositionThresholdEnabled();
+	return ResimulationErrorPositionThresholdEnabled;
+}
+
+float Chaos::FPhysicsSolverBase::GetResimulationErrorPositionThreshold()
+{
+	const float ResimulationErrorPositionThreshold = FChaosSolversModule::GetModule()->GetSettingsProvider().GetResimulationErrorPositionThreshold();
+	return ResimulationErrorPositionThreshold;
+}
+
+bool Chaos::FPhysicsSolverBase::GetResimulationErrorRotationThresholdEnabled()
+{
+	const bool ResimulationErrorRotationThresholdEnabled = FChaosSolversModule::GetModule()->GetSettingsProvider().GetResimulationErrorRotationThresholdEnabled();
+	return ResimulationErrorRotationThresholdEnabled;
+}
+
+float Chaos::FPhysicsSolverBase::GetResimulationErrorRotationThreshold()
+{
+	const float ResimulationErrorRotationThreshold = FChaosSolversModule::GetModule()->GetSettingsProvider().GetResimulationErrorRotationThreshold();
+	return ResimulationErrorRotationThreshold;
+}
+
+bool Chaos::FPhysicsSolverBase::GetResimulationErrorLinearVelocityThresholdEnabled()
+{
+	const bool ResimulationErrorLinearVelocityThresholdEnabled = FChaosSolversModule::GetModule()->GetSettingsProvider().GetResimulationErrorLinearVelocityThresholdEnabled();
+	return ResimulationErrorLinearVelocityThresholdEnabled;
+}
+
+float Chaos::FPhysicsSolverBase::GetResimulationErrorLinearVelocityThreshold()
+{
+	const float ResimulationErrorLinearVelocityThreshold = FChaosSolversModule::GetModule()->GetSettingsProvider().GetResimulationErrorLinearVelocityThreshold();
+	return ResimulationErrorLinearVelocityThreshold;
+}
+
+bool Chaos::FPhysicsSolverBase::GetResimulationErrorAngularVelocityThresholdEnabled()
+{
+	const bool ResimulationErrorAngularVelocityThresholdEnabled = FChaosSolversModule::GetModule()->GetSettingsProvider().GetResimulationErrorAngularVelocityThresholdEnabled();
+	return ResimulationErrorAngularVelocityThresholdEnabled;
+}
+
+float Chaos::FPhysicsSolverBase::GetResimulationErrorAngularVelocityThreshold()
+{
+	const float ResimulationErrorAngularVelocityThreshold = FChaosSolversModule::GetModule()->GetSettingsProvider().GetResimulationErrorAngularVelocityThreshold();
+	return ResimulationErrorAngularVelocityThreshold;
+}

@@ -223,18 +223,7 @@ public:
 		return Cast<UClass>(MemberParent);
 	}
 
-	UPackage* GetMemberParentPackage() const
-	{
-		if (UPackage* ParentAsPackage = Cast<UPackage>(MemberParent))
-		{
-			return ParentAsPackage;
-		}
-		else if (MemberParent != nullptr)
-		{
-			return MemberParent->GetOutermost();
-		}
-		return nullptr;
-	}
+	ENGINE_API UPackage* GetMemberParentPackage() const;
 
 	/** Returns if this is a 'self' context. */
 	bool IsSelfContext() const

@@ -3,6 +3,7 @@
 #include "Insights/ViewModels/BaseTimingTrack.h"
 
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Input/Reply.h"
 #include "Insights/ViewModels/TimingViewLayout.h"
 
 #define LOCTEXT_NAMESPACE "BaseTimingTrack"
@@ -17,6 +18,21 @@ uint64 FBaseTimingTrack::IdGenerator = (1ULL << 63);
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FBaseTimingTrack::~FBaseTimingTrack() = default;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+FReply FBaseTimingTrack::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	return FReply::Unhandled();
+}
+
+FReply FBaseTimingTrack::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	return FReply::Unhandled();
+}
+
+FReply FBaseTimingTrack::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	return FReply::Unhandled();
+}
 
 void FBaseTimingTrack::BuildContextMenu(FMenuBuilder& MenuBuilder)
 {

@@ -9,6 +9,7 @@
 
 class FCbFieldView;
 class FCbWriter;
+enum EPixelFormat : uint8;
 
 // Describes the type of data found in a given file region.
 enum class EFileRegionType : uint8
@@ -53,17 +54,5 @@ struct FFileRegion
 	CORE_API friend FCbWriter& operator<<(FCbWriter& Writer, const FFileRegion& Region);
 	static CORE_API bool LoadFromCompactBinary(FCbFieldView Obj, FFileRegion& OutRegion);
 
-	static inline EFileRegionType SelectType(EPixelFormat Format)
-	{
-		switch (Format)
-		{
-		case PF_DXT1: return EFileRegionType::BC1;
-		case PF_DXT3: return EFileRegionType::BC2;
-		case PF_DXT5: return EFileRegionType::BC3;
-		case PF_BC4:  return EFileRegionType::BC4;
-		case PF_BC5:  return EFileRegionType::BC5;
-		}
-
-		return EFileRegionType::None;
-	}
+	static CORE_API EFileRegionType SelectType(EPixelFormat Format);
 };

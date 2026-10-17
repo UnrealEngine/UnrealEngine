@@ -33,6 +33,42 @@
 
 const FBulkDataCookedIndex FBulkDataCookedIndex::Default;
 
+FBulkDataCookedIndex FBulkDataCookedIndex::ParseFromPath(FStringView Path)
+{
+	int32 ExtensionStartIndex = -1;
+	for (int32 Index = Path.Len() - 1; Index >= 0; --Index)
+	{
+		if (FPathViews::IsSeparator(Path[Index]))
+		{
+			return FBulkDataCookedIndex();
+		}
+		else if (Path[Index] == '.')
+		{
+			if (ExtensionStartIndex != -1)
+			{
+				FStringView Extension = Path.SubStr(Index + 1, (ExtensionStartIndex - Index) - 1);
+				if (UE::String::IsNumericOnlyDigits(Extension))
+				{
+					ValueType Value = 0;
+					LexFromString(Value, Extension);
+
+					return FBulkDataCookedIndex(Value);
+				}
+				else
+				{
+					return FBulkDataCookedIndex();
+				}
+			}
+			else
+			{
+				ExtensionStartIndex = Index;
+			}
+		}
+	}
+
+	return FBulkDataCookedIndex();
+}
+
 //////////////////////////////////////////////////////////////////////////////
 
 FStringBuilderBase& LexToString(EBulkDataFlags Flags, FStringBuilderBase& Sb)

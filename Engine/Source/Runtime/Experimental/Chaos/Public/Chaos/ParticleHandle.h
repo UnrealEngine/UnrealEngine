@@ -346,7 +346,7 @@ private:
 
 public:
 #if CHAOS_DEBUG_DRAW
-	void DebugDraw(const bool bExternal, const bool bHit) const;
+	CHAOS_API void DebugDraw(const bool bExternal, const bool bHit) const;
 #endif
 };
 
@@ -4070,21 +4070,6 @@ FORCEINLINE_DEBUGGABLE FChaosArchive& operator<<(FChaosArchive& Ar, FAcceleratio
 	AccelerationHandle.Serialize(Ar);
 	return Ar;
 }
-
-#if CHAOS_DEBUG_DRAW
-FORCEINLINE_DEBUGGABLE void FAccelerationStructureHandle::DebugDraw(const bool bExternal, const bool bHit) const
-{
-	if (ExternalGeometryParticle && bExternal)
-	{
-		DebugDraw::DrawParticleShapes(FRigidTransform3(), ExternalGeometryParticle, bHit ? FColor::Red : FColor::Green);
-	}
-
-	if (GeometryParticleHandle && !bExternal)
-	{
-		DebugDraw::DrawParticleShapes(FRigidTransform3(), GeometryParticleHandle, bHit ? FColor(200, 100, 100) : FColor(100, 200, 100));
-	}
-}
-#endif
 
 inline void SetObjectStateHelper(IPhysicsProxyBase& Proxy, FPBDRigidParticle& Rigid, EObjectStateType InState, bool bAllowEvents = false, bool bInvalidate = true)
 {

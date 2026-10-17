@@ -4,13 +4,13 @@
 
 #include "Containers/UnrealString.h"
 #include "Online/NestedVariant.h"
+#include "Online/NestedVariantJsonType.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonTypes.h"
 #include "Serialization/JsonWriter.h"
 
 // TODO: Update the JSON module to handle nested variants of any type directly so this file is not needed.
 
-using FNestedVariantJson = TNestedVariant<FString, bool, int64, double, FString>;
 class FJsonObject;
 class FJsonValue;
 

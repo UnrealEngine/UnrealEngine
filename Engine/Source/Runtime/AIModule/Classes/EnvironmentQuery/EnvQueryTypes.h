@@ -428,18 +428,7 @@ struct FEnvOverlapData
 {
 	GENERATED_USTRUCT_BODY()
 
-	FEnvOverlapData() :
-		ExtentX(10.0f),
-		ExtentY(10.0f),
-		ExtentZ(10.0f),
-		ShapeOffset(FVector::ZeroVector),
-		OverlapChannel(ECC_WorldStatic),
-		OverlapShape(EEnvOverlapShape::Box),
-		bOnlyBlockingHits(true),
-		bOverlapComplex(false),
-		bSkipOverlapQuerier(false)
-	{
-	}
+	AIMODULE_API FEnvOverlapData();
 
 	/** shape parameter for overlap */
 	UPROPERTY(EditDefaultsOnly, Category = Trace, meta = (UIMin = 0, ClampMin = 0))

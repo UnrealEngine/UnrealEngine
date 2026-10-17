@@ -6,6 +6,7 @@
 #include "ControlRig.h"
 #include "ModularRig.h"
 #include "UObject/Package.h"
+#include "Engine/SkeletalMesh.h"
 #if WITH_EDITORONLY_DATA
 #include "UObject/LinkerLoad.h"
 #include "UObject/ObjectResource.h"
@@ -16,6 +17,16 @@
 UControlRigBlueprintGeneratedClass::UControlRigBlueprintGeneratedClass(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+}
+
+TSoftObjectPtr<USkeletalMesh> UControlRigBlueprintGeneratedClass::GetPreviewSkeletalMesh() const
+{
+	return Cast<USkeletalMesh>(PreviewSkeletalMesh.ResolveObject());
+}
+
+void UControlRigBlueprintGeneratedClass::SetPreviewSkeletalMesh(TSoftObjectPtr<USkeletalMesh> InMesh)
+{
+	PreviewSkeletalMesh = InMesh.Get();
 }
 
 #if WITH_EDITORONLY_DATA

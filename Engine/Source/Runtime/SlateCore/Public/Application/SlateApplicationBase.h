@@ -559,12 +559,7 @@ public:
 	 *
 	 * @return  Reference to the application
 	 */
-	static FSlateApplicationBase& Get( )
-	{
-		check(CurrentBaseApplication.IsValid());
-		checkSlow(IsThreadSafeForSlateRendering());
-		return *CurrentBaseApplication;
-	}
+	static SLATECORE_API FSlateApplicationBase& Get( );
 
 	/**
 	 * Returns true if a Slate application instance is currently initialized and ready

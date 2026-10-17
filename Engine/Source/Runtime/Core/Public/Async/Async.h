@@ -82,10 +82,7 @@ public:
 	 *
 	 * @return Stats identifier.
 	 */
-	TStatId GetStatId() const
-	{
-		return GET_STATID(STAT_TaskGraph_OtherTasks);
-	}
+	CORE_API TStatId GetStatId() const;
 
 	/**
 	 * Gets the mode for tracking subsequent tasks.

@@ -10,4 +10,32 @@ namespace UE::UAF
 	{
 		return InterfaceThisOffset != -1 ? GetInterfaceTyped<ITraitInterface>()->GetInterfaceUID() : FTraitInterfaceUID();
 	}
+
+	bool FTraitBinding::AsInterfaceImpl(FTraitInterfaceUID InterfaceUID, FTraitBinding& OutBinding) const
+	{
+		if (!IsValid())
+		{
+			return false;
+		}
+
+		if (const ITraitInterface* NewInterface = TraitImpl->GetTraitInterface(InterfaceUID))
+		{
+			const int32 NewInterfaceThisOffset = reinterpret_cast<const uint8*>(NewInterface) - reinterpret_cast<const uint8*>(TraitImpl);
+
+			OutBinding = FTraitBinding(Stack, TraitImpl, TraitIndex, NewInterfaceThisOffset);
+			return true;
+		}
+
+		return false;
+	}
+
+	bool FTraitBinding::HasInterfaceImpl(FTraitInterfaceUID InterfaceUID) const
+	{
+		if (!IsValid())
+		{
+			return false;
+		}
+
+		return TraitImpl->GetTraitInterface(InterfaceUID) != nullptr;
+	}
 }

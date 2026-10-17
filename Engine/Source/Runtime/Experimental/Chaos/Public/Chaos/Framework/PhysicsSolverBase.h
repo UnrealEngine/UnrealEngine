@@ -848,73 +848,29 @@ namespace Chaos
 		CHAOS_API static bool CanDebugNetworkPhysicsPrediction();
 
 		/** Check if network physics is enables or not */
-		static bool IsNetworkPhysicsPredictionEnabled()
-		{
-			const bool NetworkPhysicsEnabled = FChaosSolversModule::GetModule()->GetSettingsProvider().GetPhysicsPredictionEnabled();
-			return NetworkPhysicsEnabled;
-		}
+		static CHAOS_API bool IsNetworkPhysicsPredictionEnabled();
 
 		/** Get the time length to cache physics history for, based on Project Settings -> Physics -> Physics Prediction -> MaxSupportedLatencyPrediction */
-		static float GetPhysicsHistoryTimeLength()
-		{
-			const float PhysicsHistoryTimeLength = FChaosSolversModule::GetModule()->GetSettingsProvider().GetPhysicsHistoryTimeLength();
-			return PhysicsHistoryTimeLength;
-		}
+		static CHAOS_API float GetPhysicsHistoryTimeLength();
 
 		/** Get the number of physics history frames to cache */
-		static int32 GetPhysicsHistoryCount()
-		{
-			const int32 PhysicsHistoryCount = FChaosSolversModule::GetModule()->GetSettingsProvider().GetPhysicsHistoryCount();
-			return PhysicsHistoryCount;
-		}
+		static CHAOS_API int32 GetPhysicsHistoryCount();
 
-		static bool GetResimulationErrorPositionThresholdEnabled()
-		{
-			const bool ResimulationErrorPositionThresholdEnabled = FChaosSolversModule::GetModule()->GetSettingsProvider().GetResimulationErrorPositionThresholdEnabled();
-			return ResimulationErrorPositionThresholdEnabled;
-		}
+		static CHAOS_API bool GetResimulationErrorPositionThresholdEnabled();
 
-		static float GetResimulationErrorPositionThreshold()
-		{
-			const float ResimulationErrorPositionThreshold = FChaosSolversModule::GetModule()->GetSettingsProvider().GetResimulationErrorPositionThreshold();
-			return ResimulationErrorPositionThreshold;
-		}
+		static CHAOS_API float GetResimulationErrorPositionThreshold();
 
-		static bool GetResimulationErrorRotationThresholdEnabled()
-		{
-			const bool ResimulationErrorRotationThresholdEnabled = FChaosSolversModule::GetModule()->GetSettingsProvider().GetResimulationErrorRotationThresholdEnabled();
-			return ResimulationErrorRotationThresholdEnabled;
-		}
+		static CHAOS_API bool GetResimulationErrorRotationThresholdEnabled();
 
-		static float GetResimulationErrorRotationThreshold()
-		{
-			const float ResimulationErrorRotationThreshold = FChaosSolversModule::GetModule()->GetSettingsProvider().GetResimulationErrorRotationThreshold();
-			return ResimulationErrorRotationThreshold;
-		}
+		static CHAOS_API float GetResimulationErrorRotationThreshold();
 
-		static bool GetResimulationErrorLinearVelocityThresholdEnabled()
-		{
-			const bool ResimulationErrorLinearVelocityThresholdEnabled = FChaosSolversModule::GetModule()->GetSettingsProvider().GetResimulationErrorLinearVelocityThresholdEnabled();
-			return ResimulationErrorLinearVelocityThresholdEnabled;
-		}
+		static CHAOS_API bool GetResimulationErrorLinearVelocityThresholdEnabled();
 
-		static float GetResimulationErrorLinearVelocityThreshold()
-		{
-			const float ResimulationErrorLinearVelocityThreshold = FChaosSolversModule::GetModule()->GetSettingsProvider().GetResimulationErrorLinearVelocityThreshold();
-			return ResimulationErrorLinearVelocityThreshold;
-		}
+		static CHAOS_API float GetResimulationErrorLinearVelocityThreshold();
 
-		static bool GetResimulationErrorAngularVelocityThresholdEnabled()
-		{
-			const bool ResimulationErrorAngularVelocityThresholdEnabled = FChaosSolversModule::GetModule()->GetSettingsProvider().GetResimulationErrorAngularVelocityThresholdEnabled();
-			return ResimulationErrorAngularVelocityThresholdEnabled;
-		}
+		static CHAOS_API bool GetResimulationErrorAngularVelocityThresholdEnabled();
 
-		static float GetResimulationErrorAngularVelocityThreshold()
-		{
-			const float ResimulationErrorAngularVelocityThreshold = FChaosSolversModule::GetModule()->GetSettingsProvider().GetResimulationErrorAngularVelocityThreshold();
-			return ResimulationErrorAngularVelocityThreshold;
-		}
+		static CHAOS_API float GetResimulationErrorAngularVelocityThreshold();
 
 		/** Return the interpolation lerp in case the resim is off */
 		CHAOS_API static float NetworkPhysicsInterpolationLerp();

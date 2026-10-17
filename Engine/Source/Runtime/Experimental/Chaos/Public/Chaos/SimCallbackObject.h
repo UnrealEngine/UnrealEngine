@@ -199,11 +199,7 @@ public:
 	/**
 	 * Get a stat to describe this callback. Uses GetFNameForStatId() which derived classes should implement to describe themselves
 	 */
-	TStatId GetStatId() const
-	{
-		static TStatId StatId = FDynamicStats::CreateStatId<FStatGroup_STATGROUP_Chaos>(GetFNameForStatId());
-		return StatId;
-	};
+	CHAOS_API TStatId GetStatId() const;
 #endif
 
 	/**

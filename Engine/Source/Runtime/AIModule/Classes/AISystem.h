@@ -171,17 +171,11 @@ public:
 	inline UNavLocalGridManager* GetNavLocalGridManager() { return NavLocalGrids; }
 	inline const UNavLocalGridManager* GetNavLocalGridManager() const { return NavLocalGrids; }
 
-	inline static UAISystem* GetCurrentSafe(UWorld* World) 
-	{ 
-		return World != nullptr ? Cast<UAISystem>(World->GetAISystem()) : NULL;
-	}
+	static AIMODULE_API UAISystem* GetCurrentSafe(UWorld* World);
 
-	inline static UAISystem* GetCurrent(UWorld& World)
-	{
-		return Cast<UAISystem>(World.GetAISystem());
-	}
+	static AIMODULE_API UAISystem* GetCurrent(UWorld& World);
 
-	inline UWorld* GetOuterWorld() const { return Cast<UWorld>(GetOuter()); }
+	AIMODULE_API UWorld* GetOuterWorld() const;
 
 	virtual UWorld* GetWorld() const override { return GetOuterWorld(); }
 	

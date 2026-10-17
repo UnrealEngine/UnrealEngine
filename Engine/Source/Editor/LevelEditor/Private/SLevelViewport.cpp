@@ -5908,4 +5908,9 @@ void SLevelViewport::RemoveAllPreviews(const bool bRemoveFromDesktopViewport /**
 	PreviewActors(TArray< AActor* >(), bRemoveFromDesktopViewport);
 }
 
+FEditorViewportClient& SLevelViewport::GetAssetViewportClient()
+{
+	return *LevelViewportClient;
+}
+
 #undef LOCTEXT_NAMESPACE

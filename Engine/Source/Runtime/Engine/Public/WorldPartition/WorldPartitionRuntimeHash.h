@@ -179,7 +179,7 @@ private:
 #endif // WITH_EDITOR
 	);
 
-	int32 GetResolvingDataLayersRuntimeStateEpoch() const { check(IsValid()); return DataLayerEffectiveStates->GetUpdateEpoch(); }
+	ENGINE_API int32 GetResolvingDataLayersRuntimeStateEpoch() const;
 	int32 GetUpdateStreamingStateEpoch() const { check(IsValid()); return UpdateStreamingStateEpoch; }
 	ENGINE_API EDataLayerRuntimeState ResolveDataLayerRuntimeState(const FDataLayerInstanceNames& InDataLayerNames) const;
 

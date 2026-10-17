@@ -608,3 +608,61 @@ bool UseComputeDepthExport()
 {
 	return (GRHISupportsDepthUAV && GRHISupportsExplicitHTile && GNaniteExportDepth != 0);
 }
+
+void FNaniteGlobalShader::ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+{
+	FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+	FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
+	
+	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
+
+	// Use the spline mesh texture when possible for performance
+	OutEnvironment.SetDefine(TEXT("USE_SPLINE_MESH_SCENE_RESOURCES"), UseSplineMeshSceneResources(Parameters.Platform));
+
+	// Force shader model 6.0+
+	OutEnvironment.CompilerFlags.Add(CFLAG_ForceDXC);
+	OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
+	OutEnvironment.CompilerFlags.Add(CFLAG_WarningsAsErrors);
+}
+
+void FNaniteMaterialShader::ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+{
+	FMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+	FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
+
+	// Force shader model 6.0+
+	OutEnvironment.CompilerFlags.Add(CFLAG_ForceDXC);
+	OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
+	OutEnvironment.CompilerFlags.Add(CFLAG_ShaderBundle);
+	OutEnvironment.CompilerFlags.Add(CFLAG_RootConstants);
+	OutEnvironment.CompilerFlags.Add(CFLAG_SupportsMinimalBindless);
+
+	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
+	OutEnvironment.SetDefine(TEXT("NANITE_MATERIAL_SHADER"), 1);
+
+	OutEnvironment.SetDefine(TEXT("IS_NANITE_RASTER_PASS"), 1);
+	OutEnvironment.SetDefine(TEXT("IS_NANITE_PASS"), 1);
+
+	OutEnvironment.SetDefine(TEXT("NANITE_USE_SHADING_UNIFORM_BUFFER"), 0);
+	OutEnvironment.SetDefine(TEXT("NANITE_USE_RASTER_UNIFORM_BUFFER"), 1);
+	OutEnvironment.SetDefine(TEXT("NANITE_USE_VIEW_UNIFORM_BUFFER"), 0);
+
+	// Force definitions of GetObjectWorldPosition(), etc..
+	OutEnvironment.SetDefine(TEXT("HAS_PRIMITIVE_UNIFORM_BUFFER"), 1);
+
+	OutEnvironment.SetDefine(TEXT("ALWAYS_EVALUATE_WORLD_POSITION_OFFSET"),
+		Parameters.MaterialParameters.bAlwaysEvaluateWorldPositionOffset ? 1 : 0);
+	
+	// Use the spline mesh texture when possible for performance
+	OutEnvironment.SetDefine(TEXT("USE_SPLINE_MESH_SCENE_RESOURCES"), UseSplineMeshSceneResources(Parameters.Platform));
+
+	const bool bNeedsAssemblyTransforms = NaniteAssembliesSupported() && (Parameters.MaterialParameters.bIsUsedWithNaniteAssemblies || Parameters.MaterialParameters.bIsDefaultMaterial);
+	OutEnvironment.SetDefine(TEXT("NANITE_USE_ASSEMBLY_TRANSFORMS"), bNeedsAssemblyTransforms ? 1 : 0);
+
+	const bool bBindless =	UseNaniteBindlessRasterization(Parameters.Platform) &&
+							!Parameters.MaterialParameters.bIsTessellationEnabled &&	// Currently unsafe because material indices can be divergent during PatchRasterize setup
+							!IsPixelProgrammable(Parameters.MaterialParameters);		// Currently unsafe because material indices can be divergent during HW pixel shading
+							//(FShaderPlatformConfig::GetEnableNaniteBindlessPixelProgrammable(Parameters.Platform) || !IsPixelProgrammable(Parameters.MaterialParameters));
+	
+	OutEnvironment.SetDefine(TEXT("SUPPORTS_BINDLESS_UNIFORM_BUFFER"), bBindless);
+}

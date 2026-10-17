@@ -101,29 +101,7 @@ public:
 	 * @return The color value.
 	 * @see GetSpecifiedColor
 	 */
-	const FLinearColor& GetColor( const FWidgetStyle& InWidgetStyle ) const
-	{
-		switch(ColorUseRule)
-		{
-		default:
-		case ESlateColorStylingMode::UseColor_Foreground:
-		case ESlateColorStylingMode::UseColor_UseStyle:
-			return InWidgetStyle.GetForegroundColor();
-			break;
-
-		case ESlateColorStylingMode::UseColor_Specified:
-			return SpecifiedColor;
-			break;
-
-		case ESlateColorStylingMode::UseColor_ColorTable:
-			return GetColorFromTable();
-			break;
-
-		case ESlateColorStylingMode::UseColor_Foreground_Subdued:
-			return InWidgetStyle.GetSubduedForegroundColor();
-			break;
-		};
-	}
+	SLATECORE_API const FLinearColor& GetColor( const FWidgetStyle& InWidgetStyle ) const;
 
 	/**
 	 * Gets the specified color value.

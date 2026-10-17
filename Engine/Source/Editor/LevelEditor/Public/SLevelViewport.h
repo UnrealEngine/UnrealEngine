@@ -102,10 +102,7 @@ public:
 		return *LevelViewportClient;
 	}
 
-	virtual FEditorViewportClient& GetAssetViewportClient() override
-	{
-		return *LevelViewportClient;
-	}
+	LEVELEDITOR_API virtual FEditorViewportClient& GetAssetViewportClient() override;
 
 	/**
 	 * Sets Slate keyboard focus to this viewport

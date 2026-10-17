@@ -405,3 +405,18 @@ namespace Chaos
 	}
 
 }
+
+#if CHAOS_DEBUG_DRAW
+void Chaos::FAccelerationStructureHandle::DebugDraw(const bool bExternal, const bool bHit) const
+{
+	if (ExternalGeometryParticle && bExternal)
+	{
+		DebugDraw::DrawParticleShapes(FRigidTransform3(), ExternalGeometryParticle, bHit ? FColor::Red : FColor::Green);
+	}
+
+	if (GeometryParticleHandle && !bExternal)
+	{
+		DebugDraw::DrawParticleShapes(FRigidTransform3(), GeometryParticleHandle, bHit ? FColor(200, 100, 100) : FColor(100, 200, 100));
+	}
+}
+#endif

@@ -111,8 +111,7 @@ struct FSceneOutlinerItemSelection
 	FSceneOutlinerItemSelection(const TArray<FSceneOutlinerTreeItemPtr>& InSelectedItems)
 		: SelectedItems(InSelectedItems) {}
 
-	FSceneOutlinerItemSelection(SSceneOutlinerTreeView& Tree)
-		: FSceneOutlinerItemSelection(Tree.GetSelectedItems()) {}
+	UE_API FSceneOutlinerItemSelection(SSceneOutlinerTreeView& Tree);
 
 	/** Returns true if the selection has an item of a specified type */
 	template <typename TreeType>
@@ -285,10 +284,7 @@ public:
 	}
 
 	/** Get a const reference to the actual tree hierarchy */
-	virtual const STreeView<FSceneOutlinerTreeItemPtr>& GetTree() const override
-	{
-		return *OutlinerTreeView;
-	}
+	UE_API virtual const STreeView<FSceneOutlinerTreeItemPtr>& GetTree() const override;
 
 	virtual const TSharedPtr< SSceneOutlinerTreeView>& GetTreeView() const
 	{
@@ -465,7 +461,7 @@ public:
 	/**
 		* Returns the list of currently selected tree items
 		*/
-	virtual TArray<FSceneOutlinerTreeItemPtr> GetSelectedItems() const { return OutlinerTreeView->GetSelectedItems(); }
+	UE_API virtual TArray<FSceneOutlinerTreeItemPtr> GetSelectedItems() const;
 
 	/**
 		* Returns the currently selected items.
@@ -690,10 +686,7 @@ private:
 		
 	}
 
-	bool HasSelectorFocus(FSceneOutlinerTreeItemPtr Item) const
-	{
-		return OutlinerTreeView->Private_HasSelectorFocus(Item);
-	}
+	UE_API bool HasSelectorFocus(FSceneOutlinerTreeItemPtr Item) const;
 
 	/** Handler for when a property changes on any item. Called by the mode */
 	UE_API void OnItemLabelChanged(FSceneOutlinerTreeItemPtr ChangedItem, bool bFlashHighlight = true);

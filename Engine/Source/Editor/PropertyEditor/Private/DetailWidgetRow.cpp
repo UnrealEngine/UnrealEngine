@@ -15,3 +15,40 @@ const FName FDetailWidgetRow::FCustomMenuData::GetEntryName() const
 	
 	return FName(Name.ToString().Replace(TEXT(" "), TEXT("")));
 }
+
+bool FResetToDefaultOverride::IsResetToDefaultVisible(TSharedPtr<IPropertyHandle> Property) const
+{
+	if (bForceShow)
+	{
+		return true;
+	}
+
+	if (bForceHide)
+	{
+		return false;
+	}
+
+	if (IsVisiblePropertyDelegate.IsBound())
+	{
+		return IsVisiblePropertyDelegate.Execute(Property);
+	}
+
+	if (IsVisibleAttribute.IsSet())
+	{
+		return IsVisibleAttribute.Get();
+	}
+	
+	return false;
+}
+
+void FResetToDefaultOverride::OnResetToDefaultClicked(TSharedPtr<IPropertyHandle> PropertyHandle) const
+{
+	if (PropertyHandle.IsValid() && OnClickedPropertyDelegate.IsBound())
+	{
+		PropertyHandle->ExecuteCustomResetToDefault(*this);
+	} 
+	else
+	{
+		OnClickedDelegate.ExecuteIfBound();
+	}
+}

@@ -2387,11 +2387,7 @@ public:
 	/** Event triggered after a server travel failure of any kind has occurred */
 	FOnTravelFailure& OnTravelFailure() { return TravelFailureEvent; }
 	/** Called by internal engine systems after a travel failure has occurred */
-	void BroadcastTravelFailure(UWorld* InWorld, ETravelFailure::Type FailureType, const FString& ErrorString = TEXT(""))
-	{
-		UE_LOGSTATUSF(Warning, "Travel failed, type: %ls, reason: \"%ls\"", *UEnum::GetValueAsString(FailureType), *ErrorString);
-		TravelFailureEvent.Broadcast(InWorld, FailureType, ErrorString);
-	}
+	ENGINE_API void BroadcastTravelFailure(UWorld* InWorld, ETravelFailure::Type FailureType, const FString& ErrorString = TEXT(""));
 
 	/** Event triggered after a network failure of any kind has occurred */
 	FOnNetworkFailure& OnNetworkFailure() { return NetworkFailureEvent; }

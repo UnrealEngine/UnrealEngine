@@ -11,11 +11,14 @@
 #include "RenderCommandFence.h"
 #include "GenericPlatform/GenericWindow.h"
 #include "Engine/Engine.h"
+#include "IEngineLoop.h"
 #include "SceneTypes.h"
 
 class FViewportClient;
+class UEngine;
 class UFont;
 class ULocalPlayer;
+struct FWorldContext;
 
 extern ENGINE_API int32 GShowMaterialDrawEvents;
 extern ENGINE_API int32 GDoAsyncLoadingWhileWaitingForVSync;
@@ -46,11 +49,7 @@ protected:
 	}
 
 public:
-	FLocalPlayerIterator(UEngine* InEngine, class UWorld* InWorld)
-		: Iter(InEngine->GetLocalPlayerIterator(InWorld))
-	{
-		GetCurrent();
-	}
+	ENGINE_API FLocalPlayerIterator(UEngine* InEngine, class UWorld* InWorld);
 
 	void operator++()
 	{
@@ -378,19 +377,6 @@ namespace FFrameEndSync
 	 */
 	UE_DEPRECATED(5.6, "Use FFrameEndSync::Sync defined in RenderingThread.h, which takes an enum.")
 	ENGINE_API void Sync(bool bFullSync = false);
-};
-
-/** Public interface to FEngineLoop so we can call it from editor or editor code */
-class AUTORTFM_DISABLE IEngineLoop
-{
-public:
-
-	virtual int32 Init() = 0;
-
-	virtual void Tick() = 0;
-
-	/** Removes references to any objects pending cleanup by deleting them. */
-	virtual void ClearPendingCleanupObjects() = 0;
 };
 
 /**

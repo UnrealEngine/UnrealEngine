@@ -1,12 +1,28 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MVVMViewModelBase.h"
+#include "Algo/Compare.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "Engine/BlueprintGeneratedClass.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MVVMViewModelBase)
 
 #define LOCTEXT_NAMESPACE "MVVMViewModelBase"
+
+bool UMVVMViewModelBase::SetPropertyValue(TArray<FText>& Value, const TArray<FText>& NewValue, UE::FieldNotification::FFieldId FieldId)
+{
+	if (Algo::Compare(Value, NewValue, [](const FText& LHS, const FText& RHS)
+		{
+			return LHS.IdenticalTo(RHS);
+		}))
+	{
+		return false;
+	}
+
+	Value = NewValue;
+	BroadcastFieldValueChanged(FieldId);
+	return true;
+}
 
 FDelegateHandle UMVVMViewModelBase::AddFieldValueChangedDelegate(UE::FieldNotification::FFieldId InFieldId, FFieldValueChangedDelegate InNewDelegate)
 {

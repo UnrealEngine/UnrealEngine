@@ -16,15 +16,13 @@
 #include "Engine/StaticMesh.h"
 
 #include "Subsystems/ImportSubsystem.h"
+#include "Tools/EditorModeID.h"
 
 
 class AStaticMeshActor;
 class FEdMode;
 class UFactory;
 struct FGuid;
-
-/** The shorthand identifier used for editor modes */
-typedef FName FEditorModeID;
 
 /** The editor object. */
 extern UNREALED_API class UEditorEngine* GEditor;

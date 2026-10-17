@@ -44,6 +44,21 @@ UAISystem::UAISystem(const FObjectInitializer& ObjectInitializer)
 	}
 }
 
+UAISystem* UAISystem::GetCurrentSafe(UWorld* World)
+{
+	return World != nullptr ? Cast<UAISystem>(World->GetAISystem()) : NULL;
+}
+
+UAISystem* UAISystem::GetCurrent(UWorld& World)
+{
+	return Cast<UAISystem>(World.GetAISystem());
+}
+
+UWorld* UAISystem::GetOuterWorld() const
+{
+	return Cast<UWorld>(GetOuter());
+}
+
 void UAISystem::BeginDestroy()
 {
 	CleanupWorld(true, true);

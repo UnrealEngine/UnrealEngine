@@ -11,6 +11,10 @@
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "GenericPlatform/AsyncIOPriorityAndFlags.h"
+#include "GenericPlatform/FileHandle.h"
+#include "GenericPlatform/FileStatData.h"
+#include "GenericPlatform/FileSystemError.h"
 #include "HAL/PlatformMemory.h"
 #include "Math/NumericLimits.h"
 #include "Misc/AssertionMacros.h"
@@ -23,35 +27,8 @@
 class FArchive;
 class IMappedFileHandle;
 class IAsyncReadFileHandle;
+class FFileSystemError;
 namespace ELogVerbosity { enum Type : uint8; }
-
-/**
-* Enum for async IO priorities. 
-*/
-enum EAsyncIOPriorityAndFlags : int32
-{
-	AIOP_PRIORITY_MASK = 0x000000ff,
-
-	// Flags - combine with priorities if needed
-	AIOP_FLAG_PRECACHE			= 0x00000100,
-	AIOP_FLAG_DONTCACHE			= 0x00000200,
-	// Use it to specify memory where read from cpu can be slow
-	AIOP_FLAG_HW_TARGET_MEMORY	= 0x00000400,	
-
-	// Priorities
-	AIOP_MIN = 0,
-	AIOP_Low,
-	AIOP_BelowNormal,
-	AIOP_Normal,
-	AIOP_High,
-	AIOP_CriticalPath,
-	AIOP_MAX = AIOP_CriticalPath,
-	AIOP_NUM,
-
-	// Legacy (for back-compat). Better to specify priority and AIOP_FLAG_PRECACHE separately
-	AIOP_Precache = AIOP_MIN | AIOP_FLAG_PRECACHE,
-};
-ENUM_CLASS_FLAGS(EAsyncIOPriorityAndFlags);
 
 /**
  * Enum for platform file read flags
@@ -112,166 +89,6 @@ enum class EFileJournalResult
 	UnhandledJournalVersion,
 };
 
-/** 
- * File handle interface. 
-**/
-class IFileHandle
-{
-public:
-	/** Destructor, also the only way to close the file handle **/
-	virtual ~IFileHandle() = default;
-
-	/** Return the current write or read position. **/
-	virtual int64		Tell() = 0;
-	/** 
-	 * Change the current write or read position. 
-	 * @param NewPosition	new write or read position
-	 * @return				true if the operation completed successfully.
-	**/
-	virtual bool		Seek(int64 NewPosition) = 0;
-
-	/** 
-	 * Change the current write or read position, relative to the end of the file.
-	 * @param NewPositionRelativeToEnd	new write or read position, relative to the end of the file should be <=0!
-	 * @return							true if the operation completed successfully.
-	**/
-	virtual bool		SeekFromEnd(int64 NewPositionRelativeToEnd = 0) = 0;
-
-	/** 
-	 * Read bytes from the file.
-	 * @param Destination	Buffer to holds the results, should be at least BytesToRead in size.
-	 * @param BytesToRead	Number of bytes to read into the destination.
-	 * @return				true if the operation completed successfully. Returns false if a read is attempted
-	 *						while the read position is already at the end of the file.
-	 * @remark				If BytesToRead is larger than the bytes remaining in the file from the current read position
-	 *						the Read() will return true if the underlying file read could read all remaining bytes.
-	**/
-	virtual bool		Read(uint8* Destination, int64 BytesToRead) = 0;
-
-	/** 
-	 * Read bytes from the file at the given offset.
-	 * @param Destination	Buffer to hold the results, should be at least BytesToRead in size.
-	 * @param BytesToRead	Number of bytes to read into the destination.
-	 * @param Offset		Position in the file to read from, independent of the position reported by Tell(). Must not be
-	 *						negative.
-	 * @return				true if all BytesToRead bytes were read. Returns false if Offset is negative or if
-	 *						Offset + BytesToRead extends past the end of the file. A zero-length read within the file succeeds.
-	 * @remark				Unlike Read(), a request that extends past the end of the file is a failure, not a short read;
-	 *						callers must clamp BytesToRead to Size() - Offset themselves. The contents of Destination
-	 *						are unspecified when ReadAt() returns false.
-	 * @remark				The current position reported by Tell() is not changed by ReadAt().
-	**/
-	virtual bool		ReadAt(uint8* Destination, int64 BytesToRead, int64 Offset) = 0;
-
-	/** 
-	 * Write bytes to the file.
-	 * @param Source		Buffer to write, should be at least BytesToWrite in size.
-	 * @param BytesToWrite	Number of bytes to write.
-	 * @return				true if the operation completed successfully.
-	**/
-	virtual bool		Write(const uint8* Source, int64 BytesToWrite) = 0;
-
-	/**
-	 * Write bytes to the file at the given offset.
-	 * @param Source		Buffer to write, should be at least BytesToWrite in size. Must not be null.
-	 * @param BytesToWrite	Number of bytes to write.
-	 * @param Offset		Write position in the file. Must not be negative.
-	 * @return				true if the operation completed successfully. Returns false if Source is null (even for a
-	 *						zero-length write) or if Offset or BytesToWrite is negative; a zero-length write with a valid
-	 *						Source succeeds without touching the file.
-	 * @remark				The current position reported by Tell() is not changed by WriteAt().
-	 * @remark				Writing at an offset past the end of the file extends the file. The bytes between the old end of the
-	 *						file and Offset are undefined: zero on every platform that documents the behaviour, but do not rely on it.
-	 * @remark				Not supported on handles that were not opened for writing: the call fails, and may assert
-	 *						in checked builds.
-	 * @remark				Handles whose transport has no positional write (the network file handles) return false; callers
-	 *						can fall back to Seek() and Write().
-	 * @remark				Like the rest of this interface, WriteAt() does not make the handle safe for concurrent use;
-	 *						callers must serialize calls on the same handle.
-	**/
-	virtual bool		WriteAt(const uint8* Source, int64 BytesToWrite, int64 Offset) = 0;
-
-	/**
-	 * Flushes file handle to disk.
-	 * @param bFullFlush	true to flush everything about the file (including its meta-data) with a strong guarantee that it will be on disk by the time this function returns, 
-	 *						or false to let the operating/file system have more leeway about when the data actually gets written to disk
-	 * @return				true if operation completed successfully.
-	**/
-	virtual bool		Flush(const bool bFullFlush = false) = 0;
-
-	/** 
-	 * Truncate the file to the given size (in bytes).
-	 * @param NewSize		Truncated file size (in bytes).
-	 * @return				true if the operation completed successfully.
-	 * @remark				A NewSize larger than the current size extends the file; the contents of the new bytes are undefined.
-	**/
-	virtual bool		Truncate(int64 NewSize) = 0;
-
-	/**
-	 * Minimizes optional system or process cache kept for the file.
-	**/
-	virtual void		ShrinkBuffers()
-	{
-	}
-
-public:
-	/////////// Utility Functions. These have a default implementation that uses the pure virtual operations.
-
-	/** Return the total size of the file **/
-	CORE_API virtual int64		Size();
-};
-
-
-/**
- * Contains the information that's returned from stat'ing a file or directory 
- */
-struct FFileStatData
-{
-	FFileStatData()
-		: CreationTime(FDateTime::MinValue())
-		, AccessTime(FDateTime::MinValue())
-		, ModificationTime(FDateTime::MinValue())
-		, FileSize(-1)
-		, bIsDirectory(false)
-		, bIsReadOnly(false)
-		, bIsValid(false)
-	{
-	}
-
-	FFileStatData(FDateTime InCreationTime, FDateTime InAccessTime,	FDateTime InModificationTime, const int64 InFileSize, const bool InIsDirectory, const bool InIsReadOnly)
-		: CreationTime(InCreationTime)
-		, AccessTime(InAccessTime)
-		, ModificationTime(InModificationTime)
-		, FileSize(InFileSize)
-		, bIsDirectory(InIsDirectory)
-		, bIsReadOnly(InIsReadOnly)
-		, bIsValid(true)
-	{
-	}
-
-	/** The time that the file or directory was originally created, or FDateTime::MinValue if the creation time is unknown */
-	FDateTime CreationTime;
-
-	/** The time that the file or directory was last accessed, or FDateTime::MinValue if the access time is unknown */
-	FDateTime AccessTime;
-
-	/** The time the the file or directory was last modified, or FDateTime::MinValue if the modification time is unknown */
-	FDateTime ModificationTime;
-
-	/** Size of the file (in bytes), or -1 if the file size is unknown */
-	int64 FileSize;
-
-	/** True if this data is for a directory, false if it's for a file */
-	bool bIsDirectory : 1;
-
-	/** True if this file is read-only */
-	bool bIsReadOnly : 1;
-
-	/** True if file or directory was found, false otherwise. Note that this value being true does not ensure that the other members are filled in with meaningful data, as not all file systems have access to all of this data */
-	bool bIsValid : 1;
-};
-
-
 /**
  * A handle used by the FileJournal API. Platform-specific identifier for which disk journal is being read.
  */
@@ -311,55 +128,6 @@ struct FFileJournalData
 	bool bIsDirectory : 1;
 	bool bIsReparsePoint : 1;
 	bool bIsReadOnly : 1;
-};
-
-/** Stores custom error messages from the engine along with an optional system error code that can provider more detailed information */
-class FFileSystemError
-{
-public:
-	FFileSystemError() = delete;
-
-	FFileSystemError(const FFileSystemError&) = delete;
-	FFileSystemError(FFileSystemError&&) = default;	
-	FFileSystemError& operator=(const FFileSystemError&) = delete;
-	FFileSystemError& operator=(FFileSystemError&&) = default;
-
-	explicit FFileSystemError(FString&& InErrorMessage, int32 InSystemErrorCode = 0)
-		: ErrorMessage(MoveTemp(InErrorMessage))
-		, SystemErrorCode(InSystemErrorCode)
-	{
-	}
-
-	/** Return the error message, if a valid system error code was provided then this will be appended to the end of the message */
-	FString GetMessage()
-	{
-		if (SystemErrorCode != 0)
-		{
-			TCHAR FormattedErrorMsg[MAX_SPRINTF] = { 0 };
-			FPlatformMisc::GetSystemErrorMessage(FormattedErrorMsg, UE_ARRAY_COUNT(FormattedErrorMsg), SystemErrorCode);
-
-			return FString::Printf(TEXT("%s [%s (%d)]"), *ErrorMessage, FormattedErrorMsg, SystemErrorCode);
-		}
-		else
-		{
-			return ErrorMessage;
-		}
-	}
-
-	/** Return the error message, if a valid system error code was provided then this will be appended to the end of the message */
-	template <typename CharType>
-	friend inline TStringBuilderBase<CharType>& operator<<(TStringBuilderBase<CharType>& Builder, const FFileSystemError& Error)
-	{
-		TCHAR FormattedErrorMsg[MAX_SPRINTF] = { 0 };
-		FPlatformMisc::GetSystemErrorMessage(FormattedErrorMsg, UE_ARRAY_COUNT(FormattedErrorMsg), Error.SystemErrorCode);
-
-		Builder << Error.ErrorMessage << TEXT(" [") << FormattedErrorMsg << TEXT(" (") << Error.SystemErrorCode << TEXT(")]");
-		return Builder;
-	}
-
-private:
-	FString ErrorMessage;
-	int32 SystemErrorCode;
 };
 
 /** Data structure returned by calls to IPlatformFile::OpenRead */

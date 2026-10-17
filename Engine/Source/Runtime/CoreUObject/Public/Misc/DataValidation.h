@@ -85,11 +85,7 @@ public:
 		EMessageSeverity::Type Severity;
 		TSharedPtr<FTokenizedMessage> TokenizedMessage;
 
-		FIssue(TSharedRef<FTokenizedMessage> InTokenizedMessage)
-			: Message()
-			, Severity(InTokenizedMessage->GetSeverity())
-			, TokenizedMessage(InTokenizedMessage)
-		{}
+		COREUOBJECT_API FIssue(TSharedRef<FTokenizedMessage> InTokenizedMessage);
 		FIssue(const FText& InMessage, EMessageSeverity::Type InSeverity)
 			: Message(InMessage)
 			, Severity(InSeverity)
@@ -149,8 +145,8 @@ public:
 	COREUOBJECT_API TSharedRef<FTokenizedMessage> AddMessage(const FAssetData& ForAsset, EMessageSeverity::Type InSeverity, FText InText = {});
 	COREUOBJECT_API TSharedRef<FTokenizedMessage> AddMessage(EMessageSeverity::Type InSeverity, FText InText = {});
 	COREUOBJECT_API void AddMessage(TSharedRef<FTokenizedMessage> Message);
-	void AddWarning(const FText& Text) { Issues.Emplace(Text, EMessageSeverity::Warning); NumWarnings++; }
-	void AddError(const FText& Text) { Issues.Emplace(Text, EMessageSeverity::Error); NumErrors++; }
+	COREUOBJECT_API void AddWarning(const FText& Text);
+	COREUOBJECT_API void AddError(const FText& Text);
 
 	const TArray<FIssue>& GetIssues() const { return Issues; }
 	uint32 GetNumWarnings() const { return NumWarnings; }

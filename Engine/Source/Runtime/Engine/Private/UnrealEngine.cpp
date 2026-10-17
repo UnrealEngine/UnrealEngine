@@ -288,6 +288,12 @@ static TAutoConsoleVariable<int32> GDumpGPUScreenshot(
 DEFINE_LOG_CATEGORY(LogEngine);
 IMPLEMENT_MODULE( FEngineModule, Engine );
 
+FLocalPlayerIterator::FLocalPlayerIterator(UEngine* InEngine, class UWorld* InWorld)
+	: Iter(InEngine->GetLocalPlayerIterator(InWorld))
+{
+	GetCurrent();
+}
+
 #define LOCTEXT_NAMESPACE "UnrealEngine"
 
 void InitScreenPercentage();
@@ -14199,6 +14205,12 @@ void UEngine::WorldAdded( UWorld* InWorld )
 void UEngine::WorldDestroyed( UWorld* InWorld )
 {
 	WorldDestroyedEvent.Broadcast( InWorld );
+}
+
+void UEngine::BroadcastTravelFailure(UWorld* InWorld, ETravelFailure::Type FailureType, const FString& ErrorString /* = TEXT("") */)
+{
+		UE_LOGSTATUSF(Warning, "Travel failed, type: %ls, reason: \"%ls\"", *UEnum::GetValueAsString(FailureType), *ErrorString);
+		TravelFailureEvent.Broadcast(InWorld, FailureType, ErrorString);
 }
 
 void UEngine::BroadcastNetworkFailure(UWorld * World, UNetDriver *NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString /* = TEXT("") */)

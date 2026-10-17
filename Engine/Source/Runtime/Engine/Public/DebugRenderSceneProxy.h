@@ -70,25 +70,13 @@ public:
 	virtual uint32 GetMemoryFootprint( void ) const override { return( sizeof( *this ) + GetAllocatedSize() ); }
 	ENGINE_API uint32 GetAllocatedSize(void) const;
 
-	inline static bool PointInView(const FVector& Location, const FSceneView* View)
-	{
-		return View ? PointInFrustum(Location, View->ViewFrustum) : false;
-	}
+	ENGINE_API static bool PointInView(const FVector& Location, const FSceneView* View);
 
-	inline static bool SegmentInView(const FVector& StartPoint, const FVector& EndPoint, const FSceneView* View)
-	{
-		return View ? SegmentInFrustum(StartPoint, EndPoint, View->ViewFrustum) : false;
-	}
+	ENGINE_API static bool SegmentInView(const FVector& StartPoint, const FVector& EndPoint, const FSceneView* View);
 
-	inline static bool BoxInView(const FVector& Origin, const FVector& Extent, const FSceneView* View)
-	{
-		return View ? BoxInFrustum(Origin, Extent, View->ViewFrustum) : false;
-	}
+	ENGINE_API static bool BoxInView(const FVector& Origin, const FVector& Extent, const FSceneView* View);
 
-	inline static bool SphereInView(const FVector& Center, double Radius, const FSceneView* View)
-	{
-		return View ? SphereInFrustum(Center, Radius, View->ViewFrustum) : false;
-	}
+	ENGINE_API static bool SphereInView(const FVector& Center, double Radius, const FSceneView* View);
 
 	inline static bool PointInFrustum(const FVector& Location, const FConvexVolume& ViewFrustum)
 	{
@@ -117,10 +105,7 @@ public:
 		return ViewFrustum.IntersectSphere(Center, static_cast<float>(Radius));
 	}
 
-	inline static bool PointInRange(const FVector& Start, const FSceneView* View, double Range)
-	{
-		return FVector::DistSquared(Start, View->ViewMatrices.GetViewOrigin()) <= FMath::Square(Range);
-	}
+	ENGINE_API static bool PointInRange(const FVector& Start, const FSceneView* View, double Range);
 
 	// Create a new frustum out of the view, taking into account the far clipping distance (if InFarClippingDistance > 0.0) 
 	ENGINE_API static FConvexVolume AdjustViewFrustumForFarClipping(const FSceneView* InView, double InFarClippingDistance);

@@ -308,24 +308,7 @@ public:
 	/**
 	 * Expands this section's range to include the specified time if bAutoExpandToKeyframes is enabled for the track
 	 */
-	void ExpandToFrame(FFrameNumber InFrame)
-	{
-		UMovieSceneTrack* Track = GetTypedOuter<UMovieSceneTrack>();
-		check(Track != nullptr);
-
-		if (!Track->bAutoExpandToKeyframes)
-		{
-			return;
-		}
-
-		FFrameNumber StartOffset = HasStartFrame() ? FMath::Min(GetInclusiveStartFrame(), InFrame) - GetInclusiveStartFrame() : 0;
-
-		SetRange(TRange<FFrameNumber>::Hull(GetRange(), TRange<FFrameNumber>::Inclusive(InFrame, InFrame)));
-		if (StartOffset != 0)
-		{
-			FixupRelativeKeyframes(StartOffset);
-		}
-	}
+	MOVIESCENE_API void ExpandToFrame(FFrameNumber InFrame);
 
 	/**
 	 * Sets a new range of times for this section

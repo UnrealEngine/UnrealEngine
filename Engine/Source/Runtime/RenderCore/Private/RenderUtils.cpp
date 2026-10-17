@@ -493,6 +493,26 @@ RENDERCORE_API FVertexDeclarationRHIRef& GetVertexDeclarationFVector2()
 	return GVector2VertexDeclaration.VertexDeclarationRHI;
 }
 
+RENDERCORE_API bool IsMobileHDR()
+{
+	return FReadOnlyCVARCache::MobileHDR();
+}
+
+RENDERCORE_API bool IsMobileDeferredShadingEnabled(const FStaticShaderPlatform Platform)
+{
+	return FReadOnlyCVARCache::MobileDeferredShading(Platform) && IsMobileHDR();
+}
+
+RENDERCORE_API bool MobileForwardEnableLocalLights(const FStaticShaderPlatform Platform)
+{
+	return FReadOnlyCVARCache::MobileForwardLocalLights(Platform) > 0;
+}
+
+RENDERCORE_API bool MobileForwardEnableParticleLights(const FStaticShaderPlatform Platform)
+{
+	return MobileForwardEnableLocalLights(Platform) && FReadOnlyCVARCache::MobileForwardParticleLights(Platform);
+}
+
 RENDERCORE_API bool PlatformGPUSceneUsesUniformBufferView(const FStaticShaderPlatform Platform)
 {
 	return IsMobilePlatform(Platform) && FDataDrivenShaderPlatformInfo::GetSupportsUniformBufferObjects(Platform);
@@ -1849,6 +1869,11 @@ RENDERCORE_API bool Allow128BitBasePassPSCompilation(const FStaticShaderPlatform
 RENDERCORE_API bool ShouldGenerateRayTracingProxiesByDefault()
 {
 	return GRayTracingProxiesProjectEnabled;
+}
+
+RENDERCORE_API bool IsStaticLightingAllowed()
+{
+	return FReadOnlyCVARCache::AllowStaticLighting();
 }
 
 bool PlatformRequires128bitRT(EPixelFormat PixelFormat)

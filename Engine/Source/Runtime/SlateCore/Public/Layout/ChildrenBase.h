@@ -193,15 +193,7 @@ protected:
 
 protected:
 #if UE_WITH_SLATE_CHILDREN_DEBUGGING 
-	virtual ~FChildren()
-	{
-		Debug_TestDestroyTag();
-		Debug_DestroyedTag = 0xA3;
-		UE_CLOGF(Debug_bIsIteratingChildren, LogSlate, Fatal,
-			"Destroying widget while iterating children! Owner: %ls [%ls]",
-			*FReflectionMetaData::GetWidgetDebugInfo(Owner),
-			*Name.ToString());
-	}
+	SLATECORE_API virtual ~FChildren();
 
 	void Debug_TestDestroyTag() const
 	{

@@ -453,6 +453,16 @@ namespace UE::VersePath::Private
 	}
 }
 
+FString UE::Core::FVersePath::GetVerseDomain() const
+{
+	return FString(FPathViews::GetMountPointNameFromPath(PathString));
+}
+
+FStringView UE::Core::FVersePath::GetVerseDomainAsStringView() const
+{
+	return FPathViews::GetMountPointNameFromPath(PathString);
+}
+
 bool UE::Core::FVersePath::IsBaseOf(const FVersePath& Other, FStringView* OutLeafPath) const
 {
 	if (!PathString.IsEmpty() && Other.PathString.StartsWith(PathString, ESearchCase::CaseSensitive))

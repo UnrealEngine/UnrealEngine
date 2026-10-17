@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HarmonixDsp/AudioDataRenderer.h"
+#include "HarmonixDsp/StretcherAndPitchShifter.h"
 #include "Sound/SoundWave.h"
 
 void IAudioDataRenderer::SetSoundWaveData(const TSharedRef<const FSoundWaveData>& InSoundWaveData, const FSettings& InSettings)
@@ -96,4 +97,19 @@ double IAudioDataRenderer::CalculateLerpData(FLerpData* LerpArray, int32 InNumPo
 
 	// We return the updated `InPos` value, which will have looped if looping is enabled!
 	return InPos;
+}
+
+void IStretcherAndPitchShifter::SetSampleSourceReset(TSharedPtr<FSoundWaveProxy> InSoundWave, TSharedPtr<IAudioDataRenderer, ESPMode::ThreadSafe> InAudioRenderer, const FTimeStretchConfig* ShifterSettings)
+{
+	if (InSoundWave.IsValid())
+	{
+		SetSampleSourceReset(InSoundWave->GetSoundWaveDataRef(), InAudioRenderer, ShifterSettings);
+
+		return;
+	}
+
+	MySoundWaveData.Reset();
+	MyAudioRenderer = InAudioRenderer;
+
+	SetupAndResetImpl(ShifterSettings);
 }

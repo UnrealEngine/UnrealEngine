@@ -1048,7 +1048,7 @@ public:
 	}
 
 protected:
-	inline bool CanSafelyRouteCall() { return !(GIntraFrameDebuggingGameThread || IsUnreachable() || FUObjectThreadContext::Get().IsRoutingPostLoad); }
+	UMG_API bool CanSafelyRouteCall();
 
 public:
 

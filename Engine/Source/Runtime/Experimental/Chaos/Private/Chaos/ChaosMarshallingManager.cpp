@@ -3,9 +3,19 @@
 #include "Chaos/ChaosMarshallingManager.h"
 #include "Chaos/PullPhysicsDataImp.h"
 #include "Chaos/AsyncInitBodyHelper.h"
+#include "Chaos/SimCallbackObject.h"
+#include "ChaosStats.h"
 
 namespace Chaos
 {
+
+#if STATS
+TStatId ISimCallbackObject::GetStatId() const
+{
+	static TStatId StatId = FDynamicStats::CreateStatId<FStatGroup_STATGROUP_Chaos>(GetFNameForStatId());
+	return StatId;
+}
+#endif
 
 int32 SimDelay = 0;
 FAutoConsoleVariableRef CVarSimDelay(TEXT("p.simDelay"),SimDelay,TEXT(""));

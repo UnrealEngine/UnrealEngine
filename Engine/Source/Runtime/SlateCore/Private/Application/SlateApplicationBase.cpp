@@ -26,6 +26,13 @@ FWidgetPath FHitTesting::LocateWidgetInWindow(FVector2f ScreenspaceMouseCoordina
 }
 
 
+FSlateApplicationBase& FSlateApplicationBase::Get( )
+{
+	check(CurrentBaseApplication.IsValid());
+	checkSlow(IsThreadSafeForSlateRendering());
+	return *CurrentBaseApplication;
+}
+
 FSlateApplicationBase::FSlateApplicationBase()
 : Renderer()
 , HitTesting(this)

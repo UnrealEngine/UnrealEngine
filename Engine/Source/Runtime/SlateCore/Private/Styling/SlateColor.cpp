@@ -34,3 +34,22 @@ const FLinearColor& FSlateColor::GetColorFromTable() const
 	return USlateThemeManager::Get().GetColor(ColorTableId);
 }
 
+const FLinearColor& FSlateColor::GetColor( const FWidgetStyle& InWidgetStyle ) const
+{
+	switch(ColorUseRule)
+	{
+	default:
+	case ESlateColorStylingMode::UseColor_Foreground:
+	case ESlateColorStylingMode::UseColor_UseStyle:
+		return InWidgetStyle.GetForegroundColor();
+
+	case ESlateColorStylingMode::UseColor_Specified:
+		return SpecifiedColor;
+
+	case ESlateColorStylingMode::UseColor_ColorTable:
+		return GetColorFromTable();
+
+	case ESlateColorStylingMode::UseColor_Foreground_Subdued:
+		return InWidgetStyle.GetSubduedForegroundColor();
+	};
+}
