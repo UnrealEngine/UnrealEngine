@@ -2371,7 +2371,9 @@ namespace uba
 
 		u64 writeFilesTime = process.writeFilesTime;
 
-		if (!done || process.exitCode != 0 || !m_config.ShowReadWriteColors)
+		// Idle is a worker waiting for work, it has no read/write phases. An idle entry that ends on reuse carries the next
+		// process's file stats (and its exit code), which can be many times the idle span.
+		if (!done || process.isIdle || process.exitCode != 0 || !m_config.ShowReadWriteColors)
 		{
 			if (writingBitmap)
 				rect.right = 256;
@@ -2385,8 +2387,11 @@ namespace uba
 		RECT main = rect;
 		int width = rect.right - rect.left;
 
-		double recvPart = (double(ConvertTime(m_traceView, process.createFilesTime)) / duration);
-		if (int headSize = int(recvPart * width))
+		// Head and tail must stay inside the bar. Oversized parts invert main, and FillRect paints an inverted rect
+		// across the timeline instead of skipping it.
+		double recvPart = duration > 0 ? Min(double(ConvertTime(m_traceView, process.createFilesTime)) / duration, 1.0) : 0.0;
+		int headSize = int(recvPart * width);
+		if (headSize)
 		{
 			main.left += headSize;
 			RECT r2 = rect;
@@ -2396,8 +2401,8 @@ namespace uba
 				context.FillRect(r2, m_processBrushes[selected].recv);
 		}
 
-		double sendPart = (double(ConvertTime(m_traceView, writeFilesTime)) / duration);
-		if (int tailSize = int(sendPart * width))
+		double sendPart = duration > 0 ? Min(double(ConvertTime(m_traceView, writeFilesTime)) / duration, 1.0) : 0.0;
+		if (int tailSize = Min(int(sendPart * width), width - headSize))
 		{
 			main.right -= tailSize;
 			RECT r2 = rect;

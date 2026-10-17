@@ -306,6 +306,7 @@ namespace uba
 
 		struct WorkRecordLocation { u32 track; u32 index; };
 		UnorderedMap<u32, WorkRecordLocation> m_activeWorkRecords;
+		u64 m_lastEventTime = 0;
 
 		Vector<u32> m_sessionIndexToSession;
 

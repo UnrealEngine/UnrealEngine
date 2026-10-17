@@ -175,7 +175,9 @@ namespace uba
 		while (reader.GetPosition() < fileSize)
 			if (!ReadTrace(out, reader, ~u64(0)))
 				return out.endMarkerSeen; // The Summary event stops parsing successfully.
-		out.finished = true;
+		// No Summary event (trace saved from a live view or writer never stopped). Close what is still open at the last
+		// recorded event, otherwise open bars are drawn up to wall-clock now.
+		StopAllActive(out, m_lastEventTime);
 		return true;
 	}
 
@@ -195,6 +197,8 @@ namespace uba
 				break;
 		}
 		out.finished = !traceReader.GetLeft();
+		if (out.finished && !out.endMarkerSeen)
+			StopAllActive(out, m_lastEventTime);
 		outChanged = traceReader.GetPosition() != 0 || !m_activeProcesses.empty();
 		m_memoryPos += traceReader.GetPosition();
 		return res;
@@ -399,7 +403,13 @@ namespace uba
 		out.finished = false;
 		out.sessions.emplace_back();
 		bool running = ReadMemory(out, m_retainedData->live, replay ? 0 : ~u64(0));
-		if (!replay && (!m_retainedData->live || !running)) out.finished = true;
+		if (!replay && (!m_retainedData->live || !running))
+		{
+			// Same as ReadFile: without a Summary event, close what is still open at the last recorded event.
+			if (!out.endMarkerSeen)
+				StopAllActive(out, m_lastEventTime);
+			out.finished = true;
+		}
 		return out.version >= TraceReadCompatibilityVersion && out.version <= TraceVersion;
 	}
 
@@ -551,6 +561,7 @@ namespace uba
 				reader.SetPosition(readPos);
 				return true;
 			}
+			m_lastEventTime = Max(m_lastEventTime, time);
 		}
 
 		#if 0
@@ -1742,7 +1753,6 @@ namespace uba
 
 	void TraceReader::StopAllActive(TraceView& out, u64 stopTime)
 	{
-		out.unfinishedProcessesAtEnd |= !m_activeProcesses.empty();
 		for (auto& pair : m_activeProcesses)
 		{
 			auto& active = pair.second;
@@ -1750,6 +1760,7 @@ namespace uba
 			process.exitCode = ~0u;
 			process.stop = stopTime;
 			process.bitmapDirty = true;
+			out.unfinishedProcessesAtEnd |= !process.isIdle; // A worker waiting for work is not unfinished work
 		}
 
 		for (auto& pair : m_activeWorkRecords)
@@ -1768,6 +1779,7 @@ namespace uba
 		out.Clear();
 		m_activeProcesses.clear();
 		m_activeWorkRecords.clear();
+		m_lastEventTime = 0;
 		m_sessionIndexToSession.clear();
 	}
 
