@@ -241,6 +241,18 @@ struct FAssetEditorSelection
 	TObjectPtr<UEdGraph> FocusedGraph = nullptr;
 };
 
+/** How CloseEditorForAsset treats an asset that has unsaved changes. */
+UENUM(BlueprintType)
+enum class EEditorCloseUnsavedChanges : uint8
+{
+	/** Raise an error and leave the editor open if the asset has unsaved changes. */
+	Fail,
+	/** Save the asset, then close its editor. Raises an error and leaves the editor open if the save fails. */
+	Save,
+	/** Close the editor without saving. The changes stay in memory and the asset remains dirty. */
+	Discard,
+};
+
 /**
  * Editor group a show flag belongs to (mirrors the engine's EShowFlagGroup),
  * matching how the viewport Show menu organises flags.
@@ -546,6 +558,15 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static void OpenEditorForAsset(const FString& AssetPath);
+
+	/*
+	 * Closes every asset editor open for the specified asset.
+	 * @param AssetPath The object path of the asset whose editors to close. Bare package paths are also accepted.
+	 * @param UnsavedChanges What to do if the asset has unsaved changes.
+	 * @return The number of editors that were closed. Zero if the asset was not open in any editor.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
+	static int32 CloseEditorForAsset(const FString& AssetPath, EEditorCloseUnsavedChanges UnsavedChanges);
 
 	/*
 	 * Gets the list of assets currently open in asset editors.

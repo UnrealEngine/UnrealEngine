@@ -624,69 +624,91 @@ void UEditorAppToolset::SelectAssetEditorObjects(UObject* Asset, const TArray<UO
 		return;
 	}
 
-	// Objects are validated and partitioned before anything is applied, so a bad object leaves the
-	// existing selection untouched rather than half-replaced. The downcasts from IAssetEditorInstance
-	// are valid because Blueprint and Widget editors derive from FAssetEditorToolkit (see
-	// GetAssetEditorSelection).
+	// Blueprint and Widget editors derive from FBlueprintEditor. The downcasts from IAssetEditorInstance
+	// are valid because both derive from FAssetEditorToolkit (see GetAssetEditorSelection).
+	FBlueprintEditor* BlueprintEditor = nullptr;
+	FWidgetBlueprintEditor* WidgetEditor = nullptr;
 	if (Cast<UWidgetBlueprint>(Asset))
 	{
-		FWidgetBlueprintEditor* WidgetEditor = static_cast<FWidgetBlueprintEditor*>(Editor);
-
-		TSet<FWidgetReference> WidgetRefs;
-		TArray<UEdGraphNode*> GraphNodes;
-		for (UObject* Object : Objects)
-		{
-			if (UWidget* Widget = Cast<UWidget>(Object))
-			{
-				WidgetRefs.Add(WidgetEditor->GetReferenceFromTemplate(Widget));
-			}
-			else if (UEdGraphNode* Node = Cast<UEdGraphNode>(Object))
-			{
-				GraphNodes.Add(Node);
-			}
-			else
-			{
-				UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-					TEXT("Cannot select '%s' in a widget editor; expected a widget or graph node."),
-					Object ? *Object->GetName() : TEXT("null")));
-				return;
-			}
-		}
-		WidgetEditor->SelectWidgets(WidgetRefs, /*bAppendOrToggle=*/false);
-		WidgetEditor->ClearSelectionStateFor(FBlueprintEditor::SelectionState_Graph);
-		for (UEdGraphNode* Node : GraphNodes)
-		{
-			WidgetEditor->AddToSelection(Node);
-		}
+		WidgetEditor = static_cast<FWidgetBlueprintEditor*>(Editor);
+		BlueprintEditor = WidgetEditor;
 	}
 	else if (Asset->IsA<UBlueprint>())
 	{
-		FBlueprintEditor* BlueprintEditor = static_cast<FBlueprintEditor*>(Editor);
-		for (UObject* Object : Objects)
-		{
-			if (!Object || !Object->IsA<UEdGraphNode>())
-			{
-				UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-					TEXT("Cannot select '%s' in a blueprint editor; expected a graph node."),
-					Object ? *Object->GetName() : TEXT("null")));
-				return;
-			}
-		}
-		BlueprintEditor->ClearSelectionStateFor(FBlueprintEditor::SelectionState_Graph);
-		for (UObject* Object : Objects)
-		{
-			BlueprintEditor->AddToSelection(CastChecked<UEdGraphNode>(Object));
-		}
+		BlueprintEditor = static_cast<FBlueprintEditor*>(Editor);
 	}
 	else if (Cast<UMaterial>(Asset))
 	{
 		UKismetSystemLibrary::RaiseScriptError(
 			TEXT("Setting selection is not supported for material editors."));
+		return;
 	}
 	else
 	{
 		UKismetSystemLibrary::RaiseScriptError(
 			TEXT("Setting selection is not supported for this asset editor."));
+		return;
+	}
+
+	// Objects are validated and partitioned before anything is applied, so a bad object leaves the
+	// existing selection untouched rather than half-replaced.
+	TSet<FWidgetReference> WidgetRefs;
+	TArray<UEdGraphNode*> GraphNodes;
+	for (UObject* Object : Objects)
+	{
+		if (UWidget* Widget = Cast<UWidget>(Object); Widget && WidgetEditor)
+		{
+			WidgetRefs.Add(WidgetEditor->GetReferenceFromTemplate(Widget));
+		}
+		else if (UEdGraphNode* Node = Cast<UEdGraphNode>(Object))
+		{
+			if (!BlueprintEditor->IsGraphInCurrentBlueprint(Node->GetGraph()))
+			{
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+					TEXT("Node '%s' is not in the blueprint open in this editor."), *Node->GetName()));
+				return;
+			}
+			GraphNodes.Add(Node);
+		}
+		else
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("Cannot select '%s' in a %s editor; expected %s."),
+				Object ? *Object->GetName() : TEXT("null"),
+				WidgetEditor ? TEXT("widget") : TEXT("blueprint"),
+				WidgetEditor ? TEXT("a widget or graph node") : TEXT("a graph node")));
+			return;
+		}
+	}
+
+	// Opened before the selection changes: opening a graph can leave Designer mode, and a failure must
+	// not disturb the existing selection.
+	TMap<UEdGraph*, TSharedRef<SGraphEditor>> GraphEditors;
+	for (UEdGraphNode* Node : GraphNodes)
+	{
+		UEdGraph* Graph = Node->GetGraph();
+		if (GraphEditors.Contains(Graph))
+		{
+			continue;
+		}
+		TSharedPtr<SGraphEditor> GraphEditor = BlueprintEditor->OpenGraphAndBringToFront(Graph, /*bSetFocus=*/false);
+		if (!GraphEditor.IsValid())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("Could not open a graph editor for graph '%s'."), *Graph->GetName()));
+			return;
+		}
+		GraphEditors.Add(Graph, GraphEditor.ToSharedRef());
+	}
+
+	if (WidgetEditor)
+	{
+		WidgetEditor->SelectWidgets(WidgetRefs, /*bAppendOrToggle=*/false);
+	}
+	BlueprintEditor->ClearSelectionStateFor(FBlueprintEditor::SelectionState_Graph);
+	for (UEdGraphNode* Node : GraphNodes)
+	{
+		GraphEditors.FindChecked(Node->GetGraph())->SetNodeSelection(Node, /*bSelect=*/true);
 	}
 }
 
@@ -1135,6 +1157,54 @@ void UEditorAppToolset::OpenEditorForAsset(const FString& AssetPath)
 		UKismetSystemLibrary::RaiseScriptError(
 			FString::Printf(TEXT("Failed to open editor for asset: %s"), *AssetPath));
 	}
+}
+
+int32 UEditorAppToolset::CloseEditorForAsset(
+	const FString& AssetPath, const EEditorCloseUnsavedChanges UnsavedChanges)
+{
+	if (!GEditor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Editor not found."));
+		return 0;
+	}
+	const FString ObjectPath = NormalizeAssetPath(AssetPath).ToString();
+	UObject* Asset = StaticLoadObject(UObject::StaticClass(), nullptr, *ObjectPath);
+	if (!Asset)
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			FString::Printf(TEXT("%s is not a valid asset path."), *AssetPath));
+		return 0;
+	}
+	UAssetEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+	check(Subsystem);
+	if (Subsystem->FindEditorsForAssetAndSubObjects(Asset).IsEmpty())
+	{
+		return 0;
+	}
+
+	// Resolve unsaved changes before closing so a failure leaves the editor open.
+	if (Asset->GetPackage()->IsDirty())
+	{
+		switch (UnsavedChanges)
+		{
+		case EEditorCloseUnsavedChanges::Fail:
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%s has unsaved changes. Choose Save or Discard to close its editor."), *AssetPath));
+			return 0;
+		case EEditorCloseUnsavedChanges::Save:
+			if (!UEditorAssetLibrary::SaveLoadedAsset(Asset, /*bOnlyIfIsDirty=*/ true))
+			{
+				UKismetSystemLibrary::RaiseScriptError(
+					FString::Printf(TEXT("Failed to save %s, so its editor was not closed."), *AssetPath));
+				return 0;
+			}
+			break;
+		case EEditorCloseUnsavedChanges::Discard:
+			break;
+		}
+	}
+
+	return Subsystem->CloseAllEditorsForAsset(Asset);
 }
 
 TArray<FString> UEditorAppToolset::GetOpenAssets()

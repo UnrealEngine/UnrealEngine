@@ -5,6 +5,8 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "AssetToolsModule.h"
+#include "Blueprint/UserWidget.h"
 #include "CollectionManagerModule.h"
 #include "Components/StaticMeshComponent.h"
 #include "Editor.h"
@@ -18,6 +20,10 @@
 #include "Engine/BlueprintGeneratedClass.h"
 #include "EdGraph/EdGraph.h"
 #include "K2Node_Knot.h"
+#include "EdGraphSchema_K2.h"
+#include "Factories/BlueprintFactory.h"
+#include "IAssetTools.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/ObjectThumbnail.h"
 #include "Misc/ObjectThumbnail.inl"
@@ -31,6 +37,9 @@
 #include "LevelEditorViewport.h"
 #include "Misc/Guid.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "ToolsetRegistry/Tests/TestAssetSandbox.h"
+#include "WidgetBlueprint.h"
+#include "WidgetBlueprintFactory.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -53,10 +62,62 @@
 
 BEGIN_DEFINE_SPEC(FEditorAppToolsetSpec, "AIAssistant.Toolsets.EditorToolset.EditorAppToolsetSpec",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	// Where Blueprint fixtures are created
+	TUniquePtr<FTestAssetSandbox> Sandbox;
+
+	// Creates a Blueprint (Actor, or Widget when bWidgetBlueprint) with a unique name in the sandbox
+	UBlueprint* CreateFixtureBlueprint(const TCHAR* NamePrefix, bool bWidgetBlueprint);
 END_DEFINE_SPEC(FEditorAppToolsetSpec)
+
+UBlueprint* FEditorAppToolsetSpec::CreateFixtureBlueprint(const TCHAR* NamePrefix, bool bWidgetBlueprint)
+{
+	UFactory* Factory = nullptr;
+	UClass* AssetClass = nullptr;
+	if (bWidgetBlueprint)
+	{
+		UWidgetBlueprintFactory* WidgetFactory = NewObject<UWidgetBlueprintFactory>();
+		WidgetFactory->ParentClass = UUserWidget::StaticClass();
+		Factory = WidgetFactory;
+		AssetClass = UWidgetBlueprint::StaticClass();
+	}
+	else
+	{
+		UBlueprintFactory* BlueprintFactory = NewObject<UBlueprintFactory>();
+		BlueprintFactory->ParentClass = AActor::StaticClass();
+		Factory = BlueprintFactory;
+		AssetClass = UBlueprint::StaticClass();
+	}
+
+	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
+	return Cast<UBlueprint>(AssetTools.CreateAsset(
+		FTestAssetSandbox::UniqueName(NamePrefix), Sandbox->Folder(), AssetClass, Factory));
+}
+
+namespace
+{
+	// Adds a reroute node to the graph, giving a deterministic, selectable graph node.
+	UK2Node_Knot* AddKnotNode(UEdGraph& Graph)
+	{
+		UK2Node_Knot* Node = NewObject<UK2Node_Knot>(&Graph);
+		Node->CreateNewGuid();
+		Graph.AddNode(Node, /*bUserAction=*/false, /*bSelectNewNode=*/false);
+		Node->AllocateDefaultPins();
+		return Node;
+	}
+}
 
 void FEditorAppToolsetSpec::Define()
 {
+	BeforeAll([this]()
+	{
+		Sandbox = MakeUnique<FTestAssetSandbox>(TEXT("EditorAppToolsetSpecTemp"));
+	});
+
+	AfterAll([this]()
+	{
+		Sandbox.Reset();
+	});
+
 	// CaptureAssetImage tests
 
 	It(TEXT("CaptureAssetImage returns an error for a non-existent asset"), [this]()
@@ -446,8 +507,8 @@ void FEditorAppToolsetSpec::Define()
 	It(TEXT("SelectAssetEditorObjects and GetAssetEditorSelection round-trip a graph node"), [this]()
 	{
 		// Selecting inside an asset editor drives the live toolkit's graph widget, so this needs an
-		// interactive editor; skip when headless, matching the other asset-editor tests in this file.
-		if (FApp::IsUnattended())
+		// interactive editor; skip when headless.
+		if (GIsBuildMachine || !FApp::CanEverRender())
 		{
 			AddInfo(TEXT("Skipping: asset-editor selection requires an active editor UI."));
 			return;
@@ -461,10 +522,7 @@ void FEditorAppToolsetSpec::Define()
 
 		// A self-contained blueprint with one reroute node in its event graph gives a deterministic,
 		// selectable graph node without depending on any project or engine content.
-		UPackage* Package = CreatePackage(TEXT("/Temp/EditorAppToolsetTest_SelectionRoundTrip"));
-		UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(
-			AActor::StaticClass(), Package, TEXT("BP_SelectionRoundTrip"), BPTYPE_Normal,
-			UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+		UBlueprint* Blueprint = CreateFixtureBlueprint(TEXT("BP_SelectionRoundTrip"), /*bWidgetBlueprint=*/false);
 		if (!TestNotNull("Blueprint", Blueprint))
 		{
 			return;
@@ -478,10 +536,7 @@ void FEditorAppToolsetSpec::Define()
 			return;
 		}
 
-		UK2Node_Knot* Node = NewObject<UK2Node_Knot>(EventGraph);
-		Node->CreateNewGuid();
-		EventGraph->AddNode(Node, /*bUserAction=*/false, /*bSelectNewNode=*/false);
-		Node->AllocateDefaultPins();
+		UK2Node_Knot* Node = AddKnotNode(*EventGraph);
 
 		Subsystem->OpenEditorForAsset(Blueprint);
 
@@ -492,9 +547,134 @@ void FEditorAppToolsetSpec::Define()
 		TestTrue("focused graph is the event graph", Selection.FocusedGraph == EventGraph);
 	});
 
+	It(TEXT("SelectAssetEditorObjects opens the graph of a node that is not in the focused graph"), [this]()
+	{
+		// Selecting a node opens its graph even when another graph is focused. Needs an interactive editor.
+		if (GIsBuildMachine || !FApp::CanEverRender())
+		{
+			AddInfo(TEXT("Skipping: asset-editor selection requires an active editor UI."));
+			return;
+		}
+
+		UAssetEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (!TestNotNull("AssetEditorSubsystem", Subsystem))
+		{
+			return;
+		}
+
+		UBlueprint* Blueprint = CreateFixtureBlueprint(TEXT("BP_SelectNonFocusedGraph"), /*bWidgetBlueprint=*/false);
+		if (!TestNotNull("Blueprint", Blueprint))
+		{
+			return;
+		}
+
+		ON_SCOPE_EXIT { Subsystem->CloseAllEditorsForAsset(Blueprint); };
+
+		UEdGraph* FunctionGraph = FBlueprintEditorUtils::CreateNewGraph(
+			Blueprint, TEXT("SelectionTestFunction"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+		if (!TestNotNull("FunctionGraph", FunctionGraph))
+		{
+			return;
+		}
+		FBlueprintEditorUtils::AddFunctionGraph<UClass>(Blueprint, FunctionGraph, /*bIsUserCreated=*/true, nullptr);
+
+		UK2Node_Knot* Node = AddKnotNode(*FunctionGraph);
+
+		// The editor opens on the event graph, so the node's function graph is not the focused one.
+		Subsystem->OpenEditorForAsset(Blueprint);
+
+		UEditorAppToolset::SelectAssetEditorObjects(Blueprint, { Node });
+
+		const FAssetEditorSelection Selection = UEditorAppToolset::GetAssetEditorSelection(Blueprint);
+		TestTrue("selected node round-trips", Selection.SelectedObjects.Contains(Node));
+		TestTrue("focused graph is the node's graph", Selection.FocusedGraph == FunctionGraph);
+	});
+
+	It(TEXT("SelectAssetEditorObjects selects a node in a widget blueprint opened in Designer mode"), [this]()
+	{
+		// A widget blueprint opens in Designer mode, which has no focused graph. Needs an interactive editor.
+		if (GIsBuildMachine || !FApp::CanEverRender())
+		{
+			AddInfo(TEXT("Skipping: asset-editor selection requires an active editor UI."));
+			return;
+		}
+
+		UAssetEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (!TestNotNull("AssetEditorSubsystem", Subsystem))
+		{
+			return;
+		}
+
+		UBlueprint* Blueprint = CreateFixtureBlueprint(TEXT("WBP_SelectionDesignerMode"), /*bWidgetBlueprint=*/true);
+		if (!TestNotNull("Blueprint", Blueprint))
+		{
+			return;
+		}
+
+		ON_SCOPE_EXIT { Subsystem->CloseAllEditorsForAsset(Blueprint); };
+
+		UEdGraph* EventGraph = Blueprint->UbergraphPages.Num() > 0 ? ToRawPtr(Blueprint->UbergraphPages[0]) : nullptr;
+		if (!TestNotNull("EventGraph", EventGraph) || !EventGraph)
+		{
+			return;
+		}
+
+		UK2Node_Knot* Node = AddKnotNode(*EventGraph);
+
+		Subsystem->OpenEditorForAsset(Blueprint);
+
+		UEditorAppToolset::SelectAssetEditorObjects(Blueprint, { Node });
+
+		const FAssetEditorSelection Selection = UEditorAppToolset::GetAssetEditorSelection(Blueprint);
+		TestTrue("selected node round-trips", Selection.SelectedObjects.Contains(Node));
+		TestTrue("focused graph is the event graph", Selection.FocusedGraph == EventGraph);
+	});
+
+	It(TEXT("SelectAssetEditorObjects raises for a node that is not in the open blueprint"), [this]()
+	{
+		if (GIsBuildMachine || !FApp::CanEverRender())
+		{
+			AddInfo(TEXT("Skipping: asset-editor selection requires an active editor UI."));
+			return;
+		}
+
+		UAssetEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (!TestNotNull("AssetEditorSubsystem", Subsystem))
+		{
+			return;
+		}
+
+		UBlueprint* Blueprint = CreateFixtureBlueprint(TEXT("BP_SelectionOpen"), /*bWidgetBlueprint=*/false);
+		UBlueprint* OtherBlueprint = CreateFixtureBlueprint(TEXT("BP_SelectionOther"), /*bWidgetBlueprint=*/false);
+		if (!TestNotNull("Blueprint", Blueprint) || !TestNotNull("OtherBlueprint", OtherBlueprint))
+		{
+			return;
+		}
+
+		ON_SCOPE_EXIT
+		{
+			Subsystem->CloseAllEditorsForAsset(Blueprint);
+			Subsystem->CloseAllEditorsForAsset(OtherBlueprint);
+		};
+
+		UEdGraph* OtherEventGraph = OtherBlueprint->UbergraphPages.Num() > 0 ? ToRawPtr(OtherBlueprint->UbergraphPages[0]) : nullptr;
+		if (!TestNotNull("OtherEventGraph", OtherEventGraph) || !OtherEventGraph)
+		{
+			return;
+		}
+
+		UK2Node_Knot* OtherNode = AddKnotNode(*OtherEventGraph);
+
+		Subsystem->OpenEditorForAsset(Blueprint);
+
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([Blueprint, OtherNode]() { UEditorAppToolset::SelectAssetEditorObjects(Blueprint, { OtherNode }); });
+		TestTrue(TEXT("raised 'not in the blueprint'"), Handler.GetException().Contains(TEXT("not in the blueprint")));
+	});
+
 	It(TEXT("GetAssetEditorSelection is empty and SelectAssetEditorObjects raises for an unsupported editor type"), [this]()
 	{
-		if (FApp::IsUnattended())
+		if (GIsBuildMachine || !FApp::CanEverRender())
 		{
 			AddInfo(TEXT("Skipping: asset-editor selection requires an active editor UI."));
 			return;
@@ -869,6 +1049,95 @@ void FEditorAppToolsetSpec::Define()
 
 		TestTrue("Bare path opened the asset",
 			UEditorAppToolset::GetOpenAssets().Contains(ObjectPath));
+	});
+
+	It(TEXT("CloseEditorForAsset closes an editor opened by OpenEditorForAsset"), [this]()
+	{
+		if (GIsBuildMachine || !FApp::CanEverRender())
+		{
+			AddInfo(TEXT("Skipping: opening asset editors requires an active editor UI."));
+			return;
+		}
+
+		UBlueprint* Blueprint = CreateFixtureBlueprint(TEXT("BP_CloseEditor"), /*bWidgetBlueprint=*/false);
+		if (!TestNotNull("Blueprint", Blueprint)) return;
+		const FString ObjectPath = Blueprint->GetPathName();
+		const FString BarePath = Blueprint->GetOutermost()->GetName();
+
+		UAssetEditorSubsystem* Subsystem = GEditor
+			? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (!TestNotNull("AssetEditorSubsystem", Subsystem))
+		{
+			return;
+		}
+		ON_SCOPE_EXIT { Subsystem->CloseAllEditorsForAsset(Blueprint); };
+
+		// Round trip through a bare package path to cover path normalization on both tools.
+		UEditorAppToolset::OpenEditorForAsset(BarePath);
+		TestTrue("Blueprint is open",
+			UEditorAppToolset::GetOpenAssets().Contains(ObjectPath));
+
+		// Fail raises for a dirty package, and a new fixture can start out dirty.
+		Blueprint->GetPackage()->ClearDirtyFlag();
+		const int32 NumClosed = UEditorAppToolset::CloseEditorForAsset(BarePath, EEditorCloseUnsavedChanges::Fail);
+		TestTrue("At least one editor closed", NumClosed > 0);
+		TestFalse("Blueprint is no longer open",
+			UEditorAppToolset::GetOpenAssets().Contains(ObjectPath));
+
+		TestEqual("Closing again is a no-op",
+			UEditorAppToolset::CloseEditorForAsset(ObjectPath, EEditorCloseUnsavedChanges::Fail), 0);
+	});
+
+	It(TEXT("CloseEditorForAsset applies the unsaved changes choice"), [this]()
+	{
+		if (GIsBuildMachine || !FApp::CanEverRender())
+		{
+			AddInfo(TEXT("Skipping: opening asset editors requires an active editor UI."));
+			return;
+		}
+
+		UBlueprint* Blueprint = CreateFixtureBlueprint(TEXT("BP_CloseEditorUnsaved"), /*bWidgetBlueprint=*/false);
+		if (!TestNotNull("Blueprint", Blueprint)) return;
+		const FString ObjectPath = Blueprint->GetPathName();
+
+		UAssetEditorSubsystem* Subsystem = GEditor
+			? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (!TestNotNull("AssetEditorSubsystem", Subsystem))
+		{
+			return;
+		}
+		ON_SCOPE_EXIT { Subsystem->CloseAllEditorsForAsset(Blueprint); };
+
+		UEditorAppToolset::OpenEditorForAsset(ObjectPath);
+		Blueprint->GetPackage()->MarkPackageDirty();
+
+		// Fail leaves the editor open and reports the unsaved changes.
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([&ObjectPath]
+		{
+			UEditorAppToolset::CloseEditorForAsset(ObjectPath, EEditorCloseUnsavedChanges::Fail);
+		});
+		TestTrue("Script error raised", Handler.GetException().Contains(TEXT("has unsaved changes")));
+		TestTrue("Editor still open after Fail",
+			UEditorAppToolset::GetOpenAssets().Contains(ObjectPath));
+
+		// Discard closes the editor without saving.
+		TestTrue("Discard closed the editor",
+			UEditorAppToolset::CloseEditorForAsset(ObjectPath, EEditorCloseUnsavedChanges::Discard) > 0);
+		TestFalse("Editor closed after Discard",
+			UEditorAppToolset::GetOpenAssets().Contains(ObjectPath));
+		TestTrue("Discard left the asset dirty", Blueprint->GetPackage()->IsDirty());
+	});
+
+	It(TEXT("CloseEditorForAsset raises a script error for a non-existent asset"), [this]()
+	{
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([]
+		{
+			UEditorAppToolset::CloseEditorForAsset(
+				TEXT("/Game/NonExistent/DoesNotExist"), EEditorCloseUnsavedChanges::Fail);
+		});
+		TestTrue("Script error raised", Handler.GetException().Contains(TEXT("is not a valid asset path")));
 	});
 
 	// Collection tests
