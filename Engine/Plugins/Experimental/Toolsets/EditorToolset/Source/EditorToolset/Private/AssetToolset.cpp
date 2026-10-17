@@ -641,13 +641,10 @@ void UAssetToolset::SaveAsset(const FString& AssetPath)
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Asset does not exist: %s"), *AssetPath));
 		return;
 	}
-	// Catches a caller whose prior edit did not actually mark the package dirty (a bug
-	// elsewhere) rather than silently no-op saving nothing, which would look identical
-	// to a real save from the caller's side.
+	// Idempotent: a clean asset has nothing to write, so succeed without saving. Raising here
+	// would abort batch saves that include already-saved assets.
 	if (!IsDirty(AssetPath))
 	{
-		UKismetSystemLibrary::RaiseScriptError(
-			FString::Printf(TEXT("Asset has no unsaved changes: %s"), *AssetPath));
 		return;
 	}
 	if (!UE::ToolsetRegistry::GetEditorAssetSubsystem()->SaveAsset(AssetPath))

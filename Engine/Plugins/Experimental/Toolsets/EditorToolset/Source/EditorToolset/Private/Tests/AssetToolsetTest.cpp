@@ -1345,7 +1345,7 @@ void FAssetToolsetSpec::Define()
 				IFileManager::Get().FileExists(*AssetToolsetTest::OnDiskPathFor(Path)));
 		});
 
-		It(TEXT("raises when saving an asset with no unsaved changes"), [this]()
+		It(TEXT("succeeds without raising when saving an asset with no unsaved changes"), [this]()
 		{
 			const FString Folder = Sandbox->UniqueSubfolder(TEXT("SaveClean"));
 			Sandbox->CreateAssetIn(Folder, TEXT("Solo"));
@@ -1355,7 +1355,8 @@ void FAssetToolsetSpec::Define()
 			{
 				UAssetToolset::SaveAsset(Path);
 			});
-			TestTrue(TEXT("rejected"), Error.Contains(TEXT("no unsaved changes")));
+			TestTrue(TEXT("no error"), Error.IsEmpty());
+			TestFalse(TEXT("still clean"), UAssetToolset::IsDirty(Path));
 		});
 
 		It(TEXT("SaveAsset rejects a path outside the project's valid asset roots"), [this]()
