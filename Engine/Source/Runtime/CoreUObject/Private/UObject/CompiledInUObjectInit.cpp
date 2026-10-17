@@ -355,29 +355,6 @@ void FCompiledInObjectRegistry::AddAndHashObjects()
 	SCOPED_BOOT_TIMING("FDeferredRegistry::AddAndHashPendingRegistrants");
 	FIterationMarker Stop = AdvanceConstruction(EConstructionStep::AddObjects);
 
-	{
-		TArray<UClass*> PartialClasses;
-		Iterate(Stop, 
-			[&](const FRegisterCompiledInObjects& Generated)
-			{
-				for (UE::CoreUObject::Private::FPartialClass* Partial : Generated.Objects.Partials)
-				{
-					UClass* PartialClass = Partial->Class;
-					if (!PartialClass->Partials)
-					{
-						PartialClasses.Add(PartialClass);
-					}
-					Partial->LinkToClass(*PartialClass);
-				}
-			}
-		);
-		Algo::Sort(PartialClasses, [](UClass* A, UClass* B) { return B->IsChildOf(A); });
-		for (UClass* PartialClass : PartialClasses)
-		{
-			UE::CoreUObject::Private::ConstructUClassPartials(*PartialClass);
-		}
-	}
-
 	// Fixup object pointers first - in order to hash a class we will need e.g. the super pointer
 	// This is only necessary for generated objects and not intrinsic ones
 #if !IS_MONOLITHIC
@@ -392,8 +369,7 @@ void FCompiledInObjectRegistry::AddAndHashObjects()
 			for (UClass* Class : Reg.Objects.GetClasses())
 			{
 				if (Class)
-				{ 
-					UE::CoreUObject::Private::ConstructUClassPartials(*Class);
+				{
 					Class->LinkCompiledInPointerFields(Linker);
 					for (UField* Field = Class->Children; Field; Field = Field->Next)
 					{
@@ -426,9 +402,45 @@ void FCompiledInObjectRegistry::AddAndHashObjects()
 					Obj->LinkCompiledInPointerFields(Linker);
 				}
 			}
+			// Partial fields are not in their class's lists until ConstructUClassPartials runs, so link them separately
+			for (UE::CoreUObject::Private::FPartialClass* Partial : Reg.Objects.Partials)
+			{
+				for (FField* Prop = Partial->FirstProperty; Prop; Prop = Prop->Next)
+				{
+					Prop->LinkCompiledInPointerFields(Linker);
+				}
+				for (UField* Field = Partial->FirstChild; Field; Field = Field->Next)
+				{
+					Field->LinkCompiledInPointerFields(Linker);
+				}
+			}
 		}
 	);
 #endif // !IS_MONOLITHIC
+
+	// Partials must be constructed after pointer fixup since it needs the SuperStruct of each class
+	{
+		TArray<UClass*> PartialClasses;
+		Iterate(Stop,
+			[&](const FRegisterCompiledInObjects& Generated)
+			{
+				for (UE::CoreUObject::Private::FPartialClass* Partial : Generated.Objects.Partials)
+				{
+					UClass* PartialClass = Partial->Class;
+					if (!PartialClass->Partials)
+					{
+						PartialClasses.Add(PartialClass);
+					}
+					Partial->LinkToClass(*PartialClass);
+				}
+			}
+		);
+		Algo::Sort(PartialClasses, [](UClass* A, UClass* B) { return B->IsChildOf(A); });
+		for (UClass* PartialClass : PartialClasses)
+		{
+			UE::CoreUObject::Private::ConstructUClassPartials(*PartialClass);
+		}
+	}
 
 	IterateObjects(Stop, [](UObject* Obj)
 	{

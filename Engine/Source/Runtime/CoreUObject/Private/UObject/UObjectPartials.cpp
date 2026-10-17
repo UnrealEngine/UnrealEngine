@@ -215,7 +215,7 @@ namespace UE::CoreUObject::Private
 			CallPartialsGetLifetimeReplicatedProps(*Class.GetSuperClass(), Obj, OutLifetimeProps);
 			for (FPartialClass* It = Class.Partials; It; It = It->NextPartial)
 			{
-				if (It->BeginDestroy)
+				if (It->GetLifetimeReplicatedProps)
 				{
 					It->GetLifetimeReplicatedProps((uint8*)Obj + It->PartialOffset, OutLifetimeProps);
 				}
