@@ -921,6 +921,8 @@ private:
 ////////////////////////////////////////////////////////////////////////////////
 uint32 FIoServiceThread::Run() 
 {
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/IODispatcher"));
+
 	for (;;)
 	{
 		while((Dispatcher->*ThreadEntry)())
