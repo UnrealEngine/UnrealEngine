@@ -59,7 +59,7 @@
 #include "Cooker/LooseCookedPackageWriter.h"
 #include "Cooker/MPCollector.h"
 #include "Cooker/NetworkFileCookOnTheFlyRequestManager.h"
-#include "Cooker/OnDemandShaderCompilation.h"
+#include "Cooker/ODSCClientData.h"
 #include "Cooker/PackageTracker.h"
 #include "Cooker/ShaderLibraryCooking.h"
 #include "Cooker/StallDetector.h"

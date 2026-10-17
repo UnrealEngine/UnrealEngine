@@ -7,7 +7,7 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/Queue.h"
 #include "Containers/Ticker.h"
-#include "Cooker/OnDemandShaderCompilation.h"
+#include "Cooker/ODSCClientData.h"
 #include "CookOnTheFly.h"
 #include "CookOnTheFlyNetServer.h"
 #include "CookOnTheSide/CookLog.h"

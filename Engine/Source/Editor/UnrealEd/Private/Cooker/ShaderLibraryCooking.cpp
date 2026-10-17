@@ -10,7 +10,7 @@
 #include "Cooker/CookPlatformManager.h"
 #include "Cooker/CookTypes.h"
 #include "Cooker/CookWorkerClient.h"
-#include "Cooker/OnDemandShaderCompilation.h"
+#include "Cooker/ODSCClientData.h"
 #include "Cooker/PackageTracker.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"

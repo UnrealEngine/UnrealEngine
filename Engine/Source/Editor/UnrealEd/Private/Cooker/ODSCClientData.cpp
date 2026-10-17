@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Cooker/OnDemandShaderCompilation.h"
+#include "Cooker/ODSCClientData.h"
 
 #include "Async/TaskGraphInterfaces.h"
 #include "Async/Async.h"
