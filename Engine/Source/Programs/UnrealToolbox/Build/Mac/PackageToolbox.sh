@@ -293,10 +293,12 @@ sign()
 	require_file "staging ownership marker" "$staging_marker"
 
 	# codesign treats every file in Contents/MacOS as nested code. Signing the main executable seals the bundle.
+	# codesign writes into each file, and copies of Perforce files such as Deploy.json are read-only.
 	while IFS= read -r -d '' file
 	do
 		if [[ "$file" != "$macos_dir/UnrealToolbox" ]]
 		then
+			/bin/chmod u+w "$file"
 			/usr/bin/codesign --force --options runtime --timestamp --sign "$identity" "$file"
 		fi
 	done < <(/usr/bin/find "$macos_dir" -type f -print0)
