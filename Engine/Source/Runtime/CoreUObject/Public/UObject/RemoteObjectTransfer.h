@@ -8,6 +8,7 @@
 #include "Async/Async.h"
 #include "UObject/RemoteExecutor.h"
 #include "Misc/UEOps.h"
+#include "Templates/Casts.h"
 
 namespace UE::Net
 {
