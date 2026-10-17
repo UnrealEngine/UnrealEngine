@@ -5,6 +5,11 @@
 #include "OwnerUniqueHandleBase.h"
 #include "ActiveGameplayEffectHandle.generated.h"
 
+class UEngine;
+class UGameInstance;
+class USubsystem;
+class UWorld;
+
 #define UE_API GAMEPLAYABILITIES_API
 
 class UAbilitySystemComponent;

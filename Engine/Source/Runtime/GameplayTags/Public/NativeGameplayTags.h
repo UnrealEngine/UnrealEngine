@@ -11,6 +11,8 @@
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
 
+struct FGameplayTagTableRow;
+
 enum class ENativeGameplayTagToken { PRIVATE_USE_MACRO_INSTEAD };
 
 namespace UE::GameplayTags::Private

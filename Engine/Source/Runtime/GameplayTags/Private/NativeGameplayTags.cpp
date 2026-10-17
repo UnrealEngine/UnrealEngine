@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NativeGameplayTags.h"
+#include "GameplayTagsManager.h"
 #include "Interfaces/IProjectManager.h"
 #include "ModuleDescriptor.h"
 #include "ProjectDescriptor.h"

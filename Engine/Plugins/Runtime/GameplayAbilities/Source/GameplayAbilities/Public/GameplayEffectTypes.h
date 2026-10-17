@@ -14,9 +14,13 @@
 #include "AttributeSet.h"
 #include "Net/Serialization/FastArraySerializer.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
+#include "GameplayAttributeChangeDelegate.h"
 #include "GameplayEffectTypes.generated.h"
 
 #define UE_API GAMEPLAYABILITIES_API
+
+class USceneComponent;
+class UTexture2D;
 
 #define SKILL_SYSTEM_AGGREGATOR_DEBUG 1
 
@@ -1001,9 +1005,6 @@ struct FActiveGameplayEffectEvents
 	FOnActiveGameplayEffectTimeChange OnTimeChanged;
 	FOnActiveGameplayEffectInhibitionChanged OnInhibitionChanged;
 };
-
-// This is deprecated, use FOnGameplayAttributeValueChange
-DECLARE_MULTICAST_DELEGATE_TwoParams(FOnGameplayAttributeChange, float, const FGameplayEffectModCallbackData*);
 
 
 /** Temporary parameter struct used when an attribute has changed */

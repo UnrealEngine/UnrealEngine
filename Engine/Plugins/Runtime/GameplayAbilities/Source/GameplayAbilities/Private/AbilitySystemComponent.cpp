@@ -23,6 +23,8 @@
 #include "Iris/IrisConfig.h"
 #include "Serialization/Archive.h"
 
+enum ELifetimeCondition : int;
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AbilitySystemComponent)
 
 DEFINE_LOG_CATEGORY(LogAbilitySystemComponent);

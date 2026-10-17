@@ -36,6 +36,8 @@
 #include "GameplayEffectComponents/TargetTagsGameplayEffectComponent.h"
 #include "Iris/IrisConfig.h"
 
+enum ELifetimeCondition : int;
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameplayEffect)
 
 #define LOCTEXT_NAMESPACE "GameplayEffect"
