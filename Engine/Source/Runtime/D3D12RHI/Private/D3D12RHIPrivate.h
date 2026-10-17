@@ -20,6 +20,7 @@
 #include "HAL/RunnableThread.h"
 #include "HAL/ThreadManager.h"
 #include "Containers/ResourceArray.h"
+#include "Misc/SingleThreadRunnable.h"
 #include "Serialization/MemoryReader.h"
 #include "StaticBoundShaderState.h"
 

@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "GameFramework/Character.h"
+#include "Components/PrimitiveComponent.h"
 #include "Animation/AnimMontage.h"
 #include "Engine/World.h"
 #include "GameFramework/DamageType.h"
@@ -220,6 +221,11 @@ void ACharacter::CacheInitialMeshOffset(FVector MeshRelativeLocation, FRotator M
 UPawnMovementComponent* ACharacter::GetMovementComponent() const
 {
 	return CharacterMovement;
+}
+
+UPrimitiveComponent* ACharacter::GetMovementBase() const
+{
+	return Cast<UPrimitiveComponent>(GetMovementBaseObject());
 }
 
 const FMovementBaseInterfaceData* ACharacter::GetMovementBaseInterfaceData() const

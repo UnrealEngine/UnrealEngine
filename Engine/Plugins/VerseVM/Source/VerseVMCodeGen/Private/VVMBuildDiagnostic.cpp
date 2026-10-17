@@ -3,11 +3,57 @@
 
 #include "VVMBuildDiagnostic.h"
 #include "ULangUEUtils.h"
+#include "uLang/Diagnostics/Diagnostics.h"
 #include "uLang/Diagnostics/Glitch.h"
 #include "uLang/Semantics/Expression.h"
 
 namespace Verse
 {
+FBuildStatistics::FBuildStatistics(const uLang::SBuildStatistics& Other)
+	: NumEntitlementSubclasses(Other.NumEntitlementSubclasses)
+	, NumFunctions(Other.NumFunctions)
+	, NumClasses(Other.NumClasses)
+	, NumTopLevelDefinitions(Other.NumTopLevelDefinitions)
+	, NumUsesOfExperimentalDefinitions(Other.UsesOfExperimentalDefinitions.Num())
+	, NumUsesOfDeprecatedDefinitions(Other.UsesOfDeprecatedDefinitions.Num())
+	, NumUsesOfDiscontinuedDefinitions(Other.UsesOfDiscontinuedDefinitions.Num())
+{
+	for (const uLang::CUTF8String& UseOfExperimentalDefinition : Other.UsesOfExperimentalDefinitions)
+	{
+		UsedExperimentalDefinitions.Emplace(FULangConversionUtils::ULangStrToFUtf8StringView(UseOfExperimentalDefinition));
+	}
+	for (const uLang::CUTF8String& UseOfDeprecatedDefinition : Other.UsesOfDeprecatedDefinitions)
+	{
+		UsedDeprecatedDefinitions.Emplace(FULangConversionUtils::ULangStrToFUtf8StringView(UseOfDeprecatedDefinition));
+	}
+	for (const uLang::CUTF8String& UseOfDiscontinuedDefinition : Other.UsesOfDiscontinuedDefinitions)
+	{
+		UsedDiscontinuedDefinitions.Emplace(FULangConversionUtils::ULangStrToFUtf8StringView(UseOfDiscontinuedDefinition));
+	}
+	MissingEntitlements.Reserve(Other.MissingEntitlements.Num());
+	for (const uLang::CUTF8String& MissingEntitlement : Other.MissingEntitlements)
+	{
+		MissingEntitlements.Emplace(FULangConversionUtils::ULangStrToFUtf8StringView(MissingEntitlement));
+	}
+	ExportedMetadata.Reserve(Other.ExportedMetadata.Num());
+	for (const uLang::SExportedMetadata& Entry : Other.ExportedMetadata)
+	{
+		ExportedMetadata.Add({FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Entry.Category)),
+			FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Entry.Key)),
+			FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Entry.Value)),
+			FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Entry.SourceFilePath))});
+	}
+	DeprecatedTypeMarkers.Reserve(Other.DeprecatedTypeMarkers.Num());
+	for (const uLang::SDeprecatedTypeMarker& Marker : Other.DeprecatedTypeMarkers)
+	{
+		DeprecatedTypeMarkers.Add({FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Marker.PackageName)),
+			FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Marker.PackageRelativePath)),
+			FUtf8String(FULangConversionUtils::ULangStrToFUtf8StringView(Marker.QualifiedName)),
+			Marker.bPackageAllowsNative,
+			Marker.bDiscontinued});
+	}
+}
+
 FString FDiagnosticInfo::ToString() const
 {
 	const TCHAR* SeverityTxt;

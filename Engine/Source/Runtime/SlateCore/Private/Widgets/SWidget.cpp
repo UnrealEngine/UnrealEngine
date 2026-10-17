@@ -1427,6 +1427,11 @@ void SWidget::SetPixelSnapping(EWidgetPixelSnapping InPixelSnappingMethod)
 	}
 }
 
+void SWidget::UpdateAllAttributes()
+{
+	FSlateAttributeMetaData::UpdateAllAttributes(*this, FSlateAttributeMetaData::EInvalidationPermission::AllowInvalidation);
+}
+
 void SWidget::Invalidate(EInvalidateWidgetReason InvalidateReason)
 {
 	SLATE_CROSS_THREAD_CHECK();

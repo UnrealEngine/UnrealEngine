@@ -3,6 +3,7 @@
 #include "Evaluation/MovieScenePlayback.h"
 #include "MovieSceneTransformTypes.h"
 #include "MovieScene.h"
+#include "MovieSceneTimeHelpers.h"
 
 namespace 
 {
@@ -64,6 +65,20 @@ void FMovieSceneEvaluationRange::ResetRange(const TRange<FFrameTime>& NewRange)
 	ensureMsgf(TimeOverride == TNumericLimits<int32>::Lowest(),
 		TEXT("Should reset time ranges on a range with a fixed time override. This should never happen because such ranges are internal to the movie scene compiler."));
 	EvaluationRange = NewRange;
+}
+
+FFrameNumber FMovieSceneEvaluationRange::GetEvaluationFieldTime() const
+{
+	TRange<FFrameNumber> Range = GetFrameNumberRange();
+
+	if (Direction == EPlayDirection::Forwards)
+	{
+		return UE::MovieScene::DiscreteExclusiveUpper(Range)-1;
+	}
+	else
+	{
+		return UE::MovieScene::DiscreteInclusiveLower(Range);
+	}
 }
 
 TRange<FFrameNumber> FMovieSceneEvaluationRange::GetTraversedFrameNumberRange() const

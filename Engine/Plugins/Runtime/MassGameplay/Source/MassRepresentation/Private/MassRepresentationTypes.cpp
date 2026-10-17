@@ -93,6 +93,26 @@ default: \
 //-----------------------------------------------------------------------------
 // FMassInstancedStaticMeshInfo
 //-----------------------------------------------------------------------------
+FMassISMCSharedData* FMassISMCSharedDataMap::GetAndMarkDirty(const FISMCSharedDataKey OwnerKey)
+{
+	const int32* DataIndex = Map.Find(OwnerKey);
+	if (ensureMsgf(DataIndex, TEXT("%hs Failed to find OwnerKey %s"), __FUNCTION__, *GetNameSafe(OwnerKey.ResolveObjectPtrEvenIfGarbage())))
+	{
+		DirtyData[*DataIndex] = true;
+		return &Data[*DataIndex];
+	}
+	return nullptr;
+}
+
+void FMassInstancedStaticMeshInfo::AddISMComponent(FMassISMCSharedData& SharedData)
+{
+	if (ensure(SharedData.GetISMComponent()))
+	{
+		InstancedStaticMeshComponents.Add(SharedData.GetMutableISMComponent());
+		SharedData.OnISMComponentReferenceStored();
+	}
+}
+
 void FMassInstancedStaticMeshInfo::ClearVisualInstance(UInstancedStaticMeshComponent& ISMComponent)
 {
 	if (InstancedStaticMeshComponents.RemoveSingleSwap(&ISMComponent, EAllowShrinking::No))

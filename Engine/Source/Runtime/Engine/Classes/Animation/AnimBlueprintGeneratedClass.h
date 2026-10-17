@@ -260,12 +260,7 @@ public:
 	// Record of a blend space player's state
 	struct FBlendSpacePlayerRecord
 	{
-		FBlendSpacePlayerRecord(int32 InNodeID, const UBlendSpace* InBlendSpace, const FVector& InPosition, const FVector& InFilteredPosition)
-			: NodeID(InNodeID)
-			, BlendSpace(InBlendSpace)
-			, Position(InPosition)
-			, FilteredPosition(InFilteredPosition)
-		{}
+		ENGINE_API FBlendSpacePlayerRecord(int32 InNodeID, const UBlendSpace* InBlendSpace, const FVector& InPosition, const FVector& InFilteredPosition);
 
 		int32 NodeID;
 		TWeakObjectPtr<const UBlendSpace> BlendSpace;

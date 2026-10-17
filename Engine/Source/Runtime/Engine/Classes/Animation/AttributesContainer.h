@@ -16,6 +16,7 @@
 #include "BoneIndices.h"
 
 enum class ECustomAttributeBlendType : uint8;
+struct FBoneContainer;
 
 namespace UE
 {
@@ -57,18 +58,10 @@ namespace UE
 			}
 
 			template<>
-			inline FMeshPoseBoneIndex MakeIndex(FCompactPoseBoneIndex BoneIndex, const FBoneContainer& BoneContainer)
-			{
-				// Guard against invalid compact-pose indexing
-				const bool bValidBoneIndex = BoneContainer.GetBoneIndicesArray().IsValidIndex(BoneIndex.GetInt());
-				return bValidBoneIndex ? BoneContainer.MakeMeshPoseIndex(BoneIndex) : FMeshPoseBoneIndex(INDEX_NONE);
-			}
-			
+			ENGINE_API FMeshPoseBoneIndex MakeIndex(FCompactPoseBoneIndex BoneIndex, const FBoneContainer& BoneContainer);
+
 			template<>
-			inline FCompactPoseBoneIndex MakeIndex(FMeshPoseBoneIndex BoneIndex, const FBoneContainer& BoneContainer)
-			{
-				return BoneContainer.MakeCompactPoseIndex(BoneIndex);
-			}
+			ENGINE_API FCompactPoseBoneIndex MakeIndex(FMeshPoseBoneIndex BoneIndex, const FBoneContainer& BoneContainer);
 		}
 
 		/** Runtime container for Animation Attributes, providing a TMap like interface. Used in FStack*/

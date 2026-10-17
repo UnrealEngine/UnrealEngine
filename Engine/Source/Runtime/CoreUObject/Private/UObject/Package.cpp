@@ -10,7 +10,9 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/AssetRegistryInterface.h"
 #include "Misc/ITransaction.h"
+#include "Misc/ObjectThumbnail.h"
 #include "Misc/PackageName.h"
+#include "Misc/WorldCompositionUtility.h"
 #include "UObject/GarbageCollectionSchema.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/LinkerSave.h"
@@ -51,6 +53,30 @@ FText AssetAccessSpecifierAsText(EAssetAccessSpecifier InAccess)
 /*-----------------------------------------------------------------------------
 	UPackage.
 -----------------------------------------------------------------------------*/
+
+#if WITH_EDITORONLY_DATA
+void FPackageThumbnailMapDeleter::operator()(FThumbnailMap* InThumbnailMap) const
+{
+	delete InThumbnailMap;
+}
+
+const FThumbnailMap& UPackage::GetThumbnailMap() const
+{
+	check( HasThumbnailMap() );
+	return *ThumbnailMap;
+}
+
+FThumbnailMap& UPackage::AccessThumbnailMap()
+{
+	check( HasThumbnailMap() );
+	return *ThumbnailMap;
+}
+
+void UPackage::SetThumbnailMap(TUniquePtr<FThumbnailMap> InThumbnailMap)
+{
+	ThumbnailMap.Reset(InThumbnailMap.Release());
+}
+#endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR && !UE_BUILD_SHIPPING
 static FAutoConsoleVariable DumpStackTraceOnPackageDirty(
@@ -344,6 +370,23 @@ void UPackage::FullyLoad()
 const FPackagePath& UPackage::GetLoadedPath() const
 {
 	return LoadedPath;
+}
+
+UPackage::FAdditionalInfo::FAdditionalInfo() = default;
+UPackage::FAdditionalInfo::~FAdditionalInfo() = default;
+
+void UPackage::SetWorldTileInfo(TUniquePtr<FWorldTileInfo> InWorldTileInfo)
+{
+	LLM_SCOPE_BYNAME(TEXT("Package/AdditionalInfo"));
+	if (AdditionalInfo.IsValid())
+	{
+		AdditionalInfo->WorldTileInfo = MoveTemp(InWorldTileInfo);
+	}
+	else if (InWorldTileInfo.IsValid())
+	{
+		AdditionalInfo = MakeUnique<FAdditionalInfo>();
+		AdditionalInfo->WorldTileInfo = MoveTemp(InWorldTileInfo);
+	}
 }
 
 void UPackage::SetLoadedPath(const FPackagePath& InPackagePath)

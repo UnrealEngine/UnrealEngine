@@ -4,6 +4,7 @@
 #include "WorldPartition/WorldPartitionStreamingPolicy.h"
 #include "Math/UnitConversion.h"
 #include "Misc/HashBuilder.h"
+#include "Math/RandomStream.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionStreamingSource)
 
@@ -108,6 +109,16 @@ FString FWorldPartitionStreamingSource::ToString() const
 	}
 
 	return FString(StringBuilder);
+}
+
+FColor FWorldPartitionStreamingSource::GetDebugColor() const
+{
+	if (!DebugColor.ToPackedBGRA())
+	{
+		return FColor::MakeRedToGreenColorFromScalar(FRandomStream(Name).GetFraction());
+	}
+
+	return FColor(DebugColor.R, DebugColor.G, DebugColor.B, 255);
 }
 
 void FWorldPartitionStreamingSource::UpdateHash()

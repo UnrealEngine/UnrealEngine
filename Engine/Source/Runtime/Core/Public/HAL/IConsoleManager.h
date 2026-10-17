@@ -24,6 +24,8 @@
 	#define UE_CVAR_HELP_TEXT_PARAM(HelpText) nullptr
 #endif
 
+class FText;
+
 #define TRACK_CONSOLE_FIND_COUNT !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
 #if DO_CHECK && (!UE_BUILD_SHIPPING) && !defined(__clang_analyzer__) // Disable even if checks in shipping are enabled.
@@ -435,15 +437,11 @@ public:
 	/**
 	 *  @return a (potentially) more detailed help than GetHelp (e.g. current value for console variables)
 	 */
-	virtual FText GetDetailedHelp() const
-	{
-		// By default, just return the standard help message :
-		return FText::FromString(GetHelp());
-	}
+	CORE_API virtual FText GetDetailedHelp() const;
 #else
 	const TCHAR* GetHelp() const { return TEXT(""); }
 	void SetHelp(const TCHAR*) {}
-	FText GetDetailedHelp() const { return FText::FromString(TEXT("")); }
+	CORE_API FText GetDetailedHelp() const;
 #endif
 
 	/**
@@ -2232,11 +2230,6 @@ public:
 	virtual void SetHelp(const TCHAR* InHelp) override
 	{
 		check(false);
-	}
-
-	virtual FText GetDetailedHelp() const override
-	{
-		return INVTEXT("NO_CVARS, no help");
 	}
 #endif
 

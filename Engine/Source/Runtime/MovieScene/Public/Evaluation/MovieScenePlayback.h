@@ -103,19 +103,7 @@ struct FMovieSceneEvaluationRange
 	 * Get the current time to use for looking up within an evaluation field.
 	 * Subtly different from GetTime in that it returns the previous tick for exclusive boundaries
 	 */
-	inline FFrameNumber GetEvaluationFieldTime() const
-	{
-		TRange<FFrameNumber> Range = GetFrameNumberRange();
-
-		if (Direction == EPlayDirection::Forwards)
-		{
-			return UE::MovieScene::DiscreteExclusiveUpper(Range)-1;
-		}
-		else
-		{
-			return UE::MovieScene::DiscreteInclusiveLower(Range);
-		}
-	}
+	MOVIESCENE_API FFrameNumber GetEvaluationFieldTime() const;
 
 	/**
 	 * Get the absolute amount of time that has passed since the last update (will always be >= 0)

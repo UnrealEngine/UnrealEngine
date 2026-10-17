@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Engine/NetDriver.h"
+#include "Engine/NetDriverDelegates.h"
 #include "Engine/NetSerialization.h"
 #include "Net/Serialization/FastArraySerializer.h"
 #include "UObject/ObjectKey.h"
@@ -471,6 +472,7 @@ public:
 
 class UAbilitySystemComponent;
 class UGameplayAbility;
+class UNetDriver;
 
 /**
  *	A structure for allowing scoped prediction windows.

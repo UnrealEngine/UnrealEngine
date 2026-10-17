@@ -407,10 +407,10 @@ struct FRigVMExecuteContext : public FRigVMExecutePin
 	const UObject* GetOwningObject() const { return OwningObject; }
 
 	/** The current component this VM is owned by */
-	const USceneComponent* GetOwningComponent() const { return Cast<USceneComponent>(OwningObject); }
+	UE_API const USceneComponent* GetOwningComponent() const;
 
 	/** The current component this VM is owned by */
-	USceneComponent* GetMutableOwningComponent() const { return const_cast<USceneComponent*>(Cast<USceneComponent>(OwningObject)); }
+	UE_API USceneComponent* GetMutableOwningComponent() const;
 
 	/** The current actor this VM is owned by */
 	const AActor* GetOwningActor() const { return OwningActor; }

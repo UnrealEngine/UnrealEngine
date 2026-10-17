@@ -27,6 +27,7 @@ class FSlateElementBatcher;
 class FSlateInstanceBufferUpdate;
 class FWidgetStyle;
 class SWidget;
+enum EPixelFormat : uint8;
 
 DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Num Cached Element Lists"), STAT_SlateNumCachedElementLists, STATGROUP_Slate, SLATECORE_API);
 DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Num Cached Elements"), STAT_SlateNumCachedElements, STATGROUP_Slate, SLATECORE_API);
@@ -522,7 +523,7 @@ public:
 	/**
 	 * Returns format for the scene of this viewport, only valid if this viewport actually has a scene, else PF_Unknown.
 	 */
-	virtual EPixelFormat GetSceneTargetFormat() const { return EPixelFormat::PF_Unknown; };
+	SLATECORE_API virtual EPixelFormat GetSceneTargetFormat() const;
 
 	/**
 	 * Does the texture returned by GetViewportRenderTargetTexture only have an alpha channel?
@@ -862,10 +863,7 @@ public:
 	 * 
 	 * @param InNavigationEvent	The navigation event generated
 	 */
-	virtual FNavigationReply OnNavigation( const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent )
-	{
-		return FNavigationReply::Stop();
-	}
+	SLATECORE_API virtual FNavigationReply OnNavigation( const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent );
 
 	/**
 	 * Give the viewport an opportunity to override the navigation behavior.

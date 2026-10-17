@@ -16,6 +16,7 @@ class UMovieSceneSequence;
 class UMovieSceneSequencePlayer;
 class IPropertyHandle;
 class FStructOnScope;
+struct FMovieSceneObjectBindingID;
 
 
 /** Interface for objects to implement used by the binding lifetime track to provide events when sequnecer activates or deactivates a binding.  */
@@ -34,9 +35,9 @@ public:
 
 	UFUNCTION(BlueprintNativeEvent, CallInEditor)
 	void OnObjectBoundBySequencer(UMovieSceneSequencePlayer* Player, FMovieSceneObjectBindingID BindingID);
-	virtual void OnObjectBoundBySequencer_Implementation(UMovieSceneSequencePlayer* Player, FMovieSceneObjectBindingID BindingID) { };
+	MOVIESCENE_API virtual void OnObjectBoundBySequencer_Implementation(UMovieSceneSequencePlayer* Player, FMovieSceneObjectBindingID BindingID);
 
 	UFUNCTION(BlueprintNativeEvent, CallInEditor)
 	void OnObjectUnboundBySequencer(UMovieSceneSequencePlayer* Player, FMovieSceneObjectBindingID BindingID);
-	virtual void OnObjectUnboundBySequencer_Implementation(UMovieSceneSequencePlayer* Player, FMovieSceneObjectBindingID BindingID) { };
+	MOVIESCENE_API virtual void OnObjectUnboundBySequencer_Implementation(UMovieSceneSequencePlayer* Player, FMovieSceneObjectBindingID BindingID);
 };

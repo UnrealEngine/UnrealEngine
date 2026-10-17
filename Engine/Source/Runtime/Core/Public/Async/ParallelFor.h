@@ -85,25 +85,7 @@ namespace ParallelForImpl
 		Body(Index);
 	}
 
-	inline int32 GetNumberOfThreadTasks(int32 Num, int32 MinBatchSize, EParallelForFlags Flags)
-	{
-		int32 NumThreadTasks = 0;
-		const bool bIsMultithread = FApp::ShouldUseThreadingForPerformance() || FForkProcessHelper::IsForkedMultithreadInstance();
-		if (Num > 1 && (Flags & EParallelForFlags::ForceSingleThread) == EParallelForFlags::None && bIsMultithread)
-		{
-			NumThreadTasks = FMath::Min(int32(LowLevelTasks::FScheduler::Get().GetNumWorkers()), (Num + (MinBatchSize/2))/MinBatchSize);
-		}
-
-		if (!LowLevelTasks::FScheduler::Get().IsWorkerThread())
-		{
-			NumThreadTasks++; //named threads help with the work
-		}
-
-		// don't go wider than number of cores
-		NumThreadTasks = FMath::Min(NumThreadTasks, FPlatformMisc::NumberOfCoresIncludingHyperthreads());
-
-		return FMath::Max(NumThreadTasks, 1);
-	}
+	CORE_API int32 GetNumberOfThreadTasks(int32 Num, int32 MinBatchSize, EParallelForFlags Flags);
 
 	/** 
 		*	General purpose parallel for that uses the taskgraph

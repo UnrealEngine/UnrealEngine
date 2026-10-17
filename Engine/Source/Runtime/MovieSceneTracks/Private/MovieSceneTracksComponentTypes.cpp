@@ -303,6 +303,29 @@ void FIntermediate3DTransform::ApplyTranslationAndRotationTo(USceneComponent* Sc
 	}
 }
 
+bool FActorReferencePropertyTraits::SupportsProperty(const FProperty& InProperty)
+{
+	if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(&InProperty))
+	{
+		return ObjectProperty->PropertyClass->IsChildOf<AActor>();
+	}
+	else if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(&InProperty))
+	{
+		return SoftObjectProperty->PropertyClass->IsChildOf<AActor>();
+	}
+	return false;
+}
+
+FIntermediatePropertyValue FActorReferencePropertyTraits::CoercePropertyValue(const FProperty& InProperty, const FSourcePropertyValue& InPropertyValue)
+{
+	// This will return an FActorReferenceComponent that has (probably) a valid actor pointer, but no cached binding ID for it.
+	// We'll have to handle that ourselves in the track editor, since going from a property value to a channel value means 
+	// converting an AActor pointer to a FMovieSceneObjectBindingID, and we don't have the context to do that here.
+	FActorReferenceComponent ComponentData;
+	ComponentData.WeakActor = *InPropertyValue.Cast<AActor*>();
+	return FIntermediatePropertyValue::FromValue(ComponentData);
+}
+
 USceneComponent* FComponentAttachParamsDestination::ResolveAttachment(AActor* InParentActor) const
 {
 	if (SocketName != NAME_None)

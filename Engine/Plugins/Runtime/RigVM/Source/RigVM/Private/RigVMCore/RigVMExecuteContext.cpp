@@ -3,6 +3,7 @@
 #include "RigVMCore/RigVMExecuteContext.h"
 #include "RigVMCore/RigVM.h"
 #include "RigVMHost.h"
+#include "Components/SceneComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMExecuteContext)
 
@@ -29,6 +30,16 @@ void FRigVMExecuteContext::SetOwningObject(const UObject* InOwningObject)
 			SetWorld(OwningObject->GetWorld());
 		}
 	}
+}
+
+const USceneComponent* FRigVMExecuteContext::GetOwningComponent() const
+{
+	return Cast<USceneComponent>(OwningObject);
+}
+
+USceneComponent* FRigVMExecuteContext::GetMutableOwningComponent() const
+{
+	return const_cast<USceneComponent*>(Cast<USceneComponent>(OwningObject));
 }
 
 void FRigVMExecuteContext::SetOwningComponent(const USceneComponent* InOwningComponent)

@@ -24,6 +24,7 @@
 #include "GenericPlatform/ICursor.h"
 #include "GenericPlatform/IInputInterface.h"
 #include "Physics/AsyncPhysicsData.h"
+#include "GameFramework/AsyncPhysicsTimestamp.h"
 #include "WorldPartition/WorldPartitionStreamingSource.h"
 #include "EngineDefines.h"		// For UE_ENABLE_DEBUG_DRAWING
 #include "InputKeyEventArgs.h"
@@ -237,24 +238,6 @@ protected:
 	bool bConsumeCaptureMouseDown;
 
 	ENGINE_API virtual void ApplyInputMode(FReply& SlateOperations, class UGameViewportClient& GameViewportClient) const override;
-};
-
-USTRUCT()
-struct FAsyncPhysicsTimestamp
-{
-	GENERATED_BODY()
-
-	/** Check if the server and local frames are valid */
-	bool IsValid() const
-	{
-		return ServerFrame != INDEX_NONE && LocalFrame != INDEX_NONE;
-	}
-	UPROPERTY()
-	int32 ServerFrame = INDEX_NONE;
-
-	UPROPERTY()
-	int32 LocalFrame = INDEX_NONE;
-
 };
 
 /**

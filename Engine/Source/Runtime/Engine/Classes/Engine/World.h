@@ -915,6 +915,8 @@ struct FDeferredComponentMoveData
 	int32 FinalOverlapCandidatesIndex = INDEX_NONE;
 };
 
+class UWorldSubsystem;
+
 class FWorldSubsystemCollection : public FObjectSubsystemCollection<UWorldSubsystem>
 {
 public:
@@ -4353,10 +4355,7 @@ public:
 	/**
 	 * Get a Subsystem of specified type
 	 */
-	UWorldSubsystem* GetSubsystemBase(TSubclassOf<UWorldSubsystem> SubsystemClass) const
-	{
-		return SubsystemCollection.GetSubsystem<UWorldSubsystem>(SubsystemClass);
-	}
+	UE_API UWorldSubsystem* GetSubsystemBase(TSubclassOf<UWorldSubsystem> SubsystemClass) const;
 
 	/**
 	 * Get a Subsystem of specified type

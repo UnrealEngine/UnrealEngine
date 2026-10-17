@@ -15,6 +15,24 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogScriptFrame, Warning, All);
 
+// Context object for data and utilities that may be needed throughout BP execution
+// In the future, it would be preferable for this not to be a thread singleton but to have
+// clearer initialization/termination semantics and per-thread tuning for the stack allocator
+class FBlueprintContext
+{
+public:
+
+	COREUOBJECT_API static FBlueprintContext* GetThreadSingleton();
+
+	FBlueprintContext();
+
+	FVirtualStackAllocator* GetVirtualStackAllocator() { return &VirtualStackAllocator; }
+
+private:
+
+	FVirtualStackAllocator VirtualStackAllocator;
+};
+
 #ifndef UE_USE_VIRTUAL_STACK_ALLOCATOR_FOR_SCRIPT_VM
 #define UE_USE_VIRTUAL_STACK_ALLOCATOR_FOR_SCRIPT_VM 0
 #endif 

@@ -5,6 +5,8 @@
 #include "Fonts/ShapedTextFwd.h"
 #include "Styling/SlateTypes.h"
 
+enum class ETextOverflowPolicy : uint8;
+
 enum class ETextOverflowDirection : uint8
 {
 	// No overflow
@@ -25,20 +27,9 @@ struct FTextOverflowArgs
 		, bIsNextBlockClipped(false)
 	{}
 
-	FTextOverflowArgs(FShapedGlyphSequencePtr& InOverflowText, ETextOverflowDirection InOverflowDirection)
-		: OverflowTextPtr(InOverflowText)
-		, OverflowDirection(InOverflowDirection)
-		, OverflowPolicy(ETextOverflowPolicy::Clip)
-		, bIsLastVisibleBlock(false)
-		, bIsNextBlockClipped(false)
-	{}
+	SLATECORE_API FTextOverflowArgs(FShapedGlyphSequencePtr& InOverflowText, ETextOverflowDirection InOverflowDirection);
 
-	FTextOverflowArgs()
-		: OverflowDirection(ETextOverflowDirection::NoOverflow)
-		, OverflowPolicy(ETextOverflowPolicy::Clip)
-		, bIsLastVisibleBlock(false)
-		, bIsNextBlockClipped(false)
-	{}
+	SLATECORE_API FTextOverflowArgs();
 
 	/** Sequence that represents the ellipsis glyph */
 	FShapedGlyphSequencePtr OverflowTextPtr;

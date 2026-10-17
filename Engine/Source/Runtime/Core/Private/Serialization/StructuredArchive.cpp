@@ -28,6 +28,11 @@ FStructuredArchive::~FStructuredArchive()
 	Close();
 }
 
+FArchive& FStructuredArchive::GetUnderlyingArchive() const
+{
+	return Formatter.GetUnderlyingArchive();
+}
+
 FStructuredArchiveSlot FStructuredArchive::Open()
 {
 	check(CurrentScope.Num() == 0);

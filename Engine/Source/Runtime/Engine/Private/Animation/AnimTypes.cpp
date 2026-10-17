@@ -7,8 +7,24 @@
 #include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "Animation/MirrorDataTable.h"
 #include "UObject/AnimObjectVersion.h"
+#include "UObject/UE5ReleaseStreamObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimTypes)
+
+bool FRawAnimSequenceTrack::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID); 
+
+	// Previously generated content was saved without bulk array serialization, so have to rely on UProperty serialization until resaved
+	if (Ar.CustomVer(FUE5ReleaseStreamObjectVersion::GUID) < FUE5ReleaseStreamObjectVersion::RawAnimSequenceTrackSerializer)
+	{
+		return false;
+	}
+ 
+	Ar << *this;
+ 
+	return true;
+}
 
 #define NOTIFY_TRIGGER_OFFSET UE_KINDA_SMALL_NUMBER
 

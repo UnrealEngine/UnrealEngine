@@ -28,6 +28,7 @@ class IInputDevice;
 class IInputInterface;
 class IModularFeature;
 class ITextInputMethodSystem;
+enum class EWindowTransparency;
 
 /**
 * Enumerates available modifier keys for input gestures.
@@ -601,10 +602,7 @@ public:
 		return EWindowTitleAlignment::Left;
 	}
 
-	virtual EWindowTransparency GetWindowTransparencySupport() const
-	{
-		return EWindowTransparency::None;
-	}
+	APPLICATIONCORE_API virtual EWindowTransparency GetWindowTransparencySupport() const;
 
 	virtual void DestroyApplication() { }
 

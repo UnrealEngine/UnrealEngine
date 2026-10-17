@@ -174,14 +174,7 @@ void ClearTorques_AssumesLocked(FBodyInstance* BodyInstance, bool bAllowSubstepp
 /**
 * Return true if we should be running in single threaded mode, ala dedicated server
 **/
-inline bool PhysSingleThreadedMode()
-{
-	if (IsRunningDedicatedServer() || !FApp::ShouldUseThreadingForPerformance() || FPlatformMisc::NumberOfCores() < 3 || !FPlatformProcess::SupportsMultithreading() || FParse::Param(FCommandLine::Get(), TEXT("SingleThreadedPhysics")))
-	{
-		return true;
-	}
-	return false;
-}
+ENGINE_API bool PhysSingleThreadedMode();
 
 // Only used for legacy serialization (ver < VER_UE4_REMOVE_PHYS_SCALED_GEOM_CACHES)
 class FKCachedConvexDataElement

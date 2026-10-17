@@ -117,7 +117,7 @@ public:
 
 	virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) {}
 	virtual void DrawHUD(FEditorViewportClient* ViewportClient, FViewport* Viewport, const FSceneView* View, FCanvas* Canvas) {}
-	virtual UTexture2D* GetVertexTexture() { return GEditor->DefaultBSPVertexTexture; }
+	UNREALED_API virtual UTexture2D* GetVertexTexture();
 };
 
 UINTERFACE(NotBlueprintable, MinimalAPI)

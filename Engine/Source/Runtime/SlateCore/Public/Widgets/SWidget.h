@@ -689,10 +689,7 @@ public:
 	bool IsAttributesUpdatesEnabled() const { return bEnabledAttributesUpdate; }
 
 	/** Update all the Slate Attributes of this widget. */
-	void UpdateAllAttributes()
-	{
-		FSlateAttributeMetaData::UpdateAllAttributes(*this, FSlateAttributeMetaData::EInvalidationPermission::AllowInvalidation);
-	}
+	SLATECORE_API void UpdateAllAttributes();
 
 	const FSlateWidgetPersistentState& GetPersistentState() const { return PersistentState; }
 	const FWidgetProxyHandle GetProxyHandle() const { return FastPathProxyHandle; }

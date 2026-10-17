@@ -539,27 +539,8 @@ struct FActorReferencePropertyTraits : IPropertyTraits
 	using ObjectPointerTraitsImpl = TPropertyTraits<TObjectPtr<AActor>, FActorReferenceComponent>;
 	using SoftObjectPointerTraitsImpl = TPropertyTraits<TSoftObjectPtr<AActor>, FActorReferenceComponent>;
 
-	FORCEINLINE static bool SupportsProperty(const FProperty& InProperty)
-	{
-		if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(&InProperty))
-		{
-			return ObjectProperty->PropertyClass->IsChildOf<AActor>();
-		}
-		else if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(&InProperty))
-		{
-			return SoftObjectProperty->PropertyClass->IsChildOf<AActor>();
-		}
-		return false;
-	}
-	FORCEINLINE static FIntermediatePropertyValue CoercePropertyValue(const FProperty& InProperty, const FSourcePropertyValue& InPropertyValue)
-	{
-		// This will return an FActorReferenceComponent that has (probably) a valid actor pointer, but no cached binding ID for it.
-		// We'll have to handle that ourselves in the track editor, since going from a property value to a channel value means 
-		// converting an AActor pointer to a FMovieSceneObjectBindingID, and we don't have the context to do that here.
-		FActorReferenceComponent ComponentData;
-		ComponentData.WeakActor = *InPropertyValue.Cast<AActor*>();
-		return FIntermediatePropertyValue::FromValue(ComponentData);
-	}
+	MOVIESCENETRACKS_API static bool SupportsProperty(const FProperty& InProperty);
+	MOVIESCENETRACKS_API static FIntermediatePropertyValue CoercePropertyValue(const FProperty& InProperty, const FSourcePropertyValue& InPropertyValue);
 	FORCEINLINE static void UnpackChannels(const FActorReferenceComponent& InValue, const FProperty& Property, FUnpackedChannelValues& OutUnpackedValues)
 	{
 		// We expect the given value to have been computed by UActorReferenceChannelEvaluatorSystem, which caches the binding ID along

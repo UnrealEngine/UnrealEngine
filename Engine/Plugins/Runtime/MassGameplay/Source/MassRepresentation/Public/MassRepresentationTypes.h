@@ -30,6 +30,7 @@ namespace UE::Mass::ProcessorGroupNames
 	const FName VisualizationProcessing = FName(TEXT("Representation.VisualizationProcessing"));
 }
 
+class UInstancedStaticMeshComponent;
 using FISMCSharedDataKey = TObjectKey<UInstancedStaticMeshComponent>;
 
 UENUM()
@@ -427,16 +428,7 @@ struct FMassISMCSharedDataMap
 		return Data[DataIndex];
 	}
 
-	FMassISMCSharedData* GetAndMarkDirty(const FISMCSharedDataKey OwnerKey)
-	{
-		const int32* DataIndex = Map.Find(OwnerKey);
-		if (ensureMsgf(DataIndex, TEXT("%hs Failed to find OwnerKey %s"), __FUNCTION__, *GetNameSafe(OwnerKey.ResolveObjectPtrEvenIfGarbage())))
-		{
-			DirtyData[*DataIndex] = true;
-			return &Data[*DataIndex];
-		}
-		return nullptr;
-	}
+	UE_API FMassISMCSharedData* GetAndMarkDirty(const FISMCSharedDataKey OwnerKey);
 	
 	template<typename... TArgs>
 	FMassISMCSharedData& FindOrAdd(const FISMCSharedDataKey OwnerKey, TArgs&&... InNewInstanceArgs)
@@ -714,14 +706,7 @@ public:
 		}
 	}
 
-	void AddISMComponent(FMassISMCSharedData& SharedData)
-	{
-		if (ensure(SharedData.GetISMComponent()))
-		{
-			InstancedStaticMeshComponents.Add(SharedData.GetMutableISMComponent());
-			SharedData.OnISMComponentReferenceStored();
-		}
-	}
+	UE_API void AddISMComponent(FMassISMCSharedData& SharedData);
 
 	int32 GetLODSignificanceRangesNum() const { return LODSignificanceRanges.Num(); }
 

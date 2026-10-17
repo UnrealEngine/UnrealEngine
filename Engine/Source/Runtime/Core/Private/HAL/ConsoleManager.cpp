@@ -8,6 +8,7 @@ ConsoleManager.cpp: console command handling
 
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
+#include "Internationalization/Text.h"
 #include "Logging/MessageLog.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ConfigContext.h"
@@ -34,6 +35,19 @@ static FConsoleManager& GetManager()
 {
 	return static_cast<FConsoleManager&>(IConsoleManager::Get());
 }
+
+#if UE_WITH_CVAR_HELP_TEXT
+FText IConsoleObject::GetDetailedHelp() const
+{
+	// By default, just return the standard help message :
+	return FText::FromString(GetHelp());
+}
+#else
+FText IConsoleObject::GetDetailedHelp() const
+{
+	return FText::FromString(TEXT(""));
+}
+#endif
 
 namespace UE::ConsoleManager::Private
 {

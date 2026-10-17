@@ -908,20 +908,7 @@ struct FRawAnimSequenceTrack
 		return bContainsNaN;
 	}
 
-	bool Serialize(FArchive& Ar)
-	{
-		Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID); 
-
-		// Previously generated content was saved without bulk array serialization, so have to rely on UProperty serialization until resaved
-		if (Ar.CustomVer(FUE5ReleaseStreamObjectVersion::GUID) < FUE5ReleaseStreamObjectVersion::RawAnimSequenceTrackSerializer)
-		{
-			return false;
-		}
- 
-		Ar << *this;
- 
-		return true;
-	}
+	ENGINE_API bool Serialize(FArchive& Ar);
 
 	static const uint32 SingleKeySize = sizeof(FVector3f) + sizeof(FQuat4f) + sizeof(FVector3f);
 };

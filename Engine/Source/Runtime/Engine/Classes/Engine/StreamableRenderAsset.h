@@ -120,12 +120,7 @@ public:
 	*
 	* @return true if either transient or serialized override requests miplevels to be resident, false otherwise
 	*/
-	virtual bool ShouldMipLevelsBeForcedResident() const
-	{
-		return bGlobalForceMipLevelsToBeResident
-			|| bForceMiplevelsToBeResident
-			|| ForceMipLevelsToBeResidentTimestamp >= FApp::GetCurrentTime();
-	}
+	ENGINE_API virtual bool ShouldMipLevelsBeForcedResident() const;
 
 	/**
 	* Register a callback to get notified when a certain mip or LOD is resident or evicted.

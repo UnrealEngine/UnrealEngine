@@ -60,6 +60,17 @@ struct FAssetData;
 struct FMD5Hash;
 struct FPackageSaveInfo;
 struct FSavePackageArgs;
+class FWorldTileInfo;
+
+#if WITH_EDITORONLY_DATA
+class FObjectThumbnail;
+typedef TMap< FName, FObjectThumbnail > FThumbnailMap;
+
+struct FPackageThumbnailMapDeleter
+{
+	COREUOBJECT_API void operator()(FThumbnailMap* InThumbnailMap) const;
+};
+#endif
 
 #if WITH_EDITOR
 namespace UE::Cook { class FCookDependency; }
@@ -409,6 +420,9 @@ private:
 
 	struct FAdditionalInfo
 	{
+		COREUOBJECT_API FAdditionalInfo();
+		COREUOBJECT_API ~FAdditionalInfo();
+
 	/** Linker package version this package has been serialized with. This is mostly used by PostLoad **/
 		FPackageFileVersion LinkerPackageVersion = GPackageFileUEVersion;
 
@@ -442,7 +456,7 @@ private:
 
 #if WITH_EDITORONLY_DATA
 	/** Editor only: Thumbnails stored in this package */
-	TUniquePtr< FThumbnailMap > ThumbnailMap;
+	TUniquePtr< FThumbnailMap, FPackageThumbnailMapDeleter > ThumbnailMap;
 
 	/** Editor only: PIE instance ID this package belongs to, INDEX_NONE otherwise */
 	int32 PIEInstanceID;
@@ -1044,24 +1058,13 @@ public:
 	}
 
 	/** Returns the thumbnail map for this package (const).  Only call this if HasThumbnailMap returns true! */
-	const FThumbnailMap& GetThumbnailMap() const
-	{
-		check( HasThumbnailMap() );
-		return *ThumbnailMap;
-	}
+	COREUOBJECT_API const FThumbnailMap& GetThumbnailMap() const;
 
 	/** Access the thumbnail map for this package.  Only call this if HasThumbnailMap returns true! */
-	FThumbnailMap& AccessThumbnailMap()
-	{
-		check( HasThumbnailMap() );
-		return *ThumbnailMap;
-	}
+	COREUOBJECT_API FThumbnailMap& AccessThumbnailMap();
 
 	/** Set the internal thumbnail map for this package. */
-	void SetThumbnailMap(TUniquePtr<FThumbnailMap> InThumbnailMap)
-	{
-		ThumbnailMap = MoveTemp(InThumbnailMap);
-	}
+	COREUOBJECT_API void SetThumbnailMap(TUniquePtr<FThumbnailMap> InThumbnailMap);
 
 	/** returns our persistent Guid */
 	UE_FORCEINLINE_HINT FGuid GetPersistentGuid() const
@@ -1098,19 +1101,7 @@ public:
 	}
 
 	/** Set the world tile info */
-	void SetWorldTileInfo(TUniquePtr<FWorldTileInfo> InWorldTileInfo)
-	{
-		LLM_SCOPE_BYNAME(TEXT("Package/AdditionalInfo"));
-		if (AdditionalInfo.IsValid())
-		{
-			AdditionalInfo->WorldTileInfo = MoveTemp(InWorldTileInfo);
-		}
-		else if (InWorldTileInfo.IsValid())
-		{
-			AdditionalInfo = MakeUnique<FAdditionalInfo>();
-			AdditionalInfo->WorldTileInfo = MoveTemp(InWorldTileInfo);
-		}
-	}
+	COREUOBJECT_API void SetWorldTileInfo(TUniquePtr<FWorldTileInfo> InWorldTileInfo);
 
 	/** returns our FileSize */
 	UE_FORCEINLINE_HINT int64 GetFileSize() const

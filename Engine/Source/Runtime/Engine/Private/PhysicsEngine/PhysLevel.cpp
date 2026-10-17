@@ -11,6 +11,8 @@
 
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/App.h"
+#include "PhysicsPublic.h"
 
 #ifndef APEX_STATICALLY_LINKED
 	#define APEX_STATICALLY_LINKED	0
@@ -319,6 +321,15 @@ void PostEngineInitialize()
 }
 
 FDelegateHandle GPostInitHandle;
+
+bool PhysSingleThreadedMode()
+{
+	if (IsRunningDedicatedServer() || !FApp::ShouldUseThreadingForPerformance() || FPlatformMisc::NumberOfCores() < 3 || !FPlatformProcess::SupportsMultithreading() || FParse::Param(FCommandLine::Get(), TEXT("SingleThreadedPhysics")))
+	{
+		return true;
+	}
+	return false;
+}
 
 bool InitGamePhys()
 {

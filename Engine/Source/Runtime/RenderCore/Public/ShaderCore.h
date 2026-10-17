@@ -59,6 +59,12 @@ class FShaderKeyGenerator;
 class FShaderPreprocessorUtilities;
 class ITargetPlatform;
 
+namespace FOodleDataCompression
+{
+	enum class ECompressor : uint8;
+	enum class ECompressionLevel : int8;
+}
+
 using FShaderStatVariant = TVariant<bool, float, int32, uint32, FString>;
 
 bool operator==(const FShaderStatVariant& LHS, const FShaderStatVariant& RHS);
@@ -1517,15 +1523,7 @@ class FShaderCode
 
 public:
 
-	FShaderCode()
-	: OptionalDataSize(0)
-	, UncompressedSize(0)
-	, CompressionFormat(NAME_None)
-	, OodleCompressor(FOodleDataCompression::ECompressor::NotSet)
-	, OodleLevel(FOodleDataCompression::ECompressionLevel::None)
-	, ShaderCodeSize(0)
-	{
-	}
+	RENDERCORE_API FShaderCode();
 
 	// Converts the shader code into a shared buffer representation and moves the pending symbol files onto the resource.
 	void FinalizeShaderCode() const

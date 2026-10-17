@@ -384,15 +384,7 @@ struct FWorldPartitionStreamingSource
 		, ExtraAngle(0)
 	{}
 
-	FColor GetDebugColor() const
-	{
-		if (!DebugColor.ToPackedBGRA())
-		{
-			return FColor::MakeRedToGreenColorFromScalar(FRandomStream(Name).GetFraction());
-		}
-
-		return FColor(DebugColor.R, DebugColor.G, DebugColor.B, 255);
-	}
+	ENGINE_API FColor GetDebugColor() const;
 
 	ENGINE_API void UpdateHash();
 	uint32 GetHash(bool bInclude3DInformation = true) const { return bInclude3DInformation ? Hash3D : Hash2D; }

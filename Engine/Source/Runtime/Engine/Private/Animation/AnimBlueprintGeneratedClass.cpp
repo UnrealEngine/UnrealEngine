@@ -6,6 +6,7 @@
 
 #include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Animation/AnimNodeFunctionRef.h"
+#include "Animation/BlendSpace.h"
 #include "Serialization/ObjectWriter.h"
 #include "Animation/ExposedValueHandler.h"
 #include "Serialization/ObjectReader.h"
@@ -223,6 +224,13 @@ void FAnimBlueprintDebugData::RecordSequencePlayer(int32 InNodeID, float InPosit
 {
 	SequencePlayerRecordsThisFrame.Emplace(InNodeID, InPosition, InLength, InFrameCount);
 }
+
+FAnimBlueprintDebugData::FBlendSpacePlayerRecord::FBlendSpacePlayerRecord(int32 InNodeID, const UBlendSpace* InBlendSpace, const FVector& InPosition, const FVector& InFilteredPosition)
+	: NodeID(InNodeID)
+	, BlendSpace(InBlendSpace)
+	, Position(InPosition)
+	, FilteredPosition(InFilteredPosition)
+{}
 
 void FAnimBlueprintDebugData::RecordBlendSpacePlayer(int32 InNodeID, const UBlendSpace* InBlendSpace, const FVector& InPosition, const FVector& InFilteredPosition)
 {

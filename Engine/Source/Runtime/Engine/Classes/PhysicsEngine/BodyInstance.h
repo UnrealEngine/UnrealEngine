@@ -9,6 +9,7 @@
 #include "CollisionQueryParams.h"
 #include "EngineDefines.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/AsyncPhysicsTimestamp.h"
 #include "Physics/PhysicsInterfaceCore.h"
 #include "Physics/PhysicsInterfaceTypes.h"
 #include "PhysicsPublic.h"
@@ -17,6 +18,7 @@
 
 #define UE_API ENGINE_API
 
+class APlayerController;
 class UBodySetup;
 class UPhysicalMaterial;
 class UPhysicalMaterialMask;

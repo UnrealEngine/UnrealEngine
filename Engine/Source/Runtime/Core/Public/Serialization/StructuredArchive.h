@@ -93,10 +93,7 @@ public:
 	/**
 	 * Gets the serialization context from the underlying archive.
 	 */
-	UE_FORCEINLINE_HINT FArchive& GetUnderlyingArchive() const
-	{
-		return Formatter.GetUnderlyingArchive();
-	}
+	UE_API FArchive& GetUnderlyingArchive() const;
 
 	/**
 	 * Gets the archiving state.
@@ -225,6 +222,11 @@ private:
 
 	UE_FORCEINLINE_HINT void FStructuredArchive::Close()
 	{
+	}
+
+	UE_FORCEINLINE_HINT FArchive& FStructuredArchive::GetUnderlyingArchive() const
+	{
+		return Formatter.GetUnderlyingArchive();
 	}
 
 #endif

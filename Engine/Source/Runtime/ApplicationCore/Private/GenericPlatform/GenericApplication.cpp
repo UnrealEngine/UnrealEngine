@@ -4,6 +4,7 @@
 #include "GenericPlatform/Accessibility/GenericAccessibleInterfaces.h"
 #include "GenericPlatform/GameThreadInputEventConsumer.h"
 #include "GenericPlatform/GenericPlatformInputPump.h"
+#include "GenericPlatform/GenericWindowDefinition.h"
 #include "GenericPlatform/MultiThreadedInputMessageHandler.h"
 #include "Features/IModularFeatures.h"
 #include "HAL/IConsoleManager.h"
@@ -14,6 +15,11 @@
 #include "Templates/Function.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGenericApplication, Log, All);
+
+EWindowTransparency GenericApplication::GetWindowTransparencySupport() const
+{
+	return EWindowTransparency::None;
+}
 
 const FGamepadKeyNames::Type FGamepadKeyNames::Invalid(NAME_None);
 

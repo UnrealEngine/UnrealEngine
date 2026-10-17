@@ -5096,6 +5096,16 @@ void AddShaderSourceSharedVirtualDirectory(const FString& VirtualShaderDirectory
 	GShaderSourceSharedVirtualDirectories.Add(VirtualShaderDirectory);
 }
 
+FShaderCode::FShaderCode()
+: OptionalDataSize(0)
+, UncompressedSize(0)
+, CompressionFormat(NAME_None)
+, OodleCompressor(FOodleDataCompression::ECompressor::NotSet)
+, OodleLevel(FOodleDataCompression::ECompressionLevel::None)
+, ShaderCodeSize(0)
+{
+}
+
 void FShaderCode::Compress(FName ShaderCompressionFormat, FOodleDataCompression::ECompressor InOodleCompressor, FOodleDataCompression::ECompressionLevel InOodleLevel)
 {
 	checkf(OptionalDataSize == -1, TEXT("FShaderCode::Compress() was called before calling FShaderCode::FinalizeShaderCode()"));

@@ -15,6 +15,11 @@ UWorld* UWorldSubsystem::GetWorld() const
 	return Cast<UWorld>(GetOuter());
 }
 
+UWorldSubsystem* UWorld::GetSubsystemBase(TSubclassOf<UWorldSubsystem> SubsystemClass) const
+{
+	return SubsystemCollection.GetSubsystem<UWorldSubsystem>(SubsystemClass);
+}
+
 bool UWorldSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
 	if (!Super::ShouldCreateSubsystem(Outer))

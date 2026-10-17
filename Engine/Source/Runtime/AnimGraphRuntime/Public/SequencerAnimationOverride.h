@@ -13,6 +13,8 @@
 
 #define UE_API ANIMGRAPHRUNTIME_API
 
+class USkeletalMeshComponent;
+
 /**
  * Sequencer Animation Track Override interface.
  * Anim blueprints can override this to provide Sequencer with instructions on how to override this blueprint during Sequencer takeover.
@@ -43,24 +45,7 @@ public:
 
 	virtual	TArray<FName> GetSequencerAnimSlotName_Implementation() const { return TArray<FName>(); }
 
-	static TScriptInterface<ISequencerAnimationOverride> GetSequencerAnimOverride(USkeletalMeshComponent* SkeletalMeshComponent)
-	{
-		if (TSubclassOf<UAnimInstance> AnimInstanceClass = SkeletalMeshComponent->GetAnimClass())
-		{
-			if (UAnimInstance* AnimInstance = AnimInstanceClass->GetDefaultObject<UAnimInstance>())
-			{
-				if (AnimInstance->Implements<USequencerAnimationOverride>())
-				{
-					TScriptInterface<ISequencerAnimationOverride> AnimOverride = AnimInstance;
-					if (AnimOverride.GetObject())
-					{
-						return AnimOverride;
-					}
-				}
-			}
-		}
-		return nullptr;
-	}
+	static UE_API TScriptInterface<ISequencerAnimationOverride> GetSequencerAnimOverride(USkeletalMeshComponent* SkeletalMeshComponent);
 };
 
 

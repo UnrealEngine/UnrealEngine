@@ -8,6 +8,7 @@
 #include "RenderingThread.h"
 #include "Streaming/SimpleStreamableAssetManager.h"
 #include "AutoRTFM.h"
+#include "Misc/App.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 
@@ -57,6 +58,13 @@ UStreamableRenderAsset::UStreamableRenderAsset(const FObjectInitializer& ObjectI
 }
 
 UStreamableRenderAsset::~UStreamableRenderAsset() = default;
+
+bool UStreamableRenderAsset::ShouldMipLevelsBeForcedResident() const
+{
+	return bGlobalForceMipLevelsToBeResident
+		|| bForceMiplevelsToBeResident
+		|| ForceMipLevelsToBeResidentTimestamp >= FApp::GetCurrentTime();
+}
 
 void UStreamableRenderAsset::RegisterMipLevelChangeCallback(IPrimitiveComponent* Component, int32 LODIndex, float TimeoutSecs, bool bOnStreamIn, FLODStreamingCallback&& Callback)
 {

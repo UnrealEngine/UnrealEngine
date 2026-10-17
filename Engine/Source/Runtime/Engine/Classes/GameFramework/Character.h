@@ -795,7 +795,7 @@ public:
 	ENGINE_API virtual UPawnMovementComponent* GetMovementComponent() const override;
 	
 	UE_DEPRECATED_OVERRIDE(5.8, "GetMovementBase is deprecated. Use GetMovementBaseObject or GetMovementBaseInterfaceData instead.")
-	virtual UPrimitiveComponent* GetMovementBase() const override final { return Cast<UPrimitiveComponent>(GetMovementBaseObject()); }
+	ENGINE_API virtual UPrimitiveComponent* GetMovementBase() const override final;
 	
 	virtual UObject* GetMovementBaseObject() const override final { return BasedMovement.MovementBaseInterfaceData.GetMovementBaseObject(); }
 	ENGINE_API virtual const FMovementBaseInterfaceData* GetMovementBaseInterfaceData() const override final;

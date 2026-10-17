@@ -7,6 +7,7 @@
 #include "Logging/StructuredLog.h"
 #include "Misc/App.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/OutputDeviceConsole.h"
 #include "Misc/OutputDeviceHelper.h"
@@ -274,4 +275,12 @@ void FFeedbackContext::EndSlowTask()
 bool FFeedbackContext::IsPlayingInEditor() const
 {
 	return GIsPlayInEditorWorld;
+}
+
+void FFeedbackContext::ProgressReported( const float TotalProgressInterp, FText DisplayMessage )
+{
+	if (TotalProgressInterp > 0)
+	{
+		FCoreDelegates::ApplicationHeartbeat.Broadcast();
+	}
 }
