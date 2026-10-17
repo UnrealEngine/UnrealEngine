@@ -4,6 +4,7 @@
 
 #include "ComputeSystemInterface.h"
 #include "Containers/Map.h"
+#include "HAL/CriticalSection.h"
 
 class FComputeGraphTaskWorker;
 class FComputeViewExtension;
@@ -20,6 +21,8 @@ public:
 	FComputeGraphTaskWorker* GetComputeWorker(FSceneInterface const* InScene) const;
 
 private:
+	/** Protects both maps: scene creation and destruction run on different threads. */
+	mutable FCriticalSection WorkersLock;
 	TMap<FSceneInterface const*, FComputeGraphTaskWorker*> ComputeWorkers;
 	TMap<FSceneInterface const*, TSharedPtr<FComputeViewExtension, ESPMode::ThreadSafe>> ViewExtensions;
 };

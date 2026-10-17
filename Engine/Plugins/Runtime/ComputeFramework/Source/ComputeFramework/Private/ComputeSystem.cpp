@@ -4,21 +4,33 @@
 
 #include "ComputeFramework/ComputeGraphWorker.h"
 #include "ComputeFramework/ComputeViewExtension.h"
+#include "Misc/ScopeLock.h"
 
 void FComputeFrameworkSystem::CreateWorkers(FSceneInterface const* InScene, TArray<IComputeTaskWorker*>& OutWorkers)
 {
 	FComputeGraphTaskWorker* ComputeWorker = new FComputeGraphTaskWorker();
-	ComputeWorkers.Add(InScene, ComputeWorker);
 	OutWorkers.Add(ComputeWorker);
 
+	TSharedPtr<FComputeViewExtension, ESPMode::ThreadSafe> ViewExtension;
 	if (UWorld* World = InScene->GetWorld())
 	{
-		ViewExtensions.Add(InScene, FSceneViewExtensions::NewExtension<FComputeViewExtension>(World));
+		ViewExtension = FSceneViewExtensions::NewExtension<FComputeViewExtension>(World);
+	}
+
+	FScopeLock Lock(&WorkersLock);
+	ComputeWorkers.Add(InScene, ComputeWorker);
+	if (ViewExtension.IsValid())
+	{
+		ViewExtensions.Add(InScene, MoveTemp(ViewExtension));
 	}
 }
 
 void FComputeFrameworkSystem::DestroyWorkers(FSceneInterface const* InScene, TArray<IComputeTaskWorker*>& InOutWorkers)
 {
+	// Declare before the lock to release the extension after unlocking.
+	TSharedPtr<FComputeViewExtension, ESPMode::ThreadSafe> RemovedViewExtension;
+
+	FScopeLock Lock(&WorkersLock);
 	FComputeGraphTaskWorker** Found = ComputeWorkers.Find(InScene);
 	if (Found != nullptr)
 	{
@@ -31,11 +43,12 @@ void FComputeFrameworkSystem::DestroyWorkers(FSceneInterface const* InScene, TAr
 		ComputeWorkers.Remove(InScene);
 	}
 
-	ViewExtensions.Remove(InScene);
+	ViewExtensions.RemoveAndCopyValue(InScene, RemovedViewExtension);
 }
 
 FComputeGraphTaskWorker* FComputeFrameworkSystem::GetComputeWorker(FSceneInterface const* InScene) const
 {
+	FScopeLock Lock(&WorkersLock);
 	FComputeGraphTaskWorker* const* Found = ComputeWorkers.Find(InScene);
 	return Found != nullptr ? *Found : nullptr;
 }
