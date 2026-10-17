@@ -6,6 +6,7 @@
 #include "Metadata/PCGMetadataAccessor.h"
 #include "PCGComponent.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedISMComponent.h"
 #include "Data/PCGPointData.h"
 #include "Elements/PCGStaticMeshSpawner.h"
 #include "Elements/PCGMeshSpawnerContextBase.h"

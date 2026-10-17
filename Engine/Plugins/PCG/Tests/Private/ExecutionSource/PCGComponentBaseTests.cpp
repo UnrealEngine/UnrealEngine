@@ -48,6 +48,8 @@
 #include "PCGContext.h"
 #include "PCGGraph.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedActors.h"
+#include "PCGManagedComponent.h"
 #include "PCGManagedResourceContainer.h"
 #include "PCGNode.h"
 #include "PCGTestsCommon.h"

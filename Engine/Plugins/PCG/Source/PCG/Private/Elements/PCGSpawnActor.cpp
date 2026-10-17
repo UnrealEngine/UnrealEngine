@@ -5,6 +5,8 @@
 #include "PCGComponent.h"
 #include "PCGGraph.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedActors.h"
+#include "PCGManagedISMComponent.h"
 #include "PCGSubsystem.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"

@@ -3,6 +3,7 @@
 #include "Elements/PCGAddComponent.h"
 
 #include "PCGManagedResource.h"
+#include "PCGManagedComponent.h"
 #include "PCGManagedResourceContainer.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Helpers/PCGActorHelpers.h"

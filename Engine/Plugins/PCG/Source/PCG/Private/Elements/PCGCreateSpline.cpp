@@ -5,6 +5,7 @@
 #include "PCGCommon.h"
 #include "PCGContext.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedComponent.h"
 #include "PCGManagedResourceContainer.h"
 #include "PCGPin.h"
 #include "Data/PCGBasePointData.h"

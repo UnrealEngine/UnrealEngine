@@ -5,6 +5,7 @@
 #include "PCGGraph.h"
 #include "PCGGraphExecutionRegistry.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedISMComponent.h"
 #include "PCGManagedResourceContainer.h"
 #include "PCGModule.h"
 #include "Helpers/PCGHelpers.h"

@@ -4,6 +4,11 @@
 
 #include "PCGComponent.h"
 #include "PCGGraphExecutionStateInterface.h"
+#include "PCGManagedActors.h"
+#include "PCGManagedComponent.h"
+#include "PCGManagedISKMComponent.h"
+#include "PCGManagedISMComponent.h"
+#include "PCGManagedSplineMeshComponent.h"
 #include "PCGModule.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
@@ -24,6 +29,11 @@
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGManagedResource)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGManagedActors)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGManagedComponent)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGManagedISKMComponent)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGManagedISMComponent)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGManagedSplineMeshComponent)
 
 static TAutoConsoleVariable<bool> CVarForceReleaseResourcesOnGenerate(
 	TEXT("pcg.ForceReleaseResourcesOnGenerate"),

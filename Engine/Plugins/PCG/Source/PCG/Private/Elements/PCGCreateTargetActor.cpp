@@ -6,6 +6,7 @@
 #include "PCGCrc.h"
 #include "PCGElement.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedActors.h"
 #include "PCGManagedResourceContainer.h"
 #include "PCGModule.h"
 #include "PCGParamData.h"

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PCGManagedResource.h" // UPCGManagedComponent
+#include "PCGManagedComponent.h"
 
 #include "Misc/Optional.h"
 #include "Templates/SubclassOf.h"

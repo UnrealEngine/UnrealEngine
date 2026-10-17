@@ -5,6 +5,7 @@
 #include "PCGComponentLite.h"
 #include "PCGGraph.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedActors.h"
 #include "PCGManagedResourceContainer.h"
 #include "PCGSubgraph.h"
 #include "Elements/PCGActorSelector.h"

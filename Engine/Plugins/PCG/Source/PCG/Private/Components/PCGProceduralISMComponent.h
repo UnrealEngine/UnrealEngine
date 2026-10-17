@@ -4,6 +4,7 @@
 
 #include "Components/StaticMeshComponent.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedComponent.h"
 
 #include "Components/PCGProceduralISMComponentDescriptor.h"
 

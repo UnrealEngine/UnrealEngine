@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PCGManagedResource.h"
+#include "PCGManagedComponent.h"
 
 #include "PCGManagedMeshPartitionInstancedProjectionModifier.generated.h"
 

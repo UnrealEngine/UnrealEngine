@@ -3,6 +3,7 @@
 #include "PCGComponentLite.h"
 #include "PCGGraph.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedISMComponent.h"
 #include "PCGSubsystem.h"
 #include "Tests/PCGComponentTestCommon.h"
 #include "Tests/PCGTestsCommon.h"

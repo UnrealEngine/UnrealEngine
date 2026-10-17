@@ -18,6 +18,7 @@
 class AActor;
 class UObject;
 class UPCGBasePointData;
+class UPCGManagedInstancedMeshComponent;
 class UPCGSpatialData;
 
 struct FPCGInstancesAndWeights

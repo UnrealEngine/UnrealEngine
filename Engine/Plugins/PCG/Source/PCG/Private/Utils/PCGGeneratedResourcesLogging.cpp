@@ -5,6 +5,8 @@
 #include "PCGGraphExecutionStateInterface.h"
 #include "PCGGraph.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedActors.h"
+#include "PCGManagedComponent.h"
 #include "PCGModule.h"
 
 #include "GameFramework/Actor.h"

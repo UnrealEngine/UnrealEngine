@@ -21,6 +21,7 @@
 #include "PCGComponent.h"
 #include "PCGComponentLite.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedActors.h"
 #include "PCGTestsCommon.h"
 #include "Helpers/PCGHelpers.h"
 #include "Tests/PCGComponentTestCommon.h"

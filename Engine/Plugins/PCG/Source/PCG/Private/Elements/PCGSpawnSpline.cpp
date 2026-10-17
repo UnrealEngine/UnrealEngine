@@ -4,6 +4,7 @@
 
 #include "PCGContext.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedComponent.h"
 #include "PCGManagedResourceContainer.h"
 #include "Data/PCGSplineData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"

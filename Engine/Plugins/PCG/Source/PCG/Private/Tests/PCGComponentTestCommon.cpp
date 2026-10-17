@@ -5,6 +5,7 @@
 #if WITH_EDITOR
 
 #include "PCGGraph.h"
+#include "PCGManagedISMComponent.h"
 #include "PCGNode.h"
 #include "PCGSubsystem.h"
 #include "Elements/PCGStaticMeshSpawner.h"

@@ -8,6 +8,8 @@
 #include "PCGGraph.h"
 #include "PCGInputOutputSettings.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedActors.h"
+#include "PCGManagedISMComponent.h"
 #include "PCGModule.h"
 #include "PCGPin.h"
 #include "PCGSubgraph.h"

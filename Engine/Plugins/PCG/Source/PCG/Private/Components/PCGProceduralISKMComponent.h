@@ -4,6 +4,7 @@
 
 #include "Components/SkinnedMeshComponent.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedComponent.h"
 
 #include "MeshSelectors/PCGSkinnedMeshDescriptor.h"
 

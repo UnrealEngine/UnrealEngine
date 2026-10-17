@@ -4,6 +4,7 @@
 
 #include "PCGCommon.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedComponent.h"
 
 #include "PCGDynamicMeshManagedComponent.generated.h"
 

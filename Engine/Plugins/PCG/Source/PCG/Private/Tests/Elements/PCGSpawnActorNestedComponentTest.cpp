@@ -4,6 +4,7 @@
 #include "PCGComponentLite.h"
 #include "PCGGraph.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedActors.h"
 #include "PCGNode.h"
 #include "Elements/PCGSpawnActor.h"
 #include "Tests/PCGComponentTestCommon.h"
