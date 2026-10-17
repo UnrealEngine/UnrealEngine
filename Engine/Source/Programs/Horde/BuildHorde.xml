@@ -249,8 +249,8 @@
 		<Property Name="ToolboxMacPublishDir" Value="$(RootDir)/Engine/Saved/UnrealToolboxMac-$(Change)"/>
 		<Property Name="ToolboxMacPackageDir" Value="$(RootDir)/Engine/Saved/UnrealToolboxMacPackage-$(Change)"/>
 		<Property Name="ToolboxMacStageDir" Value="$(ToolboxMacPackageDir)/Stage"/>
-		<Property Name="ToolboxMacDmg" Value="$(ToolboxMacPackageDir)/UnrealToolboxMac.dmg"/>
-		<Property Name="ToolboxMacManifest" Value="$(ToolboxMacPackageDir)/UnrealToolboxMac.manifest.txt"/>
+		<Property Name="ToolboxMacDmg" Value="$(ToolboxMacPackageDir)/UnrealToolbox.dmg"/>
+		<Property Name="ToolboxMacManifest" Value="$(ToolboxMacPackageDir)/UnrealToolbox.manifest.txt"/>
 		<Property Name="ToolboxMacDataDir" Value="$(ToolboxMacPackageDir)/Data"/>
 		<Property Name="ToolboxMacDirectDataDir" Value="$(ToolboxMacPackageDir)/DataDirect"/>
 		<Property Name="ToolboxMacConsoleLog" Value="$(ToolboxMacPackageDir)/Console.txt"/>
