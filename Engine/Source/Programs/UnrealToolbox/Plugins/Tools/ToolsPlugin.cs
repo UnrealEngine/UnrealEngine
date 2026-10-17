@@ -97,8 +97,10 @@ namespace UnrealToolbox.Plugins.Tools
 					// A source that could not be refreshed may still offer the tool, so do not say it is missing
 					// The source detail comes from the link, so keep a long one from filling the window
 					string source = link.SourceLabel.Length <= 120 ? link.SourceLabel : $"{link.SourceLabel[..117]}...";
+					string recovery = "Try the link again in a moment.";
+					ConfigureLinkRecovery(link, ref recovery);
 					error = refresh is ToolCatalogRefreshResult.Failed or ToolCatalogRefreshResult.AuthenticationRequired
-						? $"Toolbox could not refresh all of its tool sources, so it cannot tell whether '{link.ToolId}' is available from {source}. Try the link again in a moment."
+						? $"Toolbox could not refresh all of its tool sources, so it cannot tell whether '{link.ToolId}' is available from {source}. {recovery}"
 						: $"The tool '{link.ToolId}' is not available from {source}.";
 				}
 			}
@@ -117,6 +119,8 @@ namespace UnrealToolbox.Plugins.Tools
 				_logger.LogError(ex, "Unable to show why Toolbox link {Url} could not open", url);
 			}
 		}
+
+		static partial void ConfigureLinkRecovery(ToolDeepLink link, ref string recovery);
 
 		public override void PopulateContextMenu(NativeMenu contextMenu)
 		{

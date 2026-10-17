@@ -18,7 +18,7 @@ using Xunit;
 
 namespace UnrealToolbox.Tests
 {
-	public class ToolsPluginTests
+	public partial class ToolsPluginTests
 	{
 		[AvaloniaTheory]
 		[InlineData("SG1_FN-Dev-Main")]
@@ -840,6 +840,25 @@ namespace UnrealToolbox.Tests
 
 			Assert.Null(host.OpenedTool);
 			Assert.Contains(expectedMessage, Assert.IsType<TextBlock>(host.WindowContent).Text, StringComparison.Ordinal);
+		}
+
+		[AvaloniaTheory]
+		[InlineData(ToolCatalogRefreshResult.Failed)]
+		[InlineData(ToolCatalogRefreshResult.AuthenticationRequired)]
+		public async Task ToolLinkOffersRetryWhenAnExternalSourceCannotBeRefreshed(ToolCatalogRefreshResult refresh)
+		{
+			NullToolboxPluginHost host = new NullToolboxPluginHost();
+			ToolsPlugin plugin = new ToolsPlugin(host, new FakeCatalog() { RefreshResult = refresh }, NullLogger<ToolsPlugin>.Instance);
+
+			await plugin.OpenToolLinkAsync(new Uri("unreal-toolbox://tools/popup-tool?source=External&detail=Studio%20tools"));
+
+			Assert.Equal(ToolboxPage.Tools, host.OpenedPage);
+			Assert.Null(host.OpenedTool);
+			Assert.Equal(1, host.ShownWindows);
+			string message = Assert.IsType<TextBlock>(host.WindowContent).Text!;
+			Assert.Contains("could not refresh", message, StringComparison.Ordinal);
+			Assert.Contains("Try the link again in a moment.", message, StringComparison.Ordinal);
+			Assert.DoesNotContain("Configured Marketplaces", message, StringComparison.Ordinal);
 		}
 
 		// The source detail comes from the link itself, so a huge one must not fill the message window.
