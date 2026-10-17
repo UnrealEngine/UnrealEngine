@@ -11,7 +11,7 @@ namespace uLang
 {
 class CAstNode;
 struct SBuildStatistics;
-}
+} // namespace uLang
 
 namespace Verse
 {
