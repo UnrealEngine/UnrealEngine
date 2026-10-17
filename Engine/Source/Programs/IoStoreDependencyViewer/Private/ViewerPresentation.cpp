@@ -16,26 +16,24 @@ namespace IoStoreViewer
 
 	FString GetDisplayFileName(
 		const TSharedPtr<FIoStoreAssetInfo>& AssetInfo,
-		const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>* PackageIdToAsset)
+		const IAssetGraph* Graph)
 	{
 		if (!AssetInfo.IsValid())
 		{
 			return FString();
 		}
 
-		if (!IsPlaceholderName(AssetInfo->FileName) || !PackageIdToAsset || !AssetInfo->PackageId.IsValid())
+		if (!IsPlaceholderName(AssetInfo->FileName) || !Graph || !AssetInfo->PackageId.IsValid())
 		{
 			return AssetInfo->FileName;
 		}
 
-		// Canonicalize puts the .utoc entry here, and that is the variant carrying the
-		// directory-index name -- see FAssetCollection::Canonicalize.
-		if (const TSharedPtr<FIoStoreAssetInfo>* Canonical = PackageIdToAsset->Find(AssetInfo->PackageId))
+		// Canonicalize maps the package id to the .utoc entry, and that is the variant carrying
+		// the directory-index name -- see FAssetCollection::Canonicalize.
+		const TSharedPtr<FIoStoreAssetInfo> Canonical = Graph->FindAssetByPackageId(AssetInfo->PackageId);
+		if (Canonical.IsValid() && !IsPlaceholderName(Canonical->FileName))
 		{
-			if (Canonical->IsValid() && !IsPlaceholderName((*Canonical)->FileName))
-			{
-				return (*Canonical)->FileName;
-			}
+			return Canonical->FileName;
 		}
 
 		return AssetInfo->FileName;

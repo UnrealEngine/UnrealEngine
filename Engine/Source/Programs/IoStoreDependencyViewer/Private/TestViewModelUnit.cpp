@@ -45,6 +45,60 @@ namespace ViewModelTest
 		return Asset;
 	}
 
+	/**
+	 * A graph with nothing behind it but a list of assets.
+	 *
+	 * Two jobs. The display-name cases below need an IAssetGraph where they used to pass a raw
+	 * map. And because this is neither FAssetCollection nor FLoadedAssetView, the fact that it
+	 * compiles and works is the evidence that the five accessors plus GetReadLock() really are
+	 * the whole contract -- an interface only its own authors can implement is not one.
+	 *
+	 * It also counts lock requests, which is how RunAssetGraphTests checks that the base class
+	 * asks the derived class for its lock on every public operation instead of reaching the
+	 * containers some other way.
+	 */
+	class FFakeAssetGraph : public IAssetGraph
+	{
+	public:
+		void Add(const TSharedPtr<FIoStoreAssetInfo>& Asset)
+		{
+			AllAssets.Add(Asset);
+			PackageIdToAsset.Add(Asset->PackageId, Asset);
+			ChunkIdToAsset.Add(Asset->ChunkId, Asset);
+		}
+
+		void AddReferencer(const FPackageId& Referenced, const FAssetDependency& Referencer)
+		{
+			PackageIdToReferencers.FindOrAdd(Referenced).Add(Referencer);
+		}
+
+		/** How many times the base class has asked this graph for its lock. */
+		int32 GetLockRequestCount() const { return LockRequests; }
+
+	protected:
+		FCriticalSection* GetReadLock() const override
+		{
+			++LockRequests;
+			return &Lock;
+		}
+
+		const TArray<TSharedPtr<FIoStoreAssetInfo>>& GetAllAssetsUnlocked() const override { return AllAssets; }
+		const TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>>& GetChunkIdToAssetUnlocked() const override { return ChunkIdToAsset; }
+		const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>& GetPackageIdToAssetUnlocked() const override { return PackageIdToAsset; }
+		const TMap<FPackageId, TArray<FAssetDependency>>& GetPackageIdToReferencersUnlocked() const override { return PackageIdToReferencers; }
+		const TMap<FString, TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>>>& GetContainerChunkMapsUnlocked() const override { return ContainerChunkMaps; }
+
+	private:
+		mutable FCriticalSection Lock;
+		mutable int32 LockRequests = 0;
+
+		TArray<TSharedPtr<FIoStoreAssetInfo>> AllAssets;
+		TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>> ChunkIdToAsset;
+		TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>> PackageIdToAsset;
+		TMap<FPackageId, TArray<FAssetDependency>> PackageIdToReferencers;
+		TMap<FString, TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>>> ContainerChunkMaps;
+	};
+
 	void RunDisplayNameTests(FTestResult& Result)
 	{
 		UE_LOGF(LogViewModelTest, Display, "GetDisplayFileName");
@@ -52,57 +106,57 @@ namespace ViewModelTest
 		Result.Report(TEXT("Invalid asset gives an empty name"),
 			GetDisplayFileName(nullptr, nullptr).IsEmpty());
 
-		// Resolve-able map built first so the cases below can be made to fail if a guard is
+		// Resolve-able graph built first so the cases below can be made to fail if a guard is
 		// removed, rather than passing because the lookup misses anyway.
-		TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>> Map;
-		Map.Add(FPackageId::FromValue(1234), MakeAsset(TEXT("/Game/Real/Name"), 1234));
+		FFakeAssetGraph Graph;
+		Graph.Add(MakeAsset(TEXT("/Game/Real/Name"), 1234));
 
-		// Deliberately passed the populated map: this asset shares id 1234, so if the placeholder
-		// check stopped working the canonical name would be returned instead of its own. Passing
-		// a null map here would make the case pass either way.
+		// Deliberately passed the populated graph: this asset shares id 1234, so if the
+		// placeholder check stopped working the canonical name would be returned instead of its
+		// own. Passing a null graph here would make the case pass either way.
 		TSharedPtr<FIoStoreAssetInfo> Named = MakeAsset(TEXT("/Game/Foo/Bar"), 1234);
 		Result.Report(TEXT("A real name wins over the canonical entry"),
-			GetDisplayFileName(Named, &Map) == TEXT("/Game/Foo/Bar"),
-			GetDisplayFileName(Named, &Map));
+			GetDisplayFileName(Named, &Graph) == TEXT("/Game/Foo/Bar"),
+			GetDisplayFileName(Named, &Graph));
 
-		// Placeholder with no map to consult: returns its own placeholder rather than empty.
+		// Placeholder with no graph to consult: returns its own placeholder rather than empty.
 		TSharedPtr<FIoStoreAssetInfo> Placeholder = MakeAsset(TEXT("Chunk_1234"), 1234);
-		Result.Report(TEXT("Placeholder with a null map returns its own name"),
+		Result.Report(TEXT("Placeholder with a null graph returns its own name"),
 			GetDisplayFileName(Placeholder, nullptr) == TEXT("Chunk_1234"));
 
 		// Placeholder resolved through the canonical variant -- the documented main case.
 		Result.Report(TEXT("Placeholder resolves to the canonical variant's name"),
-			GetDisplayFileName(Placeholder, &Map) == TEXT("/Game/Real/Name"),
-			GetDisplayFileName(Placeholder, &Map));
+			GetDisplayFileName(Placeholder, &Graph) == TEXT("/Game/Real/Name"),
+			GetDisplayFileName(Placeholder, &Graph));
 
 		// Canonical is itself a placeholder: fall back, do not return an empty or a "Chunk_" from
 		// the wrong entry.
-		TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>> PlaceholderMap;
-		PlaceholderMap.Add(FPackageId::FromValue(1234), MakeAsset(TEXT("Chunk_9999"), 1234));
+		FFakeAssetGraph PlaceholderGraph;
+		PlaceholderGraph.Add(MakeAsset(TEXT("Chunk_9999"), 1234));
 		Result.Report(TEXT("Placeholder canonical falls back to the asset's own name"),
-			GetDisplayFileName(Placeholder, &PlaceholderMap) == TEXT("Chunk_1234"),
-			GetDisplayFileName(Placeholder, &PlaceholderMap));
+			GetDisplayFileName(Placeholder, &PlaceholderGraph) == TEXT("Chunk_1234"),
+			GetDisplayFileName(Placeholder, &PlaceholderGraph));
 
 		// An empty name is a placeholder too, per the load paths' fallback.
 		TSharedPtr<FIoStoreAssetInfo> Empty = MakeAsset(FString(), 1234);
 		Result.Report(TEXT("An empty name counts as a placeholder and resolves"),
-			GetDisplayFileName(Empty, &Map) == TEXT("/Game/Real/Name"));
+			GetDisplayFileName(Empty, &Graph) == TEXT("/Game/Real/Name"));
 
 		// No canonical entry for this package id at all.
 		TSharedPtr<FIoStoreAssetInfo> Missing = MakeAsset(TEXT("Chunk_5555"), 5555);
 		Result.Report(TEXT("Placeholder with no canonical entry keeps its own name"),
-			GetDisplayFileName(Missing, &Map) == TEXT("Chunk_5555"));
+			GetDisplayFileName(Missing, &Graph) == TEXT("Chunk_5555"));
 
-		// Invalid package id. The map is keyed by the INVALID id on purpose: with a map that only
-		// holds valid ids, Find() misses regardless and the case would pass whether or not the
-		// PackageId.IsValid() guard exists. Here, dropping that guard makes Find() succeed and
-		// return the wrong name, so this case actually covers the guard.
-		TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>> InvalidIdMap;
-		InvalidIdMap.Add(FPackageId(), MakeAsset(TEXT("/Game/Must/NotBeUsed"), 0));
+		// Invalid package id. The graph holds an entry under the INVALID id on purpose: with a
+		// graph that only holds valid ids, the lookup misses regardless and the case would pass
+		// whether or not the PackageId.IsValid() guard exists. Here, dropping that guard makes
+		// the lookup succeed and return the wrong name, so this case actually covers the guard.
+		FFakeAssetGraph InvalidIdGraph;
+		InvalidIdGraph.Add(MakeAsset(TEXT("/Game/Must/NotBeUsed"), 0));
 		TSharedPtr<FIoStoreAssetInfo> NoId = MakeAsset(TEXT("Chunk_0"), 0);
 		Result.Report(TEXT("Placeholder with an invalid package id keeps its own name"),
-			GetDisplayFileName(NoId, &InvalidIdMap) == TEXT("Chunk_0"),
-			GetDisplayFileName(NoId, &InvalidIdMap));
+			GetDisplayFileName(NoId, &InvalidIdGraph) == TEXT("Chunk_0"),
+			GetDisplayFileName(NoId, &InvalidIdGraph));
 	}
 
 	void RunVariantColorTests(FTestResult& Result)
@@ -144,6 +198,96 @@ namespace ViewModelTest
 		Result.Report(TEXT("No selection in SelectedAssetDependencies does nothing"),
 			DecideVariantRefresh(false, EGraphViewMode::SelectedAssetDependencies) == EVariantRefresh::None);
 	}
+	/**
+	 * The invariant the whole two-phase design rests on: every public operation goes through the
+	 * derived class GetReadLock(), exactly once.
+	 *
+	 * Worth asserting by counting rather than by running threads, because both failure modes are
+	 * silent. A missing lock breaks nothing observable -- it leaves a race that surfaces once in
+	 * a thousand loads. A second lock is worse than it looks even though FCriticalSection is
+	 * recursive: an operation that locks twice has a window between the two where the graph can
+	 * change, and the two halves of its answer then describe different graphs.
+	 */
+	void RunAssetGraphTests(FTestResult& Result)
+	{
+		UE_LOGF(LogViewModelTest, Display, "IAssetGraph");
+
+		const FPackageId Id = FPackageId::FromValue(1234);
+		TSharedPtr<FIoStoreAssetInfo> Asset = MakeAsset(TEXT("/Game/Real/Name"), 1234);
+		Asset->PackageName = TEXT("/Game/Real/Name");
+		Asset->ChunkId = CreatePackageDataChunkId(Id);
+
+		// A second asset, solely so the ForEachAsset case below can tell one lock for the whole
+		// walk from one lock per asset. With a single asset both count 1 and the case is vacuous.
+		TSharedPtr<FIoStoreAssetInfo> Second = MakeAsset(TEXT("/Game/Real/Other"), 5678);
+		Second->ChunkId = CreatePackageDataChunkId(FPackageId::FromValue(5678));
+
+		FFakeAssetGraph Graph;
+		Graph.Add(Asset);
+		Graph.Add(Second);
+		Graph.AddReferencer(Id, FAssetDependency(FPackageId::FromValue(99), false));
+
+		// Each case asserts the operation returns the right answer AND asked for the lock once.
+		// Checking the answer too matters: an operation that returned a default without reading
+		// anything would also take no lock, and would pass a lock-count-only check.
+		auto CheckLocked = [&Graph, &Result](const TCHAR* Name, TFunctionRef<bool()> Op)
+		{
+			const int32 Before = Graph.GetLockRequestCount();
+			const bool bCorrect = Op();
+			const int32 LocksTaken = Graph.GetLockRequestCount() - Before;
+			Result.Report(FString::Printf(TEXT("%s returns the right answer under exactly one lock"), Name),
+				bCorrect && LocksTaken == 1,
+				FString::Printf(TEXT("correct=%d locks=%d"), bCorrect ? 1 : 0, LocksTaken));
+		};
+
+		CheckLocked(TEXT("GetAssetCount"),
+			[&Graph]() { return Graph.GetAssetCount() == 2; });
+
+		CheckLocked(TEXT("FindAssetByPackageId"),
+			[&Graph, &Asset, Id]() { return Graph.FindAssetByPackageId(Id) == Asset; });
+
+		// The two-argument overload is the one with something to get wrong: it looks the asset up
+		// and then resolves its variant, and those two steps have to happen under the same lock.
+		CheckLocked(TEXT("FindAssetByPackageId with a variant preference"),
+			[&Graph, &Asset, Id]() { return Graph.FindAssetByPackageId(Id, EContainerVariantPreference::Utoc) == Asset; });
+
+		CheckLocked(TEXT("FindAssetByChunkId"),
+			[&Graph, &Asset]() { return Graph.FindAssetByChunkId(Asset->ChunkId) == Asset; });
+
+		CheckLocked(TEXT("FindAssetByPackageName"),
+			[&Graph, &Asset]() { return Graph.FindAssetByPackageName(TEXT("/Game/Real/Name")) == Asset; });
+
+		CheckLocked(TEXT("GetReferencersFor"),
+			[&Graph, Id]() { return Graph.GetReferencersFor(Id).Num() == 1; });
+
+		CheckLocked(TEXT("ResolvePreferredVariant"),
+			[&Graph, &Asset]() { return Graph.ResolvePreferredVariant(Asset, EContainerVariantPreference::Utoc) == Asset; });
+
+		// One lock for the whole walk, not one per asset: that is the reason bulk access is a
+		// visitor instead of a getter.
+		CheckLocked(TEXT("ForEachAsset"),
+			[&Graph]()
+			{
+				int32 Visited = 0;
+				Graph.ForEachAsset([&Visited](const TSharedPtr<FIoStoreAssetInfo>&) { ++Visited; });
+				return Visited == 2;
+			});
+
+		// A miss still has to come back as a null rather than anything dereferenceable, and still
+		// under the lock -- the lookup itself is what needs guarding, not the hit.
+		CheckLocked(TEXT("A missing package id"),
+			[&Graph]() { return !Graph.FindAssetByPackageId(FPackageId::FromValue(4321)).IsValid(); });
+
+		CheckLocked(TEXT("A missing package name"),
+			[&Graph]() { return !Graph.FindAssetByPackageName(TEXT("/Game/Not/Here")).IsValid(); });
+
+		CheckLocked(TEXT("A package with no referencers"),
+			[&Graph]() { return Graph.GetReferencersFor(FPackageId::FromValue(4321)).Num() == 0; });
+
+		// An invalid input must not be treated as a key to look up.
+		CheckLocked(TEXT("ResolvePreferredVariant on an invalid asset"),
+			[&Graph]() { return !Graph.ResolvePreferredVariant(nullptr, EContainerVariantPreference::Utoc).IsValid(); });
+	}
 }
 
 bool RunTestViewModelUnit()
@@ -156,6 +300,7 @@ bool RunTestViewModelUnit()
 	ViewModelTest::RunDisplayNameTests(Result);
 	ViewModelTest::RunVariantColorTests(Result);
 	ViewModelTest::RunVariantRefreshTests(Result);
+	ViewModelTest::RunAssetGraphTests(Result);
 
 	UE_LOGF(LogViewModelTest, Display, "========================================");
 	UE_LOGF(LogViewModelTest, Display, "Summary: %d passed, %d failed", Result.NumPassed, Result.NumFailed);

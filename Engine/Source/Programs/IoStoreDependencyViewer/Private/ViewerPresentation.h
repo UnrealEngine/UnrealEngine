@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AssetGraph.h"
 #include "IoStoreLoader.h"
 
 /**
@@ -38,9 +39,8 @@ namespace IoStoreViewer
 	 * Name to show for an asset, preferring the canonical variant's name when this asset's own
 	 * is a placeholder.
 	 *
-	 * Returns by value, never a reference into PackageIdToAsset: a load in flight can rehash or
-	 * Empty() that map. PackageIdToAsset may be null, and the caller must hold the loader's
-	 * DataLock for the lifetime of the call when it is not.
+	 * Graph may be null, in which case the asset's own name is returned unresolved. Locking is
+	 * the graph's own business -- see IAssetGraph.
 	 *
 	 * @return the canonical variant's file name if this asset's is a placeholder and a
 	 *         non-placeholder canonical exists; otherwise this asset's own name; empty if the
@@ -48,7 +48,7 @@ namespace IoStoreViewer
 	 */
 	FString GetDisplayFileName(
 		const TSharedPtr<FIoStoreAssetInfo>& AssetInfo,
-		const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>* PackageIdToAsset);
+		const IAssetGraph* Graph);
 
 	/**
 	 * Tint for an asset's container variant. Matches the graph panel's node colours so the tree

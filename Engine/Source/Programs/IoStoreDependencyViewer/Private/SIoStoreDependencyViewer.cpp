@@ -738,7 +738,8 @@ SIoStoreDependencyViewer::~SIoStoreDependencyViewer()
 	}
 	if (GraphPanel.IsValid())
 	{
-		GraphPanel->RebuildGraph(nullptr, nullptr, 0);
+		GraphPanel->RebuildGraph(nullptr, 0);
+		GraphPanel->SetAssetGraph(nullptr);
 	}
 
 	// Drop the loader — its destructor waits for any in-flight task
@@ -1115,7 +1116,8 @@ void SIoStoreDependencyViewer::ClearAllData()
 	}
 	if (GraphPanel.IsValid())
 	{
-		GraphPanel->RebuildGraph(nullptr, nullptr, 0);
+		GraphPanel->RebuildGraph(nullptr, 0);
+		GraphPanel->SetAssetGraph(nullptr);
 	}
 	if (SearchSummaryPanel.IsValid())
 	{
@@ -1126,6 +1128,45 @@ void SIoStoreDependencyViewer::ClearAllData()
 // ============================================================================
 // UI update functions
 // ============================================================================
+
+bool SIoStoreDependencyViewer::MatchesSearchText(const TSharedPtr<FIoStoreAssetInfo>& Asset, bool bSearchTextIsHex) const
+{
+	if (!Asset.IsValid())
+	{
+		return false;
+	}
+
+	if (Asset->FileName.Contains(CurrentSearchText)
+		|| Asset->ContainerName.Contains(CurrentSearchText))
+	{
+		return true;
+	}
+
+	if (bSearchTextIsHex
+		&& (LexToString(Asset->ChunkId).Contains(CurrentSearchText)
+			|| (Asset->PackageId.IsValid() && LexToString(Asset->PackageId).Contains(CurrentSearchText))))
+	{
+		return true;
+	}
+
+	if (!Asset->PackageName.IsEmpty() && Asset->PackageName.Contains(CurrentSearchText))
+	{
+		return true;
+	}
+
+	if (bSearchIncludeTags)
+	{
+		for (const FString& AssetTag : Asset->Tags)
+		{
+			if (AssetTag.Contains(CurrentSearchText))
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
 
 void SIoStoreDependencyViewer::UpdateAssetList()
 {
@@ -1140,73 +1181,39 @@ void SIoStoreDependencyViewer::UpdateAssetList()
 		return;
 	}
 
-	FScopeLock Lock(&Loader->GetDataLock());
-	const TArray<TSharedPtr<FIoStoreAssetInfo>>& AllAssets = Loader->GetAllAssets();
-
-	if (CurrentSearchText.IsEmpty())
+	// ChunkId / PackageId search compares against their hex stringification, which would
+	// heap-allocate per asset (millions of FStrings per keystroke on large builds). Skip those
+	// two branches when the query can't possibly match a hex string. Decided once per call.
+	const bool bSearchTextIsHex = [this]()
 	{
-		FilteredAssets = AllAssets;
-	}
-	else
-	{
-		// ChunkId / PackageId search compares against their hex stringification,
-		// which would heap-allocate per asset (millions of FStrings per keystroke
-		// on large builds). Skip those two branches when the query can't possibly
-		// match a hex string. Decided once per call.
-		const bool bSearchTextIsHex = [&]()
+		for (TCHAR C : CurrentSearchText)
 		{
-			for (TCHAR C : CurrentSearchText)
+			if (!FChar::IsHexDigit(C))
 			{
-				if (!FChar::IsHexDigit(C))
-				{
-					return false;
-				}
-			}
-			return true;
-		}();
-
-		for (const TSharedPtr<FIoStoreAssetInfo>& Asset : AllAssets)
-		{
-			bool bMatches = false;
-
-			if (Asset->FileName.Contains(CurrentSearchText))
-			{
-				bMatches = true;
-			}
-			else if (Asset->ContainerName.Contains(CurrentSearchText))
-			{
-				bMatches = true;
-			}
-			else if (bSearchTextIsHex && LexToString(Asset->ChunkId).Contains(CurrentSearchText))
-			{
-				bMatches = true;
-			}
-			else if (bSearchTextIsHex && Asset->PackageId.IsValid() && LexToString(Asset->PackageId).Contains(CurrentSearchText))
-			{
-				bMatches = true;
-			}
-			else if (!Asset->PackageName.IsEmpty() && Asset->PackageName.Contains(CurrentSearchText))
-			{
-				bMatches = true;
-			}
-			else if (bSearchIncludeTags)
-			{
-				for (const FString& AssetTag : Asset->Tags)
-				{
-					if (AssetTag.Contains(CurrentSearchText))
-					{
-						bMatches = true;
-						break;
-					}
-				}
-			}
-
-			if (bMatches)
-			{
-				FilteredAssets.Add(Asset);
+				return false;
 			}
 		}
+		return true;
+	}();
+
+	const bool bMatchAll = CurrentSearchText.IsEmpty();
+	const TSharedRef<const IAssetGraph> Graph = Loader->ActiveGraph();
+
+	// Only when every asset is kept, because only then is the count the answer. Reserving it
+	// unconditionally would allocate the whole graph on each keystroke of a search that matches a
+	// handful of assets -- ~39 MB per keystroke on a 4.9M-asset build, immediately thrown away.
+	// A filtered pass grows from empty instead, which is what it did before this became a visitor.
+	if (bMatchAll)
+	{
+		FilteredAssets.Reserve(Graph->GetAssetCount());
 	}
+	Graph->ForEachAsset([this, bMatchAll, bSearchTextIsHex](const TSharedPtr<FIoStoreAssetInfo>& Asset)
+	{
+		if (bMatchAll || MatchesSearchText(Asset, bSearchTextIsHex))
+		{
+			FilteredAssets.Add(Asset);
+		}
+	});
 
 	if (AssetListView.IsValid())
 	{
@@ -1249,11 +1256,7 @@ void SIoStoreDependencyViewer::UpdateAssetInfoPanel(TSharedPtr<FIoStoreAssetInfo
 	int32 ReferencersCount = 0;
 	if (AssetInfo->PackageId.IsValid() && Loader.IsValid())
 	{
-		FScopeLock Lock(&Loader->GetDataLock());
-		if (const TArray<FAssetDependency>* Referencers = Loader->GetPackageIdToReferencers().Find(AssetInfo->PackageId))
-		{
-			ReferencersCount = Referencers->Num();
-		}
+		ReferencersCount = Loader->ActiveGraph()->GetReferencersFor(AssetInfo->PackageId).Num();
 	}
 
 	// "Exclusive" = this asset alone; "Inclusive" = this asset + every asset
@@ -1273,7 +1276,7 @@ void SIoStoreDependencyViewer::UpdateAssetInfoPanel(TSharedPtr<FIoStoreAssetInfo
 		TEXT("Hard Dependencies: %d\n")
 		TEXT("Soft Dependencies: %d\n")
 		TEXT("Referencers: %d"),
-		*GetDisplayFileNameLocked(AssetInfo),
+		*ResolveDisplayName(AssetInfo),
 		*AssetInfo->ContainerName,
 		AssetInfo->PackageId.IsValid() ? *LexToString(AssetInfo->PackageId) : TEXT("N/A"),
 		*LexToString(AssetInfo->ChunkId),
@@ -1316,13 +1319,9 @@ void SIoStoreDependencyViewer::UpdateAssetInfoPanel(TSharedPtr<FIoStoreAssetInfo
 	CurrentReferencers.Empty();
 	if (AssetInfo->PackageId.IsValid() && Loader.IsValid())
 	{
-		FScopeLock Lock(&Loader->GetDataLock());
-		if (const TArray<FAssetDependency>* Referencers = Loader->GetPackageIdToReferencers().Find(AssetInfo->PackageId))
+		for (const FAssetDependency& Ref : Loader->ActiveGraph()->GetReferencersFor(AssetInfo->PackageId))
 		{
-			for (const FAssetDependency& Ref : *Referencers)
-			{
-				CurrentReferencers.Add(MakeShared<FAssetDependency>(Ref));
-			}
+			CurrentReferencers.Add(MakeShared<FAssetDependency>(Ref));
 		}
 	}
 
@@ -1349,17 +1348,10 @@ void SIoStoreDependencyViewer::BuildDependencyGraph(TSharedPtr<FIoStoreAssetInfo
 		return;
 	}
 
-	// Rebound each time because the panel borrows the loader's maps and the loader can
-	// be replaced between loads.
-	GraphPanel->SetVariantResolver(
-		[WeakLoader = TWeakPtr<FIoStoreLoader>(Loader)](
-			const TSharedPtr<FIoStoreAssetInfo>& InAsset, EContainerVariantPreference Preference)
-		{
-			TSharedPtr<FIoStoreLoader> PinnedLoader = WeakLoader.Pin();
-			return PinnedLoader.IsValid() ? PinnedLoader->ResolvePreferredVariant(InAsset, Preference) : InAsset;
-		});
-	GraphPanel->SetDisplayNameResolver(
-		[this](const TSharedPtr<FIoStoreAssetInfo>& InAsset) { return GetDisplayFileNameLocked(InAsset); });
+	// Rebound each time: a reload publishes a new view, and the panel should be looking at the
+	// one that matches what the rest of the widget is showing. Whatever it held stays alive
+	// until it drops it.
+	GraphPanel->SetAssetGraph(Loader->ActiveGraph());
 	GraphPanel->SetContainerVariantPreference(ContainerVariantPreference);
 
 	switch (CurrentGraphViewMode)
@@ -1367,26 +1359,16 @@ void SIoStoreDependencyViewer::BuildDependencyGraph(TSharedPtr<FIoStoreAssetInfo
 	case EGraphViewMode::SelectedAssetDependencies:
 		if (RootAsset.IsValid())
 		{
-			FScopeLock Lock(&Loader->GetDataLock());
-			GraphPanel->SetReferencerMap(&Loader->GetPackageIdToReferencers());
-			GraphPanel->RebuildGraph(RootAsset, &Loader->GetPackageIdToAsset(), CurrentTreeDepth, CurrentReferencerDepth);
+			GraphPanel->RebuildGraph(RootAsset, CurrentTreeDepth, CurrentReferencerDepth);
 		}
 		break;
 
 	case EGraphViewMode::AllAssets:
-		{
-			FScopeLock Lock(&Loader->GetDataLock());
-			GraphPanel->SetPackageIdToAssetMap(&Loader->GetPackageIdToAsset());
-			GraphPanel->RebuildGraphAllAssets(FilteredAssets, CurrentSelectedAsset);
-		}
+		GraphPanel->RebuildGraphAllAssets(FilteredAssets, CurrentSelectedAsset);
 		break;
 
 	case EGraphViewMode::ContainerDependencies:
-		{
-			FScopeLock Lock(&Loader->GetDataLock());
-			GraphPanel->SetPackageIdToAssetMap(&Loader->GetPackageIdToAsset());
-			GraphPanel->RebuildGraphContainers(Loader->GetAllAssets());
-		}
+		GraphPanel->RebuildGraphContainers();
 		break;
 	}
 }
@@ -1469,11 +1451,7 @@ void SIoStoreDependencyViewer::OnExportAssetsJsonClicked()
 	if (IsOperationInProgress()) return;
 	if (!Loader.IsValid()) return;
 
-	int32 AssetCount = 0;
-	{
-		FScopeLock Lock(&Loader->GetDataLock());
-		AssetCount = Loader->GetAllAssets().Num();
-	}
+	const int32 AssetCount = Loader->ActiveGraph()->GetAssetCount();
 
 	if (AssetCount == 0)
 	{
@@ -1505,11 +1483,7 @@ void SIoStoreDependencyViewer::OnExportDepsJsonClicked()
 	if (IsOperationInProgress()) return;
 	if (!Loader.IsValid()) return;
 
-	int32 AssetCount = 0;
-	{
-		FScopeLock Lock(&Loader->GetDataLock());
-		AssetCount = Loader->GetAllAssets().Num();
-	}
+	const int32 AssetCount = Loader->ActiveGraph()->GetAssetCount();
 
 	if (AssetCount == 0)
 	{
@@ -1541,11 +1515,7 @@ void SIoStoreDependencyViewer::OnExportDepsSubgraphJsonClicked()
 	if (IsOperationInProgress()) return;
 	if (!Loader.IsValid()) return;
 
-	int32 AssetCount = 0;
-	{
-		FScopeLock Lock(&Loader->GetDataLock());
-		AssetCount = Loader->GetAllAssets().Num();
-	}
+	const int32 AssetCount = Loader->ActiveGraph()->GetAssetCount();
 
 	if (AssetCount == 0)
 	{
@@ -1686,16 +1656,13 @@ void SIoStoreDependencyViewer::CopySoftDepsToClipboard()
 // Asset list row / selection
 // ============================================================================
 
-FString SIoStoreDependencyViewer::GetDisplayFileNameLocked(const TSharedPtr<FIoStoreAssetInfo>& AssetInfo) const
+FString SIoStoreDependencyViewer::ResolveDisplayName(const TSharedPtr<FIoStoreAssetInfo>& AssetInfo) const
 {
-	// GetPackageIdToAsset requires the caller to hold DataLock: Canonicalize() empties and
-	// rebuilds that map, and the asset list can be populated while a load is still running.
 	if (!Loader.IsValid())
 	{
 		return AssetInfo.IsValid() ? AssetInfo->FileName : FString();
 	}
-	FScopeLock Lock(&Loader->GetDataLock());
-	return IoStoreViewer::GetDisplayFileName(AssetInfo, &Loader->GetPackageIdToAsset());
+	return IoStoreViewer::GetDisplayFileName(AssetInfo, &Loader->ActiveGraph().Get());
 }
 
 
@@ -1761,14 +1728,14 @@ void SIoStoreDependencyViewer::OnAssetListSelectionChanged(TSharedPtr<FIoStoreAs
 		UpdateAssetInfoPanel(AssetInfo);
 		BuildDependencyGraph(AssetInfo);
 		StatusText->SetText(FText::FromString(FString::Printf(TEXT("Selected: %s"),
-			*GetDisplayFileNameLocked(AssetInfo))));
+			*ResolveDisplayName(AssetInfo))));
 	}
 	else
 	{
 		UpdateAssetInfoPanel(nullptr);
 		if (GraphPanel.IsValid())
 		{
-			GraphPanel->RebuildGraph(nullptr, nullptr, 0);
+			GraphPanel->RebuildGraph(nullptr, 0);
 		}
 	}
 }
@@ -1783,9 +1750,9 @@ TSharedRef<ITableRow> SIoStoreDependencyViewer::OnGenerateRowForDependencyList(T
 			];
 	}
 
-	TSharedPtr<FIoStoreAssetInfo> DepAsset = Loader.IsValid() ? Loader->FindAssetByPackageId(Dependency->PackageId, ContainerVariantPreference) : nullptr;
+	TSharedPtr<FIoStoreAssetInfo> DepAsset = Loader.IsValid() ? Loader->ActiveGraph()->FindAssetByPackageId(Dependency->PackageId, ContainerVariantPreference) : nullptr;
 	FString DisplayName = DepAsset.IsValid()
-		? GetDisplayFileNameLocked(DepAsset)
+		? ResolveDisplayName(DepAsset)
 		: Dependency->PackageName;
 
 	// Append "  [excl MB | incl MB]" so users can compare dep weights inline
@@ -1821,7 +1788,7 @@ void SIoStoreDependencyViewer::OnDependencyListSelectionChanged(TSharedPtr<FAsse
 		return;
 	}
 
-	TSharedPtr<FIoStoreAssetInfo> DepAsset = Loader.IsValid() ? Loader->FindAssetByPackageId(Dependency->PackageId, ContainerVariantPreference) : nullptr;
+	TSharedPtr<FIoStoreAssetInfo> DepAsset = Loader.IsValid() ? Loader->ActiveGraph()->FindAssetByPackageId(Dependency->PackageId, ContainerVariantPreference) : nullptr;
 	if (DepAsset.IsValid() && AssetListView.IsValid())
 	{
 		if (!CurrentSearchText.IsEmpty() && SearchBox.IsValid())
@@ -2053,13 +2020,12 @@ void SIoStoreDependencyViewer::LaunchAsyncSearchFilter()
 		return;
 	}
 
-	// Pointer-only snapshot under the loader lock — cheap, avoids holding
-	// the lock for the whole sweep.
+	// Pointer-only snapshot: the sweep below runs on a worker, so it needs an array of its
+	// own rather than a borrowed one. Copying pointers is cheap next to the sweep itself.
+	const TSharedRef<const IAssetGraph> SearchGraph = Loader->ActiveGraph();
 	TArray<TSharedPtr<FIoStoreAssetInfo>> Snapshot;
-	{
-		FScopeLock Lock(&Loader->GetDataLock());
-		Snapshot = Loader->GetAllAssets();
-	}
+	Snapshot.Reserve(SearchGraph->GetAssetCount());
+	SearchGraph->ForEachAsset([&Snapshot](const TSharedPtr<FIoStoreAssetInfo>& Asset) { Snapshot.Add(Asset); });
 
 	auto CancelFlag = MakeShared<std::atomic<bool>>(false);
 	SearchCancelFlag = CancelFlag;
@@ -2207,12 +2173,7 @@ void SIoStoreDependencyViewer::ApplyFilteredResultDisplay()
 		AssetListView->RequestListRefresh();
 	}
 
-	int32 TotalAssets = 0;
-	if (Loader.IsValid())
-	{
-		FScopeLock Lock(&Loader->GetDataLock());
-		TotalAssets = Loader->GetAllAssets().Num();
-	}
+	const int32 TotalAssets = Loader.IsValid() ? Loader->ActiveGraph()->GetAssetCount() : 0;
 
 	if (StatusText.IsValid())
 	{
@@ -2359,11 +2320,7 @@ void SIoStoreDependencyViewer::FinalizeAsyncLoad()
 		return;
 	}
 
-	int32 AssetCount = 0;
-	{
-		FScopeLock Lock(&Loader->GetDataLock());
-		AssetCount = Loader->GetAllAssets().Num();
-	}
+	const int32 AssetCount = Loader->ActiveGraph()->GetAssetCount();
 	FString BuildSource = Loader->GetLoadedBuildSource();
 
 	// Update asset list on main thread (safe — Slate widget access)
@@ -2495,7 +2452,7 @@ bool SIoStoreDependencyViewer::ExportViewStateToJson(const FString& OutputPath) 
 	Root->SetStringField(TEXT("containerVariant"), GetCurrentContainerVariantText().ToString());
 	Root->SetBoolField(TEXT("hasSelection"), CurrentSelectedAsset.IsValid());
 	Root->SetStringField(TEXT("selectedAsset"),
-		CurrentSelectedAsset.IsValid() ? GetDisplayFileNameLocked(CurrentSelectedAsset) : FString());
+		CurrentSelectedAsset.IsValid() ? ResolveDisplayName(CurrentSelectedAsset) : FString());
 	Root->SetNumberField(TEXT("graphNodeCount"), GraphPanel.IsValid() ? GraphPanel->GetNodeCount() : 0);
 	Root->SetNumberField(TEXT("graphBuildCount"), GraphBuildCount);
 	Root->SetNumberField(TEXT("filteredAssetCount"), FilteredAssets.Num());

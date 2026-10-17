@@ -6,10 +6,11 @@
 #include "IO/IoChunkId.h"
 #include "IO/IoDispatcher.h"
 #include "IO/IoContainerHeader.h"
+#include "AssetDependency.h"
+#include "AssetGraph.h"
 
 class FIoContainerMetaReader;
 struct FIoStoreAssetInfo;
-struct FAssetDependency;
 // Defined in IoStoreLoader.h, which includes this header -- forward-declared here to
 // keep the include one-directional.
 enum class EContainerVariantPreference : uint8;
@@ -27,11 +28,10 @@ enum class EContainerVariantPreference : uint8;
  * publish time. Keeping that split was the point of the 55220889 race fix —
  * this class makes the boundary an object instead of a convention.
  *
- * All mutating methods take the DataLock internally. Reads through the
- * accessor methods are unlocked and assume the caller is sequenced with
- * loading (the panel / JSON export run only after the load completes).
+ * Mutating methods take DataLock internally. Reads come from IAssetGraph, which takes it too
+ * -- see GetReadLock() below. Neither leaves it to the caller.
  */
-class FAssetCollection
+class FAssetCollection : public IAssetGraph
 {
 public:
 	FAssetCollection() = default;
@@ -91,37 +91,42 @@ public:
 	void ComputeInclusiveSizes();
 
 	// ------------------------------------------------------------------------
-	// Read accessors. The loader's existing public API forwards to these so
-	// the GUI / CLI export / script runner / dep-graph panel call sites remain
-	// unchanged.
+	// Reads come from IAssetGraph, which locks for itself. What is left here is the load-phase
+	// mutation the interface deliberately does not offer.
 	// ------------------------------------------------------------------------
 
-	/**
-	 * Tie-breaker for chunks that exist in both a .utoc and its same-named
-	 * .uondemandtoc twin: return the variant of InAsset that lives in the preferred
-	 * container type. Returns InAsset unchanged when it is already the preferred
-	 * variant or when no twin exists, so a chunk present in only one of the pair
-	 * always resolves to the one that exists.
-	 *
-	 * Resolved by swapping the container-name extension and re-looking up the same
-	 * ChunkId in ContainerChunkMaps, so it costs one map lookup and no extra storage.
-	 */
-	TSharedPtr<FIoStoreAssetInfo> ResolvePreferredVariant(
-		const TSharedPtr<FIoStoreAssetInfo>& InAsset,
-		EContainerVariantPreference Preference) const;
+	// Load-phase mutation, paired with the referencer accessor below: the dep-name resolve pass
+	// fills in PackageName on every asset. Takes DataLock for the walk so the caller does not
+	// have to, and is on the collection rather than IAssetGraph because that interface is
+	// read-only by design.
+	void ForEachAssetForResolve(TFunctionRef<void(FIoStoreAssetInfo&)> Visitor);
 
-	FCriticalSection& GetDataLock() const { return DataLock; }
+	// The referencer half of the same pass, and locked for the same reason: these are the exact
+	// arrays GetReferencersFor() copies, so writing PackageName into one while a reader copies
+	// it is a race on the FString buffer, not a torn read of an int.
+	void ForEachReferencerForResolve(TFunctionRef<void(FAssetDependency&)> Visitor);
 
-	const TArray<TSharedPtr<FIoStoreAssetInfo>>& GetAllAssets() const { return AllAssets; }
-	const TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>>& GetChunkIdToAsset() const { return ChunkIdToAsset; }
-	const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>& GetPackageIdToAsset() const { return PackageIdToAsset; }
-	const TMap<FPackageId, TArray<FAssetDependency>>& GetPackageIdToReferencers() const { return PackageIdToReferencers; }
-	// Mutable accessor for the post-load dep-name resolution pass — the loader
-	// walks every Referencer and fills in its PackageName once. Single-threaded
-	// at that point, so the lock isn't held. Don't use this for anything else.
-	TMap<FPackageId, TArray<FAssetDependency>>& GetMutablePackageIdToReferencersForResolve() { return PackageIdToReferencers; }
+	// Add one reverse-dependency edge. A load builds these in bulk inside Canonicalize from the
+	// per-container maps; this is the single-edge form, which is what a caller constructing a
+	// graph without containers needs.
+	void AddReferencer(const FPackageId& Referenced, const FAssetDependency& Referencer);
+
+protected:
+	// This phase is written by worker tasks, so reads take DataLock. The base class
+	// acquires it around every operation; nothing else needs to know.
+	FCriticalSection* GetReadLock() const override { return &DataLock; }
+
+	const TArray<TSharedPtr<FIoStoreAssetInfo>>& GetAllAssetsUnlocked() const override { return AllAssets; }
+	const TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>>& GetChunkIdToAssetUnlocked() const override { return ChunkIdToAsset; }
+	const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>& GetPackageIdToAssetUnlocked() const override { return PackageIdToAsset; }
+	const TMap<FPackageId, TArray<FAssetDependency>>& GetPackageIdToReferencersUnlocked() const override { return PackageIdToReferencers; }
+	const TMap<FString, TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>>>& GetContainerChunkMapsUnlocked() const override { return ContainerChunkMaps; }
 
 private:
+	// The view takes these by move when the load finishes; see LoadedAssetView.h for why the
+	// loaded phase is a separate type.
+	friend class FLoadedAssetView;
+
 	TArray<TSharedPtr<FIoStoreAssetInfo>> AllAssets;
 	TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>> ChunkIdToAsset;
 	TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>> PackageIdToAsset;

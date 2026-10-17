@@ -261,40 +261,6 @@ void FAssetCollection::ProcessContainerHeader(
 	}
 }
 
-TSharedPtr<FIoStoreAssetInfo> FAssetCollection::ResolvePreferredVariant(
-	const TSharedPtr<FIoStoreAssetInfo>& InAsset,
-	EContainerVariantPreference Preference) const
-{
-	if (!InAsset.IsValid())
-	{
-		return InAsset;
-	}
-
-	const bool bIsOnDemand = InAsset->IsOnDemandContainer();
-	const bool bWantOnDemand = (Preference == EContainerVariantPreference::OnDemandToc);
-	if (bIsOnDemand == bWantOnDemand)
-	{
-		return InAsset;
-	}
-
-	// ContainerChunkMaps is keyed by the display name including extension, so the twin
-	// is the same base name under the other extension. Built on the stack because the
-	// Container Dependencies graph resolves every dependency edge of the build through here.
-	TStringBuilder<256> TwinName;
-	TwinName << FPathViews::GetBaseFilenameWithPath(InAsset->ContainerName) << (bWantOnDemand ? TEXTVIEW(".uondemandtoc") : TEXTVIEW(".utoc"));
-	const FStringView TwinNameView = TwinName.ToView();
-
-	if (const TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>>* TwinMap = ContainerChunkMaps.FindByHash(GetTypeHash(TwinNameView), TwinNameView))
-	{
-		if (const TSharedPtr<FIoStoreAssetInfo>* Twin = TwinMap->Find(InAsset->ChunkId))
-		{
-			return *Twin;
-		}
-	}
-
-	return InAsset;
-}
-
 void FAssetCollection::Canonicalize()
 {
 	// Mutating methods take DataLock (class contract). This one rebuilds ChunkIdToAsset and
@@ -454,4 +420,34 @@ void FAssetCollection::ComputeInclusiveSizes()
 		Root->InclusiveSize = InclusiveSize;
 		Root->InclusiveCompressedSize = InclusiveCompressed;
 	});
+}
+
+void FAssetCollection::AddReferencer(const FPackageId& Referenced, const FAssetDependency& Referencer)
+{
+	FScopeLock Lock(&DataLock);
+	PackageIdToReferencers.FindOrAdd(Referenced).Add(Referencer);
+}
+
+void FAssetCollection::ForEachReferencerForResolve(TFunctionRef<void(FAssetDependency&)> Visitor)
+{
+	FScopeLock Lock(&DataLock);
+	for (TPair<FPackageId, TArray<FAssetDependency>>& Pair : PackageIdToReferencers)
+	{
+		for (FAssetDependency& Referencer : Pair.Value)
+		{
+			Visitor(Referencer);
+		}
+	}
+}
+
+void FAssetCollection::ForEachAssetForResolve(TFunctionRef<void(FIoStoreAssetInfo&)> Visitor)
+{
+	FScopeLock Lock(&DataLock);
+	for (const TSharedPtr<FIoStoreAssetInfo>& Asset : AllAssets)
+	{
+		if (Asset.IsValid())
+		{
+			Visitor(*Asset);
+		}
+	}
 }

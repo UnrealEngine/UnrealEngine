@@ -3,7 +3,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AssetDependency.h"
 #include "AssetCollection.h"
+#include "LoadedAssetView.h"
 #include "ContainerLoadTask.h"
 #include "IoStoreConfigHelpers.h"
 #include "Tasks/Task.h"
@@ -18,17 +20,6 @@ class FJsonObject;
 
 class FIoContainerMetaReader;
 class FIoStoreReaderAdapter;
-
-/** Represents a dependency relationship between two assets */
-struct FAssetDependency
-{
-	FPackageId PackageId;
-	FString PackageName;
-	bool bIsSoftReference = false; // false = hard, true = soft
-
-	FAssetDependency() = default;
-	FAssetDependency(FPackageId InId, bool bSoft) : PackageId(InId), bIsSoftReference(bSoft) {}
-};
 
 /** Represents a chunk/asset in the container */
 struct FIoStoreAssetInfo
@@ -253,18 +244,16 @@ public:
 	void WaitForBackgroundTask();
 
 	// ========================================================================
-	// Data access (thread-safe — callers hold GetDataLock())
+	// Data access
 	// ========================================================================
 
-	FCriticalSection& GetDataLock() const { return Assets.GetDataLock(); }
-	const TArray<TSharedPtr<FIoStoreAssetInfo>>& GetAllAssets() const { return Assets.GetAllAssets(); }
 
 	/**
 	 * Outcome of the last container-load pass. Check this before trusting an asset count.
 	 *
-	 * By value, and guarded by its own lock rather than GetDataLock() like the rest of this
-	 * section: the load writes these from background container tasks, so a reference would let a
-	 * paint-thread reader walk FailureReasons while FindOrAdd rehashes it.
+	 * By value, and guarded by its own lock: the load writes these from background container
+	 * tasks, so a reference would let a paint-thread reader walk FailureReasons while FindOrAdd
+	 * rehashes it.
 	 */
 	FContainerLoadStats GetContainerLoadStats() const;
 
@@ -273,43 +262,49 @@ public:
 	 * consumer can tell a whole-build file from a partial one without re-running the load.
 	 */
 	void AddContainerLoadStatsToJson(const TSharedPtr<FJsonObject>& RootObj) const;
-	const TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>>& GetChunkIdToAsset() const { return Assets.GetChunkIdToAsset(); }
-	const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>& GetPackageIdToAsset() const { return Assets.GetPackageIdToAsset(); }
-	const TMap<FPackageId, TArray<FAssetDependency>>& GetPackageIdToReferencers() const { return Assets.GetPackageIdToReferencers(); }
 	TSharedPtr<FIoContainerMetaReader> GetMetaReader() const { return MetaReader; }
 
 	/**
-	 * Find an asset by its PackageId, preferring the given container variant when the
-	 * chunk exists in both a .utoc and its .uondemandtoc twin. Thread-safe.
+	 * The graph to read from: the last published view, or the empty one if no load has finished.
+	 *
+	 * Deliberately never the collection that a load is currently filling. That is what keeps the
+	 * loading phase private to the load pipeline, and it is doing more work than it looks like:
+	 *  - the publish moves five containers out of the collection, which would be a race against
+	 *    any outside reader walking them,
+	 *  - the dependency-name resolve pass mutates assets and referencer edges in place, which
+	 *    would be a race against any outside reader copying them,
+	 *  - and neither can happen to a reader that cannot reach the collection in the first place.
+	 * Patching those individually means a lock around each one; this removes them.
+	 *
+	 * The visible consequence is that during a load the UI keeps showing the previous build
+	 * rather than a half-filled one, which is the better answer anyway. Load progress comes from
+	 * the progress callbacks, which report the collection from inside the pipeline that owns it.
+	 *
+	 * Returns a shared reference, not a raw one: an async load publishes from a worker thread
+	 * while the game thread is reading, so a caller keeps whatever it was handed.
 	 */
-	TSharedPtr<FIoStoreAssetInfo> FindAssetByPackageId(
-		const FPackageId& PackageId,
-		EContainerVariantPreference Preference);
-
-	/** Find an asset by its PackageId. Thread-safe (locks internally). */
-	TSharedPtr<FIoStoreAssetInfo> FindAssetByPackageId(const FPackageId& PackageId);
-
-	/** Find an asset by its ChunkId. Thread-safe (locks internally). */
-	TSharedPtr<FIoStoreAssetInfo> FindAssetByChunkId(const FIoChunkId& ChunkId);
-
-	/**
-	 * Container-variant tie-breaker; see FAssetCollection::ResolvePreferredVariant.
-	 * Thread-safe (locks internally), matching FindAssetByPackageId — it reads
-	 * ContainerChunkMaps, which Empty() clears when a second build is loaded.
-	 */
-	TSharedPtr<FIoStoreAssetInfo> ResolvePreferredVariant(
-		const TSharedPtr<FIoStoreAssetInfo>& InAsset,
-		EContainerVariantPreference Preference) const
+	TSharedRef<const FLoadedAssetView> ActiveGraph() const
 	{
-		FScopeLock Lock(&Assets.GetDataLock());
-		return Assets.ResolvePreferredVariant(InAsset, Preference);
+		FScopeLock Lock(&CurrentBuildLock);
+		return LoadedView.IsValid() ? LoadedView.ToSharedRef() : FLoadedAssetView::Empty();
 	}
 
 	/** Source of currently-loaded data (path or "cloud: <namespace>/<bucket>/<buildid>"). Thread-safe. */
 	FString GetLoadedBuildSource() const
 	{
-		FScopeLock Lock(&Assets.GetDataLock());
+		FScopeLock Lock(&CurrentBuildLock);
 		return LoadedBuildSource;
+	}
+
+	/**
+	 * Record which build is loaded. A setter rather than a raw assignment because the field is
+	 * written from both the game thread and the async load completion, and this is the only way
+	 * to make taking the lock not something each of the five write sites has to remember.
+	 */
+	void SetLoadedBuildSource(const FString& InSource)
+	{
+		FScopeLock Lock(&CurrentBuildLock);
+		LoadedBuildSource = InSource;
 	}
 
 	// ========================================================================
@@ -401,7 +396,36 @@ private:
 	// The cross-container result store. Owns AllAssets / ChunkIdToAsset /
 	// PackageIdToAsset / PackageIdToReferencers / ContainerChunkMaps and the
 	// data lock that guards them.
-	FAssetCollection Assets;
+	// The loading phase. Worker tasks write it; reads go through its IAssetGraph operations,
+	// which take its lock.
+	/**
+	 * The loading phase. Private to the load pipeline -- see ActiveGraph(), which never hands it
+	 * out. Shared rather than held by value because the publish replaces it wholesale.
+	 */
+	TSharedRef<FAssetCollection> Assets = MakeShared<FAssetCollection>();
+
+	/**
+	 * Guards each of the fields that say which build is loaded: the graph pointers and
+	 * LoadedBuildSource.
+	 *
+	 * Each, not all together. The view is published in one acquisition and the source string is
+	 * set in another, so a reader between the two sees the new graph with the previous source.
+	 * That is a stale status label for the width of two function calls, which is why it is left
+	 * alone; it would need the source to be committed inside the publish to be a transaction.
+	 *
+	 * It lives on the loader rather than inside the collection because it has to outlive
+	 * whichever collection is current -- a lock held inside the object being replaced cannot
+	 * guard the replacement. That is also why these fields no longer use the collection's
+	 * DataLock: once a load publishes, Assets points at a different collection with a different
+	 * DataLock, so a writer and a reader could take two different locks and both think they were
+	 * synchronised.
+	 */
+	mutable FCriticalSection CurrentBuildLock;
+
+	// The loaded phase, published once the load pipeline has finished with Assets. Held by
+	// shared pointer so a consumer that is still reading an old graph keeps a valid one when
+	// the next load replaces it.
+	TSharedPtr<const FLoadedAssetView> LoadedView;
 
 	// IoStore readers — live for the lifetime of the loaded build
 	TArray<TSharedPtr<FIoStoreReaderAdapter>> IoStoreAdapters;

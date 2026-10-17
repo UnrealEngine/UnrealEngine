@@ -129,17 +129,26 @@ public:
 	bool GetAutoCloseProgressDialogs() const { return bAutoCloseProgressDialogs; }
 
 	/**
-	 * IoStoreViewer::GetDisplayFileName against this widget's loader, taking the loader's
-	 * DataLock for the call. The name resolution itself lives in ViewerPresentation.h, which is
-	 * where its tests can reach it; this widget only supplies the lock and the map.
+	 * IoStoreViewer::GetDisplayFileName against this widget's loader. The name resolution lives
+	 * in ViewerPresentation.h, which is where its tests can reach it; this widget only supplies
+	 * the graph.
 	 *
 	 * A .uondemandtoc container has no directory index, so its chunks only ever get the
 	 * "Chunk_<hex>" placeholder; the real name lives on the .utoc twin, which shares the
 	 * PackageId.
 	 */
-	FString GetDisplayFileNameLocked(const TSharedPtr<FIoStoreAssetInfo>& AssetInfo) const;
+	FString ResolveDisplayName(const TSharedPtr<FIoStoreAssetInfo>& AssetInfo) const;
 
 private:
+	/**
+	 * Does this asset match the current search box text? Lifted out of UpdateAssetList so the
+	 * body it runs in -- a visitor called under the graph's lock -- stays short.
+	 *
+	 * @param bSearchTextIsHex whether the query can match a hex stringification at all; decided
+	 *        once per sweep because computing it per asset would allocate.
+	 */
+	bool MatchesSearchText(const TSharedPtr<FIoStoreAssetInfo>& Asset, bool bSearchTextIsHex) const;
+
 	// Menu actions
 	FReply OnLoadDirectoryClicked();
 	FReply OnRefreshClicked();

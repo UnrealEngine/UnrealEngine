@@ -90,12 +90,7 @@ namespace AssetCollectionTest
 		const FAssetCollection& Collection,
 		uint64 PackageIdValue)
 	{
-		const FPackageId Id = MakePackageId(PackageIdValue);
-		if (const TSharedPtr<FIoStoreAssetInfo>* Found = Collection.GetPackageIdToAsset().Find(Id))
-		{
-			return *Found;
-		}
-		return nullptr;
+		return Collection.FindAssetByPackageId(MakePackageId(PackageIdValue));
 	}
 
 	struct FTestResult
@@ -208,11 +203,7 @@ namespace AssetCollectionTest
 
 		// Find Root by chunkId.
 		const FIoChunkId RootChunkId = MakeChunkId(RootPkg);
-		TSharedPtr<FIoStoreAssetInfo> Root;
-		if (const TSharedPtr<FIoStoreAssetInfo>* Found = Collection.GetChunkIdToAsset().Find(RootChunkId))
-		{
-			Root = *Found;
-		}
+		const TSharedPtr<FIoStoreAssetInfo> Root = Collection.FindAssetByChunkId(RootChunkId);
 		const bool bFoundRoot = Root.IsValid();
 		Result.Report(TEXT("Root asset registered"), bFoundRoot, TEXT("ChunkIdToAsset.Find returned null"));
 		if (!bFoundRoot) return;
@@ -258,11 +249,7 @@ namespace AssetCollectionTest
 		Collection.ComputeInclusiveSizes();
 
 		const FIoChunkId RootChunkId = MakeChunkId(RootPkg);
-		TSharedPtr<FIoStoreAssetInfo> Root;
-		if (const TSharedPtr<FIoStoreAssetInfo>* Found = Collection.GetChunkIdToAsset().Find(RootChunkId))
-		{
-			Root = *Found;
-		}
+		const TSharedPtr<FIoStoreAssetInfo> Root = Collection.FindAssetByChunkId(RootChunkId);
 		Result.Report(TEXT("Root asset registered"), Root.IsValid(), TEXT("ChunkIdToAsset.Find returned null"));
 		if (!Root.IsValid()) return;
 
@@ -328,10 +315,10 @@ namespace AssetCollectionTest
 			NoTwin.IsValid() ? NoTwin->ContainerName : TEXT("null"));
 
 		// The .uondemandtoc twin registered last; the chunk map must still agree with PackageIdToAsset.
-		const TSharedPtr<FIoStoreAssetInfo>* ByChunk = Collection.GetChunkIdToAsset().Find(MakeChunkId(PairedPkg));
+		const TSharedPtr<FIoStoreAssetInfo> ByChunk = Collection.FindAssetByChunkId(MakeChunkId(PairedPkg));
 		Result.Report(TEXT("ChunkIdToAsset picks the same variant as PackageIdToAsset, independent of load order"),
-			ByChunk && *ByChunk == Paired,
-			ByChunk && ByChunk->IsValid() ? (*ByChunk)->ContainerName : TEXT("null"));
+			ByChunk == Paired,
+			ByChunk.IsValid() ? ByChunk->ContainerName : TEXT("null"));
 	}
 
 	// Each container listing a package adds the same referencer edges; Canonicalize keeps
@@ -345,22 +332,108 @@ namespace AssetCollectionTest
 		const FPackageId RefA = MakePackageId(0x4001);
 		const FPackageId RefB = MakePackageId(0x4002);
 
-		TArray<FAssetDependency>& Referencers = Collection.GetMutablePackageIdToReferencersForResolve().FindOrAdd(Target);
-		Referencers.Emplace(RefA, false);
-		Referencers.Emplace(RefA, false);
-		Referencers.Emplace(RefA, true);
-		Referencers.Emplace(RefB, false);
-		Referencers.Emplace(RefA, false);
+		Collection.AddReferencer(Target, FAssetDependency(RefA, false));
+		Collection.AddReferencer(Target, FAssetDependency(RefA, false));
+		Collection.AddReferencer(Target, FAssetDependency(RefA, true));
+		Collection.AddReferencer(Target, FAssetDependency(RefB, false));
+		Collection.AddReferencer(Target, FAssetDependency(RefA, false));
 
 		Collection.Canonicalize();
 
-		const TArray<FAssetDependency>* After = Collection.GetPackageIdToReferencers().Find(Target);
-		const bool bDeduped = After && After->Num() == 3
-			&& (*After)[0].PackageId == RefA && !(*After)[0].bIsSoftReference
-			&& (*After)[1].PackageId == RefA && (*After)[1].bIsSoftReference
-			&& (*After)[2].PackageId == RefB && !(*After)[2].bIsSoftReference;
+		const TArray<FAssetDependency> After = Collection.GetReferencersFor(Target);
+		const bool bDeduped = After.Num() == 3
+			&& After[0].PackageId == RefA && !After[0].bIsSoftReference
+			&& After[1].PackageId == RefA && After[1].bIsSoftReference
+			&& After[2].PackageId == RefB && !After[2].bIsSoftReference;
 		Result.Report(TEXT("Referencers deduplicated by (PackageId, hard/soft), order kept"), bDeduped,
-			FString::Printf(TEXT("got %d entries"), After ? After->Num() : -1));
+			FString::Printf(TEXT("got %d entries"), After.Num()));
+	}
+	// The hand-off from the loading phase to the loaded one. A view is built by moving a
+	// finished collection in, so the two things worth pinning are that nothing is lost in the
+	// move, and that a view, once published, is not affected by what happens to the collection
+	// afterwards -- that second property is the entire reason the split exists.
+	static void RunLoadedViewTest(FTestResult& Result)
+	{
+		UE_LOGF(LogAssetCollectionTest, Display, "--- Test: FLoadedAssetView publish ---");
+
+		const uint64 PairedPkg = 0x4000;
+		const uint64 PlainPkg = 0x4001;
+		const FPackageId PairedId = MakePackageId(PairedPkg);
+
+		FAssetCollection Collection;
+
+		TArray<TSharedPtr<FIoStoreAssetInfo>> UtocAssets;
+		UtocAssets.Add(MakeAsset(PairedPkg, TEXT("pakchunk1-WindowsClient.utoc"), 10, 10));
+		UtocAssets.Add(MakeAsset(PlainPkg, TEXT("pakchunk1-WindowsClient.utoc"), 20, 20));
+		RegisterContainer(Collection, TEXT("pakchunk1-WindowsClient.utoc"), MoveTemp(UtocAssets));
+
+		TArray<TSharedPtr<FIoStoreAssetInfo>> OnDemandAssets;
+		OnDemandAssets.Add(MakeAsset(PairedPkg, TEXT("pakchunk1-WindowsClient.uondemandtoc"), 10, 10));
+		RegisterContainer(Collection, TEXT("pakchunk1-WindowsClient.uondemandtoc"), MoveTemp(OnDemandAssets));
+
+		Collection.AddReferencer(PairedId, FAssetDependency(MakePackageId(PlainPkg), false));
+
+		Collection.Canonicalize();
+
+		const int32 CountBefore = Collection.GetAssetCount();
+		const TSharedPtr<FIoStoreAssetInfo> CanonicalBefore = Collection.FindAssetByPackageId(PairedId);
+
+		TSharedRef<const FLoadedAssetView> View = MakeShared<const FLoadedAssetView>(MoveTemp(Collection));
+
+		// Every container the interface exposes has to survive the move, not just the asset
+		// array: a view missing one map would answer most questions correctly and fail only on
+		// the feature that uses that map.
+		Result.Report(TEXT("View holds every asset the collection did"),
+			View->GetAssetCount() == CountBefore,
+			FString::Printf(TEXT("before %d, after %d"), CountBefore, View->GetAssetCount()));
+
+		Result.Report(TEXT("View resolves the same canonical asset by package id"),
+			View->FindAssetByPackageId(PairedId) == CanonicalBefore,
+			TEXT("package id lookup disagrees with the collection"));
+
+		Result.Report(TEXT("View resolves by chunk id"),
+			View->FindAssetByChunkId(MakeChunkId(PairedPkg)) == CanonicalBefore,
+			TEXT("chunk id lookup returned a different asset"));
+
+		Result.Report(TEXT("View kept the referencer edges"),
+			View->GetReferencersFor(PairedId).Num() == 1,
+			FString::Printf(TEXT("got %d"), View->GetReferencersFor(PairedId).Num()));
+
+		// ContainerChunkMaps is the one only the variant tie-breaker reads, so this is what
+		// catches it being left behind in the move.
+		const TSharedPtr<FIoStoreAssetInfo> AsOnDemand =
+			View->ResolvePreferredVariant(CanonicalBefore, EContainerVariantPreference::OnDemandToc);
+		Result.Report(TEXT("View resolves the .uondemandtoc twin"),
+			AsOnDemand.IsValid() && AsOnDemand->ContainerName == TEXT("pakchunk1-WindowsClient.uondemandtoc"),
+			AsOnDemand.IsValid() ? AsOnDemand->ContainerName : TEXT("null"));
+
+		// The source was moved from, so the loader must not publish it again -- it allocates a
+		// fresh collection for the next load. Asserted because an emptied-but-reused collection
+		// would silently produce a build that looks loaded and contains nothing.
+		Result.Report(TEXT("Moved-from collection is left empty"),
+			Collection.GetAssetCount() == 0,
+			FString::Printf(TEXT("got %d"), Collection.GetAssetCount()));
+
+		// What the split is for: whatever the next load does to the collection, a consumer still
+		// holding this view keeps the graph it was handed. The collection is already empty
+		// after the move, so loading into it again is exactly what the next load does.
+		TArray<TSharedPtr<FIoStoreAssetInfo>> ReloadAssets;
+		ReloadAssets.Add(MakeAsset(0x4002, TEXT("pakchunk9-WindowsClient.utoc"), 30, 30));
+		RegisterContainer(Collection, TEXT("pakchunk9-WindowsClient.utoc"), MoveTemp(ReloadAssets));
+		Collection.Canonicalize();
+
+		Result.Report(TEXT("Published view is unaffected by a reload into the collection"),
+			View->GetAssetCount() == CountBefore && View->FindAssetByPackageId(PairedId) == CanonicalBefore,
+			FString::Printf(TEXT("view now reports %d assets"), View->GetAssetCount()));
+
+		// The pre-load placeholder. Callers get a real graph that answers everything with
+		// nothing, rather than a null they each have to remember to check.
+		TSharedRef<const FLoadedAssetView> EmptyView = FLoadedAssetView::Empty();
+		Result.Report(TEXT("The empty view is usable and empty"),
+			EmptyView->GetAssetCount() == 0
+				&& !EmptyView->FindAssetByPackageId(PairedId).IsValid()
+				&& EmptyView->GetReferencersFor(PairedId).Num() == 0,
+			TEXT("the empty view answered something"));
 	}
 } // namespace AssetCollectionTest
 
@@ -377,6 +450,7 @@ bool RunTestAssetCollectionUnit()
 	AssetCollectionTest::RunCrossContainerFallbackTest(Result);
 	AssetCollectionTest::RunVariantResolveTest(Result);
 	AssetCollectionTest::RunReferencerDedupeTest(Result);
+	AssetCollectionTest::RunLoadedViewTest(Result);
 
 	UE_LOGF(LogAssetCollectionTest, Display, "========================================");
 	UE_LOGF(LogAssetCollectionTest, Display, "Summary: %d passed, %d failed", Result.NumPassed, Result.NumFailed);

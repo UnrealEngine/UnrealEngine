@@ -11,10 +11,9 @@
 struct FGraphNode
 {
 	TSharedPtr<FIoStoreAssetInfo> AssetInfo;
-	// Resolved once at node-creation time, which runs under the loader's DataLock. Painting,
-	// tooltips and search read this instead of looking the name up in the loader's borrowed
-	// maps: OnPaint runs every frame including while a load is rebuilding those maps, so a
-	// lookup there would race with Canonicalize()'s Empty() and the worker threads' Add().
+	// Resolved once at node-creation time. Painting, tooltips and search read this rather than
+	// looking the name up again: OnPaint runs every frame, and a per-node graph lookup there
+	// would be a lock acquisition per node per frame on a graph that can still be loading.
 	FString DisplayName;
 	FVector2D Position;
 	FVector2D Size;
@@ -53,12 +52,8 @@ public:
 	void Construct(const FArguments& InArgs);
 	virtual ~SDependencyGraphPanel();
 
-	/**
-	 * Rebuild the graph from a root asset. InPackageIdToAsset must outlive the panel
-	 * (or until the next RebuildGraph). Pass nullptr to clear.
-	 */
+	/** Rebuild the graph from a root asset, resolving edges through the bound graph. */
 	void RebuildGraph(TSharedPtr<FIoStoreAssetInfo> RootAsset,
-		const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>* InPackageIdToAsset,
 		int32 DepthLimit,
 		int32 ReferencerDepthLimit = 0);
 
@@ -66,8 +61,8 @@ public:
 	void RebuildGraphAllAssets(const TArray<TSharedPtr<FIoStoreAssetInfo>>& Assets,
 		TSharedPtr<FIoStoreAssetInfo> SelectedAsset);
 
-	/** Rebuild graph showing container dependencies */
-	void RebuildGraphContainers(const TArray<TSharedPtr<FIoStoreAssetInfo>>& AllAssets);
+	/** Rebuild graph showing container dependencies, over every asset in the bound graph. */
+	void RebuildGraphContainers();
 
 	/** Zoom to fit all nodes */
 	void ZoomToFit();
@@ -106,30 +101,19 @@ public:
 	FText GetTooltipText() const;
 
 	/**
-	 * Bind the lookup maps by pointer. Owner (FIoStoreLoader) keeps them alive for the
-	 * panel's lifetime, so we store const refs via pointer instead of deep-copying the
-	 * whole map on every selection (a million-entry TMap copy used to dominate selection
-	 * latency). Pass nullptr to clear.
+	 * Bind the graph the panel resolves asset lookups, referencers and display names against.
+	 *
+	 * Shared ownership, not a borrowed pointer: the panel keeps whatever it was given alive for
+	 * as long as it holds it, so a reload -- which publishes a brand new view rather than
+	 * rewriting this one -- cannot pull the graph out from under a rebuild in progress. Pass
+	 * null to clear.
+	 *
+	 * This replaced two raw map pointers plus two owner-bound resolver TFunctions. All four
+	 * existed only because the panel had no safe way to reach the loader's data; the maps were
+	 * valid solely while the owner held DataLock, and nothing failed when it didn't.
 	 */
-	// Invariant for all three borrowed accessors below: the panel reads the loader's maps on
-	// the game thread only, between loads. A load in flight can Empty() them underneath it.
-	void SetPackageIdToAssetMap(const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>* InMap) { PackageIdToAssetPtr = InMap; }
-	void SetReferencerMap(const TMap<FPackageId, TArray<FAssetDependency>>* InReferencerMap) { PackageIdToReferencersPtr = InReferencerMap; }
+	void SetAssetGraph(TSharedPtr<const IAssetGraph> InGraph) { Graph = MoveTemp(InGraph); }
 
-	/**
-	 * Resolves a canonical asset to the variant in the preferred container type. Bound by
-	 * the owner (which holds the FAssetCollection) so the panel stays decoupled from it.
-	 */
-	/**
-	 * Resolves an asset's display name while holding the loader's DataLock. Bound by the owner
-	 * so user-triggered paths (clipboard copy) can resolve a name safely; node labels use the
-	 * cached FGraphNode::DisplayName instead and need no lookup at all.
-	 */
-	using FDisplayNameResolver = TFunction<FString(const TSharedPtr<FIoStoreAssetInfo>&)>;
-	void SetDisplayNameResolver(FDisplayNameResolver InResolver) { DisplayNameResolver = MoveTemp(InResolver); }
-
-	using FVariantResolver = TFunction<TSharedPtr<FIoStoreAssetInfo>(const TSharedPtr<FIoStoreAssetInfo>&, EContainerVariantPreference)>;
-	void SetVariantResolver(FVariantResolver InResolver) { VariantResolver = MoveTemp(InResolver); }
 	void SetContainerVariantPreference(EContainerVariantPreference InPreference) { ContainerVariantPreference = InPreference; }
 
 private:
@@ -141,7 +125,6 @@ private:
 	/** Recursively create nodes for referencers */
 	void CreateReferencerNodes(TSharedPtr<FGraphNode> ChildNode, TSharedPtr<FIoStoreAssetInfo> ChildAsset,
 		int32 CurrentDepth, int32 MaxDepth, TMap<FPackageId, TSharedPtr<FGraphNode>>& CreatedNodes,
-		const TMap<FPackageId, TArray<FAssetDependency>>& ReferencerMap,
 		float& CurrentX, float& CurrentY, bool bIsRootCall = false);
 
 	/** Draw a node */
@@ -161,13 +144,13 @@ private:
 	 */
 	FString DisplayNameFor(const TSharedPtr<FIoStoreAssetInfo>& InAsset) const
 	{
-		return IoStoreViewer::GetDisplayFileName(InAsset, PackageIdToAssetPtr);
+		return IoStoreViewer::GetDisplayFileName(InAsset, Graph.Get());
 	}
 
 	/**
-	 * Null-safe lookup against the bound asset map, with the container-variant
-	 * tie-breaker applied. Returns by value (not a pointer into the map) because the
-	 * preferred variant lives in a different map than the canonical entry.
+	 * Null-safe lookup against the bound graph, with the container-variant tie-breaker applied.
+	 * Both steps happen under one lock inside the graph, so no caller can observe a half-built
+	 * state between them.
 	 */
 	TSharedPtr<FIoStoreAssetInfo> LookupAsset(const FPackageId& PackageId) const
 	{
@@ -176,23 +159,9 @@ private:
 
 	TSharedPtr<FIoStoreAssetInfo> LookupAsset(const FPackageId& PackageId, EContainerVariantPreference Preference) const
 	{
-		if (!PackageIdToAssetPtr)
-		{
-			return nullptr;
-		}
-		const TSharedPtr<FIoStoreAssetInfo>* Found = PackageIdToAssetPtr->Find(PackageId);
-		if (!Found || !Found->IsValid())
-		{
-			return nullptr;
-		}
-		// The resolver returns its input when the asset is already the preferred variant; checking here
-		// first keeps the TFunction and weak-pointer pin off the per-edge path of the container graph.
-		const bool bIsPreferredVariant = (*Found)->IsOnDemandContainer() == (Preference == EContainerVariantPreference::OnDemandToc);
-		return (VariantResolver && !bIsPreferredVariant) ? VariantResolver(*Found, Preference) : *Found;
+		return Graph.IsValid() ? Graph->FindAssetByPackageId(PackageId, Preference) : nullptr;
 	}
 
-	FVariantResolver VariantResolver;
-	FDisplayNameResolver DisplayNameResolver;
 	EContainerVariantPreference ContainerVariantPreference = EContainerVariantPreference::Utoc;
 
 	/** All nodes in the graph */
@@ -207,13 +176,8 @@ private:
 	/** Root node */
 	TSharedPtr<FGraphNode> RootNode;
 
-	/**
-	 * Bound (not owned) lookup maps. The loader owns the underlying maps; we just borrow
-	 * pointers to them. Stored as const pointers so RebuildGraph doesn't deep-copy
-	 * a million+ entries on every selection.
-	 */
-	const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>* PackageIdToAssetPtr = nullptr;
-	const TMap<FPackageId, TArray<FAssetDependency>>* PackageIdToReferencersPtr = nullptr;
+	/** The graph every lookup goes through. Shared, so holding it is enough to keep it valid. */
+	TSharedPtr<const IAssetGraph> Graph;
 
 	/** View transform */
 	FVector2D ViewOffset;

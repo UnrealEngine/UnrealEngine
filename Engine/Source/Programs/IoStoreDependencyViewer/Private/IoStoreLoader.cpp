@@ -59,29 +59,6 @@ FLoadingProgressCallbacks FLoadingProgressCallbacks::CreateConsoleCallbacks()
 // Data access
 // ============================================================================
 
-TSharedPtr<FIoStoreAssetInfo> FIoStoreLoader::FindAssetByPackageId(const FPackageId& PackageId)
-{
-	FScopeLock Lock(&Assets.GetDataLock());
-	const TSharedPtr<FIoStoreAssetInfo>* Found = Assets.GetPackageIdToAsset().Find(PackageId);
-	return Found ? *Found : nullptr;
-}
-
-TSharedPtr<FIoStoreAssetInfo> FIoStoreLoader::FindAssetByPackageId(
-	const FPackageId& PackageId,
-	EContainerVariantPreference Preference)
-{
-	FScopeLock Lock(&Assets.GetDataLock());
-	const TSharedPtr<FIoStoreAssetInfo>* Found = Assets.GetPackageIdToAsset().Find(PackageId);
-	return Found ? Assets.ResolvePreferredVariant(*Found, Preference) : nullptr;
-}
-
-TSharedPtr<FIoStoreAssetInfo> FIoStoreLoader::FindAssetByChunkId(const FIoChunkId& ChunkId)
-{
-	FScopeLock Lock(&Assets.GetDataLock());
-	const TSharedPtr<FIoStoreAssetInfo>* Found = Assets.GetChunkIdToAsset().Find(ChunkId);
-	return Found ? *Found : nullptr;
-}
-
 // ============================================================================
 // ClearData / WaitForBackgroundTask
 // ============================================================================
@@ -91,7 +68,14 @@ void FIoStoreLoader::ClearData()
 	// Wait for any in-flight operation before clearing
 	WaitForBackgroundTask();
 
-	Assets.Empty();
+	// Both phases, or this clears nothing a reader can see: after a load the data lives in the
+	// view and the collection is already empty. IoStoreAdapters/MetaReader are released below,
+	// so a surviving view would also be backed by closed readers.
+	{
+		FScopeLock Lock(&CurrentBuildLock);
+		LoadedView.Reset();
+	}
+	Assets->Empty();
 
 	// Close all file handles to release locks
 	IoStoreAdapters.Empty();
@@ -120,7 +104,7 @@ void FIoStoreLoader::ClearData()
 	CloudBuildId.Empty();
 	CloudProxyUrl.Empty();
 	BaseDownloadDirectory.Empty();
-	LoadedBuildSource.Empty();
+	SetLoadedBuildSource(FString());
 }
 
 void FIoStoreLoader::WaitForBackgroundTask()
@@ -299,6 +283,15 @@ bool FIoStoreLoader::LoadMetaData(const FString& DirectoryPath)
 
 bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath, const FLoadingProgressCallbacks& Callbacks)
 {
+	// Drop the previous build the moment this one starts. Every load goes through here, so this
+	// is what makes the phase rule a single rule: ActiveGraph() is the collection while a load
+	// is running and the view once it has published, and no caller has to work out which.
+	// Consumers still holding the old view keep it -- they own a reference to it.
+	{
+		FScopeLock Lock(&CurrentBuildLock);
+		LoadedView.Reset();
+	}
+
 	// Before the first early return, not next to the counting below: this function can bail on a
 	// partial cloud download without attempting a container, and GetContainerLoadStats() promises
 	// the outcome of the LAST pass -- stale numbers from a previous build would be read as this
@@ -444,7 +437,7 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 
 				FString ErrorMsg;
 				FString WarningMsg;
-				const bool bHeaderLoaded = Task->Run(Assets, MetaReader, ErrorMsg, WarningMsg);
+				const bool bHeaderLoaded = Task->Run(*Assets, MetaReader, ErrorMsg, WarningMsg);
 
 				if (!ErrorMsg.IsEmpty())
 				{
@@ -578,7 +571,7 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 			FPlatformProcess::Sleep(0.016f);
 		}
 
-		UE_LOGF(LogIoStoreDependencyViewer, Display, "All container tasks completed. Total assets loaded: %d", Assets.GetAllAssets().Num());
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "All container tasks completed. Total assets loaded: %d", ActiveGraph()->GetAssetCount());
 
 		// Final sequential retry pass for containers that failed header load during parallel phase.
 		// Runs one-at-a-time (no concurrent zen.exe contention) with exponential backoff to let
@@ -642,7 +635,7 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 				}
 				if (Callbacks.OnTick) { Callbacks.OnTick(); }
 
-				if (Failed->RetryHeaderRead(Assets, MetaReader, MaxFinalRetries))
+				if (Failed->RetryHeaderRead(*Assets, MetaReader, MaxFinalRetries))
 				{
 					++RecoveredCount;
 				}
@@ -702,7 +695,7 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 		Callbacks.OnProgressText(TEXT("Computing dependency sizes..."));
 	}
 	if (Callbacks.OnTick) { Callbacks.OnTick(); }
-	Assets.Canonicalize();
+	Assets->Canonicalize();
 
 	// Dependency-name resolution runs AFTER both utoc and on-demand containers
 	// load AND after Canonicalize — that way it sees the full asset set (so
@@ -720,20 +713,20 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 		int32 TotalDeps = 0;
 		int32 ResolvedCount = 0;
 
-		for (const TSharedPtr<FIoStoreAssetInfo>& Asset : Assets.GetAllAssets())
+		Assets->ForEachAsset([&TotalDeps](const TSharedPtr<FIoStoreAssetInfo>& Asset)
 		{
 			TotalDeps += Asset->HardDependencies.Num() + Asset->SoftDependencies.Num();
-		}
+		});
 
 		// Resolves Dep.PackageName from PackageIdToAsset, falling back to MetaReader,
 		// then to a hex string of the PackageId. Returns true if a real name was found.
 		auto ResolveDepName = [this](FAssetDependency& Dep) -> bool
 		{
-			if (const TSharedPtr<FIoStoreAssetInfo>* AssetPtr = Assets.GetPackageIdToAsset().Find(Dep.PackageId))
+			if (const TSharedPtr<FIoStoreAssetInfo> AssetPtr = Assets->FindAssetByPackageId(Dep.PackageId))
 			{
-				if (AssetPtr->IsValid())
+				if (AssetPtr.IsValid())
 				{
-					Dep.PackageName = (*AssetPtr)->FileName;
+					Dep.PackageName = AssetPtr->FileName;
 					return true;
 				}
 			}
@@ -760,7 +753,7 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 		// Throttle progress reporting to once per ~25k assets — UI doesn't need 100 updates/sec.
 		constexpr int32 ProgressReportInterval = 25000;
 		int32 ProcessedAssets = 0;
-		for (const TSharedPtr<FIoStoreAssetInfo>& Asset : Assets.GetAllAssets())
+		Assets->ForEachAssetForResolve([&](FIoStoreAssetInfo& Asset)
 		{
 			ProcessedAssets++;
 
@@ -771,29 +764,26 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 				{
 					Callbacks.OnProgressText(FString::Printf(
 						TEXT("Resolving names: %d/%d assets (%.1f%% resolved)"),
-						ProcessedAssets, Assets.GetAllAssets().Num(), ProgressPercent));
+						ProcessedAssets, Assets->GetAssetCount(), ProgressPercent));
 				}
 			}
 
-			for (FAssetDependency& HardDep : Asset->HardDependencies)
+			for (FAssetDependency& HardDep : Asset.HardDependencies)
 			{
 				if (ResolveDepName(HardDep)) { ResolvedCount++; }
 			}
-			for (FAssetDependency& SoftDep : Asset->SoftDependencies)
+			for (FAssetDependency& SoftDep : Asset.SoftDependencies)
 			{
 				if (ResolveDepName(SoftDep)) { ResolvedCount++; }
 			}
-		}
+		});
 
 		// Reverse-dependency map. Successful resolution count isn't tracked here — these
 		// reference the same packages already counted above.
-		for (auto& Pair : Assets.GetMutablePackageIdToReferencersForResolve())
+		Assets->ForEachReferencerForResolve([&ResolveDepName](FAssetDependency& Referencer)
 		{
-			for (FAssetDependency& Referencer : Pair.Value)
-			{
-				ResolveDepName(Referencer);
-			}
-		}
+			ResolveDepName(Referencer);
+		});
 
 		float ResolvePercent = TotalDeps > 0 ? (100.0f * ResolvedCount / TotalDeps) : 0.0f;
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "Resolved %d out of %d dependency names (%.1f%%)",
@@ -807,7 +797,23 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 	}
 
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "Computing inclusive dep sizes...");
-	Assets.ComputeInclusiveSizes();
+	Assets->ComputeInclusiveSizes();
+
+	// Publish the loaded phase. Everything that writes Assets is done: the container tasks have
+	// joined, Canonicalize() has run, and dependency-name resolution (which mutates referencers)
+	// finished above. Moving the containers out leaves Assets empty, which is correct -- the next
+	// load starts from nothing, and any consumer still reading the previous view keeps it alive
+	// through its own shared pointer.
+	{
+		FScopeLock Lock(&CurrentBuildLock);
+		LoadedView = MakeShared<const FLoadedAssetView>(MoveTemp(*Assets));
+
+		// A fresh collection rather than the moved-from one. Reusing an emptied collection would
+		// work, but it leaves an object around whose contents just silently went away; the next
+		// load starting from a new one means a stale read of this pointer cannot answer 0.
+		Assets = MakeShared<FAssetCollection>();
+	}
+	const int32 PublishedAssetCount = ActiveGraph()->GetAssetCount();
 
 	// Derived here, after both the resident and on-demand passes have finished counting. bFinished
 	// goes up with it, so IsComplete() only starts answering once there is an answer to give.
@@ -844,9 +850,9 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 			// coverage figure, and Loaded is not one (a .uondemandtoc counts as a single failure
 			// however many of its containers still contributed assets).
 			Callbacks.OnProgressText(FinalStats.IsComplete()
-				? FString::Printf(TEXT("Complete! Loaded %d total assets."), Assets.GetAllAssets().Num())
+				? FString::Printf(TEXT("Complete! Loaded %d total assets."), PublishedAssetCount)
 				: FString::Printf(TEXT("PARTIAL! Loaded %d assets; %d of %d containers failed."),
-					Assets.GetAllAssets().Num(), FinalStats.Failed, FinalStats.Attempted));
+					PublishedAssetCount, FinalStats.Failed, FinalStats.Attempted));
 		}
 	}
 	if (Callbacks.OnTick) { Callbacks.OnTick(); }
@@ -865,7 +871,7 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 		// Error, not Warning: the asset count above looks like a whole build and is not one.
 		UE_LOGF(LogIoStoreDependencyViewer, Error,
 			"PARTIAL LOAD: %d of %d containers failed. The %d assets loaded cover only part of this build.",
-			FinalStats.Failed, FinalStats.Attempted, Assets.GetAllAssets().Num());
+			FinalStats.Failed, FinalStats.Attempted, PublishedAssetCount);
 		for (const TPair<FString, int32>& Reason : FinalStats.FailureReasons)
 		{
 			UE_LOGF(LogIoStoreDependencyViewer, Error, "  %d container(s): %ls", Reason.Value, *Reason.Key);
@@ -950,7 +956,7 @@ bool FIoStoreLoader::ProcessOnDemandContainerView(const ContainerViewT& Containe
 		CloudContext);
 
 	// The caller records the failure, once per TOC file -- see the @return note on the declaration.
-	return Task.LoadFromView(ContainerView, Assets, MetaReader);
+	return Task.LoadFromView(ContainerView, *Assets, MetaReader);
 }
 
 void FIoStoreLoader::LoadOnDemandTocV1(const FString& TocFile, const FString& DirectoryPath, const TMap<FGuid, FAES::FAESKey>& EncryptionKeys)
@@ -1138,11 +1144,12 @@ bool FIoStoreLoader::LoadFromDirectorySync(const FString& DirectoryPath, const F
 
 	LoadAllContainersWithProgress(DirectoryPath, Callbacks);
 
-	UE_LOGF(LogIoStoreDependencyViewer, Display, "Loaded %d total assets/chunks", Assets.GetAllAssets().Num());
+	const int32 LoadedAssetCount = ActiveGraph()->GetAssetCount();
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Loaded %d total assets/chunks", LoadedAssetCount);
 
-	LoadedBuildSource = FString::Printf(TEXT("Local: %s"), *DirectoryPath);
+	SetLoadedBuildSource(FString::Printf(TEXT("Local: %s"), *DirectoryPath));
 
-	return Assets.GetAllAssets().Num() > 0;
+	return LoadedAssetCount > 0;
 }
 
 bool FIoStoreLoader::LoadCloudBuildSync(const IoStoreConfig::FCloudBuildConfig& Config, const FLoadingProgressCallbacks& Callbacks)
@@ -1201,11 +1208,11 @@ bool FIoStoreLoader::LoadCloudBuildSync(const IoStoreConfig::FCloudBuildConfig& 
 
 	if (LoadFromDirectorySync(Config.DownloadDirectory, Callbacks))
 	{
-		LoadedBuildSource = FString::Printf(TEXT("Cloud: %s/%s/%s"), *Config.Namespace, *Config.BucketId, *Config.BuildId);
+		SetLoadedBuildSource(FString::Printf(TEXT("Cloud: %s/%s/%s"), *Config.Namespace, *Config.BucketId, *Config.BuildId));
 		return true;
 	}
 
-	LoadedBuildSource.Empty();
+	SetLoadedBuildSource(FString());
 	return false;
 }
 
@@ -1243,7 +1250,7 @@ static TSharedPtr<FJsonObject> BuildAssetJsonObject(const FIoStoreAssetInfo& Ass
 
 // deps.json keys assets by ChunkId, so a chunk listed by both a .utoc and its .uondemandtoc twin
 // keeps one entry. Tag sets exist only on the .uondemandtoc side, so fold the twin's tags in.
-static TSharedPtr<FJsonObject> BuildChunkAssetJsonObject(const FAssetCollection& InAssets, const TSharedPtr<FIoStoreAssetInfo>& Asset)
+static TSharedPtr<FJsonObject> BuildChunkAssetJsonObject(const IAssetGraph& InAssets, const TSharedPtr<FIoStoreAssetInfo>& Asset)
 {
 	TSharedPtr<FJsonObject> AssetObj = BuildAssetJsonObject(*Asset);
 	const TSharedPtr<FIoStoreAssetInfo> Twin = InAssets.ResolvePreferredVariant(Asset,
@@ -1267,7 +1274,7 @@ static TSharedPtr<FJsonObject> BuildChunkAssetJsonObject(const FAssetCollection&
 
 static TSharedPtr<FJsonObject> BuildDependencyJsonObject(
 	const FIoStoreAssetInfo& Asset,
-	const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>& InPackageIdToAsset)
+	const IAssetGraph& InGraph)
 {
 	TSharedPtr<FJsonObject> DepObj = MakeShared<FJsonObject>();
 	TArray<TSharedPtr<FJsonValue>> HardDeps;
@@ -1280,10 +1287,10 @@ static TSharedPtr<FJsonObject> BuildDependencyJsonObject(
 	// resolved it during load, else the hex PackageId fallback).
 	for (const FAssetDependency& Dep : Asset.HardDependencies)
 	{
-		const TSharedPtr<FIoStoreAssetInfo>* DepAsset = InPackageIdToAsset.Find(Dep.PackageId);
-		if (DepAsset && DepAsset->IsValid())
+		const TSharedPtr<FIoStoreAssetInfo> DepAsset = InGraph.FindAssetByPackageId(Dep.PackageId);
+		if (DepAsset.IsValid())
 		{
-			HardDeps.Add(MakeShared<FJsonValueString>(LexToString((*DepAsset)->ChunkId)));
+			HardDeps.Add(MakeShared<FJsonValueString>(LexToString(DepAsset->ChunkId)));
 		}
 		else
 		{
@@ -1293,10 +1300,10 @@ static TSharedPtr<FJsonObject> BuildDependencyJsonObject(
 
 	for (const FAssetDependency& Dep : Asset.SoftDependencies)
 	{
-		const TSharedPtr<FIoStoreAssetInfo>* DepAsset = InPackageIdToAsset.Find(Dep.PackageId);
-		if (DepAsset && DepAsset->IsValid())
+		const TSharedPtr<FIoStoreAssetInfo> DepAsset = InGraph.FindAssetByPackageId(Dep.PackageId);
+		if (DepAsset.IsValid())
 		{
-			SoftDeps.Add(MakeShared<FJsonValueString>(LexToString((*DepAsset)->ChunkId)));
+			SoftDeps.Add(MakeShared<FJsonValueString>(LexToString(DepAsset->ChunkId)));
 		}
 		else
 		{
@@ -1360,9 +1367,7 @@ void FIoStoreLoader::AddContainerLoadStatsToJson(const TSharedPtr<FJsonObject>& 
 
 bool FIoStoreLoader::ExportAssetsToJsonSync(const FString& OutputPath)
 {
-	FScopeLock Lock(&Assets.GetDataLock());
-
-	if (Assets.GetAllAssets().Num() == 0)
+	if (ActiveGraph()->GetAssetCount() == 0)
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Warning, "No assets loaded for export");
 		return false;
@@ -1376,13 +1381,13 @@ bool FIoStoreLoader::ExportAssetsToJsonSync(const FString& OutputPath)
 	// hold duplicate keys. So the two exports legitimately report different entry counts, and
 	// anything summing sizes from this file must group by containerName first.
 	TArray<TSharedPtr<FJsonValue>> AssetArray;
-	for (const TSharedPtr<FIoStoreAssetInfo>& Asset : Assets.GetAllAssets())
+	ActiveGraph()->ForEachAsset([&AssetArray](const TSharedPtr<FIoStoreAssetInfo>& Asset)
 	{
 		if (!Asset.IsValid())
-			continue;
+			return;
 
 		AssetArray.Add(MakeShared<FJsonValueObject>(BuildAssetJsonObject(*Asset)));
-	}
+	});
 
 	TSharedPtr<FJsonObject> RootObj = MakeShared<FJsonObject>();
 	RootObj->SetArrayField(TEXT("assets"), AssetArray);
@@ -1406,7 +1411,7 @@ bool FIoStoreLoader::ExportAssetsToJsonSync(const FString& OutputPath)
 		return false;
 	}
 
-	UE_LOGF(LogIoStoreDependencyViewer, Display, "Exported %d assets to: %ls", Assets.GetAllAssets().Num(), *OutputPath);
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Exported %d assets to: %ls", ActiveGraph()->GetAssetCount(), *OutputPath);
 	return true;
 }
 
@@ -1416,9 +1421,11 @@ bool FIoStoreLoader::ExportAssetsToJsonSync(const FString& OutputPath)
 
 bool FIoStoreLoader::ExportDepsToJsonSync(const FString& OutputPath, const FString& RootPackage, int32 Depth)
 {
-	FScopeLock Lock(&Assets.GetDataLock());
-
-	if (Assets.GetAllAssets().Num() == 0)
+	// One pin for the whole export. Re-pinning per asset would take the swap lock millions of
+	// times, and worse, a load finishing midway could hand the second half of the file a
+	// different graph than the first.
+	const TSharedRef<const IAssetGraph> Graph = ActiveGraph();
+	if (Graph->GetAssetCount() == 0)
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Warning, "No assets loaded for export");
 		return false;
@@ -1438,21 +1445,21 @@ bool FIoStoreLoader::ExportDepsToJsonSync(const FString& OutputPath, const FStri
 		// entries than the file holds. BuildChunkAssetJsonObject already folds the other
 		// variant's tags in, so nothing is lost by skipping it.
 		int32 NumExported = 0;
-		for (const TSharedPtr<FIoStoreAssetInfo>& Asset : Assets.GetAllAssets())
+		Graph->ForEachAsset([&](const TSharedPtr<FIoStoreAssetInfo>& Asset)
 		{
 			if (!Asset.IsValid())
-				continue;
+				return;
 
-			if (Assets.GetChunkIdToAsset().FindRef(Asset->ChunkId) != Asset)
-				continue;
+			if (Graph->FindAssetByChunkId(Asset->ChunkId) != Asset)
+				return;
 
-			AssetsMap->SetObjectField(LexToString(Asset->ChunkId), BuildChunkAssetJsonObject(Assets, Asset));
-			DepsMap->SetObjectField(LexToString(Asset->ChunkId), BuildDependencyJsonObject(*Asset, Assets.GetPackageIdToAsset()));
+			AssetsMap->SetObjectField(LexToString(Asset->ChunkId), BuildChunkAssetJsonObject(*Graph, Asset));
+			DepsMap->SetObjectField(LexToString(Asset->ChunkId), BuildDependencyJsonObject(*Asset, *Graph));
 			++NumExported;
-		}
+		});
 		UE_LOGF(LogIoStoreDependencyViewer, Display,
 			"Exporting %d chunk(s) (%d asset entries collapsed to their canonical container variant)",
-			NumExported, Assets.GetAllAssets().Num() - NumExported);
+			NumExported, Graph->GetAssetCount() - NumExported);
 
 		RootObj->SetObjectField(TEXT("assets"), AssetsMap);
 		RootObj->SetObjectField(TEXT("dependencies"), DepsMap);
@@ -1461,14 +1468,7 @@ bool FIoStoreLoader::ExportDepsToJsonSync(const FString& OutputPath, const FStri
 	{
 		TSharedPtr<FIoStoreAssetInfo> RootAsset = nullptr;
 
-		for (const TSharedPtr<FIoStoreAssetInfo>& Asset : Assets.GetAllAssets())
-		{
-			if (Asset.IsValid() && Asset->PackageName == RootPackage)
-			{
-				RootAsset = Asset;
-				break;
-			}
-		}
+		RootAsset = Graph->FindAssetByPackageName(RootPackage);
 
 		if (!RootAsset.IsValid())
 		{
@@ -1493,23 +1493,23 @@ bool FIoStoreLoader::ExportDepsToJsonSync(const FString& OutputPath, const FStri
 
 			VisitedChunks.Add(CurrentChunkId);
 
-			const TSharedPtr<FIoStoreAssetInfo>* AssetPtr = Assets.GetChunkIdToAsset().Find(CurrentChunkId);
-			if (!AssetPtr || !AssetPtr->IsValid())
+			const TSharedPtr<FIoStoreAssetInfo> AssetPtr = Graph->FindAssetByChunkId(CurrentChunkId);
+			if (!AssetPtr.IsValid())
 				continue;
 
-			const TSharedPtr<FIoStoreAssetInfo>& Asset = *AssetPtr;
+			const TSharedPtr<FIoStoreAssetInfo>& Asset = AssetPtr;
 			int32 CurrentDepth = ChunkDepths[CurrentChunkId];
 
-			AssetsMap->SetObjectField(LexToString(CurrentChunkId), BuildChunkAssetJsonObject(Assets, Asset));
+			AssetsMap->SetObjectField(LexToString(CurrentChunkId), BuildChunkAssetJsonObject(*Graph, Asset));
 
 			if (Depth == -1 || CurrentDepth < Depth)
 			{
 				for (const FAssetDependency& Dep : Asset->HardDependencies)
 				{
-					const TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = Assets.GetPackageIdToAsset().Find(Dep.PackageId);
-					if (DepAssetPtr && DepAssetPtr->IsValid())
+					const TSharedPtr<FIoStoreAssetInfo> DepAssetPtr = Graph->FindAssetByPackageId(Dep.PackageId);
+					if (DepAssetPtr && DepAssetPtr.IsValid())
 					{
-						FIoChunkId DepChunkId = (*DepAssetPtr)->ChunkId;
+						FIoChunkId DepChunkId = DepAssetPtr->ChunkId;
 						if (!VisitedChunks.Contains(DepChunkId) && !ChunkDepths.Contains(DepChunkId))
 						{
 							Queue.Enqueue(DepChunkId);
@@ -1520,10 +1520,10 @@ bool FIoStoreLoader::ExportDepsToJsonSync(const FString& OutputPath, const FStri
 
 				for (const FAssetDependency& Dep : Asset->SoftDependencies)
 				{
-					const TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = Assets.GetPackageIdToAsset().Find(Dep.PackageId);
-					if (DepAssetPtr && DepAssetPtr->IsValid())
+					const TSharedPtr<FIoStoreAssetInfo> DepAssetPtr = Graph->FindAssetByPackageId(Dep.PackageId);
+					if (DepAssetPtr && DepAssetPtr.IsValid())
 					{
-						FIoChunkId DepChunkId = (*DepAssetPtr)->ChunkId;
+						FIoChunkId DepChunkId = DepAssetPtr->ChunkId;
 						if (!VisitedChunks.Contains(DepChunkId) && !ChunkDepths.Contains(DepChunkId))
 						{
 							Queue.Enqueue(DepChunkId);
@@ -1551,28 +1551,28 @@ bool FIoStoreLoader::ExportDepsToJsonSync(const FString& OutputPath, const FStri
 			TArray<TSharedPtr<FJsonValue>> HardDepsArray;
 			TArray<TSharedPtr<FJsonValue>> SoftDepsArray;
 
-			const TSharedPtr<FIoStoreAssetInfo>* AssetPtr = Assets.GetChunkIdToAsset().Find(ChunkId);
-			if (AssetPtr && AssetPtr->IsValid())
+			const TSharedPtr<FIoStoreAssetInfo> AssetPtr = Graph->FindAssetByChunkId(ChunkId);
+			if (AssetPtr.IsValid())
 			{
-				const TSharedPtr<FIoStoreAssetInfo>& Asset = *AssetPtr;
+				const TSharedPtr<FIoStoreAssetInfo>& Asset = AssetPtr;
 
 				if (Depth == -1 || CurrentDepth < Depth)
 				{
 					for (const FAssetDependency& Dep : Asset->HardDependencies)
 					{
-						const TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = Assets.GetPackageIdToAsset().Find(Dep.PackageId);
-						if (DepAssetPtr && DepAssetPtr->IsValid() && VisitedChunks.Contains((*DepAssetPtr)->ChunkId))
+						const TSharedPtr<FIoStoreAssetInfo> DepAssetPtr = Graph->FindAssetByPackageId(Dep.PackageId);
+						if (DepAssetPtr && DepAssetPtr.IsValid() && VisitedChunks.Contains(DepAssetPtr->ChunkId))
 						{
-							HardDepsArray.Add(MakeShared<FJsonValueObject>(BuildTree((*DepAssetPtr)->ChunkId, CurrentDepth + 1)));
+							HardDepsArray.Add(MakeShared<FJsonValueObject>(BuildTree(DepAssetPtr->ChunkId, CurrentDepth + 1)));
 						}
 					}
 
 					for (const FAssetDependency& Dep : Asset->SoftDependencies)
 					{
-						const TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = Assets.GetPackageIdToAsset().Find(Dep.PackageId);
-						if (DepAssetPtr && DepAssetPtr->IsValid() && VisitedChunks.Contains((*DepAssetPtr)->ChunkId))
+						const TSharedPtr<FIoStoreAssetInfo> DepAssetPtr = Graph->FindAssetByPackageId(Dep.PackageId);
+						if (DepAssetPtr && DepAssetPtr.IsValid() && VisitedChunks.Contains(DepAssetPtr->ChunkId))
 						{
-							SoftDepsArray.Add(MakeShared<FJsonValueObject>(BuildTree((*DepAssetPtr)->ChunkId, CurrentDepth + 1)));
+							SoftDepsArray.Add(MakeShared<FJsonValueObject>(BuildTree(DepAssetPtr->ChunkId, CurrentDepth + 1)));
 						}
 					}
 				}
@@ -1648,12 +1648,8 @@ bool FIoStoreLoader::BeginLoadFromDirectory(const FString& DirectoryPath)
 	ActiveBackgroundTask = UE::Tasks::Launch(TEXT("AsyncContainerLoad"), [Self, DirPath, Progress, Callbacks]()
 	{
 		Self->LoadAllContainersWithProgress(DirPath, Callbacks);
-		int32 AssetCount = 0;
-		{
-			FScopeLock Lock(&Self->Assets.GetDataLock());
-			Self->LoadedBuildSource = FString::Printf(TEXT("Local: %s"), *DirPath);
-			AssetCount = Self->Assets.GetAllAssets().Num();
-		}
+		Self->SetLoadedBuildSource(FString::Printf(TEXT("Local: %s"), *DirPath));
+		const int32 AssetCount = Self->ActiveGraph()->GetAssetCount();
 		Progress->bSuccess.store(AssetCount > 0);
 		Progress->bComplete.store(true);
 	});
@@ -1730,12 +1726,8 @@ bool FIoStoreLoader::BeginLoadCloudBuild(const IoStoreConfig::FCloudBuildConfig&
 	ActiveBackgroundTask = UE::Tasks::Launch(TEXT("AsyncCloudLoad"), [Self, DirPath, Progress, Callbacks, BuildSrc]()
 	{
 		Self->LoadAllContainersWithProgress(DirPath, Callbacks);
-		int32 AssetCount = 0;
-		{
-			FScopeLock Lock(&Self->Assets.GetDataLock());
-			Self->LoadedBuildSource = BuildSrc;
-			AssetCount = Self->Assets.GetAllAssets().Num();
-		}
+		Self->SetLoadedBuildSource(BuildSrc);
+		const int32 AssetCount = Self->ActiveGraph()->GetAssetCount();
 		Progress->bSuccess.store(AssetCount > 0);
 		Progress->bComplete.store(true);
 	});
@@ -1751,24 +1743,23 @@ bool FIoStoreLoader::BeginExportAssetsToJson(const FString& OutputPath)
 		return false;
 	}
 
-	// Snapshot assets under lock
+	// Snapshot the assets to export
 	TArray<TSharedPtr<FJsonValue>> AssetArray;
 	int32 AssetCount = 0;
 	{
-		FScopeLock Lock(&Assets.GetDataLock());
-		if (Assets.GetAllAssets().Num() == 0)
+		if (ActiveGraph()->GetAssetCount() == 0)
 		{
 			UE_LOGF(LogIoStoreDependencyViewer, Warning, "No assets loaded for export");
 			return false;
 		}
-		AssetArray.Reserve(Assets.GetAllAssets().Num());
-		for (const TSharedPtr<FIoStoreAssetInfo>& Asset : Assets.GetAllAssets())
+		AssetArray.Reserve(ActiveGraph()->GetAssetCount());
+		ActiveGraph()->ForEachAsset([&AssetArray](const TSharedPtr<FIoStoreAssetInfo>& Asset)
 		{
 			if (Asset.IsValid())
 			{
 				AssetArray.Add(MakeShared<FJsonValueObject>(BuildAssetJsonObject(*Asset)));
 			}
-		}
+		});
 		AssetCount = AssetArray.Num();
 	}
 
@@ -1808,20 +1799,22 @@ bool FIoStoreLoader::BeginExportAssetsToJson(const FString& OutputPath)
 
 bool FIoStoreLoader::BeginExportDepsToJson(const FString& OutputPath, const FString& RootPackage, int32 Depth)
 {
+	// One pin for the whole export. Re-pinning per asset would take the swap lock millions of
+	// times, and worse, a load finishing midway could hand the second half of the file a
+	// different graph than the first.
+	const TSharedRef<const IAssetGraph> Graph = ActiveGraph();
 	if (IsOperationInProgress())
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Warning, "Cannot export while another operation is in progress");
 		return false;
 	}
 
-	// Build the full JSON tree under lock (the CPU-intensive part), then release and do file I/O on background thread.
+	// Build the full JSON tree up front (the CPU-intensive part), then do file I/O on a background thread.
 	TSharedPtr<FJsonObject> RootObj = MakeShared<FJsonObject>();
 	{
-		FScopeLock Lock(&Assets.GetDataLock());
-
-		if (Assets.GetAllAssets().Num() == 0)
+		if (Graph->GetAssetCount() == 0)
 		{
-			UE_LOGF(LogIoStoreDependencyViewer, Warning, "No assets loaded for export (async deps): AllAssets=0, State=%d",
+			UE_LOGF(LogIoStoreDependencyViewer, Warning, "No assets loaded for export (async deps): asset count 0, State=%d",
 				(int)State);
 			return false;
 		}
@@ -1839,27 +1832,20 @@ bool FIoStoreLoader::BeginExportDepsToJson(const FString& OutputPath, const FStr
 			// necessarily the canonical one, so this GUI export could emit the .uondemandtoc
 			// entry (no directory index, hence no file names) while the CLI export emitted
 			// the .utoc one for the same build.
-			for (const TSharedPtr<FIoStoreAssetInfo>& Asset : Assets.GetAllAssets())
+			Graph->ForEachAsset([&](const TSharedPtr<FIoStoreAssetInfo>& Asset)
 			{
-				if (!Asset.IsValid()) continue;
-				if (Assets.GetChunkIdToAsset().FindRef(Asset->ChunkId) != Asset) continue;
-				AssetsMap->SetObjectField(LexToString(Asset->ChunkId), BuildChunkAssetJsonObject(Assets, Asset));
-				DepsMap->SetObjectField(LexToString(Asset->ChunkId), BuildDependencyJsonObject(*Asset, Assets.GetPackageIdToAsset()));
-			}
+				if (!Asset.IsValid()) return;
+				if (Graph->FindAssetByChunkId(Asset->ChunkId) != Asset) return;
+				AssetsMap->SetObjectField(LexToString(Asset->ChunkId), BuildChunkAssetJsonObject(*Graph, Asset));
+				DepsMap->SetObjectField(LexToString(Asset->ChunkId), BuildDependencyJsonObject(*Asset, *Graph));
+			});
 			RootObj->SetObjectField(TEXT("assets"), AssetsMap);
 			RootObj->SetObjectField(TEXT("dependencies"), DepsMap);
 		}
 		else
 		{
 			TSharedPtr<FIoStoreAssetInfo> RootAsset = nullptr;
-			for (const TSharedPtr<FIoStoreAssetInfo>& Asset : Assets.GetAllAssets())
-			{
-				if (Asset.IsValid() && Asset->PackageName == RootPackage)
-				{
-					RootAsset = Asset;
-					break;
-				}
-			}
+			RootAsset = Graph->FindAssetByPackageName(RootPackage);
 
 			if (!RootAsset.IsValid())
 			{
@@ -1880,21 +1866,21 @@ bool FIoStoreLoader::BeginExportDepsToJson(const FString& OutputPath, const FStr
 				if (VisitedChunks.Contains(CurrentChunkId)) continue;
 				VisitedChunks.Add(CurrentChunkId);
 
-				const TSharedPtr<FIoStoreAssetInfo>* AssetPtr = Assets.GetChunkIdToAsset().Find(CurrentChunkId);
-				if (!AssetPtr || !AssetPtr->IsValid()) continue;
-				const TSharedPtr<FIoStoreAssetInfo>& Asset = *AssetPtr;
+				const TSharedPtr<FIoStoreAssetInfo> AssetPtr = Graph->FindAssetByChunkId(CurrentChunkId);
+				if (!AssetPtr.IsValid()) continue;
+				const TSharedPtr<FIoStoreAssetInfo>& Asset = AssetPtr;
 				int32 CurrentDepth = ChunkDepths[CurrentChunkId];
 
-				AssetsMap->SetObjectField(LexToString(CurrentChunkId), BuildChunkAssetJsonObject(Assets, Asset));
+				AssetsMap->SetObjectField(LexToString(CurrentChunkId), BuildChunkAssetJsonObject(*Graph, Asset));
 
 				if (Depth == -1 || CurrentDepth < Depth)
 				{
 					for (const FAssetDependency& Dep : Asset->HardDependencies)
 					{
-						const TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = Assets.GetPackageIdToAsset().Find(Dep.PackageId);
-						if (DepAssetPtr && DepAssetPtr->IsValid())
+						const TSharedPtr<FIoStoreAssetInfo> DepAssetPtr = Graph->FindAssetByPackageId(Dep.PackageId);
+						if (DepAssetPtr && DepAssetPtr.IsValid())
 						{
-							FIoChunkId DepChunkId = (*DepAssetPtr)->ChunkId;
+							FIoChunkId DepChunkId = DepAssetPtr->ChunkId;
 							if (!VisitedChunks.Contains(DepChunkId) && !ChunkDepths.Contains(DepChunkId))
 							{
 								Queue.Enqueue(DepChunkId);
@@ -1904,10 +1890,10 @@ bool FIoStoreLoader::BeginExportDepsToJson(const FString& OutputPath, const FStr
 					}
 					for (const FAssetDependency& Dep : Asset->SoftDependencies)
 					{
-						const TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = Assets.GetPackageIdToAsset().Find(Dep.PackageId);
-						if (DepAssetPtr && DepAssetPtr->IsValid())
+						const TSharedPtr<FIoStoreAssetInfo> DepAssetPtr = Graph->FindAssetByPackageId(Dep.PackageId);
+						if (DepAssetPtr && DepAssetPtr.IsValid())
 						{
-							FIoChunkId DepChunkId = (*DepAssetPtr)->ChunkId;
+							FIoChunkId DepChunkId = DepAssetPtr->ChunkId;
 							if (!VisitedChunks.Contains(DepChunkId) && !ChunkDepths.Contains(DepChunkId))
 							{
 								Queue.Enqueue(DepChunkId);
@@ -1932,23 +1918,23 @@ bool FIoStoreLoader::BeginExportDepsToJson(const FString& OutputPath, const FStr
 				TreeVisited.Add(ChunkId);
 
 				TArray<TSharedPtr<FJsonValue>> HardDepsArray, SoftDepsArray;
-				const TSharedPtr<FIoStoreAssetInfo>* AssetPtr = Assets.GetChunkIdToAsset().Find(ChunkId);
-				if (AssetPtr && AssetPtr->IsValid())
+				const TSharedPtr<FIoStoreAssetInfo> AssetPtr = Graph->FindAssetByChunkId(ChunkId);
+				if (AssetPtr.IsValid())
 				{
-					const TSharedPtr<FIoStoreAssetInfo>& Asset = *AssetPtr;
+					const TSharedPtr<FIoStoreAssetInfo>& Asset = AssetPtr;
 					if (Depth == -1 || CurrentDepth < Depth)
 					{
 						for (const FAssetDependency& Dep : Asset->HardDependencies)
 						{
-							const TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = Assets.GetPackageIdToAsset().Find(Dep.PackageId);
-							if (DepAssetPtr && DepAssetPtr->IsValid() && VisitedChunks.Contains((*DepAssetPtr)->ChunkId))
-								HardDepsArray.Add(MakeShared<FJsonValueObject>(BuildTree((*DepAssetPtr)->ChunkId, CurrentDepth + 1)));
+							const TSharedPtr<FIoStoreAssetInfo> DepAssetPtr = Graph->FindAssetByPackageId(Dep.PackageId);
+							if (DepAssetPtr && DepAssetPtr.IsValid() && VisitedChunks.Contains(DepAssetPtr->ChunkId))
+								HardDepsArray.Add(MakeShared<FJsonValueObject>(BuildTree(DepAssetPtr->ChunkId, CurrentDepth + 1)));
 						}
 						for (const FAssetDependency& Dep : Asset->SoftDependencies)
 						{
-							const TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = Assets.GetPackageIdToAsset().Find(Dep.PackageId);
-							if (DepAssetPtr && DepAssetPtr->IsValid() && VisitedChunks.Contains((*DepAssetPtr)->ChunkId))
-								SoftDepsArray.Add(MakeShared<FJsonValueObject>(BuildTree((*DepAssetPtr)->ChunkId, CurrentDepth + 1)));
+							const TSharedPtr<FIoStoreAssetInfo> DepAssetPtr = Graph->FindAssetByPackageId(Dep.PackageId);
+							if (DepAssetPtr && DepAssetPtr.IsValid() && VisitedChunks.Contains(DepAssetPtr->ChunkId))
+								SoftDepsArray.Add(MakeShared<FJsonValueObject>(BuildTree(DepAssetPtr->ChunkId, CurrentDepth + 1)));
 						}
 					}
 				}

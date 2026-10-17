@@ -35,12 +35,10 @@ SDependencyGraphPanel::~SDependencyGraphPanel()
 	RootNode.Reset();
 	SelectedNode.Reset();
 	HoveredNode.Reset();
-	PackageIdToAssetPtr = nullptr;
-	PackageIdToReferencersPtr = nullptr;
+	Graph.Reset();
 }
 
 void SDependencyGraphPanel::RebuildGraph(TSharedPtr<FIoStoreAssetInfo> RootAsset,
-	const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>* InPackageIdToAsset,
 	int32 DepthLimit,
 	int32 ReferencerDepthLimit)
 {
@@ -56,7 +54,6 @@ void SDependencyGraphPanel::RebuildGraph(TSharedPtr<FIoStoreAssetInfo> RootAsset
 	NodeReachableFromMatched.Empty();
 	NodeCanReachSelected.Empty();
 	ReverseEdges.Empty();
-	PackageIdToAssetPtr = InPackageIdToAsset;
 
 	// Store depth limits for copy functions
 	CurrentDependencyDepth = DepthLimit;
@@ -91,12 +88,12 @@ void SDependencyGraphPanel::RebuildGraph(TSharedPtr<FIoStoreAssetInfo> RootAsset
 	float DependencyY = 0;
 	CreateDependencyNodes(RootNode, RootAsset, 0, DepthLimit, CreatedNodes, DependencyX, DependencyY, true);
 
-	// Build referencer tree (to the left) if depth > 0 and a referencer map is bound
-	if (ReferencerDepthLimit > 0 && PackageIdToReferencersPtr)
+	// Build referencer tree (to the left) if depth > 0 and a graph is bound
+	if (ReferencerDepthLimit > 0 && Graph.IsValid())
 	{
 		float ReferencerX = -HorizontalSpacing;
 		float ReferencerY = 0;
-		CreateReferencerNodes(RootNode, RootAsset, 0, ReferencerDepthLimit, CreatedNodes, *PackageIdToReferencersPtr, ReferencerX, ReferencerY, true);
+		CreateReferencerNodes(RootNode, RootAsset, 0, ReferencerDepthLimit, CreatedNodes, ReferencerX, ReferencerY, true);
 	}
 
 	// Center the root node among all its children (both dependencies and referencers)
@@ -233,17 +230,16 @@ void SDependencyGraphPanel::CreateDependencyNodes(TSharedPtr<FGraphNode> ParentN
 
 void SDependencyGraphPanel::CreateReferencerNodes(TSharedPtr<FGraphNode> ChildNode, TSharedPtr<FIoStoreAssetInfo> ChildAsset,
 	int32 CurrentDepth, int32 MaxDepth, TMap<FPackageId, TSharedPtr<FGraphNode>>& CreatedNodes,
-	const TMap<FPackageId, TArray<FAssetDependency>>& ReferencerMap,
 	float& CurrentX, float& CurrentY, bool bIsRootCall)
 {
-	if (CurrentDepth >= MaxDepth || !ChildAsset.IsValid() || !ChildAsset->PackageId.IsValid())
+	if (CurrentDepth >= MaxDepth || !ChildAsset.IsValid() || !ChildAsset->PackageId.IsValid() || !Graph.IsValid())
 	{
 		return;
 	}
 
-	// Find referencers of this asset
-	const TArray<FAssetDependency>* Referencers = ReferencerMap.Find(ChildAsset->PackageId);
-	if (!Referencers || Referencers->Num() == 0)
+	// By value, and held across the recursion below: one package's referencers, not the map.
+	const TArray<FAssetDependency> Referencers = Graph->GetReferencersFor(ChildAsset->PackageId);
+	if (Referencers.Num() == 0)
 	{
 		return;
 	}
@@ -252,7 +248,7 @@ void SDependencyGraphPanel::CreateReferencerNodes(TSharedPtr<FGraphNode> ChildNo
 	float StartY = CurrentY;
 
 	// Process all referencers
-	for (const FAssetDependency& Referencer : *Referencers)
+	for (const FAssetDependency& Referencer : Referencers)
 	{
 		TSharedPtr<FIoStoreAssetInfo> RefAssetPtr = LookupAsset(Referencer.PackageId);
 		if (!RefAssetPtr.IsValid())
@@ -306,7 +302,7 @@ void SDependencyGraphPanel::CreateReferencerNodes(TSharedPtr<FGraphNode> ChildNo
 
 			// Recursively create parent referencers
 			float ParentCurrentX = ParentX;
-			CreateReferencerNodes(RefNode, RefAsset, CurrentDepth + 1, MaxDepth, CreatedNodes, ReferencerMap, ParentCurrentX, CurrentY);
+			CreateReferencerNodes(RefNode, RefAsset, CurrentDepth + 1, MaxDepth, CreatedNodes, ParentCurrentX, CurrentY);
 		}
 	}
 
@@ -513,7 +509,7 @@ void SDependencyGraphPanel::RebuildGraphAllAssets(const TArray<TSharedPtr<FIoSto
 	PerformSearch();
 }
 
-void SDependencyGraphPanel::RebuildGraphContainers(const TArray<TSharedPtr<FIoStoreAssetInfo>>& AllAssets)
+void SDependencyGraphPanel::RebuildGraphContainers()
 {
 	// Clear existing graph
 	AllNodes.Empty();
@@ -527,20 +523,21 @@ void SDependencyGraphPanel::RebuildGraphContainers(const TArray<TSharedPtr<FIoSt
 	NodeReachableFromMatched.Empty();
 	NodeCanReachSelected.Empty();
 
-	if (AllAssets.Num() == 0)
+	if (!Graph.IsValid())
 	{
 		return;
 	}
 
-	// Build a map of container -> assets
+	// Build a map of container -> assets. Bucketing every asset in the build is exactly the
+	// bulk case ForEachAsset exists for: one pass, no copy of the asset array.
 	TMap<FString, TArray<TSharedPtr<FIoStoreAssetInfo>>> ContainerToAssets;
-	for (const TSharedPtr<FIoStoreAssetInfo>& Asset : AllAssets)
+	Graph->ForEachAsset([&ContainerToAssets](const TSharedPtr<FIoStoreAssetInfo>& Asset)
 	{
 		if (Asset.IsValid())
 		{
 			ContainerToAssets.FindOrAdd(Asset->ContainerName).Add(Asset);
 		}
-	}
+	});
 
 	// Create a map of container name -> node for quick lookup
 	TMap<FString, TSharedPtr<FGraphNode>> ContainerNodes;
@@ -2032,7 +2029,7 @@ void SDependencyGraphPanel::CopyNodeAssetToClipboard()
 					FString DepChunkIdStr;
 					DepAssetPtr->ChunkId.ToString(DepChunkIdStr);
 					AssetText += FString::Printf(TEXT("  - %s (0x%s)\n"),
-						*(DisplayNameResolver ? DisplayNameResolver(DepAssetPtr) : DepAssetPtr->FileName),
+						*DisplayNameFor(DepAssetPtr),
 						*DepChunkIdStr);
 				}
 				else
@@ -2056,7 +2053,7 @@ void SDependencyGraphPanel::CopyNodeAssetToClipboard()
 					FString DepChunkIdStr;
 					DepAssetPtr->ChunkId.ToString(DepChunkIdStr);
 					AssetText += FString::Printf(TEXT("  - %s (0x%s)\n"),
-						*(DisplayNameResolver ? DisplayNameResolver(DepAssetPtr) : DepAssetPtr->FileName),
+						*DisplayNameFor(DepAssetPtr),
 						*DepChunkIdStr);
 				}
 				else
