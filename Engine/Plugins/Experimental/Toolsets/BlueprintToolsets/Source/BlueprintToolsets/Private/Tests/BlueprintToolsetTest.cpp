@@ -1700,6 +1700,90 @@ void FBlueprintToolsetSpec::Define()
 			UBlueprintToolset::SetVariableInstanceEditable(Blueprint, TEXT("MyInt"), false);
 		});
 
+		It(TEXT("variable read-only round-trips, gates writability, can be set on creation, and rejects locals and missing names"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			auto IsWritable = [this, Blueprint](const TCHAR* Name)
+			{
+				for (const FBlueprintVariableInfo& V : UBlueprintToolset::ListVariables(Blueprint, {}, nullptr, false))
+				{
+					if (V.Name == Name)
+					{
+						return V.bWritable;
+					}
+				}
+				AddError(FString::Printf(TEXT("Variable %s not listed"), Name));
+				return false;
+			};
+
+			UBlueprintToolset::AddVariable(Blueprint, TEXT("MyInt"), TEXT("int"), {});
+			TestFalse(TEXT("Not read-only by default"), UBlueprintToolset::GetVariableReadOnly(Blueprint, TEXT("MyInt")));
+			TestTrue(TEXT("Writable by default"), IsWritable(TEXT("MyInt")));
+
+			UBlueprintToolset::SetVariableReadOnly(Blueprint, TEXT("MyInt"), true);
+			UBlueprintToolset::CompileBlueprint(Blueprint, false);
+			TestTrue(TEXT("Read-only after set"), UBlueprintToolset::GetVariableReadOnly(Blueprint, TEXT("MyInt")));
+			TestFalse(TEXT("Not writable once read-only"), IsWritable(TEXT("MyInt")));
+
+			UBlueprintToolset::SetVariableReadOnly(Blueprint, TEXT("MyInt"), false);
+			UBlueprintToolset::CompileBlueprint(Blueprint, false);
+			TestFalse(TEXT("Not read-only after clear"), UBlueprintToolset::GetVariableReadOnly(Blueprint, TEXT("MyInt")));
+			TestTrue(TEXT("Writable again after clear"), IsWritable(TEXT("MyInt")));
+
+			// FindNodeTypes is cached; toggling the flag must refresh whether a setter is offered.
+			UEdGraph* Graph = EventGraph(Blueprint);
+			auto HasSetter = [Graph]()
+			{
+				for (const FString& TypeId : UBlueprintToolset::FindNodeTypes(Graph, TEXT("MyInt"), {}))
+				{
+					// Only the self-scoped entry; the action database does not drop the class-qualified
+					// "Class|..." setter for a read-only variable, whatever the cache does.
+					if (TypeId.StartsWith(TEXT("Variables|Default|Set")))
+					{
+						return true;
+					}
+				}
+				return false;
+			};
+			TestTrue(TEXT("Setter offered while writable (primes cache)"), HasSetter());
+			UBlueprintToolset::SetVariableReadOnly(Blueprint, TEXT("MyInt"), true);
+			TestFalse(TEXT("Setter no longer offered once read-only"), HasSetter());
+			UBlueprintToolset::SetVariableReadOnly(Blueprint, TEXT("MyInt"), false);
+			TestTrue(TEXT("Setter offered again after clear"), HasSetter());
+
+			FBlueprintAddVariableOptions ReadOnlyOptions;
+			ReadOnlyOptions.bReadOnly = true;
+			UBlueprintToolset::AddVariable(Blueprint, TEXT("ConstInt"), TEXT("int"), ReadOnlyOptions);
+			UBlueprintToolset::CompileBlueprint(Blueprint, false);
+			TestTrue(TEXT("Created read-only"), UBlueprintToolset::GetVariableReadOnly(Blueprint, TEXT("ConstInt")));
+			TestFalse(TEXT("Created read-only is not writable"), IsWritable(TEXT("ConstInt")));
+
+			UEdGraph* FuncGraph = UBlueprintToolset::AddFunctionGraph(Blueprint, TEXT("MyFunction"), {});
+			FBlueprintAddVariableOptions LocalReadOnlyOptions;
+			LocalReadOnlyOptions.Graph = TObjectPtr<UEdGraph>(FuncGraph);
+			LocalReadOnlyOptions.bReadOnly = true;
+			FString Error = CaptureError([Blueprint, &LocalReadOnlyOptions]()
+			{
+				UBlueprintToolset::AddVariable(Blueprint, TEXT("LocalConst"), TEXT("int"), LocalReadOnlyOptions);
+			});
+			TestFalse(TEXT("Read-only local raises"), Error.IsEmpty());
+			for (const FBlueprintVariableInfo& V : UBlueprintToolset::ListVariables(Blueprint, EBlueprintVariableScope::Local, FuncGraph, false))
+			{
+				TestNotEqual(TEXT("Rejected local was not added"), V.Name, FString(TEXT("LocalConst")));
+			}
+
+			Error = CaptureError([Blueprint]()
+			{
+				UBlueprintToolset::SetVariableReadOnly(Blueprint, TEXT("DoesNotExist"), true);
+			});
+			TestFalse(TEXT("Set on missing name raises"), Error.IsEmpty());
+			Error = CaptureError([Blueprint]()
+			{
+				UBlueprintToolset::GetVariableReadOnly(Blueprint, TEXT("DoesNotExist"));
+			});
+			TestFalse(TEXT("Get on missing name raises"), Error.IsEmpty());
+		});
+
 		It(TEXT("variable replication round-trips, RepNotify creates OnRep_, missing name raises"), [this]()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();

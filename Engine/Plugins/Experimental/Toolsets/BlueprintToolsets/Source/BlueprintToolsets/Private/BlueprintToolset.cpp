@@ -2918,6 +2918,12 @@ void UBlueprintToolset::AddVariableWithType(UBlueprint* Blueprint, const FString
 {
 	VarType = ApplyContainer(VarType, Options.ContainerType);
 	UEdGraph* Graph = Options.Graph.IsSet() ? Options.Graph.GetValue().Get() : nullptr;
+	const bool bReadOnly = Options.bReadOnly.Get(false);
+	if (bReadOnly && Graph)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("bReadOnly is only supported for member variables, not local variables. Omit Graph, or omit bReadOnly."));
+		return;
+	}
 	bool bRaised = false;
 	if (VariableCollision(Blueprint, Name, VarType, Graph, bRaised))
 	{
@@ -2947,6 +2953,10 @@ void UBlueprintToolset::AddVariableWithType(UBlueprint* Blueprint, const FString
 	if (Options.Category.IsSet() && !Options.Category.GetValue().IsEmpty())
 	{
 		SetVariableCategory(Blueprint, Name, Options.Category.GetValue(), Graph);
+	}
+	if (bReadOnly)
+	{
+		SetVariableReadOnly(Blueprint, Name, true);
 	}
 }
 
@@ -3035,6 +3045,36 @@ void UBlueprintToolset::SetVariableInstanceEditable(UBlueprint* Blueprint, const
 	}
 	if (!AssertVariableExists(Blueprint, VariableName)) { return; }
 	UBlueprintEditorLibrary::SetBlueprintVariableInstanceEditable(Blueprint, FName(*VariableName), bInstanceEditable);
+}
+
+bool UBlueprintToolset::GetVariableReadOnly(UBlueprint* Blueprint, const FString& VariableName)
+{
+	if (!Blueprint)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Blueprint must not be null."));
+		return false;
+	}
+	if (!AssertVariableExists(Blueprint, VariableName))
+	{
+		return false;
+	}
+	return UBlueprintEditorLibrary::GetBlueprintVariableReadOnly(Blueprint, FName(*VariableName));
+}
+
+void UBlueprintToolset::SetVariableReadOnly(UBlueprint* Blueprint, const FString& VariableName, bool bReadOnly)
+{
+	if (!Blueprint)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Blueprint must not be null."));
+		return;
+	}
+	if (!AssertVariableExists(Blueprint, VariableName))
+	{
+		return;
+	}
+	UBlueprintEditorLibrary::SetBlueprintVariableReadOnly(Blueprint, FName(*VariableName), bReadOnly);
+	// Whether a setter node is offered depends on this flag, which the cache fingerprint doesn't cover.
+	InvalidateNodeTypeCache(Blueprint);
 }
 
 EBlueprintVariableReplication UBlueprintToolset::GetVariableReplication(UBlueprint* Blueprint, const FString& VariableName)

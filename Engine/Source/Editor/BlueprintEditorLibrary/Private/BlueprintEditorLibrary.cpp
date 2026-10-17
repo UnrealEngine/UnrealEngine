@@ -1923,6 +1923,53 @@ void UBlueprintEditorLibrary::SetBlueprintVariableInstanceEditable(UBlueprint* B
 	FBlueprintEditorUtils::SetBlueprintOnlyEditableFlag(Blueprint, VariableName, !bInstanceEditable);
 }
 
+void UBlueprintEditorLibrary::SetBlueprintVariableReadOnly(UBlueprint* Blueprint, const FName& VariableName, bool bReadOnly)
+{
+	if (!Blueprint)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid Blueprint!");
+		return;
+	}
+
+	if (VariableName == NAME_None)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid variable name!");
+		return;
+	}
+
+	if (FBlueprintEditorUtils::FindNewVariableIndex(Blueprint, VariableName) == INDEX_NONE)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Variable '%ls' not found in Blueprint.", *VariableName.ToString());
+		return;
+	}
+
+	FBlueprintEditorUtils::SetBlueprintPropertyReadOnlyFlag(Blueprint, VariableName, bReadOnly);
+}
+
+bool UBlueprintEditorLibrary::GetBlueprintVariableReadOnly(UBlueprint* Blueprint, const FName& VariableName)
+{
+	if (!Blueprint)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid Blueprint!");
+		return false;
+	}
+
+	if (VariableName == NAME_None)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid variable name!");
+		return false;
+	}
+
+	const uint64* PropFlagPtr = FBlueprintEditorUtils::GetBlueprintVariablePropertyFlags(Blueprint, VariableName);
+	if (!PropFlagPtr)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Variable '%ls' not found in Blueprint.", *VariableName.ToString());
+		return false;
+	}
+
+	return (*PropFlagPtr & CPF_BlueprintReadOnly) != 0;
+}
+
 EBlueprintVariableReplication UBlueprintEditorLibrary::GetBlueprintVariableReplication(
 	UBlueprint* Blueprint, const FName& VariableName)
 {

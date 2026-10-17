@@ -219,6 +219,10 @@ struct FBlueprintAddVariableOptions
 	/** My Blueprint panel category to file the variable under. */
 	UPROPERTY(BlueprintReadWrite, Category = "BlueprintToolset")
 	TOptional<FString> Category;
+
+	/** True to mark the variable Blueprint Read Only, so graphs can read but not write it. Member variables only. */
+	UPROPERTY(BlueprintReadWrite, Category = "BlueprintToolset")
+	TOptional<bool> bReadOnly;
 };
 
 /**
@@ -908,6 +912,26 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BlueprintToolset")
 	static void SetVariableInstanceEditable(UBlueprint* Blueprint, const FString& VariableName, bool bInstanceEditable);
+
+	/**
+	 * Gets whether a member variable is Blueprint Read Only (graphs can read but not write it).
+	 * @param Blueprint The Blueprint containing the variable.
+	 * @param VariableName The name of the member variable to query.
+	 * @return True if the variable is Blueprint Read Only.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "BlueprintToolset")
+	static bool GetVariableReadOnly(UBlueprint* Blueprint, const FString& VariableName);
+
+	/**
+	 * Sets whether a member variable is Blueprint Read Only. A read-only variable can still be
+	 * read by graphs, but a setter can no longer be created for it. Local variables are not
+	 * supported. The Blueprint must be recompiled for the change to take effect.
+	 * @param Blueprint The Blueprint containing the variable.
+	 * @param VariableName The name of the member variable to modify.
+	 * @param bReadOnly True to make the variable Blueprint Read Only, false to make it writable.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BlueprintToolset")
+	static void SetVariableReadOnly(UBlueprint* Blueprint, const FString& VariableName, bool bReadOnly);
 
 	/**
 	 * Gets the replication mode of a Blueprint member variable.

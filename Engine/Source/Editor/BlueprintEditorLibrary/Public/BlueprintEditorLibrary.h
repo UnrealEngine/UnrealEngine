@@ -462,6 +462,27 @@ public:
 	static UE_API void SetBlueprintVariableInstanceEditable(UBlueprint* Blueprint, const FName& VariableName, bool bInstanceEditable);
 
 	/**
+	 * Sets "Blueprint Read Only" to true/false on a Blueprint member variable. A read-only variable
+	 * cannot be written from Blueprint graphs (no Set node), though it can still be read.
+	 *
+	 * @param Blueprint				The blueprint object
+	 * @param VariableName			The member variable name
+	 * @param bReadOnly				Toggle Blueprint Read Only
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting", meta = (ScriptMethod))
+	static UE_API void SetBlueprintVariableReadOnly(UBlueprint* Blueprint, const FName& VariableName, bool bReadOnly);
+
+	/**
+	 * Gets whether a Blueprint member variable is marked "Blueprint Read Only".
+	 *
+	 * @param Blueprint				The blueprint object
+	 * @param VariableName			The member variable name
+	 * @return						True if the variable is Blueprint Read Only. False if it is not, or was not found.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting", meta = (ScriptMethod))
+	static UE_API bool GetBlueprintVariableReadOnly(UBlueprint* Blueprint, const FName& VariableName);
+
+	/**
 	 * Gets the replication mode of a Blueprint variable.
 	 *
 	 * @param Blueprint		The blueprint object
