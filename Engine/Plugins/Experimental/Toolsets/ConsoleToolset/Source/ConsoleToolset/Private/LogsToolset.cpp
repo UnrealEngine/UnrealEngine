@@ -8,6 +8,8 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/FileHelper.h"
+#include "Logging/LogCategory.h"
+#include "Logging/LogSuppressionInterface.h"
 #include "Logging/LogVerbosity.h"
 #include "Misc/OutputDeviceNull.h"
 #include "Misc/Paths.h"
@@ -38,10 +40,9 @@ namespace
 	// GetLogCategories, GetVerbosity, and SetVerbosity all route through
 	// FSelfRegisteringExec::StaticExec with the "log" command. This is the same
 	// code path used by the editor's Output Log UI and UE's own developer tooling.
-	// It is the only public way to reach FLogSuppressionImplementation::ReverseAssociations,
-	// the private map that owns the live FLogCategoryBase* registry. FLogSuppressionInterface
-	// deliberately exposes only registration (AssociateSuppress / DisassociateSuppress),
-	// not enumeration or name-based lookup.
+	// It is the only public way to enumerate the live FLogCategoryBase* registry
+	// (FLogSuppressionImplementation::ReverseAssociations). FLogSuppressionInterface
+	// offers only name-based lookup (FindCategory), not enumeration.
 	struct FLineCapture : public FOutputDevice
 	{
 		TArray<FString> Lines;
@@ -252,17 +253,38 @@ void ULogsToolset::SetVerbosity(const FString& LogCategory, const FString& Verbo
 		return;
 	}
 
-	const bool bValid = ValidVerbosities.ContainsByPredicate(
+	// ValidVerbosities is indexed by ELogVerbosity value.
+	const int32 VerbosityIndex = ValidVerbosities.IndexOfByPredicate(
 		[&Verbosity](const FString& V)
 		{
 			return V.Equals(Verbosity, ESearchCase::IgnoreCase);
 		});
 
-	if (!bValid)
+	if (VerbosityIndex == INDEX_NONE)
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("'%s' is not a valid verbosity level. Use one of: %s"),
 			*Verbosity, *FString::Join(ValidVerbosities, TEXT(", "))));
+		return;
+	}
+
+	// The log command would silently ignore an unknown category, and would trip an ensure
+	// for a verbosity above the category's compile-time maximum, so check both up front.
+	const FLogCategoryBase* Category =
+		FLogSuppressionInterface::Get().FindCategory(FName(*LogCategory));
+	if (!Category)
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			FString::Printf(TEXT("Log category '%s' not found."), *LogCategory));
+		return;
+	}
+
+	const ELogVerbosity::Type MaxVerbosity = Category->GetCompileTimeVerbosity();
+	if (VerbosityIndex > static_cast<int32>(MaxVerbosity))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("'%s' exceeds the compile-time maximum verbosity '%s' of log category '%s'."),
+			*Verbosity, ToString(MaxVerbosity), *LogCategory));
 		return;
 	}
 

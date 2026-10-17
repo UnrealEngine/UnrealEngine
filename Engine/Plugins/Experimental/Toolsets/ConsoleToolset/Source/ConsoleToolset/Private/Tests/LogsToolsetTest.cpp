@@ -14,6 +14,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 DEFINE_LOG_CATEGORY_STATIC(LogLogsToolsetTest, Log, All);
+// Compile-time maximum is Log, so Verbose and VeryVerbose cannot be set on it.
+DEFINE_LOG_CATEGORY_STATIC(LogLogsToolsetCappedTest, Log, Log);
 
 BEGIN_DEFINE_SPEC(FLogsToolsetSpec, "AIAssistant.Toolsets.ConsoleToolset.LogsToolset",
 	EAutomationTestFlags::EditorContext
@@ -364,6 +366,37 @@ void FLogsToolsetSpec::Define()
 			TestContains(
 				TEXT("SetVerbosity raises error with an invalid category"),
 				ExceptionHandler.GetException(), TEXT("is not a valid verbosity level"));
+		});
+
+		It(TEXT("Raises an error for a category that does not exist"), [this]()
+		{
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this]() -> void
+				{
+					ULogsToolset::SetVerbosity(
+						TEXT("LogThisCategoryDoesNotExist_XYZ123"), TEXT("Display"));
+				});
+			TestContains(
+				TEXT("SetVerbosity raises error with an unknown category"),
+				ExceptionHandler.GetException(), TEXT("not found"));
+		});
+
+		It(TEXT("Raises an error for a verbosity above the compile-time maximum"), [this]()
+		{
+			const FString Category = LogLogsToolsetCappedTest.GetCategoryName().ToString();
+			const FString Original = ULogsToolset::GetVerbosity(Category);
+
+			// Without validation this would trip an ensure in FLogCategoryBase::SetVerbosity.
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&Category]() -> void
+				{
+					ULogsToolset::SetVerbosity(Category, TEXT("VeryVerbose"));
+				});
+			TestContains(
+				TEXT("SetVerbosity raises error above the compile-time maximum"),
+				ExceptionHandler.GetException(), TEXT("exceeds the compile-time maximum"));
+			TestEqual(TEXT("Verbosity unchanged"),
+				ULogsToolset::GetVerbosity(Category), Original);
 		});
 	});
 }
