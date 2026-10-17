@@ -351,7 +351,8 @@ bool UUserInterfaceSettings::TryGetDesktopDPIScale(FIntPoint Size, float& OutSca
 		return false;
 	}
 
-	const UGameViewportClient* ViewportClient = GEngine ? GEngine->GameViewport : nullptr;
+	// .Get() keeps both ternary arms raw pointers (a bare TObjectPtr arm materializes a throwaway temporary — PVS V623).
+	const UGameViewportClient* ViewportClient = GEngine ? GEngine->GameViewport.Get() : nullptr;
 	if (ViewportClient == nullptr)
 	{
 		return false;
