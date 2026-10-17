@@ -195,9 +195,21 @@ public:
 	UPROPERTY(config, EditAnywhere, Category="DPI Scaling", meta=( DisplayName="Allow High DPI in Game Mode" ))
 	bool bAllowHighDPIInGameMode;
 
-	/** Used only with ScaleToFit scaling rule. Defines native resolution for which were source UI textures created. DPI scaling will be 1.0 at this screen resolution. */
+	/** Used with the ScaleToFit scaling rule, the physical density scale, and the ScreenFraction UI scale policy. Defines native resolution for which were source UI textures created. DPI scaling will be 1.0 at this screen resolution. */
 	UPROPERTY(config, EditAnywhere, Category="DPI Scaling|Scale To Fit Rule", meta=( DisplayName="Design Screen Size", ClampMin="1", UIMin="1" ))
 	FIntPoint DesignScreenSize = FIntPoint(1920, 1080);
+
+	/**
+	 * Multiplier on top of density parity, keyed on the physical screen diagonal in inches. Encodes viewing distance
+	 * and how much of a DesignScreenSize layout a device class can hold: phones well below 1.0, monitors around 1.0.
+	 * An empty curve means strict physical parity.
+	 */
+	UPROPERTY(config, EditAnywhere, Category="DPI Scaling|Physical Density", meta=( XAxisName="Screen Diagonal (inches)", YAxisName="Scale" ))
+	FRuntimeFloatCurve FormFactorScaleCurve;
+
+	/** Never let the physical density scale grow a DesignScreenSize layout past what fits in the viewport. */
+	UPROPERTY(config, EditAnywhere, Category="DPI Scaling|Physical Density")
+	bool bClampPhysicalDensityToDesignSize = true;
 
 	/**
 	 * If false, widget references will be stripped during cook for server builds and not loaded at runtime.
@@ -223,6 +235,24 @@ public:
 	/** Gets the current scale of the UI based on the size of a viewport */
 	ENGINE_API float GetDPIScaleBasedOnSize(FIntPoint Size) const;
 
+	/**
+	 * Scale at which one Slate unit covers 1/PhysicalReferenceDPI inch of screen, times FormFactorScaleCurve, so that a
+	 * widget occupies the same real-world area on every device regardless of resolution or content scale factor.
+	 *
+	 * Returns false and leaves OutScale untouched where the platform reports no physical screen size and no fallback
+	 * applies, leaving the caller to inherit the viewport's scale. Size is the backbuffer Slate renders into, not the
+	 * panel's native resolution: the two differ whenever a content scale factor or dynamic resolution is in play, and
+	 * it is the backbuffer that gets stretched across the glass.
+	 */
+	ENGINE_API bool GetPhysicalDensityScale(FIntPoint Size, float& OutScale) const;
+
+	/**
+	 * Largest scale at which a DesignScreenSize layout still fits inside a viewport of the given size, matching short
+	 * side to short side and long side to long side. Rotating the viewport therefore leaves the scale unchanged, and the
+	 * result is continuous through a square viewport. Returns 1 when either size is degenerate.
+	 */
+	ENGINE_API float GetDesignScreenFitScale(FIntPoint Size) const;
+
 	/** Convert font size from the editor render DPI to the project FontResolution DPI */
 	ENGINE_API float ConvertFontSizeFromNativeToDisplay(float FontSize) const;
 
@@ -244,6 +274,12 @@ public:
 
 private:
 	float CalculateScale(FIntPoint Size, bool& bError) const;
+
+	/** Stands in for a physical screen size on desktop, where the OS reports none, using the window's OS DPI scale factor. */
+	bool TryGetDesktopDPIScale(FIntPoint Size, float& OutScale) const;
+
+	/** Shared tail of the density paths: keeps a DesignScreenSize layout inside the viewport when the clamp is enabled. */
+	float ApplyDesignSizeClamp(FIntPoint Size, float Scale) const;
 
 	/** Convert from an entry in the EFontDPI enum to an int */
 	static constexpr uint32 ConvertToFontDPI(EFontDPI inFontDPIEntry);
