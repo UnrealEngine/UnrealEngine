@@ -559,6 +559,8 @@ $ bStrictEnumTypesConformance : Enables enum types conformance (/Zc:enumTypes).
 
 $ bStrictODRViolationConformance : Enables enforcing standard C++ ODR violations (/Zc:checkGwOdr).
 
+$ bStrictVolatileConformance : Enables ISO standard volatile semantics (/volatile:iso). When disabled, the compiler default of /volatile:ms is used, which gives volatile accesses acquire/release semantics and can hide races that occur on other platforms.
+
 $ bDisableVolatileMetadata : Volatile Metadata is enabled by default and improves x64 emulation on arm64, but may come at a small performance cost (/volatileMetadata-).
 
 $ StructMemberAlignment : Controls how the members of a structure are packed into memory and specifies the same packing for all structures in a module. See https://learn.microsoft.com/en-us/cpp/build/reference/zp-struct-member-alignment

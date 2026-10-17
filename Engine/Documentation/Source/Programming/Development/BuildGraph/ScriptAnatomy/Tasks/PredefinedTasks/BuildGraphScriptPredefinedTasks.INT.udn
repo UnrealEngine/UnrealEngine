@@ -1098,6 +1098,27 @@ Exports an snapshot from Zen to a specified destination.
 | ProjectId          | String             | Optional | The zen project to mirror from. If empty, the project id derived from the project file path is used, which is the id a cook uses unless it was given -ZenStoreProject; a cook that was given one needs the same value here. |
 | If                 | Condition          | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                                                                                           |
 
+### ZenServerTraceStart
+
+Starts a Zen server capture with an OnExit fallback registered before acquiring ownership.
+
+|               |               |          |                                                                                              |
+| ------------- | ------------- | -------- | -------------------------------------------------------------------------------------------- |
+| Project       | FileReference | Required | Project used to launch and sponsor the local Zen server.                                     |
+| TraceFile     | FileReference | Required | Destination artifact for the Zen server trace.                                               |
+| Channels      | String        | Optional | Channels to enable. The Zen server leaves them enabled after capture stops.                  |
+| CookArguments | String        | Required | Effective cook arguments, checked for unsupported Zen/configuration overrides before launch. |
+| If            | Condition     | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.            |
+
+### ZenServerTraceStop
+
+Stops and collects the owned Zen server trace; the registered OnExit command remains the failure fallback.
+
+|           |               |          |                                                                                   |
+| --------- | ------------- | -------- | --------------------------------------------------------------------------------- |
+| TraceFile | FileReference | Required | Destination artifact passed to ZenServerTraceStart.                               |
+| If        | Condition     | Optional | Whether to execute this task. It is ignored if this condition evaluates to false. |
+
 ### Zip
 
 Compresses files into a zip archive.
