@@ -18,6 +18,11 @@ namespace ExecutionManagerCvars
 
 FExecutionManager* UExecutionSubsystem::ActiveManager = nullptr;
 
+UExecutionSubsystem* UExecutionSubsystem::Get()
+{
+	return GEngine ? GEngine->GetEngineSubsystem<UExecutionSubsystem>() : nullptr;
+}
+
 void UExecutionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);

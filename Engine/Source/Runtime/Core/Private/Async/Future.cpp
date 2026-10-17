@@ -2,6 +2,32 @@
 
 #include "Async/Future.h"
 
+bool FFutureState::WaitFor(const FTimespan& Duration) const
+{
+	if (CompletionEvent->Wait(Duration))
+	{
+		return true;
+	}
+
+	return false;
+}
+
+void FFutureState::MarkComplete()
+{
+	TUniqueFunction<void()> Continuation;
+	{
+		FScopeLock Lock(&Mutex);
+		Continuation = MoveTemp(CompletionCallback);
+		bComplete = true;
+	}
+	CompletionEvent->Trigger();
+
+	if (Continuation)
+	{
+		Continuation();
+	}
+}
+
 #if DO_CHECK
 
 UE_COLD UE_MINSIZE UE_DEBUG_SECTION

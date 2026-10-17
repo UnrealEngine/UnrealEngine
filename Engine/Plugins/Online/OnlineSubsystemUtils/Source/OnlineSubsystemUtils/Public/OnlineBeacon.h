@@ -107,28 +107,7 @@ class AOnlineBeacon : public AActor, public FNetworkNotify
 	 *
 	 * @bPause should the beacon stop accepting requests
 	 */
-	void PauseBeaconRequests(bool bPause)
-	{
-		if (!NetDriver)
-		{
-			return;
-		}
-
-		if (bPause)
-		{
-			UE_LOGF(LogBeacon, Verbose, "All Beacon Requests Paused.");
-			NetDriver->SetWorld(nullptr);
-			NetDriver->Notify = this;
-			BeaconState = EBeaconState::DenyRequests;
-		}
-		else
-		{
-			UE_LOGF(LogBeacon, Verbose, "All Beacon Requests Resumed.");
-			NetDriver->SetWorld(GetWorld());
-			NetDriver->Notify = this;
-			BeaconState = EBeaconState::AllowRequests;
-		}
-	}
+	ONLINESUBSYSTEMUTILS_API void PauseBeaconRequests(bool bPause);
 
 	/** Beacon cleanup and net driver destruction */
 	ONLINESUBSYSTEMUTILS_API virtual void DestroyBeacon();

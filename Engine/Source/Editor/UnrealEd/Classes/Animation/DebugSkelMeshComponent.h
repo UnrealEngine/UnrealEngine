@@ -161,25 +161,6 @@ public:
 	}
 };
 
-class FDebugSkelMeshSceneProxyNanite : public Nanite::FSkinnedSceneProxy, public FDebugSkelMeshSceneProxyCommon
-{
-public:
-	FDebugSkelMeshSceneProxyNanite(const Nanite::FMaterialAudit& Materials, const UDebugSkelMeshComponent* InComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, FLinearColor InWireframeOverlayColor = FLinearColor::White);
-	virtual ~FDebugSkelMeshSceneProxyNanite()	= default;
-	virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override;
-	SIZE_T GetTypeHash() const override;
-
-	SIZE_T GetAllocatedSize() const
-	{
-		return Nanite::FSkinnedSceneProxy::GetAllocatedSize();
-	}
-
-	virtual uint32 GetMemoryFootprint() const override
-	{
-		return sizeof(*this) + GetAllocatedSize();
-	}
-};
-
 /** Generic modes used to render debug skeletons depending on editor-specific context */
 UENUM()
 enum class ESkeletonDrawMode : uint8

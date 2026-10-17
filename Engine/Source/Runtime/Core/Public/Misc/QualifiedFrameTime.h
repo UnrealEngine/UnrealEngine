@@ -29,11 +29,7 @@ struct FQualifiedFrameTime
 	/**
 	 * User construction from a timecode and its frame rate
 	 */
-	FQualifiedFrameTime(const FTimecode& InTimecode, const FFrameRate& InRate)
-		: Time(InTimecode.ToFrameNumber(InRate), InTimecode.Subframe)
-		, Rate(InRate)
-	{
-	}
+	CORE_API FQualifiedFrameTime(const FTimecode& InTimecode, const FFrameRate& InRate);
 
 public:
 
@@ -59,10 +55,7 @@ public:
 	 * Whether or not the returned timecode is a drop-frame timecode will be determined by the qualified frame time's frame rate
 	 * and the CVar specifying whether to generate drop-frame timecodes by default for supported frame rates.
 	 */
-	FTimecode ToTimecode() const
-	{
-		return FTimecode::FromFrameTime(Time, Rate);
-	}
+	CORE_API FTimecode ToTimecode() const;
 
 	/**
 	 * Create an FTimecode from this qualified frame time. Optionally supports creating a drop-frame timecode,
@@ -72,10 +65,7 @@ public:
 	 *     This is only valid for NTSC framerates (29.97, 59.94) and will assert if you try to create a drop-frame timecode
 	 *     from a non-valid framerate. All framerates can be represented by non-drop timecode.
 	 */
-	FTimecode ToTimecode(bool bDropFrame) const
-	{
-		return FTimecode::FromFrameTime(Time, Rate, bDropFrame);
-	}
+	CORE_API FTimecode ToTimecode(bool bDropFrame) const;
 
 public:
 

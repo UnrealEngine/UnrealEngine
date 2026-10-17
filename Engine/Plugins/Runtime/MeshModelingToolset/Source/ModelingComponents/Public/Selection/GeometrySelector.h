@@ -116,14 +116,7 @@ struct FGeometryIdentifier
 	/**
 	 * @return a FGeometryIdentifier for a given UPrimitiveComponent with the specified ObjectType (may be EObjectType::Unknown)
 	 */
-	static FGeometryIdentifier PrimitiveComponent(UPrimitiveComponent* Component, EObjectType ObjectType)
-	{
-		FGeometryIdentifier Identifier;
-		Identifier.TargetType = ETargetType::PrimitiveComponent;
-		Identifier.ObjectType = ObjectType;
-		Identifier.TargetObject = Component;
-		return Identifier;
-	}
+	MODELINGCOMPONENTS_API static FGeometryIdentifier PrimitiveComponent(UPrimitiveComponent* Component, EObjectType ObjectType);
 
 };
 

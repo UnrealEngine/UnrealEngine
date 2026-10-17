@@ -440,10 +440,10 @@ private:
 	UE_API void SyncSequencersMovieSceneData();
 
 	/** Get the animation playback context */
-	UObject* GetAnimationPlaybackContext() const { return GetPreview(); }
+	UObject* GetAnimationPlaybackContext() const;
 
 	/** Get the animation playback event contexts */
-	TArray<UObject*> GetAnimationEventContexts() const { TArray<UObject*> EventContexts; EventContexts.Add(GetPreview()); return EventContexts; }
+	TArray<UObject*> GetAnimationEventContexts() const;
 	
 	/** Update the name of a track to reflect changes in bindings */
 	UE_API void UpdateTrackName(FGuid ObjectId);

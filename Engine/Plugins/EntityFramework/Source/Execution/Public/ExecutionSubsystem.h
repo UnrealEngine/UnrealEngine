@@ -39,10 +39,7 @@ public:
 		return ActiveManager;
 	}
 	
-	static UExecutionSubsystem* Get()
-	{
-		return GEngine ? GEngine->GetEngineSubsystem<UExecutionSubsystem>() : nullptr;
-	}
+	UE_API static UExecutionSubsystem* Get();
 
 	UE_API void Override(FExecutionManager& InOverrideManager);
 	UE_API void Reset();

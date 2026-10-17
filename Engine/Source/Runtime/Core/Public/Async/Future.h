@@ -69,15 +69,7 @@ public:
 	 * @return true if the result is available, false otherwise.
 	 * @see IsComplete
 	 */
-	bool WaitFor(const FTimespan& Duration) const
-	{
-		if (CompletionEvent->Wait(Duration))
-		{
-			return true;
-		}
-
-		return false;
-	}
+	CORE_API bool WaitFor(const FTimespan& Duration) const;
 
 	/** 
 	 * Set a continuation to be called on completion of the promise
@@ -104,21 +96,7 @@ public:
 protected:
 
 	/** Notifies any waiting threads that the result is available. */
-	void MarkComplete()
-	{
-		TUniqueFunction<void()> Continuation;
-		{
-			FScopeLock Lock(&Mutex);
-			Continuation = MoveTemp(CompletionCallback);
-			bComplete = true;
-		}
-		CompletionEvent->Trigger();
-
-		if (Continuation)
-		{
-			Continuation();
-		}
-	}
+	CORE_API void MarkComplete();
 
 private:
 	/** Mutex used to allow proper handling of continuations */

@@ -46,6 +46,29 @@ bool AOnlineBeacon::HasNetOwner() const
 	return true;
 }
 
+void AOnlineBeacon::PauseBeaconRequests(bool bPause)
+{
+	if (!NetDriver)
+	{
+		return;
+	}
+
+	if (bPause)
+	{
+		UE_LOGF(LogBeacon, Verbose, "All Beacon Requests Paused.");
+		NetDriver->SetWorld(nullptr);
+		NetDriver->Notify = this;
+		BeaconState = EBeaconState::DenyRequests;
+	}
+	else
+	{
+		UE_LOGF(LogBeacon, Verbose, "All Beacon Requests Resumed.");
+		NetDriver->SetWorld(GetWorld());
+		NetDriver->Notify = this;
+		BeaconState = EBeaconState::AllowRequests;
+	}
+}
+
 void AOnlineBeacon::DestroyBeacon()
 {
 	UE_LOGF(LogBeacon, Verbose, "Destroying beacon %ls, netdriver %ls", *GetName(), NetDriver ? *NetDriver->GetDescription() : TEXT("NULL"));

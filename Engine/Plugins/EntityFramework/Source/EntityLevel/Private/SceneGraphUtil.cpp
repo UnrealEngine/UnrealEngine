@@ -1093,6 +1093,11 @@ bool UE::SceneGraphUtil::CanExportEntity(TNotNull<const verse::entity*> InEntity
 	}
 }
 
+UE::SceneGraphUtil::FCreateEntityParams::FCreateEntityParams(const UWorld* InWorld, TSubclassOf<verse::entity> InEntityType)
+	: EntityType(InEntityType)
+	, Level(InWorld->PersistentLevel)
+{}
+
 TNotNull<verse::entity*> UE::SceneGraphUtil::CreateEntity(const FCreateEntityParams& InParams)
 {
 	TNotNull<ALevelEntity*> LevelEntity = ALevelEntity::GetOrCreateLevelEntityActor(InParams.Level);

@@ -65,10 +65,7 @@ namespace UE::SceneGraphUtil
 	/* Struct of  parameters passed to the CreateEntity function. */
 	struct FCreateEntityParams
 	{
-		FCreateEntityParams(const UWorld* InWorld, TSubclassOf<verse::entity> InEntityType = verse::entity::StaticClass())
-			: EntityType(InEntityType)
-			, Level(InWorld->PersistentLevel)
-		{}
+		ENTITYLEVEL_API FCreateEntityParams(const UWorld* InWorld, TSubclassOf<verse::entity> InEntityType = verse::entity::StaticClass());
 
 		FCreateEntityParams(ULevel* InLevel, TSubclassOf<verse::entity> InEntityType = verse::entity::StaticClass())
 			: EntityType(InEntityType)

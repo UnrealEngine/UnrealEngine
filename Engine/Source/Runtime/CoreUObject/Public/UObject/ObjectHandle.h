@@ -159,6 +159,12 @@ namespace UE::CoreUObject::Private
 
 	/* Creates and ObjectRef from a packed object ref*/
 	COREUOBJECT_API FObjectRef MakeObjectRef(FPackedObjectRef Handle);
+
+	COREUOBJECT_API bool AreObjectHandlesEqualOneResolved(FObjectHandlePrivate Resolved, FObjectHandlePrivate Unresolved);
+
+	COREUOBJECT_API FPackedObjectRef ReadObjectHandlePackedObjectRefNoCheck(FObjectHandle Handle);
+
+	COREUOBJECT_API UClass* ResolveObjectHandleClassNoCheck(FObjectHandle Handle);
 #endif // UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 
 
@@ -310,7 +316,11 @@ namespace UE::CoreUObject::Private
 	inline UObject* ResolveObjectHandleNoRead(FObjectHandle& Handle);
 
 	/** Resolves an ObjectHandle without checking if already resolved. Invalid to call for resolved handles */
+#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
+	COREUOBJECT_API UObject* ResolveObjectHandleNoReadNoCheck(FObjectHandle& Handle);
+#else
 	inline UObject* ResolveObjectHandleNoReadNoCheck(FObjectHandle& Handle);
+#endif
 
 	/** Read the handle as a pointer without checking if it is resolved. Invalid to call for unresolved handles. */
 	inline UObject* ReadObjectHandlePointerNoCheck(FObjectHandle Handle);
@@ -463,66 +473,10 @@ inline bool UE::CoreUObject::Private::FObjectHandlePrivate::UEOpEquals(FObjectHa
 	}
 
 	//only one side can be resolved
-	if (LhsResolved)
-	{
-		//both sides can't be null as resolved status would have be true for both
-		const UObject* Obj = ReadObjectHandlePointerNoCheck(*this);
-		if (!Obj)
-		{
-			return false;
-		}
-
-		//if packed ref empty then can't be equal as RHS is an unresolved pointer
-		FPackedObjectRef PackedLhs = FindExistingPackedObjectRef(Obj);
-		if (PackedLhs.EncodedRef == 0)
-		{
-			return false;
-		}
-		return PackedLhs.EncodedRef == RHS.PointerOrRef;
-
-	}
-	else
-	{
-		//both sides can't be null as resolved status would have be true for both
-		const UObject* Obj = ReadObjectHandlePointerNoCheck(RHS);
-		if (!Obj)
-		{
-			return false;
-		}
-
-		//if packed ref empty then can't be equal as RHS is an unresolved pointer
-		FPackedObjectRef PackedRhs = FindExistingPackedObjectRef(Obj);
-		if (PackedRhs.EncodedRef == 0)
-		{
-			return false;
-		}
-		return PackedRhs.EncodedRef == PointerOrRef;
-	}
-
+	return LhsResolved ? AreObjectHandlesEqualOneResolved(*this, RHS) : AreObjectHandlesEqualOneResolved(RHS, *this);
 }
 
-inline uint32 GetTypeHash(UE::CoreUObject::Private::FObjectHandlePrivate Handle)
-{
-	using namespace UE::CoreUObject::Private;
-
-	if (Handle.PointerOrRef == 0)
-	{
-		return 0;
-	}
-
-	if (IsObjectHandleResolved(Handle))
-	{
-		const UObject* Obj = ReadObjectHandlePointerNoCheck(Handle);
-
-		FPackedObjectRef PackedObjectRef = FindExistingPackedObjectRef(Obj);
-		if (PackedObjectRef.EncodedRef == 0)
-		{
-			return GetTypeHash(Obj);
-		}
-		return GetTypeHash(PackedObjectRef.EncodedRef);
-	}
-	return GetTypeHash(Handle.GetPointerOrRef());
-}
+COREUOBJECT_API uint32 GetTypeHash(UE::CoreUObject::Private::FObjectHandlePrivate Handle);
 #elif UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 inline bool UE::CoreUObject::Private::FObjectHandlePrivate::UEOpEquals(FObjectHandlePrivate RHS) const
 {
@@ -611,13 +565,6 @@ namespace UE::CoreUObject::Private
 #endif
 	}
 
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
-	inline FPackedObjectRef ReadObjectHandlePackedObjectRefNoCheck(FObjectHandle Handle)
-	{
-		return FPackedObjectRef{ Handle.PointerOrRef };
-	}
-#endif
-
 	inline UClass* ResolveObjectHandleClass(FObjectHandle Handle)
 	{
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
@@ -628,10 +575,7 @@ namespace UE::CoreUObject::Private
 		}
 		else
 		{
-			// @TODO: OBJPTR: This should be cached somewhere instead of resolving on every call
-			FPackedObjectRef PackedObjectRef = ReadObjectHandlePackedObjectRefNoCheck(Handle);
-			FObjectRef ObjectRef = MakeObjectRef(PackedObjectRef);
-			return ObjectRef.ResolveObjectRefClass();
+			return ResolveObjectHandleClassNoCheck(Handle);
 		}
 #elif UE_WITH_REMOTE_OBJECT_HANDLE
 		UObject* Obj = nullptr;
@@ -669,16 +613,7 @@ namespace UE::CoreUObject::Private
 		}
 		else
 		{
-			FPackedObjectRef PackedObjectRef = ReadObjectHandlePackedObjectRefNoCheck(LocalHandle);
-			FObjectRef ObjectRef = MakeObjectRef(PackedObjectRef);
-			UObject* ResolvedObject = ObjectRef.Resolve();
-#if UE_WITH_OBJECT_HANDLE_TYPE_SAFETY
-			if (IsObjectHandleTypeSafe(LocalHandle))
-#endif
-			{
-				Handle = MakeObjectHandle(ResolvedObject);
-			}
-			return ResolvedObject;
+			return ResolveObjectHandleNoReadNoCheck(Handle);
 		}
 #elif UE_WITH_REMOTE_OBJECT_HANDLE
 		FObjectHandle LocalHandle = Handle;
@@ -742,22 +677,10 @@ namespace UE::CoreUObject::Private
 		}
 	}
 
+#if !UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 	inline UObject* ResolveObjectHandleNoReadNoCheck(FObjectHandle& Handle)
 	{
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
-		FObjectHandle LocalHandle = Handle;
-		FPackedObjectRef PackedObjectRef = ReadObjectHandlePackedObjectRefNoCheck(LocalHandle);
-		FObjectRef ObjectRef = MakeObjectRef(PackedObjectRef);
-		UObject* ResolvedObject = ObjectRef.Resolve();
-#if UE_WITH_OBJECT_HANDLE_TYPE_SAFETY
-		if (IsObjectHandleTypeSafe(LocalHandle))
-#endif
-		{
-			LocalHandle = MakeObjectHandle(ResolvedObject);
-			Handle = LocalHandle;
-		}
-		return ResolvedObject;
-#elif UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 		FObjectHandle LocalHandle = Handle;
 		// Unresolved handle may mean two things: we still have the remote object memory (it hasn't been GC'd yet) or we only have a stub
 		UObject* ResolvedObject = nullptr;
@@ -776,6 +699,7 @@ namespace UE::CoreUObject::Private
 		return ReadObjectHandlePointerNoCheck(Handle);
 #endif
 	}
+#endif
 
 	inline UObject* ReadObjectHandlePointerNoCheck(FObjectHandle Handle)
 	{

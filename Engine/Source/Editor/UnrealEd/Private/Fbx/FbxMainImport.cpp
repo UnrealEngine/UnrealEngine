@@ -571,6 +571,11 @@ void FImportedMaterialData::Clear()
 	ImportedMaterialNames.Empty();
 }
 
+FString FFbxImporter::FFbxMaterial::GetName() const
+{
+	return FbxMaterial ? UTF8_TO_TCHAR(FbxMaterial->GetName()) : (Material != nullptr ? Material->GetName() : TEXT("None"));
+}
+
 FFbxImporter::FFbxImporter()
 	: Scene(NULL)
 	, ImportOptions(NULL)
@@ -3125,7 +3130,7 @@ FbxNode* FFbxImporter::FindFBXMeshesByBone(const FName& RootBoneName, bool bExpa
 	
 
 	// Get Mesh nodes array that bind to the skeleton system
-	// 1, get all skeltal meshes in the FBX file
+	// 1, get all skeletal meshes in the FBX file
 	TArray< TArray<FbxNode*>* > SkelMeshArray;
 	FillFbxSkelMeshArrayInScene(Scene->GetRootNode(), SkelMeshArray, false, ImportOptions->bImportAsSkeletalGeometry || ImportOptions->bImportAsSkeletalSkinning, ImportOptions->bImportScene);
 

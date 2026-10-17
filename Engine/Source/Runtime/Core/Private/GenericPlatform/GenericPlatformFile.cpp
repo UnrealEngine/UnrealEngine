@@ -514,6 +514,11 @@ FFileOpenResult IPlatformFile::OpenRead(const TCHAR* Filename, IPlatformFile::EO
 	}
 }
 
+FFileOpenResult IPlatformFile::OpenReadNoBuffering(const TCHAR* Filename, IPlatformFile::EOpenReadFlags Flags)
+{
+	return OpenRead(Filename, Flags);
+}
+
 FFileOpenAsyncResult IPlatformFile::OpenAsyncRead(const TCHAR* Filename, EOpenReadFlags Flags)
 {
 	if (EnumHasAnyFlags(Flags, EOpenReadFlags::AllowDelete))

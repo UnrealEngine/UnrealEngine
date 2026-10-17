@@ -37,103 +37,9 @@ struct FMaterialInputInfo
 	{
 	}
 
-	FExpressionInput& GetExpressionInput(UMaterial* Material) const
-	{
-		check(Material);
+	MATERIALEDITOR_API FExpressionInput& GetExpressionInput(UMaterial* Material) const;
 
-		auto Ret = Material->GetExpressionInputForProperty(Property);
-
-		// if this happens UMaterialGraph::RebuildGraph() registered something it shouldn't
-		check(Ret);
-
-		return *Ret;
-	}
-
-	bool IsVisiblePin(const UMaterial* Material, bool bIgnoreMaterialAttributes = false) const
-	{
-		if (!Material->IsPropertySupported(Property) && !bIgnoreMaterialAttributes)
-		{
-			return false;
-		}
-
-		const bool bSubstrateEnabled = Substrate::IsSubstrateEnabled();
-		const bool bSubstrateHiddenMaterialConversion = Substrate::IsHiddenMaterialAssetConversionEnabled();
-		const bool bFrontMaterialConnected = Material->HasSubstrateFrontMaterialConnected();
-		const bool bShowAsSubstrate = bSubstrateEnabled && (!bSubstrateHiddenMaterialConversion || bFrontMaterialConnected);
-
-		if (!bSubstrateEnabled && Property == MP_FrontMaterial)
-		{
-			return false;
-		}
-
-		if (Material->bUseMaterialAttributes && !bIgnoreMaterialAttributes)
-		{
-			// On the root node both MaterialAttributes and FrontMaterial are visible when Substrate is enabled. 
-			// Otherwise only MaterialAttributes is visible.
-			return Property == MP_MaterialAttributes || (Property == MP_FrontMaterial && Substrate::IsSubstrateEnabled());
-		}
-		else if( Material->IsUIMaterial() )
-		{
-			if (bSubstrateEnabled && bSubstrateHiddenMaterialConversion && Property == MP_FrontMaterial)
-			{
-				return true; // If hidden conversion, always enable FrontMaterial in case we want to plug a Substrate material in there.
-			}
-			if (bShowAsSubstrate)
-			{
-				if (Property == MP_FrontMaterial || Property == MP_Opacity || Property == MP_OpacityMask || Property == MP_WorldPositionOffset)
-				{
-					return true;
-				}
-			}
-			else
-			{
-				if (Property == MP_EmissiveColor || Property == MP_Opacity || Property == MP_OpacityMask || Property == MP_WorldPositionOffset)
-				{
-					return true;
-				}
-			}
-
-			if (Property >= MP_CustomizedUVs0 && Property <= MP_CustomizedUVs7)
-			{
-				return (Property - MP_CustomizedUVs0) < Material->NumCustomizedUVs;
-			}
-
-			return false;
-
-		}
-		else
-		{
-			if (Property == MP_MaterialAttributes)
-			{
-				return false;
-			}
-
-			if (Property >= MP_CustomizedUVs0 && Property <= MP_CustomizedUVs7)
-			{
-				return (Property - MP_CustomizedUVs0) < Material->NumCustomizedUVs;
-			}
-
-			// Make/Break MaterialAttributes nodes (bIgnoreMaterialAttributes) are general-purpose and
-			// not bound to this material's root shading path, so they keep all attribute pins; the
-			// Substrate allowlist below applies to the root node only.
-			if (bShowAsSubstrate && !bIgnoreMaterialAttributes)
-			{
-				// The only properties visible when Substrate is enabled and FrontMaterial pin is plugged.
-				return Property == MP_Opacity
-					|| Property == MP_OpacityMask
-					|| Property == MP_WorldPositionOffset
-					|| Property == MP_AmbientOcclusion
-					|| Property == MP_Refraction
-					|| Property == MP_PixelDepthOffset
-					|| Property == MP_FrontMaterial
-					|| Property == MP_SurfaceThickness
-					|| Property == MP_Displacement;
-			}
-
-
-			return true;
-		}
-	}
+	MATERIALEDITOR_API bool IsVisiblePin(const UMaterial* Material, bool bIgnoreMaterialAttributes = false) const;
 
 	const FText& GetName() const { return Name; }
 
@@ -276,7 +182,7 @@ public:
 
 	UE_API void UpdatePinTypes();
 
-	inline UObject* GetMaterialOrFunction() const { return MaterialFunction ? (UObject*)MaterialFunction : Material; }
+	MATERIALEDITOR_API UObject* GetMaterialOrFunction() const;
 
 private:
 	/**

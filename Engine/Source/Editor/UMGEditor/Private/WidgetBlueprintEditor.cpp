@@ -2884,6 +2884,18 @@ void FWidgetBlueprintEditor::SyncSequencersMovieSceneData()
 	}
 }
 
+UObject* FWidgetBlueprintEditor::GetAnimationPlaybackContext() const
+{
+	return GetPreview();
+}
+
+TArray<UObject*> FWidgetBlueprintEditor::GetAnimationEventContexts() const
+{
+	TArray<UObject*> EventContexts;
+	EventContexts.Add(GetPreview());
+	return EventContexts;
+}
+
 void FWidgetBlueprintEditor::UpdateTrackName(FGuid ObjectId)
 {
 	UUserWidget* PreviewRoot = GetPreview();

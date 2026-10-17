@@ -29,6 +29,25 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Preferences/PersonaOptions.h"
 
+class FDebugSkelMeshSceneProxyNanite : public Nanite::FSkinnedSceneProxy, public FDebugSkelMeshSceneProxyCommon
+{
+public:
+	FDebugSkelMeshSceneProxyNanite(const Nanite::FMaterialAudit& Materials, const UDebugSkelMeshComponent* InComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, FLinearColor InWireframeOverlayColor = FLinearColor::White);
+	virtual ~FDebugSkelMeshSceneProxyNanite()	= default;
+	virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override;
+	SIZE_T GetTypeHash() const override;
+
+	SIZE_T GetAllocatedSize() const
+	{
+		return Nanite::FSkinnedSceneProxy::GetAllocatedSize();
+	}
+
+	virtual uint32 GetMemoryFootprint() const override
+	{
+		return sizeof(*this) + GetAllocatedSize();
+	}
+};
+
 //////////////////////////////////////////////////////////////////////////
 // UDebugSkelMeshComponent
 

@@ -638,7 +638,7 @@ public:
 	int32 GetImportType(const FString& InFilename);
 
 	/**
-	 * Get detail infomation in the Fbx scene
+	 * Get detail information in the Fbx scene
 	 *
 	 * @param Filename Fbx file name
 	 * @param SceneInfo return the scene info
@@ -1324,7 +1324,7 @@ public:
 			, Material(nullptr)
 		{}
 
-		FString GetName() const { return FbxMaterial ? UTF8_TO_TCHAR(FbxMaterial->GetName()) : (Material != nullptr ? Material->GetName() : TEXT("None")); }
+		UNREALED_API FString GetName() const;
 	};
 
 	FbxGeometryConverter* GetGeometryConverter() { return GeometryConverter; }

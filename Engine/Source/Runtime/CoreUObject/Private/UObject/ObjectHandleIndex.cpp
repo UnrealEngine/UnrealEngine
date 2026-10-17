@@ -594,6 +594,76 @@ namespace UE::CoreUObject::Private
 		const int32 ObjectIndex = GUObjectArray.ObjectToIndex(Object);
 		return UE::CoreUObject::Private::GObjectHandleIndex.ObjectIndexToPackedObjectRef[ObjectIndex];
 	}
+
+	bool AreObjectHandlesEqualOneResolved(FObjectHandlePrivate Resolved, FObjectHandlePrivate Unresolved)
+	{
+		//both sides can't be null as resolved status would have be true for both
+		const UObject* Obj = ReadObjectHandlePointerNoCheck(Resolved);
+		if (!Obj)
+		{
+			return false;
+		}
+
+		//if packed ref empty then can't be equal as RHS is an unresolved pointer
+		FPackedObjectRef PackedResolved = FindExistingPackedObjectRef(Obj);
+		if (PackedResolved.EncodedRef == 0)
+		{
+			return false;
+		}
+		return PackedResolved.EncodedRef == Unresolved.PointerOrRef;
+	}
+
+	FPackedObjectRef ReadObjectHandlePackedObjectRefNoCheck(FObjectHandle Handle)
+	{
+		return FPackedObjectRef{ Handle.PointerOrRef };
+	}
+
+	UClass* ResolveObjectHandleClassNoCheck(FObjectHandle Handle)
+	{
+		// @TODO: OBJPTR: This should be cached somewhere instead of resolving on every call
+		FPackedObjectRef PackedObjectRef = ReadObjectHandlePackedObjectRefNoCheck(Handle);
+		FObjectRef ObjectRef = MakeObjectRef(PackedObjectRef);
+		return ObjectRef.ResolveObjectRefClass();
+	}
+
+	UObject* ResolveObjectHandleNoReadNoCheck(FObjectHandle& Handle)
+	{
+		FObjectHandle LocalHandle = Handle;
+		FPackedObjectRef PackedObjectRef = ReadObjectHandlePackedObjectRefNoCheck(LocalHandle);
+		FObjectRef ObjectRef = MakeObjectRef(PackedObjectRef);
+		UObject* ResolvedObject = ObjectRef.Resolve();
+#if UE_WITH_OBJECT_HANDLE_TYPE_SAFETY
+		if (IsObjectHandleTypeSafe(LocalHandle))
+#endif
+		{
+			LocalHandle = MakeObjectHandle(ResolvedObject);
+			Handle = LocalHandle;
+		}
+		return ResolvedObject;
+	}
+}
+
+uint32 GetTypeHash(UE::CoreUObject::Private::FObjectHandlePrivate Handle)
+{
+	using namespace UE::CoreUObject::Private;
+
+	if (Handle.PointerOrRef == 0)
+	{
+		return 0;
+	}
+
+	if (IsObjectHandleResolved(Handle))
+	{
+		const UObject* Obj = ReadObjectHandlePointerNoCheck(Handle);
+
+		FPackedObjectRef PackedObjectRef = FindExistingPackedObjectRef(Obj);
+		if (PackedObjectRef.EncodedRef == 0)
+		{
+			return GetTypeHash(Obj);
+		}
+		return GetTypeHash(PackedObjectRef.EncodedRef);
+	}
+	return GetTypeHash(Handle.GetPointerOrRef());
 }
 
 
