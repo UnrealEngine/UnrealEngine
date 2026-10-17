@@ -2036,7 +2036,9 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 			BaseSuffix = BaseExecutableName.RightChop(BasePrefix.Len());
 		}
 
-		const FString PathPrefix = FPaths::Combine(FPathViews::GetPath(ExecutableNameWithoutExtension), BasePrefix);
+		// Module file names carry the platform prefix ("lib" on Unix)
+		const TCHAR* ModulePrefix = FPlatformProcess::GetModulePrefix();
+		const FString PathPrefix = FPaths::Combine(FPathViews::GetPath(ExecutableNameWithoutExtension), ModulePrefix + FString(BasePrefix));
 
 		// Loading preinit/common module if it exists.
 		// PreInit module can contain things like decryption logic for pak files and things that is project specific but needs to initialize very early
@@ -2045,10 +2047,10 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		{
 #if UE_MERGED_MODULES
 			FString::Printf(TEXT("%s-Common%s.%s"), *PathPrefix, *BaseSuffix, FPlatformProcess::GetModuleExtension()),
-			FString::Printf(TEXT("%s-Common-%s-%s.%s"), FPlatformProcess::ExecutableName(), FPlatformProcess::GetBinariesSubdirectory(), LexToString(FApp::GetBuildConfiguration()), FPlatformProcess::GetModuleExtension()),
+			FString::Printf(TEXT("%s%s-Common-%s-%s.%s"), ModulePrefix, FPlatformProcess::ExecutableName(), FPlatformProcess::GetBinariesSubdirectory(), LexToString(FApp::GetBuildConfiguration()), FPlatformProcess::GetModuleExtension()),
 #else
 			FString::Printf(TEXT("%s-%sPreInit%s.%s"), *PathPrefix, FApp::GetProjectName(), *BaseSuffix, FPlatformProcess::GetModuleExtension()),
-			FString::Printf(TEXT("%s-%sPreInit-%s-%s.%s"), *FApp::GetName(), FApp::GetProjectName(), FPlatformProcess::GetBinariesSubdirectory(), LexToString(FApp::GetBuildConfiguration()), FPlatformProcess::GetModuleExtension())
+			FString::Printf(TEXT("%s%s-%sPreInit-%s-%s.%s"), ModulePrefix, *FApp::GetName(), FApp::GetProjectName(), FPlatformProcess::GetBinariesSubdirectory(), LexToString(FApp::GetBuildConfiguration()), FPlatformProcess::GetModuleExtension())
 #endif
 		};
 		
