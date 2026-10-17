@@ -1634,55 +1634,6 @@ namespace UnrealBuildTool
 				return TargetRules.WindowsPlatform.Compiler;
 			}
 
-			// If there's no specific compiler set, try to pick the matching compiler for the selected IDE
-			if (ProjectFileGeneratorSettings.Format != null)
-			{
-				foreach (ProjectFileFormat Format in ProjectFileGeneratorSettings.ParseFormatList(ProjectFileGeneratorSettings.Format, Logger))
-				{
-					if (Format == ProjectFileFormat.VisualStudio2022)
-					{
-						return WindowsCompiler.VisualStudio2022;
-					}
-					else if (Format == ProjectFileFormat.VisualStudio2026)
-					{
-						return WindowsCompiler.VisualStudio2026;
-					}
-				}
-			}
-
-			// Also check the default format for the Visual Studio project generator
-			object? ProjectFormatObject;
-			if (XmlConfig.TryGetValue(typeof(VCProjectFileSettings), "ProjectFileFormat", out ProjectFormatObject))
-			{
-				VCProjectFileFormat ProjectFormat = (VCProjectFileFormat)ProjectFormatObject;
-				if (ProjectFormat == VCProjectFileFormat.VisualStudio2022)
-				{
-					return WindowsCompiler.VisualStudio2022;
-				}
-				else if (ProjectFormat == VCProjectFileFormat.VisualStudio2026)
-				{
-					return WindowsCompiler.VisualStudio2026;
-				}
-			}
-
-			// Check the editor settings too
-			ProjectFileFormat PreferredAccessor;
-			if (ProjectFileGenerator.GetPreferredSourceCodeAccessor(TargetRules?.ProjectFile, out PreferredAccessor))
-			{
-				if (PreferredAccessor == ProjectFileFormat.VisualStudio)
-				{
-					return WindowsCompiler.VisualStudio;
-				}
-				else if (PreferredAccessor == ProjectFileFormat.VisualStudio2022)
-				{
-					return WindowsCompiler.VisualStudio2022;
-				}
-				else if (PreferredAccessor == ProjectFileFormat.VisualStudio2026)
-				{
-					return WindowsCompiler.VisualStudio2026;
-				}
-			}
-
 			// Check if any valid compilers are installed so a warning can be shown if none are available
 			bool compilerAvailable = MicrosoftPlatformSDK.HasValidCompiler(WindowsCompiler.VisualStudio, Architecture, NullLogger.Instance);
 			if (!compilerAvailable && !bSkipWarning && !MicrosoftPlatformSDK.IgnoreToolchainErrors)
