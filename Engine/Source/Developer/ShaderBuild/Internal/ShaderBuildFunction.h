@@ -11,6 +11,8 @@
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 
+#if WITH_EDITORONLY_DATA
+
 class IShaderFormat;
 
 namespace UE::DerivedData { class IBuildFunctionFactory; }
@@ -93,3 +95,5 @@ private:
 };
 
 } // UE::ShaderBuild
+
+#endif // WITH_EDITORONLY_DATA

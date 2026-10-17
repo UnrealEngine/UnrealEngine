@@ -2,6 +2,8 @@
 
 #include "ShaderBuildFunction.h"
 
+#if WITH_EDITORONLY_DATA
+
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
 #include "Containers/Array.h"
@@ -335,3 +337,5 @@ void FShaderBuildFunctions::Unregister()
 }
 
 } // UE::ShaderBuild
+
+#endif // WITH_EDITORONLY_DATA

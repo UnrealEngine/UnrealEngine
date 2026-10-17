@@ -102,14 +102,18 @@ class FShaderFormatVectorVMModule : public IShaderFormatModule
 public:
 	virtual ~FShaderFormatVectorVMModule()
 	{
+#if WITH_EDITORONLY_DATA
 		BuildFunctions.Unregister();
+#endif
 		delete Singleton;
 		Singleton = NULL;
 	}
 
 	virtual void StartupModule() override
 	{
+#if WITH_EDITORONLY_DATA
 		BuildFunctions.Register(GetShaderFormat(), UE_SHADER_VECTORVM_BUILD_VER);
+#endif
 	}
 
 	virtual IShaderFormat* GetShaderFormat()
@@ -121,8 +125,10 @@ public:
 		return Singleton;
 	}
 
+#if WITH_EDITORONLY_DATA
 private:
 	UE::ShaderBuild::FShaderBuildFunctions BuildFunctions;
+#endif
 };
 
 IMPLEMENT_MODULE( FShaderFormatVectorVMModule, ShaderFormatVectorVM);

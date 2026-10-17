@@ -555,7 +555,9 @@ class FMetalShaderFormatModule : public IShaderFormatModule, public FShaderCondu
 public:
 	virtual ~FMetalShaderFormatModule()
 	{
+#if WITH_EDITORONLY_DATA
 		BuildFunctions.Unregister();
+#endif
 		Singleton = nullptr;
 	}
 
@@ -567,12 +569,16 @@ public:
 	virtual void StartupModule() override
 	{
 		Singleton = new FMetalShaderFormat(FShaderConductorModuleWrapper::GetModuleVersionHash());
+#if WITH_EDITORONLY_DATA
 		BuildFunctions.Register(Singleton, UE_SHADER_METAL_BUILD_VER);
+#endif
 	}
 
 	virtual void ShutdownModule() override
 	{
+#if WITH_EDITORONLY_DATA
 		BuildFunctions.Unregister();
+#endif
 		if (Singleton != nullptr)
 		{
 			delete Singleton;
@@ -580,8 +586,10 @@ public:
 		}
 	}
 
+#if WITH_EDITORONLY_DATA
 private:
 	UE::ShaderBuild::FShaderBuildFunctions BuildFunctions;
+#endif
 };
 
 IMPLEMENT_MODULE(FMetalShaderFormatModule, MetalShaderFormat);
