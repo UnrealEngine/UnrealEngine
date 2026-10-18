@@ -859,6 +859,13 @@ bool ImportPortableObject(const FString& LocalizationTargetDirectory, const FStr
 		FString Translation;
 		PortableObjectPipeline::ParseBasicPOFileEntry(*POEntry, Namespace, Key, SourceText, Translation, ELocalizedTextCollapseMode::IdenticalTextIdAndSource, PoFormat);
 
+		// Unkeyed entries are rejected by the manifest and archives, and could never be looked up at runtime
+		if (Key.IsEmpty())
+		{
+			UE_LOGF(LogUGCLocalization, Warning, "Skipping PO entry without a key in '%ls' (msgctxt '%ls', msgid '%ls')", *POFilename, *POEntry->MsgCtxt, *POEntry->MsgId);
+			continue;
+		}
+
 		// PO files don't contain the key meta-data so we can't reconstruct this
 		// Key meta-data only exists to force the PO file export an ID that contains both the namespace AND key though, so it doesn't matter if it's lost here as it won't affect the LocRes generation
 		TSharedPtr<FLocMetadataObject> KeyMetadataObj = nullptr;
