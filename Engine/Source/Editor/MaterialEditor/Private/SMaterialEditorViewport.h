@@ -30,6 +30,14 @@ struct MaterialSlotPreviewInfo
 	mutable bool bSlotEnabled;
 };
 
+class SMaterialEditor3DPreviewViewport;
+
+template <>
+struct TWidgetTypeTraits<SMaterialEditor3DPreviewViewport>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Material Editor Preview viewport widget
  */
@@ -174,6 +182,15 @@ private:
 
 	/** Material Slot data for populating and processing the material slot selections */
 	TArray<const MaterialSlotPreviewInfo> MaterialSlots;
+};
+
+
+class SMaterialEditorUIPreviewViewport;
+
+template <>
+struct TWidgetTypeTraits<SMaterialEditorUIPreviewViewport>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
 };
 
 /**

@@ -265,6 +265,14 @@ private:
 /////////////////////////////////////////////////////
 // SPersonaPreviewPropertyEditor
 
+class SPersonaPreviewPropertyEditor;
+
+template <>
+struct TWidgetTypeTraits<SPersonaPreviewPropertyEditor>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPersonaPreviewPropertyEditor : public SSingleObjectDetailsPanel
 {
 public:

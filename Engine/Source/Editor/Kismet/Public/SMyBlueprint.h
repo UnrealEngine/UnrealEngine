@@ -84,6 +84,14 @@ public:
 	virtual void RegisterCommands() override;
 };
 
+class SMyBlueprint;
+
+template <>
+struct TWidgetTypeTraits<SMyBlueprint>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SMyBlueprint : public SCompoundWidget
 {
 public:

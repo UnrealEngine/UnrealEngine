@@ -36,6 +36,14 @@ public:
 	virtual void RegisterCommands() override;
 };
 
+class SNiagaraParameterPanel;
+
+template <>
+struct TWidgetTypeTraits<SNiagaraParameterPanel>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** A widget for viewing and editing UNiagaraScriptVariables provided by an INiagaraParameterPanelViewModel */
 class SNiagaraParameterPanel : public SCompoundWidget
 {

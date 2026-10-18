@@ -93,6 +93,14 @@ private:
 };
 
 
+class SWindowTitleBar;
+
+template <>
+struct TWidgetTypeTraits<SWindowTitleBar>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Implements a window title bar widget.
  */

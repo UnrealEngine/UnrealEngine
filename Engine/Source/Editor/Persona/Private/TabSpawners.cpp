@@ -764,6 +764,14 @@ FText FPersonaDetailsTabSummoner::GetTabToolTipText(const FWorkflowTabSpawnInfo&
 /////////////////////////////////////////////////////
 // SAnimAssetPropertiesTabBody
 
+class SAssetPropertiesTabBody;
+
+template <>
+struct TWidgetTypeTraits<SAssetPropertiesTabBody>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SAssetPropertiesTabBody : public SSingleObjectDetailsPanel
 {
 public:

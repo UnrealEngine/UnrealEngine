@@ -40,6 +40,14 @@ struct FPropertyChangedEvent;
 
 typedef TSet<class UObject*> FInspectorSelectionSet;
 
+class SKismetInspector;
+
+template <>
+struct TWidgetTypeTraits<SKismetInspector>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 //////////////////////////////////////////////////////////////////////////
 // SKismetInspector
 

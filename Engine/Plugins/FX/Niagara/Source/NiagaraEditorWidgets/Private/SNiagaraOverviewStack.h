@@ -18,6 +18,14 @@ class UNiagaraSystemSelectionViewModel;
 class FNiagaraStackCommandContext;
 class UNiagaraStackItemGroup;
 
+class SNiagaraOverviewStack;
+
+template <>
+struct TWidgetTypeTraits<SNiagaraOverviewStack>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SNiagaraOverviewStack : public SCompoundWidget
 {
 public:

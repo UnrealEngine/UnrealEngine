@@ -14,6 +14,14 @@
 class SAnimNotifyPanel;
 class FAnimModel_AnimSequenceBase;
 
+class SSequenceEditor;
+
+template <>
+struct TWidgetTypeTraits<SSequenceEditor>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 //////////////////////////////////////////////////////////////////////////
 // SSequenceEditor
 

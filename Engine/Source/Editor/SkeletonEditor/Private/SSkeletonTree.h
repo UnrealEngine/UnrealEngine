@@ -45,6 +45,14 @@ class FPackageReloadedEvent;
 enum class EPackageReloadPhase : uint8;
 enum class EBlendProfileMode : uint8;
 
+class SSkeletonTree;
+
+template <>
+struct TWidgetTypeTraits<SSkeletonTree>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 //////////////////////////////////////////////////////////////////////////
 // SSkeletonTree
 

@@ -24,6 +24,14 @@ class UTypedElementSelectionSet;
 struct FSceneOutlinerInitializationOptions;
 namespace UE::WorldHierarchy { class IWorldHierarchy; }
 
+class ILevelEditor;
+
+template <>
+struct TWidgetTypeTraits<ILevelEditor>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Public interface to SLevelEditor
  */

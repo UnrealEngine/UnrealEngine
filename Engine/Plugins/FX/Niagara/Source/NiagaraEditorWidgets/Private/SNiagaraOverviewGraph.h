@@ -12,6 +12,14 @@ class FMenuBuilder;
 class UEdGraph;
 class UEdGraphNode;
 
+class SNiagaraOverviewGraph;
+
+template <>
+struct TWidgetTypeTraits<SNiagaraOverviewGraph>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SNiagaraOverviewGraph : public SCompoundWidget
 {
 public:

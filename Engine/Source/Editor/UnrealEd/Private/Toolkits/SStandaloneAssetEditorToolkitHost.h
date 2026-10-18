@@ -15,6 +15,14 @@
 class SBorder;
 class SBox;
 
+class SStandaloneAssetEditorToolkitHost;
+
+template <>
+struct TWidgetTypeTraits<SStandaloneAssetEditorToolkitHost>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Base class for standalone asset editing host tabs
  */

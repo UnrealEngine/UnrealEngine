@@ -306,6 +306,14 @@ TSharedRef<SWidget> FAssetViewItemHelper::CreateListTileItemContents(T* const In
 // Asset view item tool tip
 ///////////////////////////////
 
+class SAssetViewItemToolTip;
+
+template <>
+struct TWidgetTypeTraits<SAssetViewItemToolTip>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SAssetViewItemToolTip : public SToolTip
 {
 public:

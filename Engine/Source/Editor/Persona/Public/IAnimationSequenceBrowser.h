@@ -7,6 +7,14 @@
 
 class UAnimationAsset;
 
+class IAnimationSequenceBrowser;
+
+template <>
+struct TWidgetTypeTraits<IAnimationSequenceBrowser>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class IAnimationSequenceBrowser : public SCompoundWidget
 {
 public:

@@ -97,6 +97,12 @@ struct FActionMenuContent
 	FOnGraphContentMenuDismissed OnMenuDismissed;
 };
 
+template <>
+struct TWidgetTypeTraits<SGraphEditor>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Interface and wrapper for GraphEditor widgets.
  * Gracefully handles the GraphEditorModule being unloaded.

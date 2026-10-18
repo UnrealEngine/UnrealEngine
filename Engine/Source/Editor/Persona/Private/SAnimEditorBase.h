@@ -27,6 +27,14 @@ public:
 	FLinearColor DrawColour;
 };
 
+class SAnimEditorBase;
+
+template <>
+struct TWidgetTypeTraits<SAnimEditorBase>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 //////////////////////////////////////////////////////////////////////////
 // SAnimEditorBase
 

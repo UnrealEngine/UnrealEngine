@@ -58,6 +58,12 @@ namespace EditorViewportConfigurationNames
 	static const FName OnePane("OnePane");
 }
 
+template <>
+struct TWidgetTypeTraits<SAssetEditorViewportsOverlay>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
 * Overlay wrapper class so that we can cache the size of the widget
 * It will also store the ViewportLayout data because that data can't be stored

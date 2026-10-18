@@ -53,6 +53,14 @@ public:
 	// End of FEditorViewportClient interface
 };
 
+class SAnimationSequenceBrowser;
+
+template <>
+struct TWidgetTypeTraits<SAnimationSequenceBrowser>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 //////////////////////////////////////////////////////////////////////////
 // SAnimationSequenceBrowser
 

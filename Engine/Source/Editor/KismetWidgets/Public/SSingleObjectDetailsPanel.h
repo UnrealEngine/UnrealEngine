@@ -22,6 +22,14 @@ struct FGeometry;
 /////////////////////////////////////////////////////
 // SSingleObjectDetailsPanel
 
+class SSingleObjectDetailsPanel;
+
+template <>
+struct TWidgetTypeTraits<SSingleObjectDetailsPanel>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SSingleObjectDetailsPanel : public SCompoundWidget
 {
 public:

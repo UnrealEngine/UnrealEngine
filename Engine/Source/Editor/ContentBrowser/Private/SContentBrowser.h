@@ -92,6 +92,14 @@ enum class EContentBrowserViewContext : uint8
 	FavoriteView,
 };
 
+class SContentBrowser;
+
+template <>
+struct TWidgetTypeTraits<SContentBrowser>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A widget to display and work with all game and engine content
  */

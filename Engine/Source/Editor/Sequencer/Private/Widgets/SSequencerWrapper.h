@@ -9,6 +9,14 @@
 
 class SSequencer;
 
+namespace UE::Sequencer { class SSequencerWrapperWidget; }
+
+template <>
+struct TWidgetTypeTraits<UE::Sequencer::SSequencerWrapperWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 namespace UE::Sequencer
 {
 /** 

@@ -29,6 +29,14 @@ struct FPersonaViewportNotificationOptions
 	TAttribute<const FSlateBrush*> OnGetBrushOverride;
 };
 
+class IPersonaViewport;
+
+template <>
+struct TWidgetTypeTraits<IPersonaViewport>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** Abstract viewport that can save and restore state */
 class IPersonaViewport : public SCompoundWidget
 {

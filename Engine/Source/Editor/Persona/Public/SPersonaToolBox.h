@@ -36,6 +36,14 @@ protected:
 	TWeakPtr<FPersonaAssetEditorToolkit> PersonaAssetEditorToolkit;
 };
 
+class SPersonaToolbox;
+
+template <>
+struct TWidgetTypeTraits<SPersonaToolbox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** Widget to surface an Edit Mode its widget, similar to LevelEditor approach */
 class SPersonaToolbox : public SCompoundWidget
 {

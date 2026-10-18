@@ -48,6 +48,14 @@ struct FOutputLogMessage
 	}
 };
 
+class SConsoleInputBox;
+
+template <>
+struct TWidgetTypeTraits<SConsoleInputBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Console input box with command-completion support
  */
@@ -335,6 +343,14 @@ private:
 
 	/** Expression evaluator that can be used to perform complex text filter queries */
 	FTextFilterExpressionEvaluator TextFilterExpressionEvaluator;
+};
+
+class SOutputLog;
+
+template <>
+struct TWidgetTypeTraits<SOutputLog>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
 };
 
 /**

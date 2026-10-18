@@ -30,6 +30,14 @@ class UTypedElementSelectionSet;
 struct FSceneOutlinerInitializationOptions;
 namespace UE::WorldHierarchy { class IWorldHierarchy; }
 
+class SLevelEditor;
+
+template <>
+struct TWidgetTypeTraits<SLevelEditor>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Unreal editor level editor Slate widget
  */

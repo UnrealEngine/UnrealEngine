@@ -65,6 +65,14 @@ struct FStatusBarProgress
 	FProgressNotificationHandle Handle;
 };
 
+class SStatusBar;
+
+template <>
+struct TWidgetTypeTraits<SStatusBar>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SStatusBar : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SStatusBar)

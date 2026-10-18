@@ -110,6 +110,14 @@ struct FSkeletonTreeArgs
 	bool bEnableTreeRowHoverHighlight;
 };
 
+class ISkeletonTree;
+
+template <>
+struct TWidgetTypeTraits<ISkeletonTree>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** Interface used to deal with skeleton editing UI */
 class ISkeletonTree : public SCompoundWidget
 {

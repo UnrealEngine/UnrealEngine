@@ -168,6 +168,12 @@ protected:
 //////////////////////////////////////////////////////////////////////////
 // SAnimationEditorViewportTabBody
 
+template <>
+struct TWidgetTypeTraits<SAnimationEditorViewportTabBody>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SAnimationEditorViewportTabBody : public IPersonaViewport
 {
 public:
