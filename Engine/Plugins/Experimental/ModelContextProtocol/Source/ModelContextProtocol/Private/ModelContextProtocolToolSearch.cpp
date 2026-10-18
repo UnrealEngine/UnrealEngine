@@ -29,6 +29,13 @@ namespace UE::ModelContextProtocol::Private
 
 		return Schema;
 	}
+
+	TSharedPtr<FJsonObject> MakeReadOnlyAnnotations()
+	{
+		TSharedPtr<FJsonObject> Annotations = MakeShared<FJsonObject>();
+		Annotations->SetBoolField(TEXT("readOnlyHint"), true);
+		return Annotations;
+	}
 }
 
 // -- FListToolsetsTool --
@@ -44,6 +51,11 @@ TSharedPtr<FJsonObject> FListToolsetsTool::GetInputJsonSchema() const
 	Schema->SetStringField(TEXT("type"), TEXT("object"));
 	Schema->SetObjectField(TEXT("properties"), MakeShared<FJsonObject>());
 	return Schema;
+}
+
+TSharedPtr<FJsonObject> FListToolsetsTool::GetAnnotations() const
+{
+	return UE::ModelContextProtocol::Private::MakeReadOnlyAnnotations();
 }
 
 FModelContextProtocolToolResult FListToolsetsTool::Run(const TSharedPtr<FJsonObject>& Params)
@@ -62,6 +74,11 @@ FDescribeToolsetTool::FDescribeToolsetTool(FDescribeToolsetDelegate InDelegate)
 TSharedPtr<FJsonObject> FDescribeToolsetTool::GetInputJsonSchema() const
 {
 	return UE::ModelContextProtocol::Private::MakeToolsetNameSchema(TEXT("Name of the toolset to describe. Use list_toolsets to see available names."));
+}
+
+TSharedPtr<FJsonObject> FDescribeToolsetTool::GetAnnotations() const
+{
+	return UE::ModelContextProtocol::Private::MakeReadOnlyAnnotations();
 }
 
 FModelContextProtocolToolResult FDescribeToolsetTool::Run(const TSharedPtr<FJsonObject>& Params)

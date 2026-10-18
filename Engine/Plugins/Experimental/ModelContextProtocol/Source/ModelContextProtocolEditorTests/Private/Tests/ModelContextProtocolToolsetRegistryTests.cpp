@@ -33,6 +33,18 @@ static const FString ListToolsetsToolName = UE::ModelContextProtocol::ListToolse
 static const FString DescribeToolsetToolName = UE::ModelContextProtocol::DescribeToolsetName;
 static const FString CallToolToolName = UE::ModelContextProtocol::CallToolName;
 
+// Returns "true", "false", or "absent" for a boolean MCP hint in a tools/list entry.
+static FString GetToolHint(const TSharedPtr<FJsonObject>& Tool, const TCHAR* Hint)
+{
+	const TSharedPtr<FJsonObject>* Annotations = nullptr;
+	bool bValue = false;
+	if (!Tool->TryGetObjectField(TEXT("annotations"), Annotations) || !(*Annotations)->TryGetBoolField(Hint, bValue))
+	{
+		return TEXT("absent");
+	}
+	return bValue ? TEXT("true") : TEXT("false");
+}
+
 static const FString AttributedOnlyToolsetName = TEXT("ModelContextProtocolEditorTestsAttributedOnly");
 static const FString AttributedOnlyToolName = AttributedOnlyToolsetName + TEXT(".Inspect");
 
@@ -321,12 +333,22 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 												TestFalse("Greet tool should have a description", ToolDescription.IsEmpty());
 												const TSharedPtr<FJsonObject>* InputSchemaField;
 												TestTrue("Greet tool should have inputSchema", (*ToolObject)->TryGetObjectField(TEXT("inputSchema"), InputSchemaField));
+												TestEqual("Execute tool readOnlyHint", GetToolHint(*ToolObject, TEXT("readOnlyHint")), TEXT("false"));
+												TestEqual("Execute tool destructiveHint", GetToolHint(*ToolObject, TEXT("destructiveHint")), TEXT("absent"));
 											}
 											else if (ToolName == AddToolName)
 											{
 												bFoundAdd = true;
 												const TSharedPtr<FJsonObject>* InputSchemaField;
 												TestTrue("Add tool should have inputSchema", (*ToolObject)->TryGetObjectField(TEXT("inputSchema"), InputSchemaField));
+												TestEqual("Read tool readOnlyHint", GetToolHint(*ToolObject, TEXT("readOnlyHint")), TEXT("true"));
+												FString AccessMode;
+												const TSharedPtr<FJsonObject>* Annotations = nullptr;
+												if ((*ToolObject)->TryGetObjectField(TEXT("annotations"), Annotations))
+												{
+													(*Annotations)->TryGetStringField(TEXT("accessMode"), AccessMode);
+												}
+												TestEqual("accessMode kept", AccessMode, TEXT("read"));
 											}
 										}
 									}
@@ -617,9 +639,17 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 										{
 											FString ToolName;
 											(*ToolObject)->TryGetStringField(TEXT("name"), ToolName);
-											if (ToolName == ListToolsetsToolName) bFoundListToolsets = true;
-											else if (ToolName == DescribeToolsetToolName) bFoundDescribeToolset = true;
-											else if (ToolName == CallToolToolName) bFoundCallTool = true;
+											if (ToolName == ListToolsetsToolName || ToolName == DescribeToolsetToolName)
+											{
+												bFoundListToolsets |= ToolName == ListToolsetsToolName;
+												bFoundDescribeToolset |= ToolName == DescribeToolsetToolName;
+												TestEqual(ToolName + TEXT(" readOnlyHint"), GetToolHint(*ToolObject, TEXT("readOnlyHint")), TEXT("true"));
+											}
+											else if (ToolName == CallToolToolName)
+											{
+												bFoundCallTool = true;
+												TestEqual("call_tool readOnlyHint", GetToolHint(*ToolObject, TEXT("readOnlyHint")), TEXT("absent"));
+											}
 											else if (ToolName == GreetToolName) bFoundGreet = true;
 											else if (ToolName == AddToolName) bFoundAdd = true;
 										}

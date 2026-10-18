@@ -20,6 +20,6 @@ public:
 	static FString Greet(const FString& Name);
 
 	/** Adds two numbers together */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static int32 Add(int32 A, int32 B);
 };

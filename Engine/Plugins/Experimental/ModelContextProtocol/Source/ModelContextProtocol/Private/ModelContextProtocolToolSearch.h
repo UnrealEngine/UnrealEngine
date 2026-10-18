@@ -36,6 +36,7 @@ struct FListToolsetsTool : IModelContextProtocolTool
 	virtual FString GetName() const override { return UE::ModelContextProtocol::ListToolsetsName; }
 	virtual FString GetDescription() const override { return TEXT("List all available toolsets with names and descriptions."); }
 	virtual TSharedPtr<FJsonObject> GetInputJsonSchema() const override;
+	virtual TSharedPtr<FJsonObject> GetAnnotations() const override;
 	virtual FModelContextProtocolToolResult Run(const TSharedPtr<FJsonObject>& Params) override;
 
 private:
@@ -56,6 +57,7 @@ struct FDescribeToolsetTool : IModelContextProtocolTool
 		return TEXT("Get detailed information about a toolset including all tool names, descriptions, and input schemas.");
 	}
 	virtual TSharedPtr<FJsonObject> GetInputJsonSchema() const override;
+	virtual TSharedPtr<FJsonObject> GetAnnotations() const override;
 	virtual FModelContextProtocolToolResult Run(const TSharedPtr<FJsonObject>& Params) override;
 
 private:

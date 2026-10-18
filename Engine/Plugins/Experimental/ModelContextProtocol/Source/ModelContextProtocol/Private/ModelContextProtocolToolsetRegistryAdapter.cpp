@@ -20,6 +20,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "Templates/ValueOrError.h"
 #include "Tasks/Task.h"
+#include "ToolsetRegistry/ToolAccessMode.h"
 #include "ToolsetRegistry/ToolCallContext.h"
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/ToolsetImage.h"
@@ -36,6 +37,22 @@ namespace UE::ModelContextProtocol::Private
 	bool IsOfferedToClients(const UE::ToolsetRegistry::FToolset& Toolset)
 	{
 		return Toolset.AnswersUnattributedCalls();
+	}
+
+	// MCP clients read readOnlyHint, not accessMode. A Write tool can remove or overwrite data,
+	// so destructiveHint stays absent and clients apply the specification's destructive default.
+	TSharedPtr<FJsonObject> AddReadOnlyHint(const TSharedPtr<FJsonObject>& Annotations)
+	{
+		FString AccessMode;
+		if (!Annotations.IsValid() || !Annotations->TryGetStringField(TEXT("accessMode"), AccessMode))
+		{
+			return Annotations;
+		}
+		TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
+		Result->Values = Annotations->Values;
+		Result->SetBoolField(TEXT("readOnlyHint"),
+			UE::ToolsetRegistry::ParseAccessMode(AccessMode).Get(EToolAccessMode::Execute) == EToolAccessMode::Read);
+		return Result;
 	}
 
 	// Cap recursive walks. Reflection-generated schemas are well under this; the cap protects the editor stack from arbitrary schemas reaching the API-exported `MakeMcpResultFromToolsetJson`.
@@ -427,7 +444,7 @@ int32 FToolsetRegistryToolAdapterManager::RegisterToolsFromSchema(const FString&
 		const TSharedPtr<FJsonObject>* AnnotationsField = nullptr;
 		if (ToolJsonObject->TryGetObjectField(TEXT("annotations"), AnnotationsField) && AnnotationsField)
 		{
-			Annotations = *AnnotationsField;
+			Annotations = UE::ModelContextProtocol::Private::AddReadOnlyHint(*AnnotationsField);
 		}
 
 		TSharedRef<FToolsetRegistryToolAdapter> Adapter = MakeShared<FToolsetRegistryToolAdapter>(ToolName, ToolDescription, InputSchema, OutputSchema, Annotations);

@@ -68,7 +68,7 @@ struct IModelContextProtocolTool : TSharedFromThis<IModelContextProtocolTool>
 	 * Returns an optional MCP tool annotations object (behavioral hints about the tool), or an
 	 * invalid shared pointer when the tool declares none. When present, it is emitted verbatim
 	 * as the tool's "annotations" field in tools/list. ToolsetRegistry tools populate this with
-	 * {"accessMode": "read"|"write"|"execute"}.
+	 * {"accessMode": "read"|"write"|"execute", "readOnlyHint": true only for "read"}.
 	 * @see https://modelcontextprotocol.io/specification/2025-06-18/server/tools#tool
 	 */
 	virtual TSharedPtr<FJsonObject> GetAnnotations() const { return {}; }
