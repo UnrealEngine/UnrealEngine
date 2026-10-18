@@ -27,6 +27,7 @@
 #include "Styling/StyleColors.h"
 #include "Filters/SFilterSearchBox.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Filters/FilterBarLayout.h"
 
 #include "SBasicFilterBar.generated.h"
 
@@ -46,14 +47,6 @@ class UFilterBarContext : public UObject
 public:
 	FOnPopulateAddFilterMenu PopulateFilterMenu;
 	FOnExtendAddFilterMenu OnExtendAddFilterMenu;
-};
-
-/** Describes if the filters are laid out horizontally (ScrollBox) or vertically (WrapBox) */
-UENUM()
-enum class EFilterBarLayout : uint8
-{
-	Horizontal,
-	Vertical
 };
 
 /** Describes how each individual filter pill looks like */
