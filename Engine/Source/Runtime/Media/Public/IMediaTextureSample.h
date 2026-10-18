@@ -19,6 +19,8 @@
 #include "ColorManagement/ColorManagementDefines.h"
 #include "ColorManagement/ColorSpace.h"
 #include "MediaShaders.h"
+#include "MediaTextureTilingDescription.h"
+#include "MediaOrientation.h"
 
 #if WITH_ENGINE
 	#include "RHIFwd.h"
@@ -157,27 +159,6 @@ namespace MediaTextureSampleFormat
 		PRAGMA_RESTORE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
 		return false;
 	 }
-};
-
-/** Description of how the media texture sample is tiled (only used by tiled image sequences currently).*/
-struct FMediaTextureTilingDescription
-{
-	FIntPoint TileNum = FIntPoint::ZeroValue;
-	FIntPoint TileSize = FIntPoint::ZeroValue;
-	int32 TileBorderSize = 0;
-
-	inline bool IsValid() const
-	{
-		return TileNum.X > 0 && TileNum.Y > 0 && TileSize.X > 0 && TileSize.Y > 0;
-	}
-};
-
-enum class EMediaOrientation
-{
-	Original = 0,
-	CW90,
-	CW180,
-	CW270
 };
 
 enum class EMediaTextureOutputProtection
