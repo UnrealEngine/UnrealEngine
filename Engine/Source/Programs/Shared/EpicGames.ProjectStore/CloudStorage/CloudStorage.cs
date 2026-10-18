@@ -7,6 +7,9 @@ using System.ComponentModel.DataAnnotations;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -616,6 +619,172 @@ namespace EpicGames.ProjectStore
 			int exitCode = await RunZenCliAsync(cmdline, optionsOverride: optionsOverride, cancellationToken: cancellationToken);
 			EnsureZenExitCodeSuccess(exitCode);
 		}
+
+		#region Build appendix files
+
+		// The appendix operations talk to the builds API directly: zen has no command for them yet. When it gains one, these become
+		// RunZenCliAsync calls like the other operations without any change to the interface.
+
+		private static readonly HttpClient s_httpClient = new() { Timeout = TimeSpan.FromMinutes(10) };
+
+		// Waits between attempts for transient failures (5xx, timeouts, throttling). Short on purpose: appendix files are small and typically optional.
+		private static readonly int[] s_appendixRetryWaitSeconds = [5, 15, 45];
+
+		/// <inheritdoc />
+		public async Task PutBuildAppendixAsync(StringId bucketId, CbObjectId buildId, string appendixName, ReadOnlyMemory<byte> data, CloudBuildAppendixOptions? appendixOptions = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default)
+		{
+			Uri uri = GetAppendixUri(bucketId, buildId, appendixName, optionsOverride);
+			string contentType = GetAppendixContentType(appendixOptions?.Format ?? CloudBuildAppendixFormat.Binary);
+			using HttpResponseMessage response = await SendBuildsApiRequestAsync(() =>
+			{
+				HttpRequestMessage request = new(HttpMethod.Put, uri) { Content = new ReadOnlyMemoryContent(data) };
+				request.Content.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+				return request;
+			}, optionsOverride, cancellationToken);
+			await EnsureBuildsApiSuccessAsync(response, $"upload appendix '{appendixName}' to build {bucketId}/{buildId}", cancellationToken);
+			_logger.LogInformation("Uploaded appendix {AppendixName} ({Size} bytes) to build {BucketId}/{BuildId}", appendixName, data.Length, bucketId, buildId);
+		}
+
+		/// <inheritdoc />
+		public async Task PutBuildAppendixAsync(StringId bucketId, CbObjectId buildId, string appendixName, FileReference file, CloudBuildAppendixOptions? appendixOptions = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default)
+		{
+			byte[] data = await File.ReadAllBytesAsync(file.FullName, cancellationToken);
+			await PutBuildAppendixAsync(bucketId, buildId, appendixName, data, appendixOptions, optionsOverride, cancellationToken);
+		}
+
+		/// <inheritdoc />
+		public async Task<List<string>> ListBuildAppendicesAsync(StringId bucketId, CbObjectId buildId, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default)
+		{
+			Uri uri = GetAppendixUri(bucketId, buildId, null, optionsOverride);
+			using HttpResponseMessage response = await SendBuildsApiRequestAsync(() =>
+			{
+				HttpRequestMessage request = new(HttpMethod.Get, uri);
+				request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(GetAppendixContentType(CloudBuildAppendixFormat.CompactBinary)));
+				return request;
+			}, optionsOverride, cancellationToken);
+			await EnsureBuildsApiSuccessAsync(response, $"list the appendixes of build {bucketId}/{buildId}", cancellationToken);
+			CbObject o = new(await response.Content.ReadAsByteArrayAsync(cancellationToken));
+			return [.. o["appendices"].AsArray().Select(field => field.AsString())];
+		}
+
+		/// <inheritdoc />
+		public async Task GetBuildAppendixAsync(StringId bucketId, CbObjectId buildId, string appendixName, FileReference outputFile, CloudBuildAppendixOptions? appendixOptions = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default)
+		{
+			Uri uri = GetAppendixUri(bucketId, buildId, appendixName, optionsOverride);
+			string contentType = GetAppendixContentType(appendixOptions?.Format ?? CloudBuildAppendixFormat.Binary);
+			using HttpResponseMessage response = await SendBuildsApiRequestAsync(() =>
+			{
+				HttpRequestMessage request = new(HttpMethod.Get, uri);
+				request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(contentType));
+				return request;
+			}, optionsOverride, cancellationToken);
+			await EnsureBuildsApiSuccessAsync(response, $"download appendix '{appendixName}' of build {bucketId}/{buildId}", cancellationToken);
+			DirectoryReference.CreateDirectory(outputFile.Directory);
+			await using FileStream outputStream = FileReference.Open(outputFile, FileMode.Create, FileAccess.Write);
+			await response.Content.CopyToAsync(outputStream, cancellationToken);
+		}
+
+		/// <inheritdoc />
+		public async Task DeleteBuildAppendixAsync(StringId bucketId, CbObjectId buildId, string appendixName, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default)
+		{
+			Uri uri = GetAppendixUri(bucketId, buildId, appendixName, optionsOverride);
+			using HttpResponseMessage response = await SendBuildsApiRequestAsync(() => new HttpRequestMessage(HttpMethod.Delete, uri), optionsOverride, cancellationToken);
+			await EnsureBuildsApiSuccessAsync(response, $"delete appendix '{appendixName}' of build {bucketId}/{buildId}", cancellationToken);
+		}
+
+		private Uri GetAppendixUri(StringId bucketId, CbObjectId buildId, string? appendixName, CloudBuildOptionsOverride? optionsOverride)
+		{
+			// the name becomes one path segment of the request; dot segments and separators would change the route instead of naming a file
+			if (appendixName != null && (appendixName.Length == 0 || appendixName == "." || appendixName == ".." || appendixName.IndexOfAny(['/', '\\']) >= 0))
+			{
+				throw new ArgumentException($"'{appendixName}' is not a valid appendix name; it has to be a single, non-empty path segment (see ICloudStorage.SanitizeAppendixName)", nameof(appendixName));
+			}
+			string? ns = GetCurrentNamespace(optionsOverride);
+			if (ns == null)
+			{
+				throw new ArgumentException("Unable to determine namespace, make sure to set a default namespace or override it for this invocation");
+			}
+			string? hostString = optionsOverride?.OverrideHost ?? optionsOverride?.DefaultHost ?? _options.Value.Host;
+			if (String.IsNullOrEmpty(hostString))
+			{
+				throw new ArgumentException("Expected host option to be set either in the global config or the per invocation options override");
+			}
+			Uri host = new(hostString, UriKind.Absolute);
+			string path = $"/api/v2/builds/{ns}/{bucketId}/{buildId}/appendix";
+			if (appendixName != null)
+			{
+				path += "/" + Uri.EscapeDataString(appendixName);
+			}
+			return new Uri(host, path);
+		}
+
+		private static string GetAppendixContentType(CloudBuildAppendixFormat format)
+		{
+			return format switch
+			{
+				CloudBuildAppendixFormat.Json => "application/json",
+				CloudBuildAppendixFormat.CompactBinary => "application/x-ue-cb",
+				CloudBuildAppendixFormat.CompressedBuffer => "application/x-ue-comp",
+				_ => "application/octet-stream",
+			};
+		}
+
+		// Sends a builds API request with a bearer token, retrying transient failures and renewing the token once when it is rejected.
+		// createRequest is invoked per attempt because a request message can only be sent once.
+		private async Task<HttpResponseMessage> SendBuildsApiRequestAsync(Func<HttpRequestMessage> createRequest, CloudBuildOptionsOverride? optionsOverride, CancellationToken cancellationToken)
+		{
+			string? accessToken = _options.Value.AccessToken ?? optionsOverride?.AccessToken ?? await GetAccessTokenAsync(unattended: true, optionsOverride);
+			if (String.IsNullOrEmpty(accessToken))
+			{
+				throw new CloudStorageException("No access token available for the builds API");
+			}
+
+			bool renewedToken = false;
+			for (int attempt = 0; ; attempt++)
+			{
+				using HttpRequestMessage request = createRequest();
+				request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+				HttpResponseMessage? response = null;
+				try
+				{
+					response = await s_httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+					if (response.StatusCode == HttpStatusCode.Unauthorized && !renewedToken && _options.Value.AccessToken == null && optionsOverride?.AccessToken == null)
+					{
+						// the token may have expired since it was fetched; get a fresh one and try again, once
+						renewedToken = true;
+						response.Dispose();
+						accessToken = await GetAccessTokenAsync(unattended: true, optionsOverride) ?? throw new CloudStorageException("No access token available for the builds API");
+						continue;
+					}
+					bool transient = (int)response.StatusCode >= 500 || response.StatusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests;
+					if (!transient || attempt >= s_appendixRetryWaitSeconds.Length)
+					{
+						return response;
+					}
+					_logger.LogWarning("Builds API request {Method} {Uri} returned {StatusCode}, retrying in {Seconds}s", request.Method, request.RequestUri, response.StatusCode, s_appendixRetryWaitSeconds[attempt]);
+					response.Dispose();
+				}
+				catch (Exception ex) when (attempt < s_appendixRetryWaitSeconds.Length && (ex is HttpRequestException || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested)))
+				{
+					// connection failures, and the client's own timeout (which surfaces as a TaskCanceledException when the caller didn't cancel), are transient
+					response?.Dispose();
+					_logger.LogWarning("Builds API request {Method} {Uri} failed ({Message}), retrying in {Seconds}s", request.Method, request.RequestUri, ex.Message, s_appendixRetryWaitSeconds[attempt]);
+				}
+				await Task.Delay(TimeSpan.FromSeconds(s_appendixRetryWaitSeconds[attempt]), cancellationToken);
+			}
+		}
+
+		private static async Task EnsureBuildsApiSuccessAsync(HttpResponseMessage response, string operation, CancellationToken cancellationToken)
+		{
+			if (response.IsSuccessStatusCode)
+			{
+				return;
+			}
+			string body = await response.Content.ReadAsStringAsync(cancellationToken);
+			throw new CloudStorageException($"Failed to {operation}: {(int)response.StatusCode} {response.ReasonPhrase} {body}".TrimEnd());
+		}
+
+		#endregion
 
 		private async Task<int> RunZenCliAsync(string cmdline, IProgress<(float, string)>? progress = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default)
 		{

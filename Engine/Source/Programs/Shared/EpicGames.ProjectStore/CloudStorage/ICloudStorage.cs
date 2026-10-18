@@ -4,6 +4,8 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.IO;
+using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -293,6 +295,43 @@ namespace EpicGames.ProjectStore
 	}
 
 	/// <summary>
+	/// Encoding of a build appendix file's content
+	/// </summary>
+	public enum CloudBuildAppendixFormat
+	{
+		/// <summary>
+		/// Opaque bytes, returned exactly as uploaded
+		/// </summary>
+		Binary,
+
+		/// <summary>
+		/// A json document
+		/// </summary>
+		Json,
+
+		/// <summary>
+		/// A compact binary object
+		/// </summary>
+		CompactBinary,
+
+		/// <summary>
+		/// A compressed buffer
+		/// </summary>
+		CompressedBuffer,
+	}
+
+	/// <summary>
+	/// Options for a build appendix file
+	/// </summary>
+	public record CloudBuildAppendixOptions
+	{
+		/// <summary>
+		/// How the content is encoded, Binary by default
+		/// </summary>
+		public CloudBuildAppendixFormat Format { get; set; } = CloudBuildAppendixFormat.Binary;
+	}
+
+	/// <summary>
 	/// General exception thrown from Cloud Storage
 	/// </summary>
 	/// <param name="msg">Error message</param>
@@ -494,6 +533,26 @@ namespace EpicGames.ProjectStore
 		}
 
 		/// <summary>
+		/// Reduces text to a valid appendix file name: a single URL path segment made of letters, digits, '.', '_' and '-'. Other characters
+		/// become '-', and a result that would be empty or a dot segment ("." or "..", which a URI would resolve as a path step) gets a leading '_'.
+		/// </summary>
+		/// <param name="s">The text to sanitize</param>
+		/// <returns>The sanitized name</returns>
+		static string SanitizeAppendixName(string s)
+		{
+			StringBuilder sb = new(s.Length + 1);
+			foreach (char c in s)
+			{
+				sb.Append(Char.IsLetterOrDigit(c) || c == '.' || c == '_' || c == '-' ? c : '-');
+			}
+			if (sb.Length == 0 || sb.ToString().All(c => c == '.'))
+			{
+				sb.Insert(0, '_');
+			}
+			return sb.ToString();
+		}
+
+		/// <summary>
 		/// Returns the current namespace used
 		/// </summary>
 		/// <param name="optionsOverride">Optional per invocation overrides of options</param>	
@@ -523,6 +582,69 @@ namespace EpicGames.ProjectStore
 		/// <param name="cancellationToken">Cancellation token</param>
 		/// <returns></returns>
 		Task CloneBuildAsync(StringId bucketId, CbObjectId buildId, CloudBuildCloneBuildOptions cloneOptions, CloudBuildOptionsOverride optionsOverride, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Attach a file to a build as an appendix. Appendix files are named files that hang off the build record (not off any of its parts) and
+		/// can be added at any time, also after the build was finalized; uploading under an existing name replaces that file. The name is a
+		/// single URL path segment, see <see cref="SanitizeAppendixName"/>. Which names a producer uses is up to it; a producer-specific prefix
+		/// lets consumers pick its files out of <see cref="ListBuildAppendicesAsync"/>.
+		/// </summary>
+		/// <param name="bucketId">The bucket the build is in</param>
+		/// <param name="buildId">The unique id of the build</param>
+		/// <param name="appendixName">The name of the appendix file</param>
+		/// <param name="data">The content</param>
+		/// <param name="appendixOptions">Appendix specific options, such as the content's encoding</param>
+		/// <param name="optionsOverride">Optional per invocation overrides of options</param>
+		/// <param name="cancellationToken">A cancellation token</param>
+		/// <returns></returns>
+		Task PutBuildAppendixAsync(StringId bucketId, CbObjectId buildId, string appendixName, ReadOnlyMemory<byte> data, CloudBuildAppendixOptions? appendixOptions = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Attach a file on disk to a build as an appendix, see <see cref="PutBuildAppendixAsync(StringId, CbObjectId, string, ReadOnlyMemory{byte}, CloudBuildAppendixOptions?, CloudBuildOptionsOverride?, CancellationToken)"/>
+		/// </summary>
+		/// <param name="bucketId">The bucket the build is in</param>
+		/// <param name="buildId">The unique id of the build</param>
+		/// <param name="appendixName">The name of the appendix file</param>
+		/// <param name="file">The file whose content to attach</param>
+		/// <param name="appendixOptions">Appendix specific options, such as the content's encoding</param>
+		/// <param name="optionsOverride">Optional per invocation overrides of options</param>
+		/// <param name="cancellationToken">A cancellation token</param>
+		/// <returns></returns>
+		Task PutBuildAppendixAsync(StringId bucketId, CbObjectId buildId, string appendixName, FileReference file, CloudBuildAppendixOptions? appendixOptions = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// List the names of the appendix files attached to a build
+		/// </summary>
+		/// <param name="bucketId">The bucket the build is in</param>
+		/// <param name="buildId">The unique id of the build</param>
+		/// <param name="optionsOverride">Optional per invocation overrides of options</param>
+		/// <param name="cancellationToken">A cancellation token</param>
+		/// <returns>The appendix file names</returns>
+		Task<List<string>> ListBuildAppendicesAsync(StringId bucketId, CbObjectId buildId, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Download an appendix file of a build
+		/// </summary>
+		/// <param name="bucketId">The bucket the build is in</param>
+		/// <param name="buildId">The unique id of the build</param>
+		/// <param name="appendixName">The name of the appendix file</param>
+		/// <param name="outputFile">Where to write the content</param>
+		/// <param name="appendixOptions">Appendix specific options; the encoding has to match the one the file was uploaded with</param>
+		/// <param name="optionsOverride">Optional per invocation overrides of options</param>
+		/// <param name="cancellationToken">A cancellation token</param>
+		/// <returns></returns>
+		Task GetBuildAppendixAsync(StringId bucketId, CbObjectId buildId, string appendixName, FileReference outputFile, CloudBuildAppendixOptions? appendixOptions = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Delete an appendix file of a build
+		/// </summary>
+		/// <param name="bucketId">The bucket the build is in</param>
+		/// <param name="buildId">The unique id of the build</param>
+		/// <param name="appendixName">The name of the appendix file</param>
+		/// <param name="optionsOverride">Optional per invocation overrides of options</param>
+		/// <param name="cancellationToken">A cancellation token</param>
+		/// <returns></returns>
+		Task DeleteBuildAppendixAsync(StringId bucketId, CbObjectId buildId, string appendixName, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default);
 	}
 
 	/// <summary>
