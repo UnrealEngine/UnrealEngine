@@ -151,7 +151,12 @@ public class Python3 : ModuleRules
 			if (Target.Architecture == UnrealArch.X64)
 			{
 				var PlatformDir = Target.Platform.ToString();
-		
+
+				// A merged-modules binary keeps a static CPython private, so C extensions would bind to the libpython that PythonScriptPluginPreload loads, i.e. a second runtime
+				string PythonLib = Target.bMergeModules
+					? Path.Combine(PythonBinaryTPSDir, PlatformDir, "lib", "libpython3.11.so")
+					: Path.Combine(PythonSourceTPSDir, PlatformDir, "lib", "libpython3.11.a");
+
 				PotentialSDKs.AddRange(
 					new PythonSDKPaths[] {
 						new PythonSDKPaths(
@@ -159,7 +164,7 @@ public class Python3 : ModuleRules
 							new List<string>() {
 								Path.Combine(PythonSourceTPSDir, PlatformDir, "include")
 							},
-							new List<string>() { Path.Combine(PythonSourceTPSDir, PlatformDir, "lib", "libpython3.11.a") }),
+							new List<string>() { PythonLib }),
 				});
 				PublicSystemLibraries.Add("util");	// part of libc
 			}
