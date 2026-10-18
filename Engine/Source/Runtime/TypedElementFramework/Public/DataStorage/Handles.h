@@ -4,6 +4,8 @@
 
 #include "Math/NumericLimits.h"
 #include "Templates/TypeHash.h"
+#include "DataStorage/RowHandle.h"
+#include "DataStorage/QueryHandle.h"
 
 #include "Handles.generated.h"
 
@@ -11,12 +13,6 @@ namespace UE::Editor::DataStorage
 {
 	using TableHandle = uint64;
 	inline constexpr TableHandle InvalidTableHandle = TNumericLimits<TableHandle>::Max();
-
-	using RowHandle = uint64;
-	inline constexpr RowHandle InvalidRowHandle = 0;
-
-	using QueryHandle = uint64;
-	inline constexpr QueryHandle InvalidQueryHandle = 0;
 
 	/**
 	 * Handle to a registered relation type.
