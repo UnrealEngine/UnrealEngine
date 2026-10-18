@@ -13,38 +13,11 @@
 #include "Styling/SlateWidgetStyleAsset.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Framework/SlateDelegates.h"
+#include "Widgets/Views/ColumnSortMode.h"
 
 class FMenuBuilder;
 class SScrollBar;
 enum class ECheckBoxState : uint8;
-
-namespace EColumnSortPriority
-{
-	enum Type
-	{
-		None,
-		Primary = 0,
-		Secondary = 1,
-		Max,
-	};
-};
-
-
-namespace EColumnSortMode
-{
-	enum Type
-	{
-		/** Unsorted */
-		None = 0,
-
-		/** Ascending */
-		Ascending = 1,
-
-		/** Descending */
-		Descending = 2
-	};
-};
-
 
 namespace EColumnSizeMode
 {
@@ -80,9 +53,6 @@ enum class EHeaderComboVisibility
 	Never
 };
 
-
-/** Callback when sort mode changes */
-DECLARE_DELEGATE_ThreeParams( FOnSortModeChanged, EColumnSortPriority::Type, const FName&, EColumnSortMode::Type );
 
 /**	Callback when the width of the column changes */
 DECLARE_DELEGATE_OneParam( FOnWidthChanged, float );

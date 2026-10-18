@@ -10,37 +10,11 @@
 
 #include "HAL/IConsoleManager.h"
 #include "Misc/CoreAsyncTaskNotificationImpl.h"
+#include "Framework/Notifications/ProgressNotificationHandle.h"
 
 struct FNotificationInfo;
 
 template <class T> class TLockFreePointerListLIFO;
-
-/** 
- * Handle to an active progress notification.
- * Used to update the notification
- */
-struct FProgressNotificationHandle
-{
-	friend class FSlateNotificationManager;
-
-	FProgressNotificationHandle()
-		: Id(INDEX_NONE)
-	{}
-
-	void Reset() { Id = INDEX_NONE; }
-	bool IsValid() const { return Id != INDEX_NONE; }
-
-	bool operator==(const FProgressNotificationHandle& OtherHandle) const
-	{
-		return Id == OtherHandle.Id;
-	}
-private:
-	FProgressNotificationHandle(int32 InId)
-		: Id(InId)
-	{}
-
-	int32 Id;
-};
 
 /** Base class for any handlers that display progress bars for progres notifications */
 class IProgressNotificationHandler
