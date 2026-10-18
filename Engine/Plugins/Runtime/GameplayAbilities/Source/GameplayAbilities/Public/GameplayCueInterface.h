@@ -10,6 +10,7 @@
 #include "GameplayTagContainer.h"
 #include "GameplayEffectTypes.h"
 #include "GameplayPrediction.h"
+#include "GameplayCueTag.h"
 #include "GameplayCueInterface.generated.h"
 
 #define UE_API GAMEPLAYABILITIES_API
@@ -179,23 +180,6 @@ struct TStructOpsTypeTraits< FActiveGameplayCueContainer > : public TStructOpsTy
 	};
 };
 
-
-/**
- *	Wrapper struct around a gameplaytag with the GameplayCue category. This also allows for a details customization
- */
-USTRUCT(BlueprintType)
-struct FGameplayCueTag
-{
-	GENERATED_USTRUCT_BODY()
-	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (Categories="GameplayCue"), Category="GameplayCue")
-	FGameplayTag GameplayCueTag;
-
-	bool IsValid() const
-	{
-		return GameplayCueTag.IsValid();
-	}
-};
 
 /** 
  *	An alternative way to replicating gameplay cues. This does not use fast TArray serialization and does not serialize gameplaycue parameters. The parameters are created on the receiving side with default information.
