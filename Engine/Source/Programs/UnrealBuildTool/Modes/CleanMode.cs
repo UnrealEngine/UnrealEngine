@@ -54,23 +54,23 @@ namespace UnrealBuildTool
 			Arguments.ApplyTo(this);
 
 			// Create the build configuration object, and read the settings
-			BuildConfiguration BuildConfiguration = new();
-			XmlConfig.ApplyTo(BuildConfiguration);
-			Arguments.ApplyTo(BuildConfiguration);
+			BuildConfiguration buildConfiguration = new();
+			XmlConfig.ApplyTo(buildConfiguration);
+			Arguments.ApplyTo(buildConfiguration);
 
 			// Parse all the targets being built
-			List<TargetDescriptor> TargetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, BuildConfiguration, Logger);
+			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, buildConfiguration, Logger);
 
-			Clean(TargetDescriptors, BuildConfiguration, Logger);
+			Clean(targetDescriptors, buildConfiguration, Logger);
 
 			return Task.FromResult(0);
 		}
 
-		public void Clean(List<TargetDescriptor> TargetDescriptors, BuildConfiguration BuildConfiguration, ILogger Logger)
+		public void Clean(List<TargetDescriptor> targetDescriptors, BuildConfiguration buildConfiguration, ILogger logger)
 		{
-			using TelemetrySpan Scope = UbtTracer.StartActiveSpan("CleanMode.Clean()");
+			using TelemetrySpan scope = UbtTracer.StartActiveSpan("CleanMode.Clean()");
 
-			if (TargetDescriptors.Count == 0)
+			if (targetDescriptors.Count == 0)
 			{
 				throw new BuildException("No targets specified to clean");
 			}
@@ -78,51 +78,51 @@ namespace UnrealBuildTool
 			// Print out warning in Xcode to stop user from trying to make build folder deletable
 			if (Environment.GetEnvironmentVariable("UE_BUILD_FROM_XCODE") == "1" && Unreal.IsEngineInstalled())
 			{
-				Logger.LogInformation("~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-				Logger.LogInformation("NOTICE: Please disregard the Xcode prepare clean failed message, we do NOT want Engine/Binaries/Mac to be deletable.");
-				Logger.LogInformation("NOTICE: Cleaning UnrealEditor.app will cause UE fail to launch, you will then need to repair it from Epic Games Launcher.");
-				Logger.LogInformation("~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+				logger.LogInformation("~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+				logger.LogInformation("NOTICE: Please disregard the Xcode prepare clean failed message, we do NOT want Engine/Binaries/Mac to be deletable.");
+				logger.LogInformation("NOTICE: Cleaning UnrealEditor.app will cause UE fail to launch, you will then need to repair it from Epic Games Launcher.");
+				logger.LogInformation("~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
 			}
 
 			// Output the list of targets that we're cleaning
-			Logger.LogInformation("Cleaning {TargetNames} binaries...", StringUtils.FormatList(TargetDescriptors.Select(x => x.Name).Distinct()));
+			logger.LogInformation("Cleaning {TargetNames} binaries...", StringUtils.FormatList(targetDescriptors.Select(x => x.Name).Distinct()));
 
 			// Loop through all the targets, and clean them all
-			HashSet<FileReference> FilesToDelete = [];
-			HashSet<DirectoryReference> DirectoriesToDelete = [];
+			HashSet<FileReference> filesToDelete = [];
+			HashSet<DirectoryReference> directoriesToDelete = [];
 
-			List<FileReference> PreCleanScripts = [];
-			List<FileReference> PostCleanScripts = [];
-			HashSet<DirectoryReference> MakefileDirectories = [];
+			List<FileReference> preCleanScripts = [];
+			List<FileReference> postCleanScripts = [];
+			HashSet<DirectoryReference> makefileDirectories = [];
 
 			using (UbtTracer.StartActiveSpan("Find paths to clean"))
 			{
-				for (int Idx = 0; Idx < TargetDescriptors.Count; ++Idx)
+				for (int idx = 0; idx < targetDescriptors.Count; ++idx)
 				{
-					TargetDescriptor TargetDescriptor = TargetDescriptors[Idx];
+					TargetDescriptor targetDescriptor = targetDescriptors[idx];
 
 					// Create the rules assembly
-					RulesAssembly RulesAssembly = RulesCompiler.CreateTargetRulesAssembly(TargetDescriptor.ProjectFile, TargetDescriptor.Name, bSkipRulesCompile, BuildConfiguration.ForceRulesCompile, BuildConfiguration.UsePrecompiled, TargetDescriptor.ForeignPlugin, TargetDescriptor.bBuildPluginAsLocal, Logger);
+					RulesAssembly rulesAssembly = RulesCompiler.CreateTargetRulesAssembly(targetDescriptor.ProjectFile, targetDescriptor.Name, bSkipRulesCompile, buildConfiguration.ForceRulesCompile, buildConfiguration.UsePrecompiled, targetDescriptor.ForeignPlugin, targetDescriptor.bBuildPluginAsLocal, logger);
 
 					// Create the rules object
-					ReadOnlyTargetRules Target = new(RulesAssembly.CreateTargetRules(TargetDescriptor.Name, TargetDescriptor.Platform, TargetDescriptor.Configuration, TargetDescriptor.Architectures, TargetDescriptor.ProjectFile, TargetDescriptor.AdditionalArguments, Logger, TargetDescriptor.IsTestsTarget));
+					ReadOnlyTargetRules target = new(rulesAssembly.CreateTargetRules(targetDescriptor.Name, targetDescriptor.Platform, targetDescriptor.Configuration, targetDescriptor.Architectures, targetDescriptor.ProjectFile, targetDescriptor.AdditionalArguments, logger, targetDescriptor.IsTestsTarget));
 
 					// Get the intermediate environment for this target
-					UnrealIntermediateEnvironment IntermediateEnvironment = TargetDescriptor.IntermediateEnvironment != UnrealIntermediateEnvironment.Default ? TargetDescriptor.IntermediateEnvironment : Target.IntermediateEnvironment;
+					UnrealIntermediateEnvironment intermediateEnvironment = targetDescriptor.IntermediateEnvironment != UnrealIntermediateEnvironment.Default ? targetDescriptor.IntermediateEnvironment : target.IntermediateEnvironment;
 
-					if (!bSkipPreBuildTargets && Target.PreBuildTargets.Count > 0)
+					if (!bSkipPreBuildTargets && target.PreBuildTargets.Count > 0)
 					{
-						foreach (TargetInfo PreBuildTarget in Target.PreBuildTargets)
+						foreach (TargetInfo preBuildTarget in target.PreBuildTargets)
 						{
-							TargetDescriptor NewTarget = TargetDescriptor.FromTargetInfo(PreBuildTarget);
-							if (!TargetDescriptors.Contains(NewTarget))
+							TargetDescriptor newTarget = TargetDescriptor.FromTargetInfo(preBuildTarget);
+							if (!targetDescriptors.Contains(newTarget))
 							{
-								TargetDescriptors.Add(NewTarget);
+								targetDescriptors.Add(newTarget);
 							}
 						}
 					}
 
-					RestrictedFolder[] RestrictedFolders =
+					RestrictedFolder[] restrictedFolders =
 					[
 						RestrictedFolder.EpicInternal,
 						RestrictedFolder.CarefullyRedist,
@@ -132,98 +132,98 @@ namespace UnrealBuildTool
 					];
 
 					// Find the base folders that can contain binaries
-					HashSet<DirectoryReference> BaseDirs = [Unreal.EngineDirectory];
+					HashSet<DirectoryReference> baseDirs = [Unreal.EngineDirectory];
 
-					foreach (RestrictedFolder Folder in RestrictedFolders)
+					foreach (RestrictedFolder folder in restrictedFolders)
 					{
-						BaseDirs.Add(DirectoryReference.Combine(Unreal.EngineDirectory, "Restricted", Folder.ToString()));
+						baseDirs.Add(DirectoryReference.Combine(Unreal.EngineDirectory, "Restricted", folder.ToString()));
 					}
 
-					foreach (string Platform in GetAllPlatformInfos().Keys)
+					foreach (string platform in GetAllPlatformInfos().Keys)
 					{
-						BaseDirs.Add(DirectoryReference.Combine(Unreal.EngineDirectory, "Platforms", Platform));
+						baseDirs.Add(DirectoryReference.Combine(Unreal.EngineDirectory, "Platforms", platform));
 					}
 
-					foreach (FileReference Plugin in PluginsBase.EnumeratePlugins(Target.ProjectFile))
+					foreach (FileReference plugin in PluginsBase.EnumeratePlugins(target.ProjectFile))
 					{
-						BaseDirs.Add(Plugin.Directory);
+						baseDirs.Add(plugin.Directory);
 					}
 
-					if (Target.ProjectFile != null)
+					if (target.ProjectFile != null)
 					{
-						BaseDirs.Add(Target.ProjectFile.Directory);
+						baseDirs.Add(target.ProjectFile.Directory);
 					}
 
 					// If we're running a precompiled build, remove anything under the engine folder
-					List<DirectoryReference> ReadOnlyDirectories = [.. BaseDirs.Where(x => RulesAssembly.IsReadOnly(x))];
-					BaseDirs.ExceptWith(ReadOnlyDirectories);
+					List<DirectoryReference> readOnlyDirectories = [.. baseDirs.Where(x => rulesAssembly.IsReadOnly(x))];
+					baseDirs.ExceptWith(readOnlyDirectories);
 
 					// Get all the names which can prefix build products
-					List<string> NamePrefixes = [];
-					if (Target.Type != TargetType.Program)
+					List<string> namePrefixes = [];
+					if (target.Type != TargetType.Program)
 					{
-						NamePrefixes.Add(UEBuildTarget.GetAppNameForTargetType(Target.Type));
+						namePrefixes.Add(UEBuildTarget.GetAppNameForTargetType(target.Type));
 					}
-					NamePrefixes.Add(Target.Name);
+					namePrefixes.Add(target.Name);
 
 					// Get the suffixes for this configuration
-					List<string> NameSuffixes = [];
-					if (Target.Configuration == Target.UndecoratedConfiguration)
+					List<string> nameSuffixes = [];
+					if (target.Configuration == target.UndecoratedConfiguration)
 					{
-						NameSuffixes.Add("");
+						nameSuffixes.Add("");
 					}
-					NameSuffixes.Add(String.Format("-{0}-{1}", Target.Platform.ToString(), Target.Configuration.ToString()));
-					if (UnrealArchitectureConfig.ForPlatform(Target.Platform).RequiresArchitectureFilenames(Target.Architectures))
+					nameSuffixes.Add(String.Format("-{0}-{1}", target.Platform.ToString(), target.Configuration.ToString()));
+					if (UnrealArchitectureConfig.ForPlatform(target.Platform).RequiresArchitectureFilenames(target.Architectures))
 					{
-						NameSuffixes.AddRange(NameSuffixes.ToArray().Select(x => x + Target.Architecture.ToString()));
+						nameSuffixes.AddRange(nameSuffixes.ToArray().Select(x => x + target.Architecture.ToString()));
 					}
 
 					// Add all the makefiles and caches to be deleted
-					FileReference MakefileLocation = TargetMakefile.GetLocation(Target.ProjectFile, Target.Name, Target.Platform, Target.Architectures, Target.Configuration, IntermediateEnvironment);
-					FilesToDelete.Add(MakefileLocation);
-					FilesToDelete.UnionWith(SourceFileMetadataCache.GetFilesToClean(Target.ProjectFile));
-					MakefileDirectories.Add(MakefileLocation.Directory);
+					FileReference makefileLocation = TargetMakefile.GetLocation(target.ProjectFile, target.Name, target.Platform, target.Architectures, target.Configuration, intermediateEnvironment);
+					filesToDelete.Add(makefileLocation);
+					filesToDelete.UnionWith(SourceFileMetadataCache.GetFilesToClean(target.ProjectFile));
+					makefileDirectories.Add(makefileLocation.Directory);
 
 					// Find any clean scripts the last build wrote next to the makefile
-					string ScriptExtension = (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64) ? ".bat" : ".sh";
-					FileReference PreCleanScript = FileReference.Combine(MakefileLocation.Directory, $"{UEBuildTarget.PreCleanScriptPrefix}{ScriptExtension}");
-					FileReference PostCleanScript = FileReference.Combine(MakefileLocation.Directory, $"{UEBuildTarget.PostCleanScriptPrefix}{ScriptExtension}");
-					if (FileReference.Exists(PreCleanScript))
+					string scriptExtension = (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64) ? ".bat" : ".sh";
+					FileReference preCleanScript = FileReference.Combine(makefileLocation.Directory, $"{UEBuildTarget.PreCleanScriptPrefix}{scriptExtension}");
+					FileReference postCleanScript = FileReference.Combine(makefileLocation.Directory, $"{UEBuildTarget.PostCleanScriptPrefix}{scriptExtension}");
+					if (FileReference.Exists(preCleanScript))
 					{
-						PreCleanScripts.Add(PreCleanScript);
+						preCleanScripts.Add(preCleanScript);
 					}
-					if (FileReference.Exists(PostCleanScript))
+					if (FileReference.Exists(postCleanScript))
 					{
-						PostCleanScripts.Add(PostCleanScript);
+						postCleanScripts.Add(postCleanScript);
 					}
 
 					// Add all the intermediate folders to be deleted
-					foreach (DirectoryReference BaseDir in BaseDirs)
+					foreach (DirectoryReference baseDir in baseDirs)
 					{
-						foreach (string NamePrefix in NamePrefixes)
+						foreach (string namePrefix in namePrefixes)
 						{
-							string NamePrefixWithEnv = UEBuildTarget.GetTargetIntermediateFolderName(NamePrefix, IntermediateEnvironment);
+							string namePrefixWithEnv = UEBuildTarget.GetTargetIntermediateFolderName(namePrefix, intermediateEnvironment);
 							if (bCleanGenerated)
 							{
 								// This path generally isn't used
-								DirectoryReference GeneratedCodeDir = DirectoryReference.Combine(BaseDir, UEBuildTarget.GetPlatformIntermediateFolder(Target.Platform, Target.Architectures, false), NamePrefixWithEnv, "Inc");
-								if (DirectoryReference.Exists(GeneratedCodeDir))
+								DirectoryReference generatedCodeDir = DirectoryReference.Combine(baseDir, UEBuildTarget.GetPlatformIntermediateFolder(target.Platform, target.Architectures, false), namePrefixWithEnv, "Inc");
+								if (DirectoryReference.Exists(generatedCodeDir))
 								{
-									DirectoriesToDelete.Add(GeneratedCodeDir);
+									directoriesToDelete.Add(generatedCodeDir);
 								}
 
 								// This will cause a rebuild for unity, nonunity and iwyu targets since they share this folder.
-								GeneratedCodeDir = DirectoryReference.Combine(BaseDir, UEBuildTarget.GetPlatformIntermediateFolder(Target.Platform, null, false), NamePrefix, "Inc");
-								if (DirectoryReference.Exists(GeneratedCodeDir))
+								generatedCodeDir = DirectoryReference.Combine(baseDir, UEBuildTarget.GetPlatformIntermediateFolder(target.Platform, null, false), namePrefix, "Inc");
+								if (DirectoryReference.Exists(generatedCodeDir))
 								{
-									DirectoriesToDelete.Add(GeneratedCodeDir);
+									directoriesToDelete.Add(generatedCodeDir);
 								}
 							}
 
-							DirectoryReference IntermediateDir = DirectoryReference.Combine(BaseDir, UEBuildTarget.GetPlatformIntermediateFolder(Target.Platform, Target.Architectures, false), NamePrefixWithEnv, Target.Configuration.ToString());
-							if (DirectoryReference.Exists(IntermediateDir))
+							DirectoryReference intermediateDir = DirectoryReference.Combine(baseDir, UEBuildTarget.GetPlatformIntermediateFolder(target.Platform, target.Architectures, false), namePrefixWithEnv, target.Configuration.ToString());
+							if (DirectoryReference.Exists(intermediateDir))
 							{
-								DirectoriesToDelete.Add(IntermediateDir);
+								directoriesToDelete.Add(intermediateDir);
 							}
 						}
 					}
@@ -231,66 +231,66 @@ namespace UnrealBuildTool
 					// todo: handle external plugin intermediates, written to the Project's Intermediate/External directory
 
 					// List of additional files and directories to clean, specified by the target platform
-					List<FileReference> AdditionalFilesToDelete = [];
-					List<DirectoryReference> AdditionalDirectoriesToDelete = [];
+					List<FileReference> additionalFilesToDelete = [];
+					List<DirectoryReference> additionalDirectoriesToDelete = [];
 
 					// Add all the build products from this target
-					string[] NamePrefixesArray = [.. NamePrefixes.Distinct()];
-					string[] NameSuffixesArray = [.. NameSuffixes.Distinct()];
-					foreach (DirectoryReference BaseDir in BaseDirs)
+					string[] namePrefixesArray = [.. namePrefixes.Distinct()];
+					string[] nameSuffixesArray = [.. nameSuffixes.Distinct()];
+					foreach (DirectoryReference baseDir in baseDirs)
 					{
-						DirectoryReference BinariesDir = DirectoryReference.Combine(BaseDir, "Binaries", Target.Platform.ToString());
-						if (DirectoryReference.Exists(BinariesDir))
+						DirectoryReference binariesDir = DirectoryReference.Combine(baseDir, "Binaries", target.Platform.ToString());
+						if (DirectoryReference.Exists(binariesDir))
 						{
-							UEBuildPlatform.GetBuildPlatform(Target.Platform).FindBuildProductsToClean(BinariesDir, NamePrefixesArray, NameSuffixesArray, AdditionalFilesToDelete, AdditionalDirectoriesToDelete);
+							UEBuildPlatform.GetBuildPlatform(target.Platform).FindBuildProductsToClean(binariesDir, namePrefixesArray, nameSuffixesArray, additionalFilesToDelete, additionalDirectoriesToDelete);
 						}
 					}
 
 					// Get all the additional intermediate folders created by this platform
-					UEBuildPlatform.GetBuildPlatform(Target.Platform).FindAdditionalBuildProductsToClean(Target, AdditionalFilesToDelete, AdditionalDirectoriesToDelete);
+					UEBuildPlatform.GetBuildPlatform(target.Platform).FindAdditionalBuildProductsToClean(target, additionalFilesToDelete, additionalDirectoriesToDelete);
 
 					// Add the platform's files and directories to the main list
-					FilesToDelete.UnionWith(AdditionalFilesToDelete);
-					DirectoriesToDelete.UnionWith(AdditionalDirectoriesToDelete);
+					filesToDelete.UnionWith(additionalFilesToDelete);
+					directoriesToDelete.UnionWith(additionalDirectoriesToDelete);
 				}
 			}
 
-			RunCleanScript(PreCleanScripts, bDryRun, Logger);
+			RunCleanScript(preCleanScripts, bDryRun, logger);
 
 			// Defer deleting the makefile directories until the post-clean scripts have run, since the scripts live there
 			if (!bDryRun)
 			{
-				DirectoriesToDelete.ExceptWith(MakefileDirectories);
+				directoriesToDelete.ExceptWith(makefileDirectories);
 			}
 
 			// Ensure no overlap between directories
 			using (UbtTracer.StartActiveSpan("Ensure no directory overlap"))
 			{
-				HashSet<DirectoryReference> SubdirectoriesToDelete = new(DirectoriesToDelete.Count);
-				foreach (DirectoryReference Directory in DirectoriesToDelete)
+				HashSet<DirectoryReference> subdirectoriesToDelete = new(directoriesToDelete.Count);
+				foreach (DirectoryReference directory in directoriesToDelete)
 				{
 					// Is this directory a subdirectory of some other directory that is being deleted?
-					for (DirectoryReference? DirectoryWalker = Directory.ParentDirectory; DirectoryWalker != null; DirectoryWalker = DirectoryWalker.ParentDirectory)
+					for (DirectoryReference? directoryWalker = directory.ParentDirectory; directoryWalker != null; directoryWalker = directoryWalker.ParentDirectory)
 					{
-						if (DirectoriesToDelete.Contains(DirectoryWalker))
+						if (directoriesToDelete.Contains(directoryWalker))
 						{
-							SubdirectoriesToDelete.Add(Directory);
+							subdirectoriesToDelete.Add(directory);
 							break;
 						}
 					}
 				}
-				DirectoriesToDelete.ExceptWith(SubdirectoriesToDelete);
+				directoriesToDelete.ExceptWith(subdirectoriesToDelete);
 			}
 
 			// Remove any files that are contained within one of the directories
 			using (UbtTracer.StartActiveSpan("Ensure no file overlap"))
 			{
-				FilesToDelete.RemoveWhere(File =>
+				filesToDelete.RemoveWhere(file =>
 				{
 					// Is this file in a subdirectory of some directory that is being deleted?
-					for (DirectoryReference? DirectoryWalker = File.Directory; DirectoryWalker != null; DirectoryWalker = DirectoryWalker.ParentDirectory)
+					for (DirectoryReference? directoryWalker = file.Directory; directoryWalker != null; directoryWalker = directoryWalker.ParentDirectory)
 					{
-						if (DirectoriesToDelete.Contains(DirectoryWalker))
+						if (directoriesToDelete.Contains(directoryWalker))
 						{
 							return true;
 						}
@@ -299,18 +299,18 @@ namespace UnrealBuildTool
 				});
 			}
 
-			LogLevel DeleteLogLevel = bDryRun ? LogLevel.Information : LogLevel.Debug;
+			LogLevel deleteLogLevel = bDryRun ? LogLevel.Information : LogLevel.Debug;
 
-			Task DeleteDirectories = Task.Run(() =>
+			Task deleteDirectories = Task.Run(() =>
 			{
-				using TelemetrySpan DeleteDirectoriesSpan = UbtTracer.StartActiveSpan($"Delete {DirectoriesToDelete.Count} directories");
-				Parallel.ForEach(DirectoriesToDelete, DirectoryToDelete =>
+				using TelemetrySpan deleteDirectoriesSpan = UbtTracer.StartActiveSpan($"Delete {directoriesToDelete.Count} directories");
+				Parallel.ForEach(directoriesToDelete, directoryToDelete =>
 				{
-					using TelemetrySpan DeleteDirectorySpan = UbtTracer.StartActiveSpan($"Delete directory '{DirectoryToDelete}'");
+					using TelemetrySpan deleteDirectorySpan = UbtTracer.StartActiveSpan($"Delete directory '{directoryToDelete}'");
 
-					if (DirectoryReference.Exists(DirectoryToDelete))
+					if (DirectoryReference.Exists(directoryToDelete))
 					{
-						Logger.Log(DeleteLogLevel, "    Deleting {DirectoryToDelete}...", $"{DirectoryToDelete}{Path.DirectorySeparatorChar}");
+						logger.Log(deleteLogLevel, "    Deleting {DirectoryToDelete}...", $"{directoryToDelete}{Path.DirectorySeparatorChar}");
 
 						if (bDryRun)
 						{
@@ -319,24 +319,24 @@ namespace UnrealBuildTool
 
 						try
 						{
-							FileUtils.ForceDeleteDirectory(DirectoryToDelete);
+							FileUtils.ForceDeleteDirectory(directoryToDelete);
 						}
-						catch (Exception Ex)
+						catch (Exception ex)
 						{
-							throw new BuildException(Ex, "Unable to delete {0} ({1})", DirectoryToDelete, Ex.Message.TrimEnd());
+							throw new BuildException(ex, "Unable to delete {0} ({1})", directoryToDelete, ex.Message.TrimEnd());
 						}
 					}
 				});
 			});
 
-			Task DeleteFiles = Task.Run(() =>
+			Task deleteFiles = Task.Run(() =>
 			{
-				using TelemetrySpan Timer = UbtTracer.StartActiveSpan($"Delete {FilesToDelete.Count} files");
-				Parallel.ForEach(FilesToDelete, FileToDelete =>
+				using TelemetrySpan timer = UbtTracer.StartActiveSpan($"Delete {filesToDelete.Count} files");
+				Parallel.ForEach(filesToDelete, fileToDelete =>
 				{
-					if (FileReference.Exists(FileToDelete))
+					if (FileReference.Exists(fileToDelete))
 					{
-						Logger.Log(DeleteLogLevel, "    Deleting {FileToDelete}...", FileToDelete);
+						logger.Log(deleteLogLevel, "    Deleting {FileToDelete}...", fileToDelete);
 
 						if (bDryRun)
 						{
@@ -345,20 +345,20 @@ namespace UnrealBuildTool
 
 						try
 						{
-							FileUtils.ForceDeleteFile(FileToDelete);
+							FileUtils.ForceDeleteFile(fileToDelete);
 						}
-						catch (Exception Ex)
+						catch (Exception ex)
 						{
-							throw new BuildException(Ex, "Unable to delete {0} ({1})", FileToDelete, Ex.Message.TrimEnd());
+							throw new BuildException(ex, "Unable to delete {0} ({1})", fileToDelete, ex.Message.TrimEnd());
 						}
 					}
 				});
 			});
 
-			DeleteDirectories.Wait();
-			DeleteFiles.Wait();
+			deleteDirectories.Wait();
+			deleteFiles.Wait();
 
-			RunCleanScript(PostCleanScripts, bDryRun, Logger);
+			RunCleanScript(postCleanScripts, bDryRun, logger);
 
 			if (bDryRun)
 			{
@@ -366,19 +366,19 @@ namespace UnrealBuildTool
 			}
 
 			// Delete the makefile directories
-			foreach (DirectoryReference MakefileDirectory in MakefileDirectories.Where(DirectoryReference.Exists))
+			foreach (DirectoryReference makefileDirectory in makefileDirectories.Where(DirectoryReference.Exists))
 			{
-				FileUtils.ForceDeleteDirectory(MakefileDirectory);
+				FileUtils.ForceDeleteDirectory(makefileDirectory);
 			}
 
 			// Also clean all the remote targets
-			for (int Idx = 0; Idx < TargetDescriptors.Count; Idx++)
+			for (int idx = 0; idx < targetDescriptors.Count; idx++)
 			{
-				TargetDescriptor TargetDescriptor = TargetDescriptors[Idx];
-				if (RemoteMac.HandlesTargetPlatform(TargetDescriptor.Platform))
+				TargetDescriptor targetDescriptor = targetDescriptors[idx];
+				if (RemoteMac.HandlesTargetPlatform(targetDescriptor.Platform))
 				{
-					RemoteMac RemoteMac = new(TargetDescriptor.ProjectFile, Logger);
-					RemoteMac.Clean(TargetDescriptor, Logger);
+					RemoteMac remoteMac = new(targetDescriptor.ProjectFile, logger);
+					remoteMac.Clean(targetDescriptor, logger);
 				}
 			}
 		}
@@ -386,22 +386,22 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Runs the given clean scripts in the host platform's shell. On a dry run, lists the commands each script would run instead.
 		/// </summary>
-		private static void RunCleanScript(List<FileReference> Scripts, bool bDryRun, ILogger Logger)
+		private static void RunCleanScript(List<FileReference> scripts, bool bDryRun, ILogger logger)
 		{
 			if (bDryRun)
 			{
-				foreach (FileReference Script in Scripts)
+				foreach (FileReference script in scripts)
 				{
-					Logger.LogInformation("    Running {Script}:", Script);
-					foreach (string Command in File.ReadAllLines(Script.FullName))
+					logger.LogInformation("    Running {Script}:", script);
+					foreach (string command in File.ReadAllLines(script.FullName))
 					{
-						Logger.LogInformation("        {Command}", Command);
+						logger.LogInformation("        {Command}", command);
 					}
 				}
 				return;
 			}
 
-			Utils.ExecuteCustomBuildSteps([.. Scripts], Logger);
+			Utils.ExecuteCustomBuildSteps([.. scripts], logger);
 		}
 	}
 }

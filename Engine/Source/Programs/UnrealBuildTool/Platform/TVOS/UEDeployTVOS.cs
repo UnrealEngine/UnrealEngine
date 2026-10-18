@@ -7,8 +7,8 @@ namespace UnrealBuildTool
 {
 	class UEDeployTVOS : UEDeployIOS
 	{
-		public UEDeployTVOS(ILogger InLogger)
-			: base(InLogger)
+		public UEDeployTVOS(ILogger inLogger)
+			: base(inLogger)
 		{
 		}
 

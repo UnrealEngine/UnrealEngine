@@ -14,7 +14,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Set of options which can influence the prelude state. Any options matching entries in this set will be used to generate a separate prelude file.
 		/// </summary>
-		static readonly HashSet<string> FilterArguments = new(StringComparer.OrdinalIgnoreCase)
+		static readonly HashSet<string> s_filterArguments = new(StringComparer.OrdinalIgnoreCase)
 		{
 			"/EH",  // Exception handling mode
 			"/GR",  // RTTI settings
@@ -27,150 +27,150 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Object used for ensuring only one thread can create items in the cache at once
 		/// </summary>
-		static readonly Lock LockObject = new();
+		static readonly Lock s_lockObject = new();
 
 		/// <summary>
 		/// File containing a list of macros to be used to generate a prelude file
 		/// </summary>
-		static readonly FileReference MacroNamesFile = FileReference.Combine(Unreal.EngineDirectory, "Build", "Windows", "PreludeMacros.txt");
+		static readonly FileReference s_macroNamesFile = FileReference.Combine(Unreal.EngineDirectory, "Build", "Windows", "PreludeMacros.txt");
 
 		/// <summary>
 		/// Base directory for the cache
 		/// </summary>
-		static readonly DirectoryReference PreludeCacheDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Saved", "UnrealBuildTool", "Prelude", "MSVC");
+		static readonly DirectoryReference s_preludeCacheDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Saved", "UnrealBuildTool", "Prelude", "MSVC");
 
 		/// <summary>
 		/// The parsed list of macros
 		/// </summary>
-		static readonly List<string> MacroNames = [];
+		static readonly List<string> s_macroNames = [];
 
 		/// <summary>
 		/// Path to the file used to generate prelude headers
 		/// </summary>
-		static FileReference? PreludeGeneratorFile;
+		static FileReference? s_preludeGeneratorFile;
 
 		/// <summary>
 		/// Cached mapping from compiler filename to its version string
 		/// </summary>
-		static readonly Dictionary<FileReference, string> CompilerExeToVersion = [];
+		static readonly Dictionary<FileReference, string> s_compilerExeToVersion = [];
 
 		/// <summary>
 		/// Get the prelude file (or create it) for the given compiler executable and set of options
 		/// </summary>
-		/// <param name="Compiler">Path to the compiler executable</param>
-		/// <param name="Arguments">Command line arguments for generating the prelude file</param>
+		/// <param name="compiler">Path to the compiler executable</param>
+		/// <param name="arguments">Command line arguments for generating the prelude file</param>
 		/// <returns>Path to the prelude file</returns>
-		public static FileReference GetPreludeHeader(FileReference Compiler, List<string> Arguments)
+		public static FileReference GetPreludeHeader(FileReference compiler, List<string> arguments)
 		{
 			// Cache the compiler version
-			string? CompilerVersion;
-			lock (CompilerExeToVersion)
+			string? compilerVersion;
+			lock (s_compilerExeToVersion)
 			{
-				if (!CompilerExeToVersion.TryGetValue(Compiler, out CompilerVersion))
+				if (!s_compilerExeToVersion.TryGetValue(compiler, out compilerVersion))
 				{
-					FileVersionInfo VersionInfo = FileVersionInfo.GetVersionInfo(Compiler.FullName);
-					CompilerVersion = String.Format("{0} {1}", VersionInfo.ProductName, VersionInfo.ProductVersion);
+					FileVersionInfo versionInfo = FileVersionInfo.GetVersionInfo(compiler.FullName);
+					compilerVersion = String.Format("{0} {1}", versionInfo.ProductName, versionInfo.ProductVersion);
 				}
 			}
 
 			// Cache the macro list
-			lock (MacroNames)
+			lock (s_macroNames)
 			{
-				if (MacroNames.Count == 0)
+				if (s_macroNames.Count == 0)
 				{
-					string[] MacroListLines = FileReference.ReadAllLines(MacroNamesFile);
-					foreach (string MacroListLine in MacroListLines)
+					string[] macroListLines = FileReference.ReadAllLines(s_macroNamesFile);
+					foreach (string macroListLine in macroListLines)
 					{
-						string MacroName = MacroListLine.Trim();
-						if (MacroName.Length > 0 && MacroName[0] != ';')
+						string macroName = macroListLine.Trim();
+						if (macroName.Length > 0 && macroName[0] != ';')
 						{
-							MacroNames.Add(MacroName);
+							s_macroNames.Add(macroName);
 						}
 					}
 				}
 			}
 
 			// Create a digest from the command line
-			string CommandLine = String.Join(" ", Arguments.Where(x => FilterArguments.Contains(x)).OrderBy(x => x));
-			ContentHash Digest = ContentHash.SHA1(String.Format("{0}\n{1}\n{2}", CompilerVersion, CommandLine, String.Join("\n", MacroNames)));
+			string commandLine = String.Join(" ", arguments.Where(x => s_filterArguments.Contains(x)).OrderBy(x => x));
+			ContentHash digest = ContentHash.SHA1(String.Format("{0}\n{1}\n{2}", compilerVersion, commandLine, String.Join("\n", s_macroNames)));
 
 			// Get the prelude file
-			FileReference PreludeHeader = FileReference.Combine(PreludeCacheDir, String.Format("{0}.h", Digest));
-			if (!FileReference.Exists(PreludeHeader))
+			FileReference preludeHeader = FileReference.Combine(s_preludeCacheDir, String.Format("{0}.h", digest));
+			if (!FileReference.Exists(preludeHeader))
 			{
-				lock (LockObject)
+				lock (s_lockObject)
 				{
-					if (!FileReference.Exists(PreludeHeader))
+					if (!FileReference.Exists(preludeHeader))
 					{
-						CreatePreludeHeader(PreludeHeader, Compiler, CompilerVersion, CommandLine);
+						CreatePreludeHeader(preludeHeader, compiler, compilerVersion, commandLine);
 					}
 				}
 			}
-			return PreludeHeader;
+			return preludeHeader;
 		}
 
 		/// <summary>
 		/// Creates a prelude header
 		/// </summary>
-		/// <param name="PreludeHeader">Path to the file to create</param>
-		/// <param name="Compiler">Path to the compiler</param>
-		/// <param name="CompilerVersion">Version number of the compiler</param>
-		/// <param name="CommandLine">Command line arguments used to generate the header</param>
-		static void CreatePreludeHeader(FileReference PreludeHeader, FileReference Compiler, string CompilerVersion, string CommandLine)
+		/// <param name="preludeHeader">Path to the file to create</param>
+		/// <param name="compiler">Path to the compiler</param>
+		/// <param name="compilerVersion">Version number of the compiler</param>
+		/// <param name="commandLine">Command line arguments used to generate the header</param>
+		static void CreatePreludeHeader(FileReference preludeHeader, FileReference compiler, string compilerVersion, string commandLine)
 		{
 			// Make sure the cache directory exists
-			DirectoryReference.CreateDirectory(PreludeCacheDir);
+			DirectoryReference.CreateDirectory(s_preludeCacheDir);
 
 			// Make sure the prelude generator file exists
-			if (PreludeGeneratorFile == null)
+			if (s_preludeGeneratorFile == null)
 			{
-				PreludeGeneratorFile = FileReference.Combine(PreludeCacheDir, "PreludeGenerator.cpp");
-				using (StreamWriter Writer = new(PreludeGeneratorFile.FullName))
+				s_preludeGeneratorFile = FileReference.Combine(s_preludeCacheDir, "PreludeGenerator.cpp");
+				using (StreamWriter writer = new(s_preludeGeneratorFile.FullName))
 				{
-					Writer.WriteLine("#define STRINGIZE_2(x) #x");
-					Writer.WriteLine("#define STRINGIZE(x) STRINGIZE_2(x)");
-					foreach (string MacroName in MacroNames)
+					writer.WriteLine("#define STRINGIZE_2(x) #x");
+					writer.WriteLine("#define STRINGIZE(x) STRINGIZE_2(x)");
+					foreach (string macroName in s_macroNames)
 					{
-						Writer.WriteLine("");
-						Writer.WriteLine("#ifdef {0}", MacroName);
-						Writer.WriteLine("#pragma message(\"#define {0} \" STRINGIZE({0}))", MacroName);
-						Writer.WriteLine("#endif");
+						writer.WriteLine("");
+						writer.WriteLine("#ifdef {0}", macroName);
+						writer.WriteLine("#pragma message(\"#define {0} \" STRINGIZE({0}))", macroName);
+						writer.WriteLine("#endif");
 					}
 				}
 			}
 
 			// Invoke the compiler and capture the output
-			using (ManagedProcessGroup ProcessGroup = new())
+			using (ManagedProcessGroup processGroup = new())
 			{
-				string FullCommandLine = String.Format("{0} /nologo /c {1}", CommandLine, Utils.MakePathSafeToUseWithCommandLine(PreludeGeneratorFile.FullName));
-				using (ManagedProcess Process = new(ProcessGroup, Compiler.FullName, FullCommandLine, PreludeCacheDir.FullName, null, null, ProcessPriorityClass.Normal))
+				string fullCommandLine = String.Format("{0} /nologo /c {1}", commandLine, Utils.MakePathSafeToUseWithCommandLine(s_preludeGeneratorFile.FullName));
+				using (ManagedProcess process = new(processGroup, compiler.FullName, fullCommandLine, s_preludeCacheDir.FullName, null, null, ProcessPriorityClass.Normal))
 				{
 					// Filter the output
-					FileReference TempPreludeFile = new(PreludeHeader.FullName + ".temp");
-					using (StreamWriter Writer = new(TempPreludeFile.FullName))
+					FileReference tempPreludeFile = new(preludeHeader.FullName + ".temp");
+					using (StreamWriter writer = new(tempPreludeFile.FullName))
 					{
-						Writer.WriteLine("// Compiler: {0}", CompilerVersion);
-						Writer.WriteLine("// Arguments: {0}", CommandLine);
-						Writer.WriteLine();
+						writer.WriteLine("// Compiler: {0}", compilerVersion);
+						writer.WriteLine("// Arguments: {0}", commandLine);
+						writer.WriteLine();
 
-						string? Line;
-						while (Process.TryReadLine(out Line))
+						string? line;
+						while (process.TryReadLine(out line))
 						{
-							Line = Line.Trim();
-							if (Line.Length > 0)
+							line = line.Trim();
+							if (line.Length > 0)
 							{
-								if (Line.StartsWith("#define", StringComparison.Ordinal))
+								if (line.StartsWith("#define", StringComparison.Ordinal))
 								{
-									Writer.WriteLine(Line);
+									writer.WriteLine(line);
 								}
-								else if (Line.Trim() != PreludeGeneratorFile.GetFileName())
+								else if (line.Trim() != s_preludeGeneratorFile.GetFileName())
 								{
-									throw new BuildException("Unexpected output from compiler: {0}", Line);
+									throw new BuildException("Unexpected output from compiler: {0}", line);
 								}
 							}
 						}
 					}
-					FileReference.Move(TempPreludeFile, PreludeHeader);
+					FileReference.Move(tempPreludeFile, preludeHeader);
 				}
 			}
 		}

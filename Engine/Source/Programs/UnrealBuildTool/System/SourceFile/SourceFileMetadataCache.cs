@@ -88,78 +88,78 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Location of this dependency cache
 		/// </summary>
-		readonly FileReference Location;
+		readonly FileReference _location;
 
 		/// <summary>
 		/// Directory for files to cache dependencies for.
 		/// </summary>
-		readonly DirectoryReference BaseDirectory;
+		readonly DirectoryReference _baseDirectory;
 
 		/// <summary>
 		/// The parent cache.
 		/// </summary>
-		readonly SourceFileMetadataCache? Parent;
+		readonly SourceFileMetadataCache? _parent;
 
 		/// <summary>
 		/// Map from file item to source file info
 		/// </summary>
-		readonly ConcurrentDictionary<FileItem, SourceFileInfo> FileToSourceFileInfo = new();
+		readonly ConcurrentDictionary<FileItem, SourceFileInfo> _fileToSourceFileInfo = new();
 
 		/// <summary>
 		/// Map from file item to header file info
 		/// </summary>
-		readonly ConcurrentDictionary<FileItem, HeaderFileInfo> FileToHeaderFileInfo = new();
+		readonly ConcurrentDictionary<FileItem, HeaderFileInfo> _fileToHeaderFileInfo = new();
 
 		/// <summary>
 		/// Whether the cache has been modified and needs to be saved
 		/// </summary>
-		bool bModified;
+		bool _bModified;
 
 		/// <summary>
 		/// Logger for output
 		/// </summary>
-		readonly ILogger Logger;
+		readonly ILogger _logger;
 
 		/// <summary>
 		/// Regex that matches C++ code with UObject declarations which we will need to generated code for.
 		/// </summary>
-		static readonly Regex ReflectionMarkupRegex = new("^\\s*(UCLASS|USTRUCT|UENUM|UINTERFACE|UDELEGATE|UPARTIAL|VMODULE)\\b", RegexOptions.Compiled);
+		static readonly Regex s_reflectionMarkupRegex = new("^\\s*(UCLASS|USTRUCT|UENUM|UINTERFACE|UDELEGATE|UPARTIAL|VMODULE)\\b", RegexOptions.Compiled);
 
 		/// <summary>
 		/// Regex that matches #include UE_INLINE_GENERATED_CPP_BY_NAME(****) statements.
 		/// </summary>
-		static readonly Regex InlineReflectionMarkupRegex = new("^\\s*#\\s*include\\s*UE_INLINE_GENERATED_CPP_BY_NAME\\((.+)\\)", RegexOptions.Compiled | RegexOptions.Multiline);
+		static readonly Regex s_inlineReflectionMarkupRegex = new("^\\s*#\\s*include\\s*UE_INLINE_GENERATED_CPP_BY_NAME\\((.+)\\)", RegexOptions.Compiled | RegexOptions.Multiline);
 
 		/// <summary>
 		/// Regex that matches #include statements.
 		/// </summary>
-		static readonly Regex IncludeRegex = new("^[ \t]*#[ \t]*include[ \t]*[<\"](?<HeaderFile>[^\">]*)[\">]", RegexOptions.Compiled | RegexOptions.Singleline | RegexOptions.ExplicitCapture);
+		static readonly Regex s_includeRegex = new("^[ \t]*#[ \t]*include[ \t]*[<\"](?<HeaderFile>[^\">]*)[\">]", RegexOptions.Compiled | RegexOptions.Singleline | RegexOptions.ExplicitCapture);
 
 		/// <summary>
 		/// Regex that matches #import directives in mm files
 		/// </summary>
-		static readonly Regex ImportRegex = new("^[ \t]*#[ \t]*import[ \t]*[<\"](?<HeaderFile>[^\">]*)[\">]", RegexOptions.Compiled | RegexOptions.Singleline | RegexOptions.ExplicitCapture);
+		static readonly Regex s_importRegex = new("^[ \t]*#[ \t]*import[ \t]*[<\"](?<HeaderFile>[^\">]*)[\">]", RegexOptions.Compiled | RegexOptions.Singleline | RegexOptions.ExplicitCapture);
 
 		/// <summary>
 		/// Static cache of all constructed dependency caches
 		/// </summary>
-		static readonly ConcurrentDictionary<FileReference, Lazy<SourceFileMetadataCache>> Caches = new();
+		static readonly ConcurrentDictionary<FileReference, Lazy<SourceFileMetadataCache>> s_caches = new();
 
 		/// <summary>
 		/// Constructs a dependency cache. This method is private; call CppDependencyCache.Create() to create a cache hierarchy for a given project.
 		/// </summary>
-		/// <param name="Location">File to store the cache</param>
-		/// <param name="BaseDir">Base directory for files that this cache should store data for</param>
-		/// <param name="Parent">The parent cache to use</param>
-		/// <param name="Logger">Logger for output</param>
-		private SourceFileMetadataCache(FileReference Location, DirectoryReference BaseDir, SourceFileMetadataCache? Parent, ILogger Logger)
+		/// <param name="location">File to store the cache</param>
+		/// <param name="baseDir">Base directory for files that this cache should store data for</param>
+		/// <param name="parent">The parent cache to use</param>
+		/// <param name="logger">Logger for output</param>
+		private SourceFileMetadataCache(FileReference location, DirectoryReference baseDir, SourceFileMetadataCache? parent, ILogger logger)
 		{
-			this.Location = Location;
-			BaseDirectory = BaseDir;
-			this.Parent = Parent;
-			this.Logger = Logger;
+			_location = location;
+			_baseDirectory = baseDir;
+			_parent = parent;
+			_logger = logger;
 
-			if (FileReference.Exists(Location))
+			if (FileReference.Exists(location))
 			{
 				using (UbtTracer.StartActiveSpan("Reading source file metadata cache"))
 				{
@@ -171,46 +171,46 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Returns a SourceFileInfo struct for a file (and parse the file if not already cached)
 		/// </summary>
-		/// <param name="SourceFile">The file to parse</param>
+		/// <param name="sourceFile">The file to parse</param>
 		/// <returns>SourceFileInfo for file</returns>
-		SourceFileInfo GetSourceFileInfo(FileItem SourceFile)
+		SourceFileInfo GetSourceFileInfo(FileItem sourceFile)
 		{
-			if (Parent != null && !SourceFile.Location.IsUnderDirectory(BaseDirectory))
+			if (_parent != null && !sourceFile.Location.IsUnderDirectory(_baseDirectory))
 			{
-				return Parent.GetSourceFileInfo(SourceFile);
+				return _parent.GetSourceFileInfo(sourceFile);
 			}
 			else
 			{
-				SourceFileInfo UpdateSourceFileInfo(FileItem SourceFile)
+				SourceFileInfo UpdateSourceFileInfo(FileItem sourceFile)
 				{
-					SourceFileInfo SourceFileInfo = new();
-					string FileText = FileReference.ReadAllText(SourceFile.Location);
-					string[] FileTextLines = FileText.Split('\n');
+					SourceFileInfo sourceFileInfo = new();
+					string fileText = FileReference.ReadAllText(sourceFile.Location);
+					string[] fileTextLines = fileText.Split('\n');
 
-					SourceFileInfo.LastWriteTimeUtc = SourceFile.LastWriteTimeUtc.Ticks;
+					sourceFileInfo.LastWriteTimeUtc = sourceFile.LastWriteTimeUtc.Ticks;
 
 					// Inline reflection data
-					MatchCollection FileMatches = InlineReflectionMarkupRegex.Matches(FileText);
-					foreach (Match Match in FileMatches)
+					MatchCollection fileMatches = s_inlineReflectionMarkupRegex.Matches(fileText);
+					foreach (Match match in fileMatches)
 					{
-						SourceFileInfo.InlinedFileNames.Add(Match.Groups[1].Value);
+						sourceFileInfo.InlinedFileNames.Add(match.Groups[1].Value);
 					}
 
-					SourceFileInfo.IncludeText = ParseFirstInclude(SourceFile, FileTextLines);
+					sourceFileInfo.IncludeText = ParseFirstInclude(sourceFile, fileTextLines);
 
-					bModified = true;
-					return SourceFileInfo;
+					_bModified = true;
+					return sourceFileInfo;
 				}
 
-				return FileToSourceFileInfo.AddOrUpdate(SourceFile, _ =>
+				return _fileToSourceFileInfo.AddOrUpdate(sourceFile, _ =>
 				{
-					return UpdateSourceFileInfo(SourceFile);
+					return UpdateSourceFileInfo(sourceFile);
 				},
 				(k, v) =>
 				{
-					if (SourceFile.LastWriteTimeUtc.Ticks > v.LastWriteTimeUtc)
+					if (sourceFile.LastWriteTimeUtc.Ticks > v.LastWriteTimeUtc)
 					{
-						return UpdateSourceFileInfo(SourceFile);
+						return UpdateSourceFileInfo(sourceFile);
 					}
 					return v;
 				}
@@ -221,68 +221,68 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Parse the first include directive from a source file
 		/// </summary>
-		/// <param name="SourceFile">The source file to parse</param>
-		/// <param name="FileToSourceFileFileText">The source file contents</param>
+		/// <param name="sourceFile">The source file to parse</param>
+		/// <param name="fileToSourceFileFileText">The source file contents</param>
 		/// <returns>The first include directive</returns>
-		static string? ParseFirstInclude(FileItem SourceFile, string[] FileToSourceFileFileText)
+		static string? ParseFirstInclude(FileItem sourceFile, string[] fileToSourceFileFileText)
 		{
-			bool bMatchImport = SourceFile.HasExtension(".m") || SourceFile.HasExtension(".mm");
-			foreach (string Line in FileToSourceFileFileText)
+			bool bMatchImport = sourceFile.HasExtension(".m") || sourceFile.HasExtension(".mm");
+			foreach (string line in fileToSourceFileFileText)
 			{
-				if (Line == null)
+				if (line == null)
 				{
 					return null;
 				}
 
-				Match IncludeMatch = IncludeRegex.Match(Line);
-				if (IncludeMatch.Success)
+				Match includeMatch = s_includeRegex.Match(line);
+				if (includeMatch.Success)
 				{
-					return IncludeMatch.Groups[1].Value;
+					return includeMatch.Groups[1].Value;
 				}
 
 				if (bMatchImport)
 				{
-					Match ImportMatch = ImportRegex.Match(Line);
-					if (ImportMatch.Success)
+					Match importMatch = s_importRegex.Match(line);
+					if (importMatch.Success)
 					{
-						return ImportMatch.Groups[1].Value;
+						return importMatch.Groups[1].Value;
 					}
 				}
 			}
 			return null;
 		}
 
-		HeaderFileInfo GetHeaderFileInfo(FileItem HeaderFile)
+		HeaderFileInfo GetHeaderFileInfo(FileItem headerFile)
 		{
-			if (Parent != null && !HeaderFile.Location.IsUnderDirectory(BaseDirectory))
+			if (_parent != null && !headerFile.Location.IsUnderDirectory(_baseDirectory))
 			{
-				return Parent.GetHeaderFileInfo(HeaderFile);
+				return _parent.GetHeaderFileInfo(headerFile);
 			}
 			else
 			{
-				Func<FileItem, HeaderFileInfo> UpdateHeaderFileInfo = (FileItem HeaderFile) =>
+				Func<FileItem, HeaderFileInfo> updateHeaderFileInfo = (FileItem headerFile) =>
 				{
-					HeaderFileInfo HeaderFileInfo = new();
-					string FileText = FileReference.ReadAllText(HeaderFile.Location);
-					string[] FileTextLines = FileText.Split('\n');
+					HeaderFileInfo headerFileInfo = new();
+					string fileText = FileReference.ReadAllText(headerFile.Location);
+					string[] fileTextLines = fileText.Split('\n');
 
-					HeaderFileInfo.LastWriteTimeUtc = HeaderFile.LastWriteTimeUtc.Ticks;
+					headerFileInfo.LastWriteTimeUtc = headerFile.LastWriteTimeUtc.Ticks;
 
-					ParseHeader(HeaderFileInfo, FileTextLines);
+					ParseHeader(headerFileInfo, fileTextLines);
 
-					bModified = true;
-					return HeaderFileInfo;
+					_bModified = true;
+					return headerFileInfo;
 				};
 
-				return FileToHeaderFileInfo.AddOrUpdate(HeaderFile, _ =>
+				return _fileToHeaderFileInfo.AddOrUpdate(headerFile, _ =>
 				{
-					return UpdateHeaderFileInfo(HeaderFile);
+					return updateHeaderFileInfo(headerFile);
 				},
 				(k, v) =>
 				{
-					if (HeaderFile.LastWriteTimeUtc.Ticks > v.LastWriteTimeUtc)
+					if (headerFile.LastWriteTimeUtc.Ticks > v.LastWriteTimeUtc)
 					{
-						return UpdateHeaderFileInfo(HeaderFile);
+						return updateHeaderFileInfo(headerFile);
 					}
 					return v;
 				}
@@ -294,242 +294,242 @@ namespace UnrealBuildTool
 		/// Read entire header file to find markup and includes
 		/// </summary>
 		/// <returns>A HeaderInfo struct containing information about header</returns>
-		private static void ParseHeader(HeaderFileInfo HeaderFileInfo, string[] FileText)
+		private static void ParseHeader(HeaderFileInfo headerFileInfo, string[] fileText)
 		{
 			bool bContainsMarkup = false;
 			bool bUsesAPIDefine = false;
-			int InsideDeprecationScope = 0;
+			int insideDeprecationScope = 0;
 
-			SortedSet<string> Includes = [];
-			foreach (string Line in FileText)
+			SortedSet<string> includes = [];
+			foreach (string line in fileText)
 			{
 				if (!bUsesAPIDefine)
 				{
-					bUsesAPIDefine = Line.Contains("_API", StringComparison.Ordinal);
+					bUsesAPIDefine = line.Contains("_API", StringComparison.Ordinal);
 				}
 
 				if (!bContainsMarkup)
 				{
-					bContainsMarkup = ReflectionMarkupRegex.IsMatch(Line);
+					bContainsMarkup = s_reflectionMarkupRegex.IsMatch(line);
 				}
 
-				ReadOnlySpan<char> LineSpan = Line.AsSpan().TrimStart();
-				if (LineSpan.StartsWith("#include") && InsideDeprecationScope == 0)
+				ReadOnlySpan<char> lineSpan = line.AsSpan().TrimStart();
+				if (lineSpan.StartsWith("#include") && insideDeprecationScope == 0)
 				{
-					ReadOnlySpan<char> IncludeSpan = LineSpan.Slice("#include".Length).TrimStart();
-					if (IncludeSpan.IsEmpty)
+					ReadOnlySpan<char> includeSpan = lineSpan.Slice("#include".Length).TrimStart();
+					if (includeSpan.IsEmpty)
 					{
 						continue;
 					}
-					char EndChar;
-					bool TrimQuotation = true;
-					if (IncludeSpan[0] == '"')
+					char endChar;
+					bool trimQuotation = true;
+					if (includeSpan[0] == '"')
 					{
-						EndChar = '"';
+						endChar = '"';
 					}
-					else if (IncludeSpan[0] == '<')
+					else if (includeSpan[0] == '<')
 					{
-						EndChar = '>';
+						endChar = '>';
 					}
 					else
 					{
-						EndChar = ')';
-						TrimQuotation = false;
+						endChar = ')';
+						trimQuotation = false;
 					}
 
-					if (TrimQuotation)
+					if (trimQuotation)
 					{
-						IncludeSpan = IncludeSpan.Slice(1);
+						includeSpan = includeSpan.Slice(1);
 					}
 
-					if (IncludeSpan.Contains("HEADER_UNIT_IGNORE", StringComparison.OrdinalIgnoreCase))
+					if (includeSpan.Contains("HEADER_UNIT_IGNORE", StringComparison.OrdinalIgnoreCase))
 					{
 						continue;
 					}
 
-					int EndIndex = IncludeSpan.IndexOf(EndChar);
+					int endIndex = includeSpan.IndexOf(endChar);
 
-					if (EndIndex == -1)
+					if (endIndex == -1)
 					{
 						continue;
 					}
 
 					// This will include the ')' at the end
-					if (!TrimQuotation)
+					if (!trimQuotation)
 					{
-						EndIndex++;
+						endIndex++;
 					}
 
-					IncludeSpan = IncludeSpan.Slice(0, EndIndex);
-					Includes.Add(IncludeSpan.ToString());
+					includeSpan = includeSpan.Slice(0, endIndex);
+					includes.Add(includeSpan.ToString());
 				}
-				else if (InsideDeprecationScope != 0)
+				else if (insideDeprecationScope != 0)
 				{
-					if (LineSpan.StartsWith("#endif"))
+					if (lineSpan.StartsWith("#endif"))
 					{
-						--InsideDeprecationScope;
+						--insideDeprecationScope;
 					}
-					else if (LineSpan.StartsWith("#if"))
+					else if (lineSpan.StartsWith("#if"))
 					{
-						++InsideDeprecationScope;
-					}
-				}
-				else if (LineSpan.StartsWith("#if"))
-				{
-					if (Line.Contains("UE_ENABLE_INCLUDE_ORDER_DEPRECATED_", StringComparison.CurrentCulture))
-					{
-						++InsideDeprecationScope;
+						++insideDeprecationScope;
 					}
 				}
-				else if (LineSpan.StartsWith("UE_DEPRECATED_HEADER"))
+				else if (lineSpan.StartsWith("#if"))
 				{
-					HeaderFileInfo.UnitType = HeaderUnitType.Skip;
+					if (line.Contains("UE_ENABLE_INCLUDE_ORDER_DEPRECATED_", StringComparison.CurrentCulture))
+					{
+						++insideDeprecationScope;
+					}
+				}
+				else if (lineSpan.StartsWith("UE_DEPRECATED_HEADER"))
+				{
+					headerFileInfo.UnitType = HeaderUnitType.Skip;
 				}
 				else
 				{
-					int HeaderUnitIndex = Line.IndexOf("HEADER_UNIT_", StringComparison.Ordinal);
-					if (HeaderUnitIndex != -1)
+					int headerUnitIndex = line.IndexOf("HEADER_UNIT_", StringComparison.Ordinal);
+					if (headerUnitIndex != -1)
 					{
-						ReadOnlySpan<char> Span = Line.AsSpan(HeaderUnitIndex + "HEADER_UNIT_".Length);
-						if (Span.StartsWith("UNSUPPORTED"))
+						ReadOnlySpan<char> span = line.AsSpan(headerUnitIndex + "HEADER_UNIT_".Length);
+						if (span.StartsWith("UNSUPPORTED"))
 						{
-							HeaderFileInfo.UnitType = HeaderUnitType.Unsupported;
+							headerFileInfo.UnitType = HeaderUnitType.Unsupported;
 						}
-						else if (Span.StartsWith("SKIP"))
+						else if (span.StartsWith("SKIP"))
 						{
-							HeaderFileInfo.UnitType = HeaderUnitType.Skip;
+							headerFileInfo.UnitType = HeaderUnitType.Skip;
 						}
 					}
 				}
 			}
 
-			HeaderFileInfo.bContainsMarkup = bContainsMarkup;
-			HeaderFileInfo.bUsesAPIDefine = bUsesAPIDefine;
-			HeaderFileInfo.Includes = [.. Includes];
+			headerFileInfo.bContainsMarkup = bContainsMarkup;
+			headerFileInfo.bUsesAPIDefine = bUsesAPIDefine;
+			headerFileInfo.Includes = [.. includes];
 		}
 
 		/// <summary>
 		/// Gets the first included file from a source file
 		/// </summary>
-		/// <param name="SourceFile">The source file to parse</param>
+		/// <param name="sourceFile">The source file to parse</param>
 		/// <returns>Text from the first include directive. Null if the file did not contain any include directives.</returns>
-		public string? GetFirstInclude(FileItem SourceFile)
+		public string? GetFirstInclude(FileItem sourceFile)
 		{
-			return GetSourceFileInfo(SourceFile).IncludeText;
+			return GetSourceFileInfo(sourceFile).IncludeText;
 		}
 
 		/// <summary>
 		/// Returns a list of inlined generated cpps that this source file contains.
 		/// </summary>
-		/// <param name="SourceFile">The source file to parse</param>
+		/// <param name="sourceFile">The source file to parse</param>
 		/// <returns>List of marked files this source file contains</returns>
-		public IList<string> GetListOfInlinedGeneratedCppFiles(FileItem SourceFile)
+		public IList<string> GetListOfInlinedGeneratedCppFiles(FileItem sourceFile)
 		{
-			return GetSourceFileInfo(SourceFile).InlinedFileNames;
+			return GetSourceFileInfo(sourceFile).InlinedFileNames;
 		}
 
 		/// <summary>
 		/// Determines whether the given file contains reflection markup
 		/// </summary>
-		/// <param name="HeaderFile">The source file to parse</param>
+		/// <param name="headerFile">The source file to parse</param>
 		/// <returns>True if the file contains reflection markup</returns>
-		public bool ContainsReflectionMarkup(FileItem HeaderFile)
+		public bool ContainsReflectionMarkup(FileItem headerFile)
 		{
-			return GetHeaderFileInfo(HeaderFile).bContainsMarkup;
+			return GetHeaderFileInfo(headerFile).bContainsMarkup;
 		}
 
 		/// <summary>
 		/// Determines whether the given file uses the *_API define
 		/// </summary>
-		/// <param name="HeaderFile">The source file to parse</param>
+		/// <param name="headerFile">The source file to parse</param>
 		/// <returns>True if the file uses the *_API define</returns>
-		public bool UsesAPIDefine(FileItem HeaderFile)
+		public bool UsesAPIDefine(FileItem headerFile)
 		{
-			return GetHeaderFileInfo(HeaderFile).bUsesAPIDefine;
+			return GetHeaderFileInfo(headerFile).bUsesAPIDefine;
 		}
 
 		/// <summary>
 		/// Returns header unit type for a header file (and parse the file if not already cached)
 		/// </summary>
-		/// <param name="HeaderFile">The header file to parse</param>
+		/// <param name="headerFile">The header file to parse</param>
 		/// <returns>Header unit type</returns>
-		public HeaderUnitType GetHeaderUnitType(FileItem HeaderFile)
+		public HeaderUnitType GetHeaderUnitType(FileItem headerFile)
 		{
-			return GetHeaderFileInfo(HeaderFile).UnitType;
+			return GetHeaderFileInfo(headerFile).UnitType;
 		}
 
 		/// <summary>
 		/// Returns all #includes existing inside a header file (and parse the file if not already cached)
 		/// </summary>
-		/// <param name="HeaderFile">The header file to parse</param>
+		/// <param name="headerFile">The header file to parse</param>
 		/// <returns>List of includes</returns>
-		public List<string> GetHeaderIncludes(FileItem HeaderFile)
+		public List<string> GetHeaderIncludes(FileItem headerFile)
 		{
-			return GetHeaderFileInfo(HeaderFile).Includes!;
+			return GetHeaderFileInfo(headerFile).Includes!;
 		}
 
 		/// <summary>
 		/// Creates a cache hierarchy for a particular target
 		/// </summary>
-		/// <param name="ProjectFile">Project file for the target being built</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="projectFile">Project file for the target being built</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>Dependency cache hierarchy for the given project</returns>
-		public static SourceFileMetadataCache CreateHierarchy(FileReference? ProjectFile, ILogger Logger)
+		public static SourceFileMetadataCache CreateHierarchy(FileReference? projectFile, ILogger logger)
 		{
-			SourceFileMetadataCache? Cache = null;
+			SourceFileMetadataCache? cache = null;
 
-			if (ProjectFile == null || !Unreal.IsEngineInstalled())
+			if (projectFile == null || !Unreal.IsEngineInstalled())
 			{
-				FileReference EngineCacheLocation = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "Build", "SourceFileCache.bin");
-				Cache = FindOrAddCache(EngineCacheLocation, Unreal.EngineDirectory, Cache, Logger);
+				FileReference engineCacheLocation = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "Build", "SourceFileCache.bin");
+				cache = FindOrAddCache(engineCacheLocation, Unreal.EngineDirectory, cache, logger);
 			}
 
-			if (ProjectFile != null)
+			if (projectFile != null)
 			{
-				FileReference ProjectCacheLocation = FileReference.Combine(ProjectFile.Directory, "Intermediate", "Build", "SourceFileCache.bin");
-				Cache = FindOrAddCache(ProjectCacheLocation, ProjectFile.Directory, Cache, Logger);
+				FileReference projectCacheLocation = FileReference.Combine(projectFile.Directory, "Intermediate", "Build", "SourceFileCache.bin");
+				cache = FindOrAddCache(projectCacheLocation, projectFile.Directory, cache, logger);
 			}
 
-			return Cache!;
+			return cache!;
 		}
 
 		/// <summary>
 		/// Enumerates all the locations of metadata caches for the given target
 		/// </summary>
-		/// <param name="ProjectFile">Project file for the target being built</param>
+		/// <param name="projectFile">Project file for the target being built</param>
 		/// <returns>Dependency cache hierarchy for the given project</returns>
-		public static IEnumerable<FileReference> GetFilesToClean(FileReference? ProjectFile)
+		public static IEnumerable<FileReference> GetFilesToClean(FileReference? projectFile)
 		{
-			if (ProjectFile == null || !Unreal.IsEngineInstalled())
+			if (projectFile == null || !Unreal.IsEngineInstalled())
 			{
 				yield return FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "Build", "SourceFileCache.bin");
 			}
-			if (ProjectFile != null)
+			if (projectFile != null)
 			{
-				yield return FileReference.Combine(ProjectFile.Directory, "Intermediate", "Build", "SourceFileCache.bin");
+				yield return FileReference.Combine(projectFile.Directory, "Intermediate", "Build", "SourceFileCache.bin");
 			}
 		}
 
 		/// <summary>
 		/// Reads a cache from the given location, or creates it with the given settings
 		/// </summary>
-		/// <param name="Location">File to store the cache</param>
-		/// <param name="BaseDirectory">Base directory for files that this cache should store data for</param>
-		/// <param name="Parent">The parent cache to use</param>
-		/// <param name="Logger"></param>
+		/// <param name="location">File to store the cache</param>
+		/// <param name="baseDirectory">Base directory for files that this cache should store data for</param>
+		/// <param name="parent">The parent cache to use</param>
+		/// <param name="logger"></param>
 		/// <returns>Reference to a dependency cache with the given settings</returns>
-		static SourceFileMetadataCache FindOrAddCache(FileReference Location, DirectoryReference BaseDirectory, SourceFileMetadataCache? Parent, ILogger Logger)
+		static SourceFileMetadataCache FindOrAddCache(FileReference location, DirectoryReference baseDirectory, SourceFileMetadataCache? parent, ILogger logger)
 		{
-			SourceFileMetadataCache Cache = Caches.GetOrAdd(Location, new Lazy<SourceFileMetadataCache>(() =>
+			SourceFileMetadataCache cache = s_caches.GetOrAdd(location, new Lazy<SourceFileMetadataCache>(() =>
 			{
-				return new SourceFileMetadataCache(Location, BaseDirectory, Parent, Logger);
+				return new SourceFileMetadataCache(location, baseDirectory, parent, logger);
 				;
 			})).Value;
 
-			Debug.Assert(Cache.BaseDirectory == BaseDirectory);
-			Debug.Assert(Cache.Parent == Parent);
+			Debug.Assert(cache._baseDirectory == baseDirectory);
+			Debug.Assert(cache._parent == parent);
 
-			return Cache;
+			return cache;
 		}
 
 		/// <summary>
@@ -537,12 +537,12 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static void SaveAll()
 		{
-			Parallel.ForEach(Caches.Values, CacheLazy =>
+			Parallel.ForEach(s_caches.Values, cacheLazy =>
 			{
-				SourceFileMetadataCache Cache = CacheLazy.Value;
-				if (Cache.bModified)
+				SourceFileMetadataCache cache = cacheLazy.Value;
+				if (cache._bModified)
 				{
-					Cache.Write();
+					cache.Write();
 				}
 			});
 		}
@@ -554,48 +554,48 @@ namespace UnrealBuildTool
 		{
 			try
 			{
-				using (BinaryArchiveReader Reader = new(Location))
+				using (BinaryArchiveReader reader = new(_location))
 				{
-					int Version = Reader.ReadInt();
-					if (Version != CurrentVersion)
+					int version = reader.ReadInt();
+					if (version != CurrentVersion)
 					{
-						Logger.LogDebug("Unable to read dependency cache from {File}; version {Version} vs current {CurrentVersion}", Location, Version, CurrentVersion);
+						_logger.LogDebug("Unable to read dependency cache from {File}; version {Version} vs current {CurrentVersion}", _location, version, CurrentVersion);
 						return;
 					}
 
-					int FileToMarkupFlagCount = Reader.ReadInt();
-					for (int Idx = 0; Idx < FileToMarkupFlagCount; Idx++)
+					int fileToMarkupFlagCount = reader.ReadInt();
+					for (int idx = 0; idx < fileToMarkupFlagCount; idx++)
 					{
-						FileItem File = Reader.ReadCompactFileItem();
+						FileItem file = reader.ReadCompactFileItem();
 
-						HeaderFileInfo HeaderFileInfo = new();
-						HeaderFileInfo.LastWriteTimeUtc = Reader.ReadLong();
-						HeaderFileInfo.bContainsMarkup = Reader.ReadBool();
-						HeaderFileInfo.bUsesAPIDefine = Reader.ReadBool();
-						HeaderFileInfo.UnitType = (HeaderUnitType)Reader.ReadByte();
-						HeaderFileInfo.Includes = Reader.ReadList(() => Reader.ReadString())!;
+						HeaderFileInfo headerFileInfo = new();
+						headerFileInfo.LastWriteTimeUtc = reader.ReadLong();
+						headerFileInfo.bContainsMarkup = reader.ReadBool();
+						headerFileInfo.bUsesAPIDefine = reader.ReadBool();
+						headerFileInfo.UnitType = (HeaderUnitType)reader.ReadByte();
+						headerFileInfo.Includes = reader.ReadList(() => reader.ReadString())!;
 
-						FileToHeaderFileInfo[File] = HeaderFileInfo;
+						_fileToHeaderFileInfo[file] = headerFileInfo;
 					}
 
-					int FileToInlineMarkupFlagCount = Reader.ReadInt();
-					for (int Idx = 0; Idx < FileToInlineMarkupFlagCount; Idx++)
+					int fileToInlineMarkupFlagCount = reader.ReadInt();
+					for (int idx = 0; idx < fileToInlineMarkupFlagCount; idx++)
 					{
-						FileItem File = Reader.ReadCompactFileItem();
+						FileItem file = reader.ReadCompactFileItem();
 
-						SourceFileInfo SourceFileInfo = new();
-						SourceFileInfo.LastWriteTimeUtc = Reader.ReadLong();
-						SourceFileInfo.IncludeText = Reader.ReadString();
-						SourceFileInfo.InlinedFileNames = Reader.ReadList(() => Reader.ReadString())!;
+						SourceFileInfo sourceFileInfo = new();
+						sourceFileInfo.LastWriteTimeUtc = reader.ReadLong();
+						sourceFileInfo.IncludeText = reader.ReadString();
+						sourceFileInfo.InlinedFileNames = reader.ReadList(() => reader.ReadString())!;
 
-						FileToSourceFileInfo[File] = SourceFileInfo;
+						_fileToSourceFileInfo[file] = sourceFileInfo;
 					}
 				}
 			}
-			catch (Exception Ex)
+			catch (Exception ex)
 			{
-				Logger.LogWarning("Unable to read {Location}. See log for additional information.", Location);
-				Logger.LogDebug(Ex, "{Ex}", ExceptionUtils.FormatExceptionDetails(Ex));
+				_logger.LogWarning("Unable to read {Location}. See log for additional information.", _location);
+				_logger.LogDebug(ex, "{Ex}", ExceptionUtils.FormatExceptionDetails(ex));
 			}
 		}
 
@@ -604,35 +604,35 @@ namespace UnrealBuildTool
 		/// </summary>
 		private void Write()
 		{
-			DirectoryReference.CreateDirectory(Location.Directory);
-			using (FileStream Stream = File.Open(Location.FullName, FileMode.Create, FileAccess.Write, FileShare.Read))
+			DirectoryReference.CreateDirectory(_location.Directory);
+			using (FileStream stream = File.Open(_location.FullName, FileMode.Create, FileAccess.Write, FileShare.Read))
 			{
-				using (BinaryArchiveWriter Writer = new(Stream))
+				using (BinaryArchiveWriter writer = new(stream))
 				{
-					Writer.WriteInt(CurrentVersion);
+					writer.WriteInt(CurrentVersion);
 
-					Writer.WriteInt(FileToHeaderFileInfo.Count);
-					foreach (KeyValuePair<FileItem, HeaderFileInfo> Pair in FileToHeaderFileInfo)
+					writer.WriteInt(_fileToHeaderFileInfo.Count);
+					foreach (KeyValuePair<FileItem, HeaderFileInfo> pair in _fileToHeaderFileInfo)
 					{
-						Writer.WriteCompactFileItem(Pair.Key);
-						Writer.WriteLong(Pair.Value.LastWriteTimeUtc);
-						Writer.WriteBool(Pair.Value.bContainsMarkup);
-						Writer.WriteBool(Pair.Value.bUsesAPIDefine);
-						Writer.WriteByte((byte)Pair.Value.UnitType);
-						Writer.WriteList(Pair.Value.Includes, Item => Writer.WriteString(Item));
+						writer.WriteCompactFileItem(pair.Key);
+						writer.WriteLong(pair.Value.LastWriteTimeUtc);
+						writer.WriteBool(pair.Value.bContainsMarkup);
+						writer.WriteBool(pair.Value.bUsesAPIDefine);
+						writer.WriteByte((byte)pair.Value.UnitType);
+						writer.WriteList(pair.Value.Includes, item => writer.WriteString(item));
 					}
 
-					Writer.WriteInt(FileToSourceFileInfo.Count);
-					foreach (KeyValuePair<FileItem, SourceFileInfo> Pair in FileToSourceFileInfo)
+					writer.WriteInt(_fileToSourceFileInfo.Count);
+					foreach (KeyValuePair<FileItem, SourceFileInfo> pair in _fileToSourceFileInfo)
 					{
-						Writer.WriteCompactFileItem(Pair.Key);
-						Writer.WriteLong(Pair.Value.LastWriteTimeUtc);
-						Writer.WriteString(Pair.Value.IncludeText);
-						Writer.WriteList(Pair.Value.InlinedFileNames, Item => Writer.WriteString(Item));
+						writer.WriteCompactFileItem(pair.Key);
+						writer.WriteLong(pair.Value.LastWriteTimeUtc);
+						writer.WriteString(pair.Value.IncludeText);
+						writer.WriteList(pair.Value.InlinedFileNames, item => writer.WriteString(item));
 					}
 				}
 			}
-			bModified = false;
+			_bModified = false;
 		}
 	}
 }

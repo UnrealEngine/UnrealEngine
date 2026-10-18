@@ -8,8 +8,8 @@ namespace UnrealBuildTool
 {
 	class EddieProjectFileGenerator : ProjectFileGenerator
 	{
-		public EddieProjectFileGenerator(FileReference? InOnlyGameProject, CSharpProjectCache CSharpProjCache)
-			: base(InOnlyGameProject, CSharpProjCache)
+		public EddieProjectFileGenerator(FileReference? inOnlyGameProject, CSharpProjectCache csharpProjCache)
+			: base(inOnlyGameProject, csharpProjCache)
 		{
 		}
 
@@ -17,10 +17,10 @@ namespace UnrealBuildTool
 
 		public override void CleanProjectFiles(DirectoryReference InPrimaryProjectDirectory, string InPrimaryProjectName, DirectoryReference InIntermediateProjectFilesPath, ILogger Logger)
 		{
-			FileReference PrimaryProjDeleteFilename = FileReference.Combine(InPrimaryProjectDirectory, InPrimaryProjectName + ".wkst");
-			if (FileReference.Exists(PrimaryProjDeleteFilename))
+			FileReference primaryProjDeleteFilename = FileReference.Combine(InPrimaryProjectDirectory, InPrimaryProjectName + ".wkst");
+			if (FileReference.Exists(primaryProjDeleteFilename))
 			{
-				File.Delete(PrimaryProjDeleteFilename.FullName);
+				File.Delete(primaryProjDeleteFilename.FullName);
 			}
 
 			// Delete the project files folder
@@ -30,10 +30,10 @@ namespace UnrealBuildTool
 				{
 					Directory.Delete(InIntermediateProjectFilesPath.FullName, true);
 				}
-				catch (Exception Ex)
+				catch (Exception ex)
 				{
 					Logger.LogInformation("Error while trying to clean project files path {InIntermediateProjectFilesPath}. Ignored.", InIntermediateProjectFilesPath);
-					Logger.LogInformation("\t{Ex}", Ex.Message);
+					Logger.LogInformation("\t{Ex}", ex.Message);
 				}
 			}
 		}
@@ -43,44 +43,44 @@ namespace UnrealBuildTool
 			return new EddieProjectFile(InitFilePath, BaseDir);
 		}
 
-		private bool WriteEddieWorkset(ILogger Logger)
+		private bool WriteEddieWorkset(ILogger logger)
 		{
 			bool bSuccess = false;
 
-			StringBuilder WorksetDataContent = new();
-			WorksetDataContent.Append("# @Eddie Workset@" + ProjectFileGenerator.NewLine);
-			WorksetDataContent.Append("AddWorkset \"" + PrimaryProjectName + ".wkst\" \"" + PrimaryProjectPath + "\"" + ProjectFileGenerator.NewLine);
+			StringBuilder worksetDataContent = new();
+			worksetDataContent.Append("# @Eddie Workset@" + ProjectFileGenerator.NewLine);
+			worksetDataContent.Append("AddWorkset \"" + PrimaryProjectName + ".wkst\" \"" + PrimaryProjectPath + "\"" + ProjectFileGenerator.NewLine);
 
 #pragma warning disable IDE0059 // Remove unnecessary value assignment - this is a false positive, the null assignment is required as the lambda is recursive.
-			System.Action<String /*Path*/, List<PrimaryProjectFolder> /* Folders */>? AddProjectsFunction = null;
-			AddProjectsFunction = (Path, FolderList) =>
+			System.Action<String /*Path*/, List<PrimaryProjectFolder> /* Folders */>? addProjectsFunction = null;
+			addProjectsFunction = (path, folderList) =>
 				{
-					foreach (PrimaryProjectFolder CurFolder in FolderList)
+					foreach (PrimaryProjectFolder curFolder in folderList)
 					{
-						string NewPath = Path + "/" + CurFolder.FolderName;
-						WorksetDataContent.Append("AddFileGroup \"" + NewPath + "\" \"" + CurFolder.FolderName + "\"" + ProjectFileGenerator.NewLine);
+						string newPath = path + "/" + curFolder.FolderName;
+						worksetDataContent.Append("AddFileGroup \"" + newPath + "\" \"" + curFolder.FolderName + "\"" + ProjectFileGenerator.NewLine);
 
-						AddProjectsFunction!(NewPath, CurFolder.SubFolders);
+						addProjectsFunction!(newPath, curFolder.SubFolders);
 
-						foreach (ProjectFile CurProject in CurFolder.ChildProjects)
+						foreach (ProjectFile curProject in curFolder.ChildProjects)
 						{
-							EddieProjectFile? EddieProject = CurProject as EddieProjectFile;
-							if (EddieProject != null)
+							EddieProjectFile? eddieProject = curProject as EddieProjectFile;
+							if (eddieProject != null)
 							{
-								WorksetDataContent.Append("AddFile \"" + EddieProject.ToString() + "\" \"" + EddieProject.ProjectFilePath + "\"" + ProjectFileGenerator.NewLine);
+								worksetDataContent.Append("AddFile \"" + eddieProject.ToString() + "\" \"" + eddieProject.ProjectFilePath + "\"" + ProjectFileGenerator.NewLine);
 							}
 						}
 
-						WorksetDataContent.Append("EndFileGroup \"" + NewPath + "\"" + ProjectFileGenerator.NewLine);
+						worksetDataContent.Append("EndFileGroup \"" + newPath + "\"" + ProjectFileGenerator.NewLine);
 					}
 				};
 #pragma warning restore IDE0059
-			AddProjectsFunction(PrimaryProjectName, RootFolder.SubFolders);
+			addProjectsFunction(PrimaryProjectName, RootFolder.SubFolders);
 
-			string ProjectName = PrimaryProjectName;
-			string FilePath = PrimaryProjectPath + "/" + ProjectName + ".wkst";
+			string projectName = PrimaryProjectName;
+			string filePath = PrimaryProjectPath + "/" + projectName + ".wkst";
 
-			bSuccess = WriteFileIfChanged(FilePath, WorksetDataContent.ToString(), Logger);
+			bSuccess = WriteFileIfChanged(filePath, worksetDataContent.ToString(), logger);
 
 			return bSuccess;
 		}

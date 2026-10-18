@@ -48,7 +48,7 @@ namespace UnrealBuildTool.Modes
 			return path;
 		}
 
-		private async Task<int> PrepareFullRepro(ILogger logger)
+		private async Task<int> PrepareFullReproAsync(ILogger logger)
 		{
 			if (InputCpp == null || OutputDir == null)
 			{
@@ -150,7 +150,7 @@ namespace UnrealBuildTool.Modes
 		public Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
 			arguments.ApplyTo(this);
-			return PrepareFullRepro(logger);
+			return PrepareFullReproAsync(logger);
 		}
 	}
 }

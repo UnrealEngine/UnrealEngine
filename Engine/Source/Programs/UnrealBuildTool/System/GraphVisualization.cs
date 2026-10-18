@@ -17,16 +17,16 @@ namespace UnrealBuildTool
 		public float Size;
 		public Dictionary<string, object> Attributes = new(StringComparer.InvariantCultureIgnoreCase);
 
-		public GraphNode(string Label, float Size = 1.0f)
-			: this(Label, Color.Black, Size)
+		public GraphNode(string label, float size = 1.0f)
+			: this(label, Color.Black, size)
 		{
 		}
 
-		public GraphNode(string Label, Color Color, float Size = 1.0f)
+		public GraphNode(string label, Color color, float size = 1.0f)
 		{
-			this.Label = Label;
-			this.Color = Color;
-			this.Size = Size;
+			Label = label;
+			Color = color;
+			Size = size;
 		}
 	}
 
@@ -41,10 +41,10 @@ namespace UnrealBuildTool
 		public Color Color = Color.FromArgb(64, 0, 0, 0);
 		public float Thickness = 0.1f;
 
-		public GraphEdge(GraphNode Source, GraphNode Target)
+		public GraphEdge(GraphNode source, GraphNode target)
 		{
-			this.Source = Source;
-			this.Target = Target;
+			Source = source;
+			Target = target;
 		}
 	}
 
@@ -64,257 +64,257 @@ namespace UnrealBuildTool
 			/// Gexf type name
 			public string TypeName;
 
-			public GraphAttribute(int Id, string Name, string TypeName)
+			public GraphAttribute(int id, string name, string typeName)
 			{
-				this.Id = Id;
-				this.Name = Name;
-				this.TypeName = TypeName;
+				Id = id;
+				Name = name;
+				TypeName = typeName;
 			}
 		}
 
 		/// <summary>
 		/// Writes a GEXF graph file for the specified graph nodes and edges
 		/// </summary>
-		/// <param name="Filename">The file name to write</param>
-		/// <param name="Description">The description to include in the graph file's metadata</param>
-		/// <param name="GraphNodes">List of all graph nodes.  Index order is important and must match with the individual node Id members!</param>
-		/// <param name="GraphEdges">List of all graph edges.  Index order is important and must match with the individual edge Id members!</param>
-		public static void WriteGraphFile(FileReference Filename, string Description, List<GraphNode> GraphNodes, List<GraphEdge> GraphEdges)
+		/// <param name="filename">The file name to write</param>
+		/// <param name="description">The description to include in the graph file's metadata</param>
+		/// <param name="graphNodes">List of all graph nodes.  Index order is important and must match with the individual node Id members!</param>
+		/// <param name="graphEdges">List of all graph edges.  Index order is important and must match with the individual edge Id members!</param>
+		public static void WriteGraphFile(FileReference filename, string description, List<GraphNode> graphNodes, List<GraphEdge> graphEdges)
 		{
-			CultureInfo OriginalCulture = CultureInfo.CurrentCulture;
+			CultureInfo originalCulture = CultureInfo.CurrentCulture;
 
 			try
 			{
 				// export graph using invariant culture so "." is used as a decimal separator
 				CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 
-				XmlWriterSettings Settings = new();
-				Settings.Indent = true;
-				Settings.IndentChars = "    ";
+				XmlWriterSettings settings = new();
+				settings.Indent = true;
+				settings.IndentChars = "    ";
 
 				// Figure out all of the custom attribute types we're dealing with
-				Dictionary<string, GraphAttribute> AllAttributes = new(StringComparer.InvariantCultureIgnoreCase);
-				foreach (GraphNode GraphNode in GraphNodes)
+				Dictionary<string, GraphAttribute> allAttributes = new(StringComparer.InvariantCultureIgnoreCase);
+				foreach (GraphNode graphNode in graphNodes)
 				{
-					foreach ((string AttributeName, object AttributeValue) in GraphNode.Attributes)
+					foreach ((string attributeName, object attributeValue) in graphNode.Attributes)
 					{
-						string AttributeType = GetAttributeType(AttributeValue);
+						string attributeType = GetAttributeType(attributeValue);
 
-						GraphAttribute? Attribute;
-						if (!AllAttributes.TryGetValue(AttributeName, out Attribute))
+						GraphAttribute? attribute;
+						if (!allAttributes.TryGetValue(attributeName, out attribute))
 						{
-							AllAttributes[AttributeName] = new GraphAttribute(AllAttributes.Count, AttributeName, AttributeType);
+							allAttributes[attributeName] = new GraphAttribute(allAttributes.Count, attributeName, attributeType);
 						}
-						else if (!Attribute.TypeName.Equals(AttributeType, StringComparison.Ordinal))
+						else if (!attribute.TypeName.Equals(attributeType, StringComparison.Ordinal))
 						{
 							throw new InvalidOperationException("Multiple graph nodes with the same attribute name but different types encountered!");
 						}
 					}
 				}
 
-				using (XmlWriter Writer = XmlWriter.Create(Filename.FullName, Settings))
+				using (XmlWriter writer = XmlWriter.Create(filename.FullName, settings))
 				{
 					// NOTE: The GEXF XML format is defined here:  http://gexf.net/1.2draft/gexf-12draft-primer.pdf
 
-					string GEXFNamespace = "http://www.gexf.net/1.2-draft";
-					string SchemaNamespace = "http://www.w3.org/2001/XMLSchema-instance";
-					string VizNamespace = "http://www.gexf.net/1.2draft/viz";
+					string gexfNamespace = "http://www.gexf.net/1.2-draft";
+					string schemaNamespace = "http://www.w3.org/2001/XMLSchema-instance";
+					string vizNamespace = "http://www.gexf.net/1.2draft/viz";
 
-					Writer.WriteStartElement("gexf", GEXFNamespace);
-					Writer.WriteAttributeString("xmlns", "xsi", null, SchemaNamespace);
-					Writer.WriteAttributeString("schemaLocation", SchemaNamespace, "http://www.gexf.net/1.2draft http://www.gexf.net/1.2draft/gexf.xsd");
-					Writer.WriteAttributeString("xmlns", "viz", null, VizNamespace);
-					Writer.WriteAttributeString("version", "1.2");
+					writer.WriteStartElement("gexf", gexfNamespace);
+					writer.WriteAttributeString("xmlns", "xsi", null, schemaNamespace);
+					writer.WriteAttributeString("schemaLocation", schemaNamespace, "http://www.gexf.net/1.2draft http://www.gexf.net/1.2draft/gexf.xsd");
+					writer.WriteAttributeString("xmlns", "viz", null, vizNamespace);
+					writer.WriteAttributeString("version", "1.2");
 
-					Writer.WriteStartElement("meta");
+					writer.WriteStartElement("meta");
 					{
-						Writer.WriteAttributeString("creator", "UnrealBuildTool");
-						Writer.WriteAttributeString("description", Description);
+						writer.WriteAttributeString("creator", "UnrealBuildTool");
+						writer.WriteAttributeString("description", description);
 					}
-					Writer.WriteEndElement();   // meta
+					writer.WriteEndElement();   // meta
 
-					Dictionary<GraphNode, int> NodeToId = [];
+					Dictionary<GraphNode, int> nodeToId = [];
 					{
-						Writer.WriteStartElement("graph");
+						writer.WriteStartElement("graph");
 						{
-							Writer.WriteAttributeString("mode", "static");
-							Writer.WriteAttributeString("defaultedgetype", "directed");
+							writer.WriteAttributeString("mode", "static");
+							writer.WriteAttributeString("defaultedgetype", "directed");
 
-							if (AllAttributes.Count > 0)
+							if (allAttributes.Count > 0)
 							{
-								Writer.WriteStartElement("attributes");
+								writer.WriteStartElement("attributes");
 								{
 									// @todo: Add support for edge attributes, not just node attributes
-									Writer.WriteAttributeString("class", "node");   // Node attributes, not edges!
+									writer.WriteAttributeString("class", "node");   // Node attributes, not edges!
 
-									foreach (GraphAttribute Attribute in AllAttributes.Values)
+									foreach (GraphAttribute attribute in allAttributes.Values)
 									{
-										Writer.WriteStartElement("attribute");
+										writer.WriteStartElement("attribute");
 										{
-											Writer.WriteAttributeString("id", Attribute.Id.ToString());
-											Writer.WriteAttributeString("title", Attribute.Name);
-											Writer.WriteAttributeString("type", Attribute.TypeName);
+											writer.WriteAttributeString("id", attribute.Id.ToString());
+											writer.WriteAttributeString("title", attribute.Name);
+											writer.WriteAttributeString("type", attribute.TypeName);
 										}
-										Writer.WriteEndElement();   // attribute
+										writer.WriteEndElement();   // attribute
 									}
 
 									// @todo: Add support for attribute type default values
 								}
-								Writer.WriteEndElement();   // attributes
+								writer.WriteEndElement();   // attributes
 
 							}
 
-							Writer.WriteStartElement("nodes");
+							writer.WriteStartElement("nodes");
 							{
-								foreach (GraphNode GraphNode in GraphNodes)
+								foreach (GraphNode graphNode in graphNodes)
 								{
-									Writer.WriteStartElement("node");
+									writer.WriteStartElement("node");
 									{
-										int Id = GetNodeId(GraphNode, NodeToId);
-										Writer.WriteAttributeString("id", Id.ToString());
-										Writer.WriteAttributeString("label", GraphNode.Label);
+										int id = GetNodeId(graphNode, nodeToId);
+										writer.WriteAttributeString("id", id.ToString());
+										writer.WriteAttributeString("label", graphNode.Label);
 
-										Writer.WriteStartElement("color", VizNamespace);
+										writer.WriteStartElement("color", vizNamespace);
 										{
-											Writer.WriteAttributeString("r", GraphNode.Color.R.ToString());
-											Writer.WriteAttributeString("g", GraphNode.Color.G.ToString());
-											Writer.WriteAttributeString("b", GraphNode.Color.B.ToString());
-											Writer.WriteAttributeString("a", (GraphNode.Color.A / 255.0f).ToString());
+											writer.WriteAttributeString("r", graphNode.Color.R.ToString());
+											writer.WriteAttributeString("g", graphNode.Color.G.ToString());
+											writer.WriteAttributeString("b", graphNode.Color.B.ToString());
+											writer.WriteAttributeString("a", (graphNode.Color.A / 255.0f).ToString());
 										}
-										Writer.WriteEndElement();   // viz:color
+										writer.WriteEndElement();   // viz:color
 
-										Writer.WriteStartElement("size", VizNamespace);
+										writer.WriteStartElement("size", vizNamespace);
 										{
-											Writer.WriteAttributeString("value", GraphNode.Size.ToString());
+											writer.WriteAttributeString("value", graphNode.Size.ToString());
 										}
-										Writer.WriteEndElement();   // viz:size
+										writer.WriteEndElement();   // viz:size
 
-										Writer.WriteStartElement("shape", VizNamespace);
+										writer.WriteStartElement("shape", vizNamespace);
 										{
 											// NOTE: Valid shapes are:  disc, square, triangle, diamond, image
-											Writer.WriteAttributeString("value", "disc");
+											writer.WriteAttributeString("value", "disc");
 										}
-										Writer.WriteEndElement();   // viz:shape
+										writer.WriteEndElement();   // viz:shape
 
-										if (GraphNode.Attributes.Count > 0)
+										if (graphNode.Attributes.Count > 0)
 										{
-											Writer.WriteStartElement("attvalues");
+											writer.WriteStartElement("attvalues");
 											{
-												foreach (KeyValuePair<string, object> AttributeHashEntry in GraphNode.Attributes)
+												foreach (KeyValuePair<string, object> attributeHashEntry in graphNode.Attributes)
 												{
-													string AttributeName = AttributeHashEntry.Key;
-													object AttributeValue = AttributeHashEntry.Value;
+													string attributeName = attributeHashEntry.Key;
+													object attributeValue = attributeHashEntry.Value;
 
-													GraphAttribute Attribute = AllAttributes[AttributeName];
+													GraphAttribute attribute = allAttributes[attributeName];
 
-													Writer.WriteStartElement("attvalue");
+													writer.WriteStartElement("attvalue");
 													{
-														Writer.WriteAttributeString("for", Attribute.Id.ToString());
-														Writer.WriteAttributeString("value", AttributeValue.ToString());
+														writer.WriteAttributeString("for", attribute.Id.ToString());
+														writer.WriteAttributeString("value", attributeValue.ToString());
 													}
-													Writer.WriteEndElement();
+													writer.WriteEndElement();
 												}
 											}
-											Writer.WriteEndElement();   // attvalues
+											writer.WriteEndElement();   // attvalues
 										}
 									}
-									Writer.WriteEndElement();   // node
+									writer.WriteEndElement();   // node
 								}
 							}
-							Writer.WriteEndElement();   // nodes
+							writer.WriteEndElement();   // nodes
 
-							Writer.WriteStartElement("edges");
+							writer.WriteStartElement("edges");
 							{
-								for (int EdgeId = 0; EdgeId < GraphEdges.Count; EdgeId++)
+								for (int edgeId = 0; edgeId < graphEdges.Count; edgeId++)
 								{
-									GraphEdge GraphEdge = GraphEdges[EdgeId];
-									Writer.WriteStartElement("edge");
+									GraphEdge graphEdge = graphEdges[edgeId];
+									writer.WriteStartElement("edge");
 									{
-										Writer.WriteAttributeString("id", EdgeId.ToString());
-										Writer.WriteAttributeString("source", GetNodeId(GraphEdge.Source, NodeToId).ToString());
-										Writer.WriteAttributeString("target", GetNodeId(GraphEdge.Target, NodeToId).ToString());
-										Writer.WriteAttributeString("weight", GraphEdge.Weight.ToString());
+										writer.WriteAttributeString("id", edgeId.ToString());
+										writer.WriteAttributeString("source", GetNodeId(graphEdge.Source, nodeToId).ToString());
+										writer.WriteAttributeString("target", GetNodeId(graphEdge.Target, nodeToId).ToString());
+										writer.WriteAttributeString("weight", graphEdge.Weight.ToString());
 
-										Writer.WriteStartElement("color", VizNamespace);
+										writer.WriteStartElement("color", vizNamespace);
 										{
-											Writer.WriteAttributeString("r", GraphEdge.Color.R.ToString());
-											Writer.WriteAttributeString("g", GraphEdge.Color.G.ToString());
-											Writer.WriteAttributeString("b", GraphEdge.Color.B.ToString());
-											Writer.WriteAttributeString("a", (GraphEdge.Color.A / 255.0f).ToString());
+											writer.WriteAttributeString("r", graphEdge.Color.R.ToString());
+											writer.WriteAttributeString("g", graphEdge.Color.G.ToString());
+											writer.WriteAttributeString("b", graphEdge.Color.B.ToString());
+											writer.WriteAttributeString("a", (graphEdge.Color.A / 255.0f).ToString());
 										}
-										Writer.WriteEndElement();   // viz:color
+										writer.WriteEndElement();   // viz:color
 
-										Writer.WriteStartElement("thickness", VizNamespace);
+										writer.WriteStartElement("thickness", vizNamespace);
 										{
-											Writer.WriteAttributeString("value", GraphEdge.Thickness.ToString());
+											writer.WriteAttributeString("value", graphEdge.Thickness.ToString());
 										}
-										Writer.WriteEndElement();   // viz:thickness
+										writer.WriteEndElement();   // viz:thickness
 
-										Writer.WriteStartElement("shape", VizNamespace);
+										writer.WriteStartElement("shape", vizNamespace);
 										{
 											// NOTE: Valid shapes are:  solid, dotted, dashed, double
-											Writer.WriteAttributeString("value", "solid");
+											writer.WriteAttributeString("value", "solid");
 										}
-										Writer.WriteEndElement();   // viz:shape
+										writer.WriteEndElement();   // viz:shape
 									}
-									Writer.WriteEndElement();   // edge
+									writer.WriteEndElement();   // edge
 								}
 							}
-							Writer.WriteEndElement();   // nodes
+							writer.WriteEndElement();   // nodes
 						}
 
-						Writer.WriteEndElement();   // graph
+						writer.WriteEndElement();   // graph
 					}
-					Writer.WriteEndElement();   // gexf
+					writer.WriteEndElement();   // gexf
 
-					Writer.Flush();
+					writer.Flush();
 				}
 			}
 			finally
 			{
-				CultureInfo.CurrentCulture = OriginalCulture;
+				CultureInfo.CurrentCulture = originalCulture;
 			}
 		}
 
-		private static int GetNodeId(GraphNode Node, Dictionary<GraphNode, int> NodeToId)
+		private static int GetNodeId(GraphNode node, Dictionary<GraphNode, int> nodeToId)
 		{
-			int Id;
-			if (!NodeToId.TryGetValue(Node, out Id))
+			int id;
+			if (!nodeToId.TryGetValue(node, out id))
 			{
-				Id = NodeToId.Count;
-				NodeToId.Add(Node, Id);
+				id = nodeToId.Count;
+				nodeToId.Add(node, id);
 			}
-			return Id;
+			return id;
 		}
 
-		private static string GetAttributeType(object Value)
+		private static string GetAttributeType(object value)
 		{
-			string AttributeTypeName;
-			if (Value.GetType() == typeof(int))
+			string attributeTypeName;
+			if (value.GetType() == typeof(int))
 			{
-				AttributeTypeName = "integer";
+				attributeTypeName = "integer";
 			}
-			else if (Value.GetType() == typeof(float))
+			else if (value.GetType() == typeof(float))
 			{
-				AttributeTypeName = "float";
+				attributeTypeName = "float";
 			}
-			else if (Value.GetType() == typeof(double))
+			else if (value.GetType() == typeof(double))
 			{
-				AttributeTypeName = "double";
+				attributeTypeName = "double";
 			}
-			else if (Value.GetType() == typeof(string))
+			else if (value.GetType() == typeof(string))
 			{
-				AttributeTypeName = "string";
+				attributeTypeName = "string";
 			}
-			else if (Value.GetType() == typeof(bool))
+			else if (value.GetType() == typeof(bool))
 			{
-				AttributeTypeName = "boolean";
+				attributeTypeName = "boolean";
 			}
 			else
 			{
 				throw new InvalidOperationException("Unsupported attribute data type encountered on graph node!");
 			}
-			return AttributeTypeName;
+			return attributeTypeName;
 		}
 	}
 }

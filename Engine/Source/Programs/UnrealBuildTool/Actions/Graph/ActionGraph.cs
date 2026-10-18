@@ -38,72 +38,72 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Links the actions together and sets up their dependencies
 		/// </summary>
-		/// <param name="Actions">List of actions in the graph</param>
-		/// <param name="Logger">Logger for output</param>
-		/// <param name="Sort">Optional sorting of actions</param>
-		public static void Link(List<LinkedAction> Actions, ILogger Logger, bool Sort = true)
+		/// <param name="actions">List of actions in the graph</param>
+		/// <param name="logger">Logger for output</param>
+		/// <param name="sort">Optional sorting of actions</param>
+		public static void Link(List<LinkedAction> actions, ILogger logger, bool sort = true)
 		{
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan("LinkActions");
 
 			// Build a map from item to its producing action
-			Dictionary<FileItem, LinkedAction> ItemToProducingAction = new (Actions.Count * 3);
-			foreach (LinkedAction Action in Actions)
+			Dictionary<FileItem, LinkedAction> itemToProducingAction = new (actions.Count * 3);
+			foreach (LinkedAction action in actions)
 			{
-				foreach (FileItem ProducedItem in Action.ProducedItems)
+				foreach (FileItem producedItem in action.ProducedItems)
 				{
-					ItemToProducingAction[ProducedItem] = Action;
+					itemToProducingAction[producedItem] = action;
 				}
 			}
 
 			// Check for cycles
-			DetectActionGraphCycles(Actions, ItemToProducingAction, Logger);
+			DetectActionGraphCycles(actions, itemToProducingAction, logger);
 
 			// Use this map to add all the prerequisite actions
-			foreach (LinkedAction Action in Actions)
+			foreach (LinkedAction action in actions)
 			{
-				Action.PrerequisiteActions = [];
-				foreach (FileItem PrerequisiteItem in Action.PrerequisiteItems)
+				action.PrerequisiteActions = [];
+				foreach (FileItem prerequisiteItem in action.PrerequisiteItems)
 				{
-					if (ItemToProducingAction.TryGetValue(PrerequisiteItem, out LinkedAction? PrerequisiteAction))
+					if (itemToProducingAction.TryGetValue(prerequisiteItem, out LinkedAction? prerequisiteAction))
 					{
-						Action.PrerequisiteActions.Add(PrerequisiteAction);
+						action.PrerequisiteActions.Add(prerequisiteAction);
 					}
 				}
 			}
 
 			// Sort the action graph
-			if (Sort)
+			if (sort)
 			{
-				SortActionList(Actions);
+				SortActionList(actions);
 			}
 		}
 
 		/// <summary>
 		/// Checks a set of actions for conflicts (ie. different actions producing the same output items)
 		/// </summary>
-		/// <param name="Actions">The set of actions to check</param>
-		/// <param name="Logger">Logger for output</param>
-		public static void CheckForConflicts(IEnumerable<IExternalAction> Actions, ILogger Logger)
+		/// <param name="actions">The set of actions to check</param>
+		/// <param name="logger">Logger for output</param>
+		public static void CheckForConflicts(IEnumerable<IExternalAction> actions, ILogger logger)
 		{
 			bool bResult = true;
 
-			Dictionary<FileItem, IExternalAction> ItemToProducingAction = [];
-			foreach (IExternalAction Action in Actions)
+			Dictionary<FileItem, IExternalAction> itemToProducingAction = [];
+			foreach (IExternalAction action in actions)
 			{
-				HashSet<IExternalAction> Conflicted = [];
-				foreach (FileItem ProducedItem in Action.ProducedItems)
+				HashSet<IExternalAction> conflicted = [];
+				foreach (FileItem producedItem in action.ProducedItems)
 				{
-					if (ItemToProducingAction.TryGetValue(ProducedItem, out IExternalAction? ExistingAction))
+					if (itemToProducingAction.TryGetValue(producedItem, out IExternalAction? existingAction))
 					{
-						if (!Conflicted.Contains(ExistingAction))
+						if (!conflicted.Contains(existingAction))
 						{
-							bResult &= CheckForConflicts(ExistingAction, Action, Logger);
-							Conflicted.Add(ExistingAction);
+							bResult &= CheckForConflicts(existingAction, action, logger);
+							conflicted.Add(existingAction);
 						}
 					}
 					else
 					{
-						ItemToProducingAction.Add(ProducedItem, Action);
+						itemToProducingAction.Add(producedItem, action);
 					}
 				}
 			}
@@ -117,51 +117,51 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Finds conflicts between two actions, and prints them to the log
 		/// </summary>
-		/// <param name="A">The first action</param>
-		/// <param name="B">The second action</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="a">The first action</param>
+		/// <param name="b">The second action</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>True if no conflicts were found, false otherwise.</returns>
-		private static bool CheckForConflicts(IExternalAction A, IExternalAction B, ILogger Logger)
+		private static bool CheckForConflicts(IExternalAction a, IExternalAction b, ILogger logger)
 		{
-			ActionConflictReasonFlags Reason = ActionConflictReasonFlags.None;
-			if (A.ActionType != B.ActionType)
+			ActionConflictReasonFlags reason = ActionConflictReasonFlags.None;
+			if (a.ActionType != b.ActionType)
 			{
-				Reason |= ActionConflictReasonFlags.ActionType;
+				reason |= ActionConflictReasonFlags.ActionType;
 			}
 
-			if (!A.PrerequisiteItems.SequenceEqual(B.PrerequisiteItems))
+			if (!a.PrerequisiteItems.SequenceEqual(b.PrerequisiteItems))
 			{
-				Reason |= ActionConflictReasonFlags.PrerequisiteItems;
+				reason |= ActionConflictReasonFlags.PrerequisiteItems;
 			}
 
-			if (!A.DeleteItems.SequenceEqual(B.DeleteItems))
+			if (!a.DeleteItems.SequenceEqual(b.DeleteItems))
 			{
-				Reason |= ActionConflictReasonFlags.DeleteItems;
+				reason |= ActionConflictReasonFlags.DeleteItems;
 			}
 
-			if (A.DependencyListFile != B.DependencyListFile)
+			if (a.DependencyListFile != b.DependencyListFile)
 			{
-				Reason |= ActionConflictReasonFlags.DependencyListFile;
+				reason |= ActionConflictReasonFlags.DependencyListFile;
 			}
 
-			if (A.WorkingDirectory != B.WorkingDirectory)
+			if (a.WorkingDirectory != b.WorkingDirectory)
 			{
-				Reason |= ActionConflictReasonFlags.WorkingDirectory;
+				reason |= ActionConflictReasonFlags.WorkingDirectory;
 			}
 
-			if (A.CommandPath != B.CommandPath)
+			if (a.CommandPath != b.CommandPath)
 			{
-				Reason |= ActionConflictReasonFlags.CommandPath;
+				reason |= ActionConflictReasonFlags.CommandPath;
 			}
 
-			if (A.CommandArguments != B.CommandArguments)
+			if (a.CommandArguments != b.CommandArguments)
 			{
-				Reason |= ActionConflictReasonFlags.CommandArguments;
+				reason |= ActionConflictReasonFlags.CommandArguments;
 			}
 
-			if (Reason != ActionConflictReasonFlags.None)
+			if (reason != ActionConflictReasonFlags.None)
 			{
-				LogConflict(A, B, Reason, Logger);
+				LogConflict(a, b, reason, logger);
 				return false;
 			}
 
@@ -223,14 +223,14 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Adds the description of a merge error to an output message
 		/// </summary>
-		/// <param name="A">The first action with the conflict</param>
-		/// <param name="B">The second action with the conflict</param>
-		/// <param name="Reason">Enum flags for which properties are in conflict</param>
-		/// <param name="Logger">Logger for output</param>
-		static void LogConflict(IExternalAction A, IExternalAction B, ActionConflictReasonFlags Reason, ILogger Logger)
+		/// <param name="a">The first action with the conflict</param>
+		/// <param name="b">The second action with the conflict</param>
+		/// <param name="reason">Enum flags for which properties are in conflict</param>
+		/// <param name="logger">Logger for output</param>
+		static void LogConflict(IExternalAction a, IExternalAction b, ActionConflictReasonFlags reason, ILogger logger)
 		{
 			// Convert some complex types in IExternalAction to strings when printing json
-			JsonSerializerOptions Options = new()
+			JsonSerializerOptions options = new()
 			{
 				WriteIndented = true,
 				DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
@@ -243,46 +243,46 @@ namespace UnrealBuildTool
 				},
 			};
 
-			string AJson = JsonSerializer.Serialize(A, Options);
-			string BJson = JsonSerializer.Serialize(B, Options);
-			string AJsonPath = Path.Combine(Path.GetTempPath(), "UnrealBuildTool", $"{IoHash.Compute(Encoding.Default.GetBytes(AJson)).GetHashCode():X}") + ".json";
-			string BJsonPath = Path.Combine(Path.GetTempPath(), "UnrealBuildTool", $"{IoHash.Compute(Encoding.Default.GetBytes(BJson)).GetHashCode():X}") + ".json";
+			string aJson = JsonSerializer.Serialize(a, options);
+			string bJson = JsonSerializer.Serialize(b, options);
+			string aJsonPath = Path.Combine(Path.GetTempPath(), "UnrealBuildTool", $"{IoHash.Compute(Encoding.Default.GetBytes(aJson)).GetHashCode():X}") + ".json";
+			string bJsonPath = Path.Combine(Path.GetTempPath(), "UnrealBuildTool", $"{IoHash.Compute(Encoding.Default.GetBytes(bJson)).GetHashCode():X}") + ".json";
 
 			Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "UnrealBuildTool"));
-			File.WriteAllText(AJsonPath, AJson);
-			File.WriteAllText(BJsonPath, BJson);
+			File.WriteAllText(aJsonPath, aJson);
+			File.WriteAllText(bJsonPath, bJson);
 
-			Logger.LogError("Unable to merge actions '{StatusA}' and '{StatusB}': {Reason} are different", A.StatusDescription, B.StatusDescription, Reason);
-			Logger.LogInformation("  First Action: {AJson}", AJson);
-			Logger.LogInformation("  Second Action: {BJson}", BJson);
-			Logger.LogInformation("  First Action json written to '{AJsonPath}'", AJsonPath);
-			Logger.LogInformation("  Second Action json written to '{BJsonPath}'", BJsonPath);
+			logger.LogError("Unable to merge actions '{StatusA}' and '{StatusB}': {Reason} are different", a.StatusDescription, b.StatusDescription, reason);
+			logger.LogInformation("  First Action: {AJson}", aJson);
+			logger.LogInformation("  Second Action: {BJson}", bJson);
+			logger.LogInformation("  First Action json written to '{AJsonPath}'", aJsonPath);
+			logger.LogInformation("  Second Action json written to '{BJsonPath}'", bJsonPath);
 		}
 
 		/// <summary>
 		/// Builds a list of actions that need to be executed to produce the specified output items.
 		/// </summary>
-		public static List<LinkedAction> GetActionsToExecute(List<LinkedAction> Actions,
-			CppDependencyCache CppDependencies, ActionHistory History, bool bIgnoreOutdatedImportLibraries, ILogger Logger)
+		public static List<LinkedAction> GetActionsToExecute(List<LinkedAction> actions,
+			CppDependencyCache cppDependencies, ActionHistory history, bool bIgnoreOutdatedImportLibraries, ILogger logger)
 		{
 			using (UbtTracer.StartActiveSpan("ActionGraph.GetActionsToExecute()"))
 			{
 				// For all targets, build a set of all actions that are outdated.
-				ConcurrentDictionary<LinkedAction, bool> OutdatedActionDictionary = new();
-				GatherAllOutdatedActions(Actions, History, OutdatedActionDictionary, CppDependencies, bIgnoreOutdatedImportLibraries, Logger);
+				ConcurrentDictionary<LinkedAction, bool> outdatedActionDictionary = new();
+				GatherAllOutdatedActions(actions, history, outdatedActionDictionary, cppDependencies, bIgnoreOutdatedImportLibraries, logger);
 
 				// Build a list of actions that are both needed for this target and outdated.
-				return [.. Actions.Where(Action => OutdatedActionDictionary[Action])];
+				return [.. actions.Where(action => outdatedActionDictionary[action])];
 			}
 		}
 
 		/// <summary>
 		/// Checks that there aren't any intermediate files longer than the max allowed path length
 		/// </summary>
-		/// <param name="BuildConfiguration">The build configuration</param>
-		/// <param name="Actions">List of actions in the graph</param>
-		/// <param name="Logger"></param>
-		public static void CheckPathLengths(BuildConfiguration BuildConfiguration, IEnumerable<IExternalAction> Actions, ILogger Logger)
+		/// <param name="buildConfiguration">The build configuration</param>
+		/// <param name="actions">List of actions in the graph</param>
+		/// <param name="logger"></param>
+		public static void CheckPathLengths(BuildConfiguration buildConfiguration, IEnumerable<IExternalAction> actions, ILogger logger)
 		{
 			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
 			{
@@ -296,7 +296,7 @@ namespace UnrealBuildTool
 
 				bool ShouldWarn(FileItem item)
 				{
-					if (item.Location.FullName.Length <= Unreal.RootDirectory.FullName.Length + BuildConfiguration.MaxNestedPathLength)
+					if (item.Location.FullName.Length <= Unreal.RootDirectory.FullName.Length + buildConfiguration.MaxNestedPathLength)
 					{
 						return false;
 					}
@@ -327,60 +327,60 @@ namespace UnrealBuildTool
 					return true;
 				}
 
-				HashSet<FileReference> FailPaths = [];
-				HashSet<FileReference> WarnPaths = [];
-				foreach (IExternalAction Action in Actions)
+				HashSet<FileReference> failPaths = [];
+				HashSet<FileReference> warnPaths = [];
+				foreach (IExternalAction action in actions)
 				{
-					foreach (FileItem PrerequisiteItem in Action.PrerequisiteItems)
+					foreach (FileItem prerequisiteItem in action.PrerequisiteItems)
 					{
-						if (ShouldFail(PrerequisiteItem))
+						if (ShouldFail(prerequisiteItem))
 						{
-							FailPaths.Add(PrerequisiteItem.Location);
+							failPaths.Add(prerequisiteItem.Location);
 						}
 
-						if (ShouldWarn(PrerequisiteItem))
+						if (ShouldWarn(prerequisiteItem))
 						{
-							WarnPaths.Add(PrerequisiteItem.Location);
+							warnPaths.Add(prerequisiteItem.Location);
 						}
 					}
 
-					foreach (FileItem ProducedItem in Action.ProducedItems)
+					foreach (FileItem producedItem in action.ProducedItems)
 					{
-						if (ShouldFail(ProducedItem))
+						if (ShouldFail(producedItem))
 						{
-							FailPaths.Add(ProducedItem.Location);
+							failPaths.Add(producedItem.Location);
 						}
 
-						if (ShouldWarn(ProducedItem))
+						if (ShouldWarn(producedItem))
 						{
-							WarnPaths.Add(ProducedItem.Location);
+							warnPaths.Add(producedItem.Location);
 						}
 					}
 				}
 
-				if (FailPaths.Count > 0)
+				if (failPaths.Count > 0)
 				{
-					StringBuilder Message = new();
-					Message.Append($"The following action paths are longer than {MAX_PATH} characters. Please move the engine to a directory with a shorter path.");
-					foreach (FileReference Path in FailPaths.OrderBy(x => x.FullName))
+					StringBuilder message = new();
+					message.Append($"The following action paths are longer than {MAX_PATH} characters. Please move the engine to a directory with a shorter path.");
+					foreach (FileReference path in failPaths.OrderBy(x => x.FullName))
 					{
-						Message.Append($"\n[{Path.FullName.Length.ToString()} characters] {Path}");
+						message.Append($"\n[{path.FullName.Length.ToString()} characters] {path}");
 					}
 
-					throw new BuildException(Message.ToString());
+					throw new BuildException(message.ToString());
 				}
-				if (WarnPaths.Count > 0)
+				if (warnPaths.Count > 0)
 				{
-					StringBuilder Message = new();
-					Message.Append($"Detected paths more than {BuildConfiguration.MaxNestedPathLength.ToString()} characters below UE root directory. This may cause portability issues due to the {MAX_PATH.ToString()} character maximum path length on Windows:\n");
-					foreach (FileReference Path in WarnPaths.OrderBy(x => x.FullName))
+					StringBuilder message = new();
+					message.Append($"Detected paths more than {buildConfiguration.MaxNestedPathLength.ToString()} characters below UE root directory. This may cause portability issues due to the {MAX_PATH.ToString()} character maximum path length on Windows:\n");
+					foreach (FileReference path in warnPaths.OrderBy(x => x.FullName))
 					{
-						string RelativePath = Path.MakeRelativeTo(Unreal.RootDirectory);
-						Message.Append($"\n[{RelativePath.Length.ToString()} characters] {RelativePath}");
+						string relativePath = path.MakeRelativeTo(Unreal.RootDirectory);
+						message.Append($"\n[{relativePath.Length.ToString()} characters] {relativePath}");
 					}
 
-					Message.Append($"\n\nConsider setting {nameof(ModuleRules.ShortName)} = ... in module *.Build.cs files to use alternative names for intermediate paths.");
-					Logger.LogWarning("{Message}", Message.ToString());
+					message.Append($"\n\nConsider setting {nameof(ModuleRules.ShortName)} = ... in module *.Build.cs files to use alternative names for intermediate paths.");
+					logger.LogWarning("{Message}", message.ToString());
 				}
 			}
 		}
@@ -388,16 +388,16 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Executes a list of actions.
 		/// </summary>
-		public static async Task ExecuteActionsAsync(BuildConfiguration BuildConfiguration, List<LinkedAction> ActionsToExecute, List<TargetDescriptor> TargetDescriptors, ILogger Logger, ActionExecutor? executor = null)
+		public static async Task ExecuteActionsAsync(BuildConfiguration buildConfiguration, List<LinkedAction> actionsToExecute, List<TargetDescriptor> targetDescriptors, ILogger logger, ActionExecutor? executor = null)
 		{
-			if (ActionsToExecute.Count == 0)
+			if (actionsToExecute.Count == 0)
 			{
-				Logger.LogInformation("Target is up to date");
+				logger.LogInformation("Target is up to date");
 
 				if (executor != null)
 				{
 					// We still want to run the executor to give it a chance to clean up in case it has tasks running that can be cancelled
-					await InternalExecuteActions(executor, ActionsToExecute, Logger);
+					await InternalExecuteActionsAsync(executor, actionsToExecute, logger);
 				}
 			}
 			else
@@ -405,22 +405,22 @@ namespace UnrealBuildTool
 				// Figure out which executor to use
 				if (executor == null)
 				{
-					using ActionExecutor SelectedExecutor = ExecutorFactory.Instance.GetExecutor(BuildConfiguration, ActionsToExecute.Count, TargetDescriptors, Logger);
-					await InternalExecuteActions(SelectedExecutor, ActionsToExecute, Logger);
+					using ActionExecutor selectedExecutor = ExecutorFactory.Instance.GetExecutor(buildConfiguration, actionsToExecute.Count, targetDescriptors, logger);
+					await InternalExecuteActionsAsync(selectedExecutor, actionsToExecute, logger);
 				}
 				else
 				{
-					await InternalExecuteActions(executor, ActionsToExecute, Logger);
+					await InternalExecuteActionsAsync(executor, actionsToExecute, logger);
 				}
 			}
 		}
 
-		static async Task InternalExecuteActions(ActionExecutor Executor, List<LinkedAction> ActionsToExecute, ILogger Logger)
+		static async Task InternalExecuteActionsAsync(ActionExecutor executor, List<LinkedAction> actionsToExecute, ILogger logger)
 		{
-			Logger.LogInformation("Using {ExecutorName} executor to run {ActionCount} action(s)", Executor.Name, ActionsToExecute.Count);
+			logger.LogInformation("Using {ExecutorName} executor to run {ActionCount} action(s)", executor.Name, actionsToExecute.Count);
 
 			// Force an aggressive garbage collection in the background before running actions to free up as much memory as possible as compiling and linking can use a significant amount of memory.
-			if (ActionsToExecute.Count > 0)
+			if (actionsToExecute.Count > 0)
 			{
 				Task gcTask = Task.Run(() => {
 					using TelemetrySpan _ = UbtTracer.StartActiveSpan("GarbageCollect");
@@ -430,38 +430,38 @@ namespace UnrealBuildTool
 			}
 
 			// Execute the build
-			Stopwatch Timer = Stopwatch.StartNew();
-			bool Result = await Executor.ExecuteActionsAsync(ActionsToExecute, Logger);
-			Executor.PostTelemetryEvent();
+			Stopwatch timer = Stopwatch.StartNew();
+			bool result = await executor.ExecuteActionsAsync(actionsToExecute, logger);
+			executor.PostTelemetryEvent();
 
-			Logger.LogInformation("Total time in {ExecutorName} executor: {TotalSeconds:0.00} seconds", Executor.Name, Timer.Elapsed.TotalSeconds);
+			logger.LogInformation("Total time in {ExecutorName} executor: {TotalSeconds:0.00} seconds", executor.Name, timer.Elapsed.TotalSeconds);
 
-			if (!Result)
+			if (!result)
 			{
 				throw new CompilationResultException(CompilationResult.OtherCompilationError);
 			}
 
 			// Reset the file info for all the produced items
-			foreach (LinkedAction BuildAction in ActionsToExecute)
+			foreach (LinkedAction buildAction in actionsToExecute)
 			{
-				foreach (FileItem ProducedItem in BuildAction.ProducedItems)
+				foreach (FileItem producedItem in buildAction.ProducedItems)
 				{
-					ProducedItem.ResetCachedInfo();
+					producedItem.ResetCachedInfo();
 				}
 			}
 
 			// Verify the link outputs were created (seems to happen with Win64 compiles)
-			if (Executor.VerifyOutputs)
+			if (executor.VerifyOutputs)
 			{
-				foreach (LinkedAction BuildAction in ActionsToExecute)
+				foreach (LinkedAction buildAction in actionsToExecute)
 				{
-					if (BuildAction.ActionType == ActionType.Link)
+					if (buildAction.ActionType == ActionType.Link)
 					{
-						foreach (FileItem Item in BuildAction.ProducedItems)
+						foreach (FileItem item in buildAction.ProducedItems)
 						{
-							if (!Item.Exists)
+							if (!item.Exists)
 							{
-								throw new BuildException($"Failed to produce item: {Item.AbsolutePath}");
+								throw new BuildException($"Failed to produce item: {item.AbsolutePath}");
 							}
 						}
 					}
@@ -471,91 +471,91 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Sorts the action list for improved parallelism with local execution.
 		/// </summary>
-		static void SortActionList(List<LinkedAction> Actions)
+		static void SortActionList(List<LinkedAction> actions)
 		{
 			// Clear the current dependent count and SortIndex if there is any
-			foreach (LinkedAction Action in Actions)
+			foreach (LinkedAction action in actions)
 			{
-				Action.NumTotalDependentActions = 0;
-				Action.SortIndex = 0;
+				action.NumTotalDependentActions = 0;
+				action.SortIndex = 0;
 			}
 
 			// Increment all the dependencies plus propagate high priority flag
-			Parallel.ForEach(Actions, (Action) =>
+			Parallel.ForEach(actions, (action) =>
 			{
-				Action.IncrementDependentCount([], Action.bIsHighPriority);
+				action.IncrementDependentCount([], action.bIsHighPriority);
 			});
 
 			// Use the hostname to provide a stable value for the same machine across UBT runs, so users
 			// don't see the ordering of actions randomly change.
-			string Hostname = Unreal.MachineName;
-			long Seed;
+			string hostname = Unreal.MachineName;
+			long seed;
 			unchecked
 			{
-				Seed = (long)XxHash3.HashToUInt64(MemoryMarshal.AsBytes(Hostname.AsSpan()));
+				seed = (long)XxHash3.HashToUInt64(MemoryMarshal.AsBytes(hostname.AsSpan()));
 			}
-			LinkedActionComparer Comparer = new(Seed);
+			LinkedActionComparer comparer = new(seed);
 
-			Actions.Sort(Comparer);
+			actions.Sort(comparer);
 
 			// Now when everything is sorted we want to move link actions and actions that can't run remotely to as early as possible
 			// Find the last prereq action and set the sort index to the same. since action has at least one more dependency it will end up after in the next sorting call
-			int I = 0;
-			foreach (LinkedAction Action in Actions)
+			int i = 0;
+			foreach (LinkedAction action in actions)
 			{
-				Action.SortIndex = ++I;
-				if ((!Action.bCanExecuteRemotely || Action.ActionType == ActionType.Link) && Action.PrerequisiteActions.Count > 0)
+				action.SortIndex = ++i;
+				if ((!action.bCanExecuteRemotely || action.ActionType == ActionType.Link) && action.PrerequisiteActions.Count > 0)
 				{
-					int LastSortIndex = 0;
-					foreach (LinkedAction Prereq in Action.PrerequisiteActions)
+					int lastSortIndex = 0;
+					foreach (LinkedAction prereq in action.PrerequisiteActions)
 					{
-						LastSortIndex = Math.Max(LastSortIndex, Prereq.SortIndex);
+						lastSortIndex = Math.Max(lastSortIndex, prereq.SortIndex);
 					}
-					Action.SortIndex = LastSortIndex;
+					action.SortIndex = lastSortIndex;
 				}
 			}
 
 			// Sort again now when we have set sorting index and will put link actions earlier
-			Actions.Sort(Comparer);
+			actions.Sort(comparer);
 		}
 
 		/// <summary>
 		/// Checks for cycles in the action graph.
 		/// </summary>
-		static void DetectActionGraphCycles(List<LinkedAction> Actions, Dictionary<FileItem, LinkedAction> ItemToProducingAction, ILogger Logger)
+		static void DetectActionGraphCycles(List<LinkedAction> actions, Dictionary<FileItem, LinkedAction> itemToProducingAction, ILogger logger)
 		{
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan("DetectActionGraphCycles");
 
 			// Starting with actions that only depend on non-produced items, iteratively expand a set of actions that are only dependent on
 			// non-cyclical actions.
-			Dictionary<LinkedAction, bool> ActionIsNonCyclical = [];
-			Dictionary<LinkedAction, List<LinkedAction>> CyclicActions = [];
+			Dictionary<LinkedAction, bool> actionIsNonCyclical = [];
+			Dictionary<LinkedAction, List<LinkedAction>> cyclicActions = [];
 			while (true)
 			{
 				bool bFoundNewNonCyclicalAction = false;
 
-				foreach (LinkedAction Action in Actions)
+				foreach (LinkedAction action in actions)
 				{
-					if (!ActionIsNonCyclical.ContainsKey(Action))
+					if (!actionIsNonCyclical.ContainsKey(action))
 					{
 						// Determine if the action depends on only actions that are already known to be non-cyclical.
 						bool bActionOnlyDependsOnNonCyclicalActions = true;
-						foreach (FileItem PrerequisiteItem in Action.PrerequisiteItems)
+						foreach (FileItem prerequisiteItem in action.PrerequisiteItems)
 						{
-							if (ItemToProducingAction.TryGetValue(PrerequisiteItem, out LinkedAction? ProducingAction))
+							if (itemToProducingAction.TryGetValue(prerequisiteItem, out LinkedAction? producingAction))
 							{
-								if (!ActionIsNonCyclical.ContainsKey(ProducingAction))
+								if (!actionIsNonCyclical.ContainsKey(producingAction))
 								{
 									bActionOnlyDependsOnNonCyclicalActions = false;
-									if (!CyclicActions.ContainsKey(Action))
+									if (!cyclicActions.ContainsKey(action))
 									{
-										CyclicActions.Add(Action, []);
+										cyclicActions.Add(action, []);
 									}
 
-									List<LinkedAction> CyclicPrerequisite = CyclicActions[Action];
-									if (!CyclicPrerequisite.Contains(ProducingAction))
+									List<LinkedAction> cyclicPrerequisite = cyclicActions[action];
+									if (!cyclicPrerequisite.Contains(producingAction))
 									{
-										CyclicPrerequisite.Add(ProducingAction);
+										cyclicPrerequisite.Add(producingAction);
 									}
 								}
 							}
@@ -564,9 +564,9 @@ namespace UnrealBuildTool
 						// If the action only depends on known non-cyclical actions, then add it to the set of known non-cyclical actions.
 						if (bActionOnlyDependsOnNonCyclicalActions)
 						{
-							ActionIsNonCyclical.Add(Action, true);
+							actionIsNonCyclical.Add(action, true);
 							bFoundNewNonCyclicalAction = true;
-							CyclicActions.Remove(Action);
+							cyclicActions.Remove(action);
 						}
 					}
 				}
@@ -580,65 +580,65 @@ namespace UnrealBuildTool
 			}
 
 			// If there are any cyclical actions, throw an exception.
-			if (ActionIsNonCyclical.Count < Actions.Count)
+			if (actionIsNonCyclical.Count < actions.Count)
 			{
 				// Find the index of each action
-				Dictionary<LinkedAction, int> ActionToIndex = [];
-				for (int Idx = 0; Idx < Actions.Count; Idx++)
+				Dictionary<LinkedAction, int> actionToIndex = [];
+				for (int idx = 0; idx < actions.Count; idx++)
 				{
-					ActionToIndex[Actions[Idx]] = Idx;
+					actionToIndex[actions[idx]] = idx;
 				}
 
 				// Describe the cyclical actions.
-				foreach (LinkedAction Action in Actions)
+				foreach (LinkedAction action in actions)
 				{
-					if (!ActionIsNonCyclical.ContainsKey(Action))
+					if (!actionIsNonCyclical.ContainsKey(action))
 					{
-						string CycleDescription = "";
-						CycleDescription += $"Action #{ActionToIndex[Action]}: {Action.CommandPath}\n";
-						CycleDescription += $"\twith arguments: {Action.CommandArguments}\n";
-						foreach (FileItem PrerequisiteItem in Action.PrerequisiteItems)
+						string cycleDescription = "";
+						cycleDescription += $"Action #{actionToIndex[action]}: {action.CommandPath}\n";
+						cycleDescription += $"\twith arguments: {action.CommandArguments}\n";
+						foreach (FileItem prerequisiteItem in action.PrerequisiteItems)
 						{
-							CycleDescription += $"\tdepends on: {PrerequisiteItem.AbsolutePath}\n";
+							cycleDescription += $"\tdepends on: {prerequisiteItem.AbsolutePath}\n";
 						}
 
-						foreach (FileItem ProducedItem in Action.ProducedItems)
+						foreach (FileItem producedItem in action.ProducedItems)
 						{
-							CycleDescription += $"\tproduces:   {ProducedItem.AbsolutePath}\n";
+							cycleDescription += $"\tproduces:   {producedItem.AbsolutePath}\n";
 						}
 
-						CycleDescription += "\tDepends on cyclic actions:\n";
-						if (CyclicActions.ContainsKey(Action))
+						cycleDescription += "\tDepends on cyclic actions:\n";
+						if (cyclicActions.ContainsKey(action))
 						{
-							foreach (LinkedAction CyclicPrerequisiteAction in CyclicActions[Action])
+							foreach (LinkedAction cyclicPrerequisiteAction in cyclicActions[action])
 							{
-								if (CyclicActions.ContainsKey(CyclicPrerequisiteAction))
+								if (cyclicActions.ContainsKey(cyclicPrerequisiteAction))
 								{
-									List<FileItem> CyclicProducedItems =
-										[.. CyclicPrerequisiteAction.ProducedItems];
-									if (CyclicProducedItems.Count == 1)
+									List<FileItem> cyclicProducedItems =
+										[.. cyclicPrerequisiteAction.ProducedItems];
+									if (cyclicProducedItems.Count == 1)
 									{
-										CycleDescription += $"\t\t{ActionToIndex[CyclicPrerequisiteAction]} (produces: {CyclicProducedItems[0].AbsolutePath})\n";
+										cycleDescription += $"\t\t{actionToIndex[cyclicPrerequisiteAction]} (produces: {cyclicProducedItems[0].AbsolutePath})\n";
 									}
 									else
 									{
-										CycleDescription += $"\t\t{ActionToIndex[CyclicPrerequisiteAction]}\n";
-										foreach (FileItem CyclicProducedItem in CyclicProducedItems)
+										cycleDescription += $"\t\t{actionToIndex[cyclicPrerequisiteAction]}\n";
+										foreach (FileItem cyclicProducedItem in cyclicProducedItems)
 										{
-											CycleDescription += $"\t\t\tproduces:   {CyclicProducedItem.AbsolutePath}\n";
+											cycleDescription += $"\t\t\tproduces:   {cyclicProducedItem.AbsolutePath}\n";
 										}
 									}
 								}
 							}
 
-							CycleDescription += "\n";
+							cycleDescription += "\n";
 						}
 						else
 						{
-							CycleDescription += "\t\tNone?? Coding error!\n";
+							cycleDescription += "\t\tNone?? Coding error!\n";
 						}
 
-						Logger.LogInformation("{CycleDescription}", CycleDescription);
+						logger.LogInformation("{CycleDescription}", cycleDescription);
 					}
 				}
 
@@ -649,37 +649,37 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determines the full set of actions that must be built to produce an item.
 		/// </summary>
-		/// <param name="Actions">All the actions in the graph</param>
-		/// <param name="OutputItems">Set of output items to be built</param>
+		/// <param name="actions">All the actions in the graph</param>
+		/// <param name="outputItems">Set of output items to be built</param>
 		/// <returns>Set of prerequisite actions</returns>
-		public static List<LinkedAction> GatherPrerequisiteActions(List<LinkedAction> Actions, HashSet<FileItem> OutputItems)
+		public static List<LinkedAction> GatherPrerequisiteActions(List<LinkedAction> actions, HashSet<FileItem> outputItems)
 		{
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan("GatherPrerequisiteActions");
 
-			HashSet<LinkedAction> PrerequisiteActions = [];
-			foreach (LinkedAction Action in Actions)
+			HashSet<LinkedAction> prerequisiteActions = [];
+			foreach (LinkedAction action in actions)
 			{
-				if (Action.ProducedItems.Any(OutputItems.Contains))
+				if (action.ProducedItems.Any(outputItems.Contains))
 				{
-					GatherPrerequisiteActions(Action, PrerequisiteActions);
+					GatherPrerequisiteActions(action, prerequisiteActions);
 				}
 			}
 
-			return [.. PrerequisiteActions];
+			return [.. prerequisiteActions];
 		}
 
 		/// <summary>
 		/// Determines the full set of actions that must be built to produce an item.
 		/// </summary>
-		/// <param name="Action">The root action to scan</param>
-		/// <param name="PrerequisiteActions">Set of prerequisite actions</param>
-		private static void GatherPrerequisiteActions(LinkedAction Action, HashSet<LinkedAction> PrerequisiteActions)
+		/// <param name="action">The root action to scan</param>
+		/// <param name="prerequisiteActions">Set of prerequisite actions</param>
+		private static void GatherPrerequisiteActions(LinkedAction action, HashSet<LinkedAction> prerequisiteActions)
 		{
-			if (PrerequisiteActions.Add(Action))
+			if (prerequisiteActions.Add(action))
 			{
-				foreach (LinkedAction PrerequisiteAction in Action.PrerequisiteActions)
+				foreach (LinkedAction prerequisiteAction in action.PrerequisiteActions)
 				{
-					GatherPrerequisiteActions(PrerequisiteAction, PrerequisiteActions);
+					GatherPrerequisiteActions(prerequisiteAction, prerequisiteActions);
 				}
 			}
 		}
@@ -690,46 +690,46 @@ namespace UnrealBuildTool
 		/// Writes to OutdatedActionDictionary iff the action is found to be outdated.
 		/// Safe to run in parallel, but only with different RootActions.
 		/// </summary>
-		/// <param name="RootAction">- The action being considered.</param>
-		/// <param name="OutdatedActionDictionary">-</param>
-		/// <param name="ActionHistory"></param>
-		/// <param name="CppDependencies"></param>
+		/// <param name="rootAction">- The action being considered.</param>
+		/// <param name="outdatedActionDictionary">-</param>
+		/// <param name="actionHistory"></param>
+		/// <param name="cppDependencies"></param>
 		/// <param name="bIgnoreOutdatedImportLibraries"></param>
-		/// <param name="Logger"></param>
+		/// <param name="logger"></param>
 		/// <returns>true if outdated</returns>
-		private static void IsIndividualActionOutdated(LinkedAction RootAction,
-			ConcurrentDictionary<LinkedAction, bool> OutdatedActionDictionary,
-			ActionHistory ActionHistory, CppDependencyCache CppDependencies, bool bIgnoreOutdatedImportLibraries, ILogger Logger)
+		private static void IsIndividualActionOutdated(LinkedAction rootAction,
+			ConcurrentDictionary<LinkedAction, bool> outdatedActionDictionary,
+			ActionHistory actionHistory, CppDependencyCache cppDependencies, bool bIgnoreOutdatedImportLibraries, ILogger logger)
 		{
 			// Only compute the outdated-ness for actions that don't aren't cached in the outdated action dictionary.
 			bool bIsOutdated = false;
 			{
 				// OutdatedActionDictionary may have already been populated for RootAction as part of a previously processed target
-				if (OutdatedActionDictionary.ContainsKey(RootAction))
+				if (outdatedActionDictionary.ContainsKey(rootAction))
 				{
 					return;
 				}
 			}
 
 			// Determine the last time the action was run based on the write times of its produced files.
-			DateTimeOffset LastExecutionTimeUtc = DateTimeOffset.MaxValue;
-			string NewProducingAttributes = $"{RootAction.CommandPath.FullName} {RootAction.CommandArguments} (ver {RootAction.CommandVersion})";
-			foreach (FileItem ProducedItem in RootAction.ProducedItems)
+			DateTimeOffset lastExecutionTimeUtc = DateTimeOffset.MaxValue;
+			string newProducingAttributes = $"{rootAction.CommandPath.FullName} {rootAction.CommandArguments} (ver {rootAction.CommandVersion})";
+			foreach (FileItem producedItem in rootAction.ProducedItems)
 			{
-				ProducedItem.Directory.CacheFiles();
+				producedItem.Directory.CacheFiles();
 
-				if (!ProducedItem.HasInfo)
+				if (!producedItem.HasInfo)
 				{
 					//Console.WriteLine("HASINFO " + ProducedItem);
 				}
 
 				// Check if the command-line of the action previously used to produce the item is outdated.
-				if (ActionHistory.UpdateProducingAttributes(ProducedItem.Location, NewProducingAttributes, Logger) && RootAction.bUseActionHistory)
+				if (actionHistory.UpdateProducingAttributes(producedItem.Location, newProducingAttributes, logger) && rootAction.bUseActionHistory)
 				{
-					if (ProducedItem.Exists)
+					if (producedItem.Exists)
 					{
-						Logger.LogTrace("{StatusDescription}: Produced item \"{ProducedItem}\" was produced by outdated attributes.", RootAction.StatusDescription, ProducedItem.Location);
-						Logger.LogTrace("  New attributes: {NewProducingAttributes}", NewProducingAttributes);
+						logger.LogTrace("{StatusDescription}: Produced item \"{ProducedItem}\" was produced by outdated attributes.", rootAction.StatusDescription, producedItem.Location);
+						logger.LogTrace("  New attributes: {NewProducingAttributes}", newProducingAttributes);
 					}
 
 					bIsOutdated = true;
@@ -738,21 +738,21 @@ namespace UnrealBuildTool
 				// If the produced file doesn't exist or has zero size, consider it outdated.  The zero size check is to detect cases
 				// where aborting an earlier compile produced invalid zero-sized obj files, but that may cause actions where that's
 				// legitimate output to always be considered outdated.
-				if (ProducedItem.Exists && (RootAction.ActionType != ActionType.Compile || ProducedItem.Length > 0 ||
-											(!ProducedItem.Location.HasExtension(".obj") && !ProducedItem.Location.HasExtension(".o"))))
+				if (producedItem.Exists && (rootAction.ActionType != ActionType.Compile || producedItem.Length > 0 ||
+											(!producedItem.Location.HasExtension(".obj") && !producedItem.Location.HasExtension(".o"))))
 				{
 					// Find the newer of LastWriteTime and CreationTime, as copied files (such as from a build cache) can have a newer creation time in some cases
-					DateTime ExecutionTimeUtc = ProducedItem.LastWriteTimeUtc > ProducedItem.CreationTimeUtc ? ProducedItem.LastWriteTimeUtc : ProducedItem.CreationTimeUtc;
+					DateTime executionTimeUtc = producedItem.LastWriteTimeUtc > producedItem.CreationTimeUtc ? producedItem.LastWriteTimeUtc : producedItem.CreationTimeUtc;
 					// Use the oldest produced item's time as the last execution time.
-					if (ExecutionTimeUtc < LastExecutionTimeUtc)
+					if (executionTimeUtc < lastExecutionTimeUtc)
 					{
-						LastExecutionTimeUtc = ExecutionTimeUtc;
+						lastExecutionTimeUtc = executionTimeUtc;
 					}
 				}
 				else
 				{
 					// If any of the produced items doesn't exist, the action is outdated.
-					Logger.LogTrace("{StatusDescription}: Produced item \"{ProducedItem}\" doesn't exist.", RootAction.StatusDescription, ProducedItem.Location);
+					logger.LogTrace("{StatusDescription}: Produced item \"{ProducedItem}\" doesn't exist.", rootAction.StatusDescription, producedItem.Location);
 					bIsOutdated = true;
 				}
 			}
@@ -760,25 +760,25 @@ namespace UnrealBuildTool
 			// Check if any prerequisite item has a newer timestamp than the last execution time of this action
 			if (!bIsOutdated)
 			{
-				foreach (FileItem PrerequisiteItem in RootAction.PrerequisiteItems)
+				foreach (FileItem prerequisiteItem in rootAction.PrerequisiteItems)
 				{
 					// Need to check for import libraries here too
-					if (bIgnoreOutdatedImportLibraries && IsImportLibraryDependency(RootAction, PrerequisiteItem))
+					if (bIgnoreOutdatedImportLibraries && IsImportLibraryDependency(rootAction, prerequisiteItem))
 					{
 						continue;
 					}
 
-					PrerequisiteItem.Directory.CacheFiles();
+					prerequisiteItem.Directory.CacheFiles();
 
-					if (PrerequisiteItem.Exists)
+					if (prerequisiteItem.Exists)
 					{
 						// allow a 1 second slop for network copies
-						TimeSpan TimeDifference = PrerequisiteItem.LastWriteTimeUtc - LastExecutionTimeUtc;
-						bool bPrerequisiteItemIsNewerThanLastExecution = TimeDifference.TotalSeconds > 1;
+						TimeSpan timeDifference = prerequisiteItem.LastWriteTimeUtc - lastExecutionTimeUtc;
+						bool bPrerequisiteItemIsNewerThanLastExecution = timeDifference.TotalSeconds > 1;
 						if (bPrerequisiteItemIsNewerThanLastExecution)
 						{
-							Logger.LogTrace("{StatusDescription}: Prerequisite {PrerequisiteItem} is newer than the last execution of the action: {Message}", RootAction.StatusDescription, PrerequisiteItem.Location,
-									$"{PrerequisiteItem.LastWriteTimeUtc.ToLocalTime().ToString(CultureInfo.CurrentCulture)} vs {LastExecutionTimeUtc.LocalDateTime.ToString(CultureInfo.CurrentCulture)}");
+							logger.LogTrace("{StatusDescription}: Prerequisite {PrerequisiteItem} is newer than the last execution of the action: {Message}", rootAction.StatusDescription, prerequisiteItem.Location,
+									$"{prerequisiteItem.LastWriteTimeUtc.ToLocalTime().ToString(CultureInfo.CurrentCulture)} vs {lastExecutionTimeUtc.LocalDateTime.ToString(CultureInfo.CurrentCulture)}");
 							bIsOutdated = true;
 							break;
 						}
@@ -787,7 +787,7 @@ namespace UnrealBuildTool
 					{
 						// If the PrerequisiteItem doesn't exist, it means it's being produced right now and we need to update the ProducedItem that
 						// depends on it
-						Logger.LogTrace("{StatusDescription}: Prerequisite {PrerequisiteItem} doesn't exist.", RootAction.StatusDescription, PrerequisiteItem.Location);
+						logger.LogTrace("{StatusDescription}: Prerequisite {PrerequisiteItem} doesn't exist.", rootAction.StatusDescription, prerequisiteItem.Location);
 						bIsOutdated = true;
 						break;
 					}
@@ -795,34 +795,34 @@ namespace UnrealBuildTool
 			}
 
 			// Check the dependency list
-			if (!bIsOutdated && RootAction.DependencyListFile != null)
+			if (!bIsOutdated && rootAction.DependencyListFile != null)
 			{
-				if (!CppDependencies.TryGetDependencies(RootAction.DependencyListFile, Logger, out List<FileItem>? DependencyFiles))
+				if (!cppDependencies.TryGetDependencies(rootAction.DependencyListFile, logger, out List<FileItem>? dependencyFiles))
 				{
-					Logger.LogTrace("{StatusDescription}: Missing dependency list file \"{DependencyListFile}\"", RootAction.StatusDescription, RootAction.DependencyListFile);
+					logger.LogTrace("{StatusDescription}: Missing dependency list file \"{DependencyListFile}\"", rootAction.StatusDescription, rootAction.DependencyListFile);
 					bIsOutdated = true;
 				}
 				else
 				{
 					// Same verdict as iterating DependencyFiles.Except(PrerequisiteItems), without growing a set of every
 					// dependency per action: the checks below are pure, so a repeated dependency only repeats its answer.
-					HashSet<FileItem> PrerequisiteItemSet = [.. RootAction.PrerequisiteItems];
-					foreach (FileItem DependencyFile in DependencyFiles)
+					HashSet<FileItem> prerequisiteItemSet = [.. rootAction.PrerequisiteItems];
+					foreach (FileItem dependencyFile in dependencyFiles)
 					{
-						if (PrerequisiteItemSet.Contains(DependencyFile))
+						if (prerequisiteItemSet.Contains(dependencyFile))
 						{
 							continue;
 						}
-						if (!DependencyFile.Exists)
+						if (!dependencyFile.Exists)
 						{
-							Logger.LogTrace("{StatusDescription}: Dependency {DependencyFile} doesn't exist", RootAction.StatusDescription, DependencyFile.AbsolutePath);
+							logger.LogTrace("{StatusDescription}: Dependency {DependencyFile} doesn't exist", rootAction.StatusDescription, dependencyFile.AbsolutePath);
 							bIsOutdated = true;
 							break;
 						}
-						else if (DependencyFile.LastWriteTimeUtc > LastExecutionTimeUtc)
+						else if (dependencyFile.LastWriteTimeUtc > lastExecutionTimeUtc)
 						{
-							Logger.LogTrace("{StatusDescription}: Dependency {DependencyFile} is newer than the last execution of the action: {Message}", RootAction.StatusDescription, DependencyFile.AbsolutePath,
-								$"{DependencyFile.LastWriteTimeUtc.ToLocalTime().ToString(CultureInfo.CurrentCulture)} vs {LastExecutionTimeUtc.LocalDateTime.ToString(CultureInfo.CurrentCulture)}");
+							logger.LogTrace("{StatusDescription}: Dependency {DependencyFile} is newer than the last execution of the action: {Message}", rootAction.StatusDescription, dependencyFile.AbsolutePath,
+								$"{dependencyFile.LastWriteTimeUtc.ToLocalTime().ToString(CultureInfo.CurrentCulture)} vs {lastExecutionTimeUtc.LocalDateTime.ToString(CultureInfo.CurrentCulture)}");
 							bIsOutdated = true;
 							break;
 						}
@@ -834,7 +834,7 @@ namespace UnrealBuildTool
 			// We don't yet know that the action is up-to-date - to determine that requires traversal of the graph of prerequisites.
 			if (bIsOutdated)
 			{
-				OutdatedActionDictionary.TryAdd(RootAction, bIsOutdated);
+				outdatedActionDictionary.TryAdd(rootAction, bIsOutdated);
 			}
 		}
 
@@ -842,31 +842,31 @@ namespace UnrealBuildTool
 		/// Determines whether an action is outdated by examining the up-to-date state of all of its prerequisites, recursively.
 		/// Not thread safe. Typically very fast.
 		/// </summary>
-		/// <param name="RootAction">- The action being considered.</param>
-		/// <param name="OutdatedActionDictionary">-</param>
+		/// <param name="rootAction">- The action being considered.</param>
+		/// <param name="outdatedActionDictionary">-</param>
 		/// <param name="bIgnoreOutdatedImportLibraries"></param>
-		/// <param name="Logger">Logger instance</param>
+		/// <param name="logger">Logger instance</param>
 		/// <returns>true if outdated</returns>
-		private static bool IsActionOutdatedDueToPrerequisites(LinkedAction RootAction, ConcurrentDictionary<LinkedAction, bool> OutdatedActionDictionary, bool bIgnoreOutdatedImportLibraries, ILogger Logger)
+		private static bool IsActionOutdatedDueToPrerequisites(LinkedAction rootAction, ConcurrentDictionary<LinkedAction, bool> outdatedActionDictionary, bool bIgnoreOutdatedImportLibraries, ILogger logger)
 		{
 			// Only compute the outdated-ness for actions that aren't already cached in the outdated action dictionary.
-			if (OutdatedActionDictionary.TryGetValue(RootAction, out bool bIsOutdated))
+			if (outdatedActionDictionary.TryGetValue(rootAction, out bool bIsOutdated))
 			{
 				return bIsOutdated;
 			}
 
 			// Check if any of the prerequisite actions are out of date
-			foreach (LinkedAction PrerequisiteAction in RootAction.PrerequisiteActions)
+			foreach (LinkedAction prerequisiteAction in rootAction.PrerequisiteActions)
 			{
-				if (IsActionOutdatedDueToPrerequisites(PrerequisiteAction, OutdatedActionDictionary, bIgnoreOutdatedImportLibraries, Logger))
+				if (IsActionOutdatedDueToPrerequisites(prerequisiteAction, outdatedActionDictionary, bIgnoreOutdatedImportLibraries, logger))
 				{
 					// Only check for outdated import libraries if we were configured to do so.  Often, a changed import library
 					// won't affect a dependency unless a public header file was also changed, in which case we would be forced
 					// to recompile anyway.  This just allows for faster iteration when working on a subsystem in a DLL, as we
 					// won't have to wait for dependent targets to be relinked after each change.
-					if (!bIgnoreOutdatedImportLibraries || !IsImportLibraryDependency(RootAction, PrerequisiteAction))
+					if (!bIgnoreOutdatedImportLibraries || !IsImportLibraryDependency(rootAction, prerequisiteAction))
 					{
-						Logger.LogTrace("{StatusDescription}: Prerequisite {PrereqStatusDescription} is produced by outdated action.", RootAction.StatusDescription, PrerequisiteAction.StatusDescription);
+						logger.LogTrace("{StatusDescription}: Prerequisite {PrereqStatusDescription} is produced by outdated action.", rootAction.StatusDescription, prerequisiteAction.StatusDescription);
 						bIsOutdated = true;
 						break;
 					}
@@ -874,7 +874,7 @@ namespace UnrealBuildTool
 			}
 
 			// Cache the outdated-ness of this action.
-			OutdatedActionDictionary.TryAdd(RootAction, bIsOutdated);
+			outdatedActionDictionary.TryAdd(rootAction, bIsOutdated);
 
 			return bIsOutdated;
 		}
@@ -882,14 +882,14 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determines if the dependency between two actions is only for an import library
 		/// </summary>
-		/// <param name="RootAction">The action to check</param>
-		/// <param name="PrerequisiteAction">The action that it depends on</param>
+		/// <param name="rootAction">The action to check</param>
+		/// <param name="prerequisiteAction">The action that it depends on</param>
 		/// <returns>True if the only dependency between two actions is for an import library</returns>
-		static bool IsImportLibraryDependency(LinkedAction RootAction, LinkedAction PrerequisiteAction)
+		static bool IsImportLibraryDependency(LinkedAction rootAction, LinkedAction prerequisiteAction)
 		{
-			if (PrerequisiteAction.bProducesImportLibrary)
+			if (prerequisiteAction.bProducesImportLibrary)
 			{
-				return PrerequisiteAction.ProducedItems.All(I => IsLibraryFile(I.Location) || !RootAction.PrerequisiteItems.Contains(I));
+				return prerequisiteAction.ProducedItems.All(i => IsLibraryFile(i.Location) || !rootAction.PrerequisiteItems.Contains(i));
 			}
 			else
 			{
@@ -900,16 +900,16 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determines if the dependency on a between two actions is only for an import library
 		/// </summary>
-		/// <param name="RootAction">The action to check</param>
-		/// <param name="PrerequisiteItem">The dependency that is out of date</param>
+		/// <param name="rootAction">The action to check</param>
+		/// <param name="prerequisiteItem">The dependency that is out of date</param>
 		/// <returns>True if the only dependency between two actions is for an import library</returns>
-		static bool IsImportLibraryDependency(LinkedAction RootAction, FileItem PrerequisiteItem)
+		static bool IsImportLibraryDependency(LinkedAction rootAction, FileItem prerequisiteItem)
 		{
-			if (IsLibraryFile(PrerequisiteItem.Location))
+			if (IsLibraryFile(prerequisiteItem.Location))
 			{
-				foreach (LinkedAction PrerequisiteAction in RootAction.PrerequisiteActions)
+				foreach (LinkedAction prerequisiteAction in rootAction.PrerequisiteActions)
 				{
-					if (PrerequisiteAction.bProducesImportLibrary && PrerequisiteAction.ProducedItems.Contains(PrerequisiteItem))
+					if (prerequisiteAction.bProducesImportLibrary && prerequisiteAction.ProducedItems.Contains(prerequisiteItem))
 					{
 						return true;
 					}
@@ -922,35 +922,35 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Test to see if the given file is a library file (or in the case of linux/mac, a dynamic library)
 		/// </summary>
-		/// <param name="Location">File to test</param>
+		/// <param name="location">File to test</param>
 		/// <returns>True if the file is a library file</returns>
-		static bool IsLibraryFile(FileReference Location)
+		static bool IsLibraryFile(FileReference location)
 		{
-			return Location.HasExtension(".lib") || Location.HasExtension(".so") || Location.HasExtension(".dylib");
+			return location.HasExtension(".lib") || location.HasExtension(".so") || location.HasExtension(".dylib");
 		}
 
 		/// <summary>
 		/// Builds a dictionary containing the actions from AllActions that are outdated by calling
 		/// IsActionOutdated.
 		/// </summary>
-		public static void GatherAllOutdatedActions(IReadOnlyList<LinkedAction> Actions, ActionHistory ActionHistory,
-			ConcurrentDictionary<LinkedAction, bool> OutdatedActions, CppDependencyCache CppDependencies,
-			bool bIgnoreOutdatedImportLibraries, ILogger Logger)
+		public static void GatherAllOutdatedActions(IReadOnlyList<LinkedAction> actions, ActionHistory actionHistory,
+			ConcurrentDictionary<LinkedAction, bool> outdatedActions, CppDependencyCache cppDependencies,
+			bool bIgnoreOutdatedImportLibraries, ILogger logger)
 		{
 			using TelemetrySpan __ = UbtTracer.StartActiveSpan("GatherOutdatedActions");
 
 			using (UbtTracer.StartActiveSpan("Cache individual outdated actions"))
 			{
-				Parallel2.ForEach(Actions,
-					Action => IsIndividualActionOutdated(Action, OutdatedActions,
-						ActionHistory, CppDependencies, bIgnoreOutdatedImportLibraries, Logger));
+				Parallel2.ForEach(actions,
+					action => IsIndividualActionOutdated(action, outdatedActions,
+						actionHistory, cppDependencies, bIgnoreOutdatedImportLibraries, logger));
 			}
 
 			using (UbtTracer.StartActiveSpan("Cache outdated actions based on recursive prerequisites"))
 			{
-				foreach (LinkedAction Action in Actions)
+				foreach (LinkedAction action in actions)
 				{
-					IsActionOutdatedDueToPrerequisites(Action, OutdatedActions, bIgnoreOutdatedImportLibraries, Logger);
+					IsActionOutdatedDueToPrerequisites(action, outdatedActions, bIgnoreOutdatedImportLibraries, logger);
 				}
 			}
 		}
@@ -958,18 +958,18 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Deletes all the items produced by actions in the provided outdated action dictionary.
 		/// </summary>
-		/// <param name="OutdatedActions">List of outdated actions</param>
-		/// <param name="Logger">Logger for output</param>
-		public static void DeleteOutdatedProducedItems(List<LinkedAction> OutdatedActions, ILogger Logger)
+		/// <param name="outdatedActions">List of outdated actions</param>
+		/// <param name="logger">Logger for output</param>
+		public static void DeleteOutdatedProducedItems(List<LinkedAction> outdatedActions, ILogger logger)
 		{
 			using TelemetrySpan __ = UbtTracer.StartActiveSpan("DeleteOutdatedProducedItems");
 
-			Parallel2.ForEach(OutdatedActions.SelectMany(oa => oa.DeleteItems), DeleteItem =>
+			Parallel2.ForEach(outdatedActions.SelectMany(oa => oa.DeleteItems), deleteItem =>
 			{
-				if (DeleteItem.Exists)
+				if (deleteItem.Exists)
 				{
-					Logger.LogDebug("Deleting outdated item: {DeleteItem}", DeleteItem.Location);
-					DeleteItem.Delete(Logger);
+					logger.LogDebug("Deleting outdated item: {DeleteItem}", deleteItem.Location);
+					deleteItem.Delete(logger);
 				}
 			});
 		}
@@ -978,24 +978,24 @@ namespace UnrealBuildTool
 		/// Creates directories for all the items produced by actions in the provided outdated action
 		/// dictionary.
 		/// </summary>
-		public static void CreateDirectoriesForProducedItems(List<LinkedAction> OutdatedActions)
+		public static void CreateDirectoriesForProducedItems(List<LinkedAction> outdatedActions)
 		{
 			using TelemetrySpan __ = UbtTracer.StartActiveSpan("CreateDirectoriesForProducedItems");
 
-			HashSet<DirectoryReference> OutputDirectories = [];
-			foreach (LinkedAction OutdatedAction in OutdatedActions)
+			HashSet<DirectoryReference> outputDirectories = [];
+			foreach (LinkedAction outdatedAction in outdatedActions)
 			{
-				foreach (FileItem ProducedItem in OutdatedAction.ProducedItems)
+				foreach (FileItem producedItem in outdatedAction.ProducedItems)
 				{
-					OutputDirectories.Add(ProducedItem.Location.Directory);
+					outputDirectories.Add(producedItem.Location.Directory);
 				}
 			}
 
-			foreach (DirectoryReference OutputDirectory in OutputDirectories)
+			foreach (DirectoryReference outputDirectory in outputDirectories)
 			{
-				if (!DirectoryReference.Exists(OutputDirectory))
+				if (!DirectoryReference.Exists(outputDirectory))
 				{
-					DirectoryReference.CreateDirectory(OutputDirectory);
+					DirectoryReference.CreateDirectory(outputDirectory);
 				}
 			}
 		}
@@ -1003,67 +1003,67 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Imports an action graph from a JSON file
 		/// </summary>
-		/// <param name="InputFile">The file to read from</param>
+		/// <param name="inputFile">The file to read from</param>
 		/// <returns>List of actions</returns>
-		public static List<Action> ImportJson(FileReference InputFile)
+		public static List<Action> ImportJson(FileReference inputFile)
 		{
-			JsonObject Object = JsonObject.Read(InputFile);
+			JsonObject Object = JsonObject.Read(inputFile);
 
-			JsonObject EnvironmentObject = Object.GetObjectField("Environment");
-			foreach (string KeyName in EnvironmentObject.KeyNames)
+			JsonObject environmentObject = Object.GetObjectField("Environment");
+			foreach (string keyName in environmentObject.KeyNames)
 			{
-				Environment.SetEnvironmentVariable(KeyName, EnvironmentObject.GetStringField(KeyName));
+				Environment.SetEnvironmentVariable(keyName, environmentObject.GetStringField(keyName));
 			}
 
-			List<Action> Actions = [];
-			foreach (JsonObject ActionObject in Object.GetObjectArrayField("Actions"))
+			List<Action> actions = [];
+			foreach (JsonObject actionObject in Object.GetObjectArrayField("Actions"))
 			{
-				Actions.Add(Action.ImportJson(ActionObject));
+				actions.Add(Action.ImportJson(actionObject));
 			}
 
-			return Actions;
+			return actions;
 		}
 
 		/// <summary>
 		/// Exports an action graph to a JSON file
 		/// </summary>
-		/// <param name="Actions">The actions to write</param>
-		/// <param name="OutputFile">Output file to write the actions to</param>
-		public static void ExportJson(IReadOnlyList<LinkedAction> Actions, FileReference OutputFile)
+		/// <param name="actions">The actions to write</param>
+		/// <param name="outputFile">Output file to write the actions to</param>
+		public static void ExportJson(IReadOnlyList<LinkedAction> actions, FileReference outputFile)
 		{
-			DirectoryReference.CreateDirectory(OutputFile.Directory);
-			using JsonWriter Writer = new(OutputFile);
-			Writer.WriteObjectStart();
+			DirectoryReference.CreateDirectory(outputFile.Directory);
+			using JsonWriter writer = new(outputFile);
+			writer.WriteObjectStart();
 
-			Writer.WriteObjectStart("Environment");
+			writer.WriteObjectStart("Environment");
 			foreach (object? Object in Environment.GetEnvironmentVariables())
 			{
-				System.Collections.DictionaryEntry Pair = (System.Collections.DictionaryEntry)Object!;
-				if (!UnrealBuildTool.InitialEnvironment!.Contains(Pair.Key) ||
-					(string)(UnrealBuildTool.InitialEnvironment[Pair.Key]!) != (string)(Pair.Value!))
+				System.Collections.DictionaryEntry pair = (System.Collections.DictionaryEntry)Object!;
+				if (!UnrealBuildTool.InitialEnvironment!.Contains(pair.Key) ||
+					(string)(UnrealBuildTool.InitialEnvironment[pair.Key]!) != (string)(pair.Value!))
 				{
-					Writer.WriteValue((string)Pair.Key, (string)Pair.Value!);
+					writer.WriteValue((string)pair.Key, (string)pair.Value!);
 				}
 			}
 
-			Writer.WriteObjectEnd();
+			writer.WriteObjectEnd();
 
-			Dictionary<LinkedAction, int> ActionToId = [];
-			foreach (LinkedAction Action in Actions)
+			Dictionary<LinkedAction, int> actionToId = [];
+			foreach (LinkedAction action in actions)
 			{
-				ActionToId[Action] = ActionToId.Count;
+				actionToId[action] = actionToId.Count;
 			}
 
-			Writer.WriteArrayStart("Actions");
-			foreach (LinkedAction Action in Actions)
+			writer.WriteArrayStart("Actions");
+			foreach (LinkedAction action in actions)
 			{
-				Writer.WriteObjectStart();
-				Action.ExportJson(ActionToId, Writer);
-				Writer.WriteObjectEnd();
+				writer.WriteObjectStart();
+				action.ExportJson(actionToId, writer);
+				writer.WriteObjectEnd();
 			}
 
-			Writer.WriteArrayEnd();
-			Writer.WriteObjectEnd();
+			writer.WriteArrayEnd();
+			writer.WriteObjectEnd();
 		}
 	}
 }

@@ -669,7 +669,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The Directory that contains either the Build.cs file, or the platform extension's SubClass directory
 		/// </summary>
-		protected DirectoryReference PlatformDirectory => DirectoriesForModuleSubClasses[GetType()]; // this is expected to always exist if we are able to be queried
+		protected DirectoryReference PlatformDirectory => _directoriesForModuleSubClasses[GetType()]; // this is expected to always exist if we are able to be queried
 
 		/// <summary>
 		/// Returns true if the rules are a platform extension subclass
@@ -680,7 +680,7 @@ namespace UnrealBuildTool
 		/// Additional directories that contribute to this module (likely in UnrealBuildTool.EnginePlatformExtensionsDirectory). 
 		/// The dictionary tracks module subclasses 
 		/// </summary>
-		internal Dictionary<Type, DirectoryReference> DirectoriesForModuleSubClasses;
+		internal Dictionary<Type, DirectoryReference> _directoriesForModuleSubClasses;
 
 		/// <summary>
 		/// Additional directories that contribute to this module but are not based on a subclass (NotForLicensees, etc)
@@ -690,17 +690,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The rules assembly to use when searching for modules
 		/// </summary>
-		internal RulesAssembly RulesAssembly;
+		internal RulesAssembly _rulesAssembly;
 
 		/// <summary>
 		/// Plugin containing this module
 		/// </summary>
-		internal PluginInfo? Plugin;
+		internal PluginInfo? _plugin;
 
 		/// <summary>
 		/// True if a Plugin contains this module
 		/// </summary>
-		public bool IsPlugin => Plugin != null;
+		public bool IsPlugin => _plugin != null;
 
 		/// <summary>
 		/// The rules context for this instance
@@ -729,13 +729,13 @@ namespace UnrealBuildTool
 		/// </summary>
 		public PackageOverrideType OverridePackageType
 		{
-			get => overridePackageType ?? PackageOverrideType.None;
-			set => overridePackageType = !IsPlugin
+			get => _overridePackageType ?? PackageOverrideType.None;
+			set => _overridePackageType = !IsPlugin
 					? value
 					: throw new CompilationResultException(CompilationResult.RulesError, KnownLogEvents.RulesAssembly, "Module '{ModuleName}' cannot override package type because it is part of a plugin!", Name);
 		}
 
-		private PackageOverrideType? overridePackageType;
+		private PackageOverrideType? _overridePackageType;
 
 		/// <summary>
 		/// Returns true if there has been an override type specified on this module
@@ -748,7 +748,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public string BinariesSubFolder { get; set; } = String.Empty;
 
-		private CodeOptimization? OptimizeCodeOverride;
+		private CodeOptimization? _optimizeCodeOverride;
 
 		/// <summary>
 		/// When this module's code should be optimized.
@@ -762,9 +762,9 @@ namespace UnrealBuildTool
 					return CodeOptimization.Never;
 				}
 
-				if (OptimizeCodeOverride.HasValue)
+				if (_optimizeCodeOverride.HasValue)
 				{
-					return OptimizeCodeOverride.Value;
+					return _optimizeCodeOverride.Value;
 				}
 
 				bool? shouldOptimizeCode = null;
@@ -785,10 +785,10 @@ namespace UnrealBuildTool
 
 				return shouldOptimizeCode.Value ? CodeOptimization.Always : CodeOptimization.Never;
 			}
-			set => OptimizeCodeOverride = value;
+			set => _optimizeCodeOverride = value;
 		}
 
-		private OptimizationMode? OptimizationLevelOverride = null;
+		private OptimizationMode? _optimizationLevelOverride = null;
 
 		/// <summary>
 		/// Allows fine tuning optimization level for speed and\or code size.
@@ -805,16 +805,16 @@ namespace UnrealBuildTool
 				{
 					return OptimizationMode.SizeAndSpeed;
 				}
-				if (OptimizationLevelOverride.HasValue)
+				if (_optimizationLevelOverride.HasValue)
 				{
-					return OptimizationLevelOverride.Value;
+					return _optimizationLevelOverride.Value;
 				}
 				else
 				{
 					return Target.OptimizationLevel;
 				}
 			}
-			set => OptimizationLevelOverride = value;
+			set => _optimizationLevelOverride = value;
 		}
 
 		/// <summary>
@@ -822,11 +822,11 @@ namespace UnrealBuildTool
 		/// </summary>
 		public FPSemanticsMode FPSemantics
 		{
-			get => FPSemanticsPrivate ?? Target.FPSemantics;
-			set => FPSemanticsPrivate = value;
+			get => _fpSemanticsPrivate ?? Target.FPSemantics;
+			set => _fpSemanticsPrivate = value;
 		}
 
-		private FPSemanticsMode? FPSemanticsPrivate = null;
+		private FPSemanticsMode? _fpSemanticsPrivate = null;
 
 		/// <summary>
 		/// Header files that should be force included for every source file in this module.
@@ -856,10 +856,10 @@ namespace UnrealBuildTool
 		{
 			get
 			{
-				if (PCHUsagePrivate.HasValue)
+				if (_pchUsagePrivate.HasValue)
 				{
 					// Use the override
-					return PCHUsagePrivate.Value;
+					return _pchUsagePrivate.Value;
 				}
 				else if (Target.bEnableCppModules)
 				{
@@ -870,7 +870,7 @@ namespace UnrealBuildTool
 					// Use shared or explicit PCHs
 					return PCHUsageMode.UseExplicitOrSharedPCHs;
 				}
-				else if (Plugin != null)
+				else if (_plugin != null)
 				{
 					// Older plugins use shared PCHs by default, since they aren't typically large enough to warrant their own PCH.
 					return PCHUsageMode.UseSharedPCHs;
@@ -881,9 +881,9 @@ namespace UnrealBuildTool
 					return PCHUsageMode.NoSharedPCHs;
 				}
 			}
-			set => PCHUsagePrivate = value;
+			set => _pchUsagePrivate = value;
 		}
-		private PCHUsageMode? PCHUsagePrivate;
+		private PCHUsageMode? _pchUsagePrivate;
 
 		/// <summary>
 		/// Whether this module should be treated as an engine module (eg. using engine definitions, PCHs, compiled with optimizations enabled in DebugGame configurations, etc...).
@@ -911,40 +911,40 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool bValidateFormatStrings
 		{
-			get => bValidateFormatStringsPrivate ?? (bTreatAsEngineModule || Target.bValidateFormatStrings);
-			set => bValidateFormatStringsPrivate = value;
+			get => _bValidateFormatStringsPrivate ?? (bTreatAsEngineModule || Target.bValidateFormatStrings);
+			set => _bValidateFormatStringsPrivate = value;
 		}
-		private bool? bValidateFormatStringsPrivate;
+		private bool? _bValidateFormatStringsPrivate;
 
 		/// <summary>
 		/// Emits deprecated warnings\errors for internal API usage for non-engine modules 
 		/// </summary>
 		public bool bValidateInternalApi
 		{
-			get => bValidateInternalApiPrivate ?? !bTreatAsEngineModule;
-			set => bValidateInternalApiPrivate = value;
+			get => _bValidateInternalApiPrivate ?? !bTreatAsEngineModule;
+			set => _bValidateInternalApiPrivate = value;
 		}
-		private bool? bValidateInternalApiPrivate;
+		private bool? _bValidateInternalApiPrivate;
 
 		/// <summary>
 		/// Emits deprecated warnings\errors for experimental API usage for non-engine modules 
 		/// </summary>
 		public bool bValidateExperimentalApi
 		{
-			get => bValidateExperimentalApiPrivate ?? !bTreatAsEngineModule;
-			set => bValidateExperimentalApiPrivate = value;
+			get => _bValidateExperimentalApiPrivate ?? !bTreatAsEngineModule;
+			set => _bValidateExperimentalApiPrivate = value;
 		}
-		private bool? bValidateExperimentalApiPrivate;
+		private bool? _bValidateExperimentalApiPrivate;
 
 		/// <summary>
 		/// Which engine version's build settings to use by default. 
 		/// </summary>
 		public BuildSettingsVersion DefaultBuildSettings
 		{
-			get => DefaultBuildSettingsPrivate ?? Target.DefaultBuildSettings;
-			set => DefaultBuildSettingsPrivate = value;
+			get => _defaultBuildSettingsPrivate ?? Target.DefaultBuildSettings;
+			set => _defaultBuildSettingsPrivate = value;
 		}
-		private BuildSettingsVersion? DefaultBuildSettingsPrivate;
+		private BuildSettingsVersion? _defaultBuildSettingsPrivate;
 
 		/// <summary>
 		/// What version of include order to use when compiling this module. Can be overridden via -ForceIncludeOrder on the command line or in a module's rules.
@@ -961,11 +961,11 @@ namespace UnrealBuildTool
 				{
 					return EngineIncludeOrderVersion.Latest;
 				}
-				return IncludeOrderVersionPrivate ?? Target.IncludeOrderVersion;
+				return _includeOrderVersionPrivate ?? Target.IncludeOrderVersion;
 			}
-			set => IncludeOrderVersionPrivate = value;
+			set => _includeOrderVersionPrivate = value;
 		}
-		private EngineIncludeOrderVersion? IncludeOrderVersionPrivate;
+		private EngineIncludeOrderVersion? _includeOrderVersionPrivate;
 
 		/// <summary>
 		/// Use run time type information
@@ -978,10 +978,10 @@ namespace UnrealBuildTool
 		/// <seealso href="https://learn.microsoft.com/en-us/cpp/build/reference/zc-inline-remove-unreferenced-comdat">zc-inline-remove-unreferenced-comdat</seealso>
 		public bool bVcRemoveUnreferencedComdat
 		{
-			get => bVcRemoveUnreferencedComdatPrivate ?? Target.WindowsPlatform.bStrictInlineConformance;
-			set => bVcRemoveUnreferencedComdatPrivate = value;
+			get => _bVcRemoveUnreferencedComdatPrivate ?? Target.WindowsPlatform.bStrictInlineConformance;
+			set => _bVcRemoveUnreferencedComdatPrivate = value;
 		}
-		private bool? bVcRemoveUnreferencedComdatPrivate;
+		private bool? _bVcRemoveUnreferencedComdatPrivate;
 
 		/// <summary>
 		/// Enable code coverage compilation/linking support.
@@ -1044,10 +1044,10 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool bStaticAnalyzerExtensions
 		{
-			get => !bDisableStaticAnalysis && (bStaticAnalyzerExtensionsPrivate ?? Target.bStaticAnalyzerExtensions);
-			set => bStaticAnalyzerExtensionsPrivate = value;
+			get => !bDisableStaticAnalysis && (_bStaticAnalyzerExtensionsPrivate ?? Target.bStaticAnalyzerExtensions);
+			set => _bStaticAnalyzerExtensionsPrivate = value;
 		}
-		bool? bStaticAnalyzerExtensionsPrivate = null;
+		bool? _bStaticAnalyzerExtensionsPrivate = null;
 
 		/// <summary>
 		/// The static analyzer rulesets that should be used to filter warnings. This is only supported for MSVC.
@@ -1075,7 +1075,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public HashSet<string> StaticAnalyzerDisabledCheckers { get; } = []; // This is set to DefaultStaticAnalyzerDisabledCheckers if static analyzer is set on target
 
-		private static readonly HashSet<string> DefaultStaticAnalyzerDisabledCheckers = [
+		private static readonly HashSet<string> s_defaultStaticAnalyzerDisabledCheckers = [
 			// Work in progress, remove disabled checkers as all warnings are fixed
 			"core.BitwiseShift",
 			"core.CallAndMessage",
@@ -1110,15 +1110,15 @@ namespace UnrealBuildTool
 		/// </summary>
 		public HashSet<string> StaticAnalyzerPVSDisabledErrors { get; } = [];
 
-		private bool? bUseUnityOverride;
+		private bool? _bUseUnityOverride;
 		/// <summary>
 		/// If unity builds are enabled this can be used to override if this specific module will build using Unity.
 		/// This is set using the per module configurations in BuildConfiguration.
 		/// </summary>
 		public bool bUseUnity
 		{
-			set => bUseUnityOverride = value;
-			get => bUseUnityOverride ?? Target.DisableUnityBuildForModules?.Contains(Name) != true;
+			set => _bUseUnityOverride = value;
+			get => _bUseUnityOverride ?? Target.DisableUnityBuildForModules?.Contains(Name) != true;
 		}
 
 		/// <summary>
@@ -1233,7 +1233,7 @@ namespace UnrealBuildTool
 		{
 			get => AutoRTFM.DefaultMode != AutoRTFMMode.Enabled;
 			set => AutoRTFM.DefaultMode = value
-				? (bInjectAutoRTFMAttributeDisablesPrivate ? AutoRTFMMode.Disabled : AutoRTFMMode.Uninstrumented)
+				? (_bInjectAutoRTFMAttributeDisablesPrivate ? AutoRTFMMode.Disabled : AutoRTFMMode.Uninstrumented)
 				: AutoRTFMMode.Enabled;
 		}
 
@@ -1252,14 +1252,14 @@ namespace UnrealBuildTool
 				// Remembered separately so that the two properties reach the same mode whichever order a
 				// .Build.cs sets them in, and so that setting this one alone does not start instrumenting a
 				// module that has not asked to be uninstrumented.
-				bInjectAutoRTFMAttributeDisablesPrivate = value;
+				_bInjectAutoRTFMAttributeDisablesPrivate = value;
 				if (AutoRTFM.DefaultMode != AutoRTFMMode.Enabled)
 				{
 					AutoRTFM.DefaultMode = value ? AutoRTFMMode.Disabled : AutoRTFMMode.Uninstrumented;
 				}
 			}
 		}
-		private bool bInjectAutoRTFMAttributeDisablesPrivate;
+		private bool _bInjectAutoRTFMAttributeDisablesPrivate;
 
 		/// <summary>
 		/// If true, autogenerated functions of USTRUCTS are always exported
@@ -1370,7 +1370,7 @@ namespace UnrealBuildTool
 		/// <returns>Directory where the module lives</returns>
 		public string GetModuleDirectory(string moduleName)
 		{
-			FileReference? moduleFileReference = RulesAssembly.GetModuleFileName(moduleName)
+			FileReference? moduleFileReference = _rulesAssembly.GetModuleFileName(moduleName)
 				?? throw new CompilationResultException(CompilationResult.RulesError, KnownLogEvents.RulesAssembly, "Could not find a module named '{ModuleName}'.", moduleName);
 			return moduleFileReference.Directory.FullName;
 		}
@@ -1545,10 +1545,10 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool bLegacyPublicIncludePaths
 		{
-			set => bLegacyPublicIncludePathsPrivate = value;
-			get => bLegacyPublicIncludePathsPrivate ?? ((DefaultBuildSettings < BuildSettingsVersion.V2) && Target.bLegacyPublicIncludePaths);
+			set => _bLegacyPublicIncludePathsPrivate = value;
+			get => _bLegacyPublicIncludePathsPrivate ?? ((DefaultBuildSettings < BuildSettingsVersion.V2) && Target.bLegacyPublicIncludePaths);
 		}
-		private bool? bLegacyPublicIncludePathsPrivate;
+		private bool? _bLegacyPublicIncludePathsPrivate;
 
 		/// <summary>
 		/// Whether this module qualifies included headers from other modules relative to the parent directory. This reduces the number
@@ -1556,10 +1556,10 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool bLegacyParentIncludePaths
 		{
-			set => bLegacyParentIncludePathsPrivate = value;
-			get => bLegacyParentIncludePathsPrivate ?? ((DefaultBuildSettings < BuildSettingsVersion.V3) && Target.bLegacyParentIncludePaths);
+			set => _bLegacyParentIncludePathsPrivate = value;
+			get => _bLegacyParentIncludePathsPrivate ?? ((DefaultBuildSettings < BuildSettingsVersion.V3) && Target.bLegacyParentIncludePaths);
 		}
-		private bool? bLegacyParentIncludePathsPrivate;
+		private bool? _bLegacyParentIncludePathsPrivate;
 
 		/// <summary>
 		/// Whether circular dependencies will be validated against the allow list
@@ -1612,9 +1612,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Property for the directory containing this plugin. Useful for adding paths to third party dependencies.
 		/// </summary>
-		public string PluginDirectory => Plugin == null
+		public string PluginDirectory => _plugin == null
 					? throw new CompilationResultException(CompilationResult.RulesError, KnownLogEvents.RulesAssembly, "Module '{ModuleName}' does not belong to a plugin; PluginDirectory property is invalid.", Name)
-					: Plugin.Directory.FullName;
+					: _plugin.Directory.FullName;
 
 		/// <summary>
 		/// Property for the directory containing this module. Useful for adding paths to third party dependencies.
@@ -1664,7 +1664,7 @@ namespace UnrealBuildTool
 		{
 			if (target.StaticAnalyzer != StaticAnalyzer.None)
 			{
-				StaticAnalyzerDisabledCheckers = [.. DefaultStaticAnalyzerDisabledCheckers];
+				StaticAnalyzerDisabledCheckers = [.. s_defaultStaticAnalyzerDisabledCheckers];
 			}
 
 			Target = target;
@@ -1944,7 +1944,7 @@ namespace UnrealBuildTool
 			if (!isPlatformExtension)
 			{
 				HashSet<UnrealTargetPlatform>? supportedPlatforms = GetSupportedPlatformsByAttribute(moduleType);
-				string ModuleName = moduleType.Name;
+				string moduleName = moduleType.Name;
 				if (supportedPlatforms != null && !supportedPlatforms.Contains(targetRules.Platform))
 				{
 					invalidReason = $"Platform '{targetRules.Platform}'";
@@ -1975,24 +1975,24 @@ namespace UnrealBuildTool
 					return false;
 				}
 
-				foreach (DirectoryReference ExtensionDir in Unreal.GetExtensionDirs(Unreal.EngineDirectory))
+				foreach (DirectoryReference extensionDir in Unreal.GetExtensionDirs(Unreal.EngineDirectory))
 				{
 					// Check if an engine Developer module is referenced
 					if (targetRules.Configuration == UnrealTargetConfiguration.Shipping && targetRules.bCheckLicenseViolations && module.IsRedistributableOverride == null)
 					{
-						DirectoryReference SourceDeveloperDir = DirectoryReference.Combine(ExtensionDir, "Source/Developer");
-						if (module.File.IsUnderDirectory(SourceDeveloperDir))
+						DirectoryReference sourceDeveloperDir = DirectoryReference.Combine(extensionDir, "Source/Developer");
+						if (module.File.IsUnderDirectory(sourceDeveloperDir))
 						{
-							invalidReason = $"Non-Redistributable (rules file located under '{SourceDeveloperDir.MakeRelativeTo(Unreal.RootDirectory)}')";
+							invalidReason = $"Non-Redistributable (rules file located under '{sourceDeveloperDir.MakeRelativeTo(Unreal.RootDirectory)}')";
 							return false;
 						}
 					}
 
 					// Check if an engine Editor module is referenced
-					DirectoryReference SourceEditorDir = DirectoryReference.Combine(ExtensionDir, "Source/Editor");
-					if (module.File.IsUnderDirectory(SourceEditorDir))
+					DirectoryReference sourceEditorDir = DirectoryReference.Combine(extensionDir, "Source/Editor");
+					if (module.File.IsUnderDirectory(sourceEditorDir))
 					{
-						invalidReason = $"Editor module for target type '{targetRules.Type}' (rules file located under '{SourceEditorDir.MakeRelativeTo(Unreal.RootDirectory)}')";
+						invalidReason = $"Editor module for target type '{targetRules.Type}' (rules file located under '{sourceEditorDir.MakeRelativeTo(Unreal.RootDirectory)}')";
 						return false;
 					}
 				}
@@ -2015,7 +2015,7 @@ namespace UnrealBuildTool
 					case PrecompileTargetsType.None:
 						return false;
 					case PrecompileTargetsType.Default:
-						return (Target.Type == TargetType.Editor || !Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Source/Developer").Any(dir => rulesFile.IsUnderDirectory(dir)) || Plugin != null);
+						return (Target.Type == TargetType.Editor || !Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Source/Developer").Any(dir => rulesFile.IsUnderDirectory(dir)) || _plugin != null);
 					case PrecompileTargetsType.Game:
 						return (Target.Type == TargetType.Client || Target.Type == TargetType.Server || Target.Type == TargetType.Game);
 					case PrecompileTargetsType.Editor:
@@ -2049,7 +2049,7 @@ namespace UnrealBuildTool
 			// figure out what platforms/groups aren't allowed with this opted in list
 			List<string>? disallowedPlatformsAndGroups = (bOnlyValid && Target.OptedInModulePlatforms != null) ? Utils.MakeListOfUnsupportedPlatforms([.. Target.OptedInModulePlatforms], false, Logger) : null;
 
-			foreach (Type moduleType in RulesAssembly.GetTypes()
+			foreach (Type moduleType in _rulesAssembly.GetTypes()
 				.Where(t => t.IsSubclassOf(typeof(ModuleRules)) && t.IsDefined(typeof(ModuleGroupsAttribute), true))
 				.Where(t => !bOnlyValid || IsValidForTarget(t, Target, out string? _))
 				)
@@ -2057,7 +2057,7 @@ namespace UnrealBuildTool
 				// check if the module file is disallowed
 				if (disallowedPlatformsAndGroups != null)
 				{
-					FileReference? moduleFileName = RulesAssembly.GetModuleFileName(moduleType.Name);
+					FileReference? moduleFileName = _rulesAssembly.GetModuleFileName(moduleType.Name);
 					if (moduleFileName != null)
 					{
 						if (moduleFileName.ContainsAnyNames(disallowedPlatformsAndGroups, Unreal.EngineDirectory) ||
@@ -2087,12 +2087,12 @@ namespace UnrealBuildTool
 			// figure out what platforms/groups aren't allowed with this opted in list
 			List<string>? disallowedPlatformsAndGroups = (bOnlyValid && Target.OptedInModulePlatforms != null) ? Utils.MakeListOfUnsupportedPlatforms([.. Target.OptedInModulePlatforms], false, Logger) : null;
 
-			foreach (Type moduleType in RulesAssembly.GetTypes()
+			foreach (Type moduleType in _rulesAssembly.GetTypes()
 				.Where(t => t.IsSubclassOf(typeof(ModuleRules)) && t.IsDefined(typeof(FileSetWatchAttribute), true))
 				.Where(t => !bOnlyValid || IsValidForTarget(t, Target, out string? _))
 				)
 			{
-				FileReference? moduleFileName = RulesAssembly.GetModuleFileName(moduleType.Name);
+				FileReference? moduleFileName = _rulesAssembly.GetModuleFileName(moduleType.Name);
 				if (moduleFileName == null)
 				{
 					continue;
@@ -2210,11 +2210,11 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool bForceIncludeTestsFolder
 		{
-			get => bForceIncludeTestsFolderPrivate ?? Target.IncludeTestsFolder;
-			set => bForceIncludeTestsFolderPrivate = value;
+			get => _bForceIncludeTestsFolderPrivate ?? Target.IncludeTestsFolder;
+			set => _bForceIncludeTestsFolderPrivate = value;
 		}
 
-		private bool? bForceIncludeTestsFolderPrivate;
+		private bool? _bForceIncludeTestsFolderPrivate;
 
 		/// <summary>
 		/// Gets or sets a value indicating whether the files in the tests folder, and the code generated from them, are
@@ -2222,24 +2222,24 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool bSeparateUnityFilesForTestsFolder
 		{
-			get => bSeparateUnityFilesForTestsFolderPrivate ?? Target.bSeparateUnityFilesForTestsFolder;
-			set => bSeparateUnityFilesForTestsFolderPrivate = value;
+			get => _bSeparateUnityFilesForTestsFolderPrivate ?? Target.bSeparateUnityFilesForTestsFolder;
+			set => _bSeparateUnityFilesForTestsFolderPrivate = value;
 		}
 
-		private bool? bSeparateUnityFilesForTestsFolderPrivate;
+		private bool? _bSeparateUnityFilesForTestsFolderPrivate;
 
 		/// <summary>
 		/// Returns the module directory for a given subclass of the module (platform extensions add subclasses of ModuleRules to add in platform-specific settings)
 		/// </summary>
 		/// <param name="type">typeof the subclass</param>
 		/// <returns>Directory where the subclass's .Build.cs lives, or null if not found</returns>
-		public DirectoryReference? GetModuleDirectoryForSubClass(Type type) => DirectoriesForModuleSubClasses.TryGetValue(type, out DirectoryReference? directory) ? directory : null;
+		public DirectoryReference? GetModuleDirectoryForSubClass(Type type) => _directoriesForModuleSubClasses.TryGetValue(type, out DirectoryReference? directory) ? directory : null;
 
 		/// <summary>
 		/// Returns the directories for all subclasses of this module, as well as any additional directories specified by the rules
 		/// </summary>
 		/// <returns>List of directories, or null if none were added</returns>
-		public DirectoryReference[] GetAllModuleDirectories() => [.. DirectoriesForModuleSubClasses.Values, .. AdditionalModuleDirectories];
+		public DirectoryReference[] GetAllModuleDirectories() => [.. _directoriesForModuleSubClasses.Values, .. AdditionalModuleDirectories];
 
 		/// <summary>
 		/// Adds an additional module directory, if it exists (useful for NotForLicensees/NoRedist)

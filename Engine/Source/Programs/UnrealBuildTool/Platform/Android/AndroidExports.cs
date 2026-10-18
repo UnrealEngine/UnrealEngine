@@ -92,15 +92,15 @@ namespace UnrealBuildTool
 	/// </summary>
 	public static class AndroidExports
 	{
-		private static AndroidToolChain? CachedToolChain;
-		private static AndroidToolChain GetToolChain(FileReference? ProjectFile, ILogger Logger)
+		private static AndroidToolChain? s_cachedToolChain;
+		private static AndroidToolChain GetToolChain(FileReference? projectFile, ILogger logger)
 		{
-			if (CachedToolChain == null || !CachedToolChain.Equals(ProjectFile, Logger))
+			if (s_cachedToolChain == null || !s_cachedToolChain.Equals(projectFile, logger))
 			{
-				CachedToolChain = new AndroidToolChain(ProjectFile, Logger);
+				s_cachedToolChain = new AndroidToolChain(projectFile, logger);
 			}
 
-			return CachedToolChain;
+			return s_cachedToolChain;
 		}
 
 		/// <summary>
@@ -143,7 +143,7 @@ namespace UnrealBuildTool
 		public static void StripSymbols(FileReference SourceFile, FileReference TargetFile, ILogger Logger, bool bStripAll = false)
 		{
 			// This forces ToolChain's static init to run, which will populate the strip binary paths
-			if (CachedToolChain == null)
+			if (s_cachedToolChain == null)
 			{
 				GetToolChain(null, Logger);
 			}

@@ -174,31 +174,31 @@ namespace UnrealBuildTool
 			RawObject.TryGetBoolField("DisableEnginePluginsByDefault", out DisableEnginePluginsByDefault);
 
 			// Read the modules
-			JsonObject[]? ModulesArray;
-			if (RawObject.TryGetObjectArrayField("Modules", out ModulesArray))
+			JsonObject[]? modulesArray;
+			if (RawObject.TryGetObjectArrayField("Modules", out modulesArray))
 			{
-				Modules = Array.ConvertAll(ModulesArray, x => ModuleDescriptor.FromJsonObject(x, JsonFilePath));
+				Modules = Array.ConvertAll(modulesArray, x => ModuleDescriptor.FromJsonObject(x, JsonFilePath));
 			}
 
 			// Read the plugins
-			JsonObject[]? PluginsArray;
-			if (RawObject.TryGetObjectArrayField("Plugins", out PluginsArray))
+			JsonObject[]? pluginsArray;
+			if (RawObject.TryGetObjectArrayField("Plugins", out pluginsArray))
 			{
-				Plugins = Array.ConvertAll(PluginsArray, x => PluginReferenceDescriptor.FromJsonObject(x));
+				Plugins = Array.ConvertAll(pluginsArray, x => PluginReferenceDescriptor.FromJsonObject(x));
 			}
 
 			// Read the additional root directories
-			string[]? RootDirectoryStrings;
-			if (RawObject.TryGetStringArrayField("AdditionalRootDirectories", out RootDirectoryStrings))
+			string[]? rootDirectoryStrings;
+			if (RawObject.TryGetStringArrayField("AdditionalRootDirectories", out rootDirectoryStrings))
 			{
-				AdditionalRootDirectories.AddRange(RootDirectoryStrings.Select(x => DirectoryReference.Combine(BaseDir, x)));
+				AdditionalRootDirectories.AddRange(rootDirectoryStrings.Select(x => DirectoryReference.Combine(BaseDir, x)));
 			}
 
 			// Read the additional plugin directories
-			string[]? PluginDirectoryStrings;
-			if (RawObject.TryGetStringArrayField("AdditionalPluginDirectories", out PluginDirectoryStrings))
+			string[]? pluginDirectoryStrings;
+			if (RawObject.TryGetStringArrayField("AdditionalPluginDirectories", out pluginDirectoryStrings))
 			{
-				AdditionalPluginDirectories.AddRange(PluginDirectoryStrings.Select(x => DirectoryReference.Combine(BaseDir, x)));
+				AdditionalPluginDirectories.AddRange(pluginDirectoryStrings.Select(x => DirectoryReference.Combine(BaseDir, x)));
 			}
 
 			// Read the target platforms
@@ -224,17 +224,17 @@ namespace UnrealBuildTool
 		{
 			try
 			{
-				JsonObject RawObject = JsonObject.Read(FileName);
+				JsonObject rawObject = JsonObject.Read(FileName);
 
-				ProjectDescriptor Descriptor = new(RawObject, FileName.Directory, FileName);
-				if (Descriptor.Modules != null)
+				ProjectDescriptor descriptor = new(rawObject, FileName.Directory, FileName);
+				if (descriptor.Modules != null)
 				{
-					foreach (ModuleDescriptor Module in Descriptor.Modules)
+					foreach (ModuleDescriptor module in descriptor.Modules)
 					{
-						Module.Validate(FileName);
+						module.Validate(FileName);
 					}
 				}
-				return Descriptor;
+				return descriptor;
 			}
 			catch (JsonException ex)
 			{
@@ -253,23 +253,23 @@ namespace UnrealBuildTool
 		/// <returns>New plugin descriptor</returns>
 		public static ProjectDescriptor FromDirectory(DirectoryReference DirectoryName)
 		{
-			FileReference ProjectFile = FileReference.Combine(DirectoryName, DirectoryName.GetDirectoryName() + ".uproject");
-			if (FileReference.Exists(ProjectFile))
+			FileReference projectFile = FileReference.Combine(DirectoryName, DirectoryName.GetDirectoryName() + ".uproject");
+			if (FileReference.Exists(projectFile))
 			{
-				return ProjectDescriptor.FromFile(ProjectFile);
+				return ProjectDescriptor.FromFile(projectFile);
 			}
 
 			// find any uproject file, in case the name doesn't match
-			List<FileReference> FoundProjects = [.. DirectoryReference.EnumerateFiles(DirectoryName, "*.uproject", SearchOption.TopDirectoryOnly)];
-			if (FoundProjects.Count == 0)
+			List<FileReference> foundProjects = [.. DirectoryReference.EnumerateFiles(DirectoryName, "*.uproject", SearchOption.TopDirectoryOnly)];
+			if (foundProjects.Count == 0)
 			{
 				throw new FileNotFoundException($"Unable to find a .uproject file in {DirectoryName}");
 			}
-			if (FoundProjects.Count > 1)
+			if (foundProjects.Count > 1)
 			{
-				Log.TraceWarningOnce("Found multiple uproject files in {0}, choosing {1}", DirectoryName, FoundProjects[0].GetFileName());
+				Log.TraceWarningOnce("Found multiple uproject files in {0}, choosing {1}", DirectoryName, foundProjects[0].GetFileName());
 			}
-			return ProjectDescriptor.FromFile(FoundProjects[0]);
+			return ProjectDescriptor.FromFile(foundProjects[0]);
 		}
 
 		/// <summary>
@@ -291,11 +291,11 @@ namespace UnrealBuildTool
 		/// <param name="FileName">The filename to write to</param>
 		public void Save(FileReference FileName)
 		{
-			using (JsonWriter Writer = new(FileName))
+			using (JsonWriter writer = new(FileName))
 			{
-				Writer.WriteObjectStart();
-				Write(Writer, FileName.Directory);
-				Writer.WriteObjectEnd();
+				writer.WriteObjectStart();
+				Write(writer, FileName.Directory);
+				writer.WriteObjectEnd();
 			}
 		}
 

@@ -14,17 +14,17 @@ namespace UnrealBuildTool
 			public string Filename;
 			public List<string> Dependencies;
 
-			public AndroidAAREntry(string InBaseName, string InVersion, string InFilename)
+			public AndroidAAREntry(string inBaseName, string inVersion, string inFilename)
 			{
-				BaseName = InBaseName;
-				Version = InVersion;
-				Filename = InFilename;
+				BaseName = inBaseName;
+				Version = inVersion;
+				Filename = inFilename;
 				Dependencies = [];
 			}
 
-			public void AddDependency(string InBaseName)
+			public void AddDependency(string inBaseName)
 			{
-				Dependencies.Add(InBaseName);  // + "-" + InVersion);  will replace version with latest
+				Dependencies.Add(inBaseName);  // + "-" + InVersion);  will replace version with latest
 			}
 
 			public void ClearDependencies()
@@ -35,7 +35,7 @@ namespace UnrealBuildTool
 
 		public readonly List<string> Repositories;
 		public readonly List<AndroidAAREntry> AARList;
-		private readonly List<AndroidAAREntry> JARList;
+		private readonly List<AndroidAAREntry> _jarList;
 
 		/// <summary>
 		/// Handler for AAR and JAR dependency determination and staging
@@ -44,91 +44,91 @@ namespace UnrealBuildTool
 		{
 			Repositories = [];
 			AARList = [];
-			JARList = [];
+			_jarList = [];
 		}
 
 		/// <summary>
 		/// Add a new respository path to search for AAR and JAR files
 		/// </summary>
-		/// <param name="RepositoryPath">Directory containing the repository</param>
-		/// <param name="Logger">Logger for output</param>
-		public void AddRepository(string RepositoryPath, ILogger Logger)
+		/// <param name="repositoryPath">Directory containing the repository</param>
+		/// <param name="logger">Logger for output</param>
+		public void AddRepository(string repositoryPath, ILogger logger)
 		{
-			if (Directory.Exists(RepositoryPath))
+			if (Directory.Exists(repositoryPath))
 			{
-				Logger.LogInformation("Added repository: {RepositoryPath}", RepositoryPath);
-				Repositories!.Add(RepositoryPath);
+				logger.LogInformation("Added repository: {RepositoryPath}", repositoryPath);
+				Repositories!.Add(repositoryPath);
 			}
 			else
 			{
-				Logger.LogWarning("AddRepository: Directory {RepositoryPath} not found!", RepositoryPath);
+				logger.LogWarning("AddRepository: Directory {RepositoryPath} not found!", repositoryPath);
 			}
 		}
 
 		/// <summary>
 		/// Add new respository paths to search for AAR and JAR files (recursive)
 		/// </summary>
-		/// <param name="RepositoryPath">Root directory containing the repository</param>
-		/// <param name="SearchPattern">Search pattern to match</param>
-		/// <param name="Logger">Logger for output</param>
-		public void AddRepositories(string RepositoryPath, string SearchPattern, ILogger Logger)
+		/// <param name="repositoryPath">Root directory containing the repository</param>
+		/// <param name="searchPattern">Search pattern to match</param>
+		/// <param name="logger">Logger for output</param>
+		public void AddRepositories(string repositoryPath, string searchPattern, ILogger logger)
 		{
-			if (Directory.Exists(RepositoryPath))
+			if (Directory.Exists(repositoryPath))
 			{
-				List<string> ToCheck = [RepositoryPath];
-				while (ToCheck.Count > 0)
+				List<string> toCheck = [repositoryPath];
+				while (toCheck.Count > 0)
 				{
-					int LastIndex = ToCheck.Count - 1;
-					string CurrentDir = ToCheck[LastIndex];
-					ToCheck.RemoveAt(LastIndex);
-					foreach (string SearchPath in Directory.GetDirectories(CurrentDir))
+					int lastIndex = toCheck.Count - 1;
+					string currentDir = toCheck[lastIndex];
+					toCheck.RemoveAt(lastIndex);
+					foreach (string searchPath in Directory.GetDirectories(currentDir))
 					{
-						if (SearchPath.Contains(SearchPattern, StringComparison.Ordinal))
+						if (searchPath.Contains(searchPattern, StringComparison.Ordinal))
 						{
-							Logger.LogInformation("Added repository: {SearchPath}", SearchPath);
-							Repositories!.Add(SearchPath);
+							logger.LogInformation("Added repository: {SearchPath}", searchPath);
+							Repositories!.Add(searchPath);
 						}
 						else
 						{
-							ToCheck.Add(SearchPath);
+							toCheck.Add(searchPath);
 						}
 					}
 				}
 			}
 			else
 			{
-				Logger.LogInformation("AddRepositories: Directory {RepositoryPath} not found; ignored", RepositoryPath);
+				logger.LogInformation("AddRepositories: Directory {RepositoryPath} not found; ignored", repositoryPath);
 			}
 		}
 
-		private static string GetElementValue(XElement SourceElement, XName ElementName, string DefaultValue)
+		private static string GetElementValue(XElement sourceElement, XName elementName, string defaultValue)
 		{
-			XElement? Element = SourceElement.Element(ElementName);
-			return (Element != null) ? Element.Value : DefaultValue;
+			XElement? element = sourceElement.Element(elementName);
+			return (element != null) ? element.Value : defaultValue;
 		}
 
-		private string? FindPackageFile(string PackageName, string BaseName, string Version)
+		private string? FindPackageFile(string packageName, string baseName, string version)
 		{
-			string[] Sections = PackageName.Split('.');
-			string PackagePath = Path.Combine(Sections);
+			string[] sections = packageName.Split('.');
+			string packagePath = Path.Combine(sections);
 
-			foreach (string Repository in Repositories!)
+			foreach (string repository in Repositories!)
 			{
-				string PackageDirectory = Path.Combine(Repository, PackagePath, BaseName, Version);
+				string packageDirectory = Path.Combine(repository, packagePath, baseName, version);
 
-				if (Directory.Exists(PackageDirectory))
+				if (Directory.Exists(packageDirectory))
 				{
-					return PackageDirectory;
+					return packageDirectory;
 				}
 			}
 
 			return null;
 		}
-		private static bool HasAnyVersionCharacters(string InValue)
+		private static bool HasAnyVersionCharacters(string inValue)
 		{
-			for (int Index = 0; Index < InValue.Length; Index++)
+			for (int index = 0; index < inValue.Length; index++)
 			{
-				char c = InValue[Index];
+				char c = inValue[index];
 				if (c == '.' || (c >= '0' && c <= '9'))
 				{
 					return true;
@@ -137,11 +137,11 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		private static bool HasOnlyVersionCharacters(string InValue)
+		private static bool HasOnlyVersionCharacters(string inValue)
 		{
-			for (int Index = 0; Index < InValue.Length; Index++)
+			for (int index = 0; index < inValue.Length; index++)
 			{
-				char c = InValue[Index];
+				char c = inValue[index];
 				if (c != '.' && !(c >= '0' && c <= '9'))
 				{
 					return false;
@@ -150,167 +150,167 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		private static uint GetVersionValue(string VersionString)
+		private static uint GetVersionValue(string versionString)
 		{
 			// read up to 4 sections (ie. 20.0.3.5), first section most significant
 			// each section assumed to be 0 to 255 range
-			uint Value = 0;
+			uint value = 0;
 			try
 			{
-				string[] Sections = VersionString.Split(".".ToCharArray());
-				Value |= (Sections.Length > 0) ? (UInt32.Parse(Sections[0]) << 24) : 0;
-				Value |= (Sections.Length > 1) ? (UInt32.Parse(Sections[1]) << 16) : 0;
-				Value |= (Sections.Length > 2) ? (UInt32.Parse(Sections[2]) << 8) : 0;
-				Value |= (Sections.Length > 3) ? UInt32.Parse(Sections[3]) : 0;
+				string[] sections = versionString.Split(".".ToCharArray());
+				value |= (sections.Length > 0) ? (UInt32.Parse(sections[0]) << 24) : 0;
+				value |= (sections.Length > 1) ? (UInt32.Parse(sections[1]) << 16) : 0;
+				value |= (sections.Length > 2) ? (UInt32.Parse(sections[2]) << 8) : 0;
+				value |= (sections.Length > 3) ? UInt32.Parse(sections[3]) : 0;
 			}
 			catch (Exception)
 			{
 				// ignore poorly formed version
 			}
-			return Value;
+			return value;
 		}
 
 		// clean up the version (Maven version info here: https://docs.oracle.com/middleware/1212/core/MAVEN/maven_version.htm)
 		// only going to handle a few cases, not proper ranges (keeps the rightmost valid version which should be highest)
 		// will still return something but will include an error in log, but don't want to throw an exception
-		private static string CleanupVersion(string Filename, string InVersion, ILogger Logger)
+		private static string CleanupVersion(string filename, string inVersion, ILogger logger)
 		{
-			string WorkVersion = InVersion;
+			string workVersion = inVersion;
 
 			// if has commas, keep the rightmost part with actual numbers
-			if (WorkVersion.Contains(',', StringComparison.Ordinal))
+			if (workVersion.Contains(',', StringComparison.Ordinal))
 			{
-				string[] CommaParts = WorkVersion.Split(',');
-				WorkVersion = "";
-				for (int Index = CommaParts.Length - 1; Index >= 0; Index--)
+				string[] commaParts = workVersion.Split(',');
+				workVersion = "";
+				for (int index = commaParts.Length - 1; index >= 0; index--)
 				{
-					if (HasAnyVersionCharacters(CommaParts[Index]))
+					if (HasAnyVersionCharacters(commaParts[index]))
 					{
-						WorkVersion = CommaParts[Index];
+						workVersion = commaParts[index];
 						break;
 					}
 				}
 			}
 
 			// if not left with a possibly valid number, stop
-			if (!HasAnyVersionCharacters(WorkVersion))
+			if (!HasAnyVersionCharacters(workVersion))
 			{
-				Logger.LogError("AAR Dependency file {Filename} version unknown! {InVersion}", Filename, InVersion);
-				return InVersion;
+				logger.LogError("AAR Dependency file {Filename} version unknown! {InVersion}", filename, inVersion);
+				return inVersion;
 			}
 
 			// just remove any parens or brackets left
-			WorkVersion = WorkVersion
+			workVersion = workVersion
 				.Replace("(", "", StringComparison.Ordinal)
 				.Replace(")", "", StringComparison.Ordinal)
 				.Replace("[", "", StringComparison.Ordinal)
 				.Replace("]", "", StringComparison.Ordinal);
 
 			// just return it if now looks value
-			if (HasOnlyVersionCharacters(WorkVersion))
+			if (HasOnlyVersionCharacters(workVersion))
 			{
-				return WorkVersion;
+				return workVersion;
 			}
 
 			// give an error, not likely going to work, though
-			Logger.LogError("AAR Dependency file {Filename} version unknown! {InVersion}", Filename, InVersion);
-			return InVersion;
+			logger.LogError("AAR Dependency file {Filename} version unknown! {InVersion}", filename, inVersion);
+			return inVersion;
 		}
 
 		/// <summary>
 		/// Adds a new required JAR file and resolves dependencies
 		/// </summary>
-		/// <param name="PackageName">Name of the package the JAR belongs to in repository</param>
-		/// <param name="BaseName">Directory in repository containing the JAR</param>
-		/// <param name="Version">Version of the AAR to use</param>
-		/// <param name="Logger">Logger instance</param>
-		public void AddNewJAR(string PackageName, string BaseName, string Version, ILogger Logger)
+		/// <param name="packageName">Name of the package the JAR belongs to in repository</param>
+		/// <param name="baseName">Directory in repository containing the JAR</param>
+		/// <param name="version">Version of the AAR to use</param>
+		/// <param name="logger">Logger instance</param>
+		public void AddNewJAR(string packageName, string baseName, string version, ILogger logger)
 		{
-			string? BasePath = FindPackageFile(PackageName, BaseName, Version);
-			if (BasePath == null)
+			string? basePath = FindPackageFile(packageName, baseName, version);
+			if (basePath == null)
 			{
-				Logger.LogError("AAR: Unable to find package {Package}!", PackageName + "/" + BaseName);
+				logger.LogError("AAR: Unable to find package {Package}!", packageName + "/" + baseName);
 				return;
 			}
-			string BaseFilename = Path.Combine(BasePath, BaseName + "-" + Version);
+			string baseFilename = Path.Combine(basePath, baseName + "-" + version);
 
 			// Check if already added
-			uint NewVersionValue = GetVersionValue(Version);
-			for (int JARIndex = 0; JARIndex < JARList!.Count; JARIndex++)
+			uint newVersionValue = GetVersionValue(version);
+			for (int jarIndex = 0; jarIndex < _jarList!.Count; jarIndex++)
 			{
-				if (JARList[JARIndex].BaseName == BaseName)
+				if (_jarList[jarIndex].BaseName == baseName)
 				{
 					// Is it the same version or older?  ignore if so
-					uint EntryVersionValue = GetVersionValue(JARList[JARIndex].Version);
-					if (NewVersionValue <= EntryVersionValue)
+					uint entryVersionValue = GetVersionValue(_jarList[jarIndex].Version);
+					if (newVersionValue <= entryVersionValue)
 					{
 						return;
 					}
 
-					Logger.LogInformation("AAR: {BaseName}: {Version1} newer than {Version2}", JARList[JARIndex].BaseName, Version, JARList[JARIndex].Version);
+					logger.LogInformation("AAR: {BaseName}: {Version1} newer than {Version2}", _jarList[jarIndex].BaseName, version, _jarList[jarIndex].Version);
 
 					// This is a newer version; remove old one
-					JARList.RemoveAt(JARIndex);
+					_jarList.RemoveAt(jarIndex);
 					break;
 				}
 			}
 
 			//Logger.LogInformation("JAR: {BaseName}", BaseName);
-			AndroidAAREntry AAREntry = new(BaseName, Version, BaseFilename);
-			JARList.Add(AAREntry);
+			AndroidAAREntry aarEntry = new(baseName, version, baseFilename);
+			_jarList.Add(aarEntry);
 
 			// Check for dependencies
-			XDocument DependsXML;
-			string DependencyFilename = BaseFilename + ".pom";
-			if (File.Exists(DependencyFilename))
+			XDocument dependsXML;
+			string dependencyFilename = baseFilename + ".pom";
+			if (File.Exists(dependencyFilename))
 			{
 				try
 				{
-					DependsXML = XDocument.Load(DependencyFilename);
+					dependsXML = XDocument.Load(dependencyFilename);
 				}
 				catch (Exception e)
 				{
-					Logger.LogError("AAR Dependency file {File} parsing error! {Ex}", DependencyFilename, e);
+					logger.LogError("AAR Dependency file {File} parsing error! {Ex}", dependencyFilename, e);
 					return;
 				}
 			}
 			else
 			{
-				Logger.LogError("AAR: Dependency file {DependencyFilename} missing!", DependencyFilename);
+				logger.LogError("AAR: Dependency file {DependencyFilename} missing!", dependencyFilename);
 				return;
 			}
 
-			string NameSpace = DependsXML.Root!.Name.NamespaceName;
-			XName DependencyName = XName.Get("dependency", NameSpace);
-			XName GroupIdName = XName.Get("groupId", NameSpace);
-			XName ArtifactIdName = XName.Get("artifactId", NameSpace);
-			XName VersionName = XName.Get("version", NameSpace);
-			XName ScopeName = XName.Get("scope", NameSpace);
-			XName TypeName = XName.Get("type", NameSpace);
+			string nameSpace = dependsXML.Root!.Name.NamespaceName;
+			XName dependencyName = XName.Get("dependency", nameSpace);
+			XName groupIdName = XName.Get("groupId", nameSpace);
+			XName artifactIdName = XName.Get("artifactId", nameSpace);
+			XName versionName = XName.Get("version", nameSpace);
+			XName scopeName = XName.Get("scope", nameSpace);
+			XName typeName = XName.Get("type", nameSpace);
 
-			foreach (XElement DependNode in DependsXML.Descendants(DependencyName))
+			foreach (XElement dependNode in dependsXML.Descendants(dependencyName))
 			{
-				string DepGroupId = GetElementValue(DependNode, GroupIdName, "");
-				string DepArtifactId = GetElementValue(DependNode, ArtifactIdName, "");
-				string DepVersion = CleanupVersion(DependencyFilename + "." + DepGroupId + "." + DepArtifactId, GetElementValue(DependNode, VersionName, ""), Logger);
-				string DepScope = GetElementValue(DependNode, ScopeName, "compile");
-				string DepType = GetElementValue(DependNode, TypeName, "jar");
+				string depGroupId = GetElementValue(dependNode, groupIdName, "");
+				string depArtifactId = GetElementValue(dependNode, artifactIdName, "");
+				string depVersion = CleanupVersion(dependencyFilename + "." + depGroupId + "." + depArtifactId, GetElementValue(dependNode, versionName, ""), logger);
+				string depScope = GetElementValue(dependNode, scopeName, "compile");
+				string depType = GetElementValue(dependNode, typeName, "jar");
 
 				//Logger.LogInformation("Dependency: {DepGroupId} {DepArtifactId} {DepVersion} {DepScope} {DepType}", DepGroupId, DepArtifactId, DepVersion, DepScope, DepType);
 
 				// ignore test scope
-				if (DepScope == "test")
+				if (depScope == "test")
 				{
 					continue;
 				}
 
-				if (DepType == "aar")
+				if (depType == "aar")
 				{
-					AddNewAAR(DepGroupId, DepArtifactId, DepVersion, Logger);
+					AddNewAAR(depGroupId, depArtifactId, depVersion, logger);
 				}
-				else if (DepType == "jar")
+				else if (depType == "jar")
 				{
-					AddNewJAR(DepGroupId, DepArtifactId, DepVersion, Logger);
+					AddNewJAR(depGroupId, depArtifactId, depVersion, logger);
 				}
 			}
 		}
@@ -318,115 +318,115 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Adds a new required AAR file and resolves dependencies
 		/// </summary>
-		/// <param name="PackageName">Name of the package the AAR belongs to in repository</param>
-		/// <param name="BaseName">Directory in repository containing the AAR</param>
-		/// <param name="Version">Version of the AAR to use</param>
-		/// <param name="Logger">Logger for output</param>
-		/// <param name="HandleDependencies">Optionally process POM file for dependencies (default)</param>
-		public void AddNewAAR(string PackageName, string BaseName, string Version, ILogger Logger, bool HandleDependencies = true)
+		/// <param name="packageName">Name of the package the AAR belongs to in repository</param>
+		/// <param name="baseName">Directory in repository containing the AAR</param>
+		/// <param name="version">Version of the AAR to use</param>
+		/// <param name="logger">Logger for output</param>
+		/// <param name="handleDependencies">Optionally process POM file for dependencies (default)</param>
+		public void AddNewAAR(string packageName, string baseName, string version, ILogger logger, bool handleDependencies = true)
 		{
-			if (!HandleDependencies)
+			if (!handleDependencies)
 			{
-				AndroidAAREntry NewAAREntry = new(BaseName, Version, PackageName);
-				AARList!.Add(NewAAREntry);
+				AndroidAAREntry newAAREntry = new(baseName, version, packageName);
+				AARList!.Add(newAAREntry);
 				return;
 			}
 
-			string? BasePath = FindPackageFile(PackageName, BaseName, Version);
-			if (BasePath == null)
+			string? basePath = FindPackageFile(packageName, baseName, version);
+			if (basePath == null)
 			{
-				Logger.LogError("AAR: Unable to find package {Package}!", PackageName + "/" + BaseName);
+				logger.LogError("AAR: Unable to find package {Package}!", packageName + "/" + baseName);
 				return;
 			}
-			string BaseFilename = Path.Combine(BasePath, BaseName + "-" + Version);
+			string baseFilename = Path.Combine(basePath, baseName + "-" + version);
 
 			// Check if already added
-			uint NewVersionValue = GetVersionValue(Version);
-			for (int AARIndex = 0; AARIndex < AARList!.Count; AARIndex++)
+			uint newVersionValue = GetVersionValue(version);
+			for (int aarIndex = 0; aarIndex < AARList!.Count; aarIndex++)
 			{
-				if (AARList[AARIndex].BaseName == BaseName)
+				if (AARList[aarIndex].BaseName == baseName)
 				{
 					// Is it the same version or older?  ignore if so
-					uint EntryVersionValue = GetVersionValue(AARList[AARIndex].Version);
-					if (NewVersionValue <= EntryVersionValue)
+					uint entryVersionValue = GetVersionValue(AARList[aarIndex].Version);
+					if (newVersionValue <= entryVersionValue)
 					{
 						return;
 					}
 
-					Logger.LogInformation("AAR: {BaseName}: {Version1} newer than {Version2}", AARList[AARIndex].BaseName, Version, AARList[AARIndex].Version);
+					logger.LogInformation("AAR: {BaseName}: {Version1} newer than {Version2}", AARList[aarIndex].BaseName, version, AARList[aarIndex].Version);
 
 					// This is a newer version; remove old one
 					// @TODO: be smarter about dependency cleanup (newer AAR might not need older dependencies)
-					AARList.RemoveAt(AARIndex);
+					AARList.RemoveAt(aarIndex);
 					break;
 				}
 			}
 
 			//Logger.LogInformation("AAR: {BaseName}", BaseName);
-			AndroidAAREntry AAREntry = new(BaseName, Version, BaseFilename);
-			AARList.Add(AAREntry);
+			AndroidAAREntry aarEntry = new(baseName, version, baseFilename);
+			AARList.Add(aarEntry);
 
-			if (!HandleDependencies)
+			if (!handleDependencies)
 			{
 				return;
 			}
 
 			// Check for dependencies
-			XDocument DependsXML;
-			string DependencyFilename = BaseFilename + ".pom";
-			if (File.Exists(DependencyFilename))
+			XDocument dependsXML;
+			string dependencyFilename = baseFilename + ".pom";
+			if (File.Exists(dependencyFilename))
 			{
 				try
 				{
-					DependsXML = XDocument.Load(DependencyFilename);
+					dependsXML = XDocument.Load(dependencyFilename);
 				}
 				catch (Exception e)
 				{
-					Logger.LogError("AAR Dependency file {File} parsing error! {Ex}", DependencyFilename, e);
+					logger.LogError("AAR Dependency file {File} parsing error! {Ex}", dependencyFilename, e);
 					return;
 				}
 			}
 			else
 			{
-				Logger.LogError("AAR: Dependency file {DependencyFilename} missing!", DependencyFilename);
+				logger.LogError("AAR: Dependency file {DependencyFilename} missing!", dependencyFilename);
 				return;
 			}
 
-			string NameSpace = DependsXML.Root!.Name.NamespaceName;
-			XName DependencyName = XName.Get("dependency", NameSpace);
-			XName GroupIdName = XName.Get("groupId", NameSpace);
-			XName ArtifactIdName = XName.Get("artifactId", NameSpace);
-			XName VersionName = XName.Get("version", NameSpace);
-			XName ScopeName = XName.Get("scope", NameSpace);
-			XName TypeName = XName.Get("type", NameSpace);
+			string nameSpace = dependsXML.Root!.Name.NamespaceName;
+			XName dependencyName = XName.Get("dependency", nameSpace);
+			XName groupIdName = XName.Get("groupId", nameSpace);
+			XName artifactIdName = XName.Get("artifactId", nameSpace);
+			XName versionName = XName.Get("version", nameSpace);
+			XName scopeName = XName.Get("scope", nameSpace);
+			XName typeName = XName.Get("type", nameSpace);
 
-			foreach (XElement DependNode in DependsXML.Descendants(DependencyName))
+			foreach (XElement dependNode in dependsXML.Descendants(dependencyName))
 			{
-				string DepGroupId = GetElementValue(DependNode, GroupIdName, "");
-				string DepArtifactId = GetElementValue(DependNode, ArtifactIdName, "");
-				string DepVersion = CleanupVersion(DependencyFilename + "." + DepGroupId + "." + DepArtifactId, GetElementValue(DependNode, VersionName, ""), Logger);
-				string DepScope = GetElementValue(DependNode, ScopeName, "compile");
-				string DepType = GetElementValue(DependNode, TypeName, "jar");
+				string depGroupId = GetElementValue(dependNode, groupIdName, "");
+				string depArtifactId = GetElementValue(dependNode, artifactIdName, "");
+				string depVersion = CleanupVersion(dependencyFilename + "." + depGroupId + "." + depArtifactId, GetElementValue(dependNode, versionName, ""), logger);
+				string depScope = GetElementValue(dependNode, scopeName, "compile");
+				string depType = GetElementValue(dependNode, typeName, "jar");
 
 				//Logger.LogInformation("Dependency: {DepGroupId} {DepArtifactId} {DepVersion} {DepScope} {DepType}", DepGroupId, DepArtifactId, DepVersion, DepScope, DepType);
 
 				// ignore test scope
-				if (DepScope == "test")
+				if (depScope == "test")
 				{
 					continue;
 				}
 
-				if (DepType == "aar")
+				if (depType == "aar")
 				{
 					// Add dependency
-					AAREntry.AddDependency(DepArtifactId);
+					aarEntry.AddDependency(depArtifactId);
 
-					AddNewAAR(DepGroupId, DepArtifactId, DepVersion, Logger);
+					AddNewAAR(depGroupId, depArtifactId, depVersion, logger);
 				}
 				else
-				if (DepType == "jar")
+				if (depType == "jar")
 				{
-					AddNewJAR(DepGroupId, DepArtifactId, DepVersion, Logger);
+					AddNewJAR(depGroupId, depArtifactId, depVersion, logger);
 				}
 			}
 		}

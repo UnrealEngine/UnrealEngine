@@ -33,29 +33,29 @@ namespace UnrealBuildTool
 			XmlConfig.ApplyTo(this);
 
 			// Create the build configuration object, and read the settings
-			BuildConfiguration BuildConfiguration = new();
-			XmlConfig.ApplyTo(BuildConfiguration);
-			Arguments.ApplyTo(BuildConfiguration);
+			BuildConfiguration buildConfiguration = new();
+			XmlConfig.ApplyTo(buildConfiguration);
+			Arguments.ApplyTo(buildConfiguration);
 
 			// Read the actions file
-			List<LinkedAction> Actions;
+			List<LinkedAction> actions;
 			using (UbtTracer.StartActiveSpan("ActionGraph.ReadActions()"))
 			{
-				Actions = ActionGraph.ImportJson(ActionsFile!).ConvertAll(x => new LinkedAction(x, null));
+				actions = ActionGraph.ImportJson(ActionsFile!).ConvertAll(x => new LinkedAction(x, null));
 			}
 
 			// Link the action graph
 			using (UbtTracer.StartActiveSpan("ActionGraph.Link()"))
 			{
-				ActionGraph.Link(Actions, Logger);
+				ActionGraph.Link(actions, Logger);
 			}
 
 			// Execute the actions
 			using (UbtTracer.StartActiveSpan("ActionGraph.ExecuteActions()", initialAttributes: UbaTraceProcessor.HideFromUba))
 			{
-				List<TargetDescriptor> TargetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, BuildConfiguration, Logger);
-				ActionGraph.CreateDirectoriesForProducedItems(Actions);
-				await ActionGraph.ExecuteActionsAsync(BuildConfiguration, Actions, TargetDescriptors, Logger);
+				List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, buildConfiguration, Logger);
+				ActionGraph.CreateDirectoriesForProducedItems(actions);
+				await ActionGraph.ExecuteActionsAsync(buildConfiguration, actions, targetDescriptors, Logger);
 			}
 
 			return 0;

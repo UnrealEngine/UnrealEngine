@@ -176,66 +176,66 @@ namespace UnrealBuildTool
 
 		private JsonObject ToJsonObject()
 		{
-			JsonObject PluginReferenceObject = new();
-			PluginReferenceObject.AddOrSetFieldValue("Name", Name);
-			PluginReferenceObject.AddOrSetFieldValue("Enabled", bEnabled);
+			JsonObject pluginReferenceObject = new();
+			pluginReferenceObject.AddOrSetFieldValue("Name", Name);
+			pluginReferenceObject.AddOrSetFieldValue("Enabled", bEnabled);
 			if (bEnabled && bOptional)
 			{
-				PluginReferenceObject.AddOrSetFieldValue("Optional", bOptional);
+				pluginReferenceObject.AddOrSetFieldValue("Optional", bOptional);
 			}
 			if (bEnabled && bActivate)
 			{
-				PluginReferenceObject.AddOrSetFieldValue("Activate", bActivate);
+				pluginReferenceObject.AddOrSetFieldValue("Activate", bActivate);
 			}
 			if (!String.IsNullOrEmpty(Description))
 			{
-				PluginReferenceObject.AddOrSetFieldValue("Description", Description);
+				pluginReferenceObject.AddOrSetFieldValue("Description", Description);
 			}
 			if (!String.IsNullOrEmpty(MarketplaceURL))
 			{
-				PluginReferenceObject.AddOrSetFieldValue("MarketplaceURL", MarketplaceURL);
+				pluginReferenceObject.AddOrSetFieldValue("MarketplaceURL", MarketplaceURL);
 			}
 			if (PlatformAllowList != null && PlatformAllowList.Length > 0)
 			{
-				PluginReferenceObject.AddOrSetFieldValue("PlatformAllowList", PlatformAllowList.Select(x => x.ToString()).ToArray());
+				pluginReferenceObject.AddOrSetFieldValue("PlatformAllowList", PlatformAllowList.Select(x => x.ToString()).ToArray());
 			}
 			if (PlatformDenyList != null && PlatformDenyList.Length > 0)
 			{
-				PluginReferenceObject.AddOrSetFieldValue("PlatformDenyList", PlatformDenyList.Select(x => x.ToString()).ToArray());
+				pluginReferenceObject.AddOrSetFieldValue("PlatformDenyList", PlatformDenyList.Select(x => x.ToString()).ToArray());
 			}
 			if (TargetConfigurationAllowList != null && TargetConfigurationAllowList.Length > 0)
 			{
-				PluginReferenceObject.AddOrSetFieldValue("TargetConfigurationAllowList", TargetConfigurationAllowList);
+				pluginReferenceObject.AddOrSetFieldValue("TargetConfigurationAllowList", TargetConfigurationAllowList);
 			}
 			if (TargetConfigurationDenyList != null && TargetConfigurationDenyList.Length > 0)
 			{
-				PluginReferenceObject.AddOrSetFieldValue("TargetConfigurationDenyList", TargetConfigurationDenyList);
+				pluginReferenceObject.AddOrSetFieldValue("TargetConfigurationDenyList", TargetConfigurationDenyList);
 			}
 			if (TargetAllowList != null && TargetAllowList.Length > 0)
 			{
-				PluginReferenceObject.AddOrSetFieldValue("TargetAllowList", TargetAllowList);
+				pluginReferenceObject.AddOrSetFieldValue("TargetAllowList", TargetAllowList);
 			}
 			if (TargetDenyList != null && TargetDenyList.Length > 0)
 			{
-				PluginReferenceObject.AddOrSetFieldValue("TargetDenyList", TargetDenyList);
+				pluginReferenceObject.AddOrSetFieldValue("TargetDenyList", TargetDenyList);
 			}
 			if (TargetsToExplicitlyLoad != null && TargetsToExplicitlyLoad.Length > 0)
 			{
-				PluginReferenceObject.AddOrSetFieldValue("TargetsToExplicitlyLoad", TargetsToExplicitlyLoad);
+				pluginReferenceObject.AddOrSetFieldValue("TargetsToExplicitlyLoad", TargetsToExplicitlyLoad);
 			}
 			if (SupportedTargetPlatforms != null && SupportedTargetPlatforms.Length > 0)
 			{
-				PluginReferenceObject.AddOrSetFieldValue("SupportedTargetPlatforms", SupportedTargetPlatforms.Select(x => x.ToString()).ToArray());
+				pluginReferenceObject.AddOrSetFieldValue("SupportedTargetPlatforms", SupportedTargetPlatforms.Select(x => x.ToString()).ToArray());
 			}
 			if (bHasExplicitPlatforms)
 			{
-				PluginReferenceObject.AddOrSetFieldValue("HasExplicitPlatforms", bHasExplicitPlatforms);
+				pluginReferenceObject.AddOrSetFieldValue("HasExplicitPlatforms", bHasExplicitPlatforms);
 			}
 			if (bEnabled && RequestedVersion != null)
 			{
-				PluginReferenceObject.AddOrSetFieldValue("Version", RequestedVersion.Value);
+				pluginReferenceObject.AddOrSetFieldValue("Version", RequestedVersion.Value);
 			}
-			return PluginReferenceObject;
+			return pluginReferenceObject;
 		}
 
 		/// <summary>
@@ -249,9 +249,9 @@ namespace UnrealBuildTool
 			if (Plugins != null && Plugins.Length > 0)
 			{
 				Writer.WriteArrayStart(Name);
-				foreach (PluginReferenceDescriptor Plugin in Plugins)
+				foreach (PluginReferenceDescriptor plugin in Plugins)
 				{
-					Plugin.Write(Writer);
+					plugin.Write(Writer);
 				}
 				Writer.WriteArrayEnd();
 			}
@@ -267,24 +267,24 @@ namespace UnrealBuildTool
 		{
 			if (Plugins != null && Plugins.Length > 0)
 			{
-				JsonObject[] JsonObjects = [.. Plugins.Select(X => X.ToJsonObject())];
-				InObject.AddOrSetFieldValue(Name, JsonObjects);
+				JsonObject[] jsonObjects = [.. Plugins.Select(x => x.ToJsonObject())];
+				InObject.AddOrSetFieldValue(Name, jsonObjects);
 			}
 		}
 
 		/// <summary>
 		/// Checks the given platform names array and logs a message about any that are not known. This may simply be due to not having the platform synced in Engine/Platforms/[PlatformName].
 		/// </summary>
-		/// <param name="PlatformNames"></param>
-		private void VerifyPlatformNames(string[]? PlatformNames)
+		/// <param name="platformNames"></param>
+		private void VerifyPlatformNames(string[]? platformNames)
 		{
-			if (PlatformNames != null)
+			if (platformNames != null)
 			{
-				foreach (string PlatformName in PlatformNames)
+				foreach (string platformName in platformNames)
 				{
-					if (!UnrealTargetPlatform.TryParse(PlatformName, out _))
+					if (!UnrealTargetPlatform.TryParse(platformName, out _))
 					{
-						Log.TraceLogOnce("Ignoring unknown platform '{0}' (referenced via a project's plugin descriptor for '{1}')", PlatformName, Name);
+						Log.TraceLogOnce("Ignoring unknown platform '{0}' (referenced via a project's plugin descriptor for '{1}')", platformName, Name);
 					}
 				}
 			}
@@ -297,48 +297,48 @@ namespace UnrealBuildTool
 		/// <returns>New PluginReferenceDescriptor object</returns>
 		public static PluginReferenceDescriptor FromJsonObject(JsonObject RawObject)
 		{
-			string? PluginReferenceName = null;
+			string? pluginReferenceName = null;
 			try
 			{
-				PluginReferenceName = RawObject.GetStringField("Name");
+				pluginReferenceName = RawObject.GetStringField("Name");
 
-				PluginReferenceDescriptor Descriptor = new(PluginReferenceName, null, RawObject.GetBoolField("Enabled"));
-				RawObject.TryGetBoolField("Optional", out Descriptor.bOptional);
-				RawObject.TryGetBoolField("Activate", out Descriptor.bActivate);
-				RawObject.TryGetStringField("Description", out Descriptor.Description);
-				RawObject.TryGetStringField("MarketplaceURL", out Descriptor.MarketplaceURL);
+				PluginReferenceDescriptor descriptor = new(pluginReferenceName, null, RawObject.GetBoolField("Enabled"));
+				RawObject.TryGetBoolField("Optional", out descriptor.bOptional);
+				RawObject.TryGetBoolField("Activate", out descriptor.bActivate);
+				RawObject.TryGetStringField("Description", out descriptor.Description);
+				RawObject.TryGetStringField("MarketplaceURL", out descriptor.MarketplaceURL);
 
 				// Only parse platform information if enabled
-				if (Descriptor.bEnabled)
+				if (descriptor.bEnabled)
 				{
-					RawObject.TryGetStringArrayFieldWithDeprecatedFallback("PlatformAllowList", "WhitelistPlatforms", out Descriptor.PlatformAllowList);
-					RawObject.TryGetStringArrayFieldWithDeprecatedFallback("PlatformDenyList", "BlacklistPlatforms", out Descriptor.PlatformDenyList);
+					RawObject.TryGetStringArrayFieldWithDeprecatedFallback("PlatformAllowList", "WhitelistPlatforms", out descriptor.PlatformAllowList);
+					RawObject.TryGetStringArrayFieldWithDeprecatedFallback("PlatformDenyList", "BlacklistPlatforms", out descriptor.PlatformDenyList);
 
-					Descriptor.TargetAllowList = RawObject.GetEnumArrayFieldWithDeprecatedFallback<TargetType>("TargetAllowList", "WhitelistTargets");
-					Descriptor.TargetDenyList = RawObject.GetEnumArrayFieldWithDeprecatedFallback<TargetType>("TargetDenyList", "BlacklistTargets");
-					Descriptor.TargetConfigurationAllowList = RawObject.GetEnumArrayFieldWithDeprecatedFallback<UnrealTargetConfiguration>("TargetConfigurationAllowList", "WhitelistTargetConfigurations");
-					Descriptor.TargetConfigurationDenyList = RawObject.GetEnumArrayFieldWithDeprecatedFallback<UnrealTargetConfiguration>("TargetConfigurationDenyList", "BlacklistTargetConfigurations");
+					descriptor.TargetAllowList = RawObject.GetEnumArrayFieldWithDeprecatedFallback<TargetType>("TargetAllowList", "WhitelistTargets");
+					descriptor.TargetDenyList = RawObject.GetEnumArrayFieldWithDeprecatedFallback<TargetType>("TargetDenyList", "BlacklistTargets");
+					descriptor.TargetConfigurationAllowList = RawObject.GetEnumArrayFieldWithDeprecatedFallback<UnrealTargetConfiguration>("TargetConfigurationAllowList", "WhitelistTargetConfigurations");
+					descriptor.TargetConfigurationDenyList = RawObject.GetEnumArrayFieldWithDeprecatedFallback<UnrealTargetConfiguration>("TargetConfigurationDenyList", "BlacklistTargetConfigurations");
 
-					RawObject.TryGetEnumArrayField<TargetType>("TargetsToExplicitlyLoad", out Descriptor.TargetsToExplicitlyLoad);
-					RawObject.TryGetStringArrayField("SupportedTargetPlatforms", out Descriptor.SupportedTargetPlatforms);
-					RawObject.TryGetBoolField("HasExplicitPlatforms", out Descriptor.bHasExplicitPlatforms);
+					RawObject.TryGetEnumArrayField<TargetType>("TargetsToExplicitlyLoad", out descriptor.TargetsToExplicitlyLoad);
+					RawObject.TryGetStringArrayField("SupportedTargetPlatforms", out descriptor.SupportedTargetPlatforms);
+					RawObject.TryGetBoolField("HasExplicitPlatforms", out descriptor.bHasExplicitPlatforms);
 
-					int RequestedVersion = -1;
-					if (RawObject.TryGetIntegerField("Version", out RequestedVersion))
+					int requestedVersion = -1;
+					if (RawObject.TryGetIntegerField("Version", out requestedVersion))
 					{
-						Descriptor.RequestedVersion = RequestedVersion;
+						descriptor.RequestedVersion = requestedVersion;
 					}
 
-					Descriptor.VerifyPlatformNames(Descriptor.PlatformAllowList);
-					Descriptor.VerifyPlatformNames(Descriptor.PlatformDenyList);
-					Descriptor.VerifyPlatformNames(Descriptor.SupportedTargetPlatforms);
+					descriptor.VerifyPlatformNames(descriptor.PlatformAllowList);
+					descriptor.VerifyPlatformNames(descriptor.PlatformDenyList);
+					descriptor.VerifyPlatformNames(descriptor.SupportedTargetPlatforms);
 				}
 
-				return Descriptor;
+				return descriptor;
 			}
-			catch (Exception Ex)
+			catch (Exception ex)
 			{
-				ExceptionUtils.AddContext(Ex, "while parsing plugin reference descriptor '{0}'", PluginReferenceName ?? "<unknown>");
+				ExceptionUtils.AddContext(ex, "while parsing plugin reference descriptor '{0}'", pluginReferenceName ?? "<unknown>");
 				throw;
 			}
 		}

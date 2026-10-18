@@ -10,8 +10,8 @@ namespace UnrealBuildTool
 	class UEDeployVisionOS : UEDeployIOS
 	{
 
-		public UEDeployVisionOS(ILogger InLogger)
-			: base(InLogger)
+		public UEDeployVisionOS(ILogger inLogger)
+			: base(inLogger)
 		{
 		}
 
@@ -20,46 +20,46 @@ namespace UnrealBuildTool
 			return "VisionOS";
 		}
 
-		public static bool GenerateVisionOSPList(string ProjectDirectory, bool bIsUnrealGame, string GameName, bool bIsClient, string ProjectName, string InEngineDir, string AppDirectory, UnrealPluginLanguage? UPL, string? BundleID)
+		public static bool GenerateVisionOSPList(string projectDirectory, bool bIsUnrealGame, string gameName, bool bIsClient, string projectName, string inEngineDir, string appDirectory, UnrealPluginLanguage? upl, string? bundleID)
 		{
 			// @todo visionos: THIS!
 
 			// generate the Info.plist for future use
-			string BuildDirectory = ProjectDirectory + "/Build/VisionOS";
+			string buildDirectory = projectDirectory + "/Build/VisionOS";
 			bool bSkipDefaultPNGs = false;
-			string IntermediateDirectory = (bIsUnrealGame ? InEngineDir : ProjectDirectory) + "/Intermediate/VisionOS";
-			string PListFile = IntermediateDirectory + "/" + GameName + "-Info.plist";
+			string intermediateDirectory = (bIsUnrealGame ? inEngineDir : projectDirectory) + "/Intermediate/VisionOS";
+			string plistFile = intermediateDirectory + "/" + gameName + "-Info.plist";
 			// @todo tvos: This is really nasty - both IOS and TVOS are setting static vars
-			VersionUtilities.BuildDirectory = BuildDirectory;
-			VersionUtilities.GameName = GameName;
+			VersionUtilities.BuildDirectory = buildDirectory;
+			VersionUtilities.GameName = gameName;
 
 			// read the old file
-			string OldPListData = File.Exists(PListFile) ? File.ReadAllText(PListFile) : "";
+			string oldPListData = File.Exists(plistFile) ? File.ReadAllText(plistFile) : "";
 
 			// get the settings from the ini file
 			// plist replacements
 			// @todo tvos: Are we going to make TVOS specific .ini files?
-			DirectoryReference? DirRef = bIsUnrealGame ? (!String.IsNullOrEmpty(UnrealBuildTool.GetRemoteIniPath()) ? new DirectoryReference(UnrealBuildTool.GetRemoteIniPath()!) : null) : new DirectoryReference(ProjectDirectory);
-			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirRef, UnrealTargetPlatform.IOS);
+			DirectoryReference? dirRef = bIsUnrealGame ? (!String.IsNullOrEmpty(UnrealBuildTool.GetRemoteIniPath()) ? new DirectoryReference(UnrealBuildTool.GetRemoteIniPath()!) : null) : new DirectoryReference(projectDirectory);
+			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, dirRef, UnrealTargetPlatform.IOS);
 
 			// bundle display name
-			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleDisplayName", out string BundleDisplayName);
+			ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleDisplayName", out string bundleDisplayName);
 
 			// bundle identifier
-			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleIdentifier", out string BundleIdentifier);
-			if (!String.IsNullOrEmpty(BundleID))
+			ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleIdentifier", out string bundleIdentifier);
+			if (!String.IsNullOrEmpty(bundleID))
 			{
-				BundleIdentifier = BundleID;
+				bundleIdentifier = bundleID;
 			}
 
 			// bundle name
-			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleName", out string BundleName);
+			ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleName", out string bundleName);
 
 			// short version string
-			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "VersionInfo", out string BundleShortVersion);
+			ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "VersionInfo", out string bundleShortVersion);
 
 			// required capabilities
-			string RequiredCaps = "\t\t<string>arm64</string>\n";
+			string requiredCaps = "\t\t<string>arm64</string>\n";
 
 			// @todo Handle visionOS minimum supported version properly.
 			//Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "MinimumiOSVersion", out string MinVersionSetting);
@@ -69,119 +69,119 @@ namespace UnrealBuildTool
 			//Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "AdditionalPlistData", out string ExtraData);
 
 			// generate the plist file
-			StringBuilder Text = new();
-			Text.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
-			Text.AppendLine("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">");
-			Text.AppendLine("<plist version=\"1.0\">");
-			Text.AppendLine("<dict>");
-			Text.AppendLine("\t<key>CFBundleDevelopmentRegion</key>");
-			Text.AppendLine("\t<string>en</string>");
-			Text.AppendLine("\t<key>CFBundleDisplayName</key>");
-			Text.AppendLine(String.Format("\t<string>{0}</string>", EncodeBundleName(BundleDisplayName, ProjectName)));
-			Text.AppendLine("\t<key>CFBundleExecutable</key>");
-			string BundleExecutable = bIsUnrealGame ?
+			StringBuilder text = new();
+			text.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+			text.AppendLine("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">");
+			text.AppendLine("<plist version=\"1.0\">");
+			text.AppendLine("<dict>");
+			text.AppendLine("\t<key>CFBundleDevelopmentRegion</key>");
+			text.AppendLine("\t<string>en</string>");
+			text.AppendLine("\t<key>CFBundleDisplayName</key>");
+			text.AppendLine(String.Format("\t<string>{0}</string>", EncodeBundleName(bundleDisplayName, projectName)));
+			text.AppendLine("\t<key>CFBundleExecutable</key>");
+			string bundleExecutable = bIsUnrealGame ?
 				(bIsClient ? "UnrealClient" : "UnrealGame") :
-				(bIsClient ? GameName + "Client" : GameName);
-			Text.AppendLine(String.Format("\t<string>{0}</string>", BundleExecutable));
-			Text.AppendLine("\t<key>CFBundleIdentifier</key>");
-			string SanitizedBundleIdentifier = BundleIdentifier
-				.Replace("[PROJECT_NAME]", ProjectName, StringComparison.Ordinal)
+				(bIsClient ? gameName + "Client" : gameName);
+			text.AppendLine(String.Format("\t<string>{0}</string>", bundleExecutable));
+			text.AppendLine("\t<key>CFBundleIdentifier</key>");
+			string sanitizedBundleIdentifier = bundleIdentifier
+				.Replace("[PROJECT_NAME]", projectName, StringComparison.Ordinal)
 				.Replace("_", "", StringComparison.Ordinal);
-			Text.AppendLine($"\t<string>{SanitizedBundleIdentifier}</string>");
-			Text.AppendLine("\t<key>CFBundleInfoDictionaryVersion</key>");
-			Text.AppendLine("\t<string>6.0</string>");
-			Text.AppendLine("\t<key>CFBundleName</key>");
-			Text.AppendLine(String.Format("\t<string>{0}</string>", EncodeBundleName(BundleName, ProjectName)));
-			Text.AppendLine("\t<key>CFBundlePackageType</key>");
-			Text.AppendLine("\t<string>APPL</string>");
-			Text.AppendLine("\t<key>CFBundleSignature</key>");
-			Text.AppendLine("\t<string>????</string>");
-			Text.AppendLine("\t<key>CFBundleVersion</key>");
-			Text.AppendLine(String.Format("\t<string>{0}</string>", VersionUtilities.UpdateBundleVersion(OldPListData)));
-			Text.AppendLine("\t<key>CFBundleShortVersionString</key>");
-			Text.AppendLine(String.Format("\t<string>{0}</string>", BundleShortVersion));
-			Text.AppendLine("\t<key>LSRequiresIPhoneOS</key>");
-			Text.AppendLine("\t<true/>");
-			Text.AppendLine("\t<key>UIRequiredDeviceCapabilities</key>");
-			Text.AppendLine("\t<array>");
-			foreach (string Line in RequiredCaps.Split("\r\n".ToCharArray()))
+			text.AppendLine($"\t<string>{sanitizedBundleIdentifier}</string>");
+			text.AppendLine("\t<key>CFBundleInfoDictionaryVersion</key>");
+			text.AppendLine("\t<string>6.0</string>");
+			text.AppendLine("\t<key>CFBundleName</key>");
+			text.AppendLine(String.Format("\t<string>{0}</string>", EncodeBundleName(bundleName, projectName)));
+			text.AppendLine("\t<key>CFBundlePackageType</key>");
+			text.AppendLine("\t<string>APPL</string>");
+			text.AppendLine("\t<key>CFBundleSignature</key>");
+			text.AppendLine("\t<string>????</string>");
+			text.AppendLine("\t<key>CFBundleVersion</key>");
+			text.AppendLine(String.Format("\t<string>{0}</string>", VersionUtilities.UpdateBundleVersion(oldPListData)));
+			text.AppendLine("\t<key>CFBundleShortVersionString</key>");
+			text.AppendLine(String.Format("\t<string>{0}</string>", bundleShortVersion));
+			text.AppendLine("\t<key>LSRequiresIPhoneOS</key>");
+			text.AppendLine("\t<true/>");
+			text.AppendLine("\t<key>UIRequiredDeviceCapabilities</key>");
+			text.AppendLine("\t<array>");
+			foreach (string line in requiredCaps.Split("\r\n".ToCharArray()))
 			{
-				if (!String.IsNullOrWhiteSpace(Line))
+				if (!String.IsNullOrWhiteSpace(line))
 				{
-					Text.AppendLine(Line);
+					text.AppendLine(line);
 				}
 			}
-			Text.AppendLine("\t</array>");
+			text.AppendLine("\t</array>");
 
-			Text.AppendLine("\t<key>TVTopShelfImage</key>");
-			Text.AppendLine("\t<dict>");
-			Text.AppendLine("\t\t<key>TVTopShelfPrimaryImageWide</key>");
-			Text.AppendLine("\t\t<string>Top Shelf Image Wide</string>");
-			Text.AppendLine("\t</dict>");
-			Text.AppendLine("\t<key>CFBundleIcons</key>");
-			Text.AppendLine("\t<dict>");
-			Text.AppendLine("\t\t<key>CFBundlePrimaryIcon</key>");
-			Text.AppendLine("\t\t<string>App Icon</string>");
-			Text.AppendLine("\t</dict>");
-			Text.AppendLine("\t<key>UILaunchStoryboardName</key>");
-			Text.AppendLine("\t<string>LaunchScreen</string>");
+			text.AppendLine("\t<key>TVTopShelfImage</key>");
+			text.AppendLine("\t<dict>");
+			text.AppendLine("\t\t<key>TVTopShelfPrimaryImageWide</key>");
+			text.AppendLine("\t\t<string>Top Shelf Image Wide</string>");
+			text.AppendLine("\t</dict>");
+			text.AppendLine("\t<key>CFBundleIcons</key>");
+			text.AppendLine("\t<dict>");
+			text.AppendLine("\t\t<key>CFBundlePrimaryIcon</key>");
+			text.AppendLine("\t\t<string>App Icon</string>");
+			text.AppendLine("\t</dict>");
+			text.AppendLine("\t<key>UILaunchStoryboardName</key>");
+			text.AppendLine("\t<string>LaunchScreen</string>");
 
 			// write the iCloud container identifier, if present in the old file
-			if (!String.IsNullOrEmpty(OldPListData))
+			if (!String.IsNullOrEmpty(oldPListData))
 			{
-				int index = OldPListData.IndexOf("ICloudContainerIdentifier", StringComparison.Ordinal);
+				int index = oldPListData.IndexOf("ICloudContainerIdentifier", StringComparison.Ordinal);
 				if (index > 0)
 				{
-					index = OldPListData.IndexOf("<string>", index, StringComparison.Ordinal) + 8;
-					int length = OldPListData.IndexOf("</string>", index, StringComparison.Ordinal) - index;
-					string ICloudContainerIdentifier = OldPListData.Substring(index, length);
-					Text.AppendLine("\t<key>ICloudContainerIdentifier</key>");
-					Text.AppendLine(String.Format("\t<string>{0}</string>", ICloudContainerIdentifier));
+					index = oldPListData.IndexOf("<string>", index, StringComparison.Ordinal) + 8;
+					int length = oldPListData.IndexOf("</string>", index, StringComparison.Ordinal) - index;
+					string iCloudContainerIdentifier = oldPListData.Substring(index, length);
+					text.AppendLine("\t<key>ICloudContainerIdentifier</key>");
+					text.AppendLine(String.Format("\t<string>{0}</string>", iCloudContainerIdentifier));
 				}
 			}
 
-			Text.AppendLine("</dict>");
-			Text.AppendLine("</plist>");
+			text.AppendLine("</dict>");
+			text.AppendLine("</plist>");
 
 			// Create the intermediate directory if needed
-			if (!Directory.Exists(IntermediateDirectory))
+			if (!Directory.Exists(intermediateDirectory))
 			{
-				Directory.CreateDirectory(IntermediateDirectory);
+				Directory.CreateDirectory(intermediateDirectory);
 			}
 
-			if (UPL != null)
+			if (upl != null)
 			{
 				// Allow UPL to modify the plist here
-				XDocument XDoc;
+				XDocument xDoc;
 				try
 				{
-					XDoc = XDocument.Parse(Text.ToString());
+					xDoc = XDocument.Parse(text.ToString());
 				}
 				catch (Exception e)
 				{
-					throw new BuildException("plist is invalid {0}\n{1}", e, Text.ToString());
+					throw new BuildException("plist is invalid {0}\n{1}", e, text.ToString());
 				}
 
-				XDoc.DocumentType!.InternalSubset = "";
-				UPL.ProcessPluginNode("None", "iosPListUpdates", "", ref XDoc);
-				string result = XDoc.Declaration?.ToString() + "\n" + XDoc.ToString().Replace(
+				xDoc.DocumentType!.InternalSubset = "";
+				upl.ProcessPluginNode("None", "iosPListUpdates", "", ref xDoc);
+				string result = xDoc.Declaration?.ToString() + "\n" + xDoc.ToString().Replace(
 					"<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\"[]>",
 					"<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">",
 					StringComparison.Ordinal);
-				File.WriteAllText(PListFile, result);
+				File.WriteAllText(plistFile, result);
 			}
 			else
 			{
-				File.WriteAllText(PListFile, Text.ToString());
+				File.WriteAllText(plistFile, text.ToString());
 			}
 
 			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac)
 			{
-				if (!Directory.Exists(AppDirectory))
+				if (!Directory.Exists(appDirectory))
 				{
-					Directory.CreateDirectory(AppDirectory);
+					Directory.CreateDirectory(appDirectory);
 				}
-				File.WriteAllText(AppDirectory + "/Info.plist", Text.ToString());
+				File.WriteAllText(appDirectory + "/Info.plist", text.ToString());
 			}
 
 			return bSkipDefaultPNGs;

@@ -258,343 +258,343 @@ namespace UnrealBuildTool
 		/// <returns>The new module descriptor</returns>
 		public static ModuleDescriptor FromJsonObject(JsonObject InObject, FileReference JsonFilePath)
 		{
-			ModuleDescriptor Module = new(InObject.GetStringField("Name"), InObject.GetEnumField<ModuleHostType>("Type"));
+			ModuleDescriptor module = new(InObject.GetStringField("Name"), InObject.GetEnumField<ModuleHostType>("Type"));
 
-			ModuleLoadingPhase LoadingPhase;
-			if (InObject.TryGetEnumField<ModuleLoadingPhase>("LoadingPhase", out LoadingPhase))
+			ModuleLoadingPhase loadingPhase;
+			if (InObject.TryGetEnumField<ModuleLoadingPhase>("LoadingPhase", out loadingPhase))
 			{
-				Module.LoadingPhase = LoadingPhase;
+				module.LoadingPhase = loadingPhase;
 			}
 
 			try
 			{
-				string[]? PlatformAllowList;
+				string[]? platformAllowList;
 				// it's important we default to null, and don't have an empty allow list by default, because that will indicate that no
 				// platforms should be compiled (see IsCompiledInConfiguration(), it only checks for null, not length)
-				Module.PlatformAllowList = null;
-				if (InObject.TryGetStringArrayFieldWithDeprecatedFallback("PlatformAllowList", "WhitelistPlatforms", out PlatformAllowList))
+				module.PlatformAllowList = null;
+				if (InObject.TryGetStringArrayFieldWithDeprecatedFallback("PlatformAllowList", "WhitelistPlatforms", out platformAllowList))
 				{
-					Module.PlatformAllowList = [];
-					foreach (string TargetPlatformName in PlatformAllowList)
+					module.PlatformAllowList = [];
+					foreach (string targetPlatformName in platformAllowList)
 					{
-						UnrealTargetPlatform Platform;
-						if (UnrealTargetPlatform.TryParse(TargetPlatformName, out Platform))
+						UnrealTargetPlatform platform;
+						if (UnrealTargetPlatform.TryParse(targetPlatformName, out platform))
 						{
-							Module.PlatformAllowList.Add(Platform);
+							module.PlatformAllowList.Add(platform);
 						}
-						else if ( !PluginDescriptor.IsAllowableMissingPlatform(TargetPlatformName, JsonFilePath.Directory) )
+						else if ( !PluginDescriptor.IsAllowableMissingPlatform(targetPlatformName, JsonFilePath.Directory) )
 						{
-							Log.TraceWarningTask(JsonFilePath, $"Unknown platform {TargetPlatformName} while parsing allow list for module descriptor {Module.Name}");
+							Log.TraceWarningTask(JsonFilePath, $"Unknown platform {targetPlatformName} while parsing allow list for module descriptor {module.Name}");
 						}
 					}
 				}
 
-				string[]? PlatformDenyList;
-				if (InObject.TryGetStringArrayFieldWithDeprecatedFallback("PlatformDenyList", "BlacklistPlatforms", out PlatformDenyList))
+				string[]? platformDenyList;
+				if (InObject.TryGetStringArrayFieldWithDeprecatedFallback("PlatformDenyList", "BlacklistPlatforms", out platformDenyList))
 				{
-					Module.PlatformDenyList = [];
-					foreach (string TargetPlatformName in PlatformDenyList)
+					module.PlatformDenyList = [];
+					foreach (string targetPlatformName in platformDenyList)
 					{
-						UnrealTargetPlatform Platform;
-						if (UnrealTargetPlatform.TryParse(TargetPlatformName, out Platform))
+						UnrealTargetPlatform platform;
+						if (UnrealTargetPlatform.TryParse(targetPlatformName, out platform))
 						{
-							Module.PlatformDenyList.Add(Platform);
+							module.PlatformDenyList.Add(platform);
 						}
-						else if ( !PluginDescriptor.IsAllowableMissingPlatform(TargetPlatformName, JsonFilePath.Directory) )
+						else if ( !PluginDescriptor.IsAllowableMissingPlatform(targetPlatformName, JsonFilePath.Directory) )
 						{
-							Log.TraceWarningTask(JsonFilePath, $"Unknown platform {TargetPlatformName} while parsing deny list for module descriptor {Module.Name}");
+							Log.TraceWarningTask(JsonFilePath, $"Unknown platform {targetPlatformName} while parsing deny list for module descriptor {module.Name}");
 						}
 					}
 				}
 
 				
-				Dictionary<UnrealTargetPlatform,List<UnrealArch>> ParsePlatformArchitectureList( string[] PlatformArchitectureList )
+				Dictionary<UnrealTargetPlatform,List<UnrealArch>> ParsePlatformArchitectureList( string[] platformArchitectureList )
 				{
-					Dictionary<UnrealTargetPlatform,List<UnrealArch>> Result = [];
+					Dictionary<UnrealTargetPlatform,List<UnrealArch>> result = [];
 
-					foreach (string PlatformArchitecture in PlatformArchitectureList)
+					foreach (string platformArchitecture in platformArchitectureList)
 					{
-						string[] Pair = PlatformArchitecture.Split(':');
-						if (Pair.Length != 2)
+						string[] pair = platformArchitecture.Split(':');
+						if (pair.Length != 2)
 						{
-							Log.TraceWarningTask(JsonFilePath, $"Malformed Platform:Architecture pair : {PlatformArchitecture} while parsing platform architecture list for module descriptor {Module.Name}");
+							Log.TraceWarningTask(JsonFilePath, $"Malformed Platform:Architecture pair : {platformArchitecture} while parsing platform architecture list for module descriptor {module.Name}");
 							continue;
 						}
 
-						UnrealTargetPlatform Platform;
-						if (!UnrealTargetPlatform.TryParse(Pair[0], out Platform))
+						UnrealTargetPlatform platform;
+						if (!UnrealTargetPlatform.TryParse(pair[0], out platform))
 						{
-							if ( !PluginDescriptor.IsAllowableMissingPlatform(Pair[0], JsonFilePath.Directory) )
+							if ( !PluginDescriptor.IsAllowableMissingPlatform(pair[0], JsonFilePath.Directory) )
 							{
-								Log.TraceWarningTask(JsonFilePath, $"Unknown platform {Pair[0]} while parsing platform architecture list for module descriptor {Module.Name}");
+								Log.TraceWarningTask(JsonFilePath, $"Unknown platform {pair[0]} while parsing platform architecture list for module descriptor {module.Name}");
 							}
 							continue;
 						}
 
-						UnrealArch Architecture;
-						if (!UnrealArch.TryParse(Pair[1], out Architecture))
+						UnrealArch architecture;
+						if (!UnrealArch.TryParse(pair[1], out architecture))
 						{
-							Log.TraceWarningTask(JsonFilePath, $"Unknown architecture {Pair[1]} while parsing platform architecture list for module descriptor {Module.Name}");
+							Log.TraceWarningTask(JsonFilePath, $"Unknown architecture {pair[1]} while parsing platform architecture list for module descriptor {module.Name}");
 							continue;
 						}
 
-						if (Result.ContainsKey(Platform))
+						if (result.ContainsKey(platform))
 						{
-							Result[Platform].Add(Architecture);
+							result[platform].Add(architecture);
 						}
 						else
 						{
-							Result.Add(Platform, [Architecture]);
+							result.Add(platform, [architecture]);
 						}
 					}
 
-					return Result;
+					return result;
 
 				}
 
-				if (InObject.TryGetStringArrayField("PlatformArchitectureAllowList", out string[]? PlatformArchitectureAllowList ))
+				if (InObject.TryGetStringArrayField("PlatformArchitectureAllowList", out string[]? platformArchitectureAllowList ))
 				{
-					Module.PlatformArchitectureAllowList = ParsePlatformArchitectureList(PlatformArchitectureAllowList);
+					module.PlatformArchitectureAllowList = ParsePlatformArchitectureList(platformArchitectureAllowList);
 				}
 
-				if (InObject.TryGetStringArrayField("PlatformArchitectureDenyList", out string[]? PlatformArchitectureDenyList ))
+				if (InObject.TryGetStringArrayField("PlatformArchitectureDenyList", out string[]? platformArchitectureDenyList ))
 				{
-					Module.PlatformArchitectureDenyList = ParsePlatformArchitectureList(PlatformArchitectureDenyList);
+					module.PlatformArchitectureDenyList = ParsePlatformArchitectureList(platformArchitectureDenyList);
 				}
 
-				Module.TargetAllowList = InObject.GetEnumArrayFieldWithDeprecatedFallback<TargetType>("TargetAllowList", "WhitelistTargets");
-				Module.TargetDenyList = InObject.GetEnumArrayFieldWithDeprecatedFallback<TargetType>("TargetDenyList", "BlacklistTargets");
-				Module.TargetConfigurationAllowList = InObject.GetEnumArrayFieldWithDeprecatedFallback<UnrealTargetConfiguration>("TargetConfigurationAllowList", "WhitelistTargetConfigurations");
-				Module.TargetConfigurationDenyList = InObject.GetEnumArrayFieldWithDeprecatedFallback<UnrealTargetConfiguration>("TargetConfigurationDenyList", "BlacklistTargetConfigurations");
+				module.TargetAllowList = InObject.GetEnumArrayFieldWithDeprecatedFallback<TargetType>("TargetAllowList", "WhitelistTargets");
+				module.TargetDenyList = InObject.GetEnumArrayFieldWithDeprecatedFallback<TargetType>("TargetDenyList", "BlacklistTargets");
+				module.TargetConfigurationAllowList = InObject.GetEnumArrayFieldWithDeprecatedFallback<UnrealTargetConfiguration>("TargetConfigurationAllowList", "WhitelistTargetConfigurations");
+				module.TargetConfigurationDenyList = InObject.GetEnumArrayFieldWithDeprecatedFallback<UnrealTargetConfiguration>("TargetConfigurationDenyList", "BlacklistTargetConfigurations");
 			}
-			catch (BuildException Ex)
+			catch (BuildException ex)
 			{
-				ExceptionUtils.AddContext(Ex, "while parsing module descriptor '{0}'", Module.Name);
+				ExceptionUtils.AddContext(ex, "while parsing module descriptor '{0}'", module.Name);
 				throw;
 			}
 
-			string[]? ProgramAllowList;
-			if (InObject.TryGetStringArrayFieldWithDeprecatedFallback("ProgramAllowList", "WhitelistPrograms", out ProgramAllowList))
+			string[]? programAllowList;
+			if (InObject.TryGetStringArrayFieldWithDeprecatedFallback("ProgramAllowList", "WhitelistPrograms", out programAllowList))
 			{
-				Module.ProgramAllowList = ProgramAllowList;
+				module.ProgramAllowList = programAllowList;
 			}
 
-			string[]? ProgramDenyList;
-			if (InObject.TryGetStringArrayFieldWithDeprecatedFallback("ProgramDenyList", "BlacklistPrograms", out ProgramDenyList))
+			string[]? programDenyList;
+			if (InObject.TryGetStringArrayFieldWithDeprecatedFallback("ProgramDenyList", "BlacklistPrograms", out programDenyList))
 			{
-				Module.ProgramDenyList = ProgramDenyList;
+				module.ProgramDenyList = programDenyList;
 			}
 			
-			string[]? GameTargetAllowList;
-			if (InObject.TryGetStringArrayField("GameTargetAllowList", out GameTargetAllowList))
+			string[]? gameTargetAllowList;
+			if (InObject.TryGetStringArrayField("GameTargetAllowList", out gameTargetAllowList))
 			{
-				Module.GameTargetAllowList = GameTargetAllowList;
+				module.GameTargetAllowList = gameTargetAllowList;
 			}
 
-			string[]? GameTargetDenyList;
-			if (InObject.TryGetStringArrayField("GameTargetDenyList", out GameTargetDenyList))
+			string[]? gameTargetDenyList;
+			if (InObject.TryGetStringArrayField("GameTargetDenyList", out gameTargetDenyList))
 			{
-				Module.GameTargetDenyList = GameTargetDenyList;
+				module.GameTargetDenyList = gameTargetDenyList;
 			}
 			
-			string[]? AdditionalDependencies;
-			if (InObject.TryGetStringArrayField("AdditionalDependencies", out AdditionalDependencies))
+			string[]? additionalDependencies;
+			if (InObject.TryGetStringArrayField("AdditionalDependencies", out additionalDependencies))
 			{
-				Module.AdditionalDependencies = AdditionalDependencies;
+				module.AdditionalDependencies = additionalDependencies;
 			}
 
 			bool bHasExplicitPlatforms;
 			if (InObject.TryGetBoolField("HasExplicitPlatforms", out bHasExplicitPlatforms))
 			{
-				Module.bHasExplicitPlatforms = bHasExplicitPlatforms;
+				module.bHasExplicitPlatforms = bHasExplicitPlatforms;
 			}
 
-			return Module;
+			return module;
 		}
 
 		/// <summary>
 		/// Write this module to a JsonWriter
 		/// </summary>
-		/// <param name="Writer">Writer to output to</param>
-		void Write(JsonWriter Writer)
+		/// <param name="writer">Writer to output to</param>
+		void Write(JsonWriter writer)
 		{
-			Writer.WriteObjectStart();
-			Writer.WriteValue("Name", Name);
-			Writer.WriteValue("Type", Type.ToString());
-			Writer.WriteValue("LoadingPhase", LoadingPhase.ToString());
+			writer.WriteObjectStart();
+			writer.WriteValue("Name", Name);
+			writer.WriteValue("Type", Type.ToString());
+			writer.WriteValue("LoadingPhase", LoadingPhase.ToString());
 			// important note: we don't check the length of the platform allow list, because if an unknown platform was read in, but was not valid, the 
 			// list will exist but be empty. We don't want to remove the allow list completely, because that would allow this module on all platforms,
 			// which will not be the desired effect
 			if (PlatformAllowList != null)
 			{
-				Writer.WriteArrayStart("PlatformAllowList");
-				foreach (UnrealTargetPlatform Platform in PlatformAllowList)
+				writer.WriteArrayStart("PlatformAllowList");
+				foreach (UnrealTargetPlatform platform in PlatformAllowList)
 				{
-					Writer.WriteValue(Platform.ToString());
+					writer.WriteValue(platform.ToString());
 				}
-				Writer.WriteArrayEnd();
+				writer.WriteArrayEnd();
 			}
 			if (PlatformDenyList != null && PlatformDenyList.Count > 0)
 			{
-				Writer.WriteArrayStart("PlatformDenyList");
-				foreach (UnrealTargetPlatform Platform in PlatformDenyList)
+				writer.WriteArrayStart("PlatformDenyList");
+				foreach (UnrealTargetPlatform platform in PlatformDenyList)
 				{
-					Writer.WriteValue(Platform.ToString());
+					writer.WriteValue(platform.ToString());
 				}
-				Writer.WriteArrayEnd();
+				writer.WriteArrayEnd();
 			}
 			if (PlatformArchitectureAllowList != null && PlatformArchitectureAllowList.Count > 0)
 			{
-				Writer.WriteArrayStart("PlatformArchitectureAllowList");
-				foreach (string PlatformArchitecture in PlatformArchitectureAllowList.SelectMany( Pair => Pair.Value.Select( Arch => $"{Pair.Key}:{Arch}" ) ))
+				writer.WriteArrayStart("PlatformArchitectureAllowList");
+				foreach (string platformArchitecture in PlatformArchitectureAllowList.SelectMany( pair => pair.Value.Select( arch => $"{pair.Key}:{arch}" ) ))
 				{
-					Writer.WriteValue(PlatformArchitecture);
+					writer.WriteValue(platformArchitecture);
 				}
-				Writer.WriteArrayEnd();
+				writer.WriteArrayEnd();
 			}
 			if (PlatformArchitectureDenyList != null && PlatformArchitectureDenyList.Count > 0)
 			{
-				Writer.WriteArrayStart("PlatformArchitectureDenyList");
-				foreach (string PlatformArchitecture in PlatformArchitectureDenyList.SelectMany( Pair => Pair.Value.Select( Arch => $"{Pair.Key}:{Arch}" ) ))
+				writer.WriteArrayStart("PlatformArchitectureDenyList");
+				foreach (string platformArchitecture in PlatformArchitectureDenyList.SelectMany( pair => pair.Value.Select( arch => $"{pair.Key}:{arch}" ) ))
 				{
-					Writer.WriteValue(PlatformArchitecture);
+					writer.WriteValue(platformArchitecture);
 				}
-				Writer.WriteArrayEnd();
+				writer.WriteArrayEnd();
 			}
 			if (TargetAllowList != null && TargetAllowList.Length > 0)
 			{
-				Writer.WriteArrayStart("TargetAllowList");
-				foreach (TargetType Target in TargetAllowList)
+				writer.WriteArrayStart("TargetAllowList");
+				foreach (TargetType target in TargetAllowList)
 				{
-					Writer.WriteValue(Target.ToString());
+					writer.WriteValue(target.ToString());
 				}
-				Writer.WriteArrayEnd();
+				writer.WriteArrayEnd();
 			}
 			if (TargetDenyList != null && TargetDenyList.Length > 0)
 			{
-				Writer.WriteArrayStart("TargetDenyList");
-				foreach (TargetType Target in TargetDenyList)
+				writer.WriteArrayStart("TargetDenyList");
+				foreach (TargetType target in TargetDenyList)
 				{
-					Writer.WriteValue(Target.ToString());
+					writer.WriteValue(target.ToString());
 				}
-				Writer.WriteArrayEnd();
+				writer.WriteArrayEnd();
 			}
 			if (TargetConfigurationAllowList != null && TargetConfigurationAllowList.Length > 0)
 			{
-				Writer.WriteArrayStart("TargetConfigurationAllowList");
-				foreach (UnrealTargetConfiguration Config in TargetConfigurationAllowList)
+				writer.WriteArrayStart("TargetConfigurationAllowList");
+				foreach (UnrealTargetConfiguration config in TargetConfigurationAllowList)
 				{
-					Writer.WriteValue(Config.ToString());
+					writer.WriteValue(config.ToString());
 				}
-				Writer.WriteArrayEnd();
+				writer.WriteArrayEnd();
 			}
 			if (TargetConfigurationDenyList != null && TargetConfigurationDenyList.Length > 0)
 			{
-				Writer.WriteArrayStart("TargetConfigurationDenyList");
-				foreach (UnrealTargetConfiguration Config in TargetConfigurationDenyList)
+				writer.WriteArrayStart("TargetConfigurationDenyList");
+				foreach (UnrealTargetConfiguration config in TargetConfigurationDenyList)
 				{
-					Writer.WriteValue(Config.ToString());
+					writer.WriteValue(config.ToString());
 				}
-				Writer.WriteArrayEnd();
+				writer.WriteArrayEnd();
 			}
 			if (ProgramAllowList != null && ProgramAllowList.Length > 0)
 			{
-				Writer.WriteStringArrayField("ProgramAllowList", ProgramAllowList);
+				writer.WriteStringArrayField("ProgramAllowList", ProgramAllowList);
 			}
 			if (ProgramDenyList != null && ProgramDenyList.Length > 0)
 			{
-				Writer.WriteStringArrayField("ProgramDenyList", ProgramDenyList);
+				writer.WriteStringArrayField("ProgramDenyList", ProgramDenyList);
 			}
 			if (GameTargetAllowList != null && GameTargetAllowList.Length > 0)
 			{
-				Writer.WriteStringArrayField("GameTargetAllowList", GameTargetAllowList);
+				writer.WriteStringArrayField("GameTargetAllowList", GameTargetAllowList);
 			}
 			if (GameTargetDenyList != null && GameTargetDenyList.Length > 0)
 			{
-				Writer.WriteStringArrayField("GameTargetDenyList", GameTargetDenyList);
+				writer.WriteStringArrayField("GameTargetDenyList", GameTargetDenyList);
 			}	
 			if (AdditionalDependencies != null && AdditionalDependencies.Length > 0)
 			{
-				Writer.WriteArrayStart("AdditionalDependencies");
-				foreach (string AdditionalDependency in AdditionalDependencies)
+				writer.WriteArrayStart("AdditionalDependencies");
+				foreach (string additionalDependency in AdditionalDependencies)
 				{
-					Writer.WriteValue(AdditionalDependency);
+					writer.WriteValue(additionalDependency);
 				}
-				Writer.WriteArrayEnd();
+				writer.WriteArrayEnd();
 			}
 			if (bHasExplicitPlatforms)
 			{
-				Writer.WriteValue("HasExplicitPlatforms", bHasExplicitPlatforms);
+				writer.WriteValue("HasExplicitPlatforms", bHasExplicitPlatforms);
 			}
-			Writer.WriteObjectEnd();
+			writer.WriteObjectEnd();
 		}
 
 		JsonObject ToJsonObject()
 		{
-			JsonObject ModuleObject = new();
-			ModuleObject.AddOrSetFieldValue("Name", Name);
-			ModuleObject.AddOrSetFieldValue("Type", Type.ToString());
-			ModuleObject.AddOrSetFieldValue("LoadingPhase", LoadingPhase.ToString());
+			JsonObject moduleObject = new();
+			moduleObject.AddOrSetFieldValue("Name", Name);
+			moduleObject.AddOrSetFieldValue("Type", Type.ToString());
+			moduleObject.AddOrSetFieldValue("LoadingPhase", LoadingPhase.ToString());
 			// important note: we don't check the length of the platform allow list, because if an unknown platform was read in, but was not valid, the 
 			// list will exist but be empty. We don't want to remove the allow list completely, because that would allow this module on all platforms,
 			// which will not be the desired effect
 			if (PlatformAllowList != null)
 			{
-				string[] PlatformAllowListStringArray = [.. PlatformAllowList.Select(X => X.ToString())];
-				ModuleObject.AddOrSetFieldValue("PlatformAllowList", PlatformAllowListStringArray);
+				string[] platformAllowListStringArray = [.. PlatformAllowList.Select(x => x.ToString())];
+				moduleObject.AddOrSetFieldValue("PlatformAllowList", platformAllowListStringArray);
 			}
 			if (PlatformDenyList != null && PlatformDenyList.Count > 0)
 			{
-				string[] PlatformDenyListStringArray = [.. PlatformDenyList.Select(X => X.ToString())];
-				ModuleObject.AddOrSetFieldValue("PlatformDenyList", PlatformDenyListStringArray);
+				string[] platformDenyListStringArray = [.. PlatformDenyList.Select(x => x.ToString())];
+				moduleObject.AddOrSetFieldValue("PlatformDenyList", platformDenyListStringArray);
 			}
 			if (PlatformArchitectureAllowList != null && PlatformArchitectureAllowList.Count > 0)
 			{
-				string[] PlatformArchitectureStringArray = [.. PlatformArchitectureAllowList.SelectMany( Pair => Pair.Value.Select( Arch => $"{Pair.Key}:{Arch}" ) )];
-				ModuleObject.AddOrSetFieldValue("PlatformArchitectureAllowList", PlatformArchitectureStringArray);
+				string[] platformArchitectureStringArray = [.. PlatformArchitectureAllowList.SelectMany( pair => pair.Value.Select( arch => $"{pair.Key}:{arch}" ) )];
+				moduleObject.AddOrSetFieldValue("PlatformArchitectureAllowList", platformArchitectureStringArray);
 			}
 			if (PlatformArchitectureDenyList != null)
 			{
-				string[] PlatformArchitectureStringArray = [.. PlatformArchitectureDenyList.SelectMany( Pair => Pair.Value.Select( Arch => $"{Pair.Key}:{Arch}" ) )];
-				ModuleObject.AddOrSetFieldValue("PlatformArchitectureDenyList", PlatformArchitectureStringArray);
+				string[] platformArchitectureStringArray = [.. PlatformArchitectureDenyList.SelectMany( pair => pair.Value.Select( arch => $"{pair.Key}:{arch}" ) )];
+				moduleObject.AddOrSetFieldValue("PlatformArchitectureDenyList", platformArchitectureStringArray);
 			}
 			if (TargetAllowList != null && TargetAllowList.Length > 0)
 			{
-				string[] TargetAllowListStringArray = [.. TargetAllowList.Select(X => X.ToString())];
-				ModuleObject.AddOrSetFieldValue("TargetAllowList", TargetAllowListStringArray);
+				string[] targetAllowListStringArray = [.. TargetAllowList.Select(x => x.ToString())];
+				moduleObject.AddOrSetFieldValue("TargetAllowList", targetAllowListStringArray);
 			}
 			if (TargetDenyList != null && TargetDenyList.Length > 0)
 			{
-				string[] TargetDenyListStringArray = [.. TargetDenyList.Select(X => X.ToString())];
-				ModuleObject.AddOrSetFieldValue("TargetDenyList", TargetDenyListStringArray);
+				string[] targetDenyListStringArray = [.. TargetDenyList.Select(x => x.ToString())];
+				moduleObject.AddOrSetFieldValue("TargetDenyList", targetDenyListStringArray);
 			}
 			if (TargetConfigurationAllowList != null && TargetConfigurationAllowList.Length > 0)
 			{
-				string[] TargetConfigurationAllowListStringArray = [.. TargetConfigurationAllowList.Select(X => X.ToString())];
-				ModuleObject.AddOrSetFieldValue("TargetConfigurationAllowList", TargetConfigurationAllowListStringArray);
+				string[] targetConfigurationAllowListStringArray = [.. TargetConfigurationAllowList.Select(x => x.ToString())];
+				moduleObject.AddOrSetFieldValue("TargetConfigurationAllowList", targetConfigurationAllowListStringArray);
 			}
 			if (TargetConfigurationDenyList != null && TargetConfigurationDenyList.Length > 0)
 			{
-				string[] TargetConfigurationDenyListStringArray = [.. TargetConfigurationDenyList.Select(X => X.ToString())];
-				ModuleObject.AddOrSetFieldValue("TargetConfigurationDenyList", TargetConfigurationDenyListStringArray);
+				string[] targetConfigurationDenyListStringArray = [.. TargetConfigurationDenyList.Select(x => x.ToString())];
+				moduleObject.AddOrSetFieldValue("TargetConfigurationDenyList", targetConfigurationDenyListStringArray);
 			}
 			if (ProgramAllowList != null && ProgramAllowList.Length > 0)
 			{
-				ModuleObject.AddOrSetFieldValue("ProgramAllowList", ProgramAllowList);
+				moduleObject.AddOrSetFieldValue("ProgramAllowList", ProgramAllowList);
 			}
 			if (ProgramDenyList != null && ProgramDenyList.Length > 0)
 			{
-				ModuleObject.AddOrSetFieldValue("ProgramDenyList", ProgramDenyList);
+				moduleObject.AddOrSetFieldValue("ProgramDenyList", ProgramDenyList);
 			}
 			if (AdditionalDependencies != null && AdditionalDependencies.Length > 0)
 			{
-				ModuleObject.AddOrSetFieldValue("AdditionalDependencies", AdditionalDependencies);
+				moduleObject.AddOrSetFieldValue("AdditionalDependencies", AdditionalDependencies);
 			}
 			if (bHasExplicitPlatforms)
 			{
-				ModuleObject.AddOrSetFieldValue("HasExplicitPlatforms", bHasExplicitPlatforms);
+				moduleObject.AddOrSetFieldValue("HasExplicitPlatforms", bHasExplicitPlatforms);
 			}
-			return ModuleObject;
+			return moduleObject;
 		}
 
 		/// <summary>
@@ -608,9 +608,9 @@ namespace UnrealBuildTool
 			if (Modules != null && Modules.Length > 0)
 			{
 				Writer.WriteArrayStart(Name);
-				foreach (ModuleDescriptor Module in Modules)
+				foreach (ModuleDescriptor module in Modules)
 				{
-					Module.Write(Writer);
+					module.Write(Writer);
 				}
 				Writer.WriteArrayEnd();
 			}
@@ -626,8 +626,8 @@ namespace UnrealBuildTool
 		{
 			if (Modules != null && Modules.Length > 0)
 			{
-				JsonObject[] JsonObjects = [.. Modules.Select(X => X.ToJsonObject())];
-				InObject.AddOrSetFieldValue(Name, JsonObjects);
+				JsonObject[] jsonObjects = [.. Modules.Select(x => x.ToJsonObject())];
+				InObject.AddOrSetFieldValue(Name, jsonObjects);
 			}
 		}
 
@@ -691,7 +691,7 @@ namespace UnrealBuildTool
 			}
 
 			// Check the architecture is allowed
-			if (Architectures != null && !Architectures.bIsMultiArch && PlatformArchitectureAllowList != null && PlatformArchitectureAllowList.TryGetValue(Platform, out List<UnrealArch>? AllowedArchitectures) && !AllowedArchitectures.Contains(Architectures.SingleArchitecture))
+			if (Architectures != null && !Architectures.bIsMultiArch && PlatformArchitectureAllowList != null && PlatformArchitectureAllowList.TryGetValue(Platform, out List<UnrealArch>? allowedArchitectures) && !allowedArchitectures.Contains(Architectures.SingleArchitecture))
 			{
 				invalidReason = $"PlatformArchitectureAllowList does not include {Platform}:{Architectures.SingleArchitecture}";
 				return false;
@@ -702,7 +702,7 @@ namespace UnrealBuildTool
 			{
 				throw new Exception($"PlatformArchitectureDenyList does not support {Platform} Multi-architecture builds ({Name})");
 			}
-			if (Architectures != null && !Architectures.bIsMultiArch && PlatformArchitectureDenyList != null && PlatformArchitectureDenyList.TryGetValue(Platform, out List<UnrealArch>? DeniedArchitectures) && DeniedArchitectures.Contains(Architectures.SingleArchitecture))
+			if (Architectures != null && !Architectures.bIsMultiArch && PlatformArchitectureDenyList != null && PlatformArchitectureDenyList.TryGetValue(Platform, out List<UnrealArch>? deniedArchitectures) && deniedArchitectures.Contains(Architectures.SingleArchitecture))
 			{
 				invalidReason = $"PlatformArchitectureDenyList includes {Platform}:{Architectures.SingleArchitecture}";
 				return false;

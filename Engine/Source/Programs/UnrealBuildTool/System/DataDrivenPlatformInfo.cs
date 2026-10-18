@@ -63,8 +63,8 @@ namespace UnrealBuildTool
 		}
 #pragma warning restore CA1034
 
-		static IReadOnlyDictionary<string, ConfigDataDrivenPlatformInfo>? PlatformInfos = null;
-		static readonly Lock LockObject = new();
+		static IReadOnlyDictionary<string, ConfigDataDrivenPlatformInfo>? s_platformInfos = null;
+		static readonly Lock s_lockObject = new();
 
 		/// <summary>
 		/// Return all data driven infos found
@@ -73,116 +73,116 @@ namespace UnrealBuildTool
 		public static IReadOnlyDictionary<string, ConfigDataDrivenPlatformInfo> GetAllPlatformInfos()
 		{
 			// need to init?
-			lock (LockObject)
+			lock (s_lockObject)
 			{
-				if (PlatformInfos == null)
+				if (s_platformInfos == null)
 				{
-					Dictionary<string, ConfigDataDrivenPlatformInfo> PlatformInfosDict = new(StringComparer.OrdinalIgnoreCase);
-					PlatformInfos = PlatformInfosDict;
-					Dictionary<string, string> IniParents = new(StringComparer.OrdinalIgnoreCase);
+					Dictionary<string, ConfigDataDrivenPlatformInfo> platformInfosDict = new(StringComparer.OrdinalIgnoreCase);
+					s_platformInfos = platformInfosDict;
+					Dictionary<string, string> iniParents = new(StringComparer.OrdinalIgnoreCase);
 
 					// find all platform directories (skipping NFL/NoRedist)
-					foreach (DirectoryReference EngineConfigDir in Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Config", includeRestrictedDirectories: false))
+					foreach (DirectoryReference engineConfigDir in Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Config", includeRestrictedDirectories: false))
 					{
 						// look through all config dirs looking for the data driven ini file
-						foreach (string FilePath in Directory.EnumerateFiles(EngineConfigDir.FullName, "DataDrivenPlatformInfo.ini", SearchOption.AllDirectories))
+						foreach (string filePath in Directory.EnumerateFiles(engineConfigDir.FullName, "DataDrivenPlatformInfo.ini", SearchOption.AllDirectories))
 						{
-							FileReference FileRef = new(FilePath);
+							FileReference fileRef = new(filePath);
 
 							// get the platform name from the path
-							string IniPlatformName;
-							if (FileRef.IsUnderDirectory(DirectoryReference.Combine(Unreal.EngineDirectory, "Config")))
+							string iniPlatformName;
+							if (fileRef.IsUnderDirectory(DirectoryReference.Combine(Unreal.EngineDirectory, "Config")))
 							{
 								// Foo/Engine/Config/<Platform>/DataDrivenPlatformInfo.ini
-								IniPlatformName = Path.GetFileName(Path.GetDirectoryName(FilePath))!;
+								iniPlatformName = Path.GetFileName(Path.GetDirectoryName(filePath))!;
 							}
 							else
 							{
 								// Foo/Engine/Platforms/<Platform>/Config/DataDrivenPlatformInfo.ini
-								IniPlatformName = Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(FilePath)))!;
+								iniPlatformName = Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(filePath)))!;
 							}
 
 							// load the DataDrivenPlatformInfo from the path (with Add support in a file that doesn't use +'s in the arrays for C++ usage)
-							ConfigFile Config = new(FileRef, ConfigLineAction.Add);
-							ConfigDataDrivenPlatformInfo NewInfo = new();
+							ConfigFile config = new(fileRef, ConfigLineAction.Add);
+							ConfigDataDrivenPlatformInfo newInfo = new();
 
 							// we must have the key section 
-							ConfigFileSection? Section = null;
-							if (Config.TryGetSection("DataDrivenPlatformInfo", out Section))
+							ConfigFileSection? section = null;
+							if (config.TryGetSection("DataDrivenPlatformInfo", out section))
 							{
-								ConfigHierarchySection ParsedSection = new([Section]);
+								ConfigHierarchySection parsedSection = new([section]);
 
 								// get string values
-								string? IniParent;
-								if (ParsedSection.TryGetValue("IniParent", out IniParent))
+								string? iniParent;
+								if (parsedSection.TryGetValue("IniParent", out iniParent))
 								{
-									IniParents[IniPlatformName] = IniParent;
+									iniParents[iniPlatformName] = iniParent;
 								}
 
 								// slightly nasty bool parsing for bool values
-								string? Temp;
-								if (ParsedSection.TryGetValue("bIsConfidential", out Temp))
+								string? temp;
+								if (parsedSection.TryGetValue("bIsConfidential", out temp))
 								{
-									_ = ConfigHierarchy.TryParse(Temp, out NewInfo.bIsConfidential);
+									_ = ConfigHierarchy.TryParse(temp, out newInfo.bIsConfidential);
 								}
 								// unspecified means true for this property
-								NewInfo.bCanUseCrashReporter = true;
-								if (ParsedSection.TryGetValue("bCanUseCrashReporter", out Temp))
+								newInfo.bCanUseCrashReporter = true;
+								if (parsedSection.TryGetValue("bCanUseCrashReporter", out temp))
 								{
-									_ = ConfigHierarchy.TryParse(Temp, out NewInfo.bCanUseCrashReporter);
+									_ = ConfigHierarchy.TryParse(temp, out newInfo.bCanUseCrashReporter);
 								}
 
-								string HostKey = ConfigHierarchy.GetIniPlatformName(BuildHostPlatform.Current.Platform) + ":bIsEnabled";
-								string NormalKey = "bIsEnabled";
-								if (ParsedSection.TryGetValue(HostKey, out Temp) == true || ParsedSection.TryGetValue(NormalKey, out Temp) == true)
+								string hostKey = ConfigHierarchy.GetIniPlatformName(BuildHostPlatform.Current.Platform) + ":bIsEnabled";
+								string normalKey = "bIsEnabled";
+								if (parsedSection.TryGetValue(hostKey, out temp) == true || parsedSection.TryGetValue(normalKey, out temp) == true)
 								{
-									_ =ConfigHierarchy.TryParse(Temp, out NewInfo.bIsEnabled);
+									_ =ConfigHierarchy.TryParse(temp, out newInfo.bIsEnabled);
 								}
 
-								if (ParsedSection.TryGetValue("HardwareCompressionFormat", out NewInfo.HardwareCompressionFormat) == false)
+								if (parsedSection.TryGetValue("HardwareCompressionFormat", out newInfo.HardwareCompressionFormat) == false)
 								{
-									NewInfo.HardwareCompressionFormat = null;
+									newInfo.HardwareCompressionFormat = null;
 								}
 
-								if (ParsedSection.TryGetValue("ICUDataVersion", out NewInfo.ICUDataVersion) == false)
+								if (parsedSection.TryGetValue("ICUDataVersion", out newInfo.ICUDataVersion) == false)
 								{
-									NewInfo.ICUDataVersion = null;
+									newInfo.ICUDataVersion = null;
 								}
 
-								NewInfo.bNoAccountOverride = false;
-								if (ParsedSection.TryGetValue("bNoAccountOverride", out Temp))
+								newInfo.bNoAccountOverride = false;
+								if (parsedSection.TryGetValue("bNoAccountOverride", out temp))
 								{
-									_ = ConfigHierarchy.TryParse(Temp, out NewInfo.bNoAccountOverride);
+									_ = ConfigHierarchy.TryParse(temp, out newInfo.bNoAccountOverride);
 								}
 
 								// get a list of additional restricted folders
-								IReadOnlyList<string>? AdditionalRestrictedFolders;
-								if (ParsedSection.TryGetValues("AdditionalRestrictedFolders", out AdditionalRestrictedFolders) && AdditionalRestrictedFolders.Count > 0)
+								IReadOnlyList<string>? additionalRestrictedFolders;
+								if (parsedSection.TryGetValues("AdditionalRestrictedFolders", out additionalRestrictedFolders) && additionalRestrictedFolders.Count > 0)
 								{
-									NewInfo.AdditionalRestrictedFolders = [.. AdditionalRestrictedFolders.Select(x => x.Trim()).Where(x => x.Length > 0)];
+									newInfo.AdditionalRestrictedFolders = [.. additionalRestrictedFolders.Select(x => x.Trim()).Where(x => x.Length > 0)];
 								}
 
 								// create cache it
-								NewInfo.PlatformConfig = Config;
-								PlatformInfosDict[IniPlatformName] = NewInfo;
+								newInfo.PlatformConfig = config;
+								platformInfosDict[iniPlatformName] = newInfo;
 							}
 						}
 					}
 
 					// now that all are read in, calculate the ini parent chain, starting with parent-most
-					foreach (KeyValuePair<string, ConfigDataDrivenPlatformInfo> Pair in PlatformInfos)
+					foreach (KeyValuePair<string, ConfigDataDrivenPlatformInfo> pair in s_platformInfos)
 					{
-						string? CurrentPlatform;
+						string? currentPlatform;
 
 						// walk up the chain and build up the ini chain
-						List<string> Chain = [];
-						if (IniParents.TryGetValue(Pair.Key, out CurrentPlatform))
+						List<string> chain = [];
+						if (iniParents.TryGetValue(pair.Key, out currentPlatform))
 						{
-							while (!String.IsNullOrEmpty(CurrentPlatform))
+							while (!String.IsNullOrEmpty(currentPlatform))
 							{
 								// insert at 0 to reverse the order
-								Chain.Insert(0, CurrentPlatform);
-								if (IniParents.TryGetValue(CurrentPlatform, out CurrentPlatform) == false)
+								chain.Insert(0, currentPlatform);
+								if (iniParents.TryGetValue(currentPlatform, out currentPlatform) == false)
 								{
 									break;
 								}
@@ -190,14 +190,14 @@ namespace UnrealBuildTool
 						}
 
 						// bake it into the info
-						if (Chain.Count > 0)
+						if (chain.Count > 0)
 						{
-							Pair.Value.IniParentChain = [.. Chain];
+							pair.Value.IniParentChain = [.. chain];
 						}
 					}
 				}
 			}
-			return PlatformInfos;
+			return s_platformInfos;
 		}
 
 		/// <summary>
@@ -208,11 +208,11 @@ namespace UnrealBuildTool
 		public static ConfigDataDrivenPlatformInfo? GetDataDrivenInfoForPlatform(string PlatformName)
 		{
 			// lookup the platform name (which is not guaranteed to be there)
-			ConfigDataDrivenPlatformInfo? Info;
-			GetAllPlatformInfos().TryGetValue(PlatformName, out Info);
+			ConfigDataDrivenPlatformInfo? info;
+			GetAllPlatformInfos().TryGetValue(PlatformName, out info);
 
 			// return what we found of null if nothing
-			return Info;
+			return info;
 		}
 
 		/// <summary>
@@ -222,9 +222,9 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		public static ConfigDataDrivenPlatformInfo? GetDataDrivenInfoForPlatform(UnrealTargetPlatform TargetPlatform)
 		{
-			string PlatformName = ConfigHierarchy.GetIniPlatformName(TargetPlatform);
+			string platformName = ConfigHierarchy.GetIniPlatformName(TargetPlatform);
 
-			return GetDataDrivenInfoForPlatform(PlatformName);
+			return GetDataDrivenInfoForPlatform(platformName);
 		}
 	}
 }

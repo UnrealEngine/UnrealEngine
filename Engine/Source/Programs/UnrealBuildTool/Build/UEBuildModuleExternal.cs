@@ -10,8 +10,8 @@ namespace UnrealBuildTool
 	/// </summary>
 	class UEBuildModuleExternal : UEBuildModule
 	{
-		public UEBuildModuleExternal(ModuleRules Rules, DirectoryReference IntermediateDirectory, DirectoryReference IntermediateDirectoryNoArch, ILogger Logger)
-			: base(Rules, IntermediateDirectory, IntermediateDirectoryNoArch, Logger)
+		public UEBuildModuleExternal(ModuleRules rules, DirectoryReference intermediateDirectory, DirectoryReference intermediateDirectoryNoArch, ILogger logger)
+			: base(rules, intermediateDirectory, intermediateDirectoryNoArch, logger)
 		{
 		}
 	}

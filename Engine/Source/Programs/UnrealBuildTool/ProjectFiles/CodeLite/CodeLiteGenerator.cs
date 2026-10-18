@@ -18,18 +18,18 @@ namespace UnrealBuildTool
 		public string SolutionExtension = ".workspace";
 		public string CodeCompletionFileName = "CodeCompletionFolders.txt";
 		public string CodeCompletionPreProcessorFileName = "CodeLitePreProcessor.txt";
-		readonly CodeliteProjectFileFormat ProjectFileFormat = CodeliteProjectFileFormat.CodeLite10;
+		readonly CodeliteProjectFileFormat _projectFileFormat = CodeliteProjectFileFormat.CodeLite10;
 
-		public CodeLiteGenerator(FileReference? InOnlyGameProject, CSharpProjectCache CSharpProjCache, CommandLineArguments CommandLine)
-			: base(InOnlyGameProject, CSharpProjCache)
+		public CodeLiteGenerator(FileReference? inOnlyGameProject, CSharpProjectCache csharpProjCache, CommandLineArguments commandLine)
+			: base(inOnlyGameProject, csharpProjCache)
 		{
-			if (CommandLine.HasOption("-cl10"))
+			if (commandLine.HasOption("-cl10"))
 			{
-				ProjectFileFormat = CodeliteProjectFileFormat.CodeLite10;
+				_projectFileFormat = CodeliteProjectFileFormat.CodeLite10;
 			}
-			else if (CommandLine.HasOption("-cl9"))
+			else if (commandLine.HasOption("-cl9"))
 			{
-				ProjectFileFormat = CodeliteProjectFileFormat.CodeLite9;
+				_projectFileFormat = CodeliteProjectFileFormat.CodeLite9;
 			}
 		}
 
@@ -39,48 +39,48 @@ namespace UnrealBuildTool
 		public override string ProjectFileExtension => ".project";
 		protected override bool WritePrimaryProjectFile(ProjectFile? UBTProject, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
 		{
-			string SolutionFileName = PrimaryProjectName + SolutionExtension;
-			string CodeCompletionFile = PrimaryProjectName + CodeCompletionFileName;
-			string CodeCompletionPreProcessorFile = PrimaryProjectName + CodeCompletionPreProcessorFileName;
+			string solutionFileName = PrimaryProjectName + SolutionExtension;
+			string codeCompletionFile = PrimaryProjectName + CodeCompletionFileName;
+			string codeCompletionPreProcessorFile = PrimaryProjectName + CodeCompletionPreProcessorFileName;
 
-			string FullCodeLitePrimaryFile = Path.Combine(PrimaryProjectPath.FullName, SolutionFileName);
-			string FullCodeLiteCodeCompletionFile = Path.Combine(PrimaryProjectPath.FullName, CodeCompletionFile);
-			string FullCodeLiteCodeCompletionPreProcessorFile = Path.Combine(PrimaryProjectPath.FullName, CodeCompletionPreProcessorFile);
+			string fullCodeLitePrimaryFile = Path.Combine(PrimaryProjectPath.FullName, solutionFileName);
+			string fullCodeLiteCodeCompletionFile = Path.Combine(PrimaryProjectPath.FullName, codeCompletionFile);
+			string fullCodeLiteCodeCompletionPreProcessorFile = Path.Combine(PrimaryProjectPath.FullName, codeCompletionPreProcessorFile);
 
 			//
 			// HACK 
 			// TODO This is for now a hack. According to the original submitter, Eranif (a CodeLite developer) will support code completion folders in *.workspace files.
 			// We create a separate file with all the folder name in it to copy manually into the code completion
 			// filed of CodeLite workspace. (Workspace Settings/Code Completion -> copy the content of the file threre.)
-			List<string> IncludeDirectories = [];
-			List<string> PreProcessor = [];
+			List<string> includeDirectories = [];
+			List<string> preProcessor = [];
 
-			foreach (ProjectFile CurProject in GeneratedProjectFiles)
+			foreach (ProjectFile curProject in GeneratedProjectFiles)
 			{
-				CodeLiteProject? Project = CurProject as CodeLiteProject;
-				if (Project == null)
+				CodeLiteProject? project = curProject as CodeLiteProject;
+				if (project == null)
 				{
 					continue;
 				}
 
-				foreach (string CurrentPath in Project.IntelliSenseIncludeSearchPaths)
+				foreach (string currentPath in project.IntelliSenseIncludeSearchPaths)
 				{
 					// Convert relative path into absolute.
-					DirectoryReference IntelliSenseIncludeSearchPath = DirectoryReference.Combine(Project.ProjectFilePath.Directory, CurrentPath);
-					IncludeDirectories.Add(IntelliSenseIncludeSearchPath.FullName);
+					DirectoryReference intelliSenseIncludeSearchPath = DirectoryReference.Combine(project.ProjectFilePath.Directory, currentPath);
+					includeDirectories.Add(intelliSenseIncludeSearchPath.FullName);
 				}
-				foreach (string CurrentPath in Project.IntelliSenseSystemIncludeSearchPaths)
+				foreach (string currentPath in project.IntelliSenseSystemIncludeSearchPaths)
 				{
 					// Convert relative path into absolute.
-					DirectoryReference IntelliSenseSystemIncludeSearchPath = DirectoryReference.Combine(Project.ProjectFilePath.Directory, CurrentPath);
-					IncludeDirectories.Add(IntelliSenseSystemIncludeSearchPath.FullName);
+					DirectoryReference intelliSenseSystemIncludeSearchPath = DirectoryReference.Combine(project.ProjectFilePath.Directory, currentPath);
+					includeDirectories.Add(intelliSenseSystemIncludeSearchPath.FullName);
 				}
 
-				foreach (string CurDef in Project.IntelliSensePreprocessorDefinitions)
+				foreach (string curDef in project.IntelliSensePreprocessorDefinitions)
 				{
-					if (!PreProcessor.Contains(CurDef))
+					if (!preProcessor.Contains(curDef))
 					{
-						PreProcessor.Add(CurDef);
+						preProcessor.Add(curDef);
 					}
 				}
 			}
@@ -88,8 +88,8 @@ namespace UnrealBuildTool
 			//
 			// Write code completions data into files.
 			//
-			File.WriteAllLines(FullCodeLiteCodeCompletionFile, IncludeDirectories);
-			File.WriteAllLines(FullCodeLiteCodeCompletionPreProcessorFile, PreProcessor);
+			File.WriteAllLines(fullCodeLiteCodeCompletionFile, includeDirectories);
+			File.WriteAllLines(fullCodeLiteCodeCompletionPreProcessorFile, preProcessor);
 
 			//
 			// Write CodeLites Workspace
@@ -97,11 +97,11 @@ namespace UnrealBuildTool
 			XmlWriterSettings settings = new();
 			settings.Indent = true;
 
-			XElement CodeLiteWorkspace = new("CodeLite_Workspace");
-			XAttribute CodeLiteWorkspaceName = new("Name", PrimaryProjectName);
-			XAttribute CodeLiteWorkspaceSWTLW = new("SWTLW", "Yes"); // This flag will only work in CodeLite version > 8.0. See below
-			CodeLiteWorkspace.Add(CodeLiteWorkspaceName);
-			CodeLiteWorkspace.Add(CodeLiteWorkspaceSWTLW);
+			XElement codeLiteWorkspace = new("CodeLite_Workspace");
+			XAttribute codeLiteWorkspaceName = new("Name", PrimaryProjectName);
+			XAttribute codeLiteWorkspaceSWTLW = new("SWTLW", "Yes"); // This flag will only work in CodeLite version > 8.0. See below
+			codeLiteWorkspace.Add(codeLiteWorkspaceName);
+			codeLiteWorkspace.Add(codeLiteWorkspaceSWTLW);
 
 			//
 			// ATTN This part will work for the next release of CodeLite. That may
@@ -110,32 +110,32 @@ namespace UnrealBuildTool
 			//
 			// Write Code Completion folders into the WorkspaceParserPaths section.
 			//
-			XElement CodeLiteWorkspaceParserPaths = new("WorkspaceParserPaths");
-			foreach (string CurrentPath in IncludeDirectories)
+			XElement codeLiteWorkspaceParserPaths = new("WorkspaceParserPaths");
+			foreach (string currentPath in includeDirectories)
 			{
-				XElement CodeLiteWorkspaceParserPathInclude = new("Include");
-				XAttribute CodeLiteWorkspaceParserPath = new("Path", CurrentPath);
-				CodeLiteWorkspaceParserPathInclude.Add(CodeLiteWorkspaceParserPath);
-				CodeLiteWorkspaceParserPaths.Add(CodeLiteWorkspaceParserPathInclude);
+				XElement codeLiteWorkspaceParserPathInclude = new("Include");
+				XAttribute codeLiteWorkspaceParserPath = new("Path", currentPath);
+				codeLiteWorkspaceParserPathInclude.Add(codeLiteWorkspaceParserPath);
+				codeLiteWorkspaceParserPaths.Add(codeLiteWorkspaceParserPathInclude);
 
 			}
-			CodeLiteWorkspace.Add(CodeLiteWorkspaceParserPaths);
+			codeLiteWorkspace.Add(codeLiteWorkspaceParserPaths);
 
 			//
 			// Write project file information into CodeLite's workspace file.
 			//
-			XElement? CodeLiteWorkspaceTargetEngine = null;
-			XElement? CodeLiteWorkspaceTargetPrograms = null;
-			XElement? CodeLiteWorkspaceTargetGame = null;
+			XElement? codeLiteWorkspaceTargetEngine = null;
+			XElement? codeLiteWorkspaceTargetPrograms = null;
+			XElement? codeLiteWorkspaceTargetGame = null;
 
-			foreach (ProjectFile CurProject in AllProjectFiles)
+			foreach (ProjectFile curProject in AllProjectFiles)
 			{
-				string ProjectExtension = CurProject.ProjectFilePath.GetExtension();
+				string projectExtension = curProject.ProjectFilePath.GetExtension();
 
 				//
 				// TODO For now ignore C# project files.
 				//
-				if (ProjectExtension == ".csproj")
+				if (projectExtension == ".csproj")
 				{
 					continue;
 				}
@@ -143,133 +143,133 @@ namespace UnrealBuildTool
 				//
 				// Iterate through all targets.
 				//
-				foreach (ProjectTarget CurrentTarget in CurProject.ProjectTargets.OfType<ProjectTarget>())
+				foreach (ProjectTarget currentTarget in curProject.ProjectTargets.OfType<ProjectTarget>())
 				{
-					string[] tmp = CurrentTarget.ToString().Split('.');
-					string ProjectTargetFileName = CurProject.ProjectFilePath.Directory.MakeRelativeTo(PrimaryProjectPath) + "/" + tmp[0] + ProjectExtension;
-					string ProjectName = tmp[0];
+					string[] tmp = currentTarget.ToString().Split('.');
+					string projectTargetFileName = curProject.ProjectFilePath.Directory.MakeRelativeTo(PrimaryProjectPath) + "/" + tmp[0] + projectExtension;
+					string projectName = tmp[0];
 
-					XElement CodeLiteWorkspaceProject = new("Project");
-					XAttribute CodeLiteWorkspaceProjectName = new("Name", ProjectName);
-					XAttribute CodeLiteWorkspaceProjectPath = new("Path", ProjectTargetFileName);
-					XAttribute CodeLiteWorkspaceProjectActive = new("Active", "No");
-					CodeLiteWorkspaceProject.Add(CodeLiteWorkspaceProjectName);
-					CodeLiteWorkspaceProject.Add(CodeLiteWorkspaceProjectPath);
-					CodeLiteWorkspaceProject.Add(CodeLiteWorkspaceProjectActive);
+					XElement codeLiteWorkspaceProject = new("Project");
+					XAttribute codeLiteWorkspaceProjectName = new("Name", projectName);
+					XAttribute codeLiteWorkspaceProjectPath = new("Path", projectTargetFileName);
+					XAttribute codeLiteWorkspaceProjectActive = new("Active", "No");
+					codeLiteWorkspaceProject.Add(codeLiteWorkspaceProjectName);
+					codeLiteWorkspaceProject.Add(codeLiteWorkspaceProjectPath);
+					codeLiteWorkspaceProject.Add(codeLiteWorkspaceProjectActive);
 
 					//
 					// For CodeLite 10 we can use virtual folder to group projects.
 					//
-					if (ProjectFileFormat == CodeliteProjectFileFormat.CodeLite10)
+					if (_projectFileFormat == CodeliteProjectFileFormat.CodeLite10)
 					{
-						if ((CurrentTarget.TargetRules!.Type == TargetType.Client) ||
-							(CurrentTarget.TargetRules.Type == TargetType.Server) ||
-							(CurrentTarget.TargetRules.Type == TargetType.Editor) ||
-							(CurrentTarget.TargetRules.Type == TargetType.Game))
+						if ((currentTarget.TargetRules!.Type == TargetType.Client) ||
+							(currentTarget.TargetRules.Type == TargetType.Server) ||
+							(currentTarget.TargetRules.Type == TargetType.Editor) ||
+							(currentTarget.TargetRules.Type == TargetType.Game))
 						{
-							if (ProjectName.Equals("UnrealClient", StringComparison.Ordinal) ||
-								ProjectName.Equals("UnrealServer", StringComparison.Ordinal) ||
-								ProjectName.Equals("UnrealGame", StringComparison.Ordinal) ||
-								ProjectName.Equals("UnrealEditor", StringComparison.Ordinal))
+							if (projectName.Equals("UnrealClient", StringComparison.Ordinal) ||
+								projectName.Equals("UnrealServer", StringComparison.Ordinal) ||
+								projectName.Equals("UnrealGame", StringComparison.Ordinal) ||
+								projectName.Equals("UnrealEditor", StringComparison.Ordinal))
 							{
-								if (CodeLiteWorkspaceTargetEngine == null)
+								if (codeLiteWorkspaceTargetEngine == null)
 								{
-									CodeLiteWorkspaceTargetEngine = new XElement("VirtualDirectory");
-									XAttribute CodeLiteWorkspaceTargetEngineName = new("Name", "Engine");
-									CodeLiteWorkspaceTargetEngine.Add(CodeLiteWorkspaceTargetEngineName);
+									codeLiteWorkspaceTargetEngine = new XElement("VirtualDirectory");
+									XAttribute codeLiteWorkspaceTargetEngineName = new("Name", "Engine");
+									codeLiteWorkspaceTargetEngine.Add(codeLiteWorkspaceTargetEngineName);
 								}
-								CodeLiteWorkspaceTargetEngine.Add(CodeLiteWorkspaceProject);
+								codeLiteWorkspaceTargetEngine.Add(codeLiteWorkspaceProject);
 							}
 							else
 							{
-								if (CodeLiteWorkspaceTargetGame == null)
+								if (codeLiteWorkspaceTargetGame == null)
 								{
-									CodeLiteWorkspaceTargetGame = new XElement("VirtualDirectory");
-									XAttribute CodeLiteWorkspaceTargetGameName = new("Name", "Game");
-									CodeLiteWorkspaceTargetGame.Add(CodeLiteWorkspaceTargetGameName);
+									codeLiteWorkspaceTargetGame = new XElement("VirtualDirectory");
+									XAttribute codeLiteWorkspaceTargetGameName = new("Name", "Game");
+									codeLiteWorkspaceTargetGame.Add(codeLiteWorkspaceTargetGameName);
 								}
-								CodeLiteWorkspaceTargetGame.Add(CodeLiteWorkspaceProject);
+								codeLiteWorkspaceTargetGame.Add(codeLiteWorkspaceProject);
 							}
 						}
-						else if (CurrentTarget.TargetRules.Type == TargetType.Program)
+						else if (currentTarget.TargetRules.Type == TargetType.Program)
 						{
-							if (CodeLiteWorkspaceTargetPrograms == null)
+							if (codeLiteWorkspaceTargetPrograms == null)
 							{
-								CodeLiteWorkspaceTargetPrograms = new XElement("VirtualDirectory");
-								XAttribute CodeLiteWorkspaceTargetProgramsName = new("Name", "Programs");
-								CodeLiteWorkspaceTargetPrograms.Add(CodeLiteWorkspaceTargetProgramsName);
+								codeLiteWorkspaceTargetPrograms = new XElement("VirtualDirectory");
+								XAttribute codeLiteWorkspaceTargetProgramsName = new("Name", "Programs");
+								codeLiteWorkspaceTargetPrograms.Add(codeLiteWorkspaceTargetProgramsName);
 							}
-							CodeLiteWorkspaceTargetPrograms.Add(CodeLiteWorkspaceProject);
+							codeLiteWorkspaceTargetPrograms.Add(codeLiteWorkspaceProject);
 						}
 					}
-					else if (ProjectFileFormat == CodeliteProjectFileFormat.CodeLite9)
+					else if (_projectFileFormat == CodeliteProjectFileFormat.CodeLite9)
 					{
-						CodeLiteWorkspace.Add(CodeLiteWorkspaceProject);
+						codeLiteWorkspace.Add(codeLiteWorkspaceProject);
 					}
 				}
 			}
-			if (ProjectFileFormat == CodeliteProjectFileFormat.CodeLite10)
+			if (_projectFileFormat == CodeliteProjectFileFormat.CodeLite10)
 			{
 
-				if (CodeLiteWorkspaceTargetEngine != null)
+				if (codeLiteWorkspaceTargetEngine != null)
 				{
-					CodeLiteWorkspace.Add(CodeLiteWorkspaceTargetEngine);
+					codeLiteWorkspace.Add(codeLiteWorkspaceTargetEngine);
 				}
-				if (CodeLiteWorkspaceTargetPrograms != null)
+				if (codeLiteWorkspaceTargetPrograms != null)
 				{
-					CodeLiteWorkspace.Add(CodeLiteWorkspaceTargetPrograms);
+					codeLiteWorkspace.Add(codeLiteWorkspaceTargetPrograms);
 				}
-				if (CodeLiteWorkspaceTargetGame != null)
+				if (codeLiteWorkspaceTargetGame != null)
 				{
-					CodeLiteWorkspace.Add(CodeLiteWorkspaceTargetGame);
+					codeLiteWorkspace.Add(codeLiteWorkspaceTargetGame);
 				}
 			}
 			//
 			// We need to create the configuration matrix. That will assign the project configuration to 
 			// the samge workspace configuration.
 			//
-			XElement CodeLiteWorkspaceBuildMatrix = new("BuildMatrix");
-			foreach (UnrealTargetConfiguration CurConfiguration in SupportedConfigurations)
+			XElement codeLiteWorkspaceBuildMatrix = new("BuildMatrix");
+			foreach (UnrealTargetConfiguration curConfiguration in SupportedConfigurations)
 			{
-				if (InstalledPlatformInfo.IsValidConfiguration(CurConfiguration, EProjectType.Code))
+				if (InstalledPlatformInfo.IsValidConfiguration(curConfiguration, EProjectType.Code))
 				{
-					XElement CodeLiteWorkspaceBuildMatrixConfiguration = new("WorkspaceConfiguration");
-					XAttribute CodeLiteWorkspaceProjectName = new("Name", CurConfiguration.ToString());
-					XAttribute CodeLiteWorkspaceProjectSelected = new("Selected", "no");
-					CodeLiteWorkspaceBuildMatrixConfiguration.Add(CodeLiteWorkspaceProjectName);
-					CodeLiteWorkspaceBuildMatrixConfiguration.Add(CodeLiteWorkspaceProjectSelected);
+					XElement codeLiteWorkspaceBuildMatrixConfiguration = new("WorkspaceConfiguration");
+					XAttribute codeLiteWorkspaceProjectName = new("Name", curConfiguration.ToString());
+					XAttribute codeLiteWorkspaceProjectSelected = new("Selected", "no");
+					codeLiteWorkspaceBuildMatrixConfiguration.Add(codeLiteWorkspaceProjectName);
+					codeLiteWorkspaceBuildMatrixConfiguration.Add(codeLiteWorkspaceProjectSelected);
 
-					foreach (ProjectFile CurProject in AllProjectFiles)
+					foreach (ProjectFile curProject in AllProjectFiles)
 					{
-						string ProjectExtension = CurProject.ProjectFilePath.GetExtension();
+						string projectExtension = curProject.ProjectFilePath.GetExtension();
 
 						//
 						// TODO For now ignore C# project files.
 						//
-						if (ProjectExtension == ".csproj")
+						if (projectExtension == ".csproj")
 						{
 							continue;
 						}
 
-						foreach (ProjectTarget target in CurProject.ProjectTargets.OfType<ProjectTarget>())
+						foreach (ProjectTarget target in curProject.ProjectTargets.OfType<ProjectTarget>())
 						{
 							string[] tmp = target.ToString().Split('.');
-							string ProjectName = tmp[0];
+							string projectName = tmp[0];
 
-							XElement CodeLiteWorkspaceBuildMatrixConfigurationProject = new("Project");
-							XAttribute CodeLiteWorkspaceBuildMatrixConfigurationProjectName = new("Name", ProjectName);
-							XAttribute CodeLiteWorkspaceBuildMatrixConfigurationProjectConfigName = new("ConfigName", CurConfiguration.ToString());
-							CodeLiteWorkspaceBuildMatrixConfigurationProject.Add(CodeLiteWorkspaceBuildMatrixConfigurationProjectName);
-							CodeLiteWorkspaceBuildMatrixConfigurationProject.Add(CodeLiteWorkspaceBuildMatrixConfigurationProjectConfigName);
-							CodeLiteWorkspaceBuildMatrixConfiguration.Add(CodeLiteWorkspaceBuildMatrixConfigurationProject);
+							XElement codeLiteWorkspaceBuildMatrixConfigurationProject = new("Project");
+							XAttribute codeLiteWorkspaceBuildMatrixConfigurationProjectName = new("Name", projectName);
+							XAttribute codeLiteWorkspaceBuildMatrixConfigurationProjectConfigName = new("ConfigName", curConfiguration.ToString());
+							codeLiteWorkspaceBuildMatrixConfigurationProject.Add(codeLiteWorkspaceBuildMatrixConfigurationProjectName);
+							codeLiteWorkspaceBuildMatrixConfigurationProject.Add(codeLiteWorkspaceBuildMatrixConfigurationProjectConfigName);
+							codeLiteWorkspaceBuildMatrixConfiguration.Add(codeLiteWorkspaceBuildMatrixConfigurationProject);
 						}
 					}
-					CodeLiteWorkspaceBuildMatrix.Add(CodeLiteWorkspaceBuildMatrixConfiguration);
+					codeLiteWorkspaceBuildMatrix.Add(codeLiteWorkspaceBuildMatrixConfiguration);
 				}
 			}
 
-			CodeLiteWorkspace.Add(CodeLiteWorkspaceBuildMatrix);
-			CodeLiteWorkspace.Save(FullCodeLitePrimaryFile);
+			codeLiteWorkspace.Add(codeLiteWorkspaceBuildMatrix);
+			codeLiteWorkspace.Save(fullCodeLitePrimaryFile);
 
 			return true;
 		}
@@ -282,25 +282,25 @@ namespace UnrealBuildTool
 		public override void CleanProjectFiles(DirectoryReference InPrimaryProjectDirectory, string InPrimaryProjectName, DirectoryReference InIntermediateProjectFilesDirectory, ILogger Logger)
 		{
 			// TODO Delete all files here. Not finished yet.
-			string SolutionFileName = InPrimaryProjectName + SolutionExtension;
-			string CodeCompletionFile = InPrimaryProjectName + CodeCompletionFileName;
-			string CodeCompletionPreProcessorFile = InPrimaryProjectName + CodeCompletionPreProcessorFileName;
+			string solutionFileName = InPrimaryProjectName + SolutionExtension;
+			string codeCompletionFile = InPrimaryProjectName + CodeCompletionFileName;
+			string codeCompletionPreProcessorFile = InPrimaryProjectName + CodeCompletionPreProcessorFileName;
 
-			FileReference FullCodeLitePrimaryFile = FileReference.Combine(InPrimaryProjectDirectory, SolutionFileName);
-			FileReference FullCodeLiteCodeCompletionFile = FileReference.Combine(InPrimaryProjectDirectory, CodeCompletionFile);
-			FileReference FullCodeLiteCodeCompletionPreProcessorFile = FileReference.Combine(InPrimaryProjectDirectory, CodeCompletionPreProcessorFile);
+			FileReference fullCodeLitePrimaryFile = FileReference.Combine(InPrimaryProjectDirectory, solutionFileName);
+			FileReference fullCodeLiteCodeCompletionFile = FileReference.Combine(InPrimaryProjectDirectory, codeCompletionFile);
+			FileReference fullCodeLiteCodeCompletionPreProcessorFile = FileReference.Combine(InPrimaryProjectDirectory, codeCompletionPreProcessorFile);
 
-			if (FileReference.Exists(FullCodeLitePrimaryFile))
+			if (FileReference.Exists(fullCodeLitePrimaryFile))
 			{
-				FileReference.Delete(FullCodeLitePrimaryFile);
+				FileReference.Delete(fullCodeLitePrimaryFile);
 			}
-			if (FileReference.Exists(FullCodeLiteCodeCompletionFile))
+			if (FileReference.Exists(fullCodeLiteCodeCompletionFile))
 			{
-				FileReference.Delete(FullCodeLiteCodeCompletionFile);
+				FileReference.Delete(fullCodeLiteCodeCompletionFile);
 			}
-			if (FileReference.Exists(FullCodeLiteCodeCompletionPreProcessorFile))
+			if (FileReference.Exists(fullCodeLiteCodeCompletionPreProcessorFile))
 			{
-				FileReference.Delete(FullCodeLiteCodeCompletionPreProcessorFile);
+				FileReference.Delete(fullCodeLiteCodeCompletionPreProcessorFile);
 			}
 
 			// Delete the project files folder
@@ -310,10 +310,10 @@ namespace UnrealBuildTool
 				{
 					Directory.Delete(InIntermediateProjectFilesDirectory.FullName, true);
 				}
-				catch (Exception Ex)
+				catch (Exception ex)
 				{
 					Logger.LogInformation("Error while trying to clean project files path {InIntermediateProjectFilesDirectory}. Ignored.", InIntermediateProjectFilesDirectory);
-					Logger.LogInformation("\t{Ex}", Ex.Message);
+					Logger.LogInformation("\t{Ex}", ex.Message);
 				}
 			}
 		}

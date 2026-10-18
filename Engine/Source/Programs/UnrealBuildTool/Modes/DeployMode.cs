@@ -32,9 +32,9 @@ namespace UnrealBuildTool
 			Arguments.CheckAllArgumentsUsed();
 
 			// Execute the deploy
-			TargetReceipt Receipt = TargetReceipt.Read(ReceiptFile!);
-			Logger.LogInformation("Deploying {ReceiptTargetName} {ReceiptPlatform} {ReceiptConfiguration}...", Receipt.TargetName, Receipt.Platform, Receipt.Configuration);
-			UEBuildPlatform.GetBuildPlatform(Receipt.Platform).Deploy(Receipt);
+			TargetReceipt receipt = TargetReceipt.Read(ReceiptFile!);
+			Logger.LogInformation("Deploying {ReceiptTargetName} {ReceiptPlatform} {ReceiptConfiguration}...", receipt.TargetName, receipt.Platform, receipt.Configuration);
+			UEBuildPlatform.GetBuildPlatform(receipt.Platform).Deploy(receipt);
 
 			return Task.FromResult((int)CompilationResult.Succeeded);
 		}

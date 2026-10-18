@@ -12,7 +12,7 @@ namespace UnrealBuildTool.GDK
 	{
 #pragma warning disable CA1823 // Avoid unused private fields - instantiation is side-effectful, preferable to a static ctor
 #pragma warning disable IDE0052
-		private static readonly Type MSGamingGen = RegisterGenerator(UnrealTargetPlatform.Win64, typeof(MSGamingGameConfigGenerator));
+		private static readonly Type s_msGamingGen = RegisterGenerator(UnrealTargetPlatform.Win64, typeof(MSGamingGameConfigGenerator));
 #pragma warning restore CA1823
 #pragma warning restore IDE0052
 	}
@@ -29,16 +29,16 @@ namespace UnrealBuildTool.GDK
 		/// <summary>
 		/// Create a manifest generator for Win64 using MS Gaming Runtime and MS Game Store
 		/// </summary>
-		public MSGamingGameConfigGenerator(ILogger InLogger)
-			: base(UnrealTargetPlatform.Win64, InLogger)
+		public MSGamingGameConfigGenerator(ILogger inLogger)
+			: base(UnrealTargetPlatform.Win64, inLogger)
 		{
 		}
 
 		/// <summary>
 		/// Create a manifest generator for other platforms
 		/// </summary>
-		internal MSGamingGameConfigGenerator(UnrealTargetPlatform InPlatform, ILogger InLogger)
-			: base(InPlatform, InLogger)
+		internal MSGamingGameConfigGenerator(UnrealTargetPlatform inPlatform, ILogger inLogger)
+			: base(inPlatform, inLogger)
 		{
 		}
 
@@ -71,13 +71,13 @@ namespace UnrealBuildTool.GDK
 			}
 
 			// default images are stored under MSGamingSupport plugin folder
-			DirectoryReference MSGamingSupportResourcePath = DirectoryReference.Combine(Unreal.EngineDirectory, "Build", EngineResourceSubPath);
-			PluginInfo? MSGamingSupportPlugin = Plugins.GetPlugin("MSGamingSupport");
-			if (MSGamingSupportPlugin != null)
+			DirectoryReference msGamingSupportResourcePath = DirectoryReference.Combine(Unreal.EngineDirectory, "Build", EngineResourceSubPath);
+			PluginInfo? msGamingSupportPlugin = Plugins.GetPlugin("MSGamingSupport");
+			if (msGamingSupportPlugin != null)
 			{
-				MSGamingSupportResourcePath = DirectoryReference.Combine( MSGamingSupportPlugin.File.Directory, "Build", EngineResourceSubPath);
+				msGamingSupportResourcePath = DirectoryReference.Combine( msGamingSupportPlugin.File.Directory, "Build", EngineResourceSubPath);
 			}
-			AppXResources!.EngineFallbackBinaryResourceDirectories.Add(MSGamingSupportResourcePath);
+			AppXResources!.EngineFallbackBinaryResourceDirectories.Add(msGamingSupportResourcePath);
 
 			// fallback path because Program targets do not load plugins
 			AppXResources!.EngineFallbackBinaryResourceDirectories.Add(DirectoryReference.Combine(Unreal.EngineDirectory, @"Plugins\Runtime\Windows\MSGamingSupport\Build\DefaultImages"));
@@ -85,32 +85,32 @@ namespace UnrealBuildTool.GDK
 
 		protected override XElement GetGame(IEnumerable<AppXManifestExecutable> InExecutables, out string IdentityName)
 		{
-			XElement Game = base.GetGame(InExecutables, out IdentityName);
+			XElement game = base.GetGame(InExecutables, out IdentityName);
 
-			Game.Add(GetDesktopRegistration());
+			game.Add(GetDesktopRegistration());
 
 			if (!IsDLC)
 			{
 				if (EngineIni!.GetBool(IniSection_PlatformTargetSettings, "bMSAFullTrust", out bool bMSAFullTrust) && bMSAFullTrust)
 				{
-					Game.Add(new XElement(XName.Get("MSAFullTrust"), "true"));
+					game.Add(new XElement(XName.Get("MSAFullTrust"), "true"));
 				}
 			}
 
-			return Game;
+			return game;
 		}
 
 		private XElement GetDesktopRegistration()
 		{
-			XElement DesktopRegistration = new(XName.Get("DesktopRegistration"),
+			XElement desktopRegistration = new(XName.Get("DesktopRegistration"),
 				new XElement(XName.Get("ProcessorArchitecture"), DefaultArchitecture)
 				);
 
 			if (!IsDLC)
 			{
-				int ManifestVersion = GetManifestVersion();
+				int manifestVersion = GetManifestVersion();
 
-				DesktopRegistration.Add(
+				desktopRegistration.Add(
 					new XElement(XName.Get("MultiplayerProtocol"), "true"),
 					GetDependencyList(),
 					GetCustomInstallActions(),
@@ -119,14 +119,14 @@ namespace UnrealBuildTool.GDK
 
 				// Note: Manifest Version 0 has been deprecated as of October 2023 GDK and is not supported,
 				// but keeping this here in case Manifest version is overridden.  
-				if (ManifestVersion == 0) // ModFolder is deprecated in Manifest Version 1
+				if (manifestVersion == 0) // ModFolder is deprecated in Manifest Version 1
 				{
 					if (EngineIni!.GetBool(IniSection_PlatformTargetSettings, "bUseModFolder", out bool bUseModFolder) && bUseModFolder)
 					{
-						if (EngineIni.GetString(IniSection_PlatformTargetSettings, "ModFolder", out string ModFolder) && !String.IsNullOrEmpty(ModFolder))
+						if (EngineIni.GetString(IniSection_PlatformTargetSettings, "ModFolder", out string modFolder) && !String.IsNullOrEmpty(modFolder))
 						{
-							DesktopRegistration.Add(new XElement(XName.Get("ModFolder"),
-								new XAttribute(XName.Get("Name"), ModFolder)
+							desktopRegistration.Add(new XElement(XName.Get("ModFolder"),
+								new XAttribute(XName.Get("Name"), modFolder)
 								)
 							);
 						}
@@ -135,26 +135,26 @@ namespace UnrealBuildTool.GDK
 			}
 			else
 			{
-				string MainPackageIdentityName = GetMainPackageIdentityPackageName();
+				string mainPackageIdentityName = GetMainPackageIdentityPackageName();
 
-				DesktopRegistration.Add(new XElement(XName.Get("MainPackageDependency"),
-					new XAttribute(XName.Get("Name"), MainPackageIdentityName)
+				desktopRegistration.Add(new XElement(XName.Get("MainPackageDependency"),
+					new XAttribute(XName.Get("Name"), mainPackageIdentityName)
 					)
 				);
 			}
 
-			return DesktopRegistration;
+			return desktopRegistration;
 		}
 
 		private XElement? GetDependencyList()
 		{
-			XElement DependencyList = new(XName.Get("DependencyList"));
+			XElement dependencyList = new(XName.Get("DependencyList"));
 
 			if (NoBootstrapExe)
 			{
 				// Without a bootstrapper, need Windows to install VC runtime libraries during package install
 				// this will cause VC DLL loads to be redirected from %System32% to %ProgramFiles%\WindowsApps\Microsoft.VCLibs.140.00.UWPDesktop_14.0.32530.0_x64__8wekyb3d8bbwe
-				DependencyList.Add(new XElement(XName.Get("KnownDependency"), new XAttribute(XName.Get("Name"), "VC14")));
+				dependencyList.Add(new XElement(XName.Get("KnownDependency"), new XAttribute(XName.Get("Name"), "VC14")));
 			}
 
 			bool bNeedsDX11 = (GetConfigString("DefaultGraphicsRHI", null) == "DefaultGraphicsRHI_DX11") ||
@@ -163,95 +163,95 @@ namespace UnrealBuildTool.GDK
 			{
 				// this will cause DX DLL loads to be redirected from %System32% to %ProgramFiles%\WindowsApps\Microsoft.DirectXRuntime_9.29.1974.0_x64__8wekyb3d8bbwe
 				Log.TraceInformationOnce("Adding KnownDependency on DX11 redist in MicrosoftGame.config");
-				DependencyList.Add(new XElement(XName.Get("KnownDependency"), new XAttribute(XName.Get("Name"), "DX11")));
+				dependencyList.Add(new XElement(XName.Get("KnownDependency"), new XAttribute(XName.Get("Name"), "DX11")));
 			}
 
-			return DependencyList.HasElements ? DependencyList : null;
+			return dependencyList.HasElements ? dependencyList : null;
 		}
 
 		private XElement? GetCustomInstallActions()
 		{
-			IEnumerable<CustomInstallAction> CustomInstallActions = CustomInstallAction.GetFromConfig(EngineIni!, IniSection_PlatformTargetSettings);
-			if (!CustomInstallActions.Any())
+			IEnumerable<CustomInstallAction> customInstallActions = CustomInstallAction.GetFromConfig(EngineIni!, IniSection_PlatformTargetSettings);
+			if (!customInstallActions.Any())
 			{
 				return null;
 			}
 
-			string TargetRoot = CustomInstallAction.GetTargetRootFolder(EngineIni!, IniSection_PlatformTargetSettings);
+			string targetRoot = CustomInstallAction.GetTargetRootFolder(EngineIni!, IniSection_PlatformTargetSettings);
 
-			List<XElement> InstallActionList = [];
-			List<XElement> RepairActionList = [];
-			List<XElement> UninstallActionList = [];
-			foreach (CustomInstallAction Action in CustomInstallActions)
+			List<XElement> installActionList = [];
+			List<XElement> repairActionList = [];
+			List<XElement> uninstallActionList = [];
+			foreach (CustomInstallAction action in customInstallActions)
 			{
-				foreach (KeyValuePair<CustomInstallActionType, CustomInstallAction.InstallCommand> Command in Action.Commands)
+				foreach (KeyValuePair<CustomInstallActionType, CustomInstallAction.InstallCommand> command in action.Commands)
 				{
-					List<XAttribute> Attribs =
+					List<XAttribute> attribs =
 					[
-						new("File",      Path.Combine( Action.TargetFolder, Command.Value.Command.MakeRelativeTo(Action.SourceFolder))),
-						new("Name",      Action.Name),
+						new("File",      Path.Combine( action.TargetFolder, command.Value.Command.MakeRelativeTo(action.SourceFolder))),
+						new("Name",      action.Name),
 					];
-					if (!String.IsNullOrEmpty(Command.Value.Arguments))
+					if (!String.IsNullOrEmpty(command.Value.Arguments))
 					{
-						Attribs.Add(new("Arguments", Command.Value.Arguments));
+						attribs.Add(new("Arguments", command.Value.Arguments));
 					}
-					switch (Command.Key)
+					switch (command.Key)
 					{
-						case CustomInstallActionType.Install: InstallActionList.Add(new XElement("InstallAction", Attribs)); break;
-						case CustomInstallActionType.Repair: RepairActionList.Add(new XElement("RepairAction", Attribs)); break;
-						case CustomInstallActionType.Uninstall: UninstallActionList.Add(new XElement("UninstallAction", Attribs)); break;
+						case CustomInstallActionType.Install: installActionList.Add(new XElement("InstallAction", attribs)); break;
+						case CustomInstallActionType.Repair: repairActionList.Add(new XElement("RepairAction", attribs)); break;
+						case CustomInstallActionType.Uninstall: uninstallActionList.Add(new XElement("UninstallAction", attribs)); break;
 					}
 				}
 			}
 
-			XElement CustomInstallActionsElement = new("CustomInstallActions",
-				new XElement("Folder", new XText(TargetRoot)),
-				InstallActionList.Any() ? new XElement("InstallActionList", InstallActionList) : null,
-				RepairActionList.Any() ? new XElement("RepairActionList", RepairActionList) : null,
-				UninstallActionList.Any() ? new XElement("UninstallActionList", UninstallActionList) : null
+			XElement customInstallActionsElement = new("CustomInstallActions",
+				new XElement("Folder", new XText(targetRoot)),
+				installActionList.Any() ? new XElement("InstallActionList", installActionList) : null,
+				repairActionList.Any() ? new XElement("RepairActionList", repairActionList) : null,
+				uninstallActionList.Any() ? new XElement("UninstallActionList", uninstallActionList) : null
 			);
-			return CustomInstallActionsElement;
+			return customInstallActionsElement;
 		}
 
 		private XElement? GetWindowsOSVersion()
 		{
-			EngineIni!.GetString(IniSection_PlatformTargetSettings, "RequiredMinimumWindowsVersion", out string RequiredMinVersion);
-			EngineIni!.GetString(IniSection_PlatformTargetSettings, "SuggestedMinimumWindowsVersion", out string SuggestedMinVersion);
-			EngineIni!.GetString(IniSection_PlatformTargetSettings, "RecommendedWindowsVersion", out string RecommendedVersion);
+			EngineIni!.GetString(IniSection_PlatformTargetSettings, "RequiredMinimumWindowsVersion", out string requiredMinVersion);
+			EngineIni!.GetString(IniSection_PlatformTargetSettings, "SuggestedMinimumWindowsVersion", out string suggestedMinVersion);
+			EngineIni!.GetString(IniSection_PlatformTargetSettings, "RecommendedWindowsVersion", out string recommendedVersion);
 
-			XElement WindowsOsVersion = new(XName.Get("WindowsOsVersion"));
+			XElement windowsOsVersion = new(XName.Get("WindowsOsVersion"));
 
-			if (!String.IsNullOrWhiteSpace(RequiredMinVersion))
+			if (!String.IsNullOrWhiteSpace(requiredMinVersion))
 			{
-				WindowsOsVersion.SetAttributeValue("RequiredMinimum", RequiredMinVersion);
+				windowsOsVersion.SetAttributeValue("RequiredMinimum", requiredMinVersion);
 			}
 
-			if (!String.IsNullOrWhiteSpace(SuggestedMinVersion))
+			if (!String.IsNullOrWhiteSpace(suggestedMinVersion))
 			{
-				WindowsOsVersion.SetAttributeValue("SuggestedMinimum", SuggestedMinVersion);
+				windowsOsVersion.SetAttributeValue("SuggestedMinimum", suggestedMinVersion);
 			}
 
-			if (!String.IsNullOrWhiteSpace(RecommendedVersion))
+			if (!String.IsNullOrWhiteSpace(recommendedVersion))
 			{
-				WindowsOsVersion.SetAttributeValue("Recommended", RecommendedVersion);
+				windowsOsVersion.SetAttributeValue("Recommended", recommendedVersion);
 			}
 
 			// The <WindowsOsVersion> element is optional. If none of the values were configured, omit it.
-			return WindowsOsVersion.HasAttributes ? WindowsOsVersion : null;
+			return windowsOsVersion.HasAttributes ? windowsOsVersion : null;
 		}
 
 		protected override string? IncludeBuildVersionInPackageVersion(string? VersionNumber)
 		{
 			// GDK on Windows reserves the lowest version element (Revision) for internal use so package versioning needs to be a little different
 
-			if (VersionNumber != null && BuildVersion.TryRead(BuildVersion.GetDefaultFileName(), out BuildVersion? BuildVersionForPackage) && BuildVersionForPackage.Changelist != 0)
+			if (VersionNumber != null && BuildVersion.TryRead(BuildVersion.GetDefaultFileName(), out BuildVersion? buildVersionForPackage) && buildVersionForPackage.Changelist != 0)
 			{
 				// Break apart the version number into individual elements
-				string[] SplitVersionString = VersionNumber.Split('.');
+				string[] splitVersionString = VersionNumber.Split('.');
 				VersionNumber = String.Format("{0}.{1}.{2}.{3}",
-					SplitVersionString[0],
-					BuildVersionForPackage.Changelist / 10000,
-					BuildVersionForPackage.Changelist % 10000,
+					splitVersionString[0],
+					buildVersionForPackage.Changelist / 10000,
+					buildVersionForPackage.Changelist % 10000,
 					0); //must be zero
 			}
 

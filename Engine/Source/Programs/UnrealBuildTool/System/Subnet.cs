@@ -30,72 +30,72 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Bytes corresponding to the prefix address
 		/// </summary>
-		readonly byte[] PrefixBytes;
+		readonly byte[] _prefixBytes;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="Prefix">The prefix IP address</param>
-		/// <param name="MaskBits">Number of bits to match for this subnet</param>
-		public Subnet(IPAddress Prefix, int MaskBits)
+		/// <param name="prefix">The prefix IP address</param>
+		/// <param name="maskBits">Number of bits to match for this subnet</param>
+		public Subnet(IPAddress prefix, int maskBits)
 		{
-			this.Prefix = Prefix;
-			PrefixBytes = Prefix.GetAddressBytes();
-			this.MaskBits = MaskBits;
+			Prefix = prefix;
+			_prefixBytes = prefix.GetAddressBytes();
+			MaskBits = maskBits;
 		}
 
 		/// <summary>
 		/// Parses a subnet from a string
 		/// </summary>
-		/// <param name="Text">The string to parse</param>
+		/// <param name="text">The string to parse</param>
 		/// <returns>New subnet that was parsed</returns>
-		public static Subnet Parse(string Text)
+		public static Subnet Parse(string text)
 		{
-			int SlashIdx = Text.IndexOf('/', StringComparison.Ordinal);
-			IPAddress Address = IPAddress.Parse(Text.Substring(0, SlashIdx));
-			return new Subnet(Address, Int32.Parse(Text.Substring(SlashIdx + 1)));
+			int slashIdx = text.IndexOf('/', StringComparison.Ordinal);
+			IPAddress address = IPAddress.Parse(text.Substring(0, slashIdx));
+			return new Subnet(address, Int32.Parse(text.Substring(slashIdx + 1)));
 		}
 
 		/// <summary>
 		/// Checks if this subnet contains the given address
 		/// </summary>
-		/// <param name="Address">IP address to test</param>
+		/// <param name="address">IP address to test</param>
 		/// <returns>True if the subnet contains this address</returns>
-		public bool Contains(IPAddress Address)
+		public bool Contains(IPAddress address)
 		{
-			return Contains(Address.GetAddressBytes());
+			return Contains(address.GetAddressBytes());
 		}
 
 		/// <summary>
 		/// Checks if this subnet contains the given address bytes
 		/// </summary>
-		/// <param name="Bytes">Bytes of the IP address to text</param>
+		/// <param name="bytes">Bytes of the IP address to text</param>
 		/// <returns>True if the subnet contains this address</returns>
-		public bool Contains(byte[] Bytes)
+		public bool Contains(byte[] bytes)
 		{
-			if (Bytes.Length != PrefixBytes.Length)
+			if (bytes.Length != _prefixBytes.Length)
 			{
 				return false;
 			}
 
-			int Index = 0;
-			int RemainingBits = MaskBits;
+			int index = 0;
+			int remainingBits = MaskBits;
 
 			// Check all the full bytes first
-			for (; RemainingBits >= 8; RemainingBits -= 8)
+			for (; remainingBits >= 8; remainingBits -= 8)
 			{
-				if (Bytes[Index] != PrefixBytes[Index])
+				if (bytes[index] != _prefixBytes[index])
 				{
 					return false;
 				}
-				Index++;
+				index++;
 			}
 
 			// Check the remaining bits
-			if (RemainingBits > 0)
+			if (remainingBits > 0)
 			{
-				int LastMaskByte = ((1 << RemainingBits) - 1) << (8 - RemainingBits);
-				if ((Bytes[Index] & LastMaskByte) != (PrefixBytes[Index] & LastMaskByte))
+				int lastMaskByte = ((1 << remainingBits) - 1) << (8 - remainingBits);
+				if ((bytes[index] & lastMaskByte) != (_prefixBytes[index] & lastMaskByte))
 				{
 					return false;
 				}

@@ -18,7 +18,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// <see cref="Environment.NewLine"/> pre-encoded as BOM-less UTF-8
 		/// </summary>
-		private static readonly byte[] NewLineBytes = Encoding.Default.GetBytes(Environment.NewLine);
+		private static readonly byte[] s_newLineBytes = Encoding.Default.GetBytes(Environment.NewLine);
 
 		/// <summary>
 		/// Ctor
@@ -187,7 +187,7 @@ namespace UnrealBuildTool
 			{
 				if (i > 0)
 				{
-					byteCount += NewLineBytes.Length;
+					byteCount += s_newLineBytes.Length;
 				}
 				byteCount += Encoding.Default.GetByteCount(lines[i]);
 			}
@@ -198,8 +198,8 @@ namespace UnrealBuildTool
 			{
 				if (i > 0)
 				{
-					NewLineBytes.CopyTo(dest);
-					dest = dest[NewLineBytes.Length..];
+					s_newLineBytes.CopyTo(dest);
+					dest = dest[s_newLineBytes.Length..];
 				}
 				dest = dest[Encoding.Default.GetBytes(lines[i], dest)..];
 			}
@@ -220,18 +220,18 @@ namespace UnrealBuildTool
 			{
 				foreach ((string filter, Partition partition) in root.Item2)
 				{
-					if (!partition.Modified)
+					if (!partition._modified)
 					{
 						continue;
 					}
 
-					KeyValuePair<FileItem, FileEntry>[] files = [.. partition.Files];
+					KeyValuePair<FileItem, FileEntry>[] files = [.. partition._files];
 					Array.Sort(files, static (a, b) => a.Key.Location.CompareTo(b.Key.Location));
 
 					try
 					{
-						DirectoryReference.CreateDirectory(partition.Location.Directory);
-						using FileStream stream = File.Open(partition.Location.FullName, FileMode.Create, FileAccess.Write, FileShare.Read);
+						DirectoryReference.CreateDirectory(partition._location.Directory);
+						using FileStream stream = File.Open(partition._location.FullName, FileMode.Create, FileAccess.Write, FileShare.Read);
 						using BinaryWriter writer = new(stream, Encoding.Default, leaveOpen: false);
 						writer.Write(Partition.CurrentVersion);
 						writer.Write(files.Length);
@@ -247,14 +247,14 @@ namespace UnrealBuildTool
 							writer.Write(curr.Slice(matchLength).ToString());
 							lastFullName = pair.Key.FullName;
 
-							writer.Write((ulong)pair.Value.hash);
-							writer.Write((ulong)(pair.Value.hash >> 64));
-							writer.Write(pair.Value.lastWriteTimeUtc);
+							writer.Write((ulong)pair.Value._hash);
+							writer.Write((ulong)(pair.Value._hash >> 64));
+							writer.Write(pair.Value._lastWriteTimeUtc);
 						}
 					}
 					catch (Exception ex)
 					{
-						logger.LogInformation("Failed to save {Location} - {Message}", partition.Location, ex.Message);
+						logger.LogInformation("Failed to save {Location} - {Message}", partition._location, ex.Message);
 					}
 				}
 			}
@@ -266,9 +266,9 @@ namespace UnrealBuildTool
 		public bool TryGetHash(FileItem fileItem, ILogger logger, out UInt128 hash)
 		{
 			Partition? partition = GetPartition(fileItem.Location, logger);
-			if (partition != null && partition.Files.TryGetValue(fileItem, out FileEntry fileEntry))
+			if (partition != null && partition._files.TryGetValue(fileItem, out FileEntry fileEntry))
 			{
-				hash = fileEntry.hash;
+				hash = fileEntry._hash;
 				return true;
 			}
 			hash = 0;
@@ -282,26 +282,26 @@ namespace UnrealBuildTool
 			bool writtenBefore = false;
 			if (partition != null)
 			{
-				if (partition.Files.TryGetValue(fileItem, out FileEntry fileEntry))
+				if (partition._files.TryGetValue(fileItem, out FileEntry fileEntry))
 				{
-					writtenBefore = fileEntry.written;
+					writtenBefore = fileEntry._written;
 
 					// If hash and last write time match, the file is up-to-date and we can early out
-					if (fileEntry.hash == newHash && fileItem.Exists && fileItem.LastWriteTimeUtc.Ticks == fileEntry.lastWriteTimeUtc)
+					if (fileEntry._hash == newHash && fileItem.Exists && fileItem.LastWriteTimeUtc.Ticks == fileEntry._lastWriteTimeUtc)
 					{
 						if (alwaysUpdateTimestamp)
 						{
 							DateTime now = DateTime.UtcNow;
-							if (partition.Files.TryUpdate(fileItem, new() { hash = fileEntry.hash, lastWriteTimeUtc = now.Ticks, written = true }, fileEntry))
+							if (partition._files.TryUpdate(fileItem, new() { _hash = fileEntry._hash, _lastWriteTimeUtc = now.Ticks, _written = true }, fileEntry))
 							{
-								partition.Modified = true;
+								partition._modified = true;
 							}
 							File.SetLastWriteTimeUtc(fileItem.FullName, now);
 							fileItem.ResetCachedInfo();
 						}
 						else if (!writtenBefore)
 						{
-							partition.Files.TryUpdate(fileItem, new() { hash = fileEntry.hash, lastWriteTimeUtc = fileEntry.lastWriteTimeUtc, written = true }, fileEntry);
+							partition._files.TryUpdate(fileItem, new() { _hash = fileEntry._hash, _lastWriteTimeUtc = fileEntry._lastWriteTimeUtc, _written = true }, fileEntry);
 						}
 						return Task.CompletedTask;
 					}
@@ -344,9 +344,9 @@ namespace UnrealBuildTool
 				}
 				if (partition != null)
 				{
-					if (partition.Files.TryAdd(fileItem, new() { hash = newHash, lastWriteTimeUtc = lastWrite.Ticks }))
+					if (partition._files.TryAdd(fileItem, new() { _hash = newHash, _lastWriteTimeUtc = lastWrite.Ticks }))
 					{
-						partition.Modified = true;
+						partition._modified = true;
 					}
 				}
 				return true;
@@ -428,9 +428,9 @@ namespace UnrealBuildTool
 
 				if (partition != null)
 				{
-					FileEntry fileEntry = new() { hash = newHash, lastWriteTimeUtc = fileItem.LastWriteTimeUtc.Ticks, written = true };
-					partition.Files.AddOrUpdate(fileItem, fileEntry, (k,v) => fileEntry);
-					partition.Modified = true;
+					FileEntry fileEntry = new() { _hash = newHash, _lastWriteTimeUtc = fileItem.LastWriteTimeUtc.Ticks, _written = true };
+					partition._files.AddOrUpdate(fileItem, fileEntry, (k,v) => fileEntry);
+					partition._modified = true;
 				}
 			}
 		}
@@ -467,10 +467,10 @@ namespace UnrealBuildTool
 
 			lock (partition)
 			{
-				if (!partition.Loaded)
+				if (!partition._loaded)
 				{
-					partition.Loaded = true;
-					if (FileReference.Exists(partition.Location))
+					partition._loaded = true;
+					if (FileReference.Exists(partition._location))
 					{
 						ReadPartition(partition, logger);
 					}
@@ -478,14 +478,14 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private static readonly string Intermediate = $"{Path.DirectorySeparatorChar}Intermediate";
-		private static readonly string External = $"{Path.DirectorySeparatorChar}External";
-		private static readonly string Build = $"{Path.DirectorySeparatorChar}Build{Path.DirectorySeparatorChar}";
+		private static readonly string s_intermediate = $"{Path.DirectorySeparatorChar}Intermediate";
+		private static readonly string s_external = $"{Path.DirectorySeparatorChar}External";
+		private static readonly string s_build = $"{Path.DirectorySeparatorChar}Build{Path.DirectorySeparatorChar}";
 
 		private Partition? GetPartition(FileReference fileRef, ILogger logger)
 		{
 			ReadOnlySpan<char> fullName = fileRef.FullName;
-			int index = fullName.IndexOf(Intermediate, FileReference.Comparison);
+			int index = fullName.IndexOf(s_intermediate, FileReference.Comparison);
 			if (index == -1)
 			{
 				if (_roots.Count == 1 && _roots[0].root.FullName.Length == 0) // MountAll
@@ -500,16 +500,16 @@ namespace UnrealBuildTool
 				return null;
 			}
 
-			ReadOnlySpan<char> filterPath = fullName.Slice(index + Intermediate.Length);
+			ReadOnlySpan<char> filterPath = fullName.Slice(index + s_intermediate.Length);
 
-			if (filterPath.StartsWith(External))
+			if (filterPath.StartsWith(s_external))
 			{
-				filterPath = filterPath.Slice(External.Length);
+				filterPath = filterPath.Slice(s_external.Length);
 			}
 
-			if (filterPath.StartsWith(Build))
+			if (filterPath.StartsWith(s_build))
 			{
-				filterPath = filterPath.Slice(Build.Length);
+				filterPath = filterPath.Slice(s_build.Length);
 			}
 
 			Partition? partition = null;
@@ -549,7 +549,7 @@ namespace UnrealBuildTool
 		{
 			try
 			{
-				using FileStream stream = File.Open(partition.Location.FullName, FileMode.Open, FileAccess.Read, FileShare.Read);
+				using FileStream stream = File.Open(partition._location.FullName, FileMode.Open, FileAccess.Read, FileShare.Read);
 				using BinaryReader reader = new(stream, Encoding.Default, leaveOpen: false);
 
 				int version = reader.ReadInt32();
@@ -557,14 +557,14 @@ namespace UnrealBuildTool
 				{
 					logger.LogDebug(
 						"Unable to read dependency cache from {PartitionPath}; version {ReadVersion} vs current {CurrentVersion}",
-						partition.Location,
+						partition._location,
 						version,
 						Partition.CurrentVersion);
 					return;
 				}
 
 				int count = reader.ReadInt32();
-				partition.Files = new(-1, count);
+				partition._files = new(-1, count);
 
 				string lastFilename = String.Empty;
 				StringBuilder sb = new(256);
@@ -583,7 +583,7 @@ namespace UnrealBuildTool
 
 					string path = sb.ToString();
 					lastFilename = path;
-					partition.Files.TryAdd(FileItem.GetItemByPath(path), new() { hash = hash, lastWriteTimeUtc = lastWriteTimeUtc });
+					partition._files.TryAdd(FileItem.GetItemByPath(path), new() { _hash = hash, _lastWriteTimeUtc = lastWriteTimeUtc });
 				}
 			}
 			catch (FileNotFoundException)
@@ -594,26 +594,26 @@ namespace UnrealBuildTool
 			}
 			catch (Exception ex)
 			{
-				logger.LogInformation("Unable to read {Location} - {Message}", partition.Location, ex.Message);
+				logger.LogInformation("Unable to read {Location} - {Message}", partition._location, ex.Message);
 			}
 		}
 
 		private struct FileEntry
 		{
-			internal UInt128 hash;
-			internal long lastWriteTimeUtc;
-			internal bool written;
+			internal UInt128 _hash;
+			internal long _lastWriteTimeUtc;
+			internal bool _written;
 		}
 
 		private class Partition
 		{
-			internal Partition(FileReference location) { Location = location; }
-			internal readonly FileReference Location;
-			internal bool Loaded;
-			internal bool Modified;
+			internal Partition(FileReference location) { _location = location; }
+			internal readonly FileReference _location;
+			internal bool _loaded;
+			internal bool _modified;
 			internal const int CurrentVersion = 2; // hash encoding changed to GetCurrentHashAsUInt128()
 
-			internal ConcurrentDictionary<FileItem, FileEntry> Files = [];
+			internal ConcurrentDictionary<FileItem, FileEntry> _files = [];
 		}
 
 		private readonly List<(DirectoryReference root, List<(string filter, Partition partition)>)> _roots = [];

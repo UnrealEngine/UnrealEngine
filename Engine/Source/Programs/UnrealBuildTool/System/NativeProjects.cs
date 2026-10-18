@@ -18,16 +18,16 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Object used for synchronizing access to static fields
 		/// </summary>
-		private static readonly Lock LockObject = new();
+		private static readonly Lock s_lockObject = new();
 
-		private static Dictionary<string, FileReference>? CachedTargetNameToProjectFile;
+		private static Dictionary<string, FileReference>? s_cachedTargetNameToProjectFile;
 
 		/// <summary>
 		/// The target type suffixes that follow the "{ProjectName}{TargetType}" naming convention (except Program, whose name is arbitrary).
 		/// </summary>
-		private static readonly string[] ModularTargetTypeSuffixes =
+		private static readonly string[] s_modularTargetTypeSuffixes =
 		[..
-			Enum.GetValues<TargetType>().Where(Type => Type != TargetType.Program).Select(Type => Type.ToString()),
+			Enum.GetValues<TargetType>().Where(type => type != TargetType.Program).Select(type => type.ToString()),
 		];
 
 		/// <summary>
@@ -36,7 +36,7 @@ namespace UnrealBuildTool
 		public static void ClearCache()
 		{
 			NativeProjectsBase.ClearCacheBase();
-			CachedTargetNameToProjectFile = null;
+			s_cachedTargetNameToProjectFile = null;
 		}
 
 		/// <summary>
@@ -48,16 +48,16 @@ namespace UnrealBuildTool
 		/// <returns>True if the target was found</returns>
 		public static bool TryGetProjectForTarget(string InTargetName, ILogger Logger, [NotNullWhen(true)] out FileReference? OutProjectFileName)
 		{
-			if (CachedTargetNameToProjectFile == null)
+			if (s_cachedTargetNameToProjectFile == null)
 			{
-				lock (LockObject)
+				lock (s_lockObject)
 				{
 #pragma warning disable CA1508 // Avoid dead conditional code - required to check for null again after locking
-					CachedTargetNameToProjectFile ??= BuildTargetNameToProjectFileMap(Logger);
+					s_cachedTargetNameToProjectFile ??= BuildTargetNameToProjectFileMap(Logger);
 #pragma warning restore CA1508
 				}
 			}
-			return CachedTargetNameToProjectFile.TryGetValue(InTargetName, out OutProjectFileName);
+			return s_cachedTargetNameToProjectFile.TryGetValue(InTargetName, out OutProjectFileName);
 		}
 
 		/// <summary>
@@ -66,58 +66,58 @@ namespace UnrealBuildTool
 		/// This runs once, so duplicate target names are surfaced the first time any target is resolved rather than only
 		/// when the affected target happens to be built.
 		/// </summary>
-		private static Dictionary<string, FileReference> BuildTargetNameToProjectFileMap(ILogger Logger)
+		private static Dictionary<string, FileReference> BuildTargetNameToProjectFileMap(ILogger logger)
 		{
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan("Find target files");
 
-			IEnumerable<DirectoryReference> AllPotentialTargetDirectories = NativeProjectsBase.EnumerateProjectFiles(Logger)
-				.SelectMany(ProjectFile => Unreal.GetExtensionDirs(ProjectFile.Directory))
+			IEnumerable<DirectoryReference> allPotentialTargetDirectories = NativeProjectsBase.EnumerateProjectFiles(logger)
+				.SelectMany(projectFile => Unreal.GetExtensionDirs(projectFile.Directory))
 				.SelectMany(ExpandSource);
-			Rules.Populate(AllPotentialTargetDirectories);
+			Rules.Populate(allPotentialTargetDirectories);
 
 			// Collect every project that declares a target of each name. A name mapping to more than one project is invalid.
-			Dictionary<string, List<TargetProjectCandidate>> TargetNameToCandidates = [];
-			foreach (FileReference ProjectFile in NativeProjectsBase.EnumerateProjectFiles(Logger))
+			Dictionary<string, List<TargetProjectCandidate>> targetNameToCandidates = [];
+			foreach (FileReference projectFile in NativeProjectsBase.EnumerateProjectFiles(logger))
 			{
-				IEnumerable<DirectoryReference> ProjectTargetDirectories = Unreal.GetExtensionDirs(ProjectFile.Directory).SelectMany(ExpandSource);
-				List<FileReference> TargetFiles = Rules.Get(ProjectTargetDirectories, Rules.RulesFileType.Target);
-				foreach (FileReference TargetFile in TargetFiles)
+				IEnumerable<DirectoryReference> projectTargetDirectories = Unreal.GetExtensionDirs(projectFile.Directory).SelectMany(ExpandSource);
+				List<FileReference> targetFiles = Rules.Get(projectTargetDirectories, Rules.RulesFileType.Target);
+				foreach (FileReference targetFile in targetFiles)
 				{
-					string TargetName = TargetFile.GetFileNameWithoutAnyExtensions();
-					AddTargetCandidate(TargetNameToCandidates, TargetName, new TargetProjectCandidate(TargetFile, ProjectFile));
+					string targetName = targetFile.GetFileNameWithoutAnyExtensions();
+					AddTargetCandidate(targetNameToCandidates, targetName, new TargetProjectCandidate(targetFile, projectFile));
 				}
 
 				// Programs are a special case where the .uproject files are separated from the main project source code- in this case,
 				// we guarantee that a project under the Programs dir will always have an associated target file with the same name.
-				string ProjectName = ProjectFile.GetFileNameWithoutAnyExtensions();
-				if (!TargetNameToCandidates.ContainsKey(ProjectName) && ProjectFile.ContainsName("Programs", 0))
+				string projectName = projectFile.GetFileNameWithoutAnyExtensions();
+				if (!targetNameToCandidates.ContainsKey(projectName) && projectFile.ContainsName("Programs", 0))
 				{
-					AddTargetCandidate(TargetNameToCandidates, ProjectName, new TargetProjectCandidate(null, ProjectFile));
+					AddTargetCandidate(targetNameToCandidates, projectName, new TargetProjectCandidate(null, projectFile));
 				}
 			}
 
 			// Resolve each target name to a single project, reporting any duplicate target names as we go.
-			Dictionary<string, FileReference> TargetNameToProjectFile = new(TargetNameToCandidates.Count);
-			foreach ((string TargetName, List<TargetProjectCandidate> Candidates) in TargetNameToCandidates)
+			Dictionary<string, FileReference> targetNameToProjectFile = new(targetNameToCandidates.Count);
+			foreach ((string targetName, List<TargetProjectCandidate> candidates) in targetNameToCandidates)
 			{
-				TargetNameToProjectFile.Add(TargetName, Candidates.Count == 1 ? Candidates[0].ProjectFile : ResolveBestFitProject(TargetName, Candidates, Logger));
+				targetNameToProjectFile.Add(targetName, candidates.Count == 1 ? candidates[0].ProjectFile : ResolveBestFitProject(targetName, candidates, logger));
 			}
-			return TargetNameToProjectFile;
+			return targetNameToProjectFile;
 		}
 
 		private static void AddTargetCandidate(
-			Dictionary<string, List<TargetProjectCandidate>> TargetNameToCandidates,
-			string TargetName,
-			TargetProjectCandidate Candidate)
+			Dictionary<string, List<TargetProjectCandidate>> targetNameToCandidates,
+			string targetName,
+			TargetProjectCandidate candidate)
 		{
-			if (!TargetNameToCandidates.TryGetValue(TargetName, out List<TargetProjectCandidate>? Candidates))
+			if (!targetNameToCandidates.TryGetValue(targetName, out List<TargetProjectCandidate>? candidates))
 			{
-				Candidates = [];
-				TargetNameToCandidates.Add(TargetName, Candidates);
+				candidates = [];
+				targetNameToCandidates.Add(targetName, candidates);
 			}
-			if (!Candidates.Any(Existing => Existing.ProjectFile == Candidate.ProjectFile))
+			if (!candidates.Any(existing => existing.ProjectFile == candidate.ProjectFile))
 			{
-				Candidates.Add(Candidate);
+				candidates.Add(candidate);
 			}
 		}
 
@@ -125,51 +125,51 @@ namespace UnrealBuildTool
 		/// Resolves which project a target belongs to when more than one project declares a target with the same name.
 		/// For example, "LyraEditor" best fits the project "Lyra". Warns if a best fit exists, errors if a best fit isn't found.
 		/// </summary>
-		private static FileReference ResolveBestFitProject(string TargetName, List<TargetProjectCandidate> Candidates, ILogger Logger)
+		private static FileReference ResolveBestFitProject(string targetName, List<TargetProjectCandidate> candidates, ILogger logger)
 		{
-			List<TargetProjectCandidate> BestFits = [.. Candidates.Where(Candidate => IsBestFitProjectForTarget(TargetName, Candidate.ProjectFile))];
+			List<TargetProjectCandidate> bestFits = [.. candidates.Where(candidate => IsBestFitProjectForTarget(targetName, candidate.ProjectFile))];
 
 			// Undecidable if no candidate follows the naming convention, or if more than one does.
-			if (BestFits.Count != 1)
+			if (bestFits.Count != 1)
 			{
 				throw new BuildException(
-					$"Target '{TargetName}' is declared by multiple projects and a best fit could not be found from:" +
-					$"\n{FormatCandidateList(Candidates)}\n" +
+					$"Target '{targetName}' is declared by multiple projects and a best fit could not be found from:" +
+					$"\n{FormatCandidateList(candidates)}\n" +
 					"Duplicate target names within the same Unreal root are unsafe. Rename or remove the conflicting targets so this name is unique.");
 			}
 
-			TargetProjectCandidate BestFit = BestFits[0];
-			FileReference BestFitProject = BestFit.ProjectFile;
+			TargetProjectCandidate bestFit = bestFits[0];
+			FileReference bestFitProject = bestFit.ProjectFile;
 
-			IEnumerable<TargetProjectCandidate> UnchosenCandidates = Candidates
-				.Where(Candidate => Candidate != BestFits[0]);
-			Logger.LogWarning(
+			IEnumerable<TargetProjectCandidate> unchosenCandidates = candidates
+				.Where(candidate => candidate != bestFits[0]);
+			logger.LogWarning(
 				"Target '{TargetName}' is declared by multiple projects within the same Unreal root, which is unsafe. " +
 				"Using best fit '{BestFit}' because its name matches the '{{ProjectName}}{{TargetType}}' convention. " +
 				"The full list of conflicting targets is:\n{CandidateList}\n" +
 				"Rename or remove the conflicting targets so this name is unique.",
-				TargetName, BestFitProject, FormatCandidateList(UnchosenCandidates));
+				targetName, bestFitProject, FormatCandidateList(unchosenCandidates));
 
-			return BestFitProject;
+			return bestFitProject;
 		}
 
 		/// <summary>
 		/// Returns true if the target name follows the "{ProjectName}{TargetType}" naming convention. A Game target may
 		/// be named either "{ProjectName}" (no suffix) or "{ProjectName}Game"; all other target types append their name.
 		/// </summary>
-		private static bool IsBestFitProjectForTarget(string TargetName, FileReference ProjectFile)
+		private static bool IsBestFitProjectForTarget(string targetName, FileReference projectFile)
 		{
-			string ProjectName = ProjectFile.GetFileNameWithoutAnyExtensions();
-			return TargetName.Equals(ProjectName, StringComparison.OrdinalIgnoreCase)
-				|| ModularTargetTypeSuffixes.Any(Suffix => TargetName.Equals(ProjectName + Suffix, StringComparison.OrdinalIgnoreCase));
+			string projectName = projectFile.GetFileNameWithoutAnyExtensions();
+			return targetName.Equals(projectName, StringComparison.OrdinalIgnoreCase)
+				|| s_modularTargetTypeSuffixes.Any(suffix => targetName.Equals(projectName + suffix, StringComparison.OrdinalIgnoreCase));
 		}
 
-		private static string FormatCandidateList(IEnumerable<TargetProjectCandidate> Candidates)
+		private static string FormatCandidateList(IEnumerable<TargetProjectCandidate> candidates)
 		{
-			return String.Join("\n", Candidates.Select(Candidate =>
-				Candidate.TargetFile != null
-					? $"    {Candidate.TargetFile} (project {Candidate.ProjectFile})"
-					: $"    {Candidate.ProjectFile} (program project)"));
+			return String.Join("\n", candidates.Select(candidate =>
+				candidate.TargetFile != null
+					? $"    {candidate.TargetFile} (project {candidate.ProjectFile})"
+					: $"    {candidate.ProjectFile} (program project)"));
 		}
 
 		#region Hybrid content-only/code-based project
@@ -198,32 +198,32 @@ namespace UnrealBuildTool
 		/// <returns>True if the project is hybrid</returns>
 		public static bool ConditionalMakeTempTargetForHybridProject(FileReference UProjectFile, ILogger Logger)
 		{
-			string? Reason;
-			bool bIsHybrid = IsHybridContentOnlyProject(UProjectFile, out Reason, Logger);
+			string? reason;
+			bool bIsHybrid = IsHybridContentOnlyProject(UProjectFile, out reason, Logger);
 
-			DirectoryReference TempDir = DirectoryReference.Combine(UProjectFile.Directory, "Intermediate", "Source");
+			DirectoryReference tempDir = DirectoryReference.Combine(UProjectFile.Directory, "Intermediate", "Source");
 
 			// Get the project name for use in temporary files
-			string ProjectName = UProjectFile.GetFileNameWithoutExtension();
-			Dictionary<TargetType, FileReference> TargetFiles = new()
+			string projectName = UProjectFile.GetFileNameWithoutExtension();
+			Dictionary<TargetType, FileReference> targetFiles = new()
 			{
-				{ TargetType.Editor, FileReference.Combine(TempDir, $"{ProjectName}Editor.Target.cs") },
-				{ TargetType.Game, FileReference.Combine(TempDir, $"{ProjectName}.Target.cs") },
-				{ TargetType.Client, FileReference.Combine(TempDir, $"{ProjectName}Client.Target.cs") },
-				{ TargetType.Server, FileReference.Combine(TempDir, $"{ProjectName}Server.Target.cs") },
+				{ TargetType.Editor, FileReference.Combine(tempDir, $"{projectName}Editor.Target.cs") },
+				{ TargetType.Game, FileReference.Combine(tempDir, $"{projectName}.Target.cs") },
+				{ TargetType.Client, FileReference.Combine(tempDir, $"{projectName}Client.Target.cs") },
+				{ TargetType.Server, FileReference.Combine(tempDir, $"{projectName}Server.Target.cs") },
 			};
-			FileReference ModuleLocation = FileReference.Combine(TempDir, ProjectName + ".Build.cs");
-			FileReference SourceFileLocation = FileReference.Combine(TempDir, ProjectName + ".cpp");
+			FileReference moduleLocation = FileReference.Combine(tempDir, projectName + ".Build.cs");
+			FileReference sourceFileLocation = FileReference.Combine(tempDir, projectName + ".cpp");
 
 			// if all files exist, early out
-			bool bWasHybrid = TargetFiles.Values.All(x => FileReference.Exists(x)) && FileReference.Exists(ModuleLocation) && FileReference.Exists(SourceFileLocation);
+			bool bWasHybrid = targetFiles.Values.All(x => FileReference.Exists(x)) && FileReference.Exists(moduleLocation) && FileReference.Exists(sourceFileLocation);
 			if (!bIsHybrid)
 			{
 				// clean up if needed
 				if (bWasHybrid)
 				{
-					Logger.LogWarning("Cleaning old temporary Target files for {Project} because it no longer being treated as a code-based project for any enabled platform.", ProjectName);
-					DirectoryReference.Delete(TempDir, bRecursive: true);
+					Logger.LogWarning("Cleaning old temporary Target files for {Project} because it no longer being treated as a code-based project for any enabled platform.", projectName);
+					DirectoryReference.Delete(tempDir, bRecursive: true);
 				}
 				return false;
 			}
@@ -234,71 +234,71 @@ namespace UnrealBuildTool
 				return true;
 			}
 
-			Logger.LogInformation("{Reason} Creating temporary .Target.cs files.", Reason);
+			Logger.LogInformation("{Reason} Creating temporary .Target.cs files.", reason);
 
 			// make sure directory exists
-			DirectoryReference.CreateDirectory(TempDir);
+			DirectoryReference.CreateDirectory(tempDir);
 
 			// Create a target.cs file
-			foreach (TargetType TargetType in TargetFiles.Keys)
+			foreach (TargetType targetType in targetFiles.Keys)
 			{
-				string TargetTypeString = TargetType == TargetType.Game ? "" : TargetType.ToString();
+				string targetTypeString = targetType == TargetType.Game ? "" : targetType.ToString();
 
-				MemoryStream TargetStream = new();
-				using (StreamWriter Writer = new(TargetStream))
+				MemoryStream targetStream = new();
+				using (StreamWriter writer = new(targetStream))
 				{
-					Writer.WriteLine("using UnrealBuildTool;");
-					Writer.WriteLine();
-					Writer.WriteLine("public class {0}{1}Target : TargetRules", ProjectName, TargetTypeString);
-					Writer.WriteLine("{");
-					Writer.WriteLine("\tpublic {0}{1}Target(TargetInfo Target) : base(Target)", ProjectName, TargetTypeString);
-					Writer.WriteLine("\t{");
-					Writer.WriteLine("\t\tDefaultBuildSettings = BuildSettingsVersion.Latest;");
-					Writer.WriteLine("\t\tIncludeOrderVersion = EngineIncludeOrderVersion.Latest;");
-					Writer.WriteLine("\t\tType = TargetType.{0};", TargetType);
-					Writer.WriteLine("\t\tExtraModuleNames.Add(\"{0}\");", ProjectName);
-					Writer.WriteLine("\t}");
-					Writer.WriteLine("}");
+					writer.WriteLine("using UnrealBuildTool;");
+					writer.WriteLine();
+					writer.WriteLine("public class {0}{1}Target : TargetRules", projectName, targetTypeString);
+					writer.WriteLine("{");
+					writer.WriteLine("\tpublic {0}{1}Target(TargetInfo Target) : base(Target)", projectName, targetTypeString);
+					writer.WriteLine("\t{");
+					writer.WriteLine("\t\tDefaultBuildSettings = BuildSettingsVersion.Latest;");
+					writer.WriteLine("\t\tIncludeOrderVersion = EngineIncludeOrderVersion.Latest;");
+					writer.WriteLine("\t\tType = TargetType.{0};", targetType);
+					writer.WriteLine("\t\tExtraModuleNames.Add(\"{0}\");", projectName);
+					writer.WriteLine("\t}");
+					writer.WriteLine("}");
 				}
-				FileReference.WriteAllBytesIfDifferent(TargetFiles[TargetType], TargetStream.ToArray());
+				FileReference.WriteAllBytesIfDifferent(targetFiles[targetType], targetStream.ToArray());
 			}
 
 			// Create a build.cs file
-			MemoryStream ModuleStream = new();
-			using (StreamWriter Writer = new(ModuleStream))
+			MemoryStream moduleStream = new();
+			using (StreamWriter writer = new(moduleStream))
 			{
-				Writer.WriteLine("using UnrealBuildTool;");
-				Writer.WriteLine();
-				Writer.WriteLine("public class {0} : ModuleRules", ProjectName);
-				Writer.WriteLine("{");
-				Writer.WriteLine("\tpublic {0}(ReadOnlyTargetRules Target) : base(Target)", ProjectName);
-				Writer.WriteLine("\t{");
-				Writer.WriteLine("\t\tPCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;");
-				Writer.WriteLine();
-				Writer.WriteLine("\t\tPrivateDependencyModuleNames.Add(\"Core\");");
-				Writer.WriteLine("\t\tPrivateDependencyModuleNames.Add(\"Core\");");
-				Writer.WriteLine("\t}");
-				Writer.WriteLine("}");
+				writer.WriteLine("using UnrealBuildTool;");
+				writer.WriteLine();
+				writer.WriteLine("public class {0} : ModuleRules", projectName);
+				writer.WriteLine("{");
+				writer.WriteLine("\tpublic {0}(ReadOnlyTargetRules Target) : base(Target)", projectName);
+				writer.WriteLine("\t{");
+				writer.WriteLine("\t\tPCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;");
+				writer.WriteLine();
+				writer.WriteLine("\t\tPrivateDependencyModuleNames.Add(\"Core\");");
+				writer.WriteLine("\t\tPrivateDependencyModuleNames.Add(\"Core\");");
+				writer.WriteLine("\t}");
+				writer.WriteLine("}");
 			}
-			FileReference.WriteAllBytesIfDifferent(ModuleLocation, ModuleStream.ToArray());
+			FileReference.WriteAllBytesIfDifferent(moduleLocation, moduleStream.ToArray());
 
 			// Create a main module cpp file
-			MemoryStream SourceFileStream = new();
-			using (StreamWriter Writer = new(SourceFileStream))
+			MemoryStream sourceFileStream = new();
+			using (StreamWriter writer = new(sourceFileStream))
 			{
-				Writer.WriteLine("#include \"CoreTypes.h\"");
-				Writer.WriteLine("#include \"Modules/ModuleManager.h\"");
-				Writer.WriteLine();
-				Writer.WriteLine("IMPLEMENT_PRIMARY_GAME_MODULE(FDefaultModuleImpl, {0}, \"{0}\");", ProjectName);
+				writer.WriteLine("#include \"CoreTypes.h\"");
+				writer.WriteLine("#include \"Modules/ModuleManager.h\"");
+				writer.WriteLine();
+				writer.WriteLine("IMPLEMENT_PRIMARY_GAME_MODULE(FDefaultModuleImpl, {0}, \"{0}\");", projectName);
 			}
-			FileReference.WriteAllBytesIfDifferent(SourceFileLocation, SourceFileStream.ToArray());
+			FileReference.WriteAllBytesIfDifferent(sourceFileLocation, sourceFileStream.ToArray());
 
 			// need to clear out some caches now that we've added a Target
 			ClearCache();
 			Rules.InvalidateRulesFileCache(UProjectFile.Directory.FullName);
-			Rules.InvalidateRulesFileCache(TempDir.FullName);
+			Rules.InvalidateRulesFileCache(tempDir.FullName);
 			DirectoryItem.ResetCachedInfo(UProjectFile.Directory.FullName);
-			DirectoryItem.ResetCachedInfo(TempDir.FullName);
+			DirectoryItem.ResetCachedInfo(tempDir.FullName);
 
 			return true;
 		}
@@ -311,52 +311,52 @@ namespace UnrealBuildTool
 		/// <returns>True if this is a source-based project</returns>
 		public static bool ProjectHasCode(FileReference UProjectFile, bool bCheckForTempTargets)
 		{
-			DirectoryReference SourceDir = DirectoryReference.Combine(UProjectFile.Directory, "Source");
-			DirectoryReference TempSourceDir = DirectoryReference.Combine(UProjectFile.Directory, "Intermediate", "Source");
+			DirectoryReference sourceDir = DirectoryReference.Combine(UProjectFile.Directory, "Source");
+			DirectoryReference tempSourceDir = DirectoryReference.Combine(UProjectFile.Directory, "Intermediate", "Source");
 
 			// check to see if we have a Target.cs file in Source or Intermediate/Source
-			if (DirectoryReference.Exists(SourceDir) && DirectoryReference.EnumerateFiles(SourceDir, "*.Target.cs", SearchOption.TopDirectoryOnly).Any())
+			if (DirectoryReference.Exists(sourceDir) && DirectoryReference.EnumerateFiles(sourceDir, "*.Target.cs", SearchOption.TopDirectoryOnly).Any())
 			{
 				return true;
 			}
-			if (bCheckForTempTargets && DirectoryReference.Exists(TempSourceDir) && DirectoryReference.EnumerateFiles(TempSourceDir, "*.Target.cs", SearchOption.TopDirectoryOnly).Any())
+			if (bCheckForTempTargets && DirectoryReference.Exists(tempSourceDir) && DirectoryReference.EnumerateFiles(tempSourceDir, "*.Target.cs", SearchOption.TopDirectoryOnly).Any())
 			{
 				return true;
 			}
 			return false;
 		}
 
-		private static IEnumerable<DirectoryReference> ExpandSource(DirectoryReference Item)
+		private static IEnumerable<DirectoryReference> ExpandSource(DirectoryReference item)
 		{
-			yield return DirectoryReference.Combine(Item, "Source");
-			yield return DirectoryReference.Combine(Item, "Intermediate", "Source");
+			yield return DirectoryReference.Combine(item, "Source");
+			yield return DirectoryReference.Combine(item, "Intermediate", "Source");
 		}
 
-		private static bool RequiresTempTarget(FileReference UProjectFile, List<UnrealTargetConfiguration> Configurations, [NotNullWhen(true)] out string? Reason, ILogger Logger)
+		private static bool RequiresTempTarget(FileReference uprojectFile, List<UnrealTargetConfiguration> configurations, [NotNullWhen(true)] out string? Reason, ILogger logger)
 		{
 			// no reason by default
 			Reason = null;
 
 			// never create temp targets for the Template projects
-			if (UProjectFile.ContainsName("Templates", 0))
+			if (uprojectFile.ContainsName("Templates", 0))
 			{
 				return false;
 			}
 
-			List<UnrealTargetPlatform> Platforms = [.. DataDrivenPlatformInfo.GetAllPlatformInfos()
+			List<UnrealTargetPlatform> platforms = [.. DataDrivenPlatformInfo.GetAllPlatformInfos()
 				.Where(x => x.Value.bIsEnabled)
 				.Select(x => UnrealTargetPlatform.Parse(x.Key.Replace("Windows", "Win64", StringComparison.Ordinal)))];
 
-			bool bHasCode = ProjectHasCode(UProjectFile, bCheckForTempTargets: false);
-			foreach (UnrealTargetPlatform Platform in Platforms)
+			bool bHasCode = ProjectHasCode(uprojectFile, bCheckForTempTargets: false);
+			foreach (UnrealTargetPlatform platform in platforms)
 			{
-				foreach (UnrealTargetConfiguration Configuration in Configurations)
+				foreach (UnrealTargetConfiguration configuration in configurations)
 				{
-					string? InnerReason;
-					if (RequiresTempTarget(UProjectFile, bHasCode, Platform, Configuration, TargetType.Game, out InnerReason, Logger))
+					string? innerReason;
+					if (RequiresTempTarget(uprojectFile, bHasCode, platform, configuration, TargetType.Game, out innerReason, logger))
 					{
-						string PlatformNames = String.Join(", ", Platforms.Select(x => x.ToString()));
-						Reason = $"{UProjectFile.GetFileName()} is has no code, but is being treated as a code-based project for platforms {PlatformNames} because: {InnerReason}.";
+						string platformNames = String.Join(", ", platforms.Select(x => x.ToString()));
+						Reason = $"{uprojectFile.GetFileName()} is has no code, but is being treated as a code-based project for platforms {platformNames} because: {innerReason}.";
 						return true;
 					}
 				}
@@ -367,264 +367,264 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// NOTE: This function must mirror the functionality of TargetPlatformBase::RequiresTempTarget
 		/// </summary>
-		private static bool RequiresTempTarget(FileReference RawProjectPath, bool bProjectHasCode, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, TargetType TargetType, out string? OutReason, ILogger Logger)
+		private static bool RequiresTempTarget(FileReference rawProjectPath, bool bProjectHasCode, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, TargetType targetType, out string? outReason, ILogger logger)
 		{
 			// check to see if we already have a Target.cs file
 			if (bProjectHasCode)
 			{
-				OutReason = null;
+				outReason = null;
 				return false;
 			}
 
 			// Check if encryption or signing is enabled
-			EncryptionAndSigning.CryptoSettings Settings = EncryptionAndSigning.ParseCryptoSettings(RawProjectPath.Directory, Platform, Log.Logger);
-			if (Settings.IsAnyEncryptionEnabled() || Settings.IsPakSigningEnabled())
+			EncryptionAndSigning.CryptoSettings settings = EncryptionAndSigning.ParseCryptoSettings(rawProjectPath.Directory, platform, Log.Logger);
+			if (settings.IsAnyEncryptionEnabled() || settings.IsPakSigningEnabled())
 			{
-				OutReason = "encryption/signing is enabled";
+				outReason = "encryption/signing is enabled";
 				return true;
 			}
 
 			// check the target platforms for any differences in build settings or additional plugins
-			if (!Unreal.IsEngineInstalled() && !PlatformExports.HasDefaultBuildConfig(RawProjectPath, Platform))
+			if (!Unreal.IsEngineInstalled() && !PlatformExports.HasDefaultBuildConfig(rawProjectPath, platform))
 			{
-				OutReason = "project has non-default build configuration";
+				outReason = "project has non-default build configuration";
 				return true;
 			}
-			if (PlatformExports.RequiresBuild(RawProjectPath, Platform))
+			if (PlatformExports.RequiresBuild(rawProjectPath, platform))
 			{
-				OutReason = "overriden by target platform";
+				outReason = "overriden by target platform";
 				return true;
 			}
 
 			// Read the project descriptor, and find all the plugins available to this project
-			ProjectDescriptor Project = ProjectDescriptor.FromFile(RawProjectPath);
+			ProjectDescriptor project = ProjectDescriptor.FromFile(rawProjectPath);
 
 			// Enumerate all the available plugins
-			List<PluginInfo> EnabledPlugins = Plugins.ReadAvailablePlugins(Unreal.EngineDirectory, DirectoryReference.FromFile(RawProjectPath), null);
+			List<PluginInfo> enabledPlugins = Plugins.ReadAvailablePlugins(Unreal.EngineDirectory, DirectoryReference.FromFile(rawProjectPath), null);
 
 			// instead of using .ToDictionary, we do this in a loop so that the non-engine plugins replace engine plugins with the same name
-			Dictionary<string, PluginInfo> AllPlugins = new(StringComparer.OrdinalIgnoreCase);
-			foreach (PluginInfo Plugin in EnabledPlugins)
+			Dictionary<string, PluginInfo> allPlugins = new(StringComparer.OrdinalIgnoreCase);
+			foreach (PluginInfo plugin in enabledPlugins)
 			{
 				// if we don't already have it, or we do but this one is in the game directory, use it
-				if (!AllPlugins.ContainsKey(Plugin.Name) || Plugin.File.IsUnderDirectory(DirectoryReference.FromFile(RawProjectPath)))
+				if (!allPlugins.ContainsKey(plugin.Name) || plugin.File.IsUnderDirectory(DirectoryReference.FromFile(rawProjectPath)))
 				{
-					AllPlugins[Plugin.Name] = Plugin;
+					allPlugins[plugin.Name] = plugin;
 				}
 			}
 
 			// find if there are any plugins enabled or disabled which differ from the default
-			string? Reason;
-			if (RequiresTempTargetForCodePlugin(Project, Platform, Configuration, TargetType, AllPlugins, out Reason, Logger))
+			string? reason;
+			if (RequiresTempTargetForCodePlugin(project, platform, configuration, targetType, allPlugins, out reason, logger))
 			{
-				OutReason = Reason;
+				outReason = reason;
 				return true;
 			}
 
-			OutReason = null;
+			outReason = null;
 			return false;
 		}
 
 		/// <summary>
 		/// NOTE: This function must mirror FPluginManager::RequiresTempTargetForCodePlugin
 		/// </summary>
-		static bool RequiresTempTargetForCodePlugin(ProjectDescriptor ProjectDescriptor, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, TargetType TargetType, Dictionary<string, PluginInfo> AllPlugins, out string? OutReason, ILogger Logger)
+		static bool RequiresTempTargetForCodePlugin(ProjectDescriptor projectDescriptor, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, TargetType targetType, Dictionary<string, PluginInfo> allPlugins, out string? outReason, ILogger logger)
 		{
-			PluginReferenceDescriptor? MissingPlugin;
+			PluginReferenceDescriptor? missingPlugin;
 
-			HashSet<string> ProjectCodePlugins = new(StringComparer.OrdinalIgnoreCase);
-			if (!GetCodePluginsForTarget(ProjectDescriptor, Platform, Configuration, TargetType, ProjectCodePlugins, AllPlugins, out MissingPlugin, Logger))
+			HashSet<string> projectCodePlugins = new(StringComparer.OrdinalIgnoreCase);
+			if (!GetCodePluginsForTarget(projectDescriptor, platform, configuration, targetType, projectCodePlugins, allPlugins, out missingPlugin, logger))
 			{
-				OutReason = String.Format("{0} plugin is referenced by target but not found", MissingPlugin!.Name);
+				outReason = String.Format("{0} plugin is referenced by target but not found", missingPlugin!.Name);
 				return true;
 			}
 
-			HashSet<string> DefaultCodePlugins = new(StringComparer.OrdinalIgnoreCase);
-			if (!GetCodePluginsForTarget(null, Platform, Configuration, TargetType, DefaultCodePlugins, AllPlugins, out MissingPlugin, Logger))
+			HashSet<string> defaultCodePlugins = new(StringComparer.OrdinalIgnoreCase);
+			if (!GetCodePluginsForTarget(null, platform, configuration, targetType, defaultCodePlugins, allPlugins, out missingPlugin, logger))
 			{
-				OutReason = String.Format("{0} plugin is referenced by the default target but not found", MissingPlugin!.Name);
+				outReason = String.Format("{0} plugin is referenced by the default target but not found", missingPlugin!.Name);
 				return true;
 			}
 
-			foreach (string ProjectCodePlugin in ProjectCodePlugins)
+			foreach (string projectCodePlugin in projectCodePlugins)
 			{
-				if (!DefaultCodePlugins.Contains(ProjectCodePlugin))
+				if (!defaultCodePlugins.Contains(projectCodePlugin))
 				{
-					OutReason = String.Format("{0} plugin is enabled", ProjectCodePlugin);
+					outReason = String.Format("{0} plugin is enabled", projectCodePlugin);
 					return true;
 				}
 			}
 
-			foreach (string DefaultCodePlugin in DefaultCodePlugins)
+			foreach (string defaultCodePlugin in defaultCodePlugins)
 			{
-				if (!ProjectCodePlugins.Contains(DefaultCodePlugin))
+				if (!projectCodePlugins.Contains(defaultCodePlugin))
 				{
-					OutReason = String.Format("{0} plugin is disabled", DefaultCodePlugin);
+					outReason = String.Format("{0} plugin is disabled", defaultCodePlugin);
 					return true;
 				}
 			}
 
-			OutReason = null;
+			outReason = null;
 			return false;
 		}
 
 		/// <summary>
 		/// NOTE: This function must mirror FPluginManager::GetCodePluginsForTarget
 		/// </summary>
-		static bool GetCodePluginsForTarget(ProjectDescriptor? ProjectDescriptor, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, TargetType TargetType, HashSet<string> CodePluginNames, Dictionary<string, PluginInfo> AllPlugins, out PluginReferenceDescriptor? OutMissingPlugin, ILogger Logger)
+		static bool GetCodePluginsForTarget(ProjectDescriptor? projectDescriptor, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, TargetType targetType, HashSet<string> codePluginNames, Dictionary<string, PluginInfo> allPlugins, out PluginReferenceDescriptor? outMissingPlugin, ILogger logger)
 		{
-			bool bLoadPluginsForTargetPlatforms = (TargetType == TargetType.Editor);
+			bool bLoadPluginsForTargetPlatforms = (targetType == TargetType.Editor);
 
 			// Map of all enabled plugins
-			Dictionary<string, PluginInfo> EnabledPlugins = new(StringComparer.OrdinalIgnoreCase);
+			Dictionary<string, PluginInfo> enabledPlugins = new(StringComparer.OrdinalIgnoreCase);
 
 			// Keep a set of all the plugin names that have been configured. We read configuration data from different places, but only configure a plugin from the first place that it's referenced.
-			HashSet<string> ConfiguredPluginNames = new(StringComparer.OrdinalIgnoreCase);
+			HashSet<string> configuredPluginNames = new(StringComparer.OrdinalIgnoreCase);
 
 			bool bAllowEnginePluginsEnabledByDefault = true;
 
 			// Find all the plugin references in the project file
-			if (ProjectDescriptor != null)
+			if (projectDescriptor != null)
 			{
-				bAllowEnginePluginsEnabledByDefault = !ProjectDescriptor.DisableEnginePluginsByDefault;
-				if (ProjectDescriptor.Plugins != null)
+				bAllowEnginePluginsEnabledByDefault = !projectDescriptor.DisableEnginePluginsByDefault;
+				if (projectDescriptor.Plugins != null)
 				{
 					// Copy the plugin references, since we may modify the project if any plugins are missing
-					foreach (PluginReferenceDescriptor PluginReference in ProjectDescriptor.Plugins)
+					foreach (PluginReferenceDescriptor pluginReference in projectDescriptor.Plugins)
 					{
-						if (!ConfiguredPluginNames.Contains(PluginReference.Name))
+						if (!configuredPluginNames.Contains(pluginReference.Name))
 						{
-							PluginReferenceDescriptor? MissingPlugin;
-							if (!ConfigureEnabledPluginForTarget(PluginReference, null, Platform, Configuration, TargetType, bLoadPluginsForTargetPlatforms, AllPlugins, EnabledPlugins, out MissingPlugin, Logger))
+							PluginReferenceDescriptor? missingPlugin;
+							if (!ConfigureEnabledPluginForTarget(pluginReference, null, platform, configuration, targetType, bLoadPluginsForTargetPlatforms, allPlugins, enabledPlugins, out missingPlugin, logger))
 							{
-								OutMissingPlugin = MissingPlugin;
+								outMissingPlugin = missingPlugin;
 								return false;
 							}
-							ConfiguredPluginNames.Add(PluginReference.Name);
+							configuredPluginNames.Add(pluginReference.Name);
 						}
 					}
 				}
 			}
 
 			// Add the plugins which are enabled by default
-			foreach (KeyValuePair<string, PluginInfo> PluginPair in AllPlugins)
+			foreach (KeyValuePair<string, PluginInfo> pluginPair in allPlugins)
 			{
-				if (PluginPair.Value.IsEnabledByDefault(bAllowEnginePluginsEnabledByDefault) && !ConfiguredPluginNames.Contains(PluginPair.Key))
+				if (pluginPair.Value.IsEnabledByDefault(bAllowEnginePluginsEnabledByDefault) && !configuredPluginNames.Contains(pluginPair.Key))
 				{
-					PluginReferenceDescriptor? MissingPlugin;
-					if (!ConfigureEnabledPluginForTarget(new PluginReferenceDescriptor(PluginPair.Key, null, true), null, Platform, Configuration, TargetType, bLoadPluginsForTargetPlatforms, AllPlugins, EnabledPlugins, out MissingPlugin, Logger))
+					PluginReferenceDescriptor? missingPlugin;
+					if (!ConfigureEnabledPluginForTarget(new PluginReferenceDescriptor(pluginPair.Key, null, true), null, platform, configuration, targetType, bLoadPluginsForTargetPlatforms, allPlugins, enabledPlugins, out missingPlugin, logger))
 					{
-						OutMissingPlugin = MissingPlugin;
+						outMissingPlugin = missingPlugin;
 						return false;
 					}
-					ConfiguredPluginNames.Add(PluginPair.Key);
+					configuredPluginNames.Add(pluginPair.Key);
 				}
 			}
 
 			// Figure out which plugins have code 
-			bool bBuildDeveloperTools = (TargetType == TargetType.Editor || TargetType == TargetType.Program || (Configuration != UnrealTargetConfiguration.Test && Configuration != UnrealTargetConfiguration.Shipping));
-			bool bRequiresCookedData = (TargetType != TargetType.Editor);
-			foreach (KeyValuePair<string, PluginInfo> Pair in EnabledPlugins)
+			bool bBuildDeveloperTools = (targetType == TargetType.Editor || targetType == TargetType.Program || (configuration != UnrealTargetConfiguration.Test && configuration != UnrealTargetConfiguration.Shipping));
+			bool bRequiresCookedData = (targetType != TargetType.Editor);
+			foreach (KeyValuePair<string, PluginInfo> pair in enabledPlugins)
 			{
-				if (Pair.Value.Descriptor.Modules != null)
+				if (pair.Value.Descriptor.Modules != null)
 				{
-					foreach (ModuleDescriptor Module in Pair.Value.Descriptor.Modules)
+					foreach (ModuleDescriptor module in pair.Value.Descriptor.Modules)
 					{
-						if (Module.IsCompiledInConfiguration(Platform, Configuration, "", TargetType, bBuildDeveloperTools, bRequiresCookedData))
+						if (module.IsCompiledInConfiguration(platform, configuration, "", targetType, bBuildDeveloperTools, bRequiresCookedData))
 						{
-							CodePluginNames.Add(Pair.Key);
+							codePluginNames.Add(pair.Key);
 							break;
 						}
 					}
 				}
 			}
 
-			OutMissingPlugin = null;
+			outMissingPlugin = null;
 			return true;
 		}
 
 		/// <summary>
 		/// NOTE: This function should mirror FPluginManager::ConfigureEnabledPluginForTarget
 		/// </summary>
-		static bool ConfigureEnabledPluginForTarget(PluginReferenceDescriptor FirstReference, string? TargetName, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, TargetType TargetType, bool bLoadPluginsForTargetPlatforms, Dictionary<string, PluginInfo> AllPlugins, Dictionary<string, PluginInfo> EnabledPlugins, out PluginReferenceDescriptor? OutMissingPlugin, ILogger Logger)
+		static bool ConfigureEnabledPluginForTarget(PluginReferenceDescriptor firstReference, string? targetName, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, TargetType targetType, bool bLoadPluginsForTargetPlatforms, Dictionary<string, PluginInfo> allPlugins, Dictionary<string, PluginInfo> enabledPlugins, out PluginReferenceDescriptor? outMissingPlugin, ILogger logger)
 		{
-			if (!EnabledPlugins.ContainsKey(FirstReference.Name))
+			if (!enabledPlugins.ContainsKey(firstReference.Name))
 			{
 				// Set of plugin names we've added to the queue for processing
-				HashSet<string> NewPluginNames = new(StringComparer.OrdinalIgnoreCase);
-				NewPluginNames.Add(FirstReference.Name);
+				HashSet<string> newPluginNames = new(StringComparer.OrdinalIgnoreCase);
+				newPluginNames.Add(firstReference.Name);
 
 				// Queue of plugin references to consider
-				List<PluginReferenceDescriptor> NewPluginReferences = [FirstReference];
+				List<PluginReferenceDescriptor> newPluginReferences = [firstReference];
 
 				// Loop through the queue of plugin references that need to be enabled, queuing more items as we go
-				for (int Idx = 0; Idx < NewPluginReferences.Count; Idx++)
+				for (int idx = 0; idx < newPluginReferences.Count; idx++)
 				{
-					PluginReferenceDescriptor Reference = NewPluginReferences[Idx];
+					PluginReferenceDescriptor reference = newPluginReferences[idx];
 
 					// Check if the plugin is required for this platform
-					if (!Reference.IsEnabledForPlatform(Platform) || !Reference.IsEnabledForTargetConfiguration(Configuration) || !Reference.IsEnabledForTarget(TargetType))
+					if (!reference.IsEnabledForPlatform(platform) || !reference.IsEnabledForTargetConfiguration(configuration) || !reference.IsEnabledForTarget(targetType))
 					{
-						Logger.LogDebug("Ignoring plugin '{Arg0}' for platform/configuration", Reference.Name);
+						logger.LogDebug("Ignoring plugin '{Arg0}' for platform/configuration", reference.Name);
 						continue;
 					}
 
 					// Check if the plugin is required for this platform
-					if (!bLoadPluginsForTargetPlatforms && !Reference.IsSupportedTargetPlatform(Platform))
+					if (!bLoadPluginsForTargetPlatforms && !reference.IsSupportedTargetPlatform(platform))
 					{
-						Logger.LogDebug("Ignoring plugin '{Arg0}' due to unsupported platform", Reference.Name);
+						logger.LogDebug("Ignoring plugin '{Arg0}' due to unsupported platform", reference.Name);
 						continue;
 					}
 
 					// Find the plugin being enabled
-					PluginInfo? Plugin;
-					if (!AllPlugins.TryGetValue(Reference.Name, out Plugin))
+					PluginInfo? plugin;
+					if (!allPlugins.TryGetValue(reference.Name, out plugin))
 					{
 						// Ignore any optional plugins
-						if (Reference.bOptional)
+						if (reference.bOptional)
 						{
-							Logger.LogDebug("Ignored optional reference to '{Plugin}' plugin; plugin was not found.", Reference.Name);
+							logger.LogDebug("Ignored optional reference to '{Plugin}' plugin; plugin was not found.", reference.Name);
 							continue;
 						}
 
 						// Add it to the missing list
-						OutMissingPlugin = Reference;
+						outMissingPlugin = reference;
 						return false;
 					}
 
 					// Check the plugin supports this platform
-					if (!bLoadPluginsForTargetPlatforms && !Plugin.Descriptor.SupportsTargetPlatform(Platform))
+					if (!bLoadPluginsForTargetPlatforms && !plugin.Descriptor.SupportsTargetPlatform(platform))
 					{
-						Logger.LogDebug("Ignoring plugin '{Arg0}' due to unsupported platform in plugin descriptor", Reference.Name);
+						logger.LogDebug("Ignoring plugin '{Arg0}' due to unsupported platform in plugin descriptor", reference.Name);
 						continue;
 					}
 
 					// Check that this plugin supports the current program
-					if (TargetType == TargetType.Program && !Plugin.Descriptor.SupportedPrograms!.Contains(TargetName))
+					if (targetType == TargetType.Program && !plugin.Descriptor.SupportedPrograms!.Contains(targetName))
 					{
-						Logger.LogDebug("Ignoring plugin '{Arg0}' due to absence from the supported programs list", Reference.Name);
+						logger.LogDebug("Ignoring plugin '{Arg0}' due to absence from the supported programs list", reference.Name);
 						continue;
 					}
 
 					// Add references to all its dependencies
-					if (Plugin.Descriptor.Plugins != null)
+					if (plugin.Descriptor.Plugins != null)
 					{
-						foreach (PluginReferenceDescriptor NextReference in Plugin.Descriptor.Plugins)
+						foreach (PluginReferenceDescriptor nextReference in plugin.Descriptor.Plugins)
 						{
-							if (!EnabledPlugins.ContainsKey(NextReference.Name) && !NewPluginNames.Contains(NextReference.Name))
+							if (!enabledPlugins.ContainsKey(nextReference.Name) && !newPluginNames.Contains(nextReference.Name))
 							{
-								NewPluginNames.Add(NextReference.Name);
-								NewPluginReferences.Add(NextReference);
+								newPluginNames.Add(nextReference.Name);
+								newPluginReferences.Add(nextReference);
 							}
 						}
 					}
 
 					// Add the plugin
-					EnabledPlugins.Add(Plugin.Name, Plugin);
+					enabledPlugins.Add(plugin.Name, plugin);
 				}
 			}
 
-			OutMissingPlugin = null;
+			outMissingPlugin = null;
 			return true;
 		}
 		#endregion

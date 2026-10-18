@@ -42,15 +42,15 @@ internal class ExecutorFactory : IExecutorFactory
 			throw new BuildLogEventException("UBA is not available - please ensure the UBA binaries exist for your host platform");
 		}
 
-		UnrealBuildAcceleratorConfig Config = UBAExecutor.GetAppliedConfig(targetDescriptors);
+		UnrealBuildAcceleratorConfig config = UBAExecutor.GetAppliedConfig(targetDescriptors);
 		// We always use the UBA executor, but we disable detouring to mirror legacy behaviour if the config disables it.
 		if (!buildConfiguration.AllowUBA)
 		{
-			Config.bAllowDetour = false;
+			config.bAllowDetour = false;
 		}
 
 		return new UBAExecutor(
-			Config,
+			config,
 			buildConfiguration.MaxParallelActions,
 			buildConfiguration.AllCores,
 			buildConfiguration.CompactOutput,

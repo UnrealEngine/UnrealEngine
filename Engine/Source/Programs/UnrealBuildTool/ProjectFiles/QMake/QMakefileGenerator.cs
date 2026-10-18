@@ -9,8 +9,8 @@ namespace UnrealBuildTool
 {
 	class QMakefileProjectFile : ProjectFile
 	{
-		public QMakefileProjectFile(FileReference InitFilePath, DirectoryReference BaseDir)
-			: base(InitFilePath, BaseDir)
+		public QMakefileProjectFile(FileReference initFilePath, DirectoryReference baseDir)
+			: base(initFilePath, baseDir)
 		{
 		}
 	}
@@ -21,8 +21,8 @@ namespace UnrealBuildTool
 	class QMakefileGenerator : ProjectFileGenerator
 	{
 		/// Default constructor
-		public QMakefileGenerator(FileReference? InOnlyGameProject, CSharpProjectCache CSharpProjCache)
-			: base(InOnlyGameProject, CSharpProjCache)
+		public QMakefileGenerator(FileReference? inOnlyGameProject, CSharpProjectCache csharpProjCache)
+			: base(inOnlyGameProject, csharpProjCache)
 		{
 		}
 
@@ -38,137 +38,137 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Splits the definition text into macro name and value (if any).
 		/// </summary>
-		/// <param name="Definition">Definition text</param>
-		/// <param name="Key">Out: The definition name</param>
-		/// <param name="Value">Out: The definition value or null if it has none</param>
+		/// <param name="definition">Definition text</param>
+		/// <param name="key">Out: The definition name</param>
+		/// <param name="value">Out: The definition value or null if it has none</param>
 		/// <returns>Pair representing macro name and value.</returns>
-		private static void SplitDefinitionAndValue(string Definition, out string Key, out string Value)
+		private static void SplitDefinitionAndValue(string definition, out string key, out string value)
 		{
-			int EqualsIndex = Definition.IndexOf('=', StringComparison.Ordinal);
-			if (EqualsIndex >= 0)
+			int equalsIndex = definition.IndexOf('=', StringComparison.Ordinal);
+			if (equalsIndex >= 0)
 			{
-				Key = Definition.Substring(0, EqualsIndex);
-				Value = Definition.Substring(EqualsIndex + 1);
+				key = definition.Substring(0, equalsIndex);
+				value = definition.Substring(equalsIndex + 1);
 			}
 			else
 			{
-				Key = Definition;
-				Value = "";
+				key = definition;
+				value = "";
 			}
 		}
 
 		/// Adds the include directory to the list, after converting it to relative to Unreal root
-		private static void AddIncludeDirectory(ref List<string> IncludeDirectories, string IncludeDir, string ProjectDir)
+		private static void AddIncludeDirectory(ref List<string> includeDirectories, string includeDir, string projectDir)
 		{
-			string FullProjectPath = ProjectFileGenerator.PrimaryProjectPath.FullName;
-			string FullPath;
-			if (IncludeDir.StartsWith('/') && !IncludeDir.StartsWith(FullProjectPath, StringComparison.Ordinal))
+			string fullProjectPath = ProjectFileGenerator.PrimaryProjectPath.FullName;
+			string fullPath;
+			if (includeDir.StartsWith('/') && !includeDir.StartsWith(fullProjectPath, StringComparison.Ordinal))
 			{
 				// Full path to a fulder outside of project
-				FullPath = IncludeDir;
+				fullPath = includeDir;
 			}
 			else
 			{
-				FullPath = Path.GetFullPath(Path.Combine(ProjectDir, IncludeDir));
-				FullPath = Utils.MakePathRelativeTo(FullPath, FullProjectPath);
-				FullPath = FullPath.TrimEnd('/');
+				fullPath = Path.GetFullPath(Path.Combine(projectDir, includeDir));
+				fullPath = Utils.MakePathRelativeTo(fullPath, fullProjectPath);
+				fullPath = fullPath.TrimEnd('/');
 			}
 
-			IncludeDirectories.Add(FullPath);
+			includeDirectories.Add(fullPath);
 		}
 
-		private bool WriteQMakePro(ILogger Logger)
+		private bool WriteQMakePro(ILogger logger)
 		{
 			// Some more stuff borrowed from Mac side of things.
-			List<string> IncludeDirectories = [];
-			List<string> SystemIncludeDirectories = [];
-			List<string> DefinesAndValues = [];
-			HashSet<string> DefinesOnly = [];
+			List<string> includeDirectories = [];
+			List<string> systemIncludeDirectories = [];
+			List<string> definesAndValues = [];
+			HashSet<string> definesOnly = [];
 
 			// DefineList.Add ("");
 
-			string QMakeIncludesFileName = PrimaryProjectName + "Includes.pri";
-			StringBuilder QMakeIncludesPriFileContent = new();
+			string qmakeIncludesFileName = PrimaryProjectName + "Includes.pri";
+			StringBuilder qmakeIncludesPriFileContent = new();
 
-			string QMakeDefinesFileName = PrimaryProjectName + "Defines.pri";
-			StringBuilder QMakeDefinesPriFileContent = new();
+			string qmakeDefinesFileName = PrimaryProjectName + "Defines.pri";
+			StringBuilder qmakeDefinesPriFileContent = new();
 
-			string GameProjectPath = "";
-			string GameProjectFile;
-			string GameProjectRootPath = "";
+			string gameProjectPath = "";
+			string gameProjectFile;
+			string gameProjectRootPath = "";
 
-			string BuildCommand;
+			string buildCommand;
 
-			string QMakeGameProjectFile = "";
-			string QMakeFilesDirectory = ".qmake";
-			char Seperator = Path.DirectorySeparatorChar;
-			string CurrentPlatform = "";
-			string Console = "";
+			string qmakeGameProjectFile = "";
+			string qmakeFilesDirectory = ".qmake";
+			char seperator = Path.DirectorySeparatorChar;
+			string currentPlatform = "";
+			string console = "";
 			if (OperatingSystem.IsWindows())
 			{
-				CurrentPlatform = "Win64";
+				currentPlatform = "Win64";
 			}
 			else if (OperatingSystem.IsLinux())
 			{
-				CurrentPlatform = "Linux";
-				Console = "bash";
+				currentPlatform = "Linux";
+				console = "bash";
 			}
 			else if (OperatingSystem.IsMacOS())
 			{
-				CurrentPlatform = "Mac";
-				Console = "bash";
+				currentPlatform = "Mac";
+				console = "bash";
 			}
 
-			foreach (ProjectFile CurProject in GeneratedProjectFiles)
+			foreach (ProjectFile curProject in GeneratedProjectFiles)
 			{
 
-				QMakefileProjectFile? QMakeProject = CurProject as QMakefileProjectFile;
-				if (QMakeProject == null)
+				QMakefileProjectFile? qmakeProject = curProject as QMakefileProjectFile;
+				if (qmakeProject == null)
 				{
-					Logger.LogInformation("QMakeProject == null");
+					logger.LogInformation("QMakeProject == null");
 					continue;
 				}
 
-				foreach (string CurPath in QMakeProject.IntelliSenseIncludeSearchPaths)
+				foreach (string curPath in qmakeProject.IntelliSenseIncludeSearchPaths)
 				{
-					AddIncludeDirectory(ref IncludeDirectories, CurPath, Path.GetDirectoryName(QMakeProject.ProjectFilePath.FullName)!);
+					AddIncludeDirectory(ref includeDirectories, curPath, Path.GetDirectoryName(qmakeProject.ProjectFilePath.FullName)!);
 					// System.Console.WriteLine ("Not empty now? CurPath == ", CurPath);
 				}
-				foreach (string CurPath in QMakeProject.IntelliSenseSystemIncludeSearchPaths)
+				foreach (string curPath in qmakeProject.IntelliSenseSystemIncludeSearchPaths)
 				{
-					AddIncludeDirectory(ref SystemIncludeDirectories, CurPath, Path.GetDirectoryName(QMakeProject.ProjectFilePath.FullName)!);
+					AddIncludeDirectory(ref systemIncludeDirectories, curPath, Path.GetDirectoryName(qmakeProject.ProjectFilePath.FullName)!);
 				}
 			}
 
 			// Remove duplicate paths from include dir and system include dir list
-			IncludeDirectories = [.. IncludeDirectories.Distinct()];
-			SystemIncludeDirectories = [.. SystemIncludeDirectories.Distinct()];
+			includeDirectories = [.. includeDirectories.Distinct()];
+			systemIncludeDirectories = [.. systemIncludeDirectories.Distinct()];
 
 			// Iterate through all the defines for the projects that are generated by 
 			// UnrealBuildTool
 			// !RAKE: move to separate function
-			QMakeDefinesPriFileContent.Append("DEFINES += \\\n");
-			foreach (ProjectFile CurProject in GeneratedProjectFiles)
+			qmakeDefinesPriFileContent.Append("DEFINES += \\\n");
+			foreach (ProjectFile curProject in GeneratedProjectFiles)
 			{
-				QMakefileProjectFile? QMakeProject = CurProject as QMakefileProjectFile;
-				if (QMakeProject == null)
+				QMakefileProjectFile? qmakeProject = curProject as QMakefileProjectFile;
+				if (qmakeProject == null)
 				{
-					Logger.LogInformation("QMakeProject == null");
+					logger.LogInformation("QMakeProject == null");
 					continue;
 				}
 
-				foreach (string CurDefine in QMakeProject.IntelliSensePreprocessorDefinitions)
+				foreach (string curDefine in qmakeProject.IntelliSensePreprocessorDefinitions)
 				{
-					SplitDefinitionAndValue(CurDefine, out string define, out string value);
+					SplitDefinitionAndValue(curDefine, out string define, out string value);
 
-					if (!DefinesOnly.Contains(define))
+					if (!definesOnly.Contains(define))
 					{
 						// Logger.LogInformation (CurDefine);
 						if (String.IsNullOrEmpty(value))
 						{
-							DefinesAndValues.Add("\t");
-							DefinesAndValues.Add(String.Format("{0}=", define));
-							DefinesAndValues.Add(" \\\n");
+							definesAndValues.Add("\t");
+							definesAndValues.Add(String.Format("{0}=", define));
+							definesAndValues.Add(" \\\n");
 						}
 						else
 						{
@@ -184,90 +184,90 @@ namespace UnrealBuildTool
 							value = value.Replace("{", "\\{", StringComparison.Ordinal);
 							value = value.Replace("}", "\\}", StringComparison.Ordinal);
 
-							DefinesAndValues.Add("\t");
-							DefinesAndValues.Add(define);
-							DefinesAndValues.Add("=");
+							definesAndValues.Add("\t");
+							definesAndValues.Add(define);
+							definesAndValues.Add("=");
 							if (hasSpaces)
 							{
-								DefinesAndValues.Add("\"");
+								definesAndValues.Add("\"");
 							}
 
-							DefinesAndValues.Add(value);
+							definesAndValues.Add(value);
 							if (hasSpaces)
 							{
-								DefinesAndValues.Add("\"");
+								definesAndValues.Add("\"");
 							}
 
-							DefinesAndValues.Add(" \\\n");
+							definesAndValues.Add(" \\\n");
 						}
-						DefinesOnly.Add(define);
+						definesOnly.Add(define);
 					}
 				}
 			}
 
-			foreach (string Def in DefinesAndValues)
+			foreach (string def in definesAndValues)
 			{
-				QMakeDefinesPriFileContent.Append(Def);
+				qmakeDefinesPriFileContent.Append(def);
 			}
 
 			// Iterate through all the include paths that
 			// UnrealBuildTool generates
 			// !RAKE: Move to separate function
-			QMakeIncludesPriFileContent.Append("INCLUDEPATH += \\\n");
-			foreach (string CurPath in IncludeDirectories)
+			qmakeIncludesPriFileContent.Append("INCLUDEPATH += \\\n");
+			foreach (string curPath in includeDirectories)
 			{
-				QMakeIncludesPriFileContent.Append('\t');
-				QMakeIncludesPriFileContent.Append(CurPath);
-				QMakeIncludesPriFileContent.Append(" \\\n");
+				qmakeIncludesPriFileContent.Append('\t');
+				qmakeIncludesPriFileContent.Append(curPath);
+				qmakeIncludesPriFileContent.Append(" \\\n");
 			}
 
-			foreach (string CurPath in SystemIncludeDirectories)
+			foreach (string curPath in systemIncludeDirectories)
 			{
-				QMakeIncludesPriFileContent.Append('\t');
-				QMakeIncludesPriFileContent.Append(CurPath);
-				QMakeIncludesPriFileContent.Append(" \\\n");
+				qmakeIncludesPriFileContent.Append('\t');
+				qmakeIncludesPriFileContent.Append(curPath);
+				qmakeIncludesPriFileContent.Append(" \\\n");
 			}
-			QMakeIncludesPriFileContent.Append('\n');
+			qmakeIncludesPriFileContent.Append('\n');
 
 			if (!String.IsNullOrEmpty(GameProjectName))
 			{
-				GameProjectPath = OnlyGameProject!.Directory.FullName;
-				GameProjectFile = OnlyGameProject.FullName;
-				QMakeGameProjectFile = "gameProjectFile=" + GameProjectFile + "\n";
-				BuildCommand = $"build={Console} $$unrealRootPath{Seperator}Engine{Seperator}{Unreal.RelativeDotnetDirectory}{Seperator}dotnet $$unrealRootPath{Seperator}Engine{Seperator}Binaries{Seperator}DotNET{Seperator}UnrealBuildTool{Seperator}UnrealBuildTool.dll\n\n";
+				gameProjectPath = OnlyGameProject!.Directory.FullName;
+				gameProjectFile = OnlyGameProject.FullName;
+				qmakeGameProjectFile = "gameProjectFile=" + gameProjectFile + "\n";
+				buildCommand = $"build={console} $$unrealRootPath{seperator}Engine{seperator}{Unreal.RelativeDotnetDirectory}{seperator}dotnet $$unrealRootPath{seperator}Engine{seperator}Binaries{seperator}DotNET{seperator}UnrealBuildTool{seperator}UnrealBuildTool.dll\n\n";
 			}
 			else
 			{
-				BuildCommand = String.Format("build=bash $$unrealRootPath{0}Engine{0}Build{0}BatchFiles{0}{1}{0}Build.sh\n", Seperator, CurrentPlatform);
+				buildCommand = String.Format("build=bash $$unrealRootPath{0}Engine{0}Build{0}BatchFiles{0}{1}{0}Build.sh\n", seperator, currentPlatform);
 			}
 
-			string UnrealRootPath = Unreal.RootDirectory.FullName;
+			string unrealRootPath = Unreal.RootDirectory.FullName;
 
-			string FileName = PrimaryProjectName + ".pro";
+			string fileName = PrimaryProjectName + ".pro";
 
-			string QMakeSourcePriFileName = PrimaryProjectName + "Source.pri";
-			string QMakeHeaderPriFileName = PrimaryProjectName + "Header.pri";
-			string QMakeConfigPriFileName = PrimaryProjectName + "Config.pri";
+			string qmakeSourcePriFileName = PrimaryProjectName + "Source.pri";
+			string qmakeHeaderPriFileName = PrimaryProjectName + "Header.pri";
+			string qmakeConfigPriFileName = PrimaryProjectName + "Config.pri";
 
-			StringBuilder QMakeFileContent = new();
+			StringBuilder qmakeFileContent = new();
 
-			StringBuilder QMakeSourcePriFileContent = new();
-			StringBuilder QMakeHeaderPriFileContent = new();
-			StringBuilder QMakeConfigPriFileContent = new();
+			StringBuilder qmakeSourcePriFileContent = new();
+			StringBuilder qmakeHeaderPriFileContent = new();
+			StringBuilder qmakeConfigPriFileContent = new();
 
-			string QMakeSectionEnd = " \n\n";
+			string qmakeSectionEnd = " \n\n";
 
-			StringBuilder QMakeSourceFilesListBuilder = new("SOURCES += \\ \n");
-			StringBuilder QMakeHeaderFilesListBuilder = new("HEADERS += \\ \n");
-			StringBuilder QMakeConfigFilesListBuilder = new("OTHER_FILES += \\ \n");
-			string QMakeTargetList = "QMAKE_EXTRA_TARGETS += \\ \n";
+			StringBuilder qmakeSourceFilesListBuilder = new("SOURCES += \\ \n");
+			StringBuilder qmakeHeaderFilesListBuilder = new("HEADERS += \\ \n");
+			StringBuilder qmakeConfigFilesListBuilder = new("OTHER_FILES += \\ \n");
+			string qmakeTargetList = "QMAKE_EXTRA_TARGETS += \\ \n";
 
 			if (!String.IsNullOrEmpty(GameProjectName))
 			{
-				GameProjectRootPath = GameProjectName + "RootPath=" + GameProjectPath + "\n\n";
+				gameProjectRootPath = GameProjectName + "RootPath=" + gameProjectPath + "\n\n";
 			}
 
-			QMakeFileContent.Append(
+			qmakeFileContent.Append(
 				"# UnrealEngine.pro generated by QMakefileGenerator.cs\n" +
 				"# *DO NOT EDIT*\n\n" +
 				"TEMPLATE = aux\n" +
@@ -276,84 +276,84 @@ namespace UnrealBuildTool
 				"CONFIG -= app_bundle\n" +
 				"CONFIG -= qt\n\n" +
 				"TARGET = UE5 \n\n" +
-				"unrealRootPath=" + UnrealRootPath + "\n" +
-				GameProjectRootPath +
-				QMakeGameProjectFile +
-				BuildCommand +
+				"unrealRootPath=" + unrealRootPath + "\n" +
+				gameProjectRootPath +
+				qmakeGameProjectFile +
+				buildCommand +
 				"args=$(ARGS)\n\n" +
-				"include(" + QMakeFilesDirectory + Seperator + QMakeSourcePriFileName + ")\n" +
-				"include(" + QMakeFilesDirectory + Seperator + QMakeHeaderPriFileName + ")\n" +
-				"include(" + QMakeFilesDirectory + Seperator + QMakeConfigPriFileName + ")\n" +
-				"include(" + QMakeFilesDirectory + Seperator + QMakeIncludesFileName + ")\n" +
-				"include(" + QMakeFilesDirectory + Seperator + QMakeDefinesFileName + ")\n\n"
+				"include(" + qmakeFilesDirectory + seperator + qmakeSourcePriFileName + ")\n" +
+				"include(" + qmakeFilesDirectory + seperator + qmakeHeaderPriFileName + ")\n" +
+				"include(" + qmakeFilesDirectory + seperator + qmakeConfigPriFileName + ")\n" +
+				"include(" + qmakeFilesDirectory + seperator + qmakeIncludesFileName + ")\n" +
+				"include(" + qmakeFilesDirectory + seperator + qmakeDefinesFileName + ")\n\n"
 			);
 
 			// Create SourceFiles, HeaderFiles, and ConfigFiles sections.
-			List<FileReference> AllModuleFiles = DiscoverModules(FindGameProjects(Logger), null);
-			foreach (FileReference CurModuleFile in AllModuleFiles)
+			List<FileReference> allModuleFiles = DiscoverModules(FindGameProjects(logger), null);
+			foreach (FileReference curModuleFile in allModuleFiles)
 			{
-				List<FileReference> FoundFiles = SourceFileSearch.FindModuleSourceFiles(CurModuleFile);
-				foreach (FileReference CurSourceFile in FoundFiles)
+				List<FileReference> foundFiles = SourceFileSearch.FindModuleSourceFiles(curModuleFile);
+				foreach (FileReference curSourceFile in foundFiles)
 				{
-					string SourceFileRelativeToRoot = CurSourceFile.MakeRelativeTo(Unreal.EngineDirectory);
+					string sourceFileRelativeToRoot = curSourceFile.MakeRelativeTo(Unreal.EngineDirectory);
 					// Exclude some directories that we don't compile (note that we still want Windows/Mac etc for code navigation)
-					if (!SourceFileRelativeToRoot.Contains($"Source{Seperator}ThirdParty{Seperator}", StringComparison.Ordinal))
+					if (!sourceFileRelativeToRoot.Contains($"Source{seperator}ThirdParty{seperator}", StringComparison.Ordinal))
 					{
-						if (SourceFileRelativeToRoot.EndsWith(".cpp", StringComparison.Ordinal))
+						if (sourceFileRelativeToRoot.EndsWith(".cpp", StringComparison.Ordinal))
 						{
-							if (!SourceFileRelativeToRoot.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(SourceFileRelativeToRoot))
+							if (!sourceFileRelativeToRoot.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(sourceFileRelativeToRoot))
 							{
-								QMakeSourceFilesListBuilder.Append("\t\"" + $"$$unrealRootPath{Seperator}Engine{Seperator}" + SourceFileRelativeToRoot + "\" \\\n");
+								qmakeSourceFilesListBuilder.Append("\t\"" + $"$$unrealRootPath{seperator}Engine{seperator}" + sourceFileRelativeToRoot + "\" \\\n");
 							}
 							else
 							{
 								if (String.IsNullOrEmpty(GameProjectName))
 								{
-									QMakeSourceFilesListBuilder.Append("\t\"" + SourceFileRelativeToRoot.Substring(3) + "\" \\\n");
+									qmakeSourceFilesListBuilder.Append("\t\"" + sourceFileRelativeToRoot.Substring(3) + "\" \\\n");
 								}
 								else
 								{
-									QMakeSourceFilesListBuilder.Append("\t\"$$" + GameProjectName + $"RootPath{Seperator}" + Utils.MakePathRelativeTo(CurSourceFile.FullName, GameProjectPath) + "\" \\\n");
+									qmakeSourceFilesListBuilder.Append("\t\"$$" + GameProjectName + $"RootPath{seperator}" + Utils.MakePathRelativeTo(curSourceFile.FullName, gameProjectPath) + "\" \\\n");
 								}
 							}
 						}
-						if (SourceFileRelativeToRoot.EndsWith(".h", StringComparison.Ordinal))
+						if (sourceFileRelativeToRoot.EndsWith(".h", StringComparison.Ordinal))
 						{
-							if (!SourceFileRelativeToRoot.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(SourceFileRelativeToRoot))
+							if (!sourceFileRelativeToRoot.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(sourceFileRelativeToRoot))
 							{
 								// SourceFileRelativeToRoot = "Engine/" + SourceFileRelativeToRoot;
-								QMakeHeaderFilesListBuilder.Append("\t\"" + $"$$unrealRootPath{Seperator}Engine{Seperator}" + SourceFileRelativeToRoot + "\" \\\n");
+								qmakeHeaderFilesListBuilder.Append("\t\"" + $"$$unrealRootPath{seperator}Engine{seperator}" + sourceFileRelativeToRoot + "\" \\\n");
 							}
 							else
 							{
 								if (String.IsNullOrEmpty(GameProjectName))
 								{
 									// SourceFileRelativeToRoot = SourceFileRelativeToRoot.Substring (3);
-									QMakeHeaderFilesListBuilder.Append("\t\"" + SourceFileRelativeToRoot.Substring(3) + "\" \\\n");
+									qmakeHeaderFilesListBuilder.Append("\t\"" + sourceFileRelativeToRoot.Substring(3) + "\" \\\n");
 								}
 								else
 								{
-									QMakeHeaderFilesListBuilder.Append("\t\"$$" + GameProjectName + $"RootPath{Seperator}" + Utils.MakePathRelativeTo(CurSourceFile.FullName, GameProjectPath) + "\" \\\n");
+									qmakeHeaderFilesListBuilder.Append("\t\"$$" + GameProjectName + $"RootPath{seperator}" + Utils.MakePathRelativeTo(curSourceFile.FullName, gameProjectPath) + "\" \\\n");
 								}
 							}
 						}
-						if (SourceFileRelativeToRoot.EndsWith(".cs", StringComparison.Ordinal))
+						if (sourceFileRelativeToRoot.EndsWith(".cs", StringComparison.Ordinal))
 						{
-							if (!SourceFileRelativeToRoot.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(SourceFileRelativeToRoot))
+							if (!sourceFileRelativeToRoot.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(sourceFileRelativeToRoot))
 							{
 								// SourceFileRelativeToRoot = "Engine/" + SourceFileRelativeToRoot;
-								QMakeConfigFilesListBuilder.Append("\t\"" + $"$$unrealRootPath{Seperator}Engine{Seperator}" + SourceFileRelativeToRoot + "\" \\\n");
+								qmakeConfigFilesListBuilder.Append("\t\"" + $"$$unrealRootPath{seperator}Engine{seperator}" + sourceFileRelativeToRoot + "\" \\\n");
 							}
 							else
 							{
 								if (String.IsNullOrEmpty(GameProjectName))
 								{
 									// SourceFileRelativeToRoot = SourceFileRelativeToRoot.Substring (3);
-									QMakeConfigFilesListBuilder.Append("\t\"" + SourceFileRelativeToRoot.Substring(3) + "\" \\\n");
+									qmakeConfigFilesListBuilder.Append("\t\"" + sourceFileRelativeToRoot.Substring(3) + "\" \\\n");
 								}
 								else
 								{
-									QMakeConfigFilesListBuilder.Append("\t\"$$" + GameProjectName + $"RootPath{Seperator}" + Utils.MakePathRelativeTo(CurSourceFile.FullName, GameProjectPath) + "\" \\\n");
+									qmakeConfigFilesListBuilder.Append("\t\"$$" + GameProjectName + $"RootPath{seperator}" + Utils.MakePathRelativeTo(curSourceFile.FullName, gameProjectPath) + "\" \\\n");
 								}
 							}
 						}
@@ -362,74 +362,74 @@ namespace UnrealBuildTool
 			}
 
 			// Add section end to section strings;
-			QMakeSourceFilesListBuilder.Append(QMakeSectionEnd);
-			QMakeHeaderFilesListBuilder.Append(QMakeSectionEnd);
-			QMakeConfigFilesListBuilder.Append(QMakeSectionEnd);
+			qmakeSourceFilesListBuilder.Append(qmakeSectionEnd);
+			qmakeHeaderFilesListBuilder.Append(qmakeSectionEnd);
+			qmakeConfigFilesListBuilder.Append(qmakeSectionEnd);
 
 			// Append sections to the QMakeLists.txt file
-			QMakeSourcePriFileContent.Append(QMakeSourceFilesListBuilder);
-			QMakeHeaderPriFileContent.Append(QMakeHeaderFilesListBuilder);
-			QMakeConfigPriFileContent.Append(QMakeConfigFilesListBuilder);
+			qmakeSourcePriFileContent.Append(qmakeSourceFilesListBuilder);
+			qmakeHeaderPriFileContent.Append(qmakeHeaderFilesListBuilder);
+			qmakeConfigPriFileContent.Append(qmakeConfigFilesListBuilder);
 
-			string QMakeProjectCmdArg = "";
+			string qmakeProjectCmdArg = "";
 
-			foreach (ProjectFile Project in GeneratedProjectFiles)
+			foreach (ProjectFile project in GeneratedProjectFiles)
 			{
-				foreach (ProjectTarget TargetFile in Project.ProjectTargets.OfType<ProjectTarget>())
+				foreach (ProjectTarget targetFile in project.ProjectTargets.OfType<ProjectTarget>())
 				{
-					if (TargetFile.TargetFilePath == null)
+					if (targetFile.TargetFilePath == null)
 					{
 						continue;
 					}
 
-					string TargetName = TargetFile.TargetFilePath.GetFileNameWithoutAnyExtensions();        // Remove both ".cs" and ".
+					string targetName = targetFile.TargetFilePath.GetFileNameWithoutAnyExtensions();        // Remove both ".cs" and ".
 
-					foreach (UnrealTargetConfiguration CurConfiguration in (UnrealTargetConfiguration[])Enum.GetValues(typeof(UnrealTargetConfiguration)))
+					foreach (UnrealTargetConfiguration curConfiguration in (UnrealTargetConfiguration[])Enum.GetValues(typeof(UnrealTargetConfiguration)))
 					{
-						if (CurConfiguration != UnrealTargetConfiguration.Unknown && CurConfiguration != UnrealTargetConfiguration.Development)
+						if (curConfiguration != UnrealTargetConfiguration.Unknown && curConfiguration != UnrealTargetConfiguration.Development)
 						{
-							if (InstalledPlatformInfo.IsValidConfiguration(CurConfiguration, EProjectType.Code))
+							if (InstalledPlatformInfo.IsValidConfiguration(curConfiguration, EProjectType.Code))
 							{
 
-								if (TargetName == GameProjectName || TargetName == (GameProjectName + "Editor"))
+								if (targetName == GameProjectName || targetName == (GameProjectName + "Editor"))
 								{
-									QMakeProjectCmdArg = " -project=\"\\\"$$gameProjectFile\\\"\"";
+									qmakeProjectCmdArg = " -project=\"\\\"$$gameProjectFile\\\"\"";
 								}
-								string ConfName = Enum.GetName(typeof(UnrealTargetConfiguration), CurConfiguration)!;
-								QMakeFileContent.Append(String.Format("{0}-{3}-{1}.commands = $$build {0} {3} {1} {2} $$args\n", TargetName, ConfName, QMakeProjectCmdArg, CurrentPlatform));
-								QMakeTargetList += "\t" + TargetName + "-" + CurrentPlatform + "-" + ConfName + " \\\n"; // , TargetName, ConfName);
+								string confName = Enum.GetName(typeof(UnrealTargetConfiguration), curConfiguration)!;
+								qmakeFileContent.Append(String.Format("{0}-{3}-{1}.commands = $$build {0} {3} {1} {2} $$args\n", targetName, confName, qmakeProjectCmdArg, currentPlatform));
+								qmakeTargetList += "\t" + targetName + "-" + currentPlatform + "-" + confName + " \\\n"; // , TargetName, ConfName);
 							}
 						}
 					}
 
-					if (TargetName == GameProjectName || TargetName == (GameProjectName + "Editor"))
+					if (targetName == GameProjectName || targetName == (GameProjectName + "Editor"))
 					{
-						QMakeProjectCmdArg = " -project=\"\\\"$$gameProjectFile\\\"\"";
+						qmakeProjectCmdArg = " -project=\"\\\"$$gameProjectFile\\\"\"";
 					}
-					QMakeFileContent.Append(String.Format("{0}.commands = $$build {0} {2} Development {1} $$args\n\n", TargetName, QMakeProjectCmdArg, CurrentPlatform));
-					QMakeTargetList += "\t" + TargetName + " \\\n";
+					qmakeFileContent.Append(String.Format("{0}.commands = $$build {0} {2} Development {1} $$args\n\n", targetName, qmakeProjectCmdArg, currentPlatform));
+					qmakeTargetList += "\t" + targetName + " \\\n";
 				}
 			}
 
-			QMakeFileContent.Append(QMakeTargetList.TrimEnd('\\'));
+			qmakeFileContent.Append(qmakeTargetList.TrimEnd('\\'));
 
-			string FullFileName = Path.Combine(PrimaryProjectPath.FullName, FileName);
-			string QMakeFilePath = Path.Combine(ProjectFileGenerator.PrimaryProjectPath.FullName, QMakeFilesDirectory);
+			string fullFileName = Path.Combine(PrimaryProjectPath.FullName, fileName);
+			string qmakeFilePath = Path.Combine(ProjectFileGenerator.PrimaryProjectPath.FullName, qmakeFilesDirectory);
 
-			string FullQMakeDefinesFileName = Path.Combine(QMakeFilePath, QMakeDefinesFileName);
-			string FullQMakeIncludesFileName = Path.Combine(QMakeFilePath, QMakeIncludesFileName);
-			string FullQMakeSourcePriFileName = Path.Combine(QMakeFilePath, QMakeSourcePriFileName);
-			string FullQMakeHeaderPriFileName = Path.Combine(QMakeFilePath, QMakeHeaderPriFileName);
-			string FullQMakeConfigPriFileName = Path.Combine(QMakeFilePath, QMakeConfigPriFileName);
+			string fullQMakeDefinesFileName = Path.Combine(qmakeFilePath, qmakeDefinesFileName);
+			string fullQMakeIncludesFileName = Path.Combine(qmakeFilePath, qmakeIncludesFileName);
+			string fullQMakeSourcePriFileName = Path.Combine(qmakeFilePath, qmakeSourcePriFileName);
+			string fullQMakeHeaderPriFileName = Path.Combine(qmakeFilePath, qmakeHeaderPriFileName);
+			string fullQMakeConfigPriFileName = Path.Combine(qmakeFilePath, qmakeConfigPriFileName);
 
-			WriteFileIfChanged(FullQMakeDefinesFileName, QMakeDefinesPriFileContent.ToString(), Logger);
-			WriteFileIfChanged(FullQMakeIncludesFileName, QMakeIncludesPriFileContent.ToString(), Logger);
-			WriteFileIfChanged(FullQMakeSourcePriFileName, QMakeSourcePriFileContent.ToString(), Logger);
+			WriteFileIfChanged(fullQMakeDefinesFileName, qmakeDefinesPriFileContent.ToString(), logger);
+			WriteFileIfChanged(fullQMakeIncludesFileName, qmakeIncludesPriFileContent.ToString(), logger);
+			WriteFileIfChanged(fullQMakeSourcePriFileName, qmakeSourcePriFileContent.ToString(), logger);
 
-			WriteFileIfChanged(FullQMakeHeaderPriFileName, QMakeHeaderPriFileContent.ToString(), Logger);
-			WriteFileIfChanged(FullQMakeConfigPriFileName, QMakeConfigPriFileContent.ToString(), Logger);
+			WriteFileIfChanged(fullQMakeHeaderPriFileName, qmakeHeaderPriFileContent.ToString(), logger);
+			WriteFileIfChanged(fullQMakeConfigPriFileName, qmakeConfigPriFileContent.ToString(), logger);
 
-			return WriteFileIfChanged(FullFileName, QMakeFileContent.ToString(), Logger);
+			return WriteFileIfChanged(fullFileName, qmakeFileContent.ToString(), logger);
 		}
 
 		/// ProjectFileGenerator interface

@@ -8,30 +8,30 @@ namespace UnrealBuildTool
 {
 	class IWYUToolChain : ClangToolChain
 	{
-		private readonly List<string> CrossCompilingArguments = [];
-		private readonly string IWYUMappingFile;
-		private readonly FileItem IWYUMappingFileItem;
-		private readonly UnrealTargetPlatform TargetPlatform;
-		private static readonly DirectoryReference IWYUDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "ThirdParty", "IWYU");
-		private readonly ISPCToolChain InnerToolChain;
+		private readonly List<string> _crossCompilingArguments = [];
+		private readonly string _iwyuMappingFile;
+		private readonly FileItem _iwyuMappingFileItem;
+		private readonly UnrealTargetPlatform _targetPlatform;
+		private static readonly DirectoryReference s_iwyuDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "ThirdParty", "IWYU");
+		private readonly ISPCToolChain _innerToolChain;
 
 		// WhyInclude runs in place of include-what-you-use and writes the .iwyu IWYUMode reads (and the .d). It lives in Engine/Binaries/<HostPlatform>/WhyInclude
 		// and is used by default on hosts that have it. Set UE_IWYU_USE_INCLUDE_WHAT_YOU_USE=1 to use include-what-you-use instead.
 		internal const string UseIncludeWhatYouUseEnvVar = "UE_IWYU_USE_INCLUDE_WHAT_YOU_USE";
-		private static readonly FileReference WhyIncludePath = FileReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), "WhyInclude", $"WhyInclude{BuildHostPlatform.Current.BinarySuffix}");
-		internal static readonly bool bUseWhyInclude = Environment.GetEnvironmentVariable(UseIncludeWhatYouUseEnvVar) != "1" && FileReference.Exists(WhyIncludePath);
+		private static readonly FileReference s_whyIncludePath = FileReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), "WhyInclude", $"WhyInclude{BuildHostPlatform.Current.BinarySuffix}");
+		internal static readonly bool s_bUseWhyInclude = Environment.GetEnvironmentVariable(UseIncludeWhatYouUseEnvVar) != "1" && FileReference.Exists(s_whyIncludePath);
 
-		public static void ValidateTarget(TargetRules Target)
+		public static void ValidateTarget(TargetRules target)
 		{
-			Target.DebugInfo = DebugInfoMode.None;
-			Target.bDisableLinking = true;
-			Target.bUsePCHFiles = false;
-			Target.bUseSharedPCHs = false;
-			Target.bUseUnityBuild = false;
-			Target.bCompileISPC = false;
+			target.DebugInfo = DebugInfoMode.None;
+			target.bDisableLinking = true;
+			target.bUsePCHFiles = false;
+			target.bUseSharedPCHs = false;
+			target.bUseUnityBuild = false;
+			target.bCompileISPC = false;
 		}
 
-		public IWYUToolChain(ReadOnlyTargetRules target, ISPCToolChain internalToolChain, ILogger InLogger) : base(ClangToolChainOptions.None, InLogger)
+		public IWYUToolChain(ReadOnlyTargetRules target, ISPCToolChain internalToolChain, ILogger inLogger) : base(ClangToolChainOptions.None, inLogger)
 		{
 			if (target.Platform == UnrealTargetPlatform.Win64)
 			{
@@ -46,14 +46,14 @@ namespace UnrealBuildTool
 				throw new BuildException($"IWYU does not support {target.Platform} targets. Supported targets are Win64 and Linux");
 			}
 
-			TargetPlatform = target.Platform;
-			InnerToolChain = internalToolChain;
+			_targetPlatform = target.Platform;
+			_innerToolChain = internalToolChain;
 
 			// set up the path to our toolchains
-			FileReference IWYUMappingFileLocation = FileReference.Combine(bUseWhyInclude ? WhyIncludePath.Directory : IWYUDirectory, "ue_mapping.imp");
-			IWYUMappingFileItem = FileItem.GetItemByFileReference(IWYUMappingFileLocation);
-			IWYUMappingFile = IWYUMappingFileLocation.ToNormalizedPath();
-			if (IWYUMappingFile == null)
+			FileReference iwyuMappingFileLocation = FileReference.Combine(s_bUseWhyInclude ? s_whyIncludePath.Directory : s_iwyuDirectory, "ue_mapping.imp");
+			_iwyuMappingFileItem = FileItem.GetItemByFileReference(iwyuMappingFileLocation);
+			_iwyuMappingFile = iwyuMappingFileLocation.ToNormalizedPath();
+			if (_iwyuMappingFile == null)
 			{
 				throw new BuildException("It seems you don't have access to NotForLicensees folder.\n" +
 										 "IWYU is not yet released to the public." +
@@ -63,39 +63,39 @@ namespace UnrealBuildTool
 
 		protected override ClangToolChainInfo GetToolChainInfo()
 		{
-			if (TargetPlatform == UnrealTargetPlatform.Linux)
+			if (_targetPlatform == UnrealTargetPlatform.Linux)
 			{
-				LinuxPlatformSDK PlatformSDK = new(Logger);
-				DirectoryReference? BaseLinuxPath = PlatformSDK.GetBaseLinuxPathForArchitecture(LinuxPlatform.DefaultHostArchitecture);
-				if (BaseLinuxPath == null)
+				LinuxPlatformSDK platformSDK = new(Logger);
+				DirectoryReference? baseLinuxPath = platformSDK.GetBaseLinuxPathForArchitecture(LinuxPlatform.DefaultHostArchitecture);
+				if (baseLinuxPath == null)
 				{
 					// iwyu needs the toolchain's sysroot and clang resource headers, so the system compiler is not enough
 					throw new BuildException("IWYU for Linux targets needs the engine Linux toolchain. Set LINUX_MULTIARCH_ROOT or install the Linux SDK");
 				}
 
-				SourceFileMetadataCache MetadataCache = SourceFileMetadataCache.CreateHierarchy(null, Logger);
-				CppCompileEnvironment CrossCompileEnvironment = new(UnrealTargetPlatform.Linux, CppConfiguration.Development, new(LinuxPlatform.DefaultHostArchitecture), MetadataCache);
+				SourceFileMetadataCache metadataCache = SourceFileMetadataCache.CreateHierarchy(null, Logger);
+				CppCompileEnvironment crossCompileEnvironment = new(UnrealTargetPlatform.Linux, CppConfiguration.Development, new(LinuxPlatform.DefaultHostArchitecture), metadataCache);
 
-				CrossCompilingArguments.Add($"--sysroot=\"{NormalizeCommandLinePath(BaseLinuxPath, CrossCompileEnvironment.RootPaths)}\"");
+				_crossCompilingArguments.Add($"--sysroot=\"{NormalizeCommandLinePath(baseLinuxPath, crossCompileEnvironment.RootPaths)}\"");
 
-				FileReference ClangPath = FileReference.Combine(BaseLinuxPath, "bin", $"clang++{BuildHostPlatform.Current.BinarySuffix}");
-				ClangToolChainInfo CompilerToolChainInfo = new(BaseLinuxPath, ClangPath, null!, Logger);
+				FileReference clangPath = FileReference.Combine(baseLinuxPath, "bin", $"clang++{BuildHostPlatform.Current.BinarySuffix}");
+				ClangToolChainInfo compilerToolChainInfo = new(baseLinuxPath, clangPath, null!, Logger);
 
-				DirectoryReference SystemPath = DirectoryReference.Combine(BaseLinuxPath, "lib", "clang", CompilerToolChainInfo.ClangVersion.Major.ToString(), "include");
-				CrossCompilingArguments.Add(GetSystemIncludePathArgument(SystemPath, CrossCompileEnvironment));
+				DirectoryReference systemPath = DirectoryReference.Combine(baseLinuxPath, "lib", "clang", compilerToolChainInfo.ClangVersion.Major.ToString(), "include");
+				_crossCompilingArguments.Add(GetSystemIncludePathArgument(systemPath, crossCompileEnvironment));
 			}
 
-			if (bUseWhyInclude)
+			if (s_bUseWhyInclude)
 			{
-				return new ClangToolChainInfo(WhyIncludePath.Directory, WhyIncludePath, WhyIncludePath, Logger);
+				return new ClangToolChainInfo(s_whyIncludePath.Directory, s_whyIncludePath, s_whyIncludePath, Logger);
 			}
 
-			FileReference IWYUPath = GetIWYUPath();
-			if (!FileReference.Exists(IWYUPath))
+			FileReference iwyuPath = GetIWYUPath();
+			if (!FileReference.Exists(iwyuPath))
 			{
-				throw new BuildException($"Can't find include-what-you-use at {IWYUPath}. See Engine/Restricted/NotForLicensees/Source/ThirdParty/IWYU/Instructions.txt for how to build it");
+				throw new BuildException($"Can't find include-what-you-use at {iwyuPath}. See Engine/Restricted/NotForLicensees/Source/ThirdParty/IWYU/Instructions.txt for how to build it");
 			}
-			return new ClangToolChainInfo(IWYUPath.Directory, IWYUPath, IWYUPath, Logger);
+			return new ClangToolChainInfo(iwyuPath.Directory, iwyuPath, iwyuPath, Logger);
 		}
 
 		private static FileReference GetIWYUPath()
@@ -103,9 +103,9 @@ namespace UnrealBuildTool
 			// The win64 binary predates the other hosts and lives directly in the IWYU directory, other hosts use a <HostPlatform> subdirectory
 			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
 			{
-				return FileReference.Combine(IWYUDirectory, "include-what-you-use.exe");
+				return FileReference.Combine(s_iwyuDirectory, "include-what-you-use.exe");
 			}
-			return FileReference.Combine(IWYUDirectory, BuildHostPlatform.Current.Platform.ToString(), $"include-what-you-use{BuildHostPlatform.Current.BinarySuffix}");
+			return FileReference.Combine(s_iwyuDirectory, BuildHostPlatform.Current.Platform.ToString(), $"include-what-you-use{BuildHostPlatform.Current.BinarySuffix}");
 		}
 
 		protected override bool TrackCompilerAsPrerequisite(CppCompileEnvironment CompileEnvironment)
@@ -115,22 +115,22 @@ namespace UnrealBuildTool
 
 		protected override string GetFileNameFromExtension(string AbsolutePath, string Extension)
 		{
-			string FileName = Path.GetFileName(AbsolutePath);
+			string fileName = Path.GetFileName(AbsolutePath);
 
 			if (Extension == ".o")
 			{
 				Extension = ".iwyu";
 			}
 
-			return FileName + Extension;
+			return fileName + Extension;
 		}
 
         /// <inheritdoc/>
         public override string NormalizeCommandLinePath(FileSystemReference Reference, CppRootPaths RootPath)
 		{
-			if (RootPath.GetVfsOverlayPath(Reference, out string? VfsPath))
+			if (RootPath.GetVfsOverlayPath(Reference, out string? vfsPath))
 			{
-				return VfsPath;
+				return vfsPath;
 			}
 			return Reference.FullName.Replace('\\', '/');
 		}
@@ -147,8 +147,8 @@ namespace UnrealBuildTool
 		private static bool ShouldUseLibcxx()
 		{
 			// set UE_LINUX_USE_LIBCXX to either 0 or 1. If unset, defaults to 1.
-			string? UseLibcxxEnvVarOverride = Environment.GetEnvironmentVariable("UE_LINUX_USE_LIBCXX");
-			if (String.IsNullOrEmpty(UseLibcxxEnvVarOverride) || UseLibcxxEnvVarOverride == "1")
+			string? useLibcxxEnvVarOverride = Environment.GetEnvironmentVariable("UE_LINUX_USE_LIBCXX");
+			if (String.IsNullOrEmpty(useLibcxxEnvVarOverride) || useLibcxxEnvVarOverride == "1")
 			{
 				return true;
 			}
@@ -165,14 +165,14 @@ namespace UnrealBuildTool
 			Arguments.Add(GetPreprocessorDefinitionArgument("UE_DIRECT_HEADER_COMPILE=1"));
 			Arguments.Add(GetPreprocessorDefinitionArgument("PLATFORM_COMPILER_IWYU=1"));
 
-			Arguments.Add("-Xiwyu --mapping_file=" + IWYUMappingFile);
+			Arguments.Add("-Xiwyu --mapping_file=" + _iwyuMappingFile);
 			Arguments.Add("-Xiwyu --no_default_mappings");
 			//Arguments.Add("-Xiwyu --delayed_template_parsing");
 			Arguments.Add("-Xiwyu --prefix_header_includes=keep");
 			// Arguments.Add("-Xiwyu --transitive_includes_only");  // Since we are building headers separately (not together with their cpp) we don't need this
 			// Arguments.Add("-Xiwyu --no_check_matching_header");
 			Arguments.Add("-Xiwyu --cxx17ns");
-			if (bUseWhyInclude)
+			if (s_bUseWhyInclude)
 			{
 				// Only the selected set, in just the fields IWYUMode reads (no Reasons); no .wio next to it
 				Arguments.Add("-Xiwyu --iwyu_output_only");
@@ -194,17 +194,17 @@ namespace UnrealBuildTool
 			// Drop this once the driver recognises the spelling (Clang 22+), or once Cpp23 stops emitting the preview form.
 			Arguments.Add("-fno-delayed-template-parsing");
 
-			if (TargetPlatform == UnrealTargetPlatform.Win64)
+			if (_targetPlatform == UnrealTargetPlatform.Win64)
 			{
 				Arguments.Add("--driver-mode=cl");
-				VCToolChain vcToolChain = (VCToolChain)InnerToolChain;
+				VCToolChain vcToolChain = (VCToolChain)_innerToolChain;
 				vcToolChain.AppendCLArguments_GlobalIWYU(CompileEnvironment, Arguments);
 			}
 			else
 			{
 				base.GetCompileArguments_Global(CompileEnvironment, Arguments);
 
-				if (TargetPlatform == UnrealTargetPlatform.Linux)
+				if (_targetPlatform == UnrealTargetPlatform.Linux)
 				{
 					Arguments.Add("-DUSE_EVENT_LOGGING=0");
 
@@ -223,12 +223,12 @@ namespace UnrealBuildTool
 					{
 						Arguments.Add("-nostdinc++");
 
-						LinuxPlatformSDK PlatformSDK = new(Logger);
-						DirectoryReference? BaseLinuxPath = PlatformSDK.GetBaseLinuxPathForArchitecture(CompileEnvironment.Architecture);
-						if (BaseLinuxPath != null)
+						LinuxPlatformSDK platformSDK = new(Logger);
+						DirectoryReference? baseLinuxPath = platformSDK.GetBaseLinuxPathForArchitecture(CompileEnvironment.Architecture);
+						if (baseLinuxPath != null)
 						{
-							Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(BaseLinuxPath, "include"), CompileEnvironment));
-							Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(BaseLinuxPath, "include", "c++", "v1"), CompileEnvironment));
+							Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(baseLinuxPath, "include"), CompileEnvironment));
+							Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(baseLinuxPath, "include", "c++", "v1"), CompileEnvironment));
 						}
 					}
 
@@ -239,7 +239,7 @@ namespace UnrealBuildTool
 					if (true)//CrossCompiling())
 					{
 						Arguments.Add($"-target {CompileEnvironment.Architecture.LinuxName}");        // Set target triple
-						Arguments.AddRange(CrossCompilingArguments);
+						Arguments.AddRange(_crossCompilingArguments);
 					}
 
 					if (CompileEnvironment.bHideSymbolsByDefault)
@@ -253,7 +253,7 @@ namespace UnrealBuildTool
 
 		protected override void GetCompileArguments_WarningsAndErrors(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
-			if (TargetPlatform == UnrealTargetPlatform.Linux)
+			if (_targetPlatform == UnrealTargetPlatform.Linux)
 			{
 				CompileEnvironment.CppCompileWarnings.ShadowVariableWarningLevel = WarningLevel.Off;
 				base.GetCompileArguments_WarningsAndErrors(CompileEnvironment, Arguments);
@@ -272,43 +272,43 @@ namespace UnrealBuildTool
 
 		protected override void GetCompileArguments_H(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
-			if (TargetPlatform == UnrealTargetPlatform.Linux)
+			if (_targetPlatform == UnrealTargetPlatform.Linux)
 			{
 				base.GetCompileArguments_H(CompileEnvironment, Arguments);
 			}
 			else
 			{
-				((VCToolChain)InnerToolChain).AppendCLArguments_H(CompileEnvironment, Arguments);
+				((VCToolChain)_innerToolChain).AppendCLArguments_H(CompileEnvironment, Arguments);
 			}
 		}
 
 		protected override void GetCompileArguments_CPP(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
-			if (TargetPlatform == UnrealTargetPlatform.Linux)
+			if (_targetPlatform == UnrealTargetPlatform.Linux)
 			{
 				base.GetCompileArguments_CPP(CompileEnvironment, Arguments);
 			}
 			else
 			{
-				((VCToolChain)InnerToolChain).AppendCLArguments_CPP(CompileEnvironment, Arguments);
+				((VCToolChain)_innerToolChain).AppendCLArguments_CPP(CompileEnvironment, Arguments);
 			}
 		}
 
 		protected override void GetCompileArguments_C(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
-			if (TargetPlatform == UnrealTargetPlatform.Linux)
+			if (_targetPlatform == UnrealTargetPlatform.Linux)
 			{
 				base.GetCompileArguments_C(CompileEnvironment, Arguments);
 			}
 			else
 			{
-				((VCToolChain)InnerToolChain).AppendCLArguments_C(CompileEnvironment, Arguments);
+				((VCToolChain)_innerToolChain).AppendCLArguments_C(CompileEnvironment, Arguments);
 			}
 		}
 
 		protected override string GetForceIncludeFileArgument(FileReference ForceIncludeFile, CppCompileEnvironment CompileEnvironment)
 		{
-			if (TargetPlatform == UnrealTargetPlatform.Linux)
+			if (_targetPlatform == UnrealTargetPlatform.Linux)
 			{
 				return base.GetForceIncludeFileArgument(ForceIncludeFile, CompileEnvironment);
 			}
@@ -322,17 +322,17 @@ namespace UnrealBuildTool
 		{
 			FileItem fileItem = base.GetCompileArguments_FileType(CompileEnvironment, SourceFile, OutputDir, Arguments, CompileAction, CompileResult);
 
-			CompileAction.PrerequisiteItems.Add(IWYUMappingFileItem);
+			CompileAction.PrerequisiteItems.Add(_iwyuMappingFileItem);
 
 			Arguments.Add($"-Xiwyu --write_json_path=\"{fileItem.AbsolutePath.Replace('\\', '/')}\"");
 			bool bIsHeaderCpp = SourceFile.HasExtension(".cpp") && SourceFile.Name.EndsWith(".h.cpp", StringComparison.Ordinal);
 			if (SourceFile.HasExtension(".cpp") && !bIsHeaderCpp)
 			{
-				if (CompileEnvironment.FileInlineSourceMap.TryGetValue(SourceFile, out HashSet<FileItem>? InlinedFiles))
+				if (CompileEnvironment.FileInlineSourceMap.TryGetValue(SourceFile, out HashSet<FileItem>? inlinedFiles))
 				{
-					foreach (FileItem InlinedFile in InlinedFiles)
+					foreach (FileItem inlinedFile in inlinedFiles)
 					{
-						Arguments.Add($"-Xiwyu --check_also=\"{InlinedFile.FullName.Replace('\\', '/')}\"");
+						Arguments.Add($"-Xiwyu --check_also=\"{inlinedFile.FullName.Replace('\\', '/')}\"");
 					}
 				}
 
@@ -356,9 +356,9 @@ namespace UnrealBuildTool
 				// We want to build header files (and .h.cpp wrappers) first
 				CompileAction.bIsHighPriority = true;
 				Arguments.Add($"-Xiwyu --check_also=*/{SourceFile.Location.GetFileNameWithoutAnyExtensions()}.generated.h");
-				if (CompileEnvironment.HeaderCppGeneratedCppMap != null && CompileEnvironment.HeaderCppGeneratedCppMap.TryGetValue(SourceFile, out FileItem? GeneratedCppFile))
+				if (CompileEnvironment.HeaderCppGeneratedCppMap != null && CompileEnvironment.HeaderCppGeneratedCppMap.TryGetValue(SourceFile, out FileItem? generatedCppFile))
 				{
-					Arguments.Add($"-Xiwyu --include_for=\"{GeneratedCppFile.FullName.Replace('\\', '/')}\"");
+					Arguments.Add($"-Xiwyu --include_for=\"{generatedCppFile.FullName.Replace('\\', '/')}\"");
 				}
 			}
 			return fileItem;
@@ -368,21 +368,21 @@ namespace UnrealBuildTool
 		{
 			string result = base.GetDepencenciesListFileArgument(DependencyListFile, CompileEnvironment);
 
-			if (TargetPlatform == UnrealTargetPlatform.Win64)
+			if (_targetPlatform == UnrealTargetPlatform.Win64)
 			{
 				result = result.Replace("-MD", "/clang:-MD", StringComparison.Ordinal).Replace("-MF", "/clang:-MF", StringComparison.Ordinal);
 			}
 			return result;
 		}
 
-		public override void SetEnvironmentVariables() => InnerToolChain.SetEnvironmentVariables();
-		public override void GenerateTypeLibraryHeader(CppCompileEnvironment CompileEnvironment, ModuleRules.TypeLibrary TypeLibrary, FileReference OutputFile, FileReference? OutputHeader, IActionGraphBuilder Graph) => InnerToolChain.GenerateTypeLibraryHeader(CompileEnvironment, TypeLibrary, OutputFile, OutputHeader, Graph);
-		public override List<string> GetISPCCompileTargets(UnrealTargetPlatform Platform, UnrealArch Arch) => InnerToolChain.GetISPCCompileTargets(Platform, Arch);
-		public override string GetISPCOSTarget(UnrealTargetPlatform Platform) => InnerToolChain.GetISPCOSTarget(Platform);
-		public override string GetISPCArchTarget(UnrealTargetPlatform Platform, UnrealArch Arch) => InnerToolChain.GetISPCArchTarget(Platform, Arch);
-		public override string? GetISPCCpuTarget(UnrealTargetPlatform Platform) => InnerToolChain.GetISPCCpuTarget(Platform);
-		public override string GetISPCObjectFileFormat(UnrealTargetPlatform Platform) => InnerToolChain.GetISPCObjectFileFormat(Platform);
-		public override string GetISPCObjectFileSuffix(UnrealTargetPlatform Platform) => InnerToolChain.GetISPCObjectFileSuffix(Platform);
-		public override string GetExtraLinkFileExtension() => InnerToolChain.GetExtraLinkFileExtension();
+		public override void SetEnvironmentVariables() => _innerToolChain.SetEnvironmentVariables();
+		public override void GenerateTypeLibraryHeader(CppCompileEnvironment CompileEnvironment, ModuleRules.TypeLibrary TypeLibrary, FileReference OutputFile, FileReference? OutputHeader, IActionGraphBuilder Graph) => _innerToolChain.GenerateTypeLibraryHeader(CompileEnvironment, TypeLibrary, OutputFile, OutputHeader, Graph);
+		public override List<string> GetISPCCompileTargets(UnrealTargetPlatform Platform, UnrealArch Arch) => _innerToolChain.GetISPCCompileTargets(Platform, Arch);
+		public override string GetISPCOSTarget(UnrealTargetPlatform Platform) => _innerToolChain.GetISPCOSTarget(Platform);
+		public override string GetISPCArchTarget(UnrealTargetPlatform Platform, UnrealArch Arch) => _innerToolChain.GetISPCArchTarget(Platform, Arch);
+		public override string? GetISPCCpuTarget(UnrealTargetPlatform Platform) => _innerToolChain.GetISPCCpuTarget(Platform);
+		public override string GetISPCObjectFileFormat(UnrealTargetPlatform Platform) => _innerToolChain.GetISPCObjectFileFormat(Platform);
+		public override string GetISPCObjectFileSuffix(UnrealTargetPlatform Platform) => _innerToolChain.GetISPCObjectFileSuffix(Platform);
+		public override string GetExtraLinkFileExtension() => _innerToolChain.GetExtraLinkFileExtension();
 	}
 }

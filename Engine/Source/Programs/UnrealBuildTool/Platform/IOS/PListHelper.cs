@@ -17,14 +17,14 @@ namespace UnrealBuildTool
 		/// </summary>
 		public XmlDocument Doc;
 
-		bool bReadOnly = false;
+		bool _bReadOnly = false;
 
 		/// <summary>
 		/// Set read only
 		/// </summary>
 		public void SetReadOnly(bool bNowReadOnly)
 		{
-			bReadOnly = bNowReadOnly;
+			_bReadOnly = bNowReadOnly;
 		}
 
 		/// <summary>
@@ -42,8 +42,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static PListHelper CreateFromFile(string Filename)
 		{
-			byte[] RawPList = File.ReadAllBytes(Filename);
-			return new PListHelper(Encoding.UTF8.GetString(RawPList));
+			byte[] rawPList = File.ReadAllBytes(Filename);
+			return new PListHelper(Encoding.UTF8.GetString(rawPList));
 		}
 
 		/// <summary>
@@ -59,7 +59,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public PListHelper()
 		{
-			string EmptyFileText =
+			string emptyFileText =
 				"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
 				"<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n" +
 				"<plist version=\"1.0\">\n" +
@@ -69,7 +69,7 @@ namespace UnrealBuildTool
 
 			Doc = new XmlDocument();
 			Doc.XmlResolver = null;
-			Doc.LoadXml(EmptyFileText);
+			Doc.LoadXml(emptyFileText);
 		}
 
 		/// <summary>
@@ -77,57 +77,57 @@ namespace UnrealBuildTool
 		/// </summary>
 		public XmlElement? ConvertValueToPListFormat(object Value)
 		{
-			XmlElement ValueElement;
+			XmlElement valueElement;
 
 			if (Value is string str)
 			{
-				ValueElement = Doc.CreateElement("string");
-				ValueElement.InnerText = str;
+				valueElement = Doc.CreateElement("string");
+				valueElement.InnerText = str;
 			}
 			else if (Value is Dictionary<string, object> dict)
 			{
-				ValueElement = Doc.CreateElement("dict");
-				foreach (KeyValuePair<string, object> KVP in dict)
+				valueElement = Doc.CreateElement("dict");
+				foreach (KeyValuePair<string, object> kvp in dict)
 				{
-					AddKeyValuePair(ValueElement, KVP.Key, KVP.Value);
+					AddKeyValuePair(valueElement, kvp.Key, kvp.Value);
 				}
 			}
 			else if (Value is PListHelper)
 			{
-				PListHelper? PList = Value as PListHelper;
+				PListHelper? plist = Value as PListHelper;
 
-				ValueElement = Doc.CreateElement("dict");
+				valueElement = Doc.CreateElement("dict");
 
-				XmlNode? docElement = PList?.Doc?.DocumentElement;
-				XmlNode? SourceDictionaryNode = docElement?.SelectSingleNode("/plist/dict");
-				if (SourceDictionaryNode == null)
+				XmlNode? docElement = plist?.Doc?.DocumentElement;
+				XmlNode? sourceDictionaryNode = docElement?.SelectSingleNode("/plist/dict");
+				if (sourceDictionaryNode == null)
 				{
 					throw new InvalidDataException("The PListHelper object contains a document without a dictionary.");
 				}
 
-				foreach (XmlNode TheirChild in SourceDictionaryNode)
+				foreach (XmlNode theirChild in sourceDictionaryNode)
 				{
-					ValueElement.AppendChild(Doc.ImportNode(TheirChild, true));
+					valueElement.AppendChild(Doc.ImportNode(theirChild, true));
 				}
 			}
 			else if (Value is Array)
 			{
 				if (Value is byte[])
 				{
-					ValueElement = Doc.CreateElement("data");
-					ValueElement.InnerText = (Value is byte[] byteArray) ? Convert.ToBase64String(byteArray) : String.Empty;
+					valueElement = Doc.CreateElement("data");
+					valueElement.InnerText = (Value is byte[] byteArray) ? Convert.ToBase64String(byteArray) : String.Empty;
 				}
 				else
 				{
-					ValueElement = Doc.CreateElement("array");
+					valueElement = Doc.CreateElement("array");
 					if (Value is Array array)
 					{
-						foreach (object? A in array)
+						foreach (object? a in array)
 						{
-							XmlElement? childNode = ConvertValueToPListFormat(A);
+							XmlElement? childNode = ConvertValueToPListFormat(a);
 							if (childNode != null)
 							{
-								ValueElement.AppendChild(childNode);
+								valueElement.AppendChild(childNode);
 							}
 						}
 					}
@@ -135,44 +135,44 @@ namespace UnrealBuildTool
 			}
 			else if (Value is IList)
 			{
-				ValueElement = Doc.CreateElement("array");
-				if (Value is IList list && ValueElement != null)
+				valueElement = Doc.CreateElement("array");
+				if (Value is IList list && valueElement != null)
 				{
-					foreach (object? A in list)
+					foreach (object? a in list)
 					{
-						XmlElement? child = ConvertValueToPListFormat(A);
+						XmlElement? child = ConvertValueToPListFormat(a);
 						if (child != null)
 						{
-							ValueElement.AppendChild(child);
+							valueElement.AppendChild(child);
 						}
 					}
 				}
 			}
 			else if (Value is bool vbool)
 			{
-				ValueElement = Doc.CreateElement(vbool ? "true" : "false");
+				valueElement = Doc.CreateElement(vbool ? "true" : "false");
 			}
 			else if (Value is double vdouble)
 			{
-				ValueElement = Doc.CreateElement("real");
-				ValueElement.InnerText = vdouble.ToString();
+				valueElement = Doc.CreateElement("real");
+				valueElement.InnerText = vdouble.ToString();
 			}
 			else if (Value is long vlong)
 			{
-				ValueElement = Doc.CreateElement("integer");
-				ValueElement.InnerText = vlong.ToString();
+				valueElement = Doc.CreateElement("integer");
+				valueElement.InnerText = vlong.ToString();
 			}
 			else if (Value is int vint)
 			{
-				ValueElement = Doc.CreateElement("integer");
-				ValueElement.InnerText = vint.ToString();
+				valueElement = Doc.CreateElement("integer");
+				valueElement.InnerText = vint.ToString();
 			}
 			else
 			{
 				throw new InvalidDataException(String.Format("Object '{0}' is in an unknown type that cannot be converted to PList format", Value));
 			}
 
-			return ValueElement;
+			return valueElement;
 		}
 
 		/// <summary>
@@ -180,15 +180,15 @@ namespace UnrealBuildTool
 		/// </summary>
 		public void AddKeyValuePair(XmlNode DictRoot, string KeyName, object Value)
 		{
-			if (bReadOnly)
+			if (_bReadOnly)
 			{
 				throw new AccessViolationException("PList has been set to read only and may not be modified");
 			}
 
-			XmlElement KeyElement = Doc.CreateElement("key");
-			KeyElement.InnerText = KeyName;
+			XmlElement keyElement = Doc.CreateElement("key");
+			keyElement.InnerText = KeyName;
 
-			DictRoot.AppendChild(KeyElement);
+			DictRoot.AppendChild(keyElement);
 			XmlElement? newChild = ConvertValueToPListFormat(Value);
 			if (newChild != null)
 			{
@@ -238,23 +238,23 @@ namespace UnrealBuildTool
 		public static PListHelper CloneDictionaryRootedAt(XmlNode Root)
 		{
 			// Create a new empty dictionary
-			PListHelper Result = new();
+			PListHelper result = new();
 
 			// Copy all of the entries in the source dictionary into the new one
-			XmlNode? NewDictRoot = Result.Doc.DocumentElement?.SelectSingleNode("/plist/dict");
-			if (NewDictRoot != null)
+			XmlNode? newDictRoot = result.Doc.DocumentElement?.SelectSingleNode("/plist/dict");
+			if (newDictRoot != null)
 			{
-				foreach (XmlNode TheirChild in Root)
+				foreach (XmlNode theirChild in Root)
 				{
-					XmlNode? importedNode = Result.Doc.ImportNode(TheirChild, true);
+					XmlNode? importedNode = result.Doc.ImportNode(theirChild, true);
 					if (importedNode != null)
 					{
-						NewDictRoot.AppendChild(importedNode);
+						newDictRoot.AppendChild(importedNode);
 					}
 				}
 			}
 
-			return Result;
+			return result;
 		}
 
 		/// <summary>
@@ -262,16 +262,16 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool GetString(string Key, out string Value)
 		{
-			string PathToValue = String.Format("/plist/dict/key[.='{0}']/following-sibling::string[1]", Key);
+			string pathToValue = String.Format("/plist/dict/key[.='{0}']/following-sibling::string[1]", Key);
 
-			XmlNode? ValueNode = Doc.DocumentElement?.SelectSingleNode(PathToValue);
-			if (ValueNode == null)
+			XmlNode? valueNode = Doc.DocumentElement?.SelectSingleNode(pathToValue);
+			if (valueNode == null)
 			{
 				Value = "";
 				return false;
 			}
 
-			Value = ValueNode.InnerText ?? "";
+			Value = valueNode.InnerText ?? "";
 			return true;
 		}
 
@@ -280,16 +280,16 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool GetDate(string Key, out string Value)
 		{
-			string PathToValue = String.Format("/plist/dict/key[.='{0}']/following-sibling::date[1]", Key);
+			string pathToValue = String.Format("/plist/dict/key[.='{0}']/following-sibling::date[1]", Key);
 
-			XmlNode? ValueNode = Doc.DocumentElement?.SelectSingleNode(PathToValue);
-			if (ValueNode == null)
+			XmlNode? valueNode = Doc.DocumentElement?.SelectSingleNode(pathToValue);
+			if (valueNode == null)
 			{
 				Value = "";
 				return false;
 			}
 
-			Value = ValueNode.InnerText;
+			Value = valueNode.InnerText;
 			return true;
 		}
 
@@ -298,15 +298,15 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool GetBool(string Key)
 		{
-			string PathToValue = String.Format("/plist/dict/key[.='{0}']/following-sibling::node()", Key);
+			string pathToValue = String.Format("/plist/dict/key[.='{0}']/following-sibling::node()", Key);
 
-			XmlNode? ValueNode = Doc.DocumentElement?.SelectSingleNode(PathToValue);
-			if (ValueNode == null)
+			XmlNode? valueNode = Doc.DocumentElement?.SelectSingleNode(pathToValue);
+			if (valueNode == null)
 			{
 				return false;
 			}
 
-			return ValueNode.Name == "true";
+			return valueNode.Name == "true";
 		}
 
 		/// <summary>
@@ -319,12 +319,12 @@ namespace UnrealBuildTool
 		/// </summary>
 		public void ProcessValueForKey(string Key, string ExpectedValueType, ProcessOneNodeEvent ValueHandler)
 		{
-			string PathToValue = String.Format("/plist/dict/key[.='{0}']/following-sibling::{1}[1]", Key, ExpectedValueType);
+			string pathToValue = String.Format("/plist/dict/key[.='{0}']/following-sibling::{1}[1]", Key, ExpectedValueType);
 
-			XmlNode? ValueNode = Doc.DocumentElement?.SelectSingleNode(PathToValue);
-			if (ValueNode != null)
+			XmlNode? valueNode = Doc.DocumentElement?.SelectSingleNode(pathToValue);
+			if (valueNode != null)
 			{
-				ValueHandler(ValueNode);
+				ValueHandler(valueNode);
 			}
 		}
 
@@ -333,7 +333,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public void MergePlistIn(string dominantPlist)
 		{
-			if (bReadOnly)
+			if (_bReadOnly)
 			{
 				throw new AccessViolationException("PList has been set to read only and may not be modified");
 			}
@@ -394,22 +394,22 @@ namespace UnrealBuildTool
 		/// </summary>
 		public List<string> GetArray(string Key, string EntryType)
 		{
-			List<string> Result = [];
+			List<string> result = [];
 
 			ProcessValueForKey(Key, "array",
-				delegate(XmlNode ValueNode)
+				delegate(XmlNode valueNode)
 				{
-					foreach (XmlNode ChildNode in ValueNode.ChildNodes)
+					foreach (XmlNode childNode in valueNode.ChildNodes)
 					{
-						if (EntryType == ChildNode.Name)
+						if (EntryType == childNode.Name)
 						{
-							string Value = ChildNode.InnerText;
-							Result.Add(Value);
+							string value = childNode.InnerText;
+							result.Add(value);
 						}
 					}
 				});
 
-			return Result;
+			return result;
 		}
 
 		/// <summary>
@@ -417,10 +417,10 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool HasKey(string KeyName)
 		{
-			string PathToKey = String.Format("/plist/dict/key[.='{0}']", KeyName);
+			string pathToKey = String.Format("/plist/dict/key[.='{0}']", KeyName);
 
-			XmlNode? KeyNode = Doc.DocumentElement?.SelectSingleNode(PathToKey);
-			return (KeyNode != null);
+			XmlNode? keyNode = Doc.DocumentElement?.SelectSingleNode(pathToKey);
+			return (keyNode != null);
 		}
 
 		/// <summary>
@@ -428,26 +428,26 @@ namespace UnrealBuildTool
 		/// </summary>
 		public void RemoveKeyValue(string KeyName)
 		{
-			if (bReadOnly)
+			if (_bReadOnly)
 			{
 				throw new AccessViolationException("PList has been set to read only and may not be modified");
 			}
 
-			string PathToKey = String.Format("/plist/dict/key[.='{0}']", KeyName);
-			XmlNode? KeyNode = Doc.DocumentElement?.SelectSingleNode(PathToKey);
-			if (KeyNode != null && KeyNode.ParentNode != null)
+			string pathToKey = String.Format("/plist/dict/key[.='{0}']", KeyName);
+			XmlNode? keyNode = Doc.DocumentElement?.SelectSingleNode(pathToKey);
+			if (keyNode != null && keyNode.ParentNode != null)
 			{
-				XmlNode? ValueNode = KeyNode.NextSibling;
+				XmlNode? valueNode = keyNode.NextSibling;
 				//remove value
-				if (ValueNode != null)
+				if (valueNode != null)
 				{
-					ValueNode.RemoveAll();
-					ValueNode.ParentNode?.RemoveChild(ValueNode);
+					valueNode.RemoveAll();
+					valueNode.ParentNode?.RemoveChild(valueNode);
 				}
 
 				//remove key
-				KeyNode.RemoveAll();
-				KeyNode.ParentNode.RemoveChild(KeyNode);
+				keyNode.RemoveAll();
+				keyNode.ParentNode.RemoveChild(keyNode);
 			}
 		}
 
@@ -456,43 +456,43 @@ namespace UnrealBuildTool
 		/// </summary>
 		public void SetValueForKey(string KeyName, object Value)
 		{
-			if (bReadOnly)
+			if (_bReadOnly)
 			{
 				throw new AccessViolationException("PList has been set to read only and may not be modified");
 			}
 
-			XmlNode? DictionaryNode = Doc.DocumentElement?.SelectSingleNode("/plist/dict");
+			XmlNode? dictionaryNode = Doc.DocumentElement?.SelectSingleNode("/plist/dict");
 
-			string PathToKey = String.Format("/plist/dict/key[.='{0}']", KeyName);
-			XmlNode? KeyNode = Doc.DocumentElement?.SelectSingleNode(PathToKey);
+			string pathToKey = String.Format("/plist/dict/key[.='{0}']", KeyName);
+			XmlNode? keyNode = Doc.DocumentElement?.SelectSingleNode(pathToKey);
 
-			XmlNode? ValueNode = null;
-			if (KeyNode != null)
+			XmlNode? valueNode = null;
+			if (keyNode != null)
 			{
-				ValueNode = KeyNode.NextSibling;
+				valueNode = keyNode.NextSibling;
 			}
 
-			if (ValueNode == null)
+			if (valueNode == null)
 			{
-				KeyNode = Doc.CreateNode(XmlNodeType.Element, "key", null);
-				KeyNode.InnerText = KeyName;
+				keyNode = Doc.CreateNode(XmlNodeType.Element, "key", null);
+				keyNode.InnerText = KeyName;
 
-				ValueNode = ConvertValueToPListFormat(Value);
+				valueNode = ConvertValueToPListFormat(Value);
 
-				if (DictionaryNode != null && KeyNode != null && ValueNode != null)
+				if (dictionaryNode != null && keyNode != null && valueNode != null)
 				{
-					DictionaryNode.AppendChild(KeyNode);
-					DictionaryNode.AppendChild(ValueNode);
+					dictionaryNode.AppendChild(keyNode);
+					dictionaryNode.AppendChild(valueNode);
 				}
 			}
 			else
 			{
 				// Remove the existing value and create a new one
-				ValueNode.ParentNode?.RemoveChild(ValueNode);
-				ValueNode = ConvertValueToPListFormat(Value);
+				valueNode.ParentNode?.RemoveChild(valueNode);
+				valueNode = ConvertValueToPListFormat(Value);
 
 				// Insert the value after the key
-				KeyNode?.ParentNode?.InsertAfter(ValueNode!, KeyNode);
+				keyNode?.ParentNode?.InsertAfter(valueNode!, keyNode);
 
 			}
 		}
@@ -511,16 +511,16 @@ namespace UnrealBuildTool
 		public string SaveToString()
 		{
 			// Convert the XML back to text in the same style as the original .plist
-			StringBuilder TextOut = new();
+			StringBuilder textOut = new();
 
 			// Work around the fact it outputs the wrong encoding by default (and set some other settings to get something similar to the input file)
-			TextOut.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
-			XmlWriterSettings Settings = new();
-			Settings.Indent = true;
-			Settings.IndentChars = "\t";
-			Settings.NewLineChars = "\n";
-			Settings.NewLineHandling = NewLineHandling.Replace;
-			Settings.OmitXmlDeclaration = true;
+			textOut.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+			XmlWriterSettings settings = new();
+			settings.Indent = true;
+			settings.IndentChars = "\t";
+			settings.NewLineChars = "\n";
+			settings.NewLineHandling = NewLineHandling.Replace;
+			settings.OmitXmlDeclaration = true;
 
 			// Work around the fact that it embeds an empty declaration list to the document type which codesign dislikes...
 			// Replacing InternalSubset with null if it's empty.  The property is readonly, so we have to reconstruct it entirely
@@ -531,12 +531,12 @@ namespace UnrealBuildTool
 					String.IsNullOrEmpty(Doc.DocumentType!.InternalSubset) ? null : Doc.DocumentType!.InternalSubset),
 				Doc.DocumentType!);
 
-			XmlWriter Writer = XmlWriter.Create(TextOut, Settings);
+			XmlWriter writer = XmlWriter.Create(textOut, settings);
 
-			Doc.Save(Writer);
+			Doc.Save(writer);
 
 			// Remove the space from any standalone XML elements because the iOS parser does not handle them
-			return Regex.Replace(TextOut.ToString(), @"<(?<tag>\S+) />", "<${tag}/>");
+			return Regex.Replace(textOut.ToString(), @"<(?<tag>\S+) />", "<${tag}/>");
 		}
 	}
 }

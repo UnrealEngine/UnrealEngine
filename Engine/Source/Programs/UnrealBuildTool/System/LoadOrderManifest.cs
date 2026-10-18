@@ -26,72 +26,72 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Gets a filename for a load order manifest for a build with the given platform/configuration.
 		/// </summary>
-		/// <param name="AppName">The modular app name being built</param>
-		/// <param name="Configuration">The target configuration</param>
-		/// <param name="Platform">The target platform</param>
-		/// <param name="BuildArchitectures">The architecture of the target platform</param>
+		/// <param name="appName">The modular app name being built</param>
+		/// <param name="configuration">The target configuration</param>
+		/// <param name="platform">The target platform</param>
+		/// <param name="buildArchitectures">The architecture of the target platform</param>
 		/// <returns>Filename for the app receipt</returns>
-		public static string GetStandardFileName(string AppName, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, UnrealArchitectures BuildArchitectures)
+		public static string GetStandardFileName(string appName, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, UnrealArchitectures buildArchitectures)
 		{
-			string BaseName = AppName;
-			if (Configuration != UnrealTargetConfiguration.Development)
+			string baseName = appName;
+			if (configuration != UnrealTargetConfiguration.Development)
 			{
-				BaseName += String.Format("-{0}-{1}", Platform.ToString(), Configuration.ToString());
+				baseName += String.Format("-{0}-{1}", platform.ToString(), configuration.ToString());
 			}
-			if (UnrealArchitectureConfig.ForPlatform(Platform).RequiresArchitectureFilenames(BuildArchitectures))
+			if (UnrealArchitectureConfig.ForPlatform(platform).RequiresArchitectureFilenames(buildArchitectures))
 			{
-				BaseName += BuildArchitectures.ToString();
+				baseName += buildArchitectures.ToString();
 			}
-			return String.Format("{0}.loadorder", BaseName);
+			return String.Format("{0}.loadorder", baseName);
 		}
 
 		/// <summary>
 		/// Read the load order manifest from a file.
 		/// </summary>
-		/// <param name="FileName">Filename to read from</param>
+		/// <param name="fileName">Filename to read from</param>
 		/// <returns>The receipt that was read</returns>
-		public static LoadOrderManifest Read(FileReference FileName)
+		public static LoadOrderManifest Read(FileReference fileName)
 		{
-			using (StreamReader Reader = new(FileName.FullName))
+			using (StreamReader reader = new(fileName.FullName))
 			{
-				LoadOrderManifest Manifest = new();
+				LoadOrderManifest manifest = new();
 
-				while (!Reader.EndOfStream)
+				while (!reader.EndOfStream)
 				{
-					string? Library = Reader.ReadLine();
+					string? library = reader.ReadLine();
 
-					if (Library != null)
+					if (library != null)
 					{
-						Manifest.Libraries.Add(Library.Trim());
+						manifest.Libraries.Add(library.Trim());
 					}
 				}
 
-				return Manifest;
+				return manifest;
 			}
 		}
 
 		/// <summary>
 		/// Write the load order manifest to a file.
 		/// </summary>
-		/// <param name="FileName">Filename to write to</param>
-		public void Write(FileReference FileName)
+		/// <param name="fileName">Filename to write to</param>
+		public void Write(FileReference fileName)
 		{
-			DirectoryReference.CreateDirectory(FileName.Directory);
-			using (StreamWriter Writer = new(FileName.FullName))
+			DirectoryReference.CreateDirectory(fileName.Directory);
+			using (StreamWriter writer = new(fileName.FullName))
 			{
-				Write(Writer);
+				Write(writer);
 			}
 		}
 
 		/// <summary>
 		/// Write the load order manifest to a text writer.
 		/// </summary>
-		/// <param name="Writer">The writer to output to</param>
-		public void Write(TextWriter Writer)
+		/// <param name="writer">The writer to output to</param>
+		public void Write(TextWriter writer)
 		{
-			foreach (string Library in Libraries)
+			foreach (string library in Libraries)
 			{
-				Writer.WriteLine(Library);
+				writer.WriteLine(library);
 			}
 		}
 	}

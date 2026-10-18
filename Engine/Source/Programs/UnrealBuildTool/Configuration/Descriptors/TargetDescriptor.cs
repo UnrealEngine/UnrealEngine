@@ -22,13 +22,13 @@ namespace UnrealBuildTool
 		public required CommandLineArguments AdditionalArguments { get; set; }
 		public bool IsTestsTarget { get; set; }
 
-		public static string GetTestedName(string Name)
+		public static string GetTestedName(string name)
 		{
-			if (Name.EndsWith(TEST_TARGETS_SUFFIX, StringComparison.Ordinal))
+			if (name.EndsWith(TEST_TARGETS_SUFFIX, StringComparison.Ordinal))
 			{
-				return Name.Substring(0, Name.Length - TEST_TARGETS_SUFFIX.Length);
+				return name.Substring(0, name.Length - TEST_TARGETS_SUFFIX.Length);
 			}
-			return Name;
+			return name;
 		}
 
 		/// <summary>
@@ -160,9 +160,9 @@ namespace UnrealBuildTool
 		{
 			get
 			{
-				if (IntermediateEnvironmentOverride.HasValue)
+				if (_intermediateEnvironmentOverride.HasValue)
 				{
-					return IntermediateEnvironmentOverride.Value;
+					return _intermediateEnvironmentOverride.Value;
 				}
 				if (bIWYU)
 				{
@@ -178,298 +178,298 @@ namespace UnrealBuildTool
 				}
 				return UnrealIntermediateEnvironment.Default;
 			}
-			set => IntermediateEnvironmentOverride = value;
+			set => _intermediateEnvironmentOverride = value;
 		}
-		private UnrealIntermediateEnvironment? IntermediateEnvironmentOverride;
+		private UnrealIntermediateEnvironment? _intermediateEnvironmentOverride;
 
 		public OriginalTargetDescriptor Original { get; private set; }
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="ProjectFile">Path to the project file</param>
-		/// <param name="TargetName">Name of the target to build</param>
-		/// <param name="Platform">Platform to build for</param>
-		/// <param name="Configuration">Configuration to build</param>
-		/// <param name="Architectures">Architectures to build for</param>
-		/// <param name="Arguments">Other command-line arguments for the target</param>
+		/// <param name="projectFile">Path to the project file</param>
+		/// <param name="targetName">Name of the target to build</param>
+		/// <param name="platform">Platform to build for</param>
+		/// <param name="configuration">Configuration to build</param>
+		/// <param name="architectures">Architectures to build for</param>
+		/// <param name="arguments">Other command-line arguments for the target</param>
 		[SetsRequiredMembers]
-		public TargetDescriptor(FileReference? ProjectFile, string TargetName, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, UnrealArchitectures Architectures, CommandLineArguments? Arguments)
+		public TargetDescriptor(FileReference? projectFile, string targetName, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, UnrealArchitectures architectures, CommandLineArguments? arguments)
 		{
-			this.ProjectFile = ProjectFile;
-			Name = TargetName;
-			this.Platform = Platform;
-			this.Configuration = Configuration;
-			if (Architectures == null)
+			ProjectFile = projectFile;
+			Name = targetName;
+			Platform = platform;
+			Configuration = configuration;
+			if (architectures == null)
 			{
-				this.Architectures = UnrealArchitectureConfig.ForPlatform(Platform).ActiveArchitectures(ProjectFile, TargetName);
+				Architectures = UnrealArchitectureConfig.ForPlatform(platform).ActiveArchitectures(projectFile, targetName);
 			}
 			else
 			{
-				this.Architectures = Architectures;
+				Architectures = architectures;
 			}
 
 			// If there are any additional command line arguments
-			List<string> AdditionalArguments = [];
-			if (Arguments != null)
+			List<string> additionalArguments = [];
+			if (arguments != null)
 			{
 				// Apply the arguments to this object
-				Arguments.ApplyTo(this);
+				arguments.ApplyTo(this);
 
 				// Read the file lists
-				foreach (FileReference FileList in FileLists)
+				foreach (FileReference fileList in FileLists)
 				{
-					string[] Files = FileReference.ReadAllLines(FileList);
-					foreach (string File in Files.Where(x => !String.IsNullOrWhiteSpace(x)))
+					string[] files = FileReference.ReadAllLines(fileList);
+					foreach (string file in files.Where(x => !String.IsNullOrWhiteSpace(x)))
 					{
-						SpecificFilesToCompile.Add(FileReference.Combine(Unreal.RootDirectory, File));
+						SpecificFilesToCompile.Add(FileReference.Combine(Unreal.RootDirectory, file));
 					}
 				}
 
 				// Create the full path for the files specified in RelativePathsToSpecificFilesToCompile
-				DirectoryReference CurrentWorkingDir = Unreal.RootDirectory;
+				DirectoryReference currentWorkingDir = Unreal.RootDirectory;
 				if (WorkingDir != null)
 				{
-					CurrentWorkingDir = new DirectoryReference(WorkingDir);
+					currentWorkingDir = new DirectoryReference(WorkingDir);
 				}
 
-				foreach (string RelativeFilePath in RelativePathsToSpecificFilesToCompile)
+				foreach (string relativeFilePath in RelativePathsToSpecificFilesToCompile)
 				{
-					SpecificFilesToCompile.Add(FileReference.Combine(CurrentWorkingDir, RelativeFilePath));
+					SpecificFilesToCompile.Add(FileReference.Combine(currentWorkingDir, relativeFilePath));
 				}
 
 				// Parse all the hot-reload module names
-				foreach (string ModuleWithSuffix in Arguments.GetValues("-ModuleWithSuffix="))
+				foreach (string moduleWithSuffix in arguments.GetValues("-ModuleWithSuffix="))
 				{
-					int SuffixIdx = ModuleWithSuffix.LastIndexOf(',');
-					if (SuffixIdx == -1)
+					int suffixIdx = moduleWithSuffix.LastIndexOf(',');
+					if (suffixIdx == -1)
 					{
 						throw new BuildException("Missing suffix argument from -ModuleWithSuffix=Name,Suffix");
 					}
 
-					string ModuleName = ModuleWithSuffix.Substring(0, SuffixIdx);
+					string moduleName = moduleWithSuffix.Substring(0, suffixIdx);
 
-					int Suffix;
-					if (!Int32.TryParse(ModuleWithSuffix.Substring(SuffixIdx + 1), out Suffix))
+					int suffix;
+					if (!Int32.TryParse(moduleWithSuffix.Substring(suffixIdx + 1), out suffix))
 					{
 						throw new BuildException("Suffix for modules must be an integer");
 					}
 
-					HotReloadModuleNameToSuffix[ModuleName] = Suffix;
+					HotReloadModuleNameToSuffix[moduleName] = suffix;
 				}
 
 				// Pull out all the arguments that haven't been used so far
-				for (int Idx = 0; Idx < Arguments.Count; Idx++)
+				for (int idx = 0; idx < arguments.Count; idx++)
 				{
-					if (!Arguments.HasBeenUsed(Idx))
+					if (!arguments.HasBeenUsed(idx))
 					{
-						AdditionalArguments.Add(Arguments[Idx]);
+						additionalArguments.Add(arguments[idx]);
 					}
 				}
 			}
-			this.AdditionalArguments = new CommandLineArguments([.. AdditionalArguments]);
+			AdditionalArguments = new CommandLineArguments([.. additionalArguments]);
 
 			Original = OriginalTargetDescriptor.From(this);
 		}
 
-		public static TargetDescriptor FromTargetInfo(TargetInfo Info)
+		public static TargetDescriptor FromTargetInfo(TargetInfo info)
 		{
-			return new TargetDescriptor(Info.ProjectFile, Info.Name, Info.Platform, Info.Configuration, Info.Architectures, Info.Arguments);
+			return new TargetDescriptor(info.ProjectFile, info.Name, info.Platform, info.Configuration, info.Architectures, info.Arguments);
 		}
 
 		/// <summary>
 		/// Parse a list of target descriptors from the command line
 		/// </summary>
-		/// <param name="Arguments">Command-line arguments</param>
-		/// <param name="BuildConfiguration">Build configuration to get common flags from</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="arguments">Command-line arguments</param>
+		/// <param name="buildConfiguration">Build configuration to get common flags from</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>List of target descriptors</returns>
-		public static List<TargetDescriptor> ParseCommandLine(CommandLineArguments Arguments, BuildConfiguration BuildConfiguration, ILogger Logger)
+		public static List<TargetDescriptor> ParseCommandLine(CommandLineArguments arguments, BuildConfiguration buildConfiguration, ILogger logger)
 		{
-			List<TargetDescriptor> TargetDescriptors = [];
-			ParseCommandLine(Arguments, BuildConfiguration.UsePrecompiled, BuildConfiguration.SkipRulesCompile, BuildConfiguration.ForceRulesCompile, TargetDescriptors, Logger);
+			List<TargetDescriptor> targetDescriptors = [];
+			ParseCommandLine(arguments, buildConfiguration.UsePrecompiled, buildConfiguration.SkipRulesCompile, buildConfiguration.ForceRulesCompile, targetDescriptors, logger);
 
 			// apply the intermediate environment from the build configuration
-			if (BuildConfiguration.IntermediateEnvironment.HasValue)
+			if (buildConfiguration.IntermediateEnvironment.HasValue)
 			{
-				foreach (TargetDescriptor TargetDescriptor in TargetDescriptors)
+				foreach (TargetDescriptor targetDescriptor in targetDescriptors)
 				{
-					TargetDescriptor.IntermediateEnvironment = BuildConfiguration.IntermediateEnvironment.Value;
+					targetDescriptor.IntermediateEnvironment = buildConfiguration.IntermediateEnvironment.Value;
 					// We have to remake the original to include the corrected IntermediateEnvironment.
 					// This should be included in the original as it's still before it's been handed over to the user.
-					TargetDescriptor.Original = OriginalTargetDescriptor.From(TargetDescriptor);
+					targetDescriptor.Original = OriginalTargetDescriptor.From(targetDescriptor);
 				}
 			}
 
-			return TargetDescriptors;
+			return targetDescriptors;
 		}
 
 		/// <summary>
 		/// Parse a list of target descriptors from the command line
 		/// </summary>
-		/// <param name="Arguments">Command-line arguments</param>
+		/// <param name="arguments">Command-line arguments</param>
 		/// <param name="bUsePrecompiled">Whether to use a precompiled engine distribution</param>
 		/// <param name="bSkipRulesCompile">Whether to skip compiling rules assemblies</param>
 		/// <param name="bForceRulesCompile">Whether to always compile all rules assemblies</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>List of target descriptors</returns>
-		public static List<TargetDescriptor> ParseCommandLine(CommandLineArguments Arguments, bool bUsePrecompiled, bool bSkipRulesCompile, bool bForceRulesCompile, ILogger Logger)
+		public static List<TargetDescriptor> ParseCommandLine(CommandLineArguments arguments, bool bUsePrecompiled, bool bSkipRulesCompile, bool bForceRulesCompile, ILogger logger)
 		{
-			List<TargetDescriptor> TargetDescriptors = [];
-			ParseCommandLine(Arguments, bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, TargetDescriptors, Logger);
-			return TargetDescriptors;
+			List<TargetDescriptor> targetDescriptors = [];
+			ParseCommandLine(arguments, bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, targetDescriptors, logger);
+			return targetDescriptors;
 		}
 
-		public static IEnumerable<FileReference?> ParseCommandLineForProjects(CommandLineArguments Arguments, ILogger Logger)
+		public static IEnumerable<FileReference?> ParseCommandLineForProjects(CommandLineArguments arguments, ILogger logger)
 		{
-			List<TargetDescriptor> SimplifiedTargetDescriptors = [];
-			ParseCommandLine(Arguments, false, true, false, bCreateSimplifiedDescriptors: true, SimplifiedTargetDescriptors, Logger);
-			return SimplifiedTargetDescriptors.Select(x => x.ProjectFile);
+			List<TargetDescriptor> simplifiedTargetDescriptors = [];
+			ParseCommandLine(arguments, false, true, false, bCreateSimplifiedDescriptors: true, simplifiedTargetDescriptors, logger);
+			return simplifiedTargetDescriptors.Select(x => x.ProjectFile);
 		}
 
 		/// <summary>
 		/// Parse a list of target descriptors from the command line
 		/// </summary>
-		/// <param name="Arguments">Command-line arguments</param>
+		/// <param name="arguments">Command-line arguments</param>
 		/// <param name="bUsePrecompiled">Whether to use a precompiled engine distribution</param>
 		/// <param name="bSkipRulesCompile">Whether to skip compiling rules assemblies</param>
 		/// <param name="bForceRulesCompile">Whether to always compile rules assemblies</param>
-		/// <param name="TargetDescriptors">Receives the list of parsed target descriptors</param>
-		/// <param name="Logger">Logger for output</param>
-		public static void ParseCommandLine(CommandLineArguments Arguments, bool bUsePrecompiled, bool bSkipRulesCompile, bool bForceRulesCompile, List<TargetDescriptor> TargetDescriptors, ILogger Logger)
+		/// <param name="targetDescriptors">Receives the list of parsed target descriptors</param>
+		/// <param name="logger">Logger for output</param>
+		public static void ParseCommandLine(CommandLineArguments arguments, bool bUsePrecompiled, bool bSkipRulesCompile, bool bForceRulesCompile, List<TargetDescriptor> targetDescriptors, ILogger logger)
 		{
 			// call the internal one
-			ParseCommandLine(Arguments, bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, bCreateSimplifiedDescriptors: false, TargetDescriptors, Logger);
+			ParseCommandLine(arguments, bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, bCreateSimplifiedDescriptors: false, targetDescriptors, logger);
 		}
 
-		private static void ParseCommandLine(CommandLineArguments Arguments, bool bUsePrecompiled, bool bSkipRulesCompile, bool bForceRulesCompile, bool bCreateSimplifiedDescriptors, List<TargetDescriptor> TargetDescriptors, ILogger Logger)
+		private static void ParseCommandLine(CommandLineArguments arguments, bool bUsePrecompiled, bool bSkipRulesCompile, bool bForceRulesCompile, bool bCreateSimplifiedDescriptors, List<TargetDescriptor> targetDescriptors, ILogger logger)
 		{
-			List<string> TargetLists;
-			Arguments = Arguments.Remove("-TargetList=", out TargetLists);
+			List<string> targetLists;
+			arguments = arguments.Remove("-TargetList=", out targetLists);
 
-			List<string> Targets;
-			Arguments = Arguments.Remove("-Target=", out Targets);
+			List<string> targets;
+			arguments = arguments.Remove("-Target=", out targets);
 
 			// We don't have defined equality semantics to compare target descriptors, so catch any textual duplicates passed to us.
 			// This is a safeguard, as duplicate targets are not handled 100% correctly by the rest of UBT.
-			TargetLists = [.. TargetLists.Distinct(StringComparer.OrdinalIgnoreCase)];
-			Targets = [.. Targets.Distinct(StringComparer.OrdinalIgnoreCase)];
+			targetLists = [.. targetLists.Distinct(StringComparer.OrdinalIgnoreCase)];
+			targets = [.. targets.Distinct(StringComparer.OrdinalIgnoreCase)];
 
-			if (TargetLists.Count > 0 || Targets.Count > 0)
+			if (targetLists.Count > 0 || targets.Count > 0)
 			{
 				// Try to parse multiple arguments from a single command line
-				foreach (string TargetList in TargetLists)
+				foreach (string targetList in targetLists)
 				{
-					string[] Lines = File.ReadAllLines(TargetList);
-					foreach (string Line in Lines)
+					string[] lines = File.ReadAllLines(targetList);
+					foreach (string line in lines)
 					{
-						string TrimLine = Line.Trim();
-						if (TrimLine.Length > 0 && TrimLine[0] != ';')
+						string trimLine = line.Trim();
+						if (trimLine.Length > 0 && trimLine[0] != ';')
 						{
-							CommandLineArguments NewArguments = Arguments.Append(CommandLineArguments.Split(TrimLine));
-							ParseCommandLine(NewArguments, bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, bCreateSimplifiedDescriptors, TargetDescriptors, Logger);
+							CommandLineArguments newArguments = arguments.Append(CommandLineArguments.Split(trimLine));
+							ParseCommandLine(newArguments, bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, bCreateSimplifiedDescriptors, targetDescriptors, logger);
 						}
 					}
 				}
 
-				foreach (string Target in Targets)
+				foreach (string target in targets)
 				{
-					CommandLineArguments NewArguments = Arguments.Append(CommandLineArguments.Split(Target));
-					ParseCommandLine(NewArguments, bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, bCreateSimplifiedDescriptors, TargetDescriptors, Logger);
+					CommandLineArguments newArguments = arguments.Append(CommandLineArguments.Split(target));
+					ParseCommandLine(newArguments, bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, bCreateSimplifiedDescriptors, targetDescriptors, logger);
 				}
 			}
 			else
 			{
 				// Otherwise just process the whole command line together
-				ParseSingleCommandLine(Arguments, bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, bCreateSimplifiedDescriptors, TargetDescriptors, Logger);
+				ParseSingleCommandLine(arguments, bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, bCreateSimplifiedDescriptors, targetDescriptors, logger);
 			}
 		}
 
 		/// <summary>
 		/// Parse a list of target descriptors from the command line
 		/// </summary>
-		/// <param name="Arguments">Command-line arguments</param>
+		/// <param name="arguments">Command-line arguments</param>
 		/// <param name="bUsePrecompiled">Whether to use a precompiled engine distribution</param>
 		/// <param name="bSkipRulesCompile">Whether to skip compiling rules assemblies</param>
 		/// <param name="bForceRulesCompile">Whether to always compile all rules assemblies</param>
-		/// <param name="TargetDescriptors">List of target descriptors</param>
-		/// <param name="Logger">Logger for output</param>
-		public static void ParseSingleCommandLine(CommandLineArguments Arguments, bool bUsePrecompiled, bool bSkipRulesCompile, bool bForceRulesCompile, List<TargetDescriptor> TargetDescriptors, ILogger Logger)
+		/// <param name="targetDescriptors">List of target descriptors</param>
+		/// <param name="logger">Logger for output</param>
+		public static void ParseSingleCommandLine(CommandLineArguments arguments, bool bUsePrecompiled, bool bSkipRulesCompile, bool bForceRulesCompile, List<TargetDescriptor> targetDescriptors, ILogger logger)
 		{
 			// call the internal one
-			ParseSingleCommandLine(Arguments, bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, bCreateSimplifiedDescriptors: false, TargetDescriptors, Logger);
+			ParseSingleCommandLine(arguments, bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, bCreateSimplifiedDescriptors: false, targetDescriptors, logger);
 		}
 
-		private static void ParseSingleCommandLine(CommandLineArguments Arguments, bool bUsePrecompiled, bool bSkipRulesCompile, bool bForceRulesCompile, bool bCreateSimplifiedDescriptors, List<TargetDescriptor> TargetDescriptors, ILogger Logger)
+		private static void ParseSingleCommandLine(CommandLineArguments arguments, bool bUsePrecompiled, bool bSkipRulesCompile, bool bForceRulesCompile, bool bCreateSimplifiedDescriptors, List<TargetDescriptor> targetDescriptors, ILogger logger)
 		{
-			List<UnrealTargetPlatform> Platforms = [];
-			List<UnrealTargetConfiguration> Configurations = [];
-			List<string> TargetNames = [];
-			FileReference? ProjectFile = Arguments.GetFileReferenceOrDefault("-Project=", null);
+			List<UnrealTargetPlatform> platforms = [];
+			List<UnrealTargetConfiguration> configurations = [];
+			List<string> targetNames = [];
+			FileReference? projectFile = arguments.GetFileReferenceOrDefault("-Project=", null);
 
 			// Settings for creating/using static libraries for the engine
-			for (int ArgumentIndex = 0; ArgumentIndex < Arguments.Count; ArgumentIndex++)
+			for (int argumentIndex = 0; argumentIndex < arguments.Count; argumentIndex++)
 			{
-				string Argument = Arguments[ArgumentIndex];
-				if (Argument.Length > 0 && Argument[0] != '-')
+				string argument = arguments[argumentIndex];
+				if (argument.Length > 0 && argument[0] != '-')
 				{
 					// Mark this argument as used. We'll interpret it as one thing or another.
-					Arguments.MarkAsUsed(ArgumentIndex);
+					arguments.MarkAsUsed(argumentIndex);
 
 					// Check if it's a project file argument
-					if (Argument.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase))
+					if (argument.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase))
 					{
-						FileReference NewProjectFile = new(Argument);
-						if (ProjectFile != null && ProjectFile != NewProjectFile)
+						FileReference newProjectFile = new(argument);
+						if (projectFile != null && projectFile != newProjectFile)
 						{
-							throw new BuildException("Multiple project files specified on command line (first {0}, then {1})", ProjectFile, NewProjectFile);
+							throw new BuildException("Multiple project files specified on command line (first {0}, then {1})", projectFile, newProjectFile);
 						}
-						ProjectFile = new FileReference(Argument);
+						projectFile = new FileReference(argument);
 						continue;
 					}
 
 					// Split it into separate arguments
-					string[] InlineArguments = Argument.Split('+');
+					string[] inlineArguments = argument.Split('+');
 
 					// Try to parse them as platforms
-					UnrealTargetPlatform ParsedPlatform;
-					if (UnrealTargetPlatform.TryParse(InlineArguments[0], out ParsedPlatform))
+					UnrealTargetPlatform parsedPlatform;
+					if (UnrealTargetPlatform.TryParse(inlineArguments[0], out parsedPlatform))
 					{
-						Platforms.Add(ParsedPlatform);
-						for (int InlineArgumentIdx = 1; InlineArgumentIdx < InlineArguments.Length; InlineArgumentIdx++)
+						platforms.Add(parsedPlatform);
+						for (int inlineArgumentIdx = 1; inlineArgumentIdx < inlineArguments.Length; inlineArgumentIdx++)
 						{
-							Platforms.Add(UnrealTargetPlatform.Parse(InlineArguments[InlineArgumentIdx]));
+							platforms.Add(UnrealTargetPlatform.Parse(inlineArguments[inlineArgumentIdx]));
 						}
 						continue;
 					}
 
 					// Try to parse them as configurations
-					UnrealTargetConfiguration ParsedConfiguration;
-					if (Enum.TryParse(InlineArguments[0], true, out ParsedConfiguration))
+					UnrealTargetConfiguration parsedConfiguration;
+					if (Enum.TryParse(inlineArguments[0], true, out parsedConfiguration))
 					{
-						Configurations.Add(ParsedConfiguration);
-						for (int InlineArgumentIdx = 1; InlineArgumentIdx < InlineArguments.Length; InlineArgumentIdx++)
+						configurations.Add(parsedConfiguration);
+						for (int inlineArgumentIdx = 1; inlineArgumentIdx < inlineArguments.Length; inlineArgumentIdx++)
 						{
-							string InlineArgument = InlineArguments[InlineArgumentIdx];
-							if (!Enum.TryParse(InlineArgument, true, out ParsedConfiguration))
+							string inlineArgument = inlineArguments[inlineArgumentIdx];
+							if (!Enum.TryParse(inlineArgument, true, out parsedConfiguration))
 							{
-								throw new BuildException("Invalid configuration '{0}'", InlineArgument);
+								throw new BuildException("Invalid configuration '{0}'", inlineArgument);
 							}
-							Configurations.Add(ParsedConfiguration);
+							configurations.Add(parsedConfiguration);
 						}
 						continue;
 					}
 
 					// Otherwise assume they are target names
-					TargetNames.AddRange(InlineArguments);
+					targetNames.AddRange(inlineArguments);
 				}
 			}
 
-			if (Platforms.Count == 0)
+			if (platforms.Count == 0)
 			{
 				throw new BuildException("No platforms specified for target");
 			}
-			if (Configurations.Count == 0)
+			if (configurations.Count == 0)
 			{
 				throw new BuildException("No configurations specified for target");
 			}
@@ -478,143 +478,143 @@ namespace UnrealBuildTool
 			if (bCreateSimplifiedDescriptors)
 			{
 				// we expect either a targetname from the above loop, or -targetype combined with -project, so we should have -project or a TargetName already
-				string? TargetName = TargetNames.FirstOrDefault();
-				if (TargetName == null)
+				string? targetName = targetNames.FirstOrDefault();
+				if (targetName == null)
 				{
-					if (ProjectFile == null)
+					if (projectFile == null)
 					{
-						Logger.LogInformation("When looking for per-project SDK overrides, we got a commandline that could not be used to find a target project ({CmdLine})", Arguments.ToString());
+						logger.LogInformation("When looking for per-project SDK overrides, we got a commandline that could not be used to find a target project ({CmdLine})", arguments.ToString());
 						return;
 					}
 					// just assume Game target type, it doesn't matter
-					TargetName = ProjectFile.GetFileNameWithoutAnyExtensions() + "Game";
+					targetName = projectFile.GetFileNameWithoutAnyExtensions() + "Game";
 				}
-				if (ProjectFile == null)
+				if (projectFile == null)
 				{
-					NativeProjects.TryGetProjectForTarget(TargetName, Logger, out ProjectFile);
+					NativeProjects.TryGetProjectForTarget(targetName, logger, out projectFile);
 				}
 
-				TargetDescriptors.Add(new TargetDescriptor(ProjectFile, TargetName, Platforms.First(), Configurations.First(), new UnrealArchitectures(UnrealArch.X64), Arguments));
+				targetDescriptors.Add(new TargetDescriptor(projectFile, targetName, platforms.First(), configurations.First(), new UnrealArchitectures(UnrealArch.X64), arguments));
 
 				// we are done now with simple descriptors
 				return;
 			}
 
 			// Make sure the project file exists, and make sure we're using the correct case.
-			if (ProjectFile != null)
+			if (projectFile != null)
 			{
-				FileInfo ProjectFileInfo = FileUtils.FindCorrectCase(ProjectFile.ToFileInfo());
-				if (!ProjectFileInfo.Exists)
+				FileInfo projectFileInfo = FileUtils.FindCorrectCase(projectFile.ToFileInfo());
+				if (!projectFileInfo.Exists)
 				{
-					throw new BuildException("Unable to find project '{0}'.", ProjectFile);
+					throw new BuildException("Unable to find project '{0}'.", projectFile);
 				}
-				ProjectFile = new FileReference(ProjectFileInfo);
+				projectFile = new FileReference(projectFileInfo);
 			}
 
 			// Expand all the platforms, architectures and configurations
-			foreach (UnrealTargetPlatform Platform in Platforms.Distinct())
+			foreach (UnrealTargetPlatform platform in platforms.Distinct())
 			{
 				// Make sure the platform is valid
-				if (!InstalledPlatformInfo.IsValid(null, Platform, null, EProjectType.Code, InstalledPlatformState.Downloaded))
+				if (!InstalledPlatformInfo.IsValid(null, platform, null, EProjectType.Code, InstalledPlatformState.Downloaded))
 				{
-					if (!InstalledPlatformInfo.IsValid(null, Platform, null, EProjectType.Code, InstalledPlatformState.Supported))
+					if (!InstalledPlatformInfo.IsValid(null, platform, null, EProjectType.Code, InstalledPlatformState.Supported))
 					{
-						throw new BuildException("The {0} platform is not supported from this engine distribution.", Platform);
+						throw new BuildException("The {0} platform is not supported from this engine distribution.", platform);
 					}
 					else
 					{
-						throw new BuildException("Missing files required to build {0} targets. Enable {0} as an optional download component in the Epic Games Launcher.", Platform);
+						throw new BuildException("Missing files required to build {0} targets. Enable {0} as an optional download component in the Epic Games Launcher.", platform);
 					}
 				}
 
-				UEBuildPlatform BuildPlatform = UEBuildPlatform.GetBuildPlatform(Platform);
+				UEBuildPlatform buildPlatform = UEBuildPlatform.GetBuildPlatform(platform);
 
 				// Parse the architecture parameter, or use null to look up platform defaults later
-				string ParamArchitectureList = Arguments.GetStringOrDefault("-Architecture=", "") + Arguments.GetStringOrDefault("-Architectures=", "");
-				UnrealArchitectures? ParamArchitectures = UnrealArchitectures.FromString(ParamArchitectureList, Platform);
+				string paramArchitectureList = arguments.GetStringOrDefault("-Architecture=", "") + arguments.GetStringOrDefault("-Architectures=", "");
+				UnrealArchitectures? paramArchitectures = UnrealArchitectures.FromString(paramArchitectureList, platform);
 
-				foreach (UnrealTargetConfiguration Configuration in Configurations.Distinct())
+				foreach (UnrealTargetConfiguration configuration in configurations.Distinct())
 				{
 					// Create all the target descriptors for targets specified by type
-					foreach (string TargetTypeString in Arguments.GetValues("-TargetType="))
+					foreach (string targetTypeString in arguments.GetValues("-TargetType="))
 					{
-						TargetType TargetType;
-						if (!Enum.TryParse(TargetTypeString, out TargetType))
+						TargetType targetType;
+						if (!Enum.TryParse(targetTypeString, out targetType))
 						{
-							throw new BuildException("Invalid target type '{0}'", TargetTypeString);
+							throw new BuildException("Invalid target type '{0}'", targetTypeString);
 						}
 
-						if (ProjectFile == null)
+						if (projectFile == null)
 						{
-							TargetNames.Add(RulesCompiler.CreateEngineRulesAssembly(bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, Logger).GetTargetNameByType(TargetType, Platform, Configuration, null, Logger));
+							targetNames.Add(RulesCompiler.CreateEngineRulesAssembly(bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, logger).GetTargetNameByType(targetType, platform, configuration, null, logger));
 						}
 						else
 						{
-							TargetNames.Add(RulesCompiler.CreateProjectRulesAssembly(ProjectFile, bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, Logger).GetTargetNameByType(TargetType, Platform, Configuration, ProjectFile, Logger));
+							targetNames.Add(RulesCompiler.CreateProjectRulesAssembly(projectFile, bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, logger).GetTargetNameByType(targetType, platform, configuration, projectFile, logger));
 						}
 					}
 
 					// Make sure we could parse something
-					if (TargetNames.Count == 0)
+					if (targetNames.Count == 0)
 					{
 						throw new BuildException("No target name was specified on the command-line.");
 					}
 
 					// Create all the target descriptors
-					foreach (string TargetName in TargetNames)
+					foreach (string targetName in targetNames)
 					{
-						FileReference? TargetProjectFile = ProjectFile;
-						UnrealArchitectures Architectures;
+						FileReference? targetProjectFile = projectFile;
+						UnrealArchitectures architectures;
 
 						// If a project file was not specified see if we can find one
-						if (TargetProjectFile == null && NativeProjects.TryGetProjectForTarget(TargetName, Logger, out TargetProjectFile))
+						if (targetProjectFile == null && NativeProjects.TryGetProjectForTarget(targetName, logger, out targetProjectFile))
 						{
-							Logger.LogDebug("Found project file for {TargetName} - {ProjectFile}", TargetName, TargetProjectFile);
+							logger.LogDebug("Found project file for {TargetName} - {ProjectFile}", targetName, targetProjectFile);
 						}
 						// Programs can have a .uproject without finding a matching .Target (since the source and metadata directories are split up)
-						if (TargetProjectFile == null)
+						if (targetProjectFile == null)
 						{
 							// find one with a matching name
-							TargetProjectFile = NativeProjectsBase.EnumerateProjectFiles(Logger)
-								.Where(x => x.GetFileNameWithoutAnyExtensions().Equals(TargetName, StringComparison.OrdinalIgnoreCase))
+							targetProjectFile = NativeProjectsBase.EnumerateProjectFiles(logger)
+								.Where(x => x.GetFileNameWithoutAnyExtensions().Equals(targetName, StringComparison.OrdinalIgnoreCase))
 								.FirstOrDefault();
 						}
 
 						// make a temp target for hybrid content-as-code projects
-						if (TargetProjectFile != null)
+						if (targetProjectFile != null)
 						{
-							NativeProjects.ConditionalMakeTempTargetForHybridProject(TargetProjectFile, Logger);
+							NativeProjects.ConditionalMakeTempTargetForHybridProject(targetProjectFile, logger);
 						}
 
-						if (ParamArchitectures != null)
+						if (paramArchitectures != null)
 						{
-							Architectures = ParamArchitectures;
+							architectures = paramArchitectures;
 						}
 						else
 						{
 							// ask the platform what achitectures it wants for this project
-							Architectures = BuildPlatform.ArchitectureConfig.ActiveArchitectures(TargetProjectFile, TargetName);
+							architectures = buildPlatform.ArchitectureConfig.ActiveArchitectures(targetProjectFile, targetName);
 						}
 
 						// If the platform wants a target for each architecture, make a target descriptor for each architecture, otherwise one target for all architectures
-						if (BuildPlatform.ArchitectureConfig.Mode == UnrealArchitectureMode.OneTargetPerArchitecture)
+						if (buildPlatform.ArchitectureConfig.Mode == UnrealArchitectureMode.OneTargetPerArchitecture)
 						{
-							foreach (UnrealArch Architecture in Architectures.Architectures)
+							foreach (UnrealArch architecture in architectures.Architectures)
 							{
-								TargetDescriptors.Add(new TargetDescriptor(TargetProjectFile, TargetName, Platform, Configuration, new UnrealArchitectures(Architecture), Arguments));
+								targetDescriptors.Add(new TargetDescriptor(targetProjectFile, targetName, platform, configuration, new UnrealArchitectures(architecture), arguments));
 							}
 						}
 						else
 						{
-							TargetDescriptors.Add(new TargetDescriptor(TargetProjectFile, TargetName, Platform, Configuration, Architectures, Arguments));
+							targetDescriptors.Add(new TargetDescriptor(targetProjectFile, targetName, platform, configuration, architectures, arguments));
 						}
 					}
 				}
 			}
 
 			// Register any found descriptors for telemetry, using the first as the primary target
-			TelemetryService.Get().SetPrimaryTargetDetails(TargetDescriptors.FirstOrDefault());
-			TargetDescriptors.ForEach(x => TelemetryService.Get().AddEndpointsFromConfig(x.ProjectFile?.Directory, Logger));
+			TelemetryService.Get().SetPrimaryTargetDetails(targetDescriptors.FirstOrDefault());
+			targetDescriptors.ForEach(x => TelemetryService.Get().AddEndpointsFromConfig(x.ProjectFile?.Directory, logger));
 		}
 	}
 }

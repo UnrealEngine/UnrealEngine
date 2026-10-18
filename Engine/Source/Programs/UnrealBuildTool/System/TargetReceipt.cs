@@ -401,9 +401,9 @@ namespace UnrealBuildTool
 		/// <returns>The BuildProduct object that was created</returns>
 		public BuildProduct AddBuildProduct(FileReference Path, BuildProductType Type)
 		{
-			BuildProduct NewBuildProduct = new(Path, Type);
-			BuildProducts.Add(NewBuildProduct);
-			return NewBuildProduct;
+			BuildProduct newBuildProduct = new(Path, Type);
+			BuildProducts.Add(newBuildProduct);
+			return newBuildProduct;
 		}
 
 		/// <summary>
@@ -412,29 +412,29 @@ namespace UnrealBuildTool
 		/// <param name="Other">Receipt which should be merged</param>
 		public void Merge(TargetReceipt Other)
 		{
-			foreach (BuildProduct OtherBuildProduct in Other.BuildProducts)
+			foreach (BuildProduct otherBuildProduct in Other.BuildProducts)
 			{
-				BuildProducts.Add(OtherBuildProduct);
+				BuildProducts.Add(otherBuildProduct);
 			}
-			foreach (RuntimeDependency OtherRuntimeDependency in Other.RuntimeDependencies)
+			foreach (RuntimeDependency otherRuntimeDependency in Other.RuntimeDependencies)
 			{
-				if (!RuntimeDependencies.Any(x => x.Path == OtherRuntimeDependency.Path))
+				if (!RuntimeDependencies.Any(x => x.Path == otherRuntimeDependency.Path))
 				{
-					RuntimeDependencies.Add(OtherRuntimeDependency);
+					RuntimeDependencies.Add(otherRuntimeDependency);
 				}
 			}
-			foreach (KeyValuePair<string, bool> Pair in Other.PluginNameToEnabledState)
+			foreach (KeyValuePair<string, bool> pair in Other.PluginNameToEnabledState)
 			{
-				if (!PluginNameToEnabledState.ContainsKey(Pair.Key))
+				if (!PluginNameToEnabledState.ContainsKey(pair.Key))
 				{
-					PluginNameToEnabledState.Add(Pair.Key, Pair.Value);
+					PluginNameToEnabledState.Add(pair.Key, pair.Value);
 				}
 			}
-			foreach (string PluginName in Other.BuildPlugins)
+			foreach (string pluginName in Other.BuildPlugins)
 			{
-				if (!BuildPlugins.Contains(PluginName))
+				if (!BuildPlugins.Contains(pluginName))
 				{
-					BuildPlugins.Add(PluginName);
+					BuildPlugins.Add(pluginName);
 				}
 			}
 		}
@@ -442,48 +442,48 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Inserts variables to make a file relative to $(EngineDir) or $(ProjectDir)
 		/// </summary>
-		/// <param name="File">The file to insert variables into.</param>
-		/// <param name="EngineDir">Value of the $(EngineDir) variable.</param>
-		/// <param name="ProjectDir">Value of the $(ProjectDir) variable.</param>
+		/// <param name="file">The file to insert variables into.</param>
+		/// <param name="engineDir">Value of the $(EngineDir) variable.</param>
+		/// <param name="projectDir">Value of the $(ProjectDir) variable.</param>
 		/// <returns>Converted path for the file.</returns>
-		static string InsertPathVariables(FileReference File, DirectoryReference EngineDir, DirectoryReference? ProjectDir)
+		static string InsertPathVariables(FileReference file, DirectoryReference engineDir, DirectoryReference? projectDir)
 		{
-			if (File.IsUnderDirectory(EngineDir))
+			if (file.IsUnderDirectory(engineDir))
 			{
-				return "$(EngineDir)/" + File.MakeRelativeTo(EngineDir).Replace(Path.DirectorySeparatorChar, '/');
+				return "$(EngineDir)/" + file.MakeRelativeTo(engineDir).Replace(Path.DirectorySeparatorChar, '/');
 			}
-			else if (ProjectDir != null && File.IsUnderDirectory(ProjectDir))
+			else if (projectDir != null && file.IsUnderDirectory(projectDir))
 			{
-				return "$(ProjectDir)/" + File.MakeRelativeTo(ProjectDir).Replace(Path.DirectorySeparatorChar, '/');
+				return "$(ProjectDir)/" + file.MakeRelativeTo(projectDir).Replace(Path.DirectorySeparatorChar, '/');
 			}
 			else
 			{
-				return File.FullName;
+				return file.FullName;
 			}
 		}
 
 		/// <summary>
 		/// Inserts variables to make a file relative to $(EngineDir) or $(ProjectDir)
 		/// </summary>
-		/// <param name="Path">The path to insert variables into.</param>
-		/// <param name="EngineDir">Value of the $(EngineDir) variable.</param>
-		/// <param name="ProjectDir">Value of the $(ProjectDir) variable.</param>
+		/// <param name="path">The path to insert variables into.</param>
+		/// <param name="engineDir">Value of the $(EngineDir) variable.</param>
+		/// <param name="projectDir">Value of the $(ProjectDir) variable.</param>
 		/// <returns>Converted path for the file.</returns>
-		static FileReference ExpandPathVariables(string Path, DirectoryReference EngineDir, DirectoryReference? ProjectDir)
+		static FileReference ExpandPathVariables(string path, DirectoryReference engineDir, DirectoryReference? projectDir)
 		{
 			const string EnginePrefix = "$(EngineDir)";
-			if (Path.StartsWith(EnginePrefix, StringComparison.InvariantCultureIgnoreCase))
+			if (path.StartsWith(EnginePrefix, StringComparison.InvariantCultureIgnoreCase))
 			{
-				return new FileReference(EngineDir.FullName + Path.Substring(EnginePrefix.Length));
+				return new FileReference(engineDir.FullName + path.Substring(EnginePrefix.Length));
 			}
 
 			const string ProjectPrefix = "$(ProjectDir)";
-			if (ProjectDir != null && Path.StartsWith(ProjectPrefix, StringComparison.InvariantCultureIgnoreCase))
+			if (projectDir != null && path.StartsWith(ProjectPrefix, StringComparison.InvariantCultureIgnoreCase))
 			{
-				return new FileReference(ProjectDir.FullName + Path.Substring(ProjectPrefix.Length));
+				return new FileReference(projectDir.FullName + path.Substring(ProjectPrefix.Length));
 			}
 
-			return new FileReference(Path);
+			return new FileReference(path);
 		}
 
 		/// <summary>
@@ -498,21 +498,21 @@ namespace UnrealBuildTool
 		public static FileReference GetDefaultPath(DirectoryReference BaseDir, string TargetName, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, UnrealArchitectures? BuildArchitectures)
 		{
 			// Get the architecture suffix. Platforms have the option of overriding whether to include this string in filenames.
-			string ArchitectureSuffix = "";
+			string architectureSuffix = "";
 			// @todo disallow null here?
 			if (BuildArchitectures != null && UnrealArchitectureConfig.ForPlatform(Platform).RequiresArchitectureFilenames(BuildArchitectures))
 			{
-				ArchitectureSuffix = BuildArchitectures.ToString();
+				architectureSuffix = BuildArchitectures.ToString();
 			}
 
 			// Build the output filename
-			if (String.IsNullOrEmpty(ArchitectureSuffix) && Configuration == UnrealTargetConfiguration.Development)
+			if (String.IsNullOrEmpty(architectureSuffix) && Configuration == UnrealTargetConfiguration.Development)
 			{
 				return FileReference.Combine(BaseDir, "Binaries", Platform.ToString(), String.Format("{0}.target", TargetName));
 			}
 			else
 			{
-				return FileReference.Combine(BaseDir, "Binaries", Platform.ToString(), String.Format("{0}-{1}-{2}{3}.target", TargetName, Platform.ToString(), Configuration.ToString(), ArchitectureSuffix));
+				return FileReference.Combine(BaseDir, "Binaries", Platform.ToString(), String.Format("{0}-{1}-{2}{3}.target", TargetName, Platform.ToString(), Configuration.ToString(), architectureSuffix));
 			}
 		}
 
@@ -538,11 +538,11 @@ namespace UnrealBuildTool
 		public bool HasValueForAdditionalProperty(string PropertyName, string Value)
 		{
 			// get all properties with the given name?
-			IEnumerable<ReceiptProperty> Results = AdditionalProperties.Where(x => PropertyName.Equals(x.Name, StringComparison.Ordinal));
-			foreach (ReceiptProperty Property in Results)
+			IEnumerable<ReceiptProperty> results = AdditionalProperties.Where(x => PropertyName.Equals(x.Name, StringComparison.Ordinal));
+			foreach (ReceiptProperty property in results)
 			{
 				// does the property value match?
-				if (Property.Value.Equals(Value, StringComparison.OrdinalIgnoreCase))
+				if (property.Value.Equals(Value, StringComparison.OrdinalIgnoreCase))
 				{
 					return true;
 				}
@@ -567,181 +567,181 @@ namespace UnrealBuildTool
 		/// <param name="EngineDir">Engine directory for expanded variables</param>
 		public static TargetReceipt Read(FileReference Location, DirectoryReference EngineDir)
 		{
-			JsonObject RawObject = JsonObject.Read(Location);
+			JsonObject rawObject = JsonObject.Read(Location);
 
 			// Read the initial fields
-			string TargetName = RawObject.GetStringField("TargetName");
-			TargetType TargetType = RawObject.GetEnumField<TargetType>("TargetType");
-			UnrealTargetPlatform Platform = UnrealTargetPlatform.Parse(RawObject.GetStringField("Platform"));
-			UnrealTargetConfiguration Configuration = RawObject.GetEnumField<UnrealTargetConfiguration>("Configuration");
+			string targetName = rawObject.GetStringField("TargetName");
+			TargetType targetType = rawObject.GetEnumField<TargetType>("TargetType");
+			UnrealTargetPlatform platform = UnrealTargetPlatform.Parse(rawObject.GetStringField("Platform"));
+			UnrealTargetConfiguration configuration = rawObject.GetEnumField<UnrealTargetConfiguration>("Configuration");
 
 			// Try to read the build version
-			BuildVersion? Version;
-			if (!BuildVersion.TryParse(RawObject.GetObjectField("Version"), out Version))
+			BuildVersion? version;
+			if (!BuildVersion.TryParse(rawObject.GetObjectField("Version"), out version))
 			{
 				throw new JsonException("Invalid 'Version' field", Location.FullName, null, null);
 			}
 
 			// Read the project path
-			FileReference? ProjectFile;
+			FileReference? projectFile;
 
-			string? RelativeProjectFile;
-			if (RawObject.TryGetStringField("Project", out RelativeProjectFile))
+			string? relativeProjectFile;
+			if (rawObject.TryGetStringField("Project", out relativeProjectFile))
 			{
-				ProjectFile = FileReference.Combine(Location.Directory, RelativeProjectFile);
+				projectFile = FileReference.Combine(Location.Directory, relativeProjectFile);
 			}
 			else
 			{
-				ProjectFile = null;
+				projectFile = null;
 			}
 
 			// Read the launch executable
-			string? Architecture;
-			UnrealArchitectures Architectures;
-			if (RawObject.TryGetStringField("Architecture", out Architecture))
+			string? architecture;
+			UnrealArchitectures architectures;
+			if (rawObject.TryGetStringField("Architecture", out architecture))
 			{
-				Architectures = UnrealArchitectures.FromString(Architecture, Platform)!;
+				architectures = UnrealArchitectures.FromString(architecture, platform)!;
 			}
 			else
 			{
 				// @todo this doesn't necessarily match how it was compiled - should this be an error case?
-				Architectures = UnrealArchitectureConfig.ForPlatform(Platform).ActiveArchitectures(ProjectFile, TargetName);
+				architectures = UnrealArchitectureConfig.ForPlatform(platform).ActiveArchitectures(projectFile, targetName);
 			}
 
-			bool IsTestTarget;
-			RawObject.TryGetBoolField("IsTestTarget", out IsTestTarget);
+			bool isTestTarget;
+			rawObject.TryGetBoolField("IsTestTarget", out isTestTarget);
 
-			BuildSettingsVersion BuildSettingsVersion;
-			if(!RawObject.TryGetEnumField<BuildSettingsVersion>("BuildSettingsVersion", out BuildSettingsVersion))
+			BuildSettingsVersion buildSettingsVersion;
+			if(!rawObject.TryGetEnumField<BuildSettingsVersion>("BuildSettingsVersion", out buildSettingsVersion))
 			{
 				// @todo this doesn't necessailry match how it was compiled - should this be an error case?
-				BuildSettingsVersion = BuildSettingsVersion.Latest;
+				buildSettingsVersion = BuildSettingsVersion.Latest;
 			}
 
-			TargetBuildEnvironment TargetBuildEnvironment;
-			if (!RawObject.TryGetEnumField<TargetBuildEnvironment>("TargetBuildEnvironment", out TargetBuildEnvironment))
+			TargetBuildEnvironment targetBuildEnvironment;
+			if (!rawObject.TryGetEnumField<TargetBuildEnvironment>("TargetBuildEnvironment", out targetBuildEnvironment))
 			{
 				// @todo this doesn't necessailry match how it was compiled - should this be an error case?
-				TargetBuildEnvironment = TargetBuildEnvironment.Unique;
+				targetBuildEnvironment = TargetBuildEnvironment.Unique;
 			}
 
 			// Create the receipt
-			TargetReceipt Receipt = new(ProjectFile, TargetName, TargetType, Platform, Configuration, Version, Architectures, IsTestTarget, BuildSettingsVersion, TargetBuildEnvironment);
+			TargetReceipt receipt = new(projectFile, targetName, targetType, platform, configuration, version, architectures, isTestTarget, buildSettingsVersion, targetBuildEnvironment);
 
-			if (RawObject.TryGetEnumField<WindowsCompiler>("Compiler", out WindowsCompiler Compiler))
+			if (rawObject.TryGetEnumField<WindowsCompiler>("Compiler", out WindowsCompiler compiler))
 			{
-				Receipt.Compiler = Compiler;
+				receipt.Compiler = compiler;
 			}
 
-			if (RawObject.TryGetStringField("CompilerVersion", out string? CompilerVersionName) && VersionNumber.TryParse(CompilerVersionName, out VersionNumber? CompilerVersion))
+			if (rawObject.TryGetStringField("CompilerVersion", out string? compilerVersionName) && VersionNumber.TryParse(compilerVersionName, out VersionNumber? compilerVersion))
 			{
-				Receipt.CompilerVersion = CompilerVersion;
+				receipt.CompilerVersion = compilerVersion;
 			}
 
 			// Get the project directory
-			DirectoryReference? ProjectDir = Receipt.ProjectDir;
+			DirectoryReference? projectDir = receipt.ProjectDir;
 
 			// Read the launch executable
-			string? Launch;
-			if (RawObject.TryGetStringField("Launch", out Launch))
+			string? launch;
+			if (rawObject.TryGetStringField("Launch", out launch))
 			{
-				Receipt.Launch = ExpandPathVariables(Launch, EngineDir, ProjectDir);
+				receipt.Launch = ExpandPathVariables(launch, EngineDir, projectDir);
 			}
-			string? LaunchCmd;
-			if (RawObject.TryGetStringField("LaunchCmd", out LaunchCmd))
+			string? launchCmd;
+			if (rawObject.TryGetStringField("LaunchCmd", out launchCmd))
 			{
-				Receipt.LaunchCmd = ExpandPathVariables(LaunchCmd, EngineDir, ProjectDir);
+				receipt.LaunchCmd = ExpandPathVariables(launchCmd, EngineDir, projectDir);
 			}
 
 			// Read the build products
-			JsonObject[]? BuildProductObjects;
-			if (RawObject.TryGetObjectArrayField("BuildProducts", out BuildProductObjects))
+			JsonObject[]? buildProductObjects;
+			if (rawObject.TryGetObjectArrayField("BuildProducts", out buildProductObjects))
 			{
-				foreach (JsonObject BuildProductObject in BuildProductObjects)
+				foreach (JsonObject buildProductObject in buildProductObjects)
 				{
-					string? Path;
-					BuildProductType Type;
-					if (BuildProductObject.TryGetStringField("Path", out Path) && BuildProductObject.TryGetEnumField("Type", out Type))
+					string? path;
+					BuildProductType type;
+					if (buildProductObject.TryGetStringField("Path", out path) && buildProductObject.TryGetEnumField("Type", out type))
 					{
-						FileReference File = ExpandPathVariables(Path, EngineDir, ProjectDir);
+						FileReference file = ExpandPathVariables(path, EngineDir, projectDir);
 
-						Receipt.AddBuildProduct(File, Type);
+						receipt.AddBuildProduct(file, type);
 					}
 				}
 			}
 
 			// Read the runtime dependencies
-			JsonObject[]? RuntimeDependencyObjects;
-			if (RawObject.TryGetObjectArrayField("RuntimeDependencies", out RuntimeDependencyObjects))
+			JsonObject[]? runtimeDependencyObjects;
+			if (rawObject.TryGetObjectArrayField("RuntimeDependencies", out runtimeDependencyObjects))
 			{
-				foreach (JsonObject RuntimeDependencyObject in RuntimeDependencyObjects)
+				foreach (JsonObject runtimeDependencyObject in runtimeDependencyObjects)
 				{
-					string? Path;
-					if (RuntimeDependencyObject.TryGetStringField("Path", out Path))
+					string? path;
+					if (runtimeDependencyObject.TryGetStringField("Path", out path))
 					{
-						FileReference File = ExpandPathVariables(Path, EngineDir, ProjectDir);
+						FileReference file = ExpandPathVariables(path, EngineDir, projectDir);
 
-						StagedFileType Type;
-						if (!RuntimeDependencyObject.TryGetEnumField("Type", out Type))
+						StagedFileType type;
+						if (!runtimeDependencyObject.TryGetEnumField("Type", out type))
 						{
 							// Previous format included an optional IgnoreIfMissing flag, which was only used for debug files. We can explicitly reference them as DebugNonUFS files now.
 							bool bIgnoreIfMissing;
-							if (RuntimeDependencyObject.TryGetBoolField("IgnoreIfMissing", out bIgnoreIfMissing))
+							if (runtimeDependencyObject.TryGetBoolField("IgnoreIfMissing", out bIgnoreIfMissing))
 							{
 								bIgnoreIfMissing = false;
 							}
-							Type = bIgnoreIfMissing ? StagedFileType.DebugNonUFS : StagedFileType.NonUFS;
+							type = bIgnoreIfMissing ? StagedFileType.DebugNonUFS : StagedFileType.NonUFS;
 						}
 
-						Receipt.RuntimeDependencies.Add(File, Type);
+						receipt.RuntimeDependencies.Add(file, type);
 					}
 				}
 			}
 
 			// Read the enabled/disabled plugins
-			JsonObject[]? PluginObjects;
-			if (RawObject.TryGetObjectArrayField("Plugins", out PluginObjects))
+			JsonObject[]? pluginObjects;
+			if (rawObject.TryGetObjectArrayField("Plugins", out pluginObjects))
 			{
-				foreach (JsonObject PluginObject in PluginObjects)
+				foreach (JsonObject pluginObject in pluginObjects)
 				{
-					string? PluginName;
-					if (PluginObject.TryGetStringField("Name", out PluginName))
+					string? pluginName;
+					if (pluginObject.TryGetStringField("Name", out pluginName))
 					{
-						bool PluginEnabled;
-						if (PluginObject.TryGetBoolField("Enabled", out PluginEnabled))
+						bool pluginEnabled;
+						if (pluginObject.TryGetBoolField("Enabled", out pluginEnabled))
 						{
-							Receipt.PluginNameToEnabledState.Add(PluginName, PluginEnabled);
+							receipt.PluginNameToEnabledState.Add(pluginName, pluginEnabled);
 						}
 					}
 				}
 			}
 
 			// Read the build plugins
-			string[]? BuildPlugins;
-			if (RawObject.TryGetStringArrayField("BuildPlugins", out BuildPlugins))
+			string[]? buildPlugins;
+			if (rawObject.TryGetStringArrayField("BuildPlugins", out buildPlugins))
 			{
-				Receipt.BuildPlugins.AddAll(BuildPlugins);
+				receipt.BuildPlugins.AddAll(buildPlugins);
 			}
 
 			// Read the additional properties
-			JsonObject[]? AdditionalPropertyObjects;
-			if (RawObject.TryGetObjectArrayField("AdditionalProperties", out AdditionalPropertyObjects))
+			JsonObject[]? additionalPropertyObjects;
+			if (rawObject.TryGetObjectArrayField("AdditionalProperties", out additionalPropertyObjects))
 			{
-				foreach (JsonObject AdditionalPropertyObject in AdditionalPropertyObjects)
+				foreach (JsonObject additionalPropertyObject in additionalPropertyObjects)
 				{
-					string? Name;
-					if (AdditionalPropertyObject.TryGetStringField("Name", out Name))
+					string? name;
+					if (additionalPropertyObject.TryGetStringField("Name", out name))
 					{
-						string? Value;
-						if (AdditionalPropertyObject.TryGetStringField("Value", out Value))
+						string? value;
+						if (additionalPropertyObject.TryGetStringField("Value", out value))
 						{
-							Receipt.AdditionalProperties.Add(new ReceiptProperty(Name, Value));
+							receipt.AdditionalProperties.Add(new ReceiptProperty(name, value));
 						}
 					}
 				}
 			}
 
-			return Receipt;
+			return receipt;
 		}
 
 		/// <summary>
@@ -798,99 +798,99 @@ namespace UnrealBuildTool
 		/// <param name="EngineDir">Engine directory for expanded paths</param>
 		public void Write(FileReference Location, DirectoryReference EngineDir)
 		{
-			using (JsonWriter Writer = new(Location.FullName))
+			using (JsonWriter writer = new(Location.FullName))
 			{
-				Writer.WriteObjectStart();
-				Writer.WriteValue("TargetName", TargetName);
-				Writer.WriteValue("Platform", Platform.ToString());
-				Writer.WriteValue("Configuration", Configuration.ToString());
-				Writer.WriteValue("BuildSettingsVersion", BuildSettingsVersion.ToString());
-				Writer.WriteValue("TargetBuildEnvironment", TargetBuildEnvironment.ToString());
-				Writer.WriteValue("TargetType", TargetType.ToString());
-				Writer.WriteValue("IsTestTarget", IsTestTarget);
-				Writer.WriteValue("Architecture", Architectures.ToString());
+				writer.WriteObjectStart();
+				writer.WriteValue("TargetName", TargetName);
+				writer.WriteValue("Platform", Platform.ToString());
+				writer.WriteValue("Configuration", Configuration.ToString());
+				writer.WriteValue("BuildSettingsVersion", BuildSettingsVersion.ToString());
+				writer.WriteValue("TargetBuildEnvironment", TargetBuildEnvironment.ToString());
+				writer.WriteValue("TargetType", TargetType.ToString());
+				writer.WriteValue("IsTestTarget", IsTestTarget);
+				writer.WriteValue("Architecture", Architectures.ToString());
 
 				if (Compiler != null)
 				{
-					Writer.WriteValue("Compiler", Compiler.ToString());
+					writer.WriteValue("Compiler", Compiler.ToString());
 				}
 
 				if (CompilerVersion != null)
 				{
-					Writer.WriteValue("CompilerVersion", CompilerVersion.ToString());
+					writer.WriteValue("CompilerVersion", CompilerVersion.ToString());
 				}
 
 				if (ProjectFile != null)
 				{
-					Writer.WriteValue("Project", ProjectFile.MakeRelativeTo(Location.Directory).Replace(Path.DirectorySeparatorChar, '/'));
+					writer.WriteValue("Project", ProjectFile.MakeRelativeTo(Location.Directory).Replace(Path.DirectorySeparatorChar, '/'));
 				}
 
 				if (Launch != null)
 				{
-					Writer.WriteValue("Launch", InsertPathVariables(Launch, EngineDir, ProjectDir));
+					writer.WriteValue("Launch", InsertPathVariables(Launch, EngineDir, ProjectDir));
 				}
 
 				if (LaunchCmd != null)
 				{
-					Writer.WriteValue("LaunchCmd", InsertPathVariables(LaunchCmd, EngineDir, ProjectDir));
+					writer.WriteValue("LaunchCmd", InsertPathVariables(LaunchCmd, EngineDir, ProjectDir));
 				}
 
-				Writer.WriteObjectStart("Version");
-				Version.WriteProperties(Writer);
-				Writer.WriteObjectEnd();
+				writer.WriteObjectStart("Version");
+				Version.WriteProperties(writer);
+				writer.WriteObjectEnd();
 
-				Writer.WriteArrayStart("BuildProducts");
-				foreach (BuildProduct BuildProduct in BuildProducts.OrderBy(x => x.Path.FullName))
+				writer.WriteArrayStart("BuildProducts");
+				foreach (BuildProduct buildProduct in BuildProducts.OrderBy(x => x.Path.FullName))
 				{
-					Writer.WriteObjectStart();
-					Writer.WriteValue("Path", InsertPathVariables(BuildProduct.Path, EngineDir, ProjectDir));
-					Writer.WriteValue("Type", BuildProduct.Type.ToString());
-					Writer.WriteObjectEnd();
+					writer.WriteObjectStart();
+					writer.WriteValue("Path", InsertPathVariables(buildProduct.Path, EngineDir, ProjectDir));
+					writer.WriteValue("Type", buildProduct.Type.ToString());
+					writer.WriteObjectEnd();
 				}
-				Writer.WriteArrayEnd();
+				writer.WriteArrayEnd();
 
-				Writer.WriteArrayStart("RuntimeDependencies");
-				foreach (RuntimeDependency RuntimeDependency in RuntimeDependencies.OrderBy(x => x.Path.FullName))
+				writer.WriteArrayStart("RuntimeDependencies");
+				foreach (RuntimeDependency runtimeDependency in RuntimeDependencies.OrderBy(x => x.Path.FullName))
 				{
-					Writer.WriteObjectStart();
-					Writer.WriteValue("Path", InsertPathVariables(RuntimeDependency.Path, EngineDir, ProjectDir));
-					Writer.WriteValue("Type", RuntimeDependency.Type.ToString());
-					Writer.WriteObjectEnd();
+					writer.WriteObjectStart();
+					writer.WriteValue("Path", InsertPathVariables(runtimeDependency.Path, EngineDir, ProjectDir));
+					writer.WriteValue("Type", runtimeDependency.Type.ToString());
+					writer.WriteObjectEnd();
 				}
-				Writer.WriteArrayEnd();
+				writer.WriteArrayEnd();
 
 				if (PluginNameToEnabledState.Count > 0)
 				{
-					Writer.WriteArrayStart("Plugins");
-					foreach (KeyValuePair<string, bool> PluginNameToEnabledStatePair in PluginNameToEnabledState.OrderBy(x => x.Key))
+					writer.WriteArrayStart("Plugins");
+					foreach (KeyValuePair<string, bool> pluginNameToEnabledStatePair in PluginNameToEnabledState.OrderBy(x => x.Key))
 					{
-						Writer.WriteObjectStart();
-						Writer.WriteValue("Name", PluginNameToEnabledStatePair.Key);
-						Writer.WriteValue("Enabled", PluginNameToEnabledStatePair.Value);
-						Writer.WriteObjectEnd();
+						writer.WriteObjectStart();
+						writer.WriteValue("Name", pluginNameToEnabledStatePair.Key);
+						writer.WriteValue("Enabled", pluginNameToEnabledStatePair.Value);
+						writer.WriteObjectEnd();
 					}
-					Writer.WriteArrayEnd();
+					writer.WriteArrayEnd();
 				}
 
 				if (BuildPlugins.Count > 0)
 				{
-					Writer.WriteStringArrayField("BuildPlugins", BuildPlugins.OrderBy(x => x));
+					writer.WriteStringArrayField("BuildPlugins", BuildPlugins.OrderBy(x => x));
 				}
 
 				if (AdditionalProperties.Count > 0)
 				{
-					Writer.WriteArrayStart("AdditionalProperties");
-					foreach (ReceiptProperty AdditionalProperty in AdditionalProperties)
+					writer.WriteArrayStart("AdditionalProperties");
+					foreach (ReceiptProperty additionalProperty in AdditionalProperties)
 					{
-						Writer.WriteObjectStart();
-						Writer.WriteValue("Name", AdditionalProperty.Name);
-						Writer.WriteValue("Value", AdditionalProperty.Value);
-						Writer.WriteObjectEnd();
+						writer.WriteObjectStart();
+						writer.WriteValue("Name", additionalProperty.Name);
+						writer.WriteValue("Value", additionalProperty.Value);
+						writer.WriteObjectEnd();
 					}
-					Writer.WriteArrayEnd();
+					writer.WriteArrayEnd();
 				}
 
-				Writer.WriteObjectEnd();
+				writer.WriteObjectEnd();
 			}
 		}
 	}

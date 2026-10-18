@@ -31,50 +31,50 @@ namespace UnrealBuildTool
 			Arguments.ApplyTo(this);
 
 			// Create the build configuration object, and read the settings
-			BuildConfiguration BuildConfiguration = new();
-			XmlConfig.ApplyTo(BuildConfiguration);
-			Arguments.ApplyTo(BuildConfiguration);
+			BuildConfiguration buildConfiguration = new();
+			XmlConfig.ApplyTo(buildConfiguration);
+			Arguments.ApplyTo(buildConfiguration);
 
-			List<TargetDescriptor> TargetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, BuildConfiguration, Logger);
-			foreach (TargetDescriptor TargetDescriptor in TargetDescriptors)
+			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, buildConfiguration, Logger);
+			foreach (TargetDescriptor targetDescriptor in targetDescriptors)
 			{
 				// Create the target
-				UEBuildTarget Target = UEBuildTarget.Create(TargetDescriptor, BuildConfiguration, Logger);
+				UEBuildTarget target = UEBuildTarget.Create(targetDescriptor, buildConfiguration, Logger);
 
 				// Get the output file
-				FileReference? OutputFile = TargetDescriptor.AdditionalArguments.GetFileReferenceOrDefault("-OutputFile=", null);
-				if (OutputFile == null)
+				FileReference? outputFile = targetDescriptor.AdditionalArguments.GetFileReferenceOrDefault("-OutputFile=", null);
+				if (outputFile == null)
 				{
-					OutputFile = Target.ReceiptFileName.ChangeExtension(".json");
+					outputFile = target.ReceiptFileName.ChangeExtension(".json");
 				}
 
 				// Execute code generation actions
 				if (bExecCodeGenActions)
 				{
-					using (ISourceFileWorkingSet WorkingSet = new EmptySourceFileWorkingSet())
+					using (ISourceFileWorkingSet workingSet = new EmptySourceFileWorkingSet())
 					{
 						// Create the makefile
-						TargetMakefile Makefile = await Target.BuildAsync(BuildConfiguration, WorkingSet, TargetDescriptor, Logger);
-						List<LinkedAction> Actions = Makefile.Actions.ConvertAll(x => new LinkedAction(x, TargetDescriptor));
-						ActionGraph.Link(Actions, Logger);
+						TargetMakefile makefile = await target.BuildAsync(buildConfiguration, workingSet, targetDescriptor, Logger);
+						List<LinkedAction> actions = makefile.Actions.ConvertAll(x => new LinkedAction(x, targetDescriptor));
+						ActionGraph.Link(actions, Logger);
 
 						// Filter all the actions to execute
-						HashSet<FileItem> PrerequisiteItems = [.. Makefile.Actions.SelectMany(x => x.ProducedItems).Where(x => x.HasExtension(".h") || x.HasExtension(".cpp"))];
-						List<LinkedAction> PrerequisiteActions = ActionGraph.GatherPrerequisiteActions(Actions, PrerequisiteItems);
+						HashSet<FileItem> prerequisiteItems = [.. makefile.Actions.SelectMany(x => x.ProducedItems).Where(x => x.HasExtension(".h") || x.HasExtension(".cpp"))];
+						List<LinkedAction> prerequisiteActions = ActionGraph.GatherPrerequisiteActions(actions, prerequisiteItems);
 
 						// Execute these actions
-						if (PrerequisiteActions.Count > 0)
+						if (prerequisiteActions.Count > 0)
 						{
 							Logger.LogInformation("Executing actions that produce source files...");
-							ActionGraph.CreateDirectoriesForProducedItems(PrerequisiteActions);
-							await ActionGraph.ExecuteActionsAsync(BuildConfiguration, PrerequisiteActions, [TargetDescriptor], Logger);
+							ActionGraph.CreateDirectoriesForProducedItems(prerequisiteActions);
+							await ActionGraph.ExecuteActionsAsync(buildConfiguration, prerequisiteActions, [targetDescriptor], Logger);
 						}
 					}
 				}
 
 				// Write the output file
-				Logger.LogInformation("Writing {OutputFile}...", OutputFile);
-				Target.ExportJson(OutputFile);
+				Logger.LogInformation("Writing {OutputFile}...", outputFile);
+				target.ExportJson(outputFile);
 			}
 			return 0;
 		}

@@ -25,12 +25,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Platform-specific customization delegates registered by platform extensions.
 		/// </summary>
-		private static readonly Dictionary<UnrealTargetPlatform, TestTargetRulesCustomizationDelegate> PlatformCustomizations = [];
+		private static readonly Dictionary<UnrealTargetPlatform, TestTargetRulesCustomizationDelegate> s_platformCustomizations = [];
 
 		/// <summary>
 		/// Tracks whether platform extensions have been initialized.
 		/// </summary>
-		private static bool bPlatformExtensionsInitialized = false;
+		private static bool s_bPlatformExtensionsInitialized = false;
 
 		/// <summary>
 		/// Register a platform-specific customization delegate.
@@ -40,7 +40,7 @@ namespace UnrealBuildTool
 		/// <param name="customization">The customization delegate to invoke</param>
 		public static void RegisterPlatformCustomization(UnrealTargetPlatform platform, TestTargetRulesCustomizationDelegate customization)
 		{
-			PlatformCustomizations[platform] = customization;
+			s_platformCustomizations[platform] = customization;
 		}
 
 		/// <summary>
@@ -49,7 +49,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		private static void InitializePlatformExtensions()
 		{
-			if (bPlatformExtensionsInitialized)
+			if (s_bPlatformExtensionsInitialized)
 			{
 				return;
 			}
@@ -64,7 +64,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			bPlatformExtensionsInitialized = true;
+			s_bPlatformExtensionsInitialized = true;
 		}
 
 		/// <summary>
@@ -454,9 +454,9 @@ namespace UnrealBuildTool
 
 				// Addresses linker errors when building LowLevelTests for Android
 				// TODO: This should be written to the intermediate directory, somewhere else not when TargetRules are being created
-				string IntermediatePath = Path.Combine(Unreal.EngineDirectory.FullName, "Intermediate", "Android");
-				FileReference versionScriptFile = new(Path.Combine(IntermediatePath, $"LLTWorkaroundScript-{Name}.ldscript"));
-				string SymbolsLinkScriptContent = @"{
+				string intermediatePath = Path.Combine(Unreal.EngineDirectory.FullName, "Intermediate", "Android");
+				FileReference versionScriptFile = new(Path.Combine(intermediatePath, $"LLTWorkaroundScript-{Name}.ldscript"));
+				string symbolsLinkScriptContent = @"{
 					global: _Znwm*; _Znam*; _ZdlPv*; _ZdaPv*;
 					global: LowLevelTestsMain;
 					global: JNI_OnLoad;
@@ -466,11 +466,11 @@ namespace UnrealBuildTool
 					*Catch*;
 					local: *;
 				};";
-				if (!Directory.Exists(IntermediatePath))
+				if (!Directory.Exists(intermediatePath))
 				{
-					Directory.CreateDirectory(IntermediatePath);
+					Directory.CreateDirectory(intermediatePath);
 				}
-				FileReference.WriteAllTextIfDifferent(versionScriptFile, SymbolsLinkScriptContent);
+				FileReference.WriteAllTextIfDifferent(versionScriptFile, symbolsLinkScriptContent);
 				AdditionalLinkerArguments = " -Wl,--version-script=\"" + versionScriptFile + "\"";
 			}
 			else if (target.Platform == UnrealTargetPlatform.IOS)
@@ -482,7 +482,7 @@ namespace UnrealBuildTool
 			InitializePlatformExtensions();
 
 			// Apply platform-specific customizations if registered
-			if (PlatformCustomizations.TryGetValue(target.Platform, out TestTargetRulesCustomizationDelegate? customization))
+			if (s_platformCustomizations.TryGetValue(target.Platform, out TestTargetRulesCustomizationDelegate? customization))
 			{
 				customization(this, target, Logger);
 			}

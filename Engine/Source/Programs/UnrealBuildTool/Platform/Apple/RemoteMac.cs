@@ -18,10 +18,10 @@ namespace UnrealBuildTool
 		public DirectoryReference LocalDirectory;
 		public string RemoteDirectory;
 
-		public RemoteMapping(DirectoryReference LocalDirectory, string RemoteDirectory)
+		public RemoteMapping(DirectoryReference localDirectory, string remoteDirectory)
 		{
-			this.LocalDirectory = LocalDirectory;
-			this.RemoteDirectory = RemoteDirectory;
+			LocalDirectory = localDirectory;
+			RemoteDirectory = remoteDirectory;
 		}
 	}
 
@@ -65,94 +65,94 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Save the specified port so that RemoteServerName is the machine address only
 		/// </summary>
-		private readonly int ServerPort = 22;   // Default ssh port
+		private readonly int _serverPort = 22;   // Default ssh port
 
 		/// <summary>
 		/// Path to Rsync
 		/// </summary>
-		private readonly FileReference RsyncExe;
+		private readonly FileReference _rsyncExe;
 
 		/// <summary>
 		/// Path to SSH
 		/// </summary>
-		private readonly FileReference SshExe;
+		private readonly FileReference _sshExe;
 
 		/// <summary>
 		/// The project being built. Settings will be read from config files in this project.
 		/// </summary>
-		private readonly FileReference? ProjectFile;
+		private readonly FileReference? _projectFile;
 
 		/// <summary>
 		/// The project descriptor for the project being built.
 		/// </summary>
-		private readonly ProjectDescriptor? ProjectDescriptor;
+		private readonly ProjectDescriptor? _projectDescriptor;
 
 		/// <summary>
 		/// A set of directories containing additional paths to be built.
 		/// </summary>
-		private readonly List<DirectoryReference>? AdditionalPaths;
+		private readonly List<DirectoryReference>? _additionalPaths;
 
 		/// <summary>
 		/// The base directory on the remote machine
 		/// </summary>
-		private readonly string RemoteBaseDir;
+		private readonly string _remoteBaseDir;
 
 		/// <summary>
 		/// Mappings from local directories to remote directories
 		/// </summary>
-		private readonly List<RemoteMapping> Mappings;
+		private readonly List<RemoteMapping> _mappings;
 
 		/// <summary>
 		/// Arguments that are used by every Ssh call
 		/// </summary>
-		private readonly List<string> CommonSshArguments;
+		private readonly List<string> _commonSshArguments;
 
 		/// <summary>
 		/// Arguments that are used by every Rsync call
 		/// </summary>
-		private readonly List<string> BasicRsyncArguments;
+		private readonly List<string> _basicRsyncArguments;
 
 		/// <summary>
 		/// Arguments that are used by directory Rsync call
 		/// </summary>
-		private readonly List<string> CommonRsyncArguments;
+		private readonly List<string> _commonRsyncArguments;
 
-		private List<string> RsyncArgumentsForDownload(List<string> BaseArguments)
+		private List<string> RsyncArgumentsForDownload(List<string> baseArguments)
 		{
-			List<string> Arguments = [.. BaseArguments, String.Format("--rsync-path=\"{0}/rsync\"", RemoteBaseDir)];
-			return Arguments;
+			List<string> arguments = [.. baseArguments, String.Format("--rsync-path=\"{0}/rsync\"", _remoteBaseDir)];
+			return arguments;
 		}
 
-		private List<string> RsyncArgumentsForUpload(List<string> BaseArguments, string RemoteDirectory)
+		private List<string> RsyncArgumentsForUpload(List<string> baseArguments, string remoteDirectory)
 		{
-			List<string> Arguments = [.. BaseArguments, String.Format("--rsync-path=\"mkdir -p {0} && {1}/rsync\"", RemoteDirectory, RemoteBaseDir)];
-			return Arguments;
+			List<string> arguments = [.. baseArguments, String.Format("--rsync-path=\"mkdir -p {0} && {1}/rsync\"", remoteDirectory, _remoteBaseDir)];
+			return arguments;
 		}
 
-		private readonly string? IniBundleIdentifier = "";
+		private readonly string? _iniBundleIdentifier = "";
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="ProjectFile">Project to read settings from</param>
-		/// <param name="Logger">Logger for output</param>
-		/// <param name="RemoteIniPath">Remote ini path, or null to use UnrealBuildTool.GetRemoteIniPath()</param>
+		/// <param name="projectFile">Project to read settings from</param>
+		/// <param name="logger">Logger for output</param>
+		/// <param name="remoteIniPath">Remote ini path, or null to use UnrealBuildTool.GetRemoteIniPath()</param>
 		/// <param name="bIsPrimary">Is the primary Remote Mac or not. True by default.</param>
 		/// <param name="bPrepareForSecondaryMac">Added arguments when preparing a secondary Mac for debug. False by default.</param>
-		public RemoteMac(FileReference? ProjectFile, ILogger Logger, string? RemoteIniPath = null, bool bIsPrimary = true, bool bPrepareForSecondaryMac = false)
+		public RemoteMac(FileReference? projectFile, ILogger logger, string? remoteIniPath = null, bool bIsPrimary = true, bool bPrepareForSecondaryMac = false)
 		{
-			DirectoryReference Cwrsync = DirectoryReference.Combine(Unreal.EngineDirectory, "Extras", "ThirdPartyNotUE", "cwrsync");
-			RsyncExe = FileReference.Combine(Cwrsync, "bin", "rsync.exe");
-			SshExe = FileReference.Combine(Cwrsync, "bin", "ssh.exe");
-			this.ProjectFile = ProjectFile;
-			if (ProjectFile != null)
+			DirectoryReference cwrsync = DirectoryReference.Combine(Unreal.EngineDirectory, "Extras", "ThirdPartyNotUE", "cwrsync");
+			_rsyncExe = FileReference.Combine(cwrsync, "bin", "rsync.exe");
+			_sshExe = FileReference.Combine(cwrsync, "bin", "ssh.exe");
+			_projectFile = projectFile;
+			if (projectFile != null)
 			{
-				ProjectDescriptor = ProjectDescriptor.FromFile(ProjectFile);
-				AdditionalPaths = [];
-				ProjectDescriptor.AddAdditionalPaths(AdditionalPaths, ProjectFile.Directory);
-				if (AdditionalPaths.Count == 0)
+				_projectDescriptor = ProjectDescriptor.FromFile(projectFile);
+				_additionalPaths = [];
+				_projectDescriptor.AddAdditionalPaths(_additionalPaths, projectFile.Directory);
+				if (_additionalPaths.Count == 0)
 				{
-					AdditionalPaths = null;
+					_additionalPaths = null;
 				}
 			}
 
@@ -160,23 +160,23 @@ namespace UnrealBuildTool
 			XmlConfig.ApplyTo(this);
 
 			// Get the project config file path
-			DirectoryReference? EngineIniPath = ProjectFile?.Directory;
-			RemoteIniPath ??= UnrealBuildTool.GetRemoteIniPath();
-			if (EngineIniPath == null && RemoteIniPath != null)
+			DirectoryReference? engineIniPath = projectFile?.Directory;
+			remoteIniPath ??= UnrealBuildTool.GetRemoteIniPath();
+			if (engineIniPath == null && remoteIniPath != null)
 			{
-				EngineIniPath = new DirectoryReference(RemoteIniPath!);
+				engineIniPath = new DirectoryReference(remoteIniPath!);
 			}
-			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, EngineIniPath, UnrealTargetPlatform.IOS);
+			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, engineIniPath, UnrealTargetPlatform.IOS);
 
 			// Read the project settings if we don't have anything in the build configuration settings
 			if (String.IsNullOrEmpty(ServerName))
 			{
 				// Read the server name
-				string IniServerName;
+				string iniServerName;
 
-				if ((bIsPrimary ? Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "RemoteServerName", out IniServerName) : Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "SecondaryRemoteServerName", out IniServerName)) && !String.IsNullOrEmpty(IniServerName))
+				if ((bIsPrimary ? ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "RemoteServerName", out iniServerName) : ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "SecondaryRemoteServerName", out iniServerName)) && !String.IsNullOrEmpty(iniServerName))
 				{
-					ServerName = IniServerName;
+					ServerName = iniServerName;
 				}
 				else
 				{
@@ -184,23 +184,23 @@ namespace UnrealBuildTool
 				}
 
 				// Parse the username
-				string IniUserName;
-				if ((bIsPrimary ? Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "RSyncUsername", out IniUserName) : Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "SecondaryRSyncUsername", out IniUserName)) && !String.IsNullOrEmpty(IniUserName))
+				string iniUserName;
+				if ((bIsPrimary ? ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "RSyncUsername", out iniUserName) : ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "SecondaryRSyncUsername", out iniUserName)) && !String.IsNullOrEmpty(iniUserName))
 				{
-					UserName = IniUserName;
+					UserName = iniUserName;
 				}
 			}
 
 			// Split port out from the server name
-			int PortIdx = ServerName.LastIndexOf(':');
-			if (PortIdx != -1)
+			int portIdx = ServerName.LastIndexOf(':');
+			if (portIdx != -1)
 			{
-				string Port = ServerName[(PortIdx + 1)..];
-				if (!Int32.TryParse(Port, out ServerPort))
+				string port = ServerName[(portIdx + 1)..];
+				if (!Int32.TryParse(port, out _serverPort))
 				{
 					throw new BuildException("Unable to parse port number from '{0}'", ServerName);
 				}
-				ServerName = ServerName[..PortIdx];
+				ServerName = ServerName[..portIdx];
 			}
 
 			// If a user name is not set, use the current user
@@ -210,41 +210,41 @@ namespace UnrealBuildTool
 			}
 
 			// Print out the server info
-			Logger.LogInformation("[Remote] Using remote server '{ServerName}' on port {ServerPort} (user '{UserName}')", ServerName, ServerPort, UserName);
+			logger.LogInformation("[Remote] Using remote server '{ServerName}' on port {ServerPort} (user '{UserName}')", ServerName, _serverPort, UserName);
 
 			// Get the path to the SSH private key
-			string OverrideSshPrivateKeyPath;
-			if ((bIsPrimary ? Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "SSHPrivateKeyOverridePath", out OverrideSshPrivateKeyPath) : Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "SecondarySSHPrivateKeyOverridePath", out OverrideSshPrivateKeyPath)) && !String.IsNullOrEmpty(OverrideSshPrivateKeyPath))
+			string overrideSshPrivateKeyPath;
+			if ((bIsPrimary ? ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "SSHPrivateKeyOverridePath", out overrideSshPrivateKeyPath) : ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "SecondarySSHPrivateKeyOverridePath", out overrideSshPrivateKeyPath)) && !String.IsNullOrEmpty(overrideSshPrivateKeyPath))
 			{
-				SshPrivateKey = new FileReference(OverrideSshPrivateKeyPath);
+				SshPrivateKey = new FileReference(overrideSshPrivateKeyPath);
 				if (!FileReference.Exists(SshPrivateKey))
 				{
 					throw new BuildException("SSH private key specified in config file ({0}) does not exist.", SshPrivateKey);
 				}
 			}
 
-			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleIdentifier", out IniBundleIdentifier);
+			ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleIdentifier", out _iniBundleIdentifier);
 
 			// If it's not set, look in the standard locations. If that fails, spawn the batch file to generate one.
 			if (SshPrivateKey == null && !TryGetSshPrivateKey(out SshPrivateKey))
 			{
-				Logger.LogWarning("No SSH private key found for {UserName}@{ServerName}. Launching SSH to generate one.", UserName, ServerName);
+				logger.LogWarning("No SSH private key found for {UserName}@{ServerName}. Launching SSH to generate one.", UserName, ServerName);
 
-				StringBuilder CommandLine = new();
-				CommandLine.AppendFormat("/C \"\"{0}\"", FileReference.Combine(Unreal.EngineDirectory, "Build", "BatchFiles", "MakeAndInstallSSHKey.bat"));
-				CommandLine.AppendFormat(" \"{0}\"", SshExe);
-				CommandLine.AppendFormat(" \"{0}\"", ServerPort);
-				CommandLine.AppendFormat(" \"{0}\"", RsyncExe);
-				CommandLine.AppendFormat(" \"{0}\"", UserName);
-				CommandLine.AppendFormat(" \"{0}\"", ServerName);
-				CommandLine.AppendFormat(" \"{0}\"", DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.MyDocuments));
-				CommandLine.AppendFormat(" \"{0}\"", GetLocalCygwinPath(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.MyDocuments)!));
-				CommandLine.AppendFormat(" \"{0}\"", Unreal.EngineDirectory);
-				CommandLine.Append('"');
+				StringBuilder commandLine = new();
+				commandLine.AppendFormat("/C \"\"{0}\"", FileReference.Combine(Unreal.EngineDirectory, "Build", "BatchFiles", "MakeAndInstallSSHKey.bat"));
+				commandLine.AppendFormat(" \"{0}\"", _sshExe);
+				commandLine.AppendFormat(" \"{0}\"", _serverPort);
+				commandLine.AppendFormat(" \"{0}\"", _rsyncExe);
+				commandLine.AppendFormat(" \"{0}\"", UserName);
+				commandLine.AppendFormat(" \"{0}\"", ServerName);
+				commandLine.AppendFormat(" \"{0}\"", DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.MyDocuments));
+				commandLine.AppendFormat(" \"{0}\"", GetLocalCygwinPath(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.MyDocuments)!));
+				commandLine.AppendFormat(" \"{0}\"", Unreal.EngineDirectory);
+				commandLine.Append('"');
 
-				using (Process ChildProcess = Process.Start(BuildHostPlatform.Current.Shell.FullName, CommandLine.ToString()))
+				using (Process childProcess = Process.Start(BuildHostPlatform.Current.Shell.FullName, commandLine.ToString()))
 				{
-					ChildProcess.WaitForExit();
+					childProcess.WaitForExit();
 				}
 
 				if (!TryGetSshPrivateKey(out SshPrivateKey))
@@ -254,227 +254,227 @@ namespace UnrealBuildTool
 			}
 
 			// Print the path to the private key
-			Logger.LogInformation("[Remote] Using private key at {SshPrivateKey}", SshPrivateKey);
+			logger.LogInformation("[Remote] Using private key at {SshPrivateKey}", SshPrivateKey);
 
 			// resolve the rest of the strings
 			RsyncAuthentication = ExpandVariables(RsyncAuthentication);
 			SshAuthentication = ExpandVariables(SshAuthentication);
 
 			// Build a list of arguments for SSH
-			CommonSshArguments =
+			_commonSshArguments =
 			[
 				"-o BatchMode=yes",
 				SshAuthentication,
-				String.Format("-p {0}", ServerPort),
+				String.Format("-p {0}", _serverPort),
 				String.Format("\"{0}@{1}\"", UserName, ServerName),
 			];
 
 			// Build a list of arguments for Rsync
-			BasicRsyncArguments =
+			_basicRsyncArguments =
 			[
 				"--compress",
 				"--verbose",
-				String.Format("--rsh=\"{0} -p {1}\"", RsyncAuthentication, ServerPort),
+				String.Format("--rsh=\"{0} -p {1}\"", RsyncAuthentication, _serverPort),
 				"--chmod=ugo=rwx",
 			];
 
 			// Build a list of arguments for Rsync filters
-			CommonRsyncArguments = [.. BasicRsyncArguments, "--copy-links", "--recursive"];
+			_commonRsyncArguments = [.. _basicRsyncArguments, "--copy-links", "--recursive"];
 			if (!bPrepareForSecondaryMac)
 			{
-				CommonRsyncArguments.Add("--delete"); // Delete anything not in the source directory
-				CommonRsyncArguments.Add("--delete-excluded"); // Delete anything not in the source directory
+				_commonRsyncArguments.Add("--delete"); // Delete anything not in the source directory
+				_commonRsyncArguments.Add("--delete-excluded"); // Delete anything not in the source directory
 			}
-			CommonRsyncArguments.Add("--times"); // Preserve modification times
-			CommonRsyncArguments.Add("--omit-dir-times"); // Ignore modification times for directories
-			CommonRsyncArguments.Add("--prune-empty-dirs"); // Remove empty directories from the file list
+			_commonRsyncArguments.Add("--times"); // Preserve modification times
+			_commonRsyncArguments.Add("--omit-dir-times"); // Ignore modification times for directories
+			_commonRsyncArguments.Add("--prune-empty-dirs"); // Remove empty directories from the file list
 
 			// Get the remote base directory
-			string RemoteServerOverrideBuildPath;
-			if ((bIsPrimary ? Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "RemoteServerOverrideBuildPath", out RemoteServerOverrideBuildPath) : Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "SecondaryRemoteServerOverrideBuildPath", out RemoteServerOverrideBuildPath)) && !String.IsNullOrEmpty(RemoteServerOverrideBuildPath))
+			string remoteServerOverrideBuildPath;
+			if ((bIsPrimary ? ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "RemoteServerOverrideBuildPath", out remoteServerOverrideBuildPath) : ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "SecondaryRemoteServerOverrideBuildPath", out remoteServerOverrideBuildPath)) && !String.IsNullOrEmpty(remoteServerOverrideBuildPath))
 			{
-				RemoteBaseDir = String.Format("{0}/{1}", RemoteServerOverrideBuildPath.Trim().TrimEnd('/'), Unreal.MachineName);
+				_remoteBaseDir = String.Format("{0}/{1}", remoteServerOverrideBuildPath.Trim().TrimEnd('/'), Unreal.MachineName);
 			}
 			else
 			{
-				StringBuilder Output;
-				if (ExecuteAndCaptureOutput("'echo ~'", Logger, out Output) != 0)
+				StringBuilder output;
+				if (ExecuteAndCaptureOutput("'echo ~'", logger, out output) != 0)
 				{
-					throw new BuildException("Unable to determine home directory for remote user. SSH output:\n{0}", StringUtils.Indent(Output.ToString(), "  "));
+					throw new BuildException("Unable to determine home directory for remote user. SSH output:\n{0}", StringUtils.Indent(output.ToString(), "  "));
 				}
-				RemoteBaseDir = String.Format("{0}/UE5/Builds/{1}", Output.ToString().Trim().TrimEnd('/'), Unreal.MachineName);
+				_remoteBaseDir = String.Format("{0}/UE5/Builds/{1}", output.ToString().Trim().TrimEnd('/'), Unreal.MachineName);
 			}
 
-			Logger.LogInformation("[Remote] Using base directory '{RemoteBaseDir}'", RemoteBaseDir);
+			logger.LogInformation("[Remote] Using base directory '{RemoteBaseDir}'", _remoteBaseDir);
 
 			// Build the list of directory mappings between the local and remote machines
-			Mappings = [new RemoteMapping(Unreal.EngineDirectory, GetRemotePath(Unreal.EngineDirectory))];
-			if (ProjectFile != null && !ProjectFile.IsUnderDirectory(Unreal.EngineDirectory))
+			_mappings = [new RemoteMapping(Unreal.EngineDirectory, GetRemotePath(Unreal.EngineDirectory))];
+			if (projectFile != null && !projectFile.IsUnderDirectory(Unreal.EngineDirectory))
 			{
-				Mappings.Add(new RemoteMapping(ProjectFile.Directory, GetRemotePath(ProjectFile.Directory)));
+				_mappings.Add(new RemoteMapping(projectFile.Directory, GetRemotePath(projectFile.Directory)));
 			}
-			if (AdditionalPaths != null && ProjectFile != null)
+			if (_additionalPaths != null && projectFile != null)
 			{
-				foreach (DirectoryReference AdditionalPath in AdditionalPaths)
+				foreach (DirectoryReference additionalPath in _additionalPaths)
 				{
-					if (!AdditionalPath.IsUnderDirectory(Unreal.EngineDirectory) &&
-						!AdditionalPath.IsUnderDirectory(ProjectFile.Directory))
+					if (!additionalPath.IsUnderDirectory(Unreal.EngineDirectory) &&
+						!additionalPath.IsUnderDirectory(projectFile.Directory))
 					{
-						Mappings.Add(new RemoteMapping(AdditionalPath, GetRemotePath(AdditionalPath)));
+						_mappings.Add(new RemoteMapping(additionalPath, GetRemotePath(additionalPath)));
 					}
 				}
 			}
 
-			string RemoteFile = GetRemotePath("rsync");
+			string remoteFile = GetRemotePath("rsync");
 
-			List<string> Arguments =
+			List<string> arguments =
 			[
-				.. CommonRsyncArguments,
+				.. _commonRsyncArguments,
 				// use MacOS default system rsync for the upload of the 2.6.9 rsync binary
-				String.Format("--rsync-path=\"mkdir -p {0} && rsync\"", RemoteBaseDir),
-				String.Format("\"{0}\"", GetLocalCygwinPath(FileReference.Combine(Cwrsync, "mac", "rsync"))),
-				String.Format("\"{0}@{1}\":'{2}'", UserName, ServerName, RemoteFile),
+				String.Format("--rsync-path=\"mkdir -p {0} && rsync\"", _remoteBaseDir),
+				String.Format("\"{0}\"", GetLocalCygwinPath(FileReference.Combine(cwrsync, "mac", "rsync"))),
+				String.Format("\"{0}@{1}\":'{2}'", UserName, ServerName, remoteFile),
 				"-q",
 			];
 
-			int Result = Rsync(String.Join(" ", Arguments), Logger);
-			if (Result != 0)
+			int result = Rsync(String.Join(" ", arguments), logger);
+			if (result != 0)
 			{
-				throw new BuildException("Error while running Rsync (exit code {0})", Result);
+				throw new BuildException("Error while running Rsync (exit code {0})", result);
 			}
 			// Remove quaratine extended attribute if remote machine set it.
-			Execute(RemoteBaseDir, "if xattr -p com.apple.quarantine rsync > /dev/null 2>&1; then xattr -d com.apple.quarantine rsync; fi", Logger);
+			Execute(_remoteBaseDir, "if xattr -p com.apple.quarantine rsync > /dev/null 2>&1; then xattr -d com.apple.quarantine rsync; fi", logger);
 		}
 
 		/// <summary>
 		/// Attempts to get the SSH private key from the standard locations
 		/// </summary>
-		/// <param name="OutPrivateKey">If successful, receives the location of the private key that was found</param>
+		/// <param name="outPrivateKey">If successful, receives the location of the private key that was found</param>
 		/// <returns>True if a private key was found, false otherwise</returns>
-		private bool TryGetSshPrivateKey(out FileReference? OutPrivateKey)
+		private bool TryGetSshPrivateKey(out FileReference? outPrivateKey)
 		{
 			// Build a list of all the places to look for a private key
-			List<DirectoryReference> Locations =
+			List<DirectoryReference> locations =
 			[
 				DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.ApplicationData)!, "Unreal Engine", "UnrealBuildTool"),
 				DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.Personal)!, "Unreal Engine", "UnrealBuildTool"),
 			];
-			if (ProjectFile != null)
+			if (_projectFile != null)
 			{
-				Locations.Add(DirectoryReference.Combine(ProjectFile.Directory, "Restricted", "NotForLicensees", "Build"));
-				Locations.Add(DirectoryReference.Combine(ProjectFile.Directory, "Restricted", "NoRedist", "Build"));
-				Locations.Add(DirectoryReference.Combine(ProjectFile.Directory, "Build"));
+				locations.Add(DirectoryReference.Combine(_projectFile.Directory, "Restricted", "NotForLicensees", "Build"));
+				locations.Add(DirectoryReference.Combine(_projectFile.Directory, "Restricted", "NoRedist", "Build"));
+				locations.Add(DirectoryReference.Combine(_projectFile.Directory, "Build"));
 			}
-			Locations.Add(DirectoryReference.Combine(Unreal.EngineDirectory, "Restricted", "NotForLicensees", "Build"));
-			Locations.Add(DirectoryReference.Combine(Unreal.EngineDirectory, "Restricted", "NoRedist", "Build"));
-			Locations.Add(DirectoryReference.Combine(Unreal.EngineDirectory, "Build"));
+			locations.Add(DirectoryReference.Combine(Unreal.EngineDirectory, "Restricted", "NotForLicensees", "Build"));
+			locations.Add(DirectoryReference.Combine(Unreal.EngineDirectory, "Restricted", "NoRedist", "Build"));
+			locations.Add(DirectoryReference.Combine(Unreal.EngineDirectory, "Build"));
 
 			// Find the first that exists
-			foreach (DirectoryReference Location in Locations)
+			foreach (DirectoryReference location in locations)
 			{
-				FileReference KeyFile = FileReference.Combine(Location, "SSHKeys", ServerName!, UserName!, "RemoteToolChainPrivate.key");
-				if (FileReference.Exists(KeyFile))
+				FileReference keyFile = FileReference.Combine(location, "SSHKeys", ServerName!, UserName!, "RemoteToolChainPrivate.key");
+				if (FileReference.Exists(keyFile))
 				{
 					// MacOS Mojave includes a new version of SSH that generates keys that are incompatible with our version of SSH. Make sure the detected keys have the right signature.
-					string Text = FileReference.ReadAllText(KeyFile);
-					if (Text.Contains("---BEGIN RSA PRIVATE KEY---", StringComparison.Ordinal))
+					string text = FileReference.ReadAllText(keyFile);
+					if (text.Contains("---BEGIN RSA PRIVATE KEY---", StringComparison.Ordinal))
 					{
-						OutPrivateKey = KeyFile;
+						outPrivateKey = keyFile;
 						return true;
 					}
 				}
 			}
 
 			// Nothing found
-			OutPrivateKey = null;
+			outPrivateKey = null;
 			return false;
 		}
 
 		/// <summary>
 		/// Expand all the variables in the given string
 		/// </summary>
-		/// <param name="Input">The input string</param>
+		/// <param name="input">The input string</param>
 		/// <returns>String with any variables expanded</returns>
-		private string ExpandVariables(string Input)
+		private string ExpandVariables(string input)
 		{
-			string Result = Input;
-			Result = Result.Replace("${SSH_PRIVATE_KEY}", SshPrivateKey!.FullName, StringComparison.Ordinal);
-			Result = Result.Replace("${CYGWIN_SSH_PRIVATE_KEY}", GetLocalCygwinPath(SshPrivateKey), StringComparison.Ordinal);
-			return Result;
+			string result = input;
+			result = result.Replace("${SSH_PRIVATE_KEY}", SshPrivateKey!.FullName, StringComparison.Ordinal);
+			result = result.Replace("${CYGWIN_SSH_PRIVATE_KEY}", GetLocalCygwinPath(SshPrivateKey), StringComparison.Ordinal);
+			return result;
 		}
 
 		/// <summary>
 		/// Flush the remote machine, removing all existing files
 		/// </summary>
-		public void FlushRemote(ILogger Logger)
+		public void FlushRemote(ILogger logger)
 		{
-			Logger.LogInformation("[Remote] Deleting all files under {RemoteBaseDir}...", RemoteBaseDir);
-			Execute("/", String.Format("rm -rf \"{0}\"", RemoteBaseDir), Logger);
+			logger.LogInformation("[Remote] Deleting all files under {RemoteBaseDir}...", _remoteBaseDir);
+			Execute("/", String.Format("rm -rf \"{0}\"", _remoteBaseDir), logger);
 		}
 
 		/// <summary>
 		/// Returns true if the remote executor supports this target platform
 		/// </summary>
-		/// <param name="Platform">The platform to check</param>
+		/// <param name="platform">The platform to check</param>
 		/// <returns>True if the remote mac handles this target platform</returns>
-		public static bool HandlesTargetPlatform(UnrealTargetPlatform Platform)
+		public static bool HandlesTargetPlatform(UnrealTargetPlatform platform)
 		{
-			return BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64 && (Platform == UnrealTargetPlatform.Mac || Platform == UnrealTargetPlatform.IOS || Platform == UnrealTargetPlatform.TVOS);
+			return BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64 && (platform == UnrealTargetPlatform.Mac || platform == UnrealTargetPlatform.IOS || platform == UnrealTargetPlatform.TVOS);
 		}
 
 		/// <summary>
 		/// Clean a target remotely
 		/// </summary>
-		/// <param name="TargetDesc">Descriptor for the target to build</param>
-		/// <param name="Logger">Logger for diagnostic output</param>
+		/// <param name="targetDesc">Descriptor for the target to build</param>
+		/// <param name="logger">Logger for diagnostic output</param>
 		/// <returns>True if the build succeeded, false otherwise</returns>
-		public bool Clean(TargetDescriptor TargetDesc, ILogger Logger)
+		public bool Clean(TargetDescriptor targetDesc, ILogger logger)
 		{
 			// Translate all the arguments for the remote
-			List<string> RemoteArguments = GetRemoteArgumentsForTarget(TargetDesc, null);
-			RemoteArguments.Add("-Clean");
+			List<string> remoteArguments = GetRemoteArgumentsForTarget(targetDesc, null);
+			remoteArguments.Add("-Clean");
 
 			// Upload the workspace
-			DirectoryReference TempDir = CreateTempDirectory(TargetDesc);
-			UploadWorkspace(TempDir, Logger);
+			DirectoryReference tempDir = CreateTempDirectory(targetDesc);
+			UploadWorkspace(tempDir, logger);
 
 			// Execute the compile
-			Logger.LogInformation("[Remote] Executing clean...");
+			logger.LogInformation("[Remote] Executing clean...");
 
-			StringBuilder BuildCommandLine = new("Engine/Build/BatchFiles/Mac/Build.sh");
-			foreach (string RemoteArgument in RemoteArguments)
+			StringBuilder buildCommandLine = new("Engine/Build/BatchFiles/Mac/Build.sh");
+			foreach (string remoteArgument in remoteArguments)
 			{
-				BuildCommandLine.AppendFormat(" {0}", EscapeShellArgument(RemoteArgument));
+				buildCommandLine.AppendFormat(" {0}", EscapeShellArgument(remoteArgument));
 			}
 
-			int Result = Execute(GetRemotePath(Unreal.RootDirectory), BuildCommandLine.ToString(), Logger);
-			return Result == 0;
+			int result = Execute(GetRemotePath(Unreal.RootDirectory), buildCommandLine.ToString(), logger);
+			return result == 0;
 		}
 
 		/// <summary>
 		/// Build a target remotely
 		/// </summary>
-		/// <param name="TargetDesc">Descriptor for the target to build</param>
-		/// <param name="RemoteLogFile">Path to store the remote log file</param>
+		/// <param name="targetDesc">Descriptor for the target to build</param>
+		/// <param name="remoteLogFile">Path to store the remote log file</param>
 		/// <param name="bSkipPreBuildTargets">If true then any PreBuildTargets will be skipped</param>
-		/// <param name="Logger">Logger for diagnostic output</param>
+		/// <param name="logger">Logger for diagnostic output</param>
 		/// <returns>True if the build succeeded, false otherwise</returns>
-		public bool Build(TargetDescriptor TargetDesc, FileReference RemoteLogFile, bool bSkipPreBuildTargets, ILogger Logger)
+		public bool Build(TargetDescriptor targetDesc, FileReference remoteLogFile, bool bSkipPreBuildTargets, ILogger logger)
 		{
 			// Compile the rules assembly
-			RulesAssembly RulesAssembly = RulesCompiler.CreateTargetRulesAssembly(TargetDesc.ProjectFile, TargetDesc.Name, false, false, false, TargetDesc.ForeignPlugin, TargetDesc.bBuildPluginAsLocal, Logger);
+			RulesAssembly rulesAssembly = RulesCompiler.CreateTargetRulesAssembly(targetDesc.ProjectFile, targetDesc.Name, false, false, false, targetDesc.ForeignPlugin, targetDesc.bBuildPluginAsLocal, logger);
 
 			// Create the target rules
-			TargetRules Rules = RulesAssembly.CreateTargetRules(TargetDesc.Name, TargetDesc.Platform, TargetDesc.Configuration, TargetDesc.Architectures, TargetDesc.ProjectFile, TargetDesc.AdditionalArguments, Logger);
+			TargetRules rules = rulesAssembly.CreateTargetRules(targetDesc.Name, targetDesc.Platform, targetDesc.Configuration, targetDesc.Architectures, targetDesc.ProjectFile, targetDesc.AdditionalArguments, logger);
 			if (!bSkipPreBuildTargets)
 			{
-				foreach (TargetInfo PreBuildTargetInfo in Rules.PreBuildTargets)
+				foreach (TargetInfo preBuildTargetInfo in rules.PreBuildTargets)
 				{
-					RemoteMac PreBuildTargetRemoteMac = new(ProjectFile, Logger);
-					TargetDescriptor PreBuildTargetDesc = new(PreBuildTargetInfo.ProjectFile, PreBuildTargetInfo.Name, PreBuildTargetInfo.Platform, PreBuildTargetInfo.Configuration, PreBuildTargetInfo.Architectures, PreBuildTargetInfo.Arguments);
+					RemoteMac preBuildTargetRemoteMac = new(_projectFile, logger);
+					TargetDescriptor preBuildTargetDesc = new(preBuildTargetInfo.ProjectFile, preBuildTargetInfo.Name, preBuildTargetInfo.Platform, preBuildTargetInfo.Configuration, preBuildTargetInfo.Architectures, preBuildTargetInfo.Arguments);
 
-					Logger.LogInformation("[Remote] Building pre target [{PreTarget}] for [{Target}] ", PreBuildTargetDesc.ToString(), TargetDesc.ToString());
-					if (!PreBuildTargetRemoteMac.Build(PreBuildTargetDesc, RemoteLogFile, false, Logger))
+					logger.LogInformation("[Remote] Building pre target [{PreTarget}] for [{Target}] ", preBuildTargetDesc.ToString(), targetDesc.ToString());
+					if (!preBuildTargetRemoteMac.Build(preBuildTargetDesc, remoteLogFile, false, logger))
 					{
 						return false;
 					}
@@ -482,13 +482,13 @@ namespace UnrealBuildTool
 			}
 
 			// Get the directory for working files
-			DirectoryReference TempDir = CreateTempDirectory(TargetDesc);
+			DirectoryReference tempDir = CreateTempDirectory(targetDesc);
 
 			// Map the path containing the remote log file
 			bool bLogIsMapped = false;
-			foreach (RemoteMapping Mapping in Mappings)
+			foreach (RemoteMapping mapping in _mappings)
 			{
-				if (RemoteLogFile.Directory.FullName.Equals(Mapping.LocalDirectory.FullName, StringComparison.OrdinalIgnoreCase))
+				if (remoteLogFile.Directory.FullName.Equals(mapping.LocalDirectory.FullName, StringComparison.OrdinalIgnoreCase))
 				{
 					bLogIsMapped = true;
 					break;
@@ -496,151 +496,151 @@ namespace UnrealBuildTool
 			}
 			if (!bLogIsMapped)
 			{
-				Mappings.Add(new RemoteMapping(RemoteLogFile.Directory, GetRemotePath(RemoteLogFile.Directory)));
+				_mappings.Add(new RemoteMapping(remoteLogFile.Directory, GetRemotePath(remoteLogFile.Directory)));
 			}
 
 			// Path to the local manifest file. This has to be translated from the remote format after the build is complete.
-			List<FileReference> LocalManifestFiles = [];
+			List<FileReference> localManifestFiles = [];
 
 			// Path to the remote manifest file
-			FileReference RemoteManifestFile = FileReference.Combine(TempDir, "Manifest.xml");
+			FileReference remoteManifestFile = FileReference.Combine(tempDir, "Manifest.xml");
 
 			// Prepare the arguments we will pass to the remote build
-			List<string> RemoteArguments = GetRemoteArgumentsForTarget(TargetDesc, LocalManifestFiles);
-			RemoteArguments.Add(String.Format("-Log={0}", GetRemotePath(RemoteLogFile)));
-			RemoteArguments.Add(String.Format("-Manifest={0}", GetRemotePath(RemoteManifestFile)));
-			RemoteArguments.Add(String.Format("-SkipPreBuildTargets"));
+			List<string> remoteArguments = GetRemoteArgumentsForTarget(targetDesc, localManifestFiles);
+			remoteArguments.Add(String.Format("-Log={0}", GetRemotePath(remoteLogFile)));
+			remoteArguments.Add(String.Format("-Manifest={0}", GetRemotePath(remoteManifestFile)));
+			remoteArguments.Add(String.Format("-SkipPreBuildTargets"));
 			// Compilation has been observed to fail without forcing a UHT run.
-			RemoteArguments.Add("-ForceHeaderGeneration");
+			remoteArguments.Add("-ForceHeaderGeneration");
 
 			// Handle any per-platform setup that is required
-			if (TargetDesc.Platform == UnrealTargetPlatform.IOS || TargetDesc.Platform == UnrealTargetPlatform.TVOS)
+			if (targetDesc.Platform == UnrealTargetPlatform.IOS || targetDesc.Platform == UnrealTargetPlatform.TVOS)
 			{
 				// Always generate a .stub
-				RemoteArguments.Add("-CreateStub");
+				remoteArguments.Add("-CreateStub");
 
 				// Cannot use makefiles, since we need PostBuildSync() to generate the IPA (and that requires a TargetRules instance)
-				RemoteArguments.Add("-NoUBTMakefiles");
+				remoteArguments.Add("-NoUBTMakefiles");
 
 				// Get the provisioning data for this project
-				IOSProvisioningData ProvisioningData = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(TargetDesc.Platform)).ReadProvisioningData(TargetDesc.ProjectFile, TargetDesc.AdditionalArguments.HasOption("-distribution"), IniBundleIdentifier);
-				if (ProvisioningData == null || ProvisioningData.MobileProvisionFile == null)
+				IOSProvisioningData provisioningData = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(targetDesc.Platform)).ReadProvisioningData(targetDesc.ProjectFile, targetDesc.AdditionalArguments.HasOption("-distribution"), _iniBundleIdentifier);
+				if (provisioningData == null || provisioningData.MobileProvisionFile == null)
 				{
-					throw new BuildException("Unable to find mobile provision for {0}. See log for more information.", TargetDesc.Name);
+					throw new BuildException("Unable to find mobile provision for {0}. See log for more information.", targetDesc.Name);
 				}
 
 				// Create a local copy of the provision
-				FileReference MobileProvisionFile = FileReference.Combine(TempDir, ProvisioningData.MobileProvisionFile.GetFileName());
-				if (FileReference.Exists(MobileProvisionFile))
+				FileReference mobileProvisionFile = FileReference.Combine(tempDir, provisioningData.MobileProvisionFile.GetFileName());
+				if (FileReference.Exists(mobileProvisionFile))
 				{
-					FileReference.SetAttributes(MobileProvisionFile, FileAttributes.Normal);
+					FileReference.SetAttributes(mobileProvisionFile, FileAttributes.Normal);
 				}
-				FileReference.Copy(ProvisioningData.MobileProvisionFile, MobileProvisionFile, true);
-				Logger.LogInformation("[Remote] Uploading {MobileProvisionFile}", MobileProvisionFile);
-				UploadFile(MobileProvisionFile, Logger);
+				FileReference.Copy(provisioningData.MobileProvisionFile, mobileProvisionFile, true);
+				logger.LogInformation("[Remote] Uploading {MobileProvisionFile}", mobileProvisionFile);
+				UploadFile(mobileProvisionFile, logger);
 
 				// Extract the certificate for the project. Try to avoid calling IPP if we already have it.
-				FileReference CertificateFile = FileReference.Combine(TempDir, "Certificate.p12");
+				FileReference certificateFile = FileReference.Combine(tempDir, "Certificate.p12");
 
-				FileReference CertificateInfoFile = FileReference.Combine(TempDir, "Certificate.txt");
-				string CertificateInfoContents = String.Format("{0}\n{1}", ProvisioningData.MobileProvisionFile, FileReference.GetLastWriteTimeUtc(ProvisioningData.MobileProvisionFile).Ticks);
+				FileReference certificateInfoFile = FileReference.Combine(tempDir, "Certificate.txt");
+				string certificateInfoContents = String.Format("{0}\n{1}", provisioningData.MobileProvisionFile, FileReference.GetLastWriteTimeUtc(provisioningData.MobileProvisionFile).Ticks);
 
-				if (!FileReference.Exists(CertificateFile) || !FileReference.Exists(CertificateInfoFile) || FileReference.ReadAllText(CertificateInfoFile) != CertificateInfoContents)
+				if (!FileReference.Exists(certificateFile) || !FileReference.Exists(certificateInfoFile) || FileReference.ReadAllText(certificateInfoFile) != certificateInfoContents)
 				{
-					Logger.LogInformation("[Remote] Exporting certificate for {ProvisioningDataMobileProvisionFile}...", ProvisioningData.MobileProvisionFile);
+					logger.LogInformation("[Remote] Exporting certificate for {ProvisioningDataMobileProvisionFile}...", provisioningData.MobileProvisionFile);
 
-					string IPPDll = FileReference.Combine(Unreal.EngineDirectory, "Binaries", "DotNET", "IOS", "IPhonePackager.dll").FullName;
-					StringBuilder Arguments = new("\"" + IPPDll + "\" ExportCertificate");
-					if (TargetDesc.ProjectFile == null)
+					string ippDll = FileReference.Combine(Unreal.EngineDirectory, "Binaries", "DotNET", "IOS", "IPhonePackager.dll").FullName;
+					StringBuilder arguments = new("\"" + ippDll + "\" ExportCertificate");
+					if (targetDesc.ProjectFile == null)
 					{
-						Arguments.AppendFormat(" \"{0}\"", Unreal.EngineSourceDirectory);
+						arguments.AppendFormat(" \"{0}\"", Unreal.EngineSourceDirectory);
 					}
 					else
 					{
-						Arguments.AppendFormat(" \"{0}\"", TargetDesc.ProjectFile.Directory);
+						arguments.AppendFormat(" \"{0}\"", targetDesc.ProjectFile.Directory);
 					}
-					Arguments.AppendFormat(" -provisionfile \"{0}\"", ProvisioningData.MobileProvisionFile);
-					Arguments.AppendFormat(" -outputcertificate \"{0}\"", CertificateFile);
-					if (TargetDesc.Platform == UnrealTargetPlatform.TVOS)
+					arguments.AppendFormat(" -provisionfile \"{0}\"", provisioningData.MobileProvisionFile);
+					arguments.AppendFormat(" -outputcertificate \"{0}\"", certificateFile);
+					if (targetDesc.Platform == UnrealTargetPlatform.TVOS)
 					{
-						Arguments.Append(" -tvos");
+						arguments.Append(" -tvos");
 					}
 
-					ProcessStartInfo StartInfo = new();
-					StartInfo.FileName = FileReference.Combine(Unreal.EngineDirectory, "Build", "BatchFiles", "RunDotnet.bat").FullName;
-					StartInfo.Arguments = Arguments.ToString();
-					if (Utils.RunLocalProcessAndLogOutput(StartInfo, Logger) != 0)
+					ProcessStartInfo startInfo = new();
+					startInfo.FileName = FileReference.Combine(Unreal.EngineDirectory, "Build", "BatchFiles", "RunDotnet.bat").FullName;
+					startInfo.Arguments = arguments.ToString();
+					if (Utils.RunLocalProcessAndLogOutput(startInfo, logger) != 0)
 					{
 						throw new BuildException("IphonePackager failed.");
 					}
 
-					FileReference.WriteAllText(CertificateInfoFile, CertificateInfoContents);
+					FileReference.WriteAllText(certificateInfoFile, certificateInfoContents);
 				}
 
 				// Upload the certificate to the remote
-				Logger.LogInformation("[Remote] Uploading {CertificateFile}", CertificateFile);
-				UploadFile(CertificateFile, Logger);
+				logger.LogInformation("[Remote] Uploading {CertificateFile}", certificateFile);
+				UploadFile(certificateFile, logger);
 
 				// Tell the remote UBT instance to use them
-				RemoteArguments.Add(String.Format("-ImportProvision={0}", GetRemotePath(MobileProvisionFile)));
-				RemoteArguments.Add(String.Format("-ImportCertificate={0}", GetRemotePath(CertificateFile)));
-				RemoteArguments.Add(String.Format("-ImportCertificatePassword=A"));
+				remoteArguments.Add(String.Format("-ImportProvision={0}", GetRemotePath(mobileProvisionFile)));
+				remoteArguments.Add(String.Format("-ImportCertificate={0}", GetRemotePath(certificateFile)));
+				remoteArguments.Add(String.Format("-ImportCertificatePassword=A"));
 			}
 
 			// Upload the workspace files
-			UploadWorkspace(TempDir, Logger);
+			UploadWorkspace(tempDir, logger);
 
 			// Execute the compile
-			Logger.LogInformation("[Remote] Executing build");
+			logger.LogInformation("[Remote] Executing build");
 
-			StringBuilder BuildCommandLine = new("Engine/Build/BatchFiles/Mac/Build.sh");
-			foreach (string RemoteArgument in RemoteArguments)
+			StringBuilder buildCommandLine = new("Engine/Build/BatchFiles/Mac/Build.sh");
+			foreach (string remoteArgument in remoteArguments)
 			{
-				BuildCommandLine.AppendFormat(" {0}", EscapeShellArgument(RemoteArgument));
+				buildCommandLine.AppendFormat(" {0}", EscapeShellArgument(remoteArgument));
 			}
 
-			int Result = Execute(GetRemotePath(Unreal.RootDirectory), BuildCommandLine.ToString(), Logger);
-			if (Result != 0)
+			int result = Execute(GetRemotePath(Unreal.RootDirectory), buildCommandLine.ToString(), logger);
+			if (result != 0)
 			{
-				if (RemoteLogFile != null)
+				if (remoteLogFile != null)
 				{
-					Logger.LogInformation("[Remote] Downloading {RemoteLogFile}", RemoteLogFile);
-					DownloadFile(RemoteLogFile, Logger);
+					logger.LogInformation("[Remote] Downloading {RemoteLogFile}", remoteLogFile);
+					DownloadFile(remoteLogFile, logger);
 				}
 				return false;
 			}
 
 			// Download the manifest
-			Logger.LogInformation("[Remote] Downloading {RemoteManifestFile}", RemoteManifestFile);
-			DownloadFile(RemoteManifestFile, Logger);
+			logger.LogInformation("[Remote] Downloading {RemoteManifestFile}", remoteManifestFile);
+			DownloadFile(remoteManifestFile, logger);
 
 			// Convert the manifest to local form
-			BuildManifest Manifest = Utils.ReadClass<BuildManifest>(RemoteManifestFile.FullName, Logger);
-			for (int Idx = 0; Idx < Manifest.BuildProducts.Count; Idx++)
+			BuildManifest manifest = Utils.ReadClass<BuildManifest>(remoteManifestFile.FullName, logger);
+			for (int idx = 0; idx < manifest.BuildProducts.Count; idx++)
 			{
-				Manifest.BuildProducts[Idx] = GetLocalPath(Manifest.BuildProducts[Idx]).FullName;
+				manifest.BuildProducts[idx] = GetLocalPath(manifest.BuildProducts[idx]).FullName;
 			}
 
 			// Download the files from the remote
-			Logger.LogInformation("[Remote] Downloading build products");
+			logger.LogInformation("[Remote] Downloading build products");
 
-			List<FileReference> FilesToDownload = [RemoteLogFile, .. Manifest.BuildProducts.Select(x => new FileReference(x))];
-			DownloadFiles(FilesToDownload, Logger);
+			List<FileReference> filesToDownload = [remoteLogFile, .. manifest.BuildProducts.Select(x => new FileReference(x))];
+			DownloadFiles(filesToDownload, logger);
 
 			// Copy remote FrameworkAssets directory as it could contain resource bundles that must be packaged locally.
-			DirectoryReference BaseDir = DirectoryReference.FromFile(TargetDesc.ProjectFile) ?? Unreal.EngineDirectory;
-			DirectoryReference FrameworkAssetsDir = DirectoryReference.Combine(BaseDir, "Intermediate", TargetDesc.Platform == UnrealTargetPlatform.IOS ? "IOS" : "TVOS", "FrameworkAssets");
-			if (RemoteDirectoryExists(FrameworkAssetsDir, Logger))
+			DirectoryReference baseDir = DirectoryReference.FromFile(targetDesc.ProjectFile) ?? Unreal.EngineDirectory;
+			DirectoryReference frameworkAssetsDir = DirectoryReference.Combine(baseDir, "Intermediate", targetDesc.Platform == UnrealTargetPlatform.IOS ? "IOS" : "TVOS", "FrameworkAssets");
+			if (RemoteDirectoryExists(frameworkAssetsDir, logger))
 			{
-				Logger.LogInformation("[Remote] Downloading {FrameworkAssetsDir}", FrameworkAssetsDir);
-				DownloadDirectory(FrameworkAssetsDir, Logger);
+				logger.LogInformation("[Remote] Downloading {FrameworkAssetsDir}", frameworkAssetsDir);
+				DownloadDirectory(frameworkAssetsDir, logger);
 			}
 
 			// Write out all the local manifests
-			foreach (FileReference LocalManifestFile in LocalManifestFiles)
+			foreach (FileReference localManifestFile in localManifestFiles)
 			{
-				Logger.LogInformation("[Remote] Writing {LocalManifestFile}", LocalManifestFile);
-				Utils.WriteClass<BuildManifest>(Manifest, LocalManifestFile.FullName, "", Logger);
+				logger.LogInformation("[Remote] Writing {LocalManifestFile}", localManifestFile);
+				Utils.WriteClass<BuildManifest>(manifest, localManifestFile.FullName, "", logger);
 			}
 
 			return true;
@@ -649,237 +649,237 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Creates a temporary directory for the given target
 		/// </summary>
-		/// <param name="TargetDesc">The target descriptor</param>
+		/// <param name="targetDesc">The target descriptor</param>
 		/// <returns>Directory to use for temporary files</returns>
-		static DirectoryReference CreateTempDirectory(TargetDescriptor TargetDesc)
+		static DirectoryReference CreateTempDirectory(TargetDescriptor targetDesc)
 		{
-			DirectoryReference BaseDir = DirectoryReference.FromFile(TargetDesc.ProjectFile) ?? Unreal.EngineDirectory;
-			DirectoryReference TempDir = DirectoryReference.Combine(BaseDir, "Intermediate", "Remote", TargetDesc.Name, TargetDesc.Platform.ToString(), TargetDesc.Configuration.ToString());
-			DirectoryReference.CreateDirectory(TempDir);
-			return TempDir;
+			DirectoryReference baseDir = DirectoryReference.FromFile(targetDesc.ProjectFile) ?? Unreal.EngineDirectory;
+			DirectoryReference tempDir = DirectoryReference.Combine(baseDir, "Intermediate", "Remote", targetDesc.Name, targetDesc.Platform.ToString(), targetDesc.Configuration.ToString());
+			DirectoryReference.CreateDirectory(tempDir);
+			return tempDir;
 		}
 
 		/// <summary>
 		/// Translate the arguments for a target descriptor for the remote machine
 		/// </summary>
-		/// <param name="TargetDesc">The target descriptor</param>
-		/// <param name="LocalManifestFiles">Manifest files to be output from this target</param>
+		/// <param name="targetDesc">The target descriptor</param>
+		/// <param name="localManifestFiles">Manifest files to be output from this target</param>
 		/// <return>List of remote arguments</return>
-		List<string> GetRemoteArgumentsForTarget(TargetDescriptor TargetDesc, List<FileReference>? LocalManifestFiles)
+		List<string> GetRemoteArgumentsForTarget(TargetDescriptor targetDesc, List<FileReference>? localManifestFiles)
 		{
-			List<string> RemoteArguments =
+			List<string> remoteArguments =
 			[
-				TargetDesc.Name,
-				TargetDesc.Platform.ToString(),
-				TargetDesc.Configuration.ToString(),
+				targetDesc.Name,
+				targetDesc.Platform.ToString(),
+				targetDesc.Configuration.ToString(),
 				"-SkipRulesCompile", // Use the rules assembly built locally
 				String.Format("-XmlConfigCache={0}", GetRemotePath(XmlConfig.CacheFile!)), // Use the XML config cache built locally, since the remote won't have it
 			];
 
-			string? RemoteIniPath = UnrealBuildTool.GetRemoteIniPath();
-			if (!String.IsNullOrEmpty(RemoteIniPath))
+			string? remoteIniPath = UnrealBuildTool.GetRemoteIniPath();
+			if (!String.IsNullOrEmpty(remoteIniPath))
 			{
-				RemoteArguments.Add(String.Format("-remoteini={0}", GetRemotePath(RemoteIniPath)));
+				remoteArguments.Add(String.Format("-remoteini={0}", GetRemotePath(remoteIniPath)));
 			}
 
-			if (TargetDesc.ProjectFile != null)
+			if (targetDesc.ProjectFile != null)
 			{
-				RemoteArguments.Add(String.Format("-Project={0}", GetRemotePath(TargetDesc.ProjectFile)));
+				remoteArguments.Add(String.Format("-Project={0}", GetRemotePath(targetDesc.ProjectFile)));
 			}
 
-			foreach (string LocalArgument in TargetDesc.AdditionalArguments)
+			foreach (string localArgument in targetDesc.AdditionalArguments)
 			{
-				int EqualsIdx = LocalArgument.IndexOf('=', StringComparison.Ordinal);
-				if (EqualsIdx == -1)
+				int equalsIdx = localArgument.IndexOf('=', StringComparison.Ordinal);
+				if (equalsIdx == -1)
 				{
-					RemoteArguments.Add(LocalArgument);
+					remoteArguments.Add(localArgument);
 					continue;
 				}
 
-				string Key = LocalArgument[..EqualsIdx];
-				string Value = LocalArgument[(EqualsIdx + 1)..];
+				string key = localArgument[..equalsIdx];
+				string value = localArgument[(equalsIdx + 1)..];
 
-				if (Key.Equals("-Log", StringComparison.OrdinalIgnoreCase))
+				if (key.Equals("-Log", StringComparison.OrdinalIgnoreCase))
 				{
 					// We are already writing to the local log file. The remote will produce a different log (RemoteLogFile)
 					continue;
 				}
-				if (Key.Equals("-Manifest", StringComparison.OrdinalIgnoreCase) && LocalManifestFiles != null)
+				if (key.Equals("-Manifest", StringComparison.OrdinalIgnoreCase) && localManifestFiles != null)
 				{
-					LocalManifestFiles.Add(new FileReference(Value));
+					localManifestFiles.Add(new FileReference(value));
 					continue;
 				}
 
-				string RemoteArgument = LocalArgument;
-				foreach (RemoteMapping Mapping in Mappings)
+				string remoteArgument = localArgument;
+				foreach (RemoteMapping mapping in _mappings)
 				{
-					if (Value.StartsWith(Mapping.LocalDirectory.FullName, StringComparison.OrdinalIgnoreCase))
+					if (value.StartsWith(mapping.LocalDirectory.FullName, StringComparison.OrdinalIgnoreCase))
 					{
-						RemoteArgument = String.Format("{0}={1}", Key, GetRemotePath(Value));
+						remoteArgument = String.Format("{0}={1}", key, GetRemotePath(value));
 						break;
 					}
 				}
-				RemoteArguments.Add(RemoteArgument);
+				remoteArguments.Add(remoteArgument);
 			}
-			return RemoteArguments;
+			return remoteArguments;
 		}
 
 		/// <summary>
 		/// Runs the actool utility on a directory to create an Assets.car file
 		/// </summary>
-		/// <param name="Platform">The target platform</param>
-		/// <param name="InputDir">Input directory containing assets</param>
-		/// <param name="OutputFile">Path to the Assets.car file to produce</param>
-		/// <param name="Logger">Logger for output</param>
-		public void RunAssetCatalogTool(UnrealTargetPlatform Platform, DirectoryReference InputDir, FileReference OutputFile, ILogger Logger)
+		/// <param name="platform">The target platform</param>
+		/// <param name="inputDir">Input directory containing assets</param>
+		/// <param name="outputFile">Path to the Assets.car file to produce</param>
+		/// <param name="logger">Logger for output</param>
+		public void RunAssetCatalogTool(UnrealTargetPlatform platform, DirectoryReference inputDir, FileReference outputFile, ILogger logger)
 		{
-			Logger.LogInformation("Running asset catalog tool for {Platform}: {InputDir} -> {OutputFile}", Platform, InputDir, OutputFile);
+			logger.LogInformation("Running asset catalog tool for {Platform}: {InputDir} -> {OutputFile}", platform, inputDir, outputFile);
 
-			string RemoteInputDir = GetRemotePath(InputDir);
-			UploadDirectory(InputDir, Logger);
+			string remoteInputDir = GetRemotePath(inputDir);
+			UploadDirectory(inputDir, logger);
 
-			string RemoteOutputFile = GetRemotePath(OutputFile);
-			Execute(RemoteBaseDir, String.Format("rm -f {0}", EscapeShellArgument(RemoteOutputFile)), Logger);
+			string remoteOutputFile = GetRemotePath(outputFile);
+			Execute(_remoteBaseDir, String.Format("rm -f {0}", EscapeShellArgument(remoteOutputFile)), logger);
 
-			string RemoteOutputDir = Path.GetDirectoryName(RemoteOutputFile)!.Replace(Path.DirectorySeparatorChar, '/');
-			Execute(RemoteBaseDir, String.Format("mkdir -p {0}", EscapeShellArgument(RemoteOutputDir)), Logger);
+			string remoteOutputDir = Path.GetDirectoryName(remoteOutputFile)!.Replace(Path.DirectorySeparatorChar, '/');
+			Execute(_remoteBaseDir, String.Format("mkdir -p {0}", EscapeShellArgument(remoteOutputDir)), logger);
 
-			string RemoteArguments = IOSToolChain.GetAssetCatalogArgs(Platform, RemoteInputDir, RemoteOutputDir);
-			if (Execute(RemoteBaseDir, String.Format("/usr/bin/xcrun {0}", RemoteArguments), Logger) != 0)
+			string remoteArguments = IOSToolChain.GetAssetCatalogArgs(platform, remoteInputDir, remoteOutputDir);
+			if (Execute(_remoteBaseDir, String.Format("/usr/bin/xcrun {0}", remoteArguments), logger) != 0)
 			{
 				throw new BuildException("Failed to run actool.");
 			}
-			DownloadFile(OutputFile, Logger);
+			DownloadFile(outputFile, logger);
 		}
 
 		/// <summary>
 		/// Prepare the remotely built iOS or tvOS client to de debugged on Mac
 		/// </summary>
-		/// <param name="CookedDataDirectory">Where the content has been previously cooked</param>
-		/// <param name="Logger">The logger</param>
-		public void PrepareToDebug(string CookedDataDirectory, ILogger Logger)
+		/// <param name="cookedDataDirectory">Where the content has been previously cooked</param>
+		/// <param name="logger">The logger</param>
+		public void PrepareToDebug(string cookedDataDirectory, ILogger logger)
 		{
-			Logger.LogInformation("[Remote] Uploading the default uprojectdirs ...");
-			UploadFile(new FileReference("Default.uprojectdirs"), Logger);
+			logger.LogInformation("[Remote] Uploading the default uprojectdirs ...");
+			UploadFile(new FileReference("Default.uprojectdirs"), logger);
 
-			Logger.LogInformation("[Remote] Generating an Xcode Project file...");
-			string CommandLine = EscapeShellArgument(GetRemotePath(Unreal.EngineDirectory));
-			CommandLine += "/Build/BatchFiles/Mac/GenerateProjectFiles.sh";
+			logger.LogInformation("[Remote] Generating an Xcode Project file...");
+			string commandLine = EscapeShellArgument(GetRemotePath(Unreal.EngineDirectory));
+			commandLine += "/Build/BatchFiles/Mac/GenerateProjectFiles.sh";
 
-			Execute(GetRemotePath(Unreal.RootDirectory), CommandLine, Logger);
+			Execute(GetRemotePath(Unreal.RootDirectory), commandLine, logger);
 
-			Logger.LogInformation("[Remote] Uploading cooked data directory...");
-			Logger.LogInformation("{CookedDataDirectory}", CookedDataDirectory);
-			UploadDirectory(new DirectoryReference(CookedDataDirectory), Logger);
+			logger.LogInformation("[Remote] Uploading cooked data directory...");
+			logger.LogInformation("{CookedDataDirectory}", cookedDataDirectory);
+			UploadDirectory(new DirectoryReference(cookedDataDirectory), logger);
 
-			Logger.LogInformation("An Xcode project file has been generated on your remote Mac at the above address. Please access it to debug your IPA.");
+			logger.LogInformation("An Xcode project file has been generated on your remote Mac at the above address. Please access it to debug your IPA.");
 		}
 
 		/// <summary>
 		/// Retrieves data from the primary Mac to the Windows machine
 		/// </summary>
-		/// <param name="ProjectFile">The project file</param>
-		/// <param name="Logger">The logger</param>
-		/// <param name="ClientPlatform">The platfrom for the client (typically iOS or tvOS)</param>
-		public void RetrieveFilesGeneratedOnPrimaryMac(FileReference ProjectFile, ILogger Logger, string ClientPlatform)
+		/// <param name="projectFile">The project file</param>
+		/// <param name="logger">The logger</param>
+		/// <param name="clientPlatform">The platfrom for the client (typically iOS or tvOS)</param>
+		public void RetrieveFilesGeneratedOnPrimaryMac(FileReference projectFile, ILogger logger, string clientPlatform)
 		{
-			Logger.LogInformation("[Remote] Downloading files generated on the Primary Remote Mac ...");
-			DownloadDirectory(DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate"), Logger);
-			DownloadDirectory(DirectoryReference.Combine(Unreal.EngineDirectory, "Saved"), Logger);
+			logger.LogInformation("[Remote] Downloading files generated on the Primary Remote Mac ...");
+			DownloadDirectory(DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate"), logger);
+			DownloadDirectory(DirectoryReference.Combine(Unreal.EngineDirectory, "Saved"), logger);
 
-			DownloadDirectory(DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", ClientPlatform), Logger);
-			DownloadDirectory(DirectoryReference.Combine(ProjectFile.Directory, "Intermediate"), Logger);
-			DownloadDirectory(DirectoryReference.Combine(ProjectFile.Directory, "Binaries", ClientPlatform), Logger);
-			DownloadDirectory(DirectoryReference.Combine(new DirectoryReference("UE5.xcworkspace")), Logger);
+			DownloadDirectory(DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", clientPlatform), logger);
+			DownloadDirectory(DirectoryReference.Combine(projectFile.Directory, "Intermediate"), logger);
+			DownloadDirectory(DirectoryReference.Combine(projectFile.Directory, "Binaries", clientPlatform), logger);
+			DownloadDirectory(DirectoryReference.Combine(new DirectoryReference("UE5.xcworkspace")), logger);
 
 		}
 
 		/// <summary>
 		/// Upload retrieved data from the primary Mac from the Windows machine to the secondary Mac
 		/// </summary>
-		/// <param name="ProjectFile">The project file</param>
-		/// <param name="Logger">The logger</param>
-		public void UploadToSecondaryMac(FileReference ProjectFile, ILogger Logger)
+		/// <param name="projectFile">The project file</param>
+		/// <param name="logger">The logger</param>
+		public void UploadToSecondaryMac(FileReference projectFile, ILogger logger)
 		{
-			Logger.LogInformation("[Remote] Uploading workspace to the secondary Mac ...");
+			logger.LogInformation("[Remote] Uploading workspace to the secondary Mac ...");
 
-			UploadWorkspace(DirectoryReference.Combine(Unreal.EngineDirectory, ".."), Logger);
-			UploadFile(new FileReference("Default.uprojectdirs"), Logger);
-			UploadDirectory(DirectoryReference.Combine(ProjectFile.Directory, "Intermediate"), Logger);
-			UploadDirectory(DirectoryReference.Combine(ProjectFile.Directory, "Binaries"), Logger);
-			UploadDirectory(DirectoryReference.Combine(ProjectFile.Directory, "Saved"), Logger);
+			UploadWorkspace(DirectoryReference.Combine(Unreal.EngineDirectory, ".."), logger);
+			UploadFile(new FileReference("Default.uprojectdirs"), logger);
+			UploadDirectory(DirectoryReference.Combine(projectFile.Directory, "Intermediate"), logger);
+			UploadDirectory(DirectoryReference.Combine(projectFile.Directory, "Binaries"), logger);
+			UploadDirectory(DirectoryReference.Combine(projectFile.Directory, "Saved"), logger);
 
-			Logger.LogInformation("[Remote] Generating an Xcode Project file...");
-			string CommandLine = EscapeShellArgument(GetRemotePath(Unreal.EngineDirectory));
-			CommandLine += "/Build/BatchFiles/Mac/GenerateProjectFiles.sh";
-			Execute(GetRemotePath(Unreal.RootDirectory), CommandLine, Logger);
+			logger.LogInformation("[Remote] Generating an Xcode Project file...");
+			string commandLine = EscapeShellArgument(GetRemotePath(Unreal.EngineDirectory));
+			commandLine += "/Build/BatchFiles/Mac/GenerateProjectFiles.sh";
+			Execute(GetRemotePath(Unreal.RootDirectory), commandLine, logger);
 
-			UploadDirectory(new DirectoryReference("UE5.xcworkspace"), Logger);
+			UploadDirectory(new DirectoryReference("UE5.xcworkspace"), logger);
 		}
 
 		/// <summary>
 		/// Convers a remote path into local form
 		/// </summary>
-		/// <param name="RemotePath">The remote filename</param>
+		/// <param name="remotePath">The remote filename</param>
 		/// <returns>Local filename corresponding to the remote path</returns>
-		private FileReference GetLocalPath(string RemotePath)
+		private FileReference GetLocalPath(string remotePath)
 		{
-			foreach (RemoteMapping Mapping in Mappings)
+			foreach (RemoteMapping mapping in _mappings)
 			{
-				if (RemotePath.StartsWith(Mapping.RemoteDirectory, StringComparison.InvariantCultureIgnoreCase) && RemotePath.Length > Mapping.RemoteDirectory.Length && RemotePath[Mapping.RemoteDirectory.Length] == '/')
+				if (remotePath.StartsWith(mapping.RemoteDirectory, StringComparison.InvariantCultureIgnoreCase) && remotePath.Length > mapping.RemoteDirectory.Length && remotePath[mapping.RemoteDirectory.Length] == '/')
 				{
-					return FileReference.Combine(Mapping.LocalDirectory, RemotePath[(Mapping.RemoteDirectory.Length + 1)..]);
+					return FileReference.Combine(mapping.LocalDirectory, remotePath[(mapping.RemoteDirectory.Length + 1)..]);
 				}
 			}
-			throw new BuildException("Unable to map remote path '{0}' to local path", RemotePath);
+			throw new BuildException("Unable to map remote path '{0}' to local path", remotePath);
 		}
 
 		/// <summary>
 		/// Converts a local path into a remote one
 		/// </summary>
-		/// <param name="LocalPath">The local path to convert</param>
+		/// <param name="localPath">The local path to convert</param>
 		/// <returns>Equivalent remote path</returns>
-		private string GetRemotePath(FileSystemReference LocalPath)
+		private string GetRemotePath(FileSystemReference localPath)
 		{
-			return GetRemotePath(LocalPath.FullName);
+			return GetRemotePath(localPath.FullName);
 		}
 
 		/// <summary>
 		/// Converts a local path into a remote one
 		/// </summary>
-		/// <param name="LocalPath">The local path to convert</param>
+		/// <param name="localPath">The local path to convert</param>
 		/// <returns>Equivalent remote path</returns>
-		private string GetRemotePath(string LocalPath)
+		private string GetRemotePath(string localPath)
 		{
-			string SanitizedLocalPath = LocalPath
+			string sanitizedLocalPath = localPath
 				.Replace(":", "", StringComparison.Ordinal)
 				.Replace('\\', '/')
 				.Replace(' ', '_');
-			return String.Format("{0}/{1}", RemoteBaseDir, SanitizedLocalPath).Replace('(', '_').Replace(')', '_').Replace('[', '_').Replace(']', '_');
+			return String.Format("{0}/{1}", _remoteBaseDir, sanitizedLocalPath).Replace('(', '_').Replace(')', '_').Replace('[', '_').Replace(']', '_');
 		}
 
 		/// <summary>
 		/// Gets the local path in Cygwin format (eg. /cygdrive/C/...)
 		/// </summary>
-		/// <param name="InPath">Local path</param>
+		/// <param name="inPath">Local path</param>
 		/// <returns>Path in cygwin format</returns>
-		private static string GetLocalCygwinPath(FileSystemReference InPath)
+		private static string GetLocalCygwinPath(FileSystemReference inPath)
 		{
-			if (InPath.FullName.Length < 2 || InPath.FullName[1] != ':')
+			if (inPath.FullName.Length < 2 || inPath.FullName[1] != ':')
 			{
-				throw new BuildException("Invalid local path for converting to cygwin format ({0}).", InPath);
+				throw new BuildException("Invalid local path for converting to cygwin format ({0}).", inPath);
 			}
-			return String.Format("/cygdrive/{0}{1}", InPath.FullName[..1], InPath.FullName[2..].Replace('\\', '/'));
+			return String.Format("/cygdrive/{0}{1}", inPath.FullName[..1], inPath.FullName[2..].Replace('\\', '/'));
 		}
 
 		/// <summary>
 		/// Escapes spaces and brackets in a shell command argument
 		/// </summary>
-		/// <param name="Argument">The argument to escape</param>
+		/// <param name="argument">The argument to escape</param>
 		/// <returns>The escaped argument</returns>
-		private static string EscapeShellArgument(string Argument)
+		private static string EscapeShellArgument(string argument)
 		{
-			return Argument
+			return argument
 				.Replace(" ", "\\ ", StringComparison.Ordinal)
 				.Replace("[", "\\\\[", StringComparison.Ordinal)
 				.Replace("]", "\\\\]", StringComparison.Ordinal);
@@ -888,294 +888,294 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Upload a single file to the remote
 		/// </summary>
-		/// <param name="LocalFile">The file to upload</param>
-		/// <param name="Logger">Logger for output</param>
-		void UploadFile(FileReference LocalFile, ILogger Logger)
+		/// <param name="localFile">The file to upload</param>
+		/// <param name="logger">Logger for output</param>
+		void UploadFile(FileReference localFile, ILogger logger)
 		{
-			string RemoteFile = GetRemotePath(LocalFile);
-			string RemoteDirectory = GetRemotePath(LocalFile.Directory);
+			string remoteFile = GetRemotePath(localFile);
+			string remoteDirectory = GetRemotePath(localFile.Directory);
 
-			List<string> Arguments = RsyncArgumentsForUpload(CommonRsyncArguments, RemoteDirectory);
-			Arguments.Add(String.Format("\"{0}\"", GetLocalCygwinPath(LocalFile)));
-			Arguments.Add(String.Format("\"{0}@{1}\":'{2}'", UserName, ServerName, RemoteFile));
-			Arguments.Add("-q");
+			List<string> arguments = RsyncArgumentsForUpload(_commonRsyncArguments, remoteDirectory);
+			arguments.Add(String.Format("\"{0}\"", GetLocalCygwinPath(localFile)));
+			arguments.Add(String.Format("\"{0}@{1}\":'{2}'", UserName, ServerName, remoteFile));
+			arguments.Add("-q");
 
-			int Result = Rsync(String.Join(" ", Arguments), Logger);
-			if (Result != 0)
+			int result = Rsync(String.Join(" ", arguments), logger);
+			if (result != 0)
 			{
-				throw new BuildException("Error while running Rsync (exit code {0})", Result);
+				throw new BuildException("Error while running Rsync (exit code {0})", result);
 			}
 		}
 
 		/// <summary>
 		/// Upload a single file to the remote
 		/// </summary>
-		/// <param name="LocalDirectory">The base directory to copy</param>
-		/// <param name="RemoteDirectory">The remote directory</param>
-		/// <param name="LocalFileList">The file to upload</param>
-		/// <param name="Logger">Logger for output</param>
-		void UploadFiles(DirectoryReference LocalDirectory, string RemoteDirectory, FileReference LocalFileList, ILogger Logger)
+		/// <param name="localDirectory">The base directory to copy</param>
+		/// <param name="remoteDirectory">The remote directory</param>
+		/// <param name="localFileList">The file to upload</param>
+		/// <param name="logger">Logger for output</param>
+		void UploadFiles(DirectoryReference localDirectory, string remoteDirectory, FileReference localFileList, ILogger logger)
 		{
-			List<string> Arguments = RsyncArgumentsForUpload(BasicRsyncArguments, RemoteDirectory);
-			Arguments.Add(String.Format("--files-from=\"{0}\"", GetLocalCygwinPath(LocalFileList)));
-			Arguments.Add(String.Format("\"{0}/\"", GetLocalCygwinPath(LocalDirectory)));
-			Arguments.Add(String.Format("\"{0}@{1}\":'{2}/'", UserName, ServerName, RemoteDirectory));
-			Arguments.Add("-q");
+			List<string> arguments = RsyncArgumentsForUpload(_basicRsyncArguments, remoteDirectory);
+			arguments.Add(String.Format("--files-from=\"{0}\"", GetLocalCygwinPath(localFileList)));
+			arguments.Add(String.Format("\"{0}/\"", GetLocalCygwinPath(localDirectory)));
+			arguments.Add(String.Format("\"{0}@{1}\":'{2}/'", UserName, ServerName, remoteDirectory));
+			arguments.Add("-q");
 
-			int Result = Rsync(String.Join(" ", Arguments), Logger);
-			if (Result != 0)
+			int result = Rsync(String.Join(" ", arguments), logger);
+			if (result != 0)
 			{
-				throw new BuildException("Error while running Rsync (exit code {0})", Result);
+				throw new BuildException("Error while running Rsync (exit code {0})", result);
 			}
 		}
 
 		/// <summary>
 		/// Upload a single directory to the remote
 		/// </summary>
-		/// <param name="LocalDirectory">The local directory to upload</param>
-		/// <param name="Logger">Logger for output</param>
-		void UploadDirectory(DirectoryReference LocalDirectory, ILogger Logger)
+		/// <param name="localDirectory">The local directory to upload</param>
+		/// <param name="logger">Logger for output</param>
+		void UploadDirectory(DirectoryReference localDirectory, ILogger logger)
 		{
-			string RemoteDirectory = GetRemotePath(LocalDirectory);
+			string remoteDirectory = GetRemotePath(localDirectory);
 
-			List<string> Arguments = RsyncArgumentsForUpload(CommonRsyncArguments, RemoteDirectory);
-			Arguments.Add(String.Format("\"{0}/\"", GetLocalCygwinPath(LocalDirectory)));
-			Arguments.Add(String.Format("\"{0}@{1}\":'{2}/'", UserName, ServerName, RemoteDirectory));
-			Arguments.Add("-q");
+			List<string> arguments = RsyncArgumentsForUpload(_commonRsyncArguments, remoteDirectory);
+			arguments.Add(String.Format("\"{0}/\"", GetLocalCygwinPath(localDirectory)));
+			arguments.Add(String.Format("\"{0}@{1}\":'{2}/'", UserName, ServerName, remoteDirectory));
+			arguments.Add("-q");
 
-			int Result = Rsync(String.Join(" ", Arguments), Logger);
-			if (Result != 0)
+			int result = Rsync(String.Join(" ", arguments), logger);
+			if (result != 0)
 			{
-				throw new BuildException("Error while running Rsync (exit code {0})", Result);
+				throw new BuildException("Error while running Rsync (exit code {0})", result);
 			}
 		}
 
 		/// <summary>
 		/// Uploads a directory to the remote using a specific filter list
 		/// </summary>
-		/// <param name="LocalDirectory">The local directory to copy from</param>
-		/// <param name="RemoteDirectory">The remote directory to copy to</param>
-		/// <param name="FilterLocations">List of paths to filter</param>
-		/// <param name="Logger">Logger for output</param>
-		void UploadDirectory(DirectoryReference LocalDirectory, string RemoteDirectory, List<FileReference> FilterLocations, ILogger Logger)
+		/// <param name="localDirectory">The local directory to copy from</param>
+		/// <param name="remoteDirectory">The remote directory to copy to</param>
+		/// <param name="filterLocations">List of paths to filter</param>
+		/// <param name="logger">Logger for output</param>
+		void UploadDirectory(DirectoryReference localDirectory, string remoteDirectory, List<FileReference> filterLocations, ILogger logger)
 		{
-			List<string> Arguments = RsyncArgumentsForUpload(CommonRsyncArguments, RemoteDirectory);
-			foreach (FileReference FilterLocation in FilterLocations)
+			List<string> arguments = RsyncArgumentsForUpload(_commonRsyncArguments, remoteDirectory);
+			foreach (FileReference filterLocation in filterLocations)
 			{
-				Arguments.Add(String.Format("--filter=\"merge {0}\"", GetLocalCygwinPath(FilterLocation)));
+				arguments.Add(String.Format("--filter=\"merge {0}\"", GetLocalCygwinPath(filterLocation)));
 			}
-			Arguments.Add("--exclude='*'");
-			Arguments.Add(String.Format("\"{0}/\"", GetLocalCygwinPath(LocalDirectory)));
-			Arguments.Add(String.Format("\"{0}@{1}\":'{2}/'", UserName, ServerName, RemoteDirectory));
+			arguments.Add("--exclude='*'");
+			arguments.Add(String.Format("\"{0}/\"", GetLocalCygwinPath(localDirectory)));
+			arguments.Add(String.Format("\"{0}@{1}\":'{2}/'", UserName, ServerName, remoteDirectory));
 
-			int Result = Rsync(String.Join(" ", Arguments), Logger);
-			if (Result != 0)
+			int result = Rsync(String.Join(" ", arguments), logger);
+			if (result != 0)
 			{
-				throw new BuildException("Error while running Rsync (exit code {0})", Result);
+				throw new BuildException("Error while running Rsync (exit code {0})", result);
 			}
 		}
 
 		/// <summary>
 		/// Upload all the files in the workspace for the current project
 		/// </summary>
-		void UploadWorkspace(DirectoryReference TempDir, ILogger Logger)
+		void UploadWorkspace(DirectoryReference tempDir, ILogger logger)
 		{
 			// Path to the scripts to be uploaded
-			FileReference ScriptPathsFileName = FileReference.Combine(Unreal.EngineDirectory, "Build", "Rsync", "RsyncEngineScripts.txt");
+			FileReference scriptPathsFileName = FileReference.Combine(Unreal.EngineDirectory, "Build", "Rsync", "RsyncEngineScripts.txt");
 
 			// Read the list of scripts to be uploaded
-			List<string> ScriptPaths = [];
-			foreach (string Line in FileReference.ReadAllLines(ScriptPathsFileName))
+			List<string> scriptPaths = [];
+			foreach (string line in FileReference.ReadAllLines(scriptPathsFileName))
 			{
-				string FileToUpload = Line.Trim();
-				if (FileToUpload.Length > 0 && FileToUpload[0] != '#')
+				string fileToUpload = line.Trim();
+				if (fileToUpload.Length > 0 && fileToUpload[0] != '#')
 				{
-					ScriptPaths.Add(FileToUpload);
+					scriptPaths.Add(fileToUpload);
 				}
 			}
 
 			// Fixup the line endings
-			List<FileReference> TargetFiles = [];
-			foreach (string ScriptPath in ScriptPaths)
+			List<FileReference> targetFiles = [];
+			foreach (string scriptPath in scriptPaths)
 			{
-				FileReference SourceFile = FileReference.Combine(Unreal.EngineDirectory, ScriptPath.TrimStart('/'));
-				if (!FileReference.Exists(SourceFile))
+				FileReference sourceFile = FileReference.Combine(Unreal.EngineDirectory, scriptPath.TrimStart('/'));
+				if (!FileReference.Exists(sourceFile))
 				{
-					throw new BuildException("Missing script required for remote upload: {0}", SourceFile);
+					throw new BuildException("Missing script required for remote upload: {0}", sourceFile);
 				}
 
-				FileReference TargetFile = FileReference.Combine(TempDir, SourceFile.MakeRelativeTo(Unreal.EngineDirectory));
-				if (!FileReference.Exists(TargetFile) || FileReference.GetLastWriteTimeUtc(TargetFile) < FileReference.GetLastWriteTimeUtc(SourceFile))
+				FileReference targetFile = FileReference.Combine(tempDir, sourceFile.MakeRelativeTo(Unreal.EngineDirectory));
+				if (!FileReference.Exists(targetFile) || FileReference.GetLastWriteTimeUtc(targetFile) < FileReference.GetLastWriteTimeUtc(sourceFile))
 				{
-					DirectoryReference.CreateDirectory(TargetFile.Directory);
-					string ScriptText = FileReference.ReadAllText(SourceFile);
-					FileReference.WriteAllText(TargetFile, ScriptText.Replace("\r\n", "\n", StringComparison.Ordinal));
+					DirectoryReference.CreateDirectory(targetFile.Directory);
+					string scriptText = FileReference.ReadAllText(sourceFile);
+					FileReference.WriteAllText(targetFile, scriptText.Replace("\r\n", "\n", StringComparison.Ordinal));
 				}
-				TargetFiles.Add(TargetFile);
+				targetFiles.Add(targetFile);
 			}
 
 			// Write a file that protects all the scripts from being overridden by the standard engine filters
-			FileReference ScriptProtectList = FileReference.Combine(TempDir, "RsyncEngineScripts-Protect.txt");
-			using (StreamWriter Writer = new(ScriptProtectList.FullName))
+			FileReference scriptProtectList = FileReference.Combine(tempDir, "RsyncEngineScripts-Protect.txt");
+			using (StreamWriter writer = new(scriptProtectList.FullName))
 			{
-				foreach (string ScriptPath in ScriptPaths)
+				foreach (string scriptPath in scriptPaths)
 				{
-					Writer.WriteLine("protect {0}", ScriptPath);
+					writer.WriteLine("protect {0}", scriptPath);
 				}
 			}
 
 			// Upload these files to the remote
-			Logger.LogInformation("[Remote] Uploading scripts...");
-			UploadFiles(TempDir, GetRemotePath(Unreal.EngineDirectory), ScriptPathsFileName, Logger);
+			logger.LogInformation("[Remote] Uploading scripts...");
+			UploadFiles(tempDir, GetRemotePath(Unreal.EngineDirectory), scriptPathsFileName, logger);
 
 			// Upload the config files
-			Logger.LogInformation("[Remote] Uploading config files...");
-			UploadFile(XmlConfig.CacheFile!, Logger);
+			logger.LogInformation("[Remote] Uploading config files...");
+			UploadFile(XmlConfig.CacheFile!, logger);
 
 			// Upload the engine files
-			List<FileReference> EngineFilters = [ScriptProtectList];
+			List<FileReference> engineFilters = [scriptProtectList];
 			if (Unreal.IsEngineInstalled())
 			{
-				EngineFilters.Add(FileReference.Combine(Unreal.EngineDirectory, "Build", "Rsync", "RsyncEngineInstalled.txt"));
+				engineFilters.Add(FileReference.Combine(Unreal.EngineDirectory, "Build", "Rsync", "RsyncEngineInstalled.txt"));
 
 				// Upload MarketplaceRules.dll (if it exists) when in InstallBuild. The path is specified in RulesCompiler::CreateMarketplaceRulesAssembly()
-				DirectoryReference MarketplaceEngineDir = DirectoryReference.Combine(Unreal.WritableEngineDirectory, "Intermediate", "Build", "BuildRules");
-				if (DirectoryReference.Exists(MarketplaceEngineDir))
+				DirectoryReference marketplaceEngineDir = DirectoryReference.Combine(Unreal.WritableEngineDirectory, "Intermediate", "Build", "BuildRules");
+				if (DirectoryReference.Exists(marketplaceEngineDir))
 				{
-					Logger.LogInformation("[Remote] Uploading MarketplaceRules Engine files located in {MarketplaceEngineDir}", MarketplaceEngineDir);
-					UploadDirectory(MarketplaceEngineDir, Logger);
+					logger.LogInformation("[Remote] Uploading MarketplaceRules Engine files located in {MarketplaceEngineDir}", marketplaceEngineDir);
+					UploadDirectory(marketplaceEngineDir, logger);
 				}
 			}
-			EngineFilters.Add(FileReference.Combine(Unreal.EngineDirectory, "Build", "Rsync", "RsyncEngine.txt"));
+			engineFilters.Add(FileReference.Combine(Unreal.EngineDirectory, "Build", "Rsync", "RsyncEngine.txt"));
 
-			Logger.LogInformation("[Remote] Uploading engine files...");
-			UploadDirectory(Unreal.EngineDirectory, GetRemotePath(Unreal.EngineDirectory), EngineFilters, Logger);
+			logger.LogInformation("[Remote] Uploading engine files...");
+			UploadDirectory(Unreal.EngineDirectory, GetRemotePath(Unreal.EngineDirectory), engineFilters, logger);
 
 			// Upload the project files
-			DirectoryReference? ProjectDir = null;
-			if (ProjectFile != null && !ProjectFile.IsUnderDirectory(Unreal.EngineDirectory))
+			DirectoryReference? projectDir = null;
+			if (_projectFile != null && !_projectFile.IsUnderDirectory(Unreal.EngineDirectory))
 			{
-				ProjectDir = ProjectFile.Directory;
+				projectDir = _projectFile.Directory;
 			}
 			else if (!String.IsNullOrEmpty(UnrealBuildTool.GetRemoteIniPath()))
 			{
-				ProjectDir = new DirectoryReference(UnrealBuildTool.GetRemoteIniPath()!);
-				if (ProjectDir.IsUnderDirectory(Unreal.EngineDirectory))
+				projectDir = new DirectoryReference(UnrealBuildTool.GetRemoteIniPath()!);
+				if (projectDir.IsUnderDirectory(Unreal.EngineDirectory))
 				{
-					ProjectDir = null;
+					projectDir = null;
 				}
 			}
-			if (ProjectDir != null)
+			if (projectDir != null)
 			{
-				List<FileReference> ProjectFilters = [];
+				List<FileReference> projectFilters = [];
 
-				FileReference CustomFilter = FileReference.Combine(ProjectDir, "Build", "Rsync", "RsyncProject.txt");
-				if (FileReference.Exists(CustomFilter))
+				FileReference customFilter = FileReference.Combine(projectDir, "Build", "Rsync", "RsyncProject.txt");
+				if (FileReference.Exists(customFilter))
 				{
-					ProjectFilters.Add(CustomFilter);
+					projectFilters.Add(customFilter);
 				}
-				ProjectFilters.Add(FileReference.Combine(Unreal.EngineDirectory, "Build", "Rsync", "RsyncProject.txt"));
+				projectFilters.Add(FileReference.Combine(Unreal.EngineDirectory, "Build", "Rsync", "RsyncProject.txt"));
 
-				Logger.LogInformation("[Remote] Uploading project files...");
-				UploadDirectory(ProjectDir, GetRemotePath(ProjectDir), ProjectFilters, Logger);
+				logger.LogInformation("[Remote] Uploading project files...");
+				UploadDirectory(projectDir, GetRemotePath(projectDir), projectFilters, logger);
 			}
 
-			if (AdditionalPaths != null)
+			if (_additionalPaths != null)
 			{
-				foreach (DirectoryReference AdditionalPath in AdditionalPaths)
+				foreach (DirectoryReference additionalPath in _additionalPaths)
 				{
-					List<FileReference> CustomFilters = [];
+					List<FileReference> customFilters = [];
 
-					FileReference CustomFilter = FileReference.Combine(AdditionalPath, "Build", "Rsync", "RsyncProject.txt");
-					if (FileReference.Exists(CustomFilter))
+					FileReference customFilter = FileReference.Combine(additionalPath, "Build", "Rsync", "RsyncProject.txt");
+					if (FileReference.Exists(customFilter))
 					{
-						CustomFilters.Add(CustomFilter);
+						customFilters.Add(customFilter);
 					}
-					CustomFilters.Add(FileReference.Combine(Unreal.EngineDirectory, "Build", "Rsync", "RsyncProject.txt"));
+					customFilters.Add(FileReference.Combine(Unreal.EngineDirectory, "Build", "Rsync", "RsyncProject.txt"));
 
-					Logger.LogInformation("[Remote] Uploading additional path files [{Dir}]...", AdditionalPath);
-					UploadDirectory(AdditionalPath, GetRemotePath(AdditionalPath), CustomFilters, Logger);
+					logger.LogInformation("[Remote] Uploading additional path files [{Dir}]...", additionalPath);
+					UploadDirectory(additionalPath, GetRemotePath(additionalPath), customFilters, logger);
 				}
 			}
 
-			Execute("/", String.Format("rm -rf {0}/Intermediate/IOS/*.plist", GetRemotePath(Unreal.EngineDirectory)), Logger, true);
-			Execute("/", String.Format("rm -rf {0}/Intermediate/TVOS/*.plist", GetRemotePath(Unreal.EngineDirectory)), Logger, true);
-			if (ProjectFile != null)
+			Execute("/", String.Format("rm -rf {0}/Intermediate/IOS/*.plist", GetRemotePath(Unreal.EngineDirectory)), logger, true);
+			Execute("/", String.Format("rm -rf {0}/Intermediate/TVOS/*.plist", GetRemotePath(Unreal.EngineDirectory)), logger, true);
+			if (_projectFile != null)
 			{
-				Execute("/", String.Format("rm -rf {0}/Intermediate/IOS/*.plist", GetRemotePath(ProjectFile.Directory)), Logger, true);
-				Execute("/", String.Format("rm -rf {0}/Intermediate/TVOS/*.plist", GetRemotePath(ProjectFile.Directory)), Logger, true);
+				Execute("/", String.Format("rm -rf {0}/Intermediate/IOS/*.plist", GetRemotePath(_projectFile.Directory)), logger, true);
+				Execute("/", String.Format("rm -rf {0}/Intermediate/TVOS/*.plist", GetRemotePath(_projectFile.Directory)), logger, true);
 			}
 
 			// Convert CRLF to LF for all shell scripts
-			Execute(RemoteBaseDir, String.Format("for i in {0}/Build/BatchFiles/Mac/*.sh; do mv $i $i.crlf; tr -d '\r' < $i.crlf > $i; done", EscapeShellArgument(GetRemotePath(Unreal.EngineDirectory))), Logger);
+			Execute(_remoteBaseDir, String.Format("for i in {0}/Build/BatchFiles/Mac/*.sh; do mv $i $i.crlf; tr -d '\r' < $i.crlf > $i; done", EscapeShellArgument(GetRemotePath(Unreal.EngineDirectory))), logger);
 
 			// Fixup permissions on any shell scripts
-			Execute(RemoteBaseDir, String.Format("chmod +x {0}/Build/BatchFiles/Mac/*.sh", EscapeShellArgument(GetRemotePath(Unreal.EngineDirectory))), Logger);
+			Execute(_remoteBaseDir, String.Format("chmod +x {0}/Build/BatchFiles/Mac/*.sh", EscapeShellArgument(GetRemotePath(Unreal.EngineDirectory))), logger);
 		}
 
 		/// <summary>
 		/// Downloads a single file from the remote
 		/// </summary>
-		/// <param name="LocalFile">The file to download</param>
-		/// <param name="Logger">Logger for output</param>
-		void DownloadFile(FileReference LocalFile, ILogger Logger)
+		/// <param name="localFile">The file to download</param>
+		/// <param name="logger">Logger for output</param>
+		void DownloadFile(FileReference localFile, ILogger logger)
 		{
-			RemoteMapping? Mapping = Mappings.FirstOrDefault(x => LocalFile.IsUnderDirectory(x.LocalDirectory));
-			if (Mapping == null)
+			RemoteMapping? mapping = _mappings.FirstOrDefault(x => localFile.IsUnderDirectory(x.LocalDirectory));
+			if (mapping == null)
 			{
-				throw new BuildException("File for download '{0}' is not under any mapped directory.", LocalFile);
+				throw new BuildException("File for download '{0}' is not under any mapped directory.", localFile);
 			}
 
-			List<string> Arguments = RsyncArgumentsForDownload(CommonRsyncArguments);
-			Arguments.Add(String.Format("\"{0}@{1}\":'{2}/{3}'", UserName, ServerName, Mapping.RemoteDirectory, LocalFile.MakeRelativeTo(Mapping.LocalDirectory).Replace('\\', '/')));
-			Arguments.Add(String.Format("\"{0}/\"", GetLocalCygwinPath(LocalFile.Directory)));
-			Arguments.Add("-q");
+			List<string> arguments = RsyncArgumentsForDownload(_commonRsyncArguments);
+			arguments.Add(String.Format("\"{0}@{1}\":'{2}/{3}'", UserName, ServerName, mapping.RemoteDirectory, localFile.MakeRelativeTo(mapping.LocalDirectory).Replace('\\', '/')));
+			arguments.Add(String.Format("\"{0}/\"", GetLocalCygwinPath(localFile.Directory)));
+			arguments.Add("-q");
 
-			int Result = Rsync(String.Join(" ", Arguments), Logger);
-			if (Result != 0)
+			int result = Rsync(String.Join(" ", arguments), logger);
+			if (result != 0)
 			{
-				throw new BuildException("Unable to download '{0}' from the remote Mac (exit code {1}).", LocalFile, Result);
+				throw new BuildException("Unable to download '{0}' from the remote Mac (exit code {1}).", localFile, result);
 			}
 		}
 
 		/// <summary>
 		/// Download multiple files from the remote Mac
 		/// </summary>
-		/// <param name="Files">List of local files to download</param>
-		/// <param name="Logger">Logger for output</param>
-		void DownloadFiles(IEnumerable<FileReference> Files, ILogger Logger)
+		/// <param name="files">List of local files to download</param>
+		/// <param name="logger">Logger for output</param>
+		void DownloadFiles(IEnumerable<FileReference> files, ILogger logger)
 		{
-			List<FileReference>[] FileGroups = new List<FileReference>[Mappings.Count];
-			for (int Idx = 0; Idx < Mappings.Count; Idx++)
+			List<FileReference>[] fileGroups = new List<FileReference>[_mappings.Count];
+			for (int idx = 0; idx < _mappings.Count; idx++)
 			{
-				FileGroups[Idx] = [];
+				fileGroups[idx] = [];
 			}
-			foreach (FileReference File in Files)
+			foreach (FileReference file in files)
 			{
-				int MappingIdx = Mappings.FindIndex(x => File.IsUnderDirectory(x.LocalDirectory));
-				if (MappingIdx == -1)
+				int mappingIdx = _mappings.FindIndex(x => file.IsUnderDirectory(x.LocalDirectory));
+				if (mappingIdx == -1)
 				{
-					throw new BuildException("File for download '{0}' is not under the engine or project directory.", File);
+					throw new BuildException("File for download '{0}' is not under the engine or project directory.", file);
 				}
-				FileGroups[MappingIdx].Add(File);
+				fileGroups[mappingIdx].Add(file);
 			}
-			for (int Idx = 0; Idx < Mappings.Count; Idx++)
+			for (int idx = 0; idx < _mappings.Count; idx++)
 			{
-				if (FileGroups[Idx].Count > 0)
+				if (fileGroups[idx].Count > 0)
 				{
-					FileReference DownloadListLocation = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "Rsync", "Download.txt");
-					DirectoryReference.CreateDirectory(DownloadListLocation.Directory);
-					FileReference.WriteAllLines(DownloadListLocation, FileGroups[Idx].Select(x => x.MakeRelativeTo(Mappings[Idx].LocalDirectory).Replace('\\', '/')));
+					FileReference downloadListLocation = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "Rsync", "Download.txt");
+					DirectoryReference.CreateDirectory(downloadListLocation.Directory);
+					FileReference.WriteAllLines(downloadListLocation, fileGroups[idx].Select(x => x.MakeRelativeTo(_mappings[idx].LocalDirectory).Replace('\\', '/')));
 
-					List<string> Arguments = RsyncArgumentsForDownload(CommonRsyncArguments);
-					Arguments.Add(String.Format("--files-from=\"{0}\"", GetLocalCygwinPath(DownloadListLocation)));
-					Arguments.Add(String.Format("\"{0}@{1}\":'{2}/'", UserName, ServerName, Mappings[Idx].RemoteDirectory));
-					Arguments.Add(String.Format("\"{0}/\"", GetLocalCygwinPath(Mappings[Idx].LocalDirectory)));
+					List<string> arguments = RsyncArgumentsForDownload(_commonRsyncArguments);
+					arguments.Add(String.Format("--files-from=\"{0}\"", GetLocalCygwinPath(downloadListLocation)));
+					arguments.Add(String.Format("\"{0}@{1}\":'{2}/'", UserName, ServerName, _mappings[idx].RemoteDirectory));
+					arguments.Add(String.Format("\"{0}/\"", GetLocalCygwinPath(_mappings[idx].LocalDirectory)));
 
-					int Result = Rsync(String.Join(" ", Arguments), Logger);
-					if (Result != 0)
+					int result = Rsync(String.Join(" ", arguments), logger);
+					if (result != 0)
 					{
-						throw new BuildException("Unable to download files from remote Mac (exit code {0})", Result);
+						throw new BuildException("Unable to download files from remote Mac (exit code {0})", result);
 					}
 				}
 			}
@@ -1184,78 +1184,78 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Checks whether a directory exists on the remote machine
 		/// </summary>
-		/// <param name="LocalDirectory">Path to the directory on the local machine</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="localDirectory">Path to the directory on the local machine</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>True if the remote directory exists</returns>
-		private bool RemoteDirectoryExists(DirectoryReference LocalDirectory, ILogger Logger)
+		private bool RemoteDirectoryExists(DirectoryReference localDirectory, ILogger logger)
 		{
-			string RemoteDirectory = GetRemotePath(LocalDirectory);
-			return Execute(Unreal.RootDirectory, String.Format("[ -d {0} ]", EscapeShellArgument(RemoteDirectory)), Logger) == 0;
+			string remoteDirectory = GetRemotePath(localDirectory);
+			return Execute(Unreal.RootDirectory, String.Format("[ -d {0} ]", EscapeShellArgument(remoteDirectory)), logger) == 0;
 		}
 
 		/// <summary>
 		/// Download a directory from the remote Mac
 		/// </summary>
-		/// <param name="LocalDirectory">Directory to download</param>
-		/// <param name="Logger">Logger for output</param>
-		private void DownloadDirectory(DirectoryReference LocalDirectory, ILogger Logger)
+		/// <param name="localDirectory">Directory to download</param>
+		/// <param name="logger">Logger for output</param>
+		private void DownloadDirectory(DirectoryReference localDirectory, ILogger logger)
 		{
-			DirectoryReference.CreateDirectory(LocalDirectory);
+			DirectoryReference.CreateDirectory(localDirectory);
 
-			string RemoteDirectory = GetRemotePath(LocalDirectory);
+			string remoteDirectory = GetRemotePath(localDirectory);
 
-			List<string> Arguments = RsyncArgumentsForDownload(CommonRsyncArguments);
-			Arguments.Add(String.Format("\"{0}@{1}\":'{2}/'", UserName, ServerName, RemoteDirectory));
-			Arguments.Add(String.Format("\"{0}/\"", GetLocalCygwinPath(LocalDirectory)));
+			List<string> arguments = RsyncArgumentsForDownload(_commonRsyncArguments);
+			arguments.Add(String.Format("\"{0}@{1}\":'{2}/'", UserName, ServerName, remoteDirectory));
+			arguments.Add(String.Format("\"{0}/\"", GetLocalCygwinPath(localDirectory)));
 
-			int Result = Rsync(String.Join(" ", Arguments), Logger);
-			if (Result != 0)
+			int result = Rsync(String.Join(" ", arguments), logger);
+			if (result != 0)
 			{
-				throw new BuildException("Unable to download '{0}' from the remote Mac (exit code {1}).", LocalDirectory, Result);
+				throw new BuildException("Unable to download '{0}' from the remote Mac (exit code {1}).", localDirectory, result);
 			}
 		}
 
 		/// <summary>
 		/// Execute Rsync
 		/// </summary>
-		/// <param name="Arguments">Arguments for the Rsync command</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="arguments">Arguments for the Rsync command</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>Exit code from Rsync</returns>
-		private int Rsync(string Arguments, ILogger Logger)
+		private int Rsync(string arguments, ILogger logger)
 		{
-			using (Process RsyncProcess = new())
+			using (Process rsyncProcess = new())
 			{
-				DataReceivedEventHandler OutputHandler = (E, Args) => { RsyncOutput(Args, false, Logger); };
-				DataReceivedEventHandler ErrorHandler = (E, Args) => { RsyncOutput(Args, true, Logger); };
+				DataReceivedEventHandler outputHandler = (e, args) => { RsyncOutput(args, false, logger); };
+				DataReceivedEventHandler errorHandler = (e, args) => { RsyncOutput(args, true, logger); };
 
-				RsyncProcess.StartInfo.FileName = RsyncExe.FullName;
-				RsyncProcess.StartInfo.Arguments = Arguments;
-				RsyncProcess.StartInfo.WorkingDirectory = SshExe.Directory.FullName;
-				RsyncProcess.OutputDataReceived += OutputHandler;
-				RsyncProcess.ErrorDataReceived += ErrorHandler;
+				rsyncProcess.StartInfo.FileName = _rsyncExe.FullName;
+				rsyncProcess.StartInfo.Arguments = arguments;
+				rsyncProcess.StartInfo.WorkingDirectory = _sshExe.Directory.FullName;
+				rsyncProcess.OutputDataReceived += outputHandler;
+				rsyncProcess.ErrorDataReceived += errorHandler;
 
-				Logger.LogDebug("[Rsync] {File} {Args}", Utils.MakePathSafeToUseWithCommandLine(RsyncProcess.StartInfo.FileName), RsyncProcess.StartInfo.Arguments);
-				return Utils.RunLocalProcess(RsyncProcess);
+				logger.LogDebug("[Rsync] {File} {Args}", Utils.MakePathSafeToUseWithCommandLine(rsyncProcess.StartInfo.FileName), rsyncProcess.StartInfo.Arguments);
+				return Utils.RunLocalProcess(rsyncProcess);
 			}
 		}
 
 		/// <summary>
 		/// Handles data output by rsync
 		/// </summary>
-		/// <param name="Args">The received data</param>e
+		/// <param name="args">The received data</param>e
 		/// <param name="bStdErr">whether the data was received on stderr</param>
-		/// <param name="Logger">Logger for output</param>
-		private static void RsyncOutput(DataReceivedEventArgs Args, bool bStdErr, ILogger Logger)
+		/// <param name="logger">Logger for output</param>
+		private static void RsyncOutput(DataReceivedEventArgs args, bool bStdErr, ILogger logger)
 		{
-			if (Args.Data != null)
+			if (args.Data != null)
 			{
 				if (bStdErr)
 				{
-					Logger.LogError("  {Output}", Args.Data);
+					logger.LogError("  {Output}", args.Data);
 				}
 				else
 				{
-					Logger.LogInformation("  {Output}", Args.Data);
+					logger.LogInformation("  {Output}", args.Data);
 				}
 			}
 		}
@@ -1263,64 +1263,64 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Execute a command on the remote in the remote equivalent of a local directory
 		/// </summary>
-		/// <param name="WorkingDir"></param>
-		/// <param name="Command"></param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="workingDir"></param>
+		/// <param name="command"></param>
+		/// <param name="logger">Logger for output</param>
 		/// <param name="bSilent"></param>
 		/// <returns></returns>
-		public int Execute(DirectoryReference WorkingDir, string Command, ILogger Logger, bool bSilent = false)
+		public int Execute(DirectoryReference workingDir, string command, ILogger logger, bool bSilent = false)
 		{
-			return Execute(GetRemotePath(WorkingDir), Command, Logger, bSilent);
+			return Execute(GetRemotePath(workingDir), command, logger, bSilent);
 		}
 
 		/// <summary>
 		/// Execute a remote command, capturing the output text
 		/// </summary>
-		/// <param name="WorkingDirectory">The remote working directory</param>
-		/// <param name="Command">Command to be executed</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="workingDirectory">The remote working directory</param>
+		/// <param name="command">Command to be executed</param>
+		/// <param name="logger">Logger for output</param>
 		/// <param name="bSilent">If true, logging is suppressed</param>
 		/// <returns></returns>
-		protected int Execute(string WorkingDirectory, string Command, ILogger Logger, bool bSilent = false)
+		protected int Execute(string workingDirectory, string command, ILogger logger, bool bSilent = false)
 		{
-			string FullCommand = String.Format("cd {0} && {1}", EscapeShellArgument(WorkingDirectory), Command);
-			using (Process SSHProcess = new())
+			string fullCommand = String.Format("cd {0} && {1}", EscapeShellArgument(workingDirectory), command);
+			using (Process sshProcess = new())
 			{
-				DataReceivedEventHandler OutputHandler = (E, Args) => { SshOutput(Args, false, Logger); };
-				DataReceivedEventHandler ErrorHandler = (E, Args) => { SshOutput(Args, true, Logger); };
+				DataReceivedEventHandler outputHandler = (e, args) => { SshOutput(args, false, logger); };
+				DataReceivedEventHandler errorHandler = (e, args) => { SshOutput(args, true, logger); };
 
-				SSHProcess.StartInfo.FileName = SshExe.FullName;
-				SSHProcess.StartInfo.WorkingDirectory = SshExe.Directory.FullName;
-				SSHProcess.StartInfo.Arguments = String.Format("{0} {1}", String.Join(" ", CommonSshArguments), FullCommand);
+				sshProcess.StartInfo.FileName = _sshExe.FullName;
+				sshProcess.StartInfo.WorkingDirectory = _sshExe.Directory.FullName;
+				sshProcess.StartInfo.Arguments = String.Format("{0} {1}", String.Join(" ", _commonSshArguments), fullCommand);
 				if (!bSilent)
 				{
-					SSHProcess.OutputDataReceived += OutputHandler;
-					SSHProcess.ErrorDataReceived += ErrorHandler;
+					sshProcess.OutputDataReceived += outputHandler;
+					sshProcess.ErrorDataReceived += errorHandler;
 				}
 
-				Logger.LogDebug("[SSH] {Exe} {Args}", Utils.MakePathSafeToUseWithCommandLine(SSHProcess.StartInfo.FileName), SSHProcess.StartInfo.Arguments);
-				return Utils.RunLocalProcess(SSHProcess);
+				logger.LogDebug("[SSH] {Exe} {Args}", Utils.MakePathSafeToUseWithCommandLine(sshProcess.StartInfo.FileName), sshProcess.StartInfo.Arguments);
+				return Utils.RunLocalProcess(sshProcess);
 			}
 		}
 
 		/// <summary>
 		/// Handler for output from running remote SSH commands
 		/// </summary>
-		/// <param name="Args"></param>
+		/// <param name="args"></param>
 		/// <param name="bStdErr">whether the data was received on stderr</param>
-		/// <param name="Logger">Logger for output</param>
-		private void SshOutput(DataReceivedEventArgs Args, bool bStdErr, ILogger Logger)
+		/// <param name="logger">Logger for output</param>
+		private void SshOutput(DataReceivedEventArgs args, bool bStdErr, ILogger logger)
 		{
-			if (Args.Data != null)
+			if (args.Data != null)
 			{
-				string FormattedOutput = ConvertRemotePathsToLocal(Args.Data);
+				string formattedOutput = ConvertRemotePathsToLocal(args.Data);
 				if (bStdErr)
 				{
-					Logger.LogError("  {Output}", FormattedOutput);
+					logger.LogError("  {Output}", formattedOutput);
 				}
 				else
 				{
-					Logger.LogInformation("  {Output}", FormattedOutput);
+					logger.LogInformation("  {Output}", formattedOutput);
 				}
 			}
 		}
@@ -1328,87 +1328,87 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Execute a remote command, capturing the output text
 		/// </summary>
-		/// <param name="Command">Command to be executed</param>
-		/// <param name="Logger">Logger for output</param>
-		/// <param name="Output">Receives the output text</param>
+		/// <param name="command">Command to be executed</param>
+		/// <param name="logger">Logger for output</param>
+		/// <param name="output">Receives the output text</param>
 		/// <returns></returns>
-		protected int ExecuteAndCaptureOutput(string Command, ILogger Logger, out StringBuilder Output)
+		protected int ExecuteAndCaptureOutput(string command, ILogger logger, out StringBuilder output)
 		{
-			StringBuilder FullCommand = new();
-			foreach (string CommonSshArgument in CommonSshArguments)
+			StringBuilder fullCommand = new();
+			foreach (string commonSshArgument in _commonSshArguments)
 			{
-				FullCommand.AppendFormat("{0} ", CommonSshArgument);
+				fullCommand.AppendFormat("{0} ", commonSshArgument);
 			}
-			FullCommand.Append(Command.Replace("\"", "\\\"", StringComparison.Ordinal));
+			fullCommand.Append(command.Replace("\"", "\\\"", StringComparison.Ordinal));
 
-			using (Process SSHProcess = new())
+			using (Process sshProcess = new())
 			{
-				Output = new StringBuilder();
+				output = new StringBuilder();
 
-				StringBuilder OutputLocal = Output;
-				DataReceivedEventHandler OutputHandler = (E, Args) =>
+				StringBuilder outputLocal = output;
+				DataReceivedEventHandler outputHandler = (e, args) =>
 				{
-					if (Args.Data != null)
+					if (args.Data != null)
 					{
-						OutputLocal.Append(Args.Data);
+						outputLocal.Append(args.Data);
 					}
 				};
 
-				SSHProcess.StartInfo.FileName = SshExe.FullName;
-				SSHProcess.StartInfo.WorkingDirectory = SshExe.Directory.FullName;
-				SSHProcess.StartInfo.Arguments = FullCommand.ToString();
-				SSHProcess.OutputDataReceived += OutputHandler;
-				SSHProcess.ErrorDataReceived += OutputHandler;
+				sshProcess.StartInfo.FileName = _sshExe.FullName;
+				sshProcess.StartInfo.WorkingDirectory = _sshExe.Directory.FullName;
+				sshProcess.StartInfo.Arguments = fullCommand.ToString();
+				sshProcess.OutputDataReceived += outputHandler;
+				sshProcess.ErrorDataReceived += outputHandler;
 
-				Logger.LogDebug("[SSH] {Exe} {Args}", Utils.MakePathSafeToUseWithCommandLine(SSHProcess.StartInfo.FileName), SSHProcess.StartInfo.Arguments);
-				return Utils.RunLocalProcess(SSHProcess);
+				logger.LogDebug("[SSH] {Exe} {Args}", Utils.MakePathSafeToUseWithCommandLine(sshProcess.StartInfo.FileName), sshProcess.StartInfo.Arguments);
+				return Utils.RunLocalProcess(sshProcess);
 			}
 		}
 
 		/// <summary>
 		/// Converts any remote paths within the given string to local format
 		/// </summary>
-		/// <param name="Text">The text containing strings to convert</param>
+		/// <param name="text">The text containing strings to convert</param>
 		/// <returns>The string with paths converted to local format</returns>
-		private string ConvertRemotePathsToLocal(string Text)
+		private string ConvertRemotePathsToLocal(string text)
 		{
 			// Try to match any source file with the remote base directory in front of it
-			string Pattern = String.Format("(?<![a-zA-Z=]){0}[^:]*\\.(?:cpp|inl|h|hpp|hh|txt)(?![a-zA-Z])", Regex.Escape(RemoteBaseDir));
+			string pattern = String.Format("(?<![a-zA-Z=]){0}[^:]*\\.(?:cpp|inl|h|hpp|hh|txt)(?![a-zA-Z])", Regex.Escape(_remoteBaseDir));
 
 			// Find the matches, and early out if there are none
-			MatchCollection Matches = Regex.Matches(Text, Pattern, RegexOptions.IgnoreCase);
-			if (Matches.Count == 0)
+			MatchCollection matches = Regex.Matches(text, pattern, RegexOptions.IgnoreCase);
+			if (matches.Count == 0)
 			{
-				return Text;
+				return text;
 			}
 
 			// Replace any remote paths with local ones
-			StringBuilder Result = new();
-			int StartIdx = 0;
-			foreach (Match? Match in Matches)
+			StringBuilder result = new();
+			int startIdx = 0;
+			foreach (Match? match in matches)
 			{
 				// Append the text leading up to this path
-				Result.Append(Text, StartIdx, Match!.Index - StartIdx);
+				result.Append(text, startIdx, match!.Index - startIdx);
 
 				// Try to convert the path
-				string Path = Match.Value;
-				foreach (RemoteMapping Mapping in Mappings)
+				string path = match.Value;
+				foreach (RemoteMapping mapping in _mappings)
 				{
-					if (Path.StartsWith(Mapping.RemoteDirectory, StringComparison.Ordinal))
+					if (path.StartsWith(mapping.RemoteDirectory, StringComparison.Ordinal))
 					{
-						Path = Mapping.LocalDirectory + Path[Mapping.RemoteDirectory.Length..].Replace('/', '\\');
+						path = mapping.LocalDirectory + path[mapping.RemoteDirectory.Length..].Replace('/', '\\');
 						break;
 					}
 				}
 
 				// Append the path to the output string
-				Result.Append(Path);
+				result.Append(path);
 
 				// Move past this match
-				StartIdx = Match.Index + Match.Length;
+				startIdx = match.Index + match.Length;
 			}
-			Result.Append(Text, StartIdx, Text.Length - StartIdx);
-			return Result.ToString();
+			result.Append(text, startIdx, text.Length - startIdx);
+			return result.ToString();
 		}
 	}
 }

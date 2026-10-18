@@ -300,7 +300,7 @@ namespace UnrealBuildTool
 #endif
 
 		const string ConfigCategoryPrefix = "StudioTelemetry.";
-		static readonly string? _hordeUrl = HordeEnvVars.HordeUrl?.ToString();
+		static readonly string? s_hordeUrl = HordeEnvVars.HordeUrl?.ToString();
 
 		// Lazy to defer resolution until an event is first sent
 		readonly Lazy<TelemetryMetadata> _metadata = new(() =>
@@ -361,7 +361,7 @@ namespace UnrealBuildTool
 			{
 				ConfigHierarchySection section = engineIni.FindSection(provider);
 				// If we are running via horde and UE_HORDE_URL is set, skip any horde providers, which will be added below
-				if (_hordeUrl != null && (!section.TryGetValue("APIKeyET", out string? apiKeyET) || apiKeyET.Contains("Horde", StringComparison.OrdinalIgnoreCase)))
+				if (s_hordeUrl != null && (!section.TryGetValue("APIKeyET", out string? apiKeyET) || apiKeyET.Contains("Horde", StringComparison.OrdinalIgnoreCase)))
 				{
 					continue;
 				}
@@ -369,7 +369,7 @@ namespace UnrealBuildTool
 			}
 
 			// Add matching horde provider if found
-			if (_hordeUrl != null)
+			if (s_hordeUrl != null)
 			{
 				AddMatchingHordeEndpointFromConfig(projectDir, logger);
 			}
@@ -383,7 +383,7 @@ namespace UnrealBuildTool
 			foreach (string provider in engineIni.SectionNames.Where(x => x.StartsWith(ConfigCategoryPrefix, StringComparison.Ordinal)))
 			{
 				ConfigHierarchySection section = engineIni.FindSection(provider);
-				if (section.TryGetValue("APIServerET", out string? apiServerET) && apiServerET.Equals(_hordeUrl, StringComparison.OrdinalIgnoreCase))
+				if (section.TryGetValue("APIServerET", out string? apiServerET) && apiServerET.Equals(s_hordeUrl, StringComparison.OrdinalIgnoreCase))
 				{
 					return AddEndpointFromConfigInternal(provider, section, logger);
 				}

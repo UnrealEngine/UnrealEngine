@@ -15,16 +15,16 @@ namespace UnrealBuildTool
 		public UEResXWriter(string InPath)
 		{
 
-			Filename = InPath;
-			Document = new XmlDocument();
-			Document.AppendChild(Document.CreateXmlDeclaration("1.0", "utf-8", null));
-			RootElement = Document.CreateElement("root");
-			Document.AppendChild(RootElement);
+			_filename = InPath;
+			_document = new XmlDocument();
+			_document.AppendChild(_document.CreateXmlDeclaration("1.0", "utf-8", null));
+			_rootElement = _document.CreateElement("root");
+			_document.AppendChild(_rootElement);
 
-			RootElement.AppendChild(CreateEntry("resmimetype", "text/microsoft-resx", null));
-			RootElement.AppendChild(CreateEntry("version", "2.0", null));
-			RootElement.AppendChild(CreateEntry("reader", typeof(UEResXReader).AssemblyQualifiedName!, null));
-			RootElement.AppendChild(CreateEntry("writer", typeof(UEResXWriter).AssemblyQualifiedName!, null));
+			_rootElement.AppendChild(CreateEntry("resmimetype", "text/microsoft-resx", null));
+			_rootElement.AppendChild(CreateEntry("version", "2.0", null));
+			_rootElement.AppendChild(CreateEntry("reader", typeof(UEResXReader).AssemblyQualifiedName!, null));
+			_rootElement.AppendChild(CreateEntry("writer", typeof(UEResXWriter).AssemblyQualifiedName!, null));
 		}
 
 		/// <summary>
@@ -32,7 +32,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public void Close()
 		{
-			Document.Save(Filename);
+			_document.Save(_filename);
 		}
 
 		/// <summary>
@@ -40,36 +40,36 @@ namespace UnrealBuildTool
 		/// </summary>
 		public void AddResource(string InName, string InValue)
 		{
-			RootElement.AppendChild(CreateEntry(InName, InValue, "preserve"));
+			_rootElement.AppendChild(CreateEntry(InName, InValue, "preserve"));
 		}
 
-		private XmlNode CreateEntry(string InName, string InValue, string? InSpace)
+		private XmlNode CreateEntry(string inName, string inValue, string? inSpace)
 		{
-			XmlElement Value = Document.CreateElement("value");
-			Value.InnerText = InValue;
+			XmlElement value = _document.CreateElement("value");
+			value.InnerText = inValue;
 
-			XmlElement Data = Document.CreateElement("data");
+			XmlElement data = _document.CreateElement("data");
 
 			{
-				XmlAttribute Attr = Document.CreateAttribute("name");
-				Attr.Value = InName;
-				Data.Attributes.Append(Attr);
+				XmlAttribute attr = _document.CreateAttribute("name");
+				attr.Value = inName;
+				data.Attributes.Append(attr);
 			}
 
-			if (!System.String.IsNullOrEmpty(InSpace))
+			if (!System.String.IsNullOrEmpty(inSpace))
 			{
-				XmlAttribute Attr = Document.CreateAttribute("xml:space");
-				Attr.Value = "preserve";
-				Data.Attributes.Append(Attr);
+				XmlAttribute attr = _document.CreateAttribute("xml:space");
+				attr.Value = "preserve";
+				data.Attributes.Append(attr);
 			}
 
-			Data.AppendChild(Value);
+			data.AppendChild(value);
 
-			return Data;
+			return data;
 		}
 
-		private readonly string Filename;
-		private readonly XmlDocument Document;
-		private readonly XmlElement RootElement;
+		private readonly string _filename;
+		private readonly XmlDocument _document;
+		private readonly XmlElement _rootElement;
 	}
 }

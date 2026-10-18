@@ -57,49 +57,49 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Adds all the actions into the hot reload state, so we can restore the action graph on next iteration
 		/// </summary>
-		/// <param name="ActionsToExecute">The actions being executed</param>
-		/// <param name="OldLocationToNewLocation">Mapping from file from their original location (either a previously hot-reloaded file, or an originally compiled file)</param>
-		public void CaptureActions(IEnumerable<LinkedAction> ActionsToExecute, Dictionary<FileReference, FileReference> OldLocationToNewLocation)
+		/// <param name="actionsToExecute">The actions being executed</param>
+		/// <param name="oldLocationToNewLocation">Mapping from file from their original location (either a previously hot-reloaded file, or an originally compiled file)</param>
+		public void CaptureActions(IEnumerable<LinkedAction> actionsToExecute, Dictionary<FileReference, FileReference> oldLocationToNewLocation)
 		{
 			// Build a mapping of all file items to their original location
-			Dictionary<FileReference, FileReference> HotReloadFileToOriginalFile = [];
-			foreach (KeyValuePair<FileReference, FileReference> Pair in OriginalFileToHotReloadFile)
+			Dictionary<FileReference, FileReference> hotReloadFileToOriginalFile = [];
+			foreach (KeyValuePair<FileReference, FileReference> pair in OriginalFileToHotReloadFile)
 			{
-				HotReloadFileToOriginalFile[Pair.Value] = Pair.Key;
+				hotReloadFileToOriginalFile[pair.Value] = pair.Key;
 			}
-			foreach (KeyValuePair<FileReference, FileReference> Pair in OldLocationToNewLocation)
+			foreach (KeyValuePair<FileReference, FileReference> pair in oldLocationToNewLocation)
 			{
-				FileReference? OriginalLocation;
-				if (!HotReloadFileToOriginalFile.TryGetValue(Pair.Key, out OriginalLocation))
+				FileReference? originalLocation;
+				if (!hotReloadFileToOriginalFile.TryGetValue(pair.Key, out originalLocation))
 				{
-					OriginalLocation = Pair.Key;
+					originalLocation = pair.Key;
 				}
-				HotReloadFileToOriginalFile[Pair.Value] = OriginalLocation;
+				hotReloadFileToOriginalFile[pair.Value] = originalLocation;
 			}
 
 			// Now filter out all the hot reload files and update the state
-			foreach (LinkedAction Action in ActionsToExecute)
+			foreach (LinkedAction action in actionsToExecute)
 			{
 				// Metadata doesn't change name but their content might change
 				// Example:
 				// UnrealEditor.modules will be patched by HotReload to include the updated module name with suffix
 				// When going back to regular build we need to restore the previous module name.
-				if (Action.ActionType == ActionType.WriteMetadata)
+				if (action.ActionType == ActionType.WriteMetadata)
 				{
-					foreach (FileItem FileItem in Action.ProducedItems)
+					foreach (FileItem fileItem in action.ProducedItems)
 					{
-						TemporaryFiles.Add(FileItem.Location);
+						TemporaryFiles.Add(fileItem.Location);
 					}
 				}
 				else
 				{
-					foreach (FileItem ProducedItem in Action.ProducedItems)
+					foreach (FileItem producedItem in action.ProducedItems)
 					{
-						FileReference? OriginalLocation;
-						if (HotReloadFileToOriginalFile.TryGetValue(ProducedItem.Location, out OriginalLocation))
+						FileReference? originalLocation;
+						if (hotReloadFileToOriginalFile.TryGetValue(producedItem.Location, out originalLocation))
 						{
-							OriginalFileToHotReloadFile[OriginalLocation] = ProducedItem.Location;
-							TemporaryFiles.Add(ProducedItem.Location);
+							OriginalFileToHotReloadFile[originalLocation] = producedItem.Location;
+							TemporaryFiles.Add(producedItem.Location);
 						}
 					}
 				}
@@ -109,48 +109,48 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Gets the location of the hot-reload state file for a particular target
 		/// </summary>
-		/// <param name="TargetDescriptor">Descriptor for the target</param>
+		/// <param name="targetDescriptor">Descriptor for the target</param>
 		/// <returns>Location of the hot reload state file</returns>
-		public static FileReference GetLocation(TargetDescriptor TargetDescriptor)
+		public static FileReference GetLocation(TargetDescriptor targetDescriptor)
 		{
-			return GetLocation(TargetDescriptor.ProjectFile, TargetDescriptor.Name, TargetDescriptor.Platform, TargetDescriptor.Configuration, TargetDescriptor.Architectures);
+			return GetLocation(targetDescriptor.ProjectFile, targetDescriptor.Name, targetDescriptor.Platform, targetDescriptor.Configuration, targetDescriptor.Architectures);
 		}
 
 		/// <summary>
 		/// Gets the location of the hot-reload state file for a particular target
 		/// </summary>
-		/// <param name="ProjectFile">Project containing the target</param>
-		/// <param name="TargetName">Name of the target</param>
-		/// <param name="Platform">Platform being built</param>
-		/// <param name="Configuration">Configuration being built</param>
-		/// <param name="Architectures">Architecture(s) being built</param>
+		/// <param name="projectFile">Project containing the target</param>
+		/// <param name="targetName">Name of the target</param>
+		/// <param name="platform">Platform being built</param>
+		/// <param name="configuration">Configuration being built</param>
+		/// <param name="architectures">Architecture(s) being built</param>
 		/// <returns>Location of the hot reload state file</returns>
-		public static FileReference GetLocation(FileReference? ProjectFile, string TargetName, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, UnrealArchitectures Architectures)
+		public static FileReference GetLocation(FileReference? projectFile, string targetName, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, UnrealArchitectures architectures)
 		{
-			DirectoryReference BaseDir = DirectoryReference.FromFile(ProjectFile) ?? Unreal.EngineDirectory;
-			return FileReference.Combine(BaseDir, UEBuildTarget.GetPlatformIntermediateFolder(Platform, Architectures, false), TargetName, Configuration.ToString(), "HotReloadState.json");
+			DirectoryReference baseDir = DirectoryReference.FromFile(projectFile) ?? Unreal.EngineDirectory;
+			return FileReference.Combine(baseDir, UEBuildTarget.GetPlatformIntermediateFolder(platform, architectures, false), targetName, configuration.ToString(), "HotReloadState.json");
 		}
 
 		/// <summary>
 		/// Read the hot reload state from the given location
 		/// </summary>
-		/// <param name="Location">Location to read from</param>
+		/// <param name="location">Location to read from</param>
 		/// <returns>New hot reload state instance</returns>
-		public static HotReloadState Load(FileReference Location)
+		public static HotReloadState Load(FileReference location)
 		{
-			using FileStream FileStream = FileReference.Open(Location, FileMode.Open, FileAccess.Read, FileShare.Read);
-			HotReloadState? MaybeState = JsonSerializer.Deserialize<HotReloadState>(FileStream);
-			return MaybeState ?? throw new BuildLogEventException("Hot reload state file '{FilePath}' was invalid", Location);
+			using FileStream fileStream = FileReference.Open(location, FileMode.Open, FileAccess.Read, FileShare.Read);
+			HotReloadState? maybeState = JsonSerializer.Deserialize<HotReloadState>(fileStream);
+			return maybeState ?? throw new BuildLogEventException("Hot reload state file '{FilePath}' was invalid", location);
 		}
 
 		/// <summary>
 		/// Writes the state to disk
 		/// </summary>
-		/// <param name="Location">Location to write to</param>
-		public void Save(FileReference Location)
+		/// <param name="location">Location to write to</param>
+		public void Save(FileReference location)
 		{
-			DirectoryReference.CreateDirectory(Location.Directory);
-			using FileStream stream = new(Location.FullName, FileMode.Create, FileAccess.Write);
+			DirectoryReference.CreateDirectory(location.Directory);
+			using FileStream stream = new(location.FullName, FileMode.Create, FileAccess.Write);
 			JsonSerializer.Serialize(stream, this);
 		}
 	}
@@ -177,28 +177,28 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Getts the default hot reload mode for the given target
 		/// </summary>
-		/// <param name="TargetDescriptor">The target being built</param>
-		/// <param name="Makefile">Makefile for the target</param>
-		/// <param name="BuildConfiguration">Global build configuration</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="targetDescriptor">The target being built</param>
+		/// <param name="makefile">Makefile for the target</param>
+		/// <param name="buildConfiguration">Global build configuration</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>Default hotreload mode</returns>
-		public static HotReloadMode GetDefaultMode(TargetDescriptor TargetDescriptor, TargetMakefile Makefile, BuildConfiguration BuildConfiguration, ILogger Logger)
+		public static HotReloadMode GetDefaultMode(TargetDescriptor targetDescriptor, TargetMakefile makefile, BuildConfiguration buildConfiguration, ILogger logger)
 		{
-			if (Makefile.TargetType == TargetType.Program)
+			if (makefile.TargetType == TargetType.Program)
 			{
 				return HotReloadMode.Disabled;
 			}
-			else if (TargetDescriptor.HotReloadModuleNameToSuffix.Count > 0 && TargetDescriptor.ForeignPlugin == null)
+			else if (targetDescriptor.HotReloadModuleNameToSuffix.Count > 0 && targetDescriptor.ForeignPlugin == null)
 			{
 				return HotReloadMode.FromEditor;
 			}
-			else if (BuildConfiguration.AllowHotReloadFromIDE && HotReload.ShouldDoHotReloadFromIDE(BuildConfiguration, TargetDescriptor, Logger))
+			else if (buildConfiguration.AllowHotReloadFromIDE && HotReload.ShouldDoHotReloadFromIDE(buildConfiguration, targetDescriptor, logger))
 			{
 				return HotReloadMode.FromIDE;
 			}
-			else if (TargetDescriptor.SpecificFilesToCompile.Count > 0 && IsLiveCodingSessionActive(Makefile, Logger))
+			else if (targetDescriptor.SpecificFilesToCompile.Count > 0 && IsLiveCodingSessionActive(makefile, logger))
 			{
-				Logger.LogWarning("Live coding session active. Actions will be limited to compilation of specified files.  Output will be sent to a temporary location.");
+				logger.LogWarning("Live coding session active. Actions will be limited to compilation of specified files.  Output will be sent to a temporary location.");
 				return HotReloadMode.LiveCodingPassThrough;
 			}
 			return HotReloadMode.Disabled;
@@ -207,66 +207,66 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Sets the appropriate hot reload mode for a target, and cleans up old state.
 		/// </summary>
-		/// <param name="TargetDescriptor">The target being built</param>
-		/// <param name="Makefile">Makefile for the target</param>
-		/// <param name="Actions">Actions for this target</param>
-		/// <param name="BuildConfiguration">Global build configuration</param>
-		/// <param name="Logger">Logger for output</param>
-		public static Dictionary<FileReference, FileReference>? Setup(TargetDescriptor TargetDescriptor, TargetMakefile Makefile, List<LinkedAction> Actions, BuildConfiguration BuildConfiguration, ILogger Logger)
+		/// <param name="targetDescriptor">The target being built</param>
+		/// <param name="makefile">Makefile for the target</param>
+		/// <param name="actions">Actions for this target</param>
+		/// <param name="buildConfiguration">Global build configuration</param>
+		/// <param name="logger">Logger for output</param>
+		public static Dictionary<FileReference, FileReference>? Setup(TargetDescriptor targetDescriptor, TargetMakefile makefile, List<LinkedAction> actions, BuildConfiguration buildConfiguration, ILogger logger)
 		{
-			Dictionary<FileReference, FileReference>? PatchedOldLocationToNewLocation = null;
+			Dictionary<FileReference, FileReference>? patchedOldLocationToNewLocation = null;
 
 			// Get the hot-reload mode
-			if (TargetDescriptor.HotReloadMode == HotReloadMode.LiveCoding || TargetDescriptor.HotReloadMode == HotReloadMode.LiveCodingPassThrough)
+			if (targetDescriptor.HotReloadMode == HotReloadMode.LiveCoding || targetDescriptor.HotReloadMode == HotReloadMode.LiveCodingPassThrough)
 			{
 				// In some instances such as packaged builds, we might not have hot reload modules names.
 				// We don't want to lose the live coding setting in that case.
 			}
-			else if (Makefile.HotReloadModuleNames.Count == 0)
+			else if (makefile.HotReloadModuleNames.Count == 0)
 			{
-				TargetDescriptor.HotReloadMode = HotReloadMode.Disabled;
+				targetDescriptor.HotReloadMode = HotReloadMode.Disabled;
 			}
-			else if (TargetDescriptor.HotReloadMode == HotReloadMode.Default)
+			else if (targetDescriptor.HotReloadMode == HotReloadMode.Default)
 			{
-				TargetDescriptor.HotReloadMode = GetDefaultMode(TargetDescriptor, Makefile, BuildConfiguration, Logger);
+				targetDescriptor.HotReloadMode = GetDefaultMode(targetDescriptor, makefile, buildConfiguration, logger);
 			}
 
 			// Apply the previous hot reload state
-			if (TargetDescriptor.HotReloadMode == HotReloadMode.Disabled)
+			if (targetDescriptor.HotReloadMode == HotReloadMode.Disabled)
 			{
 				// Make sure we're not doing a partial build from the editor (eg. compiling a new plugin)
-				if (TargetDescriptor.ForeignPlugin == null && TargetDescriptor.SpecificFilesToCompile.Count == 0)
+				if (targetDescriptor.ForeignPlugin == null && targetDescriptor.SpecificFilesToCompile.Count == 0)
 				{
 					// Delete the previous state file
-					FileReference StateFile = HotReloadState.GetLocation(TargetDescriptor);
-					HotReload.DeleteTemporaryFiles(StateFile, Logger);
+					FileReference stateFile = HotReloadState.GetLocation(targetDescriptor);
+					HotReload.DeleteTemporaryFiles(stateFile, logger);
 				}
 			}
 			else
 			{
 				// Reapply the previous state
-				FileReference StateFile = HotReloadState.GetLocation(TargetDescriptor);
-				if (FileReference.Exists(StateFile))
+				FileReference stateFile = HotReloadState.GetLocation(targetDescriptor);
+				if (FileReference.Exists(stateFile))
 				{
 					// Read the previous state file and apply it to the action graph
-					HotReloadState HotReloadState = HotReloadState.Load(StateFile);
+					HotReloadState hotReloadState = HotReloadState.Load(stateFile);
 
 					// Apply the old state to the makefile
-					HotReload.ApplyState(HotReloadState, Makefile, Actions);
+					HotReload.ApplyState(hotReloadState, makefile, actions);
 				}
 
 				// If we want a specific suffix on any modules, apply that now. We'll track the outputs later, but the suffix has to be forced (and is always out of date if it doesn't exist).
-				PatchedOldLocationToNewLocation = HotReload.PatchActionGraphWithNames(TargetDescriptor.HotReloadModuleNameToSuffix, Makefile, Actions);
+				patchedOldLocationToNewLocation = HotReload.PatchActionGraphWithNames(targetDescriptor.HotReloadModuleNameToSuffix, makefile, actions);
 			}
-			return PatchedOldLocationToNewLocation;
+			return patchedOldLocationToNewLocation;
 		}
 
-		public static void CheckForLiveCodingSessionActive(TargetDescriptor TargetDescriptor, TargetMakefile Makefile, BuildConfiguration BuildConfiguration, ILogger Logger)
+		public static void CheckForLiveCodingSessionActive(TargetDescriptor targetDescriptor, TargetMakefile makefile, BuildConfiguration buildConfiguration, ILogger logger)
 		{
 			// Guard against a live coding session for this target being active
-			if (BuildConfiguration.AllowHotReloadFromIDE && TargetDescriptor.ForeignPlugin == null &&
-				TargetDescriptor.HotReloadMode != HotReloadMode.LiveCoding && TargetDescriptor.HotReloadMode != HotReloadMode.LiveCodingPassThrough &&
-				HotReload.IsLiveCodingSessionActive(Makefile, Logger))
+			if (buildConfiguration.AllowHotReloadFromIDE && targetDescriptor.ForeignPlugin == null &&
+				targetDescriptor.HotReloadMode != HotReloadMode.LiveCoding && targetDescriptor.HotReloadMode != HotReloadMode.LiveCodingPassThrough &&
+				HotReload.IsLiveCodingSessionActive(makefile, logger))
 			{
 				throw new BuildException("Unable to build while Live Coding is active. Exit the editor and game, or press Ctrl+Alt+F11 if iterating on code in the editor or game");
 			}
@@ -275,36 +275,36 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Checks whether a live coding session is currently active for a target. If so, we don't want to allow modifying any object files before they're loaded.
 		/// </summary>
-		/// <param name="Makefile">Makefile for the target being built</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="makefile">Makefile for the target being built</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>True if a live coding session is active, false otherwise</returns>
-		static bool IsLiveCodingSessionActive(TargetMakefile Makefile, ILogger Logger)
+		static bool IsLiveCodingSessionActive(TargetMakefile makefile, ILogger logger)
 		{
 			// Find the first output executable
-			FileReference Executable = Makefile.ExecutableFile;
-			if (Executable != null)
+			FileReference executable = makefile.ExecutableFile;
+			if (executable != null)
 			{
 				// Build the mutex name. This should match the name generated in LiveCodingModule.cpp.
-				StringBuilder MutexName = new("Global\\LiveCoding_");
-				for (int Idx = 0; Idx < Executable.FullName.Length; Idx++)
+				StringBuilder mutexName = new("Global\\LiveCoding_");
+				for (int idx = 0; idx < executable.FullName.Length; idx++)
 				{
-					char Character = Executable.FullName[Idx];
-					if (Character == '/' || Character == '\\' || Character == ':')
+					char character = executable.FullName[idx];
+					if (character == '/' || character == '\\' || character == ':')
 					{
-						MutexName.Append('+');
+						mutexName.Append('+');
 					}
 					else
 					{
-						MutexName.Append(Character);
+						mutexName.Append(character);
 					}
 				}
-				Logger.LogDebug("Checking for live coding mutex: {MutexName}", MutexName);
+				logger.LogDebug("Checking for live coding mutex: {MutexName}", mutexName);
 
 				// Try to open the mutex
-				Mutex? Mutex;
-				if (Mutex.TryOpenExisting(MutexName.ToString(), out Mutex))
+				Mutex? mutex;
+				if (Mutex.TryOpenExisting(mutexName.ToString(), out mutex))
 				{
-					Mutex.Dispose();
+					mutex.Dispose();
 					return true;
 				}
 			}
@@ -314,17 +314,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Checks if the editor is currently running and this is a hot-reload
 		/// </summary>
-		static bool ShouldDoHotReloadFromIDE(BuildConfiguration BuildConfiguration, TargetDescriptor TargetDesc, ILogger Logger)
+		static bool ShouldDoHotReloadFromIDE(BuildConfiguration buildConfiguration, TargetDescriptor targetDesc, ILogger logger)
 		{
 			// Check if Hot-reload is disabled globally for this project
-			ConfigHierarchy Hierarchy = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(TargetDesc.ProjectFile), TargetDesc.Platform);
+			ConfigHierarchy hierarchy = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(targetDesc.ProjectFile), targetDesc.Platform);
 			bool bAllowHotReloadFromIDE;
-			if (Hierarchy.TryGetValue("BuildConfiguration", "bAllowHotReloadFromIDE", out bAllowHotReloadFromIDE) && !bAllowHotReloadFromIDE)
+			if (hierarchy.TryGetValue("BuildConfiguration", "bAllowHotReloadFromIDE", out bAllowHotReloadFromIDE) && !bAllowHotReloadFromIDE)
 			{
 				return false;
 			}
 
-			if (!BuildConfiguration.AllowHotReloadFromIDE)
+			if (!buildConfiguration.AllowHotReloadFromIDE)
 			{
 				return false;
 			}
@@ -332,9 +332,9 @@ namespace UnrealBuildTool
 			// Check if we're using LiveCode instead
 			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64) // Temporary - new 5.0 projects will have live coding setting on for platforms that don't support it.
 			{
-				ConfigHierarchy EditorPerProjectHierarchy = ConfigCache.ReadHierarchy(ConfigHierarchyType.EditorPerProjectUserSettings, DirectoryReference.FromFile(TargetDesc.ProjectFile), TargetDesc.Platform);
+				ConfigHierarchy editorPerProjectHierarchy = ConfigCache.ReadHierarchy(ConfigHierarchyType.EditorPerProjectUserSettings, DirectoryReference.FromFile(targetDesc.ProjectFile), targetDesc.Platform);
 				bool bEnableLiveCode;
-				if (EditorPerProjectHierarchy.GetBool("/Script/LiveCoding.LiveCodingSettings", "bEnabled", out bEnableLiveCode) && bEnableLiveCode)
+				if (editorPerProjectHierarchy.GetBool("/Script/LiveCoding.LiveCodingSettings", "bEnabled", out bEnableLiveCode) && bEnableLiveCode)
 				{
 					return false;
 				}
@@ -344,26 +344,26 @@ namespace UnrealBuildTool
 
 			// @todo ubtmake: Kind of cheating here to figure out if an editor target.  At this point we don't have access to the actual target description, and
 			// this code must be able to execute before we create or load module rules DLLs so that hot reload can work with bUseUBTMakefiles
-			if (TargetDesc.Name.EndsWith("Editor", StringComparison.OrdinalIgnoreCase))
+			if (targetDesc.Name.EndsWith("Editor", StringComparison.OrdinalIgnoreCase))
 			{
-				string EditorBaseFileName = "UnrealEditor";
-				if (TargetDesc.Configuration != UnrealTargetConfiguration.Development)
+				string editorBaseFileName = "UnrealEditor";
+				if (targetDesc.Configuration != UnrealTargetConfiguration.Development)
 				{
-					EditorBaseFileName = String.Format("{0}-{1}-{2}", EditorBaseFileName, TargetDesc.Platform, TargetDesc.Configuration);
+					editorBaseFileName = String.Format("{0}-{1}-{2}", editorBaseFileName, targetDesc.Platform, targetDesc.Configuration);
 				}
 
-				FileReference EditorLocation;
-				if (TargetDesc.Platform == UnrealTargetPlatform.Win64)
+				FileReference editorLocation;
+				if (targetDesc.Platform == UnrealTargetPlatform.Win64)
 				{
-					EditorLocation = FileReference.Combine(Unreal.EngineDirectory, "Binaries", "Win64", String.Format("{0}.exe", EditorBaseFileName));
+					editorLocation = FileReference.Combine(Unreal.EngineDirectory, "Binaries", "Win64", String.Format("{0}.exe", editorBaseFileName));
 				}
-				else if (TargetDesc.Platform == UnrealTargetPlatform.Mac)
+				else if (targetDesc.Platform == UnrealTargetPlatform.Mac)
 				{
-					EditorLocation = FileReference.Combine(Unreal.EngineDirectory, "Binaries", "Mac", String.Format("{0}.app/Contents/MacOS/{0}", EditorBaseFileName));
+					editorLocation = FileReference.Combine(Unreal.EngineDirectory, "Binaries", "Mac", String.Format("{0}.app/Contents/MacOS/{0}", editorBaseFileName));
 				}
-				else if (TargetDesc.Platform == UnrealTargetPlatform.Linux)
+				else if (targetDesc.Platform == UnrealTargetPlatform.Linux)
 				{
-					EditorLocation = FileReference.Combine(Unreal.EngineDirectory, "Binaries", "Linux", EditorBaseFileName);
+					editorLocation = FileReference.Combine(Unreal.EngineDirectory, "Binaries", "Linux", editorBaseFileName);
 				}
 				else
 				{
@@ -372,36 +372,36 @@ namespace UnrealBuildTool
 
 				using (UbtTracer.StartActiveSpan("Finding editor processes for hot-reload"))
 				{
-					DirectoryReference EditorRunsDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate", "EditorRuns");
-					if (!DirectoryReference.Exists(EditorRunsDir))
+					DirectoryReference editorRunsDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate", "EditorRuns");
+					if (!DirectoryReference.Exists(editorRunsDir))
 					{
 						return false;
 					}
 
 					if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
 					{
-						foreach (FileReference EditorInstanceFile in DirectoryReference.EnumerateFiles(EditorRunsDir))
+						foreach (FileReference editorInstanceFile in DirectoryReference.EnumerateFiles(editorRunsDir))
 						{
-							int ProcessId;
-							if (!Int32.TryParse(EditorInstanceFile.GetFileName(), out ProcessId))
+							int processId;
+							if (!Int32.TryParse(editorInstanceFile.GetFileName(), out processId))
 							{
-								FileReference.Delete(EditorInstanceFile);
+								FileReference.Delete(editorInstanceFile);
 								continue;
 							}
 
-							Process? RunningProcess;
+							Process? runningProcess;
 							try
 							{
-								RunningProcess = Process.GetProcessById(ProcessId);
+								runningProcess = Process.GetProcessById(processId);
 							}
 							catch
 							{
-								RunningProcess = null;
+								runningProcess = null;
 							}
 
 							bool bFileShouldBeDeleted = false;
 
-							if (RunningProcess == null)
+							if (runningProcess == null)
 							{
 								bFileShouldBeDeleted = true;
 							}
@@ -409,7 +409,7 @@ namespace UnrealBuildTool
 							{
 								try
 								{
-									if (RunningProcess.HasExited)
+									if (runningProcess.HasExited)
 									{
 										bFileShouldBeDeleted = true;
 									}
@@ -435,14 +435,14 @@ namespace UnrealBuildTool
 							// On my machine this was ~750 ms _per orphaned file_, and I spoke to someone
 							// with 10 of these in his Engine/Intermediate/EditorRun directory.
 							// 
-							FileReference? MainModuleFile;
+							FileReference? mainModuleFile;
 							try
 							{
-								MainModuleFile = new FileReference(RunningProcess!.MainModule!.FileName!);
+								mainModuleFile = new FileReference(runningProcess!.MainModule!.FileName!);
 							}
 							catch
 							{
-								MainModuleFile = null;
+								mainModuleFile = null;
 								bFileShouldBeDeleted = true;
 							}
 
@@ -450,16 +450,16 @@ namespace UnrealBuildTool
 							{
 								try
 								{
-									FileReference.Delete(EditorInstanceFile);
+									FileReference.Delete(editorInstanceFile);
 								}
 								catch
 								{
-									Logger.LogDebug("Failed to delete EditorRun file for exited process: {Process}", EditorInstanceFile.GetFileName());
+									logger.LogDebug("Failed to delete EditorRun file for exited process: {Process}", editorInstanceFile.GetFileName());
 								}
 								continue;
 							}
 
-							if (!bIsRunning && EditorLocation == MainModuleFile)
+							if (!bIsRunning && editorLocation == mainModuleFile)
 							{
 								bIsRunning = true;
 							}
@@ -467,17 +467,17 @@ namespace UnrealBuildTool
 					}
 					else
 					{
-						FileInfo[] EditorRunsFiles = new DirectoryInfo(EditorRunsDir.FullName).GetFiles();
-						BuildHostPlatform.ProcessInfo[] Processes = BuildHostPlatform.Current.GetProcesses();
+						FileInfo[] editorRunsFiles = new DirectoryInfo(editorRunsDir.FullName).GetFiles();
+						BuildHostPlatform.ProcessInfo[] processes = BuildHostPlatform.Current.GetProcesses();
 
-						foreach (FileInfo File in EditorRunsFiles)
+						foreach (FileInfo file in editorRunsFiles)
 						{
-							int PID;
-							BuildHostPlatform.ProcessInfo? Proc = null;
-							if (!Int32.TryParse(File.Name, out PID) || (Proc = Processes.FirstOrDefault(P => P.PID == PID)) == default)
+							int pid;
+							BuildHostPlatform.ProcessInfo? proc = null;
+							if (!Int32.TryParse(file.Name, out pid) || (proc = processes.FirstOrDefault(p => p.PID == pid)) == default)
 							{
 								// Delete stale files (it may happen if editor crashes).
-								File.Delete();
+								file.Delete();
 								continue;
 							}
 
@@ -485,7 +485,7 @@ namespace UnrealBuildTool
 							if (!bIsRunning)
 							{
 								// Otherwise check if the path matches.
-								bIsRunning = new FileReference(Proc.Filename) == EditorLocation;
+								bIsRunning = new FileReference(proc.Filename) == editorLocation;
 							}
 						}
 					}
@@ -497,50 +497,50 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Delete all temporary files created by previous hot reload invocations
 		/// </summary>
-		/// <param name="HotReloadStateFile">Location of the state file</param>
-		/// <param name="Logger">Logger for output</param>
-		public static void DeleteTemporaryFiles(FileReference HotReloadStateFile, ILogger Logger)
+		/// <param name="hotReloadStateFile">Location of the state file</param>
+		/// <param name="logger">Logger for output</param>
+		public static void DeleteTemporaryFiles(FileReference hotReloadStateFile, ILogger logger)
 		{
-			if (FileReference.Exists(HotReloadStateFile))
+			if (FileReference.Exists(hotReloadStateFile))
 			{
 				// Try to load the state file. If it fails, we'll just warn and continue.
-				HotReloadState? State = null;
+				HotReloadState? state = null;
 				try
 				{
-					State = HotReloadState.Load(HotReloadStateFile);
+					state = HotReloadState.Load(hotReloadStateFile);
 				}
-				catch (Exception Ex)
+				catch (Exception ex)
 				{
-					Logger.LogWarning("Unable to read hot reload state file: {HotReloadStateFile}", HotReloadStateFile);
-					Log.WriteException(Ex, null);
+					logger.LogWarning("Unable to read hot reload state file: {HotReloadStateFile}", hotReloadStateFile);
+					Log.WriteException(ex, null);
 					return;
 				}
 
 				// Delete all the output files
-				foreach (FileReference Location in State.TemporaryFiles.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase))
+				foreach (FileReference location in state.TemporaryFiles.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase))
 				{
-					if (FileReference.Exists(Location))
+					if (FileReference.Exists(location))
 					{
 						try
 						{
-							FileReference.Delete(Location);
+							FileReference.Delete(location);
 						}
-						catch (Exception Ex)
+						catch (Exception ex)
 						{
-							throw new BuildException(Ex, "Unable to delete hot-reload file: {0}", Location);
+							throw new BuildException(ex, "Unable to delete hot-reload file: {0}", location);
 						}
-						Logger.LogInformation("Deleted hot-reload file: {Location}", Location);
+						logger.LogInformation("Deleted hot-reload file: {Location}", location);
 					}
 				}
 
 				// Delete the state file itself
 				try
 				{
-					FileReference.Delete(HotReloadStateFile);
+					FileReference.Delete(hotReloadStateFile);
 				}
-				catch (Exception Ex)
+				catch (Exception ex)
 				{
-					throw new BuildException(Ex, "Unable to delete hot-reload state file: {0}", HotReloadStateFile);
+					throw new BuildException(ex, "Unable to delete hot-reload state file: {0}", hotReloadStateFile);
 				}
 			}
 		}
@@ -548,24 +548,24 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Apply a saved hot reload state to a makefile
 		/// </summary>
-		/// <param name="HotReloadState">The hot-reload state</param>
-		/// <param name="Makefile">Makefile to apply the state</param>
-		/// <param name="Actions">Actions for this makefile</param>
-		static void ApplyState(HotReloadState HotReloadState, TargetMakefile Makefile, List<LinkedAction> Actions)
+		/// <param name="hotReloadState">The hot-reload state</param>
+		/// <param name="makefile">Makefile to apply the state</param>
+		/// <param name="actions">Actions for this makefile</param>
+		static void ApplyState(HotReloadState hotReloadState, TargetMakefile makefile, List<LinkedAction> actions)
 		{
 			// Update the action graph to produce these new files
-			HotReload.PatchActionGraph(Actions, HotReloadState.OriginalFileToHotReloadFile);
+			HotReload.PatchActionGraph(actions, hotReloadState.OriginalFileToHotReloadFile);
 
 			// Update the module to output file mapping
-			foreach (string HotReloadModuleName in Makefile.HotReloadModuleNames)
+			foreach (string hotReloadModuleName in makefile.HotReloadModuleNames)
 			{
-				FileItem[] ModuleOutputItems = Makefile.ModuleNameToOutputItems[HotReloadModuleName];
-				for (int Idx = 0; Idx < ModuleOutputItems.Length; Idx++)
+				FileItem[] moduleOutputItems = makefile.ModuleNameToOutputItems[hotReloadModuleName];
+				for (int idx = 0; idx < moduleOutputItems.Length; idx++)
 				{
-					FileReference? NewLocation;
-					if (HotReloadState.OriginalFileToHotReloadFile.TryGetValue(ModuleOutputItems[Idx].Location, out NewLocation))
+					FileReference? newLocation;
+					if (hotReloadState.OriginalFileToHotReloadFile.TryGetValue(moduleOutputItems[idx].Location, out newLocation))
 					{
-						ModuleOutputItems[Idx] = FileItem.GetItemByFileReference(NewLocation);
+						moduleOutputItems[idx] = FileItem.GetItemByFileReference(newLocation);
 					}
 				}
 			}
@@ -575,18 +575,18 @@ namespace UnrealBuildTool
 		/// Given a collection of strings which are file paths, create a hash set from the file name and extension.
 		/// Empty strings are eliminated.
 		/// </summary>
-		/// <param name="Collection">Source collection</param>
+		/// <param name="collection">Source collection</param>
 		/// <returns>Trimmed and unique collection</returns>
-		private static HashSet<string> CreateHashSetFromFileList(IEnumerable<string> Collection)
+		private static HashSet<string> CreateHashSetFromFileList(IEnumerable<string> collection)
 		{
 			// Parse it out into a set of filenames
 			HashSet<string> Out = new(FileReference.Comparer);
-			foreach (string Line in Collection)
+			foreach (string line in collection)
 			{
-				string TrimLine = Line.Trim();
-				if (TrimLine.Length > 0)
+				string trimLine = line.Trim();
+				if (trimLine.Length > 0)
 				{
-					Out.Add(Path.GetFileName(TrimLine));
+					Out.Add(Path.GetFileName(trimLine));
 				}
 			}
 			return Out;
@@ -595,132 +595,132 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determine what needs to be built for a target
 		/// </summary>
-		/// <param name="BuildConfiguration">The build configuration</param>
-		/// <param name="TargetDescriptor">Target being built</param>
-		/// <param name="Makefile">Makefile generated for this target</param>
-		/// <param name="PrerequisiteActions">The actions to execute</param>
-		/// <param name="TargetActionsToExecute">Actions to execute for this target</param>
-		/// <param name="InitialPatchedOldLocationToNewLocation">Collection of all the renamed as part of module reload requests.  Can be null</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="buildConfiguration">The build configuration</param>
+		/// <param name="targetDescriptor">Target being built</param>
+		/// <param name="makefile">Makefile generated for this target</param>
+		/// <param name="prerequisiteActions">The actions to execute</param>
+		/// <param name="targetActionsToExecute">Actions to execute for this target</param>
+		/// <param name="initialPatchedOldLocationToNewLocation">Collection of all the renamed as part of module reload requests.  Can be null</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>Set of actions to execute</returns>
-		public static List<LinkedAction> PatchActionsForTarget(BuildConfiguration BuildConfiguration, TargetDescriptor TargetDescriptor, TargetMakefile Makefile, List<LinkedAction> PrerequisiteActions, List<LinkedAction> TargetActionsToExecute, Dictionary<FileReference, FileReference>? InitialPatchedOldLocationToNewLocation, ILogger Logger)
+		public static List<LinkedAction> PatchActionsForTarget(BuildConfiguration buildConfiguration, TargetDescriptor targetDescriptor, TargetMakefile makefile, List<LinkedAction> prerequisiteActions, List<LinkedAction> targetActionsToExecute, Dictionary<FileReference, FileReference>? initialPatchedOldLocationToNewLocation, ILogger logger)
 		{
 			// Get the dependency history
-			CppDependencyCache CppDependencies = new();
-			CppDependencies.Mount(TargetDescriptor, Makefile.TargetType, Logger);
+			CppDependencyCache cppDependencies = new();
+			cppDependencies.Mount(targetDescriptor, makefile.TargetType, logger);
 
-			ActionHistory History = new();
-			if (TargetDescriptor.ProjectFile != null)
+			ActionHistory history = new();
+			if (targetDescriptor.ProjectFile != null)
 			{
-				History.Mount(TargetDescriptor.ProjectFile.Directory);
+				history.Mount(targetDescriptor.ProjectFile.Directory);
 			}
 
-			if (TargetDescriptor.HotReloadMode == HotReloadMode.LiveCoding || TargetDescriptor.HotReloadMode == HotReloadMode.LiveCodingPassThrough)
+			if (targetDescriptor.HotReloadMode == HotReloadMode.LiveCoding || targetDescriptor.HotReloadMode == HotReloadMode.LiveCodingPassThrough)
 			{
-				CompilationResult Result = CompilationResult.Succeeded;
+				CompilationResult result = CompilationResult.Succeeded;
 
 				// Make sure we're not overwriting any lazy-loaded modules
-				if (TargetDescriptor.LiveCodingModules != null)
+				if (targetDescriptor.LiveCodingModules != null)
 				{
 
 					// In the old style module list, which was just a text file, we allow only modules found in the known list of enabled modules.
 					//		All other modules are assumed to be lazy loaded.
 					// In the new style module list, which is a json file, we disallow modules found in list of lazy loaded modules and allow
 					//		all other modules. The enabled module list is not used in the new format, but is there for diagnostics or future expansion.
-					HashSet<string>? AllowedOutputFileNames = null;
-					HashSet<string>? DisallowedOutputFileNames = null;
-					if (TargetDescriptor.LiveCodingModules.GetExtension() == ".json")
+					HashSet<string>? allowedOutputFileNames = null;
+					HashSet<string>? disallowedOutputFileNames = null;
+					if (targetDescriptor.LiveCodingModules.GetExtension() == ".json")
 					{
-						LiveCodingModules? Modules = JsonSerializer.Deserialize<LiveCodingModules>(File.OpenRead(TargetDescriptor.LiveCodingModules.FullName));
-						if (Modules == null)
+						LiveCodingModules? modules = JsonSerializer.Deserialize<LiveCodingModules>(File.OpenRead(targetDescriptor.LiveCodingModules.FullName));
+						if (modules == null)
 						{
-							throw new BuildException("Unable to load live coding modules file '{0}'", TargetDescriptor.LiveCodingModules.FullName);
+							throw new BuildException("Unable to load live coding modules file '{0}'", targetDescriptor.LiveCodingModules.FullName);
 						}
-						DisallowedOutputFileNames = CreateHashSetFromFileList(Modules.LazyLoadModules);
+						disallowedOutputFileNames = CreateHashSetFromFileList(modules.LazyLoadModules);
 					}
 					else
 					{
 						// Read the list of modules that we're allowed to build
-						string[] Lines = FileReference.ReadAllLines(TargetDescriptor.LiveCodingModules);
-						AllowedOutputFileNames = CreateHashSetFromFileList(Lines);
+						string[] lines = FileReference.ReadAllLines(targetDescriptor.LiveCodingModules);
+						allowedOutputFileNames = CreateHashSetFromFileList(lines);
 					}
 
 					// Find all the binaries that we're actually going to build
-					HashSet<FileReference> OutputFiles = [];
-					foreach (LinkedAction Action in TargetActionsToExecute)
+					HashSet<FileReference> outputFiles = [];
+					foreach (LinkedAction action in targetActionsToExecute)
 					{
-						if (Action.ActionType == ActionType.Link)
+						if (action.ActionType == ActionType.Link)
 						{
-							OutputFiles.UnionWith(Action.ProducedItems.Where(x => x.HasExtension(".exe") || x.HasExtension(".dll")).Select(x => x.Location));
+							outputFiles.UnionWith(action.ProducedItems.Where(x => x.HasExtension(".exe") || x.HasExtension(".dll")).Select(x => x.Location));
 						}
 					}
 
 					// Find all the files that will be built that aren't allowed
-					List<FileReference> ProtectedOutputFiles = [.. OutputFiles.Where(x =>
-							(AllowedOutputFileNames != null && !AllowedOutputFileNames.Contains(x.GetFileName())) ||
-							(DisallowedOutputFileNames != null && DisallowedOutputFileNames.Contains(x.GetFileName()))
+					List<FileReference> protectedOutputFiles = [.. outputFiles.Where(x =>
+							(allowedOutputFileNames != null && !allowedOutputFileNames.Contains(x.GetFileName())) ||
+							(disallowedOutputFileNames != null && disallowedOutputFileNames.Contains(x.GetFileName()))
 						)];
 
 					// Generate the error messages
-					if (ProtectedOutputFiles.Count > 0)
+					if (protectedOutputFiles.Count > 0)
 					{
-						FileReference.WriteAllLines(new FileReference(TargetDescriptor.LiveCodingModules.FullName + ".out"), ProtectedOutputFiles.Select(x => x.ToString()));
-						foreach (FileReference ProtectedOutputFile in ProtectedOutputFiles)
+						FileReference.WriteAllLines(new FileReference(targetDescriptor.LiveCodingModules.FullName + ".out"), protectedOutputFiles.Select(x => x.ToString()));
+						foreach (FileReference protectedOutputFile in protectedOutputFiles)
 						{
-							Logger.LogInformation("Module {ProtectedOutputFile} is not currently enabled for Live Coding", ProtectedOutputFile);
+							logger.LogInformation("Module {ProtectedOutputFile} is not currently enabled for Live Coding", protectedOutputFile);
 						}
 
 						// Note the issue but continue processing to allow the limit to generate an error if hit.
-						Result = CompilationResult.Canceled;
+						result = CompilationResult.Canceled;
 					}
 				}
 
 				// Filter the prerequisite actions down to just the compile actions, then recompute all the actions to execute
-				PrerequisiteActions = [.. TargetActionsToExecute.Where(x => IsLiveCodingAction(x))];
-				TargetActionsToExecute = ActionGraph.GetActionsToExecute(PrerequisiteActions, CppDependencies, History, BuildConfiguration.IgnoreOutdatedImportLibraries, Logger);
+				prerequisiteActions = [.. targetActionsToExecute.Where(x => IsLiveCodingAction(x))];
+				targetActionsToExecute = ActionGraph.GetActionsToExecute(prerequisiteActions, cppDependencies, history, buildConfiguration.IgnoreOutdatedImportLibraries, logger);
 
 				// Update the action graph with these new paths
-				Dictionary<FileReference, FileReference> OriginalFileToPatchedFile = [];
-				HotReload.PatchActionGraphForLiveCoding(PrerequisiteActions, OriginalFileToPatchedFile, TargetDescriptor.HotReloadMode, Logger);
+				Dictionary<FileReference, FileReference> originalFileToPatchedFile = [];
+				HotReload.PatchActionGraphForLiveCoding(prerequisiteActions, originalFileToPatchedFile, targetDescriptor.HotReloadMode, logger);
 
 				// Get a new list of actions to execute now that the graph has been modified
-				TargetActionsToExecute = ActionGraph.GetActionsToExecute(PrerequisiteActions, CppDependencies, History, BuildConfiguration.IgnoreOutdatedImportLibraries, Logger);
+				targetActionsToExecute = ActionGraph.GetActionsToExecute(prerequisiteActions, cppDependencies, history, buildConfiguration.IgnoreOutdatedImportLibraries, logger);
 
 				// Check to see if we exceed the limit for live coding actions
-				if (TargetDescriptor.LiveCodingLimit > 0 && TargetDescriptor.LiveCodingLimit < TargetActionsToExecute.Count)
+				if (targetDescriptor.LiveCodingLimit > 0 && targetDescriptor.LiveCodingLimit < targetActionsToExecute.Count)
 				{
-					Logger.LogInformation("The live coding request of {TargetActionsToExecuteCount} actions exceeds the number of allowed actions of {TargetDescriptorLiveCodingLimit}", TargetActionsToExecute.Count, TargetDescriptor.LiveCodingLimit);
-					Logger.LogInformation("This limit helps to prevent the situation where seemingly simple changes result in large scale rebuilds.");
-					Logger.LogInformation("It can also help to detect when the engine needs to be rebuilt outside of Live Coding due to compiler changes.");
-					Result = CompilationResult.LiveCodingLimitError;
+					logger.LogInformation("The live coding request of {TargetActionsToExecuteCount} actions exceeds the number of allowed actions of {TargetDescriptorLiveCodingLimit}", targetActionsToExecute.Count, targetDescriptor.LiveCodingLimit);
+					logger.LogInformation("This limit helps to prevent the situation where seemingly simple changes result in large scale rebuilds.");
+					logger.LogInformation("It can also help to detect when the engine needs to be rebuilt outside of Live Coding due to compiler changes.");
+					result = CompilationResult.LiveCodingLimitError;
 				}
 
 				// Throw an exception if there is an issue
-				if (Result != CompilationResult.Succeeded)
+				if (result != CompilationResult.Succeeded)
 				{
-					throw new CompilationResultException(Result);
+					throw new CompilationResultException(result);
 				}
 
 				// Output the Live Coding manifest
-				if (TargetDescriptor.LiveCodingManifest != null)
+				if (targetDescriptor.LiveCodingManifest != null)
 				{
-					HotReload.WriteLiveCodingManifest(TargetDescriptor.LiveCodingManifest, Makefile.Actions, OriginalFileToPatchedFile);
+					HotReload.WriteLiveCodingManifest(targetDescriptor.LiveCodingManifest, makefile.Actions, originalFileToPatchedFile);
 				}
 			}
-			else if (TargetDescriptor.HotReloadMode == HotReloadMode.FromEditor || TargetDescriptor.HotReloadMode == HotReloadMode.FromIDE)
+			else if (targetDescriptor.HotReloadMode == HotReloadMode.FromEditor || targetDescriptor.HotReloadMode == HotReloadMode.FromIDE)
 			{
 				// Get the path to the state file
-				FileReference HotReloadStateFile = global::UnrealBuildTool.HotReloadState.GetLocation(TargetDescriptor);
+				FileReference hotReloadStateFile = global::UnrealBuildTool.HotReloadState.GetLocation(targetDescriptor);
 
 				// Read the previous state file and apply it to the action graph
-				HotReloadState HotReloadState;
-				if (FileReference.Exists(HotReloadStateFile))
+				HotReloadState hotReloadState;
+				if (FileReference.Exists(hotReloadStateFile))
 				{
-					HotReloadState = HotReloadState.Load(HotReloadStateFile);
+					hotReloadState = HotReloadState.Load(hotReloadStateFile);
 				}
 				else
 				{
-					HotReloadState = new HotReloadState();
+					hotReloadState = new HotReloadState();
 				}
 
 				// Patch action history for hot reload when running in assembler mode.  In assembler mode, the suffix on the output file will be
@@ -728,18 +728,18 @@ namespace UnrealBuildTool
 
 				// For all the hot-reloadable modules that may need a unique suffix appended, build a mapping from output item to all the output items in that module. We can't 
 				// apply a suffix to one without applying a suffix to all of them.
-				Dictionary<FileItem, FileItem[]> HotReloadItemToDependentItems = [];
-				foreach (string HotReloadModuleName in Makefile.HotReloadModuleNames)
+				Dictionary<FileItem, FileItem[]> hotReloadItemToDependentItems = [];
+				foreach (string hotReloadModuleName in makefile.HotReloadModuleNames)
 				{
-					int ModuleSuffix;
-					if (!TargetDescriptor.HotReloadModuleNameToSuffix.TryGetValue(HotReloadModuleName, out ModuleSuffix) || ModuleSuffix == -1)
+					int moduleSuffix;
+					if (!targetDescriptor.HotReloadModuleNameToSuffix.TryGetValue(hotReloadModuleName, out moduleSuffix) || moduleSuffix == -1)
 					{
-						FileItem[]? ModuleOutputItems;
-						if (Makefile.ModuleNameToOutputItems.TryGetValue(HotReloadModuleName, out ModuleOutputItems))
+						FileItem[]? moduleOutputItems;
+						if (makefile.ModuleNameToOutputItems.TryGetValue(hotReloadModuleName, out moduleOutputItems))
 						{
-							foreach (FileItem ModuleOutputItem in ModuleOutputItems)
+							foreach (FileItem moduleOutputItem in moduleOutputItems)
 							{
-								HotReloadItemToDependentItems[ModuleOutputItem] = ModuleOutputItems;
+								hotReloadItemToDependentItems[moduleOutputItem] = moduleOutputItems;
 							}
 						}
 					}
@@ -747,275 +747,275 @@ namespace UnrealBuildTool
 
 				// Expand the list of actions to execute to include everything that references any files with a new suffix. Unlike a regular build, we can't ignore
 				// dependencies on import libraries under the assumption that a header would change if the API changes, because the dependency will be on a different DLL.
-				HashSet<FileItem> FilesRequiringSuffix = [.. TargetActionsToExecute.SelectMany(x => x.ProducedItems).Where(x => HotReloadItemToDependentItems.ContainsKey(x))];
-				for (int LastNumFilesWithNewSuffix = 0; FilesRequiringSuffix.Count > LastNumFilesWithNewSuffix;)
+				HashSet<FileItem> filesRequiringSuffix = [.. targetActionsToExecute.SelectMany(x => x.ProducedItems).Where(x => hotReloadItemToDependentItems.ContainsKey(x))];
+				for (int lastNumFilesWithNewSuffix = 0; filesRequiringSuffix.Count > lastNumFilesWithNewSuffix;)
 				{
-					LastNumFilesWithNewSuffix = FilesRequiringSuffix.Count;
-					foreach (LinkedAction PrerequisiteAction in PrerequisiteActions.Where(x => !TargetActionsToExecute.Contains(x) && x.PrerequisiteItems.Intersect(FilesRequiringSuffix).Any()))
+					lastNumFilesWithNewSuffix = filesRequiringSuffix.Count;
+					foreach (LinkedAction prerequisiteAction in prerequisiteActions.Where(x => !targetActionsToExecute.Contains(x) && x.PrerequisiteItems.Intersect(filesRequiringSuffix).Any()))
 					{
-						foreach (FileItem ProducedItem in PrerequisiteAction.ProducedItems)
+						foreach (FileItem producedItem in prerequisiteAction.ProducedItems)
 						{
-							FileItem[]? DependentItems;
-							if (HotReloadItemToDependentItems.TryGetValue(ProducedItem, out DependentItems))
+							FileItem[]? dependentItems;
+							if (hotReloadItemToDependentItems.TryGetValue(producedItem, out dependentItems))
 							{
-								TargetActionsToExecute.Add(PrerequisiteAction);
-								FilesRequiringSuffix.UnionWith(DependentItems);
+								targetActionsToExecute.Add(prerequisiteAction);
+								filesRequiringSuffix.UnionWith(dependentItems);
 							}
 						}
 					}
 				}
 
 				// Build a list of file mappings
-				Dictionary<FileReference, FileReference> OldLocationToNewLocation = [];
-				foreach (FileItem FileRequiringSuffix in FilesRequiringSuffix)
+				Dictionary<FileReference, FileReference> oldLocationToNewLocation = [];
+				foreach (FileItem fileRequiringSuffix in filesRequiringSuffix)
 				{
-					FileReference OldLocation = FileRequiringSuffix.Location;
-					FileReference NewLocation = HotReload.ReplaceSuffix(OldLocation, HotReloadState.NextSuffix);
-					OldLocationToNewLocation[OldLocation] = NewLocation;
+					FileReference oldLocation = fileRequiringSuffix.Location;
+					FileReference newLocation = HotReload.ReplaceSuffix(oldLocation, hotReloadState.NextSuffix);
+					oldLocationToNewLocation[oldLocation] = newLocation;
 				}
 
 				// Update the action graph with these new paths
-				Dictionary<FileReference, FileReference> PatchedOldLocationToNewLocation = HotReload.PatchActionGraph(PrerequisiteActions, OldLocationToNewLocation);
+				Dictionary<FileReference, FileReference> patchedOldLocationToNewLocation = HotReload.PatchActionGraph(prerequisiteActions, oldLocationToNewLocation);
 
 				// Get a new list of actions to execute now that the graph has been modified
-				TargetActionsToExecute = ActionGraph.GetActionsToExecute(PrerequisiteActions, CppDependencies, History, BuildConfiguration.IgnoreOutdatedImportLibraries, Logger);
+				targetActionsToExecute = ActionGraph.GetActionsToExecute(prerequisiteActions, cppDependencies, history, buildConfiguration.IgnoreOutdatedImportLibraries, logger);
 
 				// Record all of the updated locations directly associated with actions.
-				if (InitialPatchedOldLocationToNewLocation != null)
+				if (initialPatchedOldLocationToNewLocation != null)
 				{
-					HotReloadState.CaptureActions(TargetActionsToExecute, InitialPatchedOldLocationToNewLocation);
+					hotReloadState.CaptureActions(targetActionsToExecute, initialPatchedOldLocationToNewLocation);
 				}
-				HotReloadState.CaptureActions(TargetActionsToExecute, PatchedOldLocationToNewLocation);
+				hotReloadState.CaptureActions(targetActionsToExecute, patchedOldLocationToNewLocation);
 
 				// Increment the suffix for the next iteration
-				if (TargetActionsToExecute.Count > 0)
+				if (targetActionsToExecute.Count > 0)
 				{
-					HotReloadState.NextSuffix++;
+					hotReloadState.NextSuffix++;
 				}
 
 				// Save the new state
-				HotReloadState.Save(HotReloadStateFile);
+				hotReloadState.Save(hotReloadStateFile);
 
 				// Prevent this target from deploying
-				Makefile.bDeployAfterCompile = false;
+				makefile.bDeployAfterCompile = false;
 			}
 
-			return TargetActionsToExecute;
+			return targetActionsToExecute;
 		}
 
 		/// <summary>
 		/// Replaces a hot reload suffix in a filename.
 		/// </summary>
-		public static FileReference ReplaceSuffix(FileReference File, int Suffix)
+		public static FileReference ReplaceSuffix(FileReference file, int suffix)
 		{
-			string FileName = File.GetFileName();
+			string fileName = file.GetFileName();
 
 			// Find the end of the target and module name
-			int HyphenIdx = FileName.IndexOf('-', StringComparison.Ordinal);
-			if (HyphenIdx == -1)
+			int hyphenIdx = fileName.IndexOf('-', StringComparison.Ordinal);
+			if (hyphenIdx == -1)
 			{
-				throw new BuildException("Hot-reloadable files are expected to contain a hyphen, eg. UnrealEditor-Core ({0})", FileName);
+				throw new BuildException("Hot-reloadable files are expected to contain a hyphen, eg. UnrealEditor-Core ({0})", fileName);
 			}
 
-			int NameEndIdx = HyphenIdx + 1;
-			while (NameEndIdx < FileName.Length && FileName[NameEndIdx] != '.' && FileName[NameEndIdx] != '-')
+			int nameEndIdx = hyphenIdx + 1;
+			while (nameEndIdx < fileName.Length && fileName[nameEndIdx] != '.' && fileName[nameEndIdx] != '-')
 			{
-				NameEndIdx++;
+				nameEndIdx++;
 			}
 
 			// Strip any existing suffix
-			if (NameEndIdx + 1 < FileName.Length && Char.IsDigit(FileName[NameEndIdx + 1]))
+			if (nameEndIdx + 1 < fileName.Length && Char.IsDigit(fileName[nameEndIdx + 1]))
 			{
-				int SuffixEndIdx = NameEndIdx + 2;
-				while (SuffixEndIdx < FileName.Length && Char.IsDigit(FileName[SuffixEndIdx]))
+				int suffixEndIdx = nameEndIdx + 2;
+				while (suffixEndIdx < fileName.Length && Char.IsDigit(fileName[suffixEndIdx]))
 				{
-					SuffixEndIdx++;
+					suffixEndIdx++;
 				}
-				if (SuffixEndIdx == FileName.Length || FileName[SuffixEndIdx] == '-' || FileName[SuffixEndIdx] == '.')
+				if (suffixEndIdx == fileName.Length || fileName[suffixEndIdx] == '-' || fileName[suffixEndIdx] == '.')
 				{
-					FileName = FileName.Substring(0, NameEndIdx) + FileName.Substring(SuffixEndIdx);
+					fileName = fileName.Substring(0, nameEndIdx) + fileName.Substring(suffixEndIdx);
 				}
 			}
 
 			// NOTE: Formatting of this string must match the code in ModuleManager.cpp, MakeUniqueModuleFilename
-			string NewFileName = String.Format("{0}-{1:D4}{2}", FileName.Substring(0, NameEndIdx), Suffix, FileName.Substring(NameEndIdx));
+			string newFileName = String.Format("{0}-{1:D4}{2}", fileName.Substring(0, nameEndIdx), suffix, fileName.Substring(nameEndIdx));
 
-			return FileReference.Combine(File.Directory, NewFileName);
+			return FileReference.Combine(file.Directory, newFileName);
 		}
 
 		/// <summary>
 		/// Replaces a base filename within a string. Ensures that the filename is not a substring of another longer string (eg. replacing "Foo" will match "Foo.Bar" but not "FooBar" or "BarFooBar"). 
 		/// </summary>
-		/// <param name="Text">Text to replace within</param>
-		/// <param name="OldFileName">Old filename</param>
-		/// <param name="NewFileName">New filename</param>
+		/// <param name="text">Text to replace within</param>
+		/// <param name="oldFileName">Old filename</param>
+		/// <param name="newFileName">New filename</param>
 		/// <returns>Text with file names replaced</returns>
-		static string ReplaceBaseFileName(string Text, string OldFileName, string NewFileName)
+		static string ReplaceBaseFileName(string text, string oldFileName, string newFileName)
 		{
-			int StartIdx = 0;
+			int startIdx = 0;
 			for (; ; )
 			{
-				int Idx = Text.IndexOf(OldFileName, StartIdx, StringComparison.OrdinalIgnoreCase);
-				if (Idx == -1)
+				int idx = text.IndexOf(oldFileName, startIdx, StringComparison.OrdinalIgnoreCase);
+				if (idx == -1)
 				{
 					break;
 				}
-				else if ((Idx == 0 || !IsBaseFileNameCharacter(Text[Idx - 1])) && (Idx + OldFileName.Length == Text.Length || !IsBaseFileNameCharacter(Text[Idx + OldFileName.Length])))
+				else if ((idx == 0 || !IsBaseFileNameCharacter(text[idx - 1])) && (idx + oldFileName.Length == text.Length || !IsBaseFileNameCharacter(text[idx + oldFileName.Length])))
 				{
-					Text = Text.Substring(0, Idx) + NewFileName + Text.Substring(Idx + OldFileName.Length);
-					StartIdx = Idx + NewFileName.Length;
+					text = text.Substring(0, idx) + newFileName + text.Substring(idx + oldFileName.Length);
+					startIdx = idx + newFileName.Length;
 				}
 				else
 				{
-					StartIdx = Idx + 1;
+					startIdx = idx + 1;
 				}
 			}
-			return Text;
+			return text;
 		}
 
 		/// <summary>
 		/// Determines if a character should be treated as part of a base filename, when updating strings for hot reload
 		/// </summary>
-		/// <param name="Character">The character to check</param>
+		/// <param name="character">The character to check</param>
 		/// <returns>True if the character is part of a base filename, false otherwise</returns>
-		static bool IsBaseFileNameCharacter(char Character)
+		static bool IsBaseFileNameCharacter(char character)
 		{
-			return Char.IsLetterOrDigit(Character) || Character == '_';
+			return Char.IsLetterOrDigit(character) || character == '_';
 		}
 
 		/// <summary>
 		/// Test to see if the action is an action live coding supports.  All other actions will be filtered
 		/// </summary>
-		/// <param name="Action">Action in question</param>
+		/// <param name="action">Action in question</param>
 		/// <returns>True if the action is a compile action for the compiler.  This filters out RC compiles.</returns>
-		static bool IsLiveCodingAction(LinkedAction Action)
+		static bool IsLiveCodingAction(LinkedAction action)
 		{
-			return Action.ActionType == ActionType.Compile &&
-				(Action.CommandPath.GetFileName().Equals("cl.exe", StringComparison.OrdinalIgnoreCase)
-					|| Action.CommandPath.GetFileName().Equals("clang-cl.exe", StringComparison.OrdinalIgnoreCase)
-					|| Action.CommandPath.GetFileName().Equals("EpicClang-cl.exe", StringComparison.OrdinalIgnoreCase)
+			return action.ActionType == ActionType.Compile &&
+				(action.CommandPath.GetFileName().Equals("cl.exe", StringComparison.OrdinalIgnoreCase)
+					|| action.CommandPath.GetFileName().Equals("clang-cl.exe", StringComparison.OrdinalIgnoreCase)
+					|| action.CommandPath.GetFileName().Equals("EpicClang-cl.exe", StringComparison.OrdinalIgnoreCase)
 				);
 		}
 
 		/// <summary>
 		/// Patches a set of actions for use with live coding. The new action list will output object files to a different location.
 		/// </summary>
-		/// <param name="Actions">Set of actions</param>
-		/// <param name="OriginalFileToPatchedFile">Dictionary that receives a map of original object file to patched object file</param>
+		/// <param name="actions">Set of actions</param>
+		/// <param name="originalFileToPatchedFile">Dictionary that receives a map of original object file to patched object file</param>
 		/// <param name="hotReloadMode">Requested hot reload mode</param>
-		/// <param name="Logger"></param>
-		public static void PatchActionGraphForLiveCoding(IEnumerable<LinkedAction> Actions, Dictionary<FileReference, FileReference> OriginalFileToPatchedFile, HotReloadMode hotReloadMode, ILogger Logger)
+		/// <param name="logger"></param>
+		public static void PatchActionGraphForLiveCoding(IEnumerable<LinkedAction> actions, Dictionary<FileReference, FileReference> originalFileToPatchedFile, HotReloadMode hotReloadMode, ILogger logger)
 		{
 			string extraExt = hotReloadMode == HotReloadMode.LiveCoding ? ".lc" : ".lcpt";
 			string dependencyFileExtension = hotReloadMode == HotReloadMode.LiveCoding ? ".lc.response" : ".lcpt.response";
 			string objectFileExtension = hotReloadMode == HotReloadMode.LiveCoding ? ".lc.obj" : ".lcpt.obj";
 
-			foreach (LinkedAction Action in Actions)
+			foreach (LinkedAction action in actions)
 			{
-				if (Action.ActionType == ActionType.Compile)
+				if (action.ActionType == ActionType.Compile)
 				{
-					if (!Action.CommandPath.GetFileName().Equals("cl.exe", StringComparison.OrdinalIgnoreCase)
-						&& !Action.CommandPath.GetFileName().Equals("clang-cl.exe", StringComparison.OrdinalIgnoreCase)
-						&& !Action.CommandPath.GetFileName().Equals("EpicClang-cl.exe", StringComparison.OrdinalIgnoreCase)
+					if (!action.CommandPath.GetFileName().Equals("cl.exe", StringComparison.OrdinalIgnoreCase)
+						&& !action.CommandPath.GetFileName().Equals("clang-cl.exe", StringComparison.OrdinalIgnoreCase)
+						&& !action.CommandPath.GetFileName().Equals("EpicClang-cl.exe", StringComparison.OrdinalIgnoreCase)
 						)
 					{
-						throw new BuildException("Unable to patch action graph - unexpected executable in compile action ({0})", Action.CommandPath);
+						throw new BuildException("Unable to patch action graph - unexpected executable in compile action ({0})", action.CommandPath);
 					}
 
-					List<string> Arguments = Utils.ParseArgumentList(Action.CommandArguments);
+					List<string> arguments = Utils.ParseArgumentList(action.CommandArguments);
 
-					Action NewAction = new(Action.Inner);
-					Action.Inner = NewAction;
+					Action newAction = new(action.Inner);
+					action.Inner = newAction;
 
 					// Fix the response file
-					int ResponseFileIdx = 0;
-					for (; ; ResponseFileIdx++)
+					int responseFileIdx = 0;
+					for (; ; responseFileIdx++)
 					{
-						if (ResponseFileIdx == Arguments.Count)
+						if (responseFileIdx == arguments.Count)
 						{
-							throw new BuildException($"Unable to patch action graph - missing response file argument to {Action.CommandPath.GetFileName()}");
+							throw new BuildException($"Unable to patch action graph - missing response file argument to {action.CommandPath.GetFileName()}");
 						}
-						else if (Arguments[ResponseFileIdx].StartsWith("@", StringComparison.Ordinal))
+						else if (arguments[responseFileIdx].StartsWith("@", StringComparison.Ordinal))
 						{
 							break;
 						}
 					}
 
-					FileReference OldResponseFile = Action.RootPaths.GetLocalPath(new FileReference(Arguments[ResponseFileIdx].Substring(1).Trim('\"')));
-					FileReference NewResponseFile = OldResponseFile.ChangeExtension(".lc.rsp");
+					FileReference oldResponseFile = action.RootPaths.GetLocalPath(new FileReference(arguments[responseFileIdx].Substring(1).Trim('\"')));
+					FileReference newResponseFile = oldResponseFile.ChangeExtension(".lc.rsp");
 
-					NewAction.PrerequisiteItems.Remove(FileItem.GetItemByFileReference(OldResponseFile));
-					NewAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(NewResponseFile));
+					newAction.PrerequisiteItems.Remove(FileItem.GetItemByFileReference(oldResponseFile));
+					newAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(newResponseFile));
 
 					const string OutputFilePrefix = "/Fo";
 
-					string[] ResponseLines = FileReference.ReadAllLines(OldResponseFile);
-					for (int Idx = 0; Idx < ResponseLines.Length; Idx++)
+					string[] responseLines = FileReference.ReadAllLines(oldResponseFile);
+					for (int idx = 0; idx < responseLines.Length; idx++)
 					{
-						string ResponseLine = ResponseLines[Idx];
-						if (ResponseLine.StartsWith(OutputFilePrefix, StringComparison.Ordinal))
+						string responseLine = responseLines[idx];
+						if (responseLine.StartsWith(OutputFilePrefix, StringComparison.Ordinal))
 						{
-							FileReference OldOutputFile = Action.RootPaths.GetLocalPath(new FileReference(ResponseLine.Substring(OutputFilePrefix.Length).Trim('\"')));
-							FileItem OldOutputFileItem = Action.ProducedItems.First(x => x.Location == OldOutputFile);
-							NewAction.ProducedItems.Remove(OldOutputFileItem);
+							FileReference oldOutputFile = action.RootPaths.GetLocalPath(new FileReference(responseLine.Substring(OutputFilePrefix.Length).Trim('\"')));
+							FileItem oldOutputFileItem = action.ProducedItems.First(x => x.Location == oldOutputFile);
+							newAction.ProducedItems.Remove(oldOutputFileItem);
 
-							FileReference NewOutputFile = OldOutputFile.ChangeExtension(objectFileExtension);
-							FileItem NewOutputFileItem = FileItem.GetItemByFileReference(NewOutputFile);
-							NewAction.ProducedItems.Add(NewOutputFileItem);
+							FileReference newOutputFile = oldOutputFile.ChangeExtension(objectFileExtension);
+							FileItem newOutputFileItem = FileItem.GetItemByFileReference(newOutputFile);
+							newAction.ProducedItems.Add(newOutputFileItem);
 
-							OriginalFileToPatchedFile[OldOutputFile] = NewOutputFile;
+							originalFileToPatchedFile[oldOutputFile] = newOutputFile;
 
-							string NewOutputPath = NewOutputFile.FullName;
-							if (Action.RootPaths.GetVfsOverlayPath(NewOutputFile, out string? virtualPath))
+							string newOutputPath = newOutputFile.FullName;
+							if (action.RootPaths.GetVfsOverlayPath(newOutputFile, out string? virtualPath))
 							{
-								NewOutputPath = virtualPath;
+								newOutputPath = virtualPath;
 							}
 
-							ResponseLines[Idx] = OutputFilePrefix + "\"" + NewOutputPath + "\"";
+							responseLines[idx] = OutputFilePrefix + "\"" + newOutputPath + "\"";
 							break;
 						}
 					}
 
 					// Update dependency file path for cl or clang-cl which is in the response file
-					if (Action.CommandPath.GetFileName().Equals("cl.exe", StringComparison.OrdinalIgnoreCase) 
-					    || Action.CommandPath.GetFileName().Equals("clang-cl.exe", StringComparison.OrdinalIgnoreCase)
-						|| Action.CommandPath.GetFileName().Equals("EpicClang-cl.exe", StringComparison.OrdinalIgnoreCase))
+					if (action.CommandPath.GetFileName().Equals("cl.exe", StringComparison.OrdinalIgnoreCase) 
+					    || action.CommandPath.GetFileName().Equals("clang-cl.exe", StringComparison.OrdinalIgnoreCase)
+						|| action.CommandPath.GetFileName().Equals("EpicClang-cl.exe", StringComparison.OrdinalIgnoreCase))
 					{
-						string SourceDependencyPrefix = Action.CommandPath.GetFileName().Equals("cl.exe", StringComparison.OrdinalIgnoreCase) ? "/sourceDependencies" : "/clang:-MD /clang:-MF";
-						string extension = Action.CommandPath.GetFileName().Equals("cl.exe", StringComparison.OrdinalIgnoreCase) ? ".dep.json" : ".d";
+						string sourceDependencyPrefix = action.CommandPath.GetFileName().Equals("cl.exe", StringComparison.OrdinalIgnoreCase) ? "/sourceDependencies" : "/clang:-MD /clang:-MF";
+						string extension = action.CommandPath.GetFileName().Equals("cl.exe", StringComparison.OrdinalIgnoreCase) ? ".dep.json" : ".d";
 
-						for (int Idx = 0; Idx < ResponseLines.Length; Idx++)
+						for (int idx = 0; idx < responseLines.Length; idx++)
 						{
-							string ResponseLine = ResponseLines[Idx];
-							if (ResponseLine.StartsWith(SourceDependencyPrefix, StringComparison.Ordinal))
+							string responseLine = responseLines[idx];
+							if (responseLine.StartsWith(sourceDependencyPrefix, StringComparison.Ordinal))
 							{
-								FileReference OldSourceDependencyFile = Action.RootPaths.GetLocalPath(new FileReference(ResponseLine.Substring(SourceDependencyPrefix.Length).Trim().Trim('\"')));
-								FileItem OldSourceDependencyFileItem = Action.ProducedItems.First(x => x.Location == OldSourceDependencyFile);
-								NewAction.ProducedItems.Remove(OldSourceDependencyFileItem);
+								FileReference oldSourceDependencyFile = action.RootPaths.GetLocalPath(new FileReference(responseLine.Substring(sourceDependencyPrefix.Length).Trim().Trim('\"')));
+								FileItem oldSourceDependencyFileItem = action.ProducedItems.First(x => x.Location == oldSourceDependencyFile);
+								newAction.ProducedItems.Remove(oldSourceDependencyFileItem);
 
-								FileReference NewSourceDependencyFile = new(OldSourceDependencyFile.FullName.Substring(0, OldSourceDependencyFile.FullName.Length - extension.Length) + extraExt + extension);
-								FileItem NewSourceDependencyFileItem = FileItem.GetItemByFileReference(NewSourceDependencyFile);
-								NewAction.ProducedItems.Add(NewSourceDependencyFileItem);
-								NewAction.DependencyListFile = NewSourceDependencyFileItem;
+								FileReference newSourceDependencyFile = new(oldSourceDependencyFile.FullName.Substring(0, oldSourceDependencyFile.FullName.Length - extension.Length) + extraExt + extension);
+								FileItem newSourceDependencyFileItem = FileItem.GetItemByFileReference(newSourceDependencyFile);
+								newAction.ProducedItems.Add(newSourceDependencyFileItem);
+								newAction.DependencyListFile = newSourceDependencyFileItem;
 
-								string NewSourceDependencyPath = NewSourceDependencyFile.FullName;
-								if (Action.RootPaths.GetVfsOverlayPath(NewSourceDependencyFile, out string? VirtualPath))
+								string newSourceDependencyPath = newSourceDependencyFile.FullName;
+								if (action.RootPaths.GetVfsOverlayPath(newSourceDependencyFile, out string? virtualPath))
 								{
-									NewSourceDependencyPath = VirtualPath;
+									newSourceDependencyPath = virtualPath;
 								}
 
-								ResponseLines[Idx] = SourceDependencyPrefix + "\"" + NewSourceDependencyPath + "\"";
+								responseLines[idx] = sourceDependencyPrefix + "\"" + newSourceDependencyPath + "\"";
 								break;
 							}
 						}
 					}
 
-					Utils.WriteFileIfChanged(NewResponseFile, ResponseLines, Logger);
+					Utils.WriteFileIfChanged(newResponseFile, responseLines, logger);
 
-					Arguments[ResponseFileIdx] = "@" + NewResponseFile.FullName;
+					arguments[responseFileIdx] = "@" + newResponseFile.FullName;
 
 					// Update the final arguments
-					NewAction.CommandArguments = Utils.FormatCommandLine(Arguments);
+					newAction.CommandArguments = Utils.FormatCommandLine(arguments);
 				}
 			}
 		}
@@ -1023,238 +1023,238 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Patch the action graph for hot reloading, mapping files according to the given dictionary.
 		/// </summary>
-		public static Dictionary<FileReference, FileReference> PatchActionGraph(IEnumerable<LinkedAction> Actions, Dictionary<FileReference, FileReference> OriginalFileToHotReloadFile)
+		public static Dictionary<FileReference, FileReference> PatchActionGraph(IEnumerable<LinkedAction> actions, Dictionary<FileReference, FileReference> originalFileToHotReloadFile)
 		{
 			// Gather all of the files for link action to be patched.  We're going to need to patch 'em up after we figure out new
 			// names for all of the output files and import libraries
-			Dictionary<FileReference, FileReference> OriginalToNewFilePaths = [];
+			Dictionary<FileReference, FileReference> originalToNewFilePaths = [];
 
 			// Keep a map of the original file names and their new file names, so we can fix up response files after
-			Dictionary<string, string> OriginalFileNameAndNewFileNameList_NoExtensions = [];
+			Dictionary<string, string> originalFileNameAndNewFileNameList_NoExtensions = [];
 
 			// Finally, we'll keep track of any file items that we had to create counterparts for change file names, so we can fix those up too
-			Dictionary<FileItem, FileItem> AffectedOriginalFileItemAndNewFileItemMap = [];
+			Dictionary<FileItem, FileItem> affectedOriginalFileItemAndNewFileItemMap = [];
 
-			string ResponseFileExtension = UEToolChain.ResponseExt;
-			string ScriptExtension = (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64) ? ".bat" : ".sh";
+			string responseFileExtension = UEToolChain.ResponseExt;
+			string scriptExtension = (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64) ? ".bat" : ".sh";
 
-			foreach (LinkedAction Action in Actions.Where((Action) => Action.ActionType == ActionType.Link))
+			foreach (LinkedAction action in actions.Where((action) => action.ActionType == ActionType.Link))
 			{
 				// Find the first produced item that needs to be renamed
-				FileItem? ProducedItem = Action.ProducedItems.FirstOrDefault(x => OriginalFileToHotReloadFile.ContainsKey(x.Location));
-				if (ProducedItem == null)
+				FileItem? producedItem = action.ProducedItems.FirstOrDefault(x => originalFileToHotReloadFile.ContainsKey(x.Location));
+				if (producedItem == null)
 				{
 					continue;
 				}
 
-				FileReference? HotReloadFile;
-				if (!OriginalFileToHotReloadFile.TryGetValue(ProducedItem.Location, out HotReloadFile))
+				FileReference? hotReloadFile;
+				if (!originalFileToHotReloadFile.TryGetValue(producedItem.Location, out hotReloadFile))
 				{
 					continue;
 				}
 
-				string OriginalFileNameWithoutExtension = ProducedItem.Location.GetFileNameWithoutAnyExtensions();
-				string NewFileNameWithoutExtension = HotReloadFile.GetFileNameWithoutAnyExtensions();
+				string originalFileNameWithoutExtension = producedItem.Location.GetFileNameWithoutAnyExtensions();
+				string newFileNameWithoutExtension = hotReloadFile.GetFileNameWithoutAnyExtensions();
 
 				// Duplicate the action
-				Action NewAction = new(Action);
-				Action.Inner = NewAction;
+				Action newAction = new(action);
+				action.Inner = newAction;
 
 				// Update this action's list of prerequisite items too
-				List<FileItem> UpdatePrerequisiteItems = [.. NewAction.PrerequisiteItems];
-				for (int ItemIndex = 0; ItemIndex < UpdatePrerequisiteItems.Count; ++ItemIndex)
+				List<FileItem> updatePrerequisiteItems = [.. newAction.PrerequisiteItems];
+				for (int itemIndex = 0; itemIndex < updatePrerequisiteItems.Count; ++itemIndex)
 				{
-					FileItem OriginalPrerequisiteItem = UpdatePrerequisiteItems[ItemIndex];
-					string NewPrerequisiteItemFilePath = ReplaceBaseFileName(OriginalPrerequisiteItem.AbsolutePath, OriginalFileNameWithoutExtension, NewFileNameWithoutExtension);
+					FileItem originalPrerequisiteItem = updatePrerequisiteItems[itemIndex];
+					string newPrerequisiteItemFilePath = ReplaceBaseFileName(originalPrerequisiteItem.AbsolutePath, originalFileNameWithoutExtension, newFileNameWithoutExtension);
 
-					if (OriginalPrerequisiteItem.AbsolutePath != NewPrerequisiteItemFilePath)
+					if (originalPrerequisiteItem.AbsolutePath != newPrerequisiteItemFilePath)
 					{
 						// OK, the prerequisite item's file name changed so we'll update it to point to our new file
-						FileItem NewPrerequisiteItem = FileItem.GetItemByPath(NewPrerequisiteItemFilePath);
-						UpdatePrerequisiteItems[ItemIndex] = NewPrerequisiteItem;
+						FileItem newPrerequisiteItem = FileItem.GetItemByPath(newPrerequisiteItemFilePath);
+						updatePrerequisiteItems[itemIndex] = newPrerequisiteItem;
 
 						// Keep track of it so we can fix up dependencies in a second pass afterwards
-						AffectedOriginalFileItemAndNewFileItemMap.Add(OriginalPrerequisiteItem, NewPrerequisiteItem);
+						affectedOriginalFileItemAndNewFileItemMap.Add(originalPrerequisiteItem, newPrerequisiteItem);
 
-						int ResponseExtensionIndex = OriginalPrerequisiteItem.AbsolutePath.IndexOf(ResponseFileExtension, StringComparison.InvariantCultureIgnoreCase);
-						if (ResponseExtensionIndex != -1)
+						int responseExtensionIndex = originalPrerequisiteItem.AbsolutePath.IndexOf(responseFileExtension, StringComparison.InvariantCultureIgnoreCase);
+						if (responseExtensionIndex != -1)
 						{
-							string OriginalResponseFilePathWithoutExtension = OriginalPrerequisiteItem.AbsolutePath.Substring(0, ResponseExtensionIndex);
-							string OriginalResponseFilePath = OriginalResponseFilePathWithoutExtension + ResponseFileExtension;
+							string originalResponseFilePathWithoutExtension = originalPrerequisiteItem.AbsolutePath.Substring(0, responseExtensionIndex);
+							string originalResponseFilePath = originalResponseFilePathWithoutExtension + responseFileExtension;
 
-							string NewResponseFilePath = ReplaceBaseFileName(OriginalResponseFilePath, OriginalFileNameWithoutExtension, NewFileNameWithoutExtension);
+							string newResponseFilePath = ReplaceBaseFileName(originalResponseFilePath, originalFileNameWithoutExtension, newFileNameWithoutExtension);
 
-							OriginalToNewFilePaths.Add(new FileReference(OriginalResponseFilePath), new FileReference(NewResponseFilePath));
+							originalToNewFilePaths.Add(new FileReference(originalResponseFilePath), new FileReference(newResponseFilePath));
 						}
 
-						int ScriptExtensionIndex = OriginalPrerequisiteItem.AbsolutePath.IndexOf(ScriptExtension, StringComparison.InvariantCultureIgnoreCase);
-						if (ScriptExtensionIndex != -1)
+						int scriptExtensionIndex = originalPrerequisiteItem.AbsolutePath.IndexOf(scriptExtension, StringComparison.InvariantCultureIgnoreCase);
+						if (scriptExtensionIndex != -1)
 						{
-							string OriginalScriptFilePathWithoutExtension = OriginalPrerequisiteItem.AbsolutePath.Substring(0, ScriptExtensionIndex);
-							string OriginalScriptFilePath = OriginalScriptFilePathWithoutExtension + ScriptExtension;
+							string originalScriptFilePathWithoutExtension = originalPrerequisiteItem.AbsolutePath.Substring(0, scriptExtensionIndex);
+							string originalScriptFilePath = originalScriptFilePathWithoutExtension + scriptExtension;
 
-							string NewScriptFilePath = ReplaceBaseFileName(OriginalScriptFilePath, OriginalFileNameWithoutExtension, NewFileNameWithoutExtension);
+							string newScriptFilePath = ReplaceBaseFileName(originalScriptFilePath, originalFileNameWithoutExtension, newFileNameWithoutExtension);
 
-							OriginalToNewFilePaths.Add(new FileReference(OriginalScriptFilePath), new FileReference(NewScriptFilePath));
+							originalToNewFilePaths.Add(new FileReference(originalScriptFilePath), new FileReference(newScriptFilePath));
 						}
 					}
 				}
-				NewAction.PrerequisiteItems = new (UpdatePrerequisiteItems, FileItem.SortByPath);
+				newAction.PrerequisiteItems = new (updatePrerequisiteItems, FileItem.SortByPath);
 
 				// Update this action's list of produced items too
-				List<FileItem> UpdateProducedItems = [.. NewAction.ProducedItems];
-				for (int ItemIndex = 0; ItemIndex < UpdateProducedItems.Count; ++ItemIndex)
+				List<FileItem> updateProducedItems = [.. newAction.ProducedItems];
+				for (int itemIndex = 0; itemIndex < updateProducedItems.Count; ++itemIndex)
 				{
-					FileItem OriginalProducedItem = UpdateProducedItems[ItemIndex];
+					FileItem originalProducedItem = updateProducedItems[itemIndex];
 
-					string NewProducedItemFilePath = ReplaceBaseFileName(OriginalProducedItem.AbsolutePath, OriginalFileNameWithoutExtension, NewFileNameWithoutExtension);
-					if (OriginalProducedItem.AbsolutePath != NewProducedItemFilePath)
+					string newProducedItemFilePath = ReplaceBaseFileName(originalProducedItem.AbsolutePath, originalFileNameWithoutExtension, newFileNameWithoutExtension);
+					if (originalProducedItem.AbsolutePath != newProducedItemFilePath)
 					{
 						// OK, the produced item's file name changed so we'll update it to point to our new file
-						FileItem NewProducedItem = FileItem.GetItemByPath(NewProducedItemFilePath);
-						UpdateProducedItems[ItemIndex] = NewProducedItem;
+						FileItem newProducedItem = FileItem.GetItemByPath(newProducedItemFilePath);
+						updateProducedItems[itemIndex] = newProducedItem;
 
 						// Keep track of it so we can fix up dependencies in a second pass afterwards
-						AffectedOriginalFileItemAndNewFileItemMap.Add(OriginalProducedItem, NewProducedItem);
+						affectedOriginalFileItemAndNewFileItemMap.Add(originalProducedItem, newProducedItem);
 					}
 				}
-				NewAction.ProducedItems = new (UpdateProducedItems, FileItem.SortByPath);
+				newAction.ProducedItems = new (updateProducedItems, FileItem.SortByPath);
 
 				// Fix up the list of items to delete too
-				List<FileItem> UpdateDeleteItems = [.. NewAction.DeleteItems];
-				for (int Idx = 0; Idx < UpdateDeleteItems.Count; Idx++)
+				List<FileItem> updateDeleteItems = [.. newAction.DeleteItems];
+				for (int idx = 0; idx < updateDeleteItems.Count; idx++)
 				{
-					FileItem? NewItem;
-					if (AffectedOriginalFileItemAndNewFileItemMap.TryGetValue(UpdateDeleteItems[Idx], out NewItem))
+					FileItem? newItem;
+					if (affectedOriginalFileItemAndNewFileItemMap.TryGetValue(updateDeleteItems[idx], out newItem))
 					{
-						UpdateDeleteItems[Idx] = NewItem;
+						updateDeleteItems[idx] = newItem;
 					}
 				}
-				NewAction.DeleteItems = new (UpdateDeleteItems, FileItem.SortByPath);
+				newAction.DeleteItems = new (updateDeleteItems, FileItem.SortByPath);
 
 				// The status description of the item has the file name, so we'll update it too
-				NewAction.StatusDescription = ReplaceBaseFileName(Action.StatusDescription, OriginalFileNameWithoutExtension, NewFileNameWithoutExtension);
+				newAction.StatusDescription = ReplaceBaseFileName(action.StatusDescription, originalFileNameWithoutExtension, newFileNameWithoutExtension);
 
 				// Keep track of the file names, so we can fix up response files afterwards.
-				if (!OriginalFileNameAndNewFileNameList_NoExtensions.ContainsKey(OriginalFileNameWithoutExtension))
+				if (!originalFileNameAndNewFileNameList_NoExtensions.ContainsKey(originalFileNameWithoutExtension))
 				{
-					OriginalFileNameAndNewFileNameList_NoExtensions[OriginalFileNameWithoutExtension] = NewFileNameWithoutExtension;
+					originalFileNameAndNewFileNameList_NoExtensions[originalFileNameWithoutExtension] = newFileNameWithoutExtension;
 				}
-				else if (OriginalFileNameAndNewFileNameList_NoExtensions[OriginalFileNameWithoutExtension] != NewFileNameWithoutExtension)
+				else if (originalFileNameAndNewFileNameList_NoExtensions[originalFileNameWithoutExtension] != newFileNameWithoutExtension)
 				{
-					throw new BuildException("Unexpected conflict in renaming files; {0} maps to {1} and {2}", OriginalFileNameWithoutExtension, OriginalFileNameAndNewFileNameList_NoExtensions[OriginalFileNameWithoutExtension], NewFileNameWithoutExtension);
+					throw new BuildException("Unexpected conflict in renaming files; {0} maps to {1} and {2}", originalFileNameWithoutExtension, originalFileNameAndNewFileNameList_NoExtensions[originalFileNameWithoutExtension], newFileNameWithoutExtension);
 				}
 			}
 
 			// Do another pass and update any actions that depended on the original file names that we changed
-			foreach (LinkedAction Action in Actions)
+			foreach (LinkedAction action in actions)
 			{
-				Action NewAction = new(Action.Inner);
-				List<FileItem> UpdatePrerequisiteItems = [.. NewAction.PrerequisiteItems];
-				for (int ItemIndex = 0; ItemIndex < UpdatePrerequisiteItems.Count; ++ItemIndex)
+				Action newAction = new(action.Inner);
+				List<FileItem> updatePrerequisiteItems = [.. newAction.PrerequisiteItems];
+				for (int itemIndex = 0; itemIndex < updatePrerequisiteItems.Count; ++itemIndex)
 				{
-					FileItem OriginalFileItem = UpdatePrerequisiteItems[ItemIndex];
+					FileItem originalFileItem = updatePrerequisiteItems[itemIndex];
 
-					FileItem? NewFileItem;
-					if (AffectedOriginalFileItemAndNewFileItemMap.TryGetValue(OriginalFileItem, out NewFileItem))
+					FileItem? newFileItem;
+					if (affectedOriginalFileItemAndNewFileItemMap.TryGetValue(originalFileItem, out newFileItem))
 					{
 						// OK, looks like we need to replace this file item because we've renamed the file
-						UpdatePrerequisiteItems[ItemIndex] = NewFileItem;
+						updatePrerequisiteItems[itemIndex] = newFileItem;
 					}
 				}
-				NewAction.PrerequisiteItems = new (UpdatePrerequisiteItems, FileItem.SortByPath);
-				Action.Inner = NewAction;
+				newAction.PrerequisiteItems = new (updatePrerequisiteItems, FileItem.SortByPath);
+				action.Inner = newAction;
 			}
 
-			if (OriginalFileNameAndNewFileNameList_NoExtensions.Count > 0)
+			if (originalFileNameAndNewFileNameList_NoExtensions.Count > 0)
 			{
 				// Update all the paths in link actions
-				foreach (LinkedAction Action in Actions.Where((Action) => Action.ActionType == ActionType.Link))
+				foreach (LinkedAction action in actions.Where((action) => action.ActionType == ActionType.Link))
 				{
-					foreach (KeyValuePair<string, string> FileNameTuple in OriginalFileNameAndNewFileNameList_NoExtensions)
+					foreach (KeyValuePair<string, string> fileNameTuple in originalFileNameAndNewFileNameList_NoExtensions)
 					{
-						string OriginalFileNameWithoutExtension = FileNameTuple.Key;
-						string NewFileNameWithoutExtension = FileNameTuple.Value;
+						string originalFileNameWithoutExtension = fileNameTuple.Key;
+						string newFileNameWithoutExtension = fileNameTuple.Value;
 
-						Action NewAction = new(Action.Inner);
-						NewAction.CommandArguments = ReplaceBaseFileName(Action.CommandArguments, OriginalFileNameWithoutExtension, NewFileNameWithoutExtension);
-						Action.Inner = NewAction;
+						Action newAction = new(action.Inner);
+						newAction.CommandArguments = ReplaceBaseFileName(action.CommandArguments, originalFileNameWithoutExtension, newFileNameWithoutExtension);
+						action.Inner = newAction;
 					}
 				}
 
-				foreach (KeyValuePair<FileReference, FileReference> Item in OriginalToNewFilePaths)
+				foreach (KeyValuePair<FileReference, FileReference> item in originalToNewFilePaths)
 				{
 					// Load the file up
-					string FileContents = FileReference.ReadAllText(Item.Key);
+					string fileContents = FileReference.ReadAllText(item.Key);
 
 					// Replace all of the old file names with new ones
-					foreach (KeyValuePair<string, string> FileNameTuple in OriginalFileNameAndNewFileNameList_NoExtensions)
+					foreach (KeyValuePair<string, string> fileNameTuple in originalFileNameAndNewFileNameList_NoExtensions)
 					{
-						string OriginalFileNameWithoutExtension = FileNameTuple.Key;
-						string NewFileNameWithoutExtension = FileNameTuple.Value;
+						string originalFileNameWithoutExtension = fileNameTuple.Key;
+						string newFileNameWithoutExtension = fileNameTuple.Value;
 
-						FileContents = ReplaceBaseFileName(FileContents, OriginalFileNameWithoutExtension, NewFileNameWithoutExtension);
+						fileContents = ReplaceBaseFileName(fileContents, originalFileNameWithoutExtension, newFileNameWithoutExtension);
 					}
 
 					// Write out the updated file location
-					FileReference.WriteAllText(Item.Value, FileContents);
+					FileReference.WriteAllText(item.Value, fileContents);
 				}
 			}
 
 			// Update the action that writes out the module manifests
-			foreach (LinkedAction Action in Actions)
+			foreach (LinkedAction action in actions)
 			{
-				if (Action.ActionType == ActionType.WriteMetadata)
+				if (action.ActionType == ActionType.WriteMetadata)
 				{
-					string Arguments = Action.CommandArguments;
+					string arguments = action.CommandArguments;
 
 					// Find the argument for the metadata file
 					const string InputArgument = "-Input=";
 
-					int InputIdx = Arguments.IndexOf(InputArgument, StringComparison.Ordinal);
-					if (InputIdx == -1)
+					int inputIdx = arguments.IndexOf(InputArgument, StringComparison.Ordinal);
+					if (inputIdx == -1)
 					{
 						throw new Exception("Missing -Input= argument to WriteMetadata command when patching action graph.");
 					}
 
-					int FileNameIdx = InputIdx + InputArgument.Length;
-					if (Arguments[FileNameIdx] == '\"')
+					int fileNameIdx = inputIdx + InputArgument.Length;
+					if (arguments[fileNameIdx] == '\"')
 					{
-						FileNameIdx++;
+						fileNameIdx++;
 					}
 
-					int FileNameEndIdx = FileNameIdx;
-					while (FileNameEndIdx < Arguments.Length && (Arguments[FileNameEndIdx] != ' ' || Arguments[FileNameIdx - 1] == '\"') && Arguments[FileNameEndIdx] != '\"')
+					int fileNameEndIdx = fileNameIdx;
+					while (fileNameEndIdx < arguments.Length && (arguments[fileNameEndIdx] != ' ' || arguments[fileNameIdx - 1] == '\"') && arguments[fileNameEndIdx] != '\"')
 					{
-						FileNameEndIdx++;
+						fileNameEndIdx++;
 					}
 
 					// Read the metadata file
-					FileReference TargetInfoFile = new(Arguments.Substring(FileNameIdx, FileNameEndIdx - FileNameIdx));
-					if (!FileReference.Exists(TargetInfoFile))
+					FileReference targetInfoFile = new(arguments.Substring(fileNameIdx, fileNameEndIdx - fileNameIdx));
+					if (!FileReference.Exists(targetInfoFile))
 					{
-						throw new Exception(String.Format("Unable to find metadata file to patch action graph ({0})", TargetInfoFile));
+						throw new Exception(String.Format("Unable to find metadata file to patch action graph ({0})", targetInfoFile));
 					}
-					WriteMetadataTargetInfo TargetInfo;
-					using (FileStream FileStream = FileReference.Open(TargetInfoFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+					WriteMetadataTargetInfo targetInfo;
+					using (FileStream fileStream = FileReference.Open(targetInfoFile, FileMode.Open, FileAccess.Read, FileShare.Read))
 					{
-						WriteMetadataTargetInfo? MaybeTargetInfo = JsonSerializer.Deserialize<WriteMetadataTargetInfo>(FileStream, WriteMetadataMode.SerializerOptions);
-						TargetInfo = MaybeTargetInfo ?? throw new BuildLogEventException("Target info file '{FilePath}' was invalid", TargetInfoFile);
+						WriteMetadataTargetInfo? maybeTargetInfo = JsonSerializer.Deserialize<WriteMetadataTargetInfo>(fileStream, WriteMetadataMode.s_serializerOptions);
+						targetInfo = maybeTargetInfo ?? throw new BuildLogEventException("Target info file '{FilePath}' was invalid", targetInfoFile);
 					}
 
 					// Update the module names
 					bool bHasUpdatedModuleNames = false;
-					foreach (KeyValuePair<FileReference, ModuleManifest> FileNameToVersionManifest in TargetInfo.FileToManifest)
+					foreach (KeyValuePair<FileReference, ModuleManifest> fileNameToVersionManifest in targetInfo.FileToManifest)
 					{
-						KeyValuePair<string, string>[] ManifestEntries = [.. FileNameToVersionManifest.Value.ModuleNameToFileName];
-						foreach (KeyValuePair<string, string> Manifest in ManifestEntries)
+						KeyValuePair<string, string>[] manifestEntries = [.. fileNameToVersionManifest.Value.ModuleNameToFileName];
+						foreach (KeyValuePair<string, string> manifest in manifestEntries)
 						{
-							FileReference OriginalFile = FileReference.Combine(FileNameToVersionManifest.Key.Directory, Manifest.Value);
+							FileReference originalFile = FileReference.Combine(fileNameToVersionManifest.Key.Directory, manifest.Value);
 
-							FileReference? HotReloadFile;
-							if (OriginalFileToHotReloadFile.TryGetValue(OriginalFile, out HotReloadFile))
+							FileReference? hotReloadFile;
+							if (originalFileToHotReloadFile.TryGetValue(originalFile, out hotReloadFile))
 							{
-								FileNameToVersionManifest.Value.ModuleNameToFileName[Manifest.Key] = HotReloadFile.GetFileName();
+								fileNameToVersionManifest.Value.ModuleNameToFileName[manifest.Key] = hotReloadFile.GetFileName();
 								bHasUpdatedModuleNames = true;
 							}
 						}
@@ -1263,115 +1263,115 @@ namespace UnrealBuildTool
 					// Write the hot-reload metadata file and update the argument list
 					if (bHasUpdatedModuleNames)
 					{
-						FileReference HotReloadTargetInfoFile = FileReference.Combine(TargetInfoFile.Directory, "Metadata-HotReload.json");
-						byte[] InfoBytes = JsonSerializer.SerializeToUtf8Bytes(TargetInfo, WriteMetadataMode.SerializerOptions);
-						DirectoryReference.CreateDirectory(HotReloadTargetInfoFile.Directory);
-						FileReference.WriteAllBytesIfDifferent(HotReloadTargetInfoFile, InfoBytes);
+						FileReference hotReloadTargetInfoFile = FileReference.Combine(targetInfoFile.Directory, "Metadata-HotReload.json");
+						byte[] infoBytes = JsonSerializer.SerializeToUtf8Bytes(targetInfo, WriteMetadataMode.s_serializerOptions);
+						DirectoryReference.CreateDirectory(hotReloadTargetInfoFile.Directory);
+						FileReference.WriteAllBytesIfDifferent(hotReloadTargetInfoFile, infoBytes);
 
-						Action NewAction = new(Action.Inner);
+						Action newAction = new(action.Inner);
 
-						NewAction.PrerequisiteItems.RemoveWhere(x => x.Location == TargetInfoFile);
-						NewAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(HotReloadTargetInfoFile));
+						newAction.PrerequisiteItems.RemoveWhere(x => x.Location == targetInfoFile);
+						newAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(hotReloadTargetInfoFile));
 
-						NewAction.CommandArguments = Arguments.Substring(0, FileNameIdx) + HotReloadTargetInfoFile + Arguments.Substring(FileNameEndIdx);
+						newAction.CommandArguments = arguments.Substring(0, fileNameIdx) + hotReloadTargetInfoFile + arguments.Substring(fileNameEndIdx);
 
-						Action.Inner = NewAction;
+						action.Inner = newAction;
 					}
 				}
 			}
 
-			Dictionary<FileReference, FileReference> PatchedOldLocationToNewLocation = [];
-			foreach (KeyValuePair<FileItem, FileItem> Item in AffectedOriginalFileItemAndNewFileItemMap)
+			Dictionary<FileReference, FileReference> patchedOldLocationToNewLocation = [];
+			foreach (KeyValuePair<FileItem, FileItem> item in affectedOriginalFileItemAndNewFileItemMap)
 			{
-				PatchedOldLocationToNewLocation.Add(Item.Key.Location, Item.Value.Location);
+				patchedOldLocationToNewLocation.Add(item.Key.Location, item.Value.Location);
 			}
-			return PatchedOldLocationToNewLocation;
+			return patchedOldLocationToNewLocation;
 		}
 
 		/// <summary>
 		/// Patches a set of actions to use a specific list of suffixes for each module name
 		/// </summary>
-		/// <param name="ModuleNameToSuffix">Map of module name to suffix</param>
-		/// <param name="Makefile">Makefile for the target being built</param>
-		/// <param name="Actions">Actions to be executed for this makefile</param>
+		/// <param name="moduleNameToSuffix">Map of module name to suffix</param>
+		/// <param name="makefile">Makefile for the target being built</param>
+		/// <param name="actions">Actions to be executed for this makefile</param>
 		/// <returns>Collection of file names patched.  Can be null.</returns>
-		public static Dictionary<FileReference, FileReference>? PatchActionGraphWithNames(Dictionary<string, int> ModuleNameToSuffix, TargetMakefile Makefile, List<LinkedAction> Actions)
+		public static Dictionary<FileReference, FileReference>? PatchActionGraphWithNames(Dictionary<string, int> moduleNameToSuffix, TargetMakefile makefile, List<LinkedAction> actions)
 		{
-			Dictionary<FileReference, FileReference>? PatchedOldLocationToNewLocation = null;
-			if (ModuleNameToSuffix.Count > 0)
+			Dictionary<FileReference, FileReference>? patchedOldLocationToNewLocation = null;
+			if (moduleNameToSuffix.Count > 0)
 			{
-				Dictionary<FileReference, FileReference> OldLocationToNewLocation = [];
-				foreach (string HotReloadModuleName in Makefile.HotReloadModuleNames)
+				Dictionary<FileReference, FileReference> oldLocationToNewLocation = [];
+				foreach (string hotReloadModuleName in makefile.HotReloadModuleNames)
 				{
-					int ModuleSuffix;
-					if (ModuleNameToSuffix.TryGetValue(HotReloadModuleName, out ModuleSuffix))
+					int moduleSuffix;
+					if (moduleNameToSuffix.TryGetValue(hotReloadModuleName, out moduleSuffix))
 					{
-						FileItem[] ModuleOutputItems = Makefile.ModuleNameToOutputItems[HotReloadModuleName];
-						foreach (FileItem ModuleOutputItem in ModuleOutputItems)
+						FileItem[] moduleOutputItems = makefile.ModuleNameToOutputItems[hotReloadModuleName];
+						foreach (FileItem moduleOutputItem in moduleOutputItems)
 						{
-							FileReference OldLocation = ModuleOutputItem.Location;
-							FileReference NewLocation = HotReload.ReplaceSuffix(OldLocation, ModuleSuffix);
-							OldLocationToNewLocation[OldLocation] = NewLocation;
+							FileReference oldLocation = moduleOutputItem.Location;
+							FileReference newLocation = HotReload.ReplaceSuffix(oldLocation, moduleSuffix);
+							oldLocationToNewLocation[oldLocation] = newLocation;
 						}
 					}
 				}
-				PatchedOldLocationToNewLocation = HotReload.PatchActionGraph(Actions, OldLocationToNewLocation);
+				patchedOldLocationToNewLocation = HotReload.PatchActionGraph(actions, oldLocationToNewLocation);
 			}
-			return PatchedOldLocationToNewLocation;
+			return patchedOldLocationToNewLocation;
 		}
 
 		/// <summary>
 		/// Writes a manifest containing all the information needed to create a live coding patch
 		/// </summary>
-		/// <param name="ManifestFile">File to write to</param>
-		/// <param name="Actions">List of actions that are part of the graph</param>
-		/// <param name="OriginalFileToPatchedFile">Map of original object files to patched object files</param>
-		public static void WriteLiveCodingManifest(FileReference ManifestFile, List<IExternalAction> Actions, Dictionary<FileReference, FileReference> OriginalFileToPatchedFile)
+		/// <param name="manifestFile">File to write to</param>
+		/// <param name="actions">List of actions that are part of the graph</param>
+		/// <param name="originalFileToPatchedFile">Map of original object files to patched object files</param>
+		public static void WriteLiveCodingManifest(FileReference manifestFile, List<IExternalAction> actions, Dictionary<FileReference, FileReference> originalFileToPatchedFile)
 		{
 			// Find all the output object files
-			HashSet<FileItem> ObjectFiles = [];
-			foreach (IExternalAction Action in Actions)
+			HashSet<FileItem> objectFiles = [];
+			foreach (IExternalAction action in actions)
 			{
-				if (Action.ActionType == ActionType.Compile)
+				if (action.ActionType == ActionType.Compile)
 				{
-					ObjectFiles.UnionWith(Action.ProducedItems.Where(x => x.HasExtension(".obj")));
+					objectFiles.UnionWith(action.ProducedItems.Where(x => x.HasExtension(".obj")));
 				}
 			}
 
 			// Write the output manifest
-			using (JsonWriter Writer = new(ManifestFile))
+			using (JsonWriter writer = new(manifestFile))
 			{
-				Writer.WriteObjectStart();
+				writer.WriteObjectStart();
 
-				IExternalAction? LinkAction = Actions.FirstOrDefault(x => x.ActionType == ActionType.Link && x.ProducedItems.Any(y => y.HasExtension(".exe") || y.HasExtension(".dll")));
-				if (LinkAction != null)
+				IExternalAction? linkAction = actions.FirstOrDefault(x => x.ActionType == ActionType.Link && x.ProducedItems.Any(y => y.HasExtension(".exe") || y.HasExtension(".dll")));
+				if (linkAction != null)
 				{
-					Writer.WriteValue("LinkerPath", LinkAction.CommandPath.FullName);
+					writer.WriteValue("LinkerPath", linkAction.CommandPath.FullName);
 				}
 
-				Writer.WriteObjectStart("LinkerEnvironment");
-				foreach (Nullable<System.Collections.DictionaryEntry> Entry in Environment.GetEnvironmentVariables())
+				writer.WriteObjectStart("LinkerEnvironment");
+				foreach (Nullable<System.Collections.DictionaryEntry> entry in Environment.GetEnvironmentVariables())
 				{
-					if (Entry.HasValue)
+					if (entry.HasValue)
 					{
-						Writer.WriteValue(Entry.Value.Key.ToString()!, Entry.Value.Value!.ToString());
+						writer.WriteValue(entry.Value.Key.ToString()!, entry.Value.Value!.ToString());
 					}
 				}
-				Writer.WriteObjectEnd();
+				writer.WriteObjectEnd();
 
 				HashSet<DirectoryReference> vfsPathsAdded = [];
 				List<(DirectoryReference virtualPath, DirectoryReference localPath)> vfsPaths = [];
 
-				Writer.WriteArrayStart("Modules");
-				foreach (IExternalAction Action in Actions)
+				writer.WriteArrayStart("Modules");
+				foreach (IExternalAction action in actions)
 				{
-					if (Action.ActionType == ActionType.Link)
+					if (action.ActionType == ActionType.Link)
 					{
 						string GetPath(FileReference fileRef)
 						{
-							if (Action.RootPaths.GetVfsOverlayPath(fileRef, out string? VirtualPath))
+							if (action.RootPaths.GetVfsOverlayPath(fileRef, out string? virtualPath))
 							{
-								return VirtualPath.Replace('/', '\\');
+								return virtualPath.Replace('/', '\\');
 							}
 							else
 							{
@@ -1379,61 +1379,61 @@ namespace UnrealBuildTool
 							}
 						}
 
-						FileItem? OutputFile = Action.ProducedItems.FirstOrDefault(x => (x.HasExtension(".exe") || x.HasExtension(".dll")) && !x.HasExtension(".alt.exe") && !x.HasExtension(".alt.dll"));
-						if (OutputFile != null && Action.PrerequisiteItems.Any(x => OriginalFileToPatchedFile.ContainsKey(x.Location)))
+						FileItem? outputFile = action.ProducedItems.FirstOrDefault(x => (x.HasExtension(".exe") || x.HasExtension(".dll")) && !x.HasExtension(".alt.exe") && !x.HasExtension(".alt.dll"));
+						if (outputFile != null && action.PrerequisiteItems.Any(x => originalFileToPatchedFile.ContainsKey(x.Location)))
 						{
-							Writer.WriteObjectStart();
-							Writer.WriteValue("Output", GetPath(OutputFile.Location));
+							writer.WriteObjectStart();
+							writer.WriteValue("Output", GetPath(outputFile.Location));
 
-							Writer.WriteArrayStart("Inputs");
-							foreach (FileItem InputFile in Action.PrerequisiteItems)
+							writer.WriteArrayStart("Inputs");
+							foreach (FileItem inputFile in action.PrerequisiteItems)
 							{
-								FileReference? PatchedFile;
-								if (OriginalFileToPatchedFile.TryGetValue(InputFile.Location, out PatchedFile))
+								FileReference? patchedFile;
+								if (originalFileToPatchedFile.TryGetValue(inputFile.Location, out patchedFile))
 								{
-									Writer.WriteValue(GetPath(PatchedFile));
+									writer.WriteValue(GetPath(patchedFile));
 								}
 							}
-							Writer.WriteArrayEnd();
+							writer.WriteArrayEnd();
 
-							Writer.WriteArrayStart("Libraries");
-							foreach (FileItem InputFile in Action.PrerequisiteItems)
+							writer.WriteArrayStart("Libraries");
+							foreach (FileItem inputFile in action.PrerequisiteItems)
 							{
-								if (InputFile.HasExtension(".lib"))
+								if (inputFile.HasExtension(".lib"))
 								{
-									Writer.WriteValue(GetPath(InputFile.Location));
+									writer.WriteValue(GetPath(inputFile.Location));
 								}
 							}
-							Writer.WriteArrayEnd();
+							writer.WriteArrayEnd();
 
-							Writer.WriteObjectEnd();
+							writer.WriteObjectEnd();
 
-							if (Action.RootPaths.bUseVfs)
+							if (action.RootPaths.bUseVfs)
 							{
-								foreach ((uint id, DirectoryReference vfs, DirectoryReference local) RootPath in Action.RootPaths)
+								foreach ((uint id, DirectoryReference vfs, DirectoryReference local) rootPath in action.RootPaths)
 								{
-									if (vfsPathsAdded.Add(RootPath.vfs))
+									if (vfsPathsAdded.Add(rootPath.vfs))
 									{
-										vfsPaths.Add((RootPath.vfs, RootPath.local));
+										vfsPaths.Add((rootPath.vfs, rootPath.local));
 									}
 								}
 							}
 						}
 					}
 				}
-				Writer.WriteArrayEnd();
+				writer.WriteArrayEnd();
 
-				Writer.WriteArrayStart("Vfs");
+				writer.WriteArrayStart("Vfs");
 				foreach ((DirectoryReference virtualPath, DirectoryReference localPath) kv in vfsPaths)
 				{
-					Writer.WriteObjectStart();
-					Writer.WriteValue("Virtual", kv.virtualPath.FullName);
-					Writer.WriteValue("Local", kv.localPath.FullName);
-					Writer.WriteObjectEnd();
+					writer.WriteObjectStart();
+					writer.WriteValue("Virtual", kv.virtualPath.FullName);
+					writer.WriteValue("Local", kv.localPath.FullName);
+					writer.WriteObjectEnd();
 				}
-				Writer.WriteArrayEnd();
+				writer.WriteArrayEnd();
 
-				Writer.WriteObjectEnd();
+				writer.WriteObjectEnd();
 			}
 		}
 	}

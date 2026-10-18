@@ -64,29 +64,29 @@ namespace UnrealBuildTool
 			}
 			else if (Provider == ProviderType.Git)
 			{
-				ISourceFileWorkingSet? WorkingSet;
+				ISourceFileWorkingSet? workingSet;
 				if (!String.IsNullOrEmpty(RepositoryPath))
 				{
-					WorkingSet = new GitSourceFileWorkingSet(GitPath, DirectoryReference.Combine(RootDir, RepositoryPath), null, Logger);
+					workingSet = new GitSourceFileWorkingSet(GitPath, DirectoryReference.Combine(RootDir, RepositoryPath), null, Logger);
 				}
-				else if (!TryCreateGitWorkingSet(RootDir, ProjectDirs, Logger, out WorkingSet))
+				else if (!TryCreateGitWorkingSet(RootDir, ProjectDirs, Logger, out workingSet))
 				{
-					WorkingSet = new GitSourceFileWorkingSet(GitPath, RootDir, null, Logger);
+					workingSet = new GitSourceFileWorkingSet(GitPath, RootDir, null, Logger);
 				}
-				return WorkingSet;
+				return workingSet;
 			}
 			else if (Provider == ProviderType.Lore)
 			{
-				ISourceFileWorkingSet? WorkingSet;
+				ISourceFileWorkingSet? workingSet;
 				if (!String.IsNullOrEmpty(RepositoryPath))
 				{
-					WorkingSet = new LoreSourceFileWorkingSet(LorePath, DirectoryReference.Combine(RootDir, RepositoryPath), null, Logger);
+					workingSet = new LoreSourceFileWorkingSet(LorePath, DirectoryReference.Combine(RootDir, RepositoryPath), null, Logger);
 				}
-				else if (!TryCreateLoreWorkingSet(RootDir, ProjectDirs, Logger, out WorkingSet))
+				else if (!TryCreateLoreWorkingSet(RootDir, ProjectDirs, Logger, out workingSet))
 				{
-					WorkingSet = new LoreSourceFileWorkingSet(LorePath, RootDir, null, Logger);
+					workingSet = new LoreSourceFileWorkingSet(LorePath, RootDir, null, Logger);
 				}
-				return WorkingSet;
+				return workingSet;
 			}
 			else if (Provider == ProviderType.Perforce)
 			{
@@ -98,99 +98,99 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				ISourceFileWorkingSet? WorkingSet;
+				ISourceFileWorkingSet? workingSet;
 				if (Unreal.IsBuildMachine() && HordeEnvVars.IsPreflight)
 				{
 					return new HordePreflightSourceFileWorkingSet();
 				}
-				else if (TryCreateGitWorkingSet(RootDir, ProjectDirs, Logger, out WorkingSet))
+				else if (TryCreateGitWorkingSet(RootDir, ProjectDirs, Logger, out workingSet))
 				{
-					return WorkingSet;
+					return workingSet;
 				}
-				else if (TryCreateLoreWorkingSet(RootDir, ProjectDirs, Logger, out WorkingSet))
+				else if (TryCreateLoreWorkingSet(RootDir, ProjectDirs, Logger, out workingSet))
 				{
-					return WorkingSet;
+					return workingSet;
 				}
-				else if (TryCreateWritableWorkingSet(RootDir, out WorkingSet))
+				else if (TryCreateWritableWorkingSet(RootDir, out workingSet))
 				{
-					return WorkingSet;
+					return workingSet;
 				}
 			}
 			return new EmptySourceFileWorkingSet();
 		}
 
-		static bool TryCreateGitWorkingSet(DirectoryReference RootDir, IEnumerable<DirectoryReference> ProjectDirs, ILogger Logger, [NotNullWhen(true)] out ISourceFileWorkingSet? OutWorkingSet)
+		static bool TryCreateGitWorkingSet(DirectoryReference rootDir, IEnumerable<DirectoryReference> projectDirs, ILogger logger, [NotNullWhen(true)] out ISourceFileWorkingSet? OutWorkingSet)
 		{
-			GitSourceFileWorkingSet? WorkingSet = null;
+			GitSourceFileWorkingSet? workingSet = null;
 
 			// Create the working set for the engine directory
-			if (IsGitRepository(RootDir))
+			if (IsGitRepository(rootDir))
 			{
-				WorkingSet = new GitSourceFileWorkingSet(GitPath, RootDir, WorkingSet, Logger);
+				workingSet = new GitSourceFileWorkingSet(GitPath, rootDir, workingSet, logger);
 			}
 
 			// Try to create a working set for the project directory
-			foreach (DirectoryReference ProjectDir in ProjectDirs)
+			foreach (DirectoryReference projectDir in projectDirs)
 			{
-				if (WorkingSet == null || !ProjectDir.IsUnderDirectory(RootDir))
+				if (workingSet == null || !projectDir.IsUnderDirectory(rootDir))
 				{
-					if (IsGitRepository(ProjectDir))
+					if (IsGitRepository(projectDir))
 					{
-						WorkingSet = new GitSourceFileWorkingSet(GitPath, ProjectDir, WorkingSet, Logger);
+						workingSet = new GitSourceFileWorkingSet(GitPath, projectDir, workingSet, logger);
 					}
-					else if (IsGitRepository(ProjectDir.ParentDirectory!))
+					else if (IsGitRepository(projectDir.ParentDirectory!))
 					{
-						WorkingSet = new GitSourceFileWorkingSet(GitPath, ProjectDir.ParentDirectory!, WorkingSet, Logger);
+						workingSet = new GitSourceFileWorkingSet(GitPath, projectDir.ParentDirectory!, workingSet, logger);
 					}
 				}
 			}
 
 			// Set the output value
-			OutWorkingSet = WorkingSet;
+			OutWorkingSet = workingSet;
 			return OutWorkingSet != null;
 		}
 
 		// A Git repository is identified by a .git directory (or a .git file, as used by submodules and worktrees) in its root.
-		static bool IsGitRepository(DirectoryReference Dir) => FileSystemReference.Exists(FileReference.Combine(Dir, ".git"));
+		static bool IsGitRepository(DirectoryReference dir) => FileSystemReference.Exists(FileReference.Combine(dir, ".git"));
 
-		static bool TryCreateLoreWorkingSet(DirectoryReference RootDir, IEnumerable<DirectoryReference> ProjectDirs, ILogger Logger, [NotNullWhen(true)] out ISourceFileWorkingSet? OutWorkingSet)
+		static bool TryCreateLoreWorkingSet(DirectoryReference rootDir, IEnumerable<DirectoryReference> projectDirs, ILogger logger, [NotNullWhen(true)] out ISourceFileWorkingSet? OutWorkingSet)
 		{
-			LoreSourceFileWorkingSet? WorkingSet = null;
+			LoreSourceFileWorkingSet? workingSet = null;
 
 			// Create the working set for the engine directory
-			if (IsLoreRepository(RootDir))
+			if (IsLoreRepository(rootDir))
 			{
-				WorkingSet = new LoreSourceFileWorkingSet(LorePath, RootDir, WorkingSet, Logger);
+				workingSet = new LoreSourceFileWorkingSet(LorePath, rootDir, workingSet, logger);
 			}
 
 			// Try to create a working set for the project directory
-			foreach (DirectoryReference ProjectDir in ProjectDirs)
+			foreach (DirectoryReference projectDir in projectDirs)
 			{
-				if (WorkingSet == null || !ProjectDir.IsUnderDirectory(RootDir))
+				if (workingSet == null || !projectDir.IsUnderDirectory(rootDir))
 				{
-					if (IsLoreRepository(ProjectDir))
+					if (IsLoreRepository(projectDir))
 					{
-						WorkingSet = new LoreSourceFileWorkingSet(LorePath, ProjectDir, WorkingSet, Logger);
+						workingSet = new LoreSourceFileWorkingSet(LorePath, projectDir, workingSet, logger);
 					}
-					else if (IsLoreRepository(ProjectDir.ParentDirectory!))
+					else if (IsLoreRepository(projectDir.ParentDirectory!))
 					{
-						WorkingSet = new LoreSourceFileWorkingSet(LorePath, ProjectDir.ParentDirectory!, WorkingSet, Logger);
+						workingSet = new LoreSourceFileWorkingSet(LorePath, projectDir.ParentDirectory!, workingSet, logger);
 					}
 				}
 			}
 
 			// Set the output value
-			OutWorkingSet = WorkingSet;
+			OutWorkingSet = workingSet;
 			return OutWorkingSet != null;
 		}
 
 		// A Lore repository is identified by a .lore directory in its root.
-		static bool IsLoreRepository(DirectoryReference Dir) => DirectoryReference.Exists(DirectoryReference.Combine(Dir, ".lore"));
+		static bool IsLoreRepository(DirectoryReference dir) => DirectoryReference.Exists(DirectoryReference.Combine(dir, ".lore"));
 
-		static bool TryCreateWritableWorkingSet(DirectoryReference RootDir, [NotNullWhen(true)] out ISourceFileWorkingSet? OutWorkingSet)
+		static bool TryCreateWritableWorkingSet(DirectoryReference rootDir, [NotNullWhen(true)] out ISourceFileWorkingSet? OutWorkingSet)
 		{
 			// If an installed engine, or the root directory contains any read-only files assume this is a writable working set
-			if (Unreal.IsEngineInstalled() || DirectoryReference.EnumerateFiles(RootDir).Any(x => x.ToFileInfo().Attributes.HasFlag(FileAttributes.ReadOnly)))
+			if (Unreal.IsEngineInstalled() || DirectoryReference.EnumerateFiles(rootDir).Any(x => x.ToFileInfo().Attributes.HasFlag(FileAttributes.ReadOnly)))
 			{
 				OutWorkingSet = new WritableSourceFileWorkingSet();
 				return true;

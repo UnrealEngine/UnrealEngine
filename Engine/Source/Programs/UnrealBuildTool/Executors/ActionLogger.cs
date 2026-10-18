@@ -77,7 +77,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The last action group printed in multi-target builds
 		/// </summary>
-		private string? LastGroupPrefix = null;
+		private string? _lastGroupPrefix = null;
 
 		/// <summary>
 		/// Whether to show CPU utilization after the work is complete.
@@ -92,7 +92,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Flush the tool output after logging has completed
 		/// </summary>
-		protected readonly System.Action _flushToolOutput;
+		protected readonly System.Action FlushToolOutput;
 
 		/// <summary>
 		/// Used only by the logger to track the [x,total] output
@@ -102,22 +102,22 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Collection of all actions remaining to be logged
 		/// </summary>
-		protected readonly List<int> _actionsToLog = [];
+		protected readonly List<int> ActionsToLog = [];
 
 		/// <summary>
 		/// Task waiting to process logging
 		/// </summary>
-		protected Task? _actionsToLogTask = null;
+		protected Task? ActionsToLogTask = null;
 
 		/// <summary>
 		/// Timer used to collect CPU utilization
 		/// </summary>
-		protected Timer? _cpuUtilizationTimer;
+		protected Timer? CpuUtilizationTimer;
 
 		/// <summary>
 		/// Per-second logging of cpu utilization
 		/// </summary>
-		protected readonly List<float> _cpuUtilization = [];
+		protected readonly List<float> CpuUtilization = [];
 
 		/// <summary>
 		/// Optional execution results (ordered like actions)
@@ -134,17 +134,17 @@ namespace UnrealBuildTool
 			ProgressWriter = new(progressWriterText, false, logger);
 
 			_writeToolOutput = writeToolOutput;
-			_flushToolOutput = flushToolOutput;
+			FlushToolOutput = flushToolOutput;
 		}
 
 		public void AddActionToLog(ExecuteResults executeTaskResult)
 		{
 			int index = executeTaskResult.Action.SortIndex;
 			Results[index] = executeTaskResult;
-			lock (_actionsToLog)
+			lock (ActionsToLog)
 			{
-				_actionsToLog.Add(index);
-				_actionsToLogTask ??= Task.Run(LogActions2);
+				ActionsToLog.Add(index);
+				ActionsToLogTask ??= Task.Run(LogActions2);
 			}
 		}
 
@@ -233,11 +233,11 @@ namespace UnrealBuildTool
 					// If the action group has changed for a multi target build, write it to the log
 					if (action.GroupNames.Count > 0)
 					{
-						string ActionGroup = $"** For {String.Join(" + ", action.GroupNames)} **";
-						if (!ActionGroup.Equals(LastGroupPrefix, StringComparison.Ordinal))
+						string actionGroup = $"** For {String.Join(" + ", action.GroupNames)} **";
+						if (!actionGroup.Equals(_lastGroupPrefix, StringComparison.Ordinal))
 						{
-							LastGroupPrefix = ActionGroup;
-							_writeToolOutput(ActionGroup, false);
+							_lastGroupPrefix = actionGroup;
+							_writeToolOutput(actionGroup, false);
 						}
 					}
 				}
@@ -306,22 +306,22 @@ namespace UnrealBuildTool
 
 			// Wait for logging to complete
 			Task? loggingTask = null;
-			lock (_actionsToLog)
+			lock (ActionsToLog)
 			{
-				loggingTask = _actionsToLogTask;
+				loggingTask = ActionsToLogTask;
 			}
 			loggingTask?.Wait();
-			_flushToolOutput();
+			FlushToolOutput();
 
-			LogLevel LogLevel = success ? LogLevel.Information : LogLevel.Debug;
-			Logger.Log(LogLevel, "");
+			LogLevel logLevel = success ? LogLevel.Information : LogLevel.Debug;
+			Logger.Log(logLevel, "");
 			if (ShowCPUUtilization)
 			{
-				lock (_cpuUtilization)
+				lock (CpuUtilization)
 				{
-					if (_cpuUtilization.Count > 0)
+					if (CpuUtilization.Count > 0)
 					{
-						Logger.Log(LogLevel, "Average CPU Utilization : {CPUPercentage:0.00}%", _cpuUtilization.Average());
+						Logger.Log(logLevel, "Average CPU Utilization : {CPUPercentage:0.00}%", CpuUtilization.Average());
 					}
 				}
 			}
@@ -335,52 +335,52 @@ namespace UnrealBuildTool
 			{
 				if (ProcessGroup.TotalProcessorTime.Ticks > 0)
 				{
-					Logger.Log(LogLevel, "Total Processor Time    : {TotalSeconds:0.00}s", ProcessGroup.TotalProcessorTime.TotalSeconds);
+					Logger.Log(logLevel, "Total Processor Time    : {TotalSeconds:0.00}s", ProcessGroup.TotalProcessorTime.TotalSeconds);
 				}
 				if (ProcessGroup.PeakProcessMemoryUsed > 0)
 				{
-					Logger.Log(LogLevel, "Peak Process Memory Used: {PeakProcessMemory}", StringUtils.FormatBytesString(ProcessGroup.PeakProcessMemoryUsed));
+					Logger.Log(logLevel, "Peak Process Memory Used: {PeakProcessMemory}", StringUtils.FormatBytesString(ProcessGroup.PeakProcessMemoryUsed));
 				}
 				if (ProcessGroup.PeakJobMemoryUsed > 0)
 				{
-					Logger.Log(LogLevel, "Peak Total Memory Used  : {PeakTotalMemory}", StringUtils.FormatBytesString(ProcessGroup.PeakJobMemoryUsed));
+					Logger.Log(logLevel, "Peak Total Memory Used  : {PeakTotalMemory}", StringUtils.FormatBytesString(ProcessGroup.PeakJobMemoryUsed));
 				}
-				Logger.Log(LogLevel, "");
+				Logger.Log(logLevel, "");
 			}
 
-			IEnumerable<int> CompletedActions = Enumerable.Range(0, Results.Length)
+			IEnumerable<int> completedActions = Enumerable.Range(0, Results.Length)
 				.Where(x => Results[x] != null && Results[x]!.ExecutionTime > TimeSpan.Zero && Results[x]!.ExitCode != Int32.MaxValue)
 				.OrderByDescending(x => Results[x]!.ExecutionTime)
 				.Take(20);
 
-			if (CompletedActions.Any())
+			if (completedActions.Any())
 			{
-				Logger.Log(LogLevel, "Compilation Time Top {CompletedTaskCount}", CompletedActions.Count());
-				Logger.Log(LogLevel, "");
-				foreach (int Index in CompletedActions)
+				Logger.Log(logLevel, "Compilation Time Top {CompletedTaskCount}", completedActions.Count());
+				Logger.Log(logLevel, "");
+				foreach (int index in completedActions)
 				{
-					ExecuteResults Result = Results[Index]!;
-					IExternalAction Action = Result.Action.Inner;
+					ExecuteResults result = Results[index]!;
+					IExternalAction action = result.Action.Inner;
 
-					string Description = $"{(Action.CommandDescription ?? Action.CommandPath.GetFileNameWithoutExtension())} {Action.StatusDescription}".Trim();
-					if (Result.ProcessorTime.Ticks > 0 && Result.PeakMemoryUsed > 0)
+					string description = $"{(action.CommandDescription ?? action.CommandPath.GetFileNameWithoutExtension())} {action.StatusDescription}".Trim();
+					if (result.ProcessorTime.Ticks > 0 && result.PeakMemoryUsed > 0)
 					{
-						Logger.Log(LogLevel, "{Description} [ Wall Time {ExecutionTime:0.00}s / CPU Time {ProcessorTime:0.00}s / Mem {Memory} ]", Description, Result.ExecutionTime.TotalSeconds, Result.ProcessorTime.TotalSeconds, StringUtils.FormatBytesString(Result.PeakMemoryUsed));
+						Logger.Log(logLevel, "{Description} [ Wall Time {ExecutionTime:0.00}s / CPU Time {ProcessorTime:0.00}s / Mem {Memory} ]", description, result.ExecutionTime.TotalSeconds, result.ProcessorTime.TotalSeconds, StringUtils.FormatBytesString(result.PeakMemoryUsed));
 					}
-					else if (Result.ProcessorTime.Ticks > 0)
+					else if (result.ProcessorTime.Ticks > 0)
 					{
-						Logger.Log(LogLevel, "{Description} [ Wall Time {ExecutionTime:0.00}s / CPU Time {ProcessorTime:0.00}s ]", Description, Result.ExecutionTime.TotalSeconds, Result.ProcessorTime.TotalSeconds);
+						Logger.Log(logLevel, "{Description} [ Wall Time {ExecutionTime:0.00}s / CPU Time {ProcessorTime:0.00}s ]", description, result.ExecutionTime.TotalSeconds, result.ProcessorTime.TotalSeconds);
 					}
-					else if (Result.PeakMemoryUsed > 0)
+					else if (result.PeakMemoryUsed > 0)
 					{
-						Logger.Log(LogLevel, "{Description} [ Time {ExecutionTime:0.00}s / Mem {Memory} ]", Description, Result.ExecutionTime.TotalSeconds, StringUtils.FormatBytesString(Result.PeakMemoryUsed));
+						Logger.Log(logLevel, "{Description} [ Time {ExecutionTime:0.00}s / Mem {Memory} ]", description, result.ExecutionTime.TotalSeconds, StringUtils.FormatBytesString(result.PeakMemoryUsed));
 					}
 					else
 					{
-						Logger.Log(LogLevel, "{Description} [ Time {ExecutionTime:0.00}s ]", Description, Result.ExecutionTime.TotalSeconds);
+						Logger.Log(logLevel, "{Description} [ Time {ExecutionTime:0.00}s ]", description, result.ExecutionTime.TotalSeconds);
 					}
 				}
-				Logger.Log(LogLevel, "");
+				Logger.Log(logLevel, "");
 			}
 		}
 
@@ -409,16 +409,16 @@ namespace UnrealBuildTool
 			for (; ; )
 			{
 				int[]? actionsToLog = null;
-				lock (_actionsToLog)
+				lock (ActionsToLog)
 				{
-					if (_actionsToLog.Count == 0)
+					if (ActionsToLog.Count == 0)
 					{
-						_actionsToLogTask = null;
+						ActionsToLogTask = null;
 					}
 					else
 					{
-						actionsToLog = [.. _actionsToLog];
-						_actionsToLog.Clear();
+						actionsToLog = [.. ActionsToLog];
+						ActionsToLog.Clear();
 					}
 				}
 

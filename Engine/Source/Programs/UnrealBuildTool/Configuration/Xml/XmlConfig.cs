@@ -69,8 +69,8 @@ namespace UnrealBuildTool
 		/// <param name="logger">Logger for output</param>
 		public static void ReadConfigFiles(FileReference? overrideCacheFile, DirectoryReference? projectRootDirectory, ILogger logger)
 		{
-			string XmlConfigMutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_Mutex_XmlConfig", Unreal.EngineDirectory);
-			using IDisposable XmlConfigMutex = SingleInstanceMutex.Acquire(XmlConfigMutexName);
+			string xmlConfigMutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_Mutex_XmlConfig", Unreal.EngineDirectory);
+			using IDisposable xmlConfigMutex = SingleInstanceMutex.Acquire(xmlConfigMutexName);
 
 			// Find all the configurable types
 			List<Type> configTypes = FindConfigurableTypes();
@@ -829,10 +829,10 @@ namespace UnrealBuildTool
 		{
 			// Read the environment variables
 			Dictionary<string, Dictionary<string, string>> contents = [];
-			foreach (DictionaryEntry EnvironmentVariable in Environment.GetEnvironmentVariables())
+			foreach (DictionaryEntry environmentVariable in Environment.GetEnvironmentVariables())
 			{
-				string key = EnvironmentVariable.Key?.ToString() ?? String.Empty;
-				string value = EnvironmentVariable.Value?.ToString() ?? String.Empty;
+				string key = environmentVariable.Key?.ToString() ?? String.Empty;
+				string value = environmentVariable.Value?.ToString() ?? String.Empty;
 				if (!key.StartsWith("UnrealBuildTool_", StringComparison.Ordinal) || !key.Contains("__", StringComparison.Ordinal))
 				{
 					continue;
@@ -857,22 +857,22 @@ namespace UnrealBuildTool
 			{
 				XNamespace ns = XNamespace.Get("https://www.unrealengine.com/BuildConfiguration");
 				XElement root = new(ns + "Configuration");
-				foreach (KeyValuePair<string, Dictionary<string, string>> CategoryItem in contents)
+				foreach (KeyValuePair<string, Dictionary<string, string>> categoryItem in contents)
 				{
-					XElement categoryElement = new(ns + CategoryItem.Key);
-					foreach (KeyValuePair<string, string> FieldItem in CategoryItem.Value)
+					XElement categoryElement = new(ns + categoryItem.Key);
+					foreach (KeyValuePair<string, string> fieldItem in categoryItem.Value)
 					{
-						XElement fieldElement = new(ns + FieldItem.Key);
-						if (FieldItem.Value.Contains(';', StringComparison.Ordinal))
+						XElement fieldElement = new(ns + fieldItem.Key);
+						if (fieldItem.Value.Contains(';', StringComparison.Ordinal))
 						{
-							foreach (string item in FieldItem.Value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+							foreach (string item in fieldItem.Value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
 							{
 								fieldElement.Add(new XElement(ns + "Item", item));
 							}
 						}
 						else
 						{
-							fieldElement.Add(FieldItem.Value);
+							fieldElement.Add(fieldItem.Value);
 						}
 						categoryElement.Add(fieldElement);
 					}

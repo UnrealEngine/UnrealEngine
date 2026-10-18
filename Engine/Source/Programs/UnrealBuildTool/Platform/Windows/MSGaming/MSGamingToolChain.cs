@@ -10,8 +10,8 @@ namespace UnrealBuildTool
 	{
 		protected virtual bool SupportsContentOnlyProjects => false; // there is no content-only project support for Win64+GDK because it requires bespoke target.cs files
 
-		public MSGamingToolChain(ReadOnlyTargetRules Target, ILogger Logger)
-			: base(Target, Logger)
+		public MSGamingToolChain(ReadOnlyTargetRules target, ILogger logger)
+			: base(target, logger)
 		{
 		}
 
@@ -19,11 +19,11 @@ namespace UnrealBuildTool
 		{
 			base.GetVersionInfo(Lines);
 
-			string? GDKEdition = GDKExports.GetSDKVersion();
-			if (GDKEdition != null)
+			string? gdkEdition = GDKExports.GetSDKVersion();
+			if (gdkEdition != null)
 			{
-				string CurrentGDKDir = GDKExports.GetCurrentGSDKDir();
-				Lines.Add($"Using GDK version {GDKEdition} ({CurrentGDKDir}).");
+				string currentGDKDir = GDKExports.GetCurrentGSDKDir();
+				Lines.Add($"Using GDK version {gdkEdition} ({currentGDKDir}).");
 			}
 			else
 			{
@@ -47,20 +47,20 @@ namespace UnrealBuildTool
 			base.FinalizeOutput(Target, MakefileBuilder, ExeDir);
 
 			// Look up the project
-			FileReference? ProjectFile = Target.ProjectFile;
+			FileReference? projectFile = Target.ProjectFile;
 			if (SupportsContentOnlyProjects)
 			{
-				ProjectFile = GDKContentOnlyProjectSupport.GetProjectFileFromTarget(Target, Logger) ?? ProjectFile;
+				projectFile = GDKContentOnlyProjectSupport.GetProjectFileFromTarget(Target, Logger) ?? projectFile;
 			}
 
 			// Create a placeholder MicrosoftGame.config to be used during F5 debugging, and for Program targets. It does not reference executables because it could be shared between several configurations.
 			// This allows the game to run while using assets from the Saved/Cooked folder, without needing -basedir= to point to a Staged build
-			if ((Environment.CommandLine.Contains("-frommsbuild", StringComparison.OrdinalIgnoreCase) && ProjectFile != null) || Target.Type == TargetType.Program)
+			if ((Environment.CommandLine.Contains("-frommsbuild", StringComparison.OrdinalIgnoreCase) && projectFile != null) || Target.Type == TargetType.Program)
 			{
-				DirectoryReference ExecutableDirectory = MakefileBuilder.Makefile.ExecutableFile.Directory;
-				Action GenAction = GDKGameConfigGeneratorMode.CreateAction(MakefileBuilder, Target.Platform, ExecutableDirectory, Target.Name, ProjectFile, CustomConfig:Target.CustomConfig);
-				GenAction.CommandDescription = "Generate MicrosoftGame.config";
-				GenAction.bCanExecuteInUBA = false; // TODO: Fails with some missing file, revisit
+				DirectoryReference executableDirectory = MakefileBuilder.Makefile.ExecutableFile.Directory;
+				Action genAction = GDKGameConfigGeneratorMode.CreateAction(MakefileBuilder, Target.Platform, executableDirectory, Target.Name, projectFile, customConfig:Target.CustomConfig);
+				genAction.CommandDescription = "Generate MicrosoftGame.config";
+				genAction.bCanExecuteInUBA = false; // TODO: Fails with some missing file, revisit
 			}
 		}
 

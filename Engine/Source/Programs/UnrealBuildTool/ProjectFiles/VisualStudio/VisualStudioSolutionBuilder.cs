@@ -22,7 +22,7 @@ internal abstract class VisualStudioSolutionBuilder<TProjectParams> where TProje
 		_solutionCombinations = [.. solutionCombinations];
 		_solutionConfigurations = [.. solutionCombinations.Select(x => x.SolutionConfiguration).Distinct()];
 		_solutionPlatforms = [.. solutionCombinations.Select(x => x.SolutionPlatform).Distinct()];
-		_logger = logger;
+		Logger = logger;
 	}
 
 	public string BuildSolution(VCProjectFileFormat format, bool forSlnx)
@@ -183,7 +183,7 @@ internal abstract class VisualStudioSolutionBuilder<TProjectParams> where TProje
 	private readonly ImmutableArray<TProjectParams> _solutionCombinations;
 	private readonly ImmutableArray<string> _solutionConfigurations;
 	private readonly ImmutableArray<string> _solutionPlatforms;
-	protected readonly ILogger _logger;
+	protected readonly ILogger Logger;
 }
 
 internal sealed class PrimaryVisualStudioSolutionBuilder : VisualStudioSolutionBuilder<VisualStudioPrimarySolutionProjectParams>
@@ -220,7 +220,7 @@ internal sealed class PrimaryVisualStudioSolutionBuilder : VisualStudioSolutionB
 
 	protected override MSBuildProjectContext? GetContextForProject(MSBuildProjectFile projectFile, VisualStudioPrimarySolutionProjectParams projectParams)
 	{
-		return projectFile.GetMatchingProjectContext(projectParams, _platformProjectGeneratorCollection, _logger);
+		return projectFile.GetMatchingProjectContext(projectParams, _platformProjectGeneratorCollection, Logger);
 	}
 
 	private readonly PlatformProjectGeneratorCollection _platformProjectGeneratorCollection;
@@ -238,11 +238,11 @@ internal sealed class AutomationVisualStudioSolutionBuilder(
 {
 	protected override MSBuildProjectContext? GetContextForProject(MSBuildProjectFile projectFile, VisualStudioSolutionProjectParams projectParams)
 	{
-		if (projectFile is not VCSharpProjectFile cSharpProjectFile)
+		if (projectFile is not VCSharpProjectFile csharpProjectFile)
 		{
 			throw new ArgumentException($"{nameof(AutomationVisualStudioSolutionBuilder)} only supports C# projects.");
 		}
 
-		return cSharpProjectFile.GetMatchingProjectContextForCSharp(bPreferBuildByDefault: true, projectParams.SolutionConfiguration);
+		return csharpProjectFile.GetMatchingProjectContextForCSharp(bPreferBuildByDefault: true, projectParams.SolutionConfiguration);
 	}
 }

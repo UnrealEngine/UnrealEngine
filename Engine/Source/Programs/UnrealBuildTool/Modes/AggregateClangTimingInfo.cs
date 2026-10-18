@@ -94,7 +94,7 @@ namespace UnrealBuildTool
 				DependencyIncludes = CountIncludes();
 			}
 
-			static readonly string[] CsvColumns = [
+			static readonly string[] s_csvColumns = [
 				"Module",
 				"Name",
 
@@ -124,7 +124,7 @@ namespace UnrealBuildTool
 				"DependencyIncludes",
 			];
 
-			static readonly string[] ObjectExtensions =
+			static readonly string[] s_objectExtensions =
 			[
 				".o",
 				".obj",
@@ -132,17 +132,17 @@ namespace UnrealBuildTool
 				".pch",
 			];
 
-			public static string CsvHeader => String.Join(',', CsvColumns);
-			public string CsvLine => String.Join(',', CsvColumns.Select(x => GetType().GetProperty(x)!.GetValue(this)!.ToString()));
+			public static string CsvHeader => String.Join(',', s_csvColumns);
+			public string CsvLine => String.Join(',', s_csvColumns.Select(x => GetType().GetProperty(x)!.GetValue(this)!.ToString()));
 
 			private long GetObjectSize()
 			{
-				foreach (string Extension in ObjectExtensions)
+				foreach (string extension in s_objectExtensions)
 				{
-					FileReference ObjectFile = new($"{SourceFile.FullName}{Extension}");
-					if (FileReference.Exists(ObjectFile))
+					FileReference objectFile = new($"{SourceFile.FullName}{extension}");
+					if (FileReference.Exists(objectFile))
 					{
-						return ObjectFile.ToFileInfo().Length;
+						return objectFile.ToFileInfo().Length;
 					}
 				}
 				return 0;
@@ -150,132 +150,132 @@ namespace UnrealBuildTool
 
 			private long CountIncludes()
 			{
-				FileReference DependsFile = new($"{SourceFile.FullName}.d");
-				if (!FileReference.Exists(DependsFile))
+				FileReference dependsFile = new($"{SourceFile.FullName}.d");
+				if (!FileReference.Exists(dependsFile))
 				{
-					DependsFile = new FileReference($"{SourceFile.FullName}.txt"); // ispc depends
+					dependsFile = new FileReference($"{SourceFile.FullName}.txt"); // ispc depends
 				}
-				if (!FileReference.Exists(DependsFile))
+				if (!FileReference.Exists(dependsFile))
 				{
 					return 0;
 				}
 				// Subtract 1 for the header line
-				return Math.Max(0, File.ReadLines(DependsFile.FullName).Count() - 1);
+				return Math.Max(0, File.ReadLines(dependsFile.FullName).Count() - 1);
 			}
 		}
 
-		private readonly ConcurrentDictionary<FileReference, ClangTrace> ClangTraceCache = new();
+		private readonly ConcurrentDictionary<FileReference, ClangTrace> _clangTraceCache = new();
 
 		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
-			FileReference ManifestFile = Arguments.GetFileReference("-ManifestFile=");
-			IEnumerable<FileReference> SourceFiles = (await FileReference.ReadAllLinesAsync(ManifestFile)).Select(x => new FileReference(x));
+			FileReference manifestFile = Arguments.GetFileReference("-ManifestFile=");
+			IEnumerable<FileReference> sourceFiles = (await FileReference.ReadAllLinesAsync(manifestFile)).Select(x => new FileReference(x));
 
 			// Create aggregate summary.
-			FileReference? AggregateFile = Arguments.GetFileReferenceOrDefault("-AggregateFile=", null);
-			FileReference? HeadersFile = Arguments.GetFileReferenceOrDefault("-HeadersFile=", null);
+			FileReference? aggregateFile = Arguments.GetFileReferenceOrDefault("-AggregateFile=", null);
+			FileReference? headersFile = Arguments.GetFileReferenceOrDefault("-HeadersFile=", null);
 
-			if (AggregateFile != null)
+			if (aggregateFile != null)
 			{
-				Task<TraceData[]> Tasks = Task.WhenAll(SourceFiles.Select(x => GetTraceData(x, Logger)));
-				TraceData[] RawTraceData = await Tasks;
-				List<TraceData> TraceDatas = [.. RawTraceData.OrderBy(x => x.Module).ThenBy(x => x.Name)];
+				Task<TraceData[]> tasks = Task.WhenAll(sourceFiles.Select(x => GetTraceDataAsync(x, Logger)));
+				TraceData[] rawTraceData = await tasks;
+				List<TraceData> traceDatas = [.. rawTraceData.OrderBy(x => x.Module).ThenBy(x => x.Name)];
 
-				string TempFilePath = Path.Join(Path.GetTempPath(), AggregateFile.GetFileName() + ".tmp");
-				using (StreamWriter Writer = new(TempFilePath))
+				string tempFilePath = Path.Join(Path.GetTempPath(), aggregateFile.GetFileName() + ".tmp");
+				using (StreamWriter writer = new(tempFilePath))
 				{
-					await Writer.WriteLineAsync(TraceData.CsvHeader);
-					foreach (TraceData Data in TraceDatas)
+					await writer.WriteLineAsync(TraceData.CsvHeader);
+					foreach (TraceData data in traceDatas)
 					{
-						await Writer.WriteLineAsync(Data.CsvLine);
+						await writer.WriteLineAsync(data.CsvLine);
 					}
 				}
-				File.Move(TempFilePath, AggregateFile.FullName, true);
+				File.Move(tempFilePath, aggregateFile.FullName, true);
 			}
 
-			if (HeadersFile != null)
+			if (headersFile != null)
 			{
-				Task<ClangTrace[]> Tasks = Task.WhenAll(SourceFiles.Select(x => ParseTimingDataFileAsync(x, Logger)));
-				ClangTrace[] RawTraceData = await Tasks;
-				List<ClangTrace> ClangTraces = [.. RawTraceData];
+				Task<ClangTrace[]> tasks = Task.WhenAll(sourceFiles.Select(x => ParseTimingDataFileAsync(x, Logger)));
+				ClangTrace[] rawTraceData = await tasks;
+				List<ClangTrace> clangTraces = [.. rawTraceData];
 
-				Dictionary<FileReference, List<long>> Sources = [];
-				foreach (ClangTrace ClangTrace in ClangTraces.Where(x => x.traceEvents != null))
+				Dictionary<FileReference, List<long>> sources = [];
+				foreach (ClangTrace clangTrace in clangTraces.Where(x => x.traceEvents != null))
 				{
-					foreach (ClangTrace.TraceEvent Event in ClangTrace.traceEvents!.Where(x => String.Equals(x.name, "Source", StringComparison.Ordinal) && x.args?.ContainsKey("detail") == true))
+					foreach (ClangTrace.TraceEvent Event in clangTrace.traceEvents!.Where(x => String.Equals(x.name, "Source", StringComparison.Ordinal) && x.args?.ContainsKey("detail") == true))
 					{
-						FileReference SourceFile = new(Event.args!["detail"].ToString()!);
-						if (!Sources.ContainsKey(SourceFile))
+						FileReference sourceFile = new(Event.args!["detail"].ToString()!);
+						if (!sources.ContainsKey(sourceFile))
 						{
-							Sources.Add(SourceFile, []);
+							sources.Add(sourceFile, []);
 						}
 
-						Sources[SourceFile].Add(Event.dur);
+						sources[sourceFile].Add(Event.dur);
 					}
 				}
 
-				string TempFilePath = Path.Join(Path.GetTempPath(), HeadersFile.GetFileName() + ".tmp");
-				using (StreamWriter Writer = new(TempFilePath))
+				string tempFilePath = Path.Join(Path.GetTempPath(), headersFile.GetFileName() + ".tmp");
+				using (StreamWriter writer = new(tempFilePath))
 				{
-					await Writer.WriteLineAsync("Source,Count,Total,Min,Max,Average");
-					foreach (KeyValuePair<FileReference, List<long>> Data in Sources.OrderBy(x => x.Key.FullName).Where(x => x.Key.HasExtension(".h") || x.Key.HasExtension(".inl")))
+					await writer.WriteLineAsync("Source,Count,Total,Min,Max,Average");
+					foreach (KeyValuePair<FileReference, List<long>> data in sources.OrderBy(x => x.Key.FullName).Where(x => x.Key.HasExtension(".h") || x.Key.HasExtension(".inl")))
 					{
-						await Writer.WriteLineAsync($"{Data.Key.FullName},{Data.Value.Count},{Data.Value.Sum()},{Data.Value.Min()},{Data.Value.Max()},{Data.Value.Average()}");
+						await writer.WriteLineAsync($"{data.Key.FullName},{data.Value.Count},{data.Value.Sum()},{data.Value.Min()},{data.Value.Max()},{data.Value.Average()}");
 					}
 				}
-				File.Move(TempFilePath, HeadersFile.FullName, true);
+				File.Move(tempFilePath, headersFile.FullName, true);
 			}
 
 			// Write out aggregate archive if requested.
-			FileReference? ArchiveFile = Arguments.GetFileReferenceOrDefault("-ArchiveFile=", null);
-			if (ArchiveFile != null)
+			FileReference? archiveFile = Arguments.GetFileReferenceOrDefault("-ArchiveFile=", null);
+			if (archiveFile != null)
 			{
-				Logger.LogDebug("Writing {OutputFile} Archive", ArchiveFile);
-				string TempFilePath = Path.Join(Path.GetTempPath(), ArchiveFile.GetFileName() + ".tmp");
-				using (ZipArchive ZipArchive = new(File.Open(TempFilePath, FileMode.Create), ZipArchiveMode.Create))
+				Logger.LogDebug("Writing {OutputFile} Archive", archiveFile);
+				string tempFilePath = Path.Join(Path.GetTempPath(), archiveFile.GetFileName() + ".tmp");
+				using (ZipArchive zipArchive = new(File.Open(tempFilePath, FileMode.Create), ZipArchiveMode.Create))
 				{
-					if (AggregateFile != null)
+					if (aggregateFile != null)
 					{
-						ZipArchive.CreateEntryFromFile_CrossPlatform(AggregateFile.FullName, AggregateFile.GetFileName(), CompressionLevel.Optimal);
+						zipArchive.CreateEntryFromFile_CrossPlatform(aggregateFile.FullName, aggregateFile.GetFileName(), CompressionLevel.Optimal);
 					}
-					if (HeadersFile != null)
+					if (headersFile != null)
 					{
-						ZipArchive.CreateEntryFromFile_CrossPlatform(HeadersFile.FullName, HeadersFile.GetFileName(), CompressionLevel.Optimal);
+						zipArchive.CreateEntryFromFile_CrossPlatform(headersFile.FullName, headersFile.GetFileName(), CompressionLevel.Optimal);
 					}
-					foreach (FileReference SourceFile in SourceFiles)
+					foreach (FileReference sourceFile in sourceFiles)
 					{
-						FileReference JsonFile = new($"{SourceFile.FullName}.json");
-						string EntryName = $"{JsonFile.Directory.GetDirectoryName()}/{JsonFile.GetFileName()}";
-						ZipArchive.CreateEntryFromFile_CrossPlatform(JsonFile.FullName, EntryName, CompressionLevel.Optimal);
+						FileReference jsonFile = new($"{sourceFile.FullName}.json");
+						string entryName = $"{jsonFile.Directory.GetDirectoryName()}/{jsonFile.GetFileName()}";
+						zipArchive.CreateEntryFromFile_CrossPlatform(jsonFile.FullName, entryName, CompressionLevel.Optimal);
 					}
 				}
-				File.Move(TempFilePath, ArchiveFile.FullName, true);
+				File.Move(tempFilePath, archiveFile.FullName, true);
 			}
 
 			return 0;
 		}
 
-		private async Task<ClangTrace> ParseTimingDataFileAsync(FileReference SourceFile, ILogger Logger)
+		private async Task<ClangTrace> ParseTimingDataFileAsync(FileReference sourceFile, ILogger logger)
 		{
-			if (!ClangTraceCache.ContainsKey(SourceFile))
+			if (!_clangTraceCache.ContainsKey(sourceFile))
 			{
-				Logger.LogDebug("Parsing {SourceFile}", SourceFile.FullName);
-				FileReference JsonFile = new($"{SourceFile.FullName}.json");
-				ClangTrace? Trace = await JsonSerializer.DeserializeAsync<ClangTrace>(File.OpenRead(JsonFile.FullName));
-				if (Trace == null)
+				logger.LogDebug("Parsing {SourceFile}", sourceFile.FullName);
+				FileReference jsonFile = new($"{sourceFile.FullName}.json");
+				ClangTrace? trace = await JsonSerializer.DeserializeAsync<ClangTrace>(File.OpenRead(jsonFile.FullName));
+				if (trace == null)
 				{
-					throw new NullReferenceException($"Unable to deserialize {JsonFile}");
+					throw new NullReferenceException($"Unable to deserialize {jsonFile}");
 				}
-				ClangTraceCache[SourceFile] = Trace;
+				_clangTraceCache[sourceFile] = trace;
 			}
 
-			return ClangTraceCache[SourceFile];
+			return _clangTraceCache[sourceFile];
 		}
 
-		private async Task<TraceData> GetTraceData(FileReference SourceFile, ILogger Logger)
+		private async Task<TraceData> GetTraceDataAsync(FileReference sourceFile, ILogger logger)
 		{
-			ClangTrace Trace = await ParseTimingDataFileAsync(SourceFile, Logger);
-			return new TraceData(SourceFile, Trace);
+			ClangTrace trace = await ParseTimingDataFileAsync(sourceFile, logger);
+			return new TraceData(sourceFile, trace);
 		}
 	}
 }

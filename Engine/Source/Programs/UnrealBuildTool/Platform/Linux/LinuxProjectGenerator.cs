@@ -14,11 +14,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="Arguments">Command line arguments passed to the project generator</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="arguments">Command line arguments passed to the project generator</param>
+		/// <param name="logger">Logger for output</param>
 #pragma warning disable IDE0060 // Remove unused parameter - constructor is found by reflection in GenerateProjectFilesMode.ExecuteAsync
-		public LinuxProjectGenerator(CommandLineArguments Arguments, ILogger Logger)
-			: base(Logger)
+		public LinuxProjectGenerator(CommandLineArguments arguments, ILogger logger)
+			: base(logger)
 #pragma warning restore IDE0060
 		{
 		}
@@ -41,42 +41,42 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		public override IList<string> GetSystemIncludePaths(UEBuildTarget InTarget)
 		{
-			List<string> Result = [];
-			string? UseLibcxxEnvVarOverride = Environment.GetEnvironmentVariable("UE_LINUX_USE_LIBCXX");
-			bool ShouldUseLibcxx = String.IsNullOrEmpty(UseLibcxxEnvVarOverride) || UseLibcxxEnvVarOverride == "1";
+			List<string> result = [];
+			string? useLibcxxEnvVarOverride = Environment.GetEnvironmentVariable("UE_LINUX_USE_LIBCXX");
+			bool shouldUseLibcxx = String.IsNullOrEmpty(useLibcxxEnvVarOverride) || useLibcxxEnvVarOverride == "1";
 
-			UnrealArch TargetArchitecture = InTarget.Architectures.SingleArchitecture;
+			UnrealArch targetArchitecture = InTarget.Architectures.SingleArchitecture;
 
-			UEBuildPlatformSDK BuildPlatformSdk = UEBuildPlatform.GetSDK(InTarget.Platform)!;
-			LinuxPlatformSDK? LinuxPlatformSdk = BuildPlatformSdk as LinuxPlatformSDK;
-			string? InternalSdkPath = BuildPlatformSdk.GetInternalSDKPath();
-			string? BaseLinuxPath = InternalSdkPath ?? LinuxPlatformSdk?.GetBaseLinuxPathForArchitecture(TargetArchitecture)?.FullName;
+			UEBuildPlatformSDK buildPlatformSdk = UEBuildPlatform.GetSDK(InTarget.Platform)!;
+			LinuxPlatformSDK? linuxPlatformSdk = buildPlatformSdk as LinuxPlatformSDK;
+			string? internalSdkPath = buildPlatformSdk.GetInternalSDKPath();
+			string? baseLinuxPath = internalSdkPath ?? linuxPlatformSdk?.GetBaseLinuxPathForArchitecture(targetArchitecture)?.FullName;
 
-			if (ShouldUseLibcxx && BaseLinuxPath is not null)
+			if (shouldUseLibcxx && baseLinuxPath is not null)
 			{
 				// libc++ include directories
-				Result.Add(Path.Combine(BaseLinuxPath, "include"));
-				Result.Add(Path.Combine(BaseLinuxPath, "include", "c++", "v1"));
+				result.Add(Path.Combine(baseLinuxPath, "include"));
+				result.Add(Path.Combine(baseLinuxPath, "include", "c++", "v1"));
 			}
 
-			if (InternalSdkPath != null)
+			if (internalSdkPath != null)
 			{
-				string PlatformSdkVersionString = BuildPlatformSdk.GetInstalledVersion()!;
-				string Version = GetLinuxToolchainVersionFromFullString(PlatformSdkVersionString);
-				string ClangIncludeDirectory = Path.Combine(InternalSdkPath, "lib/clang/" + Version + "/include/");
+				string platformSdkVersionString = buildPlatformSdk.GetInstalledVersion()!;
+				string version = GetLinuxToolchainVersionFromFullString(platformSdkVersionString);
+				string clangIncludeDirectory = Path.Combine(internalSdkPath, "lib/clang/" + version + "/include/");
 
-				Result.Add(Path.Combine(InternalSdkPath, "include"));
-				Result.Add(Path.Combine(InternalSdkPath, "include/c++/v1"));
-				Result.Add(Path.Combine(InternalSdkPath, "usr/include"));
-				Result.Add(ClangIncludeDirectory);
-				if (!Directory.Exists(ClangIncludeDirectory))
+				result.Add(Path.Combine(internalSdkPath, "include"));
+				result.Add(Path.Combine(internalSdkPath, "include/c++/v1"));
+				result.Add(Path.Combine(internalSdkPath, "usr/include"));
+				result.Add(clangIncludeDirectory);
+				if (!Directory.Exists(clangIncludeDirectory))
 				{
 					Logger.LogWarning("Clang include directory doesn't exist on disk. VersionString={VersionString}, ClangDir={ClangDir}",
-						PlatformSdkVersionString, ClangIncludeDirectory);
+						platformSdkVersionString, clangIncludeDirectory);
 				}
 			}
 
-			return [.. Result.Distinct()];
+			return [.. result.Distinct()];
 		}
 
 		/// <summary>
@@ -84,37 +84,37 @@ namespace UnrealBuildTool
 		/// v17_clang-10.0.1-centos7 -> 10.0.1
 		/// v17_clang-16.0.1-centos7 -> 16
 		/// </summary>
-		/// <param name="FullVersion">Full clang toolchain version string. Example: "v17_clang-10.0.1-centos7"</param>
+		/// <param name="fullVersion">Full clang toolchain version string. Example: "v17_clang-10.0.1-centos7"</param>
 		/// <returns>Clang toolchain version. Example: 10.0.1 or 16</returns>
 		/// <remarks>Starting with clang 16.x the directory naming changed to include major version only</remarks>
-		private static string GetLinuxToolchainVersionFromFullString(string FullVersion)
+		private static string GetLinuxToolchainVersionFromFullString(string fullVersion)
 		{
-			string FullVersionPattern = @"^v[0-9]+_.*-(([0-9]+)\.[0-9]+\.[0-9]+)-.*$";
-			Regex Regex = new(FullVersionPattern);
-			Match Match = Regex.Match(FullVersion);
-			if (!Match.Success)
+			string fullVersionPattern = @"^v[0-9]+_.*-(([0-9]+)\.[0-9]+\.[0-9]+)-.*$";
+			Regex regex = new(fullVersionPattern);
+			Match match = regex.Match(fullVersion);
+			if (!match.Success)
 			{
-				throw new ArgumentException("Wrong full version string", FullVersion);
+				throw new ArgumentException("Wrong full version string", fullVersion);
 			}
 
-			Group MajorVersionGroup = Match.Groups[2];
-			CaptureCollection MajorVersionCaptures = MajorVersionGroup.Captures;
-			if (MajorVersionCaptures.Count != 1)
+			Group majorVersionGroup = match.Groups[2];
+			CaptureCollection majorVersionCaptures = majorVersionGroup.Captures;
+			if (majorVersionCaptures.Count != 1)
 			{
-				throw new ArgumentException("Multiple regex captures in major version string", FullVersion);
+				throw new ArgumentException("Multiple regex captures in major version string", fullVersion);
 			}
 
-			if (Int32.TryParse(MajorVersionCaptures[0].Value, out int MajorVersion))
+			if (Int32.TryParse(majorVersionCaptures[0].Value, out int majorVersion))
 			{
-				if (MajorVersion >= 16)
+				if (majorVersion >= 16)
 				{
-					return MajorVersionCaptures[0].Value;
+					return majorVersionCaptures[0].Value;
 				}
 			}
 
-			Group FullNumberVersionGroup = Match.Groups[1];
-			CaptureCollection FullNumberVersionCaptures = FullNumberVersionGroup.Captures;
-			return FullNumberVersionCaptures[0].Value;
+			Group fullNumberVersionGroup = match.Groups[1];
+			CaptureCollection fullNumberVersionCaptures = fullNumberVersionGroup.Captures;
+			return fullNumberVersionCaptures[0].Value;
 		}
 	}
 }

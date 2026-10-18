@@ -43,20 +43,20 @@ namespace UnrealBuildTool
 		/// </summary>
 		public MacTargetRules()
 		{
-			string? AddressSanitizer = Environment.GetEnvironmentVariable("ENABLE_ADDRESS_SANITIZER");
-			if (AddressSanitizer != null && AddressSanitizer == "YES")
+			string? addressSanitizer = Environment.GetEnvironmentVariable("ENABLE_ADDRESS_SANITIZER");
+			if (addressSanitizer != null && addressSanitizer == "YES")
 			{
 				bEnableAddressSanitizer = true;
 			}
 
-			string? ThreadSanitizer = Environment.GetEnvironmentVariable("ENABLE_THREAD_SANITIZER");
-			if (ThreadSanitizer != null && ThreadSanitizer == "YES")
+			string? threadSanitizer = Environment.GetEnvironmentVariable("ENABLE_THREAD_SANITIZER");
+			if (threadSanitizer != null && threadSanitizer == "YES")
 			{
 				bEnableThreadSanitizer = true;
 			}
 
-			string? UndefSanitizerMode = Environment.GetEnvironmentVariable("ENABLE_UNDEFINED_BEHAVIOR_SANITIZER");
-			if (UndefSanitizerMode != null && UndefSanitizerMode == "YES")
+			string? undefSanitizerMode = Environment.GetEnvironmentVariable("ENABLE_UNDEFINED_BEHAVIOR_SANITIZER");
+			if (undefSanitizerMode != null && undefSanitizerMode == "YES")
 			{
 				bEnableUndefinedBehaviorSanitizer = true;
 			}
@@ -103,16 +103,16 @@ namespace UnrealBuildTool
 			return GetProjectArchitectures(ProjectFile, TargetName, true, false);
 		}
 
-		private static readonly Dictionary<string, UnrealArchitectures> ProjectArchitectureCache = [];
-		private static UnrealArchitectures GetProjectArchitectures(FileReference? ProjectFile, string? TargetName, bool bGetAllSupported, bool bIsDistributionMode)
+		private static readonly Dictionary<string, UnrealArchitectures> s_projectArchitectureCache = [];
+		private static UnrealArchitectures GetProjectArchitectures(FileReference? projectFile, string? targetName, bool bGetAllSupported, bool bIsDistributionMode)
 		{
-			string Key = $"{ProjectFile}{TargetName}{bGetAllSupported}{bIsDistributionMode}";
-			lock (ProjectArchitectureCache)
+			string key = $"{projectFile}{targetName}{bGetAllSupported}{bIsDistributionMode}";
+			lock (s_projectArchitectureCache)
 			{
-				UnrealArchitectures? CachedArches;
-				if (ProjectArchitectureCache.TryGetValue(Key, out CachedArches))
+				UnrealArchitectures? cachedArches;
+				if (s_projectArchitectureCache.TryGetValue(key, out cachedArches))
 				{
-					return CachedArches;
+					return cachedArches;
 				}
 			}
 
@@ -120,31 +120,31 @@ namespace UnrealBuildTool
 			bool bIsBuildMachine = Unreal.IsBuildMachine();
 
 			// get project ini from ProjetFile, or if null, then try to get it from the target rules
-			if (TargetName != null)
+			if (targetName != null)
 			{
-				RulesAssembly RulesAsm;
-				if (ProjectFile == null)
+				RulesAssembly rulesAsm;
+				if (projectFile == null)
 				{
-					RulesAsm = RulesCompiler.CreateEngineRulesAssembly(Unreal.IsEngineInstalled(), false, false, Log.Logger);
+					rulesAsm = RulesCompiler.CreateEngineRulesAssembly(Unreal.IsEngineInstalled(), false, false, Log.Logger);
 				}
 				else
 				{
-					RulesAsm = RulesCompiler.CreateProjectRulesAssembly(ProjectFile, Unreal.IsEngineInstalled(), false, false, Log.Logger);
+					rulesAsm = RulesCompiler.CreateProjectRulesAssembly(projectFile, Unreal.IsEngineInstalled(), false, false, Log.Logger);
 				}
 
 				try
 				{
 					// CreateTargetRules here needs to have an UnrealArchitectures object, because otherwise with 'null', it will call
 					// back to this function to get the ActiveArchitectures! in this case the arch is unimportant
-					UnrealArchitectures DummyArchitectures = new(UnrealArch.X64);
-					TargetRules? Rules = RulesAsm.CreateTargetRules(TargetName, UnrealTargetPlatform.Mac, UnrealTargetConfiguration.Development, DummyArchitectures, ProjectFile, null, Log.Logger, ValidationOptions: TargetRulesValidationOptions.ValidateNothing);
-					bIsEditor = Rules.Type == TargetType.Editor;
+					UnrealArchitectures dummyArchitectures = new(UnrealArch.X64);
+					TargetRules? rules = rulesAsm.CreateTargetRules(targetName, UnrealTargetPlatform.Mac, UnrealTargetConfiguration.Development, dummyArchitectures, projectFile, null, Log.Logger, ValidationOptions: TargetRulesValidationOptions.ValidateNothing);
+					bIsEditor = rules.Type == TargetType.Editor;
 
 					// the projectfile passed in may be a game's uproject file that we are compiling a program in the context of, 
 					// but we still want the settings for the program
-					if (Rules.Type == TargetType.Program)
+					if (rules.Type == TargetType.Program)
 					{
-						ProjectFile = Rules.ProjectFile;
+						projectFile = rules.ProjectFile;
 					}
 				}
 				catch (Exception)
@@ -153,83 +153,83 @@ namespace UnrealBuildTool
 				}
 			}
 
-			ConfigHierarchy EngineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectFile?.Directory, UnrealTargetPlatform.Mac);
+			ConfigHierarchy engineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, projectFile?.Directory, UnrealTargetPlatform.Mac);
 
 			// get values from project ini
-			string SupportKey = bIsEditor ? "EditorTargetArchitecture" : "TargetArchitecture";
-			string DefaultKey = bIsEditor ? "EditorDefaultArchitecture" : "DefaultArchitecture";
-			string SupportedArchitecture;
-			string DefaultArchitecture;
+			string supportKey = bIsEditor ? "EditorTargetArchitecture" : "TargetArchitecture";
+			string defaultKey = bIsEditor ? "EditorDefaultArchitecture" : "DefaultArchitecture";
+			string supportedArchitecture;
+			string defaultArchitecture;
 			bool bBuildAllSupportedOnBuildMachine;
-			EngineIni.GetString("/Script/MacTargetPlatform.MacTargetSettings", SupportKey, out SupportedArchitecture);
-			EngineIni.GetString("/Script/MacTargetPlatform.MacTargetSettings", DefaultKey, out DefaultArchitecture);
-			EngineIni.GetBool("/Script/MacTargetPlatform.MacTargetSettings", "bBuildAllSupportedOnBuildMachine", out bBuildAllSupportedOnBuildMachine);
+			engineIni.GetString("/Script/MacTargetPlatform.MacTargetSettings", supportKey, out supportedArchitecture);
+			engineIni.GetString("/Script/MacTargetPlatform.MacTargetSettings", defaultKey, out defaultArchitecture);
+			engineIni.GetBool("/Script/MacTargetPlatform.MacTargetSettings", "bBuildAllSupportedOnBuildMachine", out bBuildAllSupportedOnBuildMachine);
 
-			bool bSupportsArm64 = SupportedArchitecture.Contains("universal", StringComparison.OrdinalIgnoreCase) || SupportedArchitecture.Contains("apple", StringComparison.OrdinalIgnoreCase);
-			bool bSupportsX86 = SupportedArchitecture.Contains("universal", StringComparison.OrdinalIgnoreCase) || SupportedArchitecture.Contains("intel", StringComparison.OrdinalIgnoreCase);
+			bool bSupportsArm64 = supportedArchitecture.Contains("universal", StringComparison.OrdinalIgnoreCase) || supportedArchitecture.Contains("apple", StringComparison.OrdinalIgnoreCase);
+			bool bSupportsX86 = supportedArchitecture.Contains("universal", StringComparison.OrdinalIgnoreCase) || supportedArchitecture.Contains("intel", StringComparison.OrdinalIgnoreCase);
 
 			// make sure we found a good value
 			if (!bSupportsArm64 && !bSupportsX86)
 			{
-				throw new BuildException($"Unknown {SupportKey} value found ('{SupportedArchitecture}') in .ini");
+				throw new BuildException($"Unknown {supportKey} value found ('{supportedArchitecture}') in .ini");
 			}
 
 			// choose a supported architecture(s) based on desired type
-			List<UnrealArch> Architectures = [];
+			List<UnrealArch> architectures = [];
 
 			// return all supported if getting supported, compiling for distribution, or we want active, and "universal" is selected
-			if (bGetAllSupported || bIsDistributionMode || DefaultArchitecture.Contains("universal", StringComparison.OrdinalIgnoreCase) ||
+			if (bGetAllSupported || bIsDistributionMode || defaultArchitecture.Contains("universal", StringComparison.OrdinalIgnoreCase) ||
 				(bIsBuildMachine && bBuildAllSupportedOnBuildMachine))
 			{
 				if (bSupportsArm64)
 				{
-					Architectures.Add(UnrealArch.Arm64);
+					architectures.Add(UnrealArch.Arm64);
 				}
 				if (bSupportsX86)
 				{
-					Architectures.Add(UnrealArch.X64);
+					architectures.Add(UnrealArch.X64);
 				}
 			}
-			else if (DefaultArchitecture.Contains("host", StringComparison.OrdinalIgnoreCase))
+			else if (defaultArchitecture.Contains("host", StringComparison.OrdinalIgnoreCase))
 			{
 				// if we don't support Arm, then always use X64, otherwise use whatever the host arch is
-				Architectures.Add(bSupportsArm64 ? UnrealArch.Host.Value : UnrealArch.X64);
+				architectures.Add(bSupportsArm64 ? UnrealArch.Host.Value : UnrealArch.X64);
 			}
-			else if (DefaultArchitecture.Contains("apple", StringComparison.OrdinalIgnoreCase))
+			else if (defaultArchitecture.Contains("apple", StringComparison.OrdinalIgnoreCase))
 			{
 				if (!bSupportsArm64)
 				{
-					throw new BuildException($"{DefaultKey} is set to {DefaultArchitecture}, but AppleSilicon is not a supported architecture");
+					throw new BuildException($"{defaultKey} is set to {defaultArchitecture}, but AppleSilicon is not a supported architecture");
 				}
-				Architectures.Add(UnrealArch.Arm64);
+				architectures.Add(UnrealArch.Arm64);
 			}
-			else if (DefaultArchitecture.Contains("intel", StringComparison.OrdinalIgnoreCase))
+			else if (defaultArchitecture.Contains("intel", StringComparison.OrdinalIgnoreCase))
 			{
 				if (!bSupportsX86)
 				{
-					throw new BuildException($"{DefaultKey} is set to {DefaultArchitecture}, but Intel is not a supported architecture");
+					throw new BuildException($"{defaultKey} is set to {defaultArchitecture}, but Intel is not a supported architecture");
 				}
-				Architectures.Add(UnrealArch.X64);
+				architectures.Add(UnrealArch.X64);
 			}
 			else
 			{
-				throw new BuildException($"Unknown {DefaultKey} value found ('{DefaultArchitecture}') in .ini");
+				throw new BuildException($"Unknown {defaultKey} value found ('{defaultArchitecture}') in .ini");
 			}
 
-			UnrealArchitectures Result = new(Architectures);
-			lock (ProjectArchitectureCache)
+			UnrealArchitectures result = new(architectures);
+			lock (s_projectArchitectureCache)
 			{
 				// Another thread could have beaten us to the add
-				ProjectArchitectureCache.TryAdd(Key, Result);
+				s_projectArchitectureCache.TryAdd(key, result);
 			}
-			return Result;
+			return result;
 		}
 	}
 
 	class MacPlatform : AppleBuildPlatform
 	{
-		public MacPlatform(UEBuildPlatformSDK InSDK, ILogger InLogger)
-			: base(UnrealTargetPlatform.Mac, InSDK, new MacArchitectureConfig(), InLogger)
+		public MacPlatform(UEBuildPlatformSDK inSDK, ILogger inLogger)
+			: base(UnrealTargetPlatform.Mac, inSDK, new MacArchitectureConfig(), inLogger)
 		{
 		}
 
@@ -358,12 +358,12 @@ namespace UnrealBuildTool
 		public override List<FileReference> FinalizeBinaryPaths(FileReference BinaryName, FileReference? ProjectFile, ReadOnlyTargetRules Target)
 		{
 			// Xcode now builds binary outside of .app, instead Xcode will be responsible of generating .app
-			List<FileReference> BinaryPaths =
+			List<FileReference> binaryPaths =
 			[
 				BinaryName
 			];
 			
-			return BinaryPaths;
+			return binaryPaths;
 		}
 
 		/// <summary>
@@ -435,14 +435,14 @@ namespace UnrealBuildTool
 		public override bool ShouldCreateDebugInfo(ReadOnlyTargetRules Target)
 		{
 			// Always generate debug symbols on the build machines.
-			bool IsBuildMachine = Unreal.IsBuildMachine();
+			bool isBuildMachine = Unreal.IsBuildMachine();
 
 			switch (Target.Configuration)
 			{
 				case UnrealTargetConfiguration.Development:
 				case UnrealTargetConfiguration.Shipping:
 				case UnrealTargetConfiguration.Test:
-					return !Target.bOmitPCDebugInfoInDevelopment || IsBuildMachine;
+					return !Target.bOmitPCDebugInfoInDevelopment || isBuildMachine;
 				case UnrealTargetConfiguration.DebugGame:
 				case UnrealTargetConfiguration.Debug:
 				default:
@@ -457,13 +457,13 @@ namespace UnrealBuildTool
 		/// <returns>New toolchain instance.</returns>
 		public override UEToolChain CreateToolChain(ReadOnlyTargetRules Target)
 		{
-			ClangToolChainOptions Options = GetToolChainOptionsForSanitizers(Target);
+			ClangToolChainOptions options = GetToolChainOptionsForSanitizers(Target);
 			if (Target.bShouldCompileAsDLL)
 			{
-				Options |= ClangToolChainOptions.OutputDylib;
+				options |= ClangToolChainOptions.OutputDylib;
 			}
 
-			return new MacToolChain(Target, Options, Logger);
+			return new MacToolChain(Target, options, Logger);
 		}
 
 		/// <inheritdoc/>
@@ -482,10 +482,10 @@ namespace UnrealBuildTool
 		/// </summary>
 		public override void RegisterBuildPlatforms(ILogger Logger)
 		{
-			ApplePlatformSDK SDK = new(Logger);
+			ApplePlatformSDK sdk = new(Logger);
 
 			// Register this build platform for Mac
-			UEBuildPlatform.RegisterBuildPlatform(new MacPlatform(SDK, Logger), Logger);
+			UEBuildPlatform.RegisterBuildPlatform(new MacPlatform(sdk, Logger), Logger);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.Mac, UnrealPlatformGroup.Apple);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.Mac, UnrealPlatformGroup.Desktop);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.Mac, UnrealPlatformGroup.PosixOS);

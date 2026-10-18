@@ -19,12 +19,12 @@ namespace UnrealBuildTool
 			private set;
 		} = 0.0;
 
-		readonly LogEventParser Parser;
+		readonly LogEventParser _parser;
 
-		public ActionExecutor(ILogger Logger)
+		public ActionExecutor(ILogger logger)
 		{
-			Parser = new LogEventParser(Logger);
-			Parser.AddMatchers(LogMatcherCollections.UBTMatchers);
+			_parser = new LogEventParser(logger);
+			_parser.AddMatchers(LogMatcherCollections.UBTMatchers);
 		}
 
 		public void Dispose()
@@ -37,7 +37,7 @@ namespace UnrealBuildTool
 		{
 			if (disposing)
 			{
-				Parser.Dispose();
+				_parser.Dispose();
 			}
 		}
 
@@ -45,10 +45,10 @@ namespace UnrealBuildTool
 		/// Allow targets to override the expected amount of memory required for compiles, used to control the number
 		/// of parallel action processes.
 		/// </summary>
-		/// <param name="MemoryPerActionOverrideGB"></param>
-		public static void SetMemoryPerActionOverride(double MemoryPerActionOverrideGB)
+		/// <param name="memoryPerActionOverrideGB"></param>
+		public static void SetMemoryPerActionOverride(double memoryPerActionOverrideGB)
 		{
-			MemoryPerActionBytesOverride = Math.Max(MemoryPerActionBytesOverride, MemoryPerActionOverrideGB * 1024 * 1024 * 1024);
+			MemoryPerActionBytesOverride = Math.Max(MemoryPerActionBytesOverride, memoryPerActionOverrideGB * 1024 * 1024 * 1024);
 		}
 
 		/// <summary>
@@ -82,23 +82,23 @@ namespace UnrealBuildTool
 		/// </summary>
 		public virtual bool VerifyOutputs => true;
 
-		protected void WriteToolOutput(string Line, bool IsError = false)
+		protected void WriteToolOutput(string line, bool isError = false)
 		{
-			_ = IsError; // Stream provenance is intentionally dropped at the semantic log parser boundary.
-			lock (Parser)
+			_ = isError; // Stream provenance is intentionally dropped at the semantic log parser boundary.
+			lock (_parser)
 			{
 				// Stderr identifies the originating stream, not semantic severity. Compilers and
 				// linkers commonly write warnings and status output there, so let the parser's
 				// matchers classify the text and retain Information as the unmatched fallback.
-				Parser.WriteLine(Line);
+				_parser.WriteLine(line);
 			}
 		}
 
 		protected void FlushToolOutput()
 		{
-			lock (Parser)
+			lock (_parser)
 			{
-				Parser.Flush();
+				_parser.Flush();
 			}
 		}
 	}

@@ -16,117 +16,117 @@ namespace UnrealBuildTool
 		public DirectoryReference? ClangBuiltinIncludePath { get; }
 		public string? SDKVersion { get; }
 
-		public ApplePortableToolChainInfo(ILogger Logger)
+		public ApplePortableToolChainInfo(ILogger logger)
 		{
 			IsValid = false;
 			
-			DirectoryReference? HostAutoSdkDir = TryGetAutoSDKDir();
-			if (HostAutoSdkDir == null)
+			DirectoryReference? hostAutoSdkDir = TryGetAutoSDKDir();
+			if (hostAutoSdkDir == null)
 			{
-				Logger.LogDebug("Auto SDK HostMac directory not found, portable toolchain unavailable");
+				logger.LogDebug("Auto SDK HostMac directory not found, portable toolchain unavailable");
 				return;
 			}
 
-			DirectoryReference AppleToolchainDir = DirectoryReference.Combine(HostAutoSdkDir, "Apple");
-			if (!DirectoryReference.Exists(AppleToolchainDir))
+			DirectoryReference appleToolchainDir = DirectoryReference.Combine(hostAutoSdkDir, "Apple");
+			if (!DirectoryReference.Exists(appleToolchainDir))
 			{
-				Logger.LogDebug("Apple directory not found at {Path}", AppleToolchainDir);
+				logger.LogDebug("Apple directory not found at {Path}", appleToolchainDir);
 				return;
 			}
 
-			string? ClangSubdir = GetConfigValue("ClangSubdir");
-			string? OssHeadersSubdir = GetConfigValue("OSSHeadersSubdir");
+			string? clangSubdir = GetConfigValue("ClangSubdir");
+			string? ossHeadersSubdir = GetConfigValue("OSSHeadersSubdir");
 
-			if (String.IsNullOrEmpty(ClangSubdir) || String.IsNullOrEmpty(OssHeadersSubdir))
+			if (String.IsNullOrEmpty(clangSubdir) || String.IsNullOrEmpty(ossHeadersSubdir))
 			{
-				Logger.LogDebug("AppleOpenSource_SDK.json config missing required paths");
+				logger.LogDebug("AppleOpenSource_SDK.json config missing required paths");
 				return;
 			}
 
-			SDKVersion = ResolveVersion(AppleToolchainDir, Logger);
+			SDKVersion = ResolveVersion(appleToolchainDir, logger);
 			if (SDKVersion == null)
 			{
-				Logger.LogDebug("No valid Apple portable toolchain version found in {Path}", AppleToolchainDir);
+				logger.LogDebug("No valid Apple portable toolchain version found in {Path}", appleToolchainDir);
 				return;
 			}
 
-			DirectoryReference VersionDir = DirectoryReference.Combine(AppleToolchainDir, SDKVersion);
-			FileReference Clang = FileReference.Combine(VersionDir, ClangSubdir);
-			DirectoryReference OssHeaders = DirectoryReference.Combine(VersionDir, OssHeadersSubdir);
+			DirectoryReference versionDir = DirectoryReference.Combine(appleToolchainDir, SDKVersion);
+			FileReference clang = FileReference.Combine(versionDir, clangSubdir);
+			DirectoryReference ossHeaders = DirectoryReference.Combine(versionDir, ossHeadersSubdir);
 
-			if (!FileReference.Exists(Clang))
+			if (!FileReference.Exists(clang))
 			{
-				Logger.LogDebug("Portable toolchain clang not found at {Path}", Clang);
+				logger.LogDebug("Portable toolchain clang not found at {Path}", clang);
 				return;
 			}
 
-			DirectoryReference OssIncludePath = DirectoryReference.Combine(OssHeaders, "usr", "include");
-			if (!DirectoryReference.Exists(OssIncludePath))
+			DirectoryReference ossIncludePath = DirectoryReference.Combine(ossHeaders, "usr", "include");
+			if (!DirectoryReference.Exists(ossIncludePath))
 			{
-				Logger.LogDebug("Apple OSS headers not found at {Path}", OssIncludePath);
+				logger.LogDebug("Apple OSS headers not found at {Path}", ossIncludePath);
 				return;
 			}
 
-			DirectoryReference ClangBase = Clang.Directory.ParentDirectory!;
+			DirectoryReference clangBase = clang.Directory.ParentDirectory!;
 
-			DirectoryReference LibCxxInclude = DirectoryReference.Combine(ClangBase, "include", "c++", "v1");
-			if (!DirectoryReference.Exists(LibCxxInclude))
+			DirectoryReference libCxxInclude = DirectoryReference.Combine(clangBase, "include", "c++", "v1");
+			if (!DirectoryReference.Exists(libCxxInclude))
 			{
-				Logger.LogWarning("libc++ headers not found at {Path}", LibCxxInclude);
+				logger.LogWarning("libc++ headers not found at {Path}", libCxxInclude);
 				return;
 			}
 
-			DirectoryReference? ClangBuiltinInclude = null;
-			DirectoryReference ClangLibDir = DirectoryReference.Combine(ClangBase, "lib", "clang");
+			DirectoryReference? clangBuiltinInclude = null;
+			DirectoryReference clangLibDir = DirectoryReference.Combine(clangBase, "lib", "clang");
 
-			if (DirectoryReference.Exists(ClangLibDir))
+			if (DirectoryReference.Exists(clangLibDir))
 			{
-				foreach (DirectoryReference VersionSubDir in DirectoryReference.EnumerateDirectories(ClangLibDir))
+				foreach (DirectoryReference versionSubDir in DirectoryReference.EnumerateDirectories(clangLibDir))
 				{
-					DirectoryReference IncludePath = DirectoryReference.Combine(VersionSubDir, "include");
-					if (DirectoryReference.Exists(IncludePath))
+					DirectoryReference includePath = DirectoryReference.Combine(versionSubDir, "include");
+					if (DirectoryReference.Exists(includePath))
 					{
-						ClangBuiltinInclude = IncludePath;
+						clangBuiltinInclude = includePath;
 						break;
 					}
 				}
 			}
 
-			if (ClangBuiltinInclude == null)
+			if (clangBuiltinInclude == null)
 			{
-				Logger.LogWarning("Clang builtin headers not found in {Path}", ClangLibDir);
+				logger.LogWarning("Clang builtin headers not found in {Path}", clangLibDir);
 				return;
 			}
 
-			ClangPath = Clang;
-			OSSHeadersPath = OssHeaders;
-			ClangBasePath = ClangBase;
-			LibCxxIncludePath = LibCxxInclude;
-			ClangBuiltinIncludePath = ClangBuiltinInclude;
+			ClangPath = clang;
+			OSSHeadersPath = ossHeaders;
+			ClangBasePath = clangBase;
+			LibCxxIncludePath = libCxxInclude;
+			ClangBuiltinIncludePath = clangBuiltinInclude;
 			IsValid = true;
 		}
 
-		public static string? ResolveVersion(DirectoryReference AppleToolchainDir, ILogger Logger)
+		public static string? ResolveVersion(DirectoryReference appleToolchainDir, ILogger logger)
 		{
-			string? MainVersion = GetConfigValue("MainVersion");
-			if (!String.IsNullOrEmpty(MainVersion))
+			string? mainVersion = GetConfigValue("MainVersion");
+			if (!String.IsNullOrEmpty(mainVersion))
 			{
-				DirectoryReference VersionDir = DirectoryReference.Combine(AppleToolchainDir, MainVersion);
-				if (DirectoryReference.Exists(VersionDir))
+				DirectoryReference versionDir = DirectoryReference.Combine(appleToolchainDir, mainVersion);
+				if (DirectoryReference.Exists(versionDir))
 				{
-					return MainVersion;
+					return mainVersion;
 				}
-				Logger.LogDebug("MainVersion '{Version}' specified but directory not found at {Path}", MainVersion, VersionDir);
+				logger.LogDebug("MainVersion '{Version}' specified but directory not found at {Path}", mainVersion, versionDir);
 			}
 
 			// Try to select based on Xcode version mapping
-			string? MappedVersion = ResolveVersionFromXcodeMapping(AppleToolchainDir, Logger);
-			if (MappedVersion != null)
+			string? mappedVersion = ResolveVersionFromXcodeMapping(appleToolchainDir, logger);
+			if (mappedVersion != null)
 			{
-				return MappedVersion;
+				return mappedVersion;
 			}
 
-			Logger.LogDebug("No suitable portable toolchain was found.");
+			logger.LogDebug("No suitable portable toolchain was found.");
 
 			return null;
 		}
@@ -134,99 +134,99 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Resolves toolchain version based on XcodeToToolchainVersion mapping.
 		/// </summary>
-		private static string? ResolveVersionFromXcodeMapping(DirectoryReference AppleToolchainDir, ILogger Logger)
+		private static string? ResolveVersionFromXcodeMapping(DirectoryReference appleToolchainDir, ILogger logger)
 		{
 			// Get the installed Xcode version
-			string? XcodeVersionString = ApplePlatformSDK.InstalledXcodeVersion.Value;
-			if (String.IsNullOrEmpty(XcodeVersionString))
+			string? xcodeVersionString = ApplePlatformSDK.InstalledXcodeVersion.Value;
+			if (String.IsNullOrEmpty(xcodeVersionString))
 			{
 				return null;
 			}
 
-			if (!Version.TryParse(XcodeVersionString, out Version? XcodeVersion))
+			if (!Version.TryParse(xcodeVersionString, out Version? xcodeVersion))
 			{
-				Logger.LogDebug("Failed to parse Xcode version: {Version}", XcodeVersionString);
+				logger.LogDebug("Failed to parse Xcode version: {Version}", xcodeVersionString);
 				return null;
 			}
 
 			// Get the mapping array from config
-			string[]? Mappings = GetConfigArray("XcodeToToolchainVersion");
-			if (Mappings == null || Mappings.Length == 0)
+			string[]? mappings = GetConfigArray("XcodeToToolchainVersion");
+			if (mappings == null || mappings.Length == 0)
 			{
 				return null;
 			}
 
 			// Find the matching toolchain prefix (iterate in reverse for highest match)
-			string? ToolchainPrefix = null;
-			for (int MappingIndex = Mappings.Length - 1; MappingIndex >= 0; MappingIndex--)
+			string? toolchainPrefix = null;
+			for (int mappingIndex = mappings.Length - 1; mappingIndex >= 0; mappingIndex--)
 			{
-				string[] Parts = Mappings[MappingIndex].Split('-');
-				if (Parts.Length != 2)
+				string[] parts = mappings[mappingIndex].Split('-');
+				if (parts.Length != 2)
 				{
 					continue;
 				}
 
-				if (Version.TryParse(Parts[0], out Version? MappingVersion) && XcodeVersion >= MappingVersion)
+				if (Version.TryParse(parts[0], out Version? mappingVersion) && xcodeVersion >= mappingVersion)
 				{
-					ToolchainPrefix = Parts[1];
-					Log.TraceInformationOnce("Xcode {0} mapped to toolchain prefix {1}", XcodeVersion, ToolchainPrefix);
+					toolchainPrefix = parts[1];
+					Log.TraceInformationOnce("Xcode {0} mapped to toolchain prefix {1}", xcodeVersion, toolchainPrefix);
 					break;
 				}
 			}
 
-			if (ToolchainPrefix == null)
+			if (toolchainPrefix == null)
 			{
 				return null;
 			}
 
 			// Find directory starting with this prefix
-			if (!DirectoryReference.Exists(AppleToolchainDir))
+			if (!DirectoryReference.Exists(appleToolchainDir))
 			{
 				return null;
 			}
 
-			foreach (DirectoryReference Dir in DirectoryReference.EnumerateDirectories(AppleToolchainDir))
+			foreach (DirectoryReference dir in DirectoryReference.EnumerateDirectories(appleToolchainDir))
 			{
-				string DirName = Dir.GetDirectoryName();
-				if (DirName.StartsWith(ToolchainPrefix + "_", StringComparison.OrdinalIgnoreCase))
+				string dirName = dir.GetDirectoryName();
+				if (dirName.StartsWith(toolchainPrefix + "_", StringComparison.OrdinalIgnoreCase))
 				{
-					return DirName;
+					return dirName;
 				}
 			}
 
-			Logger.LogDebug("No directory found with prefix {Prefix}", ToolchainPrefix);
+			logger.LogDebug("No directory found with prefix {Prefix}", toolchainPrefix);
 			return null;
 		}
 
 		private static DirectoryReference? TryGetAutoSDKDir()
 		{
-			string? SdksRoot = Environment.GetEnvironmentVariable("UE_SDKS_ROOT");
-			if (String.IsNullOrEmpty(SdksRoot))
+			string? sdksRoot = Environment.GetEnvironmentVariable("UE_SDKS_ROOT");
+			if (String.IsNullOrEmpty(sdksRoot))
 			{
 				return null;
 			}
 
-			DirectoryReference HostDir = DirectoryReference.Combine(new DirectoryReference(SdksRoot), "HostMac");
-			return DirectoryReference.Exists(HostDir) ? HostDir : null;
+			DirectoryReference hostDir = DirectoryReference.Combine(new DirectoryReference(sdksRoot), "HostMac");
+			return DirectoryReference.Exists(hostDir) ? hostDir : null;
 		}
 
-		private static readonly Lazy<JsonObject> CachedConfig = new(LoadConfig);
+		private static readonly Lazy<JsonObject> s_cachedConfig = new(LoadConfig);
 
-		private static string? GetConfigValue(string Key)
+		private static string? GetConfigValue(string key)
 		{
-			if (CachedConfig.Value.TryGetStringField(Key, out string? Value))
+			if (s_cachedConfig.Value.TryGetStringField(key, out string? value))
 			{
-				return Value;
+				return value;
 			}
 
 			return null;
 		}
 
-		private static string[]? GetConfigArray(string Key)
+		private static string[]? GetConfigArray(string key)
 		{
-			if (CachedConfig.Value.TryGetStringArrayField(Key, out string[]? Values))
+			if (s_cachedConfig.Value.TryGetStringArrayField(key, out string[]? values))
 			{
-				return Values;
+				return values;
 			}
 
 			return null;
@@ -234,15 +234,15 @@ namespace UnrealBuildTool
 
 		private static JsonObject LoadConfig()
 		{
-			FileReference ConfigFile = FileReference.Combine(
+			FileReference configFile = FileReference.Combine(
 				Unreal.EngineDirectory,
 				"Config",
 				"Apple",
 				"AppleOpenSource_SDK.json");
 
-			if (FileReference.Exists(ConfigFile) && JsonObject.TryRead(ConfigFile, out JsonObject? Config))
+			if (FileReference.Exists(configFile) && JsonObject.TryRead(configFile, out JsonObject? config))
 			{
-				return Config;
+				return config;
 			}
 
 			return new JsonObject();

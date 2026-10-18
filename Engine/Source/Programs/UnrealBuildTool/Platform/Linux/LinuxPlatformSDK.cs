@@ -9,8 +9,8 @@ namespace UnrealBuildTool
 {
 	partial class LinuxPlatformSDK : UEBuildPlatformSDK
 	{
-		public LinuxPlatformSDK(ILogger Logger)
-			: base(Logger)
+		public LinuxPlatformSDK(ILogger logger)
+			: base(logger)
 		{
 		}
 
@@ -18,25 +18,25 @@ namespace UnrealBuildTool
 		{
 			// @todo turnkey: ForceUseSystemCompiler() returns true, we should probably run system clang -V or similar to get version
 
-			DirectoryReference? SDKDir = GetSDKLocation();
-			if (SDKDir == null)
+			DirectoryReference? sdkDir = GetSDKLocation();
+			if (sdkDir == null)
 			{
 				return null;
 			}
 
-			FileReference VersionFile = FileReference.Combine(SDKDir, SDKVersionFileName());
+			FileReference versionFile = FileReference.Combine(sdkDir, SDKVersionFileName());
 
-			if (!FileReference.Exists(VersionFile))
+			if (!FileReference.Exists(versionFile))
 			{
 				// ErrorMessage = "Cannot use an old toolchain (missing " + PlatformSDK.SDKVersionFileName() + " file, assuming version earlier than v11)";
 				return null;
 			}
 
-			StreamReader SDKVersionFile = new(VersionFile.FullName);
-			string? SDKVersionString = SDKVersionFile.ReadLine();
-			SDKVersionFile.Close();
+			StreamReader sdkVersionFile = new(versionFile.FullName);
+			string? sdkVersionString = sdkVersionFile.ReadLine();
+			sdkVersionFile.Close();
 
-			return SDKVersionString;
+			return sdkVersionString;
 		}
 
 		public override bool TryConvertVersionToInt(string? StringValue, out ulong OutValue, string? Hint)
@@ -53,11 +53,11 @@ namespace UnrealBuildTool
 				}
 
 				// Example: v11_clang-5.0.0-centos7
-				string FullVersionPattern = @"^v([0-9]+)_.*$";
-				Match Result = Regex.Match(StringValue, FullVersionPattern);
-				if (Result.Success)
+				string fullVersionPattern = @"^v([0-9]+)_.*$";
+				Match result = Regex.Match(StringValue, fullVersionPattern);
+				if (result.Success)
 				{
-					return UInt64.TryParse(Result.Groups[1].Value, out OutValue);
+					return UInt64.TryParse(result.Groups[1].Value, out OutValue);
 				}
 			}
 
@@ -83,7 +83,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Force using system compiler and error out if not possible
 		/// </summary>
-		private int bForceUseSystemCompiler = -1;
+		private int _bForceUseSystemCompiler = -1;
 
 		/// <summary>
 		/// Whether to compile with the verbose flag
@@ -106,20 +106,20 @@ namespace UnrealBuildTool
 		/// <returns>Valid path to the internal SDK, null otherwise</returns>
 		public override string? GetInternalSDKPath()
 		{
-			string? SDKRoot = Environment.GetEnvironmentVariable(SDKRootEnvVar);
-			if (!String.IsNullOrEmpty(SDKRoot))
+			string? sdkRoot = Environment.GetEnvironmentVariable(SDKRootEnvVar);
+			if (!String.IsNullOrEmpty(sdkRoot))
 			{
-				string AutoSDKPath = Path.Combine(SDKRoot, "Host" + BuildHostPlatform.Current.Platform, GetAutoSDKPlatformName(), GetAutoSDKDirectoryForMainVersion(), LinuxPlatform.DefaultHostArchitecture.LinuxName);
-				if (DirectoryReference.Exists(new DirectoryReference(AutoSDKPath)))
+				string autoSDKPath = Path.Combine(sdkRoot, "Host" + BuildHostPlatform.Current.Platform, GetAutoSDKPlatformName(), GetAutoSDKDirectoryForMainVersion(), LinuxPlatform.DefaultHostArchitecture.LinuxName);
+				if (DirectoryReference.Exists(new DirectoryReference(autoSDKPath)))
 				{
-					return AutoSDKPath;
+					return autoSDKPath;
 				}
 			}
 
-			string InTreeSDKPath = Path.Combine(LinuxPlatformSDK.GetInTreeSDKRoot().FullName, GetMainVersion(), LinuxPlatform.DefaultHostArchitecture.LinuxName);
-			if (DirectoryReference.Exists(new DirectoryReference(InTreeSDKPath)))
+			string inTreeSDKPath = Path.Combine(LinuxPlatformSDK.GetInTreeSDKRoot().FullName, GetMainVersion(), LinuxPlatform.DefaultHostArchitecture.LinuxName);
+			if (DirectoryReference.Exists(new DirectoryReference(inTreeSDKPath)))
 			{
-				return InTreeSDKPath;
+				return inTreeSDKPath;
 			}
 
 			return null;
@@ -156,22 +156,22 @@ namespace UnrealBuildTool
 		public virtual bool ForceUseSystemCompiler()
 		{
 			// by default tools chains don't parse arguments, but we want to be able to check the -bForceUseSystemCompiler flag.
-			if (bForceUseSystemCompiler == -1)
+			if (_bForceUseSystemCompiler == -1)
 			{
-				bForceUseSystemCompiler = 0;
-				string[] CmdLine = Environment.GetCommandLineArgs();
+				_bForceUseSystemCompiler = 0;
+				string[] cmdLine = Environment.GetCommandLineArgs();
 
-				foreach (string CmdLineArg in CmdLine)
+				foreach (string cmdLineArg in cmdLine)
 				{
-					if (CmdLineArg.Equals("-ForceUseSystemCompiler", StringComparison.OrdinalIgnoreCase))
+					if (cmdLineArg.Equals("-ForceUseSystemCompiler", StringComparison.OrdinalIgnoreCase))
 					{
-						bForceUseSystemCompiler = 1;
+						_bForceUseSystemCompiler = 1;
 						break;
 					}
 				}
 			}
 
-			return bForceUseSystemCompiler == 1;
+			return _bForceUseSystemCompiler == 1;
 		}
 
 		/// <summary>
@@ -182,22 +182,22 @@ namespace UnrealBuildTool
 		public virtual DirectoryReference? GetSDKLocation()
 		{
 			// if new multi-arch toolchain is used, prefer it
-			DirectoryReference? MultiArchRoot = DirectoryReference.FromString(Environment.GetEnvironmentVariable("LINUX_MULTIARCH_ROOT"));
+			DirectoryReference? multiArchRoot = DirectoryReference.FromString(Environment.GetEnvironmentVariable("LINUX_MULTIARCH_ROOT"));
 
-			if (MultiArchRoot == null)
+			if (multiArchRoot == null)
 			{
 				// check if in-tree SDK is available
-				DirectoryReference InTreeSDKVersionRoot = GetInTreeSDKRoot();
-				if (InTreeSDKVersionRoot != null)
+				DirectoryReference inTreeSDKVersionRoot = GetInTreeSDKRoot();
+				if (inTreeSDKVersionRoot != null)
 				{
-					DirectoryReference InTreeSDKVersionPath = DirectoryReference.Combine(InTreeSDKVersionRoot, GetMainVersion());
-					if (DirectoryReference.Exists(InTreeSDKVersionPath))
+					DirectoryReference inTreeSDKVersionPath = DirectoryReference.Combine(inTreeSDKVersionRoot, GetMainVersion());
+					if (DirectoryReference.Exists(inTreeSDKVersionPath))
 					{
-						MultiArchRoot = InTreeSDKVersionPath;
+						multiArchRoot = inTreeSDKVersionPath;
 					}
 				}
 			}
-			return MultiArchRoot;
+			return multiArchRoot;
 		}
 
 		/// <summary>
@@ -208,28 +208,28 @@ namespace UnrealBuildTool
 		public virtual DirectoryReference? GetBaseLinuxPathForArchitecture(UnrealArch Architecture)
 		{
 			// if new multi-arch toolchain is used, prefer it
-			DirectoryReference? MultiArchRoot = GetSDKLocation();
-			DirectoryReference? BaseLinuxPath;
+			DirectoryReference? multiArchRoot = GetSDKLocation();
+			DirectoryReference? baseLinuxPath;
 
-			if (MultiArchRoot != null)
+			if (multiArchRoot != null)
 			{
-				BaseLinuxPath = DirectoryReference.Combine(MultiArchRoot, Architecture.LinuxName);
+				baseLinuxPath = DirectoryReference.Combine(multiArchRoot, Architecture.LinuxName);
 			}
 			else
 			{
 				// use cross linux toolchain if LINUX_ROOT is specified
-				BaseLinuxPath = DirectoryReference.FromString(Environment.GetEnvironmentVariable("LINUX_ROOT"));
+				baseLinuxPath = DirectoryReference.FromString(Environment.GetEnvironmentVariable("LINUX_ROOT"));
 			}
-			return BaseLinuxPath;
+			return baseLinuxPath;
 		}
 
 		/// <summary>
 		/// Whether the path contains a valid clang version
 		/// </summary>
-		private static bool IsValidClangPath(DirectoryReference BaseLinuxPath)
+		private static bool IsValidClangPath(DirectoryReference baseLinuxPath)
 		{
-			FileReference ClangPath = FileReference.Combine(BaseLinuxPath, @"bin", (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64) ? "clang++.exe" : "clang++");
-			return FileReference.Exists(ClangPath);
+			FileReference clangPath = FileReference.Combine(baseLinuxPath, @"bin", (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64) ? "clang++.exe" : "clang++");
+			return FileReference.Exists(clangPath);
 		}
 
 		/// <summary>
@@ -240,7 +240,7 @@ namespace UnrealBuildTool
 			// FIXME: UBT should loop across all the architectures and compile for all the selected ones.
 
 			// do not cache this value - it may be changed after sourcing OutputEnvVars.txt
-			DirectoryReference? BaseLinuxPath = GetBaseLinuxPathForArchitecture(LinuxPlatform.DefaultHostArchitecture);
+			DirectoryReference? baseLinuxPath = GetBaseLinuxPathForArchitecture(LinuxPlatform.DefaultHostArchitecture);
 
 			if (ForceUseSystemCompiler())
 			{
@@ -249,10 +249,10 @@ namespace UnrealBuildTool
 					return SDKStatus.Valid;
 				}
 			}
-			else if (BaseLinuxPath != null)
+			else if (baseLinuxPath != null)
 			{
 				// paths to our toolchains if BaseLinuxPath is specified
-				if (IsValidClangPath(BaseLinuxPath))
+				if (IsValidClangPath(baseLinuxPath))
 				{
 					return SDKStatus.Valid;
 				}

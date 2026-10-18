@@ -20,14 +20,14 @@ namespace UnrealBuildTool
 		private const string ProjectFilesFolder = "VisualStudio";
 		private const string WorkspaceGeneratorVersion = "1.0.0";
 
-		private readonly CommandLineArguments Arguments;
+		private readonly CommandLineArguments _arguments;
 
 		/// <summary>
 		/// List of deprecated platforms.
 		/// Don't generate project model for these platforms unless they are specified in "Platforms" console arguments.
 		/// </summary>
 		/// <returns></returns>
-		private readonly HashSet<UnrealTargetPlatform> DeprecatedPlatforms = [];
+		private readonly HashSet<UnrealTargetPlatform> _deprecatedPlatforms = [];
 
 #pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
@@ -74,13 +74,13 @@ namespace UnrealBuildTool
 #pragma warning restore IDE0044
 
 		public VSWorkspaceProjectFileGenerator(
-			FileReference? InOnlyGameProject,
-			CSharpProjectCache CSharpProjCache,
-			CommandLineArguments InArguments)
-			: base(InOnlyGameProject, CSharpProjCache)
+			FileReference? inOnlyGameProject,
+			CSharpProjectCache csharpProjCache,
+			CommandLineArguments inArguments)
+			: base(inOnlyGameProject, csharpProjCache)
 		{
-			Arguments = InArguments;
-			Arguments.ApplyTo(this);
+			_arguments = inArguments;
+			_arguments.ApplyTo(this);
 		}
 
 		public override bool ShouldGenerateIntelliSenseData() => true;
@@ -98,110 +98,110 @@ namespace UnrealBuildTool
 
 		protected override ProjectFile AllocateProjectFile(FileReference InitFilePath, DirectoryReference BaseDir)
 		{
-			VSWorkspaceProjectFile projectFile = new(InitFilePath, BaseDir, RootPath: InitFilePath.Directory,
-				Arguments: Arguments, TargetTypes: TargetTypes);
+			VSWorkspaceProjectFile projectFile = new(InitFilePath, BaseDir, rootPath: InitFilePath.Directory,
+				arguments: _arguments, targetTypes: TargetTypes);
 			return projectFile;
 		}
 
 		protected override bool WriteProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
 		{
-			Dictionary<string, AvailableConfiguration>? ProjectGenerationDescriptionData = ReadProjectGenerateDescriptionFilePath()?.Targets;
-			using ProgressWriter Progress = new("Writing project files...", true, Logger);
-			List<ProjectFile> ProjectsToGenerate = [.. GeneratedProjectFiles];
+			Dictionary<string, AvailableConfiguration>? projectGenerationDescriptionData = ReadProjectGenerateDescriptionFilePath()?.Targets;
+			using ProgressWriter progress = new("Writing project files...", true, Logger);
+			List<ProjectFile> projectsToGenerate = [.. GeneratedProjectFiles];
 			if (ProjectNames.Any())
 			{
-				ProjectsToGenerate = [.. ProjectsToGenerate.Where(Project =>
-					ProjectNames.Contains(Project.ProjectFilePath.GetFileNameWithoutAnyExtensions()))];
+				projectsToGenerate = [.. projectsToGenerate.Where(project =>
+					ProjectNames.Contains(project.ProjectFilePath.GetFileNameWithoutAnyExtensions()))];
 			}
 
-			int TotalProjectFileCount = ProjectsToGenerate.Count;
+			int totalProjectFileCount = projectsToGenerate.Count;
 
-			HashSet<UnrealTargetPlatform> PlatformsToGenerate = [.. SupportedPlatforms];
+			HashSet<UnrealTargetPlatform> platformsToGenerate = [.. SupportedPlatforms];
 			if (Platforms.Any())
 			{
-				PlatformsToGenerate.IntersectWith(Platforms);
+				platformsToGenerate.IntersectWith(Platforms);
 			}
 
-			List<UnrealTargetPlatform> FilteredPlatforms = [.. PlatformsToGenerate.Where(Platform =>
+			List<UnrealTargetPlatform> filteredPlatforms = [.. platformsToGenerate.Where(platform =>
 			{
 				// Skip deprecated unless explicitly specified in the command line.
-				return (!DeprecatedPlatforms.Contains(Platform) || Platforms.Contains(Platform)) && UEBuildPlatform.IsPlatformAvailable(Platform);
+				return (!_deprecatedPlatforms.Contains(platform) || Platforms.Contains(platform)) && UEBuildPlatform.IsPlatformAvailable(platform);
 			})];
 
-			HashSet<UnrealTargetConfiguration> ConfigurationsToGenerate = [.. SupportedConfigurations];
+			HashSet<UnrealTargetConfiguration> configurationsToGenerate = [.. SupportedConfigurations];
 			if (TargetConfigurations.Any())
 			{
-				ConfigurationsToGenerate.IntersectWith(TargetConfigurations);
+				configurationsToGenerate.IntersectWith(TargetConfigurations);
 			}
 
-			List<UnrealTargetConfiguration> Configurations = [.. ConfigurationsToGenerate];
-			VCProjectFileFormat VCFormat = GetVCProjectFileFormat(Logger);
+			List<UnrealTargetConfiguration> configurations = [.. configurationsToGenerate];
+			VCProjectFileFormat vcFormat = GetVCProjectFileFormat(Logger);
 			bool wroteVCProjectFiles = false;
 
-			for (int ProjectFileIndex = 0; ProjectFileIndex < ProjectsToGenerate.Count; ++ProjectFileIndex)
+			for (int projectFileIndex = 0; projectFileIndex < projectsToGenerate.Count; ++projectFileIndex)
 			{
-				if (ProjectsToGenerate[ProjectFileIndex] is not VSWorkspaceProjectFile CurrentProject)
+				if (projectsToGenerate[projectFileIndex] is not VSWorkspaceProjectFile currentProject)
 				{
 					return false;
 				}
 
-				if (!CurrentProject.WriteProjectFile(FilteredPlatforms, Configurations, PlatformProjectGenerators, Minimize, Logger, ProjectGenerationDescriptionData, VCFormat))
+				if (!currentProject.WriteProjectFile(filteredPlatforms, configurations, PlatformProjectGenerators, Minimize, Logger, projectGenerationDescriptionData, vcFormat))
 				{
 					return false;
 				}
 
-				foreach (ProjectTarget Target in CurrentProject.ProjectTargets.OfType<ProjectTarget>())
+				foreach (ProjectTarget target in currentProject.ProjectTargets.OfType<ProjectTarget>())
 				{
-					if (!TargetTypes.Any() || (Target.TargetRules != null && TargetTypes.Contains(Target.TargetRules.Type)))
+					if (!TargetTypes.Any() || (target.TargetRules != null && TargetTypes.Contains(target.TargetRules.Type)))
 					{
 						// Ignore errors.
-						WriteVCProjectFileForTarget(CurrentProject.RootPath, Target, VCFormat, FilteredPlatforms, Configurations, PlatformProjectGenerators, ProjectGenerationDescriptionData, Logger);
+						WriteVCProjectFileForTarget(currentProject.RootPath, target, vcFormat, filteredPlatforms, configurations, PlatformProjectGenerators, projectGenerationDescriptionData, Logger);
 						wroteVCProjectFiles = true;
 					}
 				}
 
-				Progress.Write(ProjectFileIndex + 1, TotalProjectFileCount);
+				progress.Write(projectFileIndex + 1, totalProjectFileCount);
 			}
 
 			if (wroteVCProjectFiles)
 			{
-				WriteVCProjectCommonPropsFile(DirectoryReference.Combine(IntermediateProjectFilesPath, ProjectFilesFolder), VCFormat, Logger);
+				WriteVCProjectCommonPropsFile(DirectoryReference.Combine(IntermediateProjectFilesPath, ProjectFilesFolder), vcFormat, Logger);
 			}
 
-			Progress.Write(TotalProjectFileCount, TotalProjectFileCount);
+			progress.Write(totalProjectFileCount, totalProjectFileCount);
 
 			return true;
 		}
 
 		private bool WriteAvailableConfigurations()
 		{
-			Dictionary<string, AvailableConfiguration> AvailableConfigurations = [];
-			HashSet<UnrealTargetPlatform> PlatformsToGenerate = [.. SupportedPlatforms];
-			List<UnrealTargetPlatform> FilteredPlatforms = [.. PlatformsToGenerate.Where(Platform =>
+			Dictionary<string, AvailableConfiguration> availableConfigurations = [];
+			HashSet<UnrealTargetPlatform> platformsToGenerate = [.. SupportedPlatforms];
+			List<UnrealTargetPlatform> filteredPlatforms = [.. platformsToGenerate.Where(platform =>
 			{
 				// Skip deprecated unless explicitly specified in the command line.
-				return (!DeprecatedPlatforms.Contains(Platform) || Platforms.Contains(Platform)) && UEBuildPlatform.IsPlatformAvailable(Platform);
+				return (!_deprecatedPlatforms.Contains(platform) || Platforms.Contains(platform)) && UEBuildPlatform.IsPlatformAvailable(platform);
 			})];
 
-			for (int ProjectFileIndex = 0; ProjectFileIndex < GeneratedProjectFiles.Count; ++ProjectFileIndex)
+			for (int projectFileIndex = 0; projectFileIndex < GeneratedProjectFiles.Count; ++projectFileIndex)
 			{
-				if (GeneratedProjectFiles[ProjectFileIndex] is not VSWorkspaceProjectFile CurrentProject)
+				if (GeneratedProjectFiles[projectFileIndex] is not VSWorkspaceProjectFile currentProject)
 				{
 					return false;
 				}
 
-				CurrentProject.CollectAvailableConfigurations(AvailableConfigurations, FilteredPlatforms, new HashSet<UnrealTargetConfiguration>(SupportedConfigurations).ToList());
+				currentProject.CollectAvailableConfigurations(availableConfigurations, filteredPlatforms, new HashSet<UnrealTargetConfiguration>(SupportedConfigurations).ToList());
 			}
 
-			FileReference OutputFile = FileReference.Combine(IntermediateProjectFilesPath, ProjectFilesFolder, Query);
-			DirectoryReference.CreateDirectory(OutputFile.Directory);
-			using FileStream Stream = new(OutputFile.FullName, FileMode.Create, FileAccess.Write);
+			FileReference outputFile = FileReference.Combine(IntermediateProjectFilesPath, ProjectFilesFolder, Query);
+			DirectoryReference.CreateDirectory(outputFile.Directory);
+			using FileStream stream = new(outputFile.FullName, FileMode.Create, FileAccess.Write);
 
-			var Result = new
+			var result = new
 			{
-				Targets = AvailableConfigurations,
+				Targets = availableConfigurations,
 			};
-			JsonSerializer.Serialize(Stream, Result, options: new JsonSerializerOptions()
+			JsonSerializer.Serialize(stream, result, options: new JsonSerializerOptions()
 			{
 				PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
 				WriteIndented = Minimize == JsonWriterStyle.Readable,
@@ -224,8 +224,8 @@ namespace UnrealBuildTool
 				return Task.FromResult(true);
 			}
 
-			bool IncludeAllPlatforms = true;
-			ConfigureProjectFileGeneration(Arguments, ref IncludeAllPlatforms, Logger);
+			bool includeAllPlatforms = true;
+			ConfigureProjectFileGeneration(Arguments, ref includeAllPlatforms, Logger);
 
 			if (bGeneratingGameProjectFiles || Unreal.IsEngineInstalled())
 			{
@@ -236,15 +236,15 @@ namespace UnrealBuildTool
 					DirectoryReference.Combine(PrimaryProjectPath, "Intermediate", "ProjectFiles");
 			}
 
-			SetupSupportedPlatformsAndConfigurations(IncludeAllPlatforms: true, Logger, out string SupportedPlatformNames);
-			Logger.LogDebug("Supported platforms: {Platforms}", SupportedPlatformNames);
+			SetupSupportedPlatformsAndConfigurations(IncludeAllPlatforms: true, Logger, out string supportedPlatformNames);
+			Logger.LogDebug("Supported platforms: {Platforms}", supportedPlatformNames);
 
-			List<FileReference> AllGames = FindGameProjects(Logger);
+			List<FileReference> allGames = FindGameProjects(Logger);
 
 			{
 				// Find all of the target files.
-				List<FileReference> AllTargetFiles = DiscoverTargets(
-					AllGames,
+				List<FileReference> allTargetFiles = DiscoverTargets(
+					allGames,
 					Logger,
 					OnlyGameProject,
 					SupportedPlatforms,
@@ -252,28 +252,28 @@ namespace UnrealBuildTool
 					bIncludeTempTargets: bIncludeTempTargets);
 
 				// If there are multiple targets of a given type for a project, use the order to determine which one gets a suffix.
-				AllTargetFiles = [.. AllTargetFiles.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase)];
+				allTargetFiles = [.. allTargetFiles.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase)];
 
-				List<ProjectFile> EngineProjects = [];
-				List<ProjectFile> GameProjects = [];
-				List<ProjectFile> ModProjects = [];
-				Dictionary<FileReference, ProjectFile> ProgramProjects = [];
-				Dictionary<RulesAssembly, DirectoryReference> RulesAssemblies = [];
-				Dictionary<ProjectFile, FileReference> ProjectFileToUProjectFile = [];
+				List<ProjectFile> engineProjects = [];
+				List<ProjectFile> gameProjects = [];
+				List<ProjectFile> modProjects = [];
+				Dictionary<FileReference, ProjectFile> programProjects = [];
+				Dictionary<RulesAssembly, DirectoryReference> rulesAssemblies = [];
+				Dictionary<ProjectFile, FileReference> projectFileToUProjectFile = [];
 
 				AddProjectsForAllTargets(
 					PlatformProjectGenerators,
-					AllGames,
-					AllTargetFiles,
+					allGames,
+					allTargetFiles,
 					Arguments,
-					EngineProjects,
-					GameProjects,
-					ProjectFileToUProjectFile,
-					ProgramProjects,
-					RulesAssemblies,
+					engineProjects,
+					gameProjects,
+					projectFileToUProjectFile,
+					programProjects,
+					rulesAssemblies,
 					Logger);
 
-				AddAllGameProjects(GameProjects);
+				AddAllGameProjects(gameProjects);
 			}
 
 			if (!String.IsNullOrEmpty(Query))
@@ -293,17 +293,17 @@ namespace UnrealBuildTool
 		{
 			try
 			{
-				FileReference PrimaryProjectFile = FileReference.Combine(
+				FileReference primaryProjectFile = FileReference.Combine(
 					IntermediateProjectFilesPath, ProjectFilesFolder, VSUnrealWorkspaceFileName);
 
-				DirectoryReference.CreateDirectory(PrimaryProjectFile.Directory);
+				DirectoryReference.CreateDirectory(primaryProjectFile.Directory);
 
 				// Collect all the resulting project files and aggregate the target-level data
-				var AggregatedProjectInfo = GeneratedProjectFiles
-					.Where(Project => Project is VSWorkspaceProjectFile)
+				var aggregatedProjectInfo = GeneratedProjectFiles
+					.Where(project => project is VSWorkspaceProjectFile)
 					.OfType<VSWorkspaceProjectFile>()
-					.SelectMany(Project => Project.ExportedTargetProjects)
-					.GroupBy(TargetProject => TargetProject.TargetName)
+					.SelectMany(project => project.ExportedTargetProjects)
+					.GroupBy(targetProject => targetProject.TargetName)
 					.Select(g => (g.Key, Target: new
 					{
 						TargetType = g.Select(i => i.TargetType).Distinct().Single(),
@@ -316,21 +316,21 @@ namespace UnrealBuildTool
 					}));
 
 				// The inner Targets object is needed for schema compatibility with the Query Mode API.
-				var Result = new
+				var result = new
 				{
-					Targets = AggregatedProjectInfo.ToDictionary(item => item.Key, item => item.Target)
+					Targets = aggregatedProjectInfo.ToDictionary(item => item.Key, item => item.Target)
 				};
 
-				using FileStream Stream = new(PrimaryProjectFile.FullName, FileMode.Create, FileAccess.Write);
-				JsonSerializer.Serialize(Stream, Result, new JsonSerializerOptions
+				using FileStream stream = new(primaryProjectFile.FullName, FileMode.Create, FileAccess.Write);
+				JsonSerializer.Serialize(stream, result, new JsonSerializerOptions
 				{
 					PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
 					WriteIndented = Minimize == JsonWriterStyle.Readable,
 				});
 			}
-			catch (Exception Ex)
+			catch (Exception ex)
 			{
-				Logger.LogWarning(Ex, "Failed to write root project file");
+				Logger.LogWarning(ex, "Failed to write root project file");
 				return false;
 			}
 
@@ -350,14 +350,14 @@ namespace UnrealBuildTool
 				return null;
 			}
 
-			using FileStream Stream = new(TargetDescriptionFile, FileMode.Open, FileAccess.Read);
-			return JsonSerializer.Deserialize<AvailableTargetsConfigurations>(Stream, new JsonSerializerOptions
+			using FileStream stream = new(TargetDescriptionFile, FileMode.Open, FileAccess.Read);
+			return JsonSerializer.Deserialize<AvailableTargetsConfigurations>(stream, new JsonSerializerOptions
 			{
 				PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
 			});
 		}
 
-		private static readonly Dictionary<string, string> NodesToUpdate = new()
+		private static readonly Dictionary<string, string> s_nodesToUpdate = new()
 		{
 			{ "NMakeBuildCommandLine", "$(_UProjectNMakeBuildCommandLine)" },
 			{ "NMakeCleanCommandLine", "$(_UProjectNMakeCleanCommandLine)" },
@@ -366,7 +366,7 @@ namespace UnrealBuildTool
 			{ "NMakeReBuildCommandLine", "$(_UProjectNMakeReBuildCommandLine)" }
 		};
 
-		private static readonly HashSet<string> NodesAllowList =
+		private static readonly HashSet<string> s_nodesAllowList =
 		[
 			"CleanDependsOn",
 			"Configuration",
@@ -390,7 +390,7 @@ namespace UnrealBuildTool
 			"xml"
 		];
 
-		private static readonly HashSet<string> NodesBlockedList =
+		private static readonly HashSet<string> s_nodesBlockedList =
 		[
 			"AdditionalOptions",
 			"ClCompile",
@@ -408,7 +408,7 @@ namespace UnrealBuildTool
 			"SourcePath"
 		];
 
-		private static readonly List<Regex> BlockedNodesListRegEx =
+		private static readonly List<Regex> s_blockedNodesListRegEx =
 		[
 			new Regex("ClCompile_AdditionalIncludeDirectories*"),
 			new Regex("ClCompile_AdditionalOptions*"),
@@ -417,46 +417,46 @@ namespace UnrealBuildTool
 			new Regex("ProjectForcedIncludeFiles*")
 		];
 
-		private static VCProjectFileFormat GetVCProjectFileFormat(ILogger Logger)
+		private static VCProjectFileFormat GetVCProjectFileFormat(ILogger logger)
 		{
 			// Enumerate all the valid installations. This list is already sorted by preference.
-			List<VisualStudioInstallation> Installations = [.. MicrosoftPlatformSDK.FindVisualStudioInstallations(Logger).Where(x => WindowsPlatform.HasCompiler(x.Compiler, UnrealArch.X64, Logger))];
+			List<VisualStudioInstallation> installations = [.. MicrosoftPlatformSDK.FindVisualStudioInstallations(logger).Where(x => WindowsPlatform.HasCompiler(x.Compiler, UnrealArch.X64, logger))];
 
 			// Get the corresponding project file format
-			VCProjectFileFormat Format = VCProjectFileFormat.Default;
-			foreach (VisualStudioInstallation Installation in Installations)
+			VCProjectFileFormat format = VCProjectFileFormat.Default;
+			foreach (VisualStudioInstallation installation in installations)
 			{
-				if (Installation.Compiler == WindowsCompiler.VisualStudio2022)
+				if (installation.Compiler == WindowsCompiler.VisualStudio2022)
 				{
-					Format = VCProjectFileFormat.VisualStudio2022;
+					format = VCProjectFileFormat.VisualStudio2022;
 					break;
 				}
-				else if (Installation.Compiler == WindowsCompiler.VisualStudio2026)
+				else if (installation.Compiler == WindowsCompiler.VisualStudio2026)
 				{
-					Format = VCProjectFileFormat.VisualStudio2026;
+					format = VCProjectFileFormat.VisualStudio2026;
 					break;
 				}
 			}
 
-			return Format;
+			return format;
 		}
 
-		private static bool IncludePlatform(AvailableConfiguration? AvailableConfiguration, UnrealTargetPlatform Platform, IList<UnrealTargetPlatform> FilteredPlatforms)
+		private static bool IncludePlatform(AvailableConfiguration? availableConfiguration, UnrealTargetPlatform platform, IList<UnrealTargetPlatform> filteredPlatforms)
 		{
-			if (AvailableConfiguration == null || AvailableConfiguration.Platforms.Contains(Platform.ToString()))
+			if (availableConfiguration == null || availableConfiguration.Platforms.Contains(platform.ToString()))
 			{
-				FilteredPlatforms.Add(Platform);
+				filteredPlatforms.Add(platform);
 				return true;
 			}
 
 			return false;
 		}
 
-		private static bool IncludeConfiguration(AvailableConfiguration? AvailableConfiguration, UnrealTargetConfiguration Configuration, IList<UnrealTargetConfiguration> FilteredConfigurations)
+		private static bool IncludeConfiguration(AvailableConfiguration? availableConfiguration, UnrealTargetConfiguration configuration, IList<UnrealTargetConfiguration> filteredConfigurations)
 		{
-			if (AvailableConfiguration == null || AvailableConfiguration.Configurations.Contains(Configuration.ToString()))
+			if (availableConfiguration == null || availableConfiguration.Configurations.Contains(configuration.ToString()))
 			{
-				FilteredConfigurations.Add(Configuration);
+				filteredConfigurations.Add(configuration);
 				return true;
 			}
 
@@ -464,158 +464,158 @@ namespace UnrealBuildTool
 		}
 
 		private static bool WriteVCProjectFileForTarget(
-			DirectoryReference RootPath,
-			ProjectTarget Target,
-			VCProjectFileFormat Format,
-			List<UnrealTargetPlatform> Platforms,
-			List<UnrealTargetConfiguration> Configurations,
-			PlatformProjectGeneratorCollection PlatformProjectGenerators,
-			Dictionary<string, AvailableConfiguration>? ProjectGenerationDescriptionData,
-			ILogger Logger)
+			DirectoryReference rootPath,
+			ProjectTarget target,
+			VCProjectFileFormat format,
+			List<UnrealTargetPlatform> platforms,
+			List<UnrealTargetConfiguration> configurations,
+			PlatformProjectGeneratorCollection platformProjectGenerators,
+			Dictionary<string, AvailableConfiguration>? projectGenerationDescriptionData,
+			ILogger logger)
 		{
-			AvailableConfiguration? AvailableConfiguration = null;
-			List<UnrealTargetPlatform> FilteredPlatforms = Platforms;
-			List<UnrealTargetConfiguration> FilteredConfigurations = Configurations;
-			FileReference Output = FileReference.Combine(RootPath, $"{Target.TargetFilePath.GetFileNameWithoutAnyExtensions()}.proj");
+			AvailableConfiguration? availableConfiguration = null;
+			List<UnrealTargetPlatform> filteredPlatforms = platforms;
+			List<UnrealTargetConfiguration> filteredConfigurations = configurations;
+			FileReference output = FileReference.Combine(rootPath, $"{target.TargetFilePath.GetFileNameWithoutAnyExtensions()}.proj");
 
 			try
 			{
-				if (ProjectGenerationDescriptionData != null)
+				if (projectGenerationDescriptionData != null)
 				{
-					if (!ProjectGenerationDescriptionData.TryGetValue(Target.Name, out AvailableConfiguration))
+					if (!projectGenerationDescriptionData.TryGetValue(target.Name, out availableConfiguration))
 					{
-						AvailableConfiguration = new AvailableConfiguration();
+						availableConfiguration = new AvailableConfiguration();
 					}
 				}
 
-				if (Target.TargetRules != null)
+				if (target.TargetRules != null)
 				{
-					if (Target.TargetRules.Type == TargetType.Program)
+					if (target.TargetRules.Type == TargetType.Program)
 					{
 						return true;
 					}
 
-					if (Target.TargetRules.Type == TargetType.Editor)
+					if (target.TargetRules.Type == TargetType.Editor)
 					{
-						FilteredPlatforms = [];
-						IncludePlatform(AvailableConfiguration, BuildHostPlatform.Current.Platform, FilteredPlatforms);
+						filteredPlatforms = [];
+						IncludePlatform(availableConfiguration, BuildHostPlatform.Current.Platform, filteredPlatforms);
 
-						FilteredConfigurations = [];
-						IncludeConfiguration(AvailableConfiguration, UnrealTargetConfiguration.Debug, FilteredConfigurations);
-						IncludeConfiguration(AvailableConfiguration, UnrealTargetConfiguration.DebugGame, FilteredConfigurations);
-						IncludeConfiguration(AvailableConfiguration, UnrealTargetConfiguration.Development, FilteredConfigurations);
+						filteredConfigurations = [];
+						IncludeConfiguration(availableConfiguration, UnrealTargetConfiguration.Debug, filteredConfigurations);
+						IncludeConfiguration(availableConfiguration, UnrealTargetConfiguration.DebugGame, filteredConfigurations);
+						IncludeConfiguration(availableConfiguration, UnrealTargetConfiguration.Development, filteredConfigurations);
 					}
 				}
 
-				if (AvailableConfiguration != null && FilteredPlatforms == Platforms && FilteredConfigurations == Configurations)
+				if (availableConfiguration != null && filteredPlatforms == platforms && filteredConfigurations == configurations)
 				{
-					FilteredPlatforms = [];
-					FilteredConfigurations = [];
+					filteredPlatforms = [];
+					filteredConfigurations = [];
 
-					foreach (UnrealTargetPlatform Platform in Platforms)
+					foreach (UnrealTargetPlatform platform in platforms)
 					{
-						IncludePlatform(AvailableConfiguration, Platform, FilteredPlatforms);
+						IncludePlatform(availableConfiguration, platform, filteredPlatforms);
 					}
 
-					foreach (UnrealTargetConfiguration Configuration in Configurations)
+					foreach (UnrealTargetConfiguration configuration in configurations)
 					{
-						IncludeConfiguration(AvailableConfiguration, Configuration, FilteredConfigurations);
+						IncludeConfiguration(availableConfiguration, configuration, filteredConfigurations);
 					}
 				}
 
-				if (FilteredPlatforms.Count == 0 || FilteredConfigurations.Count == 0)
+				if (filteredPlatforms.Count == 0 || filteredConfigurations.Count == 0)
 				{
 					return true;
 				}
 
-				VCProjectFileSettings Settings = new();
-				Settings.MaxSharedIncludePaths = 0;
+				VCProjectFileSettings settings = new();
+				settings.MaxSharedIncludePaths = 0;
 
-				VCProjectFile VCProject = new(Output, RootPath, Format, false, true, null, Settings, true);
-				VCProject.ProjectTargets.Add(Target);
-				if (VCProject.WriteProjectFile(FilteredPlatforms, FilteredConfigurations, PlatformProjectGenerators, Logger))
+				VCProjectFile vcProject = new(output, rootPath, format, false, true, null, settings, true);
+				vcProject.ProjectTargets.Add(target);
+				if (vcProject.WriteProjectFile(filteredPlatforms, filteredConfigurations, platformProjectGenerators, logger))
 				{
-					XmlDocument XmlDoc = new();
-					XmlDoc.Load(Output.FullName);
+					XmlDocument xmlDoc = new();
+					xmlDoc.Load(output.FullName);
 
-					List<XmlNode> RemovedChildNodes = [];
+					List<XmlNode> removedChildNodes = [];
 
-					Queue<XmlNode> Nodes = new();
-					Nodes.Enqueue(XmlDoc);
+					Queue<XmlNode> nodes = new();
+					nodes.Enqueue(xmlDoc);
 
-					while (Nodes.Count != 0)
+					while (nodes.Count != 0)
 					{
-						XmlNode Node = Nodes.Dequeue();
-						using (XmlNodeList NodeList = Node.ChildNodes)
+						XmlNode node = nodes.Dequeue();
+						using (XmlNodeList nodeList = node.ChildNodes)
 						{
-							if (NodeList != null)
+							if (nodeList != null)
 							{
-								foreach (XmlNode ChildNode in NodeList)
+								foreach (XmlNode childNode in nodeList)
 								{
-									if (ChildNode != null && ChildNode.NodeType != XmlNodeType.Text)
+									if (childNode != null && childNode.NodeType != XmlNodeType.Text)
 									{
-										if (NodesAllowList.Contains(ChildNode.Name))
+										if (s_nodesAllowList.Contains(childNode.Name))
 										{
-											Nodes.Enqueue(ChildNode);
+											nodes.Enqueue(childNode);
 											continue;
 										}
-										else if (NodesBlockedList.Contains(ChildNode.Name))
+										else if (s_nodesBlockedList.Contains(childNode.Name))
 										{
-											RemovedChildNodes.Add(ChildNode);
+											removedChildNodes.Add(childNode);
 											continue;
 										}
 										else
 										{
-											foreach (Regex RegEx in BlockedNodesListRegEx)
+											foreach (Regex regEx in s_blockedNodesListRegEx)
 											{
-												if (RegEx.Match(ChildNode.Name).Success)
+												if (regEx.Match(childNode.Name).Success)
 												{
-													RemovedChildNodes.Add(ChildNode);
+													removedChildNodes.Add(childNode);
 													continue;
 												}
 											}
 
-											Nodes.Enqueue(ChildNode);
+											nodes.Enqueue(childNode);
 											continue;
 										}
 									}
 									else
 									{
-										if (NodesToUpdate.TryGetValue(Node.Name, out string? NewNodeValue) && !String.IsNullOrEmpty(NewNodeValue))
+										if (s_nodesToUpdate.TryGetValue(node.Name, out string? newNodeValue) && !String.IsNullOrEmpty(newNodeValue))
 										{
-											Node.InnerText = NewNodeValue;
+											node.InnerText = newNodeValue;
 										}
 									}
 								}
 							}
 						}
 
-						foreach (XmlNode ChildNode in RemovedChildNodes)
+						foreach (XmlNode childNode in removedChildNodes)
 						{
-							Node.RemoveChild(ChildNode);
+							node.RemoveChild(childNode);
 						}
 
-						if (Node.ChildNodes.Count == 0 && Node.Attributes?.Count == 0)
+						if (node.ChildNodes.Count == 0 && node.Attributes?.Count == 0)
 						{
-							Node.ParentNode?.RemoveChild(Node);
+							node.ParentNode?.RemoveChild(node);
 						}
 
-						RemovedChildNodes.Clear();
+						removedChildNodes.Clear();
 					}
 
-					XmlDoc.Save(Output.FullName);
+					xmlDoc.Save(output.FullName);
 				}
 				else
 				{
-					throw new BuildException("Failed to create workspace project file {0}", Output.FullName);
+					throw new BuildException("Failed to create workspace project file {0}", output.FullName);
 				}
 			}
-			catch (Exception Ex)
+			catch (Exception ex)
 			{
-				Logger.LogWarning(Ex, "Failed to create workspace project files. Disabling Visual Studio workspace MSBuild integration for target {TargetName}.", Target.Name);
-				if (File.Exists(Output.FullName))
+				logger.LogWarning(ex, "Failed to create workspace project files. Disabling Visual Studio workspace MSBuild integration for target {TargetName}.", target.Name);
+				if (File.Exists(output.FullName))
 				{
-					File.Delete(Output.FullName);
+					File.Delete(output.FullName);
 				}
 
 				return false;
@@ -624,115 +624,115 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		private void WriteVCProjectCommonPropsFile(DirectoryReference RootPath, VCProjectFileFormat Format, ILogger Logger)
+		private void WriteVCProjectCommonPropsFile(DirectoryReference rootPath, VCProjectFileFormat format, ILogger logger)
 		{
-			FileReference Output = FileReference.Combine(RootPath, "UECommon.props");
+			FileReference output = FileReference.Combine(rootPath, "UECommon.props");
 
 			try
 			{
-				StringBuilder VCCommonTargetFileContent = new();
-				VCCommonTargetFileContent.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
-				VCCommonTargetFileContent.AppendLine("<Project xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">");
+				StringBuilder vcCommonTargetFileContent = new();
+				vcCommonTargetFileContent.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
+				vcCommonTargetFileContent.AppendLine("<Project xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">");
 
 				// Project globals (project GUID, project type, SCC bindings, etc)
 				{
-					string ToolVersionString = VCProjectFileGenerator.GetProjectFileToolVersionString(Format);
-					VCCommonTargetFileContent.AppendLine("  <PropertyGroup Label=\"Globals\">");
-					VCCommonTargetFileContent.AppendLine("    <Keyword>MakeFileProj</Keyword>");
-					VCProjectFileGenerator.AppendPlatformToolsetProperty(VCCommonTargetFileContent, Format);
-					VCCommonTargetFileContent.AppendLine("    <MinimumVisualStudioVersion>{0}</MinimumVisualStudioVersion>", ToolVersionString);
-					VCCommonTargetFileContent.AppendLine("    <VCProjectVersion>{0}</VCProjectVersion>", ToolVersionString);
-					VCCommonTargetFileContent.AppendLine("    <NMakeUseOemCodePage>true</NMakeUseOemCodePage>"); // Fixes mojibake with non-Latin character sets (UE-102825)
-					VCCommonTargetFileContent.AppendLine("    <TargetRuntime>Native</TargetRuntime>");
-					VCCommonTargetFileContent.AppendLine("  </PropertyGroup>");
+					string toolVersionString = VCProjectFileGenerator.GetProjectFileToolVersionString(format);
+					vcCommonTargetFileContent.AppendLine("  <PropertyGroup Label=\"Globals\">");
+					vcCommonTargetFileContent.AppendLine("    <Keyword>MakeFileProj</Keyword>");
+					VCProjectFileGenerator.AppendPlatformToolsetProperty(vcCommonTargetFileContent, format);
+					vcCommonTargetFileContent.AppendLine("    <MinimumVisualStudioVersion>{0}</MinimumVisualStudioVersion>", toolVersionString);
+					vcCommonTargetFileContent.AppendLine("    <VCProjectVersion>{0}</VCProjectVersion>", toolVersionString);
+					vcCommonTargetFileContent.AppendLine("    <NMakeUseOemCodePage>true</NMakeUseOemCodePage>"); // Fixes mojibake with non-Latin character sets (UE-102825)
+					vcCommonTargetFileContent.AppendLine("    <TargetRuntime>Native</TargetRuntime>");
+					vcCommonTargetFileContent.AppendLine("  </PropertyGroup>");
 				}
 
 				// Write the default configuration info
-				VCCommonTargetFileContent.AppendLine("  <PropertyGroup Label=\"Configuration\">");
-				VCCommonTargetFileContent.AppendLine($"    <ConfigurationType>{PlatformProjectGenerator.DefaultPlatformConfigurationType}</ConfigurationType>");
-				VCProjectFileGenerator.AppendPlatformToolsetProperty(VCCommonTargetFileContent, Format);
-				VCCommonTargetFileContent.AppendLine("  </PropertyGroup>");
+				vcCommonTargetFileContent.AppendLine("  <PropertyGroup Label=\"Configuration\">");
+				vcCommonTargetFileContent.AppendLine($"    <ConfigurationType>{PlatformProjectGenerator.DefaultPlatformConfigurationType}</ConfigurationType>");
+				VCProjectFileGenerator.AppendPlatformToolsetProperty(vcCommonTargetFileContent, format);
+				vcCommonTargetFileContent.AppendLine("  </PropertyGroup>");
 
-				VCCommonTargetFileContent.AppendLine("  <Import Project=\"$(VCTargetsPath)\\Microsoft.Cpp.Default.props\" />");
-				VCCommonTargetFileContent.AppendLine("  <Import Project=\"$(VCTargetsPath)\\Microsoft.Cpp.props\" />");
+				vcCommonTargetFileContent.AppendLine("  <Import Project=\"$(VCTargetsPath)\\Microsoft.Cpp.Default.props\" />");
+				vcCommonTargetFileContent.AppendLine("  <Import Project=\"$(VCTargetsPath)\\Microsoft.Cpp.props\" />");
 
 				// Write the common and invalid configuration values
 				{
 					const string InvalidMessage = "echo The selected platform/configuration is not valid for this target.";
 
-					string ProjectRelativeUnusedDirectory = ProjectFile.NormalizeProjectPath(DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate", "Build", "Unused"));
+					string projectRelativeUnusedDirectory = ProjectFile.NormalizeProjectPath(DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate", "Build", "Unused"));
 
-					VCCommonTargetFileContent.AppendLine("  <PropertyGroup>");
+					vcCommonTargetFileContent.AppendLine("  <PropertyGroup>");
 
-					DirectoryReference BatchFilesDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Build", "BatchFiles");
-					VCCommonTargetFileContent.AppendLine("    <BuildBatchScript>{0}</BuildBatchScript>", ProjectFile.EscapePath(ProjectFile.NormalizeProjectPath(FileReference.Combine(BatchFilesDirectory, "Build.bat"))));
-					VCCommonTargetFileContent.AppendLine("    <RebuildBatchScript>{0}</RebuildBatchScript>", ProjectFile.EscapePath(ProjectFile.NormalizeProjectPath(FileReference.Combine(BatchFilesDirectory, "Rebuild.bat"))));
-					VCCommonTargetFileContent.AppendLine("    <CleanBatchScript>{0}</CleanBatchScript>", ProjectFile.EscapePath(ProjectFile.NormalizeProjectPath(FileReference.Combine(BatchFilesDirectory, "Clean.bat"))));
-					VCCommonTargetFileContent.AppendLine("    <NMakeBuildCommandLine>{0}</NMakeBuildCommandLine>", InvalidMessage);
-					VCCommonTargetFileContent.AppendLine("    <NMakeReBuildCommandLine>{0}</NMakeReBuildCommandLine>", InvalidMessage);
-					VCCommonTargetFileContent.AppendLine("    <NMakeCleanCommandLine>{0}</NMakeCleanCommandLine>", InvalidMessage);
-					VCCommonTargetFileContent.AppendLine("    <NMakeOutput>Invalid Output</NMakeOutput>", InvalidMessage);
-					VCCommonTargetFileContent.AppendLine("    <OutDir>{0}{1}</OutDir>", ProjectRelativeUnusedDirectory, Path.DirectorySeparatorChar);
-					VCCommonTargetFileContent.AppendLine("    <IntDir>{0}{1}</IntDir>", ProjectRelativeUnusedDirectory, Path.DirectorySeparatorChar);
+					DirectoryReference batchFilesDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Build", "BatchFiles");
+					vcCommonTargetFileContent.AppendLine("    <BuildBatchScript>{0}</BuildBatchScript>", ProjectFile.EscapePath(ProjectFile.NormalizeProjectPath(FileReference.Combine(batchFilesDirectory, "Build.bat"))));
+					vcCommonTargetFileContent.AppendLine("    <RebuildBatchScript>{0}</RebuildBatchScript>", ProjectFile.EscapePath(ProjectFile.NormalizeProjectPath(FileReference.Combine(batchFilesDirectory, "Rebuild.bat"))));
+					vcCommonTargetFileContent.AppendLine("    <CleanBatchScript>{0}</CleanBatchScript>", ProjectFile.EscapePath(ProjectFile.NormalizeProjectPath(FileReference.Combine(batchFilesDirectory, "Clean.bat"))));
+					vcCommonTargetFileContent.AppendLine("    <NMakeBuildCommandLine>{0}</NMakeBuildCommandLine>", InvalidMessage);
+					vcCommonTargetFileContent.AppendLine("    <NMakeReBuildCommandLine>{0}</NMakeReBuildCommandLine>", InvalidMessage);
+					vcCommonTargetFileContent.AppendLine("    <NMakeCleanCommandLine>{0}</NMakeCleanCommandLine>", InvalidMessage);
+					vcCommonTargetFileContent.AppendLine("    <NMakeOutput>Invalid Output</NMakeOutput>", InvalidMessage);
+					vcCommonTargetFileContent.AppendLine("    <OutDir>{0}{1}</OutDir>", projectRelativeUnusedDirectory, Path.DirectorySeparatorChar);
+					vcCommonTargetFileContent.AppendLine("    <IntDir>{0}{1}</IntDir>", projectRelativeUnusedDirectory, Path.DirectorySeparatorChar);
 					// NOTE: We are intentionally overriding defaults for these paths with empty strings.  We never want Visual Studio's
 					//       defaults for these fields to be propagated, since they are version-sensitive paths that may not reflect
 					//       the environment that UBT is building in.  We'll set these environment variables ourselves!
 					// NOTE: We don't touch 'ExecutablePath' because that would result in Visual Studio clobbering the system "Path"
 					//       environment variable
-					VCCommonTargetFileContent.AppendLine("    <IncludePath />");
-					VCCommonTargetFileContent.AppendLine("    <ReferencePath />");
-					VCCommonTargetFileContent.AppendLine("    <LibraryPath />");
-					VCCommonTargetFileContent.AppendLine("    <LibraryWPath />");
-					VCCommonTargetFileContent.AppendLine("    <SourcePath />");
-					VCCommonTargetFileContent.AppendLine("    <ExcludePath />");
+					vcCommonTargetFileContent.AppendLine("    <IncludePath />");
+					vcCommonTargetFileContent.AppendLine("    <ReferencePath />");
+					vcCommonTargetFileContent.AppendLine("    <LibraryPath />");
+					vcCommonTargetFileContent.AppendLine("    <LibraryWPath />");
+					vcCommonTargetFileContent.AppendLine("    <SourcePath />");
+					vcCommonTargetFileContent.AppendLine("    <ExcludePath />");
 
 					// Add all the default system include paths
 					if (OperatingSystem.IsWindows())
 					{
 						if (SupportedPlatforms.Contains(UnrealTargetPlatform.Win64))
 						{
-							VCCommonTargetFileContent.AppendLine("    <DefaultSystemIncludePaths>{0}</DefaultSystemIncludePaths>", VCToolChain.GetVCIncludePaths(UnrealTargetPlatform.Win64, VCProjectFileGenerator.GetCompilerForIntellisense(Format), WindowsCompiler.Default, null, null, Logger));
+							vcCommonTargetFileContent.AppendLine("    <DefaultSystemIncludePaths>{0}</DefaultSystemIncludePaths>", VCToolChain.GetVCIncludePaths(UnrealTargetPlatform.Win64, VCProjectFileGenerator.GetCompilerForIntellisense(format), WindowsCompiler.Default, null, null, logger));
 						}
 					}
 					else
 					{
-						VCCommonTargetFileContent.AppendLine("    <DefaultSystemIncludePaths />");
+						vcCommonTargetFileContent.AppendLine("    <DefaultSystemIncludePaths />");
 					}
 
-					VCCommonTargetFileContent.AppendLine("  </PropertyGroup>");
+					vcCommonTargetFileContent.AppendLine("  </PropertyGroup>");
 
 				}
 
 				// Write default import group
-				VCCommonTargetFileContent.AppendLine("  <ImportGroup Label=\"PropertySheets\">");
-				VCCommonTargetFileContent.AppendLine("    <Import Project=\"$(UserRootDir)\\Microsoft.Cpp.$(Platform).user.props\" Condition=\"exists('$(UserRootDir)\\Microsoft.Cpp.$(Platform).user.props')\" Label=\"LocalAppDataPlatform\" />");
-				VCCommonTargetFileContent.AppendLine("  </ImportGroup>");
+				vcCommonTargetFileContent.AppendLine("  <ImportGroup Label=\"PropertySheets\">");
+				vcCommonTargetFileContent.AppendLine("    <Import Project=\"$(UserRootDir)\\Microsoft.Cpp.$(Platform).user.props\" Condition=\"exists('$(UserRootDir)\\Microsoft.Cpp.$(Platform).user.props')\" Label=\"LocalAppDataPlatform\" />");
+				vcCommonTargetFileContent.AppendLine("  </ImportGroup>");
 
-				VCCommonTargetFileContent.AppendLine("</Project>");
+				vcCommonTargetFileContent.AppendLine("</Project>");
 
-				Utils.WriteFileIfChanged(Output, VCCommonTargetFileContent.ToString(), Logger);
+				Utils.WriteFileIfChanged(output, vcCommonTargetFileContent.ToString(), logger);
 			}
-			catch (Exception Ex)
+			catch (Exception ex)
 			{
-				Logger.LogWarning(Ex, "Failed to create workspace project file {ProjectFilePath}.", Output.FullName);
+				logger.LogWarning(ex, "Failed to create workspace project file {ProjectFilePath}.", output.FullName);
 			}
 		}
 
-		private static bool WriteVsConfigFile(ILogger Logger, DirectoryReference primaryProjectPath)
+		private static bool WriteVsConfigFile(ILogger logger, DirectoryReference primaryProjectPath)
 		{
-			StringBuilder VsConfigFileContent = new();
+			StringBuilder vsConfigFileContent = new();
 
-			VsConfigFileContent.AppendLine("{");
-			VsConfigFileContent.AppendLine("  \"version\": \"1.0\",");
-			VsConfigFileContent.AppendLine("  \"components\": [");
-			IEnumerable<string> Components = MicrosoftPlatformSDK.GetVisualStudioSuggestedComponents(VCProjectFileFormat.VisualStudio2022);
-			string ComponentsString = String.Join($",{Environment.NewLine}    ", Components.Select(x => $"\"{x}\""));
-			VsConfigFileContent.AppendLine($"    {ComponentsString}");
-			VsConfigFileContent.AppendLine("  ]");
-			VsConfigFileContent.AppendLine("}");
+			vsConfigFileContent.AppendLine("{");
+			vsConfigFileContent.AppendLine("  \"version\": \"1.0\",");
+			vsConfigFileContent.AppendLine("  \"components\": [");
+			IEnumerable<string> components = MicrosoftPlatformSDK.GetVisualStudioSuggestedComponents(VCProjectFileFormat.VisualStudio2022);
+			string componentsString = String.Join($",{Environment.NewLine}    ", components.Select(x => $"\"{x}\""));
+			vsConfigFileContent.AppendLine($"    {componentsString}");
+			vsConfigFileContent.AppendLine("  ]");
+			vsConfigFileContent.AppendLine("}");
 
-			FileReference VsConfigFileName = FileReference.Combine(primaryProjectPath, ".vsconfig");
-			return WriteFileIfChanged(VsConfigFileName.FullName, VsConfigFileContent.ToString(), Logger);
+			FileReference vsConfigFileName = FileReference.Combine(primaryProjectPath, ".vsconfig");
+			return WriteFileIfChanged(vsConfigFileName.FullName, vsConfigFileContent.ToString(), logger);
 		}
 	}
 }

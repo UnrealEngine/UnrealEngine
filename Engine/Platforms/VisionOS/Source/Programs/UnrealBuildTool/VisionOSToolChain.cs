@@ -8,8 +8,8 @@ namespace UnrealBuildTool
 	{
 		protected override string XnuPlatformDefine => "XNU_PLATFORM_XROS";
 
-		public VisionOSToolChain(ReadOnlyTargetRules InTarget, VisionOSProjectSettings InProjectSettings, ILogger InLogger)
-			: base(InTarget, InProjectSettings, () => new VisionOSToolChainSettings(InProjectSettings, InLogger), ClangToolChainOptions.None, InLogger)
+		public VisionOSToolChain(ReadOnlyTargetRules inTarget, VisionOSProjectSettings inProjectSettings, ILogger inLogger)
+			: base(inTarget, inProjectSettings, () => new VisionOSToolChainSettings(inProjectSettings, inLogger), ClangToolChainOptions.None, inLogger)
 		{
 		}
 	}

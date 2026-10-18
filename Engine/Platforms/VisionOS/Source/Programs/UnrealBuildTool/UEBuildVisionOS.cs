@@ -11,8 +11,8 @@ namespace UnrealBuildTool
 		public override string RuntimeDevices => "7";
 		public override string RuntimeVersion => UEBuildPlatformSDK.GetSDKForPlatform("VisionOS")!.GetSoftwareInfo()!.Min!;
 
-		public VisionOSProjectSettings(FileReference? ProjectFile, string? Bundle)
-			: base(ProjectFile, UnrealTargetPlatform.VisionOS, Bundle)
+		public VisionOSProjectSettings(FileReference? projectFile, string? bundle)
+			: base(projectFile, UnrealTargetPlatform.VisionOS, bundle)
 		{
 		}
 	}
@@ -20,10 +20,10 @@ namespace UnrealBuildTool
 	class VisionOSPlatform : IOSPlatform
 	{
 		// Cached VisionOS sdk version from the toolchain, which detects it.
-		private float SDKVersionFloat = 0.0f;
+		private float _sdkVersionFloat = 0.0f;
 
-		public VisionOSPlatform(UEBuildPlatformSDK InSDK, ILogger Logger)
-			: base(InSDK, UnrealTargetPlatform.VisionOS, Logger)
+		public VisionOSPlatform(UEBuildPlatformSDK inSDK, ILogger logger)
+			: base(inSDK, UnrealTargetPlatform.VisionOS, logger)
 		{
 		}
 
@@ -40,9 +40,9 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public new VisionOSProjectSettings ReadProjectSettings(FileReference? ProjectFile, string Bundle = "")
+		public new VisionOSProjectSettings ReadProjectSettings(FileReference? projectFile, string bundle = "")
 		{
-			return (VisionOSProjectSettings)base.ReadProjectSettings(ProjectFile, Bundle);
+			return (VisionOSProjectSettings)base.ReadProjectSettings(projectFile, bundle);
 		}
 
 		protected override IOSProjectSettings CreateProjectSettings(FileReference? ProjectFile, string? Bundle)
@@ -97,7 +97,7 @@ namespace UnrealBuildTool
 			CompileEnvironment.Definitions.Add("PLATFORM_VISIONOS=1");
 			CompileEnvironment.Definitions.Add("UE_PLATFORM_VISIONOS=1");
 
-			if (SDKVersionFloat < 2.0)
+			if (_sdkVersionFloat < 2.0)
 			{
 				CompileEnvironment.Definitions.Add("VISIONOS_MAJOR_VERSION=1");
 			}
@@ -117,10 +117,10 @@ namespace UnrealBuildTool
 		/// <returns>New toolchain instance.</returns>
 		public override UEToolChain CreateToolChain(ReadOnlyTargetRules Target)
 		{
-			VisionOSProjectSettings ProjectSettings = ((VisionOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.VisionOS)).ReadProjectSettings(Target.ProjectFile);
-			VisionOSToolChain NewToolChain = new(Target, ProjectSettings, Logger);
-			SDKVersionFloat = NewToolChain.SDKVersionFloat;
-			return NewToolChain;
+			VisionOSProjectSettings projectSettings = ((VisionOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.VisionOS)).ReadProjectSettings(Target.ProjectFile);
+			VisionOSToolChain newToolChain = new(Target, projectSettings, Logger);
+			_sdkVersionFloat = newToolChain.SDKVersionFloat;
+			return newToolChain;
 		}
 
 		public override void Deploy(TargetReceipt Receipt)
@@ -138,10 +138,10 @@ namespace UnrealBuildTool
 		/// </summary>
 		public override void RegisterBuildPlatforms(ILogger Logger)
 		{
-			ApplePlatformSDK SDK = new(Logger);
+			ApplePlatformSDK sdk = new(Logger);
 
 			// Register this build platform for IOS
-			UEBuildPlatform.RegisterBuildPlatform(new VisionOSPlatform(SDK, Logger), Logger);
+			UEBuildPlatform.RegisterBuildPlatform(new VisionOSPlatform(sdk, Logger), Logger);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.VisionOS, UnrealPlatformGroup.Apple);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.VisionOS, UnrealPlatformGroup.IOS);
 		}

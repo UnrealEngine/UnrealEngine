@@ -290,13 +290,13 @@ namespace UnrealBuildTool
 		/// The JsonObject created from reading a .uplugin on disk or from parsing a json text
 		/// This preserves the order of all the fields from the source json as well as account for any custom fields.
 		/// </summary>
-		private readonly JsonObject CachedJson;
+		private readonly JsonObject _cachedJson;
 
 		/// <summary>
 		/// Read-only access to the raw JSON object for this plugin descriptor.
 		/// Callers can use this to read non-standard fields that are not modelled by this class.
 		/// </summary>
-		public JsonObject RawJson => CachedJson;
+		public JsonObject RawJson => _cachedJson;
 
 		/// <summary>
 		/// Reads a plugin descriptor from a json object
@@ -306,7 +306,7 @@ namespace UnrealBuildTool
 		/// <returns>New plugin descriptor</returns>
 		public PluginDescriptor(JsonObject RawObject, FileReference PluginPath)
 		{
-			CachedJson = RawObject;
+			_cachedJson = RawObject;
 			// Read the version
 			if (!RawObject.TryGetIntegerField("FileVersion", out FileVersion))
 			{
@@ -351,48 +351,48 @@ namespace UnrealBuildTool
 			RawObject.TryGetStringArrayField("SupportedPrograms", out SupportedPrograms);
 			RawObject.TryGetBoolField("bIsPluginExtension", out bIsPluginExtension);
 
-			string[]? SupportedTargetPlatformNames;
-			if (RawObject.TryGetStringArrayField("SupportedTargetPlatforms", out SupportedTargetPlatformNames))
+			string[]? supportedTargetPlatformNames;
+			if (RawObject.TryGetStringArrayField("SupportedTargetPlatforms", out supportedTargetPlatformNames))
 			{
 				SupportedTargetPlatforms = [];
-				foreach (string TargetPlatformName in SupportedTargetPlatformNames)
+				foreach (string targetPlatformName in supportedTargetPlatformNames)
 				{
-					UnrealTargetPlatform Platform;
-					if (UnrealTargetPlatform.TryParse(TargetPlatformName, out Platform))
+					UnrealTargetPlatform platform;
+					if (UnrealTargetPlatform.TryParse(targetPlatformName, out platform))
 					{
-						SupportedTargetPlatforms.Add(Platform);
+						SupportedTargetPlatforms.Add(platform);
 					}
-					else if ( !IsAllowableMissingPlatform(TargetPlatformName, PluginPath.Directory) )
+					else if ( !IsAllowableMissingPlatform(targetPlatformName, PluginPath.Directory) )
 					{
-						Log.TraceWarningTask(PluginPath, $"Unknown platform {TargetPlatformName} listed in plugin with FriendlyName \"{FriendlyName}\"");
+						Log.TraceWarningTask(PluginPath, $"Unknown platform {targetPlatformName} listed in plugin with FriendlyName \"{FriendlyName}\"");
 					}
 				}
 			}
 
-			JsonObject[]? ModulesArray;
-			if (RawObject.TryGetObjectArrayField("Modules", out ModulesArray))
+			JsonObject[]? modulesArray;
+			if (RawObject.TryGetObjectArrayField("Modules", out modulesArray))
 			{
-				Modules = [.. Array.ConvertAll(ModulesArray, x => ModuleDescriptor.FromJsonObject(x, PluginPath))];
+				Modules = [.. Array.ConvertAll(modulesArray, x => ModuleDescriptor.FromJsonObject(x, PluginPath))];
 			}
 
-			JsonObject[]? LocalizationTargetsArray;
-			if (RawObject.TryGetObjectArrayField("LocalizationTargets", out LocalizationTargetsArray))
+			JsonObject[]? localizationTargetsArray;
+			if (RawObject.TryGetObjectArrayField("LocalizationTargets", out localizationTargetsArray))
 			{
-				LocalizationTargets = Array.ConvertAll(LocalizationTargetsArray, x => LocalizationTargetDescriptor.FromJsonObject(x));
+				LocalizationTargets = Array.ConvertAll(localizationTargetsArray, x => LocalizationTargetDescriptor.FromJsonObject(x));
 			}
 
 			RawObject.TryGetStringField("VersePath", out VersePath);
 
-			VerseScope PluginVerseScope;
-			if (RawObject.TryGetEnumField<VerseScope>("VerseScope", out PluginVerseScope))
+			VerseScope pluginVerseScope;
+			if (RawObject.TryGetEnumField<VerseScope>("VerseScope", out pluginVerseScope))
 			{
-				VerseScope = PluginVerseScope;
+				VerseScope = pluginVerseScope;
 			}
 
-			uint PluginVerseVersion;
-			if (RawObject.TryGetUnsignedIntegerField("VerseVersion", out PluginVerseVersion))
+			uint pluginVerseVersion;
+			if (RawObject.TryGetUnsignedIntegerField("VerseVersion", out pluginVerseVersion))
 			{
-				VerseVersion = PluginVerseVersion;
+				VerseVersion = pluginVerseVersion;
 			}
 
 			bool bPluginEnableVerseAssetReflection;
@@ -419,10 +419,10 @@ namespace UnrealBuildTool
 				bEnableVerseAssetRedirectorReflection = bPluginEnableVerseAssetRedirectorReflection;
 			}
 
-			VerseAssetAccessSpecifier PluginAssetAccessSpecifier;
-			if (RawObject.TryGetEnumField<VerseAssetAccessSpecifier>("DefaultVerseAssetAccessSpecifier", out PluginAssetAccessSpecifier))
+			VerseAssetAccessSpecifier pluginAssetAccessSpecifier;
+			if (RawObject.TryGetEnumField<VerseAssetAccessSpecifier>("DefaultVerseAssetAccessSpecifier", out pluginAssetAccessSpecifier))
 			{
-				DefaultVerseAssetAccessSpecifier = PluginAssetAccessSpecifier;
+				DefaultVerseAssetAccessSpecifier = pluginAssetAccessSpecifier;
 			}
 
 			bool bEnabledByDefaultValue;
@@ -458,16 +458,16 @@ namespace UnrealBuildTool
 			CustomBuildSteps.TryRead(RawObject, "PreBuildSteps", out PreBuildSteps);
 			CustomBuildSteps.TryRead(RawObject, "PostBuildSteps", out PostBuildSteps);
 
-			JsonObject[]? PluginsArray;
-			if (RawObject.TryGetObjectArrayField("Plugins", out PluginsArray))
+			JsonObject[]? pluginsArray;
+			if (RawObject.TryGetObjectArrayField("Plugins", out pluginsArray))
 			{
-				Plugins = [.. Array.ConvertAll(PluginsArray, x => PluginReferenceDescriptor.FromJsonObject(x))];
+				Plugins = [.. Array.ConvertAll(pluginsArray, x => PluginReferenceDescriptor.FromJsonObject(x))];
 			}
 
-			JsonObject[]? DisallowedPluginsArray;
-			if (RawObject.TryGetObjectArrayField("DisallowedPlugins", out DisallowedPluginsArray))
+			JsonObject[]? disallowedPluginsArray;
+			if (RawObject.TryGetObjectArrayField("DisallowedPlugins", out disallowedPluginsArray))
 			{
-				DisallowedPlugins = Array.ConvertAll(DisallowedPluginsArray, x => x.GetStringField("Name"));
+				DisallowedPlugins = Array.ConvertAll(disallowedPluginsArray, x => x.GetStringField("Name"));
 			}
 			else
 			{
@@ -485,11 +485,11 @@ namespace UnrealBuildTool
 		{
 			try
 			{
-				JsonObject RawObject = JsonObject.Read(FileName);
+				JsonObject rawObject = JsonObject.Read(FileName);
 
-				PluginDescriptor Descriptor = new(RawObject, FileName);
-				Descriptor.Validate(FileName);
-				return Descriptor;
+				PluginDescriptor descriptor = new(rawObject, FileName);
+				descriptor.Validate(FileName);
+				return descriptor;
 			}
 			catch (JsonException ex)
 			{
@@ -503,11 +503,11 @@ namespace UnrealBuildTool
 		/// <param name="FileName">The filename to write to</param>
 		public void Save(string FileName)
 		{
-			using (JsonWriter Writer = new(FileName))
+			using (JsonWriter writer = new(FileName))
 			{
-				Writer.WriteObjectStart();
-				Write(Writer);
-				Writer.WriteObjectEnd();
+				writer.WriteObjectStart();
+				Write(writer);
+				writer.WriteObjectEnd();
 			}
 		}
 
@@ -519,7 +519,7 @@ namespace UnrealBuildTool
 		{
 			// @TODO: This should replace all instances of Save() at some point in the future. There's just still a lot of references to test and refactor that needs to be verified. 
 			UpdateJson();
-			string jsonString = CachedJson.ToJsonString();
+			string jsonString = _cachedJson.ToJsonString();
 			File.WriteAllText(fileName, jsonString);
 		}
 
@@ -676,149 +676,149 @@ namespace UnrealBuildTool
 
 		private void UpdateJson()
 		{
-			CachedJson.AddOrSetFieldValue("FileVersion", (int)ProjectDescriptorVersion.Latest);
-			CachedJson.AddOrSetFieldValue("Version", Version);
-			CachedJson.AddOrSetFieldValue("VersionName", VersionName);
-			CachedJson.AddOrSetFieldValue("FriendlyName", FriendlyName);
-			CachedJson.AddOrSetFieldValue("Description", Description);
-			CachedJson.AddOrSetFieldValue("Category", Category);
-			CachedJson.AddOrSetFieldValue("CreatedBy", CreatedBy);
-			CachedJson.AddOrSetFieldValue("CreatedByURL", CreatedByURL);
-			CachedJson.AddOrSetFieldValue("DocsURL", DocsURL);
-			CachedJson.AddOrSetFieldValue("MarketplaceURL", MarketplaceURL);
-			CachedJson.AddOrSetFieldValue("SupportURL", SupportURL);
+			_cachedJson.AddOrSetFieldValue("FileVersion", (int)ProjectDescriptorVersion.Latest);
+			_cachedJson.AddOrSetFieldValue("Version", Version);
+			_cachedJson.AddOrSetFieldValue("VersionName", VersionName);
+			_cachedJson.AddOrSetFieldValue("FriendlyName", FriendlyName);
+			_cachedJson.AddOrSetFieldValue("Description", Description);
+			_cachedJson.AddOrSetFieldValue("Category", Category);
+			_cachedJson.AddOrSetFieldValue("CreatedBy", CreatedBy);
+			_cachedJson.AddOrSetFieldValue("CreatedByURL", CreatedByURL);
+			_cachedJson.AddOrSetFieldValue("DocsURL", DocsURL);
+			_cachedJson.AddOrSetFieldValue("MarketplaceURL", MarketplaceURL);
+			_cachedJson.AddOrSetFieldValue("SupportURL", SupportURL);
 			if (!String.IsNullOrEmpty(EngineVersion))
 			{
-				CachedJson.AddOrSetFieldValue("EngineVersion", EngineVersion);
+				_cachedJson.AddOrSetFieldValue("EngineVersion", EngineVersion);
 			}
 			if (!String.IsNullOrEmpty(DeprecatedEngineVersion))
 			{
-				CachedJson.AddOrSetFieldValue("DeprecatedEngineVersion", DeprecatedEngineVersion);
+				_cachedJson.AddOrSetFieldValue("DeprecatedEngineVersion", DeprecatedEngineVersion);
 			}
 			if (!String.IsNullOrEmpty(VersePath))
 			{
-				CachedJson.AddOrSetFieldValue("VersePath", VersePath);
+				_cachedJson.AddOrSetFieldValue("VersePath", VersePath);
 			}
 			if (VerseScope != VerseScope.PublicUser)
 			{
-				CachedJson.AddOrSetFieldValue("VerseScope", VerseScope.ToString());
+				_cachedJson.AddOrSetFieldValue("VerseScope", VerseScope.ToString());
 			}
 			if (bEnableSceneGraph == true)
 			{
-				CachedJson.AddOrSetFieldValue("EnableSceneGraph", true);
+				_cachedJson.AddOrSetFieldValue("EnableSceneGraph", true);
 			}
 			if (bEnableSceneGraphAnimation == true)
 			{
-				CachedJson.AddOrSetFieldValue("EnableSceneGraphAnimation", true);
+				_cachedJson.AddOrSetFieldValue("EnableSceneGraphAnimation", true);
 			}
 			if (bEnableVerseAssetReflection == true)
 			{
-				CachedJson.AddOrSetFieldValue("EnableVerseAssetReflection", true);
+				_cachedJson.AddOrSetFieldValue("EnableVerseAssetReflection", true);
 			}
 			if (bEnabledByDefault.HasValue)
 			{
-				CachedJson.AddOrSetFieldValue("EnabledByDefault", bEnabledByDefault.Value);
+				_cachedJson.AddOrSetFieldValue("EnabledByDefault", bEnabledByDefault.Value);
 			}
-			CachedJson.AddOrSetFieldValue("CanContainContent", bCanContainContent);
+			_cachedJson.AddOrSetFieldValue("CanContainContent", bCanContainContent);
 			if (bCanContainVerse)
 			{
-				CachedJson.AddOrSetFieldValue("CanContainVerse", bCanContainVerse);
+				_cachedJson.AddOrSetFieldValue("CanContainVerse", bCanContainVerse);
 			}
 			if (bIsBetaVersion)
 			{
-				CachedJson.AddOrSetFieldValue("IsBetaVersion", bIsBetaVersion);
+				_cachedJson.AddOrSetFieldValue("IsBetaVersion", bIsBetaVersion);
 			}
 			if (bIsExperimentalVersion)
 			{
-				CachedJson.AddOrSetFieldValue("IsExperimentalVersion", bIsExperimentalVersion);
+				_cachedJson.AddOrSetFieldValue("IsExperimentalVersion", bIsExperimentalVersion);
 			}
 			if (bInstalled)
 			{
-				CachedJson.AddOrSetFieldValue("Installed", bInstalled);
+				_cachedJson.AddOrSetFieldValue("Installed", bInstalled);
 			}
 
 			if (bRequiresBuildPlatform)
 			{
-				CachedJson.AddOrSetFieldValue("RequiresBuildPlatform", bRequiresBuildPlatform);
+				_cachedJson.AddOrSetFieldValue("RequiresBuildPlatform", bRequiresBuildPlatform);
 			}
 
 			if (bIsSealed)
 			{
-				CachedJson.AddOrSetFieldValue("Sealed", bIsSealed);
+				_cachedJson.AddOrSetFieldValue("Sealed", bIsSealed);
 			}
 
 			if (bMergeModules)
 			{
-				CachedJson.AddOrSetFieldValue("MergeModules", bMergeModules);
+				_cachedJson.AddOrSetFieldValue("MergeModules", bMergeModules);
 			}
 			else
 			{
-				CachedJson.RemoveField("MergeModules");
+				_cachedJson.RemoveField("MergeModules");
 			}
 
 			if (bExplicitlyLoaded)
 			{
-				CachedJson.AddOrSetFieldValue("ExplicitlyLoaded", bExplicitlyLoaded);
+				_cachedJson.AddOrSetFieldValue("ExplicitlyLoaded", bExplicitlyLoaded);
 			}
 
 			if (bTestPlugin)
 			{
-				CachedJson.AddOrSetFieldValue("TestPlugin", bTestPlugin);
+				_cachedJson.AddOrSetFieldValue("TestPlugin", bTestPlugin);
 			}
 
 			if (bHasExplicitPlatforms)
 			{
-				CachedJson.AddOrSetFieldValue("HasExplicitPlatforms", bHasExplicitPlatforms);
+				_cachedJson.AddOrSetFieldValue("HasExplicitPlatforms", bHasExplicitPlatforms);
 			}
 
 			if (SupportedTargetPlatforms != null && SupportedTargetPlatforms.Count > 0)
 			{
-				CachedJson.AddOrSetFieldValue("SupportedTargetPlatforms", SupportedTargetPlatforms.Select<UnrealTargetPlatform, string>(x => x.ToString()).ToArray());
+				_cachedJson.AddOrSetFieldValue("SupportedTargetPlatforms", SupportedTargetPlatforms.Select<UnrealTargetPlatform, string>(x => x.ToString()).ToArray());
 			}
 
 			if (SupportedPrograms != null && SupportedPrograms.Length > 0)
 			{
-				CachedJson.AddOrSetFieldValue("SupportedPrograms", SupportedPrograms);
+				_cachedJson.AddOrSetFieldValue("SupportedPrograms", SupportedPrograms);
 			}
 			if (bIsPluginExtension)
 			{
-				CachedJson.AddOrSetFieldValue("bIsPluginExtension", bIsPluginExtension);
+				_cachedJson.AddOrSetFieldValue("bIsPluginExtension", bIsPluginExtension);
 			}
 
 			if (Modules != null && Modules.Count > 0)
 			{
-				ModuleDescriptor.UpdateJson(CachedJson, "Modules", [.. Modules]);
+				ModuleDescriptor.UpdateJson(_cachedJson, "Modules", [.. Modules]);
 			}
 
-			LocalizationTargetDescriptor.UpdateJson(CachedJson, "LocalizationTargets", LocalizationTargets);
+			LocalizationTargetDescriptor.UpdateJson(_cachedJson, "LocalizationTargets", LocalizationTargets);
 
 			if (PreCleanSteps != null)
 			{
-				CachedJson.AddOrSetFieldValue("PreCleanSteps", PreCleanSteps.ToJsonObject());
+				_cachedJson.AddOrSetFieldValue("PreCleanSteps", PreCleanSteps.ToJsonObject());
 			}
 
 			if (PostCleanSteps != null)
 			{
-				CachedJson.AddOrSetFieldValue("PostCleanSteps", PostCleanSteps.ToJsonObject());
+				_cachedJson.AddOrSetFieldValue("PostCleanSteps", PostCleanSteps.ToJsonObject());
 			}
 
 			if (PreBuildSteps != null)
 			{
-				CachedJson.AddOrSetFieldValue("PreBuildSteps", PreBuildSteps.ToJsonObject());
+				_cachedJson.AddOrSetFieldValue("PreBuildSteps", PreBuildSteps.ToJsonObject());
 			}
 
 			if (PostBuildSteps != null)
 			{
-				CachedJson.AddOrSetFieldValue("PostBuildSteps", PostBuildSteps.ToJsonObject());
+				_cachedJson.AddOrSetFieldValue("PostBuildSteps", PostBuildSteps.ToJsonObject());
 			}
 
 			if (Plugins != null && Plugins.Count > 0)
 			{
-				PluginReferenceDescriptor.UpdateJson(CachedJson, "Plugins", [.. Plugins]);
+				PluginReferenceDescriptor.UpdateJson(_cachedJson, "Plugins", [.. Plugins]);
 			}
 			if (DisallowedPlugins != null && DisallowedPlugins.Length > 0)
 			{
-				CachedJson.AddOrSetFieldValue("DisallowedPlugins", DisallowedPlugins);
+				_cachedJson.AddOrSetFieldValue("DisallowedPlugins", DisallowedPlugins);
 			}
 		}
 
@@ -830,20 +830,20 @@ namespace UnrealBuildTool
 		{
 			if (Modules != null)
 			{
-				foreach (ModuleDescriptor Module in Modules)
+				foreach (ModuleDescriptor module in Modules)
 				{
-					Module.Validate(FileName);
+					module.Validate(FileName);
 				}
 
 				if (bIsPluginExtension)
 				{
-					foreach (ModuleDescriptor ChildModule in Modules)
+					foreach (ModuleDescriptor childModule in Modules)
 					{
-						if (ChildModule.bHasExplicitPlatforms && ChildModule.PlatformAllowList != null && ChildModule.PlatformAllowList.Count == 0)
+						if (childModule.bHasExplicitPlatforms && childModule.PlatformAllowList != null && childModule.PlatformAllowList.Count == 0)
 						{
 							// The order that child plugins are merged into the parent is undefined - there is no hierarchy. Only the PlatformAllowList and PlatformDenyList are currently merged into the parent
 							// Having an explicity-empty list here suggests someone is trying to create a hierarchy and may get caught out if their module declaration also includes TargetAllowList, ProgramAllowList etc. as these properties will be ignored
-							Log.TraceWarningOnce(FileName, $"Plugin extensions should not declare HasExplicitPlatforms with an empty PlatformAllowList. (module {ChildModule.Name})");
+							Log.TraceWarningOnce(FileName, $"Plugin extensions should not declare HasExplicitPlatforms with an empty PlatformAllowList. (module {childModule.Name})");
 						}
 					}
 				}
@@ -873,34 +873,34 @@ namespace UnrealBuildTool
 		/// <returns>String list of supported target platforms</returns>
 		public string[]? GetSupportedTargetPlatformNames()
 		{
-			return SupportedTargetPlatforms?.Select(P => P.ToString()).ToArray();
+			return SupportedTargetPlatforms?.Select(p => p.ToString()).ToArray();
 		}
 
 		/// <summary>
 		/// Indicates whether it is acceptable for the given platform to be missing
 		/// Typically for platform extensions that are not covered by NDA in third party plugins
 		/// </summary>
-		/// <param name="Platform"></param>
-		/// <param name="PluginFolder"></param>
-		internal static bool IsAllowableMissingPlatform(string Platform, DirectoryReference PluginFolder)
+		/// <param name="platform"></param>
+		/// <param name="pluginFolder"></param>
+		internal static bool IsAllowableMissingPlatform(string platform, DirectoryReference pluginFolder)
 		{
 			// certain directories should always show "best practice" and enforce plugin extensions
-			DirectoryReference[] EnforcedDirectories =
+			DirectoryReference[] enforcedDirectories =
 			[
 				DirectoryReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Plugins"),
 				DirectoryReference.Combine(UnrealBuildBase.Unreal.RootDirectory, "Samples"),
 			];
-			if (EnforcedDirectories.Any( X => PluginFolder.IsUnderDirectory(X) ) )
+			if (enforcedDirectories.Any( x => pluginFolder.IsUnderDirectory(x) ) )
 			{
 				return false;
 			}
 
 			// all other plugin locations allow some unknown platforms (internal code, game projects etc)
-			string[] AllowedMissingPlatforms =
+			string[] allowedMissingPlatforms =
 			[
 				"WinGDK",
 			];
-			return AllowedMissingPlatforms.Contains(Platform);
+			return allowedMissingPlatforms.Contains(platform);
 		}
 
 		/// <summary>
@@ -917,8 +917,8 @@ namespace UnrealBuildTool
 		/// <param name="invalidReason">Out parameter, reason why this plugin module is invalid</param>
 		public bool IsModuleCompiledInConfiguration(string Name, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, string TargetName, TargetType TargetType, bool bBuildDeveloperTools, bool bBuildRequiresCookedData, UnrealArchitectures? Architectures, [NotNullWhen(false)] out string? invalidReason)
 		{
-			IEnumerable<ModuleDescriptor>? Descriptors = Modules?.Where(x => x.Name == Name);
-			if (Descriptors == null)
+			IEnumerable<ModuleDescriptor>? descriptors = Modules?.Where(x => x.Name == Name);
+			if (descriptors == null)
 			{
 				invalidReason = null;
 				return true;
@@ -926,11 +926,11 @@ namespace UnrealBuildTool
 
 			HashSet<string> invalidReasons = [];
 
-			foreach (ModuleDescriptor ModuleInfo in Descriptors)
+			foreach (ModuleDescriptor moduleInfo in descriptors)
 			{
-				if (!ModuleInfo.IsCompiledInConfiguration(Platform, Configuration, TargetName, TargetType, bBuildDeveloperTools, bBuildRequiresCookedData, Architectures, out string? InvalidReason))
+				if (!moduleInfo.IsCompiledInConfiguration(Platform, Configuration, TargetName, TargetType, bBuildDeveloperTools, bBuildRequiresCookedData, Architectures, out string? moduleInvalidReason))
 				{
-					invalidReasons.Add(InvalidReason);
+					invalidReasons.Add(moduleInvalidReason);
 				}
 				else
 				{

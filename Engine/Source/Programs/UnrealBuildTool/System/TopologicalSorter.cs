@@ -57,7 +57,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// List of all graph nodes (each user-provided node T is wrapped in an internal GraphNode).
 		/// </summary>
-		private readonly List<GraphNode> Nodes = [];
+		private readonly List<GraphNode> _nodes = [];
 
 		/// <summary>
 		/// When traversing the graph, it represents all the nodes visited in the current sequence.
@@ -65,22 +65,22 @@ namespace UnrealBuildTool
 		/// It's only needed for diagnostic purposes i.e. when we find a cycle we use Callstack
 		/// to output all the cycle's nodes.
 		/// </summary>
-		private readonly Stack<GraphNode> Callstack = new();
+		private readonly Stack<GraphNode> _callstack = new();
 
 		/// <summary>
 		/// The resulting sequence of nodes (T, provided by the user) in the topological order.
 		/// </summary>
-		private readonly List<T> Result = [];
+		private readonly List<T> _result = [];
 
 		/// <summary>
 		/// Initialize the sorter object and create the internal graph representation.
 		/// The list of all the graph nodes doesn't need to be provided because it's internally generated
 		/// from Edges (union of all edges' Item1 and Item2.
 		/// </summary>
-		/// <param name="Edges">List of connections between nodes</param>
-		public TopologicalSorter(List<Tuple<T, T>> Edges)
+		/// <param name="edges">List of connections between nodes</param>
+		public TopologicalSorter(List<Tuple<T, T>> edges)
 		{
-			CreateGraph(Edges);
+			CreateGraph(edges);
 		}
 
 		/// <summary>
@@ -89,24 +89,24 @@ namespace UnrealBuildTool
 		/// <returns>True on success, false if failed (most likely a cycle encountered)</returns>
 		public bool Sort()
 		{
-			Result.Clear();
-			Callstack.Clear();
+			_result.Clear();
+			_callstack.Clear();
 
 			ClearNodesStates();
 
-			foreach (GraphNode Node in Nodes)
+			foreach (GraphNode node in _nodes)
 			{
-				Callstack.Push(Node);
+				_callstack.Push(node);
 
-				if (!Visit(Node))
+				if (!Visit(node))
 				{
 					return false;
 				}
 
-				Callstack.Pop();
+				_callstack.Pop();
 			}
 
-			Result.Reverse();
+			_result.Reverse();
 
 			return true;
 		}
@@ -117,45 +117,45 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		public List<T> GetResult()
 		{
-			return Result;
+			return _result;
 		}
 
 		/// <summary>
 		/// Process a single node.
 		/// </summary>
-		/// <param name="Node"></param>
+		/// <param name="node"></param>
 		/// <returns>True on success, false if failed (most likely a cycle encountered)</returns>
-		private bool Visit(GraphNode Node)
+		private bool Visit(GraphNode node)
 		{
-			if (Node.Mark == Mark.Done)
+			if (node.Mark == Mark.Done)
 			{
 				// This node has already been processed.
 				return true;
 			}
 
-			if (Node.Mark == Mark.InProgress)
+			if (node.Mark == Mark.InProgress)
 			{
 				// This node is being processed i.e. we've detected a cycle.
 				return HandleCycle();
 			}
 
-			Node.Mark = Mark.InProgress;
+			node.Mark = Mark.InProgress;
 
-			foreach (GraphNode Next in Node.Links)
+			foreach (GraphNode next in node.Links)
 			{
-				Callstack.Push(Next);
+				_callstack.Push(next);
 
-				if (!Visit(Next))
+				if (!Visit(next))
 				{
 					return false;
 				}
 
-				Callstack.Pop();
+				_callstack.Pop();
 			}
 
-			Node.Mark = Mark.Done;
+			node.Mark = Mark.Done;
 
-			Result.Add(Node.Data);
+			_result.Add(node.Data);
 
 			return true;
 		}
@@ -163,46 +163,46 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Create the internal graph structure for the provided list of edges.
 		/// </summary>
-		/// <param name="Edges">List of tuples representing connections between nodes</param>
-		private void CreateGraph(List<Tuple<T, T>> Edges)
+		/// <param name="edges">List of tuples representing connections between nodes</param>
+		private void CreateGraph(List<Tuple<T, T>> edges)
 		{
-			HashSet<T> AllNodes = [];
+			HashSet<T> allNodes = [];
 
 			// Create a collection of all nodes based on the ones used in Edges.
-			foreach (Tuple<T, T> Edge in Edges)
+			foreach (Tuple<T, T> edge in edges)
 			{
-				AllNodes.Add(Edge.Item1);
-				AllNodes.Add(Edge.Item2);
+				allNodes.Add(edge.Item1);
+				allNodes.Add(edge.Item2);
 			}
 
-			Dictionary<T, GraphNode> NodeToGraphNode = [];
+			Dictionary<T, GraphNode> nodeToGraphNode = [];
 
 			// Create graph node objects.
-			foreach (T Node in AllNodes)
+			foreach (T node in allNodes)
 			{
-				GraphNode GraphNode = new(Node);
+				GraphNode graphNode = new(node);
 
-				Nodes.Add(GraphNode);
-				NodeToGraphNode.Add(Node, GraphNode);
+				_nodes.Add(graphNode);
+				nodeToGraphNode.Add(node, graphNode);
 			}
 
 			// Add edges to the graph.
-			foreach (Tuple<T, T> Edge in Edges)
+			foreach (Tuple<T, T> edge in edges)
 			{
-				GraphNode? NodeSrc;
-				GraphNode? NodeDst;
+				GraphNode? nodeSrc;
+				GraphNode? nodeDst;
 
-				if (!NodeToGraphNode.TryGetValue(Edge.Item1, out NodeSrc))
+				if (!nodeToGraphNode.TryGetValue(edge.Item1, out nodeSrc))
 				{
-					throw new Exception($"TopologicalSorter: Failed to build graph (source node {Edge.Item1} from an edge unknown)!");
+					throw new Exception($"TopologicalSorter: Failed to build graph (source node {edge.Item1} from an edge unknown)!");
 				}
 
-				if (!NodeToGraphNode.TryGetValue(Edge.Item2, out NodeDst))
+				if (!nodeToGraphNode.TryGetValue(edge.Item2, out nodeDst))
 				{
-					throw new Exception($"TopologicalSorter: Failed to build graph (source node {Edge.Item2} from an edge unknown)!");
+					throw new Exception($"TopologicalSorter: Failed to build graph (source node {edge.Item2} from an edge unknown)!");
 				}
 
-				NodeSrc.Links.Add(NodeDst);
+				nodeSrc.Links.Add(nodeDst);
 			}
 		}
 
@@ -211,9 +211,9 @@ namespace UnrealBuildTool
 		/// </summary>
 		private void ClearNodesStates()
 		{
-			foreach (GraphNode Node in Nodes)
+			foreach (GraphNode node in _nodes)
 			{
-				Node.Mark = Mark.None;
+				node.Mark = Mark.None;
 			}
 		}
 
@@ -249,20 +249,20 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		private IEnumerable<GraphNode> GetNodesInCycle()
 		{
-			GraphNode[] CallstackNodes = [.. Callstack];
+			GraphNode[] callstackNodes = [.. _callstack];
 
 			// First, find where in the callstack the cycle starts.
-			int CycleStart = 1;
+			int cycleStart = 1;
 
-			for (; CycleStart < CallstackNodes.Length; ++CycleStart)
+			for (; cycleStart < callstackNodes.Length; ++cycleStart)
 			{
-				if (CallstackNodes[CycleStart] == CallstackNodes[0])
+				if (callstackNodes[cycleStart] == callstackNodes[0])
 				{
 					break;
 				}
 			}
 
-			return CallstackNodes.Take(CycleStart + 1).Reverse();
+			return callstackNodes.Take(cycleStart + 1).Reverse();
 		}
 
 		/// <summary>
@@ -276,9 +276,9 @@ namespace UnrealBuildTool
 				return "";
 			}
 
-			IEnumerable<GraphNode> CycleNodes = GetNodesInCycle();
+			IEnumerable<GraphNode> cycleNodes = GetNodesInCycle();
 
-			return String.Join(", ", CycleNodes.Select(Node => NodeToString(Node.Data)));
+			return String.Join(", ", cycleNodes.Select(node => NodeToString(node.Data)));
 		}
 
 		/// <summary>
@@ -311,9 +311,9 @@ namespace UnrealBuildTool
 			/// </summary>
 			public Mark Mark;
 
-			public GraphNode(T Data)
+			public GraphNode(T data)
 			{
-				this.Data = Data;
+				Data = data;
 				Mark = Mark.None;
 			}
 		}

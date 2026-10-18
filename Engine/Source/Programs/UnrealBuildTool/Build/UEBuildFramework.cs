@@ -31,7 +31,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Base path to the framework on disk.
 		/// </summary>
-		readonly DirectoryReference? FrameworkDirectory;
+		readonly DirectoryReference? _frameworkDirectory;
 
 		/// <summary>
 		/// 
@@ -67,164 +67,164 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// List of variants contained in this XCFramework. Only non null for XCFrameworks
 		/// </summary>
-		readonly List<XCFrameworkVariantEntry>? XCFrameworkVariants;
+		readonly List<XCFrameworkVariantEntry>? _xcFrameworkVariants;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="Name">The framework name</param>
-		/// <param name="CopyBundledAssets"></param>
-		public UEBuildFramework(string Name, string? CopyBundledAssets = null)
+		/// <param name="name">The framework name</param>
+		/// <param name="copyBundledAssets"></param>
+		public UEBuildFramework(string name, string? copyBundledAssets = null)
 		{
-			this.Name = Name;
-			this.CopyBundledAssets = CopyBundledAssets;
+			Name = name;
+			CopyBundledAssets = copyBundledAssets;
 		}
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="Name">The framework name</param>
-		/// <param name="ZipFile">Path to the zip file for this framework/xcframework</param>
-		/// <param name="OutputDirectory">Path for the extracted zip file</param>
-		/// <param name="CopyBundledAssets"></param>
+		/// <param name="name">The framework name</param>
+		/// <param name="zipFile">Path to the zip file for this framework/xcframework</param>
+		/// <param name="outputDirectory">Path for the extracted zip file</param>
+		/// <param name="copyBundledAssets"></param>
 		/// <param name="bLinkFramework">Link the framework into the executable</param>
 		/// <param name="bCopyFramework">Copy the framework to the target's Framework directory</param>
-		/// <param name="Logger">Logger for diagnostic output</param>
-		public UEBuildFramework(string Name, FileReference? ZipFile, DirectoryReference OutputDirectory, string? CopyBundledAssets, bool bLinkFramework, bool bCopyFramework, ILogger Logger)
+		/// <param name="logger">Logger for diagnostic output</param>
+		public UEBuildFramework(string name, FileReference? zipFile, DirectoryReference outputDirectory, string? copyBundledAssets, bool bLinkFramework, bool bCopyFramework, ILogger logger)
 		{
-			this.Name = Name;
-			this.ZipFile = ZipFile;
-			ZipOutputDirectory = OutputDirectory;
-			FrameworkDirectory = OutputDirectory;
-			this.CopyBundledAssets = CopyBundledAssets;
+			Name = name;
+			ZipFile = zipFile;
+			ZipOutputDirectory = outputDirectory;
+			_frameworkDirectory = outputDirectory;
+			CopyBundledAssets = copyBundledAssets;
 			this.bCopyFramework = bCopyFramework;
 			this.bLinkFramework = bLinkFramework;
 			if (this.ZipFile != null && this.ZipFile.FullName.EndsWith(".xcframework.zip", System.StringComparison.Ordinal))
 			{
-				XCFrameworkVariants = LoadXCFrameworkVariantsFromZipFile(Logger);
+				_xcFrameworkVariants = LoadXCFrameworkVariantsFromZipFile(logger);
 			}
 		}
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="Name">The framework name</param>
-		/// <param name="FrameworkDirectory">Path for the framework/xcframework on disk</param>
-		/// <param name="CopyBundledAssets"></param>
+		/// <param name="name">The framework name</param>
+		/// <param name="frameworkDirectory">Path for the framework/xcframework on disk</param>
+		/// <param name="copyBundledAssets"></param>
 		/// <param name="bLinkFramework">Link the framework into the executable</param>
 		/// <param name="bCopyFramework">Copy the framework to the target's Framework directory</param>
-		/// <param name="Logger">Logger for diagnostic output</param>
-		/// <param name="ConfigurationDirectories">FrameworkDirectory for each configuration, when it varies by configuration</param>
-		public UEBuildFramework(string Name, DirectoryReference FrameworkDirectory, string? CopyBundledAssets, bool bLinkFramework, bool bCopyFramework, ILogger Logger, IReadOnlyDictionary<UnrealTargetConfiguration, DirectoryReference>? ConfigurationDirectories = null)
+		/// <param name="logger">Logger for diagnostic output</param>
+		/// <param name="configurationDirectories">FrameworkDirectory for each configuration, when it varies by configuration</param>
+		public UEBuildFramework(string name, DirectoryReference frameworkDirectory, string? copyBundledAssets, bool bLinkFramework, bool bCopyFramework, ILogger logger, IReadOnlyDictionary<UnrealTargetConfiguration, DirectoryReference>? configurationDirectories = null)
 		{
-			this.Name = Name;
-			this.FrameworkDirectory = FrameworkDirectory;
-			this.CopyBundledAssets = CopyBundledAssets;
+			Name = name;
+			_frameworkDirectory = frameworkDirectory;
+			CopyBundledAssets = copyBundledAssets;
 			this.bCopyFramework = bCopyFramework;
 			this.bLinkFramework = bLinkFramework;
-			if (ConfigurationDirectories != null)
+			if (configurationDirectories != null)
 			{
-				this.ConfigurationDirectories = ConfigurationDirectories;
+				ConfigurationDirectories = configurationDirectories;
 			}
-			if (this.FrameworkDirectory.FullName.EndsWith(".xcframework", System.StringComparison.Ordinal))
+			if (_frameworkDirectory.FullName.EndsWith(".xcframework", System.StringComparison.Ordinal))
 			{
-				XCFrameworkVariants = LoadXCFrameworkVariants(Logger);
+				_xcFrameworkVariants = LoadXCFrameworkVariants(logger);
 			}
 		}
 
 		/// <summary>
 		/// Gets the framework directory for given build settings
 		/// </summary>
-		/// <param name="Platform"></param>
-		/// <param name="Architecture"></param>
-		/// <param name="Logger">Logger for diagnostic output</param>
-		public DirectoryReference? GetFrameworkDirectory(UnrealTargetPlatform? Platform, UnrealArch? Architecture, ILogger Logger)
+		/// <param name="platform"></param>
+		/// <param name="architecture"></param>
+		/// <param name="logger">Logger for diagnostic output</param>
+		public DirectoryReference? GetFrameworkDirectory(UnrealTargetPlatform? platform, UnrealArch? architecture, ILogger logger)
 		{
-			if (XCFrameworkVariants != null && Platform != null && Architecture != null)
+			if (_xcFrameworkVariants != null && platform != null && architecture != null)
 			{
-				XCFrameworkVariantEntry? FrameworkVariant = XCFrameworkVariants.Find(x => x.Matches(Platform.Value, Architecture.Value));
-				if (FrameworkVariant != null)
+				XCFrameworkVariantEntry? frameworkVariant = _xcFrameworkVariants.Find(x => x.Matches(platform.Value, architecture.Value));
+				if (frameworkVariant != null)
 				{
-					return DirectoryReference.Combine(FrameworkDirectory!, FrameworkVariant.LibraryIdentifier);
+					return DirectoryReference.Combine(_frameworkDirectory!, frameworkVariant.LibraryIdentifier);
 				}
-				Logger.LogWarning("Variant for platform \"{Platform}\" with architecture {Architecture} not found in XCFramework {Name}.", Platform.ToString(), Architecture, Name);
+				logger.LogWarning("Variant for platform \"{Platform}\" with architecture {Architecture} not found in XCFramework {Name}.", platform.ToString(), architecture, Name);
 			}
-			return FrameworkDirectory;
+			return _frameworkDirectory;
 		}
 
 		/// <summary>
 		/// Loads XCFramework variants description from Info.plist file inside XCFramework structure 
-		/// <param name="Logger">Logger for diagnostic output</param>
+		/// <param name="logger">Logger for diagnostic output</param>
 		/// </summary>
-		List<XCFrameworkVariantEntry>? LoadXCFrameworkVariants(ILogger Logger)
+		List<XCFrameworkVariantEntry>? LoadXCFrameworkVariants(ILogger logger)
 		{
-			XmlDocument PlistDoc = new();
-			PlistDoc.Load(FileReference.Combine(FrameworkDirectory!, "Info.plist").FullName);
-			return LoadXCFrameworkVariants(PlistDoc, Logger);
+			XmlDocument plistDoc = new();
+			plistDoc.Load(FileReference.Combine(_frameworkDirectory!, "Info.plist").FullName);
+			return LoadXCFrameworkVariants(plistDoc, logger);
 		}
 
 		/// <summary>
 		/// Loads XCFramework variants description from Info.plist file inside the zipped XCFramework structure 
-		/// <param name="Logger">Logger for diagnostic output</param>
+		/// <param name="logger">Logger for diagnostic output</param>
 		/// </summary>
-		List<XCFrameworkVariantEntry>? LoadXCFrameworkVariantsFromZipFile(ILogger Logger)
+		List<XCFrameworkVariantEntry>? LoadXCFrameworkVariantsFromZipFile(ILogger logger)
 		{
-			using (ZipArchive Archive =  System.IO.Compression.ZipFile.OpenRead(ZipFile!.FullName))
+			using (ZipArchive archive =  System.IO.Compression.ZipFile.OpenRead(ZipFile!.FullName))
 			{
-				ZipArchiveEntry? Entry  = Archive.GetEntry($"{Name}.xcframework/Info.plist");
-				if (Entry == null)
+				ZipArchiveEntry? entry  = archive.GetEntry($"{Name}.xcframework/Info.plist");
+				if (entry == null)
 				{
-					Logger.LogError("Failed find Info.plist in XCFramework {Name}", Name);
+					logger.LogError("Failed find Info.plist in XCFramework {Name}", Name);
 					return null;
 				}
 				else
 				{
-					Stream InfoPlist = Entry.Open();
-					XmlDocument PlistDoc = new();
-					PlistDoc.Load(InfoPlist);
-					return LoadXCFrameworkVariants(PlistDoc, Logger);
+					Stream infoPlist = entry.Open();
+					XmlDocument plistDoc = new();
+					plistDoc.Load(infoPlist);
+					return LoadXCFrameworkVariants(plistDoc, logger);
 				}				
 			}
 		}
 
 		/// <summary>
 		/// Loads XCFramework variants description from Info.plist inside XCFramework structure loaded in a XmlDocument 
-		/// <param name="PlistDoc">XmlDocument containing Info.plist that defines the xcframework settings</param>
-		/// <param name="Logger">Logger for diagnostic output</param>
+		/// <param name="plistDoc">XmlDocument containing Info.plist that defines the xcframework settings</param>
+		/// <param name="logger">Logger for diagnostic output</param>
 		/// </summary>
-		List<XCFrameworkVariantEntry>? LoadXCFrameworkVariants(XmlDocument PlistDoc, ILogger Logger)
+		List<XCFrameworkVariantEntry>? LoadXCFrameworkVariants(XmlDocument plistDoc, ILogger logger)
 		{
 			// Check the plist type
-			XmlNode? CFBundlePackageType = PlistDoc.SelectSingleNode("/plist/dict[key='CFBundlePackageType']/string[1]");
-			if (CFBundlePackageType == null || CFBundlePackageType.NodeType != XmlNodeType.Element || CFBundlePackageType.InnerText != "XFWK")
+			XmlNode? cfBundlePackageType = plistDoc.SelectSingleNode("/plist/dict[key='CFBundlePackageType']/string[1]");
+			if (cfBundlePackageType == null || cfBundlePackageType.NodeType != XmlNodeType.Element || cfBundlePackageType.InnerText != "XFWK")
 			{
-				Logger.LogWarning("CFBundlePackageType is not set to XFWK in Info.plist for XCFramework {Name}", Name);
+				logger.LogWarning("CFBundlePackageType is not set to XFWK in Info.plist for XCFramework {Name}", Name);
 				return null;
 			}
 
 			// Load Framework variants data from dictionary nodes
-			XmlNodeList? FrameworkVariantDicts = PlistDoc.SelectNodes("/plist/dict[key='AvailableLibraries']/array/dict");
-			if (FrameworkVariantDicts == null)
+			XmlNodeList? frameworkVariantDicts = plistDoc.SelectNodes("/plist/dict[key='AvailableLibraries']/array/dict");
+			if (frameworkVariantDicts == null)
 			{
-				Logger.LogWarning("Invalid Info.plist file for XCFramework {Name}. It will be used as a regular Framework", Name);
+				logger.LogWarning("Invalid Info.plist file for XCFramework {Name}. It will be used as a regular Framework", Name);
 				return null;
 			}
 
-			List<XCFrameworkVariantEntry> Variants = [];
-			foreach (XmlNode VariantDict in FrameworkVariantDicts)
+			List<XCFrameworkVariantEntry> variants = [];
+			foreach (XmlNode variantDict in frameworkVariantDicts)
 			{
-				XCFrameworkVariantEntry? Variant = XCFrameworkVariantEntry.Parse(VariantDict, Logger);
-				if (Variant == null)
+				XCFrameworkVariantEntry? variant = XCFrameworkVariantEntry.Parse(variantDict, logger);
+				if (variant == null)
 				{
-					Logger.LogWarning("Failed to load variant from Info.plist file for XCFramework {Name}", Name);
+					logger.LogWarning("Failed to load variant from Info.plist file for XCFramework {Name}", Name);
 				}
 				else
 				{
-					Logger.LogTrace("Found {LibraryIdentifier} variant in XCFramework {Name}", Variant.LibraryIdentifier, Name);
-					Variants.Add(Variant);
+					logger.LogTrace("Found {LibraryIdentifier} variant in XCFramework {Name}", variant.LibraryIdentifier, Name);
+					variants.Add(variant);
 				}
 			}
-			return Variants;
+			return variants;
 		}
 
 		/// <summary>
@@ -262,39 +262,39 @@ namespace UnrealBuildTool
 			/// <summary>
 			/// Constructor
 			/// </summary>
-			/// <param name="LibraryIdentifier"></param>
-			/// <param name="LibraryPath"></param>
-			/// <param name="SupportedArchitectures"></param>
-			/// <param name="SupportedPlatform"></param>
-			/// <param name="SupportedPlatformVariant"></param>
-			XCFrameworkVariantEntry(string LibraryIdentifier, string LibraryPath, List<string> SupportedArchitectures, string SupportedPlatform, string? SupportedPlatformVariant)
+			/// <param name="libraryIdentifier"></param>
+			/// <param name="libraryPath"></param>
+			/// <param name="supportedArchitectures"></param>
+			/// <param name="supportedPlatform"></param>
+			/// <param name="supportedPlatformVariant"></param>
+			XCFrameworkVariantEntry(string libraryIdentifier, string libraryPath, List<string> supportedArchitectures, string supportedPlatform, string? supportedPlatformVariant)
 			{
-				this.LibraryIdentifier = LibraryIdentifier;
-				this.LibraryPath = LibraryPath;
-				this.SupportedArchitectures = SupportedArchitectures;
-				this.SupportedPlatform = SupportedPlatform;
-				this.SupportedPlatformVariant = SupportedPlatformVariant;
+				LibraryIdentifier = libraryIdentifier;
+				LibraryPath = libraryPath;
+				SupportedArchitectures = supportedArchitectures;
+				SupportedPlatform = supportedPlatform;
+				SupportedPlatformVariant = supportedPlatformVariant;
 			}
 
 			/// <summary>
 			/// Returns wether this variant is a match for given platform and architecture 
 			/// </summary>
-			/// <param name="Platform"></param>
-			/// <param name="Architecture"></param>
-			public bool Matches(UnrealTargetPlatform Platform, UnrealArch Architecture)
+			/// <param name="platform"></param>
+			/// <param name="architecture"></param>
+			public bool Matches(UnrealTargetPlatform platform, UnrealArch architecture)
 			{
-				if ((Platform == UnrealTargetPlatform.IOS && SupportedPlatform == "ios") ||
-				   (Platform == UnrealTargetPlatform.Mac && SupportedPlatform == "macos") ||
-				   (Platform == UnrealTargetPlatform.TVOS && SupportedPlatform == "tvos"))
+				if ((platform == UnrealTargetPlatform.IOS && SupportedPlatform == "ios") ||
+				   (platform == UnrealTargetPlatform.Mac && SupportedPlatform == "macos") ||
+				   (platform == UnrealTargetPlatform.TVOS && SupportedPlatform == "tvos"))
 				{
-					if (Architecture == UnrealArch.IOSSimulator || Architecture == UnrealArch.TVOSSimulator)
+					if (architecture == UnrealArch.IOSSimulator || architecture == UnrealArch.TVOSSimulator)
 					{
 						// When using -simulator we don't have the actual architecture. Assume arm64 as other parts of UBT already are doing
 						return (SupportedPlatformVariant == "simulator") && SupportedArchitectures.Contains("arm64");
 					}
 					else
 					{
-						return (SupportedPlatformVariant == null) && SupportedArchitectures.Contains(Architecture.AppleName);
+						return (SupportedPlatformVariant == null) && SupportedArchitectures.Contains(architecture.AppleName);
 					}
 				}
 				return false;
@@ -303,46 +303,46 @@ namespace UnrealBuildTool
 			/// <summary>
 			/// Creates a XCFrameworkVariantEntry by parsing the content from the XCFramework Info.plist file  
 			/// </summary>
-			/// <param name="DictNode">XmlNode loaded form Info.plist containing the representation of a &lt;dict&gt; that contains the variant description</param>
-			/// <param name="Logger">Logger for diagnostic output</param>
-			public static XCFrameworkVariantEntry? Parse(XmlNode DictNode, ILogger Logger)
+			/// <param name="dictNode">XmlNode loaded form Info.plist containing the representation of a &lt;dict&gt; that contains the variant description</param>
+			/// <param name="logger">Logger for diagnostic output</param>
+			public static XCFrameworkVariantEntry? Parse(XmlNode dictNode, ILogger logger)
 			{
 				// Entries from a <dict> in a plist file always contains a <key> node and a value node
-				if ((DictNode.ChildNodes.Count % 2) != 0)
+				if ((dictNode.ChildNodes.Count % 2) != 0)
 				{
-					Logger.LogDebug("Invalid dict in Info.plist file for XCFramework");
+					logger.LogDebug("Invalid dict in Info.plist file for XCFramework");
 					return null;
 				}
 
-				string? LibraryIdentifier = null;
-				string? LibraryPath = null;
-				List<string>? SupportedArchitectures = null;
-				string? SupportedPlatform = null;
-				string? SupportedPlatformVariant = null;
+				string? libraryIdentifier = null;
+				string? libraryPath = null;
+				List<string>? supportedArchitectures = null;
+				string? supportedPlatform = null;
+				string? supportedPlatformVariant = null;
 
-				for (int i = 0; i < DictNode.ChildNodes.Count; i += 2)
+				for (int i = 0; i < dictNode.ChildNodes.Count; i += 2)
 				{
-					XmlNode? Key = DictNode.ChildNodes[i];
-					XmlNode? Value = DictNode.ChildNodes[i + 1];
+					XmlNode? key = dictNode.ChildNodes[i];
+					XmlNode? value = dictNode.ChildNodes[i + 1];
 
-					if (Value != null && Key != null && Key.Name == "key")
+					if (value != null && key != null && key.Name == "key")
 					{
-						switch (Key.InnerText)
+						switch (key.InnerText)
 						{
 							case "LibraryIdentifier":
-								LibraryIdentifier = ParseString(Value, Logger);
+								libraryIdentifier = ParseString(value, logger);
 								break;
 							case "LibraryPath":
-								LibraryPath = ParseString(Value, Logger);
+								libraryPath = ParseString(value, logger);
 								break;
 							case "SupportedPlatform":
-								SupportedPlatform = ParseString(Value, Logger);
+								supportedPlatform = ParseString(value, logger);
 								break;
 							case "SupportedPlatformVariant":
-								SupportedPlatformVariant = ParseString(Value, Logger);
+								supportedPlatformVariant = ParseString(value, logger);
 								break;
 							case "SupportedArchitectures":
-								SupportedArchitectures = ParseListOfStrings(Value, Logger);
+								supportedArchitectures = ParseListOfStrings(value, logger);
 								break;
 							default:
 								break;
@@ -351,52 +351,52 @@ namespace UnrealBuildTool
 				}
 
 				// All fields but SupportedPlatformVariant are allowed to be present in the framework variant descriprion
-				if (LibraryIdentifier == null || LibraryPath == null || SupportedArchitectures == null || SupportedPlatform == null)
+				if (libraryIdentifier == null || libraryPath == null || supportedArchitectures == null || supportedPlatform == null)
 				{
-					Logger.LogDebug("Missing data in Info.plist file for XCFramework");
+					logger.LogDebug("Missing data in Info.plist file for XCFramework");
 					return null;
 				}
-				return new XCFrameworkVariantEntry(LibraryIdentifier, LibraryPath, SupportedArchitectures, SupportedPlatform, SupportedPlatformVariant);
+				return new XCFrameworkVariantEntry(libraryIdentifier, libraryPath, supportedArchitectures, supportedPlatform, supportedPlatformVariant);
 			}
 
 			/// <summary>
 			/// Parses the content from a string value node in a plist file
 			/// </summary>
-			/// <param name="ValueNode">XmlNode we expect to contain a &lt;string&gt; value</param>			
-			/// <param name="Logger">Logger for diagnostic output</param>
-			static string? ParseString(XmlNode ValueNode, ILogger Logger)
+			/// <param name="valueNode">XmlNode we expect to contain a &lt;string&gt; value</param>			
+			/// <param name="logger">Logger for diagnostic output</param>
+			static string? ParseString(XmlNode valueNode, ILogger logger)
 			{
-				if (ValueNode.Name != "string")
+				if (valueNode.Name != "string")
 				{
-					Logger.LogDebug("Unexpected tag \"{Tag}\" while expecting \"string\" in Info.plist file for XCFramework", ValueNode.Name);
+					logger.LogDebug("Unexpected tag \"{Tag}\" while expecting \"string\" in Info.plist file for XCFramework", valueNode.Name);
 					return null;
 				}
-				return ValueNode.InnerText;
+				return valueNode.InnerText;
 			}
 
 			/// <summary>
 			/// Parses the content from an array value node in a plist file that has several string entries
 			/// </summary>
-			/// <param name="ValueNode">XmlNode we expect to contain a &lt;array&gt; value with several &lt;string&gt; entries</param>			
-			/// <param name="Logger">Logger for diagnostic output</param>
-			static List<string>? ParseListOfStrings(XmlNode ValueNode, ILogger Logger)
+			/// <param name="valueNode">XmlNode we expect to contain a &lt;array&gt; value with several &lt;string&gt; entries</param>			
+			/// <param name="logger">Logger for diagnostic output</param>
+			static List<string>? ParseListOfStrings(XmlNode valueNode, ILogger logger)
 			{
-				if (ValueNode.Name != "array")
+				if (valueNode.Name != "array")
 				{
-					Logger.LogDebug("Unexpected tag \"{Name}\" while expecting \"array\" in Info.plist file for XCFramework", ValueNode.Name);
+					logger.LogDebug("Unexpected tag \"{Name}\" while expecting \"array\" in Info.plist file for XCFramework", valueNode.Name);
 					return null;
 				}
 
-				List<string> ListOfStrings = [];
-				foreach (XmlNode ChildNode in ValueNode.ChildNodes)
+				List<string> listOfStrings = [];
+				foreach (XmlNode childNode in valueNode.ChildNodes)
 				{
-					string? ParsedString = ParseString(ChildNode, Logger);
-					if (ParsedString != null)
+					string? parsedString = ParseString(childNode, logger);
+					if (parsedString != null)
 					{
-						ListOfStrings.Add(ParsedString);
+						listOfStrings.Add(parsedString);
 					}
 				}
-				return ListOfStrings;
+				return listOfStrings;
 			}
 		}
 	}

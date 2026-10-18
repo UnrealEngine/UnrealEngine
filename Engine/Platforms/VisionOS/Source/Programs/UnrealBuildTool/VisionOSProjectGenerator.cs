@@ -10,10 +10,10 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="Arguments">Command line arguments passed to the project generator</param>
-		/// <param name="Logger">Logger for output</param>
-		public VisionOSProjectGenerator(CommandLineArguments Arguments, ILogger Logger)
-			: base(Arguments, Logger)
+		/// <param name="arguments">Command line arguments passed to the project generator</param>
+		/// <param name="logger">Logger for output</param>
+		public VisionOSProjectGenerator(CommandLineArguments arguments, ILogger logger)
+			: base(arguments, logger)
 		{
 		}
 

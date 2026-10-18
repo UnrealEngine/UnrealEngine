@@ -67,51 +67,51 @@ namespace UnrealBuildTool
 		public bool EnableVNI;
 
 		public VNIModuleInfo(
-			string ModuleName,
-			string PublicName,
-			string MountPointName,
-			string VersePath,
-			VerseScope VerseScope,
-			FileReference ModuleRulesFile,
-			List<string> VerseDependencies,
-			DirectoryItem GeneratedCodeDirectory,
-			bool EnableVNI)
+			string moduleName,
+			string publicName,
+			string mountPointName,
+			string versePath,
+			VerseScope verseScope,
+			FileReference moduleRulesFile,
+			List<string> verseDependencies,
+			DirectoryItem generatedCodeDirectory,
+			bool enableVNI)
 		{
-			this.ModuleName = ModuleName;
-			this.PublicName = PublicName;
-			this.MountPointName = MountPointName;
-			this.VersePath = VersePath;
-			this.VerseScope = VerseScope;
-			this.ModuleRulesFile = ModuleRulesFile;
-			this.VerseDependencies = VerseDependencies;
-			this.GeneratedCodeDirectory = GeneratedCodeDirectory;
-			this.EnableVNI = EnableVNI;
+			ModuleName = moduleName;
+			PublicName = publicName;
+			MountPointName = mountPointName;
+			VersePath = versePath;
+			VerseScope = verseScope;
+			ModuleRulesFile = moduleRulesFile;
+			VerseDependencies = verseDependencies;
+			GeneratedCodeDirectory = generatedCodeDirectory;
+			EnableVNI = enableVNI;
 		}
 
-		public VNIModuleInfo(BinaryArchiveReader Reader)
+		public VNIModuleInfo(BinaryArchiveReader reader)
 		{
-			ModuleName = Reader.ReadString()!;
-			PublicName = Reader.ReadString()!;
-			MountPointName = Reader.ReadString()!;
-			VersePath = Reader.ReadString()!;
-			VerseScope = (VerseScope)Reader.ReadInt()!;
-			ModuleRulesFile = Reader.ReadFileReference();
-			GeneratedCodeDirectory = Reader.ReadDirectoryItem()!;
-			EnableVNI = Reader.ReadBool();
-			VerseDependencies = Reader.ReadList(() => Reader.ReadString())!;
+			ModuleName = reader.ReadString()!;
+			PublicName = reader.ReadString()!;
+			MountPointName = reader.ReadString()!;
+			VersePath = reader.ReadString()!;
+			VerseScope = (VerseScope)reader.ReadInt()!;
+			ModuleRulesFile = reader.ReadFileReference();
+			GeneratedCodeDirectory = reader.ReadDirectoryItem()!;
+			EnableVNI = reader.ReadBool();
+			VerseDependencies = reader.ReadList(() => reader.ReadString())!;
 		}
 
-		public void Write(BinaryArchiveWriter Writer)
+		public void Write(BinaryArchiveWriter writer)
 		{
-			Writer.WriteString(ModuleName);
-			Writer.WriteString(PublicName);
-			Writer.WriteString(MountPointName);
-			Writer.WriteString(VersePath);
-			Writer.WriteInt((int)VerseScope);
-			Writer.WriteFileReference(ModuleRulesFile);
-			Writer.WriteDirectoryItem(GeneratedCodeDirectory);
-			Writer.WriteBool(EnableVNI);
-			Writer.WriteList(VerseDependencies, x => Writer.WriteString(x));
+			writer.WriteString(ModuleName);
+			writer.WriteString(PublicName);
+			writer.WriteString(MountPointName);
+			writer.WriteString(VersePath);
+			writer.WriteInt((int)VerseScope);
+			writer.WriteFileReference(ModuleRulesFile);
+			writer.WriteDirectoryItem(GeneratedCodeDirectory);
+			writer.WriteBool(EnableVNI);
+			writer.WriteList(VerseDependencies, x => writer.WriteString(x));
 		}
 
 		public override string ToString()
@@ -128,10 +128,10 @@ namespace UnrealBuildTool
 		// Temporary data structure to build the VNI module dependency tree
 		class GatheredModule
 		{
-			public GatheredModule(UEBuildModule Module, string MountPointName)
+			public GatheredModule(UEBuildModule module, string mountPointName)
 			{
-				this.Module = Module;
-				this.MountPointName = MountPointName;
+				Module = module;
+				MountPointName = mountPointName;
 			}
 
 			public UEBuildModule Module;
@@ -142,43 +142,43 @@ namespace UnrealBuildTool
 
 		};
 
-		public static void SetupVNIModules(IEnumerable<UEBuildModuleCPP> BuildModules, out List<VNIModuleInfo> VNIModules)
+		public static void SetupVNIModules(IEnumerable<UEBuildModuleCPP> buildModules, out List<VNIModuleInfo> vniModules)
 		{
-			Dictionary<string, GatheredModule> GatheredModules = [];
+			Dictionary<string, GatheredModule> gatheredModules = [];
 
-			foreach (UEBuildModule Module in BuildModules)
+			foreach (UEBuildModule module in buildModules)
 			{
-				GatherModuleRecursively(Module, GatheredModules);
+				GatherModuleRecursively(module, gatheredModules);
 			}
 
-			foreach (KeyValuePair<string, GatheredModule> VerseModule in GatheredModules)
+			foreach (KeyValuePair<string, GatheredModule> verseModule in gatheredModules)
 			{
-				if (VerseModule.Value.Module is UEBuildModuleCPP Module)
+				if (verseModule.Value.Module is UEBuildModuleCPP module)
 				{
-					if (Module.bHasVerse)
+					if (module.bHasVerse)
 					{
-						if (!Module.Rules.bUsePrecompiled)
+						if (!module.Rules.bUsePrecompiled)
 						{
 							// Add VNI folder
-							DirectoryItem GeneratedCodeDirectoryVNI = DirectoryItem.GetItemByDirectoryReference(Module.GeneratedCodeDirectoryVNI!);
-							List<FileItem> GeneratedCppFiles = Module.Rules.VerseEnableVNI ? [FileItem.GetItemByFileReference(FileReference.Combine(GeneratedCodeDirectoryVNI.Location, GetGeneratedFileName(Module.Name)))] : [];
+							DirectoryItem generatedCodeDirectoryVNI = DirectoryItem.GetItemByDirectoryReference(module.GeneratedCodeDirectoryVNI!);
+							List<FileItem> generatedCppFiles = module.Rules.VerseEnableVNI ? [FileItem.GetItemByFileReference(FileReference.Combine(generatedCodeDirectoryVNI.Location, GetGeneratedFileName(module.Name)))] : [];
 
-							Module.GeneratedCppDirectories ??= [];
-							Module.GeneratedCppDirectories.Add(new(GeneratedCodeDirectoryVNI, GeneratedCppFiles));
+							module.GeneratedCppDirectories ??= [];
+							module.GeneratedCppDirectories.Add(new(generatedCodeDirectoryVNI, generatedCppFiles));
 						}
 					}
 					else
 					{
 						// Remove any stale generated code directory
-						if (Module.GeneratedCodeDirectoryVNI != null && !Module.Rules.bUsePrecompiled)
+						if (module.GeneratedCodeDirectoryVNI != null && !module.Rules.bUsePrecompiled)
 						{
-							if (DirectoryReference.Exists(Module.GeneratedCodeDirectoryVNI!))
+							if (DirectoryReference.Exists(module.GeneratedCodeDirectoryVNI!))
 							{
-								Directory.Delete(Module.GeneratedCodeDirectoryVNI!.FullName, true);
+								Directory.Delete(module.GeneratedCodeDirectoryVNI!.FullName, true);
 								// Also delete parent directory if now empty
-								if (!Directory.EnumerateFileSystemEntries(Module.GeneratedCodeDirectory!.FullName).Any())
+								if (!Directory.EnumerateFileSystemEntries(module.GeneratedCodeDirectory!.FullName).Any())
 								{
-									Directory.Delete(Module.GeneratedCodeDirectory!.FullName, true);
+									Directory.Delete(module.GeneratedCodeDirectory!.FullName, true);
 								}
 							}
 						}
@@ -187,7 +187,7 @@ namespace UnrealBuildTool
 			}
 
 			// Note: The cases asserted by exclamation signs below have been validated previously in GatherModuleRecursively()
-			VNIModules = [.. GatheredModules
+			vniModules = [.. gatheredModules
 				.Where(x => x.Value.Module.bHasVerse)
 				.Select(x => new VNIModuleInfo(
 					x.Value.Module.Name,
@@ -201,149 +201,149 @@ namespace UnrealBuildTool
 					x.Value.Module.Rules.VerseEnableVNI))];
 
 			// Make sure this collection is stable
-			foreach (VNIModuleInfo Module in VNIModules)
+			foreach (VNIModuleInfo module in vniModules)
 			{
-				Module.VerseDependencies.Sort(StringComparer.Ordinal);
+				module.VerseDependencies.Sort(StringComparer.Ordinal);
 			}
 		}
 
-		static GatheredModule GatherModuleRecursively(UEBuildModule Module, Dictionary<string, GatheredModule> GatheredModules)
+		static GatheredModule GatherModuleRecursively(UEBuildModule module, Dictionary<string, GatheredModule> gatheredModules)
 		{
 			// If this module has associated Verse code, make sure it also specifies a Verse path
-			if (Module.bHasVerse)
+			if (module.bHasVerse)
 			{
-				if (Module.Rules?.VersePath == null)
+				if (module.Rules?.VersePath == null)
 				{
-					throw new BuildException("Module '{0}' has associated Verse code but does not specify a VersePath in its Build.cs file.", Module.Name);
+					throw new BuildException("Module '{0}' has associated Verse code but does not specify a VersePath in its Build.cs file.", module.Name);
 				}
 
 				// NOTE: (yiliang.siew) If a module is in a plugin that's marked as client-only, but also contains Verse code, that's not allowed.
 				// The reason for this is that Verse is meant to be server-authoritative, and if there are client-only plugins that contain Verse
 				// code, that would mean that the server would not be able to have access to that code and would not be able to compile it, nor
 				// would code that relies on client-specific functionality be able to execute.
-				IEnumerable<TargetType> SupportedTargetTypes = Module.Rules.GetType().GetCustomAttributes<SupportedTargetTypesAttribute>().SelectMany(x => x.TargetTypes).Distinct();
+				IEnumerable<TargetType> supportedTargetTypes = module.Rules.GetType().GetCustomAttributes<SupportedTargetTypesAttribute>().SelectMany(x => x.TargetTypes).Distinct();
 				// Account for Verse-enabled modules that are not in a plugin.
-				if (SupportedTargetTypes.Any() && !SupportedTargetTypes.Contains(TargetType.Server))
+				if (supportedTargetTypes.Any() && !supportedTargetTypes.Contains(TargetType.Server))
 				{
 					throw new BuildException("Module '{0}' has associated Verse code but is marked as unsupported on the server. This is unsupported; " +
 						"The reason for this is that Verse is meant to be server-authoritative and the server needs to have access to that code in order to " +
-						"be able to compile it. Other Verse code that depends on the Verse APIs in this module also wouldn't be able to execute.", Module.Name);
+						"be able to compile it. Other Verse code that depends on the Verse APIs in this module also wouldn't be able to execute.", module.Name);
 				}
-				if (Module.Rules.Plugin != null && Module.Rules.Plugin.Descriptor.Modules != null)
+				if (module.Rules._plugin != null && module.Rules._plugin.Descriptor.Modules != null)
 				{
-					PluginInfo? Plugin = Module.Rules?.Plugin;
-					ModuleLoadingPhase? CurrentLoadingPhase = Plugin?.Descriptor?.Modules?.FirstOrDefault(x => x.Name == Module.Name)?.LoadingPhase;
-					if (IsVNIModuleInUnsupportedPhase(Module.Name, CurrentLoadingPhase ?? ModuleLoadingPhase.Default))
+					PluginInfo? plugin = module.Rules?._plugin;
+					ModuleLoadingPhase? currentLoadingPhase = plugin?.Descriptor?.Modules?.FirstOrDefault(x => x.Name == module.Name)?.LoadingPhase;
+					if (IsVNIModuleInUnsupportedPhase(module.Name, currentLoadingPhase ?? ModuleLoadingPhase.Default))
 					{
-						throw new BuildException("Module '{0}' has associated Verse code but is being loaded in an unsupported phase: {1} by plugin {2}. All Verse-enabled modules have to load after `PreDefault`.", Module.Name, CurrentLoadingPhase, Plugin?.Name);
+						throw new BuildException("Module '{0}' has associated Verse code but is being loaded in an unsupported phase: {1} by plugin {2}. All Verse-enabled modules have to load after `PreDefault`.", module.Name, currentLoadingPhase, plugin?.Name);
 					}
 					// TODO: This seems really inefficient, but there doesn't seem to be any other way to acquire the necessary information without 
 					// getting to the module descriptor.
-					bool bClientOnly = Module.Rules?.Plugin.Descriptor.Modules.FirstOrDefault(x => x.Name == Module.Name)?.Type == ModuleHostType.ClientOnly;
+					bool bClientOnly = module.Rules?._plugin.Descriptor.Modules.FirstOrDefault(x => x.Name == module.Name)?.Type == ModuleHostType.ClientOnly;
 					if (bClientOnly)
 					{
 						throw new BuildException("Module '{0}' has associated Verse code but its plugin: {1} is also marked as client-only. This is unsupported; " +
 							"The reason for this is that Verse is meant to be server-authoritative, and if there are client-only modules that " +
 							"contain Verse code, that would mean that the server would not be able to have access to that code and would not be " +
-							"able to compile it, nor would code that relies on client-specific functionality be able to execute.", Module.Name, Module.Rules?.Plugin.Name);
+							"able to compile it, nor would code that relies on client-specific functionality be able to execute.", module.Name, module.Rules?._plugin.Name);
 					}
 				}
 			}
 
-			string MountPointName = UHTExecution.GetVerseMountPointForModule(Module);
-			string ModulePackageName = $"{MountPointName}/{Module.Name}";
-			if (!GatheredModules.TryGetValue(ModulePackageName, out GatheredModule? Gathered))
+			string mountPointName = UHTExecution.GetVerseMountPointForModule(module);
+			string modulePackageName = $"{mountPointName}/{module.Name}";
+			if (!gatheredModules.TryGetValue(modulePackageName, out GatheredModule? gathered))
 			{
-				Gathered = new GatheredModule(Module, MountPointName);
-				GatheredModules.Add(ModulePackageName, Gathered);
+				gathered = new GatheredModule(module, mountPointName);
+				gatheredModules.Add(modulePackageName, gathered);
 
 				// Only recurse into this module's dependencies if it is a Verse module
 				// That means that any module without Verse will stop the search
-				if (Module.bHasVerse)
+				if (module.bHasVerse)
 				{
-					if (Module.PublicDependencyModules != null)
+					if (module.PublicDependencyModules != null)
 					{
-						foreach (UEBuildModule PublicDependency in Module.PublicDependencyModules)
+						foreach (UEBuildModule publicDependency in module.PublicDependencyModules)
 						{
-							GatheredModule GatheredDependency = GatherModuleRecursively(PublicDependency, GatheredModules);
-							if (GatheredDependency.Module.bHasVerse)
+							GatheredModule gatheredDependency = GatherModuleRecursively(publicDependency, gatheredModules);
+							if (gatheredDependency.Module.bHasVerse)
 							{
-								Gathered.PublicVerseDependencies.Add($"{GatheredDependency.MountPointName}/{PublicDependency.Name}");
+								gathered.PublicVerseDependencies.Add($"{gatheredDependency.MountPointName}/{publicDependency.Name}");
 							}
-							Gathered.PublicVerseDependencies.UnionWith(GatheredDependency.PublicVerseDependencies);
+							gathered.PublicVerseDependencies.UnionWith(gatheredDependency.PublicVerseDependencies);
 						}
 					}
 
-					if (Module.PrivateDependencyModules != null)
+					if (module.PrivateDependencyModules != null)
 					{
-						foreach (UEBuildModule PrivateDependency in Module.PrivateDependencyModules)
+						foreach (UEBuildModule privateDependency in module.PrivateDependencyModules)
 						{
-							GatheredModule GatheredDependency = GatherModuleRecursively(PrivateDependency, GatheredModules);
-							if (GatheredDependency.Module.bHasVerse)
+							GatheredModule gatheredDependency = GatherModuleRecursively(privateDependency, gatheredModules);
+							if (gatheredDependency.Module.bHasVerse)
 							{
-								Gathered.PrivateVerseDependencies.Add($"{GatheredDependency.MountPointName}/{PrivateDependency.Name}");
+								gathered.PrivateVerseDependencies.Add($"{gatheredDependency.MountPointName}/{privateDependency.Name}");
 							}
-							Gathered.PrivateVerseDependencies.UnionWith(GatheredDependency.PublicVerseDependencies); // This is correct, private inherits public
+							gathered.PrivateVerseDependencies.UnionWith(gatheredDependency.PublicVerseDependencies); // This is correct, private inherits public
 						}
 					}
 				}
 			}
 
-			return Gathered;
+			return gathered;
 		}
 
 		/// <summary>
 		/// Create a Verse vproject file from a list of VNIModuleInfo
 		/// </summary>
-		static void WriteVNIProjectFile(FileReference FilePath, List<VNIModuleInfo> VNIModules)
+		static void WriteVNIProjectFile(FileReference filePath, List<VNIModuleInfo> vniModules)
 		{
 			// Make sure directory exists
-			DirectoryReference.CreateDirectory(FilePath.Directory);
+			DirectoryReference.CreateDirectory(filePath.Directory);
 
 			// Generate JSON
-			using (StreamWriter Writer = new(FilePath.FullName))
+			using (StreamWriter writer = new(filePath.FullName))
 			{
-				EpicGames.Core.JsonWriter OutJSON = new(Writer);
-				OutJSON.WriteObjectStart();
+				EpicGames.Core.JsonWriter outJSON = new(writer);
+				outJSON.WriteObjectStart();
 				{
-					OutJSON.WriteArrayStart("packages");
+					outJSON.WriteArrayStart("packages");
 					{
-						foreach (VNIModuleInfo Info in VNIModules)
+						foreach (VNIModuleInfo info in vniModules)
 						{
-							OutJSON.WriteObjectStart();
+							outJSON.WriteObjectStart();
 							{
-								OutJSON.WriteObjectStart("desc");
+								outJSON.WriteObjectStart("desc");
 								{
-									OutJSON.WriteValue("name", $"{Info.MountPointName}/{Info.ModuleName}");
-									OutJSON.WriteValue("publicName", $"{Info.PublicName}");
-									OutJSON.WriteValue("dirPath", Info.VerseDirectory.FullName);
-									OutJSON.WriteObjectStart("settings");
+									outJSON.WriteValue("name", $"{info.MountPointName}/{info.ModuleName}");
+									outJSON.WriteValue("publicName", $"{info.PublicName}");
+									outJSON.WriteValue("dirPath", info.VerseDirectory.FullName);
+									outJSON.WriteObjectStart("settings");
 									{
-										OutJSON.WriteValue("versePath", Info.VersePath);
-										OutJSON.WriteValue("verseScope", Info.VerseScope.ToString());
-										OutJSON.WriteArrayStart("dependencyPackages");
+										outJSON.WriteValue("versePath", info.VersePath);
+										outJSON.WriteValue("verseScope", info.VerseScope.ToString());
+										outJSON.WriteArrayStart("dependencyPackages");
 										{
-											foreach (string Dependency in Info.VerseDependencies)
+											foreach (string dependency in info.VerseDependencies)
 											{
-												OutJSON.WriteValue(Dependency);
+												outJSON.WriteValue(dependency);
 											}
 										}
-										OutJSON.WriteArrayEnd();
-										OutJSON.WriteValue("vniDestDir", Info.GeneratedCodeDirectory.FullName);
-										OutJSON.WriteValue("enableVNI", Info.EnableVNI);
+										outJSON.WriteArrayEnd();
+										outJSON.WriteValue("vniDestDir", info.GeneratedCodeDirectory.FullName);
+										outJSON.WriteValue("enableVNI", info.EnableVNI);
 									}
-									OutJSON.WriteObjectEnd();
+									outJSON.WriteObjectEnd();
 								}
-								OutJSON.WriteObjectEnd();
+								outJSON.WriteObjectEnd();
 
-								OutJSON.WriteValue("readOnly", true);
+								outJSON.WriteValue("readOnly", true);
 							}
-							OutJSON.WriteObjectEnd();
+							outJSON.WriteObjectEnd();
 						}
 					}
-					OutJSON.WriteArrayEnd();
+					outJSON.WriteArrayEnd();
 				}
-				OutJSON.WriteObjectEnd();
+				outJSON.WriteObjectEnd();
 			}
 		}
 
@@ -352,61 +352,61 @@ namespace UnrealBuildTool
 		/// </summary>
 		static FileReference GetVerseCompilerCmdPath()
 		{
-			string PlatformSubDir;
-			string ExecutableName;
+			string platformSubDir;
+			string executableName;
 			if (Environment.OSVersion.Platform == PlatformID.Win32NT)
 			{
-				PlatformSubDir = "Win64";
-				ExecutableName = "VerseCompilerCmd.exe";
+				platformSubDir = "Win64";
+				executableName = "VerseCompilerCmd.exe";
 			}
 			else if (Environment.OSVersion.Platform == PlatformID.MacOSX ||
 				RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
 			{
-				PlatformSubDir = "Mac";
-				ExecutableName = "VerseCompilerCmd";
+				platformSubDir = "Mac";
+				executableName = "VerseCompilerCmd";
 			}
 			else if (Environment.OSVersion.Platform == PlatformID.Unix)
 			{
-				PlatformSubDir = "Linux";
-				ExecutableName = "VerseCompilerCmd";
+				platformSubDir = "Linux";
+				executableName = "VerseCompilerCmd";
 			}
 			else
 			{
 				throw new BuildException("Unsupported platform {0}", Environment.OSVersion.Platform.ToString());
 			}
 
-			DirectoryReference BinariesDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries");
-			return FileReference.Combine(BinariesDirectory, PlatformSubDir, ExecutableName);
+			DirectoryReference binariesDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries");
+			return FileReference.Combine(binariesDirectory, platformSubDir, executableName);
 		}
 
 		/// <summary>
 		/// Returns the name of the file the VNI tool will write into a module's generated code directory.
 		/// </summary>
-		/// <param name="ModuleName">Module to return the output file name for</param>
-		static string GetGeneratedFileName(string ModuleName) => ModuleName + ".package.gen.cpp";
+		/// <param name="moduleName">Module to return the output file name for</param>
+		static string GetGeneratedFileName(string moduleName) => moduleName + ".package.gen.cpp";
 
-		public static void PrepopulateDirectoryCache(TargetMakefile Makefile)
+		public static void PrepopulateDirectoryCache(TargetMakefile makefile)
 		{
-			Parallel2.ForEach(Makefile.VNIModules, mi =>
+			Parallel2.ForEach(makefile.VNIModules, mi =>
 			{
 				DirectoryReference.CreateDirectory(mi.GeneratedCodeDirectory.Location);
 				mi.GeneratedCodeDirectory.PrepopulateCache(mi.EnableVNI ? [GetGeneratedFileName(mi.ModuleName)] : []);
 			});
 		}
 
-		static void ResetCachedVNIInfo(List<VNIModuleInfo> VNIModules)
+		static void ResetCachedVNIInfo(List<VNIModuleInfo> vniModules)
 		{
-			foreach (VNIModuleInfo ModuleInfo in VNIModules)
+			foreach (VNIModuleInfo moduleInfo in vniModules)
 			{
-				ModuleInfo.GeneratedCodeDirectory.ResetCachedInfo();
+				moduleInfo.GeneratedCodeDirectory.ResetCachedInfo();
 			}
 		}
 
-		public static void WaitForExecution(Task executionTask, TargetMakefile Makefile)
+		public static void WaitForExecution(Task executionTask, TargetMakefile makefile)
 		{
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan("VNIWait");
 			executionTask.Wait();
-			ResetCachedVNIInfo(Makefile.VNIModules);
+			ResetCachedVNIInfo(makefile.VNIModules);
 		}
 
 		/// <summary>
@@ -414,71 +414,71 @@ namespace UnrealBuildTool
 		/// Since the VNI tool performs extensive file date/manifest checking already we're not spending time here
 		/// determining if it should be run in the first place, but run it _always_
 		/// </summary>
-		public static void ExecuteVNITool(TargetMakefile Makefile, TargetDescriptor TargetDescriptor, ILogger Logger, bool resetDirectoryCache = true)
+		public static void ExecuteVNITool(TargetMakefile makefile, TargetDescriptor targetDescriptor, ILogger logger, bool resetDirectoryCache = true)
 		{
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan("VNI");
 
 			// Write vproject file
-			FileReference VNIProjectLocation = FileReference.Combine(Makefile.ProjectIntermediateDirectoryNoArch.ParentDirectory!, "VNI.vproject");
-			WriteVNIProjectFile(VNIProjectLocation, Makefile.VNIModules);
+			FileReference vniProjectLocation = FileReference.Combine(makefile.ProjectIntermediateDirectoryNoArch.ParentDirectory!, "VNI.vproject");
+			WriteVNIProjectFile(vniProjectLocation, makefile.VNIModules);
 
-			DirectoryReference BaseDir = Makefile.ExecutableFile.Directory;
-			string? RelativeBaseDir = UEBuildTarget.GetRelativeBaseDir(Makefile.ExecutableFile.Directory, TargetDescriptor.Platform);
-			if (RelativeBaseDir != null)
+			DirectoryReference baseDir = makefile.ExecutableFile.Directory;
+			string? relativeBaseDir = UEBuildTarget.GetRelativeBaseDir(makefile.ExecutableFile.Directory, targetDescriptor.Platform);
+			if (relativeBaseDir != null)
 			{
 				// Copy the logic from UEBuildTarget.SetupGlobalEnvironment ~ln 3645 that defines UE_RELATIVE_BASE_DIR to make the BaseDir relative to the Engine directory
 				// This ensures that the source file gathering can always use FPlatformProcess:BaseDir reliably since it has UE_RELATIVE_BASE_DIR baked in
-				BaseDir = DirectoryReference.Combine(Makefile.ExecutableFile.Directory, RelativeBaseDir);
+				baseDir = DirectoryReference.Combine(makefile.ExecutableFile.Directory, relativeBaseDir);
 			}
 
 			// We pass BaseDir to the tool, so the directory needs to exist.
-			DirectoryReference.CreateDirectory(BaseDir);
+			DirectoryReference.CreateDirectory(baseDir);
 
 			// Invoke the VNI tool
-			FileReference Path = GetVerseCompilerCmdPath();
+			FileReference path = GetVerseCompilerCmdPath();
 
 			System.Diagnostics.Stopwatch s = new();
 			s.Start();
-			string UseVerseBPVMArg = Makefile.bUseVerseBPVM ? " -useVerseBPVM" : "";
-			DateTime StartTimeUtc = DateTime.UtcNow;
-			int Result = RunExternalNativeExecutable(Path, $"\"{VNIProjectLocation}\" -module=VerseNativeInterfaceGen -basedir=\"{BaseDir}\"{UseVerseBPVMArg} -log", Logger);
-			if (Result != 0)
+			string useVerseBPVMArg = makefile.bUseVerseBPVM ? " -useVerseBPVM" : "";
+			DateTime startTimeUtc = DateTime.UtcNow;
+			int result = RunExternalNativeExecutable(path, $"\"{vniProjectLocation}\" -module=VerseNativeInterfaceGen -basedir=\"{baseDir}\"{useVerseBPVMArg} -log", logger);
+			if (result != 0)
 			{
-				Logger.LogError("error: VNI code generation for {Target} failed with exit code {ExitCode} (0x{ExitCodeHex})", TargetDescriptor.Name, Result, ((uint)Result).ToString("X8"));
+				logger.LogError("error: VNI code generation for {Target} failed with exit code {ExitCode} (0x{ExitCodeHex})", targetDescriptor.Name, result, ((uint)result).ToString("X8"));
 				// A signal exit (128+N) on Mac usually means the tool died without writing anything
 				// to stdout/stderr; the system crash reporter is then the best source of a callstack.
-				if (Result > 128 && RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+				if (result > 128 && RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
 				{
-					PrintMacCrashReports(Path, StartTimeUtc, Logger);
+					PrintMacCrashReports(path, startTimeUtc, logger);
 				}
 				throw new CompilationResultException(CompilationResult.OtherCompilationError);
 			}
 			// We need to reset the cache of all generated VNI files to force them to update now that we're done.
 			if (resetDirectoryCache)
 			{
-				ResetCachedVNIInfo(Makefile.VNIModules);
+				ResetCachedVNIInfo(makefile.VNIModules);
 			}
 			s.Stop();
-			Logger.LogInformation("VNI code generated for {Target} in {Time} seconds", TargetDescriptor.Name, s.Elapsed.TotalSeconds);
+			logger.LogInformation("VNI code generated for {Target} in {Time} seconds", targetDescriptor.Name, s.Elapsed.TotalSeconds);
 		}
 
-		public static Task RunVNIAsync(IEnumerable<UEBuildModuleCPP> ModulesToGenerateHeadersFor, TargetMakefile Makefile, TargetDescriptor TargetDescriptor, ILogger Logger, bool resetDirectoryCache = true)
+		public static Task RunVNIAsync(IEnumerable<UEBuildModuleCPP> modulesToGenerateHeadersFor, TargetMakefile makefile, TargetDescriptor targetDescriptor, ILogger logger, bool resetDirectoryCache = true)
 		{
 			return Task.Run(() =>
 			{
 				// Prepare cached data for VNI header generation
 				using (UbtTracer.StartActiveSpan("UHTExecution.SetupVNIModules()"))
 				{
-					SetupVNIModules(ModulesToGenerateHeadersFor, out Makefile.VNIModules);
+					SetupVNIModules(modulesToGenerateHeadersFor, out makefile.VNIModules);
 				}
 
 				// NOTE: Even in Gather mode, we need to run VNI to make sure the files exist for the static action graph to be setup correctly.  This is because VNI generates .cpp
 				// files that are injected as top level prerequisites.  If VNI only emitted included header files, we wouldn't need to run it during the Gather phase at all.
-				if (Makefile.VNIModules.Count > 0)
+				if (makefile.VNIModules.Count > 0)
 				{
 					using (UbtTracer.StartActiveSpan("ExternalExecution.ExecuteVNITool()"))
 					{
-						ExecuteVNITool(Makefile, TargetDescriptor, Logger, resetDirectoryCache);
+						ExecuteVNITool(makefile, targetDescriptor, logger, resetDirectoryCache);
 					}
 				}
 			});
@@ -489,77 +489,77 @@ namespace UnrealBuildTool
 		/// The system crash reporter writes a symbolicated report to Library/Logs/DiagnosticReports, which
 		/// is often the only record of a callstack on a build machine.
 		/// </summary>
-		static void PrintMacCrashReports(FileReference ExePath, DateTime StartTimeUtc, ILogger Logger)
+		static void PrintMacCrashReports(FileReference exePath, DateTime startTimeUtc, ILogger logger)
 		{
 			// The crash report is written asynchronously after the process dies; give it time to appear.
-			Logger.LogInformation("Pausing before checking for crash reports...");
+			logger.LogInformation("Pausing before checking for crash reports...");
 			System.Threading.Thread.Sleep(TimeSpan.FromSeconds(10));
 
-			string ProcessName = ExePath.GetFileNameWithoutAnyExtensions();
-			List<FileInfo> ReportFileInfos = MacCrashReportUtils.FindCrashReports(StartTimeUtc, ProcessName);
-			if (ReportFileInfos.Count == 0)
+			string processName = exePath.GetFileNameWithoutAnyExtensions();
+			List<FileInfo> reportFileInfos = MacCrashReportUtils.FindCrashReports(startTimeUtc, processName);
+			if (reportFileInfos.Count == 0)
 			{
-				Logger.LogInformation("No crash reports found for {ProcessName} in Library/Logs/DiagnosticReports", ProcessName);
+				logger.LogInformation("No crash reports found for {ProcessName} in Library/Logs/DiagnosticReports", processName);
 				return;
 			}
 
-			MacCrashReportUtils.LogCrashReports(ReportFileInfos, Logger);
+			MacCrashReportUtils.LogCrashReports(reportFileInfos, logger);
 		}
 
 		/// <summary>
 		/// Run an external native executable (and capture the output), given the executable path and the commandline.
 		/// </summary>
-		public static int RunExternalNativeExecutable(FileReference ExePath, string Commandline, ILogger Logger)
+		public static int RunExternalNativeExecutable(FileReference exePath, string commandline, ILogger logger)
 		{
-			Logger.LogDebug("RunExternalExecutable {ExePathFullName} {Commandline}", ExePath.FullName, Commandline);
+			logger.LogDebug("RunExternalExecutable {ExePathFullName} {Commandline}", exePath.FullName, commandline);
 
-			using LogEventParser Parser = new(Logger);
-			Parser.AddMatchers(LogMatcherCollections.UBTMatchers);
-			object ParserLock = new();
+			using LogEventParser parser = new(logger);
+			parser.AddMatchers(LogMatcherCollections.UBTMatchers);
+			object parserLock = new();
 
 			void PrintProcessOutput(DataReceivedEventArgs Event)
 			{
 				// DataReceivedEventHandler fires with null when the stream closes; ignore those.
 				if (!String.IsNullOrEmpty(Event.Data))
 				{
-					lock (ParserLock)
+					lock (parserLock)
 					{
-						Parser.WriteLine(Event.Data);
+						parser.WriteLine(Event.Data);
 					}
 				}
 			}
 
-			using Process GameProcess = new();
-			GameProcess.StartInfo.FileName = ExePath.FullName;
-			GameProcess.StartInfo.Arguments = Commandline;
-			GameProcess.StartInfo.UseShellExecute = false;
-			GameProcess.StartInfo.RedirectStandardOutput = true;
-			GameProcess.StartInfo.RedirectStandardError = true;
-			GameProcess.OutputDataReceived += (s, e) => PrintProcessOutput(e);
-			GameProcess.ErrorDataReceived += (s, e) => PrintProcessOutput(e);
-			GameProcess.Start();
-			GameProcess.BeginOutputReadLine();
-			GameProcess.BeginErrorReadLine();
-			GameProcess.WaitForExit();
+			using Process gameProcess = new();
+			gameProcess.StartInfo.FileName = exePath.FullName;
+			gameProcess.StartInfo.Arguments = commandline;
+			gameProcess.StartInfo.UseShellExecute = false;
+			gameProcess.StartInfo.RedirectStandardOutput = true;
+			gameProcess.StartInfo.RedirectStandardError = true;
+			gameProcess.OutputDataReceived += (s, e) => PrintProcessOutput(e);
+			gameProcess.ErrorDataReceived += (s, e) => PrintProcessOutput(e);
+			gameProcess.Start();
+			gameProcess.BeginOutputReadLine();
+			gameProcess.BeginErrorReadLine();
+			gameProcess.WaitForExit();
 
 			// Flush any buffered (e.g. incomplete multi-line match) output before the parser is disposed,
 			// so crash/assert tail output from the child process is not lost.
-			lock (ParserLock)
+			lock (parserLock)
 			{
-				Parser.Flush();
+				parser.Flush();
 			}
 
-			return GameProcess.ExitCode;
+			return gameProcess.ExitCode;
 		}
 
 		/// <summary>
 		/// If a module _could_ have VNI - we cannot allow it to have an earlier loading phase than `Solaris` or `VerseNative`, because 
 		/// we rely on those being initialized first and having their `StartupModule` procs called so that they can correctly register and load the packages of VNI plugins.
 		/// </summary>
-		static bool IsVNIModuleInUnsupportedPhase(in string ModuleName, ModuleLoadingPhase Phase)
+		static bool IsVNIModuleInUnsupportedPhase(in string moduleName, ModuleLoadingPhase phase)
 		{
 			// We allow certain modules through no matter what phase they are in.
-			switch (ModuleName)
+			switch (moduleName)
 			{
 				case "Solaris":
 				case "VerseNative":
@@ -571,7 +571,7 @@ namespace UnrealBuildTool
 			}
 
 			// Note: ModuleLoadingPhase enum is not in numeric order so we must list out the invalid phases manually.
-			switch (Phase)
+			switch (phase)
 			{
 				case ModuleLoadingPhase.EarliestPossible:
 				case ModuleLoadingPhase.PostConfigInit:

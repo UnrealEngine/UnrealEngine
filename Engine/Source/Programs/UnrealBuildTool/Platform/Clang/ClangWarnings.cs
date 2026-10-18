@@ -9,22 +9,22 @@ namespace UnrealBuildTool
 {
 	internal static class ClangWarnings
 	{
-		internal static void GetWarnings(CppCompileEnvironment CompileEnvironment, VersionNumber ClangVersion, List<string> Arguments, bool bIsEpicClang = false)
+		internal static void GetWarnings(CppCompileEnvironment compileEnvironment, VersionNumber clangVersion, List<string> arguments, bool bIsEpicClang = false)
 		{
-			Arguments.AddRange(CompileEnvironment.CppCompileWarnings.GenerateWarningCommandLineArgs(CompileEnvironment, typeof(ClangToolChain), ClangVersion));
+			arguments.AddRange(compileEnvironment.CppCompileWarnings.GenerateWarningCommandLineArgs(compileEnvironment, typeof(ClangToolChain), clangVersion));
 
 			if (bIsEpicClang)
 			{
-				Arguments.AddRange(CompileEnvironment.CppCompileWarnings.GenerateEpicClangWarningCommandLineArgs(CompileEnvironment, ClangVersion));
+				arguments.AddRange(compileEnvironment.CppCompileWarnings.GenerateEpicClangWarningCommandLineArgs(compileEnvironment, clangVersion));
 			}
 		}
 
-		internal static void GetHeaderDisabledWarnings(List<string> Arguments)
+		internal static void GetHeaderDisabledWarnings(List<string> arguments)
 		{
 			// This warning was to catch #pragma once inside a source file.
 			// If we're compiling a header directly, we should always have the pragma once, so we need to ignore this warning.
-			Arguments.Add("-Wno-pragma-once-outside-header");
-			Arguments.Add("-Wno-#pragma-messages");
+			arguments.Add("-Wno-pragma-once-outside-header");
+			arguments.Add("-Wno-#pragma-messages");
 		}
 
 		static readonly ConcurrentDictionary<FileReference, HashSet<string>> s_validClangCheckers = [];

@@ -10,15 +10,15 @@ namespace UnrealBuildTool;
 /// </summary>
 internal sealed class NullActionGraphBuilder : IActionGraphBuilder
 {
-	private readonly ILogger Logger;
+	private readonly ILogger _logger;
 	private readonly FileHashCache? _fileHashCache;
 
 	/// <summary>
 	/// Constructor
 	/// </summary>
-	public NullActionGraphBuilder(ILogger InLogger, FileHashCache? fileHashCache = null)
+	public NullActionGraphBuilder(ILogger inLogger, FileHashCache? fileHashCache = null)
 	{
-		Logger = InLogger;
+		_logger = inLogger;
 		_fileHashCache = fileHashCache;
 	}
 
@@ -33,11 +33,11 @@ internal sealed class NullActionGraphBuilder : IActionGraphBuilder
 		if (_fileHashCache != null)
 		{
 			// API is silly, we can discard the task because we pass `allowAsync: false`.
-			_ = _fileHashCache.WriteFileIfChangedAsync(FileItem, Contents, Logger, allowAsync: false);
+			_ = _fileHashCache.WriteFileIfChangedAsync(FileItem, Contents, _logger, allowAsync: false);
 		}
 		else
 		{
-			Utils.WriteFileIfChanged(FileItem, Contents, Logger);
+			Utils.WriteFileIfChanged(FileItem, Contents, _logger);
 		}
 	}
 
@@ -47,11 +47,11 @@ internal sealed class NullActionGraphBuilder : IActionGraphBuilder
 		if (_fileHashCache != null)
 		{
 			// API is silly, we can discard the task because we pass `allowAsync: false`.
-			_ = _fileHashCache.WriteFileIfChangedAsync(FileItem, ContentLines, Logger, allowAsync: false);
+			_ = _fileHashCache.WriteFileIfChangedAsync(FileItem, ContentLines, _logger, allowAsync: false);
 		}
 		else
 		{
-			Utils.WriteFileIfChanged(FileItem, ContentLines, Logger);
+			Utils.WriteFileIfChanged(FileItem, ContentLines, _logger);
 		}
 	}
 

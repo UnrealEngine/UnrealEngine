@@ -25,15 +25,15 @@ namespace UnrealBuildTool
 			public string LibDir;
 			public string SystemLibDir;
 
-			public WindowsArchInfo(string ToolChain, string LibDir, string SystemLibDir)
+			public WindowsArchInfo(string toolChain, string libDir, string systemLibDir)
 			{
-				this.ToolChain = ToolChain;
-				this.LibDir = LibDir;
-				this.SystemLibDir = SystemLibDir;
+				ToolChain = toolChain;
+				LibDir = libDir;
+				SystemLibDir = systemLibDir;
 			}
 		}
 
-		private static readonly IReadOnlyDictionary<UnrealArch, WindowsArchInfo> WindowsToolchainArchitectures = new Dictionary<UnrealArch, WindowsArchInfo>()
+		private static readonly IReadOnlyDictionary<UnrealArch, WindowsArchInfo> s_windowsToolchainArchitectures = new Dictionary<UnrealArch, WindowsArchInfo>()
 		{
 			{ UnrealArch.Arm64,         new WindowsArchInfo("arm64", "arm64", "arm64") },
 			{ UnrealArch.Arm64ec,       new WindowsArchInfo("arm64", "x64", "arm64") },
@@ -47,9 +47,9 @@ namespace UnrealBuildTool
 		{
 			get
 			{
-				if (WindowsToolchainArchitectures.ContainsKey(this))
+				if (s_windowsToolchainArchitectures.ContainsKey(this))
 				{
-					return WindowsToolchainArchitectures[this].ToolChain;
+					return s_windowsToolchainArchitectures[this].ToolChain;
 				}
 
 				throw new BuildException($"Unknown architecture {ToString()} passed to UnrealArch.WindowsToolChain");
@@ -63,9 +63,9 @@ namespace UnrealBuildTool
 		{
 			get
 			{
-				if (WindowsToolchainArchitectures.ContainsKey(this))
+				if (s_windowsToolchainArchitectures.ContainsKey(this))
 				{
-					return WindowsToolchainArchitectures[this].LibDir;
+					return s_windowsToolchainArchitectures[this].LibDir;
 				}
 
 				throw new BuildException($"Unknown architecture {ToString()} passed to UnrealArch.WindowsLibDir");
@@ -79,9 +79,9 @@ namespace UnrealBuildTool
 		{
 			get
 			{
-				if (WindowsToolchainArchitectures.ContainsKey(this))
+				if (s_windowsToolchainArchitectures.ContainsKey(this))
 				{
-					return WindowsToolchainArchitectures[this].SystemLibDir;
+					return s_windowsToolchainArchitectures[this].SystemLibDir;
 				}
 
 				throw new BuildException($"Unknown architecture {ToString()} passed to UnrealArch.WindowsSystemLibDir");
@@ -95,9 +95,9 @@ namespace UnrealBuildTool
 		{
 			get
 			{
-				if (WindowsToolchainArchitectures.ContainsKey(this))
+				if (s_windowsToolchainArchitectures.ContainsKey(this))
 				{
-					return WindowsToolchainArchitectures[this].ToolChain;
+					return s_windowsToolchainArchitectures[this].ToolChain;
 				}
 
 				throw new BuildException($"Unknown architecture {ToString()} passed to UnrealArch.WindowsName");
@@ -235,7 +235,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The target rules which owns this object. Used to resolve some properties.
 		/// </summary>
-		readonly TargetRules Target;
+		readonly TargetRules _target;
 
 		/// <summary>
 		/// If enabled will set the ProductVersion embeded in windows executables and dlls to contain BUILT_FROM_CHANGELIST and BuildVersion
@@ -248,10 +248,10 @@ namespace UnrealBuildTool
 		[CommandLine("-NoSetResourceVersions", Value = "false")]
 		public bool bSetResourceVersions
 		{
-			get => bSetResourceVersionPrivate ?? Target.bPrecompile || Target.Configuration == UnrealTargetConfiguration.Shipping;
-			set => bSetResourceVersionPrivate = value;
+			get => _bSetResourceVersionPrivate ?? _target.bPrecompile || _target.Configuration == UnrealTargetConfiguration.Shipping;
+			set => _bSetResourceVersionPrivate = value;
 		}
-		private bool? bSetResourceVersionPrivate = null;
+		private bool? _bSetResourceVersionPrivate = null;
 
 		/// <summary>
 		/// If enabled, resource files will be shared between Modular target dlls for non-formal builds rather than linking in different resources to each dll.
@@ -260,10 +260,10 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool bSharedResourceFiles
 		{
-			get => bSharedResourceFilesPrivate ?? Target.LinkType != TargetLinkType.Monolithic && !Target.bFormalBuild;
-			set => bSharedResourceFilesPrivate = value;
+			get => _bSharedResourceFilesPrivate ?? _target.LinkType != TargetLinkType.Monolithic && !_target.bFormalBuild;
+			set => _bSharedResourceFilesPrivate = value;
 		}
-		private bool? bSharedResourceFilesPrivate = null;
+		private bool? _bSharedResourceFilesPrivate = null;
 
 		/// <summary>
 		/// If -PGOOptimize is specified but the linker flags have changed since the last -PGOProfile, this will emit a warning and build without PGO instead of failing during link with LNK1268. 
@@ -466,24 +466,24 @@ namespace UnrealBuildTool
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "TargetWindowsVersion")]
 		public int TargetWindowsVersion
 		{
-			get => TargetWindowsVersionPrivate ?? GetTargetVersionFromPlatformSDK();
-			set => TargetWindowsVersionPrivate = value;
+			get => _targetWindowsVersionPrivate ?? GetTargetVersionFromPlatformSDK();
+			set => _targetWindowsVersionPrivate = value;
 		}
-		private int? TargetWindowsVersionPrivate = null;
+		private int? _targetWindowsVersionPrivate = null;
 		private int GetTargetVersionFromPlatformSDK()
 		{
 			// due to some reflection property walking, this can actually be called with a non-Windows platform
 			// in which case, just use Win7. This should never matter (but it's hard to skip due to reflection causing it)
-			if (!Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
+			if (!_target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 			{
 				return 0x601;
 			}
 
 			// @todo some MS platforms are setting this hardcoded, they could move to their SDK.json
-			string Key = Architecture.bIsX64 ? "MinimumWindowsX64TargetVersion" : "MinimumWindowsArm64TargetVersion";
-			UEBuildPlatformSDK SDK = UEBuildPlatformSDK.GetSDKForPlatform(Target.Platform.ToString())!;
+			string key = Architecture.bIsX64 ? "MinimumWindowsX64TargetVersion" : "MinimumWindowsArm64TargetVersion";
+			UEBuildPlatformSDK sdk = UEBuildPlatformSDK.GetSDKForPlatform(_target.Platform.ToString())!;
 			// the string in the .json will be eg. 0x601, so convert the string from hex
-			return Convert.ToInt32(SDK.GetRequiredVersionFromConfig(Key), 16);
+			return Convert.ToInt32(sdk.GetRequiredVersionFromConfig(key), 16);
 		}
 
 		/// <summary>
@@ -494,10 +494,10 @@ namespace UnrealBuildTool
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "TargetWindowsMinorVersion")]
 		public int TargetWindowsMinorVersion
 		{
-			get => TargetWindowsMinorVersionPrivate ?? (TargetWindowsVersion << 16);
-			set => TargetWindowsMinorVersionPrivate = value;
+			get => _targetWindowsMinorVersionPrivate ?? (TargetWindowsVersion << 16);
+			set => _targetWindowsMinorVersionPrivate = value;
 		}
-		private int? TargetWindowsMinorVersionPrivate = null;
+		private int? _targetWindowsMinorVersionPrivate = null;
 
 		/// <summary>
 		/// Enable PIX debugging (automatically disabled in Shipping and Test configs)
@@ -629,10 +629,10 @@ namespace UnrealBuildTool
 		[CommandLine("-Strict")]
 		public bool bStrictConformanceMode
 		{
-			get => bStrictConformanceModePrivate ?? Target.DefaultBuildSettings >= BuildSettingsVersion.V4;
-			set => bStrictConformanceModePrivate = value;
+			get => _bStrictConformanceModePrivate ?? _target.DefaultBuildSettings >= BuildSettingsVersion.V4;
+			set => _bStrictConformanceModePrivate = value;
 		}
-		private bool? bStrictConformanceModePrivate;
+		private bool? _bStrictConformanceModePrivate;
 
 		/// <summary>
 		/// Enables updated __cplusplus macro (/Zc:__cplusplus).
@@ -697,15 +697,15 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		public int? StructMemberAlignment
 		{
-			get => bStructMemberAlignmentPrivateSet ? StructMemberAlignmentPrivate : ((Target.DefaultBuildSettings < BuildSettingsVersion.V9) ? 8 : null);
+			get => _bStructMemberAlignmentPrivateSet ? _structMemberAlignmentPrivate : ((_target.DefaultBuildSettings < BuildSettingsVersion.V9) ? 8 : null);
 			set
 			{
-				StructMemberAlignmentPrivate = value;
-				bStructMemberAlignmentPrivateSet = true;
+				_structMemberAlignmentPrivate = value;
+				_bStructMemberAlignmentPrivateSet = true;
 			}
 		}
-		private int? StructMemberAlignmentPrivate;
-		private bool bStructMemberAlignmentPrivateSet;
+		private int? _structMemberAlignmentPrivate;
+		private bool _bStructMemberAlignmentPrivateSet;
 
 		/// <summary>
 		/// Whether to request the linker create a stripped pdb file as part of the build.
@@ -809,30 +809,30 @@ namespace UnrealBuildTool
 		[ReadOnlyWrapperIgnore]
 		public bool bCreateHotPatchableImage
 		{
-			get => bCreateHotPatchableImagePrivate ?? Target.bWithLiveCoding;
-			set => bCreateHotPatchableImagePrivate = value;
+			get => _bCreateHotPatchableImagePrivate ?? _target.bWithLiveCoding;
+			set => _bCreateHotPatchableImagePrivate = value;
 		}
-		private bool? bCreateHotPatchableImagePrivate;
+		private bool? _bCreateHotPatchableImagePrivate;
 
 		/// <summary>
 		/// Strip unreferenced symbols (/OPT:REF)
 		/// </summary>
 		public bool bStripUnreferencedSymbols
 		{
-			get => bStripUnreferencedSymbolsPrivate ?? ((Target.Configuration == UnrealTargetConfiguration.Test || Target.Configuration == UnrealTargetConfiguration.Shipping) && !Target.bWithLiveCoding);
-			set => bStripUnreferencedSymbolsPrivate = value;
+			get => _bStripUnreferencedSymbolsPrivate ?? ((_target.Configuration == UnrealTargetConfiguration.Test || _target.Configuration == UnrealTargetConfiguration.Shipping) && !_target.bWithLiveCoding);
+			set => _bStripUnreferencedSymbolsPrivate = value;
 		}
-		private bool? bStripUnreferencedSymbolsPrivate;
+		private bool? _bStripUnreferencedSymbolsPrivate;
 
 		/// <summary>
 		/// Merge identical COMDAT sections together (/OPT:ICF)
 		/// </summary>
 		public bool bMergeIdenticalCOMDATs
 		{
-			get => bMergeIdenticalCOMDATsPrivate ?? ((Target.Configuration == UnrealTargetConfiguration.Test || Target.Configuration == UnrealTargetConfiguration.Shipping) && !Target.bWithLiveCoding);
-			set => bMergeIdenticalCOMDATsPrivate = value;
+			get => _bMergeIdenticalCOMDATsPrivate ?? ((_target.Configuration == UnrealTargetConfiguration.Test || _target.Configuration == UnrealTargetConfiguration.Shipping) && !_target.bWithLiveCoding);
+			set => _bMergeIdenticalCOMDATsPrivate = value;
 		}
-		private bool? bMergeIdenticalCOMDATsPrivate;
+		private bool? _bMergeIdenticalCOMDATsPrivate;
 
 		/// <summary>
 		/// Write the PE image checksum (/RELEASE) for all non-incremental links, not just Shipping. Windows only verifies the
@@ -845,10 +845,10 @@ namespace UnrealBuildTool
 		[CommandLine("-NoSetImageChecksum", Value = "false")]
 		public bool bSetImageChecksum
 		{
-			get => bSetImageChecksumPrivate ?? (Target.Platform == UnrealTargetPlatform.Win64);
-			set => bSetImageChecksumPrivate = value;
+			get => _bSetImageChecksumPrivate ?? (_target.Platform == UnrealTargetPlatform.Win64);
+			set => _bSetImageChecksumPrivate = value;
 		}
-		private bool? bSetImageChecksumPrivate;
+		private bool? _bSetImageChecksumPrivate;
 
 		/// <summary>
 		/// Whether to put global symbols in their own sections (/Gw), allowing the linker to discard any that are unused.
@@ -919,7 +919,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The Visual C++ environment to use for this target. Only initialized after all the target settings are finalized, in ValidateTarget().
 		/// </summary>
-		internal VCEnvironment? Environment;
+		internal VCEnvironment? _environment;
 
 		/// <summary>
 		/// Directory containing the NETFXSDK
@@ -930,10 +930,10 @@ namespace UnrealBuildTool
 		{
 			get
 			{
-				DirectoryReference? NetFxSdkDir;
-				if (OperatingSystem.IsWindows() && MicrosoftPlatformSDK.TryGetNetFxSdkInstallDir(out NetFxSdkDir))
+				DirectoryReference? netFxSdkDir;
+				if (OperatingSystem.IsWindows() && MicrosoftPlatformSDK.TryGetNetFxSdkInstallDir(out netFxSdkDir))
 				{
-					return NetFxSdkDir.FullName;
+					return netFxSdkDir.FullName;
 				}
 				return null;
 			}
@@ -943,12 +943,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Directory containing the DIA SDK
 		/// </summary>
-		public string? DiaSdkDir => MicrosoftPlatformSDK.FindDiaSdkDirs(Environment!.ToolChain).Select(x => x.FullName).FirstOrDefault();
+		public string? DiaSdkDir => MicrosoftPlatformSDK.FindDiaSdkDirs(_environment!.ToolChain).Select(x => x.FullName).FirstOrDefault();
 
 		/// <summary>
 		/// Directory containing the IDE package (Professional, Community, etc...)
 		/// </summary>
-		public string? IDEDir => MicrosoftPlatformSDK.FindVisualStudioInstallations(Environment!.ToolChain, Target.Logger)
+		public string? IDEDir => MicrosoftPlatformSDK.FindVisualStudioInstallations(_environment!.ToolChain, _target.Logger)
 			.Select(x => x.BaseDir.FullName)
 			.FirstOrDefault();
 
@@ -964,13 +964,13 @@ namespace UnrealBuildTool
 		/// Directory containing ThirdParty DirectX libs
 		/// </summary>
 		[Obsolete("The bundled DirectX import libraries have been removed; link Windows SDK libraries by name via PublicSystemLibraries instead")]
-		public string DirectXLibDir => Path.Combine(DirectXDir, "Lib", Target.Architecture.WindowsLibDir) + "/";
+		public string DirectXLibDir => Path.Combine(DirectXDir, "Lib", _target.Architecture.WindowsLibDir) + "/";
 
 		/// <summary>
 		/// Directory containing ThirdParty DirectX dlls
 		/// </summary>
 		[Obsolete("Use Path.Combine(Target.UEThirdPartyBinariesDirectory, \"Windows\", \"DirectX\", Target.Architecture.WindowsLibDir) instead")]
-		public string DirectXDllDir => Path.Combine(Unreal.EngineDirectory.FullName, "Binaries", "ThirdParty", "Windows", "DirectX", Target.Architecture.WindowsLibDir) + "/";
+		public string DirectXDllDir => Path.Combine(Unreal.EngineDirectory.FullName, "Binaries", "ThirdParty", "Windows", "DirectX", _target.Architecture.WindowsLibDir) + "/";
 
 		/// <summary>
 		/// When using a Visual Studio compiler, returns the version name as a string
@@ -1008,10 +1008,10 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="Target">The target rules which owns this object</param>
-		internal WindowsTargetRules(TargetRules Target)
+		/// <param name="target">The target rules which owns this object</param>
+		internal WindowsTargetRules(TargetRules target)
 		{
-			this.Target = Target;
+			_target = target;
 		}
 	}
 
@@ -1038,20 +1038,20 @@ namespace UnrealBuildTool
 		[Obsolete("Deprecated in UE 6.0 - mis-spelled, use ToolChainVersion.")]
 		public string? ToolchainVerison => Inner.ToolchainVersion;
 
-		internal VCEnvironment? Environment => Inner.Environment;
+		internal VCEnvironment? Environment => Inner._environment;
 
 		/// <inheritdoc cref="VCEnvironment.CompilerDir"/>
-		public string? CompilerDir => Inner.Environment?.CompilerDir.FullName ?? null;
+		public string? CompilerDir => Inner._environment?.CompilerDir.FullName ?? null;
 
 		/// <inheritdoc cref="VCEnvironment.ToolChainDir"/>
-		public string? ToolChainDir => Inner.Environment?.ToolChainDir.FullName ?? null;
+		public string? ToolChainDir => Inner._environment?.ToolChainDir.FullName ?? null;
 		
 		// Legacy: Read-only wrapper has historically been differently-cased, don't break public API.
 		/// <inheritdoc cref="WindowsTargetRules.ToolchainVersion"/>
-		public string? ToolChainVersion => Inner.Environment?.ToolChainVersion.ToString() ?? null;
+		public string? ToolChainVersion => Inner._environment?.ToolChainVersion.ToString() ?? null;
 
 		/// <inheritdoc cref="VCEnvironment.WindowsSdkDir"/>
-		public string? WindowsSdkDir => Inner.Environment?.WindowsSdkDir.ToString() ?? null;
+		public string? WindowsSdkDir => Inner._environment?.WindowsSdkDir.ToString() ?? null;
 
 #pragma warning restore CS1591
 		#endregion
@@ -1061,22 +1061,22 @@ namespace UnrealBuildTool
 	/// Information about a particular Visual Studio package
 	/// </summary>
 	[DebuggerDisplay("{Id},{Version}")]
-	record VisualStudioPackage(string id, Version version, bool isExtension)
+	record VisualStudioPackage(string Id, Version Version, bool IsExtension)
 	{
 		/// <summary>
 		/// General package identifier
 		/// </summary>
-		public string Id { get; } = id;
+		public string Id { get; } = Id;
 
 		/// <summary>
 		/// Version of the package
 		/// </summary>
-		public Version Version { get; } = version;
+		public Version Version { get; } = Version;
 
 		/// <summary>
 		/// Whether the package refers to an external extension
 		/// </summary>
-		public bool IsExtension { get; } = isExtension;
+		public bool IsExtension { get; } = IsExtension;
 	}
 
 	/// <summary>
@@ -1153,23 +1153,23 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="InPlatform">Creates a windows platform with the given enum value</param>
-		/// <param name="InSDK">The installed Windows SDK</param>
-		/// <param name="InLogger">Logger instance</param>
-		public WindowsPlatform(UnrealTargetPlatform InPlatform, MicrosoftPlatformSDK InSDK, ILogger InLogger)
-			: this(InPlatform, InSDK, new WindowsArchitectureConfig(), InLogger)
+		/// <param name="inPlatform">Creates a windows platform with the given enum value</param>
+		/// <param name="inSDK">The installed Windows SDK</param>
+		/// <param name="inLogger">Logger instance</param>
+		public WindowsPlatform(UnrealTargetPlatform inPlatform, MicrosoftPlatformSDK inSDK, ILogger inLogger)
+			: this(inPlatform, inSDK, new WindowsArchitectureConfig(), inLogger)
 		{
 		}
 
 		/// <summary>
 		/// Constructor that takes an archConfig (for use by subclasses)
 		/// </summary>
-		/// <param name="InPlatform">Creates a windows platform with the given enum value</param>
-		/// <param name="InSDK">The installed Windows SDK</param>
-		/// <param name="ArchConfig">Achitecture configuration</param>
-		/// <param name="InLogger">Logger instance</param>
-		public WindowsPlatform(UnrealTargetPlatform InPlatform, MicrosoftPlatformSDK InSDK, UnrealArchitectureConfig ArchConfig, ILogger InLogger)
-			: base(InPlatform, InSDK, ArchConfig, InLogger)
+		/// <param name="inPlatform">Creates a windows platform with the given enum value</param>
+		/// <param name="inSDK">The installed Windows SDK</param>
+		/// <param name="archConfig">Achitecture configuration</param>
+		/// <param name="inLogger">Logger instance</param>
+		public WindowsPlatform(UnrealTargetPlatform inPlatform, MicrosoftPlatformSDK inSDK, UnrealArchitectureConfig archConfig, ILogger inLogger)
+			: base(inPlatform, inSDK, archConfig, inLogger)
 		{
 		}
 		/// <summary>
@@ -1392,19 +1392,19 @@ namespace UnrealBuildTool
 			if (OperatingSystem.IsWindows())
 			{
 				// CompilerVersion is replaced with the concrete value below, so record whether a version was requested
-				string? RequestedCompilerVersion = Target.WindowsPlatform.CompilerVersion;
+				string? requestedCompilerVersion = Target.WindowsPlatform.CompilerVersion;
 
 				// Initialize the VC environment for the target, and set all the version numbers to the concrete values we chose
-				Target.WindowsPlatform.Environment = CreateVCEnvironment(Target);
+				Target.WindowsPlatform._environment = CreateVCEnvironment(Target);
 
 				// pull some things from it
-				Target.WindowsPlatform.Compiler = Target.WindowsPlatform.Environment.Compiler;
-				Target.WindowsPlatform.CompilerVersion = Target.WindowsPlatform.Environment.CompilerVersion.ToString();
-				Target.WindowsPlatform.ToolChain = Target.WindowsPlatform.Environment.ToolChain;
-				Target.WindowsPlatform.ToolchainVersion = Target.WindowsPlatform.Environment.ToolChainVersion.ToString();
-				Target.WindowsPlatform.WindowsSdkVersion = Target.WindowsPlatform.Environment.WindowsSdkVersion.ToString();
+				Target.WindowsPlatform.Compiler = Target.WindowsPlatform._environment.Compiler;
+				Target.WindowsPlatform.CompilerVersion = Target.WindowsPlatform._environment.CompilerVersion.ToString();
+				Target.WindowsPlatform.ToolChain = Target.WindowsPlatform._environment.ToolChain;
+				Target.WindowsPlatform.ToolchainVersion = Target.WindowsPlatform._environment.ToolChainVersion.ToString();
+				Target.WindowsPlatform.WindowsSdkVersion = Target.WindowsPlatform._environment.WindowsSdkVersion.ToString();
 
-				ValidateToolchainVersion(Target, RequestedCompilerVersion);
+				ValidateToolchainVersion(Target, requestedCompilerVersion);
 
 				VersionNumber headerUnitsVersion = new(14, 51, 36246);
 				if (Target.bUseHeaderUnitsForPch && Target.WindowsPlatform.Compiler.IsClang())
@@ -1412,9 +1412,9 @@ namespace UnrealBuildTool
 					Logger.LogInformation("Header units can only be used with the MSVC toolchain");
 					Target.bUseHeaderUnitsForPch = false;
 				}
-				else if (Target.bUseHeaderUnitsForPch && Target.WindowsPlatform.Environment.CompilerVersion < headerUnitsVersion)
+				else if (Target.bUseHeaderUnitsForPch && Target.WindowsPlatform._environment.CompilerVersion < headerUnitsVersion)
 				{
-					Logger.LogInformation("Compiler {Compiler} version {CompilerVersion} is too old to enable header units (requires {HeaderUnitsVersion} or newer)", Target.WindowsPlatform.Compiler, Target.WindowsPlatform.Environment.CompilerVersion, headerUnitsVersion);
+					Logger.LogInformation("Compiler {Compiler} version {CompilerVersion} is too old to enable header units (requires {HeaderUnitsVersion} or newer)", Target.WindowsPlatform.Compiler, Target.WindowsPlatform._environment.CompilerVersion, headerUnitsVersion);
 					Target.bUseHeaderUnitsForPch = false;
 				}
 				else if (Target.bUseHeaderUnitsForPch && Target.bAllowLTCG)
@@ -1435,141 +1435,141 @@ namespace UnrealBuildTool
 
 			if (Target.WindowsPlatform.ManifestFile == null)
 			{
-				string Suffix = Target.Platform.ToString();
+				string suffix = Target.Platform.ToString();
 				switch (Target.Type)
 				{
 					case TargetType.Game:
 					case TargetType.Client:
 						if (Target.WindowsPlatform.bForceHighDPIInGameMode)
 						{
-							Suffix += "-dpiaware";
+							suffix += "-dpiaware";
 						}
 						break;
 				}
 				if (Target.Platform == UnrealTargetPlatform.Win64 && !Target.Architecture.bIsX64)
 				{
-					Suffix += "-arm64";
+					suffix += "-arm64";
 				}
-				Target.WindowsPlatform.ManifestFile = FileReference.Combine(Unreal.EngineDirectory, "Build", "Windows", "Resources", String.Format("Default-{0}.manifest", Suffix)).FullName;
+				Target.WindowsPlatform.ManifestFile = FileReference.Combine(Unreal.EngineDirectory, "Build", "Windows", "Resources", String.Format("Default-{0}.manifest", suffix)).FullName;
 			}
 		}
 
 		/// <summary>
 		/// Validate if a precompiled engine compiler is compatitable with the currently used compiler
 		/// </summary>
-		/// <param name="EngineCompiler"></param>
-		/// <param name="EngineCompilerVersion"></param>
-		/// <param name="CurrentCompiler"></param>
-		/// <param name="CurrentCompilerVersion"></param>
+		/// <param name="engineCompiler"></param>
+		/// <param name="engineCompilerVersion"></param>
+		/// <param name="currentCompiler"></param>
+		/// <param name="currentCompilerVersion"></param>
 		/// <exception cref="BuildLogEventException"></exception>
-		public static void ValidateToolchainVersion(WindowsCompiler EngineCompiler, VersionNumber? EngineCompilerVersion, WindowsCompiler CurrentCompiler, VersionNumber? CurrentCompilerVersion)
+		public static void ValidateToolchainVersion(WindowsCompiler engineCompiler, VersionNumber? engineCompilerVersion, WindowsCompiler currentCompiler, VersionNumber? currentCompilerVersion)
 		{
 			// Check for incompatible compilers
-			if (EngineCompiler.IsMSVC() != CurrentCompiler.IsMSVC()
-				|| (EngineCompiler.IsClang() && CurrentCompiler.IsClang() && EngineCompiler != CurrentCompiler))
+			if (engineCompiler.IsMSVC() != currentCompiler.IsMSVC()
+				|| (engineCompiler.IsClang() && currentCompiler.IsClang() && engineCompiler != currentCompiler))
 			{
 				throw new BuildLogEventException(
 					"The {Compiler} compiler cannot be used with this installed (Launcher/binary) engine, which was built with {EngineCompiler}. " +
 					"The precompiled engine binaries are not binary-compatible with it, so project and editor modules must be built with a matching compiler. " +
 					"Select a matching compiler under Project Settings > Platforms > Windows > Toolchain > Compiler Version, or use an engine built from source.",
-					WindowsPlatform.GetCompilerName(CurrentCompiler), WindowsPlatform.GetCompilerName(EngineCompiler));
+					WindowsPlatform.GetCompilerName(currentCompiler), WindowsPlatform.GetCompilerName(engineCompiler));
 			}
 
 			// Check for incompatible MSVC version (newer MSVC is allowed)
-			if (EngineCompiler.IsMSVC() && CurrentCompiler.IsMSVC() && CurrentCompiler < EngineCompiler)
+			if (engineCompiler.IsMSVC() && currentCompiler.IsMSVC() && currentCompiler < engineCompiler)
 			{
 				throw new BuildLogEventException(
 					"This installed (Launcher/binary) engine was built with {EngineCompiler}, which is newer than the currently selected {Compiler}. " +
 					"The precompiled engine binaries may reference intrinsics the older compiler does not provide, which will cause linker errors. " +
 					"Select {RequiredCompiler} or newer under Project Settings > Platforms > Windows > Toolchain > Compiler Version, or use an engine built from source.",
-					WindowsPlatform.GetCompilerName(EngineCompiler), WindowsPlatform.GetCompilerName(CurrentCompiler), WindowsPlatform.GetCompilerName(EngineCompiler));
+					WindowsPlatform.GetCompilerName(engineCompiler), WindowsPlatform.GetCompilerName(currentCompiler), WindowsPlatform.GetCompilerName(engineCompiler));
 			}
 
 			// Check for incompatible Clang version
-			if (EngineCompiler.IsClang() && CurrentCompiler.IsClang() && EngineCompiler == CurrentCompiler
-				&& EngineCompilerVersion != null && CurrentCompilerVersion != null
-				&& EngineCompilerVersion != CurrentCompilerVersion)
+			if (engineCompiler.IsClang() && currentCompiler.IsClang() && engineCompiler == currentCompiler
+				&& engineCompilerVersion != null && currentCompilerVersion != null
+				&& engineCompilerVersion != currentCompilerVersion)
 			{
 				throw new BuildLogEventException(
 					"This installed (Launcher/binary) engine was built with {EngineCompiler} {EngineVersion} but the currently selected compiler is {Compiler} {Version}. " +
 					"Modules built with a different compiler version cannot be linked against the precompiled engine binaries. " +
 					"Select {RequiredVersion}, or use an engine built from source.",
-					WindowsPlatform.GetCompilerName(EngineCompiler), EngineCompilerVersion, WindowsPlatform.GetCompilerName(CurrentCompiler), CurrentCompilerVersion, EngineCompilerVersion);
+					WindowsPlatform.GetCompilerName(engineCompiler), engineCompilerVersion, WindowsPlatform.GetCompilerName(currentCompiler), currentCompilerVersion, engineCompilerVersion);
 			}
 		}
 
-		static bool _toolchainWarningLogged = false;
-		void ValidateToolchainVersion(TargetRules Target, string? RequestedCompilerVersion)
+		static bool s_toolchainWarningLogged = false;
+		void ValidateToolchainVersion(TargetRules target, string? requestedCompilerVersion)
 		{
 			// An installed engine ships prebuilt binaries and objects that are only compatible with the compiler that produced them.
 			// This runs before any module is set up so the mismatch is reported instead of causing a build or runtime issue.
 			if (Unreal.IsEngineInstalled() && !ProjectFileGenerator.bGenerateProjectFiles && !MicrosoftPlatformSDK.IgnoreToolchainErrors)
 			{
-				FileReference EngineReceiptFile = TargetReceipt.GetDefaultPath(Unreal.EngineDirectory, UEBuildTarget.GetAppName(Target), Target.Platform, Target.Configuration, Target.Architectures);
+				FileReference engineReceiptFile = TargetReceipt.GetDefaultPath(Unreal.EngineDirectory, UEBuildTarget.GetAppName(target), target.Platform, target.Configuration, target.Architectures);
 
-				if (TargetReceipt.TryRead(EngineReceiptFile, Unreal.EngineDirectory, out TargetReceipt? EngineReceipt) && EngineReceipt.Compiler != null)
+				if (TargetReceipt.TryRead(engineReceiptFile, Unreal.EngineDirectory, out TargetReceipt? engineReceipt) && engineReceipt.Compiler != null)
 				{
-					ValidateToolchainVersion(EngineReceipt.Compiler.Value, EngineReceipt.CompilerVersion, Target.WindowsPlatform.Compiler, Target.WindowsPlatform.Environment?.CompilerVersion);
+					ValidateToolchainVersion(engineReceipt.Compiler.Value, engineReceipt.CompilerVersion, target.WindowsPlatform.Compiler, target.WindowsPlatform._environment?.CompilerVersion);
 				}
 			}
 
-			if (_toolchainWarningLogged || Target.WindowsPlatform.Environment == null)
+			if (s_toolchainWarningLogged || target.WindowsPlatform._environment == null)
 			{
 				return;
 			}
 
 			// Ensure we're using a recent enough version of Clang given the MSVC version
-			if (Target.WindowsPlatform.Compiler.IsClang() && !MicrosoftPlatformSDK.IgnoreToolchainErrors)
+			if (target.WindowsPlatform.Compiler.IsClang() && !MicrosoftPlatformSDK.IgnoreToolchainErrors)
 			{
-				VersionNumber ClangVersion = Target.WindowsPlatform.Compiler == WindowsCompiler.Intel ? MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(Target.WindowsPlatform.Environment.CompilerPath) : Target.WindowsPlatform.Environment.CompilerVersion;
-				VersionNumber MinimumClang = MicrosoftPlatformSDK.GetMinimumClangVersionForVcVersion(Target.WindowsPlatform.Environment.ToolChainVersion);
-				if (ClangVersion < MinimumClang)
+				VersionNumber clangVersion = target.WindowsPlatform.Compiler == WindowsCompiler.Intel ? MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(target.WindowsPlatform._environment.CompilerPath) : target.WindowsPlatform._environment.CompilerVersion;
+				VersionNumber minimumClang = MicrosoftPlatformSDK.GetMinimumClangVersionForVcVersion(target.WindowsPlatform._environment.ToolChainVersion);
+				if (clangVersion < minimumClang)
 				{
-					throw new BuildException("MSVC toolchain version {0} requires Clang compiler version {1} or later. The current Clang compiler version was detected as: {2}", Target.WindowsPlatform.Environment.ToolChainVersion, MinimumClang, ClangVersion);
+					throw new BuildException("MSVC toolchain version {0} requires Clang compiler version {1} or later. The current Clang compiler version was detected as: {2}", target.WindowsPlatform._environment.ToolChainVersion, minimumClang, clangVersion);
 				}
 			}
 
-			if (Target.WindowsPlatform.ToolchainVersionWarningLevel != WarningLevel.Off)
+			if (target.WindowsPlatform.ToolchainVersionWarningLevel != WarningLevel.Off)
 			{
-				if (!MicrosoftPlatformSDK.IsPreferredVersion(Target.WindowsPlatform.Compiler, Target.WindowsPlatform.Environment.CompilerVersion))
+				if (!MicrosoftPlatformSDK.IsPreferredVersion(target.WindowsPlatform.Compiler, target.WindowsPlatform._environment.CompilerVersion))
 				{
-					_toolchainWarningLogged = true;
-					VersionNumber preferred = MicrosoftPlatformSDK.GetLatestPreferredVersion(Target.WindowsPlatform.Compiler);
-					if (!String.IsNullOrEmpty(RequestedCompilerVersion))
+					s_toolchainWarningLogged = true;
+					VersionNumber preferred = MicrosoftPlatformSDK.GetLatestPreferredVersion(target.WindowsPlatform.Compiler);
+					if (!String.IsNullOrEmpty(requestedCompilerVersion))
 					{
 						// Name the request so the installation dump below reads as context rather than as a failed selection
-						Logger.LogWarning("{Compiler} compiler version {Version} was requested explicitly (WindowsPlatform.CompilerVersion={Requested}) and is not a preferred version. The latest preferred version is {PreferredVersion}", WindowsPlatform.GetCompilerName(Target.WindowsPlatform.Compiler), Target.WindowsPlatform.Environment.CompilerVersion, RequestedCompilerVersion, preferred);
+						Logger.LogWarning("{Compiler} compiler version {Version} was requested explicitly (WindowsPlatform.CompilerVersion={Requested}) and is not a preferred version. The latest preferred version is {PreferredVersion}", WindowsPlatform.GetCompilerName(target.WindowsPlatform.Compiler), target.WindowsPlatform._environment.CompilerVersion, requestedCompilerVersion, preferred);
 					}
-					MicrosoftPlatformSDK.DumpAllToolChainInstallations(Target.WindowsPlatform.Compiler, Target.Architecture, Logger);
-					if (Target.WindowsPlatform.ToolchainVersionWarningLevel == WarningLevel.Error)
+					MicrosoftPlatformSDK.DumpAllToolChainInstallations(target.WindowsPlatform.Compiler, target.Architecture, Logger);
+					if (target.WindowsPlatform.ToolchainVersionWarningLevel == WarningLevel.Error)
 					{
-						throw new BuildLogEventException("{Compiler} compiler version {Version} is not a preferred version. Please use the latest preferred version {PreferredVersion}", WindowsPlatform.GetCompilerName(Target.WindowsPlatform.Compiler), Target.WindowsPlatform.Environment.CompilerVersion, preferred);
+						throw new BuildLogEventException("{Compiler} compiler version {Version} is not a preferred version. Please use the latest preferred version {PreferredVersion}", WindowsPlatform.GetCompilerName(target.WindowsPlatform.Compiler), target.WindowsPlatform._environment.CompilerVersion, preferred);
 					}
-					else if (Target.WindowsPlatform.Environment.CompilerVersion < preferred)
+					else if (target.WindowsPlatform._environment.CompilerVersion < preferred)
 					{
-						Logger.LogInformation("{Compiler} compiler version {Version} is not a preferred version. Please use the latest preferred version {PreferredVersion}", WindowsPlatform.GetCompilerName(Target.WindowsPlatform.Compiler), Target.WindowsPlatform.Environment.CompilerVersion, preferred);
+						Logger.LogInformation("{Compiler} compiler version {Version} is not a preferred version. Please use the latest preferred version {PreferredVersion}", WindowsPlatform.GetCompilerName(target.WindowsPlatform.Compiler), target.WindowsPlatform._environment.CompilerVersion, preferred);
 					}
 					else
 					{
-						Logger.LogInformation("{Compiler} compiler version {Version} is newer than latest preferred version {PreferredVersion}. Please use caution as this compiler has not been heavily tested", WindowsPlatform.GetCompilerName(Target.WindowsPlatform.Compiler), Target.WindowsPlatform.Environment.CompilerVersion, preferred);
+						Logger.LogInformation("{Compiler} compiler version {Version} is newer than latest preferred version {PreferredVersion}. Please use caution as this compiler has not been heavily tested", WindowsPlatform.GetCompilerName(target.WindowsPlatform.Compiler), target.WindowsPlatform._environment.CompilerVersion, preferred);
 					}
 				}
 
-				if (Target.WindowsPlatform.Compiler != Target.WindowsPlatform.ToolChain && !MicrosoftPlatformSDK.IsPreferredVersion(Target.WindowsPlatform.ToolChain, Target.WindowsPlatform.Environment.ToolChainVersion))
+				if (target.WindowsPlatform.Compiler != target.WindowsPlatform.ToolChain && !MicrosoftPlatformSDK.IsPreferredVersion(target.WindowsPlatform.ToolChain, target.WindowsPlatform._environment.ToolChainVersion))
 				{
-					_toolchainWarningLogged = true;
-					VersionNumber preferred = MicrosoftPlatformSDK.GetLatestPreferredVersion(Target.WindowsPlatform.ToolChain);
-					if (Target.WindowsPlatform.ToolchainVersionWarningLevel == WarningLevel.Error)
+					s_toolchainWarningLogged = true;
+					VersionNumber preferred = MicrosoftPlatformSDK.GetLatestPreferredVersion(target.WindowsPlatform.ToolChain);
+					if (target.WindowsPlatform.ToolchainVersionWarningLevel == WarningLevel.Error)
 					{
-						throw new BuildLogEventException("{Toolchain} toolchain version {Version} is not a preferred version. Please use the latest preferred version {PreferredVersion}", WindowsPlatform.GetCompilerName(Target.WindowsPlatform.ToolChain), Target.WindowsPlatform.Environment.ToolChainVersion, preferred);
+						throw new BuildLogEventException("{Toolchain} toolchain version {Version} is not a preferred version. Please use the latest preferred version {PreferredVersion}", WindowsPlatform.GetCompilerName(target.WindowsPlatform.ToolChain), target.WindowsPlatform._environment.ToolChainVersion, preferred);
 					}
-					else if (Target.WindowsPlatform.Environment.ToolChainVersion < preferred)
+					else if (target.WindowsPlatform._environment.ToolChainVersion < preferred)
 					{
-						Logger.LogInformation("{Toolchain} toolchain version {Version} is not a preferred version. Please use a preferred toolchain such as {PreferredVersion}", WindowsPlatform.GetCompilerName(Target.WindowsPlatform.ToolChain), Target.WindowsPlatform.Environment.ToolChainVersion, preferred);
+						Logger.LogInformation("{Toolchain} toolchain version {Version} is not a preferred version. Please use a preferred toolchain such as {PreferredVersion}", WindowsPlatform.GetCompilerName(target.WindowsPlatform.ToolChain), target.WindowsPlatform._environment.ToolChainVersion, preferred);
 					}
 					else
 					{
-						Logger.LogInformation("{Toolchain} toolchain version {Version} is newer than latest preferred version {PreferredVersion}. Please use caution as this toolchain has not been heavily tested", WindowsPlatform.GetCompilerName(Target.WindowsPlatform.ToolChain), Target.WindowsPlatform.Environment.ToolChainVersion, preferred);
+						Logger.LogInformation("{Toolchain} toolchain version {Version} is newer than latest preferred version {PreferredVersion}. Please use caution as this toolchain has not been heavily tested", WindowsPlatform.GetCompilerName(target.WindowsPlatform.ToolChain), target.WindowsPlatform._environment.ToolChainVersion, preferred);
 					}
 				}
 			}
@@ -1579,13 +1579,13 @@ namespace UnrealBuildTool
 		/// Gets the default compiler which should be used, if it's not set explicitly by the target, command line, or config file.
 		/// </summary>
 		/// <returns>The default compiler version</returns>
-		private static IEnumerable<WindowsCompiler> GetPreferredCompilers(TargetRules? TargetRules)
+		private static IEnumerable<WindowsCompiler> GetPreferredCompilers(TargetRules? targetRules)
 		{
-			if (TargetRules == null)
+			if (targetRules == null)
 			{
 				yield break;
 			}
-			foreach (string enumString in TargetRules.WindowsPlatform.PreferredCompilers)
+			foreach (string enumString in targetRules.WindowsPlatform.PreferredCompilers)
 			{
 				if (Enum.TryParse(enumString, out WindowsCompiler result))
 				{
@@ -1598,74 +1598,74 @@ namespace UnrealBuildTool
 		/// Gets the default compiler which should be used, if it's not set explicitly by the target, command line, or config file.
 		/// </summary>
 		/// <returns>The default compiler version</returns>
-		internal static WindowsCompiler GetDefaultCompiler(TargetRules? TargetRules, UnrealArch Architecture, ILogger Logger, bool bSkipWarning = false)
+		internal static WindowsCompiler GetDefaultCompiler(TargetRules? targetRules, UnrealArch architecture, ILogger logger, bool bSkipWarning = false)
 		{
-			IEnumerable<WindowsCompiler> PreferredCompilers = GetPreferredCompilers(TargetRules);
-			if (PreferredCompilers.Any())
+			IEnumerable<WindowsCompiler> preferredCompilers = GetPreferredCompilers(targetRules);
+			if (preferredCompilers.Any())
 			{
-				WindowsCompiler Compiler = PreferredCompilers.FirstOrDefault(x => MicrosoftPlatformSDK.HasValidCompiler(x, Architecture, Logger));
-				if (Compiler != default)
+				WindowsCompiler compiler = preferredCompilers.FirstOrDefault(x => MicrosoftPlatformSDK.HasValidCompiler(x, architecture, logger));
+				if (compiler != default)
 				{
-					if (Compiler != PreferredCompilers.First())
+					if (compiler != preferredCompilers.First())
 					{
-						Logger.Log(bSkipWarning || MicrosoftPlatformSDK.IgnoreToolchainErrors ? LogLevel.Debug : LogLevel.Warning, "{Target} {Platform} {Architecture} preferred compiler {Preferred} not available, compiler set to {Compiler}", TargetRules?.Name ?? "Default", TargetRules?.Platform ?? UnrealTargetPlatform.Win64, Architecture, PreferredCompilers.First(), Compiler);
+						logger.Log(bSkipWarning || MicrosoftPlatformSDK.IgnoreToolchainErrors ? LogLevel.Debug : LogLevel.Warning, "{Target} {Platform} {Architecture} preferred compiler {Preferred} not available, compiler set to {Compiler}", targetRules?.Name ?? "Default", targetRules?.Platform ?? UnrealTargetPlatform.Win64, architecture, preferredCompilers.First(), compiler);
 					}
 					else
 					{
-						Logger.LogDebug("{Target} {Platform} {Architecture} Compiler set to preferred compiler {Compiler}", TargetRules?.Name ?? "Default", TargetRules?.Platform ?? UnrealTargetPlatform.Win64, Architecture, Compiler);
+						logger.LogDebug("{Target} {Platform} {Architecture} Compiler set to preferred compiler {Compiler}", targetRules?.Name ?? "Default", targetRules?.Platform ?? UnrealTargetPlatform.Win64, architecture, compiler);
 					}
-					return Compiler;
+					return compiler;
 				}
-				Logger.Log(bSkipWarning || MicrosoftPlatformSDK.IgnoreToolchainErrors ? LogLevel.Debug : LogLevel.Warning, "{Target} {Platform} {Architecture} No preferred compilers available [{Preferred}]", TargetRules?.Name ?? "Default", TargetRules?.Platform ?? UnrealTargetPlatform.Win64, Architecture, String.Join(',', PreferredCompilers));
+				logger.Log(bSkipWarning || MicrosoftPlatformSDK.IgnoreToolchainErrors ? LogLevel.Debug : LogLevel.Warning, "{Target} {Platform} {Architecture} No preferred compilers available [{Preferred}]", targetRules?.Name ?? "Default", targetRules?.Platform ?? UnrealTargetPlatform.Win64, architecture, String.Join(',', preferredCompilers));
 			}
 
-			return GetDefaultToolchain(TargetRules, Architecture, Logger, bSkipWarning);
+			return GetDefaultToolchain(targetRules, architecture, logger, bSkipWarning);
 		}
 
 		/// <summary>
 		/// Gets the default toolchain which should be used, if it's not set explicitly by the target, command line, or config file.
 		/// </summary>
 		/// <returns>The default toolchain version</returns>
-		internal static WindowsCompiler GetDefaultToolchain(TargetRules? TargetRules, UnrealArch Architecture, ILogger Logger, bool bSkipWarning = false)
+		internal static WindowsCompiler GetDefaultToolchain(TargetRules? targetRules, UnrealArch architecture, ILogger logger, bool bSkipWarning = false)
 		{
 			// If the compiler is set to MSVC, it should also be used as the toolchain
-			if (TargetRules?.WindowsPlatform.Compiler.IsMSVC() == true)
+			if (targetRules?.WindowsPlatform.Compiler.IsMSVC() == true)
 			{
-				return TargetRules.WindowsPlatform.Compiler;
+				return targetRules.WindowsPlatform.Compiler;
 			}
 
 			// Check if any valid compilers are installed so a warning can be shown if none are available
-			bool compilerAvailable = MicrosoftPlatformSDK.HasValidCompiler(WindowsCompiler.VisualStudio, Architecture, NullLogger.Instance);
+			bool compilerAvailable = MicrosoftPlatformSDK.HasValidCompiler(WindowsCompiler.VisualStudio, architecture, NullLogger.Instance);
 			if (!compilerAvailable && !bSkipWarning && !MicrosoftPlatformSDK.IgnoreToolchainErrors)
 			{
-				UEBuildPlatformSDK? SDK = GetSDK(UnrealTargetPlatform.Win64);
-				VersionNumber? MinimumMsvcVersion = SDK?.GetVersionNumberFromConfig("MinimumVisualCppVersion");
-				VersionNumber? MinimumVsVersion = SDK?.GetVersionNumberFromConfig("MinimumVisualStudio2022Version");
-				VersionNumber? PreferredMsvcVersion = SDK?.GetVersionNumberRangeArrayFromConfig("PreferredVisualCppVersions")?.FirstOrDefault()?.Min;
-				string MinimumMsvcVersionStr = MinimumMsvcVersion?.ToString() ?? "Latest";
-				string MinimumVsVersionStr = MinimumVsVersion?.ToString() ?? "Latest";
-				string PreferredMsvcVersionStr = PreferredMsvcVersion?.ToString() ?? "Latest";
-				string ArchStr = Architecture == UnrealArch.X64 ? "x64/x86" : "ARM64/ARM64EC";
-				string PreferredComponentStr = PreferredMsvcVersion != null ?
-					$"MSVC Build Tools v{PreferredMsvcVersion.Components[0]}.{PreferredMsvcVersion.Components[1]} for {ArchStr}" :
-					$"MSVC Build Tools for {ArchStr} (Latest)";
+				UEBuildPlatformSDK? sdk = GetSDK(UnrealTargetPlatform.Win64);
+				VersionNumber? minimumMsvcVersion = sdk?.GetVersionNumberFromConfig("MinimumVisualCppVersion");
+				VersionNumber? minimumVsVersion = sdk?.GetVersionNumberFromConfig("MinimumVisualStudio2022Version");
+				VersionNumber? preferredMsvcVersion = sdk?.GetVersionNumberRangeArrayFromConfig("PreferredVisualCppVersions")?.FirstOrDefault()?.Min;
+				string minimumMsvcVersionStr = minimumMsvcVersion?.ToString() ?? "Latest";
+				string minimumVsVersionStr = minimumVsVersion?.ToString() ?? "Latest";
+				string preferredMsvcVersionStr = preferredMsvcVersion?.ToString() ?? "Latest";
+				string archStr = architecture == UnrealArch.X64 ? "x64/x86" : "ARM64/ARM64EC";
+				string preferredComponentStr = preferredMsvcVersion != null ?
+					$"MSVC Build Tools v{preferredMsvcVersion.Components[0]}.{preferredMsvcVersion.Components[1]} for {archStr}" :
+					$"MSVC Build Tools for {archStr} (Latest)";
 
 				// If we do have a Visual Studio installation, but we're missing just the C++ parts, warn about that.
 				if (MicrosoftPlatformSDK.FindVisualStudioInstallations(NullLogger.Instance).Any())
 				{
-					Logger.LogWarning("Visual Studio is installed, but is out of date or missing a valid C++ toolchain (minimum version {MinVersion}, preferred version {PreferredVersion}). Please update Visual Studio to {MinimumVsVersionStr} or later and verify that the \"{Component}\" component is selected in the Visual Studio installation options.",
-						MinimumMsvcVersionStr,
-						PreferredMsvcVersionStr,
-						MinimumVsVersionStr,
-						PreferredComponentStr);
+					logger.LogWarning("Visual Studio is installed, but is out of date or missing a valid C++ toolchain (minimum version {MinVersion}, preferred version {PreferredVersion}). Please update Visual Studio to {MinimumVsVersionStr} or later and verify that the \"{Component}\" component is selected in the Visual Studio installation options.",
+						minimumMsvcVersionStr,
+						preferredMsvcVersionStr,
+						minimumVsVersionStr,
+						preferredComponentStr);
 				}
 				else
 				{
-					Logger.LogWarning("No valid Visual C++ toolchain was found (minimum version {MinVersion}, preferred version {PreferredVersion}). Please download and install Visual Studio {MinimumVsVersionStr} or later and verify that the \"{Component}\" component is selected in the Visual Studio installation options.",
-						MinimumMsvcVersionStr,
-						PreferredMsvcVersionStr,
-						MinimumVsVersionStr,
-						PreferredComponentStr);
+					logger.LogWarning("No valid Visual C++ toolchain was found (minimum version {MinVersion}, preferred version {PreferredVersion}). Please download and install Visual Studio {MinimumVsVersionStr} or later and verify that the \"{Component}\" component is selected in the Visual Studio installation options.",
+						minimumMsvcVersionStr,
+						preferredMsvcVersionStr,
+						minimumVsVersionStr,
+						preferredComponentStr);
 				}
 			}
 
@@ -1676,57 +1676,57 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Returns the human-readable name of the given compiler
 		/// </summary>
-		/// <param name="Compiler">The compiler value</param>
+		/// <param name="compiler">The compiler value</param>
 		/// <returns>Name of the compiler</returns>
-		public static string GetCompilerName(WindowsCompiler Compiler)
+		public static string GetCompilerName(WindowsCompiler compiler)
 		{
-			return MicrosoftPlatformSDK.GetCompilerName(Compiler);
+			return MicrosoftPlatformSDK.GetCompilerName(compiler);
 		}
 
 		/// <summary>
 		/// Get the first Visual Studio install directory for the given compiler version. Note that it is possible for the compiler toolchain to be installed without
 		/// Visual Studio.
 		/// </summary>
-		/// <param name="Compiler">Version of the toolchain to look for.</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="compiler">Version of the toolchain to look for.</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>True if the directory was found, false otherwise.</returns>
-		public static IEnumerable<DirectoryReference>? TryGetVSInstallDirs(WindowsCompiler Compiler, ILogger Logger)
+		public static IEnumerable<DirectoryReference>? TryGetVSInstallDirs(WindowsCompiler compiler, ILogger logger)
 		{
-			List<VisualStudioInstallation> Installations = MicrosoftPlatformSDK.FindVisualStudioInstallations(Compiler, Logger);
-			if (Installations.Count == 0)
+			List<VisualStudioInstallation> installations = MicrosoftPlatformSDK.FindVisualStudioInstallations(compiler, logger);
+			if (installations.Count == 0)
 			{
 				return null;
 			}
 
-			return Installations.Select(x => x.BaseDir);
+			return installations.Select(x => x.BaseDir);
 		}
 
 		/// <summary>
 		/// Determines if a given compiler is installed and valid
 		/// </summary>
-		/// <param name="Compiler">Compiler to check for</param>
-		/// <param name="Architecture">Architecture the compiler must support</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="compiler">Compiler to check for</param>
+		/// <param name="architecture">Architecture the compiler must support</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>True if the given compiler is installed and valid</returns>
-		public static bool HasCompiler(WindowsCompiler Compiler, UnrealArch Architecture, ILogger Logger)
+		public static bool HasCompiler(WindowsCompiler compiler, UnrealArch architecture, ILogger logger)
 		{
-			return MicrosoftPlatformSDK.HasCompiler(Compiler, Architecture, Logger);
+			return MicrosoftPlatformSDK.HasCompiler(compiler, architecture, logger);
 		}
 
 		/// <summary>
 		/// Determines the directory containing the MSVC toolchain
 		/// </summary>
-		/// <param name="Compiler">Major version of the compiler to use</param>
-		/// <param name="CompilerVersion">The minimum compiler version to use</param>
-		/// <param name="Architecture">Architecture that is required</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="compiler">Major version of the compiler to use</param>
+		/// <param name="compilerVersion">The minimum compiler version to use</param>
+		/// <param name="architecture">Architecture that is required</param>
+		/// <param name="logger">Logger for output</param>
 		/// <param name="OutToolChainVersion">Receives the chosen toolchain version</param>
 		/// <param name="OutToolChainDir">Receives the directory containing the toolchain</param>
-		/// <param name="OutRedistDir">Receives the optional directory containing redistributable components</param>
+		/// <param name="outRedistDir">Receives the optional directory containing redistributable components</param>
 		/// <returns>True if the toolchain directory was found correctly</returns>
-		public static bool TryGetToolChainDir(WindowsCompiler Compiler, string? CompilerVersion, UnrealArch Architecture, ILogger Logger, [NotNullWhen(true)] out VersionNumber? OutToolChainVersion, [NotNullWhen(true)] out DirectoryReference? OutToolChainDir, out DirectoryReference? OutRedistDir)
+		public static bool TryGetToolChainDir(WindowsCompiler compiler, string? compilerVersion, UnrealArch architecture, ILogger logger, [NotNullWhen(true)] out VersionNumber? OutToolChainVersion, [NotNullWhen(true)] out DirectoryReference? OutToolChainDir, out DirectoryReference? outRedistDir)
 		{
-			return MicrosoftPlatformSDK.TryGetToolChainDir(Compiler, CompilerVersion, Architecture, Logger, out OutToolChainVersion, out OutToolChainDir, out OutRedistDir);
+			return MicrosoftPlatformSDK.TryGetToolChainDir(compiler, compilerVersion, architecture, logger, out OutToolChainVersion, out OutToolChainDir, out outRedistDir);
 		}
 
 		public static string GetArchitectureName(UnrealArch arch)
@@ -1735,9 +1735,9 @@ namespace UnrealBuildTool
 		}
 
 		[SupportedOSPlatform("windows")]
-		public static bool TryGetWindowsSdkDir(string? DesiredVersion, ILogger Logger, [NotNullWhen(true)] out VersionNumber? OutSdkVersion, [NotNullWhen(true)] out DirectoryReference? OutSdkDir)
+		public static bool TryGetWindowsSdkDir(string? desiredVersion, ILogger logger, [NotNullWhen(true)] out VersionNumber? OutSdkVersion, [NotNullWhen(true)] out DirectoryReference? OutSdkDir)
 		{
-			return MicrosoftPlatformSDK.TryGetWindowsSdkDir(DesiredVersion, Logger, out OutSdkVersion, out OutSdkDir);
+			return MicrosoftPlatformSDK.TryGetWindowsSdkDir(desiredVersion, logger, out OutSdkVersion, out OutSdkDir);
 		}
 
 		/// <summary>
@@ -1758,7 +1758,7 @@ namespace UnrealBuildTool
 
 		public override IReadOnlyDictionary<string, string>? GetSNDBSToolTemplates()
 		{
-			return SNDBSToolTemplates;
+			return s_sndbsToolTemplates;
 		}
 
 		/// <summary>
@@ -1861,17 +1861,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Gets the application icon for a given project
 		/// </summary>
-		/// <param name="ProjectFile">The project file</param>
+		/// <param name="projectFile">The project file</param>
 		/// <returns>The icon to use for this project</returns>
-		public static FileReference GetWindowsApplicationIcon(FileReference? ProjectFile)
+		public static FileReference GetWindowsApplicationIcon(FileReference? projectFile)
 		{
 			// Check if there's a custom icon
-			if (ProjectFile != null)
+			if (projectFile != null)
 			{
-				FileReference IconFile = FileReference.Combine(ProjectFile.Directory, "Build", "Windows", "Application.ico");
-				if (FileReference.Exists(IconFile))
+				FileReference iconFile = FileReference.Combine(projectFile.Directory, "Build", "Windows", "Application.ico");
+				if (FileReference.Exists(iconFile))
 				{
-					return IconFile;
+					return iconFile;
 				}
 			}
 
@@ -1966,10 +1966,10 @@ namespace UnrealBuildTool
 			CompileEnvironment.Definitions.Add("UE_PLATFORM_WINDOWS=1");
 			CompileEnvironment.Definitions.Add("UE_PLATFORM_MICROSOFT=1");
 
-			string? OverridePlatformHeaderName = GetOverridePlatformHeaderName();
-			if (!String.IsNullOrEmpty(OverridePlatformHeaderName))
+			string? overridePlatformHeaderName = GetOverridePlatformHeaderName();
+			if (!String.IsNullOrEmpty(overridePlatformHeaderName))
 			{
-				CompileEnvironment.Definitions.Add(String.Format("OVERRIDE_PLATFORM_HEADER_NAME={0}", OverridePlatformHeaderName));
+				CompileEnvironment.Definitions.Add(String.Format("OVERRIDE_PLATFORM_HEADER_NAME={0}", overridePlatformHeaderName));
 			}
 
 			if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) && Target.WindowsPlatform.RayTracingMode != WindowsRayTracingRuntimeMode.Disabled && Target.Type != TargetType.Server)
@@ -2071,68 +2071,68 @@ namespace UnrealBuildTool
 
 			LinkEnvironment.ModuleDefinitionFile = Target.WindowsPlatform.ModuleDefinitionFile;
 
-			int ClampedMaxNumTLSSlots = Math.Max(0, Target.WindowsPlatform.MaxNumTlsSlots);
-			int ClampedThreadsWithTlsSlotsMax = Math.Max(0, Target.WindowsPlatform.ThreadsWithTlsSlotsMax);
-			int ClampedThreadsWithTlsSlotsInitial = Math.Max(0, Target.WindowsPlatform.ThreadsWithTlsSlotsInitial);
-			int ClampedThreadsWithTlsSlotsBatchSize = Math.Max(0, Target.WindowsPlatform.ThreadsWithTlsSlotsBatchSize);
-			CompileEnvironment.Definitions.Add("PLATFORM_MAX_NUM_TLS_SLOTS=" + ClampedMaxNumTLSSlots.ToString());
-			CompileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_MAX=" + ClampedThreadsWithTlsSlotsMax.ToString());
-			CompileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_INITIAL=" + ClampedThreadsWithTlsSlotsInitial.ToString());
-			CompileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_BATCHSIZE=" + ClampedThreadsWithTlsSlotsBatchSize.ToString());
+			int clampedMaxNumTLSSlots = Math.Max(0, Target.WindowsPlatform.MaxNumTlsSlots);
+			int clampedThreadsWithTlsSlotsMax = Math.Max(0, Target.WindowsPlatform.ThreadsWithTlsSlotsMax);
+			int clampedThreadsWithTlsSlotsInitial = Math.Max(0, Target.WindowsPlatform.ThreadsWithTlsSlotsInitial);
+			int clampedThreadsWithTlsSlotsBatchSize = Math.Max(0, Target.WindowsPlatform.ThreadsWithTlsSlotsBatchSize);
+			CompileEnvironment.Definitions.Add("PLATFORM_MAX_NUM_TLS_SLOTS=" + clampedMaxNumTLSSlots.ToString());
+			CompileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_MAX=" + clampedThreadsWithTlsSlotsMax.ToString());
+			CompileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_INITIAL=" + clampedThreadsWithTlsSlotsInitial.ToString());
+			CompileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_BATCHSIZE=" + clampedThreadsWithTlsSlotsBatchSize.ToString());
 		}
 
 		/// <inheritdoc/>
 		protected override string? GetStalePGOProfileDataReason(ReadOnlyTargetRules Target)
 		{
-			if (base.GetStalePGOProfileDataReason(Target) is string BaseReason)
+			if (base.GetStalePGOProfileDataReason(Target) is string baseReason)
 			{
-				return BaseReason;
+				return baseReason;
 			}
 
 			// A non-merged MSVC .pgd is unusable without .pgc files
 			if (Target.WindowsPlatform.Compiler.IsMSVC() && String.IsNullOrEmpty(Target.WindowsPlatform.PreMergedPgdFilename)
-				&& Target.PGOProfileDataFiles is { Count: > 0 } Deps
-				&& !DirectoryReference.EnumerateFiles(Deps.First().Directory, $"{Deps.First().GetFileNameWithoutExtension()}!*.pgc").Any())
+				&& Target.PGOProfileDataFiles is { Count: > 0 } deps
+				&& !DirectoryReference.EnumerateFiles(deps.First().Directory, $"{deps.First().GetFileNameWithoutExtension()}!*.pgc").Any())
 			{
-				return $"Profile Guided Optimization (PGO) was requested for \"{Target.Name} {Target.Platform} {Target.Configuration}\" but the .pgd \"{Deps.First()}\" has no matching .pgc count files; generate them or specify a pre-merged .pgd (-PGOMergedPGD).";
+				return $"Profile Guided Optimization (PGO) was requested for \"{Target.Name} {Target.Platform} {Target.Configuration}\" but the .pgd \"{deps.First()}\" has no matching .pgc count files; generate them or specify a pre-merged .pgd (-PGOMergedPGD).";
 			}
 
 			// -IgnoreStalePGOData opts into detecting stale data early instead of failing the link with LNK1268.
-			if (!Target.WindowsPlatform.bIgnoreStalePGOData || Target.WindowsPlatform.Environment == null || Target.PGOProfileDataFiles is not { Count: > 0 } ProfileData)
+			if (!Target.WindowsPlatform.bIgnoreStalePGOData || Target.WindowsPlatform.Environment == null || Target.PGOProfileDataFiles is not { Count: > 0 } profileData)
 			{
 				return null;
 			}
 
-			FileReference CompilerVersionFile = WindowsPGOMetadata.GetCompilerInfoFileForRead(ProfileData.First());
-			if (!FileReference.Exists(CompilerVersionFile))
+			FileReference compilerVersionFile = WindowsPGOMetadata.GetCompilerInfoFileForRead(profileData.First());
+			if (!FileReference.Exists(compilerVersionFile))
 			{
 				return null;
 			}
 
-			string[] Lines = FileReference.ReadAllLines(CompilerVersionFile);
-			if (Lines.Length < 2
-				|| !Enum.TryParse(Lines[0].Trim(), false, out WindowsCompiler ProfileCompiler)
-				|| !VersionNumber.TryParse(Lines[1].Trim(), out VersionNumber? ProfileVersion))
+			string[] lines = FileReference.ReadAllLines(compilerVersionFile);
+			if (lines.Length < 2
+				|| !Enum.TryParse(lines[0].Trim(), false, out WindowsCompiler profileCompiler)
+				|| !VersionNumber.TryParse(lines[1].Trim(), out VersionNumber? profileVersion))
 			{
-				return $"Profile Guided Optimization (PGO) was requested for \"{Target.Name} {Target.Platform} {Target.Configuration}\" but the profile toolchain record \"{CompilerVersionFile}\" is malformed; regenerate the profile data.";
+				return $"Profile Guided Optimization (PGO) was requested for \"{Target.Name} {Target.Platform} {Target.Configuration}\" but the profile toolchain record \"{compilerVersionFile}\" is malformed; regenerate the profile data.";
 			}
 
-			VersionNumber CompilerVersion = Target.WindowsPlatform.Compiler.IsIntel()
+			VersionNumber compilerVersion = Target.WindowsPlatform.Compiler.IsIntel()
 				? MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(Target.WindowsPlatform.Environment.CompilerPath)
 				: Target.WindowsPlatform.Environment.CompilerVersion;
 
 			if (Target.WindowsPlatform.Compiler.IsClang())
 			{
-				if (ProfileCompiler.IsClang() && ProfileVersion.Components[0] > CompilerVersion.Components[0])
+				if (profileCompiler.IsClang() && profileVersion.Components[0] > compilerVersion.Components[0])
 				{
-					return $"PGO Profile major LLVM version ({ProfileCompiler} {ProfileVersion}) is newer than the PGO Optimize LLVM major version ({Target.WindowsPlatform.Compiler} {CompilerVersion}) for {Target.Configuration}; new PGO Profile data must be generated.";
+					return $"PGO Profile major LLVM version ({profileCompiler} {profileVersion}) is newer than the PGO Optimize LLVM major version ({Target.WindowsPlatform.Compiler} {compilerVersion}) for {Target.Configuration}; new PGO Profile data must be generated.";
 				}
 			}
 			else if (Target.WindowsPlatform.Compiler.IsMSVC())
 			{
-				if (!ProfileCompiler.IsMSVC() || ProfileVersion != CompilerVersion)
+				if (!profileCompiler.IsMSVC() || profileVersion != compilerVersion)
 				{
-					return $"PGO Profile was generated with {ProfileCompiler} {ProfileVersion} but the PGO Optimize toolchain is {Target.WindowsPlatform.Compiler} {CompilerVersion} for {Target.Configuration}; new PGO Profile data must be generated.";
+					return $"PGO Profile was generated with {profileCompiler} {profileVersion} but the PGO Optimize toolchain is {Target.WindowsPlatform.Compiler} {compilerVersion} for {Target.Configuration}; new PGO Profile data must be generated.";
 				}
 			}
 
@@ -2243,7 +2243,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// SN-DBS tool templates for Windows
 		/// </summary>
-		private static readonly IReadOnlyDictionary<string, string> SNDBSToolTemplates = new Dictionary<string, string>()
+		private static readonly IReadOnlyDictionary<string, string> s_sndbsToolTemplates = new Dictionary<string, string>()
 		{
 			["cl.exe"] = @"
 [tool]
@@ -2310,8 +2310,8 @@ omp_min_threads=1",
 
 	class UEDeployWindows : UEBuildDeploy
 	{
-		public UEDeployWindows(ILogger InLogger)
-			: base(InLogger)
+		public UEDeployWindows(ILogger inLogger)
+			: base(inLogger)
 		{
 		}
 
@@ -2330,10 +2330,10 @@ omp_min_threads=1",
 		/// </summary>
 		public override void RegisterBuildPlatforms(ILogger Logger)
 		{
-			MicrosoftPlatformSDK SDK = new(Logger);
+			MicrosoftPlatformSDK sdk = new(Logger);
 
 			// Register this build platform for Win64 (no more Win32)
-			UEBuildPlatform.RegisterBuildPlatform(new WindowsPlatform(UnrealTargetPlatform.Win64, SDK, Logger), Logger);
+			UEBuildPlatform.RegisterBuildPlatform(new WindowsPlatform(UnrealTargetPlatform.Win64, sdk, Logger), Logger);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.Win64, UnrealPlatformGroup.Windows);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.Win64, UnrealPlatformGroup.Microsoft);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.Win64, UnrealPlatformGroup.Desktop);

@@ -13,76 +13,76 @@ internal static class ActionExtensions
 	/// <summary>
 	/// Writes an action to a json file
 	/// </summary>
-	/// <param name="Action">The action to write</param>
-	/// <param name="LinkedActionToId">Map of action to unique id</param>
-	/// <param name="Writer">Writer to receive the output</param>
-	public static void ExportJson(this LinkedAction Action, Dictionary<LinkedAction, int> LinkedActionToId, JsonWriter Writer)
+	/// <param name="action">The action to write</param>
+	/// <param name="linkedActionToId">Map of action to unique id</param>
+	/// <param name="writer">Writer to receive the output</param>
+	public static void ExportJson(this LinkedAction action, Dictionary<LinkedAction, int> linkedActionToId, JsonWriter writer)
 	{
-		Writer.WriteValue("Id", LinkedActionToId[Action]);
-		Writer.WriteEnumValue("Type", Action.ActionType);
-		Writer.WriteEnumValue("ArtifactMode", Action.ArtifactMode);
-		Writer.WriteValue("WorkingDirectory", Action.WorkingDirectory.FullName);
-		Writer.WriteValue("CommandPath", Action.CommandPath.FullName);
-		Writer.WriteValue("CommandArguments", Action.CommandArguments);
-		Writer.WriteStringArrayField("ResponseFileContents", Action.ResponseFileContents);
-		Writer.WriteValue("CommandVersion", Action.CommandVersion);
-		Writer.WriteValue("CommandDescription", Action.CommandDescription);
-		Writer.WriteValue("StatusDescription", Action.StatusDescription);
-		Writer.WriteValue("bCanExecuteRemotely", Action.bCanExecuteRemotely);
-		Writer.WriteValue("bCanExecuteRemotelyWithSNDBS", Action.bCanExecuteRemotelyWithSNDBS);
-		Writer.WriteValue("bCanExecuteRemotelyWithXGE", Action.bCanExecuteRemotelyWithXGE);
-		Writer.WriteValue("bCanExecuteInUBA", Action.bCanExecuteInUBA);
-		Writer.WriteValue("bCanExecuteInUBACrossArchitecture", Action.bCanExecuteInUBACrossArchitecture);
-		Writer.WriteValue("bIsClangCompiler", Action.bIsClangCompiler);
-		Writer.WriteValue("bDeleteProducedItemsOnError", Action.bDeleteProducedItemsOnError);
-		Writer.WriteValue("bForceWarningsAsError", Action.bForceWarningsAsError);
-		Writer.WriteValue("bShouldOutputStatusDescription", Action.bShouldOutputStatusDescription);
-		Writer.WriteValue("bShouldOutputLog", Action.bShouldOutputLog);
-		Writer.WriteValue("bProducesImportLibrary", Action.bProducesImportLibrary);
-		Writer.WriteValue("Weight", Action.Weight);
-		Writer.WriteValue("CacheBucket", Action.CacheBucket.Id);
-		if (Action.CacheBucket.Key != null)
+		writer.WriteValue("Id", linkedActionToId[action]);
+		writer.WriteEnumValue("Type", action.ActionType);
+		writer.WriteEnumValue("ArtifactMode", action.ArtifactMode);
+		writer.WriteValue("WorkingDirectory", action.WorkingDirectory.FullName);
+		writer.WriteValue("CommandPath", action.CommandPath.FullName);
+		writer.WriteValue("CommandArguments", action.CommandArguments);
+		writer.WriteStringArrayField("ResponseFileContents", action.ResponseFileContents);
+		writer.WriteValue("CommandVersion", action.CommandVersion);
+		writer.WriteValue("CommandDescription", action.CommandDescription);
+		writer.WriteValue("StatusDescription", action.StatusDescription);
+		writer.WriteValue("bCanExecuteRemotely", action.bCanExecuteRemotely);
+		writer.WriteValue("bCanExecuteRemotelyWithSNDBS", action.bCanExecuteRemotelyWithSNDBS);
+		writer.WriteValue("bCanExecuteRemotelyWithXGE", action.bCanExecuteRemotelyWithXGE);
+		writer.WriteValue("bCanExecuteInUBA", action.bCanExecuteInUBA);
+		writer.WriteValue("bCanExecuteInUBACrossArchitecture", action.bCanExecuteInUBACrossArchitecture);
+		writer.WriteValue("bIsClangCompiler", action.bIsClangCompiler);
+		writer.WriteValue("bDeleteProducedItemsOnError", action.bDeleteProducedItemsOnError);
+		writer.WriteValue("bForceWarningsAsError", action.bForceWarningsAsError);
+		writer.WriteValue("bShouldOutputStatusDescription", action.bShouldOutputStatusDescription);
+		writer.WriteValue("bShouldOutputLog", action.bShouldOutputLog);
+		writer.WriteValue("bProducesImportLibrary", action.bProducesImportLibrary);
+		writer.WriteValue("Weight", action.Weight);
+		writer.WriteValue("CacheBucket", action.CacheBucket.Id);
+		if (action.CacheBucket.Key != null)
 		{
-			Writer.WriteValue("CacheBucketKey", Action.CacheBucket.Key);
+			writer.WriteValue("CacheBucketKey", action.CacheBucket.Key);
 		}
 
-		Writer.WriteArrayStart("PrerequisiteActions");
-		foreach (LinkedAction PrerequisiteAction in Action.PrerequisiteActions)
+		writer.WriteArrayStart("PrerequisiteActions");
+		foreach (LinkedAction prerequisiteAction in action.PrerequisiteActions)
 		{
-			Writer.WriteValue(LinkedActionToId[PrerequisiteAction]);
+			writer.WriteValue(linkedActionToId[prerequisiteAction]);
 		}
-		Writer.WriteArrayEnd();
+		writer.WriteArrayEnd();
 
-		Writer.WriteArrayStart("ProducedItems");
-		foreach (FileItem ProducedItem in Action.ProducedItems)
+		writer.WriteArrayStart("ProducedItems");
+		foreach (FileItem producedItem in action.ProducedItems)
 		{
-			Writer.WriteValue(ProducedItem.AbsolutePath);
+			writer.WriteValue(producedItem.AbsolutePath);
 		}
-		Writer.WriteArrayEnd();
+		writer.WriteArrayEnd();
 
-		Writer.WriteArrayStart("DeleteItems");
-		foreach (FileItem DeleteItem in Action.DeleteItems)
+		writer.WriteArrayStart("DeleteItems");
+		foreach (FileItem deleteItem in action.DeleteItems)
 		{
-			Writer.WriteValue(DeleteItem.AbsolutePath);
+			writer.WriteValue(deleteItem.AbsolutePath);
 		}
-		Writer.WriteArrayEnd();
+		writer.WriteArrayEnd();
 
-		Writer.WriteObjectStart("RootPaths");
-		Action.RootPaths.Write(Writer);
-		Writer.WriteObjectEnd();
+		writer.WriteObjectStart("RootPaths");
+		action.RootPaths.Write(writer);
+		writer.WriteObjectEnd();
 
-		if (Action.DependencyListFile != null)
+		if (action.DependencyListFile != null)
 		{
-			Writer.WriteValue("DependencyListFile", Action.DependencyListFile.AbsolutePath);
+			writer.WriteValue("DependencyListFile", action.DependencyListFile.AbsolutePath);
 		}
 	}
 
 	/// <summary>
 	/// Determine if this Action ignores output conflicts.
 	/// </summary>
-	/// <param name="Action"> The Action to check</param>
+	/// <param name="action"> The Action to check</param>
 	/// <returns>True if conflicts are ignored, else false.</returns>
-	public static bool IgnoreConflicts(this IExternalAction Action) =>
-		Action.ActionType == ActionType.WriteMetadata ||
-		Action.ActionType == ActionType.CreateAppBundle;
+	public static bool IgnoreConflicts(this IExternalAction action) =>
+		action.ActionType == ActionType.WriteMetadata ||
+		action.ActionType == ActionType.CreateAppBundle;
 }

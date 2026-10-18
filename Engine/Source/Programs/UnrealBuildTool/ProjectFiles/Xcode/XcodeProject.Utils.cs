@@ -7,31 +7,31 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 {
 	static class StringBuilderExtensions
 	{
-		public static void WriteLine(this StringBuilder SB, string Line = "")
+		public static void WriteLine(this StringBuilder sb, string line = "")
 		{
-			SB.Append(Line);
-			SB.Append(ProjectFileGenerator.NewLine);
+			sb.Append(line);
+			sb.Append(ProjectFileGenerator.NewLine);
 		}
-		public static void WriteLine(this StringBuilder SB, int Indent, string Line = "")
+		public static void WriteLine(this StringBuilder sb, int indent, string line = "")
 		{
-			SB.Append(new string('\t', Indent));
-			SB.Append(Line);
-			SB.Append(ProjectFileGenerator.NewLine);
+			sb.Append(new string('\t', indent));
+			sb.Append(line);
+			sb.Append(ProjectFileGenerator.NewLine);
 		}
 	}
 
 	static class XcodeUtils
 	{
 		// null platform means use the old way, with multiple platforms per project
-		private static string Suffix(UnrealTargetPlatform? Platform)
+		private static string Suffix(UnrealTargetPlatform? platform)
 		{
-			return Platform == null ? "" : $" ({Platform})";
+			return platform == null ? "" : $" ({platform})";
 		}
 
-		public static DirectoryReference ProjectDirPathForPlatform(DirectoryReference ProjectFilePath, UnrealTargetPlatform? Platform)
+		public static DirectoryReference ProjectDirPathForPlatform(DirectoryReference projectFilePath, UnrealTargetPlatform? platform)
 		{
-			FileReference ProjectAsFile = new(ProjectFilePath.FullName);
-			return DirectoryReference.Combine(ProjectAsFile.Directory, $"{ProjectAsFile.GetFileNameWithoutExtension()}{Suffix(Platform)}{ProjectAsFile.GetExtension()}");
+			FileReference projectAsFile = new(projectFilePath.FullName);
+			return DirectoryReference.Combine(projectAsFile.Directory, $"{projectAsFile.GetFileNameWithoutExtension()}{Suffix(platform)}{projectAsFile.GetExtension()}");
 		}
 
 		private static IEnumerable<UnrealTargetConfiguration> GetSupportedConfigurations()
@@ -45,21 +45,21 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			];
 		}
 
-		public static bool ShouldIncludeProjectInWorkspace(ProjectFile Proj)
+		public static bool ShouldIncludeProjectInWorkspace(ProjectFile proj)
 		{
 			// since IOS/TVOS don't have the UnrealEditor project as valid, force it so that we get the source code
 			// this is likely temporary until we can put source code into UnrealGame
-			if (Proj.ProjectFilePath.GetFileNameWithoutAnyExtensions() == "UnrealEditor")
+			if (proj.ProjectFilePath.GetFileNameWithoutAnyExtensions() == "UnrealEditor")
 			{
 				return true;
 			}
-			foreach (Project ProjectTarget in Proj.ProjectTargets)
+			foreach (Project projectTarget in proj.ProjectTargets)
 			{
-				foreach (UnrealTargetPlatform Platform in XcodeProjectFileGenerator.XcodePlatforms)
+				foreach (UnrealTargetPlatform platform in XcodeProjectFileGenerator.XcodePlatforms)
 				{
-					foreach (UnrealTargetConfiguration Config in GetSupportedConfigurations())
+					foreach (UnrealTargetConfiguration config in GetSupportedConfigurations())
 					{
-						if (MSBuildProjectFile.IsValidProjectPlatformAndConfiguration(ProjectTarget, Platform, Config))
+						if (MSBuildProjectFile.IsValidProjectPlatformAndConfiguration(projectTarget, platform, config))
 						{
 							return true;
 						}
@@ -71,7 +71,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		}
 
 		// cache for the below function
-		static readonly Dictionary<string, UnrealArchitectures> CachedMacProjectArchitectures = [];
+		static readonly Dictionary<string, UnrealArchitectures> s_cachedMacProjectArchitectures = [];
 
 		/// <summary>
 		/// Returns the Mac architectures that should be configured for the provided target. If the target has a project we'll adhere
@@ -80,98 +80,98 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		/// If the target has no project we'll support allow-listed targets for installed builds and all non-editor architectures 
 		/// for source builds. Not all programs are going to compile for Apple Silicon, but being able to build and fail is useful...
 		/// </summary>
-		/// <param name="TargetName">The target we're generatin forg</param>
-		/// <param name="InProjectFile">Path to the project file, or null if the target has no project</param>
+		/// <param name="targetName">The target we're generatin forg</param>
+		/// <param name="inProjectFile">Path to the project file, or null if the target has no project</param>
 		/// <returns></returns>
-		public static UnrealArchitectures GetSupportedMacArchitectures(string TargetName, FileReference? InProjectFile)
+		public static UnrealArchitectures GetSupportedMacArchitectures(string targetName, FileReference? inProjectFile)
 		{
 			// All architectures supported
-			UnrealArchitectures AllArchitectures = new([UnrealArch.X64, UnrealArch.Arm64]);
+			UnrealArchitectures allArchitectures = new([UnrealArch.X64, UnrealArch.Arm64]);
 
 			// Add a way on the command line of forcing a project file with all architectures (there isn't a good way to let this be
 			// set and checked where we can access it).
-			bool ForceAllArchitectures = Environment.GetCommandLineArgs().Contains("AllArchitectures", StringComparer.OrdinalIgnoreCase);
+			bool forceAllArchitectures = Environment.GetCommandLineArgs().Contains("AllArchitectures", StringComparer.OrdinalIgnoreCase);
 
-			if (ForceAllArchitectures)
+			if (forceAllArchitectures)
 			{
-				return AllArchitectures;
+				return allArchitectures;
 			}
 
-			UnrealArchitectures Arches;
-			lock (CachedMacProjectArchitectures)
+			UnrealArchitectures arches;
+			lock (s_cachedMacProjectArchitectures)
 			{
 				// First time seeing this target?
-				if (!CachedMacProjectArchitectures.ContainsKey(TargetName))
+				if (!s_cachedMacProjectArchitectures.ContainsKey(targetName))
 				{
-					CachedMacProjectArchitectures[TargetName] = UnrealArchitectureConfig.ForPlatform(UnrealTargetPlatform.Mac).ProjectSupportedArchitectures(InProjectFile, TargetName);
+					s_cachedMacProjectArchitectures[targetName] = UnrealArchitectureConfig.ForPlatform(UnrealTargetPlatform.Mac).ProjectSupportedArchitectures(inProjectFile, targetName);
 				}
-				Arches = CachedMacProjectArchitectures[TargetName];
+				arches = s_cachedMacProjectArchitectures[targetName];
 			}
 
-			return Arches;
+			return arches;
 		}
 
-		public static void FindPlistId(MetadataItem PlistItem, string Key, ref string? BundleId)
+		public static void FindPlistId(MetadataItem plistItem, string key, ref string? bundleId)
 		{
-			if (PlistItem.File == null || !FileReference.Exists(PlistItem.File) || new FileInfo(PlistItem.File.FullName).Length == 0)
+			if (plistItem.File == null || !FileReference.Exists(plistItem.File) || new FileInfo(plistItem.File.FullName).Length == 0)
 			{
 				return;
 			}
 
-			string Identifier = Plist($"Print :{Key}", PlistItem.File.FullName);
+			string identifier = Plist($"Print :{key}", plistItem.File.FullName);
 
 			// handle error
-			if (String.IsNullOrEmpty(Identifier) || Identifier.StartsWith("Print:", StringComparison.Ordinal))
+			if (String.IsNullOrEmpty(identifier) || identifier.StartsWith("Print:", StringComparison.Ordinal))
 			{
-				if (PlistItem.Mode == MetadataMode.UsePremade)
+				if (plistItem.Mode == MetadataMode.UsePremade)
 				{
-					Log.TraceErrorOnce($"Premade .plist file '{PlistItem.File}' was found, but it did not contain {Key} (Key is missing or value is empty)");
+					Log.TraceErrorOnce($"Premade .plist file '{plistItem.File}' was found, but it did not contain {key} (Key is missing or value is empty)");
 				}
 			}
 			else
 			{
-				BundleId = Identifier;
+				bundleId = identifier;
 			}
 		}
 
-		public static string Plist(string Command, string PlistFile)
+		public static string Plist(string command, string plistFile)
 		{
-			Command = Command.Replace("\"", "\\\"", StringComparison.Ordinal);
-			return Utils.RunLocalProcessAndReturnStdOut("/usr/libexec/PlistBuddy", $"-c \"{Command}\" \"{PlistFile}\"");
+			command = command.Replace("\"", "\\\"", StringComparison.Ordinal);
+			return Utils.RunLocalProcessAndReturnStdOut("/usr/libexec/PlistBuddy", $"-c \"{command}\" \"{plistFile}\"");
 		}
 
-		public static List<string> GetSupportedOrientations(ConfigHierarchy Ini)
+		public static List<string> GetSupportedOrientations(ConfigHierarchy ini)
 		{
-			List<string> Orientations = [];
+			List<string> orientations = [];
 
 			bool bSupported;
-			if (Ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsPortraitOrientation", out bSupported) && bSupported)
+			if (ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsPortraitOrientation", out bSupported) && bSupported)
 			{
-				Orientations.Add("UIInterfaceOrientationPortrait");
+				orientations.Add("UIInterfaceOrientationPortrait");
 			}
-			if (Ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsUpsideDownOrientation", out bSupported) && bSupported)
+			if (ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsUpsideDownOrientation", out bSupported) && bSupported)
 			{
-				Orientations.Add("UIInterfaceOrientationPortraitUpsideDown");
+				orientations.Add("UIInterfaceOrientationPortraitUpsideDown");
 			}
 
-			Ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "PreferredLandscapeOrientation", out string? PreferredLandscapeOrientation);
-			Ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsLandscapeLeftOrientation", out bool bSupportsLandscapeLeft);
-			Ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsLandscapeRightOrientation", out bool bSupportsLandscapeRight);
+			ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "PreferredLandscapeOrientation", out string? preferredLandscapeOrientation);
+			ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsLandscapeLeftOrientation", out bool bSupportsLandscapeLeft);
+			ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsLandscapeRightOrientation", out bool bSupportsLandscapeRight);
 
-			if (bSupportsLandscapeLeft && PreferredLandscapeOrientation == "LandscapeLeft")
+			if (bSupportsLandscapeLeft && preferredLandscapeOrientation == "LandscapeLeft")
 			{
-				Orientations.Add("UIInterfaceOrientationLandscapeLeft");
+				orientations.Add("UIInterfaceOrientationLandscapeLeft");
 			}
 			if (bSupportsLandscapeRight)
 			{
-				Orientations.Add("UIInterfaceOrientationLandscapeRight");
+				orientations.Add("UIInterfaceOrientationLandscapeRight");
 			}
-			if (bSupportsLandscapeLeft && PreferredLandscapeOrientation != "LandscapeLeft")
+			if (bSupportsLandscapeLeft && preferredLandscapeOrientation != "LandscapeLeft")
 			{
-				Orientations.Add("UIInterfaceOrientationLandscapeLeft");
+				orientations.Add("UIInterfaceOrientationLandscapeLeft");
 			}
 
-			return Orientations;
+			return orientations;
 		}
 	}
 }

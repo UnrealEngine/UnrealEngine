@@ -180,18 +180,18 @@ namespace UnrealBuildTool.Modes
 				throw new Exception("Attempt to redirect type identifier when the token isn't an identifier.");
 			}
 
-			if (_typeRedirectMap.TryGetValue(Token.Value, out StringView Redirect))
+			if (_typeRedirectMap.TryGetValue(Token.Value, out StringView redirect))
 			{
-				Token.Value = Redirect;
+				Token.Value = redirect;
 			}
 		}
 
 		/// <inheritdoc/>
 		public bool RedirectMetaDataKey(string Key, out string NewKey)
 		{
-			if (_metaDataRedirectMap.TryGetValue(Key, out string? Redirect))
+			if (_metaDataRedirectMap.TryGetValue(Key, out string? redirect))
 			{
-				NewKey = Redirect;
+				NewKey = redirect;
 				return Key != NewKey;
 			}
 			else
@@ -216,11 +216,11 @@ namespace UnrealBuildTool.Modes
 		/// <inheritdoc/>
 		public int FindDelegateParameterCount(StringView DelegateMacro)
 		{
-			for (int Index = 0, Count = _delegateParameterCountStrings.Count; Index < Count; ++Index)
+			for (int index = 0, count = _delegateParameterCountStrings.Count; index < count; ++index)
 			{
-				if (DelegateMacro.Span.Contains(_delegateParameterCountStrings[Index].Span, StringComparison.Ordinal))
+				if (DelegateMacro.Span.Contains(_delegateParameterCountStrings[index].Span, StringComparison.Ordinal))
 				{
-					return Index;
+					return index;
 				}
 			}
 			return -1;
@@ -235,8 +235,8 @@ namespace UnrealBuildTool.Modes
 		/// <inheritdoc/>
 		public bool IsExporterEnabled(string Name)
 		{
-			_ini.GetBool("UnrealHeaderTool", Name, out bool Value);
-			return Value;
+			_ini.GetBool("UnrealHeaderTool", Name, out bool value);
+			return value;
 		}
 
 		/// <inheritdoc/>
@@ -271,8 +271,8 @@ namespace UnrealBuildTool.Modes
 		/// <param name="Args">Extra command line arguments</param>
 		public UhtConfigImpl(CommandLineArguments Args)
 		{
-			DirectoryReference ConfigDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Programs", "UnrealHeaderTool");
-			_ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ConfigDirectory, BuildHostPlatform.Current.Platform, "", Args.GetRawArray());
+			DirectoryReference configDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Programs", "UnrealHeaderTool");
+			_ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, configDirectory, BuildHostPlatform.Current.Platform, "", Args.GetRawArray());
 
 			_typeRedirectMap = GetRedirectsStringView("UnrealHeaderTool", "TypeRedirects", "OldType", "NewType");
 			_metaDataRedirectMap = GetRedirectsString("CoreUObject.Metadata", "MetadataRedirects", "OldKey", "NewKey");
@@ -302,13 +302,13 @@ namespace UnrealBuildTool.Modes
 			{
 				return;
 			}
-			DirectoryReference? ProjectDirectory = DirectoryReference.FromString(ProjectPath);
-			if (ProjectDirectory == null)
+			DirectoryReference? projectDirectory = DirectoryReference.FromString(ProjectPath);
+			if (projectDirectory == null)
 			{
 				return;
 			}
 
-			ConfigHierarchy editorConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Editor, ProjectDirectory, BuildHostPlatform.Current.Platform, "");
+			ConfigHierarchy editorConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Editor, projectDirectory, BuildHostPlatform.Current.Platform, "");
 
 			_valkyrieDevelopmentStatusKey = GetString(editorConfig, "/Script/Engine.ValkyrieMetaData", "DevelopmentStatusKey", _valkyrieDevelopmentStatusKey);
 			_valkyrieDevelopmentStatusValueExperimental = GetString(editorConfig, "/Script/Engine.ValkyrieMetaData", "DevelopmentStatusValue_Experimental", _valkyrieDevelopmentStatusValueExperimental);
@@ -316,149 +316,149 @@ namespace UnrealBuildTool.Modes
 			_valkyrieDeprecationStatusValueDeprecated = GetString(editorConfig, "/Script/Engine.ValkyrieMetaData", "DeprecationStatusValue_Deprecated", _valkyrieDeprecationStatusValueDeprecated);
 		}
 
-		private bool GetBoolean(string SectionName, string KeyName, bool bDefault)
+		private bool GetBoolean(string sectionName, string keyName, bool bDefault)
 		{
-			if (_ini.TryGetValue(SectionName, KeyName, out bool value))
+			if (_ini.TryGetValue(sectionName, keyName, out bool value))
 			{
 				return value;
 			}
 			return bDefault;
 		}
 
-		private string GetString(string SectionName, string KeyName, string Default)
+		private string GetString(string sectionName, string keyName, string Default)
 		{
-			return GetString(_ini, SectionName, KeyName, Default);
+			return GetString(_ini, sectionName, keyName, Default);
 		}
 
-		private static string GetString(ConfigHierarchy config, string SectionName, string KeyName, string Default)
+		private static string GetString(ConfigHierarchy config, string sectionName, string keyName, string Default)
 		{
-			if (config.TryGetValue(SectionName, KeyName, out string? value))
+			if (config.TryGetValue(sectionName, keyName, out string? value))
 			{
 				return value;
 			}
 			return Default;
 		}
 
-		private UhtIssueBehavior GetIssueBehavior(string SectionName, string KeyName, UhtIssueBehavior Default)
+		private UhtIssueBehavior GetIssueBehavior(string sectionName, string keyName, UhtIssueBehavior Default)
 		{
-			if (_ini.TryGetValue(SectionName, KeyName, out string? BehaviorStr))
+			if (_ini.TryGetValue(sectionName, keyName, out string? behaviorStr))
 			{
-				if (!Enum.TryParse(BehaviorStr, out UhtIssueBehavior Value))
+				if (!Enum.TryParse(behaviorStr, out UhtIssueBehavior value))
 				{
-					throw new Exception(String.Format("Unrecognized issue behavior '{0}'", BehaviorStr));
+					throw new Exception(String.Format("Unrecognized issue behavior '{0}'", behaviorStr));
 				}
-				return Value;
+				return value;
 			}
 			return Default;
 		}
 
-		private UhtIssueBehaviorSet GetIssueBehaviorSet3(string SectionName, string PartialKeyName, UhtIssueBehaviorSet Default)
+		private UhtIssueBehaviorSet GetIssueBehaviorSet3(string sectionName, string partialKeyName, UhtIssueBehaviorSet Default)
 		{
 			return new UhtIssueBehaviorSet(
-				GetIssueBehavior(SectionName, $"Engine{PartialKeyName}", Default.Engine),
-				GetIssueBehavior(SectionName, $"EnginePlugin{PartialKeyName}", Default.EnginePlugin),
-				GetIssueBehavior(SectionName, $"NonEngine{PartialKeyName}", Default.NonEngine));
+				GetIssueBehavior(sectionName, $"Engine{partialKeyName}", Default.Engine),
+				GetIssueBehavior(sectionName, $"EnginePlugin{partialKeyName}", Default.EnginePlugin),
+				GetIssueBehavior(sectionName, $"NonEngine{partialKeyName}", Default.NonEngine));
 		}
 
-		private UhtIssueBehaviorSet GetIssueBehaviorSet2(string SectionName, string PartialKeyName, UhtIssueBehaviorSet Default)
+		private UhtIssueBehaviorSet GetIssueBehaviorSet2(string sectionName, string partialKeyName, UhtIssueBehaviorSet Default)
 		{
 			return new UhtIssueBehaviorSet(
-				GetIssueBehavior(SectionName, $"Engine{PartialKeyName}", Default.Engine),
-				GetIssueBehavior(SectionName, $"NonEngine{PartialKeyName}", Default.NonEngine));
+				GetIssueBehavior(sectionName, $"Engine{partialKeyName}", Default.Engine),
+				GetIssueBehavior(sectionName, $"NonEngine{partialKeyName}", Default.NonEngine));
 		}
 
-		private EGeneratedCodeVersion GetGeneratedCodeVersion(string SectionName, string KeyName, EGeneratedCodeVersion Default)
+		private EGeneratedCodeVersion GetGeneratedCodeVersion(string sectionName, string keyName, EGeneratedCodeVersion Default)
 		{
-			if (_ini.TryGetValue(SectionName, KeyName, out string? BehaviorStr))
+			if (_ini.TryGetValue(sectionName, keyName, out string? behaviorStr))
 			{
-				if (!Enum.TryParse(BehaviorStr, out EGeneratedCodeVersion Value))
+				if (!Enum.TryParse(behaviorStr, out EGeneratedCodeVersion value))
 				{
-					throw new Exception(String.Format("Unrecognized generated code version '{0}'", BehaviorStr));
+					throw new Exception(String.Format("Unrecognized generated code version '{0}'", behaviorStr));
 				}
-				return Value;
+				return value;
 			}
 			return Default;
 		}
 
-		private Dictionary<StringView, StringView> GetRedirectsStringView(string Section, string Key, string OldKeyName, string NewKeyName)
+		private Dictionary<StringView, StringView> GetRedirectsStringView(string section, string key, string oldKeyName, string newKeyName)
 		{
-			Dictionary<StringView, StringView> Redirects = [];
+			Dictionary<StringView, StringView> redirects = [];
 
-			if (_ini.TryGetValues(Section, Key, out IReadOnlyList<string>? StringList))
+			if (_ini.TryGetValues(section, key, out IReadOnlyList<string>? stringList))
 			{
-				foreach (string Line in StringList)
+				foreach (string line in stringList)
 				{
-					if (ConfigHierarchy.TryParse(Line, out Dictionary<string, string>? Properties))
+					if (ConfigHierarchy.TryParse(line, out Dictionary<string, string>? properties))
 					{
-						if (!Properties.TryGetValue(OldKeyName, out string? OldKey))
+						if (!properties.TryGetValue(oldKeyName, out string? oldKey))
 						{
-							throw new Exception(String.Format("Unable to get the {0} from the {1} value", OldKeyName, Key));
+							throw new Exception(String.Format("Unable to get the {0} from the {1} value", oldKeyName, key));
 						}
-						if (!Properties.TryGetValue(NewKeyName, out string? NewKey))
+						if (!properties.TryGetValue(newKeyName, out string? newKey))
 						{
-							throw new Exception(String.Format("Unable to get the {0} from the {1} value", NewKeyName, Key));
+							throw new Exception(String.Format("Unable to get the {0} from the {1} value", newKeyName, key));
 						}
-						Redirects.Add(OldKey, NewKey);
+						redirects.Add(oldKey, newKey);
 					}
 				}
 			}
-			return Redirects;
+			return redirects;
 		}
 
-		private Dictionary<string, string> GetRedirectsString(string Section, string Key, string OldKeyName, string NewKeyName)
+		private Dictionary<string, string> GetRedirectsString(string section, string key, string oldKeyName, string newKeyName)
 		{
-			Dictionary<string, string> Redirects = [];
+			Dictionary<string, string> redirects = [];
 
-			if (_ini.TryGetValues(Section, Key, out IReadOnlyList<string>? StringList))
+			if (_ini.TryGetValues(section, key, out IReadOnlyList<string>? stringList))
 			{
-				foreach (string Line in StringList)
+				foreach (string line in stringList)
 				{
-					if (ConfigHierarchy.TryParse(Line, out Dictionary<string, string>? Properties))
+					if (ConfigHierarchy.TryParse(line, out Dictionary<string, string>? properties))
 					{
-						if (!Properties.TryGetValue(OldKeyName, out string? OldKey))
+						if (!properties.TryGetValue(oldKeyName, out string? oldKey))
 						{
-							throw new Exception(String.Format("Unable to get the {0} from the {1} value", OldKeyName, Key));
+							throw new Exception(String.Format("Unable to get the {0} from the {1} value", oldKeyName, key));
 						}
-						if (!Properties.TryGetValue(NewKeyName, out string? NewKey))
+						if (!properties.TryGetValue(newKeyName, out string? newKey))
 						{
-							throw new Exception(String.Format("Unable to get the {0} from the {1} value", NewKeyName, Key));
+							throw new Exception(String.Format("Unable to get the {0} from the {1} value", newKeyName, key));
 						}
-						Redirects.Add(OldKey, NewKey);
+						redirects.Add(oldKey, newKey);
 					}
 				}
 			}
-			return Redirects;
+			return redirects;
 		}
 
-		private List<StringView> GetList(string Section, string Key)
+		private List<StringView> GetList(string section, string key)
 		{
-			List<StringView> List = [];
+			List<StringView> list = [];
 
-			if (_ini.TryGetValues(Section, Key, out IReadOnlyList<string>? StringList))
+			if (_ini.TryGetValues(section, key, out IReadOnlyList<string>? stringList))
 			{
-				foreach (string Value in StringList)
+				foreach (string value in stringList)
 				{
-					List.Add(new StringView(Value));
+					list.Add(new StringView(value));
 				}
 			}
-			return List;
+			return list;
 		}
 
-		private HashSet<StringView> GetHashSet(string Section, string Key, StringViewComparer Comparer)
+		private HashSet<StringView> GetHashSet(string section, string key, StringViewComparer comparer)
 		{
-			HashSet<StringView> Set = new(Comparer);
+			HashSet<StringView> set = new(comparer);
 
-			if (_ini.TryGetValues(Section, Key, out IReadOnlyList<string>? StringList))
+			if (_ini.TryGetValues(section, key, out IReadOnlyList<string>? stringList))
 			{
-				foreach (string Value in StringList)
+				foreach (string value in stringList)
 				{
-					Set.Add(new StringView(Value));
+					set.Add(new StringView(value));
 				}
 			}
-			return Set;
+			return set;
 		}
 
-		private void GetDocumentationPolicies(string Section, string Key)
+		private void GetDocumentationPolicies(string section, string key)
 		{
 			_documentationPolicies["Strict"] = new()
 			{
@@ -478,36 +478,36 @@ namespace UnrealBuildTool.Modes
 				FloatRangesRequired = false,
 			};
 
-			if (_ini.TryGetValues(Section, Key, out IReadOnlyList<string>? StringList))
+			if (_ini.TryGetValues(section, key, out IReadOnlyList<string>? stringList))
 			{
-				foreach (string Value in StringList)
+				foreach (string value in stringList)
 				{
-					if (ConfigHierarchy.TryParse(Value, out Dictionary<string, string>? Properties))
+					if (ConfigHierarchy.TryParse(value, out Dictionary<string, string>? properties))
 					{
-						if (Properties.TryGetValue("Name", out string? PolicyName))
+						if (properties.TryGetValue("Name", out string? policyName))
 						{
-							if (!_documentationPolicies.TryGetValue(PolicyName, out UhtDocumentationPolicy? Policy))
+							if (!_documentationPolicies.TryGetValue(policyName, out UhtDocumentationPolicy? policy))
 							{
-								Policy = new UhtDocumentationPolicy();
+								policy = new UhtDocumentationPolicy();
 							}
-							Policy.ClassOrStructCommentRequired = GetPropertyBool(Properties, "ClassOrStructCommentRequired", Policy.ClassOrStructCommentRequired);
-							Policy.FunctionToolTipsRequired = GetPropertyBool(Properties, "FunctionToolTipsRequired", Policy.FunctionToolTipsRequired);
-							Policy.MemberToolTipsRequired = GetPropertyBool(Properties, "MemberToolTipsRequired", Policy.MemberToolTipsRequired);
-							Policy.ParameterToolTipsRequired = GetPropertyBool(Properties, "ParameterToolTipsRequired", Policy.ParameterToolTipsRequired);
-							Policy.FloatRangesRequired = GetPropertyBool(Properties, "FloatRangesRequired", Policy.FloatRangesRequired);
+							policy.ClassOrStructCommentRequired = GetPropertyBool(properties, "ClassOrStructCommentRequired", policy.ClassOrStructCommentRequired);
+							policy.FunctionToolTipsRequired = GetPropertyBool(properties, "FunctionToolTipsRequired", policy.FunctionToolTipsRequired);
+							policy.MemberToolTipsRequired = GetPropertyBool(properties, "MemberToolTipsRequired", policy.MemberToolTipsRequired);
+							policy.ParameterToolTipsRequired = GetPropertyBool(properties, "ParameterToolTipsRequired", policy.ParameterToolTipsRequired);
+							policy.FloatRangesRequired = GetPropertyBool(properties, "FloatRangesRequired", policy.FloatRangesRequired);
 						}
 					}
 				}
 			}
 		}
 
-		private static bool GetPropertyBool(Dictionary<string, string> Properties, string Key, bool DefaultValue)
+		private static bool GetPropertyBool(Dictionary<string, string> properties, string key, bool defaultValue)
 		{
-			if (Properties.TryGetValue(Key, out string? PropValueString) && ConfigHierarchy.TryParse(PropValueString, out bool PropValue))
+			if (properties.TryGetValue(key, out string? propValueString) && ConfigHierarchy.TryParse(propValueString, out bool propValue))
 			{
-				return PropValue;
+				return propValue;
 			}
-			return DefaultValue;
+			return defaultValue;
 		}
 	}
 
@@ -569,10 +569,10 @@ namespace UnrealBuildTool.Modes
 		/// <summary>
 		/// Initialize the options with the given command line arguments
 		/// </summary>
-		/// <param name="Arguments"></param>
-		public UhtGlobalOptions(CommandLineArguments Arguments)
+		/// <param name="arguments"></param>
+		public UhtGlobalOptions(CommandLineArguments arguments)
 		{
-			Arguments.ApplyTo(this);
+			arguments.ApplyTo(this);
 		}
 	}
 
@@ -588,47 +588,47 @@ namespace UnrealBuildTool.Modes
 		/// <summary>
 		/// Print (incomplete) usage information
 		/// </summary>
-		/// <param name="ExporterTable">Defined exporters</param>
-		/// <param name="Config">Configuration</param>
-		private static void PrintUsage(UhtExporterTable ExporterTable, UhtConfigImpl Config)
+		/// <param name="exporterTable">Defined exporters</param>
+		/// <param name="config">Configuration</param>
+		private static void PrintUsage(UhtExporterTable exporterTable, UhtConfigImpl config)
 		{
 			Console.WriteLine("UnrealBuildTool -Mode=UnrealHeaderTool [ProjectFile(.uproject) AND ManifestFile(.uhtmanifest)] -OR [\"-Target...\"] [Options]");
 			Console.WriteLine("");
 			Console.WriteLine("Options:");
-			int LongestPrefix = 0;
-			foreach (FieldInfo Info in typeof(UhtGlobalOptions).GetFields())
+			int longestPrefix = 0;
+			foreach (FieldInfo info in typeof(UhtGlobalOptions).GetFields())
 			{
-				foreach (CommandLineAttribute Att in Info.GetCustomAttributes<CommandLineAttribute>())
+				foreach (CommandLineAttribute att in info.GetCustomAttributes<CommandLineAttribute>())
 				{
-					if (Att.Prefix != null && Att.Description != null)
+					if (att.Prefix != null && att.Description != null)
 					{
-						LongestPrefix = Att.Prefix.Length > LongestPrefix ? Att.Prefix.Length : LongestPrefix;
+						longestPrefix = att.Prefix.Length > longestPrefix ? att.Prefix.Length : longestPrefix;
 					}
 				}
 			}
 
-			foreach (UhtExporter Generator in ExporterTable)
+			foreach (UhtExporter generator in exporterTable)
 			{
-				LongestPrefix = Generator.Name.Length + 2 > LongestPrefix ? Generator.Name.Length + 2 : LongestPrefix;
+				longestPrefix = generator.Name.Length + 2 > longestPrefix ? generator.Name.Length + 2 : longestPrefix;
 			}
 
-			foreach (FieldInfo Info in typeof(UhtGlobalOptions).GetFields())
+			foreach (FieldInfo info in typeof(UhtGlobalOptions).GetFields())
 			{
-				foreach (CommandLineAttribute Att in Info.GetCustomAttributes<CommandLineAttribute>())
+				foreach (CommandLineAttribute att in info.GetCustomAttributes<CommandLineAttribute>())
 				{
-					if (Att.Prefix != null && Att.Description != null)
+					if (att.Prefix != null && att.Description != null)
 					{
-						Console.WriteLine($"  {Att.Prefix.PadRight(LongestPrefix)} :  {Att.Description}");
+						Console.WriteLine($"  {att.Prefix.PadRight(longestPrefix)} :  {att.Description}");
 					}
 				}
 			}
 
 			Console.WriteLine("");
 			Console.WriteLine("Generators: Prefix with 'no' to disable a generator");
-			foreach (UhtExporter Generator in ExporterTable)
+			foreach (UhtExporter generator in exporterTable)
 			{
-				string IsDefault = Config.IsExporterEnabled(Generator.Name) || Generator.Options.HasAnyFlags(UhtExporterOptions.Default) ? " (Default)" : "";
-				Console.WriteLine($"  -{Generator.Name.PadRight(LongestPrefix)} :  {Generator.Description}{IsDefault}");
+				string isDefault = config.IsExporterEnabled(generator.Name) || generator.Options.HasAnyFlags(UhtExporterOptions.Default) ? " (Default)" : "";
+				Console.WriteLine($"  -{generator.Name.PadRight(longestPrefix)} :  {generator.Description}{isDefault}");
 			}
 			Console.WriteLine("");
 		}
@@ -653,164 +653,164 @@ namespace UnrealBuildTool.Modes
 				_ = Task.Run(UhtManifestFile.WarmSerializerMetadata);
 
 				// Initialize the attributes
-				UhtTables Tables = new();
+				UhtTables tables = new();
 
 				// Initialize the config
-				UhtConfigImpl Config = new(Arguments);
+				UhtConfigImpl config = new(Arguments);
 
 				// Parse the global options
-				UhtGlobalOptions Options = new(Arguments);
-				int TargetArgumentIndex = -1;
+				UhtGlobalOptions options = new(Arguments);
+				int targetArgumentIndex = -1;
 				if (Arguments.GetPositionalArgumentCount() == 0)
 				{
-					for (int Index = 0; Index < Arguments.Count; ++Index)
+					for (int index = 0; index < Arguments.Count; ++index)
 					{
-						if (Arguments[Index].StartsWith("-Target", StringComparison.OrdinalIgnoreCase))
+						if (Arguments[index].StartsWith("-Target", StringComparison.OrdinalIgnoreCase))
 						{
-							TargetArgumentIndex = Index;
+							targetArgumentIndex = index;
 							break;
 						}
 					}
 				}
-				int RequiredArgCount = TargetArgumentIndex >= 0 ? 0 : 2;
-				if (Arguments.GetPositionalArgumentCount() != RequiredArgCount || Options.bGetHelp)
+				int requiredArgCount = targetArgumentIndex >= 0 ? 0 : 2;
+				if (Arguments.GetPositionalArgumentCount() != requiredArgCount || options.bGetHelp)
 				{
-					PrintUsage(Tables.ExporterTable, Config);
-					return Options.bGetHelp ? (int)CompilationResult.Succeeded : (int)CompilationResult.OtherCompilationError;
+					PrintUsage(tables.ExporterTable, config);
+					return options.bGetHelp ? (int)CompilationResult.Succeeded : (int)CompilationResult.OtherCompilationError;
 				}
 
-				string? ProjectFile = null;
-				string? ManifestPath = null;
+				string? projectFile = null;
+				string? manifestPath = null;
 
-				if (TargetArgumentIndex >= 0)
+				if (targetArgumentIndex >= 0)
 				{
 					// Create the build configuration object, and read the settings
-					BuildConfiguration BuildConfiguration = new();
-					XmlConfig.ApplyTo(BuildConfiguration);
-					Arguments.ApplyTo(BuildConfiguration);
+					BuildConfiguration buildConfiguration = new();
+					XmlConfig.ApplyTo(buildConfiguration);
+					Arguments.ApplyTo(buildConfiguration);
 
-					CommandLineArguments LocalArguments = new([Arguments[TargetArgumentIndex]]);
-					List<TargetDescriptor> TargetDescriptors = TargetDescriptor.ParseCommandLine(LocalArguments, BuildConfiguration, Logger);
-					if (TargetDescriptors.Count == 0)
+					CommandLineArguments localArguments = new([Arguments[targetArgumentIndex]]);
+					List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(localArguments, buildConfiguration, Logger);
+					if (targetDescriptors.Count == 0)
 					{
 						Logger.LogError("No target descriptors found.");
 						return (int)CompilationResult.OtherCompilationError;
 					}
 
-					TargetDescriptor TargetDesc = TargetDescriptors[0];
+					TargetDescriptor targetDesc = targetDescriptors[0];
 
 					// Create the target
-					UEBuildTarget Target = UEBuildTarget.Create(TargetDesc, BuildConfiguration, Logger);
+					UEBuildTarget target = UEBuildTarget.Create(targetDesc, buildConfiguration, Logger);
 
 					// Create the makefile for the target and export the module information
-					using ISourceFileWorkingSet WorkingSet = new EmptySourceFileWorkingSet();
+					using ISourceFileWorkingSet workingSet = new EmptySourceFileWorkingSet();
 
 					// Create the makefile
-					TargetMakefile Makefile = await Target.BuildAsync(BuildConfiguration, WorkingSet, TargetDesc, Logger, true);
+					TargetMakefile makefile = await target.BuildAsync(buildConfiguration, workingSet, targetDesc, Logger, true);
 
-					FileReference ModuleInfoFileName = UHTExecution.GetUHTModuleInfoFileName(Makefile, Target.TargetName);
-					FileReference DepsFileName = UHTExecution.GetUHTDepsFileName(ModuleInfoFileName);
-					ManifestPath = ModuleInfoFileName.FullName;
-					UHTExecution.WriteUHTManifest(Makefile, Target.TargetName, ModuleInfoFileName, DepsFileName);
+					FileReference moduleInfoFileName = UHTExecution.GetUHTModuleInfoFileName(makefile, target.TargetName);
+					FileReference depsFileName = UHTExecution.GetUHTDepsFileName(moduleInfoFileName);
+					manifestPath = moduleInfoFileName.FullName;
+					UHTExecution.WriteUHTManifest(makefile, target.TargetName, moduleInfoFileName, depsFileName);
 
-					if (Target.ProjectFile != null)
+					if (target.ProjectFile != null)
 					{
-						ProjectFile = Target.ProjectFile.FullName;
+						projectFile = target.ProjectFile.FullName;
 					}
 				}
 				else
 				{
-					ProjectFile = Arguments.GetPositionalArguments()[0];
-					ManifestPath = Arguments.GetPositionalArguments()[1];
+					projectFile = Arguments.GetPositionalArguments()[0];
+					manifestPath = Arguments.GetPositionalArguments()[1];
 				}
 
-				string? ProjectPath = ProjectFile != null ? Path.GetDirectoryName(ProjectFile) : null;
-				Config.ProjectSpecificConfigs(ProjectPath);
+				string? projectPath = projectFile != null ? Path.GetDirectoryName(projectFile) : null;
+				config.ProjectSpecificConfigs(projectPath);
 
-				UhtSession Session = new(Logger)
+				UhtSession session = new(Logger)
 				{
-					Tables = Tables,
-					Config = Config,
+					Tables = tables,
+					Config = config,
 					FileManager = new UhtStdFileManager(),
 					EngineDirectory = Unreal.EngineDirectory.FullName,
-					ProjectFile = ProjectFile,
-					ProjectDirectory = String.IsNullOrEmpty(ProjectPath) ? null : ProjectPath,
+					ProjectFile = projectFile,
+					ProjectDirectory = String.IsNullOrEmpty(projectPath) ? null : projectPath,
 					ReferenceDirectory = FileReference.Combine(Unreal.EngineProgramSavedDirectory, "UnrealHeaderTool", "Saved", "ReferenceExports").FullName,
 					VerifyDirectory = FileReference.Combine(Unreal.EngineProgramSavedDirectory, "UnrealHeaderTool", "Saved", "VerifyExports").FullName,
-					WarningsAsErrors = Options.bWarningsAsErrors,
-					GoWide = !Options.bNoGoWide,
-					FailIfGeneratedCodeChanges = Options.bFailIfGeneratedCodeChanges,
-					NoOutput = Options.bNoOutput,
-					IncludeDebugOutput = Options.bIncludeDebugOutput,
-					NoDefaultExporters = Options.bNoDefaultExporters,
-					ReportEmptyHeaders = Options.bReportEmptyHeaders,
+					WarningsAsErrors = options.bWarningsAsErrors,
+					GoWide = !options.bNoGoWide,
+					FailIfGeneratedCodeChanges = options.bFailIfGeneratedCodeChanges,
+					NoOutput = options.bNoOutput,
+					IncludeDebugOutput = options.bIncludeDebugOutput,
+					NoDefaultExporters = options.bNoDefaultExporters,
+					ReportEmptyHeaders = options.bReportEmptyHeaders,
 				};
 
-				if (Options.bEnableInputCacheRead | Options.bEnableInputCache)
+				if (options.bEnableInputCacheRead | options.bEnableInputCache)
 				{
-					Session.EnableInputCacheRead = true;
+					session.EnableInputCacheRead = true;
 				}
 
-				if (Options.bEnableInputCacheWrite | Options.bEnableInputCache)
+				if (options.bEnableInputCacheWrite | options.bEnableInputCache)
 				{
-					Session.EnableInputCacheWrite = true;
+					session.EnableInputCacheWrite = true;
 				}
 
-				if (Options.bEnableAllCodeGen)
+				if (options.bEnableAllCodeGen)
 				{
-					Session.CompiledInObjectFormat = UhtCompiledInObjectFormat.All;
+					session.CompiledInObjectFormat = UhtCompiledInObjectFormat.All;
 				}
 
-				if (Options.bWriteRef)
+				if (options.bWriteRef)
 				{
-					Session.ReferenceMode = UhtReferenceMode.Reference;
+					session.ReferenceMode = UhtReferenceMode.Reference;
 				}
-				else if (Options.bVerifyRef)
+				else if (options.bVerifyRef)
 				{
-					Session.ReferenceMode = UhtReferenceMode.Verify;
+					session.ReferenceMode = UhtReferenceMode.Verify;
 				}
 
 				// Read and parse
-				Session.Run(ManifestPath!, Arguments);
-				Session.LogMessages();
+				session.Run(manifestPath!, Arguments);
+				session.LogMessages();
 
 				// Generate summary message
 				stopwatch.Stop();
 				double elapsed = stopwatch.Elapsed.TotalSeconds;
-				LogLevel level = elapsed > 5 || Options.Mode != null || Unreal.IsBuildMachine() ? LogLevel.Information : LogLevel.Debug;
-				if (!Session.HasErrors || Session.FilesWritten.Count != 0)
+				LogLevel level = elapsed > 5 || options.Mode != null || Unreal.IsBuildMachine() ? LogLevel.Information : LogLevel.Debug;
+				if (!session.HasErrors || session.FilesWritten.Count != 0)
 				{
-					string ActualTargetName = Session.Manifest != null ? Session.Manifest.TargetName : "UnknownTarget";
-					UhtStdFileManager? fileManager = Session.FileManager as UhtStdFileManager;
+					string actualTargetName = session.Manifest != null ? session.Manifest.TargetName : "UnknownTarget";
+					UhtStdFileManager? fileManager = session.FileManager as UhtStdFileManager;
 					int outputsUnchanged = fileManager?.OutputsUnchanged ?? 0;
 					int outputFilesHashed = fileManager?.OutputFilesHashed ?? 0;
-					if (Session.EnableInputCacheRead || Session.EnableInputCacheWrite)
+					if (session.EnableInputCacheRead || session.EnableInputCacheWrite)
 					{
 						Logger.Log(level,
 							"UHT processed {TargetName} in {Time} seconds, Generated Files: {FilesWritten}, Unchanged Files (skipped/hashed): {OutputsUnchanged}/{OutputFilesHashed}, Source Files Read (disk/cache): {FilesRead}/{FileCacheRead}, Cache Files (written/read): {CacheFilesWritten}/{CacheFilesRead}, Cache Skipped (fnf/version/assembly/config/corrupted) {CacheFilesSkippedFNF}/{CacheFilesSkippedVersion}/{CacheFilesSkippedAssemblyDateTime}/{CacheFilesSkippedConfigChanged}/{CacheFilesSkippedCorrupted}",
-							ActualTargetName, stopwatch.Elapsed.TotalSeconds, Session.FilesWritten.Count, outputsUnchanged, outputFilesHashed, Session.FilesRead.Count, Session.FilesCacheRead.Count,
-							Session.CacheFilesWritten.Count, Session.CacheFilesRead.Count, Session.CacheFilesSkippedFNF.Count, Session.CacheFilesSkippedVersion.Count,
-							Session.CacheFilesSkippedAssemblyDateTime.Count, Session.CacheFilesSkippedConfigChanged.Count, Session.CacheFilesSkippedCorrupted.Count);
+							actualTargetName, stopwatch.Elapsed.TotalSeconds, session.FilesWritten.Count, outputsUnchanged, outputFilesHashed, session.FilesRead.Count, session.FilesCacheRead.Count,
+							session.CacheFilesWritten.Count, session.CacheFilesRead.Count, session.CacheFilesSkippedFNF.Count, session.CacheFilesSkippedVersion.Count,
+							session.CacheFilesSkippedAssemblyDateTime.Count, session.CacheFilesSkippedConfigChanged.Count, session.CacheFilesSkippedCorrupted.Count);
 					}
 					else
 					{
 						Logger.Log(level, "UHT processed {TargetName} in {Time} seconds ({TotalFilesWritten} generated files written, {OutputsUnchanged} unchanged files skipped, {OutputFilesHashed} hashed)",
-							ActualTargetName, stopwatch.Elapsed.TotalSeconds, Session.FilesWritten.Count, outputsUnchanged, outputFilesHashed);
+							actualTargetName, stopwatch.Elapsed.TotalSeconds, session.FilesWritten.Count, outputsUnchanged, outputFilesHashed);
 					}
 				}
-				if (Session.FilesCacheReadErrors.Count != 0 || Session.FilesCacheWriteErrors.Count != 0)
+				if (session.FilesCacheReadErrors.Count != 0 || session.FilesCacheWriteErrors.Count != 0)
 				{
 					Logger.Log(level, "UHT input cache had errors ({TotalFilesCacheReadErrors} file failed deserialization, {TotalFilesCacheReadErrors} files failed serialization)",
-						Session.FilesCacheReadErrors.Count, Session.FilesCacheWriteErrors.Count);
+						session.FilesCacheReadErrors.Count, session.FilesCacheWriteErrors.Count);
 				}
 
-				return (int)(Session.HasErrors ? CompilationResult.OtherCompilationError : CompilationResult.Succeeded);
+				return (int)(session.HasErrors ? CompilationResult.OtherCompilationError : CompilationResult.Succeeded);
 			}
-			catch (Exception Ex)
+			catch (Exception ex)
 			{
 				// Unhandled exception.
-				Logger.LogError(Ex, "Unhandled exception: {Ex}", ExceptionUtils.FormatException(Ex));
-				Logger.LogDebug(Ex, "Unhandled exception: {Ex}", ExceptionUtils.FormatExceptionDetails(Ex));
+				Logger.LogError(ex, "Unhandled exception: {Ex}", ExceptionUtils.FormatException(ex));
+				Logger.LogDebug(ex, "Unhandled exception: {Ex}", ExceptionUtils.FormatExceptionDetails(ex));
 				return (int)CompilationResult.OtherCompilationError;
 			}
 		}

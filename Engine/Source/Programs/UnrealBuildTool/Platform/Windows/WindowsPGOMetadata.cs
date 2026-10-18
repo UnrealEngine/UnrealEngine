@@ -14,22 +14,22 @@ namespace UnrealBuildTool
 		const string LegacyCompilerInfoFileName = "PGOProfileCompilerInfo.txt";
 		const string LegacyLinkArgsFileName = "PGOProfileLinkArgs.txt";
 
-		internal static FileReference GetCompilerInfoFile(FileReference ProfileFile)
-			=> new($"{ProfileFile.FullName}{CompilerInfoSuffix}");
+		internal static FileReference GetCompilerInfoFile(FileReference profileFile)
+			=> new($"{profileFile.FullName}{CompilerInfoSuffix}");
 
-		internal static FileReference GetLinkArgsFile(FileReference ProfileFile)
-			=> new($"{ProfileFile.FullName}{LinkArgsSuffix}");
+		internal static FileReference GetLinkArgsFile(FileReference profileFile)
+			=> new($"{profileFile.FullName}{LinkArgsSuffix}");
 
-		internal static FileReference GetCompilerInfoFileForRead(FileReference ProfileFile)
-			=> GetFileForRead(GetCompilerInfoFile(ProfileFile), LegacyCompilerInfoFileName);
+		internal static FileReference GetCompilerInfoFileForRead(FileReference profileFile)
+			=> GetFileForRead(GetCompilerInfoFile(profileFile), LegacyCompilerInfoFileName);
 
-		internal static FileReference GetLinkArgsFileForRead(FileReference ProfileFile)
-			=> GetFileForRead(GetLinkArgsFile(ProfileFile), LegacyLinkArgsFileName);
+		internal static FileReference GetLinkArgsFileForRead(FileReference profileFile)
+			=> GetFileForRead(GetLinkArgsFile(profileFile), LegacyLinkArgsFileName);
 
-		static FileReference GetFileForRead(FileReference SidecarFile, string LegacyFileName)
+		static FileReference GetFileForRead(FileReference sidecarFile, string legacyFileName)
 		{
-			FileReference LegacyFile = FileReference.Combine(SidecarFile.Directory, LegacyFileName);
-			return FileReference.Exists(SidecarFile) || !FileReference.Exists(LegacyFile) ? SidecarFile : LegacyFile;
+			FileReference legacyFile = FileReference.Combine(sidecarFile.Directory, legacyFileName);
+			return FileReference.Exists(sidecarFile) || !FileReference.Exists(legacyFile) ? sidecarFile : legacyFile;
 		}
 	}
 }

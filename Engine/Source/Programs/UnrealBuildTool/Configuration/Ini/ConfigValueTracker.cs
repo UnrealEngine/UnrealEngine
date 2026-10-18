@@ -39,44 +39,44 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="Type">The config hierarchy type</param>
-		/// <param name="ProjectDir">Project directory to read config files from</param>
-		/// <param name="Platform">The platform being built</param>
-		/// <param name="SectionName">The section name</param>
-		/// <param name="KeyName">The key name</param>
-		public ConfigDependencyKey(ConfigHierarchyType Type, DirectoryReference? ProjectDir, UnrealTargetPlatform Platform, string SectionName, string KeyName)
+		/// <param name="type">The config hierarchy type</param>
+		/// <param name="projectDir">Project directory to read config files from</param>
+		/// <param name="platform">The platform being built</param>
+		/// <param name="sectionName">The section name</param>
+		/// <param name="keyName">The key name</param>
+		public ConfigDependencyKey(ConfigHierarchyType type, DirectoryReference? projectDir, UnrealTargetPlatform platform, string sectionName, string keyName)
 		{
-			this.Type = Type;
-			this.ProjectDir = ProjectDir;
-			this.Platform = Platform;
-			this.SectionName = SectionName;
-			this.KeyName = KeyName;
+			Type = type;
+			ProjectDir = projectDir;
+			Platform = platform;
+			SectionName = sectionName;
+			KeyName = keyName;
 		}
 
 		/// <summary>
 		/// Construct a key from an archive
 		/// </summary>
-		/// <param name="Reader">Archive to read from</param>
-		public ConfigDependencyKey(BinaryArchiveReader Reader)
+		/// <param name="reader">Archive to read from</param>
+		public ConfigDependencyKey(BinaryArchiveReader reader)
 		{
-			Type = (ConfigHierarchyType)Reader.ReadInt();
-			ProjectDir = Reader.ReadDirectoryReference();
-			Platform = Reader.ReadUnrealTargetPlatform();
-			SectionName = Reader.ReadString()!;
-			KeyName = Reader.ReadString()!;
+			Type = (ConfigHierarchyType)reader.ReadInt();
+			ProjectDir = reader.ReadDirectoryReference();
+			Platform = reader.ReadUnrealTargetPlatform();
+			SectionName = reader.ReadString()!;
+			KeyName = reader.ReadString()!;
 		}
 
 		/// <summary>
 		/// Writes this key to an archive
 		/// </summary>
-		/// <param name="Writer">Archive to write to</param>
-		public void Write(BinaryArchiveWriter Writer)
+		/// <param name="writer">Archive to write to</param>
+		public void Write(BinaryArchiveWriter writer)
 		{
-			Writer.WriteInt((int)Type);
-			Writer.WriteDirectoryReference(ProjectDir);
-			Writer.WriteUnrealTargetPlatform(Platform);
-			Writer.WriteString(SectionName);
-			Writer.WriteString(KeyName);
+			writer.WriteInt((int)Type);
+			writer.WriteDirectoryReference(ProjectDir);
+			writer.WriteUnrealTargetPlatform(Platform);
+			writer.WriteString(SectionName);
+			writer.WriteString(KeyName);
 		}
 
 		/// <summary>
@@ -105,13 +105,13 @@ namespace UnrealBuildTool
 		/// <returns>Hash code for the object</returns>
 		public override int GetHashCode()
 		{
-			int Hash = 17;
-			Hash = (Hash * 31) + Type.GetHashCode();
-			Hash = (Hash * 31) + ((ProjectDir == null) ? 0 : ProjectDir.GetHashCode());
-			Hash = (Hash * 31) + Platform.GetHashCode();
-			Hash = (Hash * 31) + SectionName.GetHashCode(StringComparison.Ordinal);
-			Hash = (Hash * 31) + KeyName.GetHashCode(StringComparison.Ordinal);
-			return Hash;
+			int hash = 17;
+			hash = (hash * 31) + Type.GetHashCode();
+			hash = (hash * 31) + ((ProjectDir == null) ? 0 : ProjectDir.GetHashCode());
+			hash = (hash * 31) + Platform.GetHashCode();
+			hash = (hash * 31) + SectionName.GetHashCode(StringComparison.Ordinal);
+			hash = (hash * 31) + KeyName.GetHashCode(StringComparison.Ordinal);
+			return hash;
 		}
 	}
 
@@ -123,32 +123,32 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The dependencies list
 		/// </summary>
-		readonly IReadOnlyDictionary<ConfigDependencyKey, IReadOnlyList<string>?> Dependencies;
+		readonly IReadOnlyDictionary<ConfigDependencyKey, IReadOnlyList<string>?> _dependencies;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public ConfigValueTracker(IReadOnlyDictionary<ConfigDependencyKey, IReadOnlyList<string>?> ConfigValues)
+		public ConfigValueTracker(IReadOnlyDictionary<ConfigDependencyKey, IReadOnlyList<string>?> configValues)
 		{
-			Dependencies = new Dictionary<ConfigDependencyKey, IReadOnlyList<string>?>(ConfigValues);
+			_dependencies = new Dictionary<ConfigDependencyKey, IReadOnlyList<string>?>(configValues);
 		}
 
 		/// <summary>
 		/// Construct an object from an archive on disk
 		/// </summary>
-		/// <param name="Reader">Archive to read from</param>
-		public ConfigValueTracker(BinaryArchiveReader Reader)
+		/// <param name="reader">Archive to read from</param>
+		public ConfigValueTracker(BinaryArchiveReader reader)
 		{
-			Dependencies = Reader.ReadDictionary(() => new ConfigDependencyKey(Reader), () => (IReadOnlyList<string>?)Reader.ReadList(() => Reader.ReadString()))!;
+			_dependencies = reader.ReadDictionary(() => new ConfigDependencyKey(reader), () => (IReadOnlyList<string>?)reader.ReadList(() => reader.ReadString()))!;
 		}
 
 		/// <summary>
 		/// Write the dependencies object to disk
 		/// </summary>
-		/// <param name="Writer">Archive to write to</param>
-		public void Write(BinaryArchiveWriter Writer)
+		/// <param name="writer">Archive to write to</param>
+		public void Write(BinaryArchiveWriter writer)
 		{
-			Writer.WriteDictionary(Dependencies, Key => Key.Write(Writer), Value => Writer.WriteList(Value, x => Writer.WriteString(x)));
+			writer.WriteDictionary(_dependencies, key => key.Write(writer), value => writer.WriteList(value, x => writer.WriteString(x)));
 		}
 
 		/// <summary>
@@ -157,26 +157,26 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		public bool IsValid()
 		{
-			foreach (KeyValuePair<ConfigDependencyKey, IReadOnlyList<string>?> Pair in Dependencies)
+			foreach (KeyValuePair<ConfigDependencyKey, IReadOnlyList<string>?> pair in _dependencies)
 			{
 				// Read the appropriate hierarchy
-				ConfigHierarchy Hierarchy = ConfigCache.ReadHierarchy(Pair.Key.Type, Pair.Key.ProjectDir, Pair.Key.Platform);
+				ConfigHierarchy hierarchy = ConfigCache.ReadHierarchy(pair.Key.Type, pair.Key.ProjectDir, pair.Key.Platform);
 
 				// Get the value(s) associated with this key
-				IReadOnlyList<string>? NewValues;
-				Hierarchy.TryGetValues(Pair.Key.SectionName, Pair.Key.KeyName, out NewValues);
+				IReadOnlyList<string>? newValues;
+				hierarchy.TryGetValues(pair.Key.SectionName, pair.Key.KeyName, out newValues);
 
 				// Check if they're different
-				if (Pair.Value == null)
+				if (pair.Value == null)
 				{
-					if (NewValues != null)
+					if (newValues != null)
 					{
 						return false;
 					}
 				}
 				else
 				{
-					if (NewValues == null || !Enumerable.SequenceEqual(Pair.Value, NewValues, StringComparer.Ordinal))
+					if (newValues == null || !Enumerable.SequenceEqual(pair.Value, newValues, StringComparer.Ordinal))
 					{
 						return false;
 					}

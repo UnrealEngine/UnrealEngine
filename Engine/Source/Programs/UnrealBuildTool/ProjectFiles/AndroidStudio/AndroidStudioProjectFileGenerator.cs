@@ -8,8 +8,8 @@ namespace UnrealBuildTool
 {
 	class AndroidStudioProjectFile : ProjectFile
 	{
-		public AndroidStudioProjectFile(FileReference InitFilePath, DirectoryReference BaseDir)
-			: base(InitFilePath, BaseDir)
+		public AndroidStudioProjectFile(FileReference initFilePath, DirectoryReference baseDir)
+			: base(initFilePath, baseDir)
 		{
 		}
 	}
@@ -18,8 +18,8 @@ namespace UnrealBuildTool
 	{
 		public override string ProjectFileExtension => ".gradle";
 
-		public AndroidStudioFileGenerator(FileReference? InOnlyGameProject, CSharpProjectCache CSharpProjCache)
-			: base(InOnlyGameProject, CSharpProjCache)
+		public AndroidStudioFileGenerator(FileReference? inOnlyGameProject, CSharpProjectCache csharpProjCache)
+			: base(inOnlyGameProject, csharpProjCache)
 		{
 		}
 
@@ -35,12 +35,12 @@ namespace UnrealBuildTool
 		
 		public override void CleanProjectFiles(DirectoryReference InPrimaryProjectDirectory, string InPrimaryProjectName, DirectoryReference InIntermediateProjectFilesDirectory, ILogger Logger)
 		{
-			string ProjectDir = Path.Combine(InPrimaryProjectDirectory.FullName, $"{InPrimaryProjectName}.gradle");
+			string projectDir = Path.Combine(InPrimaryProjectDirectory.FullName, $"{InPrimaryProjectName}.gradle");
 			
-			UEDeployAndroid.DeleteDirectory(ProjectDir, Logger);
+			UEDeployAndroid.DeleteDirectory(projectDir, Logger);
 			try
 			{
-				Directory.Delete(ProjectDir);
+				Directory.Delete(projectDir);
 			}
 			catch (DirectoryNotFoundException)
 			{
@@ -54,24 +54,24 @@ namespace UnrealBuildTool
 
 		protected override bool WriteProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
 		{
-			TargetRules ClientTargetRules = (DefaultProject!.ProjectTargets.FirstOrDefault(Project => Project.TargetRules!.Type == TargetType.Client) ?? DefaultProject!.ProjectTargets.First(Project => Project.TargetRules!.Type == TargetType.Game)).TargetRules!;
-			UnrealArchitectures Architectures = VCProjectFileGenerator.GetAndroidProjectArchitectures(OnlyGameProject);
-			UnrealArch Architecture = Architectures.Architectures.First();
+			TargetRules clientTargetRules = (DefaultProject!.ProjectTargets.FirstOrDefault(project => project.TargetRules!.Type == TargetType.Client) ?? DefaultProject!.ProjectTargets.First(project => project.TargetRules!.Type == TargetType.Game)).TargetRules!;
+			UnrealArchitectures architectures = VCProjectFileGenerator.GetAndroidProjectArchitectures(OnlyGameProject);
+			UnrealArch architecture = architectures.Architectures.First();
 
-			string ProjectDir = Path.Combine(PrimaryProjectPath.FullName, $"{PrimaryProjectName}.gradle");
-			string LLDBSymbolsLibsDir = Path.Combine(PrimaryProjectPath.FullName, "Intermediate", "Android", "LLDBSymbolsLibs");
+			string projectDir = Path.Combine(PrimaryProjectPath.FullName, $"{PrimaryProjectName}.gradle");
+			string lldbSymbolsLibsDir = Path.Combine(PrimaryProjectPath.FullName, "Intermediate", "Android", "LLDBSymbolsLibs");
 			
-			Dictionary<string, string> Replacements = new()
+			Dictionary<string, string> replacements = new()
 			{
 				{"${PY_VISUALIZER_PATH}", Path.Combine(Unreal.EngineDirectory.FullName, "Extras", "LLDBDataFormatters", "UEDataFormatters_2ByteChars.py")},
-				{"${IDEA_RUN_CONFIGURATION_SYMBOL_PATHS}", $"\n      <symbol_dirs symbol_path=\"{Path.Combine(LLDBSymbolsLibsDir, Architecture.ToString())}\" />"}
+				{"${IDEA_RUN_CONFIGURATION_SYMBOL_PATHS}", $"\n      <symbol_dirs symbol_path=\"{Path.Combine(lldbSymbolsLibsDir, architecture.ToString())}\" />"}
 			};
 			
-			UEDeployAndroid.CopyFileDirectory(Path.Combine(Unreal.EngineDirectory.FullName, "Build", "Android", "Java", "gradle"), ProjectDir, Replacements, [".idea", "runConfigurations", "app"]);
-			UEDeployAndroid.CopyFileDirectory(Path.Combine(Unreal.EngineDirectory.FullName, "Build", "AndroidStudio"), ProjectDir, Replacements);
+			UEDeployAndroid.CopyFileDirectory(Path.Combine(Unreal.EngineDirectory.FullName, "Build", "Android", "Java", "gradle"), projectDir, replacements, [".idea", "runConfigurations", "app"]);
+			UEDeployAndroid.CopyFileDirectory(Path.Combine(Unreal.EngineDirectory.FullName, "Build", "AndroidStudio"), projectDir, replacements);
 			{
-				string GradlePropertiesContent = $"org.gradle.jvmargs=-XX:MaxHeapSize=4096m -Xmx9216m\nENGINELOCATION={Unreal.EngineDirectory.FullName.Replace('\\', '/')}\nPROJECT_NAME={PrimaryProjectName}\nTARGET_NAME={ClientTargetRules.Name}\nCONFIGURATION={ClientTargetRules.Configuration}\nUNREAL_ARCH={Architecture}\n";
-				WriteFileIfChanged(Path.Combine(ProjectDir, "gradle.properties"), GradlePropertiesContent, Logger);
+				string gradlePropertiesContent = $"org.gradle.jvmargs=-XX:MaxHeapSize=4096m -Xmx9216m\nENGINELOCATION={Unreal.EngineDirectory.FullName.Replace('\\', '/')}\nPROJECT_NAME={PrimaryProjectName}\nTARGET_NAME={clientTargetRules.Name}\nCONFIGURATION={clientTargetRules.Configuration}\nUNREAL_ARCH={architecture}\n";
+				WriteFileIfChanged(Path.Combine(projectDir, "gradle.properties"), gradlePropertiesContent, Logger);
 			}
 
 			return true;

@@ -15,10 +15,10 @@ namespace UnrealBuildTool
 		public static string Name => "Test";
 		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.ShowExecutionTime;
 
-		private readonly string ENGINE_MODULE = "Engine";
-		private readonly string APPLICATION_CORE_MODULE = "ApplicationCore";
-		private readonly string COREUOBJECT_MODULE = "CoreUObject";
-		private readonly string EDITOR_MODULE = "UnrealEd";
+		private readonly string _engineModule = "Engine";
+		private readonly string _applicationCoreModule = "ApplicationCore";
+		private readonly string _coreUObjectModule = "CoreUObject";
+		private readonly string _editorModule = "UnrealEd";
 
 #pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
@@ -69,7 +69,7 @@ namespace UnrealBuildTool
 		/// Set by AnalyzeDependencyGraph when -CodeCoverage and -SelectModules are both used: path to a
 		/// generated filter list, re-injected into the target's arguments like SelectModules.
 		/// </summary>
-		string? CodeCoverageFilterFilesListPath = null;
+		string? _codeCoverageFilterFilesListPath = null;
 
 		/// <summary>
 		/// Main entry point
@@ -81,141 +81,141 @@ namespace UnrealBuildTool
 			Arguments.ApplyTo(this);
 
 			// Create the build configuration object, and read the settings
-			BuildConfiguration BuildConfiguration = new();
-			Arguments.ApplyTo(BuildConfiguration);
-			XmlConfig.ApplyTo(BuildConfiguration);
+			BuildConfiguration buildConfiguration = new();
+			Arguments.ApplyTo(buildConfiguration);
+			XmlConfig.ApplyTo(buildConfiguration);
 
-			string? GenerateFor;
-			Arguments.TryGetValue("-GenerateFor=", out GenerateFor);
-			List<string> ModuleNames = [];
-			if (GenerateFor != null)
+			string? generateFor;
+			Arguments.TryGetValue("-GenerateFor=", out generateFor);
+			List<string> moduleNames = [];
+			if (generateFor != null)
 			{
-				ModuleNames = [.. GenerateFor!.Split(',')];
+				moduleNames = [.. generateFor!.Split(',')];
 			}
 
 			if (bGenerateMetadata)
 			{
 				Logger.LogInformation("Retrieving rules...");
 
-				RulesAssembly RulesAssembly;
+				RulesAssembly rulesAssembly;
 
 				if (ProjectFile != null)
 				{
-					RulesAssembly = RulesCompiler.CreateProjectRulesAssembly(ProjectFile, BuildConfiguration.UsePrecompiled, BuildConfiguration.SkipRulesCompile, BuildConfiguration.ForceRulesCompile, Logger);
+					rulesAssembly = RulesCompiler.CreateProjectRulesAssembly(ProjectFile, buildConfiguration.UsePrecompiled, buildConfiguration.SkipRulesCompile, buildConfiguration.ForceRulesCompile, Logger);
 				}
 				else
 				{
-					RulesAssembly = RulesCompiler.CreateEngineRulesAssembly(BuildConfiguration.UsePrecompiled, BuildConfiguration.SkipRulesCompile, BuildConfiguration.ForceRulesCompile, Logger);
+					rulesAssembly = RulesCompiler.CreateEngineRulesAssembly(buildConfiguration.UsePrecompiled, buildConfiguration.SkipRulesCompile, buildConfiguration.ForceRulesCompile, Logger);
 				}
-				GenerateMetadataForTestsInAssembly(RulesAssembly, ModuleNames, Logger);
-				if (ProjectFile == null && RulesAssembly.Parent != null)
+				GenerateMetadataForTestsInAssembly(rulesAssembly, moduleNames, Logger);
+				if (ProjectFile == null && rulesAssembly.Parent != null)
 				{
 					// Non-program rules (includes plugins)
-					GenerateMetadataForTestsInAssembly(RulesAssembly.Parent, ModuleNames, Logger);
+					GenerateMetadataForTestsInAssembly(rulesAssembly.Parent, moduleNames, Logger);
 				}
 
 				return 0;
 			}
 
 			// Parse all the targets being built
-			List<TargetDescriptor> TargetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, BuildConfiguration, Logger);
+			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, buildConfiguration, Logger);
 
-			if (TargetDescriptors.Count > 1)
+			if (targetDescriptors.Count > 1)
 			{
-				throw new BuildException($"Only one target must be specified when building in test mode but we got {String.Join(", ", TargetDescriptors.Select(T => T.Name))} instead.");
+				throw new BuildException($"Only one target must be specified when building in test mode but we got {String.Join(", ", targetDescriptors.Select(t => t.Name))} instead.");
 			}
 
-			TargetDescriptor TestTargetDescriptor = TargetDescriptors.First();
+			TargetDescriptor testTargetDescriptor = targetDescriptors.First();
 
 			// Analyzing dependency graph before any build commands to automatically set compilation flags.
-			AnalyzeDependencyGraph(TestTargetDescriptor, BuildConfiguration, Logger);
+			AnalyzeDependencyGraph(testTargetDescriptor, buildConfiguration, Logger);
 
 			// Reset arguments and add a dummy argument that will invalidate the makefile if a build had been done outside of test mode
-			List<string> AdditionalArgs = [.. TestTargetDescriptor.AdditionalArguments.AsEnumerable(), "-TestMode"];
+			List<string> additionalArgs = [.. testTargetDescriptor.AdditionalArguments.AsEnumerable(), "-TestMode"];
 			if (!String.IsNullOrWhiteSpace(SelectModules))
 			{
-				AdditionalArgs.Add($"-SelectModules={SelectModules}");
+				additionalArgs.Add($"-SelectModules={SelectModules}");
 			}
 			if (bCodeCoverage)
 			{
 				// Consumed above into this mode's field, dropped from AdditionalArguments; re-inject so
 				// TargetRules still sees it.
-				AdditionalArgs.Add("-CodeCoverage");
+				additionalArgs.Add("-CodeCoverage");
 			}
-			if (!String.IsNullOrWhiteSpace(CodeCoverageFilterFilesListPath))
+			if (!String.IsNullOrWhiteSpace(_codeCoverageFilterFilesListPath))
 			{
-				AdditionalArgs.Add($"-CodeCoverageFilterFiles={CodeCoverageFilterFilesListPath}");
+				additionalArgs.Add($"-CodeCoverageFilterFiles={_codeCoverageFilterFilesListPath}");
 			}
-			TestTargetDescriptor.AdditionalArguments = new([.. AdditionalArgs]);
+			testTargetDescriptor.AdditionalArguments = new([.. additionalArgs]);
 
 			if (bImplicit)
 			{
-				TestTargetDescriptor.Name += "Tests";
-				TestTargetDescriptor.IsTestsTarget = true;
+				testTargetDescriptor.Name += "Tests";
+				testTargetDescriptor.IsTestsTarget = true;
 			}
 
-			using (ISourceFileWorkingSet WorkingSet = SourceFileWorkingSet.Create(Unreal.RootDirectory, new HashSet<DirectoryReference>(), Logger))
+			using (ISourceFileWorkingSet workingSet = SourceFileWorkingSet.Create(Unreal.RootDirectory, new HashSet<DirectoryReference>(), Logger))
 			{
 				if (bCleanTests)
 				{
-					Logger.LogInformation("Cleaning tests for target {Target}...", TestTargetDescriptor.Name);
-					new CleanMode().Clean(TargetDescriptors, BuildConfiguration, Logger);
+					Logger.LogInformation("Cleaning tests for target {Target}...", testTargetDescriptor.Name);
+					new CleanMode().Clean(targetDescriptors, buildConfiguration, Logger);
 				}
 				else if (bRebuildTests)
 				{
-					Logger.LogInformation("Rebuilding tests for target {Target}...", TestTargetDescriptor.Name);
-					new CleanMode().Clean(TargetDescriptors, BuildConfiguration, Logger);
-					await BuildMode.BuildAsync(TargetDescriptors, BuildConfiguration, WorkingSet, BuildOptions.None, null, new(), Logger);
+					Logger.LogInformation("Rebuilding tests for target {Target}...", testTargetDescriptor.Name);
+					new CleanMode().Clean(targetDescriptors, buildConfiguration, Logger);
+					await BuildMode.BuildAsync(targetDescriptors, buildConfiguration, workingSet, BuildOptions.None, null, new(), Logger);
 				}
 				else
 				{
-					Logger.LogInformation("Building tests for target {Target}...", TestTargetDescriptor.Name);
-					await BuildMode.BuildAsync(TargetDescriptors, BuildConfiguration, WorkingSet, BuildOptions.None, null, new(), Logger);
+					Logger.LogInformation("Building tests for target {Target}...", testTargetDescriptor.Name);
+					await BuildMode.BuildAsync(targetDescriptors, buildConfiguration, workingSet, BuildOptions.None, null, new(), Logger);
 				}
 			}
 			return 0;
 		}
 
-		private static void GenerateMetadataForTestsInAssembly(RulesAssembly Assembly, List<string> ModuleNames, ILogger Logger)
+		private static void GenerateMetadataForTestsInAssembly(RulesAssembly assembly, List<string> moduleNames, ILogger logger)
 		{
-			Type ModuleRulesType = typeof(TestModuleRules);
-			Dictionary<Type, HashSet<Type>> InheritedGroups = [];
-			HashSet<Type> AllTestModules;
-			if (ModuleNames == null || ModuleNames.Count == 0)
+			Type moduleRulesType = typeof(TestModuleRules);
+			Dictionary<Type, HashSet<Type>> inheritedGroups = [];
+			HashSet<Type> allTestModules;
+			if (moduleNames == null || moduleNames.Count == 0)
 			{
-				AllTestModules = [.. Assembly.GetTypes()
-					.Where(t => t.IsAssignableTo(ModuleRulesType))];
+				allTestModules = [.. assembly.GetTypes()
+					.Where(t => t.IsAssignableTo(moduleRulesType))];
 			}
 			else
 			{
-				AllTestModules = [.. ModuleNames.Select(T => Assembly.GetModuleRulesType(T)).Where(T => T is not null).Select(T => T!)];
+				allTestModules = [.. moduleNames.Select(t => assembly.GetModuleRulesType(t)).Where(t => t is not null).Select(t => t!)];
 			}
 
 			// Nothing found, look for -Target suffixed TestTargetRules
-			HashSet<Type> AllTestTargets = [];
-			if (AllTestModules.Count == 0 && (ModuleNames != null && ModuleNames.Count > 0))
+			HashSet<Type> allTestTargets = [];
+			if (allTestModules.Count == 0 && (moduleNames != null && moduleNames.Count > 0))
 			{
-				List<string> ModuleTargetNames = [.. ModuleNames.Select(t => t + "Target")];
-				Type TargetRulesType = typeof(TestTargetRules);
-				AllTestTargets = [.. Assembly.GetTypes()
-					.Where(t => t.IsAssignableTo(TargetRulesType))
-					.Where(t => ModuleTargetNames.Contains(t.Name))];
+				List<string> moduleTargetNames = [.. moduleNames.Select(t => t + "Target")];
+				Type targetRulesType = typeof(TestTargetRules);
+				allTestTargets = [.. assembly.GetTypes()
+					.Where(t => t.IsAssignableTo(targetRulesType))
+					.Where(t => moduleTargetNames.Contains(t.Name))];
 			}
-			foreach (Type Type in AllTestModules)
+			foreach (Type type in allTestModules)
 			{
 				// Find root class that's not TestModuleRules, the while loop always stops because AllTestModules contains only types that inherit from TestModuleRules
-				Type? RootBaseType = Type.BaseType;
+				Type? rootBaseType = type.BaseType;
 				while (true)
 				{
-					if (RootBaseType != null)
+					if (rootBaseType != null)
 					{
-						if (RootBaseType.Name == ModuleRulesType.Name)
+						if (rootBaseType.Name == moduleRulesType.Name)
 						{
 							break;
 						}
-						else if (RootBaseType.BaseType != null && RootBaseType.BaseType.Name != ModuleRulesType.Name)
+						else if (rootBaseType.BaseType != null && rootBaseType.BaseType.Name != moduleRulesType.Name)
 						{
-							RootBaseType = RootBaseType.BaseType;
+							rootBaseType = rootBaseType.BaseType;
 						}
 						else
 						{
@@ -228,162 +228,162 @@ namespace UnrealBuildTool
 					}
 				}
 				// Add to inheritance group if it's a derived class
-				if (RootBaseType != null && RootBaseType.Name != Type.Name && AllTestModules.Contains(RootBaseType))
+				if (rootBaseType != null && rootBaseType.Name != type.Name && allTestModules.Contains(rootBaseType))
 				{
-					if (!InheritedGroups.ContainsKey(RootBaseType))
+					if (!inheritedGroups.ContainsKey(rootBaseType))
 					{
-						InheritedGroups[RootBaseType] = [];
+						inheritedGroups[rootBaseType] = [];
 					}
-					InheritedGroups[RootBaseType].Add(Type);
-					AllTestModules.Remove(Type); // Removed so that we use InheritedGroups to call static constructors of inherited types to completely initialize the TestMetadata field
+					inheritedGroups[rootBaseType].Add(type);
+					allTestModules.Remove(type); // Removed so that we use InheritedGroups to call static constructors of inherited types to completely initialize the TestMetadata field
 				}
 			}
-			foreach (Type TestModuleType in AllTestModules)
+			foreach (Type testModuleType in allTestModules)
 			{
-				UpdateBuildGraphMetadata(Logger, InheritedGroups, TestModuleType);
+				UpdateBuildGraphMetadata(logger, inheritedGroups, testModuleType);
 			}
 
-			foreach (Type TestTargetType in AllTestTargets)
+			foreach (Type testTargetType in allTestTargets)
 			{
-				UpdateBuildGraphMetadata(Logger, InheritedGroups, TestTargetType, true);
+				UpdateBuildGraphMetadata(logger, inheritedGroups, testTargetType, true);
 			}
 		}
 
-		private static void UpdateBuildGraphMetadata(ILogger Logger, Dictionary<Type, HashSet<Type>> InheritedGroups, Type TestModuleOrTargetType, bool IsTestTarget = false)
+		private static void UpdateBuildGraphMetadata(ILogger logger, Dictionary<Type, HashSet<Type>> inheritedGroups, Type testModuleOrTargetType, bool isTestTarget = false)
 		{
-			MethodInfo? UpdateBuildGraphMetadata = FindMethodUpwards(typeof(TestModuleRules), "UpdateBuildGraphMetadata", BindingFlags.Static | BindingFlags.NonPublic);
+			MethodInfo? updateBuildGraphMetadata = FindMethodUpwards(typeof(TestModuleRules), "UpdateBuildGraphMetadata", BindingFlags.Static | BindingFlags.NonPublic);
 
 			// Call static constructor if exists, sets TestMetadata properties (can be set from derived module rules classes, including for NDA platforms
-			if (UpdateBuildGraphMetadata != null && TestModuleOrTargetType.TypeInitializer != null)
+			if (updateBuildGraphMetadata != null && testModuleOrTargetType.TypeInitializer != null)
 			{
-				Logger.LogInformation("Generating test metadata for module {TestModule}", TestModuleOrTargetType.FullName);
+				logger.LogInformation("Generating test metadata for module {TestModule}", testModuleOrTargetType.FullName);
 
 				// Initialize TestMetadata in base class using static constructor
-				TestModuleOrTargetType.TypeInitializer.Invoke(null, null);
-				if (InheritedGroups.ContainsKey(TestModuleOrTargetType))
+				testModuleOrTargetType.TypeInitializer.Invoke(null, null);
+				if (inheritedGroups.ContainsKey(testModuleOrTargetType))
 				{
-					foreach (Type InheritedTestModuleType in InheritedGroups[TestModuleOrTargetType])
+					foreach (Type inheritedTestModuleType in inheritedGroups[testModuleOrTargetType])
 					{
-						if (InheritedTestModuleType.TypeInitializer != null)
+						if (inheritedTestModuleType.TypeInitializer != null)
 						{
 							// Update TestMetadata on inherited types through static constructor.
 							// UpdateBuildGraphMetadata will have a complete TestMetadata to act on.
-							Logger.LogInformation("Subclass found, update test metadata: {InheritedTestModule}", InheritedTestModuleType.FullName);
-							InheritedTestModuleType.TypeInitializer.Invoke(null, null);
+							logger.LogInformation("Subclass found, update test metadata: {InheritedTestModule}", inheritedTestModuleType.FullName);
+							inheritedTestModuleType.TypeInitializer.Invoke(null, null);
 						}
 					}
 				}
-				FieldInfo? TestMetadataField = FindFieldUpwards(TestModuleOrTargetType, "TestMetadata", BindingFlags.Static | BindingFlags.NonPublic);
-				if (TestMetadataField != null)
+				FieldInfo? testMetadataField = FindFieldUpwards(testModuleOrTargetType, "TestMetadata", BindingFlags.Static | BindingFlags.NonPublic);
+				if (testMetadataField != null)
 				{
-					TestModuleRules.Metadata MetadataValue = (TestModuleRules.Metadata)TestMetadataField.GetValue(null)!;
-					if (MetadataValue != null && !String.IsNullOrEmpty(MetadataValue.TestName))
+					TestModuleRules.Metadata metadataValue = (TestModuleRules.Metadata)testMetadataField.GetValue(null)!;
+					if (metadataValue != null && !String.IsNullOrEmpty(metadataValue.TestName))
 					{
-						UpdateBuildGraphMetadata.Invoke(null,
+						updateBuildGraphMetadata.Invoke(null,
 							[
-									MetadataValue,
-									Path.GetDirectoryName(RulesCompiler.GetFileNameFromType(TestModuleOrTargetType)) ?? "",
-									IsTestTarget ?
-										(TestModuleOrTargetType.FullName!.Remove(TestModuleOrTargetType.FullName.Length - "Target".Length) ?? "") :
-										(TestModuleOrTargetType.FullName ?? ""),
-									Logger
+									metadataValue,
+									Path.GetDirectoryName(RulesCompiler.GetFileNameFromType(testModuleOrTargetType)) ?? "",
+									isTestTarget ?
+										(testModuleOrTargetType.FullName!.Remove(testModuleOrTargetType.FullName.Length - "Target".Length) ?? "") :
+										(testModuleOrTargetType.FullName ?? ""),
+									logger
 							]);
 					}
 				}
 			}
 		}
 
-		private static MethodInfo? FindMethodUpwards(Type TestType, string MethodName, BindingFlags Flags)
+		private static MethodInfo? FindMethodUpwards(Type testType, string methodName, BindingFlags flags)
 		{
-			Type CurrentLevelType = TestType;
-			MethodInfo? FindMethod;
-			while (CurrentLevelType != null && CurrentLevelType != typeof(ModuleRules))
+			Type currentLevelType = testType;
+			MethodInfo? findMethod;
+			while (currentLevelType != null && currentLevelType != typeof(ModuleRules))
 			{
-				FindMethod = CurrentLevelType.GetMethod(MethodName, Flags);
-				if (FindMethod == null)
+				findMethod = currentLevelType.GetMethod(methodName, flags);
+				if (findMethod == null)
 				{
-					CurrentLevelType = CurrentLevelType.BaseType!;
+					currentLevelType = currentLevelType.BaseType!;
 				}
 				else
 				{
-					return FindMethod;
+					return findMethod;
 				}
 			}
 			return null;
 		}
 
-		private static FieldInfo? FindFieldUpwards(Type TestType, string FieldName, BindingFlags Flags)
+		private static FieldInfo? FindFieldUpwards(Type testType, string fieldName, BindingFlags flags)
 		{
-			Type CurrentLevelType = TestType;
-			FieldInfo? FindField;
-			while (CurrentLevelType != null && CurrentLevelType != typeof(ModuleRules))
+			Type currentLevelType = testType;
+			FieldInfo? findField;
+			while (currentLevelType != null && currentLevelType != typeof(ModuleRules))
 			{
-				FindField = CurrentLevelType.GetField(FieldName, Flags);
-				if (FindField == null)
+				findField = currentLevelType.GetField(fieldName, flags);
+				if (findField == null)
 				{
-					CurrentLevelType = CurrentLevelType.BaseType!;
+					currentLevelType = currentLevelType.BaseType!;
 				}
 				else
 				{
-					return FindField;
+					return findField;
 				}
 			}
 			return null;
 		}
 
-		private void AnalyzeDependencyGraph(TargetDescriptor TargetDescriptor, BuildConfiguration BuildConfiguration, ILogger Logger)
+		private void AnalyzeDependencyGraph(TargetDescriptor targetDescriptor, BuildConfiguration buildConfiguration, ILogger logger)
 		{
-			UEBuildTarget target = UEBuildTarget.Create(TargetDescriptor, BuildConfiguration, Logger);
+			UEBuildTarget target = UEBuildTarget.Create(targetDescriptor, buildConfiguration, logger);
 			DirectoryReference.CreateDirectory(target.ReceiptFileName.Directory);
 
 			HashSet<string> moduleNames = [];
 
 			// Source dirs of the explicitly-selected modules (not dependencies) - used below to scope
 			// coverage instrumentation.
-			List<DirectoryReference> SelectedModuleDirectories = [];
+			List<DirectoryReference> selectedModuleDirectories = [];
 
 			if (SelectModules.Length > 0)
 			{
-				string[] SelectModulesArray = SelectModules.Split(',');
-				List<string> SelectModulesArrayCopy = [.. SelectModulesArray];
-				moduleNames.AddRange(SelectModulesArray);
-				foreach (string ModuleName in SelectModulesArray)
+				string[] selectModulesArray = SelectModules.Split(',');
+				List<string> selectModulesArrayCopy = [.. selectModulesArray];
+				moduleNames.AddRange(selectModulesArray);
+				foreach (string moduleName in selectModulesArray)
 				{
-					UEBuildModule? Module = null;
+					UEBuildModule? module = null;
 					try
 					{
-						Module = target.GetModuleByName(ModuleName);
+						module = target.GetModuleByName(moduleName);
 					}
 					catch (Exception)
 					{
-						Logger.LogInformation("Module {Module} will not be selected because it could not be found for target {Target}.", ModuleName, TargetDescriptor.Name);
-						moduleNames.Remove(ModuleName);
-						SelectModulesArrayCopy.Remove(ModuleName);
-						SelectModules = String.Join(",", SelectModulesArrayCopy);
+						logger.LogInformation("Module {Module} will not be selected because it could not be found for target {Target}.", moduleName, targetDescriptor.Name);
+						moduleNames.Remove(moduleName);
+						selectModulesArrayCopy.Remove(moduleName);
+						SelectModules = String.Join(",", selectModulesArrayCopy);
 					}
-					if (Module != null)
+					if (module != null)
 					{
-						List<UEBuildModule> AllDependencies = [];
+						List<UEBuildModule> allDependencies = [];
 						string? invalidReason = String.Empty;
-						bool ModuleSupported = ModuleRules.IsValidForTarget(Module.Rules, Module.Rules.Target, out invalidReason);
-						if (ModuleSupported)
+						bool moduleSupported = ModuleRules.IsValidForTarget(module.Rules, module.Rules.Target, out invalidReason);
+						if (moduleSupported)
 						{
-							if (Module.PrivateDependencyModules != null && Module.PublicDependencyModules != null)
+							if (module.PrivateDependencyModules != null && module.PublicDependencyModules != null)
 							{
-								Module.GetAllDependencyModules(AllDependencies, [], false, false, false);
+								module.GetAllDependencyModules(allDependencies, [], false, false, false);
 							}
-							moduleNames.AddRange([.. AllDependencies.Select(x => x.Name)]);
-							SelectedModuleDirectories.Add(Module.ModuleDirectory);
+							moduleNames.AddRange([.. allDependencies.Select(x => x.Name)]);
+							selectedModuleDirectories.Add(module.ModuleDirectory);
 						}
 						else
 						{
 							if (!String.IsNullOrEmpty(invalidReason))
 							{
-								Logger.LogInformation("Module {Module} will not be selected because it is not valid for target {Target}: {Reason}", ModuleName, TargetDescriptor.Name, invalidReason);
+								logger.LogInformation("Module {Module} will not be selected because it is not valid for target {Target}: {Reason}", moduleName, targetDescriptor.Name, invalidReason);
 							}
-							moduleNames.Remove(ModuleName);
-							SelectModulesArrayCopy.Remove(ModuleName);
-							SelectModules = String.Join(",", SelectModulesArrayCopy);
+							moduleNames.Remove(moduleName);
+							selectModulesArrayCopy.Remove(moduleName);
+							SelectModules = String.Join(",", selectModulesArrayCopy);
 						}
 					}
 				}
@@ -395,45 +395,45 @@ namespace UnrealBuildTool
 
 			// With coverage + a module selection, restrict instrumentation to the selected module(s)' own
 			// source; dependencies still compile/link, just uninstrumented.
-			if (bCodeCoverage && SelectedModuleDirectories.Count > 0)
+			if (bCodeCoverage && selectedModuleDirectories.Count > 0)
 			{
-				FileReference FilterListFile = FileReference.Combine(target.ReceiptFileName.Directory, "CodeCoverageFilterFiles.txt");
-				IEnumerable<string> FilterLines = SelectedModuleDirectories.Select(Dir => $"src:{Dir.FullName.Replace('\\', '/')}/*");
-				FileReference.WriteAllLines(FilterListFile, FilterLines);
-				Logger.LogInformation("Restricting code coverage instrumentation to {Count} selected module(s); filter list written to {FilterListFile}", SelectedModuleDirectories.Count, FilterListFile);
+				FileReference filterListFile = FileReference.Combine(target.ReceiptFileName.Directory, "CodeCoverageFilterFiles.txt");
+				IEnumerable<string> filterLines = selectedModuleDirectories.Select(dir => $"src:{dir.FullName.Replace('\\', '/')}/*");
+				FileReference.WriteAllLines(filterListFile, filterLines);
+				logger.LogInformation("Restricting code coverage instrumentation to {Count} selected module(s); filter list written to {FilterListFile}", selectedModuleDirectories.Count, filterListFile);
 
-				CodeCoverageFilterFilesListPath = FilterListFile.FullName;
+				_codeCoverageFilterFilesListPath = filterListFile.FullName;
 			}
 			
 			bool updated = false;
-			if (moduleNames.Contains(ENGINE_MODULE) && TestTargetRules.bTestsRequireEngine == false)
+			if (moduleNames.Contains(_engineModule) && TestTargetRules.bTestsRequireEngine == false)
 			{
 				TestTargetRules.bTestsRequireEngine = true;
-				Logger.LogInformation("{Module} module found in dependency graph, will compile against it.", ENGINE_MODULE);
+				logger.LogInformation("{Module} module found in dependency graph, will compile against it.", _engineModule);
 				updated = true;
 			}
-			else if (moduleNames.Contains(APPLICATION_CORE_MODULE) && !TestTargetRules.bTestsRequireApplicationCore)
+			else if (moduleNames.Contains(_applicationCoreModule) && !TestTargetRules.bTestsRequireApplicationCore)
 			{
 				TestTargetRules.bTestsRequireApplicationCore = true;
-				Logger.LogInformation("{Module} module found in dependency graph, will compile against it.", APPLICATION_CORE_MODULE);
+				logger.LogInformation("{Module} module found in dependency graph, will compile against it.", _applicationCoreModule);
 				updated = true;
 			}
-			else if (moduleNames.Contains(COREUOBJECT_MODULE) && !TestTargetRules.bTestsRequireCoreUObject)
+			else if (moduleNames.Contains(_coreUObjectModule) && !TestTargetRules.bTestsRequireCoreUObject)
 			{
 				TestTargetRules.bTestsRequireCoreUObject = true;
-				Logger.LogInformation("{Module} module found in dependency graph, will compile against it.", COREUOBJECT_MODULE);
+				logger.LogInformation("{Module} module found in dependency graph, will compile against it.", _coreUObjectModule);
 				updated = true;
 			}
-			else if (moduleNames.Contains(EDITOR_MODULE) && !TestTargetRules.bTestsRequireEditor)
+			else if (moduleNames.Contains(_editorModule) && !TestTargetRules.bTestsRequireEditor)
 			{
 				TestTargetRules.bTestsRequireEditor = true;
-				Logger.LogInformation("{Module} module found in dependency graph, will compile against it.", EDITOR_MODULE);
+				logger.LogInformation("{Module} module found in dependency graph, will compile against it.", _editorModule);
 				updated = true;
 			}
 			// If a property changes scan again for additional dependencies
 			if (updated)
 			{
-				AnalyzeDependencyGraph(TargetDescriptor, BuildConfiguration, Logger);
+				AnalyzeDependencyGraph(targetDescriptor, buildConfiguration, logger);
 			}
 		}
 	}

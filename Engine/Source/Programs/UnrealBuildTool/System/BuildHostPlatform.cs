@@ -129,20 +129,20 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		public virtual ProcessInfo[] GetProcesses()
 		{
-			Process[] AllProcesses = Process.GetProcesses();
-			List<ProcessInfo> Result = new(AllProcesses.Length);
-			foreach (Process Proc in AllProcesses)
+			Process[] allProcesses = Process.GetProcesses();
+			List<ProcessInfo> result = new(allProcesses.Length);
+			foreach (Process proc in allProcesses)
 			{
 				try
 				{
-					if (!Proc.HasExited)
+					if (!proc.HasExited)
 					{
-						Result.Add(new(Proc));
+						result.Add(new(proc));
 					}
 				}
 				catch { }
 			}
-			return [.. Result];
+			return [.. result];
 		}
 
 		/// <summary>
@@ -169,10 +169,10 @@ namespace UnrealBuildTool
 		{
 			try
 			{
-				Process Proc = Process.GetProcessById(pid);
-				if (Proc != null)
+				Process proc = Process.GetProcessById(pid);
+				if (proc != null)
 				{
-					return [..Proc.Modules
+					return [..proc.Modules
 						.Cast<ProcessModule>()
 						.Where(module => module.FileName != null)
 						.Select(module => Path.GetFullPath(module.FileName))
@@ -230,7 +230,7 @@ namespace UnrealBuildTool
 		public override string[] GetProcessModules(int pid, string filename)
 		{
 			// Add the process file name to the module list. This is to make it compatible with the results of Process.Modules on Windows.
-			HashSet<string> Modules = [filename];
+			HashSet<string> modules = [filename];
 
 			ProcessStartInfo startInfo = new();
 			startInfo.FileName = "vmmap";
@@ -247,12 +247,12 @@ namespace UnrealBuildTool
 				// Start processing output before vmmap exits otherwise it's going to hang
 				while (!process.WaitForExit(1))
 				{
-					ProcessVMMapOutput(process, Modules);
+					ProcessVMMapOutput(process, modules);
 				}
-				ProcessVMMapOutput(process, Modules);
+				ProcessVMMapOutput(process, modules);
 			}
 			catch { }
-			return [.. Modules.Order()];
+			return [.. modules.Order()];
 		}
 
 		private static void ProcessVMMapOutput(Process process, HashSet<string> modules)
@@ -262,11 +262,11 @@ namespace UnrealBuildTool
 				line = line.Trim();
 				if (line.EndsWith(".dylib", StringComparison.Ordinal))
 				{
-					const int sharingModeLength = 6;
+					const int SharingModeLength = 6;
 					int smStart = line.IndexOf("SM=", StringComparison.Ordinal);
 					if (smStart != -1)
 					{
-						int pathStart = smStart + sharingModeLength;
+						int pathStart = smStart + SharingModeLength;
 						string module = line.Substring(pathStart).Trim();
 						if (Path.Exists(module))
 						{

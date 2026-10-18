@@ -116,73 +116,73 @@ namespace UnrealBuildTool
 	/// </summary>
 	class AppleArchitectureConfig : UnrealArchitectureConfig
 	{
-		public AppleArchitectureConfig(IEnumerable<UnrealArch> SupportedArchitectures)
-			: base(UnrealArchitectureMode.SingleTargetCompileSeparately, SupportedArchitectures)
+		public AppleArchitectureConfig(IEnumerable<UnrealArch> supportedArchitectures)
+			: base(UnrealArchitectureMode.SingleTargetCompileSeparately, supportedArchitectures)
 		{
 		}
 	}
 	
 	abstract class AppleBuildPlatform : UEBuildPlatform
 	{
-		public AppleBuildPlatform(UnrealTargetPlatform Platform, UEBuildPlatformSDK SDK, UnrealArchitectureConfig ArchitectureConfig, ILogger Logger)
-			: base(Platform, SDK, ArchitectureConfig, Logger)
+		public AppleBuildPlatform(UnrealTargetPlatform platform, UEBuildPlatformSDK sdk, UnrealArchitectureConfig architectureConfig, ILogger logger)
+			: base(platform, sdk, architectureConfig, logger)
 		{
 		}
 
 		// Mac, IOS and TVOS all resolve to the same Apple toolchains
-		static readonly Lazy<IEnumerable<EpicGames.UBA.CrossArchitecturePath>> CachedCrossArchitectureToolchains = new(FindCrossArchitectureToolchainPaths);
+		static readonly Lazy<IEnumerable<EpicGames.UBA.CrossArchitecturePath>> s_cachedCrossArchitectureToolchains = new(FindCrossArchitectureToolchainPaths);
 
-		public override IEnumerable<EpicGames.UBA.CrossArchitecturePath> GetCrossArchitectureToolchainPaths() => [.. base.GetCrossArchitectureToolchainPaths(), .. CachedCrossArchitectureToolchains.Value];
+		public override IEnumerable<EpicGames.UBA.CrossArchitecturePath> GetCrossArchitectureToolchainPaths() => [.. base.GetCrossArchitectureToolchainPaths(), .. s_cachedCrossArchitectureToolchains.Value];
 
 		// Mac helpers run the host's universal binaries as they are, so only the other operating systems need a mapping
 		static IEnumerable<EpicGames.UBA.CrossArchitecturePath> FindCrossArchitectureToolchainPaths()
 		{
-			List<EpicGames.UBA.CrossArchitecturePath> Toolchains = [];
+			List<EpicGames.UBA.CrossArchitecturePath> toolchains = [];
 
 			if (!OperatingSystem.IsMacOS())
 			{
-				return Toolchains;
+				return toolchains;
 			}
 
-			void Add(DirectoryReference Native, DirectoryReference Cross, OSPlatform Platform, Architecture Arch)
+			void Add(DirectoryReference native, DirectoryReference cross, OSPlatform platform, Architecture arch)
 			{
-				Toolchains.Add(new EpicGames.UBA.CrossArchitecturePath(Native, Cross, Platform, Arch));
-				Log.Logger.LogDebug("[UBA] Cross-architecture toolchain: {Path} -> {CrossPath} ({Platform} {Arch})", Native, Cross, Platform, Arch);
+				toolchains.Add(new EpicGames.UBA.CrossArchitecturePath(native, cross, platform, arch));
+				Log.Logger.LogDebug("[UBA] Cross-architecture toolchain: {Path} -> {CrossPath} ({Platform} {Arch})", native, cross, platform, arch);
 			}
 
-			DirectoryReference? SdksRoot = DirectoryReference.FromString(Environment.GetEnvironmentVariable("UE_SDKS_ROOT"));
-			if (SdksRoot is null)
+			DirectoryReference? sdksRoot = DirectoryReference.FromString(Environment.GetEnvironmentVariable("UE_SDKS_ROOT"));
+			if (sdksRoot is null)
 			{
 				Log.Logger.LogDebug("[UBA] UE_SDKS_ROOT not set, skipping Apple cross-architecture toolchains");
-				return Toolchains;
+				return toolchains;
 			}
 
-			DirectoryReference MacAppleDirectory = DirectoryReference.Combine(SdksRoot, "HostMac", "Apple");
-			string? Version = ApplePortableToolChainInfo.ResolveVersion(MacAppleDirectory, Log.Logger);
-			if (Version == null)
+			DirectoryReference macAppleDirectory = DirectoryReference.Combine(sdksRoot, "HostMac", "Apple");
+			string? version = ApplePortableToolChainInfo.ResolveVersion(macAppleDirectory, Log.Logger);
+			if (version == null)
 			{
-				Log.Logger.LogDebug("[UBA] No Apple toolchain version found in {Path}", MacAppleDirectory);
-				return Toolchains;
+				Log.Logger.LogDebug("[UBA] No Apple toolchain version found in {Path}", macAppleDirectory);
+				return toolchains;
 			}
 
-			DirectoryReference ClangBasePath = DirectoryReference.Combine(SdksRoot, "HostMac", "Apple", Version, "Clang");
-			DirectoryReference MacBinPath = DirectoryReference.Combine(ClangBasePath, "bin");
-			DirectoryReference LinuxBinPath = DirectoryReference.Combine(ClangBasePath, "binlinux");
-			DirectoryReference WindowsBinPath = DirectoryReference.Combine(ClangBasePath, "binwin64");
+			DirectoryReference clangBasePath = DirectoryReference.Combine(sdksRoot, "HostMac", "Apple", version, "Clang");
+			DirectoryReference macBinPath = DirectoryReference.Combine(clangBasePath, "bin");
+			DirectoryReference linuxBinPath = DirectoryReference.Combine(clangBasePath, "binlinux");
+			DirectoryReference windowsBinPath = DirectoryReference.Combine(clangBasePath, "binwin64");
 
-			if (DirectoryReference.Exists(MacBinPath))
+			if (DirectoryReference.Exists(macBinPath))
 			{
-				if (DirectoryReference.Exists(LinuxBinPath))
+				if (DirectoryReference.Exists(linuxBinPath))
 				{
-					Add(MacBinPath, LinuxBinPath, OSPlatform.Linux, Architecture.X64);
+					Add(macBinPath, linuxBinPath, OSPlatform.Linux, Architecture.X64);
 				}
-				if (DirectoryReference.Exists(WindowsBinPath))
+				if (DirectoryReference.Exists(windowsBinPath))
 				{
-					Add(MacBinPath, WindowsBinPath, OSPlatform.Windows, Architecture.X64);
+					Add(macBinPath, windowsBinPath, OSPlatform.Windows, Architecture.X64);
 				}
 			}
 
-			return Toolchains;
+			return toolchains;
 		}
 
 		public abstract AppleTargetRules GetAppleTargetRules(TargetRules Target);
@@ -298,14 +298,14 @@ namespace UnrealBuildTool
 			
 			CompileEnvironment.Definitions.Add("PLATFORM_APPLE=1");
 			CompileEnvironment.Definitions.Add("UE_PLATFORM_APPLE=1");
-			int ClampedMaxNumTLSSlots = Math.Max(0, Target.MacPlatform.MaxNumTlsSlots);
-			int ClampedThreadsWithTlsSlotsMax = Math.Max(0, Target.MacPlatform.ThreadsWithTlsSlotsMax);
-			int ClampedThreadsWithTlsSlotsInitial = Math.Max(0, Target.MacPlatform.ThreadsWithTlsSlotsInitial);
-			int ClampedThreadsWithTlsSlotsBatchSize = Math.Max(0, Target.MacPlatform.ThreadsWithTlsSlotsBatchSize);
-			CompileEnvironment.Definitions.Add("PLATFORM_MAX_NUM_TLS_SLOTS=" + ClampedMaxNumTLSSlots.ToString());
-			CompileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_MAX=" + ClampedThreadsWithTlsSlotsMax.ToString());
-			CompileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_INITIAL=" + ClampedThreadsWithTlsSlotsInitial.ToString());
-			CompileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_BATCHSIZE=" + ClampedThreadsWithTlsSlotsBatchSize.ToString());
+			int clampedMaxNumTLSSlots = Math.Max(0, Target.MacPlatform.MaxNumTlsSlots);
+			int clampedThreadsWithTlsSlotsMax = Math.Max(0, Target.MacPlatform.ThreadsWithTlsSlotsMax);
+			int clampedThreadsWithTlsSlotsInitial = Math.Max(0, Target.MacPlatform.ThreadsWithTlsSlotsInitial);
+			int clampedThreadsWithTlsSlotsBatchSize = Math.Max(0, Target.MacPlatform.ThreadsWithTlsSlotsBatchSize);
+			CompileEnvironment.Definitions.Add("PLATFORM_MAX_NUM_TLS_SLOTS=" + clampedMaxNumTLSSlots.ToString());
+			CompileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_MAX=" + clampedThreadsWithTlsSlotsMax.ToString());
+			CompileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_INITIAL=" + clampedThreadsWithTlsSlotsInitial.ToString());
+			CompileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_BATCHSIZE=" + clampedThreadsWithTlsSlotsBatchSize.ToString());
 
 			AppleExports.GetSwiftIntegrationSettings(Target.ProjectFile, Target.Type, Platform, out bool bUseSwiftUIMain, out _);
 			CompileEnvironment.Definitions.Add("UE_USE_SWIFT_UI_MAIN=" + (bUseSwiftUIMain ? "1" : "0"));
@@ -314,23 +314,23 @@ namespace UnrealBuildTool
 			CompileEnvironment.Definitions.Add("WITH_SPEECH_RECOGNITION=0");
 		}
 		
-		protected ClangToolChainOptions GetToolChainOptionsForSanitizers(ReadOnlyTargetRules Target)
+		protected ClangToolChainOptions GetToolChainOptionsForSanitizers(ReadOnlyTargetRules target)
 		{
-			ReadOnlyAppleTargetRules AppleTarget = GetAppleTargetRules(Target);
-			ClangToolChainOptions Options = ClangToolChainOptions.None;
-			if (AppleTarget.bEnableAddressSanitizer)
+			ReadOnlyAppleTargetRules appleTarget = GetAppleTargetRules(target);
+			ClangToolChainOptions options = ClangToolChainOptions.None;
+			if (appleTarget.bEnableAddressSanitizer)
 			{
-				Options |= ClangToolChainOptions.EnableAddressSanitizer;
+				options |= ClangToolChainOptions.EnableAddressSanitizer;
 			}
-			if (AppleTarget.bEnableThreadSanitizer)
+			if (appleTarget.bEnableThreadSanitizer)
 			{
-				Options |= ClangToolChainOptions.EnableThreadSanitizer;
+				options |= ClangToolChainOptions.EnableThreadSanitizer;
 			}
-			if (AppleTarget.bEnableUndefinedBehaviorSanitizer)
+			if (appleTarget.bEnableUndefinedBehaviorSanitizer)
 			{
-				Options |= ClangToolChainOptions.EnableUndefinedBehaviorSanitizer;
+				options |= ClangToolChainOptions.EnableUndefinedBehaviorSanitizer;
 			}
-			return Options;
+			return options;
 		}
 	}
 }

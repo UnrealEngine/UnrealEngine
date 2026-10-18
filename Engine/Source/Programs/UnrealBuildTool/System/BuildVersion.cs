@@ -113,20 +113,20 @@ namespace UnrealBuildTool
 		public static FileReference GetFileNameForTarget(DirectoryReference OutputDirectory, string TargetName, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, UnrealArchitectures Architectures)
 		{
 			// Get the architecture suffix. Platforms have the option of overriding whether to include this string in filenames.
-			string ArchitectureSuffix = "";
+			string architectureSuffix = "";
 			if (UnrealArchitectureConfig.ForPlatform(Platform).RequiresArchitectureFilenames(Architectures))
 			{
-				ArchitectureSuffix = Architectures.ToString();
+				architectureSuffix = Architectures.ToString();
 			}
 
 			// Build the output filename
-			if (String.IsNullOrEmpty(ArchitectureSuffix) && Configuration == UnrealTargetConfiguration.Development)
+			if (String.IsNullOrEmpty(architectureSuffix) && Configuration == UnrealTargetConfiguration.Development)
 			{
 				return FileReference.Combine(OutputDirectory, String.Format("{0}.version", TargetName));
 			}
 			else
 			{
-				return FileReference.Combine(OutputDirectory, String.Format("{0}-{1}-{2}{3}.version", TargetName, Platform.ToString(), Configuration.ToString(), ArchitectureSuffix));
+				return FileReference.Combine(OutputDirectory, String.Format("{0}-{1}-{2}{3}.version", TargetName, Platform.ToString(), Configuration.ToString(), architectureSuffix));
 			}
 		}
 
@@ -138,45 +138,45 @@ namespace UnrealBuildTool
 		/// <returns>True if the build version could be read, false otherwise</returns>
 		public static bool TryParse(JsonObject Object, [NotNullWhen(true)] out BuildVersion? Version)
 		{
-			BuildVersion NewVersion = new();
+			BuildVersion newVersion = new();
 
 			// Properties can't be passed as 'out' arguments, so read each field into a local first and then assign.
-			if (!Object.TryGetIntegerField("MajorVersion", out int MajorVersion) || !Object.TryGetIntegerField("MinorVersion", out int MinorVersion) || !Object.TryGetIntegerField("PatchVersion", out int PatchVersion))
+			if (!Object.TryGetIntegerField("MajorVersion", out int majorVersion) || !Object.TryGetIntegerField("MinorVersion", out int minorVersion) || !Object.TryGetIntegerField("PatchVersion", out int patchVersion))
 			{
 				Version = null;
 				return false;
 			}
-			NewVersion.MajorVersion = MajorVersion;
-			NewVersion.MinorVersion = MinorVersion;
-			NewVersion.PatchVersion = PatchVersion;
+			newVersion.MajorVersion = majorVersion;
+			newVersion.MinorVersion = minorVersion;
+			newVersion.PatchVersion = patchVersion;
 
-			Object.TryGetIntegerField("Changelist", out int Changelist);
-			NewVersion.Changelist = Changelist;
+			Object.TryGetIntegerField("Changelist", out int changelist);
+			newVersion.Changelist = changelist;
 
-			Object.TryGetIntegerField("CompatibleChangelist", out int CompatibleChangelist);
-			NewVersion.CompatibleChangelist = CompatibleChangelist;
+			Object.TryGetIntegerField("CompatibleChangelist", out int compatibleChangelist);
+			newVersion.CompatibleChangelist = compatibleChangelist;
 
-			int IsLicenseeVersionInt;
-			Object.TryGetIntegerField("IsLicenseeVersion", out IsLicenseeVersionInt);
-			NewVersion.IsLicenseeVersion = IsLicenseeVersionInt != 0;
+			int isLicenseeVersionInt;
+			Object.TryGetIntegerField("IsLicenseeVersion", out isLicenseeVersionInt);
+			newVersion.IsLicenseeVersion = isLicenseeVersionInt != 0;
 
-			int IsPromotedBuildInt;
-			Object.TryGetIntegerField("IsPromotedBuild", out IsPromotedBuildInt);
-			NewVersion.IsPromotedBuild = IsPromotedBuildInt != 0;
+			int isPromotedBuildInt;
+			Object.TryGetIntegerField("IsPromotedBuild", out isPromotedBuildInt);
+			newVersion.IsPromotedBuild = isPromotedBuildInt != 0;
 
-			Object.TryGetStringField("BranchName", out string? BranchName);
-			NewVersion.BranchName = BranchName;
+			Object.TryGetStringField("BranchName", out string? branchName);
+			newVersion.BranchName = branchName;
 
-			Object.TryGetStringField("BuildId", out string? BuildId);
-			NewVersion.BuildId = BuildId;
+			Object.TryGetStringField("BuildId", out string? buildId);
+			newVersion.BuildId = buildId;
 
-			Object.TryGetStringField("BuildVersion", out string? BuildVersionString);
-			NewVersion.BuildVersionString = BuildVersionString;
+			Object.TryGetStringField("BuildVersion", out string? buildVersionString);
+			newVersion.BuildVersionString = buildVersionString;
 
-			Object.TryGetStringField("BuildURL", out string? BuildURL);
-			NewVersion.BuildURL = BuildURL;
+			Object.TryGetStringField("BuildURL", out string? buildURL);
+			newVersion.BuildURL = buildURL;
 
-			Version = NewVersion;
+			Version = newVersion;
 			return true;
 		}
 
@@ -186,9 +186,9 @@ namespace UnrealBuildTool
 		/// <param name="FileName">The filename to write to</param>
 		public void Write(FileReference FileName)
 		{
-			using (StreamWriter Writer = new(FileName.FullName))
+			using (StreamWriter writer = new(FileName.FullName))
 			{
-				Write(Writer);
+				Write(writer);
 			}
 		}
 
@@ -199,9 +199,9 @@ namespace UnrealBuildTool
 		/// <param name="Logger">Logger for output</param>
 		public void WriteIfModified(FileReference FileName, ILogger Logger)
 		{
-			using StringWriter Writer = new();
-			Write(Writer);
-			Utils.WriteFileIfChanged(FileName, Writer.ToString(), Logger);
+			using StringWriter writer = new();
+			Write(writer);
+			Utils.WriteFileIfChanged(FileName, writer.ToString(), Logger);
 		}
 
 		/// <summary>
@@ -210,11 +210,11 @@ namespace UnrealBuildTool
 		/// <param name="Writer">Writer for output text</param>
 		public void Write(TextWriter Writer)
 		{
-			using (JsonWriter OtherWriter = new(Writer))
+			using (JsonWriter otherWriter = new(Writer))
 			{
-				OtherWriter.WriteObjectStart();
-				WriteProperties(OtherWriter);
-				OtherWriter.WriteObjectEnd();
+				otherWriter.WriteObjectStart();
+				WriteProperties(otherWriter);
+				otherWriter.WriteObjectEnd();
 			}
 		}
 
@@ -256,7 +256,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Cached copy of the current build version
 		/// </summary>
-		private static ReadOnlyBuildVersion? CurrentCached;
+		private static ReadOnlyBuildVersion? s_currentCached;
 
 		/// <summary>
 		/// Gets the current build version
@@ -265,23 +265,23 @@ namespace UnrealBuildTool
 		{
 			get
 			{
-				if (CurrentCached == null)
+				if (s_currentCached == null)
 				{
-					FileReference File = BuildVersion.GetDefaultFileName();
-					if (!FileReference.Exists(File))
+					FileReference file = BuildVersion.GetDefaultFileName();
+					if (!FileReference.Exists(file))
 					{
-						throw new BuildException("Version file is missing ({0})", File);
+						throw new BuildException("Version file is missing ({0})", file);
 					}
 
-					BuildVersion? Version;
-					if (!BuildVersion.TryRead(File, out Version))
+					BuildVersion? version;
+					if (!BuildVersion.TryRead(file, out version))
 					{
-						throw new BuildException("Unable to read version file ({0}). Check that this file is present and well-formed JSON.", File);
+						throw new BuildException("Unable to read version file ({0}). Check that this file is present and well-formed JSON.", file);
 					}
 
-					CurrentCached = new ReadOnlyBuildVersion(Version);
+					s_currentCached = new ReadOnlyBuildVersion(version);
 				}
-				return CurrentCached;
+				return s_currentCached;
 			}
 		}
 	}

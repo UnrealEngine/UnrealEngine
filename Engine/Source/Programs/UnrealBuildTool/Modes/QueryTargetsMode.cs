@@ -86,11 +86,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Gets the path to the target info output file
 		/// </summary>
-		/// <param name="ProjectFile">Project file being queried</param>
+		/// <param name="projectFile">Project file being queried</param>
 		/// <returns>Path to the output file</returns>
-		public static FileReference GetDefaultOutputFile(FileReference? ProjectFile)
+		public static FileReference GetDefaultOutputFile(FileReference? projectFile)
 		{
-			return FileReference.Combine(ProjectFile?.Directory ?? Unreal.EngineDirectory, "Intermediate", "TargetInfo.json");
+			return FileReference.Combine(projectFile?.Directory ?? Unreal.EngineDirectory, "Intermediate", "TargetInfo.json");
 		}
 
 		/// <summary>

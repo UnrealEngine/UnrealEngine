@@ -11,7 +11,7 @@ namespace UnrealBuildTool
 	/// </summary>
 	public partial class AppleCertificateVerification
 	{
-		private static bool bCertificatesVerified = false;
+		private static bool s_bCertificatesVerified = false;
 
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/MacTargetPlatform.XcodeProjectSettings", "CertificateHashes")]
 		private readonly List<string> CertOfTruthHashes = [];
@@ -25,7 +25,7 @@ namespace UnrealBuildTool
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/MacTargetPlatform.XcodeProjectSettings", "CodeSigningTeam")]
 		private readonly string CodeSigningTeamID = String.Empty;
 
-		private readonly ILogger Logger;
+		private readonly ILogger _logger;
 
 		/// <summary>
 		/// Constructor
@@ -37,40 +37,40 @@ namespace UnrealBuildTool
 	    	// all apple platforms.
 	        ConfigCache.ReadSettings(null, UnrealTargetPlatform.Mac, this);
 
-	        this.Logger = Logger;
+	        _logger = Logger;
 	    }
 
 		/// <summary>
 		/// Checks for certs that don't match the "certificates of truth" hashes but match the team ID
 		/// (and thus are certs which will interfere with xcode's autosigning process)
 		/// </summary>
-	    private bool FoundInterferingCerts(X509Certificate2Collection CertCollection)
+	    private bool FoundInterferingCerts(X509Certificate2Collection certCollection)
 	    {
-	    	Regex CertOrgRegex = new(@"OU=([^,]+)", RegexOptions.IgnoreCase);
-			Regex CertCommonNameRegex = new(@"CN=([^,]+)", RegexOptions.IgnoreCase);
-			HashSet<string> IdentityHashes = AppleCodeSign.GetCodeSigningIdentityHashes();
+	    	Regex certOrgRegex = new(@"OU=([^,]+)", RegexOptions.IgnoreCase);
+			Regex certCommonNameRegex = new(@"CN=([^,]+)", RegexOptions.IgnoreCase);
+			HashSet<string> identityHashes = AppleCodeSign.GetCodeSigningIdentityHashes();
 
-			foreach (X509Certificate2 FoundCert in CertCollection)
+			foreach (X509Certificate2 foundCert in certCollection)
 			{
-				Match CertOrgMatch = CertOrgRegex.Match(FoundCert.Subject);
-				string? CertOrgVal = CertOrgMatch.Success ? CertOrgMatch.Groups[1].Value.Trim() : null;
+				Match certOrgMatch = certOrgRegex.Match(foundCert.Subject);
+				string? certOrgVal = certOrgMatch.Success ? certOrgMatch.Groups[1].Value.Trim() : null;
 
-				Match CertCommonNameMatch = CertCommonNameRegex.Match(FoundCert.Subject);
-				string? CertCommonNameVal = CertCommonNameMatch.Success ? CertCommonNameMatch.Groups[1].Value.Trim() : null;
+				Match certCommonNameMatch = certCommonNameRegex.Match(foundCert.Subject);
+				string? certCommonNameVal = certCommonNameMatch.Success ? certCommonNameMatch.Groups[1].Value.Trim() : null;
 
-				if (String.IsNullOrEmpty(CertOrgVal) || String.IsNullOrEmpty(CertCommonNameVal))
+				if (String.IsNullOrEmpty(certOrgVal) || String.IsNullOrEmpty(certCommonNameVal))
 				{
 					continue;
 				}
 
-				if (CertCommonNameVal.StartsWith("Apple Development: ", StringComparison.Ordinal) && CodeSigningTeamID == CertOrgVal &&
-				    !CertOfTruthHashes.Contains(FoundCert.GetCertHashString()))
+				if (certCommonNameVal.StartsWith("Apple Development: ", StringComparison.Ordinal) && CodeSigningTeamID == certOrgVal &&
+				    !CertOfTruthHashes.Contains(foundCert.GetCertHashString()))
 				{
 					// we found a possible interfering cert, check that that cert has a valid identity it can sign with
 					// otherwise it won't interfere
-					if(IdentityHashes.Contains(FoundCert.GetCertHashString()))
+					if(identityHashes.Contains(foundCert.GetCertHashString()))
 					{
-						Logger.LogError("Found interfering cert identity: {FoundCert.Subject}!", FoundCert.Subject);
+						_logger.LogError("Found interfering cert identity: {FoundCert.Subject}!", foundCert.Subject);
 
 						return true;
 					}
@@ -84,30 +84,30 @@ namespace UnrealBuildTool
 		{
 			if (CertOfTruthHashes.Count == 0 || CertOfTruthTeamIds.Count == 0)
 			{
-				Logger.LogInformation("No certs of truth reported, skipping certificate verification...");
+				_logger.LogInformation("No certs of truth reported, skipping certificate verification...");
 				return true;
 			}
 			else if(CertOfTruthHashes.Count != CertOfTruthTeamIds.Count)
 			{
-				Logger.LogError("Invalid cert of truth config! There should be a hash in CertificateHashes for each team ID in CertificateTeamIDs!");
+				_logger.LogError("Invalid cert of truth config! There should be a hash in CertificateHashes for each team ID in CertificateTeamIDs!");
 				return false;
 			}
 
-			X509Certificate2Collection FoundCertCollection = AppleCodeSign.FindCertificateCollection();
+			X509Certificate2Collection foundCertCollection = AppleCodeSign.FindCertificateCollection();
 
 			for (int i = 0; CertOfTruthTeamIds.Count > i; ++i)
 			{
-				string TeamID = CertOfTruthTeamIds[i];
+				string teamID = CertOfTruthTeamIds[i];
 				
-				if (TeamID == CodeSigningTeamID)
+				if (teamID == CodeSigningTeamID)
 				{
-					foreach (X509Certificate2 FoundCert in FoundCertCollection)
+					foreach (X509Certificate2 foundCert in foundCertCollection)
 					{
-						if (FoundCert.GetCertHashString() == CertOfTruthHashes[i])
+						if (foundCert.GetCertHashString() == CertOfTruthHashes[i])
 						{
-							Logger.LogDebug($"Found a locally installed Apple certificate matching known Apple certificate of truth.");
+							_logger.LogDebug($"Found a locally installed Apple certificate matching known Apple certificate of truth.");
 
-							return !FoundInterferingCerts(FoundCertCollection);
+							return !FoundInterferingCerts(foundCertCollection);
 						}
 					}
 
@@ -115,7 +115,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			Logger.LogInformation("No certs of truth matching current team id {CodeSigningTeamID} reported, skipping certificate verification...",
+			_logger.LogInformation("No certs of truth matching current team id {CodeSigningTeamID} reported, skipping certificate verification...",
 								  CodeSigningTeamID);
 
 			return true;
@@ -127,19 +127,19 @@ namespace UnrealBuildTool
 		/// </summary> 
 		public void VerifyCertificateInstallation()
 		{
-			if (!bCertificatesVerified)
+			if (!s_bCertificatesVerified)
 			{
 				if (HasCertsOfTruthInSystemStore())
 				{
-					Logger.LogInformation("Known Apple certificate for this team is installed!");
+					_logger.LogInformation("Known Apple certificate for this team is installed!");
 				}
 				else
 				{
-					Logger.LogError("{CertValidationFailMessage}", CertValidationFailMessage);
+					_logger.LogError("{CertValidationFailMessage}", CertValidationFailMessage);
 					throw new BuildException("Stopping build due to broken Apple certificate setup...");
 				}
 
-				bCertificatesVerified = true;
+				s_bCertificatesVerified = true;
 			}
 		}
 	}

@@ -67,11 +67,11 @@ namespace UnrealBuildTool
 			/// </summary>
 			public bool IsUnsecureLegacyKey()
 			{
-				int LongestKey = PublicKey.Exponent!.Length;
-				LongestKey = Math.Max(LongestKey, PublicKey.Modulus!.Length);
-				LongestKey = Math.Max(LongestKey, PrivateKey.Exponent!.Length);
-				LongestKey = Math.Max(LongestKey, PrivateKey.Modulus!.Length);
-				return LongestKey <= 64;
+				int longestKey = PublicKey.Exponent!.Length;
+				longestKey = Math.Max(longestKey, PublicKey.Modulus!.Length);
+				longestKey = Math.Max(longestKey, PrivateKey.Exponent!.Length);
+				longestKey = Math.Max(longestKey, PrivateKey.Modulus!.Length);
+				return longestKey <= 64;
 			}
 		}
 
@@ -209,7 +209,7 @@ namespace UnrealBuildTool
 
 				if (SecondaryEncryptionKeys != null)
 				{
-					return SecondaryEncryptionKeys.Any(Key => Key.Guid == KeyGuid);
+					return SecondaryEncryptionKeys.Any(key => key.Guid == KeyGuid);
 				}
 
 				return false;
@@ -220,28 +220,28 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Helper class for formatting incoming hex signing key strings
 		/// </summary>
-		private static string ProcessSigningKeyInputStrings(string InString)
+		private static string ProcessSigningKeyInputStrings(string inString)
 		{
-			if (InString.StartsWith("0x", StringComparison.Ordinal))
+			if (inString.StartsWith("0x", StringComparison.Ordinal))
 			{
-				InString = InString.Substring(2);
+				inString = inString.Substring(2);
 			}
-			return InString.TrimStart('0');
+			return inString.TrimStart('0');
 		}
 
 		/// <summary>
 		/// Helper function for comparing two AES keys
 		/// </summary>
-		private static bool CompareKey(byte[] KeyA, byte[] KeyB)
+		private static bool CompareKey(byte[] keyA, byte[] keyB)
 		{
-			if (KeyA.Length != KeyB.Length)
+			if (keyA.Length != keyB.Length)
 			{
 				return false;
 			}
 
-			for (int Index = 0; Index < KeyA.Length; ++Index)
+			for (int index = 0; index < keyA.Length; ++index)
 			{
-				if (KeyA[Index] != KeyB[Index])
+				if (keyA[index] != keyB[index])
 				{
 					return false;
 				}
@@ -257,320 +257,320 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static CryptoSettings ParseCryptoSettings(DirectoryReference? InProjectDirectory, UnrealTargetPlatform InTargetPlatform, ILogger Logger)
 		{
-			CryptoSettings Settings = new();
+			CryptoSettings settings = new();
 
-			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, InProjectDirectory, InTargetPlatform);
-			Ini.GetBool("PlatformCrypto", "PlatformRequiresDataCrypto", out bool bDataCryptoRequired);
-			Settings.bDataCryptoRequired = bDataCryptoRequired;
+			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, InProjectDirectory, InTargetPlatform);
+			ini.GetBool("PlatformCrypto", "PlatformRequiresDataCrypto", out bool bDataCryptoRequired);
+			settings.bDataCryptoRequired = bDataCryptoRequired;
 
-			Ini.GetBool("PlatformCrypto", "PakSigningRequired", out bool PakSigningRequired);
-			Settings.PakSigningRequired = PakSigningRequired;
+			ini.GetBool("PlatformCrypto", "PakSigningRequired", out bool pakSigningRequired);
+			settings.PakSigningRequired = pakSigningRequired;
 
-			Ini.GetBool("PlatformCrypto", "PakEncryptionRequired", out bool PakEncryptionRequired);
-			Settings.PakEncryptionRequired = PakEncryptionRequired;
+			ini.GetBool("PlatformCrypto", "PakEncryptionRequired", out bool pakEncryptionRequired);
+			settings.PakEncryptionRequired = pakEncryptionRequired;
 
 			{
 				// Start by parsing the legacy encryption.ini settings
-				Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Encryption, InProjectDirectory, InTargetPlatform);
+				ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Encryption, InProjectDirectory, InTargetPlatform);
 
-				Ini.GetBool("Core.Encryption", "SignPak", out bool bEnablePakSigning);
-				Settings.bEnablePakSigning = bEnablePakSigning;
+				ini.GetBool("Core.Encryption", "SignPak", out bool bEnablePakSigning);
+				settings.bEnablePakSigning = bEnablePakSigning;
 
-				Ini.GetString("Core.Encryption", "rsa.privateexp", out string PrivateExponent);
-				Ini.GetString("Core.Encryption", "rsa.modulus", out string Modulus);
-				Ini.GetString("Core.Encryption", "rsa.publicexp", out string PublicExponent);
+				ini.GetString("Core.Encryption", "rsa.privateexp", out string privateExponent);
+				ini.GetString("Core.Encryption", "rsa.modulus", out string modulus);
+				ini.GetString("Core.Encryption", "rsa.publicexp", out string publicExponent);
 
-				if (PrivateExponent.Length > 0 && Modulus.Length > 0 && PublicExponent.Length > 0)
+				if (privateExponent.Length > 0 && modulus.Length > 0 && publicExponent.Length > 0)
 				{
-					Settings.SigningKey = new SigningKeyPair();
-					Settings.SigningKey.PrivateKey.Exponent = ParseHexStringToByteArray(ProcessSigningKeyInputStrings(PrivateExponent), 64);
-					Settings.SigningKey.PrivateKey.Modulus = ParseHexStringToByteArray(ProcessSigningKeyInputStrings(Modulus), 64);
-					Settings.SigningKey.PublicKey.Exponent = ParseHexStringToByteArray(ProcessSigningKeyInputStrings(PublicExponent), 64);
-					Settings.SigningKey.PublicKey.Modulus = Settings.SigningKey.PrivateKey.Modulus;
+					settings.SigningKey = new SigningKeyPair();
+					settings.SigningKey.PrivateKey.Exponent = ParseHexStringToByteArray(ProcessSigningKeyInputStrings(privateExponent), 64);
+					settings.SigningKey.PrivateKey.Modulus = ParseHexStringToByteArray(ProcessSigningKeyInputStrings(modulus), 64);
+					settings.SigningKey.PublicKey.Exponent = ParseHexStringToByteArray(ProcessSigningKeyInputStrings(publicExponent), 64);
+					settings.SigningKey.PublicKey.Modulus = settings.SigningKey.PrivateKey.Modulus;
 
-					if ((Settings.SigningKey.PrivateKey.Exponent.Length > 64) ||
-						(Settings.SigningKey.PrivateKey.Modulus.Length > 64) ||
-						(Settings.SigningKey.PublicKey.Exponent.Length > 64) ||
-						(Settings.SigningKey.PublicKey.Modulus.Length > 64))
+					if ((settings.SigningKey.PrivateKey.Exponent.Length > 64) ||
+						(settings.SigningKey.PrivateKey.Modulus.Length > 64) ||
+						(settings.SigningKey.PublicKey.Exponent.Length > 64) ||
+						(settings.SigningKey.PublicKey.Modulus.Length > 64))
 					{
 						throw new Exception(String.Format("[{0}] Signing keys parsed from encryption.ini are too long. They must be a maximum of 64 bytes long!", InProjectDirectory));
 					}
 				}
 
-				Ini.GetBool("Core.Encryption", "EncryptPak", out bool bEnablePakIndexEncryption);
-				Settings.bEnablePakIndexEncryption = bEnablePakIndexEncryption;
+				ini.GetBool("Core.Encryption", "EncryptPak", out bool bEnablePakIndexEncryption);
+				settings.bEnablePakIndexEncryption = bEnablePakIndexEncryption;
 
-				Settings.bEnablePakFullAssetEncryption = false;
-				Settings.bEnablePakUAssetEncryption = false;
-				Settings.bEnablePakIniEncryption = Settings.bEnablePakIndexEncryption;
+				settings.bEnablePakFullAssetEncryption = false;
+				settings.bEnablePakUAssetEncryption = false;
+				settings.bEnablePakIniEncryption = settings.bEnablePakIndexEncryption;
 
-				string EncryptionKeyString;
-				Ini.GetString("Core.Encryption", "aes.key", out EncryptionKeyString);
-				Settings.EncryptionKey = new EncryptionKey();
+				string encryptionKeyString;
+				ini.GetString("Core.Encryption", "aes.key", out encryptionKeyString);
+				settings.EncryptionKey = new EncryptionKey();
 
-				if (EncryptionKeyString.Length > 0)
+				if (encryptionKeyString.Length > 0)
 				{
-					if (EncryptionKeyString.Length < 32)
+					if (encryptionKeyString.Length < 32)
 					{
 						Logger.LogWarning("AES key parsed from encryption.ini is too short. It must be 32 bytes, so will be padded with 0s, giving sub-optimal security!");
 					}
-					else if (EncryptionKeyString.Length > 32)
+					else if (encryptionKeyString.Length > 32)
 					{
 						Logger.LogWarning("AES key parsed from encryption.ini is too long. It must be 32 bytes, so will be truncated!");
 					}
 
-					Settings.EncryptionKey.Key = ParseAnsiStringToByteArray(EncryptionKeyString, 32);
+					settings.EncryptionKey.Key = ParseAnsiStringToByteArray(encryptionKeyString, 32);
 				}
 			}
 
-			Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Crypto, InProjectDirectory, InTargetPlatform);
-			string SectionName = "/Script/CryptoKeys.CryptoKeysSettings";
-			ConfigHierarchySection CryptoSection = Ini.FindSection(SectionName);
+			ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Crypto, InProjectDirectory, InTargetPlatform);
+			string sectionName = "/Script/CryptoKeys.CryptoKeysSettings";
+			ConfigHierarchySection cryptoSection = ini.FindSection(sectionName);
 
 			// If we have new format crypto keys, read them in over the top of the legacy settings
-			if (CryptoSection != null && CryptoSection.KeyNames.Any())
+			if (cryptoSection != null && cryptoSection.KeyNames.Any())
 			{
-				Ini.GetBool(SectionName, "bEnablePakSigning", out bool bEnablePakSigning);
-				Settings.bEnablePakSigning = bEnablePakSigning;
+				ini.GetBool(sectionName, "bEnablePakSigning", out bool bEnablePakSigning);
+				settings.bEnablePakSigning = bEnablePakSigning;
 
-				Ini.GetBool(SectionName, "bEncryptPakIniFiles", out bool bEnablePakIniEncryption);
-				Settings.bEnablePakIniEncryption = bEnablePakIniEncryption;
+				ini.GetBool(sectionName, "bEncryptPakIniFiles", out bool bEnablePakIniEncryption);
+				settings.bEnablePakIniEncryption = bEnablePakIniEncryption;
 
-				Ini.GetBool(SectionName, "bEncryptPakIndex", out bool bEnablePakIndexEncryption);
-				Settings.bEnablePakIndexEncryption = bEnablePakIndexEncryption;
+				ini.GetBool(sectionName, "bEncryptPakIndex", out bool bEnablePakIndexEncryption);
+				settings.bEnablePakIndexEncryption = bEnablePakIndexEncryption;
 
-				Ini.GetBool(SectionName, "bEncryptUAssetFiles", out bool bEnablePakUAssetEncryption);
-				Settings.bEnablePakUAssetEncryption = bEnablePakUAssetEncryption;
+				ini.GetBool(sectionName, "bEncryptUAssetFiles", out bool bEnablePakUAssetEncryption);
+				settings.bEnablePakUAssetEncryption = bEnablePakUAssetEncryption;
 
-				Ini.GetBool(SectionName, "bEncryptAllAssetFiles", out bool bEnablePakFullAssetEncryption);
-				Settings.bEnablePakFullAssetEncryption = bEnablePakFullAssetEncryption;
+				ini.GetBool(sectionName, "bEncryptAllAssetFiles", out bool bEnablePakFullAssetEncryption);
+				settings.bEnablePakFullAssetEncryption = bEnablePakFullAssetEncryption;
 
 				// Parse encryption key
-				string EncryptionKeyString;
-				Ini.GetString(SectionName, "EncryptionKey", out EncryptionKeyString);
-				if (!String.IsNullOrEmpty(EncryptionKeyString))
+				string encryptionKeyString;
+				ini.GetString(sectionName, "EncryptionKey", out encryptionKeyString);
+				if (!String.IsNullOrEmpty(encryptionKeyString))
 				{
-					Settings.EncryptionKey = new EncryptionKey();
-					Settings.EncryptionKey.Key = System.Convert.FromBase64String(EncryptionKeyString);
-					Settings.EncryptionKey.Guid = Guid.Empty.ToString();
-					Settings.EncryptionKey.Name = "Embedded";
+					settings.EncryptionKey = new EncryptionKey();
+					settings.EncryptionKey.Key = System.Convert.FromBase64String(encryptionKeyString);
+					settings.EncryptionKey.Guid = Guid.Empty.ToString();
+					settings.EncryptionKey.Name = "Embedded";
 				}
 
 				// Parse secondary encryption keys
-				List<EncryptionKey> SecondaryEncryptionKeys = [];
-				List<string>? SecondaryEncryptionKeyStrings;
+				List<EncryptionKey> secondaryEncryptionKeys = [];
+				List<string>? secondaryEncryptionKeyStrings;
 
-				if (Ini.GetArray(SectionName, "SecondaryEncryptionKeys", out SecondaryEncryptionKeyStrings))
+				if (ini.GetArray(sectionName, "SecondaryEncryptionKeys", out secondaryEncryptionKeyStrings))
 				{
-					foreach (string KeySource in SecondaryEncryptionKeyStrings)
+					foreach (string keySource in secondaryEncryptionKeyStrings)
 					{
-						Regex Search = new("\\(Guid=(?\'Guid\'.*),Name=\\\"(?\'Name\'.*)\\\",Key=\\\"(?\'Key\'.*)\\\"\\)");
-						Match Match = Search.Match(KeySource);
+						Regex search = new("\\(Guid=(?\'Guid\'.*),Name=\\\"(?\'Name\'.*)\\\",Key=\\\"(?\'Key\'.*)\\\"\\)");
+						Match match = search.Match(keySource);
 
-						if (!Match.Success)
+						if (!match.Success)
 						{
-							Logger.LogWarning("Failed to parse SecondaryEncryptionKeys entry, it will be ignored: {KeySource}", KeySource);
+							Logger.LogWarning("Failed to parse SecondaryEncryptionKeys entry, it will be ignored: {KeySource}", keySource);
 							continue;
 						}
 
-						EncryptionKey NewKey = new();
-						SecondaryEncryptionKeys.Add(NewKey);
+						EncryptionKey newKey = new();
+						secondaryEncryptionKeys.Add(newKey);
 
-						foreach (string GroupName in Search.GetGroupNames())
+						foreach (string groupName in search.GetGroupNames())
 						{
-							string Value = Match.Groups[GroupName].Value;
-							if (GroupName == "Guid")
+							string value = match.Groups[groupName].Value;
+							if (groupName == "Guid")
 							{
-								NewKey.Guid = Value;
+								newKey.Guid = value;
 							}
-							else if (GroupName == "Name")
+							else if (groupName == "Name")
 							{
-								NewKey.Name = Value;
+								newKey.Name = value;
 							}
-							else if (GroupName == "Key")
+							else if (groupName == "Key")
 							{
-								NewKey.Key = System.Convert.FromBase64String(Value);
+								newKey.Key = System.Convert.FromBase64String(value);
 							}
 						}
 					}
 				}
 
-				Settings.SecondaryEncryptionKeys = [.. SecondaryEncryptionKeys];
+				settings.SecondaryEncryptionKeys = [.. secondaryEncryptionKeys];
 
 				// Parse signing key
-				string PrivateExponent, PublicExponent, Modulus;
-				Ini.GetString(SectionName, "SigningPrivateExponent", out PrivateExponent);
-				Ini.GetString(SectionName, "SigningModulus", out Modulus);
-				Ini.GetString(SectionName, "SigningPublicExponent", out PublicExponent);
+				string privateExponent, publicExponent, modulus;
+				ini.GetString(sectionName, "SigningPrivateExponent", out privateExponent);
+				ini.GetString(sectionName, "SigningModulus", out modulus);
+				ini.GetString(sectionName, "SigningPublicExponent", out publicExponent);
 
-				if (!String.IsNullOrEmpty(PrivateExponent) && !String.IsNullOrEmpty(PublicExponent) && !String.IsNullOrEmpty(Modulus))
+				if (!String.IsNullOrEmpty(privateExponent) && !String.IsNullOrEmpty(publicExponent) && !String.IsNullOrEmpty(modulus))
 				{
-					Settings.SigningKey = new SigningKeyPair();
-					Settings.SigningKey.PublicKey.Exponent = System.Convert.FromBase64String(PublicExponent);
-					Settings.SigningKey.PublicKey.Modulus = System.Convert.FromBase64String(Modulus);
-					Settings.SigningKey.PrivateKey.Exponent = System.Convert.FromBase64String(PrivateExponent);
-					Settings.SigningKey.PrivateKey.Modulus = Settings.SigningKey.PublicKey.Modulus;
+					settings.SigningKey = new SigningKeyPair();
+					settings.SigningKey.PublicKey.Exponent = System.Convert.FromBase64String(publicExponent);
+					settings.SigningKey.PublicKey.Modulus = System.Convert.FromBase64String(modulus);
+					settings.SigningKey.PrivateKey.Exponent = System.Convert.FromBase64String(privateExponent);
+					settings.SigningKey.PrivateKey.Modulus = settings.SigningKey.PublicKey.Modulus;
 				}
 			}
 
 			// Parse project dynamic keychain keys
 			if (InProjectDirectory != null)
 			{
-				ConfigHierarchy GameIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Game, InProjectDirectory, InTargetPlatform);
-				if (GameIni != null)
+				ConfigHierarchy gameIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Game, InProjectDirectory, InTargetPlatform);
+				if (gameIni != null)
 				{
-					string Filename;
-					if (GameIni.GetString("ContentEncryption", "ProjectKeyChain", out Filename))
+					string filename;
+					if (gameIni.GetString("ContentEncryption", "ProjectKeyChain", out filename))
 					{
-						FileReference ProjectKeyChainFile = FileReference.Combine(InProjectDirectory, "Content", Filename);
-						List<EncryptionKey>? EncryptionKeysInFile = s_encryptionKeyCache.GetOrAdd(ProjectKeyChainFile, static ProjectKeyChainFile => new Lazy<List<EncryptionKey>?>(() =>
+						FileReference projectKeyChainFile = FileReference.Combine(InProjectDirectory, "Content", filename);
+						List<EncryptionKey>? encryptionKeysInFile = s_encryptionKeyCache.GetOrAdd(projectKeyChainFile, static projectKeyChainFile => new Lazy<List<EncryptionKey>?>(() =>
 						{
-							if (!FileReference.Exists(ProjectKeyChainFile))
+							if (!FileReference.Exists(projectKeyChainFile))
 							{
 								return null;
 							}
 
-							List<EncryptionKey> EncryptionKeys = [];
+							List<EncryptionKey> encryptionKeys = [];
 
-							string[] Lines = FileReference.ReadAllLines(ProjectKeyChainFile);
-							foreach (string Line in Lines)
+							string[] lines = FileReference.ReadAllLines(projectKeyChainFile);
+							foreach (string line in lines)
 							{
-								string[] KeyParts = Line.Split(':');
-								if (KeyParts.Length == 4)
+								string[] keyParts = line.Split(':');
+								if (keyParts.Length == 4)
 								{
-									EncryptionKey NewKey = new();
+									EncryptionKey newKey = new();
 
-									NewKey.Name = KeyParts[0];
-									NewKey.Guid = KeyParts[2];
-									NewKey.Key = System.Convert.FromBase64String(KeyParts[3]);
+									newKey.Name = keyParts[0];
+									newKey.Guid = keyParts[2];
+									newKey.Key = System.Convert.FromBase64String(keyParts[3]);
 
-									EncryptionKey? ExistingKey = EncryptionKeys.Find((EncryptionKey OtherKey) => { return OtherKey.Guid == NewKey.Guid; });
-									if (ExistingKey != null && !CompareKey(ExistingKey.Key!, NewKey.Key))
+									EncryptionKey? existingKey = encryptionKeys.Find((EncryptionKey otherKey) => { return otherKey.Guid == newKey.Guid; });
+									if (existingKey != null && !CompareKey(existingKey.Key!, newKey.Key))
 									{
 										throw new Exception("Found multiple encryption keys with the same guid but different AES keys while merging secondary keys from the project key-chain!");
 									}
 
-									EncryptionKeys.Add(NewKey);
+									encryptionKeys.Add(newKey);
 								}
 							}
 
-							return EncryptionKeys;
+							return encryptionKeys;
 						})).Value;
 
-						if (EncryptionKeysInFile != null)
+						if (encryptionKeysInFile != null)
 						{
-							List<EncryptionKey> EncryptionKeys = [];
-							if (Settings.SecondaryEncryptionKeys != null)
+							List<EncryptionKey> encryptionKeys = [];
+							if (settings.SecondaryEncryptionKeys != null)
 							{
-								EncryptionKeys.AddRange(Settings.SecondaryEncryptionKeys);
+								encryptionKeys.AddRange(settings.SecondaryEncryptionKeys);
 							}
 
-							EncryptionKeys.AddRange(EncryptionKeysInFile);
+							encryptionKeys.AddRange(encryptionKeysInFile);
 
-							Settings.SecondaryEncryptionKeys = [.. EncryptionKeys];
+							settings.SecondaryEncryptionKeys = [.. encryptionKeys];
 						}
 					}
 				}
 			}
 
-			if (!Settings.bDataCryptoRequired)
+			if (!settings.bDataCryptoRequired)
 			{
-				CryptoSettings NewSettings = new();
-				NewSettings.SecondaryEncryptionKeys = Settings.SecondaryEncryptionKeys;
-				Settings = NewSettings;
+				CryptoSettings newSettings = new();
+				newSettings.SecondaryEncryptionKeys = settings.SecondaryEncryptionKeys;
+				settings = newSettings;
 			}
 			else
 			{
-				if (!Settings.PakSigningRequired)
+				if (!settings.PakSigningRequired)
 				{
-					Settings.bEnablePakSigning = false;
-					Settings.SigningKey = null;
+					settings.bEnablePakSigning = false;
+					settings.SigningKey = null;
 				}
 
-				if (!Settings.PakEncryptionRequired)
+				if (!settings.PakEncryptionRequired)
 				{
-					Settings.bEnablePakFullAssetEncryption = false;
-					Settings.bEnablePakIndexEncryption = false;
-					Settings.bEnablePakIniEncryption = false;
-					Settings.EncryptionKey = null;
-					Settings.SigningKey = null;
+					settings.bEnablePakFullAssetEncryption = false;
+					settings.bEnablePakIndexEncryption = false;
+					settings.bEnablePakIniEncryption = false;
+					settings.EncryptionKey = null;
+					settings.SigningKey = null;
 				}
 			}
 
 			// Check if we have a valid signing key that is of the old short form
-			if (Settings.SigningKey != null && Settings.SigningKey.IsValid() && Settings.SigningKey.IsUnsecureLegacyKey())
+			if (settings.SigningKey != null && settings.SigningKey.IsValid() && settings.SigningKey.IsUnsecureLegacyKey())
 			{
 				Log.TraceWarningOnce("Project signing keys found in '{0}' are of the old insecure short format. Please regenerate them using the project crypto settings panel in the editor!", InProjectDirectory);
 			}
 
 			// Validate the settings we have read
-			if (Settings.bDataCryptoRequired && Settings.bEnablePakSigning && (Settings.SigningKey == null || !Settings.SigningKey.IsValid()))
+			if (settings.bDataCryptoRequired && settings.bEnablePakSigning && (settings.SigningKey == null || !settings.SigningKey.IsValid()))
 			{
 				Log.TraceWarningOnce("Pak signing is enabled, but no valid signing keys were found. Please generate a key in the editor project crypto settings. Signing will be disabled");
-				Settings.bEnablePakSigning = false;
+				settings.bEnablePakSigning = false;
 			}
 
-			bool bEncryptionKeyValid = (Settings.EncryptionKey != null && Settings.EncryptionKey.IsValid());
-			bool bAnyEncryptionRequested = Settings.bEnablePakFullAssetEncryption || Settings.bEnablePakIndexEncryption || Settings.bEnablePakIniEncryption || Settings.bEnablePakUAssetEncryption;
-			if (Settings.bDataCryptoRequired && bAnyEncryptionRequested && !bEncryptionKeyValid)
+			bool bEncryptionKeyValid = (settings.EncryptionKey != null && settings.EncryptionKey.IsValid());
+			bool bAnyEncryptionRequested = settings.bEnablePakFullAssetEncryption || settings.bEnablePakIndexEncryption || settings.bEnablePakIniEncryption || settings.bEnablePakUAssetEncryption;
+			if (settings.bDataCryptoRequired && bAnyEncryptionRequested && !bEncryptionKeyValid)
 			{
 				Log.TraceWarningOnce("Pak encryption is enabled, but no valid encryption key was found. Please generate a key in the editor project crypto settings. Encryption will be disabled");
-				Settings.bEnablePakUAssetEncryption = false;
-				Settings.bEnablePakFullAssetEncryption = false;
-				Settings.bEnablePakIndexEncryption = false;
-				Settings.bEnablePakIniEncryption = false;
+				settings.bEnablePakUAssetEncryption = false;
+				settings.bEnablePakFullAssetEncryption = false;
+				settings.bEnablePakIndexEncryption = false;
+				settings.bEnablePakIniEncryption = false;
 			}
 
-			return Settings;
+			return settings;
 		}
 
 		/// <summary>
 		/// Take a hex string and parse into an array of bytes
 		/// </summary>
-		private static byte[] ParseHexStringToByteArray(string InString, int InMinimumLength)
+		private static byte[] ParseHexStringToByteArray(string inString, int inMinimumLength)
 		{
-			if (InString.StartsWith("0x", StringComparison.Ordinal))
+			if (inString.StartsWith("0x", StringComparison.Ordinal))
 			{
-				InString = InString.Substring(2);
+				inString = inString.Substring(2);
 			}
 
-			List<byte> Bytes = [];
-			while (InString.Length > 0)
+			List<byte> bytes = [];
+			while (inString.Length > 0)
 			{
-				int CharsToParse = Math.Min(2, InString.Length);
-				string Value = InString.Substring(InString.Length - CharsToParse);
-				InString = InString.Substring(0, InString.Length - CharsToParse);
-				Bytes.Add(Byte.Parse(Value, System.Globalization.NumberStyles.AllowHexSpecifier));
+				int charsToParse = Math.Min(2, inString.Length);
+				string value = inString.Substring(inString.Length - charsToParse);
+				inString = inString.Substring(0, inString.Length - charsToParse);
+				bytes.Add(Byte.Parse(value, System.Globalization.NumberStyles.AllowHexSpecifier));
 			}
 
-			while (Bytes.Count < InMinimumLength)
+			while (bytes.Count < inMinimumLength)
 			{
-				Bytes.Add(0);
+				bytes.Add(0);
 			}
 
-			return [.. Bytes];
+			return [.. bytes];
 		}
 
-		private static byte[] ParseAnsiStringToByteArray(string InString, int InRequiredLength)
+		private static byte[] ParseAnsiStringToByteArray(string inString, int inRequiredLength)
 		{
-			List<byte> Bytes = [];
+			List<byte> bytes = [];
 
-			if (InString.Length > InRequiredLength)
+			if (inString.Length > inRequiredLength)
 			{
-				InString = InString.Substring(0, InRequiredLength);
+				inString = inString.Substring(0, inRequiredLength);
 			}
 
-			foreach (char C in InString)
+			foreach (char c in inString)
 			{
-				Bytes.Add((byte)C);
+				bytes.Add((byte)c);
 			}
 
-			while (Bytes.Count < InRequiredLength)
+			while (bytes.Count < inRequiredLength)
 			{
-				Bytes.Add(0);
+				bytes.Add(0);
 			}
 
-			return [.. Bytes];
+			return [.. bytes];
 		}
 	}
 }

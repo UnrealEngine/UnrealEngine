@@ -21,8 +21,8 @@ public class AutoRTFMModuleSettings
 	/// </summary>
 	public AutoRTFMMode DefaultMode
 	{
-		get => DefaultModePrivate ?? DeduceDefaultMode();
-		set => DefaultModePrivate = value;
+		get => _defaultModePrivate ?? DeduceDefaultMode();
+		set => _defaultModePrivate = value;
 	}
 
 	/// <summary>
@@ -30,10 +30,10 @@ public class AutoRTFMModuleSettings
 	/// </summary>
 	public List<string> ExternalMappingFiles = [];
 
-	internal AutoRTFMModuleSettings(ModuleRules rules) => Rules = rules;
+	internal AutoRTFMModuleSettings(ModuleRules rules) => _rules = rules;
 
-	private readonly ModuleRules Rules;
-	private AutoRTFMMode? DefaultModePrivate;
+	private readonly ModuleRules _rules;
+	private AutoRTFMMode? _defaultModePrivate;
 
 	/// <summary>
 	/// A module that cannot reach a server target is not built into one, so it has never run inside a
@@ -41,13 +41,13 @@ public class AutoRTFMModuleSettings
 	/// </summary>
 	private AutoRTFMMode DeduceDefaultMode()
 	{
-		HashSet<TargetType>? supportedTargetTypes = ModuleRules.GetSupportedTargetTypesByAttribute(Rules.GetType());
+		HashSet<TargetType>? supportedTargetTypes = ModuleRules.GetSupportedTargetTypesByAttribute(_rules.GetType());
 		if (supportedTargetTypes != null && !supportedTargetTypes.Contains(TargetType.Server))
 		{
 			return AutoRTFMMode.Uninstrumented;
 		}
 
-		ModuleDescriptor? descriptor = Rules.Plugin?.Descriptor.Modules?.FirstOrDefault(x => x.Name == Rules.Name);
+		ModuleDescriptor? descriptor = _rules._plugin?.Descriptor.Modules?.FirstOrDefault(x => x.Name == _rules.Name);
 		switch (descriptor?.Type)
 		{
 			case ModuleHostType.Editor:

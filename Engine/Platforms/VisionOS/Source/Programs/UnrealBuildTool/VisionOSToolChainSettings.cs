@@ -6,8 +6,8 @@ namespace UnrealBuildTool
 {
 	class VisionOSToolChainSettings : IOSToolChainSettings
 	{
-		public VisionOSToolChainSettings(IOSProjectSettings ProjectSettings, ILogger Logger)
-			: base("XROS", "XRSimulator", "xros", ProjectSettings, Logger)
+		public VisionOSToolChainSettings(IOSProjectSettings projectSettings, ILogger logger)
+			: base("XROS", "XRSimulator", "xros", projectSettings, logger)
 		{
 		}
 	}

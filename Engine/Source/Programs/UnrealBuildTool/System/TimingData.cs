@@ -66,11 +66,11 @@ namespace UnrealBuildTool
 			Type = (TimingDataType)Reader.ReadByte();
 			Count = Reader.ReadInt32();
 			ExclusiveDuration = Reader.ReadDouble();
-			int ChildCount = Reader.ReadInt32();
-			for (int i = 0; i < ChildCount; ++i)
+			int childCount = Reader.ReadInt32();
+			for (int i = 0; i < childCount; ++i)
 			{
-				TimingData NewChild = new(Reader);
-				Children.Add(NewChild.Name, NewChild);
+				TimingData newChild = new(Reader);
+				Children.Add(newChild.Name, newChild);
 			}
 		}
 
@@ -116,13 +116,13 @@ namespace UnrealBuildTool
 		/// <param name="ChildData">The sub-event to add to this event.</param>
 		public void AddChild(TimingData ChildData)
 		{
-			TimingData? MatchingData;
-			if (Children.TryGetValue(ChildData.Name, out MatchingData))
+			TimingData? matchingData;
+			if (Children.TryGetValue(ChildData.Name, out matchingData))
 			{
-				MatchingData.ExclusiveDuration += ChildData.ExclusiveDuration;
-				foreach (TimingData ChildChildData in ChildData.Children.Values)
+				matchingData.ExclusiveDuration += ChildData.ExclusiveDuration;
+				foreach (TimingData childChildData in ChildData.Children.Values)
 				{
-					MatchingData.AddChild(ChildChildData);
+					matchingData.AddChild(childChildData);
 				}
 			}
 			else
@@ -137,17 +137,17 @@ namespace UnrealBuildTool
 		/// <returns>A deep clone of this event.</returns>
 		public TimingData Clone()
 		{
-			TimingData ClonedTimingData = new(Name, Type)
+			TimingData clonedTimingData = new(Name, Type)
 			{
 				ExclusiveDuration = ExclusiveDuration,
 			};
 
-			foreach (KeyValuePair<string, TimingData> Child in Children)
+			foreach (KeyValuePair<string, TimingData> child in Children)
 			{
-				ClonedTimingData.Children.Add(Child.Key, Child.Value.Clone());
+				clonedTimingData.Children.Add(child.Key, child.Value.Clone());
 			}
 
-			return ClonedTimingData;
+			return clonedTimingData;
 		}
 
 		/// <summary>
@@ -161,9 +161,9 @@ namespace UnrealBuildTool
 			Writer.Write(Count);
 			Writer.Write(ExclusiveDuration);
 			Writer.Write(Children.Count);
-			foreach (TimingData Child in Children.Values)
+			foreach (TimingData child in Children.Values)
 			{
-				Writer.Write(Child);
+				Writer.Write(child);
 			}
 		}
 	}

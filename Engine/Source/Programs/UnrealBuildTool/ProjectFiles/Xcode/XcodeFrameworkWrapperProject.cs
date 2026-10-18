@@ -13,36 +13,36 @@ namespace UnrealBuildTool.ProjectFiles.Xcode
 	{
 		private const string PROJECT_FILE_SEARCH_EXPRESSION = "*.pbxproj";
 		private const string TEMPLATE_NAME = "FrameworkWrapper";
-		private static readonly string FRAMEWORK_WRAPPER_TEMPLATE_DIRECTORY = Path.Combine(Unreal.EngineDirectory.ToNormalizedPath(), "Build", "IOS", "Resources", TEMPLATE_NAME);
+		private static readonly string s_frameworkWrapperTemplateDirectory = Path.Combine(Unreal.EngineDirectory.ToNormalizedPath(), "Build", "IOS", "Resources", TEMPLATE_NAME);
 		private const string TEMPLATE_PROJECT_NAME = "PROJECT_NAME";
 		private const string COMMANDLINE_FILENAME = "uecommandline.txt";
 
 		/// <summary>
-		/// Recursively copies all of the files and directories that are inside <paramref name="SourceDirectory"/> into <paramref name="DestinationDirectory"/>.
+		/// Recursively copies all of the files and directories that are inside <paramref name="sourceDirectory"/> into <paramref name="destinationDirectory"/>.
 		/// </summary>
-		/// <param name="SourceDirectory">The directory whose contents should be copied.</param>
-		/// <param name="DestinationDirectory">The directory into which the files should be copied.</param>
-		private static void CopyAll(string SourceDirectory, string DestinationDirectory)
+		/// <param name="sourceDirectory">The directory whose contents should be copied.</param>
+		/// <param name="destinationDirectory">The directory into which the files should be copied.</param>
+		private static void CopyAll(string sourceDirectory, string destinationDirectory)
 		{
 
-			IEnumerable<string> Directories = Directory.EnumerateDirectories(SourceDirectory, "*", System.IO.SearchOption.AllDirectories);
+			IEnumerable<string> directories = Directory.EnumerateDirectories(sourceDirectory, "*", System.IO.SearchOption.AllDirectories);
 
 			// Create all the directories
-			foreach (string DirSrc in Directories)
+			foreach (string dirSrc in directories)
 			{
-				string DirDst = DirSrc.Replace(SourceDirectory, DestinationDirectory, StringComparison.Ordinal);
-				Directory.CreateDirectory(DirDst);
+				string dirDst = dirSrc.Replace(sourceDirectory, destinationDirectory, StringComparison.Ordinal);
+				Directory.CreateDirectory(dirDst);
 			}
 
-			IEnumerable<string> Files = Directory.EnumerateFiles(SourceDirectory, "*", System.IO.SearchOption.AllDirectories);
+			IEnumerable<string> files = Directory.EnumerateFiles(sourceDirectory, "*", System.IO.SearchOption.AllDirectories);
 
 			// Copy all the files
-			foreach (string FileSrc in Files)
+			foreach (string fileSrc in files)
 			{
-				string FileDst = FileSrc.Replace(SourceDirectory, DestinationDirectory, StringComparison.Ordinal);
-				if (!File.Exists(FileDst))
+				string fileDst = fileSrc.Replace(sourceDirectory, destinationDirectory, StringComparison.Ordinal);
+				if (!File.Exists(fileDst))
 				{
-					File.Copy(FileSrc, FileDst);
+					File.Copy(fileSrc, fileDst);
 				}
 			}
 		}
@@ -53,17 +53,17 @@ namespace UnrealBuildTool.ProjectFiles.Xcode
 		private enum EntryType { None, Directory, File }
 
 		/// <summary>
-		/// Gets the type of filesystem entry pointed to by <paramref name="Path"/>.
+		/// Gets the type of filesystem entry pointed to by <paramref name="path"/>.
 		/// </summary>
-		/// <returns>The type of filesystem entry pointed to by <paramref name="Path"/>.</returns>
-		/// <param name="Path">The path to a filesystem entry.</param>
-		private static EntryType GetEntryType(string Path)
+		/// <returns>The type of filesystem entry pointed to by <paramref name="path"/>.</returns>
+		/// <param name="path">The path to a filesystem entry.</param>
+		private static EntryType GetEntryType(string path)
 		{
-			if (Directory.Exists(Path))
+			if (Directory.Exists(path))
 			{
 				return EntryType.Directory;
 			}
-			else if (File.Exists(Path))
+			else if (File.Exists(path))
 			{
 				return EntryType.File;
 			}
@@ -74,35 +74,35 @@ namespace UnrealBuildTool.ProjectFiles.Xcode
 		}
 
 		/// <summary>
-		/// Recursively renames all files and directories that contain <paramref name="OldValue"/> in their name by replacing
-		/// <paramref name="OldValue"/> with <paramref name="NewValue"/>.
+		/// Recursively renames all files and directories that contain <paramref name="oldValue"/> in their name by replacing
+		/// <paramref name="oldValue"/> with <paramref name="newValue"/>.
 		/// </summary>
-		/// <param name="RootDirectory">Root directory.</param>
-		/// <param name="OldValue">Old value.</param>
-		/// <param name="NewValue">New value.</param>
-		private static void RenameFilesAndDirectories(string RootDirectory, string OldValue, string NewValue)
+		/// <param name="rootDirectory">Root directory.</param>
+		/// <param name="oldValue">Old value.</param>
+		/// <param name="newValue">New value.</param>
+		private static void RenameFilesAndDirectories(string rootDirectory, string oldValue, string newValue)
 		{
-			IEnumerable<string> Entries = Directory.EnumerateFileSystemEntries(RootDirectory, "*", SearchOption.TopDirectoryOnly);
-			foreach (string Entry in Entries)
+			IEnumerable<string> entries = Directory.EnumerateFileSystemEntries(rootDirectory, "*", SearchOption.TopDirectoryOnly);
+			foreach (string entry in entries)
 			{
-				string NewEntryName = Path.GetFileName(Entry).Replace(OldValue, NewValue, StringComparison.Ordinal);
-				string ParentDirectory = Path.GetDirectoryName(Entry)!;
+				string newEntryName = Path.GetFileName(entry).Replace(oldValue, newValue, StringComparison.Ordinal);
+				string parentDirectory = Path.GetDirectoryName(entry)!;
 
-				string EntryDestination = Path.Combine(ParentDirectory, NewEntryName);
+				string entryDestination = Path.Combine(parentDirectory, newEntryName);
 
-				switch (GetEntryType(Entry))
+				switch (GetEntryType(entry))
 				{
 					case EntryType.Directory:
-						if (Entry != EntryDestination)
+						if (entry != entryDestination)
 						{
-							Directory.Move(Entry, EntryDestination);
+							Directory.Move(entry, entryDestination);
 						}
-						RenameFilesAndDirectories(EntryDestination, OldValue, NewValue);
+						RenameFilesAndDirectories(entryDestination, oldValue, newValue);
 						break;
 					case EntryType.File:
-						if (Entry != EntryDestination)
+						if (entry != entryDestination)
 						{
-							File.Move(Entry, EntryDestination);
+							File.Move(entry, entryDestination);
 						}
 						break;
 					default:
@@ -112,77 +112,77 @@ namespace UnrealBuildTool.ProjectFiles.Xcode
 		}
 
 		/// <summary>
-		/// Opens each file in <paramref name="RootDirectory"/> and replaces all occurrences of <paramref name="OldValue"/>
-		/// with <paramref name="NewValue"/>.
+		/// Opens each file in <paramref name="rootDirectory"/> and replaces all occurrences of <paramref name="oldValue"/>
+		/// with <paramref name="newValue"/>.
 		/// </summary>
-		/// <param name="RootDirectory">The directory in which all files should be subject to replacements.</param>
-		/// <param name="SearchPattern">Only replace text in files that match this pattern. Default is all files.</param>
-		/// <param name="OldValue">The value that should be replaced in all files.</param>
-		/// <param name="NewValue">The replacement value.</param>
-		private static void ReplaceTextInFiles(string RootDirectory, string OldValue, string NewValue, string SearchPattern = "*")
+		/// <param name="rootDirectory">The directory in which all files should be subject to replacements.</param>
+		/// <param name="searchPattern">Only replace text in files that match this pattern. Default is all files.</param>
+		/// <param name="oldValue">The value that should be replaced in all files.</param>
+		/// <param name="newValue">The replacement value.</param>
+		private static void ReplaceTextInFiles(string rootDirectory, string oldValue, string newValue, string searchPattern = "*")
 		{
-			IEnumerable<string> Files = Directory.EnumerateFiles(RootDirectory, SearchPattern, SearchOption.AllDirectories);
-			foreach (string SrcFile in Files)
+			IEnumerable<string> files = Directory.EnumerateFiles(rootDirectory, searchPattern, SearchOption.AllDirectories);
+			foreach (string srcFile in files)
 			{
-				string FileContents = File.ReadAllText(SrcFile);
-				FileContents = FileContents.Replace(OldValue, NewValue, StringComparison.Ordinal);
-				File.WriteAllText(SrcFile, FileContents);
+				string fileContents = File.ReadAllText(srcFile);
+				fileContents = fileContents.Replace(oldValue, newValue, StringComparison.Ordinal);
+				File.WriteAllText(srcFile, fileContents);
 			}
 		}
 
 		/// <summary>
 		/// Modifies the Xcode project file to change a few build settings.
 		/// </summary>
-		/// <param name="RootDirectory">The root directory of the template project that was created.</param>
-		/// <param name="FrameworkName">The name of the framework that this project is wrapping.</param>
-		/// <param name="BundleId">The Bundle ID to give to the wrapper project.</param>
-		/// <param name="SrcFrameworkPath">The path to the directory containing the framework to be wrapped.</param>
-		/// <param name="EnginePath">The path to the root Unreal Engine directory.</param>
-		/// <param name="CookedDataPath">The path to the 'cookeddata' folder that accompanies the framework.</param>
-		/// <param name="ProvisionName"></param>
-		/// <param name="TeamUUID"></param>
-		private static void SetProjectFileSettings(string RootDirectory, string FrameworkName, string BundleId, string SrcFrameworkPath, string EnginePath, string CookedDataPath, string? ProvisionName, string? TeamUUID)
+		/// <param name="rootDirectory">The root directory of the template project that was created.</param>
+		/// <param name="frameworkName">The name of the framework that this project is wrapping.</param>
+		/// <param name="bundleId">The Bundle ID to give to the wrapper project.</param>
+		/// <param name="srcFrameworkPath">The path to the directory containing the framework to be wrapped.</param>
+		/// <param name="enginePath">The path to the root Unreal Engine directory.</param>
+		/// <param name="cookedDataPath">The path to the 'cookeddata' folder that accompanies the framework.</param>
+		/// <param name="provisionName"></param>
+		/// <param name="teamUUID"></param>
+		private static void SetProjectFileSettings(string rootDirectory, string frameworkName, string bundleId, string srcFrameworkPath, string enginePath, string cookedDataPath, string? provisionName, string? teamUUID)
 		{
-			List<string> ProjectFiles = [.. Directory.EnumerateFiles(RootDirectory, PROJECT_FILE_SEARCH_EXPRESSION, SearchOption.AllDirectories)];
+			List<string> projectFiles = [.. Directory.EnumerateFiles(rootDirectory, PROJECT_FILE_SEARCH_EXPRESSION, SearchOption.AllDirectories)];
 
-			if (ProjectFiles.Count != 1)
+			if (projectFiles.Count != 1)
 			{
-				throw new BuildException(String.Format("Should only find 1 Xcode project file in the resources, but {0} were found.", ProjectFiles.Count));
+				throw new BuildException(String.Format("Should only find 1 Xcode project file in the resources, but {0} were found.", projectFiles.Count));
 			}
 			else
 			{
-				string ProjectContents = File.ReadAllText(ProjectFiles[0]);
+				string projectContents = File.ReadAllText(projectFiles[0]);
 
-				Dictionary<string, string?> Settings = new()
+				Dictionary<string, string?> settings = new()
 				{
-					["FRAMEWORK_NAME"] = FrameworkName,
-					["SRC_FRAMEWORK_PATH"] = SrcFrameworkPath,
-					["ENGINE_PATH"] = EnginePath,
-					["SRC_COOKEDDATA"] = CookedDataPath,
-					["PRODUCT_BUNDLE_IDENTIFIER"] = BundleId,
-					["PROVISIONING_PROFILE_SPECIFIER"] = ProvisionName,
-					["DEVELOPMENT_TEAM"] = TeamUUID,
+					["FRAMEWORK_NAME"] = frameworkName,
+					["SRC_FRAMEWORK_PATH"] = srcFrameworkPath,
+					["ENGINE_PATH"] = enginePath,
+					["SRC_COOKEDDATA"] = cookedDataPath,
+					["PRODUCT_BUNDLE_IDENTIFIER"] = bundleId,
+					["PROVISIONING_PROFILE_SPECIFIER"] = provisionName,
+					["DEVELOPMENT_TEAM"] = teamUUID,
 				};
 
-				foreach (KeyValuePair<string, string?> Setting in Settings)
+				foreach (KeyValuePair<string, string?> setting in settings)
 				{
-					ProjectContents = ChangeProjectSetting(ProjectContents, Setting.Key, Setting.Value);
+					projectContents = ChangeProjectSetting(projectContents, setting.Key, setting.Value);
 				}
 
-				File.WriteAllText(ProjectFiles[0], ProjectContents);
+				File.WriteAllText(projectFiles[0], projectContents);
 			}
 		}
 
 		/// <summary>
 		/// Removes the readonly attribute from all files in a directory file while retaining all other attributes, thus making them writeable.
 		/// </summary>
-		/// <param name="RootDirectory">The path to the directory that will be make writeable.</param>
-		private static void MakeAllFilesWriteable(string RootDirectory)
+		/// <param name="rootDirectory">The path to the directory that will be make writeable.</param>
+		private static void MakeAllFilesWriteable(string rootDirectory)
 		{
-			IEnumerable<string> FileNames = Directory.EnumerateFiles(RootDirectory, "*", SearchOption.AllDirectories);
-			foreach (string FileName in FileNames)
+			IEnumerable<string> fileNames = Directory.EnumerateFiles(rootDirectory, "*", SearchOption.AllDirectories);
+			foreach (string fileName in fileNames)
 			{
-				File.SetAttributes(FileName, File.GetAttributes(FileName) & ~FileAttributes.ReadOnly);
+				File.SetAttributes(fileName, File.GetAttributes(fileName) & ~FileAttributes.ReadOnly);
 			}
 		}
 
@@ -190,35 +190,35 @@ namespace UnrealBuildTool.ProjectFiles.Xcode
 		/// Changes the value of a setting in a project file. 
 		/// </summary>
 		/// <returns>The project file contents with the setting replaced.</returns>
-		/// <param name="ProjectContents">The contents of a settings file.</param>
-		/// <param name="SettingName">The name of the setting to change.</param>
-		/// <param name="SettingValue">The new value for the setting.</param>
-		private static string ChangeProjectSetting(string ProjectContents, string SettingName, string? SettingValue)
+		/// <param name="projectContents">The contents of a settings file.</param>
+		/// <param name="settingName">The name of the setting to change.</param>
+		/// <param name="settingValue">The new value for the setting.</param>
+		private static string ChangeProjectSetting(string projectContents, string settingName, string? settingValue)
 		{
-			string SettingNameRegexString = String.Format("(\\s+{0}\\s=\\s)\"?(.+)\"?;", SettingName);
+			string settingNameRegexString = String.Format("(\\s+{0}\\s=\\s)\"?(.+)\"?;", settingName);
 
-			string SettingValueReplaceString = String.Format("$1\"{0}\";", SettingValue);
+			string settingValueReplaceString = String.Format("$1\"{0}\";", settingValue);
 
-			Regex SettingNameRegex = new(SettingNameRegexString);
-			return SettingNameRegex.Replace(ProjectContents, SettingValueReplaceString);
+			Regex settingNameRegex = new(settingNameRegexString);
+			return settingNameRegex.Replace(projectContents, settingValueReplaceString);
 		}
 
 		/// <summary>
 		/// There are some autogenerated directories that could have accidentally made it into the template.
 		/// This method tries to delete those directories as an extra precaution.
 		/// </summary>
-		/// <param name="RootDirectory">The directory which should be recursively searched for unwanted directories.</param>
-		private static void DeleteUnwantedDirectories(string RootDirectory)
+		/// <param name="rootDirectory">The directory which should be recursively searched for unwanted directories.</param>
+		private static void DeleteUnwantedDirectories(string rootDirectory)
 		{
-			HashSet<string> UnwantedDirectories = ["Build", "xcuserdata"];
+			HashSet<string> unwantedDirectories = ["Build", "xcuserdata"];
 
-			IEnumerable<string> Directories = Directory.EnumerateDirectories(RootDirectory, "*", SearchOption.AllDirectories);
-			foreach (string Dir in Directories)
+			IEnumerable<string> directories = Directory.EnumerateDirectories(rootDirectory, "*", SearchOption.AllDirectories);
+			foreach (string dir in directories)
 			{
-				string DirectoryName = Path.GetFileName(Dir);
-				if (UnwantedDirectories.Contains(DirectoryName) && Directory.Exists(Dir))
+				string directoryName = Path.GetFileName(dir);
+				if (unwantedDirectories.Contains(directoryName) && Directory.Exists(dir))
 				{
-					Directory.Delete(Dir, true);
+					Directory.Delete(dir, true);
 				}
 			}
 		}
@@ -230,79 +230,79 @@ namespace UnrealBuildTool.ProjectFiles.Xcode
 		/// deleting any user-specific or build files, renaming files and folders to match the framework, setting specific
 		/// settings in the project to accommodate the framework, and replacing text in all the files to match the framework.
 		/// </summary>
-		/// <param name="OutputDirectory">The directory in which to place the framework. The framework will be placed in 'outputDirectory/frameworkName/'.</param>
-		/// <param name="ProjectName">The name of the project. If blueprint-only, use the actual name of the project, not just UnrealGame.</param>
-		/// <param name="FrameworkName">The name of the framework that this project is wrapping.</param>
-		/// <param name="BundleId">The Bundle ID to give to the wrapper project.</param>
-		/// <param name="SrcFrameworkPath">The path to the directory containing the framework to be wrapped.</param>
-		/// <param name="EnginePath">The path to the root Unreal Engine directory.</param>
-		/// <param name="CookedDataPath">The path to the 'cookeddata' folder that accompanies the framework.</param>
-		/// <param name="ProvisionName"></param>
-		/// <param name="TeamUUID"></param>
-		public static void GenerateXcodeFrameworkWrapper(string OutputDirectory, string ProjectName, string FrameworkName, string BundleId, string SrcFrameworkPath, string EnginePath, string CookedDataPath, string? ProvisionName, string? TeamUUID)
+		/// <param name="outputDirectory">The directory in which to place the framework. The framework will be placed in 'outputDirectory/frameworkName/'.</param>
+		/// <param name="projectName">The name of the project. If blueprint-only, use the actual name of the project, not just UnrealGame.</param>
+		/// <param name="frameworkName">The name of the framework that this project is wrapping.</param>
+		/// <param name="bundleId">The Bundle ID to give to the wrapper project.</param>
+		/// <param name="srcFrameworkPath">The path to the directory containing the framework to be wrapped.</param>
+		/// <param name="enginePath">The path to the root Unreal Engine directory.</param>
+		/// <param name="cookedDataPath">The path to the 'cookeddata' folder that accompanies the framework.</param>
+		/// <param name="provisionName"></param>
+		/// <param name="teamUUID"></param>
+		public static void GenerateXcodeFrameworkWrapper(string outputDirectory, string projectName, string frameworkName, string bundleId, string srcFrameworkPath, string enginePath, string cookedDataPath, string? provisionName, string? teamUUID)
 		{
-			string OutputDir = Path.Combine(OutputDirectory, FrameworkName);
+			string outputDir = Path.Combine(outputDirectory, frameworkName);
 
-			CopyAll(FRAMEWORK_WRAPPER_TEMPLATE_DIRECTORY, OutputDir);
+			CopyAll(s_frameworkWrapperTemplateDirectory, outputDir);
 
-			DeleteUnwantedDirectories(OutputDir);
+			DeleteUnwantedDirectories(outputDir);
 
-			MakeAllFilesWriteable(OutputDir);
+			MakeAllFilesWriteable(outputDir);
 
-			RenameFilesAndDirectories(OutputDir, TEMPLATE_NAME, FrameworkName);
+			RenameFilesAndDirectories(outputDir, TEMPLATE_NAME, frameworkName);
 
-			SetProjectFileSettings(OutputDir, FrameworkName, BundleId, SrcFrameworkPath, EnginePath, CookedDataPath, ProvisionName, TeamUUID);
+			SetProjectFileSettings(outputDir, frameworkName, bundleId, srcFrameworkPath, enginePath, cookedDataPath, provisionName, teamUUID);
 
-			ReplaceTextInFiles(OutputDir, TEMPLATE_NAME, FrameworkName);
+			ReplaceTextInFiles(outputDir, TEMPLATE_NAME, frameworkName);
 
-			ReplaceTextInFiles(OutputDir, TEMPLATE_PROJECT_NAME, ProjectName, COMMANDLINE_FILENAME);
+			ReplaceTextInFiles(outputDir, TEMPLATE_PROJECT_NAME, projectName, COMMANDLINE_FILENAME);
 
 		}
 	}
 
 	class XcodeFrameworkWrapperUtils
 	{
-		private static ConfigHierarchy GetIni(DirectoryReference ProjectDirectory)
+		private static ConfigHierarchy GetIni(DirectoryReference projectDirectory)
 		{
-			return ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectDirectory, UnrealTargetPlatform.IOS);
+			return ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, projectDirectory, UnrealTargetPlatform.IOS);
 			//return ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(ProjectFile), UnrealTargetPlatform.IOS);
 		}
 
-		public static string GetBundleID(DirectoryReference ProjectDirectory, FileReference? ProjectFile)
+		public static string GetBundleID(DirectoryReference projectDirectory, FileReference? projectFile)
 		{
-			ConfigHierarchy Ini = GetIni(ProjectDirectory);
-			string BundleId;
-			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleIdentifier", out BundleId);
+			ConfigHierarchy ini = GetIni(projectDirectory);
+			string bundleId;
+			ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleIdentifier", out bundleId);
 
-			string ProjectName = (ProjectFile != null) ? ProjectFile.GetFileNameWithoutAnyExtensions() : "UnrealGame";
-			BundleId = BundleId.Replace("[PROJECT_NAME]", ProjectName, StringComparison.Ordinal).Replace("_", "", StringComparison.Ordinal);
-			return BundleId;
+			string projectName = (projectFile != null) ? projectFile.GetFileNameWithoutAnyExtensions() : "UnrealGame";
+			bundleId = bundleId.Replace("[PROJECT_NAME]", projectName, StringComparison.Ordinal).Replace("_", "", StringComparison.Ordinal);
+			return bundleId;
 		}
 
-		public static string GetBundleName(DirectoryReference ProjectDirectory, FileReference? ProjectFile)
+		public static string GetBundleName(DirectoryReference projectDirectory, FileReference? projectFile)
 		{
-			ConfigHierarchy Ini = GetIni(ProjectDirectory);
-			string BundleName;
-			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleName", out BundleName);
+			ConfigHierarchy ini = GetIni(projectDirectory);
+			string bundleName;
+			ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleName", out bundleName);
 
-			string ProjectName = (ProjectFile != null) ? ProjectFile.GetFileNameWithoutAnyExtensions() : "UnrealGame";
-			BundleName = BundleName.Replace("[PROJECT_NAME]", ProjectName, StringComparison.Ordinal).Replace("_", "", StringComparison.Ordinal);
-			return BundleName;
+			string projectName = (projectFile != null) ? projectFile.GetFileNameWithoutAnyExtensions() : "UnrealGame";
+			bundleName = bundleName.Replace("[PROJECT_NAME]", projectName, StringComparison.Ordinal).Replace("_", "", StringComparison.Ordinal);
+			return bundleName;
 		}
 
-		public static bool GetBuildAsFramework(DirectoryReference ProjectDirectory)
+		public static bool GetBuildAsFramework(DirectoryReference projectDirectory)
 		{
-			ConfigHierarchy Ini = GetIni(ProjectDirectory);
+			ConfigHierarchy ini = GetIni(projectDirectory);
 			bool bBuildAsFramework;
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bBuildAsFramework", out bBuildAsFramework);
+			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bBuildAsFramework", out bBuildAsFramework);
 			return bBuildAsFramework;
 		}
 
-		public static bool GetGenerateFrameworkWrapperProject(DirectoryReference ProjectDirectory)
+		public static bool GetGenerateFrameworkWrapperProject(DirectoryReference projectDirectory)
 		{
-			ConfigHierarchy Ini = GetIni(ProjectDirectory);
+			ConfigHierarchy ini = GetIni(projectDirectory);
 			bool bGenerateFrameworkWrapperProject;
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bGenerateFrameworkWrapperProject", out bGenerateFrameworkWrapperProject);
+			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bGenerateFrameworkWrapperProject", out bGenerateFrameworkWrapperProject);
 			return bGenerateFrameworkWrapperProject;
 		}
 	}

@@ -20,9 +20,9 @@ namespace UnrealBuildTool
 #pragma warning restore IDE0052
 #pragma warning restore CA1823
 
-		private static readonly bool bNoEntitlements = Environment.CommandLine.Contains("-noEntitlements", StringComparison.OrdinalIgnoreCase);
+		private static readonly bool s_bNoEntitlements = Environment.CommandLine.Contains("-noEntitlements", StringComparison.OrdinalIgnoreCase);
 
-		private static DirectoryReference? _MobileProvisionDir;
+		private static DirectoryReference? s_mobileProvisionDir;
 
 		/// <summary>
 		///  True if we should force disable entitlements based on "-noEntitlements"
@@ -30,7 +30,7 @@ namespace UnrealBuildTool
 		/// <returns>bool</returns>
 		public static bool ForceNoEntitlements()
 		{
-			return bNoEntitlements;
+			return s_bNoEntitlements;
 		}
 
 		/// <summary>
@@ -77,8 +77,8 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectFile?.Directory, Platform);
-				Ini.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseSwiftUIMain", out bUseSwiftUIMain);
+				ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectFile?.Directory, Platform);
+				ini.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseSwiftUIMain", out bUseSwiftUIMain);
 			}
 			// for now always create bridging headers (which let's cpp call into swift)
 			bCreateBridgingHeader = true;
@@ -95,13 +95,13 @@ namespace UnrealBuildTool
 			// for FilePath params, pull the path out of the struct
 			if (FilePath.StartsWith("(FilePath=", StringComparison.OrdinalIgnoreCase))
 			{
-				string? ReadPath = ConfigHierarchy.GetStructEntry(FilePath, "FilePath", false);
-				if (ReadPath == null)
+				string? readPath = ConfigHierarchy.GetStructEntry(FilePath, "FilePath", false);
+				if (readPath == null)
 				{
 					throw new Exception(" Failed to read file path from config");
 				}
 	
-				FilePath = ReadPath;
+				FilePath = readPath;
 			}
 
 			if (FilePath.StartsWith("/Engine/", StringComparison.OrdinalIgnoreCase))
@@ -186,28 +186,28 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		public static string GetXcodeBuildAuthOptions(FileReference? ProjectFile)
 		{
-			string Options = "";
+			string options = "";
 			
 			// handle AppStore Connect settings
 			bool bUseAppStoreConnect;
 		
-			ConfigHierarchy SharedPlatformIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectFile?.Directory, UnrealTargetPlatform.Mac);
-			SharedPlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseAppStoreConnect", out bUseAppStoreConnect);
+			ConfigHierarchy sharedPlatformIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectFile?.Directory, UnrealTargetPlatform.Mac);
+			sharedPlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseAppStoreConnect", out bUseAppStoreConnect);
 			if (bUseAppStoreConnect)
 			{
-				string? IssuerID, KeyID, KeyPath;
-				if (SharedPlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "AppStoreConnectIssuerID", out IssuerID) &&
-					SharedPlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "AppStoreConnectKeyID", out KeyID) &&
-					SharedPlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "AppStoreConnectKeyPath", out KeyPath))
+				string? issuerID, keyID, keyPath;
+				if (sharedPlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "AppStoreConnectIssuerID", out issuerID) &&
+					sharedPlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "AppStoreConnectKeyID", out keyID) &&
+					sharedPlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "AppStoreConnectKeyPath", out keyPath))
 				{
-					FileReference KeyFile = ConvertFilePath(ProjectFile?.Directory, KeyPath);
-					Options += $" -authenticationKeyIssuerID {IssuerID}";
-					Options += $" -authenticationKeyID {KeyID}";
-					Options += $" -authenticationKeyPath \"{KeyFile}\"";
+					FileReference keyFile = ConvertFilePath(ProjectFile?.Directory, keyPath);
+					options += $" -authenticationKeyIssuerID {issuerID}";
+					options += $" -authenticationKeyID {keyID}";
+					options += $" -authenticationKeyPath \"{keyFile}\"";
 				}
 			}
 
-			return Options;
+			return options;
 		}
 
 		/// <summary>
@@ -227,11 +227,11 @@ namespace UnrealBuildTool
 		public static int BuildWithStubXcodeProject(FileReference? ProjectFile, UnrealTargetPlatform Platform, UnrealArchitectures Architectures, UnrealTargetConfiguration Configuration,
 			string TargetName, XcodeBuildMode BuildMode, ILogger Logger, string ExtraOptions = "", bool bForceDummySigning = false, List<string>? DestinationIds = null)
 		{
-			DirectoryReference? GeneratedProjectFile;
+			DirectoryReference? generatedProjectFile;
 			// we don't use distro flag when making a modern project
-			AppleExports.GenerateRunOnlyXcodeProject(ProjectFile, Platform, TargetName, bForDistribution: false, bNoEntitlements: bNoEntitlements, Logger, out GeneratedProjectFile);
+			AppleExports.GenerateRunOnlyXcodeProject(ProjectFile, Platform, TargetName, bForDistribution: false, bNoEntitlements: s_bNoEntitlements, Logger, out generatedProjectFile);
 
-			if (GeneratedProjectFile == null)
+			if (generatedProjectFile == null)
 			{
 				return 1;
 			}
@@ -244,8 +244,8 @@ namespace UnrealBuildTool
 			else
 			{
 				// look for the special app store connect key information
-				ConfigHierarchy SharedPlatformIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectFile?.Directory, UnrealTargetPlatform.Mac);
-				SharedPlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseAutomaticCodeSigning", out bUseAutomaticCodeSigning);
+				ConfigHierarchy sharedPlatformIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectFile?.Directory, UnrealTargetPlatform.Mac);
+				sharedPlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseAutomaticCodeSigning", out bUseAutomaticCodeSigning);
 
 				// disable automatic signing, if some extra options imply manual
 				if (ExtraOptions.Contains("CODE_SIGN_IDENTITY", StringComparison.Ordinal))
@@ -263,8 +263,8 @@ namespace UnrealBuildTool
 			}
 
 			// run xcodebuild on the generated project to make the .app
-			string XcodeBuildAction = BuildMode == XcodeBuildMode.Distribute ? "archive" : "build";
-			return AppleExports.FinalizeAppWithXcode(GeneratedProjectFile!, Platform, Architectures, bUseAutomaticCodeSigning, TargetName, Configuration.ToString(), XcodeBuildAction, ExtraOptions + $" UE_XCODE_BUILD_MODE={BuildMode}", Logger, DestinationIds);
+			string xcodeBuildAction = BuildMode == XcodeBuildMode.Distribute ? "archive" : "build";
+			return AppleExports.FinalizeAppWithXcode(generatedProjectFile!, Platform, Architectures, bUseAutomaticCodeSigning, TargetName, Configuration.ToString(), xcodeBuildAction, ExtraOptions + $" UE_XCODE_BUILD_MODE={BuildMode}", Logger, DestinationIds);
 		}
 
 		/// <summary>
@@ -314,8 +314,8 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		public static string MakeBinaryFileName(string BinaryName, string Separator, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, UnrealArchitectures Architectures, UnrealTargetConfiguration UndecoratedConfiguration, string? Extension)
 		{
-			string StandardBinaryName = UEBuildTarget.MakeBinaryFileName(BinaryName, Separator, Platform, Configuration, Architectures, UndecoratedConfiguration, UEBuildBinaryType.Executable);
-			return System.IO.Path.ChangeExtension(StandardBinaryName, Extension);
+			string standardBinaryName = UEBuildTarget.MakeBinaryFileName(BinaryName, Separator, Platform, Configuration, Architectures, UndecoratedConfiguration, UEBuildBinaryType.Executable);
+			return System.IO.Path.ChangeExtension(standardBinaryName, Extension);
 		}
 
 		/// <summary>
@@ -326,25 +326,25 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		public static DirectoryReference? FindLatestXcArchive(string TargetName, DirectoryReference? SearchPath=null)
 		{
-			DirectoryReference UserDir = new(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
-			DirectoryReference Library = SearchPath ?? DirectoryReference.Combine(UserDir, "Library/Developer/Xcode/Archives");
+			DirectoryReference userDir = new(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+			DirectoryReference library = SearchPath ?? DirectoryReference.Combine(userDir, "Library/Developer/Xcode/Archives");
 
 			// order date named folders (use creating data, not name, but same thing)
-			List<DirectoryReference> DateDirs = [.. DirectoryReference.EnumerateDirectories(Library)];
-			DateDirs.SortBy(x => Directory.GetCreationTime(x.FullName));
-			DateDirs.Reverse();
+			List<DirectoryReference> dateDirs = [.. DirectoryReference.EnumerateDirectories(library)];
+			dateDirs.SortBy(x => Directory.GetCreationTime(x.FullName));
+			dateDirs.Reverse();
 
 			// go through each folder, starting at most recent, looking for an archive for the target
-			string Wildcard = $"{TargetName} *.xcarchive";
-			foreach (DirectoryReference DateDir in DateDirs)
+			string wildcard = $"{TargetName} *.xcarchive";
+			foreach (DirectoryReference dateDir in dateDirs)
 			{
-				List<DirectoryReference> XcArchives = [.. DirectoryReference.EnumerateDirectories(DateDir, Wildcard)];
-				if (XcArchives.Count > 0)
+				List<DirectoryReference> xcArchives = [.. DirectoryReference.EnumerateDirectories(dateDir, wildcard)];
+				if (xcArchives.Count > 0)
 				{
-					XcArchives.SortBy(x => Directory.GetCreationTime(x.FullName));
-					DirectoryReference XcArchive = XcArchives.Last();
+					xcArchives.SortBy(x => Directory.GetCreationTime(x.FullName));
+					DirectoryReference xcArchive = xcArchives.Last();
 
-					return XcArchive;
+					return xcArchive;
 				}
 			}
 
@@ -358,51 +358,51 @@ namespace UnrealBuildTool
 		/// <returns>The location of the Mobile Provisioning directory</returns>
 		public static DirectoryReference GetProvisionDirectory()
 		{
-			if (!String.IsNullOrEmpty(_MobileProvisionDir?.FullName))
+			if (!String.IsNullOrEmpty(s_mobileProvisionDir?.FullName))
 			{
-				return _MobileProvisionDir!;
+				return s_mobileProvisionDir!;
 			}
 			
 			if (OperatingSystem.IsMacOS())
 			{
 				// Default to the Xcode15 and less location
-				string MobileProvisionDir = "/Library/MobileDevice/Provisioning Profiles/";
+				string mobileProvisionDir = "/Library/MobileDevice/Provisioning Profiles/";
 				
 				// Find out the version number in Xcode.app/Contents/Info.plist
-				int ExitCode;
-				string XcodeVersion = Utils.RunLocalProcessAndReturnStdOut("/bin/sh",
-					$"-c 'plutil -extract CFBundleShortVersionString raw $(xcode-select -p)/../Info.plist'", out ExitCode);
-				if (ExitCode == 0 && XcodeVersion != null)
+				int exitCode;
+				string xcodeVersion = Utils.RunLocalProcessAndReturnStdOut("/bin/sh",
+					$"-c 'plutil -extract CFBundleShortVersionString raw $(xcode-select -p)/../Info.plist'", out exitCode);
+				if (exitCode == 0 && xcodeVersion != null)
 				{
 					// Parse the major version, we don't need the minor version.
-					int Major = 15;
+					int major = 15;
 					try
 					{
-						string[] Tokens = XcodeVersion!.Split(".".ToCharArray());
-						if (Tokens.Length >= 2)
+						string[] tokens = xcodeVersion!.Split(".".ToCharArray());
+						if (tokens.Length >= 2)
 						{
-							Major = Int32.Parse(Tokens[0]);
+							major = Int32.Parse(tokens[0]);
 						}
 					}
 					catch (Exception)
 					{
 					}
 
-					if (Major >= 16)
+					if (major >= 16)
 					{
-						MobileProvisionDir = "/Library/Developer/Xcode/UserData/Provisioning Profiles/";
+						mobileProvisionDir = "/Library/Developer/Xcode/UserData/Provisioning Profiles/";
 					}
 				}
 
-				_MobileProvisionDir = new DirectoryReference(Environment.GetEnvironmentVariable("HOME") + MobileProvisionDir);
-				Console.WriteLine(" Setting Mobile Provision Profile Dir: {0}", _MobileProvisionDir.FullName ?? "Not set");
-				return _MobileProvisionDir!;
+				s_mobileProvisionDir = new DirectoryReference(Environment.GetEnvironmentVariable("HOME") + mobileProvisionDir);
+				Console.WriteLine(" Setting Mobile Provision Profile Dir: {0}", s_mobileProvisionDir.FullName ?? "Not set");
+				return s_mobileProvisionDir!;
 			}
 			else
 			{
-				_MobileProvisionDir = new DirectoryReference(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) + "/Apple Computer/MobileDevice/Provisioning Profiles/");
-				Console.WriteLine(" Setting Mobile Provision Profile Dir: {0}", _MobileProvisionDir.FullName ?? "Not set");
-				return _MobileProvisionDir!;
+				s_mobileProvisionDir = new DirectoryReference(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) + "/Apple Computer/MobileDevice/Provisioning Profiles/");
+				Console.WriteLine(" Setting Mobile Provision Profile Dir: {0}", s_mobileProvisionDir.FullName ?? "Not set");
+				return s_mobileProvisionDir!;
 			}
 		}
 	}

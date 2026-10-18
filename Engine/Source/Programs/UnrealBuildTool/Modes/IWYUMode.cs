@@ -341,28 +341,28 @@ namespace UnrealBuildTool
 		/// Cuts the makefile down to the actions generating headers (eg. ISPC) and the actions they depend on, so building it only produces the headers.
 		/// </summary>
 		/// <returns>All the other actions of the target, whether outdated or not</returns>
-		static List<LinkedAction> SplitOutHeaderGeneratingActions(TargetDescriptor Descriptor, TargetMakefile Makefile, ILogger Logger)
+		static List<LinkedAction> SplitOutHeaderGeneratingActions(TargetDescriptor descriptor, TargetMakefile makefile, ILogger logger)
 		{
-			List<LinkedAction> Actions = Makefile.Actions.ConvertAll(x => new LinkedAction(x, Descriptor));
-			ActionGraph.Link(Actions, Logger, Sort: false);
-			List<LinkedAction> PrerequisiteActions = ActionGraph.GatherPrerequisiteActions(Actions, [.. Makefile.OutputItems]);
+			List<LinkedAction> actions = makefile.Actions.ConvertAll(x => new LinkedAction(x, descriptor));
+			ActionGraph.Link(actions, logger, sort: false);
+			List<LinkedAction> prerequisiteActions = ActionGraph.GatherPrerequisiteActions(actions, [.. makefile.OutputItems]);
 
-			HashSet<LinkedAction> HeaderActions = [];
-			Stack<LinkedAction> Pending = new(PrerequisiteActions.Where(x => x.ProducedItems.Any(y => y.HasExtension(".h"))));
-			while (Pending.TryPop(out LinkedAction? Action))
+			HashSet<LinkedAction> headerActions = [];
+			Stack<LinkedAction> pending = new(prerequisiteActions.Where(x => x.ProducedItems.Any(y => y.HasExtension(".h"))));
+			while (pending.TryPop(out LinkedAction? action))
 			{
-				if (HeaderActions.Add(Action))
+				if (headerActions.Add(action))
 				{
-					foreach (LinkedAction PrerequisiteAction in Action.PrerequisiteActions)
+					foreach (LinkedAction prerequisiteAction in action.PrerequisiteActions)
 					{
-						Pending.Push(PrerequisiteAction);
+						pending.Push(prerequisiteAction);
 					}
 				}
 			}
 
-			Makefile.Actions = [.. HeaderActions.Select(x => x.Inner)];
-			Makefile.OutputItems = [.. HeaderActions.SelectMany(x => x.ProducedItems).Where(x => x.HasExtension(".h"))];
-			return [.. PrerequisiteActions.Where(x => !HeaderActions.Contains(x))];
+			makefile.Actions = [.. headerActions.Select(x => x.Inner)];
+			makefile.OutputItems = [.. headerActions.SelectMany(x => x.ProducedItems).Where(x => x.HasExtension(".h"))];
+			return [.. prerequisiteActions.Where(x => !headerActions.Contains(x))];
 		}
 
 		/// <summary>
@@ -421,29 +421,29 @@ namespace UnrealBuildTool
 		[CommandLine("-ExportMetadata=")]
 		public string? ExportMetadataPath;
 
-		private string? GetModuleToUpdateName(TargetDescriptor Descriptor)
+		private string? GetModuleToUpdateName(TargetDescriptor descriptor)
 		{
 			if (!String.IsNullOrEmpty(ModuleToUpdate))
 			{
 				return ModuleToUpdate;
 			}
 
-			if (Descriptor.OnlyModuleNames.Count > 0)
+			if (descriptor.OnlyModuleNames.Count > 0)
 			{
-				return Descriptor.OnlyModuleNames.First();
+				return descriptor.OnlyModuleNames.First();
 			}
 
 			return null;
 		}
 
-		private static string AdjustModulePathForMatching(string ModulePath)
+		private static string AdjustModulePathForMatching(string modulePath)
 		{
-			string NewModulePath = ModulePath.Replace('\\', '/');
-			if (!NewModulePath.EndsWith('/'))
+			string newModulePath = modulePath.Replace('\\', '/');
+			if (!newModulePath.EndsWith('/'))
 			{
-				NewModulePath += '/';
+				newModulePath += '/';
 			}
-			return NewModulePath;
+			return newModulePath;
 		}
 
 		/// <summary>
@@ -462,76 +462,76 @@ namespace UnrealBuildTool
 			Logger.LogInformation($"====================================================");
 
 			// Create the build configuration object, and read the settings
-			CommandLineArguments BuildArguments = Arguments.Append(["-IWYU"]); // Add in case it is not added (it is needed for iwyu toolchain)
-			BuildConfiguration BuildConfiguration = new();
-			XmlConfig.ApplyTo(BuildConfiguration);
-			BuildArguments.ApplyTo(BuildConfiguration);
-			BuildConfiguration.MaxNestedPathLength = 220; // For now since the path is slightly longer
+			CommandLineArguments buildArguments = Arguments.Append(["-IWYU"]); // Add in case it is not added (it is needed for iwyu toolchain)
+			BuildConfiguration buildConfiguration = new();
+			XmlConfig.ApplyTo(buildConfiguration);
+			buildArguments.ApplyTo(buildConfiguration);
+			buildConfiguration.MaxNestedPathLength = 220; // For now since the path is slightly longer
 
 			// Parse all the target descriptors
-			List<TargetDescriptor> TargetDescriptors = TargetDescriptor.ParseCommandLine(BuildArguments, BuildConfiguration, Logger);
+			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(buildArguments, buildConfiguration, Logger);
 
-			if (TargetDescriptors.Count != 1)
+			if (targetDescriptors.Count != 1)
 			{
 				Logger.LogError("IWYUMode can only handle command lines that produce one target (Cmdline: {CommandLine})", Arguments);
 				return -1;
 			}
 
-			TargetDescriptors[0].IntermediateEnvironment = UnrealIntermediateEnvironment.IWYU;
+			targetDescriptors[0].IntermediateEnvironment = UnrealIntermediateEnvironment.IWYU;
 
-			string? ModuleToUpdateName = GetModuleToUpdateName(TargetDescriptors[0]);
+			string? moduleToUpdateName = GetModuleToUpdateName(targetDescriptors[0]);
 
-			if (!String.IsNullOrEmpty(ModuleToUpdateName))
+			if (!String.IsNullOrEmpty(moduleToUpdateName))
 			{
-				foreach (string OnlyModuleName in TargetDescriptors[0].OnlyModuleNames)
+				foreach (string onlyModuleName in targetDescriptors[0].OnlyModuleNames)
 				{
-					if (!String.Equals(OnlyModuleName, ModuleToUpdateName, StringComparison.OrdinalIgnoreCase))
+					if (!String.Equals(onlyModuleName, moduleToUpdateName, StringComparison.OrdinalIgnoreCase))
 					{
-						Logger.LogError("ModuleToUpdate '{ModuleToUpdate}' was not in list of specified modules: {Modules}", ModuleToUpdateName, String.Join(", ", TargetDescriptors[0].OnlyModuleNames));
+						Logger.LogError("ModuleToUpdate '{ModuleToUpdate}' was not in list of specified modules: {Modules}", moduleToUpdateName, String.Join(", ", targetDescriptors[0].OnlyModuleNames));
 						return -1;
 					}
 				}
 			}
 
-			string[] PathToUpdateList = [];
+			string[] pathToUpdateList = [];
 			if (!String.IsNullOrEmpty(PathToUpdate))
 			{
-				PathToUpdateList = PathToUpdate.Split(";");
+				pathToUpdateList = PathToUpdate.Split(";");
 			}
 			else if (!String.IsNullOrEmpty(PathToUpdateFile))
 			{
-				PathToUpdateList = await File.ReadAllLinesAsync(PathToUpdateFile);
+				pathToUpdateList = await File.ReadAllLinesAsync(PathToUpdateFile);
 			}
 
-			if (PathToUpdateList.Length > 0)
+			if (pathToUpdateList.Length > 0)
 			{
-				for (int I = 0; I != PathToUpdateList.Length; ++I)
+				for (int i = 0; i != pathToUpdateList.Length; ++i)
 				{
-					PathToUpdateList[I] = PathToUpdateList[I].Replace('\\', '/');
+					pathToUpdateList[i] = pathToUpdateList[i].Replace('\\', '/');
 				}
 			}
 
-			string TargetName = $"{TargetDescriptors[0].Name}_{TargetDescriptors[0].Configuration}_{TargetDescriptors[0].Platform}";
+			string targetName = $"{targetDescriptors[0].Name}_{targetDescriptors[0].Configuration}_{targetDescriptors[0].Platform}";
 
 			// The value the compile environment gives PLATFORM_HEADER_NAME, needed to resolve includes written with the
 			// COMPILED_PLATFORM_HEADER macro family.
-			string PlatformHeaderName = UEBuildPlatform.GetBuildPlatform(TargetDescriptors[0].Platform).GetPlatformName();
+			string platformHeaderName = UEBuildPlatform.GetBuildPlatform(targetDescriptors[0].Platform).GetPlatformName();
 
 			// Calculate file paths filter to figure out which files that IWYU will run on
-			HashSet<string> ValidPaths = [];
-			Dictionary<string, UEBuildModule> PathToModule = [];
-			Dictionary<string, UEBuildModule> NameToModule = [];
+			HashSet<string> validPaths = [];
+			Dictionary<string, UEBuildModule> pathToModule = [];
+			Dictionary<string, UEBuildModule> nameToModule = [];
 			List<string> systemPaths = [];
 			{
 				using TelemetrySpan _ = UbtTracer.StartActiveSpan("CreatingTargets");
 				// Create target to be able to traverse all existing modules
-				Logger.LogInformation("Creating BuildTarget for {Target}...", TargetName);
-				UEBuildTarget Target = UEBuildTarget.Create(TargetDescriptors[0], BuildConfiguration, Logger);
-				Logger.LogInformation("Analyzing with {Tool}", IWYUToolChain.bUseWhyInclude ? "WhyInclude" : "include-what-you-use");
+				Logger.LogInformation("Creating BuildTarget for {Target}...", targetName);
+				UEBuildTarget target = UEBuildTarget.Create(targetDescriptors[0], buildConfiguration, Logger);
+				Logger.LogInformation("Analyzing with {Tool}", IWYUToolChain.s_bUseWhyInclude ? "WhyInclude" : "include-what-you-use");
 
-				if (TargetDescriptors[0].Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
+				if (targetDescriptors[0].Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
 				{
-					VCEnvironment env = Target.Rules.WindowsPlatform.Environment!;
+					VCEnvironment env = target.Rules.WindowsPlatform.Environment!;
 					systemPaths.Add(env.ToolChainDir.FullName.Replace('\\', '/'));
 					systemPaths.Add(env.WindowsSdkDir.FullName.Replace('\\', '/'));
 
@@ -544,32 +544,32 @@ namespace UnrealBuildTool
 						systemPaths.Add(env.ClangResourceDir.FullName.Replace('\\', '/'));
 					}
 				}
-				else if (TargetDescriptors[0].Platform == UnrealTargetPlatform.Linux)
+				else if (targetDescriptors[0].Platform == UnrealTargetPlatform.Linux)
 				{
 					// The sysroot holds libc, libc++ and clang's resource directory
-					DirectoryReference? BaseLinuxPath = new LinuxPlatformSDK(Logger).GetBaseLinuxPathForArchitecture(Target.Architectures.SingleArchitecture);
-					if (BaseLinuxPath != null)
+					DirectoryReference? baseLinuxPath = new LinuxPlatformSDK(Logger).GetBaseLinuxPathForArchitecture(target.Architectures.SingleArchitecture);
+					if (baseLinuxPath != null)
 					{
-						systemPaths.Add(BaseLinuxPath.FullName.Replace('\\', '/'));
+						systemPaths.Add(baseLinuxPath.FullName.Replace('\\', '/'));
 					}
 				}
 
 				Logger.LogInformation($"Calculating file filter for IWYU...");
 
-				UEBuildModule? UEModuleToUpdate = null;
+				UEBuildModule? ueModuleToUpdate = null;
 
 				// Turn provided module string into UEBuildModule reference
-				if (!String.IsNullOrEmpty(ModuleToUpdateName))
+				if (!String.IsNullOrEmpty(moduleToUpdateName))
 				{
-					UEModuleToUpdate = Target.GetModuleByName(ModuleToUpdateName);
-					if (UEModuleToUpdate == null)
+					ueModuleToUpdate = target.GetModuleByName(moduleToUpdateName);
+					if (ueModuleToUpdate == null)
 					{
-						Logger.LogError("Can't find module with name {ModuleToUpdate}", ModuleToUpdateName);
+						Logger.LogError("Can't find module with name {ModuleToUpdate}", moduleToUpdateName);
 						return -1;
 					}
 				}
 
-				if (PathToUpdateList.Length == 0 && UEModuleToUpdate == null)
+				if (pathToUpdateList.Length == 0 && ueModuleToUpdate == null)
 				{
 					if (WriteActionsYaml != null)
 					{
@@ -588,73 +588,73 @@ namespace UnrealBuildTool
 					}
 				}
 
-				int ModulesToUpdateCount = 0;
-				int ModulesSkippedCount = 0;
+				int modulesToUpdateCount = 0;
+				int modulesSkippedCount = 0;
 
 				// Traverse all modules to figure out which ones should be updated. This is based on -ModuleToUpdate and -PathToUpdate
-				List<UEBuildModule> ReferencedModules = [];
-				HashSet<UEBuildModule> IgnoreReferencedModules = [];
-				foreach (UEBuildBinary Binary in Target.Binaries)
+				List<UEBuildModule> referencedModules = [];
+				HashSet<UEBuildModule> ignoreReferencedModules = [];
+				foreach (UEBuildBinary binary in target.Binaries)
 				{
-					foreach (UEBuildModule Module in Binary.Modules)
+					foreach (UEBuildModule module in binary.Modules)
 					{
-						if (IgnoreReferencedModules.Add(Module))
+						if (ignoreReferencedModules.Add(module))
 						{
-							ReferencedModules.Add(Module);
-							Module.GetAllDependencyModules(ReferencedModules, IgnoreReferencedModules, true, false, false);
+							referencedModules.Add(module);
+							module.GetAllDependencyModules(referencedModules, ignoreReferencedModules, true, false, false);
 						}
 					}
 				}
-				foreach (UEBuildModule Module in ReferencedModules)
+				foreach (UEBuildModule module in referencedModules)
 				{
-					NameToModule.TryAdd(Module.Name, Module);
-					foreach (UEBuildModule Module2 in Module.GetDependencies(true, true))
+					nameToModule.TryAdd(module.Name, module);
+					foreach (UEBuildModule module2 in module.GetDependencies(true, true))
 					{
-						NameToModule.TryAdd(Module2.Name, Module2);
+						nameToModule.TryAdd(module2.Name, module2);
 					}
 				}
 
 				Queue<UEBuildModule> toUpdateQueue = [];
 				HashSet<UEBuildModule> toUpdateHandled = [];
-				if (UEModuleToUpdate != null)
+				if (ueModuleToUpdate != null)
 				{
-					toUpdateQueue.Enqueue(UEModuleToUpdate);
-					toUpdateHandled.Add(UEModuleToUpdate);
+					toUpdateQueue.Enqueue(ueModuleToUpdate);
+					toUpdateHandled.Add(ueModuleToUpdate);
 				}
 
-				foreach (UEBuildModule Module in NameToModule.Values)
+				foreach (UEBuildModule module in nameToModule.Values)
 				{
-					string ModuleDir = Module.ModuleDirectory.FullName.Replace('\\', '/');
-					if (!PathToModule.TryAdd(ModuleDir, Module))
+					string moduleDir = module.ModuleDirectory.FullName.Replace('\\', '/');
+					if (!pathToModule.TryAdd(moduleDir, module))
 					{
 						continue;
 					}
-					foreach (DirectoryItem AdditionalDir in Module.ModuleDirectories)
+					foreach (DirectoryItem additionalDir in module.ModuleDirectories)
 					{
-						if (AdditionalDir.Location != Module.ModuleDirectory)
+						if (additionalDir.Location != module.ModuleDirectory)
 						{
-							PathToModule.TryAdd(AdditionalDir.FullName.Replace('\\', '/'), Module);
+							pathToModule.TryAdd(additionalDir.FullName.Replace('\\', '/'), module);
 						}
 					}
 
-					if (Module.Rules.Type != ModuleRules.ModuleType.CPlusPlus)
+					if (module.Rules.Type != ModuleRules.ModuleType.CPlusPlus)
 					{
 						continue;
 					}
 
-					if (PathToUpdateList.Length > 0)
+					if (pathToUpdateList.Length > 0)
 					{
-						bool Match = false;
-						for (int I = 0; I != PathToUpdateList.Length; ++I)
+						bool match = false;
+						for (int i = 0; i != pathToUpdateList.Length; ++i)
 						{
-							Match = Match || ModuleDir.Contains(PathToUpdateList[I], StringComparison.OrdinalIgnoreCase);
+							match = match || moduleDir.Contains(pathToUpdateList[i], StringComparison.OrdinalIgnoreCase);
 						}
 
-						if (Match)
+						if (match)
 						{
-							if (toUpdateHandled.Add(Module))
+							if (toUpdateHandled.Add(module))
 							{
-								toUpdateQueue.Enqueue(Module);
+								toUpdateQueue.Enqueue(module);
 							}
 						}
 					}
@@ -664,22 +664,22 @@ namespace UnrealBuildTool
 				{
 					if (module.Rules.IWYUSupport == IWYUSupport.None)
 					{
-						++ModulesSkippedCount;
+						++modulesSkippedCount;
 						return;
 					}
 
-					++ModulesToUpdateCount;
+					++modulesToUpdateCount;
 
-					string ModuleDir = module.ModuleDirectory.FullName.Replace('\\', '/');
+					string moduleDir = module.ModuleDirectory.FullName.Replace('\\', '/');
 
 					// When adding to ValidPaths, make sure the Module directory ends in a / so we match the exact folder later
-					ValidPaths.Add(AdjustModulePathForMatching(ModuleDir));
+					validPaths.Add(AdjustModulePathForMatching(moduleDir));
 
-					foreach (DirectoryItem AdditionalDir in module.ModuleDirectories)
+					foreach (DirectoryItem additionalDir in module.ModuleDirectories)
 					{
-						if (AdditionalDir.Location != module.ModuleDirectory)
+						if (additionalDir.Location != module.ModuleDirectory)
 						{
-							ValidPaths.Add(AdjustModulePathForMatching(AdditionalDir.FullName));
+							validPaths.Add(AdjustModulePathForMatching(additionalDir.FullName));
 						}
 					}
 				}
@@ -701,11 +701,11 @@ namespace UnrealBuildTool
 					}
 				}
 
-				if (ValidPaths.Count == 0 && PathToUpdateList.Length > 0)
+				if (validPaths.Count == 0 && pathToUpdateList.Length > 0)
 				{
-					foreach (string Path in PathToUpdateList)
+					foreach (string path in pathToUpdateList)
 					{
-						ValidPaths.Add(Path);
+						validPaths.Add(path);
 					}
 					Logger.LogInformation("Will update files matching {PathToUpdate}. Note, path is case sensitive", PathToUpdate);
 				}
@@ -713,35 +713,35 @@ namespace UnrealBuildTool
 				{
 					Logger.LogInformation(
 						"Will update {ModulesToUpdateCount} module(s) using IWYU. ({ModulesSkippedCount} skipped because of bEnforceIWYU=false)...",
-						ModulesToUpdateCount,
-						ModulesSkippedCount);
+						modulesToUpdateCount,
+						modulesSkippedCount);
 				}
 			}
 
-			Dictionary<string, IWYUInfo> Infos = [];
+			Dictionary<string, IWYUInfo> infos = [];
 			// Only appended to by the single threaded registration pass below, so a plain list is enough and
 			// keeps the order the entries are processed in stable from run to run.
-			List<(IWYUInfo, List<IWYUIncludeEntry>)> GeneratedCppInfos = [];
+			List<(IWYUInfo, List<IWYUIncludeEntry>)> generatedCppInfos = [];
 
-			using (ISourceFileWorkingSet WorkingSet = new EmptySourceFileWorkingSet())
+			using (ISourceFileWorkingSet workingSet = new EmptySourceFileWorkingSet())
 			{
-				List<string>? TocContent = null;
-				int ReadSuccess = 1;
+				List<string>? tocContent = null;
+				int readSuccess = 1;
 
 				if (bReadToc)
 				{
-					string TocName = TargetName + ".txt";
-					FileReference TocReference = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "IWYU", TocName);
-					Logger.LogInformation("Reading TOC from {TOCPath}...", TocReference.FullName);
-					if (FileReference.Exists(TocReference))
+					string tocName = targetName + ".txt";
+					FileReference tocReference = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "IWYU", tocName);
+					Logger.LogInformation("Reading TOC from {TOCPath}...", tocReference.FullName);
+					if (FileReference.Exists(tocReference))
 					{
-						TocContent = [.. await FileReference.ReadAllLinesAsync(TocReference)];
+						tocContent = [.. await FileReference.ReadAllLinesAsync(tocReference)];
 					}
 				}
 
-				if (TocContent == null)
+				if (tocContent == null)
 				{
-					TargetDescriptor Descriptor = TargetDescriptors.First();
+					TargetDescriptor descriptor = targetDescriptors.First();
 
 					// Create the make file that contains all the actions we will use to find .iwyu files.
 					Logger.LogInformation($"Creating MakeFile for target...");
@@ -750,10 +750,10 @@ namespace UnrealBuildTool
 					// rather than UnrealClientIWYU for targets with a unique build environment).
 					CppDependencyCache? dependencyCache = (!bNoCompile || WriteActionsYaml != null) ? new() : null;
 
-					TargetMakefile Makefile;
+					TargetMakefile makefile;
 					try
 					{
-						Makefile = await BuildMode.CreateMakefileAsync(BuildConfiguration, Descriptor, WorkingSet, Logger, dependencyCache);
+						makefile = await BuildMode.CreateMakefileAsync(buildConfiguration, descriptor, workingSet, Logger, dependencyCache);
 					}
 					finally
 					{
@@ -763,10 +763,10 @@ namespace UnrealBuildTool
 					if (dependencyCache != null)
 					{
 						// With -WriteActionsYaml the makefile is cut down to the header generating actions, which are the only ones built here
-						List<LinkedAction>? actionsForYaml = WriteActionsYaml != null ? SplitOutHeaderGeneratingActions(Descriptor, Makefile, Logger) : null;
+						List<LinkedAction>? actionsForYaml = WriteActionsYaml != null ? SplitOutHeaderGeneratingActions(descriptor, makefile, Logger) : null;
 						try
 						{
-							await BuildMode.BuildAsync([(Descriptor, Makefile)], BuildConfiguration, BuildOptions.None, null, dependencyCache, Logger);
+							await BuildMode.BuildAsync([(descriptor, makefile)], buildConfiguration, BuildOptions.None, null, dependencyCache, Logger);
 						}
 						finally
 						{
@@ -778,106 +778,106 @@ namespace UnrealBuildTool
 							// Linking the remaining actions on their own drops the dependencies on the headers that were just generated
 							ActionGraph.Link(actionsForYaml, Logger);
 							ActionGraph.CreateDirectoriesForProducedItems(actionsForYaml);
-							await UBAExecutor.WriteActionsYamlAsync(WriteActionsYaml.FullName, actionsForYaml, UBAExecutor.GetAppliedConfig([Descriptor]), Logger);
+							await UBAExecutor.WriteActionsYamlAsync(WriteActionsYaml.FullName, actionsForYaml, UBAExecutor.GetAppliedConfig([descriptor]), Logger);
 							Logger.LogInformation("Wrote {ActionCount} action(s) to {WriteActionsYaml}", actionsForYaml.Count, WriteActionsYaml);
 							Logger.LogInformation("Run {WriteActionsYaml} with UbaCli, then run IWYU mode again with -NoCompile", WriteActionsYaml);
 							return 0;
 						}
 					}
 
-					HashSet<FileItem> OutputItems = [];
-					if (Descriptor.OnlyModuleNames.Count > 0)
+					HashSet<FileItem> outputItems = [];
+					if (descriptor.OnlyModuleNames.Count > 0)
 					{
-						foreach (string OnlyModuleName in Descriptor.OnlyModuleNames)
+						foreach (string onlyModuleName in descriptor.OnlyModuleNames)
 						{
-							FileItem[]? OutputItemsForModule;
-							if (!Makefile.ModuleNameToOutputItems.TryGetValue(OnlyModuleName, out OutputItemsForModule))
+							FileItem[]? outputItemsForModule;
+							if (!makefile.ModuleNameToOutputItems.TryGetValue(onlyModuleName, out outputItemsForModule))
 							{
-								throw new BuildException("Unable to find output items for module '{0}'", OnlyModuleName);
+								throw new BuildException("Unable to find output items for module '{0}'", onlyModuleName);
 							}
-							OutputItems.UnionWith(OutputItemsForModule);
+							outputItems.UnionWith(outputItemsForModule);
 						}
 					}
 					else
 					{
 						// Use all the output items from the target
-						OutputItems.UnionWith(Makefile.OutputItems);
+						outputItems.UnionWith(makefile.OutputItems);
 					}
 
-					TocContent = [];
+					tocContent = [];
 
-					foreach (FileItem OutputItem in OutputItems)
+					foreach (FileItem outputItem in outputItems)
 					{
-						if (OutputItem.Name.EndsWith(".iwyu", StringComparison.Ordinal))
+						if (outputItem.Name.EndsWith(".iwyu", StringComparison.Ordinal))
 						{
-							TocContent.Add(OutputItem.AbsolutePath);
+							tocContent.Add(outputItem.AbsolutePath);
 						}
 					}
 				}
 
 				// First parse all iwyu files and add main entry to lookup (that is the last entry in each file)
-				Logger.LogInformation("Parsing {IWYUFileCount} .iwyu files...", TocContent.Count);
+				Logger.LogInformation("Parsing {IWYUFileCount} .iwyu files...", tocContent.Count);
 				using TelemetrySpan parsingIwyu = UbtTracer.StartActiveSpan("ParsingIwyu");
 
 				// Sort the toc to maintain determinism across runs.
-				TocContent.Sort(StringComparer.Ordinal);
+				tocContent.Sort(StringComparer.Ordinal);
 
-				IWYUFile?[] ParsedFiles = new IWYUFile?[TocContent.Count];
-				Parallel2.For(0, TocContent.Count, (Index) =>
+				IWYUFile?[] parsedFiles = new IWYUFile?[tocContent.Count];
+				Parallel2.For(0, tocContent.Count, (index) =>
 				{
-					string IWYUFilePath = TocContent[Index];
-					string? JsonContent = File.ReadAllText(IWYUFilePath);
-					if (JsonContent == null)
+					string iwyuFilePath = tocContent[index];
+					string? jsonContent = File.ReadAllText(iwyuFilePath);
+					if (jsonContent == null)
 					{
-						Logger.LogError("Failed to read file {IWYUFilePath}", IWYUFilePath);
-						Interlocked.Exchange(ref ReadSuccess, 0);
+						Logger.LogError("Failed to read file {IWYUFilePath}", iwyuFilePath);
+						Interlocked.Exchange(ref readSuccess, 0);
 						return;
 					}
 
 					try
 					{
-						IWYUFile? IWYUFile = JsonSerializer.Deserialize<IWYUFile>(JsonContent);
-						if (IWYUFile == null)
+						IWYUFile? iwyuFile = JsonSerializer.Deserialize<IWYUFile>(jsonContent);
+						if (iwyuFile == null)
 						{
-							Logger.LogError("Failed to deserialize file {IWYUFilePath}", IWYUFilePath);
-							Interlocked.Exchange(ref ReadSuccess, 0);
+							Logger.LogError("Failed to deserialize file {IWYUFilePath}", iwyuFilePath);
+							Interlocked.Exchange(ref readSuccess, 0);
 							return;
 						}
 
-						if (IWYUFile.Files.Count == 0)
+						if (iwyuFile.Files.Count == 0)
 						{
-							Logger.LogError("No files found in {IWYUFilePath}", IWYUFilePath);
-							Interlocked.Exchange(ref ReadSuccess, 0);
+							Logger.LogError("No files found in {IWYUFilePath}", iwyuFilePath);
+							Interlocked.Exchange(ref readSuccess, 0);
 							return;
 						}
 
-						IWYUFile.Name = IWYUFilePath;
-						ParsedFiles[Index] = IWYUFile;
+						iwyuFile.Name = iwyuFilePath;
+						parsedFiles[index] = iwyuFile;
 					}
 					catch (Exception e)
 					{
-						Logger.LogError(e, "Failed to parse json {IWYUFilePath}: {Message} - File will be deleted", IWYUFilePath, e.Message);
+						Logger.LogError(e, "Failed to parse json {IWYUFilePath}: {Message} - File will be deleted", iwyuFilePath, e.Message);
 						//File.Delete(IWYUFilePath);
-						Interlocked.Exchange(ref ReadSuccess, 0);
+						Interlocked.Exchange(ref readSuccess, 0);
 						return;
 					}
 				});
 
 				// Single-threaded for determinism.
-				List<IWYUInfo> MainInfos = new(ParsedFiles.Length);
-				foreach (IWYUFile? ParsedFile in ParsedFiles)
+				List<IWYUInfo> mainInfos = new(parsedFiles.Length);
+				foreach (IWYUFile? parsedFile in parsedFiles)
 				{
-					if (ParsedFile == null)
+					if (parsedFile == null)
 					{
 						continue;
 					}
 
-					IWYUInfo mainInfo = ParsedFile.Files.Last();
-					mainInfo.Source = ParsedFile;
+					IWYUInfo mainInfo = parsedFile.Files.Last();
+					mainInfo.Source = parsedFile;
 
-					if (Infos.TryAdd(mainInfo.File, mainInfo))
+					if (infos.TryAdd(mainInfo.File, mainInfo))
 					{
-						MainInfos.Add(mainInfo);
+						mainInfos.Add(mainInfo);
 					}
 					else
 					{
@@ -894,12 +894,12 @@ namespace UnrealBuildTool
 				// Normalizing an info only writes to infos owned by the same .iwyu file, and no two .iwyu files
 				// share an info, so this pass is safe to run in parallel. The pass after it is not: it registers
 				// infos in Infos and merges include lists between infos owned by different .iwyu files.
-				Parallel2.ForEach(MainInfos, (mainInfo) =>
+				Parallel2.ForEach(mainInfos, (mainInfo) =>
 				{
 					foreach (IWYUInfo info in mainInfo.Source!.Files)
 					{
 						info.IsCpp = info.File.EndsWith(".cpp", StringComparison.Ordinal);
-						info.Module = GetModule(info.File, PathToModule);
+						info.Module = GetModule(info.File, pathToModule);
 
 						foreach (IWYUIncludeEntry entry in info.IncludesSeenInFile)
 						{
@@ -917,9 +917,9 @@ namespace UnrealBuildTool
 					}
 				});
 
-				foreach (IWYUInfo mainInfo in MainInfos)
+				foreach (IWYUInfo mainInfo in mainInfos)
 				{
-					IWYUFile IWYUFile = mainInfo.Source!;
+					IWYUFile iwyuFile = mainInfo.Source!;
 
 					IWYUInfo? headerAsMain = null;
 					IWYUInfo? headerInCpp = null;
@@ -927,7 +927,7 @@ namespace UnrealBuildTool
 					List<IWYUInfo>? generatedSourceFiles = null;
 
 					// Go through all infos in iwyu
-					foreach (IWYUInfo info in IWYUFile.Files)
+					foreach (IWYUInfo info in iwyuFile.Files)
 					{
 						if (info == mainInfo)
 						{
@@ -944,7 +944,7 @@ namespace UnrealBuildTool
 
 						if (isGeneratedCpp)
 						{
-							info.Source = IWYUFile;
+							info.Source = iwyuFile;
 							generatedSourceFiles ??= [];
 							generatedSourceFiles.Add(info);
 							continue;
@@ -957,15 +957,15 @@ namespace UnrealBuildTool
 						// and get processed by UpdateFile. Generated headers intentionally keep Source null.
 						if (isHeader && !isGeneratedHeader)
 						{
-							info.Source = IWYUFile;
+							info.Source = iwyuFile;
 						}
 
-						if (!Infos.TryAdd(info.File, info))
+						if (!infos.TryAdd(info.File, info))
 						{
 							if (isHeader && !isGeneratedHeader)
 							{
 								headerInCpp = info;
-								headerAsMain = Infos[info.File];
+								headerAsMain = infos[info.File];
 								continue;
 							}
 							// TODO: Lots of .inl files here
@@ -994,7 +994,7 @@ namespace UnrealBuildTool
 					{
 						foreach (IWYUInfo generatedFile in generatedSourceFiles)
 						{
-							GeneratedCppInfos.Add((generatedFile, generatedFile.Includes));
+							generatedCppInfos.Add((generatedFile, generatedFile.Includes));
 
 							// Copy instead of aliasing IncludesSeenInFile as later phases mutate it, which would be unsafe.
 							generatedFile.Includes = [.. generatedFile.IncludesSeenInFile];
@@ -1086,7 +1086,7 @@ namespace UnrealBuildTool
 				});
 
 				// Something went wrong parsing iwyu files.
-				if (ReadSuccess == 0)
+				if (readSuccess == 0)
 				{
 					return -1;
 				}
@@ -1094,28 +1094,28 @@ namespace UnrealBuildTool
 				if (bWriteToc)
 				{
 					Logger.LogInformation($"Writing TOC that references all .iwyu files ");
-					DirectoryReference TocDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate", "IWYU");
-					DirectoryReference.CreateDirectory(TocDir);
-					string TocName = TargetName + ".txt";
-					FileReference TocReference = FileReference.Combine(TocDir, TocName);
-					await FileReference.WriteAllLinesAsync(TocReference, TocContent);
+					DirectoryReference tocDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate", "IWYU");
+					DirectoryReference.CreateDirectory(tocDir);
+					string tocName = targetName + ".txt";
+					FileReference tocReference = FileReference.Combine(tocDir, tocName);
+					await FileReference.WriteAllLinesAsync(tocReference, tocContent);
 				}
 			}
 
-			KeyValuePair<string, IWYUIncludeEntry?> GetInfo(string Include, string Path)
+			KeyValuePair<string, IWYUIncludeEntry?> GetInfo(string include, string path)
 			{
-				string FullPath = DirectoryReference.Combine(Unreal.EngineDirectory, Path).FullName.Replace('\\', '/');
+				string fullPath = DirectoryReference.Combine(Unreal.EngineDirectory, path).FullName.Replace('\\', '/');
 				IWYUInfo? Out = null;
-				if (!Infos.TryGetValue(FullPath, out Out))
+				if (!infos.TryGetValue(fullPath, out Out))
 				{
-					return new(Include, null);
+					return new(include, null);
 				}
 
-				IWYUIncludeEntry Entry = new();
-				Entry.Printable = Include;
-				Entry.Full = FullPath;
-				Entry.Resolved = Out;
-				return new(Include, Entry);
+				IWYUIncludeEntry entry = new();
+				entry.Printable = include;
+				entry.Full = fullPath;
+				entry.Resolved = Out;
+				return new(include, entry);
 			}
 
 			// Always keep
@@ -1123,7 +1123,7 @@ namespace UnrealBuildTool
 			// Windows/AllowWindowsPlatformTypes.h
 			// Windows/HideWindowsPlatformTypes.h
 
-			Dictionary<string, IWYUIncludeEntry?> SpecialIncludes = new(
+			Dictionary<string, IWYUIncludeEntry?> specialIncludes = new(
 				[
 					GetInfo("UObject/ObjectMacros.h", "Source/Runtime/CoreUObject/Public/UObject/ObjectMacros.h"),
 					GetInfo("UObject/ScriptMacros.h", "Source/Runtime/CoreUObject/Public/UObject/ScriptMacros.h"),
@@ -1140,25 +1140,25 @@ namespace UnrealBuildTool
 				]
 			);
 
-			Dictionary<string, IWYUIncludeEntry?> ForwardingHeaders = new()
+			Dictionary<string, IWYUIncludeEntry?> forwardingHeaders = new()
 			{
-				{ "TMap", SpecialIncludes["Containers/ContainersFwd.h"] },
-				{ "TSet", SpecialIncludes["Containers/ContainersFwd.h"] },
-				{ "TArray", SpecialIncludes["Containers/ContainersFwd.h"] },
-				{ "TArrayView", SpecialIncludes["Containers/ContainersFwd.h"] },
-				{ "TEnumAsByte", SpecialIncludes["Containers/EnumAsByteFwd.h"] },
-				{ "TOptional", SpecialIncludes["Misc/OptionalFwd.h"] },
-				{ "TSharedPtr", SpecialIncludes["Templates/SharedPointerFwd.h"] },
-				{ "TSharedRef", SpecialIncludes["Templates/SharedPointerFwd.h"] },
-				{ "TWeakPtr", SpecialIncludes["Templates/SharedPointerFwd.h"] },
-				{ "TSharedFromThis", SpecialIncludes["Templates/SharedPointerFwd.h"] },
-				{ "TCompiledToken", SpecialIncludes["Misc/ExpressionParserTypesFwd.h"] },
-				{ "TExpressionToken", SpecialIncludes["Misc/ExpressionParserTypesFwd.h"] },
-				{ "TStrongObjectPtr", SpecialIncludes["UObject/StrongObjectPtrTemplatesFwd.h"] },
-				{ "TNotNull", SpecialIncludes["Misc/NotNull.h"] },
-				{ "TMulticastDelegateRegistration", SpecialIncludes["Delegates/Delegate.h"] },
+				{ "TMap", specialIncludes["Containers/ContainersFwd.h"] },
+				{ "TSet", specialIncludes["Containers/ContainersFwd.h"] },
+				{ "TArray", specialIncludes["Containers/ContainersFwd.h"] },
+				{ "TArrayView", specialIncludes["Containers/ContainersFwd.h"] },
+				{ "TEnumAsByte", specialIncludes["Containers/EnumAsByteFwd.h"] },
+				{ "TOptional", specialIncludes["Misc/OptionalFwd.h"] },
+				{ "TSharedPtr", specialIncludes["Templates/SharedPointerFwd.h"] },
+				{ "TSharedRef", specialIncludes["Templates/SharedPointerFwd.h"] },
+				{ "TWeakPtr", specialIncludes["Templates/SharedPointerFwd.h"] },
+				{ "TSharedFromThis", specialIncludes["Templates/SharedPointerFwd.h"] },
+				{ "TCompiledToken", specialIncludes["Misc/ExpressionParserTypesFwd.h"] },
+				{ "TExpressionToken", specialIncludes["Misc/ExpressionParserTypesFwd.h"] },
+				{ "TStrongObjectPtr", specialIncludes["UObject/StrongObjectPtrTemplatesFwd.h"] },
+				{ "TNotNull", specialIncludes["Misc/NotNull.h"] },
+				{ "TMulticastDelegateRegistration", specialIncludes["Delegates/Delegate.h"] },
 				// Has a defaulted template parameter, so a hand-written declaration collides with the real one.
-				{ "TPimplPtr", SpecialIncludes["Templates/PimplPtr.h"] },
+				{ "TPimplPtr", specialIncludes["Templates/PimplPtr.h"] },
 			};
 			/*
 			// Add all .generated.h files as entries in the lookup and explicitly add the includes they have which will never be removed
@@ -1198,190 +1198,190 @@ namespace UnrealBuildTool
 				}
 			}
 			*/
-			Logger.LogInformation("Found {IWYUEntryCount} IWYU entries...", Infos.Count);
+			Logger.LogInformation("Found {IWYUEntryCount} IWYU entries...", infos.Count);
 
 			Logger.LogInformation($"Resolving Includes...");
 			using TelemetrySpan resolvingIncludes = UbtTracer.StartActiveSpan("ResolvingIncludes");
 
-			ConcurrentDictionary<IWYUInfo, IWYUInfo> IncludedInsideDecl = new();
-			Dictionary<string, IWYUInfo> SkippedHeaders = [];
+			ConcurrentDictionary<IWYUInfo, IWYUInfo> includedInsideDecl = new();
+			Dictionary<string, IWYUInfo> skippedHeaders = [];
 
-			Parallel2.ForEach(Infos.Values, Info =>
+			Parallel2.ForEach(infos.Values, info =>
 			{
 				// If KeepAsIs we transfer all "seen includes" into the include list.
-				if (Info.Module != null && Info.Module.Rules.IWYUSupport == IWYUSupport.KeepAsIs)
+				if (info.Module != null && info.Module.Rules.IWYUSupport == IWYUSupport.KeepAsIs)
 				{
-					foreach (IWYUIncludeEntry Entry in Info.IncludesSeenInFile)
+					foreach (IWYUIncludeEntry entry in info.IncludesSeenInFile)
 					{
 						// Special hack, we don't want CoreMinimal to be the reason we remove includes transitively
-						if (!Entry.Printable.Contains("CoreMinimal.h", StringComparison.Ordinal))
+						if (!entry.Printable.Contains("CoreMinimal.h", StringComparison.Ordinal))
 						{
-							Info.Includes.Add(Entry);
+							info.Includes.Add(entry);
 						}
 					}
 				}
 
-				if (!Info.IsCpp)
+				if (!info.IsCpp)
 				{
 					// See if we need to replace forward declarations with includes
-					Info.ForwardDeclarations.RemoveAll(Entry =>
+					info.ForwardDeclarations.RemoveAll(entry =>
 					{
-						int LastSpace = Entry.Printable.LastIndexOf(' ');
-						if (LastSpace == -1)
+						int lastSpace = entry.Printable.LastIndexOf(' ');
+						if (lastSpace == -1)
 						{
-							throw new BuildException($"{Info.Source?.Name} contains ForwardDeclaration that is empty");
+							throw new BuildException($"{info.Source?.Name} contains ForwardDeclaration that is empty");
 						}
-						string TypeName = Entry.Printable.Substring(LastSpace + 1, Entry.Printable.Length - LastSpace - 2);
-						IWYUIncludeEntry? IncludeEntry;
-						ForwardingHeaders.TryGetValue(TypeName, out IncludeEntry);
-						if (IncludeEntry == null)
+						string typeName = entry.Printable.Substring(lastSpace + 1, entry.Printable.Length - lastSpace - 2);
+						IWYUIncludeEntry? includeEntry;
+						forwardingHeaders.TryGetValue(typeName, out includeEntry);
+						if (includeEntry == null)
 						{
 							return false;
 						}
-						Info.Includes.Add(IncludeEntry);
+						info.Includes.Add(includeEntry);
 						return true;
 					});
 				}
 
 				// We don't want to mess around with third party includes.. since we can't see the hierarchy we just assumes that they are optimally included
-				Info.Includes.RemoveAll(Entry =>
+				info.Includes.RemoveAll(entry =>
 				{
-					return Entry.Full.Contains("/ThirdParty/", StringComparison.Ordinal) || IsToolchainInclude(Entry, systemPaths);
+					return entry.Full.Contains("/ThirdParty/", StringComparison.Ordinal) || IsToolchainInclude(entry, systemPaths);
 				});
 
-				foreach (IWYUIncludeEntry Entry in Info.IncludesSeenInFile)
+				foreach (IWYUIncludeEntry entry in info.IncludesSeenInFile)
 				{
-					if (Entry.Full.Contains("/ThirdParty/", StringComparison.Ordinal) || IsToolchainInclude(Entry, systemPaths))
+					if (entry.Full.Contains("/ThirdParty/", StringComparison.Ordinal) || IsToolchainInclude(entry, systemPaths))
 					{
-						Info.Includes.Add(Entry);
+						info.Includes.Add(entry);
 					}
 
-					if (Entry.InsideDecl && Infos.TryGetValue(Entry.Full, out Entry.Resolved))
+					if (entry.InsideDecl && infos.TryGetValue(entry.Full, out entry.Resolved))
 					{
 						// Several files can include the same header inside a declaration. Keep the lowest one for determinism.
-						IncludedInsideDecl.AddOrUpdate(Entry.Resolved, Info, (_, Existing) => String.CompareOrdinal(Info.File, Existing.File) < 0 ? Info : Existing);
-						Info.Includes.Add(Entry);
+						includedInsideDecl.AddOrUpdate(entry.Resolved, info, (_, existing) => String.CompareOrdinal(info.File, existing.File) < 0 ? info : existing);
+						info.Includes.Add(entry);
 					}
 
 					// We don't want to remove these because they enable includes of windows headers.
-					if (Entry.Printable.StartsWith("Windows/AllowWindows", StringComparison.Ordinal) ||
-						Entry.Printable.StartsWith("Windows/HideWindows", StringComparison.Ordinal) ||
-						Entry.Printable.StartsWith("Windows/WindowsHWrapper.h", StringComparison.Ordinal))
+					if (entry.Printable.StartsWith("Windows/AllowWindows", StringComparison.Ordinal) ||
+						entry.Printable.StartsWith("Windows/HideWindows", StringComparison.Ordinal) ||
+						entry.Printable.StartsWith("Windows/WindowsHWrapper.h", StringComparison.Ordinal))
 					{
-						Info.Includes.Add(Entry);
+						info.Includes.Add(entry);
 					}
 				}
 
 				// This is workaround for iwyu bug. If you include STableRow.h you also need SListViewEntry.h
 				// Need to fix iwyu bug but also I want the dependency in the code to go away
-				IWYUIncludeEntry? STableRowEntry = null;
-				IWYUIncludeEntry? SListViewEntry = null;
+				IWYUIncludeEntry? sTableRowEntry = null;
+				IWYUIncludeEntry? sListViewEntry = null;
 
-				foreach (IWYUIncludeEntry Include in Info.Includes)
+				foreach (IWYUIncludeEntry include in info.Includes)
 				{
-					if (Include.Resolved == null)
+					if (include.Resolved == null)
 					{
-						if (!Infos.TryGetValue(Include.Full, out Include.Resolved))
+						if (!infos.TryGetValue(include.Full, out include.Resolved))
 						{
-							if (!Include.Full.Contains(".gen.cpp", StringComparison.Ordinal) &&
-								!Include.Full.Contains("/ThirdParty/", StringComparison.Ordinal) &&
-								!Include.Full.Contains("/AutoSDK/", StringComparison.Ordinal) &&
-								!Include.Full.Contains("/VNI/", StringComparison.Ordinal))
+							if (!include.Full.Contains(".gen.cpp", StringComparison.Ordinal) &&
+								!include.Full.Contains("/ThirdParty/", StringComparison.Ordinal) &&
+								!include.Full.Contains("/AutoSDK/", StringComparison.Ordinal) &&
+								!include.Full.Contains("/VNI/", StringComparison.Ordinal))
 							{
-								lock (SkippedHeaders)
+								lock (skippedHeaders)
 								{
-									if (!SkippedHeaders.TryGetValue(Include.Full, out Include.Resolved))
+									if (!skippedHeaders.TryGetValue(include.Full, out include.Resolved))
 									{
-										IWYUInfo NewInfo = new();
-										Include.Resolved = NewInfo;
-										NewInfo.File = Include.Full;
-										SkippedHeaders.Add(Include.Full, NewInfo);
+										IWYUInfo newInfo = new();
+										include.Resolved = newInfo;
+										newInfo.File = include.Full;
+										skippedHeaders.Add(include.Full, newInfo);
 									}
 								}
 							}
 						}
 
-						STableRowEntry ??= Include.Printable == "Widgets/Views/STableRow.h" ? Include : null;
-						SListViewEntry ??= Include.Printable == "Widgets/Views/SListView.h" ? Include : null;
+						sTableRowEntry ??= include.Printable == "Widgets/Views/STableRow.h" ? include : null;
+						sListViewEntry ??= include.Printable == "Widgets/Views/SListView.h" ? include : null;
 					}
 				}
 
-				if (STableRowEntry != null && SListViewEntry == null)
+				if (sTableRowEntry != null && sListViewEntry == null)
 				{
-					SListViewEntry = new IWYUIncludeEntry() { Full = STableRowEntry.Full.Replace("STableRow.h", "SListView.h", StringComparison.Ordinal), Printable = "Widgets/Views/SListView.h" };
-					Info.Includes.Add(SListViewEntry);
-					Infos.TryGetValue(SListViewEntry.Full, out SListViewEntry.Resolved);
+					sListViewEntry = new IWYUIncludeEntry() { Full = sTableRowEntry.Full.Replace("STableRow.h", "SListView.h", StringComparison.Ordinal), Printable = "Widgets/Views/SListView.h" };
+					info.Includes.Add(sListViewEntry);
+					infos.TryGetValue(sListViewEntry.Full, out sListViewEntry.Resolved);
 				}
 			});
 
 			// Resolving includes inside generated files.
-			Parallel2.ForEach(GeneratedCppInfos, entry =>
+			Parallel2.ForEach(generatedCppInfos, entry =>
 			{
 				foreach (IWYUIncludeEntry include in entry.Item1.Includes)
 				{
-					Infos.TryGetValue(include.Full, out include.Resolved);
+					infos.TryGetValue(include.Full, out include.Resolved);
 				}
 			});
 			resolvingIncludes.End();
 
 			using TelemetrySpan parsingSkipped = UbtTracer.StartActiveSpan("ParsingSkippedHeaders");
-			int InfosCount = Infos.Count;
+			int infosCount = infos.Count;
 			Logger.LogInformation($"Parsing included headers not supporting being compiled...");
-			ParseSkippedHeaders(SkippedHeaders, Infos, PathToModule, NameToModule, PlatformHeaderName);
-			Logger.LogInformation("Added {IWYUEntryCount} more read-only IWYU entries...", Infos.Count - InfosCount);
+			ParseSkippedHeaders(skippedHeaders, infos, pathToModule, nameToModule, platformHeaderName);
+			Logger.LogInformation("Added {IWYUEntryCount} more read-only IWYU entries...", infos.Count - infosCount);
 
-			foreach ((IWYUInfo Info, IWYUInfo From) in IncludedInsideDecl.OrderBy(Kvp => Kvp.Key.File, StringComparer.Ordinal))
+			foreach ((IWYUInfo info, IWYUInfo from) in includedInsideDecl.OrderBy(kvp => kvp.Key.File, StringComparer.Ordinal))
 			{
-				if (Info.IncludesSeenInFile.Count != 0)
+				if (info.IncludesSeenInFile.Count != 0)
 				{
-					Logger.LogWarning("{IWYUFilePath} - Included inside declaration in {FromIWYUFilePath} but has includes itself.", Info.File, From.File);
+					Logger.LogWarning("{IWYUFilePath} - Included inside declaration in {FromIWYUFilePath} but has includes itself.", info.File, from.File);
 				}
 			}
 			parsingSkipped.End();
 
 			// Must finish for every file first; the seen walk reads this state on each file it crosses.
-			Parallel2.ForEach(Infos.Values, Info =>
+			Parallel2.ForEach(infos.Values, info =>
 			{
 				// Resolve every seen include; an unresolved entry ends the seen walk.
-				foreach (IWYUIncludeEntry Seen in Info.IncludesSeenInFile)
+				foreach (IWYUIncludeEntry seen in info.IncludesSeenInFile)
 				{
-					if (Seen.Resolved == null)
+					if (seen.Resolved == null)
 					{
-						Infos.TryGetValue(Seen.Full, out Seen.Resolved);
+						infos.TryGetValue(seen.Full, out seen.Resolved);
 					}
 				}
 
-				Info.bRewrittenThisPass = WillBeRewritten(Info, ValidPaths);
-				Info.RecommendedIncludePaths.EnsureCapacity(Info.Includes.Count);
-				foreach (IWYUIncludeEntry Recommended in Info.Includes)
+				info.bRewrittenThisPass = WillBeRewritten(info, validPaths);
+				info.RecommendedIncludePaths.EnsureCapacity(info.Includes.Count);
+				foreach (IWYUIncludeEntry recommended in info.Includes)
 				{
-					Info.RecommendedIncludePaths.Add(Recommended.Full);
+					info.RecommendedIncludePaths.Add(recommended.Full);
 				}
 			});
 
 			// The seen closure is costly per file, so only build it where UpdateFile will read it.
-			Parallel2.ForEach(Infos.Values, Info =>
+			Parallel2.ForEach(infos.Values, info =>
 			{
-				if (!Info.bRewrittenThisPass)
+				if (!info.bRewrittenThisPass)
 				{
 					return;
 				}
-				foreach (IWYUIncludeEntry Recommended in Info.Includes)
+				foreach (IWYUIncludeEntry recommended in info.Includes)
 				{
-					Recommended.Resolved?.bNeedsSeenClosure = true;
+					recommended.Resolved?.bNeedsSeenClosure = true;
 				}
 			});
 
 			Logger.LogInformation($"Generating transitive include lists and forward declaration lists...");
 			using (TelemetrySpan generateTransitive = UbtTracer.StartActiveSpan("GenerateTransitiveIncludeLists"))
 			{
-				Parallel2.ForEach(Infos.Values, Info =>
+				Parallel2.ForEach(infos.Values, info =>
 				{
-					Info.TransitiveIncludes.EnsureCapacity(300);
-					CalculateTransitive(Info, Info, Info.TransitiveIncludes, null, false, false);
-					if (Info.bNeedsSeenClosure)
+					info.TransitiveIncludes.EnsureCapacity(300);
+					CalculateTransitive(info, info, info.TransitiveIncludes, null, false, false);
+					if (info.bNeedsSeenClosure)
 					{
-						CalculateTransitive(Info, Info, Info.SeenTransitiveIncludes, Info.SeenTransitiveForwardDeclarations, true, true);
+						CalculateTransitive(info, info, info.SeenTransitiveIncludes, info.SeenTransitiveForwardDeclarations, true, true);
 					}
 				});
 			}
@@ -1391,33 +1391,33 @@ namespace UnrealBuildTool
 			Logger.LogInformation($"Promoting missing includes...");
 			using (TelemetrySpan promoteMissing = UbtTracer.StartActiveSpan("PromoteMissingIncludes"))
 			{
-				Parallel2.ForEach(Infos.Values, Info =>
+				Parallel2.ForEach(infos.Values, info =>
 				{
-					foreach (IWYUMissingInclude MissingInclude in Info.MissingIncludes)
+					foreach (IWYUMissingInclude missingInclude in info.MissingIncludes)
 					{
-						if (Info.TransitiveIncludes.Contains(MissingInclude.Full))
+						if (info.TransitiveIncludes.Contains(missingInclude.Full))
 						{
 							continue;
 						}
-						if (Infos.TryGetValue(MissingInclude.Full, out IWYUInfo? value) && value.Module != null)
+						if (infos.TryGetValue(missingInclude.Full, out IWYUInfo? value) && value.Module != null)
 						{
 							// Prefer the public include IWYU already computed.
-							if (!String.IsNullOrEmpty(MissingInclude.Printable))
+							if (!String.IsNullOrEmpty(missingInclude.Printable))
 							{
-								IWYUIncludeEntry entry = new() { Full = MissingInclude.Full, Printable = MissingInclude.Printable, System = MissingInclude.System, Resolved = value, };
-								Info.Includes.Add(entry);
+								IWYUIncludeEntry entry = new() { Full = missingInclude.Full, Printable = missingInclude.Printable, System = missingInclude.System, Resolved = value, };
+								info.Includes.Add(entry);
 							}
 							else
 							{
 								// Fallback for older .iwyu data that predates the Printable field.
 								string fixedPath = value.File.Replace('/', '\\');
-								foreach (DirectoryReference? Dir in value.Module.PublicIncludePaths.Union(value.Module.PrivateIncludePaths).Union(value.Module.PublicSystemIncludePaths))
+								foreach (DirectoryReference? dir in value.Module.PublicIncludePaths.Union(value.Module.PrivateIncludePaths).Union(value.Module.PublicSystemIncludePaths))
 								{
-									if (fixedPath.StartsWith(Dir.FullName, StringComparison.Ordinal))
+									if (fixedPath.StartsWith(dir.FullName, StringComparison.Ordinal))
 									{
-										string printable = value.File.Substring(Dir.FullName.Length + 1);
-										IWYUIncludeEntry entry = new() { Full = MissingInclude.Full, Printable = printable, System = false, Resolved = value, };
-										Info.Includes.Add(entry);
+										string printable = value.File.Substring(dir.FullName.Length + 1);
+										IWYUIncludeEntry entry = new() { Full = missingInclude.Full, Printable = printable, System = false, Resolved = value, };
+										info.Includes.Add(entry);
 										break;
 									}
 								}
@@ -1434,66 +1434,66 @@ namespace UnrealBuildTool
 			// Calculate transitive includes for .gen.cpp/ipp files because they are not in Infos.Values list.
 			// This walks the include lists of the infos it reaches, so it has to be complete before the
 			// promotion below starts appending to them.
-			Parallel2.ForEach(GeneratedCppInfos, entry =>
+			Parallel2.ForEach(generatedCppInfos, entry =>
 			{
-				IWYUInfo GeneratedCpp = entry.Item1;
-				GeneratedCpp.TransitiveIncludes.EnsureCapacity(10);
-				CalculateTransitive(GeneratedCpp, GeneratedCpp, GeneratedCpp.TransitiveIncludes, null, false, false);
+				IWYUInfo generatedCpp = entry.Item1;
+				generatedCpp.TransitiveIncludes.EnsureCapacity(10);
+				CalculateTransitive(generatedCpp, generatedCpp, generatedCpp.TransitiveIncludes, null, false, false);
 			});
 
 			// Single threaded for determinism: every generated source file inlined into the same cpp resolves to that one cpp.
-			foreach ((IWYUInfo GeneratedCpp, List<IWYUIncludeEntry> NeededIncludes) in GeneratedCppInfos)
+			foreach ((IWYUInfo generatedCpp, List<IWYUIncludeEntry> neededIncludes) in generatedCppInfos)
 			{
-				IWYUInfo? IncluderInfo = null;
+				IWYUInfo? includerInfo = null;
 
 				// If there is only one file in .iwyu it means that .gen.cpp was compiled separately
 				// And we need to make sure IncluderInfo has all the includes the generated cpp file needs
-				if (GeneratedCpp.Source!.Files.Count == 1)
+				if (generatedCpp.Source!.Files.Count == 1)
 				{
-					int NameStart = GeneratedCpp.File.LastIndexOf('/');
-					string HeaderName = GeneratedCpp.File.Substring(NameStart + 1, GeneratedCpp.File.Length - NameStart - ".gen.cpp".Length) + "h";
-					foreach (IWYUIncludeEntry Include in GeneratedCpp.Includes)
+					int nameStart = generatedCpp.File.LastIndexOf('/');
+					string headerName = generatedCpp.File.Substring(nameStart + 1, generatedCpp.File.Length - nameStart - ".gen.cpp".Length) + "h";
+					foreach (IWYUIncludeEntry include in generatedCpp.Includes)
 					{
-						NameStart = Include.Full.LastIndexOf('/');
-						string IncludeName = Include.Full.Substring(NameStart + 1);
-						if (HeaderName == IncludeName)
+						nameStart = include.Full.LastIndexOf('/');
+						string includeName = include.Full.Substring(nameStart + 1);
+						if (headerName == includeName)
 						{
-							Infos.TryGetValue(Include.Full, out IncluderInfo);
+							infos.TryGetValue(include.Full, out includerInfo);
 							break;
 						}
 					}
 
-					if (IncluderInfo == null)
+					if (includerInfo == null)
 					{
 						continue;
 					}
 				}
 				else // this .gen.cpp is inlined in a cpp..
 				{
-					IncluderInfo = GeneratedCpp.Source.Files.FirstOrDefault(I => I.File.Contains(".cpp", StringComparison.Ordinal) && !I.File.Contains(".gen", StringComparison.Ordinal));
+					includerInfo = generatedCpp.Source.Files.FirstOrDefault(i => i.File.Contains(".cpp", StringComparison.Ordinal) && !i.File.Contains(".gen", StringComparison.Ordinal));
 
-					if (IncluderInfo == null)
+					if (includerInfo == null)
 					{
 						continue;
 					}
 				}
 
-				foreach (IWYUIncludeEntry Include in NeededIncludes)
+				foreach (IWYUIncludeEntry include in neededIncludes)
 				{
 					// If file included by .gen.cpp (or file .gen.cpp is inlined into) does not see needed include, then we need to add it
-					if (IncluderInfo.TransitiveIncludes.Contains(Include.Full))
+					if (includerInfo.TransitiveIncludes.Contains(include.Full))
 					{
 						continue;
 					}
 
-					bool isExcluded = Include.Full.Contains("/ThirdParty/", StringComparison.Ordinal) || IsToolchainInclude(Include, systemPaths);
+					bool isExcluded = include.Full.Contains("/ThirdParty/", StringComparison.Ordinal) || IsToolchainInclude(include, systemPaths);
 					if (!isExcluded)
 					{
-						if (Include.Resolved == null)
+						if (include.Resolved == null)
 						{
-							Infos.TryGetValue(Include.Full, out Include.Resolved);
+							infos.TryGetValue(include.Full, out include.Resolved);
 						}
-						IncluderInfo.Includes.Add(Include);
+						includerInfo.Includes.Add(include);
 					}
 				}
 			}
@@ -1503,15 +1503,15 @@ namespace UnrealBuildTool
 				PrintInfo = PrintInfo.Replace('\\', '/');
 				bool found = false;
 				// Sort for determinism.
-				foreach (IWYUInfo info in Infos.Values.OrderBy(Info => Info.File, StringComparer.Ordinal))
+				foreach (IWYUInfo info in infos.Values.OrderBy(info => info.File, StringComparer.Ordinal))
 				{
 					if (info.File.Contains(PrintInfo, StringComparison.OrdinalIgnoreCase))
 					{
 						Logger.LogInformation("--- {IWYUFilePath} ---", info.File);
 						Logger.LogInformation($"  Transitive includes");
-						foreach (string TransitiveInclude in info.TransitiveIncludes.Order(StringComparer.Ordinal))
+						foreach (string transitiveInclude in info.TransitiveIncludes.Order(StringComparer.Ordinal))
 						{
-							Logger.LogInformation("    {TransitiveInclude}", TransitiveInclude);
+							Logger.LogInformation("    {TransitiveInclude}", transitiveInclude);
 						}
 						found = true;
 					}
@@ -1528,7 +1528,7 @@ namespace UnrealBuildTool
 			if (!String.IsNullOrEmpty(ExportMetadataPath))
 			{
 				using TelemetrySpan exportEvent = UbtTracer.StartActiveSpan("ExportMetadata");
-				ExportMetadata(ExportMetadataPath, Infos, NameToModule, systemPaths, TargetDescriptors[0], HeaderDeprecationTag);
+				ExportMetadata(ExportMetadataPath, infos, nameToModule, systemPaths, targetDescriptors[0], HeaderDeprecationTag);
 				Logger.LogInformation("Exported IWYU metadata to {Path}", Path.GetFullPath(ExportMetadataPath));
 
 				// If only exporting metadata (no -Write or -Compare), skip the update/compare step
@@ -1541,87 +1541,87 @@ namespace UnrealBuildTool
 			if (bCompare)
 			{
 				using TelemetrySpan compareFiles = UbtTracer.StartActiveSpan("CompareFiles");
-				return CompareFiles(Infos, ValidPaths, PathToModule, NameToModule, PlatformHeaderName, Logger);
+				return CompareFiles(infos, validPaths, pathToModule, nameToModule, platformHeaderName, Logger);
 			}
 			else
 			{
 				using TelemetrySpan updateFiles = UbtTracer.StartActiveSpan("UpdateFiles");
-				return UpdateFiles(Infos, ValidPaths, PlatformHeaderName, Logger);
+				return UpdateFiles(infos, validPaths, platformHeaderName, Logger);
 			}
 		}
 
-		static UEBuildModule? GetModule(string File, Dictionary<string, UEBuildModule> PathToModule)
+		static UEBuildModule? GetModule(string file, Dictionary<string, UEBuildModule> pathToModule)
 		{
-			string FilePath = File;
+			string filePath = file;
 			while (true)
 			{
-				int LastIndexOfSlash = FilePath.LastIndexOf('/');
-				if (LastIndexOfSlash == -1)
+				int lastIndexOfSlash = filePath.LastIndexOf('/');
+				if (lastIndexOfSlash == -1)
 				{
 					break;
 				}
 
-				FilePath = FilePath.Substring(0, LastIndexOfSlash);
-				UEBuildModule? Module;
-				if (PathToModule.TryGetValue(FilePath, out Module))
+				filePath = filePath.Substring(0, lastIndexOfSlash);
+				UEBuildModule? module;
+				if (pathToModule.TryGetValue(filePath, out module))
 				{
-					return Module;
+					return module;
 				}
 			}
 			return null;
 		}
 
-		static string? GetFullName(string Include, string From, UEBuildModule? Module, Dictionary<string, UEBuildModule> NameToModule, HashSet<UEBuildModule>? Visited = null)
+		static string? GetFullName(string include, string from, UEBuildModule? module, Dictionary<string, UEBuildModule> nameToModule, HashSet<UEBuildModule>? visited = null)
 		{
-			if (Module == null)
+			if (module == null)
 			{
 				return null;
 			}
-			foreach (DirectoryReference? Dir in Module.PublicIncludePaths.Union(Module.PrivateIncludePaths).Union(Module.PublicSystemIncludePaths))
+			foreach (DirectoryReference? dir in module.PublicIncludePaths.Union(module.PrivateIncludePaths).Union(module.PublicSystemIncludePaths))
 			{
-				FileReference FileReference = FileReference.Combine(Dir, Include);
-				FileItem FileItem = FileItem.GetItemByFileReference(FileReference);
-				if (FileItem.Exists)
+				FileReference fileReference = FileReference.Combine(dir, include);
+				FileItem fileItem = FileItem.GetItemByFileReference(fileReference);
+				if (fileItem.Exists)
 				{
-					return FileItem.Location.FullName.Replace('\\', '/');
+					return fileItem.Location.FullName.Replace('\\', '/');
 				}
 			}
 
-			bool Nested = Visited != null;
+			bool nested = visited != null;
 
-			if (!Nested)
+			if (!nested)
 			{
-				FileReference FileReference = FileReference.Combine(new FileReference(From).Directory, Include);
-				FileItem FileItem = FileItem.GetItemByFileReference(FileReference);
-				if (FileItem.Exists)
+				FileReference fileReference = FileReference.Combine(new FileReference(from).Directory, include);
+				FileItem fileItem = FileItem.GetItemByFileReference(fileReference);
+				if (fileItem.Exists)
 				{
-					return FileItem.Location.FullName.Replace('\\', '/');
+					return fileItem.Location.FullName.Replace('\\', '/');
 				}
 			}
 
-			foreach (string? PublicModule in Module.Rules.PublicDependencyModuleNames.Union(Module.Rules.PublicIncludePathModuleNames).Union(Module.Rules.PrivateIncludePathModuleNames).Union(Module.Rules.PrivateDependencyModuleNames))
+			foreach (string? publicModule in module.Rules.PublicDependencyModuleNames.Union(module.Rules.PublicIncludePathModuleNames).Union(module.Rules.PrivateIncludePathModuleNames).Union(module.Rules.PrivateDependencyModuleNames))
 			{
-				UEBuildModule? DependencyModule;
-				if (NameToModule.TryGetValue(PublicModule, out DependencyModule))
+				UEBuildModule? dependencyModule;
+				if (nameToModule.TryGetValue(publicModule, out dependencyModule))
 				{
-					if (Visited == null)
+					if (visited == null)
 					{
-						Visited = [Module, DependencyModule];
+						visited = [module, dependencyModule];
 					}
-					else if (!Visited.Add(DependencyModule))
+					else if (!visited.Add(dependencyModule))
 					{
 						continue;
 					}
 
-					string? Str = GetFullName(Include, From, DependencyModule, NameToModule, Visited);
-					if (Str != null)
+					string? str = GetFullName(include, from, dependencyModule, nameToModule, visited);
+					if (str != null)
 					{
-						return Str;
+						return str;
 					}
 				}
 			}
 
-			if (!Nested)
+			if (!nested)
 			{
 				// This should only show system includes..
 				//Console.WriteLine($"Can't resolve {Include} from module {Module.Name}");
@@ -1636,7 +1636,7 @@ namespace UnrealBuildTool
 		/// in the same directory as its own intrinsics. Names the current compiler does not ship never match, which
 		/// is why this tracks the standard rather than the contents of a particular compiler release.
 		/// </summary>
-		private static readonly HashSet<string> CStandardLibraryHeaders = new(StringComparer.OrdinalIgnoreCase)
+		private static readonly HashSet<string> s_cStandardLibraryHeaders = new(StringComparer.OrdinalIgnoreCase)
 		{
 			"assert.h", "complex.h", "ctype.h", "errno.h", "fenv.h", "float.h", "inttypes.h", "iso646.h",
 			"limits.h", "locale.h", "math.h", "setjmp.h", "signal.h", "stdalign.h", "stdarg.h", "stdatomic.h",
@@ -1648,21 +1648,21 @@ namespace UnrealBuildTool
 		/// True if an include belongs to the toolchain rather than to the code being analysed, and so should be left
 		/// exactly as the file already has it rather than being suggested or removed.
 		/// </summary>
-		private static bool IsToolchainInclude(IWYUIncludeEntry Entry, List<string> SystemPaths)
+		private static bool IsToolchainInclude(IWYUIncludeEntry entry, List<string> systemPaths)
 		{
 			// Judged on the include as it would be written. A mapping can point a use whose symbol resolves inside
 			// the toolchain at a first party header, and that suggestion is ours to manage.
-			if (!Entry.System)
+			if (!entry.System)
 			{
 				return false;
 			}
 
-			if (CStandardLibraryHeaders.Contains(Path.GetFileName(Entry.Full)))
+			if (s_cStandardLibraryHeaders.Contains(Path.GetFileName(entry.Full)))
 			{
 				return false;
 			}
 
-			return SystemPaths.Any(SystemPath => Entry.InPath(SystemPath));
+			return systemPaths.Any(systemPath => entry.InPath(systemPath));
 		}
 
 		/// <summary>
@@ -1672,187 +1672,187 @@ namespace UnrealBuildTool
 		/// returned, non-extension first. Callers should use the first one that resolves to a file that exists.
 		/// See COMPILED_PLATFORM_HEADER in Runtime/Core/Public/HAL/PreprocessorHelpers.h.
 		/// </summary>
-		internal static string[] GetCompiledPlatformHeaderCandidates(ReadOnlySpan<char> IncludeSpan, string PlatformHeaderName)
+		internal static string[] GetCompiledPlatformHeaderCandidates(ReadOnlySpan<char> includeSpan, string platformHeaderName)
 		{
 			const string MacroName = "COMPILED_PLATFORM_HEADER";
-			int MacroIndex = IncludeSpan.IndexOf(MacroName);
-			if (MacroIndex == -1)
+			int macroIndex = includeSpan.IndexOf(MacroName);
+			if (macroIndex == -1)
 			{
 				return [];
 			}
 
-			ReadOnlySpan<char> MacroSpan = IncludeSpan.Slice(MacroIndex + MacroName.Length);
-			int Open = MacroSpan.IndexOf('(');
-			int Close = MacroSpan.IndexOf(')');
-			if (Open == -1 || Close < Open)
+			ReadOnlySpan<char> macroSpan = includeSpan.Slice(macroIndex + MacroName.Length);
+			int open = macroSpan.IndexOf('(');
+			int close = macroSpan.IndexOf(')');
+			if (open == -1 || close < open)
 			{
 				return [];
 			}
 
-			ReadOnlySpan<char> Variant = MacroSpan.Slice(0, Open).Trim();
-			ReadOnlySpan<char> Arguments = MacroSpan.Slice(Open + 1, Close - Open - 1);
+			ReadOnlySpan<char> variant = macroSpan.Slice(0, open).Trim();
+			ReadOnlySpan<char> arguments = macroSpan.Slice(open + 1, close - open - 1);
 
 			// COMPILED_PLATFORM_HEADER(Suffix) -> "Platform/PlatformSuffix" or "PlatformSuffix"
-			if (Variant.IsEmpty)
+			if (variant.IsEmpty)
 			{
-				ReadOnlySpan<char> Suffix = Arguments.Trim();
-				return [$"{PlatformHeaderName}/{PlatformHeaderName}{Suffix}", $"{PlatformHeaderName}{Suffix}"];
+				ReadOnlySpan<char> suffix = arguments.Trim();
+				return [$"{platformHeaderName}/{platformHeaderName}{suffix}", $"{platformHeaderName}{suffix}"];
 			}
 
 			// COMPILED_PLATFORM_HEADER_GENERATED(Suffix) -> "PlatformSuffix", never in a directory
-			if (Variant.SequenceEqual("_GENERATED"))
+			if (variant.SequenceEqual("_GENERATED"))
 			{
-				return [$"{PlatformHeaderName}{Arguments.Trim()}"];
+				return [$"{platformHeaderName}{arguments.Trim()}"];
 			}
 
 			// COMPILED_PLATFORM_HEADER_WITH_PREFIX(Prefix, Suffix) -> "Prefix/Platform/PlatformSuffix" or "Prefix/PlatformSuffix"
-			if (Variant.SequenceEqual("_WITH_PREFIX"))
+			if (variant.SequenceEqual("_WITH_PREFIX"))
 			{
-				int Comma = Arguments.IndexOf(',');
-				if (Comma == -1)
+				int comma = arguments.IndexOf(',');
+				if (comma == -1)
 				{
 					return [];
 				}
-				ReadOnlySpan<char> Prefix = Arguments.Slice(0, Comma).Trim();
-				ReadOnlySpan<char> Suffix = Arguments.Slice(Comma + 1).Trim();
-				return [$"{Prefix}/{PlatformHeaderName}/{PlatformHeaderName}{Suffix}", $"{Prefix}/{PlatformHeaderName}{Suffix}"];
+				ReadOnlySpan<char> prefix = arguments.Slice(0, comma).Trim();
+				ReadOnlySpan<char> suffix = arguments.Slice(comma + 1).Trim();
+				return [$"{prefix}/{platformHeaderName}/{platformHeaderName}{suffix}", $"{prefix}/{platformHeaderName}{suffix}"];
 			}
 
 			return [];
 		}
 
-		static void ParseSkippedHeaders(Dictionary<string, IWYUInfo> SkippedHeaders, Dictionary<string, IWYUInfo> Infos, Dictionary<string, UEBuildModule> PathToModule, Dictionary<string, UEBuildModule> NameToModule, string PlatformHeaderName)
+		static void ParseSkippedHeaders(Dictionary<string, IWYUInfo> skippedHeaders, Dictionary<string, IWYUInfo> infos, Dictionary<string, UEBuildModule> pathToModule, Dictionary<string, UEBuildModule> nameToModule, string platformHeaderName)
 		{
-			foreach (KeyValuePair<string, IWYUInfo> Kvp in SkippedHeaders)
+			foreach (KeyValuePair<string, IWYUInfo> kvp in skippedHeaders)
 			{
-				Infos.Add(Kvp.Key, Kvp.Value);
+				infos.Add(kvp.Key, kvp.Value);
 			}
 			while (true)
 			{
-				Dictionary<string, IWYUInfo> NewSkippedHeaders = [];
-				Parallel2.ForEach(SkippedHeaders.Values, Info =>
+				Dictionary<string, IWYUInfo> newSkippedHeaders = [];
+				Parallel2.ForEach(skippedHeaders.Values, info =>
 				{
-					Info.Module = GetModule(Info.File, PathToModule);
+					info.Module = GetModule(info.File, pathToModule);
 
-					bool HasIncludeGuard = false;
-					int IfCount = 0;
-					int SkipDepth = 0; // > 0 means we're inside a known-false #if block
-					string[] Lines = File.ReadAllLines(Info.File);
-					foreach (string Line in Lines)
+					bool hasIncludeGuard = false;
+					int ifCount = 0;
+					int skipDepth = 0; // > 0 means we're inside a known-false #if block
+					string[] lines = File.ReadAllLines(info.File);
+					foreach (string line in lines)
 					{
-						ReadOnlySpan<char> LineSpan = Line.AsSpan().TrimStart();
-						if (LineSpan.Length == 0 || LineSpan[0] != '#')
+						ReadOnlySpan<char> lineSpan = line.AsSpan().TrimStart();
+						if (lineSpan.Length == 0 || lineSpan[0] != '#')
 						{
 							continue;
 						}
-						LineSpan = LineSpan.Slice(1).TrimStart();
-						if (LineSpan.StartsWith("if"))
+						lineSpan = lineSpan.Slice(1).TrimStart();
+						if (lineSpan.StartsWith("if"))
 						{
 							// Include guards are special
-							if (!HasIncludeGuard)
+							if (!hasIncludeGuard)
 							{
-								if (LineSpan.StartsWith("ifndef ") && LineSpan.EndsWith("_H"))
+								if (lineSpan.StartsWith("ifndef ") && lineSpan.EndsWith("_H"))
 								{
-									HasIncludeGuard = true;
+									hasIncludeGuard = true;
 									continue;
 								}
 							}
 
-							if (SkipDepth > 0)
+							if (skipDepth > 0)
 							{
 								// Already skipping — just track nesting depth
-								SkipDepth++;
+								skipDepth++;
 							}
 							else
 							{
 								// Check if this is a known-false condition
-								ReadOnlySpan<char> Condition = LineSpan.StartsWith("if ") ? LineSpan.Slice(3).TrimStart()
-									: LineSpan.StartsWith("ifdef ") ? LineSpan.Slice(6).TrimStart()
+								ReadOnlySpan<char> condition = lineSpan.StartsWith("if ") ? lineSpan.Slice(3).TrimStart()
+									: lineSpan.StartsWith("ifdef ") ? lineSpan.Slice(6).TrimStart()
 									: [];
 
-								if (Condition.Length > 0 &&
-									(Condition.SequenceEqual("0") ||
-									 Condition.StartsWith("UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_")))
+								if (condition.Length > 0 &&
+									(condition.SequenceEqual("0") ||
+									 condition.StartsWith("UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_")))
 								{
-									SkipDepth = 1;
+									skipDepth = 1;
 								}
 							}
-							++IfCount;
+							++ifCount;
 						}
-						else if (LineSpan.StartsWith("endif"))
+						else if (lineSpan.StartsWith("endif"))
 						{
-							if (SkipDepth > 0)
+							if (skipDepth > 0)
 							{
-								SkipDepth--;
+								skipDepth--;
 							}
-							--IfCount;
+							--ifCount;
 						}
-						else if (LineSpan.StartsWith("include"))
+						else if (lineSpan.StartsWith("include"))
 						{
-							if (SkipDepth > 0)
+							if (skipDepth > 0)
 							{
 								continue; // Inside a known-false #if block — skip this include
 							}
-							ReadOnlySpan<char> IncludeSpan = LineSpan.Slice("include".Length).TrimStart();
-							char LeadingIncludeChar = IncludeSpan[0];
-							bool IsSystemInclude = LeadingIncludeChar == '<';
-							string[] Candidates;
-							if (LeadingIncludeChar == '"' || IsSystemInclude)
+							ReadOnlySpan<char> includeSpan = lineSpan.Slice("include".Length).TrimStart();
+							char leadingIncludeChar = includeSpan[0];
+							bool isSystemInclude = leadingIncludeChar == '<';
+							string[] candidates;
+							if (leadingIncludeChar == '"' || isSystemInclude)
 							{
-								ReadOnlySpan<char> Start = IncludeSpan.Slice(1);
-								int EndIndex = Start.IndexOf(IsSystemInclude ? '>' : '"');
-								ReadOnlySpan<char> FileSpan = Start.Slice(0, EndIndex);
-								Candidates = [FileSpan.ToString()];
+								ReadOnlySpan<char> start = includeSpan.Slice(1);
+								int endIndex = start.IndexOf(isSystemInclude ? '>' : '"');
+								ReadOnlySpan<char> fileSpan = start.Slice(0, endIndex);
+								candidates = [fileSpan.ToString()];
 							}
 							else
 							{
 								// Platform headers are included through a macro, and dropping those includes here
 								// truncates the include graph of every file above them.
-								Candidates = GetCompiledPlatformHeaderCandidates(IncludeSpan, PlatformHeaderName);
+								candidates = GetCompiledPlatformHeaderCandidates(includeSpan, platformHeaderName);
 							}
 
-							foreach (string Include in Candidates)
+							foreach (string include in candidates)
 							{
-								string? File = GetFullName(Include, Info.File, Info.Module, NameToModule);
-								if (File == null)
+								string? file = GetFullName(include, info.File, info.Module, nameToModule);
+								if (file == null)
 								{
 									continue;
 								}
 
-								IWYUInfo? IncludeInfo;
-								lock (Infos)
+								IWYUInfo? includeInfo;
+								lock (infos)
 								{
-									if (!Infos.TryGetValue(File, out IncludeInfo))
+									if (!infos.TryGetValue(file, out includeInfo))
 									{
-										if (!SkippedHeaders.TryGetValue(File, out IncludeInfo))
+										if (!skippedHeaders.TryGetValue(file, out includeInfo))
 										{
-											IncludeInfo = new();
-											IncludeInfo.File = File;
-											NewSkippedHeaders.Add(File, IncludeInfo);
-											Infos.Add(File, IncludeInfo);
+											includeInfo = new();
+											includeInfo.File = file;
+											newSkippedHeaders.Add(file, includeInfo);
+											infos.Add(file, includeInfo);
 										}
 									}
 								}
-								if (IncludeInfo != null)
+								if (includeInfo != null)
 								{
-									IWYUIncludeEntry Entry = new();
-									Entry.Full = File;
-									Entry.Printable = Include;
-									Entry.System = IsSystemInclude;
-									Entry.Resolved = IncludeInfo;
-									Info.IncludesSeenInFile.Add(Entry);
-									Info.Includes.Add(Entry);
+									IWYUIncludeEntry entry = new();
+									entry.Full = file;
+									entry.Printable = include;
+									entry.System = isSystemInclude;
+									entry.Resolved = includeInfo;
+									info.IncludesSeenInFile.Add(entry);
+									info.Includes.Add(entry);
 								}
 								break;
 							}
 						}
 					}
 				});
-				if (NewSkippedHeaders.Count == 0)
+				if (newSkippedHeaders.Count == 0)
 				{
 					return;
 				}
-				SkippedHeaders = NewSkippedHeaders;
+				skippedHeaders = newSkippedHeaders;
 			}
 		}
 
@@ -1860,45 +1860,45 @@ namespace UnrealBuildTool
 		/// True if UpdateFiles will rewrite this file.
 		/// Shared by UpdateFile and the transitive pre-pass, which must agree on which files lose their unrecommended includes.
 		/// </summary>
-		bool WillBeRewritten(IWYUInfo Info, HashSet<string> ValidPaths)
+		bool WillBeRewritten(IWYUInfo info, HashSet<string> validPaths)
 		{
-			if (!IsValidForUpdate(Info, ValidPaths, true))
+			if (!IsValidForUpdate(info, validPaths, true))
 			{
 				return false;
 			}
 
 			// If we only want to update private files we early out for non-private headers
-			return Info.IsPrivate || !(bUpdateOnlyPrivate || Info.Module?.Rules.IWYUSupport == IWYUSupport.KeepPublicAsIsForNow);
+			return info.IsPrivate || !(bUpdateOnlyPrivate || info.Module?.Rules.IWYUSupport == IWYUSupport.KeepPublicAsIsForNow);
 		}
 
-		static bool IsValidForUpdate(IWYUInfo Info, HashSet<string> ValidPaths, bool ObeyModuleRules)
+		static bool IsValidForUpdate(IWYUInfo info, HashSet<string> validPaths, bool obeyModuleRules)
 		{
-			if (Info.Source == null) // .generated.h is also in this list, ignore them
+			if (info.Source == null) // .generated.h is also in this list, ignore them
 			{
 				return false;
 			}
 
-			if (ObeyModuleRules && Info.Module?.Rules.IWYUSupport != IWYUSupport.Full)
+			if (obeyModuleRules && info.Module?.Rules.IWYUSupport != IWYUSupport.Full)
 			{
 				return false;
 			}
 
 			// There are some codegen files with this name
-			if (Info.File.Contains(".gen.h", StringComparison.Ordinal))
+			if (info.File.Contains(".gen.h", StringComparison.Ordinal))
 			{
 				return false;
 			}
 
 			// Skip ThirdParty files if there is a thirdparty sub folder inside a module
-			if (Info.File.Contains("/ThirdParty/", StringComparison.Ordinal))
+			if (info.File.Contains("/ThirdParty/", StringComparison.Ordinal))
 			{
 				return false;
 			}
 
 			// Filter out files
-			foreach (string ValidPath in ValidPaths)
+			foreach (string validPath in validPaths)
 			{
-				if (Info.File.Contains(ValidPath, StringComparison.Ordinal))
+				if (info.File.Contains(validPath, StringComparison.Ordinal))
 				{
 					return true;
 				}
@@ -1907,7 +1907,7 @@ namespace UnrealBuildTool
 		}
 
 		[SuppressMessage("Maintainability", "CA1505:Avoid unmaintainable code", Justification = "@TODO Refactor into smaller methods")]
-		int UpdateFiles(Dictionary<string, IWYUInfo> Infos, HashSet<string> ValidPaths, string PlatformHeaderName, ILogger Logger)
+		int UpdateFiles(Dictionary<string, IWYUInfo> infos, HashSet<string> validPaths, string platformHeaderName, ILogger logger)
 		{
 			SortedDictionary<string, List<string>>? sortedLog = null;
 			if (!bWrite)
@@ -1915,275 +1915,275 @@ namespace UnrealBuildTool
 				sortedLog = [];
 			}
 
-			List<ValueTuple<IWYUInfo, List<string>>> UpdatedFiles = []; // <FilePath>, <NewLines>
-			HashSet<IWYUFile> SkippedFiles = [];
-			int OutOfDateCount = 0;
+			List<ValueTuple<IWYUInfo, List<string>>> updatedFiles = []; // <FilePath>, <NewLines>
+			HashSet<IWYUFile> skippedFiles = [];
+			int outOfDateCount = 0;
 
 			// Totals over the updated files, logged as a summary after the parse.
-			int StatHeadersUpdated = 0;
-			int StatCppsUpdated = 0;
-			int StatIncludesAdded = 0;
-			int StatIncludesRemoved = 0;
-			int StatIncludesRemovedTransitive = 0;
-			int StatForwardDeclarationsAdded = 0;
+			int statHeadersUpdated = 0;
+			int statCppsUpdated = 0;
+			int statIncludesAdded = 0;
+			int statIncludesRemoved = 0;
+			int statIncludesRemovedTransitive = 0;
+			int statForwardDeclarationsAdded = 0;
 
-			Logger.LogInformation($"Updating code files (in memory)...");
+			logger.LogInformation($"Updating code files (in memory)...");
 
-			uint FilesParseCount = 0;
-			int ProcessSuccess = 1;
+			uint filesParseCount = 0;
+			int processSuccess = 1;
 
-			void UpdateFile(IWYUInfo Info)
+			void UpdateFile(IWYUInfo info)
 			{
-				if (!WillBeRewritten(Info, ValidPaths))
+				if (!WillBeRewritten(info, validPaths))
 				{
 					return;
 				}
 
-				bool IsCpp = Info.IsCpp;
-				bool IsInternal = Info.File.Contains("/Internal/", StringComparison.Ordinal);
+				bool isCpp = info.IsCpp;
+				bool isInternal = info.File.Contains("/Internal/", StringComparison.Ordinal);
 
-				Interlocked.Increment(ref FilesParseCount);
+				Interlocked.Increment(ref filesParseCount);
 
-				string MatchingH = "";
-				if (IsCpp)
+				string matchingH = "";
+				if (isCpp)
 				{
-					int LastSlash = Info.File.LastIndexOf('/') + 1;
-					MatchingH = Info.File.Substring(LastSlash, Info.File.Length - LastSlash - 4) + ".h";
+					int lastSlash = info.File.LastIndexOf('/') + 1;
+					matchingH = info.File.Substring(lastSlash, info.File.Length - lastSlash - 4) + ".h";
 				}
 
-				Dictionary<string, string> TransitivelyIncluded = [];
-				SortedSet<string> CleanedupIncludes = [];
-				SortedSet<string> ForwardDeclarationsToAdd = [];
+				Dictionary<string, string> transitivelyIncluded = [];
+				SortedSet<string> cleanedupIncludes = [];
+				SortedSet<string> forwardDeclarationsToAdd = [];
 
 				// Includes still going to be written; only these may excuse another, so nothing is skipped in favor of a header that is itself skipped.
 				// A suppressed include is covered by whichever live include excused it, since that include's closure contains its own.
-				HashSet<string> LiveIncludePaths = [];
-				foreach (IWYUIncludeEntry Recommended in Info.Includes)
+				HashSet<string> liveIncludePaths = [];
+				foreach (IWYUIncludeEntry recommended in info.Includes)
 				{
-					bool bSkipped = Info.File == Recommended.Full || (IsCpp && Recommended.Full.EndsWith(".generated.h", StringComparison.Ordinal));
+					bool bSkipped = info.File == recommended.Full || (isCpp && recommended.Full.EndsWith(".generated.h", StringComparison.Ordinal));
 					if (!bSkipped)
 					{
-						LiveIncludePaths.Add(Recommended.Full);
+						liveIncludePaths.Add(recommended.Full);
 					}
 				}
 
-				foreach (IWYUIncludeEntry Include in Info.Includes)
+				foreach (IWYUIncludeEntry include in info.Includes)
 				{
 					// We never remove header with name matching cpp
-					string NameWithoutPath = Include.Printable;
-					int LastSlash = NameWithoutPath.LastIndexOf('/');
-					if (LastSlash != -1)
+					string nameWithoutPath = include.Printable;
+					int lastSlash = nameWithoutPath.LastIndexOf('/');
+					if (lastSlash != -1)
 					{
-						NameWithoutPath = NameWithoutPath.Substring(LastSlash + 1);
+						nameWithoutPath = nameWithoutPath.Substring(lastSlash + 1);
 					}
 
-					if (IsCpp && Include.Full.EndsWith(".generated.h", StringComparison.Ordinal))
+					if (isCpp && include.Full.EndsWith(".generated.h", StringComparison.Ordinal))
 					{
 						continue;
 					}
 
-					string QuotedPrintable = Include.System ? $"<{Include.Printable}>" : $"\"{Include.Printable}\"";
+					string quotedPrintable = include.System ? $"<{include.Printable}>" : $"\"{include.Printable}\"";
 
-					bool Keep = true;
-					if (Info.File == Include.Full) // Sometimes IWYU outputs include to the same file if .gen.cpp is inlined and includes file with slightly different path. just skip those
+					bool keep = true;
+					if (info.File == include.Full) // Sometimes IWYU outputs include to the same file if .gen.cpp is inlined and includes file with slightly different path. just skip those
 					{
-						Keep = false;
+						keep = false;
 					}
-					else if (IsCpp && MatchingH == NameWithoutPath)
+					else if (isCpp && matchingH == nameWithoutPath)
 					{
-						Keep = true;
+						keep = true;
 					}
 					else if (!bNoTransitiveIncludes)
 					{
-						foreach (IWYUIncludeEntry Include2 in Info.Includes)
+						foreach (IWYUIncludeEntry include2 in info.Includes)
 						{
-							if (Include2.Resolved != null && Include2.Full != Include.Full
-								&& LiveIncludePaths.Contains(Include2.Full))
+							if (include2.Resolved != null && include2.Full != include.Full
+								&& liveIncludePaths.Contains(include2.Full))
 							{
-								string Key = Include.Full;
-								if (Include2.Resolved.SeenTransitiveIncludes!.Contains(Key))
+								string key = include.Full;
+								if (include2.Resolved.SeenTransitiveIncludes!.Contains(key))
 								{
 									if (sortedLog != null)
 									{
 										// HashSet drops the provenance chain; the immediate includer is enough for the diagnostic log.
-										TransitivelyIncluded.TryAdd(QuotedPrintable, Include2.Printable);
+										transitivelyIncluded.TryAdd(quotedPrintable, include2.Printable);
 									}
 
-									Keep = false;
-									LiveIncludePaths.Remove(Include.Full);
+									keep = false;
+									liveIncludePaths.Remove(include.Full);
 									break;
 								}
 							}
 						}
 					}
-					if (Keep)
+					if (keep)
 					{
-						CleanedupIncludes.Add(QuotedPrintable);
+						cleanedupIncludes.Add(quotedPrintable);
 					}
 				}
 
 				// We don't remove seen includes that are redundant because they are included through other includes that are needed.
 				if (!bRemoveRedundantIncludes)
 				{
-					List<string> ToReadd = [];
-					foreach (IWYUIncludeEntry Seen in Info.IncludesSeenInFile)
+					List<string> toReadd = [];
+					foreach (IWYUIncludeEntry seen in info.IncludesSeenInFile)
 					{
-						string QuotedPrintable = Seen.System ? $"<{Seen.Printable}>" : $"\"{Seen.Printable}\"";
-						if (!CleanedupIncludes.Contains(QuotedPrintable) && Info.TransitiveIncludes.Contains(Seen.Full))
+						string quotedPrintable = seen.System ? $"<{seen.Printable}>" : $"\"{seen.Printable}\"";
+						if (!cleanedupIncludes.Contains(quotedPrintable) && info.TransitiveIncludes.Contains(seen.Full))
 						{
-							CleanedupIncludes.Add(QuotedPrintable);
+							cleanedupIncludes.Add(quotedPrintable);
 						}
 					}
 				}
 
 				// Ignore forward declarations for cpp files. They are very rarely needed and we let the user add them manually instead
-				if (!IsCpp)
+				if (!isCpp)
 				{
-					foreach (IWYUForwardEntry ForwardDeclaration in Info.ForwardDeclarations)
+					foreach (IWYUForwardEntry forwardDeclaration in info.ForwardDeclarations)
 					{
-						bool Add = ForwardDeclaration.Present == false;
+						bool add = forwardDeclaration.Present == false;
 						if (!bNoTransitiveIncludes)
 						{
-							foreach (IWYUIncludeEntry Include2 in Info.Includes)
+							foreach (IWYUIncludeEntry include2 in info.Includes)
 							{
-								if (Include2.Resolved != null && Include2.Resolved.SeenTransitiveForwardDeclarations.Contains(ForwardDeclaration.Printable))
+								if (include2.Resolved != null && include2.Resolved.SeenTransitiveForwardDeclarations.Contains(forwardDeclaration.Printable))
 								{
-									Add = false;
+									add = false;
 									break;
 								}
 							}
 						}
-						if (Add)
+						if (add)
 						{
-							ForwardDeclarationsToAdd.Add(ForwardDeclaration.Printable);
+							forwardDeclarationsToAdd.Add(forwardDeclaration.Printable);
 						}
 					}
 				}
 
 				// Read all lines of the header/source file
-				string[] ExistingLines = File.ReadAllLines(Info.File);
+				string[] existingLines = File.ReadAllLines(info.File);
 
-				if (ExistingLines.Length > 1 && ExistingLines[0].Contains("automatically generated", StringComparison.Ordinal))
+				if (existingLines.Length > 1 && existingLines[0].Contains("automatically generated", StringComparison.Ordinal))
 				{
 					return;
 				}
 
-				SortedDictionary<string, string> LinesToRemove = [];
-				SortedSet<string> IncludesToAdd = [.. CleanedupIncludes];
+				SortedDictionary<string, string> linesToRemove = [];
+				SortedSet<string> includesToAdd = [.. cleanedupIncludes];
 
-				bool HasIncludes = false;
-				string? FirstForwardDeclareLine = null;
+				bool hasIncludes = false;
+				string? firstForwardDeclareLine = null;
 
-				HashSet<string> SeenIncludes = [];
-				foreach (IWYUIncludeEntry SeenInclude in Info.IncludesSeenInFile)
+				HashSet<string> seenIncludes = [];
+				foreach (IWYUIncludeEntry seenInclude in info.IncludesSeenInFile)
 				{
-					if (SeenInclude.Printable.EndsWith(".ipp", StringComparison.Ordinal)) // Abuse this to make sure we never remove .ipp includes
+					if (seenInclude.Printable.EndsWith(".ipp", StringComparison.Ordinal)) // Abuse this to make sure we never remove .ipp includes
 					{
-						IncludesToAdd.Remove($"\"{SeenInclude.Printable}\"");
+						includesToAdd.Remove($"\"{seenInclude.Printable}\"");
 						continue;
 					}
 
-					if (SeenInclude.System)
+					if (seenInclude.System)
 					{
-						SeenIncludes.Add($"<{SeenInclude.Printable}>");
+						seenIncludes.Add($"<{seenInclude.Printable}>");
 					}
 					else
 					{
-						SeenIncludes.Add($"\"{SeenInclude.Printable}\"");
+						seenIncludes.Add($"\"{seenInclude.Printable}\"");
 					}
 				}
 
-				bool ForceKeepScope = false;
-				bool ErrorOnMoreIncludes = false;
-				int LineIndex = -1;
+				bool forceKeepScope = false;
+				bool errorOnMoreIncludes = false;
+				int lineIndex = -1;
 
 				// This makes sure that we have at least HAL/Platform.h included if the file contains XXX_API
-				bool Contains_API = false;
-				bool LookFor_API = false;
-				if (Info.Includes.Count == 0)
+				bool containsApi = false;
+				bool lookForApi = false;
+				if (info.Includes.Count == 0)
 				{
-					foreach (IWYUMissingInclude Missing in Info.MissingIncludes)
+					foreach (IWYUMissingInclude missing in info.MissingIncludes)
 					{
-						LookFor_API = LookFor_API || Missing.Full.Contains("Definitions.h", StringComparison.Ordinal);
+						lookForApi = lookForApi || missing.Full.Contains("Definitions.h", StringComparison.Ordinal);
 					}
 				}
 
 				int includeCounter = 0;
 				// Traverse all lines in file and figure out which includes that should be added or removed
-				foreach (string Line in ExistingLines)
+				foreach (string line in existingLines)
 				{
-					++LineIndex;
+					++lineIndex;
 
-					ReadOnlySpan<char> LineSpan = Line.AsSpan().Trim();
-					bool StartsWithHash = LineSpan.Length > 0 && LineSpan[0] == '#';
-					if (StartsWithHash)
+					ReadOnlySpan<char> lineSpan = line.AsSpan().Trim();
+					bool startsWithHash = lineSpan.Length > 0 && lineSpan[0] == '#';
+					if (startsWithHash)
 					{
-						LineSpan = LineSpan.Slice(1).TrimStart();
+						lineSpan = lineSpan.Slice(1).TrimStart();
 					}
 
-					if (!StartsWithHash || !LineSpan.StartsWith("include"))
+					if (!startsWithHash || !lineSpan.StartsWith("include"))
 					{
 						// Might be forward declaration.. 
-						if (ForwardDeclarationsToAdd.Remove(Line)) // Skip adding the ones that already exists
+						if (forwardDeclarationsToAdd.Remove(line)) // Skip adding the ones that already exists
 						{
-							FirstForwardDeclareLine ??= Line;
+							firstForwardDeclareLine ??= line;
 						}
 
-						if (Line.Contains("IWYU pragma: ", StringComparison.Ordinal))
+						if (line.Contains("IWYU pragma: ", StringComparison.Ordinal))
 						{
-							if (Line.Contains(": begin_keep", StringComparison.Ordinal))
+							if (line.Contains(": begin_keep", StringComparison.Ordinal))
 							{
-								ForceKeepScope = true;
+								forceKeepScope = true;
 							}
-							else if (Line.Contains(": end_keep", StringComparison.Ordinal))
+							else if (line.Contains(": end_keep", StringComparison.Ordinal))
 							{
-								ForceKeepScope = false;
+								forceKeepScope = false;
 							}
 						}
 
 						// File is autogenerated by some tool, don't mess with it
-						if (Line.Contains("AUTO GENERATED CONTENT, DO NOT MODIFY", StringComparison.Ordinal))
+						if (line.Contains("AUTO GENERATED CONTENT, DO NOT MODIFY", StringComparison.Ordinal))
 						{
 							return;
 						}
 
-						if (LookFor_API && !Contains_API && Line.Contains("_API", StringComparison.Ordinal))
+						if (lookForApi && !containsApi && line.Contains("_API", StringComparison.Ordinal))
 						{
-							Contains_API = true;
+							containsApi = true;
 						}
 
 						continue;
 					}
 
-					if (ErrorOnMoreIncludes)
+					if (errorOnMoreIncludes)
 					{
-						Interlocked.Exchange(ref ProcessSuccess, 0);
-						Logger.LogError("{IWYUFilePath} - Found special include using macro and did not expect more includes in this file", Info.File);
+						Interlocked.Exchange(ref processSuccess, 0);
+						logger.LogError("{IWYUFilePath} - Found special include using macro and did not expect more includes in this file", info.File);
 						return;
 					}
 
 					++includeCounter;
 
-					HasIncludes = true;
+					hasIncludes = true;
 
-					bool ForceKeep = false;
+					bool forceKeep = false;
 
-					ReadOnlySpan<char> IncludeSpan = LineSpan.Slice("include".Length).TrimStart();
-					char LeadingIncludeChar = IncludeSpan[0];
-					if (LeadingIncludeChar != '"' && LeadingIncludeChar != '<')
+					ReadOnlySpan<char> includeSpan = lineSpan.Slice("include".Length).TrimStart();
+					char leadingIncludeChar = includeSpan[0];
+					if (leadingIncludeChar != '"' && leadingIncludeChar != '<')
 					{
-						if (IncludeSpan.IndexOf("UE_INLINE_GENERATED_CPP_BY_NAME") != -1)
+						if (includeSpan.IndexOf("UE_INLINE_GENERATED_CPP_BY_NAME") != -1)
 						{
-							int Open = IncludeSpan.IndexOf('(') + 1;
-							int Close = IncludeSpan.IndexOf(')');
-							string ActualInclude = $"\"{IncludeSpan.Slice(Open, Close - Open)}.gen.cpp\"";
-							IncludesToAdd.Remove(ActualInclude);
+							int open = includeSpan.IndexOf('(') + 1;
+							int close = includeSpan.IndexOf(')');
+							string actualInclude = $"\"{includeSpan.Slice(open, close - open)}.gen.cpp\"";
+							includesToAdd.Remove(actualInclude);
 						}
-						else if (IncludeSpan.IndexOf("COMPILED_PLATFORM_HEADER") != -1)
+						else if (includeSpan.IndexOf("COMPILED_PLATFORM_HEADER") != -1)
 						{
-							foreach (string Candidate in GetCompiledPlatformHeaderCandidates(IncludeSpan, PlatformHeaderName))
+							foreach (string candidate in GetCompiledPlatformHeaderCandidates(includeSpan, platformHeaderName))
 							{
-								IncludesToAdd.Remove($"\"{Candidate}\"");
+								includesToAdd.Remove($"\"{candidate}\"");
 							}
 						}
 						else
@@ -2191,7 +2191,7 @@ namespace UnrealBuildTool
 							// TODO: These are includes made through defines. IWYU should probably report these in their original shape
 							// .. so a #include MY_SPECIAL_INCLUDE is actually reported as MY_SPECIAL_INCLUDE from IWYU instead of what the define expands to
 							// For now, let's assume that if there is one line in the file that is an include 
-							if (IncludesToAdd.Count == 1)
+							if (includesToAdd.Count == 1)
 							{
 								//IncludesToAdd.Clear();
 								//ErrorOnMoreIncludes = true;
@@ -2201,53 +2201,53 @@ namespace UnrealBuildTool
 					}
 					else
 					{
-						int Index = IncludeSpan.Slice(1).IndexOf(LeadingIncludeChar == '"' ? '"' : '>');
-						if (Index != -1)
+						int index = includeSpan.Slice(1).IndexOf(leadingIncludeChar == '"' ? '"' : '>');
+						if (index != -1)
 						{
-							IncludeSpan = IncludeSpan.Slice(0, Index + 2);
+							includeSpan = includeSpan.Slice(0, index + 2);
 						}
 
-						if (Line.Contains("IWYU pragma: ", StringComparison.Ordinal))
+						if (line.Contains("IWYU pragma: ", StringComparison.Ordinal))
 						{
-							ForceKeep = true;
+							forceKeep = true;
 						}
 					}
 
-					string Include = IncludeSpan.ToString();
+					string include = includeSpan.ToString();
 
 					// If Include is not seen it means that it is probably inside a #if/#endif with condition false. These includes we can't touch
-					if (!SeenIncludes.Contains(Include))
+					if (!seenIncludes.Contains(include))
 					{
 						continue;
 					}
 
-					if (!ForceKeep && !ForceKeepScope && !CleanedupIncludes.Contains(Include))
+					if (!forceKeep && !forceKeepScope && !cleanedupIncludes.Contains(include))
 					{
-						LinesToRemove.TryAdd(Line, Include);
+						linesToRemove.TryAdd(line, include);
 					}
 					else
 					{
-						if (!IncludesToAdd.Remove(Include))
+						if (!includesToAdd.Remove(include))
 						{
 							// Include can be relative path of cpp file
-							if (Info.IsCpp && includeCounter == 1) // First include can have a different path
+							if (info.IsCpp && includeCounter == 1) // First include can have a different path
 							{
 							}
 						}
 					}
 				}
 
-				if (Contains_API && LookFor_API)
+				if (containsApi && lookForApi)
 				{
 					//IncludesToAdd.Add(new IWYUIncludeEntry() { Full = PlatformInfo!.File, Printable = "HAL/Platform.h", Resolved = PlatformInfo });
-					if (!LinesToRemove.Remove("#include \"HAL/Platform.h\""))
+					if (!linesToRemove.Remove("#include \"HAL/Platform.h\""))
 					{
-						IncludesToAdd.Add("\"HAL/Platform.h\"");
+						includesToAdd.Add("\"HAL/Platform.h\"");
 					}
 				}
 
 				// Nothing has changed! early out of this file
-				if (IncludesToAdd.Count == 0 && LinesToRemove.Count == 0 && ForwardDeclarationsToAdd.Count == 0)
+				if (includesToAdd.Count == 0 && linesToRemove.Count == 0 && forwardDeclarationsToAdd.Count == 0)
 				{
 					return;
 				}
@@ -2255,81 +2255,81 @@ namespace UnrealBuildTool
 				// If code file last write time is newer than IWYU file this means that iwyu is not up to date and needs to compile before we can apply anything
 				if (!bIgnoreUpToDateCheck)
 				{
-					FileInfo IwyuFileInfo = new(Info.Source!.Name!);
-					FileInfo CodeFileInfo = new(Info.File!);
-					if (CodeFileInfo.LastWriteTime > IwyuFileInfo.LastWriteTime)
+					FileInfo iwyuFileInfo = new(info.Source!.Name!);
+					FileInfo codeFileInfo = new(info.File!);
+					if (codeFileInfo.LastWriteTime > iwyuFileInfo.LastWriteTime)
 					{
-						Interlocked.Increment(ref OutOfDateCount);
+						Interlocked.Increment(ref outOfDateCount);
 						return;
 					}
 				}
 
-				SortedSet<string> LinesToAdd = [];
+				SortedSet<string> linesToAdd = [];
 
-				foreach (string IncludeToAdd in IncludesToAdd)
+				foreach (string includeToAdd in includesToAdd)
 				{
-					LinesToAdd.Add("#include " + IncludeToAdd);
+					linesToAdd.Add("#include " + includeToAdd);
 				}
 
-				Interlocked.Increment(ref IsCpp ? ref StatCppsUpdated : ref StatHeadersUpdated);
-				Interlocked.Add(ref StatIncludesAdded, LinesToAdd.Count);
-				Interlocked.Add(ref StatIncludesRemoved, LinesToRemove.Count);
-				Interlocked.Add(ref StatIncludesRemovedTransitive, LinesToRemove.Count(Pair => TransitivelyIncluded.ContainsKey(Pair.Value)));
-				Interlocked.Add(ref StatForwardDeclarationsAdded, ForwardDeclarationsToAdd.Count);
+				Interlocked.Increment(ref isCpp ? ref statCppsUpdated : ref statHeadersUpdated);
+				Interlocked.Add(ref statIncludesAdded, linesToAdd.Count);
+				Interlocked.Add(ref statIncludesRemoved, linesToRemove.Count);
+				Interlocked.Add(ref statIncludesRemovedTransitive, linesToRemove.Count(pair => transitivelyIncluded.ContainsKey(pair.Value)));
+				Interlocked.Add(ref statForwardDeclarationsAdded, forwardDeclarationsToAdd.Count);
 
 				if (sortedLog != null)
 				{
-					List<string> LogLines = [];
+					List<string> logLines = [];
 					{
-						foreach (string I in LinesToAdd)
+						foreach (string i in linesToAdd)
 						{
-							LogLines.Add("  +" + I);
+							logLines.Add("  +" + i);
 						}
-						foreach (KeyValuePair<string, string> Pair in LinesToRemove)
+						foreach (KeyValuePair<string, string> pair in linesToRemove)
 						{
-							string Line = "  -" + Pair.Key;
-							string? Reason;
-							if (TransitivelyIncluded.TryGetValue(Pair.Value, out Reason))
+							string line = "  -" + pair.Key;
+							string? reason;
+							if (transitivelyIncluded.TryGetValue(pair.Value, out reason))
 							{
-								Line += "  (Transitively included from " + Reason + ")";
+								line += "  (Transitively included from " + reason + ")";
 							}
-							LogLines.Add(Line);
+							logLines.Add(line);
 						}
-						foreach (string I in ForwardDeclarationsToAdd)
+						foreach (string i in forwardDeclarationsToAdd)
 						{
-							LogLines.Add("  +" + I);
+							logLines.Add("  +" + i);
 						}
 					}
 
 					lock (sortedLog)
 					{
-						sortedLog.Add(Info.File, LogLines);
+						sortedLog.Add(info.File, logLines);
 					}
 				}
 
-				List<string> NewLines = new(ExistingLines.Length);
-				SortedSet<string> LinesRemoved = [];
+				List<string> newLines = new(existingLines.Length);
+				SortedSet<string> linesRemoved = [];
 
-				if (!HasIncludes)
+				if (!hasIncludes)
 				{
-					LineIndex = 0;
-					foreach (string OldLine in ExistingLines)
+					lineIndex = 0;
+					foreach (string oldLine in existingLines)
 					{
-						NewLines.Add(OldLine);
-						++LineIndex;
+						newLines.Add(oldLine);
+						++lineIndex;
 
-						if (!OldLine.TrimStart().StartsWith("#pragma", StringComparison.Ordinal))
+						if (!oldLine.TrimStart().StartsWith("#pragma", StringComparison.Ordinal))
 						{
 							continue;
 						}
 
-						NewLines.Add("");
-						foreach (string Line in LinesToAdd)
+						newLines.Add("");
+						foreach (string line in linesToAdd)
 						{
-							NewLines.Add(Line);
+							newLines.Add(line);
 						}
 
-						NewLines.AddRange(ExistingLines.Skip(LineIndex));
+						newLines.AddRange(existingLines.Skip(lineIndex));
 						break;
 					}
 				}
@@ -2339,255 +2339,255 @@ namespace UnrealBuildTool
 					// Right now we make the assumption that if there are 
 					// That will be the place where we add/remove our includes.
 
-					int ContiguousNonIncludeLineCount = 0;
-					bool IsInFirstIncludeBlock = true;
-					int LastSeenIncludeBeforeCode = -1;
-					int FirstForwardDeclareLineIndex = -1;
+					int contiguousNonIncludeLineCount = 0;
+					bool isInFirstIncludeBlock = true;
+					int lastSeenIncludeBeforeCode = -1;
+					int firstForwardDeclareLineIndex = -1;
 
-					foreach (string OldLine in ExistingLines)
+					foreach (string oldLine in existingLines)
 					{
-						ReadOnlySpan<char> OldLineSpan = OldLine.AsSpan().TrimStart();
-						bool StartsWithHash = OldLineSpan.Length > 0 && OldLineSpan[0] == '#';
-						if (StartsWithHash)
+						ReadOnlySpan<char> oldLineSpan = oldLine.AsSpan().TrimStart();
+						bool startsWithHash = oldLineSpan.Length > 0 && oldLineSpan[0] == '#';
+						if (startsWithHash)
 						{
-							OldLineSpan = OldLineSpan.Slice(1).TrimStart();
+							oldLineSpan = oldLineSpan.Slice(1).TrimStart();
 						}
 
-						bool IsInclude = StartsWithHash && OldLineSpan.StartsWith("include");
+						bool isInclude = startsWithHash && oldLineSpan.StartsWith("include");
 
-						string OldLineTrimmedStart = OldLine.TrimStart();
+						string oldLineTrimmedStart = oldLine.TrimStart();
 
-						if (!IsInclude)
+						if (!isInclude)
 						{
-							if (IsInFirstIncludeBlock)
+							if (isInFirstIncludeBlock)
 							{
-								if (!String.IsNullOrEmpty(OldLineTrimmedStart))
+								if (!String.IsNullOrEmpty(oldLineTrimmedStart))
 								{
-									++ContiguousNonIncludeLineCount;
+									++contiguousNonIncludeLineCount;
 								}
-								if (LastSeenIncludeBeforeCode != -1 && ContiguousNonIncludeLineCount > 10)
+								if (lastSeenIncludeBeforeCode != -1 && contiguousNonIncludeLineCount > 10)
 								{
-									IsInFirstIncludeBlock = false;
+									isInFirstIncludeBlock = false;
 								}
-								if (OldLineTrimmedStart.StartsWith("#if", StringComparison.Ordinal))
+								if (oldLineTrimmedStart.StartsWith("#if", StringComparison.Ordinal))
 								{
 									// This logic is a bit shaky but handle the situations where file starts with #if and ends with #endif
-									if (LastSeenIncludeBeforeCode != -1)
+									if (lastSeenIncludeBeforeCode != -1)
 									{
-										IsInFirstIncludeBlock = false;
+										isInFirstIncludeBlock = false;
 									}
 								}
 
 								// This need to be inside "IsInFirstIncludeBlock" check because some files have forward declares far down in the file
-								if (FirstForwardDeclareLine == OldLine)
+								if (firstForwardDeclareLine == oldLine)
 								{
-									FirstForwardDeclareLineIndex = NewLines.Count;
+									firstForwardDeclareLineIndex = newLines.Count;
 								}
 							}
 
-							NewLines.Add(OldLine);
+							newLines.Add(oldLine);
 							continue;
 						}
 
-						ContiguousNonIncludeLineCount = 0;
+						contiguousNonIncludeLineCount = 0;
 
-						if (!LinesToRemove.ContainsKey(OldLine))
+						if (!linesToRemove.ContainsKey(oldLine))
 						{
 							// If we find #include SOME_DEFINE we assume that should be last and "end" the include block with that
-							if (!OldLineTrimmedStart.Contains('\"', StringComparison.Ordinal) && !OldLineTrimmedStart.Contains('<', StringComparison.Ordinal))
+							if (!oldLineTrimmedStart.Contains('\"', StringComparison.Ordinal) && !oldLineTrimmedStart.Contains('<', StringComparison.Ordinal))
 							{
-								IsInFirstIncludeBlock = false;
+								isInFirstIncludeBlock = false;
 							}
-							else if (LinesToAdd.Count != 0 && (!IsCpp || LastSeenIncludeBeforeCode != -1))
+							else if (linesToAdd.Count != 0 && (!isCpp || lastSeenIncludeBeforeCode != -1))
 							{
-								string LineToAdd = LinesToAdd.First();
-								if (String.Compare(LineToAdd, OldLine, StringComparison.Ordinal) < 0)
+								string lineToAdd = linesToAdd.First();
+								if (String.Compare(lineToAdd, oldLine, StringComparison.Ordinal) < 0)
 								{
-									NewLines.Add(LineToAdd);
-									LinesToAdd.Remove(LineToAdd);
+									newLines.Add(lineToAdd);
+									linesToAdd.Remove(lineToAdd);
 								}
 							}
 
-							NewLines.Add(OldLine);
+							newLines.Add(oldLine);
 						}
 						else
 						{
-							FirstForwardDeclareLineIndex = -1; // This should never happen, but just in case, reset since lines have changed
-							LinesRemoved.Add(OldLine);
+							firstForwardDeclareLineIndex = -1; // This should never happen, but just in case, reset since lines have changed
+							linesRemoved.Add(oldLine);
 						}
 
-						if (IsInFirstIncludeBlock)
+						if (isInFirstIncludeBlock)
 						{
-							LastSeenIncludeBeforeCode = NewLines.Count - 1;
+							lastSeenIncludeBeforeCode = newLines.Count - 1;
 						}
 					}
 
-					if (LinesToAdd.Count > 0)
+					if (linesToAdd.Count > 0)
 					{
-						if (LastSeenIncludeBeforeCode == -1)
+						if (lastSeenIncludeBeforeCode == -1)
 						{
-							throw new IWYUUnsupportedFormattingException($"Code structure to complicated for IWYU to update {Info.File}. Definitions before includes?");
+							throw new IWYUUnsupportedFormattingException($"Code structure to complicated for IWYU to update {info.File}. Definitions before includes?");
 						}
-						int InsertPos = LastSeenIncludeBeforeCode + 1;
-						if (NewLines[LastSeenIncludeBeforeCode].Contains(".generated.h", StringComparison.Ordinal) || NewLines[LastSeenIncludeBeforeCode].Contains(".gen.h", StringComparison.Ordinal))
+						int insertPos = lastSeenIncludeBeforeCode + 1;
+						if (newLines[lastSeenIncludeBeforeCode].Contains(".generated.h", StringComparison.Ordinal) || newLines[lastSeenIncludeBeforeCode].Contains(".gen.h", StringComparison.Ordinal))
 						{
-							--InsertPos;
+							--insertPos;
 						}
 
-						NewLines.InsertRange(InsertPos, LinesToAdd);
-						LastSeenIncludeBeforeCode += LinesToAdd.Count;
+						newLines.InsertRange(insertPos, linesToAdd);
+						lastSeenIncludeBeforeCode += linesToAdd.Count;
 
-						if (FirstForwardDeclareLineIndex != -1 && FirstForwardDeclareLineIndex > LastSeenIncludeBeforeCode)
+						if (firstForwardDeclareLineIndex != -1 && firstForwardDeclareLineIndex > lastSeenIncludeBeforeCode)
 						{
-							FirstForwardDeclareLineIndex += LinesToAdd.Count;
+							firstForwardDeclareLineIndex += linesToAdd.Count;
 						}
 					}
 
-					if (ForwardDeclarationsToAdd.Count > 0)
+					if (forwardDeclarationsToAdd.Count > 0)
 					{
 						// TODO: Need to make sure we are not in #if/#endif
 
-						int InsertPos;
-						if (FirstForwardDeclareLineIndex == -1)
+						int insertPos;
+						if (firstForwardDeclareLineIndex == -1)
 						{
-							InsertPos = LastSeenIncludeBeforeCode + 1;
-							if (!String.IsNullOrEmpty(NewLines[InsertPos]))
+							insertPos = lastSeenIncludeBeforeCode + 1;
+							if (!String.IsNullOrEmpty(newLines[insertPos]))
 							{
-								NewLines.Insert(InsertPos++, "");
+								newLines.Insert(insertPos++, "");
 							}
-							NewLines.Insert(InsertPos + 1, "");
+							newLines.Insert(insertPos + 1, "");
 						}
 						else
 						{
-							InsertPos = FirstForwardDeclareLineIndex;
+							insertPos = firstForwardDeclareLineIndex;
 						}
-						NewLines.InsertRange(InsertPos + 1, ForwardDeclarationsToAdd);
+						newLines.InsertRange(insertPos + 1, forwardDeclarationsToAdd);
 					}
 				}
 
 				// If file is public, in engine and we have a deprecation tag set we will 
 				// add a deprecated include scope at the end of the file (unless scope already exists, then we'll add it inside that)
-				string EngineDir = Unreal.EngineDirectory.FullName.Replace('\\', '/');
-				if (!(Info.IsPrivate || IsInternal) && Info.File.StartsWith(EngineDir, StringComparison.Ordinal) && !String.IsNullOrEmpty(HeaderDeprecationTag))
+				string engineDir = Unreal.EngineDirectory.FullName.Replace('\\', '/');
+				if (!(info.IsPrivate || isInternal) && info.File.StartsWith(engineDir, StringComparison.Ordinal) && !String.IsNullOrEmpty(HeaderDeprecationTag))
 				{
-					Dictionary<string, string> PrintableToFull = [];
-					foreach (IWYUIncludeEntry Seen in Info.IncludesSeenInFile)
+					Dictionary<string, string> printableToFull = [];
+					foreach (IWYUIncludeEntry seen in info.IncludesSeenInFile)
 					{
-						PrintableToFull.TryAdd(Seen.Printable, Seen.Full);
+						printableToFull.TryAdd(seen.Printable, seen.Full);
 					}
 
 					// Remove the includes in LinesRemoved
-					LinesRemoved.RemoveWhere(Line =>
+					linesRemoved.RemoveWhere(line =>
 					{
-						ReadOnlySpan<char> IncludeSpan = Line.AsSpan(8).TrimStart();
-						char LeadingIncludeChar = IncludeSpan[0];
-						if (LeadingIncludeChar != '"' && LeadingIncludeChar != '<')
+						ReadOnlySpan<char> includeSpan = line.AsSpan(8).TrimStart();
+						char leadingIncludeChar = includeSpan[0];
+						if (leadingIncludeChar != '"' && leadingIncludeChar != '<')
 						{
 							return false;
 						}
-						int Index = IncludeSpan.Slice(1).IndexOf(LeadingIncludeChar == '"' ? '"' : '>');
-						if (Index == -1)
+						int index = includeSpan.Slice(1).IndexOf(leadingIncludeChar == '"' ? '"' : '>');
+						if (index == -1)
 						{
 							return false;
 						}
-						IncludeSpan = IncludeSpan.Slice(1, Index);
-						string? Full;
-						if (!PrintableToFull.TryGetValue(IncludeSpan.ToString(), out Full))
+						includeSpan = includeSpan.Slice(1, index);
+						string? full;
+						if (!printableToFull.TryGetValue(includeSpan.ToString(), out full))
 						{
 							return false;
 						}
 
-						return Info.TransitiveIncludes.Contains(Full);
+						return info.TransitiveIncludes.Contains(full);
 					});
 
-					if (LinesRemoved.Count > 0)
+					if (linesRemoved.Count > 0)
 					{
-						int IndexOfDeprecateScope = -1;
-						string Match = "#if " + HeaderDeprecationTag;
-						for (int I = NewLines.Count - 1; I != 0; --I)
+						int indexOfDeprecateScope = -1;
+						string match = "#if " + HeaderDeprecationTag;
+						for (int i = newLines.Count - 1; i != 0; --i)
 						{
-							if (NewLines[I] == Match)
+							if (newLines[i] == match)
 							{
-								IndexOfDeprecateScope = I + 1;
+								indexOfDeprecateScope = i + 1;
 								break;
 							}
 						}
 
-						if (IndexOfDeprecateScope == -1)
+						if (indexOfDeprecateScope == -1)
 						{
-							NewLines.Add("");
-							NewLines.Add(Match);
-							IndexOfDeprecateScope = NewLines.Count;
-							NewLines.Add("#endif");
+							newLines.Add("");
+							newLines.Add(match);
+							indexOfDeprecateScope = newLines.Count;
+							newLines.Add("#endif");
 						}
 						else
 						{
 							// Scan the already added includes to prevent additional adds.
-							int EndIndex = IndexOfDeprecateScope;
-							while (EndIndex < NewLines.Count && NewLines[EndIndex] != "#endif")
+							int endIndex = indexOfDeprecateScope;
+							while (endIndex < newLines.Count && newLines[endIndex] != "#endif")
 							{
-								LinesRemoved.Remove(NewLines[EndIndex]);
-								EndIndex++;
+								linesRemoved.Remove(newLines[endIndex]);
+								endIndex++;
 							}
 						}
 
-						NewLines.InsertRange(IndexOfDeprecateScope, LinesRemoved);
+						newLines.InsertRange(indexOfDeprecateScope, linesRemoved);
 					}
 				}
-				lock (UpdatedFiles)
+				lock (updatedFiles)
 				{
-					UpdatedFiles.Add(new(Info, NewLines));
+					updatedFiles.Add(new(info, newLines));
 				}
 			}
 
-			Parallel2.ForEach(Infos.Values, Info =>
+			Parallel2.ForEach(infos.Values, info =>
 			{
 				try
 				{
-					UpdateFile(Info);
+					UpdateFile(info);
 				}
 				catch (IWYUUnsupportedFormattingException ex)
 				{
-					Logger.LogError(ex, "{Message}", ex.Message);
-					Interlocked.Exchange(ref ProcessSuccess, 0);
+					logger.LogError(ex, "{Message}", ex.Message);
+					Interlocked.Exchange(ref processSuccess, 0);
 				}
 				catch (Exception ex)
 				{
-					Logger.LogError(ex, "Exception while processing {File} {Exception}", Info.File, ex.ToString());
-					Interlocked.Exchange(ref ProcessSuccess, 0);
+					logger.LogError(ex, "Exception while processing {File} {Exception}", info.File, ex.ToString());
+					Interlocked.Exchange(ref processSuccess, 0);
 				}
 			});
 
 			// Sort for determinism.
-			UpdatedFiles.Sort((a, b) => String.CompareOrdinal(a.Item1.File, b.Item1.File));
+			updatedFiles.Sort((a, b) => String.CompareOrdinal(a.Item1.File, b.Item1.File));
 
 			// Something went wrong processing code files.
-			if (ProcessSuccess == 0)
+			if (processSuccess == 0)
 			{
 				return -1;
 			}
 
-			Logger.LogInformation(
+			logger.LogInformation(
 				"Parsed {FilesParseCount} and updated {UpdatedFilesCount} files (Found {OutOfDateCount} .iwyu files out of date)",
-				FilesParseCount,
-				UpdatedFiles.Count,
-				OutOfDateCount);
+				filesParseCount,
+				updatedFiles.Count,
+				outOfDateCount);
 
-			Logger.LogInformation(
+			logger.LogInformation(
 				"IWYU stats: {UpdatedFilesCount} files to update ({HeadersUpdated} headers, {CppsUpdated} cpps), {IncludesRemoved} includes to remove ({IncludesRemovedTransitive} transitively included), {IncludesAdded} includes to add, {ForwardDeclarationsAdded} forward declarations to add, net {NetIncludes} includes",
-				StatHeadersUpdated + StatCppsUpdated,
-				StatHeadersUpdated,
-				StatCppsUpdated,
-				StatIncludesRemoved,
-				StatIncludesRemovedTransitive,
-				StatIncludesAdded,
-				StatForwardDeclarationsAdded,
-				StatIncludesAdded - StatIncludesRemoved);
+				statHeadersUpdated + statCppsUpdated,
+				statHeadersUpdated,
+				statCppsUpdated,
+				statIncludesRemoved,
+				statIncludesRemovedTransitive,
+				statIncludesAdded,
+				statForwardDeclarationsAdded,
+				statIncludesAdded - statIncludesRemoved);
 
 			// Wooohoo, all files are up-to-date
-			if (UpdatedFiles.Count == 0)
+			if (updatedFiles.Count == 0)
 			{
-				Logger.LogInformation($"All files are up to date!");
+				logger.LogInformation($"All files are up to date!");
 				return 0;
 			}
 
@@ -2597,94 +2597,94 @@ namespace UnrealBuildTool
 			{
 				foreach (KeyValuePair<string, List<string>> kv in sortedLog)
 				{
-					Logger.LogInformation("{File}", kv.Key);
+					logger.LogInformation("{File}", kv.Key);
 					foreach (string line in kv.Value)
 					{
-						Logger.LogInformation("{Line}", line);
+						logger.LogInformation("{Line}", line);
 					}
 
-					Logger.LogInformation("");
+					logger.LogInformation("");
 				}
 				return 0;
 			}
 
-			List<Process> P4Processes = [];
+			List<Process> p4Processes = [];
 
-			void AddP4Process(string Arguments)
+			void AddP4Process(string arguments)
 			{
-				Process Process = new();
-				Process.StartInfo.WindowStyle = ProcessWindowStyle.Hidden;
-				Process.StartInfo.CreateNoWindow = true;
-				Process.StartInfo.FileName = OperatingSystem.IsWindows() ? "p4.exe" : "p4";
-				Process.StartInfo.Arguments = Arguments;
-				Process.Start();
-				P4Processes.Add(Process);
+				Process process = new();
+				process.StartInfo.WindowStyle = ProcessWindowStyle.Hidden;
+				process.StartInfo.CreateNoWindow = true;
+				process.StartInfo.FileName = OperatingSystem.IsWindows() ? "p4.exe" : "p4";
+				process.StartInfo.Arguments = arguments;
+				process.Start();
+				p4Processes.Add(process);
 			}
 
 			bool WaitForP4()
 			{
-				bool P4Success = true;
-				foreach (Process P4Process in P4Processes)
+				bool p4Success = true;
+				foreach (Process p4Process in p4Processes)
 				{
-					P4Process.WaitForExit();
-					if (P4Process.ExitCode != 0)
+					p4Process.WaitForExit();
+					if (p4Process.ExitCode != 0)
 					{
-						P4Success = false;
-						Logger.LogError("p4 edit failed - {P4Arguments}", P4Process.StartInfo.Arguments);
+						p4Success = false;
+						logger.LogError("p4 edit failed - {P4Arguments}", p4Process.StartInfo.Arguments);
 					}
-					P4Process.Close();
+					p4Process.Close();
 				}
-				P4Processes.Clear();
-				return P4Success;
+				p4Processes.Clear();
+				return p4Success;
 			}
 
 			if (!bNoP4)
 			{
-				List<IWYUInfo> ReadOnlyFileInfos = [];
-				foreach ((IWYUInfo Info, List<string> NewLines) in UpdatedFiles)
+				List<IWYUInfo> readOnlyFileInfos = [];
+				foreach ((IWYUInfo info, List<string> newLines) in updatedFiles)
 				{
-					if (new FileInfo(Info.File).IsReadOnly)
+					if (new FileInfo(info.File).IsReadOnly)
 					{
-						ReadOnlyFileInfos.Add(Info);
+						readOnlyFileInfos.Add(info);
 					}
 				}
 
-				if (ReadOnlyFileInfos.Count > 0)
+				if (readOnlyFileInfos.Count > 0)
 				{
 					// Check out files in batches. This can go quite crazy if there are lots of files.
 					// Should probably revisit this code to prevent 100s of p4 processes to start at once
-					Logger.LogInformation("Opening {ReadOnlyCount} files for edit in P4...", ReadOnlyFileInfos.Count);
-					int ShowCount = 8;
-					foreach (IWYUInfo Info in ReadOnlyFileInfos)
+					logger.LogInformation("Opening {ReadOnlyCount} files for edit in P4...", readOnlyFileInfos.Count);
+					int showCount = 8;
+					foreach (IWYUInfo info in readOnlyFileInfos)
 					{
-						Logger.LogInformation("   edit {IWYUFilePath}", Info.File);
-						if (--ShowCount == 0)
+						logger.LogInformation("   edit {IWYUFilePath}", info.File);
+						if (--showCount == 0)
 						{
 							break;
 						}
 					}
-					if (ReadOnlyFileInfos.Count > 5)
+					if (readOnlyFileInfos.Count > 5)
 					{
-						Logger.LogInformation("   ... and {RemainingReadOnlyCount} more.", ReadOnlyFileInfos.Count - 5);
+						logger.LogInformation("   ... and {RemainingReadOnlyCount} more.", readOnlyFileInfos.Count - 5);
 					}
 
-					StringBuilder P4Arguments = new();
-					int BatchSize = 10;
-					int BatchCount = 0;
-					int Index = 0;
-					foreach (IWYUInfo Info in ReadOnlyFileInfos)
+					StringBuilder p4Arguments = new();
+					int batchSize = 10;
+					int batchCount = 0;
+					int index = 0;
+					foreach (IWYUInfo info in readOnlyFileInfos)
 					{
-						if (!SkippedFiles.Contains(Info.Source!))
+						if (!skippedFiles.Contains(info.Source!))
 						{
-							P4Arguments.Append(" \"").Append(Info.File).Append('\"');
-							++BatchCount;
+							p4Arguments.Append(" \"").Append(info.File).Append('\"');
+							++batchCount;
 						}
-						++Index;
-						if (BatchCount == BatchSize || Index == ReadOnlyFileInfos.Count)
+						++index;
+						if (batchCount == batchSize || index == readOnlyFileInfos.Count)
 						{
-							AddP4Process($"edit{P4Arguments}");
-							P4Arguments.Clear();
-							BatchCount = 0;
+							AddP4Process($"edit{p4Arguments}");
+							p4Arguments.Clear();
+							batchCount = 0;
 						}
 					}
 
@@ -2696,27 +2696,27 @@ namespace UnrealBuildTool
 				}
 			}
 
-			bool WriteSuccess = true;
-			Logger.LogInformation("Writing {WriteCount} files to disk...", UpdatedFiles.Count);
+			bool writeSuccess = true;
+			logger.LogInformation("Writing {WriteCount} files to disk...", updatedFiles.Count);
 
-			foreach ((IWYUInfo Info, List<string> NewLines) in UpdatedFiles)
+			foreach ((IWYUInfo info, List<string> newLines) in updatedFiles)
 			{
-				if (SkippedFiles.Contains(Info.Source!))
+				if (skippedFiles.Contains(info.Source!))
 				{
 					continue;
 				}
 
 				try
 				{
-					File.WriteAllLines(Info.File, NewLines);
+					File.WriteAllLines(info.File, newLines);
 				}
 				catch (Exception e)
 				{
-					Logger.LogError("Failed to write {IWYUFilePath}: {Message} - File will be reverted", Info.File, e.Message);
-					SkippedFiles.Add(Info.Source!); // In case other entries from same file is queued
+					logger.LogError("Failed to write {IWYUFilePath}: {Message} - File will be reverted", info.File, e.Message);
+					skippedFiles.Add(info.Source!); // In case other entries from same file is queued
 
-					AddP4Process($"revert {String.Join(' ', Info.Source!.Files.Select(f => f.File))}");
-					WriteSuccess = false;
+					AddP4Process($"revert {String.Join(' ', info.Source!.Files.Select(f => f.File))}");
+					writeSuccess = false;
 				}
 			}
 
@@ -2726,150 +2726,150 @@ namespace UnrealBuildTool
 				return -1;
 			}
 
-			if (!WriteSuccess)
+			if (!writeSuccess)
 			{
 				return -1;
 			}
 
-			Logger.LogInformation($"Done!");
+			logger.LogInformation($"Done!");
 			return 0;
 		}
 
 		/// <summary>
 		/// Calculate all indirect transitive includes for a file. This list contains does not contain itself and will handle circular dependencies
 		/// </summary>
-		static void CalculateTransitive(IWYUInfo Root, IWYUInfo Info, HashSet<string> TransitiveIncludes, HashSet<string>? TransitiveForwardDeclarations, bool UseSeenIncludes, bool bSkipPendingRemovals)
+		static void CalculateTransitive(IWYUInfo root, IWYUInfo info, HashSet<string> transitiveIncludes, HashSet<string>? transitiveForwardDeclarations, bool useSeenIncludes, bool bSkipPendingRemovals)
 		{
-			List<IWYUIncludeEntry> Includes = UseSeenIncludes ? Info.IncludesSeenInFile : Info.Includes;
-			foreach (IWYUIncludeEntry Include in Includes)
+			List<IWYUIncludeEntry> includes = useSeenIncludes ? info.IncludesSeenInFile : info.Includes;
+			foreach (IWYUIncludeEntry include in includes)
 			{
-				string Key = Include.Full;
+				string key = include.Full;
 
 				// Skip includes this pass will delete, so one file is never promised a header another file is losing.
-				if (bSkipPendingRemovals && Info.bRewrittenThisPass && !Info.RecommendedIncludePaths.Contains(Key))
+				if (bSkipPendingRemovals && info.bRewrittenThisPass && !info.RecommendedIncludePaths.Contains(key))
 				{
 					continue;
 				}
 
-				if (TransitiveIncludes.Contains(Key) || Include.Resolved == Root)
+				if (transitiveIncludes.Contains(key) || include.Resolved == root)
 				{
 					continue;
 				}
 
-				TransitiveIncludes.Add(Key);
-				if (Include.Resolved != null)
+				transitiveIncludes.Add(key);
+				if (include.Resolved != null)
 				{
-					CalculateTransitive(Root, Include.Resolved, TransitiveIncludes, TransitiveForwardDeclarations, UseSeenIncludes, bSkipPendingRemovals);
+					CalculateTransitive(root, include.Resolved, transitiveIncludes, transitiveForwardDeclarations, useSeenIncludes, bSkipPendingRemovals);
 				}
 			}
 
-			if (TransitiveForwardDeclarations == null)
+			if (transitiveForwardDeclarations == null)
 			{
 				return;
 			}
 
-			foreach (IWYUForwardEntry ForwardDeclaration in Info.ForwardDeclarations)
+			foreach (IWYUForwardEntry forwardDeclaration in info.ForwardDeclarations)
 			{
 				// A not-present entry is a declaration this file needs, not one it supplies.
-				if (ForwardDeclaration.Present)
+				if (forwardDeclaration.Present)
 				{
-					TransitiveForwardDeclarations.Add(ForwardDeclaration.Printable);
+					transitiveForwardDeclarations.Add(forwardDeclaration.Printable);
 				}
 			}
 		}
 
-		private static int CompareFiles(Dictionary<string, IWYUInfo> Infos, HashSet<string> ValidPaths, Dictionary<string, UEBuildModule> PathToModule, Dictionary<string, UEBuildModule> NameToModule, string PlatformHeaderName, ILogger Logger)
+		private static int CompareFiles(Dictionary<string, IWYUInfo> infos, HashSet<string> validPaths, Dictionary<string, UEBuildModule> pathToModule, Dictionary<string, UEBuildModule> nameToModule, string platformHeaderName, ILogger logger)
 		{
-			Logger.LogInformation($"Comparing code files...");
+			logger.LogInformation($"Comparing code files...");
 
-			Dictionary<string, IWYUInfo> SkippedHeaders = [];
+			Dictionary<string, IWYUInfo> skippedHeaders = [];
 
-			Logger.LogInformation($"Parsing seen headers not supporting being compiled...");
-			Parallel2.ForEach(Infos.Values, Info =>
+			logger.LogInformation($"Parsing seen headers not supporting being compiled...");
+			Parallel2.ForEach(infos.Values, info =>
 			{
-				foreach (IWYUIncludeEntry Include in Info.IncludesSeenInFile)
+				foreach (IWYUIncludeEntry include in info.IncludesSeenInFile)
 				{
-					if (Include.Resolved == null)
+					if (include.Resolved == null)
 					{
-						if (!Infos.TryGetValue(Include.Full, out Include.Resolved))
+						if (!infos.TryGetValue(include.Full, out include.Resolved))
 						{
-							lock (SkippedHeaders)
+							lock (skippedHeaders)
 							{
-								if (!SkippedHeaders.TryGetValue(Include.Full, out Include.Resolved))
+								if (!skippedHeaders.TryGetValue(include.Full, out include.Resolved))
 								{
-									IWYUInfo NewInfo = new();
-									Include.Resolved = NewInfo;
-									NewInfo.File = Include.Full;
-									SkippedHeaders.Add(Include.Full, NewInfo);
+									IWYUInfo newInfo = new();
+									include.Resolved = newInfo;
+									newInfo.File = include.Full;
+									skippedHeaders.Add(include.Full, newInfo);
 								}
 							}
 						}
 					}
 				}
 			});
-			ParseSkippedHeaders(SkippedHeaders, Infos, PathToModule, NameToModule, PlatformHeaderName);
+			ParseSkippedHeaders(skippedHeaders, infos, pathToModule, nameToModule, platformHeaderName);
 
 			//List<ValueTuple<float, IWYUInfo>> RatioList = new();
 
-			ConcurrentDictionary<string, long> AllSeenIncludes = new();
+			ConcurrentDictionary<string, long> allSeenIncludes = new();
 
-			List<ValueTuple<IWYUInfo, HashSet<string>>> InfosToCompare = [];
+			List<ValueTuple<IWYUInfo, HashSet<string>>> infosToCompare = [];
 
-			Logger.LogInformation($"Generating transitive seen include lists...");
-			Parallel2.ForEach(Infos.Values, Info =>
+			logger.LogInformation($"Generating transitive seen include lists...");
+			Parallel2.ForEach(infos.Values, info =>
 			{
-				if (!IsValidForUpdate(Info, ValidPaths, false) || Info.File.EndsWith(".h", StringComparison.Ordinal))
+				if (!IsValidForUpdate(info, validPaths, false) || info.File.EndsWith(".h", StringComparison.Ordinal))
 				{
 					return;
 				}
 
-				HashSet<string> SeenTransitiveIncludes = [];
-				CalculateTransitive(Info, Info, SeenTransitiveIncludes, null, true, false);
+				HashSet<string> seenTransitiveIncludes = [];
+				CalculateTransitive(info, info, seenTransitiveIncludes, null, true, false);
 
-				lock (InfosToCompare)
+				lock (infosToCompare)
 				{
-					InfosToCompare.Add(new(Info, SeenTransitiveIncludes));
+					infosToCompare.Add(new(info, seenTransitiveIncludes));
 				}
 
-				foreach (string Include in SeenTransitiveIncludes.Union(Info.TransitiveIncludes))
+				foreach (string include in seenTransitiveIncludes.Union(info.TransitiveIncludes))
 				{
-					AllSeenIncludes.TryAdd(Include, 0);
+					allSeenIncludes.TryAdd(include, 0);
 				}
 			});
 
-			ConcurrentDictionary<string, long> FileToSize = new(AllSeenIncludes);
+			ConcurrentDictionary<string, long> fileToSize = new(allSeenIncludes);
 
-			Logger.LogInformation($"Reading file sizes...");
-			Parallel2.ForEach(AllSeenIncludes, Info =>
+			logger.LogInformation($"Reading file sizes...");
+			Parallel2.ForEach(allSeenIncludes, info =>
 			{
-				FileToSize[Info.Key] = (new FileInfo(Info.Key)).Length;
+				fileToSize[info.Key] = (new FileInfo(info.Key)).Length;
 			});
 
-			Logger.LogInformation($"Calculate total amount of bytes included per file...");
-			List<ValueTuple<long, IWYUInfo>> ByteSizeDiffList = [];
-			Parallel2.ForEach(InfosToCompare, Kvp =>
+			logger.LogInformation($"Calculate total amount of bytes included per file...");
+			List<ValueTuple<long, IWYUInfo>> byteSizeDiffList = [];
+			Parallel2.ForEach(infosToCompare, kvp =>
 			{
-				long OptimizedSize = 0;
-				long SeenSize = 0;
-				foreach (string Include in Kvp.Item1.TransitiveIncludes)
+				long optimizedSize = 0;
+				long seenSize = 0;
+				foreach (string include in kvp.Item1.TransitiveIncludes)
 				{
-					OptimizedSize += FileToSize[Include];
+					optimizedSize += fileToSize[include];
 				}
 
-				foreach (string? Include in Kvp.Item2)
+				foreach (string? include in kvp.Item2)
 				{
-					SeenSize += FileToSize[Include];
+					seenSize += fileToSize[include];
 				}
 
-				long Diff = SeenSize - OptimizedSize;
-				lock (ByteSizeDiffList)
+				long diff = seenSize - optimizedSize;
+				lock (byteSizeDiffList)
 				{
-					ByteSizeDiffList.Add(new(Diff, Kvp.Item1));
+					byteSizeDiffList.Add(new(diff, kvp.Item1));
 				}
 			});
 
 			// List.Sort is unstable, so add a tiebreaker for determinism.
-			ByteSizeDiffList.Sort((a, b) =>
+			byteSizeDiffList.Sort((a, b) =>
 			{
 				if (a.Item1 == b.Item1)
 				{
@@ -2884,169 +2884,169 @@ namespace UnrealBuildTool
 				return -1;
 			});
 
-			int PrintCount = 20;
+			int printCount = 20;
 
-			Logger.LogInformation("");
-			Logger.LogInformation("Top {PrintCount} most reduction in bytes parsed by compiler frontend", PrintCount);
-			Logger.LogInformation("----------------------------------------------------------");
-			int End = Math.Min(20, ByteSizeDiffList.Count);
+			logger.LogInformation("");
+			logger.LogInformation("Top {PrintCount} most reduction in bytes parsed by compiler frontend", printCount);
+			logger.LogInformation("----------------------------------------------------------");
+			int end = Math.Min(20, byteSizeDiffList.Count);
 
-			int LongestName = 0;
-			for (int I = 0; I != End; ++I)
+			int longestName = 0;
+			for (int i = 0; i != end; ++i)
 			{
-				IWYUInfo File = ByteSizeDiffList[I].Item2;
-				LongestName = Math.Max(LongestName, Path.GetFileName(File.File).Length);
+				IWYUInfo file = byteSizeDiffList[i].Item2;
+				longestName = Math.Max(longestName, Path.GetFileName(file.File).Length);
 			}
 
-			for (int I = 0; I != End; ++I)
+			for (int i = 0; i != end; ++i)
 			{
-				long Saved = ByteSizeDiffList[I].Item1;
-				IWYUInfo File = ByteSizeDiffList[I].Item2;
-				long OptimizedSize = 0;
-				foreach (string Include in File.TransitiveIncludes)
+				long saved = byteSizeDiffList[i].Item1;
+				IWYUInfo file = byteSizeDiffList[i].Item2;
+				long optimizedSize = 0;
+				foreach (string include in file.TransitiveIncludes)
 				{
-					OptimizedSize += FileToSize[Include];
+					optimizedSize += fileToSize[include];
 				}
 
-				float Percent = 100.0f - (((float)OptimizedSize) / (OptimizedSize + Saved) * 100.0f);
-				string Name = Path.GetFileName(File.File);
-				Logger.LogInformation(
+				float percent = 100.0f - (((float)optimizedSize) / (optimizedSize + saved) * 100.0f);
+				string name = Path.GetFileName(file.File);
+				logger.LogInformation(
 					"{PaddedIWYUFilePath}   {OriginalSize} -> {OptimizedSize}  (Saved {SavedBytes} or {Percent:0.0}%)",
-					Name.PadRight(LongestName),
-					StringUtils.FormatBytesString(OptimizedSize + Saved).PadRight(8),
-					StringUtils.FormatBytesString(OptimizedSize).PadRight(8),
-					StringUtils.FormatBytesString(Saved).PadRight(7),
-					Percent);
+					name.PadRight(longestName),
+					StringUtils.FormatBytesString(optimizedSize + saved).PadRight(8),
+					StringUtils.FormatBytesString(optimizedSize).PadRight(8),
+					StringUtils.FormatBytesString(saved).PadRight(7),
+					percent);
 			}
-			Logger.LogInformation("");
+			logger.LogInformation("");
 
 			DirectoryReference iwyuDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate", "IWYU");
 			Directory.CreateDirectory(iwyuDir.FullName);
 			string resultFile = DirectoryReference.Combine(iwyuDir, "CompareToplist.txt").FullName;
-			File.WriteAllLines(resultFile, ByteSizeDiffList.Take(200).Select(Item => Item.Item2.File));
-			Logger.LogInformation("Sorted top list written to {ResultPath} (Can be used as input to -PathToUpdateFile=<file>)", resultFile);
+			File.WriteAllLines(resultFile, byteSizeDiffList.Take(200).Select(item => item.Item2.File));
+			logger.LogInformation("Sorted top list written to {ResultPath} (Can be used as input to -PathToUpdateFile=<file>)", resultFile);
 			return 0;
 		}
 
-		static void ExportMetadata(string OutputPath, Dictionary<string, IWYUInfo> Infos, Dictionary<string, UEBuildModule> NameToModule, List<string> SystemPaths, TargetDescriptor Target, string DeprecationTag)
+		static void ExportMetadata(string outputPath, Dictionary<string, IWYUInfo> infos, Dictionary<string, UEBuildModule> nameToModule, List<string> systemPaths, TargetDescriptor target, string deprecationTag)
 		{
-			using FileStream Stream = new(OutputPath, FileMode.Create);
-			using Utf8JsonWriter Writer = new(Stream, new JsonWriterOptions { Indented = false });
+			using FileStream stream = new(outputPath, FileMode.Create);
+			using Utf8JsonWriter writer = new(stream, new JsonWriterOptions { Indented = false });
 
-			Writer.WriteStartObject();
+			writer.WriteStartObject();
 
 			// Header
-			Writer.WriteNumber("Version", 1);
-			Writer.WriteString("TargetName", Target.Name);
-			Writer.WriteString("Platform", Target.Platform.ToString());
-			Writer.WriteString("Configuration", Target.Configuration.ToString());
-			Writer.WriteString("EngineDir", Unreal.EngineDirectory.FullName);
-			Writer.WriteString("DeprecationDefine", DeprecationTag);
+			writer.WriteNumber("Version", 1);
+			writer.WriteString("TargetName", target.Name);
+			writer.WriteString("Platform", target.Platform.ToString());
+			writer.WriteString("Configuration", target.Configuration.ToString());
+			writer.WriteString("EngineDir", Unreal.EngineDirectory.FullName);
+			writer.WriteString("DeprecationDefine", deprecationTag);
 
 			// Modules
-			Writer.WriteStartObject("Modules");
-			foreach (KeyValuePair<string, UEBuildModule> Kvp in NameToModule.OrderBy(Kvp => Kvp.Key, StringComparer.Ordinal))
+			writer.WriteStartObject("Modules");
+			foreach (KeyValuePair<string, UEBuildModule> kvp in nameToModule.OrderBy(kvp => kvp.Key, StringComparer.Ordinal))
 			{
-				UEBuildModule Module = Kvp.Value;
-				Writer.WriteStartObject(Kvp.Key);
-				Writer.WriteString(nameof(Module.Name), Module.Name);
-				Writer.WriteString("Directory", Module.ModuleDirectory.FullName);
-				Writer.WriteString("IWYUSupport", Module.Rules.IWYUSupport.ToString());
+				UEBuildModule module = kvp.Value;
+				writer.WriteStartObject(kvp.Key);
+				writer.WriteString(nameof(module.Name), module.Name);
+				writer.WriteString("Directory", module.ModuleDirectory.FullName);
+				writer.WriteString("IWYUSupport", module.Rules.IWYUSupport.ToString());
 
-				Writer.WriteStartArray("PublicDependencies");
-				foreach (string Dep in Module.Rules.PublicDependencyModuleNames)
+				writer.WriteStartArray("PublicDependencies");
+				foreach (string dep in module.Rules.PublicDependencyModuleNames)
 				{
-					Writer.WriteStringValue(Dep);
+					writer.WriteStringValue(dep);
 				}
-				Writer.WriteEndArray();
+				writer.WriteEndArray();
 
-				Writer.WriteStartArray("PrivateDependencies");
-				foreach (string Dep in Module.Rules.PrivateDependencyModuleNames)
+				writer.WriteStartArray("PrivateDependencies");
+				foreach (string dep in module.Rules.PrivateDependencyModuleNames)
 				{
-					Writer.WriteStringValue(Dep);
+					writer.WriteStringValue(dep);
 				}
-				Writer.WriteEndArray();
+				writer.WriteEndArray();
 
-				Writer.WriteEndObject();
+				writer.WriteEndObject();
 			}
-			Writer.WriteEndObject();
+			writer.WriteEndObject();
 
 			// Files
-			Writer.WriteStartObject("Files");
-			foreach (KeyValuePair<string, IWYUInfo> Kvp in Infos.OrderBy(Kvp => Kvp.Key, StringComparer.Ordinal))
+			writer.WriteStartObject("Files");
+			foreach (KeyValuePair<string, IWYUInfo> kvp in infos.OrderBy(kvp => kvp.Key, StringComparer.Ordinal))
 			{
-				IWYUInfo Info = Kvp.Value;
-				Writer.WriteStartObject(Kvp.Key);
-				Writer.WriteString("File", Info.File);
-				Writer.WriteString("Module", Info.Module?.Name ?? "");
-				Writer.WriteBoolean("IsCpp", Info.IsCpp);
+				IWYUInfo info = kvp.Value;
+				writer.WriteStartObject(kvp.Key);
+				writer.WriteString("File", info.File);
+				writer.WriteString("Module", info.Module?.Name ?? "");
+				writer.WriteBoolean("IsCpp", info.IsCpp);
 
 				// Includes (IWYU recommended). Sorted for determinism.
-				Writer.WriteStartArray("Includes");
-				foreach (IWYUIncludeEntry Include in Info.Includes.OrderBy(Include => Include.Full, StringComparer.Ordinal))
+				writer.WriteStartArray("Includes");
+				foreach (IWYUIncludeEntry include in info.Includes.OrderBy(include => include.Full, StringComparer.Ordinal))
 				{
-					Writer.WriteStartObject();
-					Writer.WriteString("Full", Include.Full);
-					Writer.WriteString("Printable", Include.Printable);
-					Writer.WriteStartArray("Reasons");
-					foreach (string Reason in Include.Reasons)
+					writer.WriteStartObject();
+					writer.WriteString("Full", include.Full);
+					writer.WriteString("Printable", include.Printable);
+					writer.WriteStartArray("Reasons");
+					foreach (string reason in include.Reasons)
 					{
-						Writer.WriteStringValue(Reason);
+						writer.WriteStringValue(reason);
 					}
-					Writer.WriteEndArray();
-					Writer.WriteBoolean("System", Include.System);
-					Writer.WriteBoolean("InsideDecl", Include.InsideDecl);
-					Writer.WriteString("ResolvedModule", Include.Resolved?.Module?.Name ?? "");
-					Writer.WriteEndObject();
+					writer.WriteEndArray();
+					writer.WriteBoolean("System", include.System);
+					writer.WriteBoolean("InsideDecl", include.InsideDecl);
+					writer.WriteString("ResolvedModule", include.Resolved?.Module?.Name ?? "");
+					writer.WriteEndObject();
 				}
-				Writer.WriteEndArray();
+				writer.WriteEndArray();
 
 				// Includes seen in file (on disk)
-				Writer.WriteStartArray("IncludesSeenInFile");
-				foreach (IWYUIncludeEntry Seen in Info.IncludesSeenInFile)
+				writer.WriteStartArray("IncludesSeenInFile");
+				foreach (IWYUIncludeEntry seen in info.IncludesSeenInFile)
 				{
-					Writer.WriteStartObject();
-					Writer.WriteString("Full", Seen.Full);
-					Writer.WriteString("Printable", Seen.Printable);
-					Writer.WriteBoolean("System", Seen.System);
-					Writer.WriteEndObject();
+					writer.WriteStartObject();
+					writer.WriteString("Full", seen.Full);
+					writer.WriteString("Printable", seen.Printable);
+					writer.WriteBoolean("System", seen.System);
+					writer.WriteEndObject();
 				}
-				Writer.WriteEndArray();
+				writer.WriteEndArray();
 
 				// Forward declarations
-				Writer.WriteStartArray("ForwardDeclarations");
-				foreach (IWYUForwardEntry Fwd in Info.ForwardDeclarations)
+				writer.WriteStartArray("ForwardDeclarations");
+				foreach (IWYUForwardEntry fwd in info.ForwardDeclarations)
 				{
-					Writer.WriteStartObject();
-					Writer.WriteString("Printable", Fwd.Printable);
-					Writer.WriteBoolean("Present", Fwd.Present);
-					Writer.WriteEndObject();
+					writer.WriteStartObject();
+					writer.WriteString("Printable", fwd.Printable);
+					writer.WriteBoolean("Present", fwd.Present);
+					writer.WriteEndObject();
 				}
-				Writer.WriteEndArray();
+				writer.WriteEndArray();
 
 				// Missing includes
-				Writer.WriteStartArray("MissingIncludes");
-				foreach (IWYUMissingInclude Missing in Info.MissingIncludes)
+				writer.WriteStartArray("MissingIncludes");
+				foreach (IWYUMissingInclude missing in info.MissingIncludes)
 				{
-					Writer.WriteStartObject();
-					Writer.WriteString("Full", Missing.Full);
-					Writer.WriteEndObject();
+					writer.WriteStartObject();
+					writer.WriteString("Full", missing.Full);
+					writer.WriteEndObject();
 				}
-				Writer.WriteEndArray();
+				writer.WriteEndArray();
 
-				Writer.WriteEndObject();
+				writer.WriteEndObject();
 			}
-			Writer.WriteEndObject();
+			writer.WriteEndObject();
 
 			// System paths
-			Writer.WriteStartArray("SystemPaths");
-			foreach (string Path in SystemPaths)
+			writer.WriteStartArray("SystemPaths");
+			foreach (string path in systemPaths)
 			{
-				Writer.WriteStringValue(Path);
+				writer.WriteStringValue(path);
 			}
-			Writer.WriteEndArray();
+			writer.WriteEndArray();
 
-			Writer.WriteEndObject();
+			writer.WriteEndObject();
 		}
 	}
 }

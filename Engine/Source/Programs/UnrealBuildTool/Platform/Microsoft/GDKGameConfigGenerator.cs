@@ -50,15 +50,15 @@ namespace UnrealBuildTool.GDK
 		/// </summary>
 		public static List<string>? Create(UnrealTargetPlatform Platform, ILogger Logger, DirectoryReference InOutputPath, string? InTargetName, FileReference? InProjectFile, IEnumerable<AppXManifestExecutable> InExecutables, bool bDeleteIntermediates = false, FileReference? DLCFile = null, string? DLCPackage = null, string CustomConfig = "", bool NoBootstrapExe = true)
 		{
-			GDKGameConfigGenerator Generator = GDKGameConfigGeneratorFactory.CreateGenerator(Platform, Logger);
-			Generator.DLCFile = DLCFile;
-			Generator.DLCPackage = DLCPackage;
-			Generator.CustomConfig = CustomConfig;
-			Generator.NoBootstrapExe = NoBootstrapExe;
+			GDKGameConfigGenerator generator = GDKGameConfigGeneratorFactory.CreateGenerator(Platform, Logger);
+			generator.DLCFile = DLCFile;
+			generator.DLCPackage = DLCPackage;
+			generator.CustomConfig = CustomConfig;
+			generator.NoBootstrapExe = NoBootstrapExe;
 
-			List<string>? ModifiedFiles = Generator.CreateManifest("MicrosoftGame.config", InOutputPath, InTargetName, InProjectFile, InExecutables);
+			List<string>? modifiedFiles = generator.CreateManifest("MicrosoftGame.config", InOutputPath, InTargetName, InProjectFile, InExecutables);
 
-			return ModifiedFiles;
+			return modifiedFiles;
 		}
 
 		/// <summary>
@@ -66,10 +66,10 @@ namespace UnrealBuildTool.GDK
 		/// </summary>
 		protected virtual XElement GetGame(IEnumerable<AppXManifestExecutable> InExecutables, out string IdentityName)
 		{
-			int ManifestVersion = GetManifestVersion();
+			int manifestVersion = GetManifestVersion();
 
-			XElement Game = new(XName.Get("Game"),
-				new XAttribute("configVersion", ManifestVersion.ToString()),
+			XElement game = new(XName.Get("Game"),
+				new XAttribute("configVersion", manifestVersion.ToString()),
 				GetIdentity(out IdentityName),
 				GetShellVisuals(),
 				GetResources()
@@ -77,57 +77,57 @@ namespace UnrealBuildTool.GDK
 
 			if (!IsDLC)
 			{
-				Game.Add(
+				game.Add(
 					GetExecutableList(InExecutables),
 					GetProtocolList(InExecutables)
 				);
 
-				string? TitleId = GetConfigString("TitleId", null, null);
-				if (TitleId != null && TitleId.Length > 0)
+				string? titleId = GetConfigString("TitleId", null, null);
+				if (titleId != null && titleId.Length > 0)
 				{
-					Game.Add(new XElement(XName.Get("TitleId"), TitleId));
+					game.Add(new XElement(XName.Get("TitleId"), titleId));
 				}
 
-				string? MSAAppId = GetConfigString("MSAAppId", null, null);
-				if (MSAAppId != null && MSAAppId.Length > 0)
+				string? msaAppId = GetConfigString("MSAAppId", null, null);
+				if (msaAppId != null && msaAppId.Length > 0)
 				{
-					Game.Add(new XElement(XName.Get("MSAAppId"), MSAAppId));
+					game.Add(new XElement(XName.Get("MSAAppId"), msaAppId));
 				}
 
-				string? StoreId = GetConfigString("StoreId", null, null);
-				if (StoreId != null && StoreId.Length > 0)
+				string? storeId = GetConfigString("StoreId", null, null);
+				if (storeId != null && storeId.Length > 0)
 				{
-					Game.Add(new XElement(XName.Get("StoreId"), StoreId));
+					game.Add(new XElement(XName.Get("StoreId"), storeId));
 				}
 
 				// The latest guidance from Microsoft says this flag should always be included in the manifest even if it's false, and most titles should keep it false.
 				bool bRequiresXboxLive = GetConfigBool("bRequireXboxLive", null);
-				Game.Add(new XElement(XName.Get("RequiresXboxLive"), bRequiresXboxLive));
+				game.Add(new XElement(XName.Get("RequiresXboxLive"), bRequiresXboxLive));
 
 				bool bUseSimplifiedUserModel = GetConfigBool("bUseSimplifiedUserModel", null);
 				if (bUseSimplifiedUserModel)
 				{
-					Game.Add(new XElement(XName.Get("AdvancedUserModel"), "false"));
+					game.Add(new XElement(XName.Get("AdvancedUserModel"), "false"));
 				}
 			}
 			else
 			{
-				if (DLCConfig!.TryGetValue("StoreId", out string? StoreId) && !String.IsNullOrEmpty(StoreId))
+				if (DLCConfig!.TryGetValue("StoreId", out string? storeId) && !String.IsNullOrEmpty(storeId))
 				{
-					Game.Add(new XElement(XName.Get("StoreId"), StoreId));
+					game.Add(new XElement(XName.Get("StoreId"), storeId));
 				}
 
-				string? OwnerStoreId = GetConfigString("StoreId", null, null);
-				if (OwnerStoreId != null && OwnerStoreId.Length > 0)
+				string? ownerStoreId = GetConfigString("StoreId", null, null);
+				if (ownerStoreId != null && ownerStoreId.Length > 0)
 				{
-					Game.Add(new XElement(XName.Get("AllowedProducts"),
-						new XElement(XName.Get("AllowedProduct"), OwnerStoreId)));
+					game.Add(new XElement(XName.Get("AllowedProducts"),
+						new XElement(XName.Get("AllowedProduct"), ownerStoreId)));
 				}
 
-				Game.Add(new XElement(XName.Get("TargetDeviceFamilyForDLC"), TargetDeviceFamily));
+				game.Add(new XElement(XName.Get("TargetDeviceFamilyForDLC"), TargetDeviceFamily));
 			}
 
-			return Game;
+			return game;
 		}
 
 		/// <summary>
@@ -135,38 +135,38 @@ namespace UnrealBuildTool.GDK
 		/// </summary>
 		protected XElement GetExecutableList(IEnumerable<AppXManifestExecutable> InExecutables)
 		{
-			XElement ExecutableList = new(XName.Get("ExecutableList"));
+			XElement executableList = new(XName.Get("ExecutableList"));
 
 			if (!InExecutables.Any())
 			{
-				return ExecutableList;
+				return executableList;
 			}
 
 			// Need exactly one exe not marked as dev only in manifest.  Most optimized exe gets non-dev.  Dependent on UnrealTargetConfiguration being ordered by optimization level.
-			UnrealTargetConfiguration MaxTargetConfiguration = InExecutables.MaxBy( X => X.Configuration ).Configuration;
-			foreach (AppXManifestExecutable Executable in InExecutables)
+			UnrealTargetConfiguration maxTargetConfiguration = InExecutables.MaxBy( x => x.Configuration ).Configuration;
+			foreach (AppXManifestExecutable executable in InExecutables)
 			{
-				XElement ExecutableElement = GetExecutable(Executable, Executable.Configuration != MaxTargetConfiguration);
-				ExecutableList.Add(ExecutableElement);
+				XElement executableElement = GetExecutable(executable, executable.Configuration != maxTargetConfiguration);
+				executableList.Add(executableElement);
 			}
 
-			return ExecutableList;
+			return executableList;
 		}
 
-		private string GetAppId(UnrealTargetConfiguration InTargetConfig, UnrealArch? InArchitecture)
+		private string GetAppId(UnrealTargetConfiguration inTargetConfig, UnrealArch? inArchitecture)
 		{
-			bool bIsDevBuild = (InTargetConfig != UnrealTargetConfiguration.Shipping);
+			bool bIsDevBuild = (inTargetConfig != UnrealTargetConfiguration.Shipping);
 			bool bSkipAppIdSuffixForShippingConfig = GetConfigBool("bSkipAppIdSuffixForShippingConfig", null, false);
 			bool bIncludeConfigSuffix = bIsDevBuild || !bSkipAppIdSuffixForShippingConfig;
 
-			string? PackageBaseName = ValidateProjectBaseName(ReadIniString("ProjectName", IniSection_GeneralProjectSettings, "UEGame"));
-			string AppId = "App" + PackageBaseName + (bIncludeConfigSuffix ? InTargetConfig.ToString() : String.Empty);
-			if (InArchitecture != null && !InArchitecture!.Value.bIsX64)
+			string? packageBaseName = ValidateProjectBaseName(ReadIniString("ProjectName", IniSection_GeneralProjectSettings, "UEGame"));
+			string appId = "App" + packageBaseName + (bIncludeConfigSuffix ? inTargetConfig.ToString() : String.Empty);
+			if (inArchitecture != null && !inArchitecture!.Value.bIsX64)
 			{
-				AppId += "ARM64";
+				appId += "ARM64";
 			}
 
-			return AppId;
+			return appId;
 		}
 
 		/// <summary>
@@ -176,60 +176,60 @@ namespace UnrealBuildTool.GDK
 		{
 			bool bIsDevBuild = (Executable.Configuration != UnrealTargetConfiguration.Shipping);
 
-			string RelativeExePath;
+			string relativeExePath;
 			if (Path.IsPathRooted(Executable.ExecutablePath))
 			{
-				RelativeExePath = Utils.MakePathRelativeTo(Executable.ExecutablePath, Path.Combine(Executable.ExecutablePath, "../../../.."));
+				relativeExePath = Utils.MakePathRelativeTo(Executable.ExecutablePath, Path.Combine(Executable.ExecutablePath, "../../../.."));
 			}
 			else
 			{
-				RelativeExePath = Executable.ExecutablePath;
+				relativeExePath = Executable.ExecutablePath;
 			}
 
-			string AppId = GetAppId(Executable.Configuration, Executable.Architecture);
+			string appId = GetAppId(Executable.Configuration, Executable.Architecture);
 
-			XElement ExecutableElement = new(XName.Get("Executable"),
-				new XAttribute("Name", RelativeExePath),
-				new XAttribute("Id", AppId));
+			XElement executableElement = new(XName.Get("Executable"),
+				new XAttribute("Name", relativeExePath),
+				new XAttribute("Id", appId));
 
-			string DisplayNameDefault = ReadIniString(IniSection_GeneralProjectSettings, "ProjectName", GetDefaultDisplayName());
-			string ResourceEntrySuffix = (Executable.Architecture != null && Executable.Architecture != UnrealArch.X64) ? Executable.Architecture!.Value.ToString() : "";
+			string displayNameDefault = ReadIniString(IniSection_GeneralProjectSettings, "ProjectName", GetDefaultDisplayName());
+			string resourceEntrySuffix = (Executable.Architecture != null && Executable.Architecture != UnrealArch.X64) ? Executable.Architecture!.Value.ToString() : "";
 			if (bIsDevBuild)
 			{
-				string ExecutableInfo = Executable.Configuration.ToString();
+				string executableInfo = Executable.Configuration.ToString();
 				if (Executable.Architecture != null && Executable.Architecture != UnrealArch.X64)
 				{
-					ExecutableInfo += " " + Executable.Architecture.ToString();
+					executableInfo += " " + Executable.Architecture.ToString();
 				}
 
-				string DisplayNameSuffix = " (" + ExecutableInfo + ")";
-				string ResourceEntryName = "ExeDisplayName" + Executable.Configuration.ToString() + ResourceEntrySuffix;
-				string DisplayNameResource = AppXResources!.AddResourceString(ResourceEntryName, "ApplicationDisplayName", DisplayNameDefault, DisplayNameSuffix);
-				ExecutableElement.Add(new XAttribute("OverrideDisplayName", DisplayNameResource));
+				string displayNameSuffix = " (" + executableInfo + ")";
+				string resourceEntryName = "ExeDisplayName" + Executable.Configuration.ToString() + resourceEntrySuffix;
+				string displayNameResource = AppXResources!.AddResourceString(resourceEntryName, "ApplicationDisplayName", displayNameDefault, displayNameSuffix);
+				executableElement.Add(new XAttribute("OverrideDisplayName", displayNameResource));
 			}
 			else
 			{
-				string ResourceEntryName = "AppDisplayName" + ResourceEntrySuffix;
-				string DisplayNameResource = AppXResources!.AddResourceString(ResourceEntryName, "ApplicationDisplayName", DisplayNameDefault);
-				ExecutableElement.Add(new XAttribute("OverrideDisplayName", DisplayNameResource));
+				string resourceEntryName = "AppDisplayName" + resourceEntrySuffix;
+				string displayNameResource = AppXResources!.AddResourceString(resourceEntryName, "ApplicationDisplayName", displayNameDefault);
+				executableElement.Add(new XAttribute("OverrideDisplayName", displayNameResource));
 			}
 
 			if (TargetDeviceFamily != null)
 			{
-				ExecutableElement.Add(new XAttribute("TargetDeviceFamily", TargetDeviceFamily));
+				executableElement.Add(new XAttribute("TargetDeviceFamily", TargetDeviceFamily));
 			}
 
 			if (Executable.Architecture != null && Platform.IsInGroup(UnrealPlatformGroup.Windows) && GDKEdition >= 251000)
 			{
-				ExecutableElement.Add(new XAttribute("Architecture", Executable.Architecture!.Value.bIsX64 ? "x64" : "ARM64"));
+				executableElement.Add(new XAttribute("Architecture", Executable.Architecture!.Value.bIsX64 ? "x64" : "ARM64"));
 			}
 
 			if (IsDevOnly)
 			{
-				ExecutableElement.Add(new XAttribute("IsDevOnly", "true"));
+				executableElement.Add(new XAttribute("IsDevOnly", "true"));
 			}
 
-			return ExecutableElement;
+			return executableElement;
 		}
 
 		/// <summary>
@@ -237,61 +237,61 @@ namespace UnrealBuildTool.GDK
 		/// </summary>
 		protected XElement? GetProtocolList(IEnumerable<AppXManifestExecutable> InExecutables)
 		{
-			XElement? ProtocolList = null;
+			XElement? protocolList = null;
 
 			// only supported in March GDK onwards
 			if (GDKEdition >= 230300)
 			{
 				// if there's multiple executables in the build, need to specify which one to associate with the protocol. it must use back-slashes
 				// documentation for newer GDKs indicate that this element is optional and it will use the default executable in ExecutableList if it is not specified
-				string? DefaultExecutable = null;
+				string? defaultExecutable = null;
 				if (InExecutables.Count() > 1 && GDKEdition < 251000)
 				{
-					AppXManifestExecutable MaxExecutable = InExecutables.MaxBy( X => X.Configuration ); // select the most optimized exe
-					DefaultExecutable = MaxExecutable.ExecutablePath.Replace('/', '\\');
+					AppXManifestExecutable maxExecutable = InExecutables.MaxBy( x => x.Configuration ); // select the most optimized exe
+					defaultExecutable = maxExecutable.ExecutablePath.Replace('/', '\\');
 				}
 
-				List<string> ProtocolNames = [];
+				List<string> protocolNames = [];
 
 				// read protocols
-				if (EngineIni!.GetArray(IniSection_PlatformTargetSettings, "UriActivationProtocols", out List<string>? UriActivationProtocols) &&
-					UriActivationProtocols.Count > 0)
+				if (EngineIni!.GetArray(IniSection_PlatformTargetSettings, "UriActivationProtocols", out List<string>? uriActivationProtocols) &&
+					uriActivationProtocols.Count > 0)
 				{
-					foreach (string RawUriActivationProtocol in UriActivationProtocols)
+					foreach (string rawUriActivationProtocol in uriActivationProtocols)
 					{
-						if (ConfigHierarchy.TryParse(RawUriActivationProtocol, out Dictionary<string, string>? UriActivationProtocol) && UriActivationProtocol.ContainsKey("RegisteredProtocol"))
+						if (ConfigHierarchy.TryParse(rawUriActivationProtocol, out Dictionary<string, string>? uriActivationProtocol) && uriActivationProtocol.ContainsKey("RegisteredProtocol"))
 						{
 #pragma warning disable CA1308 // Normalize strings to uppercase - protocol must be lowercase
-							string RegisteredProtocol = UriActivationProtocol["RegisteredProtocol"]
+							string registeredProtocol = uriActivationProtocol["RegisteredProtocol"]
 								.Split(':')[0]      // ignore any suffix in case someone has added a :// etc.
 								.ToLowerInvariant()
 							;
 #pragma warning restore CA1308
-							ProtocolNames.Add(RegisteredProtocol);
+							protocolNames.Add(registeredProtocol);
 						}
 					}
 				}
 
 				// build the protocol list element
-				if (ProtocolNames.Count > 0)
+				if (protocolNames.Count > 0)
 				{
-					ProtocolList = new XElement(XName.Get("ProtocolList"));
-					foreach (string ProtocolName in ProtocolNames)
+					protocolList = new XElement(XName.Get("ProtocolList"));
+					foreach (string protocolName in protocolNames)
 					{
-						XElement Protocol = new(XName.Get("Protocol"),
-							new XAttribute(XName.Get("Name"), ProtocolName)
+						XElement protocol = new(XName.Get("Protocol"),
+							new XAttribute(XName.Get("Name"), protocolName)
 						);
-						if (DefaultExecutable != null)
+						if (defaultExecutable != null)
 						{
-							Protocol.Add(new XAttribute(XName.Get("Executable"), DefaultExecutable));
+							protocol.Add(new XAttribute(XName.Get("Executable"), defaultExecutable));
 						}
 
-						ProtocolList.Add(Protocol);
+						protocolList.Add(protocol);
 					}
 				}
 			}
 
-			return ProtocolList;
+			return protocolList;
 		}
 
 		
@@ -302,15 +302,15 @@ namespace UnrealBuildTool.GDK
 		protected XElement GetShellVisuals()
 		{
 #pragma warning disable CA1308 // Normalize strings to uppercase - external format may be case-sensitive
-			string ForegroundTextValue = GetConfigString("ApplicationForegroundColor", null, "dark").ToLowerInvariant();
-			string BackgroundColorValue = GetConfigColor("ApplicationBackgroundColor", "#000040").ToLowerInvariant();
+			string foregroundTextValue = GetConfigString("ApplicationForegroundColor", null, "dark").ToLowerInvariant();
+			string backgroundColorValue = GetConfigColor("ApplicationBackgroundColor", "#000040").ToLowerInvariant();
 #pragma warning restore CA1308
 
-			string PublisherDisplayName = GetConfigString("PublisherDisplayName", "CompanyName", "NoPublisher");
-			string DefaultDisplayName = GetDefaultDisplayName(); //NB. this cannot be localized (Partner Center refuses the package otherwise)
+			string publisherDisplayName = GetConfigString("PublisherDisplayName", "CompanyName", "NoPublisher");
+			string defaultDisplayName = GetDefaultDisplayName(); //NB. this cannot be localized (Partner Center refuses the package otherwise)
 
-			string DescriptionDefault = ReadIniString(IniSection_GeneralProjectSettings, "Description", "");
-			string DescriptionResource = AppXResources!.AddResourceString("AppDescription", "ApplicationDescription", DescriptionDefault);
+			string descriptionDefault = ReadIniString(IniSection_GeneralProjectSettings, "Description", "");
+			string descriptionResource = AppXResources!.AddResourceString("AppDescription", "ApplicationDescription", descriptionDefault);
 
 			if (!AppXResources!.AddResourceBinaryFileReference("StoreLogo.png"))
 			{
@@ -333,20 +333,20 @@ namespace UnrealBuildTool.GDK
 				Logger.LogError("Unable to stage application large logo.");
 			}
 
-			XElement ShellVisuals = new(XName.Get("ShellVisuals"),
-				new XAttribute(XName.Get("DefaultDisplayName"), DefaultDisplayName),
-				new XAttribute(XName.Get("PublisherDisplayName"), PublisherDisplayName),
+			XElement shellVisuals = new(XName.Get("ShellVisuals"),
+				new XAttribute(XName.Get("DefaultDisplayName"), defaultDisplayName),
+				new XAttribute(XName.Get("PublisherDisplayName"), publisherDisplayName),
 				new XAttribute(XName.Get("StoreLogo"), BuildResourceSubPath + "\\StoreLogo.png"),
 				new XAttribute(XName.Get("Square150x150Logo"), BuildResourceSubPath + "\\Logo.png"),
 				new XAttribute(XName.Get("Square44x44Logo"), BuildResourceSubPath + "\\SmallLogo.png"),
 				new XAttribute(XName.Get("Square480x480Logo"), BuildResourceSubPath + "\\Square480x480Logo.png"),
-				new XAttribute(XName.Get("Description"), DescriptionResource),
-				new XAttribute(XName.Get("ForegroundText"), ForegroundTextValue),
-				new XAttribute(XName.Get("BackgroundColor"), BackgroundColorValue),
+				new XAttribute(XName.Get("Description"), descriptionResource),
+				new XAttribute(XName.Get("ForegroundText"), foregroundTextValue),
+				new XAttribute(XName.Get("BackgroundColor"), backgroundColorValue),
 				new XAttribute(XName.Get("SplashScreenImage"), BuildResourceSubPath + "\\SplashScreen.png")
 			);
 
-			return ShellVisuals;
+			return shellVisuals;
 		}
 
 		/// <summary>
@@ -356,9 +356,9 @@ namespace UnrealBuildTool.GDK
 		{
 			if (IsDLC)
 			{
-				if (DLCConfig!.TryGetValue("DefaultDisplayName", out string? DefaultDisplayName) && !String.IsNullOrEmpty(DefaultDisplayName))
+				if (DLCConfig!.TryGetValue("DefaultDisplayName", out string? defaultDisplayName) && !String.IsNullOrEmpty(defaultDisplayName))
 				{
-					return DefaultDisplayName;
+					return defaultDisplayName;
 				}
 
 				if (DLCFile != null)
@@ -372,11 +372,11 @@ namespace UnrealBuildTool.GDK
 			}
 			else
 			{
-				string DefaultName = (ProjectFile != null) ? ProjectFile.GetFileNameWithoutAnyExtensions() : (TargetName ?? "UnrealGame");
+				string defaultName = (ProjectFile != null) ? ProjectFile.GetFileNameWithoutAnyExtensions() : (TargetName ?? "UnrealGame");
 
-				string DefaultDisplayName = GetConfigString("DefaultDisplayName", "ProjectName", DefaultName);
+				string defaultDisplayName = GetConfigString("DefaultDisplayName", "ProjectName", defaultName);
 
-				return DefaultDisplayName;
+				return defaultDisplayName;
 			}
 		}
 
@@ -396,9 +396,9 @@ namespace UnrealBuildTool.GDK
 		{
 			if (IsDLC)
 			{
-				if (DLCConfig!.TryGetValue("PackageName", out string? PackageName) && !String.IsNullOrEmpty(PackageName))
+				if (DLCConfig!.TryGetValue("PackageName", out string? packageName) && !String.IsNullOrEmpty(packageName))
 				{
-					return PackageName;
+					return packageName;
 				}
 
 				if (DLCFile != null)
@@ -422,15 +422,15 @@ namespace UnrealBuildTool.GDK
 		{
 			if (IsDLC)
 			{
-				if (DLCConfig!.TryGetValue("PackageVersion", out string? PackageVersion) && !String.IsNullOrEmpty(PackageVersion))
+				if (DLCConfig!.TryGetValue("PackageVersion", out string? packageVersion) && !String.IsNullOrEmpty(packageVersion))
 				{
 					// If specified in the project settings attempt to retrieve the current build number and increment the version number by that amount, accounting for overflows
 					if (EngineIni!.GetBool(IniSection_PlatformTargetSettings, "bIncludeEngineVersionInPackageVersion", out bool bIncludeEngineVersionInPackageVersion) && bIncludeEngineVersionInPackageVersion)
 					{
-						PackageVersion = IncludeBuildVersionInPackageVersion(PackageVersion);
+						packageVersion = IncludeBuildVersionInPackageVersion(packageVersion);
 					}
 
-					return PackageVersion;
+					return packageVersion;
 				}
 			}
 
@@ -447,25 +447,25 @@ namespace UnrealBuildTool.GDK
 			// the minimum expected manifest version is 1. 
 			const int MinManifestVersion = 1;
 
-			int Result = MinManifestVersion; 
+			int result = MinManifestVersion; 
 
 			// If developers need to use a deprecated manifest version, they can use this config
 			// key to override it. 
-			string? ManifestVersionDeprecated = GetConfigString("ManifestVersionDeprecated", null);
-			if (!String.IsNullOrEmpty(ManifestVersionDeprecated))
+			string? manifestVersionDeprecated = GetConfigString("ManifestVersionDeprecated", null);
+			if (!String.IsNullOrEmpty(manifestVersionDeprecated))
 			{
-				ManifestVersionDeprecated = ManifestVersionDeprecated.Replace("Version", "", StringComparison.Ordinal);
-				if (Int32.TryParse(ManifestVersionDeprecated, out int ResultOverride))
+				manifestVersionDeprecated = manifestVersionDeprecated.Replace("Version", "", StringComparison.Ordinal);
+				if (Int32.TryParse(manifestVersionDeprecated, out int resultOverride))
 				{
-					Result = ResultOverride;
+					result = resultOverride;
 				}
 				else
 				{
-					Logger.LogError("Could not parse ManifestVersionDeprecated value '{ManifestVersionDeprecated}'", ManifestVersionDeprecated);
+					Logger.LogError("Could not parse ManifestVersionDeprecated value '{ManifestVersionDeprecated}'", manifestVersionDeprecated);
 				}
 			}
 
-			return Result;
+			return result;
 		}
 
 		/// <summary>
@@ -479,18 +479,18 @@ namespace UnrealBuildTool.GDK
 			DLCConfig = null;
 			if (IsDLC)
 			{
-				string DLCName = DLCPackage ?? DLCFile!.GetFileNameWithoutExtension();
+				string dlcName = DLCPackage ?? DLCFile!.GetFileNameWithoutExtension();
 
-				if (EngineIni!.GetArray(IniSection_PlatformTargetSettings, "DLCPackages", out List<string>? DLCPackages))
+				if (EngineIni!.GetArray(IniSection_PlatformTargetSettings, "DLCPackages", out List<string>? dlcPackages))
 				{
-					foreach (string DLCPackage in DLCPackages)
+					foreach (string dlcPackage in dlcPackages)
 					{
-						if (ConfigHierarchy.TryParse(DLCPackage, out Dictionary<string, string>? Properties)
-							&& Properties.TryGetValue("DLCName", out string? ThisDLCName)
-							&& DLCName == ThisDLCName)
+						if (ConfigHierarchy.TryParse(dlcPackage, out Dictionary<string, string>? properties)
+							&& properties.TryGetValue("DLCName", out string? thisDLCName)
+							&& dlcName == thisDLCName)
 						{
 							// we have found the configuration for this DLC package
-							DLCConfig = Properties;
+							DLCConfig = properties;
 							break;
 						}
 					}
@@ -499,13 +499,13 @@ namespace UnrealBuildTool.GDK
 				// create a dummy configuration if we didn't find one
 				if (DLCConfig == null)
 				{
-					string DummyStoreId = String.Concat("0123456789bcdfghjklmnpqrstvwxzBCDFGHJKLMNPQRSTVWXZ".AsEnumerable().OrderBy(x => Guid.NewGuid()).Take(12)); // 12 random items from valid character list (real one can have duplicate chars, but this is just a dummy value)
-					Logger.LogWarning("No DLC configuration for {DLCName}. Creating temporary defaults, including StoreId={DummyStoreId}", DLCName, DummyStoreId);
+					string dummyStoreId = String.Concat("0123456789bcdfghjklmnpqrstvwxzBCDFGHJKLMNPQRSTVWXZ".AsEnumerable().OrderBy(x => Guid.NewGuid()).Take(12)); // 12 random items from valid character list (real one can have duplicate chars, but this is just a dummy value)
+					Logger.LogWarning("No DLC configuration for {DLCName}. Creating temporary defaults, including StoreId={DummyStoreId}", dlcName, dummyStoreId);
 					DLCConfig = new Dictionary<string, string>()
 					{
-						{ "StoreId",             DummyStoreId },
-						{ "DefaultDisplayName",  DLCName },
-						{ "PackageName",         DLCName },
+						{ "StoreId",             dummyStoreId },
+						{ "DefaultDisplayName",  dlcName },
+						{ "PackageName",         dlcName },
 						{ "PackageVersion",      "1.0.0.0" },
 					};
 				}
@@ -526,66 +526,66 @@ namespace UnrealBuildTool.GDK
 				AppXResources!.ClearStrings();
 
 				// add all default strings
-				if (DLCConfig.TryGetValue("DefaultStringResources", out string? DefaultStringResources) && ConfigHierarchy.TryParse(DefaultStringResources, out Dictionary<string, string>? DefaultStrings))
+				if (DLCConfig.TryGetValue("DefaultStringResources", out string? defaultStringResources) && ConfigHierarchy.TryParse(defaultStringResources, out Dictionary<string, string>? defaultStrings))
 				{
-					AppXResources!.AddDefaultStrings(DefaultStrings);
+					AppXResources!.AddDefaultStrings(defaultStrings);
 				}
 
 				// add per culture strings
-				if (DLCConfig.TryGetValue("PerCultureResources", out string? PerCultureResources) && ConfigHierarchy.TryParse(PerCultureResources, out string[]? PerCultureResourcesArray))
+				if (DLCConfig.TryGetValue("PerCultureResources", out string? perCultureResources) && ConfigHierarchy.TryParse(perCultureResources, out string[]? perCultureResourcesArray))
 				{
-					foreach (string CultureResources in PerCultureResourcesArray)
+					foreach (string cultureResources in perCultureResourcesArray)
 					{
-						if (!ConfigHierarchy.TryParse(CultureResources, out Dictionary<string, string>? CultureProperties)
-							|| !CultureProperties.ContainsKey("CultureStringResources")
-							|| !CultureProperties.ContainsKey("StageId"))
+						if (!ConfigHierarchy.TryParse(cultureResources, out Dictionary<string, string>? cultureProperties)
+							|| !cultureProperties.ContainsKey("CultureStringResources")
+							|| !cultureProperties.ContainsKey("StageId"))
 						{
-							Logger.LogWarning("Invalid per-culture resource value: {Culture}", CultureResources);
+							Logger.LogWarning("Invalid per-culture resource value: {Culture}", cultureResources);
 							continue;
 						}
 
-						string StageId = CultureProperties["StageId"];
-						if (String.IsNullOrEmpty(StageId))
+						string stageId = cultureProperties["StageId"];
+						if (String.IsNullOrEmpty(stageId))
 						{
-							Logger.LogWarning("Missing StageId value: {Culture}", CultureResources);
+							Logger.LogWarning("Missing StageId value: {Culture}", cultureResources);
 							continue;
 						}
 
-						if (!UEStageIdToAppXCultureId.TryGetValue(StageId, out string? CultureId))
+						if (!UEStageIdToAppXCultureId.TryGetValue(stageId, out string? cultureId))
 						{
-							Logger.LogWarning("Unknown Culture {ID} in {Culture}. Check main PerCultureResources", StageId, CultureResources);
+							Logger.LogWarning("Unknown Culture {ID} in {Culture}. Check main PerCultureResources", stageId, cultureResources);
 							continue;
 						}
 
 						// read culture strings
-						if (!ConfigHierarchy.TryParse(CultureProperties["CultureStringResources"], out Dictionary<string, string>? CultureStringResources))
+						if (!ConfigHierarchy.TryParse(cultureProperties["CultureStringResources"], out Dictionary<string, string>? cultureStringResources))
 						{
-							Logger.LogError("Invalid culture string resources: \"{Culture}\". Unable to add resource entry.", CultureResources);
+							Logger.LogError("Invalid culture string resources: \"{Culture}\". Unable to add resource entry.", cultureResources);
 							continue;
 						}
-						AppXResources!.AddCultureStrings(CultureId, CultureStringResources);
+						AppXResources!.AddCultureStrings(cultureId, cultureStringResources);
 					}
 				}
 			}
 
 			// add the feature display name
-			if (EngineIni!.GetArray(IniSection_PlatformTargetSettings, "IntelligentDeliveryFeatures", out List<string>? Features) && Features != null && Features.Count > 0)
+			if (EngineIni!.GetArray(IniSection_PlatformTargetSettings, "IntelligentDeliveryFeatures", out List<string>? features) && features != null && features.Count > 0)
 			{
-				foreach (string Feature in Features)
+				foreach (string feature in features)
 				{
-					if (ConfigHierarchy.TryParse(Feature, out Dictionary<string, string>? FeatureProperties))
+					if (ConfigHierarchy.TryParse(feature, out Dictionary<string, string>? featureProperties))
 					{
 						// verify feature id
-						if (!FeatureProperties.TryGetValue("Id", out string? Id) || Id.Length == 0)
+						if (!featureProperties.TryGetValue("Id", out string? id) || id.Length == 0)
 						{
 							throw new InvalidDataException("Missing or invalid Id in feature");
 						}
-						string ResourceEntryName = "Feature_" + Id;
+						string resourceEntryName = "Feature_" + id;
 
 						// read the default display name and skip if it isn't set
-						if (FeatureProperties.TryGetValue("DefaultDisplayName", out string? DefaultDisplayName) && !String.IsNullOrEmpty(DefaultDisplayName))
+						if (featureProperties.TryGetValue("DefaultDisplayName", out string? defaultDisplayName) && !String.IsNullOrEmpty(defaultDisplayName))
 						{
-							AppXResources!.AddDefaultString(ResourceEntryName, DefaultDisplayName);
+							AppXResources!.AddDefaultString(resourceEntryName, defaultDisplayName);
 						}
 						else
 						{
@@ -593,44 +593,44 @@ namespace UnrealBuildTool.GDK
 						}
 
 						// read the per-culture resources for this feature
-						if (FeatureProperties.TryGetValue("PerCultureResources", out string? PerCultureResourcesProperty))
+						if (featureProperties.TryGetValue("PerCultureResources", out string? perCultureResourcesProperty))
 						{
-							if (!ConfigHierarchy.TryParse(PerCultureResourcesProperty, out string[]? PerCultureResources))
+							if (!ConfigHierarchy.TryParse(perCultureResourcesProperty, out string[]? perCultureResources))
 							{
-								Logger.LogWarning("Invalid per-culture resources value in feature {Feature} : {Culture}", Id, PerCultureResourcesProperty);
+								Logger.LogWarning("Invalid per-culture resources value in feature {Feature} : {Culture}", id, perCultureResourcesProperty);
 								continue;
 							}
 
 							// parse all per culture resources
-							foreach (string CultureResources in PerCultureResources)
+							foreach (string cultureResources in perCultureResources)
 							{
-								if (!ConfigHierarchy.TryParse(CultureResources, out Dictionary<string, string>? CultureProperties)
-									|| !CultureProperties.ContainsKey("StageId")
-									|| !CultureProperties.ContainsKey("DisplayName"))
+								if (!ConfigHierarchy.TryParse(cultureResources, out Dictionary<string, string>? cultureProperties)
+									|| !cultureProperties.ContainsKey("StageId")
+									|| !cultureProperties.ContainsKey("DisplayName"))
 								{
-									Logger.LogWarning("Invalid per-culture resource value in feature {Feature} : {Culture}", Id, CultureResources);
+									Logger.LogWarning("Invalid per-culture resource value in feature {Feature} : {Culture}", id, cultureResources);
 									continue;
 								}
 
-								string StageId = CultureProperties["StageId"];
-								if (String.IsNullOrEmpty(StageId))
+								string stageId = cultureProperties["StageId"];
+								if (String.IsNullOrEmpty(stageId))
 								{
-									Logger.LogWarning("Missing StageId value in feature {Feature}: {Culture}", Id, CultureProperties);
+									Logger.LogWarning("Missing StageId value in feature {Feature}: {Culture}", id, cultureProperties);
 									continue;
 								}
 
-								if (!UEStageIdToAppXCultureId.TryGetValue(StageId, out string? CultureId))
+								if (!UEStageIdToAppXCultureId.TryGetValue(stageId, out string? cultureId))
 								{
 									// no explicit remap for this StageId - use it directly, same fallback as the main culture list
-									CultureId = StageId;
-									UEStageIdToAppXCultureId[StageId] = CultureId;
-									AppXResources!.AddCulture(CultureId);
+									cultureId = stageId;
+									UEStageIdToAppXCultureId[stageId] = cultureId;
+									AppXResources!.AddCulture(cultureId);
 								}
 
-								string DisplayName = CultureProperties["DisplayName"];
-								if (!String.IsNullOrEmpty(DisplayName))
+								string displayName = cultureProperties["DisplayName"];
+								if (!String.IsNullOrEmpty(displayName))
 								{
-									AppXResources!.AddCultureString(CultureId, ResourceEntryName, DisplayName);
+									AppXResources!.AddCultureString(cultureId, resourceEntryName, displayName);
 								}
 							}
 						}
@@ -694,40 +694,40 @@ namespace UnrealBuildTool.GDK
 			}
 
 			// get the list of all features
-			EngineIni.GetArray(IniSection_PlatformTargetSettings, "IntelligentDeliveryFeatures", out List<string>? Features);
-			if (Features == null || Features.Count == 0)
+			EngineIni.GetArray(IniSection_PlatformTargetSettings, "IntelligentDeliveryFeatures", out List<string>? features);
+			if (features == null || features.Count == 0)
 			{
 				return;
 			}
 
 			// parse all features
-			foreach (string Feature in Features)
+			foreach (string feature in features)
 			{
-				if (ConfigHierarchy.TryParse(Feature, out Dictionary<string, string>? Properties))
+				if (ConfigHierarchy.TryParse(feature, out Dictionary<string, string>? properties))
 				{
 					// verify feature id
-					if (!Properties.TryGetValue("Id", out string? Id) || Id.Length == 0)
+					if (!properties.TryGetValue("Id", out string? id) || id.Length == 0)
 					{
 						throw new InvalidDataException("Missing or invalid Id in feature");
 					}
 
 					// copy the feature image. Image file name must match the one in GDKPackageGenerator.GenerateFeaturesAndRecipes
 					// note that localized feature images are not currently supported by the GDK
-					string ImageFilename = "Feature_" + Id + ".png";
-					bool bHasFeatureImage = AppXResources!.DoesDefaultResourceBinaryFileExist(ImageFilename, AllowEngineFallback: false);
+					string imageFilename = "Feature_" + id + ".png";
+					bool bHasFeatureImage = AppXResources!.DoesDefaultResourceBinaryFileExist(imageFilename, AllowEngineFallback: false);
 					if (bHasFeatureImage)
 					{
-						if (!AppXResources!.AddResourceBinaryFileReference(ImageFilename, AllowEngineFallback: false))
+						if (!AppXResources!.AddResourceBinaryFileReference(imageFilename, AllowEngineFallback: false))
 						{
-							Logger.LogError("Unable to feature image {Image} for feature {Id}.", ImageFilename, Id);
+							Logger.LogError("Unable to feature image {Image} for feature {Id}.", imageFilename, id);
 						}
 					}
 
 					// add the string entry. note that the prefix must match the one in GDKPackageGenerator.GenerateFeaturesAndRecipes
-					string ResourceEntryName = "Feature_" + Id;
-					if (AppXResources!.HasString(ResourceEntryName))
+					string resourceEntryName = "Feature_" + id;
+					if (AppXResources!.HasString(resourceEntryName))
 					{
-						AppXResources!.AddResourceString(ResourceEntryName, ResourceEntryName, "");
+						AppXResources!.AddResourceString(resourceEntryName, resourceEntryName, "");
 					}
 				}
 			}
@@ -740,31 +740,31 @@ namespace UnrealBuildTool.GDK
 		/// </summary>
 		public static bool DoesDefaultResourceBinaryFileExistForPlatform(FileReference ProjectFile, UnrealTargetPlatform Platform, ILogger Logger, string ImageFilename, bool bAllowEngineFallback = true)
 		{
-			GDKGameConfigGenerator Generator = GDKGameConfigGeneratorFactory.CreateGenerator(Platform,Logger);
-			Generator.AppXResources = new(Logger, Generator.GetMakePriBinaryPath());
-			Generator.ProjectFile = ProjectFile;
-			Generator.PrepareResourceBinaryPaths();
+			GDKGameConfigGenerator generator = GDKGameConfigGeneratorFactory.CreateGenerator(Platform,Logger);
+			generator.AppXResources = new(Logger, generator.GetMakePriBinaryPath());
+			generator.ProjectFile = ProjectFile;
+			generator.PrepareResourceBinaryPaths();
 
-			return Generator.AppXResources!.DoesDefaultResourceBinaryFileExist(ImageFilename, bAllowEngineFallback);
+			return generator.AppXResources!.DoesDefaultResourceBinaryFileExist(ImageFilename, bAllowEngineFallback);
 		}
 
 		#endregion
 
 		#region Package name derivation code
 
-		private void GetManifestElementsForProject(DirectoryReference InProjectDir, string? InTargetName, out string Name, out string? Version, out string Architecture, out string ResourceId, out string Publisher)
+		private void GetManifestElementsForProject(DirectoryReference inProjectDir, string? inTargetName, out string name, out string? version, out string architecture, out string resourceId, out string publisher)
 		{
 			// Load up INI settings. We'll use engine settings to retrieve the manifest configuration, but these may reference
 			// values in either game or engine settings, so we'll keep both.
-			GameIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Game, InProjectDir, Platform, CustomConfig);
-			EngineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, InProjectDir, Platform, CustomConfig);
-			TargetName = InTargetName;
+			GameIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Game, inProjectDir, Platform, CustomConfig);
+			EngineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, inProjectDir, Platform, CustomConfig);
+			TargetName = inTargetName;
 
-			Name = GetIdentityPackageName();
-			Version = GetIdentityVersionNumber();
-			Architecture = DefaultArchitecture;
-			ResourceId = "";
-			Publisher = GetIdentityPublisherName();
+			name = GetIdentityPackageName();
+			version = GetIdentityVersionNumber();
+			architecture = DefaultArchitecture;
+			resourceId = "";
+			publisher = GetIdentityPublisherName();
 		}
 
 		/// <summary>
@@ -772,17 +772,17 @@ namespace UnrealBuildTool.GDK
 		/// </summary>
 		public static string GetPackageFullNameFromProject(UnrealTargetPlatform InPlatform, ILogger Logger, DirectoryReference InProjectDir, string? InTargetName, string InCustomConfig)
 		{
-			GDKGameConfigGenerator ManifestGenerator = GDKGameConfigGeneratorFactory.CreateGenerator(InPlatform, Logger);
-			ManifestGenerator.CustomConfig = InCustomConfig;
+			GDKGameConfigGenerator manifestGenerator = GDKGameConfigGeneratorFactory.CreateGenerator(InPlatform, Logger);
+			manifestGenerator.CustomConfig = InCustomConfig;
 
-			ManifestGenerator.GetManifestElementsForProject(InProjectDir, InTargetName, out string Name, out string? Version, out string Architecture, out string ResourceId, out string Publisher);
+			manifestGenerator.GetManifestElementsForProject(InProjectDir, InTargetName, out string name, out string? version, out string architecture, out string resourceId, out string publisher);
 
 			return String.Format("{0}_{1}_{2}_{3}_{4}",
-				Name,
-				Version,
-				Architecture,
-				ResourceId,
-				GDKGameConfigInfo.EncodePublisherNameForPackageName(Publisher)
+				name,
+				version,
+				architecture,
+				resourceId,
+				GDKGameConfigInfo.EncodePublisherNameForPackageName(publisher)
 				);
 		}
 
@@ -791,14 +791,14 @@ namespace UnrealBuildTool.GDK
 		/// </summary>
 		public static string GetPackageFamilyNameFromProject(UnrealTargetPlatform InPlatform, ILogger Logger, DirectoryReference InProjectDir, string? InTargetName, string InCustomConfig)
 		{
-			GDKGameConfigGenerator ManifestGenerator = GDKGameConfigGeneratorFactory.CreateGenerator(InPlatform, Logger);
-			ManifestGenerator.CustomConfig = InCustomConfig;
+			GDKGameConfigGenerator manifestGenerator = GDKGameConfigGeneratorFactory.CreateGenerator(InPlatform, Logger);
+			manifestGenerator.CustomConfig = InCustomConfig;
 
-			ManifestGenerator.GetManifestElementsForProject(InProjectDir, InTargetName, out string Name, out _, out _, out _, out string Publisher);
+			manifestGenerator.GetManifestElementsForProject(InProjectDir, InTargetName, out string name, out _, out _, out _, out string publisher);
 
 			return String.Format("{0}_{1}",
-				Name,
-				GDKGameConfigInfo.EncodePublisherNameForPackageName(Publisher)
+				name,
+				GDKGameConfigInfo.EncodePublisherNameForPackageName(publisher)
 				);
 		}
 
@@ -807,14 +807,14 @@ namespace UnrealBuildTool.GDK
 		/// </summary>
 		public static string GetAUMIDFromProject(UnrealTargetPlatform InPlatform, ILogger Logger, DirectoryReference InProjectDir, UnrealTargetConfiguration InTargetConfig, UnrealArch? InArchitecture, string? InTargetName, string InCustomConfig)
 		{
-			GDKGameConfigGenerator ManifestGenerator = GDKGameConfigGeneratorFactory.CreateGenerator(InPlatform, Logger);
-			ManifestGenerator.CustomConfig = InCustomConfig;
+			GDKGameConfigGenerator manifestGenerator = GDKGameConfigGeneratorFactory.CreateGenerator(InPlatform, Logger);
+			manifestGenerator.CustomConfig = InCustomConfig;
 
-			ManifestGenerator.GetManifestElementsForProject(InProjectDir, InTargetName, out string Name, out _, out _, out _, out string Publisher);
+			manifestGenerator.GetManifestElementsForProject(InProjectDir, InTargetName, out string name, out _, out _, out _, out string publisher);
 
-			string AppId = ManifestGenerator.GetAppId(InTargetConfig, InArchitecture);
+			string appId = manifestGenerator.GetAppId(InTargetConfig, InArchitecture);
 
-			return $"{Name}_{GDKGameConfigInfo.EncodePublisherNameForPackageName(Publisher)}!{AppId}";
+			return $"{name}_{GDKGameConfigInfo.EncodePublisherNameForPackageName(publisher)}!{appId}";
 		}
 
 		#endregion
@@ -822,36 +822,36 @@ namespace UnrealBuildTool.GDK
 
 	partial struct GDKGameConfigGeneratorFactory
 	{
-		private static readonly Dictionary<UnrealTargetPlatform, Type> PlatformGenerators = [];
+		private static readonly Dictionary<UnrealTargetPlatform, Type> s_platformGenerators = [];
 
 		/// <summary>
 		/// Get the manifest generator for the given platform
 		/// </summary>
-		public static GDKGameConfigGenerator CreateGenerator(UnrealTargetPlatform Platform, ILogger? Logger)
+		public static GDKGameConfigGenerator CreateGenerator(UnrealTargetPlatform platform, ILogger? logger)
 		{
-			if (!PlatformGenerators.TryGetValue(Platform, out Type? GeneratorType) || GeneratorType == null)
+			if (!s_platformGenerators.TryGetValue(platform, out Type? generatorType) || generatorType == null)
 			{
-				throw new BuildException($"Platform {Platform} does not support GDK manifest generation");
+				throw new BuildException($"Platform {platform} does not support GDK manifest generation");
 			}
 
-			GDKGameConfigGenerator? Generator = (GDKGameConfigGenerator?)Activator.CreateInstance(GeneratorType, Logger);
-			if (Generator == null)
+			GDKGameConfigGenerator? generator = (GDKGameConfigGenerator?)Activator.CreateInstance(generatorType, logger);
+			if (generator == null)
 			{
-				throw new BuildException($"Could not instantiate the GDK manifest generator for {Platform}");
+				throw new BuildException($"Could not instantiate the GDK manifest generator for {platform}");
 			}
 
-			return Generator!;
+			return generator!;
 		}
 
-		private static Type RegisterGenerator(UnrealTargetPlatform Platform, Type GeneratorType)
+		private static Type RegisterGenerator(UnrealTargetPlatform platform, Type generatorType)
 		{
-			if (!GeneratorType.IsSubclassOf(typeof(GDKGameConfigGenerator)))
+			if (!generatorType.IsSubclassOf(typeof(GDKGameConfigGenerator)))
 			{
-				throw new BuildException($"{GeneratorType} is not a GDKGameConfigGenerator");
+				throw new BuildException($"{generatorType} is not a GDKGameConfigGenerator");
 			}
 
-			PlatformGenerators.Add(Platform, GeneratorType);
-			return GeneratorType;
+			s_platformGenerators.Add(platform, generatorType);
+			return generatorType;
 		}
 	}
 
@@ -895,17 +895,17 @@ namespace UnrealBuildTool.GDK
 			Arguments.ApplyTo(this);
 			Arguments.CheckAllArgumentsUsed();
 
-			List<AppXManifestExecutable> Executables;
+			List<AppXManifestExecutable> executables;
 			if (Executable == null || Configuration == null)
 			{
-				Executables = [];
+				executables = [];
 			}
 			else
 			{
-				Executables = [ new (Configuration!.Value, Executable!, Architecture ) ];
+				executables = [ new (Configuration!.Value, Executable!, Architecture ) ];
 			}
 
-			GDKGameConfigGenerator.Create((UnrealTargetPlatform)Platform!, Logger, OutputDirectory!, TargetName, ProjectFile, Executables, CustomConfig: CustomConfig);
+			GDKGameConfigGenerator.Create((UnrealTargetPlatform)Platform!, Logger, OutputDirectory!, TargetName, ProjectFile, executables, CustomConfig: CustomConfig);
 
 			return Task.FromResult(0);
 		}
@@ -913,40 +913,40 @@ namespace UnrealBuildTool.GDK
 		/// <summary>
 		/// Helper function to create an action that will run this ToolMode
 		/// </summary>
-		public static Action CreateAction(TargetMakefileBuilder MakefileBuilder, UnrealTargetPlatform Platform, DirectoryReference OutputDirectory, string TargetName, FileReference? ProjectFile, UnrealTargetConfiguration? Configuration = null, string? ExecutableFileName = null, UnrealArch? Architecture = null, string CustomConfig = "")
+		public static Action CreateAction(TargetMakefileBuilder makefileBuilder, UnrealTargetPlatform platform, DirectoryReference outputDirectory, string targetName, FileReference? projectFile, UnrealTargetConfiguration? configuration = null, string? executableFileName = null, UnrealArch? architecture = null, string customConfig = "")
 		{
-			Action GenAction = MakefileBuilder.CreateAction(ActionType.PostBuildStep);
-			GenAction.CommandPath = Unreal.DotnetPath;
-			GenAction.CommandArguments = $"\"{Unreal.UnrealBuildToolDllPath}\" -Mode=GDKGameConfigGenerator -Platform={Platform} -Target={TargetName} -OutputDirectory=\"{OutputDirectory}\"";
-			GenAction.WorkingDirectory = Unreal.EngineSourceDirectory;
-			GenAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(OutputDirectory, "MicrosoftGame.config")));
-			GenAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(OutputDirectory, "resources.pri")));
-			GenAction.DeleteItems.UnionWith(GenAction.ProducedItems);
-			GenAction.bCanExecuteRemotely = false;
+			Action genAction = makefileBuilder.CreateAction(ActionType.PostBuildStep);
+			genAction.CommandPath = Unreal.DotnetPath;
+			genAction.CommandArguments = $"\"{Unreal.UnrealBuildToolDllPath}\" -Mode=GDKGameConfigGenerator -Platform={platform} -Target={targetName} -OutputDirectory=\"{outputDirectory}\"";
+			genAction.WorkingDirectory = Unreal.EngineSourceDirectory;
+			genAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(outputDirectory, "MicrosoftGame.config")));
+			genAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(outputDirectory, "resources.pri")));
+			genAction.DeleteItems.UnionWith(genAction.ProducedItems);
+			genAction.bCanExecuteRemotely = false;
 
-			if (Configuration != null && ExecutableFileName != null)
+			if (configuration != null && executableFileName != null)
 			{
-				GenAction.CommandArguments += $" -Executable =\"{ExecutableFileName}\" -Configuration={Configuration}";
+				genAction.CommandArguments += $" -Executable =\"{executableFileName}\" -Configuration={configuration}";
 			}
 
-			if (Architecture != null)
+			if (architecture != null)
 			{
-				GenAction.CommandArguments += $" -Architecture={Architecture}";
+				genAction.CommandArguments += $" -Architecture={architecture}";
 			}
 
-			if (!String.IsNullOrEmpty(CustomConfig))
+			if (!String.IsNullOrEmpty(customConfig))
 			{
-				GenAction.CommandArguments += $" -CustomConfig={CustomConfig}";
+				genAction.CommandArguments += $" -CustomConfig={customConfig}";
 			}
 
-			if (ProjectFile != null)
+			if (projectFile != null)
 			{
-				GenAction.CommandArguments += $" -Project=\"{ProjectFile}\"";
+				genAction.CommandArguments += $" -Project=\"{projectFile}\"";
 			}
 
-			MakefileBuilder.AddOutputFiles(GenAction.ProducedItems);
+			makefileBuilder.AddOutputFiles(genAction.ProducedItems);
 
-			return GenAction;
+			return genAction;
 		}
 	}
 }

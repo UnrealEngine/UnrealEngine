@@ -18,10 +18,10 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="Logger">Logger for output</param>
-		public PlatformProjectGenerator(ILogger Logger)
+		/// <param name="logger">Logger for output</param>
+		public PlatformProjectGenerator(ILogger logger)
 		{
-			this.Logger = Logger;
+			Logger = logger;
 		}
 
 		/// <summary>
@@ -45,7 +45,7 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		readonly ConcurrentDictionary<int, bool> FoundVSISupportDict = new();
+		readonly ConcurrentDictionary<int, bool> _foundVSISupportDict = new();
 
 		public struct VSSettings
 		{
@@ -54,12 +54,12 @@ namespace UnrealBuildTool
 			public VCProjectFileFormat ProjectFileFormat = VCProjectFileFormat.Default;
 			public UnrealArch? Architecture = null;
 
-			public VSSettings(UnrealTargetPlatform InPlatform, UnrealTargetConfiguration InConfiguration, VCProjectFileFormat InProjectFileFormat, UnrealArch? InArchitecture)
+			public VSSettings(UnrealTargetPlatform inPlatform, UnrealTargetConfiguration inConfiguration, VCProjectFileFormat inProjectFileFormat, UnrealArch? inArchitecture)
 			{
-				Platform = InPlatform;
-				Configuration = InConfiguration;
-				ProjectFileFormat = InProjectFileFormat;
-				Architecture = InArchitecture;
+				Platform = inPlatform;
+				Configuration = inConfiguration;
+				ProjectFileFormat = inProjectFileFormat;
+				Architecture = inArchitecture;
 			}
 		};
 
@@ -70,39 +70,39 @@ namespace UnrealBuildTool
 		/// <returns>bool true if native VisualStudio support (or custom VSI) is available</returns>
 		public virtual bool HasVisualStudioSupport(VSSettings InVSSettings)
 		{
-			int HashResult = 691;
-			HashResult *= InVSSettings.Platform.ToString().GetHashCode(StringComparison.Ordinal);
-			HashResult *= InVSSettings.Configuration.ToString().GetHashCode(StringComparison.Ordinal);
-			HashResult *= InVSSettings.ProjectFileFormat.ToString().GetHashCode(StringComparison.Ordinal);
-			HashResult *= InVSSettings.Architecture != null ? InVSSettings.Architecture.ToString()!.GetHashCode(StringComparison.Ordinal) : 1;
+			int hashResult = 691;
+			hashResult *= InVSSettings.Platform.ToString().GetHashCode(StringComparison.Ordinal);
+			hashResult *= InVSSettings.Configuration.ToString().GetHashCode(StringComparison.Ordinal);
+			hashResult *= InVSSettings.ProjectFileFormat.ToString().GetHashCode(StringComparison.Ordinal);
+			hashResult *= InVSSettings.Architecture != null ? InVSSettings.Architecture.ToString()!.GetHashCode(StringComparison.Ordinal) : 1;
 
-			return FoundVSISupportDict.GetOrAdd(HashResult, _ =>
+			return _foundVSISupportDict.GetOrAdd(hashResult, _ =>
 			{
-				WindowsCompiler VSCompiler;
-				string VCVersion;
+				WindowsCompiler vsCompiler;
+				string vcVersion;
 
 				switch (InVSSettings.ProjectFileFormat)
 				{
 					case VCProjectFileFormat.VisualStudio2022:
-						VSCompiler = WindowsCompiler.VisualStudio2022;
-						VCVersion = "v170";
+						vsCompiler = WindowsCompiler.VisualStudio2022;
+						vcVersion = "v170";
 						break;
 					case VCProjectFileFormat.VisualStudio2026:
-						VSCompiler = WindowsCompiler.VisualStudio2026;
-						VCVersion = "v180";
+						vsCompiler = WindowsCompiler.VisualStudio2026;
+						vcVersion = "v180";
 						break;
 					default:
 						// Unknown VS Version
 						return false;
 				}
 
-				IEnumerable<DirectoryReference>? InstallDirs = WindowsPlatform.TryGetVSInstallDirs(VSCompiler, Logger);
-				if (InstallDirs != null)
+				IEnumerable<DirectoryReference>? installDirs = WindowsPlatform.TryGetVSInstallDirs(vsCompiler, Logger);
+				if (installDirs != null)
 				{
-					foreach (DirectoryReference VSInstallDir in InstallDirs)
+					foreach (DirectoryReference vsInstallDir in installDirs)
 					{
-						DirectoryReference PlatformsPath = new(System.IO.Path.Combine(VSInstallDir.FullName, "MSBuild\\Microsoft\\VC\\", VCVersion, "Platforms", GetVisualStudioPlatformName(InVSSettings)));
-						if (DirectoryReference.Exists(PlatformsPath))
+						DirectoryReference platformsPath = new(System.IO.Path.Combine(vsInstallDir.FullName, "MSBuild\\Microsoft\\VC\\", vcVersion, "Platforms", GetVisualStudioPlatformName(InVSSettings)));
+						if (DirectoryReference.Exists(platformsPath))
 						{
 							return true;
 						}
@@ -271,9 +271,9 @@ namespace UnrealBuildTool
 		/// </summary>
 		public class VisualStudioUserFileSettings
 		{
-			public IReadOnlySet<string> PropertiesToPatch => PropertiesToPatchContainer;
+			public IReadOnlySet<string> PropertiesToPatch => _propertiesToPatchContainer;
 
-			public IReadOnlySet<string> PropertiesToPatchOrderButPreserveValue => PropertiesToPatchOrderButPreserveValueContainer;
+			public IReadOnlySet<string> PropertiesToPatchOrderButPreserveValue => _propertiesToPatchOrderButPreserveValueContainer;
 
 			/// <summary>
 			/// Patch existing .vcxproj.user file based on the new file content and corresponding patching settings, by doing the following:
@@ -288,26 +288,26 @@ namespace UnrealBuildTool
 			/// 
 			/// Otherwise, if .vcxproj.user doesn't exist, patching do nothing and instead creates a new file based on new file content.
 			/// </summary>
-			/// <param name="PropertyName">Name of the property to patch.</param>
+			/// <param name="propertyName">Name of the property to patch.</param>
 			/// <param name="bPreserveExistingValue">If true, the value of the property will be taken from existing user file, but relative order will be taken from newly generated file.</param>
-			public void PatchProperty(string PropertyName, bool bPreserveExistingValue = false)
+			public void PatchProperty(string propertyName, bool bPreserveExistingValue = false)
 			{
-				lock (PropertiesToPatchContainer)
+				lock (_propertiesToPatchContainer)
 				{
-					if (!PropertiesToPatchContainer.Contains(PropertyName))
+					if (!_propertiesToPatchContainer.Contains(propertyName))
 					{
-						PropertiesToPatchContainer.Add(PropertyName);
+						_propertiesToPatchContainer.Add(propertyName);
 					}
 
-					if (bPreserveExistingValue && !PropertiesToPatchOrderButPreserveValueContainer.Contains(PropertyName))
+					if (bPreserveExistingValue && !_propertiesToPatchOrderButPreserveValueContainer.Contains(propertyName))
 					{
-						PropertiesToPatchOrderButPreserveValueContainer.Add(PropertyName);
+						_propertiesToPatchOrderButPreserveValueContainer.Add(propertyName);
 					}
 				}
 			}
 
-			private readonly HashSet<string> PropertiesToPatchContainer = [];
-			private readonly HashSet<string> PropertiesToPatchOrderButPreserveValueContainer = [];
+			private readonly HashSet<string> _propertiesToPatchContainer = [];
+			private readonly HashSet<string> _propertiesToPatchOrderButPreserveValueContainer = [];
 		}
 
 		/// <summary>

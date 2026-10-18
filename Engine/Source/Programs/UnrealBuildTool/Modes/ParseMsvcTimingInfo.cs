@@ -19,310 +19,310 @@ namespace UnrealBuildTool
 
 		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
-			FileReference InputFile = Arguments.GetFileReference("-TimingFile=");
-			string[] AllLines = await FileReference.ReadAllLinesAsync(InputFile);
+			FileReference inputFile = Arguments.GetFileReference("-TimingFile=");
+			string[] allLines = await FileReference.ReadAllLinesAsync(inputFile);
 
 			// If the tracing argument was passed, hand off to the logic to generate a JSON file compatible with 
 			// chrome://tracing
 			if (Arguments.HasOption("-Tracing"))
 			{
-				ParseTimingDataToTracingFiles(InputFile, AllLines);
+				ParseTimingDataToTracingFiles(inputFile, allLines);
 			}
 
 			// Break the input file into the various sections for processing.
-			List<string> Includes = [];
-			List<string> Classes = [];
-			List<string> Functions = [];
-			TimingDataType CurrentType = TimingDataType.None;
-			foreach (string Line in AllLines)
+			List<string> includes = [];
+			List<string> classes = [];
+			List<string> functions = [];
+			TimingDataType currentType = TimingDataType.None;
+			foreach (string line in allLines)
 			{
-				if (String.IsNullOrWhiteSpace(Line))
+				if (String.IsNullOrWhiteSpace(line))
 				{
 					continue;
 				}
 
 				// Check for a change of type.
-				if (Line.StartsWith("Include Headers:", StringComparison.OrdinalIgnoreCase))
+				if (line.StartsWith("Include Headers:", StringComparison.OrdinalIgnoreCase))
 				{
-					CurrentType = TimingDataType.Include;
+					currentType = TimingDataType.Include;
 					continue;
 				}
-				else if (Line.StartsWith("Class Definitions:", StringComparison.OrdinalIgnoreCase))
+				else if (line.StartsWith("Class Definitions:", StringComparison.OrdinalIgnoreCase))
 				{
-					CurrentType = TimingDataType.Class;
+					currentType = TimingDataType.Class;
 					continue;
 				}
-				else if (Line.StartsWith("Function Definitions:", StringComparison.OrdinalIgnoreCase))
+				else if (line.StartsWith("Function Definitions:", StringComparison.OrdinalIgnoreCase))
 				{
-					CurrentType = TimingDataType.Function;
+					currentType = TimingDataType.Function;
 					continue;
 				}
 
 				// Skip the count line, we don't need it.
-				if (Regex.IsMatch(Line, @"^\tCount\:\s*\d*$"))
+				if (Regex.IsMatch(line, @"^\tCount\:\s*\d*$"))
 				{
 					continue;
 				}
 
 				// If we didn't change types and this isn't the count line and it doesn't match the expected output,
 				//  clear the current type and move on.
-				Match TimingDataMatch = Regex.Match(Line, TimingDataRegex);
-				if (!TimingDataMatch.Success)
+				Match timingDataMatch = Regex.Match(line, TimingDataRegex);
+				if (!timingDataMatch.Success)
 				{
-					CurrentType = TimingDataType.None;
+					currentType = TimingDataType.None;
 					continue;
 				}
 
 				// If we get to here this is a line we want to parse. Add it to the correct collection.
-				switch (CurrentType)
+				switch (currentType)
 				{
 					case TimingDataType.Include:
 						{
-							Includes.Add(Line);
+							includes.Add(line);
 							break;
 						}
 
 					case TimingDataType.Class:
 						{
-							Classes.Add(Line);
+							classes.Add(line);
 							break;
 						}
 
 					case TimingDataType.Function:
 						{
-							Functions.Add(Line);
+							functions.Add(line);
 							break;
 						}
 				}
 			}
 
 			// Build the summary.
-			TimingData Summary = new(InputFile.FullName.Replace(".timing.txt", String.Empty, StringComparison.Ordinal), TimingDataType.Summary);
-			Summary.AddChild(SummarizeParsedTimingData("IncludeTimings", TimingDataType.Include, Includes));
-			Summary.AddChild(SummarizeParsedTimingData("ClassTimings", TimingDataType.Class, Classes));
-			Summary.AddChild(SummarizeParsedTimingData("FunctionTimings", TimingDataType.Function, Functions));
+			TimingData summary = new(inputFile.FullName.Replace(".timing.txt", String.Empty, StringComparison.Ordinal), TimingDataType.Summary);
+			summary.AddChild(SummarizeParsedTimingData("IncludeTimings", TimingDataType.Include, includes));
+			summary.AddChild(SummarizeParsedTimingData("ClassTimings", TimingDataType.Class, classes));
+			summary.AddChild(SummarizeParsedTimingData("FunctionTimings", TimingDataType.Function, functions));
 
 			// Write out the timing binary file.
-			using (BinaryWriter Writer = new(File.Open(InputFile.ChangeExtension(".cta").FullName, FileMode.Create)))
+			using (BinaryWriter writer = new(File.Open(inputFile.ChangeExtension(".cta").FullName, FileMode.Create)))
 			{
-				Writer.Write(Summary);
+				writer.Write(summary);
 			}
 
 			return 0;
 		}
 
-		private static TimingData SummarizeParsedTimingData(string SummaryName, TimingDataType TimingType, IEnumerable<string> Lines)
+		private static TimingData SummarizeParsedTimingData(string summaryName, TimingDataType timingType, IEnumerable<string> lines)
 		{
-			TimingData Summary = new(SummaryName, TimingDataType.Summary);
-			List<TimingData> ParsedTimingData = ParseTimingDataFromLines(TimingType, Lines);
-			foreach (TimingData Data in ParsedTimingData)
+			TimingData summary = new(summaryName, TimingDataType.Summary);
+			List<TimingData> parsedTimingData = ParseTimingDataFromLines(timingType, lines);
+			foreach (TimingData data in parsedTimingData)
 			{
 				// See if we've already added a child that matches this data's name. If so, just add to the duration.
-				TimingData? MatchedData;
-				if (Summary.Children.TryGetValue(Data.Name, out MatchedData))
+				TimingData? matchedData;
+				if (summary.Children.TryGetValue(data.Name, out matchedData))
 				{
-					MatchedData.Count += 1;
-					MatchedData.ExclusiveDuration += Data.ExclusiveDuration;
+					matchedData.Count += 1;
+					matchedData.ExclusiveDuration += data.ExclusiveDuration;
 				}
 				else
 				{
-					Summary.AddChild(Data);
+					summary.AddChild(data);
 				}
 			}
 
-			return Summary;
+			return summary;
 		}
 
-		private static List<TimingData> ParseTimingDataFromLines(TimingDataType TimingType, IEnumerable<string> Lines)
+		private static List<TimingData> ParseTimingDataFromLines(TimingDataType timingType, IEnumerable<string> lines)
 		{
-			List<TimingData> ParsedTimingData = [];
-			int LastDepth = 0;
-			TimingData? LastTimingData = null;
-			foreach (string Line in Lines)
+			List<TimingData> parsedTimingData = [];
+			int lastDepth = 0;
+			TimingData? lastTimingData = null;
+			foreach (string line in lines)
 			{
-				int LineDepth;
-				TimingData CurrentTimingData = ParseTimingDataFromLine(TimingType, Line, out LineDepth)!;
-				if (LineDepth == 0)
+				int lineDepth;
+				TimingData currentTimingData = ParseTimingDataFromLine(timingType, line, out lineDepth)!;
+				if (lineDepth == 0)
 				{
-					ParsedTimingData.Add(CurrentTimingData);
+					parsedTimingData.Add(currentTimingData);
 				}
 				else
 				{
-					while (LineDepth < LastDepth)
+					while (lineDepth < lastDepth)
 					{
-						LastTimingData = LastTimingData!.Parent;
-						--LastDepth;
+						lastTimingData = lastTimingData!.Parent;
+						--lastDepth;
 					}
 
 					// If this timing data would have a parent, add the data to that parent and reduce its exclusive
 					// duration by this data's inclusive duration.
-					TimingData? ParentData = null;
-					if (LineDepth == LastDepth)
+					TimingData? parentData = null;
+					if (lineDepth == lastDepth)
 					{
-						CurrentTimingData.Parent = LastTimingData!.Parent;
-						ParentData = LastTimingData.Parent;
+						currentTimingData.Parent = lastTimingData!.Parent;
+						parentData = lastTimingData.Parent;
 
 					}
-					else if (LineDepth > LastDepth)
+					else if (lineDepth > lastDepth)
 					{
-						CurrentTimingData.Parent = LastTimingData;
-						ParentData = LastTimingData;
+						currentTimingData.Parent = lastTimingData;
+						parentData = lastTimingData;
 					}
 
-					if (ParentData != null)
+					if (parentData != null)
 					{
-						ParentData.AddChild(CurrentTimingData);
-						ParentData.ExclusiveDuration -= CurrentTimingData.InclusiveDuration;
+						parentData.AddChild(currentTimingData);
+						parentData.ExclusiveDuration -= currentTimingData.InclusiveDuration;
 					}
 				}
 
-				LastTimingData = CurrentTimingData;
-				LastDepth = LineDepth;
+				lastTimingData = currentTimingData;
+				lastDepth = lineDepth;
 			}
 
-			return ParsedTimingData;
+			return parsedTimingData;
 		}
 
-		private static TimingData? ParseTimingDataFromLine(TimingDataType TimingType, string Line, out int LineDepth)
+		private static TimingData? ParseTimingDataFromLine(TimingDataType timingType, string line, out int lineDepth)
 		{
-			Match TimingDataMatch = Regex.Match(Line, TimingDataRegex);
-			if (!TimingDataMatch.Success)
+			Match timingDataMatch = Regex.Match(line, TimingDataRegex);
+			if (!timingDataMatch.Success)
 			{
-				LineDepth = -1;
+				lineDepth = -1;
 				return null;
 			}
 
-			LineDepth = TimingDataMatch.Groups["Indent"].Success ? TimingDataMatch.Groups["Indent"].Value.Length : 0;
+			lineDepth = timingDataMatch.Groups["Indent"].Success ? timingDataMatch.Groups["Indent"].Value.Length : 0;
 
-			TimingData ParsedTimingData = new(TimingDataMatch.Groups["Name"].Value, TimingType);
-			ParsedTimingData.ExclusiveDuration = Single.Parse(TimingDataMatch.Groups["Duration"].Value);
+			TimingData parsedTimingData = new(timingDataMatch.Groups["Name"].Value, timingType);
+			parsedTimingData.ExclusiveDuration = Single.Parse(timingDataMatch.Groups["Duration"].Value);
 
-			return ParsedTimingData;
+			return parsedTimingData;
 		}
 
 		#region "Chrome Tracing Parsing"
 
-		private static void ParseTimingDataToTracingFiles(FileReference InputFile, string[] Lines)
+		private static void ParseTimingDataToTracingFiles(FileReference inputFile, string[] lines)
 		{
-			for (int LineIdx = 0; LineIdx < Lines.Length;)
+			for (int lineIdx = 0; lineIdx < lines.Length;)
 			{
-				string Line = Lines[LineIdx];
-				if (Line.StartsWith("Include Headers:", StringComparison.Ordinal))
+				string line = lines[lineIdx];
+				if (line.StartsWith("Include Headers:", StringComparison.Ordinal))
 				{
-					LineIdx = ParseIncludeHeadersToTraces(Lines, LineIdx + 1, InputFile.ChangeExtension(".json"));
+					lineIdx = ParseIncludeHeadersToTraces(lines, lineIdx + 1, inputFile.ChangeExtension(".json"));
 				}
-				else if (Line.StartsWith("Class Definitions:", StringComparison.Ordinal))
+				else if (line.StartsWith("Class Definitions:", StringComparison.Ordinal))
 				{
-					LineIdx = ParseDefinitions(Lines, LineIdx + 1, InputFile.ChangeExtension(".classes.txt"));
+					lineIdx = ParseDefinitions(lines, lineIdx + 1, inputFile.ChangeExtension(".classes.txt"));
 				}
-				else if (Line.StartsWith("Function Definitions:", StringComparison.Ordinal))
+				else if (line.StartsWith("Function Definitions:", StringComparison.Ordinal))
 				{
-					LineIdx = ParseDefinitions(Lines, LineIdx + 1, InputFile.ChangeExtension(".functions.txt"));
+					lineIdx = ParseDefinitions(lines, lineIdx + 1, inputFile.ChangeExtension(".functions.txt"));
 				}
 				else
 				{
-					LineIdx++;
+					lineIdx++;
 				}
 			}
 		}
 
-		private static int ParseIncludeHeadersToTraces(string[] Lines, int LineIdx, FileReference OutputFile)
+		private static int ParseIncludeHeadersToTraces(string[] lines, int lineIdx, FileReference outputFile)
 		{
-			if (LineIdx < Lines.Length && Lines[LineIdx].StartsWith("\tCount:", StringComparison.Ordinal))
+			if (lineIdx < lines.Length && lines[lineIdx].StartsWith("\tCount:", StringComparison.Ordinal))
 			{
-				LineIdx++;
+				lineIdx++;
 			}
 
-			using (JsonWriter Writer = new(OutputFile))
+			using (JsonWriter writer = new(outputFile))
 			{
-				Writer.WriteObjectStart();
-				Writer.WriteArrayStart("traceEvents");
+				writer.WriteObjectStart();
+				writer.WriteArrayStart("traceEvents");
 
-				Stack<float> FinishTimesForIndent = new();
-				FinishTimesForIndent.Push(0.0f);
+				Stack<float> finishTimesForIndent = new();
+				finishTimesForIndent.Push(0.0f);
 
-				float StartTime = 0.0f;
-				for (; LineIdx < Lines.Length; LineIdx++)
+				float startTime = 0.0f;
+				for (; lineIdx < lines.Length; lineIdx++)
 				{
-					Match Match = Regex.Match(Lines[LineIdx], "^\t\t(\t*)([^\t]+):\\s*([0-9\\.]+)s$");
-					if (!Match.Success)
+					Match match = Regex.Match(lines[lineIdx], "^\t\t(\t*)([^\t]+):\\s*([0-9\\.]+)s$");
+					if (!match.Success)
 					{
 						break;
 					}
 
-					int Indent = Match.Groups[1].Length;
-					string FileName = Match.Groups[2].Value;
-					float Duration = Single.Parse(Match.Groups[3].Value);
+					int indent = match.Groups[1].Length;
+					string fileName = match.Groups[2].Value;
+					float duration = Single.Parse(match.Groups[3].Value);
 
-					while (Indent <= FinishTimesForIndent.Count - 1)
+					while (indent <= finishTimesForIndent.Count - 1)
 					{
-						StartTime = FinishTimesForIndent.Pop();
+						startTime = finishTimesForIndent.Pop();
 					}
 
-					Writer.WriteObjectStart();
-					Writer.WriteValue("pid", 1);
-					Writer.WriteValue("tid", 1);
-					Writer.WriteValue("ts", (long)(StartTime * 1000.0f * 1000.0f));
-					Writer.WriteValue("dur", (long)(Duration * 1000.0f * 1000.0f));
-					Writer.WriteValue("ph", "X");
-					Writer.WriteValue("name", Path.GetFileName(FileName));
-					Writer.WriteObjectStart("args");
-					Writer.WriteValue("path", FileName);
-					Writer.WriteObjectEnd();
-					Writer.WriteObjectEnd();
+					writer.WriteObjectStart();
+					writer.WriteValue("pid", 1);
+					writer.WriteValue("tid", 1);
+					writer.WriteValue("ts", (long)(startTime * 1000.0f * 1000.0f));
+					writer.WriteValue("dur", (long)(duration * 1000.0f * 1000.0f));
+					writer.WriteValue("ph", "X");
+					writer.WriteValue("name", Path.GetFileName(fileName));
+					writer.WriteObjectStart("args");
+					writer.WriteValue("path", fileName);
+					writer.WriteObjectEnd();
+					writer.WriteObjectEnd();
 
-					while (Indent >= FinishTimesForIndent.Count)
+					while (indent >= finishTimesForIndent.Count)
 					{
-						FinishTimesForIndent.Push(StartTime + Duration);
+						finishTimesForIndent.Push(startTime + duration);
 					}
 				}
 
-				Writer.WriteArrayEnd();
-				Writer.WriteObjectEnd();
+				writer.WriteArrayEnd();
+				writer.WriteObjectEnd();
 			}
-			return LineIdx;
+			return lineIdx;
 		}
 
-		private static int ParseDefinitions(string[] Lines, int LineIdx, FileReference OutputFile)
+		private static int ParseDefinitions(string[] lines, int lineIdx, FileReference outputFile)
 		{
-			if (LineIdx < Lines.Length && Lines[LineIdx].StartsWith("\tCount:", StringComparison.Ordinal))
+			if (lineIdx < lines.Length && lines[lineIdx].StartsWith("\tCount:", StringComparison.Ordinal))
 			{
-				LineIdx++;
+				lineIdx++;
 			}
 
-			Dictionary<string, float> ClassNameToTime = [];
-			for (; LineIdx < Lines.Length; LineIdx++)
+			Dictionary<string, float> classNameToTime = [];
+			for (; lineIdx < lines.Length; lineIdx++)
 			{
-				Match Match = Regex.Match(Lines[LineIdx], "^\t\t\t*([^\t]+):\\s*([0-9\\.]+)s$");
-				if (!Match.Success)
+				Match match = Regex.Match(lines[lineIdx], "^\t\t\t*([^\t]+):\\s*([0-9\\.]+)s$");
+				if (!match.Success)
 				{
 					break;
 				}
 
-				string ClassName = Match.Groups[1].Value;
+				string className = match.Groups[1].Value;
 
-				int TemplateIdx = ClassName.IndexOf('<', StringComparison.Ordinal);
-				if (TemplateIdx != -1)
+				int templateIdx = className.IndexOf('<', StringComparison.Ordinal);
+				if (templateIdx != -1)
 				{
-					ClassName = ClassName.Substring(0, TemplateIdx) + "<>";
+					className = className.Substring(0, templateIdx) + "<>";
 				}
 
-				float Time;
-				ClassNameToTime.TryGetValue(ClassName, out Time);
+				float time;
+				classNameToTime.TryGetValue(className, out time);
 
-				Time += Single.Parse(Match.Groups[2].Value);
-				ClassNameToTime[ClassName] = Time;
+				time += Single.Parse(match.Groups[2].Value);
+				classNameToTime[className] = time;
 			}
 
-			using (StreamWriter Writer = new(OutputFile.FullName))
+			using (StreamWriter writer = new(outputFile.FullName))
 			{
-				foreach (KeyValuePair<string, float> Pair in ClassNameToTime.OrderByDescending(x => x.Value))
+				foreach (KeyValuePair<string, float> pair in classNameToTime.OrderByDescending(x => x.Value))
 				{
-					Writer.WriteLine("{0,7:0.000}: {1}", Pair.Value, Pair.Key);
+					writer.WriteLine("{0,7:0.000}: {1}", pair.Value, pair.Key);
 				}
 			}
 
-			return LineIdx;
+			return lineIdx;
 		}
 
 		#endregion

@@ -9,10 +9,10 @@ namespace UnrealBuildTool
 {
 	internal class TargetEntry
 	{
-		public TargetEntry(FileReference OutputFile, UEBuildTarget BuildTarget, bool bBuildByDefault)
+		public TargetEntry(FileReference outputFile, UEBuildTarget buildTarget, bool bBuildByDefault)
 		{
-			this.OutputFile = OutputFile;
-			this.BuildTarget = BuildTarget;
+			OutputFile = outputFile;
+			BuildTarget = buildTarget;
 			this.bBuildByDefault = bBuildByDefault;
 		}
 
@@ -23,20 +23,20 @@ namespace UnrealBuildTool
 
 	internal class RiderProjectFile : ProjectFile
 	{
-		private readonly DirectoryReference RootPath;
-		private readonly HashSet<TargetType> TargetTypes;
-		private readonly CommandLineArguments Arguments;
+		private readonly DirectoryReference _rootPath;
+		private readonly HashSet<TargetType> _targetTypes;
+		private readonly CommandLineArguments _arguments;
 
-		private ToolchainInfo RootToolchainInfo = new();
-		private UEBuildTarget? CurrentTarget;
+		private ToolchainInfo _rootToolchainInfo = new();
+		private UEBuildTarget? _currentTarget;
 
-		public RiderProjectFile(FileReference InProjectFilePath, DirectoryReference BaseDir,
-			DirectoryReference RootPath, HashSet<TargetType> TargetTypes, CommandLineArguments Arguments)
-			: base(InProjectFilePath, BaseDir)
+		public RiderProjectFile(FileReference inProjectFilePath, DirectoryReference baseDir,
+			DirectoryReference rootPath, HashSet<TargetType> targetTypes, CommandLineArguments arguments)
+			: base(inProjectFilePath, baseDir)
 		{
-			this.RootPath = RootPath;
-			this.TargetTypes = TargetTypes;
-			this.Arguments = Arguments;
+			_rootPath = rootPath;
+			_targetTypes = targetTypes;
+			_arguments = arguments;
 		}
 
 		/// <summary>
@@ -51,468 +51,468 @@ namespace UnrealBuildTool
 		/// * <c>TargetType.Editor</c> will be generated for current platform only and will ignore <c>UnrealTargetConfiguration.Test</c> and <c>UnrealTargetConfiguration.Shipping</c> configurations
 		/// * <c>TargetType.Program</c>  will be generated for current platform only and <c>UnrealTargetConfiguration.Development</c> configuration only 
 		/// </remarks>
-		/// <param name="InPlatforms"></param>
-		/// <param name="InConfigurations"></param>
-		/// <param name="PlatformProjectGenerators"></param>
-		/// <param name="Minimize"></param>
-		/// <param name="Logger"></param>
+		/// <param name="inPlatforms"></param>
+		/// <param name="inConfigurations"></param>
+		/// <param name="platformProjectGenerators"></param>
+		/// <param name="minimize"></param>
+		/// <param name="logger"></param>
 		/// <returns></returns>
-		public bool WriteProjectFile(List<UnrealTargetPlatform> InPlatforms,
-			List<UnrealTargetConfiguration> InConfigurations,
-			PlatformProjectGeneratorCollection PlatformProjectGenerators, JsonWriterStyle Minimize, ILogger Logger)
+		public bool WriteProjectFile(List<UnrealTargetPlatform> inPlatforms,
+			List<UnrealTargetConfiguration> inConfigurations,
+			PlatformProjectGeneratorCollection platformProjectGenerators, JsonWriterStyle minimize, ILogger logger)
 		{
-			string ProjectName = ProjectFilePath.GetFileNameWithoutAnyExtensions();
-			DirectoryReference ProjectRootFolder = RootPath;
-			List<TargetEntry> FileToTarget = [];
+			string projectName = ProjectFilePath.GetFileNameWithoutAnyExtensions();
+			DirectoryReference projectRootFolder = _rootPath;
+			List<TargetEntry> fileToTarget = [];
 
-			foreach (UnrealTargetPlatform Platform in InPlatforms)
+			foreach (UnrealTargetPlatform platform in inPlatforms)
 			{
-				foreach (UnrealTargetConfiguration Configuration in InConfigurations)
+				foreach (UnrealTargetConfiguration configuration in inConfigurations)
 				{
-					foreach (ProjectTarget ProjectTarget in ProjectTargets.OfType<ProjectTarget>())
+					foreach (ProjectTarget projectTarget in ProjectTargets.OfType<ProjectTarget>())
 					{
-						if (TargetTypes.Any() && !TargetTypes.Contains(ProjectTarget.TargetRules!.Type))
+						if (_targetTypes.Any() && !_targetTypes.Contains(projectTarget.TargetRules!.Type))
 						{
 							continue;
 						}
 
 						// Skip Programs for all configs except for current platform + Development & Debug configurations
-						if (ProjectTarget.TargetRules!.Type == TargetType.Program &&
-							(BuildHostPlatform.Current.Platform != Platform ||
-							 !(Configuration == UnrealTargetConfiguration.Development || Configuration == UnrealTargetConfiguration.Debug)))
+						if (projectTarget.TargetRules!.Type == TargetType.Program &&
+							(BuildHostPlatform.Current.Platform != platform ||
+							 !(configuration == UnrealTargetConfiguration.Development || configuration == UnrealTargetConfiguration.Debug)))
 						{
 							continue;
 						}
 
 						// Skip Editor for all platforms except for current platform
-						if (ProjectTarget.TargetRules.Type == TargetType.Editor && (BuildHostPlatform.Current.Platform != Platform || (Configuration == UnrealTargetConfiguration.Test || Configuration == UnrealTargetConfiguration.Shipping)))
+						if (projectTarget.TargetRules.Type == TargetType.Editor && (BuildHostPlatform.Current.Platform != platform || (configuration == UnrealTargetConfiguration.Test || configuration == UnrealTargetConfiguration.Shipping)))
 						{
 							continue;
 						}
 
 						// Skip invalid platforms for the current TargetType
-						if (!ProjectTarget.SupportedPlatforms.Contains(Platform))
+						if (!projectTarget.SupportedPlatforms.Contains(platform))
 						{
 							continue;
 						}
 
-						bool bBuildByDefault = ShouldBuildByDefaultForSolutionTargets && ProjectTarget.SupportedPlatforms.Contains(Platform);
+						bool bBuildByDefault = ShouldBuildByDefaultForSolutionTargets && projectTarget.SupportedPlatforms.Contains(platform);
 
-						DirectoryReference ConfigurationFolder = DirectoryReference.Combine(ProjectRootFolder, Platform.ToString(), Configuration.ToString());
+						DirectoryReference configurationFolder = DirectoryReference.Combine(projectRootFolder, platform.ToString(), configuration.ToString());
 
-						DirectoryReference TargetFolder =
-							DirectoryReference.Combine(ConfigurationFolder, ProjectTarget.TargetRules.Type.ToString());
+						DirectoryReference targetFolder =
+							DirectoryReference.Combine(configurationFolder, projectTarget.TargetRules.Type.ToString());
 
-						UnrealArchitectures ProjectArchitectures = UEBuildPlatform
-							.GetBuildPlatform(Platform)
-							.ArchitectureConfig.ActiveArchitectures(ProjectTarget.UnrealProjectFilePath, ProjectTarget.Name);
-						TargetDescriptor TargetDesc = new(ProjectTarget.UnrealProjectFilePath, ProjectTarget.Name,
-							Platform, Configuration, ProjectArchitectures, Arguments);
+						UnrealArchitectures projectArchitectures = UEBuildPlatform
+							.GetBuildPlatform(platform)
+							.ArchitectureConfig.ActiveArchitectures(projectTarget.UnrealProjectFilePath, projectTarget.Name);
+						TargetDescriptor targetDesc = new(projectTarget.UnrealProjectFilePath, projectTarget.Name,
+							platform, configuration, projectArchitectures, _arguments);
 						try
 						{
-							UEBuildTarget BuildTarget = UEBuildTarget.Create(TargetDesc, false, false, false, UnrealIntermediateEnvironment.GenerateProjectFiles, Logger);
+							UEBuildTarget buildTarget = UEBuildTarget.Create(targetDesc, false, false, false, UnrealIntermediateEnvironment.GenerateProjectFiles, logger);
 
-							FileReference OutputFile = FileReference.Combine(TargetFolder, $"{ProjectName}.json");
-							FileToTarget.Add(new TargetEntry(OutputFile, BuildTarget, bBuildByDefault));
+							FileReference outputFile = FileReference.Combine(targetFolder, $"{projectName}.json");
+							fileToTarget.Add(new TargetEntry(outputFile, buildTarget, bBuildByDefault));
 						}
-						catch (Exception Ex)
+						catch (Exception ex)
 						{
-							Logger.LogWarning("Exception while generating include data for Target:{Target}, Platform: {Platform}, Configuration: {Configuration}", TargetDesc.Name, Platform.ToString(), Configuration.ToString());
-							Logger.LogWarning("{Ex}", Ex.ToString());
+							logger.LogWarning("Exception while generating include data for Target:{Target}, Platform: {Platform}, Configuration: {Configuration}", targetDesc.Name, platform.ToString(), configuration.ToString());
+							logger.LogWarning("{Ex}", ex.ToString());
 						}
 					}
 				}
 			}
-			foreach (TargetEntry TargetEntry in FileToTarget)
+			foreach (TargetEntry targetEntry in fileToTarget)
 			{
 				try
 				{
-					CurrentTarget = TargetEntry.BuildTarget;
-					CurrentTarget.PreBuildSetup(Logger);
-					SerializeTarget(TargetEntry.OutputFile, CurrentTarget, PlatformProjectGenerators, Minimize, TargetEntry.bBuildByDefault, Logger);
+					_currentTarget = targetEntry.BuildTarget;
+					_currentTarget.PreBuildSetup(logger);
+					SerializeTarget(targetEntry.OutputFile, _currentTarget, platformProjectGenerators, minimize, targetEntry.bBuildByDefault, logger);
 				}
-				catch (Exception Ex)
+				catch (Exception ex)
 				{
-					Logger.LogWarning("Exception while generating include data for Target:{Target}, Platform: {Platform}, Configuration: {Configuration}",
-						TargetEntry.BuildTarget.AppName, TargetEntry.BuildTarget.Platform.ToString(), TargetEntry.BuildTarget.Configuration.ToString());
-					Logger.LogWarning("{Ex}", Ex.ToString());
+					logger.LogWarning("Exception while generating include data for Target:{Target}, Platform: {Platform}, Configuration: {Configuration}",
+						targetEntry.BuildTarget.AppName, targetEntry.BuildTarget.Platform.ToString(), targetEntry.BuildTarget.Configuration.ToString());
+					logger.LogWarning("{Ex}", ex.ToString());
 				}
 			}
 
 			return true;
 		}
 
-		private void SerializeTarget(FileReference OutputFile, UEBuildTarget BuildTarget, PlatformProjectGeneratorCollection PlatformProjectGenerators, JsonWriterStyle Minimize, bool bBuildByDefault, ILogger Logger)
+		private void SerializeTarget(FileReference outputFile, UEBuildTarget buildTarget, PlatformProjectGeneratorCollection platformProjectGenerators, JsonWriterStyle minimize, bool bBuildByDefault, ILogger logger)
 		{
-			DirectoryReference.CreateDirectory(OutputFile.Directory);
-			using (JsonWriter Writer = new(OutputFile, Minimize))
+			DirectoryReference.CreateDirectory(outputFile.Directory);
+			using (JsonWriter writer = new(outputFile, minimize))
 			{
-				ExportTarget(BuildTarget, Writer, PlatformProjectGenerators, bBuildByDefault, Logger);
+				ExportTarget(buildTarget, writer, platformProjectGenerators, bBuildByDefault, logger);
 			}
 		}
 
 		/// <summary>
 		/// Write a Target to a JSON writer. Is array is empty, don't write anything
 		/// </summary>
-		/// <param name="Target"></param>
-		/// <param name="Writer">Writer for the array data</param>
-		/// <param name="PlatformProjectGenerators"></param>
+		/// <param name="target"></param>
+		/// <param name="writer">Writer for the array data</param>
+		/// <param name="platformProjectGenerators"></param>
 		/// <param name="bBuildByDefault"></param>
-		/// <param name="Logger">Logger for output</param>
-		private void ExportTarget(UEBuildTarget Target, JsonWriter Writer, PlatformProjectGeneratorCollection PlatformProjectGenerators, bool bBuildByDefault, ILogger Logger)
+		/// <param name="logger">Logger for output</param>
+		private void ExportTarget(UEBuildTarget target, JsonWriter writer, PlatformProjectGeneratorCollection platformProjectGenerators, bool bBuildByDefault, ILogger logger)
 		{
-			Writer.WriteObjectStart();
+			writer.WriteObjectStart();
 
-			Writer.WriteValue("Name", Target.TargetName);
-			Writer.WriteValue("Configuration", Target.Configuration.ToString());
-			Writer.WriteValue("Platform", Target.Platform.ToString());
-			Writer.WriteValue("TargetFile", Target.TargetRulesFile.FullName);
-			if (Target.ProjectFile != null)
+			writer.WriteValue("Name", target.TargetName);
+			writer.WriteValue("Configuration", target.Configuration.ToString());
+			writer.WriteValue("Platform", target.Platform.ToString());
+			writer.WriteValue("TargetFile", target.TargetRulesFile.FullName);
+			if (target.ProjectFile != null)
 			{
-				Writer.WriteValue("ProjectFile", Target.ProjectFile.FullName);
+				writer.WriteValue("ProjectFile", target.ProjectFile.FullName);
 			}
 
-			ExportEnvironmentToJson(Target, Writer, PlatformProjectGenerators, bBuildByDefault, Logger);
+			ExportEnvironmentToJson(target, writer, platformProjectGenerators, bBuildByDefault, logger);
 
-			if (Target.Binaries.Any())
+			if (target.Binaries.Any())
 			{
-				Writer.WriteArrayStart("Binaries");
-				foreach (UEBuildBinary Binary in Target.Binaries)
+				writer.WriteArrayStart("Binaries");
+				foreach (UEBuildBinary binary in target.Binaries)
 				{
-					Writer.WriteObjectStart();
-					ExportBinary(Binary, Writer);
-					Writer.WriteObjectEnd();
+					writer.WriteObjectStart();
+					ExportBinary(binary, writer);
+					writer.WriteObjectEnd();
 				}
-				Writer.WriteArrayEnd();
+				writer.WriteArrayEnd();
 			}
 
-			CppCompileEnvironment GlobalCompileEnvironment = Target.CreateCompileEnvironmentForProjectFiles(Logger);
-			HashSet<string> ModuleNames = [];
-			Writer.WriteObjectStart("Modules");
-			foreach (UEBuildBinary Binary in Target.Binaries)
+			CppCompileEnvironment globalCompileEnvironment = target.CreateCompileEnvironmentForProjectFiles(logger);
+			HashSet<string> moduleNames = [];
+			writer.WriteObjectStart("Modules");
+			foreach (UEBuildBinary binary in target.Binaries)
 			{
-				CppCompileEnvironment BinaryCompileEnvironment = Binary.CreateBinaryCompileEnvironment(GlobalCompileEnvironment);
-				foreach (UEBuildModule Module in Binary.Modules)
+				CppCompileEnvironment binaryCompileEnvironment = binary.CreateBinaryCompileEnvironment(globalCompileEnvironment);
+				foreach (UEBuildModule module in binary.Modules)
 				{
-					if (ModuleNames.Add(Module.Name))
+					if (moduleNames.Add(module.Name))
 					{
-						Writer.WriteObjectStart(Module.Name);
-						UEBuildModuleCPP? ModuleCpp = Module as UEBuildModuleCPP;
-						if (ModuleCpp != null)
+						writer.WriteObjectStart(module.Name);
+						UEBuildModuleCPP? moduleCpp = module as UEBuildModuleCPP;
+						if (moduleCpp != null)
 						{
-							CppCompileEnvironment ModuleCompileEnvironment = ModuleCpp.CreateCompileEnvironmentForIntellisense(Target.Rules, BinaryCompileEnvironment, Logger);
-							ExportModuleCpp(ModuleCpp, ModuleCompileEnvironment, Writer, Logger);
-							Module.PrivateIncludePaths.UnionWith(ModuleCompileEnvironment.UserIncludePaths);
+							CppCompileEnvironment moduleCompileEnvironment = moduleCpp.CreateCompileEnvironmentForIntellisense(target.Rules, binaryCompileEnvironment, logger);
+							ExportModuleCpp(moduleCpp, moduleCompileEnvironment, writer, logger);
+							module.PrivateIncludePaths.UnionWith(moduleCompileEnvironment.UserIncludePaths);
 						}
-						ExportModule(Module, Binary.OutputDir, Target.GetExecutableDir(), Writer, Logger);
-						Writer.WriteObjectEnd();
+						ExportModule(module, binary.OutputDir, target.GetExecutableDir(), writer, logger);
+						writer.WriteObjectEnd();
 					}
 				}
 			}
-			Writer.WriteObjectEnd();
+			writer.WriteObjectEnd();
 
-			ExportPluginsFromTarget(Target, Writer, Logger);
+			ExportPluginsFromTarget(target, writer, logger);
 
-			Writer.WriteObjectEnd();
+			writer.WriteObjectEnd();
 		}
 
-		private void ExportModuleCpp(UEBuildModuleCPP ModuleCPP, CppCompileEnvironment ModuleCompileEnvironment, JsonWriter Writer, ILogger Logger)
+		private void ExportModuleCpp(UEBuildModuleCPP moduleCPP, CppCompileEnvironment moduleCompileEnvironment, JsonWriter writer, ILogger logger)
 		{
-			Writer.WriteValue("GeneratedCodeDirectory", ModuleCPP.GeneratedCodeDirectory != null ? ModuleCPP.GeneratedCodeDirectory.FullName : String.Empty);
+			writer.WriteValue("GeneratedCodeDirectory", moduleCPP.GeneratedCodeDirectory != null ? moduleCPP.GeneratedCodeDirectory.FullName : String.Empty);
 
-			ToolchainInfo ModuleToolchainInfo = GenerateToolchainInfo(ModuleCompileEnvironment);
-			if (!ModuleToolchainInfo.Equals(RootToolchainInfo))
+			ToolchainInfo moduleToolchainInfo = GenerateToolchainInfo(moduleCompileEnvironment);
+			if (!moduleToolchainInfo.Equals(_rootToolchainInfo))
 			{
-				Writer.WriteObjectStart("ToolchainInfo");
-				ModuleToolchainInfo.WriteDiff(RootToolchainInfo, Writer, Logger);
-				Writer.WriteObjectEnd();
+				writer.WriteObjectStart("ToolchainInfo");
+				moduleToolchainInfo.WriteDiff(_rootToolchainInfo, writer, logger);
+				writer.WriteObjectEnd();
 			}
 
-			if (ModuleCompileEnvironment.PrecompiledHeaderIncludeFilename != null)
+			if (moduleCompileEnvironment.PrecompiledHeaderIncludeFilename != null)
 			{
-				string CorrectFilePathPch;
-				if (ExtractWrappedIncludeFile(ModuleCompileEnvironment.PrecompiledHeaderIncludeFilename, Logger, out CorrectFilePathPch))
+				string correctFilePathPch;
+				if (ExtractWrappedIncludeFile(moduleCompileEnvironment.PrecompiledHeaderIncludeFilename, logger, out correctFilePathPch))
 				{
-					Writer.WriteValue("SharedPCHFilePath", CorrectFilePathPch);
+					writer.WriteValue("SharedPCHFilePath", correctFilePathPch);
 				}
 			}
 		}
 
-		private static bool ExtractWrappedIncludeFile(FileSystemReference FileRef, ILogger Logger, out string CorrectFilePathPch)
+		private static bool ExtractWrappedIncludeFile(FileSystemReference fileRef, ILogger logger, out string correctFilePathPch)
 		{
 			const string Prefix = "// Generated by UnrealBuildTool (UEBuildModuleCPP.cs) : PCH for ";
-			CorrectFilePathPch = "";
-			using StreamReader Reader = new(FileRef.FullName);
-			string? Line = Reader.ReadLine();
-			if (Line != null && Line.StartsWith(Prefix, StringComparison.Ordinal))
+			correctFilePathPch = "";
+			using StreamReader reader = new(fileRef.FullName);
+			string? line = reader.ReadLine();
+			if (line != null && line.StartsWith(Prefix, StringComparison.Ordinal))
 			{
-				CorrectFilePathPch = Line.Substring(Prefix.Length).Trim();
+				correctFilePathPch = line.Substring(Prefix.Length).Trim();
 				return true;
 			}
 
-			Logger.LogDebug("Couldn't extract path to PCH from {FileRef}", FileRef);
+			logger.LogDebug("Couldn't extract path to PCH from {FileRef}", fileRef);
 			return false;
 		}
 
 		/// <summary>
 		/// Write a Module to a JSON writer. If array is empty, don't write anything
 		/// </summary>
-		/// <param name="BinaryOutputDir"></param>
-		/// <param name="TargetOutputDir"></param>
-		/// <param name="Writer">Writer for the array data</param>
-		/// <param name="Module"></param>
-		/// <param name="Logger"></param>
-		private static void ExportModule(UEBuildModule Module, DirectoryReference BinaryOutputDir, DirectoryReference TargetOutputDir, JsonWriter Writer, ILogger Logger)
+		/// <param name="binaryOutputDir"></param>
+		/// <param name="targetOutputDir"></param>
+		/// <param name="writer">Writer for the array data</param>
+		/// <param name="module"></param>
+		/// <param name="logger"></param>
+		private static void ExportModule(UEBuildModule module, DirectoryReference binaryOutputDir, DirectoryReference targetOutputDir, JsonWriter writer, ILogger logger)
 		{
-			Writer.WriteValue("Name", Module.Name);
-			Writer.WriteValue("Directory", Module.ModuleDirectory.FullName);
-			Writer.WriteValue("Rules", Module.RulesFile.FullName);
-			ExportJsonStringArray(Writer, "SubRules", Module.Rules.SubclassRules);
-			Writer.WriteValue("PCHUsage", Module.Rules.PCHUsage.ToString());
+			writer.WriteValue("Name", module.Name);
+			writer.WriteValue("Directory", module.ModuleDirectory.FullName);
+			writer.WriteValue("Rules", module.RulesFile.FullName);
+			ExportJsonStringArray(writer, "SubRules", module.Rules.SubclassRules);
+			writer.WriteValue("PCHUsage", module.Rules.PCHUsage.ToString());
 
-			if (Module.Rules.PrivatePCHHeaderFile != null)
+			if (module.Rules.PrivatePCHHeaderFile != null)
 			{
-				Writer.WriteValue("PrivatePCH", FileReference.Combine(Module.ModuleDirectory, Module.Rules.PrivatePCHHeaderFile).FullName);
+				writer.WriteValue("PrivatePCH", FileReference.Combine(module.ModuleDirectory, module.Rules.PrivatePCHHeaderFile).FullName);
 			}
 
-			if (Module.Rules.SharedPCHHeaderFile != null)
+			if (module.Rules.SharedPCHHeaderFile != null)
 			{
-				Writer.WriteValue("SharedPCH", FileReference.Combine(Module.ModuleDirectory, Module.Rules.SharedPCHHeaderFile).FullName);
+				writer.WriteValue("SharedPCH", FileReference.Combine(module.ModuleDirectory, module.Rules.SharedPCHHeaderFile).FullName);
 			}
 
-			ExportJsonModuleArray(Writer, "PublicDependencyModules", Module.PublicDependencyModules);
-			ExportJsonModuleArray(Writer, "PublicIncludePathModules", Module.PublicIncludePathModules);
-			ExportJsonModuleArray(Writer, "PrivateDependencyModules", Module.PrivateDependencyModules);
-			ExportJsonModuleArray(Writer, "PrivateIncludePathModules", Module.PrivateIncludePathModules);
-			ExportJsonModuleArray(Writer, "DynamicallyLoadedModules", Module.DynamicallyLoadedModules);
+			ExportJsonModuleArray(writer, "PublicDependencyModules", module.PublicDependencyModules);
+			ExportJsonModuleArray(writer, "PublicIncludePathModules", module.PublicIncludePathModules);
+			ExportJsonModuleArray(writer, "PrivateDependencyModules", module.PrivateDependencyModules);
+			ExportJsonModuleArray(writer, "PrivateIncludePathModules", module.PrivateIncludePathModules);
+			ExportJsonModuleArray(writer, "DynamicallyLoadedModules", module.DynamicallyLoadedModules);
 
-			ExportJsonStringArray(Writer, "PublicSystemIncludePaths", Module.PublicSystemIncludePaths.Select(x => x.FullName));
-			ExportJsonStringArray(Writer, "PublicIncludePaths", Module.PublicIncludePaths.Select(x => x.FullName));
-			ExportJsonStringArray(Writer, "InternalIncludePaths", Module.InternalIncludePaths.Select(x => x.FullName));
+			ExportJsonStringArray(writer, "PublicSystemIncludePaths", module.PublicSystemIncludePaths.Select(x => x.FullName));
+			ExportJsonStringArray(writer, "PublicIncludePaths", module.PublicIncludePaths.Select(x => x.FullName));
+			ExportJsonStringArray(writer, "InternalIncludePaths", module.InternalIncludePaths.Select(x => x.FullName));
 
-			ExportJsonStringArray(Writer, "LegacyPublicIncludePaths", Module.LegacyPublicIncludePaths.Select(x => x.FullName));
-			ExportJsonStringArray(Writer, "LegacyParentIncludePaths", Module.LegacyParentIncludePaths.Select(x => x.FullName));
+			ExportJsonStringArray(writer, "LegacyPublicIncludePaths", module.LegacyPublicIncludePaths.Select(x => x.FullName));
+			ExportJsonStringArray(writer, "LegacyParentIncludePaths", module.LegacyParentIncludePaths.Select(x => x.FullName));
 
-			ExportJsonStringArray(Writer, "PrivateIncludePaths", Module.PrivateIncludePaths.Select(x => x.FullName));
-			ExportJsonStringArray(Writer, "PublicLibraryPaths", Module.PublicSystemLibraryPaths.Select(x => x.FullName));
-			ExportJsonStringArray(Writer, "PublicAdditionalLibraries", Module.PublicSystemLibraries.Concat(Module.PublicLibraries.Select(x => x.FullName)));
-			ExportJsonStringArray(Writer, "PublicFrameworks", Module.PublicFrameworks);
-			ExportJsonStringArray(Writer, "PublicWeakFrameworks", Module.PublicWeakFrameworks);
-			ExportJsonStringArray(Writer, "PublicDelayLoadDLLs", Module.PublicDelayLoadDLLs);
-			ExportJsonStringArray(Writer, "PublicDefinitions", Module.PublicDefinitions);
-			ExportJsonStringArray(Writer, "PrivateDefinitions", Module.Rules.PrivateDefinitions.Concat(EngineIncludeOrderHelper.GetDeprecationDefines(Module.Rules.IncludeOrderVersion)));
-			ExportJsonStringArray(Writer, "ProjectDefinitions", /* TODO: Add method ShouldAddProjectDefinitions */ !Module.Rules.bTreatAsEngineModule ? Module.Rules.Target.ProjectDefinitions : []);
-			ExportJsonStringArray(Writer, "ApiDefinitions", Module.GetEmptyApiMacros());
-			Writer.WriteValue("ShouldAddLegacyPublicIncludePaths", Module.Rules.bLegacyPublicIncludePaths);
-			Writer.WriteValue("ShouldAddLegacyParentIncludePaths", Module.Rules.bLegacyParentIncludePaths);
+			ExportJsonStringArray(writer, "PrivateIncludePaths", module.PrivateIncludePaths.Select(x => x.FullName));
+			ExportJsonStringArray(writer, "PublicLibraryPaths", module.PublicSystemLibraryPaths.Select(x => x.FullName));
+			ExportJsonStringArray(writer, "PublicAdditionalLibraries", module.PublicSystemLibraries.Concat(module.PublicLibraries.Select(x => x.FullName)));
+			ExportJsonStringArray(writer, "PublicFrameworks", module.PublicFrameworks);
+			ExportJsonStringArray(writer, "PublicWeakFrameworks", module.PublicWeakFrameworks);
+			ExportJsonStringArray(writer, "PublicDelayLoadDLLs", module.PublicDelayLoadDLLs);
+			ExportJsonStringArray(writer, "PublicDefinitions", module.PublicDefinitions);
+			ExportJsonStringArray(writer, "PrivateDefinitions", module.Rules.PrivateDefinitions.Concat(EngineIncludeOrderHelper.GetDeprecationDefines(module.Rules.IncludeOrderVersion)));
+			ExportJsonStringArray(writer, "ProjectDefinitions", /* TODO: Add method ShouldAddProjectDefinitions */ !module.Rules.bTreatAsEngineModule ? module.Rules.Target.ProjectDefinitions : []);
+			ExportJsonStringArray(writer, "ApiDefinitions", module.GetEmptyApiMacros());
+			writer.WriteValue("ShouldAddLegacyPublicIncludePaths", module.Rules.bLegacyPublicIncludePaths);
+			writer.WriteValue("ShouldAddLegacyParentIncludePaths", module.Rules.bLegacyParentIncludePaths);
 
-			if (Module.Rules.CircularlyReferencedDependentModules.Any())
+			if (module.Rules.CircularlyReferencedDependentModules.Any())
 			{
-				Writer.WriteArrayStart("CircularlyReferencedModules");
-				foreach (string ModuleName in Module.Rules.CircularlyReferencedDependentModules)
+				writer.WriteArrayStart("CircularlyReferencedModules");
+				foreach (string moduleName in module.Rules.CircularlyReferencedDependentModules)
 				{
-					Writer.WriteValue(ModuleName);
+					writer.WriteValue(moduleName);
 				}
-				Writer.WriteArrayEnd();
+				writer.WriteArrayEnd();
 			}
 
-			if (Module.Rules.RuntimeDependencies.Inner.Any())
+			if (module.Rules.RuntimeDependencies.Inner.Any())
 			{
 				// We don't use info from RuntimeDependencies for code analyzes (at the moment)
 				// So we're OK with skipping some values if they are not presented
-				Writer.WriteArrayStart("RuntimeDependencies");
-				foreach (ModuleRules.RuntimeDependency RuntimeDependency in Module.Rules.RuntimeDependencies.Inner)
+				writer.WriteArrayStart("RuntimeDependencies");
+				foreach (ModuleRules.RuntimeDependency runtimeDependency in module.Rules.RuntimeDependencies.Inner)
 				{
-					Writer.WriteObjectStart();
+					writer.WriteObjectStart();
 
 					try
 					{
-						Writer.WriteValue("Path",
-							Module.ExpandPathVariables(RuntimeDependency.Path, BinaryOutputDir, TargetOutputDir));
+						writer.WriteValue("Path",
+							module.ExpandPathVariables(runtimeDependency.Path, binaryOutputDir, targetOutputDir));
 					}
 					catch (BuildException buildException)
 					{
-						Logger.LogDebug("Value {Value} for module {ModuleName} will not be stored. Reason: {Ex}", "Path", Module.Name, buildException);
+						logger.LogDebug("Value {Value} for module {ModuleName} will not be stored. Reason: {Ex}", "Path", module.Name, buildException);
 					}
 
-					if (RuntimeDependency.SourcePath != null)
+					if (runtimeDependency.SourcePath != null)
 					{
 						try
 						{
-							Writer.WriteValue("SourcePath",
-								Module.ExpandPathVariables(RuntimeDependency.SourcePath, BinaryOutputDir,
-									TargetOutputDir));
+							writer.WriteValue("SourcePath",
+								module.ExpandPathVariables(runtimeDependency.SourcePath, binaryOutputDir,
+									targetOutputDir));
 						}
 						catch (BuildException buildException)
 						{
-							Logger.LogDebug("Value {Value} for module {ModuleName} will not be stored. Reason: {Ex}", "SourcePath", Module.Name, buildException);
+							logger.LogDebug("Value {Value} for module {ModuleName} will not be stored. Reason: {Ex}", "SourcePath", module.Name, buildException);
 						}
 					}
 
-					Writer.WriteValue("Type", RuntimeDependency.Type.ToString());
+					writer.WriteValue("Type", runtimeDependency.Type.ToString());
 
-					Writer.WriteObjectEnd();
+					writer.WriteObjectEnd();
 				}
-				Writer.WriteArrayEnd();
+				writer.WriteArrayEnd();
 			}
 		}
 
 		/// <summary>
 		/// Write an array of Modules to a JSON writer. If array is empty, don't write anything
 		/// </summary>
-		/// <param name="Writer">Writer for the array data</param>
-		/// <param name="ArrayName">Name of the array property</param>
-		/// <param name="Modules">Sequence of Modules to write. May be null.</param>
-		private static void ExportJsonModuleArray(JsonWriter Writer, string ArrayName, IEnumerable<UEBuildModule>? Modules)
+		/// <param name="writer">Writer for the array data</param>
+		/// <param name="arrayName">Name of the array property</param>
+		/// <param name="modules">Sequence of Modules to write. May be null.</param>
+		private static void ExportJsonModuleArray(JsonWriter writer, string arrayName, IEnumerable<UEBuildModule>? modules)
 		{
-			if (Modules == null || !Modules.Any())
+			if (modules == null || !modules.Any())
 			{
 				return;
 			}
 
-			Writer.WriteArrayStart(ArrayName);
-			foreach (UEBuildModule Module in Modules)
+			writer.WriteArrayStart(arrayName);
+			foreach (UEBuildModule module in modules)
 			{
-				Writer.WriteValue(Module.Name);
+				writer.WriteValue(module.Name);
 			}
-			Writer.WriteArrayEnd();
+			writer.WriteArrayEnd();
 		}
 
 		/// <summary>
 		/// Write an array of strings to a JSON writer. Ifl array is empty, don't write anything
 		/// </summary>
-		/// <param name="Writer">Writer for the array data</param>
-		/// <param name="ArrayName">Name of the array property</param>
-		/// <param name="Strings">Sequence of strings to write. May be null.</param>
-		private static void ExportJsonStringArray(JsonWriter Writer, string ArrayName, IEnumerable<string>? Strings)
+		/// <param name="writer">Writer for the array data</param>
+		/// <param name="arrayName">Name of the array property</param>
+		/// <param name="strings">Sequence of strings to write. May be null.</param>
+		private static void ExportJsonStringArray(JsonWriter writer, string arrayName, IEnumerable<string>? strings)
 		{
-			if (Strings == null || !Strings.Any())
+			if (strings == null || !strings.Any())
 			{
 				return;
 			}
 
-			Writer.WriteArrayStart(ArrayName);
-			foreach (string String in Strings)
+			writer.WriteArrayStart(arrayName);
+			foreach (string String in strings)
 			{
-				Writer.WriteValue(String);
+				writer.WriteValue(String);
 			}
-			Writer.WriteArrayEnd();
+			writer.WriteArrayEnd();
 		}
 
 		/// <summary>
 		/// Write uplugin content to a JSON writer
 		/// </summary>
-		/// <param name="Plugin">Uplugin description</param>
-		/// <param name="Writer">JSON writer</param>
-		private static void ExportPlugin(UEBuildPlugin Plugin, JsonWriter Writer)
+		/// <param name="plugin">Uplugin description</param>
+		/// <param name="writer">JSON writer</param>
+		private static void ExportPlugin(UEBuildPlugin plugin, JsonWriter writer)
 		{
-			Writer.WriteObjectStart(Plugin.Name);
+			writer.WriteObjectStart(plugin.Name);
 
-			Writer.WriteValue("File", Plugin.File.FullName);
-			Writer.WriteValue("Type", Plugin.Type.ToString());
-			if (Plugin.Dependencies != null && Plugin.Dependencies.Any())
+			writer.WriteValue("File", plugin.File.FullName);
+			writer.WriteValue("Type", plugin.Type.ToString());
+			if (plugin.Dependencies != null && plugin.Dependencies.Any())
 			{
-				Writer.WriteStringArrayField("Dependencies", Plugin.Dependencies.Select(it => it.Name));
+				writer.WriteStringArrayField("Dependencies", plugin.Dependencies.Select(it => it.Name));
 			}
-			if (Plugin.Modules.Any())
+			if (plugin.Modules.Any())
 			{
-				Writer.WriteStringArrayField("Modules", Plugin.Modules.Select(it => it.Name));
+				writer.WriteStringArrayField("Modules", plugin.Modules.Select(it => it.Name));
 			}
 
-			Writer.WriteObjectEnd();
+			writer.WriteObjectEnd();
 		}
 
 		/// <summary>
 		/// Setup plugins for Target and write plugins to JSON writer. Don't write anything if there are no plugins 
 		/// </summary>
-		/// <param name="Target"></param>
-		/// <param name="Writer"></param>
-		/// <param name="Logger"></param>
-		private static void ExportPluginsFromTarget(UEBuildTarget Target, JsonWriter Writer, ILogger Logger)
+		/// <param name="target"></param>
+		/// <param name="writer"></param>
+		/// <param name="logger"></param>
+		private static void ExportPluginsFromTarget(UEBuildTarget target, JsonWriter writer, ILogger logger)
 		{
-			Target.SetupPlugins(Logger);
-			if (Target.BuildPlugins == null || !Target.BuildPlugins.Any())
+			target.SetupPlugins(logger);
+			if (target.BuildPlugins == null || !target.BuildPlugins.Any())
 			{
 				return;
 			}
 
-			Writer.WriteObjectStart("Plugins");
-			foreach (UEBuildPlugin plugin in Target.BuildPlugins!)
+			writer.WriteObjectStart("Plugins");
+			foreach (UEBuildPlugin plugin in target.BuildPlugins!)
 			{
-				ExportPlugin(plugin, Writer);
+				ExportPlugin(plugin, writer);
 			}
-			Writer.WriteObjectEnd();
+			writer.WriteObjectEnd();
 		}
 
 		/// <summary>
 		/// Write information about this binary to a JSON file
 		/// </summary>
-		/// <param name="Binary"></param>
-		/// <param name="Writer">Writer for this binary's data</param>
-		private static void ExportBinary(UEBuildBinary Binary, JsonWriter Writer)
+		/// <param name="binary"></param>
+		/// <param name="writer">Writer for this binary's data</param>
+		private static void ExportBinary(UEBuildBinary binary, JsonWriter writer)
 		{
-			Writer.WriteValue("File", Binary.OutputFilePath.FullName);
-			Writer.WriteValue("Type", Binary.Type.ToString());
+			writer.WriteValue("File", binary.OutputFilePath.FullName);
+			writer.WriteValue("Type", binary.Type.ToString());
 
-			Writer.WriteArrayStart("Modules");
-			foreach (UEBuildModule Module in Binary.Modules)
+			writer.WriteArrayStart("Modules");
+			foreach (UEBuildModule module in binary.Modules)
 			{
-				Writer.WriteValue(Module.Name);
+				writer.WriteValue(module.Name);
 			}
-			Writer.WriteArrayEnd();
+			writer.WriteArrayEnd();
 		}
 
 		/// <summary>
 		/// Write C++ toolchain information to JSON writer
 		/// </summary>
-		/// <param name="Target"></param>
-		/// <param name="Writer"></param>
-		/// <param name="PlatformProjectGenerators"></param>
+		/// <param name="target"></param>
+		/// <param name="writer"></param>
+		/// <param name="platformProjectGenerators"></param>
 		/// <param name="bBuildByDefault"></param>
-		/// <param name="Logger"></param>
-		private void ExportEnvironmentToJson(UEBuildTarget Target, JsonWriter Writer, PlatformProjectGeneratorCollection PlatformProjectGenerators, bool bBuildByDefault, ILogger Logger)
+		/// <param name="logger"></param>
+		private void ExportEnvironmentToJson(UEBuildTarget target, JsonWriter writer, PlatformProjectGeneratorCollection platformProjectGenerators, bool bBuildByDefault, ILogger logger)
 		{
-			CppCompileEnvironment GlobalCompileEnvironment = Target.CreateCompileEnvironmentForProjectFiles(Logger);
+			CppCompileEnvironment globalCompileEnvironment = target.CreateCompileEnvironmentForProjectFiles(logger);
 
-			RootToolchainInfo = GenerateToolchainInfo(GlobalCompileEnvironment);
+			_rootToolchainInfo = GenerateToolchainInfo(globalCompileEnvironment);
 
-			Writer.WriteObjectStart("ToolchainInfo");
-			RootToolchainInfo.WriteAllFields(Writer, Logger);
-			Writer.WriteObjectEnd();
+			writer.WriteObjectStart("ToolchainInfo");
+			_rootToolchainInfo.WriteAllFields(writer, logger);
+			writer.WriteObjectEnd();
 
-			ExportBuildInfo(Writer, Target, PlatformProjectGenerators, bBuildByDefault, Logger);
+			ExportBuildInfo(writer, target, platformProjectGenerators, bBuildByDefault, logger);
 
-			Writer.WriteArrayStart("EnvironmentIncludePaths");
-			foreach (DirectoryReference Path in GlobalCompileEnvironment.UserIncludePaths)
+			writer.WriteArrayStart("EnvironmentIncludePaths");
+			foreach (DirectoryReference path in globalCompileEnvironment.UserIncludePaths)
 			{
-				Writer.WriteValue(Path.FullName);
+				writer.WriteValue(path.FullName);
 			}
-			foreach (DirectoryReference Path in GlobalCompileEnvironment.SystemIncludePaths)
+			foreach (DirectoryReference path in globalCompileEnvironment.SystemIncludePaths)
 			{
-				Writer.WriteValue(Path.FullName);
+				writer.WriteValue(path.FullName);
 			}
 
-			PlatformProjectGenerator? ProjGenerator = PlatformProjectGenerators.GetPlatformProjectGenerator(Target.Platform, true);
-			if (ProjGenerator != null)
+			PlatformProjectGenerator? projGenerator = platformProjectGenerators.GetPlatformProjectGenerator(target.Platform, true);
+			if (projGenerator != null)
 			{
-				foreach (string Path in ProjGenerator.GetSystemIncludePaths(Target))
+				foreach (string path in projGenerator.GetSystemIncludePaths(target))
 				{
-					Writer.WriteValue(Path);
+					writer.WriteValue(path);
 				}
 			}
 
-			Writer.WriteArrayEnd();
+			writer.WriteArrayEnd();
 
-			Writer.WriteArrayStart("EnvironmentDefinitions");
-			foreach (string Definition in GlobalCompileEnvironment.Definitions)
+			writer.WriteArrayStart("EnvironmentDefinitions");
+			foreach (string definition in globalCompileEnvironment.Definitions)
 			{
-				Writer.WriteValue(Definition);
+				writer.WriteValue(definition);
 			}
-			Writer.WriteArrayEnd();
+			writer.WriteArrayEnd();
 		}
 
-		private void ExportBuildInfo(JsonWriter Writer, UEBuildTarget Target, PlatformProjectGeneratorCollection PlatformProjectGenerators,
-			bool bBuildByDefault, ILogger Logger)
+		private void ExportBuildInfo(JsonWriter writer, UEBuildTarget target, PlatformProjectGeneratorCollection platformProjectGenerators,
+			bool bBuildByDefault, ILogger logger)
 		{
 			if (IsStubProject)
 			{
@@ -521,164 +521,164 @@ namespace UnrealBuildTool
 
 			try
 			{
-				string BuildScript;
-				string RebuildScript;
-				string CleanScript;
-				string BuildArguments;
-				string RebuildArguments;
-				string CleanArguments;
-				string Output = Target.Binaries[0].OutputFilePath.FullName;
+				string buildScript;
+				string rebuildScript;
+				string cleanScript;
+				string buildArguments;
+				string rebuildArguments;
+				string cleanArguments;
+				string output = target.Binaries[0].OutputFilePath.FullName;
 
-				ProjectTarget ProjectTarget = ProjectTargets.OfType<ProjectTarget>().Single(It => Target.TargetRulesFile == It.TargetFilePath);
-				string UProjectPath = IsForeignProject ? String.Format("\"{0}\"", ProjectTarget.UnrealProjectFilePath!.FullName) : "";
-				UnrealTargetPlatform HostPlatform = BuildHostPlatform.Current.Platform;
-				if (HostPlatform.IsInGroup(UnrealPlatformGroup.Windows))
+				ProjectTarget projectTarget = ProjectTargets.OfType<ProjectTarget>().Single(it => target.TargetRulesFile == it.TargetFilePath);
+				string uprojectPath = IsForeignProject ? String.Format("\"{0}\"", projectTarget.UnrealProjectFilePath!.FullName) : "";
+				UnrealTargetPlatform hostPlatform = BuildHostPlatform.Current.Platform;
+				if (hostPlatform.IsInGroup(UnrealPlatformGroup.Windows))
 				{
-					PlatformProjectGenerator? ProjGenerator = PlatformProjectGenerators.GetPlatformProjectGenerator(Target.Platform, true);
-					VCProjectFile.BuildCommandBuilder BuildCommandBuilder =
+					PlatformProjectGenerator? projGenerator = platformProjectGenerators.GetPlatformProjectGenerator(target.Platform, true);
+					VCProjectFile.BuildCommandBuilder buildCommandBuilder =
 						new(
-							new PlatformProjectGenerator.VSSettings(Target.Platform, Target.Configuration, VCProjectFileFormat.Default, null),
-							ProjectTarget, UProjectPath)
+							new PlatformProjectGenerator.VSSettings(target.Platform, target.Configuration, VCProjectFileFormat.Default, null),
+							projectTarget, uprojectPath)
 						{
-							ProjectGenerator = ProjGenerator,
+							ProjectGenerator = projGenerator,
 							bIsForeignProject = IsForeignProject
 						};
 
-					BuildArguments = RebuildArguments = CleanArguments = BuildCommandBuilder.GetBuildArguments();
-					BuildScript = EscapePath(BuildCommandBuilder.BuildScript.FullName);
-					RebuildScript = EscapePath(BuildCommandBuilder.RebuildScript.FullName);
-					CleanScript = EscapePath(BuildCommandBuilder.CleanScript.FullName);
+					buildArguments = rebuildArguments = cleanArguments = buildCommandBuilder.GetBuildArguments();
+					buildScript = EscapePath(buildCommandBuilder.BuildScript.FullName);
+					rebuildScript = EscapePath(buildCommandBuilder.RebuildScript.FullName);
+					cleanScript = EscapePath(buildCommandBuilder.CleanScript.FullName);
 				}
 				else
 				{
-					BuildScript = CleanScript = GetBuildScript(HostPlatform);
-					BuildArguments = GetBuildArguments(HostPlatform, ProjectTarget, Target, UProjectPath, false);
-					CleanArguments = GetBuildArguments(HostPlatform, ProjectTarget, Target, UProjectPath, true);
-					RebuildScript = RebuildArguments = "";
+					buildScript = cleanScript = GetBuildScript(hostPlatform);
+					buildArguments = GetBuildArguments(hostPlatform, projectTarget, target, uprojectPath, false);
+					cleanArguments = GetBuildArguments(hostPlatform, projectTarget, target, uprojectPath, true);
+					rebuildScript = rebuildArguments = "";
 				}
 
-				Writer.WriteObjectStart("BuildInfo");
-				Writer.WriteValue("bBuildByDefault", bBuildByDefault);
-				WriteCommand(Writer, "BuildCmd", BuildScript, BuildArguments);
-				WriteCommand(Writer, "RebuildCmd", RebuildScript, RebuildArguments);
-				WriteCommand(Writer, "CleanCmd", CleanScript, CleanArguments);
-				Writer.WriteValue("Output", Output);
-				Writer.WriteObjectEnd();
+				writer.WriteObjectStart("BuildInfo");
+				writer.WriteValue("bBuildByDefault", bBuildByDefault);
+				WriteCommand(writer, "BuildCmd", buildScript, buildArguments);
+				WriteCommand(writer, "RebuildCmd", rebuildScript, rebuildArguments);
+				WriteCommand(writer, "CleanCmd", cleanScript, cleanArguments);
+				writer.WriteValue("Output", output);
+				writer.WriteObjectEnd();
 			}
-			catch (Exception Ex)
+			catch (Exception ex)
 			{
-				Logger.LogWarning(Ex,
+				logger.LogWarning(ex,
 					"Exception while generating build info for Target: {Target}, Platform: {Platform}, Configuration: {Configuration}",
-					Target.TargetName, Target.Platform.ToString(), Target.Configuration.ToString());
+					target.TargetName, target.Platform.ToString(), target.Configuration.ToString());
 			}
 		}
 
-		private static string GetBuildScript(UnrealTargetPlatform HostPlatform)
+		private static string GetBuildScript(UnrealTargetPlatform hostPlatform)
 		{
-			DirectoryReference BatchFilesDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Build", "BatchFiles");
-			string ScriptExtension = HostPlatform.IsInGroup(UnrealPlatformGroup.Windows) ? ".bat" : ".sh";
-			if (HostPlatform.IsInGroup(UnrealPlatformGroup.Linux))
+			DirectoryReference batchFilesDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Build", "BatchFiles");
+			string scriptExtension = hostPlatform.IsInGroup(UnrealPlatformGroup.Windows) ? ".bat" : ".sh";
+			if (hostPlatform.IsInGroup(UnrealPlatformGroup.Linux))
 			{
-				BatchFilesDirectory = DirectoryReference.Combine(BatchFilesDirectory, "Linux");
+				batchFilesDirectory = DirectoryReference.Combine(batchFilesDirectory, "Linux");
 			}
-			else if (HostPlatform == UnrealTargetPlatform.Mac)
+			else if (hostPlatform == UnrealTargetPlatform.Mac)
 			{
-				BatchFilesDirectory = DirectoryReference.Combine(BatchFilesDirectory, "Mac");
+				batchFilesDirectory = DirectoryReference.Combine(batchFilesDirectory, "Mac");
 			}
 
-			return EscapePath(FileReference.Combine(BatchFilesDirectory, "Build" + ScriptExtension).FullName);
+			return EscapePath(FileReference.Combine(batchFilesDirectory, "Build" + scriptExtension).FullName);
 		}
 
-		private string GetBuildArguments(UnrealTargetPlatform HostPlatform, ProjectTarget ProjectTarget, UEBuildTarget Target, string UProjectPath, bool bIsClean)
+		private string GetBuildArguments(UnrealTargetPlatform hostPlatform, ProjectTarget projectTarget, UEBuildTarget target, string uprojectPath, bool bIsClean)
 		{
-			UnrealTargetConfiguration Configuration = Target.Configuration;
-			UnrealTargetPlatform Platform = Target.Platform;
-			string TargetName = ProjectTarget.TargetFilePath.GetFileNameWithoutAnyExtensions();
-			StringBuilder BuildArguments = new();
-			BuildArguments.AppendFormat("{0} {1} {2}", TargetName, Platform.ToString(), Configuration.ToString());
+			UnrealTargetConfiguration configuration = target.Configuration;
+			UnrealTargetPlatform platform = target.Platform;
+			string targetName = projectTarget.TargetFilePath.GetFileNameWithoutAnyExtensions();
+			StringBuilder buildArguments = new();
+			buildArguments.AppendFormat("{0} {1} {2}", targetName, platform.ToString(), configuration.ToString());
 
 			if (IsForeignProject)
 			{
-				BuildArguments.AppendFormat(" -Project={0}", UProjectPath);
+				buildArguments.AppendFormat(" -Project={0}", uprojectPath);
 			}
 
-			if (Target.TargetType == TargetType.Editor)
+			if (target.TargetType == TargetType.Editor)
 			{
-				BuildArguments.Append(" -buildscw");
+				buildArguments.Append(" -buildscw");
 			}
 
 			if (bIsClean)
 			{
-				BuildArguments.Append(" -clean");
+				buildArguments.Append(" -clean");
 			}
-			else if (HostPlatform.IsInGroup(UnrealPlatformGroup.Apple) &&
-					 (Platform == UnrealTargetPlatform.TVOS || Platform == UnrealTargetPlatform.IOS))
+			else if (hostPlatform.IsInGroup(UnrealPlatformGroup.Apple) &&
+					 (platform == UnrealTargetPlatform.TVOS || platform == UnrealTargetPlatform.IOS))
 			{
-				BuildArguments.Append(" -deploy");
+				buildArguments.Append(" -deploy");
 			}
 
-			return BuildArguments.ToString();
+			return buildArguments.ToString();
 		}
 
-		private static void WriteCommand(JsonWriter Writer, string CommandName, string Command, string Arguments)
+		private static void WriteCommand(JsonWriter writer, string commandName, string command, string arguments)
 		{
-			Writer.WriteObjectStart(CommandName);
-			Writer.WriteValue("Command", Command);
-			Writer.WriteValue("Args", Arguments);
-			Writer.WriteObjectEnd();
+			writer.WriteObjectStart(commandName);
+			writer.WriteValue("Command", command);
+			writer.WriteValue("Args", arguments);
+			writer.WriteObjectEnd();
 		}
 
-		private ToolchainInfo GenerateToolchainInfo(CppCompileEnvironment CompileEnvironment)
+		private ToolchainInfo GenerateToolchainInfo(CppCompileEnvironment compileEnvironment)
 		{
-			ToolchainInfo ToolchainInfo = new()
+			ToolchainInfo toolchainInfo = new()
 			{
-				CppStandard = CompileEnvironment.CppStandard,
-				Configuration = CompileEnvironment.Configuration.ToString(),
-				bEnableExceptions = CompileEnvironment.bEnableExceptions,
-				bOptimizeCode = CompileEnvironment.bOptimizeCode,
-				bUseInlining = CompileEnvironment.bUseInlining,
-				bUseUnity = CompileEnvironment.bUseUnity,
-				bCreateDebugInfo = CompileEnvironment.bCreateDebugInfo,
-				bIsBuildingLibrary = CompileEnvironment.bIsBuildingLibrary,
-				MinCpuArchX64 = CompileEnvironment.MinCpuArchX64,
-				bIsBuildingDLL = CompileEnvironment.bIsBuildingDLL,
-				bUseDebugCRT = CompileEnvironment.bUseDebugCRT,
-				bUseRTTI = CompileEnvironment.bUseRTTI,
-				bUseStaticCRT = CompileEnvironment.bUseStaticCRT,
-				PrecompiledHeaderAction = CompileEnvironment.PrecompiledHeaderAction.ToString(),
-				PrecompiledHeaderFile = CompileEnvironment.PrecompiledHeaderFile?.ToString(),
-				ForceIncludeFiles = [.. CompileEnvironment.ForceIncludeFiles.Select(Item => Item.ToString())],
-				bEnableCoroutines = CompileEnvironment.bEnableCoroutines
+				CppStandard = compileEnvironment.CppStandard,
+				Configuration = compileEnvironment.Configuration.ToString(),
+				bEnableExceptions = compileEnvironment.bEnableExceptions,
+				bOptimizeCode = compileEnvironment.bOptimizeCode,
+				bUseInlining = compileEnvironment.bUseInlining,
+				bUseUnity = compileEnvironment.bUseUnity,
+				bCreateDebugInfo = compileEnvironment.bCreateDebugInfo,
+				bIsBuildingLibrary = compileEnvironment.bIsBuildingLibrary,
+				MinCpuArchX64 = compileEnvironment.MinCpuArchX64,
+				bIsBuildingDLL = compileEnvironment.bIsBuildingDLL,
+				bUseDebugCRT = compileEnvironment.bUseDebugCRT,
+				bUseRTTI = compileEnvironment.bUseRTTI,
+				bUseStaticCRT = compileEnvironment.bUseStaticCRT,
+				PrecompiledHeaderAction = compileEnvironment.PrecompiledHeaderAction.ToString(),
+				PrecompiledHeaderFile = compileEnvironment.PrecompiledHeaderFile?.ToString(),
+				ForceIncludeFiles = [.. compileEnvironment.ForceIncludeFiles.Select(item => item.ToString())],
+				bEnableCoroutines = compileEnvironment.bEnableCoroutines
 			};
 
-			if (CompileEnvironment.Architectures.Architectures.Count >= 1)
+			if (compileEnvironment.Architectures.Architectures.Count >= 1)
 			{
-				ToolchainInfo = ToolchainInfo with { Architecture = CompileEnvironment.Architectures.Architectures[0].ToString() };
+				toolchainInfo = toolchainInfo with { Architecture = compileEnvironment.Architectures.Architectures[0].ToString() };
 			}
 
-			if (CurrentTarget!.Platform.IsInGroup(UnrealPlatformGroup.Windows))
+			if (_currentTarget!.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 			{
-				ToolchainInfo = ToolchainInfo with
+				toolchainInfo = toolchainInfo with
 				{
-					bEnableAddressSanitizer = CurrentTarget.Rules.WindowsPlatform.bEnableAddressSanitizer,
-					bUpdatedCPPMacro = CurrentTarget.Rules.WindowsPlatform.bUpdatedCPPMacro,
-					Compiler = CurrentTarget.Rules.WindowsPlatform.Compiler.ToString(),
-					bStrictConformanceMode = CurrentTarget.Rules.WindowsPlatform.Compiler.IsMSVC() && CurrentTarget.Rules.WindowsPlatform.bStrictConformanceMode,
-					bStrictPreprocessorConformanceMode = CurrentTarget.Rules.WindowsPlatform.Compiler.IsMSVC(),
+					bEnableAddressSanitizer = _currentTarget.Rules.WindowsPlatform.bEnableAddressSanitizer,
+					bUpdatedCPPMacro = _currentTarget.Rules.WindowsPlatform.bUpdatedCPPMacro,
+					Compiler = _currentTarget.Rules.WindowsPlatform.Compiler.ToString(),
+					bStrictConformanceMode = _currentTarget.Rules.WindowsPlatform.Compiler.IsMSVC() && _currentTarget.Rules.WindowsPlatform.bStrictConformanceMode,
+					bStrictPreprocessorConformanceMode = _currentTarget.Rules.WindowsPlatform.Compiler.IsMSVC(),
 				};
 			}
 			else
 			{
-				string PlatformName = $"{CurrentTarget.Platform}Platform";
-				object? Value = typeof(ReadOnlyTargetRules).GetProperty(PlatformName)?.GetValue(CurrentTarget.Rules);
-				object? CompilerField = Value?.GetType().GetProperty("Compiler")?.GetValue(Value);
-				if (CompilerField != null)
+				string platformName = $"{_currentTarget.Platform}Platform";
+				object? value = typeof(ReadOnlyTargetRules).GetProperty(platformName)?.GetValue(_currentTarget.Rules);
+				object? compilerField = value?.GetType().GetProperty("Compiler")?.GetValue(value);
+				if (compilerField != null)
 				{
-					ToolchainInfo = ToolchainInfo with { Compiler = CompilerField.ToString()! };
+					toolchainInfo = toolchainInfo with { Compiler = compilerField.ToString()! };
 				}
 			}
 
-			return ToolchainInfo;
+			return toolchainInfo;
 		}
 	}
 }

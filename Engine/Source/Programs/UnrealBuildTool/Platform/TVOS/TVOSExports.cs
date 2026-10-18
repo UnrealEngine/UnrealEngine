@@ -21,8 +21,8 @@ namespace UnrealBuildTool
 		/// <param name="bAutomaticSigning"></param>
 		public static void GetProvisioningData(FileReference InProject, bool Distribution, out string? MobileProvision, out string? SigningCertificate, out string? TeamUUID, out bool bAutomaticSigning)
 		{
-			IOSProjectSettings ProjectSettings = ((TVOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.TVOS)).ReadProjectSettings(InProject);
-			if (ProjectSettings == null)
+			IOSProjectSettings projectSettings = ((TVOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.TVOS)).ReadProjectSettings(InProject);
+			if (projectSettings == null)
 			{
 				MobileProvision = null;
 				SigningCertificate = null;
@@ -30,28 +30,28 @@ namespace UnrealBuildTool
 				bAutomaticSigning = false;
 				return;
 			}
-			if (ProjectSettings.bAutomaticSigning)
+			if (projectSettings.bAutomaticSigning)
 			{
 				MobileProvision = null;
 				SigningCertificate = null;
-				TeamUUID = ProjectSettings.TeamID;
+				TeamUUID = projectSettings.TeamID;
 				bAutomaticSigning = true;
 			}
 			else
 			{
-				IOSProvisioningData Data = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.TVOS)).ReadProvisioningData(ProjectSettings, Distribution);
-				if (Data == null)
+				IOSProvisioningData data = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.TVOS)).ReadProvisioningData(projectSettings, Distribution);
+				if (data == null)
 				{
 					MobileProvision = null;
 					SigningCertificate = null;
-					TeamUUID = ProjectSettings.TeamID;
+					TeamUUID = projectSettings.TeamID;
 					bAutomaticSigning = true;
 				}
 				else
 				{
-					MobileProvision = Data.MobileProvision;
-					SigningCertificate = Data.SigningCertificate;
-					TeamUUID = Data.TeamUUID;
+					MobileProvision = data.MobileProvision;
+					SigningCertificate = data.SigningCertificate;
+					TeamUUID = data.TeamUUID;
 					bAutomaticSigning = false;
 				}
 			}
@@ -75,8 +75,8 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		public static bool PrepForUATPackageOrDeploy(UnrealTargetConfiguration Config, FileReference ProjectFile, string InProjectName, DirectoryReference InProjectDirectory, FileReference Executable, DirectoryReference InEngineDir, bool bForDistribution, string CookFlavor, bool bIsDataDeploy, bool bCreateStubIPA, FileReference BuildReceiptFileName, ILogger Logger)
 		{
-			TargetReceipt Receipt = TargetReceipt.Read(BuildReceiptFileName);
-			return new UEDeployTVOS(Logger).PrepForUATPackageOrDeploy(Config, ProjectFile, InProjectName, InProjectDirectory.FullName, Executable, InEngineDir.FullName, bCreateStubIPA, Receipt);
+			TargetReceipt receipt = TargetReceipt.Read(BuildReceiptFileName);
+			return new UEDeployTVOS(Logger).PrepForUATPackageOrDeploy(Config, ProjectFile, InProjectName, InProjectDirectory.FullName, Executable, InEngineDir.FullName, bCreateStubIPA, receipt);
 		}
 
 		/// <summary>

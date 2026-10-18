@@ -29,7 +29,7 @@ namespace UnrealBuildTool
 		public DirectoryReference? XCWorkspace;
 
 		// always seed the random number the same, so multiple runs of the generator will generate the same project
-		static readonly Random Rand = new(0);
+		static readonly Random s_rand = new(0);
 
 		// how to handle multiple platforms
 		public static XcodePerPlatformMode PerPlatformMode = XcodePerPlatformMode.OneWorkspacePerPlatform;
@@ -37,22 +37,22 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Mark for distribution builds
 		/// </summary>
-		readonly bool bForDistribution = false;
+		readonly bool _bForDistribution = false;
 
 		/// <summary>
 		/// Don't use entitlements
 		/// </summary>
-		readonly bool bNoEntitlements = false;
+		readonly bool _bNoEntitlements = false;
 
 		/// <summary>
 		/// Override BundleID
 		/// </summary>
-		readonly string BundleIdentifier = "";
+		readonly string _bundleIdentifier = "";
 
 		/// <summary>
 		/// Override AppName
 		/// </summary>
-		readonly string AppName = "";
+		readonly string _appName = "";
 
 		/// <summary>
 		/// Store the single game project (when using -game -project=...) to a place that XcodeProjectLegacy can easily retrieve it
@@ -78,9 +78,9 @@ namespace UnrealBuildTool
 		/// </summary>
 		internal const UnrealTargetConfiguration NativeInfoConfiguration = UnrealTargetConfiguration.Development;
 
-		internal static Dictionary<Tuple<ProjectFile, UnrealTargetPlatform>, IEnumerable<UEBuildFramework>> TargetFrameworks = [];
-		internal static Dictionary<Tuple<ProjectFile, UnrealTargetPlatform>, IEnumerable<UEBuildBundleResource>> TargetBundles = [];
-		internal static Dictionary<Tuple<ProjectFile, UnrealTargetPlatform>, IEnumerable<ModuleRules.RuntimeDependency>> TargetRawDylibs = [];
+		internal static Dictionary<Tuple<ProjectFile, UnrealTargetPlatform>, IEnumerable<UEBuildFramework>> s_targetFrameworks = [];
+		internal static Dictionary<Tuple<ProjectFile, UnrealTargetPlatform>, IEnumerable<UEBuildBundleResource>> s_targetBundles = [];
+		internal static Dictionary<Tuple<ProjectFile, UnrealTargetPlatform>, IEnumerable<ModuleRules.RuntimeDependency>> s_targetRawDylibs = [];
 
 		/// <summary>
 		/// Should we generate only a run project (no build/index targets)
@@ -105,26 +105,26 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public XcodeProjectFileGenerator(FileReference? InOnlyGameProject, CSharpProjectCache CSharpProjCache, CommandLineArguments CommandLine)
-			: base(InOnlyGameProject, CSharpProjCache)
+		public XcodeProjectFileGenerator(FileReference? inOnlyGameProject, CSharpProjectCache csharpProjCache, CommandLineArguments commandLine)
+			: base(inOnlyGameProject, csharpProjCache)
 		{
-			SingleGameProject = InOnlyGameProject;
-			if (CommandLine.HasOption("-distribution"))
+			SingleGameProject = inOnlyGameProject;
+			if (commandLine.HasOption("-distribution"))
 			{
-				bForDistribution = true;
+				_bForDistribution = true;
 			}
-			if (CommandLine.HasOption("-noEntitlements"))
+			if (commandLine.HasOption("-noEntitlements"))
 			{
-				bNoEntitlements = true;
+				_bNoEntitlements = true;
 			}
-			if (CommandLine.HasValue("-bundleID="))
+			if (commandLine.HasValue("-bundleID="))
 			{
-				BundleIdentifier = CommandLine.GetString("-bundleID=");
+				_bundleIdentifier = commandLine.GetString("-bundleID=");
 			}
 
-			if (CommandLine.HasValue("-appname="))
+			if (commandLine.HasValue("-appname="))
 			{
-				AppName = CommandLine.GetString("-appname=");
+				_appName = commandLine.GetString("-appname=");
 			}
 
 			// make sure only one Target writes the file
@@ -163,21 +163,21 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static string MakeXcodeGuid()
 		{
-			string Guid = "";
+			string guid = "";
 
-			byte[] Randoms = new byte[12];
-			lock(Rand)
+			byte[] randoms = new byte[12];
+			lock(s_rand)
 			{
 #pragma warning disable CA5394 // Random Guids need to be stable so Random is fine
-			Rand.NextBytes(Randoms);
+			s_rand.NextBytes(randoms);
 #pragma warning restore CA5394
 			}
-			for (int Index = 0; Index < 12; Index++)
+			for (int index = 0; index < 12; index++)
 			{
-				Guid += Randoms[Index].ToString("X2");
+				guid += randoms[index].ToString("X2");
 			}
 
-			return Guid;
+			return guid;
 		}
 
 		/// File extension for project files we'll be generating (e.g. ".vcxproj")
@@ -187,9 +187,9 @@ namespace UnrealBuildTool
 		/// </summary>
 		public override void CleanProjectFiles(DirectoryReference InPrimaryProjectDirectory, string InPrimaryProjectName, DirectoryReference InIntermediateProjectFilesPath, ILogger Logger)
 		{
-			foreach (DirectoryReference ProjectFile in DirectoryReference.EnumerateDirectories(InPrimaryProjectDirectory, $"{InPrimaryProjectName}*.xcworkspace"))
+			foreach (DirectoryReference projectFile in DirectoryReference.EnumerateDirectories(InPrimaryProjectDirectory, $"{InPrimaryProjectName}*.xcworkspace"))
 			{
-				DirectoryReference.Delete(ProjectFile, true);
+				DirectoryReference.Delete(projectFile, true);
 			}
 
 			// Delete the project files folder
@@ -199,10 +199,10 @@ namespace UnrealBuildTool
 				{
 					DirectoryReference.Delete(InIntermediateProjectFilesPath, true);
 				}
-				catch (Exception Ex)
+				catch (Exception ex)
 				{
 					Logger.LogInformation("Error while trying to clean project files path {InIntermediateProjectFilesPath}. Ignored.", InIntermediateProjectFilesPath);
-					Logger.LogInformation("\t{Ex}", Ex.Message);
+					Logger.LogInformation("\t{Ex}", ex.Message);
 				}
 			}
 		}
@@ -219,215 +219,215 @@ namespace UnrealBuildTool
 			// unfortunately, we can't read the project configs now because we don't have enough information to 
 			// find the .uproject file for that would make this project (we could change the high level to pass it 
 			// down but it would touch all project generators - not worth it if we end up removing the legacy)
-			return new XcodeProjectXcconfig.XcodeProjectFile(InitFilePath, BaseDir, bForDistribution, bNoEntitlements, BundleIdentifier, AppName, bMakeProjectPerTarget, SingleTargetName);
+			return new XcodeProjectXcconfig.XcodeProjectFile(InitFilePath, BaseDir, _bForDistribution, _bNoEntitlements, _bundleIdentifier, _appName, bMakeProjectPerTarget, SingleTargetName);
 		}
 
-		private static bool WriteWorkspaceSettingsFile(string Path, ILogger Logger)
+		private static bool WriteWorkspaceSettingsFile(string path, ILogger logger)
 		{
-			StringBuilder WorkspaceSettingsContent = new();
-			WorkspaceSettingsContent.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("<plist version=\"1.0\">" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("<dict>" + ProjectFileGenerator.NewLine);
+			StringBuilder workspaceSettingsContent = new();
+			workspaceSettingsContent.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("<plist version=\"1.0\">" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("<dict>" + ProjectFileGenerator.NewLine);
 			// @todo when we move to xcode 14, we remove these next 4 keys
-			WorkspaceSettingsContent.Append("\t<key>BuildSystemType</key>" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("\t<string>Original</string>" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("\t<key>BuildLocationStyle</key>" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("\t<string>UseTargetSettings</string>" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("\t<key>CustomBuildLocationType</key>" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("\t<string>RelativeToDerivedData</string>" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("\t<key>DerivedDataLocationStyle</key>" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("\t<string>Default</string>" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("\t<key>IssueFilterStyle</key>" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("\t<string>ShowAll</string>" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("\t<key>LiveSourceIssuesEnabled</key>" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("\t<true/>" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("\t<key>SnapshotAutomaticallyBeforeSignificantChanges</key>" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("\t<true/>" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("\t<key>SnapshotLocationStyle</key>" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("\t<string>Default</string>" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("</dict>" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("</plist>" + ProjectFileGenerator.NewLine);
-			return WriteFileIfChanged(Path, WorkspaceSettingsContent.ToString(), Logger);
+			workspaceSettingsContent.Append("\t<key>BuildSystemType</key>" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("\t<string>Original</string>" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("\t<key>BuildLocationStyle</key>" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("\t<string>UseTargetSettings</string>" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("\t<key>CustomBuildLocationType</key>" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("\t<string>RelativeToDerivedData</string>" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("\t<key>DerivedDataLocationStyle</key>" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("\t<string>Default</string>" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("\t<key>IssueFilterStyle</key>" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("\t<string>ShowAll</string>" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("\t<key>LiveSourceIssuesEnabled</key>" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("\t<true/>" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("\t<key>SnapshotAutomaticallyBeforeSignificantChanges</key>" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("\t<true/>" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("\t<key>SnapshotLocationStyle</key>" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("\t<string>Default</string>" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("</dict>" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("</plist>" + ProjectFileGenerator.NewLine);
+			return WriteFileIfChanged(path, workspaceSettingsContent.ToString(), logger);
 		}
 
-		private static bool WriteWorkspaceSharedSettingsFile(string Path, ILogger Logger)
+		private static bool WriteWorkspaceSharedSettingsFile(string path, ILogger logger)
 		{
-			StringBuilder WorkspaceSettingsContent = new();
-			WorkspaceSettingsContent.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("<plist version=\"1.0\">" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("<dict>" + ProjectFileGenerator.NewLine);
+			StringBuilder workspaceSettingsContent = new();
+			workspaceSettingsContent.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("<plist version=\"1.0\">" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("<dict>" + ProjectFileGenerator.NewLine);
 			// @todo when we move to xcode 14, we remove these next 2 keys
-			WorkspaceSettingsContent.Append("\t<key>DisableBuildSystemDeprecationWarning</key>" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("\t<true/>" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("\t<key>DisableBuildSystemDeprecationDiagnostic</key>" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("\t<true/>" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("\t<key>IDEWorkspaceSharedSettings_AutocreateContextsIfNeeded</key>" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("\t<false/>" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("</dict>" + ProjectFileGenerator.NewLine);
-			WorkspaceSettingsContent.Append("</plist>" + ProjectFileGenerator.NewLine);
-			return WriteFileIfChanged(Path, WorkspaceSettingsContent.ToString(), Logger);
+			workspaceSettingsContent.Append("\t<key>DisableBuildSystemDeprecationWarning</key>" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("\t<true/>" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("\t<key>DisableBuildSystemDeprecationDiagnostic</key>" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("\t<true/>" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("\t<key>IDEWorkspaceSharedSettings_AutocreateContextsIfNeeded</key>" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("\t<false/>" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("</dict>" + ProjectFileGenerator.NewLine);
+			workspaceSettingsContent.Append("</plist>" + ProjectFileGenerator.NewLine);
+			return WriteFileIfChanged(path, workspaceSettingsContent.ToString(), logger);
 		}
 
-		private string PrimaryProjectNameForPlatform(UnrealTargetPlatform? Platform)
+		private string PrimaryProjectNameForPlatform(UnrealTargetPlatform? platform)
 		{
-			string ProjectName = PrimaryProjectName;
+			string projectName = PrimaryProjectName;
 			if (!String.IsNullOrEmpty(SingleTargetName))
 			{
-				ProjectName = $"{ProjectName}_{SingleTargetName}";
+				projectName = $"{projectName}_{SingleTargetName}";
 			}
 			// if there are projectplatforms, then there is a platform name already in the name
-			if (Platform != null && ProjectPlatforms.Count == 0)
+			if (platform != null && ProjectPlatforms.Count == 0)
 			{
-				ProjectName = $"{ProjectName} ({Platform})";
+				projectName = $"{projectName} ({platform})";
 			}
-			return ProjectName;
+			return projectName;
 		}
 
-		private bool WriteXcodeWorkspace(ILogger Logger)
+		private bool WriteXcodeWorkspace(ILogger logger)
 		{
 			bool bSuccess = true;
 
 			// loop opver all projects to see if at least one is modern (if not, we don't bother splitting up by platform)
 			bool bHasModernProjects = false;
-			Action<List<PrimaryProjectFolder>>? FindModern = null;
-			FindModern = (FolderList) =>
+			Action<List<PrimaryProjectFolder>>? findModern = null;
+			findModern = (folderList) =>
 			{
-				foreach (PrimaryProjectFolder CurFolder in FolderList)
+				foreach (PrimaryProjectFolder curFolder in folderList)
 				{
-					ProjectFile? Modern = CurFolder.ChildProjects.FirstOrDefault(P =>
-						P.GetType() == typeof(XcodeProjectXcconfig.XcodeProjectFile) &&
-						!((XcodeProjectXcconfig.XcodeProjectFile)P).bHasLegacyProject);
-					if (Modern != null)
+					ProjectFile? modern = curFolder.ChildProjects.FirstOrDefault(p =>
+						p.GetType() == typeof(XcodeProjectXcconfig.XcodeProjectFile) &&
+						!((XcodeProjectXcconfig.XcodeProjectFile)p).bHasLegacyProject);
+					if (modern != null)
 					{
 						//Logger.LogWarning($"Project {Modern.ProjectFilePath} is modern");
 						bHasModernProjects = true;
 					}
 					if (!bHasModernProjects)
 					{
-						FindModern!(CurFolder.SubFolders);
+						findModern!(curFolder.SubFolders);
 					}
 				}
 			};
-			FindModern(RootFolder.SubFolders);
+			findModern(RootFolder.SubFolders);
 
 			// if we want one workspace with multiple platforms, and we have at least one modern project, then process each platform individually
 			// otherwise use null as Platform which means to merge all platforms
-			List<UnrealTargetPlatform?> PlatformsToProcess = bHasModernProjects ? WorkspacePlatforms : NullPlatformList;
-			foreach (UnrealTargetPlatform? Platform in PlatformsToProcess)
+			List<UnrealTargetPlatform?> platformsToProcess = bHasModernProjects ? WorkspacePlatforms : NullPlatformList;
+			foreach (UnrealTargetPlatform? platform in platformsToProcess)
 			{
-				StringBuilder WorkspaceDataContent = new();
-				WorkspaceDataContent.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + ProjectFileGenerator.NewLine);
-				WorkspaceDataContent.Append("<Workspace" + ProjectFileGenerator.NewLine);
-				WorkspaceDataContent.Append("   version = \"1.0\">" + ProjectFileGenerator.NewLine);
+				StringBuilder workspaceDataContent = new();
+				workspaceDataContent.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + ProjectFileGenerator.NewLine);
+				workspaceDataContent.Append("<Workspace" + ProjectFileGenerator.NewLine);
+				workspaceDataContent.Append("   version = \"1.0\">" + ProjectFileGenerator.NewLine);
 
-				List<XcodeProjectXcconfig.XcodeProjectFile> BuildableProjects = [];
+				List<XcodeProjectXcconfig.XcodeProjectFile> buildableProjects = [];
 
-				System.Action<List<PrimaryProjectFolder> /* Folders */, string /* Ident */ >? AddProjectsFunction = null;
-				AddProjectsFunction = (FolderList, Ident) =>
+				System.Action<List<PrimaryProjectFolder> /* Folders */, string /* Ident */ >? addProjectsFunction = null;
+				addProjectsFunction = (folderList, ident) =>
 					{
-						foreach (PrimaryProjectFolder CurFolder in FolderList)
+						foreach (PrimaryProjectFolder curFolder in folderList)
 						{
-							WorkspaceDataContent.Append(Ident + "   <Group" + ProjectFileGenerator.NewLine);
-							WorkspaceDataContent.Append(Ident + "      location = \"container:\"      name = \"" + CurFolder.FolderName + "\">" + ProjectFileGenerator.NewLine);
+							workspaceDataContent.Append(ident + "   <Group" + ProjectFileGenerator.NewLine);
+							workspaceDataContent.Append(ident + "      location = \"container:\"      name = \"" + curFolder.FolderName + "\">" + ProjectFileGenerator.NewLine);
 
 							// add a reference to the file used for launching content only game projects (don't need the file if we are making a project for a single speciic project)
-							if (bHasModernProjects && OnlyGameProject == null && CurFolder.FolderName == "Engine")
+							if (bHasModernProjects && OnlyGameProject == null && curFolder.FolderName == "Engine")
 							{
-								WorkspaceDataContent.Append("     <FileRef" + ProjectFileGenerator.NewLine);
-								WorkspaceDataContent.Append("       location = \"group:" + ContentOnlySettingsFile.MakeRelativeTo(ProjectFileGenerator.PrimaryProjectPath) + "\">" + ProjectFileGenerator.NewLine);
-								WorkspaceDataContent.Append("     </FileRef>" + ProjectFileGenerator.NewLine);
+								workspaceDataContent.Append("     <FileRef" + ProjectFileGenerator.NewLine);
+								workspaceDataContent.Append("       location = \"group:" + ContentOnlySettingsFile.MakeRelativeTo(ProjectFileGenerator.PrimaryProjectPath) + "\">" + ProjectFileGenerator.NewLine);
+								workspaceDataContent.Append("     </FileRef>" + ProjectFileGenerator.NewLine);
 							}
 
-							AddProjectsFunction!(CurFolder.SubFolders, Ident + "   ");
+							addProjectsFunction!(curFolder.SubFolders, ident + "   ");
 
 							// Filter out anything that isn't an XC project, and that shouldn't be in the workspace
-							IEnumerable<XcodeProjectXcconfig.XcodeProjectFile> SupportedProjects =
-									CurFolder.ChildProjects.Where(P => P.GetType() == typeof(XcodeProjectXcconfig.XcodeProjectFile))
-										.Select(P => (XcodeProjectXcconfig.XcodeProjectFile)P)
-										.Where(P => XcodeProjectXcconfig.XcodeUtils.ShouldIncludeProjectInWorkspace(P))
+							IEnumerable<XcodeProjectXcconfig.XcodeProjectFile> supportedProjects =
+									curFolder.ChildProjects.Where(p => p.GetType() == typeof(XcodeProjectXcconfig.XcodeProjectFile))
+										.Select(p => (XcodeProjectXcconfig.XcodeProjectFile)p)
+										.Where(p => XcodeProjectXcconfig.XcodeUtils.ShouldIncludeProjectInWorkspace(p))
 										// @todo - still need to handle legacy project getting split up?
-										.Where(P => P.RootProjects.Count == 0 || P.RootProjects.ContainsValue(Platform))
-										.OrderBy(P => P.ProjectFilePath.GetFileName());
+										.Where(p => p.RootProjects.Count == 0 || p.RootProjects.ContainsValue(platform))
+										.OrderBy(p => p.ProjectFilePath.GetFileName());
 
-							foreach (XcodeProjectXcconfig.XcodeProjectFile XcodeProject in SupportedProjects)
+							foreach (XcodeProjectXcconfig.XcodeProjectFile xcodeProject in supportedProjects)
 							{
 								// if we are only generating a single target project, skip any others now
-								if (!String.IsNullOrEmpty(SingleTargetName) && XcodeProject.ProjectFilePath.GetFileNameWithoutAnyExtensions() != SingleTargetName)
+								if (!String.IsNullOrEmpty(SingleTargetName) && xcodeProject.ProjectFilePath.GetFileNameWithoutAnyExtensions() != SingleTargetName)
 								{
 									continue;
 								}
 
 								// we have to re-check for each project - if it's a legacy project, even if we wanted it split, it won't be, so always point to 
 								// the shared legacy project
-								FileReference PathToProject = XcodeProject.ProjectFilePath;
-								if (!XcodeProject.bHasLegacyProject && PerPlatformMode == XcodePerPlatformMode.OneWorkspacePerPlatform)
+								FileReference pathToProject = xcodeProject.ProjectFilePath;
+								if (!xcodeProject.bHasLegacyProject && PerPlatformMode == XcodePerPlatformMode.OneWorkspacePerPlatform)
 								{
-									PathToProject = XcodeProject.ProjectFilePathForPlatform(Platform);
+									pathToProject = xcodeProject.ProjectFilePathForPlatform(platform);
 								}
-								WorkspaceDataContent.Append(Ident + "      <FileRef" + ProjectFileGenerator.NewLine);
-								WorkspaceDataContent.Append(Ident + "         location = \"group:" + PathToProject.MakeRelativeTo(ProjectFileGenerator.PrimaryProjectPath) + "\">" + ProjectFileGenerator.NewLine);
-								WorkspaceDataContent.Append(Ident + "      </FileRef>" + ProjectFileGenerator.NewLine);
+								workspaceDataContent.Append(ident + "      <FileRef" + ProjectFileGenerator.NewLine);
+								workspaceDataContent.Append(ident + "         location = \"group:" + pathToProject.MakeRelativeTo(ProjectFileGenerator.PrimaryProjectPath) + "\">" + ProjectFileGenerator.NewLine);
+								workspaceDataContent.Append(ident + "      </FileRef>" + ProjectFileGenerator.NewLine);
 							}
 
-							BuildableProjects.AddRange(SupportedProjects);
+							buildableProjects.AddRange(supportedProjects);
 
-							WorkspaceDataContent.Append(Ident + "   </Group>" + ProjectFileGenerator.NewLine);
+							workspaceDataContent.Append(ident + "   </Group>" + ProjectFileGenerator.NewLine);
 						}
 					};
-				AddProjectsFunction(RootFolder.SubFolders, "");
+				addProjectsFunction(RootFolder.SubFolders, "");
 
-				WorkspaceDataContent.Append("</Workspace>" + ProjectFileGenerator.NewLine);
+				workspaceDataContent.Append("</Workspace>" + ProjectFileGenerator.NewLine);
 
 				// Also, update project's schemes index so that the schemes are in a sensible order
 				// (Game, Editor, Client, Server, Programs)
-				int SchemeIndex = 0;
-				BuildableProjects.Sort((ProjA, ProjB) =>
+				int schemeIndex = 0;
+				buildableProjects.Sort((projA, projB) =>
 				{
 
-					ProjectTarget TargetA = ProjA.ProjectTargets.OfType<ProjectTarget>().OrderBy(T => T.TargetRules!.Type).First();
-					ProjectTarget TargetB = ProjB.ProjectTargets.OfType<ProjectTarget>().OrderBy(T => T.TargetRules!.Type).First();
+					ProjectTarget targetA = projA.ProjectTargets.OfType<ProjectTarget>().OrderBy(t => t.TargetRules!.Type).First();
+					ProjectTarget targetB = projB.ProjectTargets.OfType<ProjectTarget>().OrderBy(t => t.TargetRules!.Type).First();
 
-					TargetType TypeA = TargetA.TargetRules!.Type;
-					TargetType TypeB = TargetB.TargetRules!.Type;
+					TargetType typeA = targetA.TargetRules!.Type;
+					TargetType typeB = targetB.TargetRules!.Type;
 
-					if (TypeA != TypeB)
+					if (typeA != typeB)
 					{
-						return TypeA.CompareTo(TypeB);
+						return typeA.CompareTo(typeB);
 					}
 
-					return String.Compare(TargetA.Name, TargetB.Name, StringComparison.Ordinal);
+					return String.Compare(targetA.Name, targetB.Name, StringComparison.Ordinal);
 				});
 
-				foreach (XcodeProjectXcconfig.XcodeProjectFile XcodeProject in BuildableProjects)
+				foreach (XcodeProjectXcconfig.XcodeProjectFile xcodeProject in buildableProjects)
 				{
-					FileReference SchemeManagementFile = XcodeProject.ProjectFilePathForPlatform(Platform) + "/xcuserdata/" + Environment.UserName + ".xcuserdatad/xcschemes/xcschememanagement.plist";
-					if (FileReference.Exists(SchemeManagementFile))
+					FileReference schemeManagementFile = xcodeProject.ProjectFilePathForPlatform(platform) + "/xcuserdata/" + Environment.UserName + ".xcuserdatad/xcschemes/xcschememanagement.plist";
+					if (FileReference.Exists(schemeManagementFile))
 					{
-						string SchemeManagementContent = FileReference.ReadAllText(SchemeManagementFile);
-						SchemeManagementContent = SchemeManagementContent.Replace(
+						string schemeManagementContent = FileReference.ReadAllText(schemeManagementFile);
+						schemeManagementContent = schemeManagementContent.Replace(
 							"<key>orderHint</key>\n\t\t\t<integer>1</integer>",
-							"<key>orderHint</key>\n\t\t\t<integer>" + SchemeIndex.ToString() + "</integer>",
+							"<key>orderHint</key>\n\t\t\t<integer>" + schemeIndex.ToString() + "</integer>",
 							StringComparison.Ordinal);
-						FileReference.WriteAllText(SchemeManagementFile, SchemeManagementContent);
-						SchemeIndex++;
+						FileReference.WriteAllText(schemeManagementFile, schemeManagementContent);
+						schemeIndex++;
 					}
 				}
 
-				string ProjectName = PrimaryProjectNameForPlatform(Platform);
-				string WorkspaceDataFilePath = PrimaryProjectPath + "/" + ProjectName + ".xcworkspace/contents.xcworkspacedata";
-				Logger.LogInformation("Writing xcode workspace {WorkspaceDataPath}", Path.GetDirectoryName(WorkspaceDataFilePath));
-				bSuccess = WriteFileIfChanged(WorkspaceDataFilePath, WorkspaceDataContent.ToString(), Logger);
+				string projectName = PrimaryProjectNameForPlatform(platform);
+				string workspaceDataFilePath = PrimaryProjectPath + "/" + projectName + ".xcworkspace/contents.xcworkspacedata";
+				logger.LogInformation("Writing xcode workspace {WorkspaceDataPath}", Path.GetDirectoryName(workspaceDataFilePath));
+				bSuccess = WriteFileIfChanged(workspaceDataFilePath, workspaceDataContent.ToString(), logger);
 				if (bSuccess)
 				{
-					string WorkspaceSettingsFilePath = PrimaryProjectPath + "/" + ProjectName + ".xcworkspace/xcuserdata/" + Environment.UserName + ".xcuserdatad/WorkspaceSettings.xcsettings";
-					bSuccess = WriteWorkspaceSettingsFile(WorkspaceSettingsFilePath, Logger);
-					string WorkspaceSharedSettingsFilePath = PrimaryProjectPath + "/" + ProjectName + ".xcworkspace/xcshareddata/WorkspaceSettings.xcsettings";
-					bSuccess = WriteWorkspaceSharedSettingsFile(WorkspaceSharedSettingsFilePath, Logger);
+					string workspaceSettingsFilePath = PrimaryProjectPath + "/" + projectName + ".xcworkspace/xcuserdata/" + Environment.UserName + ".xcuserdatad/WorkspaceSettings.xcsettings";
+					bSuccess = WriteWorkspaceSettingsFile(workspaceSettingsFilePath, logger);
+					string workspaceSharedSettingsFilePath = PrimaryProjectPath + "/" + projectName + ".xcworkspace/xcshareddata/WorkspaceSettings.xcsettings";
+					bSuccess = WriteWorkspaceSharedSettingsFile(workspaceSharedSettingsFilePath, logger);
 
 					// cache the location of the workspace, for users of this to know where the final workspace is
-					XCWorkspace = new FileReference(WorkspaceDataFilePath).Directory;
+					XCWorkspace = new FileReference(workspaceDataFilePath).Directory;
 				}
 			}
 
@@ -436,20 +436,20 @@ namespace UnrealBuildTool
 			{
 				if (bHasModernProjects)
 				{
-					DirectoryReference OutdatedWorkspaceDirectory = new(PrimaryProjectPath + "/" + PrimaryProjectNameForPlatform(null) + ".xcworkspace");
-					if (DirectoryReference.Exists(OutdatedWorkspaceDirectory))
+					DirectoryReference outdatedWorkspaceDirectory = new(PrimaryProjectPath + "/" + PrimaryProjectNameForPlatform(null) + ".xcworkspace");
+					if (DirectoryReference.Exists(outdatedWorkspaceDirectory))
 					{
-						DirectoryReference.Delete(OutdatedWorkspaceDirectory, true);
+						DirectoryReference.Delete(outdatedWorkspaceDirectory, true);
 					}
 				}
 				else
 				{
-					foreach (UnrealTargetPlatform? Platform in WorkspacePlatforms)
+					foreach (UnrealTargetPlatform? platform in WorkspacePlatforms)
 					{
-						DirectoryReference OutdatedWorkspaceDirectory = new(PrimaryProjectPath + "/" + PrimaryProjectNameForPlatform(Platform) + ".xcworkspace");
-						if (DirectoryReference.Exists(OutdatedWorkspaceDirectory))
+						DirectoryReference outdatedWorkspaceDirectory = new(PrimaryProjectPath + "/" + PrimaryProjectNameForPlatform(platform) + ".xcworkspace");
+						if (DirectoryReference.Exists(outdatedWorkspaceDirectory))
 						{
-							DirectoryReference.Delete(OutdatedWorkspaceDirectory, true);
+							DirectoryReference.Delete(outdatedWorkspaceDirectory, true);
 						}
 					}
 				}
@@ -473,9 +473,9 @@ namespace UnrealBuildTool
 			XcodeProjectFileGenerator.XcodePlatforms.Clear();
 			XcodeProjectFileGenerator.WorkspacePlatforms.Clear();
 			XcodeProjectFileGenerator.RunTargetPlatforms.Clear();
-			XcodeProjectFileGenerator.TargetFrameworks.Clear();
-			XcodeProjectFileGenerator.TargetBundles.Clear();
-			XcodeProjectFileGenerator.TargetRawDylibs.Clear();
+			XcodeProjectFileGenerator.s_targetFrameworks.Clear();
+			XcodeProjectFileGenerator.s_targetBundles.Clear();
+			XcodeProjectFileGenerator.s_targetRawDylibs.Clear();
 			XcodeProjectFileGenerator.bGenerateRunOnlyProject = false;
 
 			if (ProjectPlatforms.Count > 0)
@@ -485,11 +485,11 @@ namespace UnrealBuildTool
 			else
 			{
 				// add platforms that have synced platform support
-				foreach (UnrealTargetPlatform ApplePlatform in UEBuildPlatform.GetPlatformsInGroup(UnrealPlatformGroup.Apple))
+				foreach (UnrealTargetPlatform applePlatform in UEBuildPlatform.GetPlatformsInGroup(UnrealPlatformGroup.Apple))
 				{
-					if (InstalledPlatformInfo.IsValidPlatform(ApplePlatform, EProjectType.Code) && UEBuildPlatform.TryGetBuildPlatform(ApplePlatform, out _))
+					if (InstalledPlatformInfo.IsValidPlatform(applePlatform, EProjectType.Code) && UEBuildPlatform.TryGetBuildPlatform(applePlatform, out _))
 					{
-						XcodePlatforms.Add(ApplePlatform);
+						XcodePlatforms.Add(applePlatform);
 					}
 				}
 			}
@@ -503,11 +503,11 @@ namespace UnrealBuildTool
 				WorkspacePlatforms = NullPlatformList;
 			}
 
-			foreach (string CurArgument in Arguments)
+			foreach (string curArgument in Arguments)
 			{
-				if (CurArgument.Contains("-iOSDeployOnly", StringComparison.InvariantCultureIgnoreCase) ||
-					CurArgument.Contains("-tvOSDeployOnly", StringComparison.InvariantCultureIgnoreCase) ||
-					CurArgument.Contains("-DeployOnly", StringComparison.InvariantCultureIgnoreCase))
+				if (curArgument.Contains("-iOSDeployOnly", StringComparison.InvariantCultureIgnoreCase) ||
+					curArgument.Contains("-tvOSDeployOnly", StringComparison.InvariantCultureIgnoreCase) ||
+					curArgument.Contains("-DeployOnly", StringComparison.InvariantCultureIgnoreCase))
 				{
 					bGenerateRunOnlyProject = true;
 					break;
@@ -532,105 +532,105 @@ namespace UnrealBuildTool
 
 		protected override void AddAdditionalNativeTargetInformation(PlatformProjectGeneratorCollection PlatformProjectGenerators, List<(ProjectFile, ProjectTarget)> Targets, ILogger Logger)
 		{
-			using TelemetrySpan Timer = UbtTracer.StartActiveSpan("Adding additional Xcode project info");
-			DateTime MainStart = DateTime.UtcNow;
+			using TelemetrySpan timer = UbtTracer.StartActiveSpan("Adding additional Xcode project info");
+			DateTime mainStart = DateTime.UtcNow;
 
-			ParallelOptions Options = new()
+			ParallelOptions options = new()
 			{
 				//MaxDegreeOfParallelism=1,
 			};
-			Parallel.ForEach(Targets, Options, TargetPair =>
+			Parallel.ForEach(Targets, options, targetPair =>
 			{
 				// don't bother if we aren't interested in this target
-				if (SingleTargetName != null && !TargetPair.Item2.Name.Equals(SingleTargetName, StringComparison.OrdinalIgnoreCase))
+				if (SingleTargetName != null && !targetPair.Item2.Name.Equals(SingleTargetName, StringComparison.OrdinalIgnoreCase))
 				{
 					return;
 				}
 
-				ProjectFile TargetProjectFile = TargetPair.Item1;
-				if (TargetProjectFile.IsContentOnlyProject)
+				ProjectFile targetProjectFile = targetPair.Item1;
+				if (targetProjectFile.IsContentOnlyProject)
 				{
 					return;
 				}
 
 				// don't do this for legacy projects, for speed
-				((XcodeProjectXcconfig.XcodeProjectFile)TargetProjectFile).ConditionalCreateLegacyProject();
-				if (((XcodeProjectXcconfig.XcodeProjectFile)TargetProjectFile).bHasLegacyProject)
+				((XcodeProjectXcconfig.XcodeProjectFile)targetProjectFile).ConditionalCreateLegacyProject();
+				if (((XcodeProjectXcconfig.XcodeProjectFile)targetProjectFile).bHasLegacyProject)
 				{
 					return;
 				}
 
-				ProjectTarget CurTarget = TargetPair.Item2;
+				ProjectTarget curTarget = targetPair.Item2;
 
-				HashSet<UnrealTargetPlatform> PlatformsToGenerate = [UnrealTargetPlatform.Mac, UnrealTargetPlatform.IOS];
-				PlatformsToGenerate.IntersectWith(CurTarget.SupportedPlatforms);
+				HashSet<UnrealTargetPlatform> platformsToGenerate = [UnrealTargetPlatform.Mac, UnrealTargetPlatform.IOS];
+				platformsToGenerate.IntersectWith(curTarget.SupportedPlatforms);
 
-				foreach (UnrealTargetPlatform Platform in PlatformsToGenerate)
+				foreach (UnrealTargetPlatform platform in platformsToGenerate)
 				{
-					UnrealArch Arch = UnrealArch.Arm64;
-					TargetDescriptor TargetDesc = new(CurTarget.UnrealProjectFilePath, CurTarget.Name, Platform, NativeInfoConfiguration,
-						new UnrealArchitectures(Arch), null);
-					TargetDesc.IntermediateEnvironment = UnrealIntermediateEnvironment.GenerateProjectFiles;
-					DateTime Start = DateTime.UtcNow;
+					UnrealArch arch = UnrealArch.Arm64;
+					TargetDescriptor targetDesc = new(curTarget.UnrealProjectFilePath, curTarget.Name, platform, NativeInfoConfiguration,
+						new UnrealArchitectures(arch), null);
+					targetDesc.IntermediateEnvironment = UnrealIntermediateEnvironment.GenerateProjectFiles;
+					DateTime start = DateTime.UtcNow;
 
 					try
 					{
 						// Create the target
-						UEBuildTarget Target = UEBuildTarget.Create(TargetDesc, true, false, bUsePrecompiled, Logger);
+						UEBuildTarget target = UEBuildTarget.Create(targetDesc, true, false, bUsePrecompiled, Logger);
 
-						List<UEBuildFramework> Frameworks = [];
-						List<UEBuildBundleResource> Bundles = [];
-						List<ModuleRules.RuntimeDependency> Dylibs = [];
+						List<UEBuildFramework> frameworks = [];
+						List<UEBuildBundleResource> bundles = [];
+						List<ModuleRules.RuntimeDependency> dylibs = [];
 						// Generate a compile environment for each module in the binary, and cache the one per Target, since that is the slowest one
-						CppCompileEnvironment GlobalCompileEnvironment = Target.CreateCompileEnvironmentForProjectFiles(Logger);
-						string cacheKey = MakeGlobalCompileEnvironmentCacheKey(CurTarget.UnrealProjectFilePath, CurTarget.Name, Platform, NativeInfoConfiguration, new UnrealArchitectures(Arch));
-						GlobalCompileEnvironmentCache.TryAdd(cacheKey, GlobalCompileEnvironment);
+						CppCompileEnvironment globalCompileEnvironment = target.CreateCompileEnvironmentForProjectFiles(Logger);
+						string cacheKey = MakeGlobalCompileEnvironmentCacheKey(curTarget.UnrealProjectFilePath, curTarget.Name, platform, NativeInfoConfiguration, new UnrealArchitectures(arch));
+						GlobalCompileEnvironmentCache.TryAdd(cacheKey, globalCompileEnvironment);
 
-						foreach (UEBuildBinary Binary in Target.Binaries)
+						foreach (UEBuildBinary binary in target.Binaries)
 						{
-							CppCompileEnvironment BinaryCompileEnvironment = Binary.CreateBinaryCompileEnvironment(GlobalCompileEnvironment);
-							foreach (UEBuildModuleCPP Module in Binary.Modules.OfType<UEBuildModuleCPP>())
+							CppCompileEnvironment binaryCompileEnvironment = binary.CreateBinaryCompileEnvironment(globalCompileEnvironment);
+							foreach (UEBuildModuleCPP module in binary.Modules.OfType<UEBuildModuleCPP>())
 							{
-								CppCompileEnvironment CompileEnvironment = Module.CreateModuleCompileEnvironment(Target.Rules, BinaryCompileEnvironment, Logger);
-								Frameworks.AddRange(CompileEnvironment.AdditionalFrameworks);
+								CppCompileEnvironment compileEnvironment = module.CreateModuleCompileEnvironment(target.Rules, binaryCompileEnvironment, Logger);
+								frameworks.AddRange(compileEnvironment.AdditionalFrameworks);
 							}
 							// walk over CPP and External modules looking for dylibs that need to be copied into the .app directly (not in a framework)
-							foreach (UEBuildModule Module in Binary.Modules)
+							foreach (UEBuildModule module in binary.Modules)
 							{
-								Dylibs.AddRange(Module.Rules.RuntimeDependencies.Inner.Where(x => x.Path.StartsWith("$(BinaryOutputDir)", StringComparison.Ordinal) && Path.GetExtension(x.SourcePath) == ".dylib"));
-								Bundles.AddRange(Module.Rules.AdditionalBundleResources.Select(x => new UEBuildBundleResource(x)));
+								dylibs.AddRange(module.Rules.RuntimeDependencies.Inner.Where(x => x.Path.StartsWith("$(BinaryOutputDir)", StringComparison.Ordinal) && Path.GetExtension(x.SourcePath) == ".dylib"));
+								bundles.AddRange(module.Rules.AdditionalBundleResources.Select(x => new UEBuildBundleResource(x)));
 							}
 						}
 
 						// track frameworks if we found any
-						if (Frameworks.Count > 0)
+						if (frameworks.Count > 0)
 						{
-							lock (TargetFrameworks)
+							lock (s_targetFrameworks)
 							{
-								TargetFrameworks.Add(Tuple.Create(TargetProjectFile, Platform), Frameworks.Distinct());
+								s_targetFrameworks.Add(Tuple.Create(targetProjectFile, platform), frameworks.Distinct());
 							}
 						}
-						if (Bundles.Count > 0)
+						if (bundles.Count > 0)
 						{
-							lock (TargetBundles)
+							lock (s_targetBundles)
 							{
-								TargetBundles.Add(Tuple.Create(TargetProjectFile, Platform), Bundles.Distinct());
+								s_targetBundles.Add(Tuple.Create(targetProjectFile, platform), bundles.Distinct());
 							}
 						}
-						if (Dylibs.Count > 0)
+						if (dylibs.Count > 0)
 						{
-							lock (TargetRawDylibs)
+							lock (s_targetRawDylibs)
 							{
-								TargetRawDylibs.Add(Tuple.Create(TargetProjectFile, Platform), Dylibs);
+								s_targetRawDylibs.Add(Tuple.Create(targetProjectFile, platform), dylibs);
 							}
 						}
 					}
-					catch (Exception Ex)
+					catch (Exception ex)
 					{
-						Logger.LogDebug("Failed to build target {Target} for {Platform}. Skipping it for GettingNativeInfo. Exception:\n{Exception}", TargetProjectFile.ProjectFilePath.GetFileNameWithoutAnyExtensions(), Platform, Ex.Message);
+						Logger.LogDebug("Failed to build target {Target} for {Platform}. Skipping it for GettingNativeInfo. Exception:\n{Exception}", targetProjectFile.ProjectFilePath.GetFileNameWithoutAnyExtensions(), platform, ex.Message);
 					}
 
-					Logger.LogDebug("GettingNativeInfo [{Project} / {Platform}] {TimeMs}ms", TargetProjectFile.ProjectFilePath.GetFileNameWithoutAnyExtensions(), Platform, (DateTime.UtcNow - Start).TotalMilliseconds);
+					Logger.LogDebug("GettingNativeInfo [{Project} / {Platform}] {TimeMs}ms", targetProjectFile.ProjectFilePath.GetFileNameWithoutAnyExtensions(), platform, (DateTime.UtcNow - start).TotalMilliseconds);
 				}
 			});
 		}

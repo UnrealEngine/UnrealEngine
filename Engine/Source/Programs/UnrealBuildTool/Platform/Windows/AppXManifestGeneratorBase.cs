@@ -102,51 +102,51 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected string? ValidatePackageVersion(string InVersionNumber)
 		{
-			string WorkingVersionNumber = Regex.Replace(InVersionNumber, "[^.0-9]", "");
-			string CompletedVersionString = "";
-			if (WorkingVersionNumber != null)
+			string workingVersionNumber = Regex.Replace(InVersionNumber, "[^.0-9]", "");
+			string completedVersionString = "";
+			if (workingVersionNumber != null)
 			{
-				string[] SplitVersionString = WorkingVersionNumber.Split(['.']);
-				int NumVersionElements = Math.Min(4, SplitVersionString.Length);
-				for (int VersionElement = 0; VersionElement < NumVersionElements; VersionElement++)
+				string[] splitVersionString = workingVersionNumber.Split(['.']);
+				int numVersionElements = Math.Min(4, splitVersionString.Length);
+				for (int versionElement = 0; versionElement < numVersionElements; versionElement++)
 				{
-					string QuadElement = SplitVersionString[VersionElement];
-					if (QuadElement.Length == 0 || !Int32.TryParse(QuadElement, out int QuadValue))
+					string quadElement = splitVersionString[versionElement];
+					if (quadElement.Length == 0 || !Int32.TryParse(quadElement, out int quadValue))
 					{
-						CompletedVersionString += "0";
+						completedVersionString += "0";
 					}
 					else
 					{
-						if (QuadValue < 0)
+						if (quadValue < 0)
 						{
-							QuadValue = 0;
+							quadValue = 0;
 						}
-						if (QuadValue > 65535)
+						if (quadValue > 65535)
 						{
-							QuadValue = 65535;
+							quadValue = 65535;
 						}
-						CompletedVersionString += QuadValue;
+						completedVersionString += quadValue;
 					}
-					if (VersionElement < 3)
+					if (versionElement < 3)
 					{
-						CompletedVersionString += ".";
+						completedVersionString += ".";
 					}
 				}
-				for (int VersionElement = NumVersionElements; VersionElement < 4; VersionElement++)
+				for (int versionElement = numVersionElements; versionElement < 4; versionElement++)
 				{
-					CompletedVersionString += "0";
-					if (VersionElement < 3)
+					completedVersionString += "0";
+					if (versionElement < 3)
 					{
-						CompletedVersionString += ".";
+						completedVersionString += ".";
 					}
 				}
 			}
-			if (CompletedVersionString == null || CompletedVersionString.Length <= 0)
+			if (completedVersionString == null || completedVersionString.Length <= 0)
 			{
 				Logger.LogError("Invalid package version {Ver}. Package versions must be in the format #.#.#.# where # is a number 0-65535.", InVersionNumber);
 				Logger.LogError("Consider setting [{IniSection}]:PackageVersion to provide a specific value.", IniSection_PlatformTargetSettings);
 			}
-			return CompletedVersionString;
+			return completedVersionString;
 		}
 
 		/// <summary>
@@ -154,17 +154,17 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected string? ValidateProjectBaseName(string InApplicationId)
 		{
-			string ReturnVal = Regex.Replace(InApplicationId, "[^A-Za-z0-9]", "");
-			if (ReturnVal != null)
+			string returnVal = Regex.Replace(InApplicationId, "[^A-Za-z0-9]", "");
+			if (returnVal != null)
 			{
 				// Remove any leading numbers (must start with a letter)
-				ReturnVal = Regex.Replace(ReturnVal, "^[0-9]*", "");
+				returnVal = Regex.Replace(returnVal, "^[0-9]*", "");
 			}
-			if (ReturnVal == null || ReturnVal.Length <= 0)
+			if (returnVal == null || returnVal.Length <= 0)
 			{
 				Logger.LogError("Invalid application ID {AppId}. Application IDs must only contain letters and numbers. And they must begin with a letter.", InApplicationId);
 			}
-			return ReturnVal;
+			return returnVal;
 		}
 
 		/// <summary>
@@ -178,15 +178,15 @@ namespace UnrealBuildTool
 				return DefaultValue;
 			}
 
-			string Value;
-			if (GameIni!.GetString(Section, Key, out Value) && !String.IsNullOrWhiteSpace(Value))
+			string value;
+			if (GameIni!.GetString(Section, Key, out value) && !String.IsNullOrWhiteSpace(value))
 			{
-				return Value;
+				return value;
 			}
 
-			if (EngineIni!.GetString(Section, Key, out Value) && !String.IsNullOrWhiteSpace(Value))
+			if (EngineIni!.GetString(Section, Key, out value) && !String.IsNullOrWhiteSpace(value))
 			{
-				return Value;
+				return value;
 			}
 
 			return DefaultValue;
@@ -198,9 +198,9 @@ namespace UnrealBuildTool
 		[return: NotNullIfNotNull(nameof(DefaultValue))]
 		protected string? GetConfigString(string PlatformKey, string? GenericKey, string? DefaultValue = null)
 		{
-			string? GeneralPlatformValue = (IniSection_GeneralPlatformSettings != null) ? ReadIniString(PlatformKey, IniSection_GeneralPlatformSettings) : null;
-			string? GenericValue = ReadIniString(GenericKey, IniSection_GeneralProjectSettings, DefaultValue);
-			return GeneralPlatformValue ?? ReadIniString(PlatformKey, IniSection_PlatformTargetSettings, GenericValue);
+			string? generalPlatformValue = (IniSection_GeneralPlatformSettings != null) ? ReadIniString(PlatformKey, IniSection_GeneralPlatformSettings) : null;
+			string? genericValue = ReadIniString(GenericKey, IniSection_GeneralProjectSettings, DefaultValue);
+			return generalPlatformValue ?? ReadIniString(PlatformKey, IniSection_PlatformTargetSettings, genericValue);
 		}
 
 		/// <summary>
@@ -208,18 +208,18 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected bool GetConfigBool(string PlatformKey, string? GenericKey, bool DefaultValue = false)
 		{
-			string? GeneralPlatformValue = (IniSection_GeneralPlatformSettings != null) ? ReadIniString(PlatformKey, IniSection_GeneralPlatformSettings) : null;
-			string? GenericValue = ReadIniString(GenericKey, IniSection_GeneralProjectSettings, null);
-			string? ResultStr = GeneralPlatformValue ?? ReadIniString(PlatformKey, IniSection_PlatformTargetSettings, GenericValue);
+			string? generalPlatformValue = (IniSection_GeneralPlatformSettings != null) ? ReadIniString(PlatformKey, IniSection_GeneralPlatformSettings) : null;
+			string? genericValue = ReadIniString(GenericKey, IniSection_GeneralProjectSettings, null);
+			string? resultStr = generalPlatformValue ?? ReadIniString(PlatformKey, IniSection_PlatformTargetSettings, genericValue);
 
-			if (ResultStr == null)
+			if (resultStr == null)
 			{
 				return DefaultValue;
 			}
 
-			ResultStr = ResultStr.Trim().ToUpperInvariant();
+			resultStr = resultStr.Trim().ToUpperInvariant();
 
-			return ResultStr == "TRUE" || ResultStr == "1" || ResultStr == "YES";
+			return resultStr == "TRUE" || resultStr == "1" || resultStr == "YES";
 		}
 
 		/// <summary>
@@ -227,20 +227,20 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected string GetConfigColor(string PlatformConfigKey, string DefaultValue)
 		{
-			string? ConfigValue = GetConfigString(PlatformConfigKey, null, null);
-			if (ConfigValue == null)
+			string? configValue = GetConfigString(PlatformConfigKey, null, null);
+			if (configValue == null)
 			{
 				return DefaultValue;
 			}
 
-			Dictionary<string, string>? Pairs;
-			int R, G, B;
-			if (ConfigHierarchy.TryParse(ConfigValue, out Pairs) &&
-				Int32.TryParse(Pairs["R"], out R) &&
-				Int32.TryParse(Pairs["G"], out G) &&
-				Int32.TryParse(Pairs["B"], out B))
+			Dictionary<string, string>? pairs;
+			int r, g, b;
+			if (ConfigHierarchy.TryParse(configValue, out pairs) &&
+				Int32.TryParse(pairs["R"], out r) &&
+				Int32.TryParse(pairs["G"], out g) &&
+				Int32.TryParse(pairs["B"], out b))
 			{
-				return "#" + R.ToString("X2") + G.ToString("X2") + B.ToString("X2");
+				return "#" + r.ToString("X2") + g.ToString("X2") + b.ToString("X2");
 			}
 
 			Logger.LogWarning("Failed to parse color config value. Using default.");
@@ -258,60 +258,60 @@ namespace UnrealBuildTool
 			AppXResources!.ClearStrings();
 
 			// add all default strings
-			if (EngineIni!.GetString(IniSection_PlatformTargetSettings, "CultureStringResources", out string DefaultCultureScratchValue) && ConfigHierarchy.TryParse(DefaultCultureScratchValue, out Dictionary<string, string>? DefaultStrings))
+			if (EngineIni!.GetString(IniSection_PlatformTargetSettings, "CultureStringResources", out string defaultCultureScratchValue) && ConfigHierarchy.TryParse(defaultCultureScratchValue, out Dictionary<string, string>? defaultStrings))
 			{
-				AppXResources!.AddDefaultStrings(DefaultStrings);
+				AppXResources!.AddDefaultStrings(defaultStrings);
 			}
 
 			// read StageId overrides
-			if (EngineIni!.GetString(IniSection_PlatformTargetSettings, "StageIdOverrides", out string? StageIdOverridesString) &&
-				ConfigHierarchy.TryParseAsMap(StageIdOverridesString, out Dictionary<string, string>? StageIdOverrides))
+			if (EngineIni!.GetString(IniSection_PlatformTargetSettings, "StageIdOverrides", out string? stageIdOverridesString) &&
+				ConfigHierarchy.TryParseAsMap(stageIdOverridesString, out Dictionary<string, string>? stageIdOverrides))
 			{
-				UEStageIdToAppXCultureId = StageIdOverrides;
+				UEStageIdToAppXCultureId = stageIdOverrides;
 				AppXResources!.AddCultures(UEStageIdToAppXCultureId.Values);
 			}
 
 			// add per culture strings
-			if (EngineIni.GetArray(IniSection_PlatformTargetSettings, "PerCultureResources", out List<string>? PerCultureResources))
+			if (EngineIni.GetArray(IniSection_PlatformTargetSettings, "PerCultureResources", out List<string>? perCultureResources))
 			{
 				bHasPerCultureResources = true;
 
-				foreach (string CultureResources in PerCultureResources)
+				foreach (string cultureResources in perCultureResources)
 				{
-					if (!ConfigHierarchy.TryParse(CultureResources, out Dictionary<string, string>? CultureProperties)
-						|| !CultureProperties.ContainsKey("CultureStringResources")
-						|| !CultureProperties.ContainsKey("StageId"))
+					if (!ConfigHierarchy.TryParse(cultureResources, out Dictionary<string, string>? cultureProperties)
+						|| !cultureProperties.ContainsKey("CultureStringResources")
+						|| !cultureProperties.ContainsKey("StageId"))
 					{
-						Logger.LogWarning("Invalid per-culture resource value: {Culture}", CultureResources);
+						Logger.LogWarning("Invalid per-culture resource value: {Culture}", cultureResources);
 						continue;
 					}
 
-					string StageId = CultureProperties["StageId"];
-					if (String.IsNullOrEmpty(StageId))
+					string stageId = cultureProperties["StageId"];
+					if (String.IsNullOrEmpty(stageId))
 					{
-						Logger.LogWarning("Missing StageId value: {Culture}", CultureResources);
+						Logger.LogWarning("Missing StageId value: {Culture}", cultureResources);
 						continue;
 					}
 
-					string CultureId;
-					if (UEStageIdToAppXCultureId.ContainsKey(StageId))
+					string cultureId;
+					if (UEStageIdToAppXCultureId.ContainsKey(stageId))
 					{
-						CultureId = UEStageIdToAppXCultureId[StageId];
+						cultureId = UEStageIdToAppXCultureId[stageId];
 					}
 					else
 					{
-						CultureId = StageId;
-						UEStageIdToAppXCultureId[StageId] = CultureId;
-						AppXResources.AddCulture(CultureId);
+						cultureId = stageId;
+						UEStageIdToAppXCultureId[stageId] = cultureId;
+						AppXResources.AddCulture(cultureId);
 					}
 
 					// read culture strings
-					if (!ConfigHierarchy.TryParse(CultureProperties["CultureStringResources"], out Dictionary<string, string>? CultureStringResources))
+					if (!ConfigHierarchy.TryParse(cultureProperties["CultureStringResources"], out Dictionary<string, string>? cultureStringResources))
 					{
-						Logger.LogError("Invalid culture string resources: \"{Culture}\". Unable to add resource entry.", CultureResources);
+						Logger.LogError("Invalid culture string resources: \"{Culture}\". Unable to add resource entry.", cultureResources);
 						continue;
 					}
-					AppXResources!.AddCultureStrings(CultureId, CultureStringResources);
+					AppXResources!.AddCultureStrings(cultureId, cultureStringResources);
 				}
 			}
 
@@ -338,23 +338,23 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected XElement GetResources()
 		{
-			List<string> ResourceCulturesList = [.. AppXResources!.GetAllCultureIds()];
+			List<string> resourceCulturesList = [.. AppXResources!.GetAllCultureIds()];
 
 			// Move the default culture to the front of the list
-			ResourceCulturesList.Remove(DefaultAppXCultureId!);
-			ResourceCulturesList.Insert(0, DefaultAppXCultureId!);
+			resourceCulturesList.Remove(DefaultAppXCultureId!);
+			resourceCulturesList.Insert(0, DefaultAppXCultureId!);
 
 			// Check that we have a valid number of cultures
-			if (ResourceCulturesList!.Count < 1 || ResourceCulturesList.Count >= MaxResourceEntries)
+			if (resourceCulturesList!.Count < 1 || resourceCulturesList.Count >= MaxResourceEntries)
 			{
 				Logger.LogWarning("Incorrect number of cultures to stage. There must be between 1 and {MaxCultures} cultures selected.", MaxResourceEntries);
 			}
 
 			// Create the culture list. This list is unordered except that the default language must be first which we already took care of above.
-			IEnumerable<XElement> CultureElements = ResourceCulturesList.Select(c =>
+			IEnumerable<XElement> cultureElements = resourceCulturesList.Select(c =>
 				new XElement("Resource", new XAttribute("Language", c)));
 
-			return new XElement("Resources", CultureElements);
+			return new XElement("Resources", cultureElements);
 		}
 
 		/// <summary>
@@ -363,11 +363,11 @@ namespace UnrealBuildTool
 		protected virtual string GetIdentityPackageName()
 		{
 			// Read the PackageName from config
-			string DefaultName = (ProjectFile != null) ? ProjectFile.GetFileNameWithoutAnyExtensions() : (TargetName ?? "DefaultUEProject");
-			string PackageName = Regex.Replace(GetConfigString("PackageName", "ProjectName", DefaultName), "[^-.A-Za-z0-9]", "");
-			if (String.IsNullOrWhiteSpace(PackageName))
+			string defaultName = (ProjectFile != null) ? ProjectFile.GetFileNameWithoutAnyExtensions() : (TargetName ?? "DefaultUEProject");
+			string packageName = Regex.Replace(GetConfigString("PackageName", "ProjectName", defaultName), "[^-.A-Za-z0-9]", "");
+			if (String.IsNullOrWhiteSpace(packageName))
 			{
-				Logger.LogError("Invalid package name {Name}. Package names must only contain letters, numbers, dash, and period and must be at least one character long.", PackageName);
+				Logger.LogError("Invalid package name {Name}. Package names must only contain letters, numbers, dash, and period and must be at least one character long.", packageName);
 				Logger.LogError("Consider using the setting [{IniSection}]:PackageName to provide a specific value.", IniSection_PlatformTargetSettings);
 			}
 
@@ -375,11 +375,11 @@ namespace UnrealBuildTool
 			bool bPackageNameUseMachineName;
 			if (EngineIni!.GetBool(IniSection_PlatformTargetSettings, "bPackageNameUseMachineName", out bPackageNameUseMachineName) && bPackageNameUseMachineName)
 			{
-				string MachineName = Regex.Replace(Unreal.MachineName, "[^-.A-Za-z0-9]", "");
-				PackageName = PackageName + ".NOT.SHIPPABLE." + MachineName;
+				string machineName = Regex.Replace(Unreal.MachineName, "[^-.A-Za-z0-9]", "");
+				packageName = packageName + ".NOT.SHIPPABLE." + machineName;
 			}
 
-			return PackageName;
+			return packageName;
 		}
 
 		/// <summary>
@@ -387,8 +387,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected virtual string GetIdentityPublisherName()
 		{
-			string PublisherName = GetConfigString("PublisherName", "CompanyDistinguishedName", "CN=NoPublisher");
-			return PublisherName;
+			string publisherName = GetConfigString("PublisherName", "CompanyDistinguishedName", "CN=NoPublisher");
+			return publisherName;
 		}
 
 		/// <summary>
@@ -396,17 +396,17 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected virtual string? GetIdentityVersionNumber()
 		{
-			string? VersionNumber = GetConfigString("PackageVersion", "ProjectVersion", "1.0.0.0");
-			VersionNumber = ValidatePackageVersion(VersionNumber);
+			string? versionNumber = GetConfigString("PackageVersion", "ProjectVersion", "1.0.0.0");
+			versionNumber = ValidatePackageVersion(versionNumber);
 
 			// If specified in the project settings attempt to retrieve the current build number and increment the version number by that amount, accounting for overflows
 			bool bIncludeEngineVersionInPackageVersion;
 			if (EngineIni!.GetBool(IniSection_PlatformTargetSettings, "bIncludeEngineVersionInPackageVersion", out bIncludeEngineVersionInPackageVersion) && bIncludeEngineVersionInPackageVersion)
 			{
-				VersionNumber = IncludeBuildVersionInPackageVersion(VersionNumber);
+				versionNumber = IncludeBuildVersionInPackageVersion(versionNumber);
 			}
 
-			return VersionNumber;
+			return versionNumber;
 		}
 
 		/// <summary>
@@ -414,16 +414,16 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected XElement GetIdentity(out string IdentityName)
 		{
-			string PackageName = GetIdentityPackageName();
-			string PublisherName = GetIdentityPublisherName();
-			string? VersionNumber = GetIdentityVersionNumber();
+			string packageName = GetIdentityPackageName();
+			string publisherName = GetIdentityPublisherName();
+			string? versionNumber = GetIdentityVersionNumber();
 
-			IdentityName = PackageName;
+			IdentityName = packageName;
 
 			return new XElement("Identity",
-				new XAttribute("Name", PackageName),
-				new XAttribute("Publisher", PublisherName),
-				new XAttribute("Version", VersionNumber!));
+				new XAttribute("Name", packageName),
+				new XAttribute("Publisher", publisherName),
+				new XAttribute("Version", versionNumber!));
 		}
 
 		/// <summary>
@@ -431,16 +431,16 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected virtual string? IncludeBuildVersionInPackageVersion(string? VersionNumber)
 		{
-			BuildVersion? BuildVersionForPackage;
-			if (VersionNumber != null && BuildVersion.TryRead(BuildVersion.GetDefaultFileName(), out BuildVersionForPackage) && BuildVersionForPackage.Changelist != 0)
+			BuildVersion? buildVersionForPackage;
+			if (VersionNumber != null && BuildVersion.TryRead(BuildVersion.GetDefaultFileName(), out buildVersionForPackage) && buildVersionForPackage.Changelist != 0)
 			{
 				// Break apart the version number into individual elements
-				string[] SplitVersionString = VersionNumber.Split('.');
+				string[] splitVersionString = VersionNumber.Split('.');
 				VersionNumber = String.Format("{0}.{1}.{2}.{3}",
-					SplitVersionString[0],
-					SplitVersionString[1],
-					BuildVersionForPackage.Changelist / 10000,
-					BuildVersionForPackage.Changelist % 10000);
+					splitVersionString[0],
+					splitVersionString[1],
+					buildVersionForPackage.Changelist / 10000,
+					buildVersionForPackage.Changelist % 10000);
 			}
 
 			return VersionNumber;
@@ -456,18 +456,18 @@ namespace UnrealBuildTool
 				throw new BuildException("unsupported platform");
 			}			
 			
-			if (!MicrosoftPlatformSDK.TryGetWindowsSdkDir(null, Logger, out VersionNumber? SdkVersion, out DirectoryReference? SdkDir))
+			if (!MicrosoftPlatformSDK.TryGetWindowsSdkDir(null, Logger, out VersionNumber? sdkVersion, out DirectoryReference? sdkDir))
 			{
 				throw new BuildException("Cannot get default Windows Sdk directory");
 			}
 
-			FileReference MakePriPath = FileReference.Combine(SdkDir, "bin", SdkVersion.ToString(), "x64", "makepri.exe");
-			if (!FileReference.Exists(MakePriPath))
+			FileReference makePriPath = FileReference.Combine(sdkDir, "bin", sdkVersion.ToString(), "x64", "makepri.exe");
+			if (!FileReference.Exists(makePriPath))
 			{
-				throw new BuildException($"{MakePriPath} - file not found");
+				throw new BuildException($"{makePriPath} - file not found");
 			}
 
-			return MakePriPath;
+			return makePriPath;
 		}
 
 		/// <summary>
@@ -504,10 +504,10 @@ namespace UnrealBuildTool
 		{
 			FileUtils.CreateDirectoryTree(OutputDirectory);
 
-			DirectoryReference ProjectRoot = (InProjectFile != null) ? InProjectFile.Directory : Unreal.EngineDirectory;
-			DirectoryReference IntermediateDirectory = DirectoryReference.Combine(ProjectRoot, "Intermediate", "Manifest", Platform.ToString());
-			FileUtils.ForceDeleteDirectory(IntermediateDirectory);
-			FileUtils.CreateDirectoryTree(IntermediateDirectory);
+			DirectoryReference projectRoot = (InProjectFile != null) ? InProjectFile.Directory : Unreal.EngineDirectory;
+			DirectoryReference intermediateDirectory = DirectoryReference.Combine(projectRoot, "Intermediate", "Manifest", Platform.ToString());
+			FileUtils.ForceDeleteDirectory(intermediateDirectory);
+			FileUtils.CreateDirectoryTree(intermediateDirectory);
 
 			TargetName = InTargetName;
 			ProjectFile = InProjectFile;
@@ -521,68 +521,68 @@ namespace UnrealBuildTool
 			PostConfigurationInit();
 
 			// Load and verify/clean culture list
-			List<string>? SelectedUECultureIds;
-			string DefaultUECultureId;
-			GameIni.GetArray("/Script/UnrealEd.ProjectPackagingSettings", "CulturesToStage", out SelectedUECultureIds);
-			GameIni.GetString("/Script/UnrealEd.ProjectPackagingSettings", "DefaultCulture", out DefaultUECultureId);
-			if (SelectedUECultureIds == null || SelectedUECultureIds.Count < 1)
+			List<string>? selectedUECultureIds;
+			string defaultUECultureId;
+			GameIni.GetArray("/Script/UnrealEd.ProjectPackagingSettings", "CulturesToStage", out selectedUECultureIds);
+			GameIni.GetString("/Script/UnrealEd.ProjectPackagingSettings", "DefaultCulture", out defaultUECultureId);
+			if (selectedUECultureIds == null || selectedUECultureIds.Count < 1)
 			{
 				Logger.LogError("At least one culture must be selected to stage.");
 				return null;
 			}
-			SelectedUECultureIds = [.. SelectedUECultureIds.Distinct()];
+			selectedUECultureIds = [.. selectedUECultureIds.Distinct()];
 
-			if (DefaultUECultureId == null || DefaultUECultureId.Length < 1)
+			if (defaultUECultureId == null || defaultUECultureId.Length < 1)
 			{
-				DefaultUECultureId = SelectedUECultureIds[0];
-				Logger.LogWarning("A default culture must be selected to stage. Using {DefaultCulture}.", DefaultUECultureId);
+				defaultUECultureId = selectedUECultureIds[0];
+				Logger.LogWarning("A default culture must be selected to stage. Using {DefaultCulture}.", defaultUECultureId);
 			}
-			if (!SelectedUECultureIds.Contains(DefaultUECultureId))
+			if (!selectedUECultureIds.Contains(defaultUECultureId))
 			{
-				DefaultUECultureId = SelectedUECultureIds[0];
-				Logger.LogWarning("The default culture must be one of the staged cultures. Using {DefaultCulture}.", DefaultUECultureId);
+				defaultUECultureId = selectedUECultureIds[0];
+				Logger.LogWarning("The default culture must be one of the staged cultures. Using {DefaultCulture}.", defaultUECultureId);
 			}
 
 			BuildLocalizationData();
 
 			// generate the list of AppX cultures to stage
-			foreach (string UEStageId in SelectedUECultureIds)
+			foreach (string ueStageId in selectedUECultureIds)
 			{
-				if (!UEStageIdToAppXCultureId.TryGetValue(UEStageId, out string? AppXCultureId) || String.IsNullOrEmpty(AppXCultureId))
+				if (!UEStageIdToAppXCultureId.TryGetValue(ueStageId, out string? appXCultureId) || String.IsNullOrEmpty(appXCultureId))
 				{
 					// use the culture directly - no remapping required
-					AppXCultureId = UEStageId;
-					UEStageIdToAppXCultureId[UEStageId] = AppXCultureId;
-					AppXResources.AddCulture(UEStageId);
+					appXCultureId = ueStageId;
+					UEStageIdToAppXCultureId[ueStageId] = appXCultureId;
+					AppXResources.AddCulture(ueStageId);
 				}
 			}
 
 			// look up the default AppX culture
-			if (!UEStageIdToAppXCultureId.TryGetValue(DefaultUECultureId, out DefaultAppXCultureId) || String.IsNullOrEmpty(DefaultAppXCultureId))
+			if (!UEStageIdToAppXCultureId.TryGetValue(defaultUECultureId, out DefaultAppXCultureId) || String.IsNullOrEmpty(DefaultAppXCultureId))
 			{
 				// use the default culture directly - no remapping required
-				DefaultAppXCultureId = DefaultUECultureId;
-				UEStageIdToAppXCultureId[DefaultUECultureId] = DefaultAppXCultureId;
+				DefaultAppXCultureId = defaultUECultureId;
+				UEStageIdToAppXCultureId[defaultUECultureId] = DefaultAppXCultureId;
 			}
 
 			// Create the manifest document
-			string? IdentityName = null;
-			XDocument ManifestXmlDocument = new(GetManifest(InExecutables, out IdentityName));
+			string? identityName = null;
+			XDocument manifestXmlDocument = new(GetManifest(InExecutables, out identityName));
 
 			// Export manifest to the intermediate directory and add it to the manifest resources files for copying
-			FileReference ManifestIntermediateFile = FileReference.Combine(IntermediateDirectory, InManifestName);
-			FileReference ManifestTargetFile = FileReference.Combine(OutputDirectory, InManifestName);
-			ManifestXmlDocument.Save(ManifestIntermediateFile.FullName);
-			AppXResources.AddFileReference(ManifestIntermediateFile, InManifestName);
-			ProcessManifest(InExecutables, InManifestName, ManifestTargetFile.FullName, ManifestIntermediateFile.FullName);
+			FileReference manifestIntermediateFile = FileReference.Combine(intermediateDirectory, InManifestName);
+			FileReference manifestTargetFile = FileReference.Combine(OutputDirectory, InManifestName);
+			manifestXmlDocument.Save(manifestIntermediateFile.FullName);
+			AppXResources.AddFileReference(manifestIntermediateFile, InManifestName);
+			ProcessManifest(InExecutables, InManifestName, manifestTargetFile.FullName, manifestIntermediateFile.FullName);
 
 			// Generate the package resource index and copy all resource files to the output
-			FileReference ManifestTargetPath = FileReference.Combine(OutputDirectory, InManifestName);
-			List<FileReference> UpdatedFiles = AppXResources.GenerateAppXResources(OutputDirectory, IntermediateDirectory, ManifestTargetFile, DefaultAppXCultureId, IdentityName);
+			FileReference manifestTargetPath = FileReference.Combine(OutputDirectory, InManifestName);
+			List<FileReference> updatedFiles = AppXResources.GenerateAppXResources(OutputDirectory, intermediateDirectory, manifestTargetFile, DefaultAppXCultureId, identityName);
 
 			// Clean up and reutrn the list of updated files
-			FileUtils.ForceDeleteDirectory(IntermediateDirectory);
-			return UpdatedFiles.ConvertAll(X => X.FullName);
+			FileUtils.ForceDeleteDirectory(intermediateDirectory);
+			return updatedFiles.ConvertAll(x => x.FullName);
 		}
 	}
 }

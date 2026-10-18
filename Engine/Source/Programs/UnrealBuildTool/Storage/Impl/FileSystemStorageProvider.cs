@@ -14,7 +14,7 @@ namespace UnrealBuildTool.Storage.Impl
 		/// <summary>
 		/// Cached copy of the current process ID.
 		/// </summary>
-		private static readonly int ProcessId = Environment.ProcessId;
+		private static readonly int s_processId = Environment.ProcessId;
 
 		/// <summary>
 		/// Represents a write transaction to the cache. If not cancelled, the transaction will be committed on dispose.
@@ -76,7 +76,7 @@ namespace UnrealBuildTool.Storage.Impl
 		public Stream CreateWriter(IoHash hash, CancellationToken cancellationToken)
 		{
 			FileReference finalLocation = GetFileForDigest(hash);
-			FileReference tempLocation = new(String.Format("{0}.{1}", finalLocation.FullName, ProcessId));
+			FileReference tempLocation = new(String.Format("{0}.{1}", finalLocation.FullName, s_processId));
 			DirectoryReference.CreateDirectory(finalLocation.Directory);
 			return new TransactionalWriterStream(finalLocation, tempLocation, cancellationToken);
 		}
@@ -88,8 +88,8 @@ namespace UnrealBuildTool.Storage.Impl
 		/// <returns>Filename to use for the given hash.</returns>
 		private static FileReference GetFileForDigest(IoHash hash)
 		{
-			string DigestText = hash.ToString();
-			return FileReference.Combine(Unreal.EngineDirectory, "Saved", "UnrealBuildTool", "Cache", String.Format("{0}/{1}/{2}/{3}.bin", DigestText[0], DigestText[1], DigestText[2], DigestText));
+			string digestText = hash.ToString();
+			return FileReference.Combine(Unreal.EngineDirectory, "Saved", "UnrealBuildTool", "Cache", String.Format("{0}/{1}/{2}/{3}.bin", digestText[0], digestText[1], digestText[2], digestText));
 		}
 	}
 }

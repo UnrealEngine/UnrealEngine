@@ -9,8 +9,8 @@ namespace UnrealBuildTool
 {
 	class KDevelopProjectFile : ProjectFile
 	{
-		public KDevelopProjectFile(FileReference InitFilePath, DirectoryReference BaseDir)
-			: base(InitFilePath, BaseDir)
+		public KDevelopProjectFile(FileReference initFilePath, DirectoryReference baseDir)
+			: base(initFilePath, baseDir)
 		{
 		}
 	}
@@ -20,8 +20,8 @@ namespace UnrealBuildTool
 	/// </summary>
 	class KDevelopGenerator : ProjectFileGenerator
 	{
-		public KDevelopGenerator(FileReference? InOnlyGameProject, CSharpProjectCache CSharpProjCache)
-			: base(InOnlyGameProject, CSharpProjCache)
+		public KDevelopGenerator(FileReference? inOnlyGameProject, CSharpProjectCache csharpProjCache)
+			: base(inOnlyGameProject, csharpProjCache)
 		{
 		}
 
@@ -38,15 +38,15 @@ namespace UnrealBuildTool
 		/// Write the primare $ProjectName.kdev4 project file, the one that should be opened when loading the project
 		/// into KDevelop
 		/// </summary>
-		/// <param name="FileContent">File content.</param>
-		/// <param name="Name">Name.</param>
-		private static void WriteKDevPrimaryProjectSection(ref StringBuilder FileContent, string Name)
+		/// <param name="fileContent">File content.</param>
+		/// <param name="name">Name.</param>
+		private static void WriteKDevPrimaryProjectSection(ref StringBuilder fileContent, string name)
 		{
-			FileContent.Append("[Project]\n");
-			FileContent.Append("Manager=KDevCustomBuildSystem\n");
-			FileContent.Append("Name=");
-			FileContent.Append(Name);
-			FileContent.Append('\n');
+			fileContent.Append("[Project]\n");
+			fileContent.Append("Manager=KDevCustomBuildSystem\n");
+			fileContent.Append("Name=");
+			fileContent.Append(name);
+			fileContent.Append('\n');
 		}
 
 		/// <summary>
@@ -59,19 +59,19 @@ namespace UnrealBuildTool
 		/// build environment does not provide. So resolve bash's real location on this machine (via
 		/// PATH at generation time) and emit it as file://abs_path, with /bin/bash as a fallback.
 		/// </summary>
-		private static readonly string ShellExecutable = "file://" + ResolveShellPath();
+		private static readonly string s_shellExecutable = "file://" + ResolveShellPath();
 
 		private static string ResolveShellPath()
 		{
-			string? PathValue = Environment.GetEnvironmentVariable("PATH");
-			if (PathValue != null)
+			string? pathValue = Environment.GetEnvironmentVariable("PATH");
+			if (pathValue != null)
 			{
-				foreach (string SearchDirectory in PathValue.Split(Path.PathSeparator))
+				foreach (string searchDirectory in pathValue.Split(Path.PathSeparator))
 				{
-					string Candidate = Path.Combine(SearchDirectory, "bash");
-					if (File.Exists(Candidate))
+					string candidate = Path.Combine(searchDirectory, "bash");
+					if (File.Exists(candidate))
 					{
-						return Candidate;
+						return candidate;
 					}
 				}
 			}
@@ -81,17 +81,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Write the Command Sub section for .kdev4/$ProjectName.kdev4 file
 		/// </summary>
-		/// <param name="FileContent">File content.</param>
-		/// <param name="TargetName">Target name.</param>
-		/// <param name="ConfName">Conf name.</param>
-		/// <param name="BuildConfigIndex">Build config index.</param>
-		/// <param name="Type">Type.</param>
-		private void WriteCommandSubSection(ref StringBuilder FileContent, string TargetName, string ConfName, int BuildConfigIndex, int Type)
+		/// <param name="fileContent">File content.</param>
+		/// <param name="targetName">Target name.</param>
+		/// <param name="confName">Conf name.</param>
+		/// <param name="buildConfigIndex">Build config index.</param>
+		/// <param name="type">Type.</param>
+		private void WriteCommandSubSection(ref StringBuilder fileContent, string targetName, string confName, int buildConfigIndex, int type)
 		{
-			string ToolType = "";
-			string Executable = ShellExecutable;
-			string ProjectCmdArg = "";
-			string BuildCommand = "Engine/Build/BatchFiles/Linux/Build.sh";
+			string toolType = "";
+			string executable = s_shellExecutable;
+			string projectCmdArg = "";
+			string buildCommand = "Engine/Build/BatchFiles/Linux/Build.sh";
 
 			// When generating for a specific .uproject, every build/clean command must pass
 			// -project so UBT can find the project's target rules; without it a standalone
@@ -100,45 +100,45 @@ namespace UnrealBuildTool
 			// generated against a source-built engine, so no command ever got -project.
 			if (OnlyGameProject != null)
 			{
-				ProjectCmdArg = " -project=\"" + OnlyGameProject.FullName + "\"";
+				projectCmdArg = " -project=\"" + OnlyGameProject.FullName + "\"";
 
-				if (TargetName == (GameProjectName + "Editor"))
+				if (targetName == (GameProjectName + "Editor"))
 				{
-					ProjectCmdArg = " -editorrecompile" + ProjectCmdArg;
+					projectCmdArg = " -editorrecompile" + projectCmdArg;
 				}
 
-				if (Type == 1)
+				if (type == 1)
 				{
 					// Configure regenerates the KDevelop project files for this .uproject.
-					ProjectCmdArg = " -makefile -kdevelopfile " + ProjectCmdArg + " -game -engine ";
+					projectCmdArg = " -makefile -kdevelopfile " + projectCmdArg + " -game -engine ";
 				}
 			}
-			else if (Type == 1)
+			else if (type == 1)
 			{
 				// Engine-only generation: Configure just regenerates the project files.
-				BuildCommand = "./GenerateProjectFiles.sh";
+				buildCommand = "./GenerateProjectFiles.sh";
 			}
 
-			if (Type == 0)
+			if (type == 0)
 			{
-				ToolType = "Build";
+				toolType = "Build";
 			}
-			else if (Type == 1)
+			else if (type == 1)
 			{
-				ToolType = "Configure";
+				toolType = "Configure";
 			}
-			else if (Type == 3)
+			else if (type == 3)
 			{
-				ToolType = "Clean";
-				ConfName += " -clean";
+				toolType = "Clean";
+				confName += " -clean";
 			}
 
-			FileContent.Append(String.Format("[CustomBuildSystem][BuildConfig{0}][Tool{1}]\n", BuildConfigIndex, ToolType));
-			FileContent.Append(String.Format("Arguments={0} {1} {2} Linux {3}\n", BuildCommand, ProjectCmdArg, TargetName, ConfName));
-			FileContent.Append("Enabled=true\n");
-			FileContent.Append("Environment=\n");
-			FileContent.Append(String.Format("Executable={0}\n", Executable));
-			FileContent.Append(String.Format("Type={0}\n\n", Type));
+			fileContent.Append(String.Format("[CustomBuildSystem][BuildConfig{0}][Tool{1}]\n", buildConfigIndex, toolType));
+			fileContent.Append(String.Format("Arguments={0} {1} {2} Linux {3}\n", buildCommand, projectCmdArg, targetName, confName));
+			fileContent.Append("Enabled=true\n");
+			fileContent.Append("Environment=\n");
+			fileContent.Append(String.Format("Executable={0}\n", executable));
+			fileContent.Append(String.Format("Type={0}\n\n", type));
 
 		}
 
@@ -149,72 +149,72 @@ namespace UnrealBuildTool
 		/// are missing, KDevelop treats the configuration as incomplete and the build action
 		/// reports "No command given for custom build tool". They are written disabled and empty.
 		/// </summary>
-		/// <param name="FileContent">File content.</param>
-		/// <param name="BuildConfigIndex">Build config index.</param>
-		private static void WriteUnusedTools(ref StringBuilder FileContent, int BuildConfigIndex)
+		/// <param name="fileContent">File content.</param>
+		/// <param name="buildConfigIndex">Build config index.</param>
+		private static void WriteUnusedTools(ref StringBuilder fileContent, int buildConfigIndex)
 		{
-			FileContent.Append(String.Format("[CustomBuildSystem][BuildConfig{0}][ToolInstall]\n", BuildConfigIndex));
-			FileContent.Append("Arguments=\nEnabled=false\nEnvironment=\nExecutable=\nType=2\n\n");
+			fileContent.Append(String.Format("[CustomBuildSystem][BuildConfig{0}][ToolInstall]\n", buildConfigIndex));
+			fileContent.Append("Arguments=\nEnabled=false\nEnvironment=\nExecutable=\nType=2\n\n");
 
-			FileContent.Append(String.Format("[CustomBuildSystem][BuildConfig{0}][ToolPrune]\n", BuildConfigIndex));
-			FileContent.Append("Arguments=\nEnabled=false\nEnvironment=\nExecutable=\nType=4\n\n");
+			fileContent.Append(String.Format("[CustomBuildSystem][BuildConfig{0}][ToolPrune]\n", buildConfigIndex));
+			fileContent.Append("Arguments=\nEnabled=false\nEnvironment=\nExecutable=\nType=4\n\n");
 		}
 
 		/// <summary>
 		///  Write the Command section for a .kdev4/$ProjectName.kdev4 file.
 		/// </summary>
-		/// <param name="FileContent">File content.</param>
-		private void WriteCommandSection(ref StringBuilder FileContent)
+		/// <param name="fileContent">File content.</param>
+		private void WriteCommandSection(ref StringBuilder fileContent)
 		{
-			int BuildConfigIndex = 1;
+			int buildConfigIndex = 1;
 
-			string UnrealRootPath = Unreal.RootDirectory.FullName;
-			FileContent.Append("[CustomBuildSystem]\n");
-			FileContent.Append("CurrentConfiguration=BuildConfig0\n\n"); //
+			string unrealRootPath = Unreal.RootDirectory.FullName;
+			fileContent.Append("[CustomBuildSystem]\n");
+			fileContent.Append("CurrentConfiguration=BuildConfig0\n\n"); //
 
 			// The Basics to get up and running with the editor: a single out-of-the-box build
 			// via UAT's BuildEditor, which produces the editor plus ShaderCompileWorker and
 			// Lightmass in one step. This avoids depending on a generated Makefile (which
 			// -KDevelopfile does not produce) and targets the supplied .uproject.
-			string BuildMeFirstProject = OnlyGameProject != null ? " -project=\"" + OnlyGameProject.FullName + "\"" : "";
+			string buildMeFirstProject = OnlyGameProject != null ? " -project=\"" + OnlyGameProject.FullName + "\"" : "";
 
-			FileContent.Append(String.Format("[CustomBuildSystem][BuildConfig0]\nBuildDir=file://{0}\n", UnrealRootPath));
+			fileContent.Append(String.Format("[CustomBuildSystem][BuildConfig0]\nBuildDir=file://{0}\n", unrealRootPath));
 
-			FileContent.Append("Title=BuildMeFirst\n\n");
-			FileContent.Append("[CustomBuildSystem][BuildConfig0][ToolBuild]\n");
-			FileContent.Append(String.Format("Arguments=Engine/Build/BatchFiles/RunUAT.sh BuildEditor{0}\n", BuildMeFirstProject));
-			FileContent.Append("Enabled=true\n");
-			FileContent.Append("Environment=\n");
-			FileContent.Append(String.Format("Executable={0}\n", ShellExecutable));
-			FileContent.Append("Type=0\n\n");
+			fileContent.Append("Title=BuildMeFirst\n\n");
+			fileContent.Append("[CustomBuildSystem][BuildConfig0][ToolBuild]\n");
+			fileContent.Append(String.Format("Arguments=Engine/Build/BatchFiles/RunUAT.sh BuildEditor{0}\n", buildMeFirstProject));
+			fileContent.Append("Enabled=true\n");
+			fileContent.Append("Environment=\n");
+			fileContent.Append(String.Format("Executable={0}\n", s_shellExecutable));
+			fileContent.Append("Type=0\n\n");
 
-			FileContent.Append("[CustomBuildSystem][BuildConfig0][ToolClean]\n");
-			FileContent.Append(String.Format("Arguments=Engine/Build/BatchFiles/RunUAT.sh BuildEditor{0} -clean\n", BuildMeFirstProject));
-			FileContent.Append("Enabled=true\n");
-			FileContent.Append("Environment=\n");
-			FileContent.Append(String.Format("Executable={0}\n", ShellExecutable));
-			FileContent.Append("Type=3\n\n");
+			fileContent.Append("[CustomBuildSystem][BuildConfig0][ToolClean]\n");
+			fileContent.Append(String.Format("Arguments=Engine/Build/BatchFiles/RunUAT.sh BuildEditor{0} -clean\n", buildMeFirstProject));
+			fileContent.Append("Enabled=true\n");
+			fileContent.Append("Environment=\n");
+			fileContent.Append(String.Format("Executable={0}\n", s_shellExecutable));
+			fileContent.Append("Type=3\n\n");
 
-			FileContent.Append("[CustomBuildSystem][BuildConfig0][ToolConfigure]\n");
-			FileContent.Append("Arguments=./GenerateProjectFiles.sh\n");
-			FileContent.Append("Enabled=true\n");
-			FileContent.Append("Environment=\n");
-			FileContent.Append(String.Format("Executable={0}\n", ShellExecutable));
-			FileContent.Append("Type=1\n\n");
+			fileContent.Append("[CustomBuildSystem][BuildConfig0][ToolConfigure]\n");
+			fileContent.Append("Arguments=./GenerateProjectFiles.sh\n");
+			fileContent.Append("Enabled=true\n");
+			fileContent.Append("Environment=\n");
+			fileContent.Append(String.Format("Executable={0}\n", s_shellExecutable));
+			fileContent.Append("Type=1\n\n");
 
-			WriteUnusedTools(ref FileContent, 0);
+			WriteUnusedTools(ref fileContent, 0);
 
 			// Collect every (target, configuration) pair and sort by title so the generated file
 			// is deterministic and readable. KDevelop sorts its own build-configuration dropdown by
 			// group name regardless, so this does not control the displayed order; the usable-list
 			// win comes from the -game target trimming above.
-			List<(string Title, string TargetName, string ConfName)> Configs = [];
+			List<(string Title, string TargetName, string ConfName)> configs = [];
 
-			foreach (ProjectFile Project in GeneratedProjectFiles)
+			foreach (ProjectFile project in GeneratedProjectFiles)
 			{
-				foreach (ProjectTarget TargetFile in Project.ProjectTargets.OfType<ProjectTarget>())
+				foreach (ProjectTarget targetFile in project.ProjectTargets.OfType<ProjectTarget>())
 				{
-					if (TargetFile.TargetFilePath == null)
+					if (targetFile.TargetFilePath == null)
 					{
 						continue;
 					}
@@ -224,41 +224,41 @@ namespace UnrealBuildTool
 					// configuration dropdown - which it sorts by group name, not title, and which has
 					// no search - effectively unusable. Without -game the full target list is emitted
 					// (matching the other generators) for those who need it.
-					if (bGeneratingGameProjectFiles && OnlyGameProject != null && !TargetFile.TargetFilePath.IsUnderDirectory(OnlyGameProject.Directory))
+					if (bGeneratingGameProjectFiles && OnlyGameProject != null && !targetFile.TargetFilePath.IsUnderDirectory(OnlyGameProject.Directory))
 					{
 						continue;
 					}
 
-					string TargetName = TargetFile.TargetFilePath.GetFileNameWithoutAnyExtensions();
+					string targetName = targetFile.TargetFilePath.GetFileNameWithoutAnyExtensions();
 
-					foreach (UnrealTargetConfiguration CurConfiguration in (UnrealTargetConfiguration[])Enum.GetValues(typeof(UnrealTargetConfiguration)))
+					foreach (UnrealTargetConfiguration curConfiguration in (UnrealTargetConfiguration[])Enum.GetValues(typeof(UnrealTargetConfiguration)))
 					{
-						if (CurConfiguration != UnrealTargetConfiguration.Unknown && CurConfiguration != UnrealTargetConfiguration.Development)
+						if (curConfiguration != UnrealTargetConfiguration.Unknown && curConfiguration != UnrealTargetConfiguration.Development)
 						{
-							if (InstalledPlatformInfo.IsValidConfiguration(CurConfiguration, EProjectType.Code))
+							if (InstalledPlatformInfo.IsValidConfiguration(curConfiguration, EProjectType.Code))
 							{
-								string ConfName = Enum.GetName(typeof(UnrealTargetConfiguration), CurConfiguration)!;
-								Configs.Add((String.Format("{0}-Linux-{1}", TargetName, ConfName), TargetName, ConfName));
+								string confName = Enum.GetName(typeof(UnrealTargetConfiguration), curConfiguration)!;
+								configs.Add((String.Format("{0}-Linux-{1}", targetName, confName), targetName, confName));
 							}
 						}
 					}
 
 					// The Development configuration keeps the bare target name as its title.
-					Configs.Add((TargetName, TargetName, "Development"));
+					configs.Add((targetName, targetName, "Development"));
 				}
 			}
 
-			Configs.Sort((First, Second) => String.Compare(First.Title, Second.Title, StringComparison.Ordinal));
+			configs.Sort((first, second) => String.Compare(first.Title, second.Title, StringComparison.Ordinal));
 
-			foreach ((string Title, string TargetName, string ConfName) in Configs)
+			foreach ((string title, string targetName, string confName) in configs)
 			{
-				FileContent.Append(String.Format("[CustomBuildSystem][BuildConfig{0}]\nBuildDir=file://{1}\n", BuildConfigIndex, UnrealRootPath));
-				FileContent.Append(String.Format("Title={0}\n\n", Title));
-				WriteCommandSubSection(ref FileContent, TargetName, ConfName, BuildConfigIndex, 0);
-				WriteCommandSubSection(ref FileContent, TargetName, ConfName, BuildConfigIndex, 1);
-				WriteCommandSubSection(ref FileContent, TargetName, ConfName, BuildConfigIndex, 3);
-				WriteUnusedTools(ref FileContent, BuildConfigIndex);
-				BuildConfigIndex++;
+				fileContent.Append(String.Format("[CustomBuildSystem][BuildConfig{0}]\nBuildDir=file://{1}\n", buildConfigIndex, unrealRootPath));
+				fileContent.Append(String.Format("Title={0}\n\n", title));
+				WriteCommandSubSection(ref fileContent, targetName, confName, buildConfigIndex, 0);
+				WriteCommandSubSection(ref fileContent, targetName, confName, buildConfigIndex, 1);
+				WriteCommandSubSection(ref fileContent, targetName, confName, buildConfigIndex, 3);
+				WriteUnusedTools(ref fileContent, buildConfigIndex);
+				buildConfigIndex++;
 			}
 		}
 
@@ -266,24 +266,24 @@ namespace UnrealBuildTool
 		/// Converts a UBT-supplied include path into an absolute path rooted at the engine
 		/// directory, matching the layout KDevelop expects in the project config.
 		/// </summary>
-		/// <param name="KDevelopProject">The project the path belongs to.</param>
-		/// <param name="CurPath">The include path as emitted by UBT (may be absolute or relative).</param>
+		/// <param name="kdevelopProject">The project the path belongs to.</param>
+		/// <param name="curPath">The include path as emitted by UBT (may be absolute or relative).</param>
 		/// <returns>Absolute include path.</returns>
-		private static string ResolveIncludePath(KDevelopProjectFile KDevelopProject, string CurPath)
+		private static string ResolveIncludePath(KDevelopProjectFile kdevelopProject, string curPath)
 		{
-			string FullProjectPath = ProjectFileGenerator.PrimaryProjectPath.FullName;
+			string fullProjectPath = ProjectFileGenerator.PrimaryProjectPath.FullName;
 
 			// A path already outside the project tree is taken as-is.
-			if (CurPath.StartsWith('/') && !CurPath.StartsWith(FullProjectPath, StringComparison.Ordinal))
+			if (curPath.StartsWith('/') && !curPath.StartsWith(fullProjectPath, StringComparison.Ordinal))
 			{
-				return CurPath;
+				return curPath;
 			}
 
-			string FullPath = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(KDevelopProject.ProjectFilePath.FullName)!, CurPath));
-			FullPath = Utils.MakePathRelativeTo(FullPath, FullProjectPath);
-			FullPath = FullPath.TrimEnd('/');
-			FullPath = Path.Combine(Unreal.RootDirectory.FullName, FullPath);
-			return FullPath;
+			string fullPath = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(kdevelopProject.ProjectFilePath.FullName)!, curPath));
+			fullPath = Utils.MakePathRelativeTo(fullPath, fullProjectPath);
+			fullPath = fullPath.TrimEnd('/');
+			fullPath = Path.Combine(Unreal.RootDirectory.FullName, fullPath);
+			return fullPath;
 		}
 
 		/// <summary>
@@ -293,94 +293,94 @@ namespace UnrealBuildTool
 		/// define lists used to be dumped into Includes.txt/Defines.txt files that
 		/// KDevelop never read.
 		/// </summary>
-		/// <param name="FileContent">File content.</param>
-		/// <param name="Logger">Logger for output</param>
-		private void WriteCustomDefinesAndIncludesSection(ref StringBuilder FileContent, ILogger Logger)
+		/// <param name="fileContent">File content.</param>
+		/// <param name="logger">Logger for output</param>
+		private void WriteCustomDefinesAndIncludesSection(ref StringBuilder fileContent, ILogger logger)
 		{
-			List<string> IncludeDirectories = [];
-			List<string> DefineHolder = [];
+			List<string> includeDirectories = [];
+			List<string> defineHolder = [];
 
-			foreach (ProjectFile CurProject in GeneratedProjectFiles)
+			foreach (ProjectFile curProject in GeneratedProjectFiles)
 			{
-				KDevelopProjectFile? KDevelopProject = CurProject as KDevelopProjectFile;
-				if (KDevelopProject == null)
+				KDevelopProjectFile? kdevelopProject = curProject as KDevelopProjectFile;
+				if (kdevelopProject == null)
 				{
-					Logger.LogInformation("KDevelopProject == null");
+					logger.LogInformation("KDevelopProject == null");
 					continue;
 				}
 
-				foreach (string CurPath in KDevelopProject.IntelliSenseIncludeSearchPaths)
+				foreach (string curPath in kdevelopProject.IntelliSenseIncludeSearchPaths)
 				{
-					IncludeDirectories.Add(ResolveIncludePath(KDevelopProject, CurPath));
+					includeDirectories.Add(ResolveIncludePath(kdevelopProject, curPath));
 				}
 
-				foreach (string CurPath in KDevelopProject.IntelliSenseSystemIncludeSearchPaths)
+				foreach (string curPath in kdevelopProject.IntelliSenseSystemIncludeSearchPaths)
 				{
-					IncludeDirectories.Add(ResolveIncludePath(KDevelopProject, CurPath));
+					includeDirectories.Add(ResolveIncludePath(kdevelopProject, curPath));
 				}
 
-				foreach (string CurDefine in KDevelopProject.IntelliSensePreprocessorDefinitions)
+				foreach (string curDefine in kdevelopProject.IntelliSensePreprocessorDefinitions)
 				{
-					SplitDefinitionAndValue(CurDefine, out string Key, out string Value);
+					SplitDefinitionAndValue(curDefine, out string key, out string value);
 					// Valueless defines are written as "KEY=" so the line stays valid KConfig.
-					DefineHolder.Add(String.Format("{0}={1}", Key, Value));
+					defineHolder.Add(String.Format("{0}={1}", key, value));
 				}
 			}
 
-			IncludeDirectories = [.. IncludeDirectories.Distinct()];
-			DefineHolder = [.. DefineHolder.Distinct()];
+			includeDirectories = [.. includeDirectories.Distinct()];
+			defineHolder = [.. defineHolder.Distinct()];
 
 			// Path=. applies these includes and defines to the whole project tree.
-			FileContent.Append("[CustomDefinesAndIncludes][ProjectPath0]\n");
-			FileContent.Append("Path=.\n\n");
+			fileContent.Append("[CustomDefinesAndIncludes][ProjectPath0]\n");
+			fileContent.Append("Path=.\n\n");
 
 			// Includes are stored as a 1-based numbered list under the Includes group.
-			FileContent.Append("[CustomDefinesAndIncludes][ProjectPath0][Includes]\n");
-			int IncludeIndex = 1;
-			foreach (string CurPath in IncludeDirectories)
+			fileContent.Append("[CustomDefinesAndIncludes][ProjectPath0][Includes]\n");
+			int includeIndex = 1;
+			foreach (string curPath in includeDirectories)
 			{
-				FileContent.Append(String.Format("{0}={1}\n", IncludeIndex, CurPath));
-				IncludeIndex++;
+				fileContent.Append(String.Format("{0}={1}\n", includeIndex, curPath));
+				includeIndex++;
 			}
-			FileContent.Append('\n');
+			fileContent.Append('\n');
 
 			// Defines are stored as KEY=VALUE pairs under the Defines group.
-			FileContent.Append("[CustomDefinesAndIncludes][ProjectPath0][Defines]\n");
-			foreach (string Def in DefineHolder)
+			fileContent.Append("[CustomDefinesAndIncludes][ProjectPath0][Defines]\n");
+			foreach (string def in defineHolder)
 			{
-				FileContent.Append(Def);
-				FileContent.Append('\n');
+				fileContent.Append(def);
+				fileContent.Append('\n');
 			}
-			FileContent.Append('\n');
+			fileContent.Append('\n');
 		}
 
 		/// <summary>
 		/// Splits the definition text into macro name and value (if any).
 		/// </summary>
-		/// <param name="Definition">Definition text</param>
-		/// <param name="Key">Out: The definition name</param>
-		/// <param name="Value">Out: The definition value or null if it has none</param>
+		/// <param name="definition">Definition text</param>
+		/// <param name="key">Out: The definition name</param>
+		/// <param name="value">Out: The definition value or null if it has none</param>
 		/// <returns>Pair representing macro name and value.</returns>
-		private static void SplitDefinitionAndValue(string Definition, out string Key, out string Value)
+		private static void SplitDefinitionAndValue(string definition, out string key, out string value)
 		{
-			int EqualsIndex = Definition.IndexOf('=', StringComparison.Ordinal);
-			if (EqualsIndex >= 0)
+			int equalsIndex = definition.IndexOf('=', StringComparison.Ordinal);
+			if (equalsIndex >= 0)
 			{
-				Key = Definition.Substring(0, EqualsIndex);
-				Value = Definition.Substring(EqualsIndex + 1);
+				key = definition.Substring(0, equalsIndex);
+				value = definition.Substring(equalsIndex + 1);
 			}
 			else
 			{
-				Key = Definition;
-				Value = "";
+				key = definition;
+				value = "";
 			}
 		}
 
 		/// <summary>
 		/// Excludes list in one big ugly list.
 		/// </summary>
-		/// <param name="FileContent">File content.</param>
-		private static void WriteExcludeSection(ref StringBuilder FileContent)
+		/// <param name="fileContent">File content.</param>
+		private static void WriteExcludeSection(ref StringBuilder fileContent)
 		{
 			// Default excludes list with Engine/Intermediate, *PCH.h, and *.gch added to the exclude list.
 			// Filters 30-32 exclude the non-source build-output folders (Binaries, Saved,
@@ -388,7 +388,7 @@ namespace UnrealBuildTool
 			// them; without this the import walks the entire built workspace on the main thread
 			// and KDevelop appears to hang. Source folders (including any with a .uproject) are
 			// deliberately left in, matching what Visual Studio surfaces.
-			FileContent.Append("[Filters]\nsize=33\n\n[Filters][0]\ninclusive=0\npattern=.*\ntargets=3\n\n" +
+			fileContent.Append("[Filters]\nsize=33\n\n[Filters][0]\ninclusive=0\npattern=.*\ntargets=3\n\n" +
 				"[Filters][1]\ninclusive=0\npattern=.git\ntargets=2\n\n[Filters][10]\ninclusive=0\npattern=*.o\ntargets=1\n\n" +
 				"[Filters][11]\ninclusive=0\npattern=*.a\ntargets=1\n\n[Filters][12]\ninclusive=0\npattern=*.so\ntargets=1\n\n" +
 				"[Filters][13]\ninclusive=0\npattern=*.so.*\ntargets=1\n\n[Filters][14]\ninclusive=0\npattern=moc_*.cpp\ntargets=1\n\n" +
@@ -410,12 +410,12 @@ namespace UnrealBuildTool
 		}
 
 		/// Simple Place to call all the Write*Section functions.
-		private bool WriteKDevelopPro(ILogger Logger)
+		private bool WriteKDevelopPro(ILogger logger)
 		{
 			// RAKE! Take one KDevelopProjectFileContent and pass
 			// it through each function that writes out the sections.
-			StringBuilder KDevelopFileContent = new();
-			StringBuilder KDevelopPrimaryFileContent = new();
+			StringBuilder kdevelopFileContent = new();
+			StringBuilder kdevelopPrimaryFileContent = new();
 
 			// KDevelop opens a project by pointing it at a DIRECTORY and importing that
 			// directory's whole source tree; it then looks for <Dir>/<Dir>.kdev4. Visual Studio
@@ -426,42 +426,42 @@ namespace UnrealBuildTool
 			// write the KDevelop project INTO the .uproject's directory and root the import there.
 			// The build commands and include paths still reference the engine by absolute path,
 			// so building and header navigation keep working while the import stays small.
-			DirectoryReference OutputDirectory = OnlyGameProject?.Directory ?? PrimaryProjectPath;
+			DirectoryReference outputDirectory = OnlyGameProject?.Directory ?? PrimaryProjectPath;
 
 			// The project file (and the matching developer file under .kdev4/) must be named
 			// after the directory, otherwise KDevelop ignores it and re-imports the tree as a
 			// fresh, unfiltered project. The displayed project name is kept consistent with that
 			// directory rather than PrimaryProjectName (which is the engine workspace name).
-			string KDevelopProjectName = OutputDirectory.GetDirectoryName();
-			string FileName = KDevelopProjectName + ".kdev4";
+			string kdevelopProjectName = outputDirectory.GetDirectoryName();
+			string fileName = kdevelopProjectName + ".kdev4";
 
-			WriteKDevPrimaryProjectSection(ref KDevelopPrimaryFileContent, KDevelopProjectName);
+			WriteKDevPrimaryProjectSection(ref kdevelopPrimaryFileContent, kdevelopProjectName);
 
 			// File filters are project-wide policy and must live in the shared project file
 			// (the one KDevelop reads when opening the directory). The project-filter plugin
 			// does not pick them up from the developer file, so if they go there the import is
 			// never pruned and KDevelop walks/watches the entire built tree (millions of dirs).
-			WriteExcludeSection(ref KDevelopPrimaryFileContent);
+			WriteExcludeSection(ref kdevelopPrimaryFileContent);
 
 			// The developer file holds the build system and the defines/includes the clang
 			// parser reads. Both go into .kdev4/$ProjectName.kdev4.
-			WriteCommandSection(ref KDevelopFileContent);
-			WriteCustomDefinesAndIncludesSection(ref KDevelopFileContent, Logger);
+			WriteCommandSection(ref kdevelopFileContent);
+			WriteCustomDefinesAndIncludesSection(ref kdevelopFileContent, logger);
 
 			// Write the primary kdev file into the project directory (the .uproject's folder
 			// for a game project, otherwise the engine root for an engine-only generation).
-			string FullPrimaryProjectPath = Path.Combine(OutputDirectory.FullName, ".kdev4/");
+			string fullPrimaryProjectPath = Path.Combine(outputDirectory.FullName, ".kdev4/");
 
-			if (!Directory.Exists(FullPrimaryProjectPath))
+			if (!Directory.Exists(fullPrimaryProjectPath))
 			{
-				Directory.CreateDirectory(FullPrimaryProjectPath);
+				Directory.CreateDirectory(fullPrimaryProjectPath);
 			}
 
-			string FullKDevelopPrimaryFileName = Path.Combine(OutputDirectory.FullName, FileName);
-			string FullKDevelopFileName = Path.Combine(FullPrimaryProjectPath, FileName);
+			string fullKDevelopPrimaryFileName = Path.Combine(outputDirectory.FullName, fileName);
+			string fullKDevelopFileName = Path.Combine(fullPrimaryProjectPath, fileName);
 
-			return WriteFileIfChanged(FullKDevelopPrimaryFileName, KDevelopPrimaryFileContent.ToString(), Logger) &&
-			WriteFileIfChanged(FullKDevelopFileName, KDevelopFileContent.ToString(), Logger);
+			return WriteFileIfChanged(fullKDevelopPrimaryFileName, kdevelopPrimaryFileContent.ToString(), logger) &&
+			WriteFileIfChanged(fullKDevelopFileName, kdevelopFileContent.ToString(), logger);
 		}
 
 		/// ProjectFileGenerator interface

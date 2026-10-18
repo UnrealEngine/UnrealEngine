@@ -62,11 +62,11 @@ namespace UnrealBuildTool
 		/// <param name="Other">The manifest to merge in</param>
 		public void Include(ModuleManifest Other)
 		{
-			foreach (KeyValuePair<string, string> Pair in Other.ModuleNameToFileName)
+			foreach (KeyValuePair<string, string> pair in Other.ModuleNameToFileName)
 			{
-				if (!ModuleNameToFileName.ContainsKey(Pair.Key))
+				if (!ModuleNameToFileName.ContainsKey(pair.Key))
 				{
-					ModuleNameToFileName.Add(Pair.Key, Pair.Value);
+					ModuleNameToFileName.Add(pair.Key, pair.Value);
 				}
 			}
 		}
@@ -82,16 +82,16 @@ namespace UnrealBuildTool
 		/// <returns>Filename for the app receipt</returns>
 		public static string GetStandardFileName(string AppName, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, UnrealArchitectures BuildArchitectures, bool bIsGameDirectory)
 		{
-			string BaseName = AppName;
+			string baseName = AppName;
 			if (Configuration != UnrealTargetConfiguration.Development && !(Configuration == UnrealTargetConfiguration.DebugGame && !bIsGameDirectory))
 			{
-				BaseName += String.Format("-{0}-{1}", Platform.ToString(), Configuration.ToString());
+				baseName += String.Format("-{0}-{1}", Platform.ToString(), Configuration.ToString());
 			}
 			if (UnrealArchitectureConfig.ForPlatform(Platform).RequiresArchitectureFilenames(BuildArchitectures))
 			{
-				BaseName += BuildArchitectures.ToString();
+				baseName += BuildArchitectures.ToString();
 			}
-			return String.Format("{0}.modules", BaseName);
+			return String.Format("{0}.modules", baseName);
 		}
 
 		/// <summary>
@@ -103,24 +103,24 @@ namespace UnrealBuildTool
 		{
 			JsonObject Object = JsonObject.Read(FileName);
 
-			ModuleManifest Receipt = new(Object.GetStringField("BuildId"));
+			ModuleManifest receipt = new(Object.GetStringField("BuildId"));
 
-			if (Object.TryGetStringField("Compiler", out string? CompilerName) && Enum.TryParse(CompilerName, out WindowsCompiler Compiler) && Enum.IsDefined(Compiler))
+			if (Object.TryGetStringField("Compiler", out string? compilerName) && Enum.TryParse(compilerName, out WindowsCompiler compiler) && Enum.IsDefined(compiler))
 			{
-				Receipt.Compiler = Compiler;
+				receipt.Compiler = compiler;
 			}
 
-			if (Object.TryGetStringField("CompilerVersion", out string? CompilerVersionName) && VersionNumber.TryParse(CompilerVersionName, out VersionNumber? CompilerVersion))
+			if (Object.TryGetStringField("CompilerVersion", out string? compilerVersionName) && VersionNumber.TryParse(compilerVersionName, out VersionNumber? compilerVersion))
 			{
-				Receipt.CompilerVersion = CompilerVersion;
+				receipt.CompilerVersion = compilerVersion;
 			}
 
-			JsonObject Modules = Object.GetObjectField("Modules");
-			foreach (string ModuleName in Modules.KeyNames)
+			JsonObject modules = Object.GetObjectField("Modules");
+			foreach (string moduleName in modules.KeyNames)
 			{
-				Receipt.ModuleNameToFileName.Add(ModuleName, Modules.GetStringField(ModuleName));
+				receipt.ModuleNameToFileName.Add(moduleName, modules.GetStringField(moduleName));
 			}
-			return Receipt;
+			return receipt;
 		}
 
 		/// <summary>
@@ -155,9 +155,9 @@ namespace UnrealBuildTool
 		public void Write(FileReference FileName)
 		{
 			DirectoryReference.CreateDirectory(FileName.Directory);
-			using (StreamWriter Writer = new(FileName.FullName))
+			using (StreamWriter writer = new(FileName.FullName))
 			{
-				Write(Writer);
+				Write(writer);
 			}
 		}
 
@@ -167,44 +167,44 @@ namespace UnrealBuildTool
 		/// <param name="Writer">The writer to output to</param>
 		public void Write(TextWriter Writer)
 		{
-			using (JsonWriter OutputWriter = new(Writer, true))
+			using (JsonWriter outputWriter = new(Writer, true))
 			{
-				OutputWriter.WriteObjectStart();
-				OutputWriter.WriteValue("BuildId", BuildId);
+				outputWriter.WriteObjectStart();
+				outputWriter.WriteValue("BuildId", BuildId);
 
 				if (Compiler != null)
 				{
-					OutputWriter.WriteValue("Compiler", Compiler.ToString());
+					outputWriter.WriteValue("Compiler", Compiler.ToString());
 				}
 
 				if (CompilerVersion != null)
 				{
-					OutputWriter.WriteValue("CompilerVersion", CompilerVersion.ToString());
+					outputWriter.WriteValue("CompilerVersion", CompilerVersion.ToString());
 				}
 
-				OutputWriter.WriteObjectStart("Modules");
-				foreach (KeyValuePair<string, string> ModuleNameToFileNamePair in ModuleNameToFileName.OrderBy(x => x.Key))
+				outputWriter.WriteObjectStart("Modules");
+				foreach (KeyValuePair<string, string> moduleNameToFileNamePair in ModuleNameToFileName.OrderBy(x => x.Key))
 				{
-					OutputWriter.WriteValue(ModuleNameToFileNamePair.Key, ModuleNameToFileNamePair.Value);
+					outputWriter.WriteValue(moduleNameToFileNamePair.Key, moduleNameToFileNamePair.Value);
 				}
-				OutputWriter.WriteObjectEnd();
+				outputWriter.WriteObjectEnd();
 
 				if (LibraryDependencies.Any())
 				{
-					OutputWriter.WriteObjectStart("LibraryDependencies");
-					foreach (KeyValuePair<string, HashSet<string>> LibraryNameToDependenciesPair in LibraryDependencies.Where(x => x.Value.Any()).OrderBy(x => x.Key))
+					outputWriter.WriteObjectStart("LibraryDependencies");
+					foreach (KeyValuePair<string, HashSet<string>> libraryNameToDependenciesPair in LibraryDependencies.Where(x => x.Value.Any()).OrderBy(x => x.Key))
 					{
-						OutputWriter.WriteArrayStart(LibraryNameToDependenciesPair.Key);
-						foreach (string DependencyName in LibraryNameToDependenciesPair.Value)
+						outputWriter.WriteArrayStart(libraryNameToDependenciesPair.Key);
+						foreach (string dependencyName in libraryNameToDependenciesPair.Value)
 						{
-							OutputWriter.WriteValue(DependencyName);
+							outputWriter.WriteValue(dependencyName);
 						}
-						OutputWriter.WriteArrayEnd();
+						outputWriter.WriteArrayEnd();
 					}
-					OutputWriter.WriteObjectEnd();
+					outputWriter.WriteObjectEnd();
 				}
 
-				OutputWriter.WriteObjectEnd();
+				outputWriter.WriteObjectEnd();
 			}
 		}
 	}

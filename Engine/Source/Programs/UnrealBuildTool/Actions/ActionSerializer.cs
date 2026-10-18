@@ -68,12 +68,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Map from type name to deserializing constructor
 		/// </summary>
-		static readonly IReadOnlyDictionary<Type, IActionSerializer> TypeToSerializer;
+		static readonly IReadOnlyDictionary<Type, IActionSerializer> s_typeToSerializer;
 
 		/// <summary>
 		/// Map from serializer name to instance
 		/// </summary>
-		static readonly IReadOnlyDictionary<string, IActionSerializer> NameToSerializer;
+		static readonly IReadOnlyDictionary<string, IActionSerializer> s_nameToSerializer;
 
 #pragma warning disable CA1810 // Initialize reference type static fields inline
 		/// <summary>
@@ -82,71 +82,71 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		static ActionSerialization()
 		{
-			Dictionary<Type, IActionSerializer> TypeToSerializerDict = [];
-			Dictionary<string, IActionSerializer> NameToSerializerDict = new(StringComparer.Ordinal);
+			Dictionary<Type, IActionSerializer> typeToSerializerDict = [];
+			Dictionary<string, IActionSerializer> nameToSerializerDict = new(StringComparer.Ordinal);
 
-			Type[] Types = Assembly.GetExecutingAssembly().GetTypes();
-			foreach (Type Type in Types)
+			Type[] types = Assembly.GetExecutingAssembly().GetTypes();
+			foreach (Type type in types)
 			{
-				if (Type.IsClass && !Type.IsAbstract && typeof(IActionSerializer).IsAssignableFrom(Type))
+				if (type.IsClass && !type.IsAbstract && typeof(IActionSerializer).IsAssignableFrom(type))
 				{
-					IActionSerializer Serializer = (IActionSerializer)Activator.CreateInstance(Type)!;
-					TypeToSerializerDict[Serializer.Type] = Serializer;
-					NameToSerializerDict[Type.Name] = Serializer;
+					IActionSerializer serializer = (IActionSerializer)Activator.CreateInstance(type)!;
+					typeToSerializerDict[serializer.Type] = serializer;
+					nameToSerializerDict[type.Name] = serializer;
 				}
 			}
 
-			TypeToSerializer = TypeToSerializerDict;
-			NameToSerializer = NameToSerializerDict;
+			s_typeToSerializer = typeToSerializerDict;
+			s_nameToSerializer = nameToSerializerDict;
 		}
 #pragma warning restore CA1810
 
 		/// <summary>
 		/// Read an action from the given archive
 		/// </summary>
-		/// <param name="Reader">Reader to deserialize from</param>
+		/// <param name="reader">Reader to deserialize from</param>
 		/// <returns>New action</returns>
-		public static IExternalAction ReadAction(this BinaryArchiveReader Reader)
+		public static IExternalAction ReadAction(this BinaryArchiveReader reader)
 		{
-			IActionSerializer Serializer = Reader.ReadObjectReference(() => ReadSerializer(Reader))!;
-			return Serializer.Read(Reader);
+			IActionSerializer serializer = reader.ReadObjectReference(() => ReadSerializer(reader))!;
+			return serializer.Read(reader);
 		}
 
 		/// <summary>
 		/// Reads a type name and find its registered constructor from an archive
 		/// </summary>
-		/// <param name="Reader">Archive to read from</param>
+		/// <param name="reader">Archive to read from</param>
 		/// <returns>New constructor info</returns>
-		static IActionSerializer ReadSerializer(BinaryArchiveReader Reader)
+		static IActionSerializer ReadSerializer(BinaryArchiveReader reader)
 		{
-			string Name = Reader.ReadString()!;
+			string name = reader.ReadString()!;
 
-			IActionSerializer? Serializer;
-			if (!NameToSerializer.TryGetValue(Name, out Serializer))
+			IActionSerializer? serializer;
+			if (!s_nameToSerializer.TryGetValue(name, out serializer))
 			{
-				throw new BuildException("Unable to find action type '{0}'", Name);
+				throw new BuildException("Unable to find action type '{0}'", name);
 			}
 
-			return Serializer;
+			return serializer;
 		}
 
 		/// <summary>
 		/// Writes an action to the given archive
 		/// </summary>
-		/// <param name="Writer">Writer to serialize the action to</param>
-		/// <param name="Action">Action to serialize</param>
-		public static void WriteAction(this BinaryArchiveWriter Writer, IExternalAction Action)
+		/// <param name="writer">Writer to serialize the action to</param>
+		/// <param name="action">Action to serialize</param>
+		public static void WriteAction(this BinaryArchiveWriter writer, IExternalAction action)
 		{
-			Type Type = Action.GetType();
+			Type type = action.GetType();
 
-			IActionSerializer? Serializer;
-			if (!TypeToSerializer.TryGetValue(Type, out Serializer))
+			IActionSerializer? serializer;
+			if (!s_typeToSerializer.TryGetValue(type, out serializer))
 			{
-				throw new BuildException("Unable to find serializer for action type '{0}'", Type.Name);
+				throw new BuildException("Unable to find serializer for action type '{0}'", type.Name);
 			}
 
-			Writer.WriteObjectReference(Serializer, () => Writer.WriteString(Serializer.GetType().Name));
-			Serializer.Write(Writer, Action);
+			writer.WriteObjectReference(serializer, () => writer.WriteString(serializer.GetType().Name));
+			serializer.Write(writer, action);
 		}
 	}
 }

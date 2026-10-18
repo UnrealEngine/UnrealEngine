@@ -38,16 +38,16 @@ namespace UnrealBuildTool
 
 		class TimingLogger : ILogger
 		{
-			static readonly Regex ExecutorTimingRegex = new(@"executor.*\s(\d+\.*\d*)\sseconds");
-			static readonly Regex NumFilesRegex = new(@"\[\d+/(\d+)\]");
-			static readonly Regex CPUTimingRegex = new(@"CPU Time:\s(\d+\.*\d*)");
-			private readonly ILogger Inner;
+			static readonly Regex s_executorTimingRegex = new(@"executor.*\s(\d+\.*\d*)\sseconds");
+			static readonly Regex s_numFilesRegex = new(@"\[\d+/(\d+)\]");
+			static readonly Regex s_cpuTimingRegex = new(@"CPU Time:\s(\d+\.*\d*)");
+			private readonly ILogger _inner;
 
 			public TimingData TimingData = new();
 
 			public TimingLogger(ILogger inner)
 			{
-				Inner = inner;
+				_inner = inner;
 				// TODO: Assigning to a global static inside this ctor seems dangerous, is this needed?
 				EpicGames.Core.Log.EventParser.Logger = this;
 			}
@@ -55,13 +55,13 @@ namespace UnrealBuildTool
 			/// <inheritdoc/>
 			public IDisposable? BeginScope<TState>(TState State) where TState : notnull
 			{
-				return Inner.BeginScope(State);
+				return _inner.BeginScope(State);
 			}
 
 			/// <inheritdoc/>
 			public bool IsEnabled(LogLevel LogLevel)
 			{
-				return Inner.IsEnabled(LogLevel);
+				return _inner.IsEnabled(LogLevel);
 			}
 
 			/// <inheritdoc/>
@@ -69,34 +69,34 @@ namespace UnrealBuildTool
 			{
 				if (State != null)
 				{
-					string? LogText = State.ToString();
-					if (!String.IsNullOrEmpty(LogText))
+					string? logText = State.ToString();
+					if (!String.IsNullOrEmpty(logText))
 					{
 						// Console.WriteLine(LogText);
-						Match ExecutorTimingMatch = ExecutorTimingRegex.Match(LogText);
-						if (ExecutorTimingMatch.Success)
+						Match executorTimingMatch = s_executorTimingRegex.Match(logText);
+						if (executorTimingMatch.Success)
 						{
-							if (!Double.TryParse(ExecutorTimingMatch.Groups[1].Value, out TimingData.ExecutorTiming))
+							if (!Double.TryParse(executorTimingMatch.Groups[1].Value, out TimingData.ExecutorTiming))
 							{
-								Console.WriteLine($"Failed to parse '{LogText}'");
+								Console.WriteLine($"Failed to parse '{logText}'");
 							}
 						}
 
-						Match CPUTimingMatch = CPUTimingRegex.Match(LogText);
-						if (CPUTimingMatch.Success)
+						Match cpuTimingMatch = s_cpuTimingRegex.Match(logText);
+						if (cpuTimingMatch.Success)
 						{
-							if (!Double.TryParse(CPUTimingMatch.Groups[1].Value, out TimingData.CPUTiming))
+							if (!Double.TryParse(cpuTimingMatch.Groups[1].Value, out TimingData.CPUTiming))
 							{
-								Console.WriteLine($"Failed to parse '{LogText}'");
+								Console.WriteLine($"Failed to parse '{logText}'");
 							}
 						}
 
-						Match NumFilesMatch = NumFilesRegex.Match(LogText);
-						if (NumFilesMatch.Success)
+						Match numFilesMatch = s_numFilesRegex.Match(logText);
+						if (numFilesMatch.Success)
 						{
-							if (!Int32.TryParse(NumFilesMatch.Groups[1].Value, out TimingData.NumFiles))
+							if (!Int32.TryParse(numFilesMatch.Groups[1].Value, out TimingData.NumFiles))
 							{
-								Console.WriteLine($"Failed to parse '{LogText}'");
+								Console.WriteLine($"Failed to parse '{logText}'");
 							}
 						}
 					}
@@ -115,18 +115,18 @@ namespace UnrealBuildTool
 			Arguments.ApplyTo(this);
 
 			// Create the build configuration object, and read the settings
-			BuildConfiguration BuildConfiguration = new();
-			XmlConfig.ApplyTo(BuildConfiguration);
-			Arguments.ApplyTo(BuildConfiguration);
+			BuildConfiguration buildConfiguration = new();
+			XmlConfig.ApplyTo(buildConfiguration);
+			Arguments.ApplyTo(buildConfiguration);
 
 			// Parse the filter argument
-			FileFilter? FileFilter = null;
+			FileFilter? fileFilter = null;
 			if (FilterRules.Count > 0)
 			{
-				FileFilter = new FileFilter(FileFilterType.Exclude);
-				foreach (string FilterRule in FilterRules)
+				fileFilter = new FileFilter(FileFilterType.Exclude);
+				foreach (string filterRule in FilterRules)
 				{
-					FileFilter.AddRules(FilterRule.Split(';'));
+					fileFilter.AddRules(filterRule.Split(';'));
 				}
 			}
 
@@ -134,41 +134,41 @@ namespace UnrealBuildTool
 			UEBuildModuleCPP.bForceAddGeneratedCodeIncludePath = true;
 
 			// Parse all the target descriptors
-			List<TargetDescriptor> TargetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, BuildConfiguration, Logger);
+			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, buildConfiguration, Logger);
 
-			foreach (TargetDescriptor TargetDescriptor in TargetDescriptors)
+			foreach (TargetDescriptor targetDescriptor in targetDescriptors)
 			{
-				List<UEBuildModule> ModuleList = [];
+				List<UEBuildModule> moduleList = [];
 
-				TargetDescriptor.AdditionalArguments = TargetDescriptor.AdditionalArguments.Append(["-NoSNDBS", "-NoXGE"]);
+				targetDescriptor.AdditionalArguments = targetDescriptor.AdditionalArguments.Append(["-NoSNDBS", "-NoXGE"]);
 
 				// Create a makefile for the target
-				TimingLogger TimingLogger = new(Logger);
-				UEBuildTarget Target = UEBuildTarget.Create(TargetDescriptor, BuildConfiguration, TimingLogger);
-				UEToolChain TargetToolChain = Target.CreateToolchain(Target.Platform, TimingLogger);
+				TimingLogger timingLogger = new(Logger);
+				UEBuildTarget target = UEBuildTarget.Create(targetDescriptor, buildConfiguration, timingLogger);
+				UEToolChain targetToolChain = target.CreateToolchain(target.Platform, timingLogger);
 
-				CppCompileEnvironment GlobalCompileEnvironment = Target.CreateCompileEnvironmentForProjectFiles(TimingLogger);
-				foreach (UEBuildBinary Binary in Target.Binaries)
+				CppCompileEnvironment globalCompileEnvironment = target.CreateCompileEnvironmentForProjectFiles(timingLogger);
+				foreach (UEBuildBinary binary in target.Binaries)
 				{
-					CppCompileEnvironment BinaryCompileEnvironment = Binary.CreateBinaryCompileEnvironment(GlobalCompileEnvironment);
-					foreach (UEBuildModule Module in Binary.Modules)
+					CppCompileEnvironment binaryCompileEnvironment = binary.CreateBinaryCompileEnvironment(globalCompileEnvironment);
+					foreach (UEBuildModule module in binary.Modules)
 					{
-						if (FileFilter == null || FileFilter.Matches(Module.RulesFile.MakeRelativeTo(Unreal.RootDirectory)))
+						if (fileFilter == null || fileFilter.Matches(module.RulesFile.MakeRelativeTo(Unreal.RootDirectory)))
 						{
-							if (Module.Rules.Type != ModuleRules.ModuleType.External &&
-								Module.Rules.bUseUnity)
+							if (module.Rules.Type != ModuleRules.ModuleType.External &&
+								module.Rules.bUseUnity)
 							{
-								ModuleList.Add(Module);
+								moduleList.Add(module);
 							}
 						}
 					}
 				}
 
 				// build each Module
-				ModuleList.SortBy(module => module.Name);
-				foreach (UEBuildModule Module in ModuleList)
+				moduleList.SortBy(module => module.Name);
+				foreach (UEBuildModule module in moduleList)
 				{
-					await CompileModuleAsync(BuildConfiguration, TargetDescriptor, Target, Module, Logger);
+					await CompileModuleAsync(buildConfiguration, targetDescriptor, target, module, Logger);
 				}
 			}
 
@@ -178,189 +178,189 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Compile the module multiple times looking for the best unity size 
 		/// </summary>
-		private static async Task CompileModuleAsync(BuildConfiguration BuildConfiguration, TargetDescriptor TargetDescriptor, UEBuildTarget Target, UEBuildModule Module, ILogger Logger)
+		private static async Task CompileModuleAsync(BuildConfiguration buildConfiguration, TargetDescriptor targetDescriptor, UEBuildTarget target, UEBuildModule module, ILogger logger)
 		{
-			TargetDescriptor.OnlyModuleNames.Clear();
-			TargetDescriptor.OnlyModuleNames.Add(Module.Name);
+			targetDescriptor.OnlyModuleNames.Clear();
+			targetDescriptor.OnlyModuleNames.Add(module.Name);
 
 			const int UnitySizeDivision = 8;
 			const int TotalBuilds = UnitySizeDivision + 3;
 
-			Logger.LogInformation("{Module}:", Module.Name);
+			logger.LogInformation("{Module}:", module.Name);
 
-			int CurrentModuleUnitySize = Module.Rules.GetNumIncludedBytesPerUnityCPP();
-			int TargetUnitySize = Target.Rules.NumIncludedBytesPerUnityCPP;
+			int currentModuleUnitySize = module.Rules.GetNumIncludedBytesPerUnityCPP();
+			int targetUnitySize = target.Rules.NumIncludedBytesPerUnityCPP;
 
-			int BuildNum = 1;
-			await CompileModuleAsync($"  [{BuildNum++}/{TotalBuilds}] ", BuildConfiguration, TargetDescriptor, Module, Logger, CurrentModuleUnitySize, true, false);
+			int buildNum = 1;
+			await CompileModuleAsync($"  [{buildNum++}/{TotalBuilds}] ", buildConfiguration, targetDescriptor, module, logger, currentModuleUnitySize, true, false);
 
-			TimingData CurrentCompileTime = await GetBestCompileModuleTimeAsync($"  [{BuildNum++}/{TotalBuilds}] ", BuildConfiguration, TargetDescriptor, Module, Logger, CurrentModuleUnitySize, false, false);
-			if (!CurrentCompileTime.IsValid())
+			TimingData currentCompileTime = await GetBestCompileModuleTimeAsync($"  [{buildNum++}/{TotalBuilds}] ", buildConfiguration, targetDescriptor, module, logger, currentModuleUnitySize, false, false);
+			if (!currentCompileTime.IsValid())
 			{
-				Logger.LogInformation("Skipping module because it doesn't compile with current settings.");
+				logger.LogInformation("Skipping module because it doesn't compile with current settings.");
 				return;
 			}
 
-			TimingData DisableUnityCompileTime = await GetBestCompileModuleTimeAsync($"  [{BuildNum++}/{TotalBuilds}] ", BuildConfiguration, TargetDescriptor, Module, Logger, TargetUnitySize, false, true);
+			TimingData disableUnityCompileTime = await GetBestCompileModuleTimeAsync($"  [{buildNum++}/{TotalBuilds}] ", buildConfiguration, targetDescriptor, module, logger, targetUnitySize, false, true);
 
-			int MaxUnitySize = TargetUnitySize * 2;
-			List<TimingData> Timings = [];
-			int UnitySizeInc = MaxUnitySize / UnitySizeDivision;
-			int CurrentUnitySize = UnitySizeInc;
-			for (int UnitySizeIndex = 0; UnitySizeIndex < UnitySizeDivision; UnitySizeIndex++)
+			int maxUnitySize = targetUnitySize * 2;
+			List<TimingData> timings = [];
+			int unitySizeInc = maxUnitySize / UnitySizeDivision;
+			int currentUnitySize = unitySizeInc;
+			for (int unitySizeIndex = 0; unitySizeIndex < UnitySizeDivision; unitySizeIndex++)
 			{
-				TimingData NewTiming = await GetBestCompileModuleTimeAsync($"  [{BuildNum++}/{TotalBuilds}] ", BuildConfiguration, TargetDescriptor, Module, Logger, CurrentUnitySize, false, false);
-				Timings.Add(NewTiming);
-				CurrentUnitySize += UnitySizeInc;
+				TimingData newTiming = await GetBestCompileModuleTimeAsync($"  [{buildNum++}/{TotalBuilds}] ", buildConfiguration, targetDescriptor, module, logger, currentUnitySize, false, false);
+				timings.Add(newTiming);
+				currentUnitySize += unitySizeInc;
 
-				if (NewTiming.NumFiles == 1)
+				if (newTiming.NumFiles == 1)
 				{
 					break;
 				}
 			}
 
-			Logger.LogInformation("{Module} Timings CPUTiming(secs) | ExecutorTiming(secs) | NumFiles:", Module.Name);
-			PrintUnityInfo($"Current({CurrentModuleUnitySize})", CurrentCompileTime, Logger);
-			PrintUnityInfo("Disabled", DisableUnityCompileTime, Logger);
-			CurrentUnitySize = UnitySizeInc;
-			TimingData BestTiming = CurrentCompileTime;
-			foreach (TimingData Timing in Timings)
+			logger.LogInformation("{Module} Timings CPUTiming(secs) | ExecutorTiming(secs) | NumFiles:", module.Name);
+			PrintUnityInfo($"Current({currentModuleUnitySize})", currentCompileTime, logger);
+			PrintUnityInfo("Disabled", disableUnityCompileTime, logger);
+			currentUnitySize = unitySizeInc;
+			TimingData bestTiming = currentCompileTime;
+			foreach (TimingData timing in timings)
 			{
-				PrintUnityInfo(CurrentUnitySize.ToString(), Timing, Logger);
-				CurrentUnitySize += UnitySizeInc;
+				PrintUnityInfo(currentUnitySize.ToString(), timing, logger);
+				currentUnitySize += unitySizeInc;
 
-				if (Timing.IsValid() &&
-					BestTiming.NumFiles != Timing.NumFiles &&
-					BestTiming.ExecutorTiming > Timing.ExecutorTiming &&
-					BestTiming.CPUTiming > Timing.CPUTiming)
+				if (timing.IsValid() &&
+					bestTiming.NumFiles != timing.NumFiles &&
+					bestTiming.ExecutorTiming > timing.ExecutorTiming &&
+					bestTiming.CPUTiming > timing.CPUTiming)
 				{
-					BestTiming = Timing;
+					bestTiming = timing;
 				}
 			}
 
-			if (BestTiming != CurrentCompileTime)
+			if (bestTiming != currentCompileTime)
 			{
-				Logger.LogInformation("Better unity size than current: {BestTimingUnitySize}", BestTiming.UnitySize);
+				logger.LogInformation("Better unity size than current: {BestTimingUnitySize}", bestTiming.UnitySize);
 			}
 		}
 
 		/// <summary>
 		/// Print the timing data
 		/// </summary>
-		private static void PrintUnityInfo(string TimingPrefix, TimingData TimingData, ILogger Logger)
+		private static void PrintUnityInfo(string timingPrefix, TimingData timingData, ILogger logger)
 		{
 			const string FirstColWidth = "15";
 			const string ColWidth = "10";
-			if (TimingData.IsValid())
+			if (timingData.IsValid())
 			{
 				const string Format = $"  {{TimingPrefix,-{FirstColWidth}}}: {{CPUTime,-{ColWidth}}} | {{ExecutorTime,-{ColWidth}}} | {{FileCount,-{ColWidth}}}";
-				Logger.LogInformation(Format, TimingPrefix, TimingData.CPUTiming, TimingData.ExecutorTiming, TimingData.NumFiles);
+				logger.LogInformation(Format, timingPrefix, timingData.CPUTiming, timingData.ExecutorTiming, timingData.NumFiles);
 			}
 			else
 			{
 				const string Format = $"  {{TimingPrefix,-{FirstColWidth}}}: Failed";
-				Logger.LogInformation(Format, TimingPrefix);
+				logger.LogInformation(Format, timingPrefix);
 			}
 		}
 
 		/// <summary>
 		/// Returns best compile timings after building the module times
 		/// </summary>
-		private static async Task<TimingData> GetBestCompileModuleTimeAsync(string LogPrefix, BuildConfiguration BuildConfiguration, TargetDescriptor TargetDescriptor, UEBuildModule Module, ILogger Logger, int UnitySize, bool bPriming, bool bDisableUnity)
+		private static async Task<TimingData> GetBestCompileModuleTimeAsync(string logPrefix, BuildConfiguration buildConfiguration, TargetDescriptor targetDescriptor, UEBuildModule module, ILogger logger, int unitySize, bool bPriming, bool bDisableUnity)
 		{
 			const int CompileCount = 3;
-			List<TimingData> AllTimingData = [];
-			for (int CompileIndex = 0; CompileIndex < CompileCount; CompileIndex++)
+			List<TimingData> allTimingData = [];
+			for (int compileIndex = 0; compileIndex < CompileCount; compileIndex++)
 			{
-				TimingData NewTimingData = await CompileModuleAsync(LogPrefix, BuildConfiguration, TargetDescriptor, Module, Logger, UnitySize, bPriming, bDisableUnity);
-				if (!NewTimingData.IsValid())
+				TimingData newTimingData = await CompileModuleAsync(logPrefix, buildConfiguration, targetDescriptor, module, logger, unitySize, bPriming, bDisableUnity);
+				if (!newTimingData.IsValid())
 				{
-					return NewTimingData;
+					return newTimingData;
 				}
-				AllTimingData.Add(NewTimingData);
+				allTimingData.Add(newTimingData);
 			}
 
-			TimingData? BestTimingData = AllTimingData.MinBy(TimingData => TimingData.ExecutorTiming);
-			BestTimingData ??= AllTimingData[0];
-			return BestTimingData;
+			TimingData? bestTimingData = allTimingData.MinBy(timingData => timingData.ExecutorTiming);
+			bestTimingData ??= allTimingData[0];
+			return bestTimingData;
 		}
 
 		/// <summary>
 		/// Compiles the module and returns the timing information
 		/// </summary>
-		private static async Task<TimingData> CompileModuleAsync(string LogPrefix, BuildConfiguration BuildConfiguration, TargetDescriptor TargetDescriptor, UEBuildModule Module, ILogger Logger, int UnitySize, bool bPriming, bool bDisableUnity)
+		private static async Task<TimingData> CompileModuleAsync(string logPrefix, BuildConfiguration buildConfiguration, TargetDescriptor targetDescriptor, UEBuildModule module, ILogger logger, int unitySize, bool bPriming, bool bDisableUnity)
 		{
 			// Store the old arguments
-			string[] OldArgs = TargetDescriptor.AdditionalArguments.GetRawArray();
-			TimingData NewTimingData = new();
+			string[] oldArgs = targetDescriptor.AdditionalArguments.GetRawArray();
+			TimingData newTimingData = new();
 
 			try
 			{
 				if (!bPriming)
 				{
 					// Clear the output directory
-					Logger.LogInformation("{LogPrefix}Deleting intermediate directory...", LogPrefix);
+					logger.LogInformation("{LogPrefix}Deleting intermediate directory...", logPrefix);
 					try
 					{
-						DirectoryItem IntermDir = DirectoryItem.GetItemByDirectoryReference(Module.IntermediateDirectory);
-						IntermDir.CacheFiles();
-						IntermDir.ResetCachedInfo();
-						DirectoryReference.Delete(Module.IntermediateDirectory, true);
+						DirectoryItem intermDir = DirectoryItem.GetItemByDirectoryReference(module.IntermediateDirectory);
+						intermDir.CacheFiles();
+						intermDir.ResetCachedInfo();
+						DirectoryReference.Delete(module.IntermediateDirectory, true);
 					}
 					catch (Exception ex)
 					{
-						Logger.LogError(ex, "{LogPrefix}Failed to delete {Module}'s intermediate directory.", LogPrefix, Module.Name);
+						logger.LogError(ex, "{LogPrefix}Failed to delete {Module}'s intermediate directory.", logPrefix, module.Name);
 					}
 
 					// Add the module name to the cmdline
-					TargetDescriptor.AdditionalArguments = TargetDescriptor.AdditionalArguments.Append([$"-BytesPerUnityCPP={UnitySize}", "-DisableModuleNumIncludedBytesPerUnityCPPOverride"]);
-					TargetDescriptor.bUseUnityBuild = !bDisableUnity;
+					targetDescriptor.AdditionalArguments = targetDescriptor.AdditionalArguments.Append([$"-BytesPerUnityCPP={unitySize}", "-DisableModuleNumIncludedBytesPerUnityCPPOverride"]);
+					targetDescriptor.bUseUnityBuild = !bDisableUnity;
 				}
 
-				using (ISourceFileWorkingSet WorkingSet = new EmptySourceFileWorkingSet())
+				using (ISourceFileWorkingSet workingSet = new EmptySourceFileWorkingSet())
 				{
 					if (bPriming)
 					{
-						Logger.LogInformation("{LogPrefix}Priming module...", LogPrefix);
+						logger.LogInformation("{LogPrefix}Priming module...", logPrefix);
 					}
 					else if (bDisableUnity)
 					{
-						Logger.LogInformation("{LogPrefix}Compiling with no unity files...", LogPrefix);
+						logger.LogInformation("{LogPrefix}Compiling with no unity files...", logPrefix);
 					}
 					else
 					{
-						Logger.LogInformation("{LogPrefix}Compiling with unity size '{UnitySize}'...", LogPrefix, UnitySize);
+						logger.LogInformation("{LogPrefix}Compiling with unity size '{UnitySize}'...", logPrefix, unitySize);
 					}
 
-					TimingLogger NewTimingLogger = new(Logger);
-					await BuildMode.BuildAsync([TargetDescriptor], BuildConfiguration, WorkingSet, BuildOptions.None, null, new(), NewTimingLogger);
-					NewTimingData = NewTimingLogger.TimingData;
+					TimingLogger newTimingLogger = new(logger);
+					await BuildMode.BuildAsync([targetDescriptor], buildConfiguration, workingSet, BuildOptions.None, null, new(), newTimingLogger);
+					newTimingData = newTimingLogger.TimingData;
 				}
 			}
 			catch
 			{
-				Logger.LogInformation("{LogPrefix}Compile Failed", LogPrefix);
+				logger.LogInformation("{LogPrefix}Compile Failed", logPrefix);
 			}
 
-			NewTimingData.UnitySize = UnitySize;
+			newTimingData.UnitySize = unitySize;
 			EpicGames.Core.Log.EventParser.Flush(); // we need flush here to get all the logging info for this build
 			if (!bPriming)
 			{
-				if (NewTimingData.IsValid())
+				if (newTimingData.IsValid())
 				{
-					Logger.LogInformation(
+					logger.LogInformation(
 						"{LogPrefix}Finished: CPUTime:{CPUTime}s | ExecutorTime:{ExecutorTime}s | NumFiles:{FileCount}",
-						LogPrefix,
-						NewTimingData.CPUTiming,
-						NewTimingData.ExecutorTiming,
-						NewTimingData.NumFiles);
+						logPrefix,
+						newTimingData.CPUTiming,
+						newTimingData.ExecutorTiming,
+						newTimingData.NumFiles);
 				}
 			}
 
 			// Restore the old arguments
-			TargetDescriptor.AdditionalArguments = new CommandLineArguments(OldArgs);
+			targetDescriptor.AdditionalArguments = new CommandLineArguments(oldArgs);
 
-			return NewTimingData;
+			return newTimingData;
 		}
 	}
 }

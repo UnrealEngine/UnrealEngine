@@ -23,47 +23,47 @@ namespace UnrealBuildTool
 		public bool BoolValue;
 		public string? StringValue;
 
-		public VCBinarySetting(string Name)
+		public VCBinarySetting(string name)
 		{
-			this.Name = Name;
+			Name = name;
 		}
 
-		public VCBinarySetting(string InName, bool InValue)
+		public VCBinarySetting(string inName, bool inValue)
 		{
-			Name = InName;
+			Name = inName;
 			Type = ValueType.Bool;
-			BoolValue = InValue;
+			BoolValue = inValue;
 		}
 
-		public VCBinarySetting(string InName, string InValue)
+		public VCBinarySetting(string inName, string inValue)
 		{
-			Name = InName;
+			Name = inName;
 			Type = ValueType.String;
-			StringValue = InValue;
+			StringValue = inValue;
 		}
 
-		public static VCBinarySetting Read(BinaryReader Reader)
+		public static VCBinarySetting Read(BinaryReader reader)
 		{
 			// Read the key
-			string Name = new string(Reader.ReadChars(Reader.ReadInt32())).TrimEnd('\0');
+			string name = new string(reader.ReadChars(reader.ReadInt32())).TrimEnd('\0');
 
-			VCBinarySetting Setting = new(Name);
+			VCBinarySetting setting = new(name);
 
 			// Read an equals sign
-			if (Reader.ReadChar() != '=')
+			if (reader.ReadChar() != '=')
 			{
 				throw new InvalidDataException("Expected equals symbol");
 			}
 
 			// Read the value
-			Setting.Type = (ValueType)Reader.ReadUInt16();
-			if (Setting.Type == ValueType.Bool)
+			setting.Type = (ValueType)reader.ReadUInt16();
+			if (setting.Type == ValueType.Bool)
 			{
-				Setting.BoolValue = (Reader.ReadUInt32() != 0);
+				setting.BoolValue = (reader.ReadUInt32() != 0);
 			}
-			else if (Setting.Type == ValueType.String)
+			else if (setting.Type == ValueType.String)
 			{
-				Setting.StringValue = new string(Reader.ReadChars(Reader.ReadInt32()));
+				setting.StringValue = new string(reader.ReadChars(reader.ReadInt32()));
 			}
 			else
 			{
@@ -71,34 +71,34 @@ namespace UnrealBuildTool
 			}
 
 			// Read a semicolon
-			if (Reader.ReadChar() != ';')
+			if (reader.ReadChar() != ';')
 			{
 				throw new InvalidDataException("Expected semicolon");
 			}
 
-			return Setting;
+			return setting;
 		}
 
-		public void Write(BinaryWriter Writer)
+		public void Write(BinaryWriter writer)
 		{
 			// Write the name
-			Writer.Write(Name.Length + 1);
-			Writer.Write(Name.ToCharArray());
-			Writer.Write('\0');
+			writer.Write(Name.Length + 1);
+			writer.Write(Name.ToCharArray());
+			writer.Write('\0');
 
 			// Write an equals sign
-			Writer.Write('=');
+			writer.Write('=');
 
 			// Write the value type
-			Writer.Write((ushort)Type);
+			writer.Write((ushort)Type);
 			if (Type == ValueType.Bool)
 			{
-				Writer.Write(BoolValue ? (uint)0xffff0000 : 0);
+				writer.Write(BoolValue ? (uint)0xffff0000 : 0);
 			}
 			else if (Type == ValueType.String)
 			{
-				Writer.Write(StringValue!.Length);
-				Writer.Write(StringValue.ToCharArray());
+				writer.Write(StringValue!.Length);
+				writer.Write(StringValue.ToCharArray());
 			}
 			else
 			{
@@ -106,7 +106,7 @@ namespace UnrealBuildTool
 			}
 
 			// Write a semicolon
-			Writer.Write(';');
+			writer.Write(';');
 		}
 
 		public override string ToString()
@@ -218,123 +218,123 @@ namespace UnrealBuildTool
 		{
 		}
 
-		public VCOleContainer(string InputFileName)
+		public VCOleContainer(string inputFileName)
 		{
-			int HResult = StgOpenStorage(InputFileName, null, STGM.Direct | STGM.Read | STGM.ShareExclusive, IntPtr.Zero, 0, out IOleStorage? Storage);
-			if (HResult != 0)
+			int hresult = StgOpenStorage(inputFileName, null, STGM.Direct | STGM.Read | STGM.ShareExclusive, IntPtr.Zero, 0, out IOleStorage? storage);
+			if (hresult != 0)
 			{
-				throw new COMException("Call to StgOpenStorage failed", HResult);
+				throw new COMException("Call to StgOpenStorage failed", hresult);
 			}
 
 			try
 			{
-				IOleEnumSTATSTG? Enumerator = null;
-				Storage.EnumElements(0, IntPtr.Zero, 0, out Enumerator);
+				IOleEnumSTATSTG? enumerator = null;
+				storage.EnumElements(0, IntPtr.Zero, 0, out enumerator);
 				try
 				{
-					uint Fetched;
-					STATSTG[] Stats = new STATSTG[200];
-					Enumerator.Next((uint)Stats.Length, Stats, out Fetched);
+					uint fetched;
+					STATSTG[] stats = new STATSTG[200];
+					enumerator.Next((uint)stats.Length, stats, out fetched);
 
-					for (uint Idx = 0; Idx < Fetched; Idx++)
+					for (uint idx = 0; idx < fetched; idx++)
 					{
-						IOleStream OleStream;
-						Storage.OpenStream(Stats[Idx].pwcsName, IntPtr.Zero, STGM.Read | STGM.ShareExclusive, 0, out OleStream);
+						IOleStream oleStream;
+						storage.OpenStream(stats[idx].pwcsName, IntPtr.Zero, STGM.Read | STGM.ShareExclusive, 0, out oleStream);
 						try
 						{
-							uint SizeRead;
-							byte[] Buffer = new byte[Stats[Idx].cbSize];
-							OleStream.Read(Buffer, (uint)Stats[Idx].cbSize, out SizeRead);
-							Sections.Add(new KeyValuePair<string, byte[]>(Stats[Idx].pwcsName, Buffer));
+							uint sizeRead;
+							byte[] buffer = new byte[stats[idx].cbSize];
+							oleStream.Read(buffer, (uint)stats[idx].cbSize, out sizeRead);
+							Sections.Add(new KeyValuePair<string, byte[]>(stats[idx].pwcsName, buffer));
 						}
 						finally
 						{
-							Marshal.ReleaseComObject(OleStream);
+							Marshal.ReleaseComObject(oleStream);
 						}
 					}
 				}
 				finally
 				{
-					Marshal.ReleaseComObject(Enumerator);
+					Marshal.ReleaseComObject(enumerator);
 				}
 			}
 			finally
 			{
-				Marshal.ReleaseComObject(Storage);
+				Marshal.ReleaseComObject(storage);
 			}
 		}
 
-		public void Write(string OutputFileName)
+		public void Write(string outputFileName)
 		{
-			int HResult = StgCreateDocfile(OutputFileName, STGM.Direct | STGM.Create | STGM.Write | STGM.ShareExclusive, 0, out IOleStorage? OleStorage);
-			if (HResult != 0)
+			int hresult = StgCreateDocfile(outputFileName, STGM.Direct | STGM.Create | STGM.Write | STGM.ShareExclusive, 0, out IOleStorage? oleStorage);
+			if (hresult != 0)
 			{
-				throw new COMException("Call to StgCreateDocfile failed", HResult);
+				throw new COMException("Call to StgCreateDocfile failed", hresult);
 			}
 
 			try
 			{
-				foreach (KeyValuePair<string, byte[]> Section in Sections)
+				foreach (KeyValuePair<string, byte[]> section in Sections)
 				{
-					IOleStream? OleStream = null;
-					OleStorage.CreateStream(Section.Key, STGM.Write | STGM.ShareExclusive, 0, 0, out OleStream);
+					IOleStream? oleStream = null;
+					oleStorage.CreateStream(section.Key, STGM.Write | STGM.ShareExclusive, 0, 0, out oleStream);
 					try
 					{
-						uint Written;
-						OleStream.Write(Section.Value, (uint)Section.Value.Length, out Written);
-						OleStream.Commit(STGC.Overwrite);
+						uint written;
+						oleStream.Write(section.Value, (uint)section.Value.Length, out written);
+						oleStream.Commit(STGC.Overwrite);
 					}
 					finally
 					{
-						Marshal.ReleaseComObject(OleStream);
+						Marshal.ReleaseComObject(oleStream);
 					}
 				}
 			}
 			finally
 			{
-				Marshal.ReleaseComObject(OleStorage);
+				Marshal.ReleaseComObject(oleStorage);
 			}
 		}
 
-		int FindIndex(string Name)
+		int FindIndex(string name)
 		{
-			return Sections.FindIndex(x => x.Key == Name);
+			return Sections.FindIndex(x => x.Key == name);
 		}
 
-		public void SetSection(string Name, byte[] Data)
+		public void SetSection(string name, byte[] data)
 		{
-			int Idx = FindIndex(Name);
-			if (Idx == -1)
+			int idx = FindIndex(name);
+			if (idx == -1)
 			{
-				Sections.Add(new KeyValuePair<string, byte[]>(Name, Data));
+				Sections.Add(new KeyValuePair<string, byte[]>(name, data));
 			}
 			else
 			{
-				Sections[Idx] = new KeyValuePair<string, byte[]>(Name, Data);
+				Sections[idx] = new KeyValuePair<string, byte[]>(name, data);
 			}
 		}
 
-		public byte[] GetSection(string Name)
+		public byte[] GetSection(string name)
 		{
-			byte[]? Data;
-			if (!TryGetSection(Name, out Data))
+			byte[]? data;
+			if (!TryGetSection(name, out data))
 			{
 				throw new KeyNotFoundException();
 			}
-			return Data;
+			return data;
 		}
 
-		public bool TryGetSection(string Name, [NotNullWhen(true)] out byte[]? Data)
+		public bool TryGetSection(string name, [NotNullWhen(true)] out byte[]? Data)
 		{
-			int Idx = FindIndex(Name);
-			if (Idx == -1)
+			int idx = FindIndex(name);
+			if (idx == -1)
 			{
 				Data = null;
 				return false;
 			}
 			else
 			{
-				Data = Sections[Idx].Value;
+				Data = Sections[idx].Value;
 				return true;
 			}
 		}
@@ -351,247 +351,247 @@ namespace UnrealBuildTool
 		{
 		}
 
-		public void Read(Stream InputStream, VCProjectFileFormat Format)
+		public void Read(Stream inputStream, VCProjectFileFormat format)
 		{
-			BinaryReader Reader = new(InputStream, Encoding.Unicode);
-			ReadOpenProjects(Reader, Format);
-			ReadSelectedProjects(Reader);
-			ReadEpilogue(Reader);
+			BinaryReader reader = new(inputStream, Encoding.Unicode);
+			ReadOpenProjects(reader, format);
+			ReadSelectedProjects(reader);
+			ReadEpilogue(reader);
 		}
 
-		public void Write(Stream OutputStream, VCProjectFileFormat Format)
+		public void Write(Stream outputStream, VCProjectFileFormat format)
 		{
-			BinaryWriter Writer = new(OutputStream, Encoding.Unicode);
-			WriteOpenProjects(Writer, Format);
-			WriteSelectedProjects(Writer);
-			WriteEpilogue(Writer);
+			BinaryWriter writer = new(outputStream, Encoding.Unicode);
+			WriteOpenProjects(writer, format);
+			WriteSelectedProjects(writer);
+			WriteEpilogue(writer);
 		}
 
-		void ReadOpenProjects(BinaryReader Reader, VCProjectFileFormat Format)
+		void ReadOpenProjects(BinaryReader reader, VCProjectFileFormat format)
 		{
-			long OpenFoldersEnd = Reader.BaseStream.Position + Reader.ReadInt32();
+			long openFoldersEnd = reader.BaseStream.Position + reader.ReadInt32();
 
-			if (Format >= VCProjectFileFormat.VisualStudio2022)
+			if (format >= VCProjectFileFormat.VisualStudio2022)
 			{
-				int Header1 = Reader.ReadInt32();
+				int header1 = reader.ReadInt32();
 				/*int Header2 =*/
-				Reader.ReadInt32();
+				reader.ReadInt32();
 				/*int Header3 =*/
-				Reader.ReadByte();
-				if (Header1 != 15)
+				reader.ReadByte();
+				if (header1 != 15)
 				{
 					throw new BuildException("Unexpected data in open projects section");
 				}
 			}
 			else
 			{
-				throw new BuildException("Unexpected VCProjectFileFormat {0}", Format);
+				throw new BuildException("Unexpected VCProjectFileFormat {0}", format);
 			}
 
-			int NumProjects = Reader.ReadInt16();
-			for (int ProjectIdx = 0; ProjectIdx < NumProjects; ProjectIdx++)
+			int numProjects = reader.ReadInt16();
+			for (int projectIdx = 0; projectIdx < numProjects; projectIdx++)
 			{
-				string ProjectName = ReadString(Reader);
+				string projectName = ReadString(reader);
 
-				string[] Folders = new string[Reader.ReadInt16()];
-				for (int FolderIdx = 0; FolderIdx < Folders.Length; FolderIdx++)
+				string[] folders = new string[reader.ReadInt16()];
+				for (int folderIdx = 0; folderIdx < folders.Length; folderIdx++)
 				{
-					Folders[FolderIdx] = ReadString(Reader);
+					folders[folderIdx] = ReadString(reader);
 				}
 
-				OpenProjects.Add(new Tuple<string, string[]>(ProjectName, Folders));
+				OpenProjects.Add(new Tuple<string, string[]>(projectName, folders));
 			}
 
-			Debug.Assert(Reader.BaseStream.Position == OpenFoldersEnd);
+			Debug.Assert(reader.BaseStream.Position == openFoldersEnd);
 		}
 
-		void WriteOpenProjects(BinaryWriter Writer, VCProjectFileFormat Format)
+		void WriteOpenProjects(BinaryWriter writer, VCProjectFileFormat format)
 		{
-			if (Format >= VCProjectFileFormat.VisualStudio2022)
+			if (format >= VCProjectFileFormat.VisualStudio2022)
 			{
-				Writer.Write(4 + (4 + 4 + 1) + 2 + OpenProjects.Sum(x => GetStringSize(x.Item1) + 2 + x.Item2.Sum(y => GetStringSize(y))));
-				Writer.Write(15);
-				Writer.Write(65536);
-				Writer.Write((byte)0);
+				writer.Write(4 + (4 + 4 + 1) + 2 + OpenProjects.Sum(x => GetStringSize(x.Item1) + 2 + x.Item2.Sum(y => GetStringSize(y))));
+				writer.Write(15);
+				writer.Write(65536);
+				writer.Write((byte)0);
 			}
 			else
 			{
-				throw new BuildException("Unexpected VCProjectFileFormat {0}", Format);
+				throw new BuildException("Unexpected VCProjectFileFormat {0}", format);
 			}
-			Writer.Write((short)OpenProjects.Count);
-			foreach (Tuple<string, string[]> OpenProject in OpenProjects)
+			writer.Write((short)OpenProjects.Count);
+			foreach (Tuple<string, string[]> openProject in OpenProjects)
 			{
-				WriteString(Writer, OpenProject.Item1);
-				Writer.Write((short)OpenProject.Item2.Length);
-				foreach (string OpenFolder in OpenProject.Item2)
+				WriteString(writer, openProject.Item1);
+				writer.Write((short)openProject.Item2.Length);
+				foreach (string openFolder in openProject.Item2)
 				{
-					WriteString(Writer, OpenFolder);
+					WriteString(writer, openFolder);
 				}
 			}
 		}
 
-		void ReadSelectedProjects(BinaryReader Reader)
+		void ReadSelectedProjects(BinaryReader reader)
 		{
-			long SelectedProjectsEnd = Reader.BaseStream.Position + Reader.ReadInt32();
-			if (Reader.ReadInt32() != 1)
+			long selectedProjectsEnd = reader.BaseStream.Position + reader.ReadInt32();
+			if (reader.ReadInt32() != 1)
 			{
 				throw new Exception("Unexpected data in selected projects section");
 			}
 
-			int NumProjects = Reader.ReadInt32();
-			for (int ProjectIdx = 0; ProjectIdx < NumProjects; ProjectIdx++)
+			int numProjects = reader.ReadInt32();
+			for (int projectIdx = 0; projectIdx < numProjects; projectIdx++)
 			{
-				string ProjectName = ReadString(Reader);
+				string projectName = ReadString(reader);
 
-				string[] Items = new string[Reader.ReadInt32()];
-				for (int ItemIdx = 0; ItemIdx < Items.Length; ItemIdx++)
+				string[] items = new string[reader.ReadInt32()];
+				for (int itemIdx = 0; itemIdx < items.Length; itemIdx++)
 				{
-					Items[ItemIdx] = ReadString(Reader);
+					items[itemIdx] = ReadString(reader);
 				}
 
-				SelectedProjects.Add(new Tuple<string, string[]>(ProjectName, Items));
+				SelectedProjects.Add(new Tuple<string, string[]>(projectName, items));
 			}
 
-			Debug.Assert(Reader.BaseStream.Position == SelectedProjectsEnd);
+			Debug.Assert(reader.BaseStream.Position == selectedProjectsEnd);
 		}
 
-		void WriteSelectedProjects(BinaryWriter Writer)
+		void WriteSelectedProjects(BinaryWriter writer)
 		{
-			Writer.Write(4 + 4 + 4 + SelectedProjects.Sum(x => GetStringSize(x.Item1) + 4 + x.Item2.Sum(y => GetStringSize(y))));
-			Writer.Write(1);
-			Writer.Write(SelectedProjects.Count);
-			foreach (Tuple<string, string[]> SelectedProject in SelectedProjects)
+			writer.Write(4 + 4 + 4 + SelectedProjects.Sum(x => GetStringSize(x.Item1) + 4 + x.Item2.Sum(y => GetStringSize(y))));
+			writer.Write(1);
+			writer.Write(SelectedProjects.Count);
+			foreach (Tuple<string, string[]> selectedProject in SelectedProjects)
 			{
-				WriteString(Writer, SelectedProject.Item1);
-				Writer.Write(SelectedProject.Item2.Length);
-				foreach (string SelectedItem in SelectedProject.Item2)
+				WriteString(writer, selectedProject.Item1);
+				writer.Write(selectedProject.Item2.Length);
+				foreach (string selectedItem in selectedProject.Item2)
 				{
-					WriteString(Writer, SelectedItem);
+					WriteString(writer, selectedItem);
 				}
 			}
 		}
 
-		private static void ReadEpilogue(BinaryReader Reader)
+		private static void ReadEpilogue(BinaryReader reader)
 		{
-			long EpilogueEnd = Reader.BaseStream.Position + Reader.ReadInt32();
-			if (Reader.ReadInt32() != 1 || ReadString(Reader) != EpilogueGuid || Reader.ReadInt32() != 0)
+			long epilogueEnd = reader.BaseStream.Position + reader.ReadInt32();
+			if (reader.ReadInt32() != 1 || ReadString(reader) != EpilogueGuid || reader.ReadInt32() != 0)
 			{
 				throw new Exception("Unexpected data in epilogue");
 			}
-			Debug.Assert(Reader.BaseStream.Position == EpilogueEnd);
+			Debug.Assert(reader.BaseStream.Position == epilogueEnd);
 		}
 
-		private static void WriteEpilogue(BinaryWriter Writer)
+		private static void WriteEpilogue(BinaryWriter writer)
 		{
-			Writer.Write(4 + 4 + GetStringSize(EpilogueGuid) + 4);
-			Writer.Write(1);
-			WriteString(Writer, EpilogueGuid);
-			Writer.Write(0);
+			writer.Write(4 + 4 + GetStringSize(EpilogueGuid) + 4);
+			writer.Write(1);
+			WriteString(writer, EpilogueGuid);
+			writer.Write(0);
 		}
 
-		private static string ReadString(BinaryReader Reader)
+		private static string ReadString(BinaryReader reader)
 		{
 			// Read the number of bytes
-			int NumBytes = Reader.ReadByte();
-			for (int Shift = 7; (NumBytes & (1 << Shift)) != 0; Shift += 7)
+			int numBytes = reader.ReadByte();
+			for (int shift = 7; (numBytes & (1 << shift)) != 0; shift += 7)
 			{
-				NumBytes &= (1 << Shift) - 1;
-				NumBytes |= Reader.ReadByte() << Shift;
+				numBytes &= (1 << shift) - 1;
+				numBytes |= reader.ReadByte() << shift;
 			}
 
 			// Read the characters
-			return new string(Reader.ReadChars(NumBytes / 2));
+			return new string(reader.ReadChars(numBytes / 2));
 		}
 
-		private static void WriteString(BinaryWriter Writer, string Text)
+		private static void WriteString(BinaryWriter writer, string text)
 		{
 			// Write the number of bytes in the string, encoded as a sequence of 7-bit values with the top bit set on all but the last
-			int NumBytes = Text.Length * 2;
-			while (NumBytes >= 128)
+			int numBytes = text.Length * 2;
+			while (numBytes >= 128)
 			{
-				Writer.Write((byte)((NumBytes & 127) | 128));
-				NumBytes >>= 7;
+				writer.Write((byte)((numBytes & 127) | 128));
+				numBytes >>= 7;
 			}
-			Writer.Write((byte)NumBytes);
+			writer.Write((byte)numBytes);
 
 			// Write the characters
-			Writer.Write(Text.ToCharArray());
+			writer.Write(text.ToCharArray());
 		}
 
-		private static int GetStringSize(string Text)
+		private static int GetStringSize(string text)
 		{
-			int Size = 1 + (Text.Length * 2);
-			for (int Length = Text.Length; Length > 127; Length >>= 7)
+			int size = 1 + (text.Length * 2);
+			for (int length = text.Length; length > 127; length >>= 7)
 			{
-				Size++;
+				size++;
 			}
-			return Size;
+			return size;
 		}
 	}
 
 	[SupportedOSPlatform("windows")]
 	class VCSolutionOptions : VCOleContainer
 	{
-		readonly VCProjectFileFormat Format;
+		readonly VCProjectFileFormat _format;
 
-		public VCSolutionOptions(VCProjectFileFormat Format)
+		public VCSolutionOptions(VCProjectFileFormat format)
 		{
-			this.Format = Format;
+			_format = format;
 		}
 
-		public VCSolutionOptions(string FileName, VCProjectFileFormat Format)
-			: base(FileName)
+		public VCSolutionOptions(string fileName, VCProjectFileFormat format)
+			: base(fileName)
 		{
-			this.Format = Format;
+			_format = format;
 		}
 
 		public IEnumerable<VCBinarySetting> GetConfiguration()
 		{
-			byte[]? Data;
-			if (TryGetSection("SolutionConfiguration", out Data))
+			byte[]? data;
+			if (TryGetSection("SolutionConfiguration", out data))
 			{
-				using (MemoryStream InputStream = new(Data, false))
+				using (MemoryStream inputStream = new(data, false))
 				{
-					BinaryReader Reader = new(InputStream, Encoding.Unicode);
-					while (InputStream.Position < InputStream.Length)
+					BinaryReader reader = new(inputStream, Encoding.Unicode);
+					while (inputStream.Position < inputStream.Length)
 					{
-						yield return VCBinarySetting.Read(Reader);
+						yield return VCBinarySetting.Read(reader);
 					}
 				}
 			}
 		}
 
-		public void SetConfiguration(IEnumerable<VCBinarySetting> Settings)
+		public void SetConfiguration(IEnumerable<VCBinarySetting> settings)
 		{
-			using (MemoryStream OutputStream = new())
+			using (MemoryStream outputStream = new())
 			{
-				BinaryWriter Writer = new(OutputStream, Encoding.Unicode);
-				foreach (VCBinarySetting Setting in Settings)
+				BinaryWriter writer = new(outputStream, Encoding.Unicode);
+				foreach (VCBinarySetting setting in settings)
 				{
-					Setting.Write(Writer);
+					setting.Write(writer);
 				}
-				SetSection("SolutionConfiguration", OutputStream.ToArray());
+				SetSection("SolutionConfiguration", outputStream.ToArray());
 			}
 		}
 
 		public VCSolutionExplorerState? GetExplorerState()
 		{
-			byte[]? Data;
-			if (TryGetSection("ProjExplorerState", out Data))
+			byte[]? data;
+			if (TryGetSection("ProjExplorerState", out data))
 			{
-				VCSolutionExplorerState State = new();
-				State.Read(new MemoryStream(Data, false), Format);
-				return State;
+				VCSolutionExplorerState state = new();
+				state.Read(new MemoryStream(data, false), _format);
+				return state;
 			}
 			return null;
 		}
 
-		public void SetExplorerState(VCSolutionExplorerState State)
+		public void SetExplorerState(VCSolutionExplorerState state)
 		{
-			using (MemoryStream OutputStream = new())
+			using (MemoryStream outputStream = new())
 			{
-				State.Write(OutputStream, Format);
-				SetSection("ProjExplorerState", OutputStream.ToArray());
+				state.Write(outputStream, _format);
+				SetSection("ProjExplorerState", outputStream.ToArray());
 			}
 		}
 	}

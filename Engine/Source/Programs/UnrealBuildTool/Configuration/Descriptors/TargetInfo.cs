@@ -88,25 +88,25 @@ namespace UnrealBuildTool
 		{
 			Name = Reader.ReadString()!;
 			Platform = UnrealTargetPlatform.Parse(Reader.ReadString()!);
-			string ConfigurationStr = Reader.ReadString()!;
+			string configurationStr = Reader.ReadString()!;
 			Architectures = new UnrealArchitectures(Reader.ReadArray(() => Reader.ReadString()!)!);
 			ProjectFile = Reader.ReadFileReferenceOrNull();
-			string[]? ArgumentStrs = Reader.ReadArray(() => Reader.ReadString()!);
+			string[]? argumentStrs = Reader.ReadArray(() => Reader.ReadString()!);
 
-			if (!UnrealTargetConfiguration.TryParse(ConfigurationStr, out Configuration))
+			if (!UnrealTargetConfiguration.TryParse(configurationStr, out Configuration))
 			{
 				throw new BuildException(String.Format("The configration name {0} is not a valid configration name. Valid names are ({1})", Name,
 					String.Join(",", Enum.GetValues(typeof(UnrealTargetConfiguration)).Cast<UnrealTargetConfiguration>().Select(x => x.ToString()))));
 			}
 
-			string? IntermediateEnvironmentStr = Reader.ReadString();
-			if (IntermediateEnvironmentStr != null)
+			string? intermediateEnvironmentStr = Reader.ReadString();
+			if (intermediateEnvironmentStr != null)
 			{
 				// @TODO Should this log or throw on failure?
-				_ = UnrealIntermediateEnvironment.TryParse(IntermediateEnvironmentStr, out IntermediateEnvironment);
+				_ = UnrealIntermediateEnvironment.TryParse(intermediateEnvironmentStr, out IntermediateEnvironment);
 			}
 
-			Arguments = ArgumentStrs == null ? null : new CommandLineArguments(ArgumentStrs);
+			Arguments = argumentStrs == null ? null : new CommandLineArguments(argumentStrs);
 		}
 
 		/// <summary>
@@ -118,9 +118,9 @@ namespace UnrealBuildTool
 			Writer.WriteString(Name);
 			Writer.WriteString(Platform.ToString());
 			Writer.WriteString(Configuration.ToString());
-			Writer.WriteArray(Architectures.Architectures.ToArray(), Item => Writer.WriteString(Item.ToString()));
+			Writer.WriteArray(Architectures.Architectures.ToArray(), item => Writer.WriteString(item.ToString()));
 			Writer.WriteFileReference(ProjectFile);
-			Writer.WriteArray(Arguments?.GetRawArray(), Item => Writer.WriteString(Item));
+			Writer.WriteArray(Arguments?.GetRawArray(), item => Writer.WriteString(item));
 			Writer.WriteString(IntermediateEnvironment.ToString());
 		}
 	}

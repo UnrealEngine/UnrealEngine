@@ -17,239 +17,239 @@ namespace UnrealBuildTool
 		public static string Name => "AggregateParsedTimingInfo";
 		public static ToolModeOptions Options => ToolModeOptions.None;
 
-		private TimingData? FileTimingData;
-		private readonly ConcurrentDictionary<string, int> DecompressedFileSizes = new();
-		private readonly ConcurrentDictionary<string, byte[]> CompressedFiles = new();
-		private readonly ConcurrentBag<TimingData> AggregateIncludes = [];
-		private readonly ConcurrentBag<TimingData> AggregateClasses = [];
-		private readonly ConcurrentBag<TimingData> AggregateFunctions = [];
-		private readonly Lock AddFileLock = new();
+		private TimingData? _fileTimingData;
+		private readonly ConcurrentDictionary<string, int> _decompressedFileSizes = new();
+		private readonly ConcurrentDictionary<string, byte[]> _compressedFiles = new();
+		private readonly ConcurrentBag<TimingData> _aggregateIncludes = [];
+		private readonly ConcurrentBag<TimingData> _aggregateClasses = [];
+		private readonly ConcurrentBag<TimingData> _aggregateFunctions = [];
+		private readonly Lock _addFileLock = new();
 
 		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
-			FileReference ManifestFile = Arguments.GetFileReference("-ManifestFile=");
-			string[] ParsedFileNames = await FileReference.ReadAllLinesAsync(ManifestFile);
+			FileReference manifestFile = Arguments.GetFileReference("-ManifestFile=");
+			string[] parsedFileNames = await FileReference.ReadAllLinesAsync(manifestFile);
 
 			// Load all the file timing data and summarize them for the aggregate.
-			FileTimingData = new TimingData("Files", TimingDataType.Summary);
-			Parallel.ForEach(ParsedFileNames, new ParallelOptions() { MaxDegreeOfParallelism = 4 }, x => ParseTimingDataFile(x, Logger));
+			_fileTimingData = new TimingData("Files", TimingDataType.Summary);
+			Parallel.ForEach(parsedFileNames, new ParallelOptions() { MaxDegreeOfParallelism = 4 }, x => ParseTimingDataFile(x, Logger));
 
 			// Create aggregate summary. Duration is the duration of the files in the aggregate.
-			string AggregateName = Arguments.GetString("-Name=");
-			TimingData AggregateData = new(AggregateName, TimingDataType.Aggregate);
-			AggregateData.AddChild(FileTimingData);
+			string aggregateName = Arguments.GetString("-Name=");
+			TimingData aggregateData = new(aggregateName, TimingDataType.Aggregate);
+			aggregateData.AddChild(_fileTimingData);
 
 			// Group the includes, classes, and functions by name and sum them up then add to the aggregate.
-			GroupTimingDataOnName(AggregateData, "Include Timings", AggregateIncludes);
-			GroupTimingDataOnName(AggregateData, "Class Timings", AggregateClasses);
-			GroupTimingDataOnName(AggregateData, "Function Timings", AggregateFunctions);
+			GroupTimingDataOnName(aggregateData, "Include Timings", _aggregateIncludes);
+			GroupTimingDataOnName(aggregateData, "Class Timings", _aggregateClasses);
+			GroupTimingDataOnName(aggregateData, "Function Timings", _aggregateFunctions);
 
 			// Write out aggregate summary.
-			string OutputFile = Path.Combine(ManifestFile.Directory.FullName, String.Format("{0}.cta", AggregateName));
-			Logger.LogDebug("Writing {OutputFile}", OutputFile);
-			using (BinaryWriter Writer = new(File.Open(OutputFile, FileMode.Create)))
+			string outputFile = Path.Combine(manifestFile.Directory.FullName, String.Format("{0}.cta", aggregateName));
+			Logger.LogDebug("Writing {OutputFile}", outputFile);
+			using (BinaryWriter writer = new(File.Open(outputFile, FileMode.Create)))
 			{
 				// Write out the aggregate data.
-				Writer.Write(AggregateData);
+				writer.Write(aggregateData);
 
 				// Write the look up table for the compressed binary blobs.
-				int Offset = 0;
-				Writer.Write(CompressedFiles.Count);
-				foreach (KeyValuePair<string, byte[]> CompressedFile in CompressedFiles)
+				int offset = 0;
+				writer.Write(_compressedFiles.Count);
+				foreach (KeyValuePair<string, byte[]> compressedFile in _compressedFiles)
 				{
-					Writer.Write(CompressedFile.Key);
-					Writer.Write(Offset);
-					Writer.Write(CompressedFile.Value.Length);
-					Writer.Write(DecompressedFileSizes[CompressedFile.Key]);
-					Offset += CompressedFile.Value.Length;
+					writer.Write(compressedFile.Key);
+					writer.Write(offset);
+					writer.Write(compressedFile.Value.Length);
+					writer.Write(_decompressedFileSizes[compressedFile.Key]);
+					offset += compressedFile.Value.Length;
 				}
 
 				// Write the compressed binary blobs.
-				foreach (KeyValuePair<string, byte[]> CompressedFile in CompressedFiles)
+				foreach (KeyValuePair<string, byte[]> compressedFile in _compressedFiles)
 				{
-					Writer.Write(CompressedFile.Value);
+					writer.Write(compressedFile.Value);
 				}
 			}
 
 			if (Arguments.HasValue("-CompileTimingFile="))
 			{
-				FileReference CompileTimingFile = Arguments.GetFileReference("-CompileTimingFile=");
-				Dictionary<string, double> CompileTimes = [];
-				foreach (KeyValuePair<string, TimingData> TimingData in FileTimingData.Children)
+				FileReference compileTimingFile = Arguments.GetFileReference("-CompileTimingFile=");
+				Dictionary<string, double> compileTimes = [];
+				foreach (KeyValuePair<string, TimingData> timingData in _fileTimingData.Children)
 				{
-					CompileTimes.Add(JsonWriter.EscapeString(TimingData.Key), TimingData.Value.InclusiveDuration);
+					compileTimes.Add(JsonWriter.EscapeString(timingData.Key), timingData.Value.InclusiveDuration);
 				}
-				string JsonCompileTimes = JsonSerializer.Serialize(CompileTimes);
-				await FileReference.WriteAllTextAsync(CompileTimingFile, JsonCompileTimes);
+				string jsonCompileTimes = JsonSerializer.Serialize(compileTimes);
+				await FileReference.WriteAllTextAsync(compileTimingFile, jsonCompileTimes);
 			}
 
 			return 0;
 		}
 
-		private static void GroupTimingDataOnName(TimingData AggregateData, string TimingName, IEnumerable<TimingData> UngroupedData)
+		private static void GroupTimingDataOnName(TimingData aggregateData, string timingName, IEnumerable<TimingData> ungroupedData)
 		{
-			string GroupName = TimingName;
-			TimingData GroupedTimingData = new(GroupName, TimingDataType.Summary);
-			IEnumerable<IGrouping<string, TimingData>> Groups = [.. UngroupedData.GroupBy(i => i.Name).OrderByDescending(g => g.Sum(d => d.ExclusiveDuration))];
-			foreach (IGrouping<string, TimingData> Group in Groups)
+			string groupName = timingName;
+			TimingData groupedTimingData = new(groupName, TimingDataType.Summary);
+			IEnumerable<IGrouping<string, TimingData>> groups = [.. ungroupedData.GroupBy(i => i.Name).OrderByDescending(g => g.Sum(d => d.ExclusiveDuration))];
+			foreach (IGrouping<string, TimingData> group in groups)
 			{
-				TimingData GroupedData = new(Group.Key, TimingDataType.None) { ExclusiveDuration = Group.Sum(d => d.ExclusiveDuration), Count = Group.Sum(d => d.Count) };
-				GroupedTimingData.Children.Add(Group.Key, GroupedData);
+				TimingData groupedData = new(group.Key, TimingDataType.None) { ExclusiveDuration = group.Sum(d => d.ExclusiveDuration), Count = group.Sum(d => d.Count) };
+				groupedTimingData.Children.Add(group.Key, groupedData);
 			}
 
-			AggregateData.AddChild(GroupedTimingData);
-			AggregateData.ExclusiveDuration -= GroupedTimingData.InclusiveDuration;
+			aggregateData.AddChild(groupedTimingData);
+			aggregateData.ExclusiveDuration -= groupedTimingData.InclusiveDuration;
 		}
 
-		private void ParseTimingDataFile(string ParsedFileName, ILogger Logger)
+		private void ParseTimingDataFile(string parsedFileName, ILogger logger)
 		{
-			Logger.LogDebug("Parsing {ParsedFileName}", ParsedFileName);
+			logger.LogDebug("Parsing {ParsedFileName}", parsedFileName);
 			// Convert input file back into summary objects.
-			using (BinaryReader Reader = new(File.Open(ParsedFileName, FileMode.Open, FileAccess.Read)))
+			using (BinaryReader reader = new(File.Open(parsedFileName, FileMode.Open, FileAccess.Read)))
 			{
-				TimingData ParsedTimingData = new(Reader);
+				TimingData parsedTimingData = new(reader);
 
-				Task CompressDataTask = Task.Run(() =>
+				Task compressDataTask = Task.Run(() =>
 				{
-					Reader.BaseStream.Seek(0, SeekOrigin.Begin);
-					using (MemoryStream CompressedMemoryStream = new())
+					reader.BaseStream.Seek(0, SeekOrigin.Begin);
+					using (MemoryStream compressedMemoryStream = new())
 					{
-						using (GZipStream CompressionStream = new(CompressedMemoryStream, CompressionMode.Compress))
+						using (GZipStream compressionStream = new(compressedMemoryStream, CompressionMode.Compress))
 						{
-							Reader.BaseStream.CopyTo(CompressionStream);
+							reader.BaseStream.CopyTo(compressionStream);
 						}
 
-						CompressedFiles.TryAdd(ParsedTimingData.Name, CompressedMemoryStream.ToArray());
-						DecompressedFileSizes.TryAdd(ParsedTimingData.Name, (int)Reader.BaseStream.Length);
+						_compressedFiles.TryAdd(parsedTimingData.Name, compressedMemoryStream.ToArray());
+						_decompressedFileSizes.TryAdd(parsedTimingData.Name, (int)reader.BaseStream.Length);
 					}
 				});
 
-				TimingData SummarizedTimingData = new(ParsedTimingData.Name, TimingDataType.Summary) { Parent = FileTimingData };
-				foreach (TimingData Include in ParsedTimingData.Children["IncludeTimings"].Children.Values)
+				TimingData summarizedTimingData = new(parsedTimingData.Name, TimingDataType.Summary) { Parent = _fileTimingData };
+				foreach (TimingData include in parsedTimingData.Children["IncludeTimings"].Children.Values)
 				{
-					SummarizedTimingData.AddChild(Include.Clone());
+					summarizedTimingData.AddChild(include.Clone());
 				}
-				SummarizedTimingData.ExclusiveDuration += ParsedTimingData.Children["ClassTimings"].Children.Values.Sum(d => d.InclusiveDuration);
-				SummarizedTimingData.ExclusiveDuration += ParsedTimingData.Children["FunctionTimings"].Children.Values.Sum(d => d.InclusiveDuration);
+				summarizedTimingData.ExclusiveDuration += parsedTimingData.Children["ClassTimings"].Children.Values.Sum(d => d.InclusiveDuration);
+				summarizedTimingData.ExclusiveDuration += parsedTimingData.Children["FunctionTimings"].Children.Values.Sum(d => d.InclusiveDuration);
 
 				// Gather and update child timing data.
-				Task QueueIncludesTask = Task.Run(() =>
+				Task queueIncludesTask = Task.Run(() =>
 				{
 					// Flatten the includes for aggregation.
-					IEnumerable<TimingData> Includes = ParsedTimingData.Children["IncludeTimings"].Children.Values;
-					Dictionary<string, TimingData> FlattenedIncludes = [];
-					FlattenIncludes(FlattenedIncludes, Includes);
-					foreach (TimingData Include in FlattenedIncludes.Values)
+					IEnumerable<TimingData> includes = parsedTimingData.Children["IncludeTimings"].Children.Values;
+					Dictionary<string, TimingData> flattenedIncludes = [];
+					FlattenIncludes(flattenedIncludes, includes);
+					foreach (TimingData include in flattenedIncludes.Values)
 					{
-						AggregateIncludes.Add(Include);
+						_aggregateIncludes.Add(include);
 					}
 				});
 
-				Task QueueClassesTask = Task.Run(() =>
+				Task queueClassesTask = Task.Run(() =>
 				{
 					// Collapse templates into single entries.
-					IEnumerable<TimingData> CollapsedClasses = GroupChildren(ParsedTimingData.Children["ClassTimings"].Children.Values, TimingDataType.Class);
-					foreach (TimingData Class in CollapsedClasses)
+					IEnumerable<TimingData> collapsedClasses = GroupChildren(parsedTimingData.Children["ClassTimings"].Children.Values, TimingDataType.Class);
+					foreach (TimingData Class in collapsedClasses)
 					{
-						AggregateClasses.Add(new TimingData(Class.Name, TimingDataType.Class) { ExclusiveDuration = Class.InclusiveDuration });
+						_aggregateClasses.Add(new TimingData(Class.Name, TimingDataType.Class) { ExclusiveDuration = Class.InclusiveDuration });
 					}
 				});
 
-				Task QueueFunctionsTask = Task.Run(() =>
+				Task queueFunctionsTask = Task.Run(() =>
 				{
 					// Collapse templates into single entries.
-					IEnumerable<TimingData> CollapsedFunctions = GroupChildren(ParsedTimingData.Children["FunctionTimings"].Children.Values, TimingDataType.Function);
-					foreach (TimingData Function in CollapsedFunctions)
+					IEnumerable<TimingData> collapsedFunctions = GroupChildren(parsedTimingData.Children["FunctionTimings"].Children.Values, TimingDataType.Function);
+					foreach (TimingData function in collapsedFunctions)
 					{
-						AggregateFunctions.Add(new TimingData(Function.Name, TimingDataType.Function) { ExclusiveDuration = Function.InclusiveDuration });
+						_aggregateFunctions.Add(new TimingData(function.Name, TimingDataType.Function) { ExclusiveDuration = function.InclusiveDuration });
 					}
 				});
 
-				while (!CompressDataTask.IsCompleted || !QueueIncludesTask.IsCompleted || !QueueClassesTask.IsCompleted || !QueueFunctionsTask.IsCompleted)
+				while (!compressDataTask.IsCompleted || !queueIncludesTask.IsCompleted || !queueClassesTask.IsCompleted || !queueFunctionsTask.IsCompleted)
 				{
 					Thread.Sleep(TimeSpan.FromMilliseconds(50));
 				}
 
-				lock (AddFileLock)
+				lock (_addFileLock)
 				{
-					FileTimingData!.AddChild(SummarizedTimingData);
+					_fileTimingData!.AddChild(summarizedTimingData);
 				}
 			}
 		}
 
-		private static void FlattenIncludes(Dictionary<string, TimingData> Includes, IEnumerable<TimingData> IncludeData)
+		private static void FlattenIncludes(Dictionary<string, TimingData> includes, IEnumerable<TimingData> includeData)
 		{
-			foreach (TimingData Include in IncludeData)
+			foreach (TimingData include in includeData)
 			{
-				TimingData? AggregatedInclude;
-				if (Includes.TryGetValue(Include.Name, out AggregatedInclude))
+				TimingData? aggregatedInclude;
+				if (includes.TryGetValue(include.Name, out aggregatedInclude))
 				{
-					AggregatedInclude.ExclusiveDuration += Include.ExclusiveDuration;
-					AggregatedInclude.Count += 1;
+					aggregatedInclude.ExclusiveDuration += include.ExclusiveDuration;
+					aggregatedInclude.Count += 1;
 				}
 				else
 				{
-					Includes.Add(Include.Name, new TimingData(Include.Name, TimingDataType.Include) { ExclusiveDuration = Include.ExclusiveDuration });
+					includes.Add(include.Name, new TimingData(include.Name, TimingDataType.Include) { ExclusiveDuration = include.ExclusiveDuration });
 				}
 
-				FlattenIncludes(Includes, Include.Children.Values);
+				FlattenIncludes(includes, include.Children.Values);
 			}
 		}
 
-		private static IEnumerable<TimingData> GroupChildren(IEnumerable<TimingData> Children, TimingDataType Type)
+		private static IEnumerable<TimingData> GroupChildren(IEnumerable<TimingData> children, TimingDataType type)
 		{
-			List<TimingData> GroupedChildren = [];
-			Dictionary<string, List<TimingData>> ChildGroups = [];
-			foreach (TimingData Child in Children)
+			List<TimingData> groupedChildren = [];
+			Dictionary<string, List<TimingData>> childGroups = [];
+			foreach (TimingData child in children)
 			{
 				// See if this is a templated class. If not, add it as is.
-				Match Match = Regex.Match(Child.Name, @"^([^<]*)(?<Template><.*>)");
-				if (!Match.Success)
+				Match match = Regex.Match(child.Name, @"^([^<]*)(?<Template><.*>)");
+				if (!match.Success)
 				{
-					GroupedChildren.Add(Child);
+					groupedChildren.Add(child);
 				}
 				else
 				{
 					// Generate group name from template.
-					int TemplateParamCount = Match.Groups["Template"].Value.Count(c => c == ',') + 1;
-					List<string> TemplateParamSig = new(TemplateParamCount);
-					for (int i = 0; i < TemplateParamCount; ++i)
+					int templateParamCount = match.Groups["Template"].Value.Count(c => c == ',') + 1;
+					List<string> templateParamSig = new(templateParamCount);
+					for (int i = 0; i < templateParamCount; ++i)
 					{
-						TemplateParamSig.Add("...");
+						templateParamSig.Add("...");
 					}
-					string GroupName = Child.Name.Replace(Match.Groups["Template"].Value, String.Format("<{0}>", String.Join(", ", TemplateParamSig)), StringComparison.Ordinal);
+					string groupName = child.Name.Replace(match.Groups["Template"].Value, String.Format("<{0}>", String.Join(", ", templateParamSig)), StringComparison.Ordinal);
 
 					// See if we have a group for this template already. If not, add it.
-					if (!ChildGroups.ContainsKey(GroupName))
+					if (!childGroups.ContainsKey(groupName))
 					{
-						ChildGroups.Add(GroupName, []);
+						childGroups.Add(groupName, []);
 					}
 
-					ChildGroups[GroupName].Add(Child);
+					childGroups[groupName].Add(child);
 				}
 			}
 
 			// Add grouped children.
-			foreach (KeyValuePair<string, List<TimingData>> Group in ChildGroups)
+			foreach (KeyValuePair<string, List<TimingData>> group in childGroups)
 			{
-				if (Group.Value.Count == 1)
+				if (group.Value.Count == 1)
 				{
-					GroupedChildren.Add(Group.Value.First());
+					groupedChildren.Add(group.Value.First());
 					continue;
 				}
 
-				TimingData NewViewModel = new(Group.Key, Type);
+				TimingData newViewModel = new(group.Key, type);
 
-				foreach (TimingData Child in Group.Value)
+				foreach (TimingData child in group.Value)
 				{
-					TimingData NewChild = new(Child.Name, Child.Type) { Parent = NewViewModel, ExclusiveDuration = Child.ExclusiveDuration };
-					NewViewModel.AddChild(NewChild);
+					TimingData newChild = new(child.Name, child.Type) { Parent = newViewModel, ExclusiveDuration = child.ExclusiveDuration };
+					newViewModel.AddChild(newChild);
 				}
 
-				GroupedChildren.Add(NewViewModel);
+				groupedChildren.Add(newViewModel);
 			}
 
-			return GroupedChildren;
+			return groupedChildren;
 		}
 	}
 }

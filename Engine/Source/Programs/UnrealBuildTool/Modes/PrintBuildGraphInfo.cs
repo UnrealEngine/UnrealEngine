@@ -25,154 +25,154 @@ namespace UnrealBuildTool
 			Arguments.ApplyTo(this);
 
 			// Create the build configuration object, and read the settings
-			BuildConfiguration BuildConfiguration = new();
-			XmlConfig.ApplyTo(BuildConfiguration);
-			Arguments.ApplyTo(BuildConfiguration);
+			BuildConfiguration buildConfiguration = new();
+			XmlConfig.ApplyTo(buildConfiguration);
+			Arguments.ApplyTo(buildConfiguration);
 
 			// Parse all the target descriptors
-			List<TargetDescriptor> TargetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, BuildConfiguration, Logger);
+			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, buildConfiguration, Logger);
 
-			using (ISourceFileWorkingSet WorkingSet = new EmptySourceFileWorkingSet())
+			using (ISourceFileWorkingSet workingSet = new EmptySourceFileWorkingSet())
 			{
 				// Find the compile commands for each file in the target
-				Dictionary<FileReference, string> FileToCommand = [];
-				foreach (TargetDescriptor TargetDescriptor in TargetDescriptors)
+				Dictionary<FileReference, string> fileToCommand = [];
+				foreach (TargetDescriptor targetDescriptor in targetDescriptors)
 				{
 					Logger.LogInformation("------------------------");
-					Logger.LogInformation("Target: {TargetName}", TargetDescriptor.Name);
+					Logger.LogInformation("Target: {TargetName}", targetDescriptor.Name);
 					Logger.LogInformation("------------------------");
 
 					// Create a makefile for the target
-					UEBuildTarget Target = UEBuildTarget.Create(TargetDescriptor, BuildConfiguration, Logger);
+					UEBuildTarget target = UEBuildTarget.Create(targetDescriptor, buildConfiguration, Logger);
 
-					List<UEBuildModule> NoUnityModules = [];
-					List<UEBuildModule> NotOptimizedModules = [];
-					List<UEBuildModule> NoPCHModules = [];
-					List<UEBuildModule> PrivatePCHModules = [];
-					List<UEBuildModule> SharedPCHWithPrivateHeaderModules = [];
+					List<UEBuildModule> noUnityModules = [];
+					List<UEBuildModule> notOptimizedModules = [];
+					List<UEBuildModule> noPCHModules = [];
+					List<UEBuildModule> privatePCHModules = [];
+					List<UEBuildModule> sharedPCHWithPrivateHeaderModules = [];
 
 					// Figure out all the modules referenced by this target. This includes all the modules that are referenced, not just the ones compiled into binaries.
-					CppCompileEnvironment GlobalCompileEnvironment = Target.CreateCompileEnvironmentForProjectFiles(Logger);
-					HashSet<UEBuildModule> Modules = [];
-					foreach (UEBuildBinary Binary in Target.Binaries)
+					CppCompileEnvironment globalCompileEnvironment = target.CreateCompileEnvironmentForProjectFiles(Logger);
+					HashSet<UEBuildModule> modules = [];
+					foreach (UEBuildBinary binary in target.Binaries)
 					{
-						CppCompileEnvironment BinaryCompileEnvironment = Binary.CreateBinaryCompileEnvironment(GlobalCompileEnvironment);
-						foreach (UEBuildModule Module in UEBuildModule.StableTopologicalSort(Binary.Modules))
+						CppCompileEnvironment binaryCompileEnvironment = binary.CreateBinaryCompileEnvironment(globalCompileEnvironment);
+						foreach (UEBuildModule module in UEBuildModule.StableTopologicalSort(binary.Modules))
 						{
-							if (Module is UEBuildModuleCPP ModuleCPP)
+							if (module is UEBuildModuleCPP moduleCPP)
 							{
-								ModuleCPP.CreateCompileEnvironmentForIntellisense(Target.Rules, BinaryCompileEnvironment, Logger);
+								moduleCPP.CreateCompileEnvironmentForIntellisense(target.Rules, binaryCompileEnvironment, Logger);
 							}
 
-							Modules.Add(Module);
+							modules.Add(module);
 						}
 					}
 
 					// Gather module info
-					foreach (UEBuildModule Module in Modules)
+					foreach (UEBuildModule module in modules)
 					{
-						if (Module.Rules.PCHUsage == ModuleRules.PCHUsageMode.NoPCHs)
+						if (module.Rules.PCHUsage == ModuleRules.PCHUsageMode.NoPCHs)
 						{
-							NoPCHModules.Add(Module);
+							noPCHModules.Add(module);
 						}
-						else if (Module.Rules.PrivatePCHHeaderFile != null && (Module.Rules.PCHUsage == ModuleRules.PCHUsageMode.NoSharedPCHs || Module.Rules.PCHUsage == ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs))
+						else if (module.Rules.PrivatePCHHeaderFile != null && (module.Rules.PCHUsage == ModuleRules.PCHUsageMode.NoSharedPCHs || module.Rules.PCHUsage == ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs))
 						{
-							PrivatePCHModules.Add(Module);
+							privatePCHModules.Add(module);
 						}
-						else if (Module.Rules.PrivatePCHHeaderFile != null && Module.Rules.PCHUsage == ModuleRules.PCHUsageMode.UseSharedPCHs)
+						else if (module.Rules.PrivatePCHHeaderFile != null && module.Rules.PCHUsage == ModuleRules.PCHUsageMode.UseSharedPCHs)
 						{
-							SharedPCHWithPrivateHeaderModules.Add(Module);
-						}
-
-						if (!Module.Rules.bUseUnity)
-						{
-							NoUnityModules.Add(Module);
+							sharedPCHWithPrivateHeaderModules.Add(module);
 						}
 
-						if (Module.Rules.OptimizeCode == ModuleRules.CodeOptimization.Never)
+						if (!module.Rules.bUseUnity)
 						{
-							NotOptimizedModules.Add(Module);
+							noUnityModules.Add(module);
+						}
+
+						if (module.Rules.OptimizeCode == ModuleRules.CodeOptimization.Never)
+						{
+							notOptimizedModules.Add(module);
 						}
 					}
 
-					if (NoUnityModules.Any())
+					if (noUnityModules.Any())
 					{
 						Logger.LogInformation("Modules not using unity files:");
-						NoUnityModules.SortBy(Module => Module.Name);
-						foreach (UEBuildModule Module in NoUnityModules)
+						noUnityModules.SortBy(module => module.Name);
+						foreach (UEBuildModule module in noUnityModules)
 						{
-							Logger.LogInformation(" {ModuleName}", Module.Name);
+							Logger.LogInformation(" {ModuleName}", module.Name);
 						}
 					}
 
-					if (NotOptimizedModules.Any())
+					if (notOptimizedModules.Any())
 					{
 						Logger.LogInformation("Modules not optimized:");
-						NotOptimizedModules.SortBy(Module => Module.Name);
-						foreach (UEBuildModule Module in NotOptimizedModules)
+						notOptimizedModules.SortBy(module => module.Name);
+						foreach (UEBuildModule module in notOptimizedModules)
 						{
-							Logger.LogInformation(" {ModuleName}", Module.Name);
+							Logger.LogInformation(" {ModuleName}", module.Name);
 						}
 					}
 
-					if (SharedPCHWithPrivateHeaderModules.Any())
+					if (sharedPCHWithPrivateHeaderModules.Any())
 					{
 						Logger.LogInformation("Modules using a shared PCH and private PCH header:");
 						Logger.LogInformation(" Note these might not compile properly when PCHs are disabled.");
-						SharedPCHWithPrivateHeaderModules.SortBy(Module => Module.Name);
-						foreach (UEBuildModule Module in SharedPCHWithPrivateHeaderModules)
+						sharedPCHWithPrivateHeaderModules.SortBy(module => module.Name);
+						foreach (UEBuildModule module in sharedPCHWithPrivateHeaderModules)
 						{
-							Logger.LogInformation("  {ModuleName}", Module.Name);
+							Logger.LogInformation("  {ModuleName}", module.Name);
 						}
 					}
 
 					Logger.LogInformation("PCH Usage:");
 
-					if (NoPCHModules.Any())
+					if (noPCHModules.Any())
 					{
 						Logger.LogInformation(" Modules not using PCHs:");
-						NoPCHModules.SortBy(Module => Module.Name);
-						foreach (UEBuildModule Module in NoPCHModules)
+						noPCHModules.SortBy(module => module.Name);
+						foreach (UEBuildModule module in noPCHModules)
 						{
-							Logger.LogInformation("  {ModuleName}", Module.Name);
+							Logger.LogInformation("  {ModuleName}", module.Name);
 						}
 					}
 
-					if (PrivatePCHModules.Any())
+					if (privatePCHModules.Any())
 					{
 						Logger.LogInformation(" Modules using private PCHs:");
-						PrivatePCHModules.SortBy(Module => Module.Name);
-						foreach (UEBuildModule Module in PrivatePCHModules)
+						privatePCHModules.SortBy(module => module.Name);
+						foreach (UEBuildModule module in privatePCHModules)
 						{
-							Logger.LogInformation("  {ModuleName}", Module.Name);
+							Logger.LogInformation("  {ModuleName}", module.Name);
 						}
 					}
 
-					Dictionary<UEBuildModule, PrecompiledHeaderTemplate> ModulesUsingSharedPCHs = [];
-					if (GlobalCompileEnvironment.SharedPCHs.Any())
+					Dictionary<UEBuildModule, PrecompiledHeaderTemplate> modulesUsingSharedPCHs = [];
+					if (globalCompileEnvironment.SharedPCHs.Any())
 					{
 						Logger.LogInformation(" Shared PCHs:");
-						List<PrecompiledHeaderTemplate> SortedSharedPCHs = [.. GlobalCompileEnvironment.SharedPCHs];
-						SortedSharedPCHs.SortBy(SharedPCH => SharedPCH.Module.Name);
-						foreach (PrecompiledHeaderTemplate Template in SortedSharedPCHs)
+						List<PrecompiledHeaderTemplate> sortedSharedPCHs = [.. globalCompileEnvironment.SharedPCHs];
+						sortedSharedPCHs.SortBy(sharedPCH => sharedPCH.Module.Name);
+						foreach (PrecompiledHeaderTemplate template in sortedSharedPCHs)
 						{
-							Logger.LogInformation("  Module {ModuleName} - {TimesUsed} Permutations:", Template.Module.Name, Template.Instances.Count);
-							List<PrecompiledHeaderInstance> SortedInstances = [.. Template.Instances];
-							SortedInstances.SortBy(Instance => Instance.HeaderFile.Name);
-							foreach (PrecompiledHeaderInstance Instance in SortedInstances)
+							Logger.LogInformation("  Module {ModuleName} - {TimesUsed} Permutations:", template.Module.Name, template.Instances.Count);
+							List<PrecompiledHeaderInstance> sortedInstances = [.. template.Instances];
+							sortedInstances.SortBy(instance => instance.HeaderFile.Name);
+							foreach (PrecompiledHeaderInstance instance in sortedInstances)
 							{
-								Logger.LogInformation("   {InstanceName} - Used by {TimesUsed} modules:", Instance.HeaderFile, Instance.Modules.Count);
-								if (Instance.ParentPCHInstance != null)
+								Logger.LogInformation("   {InstanceName} - Used by {TimesUsed} modules:", instance.HeaderFile, instance.Modules.Count);
+								if (instance.ParentPCHInstance != null)
 								{
-									Logger.LogInformation("    ParentPCH: {ParentInstanceName}", Instance.ParentPCHInstance.HeaderFile);
+									Logger.LogInformation("    ParentPCH: {ParentInstanceName}", instance.ParentPCHInstance.HeaderFile);
 								}
 
-								List<UEBuildModuleCPP> SortedModules = [.. Instance.Modules];
-								SortedModules.SortBy(Module => Module.Name);
-								foreach (UEBuildModuleCPP Module in SortedModules)
+								List<UEBuildModuleCPP> sortedModules = [.. instance.Modules];
+								sortedModules.SortBy(module => module.Name);
+								foreach (UEBuildModuleCPP module in sortedModules)
 								{
-									Logger.LogInformation("    {ModuleName}", Module.Name);
-									ModulesUsingSharedPCHs.Add(Module, Template);
+									Logger.LogInformation("    {ModuleName}", module.Name);
+									modulesUsingSharedPCHs.Add(module, template);
 								}
 							}
 						}
@@ -180,33 +180,33 @@ namespace UnrealBuildTool
 
 					Logger.LogInformation("Circular Dependencies that are not declared.");
 					Logger.LogInformation("NOTE: Anything prefixed with a '!!!' means that the circular dependency could possibly create linker errors.");
-					foreach (UEBuildModule Module in Modules)
+					foreach (UEBuildModule module in modules)
 					{
-						List<Stack<UEBuildModule>> ModuleDepStacks = [];
-						FindCircularDependencyModules(Module, Module, [], true, new Stack<UEBuildModule>(), ModuleDepStacks);
-						if (ModuleDepStacks.Any())
+						List<Stack<UEBuildModule>> moduleDepStacks = [];
+						FindCircularDependencyModules(module, module, [], true, new Stack<UEBuildModule>(), moduleDepStacks);
+						if (moduleDepStacks.Any())
 						{
-							bool UsesSharedPCH = ModulesUsingSharedPCHs.ContainsKey(Module);
-							Logger.LogInformation(" {ModuleName} - {DepCount}", Module.Name, ModuleDepStacks.Count);
-							foreach (Stack<UEBuildModule> DepModuleStack in ModuleDepStacks)
+							bool usesSharedPCH = modulesUsingSharedPCHs.ContainsKey(module);
+							Logger.LogInformation(" {ModuleName} - {DepCount}", module.Name, moduleDepStacks.Count);
+							foreach (Stack<UEBuildModule> depModuleStack in moduleDepStacks)
 							{
-								StringBuilder Dependencies = new();
+								StringBuilder dependencies = new();
 
-								if (UsesSharedPCH && DepModuleStack.Contains(ModulesUsingSharedPCHs[Module].Module))
+								if (usesSharedPCH && depModuleStack.Contains(modulesUsingSharedPCHs[module].Module))
 								{
-									Dependencies.Append("!!! ");
+									dependencies.Append("!!! ");
 								}
 
-								UEBuildModule[] DepModuleArray = [.. DepModuleStack.Reverse()];
-								for (int DepModuleIndex = 0; DepModuleIndex < DepModuleArray.Length; DepModuleIndex++)
+								UEBuildModule[] depModuleArray = [.. depModuleStack.Reverse()];
+								for (int depModuleIndex = 0; depModuleIndex < depModuleArray.Length; depModuleIndex++)
 								{
-									Dependencies.Append(DepModuleArray[DepModuleIndex].Name);
-									if (DepModuleIndex != DepModuleArray.Length - 1)
+									dependencies.Append(depModuleArray[depModuleIndex].Name);
+									if (depModuleIndex != depModuleArray.Length - 1)
 									{
-										Dependencies.Append(" -> ");
+										dependencies.Append(" -> ");
 									}
 								}
-								Logger.LogInformation("   {Dependencies}", Dependencies);
+								Logger.LogInformation("   {Dependencies}", dependencies);
 							}
 						}
 					}
@@ -216,46 +216,46 @@ namespace UnrealBuildTool
 			return Task.FromResult(0);
 		}
 
-		private static void FindCircularDependencyModules(UEBuildModule SearchForBuildModule, UEBuildModule CurrentBuildModule, HashSet<UEBuildModule> IgnoreReferencedModules, bool bIncludePrivateDependencyModules, Stack<UEBuildModule> CurrentStack, List<Stack<UEBuildModule>> ModuleDepStacks)
+		private static void FindCircularDependencyModules(UEBuildModule searchForBuildModule, UEBuildModule currentBuildModule, HashSet<UEBuildModule> ignoreReferencedModules, bool bIncludePrivateDependencyModules, Stack<UEBuildModule> currentStack, List<Stack<UEBuildModule>> moduleDepStacks)
 		{
-			CurrentStack.Push(CurrentBuildModule);
+			currentStack.Push(currentBuildModule);
 
-			if (SearchForBuildModule == CurrentBuildModule && CurrentStack.Count > 1)
+			if (searchForBuildModule == currentBuildModule && currentStack.Count > 1)
 			{
-				ModuleDepStacks.Add(new Stack<UEBuildModule>(CurrentStack.Reverse()));
+				moduleDepStacks.Add(new Stack<UEBuildModule>(currentStack.Reverse()));
 			}
 
-			List<UEBuildModule> AllDependencyModules = new(
-				((bIncludePrivateDependencyModules && CurrentBuildModule.PrivateDependencyModules != null) ? CurrentBuildModule.PrivateDependencyModules.Count : 0) +
-				(CurrentBuildModule.PublicDependencyModules != null ? CurrentBuildModule.PublicDependencyModules.Count : 0) +
-				(CurrentBuildModule.PublicIncludePathModules != null ? CurrentBuildModule.PublicIncludePathModules!.Count : 0)
+			List<UEBuildModule> allDependencyModules = new(
+				((bIncludePrivateDependencyModules && currentBuildModule.PrivateDependencyModules != null) ? currentBuildModule.PrivateDependencyModules.Count : 0) +
+				(currentBuildModule.PublicDependencyModules != null ? currentBuildModule.PublicDependencyModules.Count : 0) +
+				(currentBuildModule.PublicIncludePathModules != null ? currentBuildModule.PublicIncludePathModules!.Count : 0)
 				);
-			if (bIncludePrivateDependencyModules && CurrentBuildModule.PrivateDependencyModules != null)
+			if (bIncludePrivateDependencyModules && currentBuildModule.PrivateDependencyModules != null)
 			{
-				AllDependencyModules.AddRange(CurrentBuildModule.PrivateDependencyModules);
+				allDependencyModules.AddRange(currentBuildModule.PrivateDependencyModules);
 			}
-			if (CurrentBuildModule.PublicDependencyModules != null)
+			if (currentBuildModule.PublicDependencyModules != null)
 			{
-				AllDependencyModules.AddRange(CurrentBuildModule.PublicDependencyModules!);
+				allDependencyModules.AddRange(currentBuildModule.PublicDependencyModules!);
 			}
-			if (CurrentBuildModule.PublicIncludePathModules != null)
+			if (currentBuildModule.PublicIncludePathModules != null)
 			{
-				AllDependencyModules.AddRange(CurrentBuildModule.PublicIncludePathModules);
+				allDependencyModules.AddRange(currentBuildModule.PublicIncludePathModules);
 			}
 
-			foreach (UEBuildModule DependencyModule in AllDependencyModules)
+			foreach (UEBuildModule dependencyModule in allDependencyModules)
 			{
 				// Don't follow circular back-references!
-				if (!CurrentBuildModule.HasCircularDependencyOn(DependencyModule))
+				if (!currentBuildModule.HasCircularDependencyOn(dependencyModule))
 				{
-					if (IgnoreReferencedModules.Add(DependencyModule))
+					if (ignoreReferencedModules.Add(dependencyModule))
 					{
 						// Recurse into dependent modules
-						FindCircularDependencyModules(SearchForBuildModule, DependencyModule, [.. IgnoreReferencedModules], false, CurrentStack, ModuleDepStacks);
+						FindCircularDependencyModules(searchForBuildModule, dependencyModule, [.. ignoreReferencedModules], false, currentStack, moduleDepStacks);
 					}
 				}
 			}
-			CurrentStack.Pop();
+			currentStack.Pop();
 		}
 	}
 }

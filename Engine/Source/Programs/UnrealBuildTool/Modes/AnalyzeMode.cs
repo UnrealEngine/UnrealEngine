@@ -41,14 +41,14 @@ namespace UnrealBuildTool.Modes
 				foreach (TargetDescriptor targetDescriptor in targetDescriptors)
 				{
 					using TelemetrySpan scope = UbtTracer.StartActiveSpan($"Analyze Target {targetDescriptor.Name} {targetDescriptor.Platform} {targetDescriptor.Configuration}");
-					await AnalyzeTarget(targetDescriptor, buildConfiguration, logger);
+					await AnalyzeTargetAsync(targetDescriptor, buildConfiguration, logger);
 				}
 			}
 
 			return 0;
 		}
 
-		private static async Task AnalyzeTarget(TargetDescriptor targetDescriptor, BuildConfiguration buildConfiguration, ILogger logger)
+		private static async Task AnalyzeTargetAsync(TargetDescriptor targetDescriptor, BuildConfiguration buildConfiguration, ILogger logger)
 		{
 			UEBuildTarget target;
 			using (UbtTracer.StartActiveSpan("Create Target"))
@@ -146,9 +146,9 @@ namespace UnrealBuildTool.Modes
 					await Parallel.ForEachAsync(modules, async (module, cancellationToken) =>
 					{
 						TextDependencyGraphNode nodeToUse = allModulesNode;
-						if (module.Rules.Plugin != null)
+						if (module.Rules._plugin != null)
 						{
-							TextDependencyGraphNode pluginNode = new(module.Rules.Plugin.File.GetFileName());
+							TextDependencyGraphNode pluginNode = new(module.Rules._plugin.File.GetFileName());
 							pluginNode.DirectInwardRefs.Add(nodeToUse);
 							nodeToUse = pluginNode;
 						}

@@ -30,22 +30,22 @@ namespace UnrealBuildTool
 		}
 
 		public ProjectTarget(
-			FileReference TargetFilePath,
-			FileReference ProjectFilePath,
-			FileReference? UnrealProjectFilePath,
-			TargetRules? TargetRules,
-			UnrealTargetPlatform[] SupportedPlatforms,
-			Func<UnrealTargetPlatform, UnrealTargetConfiguration, TargetRules> CreateRulesDelegate,
-			Func<UnrealTargetPlatform, UnrealTargetConfiguration, UnrealArch, TargetRules> CreateRulesDelegateWithArch
+			FileReference targetFilePath,
+			FileReference projectFilePath,
+			FileReference? unrealProjectFilePath,
+			TargetRules? targetRules,
+			UnrealTargetPlatform[] supportedPlatforms,
+			Func<UnrealTargetPlatform, UnrealTargetConfiguration, TargetRules> createRulesDelegate,
+			Func<UnrealTargetPlatform, UnrealTargetConfiguration, UnrealArch, TargetRules> createRulesDelegateWithArch
 			)
-			: base(SupportedPlatforms)
+			: base(supportedPlatforms)
 		{
-			this.TargetFilePath = TargetFilePath;
-			this.ProjectFilePath = ProjectFilePath;
-			this.UnrealProjectFilePath = UnrealProjectFilePath;
-			this.TargetRules = TargetRules;
-			this.CreateRulesDelegate = CreateRulesDelegate;
-			this.CreateRulesDelegateWithArch = CreateRulesDelegateWithArch;
+			TargetFilePath = targetFilePath;
+			ProjectFilePath = projectFilePath;
+			UnrealProjectFilePath = unrealProjectFilePath;
+			TargetRules = targetRules;
+			CreateRulesDelegate = createRulesDelegate;
+			CreateRulesDelegateWithArch = createRulesDelegateWithArch;
 		}
 	}
 }

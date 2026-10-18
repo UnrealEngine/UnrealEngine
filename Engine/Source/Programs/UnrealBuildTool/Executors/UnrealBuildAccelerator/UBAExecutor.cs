@@ -59,7 +59,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Telemetry event for this executor
 		/// </summary>
-		private TelemetryExecutorEvent? telemetryEvent;
+		private TelemetryExecutorEvent? _telemetryEvent;
 
 		protected override void Dispose(bool disposing)
 		{
@@ -471,13 +471,13 @@ namespace UnrealBuildTool
 
 		internal static int GetDefaultNumParallelProcesses(UnrealBuildAcceleratorConfig config, int maxLocalActions, bool bAllCores, ILogger logger)
 		{
-			double MemoryPerActionBytesComputed = Math.Max(config.MemoryPerActionBytes, MemoryPerActionBytesOverride);
-			if (MemoryPerActionBytesComputed > config.MemoryPerActionBytes)
+			double memoryPerActionBytesComputed = Math.Max(config.MemoryPerActionBytes, MemoryPerActionBytesOverride);
+			if (memoryPerActionBytesComputed > config.MemoryPerActionBytes)
 			{
-				logger.LogInformation("Overriding MemoryPerAction with target-defined value of {Memory} bytes", MemoryPerActionBytesComputed / 1024 / 1024 / 1024);
+				logger.LogInformation("Overriding MemoryPerAction with target-defined value of {Memory} bytes", memoryPerActionBytesComputed / 1024 / 1024 / 1024);
 			}
 
-			return Utils.GetMaxActionsToExecuteInParallel(maxLocalActions, bAllCores ? 1.0f : config.ProcessorCountMultiplier, bAllCores, Convert.ToInt64(MemoryPerActionBytesComputed));
+			return Utils.GetMaxActionsToExecuteInParallel(maxLocalActions, bAllCores ? 1.0f : config.ProcessorCountMultiplier, bAllCores, Convert.ToInt64(memoryPerActionBytesComputed));
 		}
 
 		public void UpdateStatus(uint statusRow, uint statusColumn, string statusText, LogEntryType statusType, string? statusLink)
@@ -692,7 +692,7 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		public override TelemetryExecutorEvent? GetTelemetryEvent() => telemetryEvent;
+		public override TelemetryExecutorEvent? GetTelemetryEvent() => _telemetryEvent;
 
 		public override async Task<bool> ExecuteActionsAsync(IEnumerable<LinkedAction> inputActions, Microsoft.Extensions.Logging.ILogger logger)
 		{
@@ -1074,7 +1074,7 @@ namespace UnrealBuildTool
 
 							string executingHost = info.ExecutingHost ?? "Unknown";
 
-							ProcessFinishedResponse rerun(string error)
+							ProcessFinishedResponse Rerun(string error)
 							{
 								logger.LogInformation("{Description} {StatusDescription} [RemoteExecutor: {ExecutingHost}]: Exited with error code {ExitCode} ({Error}). This action will retry locally", action.CommandDescription, action.StatusDescription, executingHost, exitCode, error);
 								foreach (string line in logLines)
@@ -1092,36 +1092,36 @@ namespace UnrealBuildTool
 							}
 							else if ((uint)exitCode == 0xC0000005)
 							{
-								return rerun("Access violation");
+								return Rerun("Access violation");
 							}
 							else if ((uint)exitCode == 0xC0000409)
 							{
-								return rerun("Stack buffer overflow");
+								return Rerun("Stack buffer overflow");
 							}
 							else if ((uint)exitCode == 0xC0000602)
 							{
-								return rerun("Fail Fast Exception");
+								return Rerun("Fail Fast Exception");
 							}
 							else if (exitCode != 0 && logLines.Any(x => x.Contains(" C1001: ", StringComparison.Ordinal)))
 							{
-								return rerun("C1001");
+								return Rerun("C1001");
 							}
 							else if (exitCode != 0 && logLines.Any(x => x.Contains("clang frontend command failed", StringComparison.Ordinal)))
 							{
-								return rerun("Clang Exception");
+								return Rerun("Clang Exception");
 							}
 							else if (exitCode != 0 && logLines.Any(x => x.Contains("cannot overwrite the original file", StringComparison.Ordinal)))
 							{
 								// We have seen this once on the farm and have no idea how it can happen.
-								return rerun("Cannot overwrite original file");
+								return Rerun("Cannot overwrite original file");
 							}
 							else if (exitCode >= 9000 && exitCode < 10000)
 							{
-								return rerun("UBA error");
+								return Rerun("UBA error");
 							}
 							else if (exitCode != 0 && UBAConfig.bForcedRetryRemote)
 							{
-								return rerun("Force local retry");
+								return Rerun("Force local retry");
 							}
 							additionalDescription = $"[RemoteExecutor: {executingHost}]";
 							++remoteProcessedActions;
@@ -1369,7 +1369,7 @@ namespace UnrealBuildTool
 
 				if (!_cancellationSource.IsCancellationRequested)
 				{
-					telemetryEvent = new TelemetryExecutorUBAEvent(Name, _ubaStartTimeUtc, success, totalActions, succeededActions, failedActions, cacheHitActions, cacheMissActions,
+					_telemetryEvent = new TelemetryExecutorUBAEvent(Name, _ubaStartTimeUtc, success, totalActions, succeededActions, failedActions, cacheHitActions, cacheMissActions,
 						localProcessedActions, remoteProcessedActions,
 						localRetryActions, forcedRetryActions,
 						!UBAConfig.bDisableRemote ? _agentCoordinators.Count : 0, !UBAConfig.bDisableRemote ? _successfulCoordinatorConnections : 0, !UBAConfig.bDisableRemote ? _failedCoordinatorConnections : 0,

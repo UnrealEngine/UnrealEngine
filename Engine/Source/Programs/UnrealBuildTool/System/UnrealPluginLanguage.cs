@@ -522,23 +522,23 @@ namespace UnrealBuildTool
 	class UnrealPluginLanguage
 	{
 		/** The merged XML program to run */
-		private readonly XDocument XDoc;
+		private readonly XDocument _xDoc;
 
 		/** XML namespace */
-		private readonly XNamespace XMLDefaultNameSpace;
-		private readonly Dictionary<string, XNamespace> XMLNameSpaceAliases = [];
-		private readonly string XMLRootDefinition;
+		private readonly XNamespace _xmlDefaultNameSpace;
+		private readonly Dictionary<string, XNamespace> _xmlNameSpaceAliases = [];
+		private readonly string _xmlRootDefinition;
 
-		private UnrealTargetPlatform TargetPlatform;
+		private UnrealTargetPlatform _targetPlatform;
 
 		/** Trace flag to enable debugging */
-		private static bool bGlobalTrace = false;
-		private static bool bGlobalTraceFilename = false;
+		private static bool s_bGlobalTrace = false;
+		private static bool s_bGlobalTraceFilename = false;
 
 		/** Project file reference */
-		private readonly FileReference? ProjectFile;
+		private readonly FileReference? _projectFile;
 
-		private static XDocument XMLDummy = XDocument.Parse("<manifest></manifest>");
+		private static XDocument s_xmlDummy = XDocument.Parse("<manifest></manifest>");
 
 		private class UPLContext
 		{
@@ -554,7 +554,7 @@ namespace UnrealBuildTool
 			public bool bTrace;
 			public bool bTraceFilename;
 
-			public UPLContext(string inFilename, (string UEArch, string NativeArch) Arch, string PluginDir)
+			public UPLContext(string inFilename, (string UEArch, string NativeArch) arch, string pluginDir)
 			{
 				Filename = inFilename;
 
@@ -563,443 +563,443 @@ namespace UnrealBuildTool
 				StringVariables = [];
 				ElementVariables = [];
 
-				if (PluginDir == null || String.IsNullOrEmpty(PluginDir))
+				if (pluginDir == null || String.IsNullOrEmpty(pluginDir))
 				{
-					PluginDir = ".";
+					pluginDir = ".";
 				}
-				StringVariables["PluginDir"] = PluginDir.Replace("\\", "/", StringComparison.Ordinal);
-				StringVariables["AbsPluginDir"] = Path.GetFullPath(PluginDir).Replace("\\", "/", StringComparison.Ordinal);
+				StringVariables["PluginDir"] = pluginDir.Replace("\\", "/", StringComparison.Ordinal);
+				StringVariables["AbsPluginDir"] = Path.GetFullPath(pluginDir).Replace("\\", "/", StringComparison.Ordinal);
 
-				StringVariables["UnrealArch"] = Arch.UEArch;
-				StringVariables["Architecture"] = Arch.NativeArch;
+				StringVariables["UnrealArch"] = arch.UEArch;
+				StringVariables["Architecture"] = arch.NativeArch;
 
 				bTrace = false;
 				bTraceFilename = false;
 			}
 		}
 
-		private readonly UPLContext GlobalContext;
-		private readonly Dictionary<string, UPLContext> Contexts;
-		private int ContextIndex;
+		private readonly UPLContext _globalContext;
+		private readonly Dictionary<string, UPLContext> _contexts;
+		private int _contextIndex;
 #pragma warning disable IDE0044 // Make field readonly - this field appears intended to be mutable.
-		private string? LastError;
+		private string? _lastError;
 #pragma warning restore IDE0044
-		private readonly ILogger Logger;
+		private readonly ILogger _logger;
 
 		// First entry in InXMLNameSpaceAliases will be used as default namespace
-		public UnrealPluginLanguage(FileReference? InProjectFile, List<string> InXMLFiles, List<(string UEArch, string NativeArch)> InArchs, List<AliasedXMLNamespace>? InXMLNameSpaceAliases, UnrealTargetPlatform InTargetPlatform, ILogger InLogger)
+		public UnrealPluginLanguage(FileReference? inProjectFile, List<string> inXMLFiles, List<(string UEArch, string NativeArch)> inArchs, List<AliasedXMLNamespace>? inXMLNameSpaceAliases, UnrealTargetPlatform inTargetPlatform, ILogger inLogger)
 		{
-			ProjectFile = InProjectFile;
-			Logger = InLogger;
+			_projectFile = inProjectFile;
+			_logger = inLogger;
 
-			LastError = null;
+			_lastError = null;
 
-			Contexts = [];
-			GlobalContext = new UPLContext("", ("", ""), "");
-			ContextIndex = 0;
+			_contexts = [];
+			_globalContext = new UPLContext("", ("", ""), "");
+			_contextIndex = 0;
 			
-			if (InXMLNameSpaceAliases != null && InXMLNameSpaceAliases.Count > 0)
+			if (inXMLNameSpaceAliases != null && inXMLNameSpaceAliases.Count > 0)
 			{
-				XMLDefaultNameSpace = InXMLNameSpaceAliases[0].Url;
+				_xmlDefaultNameSpace = inXMLNameSpaceAliases[0].Url;
 
-				StringBuilder RootNamespaces = new();
-				foreach (AliasedXMLNamespace AliasToNamespace in InXMLNameSpaceAliases)
+				StringBuilder rootNamespaces = new();
+				foreach (AliasedXMLNamespace aliasToNamespace in inXMLNameSpaceAliases)
 				{
-					XMLNameSpaceAliases[AliasToNamespace.Alias] = AliasToNamespace.Url;
-					RootNamespaces.AppendFormat("xmlns:{0}=\"{1}\" ", AliasToNamespace.Alias, AliasToNamespace.Url);
+					_xmlNameSpaceAliases[aliasToNamespace.Alias] = aliasToNamespace.Url;
+					rootNamespaces.AppendFormat("xmlns:{0}=\"{1}\" ", aliasToNamespace.Alias, aliasToNamespace.Url);
 				}
 
-				XMLRootDefinition = String.Join(" ", RootNamespaces);
+				_xmlRootDefinition = String.Join(" ", rootNamespaces);
 			}
 			else
 			{
-				XMLDefaultNameSpace = "";
-				XMLRootDefinition = "";
+				_xmlDefaultNameSpace = "";
+				_xmlRootDefinition = "";
 			}
-			TargetPlatform = InTargetPlatform;
+			_targetPlatform = inTargetPlatform;
 
-			string PathPrefix = Path.GetFileName(Directory.GetCurrentDirectory()).Equals("Source", StringComparison.Ordinal) ? ".." : "Engine";
+			string pathPrefix = Path.GetFileName(Directory.GetCurrentDirectory()).Equals("Source", StringComparison.Ordinal) ? ".." : "Engine";
 
-			XDoc = XDocument.Parse("<root " + XMLRootDefinition + "></root>");
-			foreach (string Basename in InXMLFiles)
+			_xDoc = XDocument.Parse("<root " + _xmlRootDefinition + "></root>");
+			foreach (string basename in inXMLFiles)
 			{
-				string Filename = Path.Combine(PathPrefix, Basename.Replace("\\", "/", StringComparison.Ordinal));
-				Logger.LogInformation("UPL: {FileName}", Filename);
-				if (File.Exists(Filename))
+				string filename = Path.Combine(pathPrefix, basename.Replace("\\", "/", StringComparison.Ordinal));
+				_logger.LogInformation("UPL: {FileName}", filename);
+				if (File.Exists(filename))
 				{
-					string PluginDir = Path.GetDirectoryName(Filename)!;
+					string pluginDir = Path.GetDirectoryName(filename)!;
 					try
 					{
-						XDocument MergeDoc = XDocument.Load(Filename, LoadOptions.SetLineInfo);
-						MergeXML(MergeDoc, Filename, PluginDir, InArchs);
+						XDocument mergeDoc = XDocument.Load(filename, LoadOptions.SetLineInfo);
+						MergeXML(mergeDoc, filename, pluginDir, inArchs);
 					}
 					catch (Exception e)
 					{
-						LastError = String.Format("Unreal Plugin file {0} parsing failed! {1}", Filename, e);
-						Logger.LogError("\n{LastError}", LastError);
+						_lastError = String.Format("Unreal Plugin file {0} parsing failed! {1}", filename, e);
+						_logger.LogError("\n{LastError}", _lastError);
 					}
 				}
 				else
 				{
-					LastError = String.Format("Unreal Plugin file {0} missing!", Filename);
-					Logger.LogError("\n{LastError}", LastError);
-					Logger.LogInformation("\nCWD: {Cwd}", Directory.GetCurrentDirectory());
+					_lastError = String.Format("Unreal Plugin file {0} missing!", filename);
+					_logger.LogError("\n{LastError}", _lastError);
+					_logger.LogInformation("\nCWD: {Cwd}", Directory.GetCurrentDirectory());
 				}
 			}
 		}
 
-		public string? GetLastError() { return LastError; }
+		public string? GetLastError() { return _lastError; }
 
-		public static bool GetTrace() { return bGlobalTrace; }
-		public static void SetTrace() { bGlobalTrace = true; }
-		public static void ClearTrace() { bGlobalTrace = false; }
-		public static bool GetTraceFilename() { return bGlobalTraceFilename; }
-		public static void SetTraceFilename() { bGlobalTraceFilename = true; }
-		public static void ClearTraceFilename() { bGlobalTraceFilename = false; }
+		public static bool GetTrace() { return s_bGlobalTrace; }
+		public static void SetTrace() { s_bGlobalTrace = true; }
+		public static void ClearTrace() { s_bGlobalTrace = false; }
+		public static bool GetTraceFilename() { return s_bGlobalTraceFilename; }
+		public static void SetTraceFilename() { s_bGlobalTraceFilename = true; }
+		public static void ClearTraceFilename() { s_bGlobalTraceFilename = false; }
 
 		public string GetUPLHash()
 		{
-			return ContentHash.MD5(XDoc.ToString()).ToString();
+			return ContentHash.MD5(_xDoc.ToString()).ToString();
 		}
 
-		public bool MergeXML(XDocument MergeDoc, string Filename, string PluginDir, List<(string UEArch, string NativeArch)> Archs)
+		public bool MergeXML(XDocument mergeDoc, string filename, string pluginDir, List<(string UEArch, string NativeArch)> archs)
 		{
-			if (MergeDoc == null)
+			if (mergeDoc == null)
 			{
 				return false;
 			}
 
 			// create a context for each architecture
-			ContextIndex++;
-			foreach ((string UEArch, string NativeArch) Arch in Archs)
+			_contextIndex++;
+			foreach ((string UEArch, string NativeArch) arch in archs)
 			{
-				UPLContext Context = new(Filename, Arch, PluginDir);
-				Contexts[Arch.NativeArch + "_" + ContextIndex] = Context;
+				UPLContext context = new(filename, arch, pluginDir);
+				_contexts[arch.NativeArch + "_" + _contextIndex] = context;
 			}
 
 			// line numbers are lost in the merge so add them as an attribute for later tracing of warnings/errors
-			foreach (XElement Element in MergeDoc.Root!.Descendants())
+			foreach (XElement element in mergeDoc.Root!.Descendants())
 			{
-				if (((IXmlLineInfo)Element).HasLineInfo())
+				if (((IXmlLineInfo)element).HasLineInfo())
 				{
-					Element.Add(new XAttribute("__line", ((IXmlLineInfo)Element).LineNumber));
+					element.Add(new XAttribute("__line", ((IXmlLineInfo)element).LineNumber));
 				}
 			}
 
 			// merge in the nodes
-			foreach (XElement Element in MergeDoc.Root!.Elements())
+			foreach (XElement element in mergeDoc.Root!.Elements())
 			{
-				XElement? Parent = XDoc.Root!.Element(Element.Name);
-				if (Parent != null)
+				XElement? parent = _xDoc.Root!.Element(element.Name);
+				if (parent != null)
 				{
-					XElement Entry = new("Context", new XAttribute("index", ContextIndex.ToString()));
-					Entry.Add(Element.Elements());
-					Parent.Add(Entry);
+					XElement entry = new("Context", new XAttribute("index", _contextIndex.ToString()));
+					entry.Add(element.Elements());
+					parent.Add(entry);
 				}
 				else
 				{
-					XElement Entry = new("Context", new XAttribute("index", ContextIndex.ToString()));
-					Entry.Add(Element.Elements());
-					XElement Base = new(Element.Name);
-					Base.Add(Entry);
-					XDoc.Root.Add(Base);
+					XElement entry = new("Context", new XAttribute("index", _contextIndex.ToString()));
+					entry.Add(element.Elements());
+					XElement Base = new(element.Name);
+					Base.Add(entry);
+					_xDoc.Root.Add(Base);
 				}
 			}
 
 			return true;
 		}
 
-		public void SaveXML(string Filename)
+		public void SaveXML(string filename)
 		{
-			XDoc?.Save(Filename);
+			_xDoc?.Save(filename);
 		}
 
-		private static string DumpContext(UPLContext Context)
+		private static string DumpContext(UPLContext context)
 		{
-			StringBuilder Text = new();
-			foreach (KeyValuePair<string, bool> Variable in Context.BoolVariables)
+			StringBuilder text = new();
+			foreach (KeyValuePair<string, bool> variable in context.BoolVariables)
 			{
-				Text.AppendLine(String.Format("\tbool {0} = {1}", Variable.Key, Variable.Value ? "true" : "false"));
+				text.AppendLine(String.Format("\tbool {0} = {1}", variable.Key, variable.Value ? "true" : "false"));
 			}
-			foreach (KeyValuePair<string, int> Variable in Context.IntVariables)
+			foreach (KeyValuePair<string, int> variable in context.IntVariables)
 			{
-				Text.AppendLine(String.Format("\tint {0} = {1}", Variable.Key, Variable.Value));
+				text.AppendLine(String.Format("\tint {0} = {1}", variable.Key, variable.Value));
 			}
-			foreach (KeyValuePair<string, string> Variable in Context.StringVariables)
+			foreach (KeyValuePair<string, string> variable in context.StringVariables)
 			{
-				Text.AppendLine(String.Format("\tstring {0} = {1}", Variable.Key, Variable.Value));
+				text.AppendLine(String.Format("\tstring {0} = {1}", variable.Key, variable.Value));
 			}
-			foreach (KeyValuePair<string, XElement> Variable in Context.ElementVariables)
+			foreach (KeyValuePair<string, XElement> variable in context.ElementVariables)
 			{
-				Text.AppendLine(String.Format("\telement {0} = {1}", Variable.Key, Variable.Value));
+				text.AppendLine(String.Format("\telement {0} = {1}", variable.Key, variable.Value));
 			}
-			return Text.ToString();
+			return text.ToString();
 		}
 
 		public string DumpVariables()
 		{
-			string Result = "Global Context:\n" + DumpContext(GlobalContext);
-			foreach (KeyValuePair<string, UPLContext> Context in Contexts)
+			string result = "Global Context:\n" + DumpContext(_globalContext);
+			foreach (KeyValuePair<string, UPLContext> context in _contexts)
 			{
-				Result += "Context " + Context.Key + ": " + Context.Value.StringVariables["PluginDir"] + "\n" + DumpContext(Context.Value);
+				result += "Context " + context.Key + ": " + context.Value.StringVariables["PluginDir"] + "\n" + DumpContext(context.Value);
 			}
-			return Result;
+			return result;
 		}
 
-		private bool GetCondition(UPLContext Context, XElement Node, string? Condition, out bool Result)
+		private bool GetCondition(UPLContext context, XElement node, string? condition, out bool result)
 		{
-			Result = false;
+			result = false;
 
-			if (Condition == null)
+			if (condition == null)
 			{
 				return false;
 			}
 
-			if (!Context.BoolVariables.TryGetValue(Condition, out Result))
+			if (!context.BoolVariables.TryGetValue(condition, out result))
 			{
-				if (!GlobalContext.BoolVariables.TryGetValue(Condition, out Result))
+				if (!_globalContext.BoolVariables.TryGetValue(condition, out result))
 				{
-					Logger.LogWarning("\nMissing condition '{Condition}' in '{Node}' (skipping instruction)", Condition, TraceNodeString(Context, Node));
+					_logger.LogWarning("\nMissing condition '{Condition}' in '{Node}' (skipping instruction)", condition, TraceNodeString(context, node));
 					return false;
 				}
 			}
 			return true;
 		}
 
-		private string ExpandVariables(UPLContext Context, string InputString)
+		private string ExpandVariables(UPLContext context, string inputString)
 		{
-			string Result = InputString;
-			for (int Idx = Result.IndexOf("$B(", StringComparison.Ordinal); Idx != -1; Idx = Result.IndexOf("$B(", Idx, StringComparison.Ordinal))
+			string result = inputString;
+			for (int idx = result.IndexOf("$B(", StringComparison.Ordinal); idx != -1; idx = result.IndexOf("$B(", idx, StringComparison.Ordinal))
 			{
 				// Find the end of the variable name
-				int EndIdx = Result.IndexOf(')', Idx + 3);
-				if (EndIdx == -1)
+				int endIdx = result.IndexOf(')', idx + 3);
+				if (endIdx == -1)
 				{
 					break;
 				}
 
 				// Extract the variable name from the string
-				string Name = Result.Substring(Idx + 3, EndIdx - (Idx + 3));
+				string name = result.Substring(idx + 3, endIdx - (idx + 3));
 
 				// Find the value for it, either from the dictionary or the environment block
-				bool Value;
-				if (!Context.BoolVariables.TryGetValue(Name, out Value))
+				bool value;
+				if (!context.BoolVariables.TryGetValue(name, out value))
 				{
-					if (!GlobalContext.BoolVariables.TryGetValue(Name, out Value))
+					if (!_globalContext.BoolVariables.TryGetValue(name, out value))
 					{
-						Idx = EndIdx + 1;
+						idx = endIdx + 1;
 						continue;
 					}
 				}
 
 				// Replace the variable, or skip past it
-				Result = Result.Substring(0, Idx) + (Value ? "true" : "false") + Result.Substring(EndIdx + 1);
+				result = result.Substring(0, idx) + (value ? "true" : "false") + result.Substring(endIdx + 1);
 			}
-			for (int Idx = Result.IndexOf("$I(", StringComparison.Ordinal); Idx != -1; Idx = Result.IndexOf("$I(", Idx, StringComparison.Ordinal))
+			for (int idx = result.IndexOf("$I(", StringComparison.Ordinal); idx != -1; idx = result.IndexOf("$I(", idx, StringComparison.Ordinal))
 			{
 				// Find the end of the variable name
-				int EndIdx = Result.IndexOf(')', Idx + 3);
-				if (EndIdx == -1)
+				int endIdx = result.IndexOf(')', idx + 3);
+				if (endIdx == -1)
 				{
 					break;
 				}
 
 				// Extract the variable name from the string
-				string Name = Result.Substring(Idx + 3, EndIdx - (Idx + 3));
+				string name = result.Substring(idx + 3, endIdx - (idx + 3));
 
 				// Find the value for it, either from the dictionary or the environment block
-				int Value;
-				if (!Context.IntVariables.TryGetValue(Name, out Value))
+				int value;
+				if (!context.IntVariables.TryGetValue(name, out value))
 				{
-					if (!GlobalContext.IntVariables.TryGetValue(Name, out Value))
+					if (!_globalContext.IntVariables.TryGetValue(name, out value))
 					{
-						Idx = EndIdx + 1;
+						idx = endIdx + 1;
 						continue;
 					}
 				}
 
 				// Replace the variable, or skip past it
-				Result = Result.Substring(0, Idx) + Value.ToString() + Result.Substring(EndIdx + 1);
+				result = result.Substring(0, idx) + value.ToString() + result.Substring(endIdx + 1);
 			}
-			for (int Idx = Result.IndexOf("$S(", StringComparison.Ordinal); Idx != -1; Idx = Result.IndexOf("$S(", Idx, StringComparison.Ordinal))
+			for (int idx = result.IndexOf("$S(", StringComparison.Ordinal); idx != -1; idx = result.IndexOf("$S(", idx, StringComparison.Ordinal))
 			{
 				// Find the end of the variable name
-				int EndIdx = Result.IndexOf(')', Idx + 3);
-				if (EndIdx == -1)
+				int endIdx = result.IndexOf(')', idx + 3);
+				if (endIdx == -1)
 				{
 					break;
 				}
 
 				// Extract the variable name from the string
-				string Name = Result.Substring(Idx + 3, EndIdx - (Idx + 3));
+				string name = result.Substring(idx + 3, endIdx - (idx + 3));
 
 				// Find the value for it, either from the dictionary or the environment block
-				string? Value;
-				if (!Context.StringVariables.TryGetValue(Name, out Value))
+				string? value;
+				if (!context.StringVariables.TryGetValue(name, out value))
 				{
-					if (!GlobalContext.StringVariables.TryGetValue(Name, out Value))
+					if (!_globalContext.StringVariables.TryGetValue(name, out value))
 					{
-						Idx = EndIdx + 1;
+						idx = endIdx + 1;
 						continue;
 					}
 				}
 
 				// Replace the variable, or skip past it
-				Result = Result.Substring(0, Idx) + Value + Result.Substring(EndIdx + 1);
+				result = result.Substring(0, idx) + value + result.Substring(endIdx + 1);
 			}
-			for (int Idx = Result.IndexOf("$E(", StringComparison.Ordinal); Idx != -1; Idx = Result.IndexOf("$E(", Idx, StringComparison.Ordinal))
+			for (int idx = result.IndexOf("$E(", StringComparison.Ordinal); idx != -1; idx = result.IndexOf("$E(", idx, StringComparison.Ordinal))
 			{
 				// Find the end of the variable name
-				int EndIdx = Result.IndexOf(')', Idx + 3);
-				if (EndIdx == -1)
+				int endIdx = result.IndexOf(')', idx + 3);
+				if (endIdx == -1)
 				{
 					break;
 				}
 
 				// Extract the variable name from the string
-				string Name = Result.Substring(Idx + 3, EndIdx - (Idx + 3));
+				string name = result.Substring(idx + 3, endIdx - (idx + 3));
 
 				// Find the value for it, either from the dictionary or the environment block
-				XElement? Value;
-				if (!Context.ElementVariables.TryGetValue(Name, out Value))
+				XElement? value;
+				if (!context.ElementVariables.TryGetValue(name, out value))
 				{
-					if (!GlobalContext.ElementVariables.TryGetValue(Name, out Value))
+					if (!_globalContext.ElementVariables.TryGetValue(name, out value))
 					{
-						Idx = EndIdx + 1;
+						idx = endIdx + 1;
 						continue;
 					}
 				}
 
 				// Replace the variable, or skip past it
-				Result = Result.Substring(0, Idx) + Value + Result.Substring(EndIdx + 1);
+				result = result.Substring(0, idx) + value + result.Substring(endIdx + 1);
 			}
-			return Result;
+			return result;
 		}
 
-		private static string TraceNodeString(UPLContext Context, XElement Node, bool ShowFilename = true)
+		private static string TraceNodeString(UPLContext context, XElement node, bool showFilename = true)
 		{
-			XAttribute? LineAttrib = null;
-			string Result = Node.Name.ToString();
-			foreach (XAttribute Attrib in Node.Attributes())
+			XAttribute? lineAttrib = null;
+			string result = node.Name.ToString();
+			foreach (XAttribute attrib in node.Attributes())
 			{
-				string AttribStr = Attrib.ToString();
-				if (AttribStr.StartsWith("__line=", StringComparison.Ordinal))
+				string attribStr = attrib.ToString();
+				if (attribStr.StartsWith("__line=", StringComparison.Ordinal))
 				{
-					LineAttrib = Attrib;
+					lineAttrib = attrib;
 				}
 				else
 				{
-					Result += " " + AttribStr;
+					result += " " + attribStr;
 				}
 			}
 
-			if (ShowFilename)
+			if (showFilename)
 			{
-				Result += ", File: " + Context.Filename;
+				result += ", File: " + context.Filename;
 			}
-			if (LineAttrib != null)
+			if (lineAttrib != null)
 			{
-				Result += ", Line: " + LineAttrib.Value;
+				result += ", Line: " + lineAttrib.Value;
 			}
 
-			return Result;
+			return result;
 		}
 
-		private static bool StringToBool(string? Input)
+		private static bool StringToBool(string? input)
 		{
-			if (Input == null)
+			if (input == null)
 			{
 				return false;
 			}
 			return !(
-				Input.Equals("0", StringComparison.OrdinalIgnoreCase) ||
-				Input.Equals("false", StringComparison.OrdinalIgnoreCase) ||
-				Input.Equals("off", StringComparison.OrdinalIgnoreCase) ||
-				Input.Equals("no", StringComparison.OrdinalIgnoreCase)
+				input.Equals("0", StringComparison.OrdinalIgnoreCase) ||
+				input.Equals("false", StringComparison.OrdinalIgnoreCase) ||
+				input.Equals("off", StringComparison.OrdinalIgnoreCase) ||
+				input.Equals("no", StringComparison.OrdinalIgnoreCase)
 			);
 		}
 
-		private int StringToInt(UPLContext Context, XElement Node, string? Input)
+		private int StringToInt(UPLContext context, XElement node, string? input)
 		{
-			if (!Int32.TryParse(Input, out int Result))
+			if (!Int32.TryParse(input, out int result))
 			{
-				Logger.LogWarning("\nInvalid integer '{Input}' in '{Node}' (defaulting to 0)", Input, TraceNodeString(Context, Node));
+				_logger.LogWarning("\nInvalid integer '{Input}' in '{Node}' (defaulting to 0)", input, TraceNodeString(context, node));
 			}
-			return Result;
+			return result;
 		}
 
-		[return: NotNullIfNotNull(nameof(Fallback))]
-		private string? GetAttribute(UPLContext Context, XElement Node, string AttributeName, bool bExpand = true, bool bRequired = true, string? Fallback = null)
+		[return: NotNullIfNotNull(nameof(fallback))]
+		private string? GetAttribute(UPLContext context, XElement node, string attributeName, bool bExpand = true, bool bRequired = true, string? fallback = null)
 		{
-			XAttribute? Attribute = Node.Attribute(AttributeName);
-			if (Attribute == null)
-			{
-				if (bRequired)
-				{
-					Logger.LogWarning("\nMissing attribute '{Attribute}' in '{Node}' (skipping instruction)", AttributeName, TraceNodeString(Context, Node));
-				}
-				return Fallback;
-			}
-			string Result = Attribute.Value;
-			return bExpand ? ExpandVariables(Context, Result) : Result;
-		}
-
-		[return: NotNullIfNotNull(nameof(Fallback))]
-		private string? GetAttributeWithNamespace(UPLContext Context, XElement Node, XNamespace Namespace, string AttributeName, bool bExpand = true, bool bRequired = true, string? Fallback = null)
-		{
-			XAttribute? Attribute = Node.Attribute(Namespace + AttributeName);
-			if (Attribute == null)
+			XAttribute? attribute = node.Attribute(attributeName);
+			if (attribute == null)
 			{
 				if (bRequired)
 				{
-					Logger.LogWarning("\nMissing attribute '{Attribute}' in '{Node}' (skipping instruction)", AttributeName, TraceNodeString(Context, Node));
+					_logger.LogWarning("\nMissing attribute '{Attribute}' in '{Node}' (skipping instruction)", attributeName, TraceNodeString(context, node));
 				}
-				return Fallback;
+				return fallback;
 			}
-			string Result = Attribute.Value;
-			return bExpand ? ExpandVariables(Context, Result) : Result;
+			string result = attribute.Value;
+			return bExpand ? ExpandVariables(context, result) : result;
 		}
 
-		private static Dictionary<string, ConfigCacheIni_UPL>? ConfigCache = null;
+		[return: NotNullIfNotNull(nameof(fallback))]
+		private string? GetAttributeWithNamespace(UPLContext context, XElement node, XNamespace Namespace, string attributeName, bool bExpand = true, bool bRequired = true, string? fallback = null)
+		{
+			XAttribute? attribute = node.Attribute(Namespace + attributeName);
+			if (attribute == null)
+			{
+				if (bRequired)
+				{
+					_logger.LogWarning("\nMissing attribute '{Attribute}' in '{Node}' (skipping instruction)", attributeName, TraceNodeString(context, node));
+				}
+				return fallback;
+			}
+			string result = attribute.Value;
+			return bExpand ? ExpandVariables(context, result) : result;
+		}
+
+		private static Dictionary<string, ConfigCacheIni_UPL>? s_configCache = null;
 
 		private ConfigCacheIni_UPL GetConfigCacheIni_UPL(string baseIniName)
 		{
-			ConfigCache ??= [];
-			if (!ConfigCache.TryGetValue(baseIniName, out ConfigCacheIni_UPL? config))
+			s_configCache ??= [];
+			if (!s_configCache.TryGetValue(baseIniName, out ConfigCacheIni_UPL? config))
 			{
 				// note: use our own ConfigCacheIni since EngineConfiguration.cs only parses RequiredSections!
-				config = ConfigCacheIni_UPL.CreateConfigCacheIni_UPL(TargetPlatform, baseIniName, DirectoryReference.FromFile(ProjectFile), Logger);
-				ConfigCache.Add(baseIniName, config);
+				config = ConfigCacheIni_UPL.CreateConfigCacheIni_UPL(_targetPlatform, baseIniName, DirectoryReference.FromFile(_projectFile), _logger);
+				s_configCache.Add(baseIniName, config);
 			}
 			return config;
 		}
 
-		private static bool FilesAreDifferent(string SourceFilename, string DestFilename, ILogger Logger)
+		private static bool FilesAreDifferent(string sourceFilename, string destFilename, ILogger logger)
 		{
 			// source must exist
-			FileInfo SourceInfo = new(SourceFilename);
-			if (!SourceInfo.Exists)
+			FileInfo sourceInfo = new(sourceFilename);
+			if (!sourceInfo.Exists)
 			{
-				Logger.LogInformation("File {SourceFilename} does not exist", SourceFilename);
+				logger.LogInformation("File {SourceFilename} does not exist", sourceFilename);
 				return false;
 			}
 
 			// different if destination doesn't exist
-			FileInfo DestInfo = new(DestFilename);
-			if (!DestInfo.Exists)
+			FileInfo destInfo = new(destFilename);
+			if (!destInfo.Exists)
 			{
 				return true;
 			}
 
 			// file lengths differ?
-			if (SourceInfo.Length != DestInfo.Length)
+			if (sourceInfo.Length != destInfo.Length)
 			{
 				return true;
 			}
 
 			// validate timestamps
-			TimeSpan Diff = DestInfo.LastWriteTimeUtc - SourceInfo.LastWriteTimeUtc;
-			if (Diff.TotalSeconds < -1 || Diff.TotalSeconds > 1)
+			TimeSpan diff = destInfo.LastWriteTimeUtc - sourceInfo.LastWriteTimeUtc;
+			if (diff.TotalSeconds < -1 || diff.TotalSeconds > 1)
 			{
 				return true;
 			}
@@ -1008,75 +1008,75 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		private static void CopyFileDirectory(string SourceDir, string DestDir, ILogger Logger, bool bForce = false)
+		private static void CopyFileDirectory(string sourceDir, string destDir, ILogger logger, bool bForce = false)
 		{
-			if (!Directory.Exists(SourceDir))
+			if (!Directory.Exists(sourceDir))
 			{
 				return;
 			}
 
-			string[] Files = Directory.GetFiles(SourceDir, "*.*", SearchOption.AllDirectories);
-			foreach (string Filename in Files)
+			string[] files = Directory.GetFiles(sourceDir, "*.*", SearchOption.AllDirectories);
+			foreach (string filename in files)
 			{
 				// make the dst filename with the same structure as it was in SourceDir
-				string DestFilename = Path.Combine(DestDir, Utils.MakePathRelativeTo(Filename, SourceDir));
+				string destFilename = Path.Combine(destDir, Utils.MakePathRelativeTo(filename, sourceDir));
 
-				if (bForce || FilesAreDifferent(Filename, DestFilename, Logger))
+				if (bForce || FilesAreDifferent(filename, destFilename, logger))
 				{
-					if (File.Exists(DestFilename))
+					if (File.Exists(destFilename))
 					{
-						File.SetAttributes(DestFilename, FileAttributes.Normal);
-						File.Delete(DestFilename);
+						File.SetAttributes(destFilename, FileAttributes.Normal);
+						File.Delete(destFilename);
 					}
 
 					// make the subdirectory if needed
-					string DestSubdir = Path.GetDirectoryName(DestFilename)!;
-					if (!Directory.Exists(DestSubdir))
+					string destSubdir = Path.GetDirectoryName(destFilename)!;
+					if (!Directory.Exists(destSubdir))
 					{
-						Directory.CreateDirectory(DestSubdir);
+						Directory.CreateDirectory(destSubdir);
 					}
 
-					File.Copy(Filename, DestFilename);
+					File.Copy(filename, destFilename);
 
 					// remove any read only flags and keep timestamp
-					FileInfo DestFileInfo = new(DestFilename);
-					DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
-					File.SetLastWriteTimeUtc(DestFilename, File.GetLastWriteTimeUtc(Filename));
+					FileInfo destFileInfo = new(destFilename);
+					destFileInfo.Attributes &= ~FileAttributes.ReadOnly;
+					File.SetLastWriteTimeUtc(destFilename, File.GetLastWriteTimeUtc(filename));
 				}
 			}
 		}
 
-		private static void DeleteFiles(string Filespec, bool Recursive, ILogger Logger)
+		private static void DeleteFiles(string filespec, bool recursive, ILogger logger)
 		{
-			string BaseDir = Path.GetDirectoryName(Filespec)!;
-			string Mask = Path.GetFileName(Filespec);
+			string baseDir = Path.GetDirectoryName(filespec)!;
+			string mask = Path.GetFileName(filespec);
 
-			if (!Directory.Exists(BaseDir))
+			if (!Directory.Exists(baseDir))
 			{
 				return;
 			}
 
-			string[] Files = Directory.GetFiles(BaseDir, Mask, Recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly);
-			foreach (string Filename in Files)
+			string[] files = Directory.GetFiles(baseDir, mask, recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly);
+			foreach (string filename in files)
 			{
-				File.SetAttributes(Filename, FileAttributes.Normal);
-				File.Delete(Filename);
-				Logger.LogInformation("\nDeleted file {Filename}", Filename);
+				File.SetAttributes(filename, FileAttributes.Normal);
+				File.Delete(filename);
+				logger.LogInformation("\nDeleted file {Filename}", filename);
 			}
 		}
 
-		XNamespace? TrimNamespaceAliasFromName(ref string Name)
+		XNamespace? TrimNamespaceAliasFromName(ref string name)
 		{
-			int Index = Name.IndexOf(':', StringComparison.Ordinal);
-			if (Index >= 0)
+			int index = name.IndexOf(':', StringComparison.Ordinal);
+			if (index >= 0)
 			{
 				XNamespace? Namespace;
-				string NamespaceAlias = Name.Substring(0, Index);
-				if (!XMLNameSpaceAliases.TryGetValue(NamespaceAlias, out Namespace))
+				string namespaceAlias = name.Substring(0, index);
+				if (!_xmlNameSpaceAliases.TryGetValue(namespaceAlias, out Namespace))
 				{
-					Namespace = XMLDefaultNameSpace;
+					Namespace = _xmlDefaultNameSpace;
 				}
-				Name = Name.Substring(Index + 1);
+				name = name.Substring(index + 1);
 				return Namespace;
 			}
 			else
@@ -1084,100 +1084,100 @@ namespace UnrealBuildTool
 				return null;
 			}
 		}
-		private void AddAttribute(XElement Element, string Name, string Value)
+		private void AddAttribute(XElement element, string name, string value)
 		{
-			XNamespace? XMLNameSpace = TrimNamespaceAliasFromName(ref Name);
-			XAttribute? Attribute = Element.Attribute(XMLNameSpace != null? XMLNameSpace + Name : Name);
+			XNamespace? xmlNameSpace = TrimNamespaceAliasFromName(ref name);
+			XAttribute? attribute = element.Attribute(xmlNameSpace != null? xmlNameSpace + name : name);
 
-			if (Attribute != null)
+			if (attribute != null)
 			{
-				Attribute.SetValue(Value);
+				attribute.SetValue(value);
 			}
 			else
 			{
-				Element.Add(new XAttribute(XMLNameSpace != null ? XMLNameSpace + Name : Name, Value));
+				element.Add(new XAttribute(xmlNameSpace != null ? xmlNameSpace + name : name, value));
 			}
 		}
 
-		private void RemoveAttribute(XElement Element, string Name)
+		private void RemoveAttribute(XElement element, string name)
 		{
-			XNamespace? XMLNameSpace = TrimNamespaceAliasFromName(ref Name);
-			XAttribute? Attribute = Element.Attribute(XMLNameSpace != null ? XMLNameSpace + Name : Name);
+			XNamespace? xmlNameSpace = TrimNamespaceAliasFromName(ref name);
+			XAttribute? attribute = element.Attribute(xmlNameSpace != null ? xmlNameSpace + name : name);
 
-			Attribute?.Remove();
+			attribute?.Remove();
 		}
 
-		private static void AddElements(XElement Target, XElement Source)
+		private static void AddElements(XElement target, XElement source)
 		{
-			if (Source.HasElements)
+			if (source.HasElements)
 			{
-				foreach (XElement Index in Source.Elements())
+				foreach (XElement index in source.Elements())
 				{
 					//					if (Target.Element(Index.Name) == null)
 					{
-						Target.Add(Index);
+						target.Add(index);
 					}
 				}
 			}
 		}
 
-		public string ProcessPluginNode(string Architecture, string NodeName, string Input)
+		public string ProcessPluginNode(string architecture, string nodeName, string input)
 		{
-			return ProcessPluginNode(Architecture, NodeName, Input, ref XMLDummy);
+			return ProcessPluginNode(architecture, nodeName, input, ref s_xmlDummy);
 		}
 
 		[SuppressMessage("Maintainability", "CA1505:Avoid unmaintainable code", Justification = "@TODO Refactor into smaller methods")]
-		public string ProcessPluginNode(string Architecture, string NodeName, string Input, ref XDocument XMLWork)
+		public string ProcessPluginNode(string architecture, string nodeName, string input, ref XDocument xmlWork)
 		{
 			// add all instructions to execution list
-			Stack<XElement> ExecutionStack = new();
-			XElement? StartNode = XDoc.Root!.Element(NodeName);
-			if (StartNode != null)
+			Stack<XElement> executionStack = new();
+			XElement? startNode = _xDoc.Root!.Element(nodeName);
+			if (startNode != null)
 			{
-				foreach (XElement Instruction in StartNode.Elements().Reverse())
+				foreach (XElement instruction in startNode.Elements().Reverse())
 				{
-					ExecutionStack.Push(Instruction);
+					executionStack.Push(instruction);
 				}
 			}
 
-			if (ExecutionStack.Count == 0)
+			if (executionStack.Count == 0)
 			{
-				return Input;
+				return input;
 			}
 
-			Stack<UPLContext> ContextStack = new();
-			UPLContext CurrentContext = GlobalContext;
+			Stack<UPLContext> contextStack = new();
+			UPLContext currentContext = _globalContext;
 
 			// update Output in global context
-			GlobalContext.StringVariables["Output"] = Input;
+			_globalContext.StringVariables["Output"] = input;
 
-			Stack<XElement> ElementStack = new();
-			XElement CurrentElement = XMLWork.Elements().First();
+			Stack<XElement> elementStack = new();
+			XElement currentElement = xmlWork.Elements().First();
 
 			// run the instructions
-			while (ExecutionStack.Count > 0)
+			while (executionStack.Count > 0)
 			{
-				XElement Node = ExecutionStack.Pop();
-				if (bGlobalTrace || CurrentContext.bTrace)
+				XElement node = executionStack.Pop();
+				if (s_bGlobalTrace || currentContext.bTrace)
 				{
-					Logger.LogInformation("Execute: '{Node}'", TraceNodeString(CurrentContext, Node, bGlobalTraceFilename || CurrentContext.bTraceFilename));
+					_logger.LogInformation("Execute: '{Node}'", TraceNodeString(currentContext, node, s_bGlobalTraceFilename || currentContext.bTraceFilename));
 				}
-				switch (Node.Name.ToString())
+				switch (node.Name.ToString())
 				{
 					case "trace":
 						{
-							string? TraceFilename = GetAttribute(CurrentContext, Node, "filename");
-							if (TraceFilename != null)
+							string? traceFilename = GetAttribute(currentContext, node, "filename");
+							if (traceFilename != null)
 							{
-								CurrentContext.bTraceFilename = StringToBool(TraceFilename);
+								currentContext.bTraceFilename = StringToBool(traceFilename);
 							}
-							string? Enable = GetAttribute(CurrentContext, Node, "enable");
-							if (Enable != null)
+							string? enable = GetAttribute(currentContext, node, "enable");
+							if (enable != null)
 							{
-								CurrentContext.bTrace = StringToBool(Enable);
-								if (!bGlobalTrace && CurrentContext.bTrace)
+								currentContext.bTrace = StringToBool(enable);
+								if (!s_bGlobalTrace && currentContext.bTrace)
 								{
-									Logger.LogInformation("Context: '{Context}' using Architecture='{Arch}', NodeName='{NodeName}', Input='{Input}'", CurrentContext.StringVariables["PluginDir"], Architecture, NodeName, Input);
+									_logger.LogInformation("Context: '{Context}' using Architecture='{Arch}', NodeName='{NodeName}', Input='{Input}'", currentContext.StringVariables["PluginDir"], architecture, nodeName, input);
 								}
 							}
 						}
@@ -1185,52 +1185,52 @@ namespace UnrealBuildTool
 
 					case "dumpvars":
 						{
-							if (!bGlobalTrace && !CurrentContext.bTrace)
+							if (!s_bGlobalTrace && !currentContext.bTrace)
 							{
-								Logger.LogInformation("Context: '{Context}' using Architecture='{Arch}', NodeName='{NodeName}', Input='{Input}'", CurrentContext.StringVariables["PluginDir"], Architecture, NodeName, Input);
+								_logger.LogInformation("Context: '{Context}' using Architecture='{Arch}', NodeName='{NodeName}', Input='{Input}'", currentContext.StringVariables["PluginDir"], architecture, nodeName, input);
 							}
-							Logger.LogInformation("Variables:\n{Variables}", DumpContext(CurrentContext));
+							_logger.LogInformation("Variables:\n{Variables}", DumpContext(currentContext));
 						}
 						break;
 
 					case "Context":
 						{
-							ContextStack.Push(CurrentContext);
-							string? index = GetAttribute(CurrentContext, Node, "index");
-							CurrentContext = Contexts[Architecture + "_" + index];
-							ExecutionStack.Push(new XElement("PopContext"));
-							foreach (XElement instruction in Node.Elements().Reverse())
+							contextStack.Push(currentContext);
+							string? index = GetAttribute(currentContext, node, "index");
+							currentContext = _contexts[architecture + "_" + index];
+							executionStack.Push(new XElement("PopContext"));
+							foreach (XElement instruction in node.Elements().Reverse())
 							{
-								ExecutionStack.Push(instruction);
+								executionStack.Push(instruction);
 							}
 
-							if (bGlobalTrace || CurrentContext.bTrace)
+							if (s_bGlobalTrace || currentContext.bTrace)
 							{
-								Logger.LogInformation("Context: '{Context}' using Architecture='{Arch}', NodeName='{NodeName}', Input='{Input}'", CurrentContext.StringVariables["PluginDir"], Architecture, NodeName, Input);
+								_logger.LogInformation("Context: '{Context}' using Architecture='{Arch}', NodeName='{NodeName}', Input='{Input}'", currentContext.StringVariables["PluginDir"], architecture, nodeName, input);
 							}
 						}
 						break;
 
 					case "PopContext":
 						{
-							CurrentContext = ContextStack.Pop();
+							currentContext = contextStack.Pop();
 						}
 						break;
 
 					case "PopElement":
 						{
-							CurrentElement = ElementStack.Pop();
+							currentElement = elementStack.Pop();
 						}
 						break;
 
 					case "isArch":
 						{
-							string? arch = GetAttribute(CurrentContext, Node, "arch");
-							if (arch != null && arch.Equals(Architecture, StringComparison.Ordinal))
+							string? arch = GetAttribute(currentContext, node, "arch");
+							if (arch != null && arch.Equals(architecture, StringComparison.Ordinal))
 							{
-								foreach (XElement instruction in Node.Elements().Reverse())
+								foreach (XElement instruction in node.Elements().Reverse())
 								{
-									ExecutionStack.Push(instruction);
+									executionStack.Push(instruction);
 								}
 							}
 						}
@@ -1238,13 +1238,13 @@ namespace UnrealBuildTool
 
 					case "isDistribution":
 						{
-							if (GetCondition(CurrentContext, Node, "Distribution", out bool Result))
+							if (GetCondition(currentContext, node, "Distribution", out bool result))
 							{
-								if (Result)
+								if (result)
 								{
-									foreach (XElement Instruction in Node.Elements().Reverse())
+									foreach (XElement instruction in node.Elements().Reverse())
 									{
-										ExecutionStack.Push(Instruction);
+										executionStack.Push(instruction);
 									}
 								}
 							}
@@ -1253,15 +1253,15 @@ namespace UnrealBuildTool
 
 					case "if":
 						{
-							bool Result;
-							if (GetCondition(CurrentContext, Node, GetAttribute(CurrentContext, Node, "condition"), out Result))
+							bool result;
+							if (GetCondition(currentContext, node, GetAttribute(currentContext, node, "condition"), out result))
 							{
-								XElement? ResultNode = Node.Element(Result ? "true" : "false");
-								if (ResultNode != null)
+								XElement? resultNode = node.Element(result ? "true" : "false");
+								if (resultNode != null)
 								{
-									foreach (XElement Instruction in ResultNode.Elements().Reverse())
+									foreach (XElement instruction in resultNode.Elements().Reverse())
 									{
-										ExecutionStack.Push(Instruction);
+										executionStack.Push(instruction);
 									}
 								}
 							}
@@ -1270,18 +1270,18 @@ namespace UnrealBuildTool
 
 					case "while":
 						{
-							bool Result;
-							if (GetCondition(CurrentContext, Node, GetAttribute(CurrentContext, Node, "condition"), out Result))
+							bool result;
+							if (GetCondition(currentContext, node, GetAttribute(currentContext, node, "condition"), out result))
 							{
-								if (Result)
+								if (result)
 								{
-									IEnumerable<XElement> ResultNode = Node.Elements();
-									if (ResultNode != null)
+									IEnumerable<XElement> resultNode = node.Elements();
+									if (resultNode != null)
 									{
-										ExecutionStack.Push(Node);
-										foreach (XElement Instruction in ResultNode.Reverse())
+										executionStack.Push(node);
+										foreach (XElement instruction in resultNode.Reverse())
 										{
-											ExecutionStack.Push(Instruction);
+											executionStack.Push(instruction);
 										}
 									}
 								}
@@ -1291,9 +1291,9 @@ namespace UnrealBuildTool
 
 					case "return":
 						{
-							while (ExecutionStack.Count > 0)
+							while (executionStack.Count > 0)
 							{
-								ExecutionStack.Pop();
+								executionStack.Pop();
 							}
 						}
 						break;
@@ -1301,10 +1301,10 @@ namespace UnrealBuildTool
 					case "break":
 						{
 							// remove up to while (or acts like a return if outside by removing everything)
-							while (ExecutionStack.Count > 0)
+							while (executionStack.Count > 0)
 							{
-								Node = ExecutionStack.Pop();
-								if (Node.Name.ToString().Equals("while", StringComparison.Ordinal))
+								node = executionStack.Pop();
+								if (node.Name.ToString().Equals("while", StringComparison.Ordinal))
 								{
 									break;
 								}
@@ -1315,12 +1315,12 @@ namespace UnrealBuildTool
 					case "continue":
 						{
 							// remove up to while (or acts like a return if outside by removing everything)
-							while (ExecutionStack.Count > 0)
+							while (executionStack.Count > 0)
 							{
-								Node = ExecutionStack.Pop();
-								if (Node.Name.ToString().Equals("while", StringComparison.Ordinal))
+								node = executionStack.Pop();
+								if (node.Name.ToString().Equals("while", StringComparison.Ordinal))
 								{
-									ExecutionStack.Push(Node);
+									executionStack.Push(node);
 									break;
 								}
 							}
@@ -1329,64 +1329,64 @@ namespace UnrealBuildTool
 
 					case "log":
 						{
-							string? Text = GetAttribute(CurrentContext, Node, "text");
-							if (Text != null)
+							string? text = GetAttribute(currentContext, node, "text");
+							if (text != null)
 							{
-								Logger.LogInformation("{Message}", Text);
+								_logger.LogInformation("{Message}", text);
 							}
 						}
 						break;
 
 					case "loopElements":
 						{
-							string? Tag = GetAttribute(CurrentContext, Node, "tag");
-							ElementStack.Push(CurrentElement);
-							ExecutionStack.Push(new XElement("PopElement"));
-							IEnumerable<XElement> WorkList = (Tag == "$") ? CurrentElement.Elements().Reverse() : CurrentElement.Descendants(Tag).Reverse();
-							foreach (XElement WorkNode in WorkList)
+							string? tag = GetAttribute(currentContext, node, "tag");
+							elementStack.Push(currentElement);
+							executionStack.Push(new XElement("PopElement"));
+							IEnumerable<XElement> workList = (tag == "$") ? currentElement.Elements().Reverse() : currentElement.Descendants(tag).Reverse();
+							foreach (XElement workNode in workList)
 							{
-								foreach (XElement Instruction in Node.Elements().Reverse())
+								foreach (XElement instruction in node.Elements().Reverse())
 								{
-									ExecutionStack.Push(Instruction);
+									executionStack.Push(instruction);
 								}
-								ElementStack.Push(WorkNode);
-								ExecutionStack.Push(new XElement("PopElement"));
+								elementStack.Push(workNode);
+								executionStack.Push(new XElement("PopElement"));
 							}
 						}
 						break;
 
 					case "addAttribute":
 						{
-							string? Tag = GetAttribute(CurrentContext, Node, "tag");
-							string? Name = GetAttribute(CurrentContext, Node, "name");
-							string? Value = GetAttribute(CurrentContext, Node, "value");
-							if (Tag != null && Name != null && Value != null)
+							string? tag = GetAttribute(currentContext, node, "tag");
+							string? name = GetAttribute(currentContext, node, "name");
+							string? value = GetAttribute(currentContext, node, "value");
+							if (tag != null && name != null && value != null)
 							{
-								if (Tag.StartsWith('$'))
+								if (tag.StartsWith('$'))
 								{
-									XElement? Target = CurrentElement;
-									if (Tag.Length > 1)
+									XElement? target = currentElement;
+									if (tag.Length > 1)
 									{
-										if (!CurrentContext.ElementVariables.TryGetValue(Tag.Substring(1), out Target))
+										if (!currentContext.ElementVariables.TryGetValue(tag.Substring(1), out target))
 										{
-											if (!GlobalContext.ElementVariables.TryGetValue(Tag.Substring(1), out Target))
+											if (!_globalContext.ElementVariables.TryGetValue(tag.Substring(1), out target))
 											{
-												Logger.LogWarning("Missing element variable '{Tag}' in '{Node}' (skipping instruction)", Tag, TraceNodeString(CurrentContext, Node));
+												_logger.LogWarning("Missing element variable '{Tag}' in '{Node}' (skipping instruction)", tag, TraceNodeString(currentContext, node));
 												continue;
 											}
 										}
 									}
-									AddAttribute(Target!, Name, Value);
+									AddAttribute(target!, name, value);
 								}
 								else
 								{
-									if (CurrentElement.Name.ToString().Equals(Tag, StringComparison.Ordinal))
+									if (currentElement.Name.ToString().Equals(tag, StringComparison.Ordinal))
 									{
-										AddAttribute(CurrentElement, Name, Value);
+										AddAttribute(currentElement, name, value);
 									}
-									foreach (XElement WorkNode in CurrentElement.Descendants(Tag))
+									foreach (XElement workNode in currentElement.Descendants(tag))
 									{
-										AddAttribute(WorkNode, Name, Value);
+										AddAttribute(workNode, name, value);
 									}
 								}
 							}
@@ -1395,35 +1395,35 @@ namespace UnrealBuildTool
 
 					case "removeAttribute":
 						{
-							string? Tag = GetAttribute(CurrentContext, Node, "tag");
-							string? Name = GetAttribute(CurrentContext, Node, "name");
-							if (Tag != null && Name != null)
+							string? tag = GetAttribute(currentContext, node, "tag");
+							string? name = GetAttribute(currentContext, node, "name");
+							if (tag != null && name != null)
 							{
-								if (Tag.StartsWith('$'))
+								if (tag.StartsWith('$'))
 								{
-									XElement? Target = CurrentElement;
-									if (Tag.Length > 1)
+									XElement? target = currentElement;
+									if (tag.Length > 1)
 									{
-										if (!CurrentContext.ElementVariables.TryGetValue(Tag.Substring(1), out Target))
+										if (!currentContext.ElementVariables.TryGetValue(tag.Substring(1), out target))
 										{
-											if (!GlobalContext.ElementVariables.TryGetValue(Tag.Substring(1), out Target))
+											if (!_globalContext.ElementVariables.TryGetValue(tag.Substring(1), out target))
 											{
-												Logger.LogInformation("\nMissing element variable '{Tag}' in '{Node}' (skipping instruction)", Tag, TraceNodeString(CurrentContext, Node));
+												_logger.LogInformation("\nMissing element variable '{Tag}' in '{Node}' (skipping instruction)", tag, TraceNodeString(currentContext, node));
 												continue;
 											}
 										}
 									}
-									RemoveAttribute(Target, Name);
+									RemoveAttribute(target, name);
 								}
 								else
 								{
-									if (CurrentElement.Name.ToString().Equals(Tag, StringComparison.Ordinal))
+									if (currentElement.Name.ToString().Equals(tag, StringComparison.Ordinal))
 									{
-										RemoveAttribute(CurrentElement, Name);
+										RemoveAttribute(currentElement, name);
 									}
-									foreach (XElement WorkNode in CurrentElement.Descendants(Tag))
+									foreach (XElement workNode in currentElement.Descendants(tag))
 									{
-										RemoveAttribute(WorkNode, Name);
+										RemoveAttribute(workNode, name);
 									}
 								}
 							}
@@ -1432,17 +1432,17 @@ namespace UnrealBuildTool
 
 					case "addPermission":
 						{
-							string? Name = GetAttributeWithNamespace(CurrentContext, Node, XMLDefaultNameSpace, "name");
-							if (Name != null)
+							string? name = GetAttributeWithNamespace(currentContext, node, _xmlDefaultNameSpace, "name");
+							if (name != null)
 							{
 								// make sure it isn't already added
 								bool bFound = false;
-								foreach (XElement Element in XMLWork.Descendants("uses-permission"))
+								foreach (XElement element in xmlWork.Descendants("uses-permission"))
 								{
-									XAttribute? Attribute = Element.Attribute(XMLDefaultNameSpace + "name");
-									if (Attribute != null)
+									XAttribute? attribute = element.Attribute(_xmlDefaultNameSpace + "name");
+									if (attribute != null)
 									{
-										if (Attribute.Value == Name)
+										if (attribute.Value == name)
 										{
 											bFound = true;
 											break;
@@ -1454,14 +1454,14 @@ namespace UnrealBuildTool
 								if (!bFound)
 								{
 									// Get the attributes and apply any variable expansion needed
-									List<XAttribute> AttributeList = [.. Node.Attributes()];
-									foreach (XAttribute Attribute in AttributeList)
+									List<XAttribute> attributeList = [.. node.Attributes()];
+									foreach (XAttribute attribute in attributeList)
 									{
-										string NewValue = ExpandVariables(CurrentContext, Attribute.Value);
-										Attribute.SetValue(NewValue);
+										string newValue = ExpandVariables(currentContext, attribute.Value);
+										attribute.SetValue(newValue);
 									}
 
-									XMLWork.Element("manifest")?.Add(new XElement("uses-permission", AttributeList));
+									xmlWork.Element("manifest")?.Add(new XElement("uses-permission", attributeList));
 								}
 							}
 						}
@@ -1469,17 +1469,17 @@ namespace UnrealBuildTool
 
 					case "removePermission":
 						{
-							string? Name = GetAttributeWithNamespace(CurrentContext, Node, XMLDefaultNameSpace, "name");
-							if (Name != null)
+							string? name = GetAttributeWithNamespace(currentContext, node, _xmlDefaultNameSpace, "name");
+							if (name != null)
 							{
-								foreach (XElement Element in XMLWork.Descendants("uses-permission"))
+								foreach (XElement element in xmlWork.Descendants("uses-permission"))
 								{
-									XAttribute? Attribute = Element.Attribute(XMLDefaultNameSpace + "name");
-									if (Attribute != null)
+									XAttribute? attribute = element.Attribute(_xmlDefaultNameSpace + "name");
+									if (attribute != null)
 									{
-										if (Attribute.Value == Name)
+										if (attribute.Value == name)
 										{
-											Element.Remove();
+											element.Remove();
 											break;
 										}
 									}
@@ -1490,17 +1490,17 @@ namespace UnrealBuildTool
 
 					case "addFeature":
 						{
-							string? Name = GetAttributeWithNamespace(CurrentContext, Node, XMLDefaultNameSpace, "name");
-							if (Name != null)
+							string? name = GetAttributeWithNamespace(currentContext, node, _xmlDefaultNameSpace, "name");
+							if (name != null)
 							{
 								// make sure it isn't already added
 								bool bFound = false;
-								foreach (XElement Element in XMLWork.Descendants("uses-feature"))
+								foreach (XElement element in xmlWork.Descendants("uses-feature"))
 								{
-									XAttribute? Attribute = Element.Attribute(XMLDefaultNameSpace + "name");
-									if (Attribute != null)
+									XAttribute? attribute = element.Attribute(_xmlDefaultNameSpace + "name");
+									if (attribute != null)
 									{
-										if (Attribute.Value == Name)
+										if (attribute.Value == name)
 										{
 											bFound = true;
 											break;
@@ -1512,14 +1512,14 @@ namespace UnrealBuildTool
 								if (!bFound)
 								{
 									// Get the attributes and apply any variable expansion needed
-									List<XAttribute> AttributeList = [.. Node.Attributes()];
-									foreach (XAttribute Attribute in AttributeList)
+									List<XAttribute> attributeList = [.. node.Attributes()];
+									foreach (XAttribute attribute in attributeList)
 									{
-										string NewValue = ExpandVariables(CurrentContext, Attribute.Value);
-										Attribute.SetValue(NewValue);
+										string newValue = ExpandVariables(currentContext, attribute.Value);
+										attribute.SetValue(newValue);
 									}
 
-									XMLWork.Element("manifest")?.Add(new XElement("uses-feature", AttributeList));
+									xmlWork.Element("manifest")?.Add(new XElement("uses-feature", attributeList));
 								}
 							}
 						}
@@ -1527,17 +1527,17 @@ namespace UnrealBuildTool
 
 					case "removeFeature":
 						{
-							string? Name = GetAttributeWithNamespace(CurrentContext, Node, XMLDefaultNameSpace, "name");
-							if (Name != null)
+							string? name = GetAttributeWithNamespace(currentContext, node, _xmlDefaultNameSpace, "name");
+							if (name != null)
 							{
-								foreach (XElement Element in XMLWork.Descendants("uses-feature"))
+								foreach (XElement element in xmlWork.Descendants("uses-feature"))
 								{
-									XAttribute? Attribute = Element.Attribute(XMLDefaultNameSpace + "name");
-									if (Attribute != null)
+									XAttribute? attribute = element.Attribute(_xmlDefaultNameSpace + "name");
+									if (attribute != null)
 									{
-										if (Attribute.Value == Name)
+										if (attribute.Value == name)
 										{
-											Element.Remove();
+											element.Remove();
 											break;
 										}
 									}
@@ -1548,17 +1548,17 @@ namespace UnrealBuildTool
 
 					case "addLibrary":
 						{
-							string? Name = GetAttributeWithNamespace(CurrentContext, Node, XMLDefaultNameSpace, "name");
-							if (Name != null)
+							string? name = GetAttributeWithNamespace(currentContext, node, _xmlDefaultNameSpace, "name");
+							if (name != null)
 							{
 								// make sure it isn't already added
 								bool bFound = false;
-								foreach (XElement Element in XMLWork.Descendants("uses-library"))
+								foreach (XElement element in xmlWork.Descendants("uses-library"))
 								{
-									XAttribute? Attribute = Element.Attribute(XMLDefaultNameSpace + "name");
-									if (Attribute != null)
+									XAttribute? attribute = element.Attribute(_xmlDefaultNameSpace + "name");
+									if (attribute != null)
 									{
-										if (Attribute.Value == Name)
+										if (attribute.Value == name)
 										{
 											bFound = true;
 											break;
@@ -1570,14 +1570,14 @@ namespace UnrealBuildTool
 								if (!bFound)
 								{
 									// Get the attributes and apply any variable expansion needed
-									List<XAttribute> AttributeList = [.. Node.Attributes()];
-									foreach (XAttribute Attribute in AttributeList)
+									List<XAttribute> attributeList = [.. node.Attributes()];
+									foreach (XAttribute attribute in attributeList)
 									{
-										string NewValue = ExpandVariables(CurrentContext, Attribute.Value);
-										Attribute.SetValue(NewValue);
+										string newValue = ExpandVariables(currentContext, attribute.Value);
+										attribute.SetValue(newValue);
 									}
 
-									XMLWork.Element("manifest")?.Element("application")?.Add(new XElement("uses-library", AttributeList));
+									xmlWork.Element("manifest")?.Element("application")?.Add(new XElement("uses-library", attributeList));
 								}
 							}
 						}
@@ -1585,17 +1585,17 @@ namespace UnrealBuildTool
 
 					case "removeLibrary":
 						{
-							string? Name = GetAttributeWithNamespace(CurrentContext, Node, XMLDefaultNameSpace, "name");
-							if (Name != null)
+							string? name = GetAttributeWithNamespace(currentContext, node, _xmlDefaultNameSpace, "name");
+							if (name != null)
 							{
-								foreach (XElement Element in XMLWork.Descendants("uses-library"))
+								foreach (XElement element in xmlWork.Descendants("uses-library"))
 								{
-									XAttribute? Attribute = Element.Attribute(XMLDefaultNameSpace + "name");
-									if (Attribute != null)
+									XAttribute? attribute = element.Attribute(_xmlDefaultNameSpace + "name");
+									if (attribute != null)
 									{
-										if (Attribute.Value == Name)
+										if (attribute.Value == name)
 										{
-											Element.Remove();
+											element.Remove();
 											break;
 										}
 									}
@@ -1606,22 +1606,22 @@ namespace UnrealBuildTool
 
 					case "removeElement":
 						{
-							string? Tag = GetAttribute(CurrentContext, Node, "tag");
-							bool bOnce = StringToBool(GetAttribute(CurrentContext, Node, "once", true, false));
-							if (Tag != null)
+							string? tag = GetAttribute(currentContext, node, "tag");
+							bool bOnce = StringToBool(GetAttribute(currentContext, node, "once", true, false));
+							if (tag != null)
 							{
-								if (Tag == "$")
+								if (tag == "$")
 								{
-									XElement Parent = CurrentElement.Parent!;
-									CurrentElement.Remove();
-									CurrentElement = Parent;
+									XElement parent = currentElement.Parent!;
+									currentElement.Remove();
+									currentElement = parent;
 								}
 								else
 								{
 									// use a list since Remove() may modify it
-									foreach (XElement Element in XMLWork.Descendants(Tag).ToList())
+									foreach (XElement element in xmlWork.Descendants(tag).ToList())
 									{
-										Element.Remove();
+										element.Remove();
 										if (bOnce)
 										{
 											break;
@@ -1634,56 +1634,56 @@ namespace UnrealBuildTool
 
 					case "addElement":
 						{
-							string? Tag = GetAttribute(CurrentContext, Node, "tag");
-							string? Name = GetAttribute(CurrentContext, Node, "name");
-							bool bOnce = StringToBool(GetAttribute(CurrentContext, Node, "once", true, false));
-							if (Tag != null && Name != null)
+							string? tag = GetAttribute(currentContext, node, "tag");
+							string? name = GetAttribute(currentContext, node, "name");
+							bool bOnce = StringToBool(GetAttribute(currentContext, node, "once", true, false));
+							if (tag != null && name != null)
 							{
-								XElement? Element;
-								if (!CurrentContext.ElementVariables.TryGetValue(Name, out Element))
+								XElement? element;
+								if (!currentContext.ElementVariables.TryGetValue(name, out element))
 								{
-									if (!GlobalContext.ElementVariables.TryGetValue(Name, out Element))
+									if (!_globalContext.ElementVariables.TryGetValue(name, out element))
 									{
-										Logger.LogWarning("Missing element variable '{Name}' in '{Node}' (skipping instruction)", Name, TraceNodeString(CurrentContext, Node));
+										_logger.LogWarning("Missing element variable '{Name}' in '{Node}' (skipping instruction)", name, TraceNodeString(currentContext, node));
 										continue;
 									}
 								}
-								if (Tag.StartsWith('$'))
+								if (tag.StartsWith('$'))
 								{
-									XElement? Target = CurrentElement;
-									if (Tag.Length > 1)
+									XElement? target = currentElement;
+									if (tag.Length > 1)
 									{
-										if (!CurrentContext.ElementVariables.TryGetValue(Tag.Substring(1), out Target))
+										if (!currentContext.ElementVariables.TryGetValue(tag.Substring(1), out target))
 										{
-											if (!GlobalContext.ElementVariables.TryGetValue(Tag.Substring(1), out Target))
+											if (!_globalContext.ElementVariables.TryGetValue(tag.Substring(1), out target))
 											{
-												Logger.LogWarning("Missing element variable '{Name}' in '{Node}' (skipping instruction)", Tag, TraceNodeString(CurrentContext, Node));
+												_logger.LogWarning("Missing element variable '{Name}' in '{Node}' (skipping instruction)", tag, TraceNodeString(currentContext, node));
 												continue;
 											}
 										}
 									}
-									Target.Add(new XElement(Element));
+									target.Add(new XElement(element));
 								}
 								else
 								{
-									if (CurrentElement.Name.ToString().Equals(Tag, StringComparison.Ordinal))
+									if (currentElement.Name.ToString().Equals(tag, StringComparison.Ordinal))
 									{
-										CurrentElement.Add(new XElement(Element));
+										currentElement.Add(new XElement(element));
 									}
 
 									// make sure we don't recurse forever if Tag is in Element
-									List<XElement> AddSet = [];
-									foreach (XElement WorkNode in CurrentElement.Descendants(Tag))
+									List<XElement> addSet = [];
+									foreach (XElement workNode in currentElement.Descendants(tag))
 									{
-										AddSet.Add(WorkNode);
+										addSet.Add(workNode);
 										if (bOnce)
 										{
 											break;
 										}
 									}
-									foreach (XElement WorkNode in AddSet)
+									foreach (XElement workNode in addSet)
 									{
-										WorkNode.Add(new XElement(Element));
+										workNode.Add(new XElement(element));
 									}
 								}
 							}
@@ -1692,46 +1692,46 @@ namespace UnrealBuildTool
 
 					case "addElements":
 						{
-							string? Tag = GetAttribute(CurrentContext, Node, "tag");
-							bool bOnce = StringToBool(GetAttribute(CurrentContext, Node, "once", true, false));
-							if (Tag != null)
+							string? tag = GetAttribute(currentContext, node, "tag");
+							bool bOnce = StringToBool(GetAttribute(currentContext, node, "once", true, false));
+							if (tag != null)
 							{
-								if (Tag.StartsWith('$'))
+								if (tag.StartsWith('$'))
 								{
-									XElement? Target = CurrentElement;
-									if (Tag.Length > 1)
+									XElement? target = currentElement;
+									if (tag.Length > 1)
 									{
-										if (!CurrentContext.ElementVariables.TryGetValue(Tag.Substring(1), out Target))
+										if (!currentContext.ElementVariables.TryGetValue(tag.Substring(1), out target))
 										{
-											if (!GlobalContext.ElementVariables.TryGetValue(Tag.Substring(1), out Target))
+											if (!_globalContext.ElementVariables.TryGetValue(tag.Substring(1), out target))
 											{
-												Logger.LogWarning("Missing element variable '{Tag}' in '{Node}' (skipping instruction)", Tag, TraceNodeString(CurrentContext, Node));
+												_logger.LogWarning("Missing element variable '{Tag}' in '{Node}' (skipping instruction)", tag, TraceNodeString(currentContext, node));
 												continue;
 											}
 										}
 									}
-									AddElements(Target, Node);
+									AddElements(target, node);
 								}
 								else
 								{
-									if (CurrentElement.Name.ToString().Equals(Tag, StringComparison.Ordinal))
+									if (currentElement.Name.ToString().Equals(tag, StringComparison.Ordinal))
 									{
-										AddElements(CurrentElement, Node);
+										AddElements(currentElement, node);
 									}
 
 									// make sure we don't recurse forever if Tag is in Node
-									List<XElement> AddSet = [];
-									foreach (XElement WorkNode in CurrentElement.Descendants(Tag))
+									List<XElement> addSet = [];
+									foreach (XElement workNode in currentElement.Descendants(tag))
 									{
-										AddSet.Add(WorkNode);
+										addSet.Add(workNode);
 										if (bOnce)
 										{
 											break;
 										}
 									}
-									foreach (XElement WorkNode in AddSet)
+									foreach (XElement workNode in addSet)
 									{
-										AddElements(WorkNode, Node);
+										AddElements(workNode, node);
 									}
 								}
 							}
@@ -1740,109 +1740,109 @@ namespace UnrealBuildTool
 
 					case "insert":
 						{
-							if (Node.HasElements)
+							if (node.HasElements)
 							{
-								foreach (XElement Element in Node.Elements())
+								foreach (XElement element in node.Elements())
 								{
-									string Value = Element.ToString().Replace(" " + XMLRootDefinition + " ", "", StringComparison.Ordinal);
-									GlobalContext.StringVariables["Output"] += Value + "\n";
+									string value = element.ToString().Replace(" " + _xmlRootDefinition + " ", "", StringComparison.Ordinal);
+									_globalContext.StringVariables["Output"] += value + "\n";
 								}
 							}
 							else
 							{
-								string Value = Node.Value.ToString();
+								string value = node.Value.ToString();
 
 								// trim trailing tabs
-								int Index = Value.Length;
-								while (Index > 0 && Value[Index - 1] == '\t')
+								int index = value.Length;
+								while (index > 0 && value[index - 1] == '\t')
 								{
-									Index--;
+									index--;
 								}
-								if (Index < Value.Length)
+								if (index < value.Length)
 								{
-									Value = Value.Substring(0, Index);
+									value = value.Substring(0, index);
 								}
 
 								// trim leading newlines
-								Index = 0;
-								while (Index < Value.Length && Value[Index] == '\n')
+								index = 0;
+								while (index < value.Length && value[index] == '\n')
 								{
-									Index++;
+									index++;
 								}
 
-								if (Index < Value.Length)
+								if (index < value.Length)
 								{
-									GlobalContext.StringVariables["Output"] += Value.Substring(Index);
+									_globalContext.StringVariables["Output"] += value.Substring(index);
 								}
 							}
 						}
 						break;
 
 					case "insertNewline":
-						GlobalContext.StringVariables["Output"] += "\n";
+						_globalContext.StringVariables["Output"] += "\n";
 						break;
 
 					case "insertValue":
 						{
-							string? Value = GetAttribute(CurrentContext, Node, "value");
-							if (Value != null)
+							string? value = GetAttribute(currentContext, node, "value");
+							if (value != null)
 							{
-								GlobalContext.StringVariables["Output"] += Value;
+								_globalContext.StringVariables["Output"] += value;
 							}
 						}
 						break;
 
 					case "insertValueLine":
 						{
-							string? Value = GetAttribute(CurrentContext, Node, "value");
-							if (Value != null)
+							string? value = GetAttribute(currentContext, node, "value");
+							if (value != null)
 							{
-								GlobalContext.StringVariables["Output"] += Value + "\n";
+								_globalContext.StringVariables["Output"] += value + "\n";
 							}
 						}
 						break;
 
 					case "replace":
 						{
-							string? Find = GetAttribute(CurrentContext, Node, "find");
-							string? With = GetAttribute(CurrentContext, Node, "with");
-							if (Find != null && With != null)
+							string? find = GetAttribute(currentContext, node, "find");
+							string? with = GetAttribute(currentContext, node, "with");
+							if (find != null && with != null)
 							{
-								GlobalContext.StringVariables["Output"] = GlobalContext.StringVariables["Output"].Replace(Find, With, StringComparison.Ordinal);
+								_globalContext.StringVariables["Output"] = _globalContext.StringVariables["Output"].Replace(find, with, StringComparison.Ordinal);
 							}
 						}
 						break;
 
 					case "copyFile":
 						{
-							string? Src = GetAttribute(CurrentContext, Node, "src");
-							string? Dst = GetAttribute(CurrentContext, Node, "dst");
-							bool bForce = StringToBool(GetAttribute(CurrentContext, Node, "force", true, false, "true"));
-							if (Src != null && Dst != null)
+							string? src = GetAttribute(currentContext, node, "src");
+							string? dst = GetAttribute(currentContext, node, "dst");
+							bool bForce = StringToBool(GetAttribute(currentContext, node, "force", true, false, "true"));
+							if (src != null && dst != null)
 							{
-								if (File.Exists(Src))
+								if (File.Exists(src))
 								{
 									// check to see if newer than last time we copied
-									if (bForce || FilesAreDifferent(Src, Dst, Logger))
+									if (bForce || FilesAreDifferent(src, dst, _logger))
 									{
-										if (File.Exists(Dst))
+										if (File.Exists(dst))
 										{
-											File.SetAttributes(Dst, FileAttributes.Normal);
-											File.Delete(Dst);
+											File.SetAttributes(dst, FileAttributes.Normal);
+											File.Delete(dst);
 										}
-										Directory.CreateDirectory(Path.GetDirectoryName(Dst)!);
-										File.Copy(Src, Dst, true);
-										Logger.LogInformation("File {Src} copied to {Dst}", Src, Dst);
+										Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+										File.Copy(src, dst, true);
+										_logger.LogInformation("File {Src} copied to {Dst}", src, dst);
 
 										// remove any read only flags and keep timestamp
-										FileInfo DestFileInfo = new(Dst);
-										DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
-										File.SetLastWriteTimeUtc(Dst, File.GetLastWriteTimeUtc(Src));
+										FileInfo destFileInfo = new(dst);
+										destFileInfo.Attributes &= ~FileAttributes.ReadOnly;
+										File.SetLastWriteTimeUtc(dst, File.GetLastWriteTimeUtc(src));
 									}
 								}
 								else
 								{
-									Logger.LogInformation("File {Src} does not exist, not copied!", Src);
+									_logger.LogInformation("File {Src} does not exist, not copied!", src);
 								}
 							}
 						}
@@ -1850,31 +1850,31 @@ namespace UnrealBuildTool
 
 					case "copyDir":
 						{
-							string? Src = GetAttribute(CurrentContext, Node, "src");
-							string? Dst = GetAttribute(CurrentContext, Node, "dst");
-							bool bForce = StringToBool(GetAttribute(CurrentContext, Node, "force", true, false, "true"));
-							if (Src != null && Dst != null)
+							string? src = GetAttribute(currentContext, node, "src");
+							string? dst = GetAttribute(currentContext, node, "dst");
+							bool bForce = StringToBool(GetAttribute(currentContext, node, "force", true, false, "true"));
+							if (src != null && dst != null)
 							{
-								CopyFileDirectory(Src, Dst, Logger, bForce);
-								Logger.LogInformation("\nDirectory {Src} copied to {Dst} ({Force})", Src, Dst, bForce);
+								CopyFileDirectory(src, dst, _logger, bForce);
+								_logger.LogInformation("\nDirectory {Src} copied to {Dst} ({Force})", src, dst, bForce);
 							}
 						}
 						break;
 
 					case "deleteFiles":
 						{
-							string? Filespec = GetAttribute(CurrentContext, Node, "filespec");
-							bool bRecursive = StringToBool(GetAttribute(CurrentContext, Node, "recursive", true, false, "false"));
-							if (Filespec != null)
+							string? filespec = GetAttribute(currentContext, node, "filespec");
+							bool bRecursive = StringToBool(GetAttribute(currentContext, node, "recursive", true, false, "false"));
+							if (filespec != null)
 							{
-								if (Filespec.Contains(':', StringComparison.Ordinal) || Filespec.Contains("..", StringComparison.Ordinal))
+								if (filespec.Contains(':', StringComparison.Ordinal) || filespec.Contains("..", StringComparison.Ordinal))
 								{
-									Logger.LogInformation("\nFilespec {FileSpec} not allowed; ignored.", Filespec);
+									_logger.LogInformation("\nFilespec {FileSpec} not allowed; ignored.", filespec);
 								}
 								else
 								{
 									// force relative to BuildDir (and only from global context so someone doesn't try to be clever)
-									DeleteFiles(Path.Combine(GlobalContext.StringVariables["BuildDir"], Filespec), bRecursive, Logger);
+									DeleteFiles(Path.Combine(_globalContext.StringVariables["BuildDir"], filespec), bRecursive, _logger);
 								}
 							}
 						}
@@ -1882,383 +1882,383 @@ namespace UnrealBuildTool
 
 					case "loadLibrary":
 						{
-							string? Name = GetAttribute(CurrentContext, Node, "name");
-							string? FailMsg = GetAttribute(CurrentContext, Node, "failmsg", true, false);
-							if (Name != null)
+							string? name = GetAttribute(currentContext, node, "name");
+							string? failMsg = GetAttribute(currentContext, node, "failmsg", true, false);
+							if (name != null)
 							{
-								string Work = "\t\ttry\n" +
+								string work = "\t\ttry\n" +
 											"\t\t{\n" +
-											"\t\t\tSystem.loadLibrary(\"" + Name + "\");\n" +
+											"\t\t\tSystem.loadLibrary(\"" + name + "\");\n" +
 											"\t\t}\n" +
 											"\t\tcatch (java.lang.UnsatisfiedLinkError e)\n" +
 											"\t\t{\n";
-								if (FailMsg != null)
+								if (failMsg != null)
 								{
-									Work += "\t\t\tLog.debug(e.toString());\n";
-									Work += "\t\t\tLog.debug(\"" + FailMsg + "\");\n";
+									work += "\t\t\tLog.debug(e.toString());\n";
+									work += "\t\t\tLog.debug(\"" + failMsg + "\");\n";
 								}
-								GlobalContext.StringVariables["Output"] += Work + "\t\t}\n";
+								_globalContext.StringVariables["Output"] += work + "\t\t}\n";
 							}
 						}
 						break;
 
 					case "setBool":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string Value = GetAttribute(CurrentContext, Node, "value", true, false, "false");
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string value = GetAttribute(currentContext, node, "value", true, false, "false");
+							if (result != null)
 							{
-								CurrentContext.BoolVariables[Result] = StringToBool(Value);
+								currentContext.BoolVariables[result] = StringToBool(value);
 							}
 						}
 						break;
 
 					case "setBoolEnvVarDefined":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string? Value = GetAttribute(CurrentContext, Node, "value");
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string? value = GetAttribute(currentContext, node, "value");
+							if (result != null)
 							{
-								CurrentContext.BoolVariables[Result] = (Value != null && Environment.ExpandEnvironmentVariables(Value).Length > 0);
+								currentContext.BoolVariables[result] = (value != null && Environment.ExpandEnvironmentVariables(value).Length > 0);
 							}
 						}
 						break;
 
 					case "setBoolFrom":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string Value = GetAttribute(CurrentContext, Node, "value", true, false, "false");
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string value = GetAttribute(currentContext, node, "value", true, false, "false");
+							if (result != null)
 							{
-								Value = ExpandVariables(CurrentContext, "$B(" + Value + ")");
-								CurrentContext.BoolVariables[Result] = StringToBool(Value);
+								value = ExpandVariables(currentContext, "$B(" + value + ")");
+								currentContext.BoolVariables[result] = StringToBool(value);
 							}
 						}
 						break;
 
 					case "setBoolFromProperty":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string? Ini = GetAttribute(CurrentContext, Node, "ini");
-							string? Section = GetAttribute(CurrentContext, Node, "section");
-							string? Property = GetAttribute(CurrentContext, Node, "property");
-							string DefaultVal = GetAttribute(CurrentContext, Node, "default", true, false, "false");
-							if (Result != null && Ini != null && Section != null && Property != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string? ini = GetAttribute(currentContext, node, "ini");
+							string? section = GetAttribute(currentContext, node, "section");
+							string? property = GetAttribute(currentContext, node, "property");
+							string defaultVal = GetAttribute(currentContext, node, "default", true, false, "false");
+							if (result != null && ini != null && section != null && property != null)
 							{
-								bool Value = StringToBool(DefaultVal);
+								bool value = StringToBool(defaultVal);
 
-								ConfigCacheIni_UPL ConfigIni = GetConfigCacheIni_UPL(Ini);
-								if (ConfigIni != null)
+								ConfigCacheIni_UPL configIni = GetConfigCacheIni_UPL(ini);
+								if (configIni != null)
 								{
-									if (!ConfigIni.GetBool(Section, Property, out Value))
+									if (!configIni.GetBool(section, property, out value))
 									{
-										Value = StringToBool(DefaultVal);
+										value = StringToBool(defaultVal);
 									}
 								}
-								CurrentContext.BoolVariables[Result] = Value;
+								currentContext.BoolVariables[result] = value;
 							}
 						}
 						break;
 
 					case "setBoolFromPropertyContains":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string? Ini = GetAttribute(CurrentContext, Node, "ini");
-							string? Section = GetAttribute(CurrentContext, Node, "section");
-							string? Property = GetAttribute(CurrentContext, Node, "property");
-							string DefaultVal = GetAttribute(CurrentContext, Node, "default", true, false, "false");
-							string Contains = GetAttribute(CurrentContext, Node, "contains", true, true, "");
-							if (Result != null && Ini != null && Section != null && Property != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string? ini = GetAttribute(currentContext, node, "ini");
+							string? section = GetAttribute(currentContext, node, "section");
+							string? property = GetAttribute(currentContext, node, "property");
+							string defaultVal = GetAttribute(currentContext, node, "default", true, false, "false");
+							string contains = GetAttribute(currentContext, node, "contains", true, true, "");
+							if (result != null && ini != null && section != null && property != null)
 							{
-								bool Value = StringToBool(DefaultVal);
+								bool value = StringToBool(defaultVal);
 
-								ConfigCacheIni_UPL ConfigIni = GetConfigCacheIni_UPL(Ini);
-								if (ConfigIni != null)
+								ConfigCacheIni_UPL configIni = GetConfigCacheIni_UPL(ini);
+								if (configIni != null)
 								{
-									List<string>? StringList;
-									if (ConfigIni.GetArray(Section, Property, out StringList))
+									List<string>? stringList;
+									if (configIni.GetArray(section, property, out stringList))
 									{
-										Value = false;
-										foreach (string Entry in StringList)
+										value = false;
+										foreach (string entry in stringList)
 										{
-											if (Entry.Equals(Contains, StringComparison.Ordinal))
+											if (entry.Equals(contains, StringComparison.Ordinal))
 											{
-												Value = true;
+												value = true;
 												break;
 											}
 										}
 									}
 								}
-								CurrentContext.BoolVariables[Result] = Value;
+								currentContext.BoolVariables[result] = value;
 							}
 						}
 						break;
 
 					case "setBoolContains":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string Source = GetAttribute(CurrentContext, Node, "source", true, false, "");
-							string Find = GetAttribute(CurrentContext, Node, "find", true, false, "");
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string source = GetAttribute(currentContext, node, "source", true, false, "");
+							string find = GetAttribute(currentContext, node, "find", true, false, "");
+							if (result != null)
 							{
-								CurrentContext.BoolVariables[Result] = Source.Contains(Find, StringComparison.Ordinal);
+								currentContext.BoolVariables[result] = source.Contains(find, StringComparison.Ordinal);
 							}
 						}
 						break;
 
 					case "setBoolStartsWith":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string Source = GetAttribute(CurrentContext, Node, "source", true, false, "");
-							string Find = GetAttribute(CurrentContext, Node, "find", true, false, "");
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string source = GetAttribute(currentContext, node, "source", true, false, "");
+							string find = GetAttribute(currentContext, node, "find", true, false, "");
+							if (result != null)
 							{
-								CurrentContext.BoolVariables[Result] = Source.StartsWith(Find, StringComparison.Ordinal);
+								currentContext.BoolVariables[result] = source.StartsWith(find, StringComparison.Ordinal);
 							}
 						}
 						break;
 
 					case "setBoolEndsWith":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string Source = GetAttribute(CurrentContext, Node, "source", true, false, "");
-							string Find = GetAttribute(CurrentContext, Node, "find", true, false, "");
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string source = GetAttribute(currentContext, node, "source", true, false, "");
+							string find = GetAttribute(currentContext, node, "find", true, false, "");
+							if (result != null)
 							{
-								CurrentContext.BoolVariables[Result] = Source.EndsWith(Find, StringComparison.Ordinal);
+								currentContext.BoolVariables[result] = source.EndsWith(find, StringComparison.Ordinal);
 							}
 						}
 						break;
 
 					case "setBoolNot":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string Source = GetAttribute(CurrentContext, Node, "source", true, false, "false");
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string source = GetAttribute(currentContext, node, "source", true, false, "false");
+							if (result != null)
 							{
-								CurrentContext.BoolVariables[Result] = !StringToBool(Source);
+								currentContext.BoolVariables[result] = !StringToBool(source);
 							}
 						}
 						break;
 
 					case "setBoolAnd":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string Arg1 = GetAttribute(CurrentContext, Node, "arg1", true, false, "false");
-							string Arg2 = GetAttribute(CurrentContext, Node, "arg2", true, false, "false");
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string arg1 = GetAttribute(currentContext, node, "arg1", true, false, "false");
+							string arg2 = GetAttribute(currentContext, node, "arg2", true, false, "false");
+							if (result != null)
 							{
-								CurrentContext.BoolVariables[Result] = StringToBool(Arg1) && StringToBool(Arg2);
+								currentContext.BoolVariables[result] = StringToBool(arg1) && StringToBool(arg2);
 							}
 						}
 						break;
 
 					case "setBoolOr":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string Arg1 = GetAttribute(CurrentContext, Node, "arg1", true, false, "false");
-							string Arg2 = GetAttribute(CurrentContext, Node, "arg2", true, false, "false");
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string arg1 = GetAttribute(currentContext, node, "arg1", true, false, "false");
+							string arg2 = GetAttribute(currentContext, node, "arg2", true, false, "false");
+							if (result != null)
 							{
-								CurrentContext.BoolVariables[Result] = StringToBool(Arg1) || StringToBool(Arg2);
+								currentContext.BoolVariables[result] = StringToBool(arg1) || StringToBool(arg2);
 							}
 						}
 						break;
 
 					case "setBoolIsEqual":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string Arg1 = GetAttribute(CurrentContext, Node, "arg1", true, false, "");
-							string Arg2 = GetAttribute(CurrentContext, Node, "arg2", true, false, "");
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string arg1 = GetAttribute(currentContext, node, "arg1", true, false, "");
+							string arg2 = GetAttribute(currentContext, node, "arg2", true, false, "");
+							if (result != null)
 							{
-								CurrentContext.BoolVariables[Result] = Arg1.Equals(Arg2, StringComparison.Ordinal);
+								currentContext.BoolVariables[result] = arg1.Equals(arg2, StringComparison.Ordinal);
 							}
 						}
 						break;
 
 					case "setBoolIsLess":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string? Arg1 = GetAttribute(CurrentContext, Node, "arg1", true, false);
-							string? Arg2 = GetAttribute(CurrentContext, Node, "arg2", true, false);
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string? arg1 = GetAttribute(currentContext, node, "arg1", true, false);
+							string? arg2 = GetAttribute(currentContext, node, "arg2", true, false);
+							if (result != null)
 							{
-								CurrentContext.BoolVariables[Result] = (StringToInt(CurrentContext, Node, Arg1) < StringToInt(CurrentContext, Node, Arg2));
+								currentContext.BoolVariables[result] = (StringToInt(currentContext, node, arg1) < StringToInt(currentContext, node, arg2));
 							}
 						}
 						break;
 
 					case "setBoolIsLessEqual":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string? Arg1 = GetAttribute(CurrentContext, Node, "arg1", true, false);
-							string? Arg2 = GetAttribute(CurrentContext, Node, "arg2", true, false);
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string? arg1 = GetAttribute(currentContext, node, "arg1", true, false);
+							string? arg2 = GetAttribute(currentContext, node, "arg2", true, false);
+							if (result != null)
 							{
-								CurrentContext.BoolVariables[Result] = (StringToInt(CurrentContext, Node, Arg1) <= StringToInt(CurrentContext, Node, Arg2));
+								currentContext.BoolVariables[result] = (StringToInt(currentContext, node, arg1) <= StringToInt(currentContext, node, arg2));
 							}
 						}
 						break;
 
 					case "setBoolIsGreater":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string? Arg1 = GetAttribute(CurrentContext, Node, "arg1", true, false);
-							string? Arg2 = GetAttribute(CurrentContext, Node, "arg2", true, false);
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string? arg1 = GetAttribute(currentContext, node, "arg1", true, false);
+							string? arg2 = GetAttribute(currentContext, node, "arg2", true, false);
+							if (result != null)
 							{
-								CurrentContext.BoolVariables[Result] = (StringToInt(CurrentContext, Node, Arg1) > StringToInt(CurrentContext, Node, Arg2));
+								currentContext.BoolVariables[result] = (StringToInt(currentContext, node, arg1) > StringToInt(currentContext, node, arg2));
 							}
 						}
 						break;
 
 					case "setBoolIsGreaterEqual":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string? Arg1 = GetAttribute(CurrentContext, Node, "arg1", true, false);
-							string? Arg2 = GetAttribute(CurrentContext, Node, "arg2", true, false);
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string? arg1 = GetAttribute(currentContext, node, "arg1", true, false);
+							string? arg2 = GetAttribute(currentContext, node, "arg2", true, false);
+							if (result != null)
 							{
-								CurrentContext.BoolVariables[Result] = (StringToInt(CurrentContext, Node, Arg1) >= StringToInt(CurrentContext, Node, Arg2));
+								currentContext.BoolVariables[result] = (StringToInt(currentContext, node, arg1) >= StringToInt(currentContext, node, arg2));
 							}
 						}
 						break;
 
 					case "setBoolFileExists":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string? FilePath = GetAttribute(CurrentContext, Node, "file");
-							if (Result != null && FilePath != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string? filePath = GetAttribute(currentContext, node, "file");
+							if (result != null && filePath != null)
 							{
-								CurrentContext.BoolVariables[Result] = File.Exists(FilePath);
+								currentContext.BoolVariables[result] = File.Exists(filePath);
 							}
 						}
 						break;
 
 					case "setInt":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string Value = GetAttribute(CurrentContext, Node, "value", true, false, "0");
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string value = GetAttribute(currentContext, node, "value", true, false, "0");
+							if (result != null)
 							{
-								CurrentContext.IntVariables[Result] = StringToInt(CurrentContext, Node, Value);
+								currentContext.IntVariables[result] = StringToInt(currentContext, node, value);
 							}
 						}
 						break;
 
 					case "setIntFrom":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string Value = GetAttribute(CurrentContext, Node, "value", true, false, "0");
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string value = GetAttribute(currentContext, node, "value", true, false, "0");
+							if (result != null)
 							{
-								Value = ExpandVariables(CurrentContext, "$I(" + Value + ")");
-								CurrentContext.IntVariables[Result] = StringToInt(CurrentContext, Node, Value);
+								value = ExpandVariables(currentContext, "$I(" + value + ")");
+								currentContext.IntVariables[result] = StringToInt(currentContext, node, value);
 							}
 						}
 						break;
 
 					case "setIntFromProperty":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string? Ini = GetAttribute(CurrentContext, Node, "ini");
-							string? Section = GetAttribute(CurrentContext, Node, "section");
-							string? Property = GetAttribute(CurrentContext, Node, "property");
-							string DefaultVal = GetAttribute(CurrentContext, Node, "default", true, false, "0");
-							if (Result != null && Ini != null && Section != null && Property != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string? ini = GetAttribute(currentContext, node, "ini");
+							string? section = GetAttribute(currentContext, node, "section");
+							string? property = GetAttribute(currentContext, node, "property");
+							string defaultVal = GetAttribute(currentContext, node, "default", true, false, "0");
+							if (result != null && ini != null && section != null && property != null)
 							{
-								int DefaultInt = StringToInt(CurrentContext, Node, DefaultVal);
-								int Value = DefaultInt;
+								int defaultInt = StringToInt(currentContext, node, defaultVal);
+								int value = defaultInt;
 
-								ConfigCacheIni_UPL ConfigIni = GetConfigCacheIni_UPL(Ini);
-								if (ConfigIni != null)
+								ConfigCacheIni_UPL configIni = GetConfigCacheIni_UPL(ini);
+								if (configIni != null)
 								{
-									if (!ConfigIni.GetInt32(Section, Property, out Value))
+									if (!configIni.GetInt32(section, property, out value))
 									{
-										Value = DefaultInt;
+										value = defaultInt;
 									}
 								}
-								CurrentContext.IntVariables[Result] = Value;
+								currentContext.IntVariables[result] = value;
 							}
 						}
 						break;
 
 					case "setIntFromPropertyArrayNum":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string? Ini = GetAttribute(CurrentContext, Node, "ini");
-							string? Section = GetAttribute(CurrentContext, Node, "section");
-							string? Property = GetAttribute(CurrentContext, Node, "property");
-							if (Result != null && Ini != null && Section != null && Property != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string? ini = GetAttribute(currentContext, node, "ini");
+							string? section = GetAttribute(currentContext, node, "section");
+							string? property = GetAttribute(currentContext, node, "property");
+							if (result != null && ini != null && section != null && property != null)
 							{
-								int Value = 0;
+								int value = 0;
 
-								ConfigCacheIni_UPL ConfigIni = GetConfigCacheIni_UPL(Ini);
-								if (ConfigIni != null)
+								ConfigCacheIni_UPL configIni = GetConfigCacheIni_UPL(ini);
+								if (configIni != null)
 								{
-									List<string>? StringList;
-									if (ConfigIni.GetArray(Section, Property, out StringList))
+									List<string>? stringList;
+									if (configIni.GetArray(section, property, out stringList))
 									{
-										Value = StringList.Count;
+										value = stringList.Count;
 									}
 								}
-								CurrentContext.IntVariables[Result] = Value;
+								currentContext.IntVariables[result] = value;
 							}
 						}
 						break;
 
 					case "setIntAdd":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string Arg1 = GetAttribute(CurrentContext, Node, "arg1", true, false, "0");
-							string Arg2 = GetAttribute(CurrentContext, Node, "arg2", true, false, "0");
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string arg1 = GetAttribute(currentContext, node, "arg1", true, false, "0");
+							string arg2 = GetAttribute(currentContext, node, "arg2", true, false, "0");
+							if (result != null)
 							{
-								CurrentContext.IntVariables[Result] = StringToInt(CurrentContext, Node, Arg1) + StringToInt(CurrentContext, Node, Arg2);
+								currentContext.IntVariables[result] = StringToInt(currentContext, node, arg1) + StringToInt(currentContext, node, arg2);
 							}
 						}
 						break;
 
 					case "setIntSubtract":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string Arg1 = GetAttribute(CurrentContext, Node, "arg1", true, false, "0");
-							string Arg2 = GetAttribute(CurrentContext, Node, "arg2", true, false, "0");
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string arg1 = GetAttribute(currentContext, node, "arg1", true, false, "0");
+							string arg2 = GetAttribute(currentContext, node, "arg2", true, false, "0");
+							if (result != null)
 							{
-								CurrentContext.IntVariables[Result] = StringToInt(CurrentContext, Node, Arg1) - StringToInt(CurrentContext, Node, Arg2);
+								currentContext.IntVariables[result] = StringToInt(currentContext, node, arg1) - StringToInt(currentContext, node, arg2);
 							}
 						}
 						break;
 
 					case "setIntMultiply":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string Arg1 = GetAttribute(CurrentContext, Node, "arg1", true, false, "1");
-							string Arg2 = GetAttribute(CurrentContext, Node, "arg2", true, false, "1");
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string arg1 = GetAttribute(currentContext, node, "arg1", true, false, "1");
+							string arg2 = GetAttribute(currentContext, node, "arg2", true, false, "1");
+							if (result != null)
 							{
-								CurrentContext.IntVariables[Result] = StringToInt(CurrentContext, Node, Arg1) * StringToInt(CurrentContext, Node, Arg2);
+								currentContext.IntVariables[result] = StringToInt(currentContext, node, arg1) * StringToInt(currentContext, node, arg2);
 							}
 						}
 						break;
 
 					case "setIntDivide":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string Arg1 = GetAttribute(CurrentContext, Node, "arg1", true, false, "1");
-							string Arg2 = GetAttribute(CurrentContext, Node, "arg2", true, false, "1");
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string arg1 = GetAttribute(currentContext, node, "arg1", true, false, "1");
+							string arg2 = GetAttribute(currentContext, node, "arg2", true, false, "1");
+							if (result != null)
 							{
-								int Denominator = StringToInt(CurrentContext, Node, Arg2);
-								if (Denominator == 0)
+								int denominator = StringToInt(currentContext, node, arg2);
+								if (denominator == 0)
 								{
-									CurrentContext.IntVariables[Result] = StringToInt(CurrentContext, Node, Arg1);
+									currentContext.IntVariables[result] = StringToInt(currentContext, node, arg1);
 								}
 								else
 								{
-									CurrentContext.IntVariables[Result] = StringToInt(CurrentContext, Node, Arg1) / Denominator;
+									currentContext.IntVariables[result] = StringToInt(currentContext, node, arg1) / denominator;
 								}
 							}
 						}
@@ -2266,40 +2266,40 @@ namespace UnrealBuildTool
 
 					case "setIntLength":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string Source = GetAttribute(CurrentContext, Node, "source", true, false, "");
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string source = GetAttribute(currentContext, node, "source", true, false, "");
+							if (result != null)
 							{
-								CurrentContext.IntVariables[Result] = Source.Length;
+								currentContext.IntVariables[result] = source.Length;
 							}
 						}
 						break;
 
 					case "setIntFindString":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string Source = GetAttribute(CurrentContext, Node, "source", true, false, "");
-							string Find = GetAttribute(CurrentContext, Node, "find", true, false, "");
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string source = GetAttribute(currentContext, node, "source", true, false, "");
+							string find = GetAttribute(currentContext, node, "find", true, false, "");
+							if (result != null)
 							{
-								CurrentContext.IntVariables[Result] = Source.IndexOf(Find, StringComparison.Ordinal);
+								currentContext.IntVariables[result] = source.IndexOf(find, StringComparison.Ordinal);
 							}
 						}
 						break;
 
 					case "setString":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string Value = GetAttribute(CurrentContext, Node, "value", true, false, "");
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string value = GetAttribute(currentContext, node, "value", true, false, "");
+							if (result != null)
 							{
-								if (Result == "Output")
+								if (result == "Output")
 								{
-									GlobalContext.StringVariables["Output"] = Value;
+									_globalContext.StringVariables["Output"] = value;
 								}
 								else
 								{
-									CurrentContext.StringVariables[Result] = Value;
+									currentContext.StringVariables[result] = value;
 								}
 							}
 						}
@@ -2307,145 +2307,145 @@ namespace UnrealBuildTool
 
 					case "setStringFrom":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string Value = GetAttribute(CurrentContext, Node, "value", true, false, "0");
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string value = GetAttribute(currentContext, node, "value", true, false, "0");
+							if (result != null)
 							{
-								Value = ExpandVariables(CurrentContext, "$S(" + Value + ")");
-								CurrentContext.StringVariables[Result] = Value;
+								value = ExpandVariables(currentContext, "$S(" + value + ")");
+								currentContext.StringVariables[result] = value;
 							}
 						}
 						break;
 
 					case "setStringFromEnvVar":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string? Value = GetAttribute(CurrentContext, Node, "value");
-							if (Result != null && Value != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string? value = GetAttribute(currentContext, node, "value");
+							if (result != null && value != null)
 							{
-								CurrentContext.StringVariables[Result] = Environment.ExpandEnvironmentVariables(Value);
+								currentContext.StringVariables[result] = Environment.ExpandEnvironmentVariables(value);
 							}
 						}
 						break;
 
 					case "setStringFromTag":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string Tag = GetAttribute(CurrentContext, Node, "tag", true, false, "$");
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string tag = GetAttribute(currentContext, node, "tag", true, false, "$");
+							if (result != null)
 							{
-								XElement? Element = CurrentElement;
-								if (Tag.StartsWith('$'))
+								XElement? element = currentElement;
+								if (tag.StartsWith('$'))
 								{
-									if (Tag.Length > 1)
+									if (tag.Length > 1)
 									{
-										if (!CurrentContext.ElementVariables.TryGetValue(Tag.Substring(1), out Element))
+										if (!currentContext.ElementVariables.TryGetValue(tag.Substring(1), out element))
 										{
-											if (!GlobalContext.ElementVariables.TryGetValue(Tag.Substring(1), out Element))
+											if (!_globalContext.ElementVariables.TryGetValue(tag.Substring(1), out element))
 											{
-												Logger.LogWarning("Missing element variable '{Tag}' in '{Node}' (skipping instruction)", Tag, TraceNodeString(CurrentContext, Node));
+												_logger.LogWarning("Missing element variable '{Tag}' in '{Node}' (skipping instruction)", tag, TraceNodeString(currentContext, node));
 												continue;
 											}
 										}
 									}
 								}
-								CurrentContext.StringVariables[Result] = Element.Name.ToString();
+								currentContext.StringVariables[result] = element.Name.ToString();
 							}
 						}
 						break;
 
 					case "setStringFromAttribute":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string? Tag = GetAttribute(CurrentContext, Node, "tag");
-							string? Name = GetAttribute(CurrentContext, Node, "name");
-							if (Result != null && Tag != null && Name != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string? tag = GetAttribute(currentContext, node, "tag");
+							string? name = GetAttribute(currentContext, node, "name");
+							if (result != null && tag != null && name != null)
 							{
-								XElement? Element = CurrentElement;
-								if (Tag.StartsWith('$'))
+								XElement? element = currentElement;
+								if (tag.StartsWith('$'))
 								{
-									if (Tag.Length > 1)
+									if (tag.Length > 1)
 									{
-										if (!CurrentContext.ElementVariables.TryGetValue(Tag.Substring(1), out Element))
+										if (!currentContext.ElementVariables.TryGetValue(tag.Substring(1), out element))
 										{
-											if (!GlobalContext.ElementVariables.TryGetValue(Tag.Substring(1), out Element))
+											if (!_globalContext.ElementVariables.TryGetValue(tag.Substring(1), out element))
 											{
-												Logger.LogWarning("Missing element variable '{Tag}' in '{Node}' (skipping instruction)", Tag, TraceNodeString(CurrentContext, Node));
+												_logger.LogWarning("Missing element variable '{Tag}' in '{Node}' (skipping instruction)", tag, TraceNodeString(currentContext, node));
 												continue;
 											}
 										}
 									}
 								}
 
-								XNamespace? XMLNameSpace = TrimNamespaceAliasFromName(ref Name);
-								XAttribute? Attribute = Element.Attribute(XMLNameSpace != null ? XMLNameSpace + Name : Name);
+								XNamespace? xmlNameSpace = TrimNamespaceAliasFromName(ref name);
+								XAttribute? attribute = element.Attribute(xmlNameSpace != null ? xmlNameSpace + name : name);
 
-								CurrentContext.StringVariables[Result] = (Attribute != null) ? Attribute.Value : "";
+								currentContext.StringVariables[result] = (attribute != null) ? attribute.Value : "";
 							}
 						}
 						break;
 
 					case "setStringFromTagText":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string Tag = GetAttribute(CurrentContext, Node, "tag", true, false, "$");
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string tag = GetAttribute(currentContext, node, "tag", true, false, "$");
+							if (result != null)
 							{
-								XElement? Element = CurrentElement;
-								if (Tag.StartsWith('$'))
+								XElement? element = currentElement;
+								if (tag.StartsWith('$'))
 								{
-									if (Tag.Length > 1)
+									if (tag.Length > 1)
 									{
-										if (!CurrentContext.ElementVariables.TryGetValue(Tag.Substring(1), out Element))
+										if (!currentContext.ElementVariables.TryGetValue(tag.Substring(1), out element))
 										{
-											if (!GlobalContext.ElementVariables.TryGetValue(Tag.Substring(1), out Element))
+											if (!_globalContext.ElementVariables.TryGetValue(tag.Substring(1), out element))
 											{
-												Logger.LogWarning("Missing element variable '{Tag}' in '{Node}' (skipping instruction)", Tag, TraceNodeString(CurrentContext, Node));
+												_logger.LogWarning("Missing element variable '{Tag}' in '{Node}' (skipping instruction)", tag, TraceNodeString(currentContext, node));
 												continue;
 											}
 										}
 									}
 								}
 
-								if (Element.Value == null)
+								if (element.Value == null)
 								{
-									Logger.LogWarning("Expected text in element '{Element}' in '{Node}' but found none (skipping instruction)", Element.Name.ToString(), TraceNodeString(CurrentContext, Node));
+									_logger.LogWarning("Expected text in element '{Element}' in '{Node}' but found none (skipping instruction)", element.Name.ToString(), TraceNodeString(currentContext, node));
 									continue;
 								}
 
-								CurrentContext.StringVariables[Result] = Element.Value;
+								currentContext.StringVariables[result] = element.Value;
 							}
 						}
 						break;
 
 					case "setStringFromProperty":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string? Ini = GetAttribute(CurrentContext, Node, "ini");
-							string? Section = GetAttribute(CurrentContext, Node, "section");
-							string? Property = GetAttribute(CurrentContext, Node, "property");
-							string DefaultVal = GetAttribute(CurrentContext, Node, "default", true, false, "");
-							if (Result != null && Ini != null && Section != null && Property != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string? ini = GetAttribute(currentContext, node, "ini");
+							string? section = GetAttribute(currentContext, node, "section");
+							string? property = GetAttribute(currentContext, node, "property");
+							string defaultVal = GetAttribute(currentContext, node, "default", true, false, "");
+							if (result != null && ini != null && section != null && property != null)
 							{
-								string Value = DefaultVal;
+								string value = defaultVal;
 
-								ConfigCacheIni_UPL ConfigIni = GetConfigCacheIni_UPL(Ini);
-								if (ConfigIni != null)
+								ConfigCacheIni_UPL configIni = GetConfigCacheIni_UPL(ini);
+								if (configIni != null)
 								{
-									if (!ConfigIni.GetString(Section, Property, out Value))
+									if (!configIni.GetString(section, property, out value))
 									{
 										// If the string was not found in the config, Value will have been set to an empty string
 										// Set it back to the DefaultVal
-										Value = DefaultVal;
+										value = defaultVal;
 									}
 								}
-								if (Result == "Output")
+								if (result == "Output")
 								{
-									GlobalContext.StringVariables["Output"] = Value;
+									_globalContext.StringVariables["Output"] = value;
 								}
 								else
 								{
-									CurrentContext.StringVariables[Result] = Value;
+									currentContext.StringVariables[result] = value;
 								}
 							}
 						}
@@ -2453,36 +2453,36 @@ namespace UnrealBuildTool
 
 					case "setStringFromPropertyArray":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string? Ini = GetAttribute(CurrentContext, Node, "ini");
-							string? Section = GetAttribute(CurrentContext, Node, "section");
-							string? Property = GetAttribute(CurrentContext, Node, "property");
-							string? IndexStr = GetAttribute(CurrentContext, Node, "index", true);
-							string DefaultVal = GetAttribute(CurrentContext, Node, "default", true, false, "");
-							if (Result != null && Ini != null && Section != null && Property != null && IndexStr != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string? ini = GetAttribute(currentContext, node, "ini");
+							string? section = GetAttribute(currentContext, node, "section");
+							string? property = GetAttribute(currentContext, node, "property");
+							string? indexStr = GetAttribute(currentContext, node, "index", true);
+							string defaultVal = GetAttribute(currentContext, node, "default", true, false, "");
+							if (result != null && ini != null && section != null && property != null && indexStr != null)
 							{
-								string Value = DefaultVal;
+								string value = defaultVal;
 
-								ConfigCacheIni_UPL ConfigIni = GetConfigCacheIni_UPL(Ini);
-								if (ConfigIni != null)
+								ConfigCacheIni_UPL configIni = GetConfigCacheIni_UPL(ini);
+								if (configIni != null)
 								{
-									List<string>? StringList;
-									if (ConfigIni.GetArray(Section, Property, out StringList))
+									List<string>? stringList;
+									if (configIni.GetArray(section, property, out stringList))
 									{
-										int Index = StringToInt(CurrentContext, Node, IndexStr);
-										if (Index >= 0 && Index < StringList.Count)
+										int index = StringToInt(currentContext, node, indexStr);
+										if (index >= 0 && index < stringList.Count)
 										{
-											Value = StringList.ElementAt(Index);
+											value = stringList.ElementAt(index);
 										}
 									}
 								}
-								if (Result == "Output")
+								if (result == "Output")
 								{
-									GlobalContext.StringVariables["Output"] = Value;
+									_globalContext.StringVariables["Output"] = value;
 								}
 								else
 								{
-									CurrentContext.StringVariables[Result] = Value;
+									currentContext.StringVariables[result] = value;
 								}
 							}
 						}
@@ -2490,19 +2490,19 @@ namespace UnrealBuildTool
 
 					case "setStringAdd":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string Arg1 = GetAttribute(CurrentContext, Node, "arg1", true, false, "");
-							string Arg2 = GetAttribute(CurrentContext, Node, "arg2", true, false, "");
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string arg1 = GetAttribute(currentContext, node, "arg1", true, false, "");
+							string arg2 = GetAttribute(currentContext, node, "arg2", true, false, "");
+							if (result != null)
 							{
-								string Value = Arg1 + Arg2;
-								if (Result == "Output")
+								string value = arg1 + arg2;
+								if (result == "Output")
 								{
-									GlobalContext.StringVariables["Output"] = Value;
+									_globalContext.StringVariables["Output"] = value;
 								}
 								else
 								{
-									CurrentContext.StringVariables[Result] = Value;
+									currentContext.StringVariables[result] = value;
 								}
 							}
 						}
@@ -2510,24 +2510,24 @@ namespace UnrealBuildTool
 
 					case "setStringSubstring":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string Source = GetAttribute(CurrentContext, Node, "source", true, false, "");
-							string Start = GetAttribute(CurrentContext, Node, "start", true, false, "0");
-							string Length = GetAttribute(CurrentContext, Node, "length", true, false, "0");
-							if (Result != null && Source != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string source = GetAttribute(currentContext, node, "source", true, false, "");
+							string start = GetAttribute(currentContext, node, "start", true, false, "0");
+							string length = GetAttribute(currentContext, node, "length", true, false, "0");
+							if (result != null && source != null)
 							{
-								int Index = StringToInt(CurrentContext, Node, Start);
-								int Count = StringToInt(CurrentContext, Node, Length);
-								Index = (Index < 0) ? 0 : (Index > Source.Length) ? Source.Length : Index;
-								Count = (Index + Count > Source.Length) ? Source.Length - Index : Count;
-								string Value = Source.Substring(Index, Count);
-								if (Result == "Output")
+								int index = StringToInt(currentContext, node, start);
+								int count = StringToInt(currentContext, node, length);
+								index = (index < 0) ? 0 : (index > source.Length) ? source.Length : index;
+								count = (index + count > source.Length) ? source.Length - index : count;
+								string value = source.Substring(index, count);
+								if (result == "Output")
 								{
-									GlobalContext.StringVariables["Output"] = Value;
+									_globalContext.StringVariables["Output"] = value;
 								}
 								else
 								{
-									CurrentContext.StringVariables[Result] = Value;
+									currentContext.StringVariables[result] = value;
 								}
 							}
 						}
@@ -2535,29 +2535,29 @@ namespace UnrealBuildTool
 
 					case "setStringSubstringAfterFind":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string Source = GetAttribute(CurrentContext, Node, "source", true, false, "");
-							string Find = GetAttribute(CurrentContext, Node, "find", true, false, "");
-							string Length = GetAttribute(CurrentContext, Node, "length", true, false, "-1");
-							string DefaultVal = GetAttribute(CurrentContext, Node, "default", true, false, "");
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string source = GetAttribute(currentContext, node, "source", true, false, "");
+							string find = GetAttribute(currentContext, node, "find", true, false, "");
+							string length = GetAttribute(currentContext, node, "length", true, false, "-1");
+							string defaultVal = GetAttribute(currentContext, node, "default", true, false, "");
+							if (result != null)
 							{
-								string Value = DefaultVal;
-								int Index = Source.IndexOf(Find, StringComparison.Ordinal);
-								if (Index != -1)
+								string value = defaultVal;
+								int index = source.IndexOf(find, StringComparison.Ordinal);
+								if (index != -1)
 								{
-									Index += Find.Length;
-									int Count = StringToInt(CurrentContext, Node, Length);
-									Count = Count == -1 || (Index + Count > Source.Length) ? Source.Length - Index : Count;
-									Value = Source.Substring(Index, Count);
+									index += find.Length;
+									int count = StringToInt(currentContext, node, length);
+									count = count == -1 || (index + count > source.Length) ? source.Length - index : count;
+									value = source.Substring(index, count);
 								}
-								if (Result == "Output")
+								if (result == "Output")
 								{
-									GlobalContext.StringVariables["Output"] = Value;
+									_globalContext.StringVariables["Output"] = value;
 								}
 								else
 								{
-									CurrentContext.StringVariables[Result] = Value;
+									currentContext.StringVariables[result] = value;
 								}
 							}
 						}
@@ -2565,20 +2565,20 @@ namespace UnrealBuildTool
 
 					case "setStringReplace":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string Source = GetAttribute(CurrentContext, Node, "source", true, false, "");
-							string? Find = GetAttribute(CurrentContext, Node, "find");
-							string With = GetAttribute(CurrentContext, Node, "with", true, false, "");
-							if (Result != null && Find != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string source = GetAttribute(currentContext, node, "source", true, false, "");
+							string? find = GetAttribute(currentContext, node, "find");
+							string with = GetAttribute(currentContext, node, "with", true, false, "");
+							if (result != null && find != null)
 							{
-								string Value = Source.Replace(Find, With, StringComparison.Ordinal);
-								if (Result == "Output")
+								string value = source.Replace(find, with, StringComparison.Ordinal);
+								if (result == "Output")
 								{
-									GlobalContext.StringVariables["Output"] = Value;
+									_globalContext.StringVariables["Output"] = value;
 								}
 								else
 								{
-									CurrentContext.StringVariables[Result] = Value;
+									currentContext.StringVariables[result] = value;
 								}
 							}
 						}
@@ -2586,20 +2586,20 @@ namespace UnrealBuildTool
 
 					case "setStringToLower":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string Source = GetAttribute(CurrentContext, Node, "source", true, false, "");
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string source = GetAttribute(currentContext, node, "source", true, false, "");
+							if (result != null)
 							{
 #pragma warning disable CA1308 // Normalize strings to uppercase - specifically implementing a method of lowercasing a string
-								string Value = Source.ToLowerInvariant();
+								string value = source.ToLowerInvariant();
 #pragma warning restore CA1308
-								if (Result == "Output")
+								if (result == "Output")
 								{
-									GlobalContext.StringVariables["Output"] = Value;
+									_globalContext.StringVariables["Output"] = value;
 								}
 								else
 								{
-									CurrentContext.StringVariables[Result] = Value;
+									currentContext.StringVariables[result] = value;
 								}
 							}
 						}
@@ -2607,18 +2607,18 @@ namespace UnrealBuildTool
 
 					case "setStringToUpper":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string Source = GetAttribute(CurrentContext, Node, "source", true, false, "");
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string source = GetAttribute(currentContext, node, "source", true, false, "");
+							if (result != null)
 							{
-								string Value = Source.ToUpperInvariant();
-								if (Result == "Output")
+								string value = source.ToUpperInvariant();
+								if (result == "Output")
 								{
-									GlobalContext.StringVariables["Output"] = Value;
+									_globalContext.StringVariables["Output"] = value;
 								}
 								else
 								{
-									CurrentContext.StringVariables[Result] = Value;
+									currentContext.StringVariables[result] = value;
 								}
 							}
 						}
@@ -2626,31 +2626,31 @@ namespace UnrealBuildTool
 
 					case "setElement":
 						{
-							string? Result = GetAttribute(CurrentContext, Node, "result");
-							string? Value = GetAttribute(CurrentContext, Node, "value", true, false);
-							string? Text = GetAttribute(CurrentContext, Node, "text", true, false);
-							string? Parse = GetAttribute(CurrentContext, Node, "xml", true, false);
-							if (Result != null)
+							string? result = GetAttribute(currentContext, node, "result");
+							string? value = GetAttribute(currentContext, node, "value", true, false);
+							string? text = GetAttribute(currentContext, node, "text", true, false);
+							string? parse = GetAttribute(currentContext, node, "xml", true, false);
+							if (result != null)
 							{
-								if (Value != null)
+								if (value != null)
 								{
-									XNamespace? XMLNameSpace = TrimNamespaceAliasFromName(ref Value);
-									XElement NewElement = new(XMLNameSpace != null ? XMLNameSpace + Value : Value);
-									if (Text != null)
+									XNamespace? xmlNameSpace = TrimNamespaceAliasFromName(ref value);
+									XElement newElement = new(xmlNameSpace != null ? xmlNameSpace + value : value);
+									if (text != null)
 									{
-										NewElement.Value = Text;
+										newElement.Value = text;
 									}
-									CurrentContext.ElementVariables[Result] = NewElement;
+									currentContext.ElementVariables[result] = newElement;
 								}
-								else if (Parse != null)
+								else if (parse != null)
 								{
 									try
 									{
-										CurrentContext.ElementVariables[Result] = XElement.Parse(Parse);
+										currentContext.ElementVariables[result] = XElement.Parse(parse);
 									}
 									catch (Exception e)
 									{
-										Logger.LogError(e, "XML parsing {Parse} failed! {Ex} (skipping instruction)", Parse, e);
+										_logger.LogError(e, "XML parsing {Parse} failed! {Ex} (skipping instruction)", parse, e);
 									}
 								}
 							}
@@ -2658,103 +2658,103 @@ namespace UnrealBuildTool
 						break;
 
 					default:
-						Logger.LogWarning("Unknown command: {Name}", Node.Name);
+						_logger.LogWarning("Unknown command: {Name}", node.Name);
 						break;
 				}
 			}
 
-			return GlobalContext.StringVariables["Output"];
+			return _globalContext.StringVariables["Output"];
 		}
 
-		public void Init(IEnumerable<string> Architectures, bool bDistribution, string EngineDirectory, string BuildDirectory, string ProjectDirectory, string Configuration, bool bIsEmbedded,
-			bool bPerArchBuildDir = false, Dictionary<string, string>? ArchRemapping = null)
+		public void Init(IEnumerable<string> architectures, bool bDistribution, string engineDirectory, string buildDirectory, string projectDirectory, string configuration, bool bIsEmbedded,
+			bool bPerArchBuildDir = false, Dictionary<string, string>? archRemapping = null)
 		{
-			GlobalContext.BoolVariables["Distribution"] = bDistribution;
-			GlobalContext.BoolVariables["IsEmbedded"] = bIsEmbedded;
-			GlobalContext.StringVariables["Configuration"] = Configuration;
+			_globalContext.BoolVariables["Distribution"] = bDistribution;
+			_globalContext.BoolVariables["IsEmbedded"] = bIsEmbedded;
+			_globalContext.StringVariables["Configuration"] = configuration;
 
-			GlobalContext.StringVariables["EngineDir"] = EngineDirectory.Replace("\\", "/", StringComparison.Ordinal);
-			GlobalContext.StringVariables["BuildDir"] = BuildDirectory.Replace("\\", "/", StringComparison.Ordinal);
-			GlobalContext.StringVariables["ProjectDir"] = ProjectDirectory.Replace("\\", "/", StringComparison.Ordinal);
+			_globalContext.StringVariables["EngineDir"] = engineDirectory.Replace("\\", "/", StringComparison.Ordinal);
+			_globalContext.StringVariables["BuildDir"] = buildDirectory.Replace("\\", "/", StringComparison.Ordinal);
+			_globalContext.StringVariables["ProjectDir"] = projectDirectory.Replace("\\", "/", StringComparison.Ordinal);
 
-			ReadOnlyBuildVersion Version = ReadOnlyBuildVersion.Current;
-			GlobalContext.IntVariables["EngineMajorVersion"] = Version.MajorVersion;
-			GlobalContext.IntVariables["EngineMinorVersion"] = Version.MinorVersion;
-			GlobalContext.IntVariables["EnginePatchVersion"] = Version.PatchVersion;
-			GlobalContext.IntVariables["EngineChangelist"] = Version.Changelist;
-			GlobalContext.StringVariables["EngineVersion"] = Version.MajorVersion.ToString() + "." + Version.MinorVersion.ToString() + "." + Version.PatchVersion.ToString();
-			GlobalContext.StringVariables["EngineBranchName"] = Version.BranchName ?? "";
+			ReadOnlyBuildVersion version = ReadOnlyBuildVersion.Current;
+			_globalContext.IntVariables["EngineMajorVersion"] = version.MajorVersion;
+			_globalContext.IntVariables["EngineMinorVersion"] = version.MinorVersion;
+			_globalContext.IntVariables["EnginePatchVersion"] = version.PatchVersion;
+			_globalContext.IntVariables["EngineChangelist"] = version.Changelist;
+			_globalContext.StringVariables["EngineVersion"] = version.MajorVersion.ToString() + "." + version.MinorVersion.ToString() + "." + version.PatchVersion.ToString();
+			_globalContext.StringVariables["EngineBranchName"] = version.BranchName ?? "";
 
-			if (GlobalContext.StringVariables["EngineDir"].Length < 1)
+			if (_globalContext.StringVariables["EngineDir"].Length < 1)
 			{
-				GlobalContext.StringVariables["EngineDir"] = "./";
+				_globalContext.StringVariables["EngineDir"] = "./";
 			}
-			if (GlobalContext.StringVariables["BuildDir"].Length < 1)
+			if (_globalContext.StringVariables["BuildDir"].Length < 1)
 			{
-				GlobalContext.StringVariables["BuildDir"] = "./";
+				_globalContext.StringVariables["BuildDir"] = "./";
 			}
-			if (GlobalContext.StringVariables["ProjectDir"].Length < 1)
+			if (_globalContext.StringVariables["ProjectDir"].Length < 1)
 			{
-				GlobalContext.StringVariables["ProjectDir"] = "./";
+				_globalContext.StringVariables["ProjectDir"] = "./";
 			}
 
-			GlobalContext.StringVariables["AbsEngineDir"] = Path.GetFullPath(GlobalContext.StringVariables["EngineDir"]).Replace("\\", "/", StringComparison.Ordinal);
-			GlobalContext.StringVariables["AbsBuildDir"] = Path.GetFullPath(GlobalContext.StringVariables["BuildDir"]).Replace("\\", "/", StringComparison.Ordinal);
-			GlobalContext.StringVariables["AbsProjectDir"] = Path.GetFullPath(GlobalContext.StringVariables["ProjectDir"]).Replace("\\", "/", StringComparison.Ordinal);
+			_globalContext.StringVariables["AbsEngineDir"] = Path.GetFullPath(_globalContext.StringVariables["EngineDir"]).Replace("\\", "/", StringComparison.Ordinal);
+			_globalContext.StringVariables["AbsBuildDir"] = Path.GetFullPath(_globalContext.StringVariables["BuildDir"]).Replace("\\", "/", StringComparison.Ordinal);
+			_globalContext.StringVariables["AbsProjectDir"] = Path.GetFullPath(_globalContext.StringVariables["ProjectDir"]).Replace("\\", "/", StringComparison.Ordinal);
 
-			foreach (string Arch in Architectures)
+			foreach (string arch in architectures)
 			{
 				if (bPerArchBuildDir)
 				{
-					string ActiveArch = Arch;
-					if (ArchRemapping != null && ArchRemapping.ContainsKey(ActiveArch))
+					string activeArch = arch;
+					if (archRemapping != null && archRemapping.ContainsKey(activeArch))
 					{
-						ActiveArch = ArchRemapping[ActiveArch];
+						activeArch = archRemapping[activeArch];
 					}
-					string ArchBuildDirectory = Path.Combine(GlobalContext.StringVariables["BuildDir"], ActiveArch.Replace("-", "_", StringComparison.Ordinal));
-					string ArchBuildDir = ArchBuildDirectory.Replace("\\", "/", StringComparison.Ordinal);
-					string ArchAbsBuildDir = Path.GetFullPath(ArchBuildDir).Replace("\\", "/", StringComparison.Ordinal);
+					string archBuildDirectory = Path.Combine(_globalContext.StringVariables["BuildDir"], activeArch.Replace("-", "_", StringComparison.Ordinal));
+					string archBuildDir = archBuildDirectory.Replace("\\", "/", StringComparison.Ordinal);
+					string archAbsBuildDir = Path.GetFullPath(archBuildDir).Replace("\\", "/", StringComparison.Ordinal);
 
 					// add it to all the architecture contexts (overrides global context)
-					for (int Index = 1; Index <= ContextIndex; Index++)
+					for (int index = 1; index <= _contextIndex; index++)
 					{
-						UPLContext ArchContext = Contexts[Arch + "_" + Index];
-						ArchContext.StringVariables["BuildDir"] = ArchBuildDir;
-						ArchContext.StringVariables["AbsBuildDir"] = ArchAbsBuildDir;
+						UPLContext archContext = _contexts[arch + "_" + index];
+						archContext.StringVariables["BuildDir"] = archBuildDir;
+						archContext.StringVariables["AbsBuildDir"] = archAbsBuildDir;
 					}
 				}
 
-				Logger.LogInformation("UPL Init: {Arch}", Arch);
-				ProcessPluginNode(Arch, "init", "");
+				_logger.LogInformation("UPL Init: {Arch}", arch);
+				ProcessPluginNode(arch, "init", "");
 			}
 
-			if (bGlobalTrace)
+			if (s_bGlobalTrace)
 			{
-				Logger.LogInformation("\nVariables:\n{Variables}", DumpVariables());
-			}
-		}
-
-		public void SetGlobalContextVariable(string VariableName, bool Value)
-		{
-			if (VariableName != null)
-			{
-				GlobalContext.BoolVariables[VariableName] = Value;
+				_logger.LogInformation("\nVariables:\n{Variables}", DumpVariables());
 			}
 		}
 
-		public void SetGlobalContextVariable(string VariableName, int Value)
+		public void SetGlobalContextVariable(string variableName, bool value)
 		{
-			if (VariableName != null)
+			if (variableName != null)
 			{
-				GlobalContext.IntVariables[VariableName] = Value;
+				_globalContext.BoolVariables[variableName] = value;
 			}
 		}
 
-		public void SetGlobalContextVariable(string VariableName, string Value)
+		public void SetGlobalContextVariable(string variableName, int value)
 		{
-			if (VariableName != null && Value != null)
+			if (variableName != null)
 			{
-				GlobalContext.StringVariables[VariableName] = Value;
+				_globalContext.IntVariables[variableName] = value;
+			}
+		}
+
+		public void SetGlobalContextVariable(string variableName, string value)
+		{
+			if (variableName != null && value != null)
+			{
+				_globalContext.StringVariables[variableName] = value;
 			}
 		}
 	}
@@ -2769,11 +2769,11 @@ namespace UnrealBuildTool
 		/// </summary>
 		public class IniParsingException : Exception
 		{
-			public IniParsingException(string Message)
-				: base(Message)
+			public IniParsingException(string message)
+				: base(message)
 			{ }
-			public IniParsingException(string Format, params object[] Args)
-				: base(String.Format(Format, Args))
+			public IniParsingException(string format, params object[] args)
+				: base(String.Format(format, args))
 			{ }
 		}
 
@@ -2799,24 +2799,24 @@ namespace UnrealBuildTool
 		}
 
 		// cached ini files
-		static readonly Dictionary<string, List<Command>> FileCache = [];
-		static readonly Dictionary<string, ConfigCacheIni_UPL> IniCache = [];
+		static readonly Dictionary<string, List<Command>> s_fileCache = [];
+		static readonly Dictionary<string, ConfigCacheIni_UPL> s_iniCache = [];
 
 		// static creation functions for ini files
-		public static ConfigCacheIni_UPL CreateConfigCacheIni_UPL(UnrealTargetPlatform Platform, string BaseIniName, DirectoryReference? ProjectDirectory, ILogger Logger, DirectoryReference? EngineDirectory = null)
+		public static ConfigCacheIni_UPL CreateConfigCacheIni_UPL(UnrealTargetPlatform platform, string baseIniName, DirectoryReference? projectDirectory, ILogger logger, DirectoryReference? engineDirectory = null)
 		{
-			if (EngineDirectory == null)
+			if (engineDirectory == null)
 			{
-				EngineDirectory = Unreal.EngineDirectory;
+				engineDirectory = Unreal.EngineDirectory;
 			}
 
 			// build the new ini and cache it for later re-use
-			string Key = ConfigHierarchy.GetIniPlatformName(Platform) + BaseIniName + EngineDirectory.FullName + (ProjectDirectory != null ? ProjectDirectory.FullName : "");
-			if (!IniCache.ContainsKey(Key))
+			string key = ConfigHierarchy.GetIniPlatformName(platform) + baseIniName + engineDirectory.FullName + (projectDirectory != null ? projectDirectory.FullName : "");
+			if (!s_iniCache.ContainsKey(key))
 			{
-				IniCache.Add(Key, new ConfigCacheIni_UPL(Platform, BaseIniName, ProjectDirectory, Logger));
+				s_iniCache.Add(key, new ConfigCacheIni_UPL(platform, baseIniName, projectDirectory, logger));
 			}
-			return IniCache[Key];
+			return s_iniCache[key];
 		}
 
 		/// <summary>
@@ -2827,8 +2827,8 @@ namespace UnrealBuildTool
 			public IniValues()
 			{
 			}
-			public IniValues(IniValues Other)
-				: base(Other)
+			public IniValues(IniValues other)
+				: base(other)
 			{
 			}
 			public override string ToString()
@@ -2845,12 +2845,12 @@ namespace UnrealBuildTool
 			public IniSection()
 				: base(StringComparer.InvariantCultureIgnoreCase)
 			{ }
-			public IniSection(IniSection Other)
+			public IniSection(IniSection other)
 				: this()
 			{
-				foreach (KeyValuePair<string, IniValues> Pair in Other)
+				foreach (KeyValuePair<string, IniValues> pair in other)
 				{
-					Add(Pair.Key, [.. Pair.Value]);
+					Add(pair.Key, [.. pair.Value]);
 				}
 			}
 			public override string ToString()
@@ -2862,79 +2862,79 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// True if we are loading a hierarchy of config files that should be merged together
 		/// </summary>
-		readonly bool bIsMergingConfigs = false;
+		readonly bool _bIsMergingConfigs = false;
 
 		/// <summary>
 		/// All sections parsed from ini file
 		/// </summary>
-		readonly Dictionary<string, IniSection> Sections;
+		readonly Dictionary<string, IniSection> _sections;
 
 		private ConfigCacheIni_UPL()
 		{
-			Sections = new Dictionary<string, IniSection>(StringComparer.InvariantCultureIgnoreCase);
+			_sections = new Dictionary<string, IniSection>(StringComparer.InvariantCultureIgnoreCase);
 		}
 
 		/// <summary>
 		/// Constructor. Parses a single ini file. No Platform settings, no engine hierarchy. Do not use this with ini files that have hierarchy!
 		/// </summary>
-		/// <param name="Filename">The ini file to load</param>
-		/// <param name="Logger"></param>
-		public ConfigCacheIni_UPL(FileReference Filename, ILogger Logger) : this()
+		/// <param name="filename">The ini file to load</param>
+		/// <param name="logger"></param>
+		public ConfigCacheIni_UPL(FileReference filename, ILogger logger) : this()
 		{
-			bIsMergingConfigs = false;
-			ParseIniFile(Filename, Logger);
+			_bIsMergingConfigs = false;
+			ParseIniFile(filename, logger);
 		}
 
 		/// <summary>
 		/// Constructor. Parses ini hierarchy for the specified project.  No Platform settings.
 		/// </summary>
-		/// <param name="BaseIniName">Ini name (Engine, Editor, etc)</param>
-		/// <param name="ProjectDirectory">Project path</param>
-		/// <param name="Logger">Logger for </param>
-		public ConfigCacheIni_UPL(string BaseIniName, string? ProjectDirectory, ILogger Logger)
-			: this(BuildHostPlatform.Current.Platform, BaseIniName, ProjectDirectory, Logger)
+		/// <param name="baseIniName">Ini name (Engine, Editor, etc)</param>
+		/// <param name="projectDirectory">Project path</param>
+		/// <param name="logger">Logger for </param>
+		public ConfigCacheIni_UPL(string baseIniName, string? projectDirectory, ILogger logger)
+			: this(BuildHostPlatform.Current.Platform, baseIniName, projectDirectory, logger)
 		{
 		}
 
 		/// <summary>
 		/// Constructor. Parses ini hierarchy for the specified project.  No Platform settings.
 		/// </summary>
-		/// <param name="BaseIniName">Ini name (Engine, Editor, etc)</param>
-		/// <param name="ProjectDirectory">Project path</param>
-		/// <param name="Logger">Logger for output</param>
-		public ConfigCacheIni_UPL(string BaseIniName, DirectoryReference ProjectDirectory, ILogger Logger)
-			: this(BuildHostPlatform.Current.Platform, BaseIniName, ProjectDirectory, Logger)
+		/// <param name="baseIniName">Ini name (Engine, Editor, etc)</param>
+		/// <param name="projectDirectory">Project path</param>
+		/// <param name="logger">Logger for output</param>
+		public ConfigCacheIni_UPL(string baseIniName, DirectoryReference projectDirectory, ILogger logger)
+			: this(BuildHostPlatform.Current.Platform, baseIniName, projectDirectory, logger)
 		{
 		}
 
 		/// <summary>
 		/// Constructor. Parses ini hierarchy for the specified platform and project.
 		/// </summary>
-		/// <param name="ProjectDirectory">Project path</param>
-		/// <param name="Platform">Target platform</param>
-		/// <param name="BaseIniName">Ini name (Engine, Editor, etc)</param>
-		/// <param name="Logger"></param>
-		public ConfigCacheIni_UPL(UnrealTargetPlatform Platform, string BaseIniName, string? ProjectDirectory, ILogger Logger)
-			: this(Platform, BaseIniName, ProjectDirectory == null ? null : new DirectoryReference(ProjectDirectory), Logger)
+		/// <param name="projectDirectory">Project path</param>
+		/// <param name="platform">Target platform</param>
+		/// <param name="baseIniName">Ini name (Engine, Editor, etc)</param>
+		/// <param name="logger"></param>
+		public ConfigCacheIni_UPL(UnrealTargetPlatform platform, string baseIniName, string? projectDirectory, ILogger logger)
+			: this(platform, baseIniName, projectDirectory == null ? null : new DirectoryReference(projectDirectory), logger)
 		{
 		}
 
 		/// <summary>
 		/// Constructor. Parses ini hierarchy for the specified platform and project.
 		/// </summary>
-		/// <param name="ProjectDirectory">Project path</param>
-		/// <param name="Platform">Target platform</param>
-		/// <param name="BaseIniName">Ini name (Engine, Editor, etc)</param>
-		/// <param name="Logger"></param>
-		public ConfigCacheIni_UPL(UnrealTargetPlatform Platform, string BaseIniName, DirectoryReference? ProjectDirectory, ILogger Logger) : this()
+		/// <param name="projectDirectory">Project path</param>
+		/// <param name="platform">Target platform</param>
+		/// <param name="baseIniName">Ini name (Engine, Editor, etc)</param>
+		/// <param name="logger"></param>
+		public ConfigCacheIni_UPL(UnrealTargetPlatform platform, string baseIniName, DirectoryReference? projectDirectory, ILogger logger) : this()
 		{
-			bIsMergingConfigs = true;
+			_bIsMergingConfigs = true;
 
-			foreach (FileReference IniFileName in EnumerateConfigFileLocations(Platform, BaseIniName, ProjectDirectory))
+			foreach (FileReference iniFileName in EnumerateConfigFileLocations(platform, baseIniName, projectDirectory))
 			{
-				if (FileReference.Exists(IniFileName))
+				if (FileReference.Exists(iniFileName))
 				{
-					ParseIniFile(IniFileName, Logger);
+					ParseIniFile(iniFileName, logger);
 				}
 			}
 		}
@@ -2942,29 +2942,29 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Finds a section in INI
 		/// </summary>
-		/// <param name="SectionName"></param>
+		/// <param name="sectionName"></param>
 		/// <returns>Found section or null</returns>
-		public IniSection? FindSection(string SectionName)
+		public IniSection? FindSection(string sectionName)
 		{
-			IniSection? Section;
-			Sections.TryGetValue(SectionName, out Section);
-			return Section;
+			IniSection? section;
+			_sections.TryGetValue(sectionName, out section);
+			return section;
 		}
 
 		/// <summary>
 		/// Finds values associated with the specified key (does not copy the list)
 		/// </summary>
-		private bool GetList(string SectionName, string Key, [NotNullWhen(true)] out IniValues? Value)
+		private bool GetList(string sectionName, string key, [NotNullWhen(true)] out IniValues? Value)
 		{
 			Value = null;
 
-			IniSection? Section = FindSection(SectionName);
-			if (Section == null)
+			IniSection? section = FindSection(sectionName);
+			if (section == null)
 			{
 				return false;
 			}
 
-			if (Section.TryGetValue(Key, out Value) && Value != null)
+			if (section.TryGetValue(key, out Value) && Value != null)
 			{
 				return true;
 			}
@@ -2975,16 +2975,16 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Gets all values associated with the specified key
 		/// </summary>
-		/// <param name="SectionName">Section where the key is located</param>
-		/// <param name="Key">Key name</param>
+		/// <param name="sectionName">Section where the key is located</param>
+		/// <param name="key">Key name</param>
 		/// <param name="Value">Copy of the list containing all values associated with the specified key</param>
 		/// <returns>True if the key exists</returns>
-		public bool GetArray(string SectionName, string Key, [NotNullWhen(true)] out List<string>? Value)
+		public bool GetArray(string sectionName, string key, [NotNullWhen(true)] out List<string>? Value)
 		{
 			Value = null;
-			if (GetList(SectionName, Key, out IniValues? ValueList) && ValueList != null)
+			if (GetList(sectionName, key, out IniValues? valueList) && valueList != null)
 			{
-				Value = [.. ValueList];
+				Value = [.. valueList];
 				return true;
 			}
 			return false;
@@ -2993,191 +2993,191 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Gets a single string value associated with the specified key.
 		/// </summary>
-		/// <param name="SectionName">Section name</param>
-		/// <param name="Key">Key name</param>
-		/// <param name="Value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
+		/// <param name="sectionName">Section name</param>
+		/// <param name="key">Key name</param>
+		/// <param name="value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
 		/// <returns>True if the key exists</returns>
-		public bool GetString(string SectionName, string Key, out string Value)
+		public bool GetString(string sectionName, string key, out string value)
 		{
-			Value = String.Empty;
-			IniValues? ValueList;
-			bool Result = GetList(SectionName, Key, out ValueList);
-			if (Result && ValueList != null && ValueList.Count > 0)
+			value = String.Empty;
+			IniValues? valueList;
+			bool result = GetList(sectionName, key, out valueList);
+			if (result && valueList != null && valueList.Count > 0)
 			{
-				Value = ValueList[0];
-				Result = true;
+				value = valueList[0];
+				result = true;
 			}
 			else
 			{
-				Result = false;
+				result = false;
 			}
-			return Result;
+			return result;
 		}
 
 		/// <summary>
 		/// Gets a single bool value associated with the specified key.
 		/// </summary>
-		/// <param name="SectionName">Section name</param>
-		/// <param name="Key">Key name</param>
-		/// <param name="Value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
+		/// <param name="sectionName">Section name</param>
+		/// <param name="key">Key name</param>
+		/// <param name="value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
 		/// <returns>True if the key exists</returns>
-		public bool GetBool(string SectionName, string Key, out bool Value)
+		public bool GetBool(string sectionName, string key, out bool value)
 		{
-			Value = false;
-			string TextValue;
-			bool Result = GetString(SectionName, Key, out TextValue);
-			if (Result)
+			value = false;
+			string textValue;
+			bool result = GetString(sectionName, key, out textValue);
+			if (result)
 			{
 				// C# Boolean type expects "False" or "True" but since we're not case sensitive, we need to suppor that manually
-				if (String.Equals(TextValue, "true", StringComparison.OrdinalIgnoreCase) || String.Equals(TextValue, "1", StringComparison.Ordinal))
+				if (String.Equals(textValue, "true", StringComparison.OrdinalIgnoreCase) || String.Equals(textValue, "1", StringComparison.Ordinal))
 				{
-					Value = true;
+					value = true;
 				}
-				else if (String.Equals(TextValue, "false", StringComparison.OrdinalIgnoreCase) || String.Equals(TextValue, "0", StringComparison.Ordinal))
+				else if (String.Equals(textValue, "false", StringComparison.OrdinalIgnoreCase) || String.Equals(textValue, "0", StringComparison.Ordinal))
 				{
-					Value = false;
+					value = false;
 				}
 				else
 				{
 					// Failed to parse
-					Result = false;
+					result = false;
 				}
 			}
-			return Result;
+			return result;
 		}
 
 		/// <summary>
 		/// Gets a single Int32 value associated with the specified key.
 		/// </summary>
-		/// <param name="SectionName">Section name</param>
-		/// <param name="Key">Key name</param>
-		/// <param name="Value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
+		/// <param name="sectionName">Section name</param>
+		/// <param name="key">Key name</param>
+		/// <param name="value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
 		/// <returns>True if the key exists</returns>
-		public bool GetInt32(string SectionName, string Key, out int Value)
+		public bool GetInt32(string sectionName, string key, out int value)
 		{
-			Value = 0;
-			string TextValue;
-			bool Result = GetString(SectionName, Key, out TextValue);
-			if (Result)
+			value = 0;
+			string textValue;
+			bool result = GetString(sectionName, key, out textValue);
+			if (result)
 			{
-				Result = Int32.TryParse(TextValue, out Value);
+				result = Int32.TryParse(textValue, out value);
 			}
-			return Result;
+			return result;
 		}
 
 		/// <summary>
 		/// Gets a single GUID value associated with the specified key.
 		/// </summary>
-		/// <param name="SectionName">Section name</param>
-		/// <param name="Key">Key name</param>
-		/// <param name="Value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
+		/// <param name="sectionName">Section name</param>
+		/// <param name="key">Key name</param>
+		/// <param name="value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
 		/// <returns>True if the key exists</returns>
-		public bool GetGUID(string SectionName, string Key, out Guid Value)
+		public bool GetGUID(string sectionName, string key, out Guid value)
 		{
-			Value = Guid.Empty;
-			string TextValue;
-			bool Result = GetString(SectionName, Key, out TextValue);
-			if (Result)
+			value = Guid.Empty;
+			string textValue;
+			bool result = GetString(sectionName, key, out textValue);
+			if (result)
 			{
-				string HexString = "";
-				if (TextValue.Contains("A=", StringComparison.Ordinal) && TextValue.Contains("B=", StringComparison.Ordinal) && TextValue.Contains("C=", StringComparison.Ordinal) && TextValue.Contains("D=", StringComparison.Ordinal))
+				string hexString = "";
+				if (textValue.Contains("A=", StringComparison.Ordinal) && textValue.Contains("B=", StringComparison.Ordinal) && textValue.Contains("C=", StringComparison.Ordinal) && textValue.Contains("D=", StringComparison.Ordinal))
 				{
-					char[] Separators = ['(', ')', '=', ',', ' ', 'A', 'B', 'C', 'D'];
-					string[] ComponentValues = TextValue.Split(Separators, StringSplitOptions.RemoveEmptyEntries);
-					if (ComponentValues.Length == 4)
+					char[] separators = ['(', ')', '=', ',', ' ', 'A', 'B', 'C', 'D'];
+					string[] componentValues = textValue.Split(separators, StringSplitOptions.RemoveEmptyEntries);
+					if (componentValues.Length == 4)
 					{
-						for (int ComponentIndex = 0; ComponentIndex < 4; ComponentIndex++)
+						for (int componentIndex = 0; componentIndex < 4; componentIndex++)
 						{
-							int IntegerValue;
-							Result &= Int32.TryParse(ComponentValues[ComponentIndex], out IntegerValue);
-							HexString += IntegerValue.ToString("X8");
+							int integerValue;
+							result &= Int32.TryParse(componentValues[componentIndex], out integerValue);
+							hexString += integerValue.ToString("X8");
 						}
 					}
 				}
 				else
 				{
-					HexString = TextValue;
+					hexString = textValue;
 				}
 
 				try
 				{
-					Value = Guid.ParseExact(HexString, "N");
-					Result = true;
+					value = Guid.ParseExact(hexString, "N");
+					result = true;
 				}
 				catch (Exception)
 				{
-					Result = false;
+					result = false;
 				}
 			}
-			return Result;
+			return result;
 		}
 
 		/// <summary>
 		/// Gets a single float value associated with the specified key.
 		/// </summary>
-		/// <param name="SectionName">Section name</param>
-		/// <param name="Key">Key name</param>
-		/// <param name="Value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
+		/// <param name="sectionName">Section name</param>
+		/// <param name="key">Key name</param>
+		/// <param name="value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
 		/// <returns>True if the key exists</returns>
-		public bool GetSingle(string SectionName, string Key, out float Value)
+		public bool GetSingle(string sectionName, string key, out float value)
 		{
-			Value = 0.0f;
-			string TextValue;
-			bool Result = GetString(SectionName, Key, out TextValue);
-			if (Result)
+			value = 0.0f;
+			string textValue;
+			bool result = GetString(sectionName, key, out textValue);
+			if (result)
 			{
-				Result = Single.TryParse(TextValue, out Value);
+				result = Single.TryParse(textValue, out value);
 			}
-			return Result;
+			return result;
 		}
 
 		/// <summary>
 		/// Gets a single double value associated with the specified key.
 		/// </summary>
-		/// <param name="SectionName">Section name</param>
-		/// <param name="Key">Key name</param>
-		/// <param name="Value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
+		/// <param name="sectionName">Section name</param>
+		/// <param name="key">Key name</param>
+		/// <param name="value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
 		/// <returns>True if the key exists</returns>
-		public bool GetDouble(string SectionName, string Key, out double Value)
+		public bool GetDouble(string sectionName, string key, out double value)
 		{
-			Value = 0.0;
-			string TextValue;
-			bool Result = GetString(SectionName, Key, out TextValue);
-			if (Result)
+			value = 0.0;
+			string textValue;
+			bool result = GetString(sectionName, key, out textValue);
+			if (result)
 			{
-				Result = Double.TryParse(TextValue, out Value);
+				result = Double.TryParse(textValue, out value);
 			}
-			return Result;
+			return result;
 		}
 
-		private static bool ExtractPath(string Source, out string Path)
+		private static bool ExtractPath(string source, out string path)
 		{
-			int start = Source.IndexOf('"', StringComparison.Ordinal);
-			int end = Source.LastIndexOf('"');
+			int start = source.IndexOf('"', StringComparison.Ordinal);
+			int end = source.LastIndexOf('"');
 			if (start != 1 && end != -1 && start < end)
 			{
 				++start;
-				Path = Source.Substring(start, end - start);
+				path = source.Substring(start, end - start);
 				return true;
 			}
 			else
 			{
-				Path = "";
+				path = "";
 			}
 
 			return false;
 		}
 
-		public bool GetPath(string SectionName, string Key, out string Value)
+		public bool GetPath(string sectionName, string key, out string value)
 		{
 			string temp;
-			if (GetString(SectionName, Key, out temp))
+			if (GetString(sectionName, key, out temp))
 			{
-				return ExtractPath(temp, out Value);
+				return ExtractPath(temp, out value);
 			}
 			else
 			{
-				Value = "";
+				value = "";
 			}
 
 			return false;
@@ -3197,147 +3197,147 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Checks what action should be performed on a single line from ini file
 		/// </summary>
-		private ParseAction GetActionForLine(ref string Line)
+		private ParseAction GetActionForLine(ref string line)
 		{
-			if (String.IsNullOrEmpty(Line) || Line.StartsWith(';') || Line.StartsWith("//", StringComparison.Ordinal))
+			if (String.IsNullOrEmpty(line) || line.StartsWith(';') || line.StartsWith("//", StringComparison.Ordinal))
 			{
 				return ParseAction.None;
 			}
-			else if (Line.StartsWith('-'))
+			else if (line.StartsWith('-'))
 			{
-				Line = Line.Substring(1).TrimStart();
+				line = line.Substring(1).TrimStart();
 				return ParseAction.Remove;
 			}
-			else if (Line.StartsWith('+'))
+			else if (line.StartsWith('+'))
 			{
-				Line = Line.Substring(1).TrimStart();
+				line = line.Substring(1).TrimStart();
 				return ParseAction.Add;
 			}
 			else
 			{
 				// We use Add rather than New when we're not merging config files together in order 
 				// to mimic the behavior of the C++ config cache when loading a single file
-				return (bIsMergingConfigs) ? ParseAction.New : ParseAction.Add;
+				return (_bIsMergingConfigs) ? ParseAction.New : ParseAction.Add;
 			}
 		}
 
 		/// <summary>
 		/// Loads and parses ini file.
 		/// </summary>
-		public void ParseIniFile(FileReference Filename, ILogger Logger)
+		public void ParseIniFile(FileReference filename, ILogger logger)
 		{
-			string[]? IniLines = null;
-			List<Command>? Commands = null;
-			if (!FileCache.ContainsKey(Filename.FullName))
+			string[]? iniLines = null;
+			List<Command>? commands = null;
+			if (!s_fileCache.ContainsKey(filename.FullName))
 			{
 				try
 				{
-					IniLines = File.ReadAllLines(Filename.FullName);
-					Commands = [];
-					FileCache.Add(Filename.FullName, Commands);
+					iniLines = File.ReadAllLines(filename.FullName);
+					commands = [];
+					s_fileCache.Add(filename.FullName, commands);
 				}
 				catch (Exception ex)
 				{
-					Logger.LogInformation("Error reading ini file: {Filename} Exception: {Ex}", Filename, ex.Message);
+					logger.LogInformation("Error reading ini file: {Filename} Exception: {Ex}", filename, ex.Message);
 				}
 			}
 			else
 			{
-				Commands = FileCache[Filename.FullName];
+				commands = s_fileCache[filename.FullName];
 			}
-			if (IniLines != null && Commands != null)
+			if (iniLines != null && commands != null)
 			{
-				IniSection? CurrentSection = null;
+				IniSection? currentSection = null;
 
 				// Line Index for exceptions
-				int LineIndex = 1;
+				int lineIndex = 1;
 				bool bMultiLine = false;
-				string SingleValue = "";
-				string Key = "";
-				ParseAction LastAction = ParseAction.None;
+				string singleValue = "";
+				string key = "";
+				ParseAction lastAction = ParseAction.None;
 
 				// Parse each line
-				foreach (string Line in IniLines)
+				foreach (string line in iniLines)
 				{
-					string TrimmedLine = Line.Trim();
+					string trimmedLine = line.Trim();
 					// Multiline value support
 					bool bWasMultiLine = bMultiLine;
-					bMultiLine = TrimmedLine.EndsWith('\\');
+					bMultiLine = trimmedLine.EndsWith('\\');
 					if (bMultiLine)
 					{
-						TrimmedLine = TrimmedLine.Substring(0, TrimmedLine.Length - 1).TrimEnd();
+						trimmedLine = trimmedLine.Substring(0, trimmedLine.Length - 1).TrimEnd();
 					}
 					if (!bWasMultiLine)
 					{
-						if (TrimmedLine.StartsWith('['))
+						if (trimmedLine.StartsWith('['))
 						{
-							CurrentSection = FindOrAddSection(TrimmedLine, Filename, LineIndex);
-							LastAction = ParseAction.None;
-							if (CurrentSection != null)
+							currentSection = FindOrAddSection(trimmedLine, filename, lineIndex);
+							lastAction = ParseAction.None;
+							if (currentSection != null)
 							{
-								SectionCommand Command = new();
-								Command.Filename = Filename;
-								Command.LineIndex = LineIndex;
-								Command.TrimmedLine = TrimmedLine;
-								Commands.Add(Command);
+								SectionCommand command = new();
+								command.Filename = filename;
+								command.LineIndex = lineIndex;
+								command.TrimmedLine = trimmedLine;
+								commands.Add(command);
 							}
 						}
 						else
 						{
-							if (LastAction != ParseAction.None)
+							if (lastAction != ParseAction.None)
 							{
-								throw new IniParsingException("Parsing new key/value pair when the previous one has not yet been processed ({0}, {1}) in {2}, line {3}: {4}", Key, SingleValue, Filename, LineIndex, TrimmedLine);
+								throw new IniParsingException("Parsing new key/value pair when the previous one has not yet been processed ({0}, {1}) in {2}, line {3}: {4}", key, singleValue, filename, lineIndex, trimmedLine);
 							}
 							// Check if the line is empty or a comment, also remove any +/- markers
-							LastAction = GetActionForLine(ref TrimmedLine);
-							if (LastAction != ParseAction.None)
+							lastAction = GetActionForLine(ref trimmedLine);
+							if (lastAction != ParseAction.None)
 							{
 								/*								if (CurrentSection == null)
 																{
 																	throw new IniParsingException("Trying to parse key/value pair that doesn't belong to any section in {0}, line {1}: {2}", Filename, LineIndex, TrimmedLine);
 																}*/
-								ParseKeyValuePair(TrimmedLine, Filename, LineIndex, out Key, out SingleValue);
+								ParseKeyValuePair(trimmedLine, filename, lineIndex, out key, out singleValue);
 							}
 						}
 					}
 					if (bWasMultiLine)
 					{
-						SingleValue += TrimmedLine;
+						singleValue += trimmedLine;
 					}
-					if (!bMultiLine && LastAction != ParseAction.None && CurrentSection != null)
+					if (!bMultiLine && lastAction != ParseAction.None && currentSection != null)
 					{
-						ProcessKeyValuePair(CurrentSection, Key, SingleValue, LastAction);
-						KeyValueCommand Command = new();
-						Command.Key = Key;
-						Command.Value = SingleValue;
-						Command.LastAction = LastAction;
-						Commands.Add(Command);
-						LastAction = ParseAction.None;
-						SingleValue = "";
-						Key = "";
+						ProcessKeyValuePair(currentSection, key, singleValue, lastAction);
+						KeyValueCommand command = new();
+						command.Key = key;
+						command.Value = singleValue;
+						command.LastAction = lastAction;
+						commands.Add(command);
+						lastAction = ParseAction.None;
+						singleValue = "";
+						key = "";
 					}
-					else if (CurrentSection == null)
+					else if (currentSection == null)
 					{
-						LastAction = ParseAction.None;
+						lastAction = ParseAction.None;
 					}
-					LineIndex++;
+					lineIndex++;
 				}
 			}
-			else if (Commands != null)
+			else if (commands != null)
 			{
-				IniSection? CurrentSection = null;
+				IniSection? currentSection = null;
 
 				// run each command
-				for (int Idx = 0; Idx < Commands.Count; ++Idx)
+				for (int idx = 0; idx < commands.Count; ++idx)
 				{
-					Command Command = Commands[Idx];
-					if (Command is SectionCommand SectionCommand)
+					Command command = commands[idx];
+					if (command is SectionCommand sectionCommand)
 					{
-						CurrentSection = FindOrAddSection(SectionCommand.TrimmedLine!, SectionCommand.Filename!, SectionCommand.LineIndex);
+						currentSection = FindOrAddSection(sectionCommand.TrimmedLine!, sectionCommand.Filename!, sectionCommand.LineIndex);
 					}
-					else if (Command is KeyValueCommand KeyValueCommand)
+					else if (command is KeyValueCommand keyValueCommand)
 					{
-						ProcessKeyValuePair(CurrentSection!, KeyValueCommand.Key!, KeyValueCommand.Value!, KeyValueCommand.LastAction);
+						ProcessKeyValuePair(currentSection!, keyValueCommand.Key!, keyValueCommand.Value!, keyValueCommand.LastAction);
 					}
 				}
 			}
@@ -3346,71 +3346,71 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Splits a line into key and value
 		/// </summary>
-		private static void ParseKeyValuePair(string TrimmedLine, FileReference Filename, int LineIndex, out string Key, out string Value)
+		private static void ParseKeyValuePair(string trimmedLine, FileReference filename, int lineIndex, out string key, out string value)
 		{
-			int AssignIndex = TrimmedLine.IndexOf('=', StringComparison.Ordinal);
-			if (AssignIndex < 0)
+			int assignIndex = trimmedLine.IndexOf('=', StringComparison.Ordinal);
+			if (assignIndex < 0)
 			{
-				throw new IniParsingException("Failed to find value when parsing {0}, line {1}: {2}", Filename, LineIndex, TrimmedLine);
+				throw new IniParsingException("Failed to find value when parsing {0}, line {1}: {2}", filename, lineIndex, trimmedLine);
 			}
-			Key = TrimmedLine.Substring(0, AssignIndex).Trim();
-			if (String.IsNullOrEmpty(Key))
+			key = trimmedLine.Substring(0, assignIndex).Trim();
+			if (String.IsNullOrEmpty(key))
 			{
-				throw new IniParsingException("Empty key when parsing {0}, line {1}: {2}", Filename, LineIndex, TrimmedLine);
+				throw new IniParsingException("Empty key when parsing {0}, line {1}: {2}", filename, lineIndex, trimmedLine);
 			}
-			Value = TrimmedLine.Substring(AssignIndex + 1).Trim();
-			if (Value.StartsWith('\"'))
+			value = trimmedLine.Substring(assignIndex + 1).Trim();
+			if (value.StartsWith('\"'))
 			{
 				// Remove quotes
-				int QuoteEnd = Value.LastIndexOf('\"');
-				if (QuoteEnd == 0)
+				int quoteEnd = value.LastIndexOf('\"');
+				if (quoteEnd == 0)
 				{
-					throw new IniParsingException("Mismatched quotes when parsing {0}, line {1}: {2}", Filename, LineIndex, TrimmedLine);
+					throw new IniParsingException("Mismatched quotes when parsing {0}, line {1}: {2}", filename, lineIndex, trimmedLine);
 				}
-				Value = Value.Substring(1, Value.Length - 2);
+				value = value.Substring(1, value.Length - 2);
 			}
 		}
 
 		/// <summary>
 		/// Processes parsed key/value pair
 		/// </summary>
-		private static void ProcessKeyValuePair(IniSection CurrentSection, string Key, string SingleValue, ParseAction Action)
+		private static void ProcessKeyValuePair(IniSection currentSection, string key, string singleValue, ParseAction action)
 		{
-			switch (Action)
+			switch (action)
 			{
 				case ParseAction.New:
 					{
 						// New/replace
-						IniValues? Value;
-						if (CurrentSection.TryGetValue(Key, out Value) == false)
+						IniValues? value;
+						if (currentSection.TryGetValue(key, out value) == false)
 						{
-							Value = [];
-							CurrentSection.Add(Key, Value);
+							value = [];
+							currentSection.Add(key, value);
 						}
-						Value.Clear();
-						Value.Add(SingleValue);
+						value.Clear();
+						value.Add(singleValue);
 					}
 					break;
 				case ParseAction.Add:
 					{
-						IniValues? Value;
-						if (CurrentSection.TryGetValue(Key, out Value) == false)
+						IniValues? value;
+						if (currentSection.TryGetValue(key, out value) == false)
 						{
-							Value = [];
-							CurrentSection.Add(Key, Value);
+							value = [];
+							currentSection.Add(key, value);
 						}
-						Value.Add(SingleValue);
+						value.Add(singleValue);
 					}
 					break;
 				case ParseAction.Remove:
 					{
-						IniValues? Value;
-						if (CurrentSection.TryGetValue(Key, out Value))
+						IniValues? value;
+						if (currentSection.TryGetValue(key, out value))
 						{
-							int ExistingIndex = Value.FindIndex(X => (String.Equals(SingleValue, X, StringComparison.OrdinalIgnoreCase)));
-							if (ExistingIndex >= 0)
+							int existingIndex = value.FindIndex(x => (String.Equals(singleValue, x, StringComparison.OrdinalIgnoreCase)));
+							if (existingIndex >= 0)
 							{
-								Value.RemoveAt(ExistingIndex);
+								value.RemoveAt(existingIndex);
 							}
 						}
 					}
@@ -3421,28 +3421,28 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Finds an existing section or adds a new one
 		/// </summary>
-		private IniSection FindOrAddSection(string TrimmedLine, FileReference Filename, int LineIndex)
+		private IniSection FindOrAddSection(string trimmedLine, FileReference filename, int lineIndex)
 		{
-			int SectionEndIndex = TrimmedLine.IndexOf(']', StringComparison.Ordinal);
-			if (SectionEndIndex < 1)
+			int sectionEndIndex = trimmedLine.IndexOf(']', StringComparison.Ordinal);
+			if (sectionEndIndex < 1)
 			{
-				throw new IniParsingException("Mismatched brackets when parsing section name in {0}, line {1}: {2}", Filename, LineIndex, TrimmedLine);
+				throw new IniParsingException("Mismatched brackets when parsing section name in {0}, line {1}: {2}", filename, lineIndex, trimmedLine);
 			}
 
 			// comment could follow the ] but will just be trimmed out
-			string SectionName = TrimmedLine.Substring(1, SectionEndIndex - 1);
-			if (String.IsNullOrEmpty(SectionName))
+			string sectionName = trimmedLine.Substring(1, sectionEndIndex - 1);
+			if (String.IsNullOrEmpty(sectionName))
 			{
-				throw new IniParsingException("Empty section name when parsing {0}, line {1}: {2}", Filename, LineIndex, TrimmedLine);
+				throw new IniParsingException("Empty section name when parsing {0}, line {1}: {2}", filename, lineIndex, trimmedLine);
 			}
 			{
-				IniSection? CurrentSection;
-				if (Sections.TryGetValue(SectionName, out CurrentSection) == false)
+				IniSection? currentSection;
+				if (_sections.TryGetValue(sectionName, out currentSection) == false)
 				{
-					CurrentSection = [];
-					Sections.Add(SectionName, CurrentSection);
+					currentSection = [];
+					_sections.Add(sectionName, currentSection);
 				}
-				return CurrentSection;
+				return currentSection;
 			}
 		}
 
@@ -3455,10 +3455,10 @@ namespace UnrealBuildTool
 		/// extensions ({EXTENGINE}/{EXTPROJECT}) and the DataDrivenPlatformInfo
 		/// IniParentChain.
 		/// </summary>
-		static IEnumerable<FileReference> EnumerateConfigFileLocations(UnrealTargetPlatform Platform, string BaseIniName, DirectoryReference? ProjectDirectory)
+		static IEnumerable<FileReference> EnumerateConfigFileLocations(UnrealTargetPlatform platform, string baseIniName, DirectoryReference? projectDirectory)
 		{
-			ConfigHierarchyType Type = Enum.Parse<ConfigHierarchyType>(BaseIniName, ignoreCase: true);
-			return ConfigHierarchy.EnumerateConfigFileLocations(Type, ProjectDirectory, Platform, CustomConfig: String.Empty, IncludePluginsForTargetType: null);
+			ConfigHierarchyType type = Enum.Parse<ConfigHierarchyType>(baseIniName, ignoreCase: true);
+			return ConfigHierarchy.EnumerateConfigFileLocations(type, projectDirectory, platform, CustomConfig: String.Empty, IncludePluginsForTargetType: null);
 		}
 	}
 }

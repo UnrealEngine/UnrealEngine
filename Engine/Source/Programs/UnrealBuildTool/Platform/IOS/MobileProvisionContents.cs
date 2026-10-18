@@ -13,38 +13,38 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The contents of the provision
 		/// </summary>
-		readonly XmlDocument Document;
+		readonly XmlDocument _document;
 
 		/// <summary>
 		/// Map of key names to XML elements holding their values
 		/// </summary>
-		readonly Dictionary<string, XmlElement> NameToValue = [];
+		readonly Dictionary<string, XmlElement> _nameToValue = [];
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="Document">XML file to create the mobile provision from. Call Read() to read from a signed file on disk.</param>
-		public MobileProvisionContents(XmlDocument Document)
+		/// <param name="document">XML file to create the mobile provision from. Call Read() to read from a signed file on disk.</param>
+		public MobileProvisionContents(XmlDocument document)
 		{
-			this.Document = Document;
+			_document = document;
 
-			XmlNodeList? Nodes = Document.SelectNodes("/plist/dict/key");
-			if (Nodes != null)
+			XmlNodeList? nodes = document.SelectNodes("/plist/dict/key");
+			if (nodes != null)
 			{
-				foreach (XmlElement? KeyElement in Nodes)
+				foreach (XmlElement? keyElement in nodes)
 				{
-					if (KeyElement == null)
+					if (keyElement == null)
 					{
 						continue;
 					}
 
-					XmlNode? ValueNode = KeyElement.NextSibling;
-					while (ValueNode != null)
+					XmlNode? valueNode = keyElement.NextSibling;
+					while (valueNode != null)
 					{
-						XmlElement? ValueElement = ValueNode as XmlElement;
-						if (ValueElement != null)
+						XmlElement? valueElement = valueNode as XmlElement;
+						if (valueElement != null)
 						{
-							NameToValue[KeyElement.InnerText] = ValueElement;
+							_nameToValue[keyElement.InnerText] = valueElement;
 							break;
 						}
 					}
@@ -58,82 +58,82 @@ namespace UnrealBuildTool
 		/// <returns>UUID for the provision</returns>
 		public string GetUniqueId()
 		{
-			XmlElement? UniqueIdElement;
-			if (!NameToValue.TryGetValue("UUID", out UniqueIdElement))
+			XmlElement? uniqueIdElement;
+			if (!_nameToValue.TryGetValue("UUID", out uniqueIdElement))
 			{
 				throw new BuildException("Missing UUID in MobileProvision");
 			}
-			return UniqueIdElement.InnerText;
+			return uniqueIdElement.InnerText;
 		}
 
 		/// <summary>
 		/// Reads a mobileprovision from a file on disk
 		/// </summary>
-		/// <param name="Location">Path to the file</param>
+		/// <param name="location">Path to the file</param>
 		/// <returns>New mobile provision instance</returns>
-		public static MobileProvisionContents Read(FileReference Location)
+		public static MobileProvisionContents Read(FileReference location)
 		{
-			XmlDocument Document = ReadXml(Location);
-			return new MobileProvisionContents(Document);
+			XmlDocument document = ReadXml(location);
+			return new MobileProvisionContents(document);
 		}
 
 		/// <summary>
 		/// Reads the plist file inside a mobileprovision
 		/// </summary>
-		/// <param name="Location">Path to the file</param>
+		/// <param name="location">Path to the file</param>
 		/// <returns>XML plist extracted from the mobile provision</returns>
-		public static XmlDocument ReadXml(FileReference Location)
+		public static XmlDocument ReadXml(FileReference location)
 		{
 			// Provision data is stored as PKCS7-signed file in ASN.1 BER format
-			using (BinaryReader Reader = new(File.Open(Location.FullName, FileMode.Open, FileAccess.Read)))
+			using (BinaryReader reader = new(File.Open(location.FullName, FileMode.Open, FileAccess.Read)))
 			{
-				long Length = Reader.BaseStream.Length;
-				while (Reader.BaseStream.Position < Length)
+				long length = reader.BaseStream.Length;
+				while (reader.BaseStream.Position < length)
 				{
-					Asn.FieldInfo Field = Asn.ReadField(Reader);
-					if (Field.Tag == Asn.FieldTag.OBJECT_IDENTIFIER)
+					Asn.FieldInfo field = Asn.ReadField(reader);
+					if (field.Tag == Asn.FieldTag.OBJECT_IDENTIFIER)
 					{
-						int[] Identifier = Asn.ReadObjectIdentifier(Reader, Field.Length);
-						if (Enumerable.SequenceEqual(Identifier, Asn.ObjectIdentifier.Pkcs7_Data))
+						int[] identifier = Asn.ReadObjectIdentifier(reader, field.Length);
+						if (Enumerable.SequenceEqual(identifier, Asn.ObjectIdentifier.Pkcs7_Data))
 						{
-							while (Reader.BaseStream.Position < Length)
+							while (reader.BaseStream.Position < length)
 							{
-								Asn.FieldInfo NextField = Asn.ReadField(Reader);
-								if (NextField.Tag == Asn.FieldTag.OCTET_STRING)
+								Asn.FieldInfo nextField = Asn.ReadField(reader);
+								if (nextField.Tag == Asn.FieldTag.OCTET_STRING)
 								{
-									byte[] Data = Reader.ReadBytes(NextField.Length);
+									byte[] data = reader.ReadBytes(nextField.Length);
 
-									XmlDocument Document = new();
-									Document.XmlResolver = null;
-									Document.Load(new MemoryStream(Data));
-									return Document;
+									XmlDocument document = new();
+									document.XmlResolver = null;
+									document.Load(new MemoryStream(data));
+									return document;
 								}
 								else
 								{
-									Asn.SkipValue(Reader, NextField);
+									Asn.SkipValue(reader, nextField);
 								}
 							}
 						}
 					}
 					else
 					{
-						Asn.SkipValue(Reader, Field);
+						Asn.SkipValue(reader, field);
 					}
 				}
-				throw new BuildException("No PKCS7-Data section found in {0}", Location);
+				throw new BuildException("No PKCS7-Data section found in {0}", location);
 			}
 		}
 
 		// return the outerXML of the node's value
-		public string GetNodeXMLValueByName(string InValue)
+		public string GetNodeXMLValueByName(string inValue)
 		{
-			XmlNodeList elemList = Document.GetElementsByTagName("key");
+			XmlNodeList elemList = _document.GetElementsByTagName("key");
 			for (int i = 0; i < elemList.Count; i++)
 			{
-				XmlNode? Node = elemList[i];
-				if (Node != null && Node.InnerXml.Equals(InValue, StringComparison.Ordinal))
+				XmlNode? node = elemList[i];
+				if (node != null && node.InnerXml.Equals(inValue, StringComparison.Ordinal))
 				{
-					XmlNode? valueNode = Node.NextSibling;
+					XmlNode? valueNode = node.NextSibling;
 
 					if (valueNode != null)
 					{
@@ -145,15 +145,15 @@ namespace UnrealBuildTool
 		}
 
 		// return the innerXML of the node's value
-		public string GetNodeValueByName(string InValue)
+		public string GetNodeValueByName(string inValue)
 		{
-			XmlNodeList elemList = Document.GetElementsByTagName("key");
+			XmlNodeList elemList = _document.GetElementsByTagName("key");
 			for (int i = 0; i < elemList.Count; i++)
 			{
-				XmlNode? Node = elemList[i];
-				if (Node != null && Node.InnerXml.Equals(InValue, StringComparison.Ordinal))
+				XmlNode? node = elemList[i];
+				if (node != null && node.InnerXml.Equals(inValue, StringComparison.Ordinal))
 				{
-					XmlNode? valueNode = Node.NextSibling;
+					XmlNode? valueNode = node.NextSibling;
 					if (valueNode != null)
 					{
 						if (valueNode.Name.Equals("array", StringComparison.Ordinal))

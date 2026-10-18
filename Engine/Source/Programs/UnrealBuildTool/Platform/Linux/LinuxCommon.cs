@@ -7,7 +7,7 @@ namespace UnrealBuildTool
 {
 	class LinuxCommon
 	{
-		public static string? Which(string name, ILogger Logger)
+		public static string? Which(string name, ILogger logger)
 		{
 			Process proc = new();
 			proc.StartInfo.FileName = "/bin/sh";
@@ -21,7 +21,7 @@ namespace UnrealBuildTool
 			proc.WaitForExit();
 
 			string? path = proc.StandardOutput.ReadLine();
-			Logger.LogDebug("which {Name} result: ({ExitCode}) {Path}", name, proc.ExitCode, path);
+			logger.LogDebug("which {Name} result: ({ExitCode}) {Path}", name, proc.ExitCode, path);
 
 			if (proc.ExitCode == 0 && System.String.IsNullOrEmpty(proc.StandardError.ReadToEnd()))
 			{
@@ -30,15 +30,15 @@ namespace UnrealBuildTool
 			return null;
 		}
 
-		public static string? WhichClang(ILogger Logger)
+		public static string? WhichClang(ILogger logger)
 		{
-			string? InternalSDKPath = UEBuildPlatform.GetSDK(UnrealTargetPlatform.Linux)?.GetInternalSDKPath();
-			if (!System.String.IsNullOrEmpty(InternalSDKPath))
+			string? internalSDKPath = UEBuildPlatform.GetSDK(UnrealTargetPlatform.Linux)?.GetInternalSDKPath();
+			if (!System.String.IsNullOrEmpty(internalSDKPath))
 			{
-				return Path.Combine(InternalSDKPath, "bin", "clang++");
+				return Path.Combine(internalSDKPath, "bin", "clang++");
 			}
 
-			return Which("clang++", Logger);
+			return Which("clang++", logger);
 		}
 	}
 }

@@ -32,47 +32,47 @@ namespace UnrealBuildTool
 		{
 			get
 			{
-				Config Config = new();
-				return Config.ContentOnlyDebugProject;
+				Config config = new();
+				return config.ContentOnlyDebugProject;
 			}
 		}
 
 		/// <summary>
 		/// Helper function to get the content-only debug project for the given target, if applicable and supported
 		/// </summary>
-		private static string? GetProjectFileFromTargetInternal(ReadOnlyTargetRules Target, ILogger Logger)
+		private static string? GetProjectFileFromTargetInternal(ReadOnlyTargetRules target, ILogger logger)
 		{
-			string ProjectFileName = ContentOnlyDebugProject;
+			string projectFileName = ContentOnlyDebugProject;
 
 			// early out if this isn't required
-			if (Target.ProjectFile != null || Target.Type == TargetType.Program || String.IsNullOrEmpty(ProjectFileName) || !Environment.CommandLine.Contains("-frommsbuild", StringComparison.OrdinalIgnoreCase))
+			if (target.ProjectFile != null || target.Type == TargetType.Program || String.IsNullOrEmpty(projectFileName) || !Environment.CommandLine.Contains("-frommsbuild", StringComparison.OrdinalIgnoreCase))
 			{
 				return null;
 			}
 
 			// find & verify the uproject name
-			if (String.IsNullOrEmpty(Path.GetExtension(ProjectFileName)))
+			if (String.IsNullOrEmpty(Path.GetExtension(projectFileName)))
 			{
-				ProjectFileName += ".uproject";
+				projectFileName += ".uproject";
 			}
-			if (String.IsNullOrEmpty(Path.GetDirectoryName(ProjectFileName)))
+			if (String.IsNullOrEmpty(Path.GetDirectoryName(projectFileName)))
 			{
-				FileReference? FoundProject = NativeProjectsBase.EnumerateProjectFiles(Logger).FirstOrDefault(X => X.GetFileName().Equals(ProjectFileName, StringComparison.OrdinalIgnoreCase));
-				if (FoundProject != null)
+				FileReference? foundProject = NativeProjectsBase.EnumerateProjectFiles(logger).FirstOrDefault(x => x.GetFileName().Equals(projectFileName, StringComparison.OrdinalIgnoreCase));
+				if (foundProject != null)
 				{
-					ProjectFileName = FoundProject.FullName;
+					projectFileName = foundProject.FullName;
 				}
 			}
-			else if (!Path.IsPathRooted(ProjectFileName))
+			else if (!Path.IsPathRooted(projectFileName))
 			{
-				ProjectFileName = Path.GetFullPath(ProjectFileName, Unreal.RootDirectory.FullName);
+				projectFileName = Path.GetFullPath(projectFileName, Unreal.RootDirectory.FullName);
 			}
-			if (!File.Exists(ProjectFileName))
+			if (!File.Exists(projectFileName))
 			{
-				throw new BuildException($"ContentOnlyDebugProject not found: {ProjectFileName}");
+				throw new BuildException($"ContentOnlyDebugProject not found: {projectFileName}");
 			}
 
-			return ProjectFileName;
+			return projectFileName;
 		}
 
 		/// <summary>
@@ -80,15 +80,15 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static bool ModifyTargetReceipt(ReadOnlyTargetRules Target, TargetReceipt Receipt, ILogger Logger)
 		{
-			string? ProjectFileName = GetProjectFileFromTargetInternal(Target, Logger);
-			if (ProjectFileName == null)
+			string? projectFileName = GetProjectFileFromTargetInternal(Target, Logger);
+			if (projectFileName == null)
 			{
 				return false;
 			}
 
 			// add the receipt property
-			Receipt.AdditionalProperties.Add(new ReceiptProperty("ContentOnlyDebugProject", ProjectFileName));
-			Logger.LogInformation("*** GDK F5 debugging for content-only projects is enabled via ContentOnlyDebugProject. Using project {ProjectFileName} ***", ProjectFileName);
+			Receipt.AdditionalProperties.Add(new ReceiptProperty("ContentOnlyDebugProject", projectFileName));
+			Logger.LogInformation("*** GDK F5 debugging for content-only projects is enabled via ContentOnlyDebugProject. Using project {ProjectFileName} ***", projectFileName);
 			return true;
 		}
 
@@ -97,68 +97,68 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static FileReference? GetProjectFileFromTargetReceipt(TargetReceipt Receipt, ILogger Logger)
 		{
-			FileReference? ProjectFile = Receipt.ProjectFile;
+			FileReference? projectFile = Receipt.ProjectFile;
 
 			// No project file was specified - this might be the UE5 project & someone wants to F5 debug it.
 			// We need to know the project so the MicrosoftGame.config can be generated with the correct package data
-			if (ProjectFile == null && Receipt.TargetType != TargetType.Program && Environment.CommandLine.Contains("-frommsbuild", StringComparison.OrdinalIgnoreCase))
+			if (projectFile == null && Receipt.TargetType != TargetType.Program && Environment.CommandLine.Contains("-frommsbuild", StringComparison.OrdinalIgnoreCase))
 			{
-				string? ProjectFilePath = Receipt.AdditionalProperties.FirstOrDefault(X => X.Name == "ContentOnlyDebugProject")?.Value;
-				ProjectFile = GetVerifiedProjectFile(ProjectFilePath, Logger, true);
-				if (ProjectFile == null)
+				string? projectFilePath = Receipt.AdditionalProperties.FirstOrDefault(x => x.Name == "ContentOnlyDebugProject")?.Value;
+				projectFile = GetVerifiedProjectFile(projectFilePath, Logger, true);
+				if (projectFile == null)
 				{
 					return null;
 				}
 			}
 
-			return ProjectFile;
+			return projectFile;
 		}
 
-		private static FileReference? GetVerifiedProjectFile(string? ProjectFilePath, ILogger Logger, bool bUseLog)
+		private static FileReference? GetVerifiedProjectFile(string? projectFilePath, ILogger logger, bool bUseLog)
 		{
-			FileReference? ProjectFile = null;
+			FileReference? projectFile = null;
 
-			if (ProjectFilePath == null)
+			if (projectFilePath == null)
 			{
 				if (bUseLog)
 				{
 					// ideally this would be a build failure for F5 debugging - unfortunately this same code is run via UnrealVS batch build and we can't distingish it
-					Logger.LogError("{BuildConfigXmlFileName}: warning : *** No project specified for the engine solution - this is required for F5 debugging so that the correct MicrosoftGame.config can be generated. Missing <ContentOnlyDebugProject> *** \nPlease add this to your BuildConfiguration.xml:\n\n<GDKPlatform>\n\t<ContentOnlyDebugProject>Path/To/Project.uproject</ContentOnlyDebugProject>\n</GDKPlatform>\n", GetBuildConfigXmlFileName());
+					logger.LogError("{BuildConfigXmlFileName}: warning : *** No project specified for the engine solution - this is required for F5 debugging so that the correct MicrosoftGame.config can be generated. Missing <ContentOnlyDebugProject> *** \nPlease add this to your BuildConfiguration.xml:\n\n<GDKPlatform>\n\t<ContentOnlyDebugProject>Path/To/Project.uproject</ContentOnlyDebugProject>\n</GDKPlatform>\n", GetBuildConfigXmlFileName());
 				}
 			}
 			else
 			{
-				if (!Path.IsPathRooted(ProjectFilePath))
+				if (!Path.IsPathRooted(projectFilePath))
 				{
-					ProjectFilePath = Path.Combine(Unreal.RootDirectory.FullName, ProjectFilePath);
+					projectFilePath = Path.Combine(Unreal.RootDirectory.FullName, projectFilePath);
 				}
 
-				ProjectFile = new FileReference(ProjectFilePath);
-				if (!FileReference.Exists(ProjectFile))
+				projectFile = new FileReference(projectFilePath);
+				if (!FileReference.Exists(projectFile))
 				{
-					throw new BuildException($"*** Cannot find ContentOnlyDebugProject {ProjectFile} ***");
+					throw new BuildException($"*** Cannot find ContentOnlyDebugProject {projectFile} ***");
 				}
 
 				// see if this project has a temporary target.cs file
-				DirectoryReference ProjectDir = ProjectFile.Directory;
-				DirectoryReference TempSourceDir = DirectoryReference.Combine(ProjectDir, "Intermediate", "Source");
-				if (DirectoryReference.Exists(TempSourceDir) && DirectoryReference.EnumerateFiles(TempSourceDir, "*.target.cs", SearchOption.TopDirectoryOnly).Any())
+				DirectoryReference projectDir = projectFile.Directory;
+				DirectoryReference tempSourceDir = DirectoryReference.Combine(projectDir, "Intermediate", "Source");
+				if (DirectoryReference.Exists(tempSourceDir) && DirectoryReference.EnumerateFiles(tempSourceDir, "*.target.cs", SearchOption.TopDirectoryOnly).Any())
 				{
-					throw new BuildException($"{GetBuildConfigXmlFileName()}: error : *** Content-only project {ProjectFile.GetFileName()} has a temporary target.cs. You need to include temp targets in your solution and debug {ProjectFile.GetFileNameWithoutAnyExtensions()} directly.\nPlease add this to your BuildConfiguration.xml and regenerate project files: ***\n<ProjectFileGenerator>\n\t<bIncludeTempTargets>true</bIncludeTempTargets>\n</ProjectFileGenerator>\n");
+					throw new BuildException($"{GetBuildConfigXmlFileName()}: error : *** Content-only project {projectFile.GetFileName()} has a temporary target.cs. You need to include temp targets in your solution and debug {projectFile.GetFileNameWithoutAnyExtensions()} directly.\nPlease add this to your BuildConfiguration.xml and regenerate project files: ***\n<ProjectFileGenerator>\n\t<bIncludeTempTargets>true</bIncludeTempTargets>\n</ProjectFileGenerator>\n");
 				}
 			}
 
-			return ProjectFile;
+			return projectFile;
 		}
 
 		private static string GetBuildConfigXmlFileName()
 		{
 			// find a BuildConfiguration.xml, favoring the global appdata one
-			DirectoryReference? AppDataFolder = DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.ApplicationData);
-			XmlConfig.InputFile? BuildConfig = XmlConfig.InputFiles.FirstOrDefault(X => AppDataFolder != null && X.Location.IsUnderDirectory(AppDataFolder)) ?? XmlConfig.InputFiles.FirstOrDefault();
+			DirectoryReference? appDataFolder = DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.ApplicationData);
+			XmlConfig.InputFile? buildConfig = XmlConfig.InputFiles.FirstOrDefault(x => appDataFolder != null && x.Location.IsUnderDirectory(appDataFolder)) ?? XmlConfig.InputFiles.FirstOrDefault();
 
 			// ideally we have a path to a usable BuildConfiguration.xml, but any 'file name' will do; it will get shown in VS's Error List window.
-			return BuildConfig?.Location.FullName ?? "BuildConfiguration.xml";
+			return buildConfig?.Location.FullName ?? "BuildConfiguration.xml";
 		}
 
 		/// <summary>
@@ -166,26 +166,26 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static FileReference? GetProjectFileFromTarget(ReadOnlyTargetRules Target, ILogger Logger, bool bUseLog = true)
 		{
-			FileReference? ProjectFile = Target.ProjectFile;
+			FileReference? projectFile = Target.ProjectFile;
 
 			// No project file was specified - this might be the UE5 project & someone wants to F5 debug it.
 			// We need to know the project so the MicrosoftGame.config can be generated with the correct package data
-			if (ProjectFile == null && Target.Type != TargetType.Program && Environment.CommandLine.Contains("-frommsbuild", StringComparison.OrdinalIgnoreCase))
+			if (projectFile == null && Target.Type != TargetType.Program && Environment.CommandLine.Contains("-frommsbuild", StringComparison.OrdinalIgnoreCase))
 			{
-				string? ProjectFilePath = GetProjectFileFromTargetInternal(Target, Logger);
-				ProjectFile = GetVerifiedProjectFile(ProjectFilePath, Logger, bUseLog);
-				if (ProjectFile == null)
+				string? projectFilePath = GetProjectFileFromTargetInternal(Target, Logger);
+				projectFile = GetVerifiedProjectFile(projectFilePath, Logger, bUseLog);
+				if (projectFile == null)
 				{
 					return null;
 				}
 
 				if (bUseLog)
 				{
-					Logger.LogInformation("*** GDK F5 debugging for content-only projects is enabled via ContentOnlyDebugProject. Using project {ProjectFileName} ***", ProjectFilePath);
+					Logger.LogInformation("*** GDK F5 debugging for content-only projects is enabled via ContentOnlyDebugProject. Using project {ProjectFileName} ***", projectFilePath);
 				}
 			}
 
-			return ProjectFile;
+			return projectFile;
 		}
 	}
 }

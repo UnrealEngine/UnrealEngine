@@ -12,24 +12,24 @@ namespace UnrealBuildTool
 		/// </summary>
 		public override string RuntimeDevices => "3";
 
-		public TVOSProjectSettings(FileReference? ProjectFile, string? Bundle)
-			: base(ProjectFile, UnrealTargetPlatform.TVOS, Bundle)
+		public TVOSProjectSettings(FileReference? projectFile, string? bundle)
+			: base(projectFile, UnrealTargetPlatform.TVOS, bundle)
 		{
 		}
 	}
 
 	class TVOSProvisioningData : IOSProvisioningData
 	{
-		public TVOSProvisioningData(TVOSProjectSettings ProjectSettings, bool bForDistribution, ILogger Logger)
-			: base(ProjectSettings, true, bForDistribution, Logger)
+		public TVOSProvisioningData(TVOSProjectSettings projectSettings, bool bForDistribution, ILogger logger)
+			: base(projectSettings, true, bForDistribution, logger)
 		{
 		}
 	}
 
 	class TVOSPlatform : IOSPlatform
 	{
-		public TVOSPlatform(UEBuildPlatformSDK InSDK, ILogger Logger)
-			: base(InSDK, UnrealTargetPlatform.TVOS, Logger)
+		public TVOSPlatform(UEBuildPlatformSDK inSDK, ILogger logger)
+			: base(inSDK, UnrealTargetPlatform.TVOS, logger)
 		{
 		}
 
@@ -46,9 +46,9 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public new TVOSProjectSettings ReadProjectSettings(FileReference? ProjectFile, string Bundle = "")
+		public new TVOSProjectSettings ReadProjectSettings(FileReference? projectFile, string bundle = "")
 		{
-			return (TVOSProjectSettings)base.ReadProjectSettings(ProjectFile, Bundle);
+			return (TVOSProjectSettings)base.ReadProjectSettings(projectFile, bundle);
 		}
 
 		protected override IOSProjectSettings CreateProjectSettings(FileReference? ProjectFile, string? Bundle)
@@ -56,9 +56,9 @@ namespace UnrealBuildTool
 			return new TVOSProjectSettings(ProjectFile, Bundle);
 		}
 
-		public TVOSProvisioningData ReadProvisioningData(TVOSProjectSettings ProjectSettings, bool bForDistribution = false)
+		public TVOSProvisioningData ReadProvisioningData(TVOSProjectSettings projectSettings, bool bForDistribution = false)
 		{
-			return (TVOSProvisioningData)base.ReadProvisioningData(ProjectSettings, bForDistribution);
+			return (TVOSProvisioningData)base.ReadProvisioningData(projectSettings, bForDistribution);
 		}
 
 		protected override IOSProvisioningData CreateProvisioningData(IOSProjectSettings ProjectSettings, bool bForDistribution)
@@ -111,8 +111,8 @@ namespace UnrealBuildTool
 		/// <returns>New toolchain instance.</returns>
 		public override UEToolChain CreateToolChain(ReadOnlyTargetRules Target)
 		{
-			TVOSProjectSettings ProjectSettings = ((TVOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.TVOS)).ReadProjectSettings(Target.ProjectFile);
-			return new TVOSToolChain(Target, ProjectSettings, Logger);
+			TVOSProjectSettings projectSettings = ((TVOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.TVOS)).ReadProjectSettings(Target.ProjectFile);
+			return new TVOSToolChain(Target, projectSettings, Logger);
 		}
 
 		public override void Deploy(TargetReceipt Receipt)
@@ -130,10 +130,10 @@ namespace UnrealBuildTool
 		/// </summary>
 		public override void RegisterBuildPlatforms(ILogger Logger)
 		{
-			ApplePlatformSDK SDK = new(Logger);
+			ApplePlatformSDK sdk = new(Logger);
 
 			// Register this build platform for IOS
-			UEBuildPlatform.RegisterBuildPlatform(new TVOSPlatform(SDK, Logger), Logger);
+			UEBuildPlatform.RegisterBuildPlatform(new TVOSPlatform(sdk, Logger), Logger);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.TVOS, UnrealPlatformGroup.Apple);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.TVOS, UnrealPlatformGroup.IOS);
 		}

@@ -56,69 +56,69 @@ namespace UnrealBuildTool
 			/// read the given config key and return the actions
 			public static IEnumerable<CustomInstallAction> GetFromConfig(ConfigHierarchy EngineIni, string IniSection)
 			{
-				List<CustomInstallAction> CustomInstallActions = [];
+				List<CustomInstallAction> customInstallActions = [];
 
-				if (EngineIni!.TryGetValuesGeneric(IniSection, "CustomInstallActions", out CustomInstallAction[]? CustomInstallActionsArray) && CustomInstallActionsArray != null)
+				if (EngineIni!.TryGetValuesGeneric(IniSection, "CustomInstallActions", out CustomInstallAction[]? customInstallActionsArray) && customInstallActionsArray != null)
 				{
 					// set the default target folder
-					for (int i = 0; i < CustomInstallActionsArray.Length; i++)
+					for (int i = 0; i < customInstallActionsArray.Length; i++)
 					{
-						if (String.IsNullOrEmpty(CustomInstallActionsArray[i].TargetFolder))
+						if (String.IsNullOrEmpty(customInstallActionsArray[i].TargetFolder))
 						{
-							CustomInstallActionsArray[i].TargetFolder = CustomInstallActionsArray[i].Name;
+							customInstallActionsArray[i].TargetFolder = customInstallActionsArray[i].Name;
 						}
-						else if (CustomInstallActionsArray[i].TargetFolder == ".")
+						else if (customInstallActionsArray[i].TargetFolder == ".")
 						{
-							CustomInstallActionsArray[i].TargetFolder = "";
+							customInstallActionsArray[i].TargetFolder = "";
 						}
 					}
 
-					CustomInstallActions.AddRange(CustomInstallActionsArray);
+					customInstallActions.AddRange(customInstallActionsArray);
 				}
 
 				// inject the GameInput dependency if requested
 				if (EngineIni.GetBool(IniSection, "bAlwaysIncludeGameInputDependency", out bool bAlwaysIncludeGameInputDependency) && bAlwaysIncludeGameInputDependency)
 				{
-					DirectoryReference GameInputRedistDir = DirectoryReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, @"Extras\Redist\en-us\");
-					FileReference GameInputRedist = FileReference.Combine(GameInputRedistDir, "GameInputRedist.msi");
+					DirectoryReference gameInputRedistDir = DirectoryReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, @"Extras\Redist\en-us\");
+					FileReference gameInputRedist = FileReference.Combine(gameInputRedistDir, "GameInputRedist.msi");
 
-					InstallCommand MSICommand = new()
+					InstallCommand msiCommand = new()
 					{
-						Command = GameInputRedist,
+						Command = gameInputRedist,
 						Arguments = ""
 					};
 
 					// The platform reruns a failed install action on every launch, and the MSI fails when a newer GameInput is
 					// already installed, so suppress its UI rather than show the downgrade error each time
-					InstallCommand SilentMSICommand = new()
+					InstallCommand silentMSICommand = new()
 					{
-						Command = GameInputRedist,
+						Command = gameInputRedist,
 						Arguments = "/qn /norestart"
 					};
 
-					CustomInstallAction GameInputAction = new();
-					GameInputAction.Name = "GameInput";
-					GameInputAction.SourceFolder = GameInputRedistDir;
-					GameInputAction.TargetFolder = "GameInput";
-					GameInputAction.Commands = new()
+					CustomInstallAction gameInputAction = new();
+					gameInputAction.Name = "GameInput";
+					gameInputAction.SourceFolder = gameInputRedistDir;
+					gameInputAction.TargetFolder = "GameInput";
+					gameInputAction.Commands = new()
 					{
-						{ CustomInstallActionType.Install, SilentMSICommand },
-						{ CustomInstallActionType.Uninstall, MSICommand },
-						{ CustomInstallActionType.Repair, SilentMSICommand }
+						{ CustomInstallActionType.Install, silentMSICommand },
+						{ CustomInstallActionType.Uninstall, msiCommand },
+						{ CustomInstallActionType.Repair, silentMSICommand }
 					};
 
-					CustomInstallActions.Add(GameInputAction);
+					customInstallActions.Add(gameInputAction);
 				}
 
-				return [.. CustomInstallActions];
+				return [.. customInstallActions];
 			}
 
 			/// the target root folder for staging custom install actions, relative to the package root
 			public static string GetTargetRootFolder(ConfigHierarchy EngineIni, string IniSection)
 			{
-				if (EngineIni.TryGetValue(IniSection, "CustomInstallStagingRoot", out string? TargetRootFolder ) && !String.IsNullOrEmpty(TargetRootFolder))
+				if (EngineIni.TryGetValue(IniSection, "CustomInstallStagingRoot", out string? targetRootFolder ) && !String.IsNullOrEmpty(targetRootFolder))
 				{
-					return TargetRootFolder;
+					return targetRootFolder;
 				}
 				else
 				{
@@ -139,15 +139,15 @@ namespace UnrealBuildTool
 			try
 			{
 				// normal windows key
-				using RegistryKey? Key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock");
-				if (Key != null && Convert.ToInt64(Key.GetValue("AllowDevelopmentWithoutDevLicense", 0L)) != 0)
+				using RegistryKey? key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock");
+				if (key != null && Convert.ToInt64(key.GetValue("AllowDevelopmentWithoutDevLicense", 0L)) != 0)
 				{
 					return true;
 				}
 
 				// group policy key
-				using RegistryKey? GroupKey = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\Appx");
-				if (GroupKey != null && Convert.ToInt64(GroupKey.GetValue("AllowDevelopmentWithoutDevLicense", 0L)) != 0)
+				using RegistryKey? groupKey = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\Appx");
+				if (groupKey != null && Convert.ToInt64(groupKey.GetValue("AllowDevelopmentWithoutDevLicense", 0L)) != 0)
 				{
 					return true;
 				}
@@ -167,10 +167,10 @@ namespace UnrealBuildTool
 		{
 			try
 			{
-				using RegistryKey? Key = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages");
-				if (Key != null)
+				using RegistryKey? key = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages");
+				if (key != null)
 				{
-					return Key.GetSubKeyNames().Any( X => X.StartsWith("Microsoft.GamingServices_", StringComparison.Ordinal));
+					return key.GetSubKeyNames().Any( x => x.StartsWith("Microsoft.GamingServices_", StringComparison.Ordinal));
 				}
 			}
 			catch (Exception)

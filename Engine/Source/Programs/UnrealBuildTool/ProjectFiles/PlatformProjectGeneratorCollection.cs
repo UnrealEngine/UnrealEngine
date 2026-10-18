@@ -11,7 +11,7 @@ namespace UnrealBuildTool
 	/// </summary>
 	class PlatformProjectGeneratorCollection
 	{
-		readonly Dictionary<UnrealTargetPlatform, PlatformProjectGenerator> ProjectGeneratorDictionary = [];
+		readonly Dictionary<UnrealTargetPlatform, PlatformProjectGenerator> _projectGeneratorDictionary = [];
 
 		/// <summary>
 		/// Returns the list of platforms that have been registered in this collection
@@ -19,73 +19,73 @@ namespace UnrealBuildTool
 		/// <returns>Registered platforms</returns>
 		public List<UnrealTargetPlatform> GetRegisteredPlatforms()
 		{
-			return [.. ProjectGeneratorDictionary.Keys];
+			return [.. _projectGeneratorDictionary.Keys];
 		}
 
 		/// <summary>
 		/// Register the given platforms UEPlatformProjectGenerator instance
 		/// </summary>
-		/// <param name="InPlatform">  The UnrealTargetPlatform to register with</param>
-		/// <param name="InProjectGenerator">The UEPlatformProjectGenerator instance to use for the InPlatform</param>
-		/// <param name="Logger">Logger for output</param>
-		public void RegisterPlatformProjectGenerator(UnrealTargetPlatform InPlatform, PlatformProjectGenerator InProjectGenerator, ILogger Logger)
+		/// <param name="inPlatform">  The UnrealTargetPlatform to register with</param>
+		/// <param name="inProjectGenerator">The UEPlatformProjectGenerator instance to use for the InPlatform</param>
+		/// <param name="logger">Logger for output</param>
+		public void RegisterPlatformProjectGenerator(UnrealTargetPlatform inPlatform, PlatformProjectGenerator inProjectGenerator, ILogger logger)
 		{
 			// Make sure the build platform is legal
-			if (UEBuildPlatform.TryGetBuildPlatform(InPlatform, out _))
+			if (UEBuildPlatform.TryGetBuildPlatform(inPlatform, out _))
 			{
-				if (ProjectGeneratorDictionary.ContainsKey(InPlatform) == true)
+				if (_projectGeneratorDictionary.ContainsKey(inPlatform) == true)
 				{
-					Logger.LogInformation("RegisterPlatformProjectGenerator Warning: Registering project generator {Generator} for {Platform} when it is already set to {ExistingGenerator}",
-						InProjectGenerator.ToString(), InPlatform.ToString(), ProjectGeneratorDictionary[InPlatform].ToString());
-					ProjectGeneratorDictionary[InPlatform] = InProjectGenerator;
+					logger.LogInformation("RegisterPlatformProjectGenerator Warning: Registering project generator {Generator} for {Platform} when it is already set to {ExistingGenerator}",
+						inProjectGenerator.ToString(), inPlatform.ToString(), _projectGeneratorDictionary[inPlatform].ToString());
+					_projectGeneratorDictionary[inPlatform] = inProjectGenerator;
 				}
 				else
 				{
-					ProjectGeneratorDictionary.Add(InPlatform, InProjectGenerator);
+					_projectGeneratorDictionary.Add(inPlatform, inProjectGenerator);
 				}
 			}
 			else
 			{
-				Logger.LogDebug("Skipping project file generator registration for {Platform} due to no valid BuildPlatform.", InPlatform.ToString());
+				logger.LogDebug("Skipping project file generator registration for {Platform} due to no valid BuildPlatform.", inPlatform.ToString());
 			}
 		}
 
 		/// <summary>
 		/// Retrieve the UEPlatformProjectGenerator instance for the given TargetPlatform
 		/// </summary>
-		/// <param name="InPlatform">    The UnrealTargetPlatform being built</param>
+		/// <param name="inPlatform">    The UnrealTargetPlatform being built</param>
 		/// <param name="bInAllowFailure">   If true, do not throw an exception and return null</param>
 		/// <returns>UEPlatformProjectGenerator The instance of the project generator</returns>
-		public PlatformProjectGenerator? GetPlatformProjectGenerator(UnrealTargetPlatform InPlatform, bool bInAllowFailure = false)
+		public PlatformProjectGenerator? GetPlatformProjectGenerator(UnrealTargetPlatform inPlatform, bool bInAllowFailure = false)
 		{
-			if (ProjectGeneratorDictionary.ContainsKey(InPlatform) == true)
+			if (_projectGeneratorDictionary.ContainsKey(inPlatform) == true)
 			{
-				return ProjectGeneratorDictionary[InPlatform];
+				return _projectGeneratorDictionary[inPlatform];
 			}
 			if (bInAllowFailure == true)
 			{
 				return null;
 			}
-			throw new BuildException("GetPlatformProjectGenerator: No PlatformProjectGenerator found for {Platform}", InPlatform.ToString());
+			throw new BuildException("GetPlatformProjectGenerator: No PlatformProjectGenerator found for {Platform}", inPlatform.ToString());
 		}
 
 		/// <summary>
 		/// Allow various platform project generators to generate stub projects if required
 		/// </summary>
-		/// <param name="InGenerator"></param>
-		/// <param name="InTargetName"></param>
-		/// <param name="InTargetFilepath"></param>
-		/// <param name="InTargetRules"></param>
-		/// <param name="InPlatforms"></param>
-		/// <param name="InConfigurations"></param>
+		/// <param name="inGenerator"></param>
+		/// <param name="inTargetName"></param>
+		/// <param name="inTargetFilepath"></param>
+		/// <param name="inTargetRules"></param>
+		/// <param name="inPlatforms"></param>
+		/// <param name="inConfigurations"></param>
 		/// <returns></returns>
-		public bool GenerateGameProjectStubs(ProjectFileGenerator InGenerator, string InTargetName, string InTargetFilepath, TargetRules InTargetRules,
-			List<UnrealTargetPlatform> InPlatforms, List<UnrealTargetConfiguration> InConfigurations)
+		public bool GenerateGameProjectStubs(ProjectFileGenerator inGenerator, string inTargetName, string inTargetFilepath, TargetRules inTargetRules,
+			List<UnrealTargetPlatform> inPlatforms, List<UnrealTargetConfiguration> inConfigurations)
 		{
-			foreach (KeyValuePair<UnrealTargetPlatform, PlatformProjectGenerator> Entry in ProjectGeneratorDictionary)
+			foreach (KeyValuePair<UnrealTargetPlatform, PlatformProjectGenerator> entry in _projectGeneratorDictionary)
 			{
-				PlatformProjectGenerator ProjGen = Entry.Value;
-				ProjGen.GenerateGameProjectStub(InGenerator, InTargetName, InTargetFilepath, InTargetRules, InPlatforms, InConfigurations);
+				PlatformProjectGenerator projGen = entry.Value;
+				projGen.GenerateGameProjectStub(inGenerator, inTargetName, inTargetFilepath, inTargetRules, inPlatforms, inConfigurations);
 			}
 			return true;
 		}
@@ -93,31 +93,31 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Allow various platform project generators to generate any special project properties if required
 		/// </summary>
-		/// <param name="InPlatform"></param>
-		/// <param name="Configuration"></param>
-		/// <param name="TargetType"></param>
-		/// <param name="VCProjectFileContent"></param>
-		/// <param name="RootDirectory"></param>
-		/// <param name="TargetFilePath"></param>
+		/// <param name="inPlatform"></param>
+		/// <param name="configuration"></param>
+		/// <param name="targetType"></param>
+		/// <param name="vcProjectFileContent"></param>
+		/// <param name="rootDirectory"></param>
+		/// <param name="targetFilePath"></param>
 		/// <returns></returns>
-		public bool GenerateGamePlatformSpecificProperties(UnrealTargetPlatform InPlatform, UnrealTargetConfiguration Configuration, TargetType TargetType, StringBuilder VCProjectFileContent, DirectoryReference RootDirectory, FileReference TargetFilePath)
+		public bool GenerateGamePlatformSpecificProperties(UnrealTargetPlatform inPlatform, UnrealTargetConfiguration configuration, TargetType targetType, StringBuilder vcProjectFileContent, DirectoryReference rootDirectory, FileReference targetFilePath)
 		{
-			if (ProjectGeneratorDictionary.ContainsKey(InPlatform) == true)
+			if (_projectGeneratorDictionary.ContainsKey(inPlatform) == true)
 			{
-				ProjectGeneratorDictionary[InPlatform].GenerateGameProperties(Configuration, VCProjectFileContent, TargetType, RootDirectory, TargetFilePath);
+				_projectGeneratorDictionary[inPlatform].GenerateGameProperties(configuration, vcProjectFileContent, targetType, rootDirectory, targetFilePath);
 			}
 			return true;
 		}
 
-		public bool PlatformRequiresVSUserFileGeneration(List<UnrealTargetPlatform> InPlatforms)
+		public bool PlatformRequiresVSUserFileGeneration(List<UnrealTargetPlatform> inPlatforms)
 		{
 			bool bRequiresVSUserFileGeneration = false;
-			foreach (KeyValuePair<UnrealTargetPlatform, PlatformProjectGenerator> Entry in ProjectGeneratorDictionary)
+			foreach (KeyValuePair<UnrealTargetPlatform, PlatformProjectGenerator> entry in _projectGeneratorDictionary)
 			{
-				if (InPlatforms.Contains(Entry.Key))
+				if (inPlatforms.Contains(entry.Key))
 				{
-					PlatformProjectGenerator ProjGen = Entry.Value;
-					bRequiresVSUserFileGeneration |= ProjGen.RequiresVSUserFileGeneration();
+					PlatformProjectGenerator projGen = entry.Value;
+					bRequiresVSUserFileGeneration |= projGen.RequiresVSUserFileGeneration();
 				}
 			}
 			return bRequiresVSUserFileGeneration;

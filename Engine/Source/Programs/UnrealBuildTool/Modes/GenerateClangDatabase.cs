@@ -61,105 +61,105 @@ namespace UnrealBuildTool
 			Arguments.ApplyTo(this);
 
 			// Create the build configuration object, and read the settings
-			BuildConfiguration BuildConfiguration = new();
-			XmlConfig.ApplyTo(BuildConfiguration);
-			Arguments.ApplyTo(BuildConfiguration);
+			BuildConfiguration buildConfiguration = new();
+			XmlConfig.ApplyTo(buildConfiguration);
+			Arguments.ApplyTo(buildConfiguration);
 
 			// If we have specific rules on what to include, exclude anything not covered by such a rule.
 			// Otherwise, include everything not covered by explicit Exclude rules
-			FileFilter FileFilter = new(IncludeRules.Count == 0 ? FileFilterType.Include : FileFilterType.Exclude);
-			foreach (string Include in IncludeRules)
+			FileFilter fileFilter = new(IncludeRules.Count == 0 ? FileFilterType.Include : FileFilterType.Exclude);
+			foreach (string include in IncludeRules)
 			{
-				FileFilter.Include(Include.Split(';'));
+				fileFilter.Include(include.Split(';'));
 			}	
-			foreach (string Exclude in ExcludeRules)
+			foreach (string exclude in ExcludeRules)
 			{
-				FileFilter.Exclude(Exclude.Split(';'));
+				fileFilter.Exclude(exclude.Split(';'));
 			}
 
 			// Force C++ modules to always include their generated code directories
 			UEBuildModuleCPP.bForceAddGeneratedCodeIncludePath = true;
 
 			// Parse all the target descriptors
-			List<TargetDescriptor> TargetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, BuildConfiguration, Logger);
+			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, buildConfiguration, Logger);
 
 			// Generate the compile DB for each target
-			using (ISourceFileWorkingSet WorkingSet = new EmptySourceFileWorkingSet())
+			using (ISourceFileWorkingSet workingSet = new EmptySourceFileWorkingSet())
 			{
 				// Find the compile commands for each file in the target
-				Dictionary<Tuple<string, string>, string> FileToCommand = [];
-				foreach (TargetDescriptor TargetDescriptor in TargetDescriptors)
+				Dictionary<Tuple<string, string>, string> fileToCommand = [];
+				foreach (TargetDescriptor targetDescriptor in targetDescriptors)
 				{
 					// Disable PCHs and unity builds for the target
-					TargetDescriptor.bUseUnityBuild = false;
-					TargetDescriptor.IntermediateEnvironment = UnrealIntermediateEnvironment.GenerateClangDatabase;
-					TargetDescriptor.AdditionalArguments = TargetDescriptor.AdditionalArguments.Append(["-NoPCH", "-NoVFS", "-AutoRTFMUndeclaredDefaultModeWarningLevel=Warning"]);
+					targetDescriptor.bUseUnityBuild = false;
+					targetDescriptor.IntermediateEnvironment = UnrealIntermediateEnvironment.GenerateClangDatabase;
+					targetDescriptor.AdditionalArguments = targetDescriptor.AdditionalArguments.Append(["-NoPCH", "-NoVFS", "-AutoRTFMUndeclaredDefaultModeWarningLevel=Warning"]);
 					// Default the compiler to clang
-					if (!TargetDescriptor.AdditionalArguments.Any(x => x.StartsWith("-Compiler=", StringComparison.OrdinalIgnoreCase)))
+					if (!targetDescriptor.AdditionalArguments.Any(x => x.StartsWith("-Compiler=", StringComparison.OrdinalIgnoreCase)))
 					{
-						TargetDescriptor.AdditionalArguments = TargetDescriptor.AdditionalArguments.Append(["-Compiler=Clang"]);
+						targetDescriptor.AdditionalArguments = targetDescriptor.AdditionalArguments.Append(["-Compiler=Clang"]);
 					}
 
 					// Create a makefile for the target
 					Logger.LogInformation("Creating target...");
-					UEBuildTarget Target = UEBuildTarget.Create(TargetDescriptor, BuildConfiguration, Logger);
-					UEToolChain TargetToolChain = Target.CreateToolchain(Target.Platform, Logger);
+					UEBuildTarget target = UEBuildTarget.Create(targetDescriptor, buildConfiguration, Logger);
+					UEToolChain targetToolChain = target.CreateToolchain(target.Platform, Logger);
 
 					// Create the makefile
-					TargetMakefile Makefile = await Target.BuildAsync(BuildConfiguration, WorkingSet, TargetDescriptor, Logger);
-					List<LinkedAction> Actions = Makefile.Actions.ConvertAll(x => new LinkedAction(x, TargetDescriptor));
-					ActionGraph.Link(Actions, Logger);
+					TargetMakefile makefile = await target.BuildAsync(buildConfiguration, workingSet, targetDescriptor, Logger);
+					List<LinkedAction> actions = makefile.Actions.ConvertAll(x => new LinkedAction(x, targetDescriptor));
+					ActionGraph.Link(actions, Logger);
 
 					if (bExecCodeGenActions)
 					{
 						// Filter all the actions to execute
-						HashSet<FileItem> PrerequisiteItems = [.. Makefile.Actions.SelectMany(x => x.ProducedItems).Where(x => x.HasExtension(".h") || x.HasExtension(".cpp") || x.HasExtension(".cc") || x.HasExtension(".cxx") || x.HasExtension(".c"))];
-						List<LinkedAction> PrerequisiteActions = ActionGraph.GatherPrerequisiteActions(Actions, PrerequisiteItems);
+						HashSet<FileItem> prerequisiteItems = [.. makefile.Actions.SelectMany(x => x.ProducedItems).Where(x => x.HasExtension(".h") || x.HasExtension(".cpp") || x.HasExtension(".cc") || x.HasExtension(".cxx") || x.HasExtension(".c"))];
+						List<LinkedAction> prerequisiteActions = ActionGraph.GatherPrerequisiteActions(actions, prerequisiteItems);
 
-						Utils.ExecuteCustomBuildSteps(Makefile.PreBuildScripts, Logger);
+						Utils.ExecuteCustomBuildSteps(makefile.PreBuildScripts, Logger);
 
 						// Execute code generation actions
-						if (PrerequisiteActions.Any())
+						if (prerequisiteActions.Any())
 						{
 							Logger.LogInformation("Executing actions that produce source files...");
-							ActionGraph.CreateDirectoriesForProducedItems(PrerequisiteActions);
-							await ActionGraph.ExecuteActionsAsync(BuildConfiguration, PrerequisiteActions, [TargetDescriptor], Logger);
+							ActionGraph.CreateDirectoriesForProducedItems(prerequisiteActions);
+							await ActionGraph.ExecuteActionsAsync(buildConfiguration, prerequisiteActions, [targetDescriptor], Logger);
 						}
 					}
 
 					Logger.LogInformation("Filtering compile actions...");
 
-					IEnumerable<IExternalAction> CompileActions = Actions
+					IEnumerable<IExternalAction> compileActions = actions
 						.Where(x => x.ActionType == ActionType.Compile)
 						.Where(x => x.PrerequisiteItems.Any());
 
-					if (CompileActions.Any())
+					if (compileActions.Any())
 					{
-						foreach (IExternalAction Action in CompileActions)
+						foreach (IExternalAction action in compileActions)
 						{
-							FileItem? SourceFile = Action.PrerequisiteItems.FirstOrDefault(x => x.HasExtension(".cpp") || x.HasExtension(".cc") || x.HasExtension(".cxx") || x.HasExtension(".c")) ?? Action.PrerequisiteItems.FirstOrDefault(x => x.HasExtension(".h"));
-							FileItem? OutputFile = Action.ProducedItems.FirstOrDefault(x => x.HasExtension(".obj") | x.HasExtension(".o"));
-							if (SourceFile == null || OutputFile == null)
+							FileItem? sourceFile = action.PrerequisiteItems.FirstOrDefault(x => x.HasExtension(".cpp") || x.HasExtension(".cc") || x.HasExtension(".cxx") || x.HasExtension(".c")) ?? action.PrerequisiteItems.FirstOrDefault(x => x.HasExtension(".h"));
+							FileItem? outputFile = action.ProducedItems.FirstOrDefault(x => x.HasExtension(".obj") | x.HasExtension(".o"));
+							if (sourceFile == null || outputFile == null)
 							{
 								continue;
 							}
 
-							if (!FileFilter.Matches(SourceFile.Location.FullName))
+							if (!fileFilter.Matches(sourceFile.Location.FullName))
 							{
 								continue;
 							}
 
 							// Create the command
-							StringBuilder CommandBuilder = new();
-							string CommandPath = Action.CommandPath.FullName.Contains(' ', StringComparison.Ordinal) ? Utils.MakePathSafeToUseWithCommandLine(Action.CommandPath) : Action.CommandPath.FullName;
-							CommandBuilder.AppendFormat("{0} {1}", CommandPath, Action.CommandArguments);
+							StringBuilder commandBuilder = new();
+							string commandPath = action.CommandPath.FullName.Contains(' ', StringComparison.Ordinal) ? Utils.MakePathSafeToUseWithCommandLine(action.CommandPath) : action.CommandPath.FullName;
+							commandBuilder.AppendFormat("{0} {1}", commandPath, action.CommandArguments);
 
-							foreach (string ExtraArgument in GetExtraPlatformArguments(TargetToolChain))
+							foreach (string extraArgument in GetExtraPlatformArguments(targetToolChain))
 							{
-								CommandBuilder.AppendFormat(" {0}", ExtraArgument);
+								commandBuilder.AppendFormat(" {0}", extraArgument);
 							}
 
-							FileToCommand[Tuple.Create(SourceFile.FullName, OutputFile.FullName)] = CommandBuilder.ToString();
+							fileToCommand[Tuple.Create(sourceFile.FullName, outputFile.FullName)] = commandBuilder.ToString();
 						}
 					}
 				}
@@ -167,37 +167,37 @@ namespace UnrealBuildTool
 				Logger.LogInformation("Writing database...");
 
 				// Write the compile database
-				DirectoryReference DatabaseDirectory = new(OutputDir);
-				FileReference DatabaseFile = FileReference.Combine(DatabaseDirectory, OutputFilename);
-				using (JsonWriter Writer = new(DatabaseFile))
+				DirectoryReference databaseDirectory = new(OutputDir);
+				FileReference databaseFile = FileReference.Combine(databaseDirectory, OutputFilename);
+				using (JsonWriter writer = new(databaseFile))
 				{
-					Writer.WriteArrayStart();
-					foreach (KeyValuePair<Tuple<string, string>, string> FileCommandPair in FileToCommand.OrderBy(x => x.Key.Item1))
+					writer.WriteArrayStart();
+					foreach (KeyValuePair<Tuple<string, string>, string> fileCommandPair in fileToCommand.OrderBy(x => x.Key.Item1))
 					{
-						Writer.WriteObjectStart();
-						Writer.WriteValue("file", FileCommandPair.Key.Item1.Replace('\\', '/'));
-						Writer.WriteValue("command", FileCommandPair.Value.Replace('\\', '/'));
-						Writer.WriteValue("directory", Unreal.EngineSourceDirectory.FullName.Replace('\\', '/'));
-						Writer.WriteValue("output", FileCommandPair.Key.Item2.Replace('\\', '/'));
-						Writer.WriteObjectEnd();
+						writer.WriteObjectStart();
+						writer.WriteValue("file", fileCommandPair.Key.Item1.Replace('\\', '/'));
+						writer.WriteValue("command", fileCommandPair.Value.Replace('\\', '/'));
+						writer.WriteValue("directory", Unreal.EngineSourceDirectory.FullName.Replace('\\', '/'));
+						writer.WriteValue("output", fileCommandPair.Key.Item2.Replace('\\', '/'));
+						writer.WriteObjectEnd();
 					}
-					Writer.WriteArrayEnd();
+					writer.WriteArrayEnd();
 				}
-				Logger.LogInformation("ClangDatabase written to {DatabasePath}", DatabaseFile.FullName);
+				Logger.LogInformation("ClangDatabase written to {DatabasePath}", databaseFile.FullName);
 
 			}
 
 			return 0;
 		}
 
-		private static IEnumerable<string> GetExtraPlatformArguments(UEToolChain TargetToolChain)
+		private static IEnumerable<string> GetExtraPlatformArguments(UEToolChain targetToolChain)
 		{
-			IList<string> ExtraPlatformArguments = [];
+			IList<string> extraPlatformArguments = [];
 
-			ClangToolChain? ClangToolChain = TargetToolChain as ClangToolChain;
-			ClangToolChain?.AddExtraToolArguments(ExtraPlatformArguments);
+			ClangToolChain? clangToolChain = targetToolChain as ClangToolChain;
+			clangToolChain?.AddExtraToolArguments(extraPlatformArguments);
 
-			return ExtraPlatformArguments;
+			return extraPlatformArguments;
 		}
 	}
 }

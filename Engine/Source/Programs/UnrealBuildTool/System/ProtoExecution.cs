@@ -23,42 +23,42 @@ namespace UnrealBuildTool
 
 	class ProtocAction : Action
 	{
-		public ProtocAction(List<FileItem> ProtoFiles, DirectoryReference ProtoModuleDir, DirectoryReference OutputDir, ProtocOutputType OutputType) : base(ActionType.Compile)
+		public ProtocAction(List<FileItem> protoFiles, DirectoryReference protoModuleDir, DirectoryReference outputDir, ProtocOutputType outputType) : base(ActionType.Compile)
 		{
-			DirectoryReference ProtobufIncludeDir = DirectoryReference.Combine(ProtoExecution.GetProtobufDirectory(), "include");
+			DirectoryReference protobufIncludeDir = DirectoryReference.Combine(ProtoExecution.GetProtobufDirectory(), "include");
 
-			PrerequisiteItems.UnionWith(ProtoFiles);
-			WorkingDirectory = ProtoModuleDir;
+			PrerequisiteItems.UnionWith(protoFiles);
+			WorkingDirectory = protoModuleDir;
 			CommandPath = ProtoExecution.GetProtocPath();
-			CommandArguments = $" -I {ProtobufIncludeDir}";
-			CommandArguments += $" -I {ProtoModuleDir}";
-			CommandArguments += $" {OutputType.GetArgs(OutputDir)}";
+			CommandArguments = $" -I {protobufIncludeDir}";
+			CommandArguments += $" -I {protoModuleDir}";
+			CommandArguments += $" {outputType.GetArgs(outputDir)}";
 
-			foreach (FileItem ProtoFile in ProtoFiles)
+			foreach (FileItem protoFile in protoFiles)
 			{
-				CommandArguments += $" {ProtoFile.AbsolutePath}";
+				CommandArguments += $" {protoFile.AbsolutePath}";
 
-				string ProducedName = Path.GetRelativePath(ProtoModuleDir.ToString(), ProtoFile.FullName);
-				ProducedItems.Add(ProtoExecution.GetProducedFileItem(OutputDir, ProducedName, OutputType, ".h"));
-				ProducedItems.Add(ProtoExecution.GetProducedFileItem(OutputDir, ProducedName, OutputType, ".cc"));
+				string producedName = Path.GetRelativePath(protoModuleDir.ToString(), protoFile.FullName);
+				ProducedItems.Add(ProtoExecution.GetProducedFileItem(outputDir, producedName, outputType, ".h"));
+				ProducedItems.Add(ProtoExecution.GetProducedFileItem(outputDir, producedName, outputType, ".cc"));
 			}
 		}
 
-		public ProtocAction(BinaryArchiveReader Reader) : base(ActionType.Compile)
+		public ProtocAction(BinaryArchiveReader reader) : base(ActionType.Compile)
 		{
-			PrerequisiteItems = Reader.ReadSortedSet(Reader.ReadFileItem)!;
-			ProducedItems = Reader.ReadSortedSet(Reader.ReadFileItem)!;
-			CommandPath = Reader.ReadFileReference()!;
-			CommandArguments = Reader.ReadString()!;
+			PrerequisiteItems = reader.ReadSortedSet(reader.ReadFileItem)!;
+			ProducedItems = reader.ReadSortedSet(reader.ReadFileItem)!;
+			CommandPath = reader.ReadFileReference()!;
+			CommandArguments = reader.ReadString()!;
 		}
 
 		/// <inheritdoc/>
-		public new void Write(BinaryArchiveWriter Writer)
+		public new void Write(BinaryArchiveWriter writer)
 		{
-			Writer.WriteSortedSet(PrerequisiteItems, Writer.WriteFileItem);
-			Writer.WriteSortedSet(ProducedItems, Writer.WriteFileItem);
-			Writer.WriteFileReference(CommandPath);
-			Writer.WriteString(CommandArguments);
+			writer.WriteSortedSet(PrerequisiteItems, writer.WriteFileItem);
+			writer.WriteSortedSet(ProducedItems, writer.WriteFileItem);
+			writer.WriteFileReference(CommandPath);
+			writer.WriteString(CommandArguments);
 		}
 	}
 
@@ -88,22 +88,22 @@ namespace UnrealBuildTool
 
 	static class ProtocOutputExtension
 	{
-		public static string GetArgs(this ProtocOutputType Output, DirectoryReference OutputLocation)
+		public static string GetArgs(this ProtocOutputType output, DirectoryReference outputLocation)
 		{
-			switch (Output)
+			switch (output)
 			{
 				case ProtocOutputType.Cpp:
-					return $"--cpp_out={OutputLocation}";
+					return $"--cpp_out={outputLocation}";
 				case ProtocOutputType.GrpcCpp:
-					return $"--plugin=\"protoc-gen-grpc={ProtoExecution.GetGrpcCppPluginPath()}\" --grpc_out={OutputLocation}";
+					return $"--plugin=\"protoc-gen-grpc={ProtoExecution.GetGrpcCppPluginPath()}\" --grpc_out={outputLocation}";
 			}
 
 			return "";
 		}
 
-		public static string GetExtensionPrefix(this ProtocOutputType Output)
+		public static string GetExtensionPrefix(this ProtocOutputType output)
 		{
-			switch (Output)
+			switch (output)
 			{
 				case ProtocOutputType.Cpp:
 					return "pb";
@@ -120,41 +120,41 @@ namespace UnrealBuildTool
 		public const string ProtobufVersion = "30.0";
 		public const string GrpcVersion = "1.72.1";
 
-		public static ProtocOutput CompileProtoFiles(IEnumerable<FileItem> ProtoFiles, DirectoryReference ProtoModuleDir, DirectoryReference OutputDir, IActionGraphBuilder Graph)
+		public static ProtocOutput CompileProtoFiles(IEnumerable<FileItem> protoFiles, DirectoryReference protoModuleDir, DirectoryReference outputDir, IActionGraphBuilder graph)
 		{
-			ProtocOutput Result = new();
+			ProtocOutput result = new();
 
-			List<FileItem> ProtoCppFiles = [];
-			List<FileItem> ProtoGrpcFiles = [];
+			List<FileItem> protoCppFiles = [];
+			List<FileItem> protoGrpcFiles = [];
 
-			foreach (FileItem ProtoFile in ProtoFiles)
+			foreach (FileItem protoFile in protoFiles)
 			{
-				ProtoCppFiles.Add(ProtoFile);
+				protoCppFiles.Add(protoFile);
 
-				string ProducedName = Path.GetRelativePath(ProtoModuleDir.ToString(), ProtoFile.FullName);
-				Result.HeaderFiles.Add(GetProducedFileItem(OutputDir, ProducedName, ProtocOutputType.Cpp, ".h"));
-				Result.CppFiles.Add(GetProducedFileItem(OutputDir, ProducedName, ProtocOutputType.Cpp, ".cc"));
+				string producedName = Path.GetRelativePath(protoModuleDir.ToString(), protoFile.FullName);
+				result.HeaderFiles.Add(GetProducedFileItem(outputDir, producedName, ProtocOutputType.Cpp, ".h"));
+				result.CppFiles.Add(GetProducedFileItem(outputDir, producedName, ProtocOutputType.Cpp, ".cc"));
 
-				if (FileReference.ReadAllText(ProtoFile.Location).Contains("service", StringComparison.Ordinal))
+				if (FileReference.ReadAllText(protoFile.Location).Contains("service", StringComparison.Ordinal))
 				{
-					ProtoGrpcFiles.Add(ProtoFile);
+					protoGrpcFiles.Add(protoFile);
 
-					Result.HeaderFiles.Add(GetProducedFileItem(OutputDir, ProducedName, ProtocOutputType.GrpcCpp, ".h"));
-					Result.CppFiles.Add(GetProducedFileItem(OutputDir, ProducedName, ProtocOutputType.GrpcCpp, ".cc"));
+					result.HeaderFiles.Add(GetProducedFileItem(outputDir, producedName, ProtocOutputType.GrpcCpp, ".h"));
+					result.CppFiles.Add(GetProducedFileItem(outputDir, producedName, ProtocOutputType.GrpcCpp, ".cc"));
 				}
 			}
 
-			if (ProtoCppFiles.Count > 0)
+			if (protoCppFiles.Count > 0)
 			{
-				Graph.AddAction(new ProtocAction(ProtoCppFiles, ProtoModuleDir, OutputDir, ProtocOutputType.Cpp));
+				graph.AddAction(new ProtocAction(protoCppFiles, protoModuleDir, outputDir, ProtocOutputType.Cpp));
 			}
 
-			if (ProtoGrpcFiles.Count > 0)
+			if (protoGrpcFiles.Count > 0)
 			{
-				Graph.AddAction(new ProtocAction(ProtoGrpcFiles, ProtoModuleDir, OutputDir, ProtocOutputType.GrpcCpp));
+				graph.AddAction(new ProtocAction(protoGrpcFiles, protoModuleDir, outputDir, ProtocOutputType.GrpcCpp));
 			}
 
-			return Result;
+			return result;
 		}
 
 		public static DirectoryReference GetProtobufDirectory()
@@ -169,19 +169,19 @@ namespace UnrealBuildTool
 
 		public static FileReference GetProtocPath()
 		{
-			string ExecutableName = "protoc" + BuildHostPlatform.Current.BinarySuffix;
+			string executableName = "protoc" + BuildHostPlatform.Current.BinarySuffix;
 
 			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
 			{
-				return FileReference.Combine(GetProtobufDirectory(), "bin", "Win64", UnrealArch.Host.Value.WindowsName, "Release", ExecutableName);
+				return FileReference.Combine(GetProtobufDirectory(), "bin", "Win64", UnrealArch.Host.Value.WindowsName, "Release", executableName);
 			}
 			else if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac)
 			{
-				return FileReference.Combine(GetProtobufDirectory(), "bin", "Mac", "Release", ExecutableName);
+				return FileReference.Combine(GetProtobufDirectory(), "bin", "Mac", "Release", executableName);
 			}
 			else if (BuildHostPlatform.Current.Platform.IsInGroup(UnrealPlatformGroup.Unix))
 			{
-				return FileReference.Combine(GetProtobufDirectory(), "bin", "Unix", UnrealArch.Host.Value.LinuxName, "Release", ExecutableName);
+				return FileReference.Combine(GetProtobufDirectory(), "bin", "Unix", UnrealArch.Host.Value.LinuxName, "Release", executableName);
 			}
 
 			throw new BuildException($"Unsupported platform {BuildHostPlatform.Current.Platform} for Protobuf compilation");
@@ -190,27 +190,27 @@ namespace UnrealBuildTool
 
 		public static FileReference GetGrpcCppPluginPath()
 		{
-			string ExecutableName = "grpc_cpp_plugin" + BuildHostPlatform.Current.BinarySuffix;
+			string executableName = "grpc_cpp_plugin" + BuildHostPlatform.Current.BinarySuffix;
 
 			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
 			{
-				return FileReference.Combine(GetGrpcDirectory(), "bin", "Win64", UnrealArch.Host.Value.WindowsName, "Release", ExecutableName);
+				return FileReference.Combine(GetGrpcDirectory(), "bin", "Win64", UnrealArch.Host.Value.WindowsName, "Release", executableName);
 			}
 			else if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac)
 			{
-				return FileReference.Combine(GetGrpcDirectory(), "bin", "Mac", "Release", ExecutableName);
+				return FileReference.Combine(GetGrpcDirectory(), "bin", "Mac", "Release", executableName);
 			}
 			else if (BuildHostPlatform.Current.Platform.IsInGroup(UnrealPlatformGroup.Unix))
 			{
-				return FileReference.Combine(GetGrpcDirectory(), "bin", "Unix", UnrealArch.Host.Value.LinuxName, "Release", ExecutableName);
+				return FileReference.Combine(GetGrpcDirectory(), "bin", "Unix", UnrealArch.Host.Value.LinuxName, "Release", executableName);
 			}
 
 			throw new BuildException($"Unsupported platform {BuildHostPlatform.Current.Platform} for Protobuf compilation");
 		}
 
-		internal static FileItem GetProducedFileItem(DirectoryReference OutputDir, string BaseName, ProtocOutputType OutputType, string extension)
+		internal static FileItem GetProducedFileItem(DirectoryReference outputDir, string baseName, ProtocOutputType outputType, string extension)
 		{
-			return FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, Path.ChangeExtension(BaseName, OutputType.GetExtensionPrefix() + extension)));
+			return FileItem.GetItemByFileReference(FileReference.Combine(outputDir, Path.ChangeExtension(baseName, outputType.GetExtensionPrefix() + extension)));
 		}
 	}
 }

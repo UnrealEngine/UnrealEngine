@@ -27,42 +27,42 @@ internal class VCSharpProjectFile : MSBuildProjectFile
 	/// <summary>
 	/// Constructs a new project file object
 	/// </summary>
-	/// <param name="InitFilePath">The path to the project file on disk</param>
-	/// <param name="Logger">Logger for output</param>
-	public VCSharpProjectFile(FileReference InitFilePath, ILogger Logger)
-		: base(InitFilePath, InitFilePath.Directory, true)
+	/// <param name="initFilePath">The path to the project file on disk</param>
+	/// <param name="logger">Logger for output</param>
+	public VCSharpProjectFile(FileReference initFilePath, ILogger logger)
+		: base(initFilePath, initFilePath.Directory, true)
 	{
 		try
 		{
-			XmlDocument Document = new();
-			Document.Load(InitFilePath.FullName);
+			XmlDocument document = new();
+			document.Load(initFilePath.FullName);
 
 			// Check the root element is the right type
-			if (Document.DocumentElement?.Name != "Project")
+			if (document.DocumentElement?.Name != "Project")
 			{
-				throw new BuildException("Unexpected root element '{0}' in project file", Document.DocumentElement?.Name);
+				throw new BuildException("Unexpected root element '{0}' in project file", document.DocumentElement?.Name);
 			}
 
 			// Parse all the configurations and platforms
 			// Parse the basic structure of the document, updating properties and recursing into other referenced projects as we go
 			if (!IsDotnetCoreOrDotnet5Plus())
 			{
-				foreach (XmlElement Element in Document.DocumentElement.ChildNodes.OfType<XmlElement>())
+				foreach (XmlElement element in document.DocumentElement.ChildNodes.OfType<XmlElement>())
 				{
-					if (Element.Name == "PropertyGroup")
+					if (element.Name == "PropertyGroup")
 					{
-						string Condition = Element.GetAttribute("Condition");
-						if (!String.IsNullOrEmpty(Condition))
+						string condition = element.GetAttribute("Condition");
+						if (!String.IsNullOrEmpty(condition))
 						{
-							Match Match = Regex.Match(Condition, "^\\s*'\\$\\(Configuration\\)\\|\\$\\(Platform\\)'\\s*==\\s*'(.+)\\|(.+)'\\s*$");
-							if (Match.Success && Match.Groups.Count == 3)
+							Match match = Regex.Match(condition, "^\\s*'\\$\\(Configuration\\)\\|\\$\\(Platform\\)'\\s*==\\s*'(.+)\\|(.+)'\\s*$");
+							if (match.Success && match.Groups.Count == 3)
 							{
-								_configurations.Add(Match.Groups[1].Value);
-								_platforms.Add(Match.Groups[2].Value);
+								_configurations.Add(match.Groups[1].Value);
+								_platforms.Add(match.Groups[2].Value);
 							}
 							else
 							{
-								Logger.LogWarning("Unable to parse configuration/platform from condition '{InitFilePath}': {Condition}", InitFilePath, Condition);
+								logger.LogWarning("Unable to parse configuration/platform from condition '{InitFilePath}': {Condition}", initFilePath, condition);
 							}
 						}
 					}
@@ -74,30 +74,30 @@ internal class VCSharpProjectFile : MSBuildProjectFile
 				{
 					_configurations.Add(c);
 				}
-				bool ConfigurationsFound = _configurations.Any();
+				bool configurationsFound = _configurations.Any();
 
-				if (!ConfigurationsFound)
+				if (!configurationsFound)
 				{
-					foreach (XmlElement PropertyGroup in Document.DocumentElement.ChildNodes.OfType<XmlElement>()
+					foreach (XmlElement propertyGroup in document.DocumentElement.ChildNodes.OfType<XmlElement>()
 						.Where(element => element.Name == "PropertyGroup"))
 					{
-						XmlNodeList ConfigNodeList = PropertyGroup.GetElementsByTagName("Configurations");
+						XmlNodeList configNodeList = propertyGroup.GetElementsByTagName("Configurations");
 						// if this property group does not set configurations we do not care about it
-						if (ConfigNodeList.Count == 0)
+						if (configNodeList.Count == 0)
 						{
 							continue;
 						}
 
-						if (PropertyGroup.HasAttribute("Condition"))
+						if (propertyGroup.HasAttribute("Condition"))
 						{
-							string Condition = PropertyGroup.GetAttribute("Condition");
-							Logger.LogWarning("Unable to parse configuration from property group with condition '{InitFilePath}': {Condition}. UBT Requires you to set the configuration without conditionals.", InitFilePath, Condition);
+							string condition = propertyGroup.GetAttribute("Condition");
+							logger.LogWarning("Unable to parse configuration from property group with condition '{InitFilePath}': {Condition}. UBT Requires you to set the configuration without conditionals.", initFilePath, condition);
 							continue;
 						}
-						string[]? ParsedConfigurations = ConfigNodeList[0]?.FirstChild?.Value?.Split(';');
-						if (ParsedConfigurations != null)
+						string[]? parsedConfigurations = configNodeList[0]?.FirstChild?.Value?.Split(';');
+						if (parsedConfigurations != null)
 						{
-							foreach (string c in ParsedConfigurations)
+							foreach (string c in parsedConfigurations)
 							{
 								_configurations.Add(c);
 							}
@@ -107,13 +107,13 @@ internal class VCSharpProjectFile : MSBuildProjectFile
 						// for most intents it is just Any CPU from .net framework
 						_platforms.Add("AnyCPU");
 
-						ConfigurationsFound = true;
+						configurationsFound = true;
 						break;
 					}
 				}
 
 				// dotnet does not require you to specify configurations or platforms, if you do not debug and release are the defaults
-				if (!ConfigurationsFound)
+				if (!configurationsFound)
 				{
 					_configurations.Add("Debug");
 					_configurations.Add("Release");
@@ -121,9 +121,9 @@ internal class VCSharpProjectFile : MSBuildProjectFile
 				}
 			}
 		}
-		catch (Exception Ex)
+		catch (Exception ex)
 		{
-			Logger.LogWarning("Unable to parse {Path}: {Ex}", InitFilePath, Ex.ToString());
+			logger.LogWarning("Unable to parse {Path}: {Ex}", initFilePath, ex.ToString());
 		}
 	}
 
@@ -136,28 +136,28 @@ internal class VCSharpProjectFile : MSBuildProjectFile
 	{
 		_platforms = other._platforms;
 		_configurations = other._configurations;
-		_cachedProjectInfo = other._cachedProjectInfo;
+		CachedProjectInfo = other.CachedProjectInfo;
 	}
 
 	/// <summary>
 	/// Extract information from the csproj file based on the supplied configuration
 	/// </summary>
-	public IDotnetProjectInfo GetProjectInfo(UnrealTargetConfiguration InConfiguration)
+	public IDotnetProjectInfo GetProjectInfo(UnrealTargetConfiguration inConfiguration)
 	{
-		if (_cachedProjectInfo.TryGetValue(InConfiguration, out IDotnetProjectInfo? value))
+		if (CachedProjectInfo.TryGetValue(inConfiguration, out IDotnetProjectInfo? value))
 		{
 			return value;
 		}
 
-		Dictionary<string, string> Properties = [];
-		Properties.Add("Platform", "AnyCPU");
-		Properties.Add("Configuration", InConfiguration.ToString());
-		Properties.Add("EngineDir", Unreal.EngineDirectory.FullName);
-		Properties.Add("EnginePath", Unreal.EngineDirectory.FullName);
+		Dictionary<string, string> properties = [];
+		properties.Add("Platform", "AnyCPU");
+		properties.Add("Configuration", inConfiguration.ToString());
+		properties.Add("EngineDir", Unreal.EngineDirectory.FullName);
+		properties.Add("EnginePath", Unreal.EngineDirectory.FullName);
 
-		DotnetProjectInfo Info = DotnetProjectInfo.Read(ProjectFilePath, Properties);
-		_cachedProjectInfo.Add(InConfiguration, Info);
-		return Info;
+		DotnetProjectInfo info = DotnetProjectInfo.Read(ProjectFilePath, properties);
+		CachedProjectInfo.Add(inConfiguration, info);
+		return info;
 	}
 
 	/// <summary>
@@ -165,8 +165,8 @@ internal class VCSharpProjectFile : MSBuildProjectFile
 	/// </summary>
 	public bool IsDotnetCoreOrDotnet5Plus()
 	{
-		IDotnetProjectInfo Info = GetProjectInfo(UnrealTargetConfiguration.Debug);
-		return Info.IsDotnetCoreOrDotnet5Plus();
+		IDotnetProjectInfo info = GetProjectInfo(UnrealTargetConfiguration.Debug);
+		return info.IsDotnetCoreOrDotnet5Plus();
 	}
 
 	/// <summary>
@@ -174,8 +174,8 @@ internal class VCSharpProjectFile : MSBuildProjectFile
 	/// </summary>
 	public string GetProjectProperty(string property)
 	{
-		IDotnetProjectInfo Info = GetProjectInfo(UnrealTargetConfiguration.Debug)!;
-		Info.Properties.TryGetValue(property, out string? value);
+		IDotnetProjectInfo info = GetProjectInfo(UnrealTargetConfiguration.Debug)!;
+		info.Properties.TryGetValue(property, out string? value);
 		return value ?? String.Empty;
 	}
 
@@ -191,39 +191,39 @@ internal class VCSharpProjectFile : MSBuildProjectFile
 
 	public MSBuildProjectContext GetMatchingProjectContextForCSharp(
 		bool bPreferBuildByDefault,
-		string SolutionConfiguration)
+		string solutionConfiguration)
 	{
 		// Find the matching platform name
-		string ProjectPlatformName;
+		string projectPlatformName;
 		if (_platforms.Contains("x64"))
 		{
-			ProjectPlatformName = "x64";
+			projectPlatformName = "x64";
 		}
 		else
 		{
-			ProjectPlatformName = "Any CPU";
+			projectPlatformName = "Any CPU";
 		}
 
 		// Find the matching configuration
-		string ProjectConfigurationName;
-		if (_configurations.Contains(SolutionConfiguration))
+		string projectConfigurationName;
+		if (_configurations.Contains(solutionConfiguration))
 		{
-			ProjectConfigurationName = SolutionConfiguration;
+			projectConfigurationName = solutionConfiguration;
 		}
 		else if (_configurations.Contains("Development"))
 		{
-			ProjectConfigurationName = "Development";
+			projectConfigurationName = "Development";
 		}
 		else
 		{
-			ProjectConfigurationName = "Release";
+			projectConfigurationName = "Release";
 		}
 
 		// Figure out whether to build it by default
 		bool bBuildByDefault = ShouldBuildByDefaultForSolutionTargets || bPreferBuildByDefault;
 
 		// Create the context
-		return new MSBuildProjectContext(ProjectConfigurationName, ProjectPlatformName) { bBuildByDefault = bBuildByDefault };
+		return new MSBuildProjectContext(projectConfigurationName, projectPlatformName) { bBuildByDefault = bBuildByDefault };
 	}
 
 	/// <summary>
@@ -250,5 +250,5 @@ internal class VCSharpProjectFile : MSBuildProjectFile
 	private readonly HashSet<string> _configurations = [];
 
 	/// Cache of parsed info about this project
-	protected readonly Dictionary<UnrealTargetConfiguration, IDotnetProjectInfo> _cachedProjectInfo = [];
+	protected readonly Dictionary<UnrealTargetConfiguration, IDotnetProjectInfo> CachedProjectInfo = [];
 }

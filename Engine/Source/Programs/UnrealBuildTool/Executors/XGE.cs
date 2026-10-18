@@ -76,7 +76,7 @@ namespace UnrealBuildTool
 
 		private const string ProgressMarkupPrefix = "@action";
 
-		private static readonly List<string> CompileAutoRecover =
+		private static readonly List<string> s_compileAutoRecover =
 		[
 			"C1060", // C1060: compiler is out of heap space
 			"C1076", // C1076: compiler limit: internal heap limit reached
@@ -85,10 +85,10 @@ namespace UnrealBuildTool
 			"C3859", // C3859: Failed to create virtual memory for PCH
 		];
 
-		private static readonly List<string> LinkAutoRecover = ["Unexpected PDB error; OK (0)"];
+		private static readonly List<string> s_linkAutoRecover = ["Unexpected PDB error; OK (0)"];
 
-		public XGE(ILogger Logger)
-			: base(Logger)
+		public XGE(ILogger logger)
+			: base(logger)
 		{
 			XmlConfig.ApplyTo(this);
 		}
@@ -102,42 +102,42 @@ namespace UnrealBuildTool
 			// Try to get the path from the registry
 			if (OperatingSystem.IsWindows())
 			{
-				string? XgConsoleExe;
-				if (TryGetXgConsoleExecutableFromRegistry(RegistryView.Registry32, out XgConsoleExe))
+				string? xgConsoleExe;
+				if (TryGetXgConsoleExecutableFromRegistry(RegistryView.Registry32, out xgConsoleExe))
 				{
-					OutXgConsoleExe = XgConsoleExe;
+					OutXgConsoleExe = xgConsoleExe;
 					return true;
 				}
-				if (TryGetXgConsoleExecutableFromRegistry(RegistryView.Registry64, out XgConsoleExe))
+				if (TryGetXgConsoleExecutableFromRegistry(RegistryView.Registry64, out xgConsoleExe))
 				{
-					OutXgConsoleExe = XgConsoleExe;
+					OutXgConsoleExe = xgConsoleExe;
 					return true;
 				}
 			}
 
 			// Get the name of the XgConsole executable.
-			string XgConsole = "xgConsole";
+			string xgConsole = "xgConsole";
 			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
 			{
-				XgConsole = "xgConsole.exe";
+				xgConsole = "xgConsole.exe";
 			}
 			else if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux)
 			{
-				XgConsole = "ib_console";
+				xgConsole = "ib_console";
 			}
 
 			// Search the path for it
-			string? PathVariable = Environment.GetEnvironmentVariable("PATH");
-			if (PathVariable != null)
+			string? pathVariable = Environment.GetEnvironmentVariable("PATH");
+			if (pathVariable != null)
 			{
-				foreach (string SearchPath in PathVariable.Split(Path.PathSeparator))
+				foreach (string searchPath in pathVariable.Split(Path.PathSeparator))
 				{
 					try
 					{
-						string PotentialPath = Path.Combine(SearchPath, XgConsole);
-						if (File.Exists(PotentialPath))
+						string potentialPath = Path.Combine(searchPath, xgConsole);
+						if (File.Exists(potentialPath))
 						{
-							OutXgConsoleExe = PotentialPath;
+							OutXgConsoleExe = potentialPath;
 							return true;
 						}
 					}
@@ -153,23 +153,23 @@ namespace UnrealBuildTool
 		}
 
 		[SupportedOSPlatform("windows")]
-		private static bool TryGetXgConsoleExecutableFromRegistry(RegistryView View, [NotNullWhen(true)] out string? OutXgConsoleExe)
+		private static bool TryGetXgConsoleExecutableFromRegistry(RegistryView view, [NotNullWhen(true)] out string? OutXgConsoleExe)
 		{
 			try
 			{
-				using (RegistryKey BaseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, View))
+				using (RegistryKey baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view))
 				{
-					using (RegistryKey? Key = BaseKey.OpenSubKey("SOFTWARE\\Xoreax\\IncrediBuild\\Builder", false))
+					using (RegistryKey? key = baseKey.OpenSubKey("SOFTWARE\\Xoreax\\IncrediBuild\\Builder", false))
 					{
-						if (Key != null)
+						if (key != null)
 						{
-							string? Folder = Key.GetValue("Folder", null) as string;
-							if (!String.IsNullOrEmpty(Folder))
+							string? folder = key.GetValue("Folder", null) as string;
+							if (!String.IsNullOrEmpty(folder))
 							{
-								string FileName = Path.Combine(Folder, "xgConsole.exe");
-								if (File.Exists(FileName))
+								string fileName = Path.Combine(folder, "xgConsole.exe");
+								if (File.Exists(fileName))
 								{
-									OutXgConsoleExe = FileName;
+									OutXgConsoleExe = fileName;
 									return true;
 								}
 							}
@@ -177,9 +177,9 @@ namespace UnrealBuildTool
 					}
 				}
 			}
-			catch (Exception Ex)
+			catch (Exception ex)
 			{
-				Log.WriteException(Ex, null);
+				Log.WriteException(ex, null);
 			}
 
 			OutXgConsoleExe = null;
@@ -187,18 +187,18 @@ namespace UnrealBuildTool
 		}
 
 		[SupportedOSPlatform("windows")]
-		static bool TryReadRegistryValue(RegistryHive Hive, RegistryView View, string KeyName, string ValueName, [NotNullWhen(true)] out string? OutCoordinator)
+		static bool TryReadRegistryValue(RegistryHive hive, RegistryView view, string keyName, string valueName, [NotNullWhen(true)] out string? OutCoordinator)
 		{
-			using (RegistryKey BaseKey = RegistryKey.OpenBaseKey(Hive, View))
+			using (RegistryKey baseKey = RegistryKey.OpenBaseKey(hive, view))
 			{
-				using (RegistryKey? SubKey = BaseKey.OpenSubKey(KeyName))
+				using (RegistryKey? subKey = baseKey.OpenSubKey(keyName))
 				{
-					if (SubKey != null)
+					if (subKey != null)
 					{
-						string? Coordinator = SubKey.GetValue(ValueName) as string;
-						if (!String.IsNullOrEmpty(Coordinator))
+						string? coordinator = subKey.GetValue(valueName) as string;
+						if (!String.IsNullOrEmpty(coordinator))
 						{
-							OutCoordinator = Coordinator;
+							OutCoordinator = coordinator;
 							return true;
 						}
 					}
@@ -231,20 +231,20 @@ namespace UnrealBuildTool
 		[DllImport("iphlpapi")]
 		static extern int GetBestInterface(uint dwDestAddr, ref int pdwBestIfIndex);
 
-		static NetworkInterface? GetInterfaceForHost(string Host)
+		static NetworkInterface? GetInterfaceForHost(string host)
 		{
 			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
 			{
-				IPHostEntry HostEntry = Dns.GetHostEntry(Host);
-				foreach (IPAddress HostAddress in HostEntry.AddressList)
+				IPHostEntry hostEntry = Dns.GetHostEntry(host);
+				foreach (IPAddress hostAddress in hostEntry.AddressList)
 				{
-					int InterfaceIdx = 0;
-					if (GetBestInterface(BitConverter.ToUInt32(HostAddress.GetAddressBytes(), 0), ref InterfaceIdx) == 0)
+					int interfaceIdx = 0;
+					if (GetBestInterface(BitConverter.ToUInt32(hostAddress.GetAddressBytes(), 0), ref interfaceIdx) == 0)
 					{
 						foreach (NetworkInterface Interface in NetworkInterface.GetAllNetworkInterfaces())
 						{
-							IPv4InterfaceProperties Properties = Interface.GetIPProperties().GetIPv4Properties();
-							if (Properties.Index == InterfaceIdx)
+							IPv4InterfaceProperties properties = Interface.GetIPProperties().GetIPv4Properties();
+							if (properties.Index == interfaceIdx)
 							{
 								return Interface;
 							}
@@ -255,7 +255,7 @@ namespace UnrealBuildTool
 			return null;
 		}
 
-		public static bool IsHostOnVpn(string HostName, ILogger Logger)
+		public static bool IsHostOnVpn(string hostName, ILogger logger)
 		{
 			if (!OperatingSystem.IsWindows())
 			{
@@ -269,29 +269,29 @@ namespace UnrealBuildTool
 			}
 
 			// Parse all the subnets from the config file
-			List<Subnet> ParsedVpnSubnets = [];
-			foreach (string VpnSubnet in VpnSubnets)
+			List<Subnet> parsedVpnSubnets = [];
+			foreach (string vpnSubnet in VpnSubnets)
 			{
-				ParsedVpnSubnets.Add(Subnet.Parse(VpnSubnet));
+				parsedVpnSubnets.Add(Subnet.Parse(vpnSubnet));
 			}
 
 			// Check if any network adapters have an IP within one of these subnets
 			try
 			{
-				NetworkInterface? Interface = GetInterfaceForHost(HostName);
+				NetworkInterface? Interface = GetInterfaceForHost(hostName);
 				if (Interface != null && Interface.OperationalStatus == OperationalStatus.Up)
 				{
-					IPInterfaceProperties Properties = Interface.GetIPProperties();
-					foreach (UnicastIPAddressInformation UnicastAddressInfo in Properties.UnicastAddresses)
+					IPInterfaceProperties properties = Interface.GetIPProperties();
+					foreach (UnicastIPAddressInformation unicastAddressInfo in properties.UnicastAddresses)
 					{
-						byte[] AddressBytes = UnicastAddressInfo.Address.GetAddressBytes();
-						foreach (Subnet Subnet in ParsedVpnSubnets)
+						byte[] addressBytes = unicastAddressInfo.Address.GetAddressBytes();
+						foreach (Subnet subnet in parsedVpnSubnets)
 						{
-							if (Subnet.Contains(AddressBytes))
+							if (subnet.Contains(addressBytes))
 							{
 								if (!bAllowOverVpn)
 								{
-									Log.TraceInformationOnce("XGE coordinator {0} will be not be used over VPN (adapter '{1}' with IP {2} is in subnet {3}). Set <XGE><bAllowOverVpn>true</bAllowOverVpn></XGE> in BuildConfiguration.xml to override.", HostName, Interface.Description, UnicastAddressInfo.Address, Subnet);
+									Log.TraceInformationOnce("XGE coordinator {0} will be not be used over VPN (adapter '{1}' with IP {2} is in subnet {3}). Set <XGE><bAllowOverVpn>true</bAllowOverVpn></XGE> in BuildConfiguration.xml to override.", hostName, Interface.Description, unicastAddressInfo.Address, subnet);
 								}
 								return true;
 							}
@@ -299,17 +299,17 @@ namespace UnrealBuildTool
 					}
 				}
 			}
-			catch (Exception Ex)
+			catch (Exception ex)
 			{
-				Logger.LogWarning("Unable to check whether host {Host} is connected to VPN:\n{Ex}", HostName, ExceptionUtils.FormatExceptionDetails(Ex));
+				logger.LogWarning("Unable to check whether host {Host} is connected to VPN:\n{Ex}", hostName, ExceptionUtils.FormatExceptionDetails(ex));
 			}
 			return false;
 		}
 
-		public static bool IsAvailable(ILogger Logger)
+		public static bool IsAvailable(ILogger logger)
 		{
-			string? XgConsoleExe;
-			if (!TryGetXgConsoleExecutable(out XgConsoleExe))
+			string? xgConsoleExe;
+			if (!TryGetXgConsoleExecutable(out xgConsoleExe))
 			{
 				return false;
 			}
@@ -320,15 +320,15 @@ namespace UnrealBuildTool
 				try
 				{
 					// will throw if the service doesn't exist, which it should if IB is present but just incase...
-					System.ServiceProcess.ServiceController SC = new("Incredibuild Agent");
-					if (SC.Status != System.ServiceProcess.ServiceControllerStatus.Running)
+					System.ServiceProcess.ServiceController sc = new("Incredibuild Agent");
+					if (sc.Status != System.ServiceProcess.ServiceControllerStatus.Running)
 					{
 						return false;
 					}
 				}
-				catch (Exception Ex)
+				catch (Exception ex)
 				{
-					Logger.LogDebug("Unable to query for status of Incredibuild service: {Ex}", ExceptionUtils.FormatExceptionDetails(Ex));
+					logger.LogDebug("Unable to query for status of Incredibuild service: {Ex}", ExceptionUtils.FormatExceptionDetails(ex));
 					return false;
 				}
 			}
@@ -336,8 +336,8 @@ namespace UnrealBuildTool
 			// Check if we're connected over VPN
 			if (!bAllowOverVpn && VpnSubnets != null && VpnSubnets.Length > 0)
 			{
-				string? CoordinatorHost;
-				if (TryGetCoordinatorHost(out CoordinatorHost) && IsHostOnVpn(CoordinatorHost, Logger))
+				string? coordinatorHost;
+				if (TryGetCoordinatorHost(out coordinatorHost) && IsHostOnVpn(coordinatorHost, logger))
 				{
 					return false;
 				}
@@ -346,18 +346,18 @@ namespace UnrealBuildTool
 			// Check if there's an XGE build already running 
 			if (bUnavailableIfInUse)
 			{
-				Process XGEProcess = new()
+				Process xgeProcess = new()
 				{
 					StartInfo = new ProcessStartInfo(
-					XgConsoleExe,
+					xgConsoleExe,
 					"/Command=Unused /nowait /silent")  // The actual command here doesn't matter - it will fail with a different error code (1) than "in use" (4)
 					{
 						UseShellExecute = false
 					}
 				};
-				if (Utils.RunLocalProcess(XGEProcess) == 4)
+				if (Utils.RunLocalProcess(xgeProcess) == 4)
 				{
-					Logger.LogWarning("Unable to use Incredibuild executor because a build is already in progress");
+					logger.LogWarning("Unable to use Incredibuild executor because a build is already in progress");
 					return false;
 
 				}
@@ -366,31 +366,31 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		private TelemetryExecutorEvent? telemetryEvent;
+		private TelemetryExecutorEvent? _telemetryEvent;
 
 		/// <inheritdoc/>
-		public override TelemetryExecutorEvent? GetTelemetryEvent() => telemetryEvent;
+		public override TelemetryExecutorEvent? GetTelemetryEvent() => _telemetryEvent;
 
 		// precompile the Regex needed to parse the XGE output (the ones we want are of the form "File (Duration at +time)"
 		//private static Regex XGEDurationRegex = new Regex(@"(?<Filename>.*) *\((?<Duration>[0-9:\.]+) at [0-9\+:\.]+\)", RegexOptions.ExplicitCapture);
 
-		public static void ExportActions(List<LinkedAction> ActionsToExecute, ILogger Logger)
+		public static void ExportActions(List<LinkedAction> actionsToExecute, ILogger logger)
 		{
-			for (int FileNum = 0; ; FileNum++)
+			for (int fileNum = 0; ; fileNum++)
 			{
-				string OutFile = Path.Combine(Unreal.EngineDirectory.FullName, "Intermediate", "Build", String.Format("UBTExport.{0}.xge.xml", FileNum.ToString("D3")));
-				if (!File.Exists(OutFile))
+				string outFile = Path.Combine(Unreal.EngineDirectory.FullName, "Intermediate", "Build", String.Format("UBTExport.{0}.xge.xml", fileNum.ToString("D3")));
+				if (!File.Exists(outFile))
 				{
-					ExportActions(ActionsToExecute, OutFile, Logger);
+					ExportActions(actionsToExecute, outFile, logger);
 					break;
 				}
 			}
 		}
 
-		public static void ExportActions(List<LinkedAction> ActionsToExecute, string OutFile, ILogger Logger)
+		public static void ExportActions(List<LinkedAction> actionsToExecute, string outFile, ILogger logger)
 		{
-			WriteTaskFile(ActionsToExecute, OutFile, ProgressWriter.bWriteMarkup, bXGEExport: true, Logger);
-			Logger.LogInformation("XGEEXPORT: Exported '{OutFile}'", OutFile);
+			WriteTaskFile(actionsToExecute, outFile, ProgressWriter.s_bWriteMarkup, bXGEExport: true, logger);
+			logger.LogInformation("XGEEXPORT: Exported '{OutFile}'", outFile);
 		}
 
 		/// <inheritdoc/>
@@ -399,202 +399,202 @@ namespace UnrealBuildTool
 			return Task.FromResult(ExecuteActions(ActionsToExecute, Logger));
 		}
 
-		bool ExecuteActions(IEnumerable<LinkedAction> Actions, ILogger Logger)
+		bool ExecuteActions(IEnumerable<LinkedAction> actions, ILogger logger)
 		{
-			if (!Actions.Any())
+			if (!actions.Any())
 			{
 				return true;
 			}
 
 			// Write the actions to execute to a XGE task file.
-			string XGETaskFilePath = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "Build", "XGETasks.xml").FullName;
-			WriteTaskFile(Actions, XGETaskFilePath, true, false, Logger);
+			string xgeTaskFilePath = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "Build", "XGETasks.xml").FullName;
+			WriteTaskFile(actions, xgeTaskFilePath, true, false, logger);
 
-			return ExecuteTaskFileWithProgressMarkup(XGETaskFilePath, [.. Actions], Logger);
+			return ExecuteTaskFileWithProgressMarkup(xgeTaskFilePath, [.. actions], logger);
 		}
 
 		/// <summary>
 		/// Writes a XGE task file containing the specified actions to the specified file path.
 		/// </summary>
-		static void WriteTaskFile(IEnumerable<LinkedAction> InActions, string TaskFilePath, bool bProgressMarkup, bool bXGEExport, ILogger Logger)
+		static void WriteTaskFile(IEnumerable<LinkedAction> inActions, string taskFilePath, bool bProgressMarkup, bool bXGEExport, ILogger logger)
 		{
-			bool HostOnVpn = TryGetCoordinatorHost(out string? CoordinatorHost) && IsHostOnVpn(CoordinatorHost, Logger);
+			bool hostOnVpn = TryGetCoordinatorHost(out string? coordinatorHost) && IsHostOnVpn(coordinatorHost, logger);
 
-			Dictionary<string, string> ExportEnv = [];
+			Dictionary<string, string> exportEnv = [];
 
-			List<LinkedAction> Actions = [.. InActions];
+			List<LinkedAction> actions = [.. inActions];
 			if (bXGEExport)
 			{
-				IDictionary CurrentEnvironment = Environment.GetEnvironmentVariables();
-				foreach (Nullable<System.Collections.DictionaryEntry> Pair in CurrentEnvironment)
+				IDictionary currentEnvironment = Environment.GetEnvironmentVariables();
+				foreach (Nullable<System.Collections.DictionaryEntry> pair in currentEnvironment)
 				{
-					if (Pair.HasValue)
+					if (pair.HasValue)
 					{
-						if (!UnrealBuildTool.InitialEnvironment!.Contains(Pair.Value.Key) || (string)(UnrealBuildTool.InitialEnvironment[Pair.Value.Key]!) != (string)(Pair.Value.Value!))
+						if (!UnrealBuildTool.InitialEnvironment!.Contains(pair.Value.Key) || (string)(UnrealBuildTool.InitialEnvironment[pair.Value.Key]!) != (string)(pair.Value.Value!))
 						{
-							ExportEnv.Add((string)(Pair.Value.Key), (string)(Pair.Value.Value!));
+							exportEnv.Add((string)(pair.Value.Key), (string)(pair.Value.Value!));
 						}
 					}
 				}
 			}
 
-			XmlDocument XGETaskDocument = new();
+			XmlDocument xgeTaskDocument = new();
 
 			// <BuildSet FormatVersion="1">...</BuildSet>
-			XmlElement BuildSetElement = XGETaskDocument.CreateElement("BuildSet");
-			XGETaskDocument.AppendChild(BuildSetElement);
-			BuildSetElement.SetAttribute("FormatVersion", "1");
+			XmlElement buildSetElement = xgeTaskDocument.CreateElement("BuildSet");
+			xgeTaskDocument.AppendChild(buildSetElement);
+			buildSetElement.SetAttribute("FormatVersion", "1");
 
 			// <Environments>...</Environments>
-			XmlElement EnvironmentsElement = XGETaskDocument.CreateElement("Environments");
-			BuildSetElement.AppendChild(EnvironmentsElement);
+			XmlElement environmentsElement = xgeTaskDocument.CreateElement("Environments");
+			buildSetElement.AppendChild(environmentsElement);
 
 			// <Environment Name="Default">...</CompileEnvironment>
-			XmlElement EnvironmentElement = XGETaskDocument.CreateElement("Environment");
-			EnvironmentsElement.AppendChild(EnvironmentElement);
-			EnvironmentElement.SetAttribute("Name", "Default");
+			XmlElement environmentElement = xgeTaskDocument.CreateElement("Environment");
+			environmentsElement.AppendChild(environmentElement);
+			environmentElement.SetAttribute("Name", "Default");
 
 			// <Tools>...</Tools>
-			XmlElement ToolsElement = XGETaskDocument.CreateElement("Tools");
-			EnvironmentElement.AppendChild(ToolsElement);
+			XmlElement toolsElement = xgeTaskDocument.CreateElement("Tools");
+			environmentElement.AppendChild(toolsElement);
 
-			if (ExportEnv.Count > 0)
+			if (exportEnv.Count > 0)
 			{
 				// <Variables>...</Variables>
-				XmlElement VariablesElement = XGETaskDocument.CreateElement("Variables");
-				EnvironmentElement.AppendChild(VariablesElement);
+				XmlElement variablesElement = xgeTaskDocument.CreateElement("Variables");
+				environmentElement.AppendChild(variablesElement);
 
-				foreach (KeyValuePair<string, string> Pair in ExportEnv)
+				foreach (KeyValuePair<string, string> pair in exportEnv)
 				{
 					// <Variable>...</Variable>
-					XmlElement VariableElement = XGETaskDocument.CreateElement("Variable");
-					VariablesElement.AppendChild(VariableElement);
-					VariableElement.SetAttribute("Name", Pair.Key);
-					VariableElement.SetAttribute("Value", Pair.Value);
+					XmlElement variableElement = xgeTaskDocument.CreateElement("Variable");
+					variablesElement.AppendChild(variableElement);
+					variableElement.SetAttribute("Name", pair.Key);
+					variableElement.SetAttribute("Value", pair.Value);
 				}
 			}
 
-			for (int ActionIndex = 0; ActionIndex < Actions.Count; ActionIndex++)
+			for (int actionIndex = 0; actionIndex < actions.Count; actionIndex++)
 			{
-				LinkedAction Action = Actions[ActionIndex];
+				LinkedAction action = actions[actionIndex];
 
 				// Don't allow remote linking if on VPN.
-				bool CanExecuteRemotely = Action.bCanExecuteRemotely && Action.bCanExecuteRemotelyWithXGE;
-				if (CanExecuteRemotely && Action.ActionType == ActionType.Link)
+				bool canExecuteRemotely = action.bCanExecuteRemotely && action.bCanExecuteRemotelyWithXGE;
+				if (canExecuteRemotely && action.ActionType == ActionType.Link)
 				{
-					if (HostOnVpn || !bAllowRemoteLinking)
+					if (hostOnVpn || !bAllowRemoteLinking)
 					{
-						CanExecuteRemotely = false;
+						canExecuteRemotely = false;
 					}
 				}
 
 				// <Tool ... />
-				XmlElement ToolElement = XGETaskDocument.CreateElement("Tool");
-				ToolsElement.AppendChild(ToolElement);
-				ToolElement.SetAttribute("Name", String.Format("Tool{0}", ActionIndex));
-				ToolElement.SetAttribute("AllowRemote", CanExecuteRemotely.ToString());
+				XmlElement toolElement = xgeTaskDocument.CreateElement("Tool");
+				toolsElement.AppendChild(toolElement);
+				toolElement.SetAttribute("Name", String.Format("Tool{0}", actionIndex));
+				toolElement.SetAttribute("AllowRemote", canExecuteRemotely.ToString());
 
 				// The XGE documentation says that 'AllowIntercept' must be set to 'true' for all tools where 'AllowRemote' is enabled
-				ToolElement.SetAttribute("AllowIntercept", CanExecuteRemotely.ToString());
+				toolElement.SetAttribute("AllowIntercept", canExecuteRemotely.ToString());
 
-				string OutputPrefix = "";
+				string outputPrefix = "";
 				if (bProgressMarkup)
 				{
-					OutputPrefix += $"{ProgressMarkupPrefix}_{ActionIndex} ";
+					outputPrefix += $"{ProgressMarkupPrefix}_{actionIndex} ";
 				}
-				if (Action.bShouldOutputStatusDescription)
+				if (action.bShouldOutputStatusDescription)
 				{
-					OutputPrefix += Action.StatusDescription;
+					outputPrefix += action.StatusDescription;
 				}
-				if (OutputPrefix.Length > 0)
+				if (outputPrefix.Length > 0)
 				{
-					ToolElement.SetAttribute("OutputPrefix", OutputPrefix);
+					toolElement.SetAttribute("OutputPrefix", outputPrefix);
 				}
-				if (Action.GroupNames.Count > 0)
+				if (action.GroupNames.Count > 0)
 				{
-					ToolElement.SetAttribute("GroupPrefix", String.Format("** For {0} **", String.Join(" + ", Action.GroupNames)));
+					toolElement.SetAttribute("GroupPrefix", String.Format("** For {0} **", String.Join(" + ", action.GroupNames)));
 				}
 
-				ToolElement.SetAttribute("Params", Action.CommandArguments);
-				ToolElement.SetAttribute("Path", Action.CommandPath.FullName);
-				ToolElement.SetAttribute("SkipIfProjectFailed", "true");
-				if (Action.ActionType == ActionType.Compile && bUseVCCompilerMode)
+				toolElement.SetAttribute("Params", action.CommandArguments);
+				toolElement.SetAttribute("Path", action.CommandPath.FullName);
+				toolElement.SetAttribute("SkipIfProjectFailed", "true");
+				if (action.ActionType == ActionType.Compile && bUseVCCompilerMode)
 				{
-					string FileName = Action.CommandPath.GetFileName();
-					if (FileName.Equals("cl.exe", StringComparison.OrdinalIgnoreCase))
+					string fileName = action.CommandPath.GetFileName();
+					if (fileName.Equals("cl.exe", StringComparison.OrdinalIgnoreCase))
 					{
-						ToolElement.SetAttribute("VCCompiler", "true");
+						toolElement.SetAttribute("VCCompiler", "true");
 					}
 				}
-				if (Action.bIsClangCompiler)
+				if (action.bIsClangCompiler)
 				{
-					ToolElement.SetAttribute("AutoReserveMemory", "*.gch");
+					toolElement.SetAttribute("AutoReserveMemory", "*.gch");
 				}
 				else
 				{
-					ToolElement.SetAttribute("AutoReserveMemory", "*.pch");
+					toolElement.SetAttribute("AutoReserveMemory", "*.pch");
 				}
-				ToolElement.SetAttribute(
+				toolElement.SetAttribute(
 					"OutputFileMasks",
 					String.Join(
 						",",
-						Action.ProducedItems.Select(
-							delegate (FileItem ProducedItem) { return ProducedItem.Location.GetFileName(); }
+						action.ProducedItems.Select(
+							delegate (FileItem producedItem) { return producedItem.Location.GetFileName(); }
 							).ToArray()
 						)
 					);
 
-				if (Action.ActionType == ActionType.Compile)
+				if (action.ActionType == ActionType.Compile)
 				{
-					ToolElement.SetAttribute("AutoRecover", String.Join(',', CompileAutoRecover));
+					toolElement.SetAttribute("AutoRecover", String.Join(',', s_compileAutoRecover));
 				}
-				else if (Action.ActionType == ActionType.Link)
+				else if (action.ActionType == ActionType.Link)
 				{
-					ToolElement.SetAttribute("AutoRecover", String.Join(',', LinkAutoRecover));
+					toolElement.SetAttribute("AutoRecover", String.Join(',', s_linkAutoRecover));
 				}
 			}
 
 			// <Project Name="Default" Env="Default">...</Project>
-			XmlElement ProjectElement = XGETaskDocument.CreateElement("Project");
-			BuildSetElement.AppendChild(ProjectElement);
-			ProjectElement.SetAttribute("Name", "Default");
-			ProjectElement.SetAttribute("Env", "Default");
+			XmlElement projectElement = xgeTaskDocument.CreateElement("Project");
+			buildSetElement.AppendChild(projectElement);
+			projectElement.SetAttribute("Name", "Default");
+			projectElement.SetAttribute("Env", "Default");
 
-			for (int ActionIndex = 0; ActionIndex < Actions.Count; ActionIndex++)
+			for (int actionIndex = 0; actionIndex < actions.Count; actionIndex++)
 			{
-				LinkedAction Action = Actions[ActionIndex];
+				LinkedAction action = actions[actionIndex];
 
 				// <Task ... />
-				XmlElement TaskElement = XGETaskDocument.CreateElement("Task");
-				ProjectElement.AppendChild(TaskElement);
-				TaskElement.SetAttribute("SourceFile", "");
-				TaskElement.SetAttribute("Caption", Action.StatusDescription);
-				TaskElement.SetAttribute("Name", String.Format("Action{0}", ActionIndex));
-				TaskElement.SetAttribute("Tool", String.Format("Tool{0}", ActionIndex));
-				TaskElement.SetAttribute("WorkingDir", Action.WorkingDirectory.FullName);
-				TaskElement.SetAttribute("SkipIfProjectFailed", "true");
-				TaskElement.SetAttribute("AllowRestartOnLocal", "true");
+				XmlElement taskElement = xgeTaskDocument.CreateElement("Task");
+				projectElement.AppendChild(taskElement);
+				taskElement.SetAttribute("SourceFile", "");
+				taskElement.SetAttribute("Caption", action.StatusDescription);
+				taskElement.SetAttribute("Name", String.Format("Action{0}", actionIndex));
+				taskElement.SetAttribute("Tool", String.Format("Tool{0}", actionIndex));
+				taskElement.SetAttribute("WorkingDir", action.WorkingDirectory.FullName);
+				taskElement.SetAttribute("SkipIfProjectFailed", "true");
+				taskElement.SetAttribute("AllowRestartOnLocal", "true");
 
 				// Create a semi-colon separated list of the other tasks this task depends on the results of.
-				List<string> DependencyNames = [];
-				foreach (LinkedAction PrerequisiteAction in Action.PrerequisiteActions)
+				List<string> dependencyNames = [];
+				foreach (LinkedAction prerequisiteAction in action.PrerequisiteActions)
 				{
-					if (Actions.Contains(PrerequisiteAction))
+					if (actions.Contains(prerequisiteAction))
 					{
-						DependencyNames.Add(String.Format("Action{0}", Actions.IndexOf(PrerequisiteAction)));
+						dependencyNames.Add(String.Format("Action{0}", actions.IndexOf(prerequisiteAction)));
 					}
 				}
 
-				if (DependencyNames.Count > 0)
+				if (dependencyNames.Count > 0)
 				{
-					TaskElement.SetAttribute("DependsOn", String.Join(";", DependencyNames.ToArray()));
+					taskElement.SetAttribute("DependsOn", String.Join(";", dependencyNames.ToArray()));
 				}
 			}
 
 			// Write the XGE task XML to a temporary file.
-			using (FileStream OutputFileStream = new(TaskFilePath, FileMode.Create, FileAccess.Write))
+			using (FileStream outputFileStream = new(taskFilePath, FileMode.Create, FileAccess.Write))
 			{
-				XGETaskDocument.Save(OutputFileStream);
+				xgeTaskDocument.Save(outputFileStream);
 			}
 		}
 
@@ -611,26 +611,26 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Executes the tasks in the specified file.
 		/// </summary>
-		/// <param name="TaskFilePath">- The path to the file containing the tasks to execute in XGE XML format.</param>
-		/// <param name="OutputEventHandler"></param>
-		/// <param name="ActionCount"></param>
-		/// <param name="Logger"></param>
+		/// <param name="taskFilePath">- The path to the file containing the tasks to execute in XGE XML format.</param>
+		/// <param name="outputEventHandler"></param>
+		/// <param name="actionCount"></param>
+		/// <param name="logger"></param>
 		/// <returns>Indicates whether the tasks were successfully executed.</returns>
 		[SuppressMessage("Interoperability", "CA1416:Validate platform compatibility", Justification = "Registry only checked on Windows HostPlatform")]
-		bool ExecuteTaskFile(string TaskFilePath, DataReceivedEventHandler OutputEventHandler, int ActionCount, ILogger Logger)
+		bool ExecuteTaskFile(string taskFilePath, DataReceivedEventHandler outputEventHandler, int actionCount, ILogger logger)
 		{
 			// A bug in the UCRT can cause XGE to hang on VS2015 builds. Figure out if this hang is likely to effect this build and workaround it if able.
 			// @todo: There is a KB coming that will fix this. Once that KB is available, test if it is present. Stalls will not be a problem if it is.
 			//
 			// Stalls are possible. However there is a workaround in XGE build 1659 and newer that can avoid the issue.
-			string? XGEVersion = (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64) ? (string?)Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Wow6432Node\Xoreax\IncrediBuild\Builder", "Version", null) : null;
-			if (XGEVersion != null)
+			string? xgeVersion = (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64) ? (string?)Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Wow6432Node\Xoreax\IncrediBuild\Builder", "Version", null) : null;
+			if (xgeVersion != null)
 			{
-				int XGEBuildNumber;
-				if (Int32.TryParse(XGEVersion, out XGEBuildNumber))
+				int xgeBuildNumber;
+				if (Int32.TryParse(xgeVersion, out xgeBuildNumber))
 				{
 					// Per Xoreax support, subtract 1001000 from the registry value to get the build number of the installed XGE.
-					if (XGEBuildNumber - 1001000 >= 1659)
+					if (xgeBuildNumber - 1001000 >= 1659)
 					{
 						bXGENoWatchdogThread = true;
 					}
@@ -639,67 +639,67 @@ namespace UnrealBuildTool
 				}
 			}
 
-			string? XgConsolePath;
-			if (!TryGetXgConsoleExecutable(out XgConsolePath))
+			string? xgConsolePath;
+			if (!TryGetXgConsoleExecutable(out xgConsolePath))
 			{
 				throw new BuildException("Unable to find xgConsole executable.");
 			}
 
 			bool bSilentCompileOutput = false;
-			string SilentOption = bSilentCompileOutput ? "/Silent" : "";
+			string silentOption = bSilentCompileOutput ? "/Silent" : "";
 
-			ProcessStartInfo XGEStartInfo = new(
-				XgConsolePath,
+			ProcessStartInfo xgeStartInfo = new(
+				xgConsolePath,
 				String.Format("\"{0}\" /Rebuild /NoWait {1} /NoLogo {2} /ShowAgent /ShowTime {3}",
-					TaskFilePath,
+					taskFilePath,
 					bStopXGECompilationAfterErrors ? "/StopOnErrors" : "",
-					SilentOption,
+					silentOption,
 					bXGENoWatchdogThread ? "/no_watchdog_thread" : "")
 				);
-			XGEStartInfo.UseShellExecute = false;
-			XGEStartInfo.Arguments += " /Title=\"UnrealBuildTool Compile\"";
+			xgeStartInfo.UseShellExecute = false;
+			xgeStartInfo.Arguments += " /Title=\"UnrealBuildTool Compile\"";
 
 			// Use the IDE-integrated Incredibuild monitor to display progress.
-			XGEStartInfo.Arguments += " /UseIdeMonitor";
+			xgeStartInfo.Arguments += " /UseIdeMonitor";
 
 			// Optionally display the external XGE monitor.
 			if (bShowXGEMonitor)
 			{
-				XGEStartInfo.Arguments += " /OpenMonitor";
+				xgeStartInfo.Arguments += " /OpenMonitor";
 			}
 
 			try
 			{
 				// Start the process, redirecting stdout/stderr if requested.
-				Process XGEProcess = new();
-				XGEProcess.StartInfo = XGEStartInfo;
-				bool bShouldRedirectOuput = OutputEventHandler != null;
+				Process xgeProcess = new();
+				xgeProcess.StartInfo = xgeStartInfo;
+				bool bShouldRedirectOuput = outputEventHandler != null;
 				if (bShouldRedirectOuput)
 				{
-					XGEStartInfo.RedirectStandardError = true;
-					XGEStartInfo.RedirectStandardOutput = true;
-					XGEProcess.EnableRaisingEvents = true;
-					XGEProcess.OutputDataReceived += OutputEventHandler;
-					XGEProcess.ErrorDataReceived += OutputEventHandler;
+					xgeStartInfo.RedirectStandardError = true;
+					xgeStartInfo.RedirectStandardOutput = true;
+					xgeProcess.EnableRaisingEvents = true;
+					xgeProcess.OutputDataReceived += outputEventHandler;
+					xgeProcess.ErrorDataReceived += outputEventHandler;
 				}
-				XGEProcess.Start();
+				xgeProcess.Start();
 				if (bShouldRedirectOuput)
 				{
-					XGEProcess.BeginOutputReadLine();
-					XGEProcess.BeginErrorReadLine();
+					xgeProcess.BeginOutputReadLine();
+					xgeProcess.BeginErrorReadLine();
 				}
 
-				Logger.LogInformation("Distributing {NumAction} action{ActionS} to XGE",
-					ActionCount,
-					ActionCount == 1 ? "" : "s");
+				logger.LogInformation("Distributing {NumAction} action{ActionS} to XGE",
+					actionCount,
+					actionCount == 1 ? "" : "s");
 
 				// Wait until the process is finished and return whether it all the tasks successfully executed.
-				XGEProcess.WaitForExit();
-				return XGEProcess.ExitCode == 0;
+				xgeProcess.WaitForExit();
+				return xgeProcess.ExitCode == 0;
 			}
-			catch (Exception Ex)
+			catch (Exception ex)
 			{
-				Log.WriteException(Ex, null);
+				Log.WriteException(ex, null);
 				return false;
 			}
 		}
@@ -707,78 +707,78 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Executes the tasks in the specified file, parsing progress markup as part of the output.
 		/// </summary>
-		bool ExecuteTaskFileWithProgressMarkup(string TaskFilePath, LinkedAction[] Actions, ILogger Logger)
+		bool ExecuteTaskFileWithProgressMarkup(string taskFilePath, LinkedAction[] actions, ILogger logger)
 		{
-			int NumActions = Actions.Length;
-			using (ProgressWriter Writer = new("Compiling C++ source files...", false, Logger))
+			int numActions = actions.Length;
+			using (ProgressWriter writer = new("Compiling C++ source files...", false, logger))
 			{
-				int NumCompletedActions = 0;
-				string ProgressText = String.Empty;
-				string CommandDescription = String.Empty;
-				HashSet<int> ReportedActionIndices = [];
+				int numCompletedActions = 0;
+				string progressText = String.Empty;
+				string commandDescription = String.Empty;
+				HashSet<int> reportedActionIndices = [];
 
 				// Create a wrapper delegate that will parse the output actions
-				DataReceivedEventHandler EventHandlerWrapper = (Sender, Args) =>
+				DataReceivedEventHandler eventHandlerWrapper = (sender, args) =>
 				{
-					if (Args.Data != null)
+					if (args.Data != null)
 					{
-						string Text = Args.Data;
-						if (Text.StartsWith(ProgressMarkupPrefix, StringComparison.Ordinal))
+						string text = args.Data;
+						if (text.StartsWith(ProgressMarkupPrefix, StringComparison.Ordinal))
 						{
 							// Code below should not need to be tested for success but if some logging from XGE is wrong we just gracefully ignore it and accept that counting might end up wrong
-							int ActionIndex = -1;
-							int MarkupLength = ProgressMarkupPrefix.Length;
-							int EndOfMarkupPrefix = Text.IndexOf(' ', MarkupLength);
-							if (EndOfMarkupPrefix != -1)
+							int actionIndex = -1;
+							int markupLength = ProgressMarkupPrefix.Length;
+							int endOfMarkupPrefix = text.IndexOf(' ', markupLength);
+							if (endOfMarkupPrefix != -1)
 							{
-								MarkupLength = EndOfMarkupPrefix + 1;
-								if (Int32.TryParse(Text.Substring(ProgressMarkupPrefix.Length + 1, EndOfMarkupPrefix - ProgressMarkupPrefix.Length - 1), out ActionIndex))
+								markupLength = endOfMarkupPrefix + 1;
+								if (Int32.TryParse(text.Substring(ProgressMarkupPrefix.Length + 1, endOfMarkupPrefix - ProgressMarkupPrefix.Length - 1), out actionIndex))
 								{
 									// We keep track of the actions that we have already reported so NumCompletedActions match up with NumActions
-									if (ReportedActionIndices.Add(ActionIndex))
+									if (reportedActionIndices.Add(actionIndex))
 									{
-										Writer.Write(++NumCompletedActions, NumActions);
+										writer.Write(++numCompletedActions, numActions);
 									}
 								}
 							}
 							// Flush old progress text
-							if (!String.IsNullOrEmpty(ProgressText))
+							if (!String.IsNullOrEmpty(progressText))
 							{
-								Logger.LogInformation("[{NumCompletedActions}/{NumActions}] Complete {ProgressText}", NumCompletedActions, NumActions, ProgressText);
-								ProgressText = String.Empty;
+								logger.LogInformation("[{NumCompletedActions}/{NumActions}] Complete {ProgressText}", numCompletedActions, numActions, progressText);
+								progressText = String.Empty;
 							}
 
-							CommandDescription = ActionIndex != -1 ? Actions[ActionIndex].CommandDescription + " " : String.Empty;
+							commandDescription = actionIndex != -1 ? actions[actionIndex].CommandDescription + " " : String.Empty;
 
 							// Strip out anything that is just an XGE timer. Some programs don't output anything except the progress text.
-							Text = Args.Data.Substring(MarkupLength);
-							if (Text.StartsWith(" (", StringComparison.Ordinal) && Text.EndsWith(')'))
+							text = args.Data.Substring(markupLength);
+							if (text.StartsWith(" (", StringComparison.Ordinal) && text.EndsWith(')'))
 							{
 								// Write the progress text with the next line of output if the current doesn't have any status.
-								ProgressText = Text.Trim();
+								progressText = text.Trim();
 								return;
 							}
 
-							Logger.LogInformation("[{NumCompletedActions}/{NumActions}] {CommandDescription}{Text}", NumCompletedActions, NumActions, CommandDescription, Text);
+							logger.LogInformation("[{NumCompletedActions}/{NumActions}] {CommandDescription}{Text}", numCompletedActions, numActions, commandDescription, text);
 							return;
 						}
-						if (!String.IsNullOrEmpty(ProgressText))
+						if (!String.IsNullOrEmpty(progressText))
 						{
-							Logger.LogInformation("[{NumCompletedActions}/{NumActions}] {CommandDescription}{Text} {ProgressText}", NumCompletedActions, NumActions, CommandDescription, Text, ProgressText);
-							ProgressText = String.Empty;
-							CommandDescription = String.Empty;
+							logger.LogInformation("[{NumCompletedActions}/{NumActions}] {CommandDescription}{Text} {ProgressText}", numCompletedActions, numActions, commandDescription, text, progressText);
+							progressText = String.Empty;
+							commandDescription = String.Empty;
 							return;
 						}
-						WriteToolOutput(Text);
+						WriteToolOutput(text);
 					}
 				};
 
 				DateTime startTimeUTC = DateTime.UtcNow;
 
 				// Run through the standard XGE executor
-				bool result = ExecuteTaskFile(TaskFilePath, EventHandlerWrapper, NumActions, Logger);
+				bool result = ExecuteTaskFile(taskFilePath, eventHandlerWrapper, numActions, logger);
 
-				telemetryEvent = new TelemetryExecutorEvent(Name, startTimeUTC, result, NumActions, -1, -1, 0, 0, DateTime.UtcNow, 0, 0);
+				_telemetryEvent = new TelemetryExecutorEvent(Name, startTimeUTC, result, numActions, -1, -1, 0, 0, DateTime.UtcNow, 0, 0);
 
 				return result;
 			}

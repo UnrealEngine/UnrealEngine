@@ -83,12 +83,12 @@ namespace UnrealBuildTool
 		{
 			// If the headers fit into the initial allocation of the StringBuilder, we can just use its internal memory
 			// rather than allocating more memory.
-			StringBuilder.ChunkEnumerator ChunkEnumerator = stringBuilder.GetChunks();
-			ChunkEnumerator.MoveNext();
-			ReadOnlyMemory<char> MaybeOnlyChunk = ChunkEnumerator.Current;
+			StringBuilder.ChunkEnumerator chunkEnumerator = stringBuilder.GetChunks();
+			chunkEnumerator.MoveNext();
+			ReadOnlyMemory<char> maybeOnlyChunk = chunkEnumerator.Current;
 			// MoveNext will be false if there's only one chunk i.e. our one chunk contains all the contents.
-			ReadOnlySpan<char> TokenSpan = ChunkEnumerator.MoveNext() ? stringBuilder.ToString().AsSpan() : MaybeOnlyChunk.Span;
-			return TokenSpan;
+			ReadOnlySpan<char> tokenSpan = chunkEnumerator.MoveNext() ? stringBuilder.ToString().AsSpan() : maybeOnlyChunk.Span;
+			return tokenSpan;
 		}
 
 		/// <summary>
@@ -101,17 +101,17 @@ namespace UnrealBuildTool
 		{
 			token.Clear();
 
-			int NextChar;
+			int nextChar;
 			for (; ; )
 			{
-				NextChar = reader.Read();
-				if (NextChar == -1)
+				nextChar = reader.Read();
+				if (nextChar == -1)
 				{
 					return false;
 				}
-				if (NextChar != ' ' && NextChar != '\t' && NextChar != '\r')
+				if (nextChar != ' ' && nextChar != '\t' && nextChar != '\r')
 				{
-					if (NextChar != '/')
+					if (nextChar != '/')
 					{
 						break;
 					}
@@ -120,12 +120,12 @@ namespace UnrealBuildTool
 						reader.Read();
 						for (; ; )
 						{
-							NextChar = reader.Read();
-							if (NextChar == -1)
+							nextChar = reader.Read();
+							if (nextChar == -1)
 							{
 								return false;
 							}
-							if (NextChar == '\n')
+							if (nextChar == '\n')
 							{
 								break;
 							}
@@ -136,12 +136,12 @@ namespace UnrealBuildTool
 						reader.Read();
 						for (; ; )
 						{
-							NextChar = reader.Read();
-							if (NextChar == -1)
+							nextChar = reader.Read();
+							if (nextChar == -1)
 							{
 								return false;
 							}
-							if (NextChar == '*' && reader.Peek() == '/')
+							if (nextChar == '*' && reader.Peek() == '/')
 							{
 								break;
 							}
@@ -155,31 +155,31 @@ namespace UnrealBuildTool
 				}
 			}
 
-			token.Append((char)NextChar);
+			token.Append((char)nextChar);
 
-			if (Char.IsLetterOrDigit((char)NextChar))
+			if (Char.IsLetterOrDigit((char)nextChar))
 			{
 				for (; ; )
 				{
-					NextChar = reader.Read();
-					if (NextChar == -1 || !Char.IsLetterOrDigit((char)NextChar))
+					nextChar = reader.Read();
+					if (nextChar == -1 || !Char.IsLetterOrDigit((char)nextChar))
 					{
 						break;
 					}
-					token.Append((char)NextChar);
+					token.Append((char)nextChar);
 				}
 			}
-			else if (NextChar == '\"' || NextChar == '<')
+			else if (nextChar == '\"' || nextChar == '<')
 			{
 				for (; ; )
 				{
-					NextChar = reader.Read();
-					if (NextChar == -1)
+					nextChar = reader.Read();
+					if (nextChar == -1)
 					{
 						break;
 					}
-					token.Append((char)NextChar);
-					if (NextChar == '\"' || NextChar == '>')
+					token.Append((char)nextChar);
+					if (nextChar == '\"' || nextChar == '>')
 					{
 						break;
 					}

@@ -56,7 +56,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether to preserve enclosing quotations around <see cref="Value"/>
 		/// </summary>
-		internal bool ShouldPreserveValueQuotations = false;
+		internal bool _shouldPreserveValueQuotations = false;
 
 		/// <summary>
 		/// Constructor.
@@ -80,7 +80,7 @@ namespace UnrealBuildTool
 		/// <param name="ShouldPreserveValueQuotations">Whether to preserve enclosing quotations around <see cref="Value"/></param>
 		public ConfigLine(ConfigLineAction Action, string Key, string Value, bool ShouldPreserveValueQuotations) : this(Action, Key, Value)
 		{
-			this.ShouldPreserveValueQuotations = ShouldPreserveValueQuotations;
+			_shouldPreserveValueQuotations = ShouldPreserveValueQuotations;
 		}
 
 		/// <summary>
@@ -89,8 +89,8 @@ namespace UnrealBuildTool
 		/// <returns>The original config line</returns>
 		public override string ToString()
 		{
-			string Prefix = (Action == ConfigLineAction.Add) ? "+" : (Action == ConfigLineAction.RemoveKey) ? "!" : (Action == ConfigLineAction.RemoveKeyValue) ? "-" : "";
-			return String.Format("{0}{1}={2}", Prefix, Key, Value);
+			string prefix = (Action == ConfigLineAction.Add) ? "+" : (Action == ConfigLineAction.RemoveKey) ? "!" : (Action == ConfigLineAction.RemoveKeyValue) ? "-" : "";
+			return String.Format("{0}{1}={2}", prefix, Key, Value);
 		}
 	}
 
@@ -126,11 +126,11 @@ namespace UnrealBuildTool
 		/// <returns>return true if the line is retrieved return false and null OutLine if Name isn't found in this section</returns>
 		public bool TryGetLine(string Name, [NotNullWhen(true)] out ConfigLine? OutLine)
 		{
-			foreach (ConfigLine Line in Lines)
+			foreach (ConfigLine line in Lines)
 			{
-				if (Line.Key.Equals(Name, StringComparison.Ordinal))
+				if (line.Key.Equals(Name, StringComparison.Ordinal))
 				{
-					OutLine = Line;
+					OutLine = line;
 					return true;
 				}
 			}
@@ -147,35 +147,35 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Maps names to config sections
 		/// </summary>
-		readonly Dictionary<string, ConfigFileSection> Sections = new(StringComparer.InvariantCultureIgnoreCase);
+		readonly Dictionary<string, ConfigFileSection> _sections = new(StringComparer.InvariantCultureIgnoreCase);
 
 		// Remap of config names/sections
-		private static readonly Dictionary<string, string> SectionNameRemap = [];
-		private static readonly Dictionary<string, Dictionary<string, string>> SectionKeyRemap = [];
-		private static readonly HashSet<string> WarnedKeys = new(StringComparer.InvariantCultureIgnoreCase);
+		private static readonly Dictionary<string, string> s_sectionNameRemap = [];
+		private static readonly Dictionary<string, Dictionary<string, string>> s_sectionKeyRemap = [];
+		private static readonly HashSet<string> s_warnedKeys = new(StringComparer.InvariantCultureIgnoreCase);
 
-		private static string RemapSectionOrKey(Dictionary<string, string>? Remap, string Key, string Context)
+		private static string RemapSectionOrKey(Dictionary<string, string>? remap, string key, string context)
 		{
-			if (Remap != null)
+			if (remap != null)
 			{
-				string? Remapped;
-				if (Remap.TryGetValue(Key, out Remapped))
+				string? remapped;
+				if (remap.TryGetValue(key, out remapped))
 				{
-					if (!WarnedKeys.Contains(Key))
+					if (!s_warnedKeys.Contains(key))
 					{
-						WarnedKeys.Add(Key);
+						s_warnedKeys.Add(key);
 						Log.Logger.LogWarning(
 							"DEPRECATION: '{Key}', {Context}, has been deprecated. Using '{Remapped}' instead. It is recommended you update your .ini files as soon as possible, and replace {Key} with {Remapped}",
-							Key,
-							Context,
-							Remapped,
-							Key,
-							Remapped);
+							key,
+							context,
+							remapped,
+							key,
+							remapped);
 					}
-					return Remapped;
+					return remapped;
 				}
 			}
-			return Key;
+			return key;
 		}
 
 		/// <summary>
@@ -183,14 +183,14 @@ namespace UnrealBuildTool
 		/// </summary>
 		static ConfigFile()
 		{
-			Dictionary<string, ConfigFileSection> Sections = new(StringComparer.InvariantCultureIgnoreCase);
+			Dictionary<string, ConfigFileSection> sections = new(StringComparer.InvariantCultureIgnoreCase);
 			try
 			{
 				// read the special ConfigRemap.ini file into sections
-				FileReference ConfigRemapFile = FileReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Config", "ConfigRedirects.ini");
-				if (FileReference.Exists(ConfigRemapFile))
+				FileReference configRemapFile = FileReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Config", "ConfigRedirects.ini");
+				if (FileReference.Exists(configRemapFile))
 				{
-					ReadIntoSections(ConfigRemapFile, Sections, ConfigLineAction.Set);
+					ReadIntoSections(configRemapFile, sections, ConfigLineAction.Set);
 				}
 			}
 			catch (Exception)
@@ -200,24 +200,24 @@ namespace UnrealBuildTool
 			}
 
 			// walk over the sections, where all but the special SectionNameRemap section is a section of keys to remap in that same section
-			foreach (KeyValuePair<string, ConfigFileSection> Pair in Sections)
+			foreach (KeyValuePair<string, ConfigFileSection> pair in sections)
 			{
 				// remember a remap for section names
-				if (Pair.Key.Equals("SectionNameRemap", StringComparison.OrdinalIgnoreCase))
+				if (pair.Key.Equals("SectionNameRemap", StringComparison.OrdinalIgnoreCase))
 				{
-					foreach (ConfigLine Line in Pair.Value.Lines)
+					foreach (ConfigLine line in pair.Value.Lines)
 					{
-						SectionNameRemap.Add(Line.Key, Line.Value);
+						s_sectionNameRemap.Add(line.Key, line.Value);
 					}
 				}
 				else
 				{
 					// any other section is rmembered by the section name here, and each key/value pair is a remap for the given section
-					Dictionary<string, string> KeyRemap = new(StringComparer.OrdinalIgnoreCase);
-					SectionKeyRemap.Add(Pair.Key, KeyRemap);
-					foreach (ConfigLine Line in Pair.Value.Lines)
+					Dictionary<string, string> keyRemap = new(StringComparer.OrdinalIgnoreCase);
+					s_sectionKeyRemap.Add(pair.Key, keyRemap);
+					foreach (ConfigLine line in pair.Value.Lines)
 					{
-						KeyRemap.Add(Line.Key, Line.Value);
+						keyRemap.Add(line.Key, line.Value);
 					}
 				}
 			}
@@ -238,87 +238,87 @@ namespace UnrealBuildTool
 		/// <param name="DefaultAction">The default action to take when encountering arrays without a '+' prefix</param>
 		public ConfigFile(FileReference Location, ConfigLineAction DefaultAction = ConfigLineAction.Set)
 		{
-			ReadIntoSections(Location, Sections, DefaultAction);
+			ReadIntoSections(Location, _sections, DefaultAction);
 		}
 
-		private static void ReadIntoSections(FileReference Location, Dictionary<string, ConfigFileSection> Sections, ConfigLineAction DefaultAction)
+		private static void ReadIntoSections(FileReference location, Dictionary<string, ConfigFileSection> sections, ConfigLineAction defaultAction)
 		{
-			using (StreamReader Reader = new(Location.FullName))
+			using (StreamReader reader = new(location.FullName))
 			{
-				ConfigFileSection? CurrentSection = null;
-				Dictionary<string, string>? CurrentRemap = null;
+				ConfigFileSection? currentSection = null;
+				Dictionary<string, string>? currentRemap = null;
 
 				for (; ; )
 				{
-					string? Line = Reader.ReadLine();
-					if (Line == null)
+					string? line = reader.ReadLine();
+					if (line == null)
 					{
 						break;
 					}
 
 					// Find the first non-whitespace character
-					for (int StartIdx = 0; StartIdx < Line.Length; StartIdx++)
+					for (int startIdx = 0; startIdx < line.Length; startIdx++)
 					{
-						if (Line[StartIdx] != ' ' && Line[StartIdx] != '\t')
+						if (line[startIdx] != ' ' && line[startIdx] != '\t')
 						{
 							// Find the last non-whitespace character. If it's an escaped newline, merge the following line with it.
-							int EndIdx = Line.Length;
-							while (EndIdx > StartIdx)
+							int endIdx = line.Length;
+							while (endIdx > startIdx)
 							{
-								if (Line[EndIdx - 1] == '\\')
+								if (line[endIdx - 1] == '\\')
 								{
-									string? NextLine = Reader.ReadLine();
-									if (NextLine == null)
+									string? nextLine = reader.ReadLine();
+									if (nextLine == null)
 									{
 										break;
 									}
-									Line += NextLine;
-									EndIdx = Line.Length;
+									line += nextLine;
+									endIdx = line.Length;
 									continue;
 								}
-								if (Line[EndIdx - 1] != ' ' && Line[EndIdx - 1] != '\t')
+								if (line[endIdx - 1] != ' ' && line[endIdx - 1] != '\t')
 								{
 									break;
 								}
 
-								EndIdx--;
+								endIdx--;
 							}
 
 							// Break out if we've got a comment
-							if (Line[StartIdx] == ';')
+							if (line[startIdx] == ';')
 							{
 								break;
 							}
-							if (Line[StartIdx] == '/' && StartIdx + 1 < Line.Length && Line[StartIdx + 1] == '/')
+							if (line[startIdx] == '/' && startIdx + 1 < line.Length && line[startIdx + 1] == '/')
 							{
 								break;
 							}
 
 							// Check if it's the start of a new section
-							if (Line[StartIdx] == '[')
+							if (line[startIdx] == '[')
 							{
-								CurrentSection = null;
-								if (Line[EndIdx - 1] == ']')
+								currentSection = null;
+								if (line[endIdx - 1] == ']')
 								{
-									string SectionName = Line.Substring(StartIdx + 1, EndIdx - StartIdx - 2);
+									string sectionName = line.Substring(startIdx + 1, endIdx - startIdx - 2);
 
 									// lookup remaps
-									SectionName = RemapSectionOrKey(SectionNameRemap, SectionName, $"which is a config section in '{Location.FullName}'");
-									SectionKeyRemap.TryGetValue(SectionName, out CurrentRemap);
+									sectionName = RemapSectionOrKey(s_sectionNameRemap, sectionName, $"which is a config section in '{location.FullName}'");
+									s_sectionKeyRemap.TryGetValue(sectionName, out currentRemap);
 
-									if (!Sections.TryGetValue(SectionName, out CurrentSection))
+									if (!sections.TryGetValue(sectionName, out currentSection))
 									{
-										CurrentSection = new ConfigFileSection(SectionName);
-										Sections.Add(SectionName, CurrentSection);
+										currentSection = new ConfigFileSection(sectionName);
+										sections.Add(sectionName, currentSection);
 									}
 								}
 								break;
 							}
 
 							// Otherwise add it to the current section or add a new one
-							if (CurrentSection != null)
+							if (currentSection != null)
 							{
-								TryAddConfigLine(CurrentSection, CurrentRemap, Location.FullName, Line, StartIdx, EndIdx, DefaultAction, Sections);
+								TryAddConfigLine(currentSection, currentRemap, location.FullName, line, startIdx, endIdx, defaultAction, sections);
 								break;
 							}
 
@@ -339,28 +339,28 @@ namespace UnrealBuildTool
 		{
 
 			// Break into individual settings of the form [Section]:Key=Value
-			string[] SettingLines = IniText.Split([',']);
-			Dictionary<string, string>? CurrentRemap;
-			foreach (string Setting in SettingLines)
+			string[] settingLines = IniText.Split([',']);
+			Dictionary<string, string>? currentRemap;
+			foreach (string setting in settingLines)
 			{
 				// Locate and break off the section name
-				string SectionName = Setting.Remove(Setting.IndexOf(':', StringComparison.Ordinal)).Trim(['[', ']']);
+				string sectionName = setting.Remove(setting.IndexOf(':', StringComparison.Ordinal)).Trim(['[', ']']);
 				// lookup remaps
-				RemapSectionOrKey(SectionNameRemap, SectionName, $"which is a config section (found in a string in code - search your .ini files for it, the source file is unknown)");
-				SectionKeyRemap.TryGetValue(SectionName, out CurrentRemap);
+				RemapSectionOrKey(s_sectionNameRemap, sectionName, $"which is a config section (found in a string in code - search your .ini files for it, the source file is unknown)");
+				s_sectionKeyRemap.TryGetValue(sectionName, out currentRemap);
 
-				if (SectionName.Length > 0)
+				if (sectionName.Length > 0)
 				{
-					if (!Sections.TryGetValue(SectionName, out ConfigFileSection? CurrentSection))
+					if (!_sections.TryGetValue(sectionName, out ConfigFileSection? currentSection))
 					{
-						CurrentSection = new ConfigFileSection(SectionName);
-						Sections.Add(SectionName, CurrentSection);
+						currentSection = new ConfigFileSection(sectionName);
+						_sections.Add(sectionName, currentSection);
 					}
 
-					if (CurrentSection != null)
+					if (currentSection != null)
 					{
-						string IniKeyValue = Setting.Substring(Setting.IndexOf(':', StringComparison.Ordinal) + 1);
-						TryAddConfigLine(CurrentSection, CurrentRemap, "unknown source file", IniKeyValue, 0, IniKeyValue.Length, DefaultAction, Sections);
+						string iniKeyValue = setting.Substring(setting.IndexOf(':', StringComparison.Ordinal) + 1);
+						TryAddConfigLine(currentSection, currentRemap, "unknown source file", iniKeyValue, 0, iniKeyValue.Length, DefaultAction, _sections);
 					}
 				}
 			}
@@ -369,116 +369,116 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Try to parse a key/value pair from the given line, and add it to a config section
 		/// </summary>
-		/// <param name="Section">The section to receive the parsed config line</param>
-		/// <param name="KeyRemap">Optional map to change names of keys on read</param> 
-		/// <param name="Filename">Optional map to change names of keys on read</param> 
-		/// <param name="Line">Text to parse</param>
-		/// <param name="StartIdx">Index of the first non-whitespace character in this line</param>
-		/// <param name="EndIdx">Index of the last (exclusive) non-whitespace character in this line</param>
-		/// <param name="DefaultAction">The default action to take if '+' or '-' is not specified on a config line</param>
-		/// <param name="Sections">The sections to find the redirected section for receiving the config line</param>
+		/// <param name="section">The section to receive the parsed config line</param>
+		/// <param name="keyRemap">Optional map to change names of keys on read</param> 
+		/// <param name="filename">Optional map to change names of keys on read</param> 
+		/// <param name="line">Text to parse</param>
+		/// <param name="startIdx">Index of the first non-whitespace character in this line</param>
+		/// <param name="endIdx">Index of the last (exclusive) non-whitespace character in this line</param>
+		/// <param name="defaultAction">The default action to take if '+' or '-' is not specified on a config line</param>
+		/// <param name="sections">The sections to find the redirected section for receiving the config line</param>
 		/// <returns>True if the line was parsed correctly, false otherwise</returns>
-		static bool TryAddConfigLine(ConfigFileSection Section, Dictionary<string, string>? KeyRemap, string Filename, string Line, int StartIdx, int EndIdx, ConfigLineAction DefaultAction, Dictionary<string, ConfigFileSection> Sections)
+		static bool TryAddConfigLine(ConfigFileSection section, Dictionary<string, string>? keyRemap, string filename, string line, int startIdx, int endIdx, ConfigLineAction defaultAction, Dictionary<string, ConfigFileSection> sections)
 		{
 			// Find the '=' character separating key and value
-			int EqualsIdx = Line.IndexOf('=', StartIdx, EndIdx - StartIdx);
-			if (EqualsIdx == -1 && Line[StartIdx] != '!')
+			int equalsIdx = line.IndexOf('=', startIdx, endIdx - startIdx);
+			if (equalsIdx == -1 && line[startIdx] != '!')
 			{
 				return false;
 			}
 
 			// Keep track of the start of the key name
-			int KeyStartIdx = StartIdx;
+			int keyStartIdx = startIdx;
 
 			// Remove the +/-/! prefix, if present
-			ConfigLineAction Action = DefaultAction;
-			if (Line[KeyStartIdx] == '+' || Line[KeyStartIdx] == '-' || Line[KeyStartIdx] == '!')
+			ConfigLineAction action = defaultAction;
+			if (line[keyStartIdx] == '+' || line[keyStartIdx] == '-' || line[keyStartIdx] == '!')
 			{
-				Action = (Line[KeyStartIdx] == '+') ? ConfigLineAction.Add : (Line[KeyStartIdx] == '!') ? ConfigLineAction.RemoveKey : ConfigLineAction.RemoveKeyValue;
-				KeyStartIdx++;
-				while (Line[KeyStartIdx] == ' ' || Line[KeyStartIdx] == '\t')
+				action = (line[keyStartIdx] == '+') ? ConfigLineAction.Add : (line[keyStartIdx] == '!') ? ConfigLineAction.RemoveKey : ConfigLineAction.RemoveKeyValue;
+				keyStartIdx++;
+				while (line[keyStartIdx] == ' ' || line[keyStartIdx] == '\t')
 				{
-					KeyStartIdx++;
+					keyStartIdx++;
 				}
 			}
 
 			// RemoveKey actions do not require a value
-			if (Action == ConfigLineAction.RemoveKey && EqualsIdx == -1)
+			if (action == ConfigLineAction.RemoveKey && equalsIdx == -1)
 			{
-				Section.Lines.Add(new ConfigLine(Action, Line.Substring(KeyStartIdx).Trim(), ""));
+				section.Lines.Add(new ConfigLine(action, line.Substring(keyStartIdx).Trim(), ""));
 				return true;
 			}
 
 			// Remove trailing spaces after the name of the key
-			int KeyEndIdx = EqualsIdx;
-			for (; KeyEndIdx > KeyStartIdx; KeyEndIdx--)
+			int keyEndIdx = equalsIdx;
+			for (; keyEndIdx > keyStartIdx; keyEndIdx--)
 			{
-				if (Line[KeyEndIdx - 1] != ' ' && Line[KeyEndIdx - 1] != '\t')
+				if (line[keyEndIdx - 1] != ' ' && line[keyEndIdx - 1] != '\t')
 				{
 					break;
 				}
 			}
 
 			// Make sure there's a non-empty key name
-			if (KeyStartIdx == EqualsIdx)
+			if (keyStartIdx == equalsIdx)
 			{
 				return false;
 			}
 
 			// Skip whitespace between the '=' and the start of the value
-			int ValueStartIdx = EqualsIdx + 1;
-			for (; ValueStartIdx < EndIdx; ValueStartIdx++)
+			int valueStartIdx = equalsIdx + 1;
+			for (; valueStartIdx < endIdx; valueStartIdx++)
 			{
-				if (Line[ValueStartIdx] != ' ' && Line[ValueStartIdx] != '\t')
+				if (line[valueStartIdx] != ' ' && line[valueStartIdx] != '\t')
 				{
 					break;
 				}
 			}
 
-			bool HasStrippedValueQuotes = false;
+			bool hasStrippedValueQuotes = false;
 
 			// Strip quotes around the value if present
-			int ValueEndIdx = EndIdx;
-			if (ValueEndIdx >= ValueStartIdx + 2 && Line[ValueStartIdx] == '"' && Line[ValueEndIdx - 1] == '"')
+			int valueEndIdx = endIdx;
+			if (valueEndIdx >= valueStartIdx + 2 && line[valueStartIdx] == '"' && line[valueEndIdx - 1] == '"')
 			{
-				HasStrippedValueQuotes = true;
-				ValueStartIdx++;
-				ValueEndIdx--;
+				hasStrippedValueQuotes = true;
+				valueStartIdx++;
+				valueEndIdx--;
 			}
 
 			// Add it to the config section
-			string Key = Line.Substring(KeyStartIdx, KeyEndIdx - KeyStartIdx);
-			string Value = Line.Substring(ValueStartIdx, ValueEndIdx - ValueStartIdx);
+			string key = line.Substring(keyStartIdx, keyEndIdx - keyStartIdx);
+			string value = line.Substring(valueStartIdx, valueEndIdx - valueStartIdx);
 
 			// remap the key if needed
-			string NewKey = RemapSectionOrKey(KeyRemap, Key, $"which is a config key in section [{Section.Name}], in '{Filename}'");
+			string newKey = RemapSectionOrKey(keyRemap, key, $"which is a config key in section [{section.Name}], in '{filename}'");
 
 			// look for a section:name remap
-			if (!NewKey.Equals(Key, StringComparison.Ordinal) && NewKey.Contains(':', StringComparison.Ordinal))
+			if (!newKey.Equals(key, StringComparison.Ordinal) && newKey.Contains(':', StringComparison.Ordinal))
 			{
-				string SectionName = NewKey.Substring(0, NewKey.IndexOf(':', StringComparison.Ordinal));
-				ConfigFileSection? CurrentSection;
-				if (!Sections.TryGetValue(SectionName, out CurrentSection))
+				string sectionName = newKey.Substring(0, newKey.IndexOf(':', StringComparison.Ordinal));
+				ConfigFileSection? currentSection;
+				if (!sections.TryGetValue(sectionName, out currentSection))
 				{
-					CurrentSection = new ConfigFileSection(SectionName);
-					Sections.Add(SectionName, CurrentSection);
+					currentSection = new ConfigFileSection(sectionName);
+					sections.Add(sectionName, currentSection);
 				}
 
-				string KeyName = NewKey.Substring(NewKey.IndexOf(':', StringComparison.Ordinal) + 1);
+				string keyName = newKey.Substring(newKey.IndexOf(':', StringComparison.Ordinal) + 1);
 
-				CurrentSection.Lines.Add(new ConfigLine(Action, KeyName, Value, HasStrippedValueQuotes));
+				currentSection.Lines.Add(new ConfigLine(action, keyName, value, hasStrippedValueQuotes));
 
 				return true;
 			}
 
-			Section.Lines.Add(new ConfigLine(Action, NewKey, Value, HasStrippedValueQuotes));
+			section.Lines.Add(new ConfigLine(action, newKey, value, hasStrippedValueQuotes));
 			return true;
 		}
 
 		/// <summary>
 		/// Names of sections in this file
 		/// </summary>
-		public IEnumerable<string> SectionNames => Sections.Keys;
+		public IEnumerable<string> SectionNames => _sections.Keys;
 
 		/// <summary>
 		/// Tries to get a config section by name, or creates one if it doesn't exist
@@ -487,13 +487,13 @@ namespace UnrealBuildTool
 		/// <returns>The config section</returns>
 		public ConfigFileSection FindOrAddSection(string SectionName)
 		{
-			ConfigFileSection? Section;
-			if (!Sections.TryGetValue(SectionName, out Section))
+			ConfigFileSection? section;
+			if (!_sections.TryGetValue(SectionName, out section))
 			{
-				Section = new ConfigFileSection(SectionName);
-				Sections.Add(SectionName, Section);
+				section = new ConfigFileSection(SectionName);
+				_sections.Add(SectionName, section);
 			}
-			return Section;
+			return section;
 		}
 
 		/// <summary>
@@ -504,7 +504,7 @@ namespace UnrealBuildTool
 		/// <returns>True if the section was found, false otherwise</returns>
 		public bool TryGetSection(string SectionName, [NotNullWhen(true)] out ConfigFileSection? RawSection)
 		{
-			return Sections.TryGetValue(SectionName, out RawSection);
+			return _sections.TryGetValue(SectionName, out RawSection);
 		}
 
 		/// <summary>
@@ -513,20 +513,20 @@ namespace UnrealBuildTool
 		/// <param name="Location">The file to write</param>
 		public void Write(FileReference Location)
 		{
-			using (StreamWriter Writer = new(Location.FullName))
+			using (StreamWriter writer = new(Location.FullName))
 			{
-				foreach (ConfigFileSection Section in Sections.Values)
+				foreach (ConfigFileSection section in _sections.Values)
 				{
-					Writer.WriteLine("[{0}]", Section.Name);
-					foreach (ConfigLine Line in Section.Lines)
+					writer.WriteLine("[{0}]", section.Name);
+					foreach (ConfigLine line in section.Lines)
 					{
-						if (Line.ShouldPreserveValueQuotations)
+						if (line._shouldPreserveValueQuotations)
 						{
-							Line.Value = $"\"{Line.Value}\"";
+							line.Value = $"\"{line.Value}\"";
 						}
-						Writer.WriteLine("{0}", Line.ToString());
+						writer.WriteLine("{0}", line.ToString());
 					}
-					Writer.WriteLine();
+					writer.WriteLine();
 				}
 			}
 		}

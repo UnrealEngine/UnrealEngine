@@ -62,8 +62,8 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public MSGamingDeploy(ILogger Logger)
-			: base(Logger)
+		public MSGamingDeploy(ILogger logger)
+			: base(logger)
 		{
 			XmlConfig.ApplyTo(this);
 		}
@@ -71,7 +71,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether package debugging assistance is enabled and applies to the given type of target in this build.
 		/// </summary>
-		public static bool IsAvailable(TargetType Type)
+		public static bool IsAvailable(TargetType type)
 		{
 			// only for builds from Visual Studio/MSBuild
 			if (!Environment.CommandLine.Contains("-FromMsBuild", StringComparison.OrdinalIgnoreCase))
@@ -80,7 +80,7 @@ namespace UnrealBuildTool
 			}
 
 			// only for targets that can be run as a packaged game
-			if (Type != TargetType.Game && Type != TargetType.Client)
+			if (type != TargetType.Game && type != TargetType.Client)
 			{
 				return false;
 			}
@@ -99,36 +99,36 @@ namespace UnrealBuildTool
 			// Limit to only when built via visual studio/MSBuild, and only for targets that can be run as a packaged game
 			if (IsAvailable(Receipt.TargetType))
 			{
-				string BaseDirectory = Path.GetFullPath(Path.Combine(Receipt.Launch!.Directory.FullName, "../.."));
-				FileReference? ProjectFile = GDKContentOnlyProjectSupport.GetProjectFileFromTargetReceipt(Receipt, Logger);
+				string baseDirectory = Path.GetFullPath(Path.Combine(Receipt.Launch!.Directory.FullName, "../.."));
+				FileReference? projectFile = GDKContentOnlyProjectSupport.GetProjectFileFromTargetReceipt(Receipt, Logger);
 
-				string CustomConfig = Receipt.AdditionalProperties.FirstOrDefault(X => X.Name == "CustomConfig")?.Value ?? String.Empty;
-				PreparePackageDebuggingAssistance(Receipt, ProjectFile, CustomConfig, BaseDirectory);
+				string customConfig = Receipt.AdditionalProperties.FirstOrDefault(x => x.Name == "CustomConfig")?.Value ?? String.Empty;
+				PreparePackageDebuggingAssistance(Receipt, projectFile, customConfig, baseDirectory);
 			}
 
 			return base.PrepTargetForDeployment(Receipt);
 		}
 
-		private static string GetBuildProductDestinationPath(BuildProduct BuildProduct, string BaseDirectory, string DeployDirectory, FileReference? ProjectFile)
+		private static string GetBuildProductDestinationPath(BuildProduct buildProduct, string baseDirectory, string deployDirectory, FileReference? projectFile)
 		{
-			string DstFile;
-			if (BuildProduct.Path.IsUnderDirectory(Unreal.EngineDirectory))
+			string dstFile;
+			if (buildProduct.Path.IsUnderDirectory(Unreal.EngineDirectory))
 			{
-				string RelativePath = BuildProduct.Path.MakeRelativeTo(Unreal.EngineDirectory.ParentDirectory!);
-				DstFile = Path.Combine(DeployDirectory, RelativePath);
+				string relativePath = buildProduct.Path.MakeRelativeTo(Unreal.EngineDirectory.ParentDirectory!);
+				dstFile = Path.Combine(deployDirectory, relativePath);
 			}
-			else if (ProjectFile != null && BuildProduct.Path.IsUnderDirectory(ProjectFile.Directory))
+			else if (projectFile != null && buildProduct.Path.IsUnderDirectory(projectFile.Directory))
 			{
-				string RelativePath = BuildProduct.Path.MakeRelativeTo(ProjectFile.Directory);
-				DstFile = Path.Combine(DeployDirectory, ProjectFile.GetFileNameWithoutAnyExtensions(), RelativePath);
+				string relativePath = buildProduct.Path.MakeRelativeTo(projectFile.Directory);
+				dstFile = Path.Combine(deployDirectory, projectFile.GetFileNameWithoutAnyExtensions(), relativePath);
 			}
 			else
 			{
-				DirectoryReference DstRoot = DirectoryReference.FromString(BaseDirectory)!.ParentDirectory!;
-				DstFile = Path.Combine(DeployDirectory, BuildProduct.Path.MakeRelativeTo(DstRoot));
+				DirectoryReference dstRoot = DirectoryReference.FromString(baseDirectory)!.ParentDirectory!;
+				dstFile = Path.Combine(deployDirectory, buildProduct.Path.MakeRelativeTo(dstRoot));
 			}
 
-			return DstFile;
+			return dstFile;
 		}
 
 		#region File copy helpers
@@ -136,38 +136,38 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Helper function for copying modified files
 		/// </summary>
-		protected void CopyFile(string InSource, string InDest)
+		protected void CopyFile(string inSource, string inDest)
 		{
-			FileInfo SrcInfo = new(InSource);
-			if (SrcInfo.Exists)
+			FileInfo srcInfo = new(inSource);
+			if (srcInfo.Exists)
 			{
-				FileInfo DstInfo = new(InDest);
-				if (DstInfo.Exists)
+				FileInfo dstInfo = new(inDest);
+				if (dstInfo.Exists)
 				{
-					if (SrcInfo.Length == DstInfo.Length && SrcInfo.LastWriteTimeUtc == DstInfo.LastWriteTimeUtc)
+					if (srcInfo.Length == dstInfo.Length && srcInfo.LastWriteTimeUtc == dstInfo.LastWriteTimeUtc)
 					{
 						return;
 					}
 
-					if (DstInfo.Attributes.HasFlag(FileAttributes.ReadOnly))
+					if (dstInfo.Attributes.HasFlag(FileAttributes.ReadOnly))
 					{
-						DstInfo.Attributes &= ~FileAttributes.ReadOnly;
+						dstInfo.Attributes &= ~FileAttributes.ReadOnly;
 					}
 				}
 
-				Directory.CreateDirectory(Path.GetDirectoryName(InDest)!);
-				SrcInfo.CopyTo(InDest, true);
+				Directory.CreateDirectory(Path.GetDirectoryName(inDest)!);
+				srcInfo.CopyTo(inDest, true);
 			}
 			else
 			{
-				Logger.LogInformation("{This}: File didn't exist - {File}", this, InSource);
+				Logger.LogInformation("{This}: File didn't exist - {File}", this, inSource);
 			}
 		}
 		#endregion
 
 		#region Package Debugging Assistance
 
-		private void PreparePackageDebuggingAssistance(TargetReceipt Receipt, FileReference? ProjectFile, string CustomConfig, string BaseDirectory)
+		private void PreparePackageDebuggingAssistance(TargetReceipt receipt, FileReference? projectFile, string customConfig, string baseDirectory)
 		{
 			try
 			{
@@ -175,43 +175,43 @@ namespace UnrealBuildTool
 				Logger.LogInformation("{HelpText}", HelpText_Disable);
 
 				// the package is found from the project
-				if (ProjectFile == null)
+				if (projectFile == null)
 				{
-					Logger.LogInformation("\nNo project file was found for {TargetName}. Package debugging assistance requires a project.", Receipt.TargetName);
+					Logger.LogInformation("\nNo project file was found for {TargetName}. Package debugging assistance requires a project.", receipt.TargetName);
 					throw new IncompatibleBuildException();
 				}
 
 				// shipping builds do not support -WaitForDebugger, so the debugger can only attach after startup
-				bool bWaitForDebugger = Receipt.Configuration != UnrealTargetConfiguration.Shipping;
+				bool bWaitForDebugger = receipt.Configuration != UnrealTargetConfiguration.Shipping;
 				if (!bWaitForDebugger)
 				{
 					Logger.LogWarning("Shipping builds do not support -WaitForDebugger. The debugger will attach after startup, so the start of the log and early breakpoints will be missed.");
 				}
 
 				// read the current configuration
-				ParseActiveVCXProj(Receipt);
-				GDKGameConfigInfo GameConfig = new(GDKGameConfigGenerator.GetPackageFullNameFromProject(Receipt.Platform, Logger, ProjectFile.Directory, Receipt.TargetName, CustomConfig));
+				ParseActiveVCXProj(receipt);
+				GDKGameConfigInfo gameConfig = new(GDKGameConfigGenerator.GetPackageFullNameFromProject(receipt.Platform, Logger, projectFile.Directory, receipt.TargetName, customConfig));
 
 				// query current state
-				GDKInstalledApp? InstalledApp = GetCurrentInstalledApp(GameConfig.PackageFamilyName, out List<GDKInstalledApp> AllInstalledApps);
-				string AUMID = GetLaunchAUMID(Receipt, ProjectFile, CustomConfig, InstalledApp);
-				VerifySettings(Receipt, InstalledApp, AUMID, GameConfig.PackageFamilyName, AllInstalledApps);
+				GDKInstalledApp? installedApp = GetCurrentInstalledApp(gameConfig.PackageFamilyName, out List<GDKInstalledApp> allInstalledApps);
+				string aumid = GetLaunchAUMID(receipt, projectFile, customConfig, installedApp);
+				VerifySettings(receipt, installedApp, aumid, gameConfig.PackageFamilyName, allInstalledApps);
 
 				// prepare for deployment
-				CopyRemappedBuildProductsToInstallFolder(Receipt, ProjectFile, BaseDirectory, InstalledApp!, AUMID);
+				CopyRemappedBuildProductsToInstallFolder(receipt, projectFile, baseDirectory, installedApp!, aumid);
 
 				// launch the package and attach the debugger
-				int ProcessId = LaunchPackage(AUMID, VCProj.LaunchArguments ?? String.Empty, bWaitForDebugger);
-				if (!TryAttachDebugger(ProcessId))
+				int processId = LaunchPackage(aumid, VCProj.LaunchArguments ?? String.Empty, bWaitForDebugger);
+				if (!TryAttachDebugger(processId))
 				{
-					string RunState = bWaitForDebugger ? "is waiting for a debugger" : "is running";
-					throw new Exception($"Could not attach a Visual Studio instance. {Receipt.TargetName} {RunState} - attach to process {ProcessId} manually.");
+					string runState = bWaitForDebugger ? "is waiting for a debugger" : "is running";
+					throw new Exception($"Could not attach a Visual Studio instance. {receipt.TargetName} {runState} - attach to process {processId} manually.");
 				}
 			}
 			catch (IncompatibleBuildException) when (bMSGameStoreFallbackWhenIncompatible)
 			{
 				// the reason has already been logged
-				Logger.LogWarning("\n------ Package Debugging Assistance skipped ------\nThis build is not compatible with package debugging assistance (see above) and bMSGameStoreFallbackWhenIncompatible is set, so Visual Studio will launch the loose {TargetName} build. It will NOT be debugging an installed package.\nRemove bMSGameStoreFallbackWhenIncompatible from BuildConfiguration.xml to make this a build error instead.\n", Receipt.TargetName);
+				Logger.LogWarning("\n------ Package Debugging Assistance skipped ------\nThis build is not compatible with package debugging assistance (see above) and bMSGameStoreFallbackWhenIncompatible is set, so Visual Studio will launch the loose {TargetName} build. It will NOT be debugging an installed package.\nRemove bMSGameStoreFallbackWhenIncompatible from BuildConfiguration.xml to make this a build error instead.\n", receipt.TargetName);
 				return;
 			}
 			catch (Exception e)
@@ -227,118 +227,118 @@ namespace UnrealBuildTool
 		}
 
 		// Use the AUMID for this configuration if it is installed. Otherwise remap onto the first executable listed for the installed package, so (for example) a Test build can be debugged in a Development package.
-		private string GetLaunchAUMID(TargetReceipt Receipt, FileReference ProjectFile, string CustomConfig, GDKInstalledApp? InstalledApp)
+		private string GetLaunchAUMID(TargetReceipt receipt, FileReference projectFile, string customConfig, GDKInstalledApp? installedApp)
 		{
-			string AUMID = GDKGameConfigGenerator.GetAUMIDFromProject(Receipt.Platform, Logger, ProjectFile.Directory, Receipt.Configuration, Receipt.Architectures.SingleArchitecture, Receipt.TargetName, CustomConfig);
-			List<string>? InstalledAUMIDs = InstalledApp?.GameConfig.AUMIDs;
-			if (InstalledAUMIDs != null && InstalledAUMIDs.Count > 0 && !InstalledAUMIDs.Contains(AUMID, StringComparer.OrdinalIgnoreCase))
+			string aumid = GDKGameConfigGenerator.GetAUMIDFromProject(receipt.Platform, Logger, projectFile.Directory, receipt.Configuration, receipt.Architectures.SingleArchitecture, receipt.TargetName, customConfig);
+			List<string>? installedAUMIDs = installedApp?.GameConfig.AUMIDs;
+			if (installedAUMIDs != null && installedAUMIDs.Count > 0 && !installedAUMIDs.Contains(aumid, StringComparer.OrdinalIgnoreCase))
 			{
-				Logger.LogInformation("\t{AUMID} is not installed, so the {Configuration} build will replace the first installed executable {InstalledAUMID}", AUMID, Receipt.Configuration, InstalledAUMIDs[0]);
-				AUMID = InstalledAUMIDs[0];
+				Logger.LogInformation("\t{AUMID} is not installed, so the {Configuration} build will replace the first installed executable {InstalledAUMID}", aumid, receipt.Configuration, installedAUMIDs[0]);
+				aumid = installedAUMIDs[0];
 			}
 
-			return AUMID;
+			return aumid;
 		}
 
-		private void VerifySettings(TargetReceipt Receipt, GDKInstalledApp? InstalledApp, string AUMID, string PackageFamilyName, List<GDKInstalledApp> AllInstalledApps)
+		private void VerifySettings(TargetReceipt receipt, GDKInstalledApp? installedApp, string aumid, string packageFamilyName, List<GDKInstalledApp> allInstalledApps)
 		{
 			// log the current settings
 			if (bMSGameStoreVerboseVSDeployment)
 			{
 				Logger.LogInformation("\tCurrent build");
-				Logger.LogInformation("\t\tInstalled App Type={InstalledAppType}", (InstalledApp == null) ? "not installed" : InstalledApp.Type.ToString());
-				Logger.LogInformation("\t\tInstall folder={InstallFolder}", InstalledApp?.DeployPath ?? "none");
+				Logger.LogInformation("\t\tInstalled App Type={InstalledAppType}", (installedApp == null) ? "not installed" : installedApp.Type.ToString());
+				Logger.LogInformation("\t\tInstall folder={InstallFolder}", installedApp?.DeployPath ?? "none");
 				Logger.LogInformation("\n");
 			}
 
 			// only the local debugger can be assisted - remote debugging would launch and attach on another machine
 			if (VCProj.DebuggerFlavor != null && !VCProj.DebuggerFlavor.Equals("WindowsLocalDebugger", StringComparison.Ordinal))
 			{
-				Logger.LogInformation("\nPackage debugging assistance only supports the Local Windows Debugger, but the {Platform} {Configuration} configuration is set to {DebuggerFlavor}.", Receipt.Platform, Receipt.Configuration, VCProj.DebuggerFlavor);
+				Logger.LogInformation("\nPackage debugging assistance only supports the Local Windows Debugger, but the {Platform} {Configuration} configuration is set to {DebuggerFlavor}.", receipt.Platform, receipt.Configuration, VCProj.DebuggerFlavor);
 				Logger.LogInformation("Remote package debugging is not supported. Set 'Debugger to launch' to 'Local Windows Debugger' in the project's Debugging properties, or disable bMSGameStorePackageDebuggingAssistance.");
 				throw new IncompatibleBuildException();
 			}
 
 			// the package that provides the AUMID for this target must be installed, because we overwrite its executable
-			if (InstalledApp == null)
+			if (installedApp == null)
 			{
-				Logger.LogInformation("\n{TargetName} is not installed. Install an MSIXVC package of this project.", Receipt.TargetName);
-				Logger.LogInformation("\tLooked for package family {PackageFamilyName}. Installed packages:\n\t\t{InstalledPackages}\n", PackageFamilyName, AllInstalledApps.Count == 0 ? "none" : String.Join("\n\t\t", AllInstalledApps.Select(App => $"{App.GameConfig.PackageFamilyName} ({App.Type})")));
+				Logger.LogInformation("\n{TargetName} is not installed. Install an MSIXVC package of this project.", receipt.TargetName);
+				Logger.LogInformation("\tLooked for package family {PackageFamilyName}. Installed packages:\n\t\t{InstalledPackages}\n", packageFamilyName, allInstalledApps.Count == 0 ? "none" : String.Join("\n\t\t", allInstalledApps.Select(app => $"{app.GameConfig.PackageFamilyName} ({app.Type})")));
 				throw new IncompatibleBuildException();
 			}
 
 			// prevent deployment / build mismatches
-			if (InstalledApp.Type != GDKInstalledApp.AppType.Packaged)
+			if (installedApp.Type != GDKInstalledApp.AppType.Packaged)
 			{
-				Logger.LogInformation("\n{PackageFullName} is registered as {InstalledAppType} from {DeployPath}.", InstalledApp.GameConfig.PackageFullName, InstalledApp.Type, InstalledApp.DeployPath);
+				Logger.LogInformation("\n{PackageFullName} is registered as {InstalledAppType} from {DeployPath}.", installedApp.GameConfig.PackageFullName, installedApp.Type, installedApp.DeployPath);
 				Logger.LogInformation("Package debugging assistance requires an installed (MSIXVC) package, not one registered with wdapp register.");
 				throw new IncompatibleBuildException();
 			}
 
-			if (InstalledApp.GameConfig.AUMIDs == null || !InstalledApp.GameConfig.AUMIDs.Contains(AUMID, StringComparer.OrdinalIgnoreCase))
+			if (installedApp.GameConfig.AUMIDs == null || !installedApp.GameConfig.AUMIDs.Contains(aumid, StringComparer.OrdinalIgnoreCase))
 			{
-				Logger.LogInformation("\n{AUMID} is not listed in installed {TargetName} : {PackageFamilyName}.", AUMID, Receipt.TargetName, InstalledApp.GameConfig.PackageFamilyName);
-				Logger.LogInformation("\tInstalled AUMIDs:\n\t\t{AUMIDs}\n", String.Join("\n\t\t", InstalledApp.GameConfig.AUMIDs ?? []));
+				Logger.LogInformation("\n{AUMID} is not listed in installed {TargetName} : {PackageFamilyName}.", aumid, receipt.TargetName, installedApp.GameConfig.PackageFamilyName);
+				Logger.LogInformation("\tInstalled AUMIDs:\n\t\t{AUMIDs}\n", String.Join("\n\t\t", installedApp.GameConfig.AUMIDs ?? []));
 				throw new IncompatibleBuildException();
 			}
 		}
 
-		private void CopyRemappedBuildProductsToInstallFolder(TargetReceipt Receipt, FileReference ProjectFile, string BaseDirectory, GDKInstalledApp InstalledApp, string AUMID)
+		private void CopyRemappedBuildProductsToInstallFolder(TargetReceipt receipt, FileReference projectFile, string baseDirectory, GDKInstalledApp installedApp, string aumid)
 		{
 			// prepare executable remapping - the launch executable is deployed with the file name and location to match the installed MicrosoftGame.config
 			// NB. wdapp's app list doesn't include executables, so read them from the installed MicrosoftGame.config
-			string InstallFolder = InstalledApp.DeployPath;
-			GDKGameConfigInfo InstalledConfig = new(FileReference.Combine(new DirectoryReference(InstallFolder), "MicrosoftGame.config"));
-			string? RemappedExecutable = InstalledConfig.GetExecutableForAUMID(AUMID)?.Replace('/', '\\');
-			if (RemappedExecutable == null)
+			string installFolder = installedApp.DeployPath;
+			GDKGameConfigInfo installedConfig = new(FileReference.Combine(new DirectoryReference(installFolder), "MicrosoftGame.config"));
+			string? remappedExecutable = installedConfig.GetExecutableForAUMID(aumid)?.Replace('/', '\\');
+			if (remappedExecutable == null)
 			{
-				Logger.LogInformation("\n{AUMID} is not listed in the MicrosoftGame.config of {InstallFolder}.", AUMID, InstallFolder);
+				Logger.LogInformation("\n{AUMID} is not listed in the MicrosoftGame.config of {InstallFolder}.", aumid, installFolder);
 				throw new IncompatibleBuildException();
 			}
 
 			// only replace executables in the project's binaries folder. Anything else is likely a bootstrap executable in the package root (which launches the real game as a child process), or an OverrideLaunchExe setting
-			string BinariesFolder = Path.Combine(ProjectFile.GetFileNameWithoutAnyExtensions(), "Binaries") + Path.DirectorySeparatorChar;
-			if (!RemappedExecutable.StartsWith(BinariesFolder, StringComparison.OrdinalIgnoreCase))
+			string binariesFolder = Path.Combine(projectFile.GetFileNameWithoutAnyExtensions(), "Binaries") + Path.DirectorySeparatorChar;
+			if (!remappedExecutable.StartsWith(binariesFolder, StringComparison.OrdinalIgnoreCase))
 			{
-				Logger.LogInformation("\n{AUMID} launches {Executable}, which is not under {BinariesFolder}.", AUMID, RemappedExecutable, BinariesFolder);
+				Logger.LogInformation("\n{AUMID} launches {Executable}, which is not under {BinariesFolder}.", aumid, remappedExecutable, binariesFolder);
 				Logger.LogInformation("It is probably a bootstrap executable or an OverrideLaunchExe setting. Package debugging assistance does not support these, as it would overwrite the launcher.");
 				Logger.LogInformation("If it is a bootstrap executable, re-run BuildCookRun with -nobootstrapexe to package a build that launches the game executable directly.");
 				throw new IncompatibleBuildException();
 			}
 
 			// an instance from a previous run may still be running (stopping the debugger detaches from it) and would lock the files we are about to replace
-			TerminateRunningExecutable(InstalledApp.GameConfig.PackageFullName, InstallFolder, RemappedExecutable);
+			TerminateRunningExecutable(installedApp.GameConfig.PackageFullName, installFolder, remappedExecutable);
 
 			// copy build products
-			foreach (BuildProduct? BuildProduct in Receipt.BuildProducts.Where(X => X.Path.GetExtension().Equals(".exe", StringComparison.OrdinalIgnoreCase) || X.Path.GetExtension().Equals(".dll", StringComparison.OrdinalIgnoreCase) || X.Path.GetExtension().Equals(".modules", StringComparison.OrdinalIgnoreCase)))
+			foreach (BuildProduct? buildProduct in receipt.BuildProducts.Where(x => x.Path.GetExtension().Equals(".exe", StringComparison.OrdinalIgnoreCase) || x.Path.GetExtension().Equals(".dll", StringComparison.OrdinalIgnoreCase) || x.Path.GetExtension().Equals(".modules", StringComparison.OrdinalIgnoreCase)))
 			{
-				string SrcFile = BuildProduct.Path.FullName;
-				string DstFile = GetBuildProductDestinationPath(BuildProduct, BaseDirectory, InstallFolder, ProjectFile);
-				if (BuildProduct.Path == Receipt.Launch!)
+				string srcFile = buildProduct.Path.FullName;
+				string dstFile = GetBuildProductDestinationPath(buildProduct, baseDirectory, installFolder, projectFile);
+				if (buildProduct.Path == receipt.Launch!)
 				{
 					// the launch executable goes where the installed MicrosoftGame.config says, which may mean a different file name to the build product
-					string RemappedFile = Path.Combine(InstallFolder, RemappedExecutable);
-					bool bRemapped = !Path.GetFullPath(RemappedFile).Equals(Path.GetFullPath(DstFile), StringComparison.OrdinalIgnoreCase);
-					DstFile = RemappedFile;
-					Logger.LogInformation("\tCopying {Src} to {Dst}{RemapNote}", BuildProduct.Path.GetFileName(), Path.GetRelativePath(InstallFolder, DstFile), bRemapped ? $" (remapped to match launch AUMID {AUMID})" : String.Empty);
+					string remappedFile = Path.Combine(installFolder, remappedExecutable);
+					bool bRemapped = !Path.GetFullPath(remappedFile).Equals(Path.GetFullPath(dstFile), StringComparison.OrdinalIgnoreCase);
+					dstFile = remappedFile;
+					Logger.LogInformation("\tCopying {Src} to {Dst}{RemapNote}", buildProduct.Path.GetFileName(), Path.GetRelativePath(installFolder, dstFile), bRemapped ? $" (remapped to match launch AUMID {aumid})" : String.Empty);
 				}
 
-				CopyFile(SrcFile, DstFile);
+				CopyFile(srcFile, dstFile);
 			}
 		}
 
 		// Terminates any running instance of the executable that is about to be overwritten, and waits for it to exit.
 		// NB. when a packaged process is running, the image path is <WindowsApps>\<PackageFullName>\<Executable> and not the C:\XboxGames\... path
-		private void TerminateRunningExecutable(string PackageFullName, string InstallFolder, string Executable)
+		private void TerminateRunningExecutable(string packageFullName, string installFolder, string executable)
 		{
-			FileReference GDKPackagePath = FileReference.Combine(new DirectoryReference(InstallFolder), Executable);
-			FileReference WindowsAppsPackagePath = FileReference.Combine(new DirectoryReference(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)), "WindowsApps", PackageFullName, Executable);
+			FileReference gdkPackagePath = FileReference.Combine(new DirectoryReference(installFolder), executable);
+			FileReference windowsAppsPackagePath = FileReference.Combine(new DirectoryReference(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)), "WindowsApps", packageFullName, executable);
 
 			// ProcessUtils is noisy (it logs a failed wait and a retry for each process), so only give it the real logger when verbose
 			bool bTerminated = false;
-			bool ShouldTerminate(FileReference ImageFile)
+			bool ShouldTerminate(FileReference imageFile)
 			{
-				bool bMatch = ImageFile == GDKPackagePath || ImageFile == WindowsAppsPackagePath;
+				bool bMatch = imageFile == gdkPackagePath || imageFile == windowsAppsPackagePath;
 				bTerminated |= bMatch;
 				return bMatch;
 			}
@@ -346,7 +346,7 @@ namespace UnrealBuildTool
 
 			if (bTerminated)
 			{
-				Logger.LogInformation("\tTerminated the running instance of {Executable}", Executable);
+				Logger.LogInformation("\tTerminated the running instance of {Executable}", executable);
 			}
 		}
 
@@ -354,51 +354,51 @@ namespace UnrealBuildTool
 		private static partial Regex ProcessIdRegex();
 
 		// launches the package, suspended until a debugger attaches if supported, returning the process id
-		private int LaunchPackage(string AUMID, string Arguments, bool bWaitForDebugger)
+		private int LaunchPackage(string aumid, string arguments, bool bWaitForDebugger)
 		{
-			string WaitParam = bWaitForDebugger ? "-WaitForDebuggerNoBreak " : String.Empty;
-			string LaunchOutput = ExecuteGDKCommand("wdapp.exe", $"launch {AUMID} {WaitParam}{Arguments}".TrimEnd(), out int ExitCode, bLog: bMSGameStoreVerboseVSDeployment);
-			Match ProcessIdMatch = ProcessIdRegex().Match(LaunchOutput);
-			if (ExitCode != 0 || !ProcessIdMatch.Success)
+			string waitParam = bWaitForDebugger ? "-WaitForDebuggerNoBreak " : String.Empty;
+			string launchOutput = ExecuteGDKCommand("wdapp.exe", $"launch {aumid} {waitParam}{arguments}".TrimEnd(), out int exitCode, bLog: bMSGameStoreVerboseVSDeployment);
+			Match processIdMatch = ProcessIdRegex().Match(launchOutput);
+			if (exitCode != 0 || !processIdMatch.Success)
 			{
-				Logger.LogInformation("\nwdapp launch failure {ExitCode}\n{LaunchOutput}", ExitCode, LaunchOutput);
+				Logger.LogInformation("\nwdapp launch failure {ExitCode}\n{LaunchOutput}", exitCode, launchOutput);
 				throw new Exception(String.Empty);
 			}
 
-			int ProcessId = Int32.Parse(ProcessIdMatch.Groups[1].Value);
-			Logger.LogInformation("\tLaunched {AUMID} as process {ProcessId}", AUMID, ProcessId);
-			return ProcessId;
+			int processId = Int32.Parse(processIdMatch.Groups[1].Value);
+			Logger.LogInformation("\tLaunched {AUMID} as process {ProcessId}", aumid, processId);
+			return processId;
 		}
 
-		private GDKInstalledApp? GetCurrentInstalledApp(string AppPackageFamilyName, out List<GDKInstalledApp> AllInstalledApps)
+		private GDKInstalledApp? GetCurrentInstalledApp(string appPackageFamilyName, out List<GDKInstalledApp> allInstalledApps)
 		{
 			// get the list of installed applications
-			string AppListOutput = ExecuteGDKCommand("wdapp.exe", "list /d /json", out int ExitCode, bLog: false);
-			if (ExitCode != 0)
+			string appListOutput = ExecuteGDKCommand("wdapp.exe", "list /d /json", out int exitCode, bLog: false);
+			if (exitCode != 0)
 			{
-				Logger.LogInformation("\nwdapp failure - cannot get installed app list {ExitCode}\n{AppListOutput}", ExitCode, AppListOutput);
+				Logger.LogInformation("\nwdapp failure - cannot get installed app list {ExitCode}\n{AppListOutput}", exitCode, appListOutput);
 				throw new Exception(String.Empty);
 			}
-			AppListOutput = AppListOutput[AppListOutput.IndexOf('{', StringComparison.Ordinal)..];
+			appListOutput = appListOutput[appListOutput.IndexOf('{', StringComparison.Ordinal)..];
 
 			// see if the app is installed as a package
-			AllInstalledApps = [.. GDKInstalledApp.ParseAppList(JsonDocument.Parse(AppListOutput))];
-			return AllInstalledApps.FirstOrDefault(App => App.GameConfig.PackageFamilyName.Equals(AppPackageFamilyName, StringComparison.OrdinalIgnoreCase));
+			allInstalledApps = [.. GDKInstalledApp.ParseAppList(JsonDocument.Parse(appListOutput))];
+			return allInstalledApps.FirstOrDefault(app => app.GameConfig.PackageFamilyName.Equals(appPackageFamilyName, StringComparison.OrdinalIgnoreCase));
 		}
 
 		#region vcproj parsing helper
 
 		// the Visual Studio platform name for the target's vcxproj configurations. See WindowsProjectGenerator.GetVisualStudioPlatformName
-		private static string GetVisualStudioPlatformName(TargetReceipt Receipt)
+		private static string GetVisualStudioPlatformName(TargetReceipt receipt)
 		{
-			if (Receipt.Platform == UnrealTargetPlatform.Win64)
+			if (receipt.Platform == UnrealTargetPlatform.Win64)
 			{
-				UnrealArch Architecture = Receipt.Architectures.SingleArchitecture;
-				if (Architecture == UnrealArch.Arm64)
+				UnrealArch architecture = receipt.Architectures.SingleArchitecture;
+				if (architecture == UnrealArch.Arm64)
 				{
 					return "arm64";
 				}
-				else if (Architecture == UnrealArch.Arm64ec)
+				else if (architecture == UnrealArch.Arm64ec)
 				{
 					return "arm64ec";
 				}
@@ -408,20 +408,20 @@ namespace UnrealBuildTool
 		}
 
 		// ideally this function wouldn't be needed, and VS would pass $(DebuggerFlavor), $(LocalDebuggerCommandArguments) etc. on the nmake command line. However, VS only passes the system default values instead of the values set in the current configuration
-		private void ParseActiveVCXProj(TargetReceipt Receipt)
+		private void ParseActiveVCXProj(TargetReceipt receipt)
 		{
 			// prepare the condition to search for. Platforms other than Win64 share the x64 VS platform, so their configuration names include the platform (see RequiresDistinctVisualStudioConfigurationName)
-			string VCBaseConfiguration = (Receipt.Platform != UnrealTargetPlatform.Win64) ? $"{Receipt.Platform}_{Receipt.Configuration}" : $"{Receipt.Configuration}";
-			string VCConfiguration = (Receipt.TargetType == TargetType.Game) ? VCBaseConfiguration : $"{VCBaseConfiguration}_{Receipt.TargetType}";
-			string VCCondition = $"'$(Configuration)|$(Platform)'=='{VCConfiguration}|{GetVisualStudioPlatformName(Receipt)}'";
+			string vcBaseConfiguration = (receipt.Platform != UnrealTargetPlatform.Win64) ? $"{receipt.Platform}_{receipt.Configuration}" : $"{receipt.Configuration}";
+			string vcConfiguration = (receipt.TargetType == TargetType.Game) ? vcBaseConfiguration : $"{vcBaseConfiguration}_{receipt.TargetType}";
+			string vcCondition = $"'$(Configuration)|$(Platform)'=='{vcConfiguration}|{GetVisualStudioPlatformName(receipt)}'";
 
 			// helper for reading inner text from a collection of elements
-			static bool TryGetElementInnerText( IEnumerable<XElement>? XmlPropertyGroups, XNamespace XmlNs, string LocalName, ref string? InnerText )
+			static bool TryGetElementInnerText( IEnumerable<XElement>? xmlPropertyGroups, XNamespace xmlNs, string localName, ref string? innerText )
 			{
-				string? Value = XmlPropertyGroups?.SelectMany( X => X.Descendants(XmlNs+LocalName) ).FirstOrDefault()?.Value;
-				if (!String.IsNullOrEmpty(Value))
+				string? value = xmlPropertyGroups?.SelectMany( x => x.Descendants(xmlNs+localName) ).FirstOrDefault()?.Value;
+				if (!String.IsNullOrEmpty(value))
 				{
-					InnerText = Value;
+					innerText = value;
 					return true;
 				}
 				return false;
@@ -429,70 +429,70 @@ namespace UnrealBuildTool
 
 			// vcxproject files can live under Engine/Intermediate/ or Project/Intermediate if minimal project generation is being used.
 			// we don't have a way to detect which sln is being used right now, so we have to use properties from all of them.
-			List<string> BaseDirectories = [ Unreal.EngineDirectory.FullName ];
-			if (Receipt.ProjectDir != null)
+			List<string> baseDirectories = [ Unreal.EngineDirectory.FullName ];
+			if (receipt.ProjectDir != null)
 			{
-				BaseDirectories.Add(Receipt.ProjectDir.ToString());
+				baseDirectories.Add(receipt.ProjectDir.ToString());
 			}
 
 			// projects with their own targets (e.g. LyraGameMSG) can have a vcxproj per target with its own debugger settings, otherwise there is one named after the project
-			string BaseFileName = Receipt.ProjectFile?.GetFileNameWithoutExtension() ?? "UE";
-			if (BaseDirectories.Any(Dir => File.Exists(Path.Combine(Dir, "Intermediate", "ProjectFiles", Receipt.TargetName + ".vcxproj"))))
+			string baseFileName = receipt.ProjectFile?.GetFileNameWithoutExtension() ?? "UE";
+			if (baseDirectories.Any(dir => File.Exists(Path.Combine(dir, "Intermediate", "ProjectFiles", receipt.TargetName + ".vcxproj"))))
 			{
-				BaseFileName = Receipt.TargetName;
+				baseFileName = receipt.TargetName;
 			}
 
 			// helper for getting xml elements from a given file
-			bool TryReadXmlPropertyGroups( string BaseDirectory, string Extension, out IEnumerable<XElement> XmlGlobalPropertyGroups, out IEnumerable<XElement> XmlTargetPropertyGroups, out XNamespace XmlNs)
+			bool TryReadXmlPropertyGroups( string baseDirectory, string extension, out IEnumerable<XElement> xmlGlobalPropertyGroups, out IEnumerable<XElement> xmlTargetPropertyGroups, out XNamespace xmlNs)
 			{
-				string VCXProjFile = Path.Combine(BaseDirectory, "Intermediate", "ProjectFiles", BaseFileName + Extension);
-				if (File.Exists(VCXProjFile))
+				string vcxProjFile = Path.Combine(baseDirectory, "Intermediate", "ProjectFiles", baseFileName + extension);
+				if (File.Exists(vcxProjFile))
 				{
-					XDocument XmlFile;
+					XDocument xmlFile;
 					try
 					{
-						XmlFile = XDocument.Load(VCXProjFile);
+						xmlFile = XDocument.Load(vcxProjFile);
 					}
-					catch (Exception Ex)
+					catch (Exception ex)
 					{
-						throw new Exception($"Cannot read {VCXProjFile}: {Ex.Message}", Ex);
+						throw new Exception($"Cannot read {vcxProjFile}: {ex.Message}", ex);
 					}
 
-					if (XmlFile.Root != null)
+					if (xmlFile.Root != null)
 					{
 						// remember the project files so we can find the Visual Studio instance that has them open
-						if (Extension == ".vcxproj")
+						if (extension == ".vcxproj")
 						{
-							VCProj.ProjectFiles.Add(new FileReference(VCXProjFile));
+							VCProj.ProjectFiles.Add(new FileReference(vcxProjFile));
 						}
 
-						XmlNs = XmlFile.Root.GetDefaultNamespace();
-						IEnumerable<XElement> XmlPropertyGroups = XmlFile.Root.Descendants(XmlNs+"PropertyGroup");
-						XmlGlobalPropertyGroups = XmlPropertyGroups.Where(X => X.Attribute("Condition") == null);				// select all PropertyGroups with no condition
-						XmlTargetPropertyGroups = XmlPropertyGroups.Where(X => X.Attribute("Condition")?.Value == VCCondition); // select all PropertyGroups that match the condition
-						return XmlGlobalPropertyGroups.Any() || XmlTargetPropertyGroups.Any();
+						xmlNs = xmlFile.Root.GetDefaultNamespace();
+						IEnumerable<XElement> xmlPropertyGroups = xmlFile.Root.Descendants(xmlNs+"PropertyGroup");
+						xmlGlobalPropertyGroups = xmlPropertyGroups.Where(x => x.Attribute("Condition") == null);				// select all PropertyGroups with no condition
+						xmlTargetPropertyGroups = xmlPropertyGroups.Where(x => x.Attribute("Condition")?.Value == vcCondition); // select all PropertyGroups that match the condition
+						return xmlGlobalPropertyGroups.Any() || xmlTargetPropertyGroups.Any();
 					}
 				}
 
-				XmlNs = "";
-				XmlGlobalPropertyGroups = [];
-				XmlTargetPropertyGroups = [];
+				xmlNs = "";
+				xmlGlobalPropertyGroups = [];
+				xmlTargetPropertyGroups = [];
 				return false;
 			}
 
 			// read the vcproj files in increasing priority order
 			bool bFoundConfiguration = false;
-			foreach( string Extension in new string[] { ".vcxproj", ".vcxproj.user" } )
+			foreach( string extension in new string[] { ".vcxproj", ".vcxproj.user" } )
 			{
-				foreach (string BaseDirectory in BaseDirectories)
+				foreach (string baseDirectory in baseDirectories)
 				{
-					if (TryReadXmlPropertyGroups(BaseDirectory, Extension, out IEnumerable<XElement>? XmlGlobalPropertyGroups, out IEnumerable<XElement>? XmlTargetPropertyGroups, out XNamespace XmlNs))
+					if (TryReadXmlPropertyGroups(baseDirectory, extension, out IEnumerable<XElement>? xmlGlobalPropertyGroups, out IEnumerable<XElement>? xmlTargetPropertyGroups, out XNamespace xmlNs))
 					{
-						bFoundConfiguration |= XmlTargetPropertyGroups.Any();
-						foreach (IEnumerable<XElement>? XmlPropertyGroup in new IEnumerable<XElement>?[] { XmlGlobalPropertyGroups, XmlTargetPropertyGroups })
+						bFoundConfiguration |= xmlTargetPropertyGroups.Any();
+						foreach (IEnumerable<XElement>? xmlPropertyGroup in new IEnumerable<XElement>?[] { xmlGlobalPropertyGroups, xmlTargetPropertyGroups })
 						{
-							TryGetElementInnerText(XmlPropertyGroup, XmlNs, "DebuggerFlavor", ref VCProj.DebuggerFlavor);
-							TryGetElementInnerText(XmlPropertyGroup, XmlNs, "LocalDebuggerCommandArguments", ref VCProj.LaunchArguments);
+							TryGetElementInnerText(xmlPropertyGroup, xmlNs, "DebuggerFlavor", ref VCProj.DebuggerFlavor);
+							TryGetElementInnerText(xmlPropertyGroup, xmlNs, "LocalDebuggerCommandArguments", ref VCProj.LaunchArguments);
 						}
 					}
 				}
@@ -500,13 +500,13 @@ namespace UnrealBuildTool
 
 			if (VCProj.ProjectFiles.Count == 0)
 			{
-				Logger.LogWarning("No {BaseFileName}.vcxproj found under Intermediate/ProjectFiles. The package will be launched without the project's debugger arguments, and the debugger type will not be checked.", BaseFileName);
+				Logger.LogWarning("No {BaseFileName}.vcxproj found under Intermediate/ProjectFiles. The package will be launched without the project's debugger arguments, and the debugger type will not be checked.", baseFileName);
 			}
 
 			// the project files must have the configuration we are building, otherwise we would be using the wrong debugger settings
 			if (VCProj.ProjectFiles.Count > 0 && !bFoundConfiguration)
 			{
-				Logger.LogInformation("\nNone of the {BaseFileName} project files have a configuration matching {Condition}.", BaseFileName, VCCondition);
+				Logger.LogInformation("\nNone of the {BaseFileName} project files have a configuration matching {Condition}.", baseFileName, vcCondition);
 				Logger.LogInformation("Regenerate the project files, or check that the target's platform and architecture are in the solution.");
 				throw new IncompatibleBuildException();
 			}
@@ -520,7 +520,7 @@ namespace UnrealBuildTool
 			if (bMSGameStoreVerboseVSDeployment)
 			{
 				Logger.LogInformation("\tCurrent VCProj Properties:");
-				Logger.LogInformation("\t\tCondition={Condition}", VCCondition);
+				Logger.LogInformation("\t\tCondition={Condition}", vcCondition);
 				Logger.LogInformation("\t\tDebuggerFlavor={DebuggerFlavor}", VCProj.DebuggerFlavor);
 				Logger.LogInformation("\t\tLaunchArguments={LaunchArguments}", VCProj.LaunchArguments);
 				Logger.LogInformation("\t\tProjectFiles={ProjectFiles}", String.Join(";", VCProj.ProjectFiles));
@@ -529,12 +529,12 @@ namespace UnrealBuildTool
 		}
 		#endregion
 
-		protected string ExecuteGDKCommand(string Command, string Args, out int ExitCode, bool bLog = true)
+		protected string ExecuteGDKCommand(string command, string args, out int exitCode, bool bLog = true)
 		{
-			string SDKCommand = Path.Combine(GDKExports.GetGSDKRoot(), "bin", Command);
+			string sdkCommand = Path.Combine(GDKExports.GetGSDKRoot(), "bin", command);
 			return bLog
-				? Utils.RunLocalProcessAndReturnStdOut(SDKCommand, Args, Logger, out ExitCode)
-				: Utils.RunLocalProcessAndReturnStdOut(SDKCommand, Args, out ExitCode)
+				? Utils.RunLocalProcessAndReturnStdOut(sdkCommand, args, Logger, out exitCode)
+				: Utils.RunLocalProcessAndReturnStdOut(sdkCommand, args, out exitCode)
 				;
 		}
 
@@ -546,34 +546,34 @@ namespace UnrealBuildTool
 		#region Visual Studio debugger attach
 
 		// Attaches the Visual Studio instance that has the project open to the given process. This is delegated to a script so that a problem with Visual Studio or COM automation can only fail the attach, never UBT.
-		private bool TryAttachDebugger(int ProcessId)
+		private bool TryAttachDebugger(int processId)
 		{
-			FileReference ScriptFile = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "MSGaming", $"AttachVisualStudio-{ProcessId}.ps1");
+			FileReference scriptFile = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "MSGaming", $"AttachVisualStudio-{processId}.ps1");
 			try
 			{
-				DirectoryReference.CreateDirectory(ScriptFile.Directory);
-				FileReference.WriteAllText(ScriptFile, PowerShellAttachScript);
+				DirectoryReference.CreateDirectory(scriptFile.Directory);
+				FileReference.WriteAllText(scriptFile, PowerShellAttachScript);
 
-				string PowerShell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
-				string Arguments = $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{ScriptFile}\" -ProcessId {ProcessId} -Projects \"{String.Join(';', VCProj.ProjectFiles)}\"";
-				Utils.RunLocalProcessAndReturnStdOut(PowerShell, Arguments, Logger, out int ExitCode);
-				if (ExitCode != 0)
+				string powerShell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+				string arguments = $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{scriptFile}\" -ProcessId {processId} -Projects \"{String.Join(';', VCProj.ProjectFiles)}\"";
+				Utils.RunLocalProcessAndReturnStdOut(powerShell, arguments, Logger, out int exitCode);
+				if (exitCode != 0)
 				{
-					Logger.LogWarning("Visual Studio attach script failed with exit code {ExitCode}", ExitCode);
+					Logger.LogWarning("Visual Studio attach script failed with exit code {ExitCode}", exitCode);
 				}
 
-				return ExitCode == 0;
+				return exitCode == 0;
 			}
-			catch (Exception Ex)
+			catch (Exception ex)
 			{
-				Logger.LogWarning("Could not run the Visual Studio attach script: {Message}", Ex.Message);
+				Logger.LogWarning("Could not run the Visual Studio attach script: {Message}", ex.Message);
 				return false;
 			}
 			finally
 			{
 				try
 				{
-					FileUtils.ForceDeleteFile(ScriptFile);
+					FileUtils.ForceDeleteFile(scriptFile);
 				}
 				catch (Exception)
 				{

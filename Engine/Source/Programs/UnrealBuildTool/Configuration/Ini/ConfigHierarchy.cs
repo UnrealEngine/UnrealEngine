@@ -68,18 +68,18 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Map of key names to their values
 		/// </summary>
-		readonly Dictionary<string, List<string>> KeyToValue = new(StringComparer.InvariantCultureIgnoreCase);
+		readonly Dictionary<string, List<string>> _keyToValue = new(StringComparer.InvariantCultureIgnoreCase);
 
 		/// <summary>
 		/// List of key names in the order they were first added (preserves INI file order)
 		/// </summary>
-		readonly List<string> KeyOrder = [];
+		readonly List<string> _keyOrder = [];
 
 		/// <summary>
 		/// List of (key, value) pairs in the exact order they were added from INI file
 		/// Preserves interleaved order of array elements with different keys (e.g., +Steps= and +Steps[Variant]=)
 		/// </summary>
-		readonly List<(string Key, string Value)> ArrayElementOrder = [];
+		readonly List<(string Key, string Value)> _arrayElementOrder = [];
 
 		/// <summary>
 		/// Construct a merged config section from the given per-file config sections
@@ -87,53 +87,53 @@ namespace UnrealBuildTool
 		/// <param name="FileSections">Config sections from individual files</param>
 		public ConfigHierarchySection(IEnumerable<ConfigFileSection> FileSections)
 		{
-			foreach (ConfigFileSection FileSection in FileSections)
+			foreach (ConfigFileSection fileSection in FileSections)
 			{
-				foreach (ConfigLine Line in FileSection.Lines)
+				foreach (ConfigLine line in fileSection.Lines)
 				{
-					if (Line.Action == ConfigLineAction.RemoveKey)
+					if (line.Action == ConfigLineAction.RemoveKey)
 					{
-						KeyToValue.Remove(Line.Key);
-						KeyOrder.RemoveAll(k => k.Equals(Line.Key, StringComparison.OrdinalIgnoreCase));
-						ArrayElementOrder.RemoveAll(pair => pair.Key.Equals(Line.Key, StringComparison.OrdinalIgnoreCase));
+						_keyToValue.Remove(line.Key);
+						_keyOrder.RemoveAll(k => k.Equals(line.Key, StringComparison.OrdinalIgnoreCase));
+						_arrayElementOrder.RemoveAll(pair => pair.Key.Equals(line.Key, StringComparison.OrdinalIgnoreCase));
 						continue;
 					}
 
 					// Find or create the values for this key
-					List<string>? Values;
+					List<string>? values;
 
-					if (KeyToValue.TryGetValue(Line.Key, out Values))
+					if (_keyToValue.TryGetValue(line.Key, out values))
 					{
 						// Update the existing list
-						if (Line.Action == ConfigLineAction.Set)
+						if (line.Action == ConfigLineAction.Set)
 						{
-							Values.Clear();
-							Values.Add(Line.Value);
+							values.Clear();
+							values.Add(line.Value);
 							// Track order: when Set clears the array, also remove all previous entries for this key
-							ArrayElementOrder.RemoveAll(pair => pair.Key.Equals(Line.Key, StringComparison.OrdinalIgnoreCase));
-							ArrayElementOrder.Add((Line.Key, Line.Value));
+							_arrayElementOrder.RemoveAll(pair => pair.Key.Equals(line.Key, StringComparison.OrdinalIgnoreCase));
+							_arrayElementOrder.Add((line.Key, line.Value));
 						}
-						else if (Line.Action == ConfigLineAction.Add)
+						else if (line.Action == ConfigLineAction.Add)
 						{
-							Values.Add(Line.Value);
-							ArrayElementOrder.Add((Line.Key, Line.Value));
+							values.Add(line.Value);
+							_arrayElementOrder.Add((line.Key, line.Value));
 						}
-						else if (Line.Action == ConfigLineAction.RemoveKeyValue)
+						else if (line.Action == ConfigLineAction.RemoveKeyValue)
 						{
-							Values.RemoveAll(x => x.Equals(Line.Value, StringComparison.OrdinalIgnoreCase));
+							values.RemoveAll(x => x.Equals(line.Value, StringComparison.OrdinalIgnoreCase));
 							// Also remove from order tracking
-							ArrayElementOrder.RemoveAll(pair => pair.Key.Equals(Line.Key, StringComparison.OrdinalIgnoreCase) && pair.Value.Equals(Line.Value, StringComparison.OrdinalIgnoreCase));
+							_arrayElementOrder.RemoveAll(pair => pair.Key.Equals(line.Key, StringComparison.OrdinalIgnoreCase) && pair.Value.Equals(line.Value, StringComparison.OrdinalIgnoreCase));
 						}
 					}
 					else
 					{
 						// If it's a set or add action, create and add a new list
-						if (Line.Action == ConfigLineAction.Set || Line.Action == ConfigLineAction.Add)
+						if (line.Action == ConfigLineAction.Set || line.Action == ConfigLineAction.Add)
 						{
-							Values = [Line.Value];
-							KeyToValue.Add(Line.Key, Values);
-							KeyOrder.Add(Line.Key);
-							ArrayElementOrder.Add((Line.Key, Line.Value));
+							values = [line.Value];
+							_keyToValue.Add(line.Key, values);
+							_keyOrder.Add(line.Key);
+							_arrayElementOrder.Add((line.Key, line.Value));
 						}
 					}
 				}
@@ -143,7 +143,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Returns a list of key names
 		/// </summary>
-		public IEnumerable<string> KeyNames => KeyOrder;
+		public IEnumerable<string> KeyNames => _keyOrder;
 
 		/// <summary>
 		/// Tries to find the value for a given key
@@ -153,10 +153,10 @@ namespace UnrealBuildTool
 		/// <returns>True if the key was found, false otherwise</returns>
 		public bool TryGetValue(string KeyName, [NotNullWhen(true)] out string? Value)
 		{
-			List<string>? ValuesList;
-			if (KeyToValue.TryGetValue(KeyName, out ValuesList) && ValuesList.Count > 0)
+			List<string>? valuesList;
+			if (_keyToValue.TryGetValue(KeyName, out valuesList) && valuesList.Count > 0)
 			{
-				Value = ValuesList[0];
+				Value = valuesList[0];
 				return true;
 			}
 			else
@@ -174,10 +174,10 @@ namespace UnrealBuildTool
 		/// <returns>True if the key was found, false otherwise</returns>
 		public bool TryGetValues(string KeyName, [NotNullWhen(true)] out IReadOnlyList<string>? Values)
 		{
-			List<string>? ValuesList;
-			if (KeyToValue.TryGetValue(KeyName, out ValuesList))
+			List<string>? valuesList;
+			if (_keyToValue.TryGetValue(KeyName, out valuesList))
 			{
-				Values = ValuesList;
+				Values = valuesList;
 				return true;
 			}
 			else
@@ -193,7 +193,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public IReadOnlyList<(string Key, string Value)> GetArrayElementsInOrder()
 		{
-			return ArrayElementOrder;
+			return _arrayElementOrder;
 		}
 	}
 
@@ -205,7 +205,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Array of 
 		/// </summary>
-		readonly ConfigFile[] Files;
+		readonly ConfigFile[] _files;
 
 		/// <summary>
 		/// Set of file references
@@ -215,7 +215,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Cache of requested config sections
 		/// </summary>
-		readonly ConcurrentDictionary<string, Lazy<ConfigHierarchySection>> NameToSection = new(StringComparer.InvariantCultureIgnoreCase);
+		readonly ConcurrentDictionary<string, Lazy<ConfigHierarchySection>> _nameToSection = new(StringComparer.InvariantCultureIgnoreCase);
 
 		/// <summary>
 		/// Construct a config hierarchy from the given files
@@ -224,7 +224,7 @@ namespace UnrealBuildTool
 		/// <param name="FileReferences">Set of file paths, for tracking</param>
 		public ConfigHierarchy(IEnumerable<ConfigFile> Files, IEnumerable<FileReference>? FileReferences = null)
 		{
-			this.Files = [.. Files];
+			_files = [.. Files];
 			this.FileReferences = FileReferences ?? [];
 		}
 
@@ -239,7 +239,7 @@ namespace UnrealBuildTool
 		/// Names of all sections in all config files
 		/// </summary>
 		/// <returns></returns>
-		public HashSet<string> SectionNames => [.. Files.SelectMany(x => x.SectionNames)];
+		public HashSet<string> SectionNames => [.. _files.SelectMany(x => x.SectionNames)];
 
 		/// <summary>
 		/// Finds a config section with the given name
@@ -248,21 +248,21 @@ namespace UnrealBuildTool
 		/// <returns>The merged config section</returns>
 		public ConfigHierarchySection FindSection(string SectionName)
 		{
-			return NameToSection.GetOrAdd(SectionName, new Lazy<ConfigHierarchySection>(() =>
+			return _nameToSection.GetOrAdd(SectionName, new Lazy<ConfigHierarchySection>(() =>
 			{
 				// Find all the raw sections from the file hierarchy
-				List<ConfigFileSection> RawSections = [];
-				foreach (ConfigFile File in Files)
+				List<ConfigFileSection> rawSections = [];
+				foreach (ConfigFile file in _files)
 				{
-					ConfigFileSection? RawSection;
-					if (File.TryGetSection(SectionName, out RawSection))
+					ConfigFileSection? rawSection;
+					if (file.TryGetSection(SectionName, out rawSection))
 					{
-						RawSections.Add(RawSection);
+						rawSections.Add(rawSection);
 					}
 				}
 
 				// Merge them together and add it to the cache
-				return new ConfigHierarchySection(RawSections);
+				return new ConfigHierarchySection(rawSections);
 			})).Value;
 		}
 
@@ -287,10 +287,10 @@ namespace UnrealBuildTool
 		/// <returns>True if the key exists</returns>
 		public bool GetArray(string SectionName, string KeyName, [NotNullWhen(true)] out List<string>? Values)
 		{
-			IReadOnlyList<string>? ValuesEnumerable;
-			if (TryGetValues(SectionName, KeyName, out ValuesEnumerable))
+			IReadOnlyList<string>? valuesEnumerable;
+			if (TryGetValues(SectionName, KeyName, out valuesEnumerable))
 			{
-				Values = [.. ValuesEnumerable];
+				Values = [.. valuesEnumerable];
 				return true;
 			}
 			else
@@ -309,10 +309,10 @@ namespace UnrealBuildTool
 		/// <returns>True if the key exists</returns>
 		public bool GetString(string SectionName, string KeyName, out string Value)
 		{
-			string? RetrievedValue;
-			if (TryGetValue(SectionName, KeyName, out RetrievedValue))
+			string? retrievedValue;
+			if (TryGetValue(SectionName, KeyName, out retrievedValue))
 			{
-				Value = RetrievedValue;
+				Value = retrievedValue;
 				return true;
 			}
 			else
@@ -355,13 +355,13 @@ namespace UnrealBuildTool
 		/// <returns>True if the key exists</returns>
 		public bool TryGetValue(string SectionName, string KeyName, out bool Value)
 		{
-			string? Text;
-			if (!TryGetValue(SectionName, KeyName, out Text))
+			string? text;
+			if (!TryGetValue(SectionName, KeyName, out text))
 			{
 				Value = false;
 				return false;
 			}
-			return TryParse(Text, out Value);
+			return TryParse(text, out Value);
 		}
 
 		/// <summary>
@@ -373,13 +373,13 @@ namespace UnrealBuildTool
 		/// <returns>True if the key exists</returns>
 		public bool TryGetValue(string SectionName, string KeyName, out int Value)
 		{
-			string? Text;
-			if (!TryGetValue(SectionName, KeyName, out Text))
+			string? text;
+			if (!TryGetValue(SectionName, KeyName, out text))
 			{
 				Value = 0;
 				return false;
 			}
-			return TryParse(Text, out Value);
+			return TryParse(text, out Value);
 		}
 
 		/// <summary>
@@ -391,13 +391,13 @@ namespace UnrealBuildTool
 		/// <returns>True if the key exists</returns>
 		public bool TryGetValue(string SectionName, string KeyName, out Guid Value)
 		{
-			string? Text;
-			if (!TryGetValue(SectionName, KeyName, out Text))
+			string? text;
+			if (!TryGetValue(SectionName, KeyName, out text))
 			{
 				Value = Guid.Empty;
 				return false;
 			}
-			return TryParse(Text, out Value);
+			return TryParse(text, out Value);
 		}
 
 		/// <summary>
@@ -409,13 +409,13 @@ namespace UnrealBuildTool
 		/// <returns>True if the key exists</returns>
 		public bool TryGetValue(string SectionName, string KeyName, out float Value)
 		{
-			string? Text;
-			if (!TryGetValue(SectionName, KeyName, out Text))
+			string? text;
+			if (!TryGetValue(SectionName, KeyName, out text))
 			{
 				Value = 0;
 				return false;
 			}
-			return TryParse(Text, out Value);
+			return TryParse(text, out Value);
 		}
 
 		/// <summary>
@@ -427,13 +427,13 @@ namespace UnrealBuildTool
 		/// <returns>True if the key exists</returns>
 		public bool TryGetValue(string SectionName, string KeyName, out double Value)
 		{
-			string? Text;
-			if (!TryGetValue(SectionName, KeyName, out Text))
+			string? text;
+			if (!TryGetValue(SectionName, KeyName, out text))
 			{
 				Value = 0;
 				return false;
 			}
-			return TryParse(Text, out Value);
+			return TryParse(text, out Value);
 		}
 
 		/// <summary>
@@ -446,13 +446,13 @@ namespace UnrealBuildTool
 		/// <returns>True if the key exists</returns>
 		public bool TryGetValue<T>(string SectionName, string KeyName, out T Value) where T : struct
 		{
-			string? Text;
-			if (!TryGetValue(SectionName, KeyName, out Text))
+			string? text;
+			if (!TryGetValue(SectionName, KeyName, out text))
 			{
 				Value = default;
 				return false;
 			}
-			return Enum.TryParse<T>(Text, out Value);
+			return Enum.TryParse<T>(text, out Value);
 		}
 
 		/// <summary>
@@ -466,28 +466,28 @@ namespace UnrealBuildTool
 		/// <returns>True if the key exists and every value line could be parsed as a map</returns>
 		public bool TryGetValue(string SectionName, string KeyName, [NotNullWhen(true)] out Dictionary<string, string>? Value)
 		{
-			IReadOnlyList<string>? Lines;
-			if (!TryGetValues(SectionName, KeyName, out Lines) || Lines.Count == 0)
+			IReadOnlyList<string>? lines;
+			if (!TryGetValues(SectionName, KeyName, out lines) || lines.Count == 0)
 			{
 				Value = null;
 				return false;
 			}
 
-			Dictionary<string, string> Map = new(StringComparer.OrdinalIgnoreCase);
-			foreach (string Line in Lines)
+			Dictionary<string, string> map = new(StringComparer.OrdinalIgnoreCase);
+			foreach (string line in lines)
 			{
-				if (!TryParseAsMap(Line, out Dictionary<string, string>? LineMap))
+				if (!TryParseAsMap(line, out Dictionary<string, string>? lineMap))
 				{
 					Value = null;
 					return false;
 				}
-				foreach (KeyValuePair<string, string> Pair in LineMap)
+				foreach (KeyValuePair<string, string> pair in lineMap)
 				{
-					Map[Pair.Key] = Pair.Value;
+					map[pair.Key] = pair.Value;
 				}
 			}
 
-			Value = Map;
+			Value = map;
 			return true;
 		}
 
@@ -512,9 +512,9 @@ namespace UnrealBuildTool
 		/// <returns>True if the key exists and could be parsed</returns>
 		public bool TryGetValueGeneric<T>(string SectionName, string KeyName, [NotNullWhen(true)] out T? Value) where T : new()
 		{
-			if (TryGetValue(SectionName, KeyName, out string? Line))
+			if (TryGetValue(SectionName, KeyName, out string? line))
 			{
-				return ConfigValueParser.TryParseGeneric(Line, out Value);
+				return ConfigValueParser.TryParseGeneric(line, out Value);
 			}
 
 			Value = default;
@@ -530,9 +530,9 @@ namespace UnrealBuildTool
 		/// <returns>True if the key exists and could be parsed</returns>
 		public bool TryGetValuesGeneric<T>(string SectionName, string KeyName, [NotNullWhen(true)] out T[]? Values) where T : new()
 		{
-			if (TryGetValues(SectionName, KeyName, out IReadOnlyList<string>? Lines))
+			if (TryGetValues(SectionName, KeyName, out IReadOnlyList<string>? lines))
 			{
-				return ConfigValueParser.TryParseArrayGeneric([.. Lines], out Values);
+				return ConfigValueParser.TryParseArrayGeneric([.. lines], out Values);
 			}
 
 			Values = null;
@@ -591,22 +591,22 @@ namespace UnrealBuildTool
 				Text.Contains("D=", StringComparison.Ordinal);
 			if (textContainsAbcd)
 			{
-				char[] Separators = ['(', ')', '=', ',', ' ', 'A', 'B', 'C', 'D'];
-				string[] ComponentValues = Text.Split(Separators, StringSplitOptions.RemoveEmptyEntries);
-				if (ComponentValues.Length == 4)
+				char[] separators = ['(', ')', '=', ',', ' ', 'A', 'B', 'C', 'D'];
+				string[] componentValues = Text.Split(separators, StringSplitOptions.RemoveEmptyEntries);
+				if (componentValues.Length == 4)
 				{
-					StringBuilder HexString = new();
-					for (int ComponentIndex = 0; ComponentIndex < 4; ComponentIndex++)
+					StringBuilder hexString = new();
+					for (int componentIndex = 0; componentIndex < 4; componentIndex++)
 					{
-						int IntegerValue;
-						if (!Int32.TryParse(ComponentValues[ComponentIndex], out IntegerValue))
+						int integerValue;
+						if (!Int32.TryParse(componentValues[componentIndex], out integerValue))
 						{
 							Value = Guid.Empty;
 							return false;
 						}
-						HexString.Append(IntegerValue.ToString("X8"));
+						hexString.Append(integerValue.ToString("X8"));
 					}
-					Text = HexString.ToString();
+					Text = hexString.ToString();
 				}
 			}
 			return Guid.TryParseExact(Text, "N", out Value);
@@ -657,175 +657,175 @@ namespace UnrealBuildTool
 		public static bool TryParse(string Line, [NotNullWhen(true)] out Dictionary<string, string>? Properties)
 		{
 			// Convert the string to a zero-terminated array, to make parsing easier.
-			char[] Chars = new char[Line.Length + 1];
-			Line.CopyTo(0, Chars, 0, Line.Length);
+			char[] chars = new char[Line.Length + 1];
+			Line.CopyTo(0, chars, 0, Line.Length);
 
 			// Get the opening paren
-			int Idx = 0;
-			while (Char.IsWhiteSpace(Chars[Idx]))
+			int idx = 0;
+			while (Char.IsWhiteSpace(chars[idx]))
 			{
-				Idx++;
+				idx++;
 			}
-			if (Chars[Idx] != '(')
+			if (chars[idx] != '(')
 			{
 				Properties = null;
 				return false;
 			}
 
 			// Read to the next token
-			Idx++;
-			while (Char.IsWhiteSpace(Chars[Idx]))
+			idx++;
+			while (Char.IsWhiteSpace(chars[idx]))
 			{
-				Idx++;
+				idx++;
 			}
 
 			// Create the dictionary to receive the new properties
-			Dictionary<string, string> NewProperties = [];
+			Dictionary<string, string> newProperties = [];
 
 			// Read a sequence of key/value pairs
-			StringBuilder Value = new();
-			if (Chars[Idx] != ')')
+			StringBuilder value = new();
+			if (chars[idx] != ')')
 			{
 				for (; ; )
 				{
 					// Find the end of the name
-					int NameIdx = Idx;
-					while (Char.IsLetterOrDigit(Chars[Idx]) || Chars[Idx] == '_')
+					int nameIdx = idx;
+					while (Char.IsLetterOrDigit(chars[idx]) || chars[idx] == '_')
 					{
-						Idx++;
+						idx++;
 					}
-					if (Idx == NameIdx)
+					if (idx == nameIdx)
 					{
 						Properties = null;
 						return false;
 					}
 
 					// Extract the key string, and make sure it hasn't already been added
-					string Key = new(Chars, NameIdx, Idx - NameIdx);
-					if (NewProperties.ContainsKey(Key))
+					string key = new(chars, nameIdx, idx - nameIdx);
+					if (newProperties.ContainsKey(key))
 					{
 						Properties = null;
 						return false;
 					}
 
 					// Consume the equals character
-					while (Char.IsWhiteSpace(Chars[Idx]))
+					while (Char.IsWhiteSpace(chars[idx]))
 					{
-						Idx++;
+						idx++;
 					}
-					if (Chars[Idx] != '=')
+					if (chars[idx] != '=')
 					{
 						Properties = null;
 						return false;
 					}
 
 					// Move to the value
-					Idx++;
-					while (Char.IsWhiteSpace(Chars[Idx]))
+					idx++;
+					while (Char.IsWhiteSpace(chars[idx]))
 					{
-						Idx++;
+						idx++;
 					}
 
 					// Parse the value
-					Value.Clear();
-					if (Char.IsLetterOrDigit(Chars[Idx]) || Chars[Idx] == '_' || Chars[Idx] == '-')
+					value.Clear();
+					if (Char.IsLetterOrDigit(chars[idx]) || chars[idx] == '_' || chars[idx] == '-')
 					{
-						while (Char.IsLetterOrDigit(Chars[Idx]) || Chars[Idx] == '_' || Chars[Idx] == '-' || Chars[Idx] == '.')
+						while (Char.IsLetterOrDigit(chars[idx]) || chars[idx] == '_' || chars[idx] == '-' || chars[idx] == '.')
 						{
-							Value.Append(Chars[Idx]);
-							Idx++;
+							value.Append(chars[idx]);
+							idx++;
 						}
 					}
-					else if (Chars[Idx] == '\"')
+					else if (chars[idx] == '\"')
 					{
-						Idx++;
-						for (; Chars[Idx] != '\"'; Idx++)
+						idx++;
+						for (; chars[idx] != '\"'; idx++)
 						{
-							if (Chars[Idx] == '\0')
+							if (chars[idx] == '\0')
 							{
 								Properties = null;
 								return false;
 							}
 							else
 							{
-								Value.Append(Chars[Idx]);
+								value.Append(chars[idx]);
 							}
 						}
-						Idx++;
+						idx++;
 					}
-					else if (Chars[Idx] == '(')
+					else if (chars[idx] == '(')
 					{
-						Value.Append(Chars[Idx++]);
+						value.Append(chars[idx++]);
 
 						bool bInQuotes = false;
-						for (int Nesting = 1; Nesting > 0; Idx++)
+						for (int nesting = 1; nesting > 0; idx++)
 						{
-							if (Chars[Idx] == '\0')
+							if (chars[idx] == '\0')
 							{
 								Properties = null;
 								return false;
 							}
-							else if (Chars[Idx] == '(' && !bInQuotes)
+							else if (chars[idx] == '(' && !bInQuotes)
 							{
-								Nesting++;
+								nesting++;
 							}
-							else if (Chars[Idx] == ')' && !bInQuotes)
+							else if (chars[idx] == ')' && !bInQuotes)
 							{
-								Nesting--;
+								nesting--;
 							}
-							else if (Chars[Idx] == '\"' || Chars[Idx] == '\'')
+							else if (chars[idx] == '\"' || chars[idx] == '\'')
 							{
 								bInQuotes ^= true;
 							}
-							Value.Append(Chars[Idx]);
+							value.Append(chars[idx]);
 						}
 					}
-					else if (Chars[Idx] != ')' && Chars[Idx] != ',')
+					else if (chars[idx] != ')' && chars[idx] != ',')
 					{
 						Properties = null;
 						return false;
 					}
 
 					// Extract the value string
-					NewProperties[Key] = Value.ToString();
+					newProperties[key] = value.ToString();
 
 					// Move to the separator
-					while (Char.IsWhiteSpace(Chars[Idx]))
+					while (Char.IsWhiteSpace(chars[idx]))
 					{
-						Idx++;
+						idx++;
 					}
-					if (Chars[Idx] == ')')
+					if (chars[idx] == ')')
 					{
 						break;
 					}
-					if (Chars[Idx] != ',')
+					if (chars[idx] != ',')
 					{
 						Properties = null;
 						return false;
 					}
 
 					// Move to the next field
-					Idx++;
-					while (Char.IsWhiteSpace(Chars[Idx]))
+					idx++;
+					while (Char.IsWhiteSpace(chars[idx]))
 					{
-						Idx++;
+						idx++;
 					}
 				}
 			}
 
 			// Make sure we're at the end of the string
-			Idx++;
-			while (Char.IsWhiteSpace(Chars[Idx]))
+			idx++;
+			while (Char.IsWhiteSpace(chars[idx]))
 			{
-				Idx++;
+				idx++;
 			}
-			if (Chars[Idx] != '\0')
+			if (chars[idx] != '\0')
 			{
 				Properties = null;
 				return false;
 			}
 
-			Properties = NewProperties;
+			Properties = newProperties;
 			return true;
 		}
 
@@ -838,95 +838,95 @@ namespace UnrealBuildTool
 		public static bool TryParse(string Line, [NotNullWhen(true)] out string[]? Array)
 		{
 			// Convert the string to a zero-terminated array, to make parsing easier.
-			char[] Chars = new char[Line.Length + 1];
-			Line.CopyTo(0, Chars, 0, Line.Length);
+			char[] chars = new char[Line.Length + 1];
+			Line.CopyTo(0, chars, 0, Line.Length);
 
 			// Get the opening paren
-			int Idx = 0;
-			while (Char.IsWhiteSpace(Chars[Idx]))
+			int idx = 0;
+			while (Char.IsWhiteSpace(chars[idx]))
 			{
-				Idx++;
+				idx++;
 			}
-			if (Chars[Idx] != '(')
+			if (chars[idx] != '(')
 			{
 				Array = null;
 				return false;
 			}
 
 			// Read to the next token
-			Idx++;
-			while (Char.IsWhiteSpace(Chars[Idx]))
+			idx++;
+			while (Char.IsWhiteSpace(chars[idx]))
 			{
-				Idx++;
+				idx++;
 			}
 
 			// Create the list to receive the new items
-			List<string> NewArray = [];
+			List<string> newArray = [];
 
 			// Read a sequence items
-			StringBuilder Value = new();
-			if (Chars[Idx] != ')')
+			StringBuilder value = new();
+			if (chars[idx] != ')')
 			{
 				for (; ; )
 				{
 					// Skip whitespace
-					while (Char.IsWhiteSpace(Chars[Idx]))
+					while (Char.IsWhiteSpace(chars[idx]))
 					{
-						Idx++;
+						idx++;
 					}
 
 					// Parse the value
-					Value.Clear();
-					if (Char.IsLetterOrDigit(Chars[Idx]) || Chars[Idx] == '_' || Chars[Idx] == '-')
+					value.Clear();
+					if (Char.IsLetterOrDigit(chars[idx]) || chars[idx] == '_' || chars[idx] == '-')
 					{
-						while (Char.IsLetterOrDigit(Chars[Idx]) || Chars[Idx] == '_' || Chars[Idx] == '-' || Chars[Idx] == '.')
+						while (Char.IsLetterOrDigit(chars[idx]) || chars[idx] == '_' || chars[idx] == '-' || chars[idx] == '.')
 						{
-							Value.Append(Chars[Idx]);
-							Idx++;
+							value.Append(chars[idx]);
+							idx++;
 						}
 					}
-					else if (Chars[Idx] == '\"')
+					else if (chars[idx] == '\"')
 					{
-						Idx++;
-						for (; Chars[Idx] != '\"'; Idx++)
+						idx++;
+						for (; chars[idx] != '\"'; idx++)
 						{
-							if (Chars[Idx] == '\0')
+							if (chars[idx] == '\0')
 							{
 								Array = null;
 								return false;
 							}
 							else
 							{
-								Value.Append(Chars[Idx]);
+								value.Append(chars[idx]);
 							}
 						}
-						Idx++;
+						idx++;
 					}
-					else if (Chars[Idx] == '(')
+					else if (chars[idx] == '(')
 					{
-						Value.Append(Chars[Idx++]);
+						value.Append(chars[idx++]);
 
 						bool bInQuotes = false;
-						for (int Nesting = 1; Nesting > 0; Idx++)
+						for (int nesting = 1; nesting > 0; idx++)
 						{
-							if (Chars[Idx] == '\0')
+							if (chars[idx] == '\0')
 							{
 								Array = null;
 								return false;
 							}
-							else if (Chars[Idx] == '(' && !bInQuotes)
+							else if (chars[idx] == '(' && !bInQuotes)
 							{
-								Nesting++;
+								nesting++;
 							}
-							else if (Chars[Idx] == ')' && !bInQuotes)
+							else if (chars[idx] == ')' && !bInQuotes)
 							{
-								Nesting--;
+								nesting--;
 							}
-							else if (Chars[Idx] == '\"' || Chars[Idx] == '\'')
+							else if (chars[idx] == '\"' || chars[idx] == '\'')
 							{
 								bInQuotes ^= true;
 							}
-							Value.Append(Chars[Idx]);
+							value.Append(chars[idx]);
 						}
 					}
 					else
@@ -936,45 +936,45 @@ namespace UnrealBuildTool
 					}
 
 					// Store the item
-					NewArray.Add(Value.ToString());
+					newArray.Add(value.ToString());
 
 					// Move to the separator
-					while (Char.IsWhiteSpace(Chars[Idx]))
+					while (Char.IsWhiteSpace(chars[idx]))
 					{
-						Idx++;
+						idx++;
 					}
-					if (Chars[Idx] == ')')
+					if (chars[idx] == ')')
 					{
 						break;
 					}
-					if (Chars[Idx] != ',')
+					if (chars[idx] != ',')
 					{
 						Array = null;
 						return false;
 					}
 
 					// Move to the next field
-					Idx++;
-					while (Char.IsWhiteSpace(Chars[Idx]))
+					idx++;
+					while (Char.IsWhiteSpace(chars[idx]))
 					{
-						Idx++;
+						idx++;
 					}
 				}
 			}
 
 			// Make sure we're at the end of the string
-			Idx++;
-			while (Char.IsWhiteSpace(Chars[Idx]))
+			idx++;
+			while (Char.IsWhiteSpace(chars[idx]))
 			{
-				Idx++;
+				idx++;
 			}
-			if (Chars[Idx] != '\0')
+			if (chars[idx] != '\0')
 			{
 				Array = null;
 				return false;
 			}
 
-			Array = [.. NewArray];
+			Array = [.. newArray];
 			return true;
 		}
 
@@ -987,26 +987,26 @@ namespace UnrealBuildTool
 		public static bool TryParseAsMap(string Line, [NotNullWhen(true)] out Dictionary<string, string>? Map)
 		{
 			// read outer array
-			if (!TryParse(Line, out string[]? Array))
+			if (!TryParse(Line, out string[]? array))
 			{
 				Map = null;
 				return false;
 			}
 
 			// read each pair - they're stored in the same way as an array of 2
-			Dictionary<string, string> NewMap = [];
-			foreach (string ArrayItem in Array)
+			Dictionary<string, string> newMap = [];
+			foreach (string arrayItem in array)
 			{
-				if (!TryParse(ArrayItem, out string[]? Pairs) || Pairs.Length != 2)
+				if (!TryParse(arrayItem, out string[]? pairs) || pairs.Length != 2)
 				{
 					Map = null;
 					return false;
 				}
 
-				NewMap[Pairs[0]] = Pairs[1];
+				newMap[pairs[0]] = pairs[1];
 			}
 
-			Map = NewMap;
+			Map = newMap;
 			return true;
 		}
 
@@ -1019,7 +1019,7 @@ namespace UnrealBuildTool
 			public string? After2 = null;
 		};
 
-		static readonly string[] ConfigLayers =
+		static readonly string[] s_configLayers =
 		[
 			// Engine/Base.ini
 			"{ENGINE}/Config/Base.ini",
@@ -1056,7 +1056,7 @@ namespace UnrealBuildTool
 			"{PROJECT}/Config/User{TYPE}.ini",
 		];
 
-		static readonly ConfigLayerExpansion[] ConfigLayerExpansions =
+		static readonly ConfigLayerExpansion[] s_configLayerExpansions =
 		[
 			// The base expansion (ie, no expansion)
 			new ConfigLayerExpansion { }, 
@@ -1072,101 +1072,101 @@ namespace UnrealBuildTool
 			new ConfigLayerExpansion { Before1 = "{ENGINE}/Config/{PLATFORM}/", After1 = "{ENGINE}/Restricted/LimitedAccess/Platforms/{PLATFORM}/Config/",     Before2 = "{PROJECT}/Config/{PLATFORM}/", After2 = "{RESTRICTEDPROJECT_LA}/Platforms/{PLATFORM}/{OPT_SUBDIR}Config/" },
 		];
 
-		private static string PerformBasicReplacements(string InString, string BaseIniName, string CustomConfig)
+		private static string PerformBasicReplacements(string inString, string baseIniName, string customConfig)
 		{
-			string OutString = InString.Replace("{TYPE}", BaseIniName, StringComparison.Ordinal);
+			string outString = inString.Replace("{TYPE}", baseIniName, StringComparison.Ordinal);
 
-			OutString = OutString.Replace("{APPSETTINGS}", Unreal.ApplicationSettingDirectory.FullName, StringComparison.Ordinal);
-			OutString = OutString.Replace("{USERSETTINGS}", Unreal.UserSettingDirectory.FullName, StringComparison.Ordinal);
+			outString = outString.Replace("{APPSETTINGS}", Unreal.ApplicationSettingDirectory.FullName, StringComparison.Ordinal);
+			outString = outString.Replace("{USERSETTINGS}", Unreal.UserSettingDirectory.FullName, StringComparison.Ordinal);
 
-			DirectoryReference? UserDir = Unreal.UserDirectory;
-			if (UserDir != null)
+			DirectoryReference? userDir = Unreal.UserDirectory;
+			if (userDir != null)
 			{
-				OutString = OutString.Replace("{USER}", UserDir.FullName, StringComparison.Ordinal);
+				outString = outString.Replace("{USER}", userDir.FullName, StringComparison.Ordinal);
 			}
 
-			OutString = OutString.Replace("{CUSTOMCONFIG}", CustomConfig, StringComparison.Ordinal);
+			outString = outString.Replace("{CUSTOMCONFIG}", customConfig, StringComparison.Ordinal);
 
-			return OutString;
+			return outString;
 		}
 
-		private static string? PerformExpansionReplacements(ConfigLayerExpansion Expansion, string InString)
+		private static string? PerformExpansionReplacements(ConfigLayerExpansion expansion, string inString)
 		{
 			// if there's replacement to do, the output is just the output
-			if (Expansion.Before1 == null)
+			if (expansion.Before1 == null)
 			{
-				return InString;
+				return inString;
 			}
 
 			// if nothing to replace, then skip it entirely
-			if (!InString.Contains(Expansion.Before1, StringComparison.Ordinal) && (Expansion.Before2 == null || !InString.Contains(Expansion.Before2, StringComparison.Ordinal)))
+			if (!inString.Contains(expansion.Before1, StringComparison.Ordinal) && (expansion.Before2 == null || !inString.Contains(expansion.Before2, StringComparison.Ordinal)))
 			{
 				return null;
 			}
 
 			// replace the directory bits
-			string OutString = InString.Replace(Expansion.Before1, Expansion.After1, StringComparison.Ordinal);
-			if (Expansion.Before2 != null)
+			string outString = inString.Replace(expansion.Before1, expansion.After1, StringComparison.Ordinal);
+			if (expansion.Before2 != null)
 			{
-				OutString = OutString.Replace(Expansion.Before2, Expansion.After2, StringComparison.Ordinal);
+				outString = outString.Replace(expansion.Before2, expansion.After2, StringComparison.Ordinal);
 			}
-			return OutString;
+			return outString;
 		}
 
-		private static string PerformFinalExpansions(string InString, string PlatformName, DirectoryReference? ProjectDir)
+		private static string PerformFinalExpansions(string inString, string platformName, DirectoryReference? projectDir)
 		{
-			string PlatformExtensionEngineConfigDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Platforms", PlatformName).FullName;
+			string platformExtensionEngineConfigDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Platforms", platformName).FullName;
 
-			string OutString = InString.Replace("{ENGINE}", Unreal.EngineDirectory.FullName, StringComparison.Ordinal);
-			OutString = OutString.Replace("{EXTENGINE}", PlatformExtensionEngineConfigDir, StringComparison.Ordinal);
-			OutString = OutString.Replace("{PLATFORM}", PlatformName, StringComparison.Ordinal);
+			string outString = inString.Replace("{ENGINE}", Unreal.EngineDirectory.FullName, StringComparison.Ordinal);
+			outString = outString.Replace("{EXTENGINE}", platformExtensionEngineConfigDir, StringComparison.Ordinal);
+			outString = outString.Replace("{PLATFORM}", platformName, StringComparison.Ordinal);
 
-			if (ProjectDir != null)
+			if (projectDir != null)
 			{
-				DirectoryReference NFLDir;
-				DirectoryReference NRDir;
-				DirectoryReference LADir;
-				string OptionalSubDir = "";
+				DirectoryReference nflDir;
+				DirectoryReference nrDir;
+				DirectoryReference laDir;
+				string optionalSubDir = "";
 
-				if (ProjectDir.IsUnderDirectory(Unreal.EngineDirectory))
+				if (projectDir.IsUnderDirectory(Unreal.EngineDirectory))
 				{
-					OptionalSubDir = ProjectDir.MakeRelativeTo(Unreal.EngineDirectory) + "/";
-					NFLDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Restricted/NotForLicensees");
-					NRDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Restricted/NoRedist");
-					LADir = DirectoryReference.Combine(Unreal.EngineDirectory, "Restricted/LimitedAccess");
+					optionalSubDir = projectDir.MakeRelativeTo(Unreal.EngineDirectory) + "/";
+					nflDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Restricted/NotForLicensees");
+					nrDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Restricted/NoRedist");
+					laDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Restricted/LimitedAccess");
 				}
 				else
 				{
-					NFLDir = DirectoryReference.Combine(ProjectDir, "Restricted/NotForLicensees");
-					NRDir = DirectoryReference.Combine(ProjectDir, "Restricted/NoRedist");
-					LADir = DirectoryReference.Combine(ProjectDir, "Restricted/LimitedAccess");
+					nflDir = DirectoryReference.Combine(projectDir, "Restricted/NotForLicensees");
+					nrDir = DirectoryReference.Combine(projectDir, "Restricted/NoRedist");
+					laDir = DirectoryReference.Combine(projectDir, "Restricted/LimitedAccess");
 				}
 
-				if (ProjectDir.IsUnderDirectory(NFLDir))
+				if (projectDir.IsUnderDirectory(nflDir))
 				{
-					OptionalSubDir = ProjectDir.MakeRelativeTo(NFLDir) + "/";
+					optionalSubDir = projectDir.MakeRelativeTo(nflDir) + "/";
 				}
-				else if (ProjectDir.IsUnderDirectory(NRDir))
+				else if (projectDir.IsUnderDirectory(nrDir))
 				{
-					OptionalSubDir = ProjectDir.MakeRelativeTo(NRDir) + "/";
+					optionalSubDir = projectDir.MakeRelativeTo(nrDir) + "/";
 				}
-				else if (ProjectDir.IsUnderDirectory(LADir))
+				else if (projectDir.IsUnderDirectory(laDir))
 				{
-					OptionalSubDir = ProjectDir.MakeRelativeTo(LADir) + "/";
+					optionalSubDir = projectDir.MakeRelativeTo(laDir) + "/";
 				}
 
-				string PlatformExtensionProjectConfigDir = DirectoryReference.Combine(ProjectDir, "Platforms", PlatformName).FullName;
+				string platformExtensionProjectConfigDir = DirectoryReference.Combine(projectDir, "Platforms", platformName).FullName;
 
-				OutString = OutString.Replace("{PROJECT}", ProjectDir.FullName, StringComparison.Ordinal);
-				OutString = OutString.Replace("{EXTPROJECT}", PlatformExtensionProjectConfigDir, StringComparison.Ordinal);
-				OutString = OutString.Replace("{RESTRICTEDPROJECT_NFL}", NFLDir.FullName, StringComparison.Ordinal);
-				OutString = OutString.Replace("{RESTRICTEDPROJECT_NR}", NRDir.FullName, StringComparison.Ordinal);
-				OutString = OutString.Replace("{RESTRICTEDPROJECT_LA}", LADir.FullName, StringComparison.Ordinal);
-				OutString = OutString.Replace("{OPT_SUBDIR}", OptionalSubDir, StringComparison.Ordinal);
+				outString = outString.Replace("{PROJECT}", projectDir.FullName, StringComparison.Ordinal);
+				outString = outString.Replace("{EXTPROJECT}", platformExtensionProjectConfigDir, StringComparison.Ordinal);
+				outString = outString.Replace("{RESTRICTEDPROJECT_NFL}", nflDir.FullName, StringComparison.Ordinal);
+				outString = outString.Replace("{RESTRICTEDPROJECT_NR}", nrDir.FullName, StringComparison.Ordinal);
+				outString = outString.Replace("{RESTRICTEDPROJECT_LA}", laDir.FullName, StringComparison.Ordinal);
+				outString = outString.Replace("{OPT_SUBDIR}", optionalSubDir, StringComparison.Ordinal);
 
 			}
 
-			return OutString;
+			return outString;
 		}
 
 		/// <summary>
@@ -1174,52 +1174,52 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static IEnumerable<FileReference> EnumerateConfigFileLocations(ConfigHierarchyType Type, DirectoryReference? ProjectDir, UnrealTargetPlatform Platform, string CustomConfig, TargetType? IncludePluginsForTargetType)
 		{
-			string BaseIniName = Enum.GetName(typeof(ConfigHierarchyType), Type) ?? String.Empty;
-			string PlatformName = GetIniPlatformName(Platform);
-			List<DirectoryReference> PluginDirs = [];
-			List<DirectoryReference> PluginPlatformExtDirs = [];
+			string baseIniName = Enum.GetName(typeof(ConfigHierarchyType), Type) ?? String.Empty;
+			string platformName = GetIniPlatformName(Platform);
+			List<DirectoryReference> pluginDirs = [];
+			List<DirectoryReference> pluginPlatformExtDirs = [];
 
 			if (IncludePluginsForTargetType.HasValue)
 			{
-				ProjectDescriptor? Project = null;
+				ProjectDescriptor? project = null;
 				if (ProjectDir != null)
 				{
-					Project = ProjectDescriptor.FromDirectory(ProjectDir);
+					project = ProjectDescriptor.FromDirectory(ProjectDir);
 				}
-				List<PluginInfo> AllPLugins = Plugins.ReadAvailablePlugins(Unreal.EngineDirectory, ProjectDir, null);
-				foreach (PluginInfo Plugin in AllPLugins)
+				List<PluginInfo> allPLugins = Plugins.ReadAvailablePlugins(Unreal.EngineDirectory, ProjectDir, null);
+				foreach (PluginInfo plugin in allPLugins)
 				{
-					if (Plugins.IsPluginEnabledForTarget(Plugin, Project, Platform, UnrealTargetConfiguration.Development, IncludePluginsForTargetType.Value))
+					if (Plugins.IsPluginEnabledForTarget(plugin, project, Platform, UnrealTargetConfiguration.Development, IncludePluginsForTargetType.Value))
 					{
-						PluginDirs.Add(Plugin.Directory);
-						foreach (FileReference ChildPlugin in Plugin.ChildFiles)
+						pluginDirs.Add(plugin.Directory);
+						foreach (FileReference childPlugin in plugin.ChildFiles)
 						{
 							// only look at a child plugin for a platform we are enumerating (ie, it is in a /PlatformName/ subdir), but always look in Restricted folders
-							if (ChildPlugin.ContainsName("Platforms", 0))
+							if (childPlugin.ContainsName("Platforms", 0))
 							{
-								if (ChildPlugin.ContainsName(PlatformName, 0))
+								if (childPlugin.ContainsName(platformName, 0))
 								{
-									PluginPlatformExtDirs.Add(ChildPlugin.Directory);
+									pluginPlatformExtDirs.Add(childPlugin.Directory);
 								}
 							}
 							else
 							{
-								PluginDirs.Add(ChildPlugin.Directory);
+								pluginDirs.Add(childPlugin.Directory);
 							}
 						}
 					}
 				}
 			}
 
-			foreach (string Layer in ConfigLayers)
+			foreach (string layer in s_configLayers)
 			{
-				bool bHasPlatformTag = Layer.Contains("{PLATFORM}", StringComparison.Ordinal);
-				bool bHasProjectTag = Layer.Contains("{PROJECT}", StringComparison.Ordinal);
-				bool bHasUserTag = Layer.Contains("{USER}", StringComparison.Ordinal);
-				bool bHasCustomConfigTag = Layer.Contains("{CUSTOMCONFIG}", StringComparison.Ordinal);
+				bool bHasPlatformTag = layer.Contains("{PLATFORM}", StringComparison.Ordinal);
+				bool bHasProjectTag = layer.Contains("{PROJECT}", StringComparison.Ordinal);
+				bool bHasUserTag = layer.Contains("{USER}", StringComparison.Ordinal);
+				bool bHasCustomConfigTag = layer.Contains("{CUSTOMCONFIG}", StringComparison.Ordinal);
 
 				// skip certain layers if we are platform-less, project-less, or userdir-less
-				if ((bHasPlatformTag && PlatformName == "None") ||
+				if ((bHasPlatformTag && platformName == "None") ||
 					(bHasProjectTag && ProjectDir == null) ||
 					(bHasUserTag && Unreal.UserSettingDirectory == null) ||
 					(bHasCustomConfigTag && String.IsNullOrEmpty(CustomConfig)))
@@ -1227,18 +1227,18 @@ namespace UnrealBuildTool
 					continue;
 				}
 
-				string LayerPath = PerformBasicReplacements(Layer, BaseIniName, CustomConfig);
+				string layerPath = PerformBasicReplacements(layer, baseIniName, CustomConfig);
 
 				// we only expand engine/project inis
-				if (Layer.Contains("{ENGINE}", StringComparison.Ordinal) || Layer.Contains("{PROJECT}", StringComparison.Ordinal))
+				if (layer.Contains("{ENGINE}", StringComparison.Ordinal) || layer.Contains("{PROJECT}", StringComparison.Ordinal))
 				{
-					foreach (ConfigLayerExpansion Expansion in ConfigLayerExpansions)
+					foreach (ConfigLayerExpansion expansion in s_configLayerExpansions)
 					{
 						// expansion replacements
-						string? ExpandedPath = PerformExpansionReplacements(Expansion, LayerPath);
+						string? expandedPath = PerformExpansionReplacements(expansion, layerPath);
 
 						// if nothing was replaced, then skip it, as it won't change anything
-						if (ExpandedPath == null)
+						if (expandedPath == null)
 						{
 							continue;
 						}
@@ -1246,48 +1246,48 @@ namespace UnrealBuildTool
 						// now go up the ini parent chain
 						if (bHasPlatformTag)
 						{
-							DataDrivenPlatformInfo.ConfigDataDrivenPlatformInfo? Info = DataDrivenPlatformInfo.GetDataDrivenInfoForPlatform(PlatformName);
-							if (Info != null && Info.IniParentChain != null)
+							DataDrivenPlatformInfo.ConfigDataDrivenPlatformInfo? info = DataDrivenPlatformInfo.GetDataDrivenInfoForPlatform(platformName);
+							if (info != null && info.IniParentChain != null)
 							{
 								// the IniParentChain
-								foreach (string ParentPlatform in Info.IniParentChain)
+								foreach (string parentPlatform in info.IniParentChain)
 								{
 									// @note: We are using the ParentPlatform as both PlatformExtensionName _and_ IniPlatformName. This is because the parent
 									// may not even exist as a UnrealTargetPlatform, and all we have is a string to look up, and it would just get the same
 									// string back, if we did look it up. This could become an issue if Win64 becomes a PlatformExtension, and wants to have 
 									// a parent Platform, of ... something. This is likely to never be an issue, but leaving this note here just in case.
-									yield return new FileReference(PerformFinalExpansions(ExpandedPath, ParentPlatform, ProjectDir));
+									yield return new FileReference(PerformFinalExpansions(expandedPath, parentPlatform, ProjectDir));
 								}
 							}
 							// always yield the active platform last 
-							yield return new FileReference(PerformFinalExpansions(ExpandedPath, PlatformName, ProjectDir));
+							yield return new FileReference(PerformFinalExpansions(expandedPath, platformName, ProjectDir));
 						}
 						else
 						{
-							yield return new FileReference(PerformFinalExpansions(ExpandedPath, "", ProjectDir));
+							yield return new FileReference(PerformFinalExpansions(expandedPath, "", ProjectDir));
 						}
 					}
 				}
 				else
 				{
-					yield return new FileReference(LayerPath);
+					yield return new FileReference(layerPath);
 				}
 			}
 
-			foreach (DirectoryReference PluginDir in PluginDirs)
+			foreach (DirectoryReference pluginDir in pluginDirs)
 			{
-				yield return FileReference.Combine(PluginDir, "Config", $"{Type}.ini");
-				yield return FileReference.Combine(PluginDir, "Config", PlatformName, $"{PlatformName}{Type}.ini");
+				yield return FileReference.Combine(pluginDir, "Config", $"{Type}.ini");
+				yield return FileReference.Combine(pluginDir, "Config", platformName, $"{platformName}{Type}.ini");
 			}
-			foreach (DirectoryReference PluginDir in PluginPlatformExtDirs)
+			foreach (DirectoryReference pluginDir in pluginPlatformExtDirs)
 			{
-				yield return FileReference.Combine(PluginDir, "Config", $"{PlatformName}{Type}.ini");
+				yield return FileReference.Combine(pluginDir, "Config", $"{platformName}{Type}.ini");
 			}
 
 			// Find all the generated config files
-			foreach (FileReference GeneratedConfigFile in EnumerateGeneratedConfigFileLocations(Type, ProjectDir, Platform))
+			foreach (FileReference generatedConfigFile in EnumerateGeneratedConfigFileLocations(Type, ProjectDir, Platform))
 			{
-				yield return GeneratedConfigFile;
+				yield return generatedConfigFile;
 			}
 		}
 
@@ -1296,21 +1296,21 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static IEnumerable<FileReference> EnumerateGeneratedConfigFileLocations(ConfigHierarchyType Type, DirectoryReference? ProjectDir, UnrealTargetPlatform Platform)
 		{
-			string BaseIniName = Enum.GetName(typeof(ConfigHierarchyType), Type)!;
-			string PlatformName = GetIniPlatformName(Platform);
+			string baseIniName = Enum.GetName(typeof(ConfigHierarchyType), Type)!;
+			string platformName = GetIniPlatformName(Platform);
 
 			// Get the generated config file too. EditorSettings overrides this from 
 			if (Type == ConfigHierarchyType.EditorSettings)
 			{
-				yield return FileReference.Combine(GetGameAgnosticSavedDir(), "Config", PlatformName + "Editor", BaseIniName + ".ini");
+				yield return FileReference.Combine(GetGameAgnosticSavedDir(), "Config", platformName + "Editor", baseIniName + ".ini");
 			}
 			else if (Type == ConfigHierarchyType.EditorPerProjectUserSettings)
 			{
-				yield return FileReference.Combine(GetGeneratedConfigDir(ProjectDir), PlatformName + "Editor", BaseIniName + ".ini");
+				yield return FileReference.Combine(GetGeneratedConfigDir(ProjectDir), platformName + "Editor", baseIniName + ".ini");
 			}
 			else
 			{
-				yield return FileReference.Combine(GetGeneratedConfigDir(ProjectDir), PlatformName, BaseIniName + ".ini");
+				yield return FileReference.Combine(GetGeneratedConfigDir(ProjectDir), platformName, baseIniName + ".ini");
 			}
 		}
 
@@ -1338,10 +1338,10 @@ namespace UnrealBuildTool
 		{
 			if (Unreal.IsEngineInstalled())
 			{
-				DirectoryReference? UserSettingDir = Unreal.UserSettingDirectory;
-				if (UserSettingDir != null)
+				DirectoryReference? userSettingDir = Unreal.UserSettingDirectory;
+				if (userSettingDir != null)
 				{
-					return DirectoryReference.Combine(UserSettingDir, "UnrealEngine", String.Format("{0}.{1}", ReadOnlyBuildVersion.Current.MajorVersion, ReadOnlyBuildVersion.Current.MinorVersion), "Saved");
+					return DirectoryReference.Combine(userSettingDir, "UnrealEngine", String.Format("{0}.{1}", ReadOnlyBuildVersion.Current.MajorVersion, ReadOnlyBuildVersion.Current.MinorVersion), "Saved");
 				}
 			}
 			return DirectoryReference.Combine(Unreal.EngineDirectory, "Saved");
@@ -1375,10 +1375,10 @@ namespace UnrealBuildTool
 		/// <returns>The value retrieved from the struct ('My Value' in this example), or null if anything was not found</returns>
 		public string? GetStructEntryForSetting(string Section, string Setting, string Property)
 		{
-			string ConfigEntry;
-			if (GetString(Section, Setting, out ConfigEntry))
+			string configEntry;
+			if (GetString(Section, Setting, out configEntry))
 			{
-				return GetStructEntry(ConfigEntry, Property, false);
+				return GetStructEntry(configEntry, Property, false);
 			}
 			return null;
 		}
@@ -1393,31 +1393,31 @@ namespace UnrealBuildTool
 		/// <returns>The value retrieved from the struct ('My Value' in this example), or null if anything was not found</returns>
 		public static string? GetStructEntry(string Input, string Property, bool bIsArrayProperty)
 		{
-			string PrimaryRegex;
-			string? AltRegex = null;
+			string primaryRegex;
+			string? altRegex = null;
 			if (bIsArrayProperty)
 			{
-				PrimaryRegex = String.Format("{0}\\s*=\\s*\\((.*?)\\)", Property);
+				primaryRegex = String.Format("{0}\\s*=\\s*\\((.*?)\\)", Property);
 			}
 			else
 			{
 				// handle quoted strings, allowing for escaped quotation marks (basically doing " followed by whatever, until we see a quote that was not proceeded by a \, and gather the whole mess in an outer group)
-				PrimaryRegex = String.Format("{0}\\s*=\\s*\"((.*?)[^\\\\])\"", Property);
+				primaryRegex = String.Format("{0}\\s*=\\s*\"((.*?)[^\\\\])\"", Property);
 				// when no quotes, we skip over whitespace, and we end when we see whitespace, a comma or a ). This will handle (Ip = 192.168.0.1 , Name=....) , and return only '192.168.0.1'
-				AltRegex = String.Format("{0}\\s*=\\s*(.*?)[\\s,\\)]", Property);
+				altRegex = String.Format("{0}\\s*=\\s*(.*?)[\\s,\\)]", Property);
 			}
 
 			// attempt to match it!
-			Match Result = Regex.Match(Input, PrimaryRegex);
-			if (!Result.Success && AltRegex != null)
+			Match result = Regex.Match(Input, primaryRegex);
+			if (!result.Success && altRegex != null)
 			{
-				Result = Regex.Match(Input, AltRegex);
+				result = Regex.Match(Input, altRegex);
 			}
 
 			// if we got a success, return the main match value
-			if (Result.Success)
+			if (result.Success)
 			{
-				return Result.Groups[1].Value.ToString();
+				return result.Groups[1].Value.ToString();
 			}
 
 			return null;
@@ -1434,10 +1434,10 @@ namespace UnrealBuildTool
 		/// <returns>The value retrieved from the map ('My Value' in this example), or null if anything was not found</returns>
 		public string? GetMapValueForSetting(string Section, string Setting, string Key)
 		{
-			string ConfigEntry;
-			if (GetString(Section, Setting, out ConfigEntry))
+			string configEntry;
+			if (GetString(Section, Setting, out configEntry))
 			{
-				return GetMapValue(ConfigEntry, Key);
+				return GetMapValue(configEntry, Key);
 			}
 			return null;
 		}
@@ -1452,20 +1452,20 @@ namespace UnrealBuildTool
 		public static string? GetMapValue(string Input, string Key)
 		{
 			// handle quoted strings, allowing for escaped quotation marks (and possibly the key in quotes as well)
-			string PrimaryRegex = String.Format("{0}\"?\\s*,\\s*\"((.*?)[^\\\\])\"", Key);
-			string AltRegex = String.Format("{0}\"?\\s*,\\s*(.*?)[\\s,\\)]", Key);
+			string primaryRegex = String.Format("{0}\"?\\s*,\\s*\"((.*?)[^\\\\])\"", Key);
+			string altRegex = String.Format("{0}\"?\\s*,\\s*(.*?)[\\s,\\)]", Key);
 
 			// attempt to match it!
-			Match Result = Regex.Match(Input, PrimaryRegex);
-			if (!Result.Success && AltRegex != null)
+			Match result = Regex.Match(Input, primaryRegex);
+			if (!result.Success && altRegex != null)
 			{
-				Result = Regex.Match(Input, AltRegex);
+				result = Regex.Match(Input, altRegex);
 			}
 
 			// if we got a success, return the main match value
-			if (Result.Success)
+			if (result.Success)
 			{
-				return Result.Groups[1].Value.ToString();
+				return result.Groups[1].Value.ToString();
 			}
 
 			return null;
@@ -1479,10 +1479,10 @@ namespace UnrealBuildTool
 		/// <returns>Dictionary of struct vars/values</returns>
 		public Dictionary<string, string>? GetStructKeyValuePairsForSetting(string Section, string Setting)
 		{
-			string ConfigEntry;
-			if (GetString(Section, Setting, out ConfigEntry))
+			string configEntry;
+			if (GetString(Section, Setting, out configEntry))
 			{
-				return GetStructKeyValuePairs(ConfigEntry);
+				return GetStructKeyValuePairs(configEntry);
 			}
 			return null;
 		}
@@ -1503,79 +1503,79 @@ namespace UnrealBuildTool
 			// strip ()
 			Input = Input.Substring(1, Input.Length - 2);
 
-			List<string> Props = [];
+			List<string> props = [];
 
-			int TokenStart = 0;
-			int StrLen = Input.Length;
-			while (TokenStart < StrLen)
+			int tokenStart = 0;
+			int strLen = Input.Length;
+			while (tokenStart < strLen)
 			{
 				// get the next location of each special character
-				int NextComma = Input.IndexOf(',', TokenStart);
-				int NextQuote = Input.IndexOf('\"', TokenStart);
+				int nextComma = Input.IndexOf(',', tokenStart);
+				int nextQuote = Input.IndexOf('\"', tokenStart);
 				// comma first? easy
-				if (NextComma != -1 && NextComma < NextQuote)
+				if (nextComma != -1 && nextComma < nextQuote)
 				{
-					Props.Add(Input.Substring(TokenStart, NextComma - TokenStart));
-					TokenStart = NextComma + 1;
+					props.Add(Input.Substring(tokenStart, nextComma - tokenStart));
+					tokenStart = nextComma + 1;
 				}
 				// comma but no quotes
-				else if (NextComma != -1 && NextQuote == -1)
+				else if (nextComma != -1 && nextQuote == -1)
 				{
-					Props.Add(Input.Substring(TokenStart, NextComma - TokenStart));
-					TokenStart = NextComma + 1;
+					props.Add(Input.Substring(tokenStart, nextComma - tokenStart));
+					tokenStart = nextComma + 1;
 				}
 				// neither found, use the rest
-				else if (NextComma == -1 && NextQuote == -1)
+				else if (nextComma == -1 && nextQuote == -1)
 				{
-					Props.Add(Input.Substring(TokenStart));
+					props.Add(Input.Substring(tokenStart));
 					break;
 				}
 				// quote first? look for quote after
 				else
 				{
-					NextQuote = Input.IndexOf('\"', NextQuote + 1);
+					nextQuote = Input.IndexOf('\"', nextQuote + 1);
 					// are we at the end?
-					if (NextQuote + 1 == StrLen)
+					if (nextQuote + 1 == strLen)
 					{
 						// use the rest of the string
-						Props.Add(Input.Substring(TokenStart));
+						props.Add(Input.Substring(tokenStart));
 						break;
 					}
 					// it's expected that the following character is a comma, if not, give up
-					if (Input[NextQuote + 1] != ',')
+					if (Input[nextQuote + 1] != ',')
 					{
 						break;
 					}
 					// if next is comma, we are done this token
-					Props.Add(Input.Substring(TokenStart, (NextQuote - TokenStart) + 1));
+					props.Add(Input.Substring(tokenStart, (nextQuote - tokenStart) + 1));
 					// skip over the quote and following commma
-					TokenStart = NextQuote + 2;
+					tokenStart = nextQuote + 2;
 				}
 			}
 
 			// now make a dictionary from the properties
-			Dictionary<string, string> KeyValues = [];
-			foreach (string AProp in Props)
+			Dictionary<string, string> keyValues = [];
+			foreach (string aProp in props)
 			{
-				string Prop = AProp.Trim(" \t".ToCharArray());
+				string prop = aProp.Trim(" \t".ToCharArray());
 				// find the first = (UE properties can't have an equal sign, so it's valid to do)
-				int Equals = Prop.IndexOf('=', StringComparison.Ordinal);
+				int equals = prop.IndexOf('=', StringComparison.Ordinal);
 				// we must have one
-				if (Equals == -1)
+				if (equals == -1)
 				{
 					continue;
 				}
 
-				string Key = Prop.Substring(0, Equals);
-				string Value = Prop.Substring(Equals + 1);
+				string key = prop.Substring(0, equals);
+				string value = prop.Substring(equals + 1);
 				// trim off any quotes around the entire value
-				Value = Value.Trim(" \"".ToCharArray());
-				Key = Key.Trim(" ".ToCharArray());
-				KeyValues.Add(Key, Value);
+				value = value.Trim(" \"".ToCharArray());
+				key = key.Trim(" ".ToCharArray());
+				keyValues.Add(key, value);
 			}
 
 			// convert to array type
-			return KeyValues;
+			return keyValues;
 		}
 
 		#endregion

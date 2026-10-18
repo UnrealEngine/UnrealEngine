@@ -17,16 +17,16 @@ namespace UnrealBuildTool
 		/// Whether Android Game Development Extension is installed in the system. See https://developer.android.com/games/agde for more details.
 		/// May be disabled by using -noagde on commandline
 		/// </summary>
-		private bool AGDEInstalled => AGDEInstalledTask.Result;
+		private bool AGDEInstalled => _agdeInstalledTask.Result;
 
-		private readonly Task<bool> AGDEInstalledTask;
+		private readonly Task<bool> _agdeInstalledTask;
 
-		public AndroidProjectGenerator(CommandLineArguments Arguments, ILogger Logger)
-			: base(Logger)
+		public AndroidProjectGenerator(CommandLineArguments arguments, ILogger logger)
+			: base(logger)
 		{
-			AGDEInstalledTask = Task.Run(() =>
+			_agdeInstalledTask = Task.Run(() =>
 			{
-				if (OperatingSystem.IsWindows() && !Arguments.HasOption("-noagde"))
+				if (OperatingSystem.IsWindows() && !arguments.HasOption("-noagde"))
 				{
 					if (Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\WOW6432Node\Google\AndroidGameDevelopmentExtension")?.ValueCount > 0)
 					{
@@ -59,7 +59,7 @@ namespace UnrealBuildTool
 					}
 					catch (Exception ex)
 					{
-						Logger.LogInformation("Failed to identify AGDE installation status: {Message}", ex.Message);
+						logger.LogInformation("Failed to identify AGDE installation status: {Message}", ex.Message);
 					}
 				}
 				return false;
@@ -84,15 +84,15 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		public override string GetVisualStudioPlatformName(VSSettings InVSSettings)
 		{
-			string PlatformName = InVSSettings.Platform.ToString();
+			string platformName = InVSSettings.Platform.ToString();
 
 			if (InVSSettings.Platform == UnrealTargetPlatform.Android && AGDEInstalled)
 			{
 				string longAbi = GetLongAbi(InVSSettings);
-				PlatformName = $"Android-{longAbi}";
+				platformName = $"Android-{longAbi}";
 			}
 
-			return PlatformName;
+			return platformName;
 		}
 
 		/// <inheritdoc/>
@@ -104,43 +104,43 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private static string GetShortAbi(VSSettings InVSSettings)
+		private static string GetShortAbi(VSSettings inVSSettings)
 		{
-			if (InVSSettings.Architecture == null)
+			if (inVSSettings.Architecture == null)
 			{
 				throw new BuildException("Architecture cannot be null");
 			}
-			else if (InVSSettings.Architecture == UnrealArch.Arm64)
+			else if (inVSSettings.Architecture == UnrealArch.Arm64)
 			{
 				return "arm64";
 			}
-			else if (InVSSettings.Architecture == UnrealArch.X64)
+			else if (inVSSettings.Architecture == UnrealArch.X64)
 			{
 				return "x64";
 			}
 			else
 			{
-				throw new BuildException($"Unexpected architecture: {InVSSettings.Architecture}");
+				throw new BuildException($"Unexpected architecture: {inVSSettings.Architecture}");
 			}
 		}
 
-		private static string GetLongAbi(VSSettings InVSSettings)
+		private static string GetLongAbi(VSSettings inVSSettings)
 		{
-			if (InVSSettings.Architecture == null)
+			if (inVSSettings.Architecture == null)
 			{
 				throw new BuildException("Architecture cannot be null");
 			}
-			else if (InVSSettings.Architecture == UnrealArch.Arm64)
+			else if (inVSSettings.Architecture == UnrealArch.Arm64)
 			{
 				return "arm64-v8a";
 			}
-			else if (InVSSettings.Architecture == UnrealArch.X64)
+			else if (inVSSettings.Architecture == UnrealArch.X64)
 			{
 				return "x86_64";
 			}
 			else
 			{
-				throw new BuildException($"Unexpected architecture: {InVSSettings.Architecture}");
+				throw new BuildException($"Unexpected architecture: {inVSSettings.Architecture}");
 			}
 		}
 
@@ -193,11 +193,11 @@ namespace UnrealBuildTool
 				StringBuilder Out = new();
 				Out.AppendLine("  <PropertyGroup " + InConditionString + ">");
 
-				Dictionary<DirectoryReference, DirectoryReference> SourceFileMap = ProjectFileGenerator.GenerateSourceMap(InTargetRules, InTargetRules.ProjectFile);
+				Dictionary<DirectoryReference, DirectoryReference> sourceFileMap = ProjectFileGenerator.GenerateSourceMap(InTargetRules, InTargetRules.ProjectFile);
 				Out.Append("    <AndroidLldbStartupCommands>");
 				Out.Append($"command script import \"{Path.Combine(Unreal.EngineDirectory.FullName, "Extras", "LLDBDataFormatters", "UEDataFormatters_2ByteChars.py")}\";");
-				Out.AppendJoin(';', SourceFileMap.Select(from_to => $"setting append target.source-map {from_to.Key} {from_to.Value}"));
-				Out.Append(SourceFileMap.Any() ? ";" : "");
+				Out.AppendJoin(';', sourceFileMap.Select(from_to => $"setting append target.source-map {from_to.Key} {from_to.Value}"));
+				Out.Append(sourceFileMap.Any() ? ";" : "");
 				Out.AppendLine($"$(AndroidLldbStartupCommands)</AndroidLldbStartupCommands>");
 				VCUserFileSettings.PatchProperty("AndroidLldbStartupCommands");
 
@@ -206,8 +206,8 @@ namespace UnrealBuildTool
 					// It's critical to have AndroidDebugTarget here and for it to be before properties that use it (e.g. AndroidPostApkInstallCommands), otherwise MSBuild will evaluate it to empty string.
 					Out.AppendLine("    <AndroidDebugTarget></AndroidDebugTarget>");
 
-					string UatPath = Path.Combine(Unreal.RootDirectory.FullName, "Engine", "Build", "BatchFiles", "RunUAT.bat");
-					string ShortAbi = GetShortAbi(InVSSettings);
+					string uatPath = Path.Combine(Unreal.RootDirectory.FullName, "Engine", "Build", "BatchFiles", "RunUAT.bat");
+					string shortAbi = GetShortAbi(InVSSettings);
 
 					// AGDE specifies current debug target in AndroidDebugTarget property in a form of "model:serial:arch".
 					// AndroidDebugTarget is a special property and needs to be evaluated in-line. And the push script needs the device serial as first argument to push to the correct device. 
@@ -216,20 +216,20 @@ namespace UnrealBuildTool
 					// so regardless of what value it has, Split(':')[1] will never throw an exception.
 					if (UProjectPath.Length > 0)
 					{
-						string ClientParam = InTargetRules.Type == TargetRules.TargetType.Client ? "-client" : "";
-						string GetTargetDeviceSerial = "$([System.String]::Concat($(AndroidDebugTarget), \"::\").Split(':')[1])";
+						string clientParam = InTargetRules.Type == TargetRules.TargetType.Client ? "-client" : "";
+						string getTargetDeviceSerial = "$([System.String]::Concat($(AndroidDebugTarget), \"::\").Split(':')[1])";
 						Out.AppendLine(
-							$"    <AndroidPostApkInstallCommands>CALL \"{UatPath}\" BuildCookRun -project=\"{UProjectPath.Replace("\"", "", StringComparison.Ordinal)}\" -FastIterate -FromMsBuild {ClientParam} -skipbuild -skipcook -skipstage -deploy -config={InVSSettings.Configuration} -platform={InVSSettings.Platform} -clientarchitecture={ShortAbi} -device=\"{GetTargetDeviceSerial}\";$(AndroidPostApkInstallCommands)</AndroidPostApkInstallCommands>");
+							$"    <AndroidPostApkInstallCommands>CALL \"{uatPath}\" BuildCookRun -project=\"{UProjectPath.Replace("\"", "", StringComparison.Ordinal)}\" -FastIterate -FromMsBuild {clientParam} -skipbuild -skipcook -skipstage -deploy -config={InVSSettings.Configuration} -platform={InVSSettings.Platform} -clientarchitecture={shortAbi} -device=\"{getTargetDeviceSerial}\";$(AndroidPostApkInstallCommands)</AndroidPostApkInstallCommands>");
 					}
 					else
 					{
 						// UAT deploy can only be called with a project file. Fallback to Push_..._so.bat script
-						string PushSOScript = Path.Combine(
+						string pushSOScript = Path.Combine(
 							Path.GetDirectoryName(NMakeOutputPath.FullName)!,
-							"Push_" + Path.GetFileNameWithoutExtension(NMakeOutputPath.FullName) + $"-{ShortAbi}_so.bat");
-						string GetTargetDeviceSerial = "$([System.String]::Concat($(AndroidDebugTarget), \"::\").Split(':')[1])";
+							"Push_" + Path.GetFileNameWithoutExtension(NMakeOutputPath.FullName) + $"-{shortAbi}_so.bat");
+						string getTargetDeviceSerial = "$([System.String]::Concat($(AndroidDebugTarget), \"::\").Split(':')[1])";
 						Out.AppendLine(
-							$"    <AndroidPostApkInstallCommands>IF EXIST {PushSOScript} {PushSOScript} {GetTargetDeviceSerial};$(AndroidPostApkInstallCommands)</AndroidPostApkInstallCommands>");
+							$"    <AndroidPostApkInstallCommands>IF EXIST {pushSOScript} {pushSOScript} {getTargetDeviceSerial};$(AndroidPostApkInstallCommands)</AndroidPostApkInstallCommands>");
 					}
 
 					// Ensure the following properties are up to date even if .vcxproj.user already exists and are in correct order between each other.
@@ -246,41 +246,41 @@ namespace UnrealBuildTool
 		
 		public override IList<string> GetSystemIncludePaths(UEBuildTarget InTarget)
 		{
-			UnrealArch Architecture = InTarget.Architectures.Architectures.Count >= 1 ? InTarget.Architectures.Architectures[0] : UnrealArch.X64;
-			string NDKArch = UEDeployAndroid.GetNDKArch(Architecture);
-			string NDKTargetTripletName = (NDKArch == "x86_64") ? "x86_64-linux-android" : "aarch64-linux-android";
-			string PlatformNDKHostName = UEDeployAndroid.GetPlatformNDKHostName();
-			string LLVMRoot = Path.Combine(Environment.ExpandEnvironmentVariables("%NDKROOT%"), "toolchains", "llvm", "prebuilt",
-				PlatformNDKHostName);
-			string SysRootInclude = Path.Combine(LLVMRoot, "sysroot", "usr", "include");
+			UnrealArch architecture = InTarget.Architectures.Architectures.Count >= 1 ? InTarget.Architectures.Architectures[0] : UnrealArch.X64;
+			string ndkArch = UEDeployAndroid.GetNDKArch(architecture);
+			string ndkTargetTripletName = (ndkArch == "x86_64") ? "x86_64-linux-android" : "aarch64-linux-android";
+			string platformNDKHostName = UEDeployAndroid.GetPlatformNDKHostName();
+			string llvmRoot = Path.Combine(Environment.ExpandEnvironmentVariables("%NDKROOT%"), "toolchains", "llvm", "prebuilt",
+				platformNDKHostName);
+			string sysRootInclude = Path.Combine(llvmRoot, "sysroot", "usr", "include");
 
-			List<string> Result =
+			List<string> result =
 			[
-				SysRootInclude,
-				Path.Combine(SysRootInclude, "c++", "v1"),
-				Path.Combine(SysRootInclude, NDKTargetTripletName),
+				sysRootInclude,
+				Path.Combine(sysRootInclude, "c++", "v1"),
+				Path.Combine(sysRootInclude, ndkTargetTripletName),
 			];
 
 			try
 			{
-				string VersionFileName = Path.Combine(LLVMRoot, "AndroidVersion.txt");
-				using StreamReader VersionFile = new(VersionFileName);
-				string LibsVersion = VersionFile.ReadLine()!;
-				int MajorVersionIndex = LibsVersion.IndexOf('.', StringComparison.Ordinal);
-				if (MajorVersionIndex != -1)
+				string versionFileName = Path.Combine(llvmRoot, "AndroidVersion.txt");
+				using StreamReader versionFile = new(versionFileName);
+				string libsVersion = versionFile.ReadLine()!;
+				int majorVersionIndex = libsVersion.IndexOf('.', StringComparison.Ordinal);
+				if (majorVersionIndex != -1)
 				{
-					LibsVersion = LibsVersion.Substring(0, MajorVersionIndex);
+					libsVersion = libsVersion.Substring(0, majorVersionIndex);
 				}
 				
-				string ClangIncludePath = Path.Combine(LLVMRoot, "lib", "clang", LibsVersion, "include");
-				Result.Add(ClangIncludePath);
+				string clangIncludePath = Path.Combine(llvmRoot, "lib", "clang", libsVersion, "include");
+				result.Add(clangIncludePath);
 			}
 			catch (Exception e)
 			{
 				Logger.LogWarning(e, "{Message}", e.Message);
 			}
 			
-			return Result;
+			return result;
 		}
 	}
 }

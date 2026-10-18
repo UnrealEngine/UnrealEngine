@@ -14,11 +14,11 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public XcodeSourceFile(FileReference InitFilePath, DirectoryReference? InitRelativeBaseFolder, string? FileRefGuid = null)
-			: base(InitFilePath, InitRelativeBaseFolder)
+		public XcodeSourceFile(FileReference initFilePath, DirectoryReference? initRelativeBaseFolder, string? fileRefGuid = null)
+			: base(initFilePath, initRelativeBaseFolder)
 		{
 			FileGuid = XcodeProjectFileGenerator.MakeXcodeGuid();
-			this.FileRefGuid = FileRefGuid ?? XcodeProjectFileGenerator.MakeXcodeGuid();
+			FileRefGuid = fileRefGuid ?? XcodeProjectFileGenerator.MakeXcodeGuid();
 		}
 
 		/// <summary>
@@ -30,10 +30,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			private set;
 		}
 
-		public void ReplaceGuids(string NewFileGuid, string NewFileRefGuid)
+		public void ReplaceGuids(string newFileGuid, string newFileRefGuid)
 		{
-			FileGuid = NewFileGuid;
-			FileRefGuid = NewFileRefGuid;
+			FileGuid = newFileGuid;
+			FileRefGuid = newFileRefGuid;
 		}
 
 		/// <summary>
@@ -51,24 +51,24 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 	/// </summary>
 	internal class XcodeFileGroup
 	{
-		public XcodeFileGroup(string InName, string InPath, bool InIsReference)
+		public XcodeFileGroup(string inName, string inPath, bool inIsReference)
 		{
-			GroupName = InName;
-			GroupPath = InPath;
+			GroupName = inName;
+			GroupPath = inPath;
 			GroupGuid = XcodeProjectFileGenerator.MakeXcodeGuid();
-			bIsReference = InIsReference;
+			bIsReference = inIsReference;
 		}
 
-		public XcodeFileGroup(XcodeFileGroup Other)
+		public XcodeFileGroup(XcodeFileGroup other)
 		{
-			GroupName = Other.GroupName;
-			GroupPath = Other.GroupPath;
-			GroupGuid = Other.GroupGuid;
-			bIsReference = Other.bIsReference;
-			Files.AddRange(Other.Files);
-			foreach (string Key in Other.Children.Keys)
+			GroupName = other.GroupName;
+			GroupPath = other.GroupPath;
+			GroupGuid = other.GroupGuid;
+			bIsReference = other.bIsReference;
+			Files.AddRange(other.Files);
+			foreach (string key in other.Children.Keys)
 			{
-				Children.Add(Key, new XcodeFileGroup(Other.Children[Key]));
+				Children.Add(key, new XcodeFileGroup(other.Children[key]));
 			}
 		}
 
@@ -85,33 +85,33 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public string Name;
 		public string Guid;
 		public FileReference FileRef;
-		internal StringBuilder Text;
+		internal StringBuilder _text;
 
-		public XcconfigFile(DirectoryReference XcodeProjectDirectory, UnrealTargetPlatform? Platform, string ConfigName)
+		public XcconfigFile(DirectoryReference xcodeProjectDirectory, UnrealTargetPlatform? platform, string configName)
 		{
-			Name = ConfigName;
-			FileRef = FileReference.Combine(XcodeProjectDirectory, "Xcconfigs" + (Platform == null ? "" : Platform.ToString()), $"{ConfigName}.xcconfig");
+			Name = configName;
+			FileRef = FileReference.Combine(xcodeProjectDirectory, "Xcconfigs" + (platform == null ? "" : platform.ToString()), $"{configName}.xcconfig");
 			Guid = XcodeProjectFileGenerator.MakeXcodeGuid();
-			Text = new StringBuilder();
+			_text = new StringBuilder();
 		}
 
-		public void AppendLine(string Line)
+		public void AppendLine(string line)
 		{
-			Text.Append(Line);
-			Text.Append(ProjectFileGenerator.NewLine);
+			_text.Append(line);
+			_text.Append(ProjectFileGenerator.NewLine);
 		}
 
 		public void Write()
 		{
 			// write the file to disk
 			DirectoryReference.CreateDirectory(FileRef.Directory);
-			FileReference.WriteAllTextIfDifferent(FileRef, Text.ToString());
+			FileReference.WriteAllTextIfDifferent(FileRef, _text.ToString());
 		}
 	}
 
 	class XcodeFileCollection
 	{
-		static readonly string[] ResourceExtensions =
+		static readonly string[] s_resourceExtensions =
 		[
 			".xcassets",
 			".storyboardc",
@@ -131,7 +131,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			"",
 		];
 
-		static readonly string[] SourceCodeExtensions =
+		static readonly string[] s_sourceCodeExtensions =
 		[
 			".c",
 			".cc",
@@ -141,7 +141,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			".mm",
 		];
 
-		static readonly Dictionary<string, string> FileTypeMap = new()
+		static readonly Dictionary<string, string> s_fileTypeMap = new()
 		{
 			{ ".c", "sourcecode.c.objc" },
 			{ ".m", "sourcecode.c.objc" },
@@ -179,7 +179,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		}
 
 		// we need relative paths, so this is the directory that paths are relative to
-		private readonly DirectoryReference ProjectDirectory;
+		private readonly DirectoryReference _projectDirectory;
 
 		// the location of the uproject file, or the engine directory for non-uproject projects
 		public DirectoryReference RootDirectory;
@@ -187,117 +187,117 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public string MainGroupGuid = "";
 		//public string ProductRefGroupGuid = XcodeProjectFileGenerator.MakeXcodeGuid();
 
-		internal Dictionary<string, XcodeFileGroup> Groups = [];
-		internal Dictionary<XcodeSourceFile, Dictionary<UnrealTargetPlatform, FileReference>> BuildableFilesToResponseFile = [];
-		internal List<Tuple<XcodeSourceFile, string>> BuildableResourceFiles = [];
-		internal List<XcodeSourceFile> AllFiles = [];
+		internal Dictionary<string, XcodeFileGroup> _groups = [];
+		internal Dictionary<XcodeSourceFile, Dictionary<UnrealTargetPlatform, FileReference>> _buildableFilesToResponseFile = [];
+		internal List<Tuple<XcodeSourceFile, string>> _buildableResourceFiles = [];
+		internal List<XcodeSourceFile> _allFiles = [];
 
-		private readonly List<ManualFileReference> ManualFiles = [];
-		private readonly Dictionary<string, string> GuidsForGroups = [];
+		private readonly List<ManualFileReference> _manualFiles = [];
+		private readonly Dictionary<string, string> _guidsForGroups = [];
 
-		public XcodeFileCollection(XcodeProjectFile ProjectFile)
+		public XcodeFileCollection(XcodeProjectFile projectFile)
 		{
-			ProjectDirectory = ProjectFile.ProjectFilePath.Directory;
+			_projectDirectory = projectFile.ProjectFilePath.Directory;
 			RootDirectory = Unreal.EngineDirectory;
-			SetUProjectLocation(ProjectFile.UnrealData.UProjectFileLocation);
+			SetUProjectLocation(projectFile.UnrealData.UProjectFileLocation);
 		}
 
-		public XcodeFileCollection(XcodeFileCollection Other)
+		public XcodeFileCollection(XcodeFileCollection other)
 		{
-			ProjectDirectory = Other.ProjectDirectory;
-			RootDirectory = Other.RootDirectory;
-			MainGroupGuid = Other.MainGroupGuid;
-			AllFiles.AddRange(Other.AllFiles);
-			BuildableResourceFiles.AddRange(Other.BuildableResourceFiles);
-			ManualFiles.AddRange(Other.ManualFiles);
+			_projectDirectory = other._projectDirectory;
+			RootDirectory = other.RootDirectory;
+			MainGroupGuid = other.MainGroupGuid;
+			_allFiles.AddRange(other._allFiles);
+			_buildableResourceFiles.AddRange(other._buildableResourceFiles);
+			_manualFiles.AddRange(other._manualFiles);
 
-			BuildableFilesToResponseFile = new(Other.BuildableFilesToResponseFile);
-			GuidsForGroups = new(Other.GuidsForGroups);
+			_buildableFilesToResponseFile = new(other._buildableFilesToResponseFile);
+			_guidsForGroups = new(other._guidsForGroups);
 
-			foreach (string Key in Other.Groups.Keys)
+			foreach (string key in other._groups.Keys)
 			{
-				Groups.Add(Key, new XcodeFileGroup(Other.Groups[Key]));
+				_groups.Add(key, new XcodeFileGroup(other._groups[key]));
 			}
 		}
 
-		public void SetUProjectLocation(FileReference? UProjectLocation)
+		public void SetUProjectLocation(FileReference? uprojectLocation)
 		{
-			RootDirectory = UProjectLocation == null || (UProjectLocation.IsUnderDirectory(Unreal.EngineDirectory) && UProjectLocation.ContainsName("Programs", Unreal.EngineDirectory.FullName.Length))
+			RootDirectory = uprojectLocation == null || (uprojectLocation.IsUnderDirectory(Unreal.EngineDirectory) && uprojectLocation.ContainsName("Programs", Unreal.EngineDirectory.FullName.Length))
 				? (Unreal.EngineDirectory)
-				: UProjectLocation!.Directory;
+				: uprojectLocation!.Directory;
 		}
 
-		public void ProcessFile(XcodeSourceFile File, bool bIsForBuild, bool bIsFolder, string? GroupName = null, string ExtraResourceSettings = "", Dictionary<DirectoryReference, int>? SourceToBuildFileMap = null)
+		public void ProcessFile(XcodeSourceFile file, bool bIsForBuild, bool bIsFolder, string? groupName = null, string extraResourceSettings = "", Dictionary<DirectoryReference, int>? sourceToBuildFileMap = null)
 		{
 			// remember all buildable files
 			if (bIsForBuild)
 			{
-				string FileExtension = File.Reference.GetExtension();
+				string fileExtension = file.Reference.GetExtension();
 
-				if (IsSourceCode(FileExtension))
+				if (IsSourceCode(fileExtension))
 				{
-					DirectoryReference? SourceDir = File.Reference.Directory;
-					int BuildFileOffset = 0;
-					if (SourceToBuildFileMap != null)
+					DirectoryReference? sourceDir = file.Reference.Directory;
+					int buildFileOffset = 0;
+					if (sourceToBuildFileMap != null)
 					{
-						if (!SourceToBuildFileMap.TryGetValue(SourceDir, out BuildFileOffset))
+						if (!sourceToBuildFileMap.TryGetValue(sourceDir, out buildFileOffset))
 						{
-							while (SourceDir != null && !DirectoryReference.EnumerateFiles(SourceDir, "*.Build.cs").Any())
+							while (sourceDir != null && !DirectoryReference.EnumerateFiles(sourceDir, "*.Build.cs").Any())
 							{
-								SourceDir = SourceDir.ParentDirectory!;
+								sourceDir = sourceDir.ParentDirectory!;
 							}
 
 							// if we didn't find a 
-							if (SourceDir != null)
+							if (sourceDir != null)
 							{
-								BuildFileOffset = SourceDir.FullName.Length;
+								buildFileOffset = sourceDir.FullName.Length;
 							}
 							else
 							{
 								// mark that we don't want to index this file, if we didn;t find a Build.cs file
-								BuildFileOffset = -1;
+								buildFileOffset = -1;
 							}
-							SourceToBuildFileMap[File.Reference.Directory] = BuildFileOffset;
+							sourceToBuildFileMap[file.Reference.Directory] = buildFileOffset;
 						}
 					}
 
-					if (BuildFileOffset != -1)
+					if (buildFileOffset != -1)
 					{
 						// first find the build.cs file 
 						// look if it contains any of the excluded names, and is so, don't include it
-						bool isExtension = File.Reference.FullName.Contains("Extensions", StringComparison.Ordinal);
-						if (isExtension || !ExcludedFolders.Any(x => File.Reference.ContainsName(x, BuildFileOffset)))
+						bool isExtension = file.Reference.FullName.Contains("Extensions", StringComparison.Ordinal);
+						if (isExtension || !s_excludedFolders.Any(x => file.Reference.ContainsName(x, buildFileOffset)))
 						{
 							// will fill in the response file later
-							BuildableFilesToResponseFile[File] = [];
+							_buildableFilesToResponseFile[file] = [];
 						}
 					}
 				}
-				else if (IsResourceFile(FileExtension))
+				else if (IsResourceFile(fileExtension))
 				{
-					BuildableResourceFiles.Add(Tuple.Create(File, ExtraResourceSettings));
+					_buildableResourceFiles.Add(Tuple.Create(file, extraResourceSettings));
 				}
 			}
 
-			if (GroupName == null || GroupName.Length > 0)
+			if (groupName == null || groupName.Length > 0)
 			{
 				// group the files by path
-				XcodeFileGroup? Group = GroupName == null ? FindGroupByAbsolutePath(File.Reference.Directory) : null;
-				if (Group != null)
+				XcodeFileGroup? group = groupName == null ? FindGroupByAbsolutePath(file.Reference.Directory) : null;
+				if (group != null)
 				{
-					AllFiles.Add(File);
-					Group.Files.Add(File);
+					_allFiles.Add(file);
+					group.Files.Add(file);
 				}
 				else
 				{
-					GroupName ??= (File.Reference.IsUnderDirectory(Unreal.EngineDirectory) ? "EngineReferences" : "ExternalReferences");
+					groupName ??= (file.Reference.IsUnderDirectory(Unreal.EngineDirectory) ? "EngineReferences" : "ExternalReferences");
 					if (bIsFolder)
 					{
-						AddFolderReference(File.FileRefGuid, File.Reference.MakeRelativeTo(ProjectDirectory), GroupName);
+						AddFolderReference(file.FileRefGuid, file.Reference.MakeRelativeTo(_projectDirectory), groupName);
 					}
 					else
 					{
-						AddFileReference(File.FileRefGuid, File.Reference.FullName, GetFileKey(File.Reference.GetExtension()), GetFileType(File.Reference.GetExtension()), "<absolute>", GroupName);
+						AddFileReference(file.FileRefGuid, file.Reference.FullName, GetFileKey(file.Reference.GetExtension()), GetFileType(file.Reference.GetExtension()), "<absolute>", groupName);
 					}
 				}
 			}
@@ -309,217 +309,217 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		/// <returns></returns>
 		public string GetProductGroupGuid()
 		{
-			return GuidsForGroups["Products"];
+			return _guidsForGroups["Products"];
 		}
 
-		public void AddFileReference(string Guid, string RelativePath, string FileKey, string FileType, string SourceTree/*="SOURCE_ROOT"*/, string GroupName)
+		public void AddFileReference(string guid, string relativePath, string fileKey, string fileType, string sourceTree/*="SOURCE_ROOT"*/, string groupName)
 		{
-			ManualFiles.Add(new ManualFileReference()
+			_manualFiles.Add(new ManualFileReference()
 			{
-				Guid = Guid,
-				RelativePath = RelativePath,
-				FileKey = FileKey,
-				FileType = FileType,
-				SourceTree = SourceTree.StartsWith('<') ? $"\"{SourceTree}\"" : SourceTree,
-				GroupName = GroupName,
+				Guid = guid,
+				RelativePath = relativePath,
+				FileKey = fileKey,
+				FileType = fileType,
+				SourceTree = sourceTree.StartsWith('<') ? $"\"{sourceTree}\"" : sourceTree,
+				GroupName = groupName,
 			});
 
 			// make sure each unique group has a guid
-			if (!GuidsForGroups.ContainsKey(GroupName))
+			if (!_guidsForGroups.ContainsKey(groupName))
 			{
-				GuidsForGroups[GroupName] = XcodeProjectFileGenerator.MakeXcodeGuid();
+				_guidsForGroups[groupName] = XcodeProjectFileGenerator.MakeXcodeGuid();
 			}
 		}
 
-		public void AddFolderReference(string Guid, string RelativePath, string GroupName)
+		public void AddFolderReference(string guid, string relativePath, string groupName)
 		{
-			ManualFiles.Add(new ManualFileReference()
+			_manualFiles.Add(new ManualFileReference()
 			{
-				Guid = Guid,
-				RelativePath = RelativePath,
+				Guid = guid,
+				RelativePath = relativePath,
 				FileKey = "lastKnownFileType",
 				FileType = "folder",
 				SourceTree = "\"<group>\"",
-				GroupName = GroupName,
+				GroupName = groupName,
 			});
 
 			// make sure each unique group has a guid
-			if (!GuidsForGroups.ContainsKey(GroupName))
+			if (!_guidsForGroups.ContainsKey(groupName))
 			{
-				GuidsForGroups[GroupName] = XcodeProjectFileGenerator.MakeXcodeGuid();
+				_guidsForGroups[groupName] = XcodeProjectFileGenerator.MakeXcodeGuid();
 			}
 		}
 
-		public void Write(StringBuilder Content, UnrealTargetPlatform? Platform)
+		public void Write(StringBuilder content, UnrealTargetPlatform? platform)
 		{
-			Content.WriteLine("/* Begin PBXBuildFile section */");
-			if (Platform == null)
+			content.WriteLine("/* Begin PBXBuildFile section */");
+			if (platform == null)
 			{
 				// Shared platform project should only index for Mac
-				Platform = UnrealTargetPlatform.Mac;
+				platform = UnrealTargetPlatform.Mac;
 			}
-			foreach (KeyValuePair<XcodeSourceFile, Dictionary<UnrealTargetPlatform, FileReference>> Pair in BuildableFilesToResponseFile)
+			foreach (KeyValuePair<XcodeSourceFile, Dictionary<UnrealTargetPlatform, FileReference>> pair in _buildableFilesToResponseFile)
 			{
-				string CompileFlags = "";
-				if (Pair.Value.Count > 0)
+				string compileFlags = "";
+				if (pair.Value.Count > 0)
 				{
-					if (Pair.Value.ContainsKey(Platform.Value))
+					if (pair.Value.ContainsKey(platform.Value))
 					{
-						CompileFlags = $" settings = {{COMPILER_FLAGS = \"@{Pair.Value[Platform.Value].FullName}\"; }};";
+						compileFlags = $" settings = {{COMPILER_FLAGS = \"@{pair.Value[platform.Value].FullName}\"; }};";
 					}
-					else if (Pair.Value.ContainsKey(UnrealTargetPlatform.Mac))
+					else if (pair.Value.ContainsKey(UnrealTargetPlatform.Mac))
 					{
 						// We don't have the correct response file for this platform, fall back to use the Mac version
-						CompileFlags = $" settings = {{COMPILER_FLAGS = \"@{Pair.Value[UnrealTargetPlatform.Mac].FullName}\"; }};";
+						compileFlags = $" settings = {{COMPILER_FLAGS = \"@{pair.Value[UnrealTargetPlatform.Mac].FullName}\"; }};";
 					}
 				}
 				
-				Content.WriteLine($"\t\t{Pair.Key.FileGuid} = {{isa = PBXBuildFile; fileRef = {Pair.Key.FileRefGuid};{CompileFlags} }}; /* {Pair.Key.Reference.GetFileName()} */");
+				content.WriteLine($"\t\t{pair.Key.FileGuid} = {{isa = PBXBuildFile; fileRef = {pair.Key.FileRefGuid};{compileFlags} }}; /* {pair.Key.Reference.GetFileName()} */");
 			}
-			foreach (Tuple<XcodeSourceFile, string> Resource in BuildableResourceFiles)
+			foreach (Tuple<XcodeSourceFile, string> resource in _buildableResourceFiles)
 			{
-				XcodeSourceFile File = Resource.Item1;
-				string ExtraSettings = Resource.Item2;
-				Content.WriteLine($"\t\t{File.FileGuid} = {{isa = PBXBuildFile; fileRef = {File.FileRefGuid}; {ExtraSettings}}}; /* {File.Reference.GetFileName()} */");
+				XcodeSourceFile file = resource.Item1;
+				string extraSettings = resource.Item2;
+				content.WriteLine($"\t\t{file.FileGuid} = {{isa = PBXBuildFile; fileRef = {file.FileRefGuid}; {extraSettings}}}; /* {file.Reference.GetFileName()} */");
 			}
-			Content.WriteLine("/* End PBXBuildFile section */");
-			Content.WriteLine();
+			content.WriteLine("/* End PBXBuildFile section */");
+			content.WriteLine();
 
-			Content.WriteLine("/* Begin PBXFileReference section */");
-			foreach (XcodeSourceFile File in AllFiles)
+			content.WriteLine("/* Begin PBXFileReference section */");
+			foreach (XcodeSourceFile file in _allFiles)
 			{
-				string FileName = File.Reference.GetFileName();
-				string FileExtension = Path.GetExtension(FileName);
-				string FileType = GetFileType(FileExtension);
-				string FileKey = GetFileKey(FileExtension);
-				string RelativePath = Utils.CleanDirectorySeparators(File.Reference.MakeRelativeTo(ProjectDirectory), '/');
-				string SourceTree = "SOURCE_ROOT";
+				string fileName = file.Reference.GetFileName();
+				string fileExtension = Path.GetExtension(fileName);
+				string fileType = GetFileType(fileExtension);
+				string fileKey = GetFileKey(fileExtension);
+				string relativePath = Utils.CleanDirectorySeparators(file.Reference.MakeRelativeTo(_projectDirectory), '/');
+				string sourceTree = "SOURCE_ROOT";
 
-				if (FileName.Contains("UserNotifications.framework", StringComparison.Ordinal))
+				if (fileName.Contains("UserNotifications.framework", StringComparison.Ordinal))
 				{
-					SourceTree = "DEVELOPER_DIR";
-					RelativePath = File.Reference.FullName;
+					sourceTree = "DEVELOPER_DIR";
+					relativePath = file.Reference.FullName;
 				}
-				Content.WriteLine($"\t\t{File.FileRefGuid} = {{isa = PBXFileReference; {FileKey} = {FileType}; name = \"{FileName}\"; path = \"{RelativePath}\"; sourceTree = {SourceTree}; }};");
+				content.WriteLine($"\t\t{file.FileRefGuid} = {{isa = PBXFileReference; {fileKey} = {fileType}; name = \"{fileName}\"; path = \"{relativePath}\"; sourceTree = {sourceTree}; }};");
 			}
-			foreach (ManualFileReference File in ManualFiles)
+			foreach (ManualFileReference file in _manualFiles)
 			{
-				string FileName = Path.GetFileName(File.RelativePath);
-				if (FileName.Contains("UserNotifications.framework", StringComparison.Ordinal))
+				string fileName = Path.GetFileName(file.RelativePath);
+				if (fileName.Contains("UserNotifications.framework", StringComparison.Ordinal))
 				{
-					File.SourceTree = "PLATFORM_DEVELOPER_SDK_DIR";
-					File.RelativePath = "iPhoneOS.sdk/System/Library/Frameworks/UserNotifications.framework";
+					file.SourceTree = "PLATFORM_DEVELOPER_SDK_DIR";
+					file.RelativePath = "iPhoneOS.sdk/System/Library/Frameworks/UserNotifications.framework";
 				}
-				Content.WriteLine($"\t\t{File.Guid} = {{isa = PBXFileReference; {File.FileKey} = {File.FileType}; name = \"{FileName}\"; path = \"{File.RelativePath}\"; sourceTree = {File.SourceTree}; }};");
+				content.WriteLine($"\t\t{file.Guid} = {{isa = PBXFileReference; {file.FileKey} = {file.FileType}; name = \"{fileName}\"; path = \"{file.RelativePath}\"; sourceTree = {file.SourceTree}; }};");
 			}
-			Content.WriteLine("/* End PBXFileReference section */");
-			Content.WriteLine();
+			content.WriteLine("/* End PBXFileReference section */");
+			content.WriteLine();
 
-			WriteGroups(Content);
+			WriteGroups(content);
 		}
 
-		private void WriteGroups(StringBuilder Content)
+		private void WriteGroups(StringBuilder content)
 		{
-			XcodeFileGroup? RootGroup = FindRootFileGroup(Groups);
-			if (RootGroup == null)
+			XcodeFileGroup? rootGroup = FindRootFileGroup(_groups);
+			if (rootGroup == null)
 			{
 				return;
 			}
 
-			string XcconfigsRefGroupGuid = XcodeProjectFileGenerator.MakeXcodeGuid();
+			string xcconfigsRefGroupGuid = XcodeProjectFileGenerator.MakeXcodeGuid();
 
-			Content.WriteLine("/* Begin PBXGroup section */");
+			content.WriteLine("/* Begin PBXGroup section */");
 
 			// write main/root group and it's children (adding the manual groups to the main group, which is the true param here0
-			WriteGroup(Content, RootGroup, bIsRootGroup: true);
+			WriteGroup(content, rootGroup, bIsRootGroup: true);
 
 			// write some manual groups
-			foreach (KeyValuePair<string, string> Pair in GuidsForGroups)
+			foreach (KeyValuePair<string, string> pair in _guidsForGroups)
 			{
-				Content.WriteLine($"\t\t{Pair.Value} /* {Pair.Key} */ = {{");
-				Content.WriteLine("\t\t\tisa = PBXGroup;");
-				Content.WriteLine("\t\t\tchildren = (");
-				foreach (ManualFileReference Ref in ManualFiles.Where(x => x.GroupName == Pair.Key))
+				content.WriteLine($"\t\t{pair.Value} /* {pair.Key} */ = {{");
+				content.WriteLine("\t\t\tisa = PBXGroup;");
+				content.WriteLine("\t\t\tchildren = (");
+				foreach (ManualFileReference Ref in _manualFiles.Where(x => x.GroupName == pair.Key))
 				{
-					Content.WriteLine($"\t\t\t\t{Ref.Guid} /* {Path.GetFileName(Ref.RelativePath)} */,");
+					content.WriteLine($"\t\t\t\t{Ref.Guid} /* {Path.GetFileName(Ref.RelativePath)} */,");
 				}
-				Content.WriteLine("\t\t\t);");
-				Content.WriteLine($"\t\t\tname = {Pair.Key};");
-				Content.WriteLine("\t\t\tsourceTree = \"<group>\";");
-				Content.WriteLine("\t\t};");
+				content.WriteLine("\t\t\t);");
+				content.WriteLine($"\t\t\tname = {pair.Key};");
+				content.WriteLine("\t\t\tsourceTree = \"<group>\";");
+				content.WriteLine("\t\t};");
 
 			}
 
-			Content.WriteLine("/* End PBXGroup section */");
+			content.WriteLine("/* End PBXGroup section */");
 		}
 
-		private void WriteGroup(StringBuilder Content, XcodeFileGroup Group, bool bIsRootGroup)
+		private void WriteGroup(StringBuilder content, XcodeFileGroup group, bool bIsRootGroup)
 		{
-			if (!Group.bIsReference)
+			if (!group.bIsReference)
 			{
-				Content.WriteLine($"\t\t{Group.GroupGuid} = {{");
-				Content.WriteLine("\t\t\tisa = PBXGroup;");
-				Content.WriteLine("\t\t\tchildren = (");
-				foreach (XcodeFileGroup ChildGroup in Group.Children.Values)
+				content.WriteLine($"\t\t{group.GroupGuid} = {{");
+				content.WriteLine("\t\t\tisa = PBXGroup;");
+				content.WriteLine("\t\t\tchildren = (");
+				foreach (XcodeFileGroup childGroup in group.Children.Values)
 				{
-					Content.WriteLine($"\t\t\t\t{ChildGroup.GroupGuid} /* {ChildGroup.GroupName} */,");
+					content.WriteLine($"\t\t\t\t{childGroup.GroupGuid} /* {childGroup.GroupName} */,");
 				}
-				foreach (XcodeSourceFile File in Group.Files)
+				foreach (XcodeSourceFile file in group.Files)
 				{
-					Content.WriteLine($"\t\t\t\t{File.FileRefGuid} /* {File.Reference.GetFileName()} */,");
+					content.WriteLine($"\t\t\t\t{file.FileRefGuid} /* {file.Reference.GetFileName()} */,");
 				}
 
 				if (bIsRootGroup)
 				{
-					foreach (KeyValuePair<string, string> Pair in GuidsForGroups)
+					foreach (KeyValuePair<string, string> pair in _guidsForGroups)
 					{
-						Content.WriteLine($"\t\t\t\t{Pair.Value} /* {Pair.Key} */,");
+						content.WriteLine($"\t\t\t\t{pair.Value} /* {pair.Key} */,");
 					}
 				}
-				Content.WriteLine("\t\t\t);");
+				content.WriteLine("\t\t\t);");
 				if (!bIsRootGroup)
 				{
-					Content.WriteLine("\t\t\tname = \"" + Group.GroupName + "\";");
-					Content.WriteLine("\t\t\tpath = \"" + Group.GroupPath + "\";");
-					Content.WriteLine("\t\t\tsourceTree = \"<absolute>\";");
+					content.WriteLine("\t\t\tname = \"" + group.GroupName + "\";");
+					content.WriteLine("\t\t\tpath = \"" + group.GroupPath + "\";");
+					content.WriteLine("\t\t\tsourceTree = \"<absolute>\";");
 				}
 				else
 				{
-					Content.WriteLine("\t\t\tsourceTree = \"<group>\";");
+					content.WriteLine("\t\t\tsourceTree = \"<group>\";");
 				}
-				Content.WriteLine("\t\t};");
+				content.WriteLine("\t\t};");
 
-				foreach (XcodeFileGroup ChildGroup in Group.Children.Values)
+				foreach (XcodeFileGroup childGroup in group.Children.Values)
 				{
-					WriteGroup(Content, ChildGroup, bIsRootGroup: false);
+					WriteGroup(content, childGroup, bIsRootGroup: false);
 				}
 			}
 		}
 
-		public static string GetRootGroupGuid(Dictionary<string, XcodeFileGroup> GroupsDict, FileSystemReference ProjectFile)
+		public static string GetRootGroupGuid(Dictionary<string, XcodeFileGroup> groupsDict, FileSystemReference projectFile)
 		{
-			XcodeFileGroup? RootGroup = FindRootFileGroup(GroupsDict);
-			if (RootGroup == null)
+			XcodeFileGroup? rootGroup = FindRootFileGroup(groupsDict);
+			if (rootGroup == null)
 			{
-				throw new BuildException($"The project '{ProjectFile}' had no root group, no files have been added");
+				throw new BuildException($"The project '{projectFile}' had no root group, no files have been added");
 			}
-			return RootGroup.GroupGuid;
+			return rootGroup.GroupGuid;
 		}
 
-		private static XcodeFileGroup? FindRootFileGroup(Dictionary<string, XcodeFileGroup> GroupsDict)
+		private static XcodeFileGroup? FindRootFileGroup(Dictionary<string, XcodeFileGroup> groupsDict)
 		{
-			foreach (XcodeFileGroup Group in GroupsDict.Values)
+			foreach (XcodeFileGroup group in groupsDict.Values)
 			{
-				if (Group.Children.Count > 1 || Group.Files.Count > 0)
+				if (group.Children.Count > 1 || group.Files.Count > 0)
 				{
-					return Group;
+					return group;
 				}
 				else
 				{
-					XcodeFileGroup? Found = FindRootFileGroup(Group.Children);
-					if (Found != null)
+					XcodeFileGroup? found = FindRootFileGroup(group.Children);
+					if (found != null)
 					{
-						return Found;
+						return found;
 					}
 				}
 			}
@@ -529,20 +529,20 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		/// <summary>
 		/// Gets Xcode file type based on its extension
 		/// </summary>
-		internal static string GetFileType(string Extension)
+		internal static string GetFileType(string extension)
 		{
-			string? FileType;
-			if (FileTypeMap.TryGetValue(Extension, out FileType))
+			string? fileType;
+			if (s_fileTypeMap.TryGetValue(extension, out fileType))
 			{
-				return FileType;
+				return fileType;
 			}
 			return FileTypeDefault;
 		}
 
 		// most types Xcode wants as explicitFileType, but some want lastKnownFileType
-		internal static string GetFileKey(string Extension)
+		internal static string GetFileKey(string extension)
 		{
-			switch (Extension)
+			switch (extension)
 			{
 				case ".storyboard":
 				case ".bundle":
@@ -554,73 +554,73 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		/// <summary>
 		/// Returns true if Extension is a known extension for files containing source code
 		/// </summary>
-		internal static bool IsSourceCode(string Extension)
+		internal static bool IsSourceCode(string extension)
 		{
-			return SourceCodeExtensions.Contains(Extension);
+			return s_sourceCodeExtensions.Contains(extension);
 		}
 
 		/// <summary>
 		/// Returns true if Extension is a known extension for files containing resource data
 		/// </summary>
-		internal static bool IsResourceFile(string Extension)
+		internal static bool IsResourceFile(string extension)
 		{
-			return ResourceExtensions.Contains(Extension);
+			return s_resourceExtensions.Contains(extension);
 		}
 
 		/// <summary>
 		/// Cache the folders excluded by Mac
 		/// </summary>
-		static readonly string[] ExcludedFolders = PlatformExports.GetExcludedFolderNames(UnrealTargetPlatform.Mac);
+		static readonly string[] s_excludedFolders = PlatformExports.GetExcludedFolderNames(UnrealTargetPlatform.Mac);
 
 		/// <summary>
 		/// Returns a project navigator group to which the file should belong based on its path.
 		/// Creates a group tree if it doesn't exist yet.
 		/// </summary>
-		internal XcodeFileGroup? FindGroupByAbsolutePath(DirectoryReference DirectoryPath)
+		internal XcodeFileGroup? FindGroupByAbsolutePath(DirectoryReference directoryPath)
 		{
-			string AbsolutePath = DirectoryPath.FullName;
-			string[] Parts = AbsolutePath.Split(Path.DirectorySeparatorChar);
-			string CurrentPath = "/";
-			Dictionary<string, XcodeFileGroup> CurrentSubGroups = Groups;
+			string absolutePath = directoryPath.FullName;
+			string[] parts = absolutePath.Split(Path.DirectorySeparatorChar);
+			string currentPath = "/";
+			Dictionary<string, XcodeFileGroup> currentSubGroups = _groups;
 
-			for (int Index = 1; Index < Parts.Length; ++Index)
+			for (int index = 1; index < parts.Length; ++index)
 			{
-				string Part = Parts[Index];
+				string part = parts[index];
 
-				if (CurrentPath.Length > 1)
+				if (currentPath.Length > 1)
 				{
-					CurrentPath += Path.DirectorySeparatorChar;
+					currentPath += Path.DirectorySeparatorChar;
 				}
 
-				CurrentPath += Part;
+				currentPath += part;
 
-				XcodeFileGroup CurrentGroup;
-				if (!CurrentSubGroups.ContainsKey(CurrentPath))
+				XcodeFileGroup currentGroup;
+				if (!currentSubGroups.ContainsKey(currentPath))
 				{
 					// we only want files under the project/engine dir, we have to make external references to other files, otherwise the grouping gets all broken
-					if (!DirectoryPath.IsUnderDirectory(RootDirectory))
+					if (!directoryPath.IsUnderDirectory(RootDirectory))
 					{
 						return null;
 					}
 
-					CurrentGroup = new XcodeFileGroup(Path.GetFileName(CurrentPath), CurrentPath, GetFileType(Path.GetExtension(CurrentPath)).StartsWith("folder", StringComparison.Ordinal));
-					if (Groups.Count == 0)
+					currentGroup = new XcodeFileGroup(Path.GetFileName(currentPath), currentPath, GetFileType(Path.GetExtension(currentPath)).StartsWith("folder", StringComparison.Ordinal));
+					if (_groups.Count == 0)
 					{
-						MainGroupGuid = CurrentGroup.GroupGuid;
+						MainGroupGuid = currentGroup.GroupGuid;
 					}
-					CurrentSubGroups.Add(CurrentPath, CurrentGroup);
+					currentSubGroups.Add(currentPath, currentGroup);
 				}
 				else
 				{
-					CurrentGroup = CurrentSubGroups[CurrentPath];
+					currentGroup = currentSubGroups[currentPath];
 				}
 
-				if (CurrentPath == AbsolutePath)
+				if (currentPath == absolutePath)
 				{
-					return CurrentGroup;
+					return currentGroup;
 				}
 
-				CurrentSubGroups = CurrentGroup.Children;
+				currentSubGroups = currentGroup.Children;
 			}
 
 			return null;
@@ -629,11 +629,11 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		/// <summary>
 		/// Convert all paths to Apple/Unix format (with forward slashes)
 		/// </summary>
-		/// <param name="InPath">The path to convert</param>
+		/// <param name="inPath">The path to convert</param>
 		/// <returns>The normalized path</returns>
-		internal static string ConvertPath(string InPath)
+		internal static string ConvertPath(string inPath)
 		{
-			return InPath.Replace("\\", "/", StringComparison.Ordinal);
+			return inPath.Replace("\\", "/", StringComparison.Ordinal);
 		}
 	}
 }

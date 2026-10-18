@@ -145,28 +145,28 @@ namespace UnrealBuildTool
 		/// <returns>Mode flags</returns>
 		public PVSAnalysisModeFlags GetModeFlags()
 		{
-			PVSAnalysisModeFlags Flags = 0;
+			PVSAnalysisModeFlags flags = 0;
 			if (!Disable64BitAnalysis)
 			{
-				Flags |= PVSAnalysisModeFlags.Check64BitPortability;
+				flags |= PVSAnalysisModeFlags.Check64BitPortability;
 			}
 			if (!DisableGAAnalysis)
 			{
-				Flags |= PVSAnalysisModeFlags.GeneralAnalysis;
+				flags |= PVSAnalysisModeFlags.GeneralAnalysis;
 			}
 			if (!DisableOPAnalysis)
 			{
-				Flags |= PVSAnalysisModeFlags.Optimizations;
+				flags |= PVSAnalysisModeFlags.Optimizations;
 			}
 			if (!DisableCSAnalysis)
 			{
-				Flags |= PVSAnalysisModeFlags.CustomerSpecific;
+				flags |= PVSAnalysisModeFlags.CustomerSpecific;
 			}
 			if (!DisableMISRAAnalysis)
 			{
-				Flags |= PVSAnalysisModeFlags.MISRA;
+				flags |= PVSAnalysisModeFlags.MISRA;
 			}
-			return Flags;
+			return flags;
 		}
 
 		/// <summary>
@@ -175,19 +175,19 @@ namespace UnrealBuildTool
 		/// <returns>Application settings instance, or null if no file was present</returns>
 		internal static PVSApplicationSettings? Read()
 		{
-			FileReference SettingsPath = FileReference.Combine(new DirectoryReference(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)), "PVS-Studio", "Settings.xml");
-			if (FileReference.Exists(SettingsPath))
+			FileReference settingsPath = FileReference.Combine(new DirectoryReference(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)), "PVS-Studio", "Settings.xml");
+			if (FileReference.Exists(settingsPath))
 			{
 				try
 				{
-					XmlSerializer Serializer = new(typeof(PVSApplicationSettings));
-					using FileStream Stream = new(SettingsPath.FullName, FileMode.Open, FileAccess.Read, FileShare.Read);
-					using XmlReader XmlReader = XmlReader.Create(Stream);
-					return (PVSApplicationSettings?)Serializer.Deserialize(XmlReader);
+					XmlSerializer serializer = new(typeof(PVSApplicationSettings));
+					using FileStream stream = new(settingsPath.FullName, FileMode.Open, FileAccess.Read, FileShare.Read);
+					using XmlReader xmlReader = XmlReader.Create(stream);
+					return (PVSApplicationSettings?)serializer.Deserialize(xmlReader);
 				}
-				catch (Exception Ex)
+				catch (Exception ex)
 				{
-					throw new BuildException(Ex, "Unable to read PVS-Studio settings file from {0}", SettingsPath);
+					throw new BuildException(ex, "Unable to read PVS-Studio settings file from {0}", settingsPath);
 				}
 			}
 			return null;
@@ -217,9 +217,9 @@ namespace UnrealBuildTool
 		{
 			get
 			{
-				if (ModePrivate.HasValue)
+				if (_modePrivate.HasValue)
 				{
-					return ModePrivate.Value;
+					return _modePrivate.Value;
 				}
 				else if (UseApplicationSettings && ApplicationSettings.Value != null)
 				{
@@ -230,13 +230,13 @@ namespace UnrealBuildTool
 					return PVSAnalysisModeFlags.GeneralAnalysis;
 				}
 			}
-			set => ModePrivate = value;
+			set => _modePrivate = value;
 		}
 
 		/// <summary>
 		/// Private storage for the mode flags
 		/// </summary>
-		PVSAnalysisModeFlags? ModePrivate;
+		PVSAnalysisModeFlags? _modePrivate;
 
 		/// <summary>
 		/// Override for the analysis timeoutFlag to use
@@ -245,9 +245,9 @@ namespace UnrealBuildTool
 		{
 			get
 			{
-				if (TimeoutPrivate.HasValue)
+				if (_timeoutPrivate.HasValue)
 				{
-					return TimeoutPrivate.Value;
+					return _timeoutPrivate.Value;
 				}
 				else if (UseApplicationSettings && ApplicationSettings.Value != null)
 				{
@@ -258,13 +258,13 @@ namespace UnrealBuildTool
 					return AnalysisTimeout.After_30_minutes;
 				}
 			}
-			set => TimeoutPrivate = value;
+			set => _timeoutPrivate = value;
 		}
 
 		/// <summary>
 		/// Private storage for the analysis timeout
 		/// </summary>
-		AnalysisTimeout? TimeoutPrivate;
+		AnalysisTimeout? _timeoutPrivate;
 
 		/// <summary>
 		/// Override for the disable Level 3 (Low) analyzer messages
@@ -273,9 +273,9 @@ namespace UnrealBuildTool
 		{
 			get
 			{
-				if (EnableNoNoisePrivate.HasValue)
+				if (_enableNoNoisePrivate.HasValue)
 				{
-					return EnableNoNoisePrivate.Value;
+					return _enableNoNoisePrivate.Value;
 				}
 				else if (UseApplicationSettings && ApplicationSettings.Value != null)
 				{
@@ -286,13 +286,13 @@ namespace UnrealBuildTool
 					return false;
 				}
 			}
-			set => EnableNoNoisePrivate = value;
+			set => _enableNoNoisePrivate = value;
 		}
 
 		/// <summary>
 		/// Private storage for the NoNoise analyzer setting
 		/// </summary>
-		bool? EnableNoNoisePrivate;
+		bool? _enableNoNoisePrivate;
 
 		/// <summary>
 		/// Override for the enable the display of analyzer rules exceptions which can be specified by comments and .pvsconfig files.
@@ -301,9 +301,9 @@ namespace UnrealBuildTool
 		{
 			get
 			{
-				if (EnableReportDisabledRulesPrivate.HasValue)
+				if (_enableReportDisabledRulesPrivate.HasValue)
 				{
-					return EnableReportDisabledRulesPrivate.Value;
+					return _enableReportDisabledRulesPrivate.Value;
 				}
 				else if (UseApplicationSettings && ApplicationSettings.Value != null)
 				{
@@ -314,13 +314,13 @@ namespace UnrealBuildTool
 					return false;
 				}
 			}
-			set => EnableReportDisabledRulesPrivate = value;
+			set => _enableReportDisabledRulesPrivate = value;
 		}
 
 		/// <summary>
 		/// Private storage for the ReportDisabledRules analyzer setting
 		/// </summary>
-		bool? EnableReportDisabledRulesPrivate;
+		bool? _enableReportDisabledRulesPrivate;
 	}
 
 	/// <summary>
@@ -377,7 +377,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// If all ThirdParty code should be ignored
 		/// </summary>
-		const bool _ignoreThirdParty = true;
+		const bool IgnoreThirdParty = true;
 
 		readonly CaptureLogger _parseLogger = new();
 
@@ -466,7 +466,7 @@ namespace UnrealBuildTool
 
 		// Ignore anything in the IgnoredDirectories folders or ThirdParty if ignored
 		bool IsFileIgnored(FileReference? fileReference) => fileReference != null
-			&& ((_ignoreThirdParty && fileReference.FullName.Contains("ThirdParty", StringComparison.OrdinalIgnoreCase)) || (_ignoredDirectories.Any() && _ignoredDirectories.Any(fileReference.IsUnderDirectory)));
+			&& ((IgnoreThirdParty && fileReference.FullName.Contains("ThirdParty", StringComparison.OrdinalIgnoreCase)) || (_ignoredDirectories.Any() && _ignoredDirectories.Any(fileReference.IsUnderDirectory)));
 
 		PVSErrorInfo? GetErrorInfo(string line)
 		{
@@ -565,65 +565,65 @@ namespace UnrealBuildTool
 
 	class PVSToolChain : ISPCToolChain
 	{
-		readonly ReadOnlyTargetRules Target;
-		readonly ReadOnlyPVSTargetSettings Settings;
-		readonly PVSApplicationSettings? ApplicationSettings;
-		readonly VCToolChain InnerToolChain;
-		readonly FileReference AnalyzerFile;
-		readonly FileReference? LicenseFile;
-		readonly UnrealTargetPlatform Platform;
-		readonly Version AnalyzerVersion;
+		readonly ReadOnlyTargetRules _target;
+		readonly ReadOnlyPVSTargetSettings _settings;
+		readonly PVSApplicationSettings? _applicationSettings;
+		readonly VCToolChain _innerToolChain;
+		readonly FileReference _analyzerFile;
+		readonly FileReference? _licenseFile;
+		readonly UnrealTargetPlatform _platform;
+		readonly Version _analyzerVersion;
 
-		static readonly Version _minAnalyzerVersion = new(7, 30);
-		static readonly Version _analysisPathsSkipVersion = new(7, 34);
-		static readonly Version _clangCommentNewlineFixVersion = new(7, 43, 108026, 459);
+		static readonly Version s_minAnalyzerVersion = new(7, 30);
+		static readonly Version s_analysisPathsSkipVersion = new(7, 34);
+		static readonly Version s_clangCommentNewlineFixVersion = new(7, 43, 108026, 459);
 
 		const string OutputFileExtension = ".PVS-Studio.log";
 
-		public PVSToolChain(ReadOnlyTargetRules Target, VCToolChain InInnerToolchain, ILogger Logger)
-			: base(Logger)
+		public PVSToolChain(ReadOnlyTargetRules target, VCToolChain inInnerToolchain, ILogger logger)
+			: base(logger)
 		{
-			this.Target = Target;
-			Platform = Target.Platform;
-			InnerToolChain = InInnerToolchain;
+			_target = target;
+			_platform = target.Platform;
+			_innerToolChain = inInnerToolchain;
 
-			AnalyzerFile = FileReference.Combine(Unreal.RootDirectory, "Engine", "Restricted", "NoRedist", "Extras", "ThirdPartyNotUE", "PVS-Studio", "PVS-Studio.exe");
-			if (!FileReference.Exists(AnalyzerFile))
+			_analyzerFile = FileReference.Combine(Unreal.RootDirectory, "Engine", "Restricted", "NoRedist", "Extras", "ThirdPartyNotUE", "PVS-Studio", "PVS-Studio.exe");
+			if (!FileReference.Exists(_analyzerFile))
 			{
-				FileReference InstalledAnalyzerFile = FileReference.Combine(new DirectoryReference(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)), "PVS-Studio", "x64", "PVS-Studio.exe");
-				if (FileReference.Exists(InstalledAnalyzerFile))
+				FileReference installedAnalyzerFile = FileReference.Combine(new DirectoryReference(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)), "PVS-Studio", "x64", "PVS-Studio.exe");
+				if (FileReference.Exists(installedAnalyzerFile))
 				{
-					AnalyzerFile = InstalledAnalyzerFile;
+					_analyzerFile = installedAnalyzerFile;
 				}
 				else
 				{
-					throw new BuildException("Unable to find PVS-Studio at {0} or {1}", AnalyzerFile, InstalledAnalyzerFile);
+					throw new BuildException("Unable to find PVS-Studio at {0} or {1}", _analyzerFile, installedAnalyzerFile);
 				}
 			}
 
-			AnalyzerVersion = GetAnalyzerVersion(AnalyzerFile);
+			_analyzerVersion = GetAnalyzerVersion(_analyzerFile);
 
-			if (AnalyzerVersion < _minAnalyzerVersion)
+			if (_analyzerVersion < s_minAnalyzerVersion)
 			{
-				throw new BuildLogEventException("PVS-Studio version {Version} is older than the minimum supported version {MinVersion}", AnalyzerVersion, _minAnalyzerVersion);
+				throw new BuildLogEventException("PVS-Studio version {Version} is older than the minimum supported version {MinVersion}", _analyzerVersion, s_minAnalyzerVersion);
 			}
 
-			Settings = Target.WindowsPlatform.PVS;
-			ApplicationSettings = Settings.ApplicationSettings;
+			_settings = target.WindowsPlatform.PVS;
+			_applicationSettings = _settings.ApplicationSettings;
 
-			if (ApplicationSettings != null)
+			if (_applicationSettings != null)
 			{
-				if (Settings.ModeFlags == 0)
+				if (_settings.ModeFlags == 0)
 				{
 					throw new BuildException("All PVS-Studio analysis modes are disabled.");
 				}
 			}
 			else
 			{
-				FileReference defaultLicenseFile = AnalyzerFile.ChangeExtension(".lic");
+				FileReference defaultLicenseFile = _analyzerFile.ChangeExtension(".lic");
 				if (FileReference.Exists(defaultLicenseFile))
 				{
-					LicenseFile = defaultLicenseFile;
+					_licenseFile = defaultLicenseFile;
 				}
 			}
 
@@ -636,66 +636,66 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		public override void GetVersionInfo(List<string> Lines)
 		{
-			InnerToolChain.GetVersionInfo(Lines);
+			_innerToolChain.GetVersionInfo(Lines);
 
-			ReadOnlyPVSTargetSettings settings = Target.WindowsPlatform.PVS;
-			Lines.Add($"Using PVS-Studio {AnalyzerVersion} at {AnalyzerFile} with analysis mode {(uint)settings.ModeFlags} ({settings.ModeFlags})");
+			ReadOnlyPVSTargetSettings settings = _target.WindowsPlatform.PVS;
+			Lines.Add($"Using PVS-Studio {_analyzerVersion} at {_analyzerFile} with analysis mode {(uint)settings.ModeFlags} ({settings.ModeFlags})");
 		}
 
 		public override void GetExternalDependencies(HashSet<FileItem> ExternalDependencies)
 		{
-			InnerToolChain.GetExternalDependencies(ExternalDependencies);
+			_innerToolChain.GetExternalDependencies(ExternalDependencies);
 			ExternalDependencies.Add(FileItem.GetItemByFileReference(FileReference.Combine(new DirectoryReference(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)), "PVS-Studio", "Settings.xml")));
-			ExternalDependencies.Add(FileItem.GetItemByFileReference(AnalyzerFile));
+			ExternalDependencies.Add(FileItem.GetItemByFileReference(_analyzerFile));
 		}
 
-		public override bool ShouldEnableAutoRTFM(ReadOnlyTargetRules Target) => InnerToolChain.ShouldEnableAutoRTFM(Target);
+		public override bool ShouldEnableAutoRTFM(ReadOnlyTargetRules Target) => _innerToolChain.ShouldEnableAutoRTFM(Target);
 
 		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
 		{
 			base.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);
-			InnerToolChain.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);
+			_innerToolChain.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);
 
-			if (!AnalyzerFile.IsUnderDirectory(Unreal.RootDirectory))
+			if (!_analyzerFile.IsUnderDirectory(Unreal.RootDirectory))
 			{
-				GlobalCompileEnvironment.RootPaths.AddExtraPath(("PVSAnalyzer", AnalyzerFile.Directory.FullName));
-				GlobalLinkEnvironment.RootPaths.AddExtraPath(("PVSAnalyzer", AnalyzerFile.Directory.FullName));
+				GlobalCompileEnvironment.RootPaths.AddExtraPath(("PVSAnalyzer", _analyzerFile.Directory.FullName));
+				GlobalLinkEnvironment.RootPaths.AddExtraPath(("PVSAnalyzer", _analyzerFile.Directory.FullName));
 			}
 
-			if (LicenseFile != null && !LicenseFile.IsUnderDirectory(Unreal.RootDirectory))
+			if (_licenseFile != null && !_licenseFile.IsUnderDirectory(Unreal.RootDirectory))
 			{
-				GlobalCompileEnvironment.RootPaths.AddExtraPath(("PVSLicense", LicenseFile.Directory.FullName));
-				GlobalLinkEnvironment.RootPaths.AddExtraPath(("PVSLicense", LicenseFile.Directory.FullName));
+				GlobalCompileEnvironment.RootPaths.AddExtraPath(("PVSLicense", _licenseFile.Directory.FullName));
+				GlobalLinkEnvironment.RootPaths.AddExtraPath(("PVSLicense", _licenseFile.Directory.FullName));
 			}
 		}
   
 		public override void SetEnvironmentVariables()
 		{
-			Target.WindowsPlatform.Environment?.SetEnvironmentVariables();
+			_target.WindowsPlatform.Environment?.SetEnvironmentVariables();
 		}
 			 
-		static Version GetAnalyzerVersion(FileReference AnalyzerPath)
+		static Version GetAnalyzerVersion(FileReference analyzerPath)
 		{
 			string output = String.Empty;
 			Version? analyzerVersion = new(0, 0);
 
 			try
 			{
-				using (Process PvsProc = new())
+				using (Process pvsProc = new())
 				{
-					PvsProc.StartInfo.FileName = AnalyzerPath.FullName;
-					PvsProc.StartInfo.Arguments = "--version";
-					PvsProc.StartInfo.UseShellExecute = false;
-					PvsProc.StartInfo.CreateNoWindow = true;
-					PvsProc.StartInfo.RedirectStandardOutput = true;
+					pvsProc.StartInfo.FileName = analyzerPath.FullName;
+					pvsProc.StartInfo.Arguments = "--version";
+					pvsProc.StartInfo.UseShellExecute = false;
+					pvsProc.StartInfo.CreateNoWindow = true;
+					pvsProc.StartInfo.RedirectStandardOutput = true;
 
-					PvsProc.Start();
-					output = PvsProc.StandardOutput.ReadToEnd();
-					PvsProc.WaitForExit();
+					pvsProc.Start();
+					output = pvsProc.StandardOutput.ReadToEnd();
+					pvsProc.WaitForExit();
 				}
 
-				const string versionPattern = @"\d+(?:\.\d+)+";
-				Match match = Regex.Match(output, versionPattern);
+				const string VersionPattern = @"\d+(?:\.\d+)+";
+				Match match = Regex.Match(output, VersionPattern);
 
 				if (match.Success)
 				{
@@ -772,12 +772,12 @@ namespace UnrealBuildTool
 			};
 			preprocessCompileEnvironment.AdditionalArguments += " /wd4005 /wd4828 /wd5105";
 			preprocessCompileEnvironment.Definitions.Add("PVS_STUDIO");
-			preprocessCompileEnvironment.Definitions.Add($"PVS_VERSION_MAJOR={AnalyzerVersion.Major}");
-			preprocessCompileEnvironment.Definitions.Add($"PVS_VERSION_MINOR={AnalyzerVersion.Minor}");
+			preprocessCompileEnvironment.Definitions.Add($"PVS_VERSION_MAJOR={_analyzerVersion.Major}");
+			preprocessCompileEnvironment.Definitions.Add($"PVS_VERSION_MINOR={_analyzerVersion.Minor}");
 			preprocessCompileEnvironment.CppCompileWarnings.UndefinedIdentifierWarningLevel = WarningLevel.Off; // Not sure why THIRD_PARTY_INCLUDES_START doesn't pick this up; the _Pragma appears in the preprocessed output. Perhaps in preprocess-only mode the compiler doesn't respect these?
 
 			preprocessActions = [];
-			return InnerToolChain.CompileAllCPPFiles(preprocessCompileEnvironment, inputFiles, outputDir, moduleName, new ActionGraphCapture(graph, preprocessActions));
+			return _innerToolChain.CompileAllCPPFiles(preprocessCompileEnvironment, inputFiles, outputDir, moduleName, new ActionGraphCapture(graph, preprocessActions));
 		}
 
 		void AnalyzeCppFile(VCCompileAction preprocessAction, CppCompileEnvironment compileEnvironment, DirectoryReference outputDir, CPPOutput result, IActionGraphBuilder graph)
@@ -791,19 +791,19 @@ namespace UnrealBuildTool
 				.. compileEnvironment.SystemIncludePaths,
 				.. compileEnvironment.SharedSystemIncludePaths
 			];
-			if (Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
+			if (_platform.IsInGroup(UnrealPlatformGroup.Microsoft))
 			{
-				systemExcludedPaths.Add(Target.WindowsPlatform.Environment!.ToolChainDir);
-				systemExcludedPaths.Add(Target.WindowsPlatform.Environment!.CompilerDir);
-				systemExcludedPaths.Add(Target.WindowsPlatform.Environment!.WindowsSdkDir);
+				systemExcludedPaths.Add(_target.WindowsPlatform.Environment!.ToolChainDir);
+				systemExcludedPaths.Add(_target.WindowsPlatform.Environment!.CompilerDir);
+				systemExcludedPaths.Add(_target.WindowsPlatform.Environment!.WindowsSdkDir);
 			}
 			foreach (DirectoryReference includePath in systemExcludedPaths.Order())
 			{
 				configFileContents.AppendFormat("exclude-path={0}\n", NormalizeCommandLinePath(includePath, compileEnvironment.RootPaths));
 			}
-			if (ApplicationSettings != null && ApplicationSettings.PathMasks != null)
+			if (_applicationSettings != null && _applicationSettings.PathMasks != null)
 			{
-				foreach (string pathMask in ApplicationSettings.PathMasks)
+				foreach (string pathMask in _applicationSettings.PathMasks)
 				{
 					if (pathMask.Contains(':', StringComparison.Ordinal) || pathMask.Contains('\\', StringComparison.Ordinal) || pathMask.Contains('/', StringComparison.Ordinal))
 					{
@@ -818,7 +818,7 @@ namespace UnrealBuildTool
 					}
 				}
 			}
-			if (Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
+			if (_platform.IsInGroup(UnrealPlatformGroup.Microsoft))
 			{
 				configFileContents.Append("platform=x64\n");
 			}
@@ -827,7 +827,7 @@ namespace UnrealBuildTool
 				throw new BuildException("PVS-Studio does not support this platform");
 			}
 
-			string preprocessor = Target.WindowsPlatform.Compiler switch
+			string preprocessor = _target.WindowsPlatform.Compiler switch
 			{
 				WindowsCompiler compiler when compiler.IsMSVC() => "visualcpp",
 				WindowsCompiler compiler when compiler.IsClang() => "clang",
@@ -840,7 +840,7 @@ namespace UnrealBuildTool
 
 			configFileContents.Append("skip-cl-exe=yes\n");
 
-			WindowsCompiler windowsCompiler = Target.WindowsPlatform.Compiler;
+			WindowsCompiler windowsCompiler = _target.WindowsPlatform.Compiler;
 			bool isVisualCppCompiler = windowsCompiler.IsMSVC();
 			if (!shouldCompileAsC)
 			{
@@ -858,12 +858,12 @@ namespace UnrealBuildTool
 				configFileContents.Append("msvc-await=yes\n");
 			}
 
-			if (Settings.EnableNoNoise)
+			if (_settings.EnableNoNoise)
 			{
 				configFileContents.Append("no-noise=yes\n");
 			}
 
-			if (Settings.EnableReportDisabledRules)
+			if (_settings.EnableReportDisabledRules)
 			{
 				configFileContents.Append("report-disabled-rules=yes\n");
 			}
@@ -879,22 +879,22 @@ namespace UnrealBuildTool
 				configFileContents.AppendFormat($"errors-off={error}\n");
 			}
 
-			int timeout = (int)Settings.AnalysisTimeoutFlag;
+			int timeout = (int)_settings.AnalysisTimeoutFlag;
 			configFileContents.AppendFormat("timeout={0}\n", timeout);
 			configFileContents.Append("silent-exit-code-mode=yes\n");
 			configFileContents.Append("new-output-format=yes\n");
 
-			if (AnalyzerVersion.CompareTo(_analysisPathsSkipVersion) >= 0)
+			if (_analyzerVersion.CompareTo(s_analysisPathsSkipVersion) >= 0)
 			{
 				foreach (DirectoryReference includePath in systemExcludedPaths.Order())
 				{
 					configFileContents.Append($"analysis-paths=skip={NormalizeCommandLinePath(includePath, compileEnvironment.RootPaths)}\n");
 				}
-				if (Target.bStaticAnalyzerProjectOnly)
+				if (_target.bStaticAnalyzerProjectOnly)
 				{
 					configFileContents.Append($"analysis-paths=skip-analysis={NormalizeCommandLinePath(Unreal.EngineDirectory, compileEnvironment.RootPaths)}\n");
 				}
-				if (!Target.bStaticAnalyzerIncludeGenerated)
+				if (!_target.bStaticAnalyzerIncludeGenerated)
 				{
 					configFileContents.Append($"analysis-paths=skip=*.gen.cpp\n");
 					configFileContents.Append($"analysis-paths=skip=*.generated.h\n");
@@ -914,8 +914,8 @@ namespace UnrealBuildTool
 			analyzeAction.CommandDescription = $"Analyze [{compileEnvironment.Architecture}]";
 			analyzeAction.StatusDescription = baseFileName;
 			analyzeAction.WorkingDirectory = Unreal.EngineSourceDirectory;
-			analyzeAction.CommandPath = AnalyzerFile;
-			analyzeAction.CommandVersion = AnalyzerVersion.ToString();
+			analyzeAction.CommandPath = _analyzerFile;
+			analyzeAction.CommandVersion = _analyzerVersion.ToString();
 
 			List<string> arguments =
 			[
@@ -923,8 +923,8 @@ namespace UnrealBuildTool
 				$"--output-file \"{NormalizeCommandLinePath(outputFileItem, compileEnvironment.RootPaths)}\"",
 				$"--cfg \"{NormalizeCommandLinePath(configFileItem, compileEnvironment.RootPaths)}\"",
 				$"--i-file=\"{NormalizeCommandLinePath(preprocessedFileItem, compileEnvironment.RootPaths)}\"",
-				$"--analysis-mode {(uint)Settings.ModeFlags}",
-				$"--lic-name \"{ApplicationSettings?.UserName}\" --lic-key \"{ApplicationSettings?.SerialNumber}\"",
+				$"--analysis-mode {(uint)_settings.ModeFlags}",
+				$"--lic-name \"{_applicationSettings?.UserName}\" --lic-key \"{_applicationSettings?.SerialNumber}\"",
 			];
 
 			// PVS-Studio loads global configuration files prior to the ones specified by the user.
@@ -943,13 +943,13 @@ namespace UnrealBuildTool
 				}
 			}
 
-			foreach (string configPath in Target.StaticAnalyzerPVSConfigs.Where(path => path.EndsWith(".pvsconfig", StringComparison.InvariantCultureIgnoreCase)))
+			foreach (string configPath in _target.StaticAnalyzerPVSConfigs.Where(path => path.EndsWith(".pvsconfig", StringComparison.InvariantCultureIgnoreCase)))
 			{
 				string fullPVSConfigPath = configPath;
 
-				if (!Path.IsPathRooted(fullPVSConfigPath) && Target.ProjectFile != null)
+				if (!Path.IsPathRooted(fullPVSConfigPath) && _target.ProjectFile != null)
 				{
-					string projectDir = Path.GetDirectoryName(Target.ProjectFile.FullName)!;
+					string projectDir = Path.GetDirectoryName(_target.ProjectFile.FullName)!;
 					fullPVSConfigPath = Path.Combine(projectDir, fullPVSConfigPath);
 				}
 
@@ -975,12 +975,12 @@ namespace UnrealBuildTool
 			analyzeAction.bCanExecuteRemotelyWithXGE = false;
 
 			analyzeAction.RootPaths = compileEnvironment.RootPaths;
-			analyzeAction.CacheBucket = GetCacheBucket(Target, compileEnvironment);
+			analyzeAction.CacheBucket = GetCacheBucket(_target, compileEnvironment);
 			analyzeAction.ArtifactMode = ArtifactMode.Enabled;
 
 			// Clang preprocessor has an issue where it emits \r\r\n for multi-line block comments that causes line numbers to be miscounted
 			// so we need to fix up preprocessed source to fix those stray carriage returns
-			if (Target.WindowsPlatform.Compiler.IsClang() && AnalyzerVersion < _clangCommentNewlineFixVersion)
+			if (_target.WindowsPlatform.Compiler.IsClang() && _analyzerVersion < s_clangCommentNewlineFixVersion)
 			{
 				FileItem fixedFileItem = FileItem.GetItemByFileReference(preprocessedFileItem.Location.ChangeExtension(".fixed.i"));
 				Action fixAction = graph.CreateRecursiveAction<PVSFixPreprocess>(ActionType.PostBuildStep, $"-Input=\"{preprocessedFileItem}\" -Output=\"{fixedFileItem}\"");
@@ -1010,40 +1010,40 @@ namespace UnrealBuildTool
 			outputDir = DirectoryReference.Combine(outputDir, "PVS");
 
 			// Preprocess the source files with the regular toolchain
-			CPPOutput result = PreprocessCppFiles(compileEnvironment, inputFiles, outputDir, moduleName, graph, out List<IExternalAction> PreprocessActions);
+			CPPOutput result = PreprocessCppFiles(compileEnvironment, inputFiles, outputDir, moduleName, graph, out List<IExternalAction> preprocessActions);
 
 			// Run the source files through PVS-Studio
-			for (int Idx = 0; Idx < PreprocessActions.Count; Idx++)
+			for (int idx = 0; idx < preprocessActions.Count; idx++)
 			{
-				if (PreprocessActions[Idx] is not VCCompileAction PreprocessAction)
+				if (preprocessActions[idx] is not VCCompileAction preprocessAction)
 				{
 					continue;
 				}
 
-				FileItem? sourceFileItem = PreprocessAction.SourceFile;
+				FileItem? sourceFileItem = preprocessAction.SourceFile;
 				if (sourceFileItem == null)
 				{
-					Logger.LogWarning("Unable to find source file from command producing: {File}", String.Join(", ", PreprocessActions[Idx].ProducedItems.Select(x => x.Location.GetFileName())));
+					Logger.LogWarning("Unable to find source file from command producing: {File}", String.Join(", ", preprocessActions[idx].ProducedItems.Select(x => x.Location.GetFileName())));
 					continue;
 				}
 
-				if (PreprocessAction.PreprocessedFile == null)
+				if (preprocessAction.PreprocessedFile == null)
 				{
 					Logger.LogWarning("Unable to find preprocessed output file from {File}", sourceFileItem.Location.GetFileName());
 					continue;
 				}
 
 				// We don't want to run these remotely since they are very lightweight but has lots of I/O
-				PreprocessAction.bCanExecuteRemotely = false;
+				preprocessAction.bCanExecuteRemotely = false;
 
-				AnalyzeCppFile(PreprocessAction, compileEnvironment, outputDir, result, graph);
+				AnalyzeCppFile(preprocessAction, compileEnvironment, outputDir, result, graph);
 			}
 			return result;
 		}
 
 		public override void GenerateTypeLibraryHeader(CppCompileEnvironment compileEnvironment, ModuleRules.TypeLibrary typeLibrary, FileReference outputFile, FileReference? outputHeader, IActionGraphBuilder graph)
 		{
-			InnerToolChain.GenerateTypeLibraryHeader(compileEnvironment, typeLibrary, outputFile, outputHeader, graph);
+			_innerToolChain.GenerateTypeLibraryHeader(compileEnvironment, typeLibrary, outputFile, outputHeader, graph);
 		}
 
 		public override FileItem LinkFiles(LinkEnvironment linkEnvironment, bool bBuildImportLibraryOnly, IActionGraphBuilder graph)
@@ -1141,17 +1141,17 @@ namespace UnrealBuildTool
 			return null;
 		}
 
-		public override List<string> GetISPCCompileTargets(UnrealTargetPlatform Platform, UnrealArch Arch) => InnerToolChain.GetISPCCompileTargets(Platform, Arch);
+		public override List<string> GetISPCCompileTargets(UnrealTargetPlatform Platform, UnrealArch Arch) => _innerToolChain.GetISPCCompileTargets(Platform, Arch);
 
-		public override string GetISPCOSTarget(UnrealTargetPlatform Platform) => InnerToolChain.GetISPCOSTarget(Platform);
+		public override string GetISPCOSTarget(UnrealTargetPlatform Platform) => _innerToolChain.GetISPCOSTarget(Platform);
 
-		public override string GetISPCArchTarget(UnrealTargetPlatform Platform, UnrealArch Arch) => InnerToolChain.GetISPCArchTarget(Platform, Arch);
+		public override string GetISPCArchTarget(UnrealTargetPlatform Platform, UnrealArch Arch) => _innerToolChain.GetISPCArchTarget(Platform, Arch);
 
-		public override string? GetISPCCpuTarget(UnrealTargetPlatform Platform) => InnerToolChain.GetISPCCpuTarget(Platform);
+		public override string? GetISPCCpuTarget(UnrealTargetPlatform Platform) => _innerToolChain.GetISPCCpuTarget(Platform);
 
-		public override string GetISPCObjectFileFormat(UnrealTargetPlatform Platform) => InnerToolChain.GetISPCObjectFileFormat(Platform);
+		public override string GetISPCObjectFileFormat(UnrealTargetPlatform Platform) => _innerToolChain.GetISPCObjectFileFormat(Platform);
 
-		public override string GetISPCObjectFileSuffix(UnrealTargetPlatform Platform) => InnerToolChain.GetISPCObjectFileSuffix(Platform);
+		public override string GetISPCObjectFileSuffix(UnrealTargetPlatform Platform) => _innerToolChain.GetISPCObjectFileSuffix(Platform);
 
 	}
 }

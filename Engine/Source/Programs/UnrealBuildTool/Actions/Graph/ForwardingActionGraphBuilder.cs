@@ -12,74 +12,74 @@ class ForwardingActionGraphBuilder : IActionGraphBuilder
 	/// <summary>
 	/// The inner graph builder
 	/// </summary>
-	readonly IActionGraphBuilder Inner;
+	readonly IActionGraphBuilder _inner;
 
 	/// <summary>
 	/// Constructor
 	/// </summary>
-	/// <param name="Inner">Builder to pass all calls to</param>
-	public ForwardingActionGraphBuilder(IActionGraphBuilder Inner)
+	/// <param name="inner">Builder to pass all calls to</param>
+	public ForwardingActionGraphBuilder(IActionGraphBuilder inner)
 	{
-		this.Inner = Inner;
+		_inner = inner;
 	}
 
 	/// <inheritdoc/>
 	public virtual void AddAction(IExternalAction Action)
 	{
-		Inner.AddAction(Action);
+		_inner.AddAction(Action);
 	}
 
 	/// <inheritdoc/>
 	public virtual void CreateIntermediateTextFile(FileItem FileItem, string Contents, bool AllowAsync = true)
 	{
-		Inner.CreateIntermediateTextFile(FileItem, Contents, AllowAsync);
+		_inner.CreateIntermediateTextFile(FileItem, Contents, AllowAsync);
 	}
 
 	/// <inheritdoc/>
 	public virtual void CreateIntermediateTextFile(FileItem FileItem, IEnumerable<string> ContentLines, bool AllowAsync = true)
 	{
-		Inner.CreateIntermediateTextFile(FileItem, ContentLines, AllowAsync);
+		_inner.CreateIntermediateTextFile(FileItem, ContentLines, AllowAsync);
 	}
 
 	/// <inheritdoc/>
 	public virtual void AddSourceDir(DirectoryItem SourceDir)
 	{
-		Inner.AddSourceDir(SourceDir);
+		_inner.AddSourceDir(SourceDir);
 	}
 
 	/// <inheritdoc/>
 	public virtual void AddSourceFiles(DirectoryItem SourceDir, FileItem[] SourceFiles)
 	{
-		Inner.AddSourceFiles(SourceDir, SourceFiles);
+		_inner.AddSourceFiles(SourceDir, SourceFiles);
 	}
 
 	/// <inheritdoc/>
 	public virtual void AddHeaderFiles(FileItem[] HeaderFiles)
 	{
-		Inner.AddHeaderFiles(HeaderFiles);
+		_inner.AddHeaderFiles(HeaderFiles);
 	}
 
 	/// <inheritdoc/>
 	public virtual void AddFileToWorkingSet(FileItem File)
 	{
-		Inner.AddFileToWorkingSet(File);
+		_inner.AddFileToWorkingSet(File);
 	}
 
 	/// <inheritdoc/>
 	public virtual void AddCandidateForWorkingSet(FileItem File)
 	{
-		Inner.AddCandidateForWorkingSet(File);
+		_inner.AddCandidateForWorkingSet(File);
 	}
 
 	/// <inheritdoc/>
 	public virtual void AddDiagnostic(string Message)
 	{
-		Inner.AddDiagnostic(Message);
+		_inner.AddDiagnostic(Message);
 	}
 
 	/// <inheritdoc/>
 	public virtual void SetOutputItemsForModule(string ModuleName, FileItem[] OutputItems)
 	{
-		Inner.SetOutputItemsForModule(ModuleName, OutputItems);
+		_inner.SetOutputItemsForModule(ModuleName, OutputItems);
 	}
 }

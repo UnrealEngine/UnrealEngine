@@ -29,7 +29,7 @@ internal class ContentAddressableActionResultStore(IStorageProvider storageProvi
 			return null;
 		}
 
-		PartialActionResultManifest? partialManifest = await JsonSerializer.DeserializeAsync<PartialActionResultManifest>(stream, _jsonSerializerOptions, cancellationToken);
+		PartialActionResultManifest? partialManifest = await JsonSerializer.DeserializeAsync<PartialActionResultManifest>(stream, s_jsonSerializerOptions, cancellationToken);
 		if (partialManifest is null)
 		{
 			logger.LogInformation("Found empty manifest for hash {TargetHash}", targetHash);
@@ -46,7 +46,7 @@ internal class ContentAddressableActionResultStore(IStorageProvider storageProvi
 	{
 		IoHash actionHash = ActionHasher.GetActionHash(action);
 		await using Stream stream = storageProvider.CreateWriter(actionHash, cancellationToken);
-		await JsonSerializer.SerializeAsync(stream, result, _jsonSerializerOptions, cancellationToken);
+		await JsonSerializer.SerializeAsync(stream, result, s_jsonSerializerOptions, cancellationToken);
 
 		if (action.Target is null)
 		{
@@ -73,7 +73,7 @@ internal class ContentAddressableActionResultStore(IStorageProvider storageProvi
 	// Lazy allows us to make sure only one stream actually gets constructed.
 	private readonly ConcurrentDictionary<IoHash, Lazy<ManifestBuilder>> _targetHashToStream = [];
 
-	private static readonly JsonSerializerOptions _jsonSerializerOptions = new()
+	private static readonly JsonSerializerOptions s_jsonSerializerOptions = new()
 	{
 		PreferredObjectCreationHandling = System.Text.Json.Serialization.JsonObjectCreationHandling.Populate,
 		IncludeFields = true,
@@ -87,14 +87,14 @@ internal class ContentAddressableActionResultStore(IStorageProvider storageProvi
 			return null;
 		}
 
-		return await JsonSerializer.DeserializeAsync<ActionResult>(stream, _jsonSerializerOptions, cancellationToken);
+		return await JsonSerializer.DeserializeAsync<ActionResult>(stream, s_jsonSerializerOptions, cancellationToken);
 	}
 
 	private IoHash GetTargetHash(OriginalTargetDescriptor targetDescriptor)
 	{
-		const int byteEstimateForSmallTargetDescriptor = 2048;
-		using MemoryStream memoryStream = new(byteEstimateForSmallTargetDescriptor);
-		JsonSerializer.Serialize(memoryStream, targetDescriptor, _jsonSerializerOptions);
+		const int ByteEstimateForSmallTargetDescriptor = 2048;
+		using MemoryStream memoryStream = new(ByteEstimateForSmallTargetDescriptor);
+		JsonSerializer.Serialize(memoryStream, targetDescriptor, s_jsonSerializerOptions);
 		ReadOnlySpan<byte> usedStream = memoryStream.GetBuffer().AsSpan()[..(int)memoryStream.Position];
 		return IoHash.Compute(usedStream);
 	}
@@ -123,7 +123,7 @@ internal class ContentAddressableActionResultStore(IStorageProvider storageProvi
 			{
 				await using Stream stream = storageProvider.CreateWriter(targetHash, cancellationToken);
 				PartialActionResultManifest manifest = new(targetDescriptor, [.. Actions]);
-				await JsonSerializer.SerializeAsync(stream, manifest, _jsonSerializerOptions, cancellationToken);
+				await JsonSerializer.SerializeAsync(stream, manifest, s_jsonSerializerOptions, cancellationToken);
 			}
 			catch (TaskCanceledException)
 			{

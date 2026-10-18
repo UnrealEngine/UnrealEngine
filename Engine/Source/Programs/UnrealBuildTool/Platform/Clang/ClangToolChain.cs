@@ -157,34 +157,34 @@ namespace UnrealBuildTool
 			/// </summary>
 			public string? CompilerBuildId { get; set; }
 
-			public Version ClangVersion => LazyClangVersion.Value;
-			public string ClangVersionString => LazyClangVersionString.Value;
-			public string ArchiverVersionString => LazyArchiverVersionString.Value;
-			public HashSet<string> ValidAnalyzerCheckers => LazyValidAnalyzerCheckers.Value;
+			public Version ClangVersion => _lazyClangVersion.Value;
+			public string ClangVersionString => _lazyClangVersionString.Value;
+			public string ArchiverVersionString => _lazyArchiverVersionString.Value;
+			public HashSet<string> ValidAnalyzerCheckers => _lazyValidAnalyzerCheckers.Value;
 
-			readonly Lazy<Version> LazyClangVersion;
-			readonly Lazy<string> LazyClangVersionString;
-			readonly Lazy<string> LazyArchiverVersionString;
-			readonly Lazy<HashSet<string>> LazyValidAnalyzerCheckers;
+			readonly Lazy<Version> _lazyClangVersion;
+			readonly Lazy<string> _lazyClangVersionString;
+			readonly Lazy<string> _lazyArchiverVersionString;
+			readonly Lazy<HashSet<string>> _lazyValidAnalyzerCheckers;
 
 			/// <summary>
 			/// Constructor for ClangToolChainInfo
 			/// </summary>
-			/// <param name="BasePath">The base path to the clang sdk root, if available</param>
-			/// <param name="Clang">The path to the compiler</param>
-			/// <param name="Archiver">The path to the archiver</param>
-			/// <param name="Logger">Logging interface</param>
-			public ClangToolChainInfo(DirectoryReference? BasePath, FileReference Clang, FileReference Archiver, ILogger Logger)
+			/// <param name="basePath">The base path to the clang sdk root, if available</param>
+			/// <param name="clang">The path to the compiler</param>
+			/// <param name="archiver">The path to the archiver</param>
+			/// <param name="logger">Logging interface</param>
+			public ClangToolChainInfo(DirectoryReference? basePath, FileReference clang, FileReference archiver, ILogger logger)
 			{
-				this.Logger = Logger;
-				this.BasePath = BasePath;
-				this.Clang = Clang;
-				this.Archiver = Archiver;
+				Logger = logger;
+				BasePath = basePath;
+				Clang = clang;
+				Archiver = archiver;
 
-				LazyClangVersion = new Lazy<Version>(() => QueryClangVersion());
-				LazyClangVersionString = new Lazy<string>(() => QueryClangVersionString());
-				LazyArchiverVersionString = new Lazy<string>(() => QueryArchiverVersionString());
-				LazyValidAnalyzerCheckers = new Lazy<HashSet<string>>(() => ClangWarnings.ValidAnalyzerCheckers(Clang));
+				_lazyClangVersion = new Lazy<Version>(() => QueryClangVersion());
+				_lazyClangVersionString = new Lazy<string>(() => QueryClangVersionString());
+				_lazyArchiverVersionString = new Lazy<string>(() => QueryArchiverVersionString());
+				_lazyValidAnalyzerCheckers = new Lazy<HashSet<string>>(() => ClangWarnings.ValidAnalyzerCheckers(clang));
 			}
 
 			/// <summary>
@@ -194,10 +194,10 @@ namespace UnrealBuildTool
 			/// <exception cref="BuildException"></exception>
 			protected virtual Version QueryClangVersion()
 			{
-				Match MatchClangVersion = ClangVersionRegex().Match(ClangVersionString);
-				if (MatchClangVersion.Success && Version.TryParse(MatchClangVersion.Groups["full"].Value, out Version? ClangVersion))
+				Match matchClangVersion = ClangVersionRegex().Match(ClangVersionString);
+				if (matchClangVersion.Success && Version.TryParse(matchClangVersion.Groups["full"].Value, out Version? clangVersion))
 				{
-					return ClangVersion;
+					return clangVersion;
 				}
 				throw new BuildException($"Failed to query the Clang version number! Got: {ClangVersionString}");
 			}
@@ -223,8 +223,8 @@ namespace UnrealBuildTool
 		}
 
 		// The Clang version being used to compile
-		readonly Lazy<ClangToolChainInfo> LazyInfo;
-		protected ClangToolChainInfo Info => LazyInfo.Value;
+		readonly Lazy<ClangToolChainInfo> _lazyInfo;
+		protected ClangToolChainInfo Info => _lazyInfo.Value;
 
 		protected ClangToolChainOptions Options;
 
@@ -244,12 +244,12 @@ namespace UnrealBuildTool
 		protected StaticAnalyzerOutputType StaticAnalyzerOutputType = StaticAnalyzerOutputType.Text;
 		protected float CompileActionWeight = 1.0f;
 
-		public ClangToolChain(ClangToolChainOptions InOptions, ILogger InLogger)
-			: base(InLogger)
+		public ClangToolChain(ClangToolChainOptions inOptions, ILogger inLogger)
+			: base(inLogger)
 		{
-			Options = InOptions;
+			Options = inOptions;
 
-			LazyInfo = new Lazy<ClangToolChainInfo>(() => { return GetToolChainInfo(); }); // Don't change to => GetToolChainInfo().. it doesnt produce correct code
+			_lazyInfo = new Lazy<ClangToolChainInfo>(() => { return GetToolChainInfo(); }); // Don't change to => GetToolChainInfo().. it doesnt produce correct code
 		}
 
 		public override void GetVersionInfo(List<string> Lines)
@@ -266,9 +266,9 @@ namespace UnrealBuildTool
 				Lines.Add(Options.HasFlag(ClangToolChainOptions.SampleBasedPGO)
 					? "Using Sample-Based Profile Guided Optimization (PGO)"
 					: "Using Profile Guided Optimization (PGO)");
-				foreach (FileReference PGOInput in TargetRules?.PGOProfileDataFiles ?? [])
+				foreach (FileReference pgoInput in TargetRules?.PGOProfileDataFiles ?? [])
 				{
-					Lines.Add($"  {PGOInput}");
+					Lines.Add($"  {pgoInput}");
 				}
 			}
 			else if (TargetRules?.bPGOProfile == true)
@@ -292,17 +292,17 @@ namespace UnrealBuildTool
 				Options.HasFlag(ClangToolChainOptions.EnableAutoRTFMSanitizer) ||
 				Options.HasFlag(ClangToolChainOptions.EnableLibFuzzer))
 			{
-				string SanitizerInfo = "Building with:";
-				string StaticOrShared = Options.HasFlag(ClangToolChainOptions.EnableSharedSanitizer) ? " dynamically" : " statically";
+				string sanitizerInfo = "Building with:";
+				string staticOrShared = Options.HasFlag(ClangToolChainOptions.EnableSharedSanitizer) ? " dynamically" : " statically";
 
-				SanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer) ? StaticOrShared + " linked AddressSanitizer" : "";
-				SanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableThreadSanitizer) ? StaticOrShared + " linked ThreadSanitizer" : "";
-				SanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableUndefinedBehaviorSanitizer) ? StaticOrShared + " linked UndefinedBehaviorSanitizer" : "";
-				SanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableMemorySanitizer) ? StaticOrShared + " linked MemorySanitizer" : "";
-				SanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableAutoRTFMSanitizer) ? " AutoRTFMSanitizer" : "";
-				SanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableLibFuzzer) ? StaticOrShared + " linked LibFuzzer" : "";
+				sanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer) ? staticOrShared + " linked AddressSanitizer" : "";
+				sanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableThreadSanitizer) ? staticOrShared + " linked ThreadSanitizer" : "";
+				sanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableUndefinedBehaviorSanitizer) ? staticOrShared + " linked UndefinedBehaviorSanitizer" : "";
+				sanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableMemorySanitizer) ? staticOrShared + " linked MemorySanitizer" : "";
+				sanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableAutoRTFMSanitizer) ? " AutoRTFMSanitizer" : "";
+				sanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableLibFuzzer) ? staticOrShared + " linked LibFuzzer" : "";
 
-				Lines.Add(SanitizerInfo);
+				Lines.Add(sanitizerInfo);
 			}
 		}
 
@@ -340,7 +340,7 @@ namespace UnrealBuildTool
 
 		public override FileReference? GetCppCompilerPath()
 		{
-			return LazyInfo.Value.Clang;
+			return _lazyInfo.Value.Clang;
 		}
 
 		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
@@ -361,26 +361,26 @@ namespace UnrealBuildTool
 				Options |= ClangToolChainOptions.ThinLTODistributed;
 			}
 
-			if (LazyInfo.Value.BasePath != null)
+			if (_lazyInfo.Value.BasePath != null)
 			{
 				GlobalCompileEnvironment.RootPaths.AddFolderName(CppRootPathFolder.PlatformSDK, $"{Target.Platform}SDK");
 				GlobalLinkEnvironment.RootPaths.AddFolderName(CppRootPathFolder.PlatformSDK, $"{Target.Platform}SDK");
-				GlobalCompileEnvironment.RootPaths[CppRootPathFolder.PlatformSDK] = LazyInfo.Value.BasePath;
-				GlobalLinkEnvironment.RootPaths[CppRootPathFolder.PlatformSDK] = LazyInfo.Value.BasePath;
+				GlobalCompileEnvironment.RootPaths[CppRootPathFolder.PlatformSDK] = _lazyInfo.Value.BasePath;
+				GlobalLinkEnvironment.RootPaths[CppRootPathFolder.PlatformSDK] = _lazyInfo.Value.BasePath;
 
 				string sdkVersion = UEBuildPlatformSDK.GetSDKForPlatform(Target.Platform.ToString())?.GetInstalledVersion() ?? "0";
-				string pathHash = $"{Target.Platform}-{sdkVersion}-{LazyInfo.Value.ClangVersion}";
-				FileReference versionFile = FileReference.Combine(LazyInfo.Value.BasePath, "..", "Version.txt"); // Optional AutoSDK version, may not exist
+				string pathHash = $"{Target.Platform}-{sdkVersion}-{_lazyInfo.Value.ClangVersion}";
+				FileReference versionFile = FileReference.Combine(_lazyInfo.Value.BasePath, "..", "Version.txt"); // Optional AutoSDK version, may not exist
 				if (FileReference.Exists(versionFile))
 				{
 					string contents = FileReference.ReadAllText(versionFile).ReplaceLineEndings("-").Trim();
 					pathHash = $"{pathHash}-{contents}";
 				}
-				if (LazyInfo.Value.CompilerBuildId != null)
+				if (_lazyInfo.Value.CompilerBuildId != null)
 				{
-					pathHash = $"{pathHash}-{LazyInfo.Value.CompilerBuildId}";
+					pathHash = $"{pathHash}-{_lazyInfo.Value.CompilerBuildId}";
 				}
-				EpicGames.UBA.Utils.RegisterPathHash(LazyInfo.Value.BasePath, pathHash);
+				EpicGames.UBA.Utils.RegisterPathHash(_lazyInfo.Value.BasePath, pathHash);
 			}
 
 			ShowIncludes = Target.bShowIncludes;
@@ -394,80 +394,80 @@ namespace UnrealBuildTool
 		{
 			base.FinalizeOutput(Target, MakefileBuilder, ExeDir);
 
-			if (Target.bPGOOptimize && Target.PGOProfileDataFiles is { Count: > 0 } ProfileData)
+			if (Target.bPGOOptimize && Target.PGOProfileDataFiles is { Count: > 0 } profileData)
 			{
 				Target.PGOProfileDataFiles.ForEach(x => MakefileBuilder.AddInternalDependency(FileItem.GetItemByFileReference(x)));
 			}
 
 			if (Target.bPrintToolChainTimingInfo)
 			{
-				TargetMakefile Makefile = MakefileBuilder.Makefile;
-				List<IExternalAction> CompileActions = [.. Makefile.Actions.Where(x => x.ActionType == ActionType.Compile && x.ProducedItems.Any(i => i.HasExtension(".json")))];
-				List<FileItem> TimingJsonFiles = [.. CompileActions.SelectMany(a => a.ProducedItems.Where(i => i.HasExtension(".json")))];
+				TargetMakefile makefile = MakefileBuilder.Makefile;
+				List<IExternalAction> compileActions = [.. makefile.Actions.Where(x => x.ActionType == ActionType.Compile && x.ProducedItems.Any(i => i.HasExtension(".json")))];
+				List<FileItem> timingJsonFiles = [.. compileActions.SelectMany(a => a.ProducedItems.Where(i => i.HasExtension(".json")))];
 
 				// Handing generating aggregate timing information if we compiled more than one file.
-				if (TimingJsonFiles.Count > 0)
+				if (timingJsonFiles.Count > 0)
 				{
 					// Generate the file manifest for the aggregator.
-					FileReference ManifestFile = FileReference.Combine(Makefile.ProjectIntermediateDirectory, $"{Target.Name}TimingManifest.csv");
-					if (!DirectoryReference.Exists(ManifestFile.Directory))
+					FileReference manifestFile = FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{Target.Name}TimingManifest.csv");
+					if (!DirectoryReference.Exists(manifestFile.Directory))
 					{
-						DirectoryReference.CreateDirectory(ManifestFile.Directory);
+						DirectoryReference.CreateDirectory(manifestFile.Directory);
 					}
-					File.WriteAllLines(ManifestFile.FullName, TimingJsonFiles.Select(f => f.FullName[..^".json".Length]));
+					File.WriteAllLines(manifestFile.FullName, timingJsonFiles.Select(f => f.FullName[..^".json".Length]));
 
-					FileItem AggregateOutputFile = FileItem.GetItemByFileReference(FileReference.Combine(Makefile.ProjectIntermediateDirectory, $"{Target.Name}.trace.csv"));
-					FileItem HeadersOutputFile = FileItem.GetItemByFileReference(FileReference.Combine(Makefile.ProjectIntermediateDirectory, $"{Target.Name}.headers.csv"));
-					List<string> AggregateActionArgs =
+					FileItem aggregateOutputFile = FileItem.GetItemByFileReference(FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{Target.Name}.trace.csv"));
+					FileItem headersOutputFile = FileItem.GetItemByFileReference(FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{Target.Name}.headers.csv"));
+					List<string> aggregateActionArgs =
 					[
-						$"-ManifestFile={ManifestFile.FullName}",
-						$"-AggregateFile={AggregateOutputFile.FullName}",
-						$"-HeadersFile={HeadersOutputFile.FullName}",
+						$"-ManifestFile={manifestFile.FullName}",
+						$"-AggregateFile={aggregateOutputFile.FullName}",
+						$"-HeadersFile={headersOutputFile.FullName}",
 					];
 
-					Action AggregateTimingInfoAction = MakefileBuilder.CreateRecursiveAction<AggregateClangTimingInfo>(ActionType.ParseTimingInfo, String.Join(" ", AggregateActionArgs));
-					AggregateTimingInfoAction.StatusDescription = $"Aggregating {TimingJsonFiles.Count} Timing File(s)";
-					AggregateTimingInfoAction.PrerequisiteItems.UnionWith(TimingJsonFiles);
+					Action aggregateTimingInfoAction = MakefileBuilder.CreateRecursiveAction<AggregateClangTimingInfo>(ActionType.ParseTimingInfo, String.Join(" ", aggregateActionArgs));
+					aggregateTimingInfoAction.StatusDescription = $"Aggregating {timingJsonFiles.Count} Timing File(s)";
+					aggregateTimingInfoAction.PrerequisiteItems.UnionWith(timingJsonFiles);
 
-					AggregateTimingInfoAction.ProducedItems.Add(AggregateOutputFile);
-					AggregateTimingInfoAction.ProducedItems.Add(HeadersOutputFile);
-					Makefile.OutputItems.AddRange(AggregateTimingInfoAction.ProducedItems);
+					aggregateTimingInfoAction.ProducedItems.Add(aggregateOutputFile);
+					aggregateTimingInfoAction.ProducedItems.Add(headersOutputFile);
+					makefile.OutputItems.AddRange(aggregateTimingInfoAction.ProducedItems);
 
-					FileItem ArchiveOutputFile = FileItem.GetItemByFileReference(FileReference.Combine(Makefile.ProjectIntermediateDirectory, $"{Target.Name}.traces.zip"));
-					List<string> ArchiveActionArgs =
+					FileItem archiveOutputFile = FileItem.GetItemByFileReference(FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{Target.Name}.traces.zip"));
+					List<string> archiveActionArgs =
 					[
-						$"-ManifestFile={ManifestFile.FullName}",
-						$"-ArchiveFile={ArchiveOutputFile.FullName}",
+						$"-ManifestFile={manifestFile.FullName}",
+						$"-ArchiveFile={archiveOutputFile.FullName}",
 					];
 
-					Action ArchiveTimingInfoAction = MakefileBuilder.CreateRecursiveAction<AggregateClangTimingInfo>(ActionType.ParseTimingInfo, String.Join(" ", ArchiveActionArgs));
-					ArchiveTimingInfoAction.StatusDescription = $"Archiving {TimingJsonFiles.Count} Timing File(s)";
-					ArchiveTimingInfoAction.PrerequisiteItems.UnionWith(TimingJsonFiles);
+					Action archiveTimingInfoAction = MakefileBuilder.CreateRecursiveAction<AggregateClangTimingInfo>(ActionType.ParseTimingInfo, String.Join(" ", archiveActionArgs));
+					archiveTimingInfoAction.StatusDescription = $"Archiving {timingJsonFiles.Count} Timing File(s)";
+					archiveTimingInfoAction.PrerequisiteItems.UnionWith(timingJsonFiles);
 
-					ArchiveTimingInfoAction.ProducedItems.Add(ArchiveOutputFile);
-					Makefile.OutputItems.AddRange(ArchiveTimingInfoAction.ProducedItems);
+					archiveTimingInfoAction.ProducedItems.Add(archiveOutputFile);
+					makefile.OutputItems.AddRange(archiveTimingInfoAction.ProducedItems);
 
 					// Extract CompileScore data from traces
-					FileReference ScoreDataExtractor = FileReference.Combine(Unreal.RootDirectory, "Engine", "Extras", "ThirdPartyNotUE", "CompileScore", "ScoreDataExtractor.exe");
-					if (OperatingSystem.IsWindows() && FileReference.Exists(ScoreDataExtractor))
+					FileReference scoreDataExtractor = FileReference.Combine(Unreal.RootDirectory, "Engine", "Extras", "ThirdPartyNotUE", "CompileScore", "ScoreDataExtractor.exe");
+					if (OperatingSystem.IsWindows() && FileReference.Exists(scoreDataExtractor))
 					{
-						FileItem CompileScoreOutput = FileItem.GetItemByFileReference(FileReference.Combine(Makefile.ProjectIntermediateDirectory, $"{Target.Name}.scor"));
+						FileItem compileScoreOutput = FileItem.GetItemByFileReference(FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{Target.Name}.scor"));
 
-						Action CompileScoreExtractorAction = MakefileBuilder.CreateAction(ActionType.ParseTimingInfo);
-						CompileScoreExtractorAction.WorkingDirectory = Unreal.EngineSourceDirectory;
-						CompileScoreExtractorAction.StatusDescription = $"Extracting CompileScore";
-						CompileScoreExtractorAction.bCanExecuteRemotely = false;
-						CompileScoreExtractorAction.bCanExecuteRemotelyWithSNDBS = false;
-						CompileScoreExtractorAction.bCanExecuteInUBA = false; // TODO: Unknown if supported
-						CompileScoreExtractorAction.PrerequisiteItems.UnionWith(TimingJsonFiles);
-						CompileScoreExtractorAction.CommandPath = ScoreDataExtractor;
-						CompileScoreExtractorAction.CommandArguments = $"-clang -verbosity 0 -timelinepack 1000000 -extract -i \"{NormalizeCommandLinePath(Makefile.ProjectIntermediateDirectory)}\" -o \"{NormalizeCommandLinePath(CompileScoreOutput)}\"";
+						Action compileScoreExtractorAction = MakefileBuilder.CreateAction(ActionType.ParseTimingInfo);
+						compileScoreExtractorAction.WorkingDirectory = Unreal.EngineSourceDirectory;
+						compileScoreExtractorAction.StatusDescription = $"Extracting CompileScore";
+						compileScoreExtractorAction.bCanExecuteRemotely = false;
+						compileScoreExtractorAction.bCanExecuteRemotelyWithSNDBS = false;
+						compileScoreExtractorAction.bCanExecuteInUBA = false; // TODO: Unknown if supported
+						compileScoreExtractorAction.PrerequisiteItems.UnionWith(timingJsonFiles);
+						compileScoreExtractorAction.CommandPath = scoreDataExtractor;
+						compileScoreExtractorAction.CommandArguments = $"-clang -verbosity 0 -timelinepack 1000000 -extract -i \"{NormalizeCommandLinePath(makefile.ProjectIntermediateDirectory)}\" -o \"{NormalizeCommandLinePath(compileScoreOutput)}\"";
 
-						CompileScoreExtractorAction.ProducedItems.Add(CompileScoreOutput);
-						CompileScoreExtractorAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(Makefile.ProjectIntermediateDirectory, $"{Target.Name}.scor.gbl")));
-						CompileScoreExtractorAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(Makefile.ProjectIntermediateDirectory, $"{Target.Name}.scor.incl")));
-						CompileScoreExtractorAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(Makefile.ProjectIntermediateDirectory, $"{Target.Name}.scor.t0000")));
-						Makefile.OutputItems.AddRange(CompileScoreExtractorAction.ProducedItems);
+						compileScoreExtractorAction.ProducedItems.Add(compileScoreOutput);
+						compileScoreExtractorAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{Target.Name}.scor.gbl")));
+						compileScoreExtractorAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{Target.Name}.scor.incl")));
+						compileScoreExtractorAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{Target.Name}.scor.t0000")));
+						makefile.OutputItems.AddRange(compileScoreExtractorAction.ProducedItems);
 					}
 				}
 			}
@@ -487,12 +487,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Checks if compiler version matches the requirements
 		/// </summary>
-		protected bool CompilerVersionGreaterOrEqual(int Major, int Minor, int Patch) => Info.ClangVersion >= new Version(Major, Minor, Patch);
+		protected bool CompilerVersionGreaterOrEqual(int major, int minor, int patch) => Info.ClangVersion >= new Version(major, minor, patch);
 
 		/// <summary>
 		/// Checks if compiler version matches the requirements
 		/// </summary>
-		protected bool CompilerVersionLessThan(int Major, int Minor, int Patch) => Info.ClangVersion < new Version(Major, Minor, Patch);
+		protected bool CompilerVersionLessThan(int major, int minor, int patch) => Info.ClangVersion < new Version(major, minor, patch);
 
 		/// <summary>
 		/// Whether the linker supports the upstream distributed ThinLTO interface (--thinlto-distributor), added in LLVM 22.
@@ -500,19 +500,19 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected virtual bool bSupportsThinLTODistributor => CompilerVersionGreaterOrEqual(22, 0, 0);
 
-		protected static bool IsPreprocessing(CppCompileEnvironment CompileEnvironment) =>
-				CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create
-			&& CompileEnvironment.bPreprocessOnly;
+		protected static bool IsPreprocessing(CppCompileEnvironment compileEnvironment) =>
+				compileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create
+			&& compileEnvironment.bPreprocessOnly;
 
-		protected bool IsAnalyzing(CppCompileEnvironment CompileEnvironment) =>
+		protected bool IsAnalyzing(CppCompileEnvironment compileEnvironment) =>
 				StaticAnalyzer == StaticAnalyzer.Default
-			&& CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create
-			&& !CompileEnvironment.bDisableStaticAnalysis;
+			&& compileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create
+			&& !compileEnvironment.bDisableStaticAnalysis;
 
-		protected bool ShouldSkipCompile(CppCompileEnvironment CompileEnvironment) =>
+		protected bool ShouldSkipCompile(CppCompileEnvironment compileEnvironment) =>
 				StaticAnalyzer == StaticAnalyzer.Default
-			&& CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create
-			&& CompileEnvironment.bDisableStaticAnalysis;
+			&& compileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create
+			&& compileEnvironment.bDisableStaticAnalysis;
 
 		protected virtual void GetCppStandardCompileArgument(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
@@ -672,8 +672,8 @@ namespace UnrealBuildTool
 
 		protected virtual void GetCompileArguments_IncludePaths(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
-            Arguments.AddRange(CompileEnvironment.UserIncludePaths.Select(IncludePath => GetUserIncludePathArgument(IncludePath, CompileEnvironment)));
-			Arguments.AddRange(CompileEnvironment.SystemIncludePaths.Select(IncludePath => GetSystemIncludePathArgument(IncludePath, CompileEnvironment)));
+            Arguments.AddRange(CompileEnvironment.UserIncludePaths.Select(includePath => GetUserIncludePathArgument(includePath, CompileEnvironment)));
+			Arguments.AddRange(CompileEnvironment.SystemIncludePaths.Select(includePath => GetSystemIncludePathArgument(includePath, CompileEnvironment)));
 
 			if (ShowIncludes)
 			{
@@ -688,7 +688,7 @@ namespace UnrealBuildTool
 
 		protected virtual void GetCompileArguments_PreprocessorDefinitions(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
-			Arguments.AddRange(CompileEnvironment.Definitions.Select(Definition => GetPreprocessorDefinitionArgument(Definition)));
+			Arguments.AddRange(CompileEnvironment.Definitions.Select(definition => GetPreprocessorDefinitionArgument(definition)));
 
 			if (CompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Create && StaticAnalyzer == StaticAnalyzer.Default)
 			{
@@ -729,7 +729,7 @@ namespace UnrealBuildTool
 				Arguments.Add(GetIncludePCHFileArgument(CompileEnvironment.ParentPrecompiledHeaderFile!, CompileEnvironment));
 			}
 
-			Arguments.AddRange(CompileEnvironment.ForceIncludeFiles.Select(ForceIncludeFile => GetForceIncludeFileArgument(ForceIncludeFile, CompileEnvironment)));
+			Arguments.AddRange(CompileEnvironment.ForceIncludeFiles.Select(forceIncludeFile => GetForceIncludeFileArgument(forceIncludeFile, CompileEnvironment)));
 		}
 
 		protected virtual string GetSourceFileArgument(FileItem SourceFile, CppCompileEnvironment CompileEnvironment)
@@ -794,16 +794,16 @@ namespace UnrealBuildTool
 
 			// Set the output directory for crashes
 			// https://clang.llvm.org/docs/ClangCommandLineReference.html#cmdoption-clang-fcrash-diagnostics-dir
-			DirectoryReference? CrashDiagnosticDirectory = DirectoryReference.FromString(CompileEnvironment.CrashDiagnosticDirectory);
-			if (CrashDiagnosticDirectory != null)
+			DirectoryReference? crashDiagnosticDirectory = DirectoryReference.FromString(CompileEnvironment.CrashDiagnosticDirectory);
+			if (crashDiagnosticDirectory != null)
 			{
-				if (DirectoryReference.Exists(CrashDiagnosticDirectory))
+				if (DirectoryReference.Exists(crashDiagnosticDirectory))
 				{
-					Arguments.Add($"-fcrash-diagnostics-dir=\"{NormalizeCommandLinePath(CrashDiagnosticDirectory, CompileEnvironment.RootPaths)}\"");
+					Arguments.Add($"-fcrash-diagnostics-dir=\"{NormalizeCommandLinePath(crashDiagnosticDirectory, CompileEnvironment.RootPaths)}\"");
 				}
 				else
 				{
-					Log.TraceWarningOnce("CrashDiagnosticDirectory has been specified but directory \"{CrashDiagnosticDirectory}\" does not exist. Compiler argument \"-fcrash-diagnostics-dir\" has been discarded.", CrashDiagnosticDirectory);
+					Log.TraceWarningOnce("CrashDiagnosticDirectory has been specified but directory \"{CrashDiagnosticDirectory}\" does not exist. Compiler argument \"-fcrash-diagnostics-dir\" has been discarded.", crashDiagnosticDirectory);
 				}
 			}
 		}
@@ -907,16 +907,16 @@ namespace UnrealBuildTool
 			if (CompileEnvironment.Architecture == UnrealArch.X64 && CompileEnvironment.MinCpuArchX64 != MinimumCpuArchitectureX64.None)
 			{
 				// The binary created will be targeting AVX instructions. Machines without AVX support will crash on any AVX instructions if they run this compilation unit.
-				MinimumCpuArchitectureX64 MinCpuArchX64 = CompileEnvironment.MinCpuArchX64;
-				VersionNumber ClangVersion = new(Info.ClangVersion.Major, Info.ClangVersion.Minor, Info.ClangVersion.Build);
+				MinimumCpuArchitectureX64 minCpuArchX64 = CompileEnvironment.MinCpuArchX64;
+				VersionNumber clangVersion = new(Info.ClangVersion.Major, Info.ClangVersion.Minor, Info.ClangVersion.Build);
 				// Downgrade AVX if unsupported by Clang version
-				if (ClangVersion < new VersionNumber(20, 1) && MinCpuArchX64 >= MinimumCpuArchitectureX64.AVX10_2)
+				if (clangVersion < new VersionNumber(20, 1) && minCpuArchX64 >= MinimumCpuArchitectureX64.AVX10_2)
 				{
-					MinCpuArchX64 = MinimumCpuArchitectureX64.AVX10_1;
+					minCpuArchX64 = MinimumCpuArchitectureX64.AVX10_1;
 				}
-				if (ClangVersion < new VersionNumber(18, 1) && MinCpuArchX64 >= MinimumCpuArchitectureX64.AVX10_1)
+				if (clangVersion < new VersionNumber(18, 1) && minCpuArchX64 >= MinimumCpuArchitectureX64.AVX10_1)
 				{
-					MinCpuArchX64 = MinimumCpuArchitectureX64.AVX512;
+					minCpuArchX64 = MinimumCpuArchitectureX64.AVX512;
 				}
 
 				// AVX available implies sse4 and sse2 available.
@@ -924,7 +924,7 @@ namespace UnrealBuildTool
 				// By setting the ALWAYS_HAS defines, we we direct Unreal code to skip cpuid checks to verify that the running hardware supports sse/avx.
 				Arguments.Add("-DPLATFORM_ENABLE_VECTORINTRINSICS=1");
 
-				if (MinCpuArchX64 >= MinimumCpuArchitectureX64.AVX)
+				if (minCpuArchX64 >= MinimumCpuArchitectureX64.AVX)
 				{
 					// Apparently MSVC enables (a subset?) of BMI (bit manipulation instructions) when /arch:AVX is set. Some code relies on this, so mirror it by enabling BMI1
 					Arguments.Add("-mavx");
@@ -935,18 +935,18 @@ namespace UnrealBuildTool
 					Arguments.Add("-DPLATFORM_ALWAYS_HAS_AVX=1");
 				}
 
-				if (MinCpuArchX64 >= MinimumCpuArchitectureX64.AVX2)
+				if (minCpuArchX64 >= MinimumCpuArchitectureX64.AVX2)
 				{
 					Arguments.Add("-mavx2");
 					Arguments.Add("-mfma"); // Matching MSVC which includes FMA with /arch:AVX2
 					Arguments.Add("-DPLATFORM_ALWAYS_HAS_AVX_2=1");
 				}
 
-				if (MinCpuArchX64 >= MinimumCpuArchitectureX64.AVX512)
+				if (minCpuArchX64 >= MinimumCpuArchitectureX64.AVX512)
 				{
 					// Match MSVC which says (https://learn.microsoft.com/en-us/cpp/build/reference/arch-x64?view=msvc-170):
 					// > The __AVX512F__, __AVX512CD__, __AVX512BW__, __AVX512DQ__ and __AVX512VL__ preprocessor symbols are defined when the /arch:AVX512 compiler option is specified
-					if (MinCpuArchX64 < MinimumCpuArchitectureX64.AVX10_1)
+					if (minCpuArchX64 < MinimumCpuArchitectureX64.AVX10_1)
 					{
 						Arguments.Add("-mavx512f");
 						Arguments.Add("-mavx512cd");
@@ -958,13 +958,13 @@ namespace UnrealBuildTool
 					Arguments.Add("-DPLATFORM_ALWAYS_HAS_AVX_512=1");
 				}
 
-				if (MinCpuArchX64 >= MinimumCpuArchitectureX64.AVX10_1)
+				if (minCpuArchX64 >= MinimumCpuArchitectureX64.AVX10_1)
 				{
 					Arguments.Add("-DPLATFORM_ALWAYS_HAS_AVX_10_1=1");
 					Arguments.Add("-mavx10.1");
 				}
 
-				if (MinCpuArchX64 >= MinimumCpuArchitectureX64.AVX10_2)
+				if (minCpuArchX64 >= MinimumCpuArchitectureX64.AVX10_2)
 				{
 					Arguments.Add("-DPLATFORM_ALWAYS_HAS_AVX_10_2=1");
 					Arguments.Add("-mavx10.2");
@@ -1142,22 +1142,22 @@ namespace UnrealBuildTool
 				Arguments.Add("--analyzer-no-default-checks");
 
 				// Only enable specific checkers.
-				foreach (string Checker in CompileEnvironment.StaticAnalyzerCheckers.Where(Info.ValidAnalyzerCheckers.Contains))
+				foreach (string checker in CompileEnvironment.StaticAnalyzerCheckers.Where(Info.ValidAnalyzerCheckers.Contains))
 				{
-					Arguments.Add($"-Xclang -analyzer-checker -Xclang {Checker}");
+					Arguments.Add($"-Xclang -analyzer-checker -Xclang {checker}");
 				}
 			}
 			else
 			{
 				// Disable default checks.
-				foreach (string Checker in CompileEnvironment.StaticAnalyzerDisabledCheckers.Where(Info.ValidAnalyzerCheckers.Contains))
+				foreach (string checker in CompileEnvironment.StaticAnalyzerDisabledCheckers.Where(Info.ValidAnalyzerCheckers.Contains))
 				{
-					Arguments.Add($"-Xclang -analyzer-disable-checker -Xclang {Checker}");
+					Arguments.Add($"-Xclang -analyzer-disable-checker -Xclang {checker}");
 				}
 				// Enable additional non-default checks.
-				foreach (string Checker in CompileEnvironment.StaticAnalyzerAdditionalCheckers.Where(Info.ValidAnalyzerCheckers.Contains))
+				foreach (string checker in CompileEnvironment.StaticAnalyzerAdditionalCheckers.Where(Info.ValidAnalyzerCheckers.Contains))
 				{
-					Arguments.Add($"-Xclang -analyzer-checker -Xclang {Checker}");
+					Arguments.Add($"-Xclang -analyzer-checker -Xclang {checker}");
 				}
 			}
 		}
@@ -1230,9 +1230,9 @@ namespace UnrealBuildTool
 		protected virtual FileItem GetCompileArguments_FileType(CppCompileEnvironment CompileEnvironment, FileItem SourceFile, DirectoryReference OutputDir, List<string> Arguments, Action CompileAction, CPPOutput CompileResult)
 		{
 			// Add the additional response files
-			foreach (FileItem AdditionalResponseFile in CompileEnvironment.AdditionalResponseFiles)
+			foreach (FileItem additionalResponseFile in CompileEnvironment.AdditionalResponseFiles)
 			{
-				Arguments.Add(GetResponseFileArgument(AdditionalResponseFile, CompileEnvironment.RootPaths));
+				Arguments.Add(GetResponseFileArgument(additionalResponseFile, CompileEnvironment.RootPaths));
 			}
 
 			// Add force include paths to the argument list.
@@ -1243,32 +1243,32 @@ namespace UnrealBuildTool
 			CompileAction.PrerequisiteItems.UnionWith(CompileEnvironment.AdditionalPrerequisites);
 			CompileAction.PrerequisiteItems.Add(SourceFile);
 
-			if (CompileEnvironment.FileInlineSourceMap.TryGetValue(SourceFile, out HashSet<FileItem>? InlinedFiles))
+			if (CompileEnvironment.FileInlineSourceMap.TryGetValue(SourceFile, out HashSet<FileItem>? inlinedFiles))
 			{
-				CompileAction.PrerequisiteItems.UnionWith(InlinedFiles);
+				CompileAction.PrerequisiteItems.UnionWith(inlinedFiles);
 			}
 
-			string Extension = Path.GetExtension(SourceFile.AbsolutePath).ToUpperInvariant();
+			string extension = Path.GetExtension(SourceFile.AbsolutePath).ToUpperInvariant();
 			if (CompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Create)
 			{
 				GetCompileArguments_PCH(CompileEnvironment, Arguments);
 			}
-			else if (Extension == ".C")
+			else if (extension == ".C")
 			{
 				// Compile the file as C code.
 				GetCompileArguments_C(CompileEnvironment, Arguments);
 			}
-			else if (Extension == ".MM")
+			else if (extension == ".MM")
 			{
 				// Compile the file as Objective-C++ code.
 				GetCompileArguments_MM(CompileEnvironment, Arguments);
 			}
-			else if (Extension == ".M")
+			else if (extension == ".M")
 			{
 				// Compile the file as Objective-C code.
 				GetCompileArguments_M(CompileEnvironment, Arguments);
 			}
-			else if (Extension == ".H")
+			else if (extension == ".H")
 			{
 				// Compile the file as C++ code with some additional arguments
 				GetCompileArguments_H(CompileEnvironment, Arguments);
@@ -1283,40 +1283,40 @@ namespace UnrealBuildTool
 			{
 				CompileAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(CompileEnvironment.PrecompiledHeaderIncludeFilename!));
 
-				PrecompiledHeaderInstance? PCHInstance = CompileEnvironment.PCHInstance;
-				while (PCHInstance != null)
+				PrecompiledHeaderInstance? pchInstance = CompileEnvironment.PCHInstance;
+				while (pchInstance != null)
 				{
-					CompileAction.PrerequisiteItems.Add(PCHInstance.Output.GetPrecompiledHeaderFile(CompileEnvironment.Architecture)!);
-					CompileAction.PrerequisiteItems.Add(PCHInstance.HeaderFile!);
-					PCHInstance = PCHInstance.ParentPCHInstance;
+					CompileAction.PrerequisiteItems.Add(pchInstance.Output.GetPrecompiledHeaderFile(CompileEnvironment.Architecture)!);
+					CompileAction.PrerequisiteItems.Add(pchInstance.HeaderFile!);
+					pchInstance = pchInstance.ParentPCHInstance;
 				}
 			}
 
-			string FileName = SourceFile.Name;
+			string fileName = SourceFile.Name;
 			if (CompileEnvironment.CollidingNames != null && CompileEnvironment.CollidingNames.Contains(SourceFile))
 			{
-				string HashString = ContentHash.MD5(SourceFile.AbsolutePath[Unreal.RootDirectory.FullName.Length..]).GetHashCode().ToString("X4");
-				FileName = Path.GetFileNameWithoutExtension(FileName) + "_" + HashString + Path.GetExtension(FileName);
+				string hashString = ContentHash.MD5(SourceFile.AbsolutePath[Unreal.RootDirectory.FullName.Length..]).GetHashCode().ToString("X4");
+				fileName = Path.GetFileNameWithoutExtension(fileName) + "_" + hashString + Path.GetExtension(fileName);
 			}
 
-			FileItem OutputFile;
+			FileItem outputFile;
 			if (CompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Create)
 			{
-				OutputFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, GetFileNameFromExtension(FileName, ".gch")));
-				CompileResult.PrecompiledHeaderFile = OutputFile;
+				outputFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, GetFileNameFromExtension(fileName, ".gch")));
+				CompileResult.PrecompiledHeaderFile = outputFile;
 
-				PrecompiledHeaderInstance? ParentPCHInstance = CompileEnvironment.ParentPCHInstance;
-				while (ParentPCHInstance != null)
+				PrecompiledHeaderInstance? parentPCHInstance = CompileEnvironment.ParentPCHInstance;
+				while (parentPCHInstance != null)
 				{
-					CompileAction.PrerequisiteItems.Add(ParentPCHInstance.Output.GetPrecompiledHeaderFile(CompileEnvironment.Architecture)!);
-					CompileAction.PrerequisiteItems.Add(ParentPCHInstance.HeaderFile!);
-					ParentPCHInstance = ParentPCHInstance.ParentPCHInstance;
+					CompileAction.PrerequisiteItems.Add(parentPCHInstance.Output.GetPrecompiledHeaderFile(CompileEnvironment.Architecture)!);
+					CompileAction.PrerequisiteItems.Add(parentPCHInstance.HeaderFile!);
+					parentPCHInstance = parentPCHInstance.ParentPCHInstance;
 				}
 			}
 			else if (IsPreprocessing(CompileEnvironment))
 			{
-				OutputFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, GetFileNameFromExtension(FileName, ".i")));
-				CompileResult.ObjectFiles.Add(OutputFile);
+				outputFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, GetFileNameFromExtension(fileName, ".i")));
+				CompileResult.ObjectFiles.Add(outputFile);
 
 				// Clang does EITHER pre-process or object file.
 				Arguments.Add("-E"); // Only run the preprocessor
@@ -1325,14 +1325,14 @@ namespace UnrealBuildTool
 			else if (IsAnalyzing(CompileEnvironment))
 			{
 				// Clang analysis does not actually create an object, use the dependency list as the response filename
-				OutputFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, GetFileNameFromExtension(FileName, ".d")));
-				CompileResult.ObjectFiles.Add(OutputFile);
+				outputFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, GetFileNameFromExtension(fileName, ".d")));
+				CompileResult.ObjectFiles.Add(outputFile);
 			}
 			else
 			{
-				string ObjectFileExtension = (CompileEnvironment.AdditionalArguments?.Contains("-emit-llvm", StringComparison.Ordinal) ?? false) ? ".bc" : ".o";
-				OutputFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, GetFileNameFromExtension(FileName, ObjectFileExtension)));
-				CompileResult.ObjectFiles.Add(OutputFile);
+				string objectFileExtension = (CompileEnvironment.AdditionalArguments?.Contains("-emit-llvm", StringComparison.Ordinal) ?? false) ? ".bc" : ".o";
+				outputFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, GetFileNameFromExtension(fileName, objectFileExtension)));
+				CompileResult.ObjectFiles.Add(outputFile);
 			}
 
 			// Add profdata as a prerequisite for pgo optimize
@@ -1342,28 +1342,28 @@ namespace UnrealBuildTool
 			}
 
 			// FPassPlugin
-			foreach (string FPassPlugin in CompileEnvironment.FPassPlugins)
+			foreach (string fPassPlugin in CompileEnvironment.FPassPlugins)
 			{
-			FileReference? FPassPluginFile = FileReference.FromString(FPassPlugin);
-			if (FPassPluginFile != null && FileReference.Exists(FPassPluginFile))
+			FileReference? fPassPluginFile = FileReference.FromString(fPassPlugin);
+			if (fPassPluginFile != null && FileReference.Exists(fPassPluginFile))
 			{
-				Arguments.Add($"-fpass-plugin=\"{NormalizeCommandLinePath(FPassPluginFile, CompileEnvironment.RootPaths)}\"");
-				CompileAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(FPassPluginFile));
+				Arguments.Add($"-fpass-plugin=\"{NormalizeCommandLinePath(fPassPluginFile, CompileEnvironment.RootPaths)}\"");
+				CompileAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(fPassPluginFile));
 			}
 			}
 
 			// Add the output file to the produced item list.
-			CompileAction.ProducedItems.Add(OutputFile);
+			CompileAction.ProducedItems.Add(outputFile);
 
 			// Add the source file path to the command-line.
 			Arguments.Add(GetSourceFileArgument(SourceFile, CompileEnvironment));
 
 			// Generate the included header dependency list
 			{
-				FileItem DependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, GetFileNameFromExtension(FileName, ".d")));
-				Arguments.Add(GetDepencenciesListFileArgument(DependencyListFile, CompileEnvironment));
-				CompileAction.DependencyListFile = DependencyListFile;
-				CompileAction.ProducedItems.Add(DependencyListFile);
+				FileItem dependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, GetFileNameFromExtension(fileName, ".d")));
+				Arguments.Add(GetDepencenciesListFileArgument(dependencyListFile, CompileEnvironment));
+				CompileAction.DependencyListFile = dependencyListFile;
+				CompileAction.ProducedItems.Add(dependencyListFile);
 			}
 
 			if (!IsAnalyzing(CompileEnvironment))
@@ -1371,92 +1371,92 @@ namespace UnrealBuildTool
 				// Generate the timing info
 				if (CompileEnvironment.bPrintTimingInfo)
 				{
-					FileItem TraceFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, GetFileNameFromExtension(FileName, ".json")));
+					FileItem traceFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, GetFileNameFromExtension(fileName, ".json")));
 					Arguments.Add("-ftime-trace");
-					CompileAction.ProducedItems.Add(TraceFile);
+					CompileAction.ProducedItems.Add(traceFile);
 				}
 
 				// Add the parameters needed to compile the output file to the command-line.
-				Arguments.Add(GetOutputFileArgument(OutputFile, CompileEnvironment));
+				Arguments.Add(GetOutputFileArgument(outputFile, CompileEnvironment));
 			}
 
 			// Add additional arguments to the argument list, must be the final arguments added
 			GetCompileArguments_AdditionalArgs(CompileEnvironment, Arguments);
 
-			return OutputFile;
+			return outputFile;
 		}
 
 		protected virtual List<string> ExpandResponseFileContents(List<string> ResponseFileContents)
 		{
 			// This code is optimized for the scenario where ResponseFile has no variables to expand
-			List<string> NewList = ResponseFileContents;
-			for (int I = 0; I != NewList.Count; ++I)
+			List<string> newList = ResponseFileContents;
+			for (int i = 0; i != newList.Count; ++i)
 			{
-				string Line = ResponseFileContents[I];
-				string NewLine = Utils.ExpandVariables(Line);
-				if (NewLine == Line)
+				string line = ResponseFileContents[i];
+				string newLine = Utils.ExpandVariables(line);
+				if (newLine == line)
 				{
 					continue;
 				}
 
 				lock (ResponseFileContents)
 				{
-					if (NewList == ResponseFileContents)
+					if (newList == ResponseFileContents)
 					{
-						NewList = [.. ResponseFileContents];
+						newList = [.. ResponseFileContents];
 					}
 				}
-				NewList[I] = NewLine;
+				newList[i] = newLine;
 			}
-			return NewList;
+			return newList;
 		}
 
 		public override IEnumerable<string> GetGlobalCommandLineArgs(CppCompileEnvironment CompileEnvironment)
 		{
-			List<string> Arguments = [];
-			GetCompileArguments_Global(new CppCompileEnvironment(CompileEnvironment), Arguments);
-			return Arguments;
+			List<string> arguments = [];
+			GetCompileArguments_Global(new CppCompileEnvironment(CompileEnvironment), arguments);
+			return arguments;
 		}
 
 		public override IEnumerable<string> GetCPPCommandLineArgs(CppCompileEnvironment CompileEnvironment)
 		{
-			List<string> Arguments = [];
-			GetCompileArguments_CPP(CompileEnvironment, Arguments);
-			return Arguments;
+			List<string> arguments = [];
+			GetCompileArguments_CPP(CompileEnvironment, arguments);
+			return arguments;
 		}
 
 		public override IEnumerable<string> GetCCommandLineArgs(CppCompileEnvironment CompileEnvironment)
 		{
-			List<string> Arguments = [];
-			GetCompileArguments_C(CompileEnvironment, Arguments);
-			return Arguments;
+			List<string> arguments = [];
+			GetCompileArguments_C(CompileEnvironment, arguments);
+			return arguments;
 		}
 
 		public override CppCompileEnvironment CreateSharedResponseFile(CppCompileEnvironment CompileEnvironment, FileReference OutResponseFile, IActionGraphBuilder Graph)
 		{
-			CppCompileEnvironment NewCompileEnvironment = new(CompileEnvironment);
-			List<string> Arguments = [];
+			CppCompileEnvironment newCompileEnvironment = new(CompileEnvironment);
+			List<string> arguments = [];
 
-			GetCompileArguments_Global(CompileEnvironment, Arguments);
-			GetCompileArguments_AutoRTFM(CompileEnvironment, Arguments);
+			GetCompileArguments_Global(CompileEnvironment, arguments);
+			GetCompileArguments_AutoRTFM(CompileEnvironment, arguments);
 
 			// Stash shared include paths for validation purposes
-			NewCompileEnvironment.SharedUserIncludePaths = [.. NewCompileEnvironment.UserIncludePaths];
-			NewCompileEnvironment.SharedSystemIncludePaths = [.. NewCompileEnvironment.SystemIncludePaths];
+			newCompileEnvironment.SharedUserIncludePaths = [.. newCompileEnvironment.UserIncludePaths];
+			newCompileEnvironment.SharedSystemIncludePaths = [.. newCompileEnvironment.SystemIncludePaths];
 
-			NewCompileEnvironment.UserIncludePaths.Clear();
-			NewCompileEnvironment.SystemIncludePaths.Clear();
+			newCompileEnvironment.UserIncludePaths.Clear();
+			newCompileEnvironment.SystemIncludePaths.Clear();
 
-			Arguments = ExpandResponseFileContents(Arguments);
+			arguments = ExpandResponseFileContents(arguments);
 
-			FileItem FileItem = FileItem.GetItemByFileReference(OutResponseFile);
-			Graph.CreateIntermediateTextFile(FileItem, Arguments);
+			FileItem fileItem = FileItem.GetItemByFileReference(OutResponseFile);
+			Graph.CreateIntermediateTextFile(fileItem, arguments);
 
-			NewCompileEnvironment.AdditionalPrerequisites.Add(FileItem);
-			NewCompileEnvironment.AdditionalResponseFiles.Add(FileItem);
-			NewCompileEnvironment.bHasSharedResponseFile = true;
+			newCompileEnvironment.AdditionalPrerequisites.Add(fileItem);
+			newCompileEnvironment.AdditionalResponseFiles.Add(fileItem);
+			newCompileEnvironment.bHasSharedResponseFile = true;
 
-			return NewCompileEnvironment;
+			return newCompileEnvironment;
 		}
 
 		public override void CreateSpecificFileAction(CppCompileEnvironment CompileEnvironment, DirectoryReference SourceDir, DirectoryReference OutputDir, IActionGraphBuilder Graph)
@@ -1467,89 +1467,89 @@ namespace UnrealBuildTool
 				return;
 			}
 
-			List<string> GlobalArguments = [];
+			List<string> globalArguments = [];
 			if (!CompileEnvironment.bHasSharedResponseFile)
 			{
-				GetCompileArguments_Global(CompileEnvironment, GlobalArguments);
+				GetCompileArguments_Global(CompileEnvironment, globalArguments);
 			}
 
-			string DummyName = "SingleFile.cpp";
-			FileItem DummyFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, DummyName));
-			CPPOutput Result = new();
-			ClangSpecificFileActionGraphBuilder GraphBuilder = new(Logger);
-			Action Action = CompileCPPFile(CompileEnvironment, DummyFile, OutputDir, "<Unknown>", GraphBuilder, GlobalArguments, Result);
-			Action.PrerequisiteItems.RemoveWhere(File => File.Name.Contains(DummyName, StringComparison.Ordinal));
-			Action.bCanExecuteRemotely = true;
-			Action.bCanExecuteRemotelyWithSNDBS = Action.bCanExecuteRemotely && !CompileEnvironment.bBuildLocallyWithSNDBS;
-			Action.Weight = CompileActionWeight;
+			string dummyName = "SingleFile.cpp";
+			FileItem dummyFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, dummyName));
+			CPPOutput result = new();
+			ClangSpecificFileActionGraphBuilder graphBuilder = new(Logger);
+			Action action = CompileCPPFile(CompileEnvironment, dummyFile, OutputDir, "<Unknown>", graphBuilder, globalArguments, result);
+			action.PrerequisiteItems.RemoveWhere(file => file.Name.Contains(dummyName, StringComparison.Ordinal));
+			action.bCanExecuteRemotely = true;
+			action.bCanExecuteRemotelyWithSNDBS = action.bCanExecuteRemotely && !CompileEnvironment.bBuildLocallyWithSNDBS;
+			action.Weight = CompileActionWeight;
 
-			Graph.AddAction(new ClangSpecificFileAction(SourceDir, OutputDir, Action, GraphBuilder.ContentLines));
+			Graph.AddAction(new ClangSpecificFileAction(SourceDir, OutputDir, action, graphBuilder.ContentLines));
 		}
 
 		/// <summary>
 		/// Adds the AutoRTFM arguments, which are the same for every file compiled with the environment. They go in the
 		/// shared response file when there is one, rather than being repeated in every action's response file.
 		/// </summary>
-		void GetCompileArguments_AutoRTFM(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		void GetCompileArguments_AutoRTFM(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
-			if (!CompileEnvironment.bUseAutoRTFMCompiler)
+			if (!compileEnvironment.bUseAutoRTFMCompiler)
 			{
 				return;
 			}
 
-			foreach (FileItem File in CompileEnvironment.AutoRTFMExternalMappingFiles)
+			foreach (FileItem file in compileEnvironment.AutoRTFMExternalMappingFiles)
 			{
-				Arguments.Add($"-Xclang -autortfm-mappings -Xclang \"{NormalizeCommandLinePath(File.Location, CompileEnvironment.RootPaths)}\"");
+				arguments.Add($"-Xclang -autortfm-mappings -Xclang \"{NormalizeCommandLinePath(file.Location, compileEnvironment.RootPaths)}\"");
 			}
 
-			if (CompileEnvironment.AutoRTFMModuleDefaultsFile != null)
+			if (compileEnvironment.AutoRTFMModuleDefaultsFile != null)
 			{
-				Arguments.Add($"-Xclang -autortfm-module-defaults -Xclang \"{NormalizeCommandLinePath(CompileEnvironment.AutoRTFMModuleDefaultsFile.Location, CompileEnvironment.RootPaths)}\"");
+				arguments.Add($"-Xclang -autortfm-module-defaults -Xclang \"{NormalizeCommandLinePath(compileEnvironment.AutoRTFMModuleDefaultsFile.Location, compileEnvironment.RootPaths)}\"");
 			}
 		}
 
 		protected virtual Action CompileCPPFile(CppCompileEnvironment CompileEnvironment, FileItem SourceFile, DirectoryReference OutputDir, string ModuleName, IActionGraphBuilder Graph, IReadOnlyCollection<string> GlobalArguments, CPPOutput Result)
 		{
-			Action CompileAction = Graph.CreateAction(ActionType.Compile);
-			CompileAction.RootPaths = CompileEnvironment.RootPaths;
+			Action compileAction = Graph.CreateAction(ActionType.Compile);
+			compileAction.RootPaths = CompileEnvironment.RootPaths;
 
-			CompileAction.Weight = CompileActionWeight;
+			compileAction.Weight = CompileActionWeight;
 
 			// copy the global arguments into the file arguments, so GetCompileArguments_FileType can remove entries if needed (special case but can be important)
-			List<string> FileArguments = [.. GlobalArguments];
+			List<string> fileArguments = [.. GlobalArguments];
 
 			// Track the compiler executable itself as a prerequisite of the compile action when its version string can't be relied on to change across rebuilds.
 			if (TrackCompilerAsPrerequisite(CompileEnvironment))
 			{
-				CompileAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(Info.Clang));
+				compileAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(Info.Clang));
 			}
 
 			// AutoRTFM also depends on external mapping files, which requires a full rebuild when changed.
 			if (CompileEnvironment.bUseAutoRTFMCompiler)
 			{
-				foreach (FileItem File in CompileEnvironment.AutoRTFMExternalMappingFiles)
+				foreach (FileItem file in CompileEnvironment.AutoRTFMExternalMappingFiles)
 				{
-					CompileAction.PrerequisiteItems.Add(File);
+					compileAction.PrerequisiteItems.Add(file);
 				}
 
 				if (CompileEnvironment.AutoRTFMModuleDefaultsFile != null)
 				{
-					CompileAction.PrerequisiteItems.Add(CompileEnvironment.AutoRTFMModuleDefaultsFile);
+					compileAction.PrerequisiteItems.Add(CompileEnvironment.AutoRTFMModuleDefaultsFile);
 				}
 			}
 
 			// The shared response file carries the AutoRTFM arguments when there is one
 			if (!CompileEnvironment.bHasSharedResponseFile)
 			{
-				GetCompileArguments_AutoRTFM(CompileEnvironment, FileArguments);
+				GetCompileArguments_AutoRTFM(CompileEnvironment, fileArguments);
 			}
 
 			// Add C or C++ specific compiler arguments and get the target file so we can get the correct output path.
-			FileItem TargetFile = GetCompileArguments_FileType(CompileEnvironment, SourceFile, OutputDir, FileArguments, CompileAction, Result);
+			FileItem targetFile = GetCompileArguments_FileType(CompileEnvironment, SourceFile, OutputDir, fileArguments, compileAction, Result);
 
 			// Creates the path to the response file using the name of the output file and creates its contents.
-			FileReference ResponseFileName = GetResponseFileName(TargetFile);
-			List<string> ResponseFileContents = ExpandResponseFileContents(FileArguments);
+			FileReference responseFileName = GetResponseFileName(targetFile);
+			List<string> responseFileContents = ExpandResponseFileContents(fileArguments);
 
 			if (OperatingSystem.IsWindows())
 			{
@@ -1560,77 +1560,77 @@ namespace UnrealBuildTool
 				// >>>> xxx-clang.exe': The filename or extension is too long.  (0xCE)
 				// Clang processes and modifies the response file contents and this makes the final cmd line size hard for us to predict.
 				// To be conservative we add a dummy define to inflate the response file size and force clang to use the response file mode when we are close to the limit.
-				int CmdLineLength = Info.Clang.ToString().Length;
-				foreach (string Line in ResponseFileContents)
+				int cmdLineLength = Info.Clang.ToString().Length;
+				foreach (string line in responseFileContents)
 				{
-					CmdLineLength += 1 + Line.Length;
+					cmdLineLength += 1 + line.Length;
 				}
 
-				bool bIsInDangerZone = CmdLineLength >= ClangCmdlineDangerZone && CmdLineLength <= ClangCmdLineMaxSize;
+				bool bIsInDangerZone = cmdLineLength >= ClangCmdlineDangerZone && cmdLineLength <= ClangCmdLineMaxSize;
 				if (bIsInDangerZone)
 				{
-					ResponseFileContents.Add(ClangDummyDefine);
+					responseFileContents.Add(ClangDummyDefine);
 				}
 			}
 
 			// Adds the response file to the compiler input.
-			CompileAction.ResponseFileContents = [.. ResponseFileContents];
-			FileItem CompilerResponseFileItem = Graph.CreateIntermediateTextFile(ResponseFileName, CompileAction.ResponseFileContents);
-			string CommandArguments = GetResponseFileArgument(CompilerResponseFileItem, CompileEnvironment.RootPaths);
+			compileAction.ResponseFileContents = [.. responseFileContents];
+			FileItem compilerResponseFileItem = Graph.CreateIntermediateTextFile(responseFileName, compileAction.ResponseFileContents);
+			string commandArguments = GetResponseFileArgument(compilerResponseFileItem, CompileEnvironment.RootPaths);
 
 			if (bMergeModules && CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create)
 			{
-				CommandArguments += $" {MergeModulesAdditionalOptions}";
-				FileItem SymFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, Path.GetFileName(SourceFile.AbsolutePath) + ".exi"));
-				CompileAction.ProducedItems.Add(SymFile);
+				commandArguments += $" {MergeModulesAdditionalOptions}";
+				FileItem symFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, Path.GetFileName(SourceFile.AbsolutePath) + ".exi"));
+				compileAction.ProducedItems.Add(symFile);
 			}
 
-			CompileAction.CommandArguments = CommandArguments;
-			CompileAction.PrerequisiteItems.Add(CompilerResponseFileItem);
+			compileAction.CommandArguments = commandArguments;
+			compileAction.PrerequisiteItems.Add(compilerResponseFileItem);
 
-			CompileAction.WorkingDirectory = Unreal.EngineSourceDirectory;
-			CompileAction.CommandPath = Info.Clang;
-			CompileAction.CommandVersion = Info.CompilerBuildId != null ? $"{Info.ClangVersionString} {Info.CompilerBuildId}" : Info.ClangVersionString;
+			compileAction.WorkingDirectory = Unreal.EngineSourceDirectory;
+			compileAction.CommandPath = Info.Clang;
+			compileAction.CommandVersion = Info.CompilerBuildId != null ? $"{Info.ClangVersionString} {Info.CompilerBuildId}" : Info.ClangVersionString;
 			if (bAllowUbaCompression)
 			{
-				CompileAction.CommandVersion = $"{CompileAction.CommandVersion} Compressed";
+				compileAction.CommandVersion = $"{compileAction.CommandVersion} Compressed";
 			}
-			CompileAction.CommandDescription = IsPreprocessing(CompileEnvironment) ? "Preprocess" : IsAnalyzing(CompileEnvironment) ? "Analyze" : "Compile";
-			UnrealArchitectureConfig ArchConfig = UnrealArchitectureConfig.ForPlatform(CompileEnvironment.Platform);
-			if (ArchConfig.Mode != UnrealArchitectureMode.SingleArchitecture)
+			compileAction.CommandDescription = IsPreprocessing(CompileEnvironment) ? "Preprocess" : IsAnalyzing(CompileEnvironment) ? "Analyze" : "Compile";
+			UnrealArchitectureConfig archConfig = UnrealArchitectureConfig.ForPlatform(CompileEnvironment.Platform);
+			if (archConfig.Mode != UnrealArchitectureMode.SingleArchitecture)
 			{
-				string ReadableArch = ArchConfig.ConvertToReadableArchitecture(CompileEnvironment.Architecture);
-				CompileAction.CommandDescription += $" [{ReadableArch}]";
+				string readableArch = archConfig.ConvertToReadableArchitecture(CompileEnvironment.Architecture);
+				compileAction.CommandDescription += $" [{readableArch}]";
 			}
-			CompileAction.StatusDescription = Path.GetFileName(SourceFile.AbsolutePath);
-			CompileAction.bIsClangCompiler = true;
+			compileAction.StatusDescription = Path.GetFileName(SourceFile.AbsolutePath);
+			compileAction.bIsClangCompiler = true;
 
 			// Don't farm out creation of pre-compiled headers as it is the critical path task.
 			if (CompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Create)
 			{
-				CompileAction.bCanExecuteRemotely = CompileEnvironment.bAllowRemotelyCompiledPCHs;
+				compileAction.bCanExecuteRemotely = CompileEnvironment.bAllowRemotelyCompiledPCHs;
 			}
 			else
 			{
 				// Don't farm out preprocess actions since they are more or less only IO
-				CompileAction.bCanExecuteRemotely = !CompileEnvironment.bPreprocessOnly;
+				compileAction.bCanExecuteRemotely = !CompileEnvironment.bPreprocessOnly;
 			}
 
-			CompileAction.ArtifactMode = ArtifactMode.Enabled;
-			CompileAction.CacheBucket = GetCacheBucket(TargetRules, CompileEnvironment);
+			compileAction.ArtifactMode = ArtifactMode.Enabled;
+			compileAction.CacheBucket = GetCacheBucket(TargetRules, CompileEnvironment);
 
 			if (CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.None)
 			{
-				CompileAction.ArtifactMode |= ArtifactMode.AbsolutePath; // Unfortunately we require matching absolute paths for pch to be cached
+				compileAction.ArtifactMode |= ArtifactMode.AbsolutePath; // Unfortunately we require matching absolute paths for pch to be cached
 			}
 
 			if (IsAnalyzing(CompileEnvironment) && CompileEnvironment.bWarningsAsErrors)
 			{
-				CompileAction.bForceWarningsAsError = true;
-				CompileAction.bDeleteProducedItemsOnError = true;
+				compileAction.bForceWarningsAsError = true;
+				compileAction.bDeleteProducedItemsOnError = true;
 			}
 
-			return CompileAction;
+			return compileAction;
 		}
 
 		protected override CPPOutput CompileCPPFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, string ModuleName, IActionGraphBuilder Graph)
@@ -1640,21 +1640,21 @@ namespace UnrealBuildTool
 				return new CPPOutput();
 			}
 
-			List<string> GlobalArguments = [];
+			List<string> globalArguments = [];
 
 			if (!CompileEnvironment.bHasSharedResponseFile)
 			{
-				GetCompileArguments_Global(CompileEnvironment, GlobalArguments);
+				GetCompileArguments_Global(CompileEnvironment, globalArguments);
 			}
 
 			// Create a compile action for each source file.
-			CPPOutput Result = new();
-			foreach (FileItem SourceFile in InputFiles)
+			CPPOutput result = new();
+			foreach (FileItem sourceFile in InputFiles)
 			{
-				CompileCPPFile(CompileEnvironment, SourceFile, OutputDir, ModuleName, Graph, GlobalArguments, Result);
+				CompileCPPFile(CompileEnvironment, sourceFile, OutputDir, ModuleName, Graph, globalArguments, result);
 			}
 
-			return Result;
+			return result;
 		}
 
 		/// <summary>

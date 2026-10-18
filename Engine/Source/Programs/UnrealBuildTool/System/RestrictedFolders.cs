@@ -12,45 +12,45 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Unique Id for this folder
 		/// </summary>
-		private readonly int Id;
+		private readonly int _id;
 
 		/// <summary>
 		/// Mapping for unique ids
 		/// </summary>
-		private static readonly UniqueStringRegistry StringRegistry = new();
+		private static readonly UniqueStringRegistry s_stringRegistry = new();
 
 		/// <summary>
 		/// Array of all restricted folder names
 		/// </summary>
-		private static string[]? Names;
+		private static string[]? s_names;
 
 		/// <summary>
 		/// Array of all restricted folders
 		/// </summary>
-		private static RestrictedFolder[]? Values;
+		private static RestrictedFolder[]? s_values;
 
 		/// <summary>
 		/// Set of permitted references for each restricted folder. Determined via data-driven platform info.
 		/// </summary>
-		private static Dictionary<RestrictedFolder, RestrictedFolder[]>? PermittedReferences;
+		private static Dictionary<RestrictedFolder, RestrictedFolder[]>? s_permittedReferences;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="Id">Id of the string</param>
-		private RestrictedFolder(int Id)
+		/// <param name="id">Id of the string</param>
+		private RestrictedFolder(int id)
 		{
-			this.Id = Id;
+			_id = id;
 		}
 
 		/// <summary>
 		/// Creates a restricted folder instance from a string
 		/// </summary>
-		/// <param name="Name">Name of the folder</param>
+		/// <param name="name">Name of the folder</param>
 		/// <returns>New restricted folder instance</returns>
-		private static RestrictedFolder FindOrAddByName(string Name)
+		private static RestrictedFolder FindOrAddByName(string name)
 		{
-			return new RestrictedFolder(StringRegistry.FindOrAddByName(Name));
+			return new RestrictedFolder(s_stringRegistry.FindOrAddByName(name));
 		}
 
 		/// <summary>
@@ -61,7 +61,7 @@ namespace UnrealBuildTool
 		/// <returns>True if the two instances are equal</returns>
 		public static bool operator ==(RestrictedFolder A, RestrictedFolder B)
 		{
-			return A.Id == B.Id;
+			return A._id == B._id;
 		}
 
 		/// <summary>
@@ -72,7 +72,7 @@ namespace UnrealBuildTool
 		/// <returns>True if the two instances are not equal</returns>
 		public static bool operator !=(RestrictedFolder A, RestrictedFolder B)
 		{
-			return A.Id != B.Id;
+			return A._id != B._id;
 		}
 
 		/// <summary>
@@ -82,7 +82,7 @@ namespace UnrealBuildTool
 		/// <returns>True if the restricted folder is equal to the other instance</returns>
 		public override bool Equals(object? Other)
 		{
-			return Other is RestrictedFolder folder && Id == folder.Id;
+			return Other is RestrictedFolder folder && _id == folder._id;
 		}
 
 		/// <inheritdoc/>
@@ -94,7 +94,7 @@ namespace UnrealBuildTool
 		/// <returns>Hash code for the object</returns>
 		public override int GetHashCode()
 		{
-			return Id;
+			return _id;
 		}
 
 		/// <summary>
@@ -103,12 +103,12 @@ namespace UnrealBuildTool
 		/// <returns>Collection of restricted folders</returns>
 		public IEnumerable<RestrictedFolder> GetPermittedReferences()
 		{
-			RestrictedFolder[]? References;
-			if (PermittedReferences != null && PermittedReferences.TryGetValue(this, out References))
+			RestrictedFolder[]? references;
+			if (s_permittedReferences != null && s_permittedReferences.TryGetValue(this, out references))
 			{
-				foreach (RestrictedFolder Reference in References)
+				foreach (RestrictedFolder reference in references)
 				{
-					yield return Reference;
+					yield return reference;
 				}
 			}
 		}
@@ -118,22 +118,22 @@ namespace UnrealBuildTool
 		/// </summary>
 		private static void AddConfidentialPlatforms()
 		{
-			if (PermittedReferences == null)
+			if (s_permittedReferences == null)
 			{
-				Dictionary<RestrictedFolder, RestrictedFolder[]> NewPermittedReferences = [];
-				foreach (KeyValuePair<string, DataDrivenPlatformInfo.ConfigDataDrivenPlatformInfo> Pair in DataDrivenPlatformInfo.GetAllPlatformInfos())
+				Dictionary<RestrictedFolder, RestrictedFolder[]> newPermittedReferences = [];
+				foreach (KeyValuePair<string, DataDrivenPlatformInfo.ConfigDataDrivenPlatformInfo> pair in DataDrivenPlatformInfo.GetAllPlatformInfos())
 				{
-					if (Pair.Value.bIsConfidential)
+					if (pair.Value.bIsConfidential)
 					{
-						RestrictedFolder Folder = FindOrAddByName(Pair.Key);
-						if (Pair.Value.AdditionalRestrictedFolders != null && Pair.Value.AdditionalRestrictedFolders.Length > 0)
+						RestrictedFolder folder = FindOrAddByName(pair.Key);
+						if (pair.Value.AdditionalRestrictedFolders != null && pair.Value.AdditionalRestrictedFolders.Length > 0)
 						{
-							RestrictedFolder[] References = Array.ConvertAll(Pair.Value.AdditionalRestrictedFolders, x => FindOrAddByName(x));
-							NewPermittedReferences[Folder] = References;
+							RestrictedFolder[] references = Array.ConvertAll(pair.Value.AdditionalRestrictedFolders, x => FindOrAddByName(x));
+							newPermittedReferences[folder] = references;
 						}
 					}
 				}
-				PermittedReferences = NewPermittedReferences;
+				s_permittedReferences = newPermittedReferences;
 			}
 		}
 
@@ -143,12 +143,12 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		public static string[] GetNames()
 		{
-			if (Names == null)
+			if (s_names == null)
 			{
 				AddConfidentialPlatforms();
-				Names = StringRegistry.GetStringNames();
+				s_names = s_stringRegistry.GetStringNames();
 			}
-			return Names;
+			return s_names;
 		}
 
 		/// <summary>
@@ -157,12 +157,12 @@ namespace UnrealBuildTool
 		/// <returns>Array of restricted folder values</returns>
 		public static RestrictedFolder[] GetValues()
 		{
-			if (Values == null)
+			if (s_values == null)
 			{
 				AddConfidentialPlatforms();
-				Values = Array.ConvertAll(StringRegistry.GetStringIds(), x => new RestrictedFolder(x));
+				s_values = Array.ConvertAll(s_stringRegistry.GetStringIds(), x => new RestrictedFolder(x));
 			}
-			return Values;
+			return s_values;
 		}
 
 		/// <summary>
@@ -171,7 +171,7 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		public override string ToString()
 		{
-			return StringRegistry.GetStringForId(Id);
+			return s_stringRegistry.GetStringForId(_id);
 		}
 	}
 
@@ -219,19 +219,19 @@ namespace UnrealBuildTool
 		/// <returns>Array of restricted folder names</returns>
 		public static List<RestrictedFolder> FindRestrictedFolders(DirectoryReference BaseDir, DirectoryReference OtherDir)
 		{
-			List<RestrictedFolder> Folders = [];
+			List<RestrictedFolder> folders = [];
 			if (OtherDir.IsUnderDirectory(BaseDir))
 			{
-				foreach (RestrictedFolder Value in RestrictedFolder.GetValues())
+				foreach (RestrictedFolder value in RestrictedFolder.GetValues())
 				{
-					string Name = Value.ToString();
-					if (OtherDir.ContainsName(Name, BaseDir.FullName.Length))
+					string name = value.ToString();
+					if (OtherDir.ContainsName(name, BaseDir.FullName.Length))
 					{
-						Folders.Add(Value);
+						folders.Add(value);
 					}
 				}
 			}
-			return Folders;
+			return folders;
 		}
 
 		/// <summary>
@@ -242,18 +242,18 @@ namespace UnrealBuildTool
 		/// <returns>Array of restricted folder names</returns>
 		public static List<RestrictedFolder> FindPermittedRestrictedFolderReferences(DirectoryReference BaseDir, DirectoryReference OtherDir)
 		{
-			List<RestrictedFolder> Folders = FindRestrictedFolders(BaseDir, OtherDir);
-			for (int Idx = 0; Idx < Folders.Count; Idx++)
+			List<RestrictedFolder> folders = FindRestrictedFolders(BaseDir, OtherDir);
+			for (int idx = 0; idx < folders.Count; idx++)
 			{
-				foreach (RestrictedFolder Folder in Folders[Idx].GetPermittedReferences())
+				foreach (RestrictedFolder folder in folders[idx].GetPermittedReferences())
 				{
-					if (!Folders.Contains(Folder))
+					if (!folders.Contains(folder))
 					{
-						Folders.Add(Folder);
+						folders.Add(folder);
 					}
 				}
 			}
-			return Folders;
+			return folders;
 		}
 	}
 }

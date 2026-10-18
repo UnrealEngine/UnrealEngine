@@ -16,12 +16,12 @@ namespace UnrealBuildTool
 			/// <summary>
 			/// Constructor
 			/// </summary>
-			/// <param name="InReference">Path to the source file on disk</param>
-			/// <param name="InBaseFolder">The directory on this the path within the project will be relative to</param>
-			public SourceFile(FileReference InReference, DirectoryReference? InBaseFolder)
+			/// <param name="inReference">Path to the source file on disk</param>
+			/// <param name="inBaseFolder">The directory on this the path within the project will be relative to</param>
+			public SourceFile(FileReference inReference, DirectoryReference? inBaseFolder)
 			{
-				Reference = InReference;
-				BaseFolder = InBaseFolder;
+				Reference = inReference;
+				BaseFolder = inBaseFolder;
 			}
 
 			/// <summary>
@@ -54,12 +54,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructs a new project file object
 		/// </summary>
-		/// <param name="ProjectFilePath">The path to the project file, relative to the primary project file</param>
-		/// <param name="BaseDir">The base directory for files within this project</param>
-		protected ProjectFile(FileReference ProjectFilePath, DirectoryReference BaseDir)
+		/// <param name="projectFilePath">The path to the project file, relative to the primary project file</param>
+		/// <param name="baseDir">The base directory for files within this project</param>
+		protected ProjectFile(FileReference projectFilePath, DirectoryReference baseDir)
 		{
-			this.ProjectFilePath = ProjectFilePath;
-			this.BaseDir = BaseDir;
+			ProjectFilePath = projectFilePath;
+			BaseDir = baseDir;
 
 			ShouldBuildByDefaultForSolutionTargets = true;
 			IntelliSenseCppVersion = CppStandardVersion.Default;
@@ -158,69 +158,69 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Checks if a file is already contained
 		/// </summary>
-		/// <param name="File">Files to check</param>
-		public bool Contains(FileReference File)
+		/// <param name="file">Files to check</param>
+		public bool Contains(FileReference file)
 		{
-			return SourceFileMap.ContainsKey(File);
+			return _sourceFileMap.ContainsKey(file);
 		}
 
 		/// <summary>
 		/// Adds a list of files to this project, ignoring dupes
 		/// </summary>
-		/// <param name="FilesToAdd">Files to add</param>
-		/// <param name="BaseFolder">The directory the path within the project will be relative to</param>
-		public void AddFilesToProject(List<FileReference> FilesToAdd, DirectoryReference BaseFolder)
+		/// <param name="filesToAdd">Files to add</param>
+		/// <param name="baseFolder">The directory the path within the project will be relative to</param>
+		public void AddFilesToProject(List<FileReference> filesToAdd, DirectoryReference baseFolder)
 		{
-			foreach (FileReference CurFile in FilesToAdd)
+			foreach (FileReference curFile in filesToAdd)
 			{
-				AddFileToProject(CurFile, BaseFolder);
+				AddFileToProject(curFile, baseFolder);
 			}
 		}
 
 		/// <summary>
 		/// Set of all files that have been added
 		/// </summary>
-		readonly Dictionary<FileReference, AliasedFile> AliasedFilesLookup = [];
+		readonly Dictionary<FileReference, AliasedFile> _aliasedFilesLookup = [];
 
-		public Dictionary<FileReference, AliasedFile>.ValueCollection AliasedFiles => AliasedFilesLookup.Values;
+		public Dictionary<FileReference, AliasedFile>.ValueCollection AliasedFiles => _aliasedFilesLookup.Values;
 
 		/// <summary>
 		/// Adds aliased file to the project.
 		/// </summary>
-		/// <param name="File">Aliased file.</param>
-		public void AddAliasedFileToProject(AliasedFile File)
+		/// <param name="file">Aliased file.</param>
+		public void AddAliasedFileToProject(AliasedFile file)
 		{
-			AliasedFilesLookup.TryAdd(File.Location, File);
+			_aliasedFilesLookup.TryAdd(file.Location, file);
 		}
 
 		/// <summary>
 		/// Adds a file to this project, ignoring dupes
 		/// </summary>
-		/// <param name="FilePath">Path to the file on disk</param>
-		/// <param name="BaseFolder">The directory the path within the project will be relative to</param>
-		public void AddFileToProject(FileReference FilePath, DirectoryReference BaseFolder)
+		/// <param name="filePath">Path to the file on disk</param>
+		/// <param name="baseFolder">The directory the path within the project will be relative to</param>
+		public void AddFileToProject(FileReference filePath, DirectoryReference baseFolder)
 		{
 			// Check if hasn't already been added as an aliased file
-			if (AliasedFilesLookup.ContainsKey(FilePath))
+			if (_aliasedFilesLookup.ContainsKey(filePath))
 			{
 				return;
 			}
 
 			// Don't add duplicates
-			if (SourceFileMap.TryGetValue(FilePath, out SourceFile? ExistingFile))
+			if (_sourceFileMap.TryGetValue(filePath, out SourceFile? existingFile))
 			{
-				if (ExistingFile.BaseFolder != BaseFolder)
+				if (existingFile.BaseFolder != baseFolder)
 				{
-					throw new BuildException("Trying to add file '" + FilePath + "' to project '" + ProjectFilePath + "' when the file already exists, but with a different relative base folder '" + BaseFolder + "' is different than the current file's '" + ExistingFile.BaseFolder + "'!");
+					throw new BuildException("Trying to add file '" + filePath + "' to project '" + ProjectFilePath + "' when the file already exists, but with a different relative base folder '" + baseFolder + "' is different than the current file's '" + existingFile.BaseFolder + "'!");
 				}
 			}
 			else
 			{
-				SourceFile? File = AllocSourceFile(FilePath, BaseFolder);
-				if (File != null)
+				SourceFile? file = AllocSourceFile(filePath, baseFolder);
+				if (file != null)
 				{
-					SourceFileMap[FilePath] = File;
-					SourceFiles.Add(File);
+					_sourceFileMap[filePath] = file;
+					SourceFiles.Add(file);
 				}
 			}
 		}
@@ -228,22 +228,22 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Splits the definition text into macro name and value (if any).
 		/// </summary>
-		/// <param name="Definition">Definition text</param>
-		/// <param name="Key">Out: The definition name</param>
-		/// <param name="Value">Out: The definition value or null if it has none</param>
+		/// <param name="definition">Definition text</param>
+		/// <param name="key">Out: The definition name</param>
+		/// <param name="value">Out: The definition value or null if it has none</param>
 		/// <returns>Pair representing macro name and value.</returns>
-		private static void SplitDefinitionAndValue(string Definition, out string Key, out string Value)
+		private static void SplitDefinitionAndValue(string definition, out string key, out string value)
 		{
-			int EqualsIndex = Definition.IndexOf('=', StringComparison.Ordinal);
-			if (EqualsIndex >= 0)
+			int equalsIndex = definition.IndexOf('=', StringComparison.Ordinal);
+			if (equalsIndex >= 0)
 			{
-				Key = Definition.Substring(0, EqualsIndex);
-				Value = Definition.Substring(EqualsIndex + 1);
+				key = definition.Substring(0, equalsIndex);
+				value = definition.Substring(equalsIndex + 1);
 			}
 			else
 			{
-				Key = Definition;
-				Value = "";
+				key = definition;
+				value = "";
 			}
 		}
 
@@ -255,20 +255,20 @@ namespace UnrealBuildTool
 		public virtual void AddModuleForIntelliSense(UEBuildModuleCPP Module, CppCompileEnvironment CompileEnvironment)
 		{
 			AddIntelliSensePreprocessorDefinitions(CompileEnvironment.Definitions);
-			AddIntelliSenseIncludePaths(SystemIncludePaths, CompileEnvironment.SystemIncludePaths);
-			AddIntelliSenseIncludePaths(UserIncludePaths, CompileEnvironment.UserIncludePaths);
+			AddIntelliSenseIncludePaths(_systemIncludePaths, CompileEnvironment.SystemIncludePaths);
+			AddIntelliSenseIncludePaths(_userIncludePaths, CompileEnvironment.UserIncludePaths);
 
-			foreach (DirectoryItem BaseDir in Module.ModuleDirectories)
+			foreach (DirectoryItem baseDir in Module.ModuleDirectories)
 			{
-				BuildEnvironment? BuildEnvironment;
-				if (!BaseDirToBuildEnvironment.TryGetValue(BaseDir.Location, out BuildEnvironment))
+				BuildEnvironment? buildEnvironment;
+				if (!BaseDirToBuildEnvironment.TryGetValue(baseDir.Location, out buildEnvironment))
 				{
-					BuildEnvironment = new BuildEnvironment();
-					BaseDirToBuildEnvironment.Add(BaseDir.Location, BuildEnvironment);
+					buildEnvironment = new BuildEnvironment();
+					BaseDirToBuildEnvironment.Add(baseDir.Location, buildEnvironment);
 				}
 
-				AddIntelliSenseIncludePaths(BuildEnvironment.SystemIncludePaths, CompileEnvironment.SystemIncludePaths);
-				AddIntelliSenseIncludePaths(BuildEnvironment.UserIncludePaths, CompileEnvironment.UserIncludePaths);
+				AddIntelliSenseIncludePaths(buildEnvironment.SystemIncludePaths, CompileEnvironment.SystemIncludePaths);
+				AddIntelliSenseIncludePaths(buildEnvironment.UserIncludePaths, CompileEnvironment.UserIncludePaths);
 			}
 
 			SetIntelliSenseEnableCoroutines(CompileEnvironment.bEnableCoroutines);
@@ -278,40 +278,40 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Adds all of the specified preprocessor definitions to this VCProject's list of preprocessor definitions for all modules in the project
 		/// </summary>
-		/// <param name="NewPreprocessorDefinitions">List of preprocessor definitons to add</param>
-		public void AddIntelliSensePreprocessorDefinitions(List<string> NewPreprocessorDefinitions)
+		/// <param name="newPreprocessorDefinitions">List of preprocessor definitons to add</param>
+		public void AddIntelliSensePreprocessorDefinitions(List<string> newPreprocessorDefinitions)
 		{
-			foreach (string NewPreprocessorDefinition in NewPreprocessorDefinitions)
+			foreach (string newPreprocessorDefinition in newPreprocessorDefinitions)
 			{
 				// Don't add definitions and value combinations that have already been added for this project
-				string CurDef = NewPreprocessorDefinition;
-				if (KnownIntelliSensePreprocessorDefinitions.Add(CurDef))
+				string curDef = newPreprocessorDefinition;
+				if (_knownIntelliSensePreprocessorDefinitions.Add(curDef))
 				{
 					// Go ahead and check to see if the definition already exists, but the value is different
-					bool AlreadyExists = false;
+					bool alreadyExists = false;
 
-					SplitDefinitionAndValue(CurDef, out string Def, out _);
+					SplitDefinitionAndValue(curDef, out string def, out _);
 
 					// Ignore any API macros being import/export; we'll assume they're valid across the whole project
-					if (Def.EndsWith("_API", StringComparison.Ordinal))
+					if (def.EndsWith("_API", StringComparison.Ordinal))
 					{
-						CurDef = Def + "=";
+						curDef = def + "=";
 					}
 
-					for (int DefineIndex = 0; DefineIndex < IntelliSensePreprocessorDefinitions.Count; ++DefineIndex)
+					for (int defineIndex = 0; defineIndex < IntelliSensePreprocessorDefinitions.Count; ++defineIndex)
 					{
-						SplitDefinitionAndValue(IntelliSensePreprocessorDefinitions[DefineIndex], out string ExistingDef, out _);
-						if (ExistingDef == Def)
+						SplitDefinitionAndValue(IntelliSensePreprocessorDefinitions[defineIndex], out string existingDef, out _);
+						if (existingDef == def)
 						{
 							// Already exists, but the value is changing.  We don't bother clobbering values for existing defines for this project.
-							AlreadyExists = true;
+							alreadyExists = true;
 							break;
 						}
 					}
 
-					if (!AlreadyExists)
+					if (!alreadyExists)
 					{
-						IntelliSensePreprocessorDefinitions.Add(CurDef);
+						IntelliSensePreprocessorDefinitions.Add(curDef);
 					}
 				}
 			}
@@ -320,18 +320,18 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Adds all of the specified include paths to this VCProject's list of include paths for all modules in the project
 		/// </summary>
-		/// <param name="Collection">The collection to add to</param>
-		/// <param name="NewIncludePaths">List of include paths to add</param>
-		public static void AddIntelliSenseIncludePaths(IncludePathsCollection Collection, IEnumerable<DirectoryReference> NewIncludePaths)
+		/// <param name="collection">The collection to add to</param>
+		/// <param name="newIncludePaths">List of include paths to add</param>
+		public static void AddIntelliSenseIncludePaths(IncludePathsCollection collection, IEnumerable<DirectoryReference> newIncludePaths)
 		{
-			foreach (DirectoryReference CurPath in NewIncludePaths)
+			foreach (DirectoryReference curPath in newIncludePaths)
 			{
-				if (Collection.AbsolutePaths.Add(CurPath))
+				if (collection.AbsolutePaths.Add(curPath))
 				{
 					// Incoming include paths are relative to the solution directory, but we need these paths to be
 					// relative to the project file's directory
-					string PathRelativeToProjectFile = NormalizeProjectPath(CurPath);
-					Collection.RelativePaths.Add(PathRelativeToProjectFile);
+					string pathRelativeToProjectFile = NormalizeProjectPath(curPath);
+					collection.RelativePaths.Add(pathRelativeToProjectFile);
 				}
 			}
 		}
@@ -339,14 +339,14 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Sets highest C++ version which is used in this project
 		/// </summary>
-		/// <param name="CppVersion">Version</param>
-		public void SetIntelliSenseCppVersion(CppStandardVersion CppVersion)
+		/// <param name="cppVersion">Version</param>
+		public void SetIntelliSenseCppVersion(CppStandardVersion cppVersion)
 		{
-			if (CppVersion != CppStandardVersion.Default)
+			if (cppVersion != CppStandardVersion.Default)
 			{
-				if (CppVersion > IntelliSenseCppVersion)
+				if (cppVersion > IntelliSenseCppVersion)
 				{
-					IntelliSenseCppVersion = CppVersion;
+					IntelliSenseCppVersion = cppVersion;
 				}
 			}
 		}
@@ -354,10 +354,10 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Sets whether coroutines should be enabled or not
 		/// </summary>
-		/// <param name="Value">Should enable them or not</param>
-		public void SetIntelliSenseEnableCoroutines(bool Value)
+		/// <param name="value">Should enable them or not</param>
+		public void SetIntelliSenseEnableCoroutines(bool value)
 		{
-			IntelliSenseEnableCoroutines |= Value;
+			IntelliSenseEnableCoroutines |= value;
 		}
 
 		/// <summary>
@@ -404,66 +404,66 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Takes the given path and tries to rebase it relative to the project or solution directory variables.
 		/// </summary>
-		public static string NormalizeProjectPath(string InputPath)
+		public static string NormalizeProjectPath(string inputPath)
 		{
 			// If the path is rooted in an environment variable, leave it be.
-			if (InputPath.StartsWith("$(", StringComparison.Ordinal))
+			if (inputPath.StartsWith("$(", StringComparison.Ordinal))
 			{
-				return InputPath;
+				return inputPath;
 			}
-			else if (InputPath.EndsWith('\\') || InputPath.EndsWith('/'))
+			else if (inputPath.EndsWith('\\') || inputPath.EndsWith('/'))
 			{
-				return NormalizeProjectPath(new DirectoryReference(InputPath));
+				return NormalizeProjectPath(new DirectoryReference(inputPath));
 			}
 			else
 			{
-				return NormalizeProjectPath(new FileReference(InputPath));
+				return NormalizeProjectPath(new FileReference(inputPath));
 			}
 		}
 
 		/// <summary>
 		/// Takes the given path and tries to rebase it relative to the project.
 		/// </summary>
-		public static string NormalizeProjectPath(FileSystemReference InputPath)
+		public static string NormalizeProjectPath(FileSystemReference inputPath)
 		{
 			// Try to make it relative to the solution directory.
-			if (InputPath.IsUnderDirectory(ProjectFileGenerator.PrimaryProjectPath))
+			if (inputPath.IsUnderDirectory(ProjectFileGenerator.PrimaryProjectPath))
 			{
-				return InputPath.MakeRelativeTo(ProjectFileGenerator.IntermediateProjectFilesPath);
+				return inputPath.MakeRelativeTo(ProjectFileGenerator.IntermediateProjectFilesPath);
 			}
 			else
 			{
-				return InputPath.FullName;
+				return inputPath.FullName;
 			}
 		}
 
 		/// <summary>
 		/// Takes the given path and tries to rebase it relative to the project.
 		/// </summary>
-		public static void NormalizeProjectPath(ref StackStringBuilder outBuilder, FileSystemReference InputPath)
+		public static void NormalizeProjectPath(ref StackStringBuilder outBuilder, FileSystemReference inputPath)
 		{
 			// Try to make it relative to the solution directory.
-			if (InputPath.IsUnderDirectory(ProjectFileGenerator.PrimaryProjectPath))
+			if (inputPath.IsUnderDirectory(ProjectFileGenerator.PrimaryProjectPath))
 			{
-				InputPath.MakeRelativeTo(ref outBuilder, ProjectFileGenerator.IntermediateProjectFilesPath);
+				inputPath.MakeRelativeTo(ref outBuilder, ProjectFileGenerator.IntermediateProjectFilesPath);
 			}
 			else
 			{
-				outBuilder.Append(InputPath.FullName);
+				outBuilder.Append(inputPath.FullName);
 			}
 		}
 
 		/// <summary>
 		/// Takes the given path, normalizes it, and quotes it if necessary.
 		/// </summary>
-		public static string EscapePath(string InputPath)
+		public static string EscapePath(string inputPath)
 		{
-			string Result = InputPath;
-			if (Result.Contains(' ', StringComparison.Ordinal))
+			string result = inputPath;
+			if (result.Contains(' ', StringComparison.Ordinal))
 			{
-				Result = "\"" + Result + "\"";
+				result = "\"" + result + "\"";
 			}
-			return Result;
+			return result;
 		}
 
 		/// <summary>
@@ -477,7 +477,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Map of file paths to files in the project.
 		/// </summary>
-		private readonly Dictionary<FileReference, SourceFile> SourceFileMap = [];
+		private readonly Dictionary<FileReference, SourceFile> _sourceFileMap = [];
 
 		/// <summary>
 		/// Files in this project
@@ -505,12 +505,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Merged list of include paths for the project
 		/// </summary>
-		readonly IncludePathsCollection UserIncludePaths = new();
+		readonly IncludePathsCollection _userIncludePaths = new();
 
 		/// <summary>
 		/// Merged list of include paths for the project
 		/// </summary>
-		readonly IncludePathsCollection SystemIncludePaths = new();
+		readonly IncludePathsCollection _systemIncludePaths = new();
 
 		/// <summary>
 		/// Map of base directory to user include paths
@@ -520,12 +520,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Legacy accessor for user search paths
 		/// </summary>
-		public List<string> IntelliSenseIncludeSearchPaths => UserIncludePaths.RelativePaths;
+		public List<string> IntelliSenseIncludeSearchPaths => _userIncludePaths.RelativePaths;
 
 		/// <summary>
 		/// Legacy accessor for system include paths
 		/// </summary>
-		public List<string> IntelliSenseSystemIncludeSearchPaths => SystemIncludePaths.RelativePaths;
+		public List<string> IntelliSenseSystemIncludeSearchPaths => _systemIncludePaths.RelativePaths;
 
 		/// <summary>
 		/// List of preprocessor definitions for the project
@@ -535,6 +535,6 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Set of unique preprocessor definitions
 		/// </summary>
-		private readonly HashSet<string> KnownIntelliSensePreprocessorDefinitions = new(StringComparer.InvariantCultureIgnoreCase);
+		private readonly HashSet<string> _knownIntelliSensePreprocessorDefinitions = new(StringComparer.InvariantCultureIgnoreCase);
 	}
 }

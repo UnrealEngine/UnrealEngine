@@ -29,12 +29,12 @@ internal class ActionHistoryLayer
 		get;
 	}
 
-	private ConcurrentDictionary<FileReference, IoHash> OutputToAttributeHash = [];
+	private ConcurrentDictionary<FileReference, IoHash> _outputToAttributeHash = [];
 
 	/// <summary>
 	/// Whether the dependency cache is dirty and needs to be saved.
 	/// </summary>
-	bool Modified;
+	bool _modified;
 
 	public ActionHistoryLayer(FileReference location, ILogger logger)
 	{
@@ -54,7 +54,7 @@ internal class ActionHistoryLayer
 		{
 			using FileStream fs = FileReference.Open(Location, FileMode.Open, FileAccess.Read, FileShare.Read);
 			ActionHistoryLayerData data = JsonSerializer.Deserialize(fs, UnrealBuildToolJsonSerializerContext.Default.ActionHistoryLayerData);
-			OutputToAttributeHash = data.OutputToAttributeHash;
+			_outputToAttributeHash = data.OutputToAttributeHash;
 		}
 		catch (Exception ex)
 		{
@@ -68,12 +68,12 @@ internal class ActionHistoryLayer
 	/// </summary>
 	public async ValueTask SaveAsync(CancellationToken cancellationToken = default)
 	{
-		if (Modified)
+		if (_modified)
 		{
 			DirectoryReference.CreateDirectory(Location.Directory);
 			using FileStream fs = FileReference.Open(Location, FileMode.Create, FileAccess.Write, FileShare.Read);
-			await JsonSerializer.SerializeAsync(fs, new(OutputToAttributeHash), UnrealBuildToolJsonSerializerContext.Default.ActionHistoryLayerData, cancellationToken);
-			Modified = false;
+			await JsonSerializer.SerializeAsync(fs, new(_outputToAttributeHash), UnrealBuildToolJsonSerializerContext.Default.ActionHistoryLayerData, cancellationToken);
+			_modified = false;
 		}
 	}
 
@@ -88,13 +88,13 @@ internal class ActionHistoryLayer
 		IoHash newHash = IoHash.Compute(attributes.AsSpan());
 
 		// Nothing should be updating the same key at the same time - we only need to be thread-safe for different keys getting updated.
-		if (OutputToAttributeHash.TryGetValue(file, out IoHash oldHash) && oldHash == newHash)
+		if (_outputToAttributeHash.TryGetValue(file, out IoHash oldHash) && oldHash == newHash)
 		{
 			return false;
 		}
 
-		Modified = true;
-		OutputToAttributeHash[file] = newHash;
+		_modified = true;
+		_outputToAttributeHash[file] = newHash;
 		return true;
 	}
 
@@ -108,17 +108,17 @@ internal class ActionHistoryLayer
 	/// <returns>Path to the engine action history for this target</returns>
 	private static FileReference GetEngineLocation(string targetName, UnrealTargetPlatform platform, TargetType targetType, UnrealArchitectures architectures)
 	{
-		string AppName;
+		string appName;
 		if (targetType == TargetType.Program)
 		{
-			AppName = targetName;
+			appName = targetName;
 		}
 		else
 		{
-			AppName = UEBuildTarget.GetAppNameForTargetType(targetType);
+			appName = UEBuildTarget.GetAppNameForTargetType(targetType);
 		}
 
-		return FileReference.Combine(Unreal.EngineDirectory, UEBuildTarget.GetPlatformIntermediateFolder(platform, architectures, false), AppName, LayerFilename);
+		return FileReference.Combine(Unreal.EngineDirectory, UEBuildTarget.GetPlatformIntermediateFolder(platform, architectures, false), appName, LayerFilename);
 	}
 
 	/// <summary>

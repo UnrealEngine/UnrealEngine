@@ -13,11 +13,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="Arguments">Command line arguments passed to the project generator</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="arguments">Command line arguments passed to the project generator</param>
+		/// <param name="logger">Logger for output</param>
 #pragma warning disable IDE0060 // Remove unused parameter - constructor is found by reflection in GenerateProjectFilesMode.ExecuteAsync
-		public MacProjectGenerator(CommandLineArguments Arguments, ILogger Logger)
-			: base(Logger)
+		public MacProjectGenerator(CommandLineArguments arguments, ILogger logger)
+			: base(logger)
 #pragma warning restore IDE0060
 		{
 		}

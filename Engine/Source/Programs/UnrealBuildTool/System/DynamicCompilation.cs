@@ -22,25 +22,25 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Checks to see if the assembly needs compilation
 		/// </summary>
-		/// <param name="SourceFiles">Set of source files</param>
-		/// <param name="AssemblyManifestFilePath">File containing information about this assembly, like which source files it was built with and engine version</param>
-		/// <param name="OutputAssemblyPath">Output path for the assembly</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="sourceFiles">Set of source files</param>
+		/// <param name="assemblyManifestFilePath">File containing information about this assembly, like which source files it was built with and engine version</param>
+		/// <param name="outputAssemblyPath">Output path for the assembly</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>True if the assembly needs to be built</returns>
-		private static bool RequiresCompilation(IEnumerable<FileReference> SourceFiles, FileReference AssemblyManifestFilePath, FileReference OutputAssemblyPath, ILogger Logger)
+		private static bool RequiresCompilation(IEnumerable<FileReference> sourceFiles, FileReference assemblyManifestFilePath, FileReference outputAssemblyPath, ILogger logger)
 		{
 			// Do not compile the file if it's installed
-			if (Unreal.IsFileInstalled(OutputAssemblyPath))
+			if (Unreal.IsFileInstalled(outputAssemblyPath))
 			{
-				Logger.LogDebug("Skipping {OutputAssemblyPath}: File is installed", OutputAssemblyPath);
+				logger.LogDebug("Skipping {OutputAssemblyPath}: File is installed", outputAssemblyPath);
 				return false;
 			}
 
 			// Check to see if we already have a compiled assembly file on disk
-			FileItem OutputAssemblyInfo = FileItem.GetItemByFileReference(OutputAssemblyPath);
-			if (!OutputAssemblyInfo.Exists)
+			FileItem outputAssemblyInfo = FileItem.GetItemByFileReference(outputAssemblyPath);
+			if (!outputAssemblyInfo.Exists)
 			{
-				Logger.LogDebug("Compiling {OutputAssemblyPath}: Assembly does not exist", OutputAssemblyPath);
+				logger.LogDebug("Compiling {OutputAssemblyPath}: Assembly does not exist", outputAssemblyPath);
 				return true;
 			}
 
@@ -48,81 +48,81 @@ namespace UnrealBuildTool
 			// recently than the dynamically-compiled assembly, then we'll always recompile it.  This is
 			// because Unreal Build Tool's code may have changed in such a way that invalidate these
 			// previously-compiled assembly files.
-			FileItem UnrealBuildToolDllItem = FileItem.GetItemByFileReference(Unreal.UnrealBuildToolDllPath);
-			if (UnrealBuildToolDllItem.LastWriteTimeUtc > OutputAssemblyInfo.LastWriteTimeUtc)
+			FileItem unrealBuildToolDllItem = FileItem.GetItemByFileReference(Unreal.UnrealBuildToolDllPath);
+			if (unrealBuildToolDllItem.LastWriteTimeUtc > outputAssemblyInfo.LastWriteTimeUtc)
 			{
-				Logger.LogDebug("Compiling {OutputAssemblyPath}: {UnrealBuildToolDllItemName} is newer", OutputAssemblyPath, UnrealBuildToolDllItem.Name);
+				logger.LogDebug("Compiling {OutputAssemblyPath}: {UnrealBuildToolDllItemName} is newer", outputAssemblyPath, unrealBuildToolDllItem.Name);
 				return true;
 			}
 
 			// Make sure we have a manifest of source files used to compile the output assembly.  If it doesn't exist
 			// for some reason (not an expected case) then we'll need to recompile.
-			FileItem AssemblySourceListFile = FileItem.GetItemByFileReference(AssemblyManifestFilePath);
-			if (!AssemblySourceListFile.Exists)
+			FileItem assemblySourceListFile = FileItem.GetItemByFileReference(assemblyManifestFilePath);
+			if (!assemblySourceListFile.Exists)
 			{
-				Logger.LogDebug("Compiling {OutputAssemblyPath}: Missing source file list ({AssemblyManifestFilePath})", OutputAssemblyPath, AssemblyManifestFilePath);
+				logger.LogDebug("Compiling {OutputAssemblyPath}: Missing source file list ({AssemblyManifestFilePath})", outputAssemblyPath, assemblyManifestFilePath);
 				return true;
 			}
 
-			JsonObject Manifest;
+			JsonObject manifest;
 			try
 			{
-				Manifest = JsonObject.Read(AssemblyManifestFilePath);
+				manifest = JsonObject.Read(assemblyManifestFilePath);
 			}
 			catch (Exception)
 			{
-				Logger.LogDebug("Compiling {OutputAssemblyPath}: Error reading source file list ({AssemblyManifestFilePath})", OutputAssemblyPath, AssemblyManifestFilePath);
+				logger.LogDebug("Compiling {OutputAssemblyPath}: Error reading source file list ({AssemblyManifestFilePath})", outputAssemblyPath, assemblyManifestFilePath);
 				return true;
 			}
 
 			// check if the engine version is different
-			string EngineVersionManifest = Manifest.GetStringField("EngineVersion");
-			string EngineVersionCurrent = FormatVersionNumber(ReadOnlyBuildVersion.Current);
-			if (EngineVersionManifest != EngineVersionCurrent)
+			string engineVersionManifest = manifest.GetStringField("EngineVersion");
+			string engineVersionCurrent = FormatVersionNumber(ReadOnlyBuildVersion.Current);
+			if (engineVersionManifest != engineVersionCurrent)
 			{
-				Logger.LogDebug("Compiling {OutputAssemblyPath}: Engine Version changed from {EngineVersionManifest} to {EngineVersionCurrent}", OutputAssemblyPath, EngineVersionManifest, EngineVersionCurrent);
+				logger.LogDebug("Compiling {OutputAssemblyPath}: Engine Version changed from {EngineVersionManifest} to {EngineVersionCurrent}", outputAssemblyPath, engineVersionManifest, engineVersionCurrent);
 				return true;
 			}
 
 			// Make sure the source files we're compiling are the same as the source files that were compiled
 			// for the assembly that we want to load
-			HashSet<FileItem> CurrentSourceFileItems = [];
-			foreach (string Line in Manifest.GetStringArrayField("SourceFiles"))
+			HashSet<FileItem> currentSourceFileItems = [];
+			foreach (string line in manifest.GetStringArrayField("SourceFiles"))
 			{
-				CurrentSourceFileItems.Add(FileItem.GetItemByPath(Line));
+				currentSourceFileItems.Add(FileItem.GetItemByPath(line));
 			}
 
 			// Get the new source files
-			HashSet<FileItem> SourceFileItems = [];
-			foreach (FileReference SourceFile in SourceFiles)
+			HashSet<FileItem> sourceFileItems = [];
+			foreach (FileReference sourceFile in sourceFiles)
 			{
-				SourceFileItems.Add(FileItem.GetItemByFileReference(SourceFile));
+				sourceFileItems.Add(FileItem.GetItemByFileReference(sourceFile));
 			}
 
 			// Check if there are any differences between the sets
-			foreach (FileItem CurrentSourceFileItem in CurrentSourceFileItems)
+			foreach (FileItem currentSourceFileItem in currentSourceFileItems)
 			{
-				if (!SourceFileItems.Contains(CurrentSourceFileItem))
+				if (!sourceFileItems.Contains(currentSourceFileItem))
 				{
-					Logger.LogDebug("Compiling {OutputAssemblyPath}: Removed source file ({CurrentSourceFileItem})", OutputAssemblyPath, CurrentSourceFileItem);
+					logger.LogDebug("Compiling {OutputAssemblyPath}: Removed source file ({CurrentSourceFileItem})", outputAssemblyPath, currentSourceFileItem);
 					return true;
 				}
 			}
-			foreach (FileItem SourceFileItem in SourceFileItems)
+			foreach (FileItem sourceFileItem in sourceFileItems)
 			{
-				if (!CurrentSourceFileItems.Contains(SourceFileItem))
+				if (!currentSourceFileItems.Contains(sourceFileItem))
 				{
-					Logger.LogDebug("Compiling {OutputAssemblyPath}: Added source file ({SourceFileItem})", OutputAssemblyPath, SourceFileItem);
+					logger.LogDebug("Compiling {OutputAssemblyPath}: Added source file ({SourceFileItem})", outputAssemblyPath, sourceFileItem);
 					return true;
 				}
 			}
 
 			// Check if any of the timestamps are newer
-			foreach (FileItem SourceFileItem in SourceFileItems)
+			foreach (FileItem sourceFileItem in sourceFileItems)
 			{
-				if (SourceFileItem.LastWriteTimeUtc > OutputAssemblyInfo.LastWriteTimeUtc)
+				if (sourceFileItem.LastWriteTimeUtc > outputAssemblyInfo.LastWriteTimeUtc)
 				{
-					Logger.LogDebug("Compiling {OutputAssemblyPath}: {SourceFileItem} is newer", OutputAssemblyPath, SourceFileItem);
+					logger.LogDebug("Compiling {OutputAssemblyPath}: {SourceFileItem} is newer", outputAssemblyPath, sourceFileItem);
 					return true;
 				}
 			}
@@ -130,19 +130,19 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		private static void LogDiagnostics(IEnumerable<Diagnostic> Diagnostics, ILogger Logger)
+		private static void LogDiagnostics(IEnumerable<Diagnostic> diagnostics, ILogger logger)
 		{
-			using LogEventParser Parser = new(Logger);
-			Parser.AddMatchers(LogMatcherCollections.UBTMatchers);
+			using LogEventParser parser = new(logger);
+			parser.AddMatchers(LogMatcherCollections.UBTMatchers);
 
-			foreach (Diagnostic Diag in Diagnostics)
+			foreach (Diagnostic diag in diagnostics)
 			{
-				switch (Diag.Severity)
+				switch (diag.Severity)
 				{
 					// Diagnostics are pre-formatted suitable for Visual Studio consumption - print them without an additional severity prefix
 					case DiagnosticSeverity.Error:
 						{
-							Parser.WriteLine(Diag.ToString());
+							parser.WriteLine(diag.ToString());
 							break;
 						}
 					case DiagnosticSeverity.Hidden:
@@ -151,12 +151,12 @@ namespace UnrealBuildTool
 						}
 					case DiagnosticSeverity.Warning:
 						{
-							Parser.WriteLine(Diag.ToString());
+							parser.WriteLine(diag.ToString());
 							break;
 						}
 					case DiagnosticSeverity.Info:
 						{
-							Parser.WriteLine(Diag.ToString());
+							parser.WriteLine(diag.ToString());
 							break;
 						}
 				}
@@ -193,59 +193,59 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Opens a compiler output for writing, naming the processes that hold it if it is locked
 		/// </summary>
-		private static FileStream OpenOutputFile(FileReference Location)
+		private static FileStream OpenOutputFile(FileReference location)
 		{
 			try
 			{
-				return FileReference.Open(Location, FileMode.Create);
+				return FileReference.Open(location, FileMode.Create);
 			}
-			catch (IOException Ex)
+			catch (IOException ex)
 			{
-				string? LockInfo = FileUtils.GetFileLockInfo(Location.FullName);
-				if (LockInfo == null)
+				string? lockInfo = FileUtils.GetFileLockInfo(location.FullName);
+				if (lockInfo == null)
 				{
 					throw;
 				}
-				throw new BuildLogEventException(Ex, "{File} is out of date but cannot be overwritten because it is in use. Wait for the processes using it to exit and try again.\n{LockInfo}", Location, LockInfo);
+				throw new BuildLogEventException(ex, "{File} is out of date but cannot be overwritten because it is in use. Wait for the processes using it to exit and try again.\n{LockInfo}", location, lockInfo);
 			}
 		}
 
-		private static async Task<Assembly?> CompileAssemblyAsync(FileReference OutputAssemblyPath, IEnumerable<FileReference> SourceFileNames, ILogger Logger, IEnumerable<string>? ReferencedAssembies, IEnumerable<string>? PreprocessorDefines = null, bool TreatWarningsAsErrors = false)
+		private static async Task<Assembly?> CompileAssemblyAsync(FileReference outputAssemblyPath, IEnumerable<FileReference> sourceFileNames, ILogger logger, IEnumerable<string>? referencedAssembies, IEnumerable<string>? preprocessorDefines = null, bool treatWarningsAsErrors = false)
 		{
-			IEnumerable<SyntaxTree> SyntaxTrees = await ParseSyntaxTreesAsync(SourceFileNames, PreprocessorDefines, default);
+			IEnumerable<SyntaxTree> syntaxTrees = await ParseSyntaxTreesAsync(sourceFileNames, preprocessorDefines, default);
 
 			// Check for errors
 			{
-				IEnumerable<Diagnostic> syntaxTreeErrors = SyntaxTrees.SelectMany(x => x.GetDiagnostics());
+				IEnumerable<Diagnostic> syntaxTreeErrors = syntaxTrees.SelectMany(x => x.GetDiagnostics());
 				if (syntaxTreeErrors.Where(x => x.Severity == DiagnosticSeverity.Error).Any())
 				{
-					LogDiagnostics(syntaxTreeErrors, Logger);
+					LogDiagnostics(syntaxTreeErrors, logger);
 					return null;
 				}
 			}
 
 			// Create the output directory if it doesn't exist already
-			DirectoryInfo DirInfo = new(OutputAssemblyPath.Directory.FullName);
-			if (!DirInfo.Exists)
+			DirectoryInfo dirInfo = new(outputAssemblyPath.Directory.FullName);
+			if (!dirInfo.Exists)
 			{
 				try
 				{
-					DirInfo.Create();
+					dirInfo.Create();
 				}
-				catch (Exception Ex)
+				catch (Exception ex)
 				{
-					throw new BuildException(Ex, "Unable to create directory '{0}' for intermediate assemblies (Exception: {1})", OutputAssemblyPath, Ex.Message);
+					throw new BuildException(ex, "Unable to create directory '{0}' for intermediate assemblies (Exception: {1})", outputAssemblyPath, ex.Message);
 				}
 			}
 
-			List<Type> ReferenceAssemblyTypes = [
+			List<Type> referenceAssemblyTypes = [
 				typeof(object),
 				typeof(UnrealBuildTool),
 				typeof(FileReference),
 				typeof(UEBuildPlatformSDK),
 			];
 
-			List<string> ReferenceAssemblyStrings = [
+			List<string> referenceAssemblyStrings = [
 				// system references,
 				"System.Runtime",
 				"System.CodeDom",
@@ -280,13 +280,13 @@ namespace UnrealBuildTool
 				"System.Security.Cryptography.Csp",
 			];
 
-			List<MetadataReference> MetadataReferences = [
-				.. ReferencedAssembies?.Select(x => MetadataReference.CreateFromFile(x)) ?? [],
-				.. ReferenceAssemblyTypes.Select(x => MetadataReference.CreateFromFile(x.Assembly.Location)),
-				.. ReferenceAssemblyStrings.Select(x => MetadataReference.CreateFromFile(Assembly.Load(x).Location))
+			List<MetadataReference> metadataReferences = [
+				.. referencedAssembies?.Select(x => MetadataReference.CreateFromFile(x)) ?? [],
+				.. referenceAssemblyTypes.Select(x => MetadataReference.CreateFromFile(x.Assembly.Location)),
+				.. referenceAssemblyStrings.Select(x => MetadataReference.CreateFromFile(Assembly.Load(x).Location))
 			];
 
-			CSharpCompilationOptions CompilationOptions = new(
+			CSharpCompilationOptions compilationOptions = new(
 				outputKind: OutputKind.DynamicallyLinkedLibrary,
 #if DEBUG
 				optimizationLevel: OptimizationLevel.Debug,
@@ -300,35 +300,35 @@ namespace UnrealBuildTool
 				reportSuppressedDiagnostics: true
 			);
 
-			CSharpCompilation Compilation = CSharpCompilation.Create(
-				assemblyName: OutputAssemblyPath.GetFileNameWithoutAnyExtensions(),
-				syntaxTrees: SyntaxTrees,
-				references: MetadataReferences,
-				options: CompilationOptions
+			CSharpCompilation compilation = CSharpCompilation.Create(
+				assemblyName: outputAssemblyPath.GetFileNameWithoutAnyExtensions(),
+				syntaxTrees: syntaxTrees,
+				references: metadataReferences,
+				options: compilationOptions
 				);
 
 			{
-				using FileStream AssemblyStream = OpenOutputFile(OutputAssemblyPath);
-				using FileStream PdbStream = OpenOutputFile(OutputAssemblyPath.ChangeExtension(".pdb"));
+				using FileStream assemblyStream = OpenOutputFile(outputAssemblyPath);
+				using FileStream pdbStream = OpenOutputFile(outputAssemblyPath.ChangeExtension(".pdb"));
 
-				EmitOptions EmitOptions = new(
+				EmitOptions emitOptions = new(
 					includePrivateMembers: true,
 					debugInformationFormat: DebugInformationFormat.PortablePdb
 				);
 
-				EmitResult Result = Compilation.Emit(
-					peStream: AssemblyStream,
-					pdbStream: PdbStream,
-					options: EmitOptions);
-				LogDiagnostics(Result.Diagnostics, Logger);
+				EmitResult result = compilation.Emit(
+					peStream: assemblyStream,
+					pdbStream: pdbStream,
+					options: emitOptions);
+				LogDiagnostics(result.Diagnostics, logger);
 
-				if (!Result.Success)
+				if (!result.Success)
 				{
 					return null;
 				}
 			}
 
-			return Assembly.LoadFrom(OutputAssemblyPath.FullName);
+			return Assembly.LoadFrom(outputAssemblyPath.FullName);
 		}
 
 		/// <summary>
@@ -348,40 +348,40 @@ namespace UnrealBuildTool
 		public static async Task<Assembly?> CompileAndLoadAssemblyAsync(FileReference OutputAssemblyPath, IEnumerable<FileReference> SourceFileNames, ILogger Logger, IEnumerable<string>? ReferencedAssembies = null, IEnumerable<string>? PreprocessorDefines = null, bool DoNotCompile = false, bool ForceCompile = false, bool TreatWarningsAsErrors = false)
 		{
 			// Check to see if the resulting assembly is compiled and up to date
-			FileReference AssemblyManifestFilePath = FileReference.Combine(OutputAssemblyPath.Directory, Path.GetFileNameWithoutExtension(OutputAssemblyPath.FullName) + "Manifest.json");
+			FileReference assemblyManifestFilePath = FileReference.Combine(OutputAssemblyPath.Directory, Path.GetFileNameWithoutExtension(OutputAssemblyPath.FullName) + "Manifest.json");
 
 			bool bNeedsCompilation = ForceCompile;
 			if (!DoNotCompile)
 			{
-				bNeedsCompilation = RequiresCompilation(SourceFileNames, AssemblyManifestFilePath, OutputAssemblyPath, Logger);
+				bNeedsCompilation = RequiresCompilation(SourceFileNames, assemblyManifestFilePath, OutputAssemblyPath, Logger);
 			}
 
 			// Load the assembly to ensure it is correct
-			Assembly? CompiledAssembly = null;
+			Assembly? compiledAssembly = null;
 			if (!bNeedsCompilation)
 			{
 				try
 				{
 					// Load the previously-compiled assembly from disk
-					CompiledAssembly = Assembly.LoadFrom(OutputAssemblyPath.FullName);
+					compiledAssembly = Assembly.LoadFrom(OutputAssemblyPath.FullName);
 				}
-				catch (FileLoadException Ex)
+				catch (FileLoadException ex)
 				{
-					Logger.LogInformation("Unable to load the previously-compiled assembly file '{File}'.  Unreal Build Tool will try to recompile this assembly now.  (Exception: {Ex})", OutputAssemblyPath, Ex.Message);
+					Logger.LogInformation("Unable to load the previously-compiled assembly file '{File}'.  Unreal Build Tool will try to recompile this assembly now.  (Exception: {Ex})", OutputAssemblyPath, ex.Message);
 					bNeedsCompilation = true;
 				}
-				catch (BadImageFormatException Ex)
+				catch (BadImageFormatException ex)
 				{
-					Logger.LogInformation("Compiled assembly file '{File}' appears to be for a newer CLR version or is otherwise invalid.  Unreal Build Tool will try to recompile this assembly now.  (Exception: {Ex})", OutputAssemblyPath, Ex.Message);
+					Logger.LogInformation("Compiled assembly file '{File}' appears to be for a newer CLR version or is otherwise invalid.  Unreal Build Tool will try to recompile this assembly now.  (Exception: {Ex})", OutputAssemblyPath, ex.Message);
 					bNeedsCompilation = true;
 				}
 				catch (FileNotFoundException)
 				{
 					throw new BuildException("Precompiled rules assembly '{0}' does not exist.", OutputAssemblyPath);
 				}
-				catch (Exception Ex)
+				catch (Exception ex)
 				{
-					throw new BuildException(Ex, "Error while loading previously-compiled assembly file '{0}'.  (Exception: {1})", OutputAssemblyPath, Ex.Message);
+					throw new BuildException(ex, "Error while loading previously-compiled assembly file '{0}'.  (Exception: {1})", OutputAssemblyPath, ex.Message);
 				}
 			}
 
@@ -390,27 +390,27 @@ namespace UnrealBuildTool
 			{
 				using (UbtTracer.StartActiveSpan($"Compiling rules assembly ({OutputAssemblyPath.GetFileName()})"))
 				{
-					CompiledAssembly = await CompileAssemblyAsync(OutputAssemblyPath, SourceFileNames, Logger, ReferencedAssembies, PreprocessorDefines, TreatWarningsAsErrors);
+					compiledAssembly = await CompileAssemblyAsync(OutputAssemblyPath, SourceFileNames, Logger, ReferencedAssembies, PreprocessorDefines, TreatWarningsAsErrors);
 				}
 
-				using (JsonWriter Writer = new(AssemblyManifestFilePath))
+				using (JsonWriter writer = new(assemblyManifestFilePath))
 				{
-					ReadOnlyBuildVersion Version = ReadOnlyBuildVersion.Current;
+					ReadOnlyBuildVersion version = ReadOnlyBuildVersion.Current;
 
-					Writer.WriteObjectStart();
+					writer.WriteObjectStart();
 					// Save out a list of all the source files we compiled.  This is so that we can tell if whole files were added or removed
 					// since the previous time we compiled the assembly.  In that case, we'll always want to recompile it!
-					Writer.WriteStringArrayField("SourceFiles", SourceFileNames.Select(x => x.FullName));
-					Writer.WriteValue("EngineVersion", FormatVersionNumber(Version));
-					Writer.WriteObjectEnd();
+					writer.WriteStringArrayField("SourceFiles", SourceFileNames.Select(x => x.FullName));
+					writer.WriteValue("EngineVersion", FormatVersionNumber(version));
+					writer.WriteObjectEnd();
 				}
 
 				// RequiresCompilation reads these through FileItem, which may hold info cached before they were written
 				FileItem.ResetCachedInfo(OutputAssemblyPath.FullName);
-				FileItem.ResetCachedInfo(AssemblyManifestFilePath.FullName);
+				FileItem.ResetCachedInfo(assemblyManifestFilePath.FullName);
 			}
 
-			return CompiledAssembly;
+			return compiledAssembly;
 		}
 
 		/// <summary>
@@ -432,6 +432,6 @@ namespace UnrealBuildTool
 			return CompileAndLoadAssemblyAsync(OutputAssemblyPath, SourceFileNames, Logger, ReferencedAssembies, PreprocessorDefines, DoNotCompile, ForceCompile, TreatWarningsAsErrors).Result;
 		}
 
-		private static string FormatVersionNumber(ReadOnlyBuildVersion Version) => $"{Version.MajorVersion}.{Version.MinorVersion}.{Version.PatchVersion}";
+		private static string FormatVersionNumber(ReadOnlyBuildVersion version) => $"{version.MajorVersion}.{version.MinorVersion}.{version.PatchVersion}";
 	}
 }

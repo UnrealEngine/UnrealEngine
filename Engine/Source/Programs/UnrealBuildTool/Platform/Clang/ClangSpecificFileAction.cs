@@ -11,125 +11,125 @@ namespace UnrealBuildTool
 	/// </summary>
 	internal class ClangSpecificFileAction : Action, ISpecificFileAction
 	{
-		readonly DirectoryReference SourceDir;
-		readonly DirectoryReference OutputDir;
-		readonly IEnumerable<string> RspLines;
+		readonly DirectoryReference _sourceDir;
+		readonly DirectoryReference _outputDir;
+		readonly IEnumerable<string> _rspLines;
 
-		readonly Dictionary<string, List<FileItem>> SingleFiles = [];
+		readonly Dictionary<string, List<FileItem>> _singleFiles = [];
 
-		internal ClangSpecificFileAction(DirectoryReference Source, DirectoryReference Output, Action Action, IEnumerable<string> ContentLines) : base(Action)
+		internal ClangSpecificFileAction(DirectoryReference source, DirectoryReference output, Action action, IEnumerable<string> contentLines) : base(action)
 		{
 			ProducedItems.Clear();
 			DependencyListFile = null;
 
-			SourceDir = Source;
-			OutputDir = Output;
-			RspLines = ContentLines;
+			_sourceDir = source;
+			_outputDir = output;
+			_rspLines = contentLines;
 			ArtifactMode = ArtifactMode.None;
 		}
 
-		public ClangSpecificFileAction(BinaryArchiveReader Reader) : base(Reader)
+		public ClangSpecificFileAction(BinaryArchiveReader reader) : base(reader)
 		{
-			SourceDir = Reader.ReadCompactDirectoryReference();
-			OutputDir = Reader.ReadCompactDirectoryReference();
-			RspLines = Reader.ReadList(() => Reader.ReadString())!;
+			_sourceDir = reader.ReadCompactDirectoryReference();
+			_outputDir = reader.ReadCompactDirectoryReference();
+			_rspLines = reader.ReadList(() => reader.ReadString())!;
 		}
 
-		public new void Write(BinaryArchiveWriter Writer)
+		public new void Write(BinaryArchiveWriter writer)
 		{
-			base.Write(Writer);
-			Writer.WriteCompactDirectoryReference(SourceDir);
-			Writer.WriteCompactDirectoryReference(OutputDir);
-			Writer.WriteList(RspLines.ToList(), (Str) => Writer.WriteString(Str));
+			base.Write(writer);
+			writer.WriteCompactDirectoryReference(_sourceDir);
+			writer.WriteCompactDirectoryReference(_outputDir);
+			writer.WriteList(_rspLines.ToList(), (str) => writer.WriteString(str));
 		}
 
-		public DirectoryReference RootDirectory => SourceDir;
+		public DirectoryReference RootDirectory => _sourceDir;
 
 		public IExternalAction? CreateAction(FileItem SourceFile, ILogger Logger)
 		{
-			DirectoryReference.CreateDirectory(DirectoryReference.Combine(OutputDir, "SingleFile"));
+			DirectoryReference.CreateDirectory(DirectoryReference.Combine(_outputDir, "SingleFile"));
 
 			// Keep track of all specific files, so the output file can be renamed if there's a naming conflict
-			string Filename = $"SingleFile/{SourceFile.Name}";
-			if (!SingleFiles.ContainsKey(SourceFile.Name))
+			string filename = $"SingleFile/{SourceFile.Name}";
+			if (!_singleFiles.ContainsKey(SourceFile.Name))
 			{
-				SingleFiles[SourceFile.Name] = [];
+				_singleFiles[SourceFile.Name] = [];
 			}
 			else
 			{
-				Filename = $"SingleFile/{Path.GetFileNameWithoutExtension(SourceFile.Name)}{SingleFiles[SourceFile.Name].Count}{Path.GetExtension(SourceFile.Name)}";
+				filename = $"SingleFile/{Path.GetFileNameWithoutExtension(SourceFile.Name)}{_singleFiles[SourceFile.Name].Count}{Path.GetExtension(SourceFile.Name)}";
 			}
-			SingleFiles[SourceFile.Name].Add(SourceFile);
+			_singleFiles[SourceFile.Name].Add(SourceFile);
 
-			string DummyName = "SingleFile.cpp";
-			string UniqueDummyName = Filename;
+			string dummyName = "SingleFile.cpp";
+			string uniqueDummyName = filename;
 
-			int FileNameIndex = CommandArguments.IndexOf(DummyName, System.StringComparison.Ordinal);
-			string DummyPath = CommandArguments.Substring(2, FileNameIndex + DummyName.Length - 2);
+			int fileNameIndex = CommandArguments.IndexOf(dummyName, System.StringComparison.Ordinal);
+			string dummyPath = CommandArguments.Substring(2, fileNameIndex + dummyName.Length - 2);
 
-			List<string> NewRspLines = [];
+			List<string> newRspLines = [];
 
 			if (SourceFile.HasExtension(".h"))
 			{
-				ClangWarnings.GetHeaderDisabledWarnings(NewRspLines);
+				ClangWarnings.GetHeaderDisabledWarnings(newRspLines);
 
-				string IncludeFileString = SourceFile.AbsolutePath;
+				string includeFileString = SourceFile.AbsolutePath;
 				if (SourceFile.Location.IsUnderDirectory(Unreal.RootDirectory))
 				{
-					IncludeFileString = SourceFile.Location.MakeRelativeTo(Unreal.EngineSourceDirectory);
+					includeFileString = SourceFile.Location.MakeRelativeTo(Unreal.EngineSourceDirectory);
 				}
 
-				List<string> GeneratedHeaderCppContents = UEBuildModuleCPP.GenerateHeaderCpp(SourceFile.Name, IncludeFileString);
-				SourceFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, $"{UniqueDummyName}.cpp"));
-				File.WriteAllLines(SourceFile.FullName, GeneratedHeaderCppContents);
+				List<string> generatedHeaderCppContents = UEBuildModuleCPP.GenerateHeaderCpp(SourceFile.Name, includeFileString);
+				SourceFile = FileItem.GetItemByFileReference(FileReference.Combine(_outputDir, $"{uniqueDummyName}.cpp"));
+				File.WriteAllLines(SourceFile.FullName, generatedHeaderCppContents);
 			}
 
-			foreach (string L in RspLines)
+			foreach (string l in _rspLines)
 			{
-				string Line = L;
-				if (Line.Contains(".cpp.bc", System.StringComparison.Ordinal) ||
-					Line.Contains(".cpp.d", System.StringComparison.Ordinal) ||
-					Line.Contains(".cpp.i", System.StringComparison.Ordinal) ||
-					Line.Contains(".cpp.json", System.StringComparison.Ordinal) ||
-					Line.Contains(".cpp.o", System.StringComparison.Ordinal))
+				string line = l;
+				if (line.Contains(".cpp.bc", System.StringComparison.Ordinal) ||
+					line.Contains(".cpp.d", System.StringComparison.Ordinal) ||
+					line.Contains(".cpp.i", System.StringComparison.Ordinal) ||
+					line.Contains(".cpp.json", System.StringComparison.Ordinal) ||
+					line.Contains(".cpp.o", System.StringComparison.Ordinal))
 				{
-					Line = Line.Replace("SingleFile.cpp", UniqueDummyName, System.StringComparison.Ordinal);
+					line = line.Replace("SingleFile.cpp", uniqueDummyName, System.StringComparison.Ordinal);
 				}
 				else
 				{
-					Line = Line.Replace(DummyPath, SourceFile.FullName.Replace('\\', '/'), System.StringComparison.Ordinal);
+					line = line.Replace(dummyPath, SourceFile.FullName.Replace('\\', '/'), System.StringComparison.Ordinal);
 				}
-				NewRspLines.Add(Line);
+				newRspLines.Add(line);
 			}
 
-			int ResponseFileEnd = CommandArguments.StartsWith("@\"", System.StringComparison.Ordinal) ? CommandArguments.IndexOf('"', 2) : -1;
-			if (ResponseFileEnd == -1)
+			int responseFileEnd = CommandArguments.StartsWith("@\"", System.StringComparison.Ordinal) ? CommandArguments.IndexOf('"', 2) : -1;
+			if (responseFileEnd == -1)
 			{
 				throw new BuildException("Unable to find response file argument in single file compile command line '{0}'", CommandArguments);
 			}
-			string ResponseFileArgument = CommandArguments.Substring(0, ResponseFileEnd + 1);
+			string responseFileArgument = CommandArguments.Substring(0, responseFileEnd + 1);
 
-			Action Action = new(this);
-			Action.CommandArguments = ResponseFileArgument.Replace(DummyName, UniqueDummyName, System.StringComparison.Ordinal);
-			Action.DependencyListFile = null;
-			Action.StatusDescription = SourceFile.Name;
+			Action action = new(this);
+			action.CommandArguments = responseFileArgument.Replace(dummyName, uniqueDummyName, System.StringComparison.Ordinal);
+			action.DependencyListFile = null;
+			action.StatusDescription = SourceFile.Name;
 
 			// We have to add a produced item so this action is not skipped.
 			// Note we on purpose use a different extension than what the compiler produce because otherwise up-to-date checker might see it as up-to-date
 			// even though we want it to always be built
-			FileItem ProducedItem = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, UniqueDummyName + ".n"));
-			Action.ProducedItems.Add(ProducedItem);
+			FileItem producedItem = FileItem.GetItemByFileReference(FileReference.Combine(_outputDir, uniqueDummyName + ".n"));
+			action.ProducedItems.Add(producedItem);
 
-			if (RspLines.Any(x => x.Contains(".cpp.i", System.StringComparison.Ordinal)))
+			if (_rspLines.Any(x => x.Contains(".cpp.i", System.StringComparison.Ordinal)))
 			{
-				FileItem PreprocessedItem = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, UniqueDummyName + ".i"));
-				Action.ProducedItems.Add(PreprocessedItem);
+				FileItem preprocessedItem = FileItem.GetItemByFileReference(FileReference.Combine(_outputDir, uniqueDummyName + ".i"));
+				action.ProducedItems.Add(preprocessedItem);
 			}
 
-			FileReference ResponseFile = RootPaths.GetLocalPath(new(Action.CommandArguments.Substring(1).Trim('"')));
-			File.WriteAllLines(ResponseFile.FullName, NewRspLines);
+			FileReference responseFile = RootPaths.GetLocalPath(new(action.CommandArguments.Substring(1).Trim('"')));
+			File.WriteAllLines(responseFile.FullName, newRspLines);
 
-			return Action;
+			return action;
 		}
 	}
 
@@ -150,7 +150,7 @@ namespace UnrealBuildTool
 
 	class ClangSpecificFileActionGraphBuilder : ForwardingActionGraphBuilder
 	{
-		public ClangSpecificFileActionGraphBuilder(ILogger Logger) : base(new NullActionGraphBuilder(Logger))
+		public ClangSpecificFileActionGraphBuilder(ILogger logger) : base(new NullActionGraphBuilder(logger))
 		{
 		}
 		public override void CreateIntermediateTextFile(FileItem Location, IEnumerable<string> ContentLines, bool AllowAsync = true)

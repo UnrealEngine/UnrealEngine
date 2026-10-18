@@ -41,7 +41,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The result of running the application
 		/// </summary>
-		private static CompilationResult ApplicationResult = CompilationResult.Unknown;
+		private static CompilationResult s_applicationResult = CompilationResult.Unknown;
 
 		/// <summary>
 		/// The environment at boot time.
@@ -52,18 +52,18 @@ namespace UnrealBuildTool
 		/// The Unreal remote tool ini directory.  This should be valid if compiling using a remote server
 		/// </summary>
 		/// <returns>The directory path</returns>
-		public static string? GetRemoteIniPath() => _RemoteIniPath;
+		public static string? GetRemoteIniPath() => s_remoteIniPath;
 
 		/// <summary>
 		/// Set the Unreal remote tool ini directory.
 		/// </summary>
-		/// <param name="Path"> remote path</param>
-		public static void SetRemoteIniPath(string Path) => _RemoteIniPath = Path;
+		/// <param name="path"> remote path</param>
+		public static void SetRemoteIniPath(string path) => s_remoteIniPath = path;
 
 		/// <summary>
 		/// The Remote Ini directory.  This should always be valid when compiling using a remote server.
 		/// </summary>
-		private static string? _RemoteIniPath = null;
+		private static string? s_remoteIniPath = null;
 
 		/// <summary>
 		/// Get all the valid Modes
@@ -74,7 +74,7 @@ namespace UnrealBuildTool
 			Dictionary<string, ModeDescriptor> modeNameToDescriptor = new(StringComparer.OrdinalIgnoreCase);
 			foreach (Type type in Assembly.GetExecutingAssembly().GetTypes().Where(x => x.IsClass && !x.IsAbstract))
 			{
-				bool isToolMode = type.GetInterfaces().FirstOrDefault(x => x.IsGenericType && x.GetGenericTypeDefinition() == typeof(IToolMode<>)) is Type ToolModeType;
+				bool isToolMode = type.GetInterfaces().FirstOrDefault(x => x.IsGenericType && x.GetGenericTypeDefinition() == typeof(IToolMode<>)) is Type toolModeType;
 				if (!isToolMode)
 				{
 					continue;
@@ -105,11 +105,11 @@ namespace UnrealBuildTool
 			int longestPrefix = attributes.Select(x => x.Prefix?.Length ?? 0).Max();
 
 			Console.WriteLine("Global Options:");
-			foreach (CommandLineAttribute Att in attributes)
+			foreach (CommandLineAttribute att in attributes)
 			{
-				if (Att.Prefix != null && Att.Description != null)
+				if (att.Prefix != null && att.Description != null)
 				{
-					Console.WriteLine($" {Att.Prefix.PadRight(longestPrefix)} :  {Att.Description}");
+					Console.WriteLine($" {att.Prefix.PadRight(longestPrefix)} :  {att.Description}");
 				}
 			}
 
@@ -156,7 +156,7 @@ namespace UnrealBuildTool
 			return String.IsNullOrEmpty(extraArgs) ? [] : CommandLineArguments.Split(extraArgs);
 		}
 
-		private static readonly TimeSpan CancelKeyPressForceExitDelay = TimeSpan.FromSeconds(15);
+		private static readonly TimeSpan s_cancelKeyPressForceExitDelay = TimeSpan.FromSeconds(15);
 
 		/// <summary>
 		/// Event handler for the Console.CancelKeyPress event
@@ -170,10 +170,10 @@ namespace UnrealBuildTool
 
 			// Allow the process to exit normally. Cancel is deliberately left unset, so a run with no executor
 			// handler is still killed immediately by the runtime re-raising the signal.
-			await Task.Delay(CancelKeyPressForceExitDelay);
+			await Task.Delay(s_cancelKeyPressForceExitDelay);
 
 			// Reaching here means an executor claimed the Ctrl-C but never finished cancelling.
-			Console.WriteLine($"UnrealBuildTool: cancellation did not complete within {CancelKeyPressForceExitDelay.TotalSeconds:0} seconds. Forcing exit.");
+			Console.WriteLine($"UnrealBuildTool: cancellation did not complete within {s_cancelKeyPressForceExitDelay.TotalSeconds:0} seconds. Forcing exit.");
 
 			// While the Ctrl-C handler fixes most instances of a zombie process, we still need to
 			// force an exit from the process to handle _all_ cases.  Ctrl-C should not be a regular event!
@@ -184,16 +184,16 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Main entry point. Parses any global options and initializes the logging system, then invokes the appropriate command.
 		/// </summary>
-		/// <param name="ArgumentsArray">Command line arguments</param>
+		/// <param name="argumentsArray">Command line arguments</param>
 		/// <returns>Zero on success, non-zero on error</returns>
-		private static int Main(string[] ArgumentsArray)
+		private static int Main(string[] argumentsArray)
 		{
-			ToolModeOptions ModeOptions = ToolModeOptions.None;
-			FileReference? RunFile = null;
-			DirectoryReference? TempDirectory = null;
-			IDisposable? Mutex = null;
+			ToolModeOptions modeOptions = ToolModeOptions.None;
+			FileReference? runFile = null;
+			DirectoryReference? tempDirectory = null;
+			IDisposable? mutex = null;
 
-			ILogger Logger = Log.Logger;
+			ILogger logger = Log.Logger;
 
 			// On Unix, hitting Ctrl-C from a terminal or cancelling a build within Xcode can leave a dotnet
 			// process in a zombie state, and an executor that stalls while cancelling will hang the build.
@@ -207,7 +207,7 @@ namespace UnrealBuildTool
 			string? traceChannel = null;
 			string? traceName = null;
 			string? traceFile = null;
-			if (ArgumentsArray.FirstOrDefault(s => s.Contains("-Session=", StringComparison.Ordinal)) == null)
+			if (argumentsArray.FirstOrDefault(s => s.Contains("-Session=", StringComparison.Ordinal)) == null)
 			{
 				FileReference traceFileRef;
 				// Setup trace file and backup old one
@@ -227,10 +227,10 @@ namespace UnrealBuildTool
 				traceFile = traceFileRef.FullName;
 			}
 
-			using EpicGames.UBA.ILogger ubaLogger = EpicGames.UBA.ILogger.CreateLogger(Logger, true);
+			using EpicGames.UBA.ILogger ubaLogger = EpicGames.UBA.ILogger.CreateLogger(logger, true);
 			EpicGames.UBA.ITrace ubaTrace = EpicGames.UBA.ITrace.Create(traceName, traceFile, true, traceChannel);
 
-			LoggerSummaryExporter loggerSummaryExporter = new(Logger, 4);
+			LoggerSummaryExporter loggerSummaryExporter = new(logger, 4);
 			OpenTelemetrySupportInternal.UbtTracerProvider = Sdk.CreateTracerProviderBuilder()
 				.AddSource("UnrealBuildTool")
 				.ConfigureResource(resource =>
@@ -250,25 +250,25 @@ namespace UnrealBuildTool
 
 			try
 			{
-				using TelemetrySpan MainScope = UbtTracer.StartActiveSpan("Main");
-				ArgumentsArray = [.. ArgumentsArray, .. GetExtraArgsFromEnvVar()];
+				using TelemetrySpan mainScope = UbtTracer.StartActiveSpan("Main");
+				argumentsArray = [.. argumentsArray, .. GetExtraArgsFromEnvVar()];
 
 				// Parse the command line arguments
-				CommandLineArguments Arguments = new(ArgumentsArray);
+				CommandLineArguments arguments = new(argumentsArray);
 
 				// Parse the global options
-				GlobalOptions Options = new(Arguments);
+				GlobalOptions options = new(arguments);
 
 				if (
 					// Print usage if there are zero arguments provided
-					ArgumentsArray.Length == 0
+					argumentsArray.Length == 0
 
 					// Print usage if the user asks for help
-					|| Options.GetHelp
+					|| options.GetHelp
 					)
 				{
 					PrintUsage();
-					return Options.GetHelp ? (int)CompilationResult.Succeeded : (int)CompilationResult.Canceled;
+					return options.GetHelp ? (int)CompilationResult.Succeeded : (int)CompilationResult.Canceled;
 				}
 
 				try
@@ -280,12 +280,12 @@ namespace UnrealBuildTool
 				}
 
 				// Configure the log system
-				Log.OutputLevel = Options.LogOutputLevel;
-				Log.IncludeTimestamps = Options.bLogTimestamps;
-				Log.IncludeProgramNameWithSeverityPrefix = Options.LogFromMsBuild;
+				Log.OutputLevel = options.LogOutputLevel;
+				Log.IncludeTimestamps = options.bLogTimestamps;
+				Log.IncludeProgramNameWithSeverityPrefix = options.LogFromMsBuild;
 
 				// Reducing SDK warning events in the log to LogEventType.Log
-				if (Options.ShouldSuppressSDKWarnings)
+				if (options.ShouldSuppressSDKWarnings)
 				{
 					UEBuildPlatformSDK.SuppressSDKWarnings = true;
 				}
@@ -296,14 +296,14 @@ namespace UnrealBuildTool
 				// Enable threading on logger since it can stall quite a lot when logging happens from multiple threads
 				Log.EnableThreaded();
 
-				if (Options.TraceWrites != null)
+				if (options.TraceWrites != null)
 				{
-					Logger.LogInformation("All attempts to write to \"{TraceWrites}\" via WriteFileIfChanged() will be logged", Options.TraceWrites);
-					Utils.WriteFileIfChangedTrace = Options.TraceWrites;
+					logger.LogInformation("All attempts to write to \"{TraceWrites}\" via WriteFileIfChanged() will be logged", options.TraceWrites);
+					Utils.s_writeFileIfChangedTrace = options.TraceWrites;
 				}
 
 				// Configure the progress writer
-				ProgressWriter.bWriteMarkup = Options.WriteProgressMarkup;
+				ProgressWriter.s_bWriteMarkup = options.WriteProgressMarkup;
 
 				// Add the application directory to PATH
 				DirectoryReference.AddDirectoryToPath(Unreal.UnrealBuildToolDllPath.Directory);
@@ -317,48 +317,48 @@ namespace UnrealBuildTool
 				Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
 				// Get the type of the mode to execute, using a fast-path for the build mode.
-				ModeDescriptor? ModeDescriptor = new(BuildMode.Name, typeof(BuildMode), BuildMode.Options, BuildMode.BaseLogName);
-				if (Options.Mode != null)
+				ModeDescriptor? modeDescriptor = new(BuildMode.Name, typeof(BuildMode), BuildMode.Options, BuildMode.BaseLogName);
+				if (options.Mode != null)
 				{
 					// Try to get the correct mode
-					IReadOnlyDictionary<string, ModeDescriptor> ModeNameToDesciptor = GetModes();
-					if (!ModeNameToDesciptor.TryGetValue(Options.Mode, out ModeDescriptor))
+					IReadOnlyDictionary<string, ModeDescriptor> modeNameToDesciptor = GetModes();
+					if (!modeNameToDesciptor.TryGetValue(options.Mode, out modeDescriptor))
 					{
-						Logger.LogError("No mode named '{Name}'. Available modes are:\n  {ModeList}", Options.Mode, String.Join("\n  ", ModeNameToDesciptor.Keys.Order()));
+						logger.LogError("No mode named '{Name}'. Available modes are:\n  {ModeList}", options.Mode, String.Join("\n  ", modeNameToDesciptor.Keys.Order()));
 						return 1;
 					}
 				}
-				CurrentMode = ModeDescriptor.ModeType.Name;
+				CurrentMode = modeDescriptor.ModeType.Name;
 
 				// Get the options for which systems have to be initialized for this mode
-				ModeOptions = ModeDescriptor.Options;
+				modeOptions = modeDescriptor.Options;
 
 				// if we don't care about the trace listener, toss it now
-				if ((ModeOptions & ToolModeOptions.UseStartupTraceListener) == 0)
+				if ((modeOptions & ToolModeOptions.UseStartupTraceListener) == 0)
 				{
 					Log.RemoveStartupTraceListener();
 				}
 
 				// Read the XML configuration files
-				if ((ModeOptions & ToolModeOptions.XmlConfig) != 0)
+				if ((modeOptions & ToolModeOptions.XmlConfig) != 0)
 				{
 					using (UbtTracer.StartActiveSpan("XmlConfig.ReadConfigFiles()"))
 					{
-						FileReference? XmlConfigCache = Arguments.GetFileReferenceOrDefault("-XmlConfigCache=", null);
-						Utils.TryParseProjectFileArgument(Arguments, Logger, out FileReference? ProjectFile, false);
-						XmlConfig.ReadConfigFiles(XmlConfigCache, ProjectFile?.Directory, Logger);
+						FileReference? xmlConfigCache = arguments.GetFileReferenceOrDefault("-XmlConfigCache=", null);
+						Utils.TryParseProjectFileArgument(arguments, logger, out FileReference? projectFile, false);
+						XmlConfig.ReadConfigFiles(xmlConfigCache, projectFile?.Directory, logger);
 					}
 
-					XmlConfig.ApplyTo(Options);
+					XmlConfig.ApplyTo(options);
 				}
 
-				if (!Options.UseIpv6)
+				if (!options.UseIpv6)
 				{
 					HttpMessageHandlers.UseIpv6DnsResolving = false;
 				}
 
 				// Start prefetching the contents of the engine folder
-				if ((ModeOptions & ToolModeOptions.StartPrefetchingEngine) != 0)
+				if ((modeOptions & ToolModeOptions.StartPrefetchingEngine) != 0)
 				{
 					using (UbtTracer.StartActiveSpan("FileMetadataPrefetch.QueueEngineDirectory()"))
 					{
@@ -366,35 +366,35 @@ namespace UnrealBuildTool
 					}
 				}
 
-				bShowTimeline = Options.ShowTimeline;
-				ConfigureLogging(Options, ModeDescriptor.BaseLogName);
+				bShowTimeline = options.ShowTimeline;
+				ConfigureLogging(options, modeDescriptor.BaseLogName);
 
 				// Initialize the telemetry service
-				if (!String.IsNullOrEmpty(Options.TelemetrySession))
+				if (!String.IsNullOrEmpty(options.TelemetrySession))
 				{
 					IsRecursive = true;
-					SessionIdentifier = Options.TelemetrySession;
+					SessionIdentifier = options.TelemetrySession;
 				}
 
 				using (UbtTracer.StartActiveSpan("AddTelemetry"))
 				{
-					TelemetryService.Get().AddTelemetryConfigProviders(Options.TelemetryProviders.Concat(Options.CmdTelemetryProviders));
-					TelemetryService.Get().AddEndpointsFromConfig(Logger);
+					TelemetryService.Get().AddTelemetryConfigProviders(options.TelemetryProviders.Concat(options.CmdTelemetryProviders));
+					TelemetryService.Get().AddEndpointsFromConfig(logger);
 				}
 
 				// Create a UbtRun file
 				try
 				{
-					DirectoryReference RunsDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate", "UbtRuns");
-					Directory.CreateDirectory(RunsDir.FullName);
-					string ModuleFileName = Process.GetCurrentProcess().MainModule?.FileName ?? "";
-					if (!String.IsNullOrEmpty(ModuleFileName))
+					DirectoryReference runsDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate", "UbtRuns");
+					Directory.CreateDirectory(runsDir.FullName);
+					string moduleFileName = Process.GetCurrentProcess().MainModule?.FileName ?? "";
+					if (!String.IsNullOrEmpty(moduleFileName))
 					{
-						ModuleFileName = Path.GetFullPath(ModuleFileName);
+						moduleFileName = Path.GetFullPath(moduleFileName);
 					}
-					FileReference RunFileTemp = FileReference.Combine(RunsDir, $"{Environment.ProcessId}_{ContentHash.MD5(Encoding.UTF8.GetBytes(ModuleFileName.ToUpperInvariant()))}");
-					File.WriteAllLines(RunFileTemp.FullName, [ModuleFileName]);
-					RunFile = RunFileTemp;
+					FileReference runFileTemp = FileReference.Combine(runsDir, $"{Environment.ProcessId}_{ContentHash.MD5(Encoding.UTF8.GetBytes(moduleFileName.ToUpperInvariant()))}");
+					File.WriteAllLines(runFileTemp.FullName, [moduleFileName]);
+					runFile = runFileTemp;
 				}
 				catch
 				{
@@ -407,71 +407,71 @@ namespace UnrealBuildTool
 				}
 
 				// Override the temp directory
-				DirectoryReference? OverrideTempDirectory = Unreal.OverrideTempDirectory(DirectoryReference.FromString(Options.TempDirectory), Logger);
+				DirectoryReference? overrideTempDirectory = Unreal.OverrideTempDirectory(DirectoryReference.FromString(options.TempDirectory), logger);
 
 				// Deleting the directory is only safe in single instance mode, and only if requested
-				if (OverrideTempDirectory != null && (ModeOptions & ToolModeOptions.SingleInstance) != 0 && !Options.NoMutex && Options.DeleteTempDirectory)
+				if (overrideTempDirectory != null && (modeOptions & ToolModeOptions.SingleInstance) != 0 && !options.NoMutex && options.DeleteTempDirectory)
 				{
-					Logger.LogDebug("Temp directory '{Path}' will be deleted on exit", OverrideTempDirectory);
-					TempDirectory = OverrideTempDirectory;
+					logger.LogDebug("Temp directory '{Path}' will be deleted on exit", overrideTempDirectory);
+					tempDirectory = overrideTempDirectory;
 				}
 
 				// Acquire a lock for this branch
-				if ((ModeOptions & ToolModeOptions.SingleInstance) != 0 && !Options.NoMutex)
+				if ((modeOptions & ToolModeOptions.SingleInstance) != 0 && !options.NoMutex)
 				{
 					using (UbtTracer.StartActiveSpan("SingleInstanceMutex.Acquire()"))
 					{
-						string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_Mutex", FileReference.FromString(Assembly.GetExecutingAssembly().Location));
-						Mutex = Options.WaitMutex ? SingleInstanceMutex.Acquire(MutexName) : GlobalSingleInstanceMutex.AcquireNowOrThrow(MutexName);
+						string mutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_Mutex", FileReference.FromString(Assembly.GetExecutingAssembly().Location));
+						mutex = options.WaitMutex ? SingleInstanceMutex.Acquire(mutexName) : GlobalSingleInstanceMutex.AcquireNowOrThrow(mutexName);
 					}
 				}
 
 				using (UbtTracer.StartActiveSpan("RegisterPlatforms"))
 				{
 					// Register all the build platforms
-					if ((ModeOptions & ToolModeOptions.BuildPlatforms) != 0)
+					if ((modeOptions & ToolModeOptions.BuildPlatforms) != 0)
 					{
 						using (UbtTracer.StartActiveSpan("UEBuildPlatform.RegisterPlatforms()"))
 						{
-							UEBuildPlatform.RegisterPlatforms(false, false, ModeDescriptor.ModeType, ArgumentsArray, Logger);
+							UEBuildPlatform.RegisterPlatforms(false, false, modeDescriptor.ModeType, argumentsArray, logger);
 						}
 					}
-					if ((ModeOptions & ToolModeOptions.BuildPlatformsHostOnly) != 0)
+					if ((modeOptions & ToolModeOptions.BuildPlatformsHostOnly) != 0)
 					{
 						using (UbtTracer.StartActiveSpan("UEBuildPlatform.RegisterPlatforms()"))
 						{
-							UEBuildPlatform.RegisterPlatforms(false, true, ModeDescriptor.ModeType, ArgumentsArray, Logger);
+							UEBuildPlatform.RegisterPlatforms(false, true, modeDescriptor.ModeType, argumentsArray, logger);
 						}
 					}
-					if ((ModeOptions & ToolModeOptions.BuildPlatformsForValidation) != 0)
+					if ((modeOptions & ToolModeOptions.BuildPlatformsForValidation) != 0)
 					{
 						using (UbtTracer.StartActiveSpan("UEBuildPlatform.RegisterPlatforms()"))
 						{
-							UEBuildPlatform.RegisterPlatforms(true, false, ModeDescriptor.ModeType, ArgumentsArray, Logger);
+							UEBuildPlatform.RegisterPlatforms(true, false, modeDescriptor.ModeType, argumentsArray, logger);
 						}
 					}
 				}
 
 				// Create the appropriate handler
-				IToolMode Mode = (IToolMode)Activator.CreateInstance(ModeDescriptor.ModeType)!;
+				IToolMode mode = (IToolMode)Activator.CreateInstance(modeDescriptor.ModeType)!;
 
 				// Execute the mode
-				MainScope.End();
+				mainScope.End();
 
 				// Write the command line
-				Logger.LogDebug("Command line: {EnvironmentCommandLine}", Environment.CommandLine);
+				logger.LogDebug("Command line: {EnvironmentCommandLine}", Environment.CommandLine);
 
 				//using ITimelineEvent ExecuteScope = Timeline.ScopeEvent(ModeType.Name);
-				int Result = Mode.ExecuteAsync(Arguments, Logger).GetAwaiter().GetResult();
-				ApplicationResult = (CompilationResult)Result;
-				return Result;
+				int result = mode.ExecuteAsync(arguments, logger).GetAwaiter().GetResult();
+				s_applicationResult = (CompilationResult)result;
+				return result;
 			}
-			catch (Exception Ex)
+			catch (Exception ex)
 			{
-				Ex.LogException(Logger);
+				ex.LogException(logger);
 				// CompilationResultException is used to return a propagate a specific exit code after an error has occurred.
-				ApplicationResult = Ex.GetCompilationResult();
-				return (int)ApplicationResult;
+				s_applicationResult = ex.GetCompilationResult();
+				return (int)s_applicationResult;
 			}
 			finally
 			{
@@ -495,32 +495,32 @@ namespace UnrealBuildTool
 				{
 					if (!IsRecursive)
 					{
-						TelemetryService.Get().RecordEvent(new TelemetryCompletedEvent(ArgumentsArray, StartTimeUtc, ApplicationResult, DateTime.UtcNow));
+						TelemetryService.Get().RecordEvent(new TelemetryCompletedEvent(argumentsArray, StartTimeUtc, s_applicationResult, DateTime.UtcNow));
 					}
 					// Flush any remaining telemetry events
 					TelemetryService.Get().FlushEvents();
 				}
 
-				Utils.LogWriteFileIfChangedActivity(Logger);
+				Utils.LogWriteFileIfChangedActivity(logger);
 
 				// Print out all the performance info
-				bool bShowExecutionTime = ModeOptions.HasFlag(ToolModeOptions.ShowExecutionTime);
-				LogLevel ExecutionLogLevel = bShowExecutionTime ? LogLevel.Information : LogLevel.Debug;
-				LogLevel TimelineLogLevel = bShowExecutionTime && bShowTimeline && ApplicationResult == CompilationResult.Succeeded ? LogLevel.Information : LogLevel.Debug;
-				loggerSummaryExporter.LogLevel = TimelineLogLevel;
+				bool bShowExecutionTime = modeOptions.HasFlag(ToolModeOptions.ShowExecutionTime);
+				LogLevel executionLogLevel = bShowExecutionTime ? LogLevel.Information : LogLevel.Debug;
+				LogLevel timelineLogLevel = bShowExecutionTime && bShowTimeline && s_applicationResult == CompilationResult.Succeeded ? LogLevel.Information : LogLevel.Debug;
+				loggerSummaryExporter.LogLevel = timelineLogLevel;
 
-				Logger.Log(ExecutionLogLevel, "");
-				if (ApplicationResult == CompilationResult.Succeeded)
+				logger.Log(executionLogLevel, "");
+				if (s_applicationResult == CompilationResult.Succeeded)
 				{
-					Logger.Log(ExecutionLogLevel, "Result: {ApplicationResult}", ApplicationResult);
+					logger.Log(executionLogLevel, "Result: {ApplicationResult}", s_applicationResult);
 				}
 				else
 				{
-					Logger.Log(ExecutionLogLevel, "Result: Failed ({ApplicationResult})", ApplicationResult);
+					logger.Log(executionLogLevel, "Result: Failed ({ApplicationResult})", s_applicationResult);
 				}
 
-				TimeSpan ProcessTime = DateTime.UtcNow - StartTimeUtc;
-				Logger.Log(ExecutionLogLevel, "Total execution time: {Time:0.00} seconds", ProcessTime.TotalSeconds);
+				TimeSpan processTime = DateTime.UtcNow - StartTimeUtc;
+				logger.Log(executionLogLevel, "Total execution time: {Time:0.00} seconds", processTime.TotalSeconds);
 
 				// Write any trace logs
 				ubtScope.Dispose();
@@ -532,11 +532,11 @@ namespace UnrealBuildTool
 				Trace.Close();
 
 				// Delete the ubt run file
-				if (RunFile != null)
+				if (runFile != null)
 				{
 					try
 					{
-						File.Delete(RunFile.FullName);
+						File.Delete(runFile.FullName);
 					}
 					catch
 					{
@@ -544,11 +544,11 @@ namespace UnrealBuildTool
 				}
 
 				// Remove the the temp subdirectory. TempDirectory will only be set if running in single instance mode when Options.DeleteTempDirectory is enabled
-				if (TempDirectory != null)
+				if (tempDirectory != null)
 				{
 					try
 					{
-						DirectoryReference.Delete(TempDirectory, true);
+						DirectoryReference.Delete(tempDirectory, true);
 					}
 					catch
 					{
@@ -556,7 +556,7 @@ namespace UnrealBuildTool
 				}
 
 				// Dispose of the mutex. Must be done last to ensure that another process does not startup and start trying to write to the same log file.
-				Mutex?.Dispose();
+				mutex?.Dispose();
 			}
 		}
 

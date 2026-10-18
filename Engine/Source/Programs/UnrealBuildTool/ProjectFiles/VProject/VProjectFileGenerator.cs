@@ -9,16 +9,16 @@ namespace UnrealBuildTool
 {
 	class VProject : ProjectFile
 	{
-		public VProject(FileReference InitFilePath, DirectoryReference BaseDir)
-			: base(InitFilePath, BaseDir)
+		public VProject(FileReference initFilePath, DirectoryReference baseDir)
+			: base(initFilePath, baseDir)
 		{
 		}
 	}  // VProject
 
 	class VProjectFileGenerator : ProjectFileGenerator
 	{
-		public VProjectFileGenerator(FileReference? InOnlyGameProject, CSharpProjectCache CSharpProjCache)
-			: base(InOnlyGameProject, CSharpProjCache)
+		public VProjectFileGenerator(FileReference? inOnlyGameProject, CSharpProjectCache csharpProjCache)
+			: base(inOnlyGameProject, csharpProjCache)
 		{
 			bIncludeEngineSource = true; // So ProjectFileGenerator.AddProjectsForAllVersePackages does not bail
 										 //bIncludeEnterpriseSource = true; // TODO
@@ -46,7 +46,7 @@ namespace UnrealBuildTool
 
 		protected override void AddTargetForIntellisense(UEBuildTarget Target, IEnumerable<(UEBuildModuleCPP, CppCompileEnvironment)> Modules, ILogger Logger)
 		{
-			BuildTargets.Add(Target);
+			_buildTargets.Add(Target);
 		}
 
 		protected override ProjectFile AllocateProjectFile(FileReference InitFilePath, DirectoryReference BaseDir)
@@ -81,14 +81,14 @@ namespace UnrealBuildTool
 
 		class VersePackageInfo
 		{
-			public VersePackageInfo(string Name, string? VersePath, VerseScope Scope, uint? VerseVersion, DirectoryReference? VerseDirectory, DirectoryReference? VniDirectory)
+			public VersePackageInfo(string name, string? versePath, VerseScope scope, uint? verseVersion, DirectoryReference? verseDirectory, DirectoryReference? vniDirectory)
 			{
-				this.Name = Name;
-				this.VersePath = VersePath;
-				this.Scope = Scope;
-				this.VerseVersion = VerseVersion;
-				this.VerseDirectory = VerseDirectory;
-				this.VniDirectory = VniDirectory;
+				Name = name;
+				VersePath = versePath;
+				Scope = scope;
+				VerseVersion = verseVersion;
+				VerseDirectory = verseDirectory;
+				VniDirectory = vniDirectory;
 			}
 
 			public string Name;
@@ -109,119 +109,119 @@ namespace UnrealBuildTool
 			public ProjectFile OwningProject;
 		};
 
-		private static VersePackageInfo AddModuleRecursively(UEBuildModule Module, ProjectFile Project, Dictionary<string, VersePackageInfo> AllVersePackages)
+		private static VersePackageInfo AddModuleRecursively(UEBuildModule module, ProjectFile project, Dictionary<string, VersePackageInfo> allVersePackages)
 		{
-			string MountPointName = UHTExecution.GetVerseMountPointForModule(Module);
-			string ModulePackageName = $"{MountPointName}/{Module.Name}";
-			if (!AllVersePackages.TryGetValue(ModulePackageName, out VersePackageInfo? Info))
+			string mountPointName = UHTExecution.GetVerseMountPointForModule(module);
+			string modulePackageName = $"{mountPointName}/{module.Name}";
+			if (!allVersePackages.TryGetValue(modulePackageName, out VersePackageInfo? info))
 			{
-				UEBuildModuleCPP? ModuleCPP = Module as UEBuildModuleCPP;
-				if (Module.bHasVerse)
+				UEBuildModuleCPP? moduleCPP = module as UEBuildModuleCPP;
+				if (module.bHasVerse)
 				{
-					if (ModuleCPP == null || ModuleCPP!.GeneratedCodeDirectory == null)
+					if (moduleCPP == null || moduleCPP!.GeneratedCodeDirectory == null)
 					{
-						throw new BuildException("Module '{0}' has Verse but no C++. Remove stale folder '{1}'?", Module.Name, Module.VerseDirectory!.FullName);
+						throw new BuildException("Module '{0}' has Verse but no C++. Remove stale folder '{1}'?", module.Name, module.VerseDirectory!.FullName);
 					}
-					if (Module.Rules.VersePath == null)
+					if (module.Rules.VersePath == null)
 					{
-						throw new BuildException("Module '{0}' has associated Verse code but does not specify a VersePath in its Build.cs file.", Module.Name);
+						throw new BuildException("Module '{0}' has associated Verse code but does not specify a VersePath in its Build.cs file.", module.Name);
 					}
 				}
 
-				Info = new VersePackageInfo(
-					ModulePackageName,
-					Module.Rules.VersePath,
-					Module.Rules.VerseScope,
+				info = new VersePackageInfo(
+					modulePackageName,
+					module.Rules.VersePath,
+					module.Rules.VerseScope,
 					null,
-					Module.VerseDirectory,
-					ModuleCPP?.GeneratedCodeDirectoryVNI);
-				AllVersePackages.Add(Info.Name, Info);
+					module.VerseDirectory,
+					moduleCPP?.GeneratedCodeDirectoryVNI);
+				allVersePackages.Add(info.Name, info);
 
-				if (Module.PublicDependencyModules != null)
+				if (module.PublicDependencyModules != null)
 				{
-					foreach (UEBuildModule PublicDependency in Module.PublicDependencyModules)
+					foreach (UEBuildModule publicDependency in module.PublicDependencyModules)
 					{
-						VersePackageInfo DependencyInfo = AddModuleRecursively(PublicDependency, Project, AllVersePackages);
-						if (DependencyInfo.VerseDirectory != null)
+						VersePackageInfo dependencyInfo = AddModuleRecursively(publicDependency, project, allVersePackages);
+						if (dependencyInfo.VerseDirectory != null)
 						{
-							Info.PublicVerseDependencies.Add(DependencyInfo.Name);
+							info.PublicVerseDependencies.Add(dependencyInfo.Name);
 						}
-						Info.PublicVerseDependencies.UnionWith(DependencyInfo.PublicVerseDependencies);
+						info.PublicVerseDependencies.UnionWith(dependencyInfo.PublicVerseDependencies);
 					}
 				}
 
-				if (Module.PrivateDependencyModules != null)
+				if (module.PrivateDependencyModules != null)
 				{
-					foreach (UEBuildModule PrivateDependency in Module.PrivateDependencyModules)
+					foreach (UEBuildModule privateDependency in module.PrivateDependencyModules)
 					{
-						VersePackageInfo DependencyInfo = AddModuleRecursively(PrivateDependency, Project, AllVersePackages);
-						if (DependencyInfo.VerseDirectory != null)
+						VersePackageInfo dependencyInfo = AddModuleRecursively(privateDependency, project, allVersePackages);
+						if (dependencyInfo.VerseDirectory != null)
 						{
-							Info.PrivateVerseDependencies.Add(DependencyInfo.Name);
+							info.PrivateVerseDependencies.Add(dependencyInfo.Name);
 						}
-						Info.PrivateVerseDependencies.UnionWith(DependencyInfo.PublicVerseDependencies); // This is correct, private inherits public
+						info.PrivateVerseDependencies.UnionWith(dependencyInfo.PublicVerseDependencies); // This is correct, private inherits public
 					}
 				}
 			}
 
-			Info.InProjects.Add(Project);
+			info.InProjects.Add(project);
 
-			return Info;
+			return info;
 		}
 
-		private static VersePackageInfo AddPluginRecursively(VersePluginInfo Plugin, Dictionary<string, VersePluginInfo> AllPlugins, Dictionary<string, VersePackageInfo> AllVersePackages, ILogger Logger)
+		private static VersePackageInfo AddPluginRecursively(VersePluginInfo plugin, Dictionary<string, VersePluginInfo> allPlugins, Dictionary<string, VersePackageInfo> allVersePackages, ILogger logger)
 		{
-			if (!AllVersePackages.TryGetValue(Plugin.Info.Name, out VersePackageInfo? Info))
+			if (!allVersePackages.TryGetValue(plugin.Info.Name, out VersePackageInfo? info))
 			{
-				DirectoryReference? VerseDirectory = null;
-				if (Plugin.Info.Descriptor.bCanContainVerse)
+				DirectoryReference? verseDirectory = null;
+				if (plugin.Info.Descriptor.bCanContainVerse)
 				{
-					DirectoryReference CandidateVerseDirectory = DirectoryReference.Combine(Plugin.Info.Directory, "Content");
-					if (UEBuildModuleCPP.IsValidVerseDirectory(CandidateVerseDirectory))
+					DirectoryReference candidateVerseDirectory = DirectoryReference.Combine(plugin.Info.Directory, "Content");
+					if (UEBuildModuleCPP.IsValidVerseDirectory(candidateVerseDirectory))
 					{
-						VerseDirectory = CandidateVerseDirectory;
+						verseDirectory = candidateVerseDirectory;
 					}
 				}
 
-				Info = new VersePackageInfo(Plugin.Info.Name, Plugin.Info.Descriptor.VersePath, Plugin.Info.Descriptor.VerseScope, Plugin.Info.Descriptor.VerseVersion, VerseDirectory, null);
-				AllVersePackages.Add(Info.Name, Info);
+				info = new VersePackageInfo(plugin.Info.Name, plugin.Info.Descriptor.VersePath, plugin.Info.Descriptor.VerseScope, plugin.Info.Descriptor.VerseVersion, verseDirectory, null);
+				allVersePackages.Add(info.Name, info);
 
-				if (VerseDirectory != null && Plugin.Info.Descriptor.VersePath == null)
+				if (verseDirectory != null && plugin.Info.Descriptor.VersePath == null)
 				{
-					Logger.LogError("{PluginFile}: Plugin has associated Verse code but does not specify a VersePath in its .uplugin file.", Plugin.Info.File);
+					logger.LogError("{PluginFile}: Plugin has associated Verse code but does not specify a VersePath in its .uplugin file.", plugin.Info.File);
 				}
 
-				if (Plugin.Info.Descriptor.Plugins != null)
+				if (plugin.Info.Descriptor.Plugins != null)
 				{
-					foreach (PluginReferenceDescriptor PublicDependency in Plugin.Info.Descriptor.Plugins)
+					foreach (PluginReferenceDescriptor publicDependency in plugin.Info.Descriptor.Plugins)
 					{
-						if (AllPlugins.TryGetValue(PublicDependency.Name, out VersePluginInfo DependencyPlugin))
+						if (allPlugins.TryGetValue(publicDependency.Name, out VersePluginInfo dependencyPlugin))
 						{
-							VersePackageInfo DependencyInfo = AddPluginRecursively(DependencyPlugin, AllPlugins, AllVersePackages, Logger);
-							if (DependencyInfo.VerseDirectory != null)
+							VersePackageInfo dependencyInfo = AddPluginRecursively(dependencyPlugin, allPlugins, allVersePackages, logger);
+							if (dependencyInfo.VerseDirectory != null)
 							{
-								Info.PublicVerseDependencies.Add(DependencyInfo.Name);
+								info.PublicVerseDependencies.Add(dependencyInfo.Name);
 							}
-							Info.PublicVerseDependencies.UnionWith(DependencyInfo.PublicVerseDependencies);
+							info.PublicVerseDependencies.UnionWith(dependencyInfo.PublicVerseDependencies);
 						}
 					}
 				}
 
 				bool bAnyModuleHasVerse = false;
 				bool bAnyModuleIsUnknown = false;
-				if (Plugin.Info.Descriptor.Modules != null)
+				if (plugin.Info.Descriptor.Modules != null)
 				{
-					foreach (ModuleDescriptor DependencyModule in Plugin.Info.Descriptor.Modules)
+					foreach (ModuleDescriptor dependencyModule in plugin.Info.Descriptor.Modules)
 					{
-						string ModulePackageName = $"{Plugin.Info.Name}/{DependencyModule.Name}";
-						if (AllVersePackages.TryGetValue(ModulePackageName, out VersePackageInfo? DependencyInfo))
+						string modulePackageName = $"{plugin.Info.Name}/{dependencyModule.Name}";
+						if (allVersePackages.TryGetValue(modulePackageName, out VersePackageInfo? dependencyInfo))
 						{
-							if (DependencyInfo.VerseDirectory != null)
+							if (dependencyInfo.VerseDirectory != null)
 							{
-								Info.PublicVerseDependencies.Add(DependencyInfo.Name);
+								info.PublicVerseDependencies.Add(dependencyInfo.Name);
 							}
-							Info.PublicVerseDependencies.UnionWith(DependencyInfo.PublicVerseDependencies);
-							bAnyModuleHasVerse |= (DependencyInfo.VerseDirectory != null);
+							info.PublicVerseDependencies.UnionWith(dependencyInfo.PublicVerseDependencies);
+							bAnyModuleHasVerse |= (dependencyInfo.VerseDirectory != null);
 						}
 						else
 						{
@@ -232,9 +232,9 @@ namespace UnrealBuildTool
 
 				// Report warning if a plugin has no Verse but says it might
 				// Suppress warning if any module was not found since in that case we can't really tell for sure
-				if (VerseDirectory == null && !bAnyModuleHasVerse && !bAnyModuleIsUnknown && Plugin.Info.Descriptor.bCanContainVerse)
+				if (verseDirectory == null && !bAnyModuleHasVerse && !bAnyModuleIsUnknown && plugin.Info.Descriptor.bCanContainVerse)
 				{
-					Logger.LogWarning("{PluginFile}: Plugin specifies \"CanContainVerse\": true, but contains no Verse code.", Plugin.Info.File);
+					logger.LogWarning("{PluginFile}: Plugin specifies \"CanContainVerse\": true, but contains no Verse code.", plugin.Info.File);
 				}
 
 				// Report an error if a plugin says it can't contain Verse, but still enables asset reflection and
@@ -243,143 +243,143 @@ namespace UnrealBuildTool
 				// with the checks around the compiler toolchain that only check if a plugin can ever contain Verse.
 				// Rather than putting checks everywhere in the compiler toolchain, we should just catch this plugin
 				// mis-configuration earlier.
-				if (Plugin.Info.Descriptor.bEnableVerseAssetReflection ?? false)
+				if (plugin.Info.Descriptor.bEnableVerseAssetReflection ?? false)
 				{
-					if (!Plugin.Info.Descriptor.bCanContainContent)
+					if (!plugin.Info.Descriptor.bCanContainContent)
 					{
-						Logger.LogWarning("{PluginFile}: Plugin specifies that it cannot contain content, but still enables Verse asset reflection; these settings are incompatible.", Plugin.Info.File);
+						logger.LogWarning("{PluginFile}: Plugin specifies that it cannot contain content, but still enables Verse asset reflection; these settings are incompatible.", plugin.Info.File);
 					}
-					if (!Plugin.Info.Descriptor.bCanContainVerse)
+					if (!plugin.Info.Descriptor.bCanContainVerse)
 					{
-						Logger.LogError("{PluginFile}: Plugin specifies that it cannot contain Verse, but it still enables Verse asset reflection; these settings are incompatible.", Plugin.Info.File);
+						logger.LogError("{PluginFile}: Plugin specifies that it cannot contain Verse, but it still enables Verse asset reflection; these settings are incompatible.", plugin.Info.File);
 					}
 				}
 			}
 
-			Info.InProjects.Add(Plugin.OwningProject);
+			info.InProjects.Add(plugin.OwningProject);
 
-			return Info;
+			return info;
 		}
 
-		private static VersePackageInfo AddProject(ProjectFile Project, Dictionary<string, VersePackageInfo> AllVersePackages)
+		private static VersePackageInfo AddProject(ProjectFile project, Dictionary<string, VersePackageInfo> allVersePackages)
 		{
-			string ProjectPackageName = Project.ProjectFilePath.GetFileNameWithoutExtension();
-			if (!AllVersePackages.TryGetValue(ProjectPackageName, out VersePackageInfo? Info))
+			string projectPackageName = project.ProjectFilePath.GetFileNameWithoutExtension();
+			if (!allVersePackages.TryGetValue(projectPackageName, out VersePackageInfo? info))
 			{
 				// UE projects must not contain verse code per current convention, so just create a dummy entry for the project for now
-				Info = new VersePackageInfo(ProjectPackageName, null, VerseScope.PublicUser, null, null, null);
-				Info.InProjects.Add(Project);
-				AllVersePackages.Add(Info.Name, Info);
+				info = new VersePackageInfo(projectPackageName, null, VerseScope.PublicUser, null, null, null);
+				info.InProjects.Add(project);
+				allVersePackages.Add(info.Name, info);
 			}
 
-			return Info;
+			return info;
 		}
 
-		private ProjectFile? GetProjectFileForTarget(UEBuildTarget ProjectTarget)
+		private ProjectFile? GetProjectFileForTarget(UEBuildTarget projectTarget)
 		{
-			return AllProjectFiles.Find(x => x.BaseDir == ProjectTarget.ProjectDirectory);
+			return AllProjectFiles.Find(x => x.BaseDir == projectTarget.ProjectDirectory);
 		}
 
-		private static bool GenerateVSCodeWorkspace(List<VersePackageInfo> SortedVersePackages, ProjectFile? ProjectFile, ILogger Logger)
+		private static bool GenerateVSCodeWorkspace(List<VersePackageInfo> sortedVersePackages, ProjectFile? projectFile, ILogger logger)
 		{
-			string ProjectName = "All";
-			if (ProjectFile != null)
+			string projectName = "All";
+			if (projectFile != null)
 			{
-				ProjectName = ProjectFile.ProjectFilePath.GetFileNameWithoutExtension();
+				projectName = projectFile.ProjectFilePath.GetFileNameWithoutExtension();
 			}
 			else
 			{
-				DirectoryReference RootDirectory = Unreal.RootDirectory;
+				DirectoryReference rootDirectory = Unreal.RootDirectory;
 
 				// We also add the Verse test scripts to the resulting .code-workspace and .vproject files.
-				string VerseTestsDirectoryPath = RootDirectory + "/Engine/Source/Programs/VerseTestScriptCmd/Tests";
-				if (Directory.Exists(VerseTestsDirectoryPath))
+				string verseTestsDirectoryPath = rootDirectory + "/Engine/Source/Programs/VerseTestScriptCmd/Tests";
+				if (Directory.Exists(verseTestsDirectoryPath))
 				{
-					VersePackageInfo VerseTestsPackage = new("Verse tests", null, VerseScope.InternalAPI, null, new DirectoryReference(VerseTestsDirectoryPath), null)
+					VersePackageInfo verseTestsPackage = new("Verse tests", null, VerseScope.InternalAPI, null, new DirectoryReference(verseTestsDirectoryPath), null)
 					{
 						VersePath = "/Verse.org/VerseTests"
 					};
-					SortedVersePackages.Add(VerseTestsPackage);
+					sortedVersePackages.Add(verseTestsPackage);
 
 				}
 			}
 			bool bAnyPackagesFound = false;
 
 			// Generate and write vproject file
-			FileReference VProjectPath = FileReference.Combine(IntermediateProjectFilesPath, "Verse", ProjectName, ProjectName + ".vproject");
+			FileReference vprojectPath = FileReference.Combine(IntermediateProjectFilesPath, "Verse", projectName, projectName + ".vproject");
 			{
 				// Generate vproject JSON
-				StringWriter Writer = new();
-				EpicGames.Core.JsonWriter OutJSON = new(Writer);
-				OutJSON.WriteObjectStart();
+				StringWriter writer = new();
+				EpicGames.Core.JsonWriter outJSON = new(writer);
+				outJSON.WriteObjectStart();
 				{
-					OutJSON.WriteArrayStart("packages");
+					outJSON.WriteArrayStart("packages");
 					{
-						foreach (VersePackageInfo Package in SortedVersePackages)
+						foreach (VersePackageInfo package in sortedVersePackages)
 						{
-							if (ProjectFile == null || Package.InProjects.Contains(ProjectFile))
+							if (projectFile == null || package.InProjects.Contains(projectFile))
 							{
 								bAnyPackagesFound = true;
 
-								OutJSON.WriteObjectStart();
+								outJSON.WriteObjectStart();
 								{
-									OutJSON.WriteObjectStart("desc");
+									outJSON.WriteObjectStart("desc");
 									{
-										OutJSON.WriteValue("name", Package.Name);
-										OutJSON.WriteValue("dirPath", Package.VerseDirectory!.FullName);
-										if (Package.Role != VersePackageRole.Source)
+										outJSON.WriteValue("name", package.Name);
+										outJSON.WriteValue("dirPath", package.VerseDirectory!.FullName);
+										if (package.Role != VersePackageRole.Source)
 										{
-											OutJSON.WriteValue("role", Package.Role.ToString());
+											outJSON.WriteValue("role", package.Role.ToString());
 										}
-										OutJSON.WriteObjectStart("settings");
+										outJSON.WriteObjectStart("settings");
 										{
-											if (Package.VersePath != null)
+											if (package.VersePath != null)
 											{
-												OutJSON.WriteValue("versePath", Package.VersePath);
+												outJSON.WriteValue("versePath", package.VersePath);
 											}
-											if (Package.Scope != VerseScope.PublicUser)
+											if (package.Scope != VerseScope.PublicUser)
 											{
-												OutJSON.WriteValue("verseScope", Package.Scope.ToString());
+												outJSON.WriteValue("verseScope", package.Scope.ToString());
 											}
-											if (Package.VerseVersion.HasValue)
+											if (package.VerseVersion.HasValue)
 											{
-												OutJSON.WriteValue("verseVersion", Package.VerseVersion.Value);
+												outJSON.WriteValue("verseVersion", package.VerseVersion.Value);
 											}
-											OutJSON.WriteArrayStart("dependencyPackages");
+											outJSON.WriteArrayStart("dependencyPackages");
 											{
-												List<string> AllDependencies = [.. Package.PublicVerseDependencies.Union(Package.PrivateVerseDependencies)];
-												foreach (string Dependency in AllDependencies)
+												List<string> allDependencies = [.. package.PublicVerseDependencies.Union(package.PrivateVerseDependencies)];
+												foreach (string dependency in allDependencies)
 												{
-													OutJSON.WriteValue(Dependency);
+													outJSON.WriteValue(dependency);
 												}
 											}
-											OutJSON.WriteArrayEnd();
+											outJSON.WriteArrayEnd();
 
-											OutJSON.WriteValue("allowExperimental", true);
+											outJSON.WriteValue("allowExperimental", true);
 
-											if (Package.VniDirectory != null)
+											if (package.VniDirectory != null)
 											{
-												OutJSON.WriteValue("vniDestDir", Package.VniDirectory.FullName);
+												outJSON.WriteValue("vniDestDir", package.VniDirectory.FullName);
 											}
 										}
-										OutJSON.WriteObjectEnd();
+										outJSON.WriteObjectEnd();
 									}
-									OutJSON.WriteObjectEnd();
+									outJSON.WriteObjectEnd();
 
-									OutJSON.WriteValue("readOnly", false);
+									outJSON.WriteValue("readOnly", false);
 								}
-								OutJSON.WriteObjectEnd();
+								outJSON.WriteObjectEnd();
 							}
 						}
 					}
-					OutJSON.WriteArrayEnd();
+					outJSON.WriteArrayEnd();
 				}
-				OutJSON.WriteObjectEnd();
+				outJSON.WriteObjectEnd();
 
 				// Write vproject to disk
 				if (bAnyPackagesFound)
 				{
-					ProjectFileGenerator.WriteFileIfChanged(VProjectPath.FullName, Writer.ToString(), Logger);
+					ProjectFileGenerator.WriteFileIfChanged(vprojectPath.FullName, writer.ToString(), logger);
 				}
 			}
 
@@ -387,141 +387,141 @@ namespace UnrealBuildTool
 			if (bAnyPackagesFound)
 			{
 				// Generate JSON
-				StringWriter Writer = new();
-				EpicGames.Core.JsonWriter OutJSON = new(Writer);
-				OutJSON.WriteObjectStart();
+				StringWriter writer = new();
+				EpicGames.Core.JsonWriter outJSON = new(writer);
+				outJSON.WriteObjectStart();
 				{
 					// Folders
-					OutJSON.WriteArrayStart("folders");
+					outJSON.WriteArrayStart("folders");
 					{
 						// Write a folder for each Verse package
-						foreach (VersePackageInfo Package in SortedVersePackages)
+						foreach (VersePackageInfo package in sortedVersePackages)
 						{
-							if (ProjectFile == null || Package.InProjects.Contains(ProjectFile))
+							if (projectFile == null || package.InProjects.Contains(projectFile))
 							{
-								OutJSON.WriteObjectStart();
+								outJSON.WriteObjectStart();
 								{
-									OutJSON.WriteValue("name", Package.Name);
-									OutJSON.WriteValue("path", Package.VerseDirectory!.FullName);
+									outJSON.WriteValue("name", package.Name);
+									outJSON.WriteValue("path", package.VerseDirectory!.FullName);
 								}
-								OutJSON.WriteObjectEnd();
+								outJSON.WriteObjectEnd();
 							}
 						}
 
 						// Write folder with vproject for LSP to find
-						OutJSON.WriteObjectStart();
+						outJSON.WriteObjectStart();
 						{
-							OutJSON.WriteValue("name", "vproject");
-							OutJSON.WriteValue("path", VProjectPath.Directory.FullName);
+							outJSON.WriteValue("name", "vproject");
+							outJSON.WriteValue("path", vprojectPath.Directory.FullName);
 						}
-						OutJSON.WriteObjectEnd();
+						outJSON.WriteObjectEnd();
 					}
-					OutJSON.WriteArrayEnd();
+					outJSON.WriteArrayEnd();
 
 					// Debug settings
-					OutJSON.WriteObjectStart("launch");
+					outJSON.WriteObjectStart("launch");
 					{
-						OutJSON.WriteValue("version", "0.2.0");
-						OutJSON.WriteArrayStart("configurations");
+						outJSON.WriteValue("version", "0.2.0");
+						outJSON.WriteArrayStart("configurations");
 						{
-							OutJSON.WriteObjectStart();
+							outJSON.WriteObjectStart();
 							{
-								OutJSON.WriteValue("name", "Verse Debug");
-								OutJSON.WriteValue("type", "verse");
-								OutJSON.WriteValue("request", "attach");
-								OutJSON.WriteValue("debugServer", 1961);
+								outJSON.WriteValue("name", "Verse Debug");
+								outJSON.WriteValue("type", "verse");
+								outJSON.WriteValue("request", "attach");
+								outJSON.WriteValue("debugServer", 1961);
 							}
-							OutJSON.WriteObjectEnd();
+							outJSON.WriteObjectEnd();
 						}
-						OutJSON.WriteArrayEnd();
+						outJSON.WriteArrayEnd();
 					}
-					OutJSON.WriteObjectEnd();
+					outJSON.WriteObjectEnd();
 
 					// Exclude non-Verse related UE files from the .code-workspace.
-					OutJSON.WriteObjectStart("settings");
+					outJSON.WriteObjectStart("settings");
 					{
-						OutJSON.WriteObjectStart("files.exclude");
+						outJSON.WriteObjectStart("files.exclude");
 						{
-							OutJSON.WriteValue("**/*.uasset", "true");
-							OutJSON.WriteValue("**/*.umap", "true");
-							OutJSON.WriteValue("**/*.png", "true");
+							outJSON.WriteValue("**/*.uasset", "true");
+							outJSON.WriteValue("**/*.umap", "true");
+							outJSON.WriteValue("**/*.png", "true");
 						}
-						OutJSON.WriteObjectEnd();
+						outJSON.WriteObjectEnd();
 					}
-					OutJSON.WriteObjectEnd();
+					outJSON.WriteObjectEnd();
 				}
-				OutJSON.WriteObjectEnd();
+				outJSON.WriteObjectEnd();
 
 				// Write to disk
-				DirectoryReference ProjectDirectory = ProjectFile != null ? ProjectFile.BaseDir : PrimaryProjectPath;
-				string VSCodeWorkspacePath = FileReference.Combine(ProjectDirectory, ProjectName + "-Verse.code-workspace").FullName;
-				ProjectFileGenerator.WriteFileIfChanged(VSCodeWorkspacePath, Writer.ToString(), Logger);
+				DirectoryReference projectDirectory = projectFile != null ? projectFile.BaseDir : PrimaryProjectPath;
+				string vsCodeWorkspacePath = FileReference.Combine(projectDirectory, projectName + "-Verse.code-workspace").FullName;
+				ProjectFileGenerator.WriteFileIfChanged(vsCodeWorkspacePath, writer.ToString(), logger);
 			}
 
 			return bAnyPackagesFound;
 		}
 
-		private void GenerateVSCodeWorkspaces(ILogger Logger)
+		private void GenerateVSCodeWorkspaces(ILogger logger)
 		{
 			// When we arrive here, ProjectFileGenerator.GenerateIntelliSenseData()
 			// has already collected a database of targets, plugins and modules for us, so all we need to do is harvest it
 
 			// Gather all static Verse packages
-			Dictionary<string, VersePackageInfo> AllVersePackages = [];
-			foreach (UEBuildTarget Target in BuildTargets.OrderBy(x => x.TargetName))
+			Dictionary<string, VersePackageInfo> allVersePackages = [];
+			foreach (UEBuildTarget target in _buildTargets.OrderBy(x => x.TargetName))
 			{
-				ProjectFile? Project = GetProjectFileForTarget(Target);
-				if (Project != null)
+				ProjectFile? project = GetProjectFileForTarget(target);
+				if (project != null)
 				{
-					foreach (UEBuildBinary Binary in Target.Binaries)
+					foreach (UEBuildBinary binary in target.Binaries)
 					{
-						foreach (UEBuildModule Module in Binary.Modules)
+						foreach (UEBuildModule module in binary.Modules)
 						{
-							AddModuleRecursively(Module, Project, AllVersePackages);
+							AddModuleRecursively(module, project, allVersePackages);
 						}
 					}
 				}
 			}
 
 			// Gather flat list of all plugins known to all projects
-			Dictionary<string, VersePluginInfo> AllPlugins = [];
-			foreach (ProjectFile ProjectFile in GeneratedProjectFiles)
+			Dictionary<string, VersePluginInfo> allPlugins = [];
+			foreach (ProjectFile projectFile in GeneratedProjectFiles)
 			{
-				if (ProjectFile.BaseDir != null)
+				if (projectFile.BaseDir != null)
 				{
-					foreach (PluginInfo Info in Plugins.ReadPluginsFromDirectory(ProjectFile.BaseDir, "Plugins", PluginType.Project))
+					foreach (PluginInfo info in Plugins.ReadPluginsFromDirectory(projectFile.BaseDir, "Plugins", PluginType.Project))
 					{
-						AllPlugins[Info.Name] = new VersePluginInfo { Info = Info, OwningProject = ProjectFile };
+						allPlugins[info.Name] = new VersePluginInfo { Info = info, OwningProject = projectFile };
 					}
 				}
 			}
 
 			// Then, recursively resolve plugin/module dependencies
-			foreach (KeyValuePair<string, VersePluginInfo> Plugin in AllPlugins)
+			foreach (KeyValuePair<string, VersePluginInfo> plugin in allPlugins)
 			{
-				VersePackageInfo ProjectInfo = AddProject(Plugin.Value.OwningProject, AllVersePackages);
-				VersePackageInfo PluginInfo = AddPluginRecursively(Plugin.Value, AllPlugins, AllVersePackages, Logger);
-				if (PluginInfo.VerseDirectory != null)
+				VersePackageInfo projectInfo = AddProject(plugin.Value.OwningProject, allVersePackages);
+				VersePackageInfo pluginInfo = AddPluginRecursively(plugin.Value, allPlugins, allVersePackages, logger);
+				if (pluginInfo.VerseDirectory != null)
 				{
-					ProjectInfo.PublicVerseDependencies.Add(PluginInfo.Name);
+					projectInfo.PublicVerseDependencies.Add(pluginInfo.Name);
 				}
-				ProjectInfo.PublicVerseDependencies.UnionWith(PluginInfo.PublicVerseDependencies);
+				projectInfo.PublicVerseDependencies.UnionWith(pluginInfo.PublicVerseDependencies);
 			}
 
 			// Filter out non-Verse modules, and sort alphabetically
-			List<VersePackageInfo> SortedVersePackages = [.. AllVersePackages.Values.Where(x => x.VerseDirectory != null).OrderBy(x => x.Name)];
+			List<VersePackageInfo> sortedVersePackages = [.. allVersePackages.Values.Where(x => x.VerseDirectory != null).OrderBy(x => x.Name)];
 
 			// Generate and write workspaces for each project
-			foreach (ProjectFile ProjectFile in GeneratedProjectFiles)
+			foreach (ProjectFile projectFile in GeneratedProjectFiles)
 			{
-				GenerateVSCodeWorkspace(SortedVersePackages, ProjectFile, Logger);
+				GenerateVSCodeWorkspace(sortedVersePackages, projectFile, logger);
 			}
 
 			// Generate and write primary vproject
-			GenerateVSCodeWorkspace(SortedVersePackages, null, Logger);
+			GenerateVSCodeWorkspace(sortedVersePackages, null, logger);
 		}
 
-		private readonly ConcurrentBag<UEBuildTarget> BuildTargets = [];
+		private readonly ConcurrentBag<UEBuildTarget> _buildTargets = [];
 
 	}  // VProjectFileGenerator
 }

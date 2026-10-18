@@ -8,13 +8,13 @@ namespace UnrealBuildTool
 	public class UniqueStringRegistry
 	{
 		// protect the InstanceMap
-		private readonly Lock LockObject = new();
+		private readonly Lock _lockObject = new();
 
 		// holds a mapping of string name to single instance
-		private Dictionary<string, int> StringToInstanceMap = new(StringComparer.OrdinalIgnoreCase);
+		private Dictionary<string, int> _stringToInstanceMap = new(StringComparer.OrdinalIgnoreCase);
 
 		// holds a mapping of string aliases to original string name
-		private Dictionary<string, string> AliasToStringMap = new(StringComparer.OrdinalIgnoreCase);
+		private Dictionary<string, string> _aliasToStringMap = new(StringComparer.OrdinalIgnoreCase);
 
 		/// <summary>
 		/// Default constructor
@@ -29,7 +29,7 @@ namespace UnrealBuildTool
 		/// <returns>True if string is present in registry</returns>
 		public bool HasString(string Name)
 		{
-			return StringToInstanceMap.ContainsKey(Name);
+			return _stringToInstanceMap.ContainsKey(Name);
 		}
 
 		/// <summary>
@@ -39,25 +39,25 @@ namespace UnrealBuildTool
 		public int FindOrAddByName(string Name)
 		{
 			// look for existing one
-			if (!StringToInstanceMap.TryGetValue(Name, out int Instance))
+			if (!_stringToInstanceMap.TryGetValue(Name, out int instance))
 			{
-				lock (LockObject)
+				lock (_lockObject)
 				{
-					if (!StringToInstanceMap.TryGetValue(Name, out Instance))
+					if (!_stringToInstanceMap.TryGetValue(Name, out instance))
 					{
 						// copy over the dictionary and add, so that other threads can keep reading out of the old one until it's time
-						Dictionary<string, int> NewStringToInstanceMap = new(StringToInstanceMap, StringComparer.OrdinalIgnoreCase);
+						Dictionary<string, int> newStringToInstanceMap = new(_stringToInstanceMap, StringComparer.OrdinalIgnoreCase);
 
 						// make and add a new instance number
-						Instance = StringToInstanceMap.Count;
-						NewStringToInstanceMap[Name] = Instance;
+						instance = _stringToInstanceMap.Count;
+						newStringToInstanceMap[Name] = instance;
 
 						// replace the class's map
-						StringToInstanceMap = NewStringToInstanceMap;
+						_stringToInstanceMap = newStringToInstanceMap;
 					}
 				}
 			}
-			return Instance;
+			return instance;
 		}
 
 		/// <summary>
@@ -66,7 +66,7 @@ namespace UnrealBuildTool
 		/// <returns>String list</returns>
 		public string[] GetStringNames()
 		{
-			return [.. StringToInstanceMap.Keys];
+			return [.. _stringToInstanceMap.Keys];
 		}
 
 		/// <summary>
@@ -75,7 +75,7 @@ namespace UnrealBuildTool
 		/// <returns>String id list</returns>
 		public int[] GetStringIds()
 		{
-			return [.. StringToInstanceMap.Values];
+			return [.. _stringToInstanceMap.Values];
 		}
 
 		/// <summary>
@@ -84,7 +84,7 @@ namespace UnrealBuildTool
 		/// <returns>String</returns>
 		public string GetStringForId(int Id)
 		{
-			return StringToInstanceMap.First(x => x.Value == Id).Key;
+			return _stringToInstanceMap.First(x => x.Value == Id).Key;
 		}
 
 		/// <summary>
@@ -93,7 +93,7 @@ namespace UnrealBuildTool
 		/// <returns>True if alias exists</returns>
 		public bool HasAlias(string Alias)
 		{
-			return AliasToStringMap.ContainsKey(Alias);
+			return _aliasToStringMap.ContainsKey(Alias);
 		}
 
 		/// <summary>
@@ -102,13 +102,13 @@ namespace UnrealBuildTool
 		/// <returns>Instance id of alias</returns>
 		public int FindExistingAlias(string Alias)
 		{
-			string? Name;
-			if (!AliasToStringMap.TryGetValue(Alias, out Name) || Name == null)
+			string? name;
+			if (!_aliasToStringMap.TryGetValue(Alias, out name) || name == null)
 			{
 				throw new BuildException($"Alias {Alias} not found");
 			}
 
-			return FindOrAddByName(Name);
+			return FindOrAddByName(name);
 		}
 
 		/// <summary>
@@ -117,31 +117,31 @@ namespace UnrealBuildTool
 		/// <returns>Instance id of alias</returns>
 		public int FindOrAddAlias(string Alias, string OriginalName)
 		{
-			string? Name;
-			if (!AliasToStringMap.TryGetValue(Alias, out Name))
+			string? name;
+			if (!_aliasToStringMap.TryGetValue(Alias, out name))
 			{
-				lock (LockObject)
+				lock (_lockObject)
 				{
 					// copy over the dictionary and add, so that other threads can keep reading out of the old one until it's time
-					Dictionary<string, string> NewAliasToStringMap = new(AliasToStringMap, StringComparer.OrdinalIgnoreCase);
+					Dictionary<string, string> newAliasToStringMap = new(_aliasToStringMap, StringComparer.OrdinalIgnoreCase);
 
 					// add a new alias
-					NewAliasToStringMap[Alias] = OriginalName;
+					newAliasToStringMap[Alias] = OriginalName;
 
 					// replace the instance map
-					AliasToStringMap = NewAliasToStringMap;
+					_aliasToStringMap = newAliasToStringMap;
 				}
-				Name = OriginalName;
+				name = OriginalName;
 			}
 			else
 			{
-				if (Name != OriginalName || Name == null)
+				if (name != OriginalName || name == null)
 				{
-					throw new BuildException($"{Alias} is already an alias for {Name}. Can't associate with {OriginalName}");
+					throw new BuildException($"{Alias} is already an alias for {name}. Can't associate with {OriginalName}");
 				}
 			}
 
-			return FindOrAddByName(Name);
+			return FindOrAddByName(name);
 		}
 	}
 }

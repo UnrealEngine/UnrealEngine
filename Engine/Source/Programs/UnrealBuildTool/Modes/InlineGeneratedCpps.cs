@@ -18,24 +18,24 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Regex that matches #include statements.
 		/// </summary>
-		static readonly Regex IncludeRegex = new("^[ \t]*#[ \t]*include[ \t]*[\"](?<HeaderFile>[^\"]*)[\"]", RegexOptions.Compiled | RegexOptions.Singleline | RegexOptions.ExplicitCapture);
+		static readonly Regex s_includeRegex = new("^[ \t]*#[ \t]*include[ \t]*[\"](?<HeaderFile>[^\"]*)[\"]", RegexOptions.Compiled | RegexOptions.Singleline | RegexOptions.ExplicitCapture);
 
 		/// <summary>
 		/// Regex that matches #include generated header statements.
 		/// </summary>
-		static readonly Regex IncludeGenHeaderRegex = new("^[ \t]*#[ \t]*include[ \t]*[\"](?<HeaderFile>[^\"]*)\\.generated\\.h[\"]", RegexOptions.Compiled | RegexOptions.Multiline | RegexOptions.ExplicitCapture);
+		static readonly Regex s_includeGenHeaderRegex = new("^[ \t]*#[ \t]*include[ \t]*[\"](?<HeaderFile>[^\"]*)\\.generated\\.h[\"]", RegexOptions.Compiled | RegexOptions.Multiline | RegexOptions.ExplicitCapture);
 
 		/// <summary>
 		/// Regex that matches inline macro.
 		/// </summary>
-		static readonly Regex InlineReflectionMarkupRegex = new(@"UE_INLINE_GENERATED_CPP_BY_NAME\((.+)\)", RegexOptions.Compiled | RegexOptions.Multiline);
+		static readonly Regex s_inlineReflectionMarkupRegex = new(@"UE_INLINE_GENERATED_CPP_BY_NAME\((.+)\)", RegexOptions.Compiled | RegexOptions.Multiline);
 
-		static readonly Regex EnumRegex = new(@"\s*UENUM.*(\r\n?|\n)\s*enum\s+\w+\s*$", RegexOptions.Compiled | RegexOptions.Multiline);
-		static readonly Regex SameLineCommentRegex = new(@"/\*.*\*/", RegexOptions.Compiled | RegexOptions.Singleline);
-		static readonly Regex BeginningCommentRegex = new(@"/\*.*", RegexOptions.Compiled | RegexOptions.Singleline);
-		static readonly Regex EndingCommentRegex = new(@".*\*/", RegexOptions.Compiled | RegexOptions.Singleline);
-		static readonly Regex IfRegex = new(@"^[ \t]*#[ \t]*if.*", RegexOptions.Compiled | RegexOptions.Singleline);
-		static readonly Regex EndIfRegex = new(@"^[ \t]*#[ \t]*endif.*", RegexOptions.Compiled | RegexOptions.Singleline);
+		static readonly Regex s_enumRegex = new(@"\s*UENUM.*(\r\n?|\n)\s*enum\s+\w+\s*$", RegexOptions.Compiled | RegexOptions.Multiline);
+		static readonly Regex s_sameLineCommentRegex = new(@"/\*.*\*/", RegexOptions.Compiled | RegexOptions.Singleline);
+		static readonly Regex s_beginningCommentRegex = new(@"/\*.*", RegexOptions.Compiled | RegexOptions.Singleline);
+		static readonly Regex s_endingCommentRegex = new(@".*\*/", RegexOptions.Compiled | RegexOptions.Singleline);
+		static readonly Regex s_ifRegex = new(@"^[ \t]*#[ \t]*if.*", RegexOptions.Compiled | RegexOptions.Singleline);
+		static readonly Regex s_endIfRegex = new(@"^[ \t]*#[ \t]*endif.*", RegexOptions.Compiled | RegexOptions.Singleline);
 
 		[CommandLine("-Filter=", Description = "Set of filters for files to include in the database. Relative to the root directory, or to the project file.")]
 		public List<string> FilterRules = [];
@@ -57,18 +57,18 @@ namespace UnrealBuildTool
 			Arguments.ApplyTo(this);
 
 			// Create the build configuration object, and read the settings
-			BuildConfiguration BuildConfiguration = new();
-			XmlConfig.ApplyTo(BuildConfiguration);
-			Arguments.ApplyTo(BuildConfiguration);
+			BuildConfiguration buildConfiguration = new();
+			XmlConfig.ApplyTo(buildConfiguration);
+			Arguments.ApplyTo(buildConfiguration);
 
 			// Parse the filter argument
-			FileFilter? FileFilter = null;
+			FileFilter? fileFilter = null;
 			if (FilterRules.Count > 0)
 			{
-				FileFilter = new FileFilter(FileFilterType.Exclude);
-				foreach (string FilterRule in FilterRules)
+				fileFilter = new FileFilter(FileFilterType.Exclude);
+				foreach (string filterRule in FilterRules)
 				{
-					FileFilter.AddRules(FilterRule.Split(';'));
+					fileFilter.AddRules(filterRule.Split(';'));
 				}
 			}
 
@@ -76,134 +76,134 @@ namespace UnrealBuildTool
 			UEBuildModuleCPP.bForceAddGeneratedCodeIncludePath = true;
 
 			// Parse all the target descriptors
-			List<TargetDescriptor> TargetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, BuildConfiguration, Logger);
+			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, buildConfiguration, Logger);
 
 			// Generate the compile DB for each target
-			using (ISourceFileWorkingSet WorkingSet = new EmptySourceFileWorkingSet())
+			using (ISourceFileWorkingSet workingSet = new EmptySourceFileWorkingSet())
 			{
 				// Find the compile commands for each file in the target
-				Dictionary<FileReference, string> FileToCommand = [];
-				foreach (TargetDescriptor TargetDescriptor in TargetDescriptors)
+				Dictionary<FileReference, string> fileToCommand = [];
+				foreach (TargetDescriptor targetDescriptor in targetDescriptors)
 				{
 					// Create a makefile for the target
-					UEBuildTarget Target = UEBuildTarget.Create(TargetDescriptor, BuildConfiguration, Logger);
+					UEBuildTarget target = UEBuildTarget.Create(targetDescriptor, buildConfiguration, Logger);
 
 					// Create all the binaries and modules
-					CppCompileEnvironment GlobalCompileEnvironment = Target.CreateCompileEnvironmentForProjectFiles(Logger);
-					foreach (UEBuildBinary Binary in Target.Binaries)
+					CppCompileEnvironment globalCompileEnvironment = target.CreateCompileEnvironmentForProjectFiles(Logger);
+					foreach (UEBuildBinary binary in target.Binaries)
 					{
-						CppCompileEnvironment BinaryCompileEnvironment = Binary.CreateBinaryCompileEnvironment(GlobalCompileEnvironment);
+						CppCompileEnvironment binaryCompileEnvironment = binary.CreateBinaryCompileEnvironment(globalCompileEnvironment);
 
-						foreach (UEBuildModuleCPP Module in Binary.Modules.OfType<UEBuildModuleCPP>())
+						foreach (UEBuildModuleCPP module in binary.Modules.OfType<UEBuildModuleCPP>())
 						{
-							UEBuildModuleCPP.InputFileCollection InputFileCollection = Module.FindInputFiles(Target.Platform, [], Logger);
+							UEBuildModuleCPP.InputFileCollection inputFileCollection = module.FindInputFiles(target.Platform, [], Logger);
 
-							List<FileItem> FileList = [];
-							foreach (FileItem InputFile in InputFileCollection.CPPFiles)
+							List<FileItem> fileList = [];
+							foreach (FileItem inputFile in inputFileCollection.CPPFiles)
 							{
-								if (FileFilter == null || FileFilter.Matches(InputFile.Location.MakeRelativeTo(Unreal.RootDirectory)))
+								if (fileFilter == null || fileFilter.Matches(inputFile.Location.MakeRelativeTo(Unreal.RootDirectory)))
 								{
-									FileList.Add(InputFile);
+									fileList.Add(inputFile);
 								}
 							}
 
-							if (FileList.Any())
+							if (fileList.Any())
 							{
-								CppCompileEnvironment env = Module.CreateCompileEnvironmentForIntellisense(Target.Rules, BinaryCompileEnvironment, Logger);
+								CppCompileEnvironment env = module.CreateCompileEnvironmentForIntellisense(target.Rules, binaryCompileEnvironment, Logger);
 
-								foreach (FileItem InputFile in FileList)
+								foreach (FileItem inputFile in fileList)
 								{
-									if (BinaryCompileEnvironment.MetadataCache.GetListOfInlinedGeneratedCppFiles(InputFile).Any())
+									if (binaryCompileEnvironment.MetadataCache.GetListOfInlinedGeneratedCppFiles(inputFile).Any())
 									{
 										continue;
 									}
 
 									// Search for a header that matches this source file
-									string InputFilenameWithoutCpp = InputFile.Location.GetFileName().Replace(".cpp", String.Empty, StringComparison.Ordinal);
-									FileItem? FoundHeader = InputFileCollection.HeaderFiles.FirstOrDefault(hf => hf.Name.Replace(".h", String.Empty, StringComparison.Ordinal) == InputFilenameWithoutCpp);
-									if (FoundHeader == null)
+									string inputFilenameWithoutCpp = inputFile.Location.GetFileName().Replace(".cpp", String.Empty, StringComparison.Ordinal);
+									FileItem? foundHeader = inputFileCollection.HeaderFiles.FirstOrDefault(hf => hf.Name.Replace(".h", String.Empty, StringComparison.Ordinal) == inputFilenameWithoutCpp);
+									if (foundHeader == null)
 									{
 										continue;
 									}
 									else
 									{
-										string HeaderText = await FileReference.ReadAllTextAsync(FoundHeader.Location);
-										if (!IncludeGenHeaderRegex.IsMatch(HeaderText))
+										string headerText = await FileReference.ReadAllTextAsync(foundHeader.Location);
+										if (!s_includeGenHeaderRegex.IsMatch(headerText))
 										{
 											continue;
 										}
 										else
 										{
 											// We can't inline the gen.cpp when the header is using an enum
-											if (EnumRegex.IsMatch(HeaderText))
+											if (s_enumRegex.IsMatch(headerText))
 											{
 												continue;
 											}
 										}
 									}
 
-									List<string> TextLines = [.. await FileReference.ReadAllLinesAsync(InputFile.Location)];
-									if (TextLines.Any(Text => InlineReflectionMarkupRegex.IsMatch(Text)))
+									List<string> textLines = [.. await FileReference.ReadAllLinesAsync(inputFile.Location)];
+									if (textLines.Any(text => s_inlineReflectionMarkupRegex.IsMatch(text)))
 									{
 										continue;
 									}
 
-									List<string> CleanTextLines = new(TextLines.Count);
+									List<string> cleanTextLines = new(textLines.Count);
 
 									bool bInComment = false;
-									for (int i = 0; i < TextLines.Count; i++)
+									for (int i = 0; i < textLines.Count; i++)
 									{
-										string Line = TextLines[i];
+										string line = textLines[i];
 
-										if (Line.Contains("//", StringComparison.InvariantCultureIgnoreCase))
+										if (line.Contains("//", StringComparison.InvariantCultureIgnoreCase))
 										{
-											Line = Line.Substring(0, Line.IndexOf("//", StringComparison.Ordinal));
+											line = line.Substring(0, line.IndexOf("//", StringComparison.Ordinal));
 										}
 
-										if (SameLineCommentRegex.IsMatch(Line))
+										if (s_sameLineCommentRegex.IsMatch(line))
 										{
-											Line = SameLineCommentRegex.Replace(Line, String.Empty);
+											line = s_sameLineCommentRegex.Replace(line, String.Empty);
 										}
 
-										if (BeginningCommentRegex.IsMatch(Line))
+										if (s_beginningCommentRegex.IsMatch(line))
 										{
-											Line = BeginningCommentRegex.Replace(Line, String.Empty);
+											line = s_beginningCommentRegex.Replace(line, String.Empty);
 											bInComment = true;
 										}
 
-										if (EndingCommentRegex.IsMatch(Line))
+										if (s_endingCommentRegex.IsMatch(line))
 										{
-											Line = EndingCommentRegex.Replace(Line, String.Empty);
+											line = s_endingCommentRegex.Replace(line, String.Empty);
 											bInComment = false;
 										}
 
 										if (bInComment)
 										{
-											Line = String.Empty;
+											line = String.Empty;
 										}
 
-										CleanTextLines.Add(Line);
+										cleanTextLines.Add(line);
 									}
 
-									Stack<int> IfEndBlocks = new();
-									int LastLineOfInclude = -1;
-									for (int i = 0; i < CleanTextLines.Count; i++)
+									Stack<int> ifEndBlocks = new();
+									int lastLineOfInclude = -1;
+									for (int i = 0; i < cleanTextLines.Count; i++)
 									{
-										string Line = CleanTextLines[i];
+										string line = cleanTextLines[i];
 
-										if (IfEndBlocks.Count == 0 && IncludeRegex.IsMatch(Line))
+										if (ifEndBlocks.Count == 0 && s_includeRegex.IsMatch(line))
 										{
-											LastLineOfInclude = i;
+											lastLineOfInclude = i;
 											continue;
 										}
 
-										if (IfRegex.IsMatch(Line))
+										if (s_ifRegex.IsMatch(line))
 										{
-											IfEndBlocks.Push(i);
+											ifEndBlocks.Push(i);
 										}
-										else if (EndIfRegex.IsMatch(Line))
+										else if (s_endIfRegex.IsMatch(line))
 										{
-											IfEndBlocks.Pop();
+											ifEndBlocks.Pop();
 										}
 									}
 
@@ -211,35 +211,35 @@ namespace UnrealBuildTool
 									{
 										// add the include
 										{
-											if (LastLineOfInclude == -1)
+											if (lastLineOfInclude == -1)
 											{
-												LastLineOfInclude = TextLines.Count - 1;
-												TextLines.Add(String.Empty);
+												lastLineOfInclude = textLines.Count - 1;
+												textLines.Add(String.Empty);
 											}
-											else if (LastLineOfInclude + 1 == TextLines.Count || !String.IsNullOrEmpty(TextLines[LastLineOfInclude + 1]))
+											else if (lastLineOfInclude + 1 == textLines.Count || !String.IsNullOrEmpty(textLines[lastLineOfInclude + 1]))
 											{
-												TextLines.Insert(LastLineOfInclude + 1, String.Empty);
+												textLines.Insert(lastLineOfInclude + 1, String.Empty);
 											}
 
-											TextLines.Insert(LastLineOfInclude + 1, String.Format("#include UE_INLINE_GENERATED_CPP_BY_NAME({0})", FoundHeader.Name.Replace(".h", String.Empty, StringComparison.Ordinal)));
-											TextLines.Insert(LastLineOfInclude + 1, String.Empty);
+											textLines.Insert(lastLineOfInclude + 1, String.Format("#include UE_INLINE_GENERATED_CPP_BY_NAME({0})", foundHeader.Name.Replace(".h", String.Empty, StringComparison.Ordinal)));
+											textLines.Insert(lastLineOfInclude + 1, String.Empty);
 										}
 
-										Logger.LogInformation("Updating {IncludePath}", InputFile.FullName);
+										Logger.LogInformation("Updating {IncludePath}", inputFile.FullName);
 
 										if (!bNoOutput)
 										{
 											if (bCheckoutWithP4)
 											{
-												System.Diagnostics.Process Process = new();
-												System.Diagnostics.ProcessStartInfo StartInfo = new();
-												Process.StartInfo.WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden;
-												Process.StartInfo.FileName = "p4.exe";
-												Process.StartInfo.Arguments = $"edit {InputFile.FullName}";
-												Process.Start();
-												await Process.WaitForExitAsync();
+												System.Diagnostics.Process process = new();
+												System.Diagnostics.ProcessStartInfo startInfo = new();
+												process.StartInfo.WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden;
+												process.StartInfo.FileName = "p4.exe";
+												process.StartInfo.Arguments = $"edit {inputFile.FullName}";
+												process.Start();
+												await process.WaitForExitAsync();
 											}
-											await System.IO.File.WriteAllLinesAsync(InputFile.FullName, TextLines);
+											await System.IO.File.WriteAllLinesAsync(inputFile.FullName, textLines);
 										}
 									}
 									catch (Exception ex)

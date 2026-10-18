@@ -167,10 +167,10 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Initialize the options with the given command line arguments
 		/// </summary>
-		/// <param name="Arguments"></param>
-		public GlobalOptions(CommandLineArguments Arguments)
+		/// <param name="arguments"></param>
+		public GlobalOptions(CommandLineArguments arguments)
 		{
-			Arguments.ApplyTo(this);
+			arguments.ApplyTo(this);
 			if (!String.IsNullOrEmpty(RemoteIni))
 			{
 				UnrealBuildTool.SetRemoteIniPath(RemoteIni);

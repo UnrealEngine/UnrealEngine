@@ -7,8 +7,8 @@ namespace UnrealBuildTool
 {
 	class UEDeployMac : UEBuildDeploy
 	{
-		public UEDeployMac(ILogger InLogger)
-			: base(InLogger)
+		public UEDeployMac(ILogger inLogger)
+			: base(inLogger)
 		{
 		}
 
@@ -18,20 +18,20 @@ namespace UnrealBuildTool
 			return base.PrepTargetForDeployment(Receipt);
 		}
 
-		public static bool GeneratePList(string ProjectDirectory, bool bIsUnrealGame, string GameName, string ProjectName, string InEngineDir, string ExeName, TargetType TargetType)
+		public static bool GeneratePList(string projectDirectory, bool bIsUnrealGame, string gameName, string projectName, string inEngineDir, string exeName, TargetType targetType)
 		{
-			string IntermediateDirectory = (bIsUnrealGame ? InEngineDir : ProjectDirectory) + "/Intermediate/Mac";
-			string DestPListFile = IntermediateDirectory + "/" + ExeName + "-Info.plist";
-			string SrcPListFile = (bIsUnrealGame ? (InEngineDir + "Source/Programs/") : (ProjectDirectory + "/Source/")) + GameName + "/Resources/Mac/Info.plist";
-			if (!File.Exists(SrcPListFile))
+			string intermediateDirectory = (bIsUnrealGame ? inEngineDir : projectDirectory) + "/Intermediate/Mac";
+			string destPListFile = intermediateDirectory + "/" + exeName + "-Info.plist";
+			string srcPListFile = (bIsUnrealGame ? (inEngineDir + "Source/Programs/") : (projectDirectory + "/Source/")) + gameName + "/Resources/Mac/Info.plist";
+			if (!File.Exists(srcPListFile))
 			{
-				SrcPListFile = InEngineDir + "/Source/Runtime/Launch/Resources/Mac/Info.plist";
+				srcPListFile = inEngineDir + "/Source/Runtime/Launch/Resources/Mac/Info.plist";
 			}
 
-			string PListData;
-			if (File.Exists(SrcPListFile))
+			string plistData;
+			if (File.Exists(srcPListFile))
 			{
-				PListData = File.ReadAllText(SrcPListFile);
+				plistData = File.ReadAllText(srcPListFile);
 			}
 			else
 			{
@@ -40,30 +40,30 @@ namespace UnrealBuildTool
 
 			// bundle identifier
 			// plist replacements
-			DirectoryReference? DirRef = bIsUnrealGame ? (!System.String.IsNullOrEmpty(UnrealBuildTool.GetRemoteIniPath()) ? new DirectoryReference(UnrealBuildTool.GetRemoteIniPath()!) : null) : new DirectoryReference(ProjectDirectory);
-			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirRef, UnrealTargetPlatform.IOS);
+			DirectoryReference? dirRef = bIsUnrealGame ? (!System.String.IsNullOrEmpty(UnrealBuildTool.GetRemoteIniPath()) ? new DirectoryReference(UnrealBuildTool.GetRemoteIniPath()!) : null) : new DirectoryReference(projectDirectory);
+			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, dirRef, UnrealTargetPlatform.IOS);
 
-			string BundleIdentifier;
-			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleIdentifier", out BundleIdentifier);
+			string bundleIdentifier;
+			ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleIdentifier", out bundleIdentifier);
 
-			string BundleVersion = MacToolChain.LoadEngineDisplayVersion();
+			string bundleVersion = MacToolChain.LoadEngineDisplayVersion();
 			// duplicating some logic in MacToolchain for the BundleID
-			string[] ExeNameParts = ExeName.Split('-');
-			bool bBuildingEditor = ExeNameParts[0].EndsWith("Editor", StringComparison.Ordinal);
-			string FinalBundleID = bBuildingEditor ? $"com.epicgames.{ExeNameParts[0]}" : BundleIdentifier.Replace("[PROJECT_NAME]", ProjectName, StringComparison.Ordinal);
-			FinalBundleID = FinalBundleID.Replace("_", "", StringComparison.Ordinal);
+			string[] exeNameParts = exeName.Split('-');
+			bool bBuildingEditor = exeNameParts[0].EndsWith("Editor", StringComparison.Ordinal);
+			string finalBundleID = bBuildingEditor ? $"com.epicgames.{exeNameParts[0]}" : bundleIdentifier.Replace("[PROJECT_NAME]", projectName, StringComparison.Ordinal);
+			finalBundleID = finalBundleID.Replace("_", "", StringComparison.Ordinal);
 
-			PListData = PListData.Replace("${EXECUTABLE_NAME}", ExeName, StringComparison.Ordinal).
-				Replace("${APP_NAME}", FinalBundleID, StringComparison.Ordinal).
-				Replace("${ICON_NAME}", GameName, StringComparison.Ordinal).
-				Replace("${MACOSX_DEPLOYMENT_TARGET}", MacToolChainSettings.MinMacDeploymentVersion(TargetType), StringComparison.Ordinal).
-				Replace("${BUNDLE_VERSION}", BundleVersion, StringComparison.Ordinal);
+			plistData = plistData.Replace("${EXECUTABLE_NAME}", exeName, StringComparison.Ordinal).
+				Replace("${APP_NAME}", finalBundleID, StringComparison.Ordinal).
+				Replace("${ICON_NAME}", gameName, StringComparison.Ordinal).
+				Replace("${MACOSX_DEPLOYMENT_TARGET}", MacToolChainSettings.MinMacDeploymentVersion(targetType), StringComparison.Ordinal).
+				Replace("${BUNDLE_VERSION}", bundleVersion, StringComparison.Ordinal);
 
-			if (!Directory.Exists(IntermediateDirectory))
+			if (!Directory.Exists(intermediateDirectory))
 			{
-				Directory.CreateDirectory(IntermediateDirectory);
+				Directory.CreateDirectory(intermediateDirectory);
 			}
-			File.WriteAllText(DestPListFile, PListData);
+			File.WriteAllText(destPListFile, plistData);
 
 			return true;
 		}

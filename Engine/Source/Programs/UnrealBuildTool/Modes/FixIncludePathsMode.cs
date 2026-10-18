@@ -18,11 +18,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Regex that matches #include statements.
 		/// </summary>
-		static readonly Regex IncludeRegex = new("^[ \t]*#[ \t]*include[ \t]*[<\"](?<HeaderFile>[^\">]*)[\">]", RegexOptions.Compiled | RegexOptions.Singleline | RegexOptions.ExplicitCapture);
+		static readonly Regex s_includeRegex = new("^[ \t]*#[ \t]*include[ \t]*[<\"](?<HeaderFile>[^\">]*)[\">]", RegexOptions.Compiled | RegexOptions.Singleline | RegexOptions.ExplicitCapture);
 
-		static readonly string UnrealRootDirectory = Unreal.RootDirectory.FullName.Replace('\\', '/');
-		static readonly string[] PreferredPaths = ["/Public/", "/Private/", "/Classes/", "/Internal/", "/UHT/", "/VNI/"];
-		static readonly string[] PublicDirectories = ["Public", "Classes"];
+		static readonly string s_unrealRootDirectory = Unreal.RootDirectory.FullName.Replace('\\', '/');
+		static readonly string[] s_preferredPaths = ["/Public/", "/Private/", "/Classes/", "/Internal/", "/UHT/", "/VNI/"];
+		static readonly string[] s_publicDirectories = ["Public", "Classes"];
 
 #pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		[CommandLine("-Filter=", Description = "Set of filters for files to include in the database. Relative to the root directory, or to the project file.")]
@@ -55,29 +55,29 @@ namespace UnrealBuildTool
 			Arguments.ApplyTo(this);
 
 			// Create the build configuration object, and read the settings
-			BuildConfiguration BuildConfiguration = new();
-			XmlConfig.ApplyTo(BuildConfiguration);
-			Arguments.ApplyTo(BuildConfiguration);
+			BuildConfiguration buildConfiguration = new();
+			XmlConfig.ApplyTo(buildConfiguration);
+			Arguments.ApplyTo(buildConfiguration);
 
 			// Parse the filter argument
-			FileFilter? FileFilter = null;
+			FileFilter? fileFilter = null;
 			if (FilterRules.Count > 0)
 			{
-				FileFilter = new FileFilter(FileFilterType.Exclude);
-				foreach (string FilterRule in FilterRules)
+				fileFilter = new FileFilter(FileFilterType.Exclude);
+				foreach (string filterRule in FilterRules)
 				{
-					FileFilter.AddRules(FilterRule.Split(';'));
+					fileFilter.AddRules(filterRule.Split(';'));
 				}
 			}
 
 			// Parse the include filter argument
-			FileFilter? IncludeFilter = null;
+			FileFilter? includeFilter = null;
 			if (IncludeFilterRules.Count > 0)
 			{
-				IncludeFilter = new FileFilter(FileFilterType.Exclude);
-				foreach (string FilterRule in IncludeFilterRules)
+				includeFilter = new FileFilter(FileFilterType.Exclude);
+				foreach (string filterRule in IncludeFilterRules)
 				{
-					IncludeFilter.AddRules(FilterRule.Split(';'));
+					includeFilter.AddRules(filterRule.Split(';'));
 				}
 			}
 
@@ -85,252 +85,252 @@ namespace UnrealBuildTool
 			UEBuildModuleCPP.bForceAddGeneratedCodeIncludePath = true;
 
 			// Parse all the target descriptors
-			List<TargetDescriptor> TargetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, BuildConfiguration, Logger);
+			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, buildConfiguration, Logger);
 
 			// Generate the compile DB for each target
-			using (ISourceFileWorkingSet WorkingSet = new EmptySourceFileWorkingSet())
+			using (ISourceFileWorkingSet workingSet = new EmptySourceFileWorkingSet())
 			{
-				HashSet<UEBuildModule> ScannedModules = [];
+				HashSet<UEBuildModule> scannedModules = [];
 
 				// Find the compile commands for each file in the target
-				Dictionary<FileReference, string> FileToCommand = [];
-				foreach (TargetDescriptor TargetDescriptor in TargetDescriptors)
+				Dictionary<FileReference, string> fileToCommand = [];
+				foreach (TargetDescriptor targetDescriptor in targetDescriptors)
 				{
 					// Create a makefile for the target
-					UEBuildTarget Target = UEBuildTarget.Create(TargetDescriptor, BuildConfiguration, Logger);
+					UEBuildTarget target = UEBuildTarget.Create(targetDescriptor, buildConfiguration, Logger);
 
 					// Get InputLists and build Include Filter if necessary
-					HashSet<FileReference> IncludeFileList = [];
-					Dictionary<UEBuildModuleCPP, List<FileReference>> ModuleToFiles = [];
-					foreach (UEBuildBinary Binary in Target.Binaries)
+					HashSet<FileReference> includeFileList = [];
+					Dictionary<UEBuildModuleCPP, List<FileReference>> moduleToFiles = [];
+					foreach (UEBuildBinary binary in target.Binaries)
 					{
-						foreach (UEBuildModuleCPP Module in Binary.Modules.OfType<UEBuildModuleCPP>())
+						foreach (UEBuildModuleCPP module in binary.Modules.OfType<UEBuildModuleCPP>())
 						{
-							UEBuildModuleCPP.InputFileCollection InputFileCollection = Module.FindInputFiles(Target.Platform, [], Logger);
-							List<FileItem> InputFiles =
+							UEBuildModuleCPP.InputFileCollection inputFileCollection = module.FindInputFiles(target.Platform, [], Logger);
+							List<FileItem> inputFiles =
 							[
-								.. InputFileCollection.HeaderFiles,
-								.. InputFileCollection.CPPFiles,
-								.. InputFileCollection.CCFiles,
-								.. InputFileCollection.CFiles,
+								.. inputFileCollection.HeaderFiles,
+								.. inputFileCollection.CPPFiles,
+								.. inputFileCollection.CCFiles,
+								.. inputFileCollection.CFiles,
 							];
 
-							List<FileReference> FileList = [];
-							foreach (FileItem InputFile in InputFiles)
+							List<FileReference> fileList = [];
+							foreach (FileItem inputFile in inputFiles)
 							{
-								if (FileFilter == null || FileFilter.Matches(InputFile.Location.MakeRelativeTo(Unreal.RootDirectory)))
+								if (fileFilter == null || fileFilter.Matches(inputFile.Location.MakeRelativeTo(Unreal.RootDirectory)))
 								{
-									FileReference fileRef = new(InputFile.AbsolutePath);
-									FileList.Add(fileRef);
+									FileReference fileRef = new(inputFile.AbsolutePath);
+									fileList.Add(fileRef);
 								}
 							}
-							ModuleToFiles[Module] = FileList;
+							moduleToFiles[module] = fileList;
 
-							foreach (FileItem InputFile in InputFiles)
+							foreach (FileItem inputFile in inputFiles)
 							{
-								if (IncludeFilter == null || IncludeFilter.Matches(InputFile.Location.MakeRelativeTo(Unreal.RootDirectory)))
+								if (includeFilter == null || includeFilter.Matches(inputFile.Location.MakeRelativeTo(Unreal.RootDirectory)))
 								{
-									FileReference fileRef = new(InputFile.AbsolutePath);
-									IncludeFileList.Add(fileRef);
+									FileReference fileRef = new(inputFile.AbsolutePath);
+									includeFileList.Add(fileRef);
 								}
 							}
 						}
 					}
 
 					// List of modules that are allowed to be processed (not ThirdParty and have unfiltered files)
-					HashSet<UEBuildModuleCPP> AllModules = [.. ModuleToFiles.Where(Item => !Item.Key.RulesFile.ContainsName("ThirdParty", Unreal.RootDirectory) && Item.Value.Any()).Select(Item => Item.Key)];
+					HashSet<UEBuildModuleCPP> allModules = [.. moduleToFiles.Where(item => !item.Key.RulesFile.ContainsName("ThirdParty", Unreal.RootDirectory) && item.Value.Any()).Select(item => item.Key)];
 
 					// Keep track of progress
-					int Index = 0;
-					int Total = AllModules.Count;
+					int index = 0;
+					int total = allModules.Count;
 
 					// Create the global compile environment for this target
-					CppCompileEnvironment GlobalCompileEnvironment = Target.CreateCompileEnvironmentForProjectFiles(Logger);
+					CppCompileEnvironment globalCompileEnvironment = target.CreateCompileEnvironmentForProjectFiles(Logger);
 
 					// Create all the binaries and modules
-					foreach (UEBuildBinary Binary in Target.Binaries)
+					foreach (UEBuildBinary binary in target.Binaries)
 					{
-						CppCompileEnvironment BinaryCompileEnvironment = Binary.CreateBinaryCompileEnvironment(GlobalCompileEnvironment);
+						CppCompileEnvironment binaryCompileEnvironment = binary.CreateBinaryCompileEnvironment(globalCompileEnvironment);
 
-						foreach (UEBuildModuleCPP Module in Binary.Modules.OfType<UEBuildModuleCPP>().Where(Module => AllModules.Contains(Module)))
+						foreach (UEBuildModuleCPP module in binary.Modules.OfType<UEBuildModuleCPP>().Where(module => allModules.Contains(module)))
 						{
-							List<FileReference> FileList = ModuleToFiles[Module];
+							List<FileReference> fileList = moduleToFiles[module];
 
-							Dictionary<string, string?> PreferredPathCache = [];
-							CppCompileEnvironment env = Module.CreateCompileEnvironmentForIntellisense(Target.Rules, BinaryCompileEnvironment, Logger);
+							Dictionary<string, string?> preferredPathCache = [];
+							CppCompileEnvironment env = module.CreateCompileEnvironmentForIntellisense(target.Rules, binaryCompileEnvironment, Logger);
 
-							foreach (FileReference InputFile in FileList)
+							foreach (FileReference inputFile in fileList)
 							{
-								List<int> LinesUpdated = [];
-								string[] Text = await FileReference.ReadAllLinesAsync(InputFile);
-								bool UpdatedText = false;
+								List<int> linesUpdated = [];
+								string[] text = await FileReference.ReadAllLinesAsync(inputFile);
+								bool updatedText = false;
 
-								for (int i = 0; i < Text.Length; i++)
+								for (int i = 0; i < text.Length; i++)
 								{
-									string Line = Text[i];
-									int LineNumber = i + 1;
-									Match IncludeMatch = IncludeRegex.Match(Line);
-									if (IncludeMatch.Success)
+									string line = text[i];
+									int lineNumber = i + 1;
+									Match includeMatch = s_includeRegex.Match(line);
+									if (includeMatch.Success)
 									{
-										string Include = IncludeMatch.Groups[1].Value;
+										string include = includeMatch.Groups[1].Value;
 
 										char pathSep = System.IO.Path.DirectorySeparatorChar;
-										if (Include.Contains("/Private/", StringComparison.Ordinal) && PublicDirectories.Any(dir => InputFile.FullName.Contains($"{pathSep}{dir}{pathSep}", StringComparison.Ordinal)))
+										if (include.Contains("/Private/", StringComparison.Ordinal) && s_publicDirectories.Any(dir => inputFile.FullName.Contains($"{pathSep}{dir}{pathSep}", StringComparison.Ordinal)))
 										{
-											Logger.LogError("{FileName}({LineNumber}): Can not update #include '{Include}' in the public file because it may break external code that uses it.", InputFile.FullName, LineNumber, Include);
+											Logger.LogError("{FileName}({LineNumber}): Can not update #include '{Include}' in the public file because it may break external code that uses it.", inputFile.FullName, lineNumber, include);
 											continue;
 										}
 
-										if (Include.Contains("..", StringComparison.Ordinal))
+										if (include.Contains("..", StringComparison.Ordinal))
 										{
-											Logger.LogError("{FileName}({LineNumber}): Can not update #include '{Include}', relative pathing is not currently handled.", InputFile.FullName, LineNumber, Include);
+											Logger.LogError("{FileName}({LineNumber}): Can not update #include '{Include}', relative pathing is not currently handled.", inputFile.FullName, lineNumber, include);
 											continue;
 										}
 
 										//Debugger.Launch();
 
-										string? PreferredInclude = null;
-										if (!PreferredPathCache.TryGetValue(Include, out PreferredInclude))
+										string? preferredInclude = null;
+										if (!preferredPathCache.TryGetValue(include, out preferredInclude))
 										{
-											List<DirectoryReference> IncludePaths =
+											List<DirectoryReference> includePaths =
 											[
-												new DirectoryReference(System.IO.Directory.GetParent(InputFile.FullName)!),
+												new DirectoryReference(System.IO.Directory.GetParent(inputFile.FullName)!),
 												.. env.UserIncludePaths,
 												.. env.SystemIncludePaths,
 											];
 
 											// search include paths
-											FileReference? FoundIncludeFile = null;
-											DirectoryReference? FoundIncludePath = null;
-											foreach (DirectoryReference IncludePath in IncludePaths)
+											FileReference? foundIncludeFile = null;
+											DirectoryReference? foundIncludePath = null;
+											foreach (DirectoryReference includePath in includePaths)
 											{
-												string Path = System.IO.Path.GetFullPath(System.IO.Path.Combine(IncludePath.FullName, Include));
-												if (System.IO.File.Exists(Path))
+												string path = System.IO.Path.GetFullPath(System.IO.Path.Combine(includePath.FullName, include));
+												if (System.IO.File.Exists(path))
 												{
-													FoundIncludeFile = new(Path);
-													FoundIncludePath = IncludePath;
+													foundIncludeFile = new(path);
+													foundIncludePath = includePath;
 													break;
 												}
 											}
 
-											if (FoundIncludeFile != null && !IncludeFileList.Contains(FoundIncludeFile))
+											if (foundIncludeFile != null && !includeFileList.Contains(foundIncludeFile))
 											{
-												Logger.LogInformation("{FileName}({LineNumber}): Skipping '{Include}' because it is filtered out.", InputFile.FullName, LineNumber, Include);
-												PreferredInclude = Include;
-												PreferredPathCache[Include] = PreferredInclude;
+												Logger.LogInformation("{FileName}({LineNumber}): Skipping '{Include}' because it is filtered out.", inputFile.FullName, lineNumber, include);
+												preferredInclude = include;
+												preferredPathCache[include] = preferredInclude;
 												continue;
 											}
 
-											if (FoundIncludeFile != null)
+											if (foundIncludeFile != null)
 											{
-												string FullPath = FoundIncludeFile.FullName.Replace('\\', '/');
-												if (FullPath.Contains("ThirdParty", StringComparison.Ordinal))
+												string fullPath = foundIncludeFile.FullName.Replace('\\', '/');
+												if (fullPath.Contains("ThirdParty", StringComparison.Ordinal))
 												{
-													Logger.LogInformation("{FileName}({LineNumber}): Skipping '{Include}' because it is a third party header.", InputFile.FullName, LineNumber, Include);
-													PreferredInclude = Include;
-													PreferredPathCache[Include] = PreferredInclude;
+													Logger.LogInformation("{FileName}({LineNumber}): Skipping '{Include}' because it is a third party header.", inputFile.FullName, lineNumber, include);
+													preferredInclude = include;
+													preferredPathCache[include] = preferredInclude;
 													continue;
 												}
 
 												// if the include and the source file live in the same directory then it is OK to be relative
-												if (String.Equals(System.IO.Directory.GetParent(FullPath)?.FullName, System.IO.Directory.GetParent(InputFile.FullName)?.FullName, StringComparison.OrdinalIgnoreCase) &&
-													String.Equals(Include, System.IO.Path.GetFileName(FullPath), StringComparison.OrdinalIgnoreCase))
+												if (String.Equals(System.IO.Directory.GetParent(fullPath)?.FullName, System.IO.Directory.GetParent(inputFile.FullName)?.FullName, StringComparison.OrdinalIgnoreCase) &&
+													String.Equals(include, System.IO.Path.GetFileName(fullPath), StringComparison.OrdinalIgnoreCase))
 												{
-													Logger.LogInformation("{FileName}({LineNumber}): Using '{Include}' because it is in the same directory.", InputFile.FullName, LineNumber, Include);
-													PreferredInclude = Include;
+													Logger.LogInformation("{FileName}({LineNumber}): Using '{Include}' because it is in the same directory.", inputFile.FullName, lineNumber, include);
+													preferredInclude = include;
 												}
 												else
 												{
-													if (!FullPath.Contains(UnrealRootDirectory, StringComparison.Ordinal))
+													if (!fullPath.Contains(s_unrealRootDirectory, StringComparison.Ordinal))
 													{
-														Logger.LogInformation("{FileName}({LineNumber}): Skipping '{Include}' because it isn't under the Unreal root directory.", InputFile.FullName, LineNumber, Include);
+														Logger.LogInformation("{FileName}({LineNumber}): Skipping '{Include}' because it isn't under the Unreal root directory.", inputFile.FullName, lineNumber, include);
 													}
 													else
 													{
-														string? FoundPreferredPath = PreferredPaths.FirstOrDefault(path => FullPath.Contains(path, StringComparison.Ordinal));
-														if (FoundPreferredPath != null)
+														string? foundPreferredPath = s_preferredPaths.FirstOrDefault(path => fullPath.Contains(path, StringComparison.Ordinal));
+														if (foundPreferredPath != null)
 														{
-															int end = FullPath.LastIndexOf(FoundPreferredPath, StringComparison.Ordinal) + FoundPreferredPath.Length;
-															PreferredInclude = FullPath.Substring(end);
+															int end = fullPath.LastIndexOf(foundPreferredPath, StringComparison.Ordinal) + foundPreferredPath.Length;
+															preferredInclude = fullPath.Substring(end);
 
 															// Is the current include a shortened version of the preferred include path?
-															if (PreferredInclude != Include && PreferredInclude.Contains(Include, StringComparison.Ordinal))
+															if (preferredInclude != include && preferredInclude.Contains(include, StringComparison.Ordinal))
 															{
-																Logger.LogInformation("{FileName}({LineNumber}): Using '{Include}' because it is shorter than '{PreferredInclude}'.", InputFile.FullName, LineNumber, Include, PreferredInclude);
-																PreferredInclude = Include;
+																Logger.LogInformation("{FileName}({LineNumber}): Using '{Include}' because it is shorter than '{PreferredInclude}'.", inputFile.FullName, lineNumber, include, preferredInclude);
+																preferredInclude = include;
 															}
 														}
 														else
 														{
-															PreferredInclude = null;
+															preferredInclude = null;
 
-															string ModulePath = FullPath;
-															FileReference IncludeFileReference = new(FullPath);
-															DirectoryReference? TempDirectory = IncludeFileReference.Directory;
-															DirectoryReference? FoundDirectory = null;
+															string modulePath = fullPath;
+															FileReference includeFileReference = new(fullPath);
+															DirectoryReference? tempDirectory = includeFileReference.Directory;
+															DirectoryReference? foundDirectory = null;
 															// find the module this include is part of
-															while (TempDirectory != null)
+															while (tempDirectory != null)
 															{
-																if (DirectoryReference.EnumerateFiles(TempDirectory, $"*.build.cs").Any())
+																if (DirectoryReference.EnumerateFiles(tempDirectory, $"*.build.cs").Any())
 																{
-																	FoundDirectory = TempDirectory;
+																	foundDirectory = tempDirectory;
 																	break;
 																}
 
-																TempDirectory = TempDirectory.ParentDirectory;
+																tempDirectory = tempDirectory.ParentDirectory;
 															}
 
-															if (FoundDirectory != null)
+															if (foundDirectory != null)
 															{
-																PreferredInclude = FullPath.Substring(FoundDirectory.FullName.Length + 1);
+																preferredInclude = fullPath.Substring(foundDirectory.FullName.Length + 1);
 															}
 														}
 													}
 
-													PreferredPathCache[Include] = PreferredInclude;
+													preferredPathCache[include] = preferredInclude;
 												}
 											}
 
-											if (PreferredInclude == null)
+											if (preferredInclude == null)
 											{
-												Logger.LogInformation("{FileName}({LineNumber}): Could not find path to '{IncludePath}'", InputFile.FullName, LineNumber, Include);
+												Logger.LogInformation("{FileName}({LineNumber}): Could not find path to '{IncludePath}'", inputFile.FullName, lineNumber, include);
 												continue;
 											}
 										}
 
-										if (bForceUpdate || (PreferredInclude != null && Include != PreferredInclude))
+										if (bForceUpdate || (preferredInclude != null && include != preferredInclude))
 										{
-											Logger.LogInformation("{FileName}({LineNumber}): Updated '{OldInclude}' -> '{NewInclude}'", InputFile.FullName, LineNumber, Include, PreferredInclude);
-											Text[i] = Line.Replace(Include, PreferredInclude, StringComparison.Ordinal);
-											UpdatedText = true;
-											LinesUpdated.Add(i);
+											Logger.LogInformation("{FileName}({LineNumber}): Updated '{OldInclude}' -> '{NewInclude}'", inputFile.FullName, lineNumber, include, preferredInclude);
+											text[i] = line.Replace(include, preferredInclude, StringComparison.Ordinal);
+											updatedText = true;
+											linesUpdated.Add(i);
 										}
 									}
 								}
 
-								if (UpdatedText)
+								if (updatedText)
 								{
 									if (!bNoIncludeSorting)
 									{
-										SortIncludes(InputFile, LinesUpdated, Text);
+										SortIncludes(inputFile, linesUpdated, text);
 									}
 
 									if (!bNoOutput)
 									{
-										Logger.LogInformation("Updating {IncludePath}", InputFile.FullName);
+										Logger.LogInformation("Updating {IncludePath}", inputFile.FullName);
 										try
 										{
 											if (bCheckoutWithP4)
 											{
-												System.Diagnostics.Process Process = new();
-												System.Diagnostics.ProcessStartInfo StartInfo = new();
-												Process.StartInfo.WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden;
-												Process.StartInfo.FileName = "p4.exe";
-												Process.StartInfo.Arguments = $"edit {InputFile.FullName}";
-												Process.Start();
-												await Process.WaitForExitAsync();
+												System.Diagnostics.Process process = new();
+												System.Diagnostics.ProcessStartInfo startInfo = new();
+												process.StartInfo.WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden;
+												process.StartInfo.FileName = "p4.exe";
+												process.StartInfo.Arguments = $"edit {inputFile.FullName}";
+												process.Start();
+												await process.WaitForExitAsync();
 											}
-											System.IO.File.WriteAllLines(InputFile.FullName, Text);
+											System.IO.File.WriteAllLines(inputFile.FullName, text);
 										}
 										catch (Exception ex)
 										{
@@ -340,9 +340,9 @@ namespace UnrealBuildTool
 								}
 							}
 
-							Logger.LogInformation("[{Index}/{Total}] Processed Module {Name} ({Files} files)", ++Index, Total, Module.Name, FileList.Count);
+							Logger.LogInformation("[{Index}/{Total}] Processed Module {Name} ({Files} files)", ++index, total, module.Name, fileList.Count);
 
-							ScannedModules.Add(Module);
+							scannedModules.Add(module);
 						}
 					}
 				}
@@ -353,11 +353,11 @@ namespace UnrealBuildTool
 
 		class HeaderSortComparison : IComparer<string>
 		{
-			private readonly string IWYUFileName;
+			private readonly string _iwyuFileName;
 
-			public HeaderSortComparison(string IWYUFileName)
+			public HeaderSortComparison(string iwyuFileName)
 			{
-				this.IWYUFileName = IWYUFileName;
+				_iwyuFileName = iwyuFileName;
 			}
 
 			public int Compare(string? x, string? y)
@@ -378,11 +378,11 @@ namespace UnrealBuildTool
 				}
 
 				// IWYU header
-				if (x.Contains(IWYUFileName, StringComparison.Ordinal))
+				if (x.Contains(_iwyuFileName, StringComparison.Ordinal))
 				{
 					return -1;
 				}
-				if (y.Contains(IWYUFileName, StringComparison.Ordinal))
+				if (y.Contains(_iwyuFileName, StringComparison.Ordinal))
 				{
 					return 1;
 				}
@@ -411,18 +411,18 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private static void SortIncludes(FileReference File, List<int> LinesUpdated, string[] Text)
+		private static void SortIncludes(FileReference file, List<int> linesUpdated, string[] text)
 		{
-			HeaderSortComparison HeaderSort = new(File.GetFileNameWithoutExtension() + ".h");
-			foreach (int LineIndex in LinesUpdated)
+			HeaderSortComparison headerSort = new(file.GetFileNameWithoutExtension() + ".h");
+			foreach (int lineIndex in linesUpdated)
 			{
-				int FirstIncludeIndex = LineIndex;
-				for (int i = LineIndex - 1; i >= 0; i--)
+				int firstIncludeIndex = lineIndex;
+				for (int i = lineIndex - 1; i >= 0; i--)
 				{
-					Match IncludeMatch = IncludeRegex.Match(Text[i]);
-					if (IncludeMatch.Success)
+					Match includeMatch = s_includeRegex.Match(text[i]);
+					if (includeMatch.Success)
 					{
-						FirstIncludeIndex = i;
+						firstIncludeIndex = i;
 					}
 					else
 					{
@@ -430,20 +430,20 @@ namespace UnrealBuildTool
 					}
 				}
 
-				int LastIncludeIndex = LineIndex;
-				for (int i = LineIndex + 1; i < Text.Length; i++)
+				int lastIncludeIndex = lineIndex;
+				for (int i = lineIndex + 1; i < text.Length; i++)
 				{
-					Match IncludeMatch = IncludeRegex.Match(Text[i]);
-					if (IncludeMatch.Success)
+					Match includeMatch = s_includeRegex.Match(text[i]);
+					if (includeMatch.Success)
 					{
-						LastIncludeIndex = i;
+						lastIncludeIndex = i;
 					}
 					else
 					{
 						break;
 					}
 				}
-				Array.Sort(Text, FirstIncludeIndex, LastIncludeIndex - FirstIncludeIndex + 1, HeaderSort);
+				Array.Sort(text, firstIncludeIndex, lastIncludeIndex - firstIncludeIndex + 1, headerSort);
 			}
 		}
 	}

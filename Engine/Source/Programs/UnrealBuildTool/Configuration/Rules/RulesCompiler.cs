@@ -26,33 +26,33 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Find all the module rules files under a given directory
 		/// </summary>
-		/// <param name="BaseDirectory">The directory to search under</param>
-		/// <param name="ModuleContext">The module context for each found rules instance</param>
-		/// <param name="ModuleFileToContext">Map of module files to their context</param>
-		private static void AddModuleRulesWithContext(DirectoryReference BaseDirectory, ModuleRulesContext ModuleContext, Dictionary<FileReference, ModuleRulesContext> ModuleFileToContext)
+		/// <param name="baseDirectory">The directory to search under</param>
+		/// <param name="moduleContext">The module context for each found rules instance</param>
+		/// <param name="moduleFileToContext">Map of module files to their context</param>
+		private static void AddModuleRulesWithContext(DirectoryReference baseDirectory, ModuleRulesContext moduleContext, Dictionary<FileReference, ModuleRulesContext> moduleFileToContext)
 		{
-			IReadOnlyList<FileReference> RulesFiles = Rules.Get([BaseDirectory], Rules.RulesFileType.Module);
-			foreach (FileReference RulesFile in RulesFiles)
+			IReadOnlyList<FileReference> rulesFiles = Rules.Get([baseDirectory], Rules.RulesFileType.Module);
+			foreach (FileReference rulesFile in rulesFiles)
 			{
-				ModuleFileToContext[RulesFile] = ModuleContext;
+				moduleFileToContext[rulesFile] = moduleContext;
 			}
 		}
 
 		/// <summary>
 		/// Lock for creating engine rule assembly
 		/// </summary>
-		private static readonly Lock EngineRulesAssemblyLock = new();
+		private static readonly Lock s_engineRulesAssemblyLock = new();
 
 		/// <summary>
 		/// The cached rules assembly for engine modules and targets.
 		/// </summary>
-		private static RulesAssembly? EngineRulesAssembly;
+		private static RulesAssembly? s_engineRulesAssembly;
 
 		/// <summary>
 		/// Map of assembly names we've already compiled and loaded to their Assembly and list of game folders.  This is used to prevent
 		/// trying to recompile the same assembly when ping-ponging between different types of targets
 		/// </summary>
-		private static readonly ConcurrentDictionary<FileReference, Lazy<RulesAssembly>> LoadedAssemblyMap = new();
+		private static readonly ConcurrentDictionary<FileReference, Lazy<RulesAssembly>> s_loadedAssemblyMap = new();
 
 		/// <summary>
 		/// Creates the engine rules assembly
@@ -64,207 +64,207 @@ namespace UnrealBuildTool
 		/// <returns>New rules assembly</returns>
 		public static RulesAssembly CreateEngineRulesAssembly(bool bUsePrecompiled, bool bSkipCompile, bool bForceCompile, ILogger Logger)
 		{
-			lock (EngineRulesAssemblyLock)
+			lock (s_engineRulesAssemblyLock)
 			{
-				if (EngineRulesAssembly == null)
+				if (s_engineRulesAssembly == null)
 				{
 					// Prevent multiple conflicting processes building rules assembly at the same time
 					using IDisposable _ = SingleInstanceMutex.Acquire(GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_CreateTargetRulesAssembly", Unreal.EngineDirectory));
 					{
-						List<PluginInfo> EnginePlugins = [];
-						List<PluginInfo> MarketplacePlugins = [];
+						List<PluginInfo> enginePlugins = [];
+						List<PluginInfo> marketplacePlugins = [];
 						{
 							using TelemetrySpan span = UbtTracer.StartActiveSpan("EngineRulesPlugins");
-							DirectoryReference MarketplaceDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Plugins", "Marketplace");
-							foreach (PluginInfo PluginInfo in Plugins.ReadEnginePlugins(Unreal.EngineDirectory))
+							DirectoryReference marketplaceDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Plugins", "Marketplace");
+							foreach (PluginInfo pluginInfo in Plugins.ReadEnginePlugins(Unreal.EngineDirectory))
 							{
-								if (PluginInfo.File.IsUnderDirectory(MarketplaceDirectory))
+								if (pluginInfo.File.IsUnderDirectory(marketplaceDirectory))
 								{
-									MarketplacePlugins.Add(PluginInfo);
+									marketplacePlugins.Add(pluginInfo);
 								}
 								else
 								{
-									EnginePlugins.Add(PluginInfo);
+									enginePlugins.Add(pluginInfo);
 								}
 							}
 						}
-						EngineRulesAssembly = CreateEngineRulesAssemblyInternal(Unreal.GetExtensionDirs(Unreal.EngineDirectory), ProjectFileGenerator.EngineRulesAssemblyName, EnginePlugins, Unreal.IsEngineInstalled() || bUsePrecompiled, bSkipCompile, bForceCompile, null, Logger);
+						s_engineRulesAssembly = CreateEngineRulesAssemblyInternal(Unreal.GetExtensionDirs(Unreal.EngineDirectory), ProjectFileGenerator.EngineRulesAssemblyName, enginePlugins, Unreal.IsEngineInstalled() || bUsePrecompiled, bSkipCompile, bForceCompile, null, Logger);
 
-						if (MarketplacePlugins.Count > 0)
+						if (marketplacePlugins.Count > 0)
 						{
-							EngineRulesAssembly = CreateMarketplaceRulesAssembly(MarketplacePlugins, Unreal.IsEngineInstalled() || bUsePrecompiled, bSkipCompile, bForceCompile, EngineRulesAssembly, Logger);
+							s_engineRulesAssembly = CreateMarketplaceRulesAssembly(marketplacePlugins, Unreal.IsEngineInstalled() || bUsePrecompiled, bSkipCompile, bForceCompile, s_engineRulesAssembly, Logger);
 						}
 					}
 				}
-				return EngineRulesAssembly;
+				return s_engineRulesAssembly;
 			}
 		}
 
 		/// <summary>
 		/// Creates a rules assembly
 		/// </summary>
-		/// <param name="RootDirectories">The root directories to create rules for</param>
-		/// <param name="AssemblyPrefix">A prefix for the assembly file name</param>
-		/// <param name="Plugins">List of plugins to include in this assembly</param>
+		/// <param name="rootDirectories">The root directories to create rules for</param>
+		/// <param name="assemblyPrefix">A prefix for the assembly file name</param>
+		/// <param name="plugins">List of plugins to include in this assembly</param>
 		/// <param name="bReadOnly">Whether the assembly should be marked as installed</param>
 		/// <param name="bSkipCompile">Whether to skip compilation for this assembly</param>
 		/// <param name="bForceCompile">Whether to always compile this assembly</param>
-		/// <param name="Parent">The parent rules assembly</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="parent">The parent rules assembly</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>New rules assembly</returns>
-		private static RulesAssembly CreateEngineRulesAssemblyInternal(List<DirectoryReference> RootDirectories, string AssemblyPrefix, IReadOnlyList<PluginInfo> Plugins, bool bReadOnly, bool bSkipCompile, bool bForceCompile, RulesAssembly? Parent, ILogger Logger)
+		private static RulesAssembly CreateEngineRulesAssemblyInternal(List<DirectoryReference> rootDirectories, string assemblyPrefix, IReadOnlyList<PluginInfo> plugins, bool bReadOnly, bool bSkipCompile, bool bForceCompile, RulesAssembly? parent, ILogger logger)
 		{
 			// Scope hierarchy
-			RulesScope Scope = new("Engine", null);
-			RulesScope PluginsScope = new("Engine Plugins", Scope);
-			RulesScope ProgramsScope = new("Engine Programs", PluginsScope);
+			RulesScope scope = new("Engine", null);
+			RulesScope pluginsScope = new("Engine Plugins", scope);
+			RulesScope programsScope = new("Engine Programs", pluginsScope);
 
 			// Find the shared modules, excluding the programs directory. These are used to create an assembly with the bContainsEngineModules flag set to true.
-			Dictionary<FileReference, ModuleRulesContext> ModuleFileToContext = [];
-			ModuleRulesContext DefaultModuleContext = new(Scope, RootDirectories[0]);
-			List<FileReference> ProgramTargetFiles = [];
+			Dictionary<FileReference, ModuleRulesContext> moduleFileToContext = [];
+			ModuleRulesContext defaultModuleContext = new(scope, rootDirectories[0]);
+			List<FileReference> programTargetFiles = [];
 
 			// We want to prefetch the directories in one call to make it go as wide as possible against filesystem
 			{
 				using TelemetrySpan fdt = UbtTracer.StartActiveSpan("EngineRulesFetchDirs");
 
 				List<DirectoryReference> populateDirs = [];
-				foreach (PluginInfo info in Plugins)
+				foreach (PluginInfo info in plugins)
 				{
 					populateDirs.Add(DirectoryReference.Combine(info.Directory, "Source"));
 					populateDirs.Add(DirectoryReference.Combine(info.Directory, "Tests"));
-					foreach (FileReference ChildFile in info.ChildFiles)
+					foreach (FileReference childFile in info.ChildFiles)
 					{
-						populateDirs.Add(DirectoryReference.Combine(ChildFile.Directory, "Source"));
-						populateDirs.Add(DirectoryReference.Combine(ChildFile.Directory, "Tests"));
+						populateDirs.Add(DirectoryReference.Combine(childFile.Directory, "Source"));
+						populateDirs.Add(DirectoryReference.Combine(childFile.Directory, "Tests"));
 					}
 				}
-				foreach (DirectoryReference RootDirectory in RootDirectories)
+				foreach (DirectoryReference rootDirectory in rootDirectories)
 				{
-					populateDirs.Add(DirectoryReference.Combine(RootDirectory, "Source"));
-					populateDirs.Add(DirectoryReference.Combine(RootDirectory, "Shaders"));
+					populateDirs.Add(DirectoryReference.Combine(rootDirectory, "Source"));
+					populateDirs.Add(DirectoryReference.Combine(rootDirectory, "Shaders"));
 				}
 				Rules.Populate(populateDirs);
 			}
 
-			foreach (DirectoryReference RootDirectory in RootDirectories)
+			foreach (DirectoryReference rootDirectory in rootDirectories)
 			{
 				using (UbtTracer.StartActiveSpan("Finding engine modules"))
 				{
-					static void AddEngineModuleRulesWithContext(DirectoryReference BaseDirectory, string SubDirectoryName, ModuleRulesContext BaseModuleContext, UHTModuleType? DefaultUHTModuleType, Dictionary<FileReference, ModuleRulesContext> ModuleFileToContext)
+					static void AddEngineModuleRulesWithContext(DirectoryReference baseDirectory, string subDirectoryName, ModuleRulesContext baseModuleContext, UHTModuleType? defaultUHTModuleType, Dictionary<FileReference, ModuleRulesContext> moduleFileToContext)
 					{
-						DirectoryReference Directory = DirectoryReference.Combine(BaseDirectory, SubDirectoryName);
-						if (DirectoryLookupCache.DirectoryExists(Directory))
+						DirectoryReference directory = DirectoryReference.Combine(baseDirectory, subDirectoryName);
+						if (DirectoryLookupCache.DirectoryExists(directory))
 						{
-							ModuleRulesContext ModuleContext = new(BaseModuleContext) { DefaultUHTModuleType = DefaultUHTModuleType, bCanHotReload = true };
+							ModuleRulesContext moduleContext = new(baseModuleContext) { DefaultUHTModuleType = defaultUHTModuleType, bCanHotReload = true };
 
-							IReadOnlyList<FileReference> RulesFiles = Rules.Get([Directory], Rules.RulesFileType.Module);
-							foreach (FileReference RulesFile in RulesFiles)
+							IReadOnlyList<FileReference> rulesFiles = Rules.Get([directory], Rules.RulesFileType.Module);
+							foreach (FileReference rulesFile in rulesFiles)
 							{
-								ModuleFileToContext[RulesFile] = ModuleContext;
+								moduleFileToContext[rulesFile] = moduleContext;
 							}
 						}
 					}
 
-					DirectoryReference SourceDirectory = DirectoryReference.Combine(RootDirectory, "Source");
+					DirectoryReference sourceDirectory = DirectoryReference.Combine(rootDirectory, "Source");
 
-					AddEngineModuleRulesWithContext(SourceDirectory, "Runtime", DefaultModuleContext, UHTModuleType.EngineRuntime, ModuleFileToContext);
-					AddEngineModuleRulesWithContext(SourceDirectory, "Developer", DefaultModuleContext, UHTModuleType.EngineDeveloper, ModuleFileToContext);
-					AddEngineModuleRulesWithContext(SourceDirectory, "Editor", DefaultModuleContext, UHTModuleType.EngineEditor, ModuleFileToContext);
-					AddEngineModuleRulesWithContext(SourceDirectory, "ThirdParty", DefaultModuleContext, UHTModuleType.EngineThirdParty, ModuleFileToContext);
-					AddEngineModuleRulesWithContext(RootDirectory, "Shaders", DefaultModuleContext, UHTModuleType.EngineThirdParty, ModuleFileToContext);
+					AddEngineModuleRulesWithContext(sourceDirectory, "Runtime", defaultModuleContext, UHTModuleType.EngineRuntime, moduleFileToContext);
+					AddEngineModuleRulesWithContext(sourceDirectory, "Developer", defaultModuleContext, UHTModuleType.EngineDeveloper, moduleFileToContext);
+					AddEngineModuleRulesWithContext(sourceDirectory, "Editor", defaultModuleContext, UHTModuleType.EngineEditor, moduleFileToContext);
+					AddEngineModuleRulesWithContext(sourceDirectory, "ThirdParty", defaultModuleContext, UHTModuleType.EngineThirdParty, moduleFileToContext);
+					AddEngineModuleRulesWithContext(rootDirectory, "Shaders", defaultModuleContext, UHTModuleType.EngineThirdParty, moduleFileToContext);
 				}
 			}
 
 			// Add all the plugin modules too (don't need to loop over RootDirectories since the plugins come in already found
 			using (UbtTracer.StartActiveSpan("Finding plugin modules"))
 			{
-				ModuleRulesContext PluginsModuleContext = new(PluginsScope, RootDirectories[0]);
-				PluginsModuleContext.bCanHotReload = true;
-				FindModuleRulesForPlugins(Plugins, PluginsModuleContext, ModuleFileToContext);
+				ModuleRulesContext pluginsModuleContext = new(pluginsScope, rootDirectories[0]);
+				pluginsModuleContext.bCanHotReload = true;
+				FindModuleRulesForPlugins(plugins, pluginsModuleContext, moduleFileToContext);
 				// Plugin test target rules only
-				FindTestRulesForPlugins(Plugins, PluginsModuleContext, ModuleFileToContext, ProgramTargetFiles);
+				FindTestRulesForPlugins(plugins, pluginsModuleContext, moduleFileToContext, programTargetFiles);
 			}
 
 			// Create the assembly
 			using TelemetrySpan erat = UbtTracer.StartActiveSpan("EngineRulesAssembly");
-			DirectoryReference AssemblyDir = RootDirectories[0];
-			FileReference EngineAssemblyFileName = FileReference.Combine(AssemblyDir, "Intermediate", "Build", "BuildRules", AssemblyPrefix + "Rules" + FrameworkAssemblyExtension);
-			RulesAssembly EngineAssembly = new(Scope, RootDirectories, Plugins, ModuleFileToContext, [], EngineAssemblyFileName, bContainsEngineModules: true, DefaultBuildSettings: DefaultEngineBuildSettingsVersion, bReadOnly: bReadOnly, bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, Parent: Parent, Logger: Logger);
+			DirectoryReference assemblyDir = rootDirectories[0];
+			FileReference engineAssemblyFileName = FileReference.Combine(assemblyDir, "Intermediate", "Build", "BuildRules", assemblyPrefix + "Rules" + FrameworkAssemblyExtension);
+			RulesAssembly engineAssembly = new(scope, rootDirectories, plugins, moduleFileToContext, [], engineAssemblyFileName, bContainsEngineModules: true, defaultBuildSettings: DefaultEngineBuildSettingsVersion, bReadOnly: bReadOnly, bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, parent: parent, logger: logger);
 			erat.End();
 
 			using TelemetrySpan prat = UbtTracer.StartActiveSpan("ProgramRulesAssembly");
-			Dictionary<FileReference, ModuleRulesContext> ProgramModuleFiles = [];
-			foreach (DirectoryReference RootDirectory in RootDirectories)
+			Dictionary<FileReference, ModuleRulesContext> programModuleFiles = [];
+			foreach (DirectoryReference rootDirectory in rootDirectories)
 			{
-				DirectoryReference SourceDirectory = DirectoryReference.Combine(RootDirectory, "Source");
-				DirectoryReference ProgramsDirectory = DirectoryReference.Combine(SourceDirectory, "Programs");
+				DirectoryReference sourceDirectory = DirectoryReference.Combine(rootDirectory, "Source");
+				DirectoryReference programsDirectory = DirectoryReference.Combine(sourceDirectory, "Programs");
 
 				// Also create a scope for them, and update the UHT module type
-				ModuleRulesContext ProgramsModuleContext = new(ProgramsScope, RootDirectory);
-				ProgramsModuleContext.DefaultUHTModuleType = UHTModuleType.Program;
+				ModuleRulesContext programsModuleContext = new(programsScope, rootDirectory);
+				programsModuleContext.DefaultUHTModuleType = UHTModuleType.Program;
 
 				using (UbtTracer.StartActiveSpan("Finding program modules"))
 				{
 					// Find all the rules files
-					AddModuleRulesWithContext(ProgramsDirectory, ProgramsModuleContext, ProgramModuleFiles);
+					AddModuleRulesWithContext(programsDirectory, programsModuleContext, programModuleFiles);
 				}
 
 				using (UbtTracer.StartActiveSpan("Finding program targets"))
 				{
-					ProgramTargetFiles.AddRange(Rules.Get([SourceDirectory], Rules.RulesFileType.Target));
+					programTargetFiles.AddRange(Rules.Get([sourceDirectory], Rules.RulesFileType.Target));
 				}
 			}
 
 			// Create a path to the assembly that we'll either load or compile
-			FileReference ProgramAssemblyFileName = FileReference.Combine(AssemblyDir, "Intermediate", "Build", "BuildRules", AssemblyPrefix + "ProgramRules" + FrameworkAssemblyExtension);
-			RulesAssembly ProgramAssembly = new(ProgramsScope, RootDirectories, new List<PluginInfo>().AsReadOnly(), ProgramModuleFiles, ProgramTargetFiles, ProgramAssemblyFileName, bContainsEngineModules: false, DefaultBuildSettings: DefaultEngineBuildSettingsVersion, bReadOnly: bReadOnly, bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, Parent: EngineAssembly, Logger: Logger);
+			FileReference programAssemblyFileName = FileReference.Combine(assemblyDir, "Intermediate", "Build", "BuildRules", assemblyPrefix + "ProgramRules" + FrameworkAssemblyExtension);
+			RulesAssembly programAssembly = new(programsScope, rootDirectories, new List<PluginInfo>().AsReadOnly(), programModuleFiles, programTargetFiles, programAssemblyFileName, bContainsEngineModules: false, defaultBuildSettings: DefaultEngineBuildSettingsVersion, bReadOnly: bReadOnly, bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, parent: engineAssembly, logger: logger);
 
 			// Return the combined assembly
-			return ProgramAssembly;
+			return programAssembly;
 		}
 
 		/// <summary>
 		/// Creates a rules assembly
 		/// </summary>
-		/// <param name="Plugins">List of plugins to include in this assembly</param>
+		/// <param name="plugins">List of plugins to include in this assembly</param>
 		/// <param name="bReadOnly">Whether the assembly should be marked as installed</param>
 		/// <param name="bSkipCompile">Whether to skip compilation for this assembly</param>
 		/// <param name="bForceCompile">Whether to always compile this assembly</param>
-		/// <param name="Parent">The parent rules assembly</param>
-		/// <param name="Logger"></param>
+		/// <param name="parent">The parent rules assembly</param>
+		/// <param name="logger"></param>
 		/// <returns>New rules assembly</returns>
-		private static RulesAssembly CreateMarketplaceRulesAssembly(IReadOnlyList<PluginInfo> Plugins, bool bReadOnly, bool bSkipCompile, bool bForceCompile, RulesAssembly Parent, ILogger Logger)
+		private static RulesAssembly CreateMarketplaceRulesAssembly(IReadOnlyList<PluginInfo> plugins, bool bReadOnly, bool bSkipCompile, bool bForceCompile, RulesAssembly parent, ILogger logger)
 		{
-			RulesScope MarketplaceScope = new("Marketplace", Parent.Scope);
+			RulesScope marketplaceScope = new("Marketplace", parent._scope);
 
 			// We want to prefetch the directories in one call to make it go as wide as possible against filesystem
 			{
 				List<DirectoryReference> populateDirs = [];
-				foreach (PluginInfo info in Plugins)
+				foreach (PluginInfo info in plugins)
 				{
 					populateDirs.Add(DirectoryReference.Combine(info.Directory, "Source"));
 					populateDirs.Add(DirectoryReference.Combine(info.Directory, "Tests"));
-					foreach (FileReference ChildFile in info.ChildFiles)
+					foreach (FileReference childFile in info.ChildFiles)
 					{
-						populateDirs.Add(DirectoryReference.Combine(ChildFile.Directory, "Source"));
-						populateDirs.Add(DirectoryReference.Combine(ChildFile.Directory, "Tests"));
+						populateDirs.Add(DirectoryReference.Combine(childFile.Directory, "Source"));
+						populateDirs.Add(DirectoryReference.Combine(childFile.Directory, "Tests"));
 					}
 				}
 				Rules.Populate(populateDirs);
 			}
 
 			// Add all the plugin modules too (don't need to loop over RootDirectories since the plugins come in already found
-			Dictionary<FileReference, ModuleRulesContext> ModuleFileToContext = [];
+			Dictionary<FileReference, ModuleRulesContext> moduleFileToContext = [];
 			using (UbtTracer.StartActiveSpan("Finding marketplace plugin modules"))
 			{
-				ModuleRulesContext PluginsModuleContext = new(MarketplaceScope, Unreal.EngineDirectory);
-				FindModuleRulesForPlugins(Plugins, PluginsModuleContext, ModuleFileToContext);
+				ModuleRulesContext pluginsModuleContext = new(marketplaceScope, Unreal.EngineDirectory);
+				FindModuleRulesForPlugins(plugins, pluginsModuleContext, moduleFileToContext);
 			}
 
 			// Create the assembly
-			FileReference AssemblyFileName = FileReference.Combine(Unreal.WritableEngineDirectory, "Intermediate", "Build", "BuildRules", "MarketplaceRules.dll");
-			return new RulesAssembly(MarketplaceScope, [DirectoryReference.Combine(Unreal.EngineDirectory, "Plugins", "Marketplace")], Plugins, ModuleFileToContext, [], AssemblyFileName, bContainsEngineModules: true, DefaultBuildSettings: null, bReadOnly: bReadOnly, bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, Parent: Parent, Logger: Logger);
+			FileReference assemblyFileName = FileReference.Combine(Unreal.WritableEngineDirectory, "Intermediate", "Build", "BuildRules", "MarketplaceRules.dll");
+			return new RulesAssembly(marketplaceScope, [DirectoryReference.Combine(Unreal.EngineDirectory, "Plugins", "Marketplace")], plugins, moduleFileToContext, [], assemblyFileName, bContainsEngineModules: true, defaultBuildSettings: null, bReadOnly: bReadOnly, bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, parent: parent, logger: logger);
 		}
 
 		/// <summary>
@@ -279,118 +279,118 @@ namespace UnrealBuildTool
 		public static RulesAssembly CreateProjectRulesAssembly(FileReference ProjectFileName, bool bUsePrecompiled, bool bSkipCompile, bool bForceCompile, ILogger Logger)
 		{
 			// Check if there's an existing assembly for this project
-			return LoadedAssemblyMap.GetOrAdd(ProjectFileName, new Lazy<RulesAssembly>(() =>
+			return s_loadedAssemblyMap.GetOrAdd(ProjectFileName, new Lazy<RulesAssembly>(() =>
 			{
 				// Prevent multiple conflicting processes building rules assembly at the same time
 				using IDisposable _ = SingleInstanceMutex.Acquire(GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_CreateTargetRulesAssembly", ProjectFileName));
 
 				Logger.LogTrace("Creating project rules assembly for {Project}...", ProjectFileName);
 
-				ProjectDescriptor Project = ProjectDescriptor.FromFile(ProjectFileName);
+				ProjectDescriptor project = ProjectDescriptor.FromFile(ProjectFileName);
 
 				// Create the parent assembly
-				RulesAssembly Parent = CreateEngineRulesAssembly(bUsePrecompiled, bSkipCompile, bForceCompile, Logger);
+				RulesAssembly parent = CreateEngineRulesAssembly(bUsePrecompiled, bSkipCompile, bForceCompile, Logger);
 
 				using TelemetrySpan ite = UbtTracer.StartActiveSpan("ProjectRulesAssembly");
 
-				DirectoryReference MainProjectDirectory = ProjectFileName.Directory;
+				DirectoryReference mainProjectDirectory = ProjectFileName.Directory;
 				//DirectoryReference MainProjectSourceDirectory = DirectoryReference.Combine(MainProjectDirectory, "Source");
 
 				// Create a scope for things in this assembly
-				RulesScope Scope = new("Project", Parent.Scope);
+				RulesScope scope = new("Project", parent._scope);
 
 				// Create a new context for modules created by this assembly
-				ModuleRulesContext DefaultModuleContext = new(Scope, MainProjectDirectory);
-				DefaultModuleContext.bCanBuildDebugGame = true;
-				DefaultModuleContext.bCanHotReload = true;
-				DefaultModuleContext.bClassifyAsGameModuleForUHT = true;
-				DefaultModuleContext.bCanUseForSharedPCH = false;
+				ModuleRulesContext defaultModuleContext = new(scope, mainProjectDirectory);
+				defaultModuleContext.bCanBuildDebugGame = true;
+				defaultModuleContext.bCanHotReload = true;
+				defaultModuleContext.bClassifyAsGameModuleForUHT = true;
+				defaultModuleContext.bCanUseForSharedPCH = false;
 
 				// gather modules from project and platforms
-				Dictionary<FileReference, ModuleRulesContext> ModuleFiles = [];
-				List<FileReference> TargetFiles = [];
+				Dictionary<FileReference, ModuleRulesContext> moduleFiles = [];
+				List<FileReference> targetFiles = [];
 
 				// Find all the project directories
-				List<DirectoryReference> ProjectDirectories = Unreal.GetExtensionDirs(ProjectFileName.Directory);
-				if (Project.AdditionalRootDirectories != null)
+				List<DirectoryReference> projectDirectories = Unreal.GetExtensionDirs(ProjectFileName.Directory);
+				if (project.AdditionalRootDirectories != null)
 				{
-					ProjectDirectories.AddRange(Project.AdditionalRootDirectories);
+					projectDirectories.AddRange(project.AdditionalRootDirectories);
 				}
 
 				// Find all the project plugins
-				List<PluginInfo> ProjectPlugins = [.. Plugins.ReadProjectPlugins(MainProjectDirectory)];
+				List<PluginInfo> projectPlugins = [.. Plugins.ReadProjectPlugins(mainProjectDirectory)];
 
 				// Add the project's additional plugin directories plugins too
-				if (Project.AdditionalPluginDirectories != null)
+				if (project.AdditionalPluginDirectories != null)
 				{
-					foreach (DirectoryReference AdditionalPluginDirectory in Project.AdditionalPluginDirectories)
+					foreach (DirectoryReference additionalPluginDirectory in project.AdditionalPluginDirectories)
 					{
-						ProjectPlugins.AddRange(Plugins.ReadAdditionalPlugins(AdditionalPluginDirectory, Logger));
+						projectPlugins.AddRange(Plugins.ReadAdditionalPlugins(additionalPluginDirectory, Logger));
 					}
 				}
 
 				// We want to prefetch the directories in one call to make it go as wide as possible against filesystem
 				{
 					List<DirectoryReference> populateDirs = [];
-					foreach (PluginInfo info in ProjectPlugins)
+					foreach (PluginInfo info in projectPlugins)
 					{
 						populateDirs.Add(DirectoryReference.Combine(info.Directory, "Source"));
 						populateDirs.Add(DirectoryReference.Combine(info.Directory, "Tests"));
-						foreach (FileReference ChildFile in info.ChildFiles)
+						foreach (FileReference childFile in info.ChildFiles)
 						{
-							populateDirs.Add(DirectoryReference.Combine(ChildFile.Directory, "Source"));
-							populateDirs.Add(DirectoryReference.Combine(ChildFile.Directory, "Tests"));
+							populateDirs.Add(DirectoryReference.Combine(childFile.Directory, "Source"));
+							populateDirs.Add(DirectoryReference.Combine(childFile.Directory, "Tests"));
 						}
 					}
-					foreach (DirectoryReference RootDirectory in ProjectDirectories)
+					foreach (DirectoryReference rootDirectory in projectDirectories)
 					{
-						populateDirs.Add(DirectoryReference.Combine(RootDirectory, "Source"));
-						populateDirs.Add(DirectoryReference.Combine(RootDirectory, "Intermediate", "Source"));
+						populateDirs.Add(DirectoryReference.Combine(rootDirectory, "Source"));
+						populateDirs.Add(DirectoryReference.Combine(rootDirectory, "Intermediate", "Source"));
 					}
 					Rules.Populate(populateDirs);
 				}
 
 				// Find all the rules/plugins under the project source directories
-				foreach (DirectoryReference ProjectDirectory in ProjectDirectories)
+				foreach (DirectoryReference projectDirectory in projectDirectories)
 				{
-					DirectoryReference ProjectSourceDirectory = DirectoryReference.Combine(ProjectDirectory, "Source");
-					AddModuleRulesWithContext(ProjectSourceDirectory, DefaultModuleContext, ModuleFiles);
-					TargetFiles.AddRange(Rules.Get([ProjectSourceDirectory], Rules.RulesFileType.Target));
+					DirectoryReference projectSourceDirectory = DirectoryReference.Combine(projectDirectory, "Source");
+					AddModuleRulesWithContext(projectSourceDirectory, defaultModuleContext, moduleFiles);
+					targetFiles.AddRange(Rules.Get([projectSourceDirectory], Rules.RulesFileType.Target));
 				}
 
-				Logger.LogTrace(" Found {Count} Plugins:", ProjectPlugins.Count);
-				ProjectPlugins.ForEach(x => { Logger.LogTrace("  {Plugin}", x.File); });
+				Logger.LogTrace(" Found {Count} Plugins:", projectPlugins.Count);
+				projectPlugins.ForEach(x => { Logger.LogTrace("  {Plugin}", x.File); });
 
 				// Find all the plugin module rules as well as plugin test target and module rules
-				FindModuleRulesForPlugins(ProjectPlugins, DefaultModuleContext, ModuleFiles);
-				FindTestRulesForPlugins(ProjectPlugins, DefaultModuleContext, ModuleFiles, TargetFiles);
+				FindModuleRulesForPlugins(projectPlugins, defaultModuleContext, moduleFiles);
+				FindTestRulesForPlugins(projectPlugins, defaultModuleContext, moduleFiles, targetFiles);
 
-				Logger.LogTrace(" Found {Count} Modules:", ModuleFiles.Count);
-				foreach (KeyValuePair<FileReference, ModuleRulesContext> Item in ModuleFiles)
+				Logger.LogTrace(" Found {Count} Modules:", moduleFiles.Count);
+				foreach (KeyValuePair<FileReference, ModuleRulesContext> item in moduleFiles)
 				{
-					Logger.LogTrace("  {Module}", Item.Key);
+					Logger.LogTrace("  {Module}", item.Key);
 				}
 
 				// Add the games project's intermediate source folder
-				DirectoryReference ProjectIntermediateSourceDirectory = DirectoryReference.Combine(MainProjectDirectory, "Intermediate", "Source");
-				if (DirectoryReference.Exists(ProjectIntermediateSourceDirectory))
+				DirectoryReference projectIntermediateSourceDirectory = DirectoryReference.Combine(mainProjectDirectory, "Intermediate", "Source");
+				if (DirectoryReference.Exists(projectIntermediateSourceDirectory))
 				{
-					AddModuleRulesWithContext(ProjectIntermediateSourceDirectory, DefaultModuleContext, ModuleFiles);
-					TargetFiles.AddRange(Rules.Get([ProjectIntermediateSourceDirectory], Rules.RulesFileType.Target));
+					AddModuleRulesWithContext(projectIntermediateSourceDirectory, defaultModuleContext, moduleFiles);
+					targetFiles.AddRange(Rules.Get([projectIntermediateSourceDirectory], Rules.RulesFileType.Target));
 				}
 
-				RulesAssembly ProjectRulesAssembly;
+				RulesAssembly projectRulesAssembly;
 				// Compile the assembly. If there are no module or target files, just use the parent assembly.
-				FileReference AssemblyFileName = FileReference.Combine(MainProjectDirectory, "Intermediate", "Build", "BuildRules", ProjectFileName.GetFileNameWithoutExtension() + "ModuleRules" + FrameworkAssemblyExtension);
-				if (ModuleFiles.Count == 0 && TargetFiles.Count == 0 && ProjectPlugins.Count == 0)
+				FileReference assemblyFileName = FileReference.Combine(mainProjectDirectory, "Intermediate", "Build", "BuildRules", ProjectFileName.GetFileNameWithoutExtension() + "ModuleRules" + FrameworkAssemblyExtension);
+				if (moduleFiles.Count == 0 && targetFiles.Count == 0 && projectPlugins.Count == 0)
 				{
-					ProjectRulesAssembly = Parent;
+					projectRulesAssembly = parent;
 				}
 				else
 				{
-					ProjectRulesAssembly = new RulesAssembly(Scope, [MainProjectDirectory], ProjectPlugins, ModuleFiles, TargetFiles, AssemblyFileName, bContainsEngineModules: false, DefaultBuildSettings: null, bReadOnly: Unreal.IsProjectInstalled(), bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, Parent: Parent, Logger: Logger);
+					projectRulesAssembly = new RulesAssembly(scope, [mainProjectDirectory], projectPlugins, moduleFiles, targetFiles, assemblyFileName, bContainsEngineModules: false, defaultBuildSettings: null, bReadOnly: Unreal.IsProjectInstalled(), bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, parent: parent, logger: Logger);
 				}
-				return ProjectRulesAssembly;
+				return projectRulesAssembly;
 			})).Value;
 		}
 
@@ -408,7 +408,7 @@ namespace UnrealBuildTool
 		public static RulesAssembly CreatePluginRulesAssembly(FileReference PluginFileName, bool bSkipCompile, bool bForceCompile, RulesAssembly Parent, bool bBuildPluginAsLocal, bool bContainsEngineModules, ILogger Logger)
 		{
 			// Check if there's an existing assembly for this project
-			return LoadedAssemblyMap.GetOrAdd(PluginFileName, new Lazy<RulesAssembly>(() =>
+			return s_loadedAssemblyMap.GetOrAdd(PluginFileName, new Lazy<RulesAssembly>(() =>
 			{
 				// Prevent multiple conflicting processes building rules assembly at the same time
 				using IDisposable _ = SingleInstanceMutex.Acquire(GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_CreateTargetRulesAssembly", PluginFileName));
@@ -416,48 +416,48 @@ namespace UnrealBuildTool
 				Logger.LogTrace("Creating plugin rules assembly for {Plugin}...", PluginFileName);
 
 				// Find all the rules source files
-				Dictionary<FileReference, ModuleRulesContext> ModuleFiles = [];
-				List<FileReference> TargetFiles = [];
+				Dictionary<FileReference, ModuleRulesContext> moduleFiles = [];
+				List<FileReference> targetFiles = [];
 
 				// Create a list of plugins for this assembly. We need to override the parent plugin, if it exists, due to overriding the
 				// setting for bClassifyAsGameModuleForUHT below.
-				List<PluginInfo> ForeignPlugins = [];
+				List<PluginInfo> foreignPlugins = [];
 				if (!Parent.EnumeratePlugins().Any(x => x.ChoiceVersion != null && x.ChoiceVersion.File == PluginFileName && x.ChoiceVersion.Type == PluginType.Engine))
 				{
-					PluginInfo ForeignPluginInfo = new(PluginFileName, PluginType.External)
+					PluginInfo foreignPluginInfo = new(PluginFileName, PluginType.External)
 					{
 						bExplicitPluginTarget = true
 					};
-					ForeignPlugins.Add(ForeignPluginInfo);
+					foreignPlugins.Add(foreignPluginInfo);
 				}
 
-				Logger.LogTrace(" Found {Count} ForeignPlugins:", ForeignPlugins.Count);
-				ForeignPlugins.ForEach(x => { Logger.LogTrace("  {ForeignPlugin}", x.File); });
+				Logger.LogTrace(" Found {Count} ForeignPlugins:", foreignPlugins.Count);
+				foreignPlugins.ForEach(x => { Logger.LogTrace("  {ForeignPlugin}", x.File); });
 
 				// Create a new scope for the plugin. It should not reference anything else.
-				RulesScope Scope = new("Plugin", Parent.Scope);
+				RulesScope scope = new("Plugin", Parent._scope);
 
 				// Find all the modules
-				ModuleRulesContext PluginModuleContext = new(Scope, PluginFileName.Directory);
-				PluginModuleContext.bClassifyAsGameModuleForUHT = !bContainsEngineModules;
+				ModuleRulesContext pluginModuleContext = new(scope, PluginFileName.Directory);
+				pluginModuleContext.bClassifyAsGameModuleForUHT = !bContainsEngineModules;
 				if (bBuildPluginAsLocal)
 				{
-					PluginModuleContext.bCanBuildDebugGame = true;
-					PluginModuleContext.bCanHotReload = true;
-					PluginModuleContext.bClassifyAsGameModuleForUHT = true;
-					PluginModuleContext.bCanUseForSharedPCH = false;
+					pluginModuleContext.bCanBuildDebugGame = true;
+					pluginModuleContext.bCanHotReload = true;
+					pluginModuleContext.bClassifyAsGameModuleForUHT = true;
+					pluginModuleContext.bCanUseForSharedPCH = false;
 				}
-				FindModuleRulesForPlugins(ForeignPlugins, PluginModuleContext, ModuleFiles);
+				FindModuleRulesForPlugins(foreignPlugins, pluginModuleContext, moduleFiles);
 
-				Logger.LogTrace(" Found {Count} Modules:", ModuleFiles.Count);
-				foreach (KeyValuePair<FileReference, ModuleRulesContext> Item in ModuleFiles)
+				Logger.LogTrace(" Found {Count} Modules:", moduleFiles.Count);
+				foreach (KeyValuePair<FileReference, ModuleRulesContext> item in moduleFiles)
 				{
-					Logger.LogTrace("  {Module}", Item.Key);
+					Logger.LogTrace("  {Module}", item.Key);
 				}
 
 				// Compile the assembly
-				FileReference AssemblyFileName = FileReference.Combine(PluginFileName.Directory, "Intermediate", "Build", "BuildRules", Path.GetFileNameWithoutExtension(PluginFileName.FullName) + "ModuleRules" + FrameworkAssemblyExtension);
-				return new RulesAssembly(Scope, [PluginFileName.Directory], ForeignPlugins, ModuleFiles, TargetFiles, AssemblyFileName, bContainsEngineModules, DefaultBuildSettings: null, bReadOnly: false, bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, Parent: Parent, Logger: Logger);
+				FileReference assemblyFileName = FileReference.Combine(PluginFileName.Directory, "Intermediate", "Build", "BuildRules", Path.GetFileNameWithoutExtension(PluginFileName.FullName) + "ModuleRules" + FrameworkAssemblyExtension);
+				return new RulesAssembly(scope, [PluginFileName.Directory], foreignPlugins, moduleFiles, targetFiles, assemblyFileName, bContainsEngineModules, defaultBuildSettings: null, bReadOnly: false, bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, parent: Parent, logger: Logger);
 			})).Value;
 		}
 
@@ -475,73 +475,73 @@ namespace UnrealBuildTool
 		/// <returns>The compiled rules assembly</returns>
 		public static RulesAssembly CreateTargetRulesAssembly(FileReference? ProjectFile, string TargetName, bool bSkipRulesCompile, bool bForceRulesCompile, bool bUsePrecompiled, FileReference? ForeignPlugin, bool bBuildPluginAsLocal, ILogger Logger)
 		{
-			RulesAssembly RulesAssembly;
+			RulesAssembly rulesAssembly;
 			if (ProjectFile != null)
 			{
-				RulesAssembly = CreateProjectRulesAssembly(ProjectFile, bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, Logger);
+				rulesAssembly = CreateProjectRulesAssembly(ProjectFile, bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, Logger);
 			}
 			else
 			{
-				RulesAssembly = CreateEngineRulesAssembly(bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, Logger);
+				rulesAssembly = CreateEngineRulesAssembly(bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, Logger);
 			}
 			if (ForeignPlugin != null)
 			{
-				RulesAssembly = CreatePluginRulesAssembly(ForeignPlugin, bSkipRulesCompile, bForceRulesCompile, RulesAssembly, bBuildPluginAsLocal, true, Logger);
+				rulesAssembly = CreatePluginRulesAssembly(ForeignPlugin, bSkipRulesCompile, bForceRulesCompile, rulesAssembly, bBuildPluginAsLocal, true, Logger);
 			}
-			return RulesAssembly;
+			return rulesAssembly;
 		}
 
 		/// <summary>
 		/// Finds all the module rules for plugins under the given directory.
 		/// </summary>
-		/// <param name="Plugins">The list of plugins to search modules for</param>
-		/// <param name="DefaultContext">The default context for any files that are enumerated</param>
-		/// <param name="ModuleFileToContext">Dictionary which is filled with mappings from the module file to its corresponding context</param>
-		private static void FindModuleRulesForPlugins(IReadOnlyList<PluginInfo> Plugins, ModuleRulesContext DefaultContext, Dictionary<FileReference, ModuleRulesContext> ModuleFileToContext)
+		/// <param name="plugins">The list of plugins to search modules for</param>
+		/// <param name="defaultContext">The default context for any files that are enumerated</param>
+		/// <param name="moduleFileToContext">Dictionary which is filled with mappings from the module file to its corresponding context</param>
+		private static void FindModuleRulesForPlugins(IReadOnlyList<PluginInfo> plugins, ModuleRulesContext defaultContext, Dictionary<FileReference, ModuleRulesContext> moduleFileToContext)
 		{
-			foreach (PluginInfo Plugin in Plugins)
+			foreach (PluginInfo plugin in plugins)
 			{
-				FindModuleRulesForPluginInFolder(Plugin, "Source", DefaultContext, ModuleFileToContext);
+				FindModuleRulesForPluginInFolder(plugin, "Source", defaultContext, moduleFileToContext);
 			}
 		}
 
 		/// <summary>
 		/// Finds all the module and target rules for plugins' tests.
 		/// </summary>
-		/// <param name="Plugins">The list of plugins to search test rules for</param>
-		/// <param name="DefaultContext">The default context for any files that are enumerated</param>
-		/// <param name="ModuleFileToContext">Dictionary which is filled with mappings from the module file to its corresponding context</param>
-		/// <param name="TargetFiles">List of target files to add test target rules to</param>
-		private static void FindTestRulesForPlugins(IReadOnlyList<PluginInfo> Plugins, ModuleRulesContext DefaultContext, Dictionary<FileReference, ModuleRulesContext> ModuleFileToContext, List<FileReference> TargetFiles)
+		/// <param name="plugins">The list of plugins to search test rules for</param>
+		/// <param name="defaultContext">The default context for any files that are enumerated</param>
+		/// <param name="moduleFileToContext">Dictionary which is filled with mappings from the module file to its corresponding context</param>
+		/// <param name="targetFiles">List of target files to add test target rules to</param>
+		private static void FindTestRulesForPlugins(IReadOnlyList<PluginInfo> plugins, ModuleRulesContext defaultContext, Dictionary<FileReference, ModuleRulesContext> moduleFileToContext, List<FileReference> targetFiles)
 		{
-			foreach (PluginInfo Plugin in Plugins)
+			foreach (PluginInfo plugin in plugins)
 			{
-				FindModuleRulesForPluginInFolder(Plugin, "Tests", DefaultContext, ModuleFileToContext);
-				TargetFiles.AddRange(Rules.Get([DirectoryReference.Combine(Plugin.Directory, "Tests")], Rules.RulesFileType.Target));
+				FindModuleRulesForPluginInFolder(plugin, "Tests", defaultContext, moduleFileToContext);
+				targetFiles.AddRange(Rules.Get([DirectoryReference.Combine(plugin.Directory, "Tests")], Rules.RulesFileType.Target));
 			}
 		}
 
 		/// <summary>
 		/// Finds all the module rules for a given plugin in a specified folder.
 		/// </summary>
-		/// <param name="Plugin">The plugin to search module rules for</param>
-		/// <param name="Folder">The folder relative to the plugin root to look into, usually "Source" or "Tests"</param>
-		/// <param name="DefaultContext">The default context for any files that are enumerated</param>
-		/// <param name="ModuleFileToContext">Dictionary which is filled with mappings from the module file to its corresponding context</param>
-		private static void FindModuleRulesForPluginInFolder(PluginInfo Plugin, string Folder, ModuleRulesContext DefaultContext, Dictionary<FileReference, ModuleRulesContext> ModuleFileToContext)
+		/// <param name="plugin">The plugin to search module rules for</param>
+		/// <param name="folder">The folder relative to the plugin root to look into, usually "Source" or "Tests"</param>
+		/// <param name="defaultContext">The default context for any files that are enumerated</param>
+		/// <param name="moduleFileToContext">Dictionary which is filled with mappings from the module file to its corresponding context</param>
+		private static void FindModuleRulesForPluginInFolder(PluginInfo plugin, string folder, ModuleRulesContext defaultContext, Dictionary<FileReference, ModuleRulesContext> moduleFileToContext)
 		{
-			List<FileReference> PluginModuleFiles = [];
-			PluginModuleFiles.AddRange(Rules.Get([DirectoryReference.Combine(Plugin.Directory, Folder)], Rules.RulesFileType.Module));
-			foreach (FileReference ChildFile in Plugin.ChildFiles)
+			List<FileReference> pluginModuleFiles = [];
+			pluginModuleFiles.AddRange(Rules.Get([DirectoryReference.Combine(plugin.Directory, folder)], Rules.RulesFileType.Module));
+			foreach (FileReference childFile in plugin.ChildFiles)
 			{
-				PluginModuleFiles.AddRange(Rules.Get([DirectoryReference.Combine(ChildFile.Directory, Folder)], Rules.RulesFileType.Module));
+				pluginModuleFiles.AddRange(Rules.Get([DirectoryReference.Combine(childFile.Directory, folder)], Rules.RulesFileType.Module));
 			}
-			foreach (FileReference ModuleFile in PluginModuleFiles)
+			foreach (FileReference moduleFile in pluginModuleFiles)
 			{
-				ModuleRulesContext PluginContext = new(DefaultContext);
-				PluginContext.DefaultOutputBaseDir = Plugin.Directory;
-				PluginContext.Plugin = Plugin;
-				ModuleFileToContext[ModuleFile] = PluginContext;
+				ModuleRulesContext pluginContext = new(defaultContext);
+				pluginContext.DefaultOutputBaseDir = plugin.Directory;
+				pluginContext.Plugin = plugin;
+				moduleFileToContext[moduleFile] = pluginContext;
 			}
 		}
 
@@ -552,17 +552,17 @@ namespace UnrealBuildTool
 		/// <returns>The filename that declared the given type, or null</returns>
 		public static string? GetFileNameFromType(Type ExistingType)
 		{
-			FileReference? FileName;
-			if (EngineRulesAssembly != null && EngineRulesAssembly.TryGetFileNameFromType(ExistingType, out FileName))
+			FileReference? fileName;
+			if (s_engineRulesAssembly != null && s_engineRulesAssembly.TryGetFileNameFromType(ExistingType, out fileName))
 			{
-				return FileName.FullName;
+				return fileName.FullName;
 			}
 
-			foreach (Lazy<RulesAssembly> RulesAssembly in LoadedAssemblyMap.Values)
+			foreach (Lazy<RulesAssembly> rulesAssembly in s_loadedAssemblyMap.Values)
 			{
-				if (RulesAssembly.Value.TryGetFileNameFromType(ExistingType, out FileName))
+				if (rulesAssembly.Value.TryGetFileNameFromType(ExistingType, out fileName))
 				{
-					return FileName.FullName;
+					return fileName.FullName;
 				}
 			}
 			return null;

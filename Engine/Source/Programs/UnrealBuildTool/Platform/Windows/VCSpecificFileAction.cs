@@ -8,113 +8,113 @@ namespace UnrealBuildTool
 {
 	internal class VcSpecificFileAction : Action, ISpecificFileAction
 	{
-		readonly DirectoryReference SourceDir;
-		readonly DirectoryReference OutputDir;
-		readonly VCCompileAction BaseAction;
+		readonly DirectoryReference _sourceDir;
+		readonly DirectoryReference _outputDir;
+		readonly VCCompileAction _baseAction;
 
 		// TODO: Entire CppCompileEnvironment needs to be saved with BinaryArchiveWriter, some options may still be unused
-		readonly bool bPreprocessOnly;
-		readonly bool bWithAssembly;
+		readonly bool _bPreprocessOnly;
+		readonly bool _bWithAssembly;
 
-		readonly Dictionary<string, List<FileItem>> SingleFiles = [];
+		readonly Dictionary<string, List<FileItem>> _singleFiles = [];
 
-		internal VcSpecificFileAction(DirectoryReference Source, DirectoryReference Output, VCCompileAction Action, CppCompileEnvironment? CompileEnvironment = null) : base(ActionType.Compile)
+		internal VcSpecificFileAction(DirectoryReference source, DirectoryReference output, VCCompileAction action, CppCompileEnvironment? compileEnvironment = null) : base(ActionType.Compile)
 		{
-			SourceDir = Source;
-			OutputDir = Output;
-			BaseAction = Action;
-			bPreprocessOnly = CompileEnvironment?.bPreprocessOnly ?? false;
-			bWithAssembly = CompileEnvironment?.bWithAssembly ?? false;
+			_sourceDir = source;
+			_outputDir = output;
+			_baseAction = action;
+			_bPreprocessOnly = compileEnvironment?.bPreprocessOnly ?? false;
+			_bWithAssembly = compileEnvironment?.bWithAssembly ?? false;
 		}
 
-		public VcSpecificFileAction(BinaryArchiveReader Reader) : base(ActionType.Compile)
+		public VcSpecificFileAction(BinaryArchiveReader reader) : base(ActionType.Compile)
 		{
-			SourceDir = Reader.ReadCompactDirectoryReference();
-			OutputDir = Reader.ReadCompactDirectoryReference();
-			bPreprocessOnly = Reader.ReadBool();
-			bWithAssembly = Reader.ReadBool();
-			BaseAction = new VCCompileAction(Reader);
+			_sourceDir = reader.ReadCompactDirectoryReference();
+			_outputDir = reader.ReadCompactDirectoryReference();
+			_bPreprocessOnly = reader.ReadBool();
+			_bWithAssembly = reader.ReadBool();
+			_baseAction = new VCCompileAction(reader);
 		}
 
-		public new void Write(BinaryArchiveWriter Writer)
+		public new void Write(BinaryArchiveWriter writer)
 		{
-			Writer.WriteCompactDirectoryReference(SourceDir);
-			Writer.WriteCompactDirectoryReference(OutputDir);
-			Writer.WriteBool(bPreprocessOnly);
-			Writer.WriteBool(bWithAssembly);
-			BaseAction.Write(Writer);
+			writer.WriteCompactDirectoryReference(_sourceDir);
+			writer.WriteCompactDirectoryReference(_outputDir);
+			writer.WriteBool(_bPreprocessOnly);
+			writer.WriteBool(_bWithAssembly);
+			_baseAction.Write(writer);
 		}
 
-		public DirectoryReference RootDirectory => SourceDir;
+		public DirectoryReference RootDirectory => _sourceDir;
 
 		public IExternalAction? CreateAction(FileItem SourceFile, ILogger Logger)
 		{
-			DirectoryReference IntermediateDirectory = DirectoryReference.Combine(OutputDir, "SingleFile");
+			DirectoryReference intermediateDirectory = DirectoryReference.Combine(_outputDir, "SingleFile");
 			// Keep track of all specific files, so the output file can be renamed if there's a naming conflict
-			string Filename = SourceFile.Name;
-			if (!SingleFiles.ContainsKey(SourceFile.Name))
+			string filename = SourceFile.Name;
+			if (!_singleFiles.ContainsKey(SourceFile.Name))
 			{
-				SingleFiles[SourceFile.Name] = [];
+				_singleFiles[SourceFile.Name] = [];
 			}
 			else
 			{
-				Filename = $"{Path.GetFileNameWithoutExtension(SourceFile.Name)}{SingleFiles[Filename].Count}{Path.GetExtension(SourceFile.Name)}";
+				filename = $"{Path.GetFileNameWithoutExtension(SourceFile.Name)}{_singleFiles[filename].Count}{Path.GetExtension(SourceFile.Name)}";
 			}
-			SingleFiles[SourceFile.Name].Add(SourceFile);
+			_singleFiles[SourceFile.Name].Add(SourceFile);
 
 			if (!SourceFile.HasExtension(".cpp") && !SourceFile.HasExtension(".h"))
 			{
 				return null;
 			}
 
-			DirectoryReference.CreateDirectory(IntermediateDirectory);
-			VCCompileAction Action = new(BaseAction);
-			Action.ArtifactMode = ArtifactMode.None;
-			Action.SourceFile = SourceFile;
+			DirectoryReference.CreateDirectory(intermediateDirectory);
+			VCCompileAction action = new(_baseAction);
+			action.ArtifactMode = ArtifactMode.None;
+			action.SourceFile = SourceFile;
 			if (SourceFile.HasExtension(".h"))
 			{
-				if (BaseAction.CompilerType.IsClang())
+				if (_baseAction.CompilerType.IsClang())
 				{
-					ClangWarnings.GetHeaderDisabledWarnings(Action.Arguments);
+					ClangWarnings.GetHeaderDisabledWarnings(action.Arguments);
 				}
 
-				string IncludeFileString = SourceFile.AbsolutePath;
+				string includeFileString = SourceFile.AbsolutePath;
 				if (SourceFile.Location.IsUnderDirectory(Unreal.RootDirectory))
 				{
-					IncludeFileString = SourceFile.Location.MakeRelativeTo(Unreal.EngineSourceDirectory);
+					includeFileString = SourceFile.Location.MakeRelativeTo(Unreal.EngineSourceDirectory);
 				}
 
-				List<string> GeneratedHeaderCppContents = UEBuildModuleCPP.GenerateHeaderCpp(SourceFile.Name, IncludeFileString);
-				Action.SourceFile = FileItem.GetItemByFileReference(FileReference.Combine(IntermediateDirectory, $"{SourceFile.Name}.cpp"));
-				File.WriteAllLines(Action.SourceFile.FullName, GeneratedHeaderCppContents);
+				List<string> generatedHeaderCppContents = UEBuildModuleCPP.GenerateHeaderCpp(SourceFile.Name, includeFileString);
+				action.SourceFile = FileItem.GetItemByFileReference(FileReference.Combine(intermediateDirectory, $"{SourceFile.Name}.cpp"));
+				File.WriteAllLines(action.SourceFile.FullName, generatedHeaderCppContents);
 			}
 			
-			if (bPreprocessOnly)
+			if (_bPreprocessOnly)
 			{
-				Action.PreprocessedFile = FileItem.GetItemByFileReference(FileReference.Combine(IntermediateDirectory, $"{Filename}.i"));
+				action.PreprocessedFile = FileItem.GetItemByFileReference(FileReference.Combine(intermediateDirectory, $"{filename}.i"));
 			}
 			else
 			{
-				Action.ObjectFile = FileItem.GetItemByFileReference(FileReference.Combine(IntermediateDirectory, $"{Filename}.obj"));
-				if (BaseAction.CompilerType.IsMSVC() && bWithAssembly)
+				action.ObjectFile = FileItem.GetItemByFileReference(FileReference.Combine(intermediateDirectory, $"{filename}.obj"));
+				if (_baseAction.CompilerType.IsMSVC() && _bWithAssembly)
 				{
-					Action.AssemblyFile = FileItem.GetItemByFileReference(FileReference.Combine(IntermediateDirectory, $"{Filename}.asm"));
+					action.AssemblyFile = FileItem.GetItemByFileReference(FileReference.Combine(intermediateDirectory, $"{filename}.asm"));
 				}
 			}
 
-			if (BaseAction.CompilerType.IsMSVC())
+			if (_baseAction.CompilerType.IsMSVC())
 			{
-				Action.DependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(IntermediateDirectory, $"{Filename}.dep.json"));
+				action.DependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(intermediateDirectory, $"{filename}.dep.json"));
 			}
-			else if (BaseAction.CompilerType.IsClang())
+			else if (_baseAction.CompilerType.IsClang())
 			{
-				Action.DependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(IntermediateDirectory, $"{Filename}.d"));
+				action.DependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(intermediateDirectory, $"{filename}.d"));
 			}
-			Action.ResponseFile = FileItem.GetItemByFileReference(FileReference.Combine(IntermediateDirectory, $"{Filename}.rsp"));
-			File.WriteAllLines(Action.ResponseFile.FullName, Action.GetCompilerArguments());
-			Action.Arguments.Clear();
+			action.ResponseFile = FileItem.GetItemByFileReference(FileReference.Combine(intermediateDirectory, $"{filename}.rsp"));
+			File.WriteAllLines(action.ResponseFile.FullName, action.GetCompilerArguments());
+			action.Arguments.Clear();
 
-			return Action;
+			return action;
 		}
 	}
 

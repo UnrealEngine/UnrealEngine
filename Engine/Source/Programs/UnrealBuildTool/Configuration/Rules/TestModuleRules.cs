@@ -13,10 +13,10 @@ namespace UnrealBuildTool
 	/// </summary>
 	public class TestModuleRules : ModuleRules
 	{
-		private static readonly XNamespace BuildGraphNamespace = XNamespace.Get("http://www.epicgames.com/BuildGraph");
-		private static readonly XNamespace SchemaInstance = XNamespace.Get("http://www.w3.org/2001/XMLSchema-instance");
-		private static readonly XNamespace SchemaLocation = XNamespace.Get("http://www.epicgames.com/BuildGraph ../../Build/Graph/Schema.xsd");
-		private static readonly List<string> RestrictedFoldersNonPlatform =
+		private static readonly XNamespace s_buildGraphNamespace = XNamespace.Get("http://www.epicgames.com/BuildGraph");
+		private static readonly XNamespace s_schemaInstance = XNamespace.Get("http://www.w3.org/2001/XMLSchema-instance");
+		private static readonly XNamespace s_schemaLocation = XNamespace.Get("http://www.epicgames.com/BuildGraph ../../Build/Graph/Schema.xsd");
+		private static readonly List<string> s_restrictedFoldersNonPlatform =
 		[
 			RestrictedFolder.LimitedAccess.ToString(),
 			RestrictedFolder.NotForLicensees.ToString(),
@@ -76,7 +76,7 @@ namespace UnrealBuildTool
 
 			Context = TestedModule.Context;
 
-			DirectoriesForModuleSubClasses = new Dictionary<Type, DirectoryReference>
+			_directoriesForModuleSubClasses = new Dictionary<Type, DirectoryReference>
 			{
 				{ typeof(TestModuleRules), Directory }
 			};
@@ -125,47 +125,47 @@ namespace UnrealBuildTool
 			PublicIncludePaths.AddRange(TestedModule.PublicIncludePaths);
 			PrivateIncludePaths.AddRange(TestedModule.PrivateIncludePaths);
 
-			DirectoriesForModuleSubClasses = new Dictionary<Type, DirectoryReference>
+			_directoriesForModuleSubClasses = new Dictionary<Type, DirectoryReference>
 			{
 				{ typeof(TestModuleRules), Directory }
 			};
 
 			// Tests can refer to tested module's Public and Private paths
-			string ModulePublicDir = Path.Combine(TestedModule.ModuleDirectory, "Public");
-			if (System.IO.Directory.Exists(ModulePublicDir))
+			string modulePublicDir = Path.Combine(TestedModule.ModuleDirectory, "Public");
+			if (System.IO.Directory.Exists(modulePublicDir))
 			{
-				PublicIncludePaths.Add(ModulePublicDir);
+				PublicIncludePaths.Add(modulePublicDir);
 			}
 
-			string ModulePrivateDir = Path.Combine(TestedModule.ModuleDirectory, "Private");
-			if (System.IO.Directory.Exists(ModulePrivateDir))
+			string modulePrivateDir = Path.Combine(TestedModule.ModuleDirectory, "Private");
+			if (System.IO.Directory.Exists(modulePrivateDir))
 			{
-				PrivateIncludePaths.Add(ModulePrivateDir);
+				PrivateIncludePaths.Add(modulePrivateDir);
 			}
 
-			string ModuleTestsDir = Path.Combine(TestedModule.ModuleDirectory, "Tests");
-			if (System.IO.Directory.Exists(ModuleTestsDir))
+			string moduleTestsDir = Path.Combine(TestedModule.ModuleDirectory, "Tests");
+			if (System.IO.Directory.Exists(moduleTestsDir))
 			{
-				PrivateIncludePaths.Add(ModuleTestsDir);
+				PrivateIncludePaths.Add(moduleTestsDir);
 			}
 
 			TestedModule.PrepareModuleForImplicitTests(this);
-			foreach (DirectoryReference AdditionalDir in ImplicitAdditionalDirectories)
+			foreach (DirectoryReference additionalDir in ImplicitAdditionalDirectories)
 			{
-				ConditionalAddModuleDirectory(AdditionalDir);
+				ConditionalAddModuleDirectory(additionalDir);
 			}
 
 			SetupCommonProperties(Target);
 		}
 
-		private void SetupCommonProperties(ReadOnlyTargetRules Target)
+		private void SetupCommonProperties(ReadOnlyTargetRules target)
 		{
 			bIsTestModuleOverride = true;
 
 			PCHUsage = PCHUsageMode.NoPCHs;
 			PrecompileForTargets = PrecompileTargetsType.None;
 
-			if (Target.Configuration == UnrealTargetConfiguration.Debug && Target.Platform == UnrealTargetPlatform.Linux)
+			if (target.Configuration == UnrealTargetConfiguration.Debug && target.Platform == UnrealTargetPlatform.Linux)
 			{
 				OptimizeCode = CodeOptimization.Never;
 			}
@@ -192,7 +192,7 @@ namespace UnrealBuildTool
 				PrivateDependencyModuleNames.Add("LowLevelTestsRunner");
 			}
 
-			if (Target.Platform == UnrealTargetPlatform.IOS || Target.Platform == UnrealTargetPlatform.TVOS)
+			if (target.Platform == UnrealTargetPlatform.IOS || target.Platform == UnrealTargetPlatform.TVOS)
 			{
 				// Fix missing frameworks from ApplicationCore
 
@@ -210,14 +210,14 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected void SetResourcesFolder(string ResourcesRelativeFolder)
 		{
-			AdditionalPropertiesForReceipt.RemoveAll(Prop => Prop.Name == "ResourcesFolder");
+			AdditionalPropertiesForReceipt.RemoveAll(prop => prop.Name == "ResourcesFolder");
 
-			foreach (DirectoryReference Directory in GetAllModuleDirectories())
+			foreach (DirectoryReference directory in GetAllModuleDirectories())
 			{
-				string TestResourcesDir = Path.Combine(Directory.FullName, ResourcesRelativeFolder);
-				if (System.IO.Directory.Exists(TestResourcesDir))
+				string testResourcesDir = Path.Combine(directory.FullName, ResourcesRelativeFolder);
+				if (System.IO.Directory.Exists(testResourcesDir))
 				{
-					AdditionalPropertiesForReceipt.Add("ResourcesFolder", TestResourcesDir);
+					AdditionalPropertiesForReceipt.Add("ResourcesFolder", testResourcesDir);
 				}
 			}
 		}
@@ -239,292 +239,292 @@ namespace UnrealBuildTool
 		/// Generates or updates metadata file for LowLevelTests.xml containing test flags: name, short name, target name, relative binaries path, supported platforms etc.
 		/// Called by RunUBT.bat -Mode=Test -GenerateMetadata
 		/// </summary>
-		private static void UpdateBuildGraphMetadata(Metadata TestMetadata, string ModuleDirectory, string ModuleName, ILogger Log)
+		private static void UpdateBuildGraphMetadata(Metadata testMetadata, string moduleDirectory, string moduleName, ILogger log)
 #pragma warning restore IDE0051
 		{
-			string BaseFolder = GetBaseFolder(ModuleDirectory);
+			string baseFolder = GetBaseFolder(moduleDirectory);
 
-			bool ModuleInRestrictedPath = IsRestrictedPath(ModuleDirectory);
+			bool moduleInRestrictedPath = IsRestrictedPath(moduleDirectory);
 
 			// All relevant properties
-			string TestTargetName = ModuleName ?? "Launch";
-			string TestBinariesPath = TryGetBinariesPath(ModuleDirectory);
+			string testTargetName = moduleName ?? "Launch";
+			string testBinariesPath = TryGetBinariesPath(moduleDirectory);
 
 			// Do not save full paths
-			if (Path.IsPathRooted(TestBinariesPath))
+			if (Path.IsPathRooted(testBinariesPath))
 			{
-				TestBinariesPath = Path.GetRelativePath(Unreal.RootDirectory.FullName, TestBinariesPath);
+				testBinariesPath = Path.GetRelativePath(Unreal.RootDirectory.FullName, testBinariesPath);
 			}
 
 			// Platform-specific configurations
-			string GeneratedPropertiesPlatformFile;
+			string generatedPropertiesPlatformFile;
 
-			string NonPublicPathPlatform;
+			string nonPublicPathPlatform;
 
-			Dictionary<string, XDocument> SaveAtEnd = [];
+			Dictionary<string, XDocument> saveAtEnd = [];
 
 			// Generate peroperty file for each supported platform
-			foreach (UnrealTargetPlatform ValidPlatform in TestMetadata.SupportedPlatforms)
+			foreach (UnrealTargetPlatform validPlatform in testMetadata.SupportedPlatforms)
 			{
-				bool IsRestrictedPlatformName = IsPlatformRestricted(ValidPlatform);
-				if (IsRestrictedPlatformName)
+				bool isRestrictedPlatformName = IsPlatformRestricted(validPlatform);
+				if (isRestrictedPlatformName)
 				{
-					NonPublicPathPlatform = Path.Combine(BaseFolder, "Restricted", "NotForLicensees", "Platforms", ValidPlatform.ToString(), "Build", "LowLevelTests", $"{TestMetadata.TestName}.xml");
+					nonPublicPathPlatform = Path.Combine(baseFolder, "Restricted", "NotForLicensees", "Platforms", validPlatform.ToString(), "Build", "LowLevelTests", $"{testMetadata.TestName}.xml");
 				}
 				else
 				{
-					NonPublicPathPlatform = Path.Combine(BaseFolder, "Restricted", "NotForLicensees", "Build", "LowLevelTests", $"{TestMetadata.TestName}.xml");
+					nonPublicPathPlatform = Path.Combine(baseFolder, "Restricted", "NotForLicensees", "Build", "LowLevelTests", $"{testMetadata.TestName}.xml");
 				}
 
-				if (ModuleInRestrictedPath)
+				if (moduleInRestrictedPath)
 				{
-					GeneratedPropertiesPlatformFile = NonPublicPathPlatform;
+					generatedPropertiesPlatformFile = nonPublicPathPlatform;
 				}
 				else
 				{
-					if (IsRestrictedPlatformName)
+					if (isRestrictedPlatformName)
 					{
-						GeneratedPropertiesPlatformFile = Path.Combine(BaseFolder, "Platforms", ValidPlatform.ToString(), "Build", "LowLevelTests", $"{TestMetadata.TestName}.xml");
+						generatedPropertiesPlatformFile = Path.Combine(baseFolder, "Platforms", validPlatform.ToString(), "Build", "LowLevelTests", $"{testMetadata.TestName}.xml");
 					}
 					else
 					{
-						GeneratedPropertiesPlatformFile = Path.Combine(BaseFolder, "Build", "LowLevelTests", $"{TestMetadata.TestName}.xml");
+						generatedPropertiesPlatformFile = Path.Combine(baseFolder, "Build", "LowLevelTests", $"{testMetadata.TestName}.xml");
 					}
 				}
 
-				if (!System.IO.File.Exists(GeneratedPropertiesPlatformFile))
+				if (!System.IO.File.Exists(generatedPropertiesPlatformFile))
 				{
-					string? DirGenPropsPlatforms = Path.GetDirectoryName(GeneratedPropertiesPlatformFile);
-					if (DirGenPropsPlatforms != null && !System.IO.Directory.Exists(DirGenPropsPlatforms))
+					string? dirGenPropsPlatforms = Path.GetDirectoryName(generatedPropertiesPlatformFile);
+					if (dirGenPropsPlatforms != null && !System.IO.Directory.Exists(dirGenPropsPlatforms))
 					{
-						System.IO.Directory.CreateDirectory(DirGenPropsPlatforms);
+						System.IO.Directory.CreateDirectory(dirGenPropsPlatforms);
 					}
-					using (FileStream FileStream = System.IO.File.Create(GeneratedPropertiesPlatformFile))
+					using (FileStream fileStream = System.IO.File.Create(generatedPropertiesPlatformFile))
 					{
-						new XDocument(new XElement(BuildGraphNamespace + "BuildGraph", new XAttribute(XNamespace.Xmlns + "xsi", SchemaInstance), new XAttribute(SchemaInstance + "schemaLocation", SchemaLocation))).Save(FileStream);
+						new XDocument(new XElement(s_buildGraphNamespace + "BuildGraph", new XAttribute(XNamespace.Xmlns + "xsi", s_schemaInstance), new XAttribute(s_schemaInstance + "schemaLocation", s_schemaLocation))).Save(fileStream);
 					}
 				}
 
-				MakeFileWriteable(GeneratedPropertiesPlatformFile);
-				XElement Root;
-				if (!SaveAtEnd.ContainsKey(GeneratedPropertiesPlatformFile))
+				MakeFileWriteable(generatedPropertiesPlatformFile);
+				XElement root;
+				if (!saveAtEnd.ContainsKey(generatedPropertiesPlatformFile))
 				{
-					XDocument XInitPlatformFile = XDocument.Load(GeneratedPropertiesPlatformFile);
+					XDocument xInitPlatformFile = XDocument.Load(generatedPropertiesPlatformFile);
 					// Any manually edited elements to keep
-					List<XElement> KeepElements = [.. XInitPlatformFile.Root!.Elements().Where(e => e.Attribute("Name").Value == $"{TestMetadata.TestName}AfterSteps")];
-					XInitPlatformFile.Root!.Elements().Remove();
-					foreach (XElement Element in KeepElements)
+					List<XElement> keepElements = [.. xInitPlatformFile.Root!.Elements().Where(e => e.Attribute("Name").Value == $"{testMetadata.TestName}AfterSteps")];
+					xInitPlatformFile.Root!.Elements().Remove();
+					foreach (XElement element in keepElements)
 					{
-						XInitPlatformFile.Root!.Add(Element);
+						xInitPlatformFile.Root!.Add(element);
 					}
-					SaveAtEnd.Add(GeneratedPropertiesPlatformFile, XInitPlatformFile);
+					saveAtEnd.Add(generatedPropertiesPlatformFile, xInitPlatformFile);
 				}
 
-				Root = SaveAtEnd[GeneratedPropertiesPlatformFile].Root!;
+				root = saveAtEnd[generatedPropertiesPlatformFile].Root!;
 
 				// Optional metadata, use Expand and set any non-default metadata
-				Dictionary<string, string> ExpandArguments = [];
+				Dictionary<string, string> expandArguments = [];
 
-				if (!IsRestrictedPlatformName)
+				if (!isRestrictedPlatformName)
 				{
-					InsertOrUpdateTestOption(Root, $"Run{TestMetadata.TestName}Tests", $"Run {TestMetadata.TestShortName} Tests", "");
-					InsertOrUpdateTestProperty(Root, $"TestNames", TestMetadata.TestName, true);
+					InsertOrUpdateTestOption(root, $"Run{testMetadata.TestName}Tests", $"Run {testMetadata.TestShortName} Tests", "");
+					InsertOrUpdateTestProperty(root, $"TestNames", testMetadata.TestName, true);
 				}
 
-				if (TestMetadata.Deactivated)
+				if (testMetadata.Deactivated)
 				{
-					ExpandArguments.Add("Deactivated", Convert.ToString(TestMetadata.Deactivated));
+					expandArguments.Add("Deactivated", Convert.ToString(testMetadata.Deactivated));
 				}
-				ExpandArguments.Add("TestName", Convert.ToString(TestMetadata.TestName));
-				ExpandArguments.Add("ShortName", Convert.ToString(TestMetadata.TestShortName));
-				if (TestMetadata.StagesWithProjectFile)
+				expandArguments.Add("TestName", Convert.ToString(testMetadata.TestName));
+				expandArguments.Add("ShortName", Convert.ToString(testMetadata.TestShortName));
+				if (testMetadata.StagesWithProjectFile)
 				{
-					ExpandArguments.Add("StagesWithProjectFile", Convert.ToString(TestMetadata.StagesWithProjectFile));
+					expandArguments.Add("StagesWithProjectFile", Convert.ToString(testMetadata.StagesWithProjectFile));
 				}
-				ExpandArguments.Add("TargetName", Convert.ToString(TestTargetName));
-				ExpandArguments.Add("BinaryRelativePath", Convert.ToString(TestBinariesPath));
-				string ReportTypeValue =
-					(ValidPlatform == UnrealTargetPlatform.IOS || ValidPlatform == UnrealTargetPlatform.TVOS || ValidPlatform == UnrealTargetPlatform.Android) ? "console" : TestMetadata.ReportType;
-				ExpandArguments.Add("ReportType", Convert.ToString(ReportTypeValue));
-				if (!String.IsNullOrEmpty(TestMetadata.GauntletArgs))
+				expandArguments.Add("TargetName", Convert.ToString(testTargetName));
+				expandArguments.Add("BinaryRelativePath", Convert.ToString(testBinariesPath));
+				string reportTypeValue =
+					(validPlatform == UnrealTargetPlatform.IOS || validPlatform == UnrealTargetPlatform.TVOS || validPlatform == UnrealTargetPlatform.Android) ? "console" : testMetadata.ReportType;
+				expandArguments.Add("ReportType", Convert.ToString(reportTypeValue));
+				if (!String.IsNullOrEmpty(testMetadata.GauntletArgs))
 				{
-					ExpandArguments.Add("GauntletArgs", Convert.ToString(TestMetadata.InitialExtraArgs) + Convert.ToString(TestMetadata.GauntletArgs));
+					expandArguments.Add("GauntletArgs", Convert.ToString(testMetadata.InitialExtraArgs) + Convert.ToString(testMetadata.GauntletArgs));
 				}
-				if(TestMetadata.PlatformGauntletArgs.ContainsKey(ValidPlatform))
+				if(testMetadata.PlatformGauntletArgs.ContainsKey(validPlatform))
 				{
-					ExpandArguments.Add("PlatformGauntletArgs", TestMetadata.PlatformGauntletArgs[ValidPlatform]);
+					expandArguments.Add("PlatformGauntletArgs", testMetadata.PlatformGauntletArgs[validPlatform]);
 				}
-				if (TestMetadata.ModularLinkingPlatforms.Contains(ValidPlatform))
+				if (testMetadata.ModularLinkingPlatforms.Contains(validPlatform))
 				{
-					ExpandArguments.Add("ModularLinking", Convert.ToString(true));
+					expandArguments.Add("ModularLinking", Convert.ToString(true));
 				}
-				if (!String.IsNullOrEmpty(TestMetadata.ExtraArgs))
+				if (!String.IsNullOrEmpty(testMetadata.ExtraArgs))
 				{
-					ExpandArguments.Add("ExtraArgs", Convert.ToString(TestMetadata.ExtraArgs));
+					expandArguments.Add("ExtraArgs", Convert.ToString(testMetadata.ExtraArgs));
 				}
-				if (TestMetadata.HasAfterSteps)
+				if (testMetadata.HasAfterSteps)
 				{
-					ExpandArguments.Add("HasAfterSteps", Convert.ToString(TestMetadata.HasAfterSteps));
+					expandArguments.Add("HasAfterSteps", Convert.ToString(testMetadata.HasAfterSteps));
 				}
-				if (!TestMetadata.UsesCatch2)
+				if (!testMetadata.UsesCatch2)
 				{
-					ExpandArguments.Add("UsesCatch2", Convert.ToString(TestMetadata.UsesCatch2));
+					expandArguments.Add("UsesCatch2", Convert.ToString(testMetadata.UsesCatch2));
 				}
-				string TagsValue = TestMetadata.PlatformTags.ContainsKey(ValidPlatform) ? TestMetadata.PlatformTags[ValidPlatform] : String.Empty;
-				if (!String.IsNullOrEmpty(TagsValue))
+				string tagsValue = testMetadata.PlatformTags.ContainsKey(validPlatform) ? testMetadata.PlatformTags[validPlatform] : String.Empty;
+				if (!String.IsNullOrEmpty(tagsValue))
 				{
-					ExpandArguments.Add("Tags", TagsValue);
+					expandArguments.Add("Tags", tagsValue);
 					
 				}
 
-				string ExtraCompilationArgsValue = TestMetadata.PlatformCompilationExtraArgs.ContainsKey(ValidPlatform) ? TestMetadata.PlatformCompilationExtraArgs[ValidPlatform] : String.Empty;
-				if (!String.IsNullOrEmpty (ExtraCompilationArgsValue))
+				string extraCompilationArgsValue = testMetadata.PlatformCompilationExtraArgs.ContainsKey(validPlatform) ? testMetadata.PlatformCompilationExtraArgs[validPlatform] : String.Empty;
+				if (!String.IsNullOrEmpty (extraCompilationArgsValue))
 				{
-					ExpandArguments.Add("ExtraCompilationArgs", ExtraCompilationArgsValue);
+					expandArguments.Add("ExtraCompilationArgs", extraCompilationArgsValue);
 				}
 
 				// By default all test supported platforms have run supported, generally only a few don't (e.g. iOS)
-				bool RunUnsupportedPlatform = TestMetadata.PlatformsRunUnsupported.Contains(ValidPlatform);
-				if (RunUnsupportedPlatform)
+				bool runUnsupportedPlatform = testMetadata.PlatformsRunUnsupported.Contains(validPlatform);
+				if (runUnsupportedPlatform)
 				{
-					ExpandArguments.Add("RunUnsupported", "True");
+					expandArguments.Add("RunUnsupported", "True");
 				}
 
-				string RunContainerizedValue = TestMetadata.PlatformRunContainerized.ContainsKey(ValidPlatform) ? "True" : "False";
-				if (RunContainerizedValue == "True")
+				string runContainerizedValue = testMetadata.PlatformRunContainerized.ContainsKey(validPlatform) ? "True" : "False";
+				if (runContainerizedValue == "True")
 				{
-					ExpandArguments.Add("RunContainerized", RunContainerizedValue);
+					expandArguments.Add("RunContainerized", runContainerizedValue);
 				}
 
-				AppendOrUpdateRunAllTestsNode(Root, "DeployAndTest", ValidPlatform.ToString(), ExpandArguments);
+				AppendOrUpdateRunAllTestsNode(root, "DeployAndTest", validPlatform.ToString(), expandArguments);
 
-				if (IsRestrictedPlatformName)
+				if (isRestrictedPlatformName)
 				{
 					// Create a General.xml file and add a TestPlatform* option
-					string RestrictedPlatformFolderPath = Path.GetDirectoryName(GeneratedPropertiesPlatformFile)!;
-					string RestrictedPlatformGeneral = Path.Combine(RestrictedPlatformFolderPath, "General.xml");
-					if (!System.IO.File.Exists(RestrictedPlatformGeneral))
+					string restrictedPlatformFolderPath = Path.GetDirectoryName(generatedPropertiesPlatformFile)!;
+					string restrictedPlatformGeneral = Path.Combine(restrictedPlatformFolderPath, "General.xml");
+					if (!System.IO.File.Exists(restrictedPlatformGeneral))
 					{
-						using (FileStream FileStream = System.IO.File.Create(RestrictedPlatformGeneral))
+						using (FileStream fileStream = System.IO.File.Create(restrictedPlatformGeneral))
 						{
-							Log.LogInformation("Saving general metadata to {File}", RestrictedPlatformGeneral);
-							XDocument GeneralProps = new(new XElement(BuildGraphNamespace + "BuildGraph", new XAttribute(XNamespace.Xmlns + "xsi", SchemaInstance), new XAttribute(SchemaInstance + "schemaLocation", SchemaLocation)));
-							InsertOrUpdateTestOption(GeneralProps.Root, $"TestPlatform{ValidPlatform}", $"Run tests on {ValidPlatform}", false.ToString());
-							GeneralProps.Save(FileStream);
+							log.LogInformation("Saving general metadata to {File}", restrictedPlatformGeneral);
+							XDocument generalProps = new(new XElement(s_buildGraphNamespace + "BuildGraph", new XAttribute(XNamespace.Xmlns + "xsi", s_schemaInstance), new XAttribute(s_schemaInstance + "schemaLocation", s_schemaLocation)));
+							InsertOrUpdateTestOption(generalProps.Root, $"TestPlatform{validPlatform}", $"Run tests on {validPlatform}", false.ToString());
+							generalProps.Save(fileStream);
 						}
 					}
 				}
 			}
 
-			foreach (KeyValuePair<string, XDocument> KVP in SaveAtEnd)
+			foreach (KeyValuePair<string, XDocument> kvp in saveAtEnd)
 			{
-				Log.LogInformation("Saving metadata to {File}", KVP.Key);
-				KVP.Value.Save(KVP.Key);
+				log.LogInformation("Saving metadata to {File}", kvp.Key);
+				kvp.Value.Save(kvp.Key);
 			}
 		}
 
-		private static string GetBaseFolder(string ModuleDirectory)
+		private static string GetBaseFolder(string moduleDirectory)
 		{
-			string RelativeModulePath = Path.GetRelativePath(Unreal.RootDirectory.FullName, ModuleDirectory);
-			string[] BreadCrumbs = RelativeModulePath.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries);
-			if (BreadCrumbs.Length > 0)
+			string relativeModulePath = Path.GetRelativePath(Unreal.RootDirectory.FullName, moduleDirectory);
+			string[] breadCrumbs = relativeModulePath.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries);
+			if (breadCrumbs.Length > 0)
 			{
-				return Path.Combine(Unreal.RootDirectory.FullName, BreadCrumbs[0]);
+				return Path.Combine(Unreal.RootDirectory.FullName, breadCrumbs[0]);
 			}
 			return Unreal.EngineDirectory.FullName;
 		}
 
-		private static bool IsPlatformRestricted(UnrealTargetPlatform Platform)
+		private static bool IsPlatformRestricted(UnrealTargetPlatform platform)
 		{
-			return RestrictedFolder.GetNames().Contains(Platform.ToString());
+			return RestrictedFolder.GetNames().Contains(platform.ToString());
 		}
 
-		private static bool IsRestrictedPath(string ModuleDirectory)
+		private static bool IsRestrictedPath(string moduleDirectory)
 		{
-			return ModuleDirectory.Split(['/', '\\']).Intersect(RestrictedFoldersNonPlatform).Any();
+			return moduleDirectory.Split(['/', '\\']).Intersect(s_restrictedFoldersNonPlatform).Any();
 		}
 
-		private static string TryGetBinariesPath(string ModuleDirectory)
+		private static string TryGetBinariesPath(string moduleDirectory)
 		{
-			int SourceFolderIndex = ModuleDirectory.IndexOf("Source", StringComparison.Ordinal);
-			if (SourceFolderIndex < 0)
+			int sourceFolderIndex = moduleDirectory.IndexOf("Source", StringComparison.Ordinal);
+			if (sourceFolderIndex < 0)
 			{
-				int PluginFolderIndex = ModuleDirectory.IndexOf("Plugins", StringComparison.Ordinal);
-				if (PluginFolderIndex >= 0)
+				int pluginFolderIndex = moduleDirectory.IndexOf("Plugins", StringComparison.Ordinal);
+				if (pluginFolderIndex >= 0)
 				{
-					return ModuleDirectory.Substring(0, PluginFolderIndex) + "Binaries";
+					return moduleDirectory.Substring(0, pluginFolderIndex) + "Binaries";
 				}
-				throw new Exception("Could not detect source folder path for module from directory " + ModuleDirectory);
+				throw new Exception("Could not detect source folder path for module from directory " + moduleDirectory);
 			}
-			return ModuleDirectory.Substring(0, SourceFolderIndex) + "Binaries";
+			return moduleDirectory.Substring(0, sourceFolderIndex) + "Binaries";
 		}
 
-		private static void AppendOrUpdateRunAllTestsNode(XElement Root, string MacroName, string Platform, Dictionary<string, string> ExpandArguments)
+		private static void AppendOrUpdateRunAllTestsNode(XElement root, string macroName, string platform, Dictionary<string, string> expandArguments)
 		{
-			XElement? ExtendNode = Root.Elements().Where(element => element.Name.LocalName == "Extend").FirstOrDefault();
-			if (ExtendNode == null)
+			XElement? extendNode = root.Elements().Where(element => element.Name.LocalName == "Extend").FirstOrDefault();
+			if (extendNode == null)
 			{
-				ExtendNode = new XElement(BuildGraphNamespace + "Extend");
-				ExtendNode.SetAttributeValue("Name", "RunAllTests");
-				Root.Add(ExtendNode);
+				extendNode = new XElement(s_buildGraphNamespace + "Extend");
+				extendNode.SetAttributeValue("Name", "RunAllTests");
+				root.Add(extendNode);
 			}
 			
-			XElement? ExpandNode = ExtendNode.Elements().Where(element => element.Attribute("Name").Value == MacroName && element.Attribute("Platform").Value == Platform).FirstOrDefault();
-			if (ExpandNode == null)
+			XElement? expandNode = extendNode.Elements().Where(element => element.Attribute("Name").Value == macroName && element.Attribute("Platform").Value == platform).FirstOrDefault();
+			if (expandNode == null)
 			{
-				ExpandNode = new XElement(BuildGraphNamespace + "Expand");
-				ExpandNode.SetAttributeValue("Name", MacroName);
-				ExpandNode.SetAttributeValue("Platform", Platform);
-				ExtendNode.Add(ExpandNode);
+				expandNode = new XElement(s_buildGraphNamespace + "Expand");
+				expandNode.SetAttributeValue("Name", macroName);
+				expandNode.SetAttributeValue("Platform", platform);
+				extendNode.Add(expandNode);
 			}
-			foreach (KeyValuePair<string, string> ArgumentAndValue in ExpandArguments)
+			foreach (KeyValuePair<string, string> argumentAndValue in expandArguments)
 			{
-				ExpandNode!.SetAttributeValue(ArgumentAndValue.Key, ArgumentAndValue.Value);
-			}
-		}
-
-		private static void InsertOrUpdateTestOption(XElement Root, string OptionName, string Description, string DefaultValue)
-		{
-			XElement? OptionElementWithName = Root.Elements(BuildGraphNamespace + "Option")
-				.Where(prop => prop.Attribute("Name").Value == OptionName).FirstOrDefault();
-			if (OptionElementWithName == null)
-			{
-				XElement ElementInsert = new(BuildGraphNamespace + "Option");
-				ElementInsert.SetAttributeValue("Name", OptionName);
-				ElementInsert.SetAttributeValue("DefaultValue", DefaultValue);
-				ElementInsert.SetAttributeValue("Description", Description);
-				Root.Add(ElementInsert);
-			}
-			else
-			{
-				OptionElementWithName.SetAttributeValue("Description", Description);
-				OptionElementWithName.SetAttributeValue("DefaultValue", DefaultValue);
+				expandNode!.SetAttributeValue(argumentAndValue.Key, argumentAndValue.Value);
 			}
 		}
 
-		private static void InsertOrUpdateTestProperty(XElement Root, string PropertyName, string PropertyValue, bool Append)
+		private static void InsertOrUpdateTestOption(XElement root, string optionName, string description, string defaultValue)
 		{
-			XElement? PropertyElementWithName = Root.Elements(BuildGraphNamespace + "Property")
-				.Where(prop => prop.Attribute("Name").Value == PropertyName).FirstOrDefault();
-			if (PropertyElementWithName == null)
+			XElement? optionElementWithName = root.Elements(s_buildGraphNamespace + "Option")
+				.Where(prop => prop.Attribute("Name").Value == optionName).FirstOrDefault();
+			if (optionElementWithName == null)
 			{
-				XElement ElementInsert = new(BuildGraphNamespace + "Property");
-				ElementInsert.SetAttributeValue("Name", PropertyName);
-				ElementInsert.SetAttributeValue("Value", !Append ? PropertyValue : $"$({PropertyName});{PropertyValue}");
-				Root.Add(ElementInsert);
+				XElement elementInsert = new(s_buildGraphNamespace + "Option");
+				elementInsert.SetAttributeValue("Name", optionName);
+				elementInsert.SetAttributeValue("DefaultValue", defaultValue);
+				elementInsert.SetAttributeValue("Description", description);
+				root.Add(elementInsert);
 			}
 			else
 			{
-				PropertyElementWithName.SetAttributeValue("Value", !Append ? PropertyValue : $"$({PropertyName});{PropertyValue}");
+				optionElementWithName.SetAttributeValue("Description", description);
+				optionElementWithName.SetAttributeValue("DefaultValue", defaultValue);
+			}
+		}
+
+		private static void InsertOrUpdateTestProperty(XElement root, string propertyName, string propertyValue, bool append)
+		{
+			XElement? propertyElementWithName = root.Elements(s_buildGraphNamespace + "Property")
+				.Where(prop => prop.Attribute("Name").Value == propertyName).FirstOrDefault();
+			if (propertyElementWithName == null)
+			{
+				XElement elementInsert = new(s_buildGraphNamespace + "Property");
+				elementInsert.SetAttributeValue("Name", propertyName);
+				elementInsert.SetAttributeValue("Value", !append ? propertyValue : $"$({propertyName});{propertyValue}");
+				root.Add(elementInsert);
+			}
+			else
+			{
+				propertyElementWithName.SetAttributeValue("Value", !append ? propertyValue : $"$({propertyName});{propertyValue}");
 			}
 		}
 
 #pragma warning restore 8604
 #pragma warning restore 8602
 
-		private static void MakeFileWriteable(string InFilePath)
+		private static void MakeFileWriteable(string inFilePath)
 		{
-			System.IO.File.SetAttributes(InFilePath, System.IO.File.GetAttributes(InFilePath) & ~FileAttributes.ReadOnly);
+			System.IO.File.SetAttributes(inFilePath, System.IO.File.GetAttributes(inFilePath) & ~FileAttributes.ReadOnly);
 		}
 
 #pragma warning disable CA1034 // Nested types should not be visible - preserve API of APIs exposed to Rules files
@@ -547,14 +547,14 @@ namespace UnrealBuildTool
 			public string TestShortName { get; set; }
 
 			// Default to JSON test data output
-			private string ReportTypePrivate = "testdata";
+			private string _reportTypePrivate = "testdata";
 			/// <summary>
 			/// Type of Catch2 report, defaults to console.
 			/// </summary>
 			public string ReportType
 			{
-				get => ReportTypePrivate;
-				set => ReportTypePrivate = value;
+				get => _reportTypePrivate;
+				set => _reportTypePrivate = value;
 			}
 
 			/// <summary>
@@ -594,14 +594,14 @@ namespace UnrealBuildTool
 			/// </summary>
 			public bool HasAfterSteps { get; set; }
 
-			private bool UsesCatch2Private = true;
+			private bool _usesCatch2Private = true;
 			/// <summary>
 			/// Test built with a frakework other than Catch2
 			/// </summary>
 			public bool UsesCatch2
 			{
-				get => UsesCatch2Private;
-				set => UsesCatch2Private = value;
+				get => _usesCatch2Private;
+				set => _usesCatch2Private = value;
 			}
 			
 

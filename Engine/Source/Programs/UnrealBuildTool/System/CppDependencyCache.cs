@@ -25,36 +25,36 @@ namespace UnrealBuildTool
 			public List<(string Name, string BMI)>? ImportedModules;
 			public List<FileItem> Files;
 
-			public DependencyInfo(long LastWriteTimeUtc, string? ProducedModule, List<(string, string)>? ImportedModules, List<FileItem> Files)
+			public DependencyInfo(long lastWriteTimeUtc, string? producedModule, List<(string, string)>? importedModules, List<FileItem> files)
 			{
-				this.LastWriteTimeUtc = LastWriteTimeUtc;
-				this.ProducedModule = ProducedModule;
-				this.ImportedModules = ImportedModules;
-				this.Files = Files;
+				LastWriteTimeUtc = lastWriteTimeUtc;
+				ProducedModule = producedModule;
+				ImportedModules = importedModules;
+				Files = files;
 			}
 
-			public static DependencyInfo Read(BinaryArchiveReader Reader)
+			public static DependencyInfo Read(BinaryArchiveReader reader)
 			{
-				long LastWriteTimeUtc = Reader.ReadLong();
-				string? ProducedModule = Reader.ReadString();
-				List<(string, string)>? ImportedModules = Reader.ReadList(() =>
+				long lastWriteTimeUtc = reader.ReadLong();
+				string? producedModule = reader.ReadString();
+				List<(string, string)>? importedModules = reader.ReadList(() =>
 				{
-					return (Reader.ReadString(), Reader.ReadString());
+					return (reader.ReadString(), reader.ReadString());
 				})!;
-				List<FileItem> Files = Reader.ReadList(() => Reader.ReadCompactFileItem())!;
-				return new DependencyInfo(LastWriteTimeUtc, ProducedModule, ImportedModules, Files);
+				List<FileItem> files = reader.ReadList(() => reader.ReadCompactFileItem())!;
+				return new DependencyInfo(lastWriteTimeUtc, producedModule, importedModules, files);
 			}
 
-			public void Write(BinaryArchiveWriter Writer)
+			public void Write(BinaryArchiveWriter writer)
 			{
-				Writer.WriteLong(LastWriteTimeUtc);
-				Writer.WriteString(ProducedModule);
-				Writer.WriteList(ImportedModules, (Module) =>
+				writer.WriteLong(LastWriteTimeUtc);
+				writer.WriteString(ProducedModule);
+				writer.WriteList(ImportedModules, (module) =>
 				{
-					Writer.WriteString(Module.Name);
-					Writer.WriteString(Module.BMI);
+					writer.WriteString(module.Name);
+					writer.WriteString(module.BMI);
 				});
-				Writer.WriteList<FileItem>(Files, File => Writer.WriteCompactFileItem(File));
+				writer.WriteList<FileItem>(Files, file => writer.WriteCompactFileItem(file));
 			}
 		}
 
@@ -88,40 +88,40 @@ namespace UnrealBuildTool
 			/// <summary>
 			/// Constructs a dependency cache. This method is private; call CppDependencyCache.Create() to create a cache hierarchy for a given project.
 			/// </summary>
-			/// <param name="Location">File to store the cache</param>
-			public CachePartition(FileReference Location)
+			/// <param name="location">File to store the cache</param>
+			public CachePartition(FileReference location)
 			{
-				this.Location = Location;
+				Location = location;
 			}
 
 			/// <summary>
 			/// Reads data for this dependency cache from disk
 			/// </summary>
-			public void Read(ILogger Logger)
+			public void Read(ILogger logger)
 			{
 				try
 				{
-					using (BinaryArchiveReader Reader = new(Location))
+					using (BinaryArchiveReader reader = new(Location))
 					{
-						int Version = Reader.ReadInt();
-						if (Version != CurrentVersion)
+						int version = reader.ReadInt();
+						if (version != CurrentVersion)
 						{
-							Logger.LogDebug("Unable to read dependency cache from {File}; version {Version} vs current {CurrentVersion}", Location, Version, CurrentVersion);
+							logger.LogDebug("Unable to read dependency cache from {File}; version {Version} vs current {CurrentVersion}", Location, version, CurrentVersion);
 							return;
 						}
 
-						int Count = Reader.ReadInt();
-						for (int Idx = 0; Idx < Count; Idx++)
+						int count = reader.ReadInt();
+						for (int idx = 0; idx < count; idx++)
 						{
-							FileItem File = Reader.ReadFileItem()!;
-							DependencyFileToInfo[File] = DependencyInfo.Read(Reader);
+							FileItem file = reader.ReadFileItem()!;
+							DependencyFileToInfo[file] = DependencyInfo.Read(reader);
 						}
 					}
 				}
-				catch (Exception Ex)
+				catch (Exception ex)
 				{
-					Logger.LogWarning("Unable to read {Location}. See log for additional information.", Location);
-					Logger.LogDebug("{Ex}", ExceptionUtils.FormatExceptionDetails(Ex));
+					logger.LogWarning("Unable to read {Location}. See log for additional information.", Location);
+					logger.LogDebug("{Ex}", ExceptionUtils.FormatExceptionDetails(ex));
 				}
 			}
 
@@ -131,17 +131,17 @@ namespace UnrealBuildTool
 			public void Write()
 			{
 				DirectoryReference.CreateDirectory(Location.Directory);
-				using (FileStream Stream = File.Open(Location.FullName, FileMode.Create, FileAccess.Write, FileShare.Read))
+				using (FileStream stream = File.Open(Location.FullName, FileMode.Create, FileAccess.Write, FileShare.Read))
 				{
-					using (BinaryArchiveWriter Writer = new(Stream))
+					using (BinaryArchiveWriter writer = new(stream))
 					{
-						Writer.WriteInt(CurrentVersion);
+						writer.WriteInt(CurrentVersion);
 
-						Writer.WriteInt(DependencyFileToInfo.Count);
-						foreach (KeyValuePair<FileItem, DependencyInfo> Pair in DependencyFileToInfo)
+						writer.WriteInt(DependencyFileToInfo.Count);
+						foreach (KeyValuePair<FileItem, DependencyInfo> pair in DependencyFileToInfo)
 						{
-							Writer.WriteFileItem(Pair.Key);
-							Pair.Value.Write(Writer);
+							writer.WriteFileItem(pair.Key);
+							pair.Value.Write(writer);
 						}
 					}
 				}
@@ -152,19 +152,19 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// List of partitions
 		/// </summary>
-		readonly List<(DirectoryReference Root, List<(string Filter, CachePartition Partition)>)> GlobalPartitions = [];
+		readonly List<(DirectoryReference Root, List<(string Filter, CachePartition Partition)>)> _globalPartitions = [];
 
-		readonly List<Task> GlobalTasks = [];
+		readonly List<Task> _globalTasks = [];
 
 		/// <summary>
 		/// Minimum version of a MSVC source dependency json
 		/// </summary>
-		static readonly VersionNumber MinVCDependencyVersion = new(1, 0);
+		static readonly VersionNumber s_minVCDependencyVersion = new(1, 0);
 
 		/// <summary>
 		/// Minimum version of a MSVC source dependency json that supports additional module info
 		/// </summary>
-		static readonly VersionNumber VCDependencyAdditionalModuleInfoVersion = new(1, 1);
+		static readonly VersionNumber s_vcDependencyAdditionalModuleInfoVersion = new(1, 1);
 
 		/// <summary>
 		/// Constructs a dependency cache. This method is private; call CppDependencyCache.Create() to create a cache hierarchy for a given project.
@@ -176,16 +176,16 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Gets the produced module from a dependencies file
 		/// </summary>
-		/// <param name="InputFile">The dependencies file</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="inputFile">The dependencies file</param>
+		/// <param name="logger">Logger for output</param>
 		/// <param name="OutModule">The produced module name</param>
 		/// <returns>True if a produced module was found</returns>
-		public bool TryGetProducedModule(FileItem InputFile, ILogger Logger, [NotNullWhen(true)] out string? OutModule)
+		public bool TryGetProducedModule(FileItem inputFile, ILogger logger, [NotNullWhen(true)] out string? OutModule)
 		{
-			DependencyInfo? Info;
-			if (TryGetDependencyInfo(InputFile, Logger, out Info) && Info.ProducedModule != null)
+			DependencyInfo? info;
+			if (TryGetDependencyInfo(inputFile, logger, out info) && info.ProducedModule != null)
 			{
-				OutModule = Info.ProducedModule;
+				OutModule = info.ProducedModule;
 				return true;
 			}
 			else
@@ -198,16 +198,16 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Attempts to get a list of imported modules for the given file
 		/// </summary>
-		/// <param name="InputFile">The dependency file to query</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="inputFile">The dependency file to query</param>
+		/// <param name="logger">Logger for output</param>
 		/// <param name="OutImportedModules">List of imported modules</param>
 		/// <returns>True if a list of imported modules was obtained</returns>
-		public bool TryGetImportedModules(FileItem InputFile, ILogger Logger, [NotNullWhen(true)] out List<(string Name, string BMI)>? OutImportedModules)
+		public bool TryGetImportedModules(FileItem inputFile, ILogger logger, [NotNullWhen(true)] out List<(string Name, string BMI)>? OutImportedModules)
 		{
-			DependencyInfo? Info;
-			if (TryGetDependencyInfo(InputFile, Logger, out Info))
+			DependencyInfo? info;
+			if (TryGetDependencyInfo(inputFile, logger, out info))
 			{
-				OutImportedModules = Info.ImportedModules;
+				OutImportedModules = info.ImportedModules;
 				return OutImportedModules != null;
 			}
 			else
@@ -220,16 +220,16 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Attempts to read the dependencies from the given input file
 		/// </summary>
-		/// <param name="InputFile">File to be read</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="inputFile">File to be read</param>
+		/// <param name="logger">Logger for output</param>
 		/// <param name="OutDependencyItems">Receives a list of output items</param>
 		/// <returns>True if the input file exists and the dependencies were read</returns>
-		public bool TryGetDependencies(FileItem InputFile, ILogger Logger, [NotNullWhen(true)] out List<FileItem>? OutDependencyItems)
+		public bool TryGetDependencies(FileItem inputFile, ILogger logger, [NotNullWhen(true)] out List<FileItem>? OutDependencyItems)
 		{
-			DependencyInfo? Info;
-			if (TryGetDependencyInfo(InputFile, Logger, out Info))
+			DependencyInfo? info;
+			if (TryGetDependencyInfo(inputFile, logger, out info))
 			{
-				OutDependencyItems = Info.Files;
+				OutDependencyItems = info.Files;
 				return true;
 			}
 			else
@@ -239,54 +239,54 @@ namespace UnrealBuildTool
 			}
 		}
 
-		readonly string Intermediate = $"{Path.DirectorySeparatorChar}Intermediate";
-		readonly string External = $"{Path.DirectorySeparatorChar}External";
-		readonly string Build = $"{Path.DirectorySeparatorChar}Build{Path.DirectorySeparatorChar}";
+		readonly string _intermediate = $"{Path.DirectorySeparatorChar}Intermediate";
+		readonly string _external = $"{Path.DirectorySeparatorChar}External";
+		readonly string _build = $"{Path.DirectorySeparatorChar}Build{Path.DirectorySeparatorChar}";
 
 		/// <summary>
 		/// Attempts to read dependencies from the given file.
 		/// </summary>
-		/// <param name="InputFile">File to be read</param>
-		/// <param name="Logger">Logger</param>
+		/// <param name="inputFile">File to be read</param>
+		/// <param name="logger">Logger</param>
 		/// <param name="OutInfo">The dependency info</param>
 		/// <returns>True if the input file exists and the dependencies were read</returns>
-		private bool TryGetDependencyInfo(FileItem InputFile, ILogger Logger, [NotNullWhen(true)] out DependencyInfo? OutInfo)
+		private bool TryGetDependencyInfo(FileItem inputFile, ILogger logger, [NotNullWhen(true)] out DependencyInfo? OutInfo)
 		{
-			if (!InputFile.Exists)
+			if (!inputFile.Exists)
 			{
 				OutInfo = null;
 				return false;
 			}
 
-			ReadOnlySpan<char> FullName = InputFile.FullName;
-			int index = FullName.IndexOf(Intermediate, FileReference.Comparison);
+			ReadOnlySpan<char> fullName = inputFile.FullName;
+			int index = fullName.IndexOf(_intermediate, FileReference.Comparison);
 			if (index == -1)
 			{
-				Logger.LogWarning("Path {InputPath} is not under intermediate folder", InputFile);
+				logger.LogWarning("Path {InputPath} is not under intermediate folder", inputFile);
 				OutInfo = null;
 				return false;
 			}
 
-			ReadOnlySpan<char> filterPath = FullName.Slice(index + Intermediate.Length);
+			ReadOnlySpan<char> filterPath = fullName.Slice(index + _intermediate.Length);
 
-			if (filterPath.StartsWith(External))
+			if (filterPath.StartsWith(_external))
 			{
-				filterPath = filterPath.Slice(External.Length);
+				filterPath = filterPath.Slice(_external.Length);
 			}
 
-			if (!filterPath.StartsWith(Build))
+			if (!filterPath.StartsWith(_build))
 			{
-				Logger.LogWarning("Path {InputPath} is not under intermediate build folder", InputFile);
+				logger.LogWarning("Path {InputPath} is not under intermediate build folder", inputFile);
 				OutInfo = null;
 				return false;
 			}
-			filterPath = filterPath.Slice(Build.Length);
+			filterPath = filterPath.Slice(_build.Length);
 
 			CachePartition? partition = null;
 
-			foreach ((DirectoryReference Root, List<(string Filter, CachePartition Partition)>) root in GlobalPartitions)
+			foreach ((DirectoryReference Root, List<(string Filter, CachePartition Partition)>) root in _globalPartitions)
 			{
-				if (!InputFile.Location.IsUnderDirectory(root.Root))
+				if (!inputFile.Location.IsUnderDirectory(root.Root))
 				{
 					continue;
 				}
@@ -305,85 +305,85 @@ namespace UnrealBuildTool
 
 			if (partition == null)
 			{
-				Logger.LogWarning("CppDependencyCache - There is no partition covering path to {InputPath}!", InputFile);
+				logger.LogWarning("CppDependencyCache - There is no partition covering path to {InputPath}!", inputFile);
 				OutInfo = null;
 				return false;
 			}
 
-			DependencyInfo? Info;
-			if (!partition.DependencyFileToInfo.TryGetValue(InputFile, out Info) || InputFile.LastWriteTimeUtc.Ticks > Info.LastWriteTimeUtc)
+			DependencyInfo? info;
+			if (!partition.DependencyFileToInfo.TryGetValue(inputFile, out info) || inputFile.LastWriteTimeUtc.Ticks > info.LastWriteTimeUtc)
 			{
 				try
 				{
-					Info = ReadDependencyInfo(InputFile);
-					partition.DependencyFileToInfo.AddOrUpdate(InputFile, Info, (k, v) => Info);
+					info = ReadDependencyInfo(inputFile);
+					partition.DependencyFileToInfo.AddOrUpdate(inputFile, info, (k, v) => info);
 					partition.bModified = true;
 				}
-				catch (Exception Ex)
+				catch (Exception ex)
 				{
-					Logger.LogDebug("Unable to read {File}:\n{Ex}", InputFile, ExceptionUtils.FormatExceptionDetails(Ex));
+					logger.LogDebug("Unable to read {File}:\n{Ex}", inputFile, ExceptionUtils.FormatExceptionDetails(ex));
 					OutInfo = null;
 					return false;
 				}
 			}
 
-			OutInfo = Info;
+			OutInfo = info;
 			return true;
 		}
 
 		/// <summary>
 		/// Attempts to read the dependencies from the given input file. This static version will not use any caches.
 		/// </summary>
-		/// <param name="InputFile">File to be read</param>
+		/// <param name="inputFile">File to be read</param>
 		/// <param name="OutDependencyItems">Receives a list of output items</param>
 		/// <returns>True if the input file exists and the dependencies were read</returns>
-		public static bool TryGetDependenciesUncached(FileItem InputFile, [NotNullWhen(true)] out List<FileItem>? OutDependencyItems)
+		public static bool TryGetDependenciesUncached(FileItem inputFile, [NotNullWhen(true)] out List<FileItem>? OutDependencyItems)
 		{
-			if (!InputFile.Exists)
+			if (!inputFile.Exists)
 			{
 				OutDependencyItems = null;
 				return false;
 			}
 
-			OutDependencyItems = ReadDependencyInfo(InputFile).Files;
+			OutDependencyItems = ReadDependencyInfo(inputFile).Files;
 			return true;
 		}
 
 		/// <summary>
 		/// Creates a cache hierarchy for a particular target
 		/// </summary>
-		/// <param name="TargetDescriptor">Target descriptor being built</param>
-		/// <param name="TargetType">The target type</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="targetDescriptor">Target descriptor being built</param>
+		/// <param name="targetType">The target type</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>Dependency cache hierarchy for the given project</returns>
-		public void Mount(TargetDescriptor TargetDescriptor, TargetType TargetType, ILogger Logger)
+		public void Mount(TargetDescriptor targetDescriptor, TargetType targetType, ILogger logger)
 		{
 
-			string AppName = TargetDescriptor.Name;
-			if (TargetDescriptor.ProjectFile == null || !Unreal.IsEngineInstalled())
+			string appName = targetDescriptor.Name;
+			if (targetDescriptor.ProjectFile == null || !Unreal.IsEngineInstalled())
 			{
-				if (TargetType == TargetType.Program)
+				if (targetType == TargetType.Program)
 				{
-					AppName = TargetDescriptor.Name;
+					appName = targetDescriptor.Name;
 				}
 				else
 				{
-					AppName = UEBuildTarget.GetAppNameForTargetType(TargetType);
+					appName = UEBuildTarget.GetAppNameForTargetType(targetType);
 				}
 			}
-			Mount(TargetDescriptor.ProjectFile, AppName, TargetDescriptor.Platform, TargetDescriptor.Configuration, TargetDescriptor.Architectures, TargetDescriptor.IntermediateEnvironment, Logger);
+			Mount(targetDescriptor.ProjectFile, appName, targetDescriptor.Platform, targetDescriptor.Configuration, targetDescriptor.Architectures, targetDescriptor.IntermediateEnvironment, logger);
 		}
 
 		/// <summary>
 		/// Same as Mount but in a task
 		/// </summary>
-		public void MountAsync(TargetDescriptor descriptor, string AppName, UnrealIntermediateEnvironment intermediateEnvironment, ILogger logger)
+		public void MountAsync(TargetDescriptor descriptor, string appName, UnrealIntermediateEnvironment intermediateEnvironment, ILogger logger)
 		{
-			lock (GlobalTasks)
+			lock (_globalTasks)
 			{
-				GlobalTasks.Add(Task.Run(() =>
+				_globalTasks.Add(Task.Run(() =>
 				{
-					Mount(descriptor.ProjectFile, AppName, descriptor.Platform, descriptor.Configuration, descriptor.Architectures, intermediateEnvironment, logger);
+					Mount(descriptor.ProjectFile, appName, descriptor.Platform, descriptor.Configuration, descriptor.Architectures, intermediateEnvironment, logger);
 				}));
 			}
 		}
@@ -391,13 +391,13 @@ namespace UnrealBuildTool
 		public void WaitAsync()
 		{
 			Task[] tasks;
-			lock (GlobalTasks)
+			lock (_globalTasks)
 			{
-				tasks = [.. GlobalTasks];
-				GlobalTasks.Clear();
+				tasks = [.. _globalTasks];
+				_globalTasks.Clear();
 			}
 
-			using TelemetrySpan ActionGraphTimer = UbtTracer.StartActiveSpan("CppDependencyCacheWait");
+			using TelemetrySpan actionGraphTimer = UbtTracer.StartActiveSpan("CppDependencyCacheWait");
 			Task.WaitAll(tasks);
 		}
 
@@ -414,7 +414,7 @@ namespace UnrealBuildTool
 		/// <returns>Dependency cache hierarchy for the given project</returns>
 		public void Mount(FileReference? projectFile, string appName, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, UnrealArchitectures architectures, UnrealIntermediateEnvironment intermediateEnvironment, ILogger logger)
 		{
-			using TelemetrySpan ActionGraphTimer = UbtTracer.StartActiveSpan("CppDependencyCache");
+			using TelemetrySpan actionGraphTimer = UbtTracer.StartActiveSpan("CppDependencyCache");
 
 			appName = UEBuildTarget.GetTargetIntermediateFolderName(appName, intermediateEnvironment);
 
@@ -429,13 +429,13 @@ namespace UnrealBuildTool
 			void AddPartition(DirectoryReference rootPath, string filterPath)
 			{
 				CachePartition? partition = null;
-				lock (GlobalPartitions)
+				lock (_globalPartitions)
 				{
-					(DirectoryReference Root, List<(string Filter, CachePartition Partition)>) root = GlobalPartitions.FirstOrDefault(e => e.Root == rootPath);
+					(DirectoryReference Root, List<(string Filter, CachePartition Partition)>) root = _globalPartitions.FirstOrDefault(e => e.Root == rootPath);
 					if (root.Root == null)
 					{
 						root = new(rootPath, []);
-						GlobalPartitions.Add(root);
+						_globalPartitions.Add(root);
 					}
 					List<(string Filter, CachePartition Partition)> filters = root.Item2;
 					(string Filter, CachePartition Partition) filter = filters.FirstOrDefault(f => f.Filter == filterPath);
@@ -487,11 +487,11 @@ namespace UnrealBuildTool
 		/// </summary>
 		public void SaveAll()
 		{
-			Parallel2.ForEach(GlobalPartitions.SelectMany(p => p.Item2).Select(f => f.Partition), Cache =>
+			Parallel2.ForEach(_globalPartitions.SelectMany(p => p.Item2).Select(f => f.Partition), cache =>
 			{
-				if (Cache.bModified)
+				if (cache.bModified)
 				{
-					Cache.Write();
+					cache.Write();
 				}
 			});
 		}
@@ -499,243 +499,243 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Reads dependencies from the given file.
 		/// </summary>
-		/// <param name="InputFile">The file to read from</param>
+		/// <param name="inputFile">The file to read from</param>
 		/// <returns>List of included dependencies</returns>
-		internal static DependencyInfo ReadDependencyInfo(FileItem InputFile)
+		internal static DependencyInfo ReadDependencyInfo(FileItem inputFile)
 		{
-			if (InputFile.HasExtension(".d"))
+			if (inputFile.HasExtension(".d"))
 			{
-				string Text = FileReference.ReadAllText(InputFile.Location);
+				string text = FileReference.ReadAllText(inputFile.Location);
 
-				List<string> Tokens = [];
+				List<string> tokens = [];
 
-				StringBuilder Token = new();
-				for (int Idx = 0; TryReadMakefileToken(Text, ref Idx, Token);)
+				StringBuilder token = new();
+				for (int idx = 0; TryReadMakefileToken(text, ref idx, token);)
 				{
-					Tokens.Add(Token.ToString());
+					tokens.Add(token.ToString());
 				}
 
-				int TokenIdx = 0;
-				while (TokenIdx < Tokens.Count && Tokens[TokenIdx] == "\n")
+				int tokenIdx = 0;
+				while (tokenIdx < tokens.Count && tokens[tokenIdx] == "\n")
 				{
-					TokenIdx++;
+					tokenIdx++;
 				}
 
-				if (TokenIdx + 1 >= Tokens.Count || Tokens[TokenIdx + 1] != ":")
+				if (tokenIdx + 1 >= tokens.Count || tokens[tokenIdx + 1] != ":")
 				{
-					throw new BuildException($"Unable to parse dependency file {InputFile.Location}");
+					throw new BuildException($"Unable to parse dependency file {inputFile.Location}");
 				}
 
-				TokenIdx += 2;
+				tokenIdx += 2;
 
 				// TODO: Move this to the provided from the outside somewhere.
-				string CurrentDir = String.Empty;
+				string currentDir = String.Empty;
 
-				List<FileItem> NewDependencyFiles = [];
-				for (; TokenIdx < Tokens.Count && Tokens[TokenIdx] != "\n"; TokenIdx++)
+				List<FileItem> newDependencyFiles = [];
+				for (; tokenIdx < tokens.Count && tokens[tokenIdx] != "\n"; tokenIdx++)
 				{
-					string FilePath = Tokens[TokenIdx];
-					if (!Path.IsPathFullyQualified(FilePath))
+					string filePath = tokens[tokenIdx];
+					if (!Path.IsPathFullyQualified(filePath))
 					{
-						if (CurrentDir.Length == 0)
+						if (currentDir.Length == 0)
 						{
-							CurrentDir = Directory.GetCurrentDirectory(); // Get current directory has crazy contention. So we only want to call it once
+							currentDir = Directory.GetCurrentDirectory(); // Get current directory has crazy contention. So we only want to call it once
 						}
-						FilePath = Path.Combine(CurrentDir, FilePath);
+						filePath = Path.Combine(currentDir, filePath);
 					}
-					NewDependencyFiles.Add(FileItem.GetItemByPath(FilePath));
+					newDependencyFiles.Add(FileItem.GetItemByPath(filePath));
 				}
 
-				while (TokenIdx < Tokens.Count && Tokens[TokenIdx] == "\n")
+				while (tokenIdx < tokens.Count && tokens[tokenIdx] == "\n")
 				{
-					TokenIdx++;
+					tokenIdx++;
 				}
 
-				if (TokenIdx != Tokens.Count)
+				if (tokenIdx != tokens.Count)
 				{
-					throw new BuildException($"Unable to parse dependency file {InputFile.Location}");
+					throw new BuildException($"Unable to parse dependency file {inputFile.Location}");
 				}
 
-				return new DependencyInfo(InputFile.LastWriteTimeUtc.Ticks, null, null, NewDependencyFiles);
+				return new DependencyInfo(inputFile.LastWriteTimeUtc.Ticks, null, null, newDependencyFiles);
 			}
-			else if (InputFile.HasExtension(".txt"))
+			else if (inputFile.HasExtension(".txt"))
 			{
-				string[] Lines = FileReference.ReadAllLines(InputFile.Location);
+				string[] lines = FileReference.ReadAllLines(inputFile.Location);
 
-				HashSet<FileItem> DependencyItems = [];
-				foreach (string Line in Lines)
+				HashSet<FileItem> dependencyItems = [];
+				foreach (string line in lines)
 				{
-					if (Line.Length > 0)
+					if (line.Length > 0)
 					{
 						// Ignore *.tlh and *.tli files generated by the compiler from COM DLLs
-						if (!Line.EndsWith(".tlh", StringComparison.OrdinalIgnoreCase) && !Line.EndsWith(".tli", StringComparison.OrdinalIgnoreCase))
+						if (!line.EndsWith(".tlh", StringComparison.OrdinalIgnoreCase) && !line.EndsWith(".tli", StringComparison.OrdinalIgnoreCase))
 						{
-							string FixedLine = Line.Replace("\\\\", "\\", StringComparison.Ordinal); // ISPC outputs files with escaped slashes
-							DependencyItems.Add(FileItem.GetItemByPath(FixedLine));
+							string fixedLine = line.Replace("\\\\", "\\", StringComparison.Ordinal); // ISPC outputs files with escaped slashes
+							dependencyItems.Add(FileItem.GetItemByPath(fixedLine));
 						}
 					}
 				}
-				return new DependencyInfo(InputFile.LastWriteTimeUtc.Ticks, null, null, [.. DependencyItems]);
+				return new DependencyInfo(inputFile.LastWriteTimeUtc.Ticks, null, null, [.. dependencyItems]);
 			}
-			else if (InputFile.HasExtension(".json"))
+			else if (inputFile.HasExtension(".json"))
 			{
 				// https://docs.microsoft.com/en-us/cpp/build/reference/sourcedependencies?view=msvc-160&viewFallbackFrom=vs-2019
 
-				JsonObject Object = JsonObject.Read(InputFile.Location);
+				JsonObject Object = JsonObject.Read(inputFile.Location);
 
-				if (!Object.TryGetStringField("Version", out string? VersionString))
+				if (!Object.TryGetStringField("Version", out string? versionString))
 				{
 					throw new BuildException(
-						$"Dependency file \"{InputFile.Location}\" does not have have a \"Version\" field.");
+						$"Dependency file \"{inputFile.Location}\" does not have have a \"Version\" field.");
 				}
 
-				if (!VersionNumber.TryParse(VersionString, out VersionNumber? Version) || Version == null)
+				if (!VersionNumber.TryParse(versionString, out VersionNumber? version) || version == null)
 				{
 					throw new BuildException(
-						$"Dependency file \"{InputFile.Location}\" does not have have a valid \"Version\" field (\"{VersionString}\").");
+						$"Dependency file \"{inputFile.Location}\" does not have have a valid \"Version\" field (\"{versionString}\").");
 				}
 
-				if (Version < MinVCDependencyVersion)
+				if (version < s_minVCDependencyVersion)
 				{
 					throw new BuildException(
-						$"Dependency file \"{InputFile.Location}\" version (\"{Version}\") is not supported version");
+						$"Dependency file \"{inputFile.Location}\" version (\"{version}\") is not supported version");
 				}
 
-				JsonObject? Data;
-				if (!Object.TryGetObjectField("Data", out Data))
+				JsonObject? data;
+				if (!Object.TryGetObjectField("Data", out data))
 				{
-					throw new BuildException("Missing 'Data' field in {0}", InputFile);
+					throw new BuildException("Missing 'Data' field in {0}", inputFile);
 				}
 
-				Data.TryGetStringField("ProvidedModule", out string? ProducedModule);
+				data.TryGetStringField("ProvidedModule", out string? producedModule);
 
-				List<(string Name, string BMI)>? ImportedModules = null;
+				List<(string Name, string BMI)>? importedModules = null;
 
-				if (Version >= VCDependencyAdditionalModuleInfoVersion && !InputFile.HasExtension(".md.json"))
+				if (version >= s_vcDependencyAdditionalModuleInfoVersion && !inputFile.HasExtension(".md.json"))
 				{
-					if (Data.TryGetObjectArrayField("ImportedModules", out JsonObject[]? ImportedModulesJson))
+					if (data.TryGetObjectArrayField("ImportedModules", out JsonObject[]? importedModulesJson))
 					{
-						if (ImportedModulesJson.Length > 0)
+						if (importedModulesJson.Length > 0)
 						{
-							ImportedModules = [];
+							importedModules = [];
 
-							foreach (JsonObject ImportedModule in ImportedModulesJson)
+							foreach (JsonObject importedModule in importedModulesJson)
 							{
-								ImportedModule.TryGetStringField("Name", out string? Name);
-								ImportedModule.TryGetStringField("BMI", out string? BMI);
+								importedModule.TryGetStringField("Name", out string? name);
+								importedModule.TryGetStringField("BMI", out string? bmi);
 
-								ImportedModules.Add((Name!, BMI!));
+								importedModules.Add((name!, bmi!));
 							}
 						}
 					}
 				}
 				else
 				{
-					if (Data.TryGetStringArrayField("ImportedModules", out string[]? ImportedModuleArray) && ImportedModuleArray.Length > 0)
+					if (data.TryGetStringArrayField("ImportedModules", out string[]? importedModuleArray) && importedModuleArray.Length > 0)
 					{
-						ImportedModules = [.. ImportedModuleArray.ConvertAll(x => (x, ""))];
+						importedModules = [.. importedModuleArray.ConvertAll(x => (x, ""))];
 					}
 				}
 
-				List<FileItem> Files = [];
+				List<FileItem> files = [];
 				{
-					Data.TryGetStringArrayField("Includes", out string[]? Includes);
+					data.TryGetStringArrayField("Includes", out string[]? includes);
 
-					if (Includes != null)
+					if (includes != null)
 					{
-						foreach (string Include in Includes)
+						foreach (string include in includes)
 						{
-							Files.Add(FileItem.GetItemByPath(Include));
+							files.Add(FileItem.GetItemByPath(include));
 						}
 					}
 				}
 
-				return new DependencyInfo(InputFile.LastWriteTimeUtc.Ticks, ProducedModule, ImportedModules, Files);
+				return new DependencyInfo(inputFile.LastWriteTimeUtc.Ticks, producedModule, importedModules, files);
 			}
 			else
 			{
-				throw new BuildException("Unknown dependency list file type: {0}", InputFile);
+				throw new BuildException("Unknown dependency list file type: {0}", inputFile);
 			}
 		}
 
 		/// <summary>
 		/// Attempts to read a single token from a makefile
 		/// </summary>
-		/// <param name="Text">Text to read from</param>
-		/// <param name="RefIdx">Current position within the file</param>
-		/// <param name="Token">Receives the token characters</param>
+		/// <param name="text">Text to read from</param>
+		/// <param name="refIdx">Current position within the file</param>
+		/// <param name="token">Receives the token characters</param>
 		/// <returns>True if a token was read, false if the end of the buffer was reached</returns>
-		static bool TryReadMakefileToken(string Text, ref int RefIdx, StringBuilder Token)
+		static bool TryReadMakefileToken(string text, ref int refIdx, StringBuilder token)
 		{
-			Token.Clear();
+			token.Clear();
 
-			int Idx = RefIdx;
+			int idx = refIdx;
 			for (; ; )
 			{
-				if (Idx == Text.Length)
+				if (idx == text.Length)
 				{
 					return false;
 				}
 
 				// Skip whitespace
-				while (Text[Idx] == ' ' || Text[Idx] == '\t')
+				while (text[idx] == ' ' || text[idx] == '\t')
 				{
-					if (++Idx == Text.Length)
+					if (++idx == text.Length)
 					{
 						return false;
 					}
 				}
 
 				// Colon token
-				if (Text[Idx] == ':')
+				if (text[idx] == ':')
 				{
-					Token.Append(':');
-					RefIdx = Idx + 1;
+					token.Append(':');
+					refIdx = idx + 1;
 					return true;
 				}
 
 				// Check for a newline
-				if (Text[Idx] == '\r' || Text[Idx] == '\n')
+				if (text[idx] == '\r' || text[idx] == '\n')
 				{
-					Token.Append('\n');
-					RefIdx = Idx + 1;
+					token.Append('\n');
+					refIdx = idx + 1;
 					return true;
 				}
 
 				// Check for an escaped newline
-				if (Text[Idx] == '\\' && Idx + 1 < Text.Length)
+				if (text[idx] == '\\' && idx + 1 < text.Length)
 				{
-					if (Text[Idx + 1] == '\n')
+					if (text[idx + 1] == '\n')
 					{
-						Idx += 2;
+						idx += 2;
 						continue;
 					}
-					if (Text[Idx + 1] == '\r' && Idx + 2 < Text.Length && Text[Idx + 2] == '\n')
+					if (text[idx + 1] == '\r' && idx + 2 < text.Length && text[idx + 2] == '\n')
 					{
-						Idx += 3;
+						idx += 3;
 						continue;
 					}
 				}
 
 				// Read a token. Special handling for drive letters on Windows!
-				for (; Idx < Text.Length; Idx++)
+				for (; idx < text.Length; idx++)
 				{
-					if (Text[Idx] == ' ' || Text[Idx] == '\t' || Text[Idx] == '\r' || Text[Idx] == '\n')
+					if (text[idx] == ' ' || text[idx] == '\t' || text[idx] == '\r' || text[idx] == '\n')
 					{
 						break;
 					}
-					if (Text[Idx] == ':' && Token.Length > 1)
+					if (text[idx] == ':' && token.Length > 1)
 					{
 						break;
 					}
-					if (Text[Idx] == '\\' && Idx + 1 < Text.Length && Text[Idx + 1] == ' ')
+					if (text[idx] == '\\' && idx + 1 < text.Length && text[idx + 1] == ' ')
 					{
-						Idx++;
+						idx++;
 					}
-					Token.Append(Text[Idx]);
+					token.Append(text[idx]);
 				}
 
-				RefIdx = Idx;
+				refIdx = idx;
 				return true;
 			}
 		}

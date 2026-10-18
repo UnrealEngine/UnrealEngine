@@ -8,8 +8,8 @@ namespace UnrealBuildTool
 	{
 		protected override string XnuPlatformDefine => "XNU_PLATFORM_AppleTVOS";
 
-		public TVOSToolChain(ReadOnlyTargetRules InTarget, TVOSProjectSettings InProjectSettings, ILogger InLogger)
-			: base(InTarget, InProjectSettings, () => new TVOSToolChainSettings(InProjectSettings, InLogger), ClangToolChainOptions.None, InLogger)
+		public TVOSToolChain(ReadOnlyTargetRules inTarget, TVOSProjectSettings inProjectSettings, ILogger inLogger)
+			: base(inTarget, inProjectSettings, () => new TVOSToolChainSettings(inProjectSettings, inLogger), ClangToolChainOptions.None, inLogger)
 		{
 		}
 	}

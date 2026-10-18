@@ -15,27 +15,27 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Which version of the Mac OS X to allow at run time
 		/// </summary>
-		public static string MinMacBuildVersion(TargetType TargetType)
+		public static string MinMacBuildVersion(TargetType targetType)
 		{
-			return ((ApplePlatformSDK)UEBuildPlatformSDK.GetSDKForPlatform("Mac")!).GetBuildTargetVersion(TargetType);
+			return ((ApplePlatformSDK)UEBuildPlatformSDK.GetSDKForPlatform("Mac")!).GetBuildTargetVersion(targetType);
 		}
 
 		/// <summary>
 		/// Minimum version of Mac OS X to actually run on, running on earlier versions will display the system minimum version error dialog and exit.
 		/// </summary>
-		public static string MinMacDeploymentVersion(TargetType TargetType)
+		public static string MinMacDeploymentVersion(TargetType targetType)
 		{
-			return ((ApplePlatformSDK)UEBuildPlatformSDK.GetSDKForPlatform("Mac")!).GetDeploymentTargetVersion(TargetType);
+			return ((ApplePlatformSDK)UEBuildPlatformSDK.GetSDKForPlatform("Mac")!).GetDeploymentTargetVersion(targetType);
 		}
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
 		/// <param name="bVerbose">Whether to output verbose logging</param>
-		/// <param name="Logger">Logger for output</param>
-		public MacToolChainSettings(bool bVerbose, ILogger Logger)
+		/// <param name="logger">Logger for output</param>
+		public MacToolChainSettings(bool bVerbose, ILogger logger)
 			// passing 0.0 for target version because we have per-target versions when making the Tuple
-			: base("MacOSX", null, "macos", "0.0", bVerbose, Logger)
+			: base("MacOSX", null, "macos", "0.0", bVerbose, logger)
 		{
 		}
 	}
@@ -45,8 +45,8 @@ namespace UnrealBuildTool
 	/// </summary>
 	class MacToolChain : AppleToolChain
 	{
-		public MacToolChain(ReadOnlyTargetRules? Target, ClangToolChainOptions InOptions, ILogger InLogger)
-			: base(Target, () => new MacToolChainSettings(true, InLogger), InOptions, InLogger)
+		public MacToolChain(ReadOnlyTargetRules? target, ClangToolChainOptions inOptions, ILogger inLogger)
+			: base(target, () => new MacToolChainSettings(true, inLogger), inOptions, inLogger)
 		{
 		}
 
@@ -64,60 +64,60 @@ namespace UnrealBuildTool
 
 		protected override ClangToolChainInfo GetToolChainInfo()
 		{
-			FileReference CompilerPath = FileReference.Combine(AppleToolChainSettings.ToolchainDir, MacCompiler);
-			FileReference ArchiverPath = FileReference.Combine(AppleToolChainSettings.ToolchainDir, MacArchiver);
-			return new AppleToolChainInfo(UnrealTargetPlatform.Mac, ApplePlatformSDK.DeveloperDir, CompilerPath, ArchiverPath, Logger);
+			FileReference compilerPath = FileReference.Combine(AppleToolChainSettings.ToolchainDir, MacCompiler);
+			FileReference archiverPath = FileReference.Combine(AppleToolChainSettings.ToolchainDir, MacArchiver);
+			return new AppleToolChainInfo(UnrealTargetPlatform.Mac, ApplePlatformSDK.DeveloperDir, compilerPath, archiverPath, Logger);
 		}
 
-		public static DirectoryReference FindProductDirectory(FileReference? ProjectFile, DirectoryReference BinaryDir, string? NameIfProgram)
+		public static DirectoryReference FindProductDirectory(FileReference? projectFile, DirectoryReference binaryDir, string? nameIfProgram)
 		{
 			// a project file is always used if there is one
-			if (ProjectFile != null)
+			if (projectFile != null)
 			{
-				return ProjectFile.Directory;
+				return projectFile.Directory;
 			}
 			// look to see if this is a program, and hunt down where the Programs directory is
-			if (NameIfProgram != null)
+			if (nameIfProgram != null)
 			{
-				return FindProgramDirectoryFromSource(BinaryDir, NameIfProgram, true) ?? Unreal.EngineDirectory;
+				return FindProgramDirectoryFromSource(binaryDir, nameIfProgram, true) ?? Unreal.EngineDirectory;
 			}
 			return Unreal.EngineDirectory;
 		}
 
-		public static DirectoryReference? FindProgramDirectoryFromSource(DirectoryReference StartingDir, string ProgramName, bool bCreateIfNotFound)
+		public static DirectoryReference? FindProgramDirectoryFromSource(DirectoryReference startingDir, string programName, bool bCreateIfNotFound)
 		{
-			DirectoryReference? ProgramFinder = StartingDir;
-			while (ProgramFinder != null &&
-!String.Equals(ProgramFinder.GetDirectoryName(), "Source", StringComparison.OrdinalIgnoreCase) &&
-!String.Equals(ProgramFinder.GetDirectoryName(), "Intermediate", StringComparison.OrdinalIgnoreCase) &&
-!String.Equals(ProgramFinder.GetDirectoryName(), "Binaries", StringComparison.OrdinalIgnoreCase))
+			DirectoryReference? programFinder = startingDir;
+			while (programFinder != null &&
+!String.Equals(programFinder.GetDirectoryName(), "Source", StringComparison.OrdinalIgnoreCase) &&
+!String.Equals(programFinder.GetDirectoryName(), "Intermediate", StringComparison.OrdinalIgnoreCase) &&
+!String.Equals(programFinder.GetDirectoryName(), "Binaries", StringComparison.OrdinalIgnoreCase))
 			{
-				ProgramFinder = ProgramFinder.ParentDirectory;
+				programFinder = programFinder.ParentDirectory;
 			}
 
 			// we are now at Source or similar directory, go up one more, then into Programs, and finally the "project" directory
-			if (ProgramFinder != null)
+			if (programFinder != null)
 			{
-				DirectoryReference ProgramsDir = DirectoryReference.Combine(ProgramFinder, "../Programs");
+				DirectoryReference programsDir = DirectoryReference.Combine(programFinder, "../Programs");
 				// if it doesn't exist, something went wrong, and we can't use this. throw an exception to catch it, for now
-				if (!DirectoryReference.Exists(ProgramsDir))
+				if (!DirectoryReference.Exists(programsDir))
 				{
-					throw new BuildException($"Unable to find Programs directory for {ProgramName}, when starting in {StartingDir}");
+					throw new BuildException($"Unable to find Programs directory for {programName}, when starting in {startingDir}");
 				}
 
-				ProgramFinder = DirectoryReference.Combine(ProgramsDir, ProgramName);
+				programFinder = DirectoryReference.Combine(programsDir, programName);
 				// if it exists, we have a ProductDir we can use for plists, icons, etc
-				if (!DirectoryReference.Exists(ProgramFinder))
+				if (!DirectoryReference.Exists(programFinder))
 				{
 					if (bCreateIfNotFound)
 					{
-						DirectoryReference.CreateDirectory(ProgramFinder);
-						return ProgramFinder;
+						DirectoryReference.CreateDirectory(programFinder);
+						return programFinder;
 					}
 				}
 				else
 				{
-					return ProgramFinder;
+					return programFinder;
 				}
 			}
 
@@ -170,23 +170,23 @@ namespace UnrealBuildTool
 		{
 			if (!String.IsNullOrWhiteSpace(CompileEnvironment.AdditionalArguments))
 			{
-				string EscapedAdditionalArgs = String.Empty;
-				foreach (string AdditionalArg in CompileEnvironment.AdditionalArguments.Split([' '], StringSplitOptions.RemoveEmptyEntries))
+				string escapedAdditionalArgs = String.Empty;
+				foreach (string additionalArg in CompileEnvironment.AdditionalArguments.Split([' '], StringSplitOptions.RemoveEmptyEntries))
 				{
-					Match DefinitionMatch = Regex.Match(AdditionalArg, "-D\"?(?<Name>.*)=(?<Value>.*)\"?");
-					if (DefinitionMatch.Success)
+					Match definitionMatch = Regex.Match(additionalArg, "-D\"?(?<Name>.*)=(?<Value>.*)\"?");
+					if (definitionMatch.Success)
 					{
-						EscapedAdditionalArgs += String.Format(" -D{0}=\"{1}\"", DefinitionMatch.Groups["Name"].Value, DefinitionMatch.Groups["Value"].Value);
+						escapedAdditionalArgs += String.Format(" -D{0}=\"{1}\"", definitionMatch.Groups["Name"].Value, definitionMatch.Groups["Value"].Value);
 					}
 					else
 					{
-						EscapedAdditionalArgs += " " + AdditionalArg;
+						escapedAdditionalArgs += " " + additionalArg;
 					}
 				}
 
-				if (!String.IsNullOrWhiteSpace(EscapedAdditionalArgs))
+				if (!String.IsNullOrWhiteSpace(escapedAdditionalArgs))
 				{
-					Arguments.Add(EscapedAdditionalArgs);
+					Arguments.Add(escapedAdditionalArgs);
 				}
 			}
 		}
@@ -198,39 +198,39 @@ namespace UnrealBuildTool
 			GetCompileArguments_Global(CompileEnvironment, Arguments, bIsUsingPortableSDK);
 		}
 
-		private void GetCompileArguments_Global(CppCompileEnvironment CompileEnvironment, List<string> Arguments, bool bIsUsingPortableSDK)
+		private void GetCompileArguments_Global(CppCompileEnvironment compileEnvironment, List<string> arguments, bool bIsUsingPortableSDK)
 		{
-			base.GetCompileArguments_Global(CompileEnvironment, Arguments);
+			base.GetCompileArguments_Global(compileEnvironment, arguments);
 
-			CppRootPaths RootPaths = CompileEnvironment.RootPaths;
+			CppRootPaths rootPaths = compileEnvironment.RootPaths;
 
-			Arguments.Add("-fasm-blocks");
+			arguments.Add("-fasm-blocks");
 
 			// Disable FMA contraction on arm builds in order to preserve consistency with x64
 			// derived data builds.
 			// This is also added to the x64 builds in case someone ever adds -mfma.
-			Arguments.Add("-ffp-contract=off");
+			arguments.Add("-ffp-contract=off");
 
 			// Pass through architecture and OS info
-			Arguments.Add("" + FormatArchitectureArg(CompileEnvironment.Architectures));
+			arguments.Add("" + FormatArchitectureArg(compileEnvironment.Architectures));
 
 			// Clang modules depend on SDK paths unavailable on remote workers
 			if (bIsUsingPortableSDK)
 			{
-				AddPortableToolchainIncludePaths(CompileEnvironment, Arguments);
+				AddPortableToolchainIncludePaths(compileEnvironment, arguments);
 			}
 			else
 			{
-				Arguments.Add($"-isysroot \"{NormalizeCommandLinePath(Settings.GetSDKPath(CompileEnvironment.Architecture), RootPaths)}\"");
+				arguments.Add($"-isysroot \"{NormalizeCommandLinePath(Settings.GetSDKPath(compileEnvironment.Architecture), rootPaths)}\"");
 				
-				List<string> FrameworksSearchPaths = [];
-				foreach (UEBuildFramework Framework in CompileEnvironment.AdditionalFrameworks)
+				List<string> frameworksSearchPaths = [];
+				foreach (UEBuildFramework framework in compileEnvironment.AdditionalFrameworks)
 				{
-					FileReference FrameworkPath = new(Path.GetFullPath(Framework.Name));
-					if (!FrameworksSearchPaths.Contains(FrameworkPath.Directory.FullName))
+					FileReference frameworkPath = new(Path.GetFullPath(framework.Name));
+					if (!frameworksSearchPaths.Contains(frameworkPath.Directory.FullName))
 					{
-						Arguments.Add($"-F \"{NormalizeCommandLinePath(FrameworkPath.Directory, RootPaths)}\"");
-						FrameworksSearchPaths.Add(FrameworkPath.Directory.FullName);
+						arguments.Add($"-F \"{NormalizeCommandLinePath(frameworkPath.Directory, rootPaths)}\"");
+						frameworksSearchPaths.Add(frameworkPath.Directory.FullName);
 					}
 				}
 			}
@@ -242,15 +242,15 @@ namespace UnrealBuildTool
 			GetCompileArguments_Global(CompileEnvironment, Arguments, bIsUsingPortableSDK);
 		}
 
-		void AddFrameworkToLinkCommand(LinkEnvironment linkEnvironment, List<string> LinkArguments, string FrameworkName, string Arg = "-framework")
+		void AddFrameworkToLinkCommand(LinkEnvironment linkEnvironment, List<string> linkArguments, string frameworkName, string arg = "-framework")
 		{
-			if (FrameworkName.EndsWith(".framework", StringComparison.Ordinal))
+			if (frameworkName.EndsWith(".framework", StringComparison.Ordinal))
 			{
-				FileReference frameworkPath = new(FrameworkName);
-				LinkArguments.Add($"-F \"{NormalizeCommandLinePath(frameworkPath.Directory, linkEnvironment.RootPaths)}\"");
-				FrameworkName = Path.GetFileNameWithoutExtension(FrameworkName);
+				FileReference frameworkPath = new(frameworkName);
+				linkArguments.Add($"-F \"{NormalizeCommandLinePath(frameworkPath.Directory, linkEnvironment.RootPaths)}\"");
+				frameworkName = Path.GetFileNameWithoutExtension(frameworkName);
 			}
-			LinkArguments.Add($"{Arg} \"{FrameworkName}\"");
+			linkArguments.Add($"{arg} \"{frameworkName}\"");
 		}
 
 		protected override void GetLinkArguments_Sanitizers(LinkEnvironment linkEnvironment, List<string> arguments)
@@ -287,10 +287,10 @@ namespace UnrealBuildTool
 
 		public static string LoadEngineDisplayVersion(bool bIgnorePatchVersion = false)
 		{
-			BuildVersion? Version;
-			if (BuildVersion.TryRead(BuildVersion.GetDefaultFileName(), out Version))
+			BuildVersion? version;
+			if (BuildVersion.TryRead(BuildVersion.GetDefaultFileName(), out version))
 			{
-				return $"{Version.MajorVersion}.{Version.MinorVersion}.{(bIgnorePatchVersion ? 0 : Version.PatchVersion)}";
+				return $"{version.MajorVersion}.{version.MinorVersion}.{(bIgnorePatchVersion ? 0 : version.PatchVersion)}";
 			}
 			else
 			{
@@ -300,69 +300,69 @@ namespace UnrealBuildTool
 
 		private string LoadEngineAPIVersion()
 		{
-			if (BuildVersion.TryRead(BuildVersion.GetDefaultFileName(), out BuildVersion? Version))
+			if (BuildVersion.TryRead(BuildVersion.GetDefaultFileName(), out BuildVersion? version))
 			{
-				if ((Target?.bPrecompile == true || Version.IsPromotedBuild) && Version.EffectiveCompatibleChangelist > 0)
+				if ((Target?.bPrecompile == true || version.IsPromotedBuild) && version.EffectiveCompatibleChangelist > 0)
 				{
-					int CL = Version.EffectiveCompatibleChangelist;
-					return $"{CL / (100 * 100)}.{(CL / 100) % 100}.{CL % 100}";
+					int cl = version.EffectiveCompatibleChangelist;
+					return $"{cl / (100 * 100)}.{(cl / 100) % 100}.{cl % 100}";
 				}
 			}
 			return LoadEngineDisplayVersion(true);
 		}
 
-		private string GetGameNameFromExecutablePath(string ExePath)
+		private string GetGameNameFromExecutablePath(string exePath)
 		{
-			string ExeName = Path.GetFileName(ExePath);
-			string[] ExeNameParts = ExeName.Split('-');
-			string GameName = ExeNameParts[0];
+			string exeName = Path.GetFileName(exePath);
+			string[] exeNameParts = exeName.Split('-');
+			string gameName = exeNameParts[0];
 
-			if (GameName == "EpicGamesBootstrapLauncher")
+			if (gameName == "EpicGamesBootstrapLauncher")
 			{
-				GameName = "EpicGamesLauncher";
+				gameName = "EpicGamesLauncher";
 			}
-			else if (GameName == "UE" && ProjectFile != null)
+			else if (gameName == "UE" && ProjectFile != null)
 			{
-				GameName = ProjectFile.GetFileNameWithoutAnyExtensions();
+				gameName = ProjectFile.GetFileNameWithoutAnyExtensions();
 			}
 
-			return GameName;
+			return gameName;
 		}
 
-		private void AddLibraryPathToRPaths(string Library, string ExeAbsolutePath, ref List<string> RPaths, List<string> LinkArguments, bool bIsBuildingAppBundle, ILogger Logger)
+		private void AddLibraryPathToRPaths(string library, string exeAbsolutePath, ref List<string> rpaths, List<string> linkArguments, bool bIsBuildingAppBundle, ILogger logger)
 		{
-			string LibraryFullPath = Path.GetFullPath(Library);
-			string LibraryDir = Path.GetDirectoryName(LibraryFullPath)!;
-			string ExeDir = Path.GetDirectoryName(ExeAbsolutePath)!;
+			string libraryFullPath = Path.GetFullPath(library);
+			string libraryDir = Path.GetDirectoryName(libraryFullPath)!;
+			string exeDir = Path.GetDirectoryName(exeAbsolutePath)!;
 
 			// Only dylibs and frameworks, and only those that are outside of Engine/Binaries/Mac and Engine/Source/ThirdParty, and outside of the folder where the executable is need an additional RPATH entry
-			if ((Library.EndsWith("dylib", StringComparison.Ordinal) || Library.EndsWith(".framework", StringComparison.Ordinal))
-				&& !LibraryFullPath.Contains("/Engine/Source/ThirdParty/", StringComparison.Ordinal) && LibraryDir != ExeDir && !RPaths.Contains(LibraryDir))
+			if ((library.EndsWith("dylib", StringComparison.Ordinal) || library.EndsWith(".framework", StringComparison.Ordinal))
+				&& !libraryFullPath.Contains("/Engine/Source/ThirdParty/", StringComparison.Ordinal) && libraryDir != exeDir && !rpaths.Contains(libraryDir))
 			{
 				// macOS gatekeeper erroneously complains about not seeing the CEF3 framework in the codesigned Launcher because it's only present in one of the folders specified in RPATHs.
 				// To work around this we will only add a single RPATH entry for it, for the framework stored in .app/Contents/UE/ subfolder of the packaged app bundle
-				bool bCanUseMultipleRPATHs = !ExeAbsolutePath.Contains("EpicGamesLauncher-Mac-Shipping", StringComparison.Ordinal) || !Library.Contains("CEF3", StringComparison.Ordinal);
+				bool bCanUseMultipleRPATHs = !exeAbsolutePath.Contains("EpicGamesLauncher-Mac-Shipping", StringComparison.Ordinal) || !library.Contains("CEF3", StringComparison.Ordinal);
 
 				// First, add a path relative to the executable.
-				string FinalExeDir = ExeDir;
+				string finalExeDir = exeDir;
 				if (bIsBuildingAppBundle)
 				{
-					FinalExeDir = ExeAbsolutePath + ".app/Contents/MacOS";
+					finalExeDir = exeAbsolutePath + ".app/Contents/MacOS";
 				}
-				string RelativePath = Utils.MakePathRelativeTo(LibraryDir, FinalExeDir).Replace("\\", "/", StringComparison.Ordinal);
+				string relativePath = Utils.MakePathRelativeTo(libraryDir, finalExeDir).Replace("\\", "/", StringComparison.Ordinal);
 
 				if (bCanUseMultipleRPATHs)
 				{
-					LinkArguments.Add("-rpath \"@loader_path/" + RelativePath + "\"");
+					linkArguments.Add("-rpath \"@loader_path/" + relativePath + "\"");
 
 					// We are referencing plugins that need to be relative to the engine not the dylib we are building
 					// To be safe leave the previous relative loader_path in place and add a relative engine executable path
-					if (!bIsBuildingAppBundle && LibraryDir.Contains("/Engine/Plugins/", StringComparison.Ordinal) && ExeAbsolutePath.EndsWith("dylib", StringComparison.Ordinal))
+					if (!bIsBuildingAppBundle && libraryDir.Contains("/Engine/Plugins/", StringComparison.Ordinal) && exeAbsolutePath.EndsWith("dylib", StringComparison.Ordinal))
 					{
-						int EngineDirStrIndex = LibraryDir.IndexOf("Engine", StringComparison.Ordinal);
-						if (EngineDirStrIndex >= 0)
+						int engineDirStrIndex = libraryDir.IndexOf("Engine", StringComparison.Ordinal);
+						if (engineDirStrIndex >= 0)
 						{
-							LinkArguments.Add("-rpath \"@executable_path/../../../../../../" + LibraryDir.Substring(EngineDirStrIndex) + "\"");
+							linkArguments.Add("-rpath \"@executable_path/../../../../../../" + libraryDir.Substring(engineDirStrIndex) + "\"");
 						}
 					}
 				}
@@ -370,46 +370,46 @@ namespace UnrealBuildTool
 				// If building an app bundle, we also need an RPATH for use in packaged game and a separate one for staged builds
 				if (bIsBuildingAppBundle)
 				{
-					string EngineDir = Unreal.RootDirectory.ToString();
-					string? ProjectDir = ProjectFile?.Directory.FullName;
+					string engineDir = Unreal.RootDirectory.ToString();
+					string? projectDir = ProjectFile?.Directory.FullName;
 
 					// In packaged games dylibs are stored in Contents/UE subfolders, for example in GameName.app/Contents/UE/Engine/Binaries/ThirdParty/PhysX/Mac
-					string BundleUEDir = Path.GetFullPath(ExeDir + "/../../Contents/UE");
-					string? BundleLibraryDir = null;
-					if (LibraryDir.StartsWith(EngineDir + "/", StringComparison.Ordinal))
+					string bundleUEDir = Path.GetFullPath(exeDir + "/../../Contents/UE");
+					string? bundleLibraryDir = null;
+					if (libraryDir.StartsWith(engineDir + "/", StringComparison.Ordinal))
 					{
-						BundleLibraryDir = LibraryDir.Replace(EngineDir, BundleUEDir, StringComparison.Ordinal);
+						bundleLibraryDir = libraryDir.Replace(engineDir, bundleUEDir, StringComparison.Ordinal);
 					}
-					else if (ProjectDir != null && LibraryDir.StartsWith(ProjectDir + "/", StringComparison.Ordinal))
+					else if (projectDir != null && libraryDir.StartsWith(projectDir + "/", StringComparison.Ordinal))
 					{
-						string GameName = GetGameNameFromExecutablePath(ExeAbsolutePath);
-						BundleLibraryDir = LibraryDir.Replace(ProjectDir, BundleUEDir + "/" + GameName, StringComparison.Ordinal);
+						string gameName = GetGameNameFromExecutablePath(exeAbsolutePath);
+						bundleLibraryDir = libraryDir.Replace(projectDir, bundleUEDir + "/" + gameName, StringComparison.Ordinal);
 					}
 
-					if (BundleLibraryDir != null)
+					if (bundleLibraryDir != null)
 					{
-						string BundleRelativeDir = Utils.MakePathRelativeTo(BundleLibraryDir, ExeDir).Replace("\\", "/", StringComparison.Ordinal);
-						LinkArguments.Add("-rpath \"@loader_path/" + BundleRelativeDir + "\"");
+						string bundleRelativeDir = Utils.MakePathRelativeTo(bundleLibraryDir, exeDir).Replace("\\", "/", StringComparison.Ordinal);
+						linkArguments.Add("-rpath \"@loader_path/" + bundleRelativeDir + "\"");
 					}
 					else
 					{
-						Logger.LogWarning("Unexpected third party dylib location when generating RPATH entries: {LibraryFullPath}. Skipping.", LibraryFullPath);
+						logger.LogWarning("Unexpected third party dylib location when generating RPATH entries: {LibraryFullPath}. Skipping.", libraryFullPath);
 					}
 
 					// For staged code-based games we need additional entry if the game is not stored directly in the engine's root directory
 					if (bCanUseMultipleRPATHs)
 					{
-						string StagedUEDir = Path.GetFullPath(ExeDir + "/../../../../../..");
-						string StagedLibraryDir = LibraryDir.Replace(EngineDir, StagedUEDir, StringComparison.Ordinal);
-						string StagedRelativeDir = Utils.MakePathRelativeTo(StagedLibraryDir, ExeDir).Replace("\\", "/", StringComparison.Ordinal);
-						if (StagedRelativeDir != RelativePath)
+						string stagedUEDir = Path.GetFullPath(exeDir + "/../../../../../..");
+						string stagedLibraryDir = libraryDir.Replace(engineDir, stagedUEDir, StringComparison.Ordinal);
+						string stagedRelativeDir = Utils.MakePathRelativeTo(stagedLibraryDir, exeDir).Replace("\\", "/", StringComparison.Ordinal);
+						if (stagedRelativeDir != relativePath)
 						{
-							LinkArguments.Add("-rpath \"@loader_path/" + StagedRelativeDir + "\"");
+							linkArguments.Add("-rpath \"@loader_path/" + stagedRelativeDir + "\"");
 						}
 					}
 				}
 
-				RPaths.Add(LibraryDir);
+				rpaths.Add(libraryDir);
 			}
 		}
 
@@ -433,52 +433,52 @@ namespace UnrealBuildTool
 
 		public override FileItem[] LinkAllFiles(LinkEnvironment LinkEnvironment, bool bBuildImportLibraryOnly, IActionGraphBuilder Graph)
 		{
-			List<FileItem> OutputFiles = [];
+			List<FileItem> outputFiles = [];
 			// To solve the problem with cross dependencies, for now we create a broken dylib that does not link with other engine dylibs.
 			// This is fixed in later step, FixDylibDependencies. For this and to know what libraries to copy whilst creating an app bundle,
 			// we gather the list of engine dylibs.
-			List<string> EngineAndGameLibraries = [];
+			List<string> engineAndGameLibraries = [];
 
 			bool bIsBuildingLibrary = LinkEnvironment.bIsBuildingLibrary || bBuildImportLibraryOnly;
 			bool bIsBuildingAppBundle = !LinkEnvironment.bIsBuildingDLL && !LinkEnvironment.bIsBuildingLibrary && !LinkEnvironment.bIsBuildingConsoleApplication;
-			FileReference LinkerPath = bIsBuildingLibrary ? Info.Archiver : Info.Clang;
+			FileReference linkerPath = bIsBuildingLibrary ? Info.Archiver : Info.Clang;
 
 			if (LinkEnvironment.Architectures.bIsMultiArch)
 			{
-				List<FileItem> PerArchOutputFiles = [];
-				foreach (UnrealArch Arch in LinkEnvironment.Architectures.Architectures)
+				List<FileItem> perArchOutputFiles = [];
+				foreach (UnrealArch arch in LinkEnvironment.Architectures.Architectures)
 				{
-					LinkEnvironment ArchEnvironment = new(LinkEnvironment, Arch);
+					LinkEnvironment archEnvironment = new(LinkEnvironment, arch);
 					if (!bBuildImportLibraryOnly)
 					{
-						ArchEnvironment.OutputFilePaths = [.. LinkEnvironment.OutputFilePaths.Select(x => new FileReference($"{LinkEnvironment.IntermediateDirectory}/{Path.GetFileName(x.FullName)}_{Arch}"))];
+						archEnvironment.OutputFilePaths = [.. LinkEnvironment.OutputFilePaths.Select(x => new FileReference($"{LinkEnvironment.IntermediateDirectory}/{Path.GetFileName(x.FullName)}_{arch}"))];
 					}
 
-					PerArchOutputFiles.Add(LinkArchitectureFiles(ArchEnvironment, LinkEnvironment.OutputFilePath, bBuildImportLibraryOnly, Graph));
+					perArchOutputFiles.Add(LinkArchitectureFiles(archEnvironment, LinkEnvironment.OutputFilePath, bBuildImportLibraryOnly, Graph));
 				}
 
 				if (bBuildImportLibraryOnly)
 				{
-					return [.. PerArchOutputFiles];
+					return [.. perArchOutputFiles];
 				}
 
-				FileItem OutputFileItem = FileItem.GetItemByFileReference(LinkEnvironment.OutputFilePath);
-				OutputFiles.Add(OutputFileItem);
+				FileItem outputFileItem = FileItem.GetItemByFileReference(LinkEnvironment.OutputFilePath);
+				outputFiles.Add(outputFileItem);
 
-				Action LipoAction = Graph.CreateAction(ActionType.Link);
-				LipoAction.PrerequisiteItems.UnionWith(PerArchOutputFiles);
-				LipoAction.ProducedItems.Add(OutputFileItem);
-				LipoAction.WorkingDirectory = GetMacDevSrcRoot();
-				LipoAction.CommandPath = FileReference.Combine(Info.Clang.Directory, "lipo");
-				LipoAction.CommandDescription = (bBuildImportLibraryOnly ? "LipoStub" : "Lipo");
-				LipoAction.CommandVersion = Info.ClangVersionString;
-				LipoAction.CommandArguments = String.Join(" ", PerArchOutputFiles.Select(x => $"\"{x}\"")) + $" -create -output \"{OutputFileItem.AbsolutePath}\"";
-				LipoAction.StatusDescription = Path.GetFileName(OutputFileItem.AbsolutePath);
-				LipoAction.bCanExecuteRemotely = false;
+				Action lipoAction = Graph.CreateAction(ActionType.Link);
+				lipoAction.PrerequisiteItems.UnionWith(perArchOutputFiles);
+				lipoAction.ProducedItems.Add(outputFileItem);
+				lipoAction.WorkingDirectory = GetMacDevSrcRoot();
+				lipoAction.CommandPath = FileReference.Combine(Info.Clang.Directory, "lipo");
+				lipoAction.CommandDescription = (bBuildImportLibraryOnly ? "LipoStub" : "Lipo");
+				lipoAction.CommandVersion = Info.ClangVersionString;
+				lipoAction.CommandArguments = String.Join(" ", perArchOutputFiles.Select(x => $"\"{x}\"")) + $" -create -output \"{outputFileItem.AbsolutePath}\"";
+				lipoAction.StatusDescription = Path.GetFileName(outputFileItem.AbsolutePath);
+				lipoAction.bCanExecuteRemotely = false;
 			}
 			else
 			{
-				OutputFiles.Add(LinkArchitectureFiles(LinkEnvironment, LinkEnvironment.OutputFilePath, bBuildImportLibraryOnly, Graph));
+				outputFiles.Add(LinkArchitectureFiles(LinkEnvironment, LinkEnvironment.OutputFilePath, bBuildImportLibraryOnly, Graph));
 			}
 
 			if (!DirectoryReference.Exists(LinkEnvironment.IntermediateDirectory!))
@@ -486,430 +486,430 @@ namespace UnrealBuildTool
 				DirectoryReference.CreateDirectory(LinkEnvironment.IntermediateDirectory!);
 			}
 
-			return [.. OutputFiles];
+			return [.. outputFiles];
 		}
 
-		private FileItem MakeStubItem(LinkEnvironment LinkEnvironment, string DylibPath)
+		private FileItem MakeStubItem(LinkEnvironment linkEnvironment, string dylibPath)
 		{
-			FileReference DylibPathRef = new(DylibPath);
-			bool bIsEngineDylib = DylibPathRef.IsUnderDirectory(Unreal.EngineDirectory);
+			FileReference dylibPathRef = new(dylibPath);
+			bool bIsEngineDylib = dylibPathRef.IsUnderDirectory(Unreal.EngineDirectory);
 
-			string IntermediateDirectory = (ProjectFile == null || LinkEnvironment.OutputFilePaths.All(x => x.IsUnderDirectory(Unreal.EngineDirectory)) || bIsEngineDylib ? Unreal.EngineDirectory : ProjectFile.Directory) + "/Intermediate/Build/Mac";
-			string DylibFilename = Path.GetFileName(DylibPath);
+			string intermediateDirectory = (ProjectFile == null || linkEnvironment.OutputFilePaths.All(x => x.IsUnderDirectory(Unreal.EngineDirectory)) || bIsEngineDylib ? Unreal.EngineDirectory : ProjectFile.Directory) + "/Intermediate/Build/Mac";
+			string dylibFilename = Path.GetFileName(dylibPath);
 
-			string AppName = Path.GetFileNameWithoutExtension(DylibFilename);
-			int firstDash = AppName.IndexOf('-', StringComparison.Ordinal);
+			string appName = Path.GetFileNameWithoutExtension(dylibFilename);
+			int firstDash = appName.IndexOf('-', StringComparison.Ordinal);
 			if (firstDash != -1)
 			{
-				AppName = AppName.Substring(0, firstDash);
+				appName = appName.Substring(0, firstDash);
 			}
 
 			const string LibPrefix = "lib";
-			if (AppName.StartsWith(LibPrefix, StringComparison.Ordinal))
+			if (appName.StartsWith(LibPrefix, StringComparison.Ordinal))
 			{
-				AppName = AppName.Substring(LibPrefix.Length);
+				appName = appName.Substring(LibPrefix.Length);
 			}
-			return FileItem.GetItemByPath(Path.Combine(IntermediateDirectory, LinkEnvironment.Architecture.ToString(), AppName, LinkEnvironment.Configuration.ToString(), "Stubs", DylibFilename));
+			return FileItem.GetItemByPath(Path.Combine(intermediateDirectory, linkEnvironment.Architecture.ToString(), appName, linkEnvironment.Configuration.ToString(), "Stubs", dylibFilename));
 		}
 
-		private FileItem LinkArchitectureFiles(LinkEnvironment LinkEnvironment, FileReference MultiArchOutputFile, bool bBuildImportLibraryOnly, IActionGraphBuilder Graph)
+		private FileItem LinkArchitectureFiles(LinkEnvironment linkEnvironment, FileReference multiArchOutputFile, bool bBuildImportLibraryOnly, IActionGraphBuilder graph)
 		{
-			List<FileItem> InputFiles = LinkEnvironment.InputFiles;
+			List<FileItem> inputFiles = linkEnvironment.InputFiles;
 
 			// with precompiled builds, we end up trying to link the arm64 and x64 versions of the engine .o files. Remove the wrong one
 			// until we can separate out the .o files by architecture
-			string ArchToRemove = LinkEnvironment.Architecture == UnrealArch.Arm64 ? "x64" : "arm64";
-			InputFiles.RemoveAll(x => x.Location.ContainsName(ArchToRemove, 0));
+			string archToRemove = linkEnvironment.Architecture == UnrealArch.Arm64 ? "x64" : "arm64";
+			inputFiles.RemoveAll(x => x.Location.ContainsName(archToRemove, 0));
 
 			// Create an action that invokes the linker.
-			Action LinkAction = Graph.CreateAction(ActionType.Link);
-			LinkAction.RootPaths = LinkEnvironment.RootPaths;
+			Action linkAction = graph.CreateAction(ActionType.Link);
+			linkAction.RootPaths = linkEnvironment.RootPaths;
 
-			FileReference LinkerPath = LinkEnvironment.bIsBuildingLibrary ? Info.Archiver : Info.Clang;
+			FileReference linkerPath = linkEnvironment.bIsBuildingLibrary ? Info.Archiver : Info.Clang;
 
-			LinkAction.WorkingDirectory = GetMacDevSrcRoot();
-			LinkAction.CommandPath = LinkerPath;
-			string Arch = UnrealArchitectureConfig.ForPlatform(UnrealTargetPlatform.Mac).ConvertToReadableArchitecture(LinkEnvironment.Architecture);
-			LinkAction.CommandDescription = $"{(bBuildImportLibraryOnly ? "LinkStub" : "Link")} [{Arch}]";
-			LinkAction.CommandVersion = Info.ClangVersionString;
-			LinkAction.bProducesImportLibrary = bBuildImportLibraryOnly || LinkEnvironment.bIsBuildingDLL;
-			LinkAction.bCanExecuteInUBA = true;
-			LinkAction.CacheBucket = GetCacheBucket(Target, LinkEnvironment);
-			LinkAction.ArtifactMode = ArtifactMode.Enabled;
+			linkAction.WorkingDirectory = GetMacDevSrcRoot();
+			linkAction.CommandPath = linkerPath;
+			string arch = UnrealArchitectureConfig.ForPlatform(UnrealTargetPlatform.Mac).ConvertToReadableArchitecture(linkEnvironment.Architecture);
+			linkAction.CommandDescription = $"{(bBuildImportLibraryOnly ? "LinkStub" : "Link")} [{arch}]";
+			linkAction.CommandVersion = Info.ClangVersionString;
+			linkAction.bProducesImportLibrary = bBuildImportLibraryOnly || linkEnvironment.bIsBuildingDLL;
+			linkAction.bCanExecuteInUBA = true;
+			linkAction.CacheBucket = GetCacheBucket(Target, linkEnvironment);
+			linkAction.ArtifactMode = ArtifactMode.Enabled;
 			// Cached links restore only declared outputs, which don't include the retained LTO objects.
-			if (RetainsLTOObjects(LinkEnvironment, bBuildImportLibraryOnly))
+			if (RetainsLTOObjects(linkEnvironment, bBuildImportLibraryOnly))
 			{
-				LinkAction.ArtifactMode = ArtifactMode.None;
+				linkAction.ArtifactMode = ArtifactMode.None;
 			}
 
-			List<string> LinkArguments = [];
-			if (LinkEnvironment.bIsBuildingLibrary)
+			List<string> linkArguments = [];
+			if (linkEnvironment.bIsBuildingLibrary)
 			{
-				GetArchiveArguments_Global(LinkEnvironment, LinkArguments);
+				GetArchiveArguments_Global(linkEnvironment, linkArguments);
 			}
 			else
 			{
-				GetLinkArguments_Global(LinkEnvironment, LinkArguments);
+				GetLinkArguments_Global(linkEnvironment, linkArguments);
 			}
 
-			if (LinkEnvironment.bIsBuildingDLL)
+			if (linkEnvironment.bIsBuildingDLL)
 			{
-				LinkArguments.Add("-current_version " + LoadEngineAPIVersion());
-				LinkArguments.Add("-compatibility_version " + LoadEngineDisplayVersion(true));
+				linkArguments.Add("-current_version " + LoadEngineAPIVersion());
+				linkArguments.Add("-compatibility_version " + LoadEngineDisplayVersion(true));
 			}
 
 			// Tell the action that we're building an import library here and it should conditionally be
 			// ignored as a prerequisite for other actions
-			LinkAction.bProducesImportLibrary = bBuildImportLibraryOnly || LinkEnvironment.bIsBuildingDLL;
+			linkAction.bProducesImportLibrary = bBuildImportLibraryOnly || linkEnvironment.bIsBuildingDLL;
 
 			// Add the output file as a production of the link action.
-			FileItem OutputFile;
+			FileItem outputFile;
 			if (bBuildImportLibraryOnly)
 			{
-				OutputFile = MakeStubItem(LinkEnvironment, LinkEnvironment.OutputFilePath.FullName);
+				outputFile = MakeStubItem(linkEnvironment, linkEnvironment.OutputFilePath.FullName);
 			}
 			else
 			{
-				OutputFile = FileItem.GetItemByFileReference(LinkEnvironment.OutputFilePath);
+				outputFile = FileItem.GetItemByFileReference(linkEnvironment.OutputFilePath);
 			}
 
-			string DylibsPath = "@rpath";
+			string dylibsPath = "@rpath";
 
-			string AbsolutePath = MultiArchOutputFile.FullName.Replace("\\", "/", StringComparison.Ordinal);
-			if (!LinkEnvironment.bIsBuildingLibrary)
+			string absolutePath = multiArchOutputFile.FullName.Replace("\\", "/", StringComparison.Ordinal);
+			if (!linkEnvironment.bIsBuildingLibrary)
 			{
-				LinkArguments.Add("-rpath @loader_path/ -rpath @executable_path/");
+				linkArguments.Add("-rpath @loader_path/ -rpath @executable_path/");
 			}
 
-			bool bIsBuildingAppBundle = !LinkEnvironment.bIsBuildingDLL && !LinkEnvironment.bIsBuildingLibrary && !LinkEnvironment.bIsBuildingConsoleApplication;
+			bool bIsBuildingAppBundle = !linkEnvironment.bIsBuildingDLL && !linkEnvironment.bIsBuildingLibrary && !linkEnvironment.bIsBuildingConsoleApplication;
 			if (bIsBuildingAppBundle)
 			{
-				LinkArguments.Add("-rpath @executable_path/../../../");
+				linkArguments.Add("-rpath @executable_path/../../../");
 			}
 
-			List<string> RPaths = [];
+			List<string> rpaths = [];
 
 			// static libs and stub dylibs don't need to look other libs
 			if (bBuildImportLibraryOnly)
 			{
-				LinkArguments.Add("-undefined dynamic_lookup");
-				LinkArguments.Add("-Wl,-no_fixup_chains");
+				linkArguments.Add("-undefined dynamic_lookup");
+				linkArguments.Add("-Wl,-no_fixup_chains");
 			}
-			else if (!LinkEnvironment.bIsBuildingLibrary)
+			else if (!linkEnvironment.bIsBuildingLibrary)
 			{
-				IEnumerable<string> AdditionalLibraries = Enumerable.Concat(LinkEnvironment.SystemLibraries, LinkEnvironment.Libraries.Select(x => x.FullName));
+				IEnumerable<string> additionalLibraries = Enumerable.Concat(linkEnvironment.SystemLibraries, linkEnvironment.Libraries.Select(x => x.FullName));
 
 				// @todo set this to false if we have any rpath issues, or maybe set it to false when making Monolithic
 				// we will remove the old path entirely after a lot of wide testing
-				bool bCanUseSimpleRPaths = LinkEnvironment.LinkType == TargetLinkType.Monolithic;
+				bool bCanUseSimpleRPaths = linkEnvironment.LinkType == TargetLinkType.Monolithic;
 				if (bCanUseSimpleRPaths)
 				{
-					string StagedBundlePrefix = bIsBuildingAppBundle ? "../UE/"  : "";
-					string UnstagedBundlePrefix = bIsBuildingAppBundle ? "../../../" : "";
+					string stagedBundlePrefix = bIsBuildingAppBundle ? "../UE/"  : "";
+					string unstagedBundlePrefix = bIsBuildingAppBundle ? "../../../" : "";
 
-					HashSet<DirectoryReference> UsedDestDirs = [];
-					HashSet<FileReference> UsedSourceLibs = [];
-					void ProcessLib(FileReference SourceLib, FileReference DestLib, FileReference ReferencingFile)
+					HashSet<DirectoryReference> usedDestDirs = [];
+					HashSet<FileReference> usedSourceLibs = [];
+					void ProcessLib(FileReference sourceLib, FileReference destLib, FileReference referencingFile)
 					{
-						if (String.Equals(SourceLib.GetExtension(), ".dylib", StringComparison.OrdinalIgnoreCase))
+						if (String.Equals(sourceLib.GetExtension(), ".dylib", StringComparison.OrdinalIgnoreCase))
 						{
-							DirectoryReference DestDir = DestLib.Directory;
-							if (UsedSourceLibs.Contains(SourceLib) || UsedDestDirs.Contains(DestDir))
+							DirectoryReference destDir = destLib.Directory;
+							if (usedSourceLibs.Contains(sourceLib) || usedDestDirs.Contains(destDir))
 							{
 								return;
 							}
 
-							UsedDestDirs.Add(DestDir);
-							UsedSourceLibs.Add(SourceLib);
+							usedDestDirs.Add(destDir);
+							usedSourceLibs.Add(sourceLib);
 
-							string RPathEntry;
+							string rpathEntry;
 							// handle staged rpaths
-							if (ProjectFile != null && DestDir.IsUnderDirectory(ProjectFile.Directory))
+							if (ProjectFile != null && destDir.IsUnderDirectory(ProjectFile.Directory))
 							{
-								RPathEntry = StagedBundlePrefix + ProjectFile.GetFileNameWithoutAnyExtensions() + "/" + DestDir.MakeRelativeTo(ProjectFile.Directory);
+								rpathEntry = stagedBundlePrefix + ProjectFile.GetFileNameWithoutAnyExtensions() + "/" + destDir.MakeRelativeTo(ProjectFile.Directory);
 							}
 							else
 							{
-								RPathEntry = StagedBundlePrefix + DestDir.MakeRelativeTo(Unreal.EngineDirectory.ParentDirectory!);
+								rpathEntry = stagedBundlePrefix + destDir.MakeRelativeTo(Unreal.EngineDirectory.ParentDirectory!);
 							}
-							LinkArguments.Add($"-rpath \"@executable_path/{RPathEntry}\"");
+							linkArguments.Add($"-rpath \"@executable_path/{rpathEntry}\"");
 
 							// handle unstaged paths
-							RPathEntry = UnstagedBundlePrefix + DestDir.MakeRelativeTo(ReferencingFile.Directory);
-							LinkArguments.Add($"-rpath \"@loader_path/{RPathEntry}\"");
+							rpathEntry = unstagedBundlePrefix + destDir.MakeRelativeTo(referencingFile.Directory);
+							linkArguments.Add($"-rpath \"@loader_path/{rpathEntry}\"");
 						}
 					}
 
 					// first look in the RuntimeDependency list to look for remapped locations, anything not remapped we will deal with 
 					// after this loop
-					foreach (ModuleRules.RuntimeDependency SrcDep in LinkEnvironment.RuntimeDependencies)
+					foreach (ModuleRules.RuntimeDependency srcDep in linkEnvironment.RuntimeDependencies)
 					{
-						FileReference DestPath = new(SrcDep.Path);
-						FileReference SourcePath = SrcDep.SourcePath == null ? DestPath : new FileReference(SrcDep.SourcePath);
-						ProcessLib(SourcePath, DestPath, MultiArchOutputFile);
+						FileReference destPath = new(srcDep.Path);
+						FileReference sourcePath = srcDep.SourcePath == null ? destPath : new FileReference(srcDep.SourcePath);
+						ProcessLib(sourcePath, destPath, multiArchOutputFile);
 					}
-					foreach (string AdditionalLibrary in AdditionalLibraries)
+					foreach (string additionalLibrary in additionalLibraries)
 					{
-						FileReference LibPath = new(AdditionalLibrary);
-						ProcessLib(LibPath, LibPath, MultiArchOutputFile);
+						FileReference libPath = new(additionalLibrary);
+						ProcessLib(libPath, libPath, multiArchOutputFile);
 					}
 				}
 
 				// Add the additional libraries to the argument list.
-				foreach (string AdditionalLibrary in AdditionalLibraries)
+				foreach (string additionalLibrary in additionalLibraries)
 				{
-					if (!String.IsNullOrEmpty(Path.GetDirectoryName(AdditionalLibrary)) &&
-							 (Path.GetDirectoryName(AdditionalLibrary)!.Contains("Binaries/Mac", StringComparison.Ordinal) ||
-							 Path.GetDirectoryName(AdditionalLibrary)!.Contains("Binaries\\Mac", StringComparison.Ordinal)))
+					if (!String.IsNullOrEmpty(Path.GetDirectoryName(additionalLibrary)) &&
+							 (Path.GetDirectoryName(additionalLibrary)!.Contains("Binaries/Mac", StringComparison.Ordinal) ||
+							 Path.GetDirectoryName(additionalLibrary)!.Contains("Binaries\\Mac", StringComparison.Ordinal)))
 					{
 						// It's an engine or game dylib. Save it for later
-						FileItem LinkedLib;
-						if (LinkEnvironment.bIsCrossReferenced)
+						FileItem linkedLib;
+						if (linkEnvironment.bIsCrossReferenced)
 						{
-							LinkedLib = MakeStubItem(LinkEnvironment, AdditionalLibrary);
+							linkedLib = MakeStubItem(linkEnvironment, additionalLibrary);
 						}
 						else
 						{
-							LinkedLib = FileItem.GetItemByPath(AdditionalLibrary);
+							linkedLib = FileItem.GetItemByPath(additionalLibrary);
 						}
 
-						LinkAction.PrerequisiteItems.Add(LinkedLib);
-						LinkArguments.Add($"\"{NormalizeCommandLinePath(LinkedLib, LinkEnvironment.RootPaths)}\"");
+						linkAction.PrerequisiteItems.Add(linkedLib);
+						linkArguments.Add($"\"{NormalizeCommandLinePath(linkedLib, linkEnvironment.RootPaths)}\"");
 					}
-					else if (AdditionalLibrary.Contains(".framework/", StringComparison.Ordinal))
+					else if (additionalLibrary.Contains(".framework/", StringComparison.Ordinal))
 					{
-						LinkArguments.Add($"\"{NormalizeCommandLinePath(FileItem.GetItemByPath(AdditionalLibrary), LinkEnvironment.RootPaths)}\"");
+						linkArguments.Add($"\"{NormalizeCommandLinePath(FileItem.GetItemByPath(additionalLibrary), linkEnvironment.RootPaths)}\"");
 					}
-					else if (String.IsNullOrEmpty(Path.GetDirectoryName(AdditionalLibrary)) && String.IsNullOrEmpty(Path.GetExtension(AdditionalLibrary)))
+					else if (String.IsNullOrEmpty(Path.GetDirectoryName(additionalLibrary)) && String.IsNullOrEmpty(Path.GetExtension(additionalLibrary)))
 					{
-						LinkArguments.Add(String.Format("-l\"{0}\"", AdditionalLibrary));
+						linkArguments.Add(String.Format("-l\"{0}\"", additionalLibrary));
 					}
 					else
 					{
-						LinkArguments.Add($"\"{NormalizeCommandLinePath(FileItem.GetItemByPath(AdditionalLibrary), LinkEnvironment.RootPaths)}\"");
+						linkArguments.Add($"\"{NormalizeCommandLinePath(FileItem.GetItemByPath(additionalLibrary), linkEnvironment.RootPaths)}\"");
 					}
 
 					if (!bCanUseSimpleRPaths)
 					{
-						AddLibraryPathToRPaths(AdditionalLibrary, AbsolutePath, ref RPaths, LinkArguments, bIsBuildingAppBundle, Logger);
+						AddLibraryPathToRPaths(additionalLibrary, absolutePath, ref rpaths, linkArguments, bIsBuildingAppBundle, Logger);
 					}
 				}
 
-				foreach (string AdditionalLibrary in LinkEnvironment.DelayLoadDLLs)
+				foreach (string additionalLibrary in linkEnvironment.DelayLoadDLLs)
 				{
-					LinkArguments.Add($"-weak_library \"{NormalizeCommandLinePath(FileItem.GetItemByPath(AdditionalLibrary), LinkEnvironment.RootPaths)}\"");
+					linkArguments.Add($"-weak_library \"{NormalizeCommandLinePath(FileItem.GetItemByPath(additionalLibrary), linkEnvironment.RootPaths)}\"");
 
 					if (!bCanUseSimpleRPaths)
 					{
-						AddLibraryPathToRPaths(AdditionalLibrary, AbsolutePath, ref RPaths, LinkArguments, bIsBuildingAppBundle, Logger);
+						AddLibraryPathToRPaths(additionalLibrary, absolutePath, ref rpaths, linkArguments, bIsBuildingAppBundle, Logger);
 					}
 				}
 
 				// Add frameworks
-				Dictionary<string, bool> AllFrameworks = [];
-				foreach (string Framework in LinkEnvironment.Frameworks)
+				Dictionary<string, bool> allFrameworks = [];
+				foreach (string framework in linkEnvironment.Frameworks)
 				{
-					if (!AllFrameworks.ContainsKey(Framework))
+					if (!allFrameworks.ContainsKey(framework))
 					{
-						AllFrameworks.Add(Framework, false);
+						allFrameworks.Add(framework, false);
 					}
 				}
-				foreach (UEBuildFramework Framework in LinkEnvironment.AdditionalFrameworks)
+				foreach (UEBuildFramework framework in linkEnvironment.AdditionalFrameworks)
 				{
-					if (Framework.ZipFile != null)
+					if (framework.ZipFile != null)
 					{
-						FileItem ExtractedTokenFile = ExtractFramework(Framework, LinkEnvironment.RootPaths, Graph);
-						LinkAction.PrerequisiteItems.Add(ExtractedTokenFile);
+						FileItem extractedTokenFile = ExtractFramework(framework, linkEnvironment.RootPaths, graph);
+						linkAction.PrerequisiteItems.Add(extractedTokenFile);
 					}
 
-					if (Framework.bLinkFramework && !AllFrameworks.ContainsKey(Framework.Name))
+					if (framework.bLinkFramework && !allFrameworks.ContainsKey(framework.Name))
 					{
-						AllFrameworks.Add(Framework.Name, false);
+						allFrameworks.Add(framework.Name, false);
 					}
 				}
-				foreach (string Framework in LinkEnvironment.WeakFrameworks)
+				foreach (string framework in linkEnvironment.WeakFrameworks)
 				{
-					if (!AllFrameworks.ContainsKey(Framework))
+					if (!allFrameworks.ContainsKey(framework))
 					{
-						AllFrameworks.Add(Framework, true);
+						allFrameworks.Add(framework, true);
 					}
 				}
 
-				foreach (KeyValuePair<string, bool> Framework in AllFrameworks)
+				foreach (KeyValuePair<string, bool> framework in allFrameworks)
 				{
-					AddFrameworkToLinkCommand(LinkEnvironment, LinkArguments, Framework.Key, Framework.Value ? "-weak_framework" : "-framework");
-					AddLibraryPathToRPaths(Framework.Key, AbsolutePath, ref RPaths, LinkArguments, bIsBuildingAppBundle, Logger);
+					AddFrameworkToLinkCommand(linkEnvironment, linkArguments, framework.Key, framework.Value ? "-weak_framework" : "-framework");
+					AddLibraryPathToRPaths(framework.Key, absolutePath, ref rpaths, linkArguments, bIsBuildingAppBundle, Logger);
 				}
 
 				// Write the MAP file to the output directory.
-				if (LinkEnvironment.bCreateMapFile)
+				if (linkEnvironment.bCreateMapFile)
 				{
-					string MapFileBaseName = OutputFile.AbsolutePath;
+					string mapFileBaseName = outputFile.AbsolutePath;
 
-					int AppIdx = MapFileBaseName.IndexOf(".app/Contents/MacOS", StringComparison.Ordinal);
-					if (AppIdx != -1)
+					int appIdx = mapFileBaseName.IndexOf(".app/Contents/MacOS", StringComparison.Ordinal);
+					if (appIdx != -1)
 					{
-						MapFileBaseName = MapFileBaseName.Substring(0, AppIdx);
+						mapFileBaseName = mapFileBaseName.Substring(0, appIdx);
 					}
 
-					FileReference MapFilePath = new(MapFileBaseName + ".map");
-					FileItem MapFile = FileItem.GetItemByFileReference(MapFilePath);
-					LinkArguments.Add(String.Format("-Wl,-map,\"{0}\"", MapFilePath));
-					LinkAction.ProducedItems.Add(MapFile);
+					FileReference mapFilePath = new(mapFileBaseName + ".map");
+					FileItem mapFile = FileItem.GetItemByFileReference(mapFilePath);
+					linkArguments.Add(String.Format("-Wl,-map,\"{0}\"", mapFilePath));
+					linkAction.ProducedItems.Add(mapFile);
 				}
 			}
 
-			if (LinkEnvironment.bIsBuildingDLL)
+			if (linkEnvironment.bIsBuildingDLL)
 			{
 				// Add the output file to the command-line.
-				string? InstallName = LinkEnvironment.InstallName;
-				InstallName ??= String.Format("{0}/{1}", DylibsPath, Path.GetFileName(OutputFile.AbsolutePath).Replace($".dylib_{LinkEnvironment.Architecture}", ".dylib", StringComparison.Ordinal));
-				LinkArguments.Add(String.Format("-install_name \"{0}\"", InstallName));
+				string? installName = linkEnvironment.InstallName;
+				installName ??= String.Format("{0}/{1}", dylibsPath, Path.GetFileName(outputFile.AbsolutePath).Replace($".dylib_{linkEnvironment.Architecture}", ".dylib", StringComparison.Ordinal));
+				linkArguments.Add(String.Format("-install_name \"{0}\"", installName));
 			}
 
-			List<string> InputFileNames = [];
-			foreach (FileItem InputFile in InputFiles)
+			List<string> inputFileNames = [];
+			foreach (FileItem inputFile in inputFiles)
 			{
-				if (InputFile.HasExtension(".exp"))
+				if (inputFile.HasExtension(".exp"))
 				{
 					// Apple ld64 / ld-prime: plain-text symbol list, one per line, names with the leading underscore preserved.
-					LinkArguments.Add($"-exported_symbols_list \"{NormalizeCommandLinePath(InputFile, LinkEnvironment.RootPaths)}\"");
+					linkArguments.Add($"-exported_symbols_list \"{NormalizeCommandLinePath(inputFile, linkEnvironment.RootPaths)}\"");
 				}
 				else
 				{
-					InputFileNames.Add(String.Format("\"{0}\"", NormalizeCommandLinePath(InputFile, LinkEnvironment.RootPaths)));
+					inputFileNames.Add(String.Format("\"{0}\"", NormalizeCommandLinePath(inputFile, linkEnvironment.RootPaths)));
 				}
-				LinkAction.PrerequisiteItems.Add(InputFile);
+				linkAction.PrerequisiteItems.Add(inputFile);
 			}
 
-			foreach (string Filename in InputFileNames)
+			foreach (string filename in inputFileNames)
 			{
-				LinkArguments.Add(Filename);
+				linkArguments.Add(filename);
 			}
 
-			GetLinkArguments_LTOObjectPath(LinkEnvironment, OutputFile, bBuildImportLibraryOnly, LinkArguments);
+			GetLinkArguments_LTOObjectPath(linkEnvironment, outputFile, bBuildImportLibraryOnly, linkArguments);
 
 			// Add the output file to the command-line.
-			LinkArguments.Add(String.Format("-o \"{0}\"", NormalizeCommandLinePath(OutputFile, LinkEnvironment.RootPaths)));
+			linkArguments.Add(String.Format("-o \"{0}\"", NormalizeCommandLinePath(outputFile, linkEnvironment.RootPaths)));
 
 			// Add the additional arguments specified by the environment.
-			LinkArguments.Add(LinkEnvironment.AdditionalArguments);
+			linkArguments.Add(linkEnvironment.AdditionalArguments);
 
-			FileReference ResponseFileName;
+			FileReference responseFileName;
 			if (bBuildImportLibraryOnly)
 			{
-				ResponseFileName = new(OutputFile.FullName + ResponseExt);
+				responseFileName = new(outputFile.FullName + ResponseExt);
 			}
 			else
 			{
-				ResponseFileName = GetResponseFileName(LinkEnvironment, OutputFile);
+				responseFileName = GetResponseFileName(linkEnvironment, outputFile);
 			}
 
-			LinkAction.ResponseFileContents = [.. LinkArguments];
-			FileItem ResponseFileItem = Graph.CreateIntermediateTextFile(ResponseFileName, LinkAction.ResponseFileContents);
-			string ResponseFileArgument = GetResponseFileArgument(ResponseFileItem, LinkEnvironment.RootPaths);
+			linkAction.ResponseFileContents = [.. linkArguments];
+			FileItem responseFileItem = graph.CreateIntermediateTextFile(responseFileName, linkAction.ResponseFileContents);
+			string responseFileArgument = GetResponseFileArgument(responseFileItem, linkEnvironment.RootPaths);
 
-			LinkAction.PrerequisiteItems.Add(ResponseFileItem);
+			linkAction.PrerequisiteItems.Add(responseFileItem);
 
-			LinkAction.CommandArguments = ResponseFileArgument;
+			linkAction.CommandArguments = responseFileArgument;
 
 			// Only execute linking on the local Mac.
-			LinkAction.bCanExecuteRemotely = false;
+			linkAction.bCanExecuteRemotely = false;
 
-			LinkAction.StatusDescription = Path.GetFileName(OutputFile.AbsolutePath);
+			linkAction.StatusDescription = Path.GetFileName(outputFile.AbsolutePath);
 
-			LinkAction.ProducedItems.Add(OutputFile);
+			linkAction.ProducedItems.Add(outputFile);
 
 			// Delete all items we produce
-			LinkAction.DeleteItems.UnionWith(LinkAction.ProducedItems);
+			linkAction.DeleteItems.UnionWith(linkAction.ProducedItems);
 
-			return OutputFile;
+			return outputFile;
 		}
 
 		/// <summary>
 		/// Generates debug info for a given executable
 		/// </summary>
-		/// <param name="MachOBinary">FileItem describing the executable or dylib to generate debug info for</param>
-		/// <param name="LinkEnvironment"></param>
-		/// <param name="Graph">List of actions to be executed. Additional actions will be added to this list.</param>
-		public static FileItem GenerateDebugInfo(FileItem MachOBinary, LinkEnvironment LinkEnvironment, IActionGraphBuilder Graph)
+		/// <param name="machOBinary">FileItem describing the executable or dylib to generate debug info for</param>
+		/// <param name="linkEnvironment"></param>
+		/// <param name="graph">List of actions to be executed. Additional actions will be added to this list.</param>
+		public static FileItem GenerateDebugInfo(FileItem machOBinary, LinkEnvironment linkEnvironment, IActionGraphBuilder graph)
 		{
-			string BinaryPath = MachOBinary.AbsolutePath;
-			if (BinaryPath.Contains(".app", StringComparison.Ordinal))
+			string binaryPath = machOBinary.AbsolutePath;
+			if (binaryPath.Contains(".app", StringComparison.Ordinal))
 			{
-				while (BinaryPath.Contains(".app", StringComparison.Ordinal))
+				while (binaryPath.Contains(".app", StringComparison.Ordinal))
 				{
-					BinaryPath = Path.GetDirectoryName(BinaryPath)!;
+					binaryPath = Path.GetDirectoryName(binaryPath)!;
 				}
-				BinaryPath = Path.Combine(BinaryPath, Path.GetFileName(Path.ChangeExtension(MachOBinary.AbsolutePath, ".dSYM")));
+				binaryPath = Path.Combine(binaryPath, Path.GetFileName(Path.ChangeExtension(machOBinary.AbsolutePath, ".dSYM")));
 			}
 			else
 			{
-				BinaryPath = Path.ChangeExtension(BinaryPath, ".dSYM");
+				binaryPath = Path.ChangeExtension(binaryPath, ".dSYM");
 			}
 
-			FileItem OutputFile = FileItem.GetItemByPath(BinaryPath);
+			FileItem outputFile = FileItem.GetItemByPath(binaryPath);
 
 			// Delete on the local machine
-			if (Directory.Exists(OutputFile.AbsolutePath))
+			if (Directory.Exists(outputFile.AbsolutePath))
 			{
-				Directory.Delete(OutputFile.AbsolutePath, true);
+				Directory.Delete(outputFile.AbsolutePath, true);
 			}
 
 			// Make the compile action
-			Action GenDebugAction = Graph.CreateAction(ActionType.GenerateDebugInfo);
-			GenDebugAction.WorkingDirectory = GetMacDevSrcRoot();
-			GenDebugAction.CommandPath = BuildHostPlatform.Current.Shell;
+			Action genDebugAction = graph.CreateAction(ActionType.GenerateDebugInfo);
+			genDebugAction.WorkingDirectory = GetMacDevSrcRoot();
+			genDebugAction.CommandPath = BuildHostPlatform.Current.Shell;
 
 			// Deletes ay existing file on the building machine. Also, waits 30 seconds, if needed, for the input file to be created in an attempt to work around
 			// a problem where dsymutil would exit with an error saying the input file did not exist.
 			// Note that the source and dest are switched from a copy command
-			string DsymutilPath = "/usr/bin/dsymutil";
-			string UniversalDsymutilScriptPath = FileReference.Combine(Unreal.EngineDirectory, "Build/BatchFiles/Mac/GenerateUniversalDSYM.sh").FullName;
+			string dsymutilPath = "/usr/bin/dsymutil";
+			string universalDsymutilScriptPath = FileReference.Combine(Unreal.EngineDirectory, "Build/BatchFiles/Mac/GenerateUniversalDSYM.sh").FullName;
 
-			string ArgumentString = "-c \"";
-			ArgumentString += String.Format("for i in {{1..30}}; ");
-			ArgumentString += String.Format("do if [ -f \\\"{0}\\\" ] ; ", MachOBinary.AbsolutePath);
-			ArgumentString += String.Format("then ");
-			ArgumentString += String.Format("break; ");
-			ArgumentString += String.Format("else ");
-			ArgumentString += String.Format("sleep 1; ");
-			ArgumentString += String.Format("fi; ");
-			ArgumentString += String.Format("done; ");
+			string argumentString = "-c \"";
+			argumentString += String.Format("for i in {{1..30}}; ");
+			argumentString += String.Format("do if [ -f \\\"{0}\\\" ] ; ", machOBinary.AbsolutePath);
+			argumentString += String.Format("then ");
+			argumentString += String.Format("break; ");
+			argumentString += String.Format("else ");
+			argumentString += String.Format("sleep 1; ");
+			argumentString += String.Format("fi; ");
+			argumentString += String.Format("done; ");
 
-			ArgumentString += String.Format("if [ ! -f \\\"{1}\\\" ] || [ \\\"{0}\\\" -nt \\\"{1}\\\" ] ; ", MachOBinary.AbsolutePath, OutputFile.AbsolutePath);
-			ArgumentString += String.Format("then ");
-			ArgumentString += String.Format("rm -rf \\\"{0}\\\"; ", OutputFile.AbsolutePath);
+			argumentString += String.Format("if [ ! -f \\\"{1}\\\" ] || [ \\\"{0}\\\" -nt \\\"{1}\\\" ] ; ", machOBinary.AbsolutePath, outputFile.AbsolutePath);
+			argumentString += String.Format("then ");
+			argumentString += String.Format("rm -rf \\\"{0}\\\"; ", outputFile.AbsolutePath);
 			// Single-architecture builds need flat dSYMs for BuildGraph storage and timestamp checks.
-			if (LinkEnvironment.LinkType == TargetLinkType.Monolithic && LinkEnvironment.Architectures.bIsMultiArch)
+			if (linkEnvironment.LinkType == TargetLinkType.Monolithic && linkEnvironment.Architectures.bIsMultiArch)
 			{
-				ArgumentString += String.Format(" \\\"{0}\\\" \\\"{1}\\\" \\\"{2}\\\"; ",
-					UniversalDsymutilScriptPath,
-					MachOBinary.AbsolutePath,
-					OutputFile.AbsolutePath);
+				argumentString += String.Format(" \\\"{0}\\\" \\\"{1}\\\" \\\"{2}\\\"; ",
+					universalDsymutilScriptPath,
+					machOBinary.AbsolutePath,
+					outputFile.AbsolutePath);
 			}
 			else
 			{
-				ArgumentString += String.Format(" \\\"{0}\\\" -f \\\"{1}\\\" -o \\\"{2}\\\"; ",
-					DsymutilPath,
-					MachOBinary.AbsolutePath,
-					OutputFile.AbsolutePath);
+				argumentString += String.Format(" \\\"{0}\\\" -f \\\"{1}\\\" -o \\\"{2}\\\"; ",
+					dsymutilPath,
+					machOBinary.AbsolutePath,
+					outputFile.AbsolutePath);
 			}
-			ArgumentString += String.Format("fi; ");
-			ArgumentString += "\"";
+			argumentString += String.Format("fi; ");
+			argumentString += "\"";
 
-			GenDebugAction.CommandArguments = ArgumentString;
+			genDebugAction.CommandArguments = argumentString;
 
-			GenDebugAction.PrerequisiteItems.Add(MachOBinary);
-			GenDebugAction.ProducedItems.Add(OutputFile);
-			GenDebugAction.CommandDescription = "";
-			GenDebugAction.StatusDescription = "Generating " + Path.GetFileName(BinaryPath);
-			GenDebugAction.bCanExecuteRemotely = false;
+			genDebugAction.PrerequisiteItems.Add(machOBinary);
+			genDebugAction.ProducedItems.Add(outputFile);
+			genDebugAction.CommandDescription = "";
+			genDebugAction.StatusDescription = "Generating " + Path.GetFileName(binaryPath);
+			genDebugAction.bCanExecuteRemotely = false;
 
-			return OutputFile;
+			return outputFile;
 		}
 
-		private static readonly Dictionary<ReadOnlyTargetRules, DirectoryReference> BundleContentsDirectories = [];
+		private static readonly Dictionary<ReadOnlyTargetRules, DirectoryReference> s_bundleContentsDirectories = [];
 
 		public override void ModifyBuildProducts(ReadOnlyTargetRules Target, UEBuildBinary Binary, IEnumerable<string> Libraries, IEnumerable<UEBuildBundleResource> BundleResources, Dictionary<FileReference, BuildProductType> BuildProducts)
 		{
@@ -917,43 +917,43 @@ namespace UnrealBuildTool
 
 			if (Target.bUsePDBFiles == true)
 			{
-				KeyValuePair<FileReference, BuildProductType>[] BuildProductsArray = [.. BuildProducts];
+				KeyValuePair<FileReference, BuildProductType>[] buildProductsArray = [.. BuildProducts];
 
-				foreach (KeyValuePair<FileReference, BuildProductType> BuildProductPair in BuildProductsArray)
+				foreach (KeyValuePair<FileReference, BuildProductType> buildProductPair in buildProductsArray)
 				{
-					string[] DebugExtensions = [];
-					switch (BuildProductPair.Value)
+					string[] debugExtensions = [];
+					switch (buildProductPair.Value)
 					{
 						case BuildProductType.Executable:
-							DebugExtensions = UEBuildPlatform.GetBuildPlatform(Target.Platform).GetDebugInfoExtensions(Target, UEBuildBinaryType.Executable);
+							debugExtensions = UEBuildPlatform.GetBuildPlatform(Target.Platform).GetDebugInfoExtensions(Target, UEBuildBinaryType.Executable);
 							break;
 						case BuildProductType.DynamicLibrary:
-							DebugExtensions = UEBuildPlatform.GetBuildPlatform(Target.Platform).GetDebugInfoExtensions(Target, UEBuildBinaryType.DynamicLinkLibrary);
+							debugExtensions = UEBuildPlatform.GetBuildPlatform(Target.Platform).GetDebugInfoExtensions(Target, UEBuildBinaryType.DynamicLinkLibrary);
 							break;
 					}
-					string? DSYMExtension = Array.Find(DebugExtensions, element => element == ".dSYM");
-					if (!String.IsNullOrEmpty(DSYMExtension))
+					string? dsymExtension = Array.Find(debugExtensions, element => element == ".dSYM");
+					if (!String.IsNullOrEmpty(dsymExtension))
 					{
-						string BinaryPath = BuildProductPair.Key.FullName;
-						if (BinaryPath.Contains(".app", StringComparison.Ordinal))
+						string binaryPath = buildProductPair.Key.FullName;
+						if (binaryPath.Contains(".app", StringComparison.Ordinal))
 						{
-							while (BinaryPath.Contains(".app", StringComparison.Ordinal))
+							while (binaryPath.Contains(".app", StringComparison.Ordinal))
 							{
-								BinaryPath = Path.GetDirectoryName(BinaryPath)!;
+								binaryPath = Path.GetDirectoryName(binaryPath)!;
 							}
-							BinaryPath = Path.Combine(BinaryPath, BuildProductPair.Key.GetFileName());
-							BinaryPath = Path.ChangeExtension(BinaryPath, DSYMExtension);
-							FileReference Ref = new(BinaryPath);
+							binaryPath = Path.Combine(binaryPath, buildProductPair.Key.GetFileName());
+							binaryPath = Path.ChangeExtension(binaryPath, dsymExtension);
+							FileReference Ref = new(binaryPath);
 							BuildProducts[Ref] = BuildProductType.SymbolFile;
 						}
 					}
-					else if (BuildProductPair.Value == BuildProductType.SymbolFile && BuildProductPair.Key.FullName.Contains(".app", StringComparison.Ordinal))
+					else if (buildProductPair.Value == BuildProductType.SymbolFile && buildProductPair.Key.FullName.Contains(".app", StringComparison.Ordinal))
 					{
-						BuildProducts.Remove(BuildProductPair.Key);
+						BuildProducts.Remove(buildProductPair.Key);
 					}
-					if (BuildProductPair.Value == BuildProductType.DynamicLibrary && Target.bCreateMapFile)
+					if (buildProductPair.Value == BuildProductType.DynamicLibrary && Target.bCreateMapFile)
 					{
-						BuildProducts.Add(new FileReference(BuildProductPair.Key.FullName + ".map"), BuildProductType.MapFile);
+						BuildProducts.Add(new FileReference(buildProductPair.Key.FullName + ".map"), BuildProductType.MapFile);
 					}
 				}
 			}
@@ -963,26 +963,26 @@ namespace UnrealBuildTool
 				return;
 			}
 
-			DirectoryReference? BundleContentsDirectory;
-			lock (BundleContentsDirectories)
+			DirectoryReference? bundleContentsDirectory;
+			lock (s_bundleContentsDirectories)
 			{
-				if (!BundleContentsDirectories.ContainsKey(Target) && Binary.Type == UEBuildBinaryType.Executable)
+				if (!s_bundleContentsDirectories.ContainsKey(Target) && Binary.Type == UEBuildBinaryType.Executable)
 				{
 					// For Mac binary executables, we may build it outside of app, but expect it to be inside of .app after modern Xcode does its thing
 					// We still keep the executable outside of app as RequiredResource, so that Horde will copy in-between agents
-					FileReference FinalBinaryPath = Binary.OutputFilePath;
-					if (!FinalBinaryPath.Directory.FullName.EndsWith(".app/Contents/MacOS", StringComparison.OrdinalIgnoreCase))
+					FileReference finalBinaryPath = Binary.OutputFilePath;
+					if (!finalBinaryPath.Directory.FullName.EndsWith(".app/Contents/MacOS", StringComparison.OrdinalIgnoreCase))
 					{
-						FinalBinaryPath = FileReference.Combine(FinalBinaryPath.Directory, FinalBinaryPath.GetFileName() + ".app", "Contents", "MacOS", FinalBinaryPath.GetFileName());
+						finalBinaryPath = FileReference.Combine(finalBinaryPath.Directory, finalBinaryPath.GetFileName() + ".app", "Contents", "MacOS", finalBinaryPath.GetFileName());
 						BuildProducts[Binary.OutputFilePath] = BuildProductType.RequiredResource;
-						BuildProducts.Add(FinalBinaryPath, BuildProductType.Executable);
+						BuildProducts.Add(finalBinaryPath, BuildProductType.Executable);
 					}
-					BundleContentsDirectories.Add(Target, FinalBinaryPath.Directory.ParentDirectory!);
+					s_bundleContentsDirectories.Add(Target, finalBinaryPath.Directory.ParentDirectory!);
 				}
-				BundleContentsDirectory = BundleContentsDirectories.GetValueOrDefault(Target);
+				bundleContentsDirectory = s_bundleContentsDirectories.GetValueOrDefault(Target);
 			}
 
-			if (BundleContentsDirectory == null)
+			if (bundleContentsDirectory == null)
 			{
 				return;
 			}
@@ -990,23 +990,23 @@ namespace UnrealBuildTool
 			// We need to know what third party dylibs would be copied to the bundle
 			if (Binary.Type != UEBuildBinaryType.StaticLibrary)
 			{
-				foreach (UEBuildBundleResource Resource in BundleResources)
+				foreach (UEBuildBundleResource resource in BundleResources)
 				{
-					if (Directory.Exists(Resource.ResourcePath))
+					if (Directory.Exists(resource.ResourcePath))
 					{
-						foreach (string ResourceFile in Directory.GetFiles(Resource.ResourcePath, "*", SearchOption.AllDirectories))
+						foreach (string resourceFile in Directory.GetFiles(resource.ResourcePath, "*", SearchOption.AllDirectories))
 						{
 							BuildProducts.Add(
-								FileReference.Combine(BundleContentsDirectory!, Resource.BundleContentsSubdir!,
-									ResourceFile.Substring(Path.GetDirectoryName(Resource.ResourcePath)!.Length + 1)),
+								FileReference.Combine(bundleContentsDirectory!, resource.BundleContentsSubdir!,
+									resourceFile.Substring(Path.GetDirectoryName(resource.ResourcePath)!.Length + 1)),
 								BuildProductType.RequiredResource);
 						}
 					}
 					else
 					{
 						BuildProducts.Add(
-							FileReference.Combine(BundleContentsDirectory, Resource.BundleContentsSubdir!,
-								Path.GetFileName(Resource.ResourcePath)!), BuildProductType.RequiredResource);
+							FileReference.Combine(bundleContentsDirectory, resource.BundleContentsSubdir!,
+								Path.GetFileName(resource.ResourcePath)!), BuildProductType.RequiredResource);
 					}
 				}
 			}
@@ -1014,62 +1014,62 @@ namespace UnrealBuildTool
 			if (Binary.Type == UEBuildBinaryType.Executable)
 			{
 				// And we also need all the resources
-				BuildProducts.Add(FileReference.Combine(BundleContentsDirectory!, "Info.plist"), BuildProductType.RequiredResource);
-				BuildProducts.Add(FileReference.Combine(BundleContentsDirectory!, "PkgInfo"), BuildProductType.RequiredResource);
+				BuildProducts.Add(FileReference.Combine(bundleContentsDirectory!, "Info.plist"), BuildProductType.RequiredResource);
+				BuildProducts.Add(FileReference.Combine(bundleContentsDirectory!, "PkgInfo"), BuildProductType.RequiredResource);
 
 				// when we codesign, we need to copy the signature around on build machines, etc. this will put the CodeResources (that were created by post-build signing)
 				// is in the .target receipt file
-				BuildProducts.Add(FileReference.Combine(BundleContentsDirectory!, "_CodeSignature", "CodeResources"),
+				BuildProducts.Add(FileReference.Combine(bundleContentsDirectory!, "_CodeSignature", "CodeResources"),
 					BuildProductType.RequiredResource);
 			}
 		}
 
-		private readonly ConcurrentBag<FileItem> DebugInfoFiles = [];
+		private readonly ConcurrentBag<FileItem> _debugInfoFiles = [];
 
 		public override void FinalizeOutput(ReadOnlyTargetRules Target, TargetMakefileBuilder MakefileBuilder, DirectoryReference ExeDir)
 		{
 			base.FinalizeOutput(Target, MakefileBuilder, ExeDir);
 
-			TargetMakefile Makefile = MakefileBuilder.Makefile;
+			TargetMakefile makefile = MakefileBuilder.Makefile;
 
 			// Re-add any .dSYM files that may have been stripped out.
-			List<string> OutputFiles = [.. Makefile.OutputItems.Select(Item => Path.ChangeExtension(Item.FullName, ".dSYM")).Distinct()];
-			foreach (FileItem DebugItem in DebugInfoFiles)
+			List<string> outputFiles = [.. makefile.OutputItems.Select(item => Path.ChangeExtension(item.FullName, ".dSYM")).Distinct()];
+			foreach (FileItem debugItem in _debugInfoFiles)
 			{
-				if (OutputFiles.Any(Item => String.Equals(Item, DebugItem.FullName, StringComparison.OrdinalIgnoreCase)))
+				if (outputFiles.Any(item => String.Equals(item, debugItem.FullName, StringComparison.OrdinalIgnoreCase)))
 				{
-					Makefile.OutputItems.Add(DebugItem);
+					makefile.OutputItems.Add(debugItem);
 				}
 			}
 		}
 
 		public override ICollection<FileItem> PostBuild(ReadOnlyTargetRules Target, FileItem Executable, LinkEnvironment BinaryLinkEnvironment, IActionGraphBuilder Graph)
 		{
-			ICollection<FileItem> OutputFiles = base.PostBuild(Target, Executable, BinaryLinkEnvironment, Graph);
+			ICollection<FileItem> outputFiles = base.PostBuild(Target, Executable, BinaryLinkEnvironment, Graph);
 
 			if (BinaryLinkEnvironment.bIsBuildingLibrary)
 			{
-				return OutputFiles;
+				return outputFiles;
 			}
 
 			// For Mac, generate the dSYM file if the config file is set to do so
 			if (BinaryLinkEnvironment.bUsePDBFiles == true)
 			{
-				DebugInfoFiles.Add(GenerateDebugInfo(Executable, BinaryLinkEnvironment, Graph));
+				_debugInfoFiles.Add(GenerateDebugInfo(Executable, BinaryLinkEnvironment, Graph));
 			}
 
 			if ((BinaryLinkEnvironment.bIsBuildingDLL && (Options & ClangToolChainOptions.OutputDylib) == 0) ||
 				(BinaryLinkEnvironment.bIsBuildingConsoleApplication && Executable.Name.EndsWith("-Cmd", StringComparison.Ordinal)))
 			{
-				return OutputFiles;
+				return outputFiles;
 			}
 
-			return OutputFiles;
+			return outputFiles;
 		}
 
-		public void StripSymbols(FileReference SourceFile, FileReference TargetFile)
+		public void StripSymbols(FileReference sourceFile, FileReference targetFile)
 		{
-			StripSymbolsWithXcode(SourceFile, TargetFile, AppleToolChainSettings.ToolchainDir);
+			StripSymbolsWithXcode(sourceFile, targetFile, AppleToolChainSettings.ToolchainDir);
 		}
 
 		public override string GetExtraLinkFileExtension()

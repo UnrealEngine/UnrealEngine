@@ -805,10 +805,10 @@ namespace UnrealBuildTool
 						self.NumLogicalCores = 0;
 						UpdateHordeStatus(null);
 						logger.LogDebug("Shutting down process");
-						int ExitCode = await process.WaitForExitAsync(cancellationToken);
-						if (ExitCode != 0)
+						int exitCode = await process.WaitForExitAsync(cancellationToken);
+						if (exitCode != 0)
 						{
-							logger.LogInformation("UbaAgent exited with exit code: {ExitCode}", ExitCode);
+							logger.LogInformation("UbaAgent exited with exit code: {ExitCode}", exitCode);
 						}
 					}
 

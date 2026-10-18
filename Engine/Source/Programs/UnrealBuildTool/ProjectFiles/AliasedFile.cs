@@ -9,11 +9,11 @@ namespace UnrealBuildTool
 	/// </summary>
 	struct AliasedFile : IComparable<AliasedFile>
 	{
-		public AliasedFile(FileReference Location, string FileSystemPath, string ProjectPath)
+		public AliasedFile(FileReference location, string fileSystemPath, string projectPath)
 		{
-			this.Location = Location;
-			this.FileSystemPath = FileSystemPath;
-			this.ProjectPath = ProjectPath;
+			Location = location;
+			FileSystemPath = fileSystemPath;
+			ProjectPath = projectPath;
 		}
 
 		public int CompareTo(AliasedFile other) => String.CompareOrdinal(Location.FullName, other.Location.FullName);

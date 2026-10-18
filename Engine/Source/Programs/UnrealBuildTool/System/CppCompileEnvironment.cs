@@ -229,26 +229,26 @@ namespace UnrealBuildTool
 		public FileItem? PrecompiledHeaderFile = null;
 		public Dictionary<UnrealArch, FileItem> PerArchPrecompiledHeaderFiles = [];
 
-		public void Merge(CPPOutput Other, UnrealArch Architecture)
+		public void Merge(CPPOutput other, UnrealArch architecture)
 		{
-			ObjectFiles.AddRange(Other.ObjectFiles);
-			CompiledModuleInterfaces.AddRange(Other.CompiledModuleInterfaces);
-			GeneratedHeaderFiles.AddRange(Other.GeneratedHeaderFiles);
-			ObjectFiles.AddRange(Other.ObjectFiles);
-			if (Other.PrecompiledHeaderFile != null)
+			ObjectFiles.AddRange(other.ObjectFiles);
+			CompiledModuleInterfaces.AddRange(other.CompiledModuleInterfaces);
+			GeneratedHeaderFiles.AddRange(other.GeneratedHeaderFiles);
+			ObjectFiles.AddRange(other.ObjectFiles);
+			if (other.PrecompiledHeaderFile != null)
 			{
-				PerArchPrecompiledHeaderFiles[Architecture] = Other.PrecompiledHeaderFile;
+				PerArchPrecompiledHeaderFiles[architecture] = other.PrecompiledHeaderFile;
 			}
 		}
 
-		public FileItem? GetPrecompiledHeaderFile(UnrealArch Architecture)
+		public FileItem? GetPrecompiledHeaderFile(UnrealArch architecture)
 		{
 			if (PerArchPrecompiledHeaderFiles != null)
 			{
-				PerArchPrecompiledHeaderFiles.TryGetValue(Architecture, out FileItem? PerArchPrecompiledHeaderFile);
-				if (PerArchPrecompiledHeaderFile != null)
+				PerArchPrecompiledHeaderFiles.TryGetValue(architecture, out FileItem? perArchPrecompiledHeaderFile);
+				if (perArchPrecompiledHeaderFile != null)
 				{
-					return PerArchPrecompiledHeaderFile;
+					return perArchPrecompiledHeaderFile;
 				}
 			}
 			return PrecompiledHeaderFile;
@@ -877,12 +877,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Default constructor.
 		/// </summary>
-		public CppCompileEnvironment(UnrealTargetPlatform Platform, CppConfiguration Configuration, UnrealArchitectures Architectures, SourceFileMetadataCache MetadataCache)
+		public CppCompileEnvironment(UnrealTargetPlatform platform, CppConfiguration configuration, UnrealArchitectures architectures, SourceFileMetadataCache metadataCache)
 		{
-			this.Platform = Platform;
-			this.Configuration = Configuration;
-			this.Architectures = Architectures;
-			this.MetadataCache = MetadataCache;
+			Platform = platform;
+			Configuration = configuration;
+			Architectures = architectures;
+			MetadataCache = metadataCache;
 			RootPaths = new();
 			SharedPCHs = [];
 			UserIncludePaths = [];
@@ -910,131 +910,131 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Copy constructor.
 		/// </summary>
-		/// <param name="Other">Environment to copy settings from</param>
+		/// <param name="other">Environment to copy settings from</param>
 		[SuppressMessage("Style", "IDE0028:Use collection initializers", Justification = "The HashSet copy constructor clones the source's buckets, where a spread rehashes every element")]
-		public CppCompileEnvironment(CppCompileEnvironment Other)
+		public CppCompileEnvironment(CppCompileEnvironment other)
 		{
-			Platform = Other.Platform;
-			Configuration = Other.Configuration;
-			Architectures = new(Other.Architectures);
-			MetadataCache = Other.MetadataCache;
-			RootPaths = new(Other.RootPaths);
-			SharedPCHs = Other.SharedPCHs;
-			PrecompiledHeaderIncludeFilename = Other.PrecompiledHeaderIncludeFilename;
-			PrecompiledHeaderAction = Other.PrecompiledHeaderAction;
-			bUseSharedBuildEnvironment = Other.bUseSharedBuildEnvironment;
-			bUseRTTI = Other.bUseRTTI;
-			bVcRemoveUnreferencedComdat = Other.bVcRemoveUnreferencedComdat;
-			bUsePIE = Other.bUsePIE;
-			bUseStackProtection = Other.bUseStackProtection;
-			bUseInlining = Other.bUseInlining;
-			bCompileISPC = Other.bCompileISPC;
-			bEnableBufferSecurityChecks = Other.bEnableBufferSecurityChecks;
-			bUseUnity = Other.bUseUnity;
-			MinSourceFilesForUnityBuildOverride = Other.MinSourceFilesForUnityBuildOverride;
-			MinFilesUsingPrecompiledHeaderOverride = Other.MinFilesUsingPrecompiledHeaderOverride;
-			bBuildLocallyWithSNDBS = Other.bBuildLocallyWithSNDBS;
-			bRetainFramePointers = Other.bRetainFramePointers;
-			bEnableExceptions = Other.bEnableExceptions;
-			bEnableObjCExceptions = Other.bEnableObjCExceptions;
-			bEnableObjCAutomaticReferenceCounting = Other.bEnableObjCAutomaticReferenceCounting;
-			DefaultWarningLevel = Other.DefaultWarningLevel;
-			CppCompileWarnings = CppCompileWarnings.CreateShallowCopy(Other.CppCompileWarnings);
-			bWarningsAsErrors = Other.bWarningsAsErrors;
-			bDisableStaticAnalysis = Other.bDisableStaticAnalysis;
-			StaticAnalyzerCheckers = new(Other.StaticAnalyzerCheckers);
-			StaticAnalyzerDisabledCheckers = new(Other.StaticAnalyzerDisabledCheckers);
-			StaticAnalyzerAdditionalCheckers = new(Other.StaticAnalyzerAdditionalCheckers);
-			StaticAnalyzerPVSDisabledErrors = new(Other.StaticAnalyzerPVSDisabledErrors);
-			bStaticAnalyzerExtensions = Other.bStaticAnalyzerExtensions;
-			StaticAnalyzerRulesets = new(Other.StaticAnalyzerRulesets);
-			bOptimizeCode = Other.bOptimizeCode;
-			bUseAutoRTFMCompiler = Other.bUseAutoRTFMCompiler;
-			bDisableAutoRTFMInstrumentation = Other.bDisableAutoRTFMInstrumentation;
-			bEnableAutoRTFMVerification = Other.bEnableAutoRTFMVerification;
-			AutoRTFMExternalMappingFiles = new(Other.AutoRTFMExternalMappingFiles);
-			AutoRTFMModuleDefaultsFile = Other.AutoRTFMModuleDefaultsFile;
-			bAutoRTFMVerify = Other.bAutoRTFMVerify;
-			bAutoRTFMClosedStaticLinkage = Other.bAutoRTFMClosedStaticLinkage;
-			bAutoRTFMRedirectionInstrumentation = Other.bAutoRTFMRedirectionInstrumentation;
-			bCodeCoverage = Other.bCodeCoverage;
-			CodeCoverageFilterFilesListPath = Other.CodeCoverageFilterFilesListPath;
-			bCodeCoverageMethodOnly = Other.bCodeCoverageMethodOnly;
-			bCodeCoverageOptimized = Other.bCodeCoverageOptimized;
-			OptimizationLevel = Other.OptimizationLevel;
-			FPSemantics = Other.FPSemantics;
-			bCreateDebugInfo = Other.bCreateDebugInfo;
-			bDebugLineTablesOnly = Other.bDebugLineTablesOnly;
-			bDebugNoInlineLineTables = Other.bDebugNoInlineLineTables;
-			bDebugSimpleTemplateNames = Other.bDebugSimpleTemplateNames;
-			bIsBuildingLibrary = Other.bIsBuildingLibrary;
-			bIsBuildingDLL = Other.bIsBuildingDLL;
-			bUseStaticCRT = Other.bUseStaticCRT;
-			bUseDebugCRT = Other.bUseDebugCRT;
-			bOmitFramePointers = Other.bOmitFramePointers;
-			bUsePDBFiles = Other.bUsePDBFiles;
-			bPreprocessOnly = Other.bPreprocessOnly;
-			bWithAssembly = Other.bWithAssembly;
-			bSupportEditAndContinue = Other.bSupportEditAndContinue;
-			bUseIncrementalLinking = Other.bUseIncrementalLinking;
-			bAllowLTCG = Other.bAllowLTCG;
-			bPGOOptimize = Other.bPGOOptimize;
-			bPGOProfile = Other.bPGOProfile;
-			PGOProfileData = Other.PGOProfileData;
-			bDevirtualizeFunctionCalls = Other.bDevirtualizeFunctionCalls;
-			bPrintTimingInfo = Other.bPrintTimingInfo;
-			bAllowRemotelyCompiledPCHs = Other.bAllowRemotelyCompiledPCHs;
-			bHasSharedResponseFile = Other.bHasSharedResponseFile;
-			bUseHeaderUnitsForPch = Other.bUseHeaderUnitsForPch;
-			UserIncludePaths = new(Other.UserIncludePaths);
-			SystemIncludePaths = new(Other.SystemIncludePaths);
-			SharedUserIncludePaths = new(Other.SharedUserIncludePaths);
-			SharedSystemIncludePaths = new(Other.SharedSystemIncludePaths);
-			ModuleInterfacePaths = new(Other.ModuleInterfacePaths);
-			bCheckSystemHeadersForModification = Other.bCheckSystemHeadersForModification;
-			ForceIncludeFiles = [.. Other.ForceIncludeFiles];
-			AdditionalPrerequisites = [.. Other.AdditionalPrerequisites];
-			ExtraGeneratedCPPFileTypes = Other.ExtraGeneratedCPPFileTypes;
-			CollidingNames = Other.CollidingNames;
-			FileInlineSourceMap = new(Other.FileInlineSourceMap);
-			HeaderCppGeneratedCppMap = Other.HeaderCppGeneratedCppMap; // Shared, not copied: it is only read after the module has filled it in
-			Definitions = [.. Other.Definitions];
-			AdditionalResponseFiles = [.. Other.AdditionalResponseFiles];
-			AdditionalArguments = Other.AdditionalArguments;
-			AdditionalFrameworks = [.. Other.AdditionalFrameworks];
-			PCHInstance = Other.PCHInstance;
-			ParentPCHInstance = Other.ParentPCHInstance;
-			bHackHeaderGenerator = Other.bHackHeaderGenerator;
-			bHideSymbolsByDefault = Other.bHideSymbolsByDefault;
-			bTreatAsEngineModule = Other.bTreatAsEngineModule;
-			CppStandardEngine = Other.CppStandardEngine;
-			CppStandard = Other.CppStandard;
-			CStandard = Other.CStandard;
-			MinCpuArchX64 = Other.MinCpuArchX64;
-			bMinCpuArchAPX = Other.bMinCpuArchAPX;
-			MinArm64CpuTarget = Other.MinArm64CpuTarget;
-			bEnableCoroutines = Other.bEnableCoroutines;
-			IncludeOrderVersion = Other.IncludeOrderVersion;
-			bDeterministic = Other.bDeterministic;
-			CrashDiagnosticDirectory = Other.CrashDiagnosticDirectory;
-			bValidateFormatStrings = Other.bValidateFormatStrings;
-			bValidateInternalApi = Other.bValidateInternalApi;
-			bValidateExperimentalApi = Other.bValidateExperimentalApi;
-			bRequiresPlatformSDK = Other.bRequiresPlatformSDK;
-			FPassPlugins = Other.FPassPlugins;
+			Platform = other.Platform;
+			Configuration = other.Configuration;
+			Architectures = new(other.Architectures);
+			MetadataCache = other.MetadataCache;
+			RootPaths = new(other.RootPaths);
+			SharedPCHs = other.SharedPCHs;
+			PrecompiledHeaderIncludeFilename = other.PrecompiledHeaderIncludeFilename;
+			PrecompiledHeaderAction = other.PrecompiledHeaderAction;
+			bUseSharedBuildEnvironment = other.bUseSharedBuildEnvironment;
+			bUseRTTI = other.bUseRTTI;
+			bVcRemoveUnreferencedComdat = other.bVcRemoveUnreferencedComdat;
+			bUsePIE = other.bUsePIE;
+			bUseStackProtection = other.bUseStackProtection;
+			bUseInlining = other.bUseInlining;
+			bCompileISPC = other.bCompileISPC;
+			bEnableBufferSecurityChecks = other.bEnableBufferSecurityChecks;
+			bUseUnity = other.bUseUnity;
+			MinSourceFilesForUnityBuildOverride = other.MinSourceFilesForUnityBuildOverride;
+			MinFilesUsingPrecompiledHeaderOverride = other.MinFilesUsingPrecompiledHeaderOverride;
+			bBuildLocallyWithSNDBS = other.bBuildLocallyWithSNDBS;
+			bRetainFramePointers = other.bRetainFramePointers;
+			bEnableExceptions = other.bEnableExceptions;
+			bEnableObjCExceptions = other.bEnableObjCExceptions;
+			bEnableObjCAutomaticReferenceCounting = other.bEnableObjCAutomaticReferenceCounting;
+			DefaultWarningLevel = other.DefaultWarningLevel;
+			CppCompileWarnings = CppCompileWarnings.CreateShallowCopy(other.CppCompileWarnings);
+			bWarningsAsErrors = other.bWarningsAsErrors;
+			bDisableStaticAnalysis = other.bDisableStaticAnalysis;
+			StaticAnalyzerCheckers = new(other.StaticAnalyzerCheckers);
+			StaticAnalyzerDisabledCheckers = new(other.StaticAnalyzerDisabledCheckers);
+			StaticAnalyzerAdditionalCheckers = new(other.StaticAnalyzerAdditionalCheckers);
+			StaticAnalyzerPVSDisabledErrors = new(other.StaticAnalyzerPVSDisabledErrors);
+			bStaticAnalyzerExtensions = other.bStaticAnalyzerExtensions;
+			StaticAnalyzerRulesets = new(other.StaticAnalyzerRulesets);
+			bOptimizeCode = other.bOptimizeCode;
+			bUseAutoRTFMCompiler = other.bUseAutoRTFMCompiler;
+			bDisableAutoRTFMInstrumentation = other.bDisableAutoRTFMInstrumentation;
+			bEnableAutoRTFMVerification = other.bEnableAutoRTFMVerification;
+			AutoRTFMExternalMappingFiles = new(other.AutoRTFMExternalMappingFiles);
+			AutoRTFMModuleDefaultsFile = other.AutoRTFMModuleDefaultsFile;
+			bAutoRTFMVerify = other.bAutoRTFMVerify;
+			bAutoRTFMClosedStaticLinkage = other.bAutoRTFMClosedStaticLinkage;
+			bAutoRTFMRedirectionInstrumentation = other.bAutoRTFMRedirectionInstrumentation;
+			bCodeCoverage = other.bCodeCoverage;
+			CodeCoverageFilterFilesListPath = other.CodeCoverageFilterFilesListPath;
+			bCodeCoverageMethodOnly = other.bCodeCoverageMethodOnly;
+			bCodeCoverageOptimized = other.bCodeCoverageOptimized;
+			OptimizationLevel = other.OptimizationLevel;
+			FPSemantics = other.FPSemantics;
+			bCreateDebugInfo = other.bCreateDebugInfo;
+			bDebugLineTablesOnly = other.bDebugLineTablesOnly;
+			bDebugNoInlineLineTables = other.bDebugNoInlineLineTables;
+			bDebugSimpleTemplateNames = other.bDebugSimpleTemplateNames;
+			bIsBuildingLibrary = other.bIsBuildingLibrary;
+			bIsBuildingDLL = other.bIsBuildingDLL;
+			bUseStaticCRT = other.bUseStaticCRT;
+			bUseDebugCRT = other.bUseDebugCRT;
+			bOmitFramePointers = other.bOmitFramePointers;
+			bUsePDBFiles = other.bUsePDBFiles;
+			bPreprocessOnly = other.bPreprocessOnly;
+			bWithAssembly = other.bWithAssembly;
+			bSupportEditAndContinue = other.bSupportEditAndContinue;
+			bUseIncrementalLinking = other.bUseIncrementalLinking;
+			bAllowLTCG = other.bAllowLTCG;
+			bPGOOptimize = other.bPGOOptimize;
+			bPGOProfile = other.bPGOProfile;
+			PGOProfileData = other.PGOProfileData;
+			bDevirtualizeFunctionCalls = other.bDevirtualizeFunctionCalls;
+			bPrintTimingInfo = other.bPrintTimingInfo;
+			bAllowRemotelyCompiledPCHs = other.bAllowRemotelyCompiledPCHs;
+			bHasSharedResponseFile = other.bHasSharedResponseFile;
+			bUseHeaderUnitsForPch = other.bUseHeaderUnitsForPch;
+			UserIncludePaths = new(other.UserIncludePaths);
+			SystemIncludePaths = new(other.SystemIncludePaths);
+			SharedUserIncludePaths = new(other.SharedUserIncludePaths);
+			SharedSystemIncludePaths = new(other.SharedSystemIncludePaths);
+			ModuleInterfacePaths = new(other.ModuleInterfacePaths);
+			bCheckSystemHeadersForModification = other.bCheckSystemHeadersForModification;
+			ForceIncludeFiles = [.. other.ForceIncludeFiles];
+			AdditionalPrerequisites = [.. other.AdditionalPrerequisites];
+			ExtraGeneratedCPPFileTypes = other.ExtraGeneratedCPPFileTypes;
+			CollidingNames = other.CollidingNames;
+			FileInlineSourceMap = new(other.FileInlineSourceMap);
+			HeaderCppGeneratedCppMap = other.HeaderCppGeneratedCppMap; // Shared, not copied: it is only read after the module has filled it in
+			Definitions = [.. other.Definitions];
+			AdditionalResponseFiles = [.. other.AdditionalResponseFiles];
+			AdditionalArguments = other.AdditionalArguments;
+			AdditionalFrameworks = [.. other.AdditionalFrameworks];
+			PCHInstance = other.PCHInstance;
+			ParentPCHInstance = other.ParentPCHInstance;
+			bHackHeaderGenerator = other.bHackHeaderGenerator;
+			bHideSymbolsByDefault = other.bHideSymbolsByDefault;
+			bTreatAsEngineModule = other.bTreatAsEngineModule;
+			CppStandardEngine = other.CppStandardEngine;
+			CppStandard = other.CppStandard;
+			CStandard = other.CStandard;
+			MinCpuArchX64 = other.MinCpuArchX64;
+			bMinCpuArchAPX = other.bMinCpuArchAPX;
+			MinArm64CpuTarget = other.MinArm64CpuTarget;
+			bEnableCoroutines = other.bEnableCoroutines;
+			IncludeOrderVersion = other.IncludeOrderVersion;
+			bDeterministic = other.bDeterministic;
+			CrashDiagnosticDirectory = other.CrashDiagnosticDirectory;
+			bValidateFormatStrings = other.bValidateFormatStrings;
+			bValidateInternalApi = other.bValidateInternalApi;
+			bValidateExperimentalApi = other.bValidateExperimentalApi;
+			bRequiresPlatformSDK = other.bRequiresPlatformSDK;
+			FPassPlugins = other.FPassPlugins;
 		}
 
-		public CppCompileEnvironment(CppCompileEnvironment Other, UnrealArch OverrideArchitecture)
-			: this(Other)
+		public CppCompileEnvironment(CppCompileEnvironment other, UnrealArch overrideArchitecture)
+			: this(other)
 		{
-			Architectures = new UnrealArchitectures(OverrideArchitecture);
+			Architectures = new UnrealArchitectures(overrideArchitecture);
 			
 			const string ARCHITECTURE_DEFINE = "UBT_COMPILED_ARCHITECTURE=";
-			string? PreviousDefine = Definitions.Find(Definition => Definition.StartsWith(ARCHITECTURE_DEFINE, StringComparison.Ordinal));
-			if (PreviousDefine != null)
+			string? previousDefine = Definitions.Find(definition => definition.StartsWith(ARCHITECTURE_DEFINE, StringComparison.Ordinal));
+			if (previousDefine != null)
 			{
-				string PreviousArchitecture = PreviousDefine.Substring(ARCHITECTURE_DEFINE.Length);
-				if (!PreviousArchitecture.Equals(Architecture.ToString(), StringComparison.OrdinalIgnoreCase))
+				string previousArchitecture = previousDefine.Substring(ARCHITECTURE_DEFINE.Length);
+				if (!previousArchitecture.Equals(Architecture.ToString(), StringComparison.OrdinalIgnoreCase))
 				{
 					throw new BuildException("UBT_COMPILED_ARCHITECTURE is already defined; it should only be set after overriding a multi-architecture environment to a single architecture.");
 				}
@@ -1046,16 +1046,16 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private FileItem? GetPrecompiledHeaderFile(PrecompiledHeaderInstance? Instance)
+		private FileItem? GetPrecompiledHeaderFile(PrecompiledHeaderInstance? instance)
 		{
-			return Instance?.Output.GetPrecompiledHeaderFile(Architectures.SingleArchitecture);
+			return instance?.Output.GetPrecompiledHeaderFile(Architectures.SingleArchitecture);
 		}
 		
-		public bool FileMatchesExtraGeneratedCPPTypes(string FileName)
+		public bool FileMatchesExtraGeneratedCPPTypes(string fileName)
 		{
 			foreach (string fileFilter in ExtraGeneratedCPPFileTypes)
 			{
-				if (FileSystemName.MatchesSimpleExpression(fileFilter, FileName, true))
+				if (FileSystemName.MatchesSimpleExpression(fileFilter, fileName, true))
 				{
 					return true;
 				}

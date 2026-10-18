@@ -13,29 +13,29 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Global setting controlling whether to output markup
 		/// </summary>
-		internal static bool bWriteMarkup = false;
+		internal static bool s_bWriteMarkup = false;
 
 		/// <summary>
 		/// Logger for output
 		/// </summary>
-		readonly ILogger Logger;
+		readonly ILogger _logger;
 
 		/// <summary>
 		/// The name to include with the status message
 		/// </summary>
-		readonly string Message;
+		readonly string _message;
 
 		/// <summary>
 		/// The inner scope object
 		/// </summary>
-		LogStatusScope? Status;
+		LogStatusScope? _status;
 
 		/// <summary>
 		/// The current progress message
 		/// </summary>
-		int CurrentProgressValue = -1;
+		int _currentProgressValue = -1;
 
-		private readonly Lock LockObject = new();
+		private readonly Lock _lockObject = new();
 
 		/// <summary>
 		/// Constructor
@@ -45,11 +45,11 @@ namespace UnrealBuildTool
 		/// <param name="InLogger">Logger for output</param>
 		public ProgressWriter(string InMessage, bool bInUpdateStatus, ILogger InLogger)
 		{
-			Message = InMessage;
-			Logger = InLogger;
+			_message = InMessage;
+			_logger = InLogger;
 			if (bInUpdateStatus)
 			{
-				Status = new LogStatusScope(InMessage);
+				_status = new LogStatusScope(InMessage);
 			}
 			Write(0, 100);
 		}
@@ -59,8 +59,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		public void Dispose()
 		{
-			Status?.Dispose();
-			Status = null;
+			_status?.Dispose();
+			_status = null;
 		}
 
 		/// <summary>
@@ -70,26 +70,26 @@ namespace UnrealBuildTool
 		/// <param name="Denominator">Denominator for the progress fraction</param>
 		public void Write(int Numerator, int Denominator)
 		{
-			float ProgressValueFloat = Denominator > 0 ? ((float)Numerator / (float)Denominator) : 1.0f;
-			int ProgressValue = (int)Math.Round(ProgressValueFloat * 100.0f);
+			float progressValueFloat = Denominator > 0 ? ((float)Numerator / (float)Denominator) : 1.0f;
+			int progressValue = (int)Math.Round(progressValueFloat * 100.0f);
 
-			if (ProgressValue != CurrentProgressValue)
+			if (progressValue != _currentProgressValue)
 			{
-				lock (LockObject)
+				lock (_lockObject)
 				{
-					if (ProgressValue <= CurrentProgressValue)
+					if (progressValue <= _currentProgressValue)
 					{
 						return;
 					}
-					CurrentProgressValue = ProgressValue;
+					_currentProgressValue = progressValue;
 
-					string ProgressString = $"{ProgressValue}%";
+					string progressString = $"{progressValue}%";
 
-					if (bWriteMarkup)
+					if (s_bWriteMarkup)
 					{
-						Logger.LogInformation("@progress '{Message}' {ProgressString}", Message, ProgressString);
+						_logger.LogInformation("@progress '{Message}' {ProgressString}", _message, progressString);
 					}
-					Status?.SetProgress(ProgressString);
+					_status?.SetProgress(progressString);
 				}
 			}
 		}

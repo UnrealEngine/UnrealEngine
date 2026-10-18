@@ -22,22 +22,22 @@ namespace UnrealBuildTool
 		/// <returns>The default deploy folder name.</returns>
 		public static string GetDefaultDeployFolder(string ShortProjectName)
 		{
-			string DeployFolder = String.Format("{0}-{1}-{2}",
+			string deployFolder = String.Format("{0}-{1}-{2}",
 				ShortProjectName,
 				Unreal.RootDirectory.GetDirectoryName(),
 				Environment.UserName);
 
-			DeployFolder = DeployFolder.Replace(" ", "", StringComparison.Ordinal);
-			DeployFolder = DeployFolder.Replace(".", "", StringComparison.Ordinal);
+			deployFolder = deployFolder.Replace(" ", "", StringComparison.Ordinal);
+			deployFolder = deployFolder.Replace(".", "", StringComparison.Ordinal);
 
-			if (DeployFolder.Length > DeployFolderMaxLength)
+			if (deployFolder.Length > DeployFolderMaxLength)
 			{
-				DeployFolder = DeployFolder.Substring(0, DeployFolderMaxLength);
-				char[] CharsToTrim = ['-'];
-				DeployFolder = DeployFolder.Trim(CharsToTrim);
+				deployFolder = deployFolder.Substring(0, DeployFolderMaxLength);
+				char[] charsToTrim = ['-'];
+				deployFolder = deployFolder.Trim(charsToTrim);
 			}
 
-			return DeployFolder;
+			return deployFolder;
 		}
 	}
 }

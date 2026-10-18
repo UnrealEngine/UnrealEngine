@@ -10,19 +10,19 @@ namespace UnrealBuildTool
 	/// </summary>
 	public class CustomBuildSteps
 	{
-		readonly Dictionary<UnrealTargetPlatform, string[]> HostPlatformToCommands = [];
+		readonly Dictionary<UnrealTargetPlatform, string[]> _hostPlatformToCommands = [];
 
 		/// <summary>
 		/// Construct a custom build steps object from a Json object.
 		/// </summary>
 		public CustomBuildSteps(JsonObject RawObject)
 		{
-			foreach (string HostPlatformName in RawObject.KeyNames)
+			foreach (string hostPlatformName in RawObject.KeyNames)
 			{
-				UnrealTargetPlatform Platform;
-				if (UnrealTargetPlatform.TryParse(HostPlatformName, out Platform))
+				UnrealTargetPlatform platform;
+				if (UnrealTargetPlatform.TryParse(hostPlatformName, out platform))
 				{
-					HostPlatformToCommands.Add(Platform, RawObject.GetStringArrayField(HostPlatformName));
+					_hostPlatformToCommands.Add(platform, RawObject.GetStringArrayField(hostPlatformName));
 				}
 			}
 		}
@@ -36,10 +36,10 @@ namespace UnrealBuildTool
 		/// <returns>True if the field was read (and OutBuildSteps is set), false otherwise.</returns>
 		public static bool TryRead(JsonObject RawObject, string FieldName, [NotNullWhen(true)] out CustomBuildSteps? OutBuildSteps)
 		{
-			JsonObject? BuildStepsObject;
-			if (RawObject.TryGetObjectField(FieldName, out BuildStepsObject))
+			JsonObject? buildStepsObject;
+			if (RawObject.TryGetObjectField(FieldName, out buildStepsObject))
 			{
-				OutBuildSteps = new CustomBuildSteps(BuildStepsObject);
+				OutBuildSteps = new CustomBuildSteps(buildStepsObject);
 				return true;
 			}
 			else
@@ -58,12 +58,12 @@ namespace UnrealBuildTool
 		public void Write(JsonWriter Writer, string FieldName)
 		{
 			Writer.WriteObjectStart(FieldName);
-			foreach (KeyValuePair<UnrealTargetPlatform, string[]> Pair in HostPlatformToCommands.OrderBy(x => x.Key.ToString()))
+			foreach (KeyValuePair<UnrealTargetPlatform, string[]> pair in _hostPlatformToCommands.OrderBy(x => x.Key.ToString()))
 			{
-				Writer.WriteArrayStart(Pair.Key.ToString());
-				foreach (string Line in Pair.Value)
+				Writer.WriteArrayStart(pair.Key.ToString());
+				foreach (string line in pair.Value)
 				{
-					Writer.WriteValue(Line);
+					Writer.WriteValue(line);
 				}
 				Writer.WriteArrayEnd();
 			}
@@ -76,12 +76,12 @@ namespace UnrealBuildTool
 		/// <returns>The JsonObject representation of this object.</returns>
 		public JsonObject ToJsonObject()
 		{
-			JsonObject CustomBuildStepObject = new();
-			foreach (KeyValuePair<UnrealTargetPlatform, string[]> Pair in HostPlatformToCommands.OrderBy(x => x.Key.ToString()))
+			JsonObject customBuildStepObject = new();
+			foreach (KeyValuePair<UnrealTargetPlatform, string[]> pair in _hostPlatformToCommands.OrderBy(x => x.Key.ToString()))
 			{
-				CustomBuildStepObject.AddOrSetFieldValue(Pair.Key.ToString(), Pair.Value);
+				customBuildStepObject.AddOrSetFieldValue(pair.Key.ToString(), pair.Value);
 			}
-			return CustomBuildStepObject;
+			return customBuildStepObject;
 		}
 
 		/// <summary>
@@ -92,10 +92,10 @@ namespace UnrealBuildTool
 		/// <returns>True if a list of commands was generated</returns>
 		public bool TryGetCommands(UnrealTargetPlatform HostPlatform, [NotNullWhen(true)] out string[]? OutCommands)
 		{
-			string[]? Commands;
-			if (HostPlatformToCommands.TryGetValue(HostPlatform, out Commands) && Commands.Length > 0)
+			string[]? commands;
+			if (_hostPlatformToCommands.TryGetValue(HostPlatform, out commands) && commands.Length > 0)
 			{
-				OutCommands = Commands;
+				OutCommands = commands;
 				return true;
 			}
 			else

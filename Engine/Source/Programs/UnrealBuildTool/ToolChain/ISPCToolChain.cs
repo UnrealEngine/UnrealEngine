@@ -11,7 +11,7 @@ namespace UnrealBuildTool
 {
 	abstract class ISPCToolChain : UEToolChain
 	{
-		public ISPCToolChain(ILogger InLogger) : base(InLogger)
+		public ISPCToolChain(ILogger inLogger) : base(inLogger)
 		{
 		}
 
@@ -49,16 +49,16 @@ namespace UnrealBuildTool
 			base.GetExternalDependencies(ExternalDependencies);
 
 			ExternalDependencies.Add(FileItem.GetItemByPath(GetISPCHostCompilerPath(BuildHostPlatform.Current.Platform)));
-			string? ISPCHostBytecodeCompilerPath = GetISPCHostBytecodeCompilerPath(BuildHostPlatform.Current.Platform);
-			if (ISPCHostBytecodeCompilerPath != null)
+			string? ispcHostBytecodeCompilerPath = GetISPCHostBytecodeCompilerPath(BuildHostPlatform.Current.Platform);
+			if (ispcHostBytecodeCompilerPath != null)
 			{
-				ExternalDependencies.Add(FileItem.GetItemByPath(ISPCHostBytecodeCompilerPath));
+				ExternalDependencies.Add(FileItem.GetItemByPath(ispcHostBytecodeCompilerPath));
 			}
 
 			if (TargetRules != null)
 			{
-				UEBuildPlatformSDK? SDK = UEBuildPlatformSDK.GetSDKForPlatform(TargetRules.Platform.ToString());
-				ExternalDependencies.UnionWith(SDK?.ExternalDependencies ?? []);
+				UEBuildPlatformSDK? sdk = UEBuildPlatformSDK.GetSDKForPlatform(TargetRules.Platform.ToString());
+				ExternalDependencies.UnionWith(sdk?.ExternalDependencies ?? []);
 			}
 		}
 
@@ -70,7 +70,7 @@ namespace UnrealBuildTool
 		/// <returns>List of instruction set targets passed to ISPC compiler</returns>
 		public virtual List<string> GetISPCCompileTargets(UnrealTargetPlatform Platform, UnrealArch Arch)
 		{
-			List<string> ISPCTargets = [];
+			List<string> ispcTargets = [];
 
 			if (UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.Windows) ||
 				UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.Unix) ||
@@ -78,23 +78,23 @@ namespace UnrealBuildTool
 			{
 				if (Arch.bIsX64 || Arch == UnrealArch.Arm64ec)
 				{
-					MinimumCpuArchitectureX64 MinCpuArch = Arch.bIsX64 ? (TargetRules?.MinCpuArchX64 ?? MinimumCpuArchitectureX64.Default) : MinimumCpuArchitectureX64.Default;
+					MinimumCpuArchitectureX64 minCpuArch = Arch.bIsX64 ? (TargetRules?.MinCpuArchX64 ?? MinimumCpuArchitectureX64.Default) : MinimumCpuArchitectureX64.Default;
 
-					ISPCTargets.Add("avx512skx-i32x8");
+					ispcTargets.Add("avx512skx-i32x8");
 
-					if (MinCpuArch < MinimumCpuArchitectureX64.AVX512)
+					if (minCpuArch < MinimumCpuArchitectureX64.AVX512)
 					{
-						ISPCTargets.Add("avx2");
+						ispcTargets.Add("avx2");
 					}
 
-					if (MinCpuArch < MinimumCpuArchitectureX64.AVX2)
+					if (minCpuArch < MinimumCpuArchitectureX64.AVX2)
 					{
-						ISPCTargets.Add("avx");
+						ispcTargets.Add("avx");
 					}
 
-					if (MinCpuArch < MinimumCpuArchitectureX64.AVX)
+					if (minCpuArch < MinimumCpuArchitectureX64.AVX)
 					{
-						ISPCTargets.Add("sse4");
+						ispcTargets.Add("sse4");
 					}
 
 					// The minimum CPU architecture will be the last one added to the list above, so if
@@ -102,23 +102,23 @@ namespace UnrealBuildTool
 					// but the last item in the list.
 					if (TargetRules?.bOnlyCompileISPCForMinimumCPUArchitecture == true)
 					{
-						ISPCTargets.RemoveRange(0, ISPCTargets.Count - 1);
+						ispcTargets.RemoveRange(0, ispcTargets.Count - 1);
 					}
 				}
 				else
 				{
-					ISPCTargets.Add("neon");
+					ispcTargets.Add("neon");
 				}
 			}
 			else if (Platform == UnrealTargetPlatform.Android)
 			{
 				if (Arch == UnrealArch.X64)
 				{
-					ISPCTargets.Add("sse4");
+					ispcTargets.Add("sse4");
 				}
 				else if (Arch == UnrealArch.Arm64)
 				{
-					ISPCTargets.Add("neon");
+					ispcTargets.Add("neon");
 				}
 				else
 				{
@@ -130,7 +130,7 @@ namespace UnrealBuildTool
 				Logger.LogWarning("Unsupported ISPC platform target!");
 			}
 
-			return ISPCTargets;
+			return ispcTargets;
 		}
 
 		/// <summary>
@@ -206,30 +206,30 @@ namespace UnrealBuildTool
 		/// <returns>Path to ISPC compiler</returns>
 		public virtual string GetISPCHostCompilerPath(UnrealTargetPlatform HostPlatform)
 		{
-			string ISPCCompilerPathCommon = Path.Combine(Unreal.EngineSourceDirectory.FullName, "ThirdParty", "Intel", "ISPC", "bin");
-			string ISPCArchitecturePath = "";
-			string ExeExtension = ".exe";
+			string ispcCompilerPathCommon = Path.Combine(Unreal.EngineSourceDirectory.FullName, "ThirdParty", "Intel", "ISPC", "bin");
+			string ispcArchitecturePath = "";
+			string exeExtension = ".exe";
 
 			if (UEBuildPlatform.IsPlatformInGroup(HostPlatform, UnrealPlatformGroup.Windows))
 			{
-				ISPCArchitecturePath = "Windows";
+				ispcArchitecturePath = "Windows";
 			}
 			else if (HostPlatform == UnrealTargetPlatform.Linux)
 			{
-				ISPCArchitecturePath = "Linux";
-				ExeExtension = "";
+				ispcArchitecturePath = "Linux";
+				exeExtension = "";
 			}
 			else if (HostPlatform == UnrealTargetPlatform.Mac)
 			{
-				ISPCArchitecturePath = "Mac";
-				ExeExtension = "";
+				ispcArchitecturePath = "Mac";
+				exeExtension = "";
 			}
 			else
 			{
 				Logger.LogWarning("Unsupported ISPC host!");
 			}
 
-			return Path.Combine(ISPCCompilerPathCommon, ISPCArchitecturePath, "ispc" + ExeExtension);
+			return Path.Combine(ispcCompilerPathCommon, ispcArchitecturePath, "ispc" + exeExtension);
 		}
 
 		/// <summary>
@@ -256,7 +256,7 @@ namespace UnrealBuildTool
 			return [];
 		}
 
-		static readonly ConcurrentDictionary<string, Lazy<string>> s_ISPCCompilerVersions = [];
+		static readonly ConcurrentDictionary<string, Lazy<string>> s_ispcCompilerVersions = [];
 
 		/// <summary>
 		/// Returns the version of the ISPC compiler for the specified platform. If GetISPCHostCompilerPath() doesn't return a valid path
@@ -267,7 +267,7 @@ namespace UnrealBuildTool
 		public virtual string GetISPCHostCompilerVersion(UnrealTargetPlatform platform)
 		{
 			string compilerPath = GetISPCHostCompilerPath(platform);
-			return s_ISPCCompilerVersions.GetOrAdd(compilerPath, new Lazy<string>(() =>
+			return s_ispcCompilerVersions.GetOrAdd(compilerPath, new Lazy<string>(() =>
 			{
 				if (File.Exists(compilerPath))
 				{
@@ -322,7 +322,7 @@ namespace UnrealBuildTool
 			return String.Empty;
 		}
 
-		private static string EscapeDefinitionForISPC(string Definition)
+		private static string EscapeDefinitionForISPC(string definition)
 		{
 			// See: https://github.com/ispc/ispc/blob/4ee767560cd752eaf464c124eb7ef1b0fd37f1df/src/main.cpp#L264 for ispc's argument parsing code, which does the following (and does not support escaping):
 			// Argument      Parses as 
@@ -334,64 +334,64 @@ namespace UnrealBuildTool
 
 			// Assumes that quotes at the start and end of the value string mean that everything between them should be passed on unchanged.
 
-			int DoubleQuoteCount = Definition.Count(c => c == '"');
-			bool bHasSingleQuote = Definition.Contains('\'', StringComparison.Ordinal);
-			bool bHasSpace = Definition.Contains(' ', StringComparison.Ordinal);
+			int doubleQuoteCount = definition.Count(c => c == '"');
+			bool bHasSingleQuote = definition.Contains('\'', StringComparison.Ordinal);
+			bool bHasSpace = definition.Contains(' ', StringComparison.Ordinal);
 
-			string Escaped = Definition;
+			string escaped = definition;
 
-			if (DoubleQuoteCount > 0 || bHasSingleQuote || bHasSpace)
+			if (doubleQuoteCount > 0 || bHasSingleQuote || bHasSpace)
 			{
-				int EqualsIndex = Definition.IndexOf('=', StringComparison.Ordinal);
-				string Name = Definition[0..EqualsIndex];
-				string Value = Definition[(EqualsIndex + 1)..];
+				int equalsIndex = definition.IndexOf('=', StringComparison.Ordinal);
+				string name = definition[0..equalsIndex];
+				string value = definition[(equalsIndex + 1)..];
 
-				string UnquotedValue = Value;
+				string unquotedValue = value;
 
 				// remove one layer of quoting, if present
-				if (Value.StartsWith('"') && Value.EndsWith('"') && Value.Length != 1)
+				if (value.StartsWith('"') && value.EndsWith('"') && value.Length != 1)
 				{
-					UnquotedValue = Value[1..^1];
-					DoubleQuoteCount -= 2;
+					unquotedValue = value[1..^1];
+					doubleQuoteCount -= 2;
 				}
 
-				if (DoubleQuoteCount == 0 && (bHasSingleQuote || bHasSpace))
+				if (doubleQuoteCount == 0 && (bHasSingleQuote || bHasSpace))
 				{
-					Escaped = $"{Name}=\"{UnquotedValue}\"";
+					escaped = $"{name}=\"{unquotedValue}\"";
 				}
-				else if (!bHasSingleQuote && (bHasSpace || DoubleQuoteCount > 0))
+				else if (!bHasSingleQuote && (bHasSpace || doubleQuoteCount > 0))
 				{
 					// If there are no single quotes, we can use them to quote the value string
-					Escaped = $"{Name}='{UnquotedValue}'";
+					escaped = $"{name}='{unquotedValue}'";
 				}
 				else
 				{
 					// Treat all special chars in the value string as needing explicit extra quoting. Thoroughly clumsy.
-					StringBuilder Requoted = new();
-					foreach (char c in UnquotedValue)
+					StringBuilder requoted = new();
+					foreach (char c in unquotedValue)
 					{
 						if (c == '"')
 						{
-							Requoted.Append("'\"'");
+							requoted.Append("'\"'");
 						}
 						else if (c == '\'')
 						{
-							Requoted.Append("\"'\"");
+							requoted.Append("\"'\"");
 						}
 						else if (c == ' ')
 						{
-							Requoted.Append("\" \"");
+							requoted.Append("\" \"");
 						}
 						else
 						{
-							Requoted.Append(c);
+							requoted.Append(c);
 						}
 					}
-					Escaped = $"{Name}={Requoted}";
+					escaped = $"{name}={requoted}";
 				}
 			}
 
-			return Escaped;
+			return escaped;
 		}
 
 		/// <summary>
@@ -559,41 +559,41 @@ namespace UnrealBuildTool
 
 		protected override CPPOutput GenerateISPCHeaders(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
 		{
-			CPPOutput Result = new();
+			CPPOutput result = new();
 
 			if (!CompileEnvironment.bCompileISPC)
 			{
-				return Result;
+				return result;
 			}
 
-			CppRootPaths RootPaths = CompileEnvironment.RootPaths;
+			CppRootPaths rootPaths = CompileEnvironment.RootPaths;
 
-			List<string> CompileTargets = GetISPCCompileTargets(CompileEnvironment.Platform, CompileEnvironment.Architecture);
+			List<string> compileTargets = GetISPCCompileTargets(CompileEnvironment.Platform, CompileEnvironment.Architecture);
 
-			List<string> GlobalArguments = [];
+			List<string> globalArguments = [];
 
 			// Build target string. No comma on last
-			string TargetString = String.Join(',', CompileTargets);
+			string targetString = String.Join(',', compileTargets);
 
-			string ISPCArch = GetISPCArchTarget(CompileEnvironment.Platform, CompileEnvironment.Architecture);
+			string ispcArch = GetISPCArchTarget(CompileEnvironment.Platform, CompileEnvironment.Architecture);
 
 			// Build target triplet
-			GlobalArguments.Add($"--target-os={GetISPCOSTarget(CompileEnvironment.Platform)}");
-			GlobalArguments.Add($"--arch={ISPCArch}");
-			GlobalArguments.Add($"--target={TargetString}");
-			GlobalArguments.Add($"--emit-{GetISPCObjectFileFormat(CompileEnvironment.Platform)}");
+			globalArguments.Add($"--target-os={GetISPCOSTarget(CompileEnvironment.Platform)}");
+			globalArguments.Add($"--arch={ispcArch}");
+			globalArguments.Add($"--target={targetString}");
+			globalArguments.Add($"--emit-{GetISPCObjectFileFormat(CompileEnvironment.Platform)}");
 			if (TargetRules != null &&
 				(TargetRules.Type == TargetType.Editor || TargetRules.Type == TargetType.Program))
 			{
 				// We want consistency across data builds so we don't want fusing since that generates a different
 				// rounding vs doing the distinct multiply-add
-				GlobalArguments.Add("--opt=disable-fma");
+				globalArguments.Add("--opt=disable-fma");
 			}
 
-			string? CpuTarget = GetISPCCpuTarget(CompileEnvironment.Platform);
-			if (!String.IsNullOrEmpty(CpuTarget))
+			string? cpuTarget = GetISPCCpuTarget(CompileEnvironment.Platform);
+			if (!String.IsNullOrEmpty(cpuTarget))
 			{
-				GlobalArguments.Add($"--cpu={CpuTarget}");
+				globalArguments.Add($"--cpu={cpuTarget}");
 			}
 
 			// PIC is needed for modular builds except on Microsoft platforms, and for android
@@ -602,201 +602,201 @@ namespace UnrealBuildTool
 				!UEBuildPlatform.IsPlatformInGroup(CompileEnvironment.Platform, UnrealPlatformGroup.Microsoft) ||
 				UEBuildPlatform.IsPlatformInGroup(CompileEnvironment.Platform, UnrealPlatformGroup.Android))
 			{
-				GlobalArguments.Add("--pic");
+				globalArguments.Add("--pic");
 			}
 
 			// Include paths. Don't use AddIncludePath() here, since it uses the full path and exceeds the max command line length.
 			// Because ISPC response files don't support white space in arguments, paths with white space need to be passed to the command line directly.
-			foreach (DirectoryReference IncludePath in CompileEnvironment.UserIncludePaths)
+			foreach (DirectoryReference includePath in CompileEnvironment.UserIncludePaths)
 			{
-				GlobalArguments.Add($"-I\"{NormalizeCommandLinePath(IncludePath, RootPaths)}\"");
+				globalArguments.Add($"-I\"{NormalizeCommandLinePath(includePath, rootPaths)}\"");
 			}
 
 			// System include paths.
-			foreach (DirectoryReference SystemIncludePath in CompileEnvironment.SystemIncludePaths)
+			foreach (DirectoryReference systemIncludePath in CompileEnvironment.SystemIncludePaths)
 			{
-				GlobalArguments.Add($"-I\"{NormalizeCommandLinePath(SystemIncludePath, RootPaths)}\"");
+				globalArguments.Add($"-I\"{NormalizeCommandLinePath(systemIncludePath, rootPaths)}\"");
 			}
 
 			// Preprocessor definitions.
-			foreach (string Definition in CompileEnvironment.Definitions)
+			foreach (string definition in CompileEnvironment.Definitions)
 			{
 				// TODO: Causes ISPC compiler to generate a spurious warning about the universal character set
-				if (!Definition.Contains("\\\\U", StringComparison.Ordinal) && !Definition.Contains("\\\\u", StringComparison.Ordinal))
+				if (!definition.Contains("\\\\U", StringComparison.Ordinal) && !definition.Contains("\\\\u", StringComparison.Ordinal))
 				{
-					GlobalArguments.Add($"-D{EscapeDefinitionForISPC(Definition)}");
+					globalArguments.Add($"-D{EscapeDefinitionForISPC(definition)}");
 				}
 			}
 
-			foreach (FileItem ISPCFile in InputFiles)
+			foreach (FileItem ispcFile in InputFiles)
 			{
-				Action CompileAction = Graph.CreateAction(ActionType.Compile);
-				CompileAction.RootPaths = CompileEnvironment.RootPaths;
+				Action compileAction = Graph.CreateAction(ActionType.Compile);
+				compileAction.RootPaths = CompileEnvironment.RootPaths;
 
-				CompileAction.CommandDescription = $"Generate Header [{ISPCArch}]";
-				CompileAction.WorkingDirectory = Unreal.EngineSourceDirectory;
-				CompileAction.CommandPath = new FileReference(GetISPCHostCompilerPath(BuildHostPlatform.Current.Platform));
-				CompileAction.StatusDescription = Path.GetFileName(ISPCFile.AbsolutePath);
-				CompileAction.CommandVersion = GetISPCHostCompilerVersion(BuildHostPlatform.Current.Platform);
-				CompileAction.ArtifactMode = ArtifactMode.Enabled;
-				CompileAction.CacheBucket = GetISPCCacheBucket(TargetRules, CompileEnvironment);
+				compileAction.CommandDescription = $"Generate Header [{ispcArch}]";
+				compileAction.WorkingDirectory = Unreal.EngineSourceDirectory;
+				compileAction.CommandPath = new FileReference(GetISPCHostCompilerPath(BuildHostPlatform.Current.Platform));
+				compileAction.StatusDescription = Path.GetFileName(ispcFile.AbsolutePath);
+				compileAction.CommandVersion = GetISPCHostCompilerVersion(BuildHostPlatform.Current.Platform);
+				compileAction.ArtifactMode = ArtifactMode.Enabled;
+				compileAction.CacheBucket = GetISPCCacheBucket(TargetRules, CompileEnvironment);
 
-				CompileAction.bCanExecuteRemotely = true;
-				CompileAction.bCanExecuteInUBACrossArchitecture = false;
+				compileAction.bCanExecuteRemotely = true;
+				compileAction.bCanExecuteInUBACrossArchitecture = false;
 
 				// The Linux ispc is x86-64 only, and an arm64 host's detour library cannot be loaded into it
 				if (OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64)
 				{
-					CompileAction.bCanExecuteInUBA = false;
+					compileAction.bCanExecuteInUBA = false;
 				}
 
 				// Disable remote execution to workaround mismatched case on XGE
-				CompileAction.bCanExecuteRemotelyWithXGE = false;
+				compileAction.bCanExecuteRemotelyWithXGE = false;
 
 				// TODO: Remove, might work
-				CompileAction.bCanExecuteRemotelyWithSNDBS = false;
+				compileAction.bCanExecuteRemotelyWithSNDBS = false;
 
-				List<string> Arguments =
+				List<string> arguments =
 				[
 					// Add the ISPC obj file as a prerequisite of the action.
-					$"\"{NormalizeCommandLinePath(ISPCFile, RootPaths)}\"",
+					$"\"{NormalizeCommandLinePath(ispcFile, rootPaths)}\"",
 				];
 
 				// Add the ISPC h file to the produced item list.
-				FileItem ISPCIncludeHeaderFile = FileItem.GetItemByFileReference(
+				FileItem ispcIncludeHeaderFile = FileItem.GetItemByFileReference(
 					FileReference.Combine(
 						OutputDir,
-						Path.GetFileName(ISPCFile.AbsolutePath) + ".generated.dummy.h"
+						Path.GetFileName(ispcFile.AbsolutePath) + ".generated.dummy.h"
 						)
 					);
 
 				// Add the ISPC h files to the produced item list.
-				CompileAction.ProducedItems.Add(ISPCIncludeHeaderFile);
+				compileAction.ProducedItems.Add(ispcIncludeHeaderFile);
 				
 				// Add the target specific dummy headers to the produced item list.
 				// These are unused but should still be tracked.
-				if (CompileTargets.Count > 1)
+				if (compileTargets.Count > 1)
 				{
-					foreach (string Target in CompileTargets)
+					foreach (string target in compileTargets)
 					{
-						string HeaderTarget = Target;
+						string headerTarget = target;
 
-						if (Target.Contains('-', StringComparison.Ordinal))
+						if (target.Contains('-', StringComparison.Ordinal))
 						{
 							// Remove lane width and gang size from header file name
-							HeaderTarget = Target.Split('-')[0];
+							headerTarget = target.Split('-')[0];
 						}
 
-						FileItem ISPCTargetIncludeHeaderFile = FileItem.GetItemByFileReference(
+						FileItem ispcTargetIncludeHeaderFile = FileItem.GetItemByFileReference(
 							FileReference.Combine(
 								OutputDir,
-								Path.GetFileName(ISPCFile.AbsolutePath) + ".generated.dummy_" + HeaderTarget + ".h"
+								Path.GetFileName(ispcFile.AbsolutePath) + ".generated.dummy_" + headerTarget + ".h"
 								)
 							);
-						CompileAction.ProducedItems.Add(ISPCTargetIncludeHeaderFile);
+						compileAction.ProducedItems.Add(ispcTargetIncludeHeaderFile);
 					}
 				}
 
 				// Add the ISPC file to be compiled.
-				Arguments.Add($"-h \"{NormalizeCommandLinePath(ISPCIncludeHeaderFile, RootPaths)}\"");
+				arguments.Add($"-h \"{NormalizeCommandLinePath(ispcIncludeHeaderFile, rootPaths)}\"");
 
 				// Generate the included header dependency list
-				FileItem DependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, Path.GetFileName(ISPCFile.AbsolutePath) + ".txt"));
-				Arguments.Add($"-MMM \"{NormalizeCommandLinePath(DependencyListFile, RootPaths)}\"");
-				CompileAction.DependencyListFile = DependencyListFile;
-				CompileAction.ProducedItems.Add(DependencyListFile);
+				FileItem dependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, Path.GetFileName(ispcFile.AbsolutePath) + ".txt"));
+				arguments.Add($"-MMM \"{NormalizeCommandLinePath(dependencyListFile, rootPaths)}\"");
+				compileAction.DependencyListFile = dependencyListFile;
+				compileAction.ProducedItems.Add(dependencyListFile);
 
-				Arguments.AddRange(GlobalArguments);
+				arguments.AddRange(globalArguments);
 
-				FileReference ResponseFileName = GetResponseFileName(ISPCIncludeHeaderFile);
-				CompileAction.ResponseFileContents = [.. Arguments.Select(x => Utils.ExpandVariables(x))];
-				FileItem ResponseFileItem = Graph.CreateIntermediateTextFile(ResponseFileName, CompileAction.ResponseFileContents);
-				CompileAction.CommandArguments = $"@\"{NormalizeCommandLinePath(ResponseFileName, RootPaths)}\"";
-				CompileAction.PrerequisiteItems.Add(ResponseFileItem);
+				FileReference responseFileName = GetResponseFileName(ispcIncludeHeaderFile);
+				compileAction.ResponseFileContents = [.. arguments.Select(x => Utils.ExpandVariables(x))];
+				FileItem responseFileItem = Graph.CreateIntermediateTextFile(responseFileName, compileAction.ResponseFileContents);
+				compileAction.CommandArguments = $"@\"{NormalizeCommandLinePath(responseFileName, rootPaths)}\"";
+				compileAction.PrerequisiteItems.Add(responseFileItem);
 
 				// Add the source file and its included files to the prerequisite item list.
-				CompileAction.PrerequisiteItems.Add(ISPCFile);
+				compileAction.PrerequisiteItems.Add(ispcFile);
 
-				FileItem ISPCFinalHeaderFile = FileItem.GetItemByFileReference(
+				FileItem ispcFinalHeaderFile = FileItem.GetItemByFileReference(
 					FileReference.Combine(
 						OutputDir,
-						Path.GetFileName(ISPCFile.AbsolutePath) + ".generated.h"
+						Path.GetFileName(ispcFile.AbsolutePath) + ".generated.h"
 						)
 					);
 
 				// Fix interrupted build issue by copying header after generation completes
-				Action CopyAction = Graph.CreateCopyAction(ISPCIncludeHeaderFile, ISPCFinalHeaderFile);
-				CopyAction.CommandDescription = $"{CopyAction.CommandDescription} [{ISPCArch}]";
-				CopyAction.DeleteItems.Clear();
-				CopyAction.PrerequisiteItems.Add(ISPCFile);
-				CopyAction.bShouldOutputStatusDescription = false;
+				Action copyAction = Graph.CreateCopyAction(ispcIncludeHeaderFile, ispcFinalHeaderFile);
+				copyAction.CommandDescription = $"{copyAction.CommandDescription} [{ispcArch}]";
+				copyAction.DeleteItems.Clear();
+				copyAction.PrerequisiteItems.Add(ispcFile);
+				copyAction.bShouldOutputStatusDescription = false;
 
-				Result.GeneratedHeaderFiles.Add(ISPCFinalHeaderFile);
+				result.GeneratedHeaderFiles.Add(ispcFinalHeaderFile);
 			}
 
-			return Result;
+			return result;
 		}
 
 		protected override CPPOutput CompileISPCFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
 		{
-			CPPOutput Result = new();
+			CPPOutput result = new();
 
 			if (!CompileEnvironment.bCompileISPC)
 			{
-				return Result;
+				return result;
 			}
 
-			CppRootPaths RootPaths = CompileEnvironment.RootPaths;
+			CppRootPaths rootPaths = CompileEnvironment.RootPaths;
 
-			List<string> CompileTargets = GetISPCCompileTargets(CompileEnvironment.Platform, CompileEnvironment.Architecture);
+			List<string> compileTargets = GetISPCCompileTargets(CompileEnvironment.Platform, CompileEnvironment.Architecture);
 
-			List<string> GlobalArguments = [];
+			List<string> globalArguments = [];
 
 			// Build target string. No comma on last
-			string TargetString = "";
-			foreach (string Target in CompileTargets)
+			string targetString = "";
+			foreach (string target in compileTargets)
 			{
-				if (Target == CompileTargets[^1]) // .Last()
+				if (target == compileTargets[^1]) // .Last()
 				{
-					TargetString += Target;
+					targetString += target;
 				}
 				else
 				{
-					TargetString += Target + ",";
+					targetString += target + ",";
 				}
 			}
 
 			// Build target triplet
-			string PlatformObjectFileFormat = GetISPCObjectFileFormat(CompileEnvironment.Platform);
-			string ISPCArch = GetISPCArchTarget(CompileEnvironment.Platform, CompileEnvironment.Architecture);
+			string platformObjectFileFormat = GetISPCObjectFileFormat(CompileEnvironment.Platform);
+			string ispcArch = GetISPCArchTarget(CompileEnvironment.Platform, CompileEnvironment.Architecture);
 
-			GlobalArguments.Add($"--target-os={GetISPCOSTarget(CompileEnvironment.Platform)}");
-			GlobalArguments.Add($"--arch={ISPCArch}");
-			GlobalArguments.Add($"--target={TargetString}");
-			GlobalArguments.Add($"--emit-{PlatformObjectFileFormat}");
+			globalArguments.Add($"--target-os={GetISPCOSTarget(CompileEnvironment.Platform)}");
+			globalArguments.Add($"--arch={ispcArch}");
+			globalArguments.Add($"--target={targetString}");
+			globalArguments.Add($"--emit-{platformObjectFileFormat}");
 			if (TargetRules != null &&
 				(TargetRules.Type == TargetType.Editor || TargetRules.Type == TargetType.Program))
 			{
 				// We want consistency across data builds so we don't want fusing since that generates a different
 				// rounding vs doing the distinct multiply-add
-				GlobalArguments.Add("--opt=disable-fma");
+				globalArguments.Add("--opt=disable-fma");
 			}
 
-			string? CpuTarget = GetISPCCpuTarget(CompileEnvironment.Platform);
-			if (!String.IsNullOrEmpty(CpuTarget))
+			string? cpuTarget = GetISPCCpuTarget(CompileEnvironment.Platform);
+			if (!String.IsNullOrEmpty(cpuTarget))
 			{
-				GlobalArguments.Add($"--cpu={CpuTarget}");
+				globalArguments.Add($"--cpu={cpuTarget}");
 			}
 
-			bool bByteCodeOutput = (PlatformObjectFileFormat == "llvm");
+			bool bByteCodeOutput = (platformObjectFileFormat == "llvm");
 
-			List<string> CommonArgs = [];
+			List<string> commonArgs = [];
 			if (CompileEnvironment.Configuration == CppConfiguration.Debug)
 			{
 				if (CompileEnvironment.Platform == UnrealTargetPlatform.Mac)
 				{
 					// Turn off debug symbols on Mac due to dsym generation issue
-					CommonArgs.Add("-O0");
+					commonArgs.Add("-O0");
 					// Ideally we would be able to turn on symbols and specify the dwarf version, but that does
 					// does not seem to be working currently, ie:
 					//    GlobalArguments.Add("-g -O0 --dwarf-version=2");
@@ -804,14 +804,14 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					CommonArgs.Add("-g -O0");
+					commonArgs.Add("-g -O0");
 				}
 			}
 			else
 			{
-				CommonArgs.Add("-O3");
+				commonArgs.Add("-O3");
 			}
-			GlobalArguments.AddRange(CommonArgs);
+			globalArguments.AddRange(commonArgs);
 
 			// PIC is needed for modular builds except on Microsoft platforms, and for android
 			if ((CompileEnvironment.bIsBuildingDLL ||
@@ -819,195 +819,195 @@ namespace UnrealBuildTool
 				!UEBuildPlatform.IsPlatformInGroup(CompileEnvironment.Platform, UnrealPlatformGroup.Microsoft) ||
 				UEBuildPlatform.IsPlatformInGroup(CompileEnvironment.Platform, UnrealPlatformGroup.Android))
 			{
-				GlobalArguments.Add("--pic");
+				globalArguments.Add("--pic");
 			}
 
 			// Include paths. Don't use AddIncludePath() here, since it uses the full path and exceeds the max command line length.
-			foreach (DirectoryReference IncludePath in CompileEnvironment.UserIncludePaths)
+			foreach (DirectoryReference includePath in CompileEnvironment.UserIncludePaths)
 			{
-				GlobalArguments.Add($"-I\"{NormalizeCommandLinePath(IncludePath, RootPaths)}\"");
+				globalArguments.Add($"-I\"{NormalizeCommandLinePath(includePath, rootPaths)}\"");
 			}
 
 			// System include paths.
-			foreach (DirectoryReference SystemIncludePath in CompileEnvironment.SystemIncludePaths)
+			foreach (DirectoryReference systemIncludePath in CompileEnvironment.SystemIncludePaths)
 			{
-				GlobalArguments.Add($"-I\"{NormalizeCommandLinePath(SystemIncludePath, RootPaths)}\"");
+				globalArguments.Add($"-I\"{NormalizeCommandLinePath(systemIncludePath, rootPaths)}\"");
 			}
 
 			// Preprocessor definitions.
-			foreach (string Definition in CompileEnvironment.Definitions)
+			foreach (string definition in CompileEnvironment.Definitions)
 			{
 				// TODO: Causes ISPC compiler to generate a spurious warning about the universal character set
-				if (!Definition.Contains("\\\\U", StringComparison.Ordinal) && !Definition.Contains("\\\\u", StringComparison.Ordinal))
+				if (!definition.Contains("\\\\U", StringComparison.Ordinal) && !definition.Contains("\\\\u", StringComparison.Ordinal))
 				{
-					GlobalArguments.Add($"-D{EscapeDefinitionForISPC(Definition)}");
+					globalArguments.Add($"-D{EscapeDefinitionForISPC(definition)}");
 				}
 			}
 
-			foreach (FileItem ISPCFile in InputFiles)
+			foreach (FileItem ispcFile in InputFiles)
 			{
-				Action CompileAction = Graph.CreateAction(ActionType.Compile);
-				CompileAction.RootPaths = RootPaths;
-				CompileAction.CommandDescription = $"Compile [{ISPCArch}]";
-				CompileAction.WorkingDirectory = Unreal.EngineSourceDirectory;
-				CompileAction.CommandPath = new FileReference(GetISPCHostCompilerPath(BuildHostPlatform.Current.Platform));
-				CompileAction.StatusDescription = Path.GetFileName(ISPCFile.AbsolutePath);
-				CompileAction.CommandVersion = GetISPCHostCompilerVersion(BuildHostPlatform.Current.Platform).ToString();
+				Action compileAction = Graph.CreateAction(ActionType.Compile);
+				compileAction.RootPaths = rootPaths;
+				compileAction.CommandDescription = $"Compile [{ispcArch}]";
+				compileAction.WorkingDirectory = Unreal.EngineSourceDirectory;
+				compileAction.CommandPath = new FileReference(GetISPCHostCompilerPath(BuildHostPlatform.Current.Platform));
+				compileAction.StatusDescription = Path.GetFileName(ispcFile.AbsolutePath);
+				compileAction.CommandVersion = GetISPCHostCompilerVersion(BuildHostPlatform.Current.Platform).ToString();
 				if (bAllowUbaCompression)
 				{
-					CompileAction.CommandVersion = $"{CompileAction.CommandVersion} Compressed";
+					compileAction.CommandVersion = $"{compileAction.CommandVersion} Compressed";
 				}
 
-				CompileAction.bCanExecuteRemotely = true;
-				CompileAction.bCanExecuteInUBACrossArchitecture = false;
+				compileAction.bCanExecuteRemotely = true;
+				compileAction.bCanExecuteInUBACrossArchitecture = false;
 
 				// The Linux ispc is x86-64 only, and an arm64 host's detour library cannot be loaded into it
 				if (OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64)
 				{
-					CompileAction.bCanExecuteInUBA = false;
+					compileAction.bCanExecuteInUBA = false;
 				}
 
 				// Disable remote execution to workaround mismatched case on XGE
-				CompileAction.bCanExecuteRemotelyWithXGE = false;
+				compileAction.bCanExecuteRemotelyWithXGE = false;
 
 				// TODO: Remove, might work
-				CompileAction.bCanExecuteRemotelyWithSNDBS = false;
+				compileAction.bCanExecuteRemotelyWithSNDBS = false;
 
-				CompileAction.ArtifactMode = ArtifactMode.Enabled;
-				CompileAction.CacheBucket = GetISPCCacheBucket(TargetRules, CompileEnvironment);
+				compileAction.ArtifactMode = ArtifactMode.Enabled;
+				compileAction.CacheBucket = GetISPCCacheBucket(TargetRules, CompileEnvironment);
 
-				List<string> Arguments =
+				List<string> arguments =
 				[
 					// Add the ISPC file to be compiled.
-					$"\"{NormalizeCommandLinePath(ISPCFile, RootPaths)}\"",
+					$"\"{NormalizeCommandLinePath(ispcFile, rootPaths)}\"",
 				];
 
-				List<FileItem> CompiledISPCObjFiles = [];
+				List<FileItem> compiledISPCObjFiles = [];
 
-				string FileName = Path.GetFileName(ISPCFile.AbsolutePath);
+				string fileName = Path.GetFileName(ispcFile.AbsolutePath);
 
-				string CompiledISPCObjFileSuffix = bByteCodeOutput ? ".bc" : GetISPCObjectFileSuffix(CompileEnvironment.Platform);
-				foreach (string Target in CompileTargets)
+				string compiledISPCObjFileSuffix = bByteCodeOutput ? ".bc" : GetISPCObjectFileSuffix(CompileEnvironment.Platform);
+				foreach (string target in compileTargets)
 				{
-					string ObjTarget = Target;
+					string objTarget = target;
 
-					if (Target.Contains('-', StringComparison.Ordinal))
+					if (target.Contains('-', StringComparison.Ordinal))
 					{
 						// Remove lane width and gang size from obj file name
-						ObjTarget = Target.Split('-')[0];
+						objTarget = target.Split('-')[0];
 					}
 
-					FileItem CompiledISPCObjFile;
+					FileItem compiledISPCObjFile;
 
-					if (CompileTargets.Count > 1)
+					if (compileTargets.Count > 1)
 					{
-						CompiledISPCObjFile = FileItem.GetItemByFileReference(
+						compiledISPCObjFile = FileItem.GetItemByFileReference(
 						FileReference.Combine(
 							OutputDir,
-							FileName + "_" + ObjTarget + CompiledISPCObjFileSuffix
+							fileName + "_" + objTarget + compiledISPCObjFileSuffix
 							)
 						);
 					}
 					else
 					{
-						CompiledISPCObjFile = FileItem.GetItemByFileReference(
+						compiledISPCObjFile = FileItem.GetItemByFileReference(
 						FileReference.Combine(
 							OutputDir,
-							FileName + CompiledISPCObjFileSuffix
+							fileName + compiledISPCObjFileSuffix
 							)
 						);
 					}
 
 					// Add the ISA specific ISPC obj files to the produced item list.
-					CompiledISPCObjFiles.Add(CompiledISPCObjFile);
+					compiledISPCObjFiles.Add(compiledISPCObjFile);
 				}
 
 				// Add the common ISPC obj file to the produced item list if it's not already in it
-				FileItem CompiledISPCObjFileNoISA = FileItem.GetItemByFileReference(
+				FileItem compiledISPCObjFileNoISA = FileItem.GetItemByFileReference(
 					FileReference.Combine(
 						OutputDir,
-						FileName + CompiledISPCObjFileSuffix
+						fileName + compiledISPCObjFileSuffix
 						)
 					);
 
-				if (CompileTargets.Count > 1)
+				if (compileTargets.Count > 1)
 				{
-					CompiledISPCObjFiles.Add(CompiledISPCObjFileNoISA);
+					compiledISPCObjFiles.Add(compiledISPCObjFileNoISA);
 				}
 
 				// Add the output ISPC obj file
-				Arguments.Add($"-o \"{NormalizeCommandLinePath(CompiledISPCObjFileNoISA, RootPaths)}\"");
+				arguments.Add($"-o \"{NormalizeCommandLinePath(compiledISPCObjFileNoISA, rootPaths)}\"");
 
 				// Generate the timing info
 				if (CompileEnvironment.bPrintTimingInfo)
 				{
-					FileItem TraceFile = FileItem.GetItemByFileReference(new($"{CompiledISPCObjFileNoISA}.json"));
-					Arguments.Add("--time-trace");
-					CompileAction.ProducedItems.Add(TraceFile);
+					FileItem traceFile = FileItem.GetItemByFileReference(new($"{compiledISPCObjFileNoISA}.json"));
+					arguments.Add("--time-trace");
+					compileAction.ProducedItems.Add(traceFile);
 				}
 
-				Arguments.AddRange(GlobalArguments);
+				arguments.AddRange(globalArguments);
 
 				// Consume the included header dependency list
-				FileItem DependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, FileName + ".txt"));
-				CompileAction.DependencyListFile = DependencyListFile;
-				CompileAction.PrerequisiteItems.Add(DependencyListFile);
+				FileItem dependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, fileName + ".txt"));
+				compileAction.DependencyListFile = dependencyListFile;
+				compileAction.PrerequisiteItems.Add(dependencyListFile);
 
-				CompileAction.ProducedItems.UnionWith(CompiledISPCObjFiles);
+				compileAction.ProducedItems.UnionWith(compiledISPCObjFiles);
 
-				FileReference ResponseFileName = GetResponseFileName(CompiledISPCObjFileNoISA);
-				CompileAction.ResponseFileContents = [.. Arguments.Select(x => Utils.ExpandVariables(x))];
-				FileItem ResponseFileItem = Graph.CreateIntermediateTextFile(ResponseFileName, CompileAction.ResponseFileContents);
+				FileReference responseFileName = GetResponseFileName(compiledISPCObjFileNoISA);
+				compileAction.ResponseFileContents = [.. arguments.Select(x => Utils.ExpandVariables(x))];
+				FileItem responseFileItem = Graph.CreateIntermediateTextFile(responseFileName, compileAction.ResponseFileContents);
 
-				string AdditionalArguments = "";
+				string additionalArguments = "";
 				// Must be added after response file is created just to make sure it ends up on the command line and not in the response file
 				if (!bByteCodeOutput && bMergeModules)
 				{
 					// EXTRACTEXPORTS can only be interpreted by UBA.. so this action won't build outside uba
-					AdditionalArguments = $" {MergeModulesAdditionalOptions}";
-					CompileAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, FileName + ".exi")));
+					additionalArguments = $" {MergeModulesAdditionalOptions}";
+					compileAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, fileName + ".exi")));
 
-					foreach (FileItem file in CompiledISPCObjFiles)
+					foreach (FileItem file in compiledISPCObjFiles)
 					{
-						CompileAction.ProducedItems.Add(FileItem.GetItemByFileReference(file.Location.ChangeExtension(".exi")));
+						compileAction.ProducedItems.Add(FileItem.GetItemByFileReference(file.Location.ChangeExtension(".exi")));
 					}
 				}
 
 				if (TargetRules != null && TargetRules.WindowsPlatform.bAllowRadObj && UEBuildPlatform.IsPlatformInGroup(CompileEnvironment.Platform, UnrealPlatformGroup.Windows))
 				{
-					AdditionalArguments += " /radobj";
+					additionalArguments += " /radobj";
 				}
 
-				CompileAction.CommandArguments = $"@\"{NormalizeCommandLinePath(ResponseFileName, RootPaths)}\"{AdditionalArguments}";
-				CompileAction.PrerequisiteItems.Add(ResponseFileItem);
+				compileAction.CommandArguments = $"@\"{NormalizeCommandLinePath(responseFileName, rootPaths)}\"{additionalArguments}";
+				compileAction.PrerequisiteItems.Add(responseFileItem);
 
 				// Add the source file and its included files to the prerequisite item list.
-				CompileAction.PrerequisiteItems.Add(ISPCFile);
+				compileAction.PrerequisiteItems.Add(ispcFile);
 
 				if (bByteCodeOutput)
 				{
 					// If the platform toolchain supports bytecode compilation for ISPC, compile the bytecode object files to actual native object files 
-					string? ByteCodeCompilerPath = GetISPCHostBytecodeCompilerPath(BuildHostPlatform.Current.Platform);
-					if (ByteCodeCompilerPath != null)
+					string? byteCodeCompilerPath = GetISPCHostBytecodeCompilerPath(BuildHostPlatform.Current.Platform);
+					if (byteCodeCompilerPath != null)
 					{
-						List<FileItem> FinalObjectFiles = [];
-						foreach (FileItem CompiledBytecodeObjFile in CompiledISPCObjFiles)
+						List<FileItem> finalObjectFiles = [];
+						foreach (FileItem compiledBytecodeObjFile in compiledISPCObjFiles)
 						{
-							string FileNameWithoutExtension = Path.GetFileNameWithoutExtension(CompiledBytecodeObjFile.AbsolutePath);
-							FileItem FinalCompiledISPCObjFile = FileItem.GetItemByFileReference(
+							string fileNameWithoutExtension = Path.GetFileNameWithoutExtension(compiledBytecodeObjFile.AbsolutePath);
+							FileItem finalCompiledISPCObjFile = FileItem.GetItemByFileReference(
 								FileReference.Combine(
 									OutputDir,
-									FileNameWithoutExtension + GetISPCObjectFileSuffix(CompileEnvironment.Platform)
+									fileNameWithoutExtension + GetISPCObjectFileSuffix(CompileEnvironment.Platform)
 									)
 								);
 
-							Action PostCompileAction = Graph.CreateAction(ActionType.Compile);
+							Action postCompileAction = Graph.CreateAction(ActionType.Compile);
 
-							List<string> PostCompileArgs =
+							List<string> postCompileArgs =
 							[
-								$"\"{NormalizeCommandLinePath(CompiledBytecodeObjFile, RootPaths)}\"",
+								$"\"{NormalizeCommandLinePath(compiledBytecodeObjFile, rootPaths)}\"",
 								"-c",
-								.. CommonArgs,
+								.. commonArgs,
 								// Multi-target bytecode compilers default to the host, not the target.
 								.. GetISPCHostBytecodeCompilerArgs(CompileEnvironment),
 								// ispc emits one monolithic .text per object, so --gc-sections cannot drop
@@ -1016,53 +1016,53 @@ namespace UnrealBuildTool
 								// sections restores the same dead-code elimination every other C++ TU already gets.
 								"-ffunction-sections",
 								"-fdata-sections",
-								$"-o \"{NormalizeCommandLinePath(FinalCompiledISPCObjFile, RootPaths)}\"",
+								$"-o \"{NormalizeCommandLinePath(finalCompiledISPCObjFile, rootPaths)}\"",
 							];
 
 							if (bMergeModules)
 							{
 								// EXTRACTEXPORTS can only be interpreted by UBA.. so this action won't build outside uba
-								AdditionalArguments = $" {MergeModulesAdditionalOptions}";
-								PostCompileAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, FileNameWithoutExtension + ".exi")));
+								additionalArguments = $" {MergeModulesAdditionalOptions}";
+								postCompileAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, fileNameWithoutExtension + ".exi")));
 							}
 
 							// Write the args to a response file
-							FileReference PostCompileResponseFileName = GetResponseFileName(FinalCompiledISPCObjFile);
-							PostCompileAction.ResponseFileContents = [.. PostCompileArgs.Select(x => Utils.ExpandVariables(x))];
-							FileItem PostCompileResponseFileItem = Graph.CreateIntermediateTextFile(PostCompileResponseFileName, PostCompileAction.ResponseFileContents);
-							PostCompileAction.CommandArguments = $"@\"{NormalizeCommandLinePath(PostCompileResponseFileName, RootPaths)}\"{AdditionalArguments}";
-							PostCompileAction.PrerequisiteItems.Add(PostCompileResponseFileItem);
+							FileReference postCompileResponseFileName = GetResponseFileName(finalCompiledISPCObjFile);
+							postCompileAction.ResponseFileContents = [.. postCompileArgs.Select(x => Utils.ExpandVariables(x))];
+							FileItem postCompileResponseFileItem = Graph.CreateIntermediateTextFile(postCompileResponseFileName, postCompileAction.ResponseFileContents);
+							postCompileAction.CommandArguments = $"@\"{NormalizeCommandLinePath(postCompileResponseFileName, rootPaths)}\"{additionalArguments}";
+							postCompileAction.PrerequisiteItems.Add(postCompileResponseFileItem);
 
-							PostCompileAction.PrerequisiteItems.Add(CompiledBytecodeObjFile);
-							PostCompileAction.ProducedItems.Add(FinalCompiledISPCObjFile);
-							PostCompileAction.CommandDescription = $"CompileByteCode [{ISPCArch}]";
-							PostCompileAction.WorkingDirectory = Unreal.EngineSourceDirectory;
-							PostCompileAction.CommandPath = new FileReference(ByteCodeCompilerPath);
-							PostCompileAction.StatusDescription = Path.GetFileName(ISPCFile.AbsolutePath);
-							CompileAction.CommandVersion = GetISPCHostCompilerVersion(BuildHostPlatform.Current.Platform).ToString();
+							postCompileAction.PrerequisiteItems.Add(compiledBytecodeObjFile);
+							postCompileAction.ProducedItems.Add(finalCompiledISPCObjFile);
+							postCompileAction.CommandDescription = $"CompileByteCode [{ispcArch}]";
+							postCompileAction.WorkingDirectory = Unreal.EngineSourceDirectory;
+							postCompileAction.CommandPath = new FileReference(byteCodeCompilerPath);
+							postCompileAction.StatusDescription = Path.GetFileName(ispcFile.AbsolutePath);
+							compileAction.CommandVersion = GetISPCHostCompilerVersion(BuildHostPlatform.Current.Platform).ToString();
 							if (bAllowUbaCompression)
 							{
-								CompileAction.CommandVersion = $"{CompileAction.CommandVersion} Compressed";
+								compileAction.CommandVersion = $"{compileAction.CommandVersion} Compressed";
 							}
 
-							PostCompileAction.RootPaths = RootPaths;
-							PostCompileAction.ArtifactMode = ArtifactMode.Enabled;
-							PostCompileAction.CacheBucket = GetISPCCacheBucket(TargetRules, CompileEnvironment);
+							postCompileAction.RootPaths = rootPaths;
+							postCompileAction.ArtifactMode = ArtifactMode.Enabled;
+							postCompileAction.CacheBucket = GetISPCCacheBucket(TargetRules, CompileEnvironment);
 
 							// Disable remote execution to workaround mismatched case on XGE
-							PostCompileAction.bCanExecuteRemotelyWithXGE = false;
+							postCompileAction.bCanExecuteRemotelyWithXGE = false;
 
-							FinalObjectFiles.Add(FinalCompiledISPCObjFile);
+							finalObjectFiles.Add(finalCompiledISPCObjFile);
 						}
 						// Override the output object files
-						CompiledISPCObjFiles = FinalObjectFiles;
+						compiledISPCObjFiles = finalObjectFiles;
 					}
 				}
 
-				Result.ObjectFiles.AddRange(CompiledISPCObjFiles);
+				result.ObjectFiles.AddRange(compiledISPCObjFiles);
 			}
 
-			return Result;
+			return result;
 		}
 	}
 }

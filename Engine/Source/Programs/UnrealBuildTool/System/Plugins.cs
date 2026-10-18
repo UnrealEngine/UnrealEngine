@@ -182,7 +182,7 @@ namespace UnrealBuildTool
 		{
 			if (bPromoteToChoiceVersion || KnownVersions.Count == 0)
 			{
-				IndexOfChoiceVersion = KnownVersions.Count;
+				_indexOfChoiceVersion = KnownVersions.Count;
 			}
 			KnownVersions.Add(Plugin);
 		}
@@ -194,9 +194,9 @@ namespace UnrealBuildTool
 		{
 			get
 			{
-				if (IndexOfChoiceVersion >= 0 && IndexOfChoiceVersion < KnownVersions.Count)
+				if (_indexOfChoiceVersion >= 0 && _indexOfChoiceVersion < KnownVersions.Count)
 				{
-					return KnownVersions[IndexOfChoiceVersion];
+					return KnownVersions[_indexOfChoiceVersion];
 				}
 				return null;
 			}
@@ -209,8 +209,8 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					IndexOfChoiceVersion = KnownVersions.FindIndex(x => x.File == value.File);
-					if (IndexOfChoiceVersion == -1)
+					_indexOfChoiceVersion = KnownVersions.FindIndex(x => x.File == value.File);
+					if (_indexOfChoiceVersion == -1)
 					{
 						Add(value, /*bPromoteToChoiceVersion =*/ true);
 					}
@@ -221,7 +221,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// An index that we use to identify which plugin in the list is the prioritized "choice" version.
 		/// </summary>
-		private int IndexOfChoiceVersion = -1;
+		private int _indexOfChoiceVersion = -1;
 	}
 
 	/// <summary>
@@ -232,12 +232,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Cache of plugins
 		/// </summary>
-		static ConcurrentDictionary<string, PluginInfo> PluginInfoCache = [];
+		static ConcurrentDictionary<string, PluginInfo> s_pluginInfoCache = [];
 
 		/// <summary>
 		/// Cache of plugins under each directory
 		/// </summary>
-		static ConcurrentDictionary<DirectoryReference, Lazy<List<PluginInfo>>> PluginDirectoryCache = [];
+		static ConcurrentDictionary<DirectoryReference, Lazy<List<PluginInfo>>> s_pluginDirectoryCache = [];
 
 #pragma warning disable CA1707 // Identifiers should not contain underscores - public facing API
 		/// <summary>
@@ -246,8 +246,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static void InvalidateCaches_SLOW()
 		{
-			PluginInfoCache = [];
-			PluginDirectoryCache = [];
+			s_pluginInfoCache = [];
+			s_pluginDirectoryCache = [];
 			PluginsBase.InvalidateCache_SLOW();
 			DirectoryItem.ResetAllCachedInfo_SLOW();
 		}
@@ -260,7 +260,7 @@ namespace UnrealBuildTool
 		/// <returns>The cached plugin info, or null if not found.</returns>
 		public static PluginInfo? GetPlugin(string PluginName)
 		{
-			if (PluginInfoCache.TryGetValue(PluginName, out PluginInfo? plugin))
+			if (s_pluginInfoCache.TryGetValue(PluginName, out PluginInfo? plugin))
 			{
 				return plugin;
 			}
@@ -275,25 +275,25 @@ namespace UnrealBuildTool
 		/// <returns>Filtered Dictionary of plugins</returns>
 		public static Dictionary<string, PluginSet> ToFilteredDictionary(IEnumerable<PluginInfo> Plugins)
 		{
-			Dictionary<string, PluginSet> NameToPluginInfos = new(StringComparer.OrdinalIgnoreCase);
-			foreach (PluginInfo Plugin in Plugins)
+			Dictionary<string, PluginSet> nameToPluginInfos = new(StringComparer.OrdinalIgnoreCase);
+			foreach (PluginInfo plugin in Plugins)
 			{
-				PluginSet? ExistingPluginSet;
-				if (!NameToPluginInfos.TryGetValue(Plugin.Name, out ExistingPluginSet))
+				PluginSet? existingPluginSet;
+				if (!nameToPluginInfos.TryGetValue(plugin.Name, out existingPluginSet))
 				{
-					NameToPluginInfos.Add(Plugin.Name, new PluginSet(Plugin));
+					nameToPluginInfos.Add(plugin.Name, new PluginSet(plugin));
 				}
-				else if (Plugin.Type > ExistingPluginSet.ChoiceVersion?.Type)
+				else if (plugin.Type > existingPluginSet.ChoiceVersion?.Type)
 				{
-					ExistingPluginSet.Add(Plugin, /*bPromoteToChoiceVersion =*/true);
+					existingPluginSet.Add(plugin, /*bPromoteToChoiceVersion =*/true);
 				}
 				else
 				{
-					bool bPromoteToChoiceVersion = Plugin.Descriptor.Version > ExistingPluginSet.ChoiceVersion?.Descriptor.Version;
-					ExistingPluginSet.Add(Plugin, bPromoteToChoiceVersion);
+					bool bPromoteToChoiceVersion = plugin.Descriptor.Version > existingPluginSet.ChoiceVersion?.Descriptor.Version;
+					existingPluginSet.Add(plugin, bPromoteToChoiceVersion);
 				}
 			}
-			return NameToPluginInfos;
+			return nameToPluginInfos;
 		}
 
 		/// <summary>
@@ -304,8 +304,8 @@ namespace UnrealBuildTool
 		/// <returns>Filtered list of plugins in the original order</returns>
 		public static IEnumerable<PluginSet> FilterPlugins(IEnumerable<PluginInfo> Plugins)
 		{
-			Dictionary<string, PluginSet> NameToPluginInfos = ToFilteredDictionary(Plugins);
-			return NameToPluginInfos.Values.AsEnumerable();
+			Dictionary<string, PluginSet> nameToPluginInfos = ToFilteredDictionary(Plugins);
+			return nameToPluginInfos.Values.AsEnumerable();
 		}
 
 		/// <summary>
@@ -318,24 +318,24 @@ namespace UnrealBuildTool
 		public static List<PluginInfo> ReadAvailablePlugins(DirectoryReference EngineDir, DirectoryReference? ProjectDir, List<DirectoryReference>? AdditionalDirectories)
 		{
 			// Read all the engine plugins
-			List<PluginInfo> Plugins = [.. ReadEnginePlugins(EngineDir)];
+			List<PluginInfo> plugins = [.. ReadEnginePlugins(EngineDir)];
 
 			// Read all the project plugins
 			if (ProjectDir != null)
 			{
-				Plugins.AddRange(ReadProjectPlugins(ProjectDir));
+				plugins.AddRange(ReadProjectPlugins(ProjectDir));
 			}
 
 			// Scan for shared plugins in project specified additional directories
 			if (AdditionalDirectories != null)
 			{
-				foreach (DirectoryReference AdditionalDirectory in AdditionalDirectories)
+				foreach (DirectoryReference additionalDirectory in AdditionalDirectories)
 				{
-					Plugins.AddRange(ReadPluginsFromDirectory(AdditionalDirectory, "", PluginType.External));
+					plugins.AddRange(ReadPluginsFromDirectory(additionalDirectory, "", PluginType.External));
 				}
 			}
 
-			return Plugins;
+			return plugins;
 		}
 
 		/// <summary>
@@ -355,12 +355,12 @@ namespace UnrealBuildTool
 		/// <returns>Sequence of the found PluginInfo object.</returns>
 		public static IReadOnlyList<PluginInfo> ReadProjectPlugins(DirectoryReference ProjectDirectory)
 		{
-			List<PluginInfo> Plugins =
+			List<PluginInfo> plugins =
 			[
 				.. ReadPluginsFromDirectory(ProjectDirectory, "Plugins", PluginType.Project),
 				.. ReadPluginsFromDirectory(ProjectDirectory, "Mods", PluginType.Mod),
 			];
-			return Plugins.AsReadOnly();
+			return plugins.AsReadOnly();
 		}
 
 		/// <summary>
@@ -371,10 +371,10 @@ namespace UnrealBuildTool
 		/// <returns>List of the found PluginInfo objects</returns>
 		public static IReadOnlyList<PluginInfo> ReadAdditionalPlugins(DirectoryReference AdditionalDirectory, ILogger Logger)
 		{
-			DirectoryReference FullPath = DirectoryReference.Combine(AdditionalDirectory, "");
-			if (!DirectoryReference.Exists(FullPath))
+			DirectoryReference fullPath = DirectoryReference.Combine(AdditionalDirectory, "");
+			if (!DirectoryReference.Exists(fullPath))
 			{
-				Logger.LogWarning("AdditionalPluginDirectory {FullPath} not found. Path should be relative to the project", FullPath);
+				Logger.LogWarning("AdditionalPluginDirectory {FullPath} not found. Path should be relative to the project", fullPath);
 			}
 			return ReadPluginsFromDirectory(AdditionalDirectory, "", PluginType.External);
 		}
@@ -382,21 +382,21 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determines whether the given suffix is valid for a child plugin
 		/// </summary>
-		/// <param name="Suffix"></param>
+		/// <param name="suffix"></param>
 		/// <returns>Whether the suffix is appopriate</returns>
-		private static bool IsValidChildPluginSuffix(string Suffix)
+		private static bool IsValidChildPluginSuffix(string suffix)
 		{
-			foreach (UnrealPlatformGroup Group in UnrealPlatformGroup.GetValidGroups())
+			foreach (UnrealPlatformGroup group in UnrealPlatformGroup.GetValidGroups())
 			{
-				if (Group.ToString().Equals(Suffix, StringComparison.OrdinalIgnoreCase))
+				if (group.ToString().Equals(suffix, StringComparison.OrdinalIgnoreCase))
 				{
 					return true;
 				}
 			}
 
-			foreach (UnrealTargetPlatform Platform in UnrealTargetPlatform.GetValidPlatforms())
+			foreach (UnrealTargetPlatform platform in UnrealTargetPlatform.GetValidPlatforms())
 			{
-				if (Platform.ToString().Equals(Suffix, StringComparison.OrdinalIgnoreCase))
+				if (platform.ToString().Equals(suffix, StringComparison.OrdinalIgnoreCase))
 				{
 					return true;
 				}
@@ -409,202 +409,202 @@ namespace UnrealBuildTool
 		///  Attempt to merge a child plugin up into a parent plugin (via file naming scheme). Very little merging happens
 		///  but it does allow for platform extensions to extend a plugin with module files
 		/// </summary>
-		/// <param name="Plugins"></param>
-		/// <param name="Child">Child plugin that needs to merge to a main, parent plugin</param>
-		/// <param name="Filename">Child plugin's filename, used to determine the parent's name</param>
-		private static void TryMergeWithParent(List<PluginInfo> Plugins, PluginInfo Child, FileReference Filename)
+		/// <param name="plugins"></param>
+		/// <param name="child">Child plugin that needs to merge to a main, parent plugin</param>
+		/// <param name="filename">Child plugin's filename, used to determine the parent's name</param>
+		private static void TryMergeWithParent(List<PluginInfo> plugins, PluginInfo child, FileReference filename)
 		{
 			// find the parent
-			PluginInfo? Parent = null;
+			PluginInfo? parent = null;
 
-			string FilenameWithoutExtension = Filename.GetFileNameWithoutAnyExtensions();
-			int LastUnderscoreIndex = FilenameWithoutExtension.LastIndexOf('_');
+			string filenameWithoutExtension = filename.GetFileNameWithoutAnyExtensions();
+			int lastUnderscoreIndex = filenameWithoutExtension.LastIndexOf('_');
 
-			string ParentPluginName;
-			if (LastUnderscoreIndex > 0 && LastUnderscoreIndex < FilenameWithoutExtension.Length - 1)
+			string parentPluginName;
+			if (lastUnderscoreIndex > 0 && lastUnderscoreIndex < filenameWithoutExtension.Length - 1)
 			{
-				ParentPluginName = FilenameWithoutExtension.Substring(0, LastUnderscoreIndex);
-				Parent = Plugins.FirstOrDefault(x => x.Name.Equals(ParentPluginName, StringComparison.OrdinalIgnoreCase) && x.LoadedFrom == Child.LoadedFrom);
+				parentPluginName = filenameWithoutExtension.Substring(0, lastUnderscoreIndex);
+				parent = plugins.FirstOrDefault(x => x.Name.Equals(parentPluginName, StringComparison.OrdinalIgnoreCase) && x.LoadedFrom == child.LoadedFrom);
 			}
 			else
 			{
-				throw new BuildException("Platform extension plugin {0} was named improperly. It must be in the form <ParentPlugin>_<Platform>.uplugin", Filename);
+				throw new BuildException("Platform extension plugin {0} was named improperly. It must be in the form <ParentPlugin>_<Platform>.uplugin", filename);
 			}
 
 			// did we find a parent plugin?
-			if (Parent == null)
+			if (parent == null)
 			{
-				throw new BuildException("Unable to find parent plugin {0} for platform extension plugin {1}. Make sure {0}.uplugin exists.", ParentPluginName, Filename);
+				throw new BuildException("Unable to find parent plugin {0} for platform extension plugin {1}. Make sure {0}.uplugin exists.", parentPluginName, filename);
 			}
 
 			// validate child plugin file name
-			string PlatformName = FilenameWithoutExtension.Substring(LastUnderscoreIndex + 1);
-			if (!IsValidChildPluginSuffix(PlatformName))
+			string platformName = filenameWithoutExtension.Substring(lastUnderscoreIndex + 1);
+			if (!IsValidChildPluginSuffix(platformName))
 			{
-				Log.TraceWarningTask(Filename, $"Ignoring child plugin: {Child.File.GetFileName()} - Unknown suffix \"{PlatformName}\": expected valid platform or group.");
+				Log.TraceWarningTask(filename, $"Ignoring child plugin: {child.File.GetFileName()} - Unknown suffix \"{platformName}\": expected valid platform or group.");
 				return;
 			}
 
 			// The reason we need a lock here is because there could be multiple targets using the same plugins
 			// and ReadPluginsFromDirectory can be called in parallel from multiple targets causing ChildPlugins
 			// to be populated from different threads.. not the same ChildPlugins but some from each thread.
-			lock (Parent)
+			lock (parent)
 			{
-				MergeWithParent(Parent, Child);
+				MergeWithParent(parent, child);
 			}
 		}
-		private static void MergeWithParent(PluginInfo Parent, PluginInfo Child)
+		private static void MergeWithParent(PluginInfo parent, PluginInfo child)
 		{
 			// add our uplugin file to the existing plugin to be used to search for modules later
-			Parent.ChildFiles.Add(Child.File);
+			parent.ChildFiles.Add(child.File);
 
 			// this should cause an error if it's invalid platform name
 			//UnrealTargetPlatform Platform = UnrealTargetPlatform.Parse(PlatformName);
 
 			// merge the supported platforms
-			if (Child.Descriptor.SupportedTargetPlatforms != null)
+			if (child.Descriptor.SupportedTargetPlatforms != null)
 			{
-				if (Parent.Descriptor.SupportedTargetPlatforms == null)
+				if (parent.Descriptor.SupportedTargetPlatforms == null)
 				{
-					Parent.Descriptor.SupportedTargetPlatforms = Child.Descriptor.SupportedTargetPlatforms;
+					parent.Descriptor.SupportedTargetPlatforms = child.Descriptor.SupportedTargetPlatforms;
 				}
 				else
 				{
-					Parent.Descriptor.SupportedTargetPlatforms = [.. Parent.Descriptor.SupportedTargetPlatforms.Union(Child.Descriptor.SupportedTargetPlatforms)];
+					parent.Descriptor.SupportedTargetPlatforms = [.. parent.Descriptor.SupportedTargetPlatforms.Union(child.Descriptor.SupportedTargetPlatforms)];
 				}
 			}
 
 			// make sure we are allowed for any modules we list
-			if (Child.Descriptor.Modules != null)
+			if (child.Descriptor.Modules != null)
 			{
-				if (Parent.Descriptor.Modules == null)
+				if (parent.Descriptor.Modules == null)
 				{
-					Parent.Descriptor.Modules = Child.Descriptor.Modules;
+					parent.Descriptor.Modules = child.Descriptor.Modules;
 				}
 				else
 				{
-					foreach (ModuleDescriptor ChildModule in Child.Descriptor.Modules)
+					foreach (ModuleDescriptor childModule in child.Descriptor.Modules)
 					{
-						ModuleDescriptor? ParentModule = Parent.Descriptor.Modules.FirstOrDefault(x => x.Name.Equals(ChildModule.Name, StringComparison.Ordinal) && x.Type == ChildModule.Type);
-						if (ParentModule != null)
+						ModuleDescriptor? parentModule = parent.Descriptor.Modules.FirstOrDefault(x => x.Name.Equals(childModule.Name, StringComparison.Ordinal) && x.Type == childModule.Type);
+						if (parentModule != null)
 						{
 							// merge allow/deny lists (if the parent had a list, and child didn't specify a list, just add the child platform to the parent list - for allow/deny lists!)
-							if (ChildModule.PlatformAllowList != null)
+							if (childModule.PlatformAllowList != null)
 							{
-								if (ParentModule.PlatformAllowList == null)
+								if (parentModule.PlatformAllowList == null)
 								{
-									ParentModule.PlatformAllowList = ChildModule.PlatformAllowList;
+									parentModule.PlatformAllowList = childModule.PlatformAllowList;
 								}
 								else
 								{
-									ParentModule.PlatformAllowList = [.. ParentModule.PlatformAllowList.Union(ChildModule.PlatformAllowList)];
+									parentModule.PlatformAllowList = [.. parentModule.PlatformAllowList.Union(childModule.PlatformAllowList)];
 								}
 							}
-							if (ChildModule.PlatformDenyList != null)
+							if (childModule.PlatformDenyList != null)
 							{
-								if (ParentModule.PlatformDenyList == null)
+								if (parentModule.PlatformDenyList == null)
 								{
-									ParentModule.PlatformDenyList = ChildModule.PlatformDenyList;
+									parentModule.PlatformDenyList = childModule.PlatformDenyList;
 								}
 								else
 								{
-									ParentModule.PlatformDenyList = [.. ParentModule.PlatformDenyList.Union(ChildModule.PlatformDenyList)];
+									parentModule.PlatformDenyList = [.. parentModule.PlatformDenyList.Union(childModule.PlatformDenyList)];
 								}
 							}
 
 							// merge platform architecture allow/deny lists
-							static void MergePlatformArchitectureLists( Dictionary<UnrealTargetPlatform,List<UnrealArch>> Parent, Dictionary<UnrealTargetPlatform,List<UnrealArch>> Child)
+							static void MergePlatformArchitectureLists( Dictionary<UnrealTargetPlatform,List<UnrealArch>> parent, Dictionary<UnrealTargetPlatform,List<UnrealArch>> child)
 							{
-								foreach (KeyValuePair<UnrealTargetPlatform,List<UnrealArch>> Pair in Child)
+								foreach (KeyValuePair<UnrealTargetPlatform,List<UnrealArch>> pair in child)
 								{
-									if (!Parent.TryGetValue(Pair.Key, out List<UnrealArch>? ArchList))
+									if (!parent.TryGetValue(pair.Key, out List<UnrealArch>? archList))
 									{
-										Parent[Pair.Key] = Pair.Value;
+										parent[pair.Key] = pair.Value;
 									}
 									else
 									{
-										foreach (UnrealArch Arch in Pair.Value)
+										foreach (UnrealArch arch in pair.Value)
 										{
-											if (!ArchList.Contains(Arch))
+											if (!archList.Contains(arch))
 											{
-												ArchList.Add(Arch);
+												archList.Add(arch);
 											}
 										}
 									}
 								}
 							}
 
-							if (ChildModule.PlatformArchitectureAllowList != null)
+							if (childModule.PlatformArchitectureAllowList != null)
 							{
-								if (ParentModule.PlatformArchitectureAllowList == null)
+								if (parentModule.PlatformArchitectureAllowList == null)
 								{
-									ParentModule.PlatformArchitectureAllowList = ChildModule.PlatformArchitectureAllowList;
+									parentModule.PlatformArchitectureAllowList = childModule.PlatformArchitectureAllowList;
 								}
 								else
 								{
-									MergePlatformArchitectureLists(ParentModule.PlatformArchitectureAllowList, ChildModule.PlatformArchitectureAllowList);
+									MergePlatformArchitectureLists(parentModule.PlatformArchitectureAllowList, childModule.PlatformArchitectureAllowList);
 								}
 							}
 
-							if (ChildModule.PlatformArchitectureDenyList != null)
+							if (childModule.PlatformArchitectureDenyList != null)
 							{
-								if (ParentModule.PlatformArchitectureDenyList == null)
+								if (parentModule.PlatformArchitectureDenyList == null)
 								{
-									ParentModule.PlatformArchitectureDenyList = ChildModule.PlatformArchitectureDenyList;
+									parentModule.PlatformArchitectureDenyList = childModule.PlatformArchitectureDenyList;
 								}
 								else
 								{
-									MergePlatformArchitectureLists(ParentModule.PlatformArchitectureDenyList, ChildModule.PlatformArchitectureDenyList);
+									MergePlatformArchitectureLists(parentModule.PlatformArchitectureDenyList, childModule.PlatformArchitectureDenyList);
 								}
 							}
 						}
 						else
 						{
-							Parent.Descriptor.Modules.Add(ChildModule);
+							parent.Descriptor.Modules.Add(childModule);
 						}
 					}
 				}
 			}
 
 			// make sure we are allowed for any plugins we list
-			if (Child.Descriptor.Plugins != null)
+			if (child.Descriptor.Plugins != null)
 			{
-				if (Parent.Descriptor.Plugins == null)
+				if (parent.Descriptor.Plugins == null)
 				{
-					Parent.Descriptor.Plugins = Child.Descriptor.Plugins;
+					parent.Descriptor.Plugins = child.Descriptor.Plugins;
 				}
 				else
 				{
-					foreach (PluginReferenceDescriptor ChildPluginReference in Child.Descriptor.Plugins)
+					foreach (PluginReferenceDescriptor childPluginReference in child.Descriptor.Plugins)
 					{
-						PluginReferenceDescriptor? ParentPluginReference = Parent.Descriptor.Plugins.FirstOrDefault(x => x.Name.Equals(ChildPluginReference.Name, StringComparison.Ordinal));
-						if (ParentPluginReference != null)
+						PluginReferenceDescriptor? parentPluginReference = parent.Descriptor.Plugins.FirstOrDefault(x => x.Name.Equals(childPluginReference.Name, StringComparison.Ordinal));
+						if (parentPluginReference != null)
 						{
 							// we only need to explicitly list the platform in an allow list if the parent also had an allow list (otherwise, we could mistakenly remove all other platforms)
-							if (ParentPluginReference.PlatformAllowList != null)
+							if (parentPluginReference.PlatformAllowList != null)
 							{
-								if (ChildPluginReference.PlatformAllowList != null)
+								if (childPluginReference.PlatformAllowList != null)
 								{
-									ParentPluginReference.PlatformAllowList = [.. ParentPluginReference.PlatformAllowList.Union(ChildPluginReference.PlatformAllowList)];
+									parentPluginReference.PlatformAllowList = [.. parentPluginReference.PlatformAllowList.Union(childPluginReference.PlatformAllowList)];
 								}
 							}
 
 							// if we want to deny a platform, add it even if the parent didn't have a deny list. this won't cause problems with other platforms
-							if (ChildPluginReference.PlatformDenyList != null)
+							if (childPluginReference.PlatformDenyList != null)
 							{
-								if (ParentPluginReference.PlatformDenyList == null)
+								if (parentPluginReference.PlatformDenyList == null)
 								{
-									ParentPluginReference.PlatformDenyList = ChildPluginReference.PlatformDenyList;
+									parentPluginReference.PlatformDenyList = childPluginReference.PlatformDenyList;
 								}
 								else
 								{
-									ParentPluginReference.PlatformDenyList = [.. ParentPluginReference.PlatformDenyList.Union(ChildPluginReference.PlatformDenyList)];
+									parentPluginReference.PlatformDenyList = [.. parentPluginReference.PlatformDenyList.Union(childPluginReference.PlatformDenyList)];
 								}
 							}
 						}
 						else
 						{
-							Parent.Descriptor.Plugins.Add(ChildPluginReference);
+							parent.Descriptor.Plugins.Add(childPluginReference);
 						}
 					}
 				}
@@ -623,53 +623,53 @@ namespace UnrealBuildTool
 		{
 			DirectoryReference pluginDir = DirectoryReference.Combine(RootDirectory, Subdirectory);
 
-			return PluginDirectoryCache.GetOrAdd(pluginDir, new Lazy<List<PluginInfo>>(() =>
+			return s_pluginDirectoryCache.GetOrAdd(pluginDir, new Lazy<List<PluginInfo>>(() =>
 			{
 				// look for directories in RootDirectory and and extension directories under RootDirectory
-				List<DirectoryReference> RootDirectories = Unreal.GetExtensionDirs(RootDirectory, Subdirectory);
+				List<DirectoryReference> rootDirectories = Unreal.GetExtensionDirs(RootDirectory, Subdirectory);
 
-				Dictionary<PluginInfo, FileReference> ChildPlugins = [];
-				List<PluginInfo> AllParentPlugins = [];
+				Dictionary<PluginInfo, FileReference> childPlugins = [];
+				List<PluginInfo> allParentPlugins = [];
 
 				// Create all in parallel
-				ConcurrentDictionary<FileReference, PluginInfo> CreatedInfos = [];
-				Parallel2.ForEach(RootDirectories.SelectMany(Dir => PluginsBase.EnumeratePlugins(Dir)), (PluginFileName) =>
+				ConcurrentDictionary<FileReference, PluginInfo> createdInfos = [];
+				Parallel2.ForEach(rootDirectories.SelectMany(dir => PluginsBase.EnumeratePlugins(dir)), (pluginFileName) =>
 				{
-					CreatedInfos.TryAdd(PluginFileName, new PluginInfo(PluginFileName, Type));
+					createdInfos.TryAdd(pluginFileName, new PluginInfo(pluginFileName, Type));
 				});
 
 				// Then add them properly sorted
-				foreach (DirectoryReference Dir in RootDirectories)
+				foreach (DirectoryReference dir in rootDirectories)
 				{
-					foreach (FileReference PluginFileName in PluginsBase.EnumeratePlugins(Dir))
+					foreach (FileReference pluginFileName in PluginsBase.EnumeratePlugins(dir))
 					{
-						PluginInfo Plugin = CreatedInfos[PluginFileName];
+						PluginInfo plugin = createdInfos[pluginFileName];
 
 						// is there a parent to merge up into?
-						if (Plugin.Descriptor.bIsPluginExtension)
+						if (plugin.Descriptor.bIsPluginExtension)
 						{
-							ChildPlugins.Add(Plugin, PluginFileName);
+							childPlugins.Add(plugin, pluginFileName);
 						}
 						else
 						{
-							AllParentPlugins.Add(Plugin);
+							allParentPlugins.Add(plugin);
 						}
 					}
 				}
 
 				// now that all parent plugins are read in, we can let the children look up the parents
-				foreach (KeyValuePair<PluginInfo, FileReference> Pair in ChildPlugins)
+				foreach (KeyValuePair<PluginInfo, FileReference> pair in childPlugins)
 				{
-					TryMergeWithParent(AllParentPlugins, Pair.Key, Pair.Value);
+					TryMergeWithParent(allParentPlugins, pair.Key, pair.Value);
 				}
 
 				// Add to cache. Note that we TryAdd because there is a chance the plugin is already added through another RootDirectory
 				// (VersePrototypes.uproject has AdditionalPluginDirectory set to a subdir of a plugin folder so PluginDirectoryCache will not catch that)
-				foreach (PluginInfo plugin in AllParentPlugins)
+				foreach (PluginInfo plugin in allParentPlugins)
 				{
-					PluginInfoCache.TryAdd(plugin.Name, plugin);
+					s_pluginInfoCache.TryAdd(plugin.Name, plugin);
 				}
-				return AllParentPlugins;
+				return allParentPlugins;
 			})).Value;
 		}
 
@@ -693,11 +693,11 @@ namespace UnrealBuildTool
 			bool bEnabled = Plugin.IsEnabledByDefault(bAllowEnginePluginsEnabledByDefault);
 			if (Project != null && Project.Plugins != null)
 			{
-				foreach (PluginReferenceDescriptor PluginReference in Project.Plugins)
+				foreach (PluginReferenceDescriptor pluginReference in Project.Plugins)
 				{
-					if (String.Equals(PluginReference.Name, Plugin.Name, StringComparison.OrdinalIgnoreCase) && !PluginReference.bOptional)
+					if (String.Equals(pluginReference.Name, Plugin.Name, StringComparison.OrdinalIgnoreCase) && !pluginReference.bOptional)
 					{
-						bEnabled = PluginReference.IsEnabledForPlatform(Platform) && PluginReference.IsEnabledForTargetConfiguration(Configuration) && PluginReference.IsEnabledForTarget(TargetType);
+						bEnabled = pluginReference.IsEnabledForPlatform(Platform) && pluginReference.IsEnabledForTargetConfiguration(Configuration) && pluginReference.IsEnabledForTarget(TargetType);
 					}
 				}
 			}
@@ -721,9 +721,9 @@ namespace UnrealBuildTool
 			if (IsPluginEnabledForTarget(Plugin, Project, Platform, Configuration, TargetType) && Plugin.Descriptor.Modules != null)
 			{
 				bool bBuildDeveloperTools = (TargetType == TargetType.Editor || TargetType == TargetType.Program || (Configuration != UnrealTargetConfiguration.Test && Configuration != UnrealTargetConfiguration.Shipping));
-				foreach (ModuleDescriptor Module in Plugin.Descriptor.Modules)
+				foreach (ModuleDescriptor module in Plugin.Descriptor.Modules)
 				{
-					if (Module.IsCompiledInConfiguration(Platform, Configuration, "", TargetType, bBuildDeveloperTools, bRequiresCookedData, Architectures))
+					if (module.IsCompiledInConfiguration(Platform, Configuration, "", TargetType, bBuildDeveloperTools, bRequiresCookedData, Architectures))
 					{
 						bCompiledForTarget = true;
 						break;

@@ -24,8 +24,8 @@ namespace UnrealBuildTool
 		/// <param name="bAutomaticSigning"></param>
 		public static void GetProvisioningData(FileReference InProject, bool Distribution, out string? MobileProvision, out string? SigningCertificate, out string? TeamUUID, out bool bAutomaticSigning)
 		{
-			IOSProjectSettings ProjectSettings = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.IOS)).ReadProjectSettings(InProject);
-			if (ProjectSettings == null)
+			IOSProjectSettings projectSettings = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.IOS)).ReadProjectSettings(InProject);
+			if (projectSettings == null)
 			{
 				MobileProvision = null;
 				SigningCertificate = null;
@@ -33,28 +33,28 @@ namespace UnrealBuildTool
 				bAutomaticSigning = false;
 				return;
 			}
-			if (ProjectSettings.bAutomaticSigning)
+			if (projectSettings.bAutomaticSigning)
 			{
 				MobileProvision = null;
 				SigningCertificate = null;
-				TeamUUID = ProjectSettings.TeamID;
+				TeamUUID = projectSettings.TeamID;
 				bAutomaticSigning = true;
 			}
 			else
 			{
-				IOSProvisioningData Data = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.IOS)).ReadProvisioningData(ProjectSettings, Distribution);
-				if (Data == null)
+				IOSProvisioningData data = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.IOS)).ReadProvisioningData(projectSettings, Distribution);
+				if (data == null)
 				{ // no provisioning, swith to automatic
 					MobileProvision = null;
 					SigningCertificate = null;
-					TeamUUID = ProjectSettings.TeamID;
+					TeamUUID = projectSettings.TeamID;
 					bAutomaticSigning = true;
 				}
 				else
 				{
-					MobileProvision = Data.MobileProvision;
-					SigningCertificate = Data.SigningCertificate;
-					TeamUUID = Data.TeamUUID;
+					MobileProvision = data.MobileProvision;
+					SigningCertificate = data.SigningCertificate;
+					TeamUUID = data.TeamUUID;
 					bAutomaticSigning = false;
 				}
 			}
@@ -78,8 +78,8 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		public static bool PrepForUATPackageOrDeploy(UnrealTargetConfiguration Config, FileReference ProjectFile, string InProjectName, DirectoryReference InProjectDirectory, FileReference Executable, DirectoryReference InEngineDir, bool bForDistribution, string CookFlavor, bool bIsDataDeploy, bool bCreateStubIPA, FileReference BuildReceiptFileName, ILogger Logger)
 		{
-			TargetReceipt Receipt = TargetReceipt.Read(BuildReceiptFileName);
-			return new UEDeployIOS(Logger).PrepForUATPackageOrDeploy(Config, ProjectFile, InProjectName, InProjectDirectory.FullName, Executable, InEngineDir.FullName, bCreateStubIPA, Receipt);
+			TargetReceipt receipt = TargetReceipt.Read(BuildReceiptFileName);
+			return new UEDeployIOS(Logger).PrepForUATPackageOrDeploy(Config, ProjectFile, InProjectName, InProjectDirectory.FullName, Executable, InEngineDir.FullName, bCreateStubIPA, receipt);
 		}
 
 		/// <summary>
@@ -111,9 +111,9 @@ namespace UnrealBuildTool
 		/// <param name="Logger"></param>
 		public static void StripSymbols(UnrealTargetPlatform PlatformType, FileReference SourceFile, FileReference TargetFile, ILogger Logger)
 		{
-			IOSProjectSettings ProjectSettings = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(PlatformType)).ReadProjectSettings(null);
-			IOSToolChain ToolChain = new(null, ProjectSettings, ClangToolChainOptions.None, Logger);
-			ToolChain.StripSymbols(SourceFile, TargetFile);
+			IOSProjectSettings projectSettings = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(PlatformType)).ReadProjectSettings(null);
+			IOSToolChain toolChain = new(null, projectSettings, ClangToolChainOptions.None, Logger);
+			toolChain.StripSymbols(SourceFile, TargetFile);
 		}
 
 		/// <summary>
@@ -128,7 +128,7 @@ namespace UnrealBuildTool
 		{
 			// Determine whether the user has modified icons that require a remote Mac to build.
 			bool bUserImagesExist = false;
-			DirectoryReference ResourcesDir = IOSToolChain.GenerateAssetCatalog(ProjectFile, Platform, ref bUserImagesExist);
+			DirectoryReference resourcesDir = IOSToolChain.GenerateAssetCatalog(ProjectFile, Platform, ref bUserImagesExist);
 
 			// Don't attempt to do anything remotely if the user is using the default UE images.
 			if (!bUserImagesExist)
@@ -145,60 +145,60 @@ namespace UnrealBuildTool
 			// Compile the asset catalog immediately
 			if (BuildHostPlatform.Current.Platform != UnrealTargetPlatform.Mac)
 			{
-				FileReference OutputFile = FileReference.Combine(StageDirectory, "Assets.car");
+				FileReference outputFile = FileReference.Combine(StageDirectory, "Assets.car");
 
-				RemoteMac Remote = new(ProjectFile, Logger);
-				Remote.RunAssetCatalogTool(Platform, ResourcesDir, OutputFile, Logger);
+				RemoteMac remote = new(ProjectFile, Logger);
+				remote.RunAssetCatalogTool(Platform, resourcesDir, outputFile, Logger);
 			}
 			else
 			{
 				// Get the output file
-				FileReference OutputFile = IOSToolChain.GetAssetCatalogFile(Platform, Executable);
+				FileReference outputFile = IOSToolChain.GetAssetCatalogFile(Platform, Executable);
 
 				// Delete the Assets.car file to force the asset catalog to build every time, because
 				// removals of files or copies of icons (for instance) with a timestamp earlier than
 				// the last generated Assets.car will result in nothing built.
-				if (FileReference.Exists(OutputFile))
+				if (FileReference.Exists(outputFile))
 				{
-					FileReference.Delete(OutputFile);
+					FileReference.Delete(outputFile);
 				}
 
 				// Run the process locally. Utils.RunLocalProcess takes ownership of the Process and disposes it
 				// internally, so nothing here may touch it (not even StartInfo) once that call returns.
 				// Resolve everything that can throw BEFORE constructing the Process, so a failure here can't
 				// leak an undisposed instance.
-				string ProcessFileName = "/usr/bin/xcrun";
-				string ProcessArguments = IOSToolChain.GetAssetCatalogArgs(Platform, ResourcesDir.FullName, OutputFile.Directory.FullName);
+				string processFileName = "/usr/bin/xcrun";
+				string processArguments = IOSToolChain.GetAssetCatalogArgs(Platform, resourcesDir.FullName, outputFile.Directory.FullName);
 
-				Process Process = new();
-				Process.StartInfo.FileName = ProcessFileName;
-				Process.StartInfo.Arguments = ProcessArguments;
-				Process.StartInfo.UseShellExecute = false;
+				Process process = new();
+				process.StartInfo.FileName = processFileName;
+				process.StartInfo.Arguments = processArguments;
+				process.StartInfo.UseShellExecute = false;
 
 				// capture actool's stdout/stderr so a real compile failure (bad icon dimensions, missing
 				// Contents.json, unsupported idiom, etc.) has actionable diagnostics, not just an exit code
-				StringBuilder CapturedOutput = new();
-				DataReceivedEventHandler OnOutput = (Sender, Args) =>
+				StringBuilder capturedOutput = new();
+				DataReceivedEventHandler onOutput = (sender, args) =>
 				{
-					if (Args.Data != null)
+					if (args.Data != null)
 					{
-						Logger.LogInformation("{Output}", Args.Data);
-						lock (CapturedOutput)
+						Logger.LogInformation("{Output}", args.Data);
+						lock (capturedOutput)
 						{
-							CapturedOutput.AppendLine(Args.Data);
+							capturedOutput.AppendLine(args.Data);
 						}
 					}
 				};
-				Process.OutputDataReceived += OnOutput;
-				Process.ErrorDataReceived += OnOutput;
+				process.OutputDataReceived += onOutput;
+				process.ErrorDataReceived += onOutput;
 
 				// actool can hang forever if CoreSimulatorService is wedged on the host (resolving device idioms
 				// for the asset catalog kickstarts it via XPC); bound it so a bad Mac fails the build instead of
 				// hanging the farm node indefinitely.
-				int ExitCode = Utils.RunLocalProcess(Process, TimeSpan.FromMinutes(5));
-				if (ExitCode != 0)
+				int exitCode = Utils.RunLocalProcess(process, TimeSpan.FromMinutes(5));
+				if (exitCode != 0)
 				{
-					throw new BuildException("Failed to generate the asset catalog (exit code {0}): {1} {2}\n{3}", ExitCode, ProcessFileName, ProcessArguments, CapturedOutput.ToString());
+					throw new BuildException("Failed to generate the asset catalog (exit code {0}): {1} {2}\n{3}", exitCode, processFileName, processArguments, capturedOutput.ToString());
 				}
 			}
 		}
@@ -210,11 +210,11 @@ namespace UnrealBuildTool
 
 		public static void SetSecondaryRemoteMac(string ClientPlatform, FileReference ProjectFile, ILogger Logger)
 		{
-			RemoteMac Remote = new(ProjectFile, Logger, null, true, true);
-			Remote.RetrieveFilesGeneratedOnPrimaryMac(ProjectFile, Logger, ClientPlatform);
+			RemoteMac remote = new(ProjectFile, Logger, null, true, true);
+			remote.RetrieveFilesGeneratedOnPrimaryMac(ProjectFile, Logger, ClientPlatform);
 
-			RemoteMac SecondaryRemote = new(ProjectFile, Logger, null, false);
-			SecondaryRemote.UploadToSecondaryMac(ProjectFile, Logger);
+			RemoteMac secondaryRemote = new(ProjectFile, Logger, null, false);
+			secondaryRemote.UploadToSecondaryMac(ProjectFile, Logger);
 		}
 
 		/// <summary>
@@ -226,8 +226,8 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		public static void PrepareRemoteMacForDebugging(string ClientPlatform, FileReference ProjectFile, ILogger Logger)
 		{
-			RemoteMac Remote = new(ProjectFile, Logger);
-			Remote.PrepareToDebug(ClientPlatform, Logger);
+			RemoteMac remote = new(ProjectFile, Logger);
+			remote.PrepareToDebug(ClientPlatform, Logger);
 		}
 
 		/// <summary>
@@ -246,22 +246,22 @@ namespace UnrealBuildTool
 			// the iCloud identifier and the bundle id may differ
 			string iCloudContainerIdentifier = "";
 			string iCloudContainerIdentifiersXML = "<array><string>iCloud.$(CFBundleIdentifier)</string></array>";
-			string UbiquityContainerIdentifiersXML = "<array><string>iCloud.$(CFBundleIdentifier)</string></array>";
+			string ubiquityContainerIdentifiersXML = "<array><string>iCloud.$(CFBundleIdentifier)</string></array>";
 			string iCloudServicesXML = "<array><string>CloudKit</string><string>CloudDocuments</string></array>";
-			string UbiquityKVStoreIdentifiersXML = "\t<string>$(TeamIdentifierPrefix)$(CFBundleIdentifier)</string>";
+			string ubiquityKVStoreIdentifiersXML = "\t<string>$(TeamIdentifierPrefix)$(CFBundleIdentifier)</string>";
 
-			string OutputFileName = Path.Combine(IntermediateDir, AppName + ".entitlements");
+			string outputFileName = Path.Combine(IntermediateDir, AppName + ".entitlements");
 
 			if (MobileProvisionFile != null && File.Exists(MobileProvisionFile.FullName))
 			{
 				Console.WriteLine("Write entitlements from provisioning file {0}", MobileProvisionFile);
 
-				MobileProvisionContents MobileProvisionContent = MobileProvisionContents.Read(MobileProvisionFile);
+				MobileProvisionContents mobileProvisionContent = MobileProvisionContents.Read(MobileProvisionFile);
 
-				iCloudContainerIdentifier = MobileProvisionContent.GetNodeValueByName("com.apple.developer.icloud-container-identifiers");
-				iCloudContainerIdentifiersXML = MobileProvisionContent.GetNodeXMLValueByName("com.apple.developer.icloud-container-identifiers");
+				iCloudContainerIdentifier = mobileProvisionContent.GetNodeValueByName("com.apple.developer.icloud-container-identifiers");
+				iCloudContainerIdentifiersXML = mobileProvisionContent.GetNodeXMLValueByName("com.apple.developer.icloud-container-identifiers");
 
-				string entitlementXML = MobileProvisionContent.GetNodeXMLValueByName("com.apple.developer.icloud-services");
+				string entitlementXML = mobileProvisionContent.GetNodeXMLValueByName("com.apple.developer.icloud-services");
 
 				if (!entitlementXML.Contains('*', StringComparison.Ordinal) || Platform == UnrealTargetPlatform.TVOS)
 				{
@@ -269,18 +269,18 @@ namespace UnrealBuildTool
 					iCloudServicesXML = entitlementXML;
 				}
 
-				entitlementXML = MobileProvisionContent.GetNodeXMLValueByName("com.apple.developer.ubiquity-container-identifiers");
+				entitlementXML = mobileProvisionContent.GetNodeXMLValueByName("com.apple.developer.ubiquity-container-identifiers");
 				if (!entitlementXML.Contains('*', StringComparison.Ordinal) || !bForDistribution)
 				{
 					// for distribution, replace the generic value (*) with the default
-					UbiquityContainerIdentifiersXML = entitlementXML;
+					ubiquityContainerIdentifiersXML = entitlementXML;
 				}
 
-				entitlementXML = MobileProvisionContent.GetNodeXMLValueByName("com.apple.developer.ubiquity-kvstore-identifier");
+				entitlementXML = mobileProvisionContent.GetNodeXMLValueByName("com.apple.developer.ubiquity-kvstore-identifier");
 				if (!entitlementXML.Contains('*', StringComparison.Ordinal) || !bForDistribution)
 				{
 					// for distribution, replace the generic value (*) with the default
-					UbiquityKVStoreIdentifiersXML = entitlementXML;
+					ubiquityKVStoreIdentifiersXML = entitlementXML;
 				}
 			}
 			else
@@ -292,44 +292,44 @@ namespace UnrealBuildTool
 			{
 				bool bCloudKitSupported = false;
 				PlatformGameConfig.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableCloudKitSupport", out bCloudKitSupported);
-				Directory.CreateDirectory(Path.GetDirectoryName(OutputFileName)!);
+				Directory.CreateDirectory(Path.GetDirectoryName(outputFileName)!);
 				// we need to have something so Xcode will compile, so we just set the get-task-allow, since we know the value,
 				// which is based on distribution or not (true means debuggable)
-				StringBuilder Text = new();
-				Text.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
-				Text.AppendLine("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">");
-				Text.AppendLine("<plist version=\"1.0\">");
-				Text.AppendLine("<dict>");
-				Text.AppendLine("\t<key>get-task-allow</key>");
-				Text.AppendLine(String.Format("\t<{0}/>", bForDistribution ? "false" : "true"));
+				StringBuilder text = new();
+				text.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+				text.AppendLine("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">");
+				text.AppendLine("<plist version=\"1.0\">");
+				text.AppendLine("<dict>");
+				text.AppendLine("\t<key>get-task-allow</key>");
+				text.AppendLine(String.Format("\t<{0}/>", bForDistribution ? "false" : "true"));
 				if (bCloudKitSupported)
 				{
 					if (!String.IsNullOrEmpty(iCloudContainerIdentifiersXML))
 					{
-						Text.AppendLine("\t<key>com.apple.developer.icloud-container-identifiers</key>");
-						Text.AppendLine(iCloudContainerIdentifiersXML);
+						text.AppendLine("\t<key>com.apple.developer.icloud-container-identifiers</key>");
+						text.AppendLine(iCloudContainerIdentifiersXML);
 					}
 
 					if (!String.IsNullOrEmpty(iCloudServicesXML))
 					{
-						Text.AppendLine("\t<key>com.apple.developer.icloud-services</key>");
-						Text.AppendLine(iCloudServicesXML);
+						text.AppendLine("\t<key>com.apple.developer.icloud-services</key>");
+						text.AppendLine(iCloudServicesXML);
 					}
 
-					if (!String.IsNullOrEmpty(UbiquityContainerIdentifiersXML))
+					if (!String.IsNullOrEmpty(ubiquityContainerIdentifiersXML))
 					{
-						Text.AppendLine("\t<key>com.apple.developer.ubiquity-container-identifiers</key>");
-						Text.AppendLine(UbiquityContainerIdentifiersXML);
+						text.AppendLine("\t<key>com.apple.developer.ubiquity-container-identifiers</key>");
+						text.AppendLine(ubiquityContainerIdentifiersXML);
 					}
 
-					if (!String.IsNullOrEmpty(UbiquityKVStoreIdentifiersXML))
+					if (!String.IsNullOrEmpty(ubiquityKVStoreIdentifiersXML))
 					{
-						Text.AppendLine("\t<key>com.apple.developer.ubiquity-kvstore-identifier</key>");
-						Text.AppendLine(UbiquityKVStoreIdentifiersXML);
+						text.AppendLine("\t<key>com.apple.developer.ubiquity-kvstore-identifier</key>");
+						text.AppendLine(ubiquityKVStoreIdentifiersXML);
 					}
 
-					Text.AppendLine("\t<key>com.apple.developer.icloud-container-environment</key>");
-					Text.AppendLine(String.Format("\t<string>{0}</string>", bForDistribution ? "Production" : "Development"));
+					text.AppendLine("\t<key>com.apple.developer.icloud-container-environment</key>");
+					text.AppendLine(String.Format("\t<string>{0}</string>", bForDistribution ? "Production" : "Development"));
 				}
 
 				bool bRemoteNotificationsSupported = false;
@@ -343,8 +343,8 @@ namespace UnrealBuildTool
 
 				if (bRemoteNotificationsSupported)
 				{
-					Text.AppendLine("\t<key>aps-environment</key>");
-					Text.AppendLine(String.Format("\t<string>{0}</string>", bForDistribution ? "production" : "development"));
+					text.AppendLine("\t<key>aps-environment</key>");
+					text.AppendLine(String.Format("\t<string>{0}</string>", bForDistribution ? "production" : "development"));
 				}
 
 				// for Sign in with Apple
@@ -353,8 +353,8 @@ namespace UnrealBuildTool
 
 				if (bSignInWithAppleSupported)
 				{
-					Text.AppendLine("\t<key>com.apple.developer.applesignin</key>");
-					Text.AppendLine("\t<array><string>Default</string></array>");
+					text.AppendLine("\t<key>com.apple.developer.applesignin</key>");
+					text.AppendLine("\t<array><string>Default</string></array>");
 				}
 
 				// Add Multi-user support for tvOS
@@ -362,8 +362,8 @@ namespace UnrealBuildTool
 				PlatformGameConfig.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bUserSwitching", out bUserSwitching);
 				if (bUserSwitching && Platform == UnrealTargetPlatform.TVOS)
 				{
-					Text.AppendLine("\t<key>com.apple.developer.user-management</key>");
-					Text.AppendLine("\t<array><string>runs-as-current-user</string></array>");
+					text.AppendLine("\t<key>com.apple.developer.user-management</key>");
+					text.AppendLine("\t<array><string>runs-as-current-user</string></array>");
 				}
 
 				// As of iOS15, to support GameCenter, "com.apple.developer.game-center" entitlement must be set
@@ -371,28 +371,28 @@ namespace UnrealBuildTool
 				PlatformGameConfig.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableGameCenterSupport", out bEnableGameCenterSupport);
 				if (bEnableGameCenterSupport)
 				{
-					Text.AppendLine("\t<key>com.apple.developer.game-center</key>");
-					Text.AppendLine("\t<true/>");
+					text.AppendLine("\t<key>com.apple.developer.game-center</key>");
+					text.AppendLine("\t<true/>");
 				}
 
 				// End of entitlements
-				Text.AppendLine("</dict>");
-				Text.AppendLine("</plist>");
+				text.AppendLine("</dict>");
+				text.AppendLine("</plist>");
 
-				if (File.Exists(OutputFileName))
+				if (File.Exists(outputFileName))
 				{
 					// read existing file
-					string ExisitingFileContents = File.ReadAllText(OutputFileName);
-					bool bFileChanged = !ExisitingFileContents.Equals(Text.ToString(), StringComparison.Ordinal);
+					string exisitingFileContents = File.ReadAllText(outputFileName);
+					bool bFileChanged = !exisitingFileContents.Equals(text.ToString(), StringComparison.Ordinal);
 					// overwrite file if there are content changes
 					if (bFileChanged)
 					{
-						File.WriteAllText(OutputFileName, Text.ToString());
+						File.WriteAllText(outputFileName, text.ToString());
 					}
 				}
 				else
 				{
-					File.WriteAllText(OutputFileName, Text.ToString());
+					File.WriteAllText(outputFileName, text.ToString());
 				}
 			}
 
@@ -400,17 +400,17 @@ namespace UnrealBuildTool
 			// to be used at run-time when intializing the CloudKit services
 			if (!String.IsNullOrEmpty(iCloudContainerIdentifier))
 			{
-				string PListFile = IntermediateDir + "/" + AppName + "-Info.plist";
-				if (File.Exists(PListFile))
+				string plistFile = IntermediateDir + "/" + AppName + "-Info.plist";
+				if (File.Exists(plistFile))
 				{
-					string OldPListData = File.ReadAllText(PListFile);
-					XDocument XDoc;
+					string oldPListData = File.ReadAllText(plistFile);
+					XDocument xDoc;
 					try
 					{
-						XDoc = XDocument.Parse(OldPListData);
-						XDoc.DocumentType?.InternalSubset = null;
+						xDoc = XDocument.Parse(oldPListData);
+						xDoc.DocumentType?.InternalSubset = null;
 
-						XElement? dictElement = XDoc.Root?.Element("dict");
+						XElement? dictElement = xDoc.Root?.Element("dict");
 						if (dictElement != null)
 						{
 							XElement containerIdKeyNew = new("key", "ICloudContainerIdentifier");
@@ -437,12 +437,12 @@ namespace UnrealBuildTool
 								dictElement.Add(containerIdValueNew);
 							}
 
-							XDoc.Save(PListFile);
+							xDoc.Save(plistFile);
 						}
 					}
 					catch (Exception e)
 					{
-						throw new BuildException("plist is invalid {0}\n{1}", e, OldPListData);
+						throw new BuildException("plist is invalid {0}\n{1}", e, oldPListData);
 					}
 				}
 			}

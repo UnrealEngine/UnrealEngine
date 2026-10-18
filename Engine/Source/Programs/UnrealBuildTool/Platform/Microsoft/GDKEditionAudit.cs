@@ -37,48 +37,48 @@ namespace UnrealBuildTool
 		/// Submission validator xml report can suggest multiple GDK editions for a single executable - the additional ones come from the libs that are linked to.
 		/// This function checks all the libs we are planning to link against and warns if they were built against a different GDK
 		/// </summary>
-		internal static void VerifyLinkEnvironment(VCEnvironment EnvVars, LinkEnvironment LinkEnvironment, bool bBuildImportLibraryOnly, ILogger Logger)
+		internal static void VerifyLinkEnvironment(VCEnvironment envVars, LinkEnvironment linkEnvironment, bool bBuildImportLibraryOnly, ILogger logger)
 		{
-			Config Config = new();
-			if (LinkEnvironment.bIsBuildingLibrary || bBuildImportLibraryOnly || !Config.bVerifyLibGDKEditions)
+			Config config = new();
+			if (linkEnvironment.bIsBuildingLibrary || bBuildImportLibraryOnly || !config.bVerifyLibGDKEditions)
 			{
 				return;
 			}
 
-			Logger.LogInformation("Verifying GDK editions from linked libs...");
+			logger.LogInformation("Verifying GDK editions from linked libs...");
 
 			// locate dumpbin
-			string DumpBinPath = DirectoryReference.Combine(EnvVars.CompilerDir, "bin", "Hostx64", "x64", "dumpbin.exe").ToString();
-			if (!File.Exists(DumpBinPath))
+			string dumpBinPath = DirectoryReference.Combine(envVars.CompilerDir, "bin", "Hostx64", "x64", "dumpbin.exe").ToString();
+			if (!File.Exists(dumpBinPath))
 			{
-				Logger.LogWarning("Cannot verify the GDK edition of any libs because dumpbin cannot be found at {DumpBinPath}", DumpBinPath);
+				logger.LogWarning("Cannot verify the GDK edition of any libs because dumpbin cannot be found at {DumpBinPath}", dumpBinPath);
 				return;
 			}
 
 			// collect as many libraries as we can
-			List<FileReference> AllLibraries = [];
-			foreach (FileReference Library in LinkEnvironment.Libraries)
+			List<FileReference> allLibraries = [];
+			foreach (FileReference library in linkEnvironment.Libraries)
 			{
-				if (FileReference.Exists(Library))
+				if (FileReference.Exists(library))
 				{
-					AllLibraries.Add(Library);
+					allLibraries.Add(library);
 				}
 			}
-			foreach (string SystemLibrary in LinkEnvironment.SystemLibraries)
+			foreach (string systemLibrary in linkEnvironment.SystemLibraries)
 			{
-				FileReference Library = new(SystemLibrary);
-				if (FileReference.Exists(Library))
+				FileReference library = new(systemLibrary);
+				if (FileReference.Exists(library))
 				{
-					AllLibraries.Add(Library);
+					allLibraries.Add(library);
 				}
 				else
 				{
-					foreach (DirectoryReference SystemLibraryDir in LinkEnvironment.SystemLibraryPaths)
+					foreach (DirectoryReference systemLibraryDir in linkEnvironment.SystemLibraryPaths)
 					{
-						Library = FileReference.Combine(SystemLibraryDir, SystemLibrary);
-						if (FileReference.Exists(Library))
+						library = FileReference.Combine(systemLibraryDir, systemLibrary);
+						if (FileReference.Exists(library))
 						{
-							AllLibraries.Add(Library);
+							allLibraries.Add(library);
 							break;
 						}
 					}
@@ -86,30 +86,30 @@ namespace UnrealBuildTool
 			}
 
 			// check the GDK edition for all libraries and log out any libraries that have a different GDK edition (if they have one)
-			string? CurrentGDKEdition = UEBuildPlatformSDK.GetSDKForPlatform(LinkEnvironment.Platform.ToString())!.GetInstalledVersion();
-			foreach (FileReference Library in AllLibraries)
+			string? currentGDKEdition = UEBuildPlatformSDK.GetSDKForPlatform(linkEnvironment.Platform.ToString())!.GetInstalledVersion();
+			foreach (FileReference library in allLibraries)
 			{
 				// skip libs that should be excluded
-				if (LinkEnvironment.ExcludedLibraries.Contains(Library.GetFileNameWithoutExtension()))
+				if (linkEnvironment.ExcludedLibraries.Contains(library.GetFileNameWithoutExtension()))
 				{
 					continue;
 				}
 
 				// run DUMPBIN /SYMBOLS <lib> and parse the output for a _XBLD_GRDK_EDITION_* declaration
-				string StdOutString = Utils.RunLocalProcessAndReturnStdOut(DumpBinPath, String.Format("/symbols \"{0}\"", Library.FullName), null, out int ExitCode);
-				if (ExitCode != 0)
+				string stdOutString = Utils.RunLocalProcessAndReturnStdOut(dumpBinPath, String.Format("/symbols \"{0}\"", library.FullName), null, out int exitCode);
+				if (exitCode != 0)
 				{
-					Logger.LogError("{Error}", StdOutString);
+					logger.LogError("{Error}", stdOutString);
 					continue;
 				}
-				string[] Results = StdOutString.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
-				string? GDKEdition = System.Linq.Enumerable.FirstOrDefault(Results, s => s.Contains("_XBLD_GRDK_EDITION_", StringComparison.Ordinal));
-				if (GDKEdition != null)
+				string[] results = stdOutString.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+				string? gdkEdition = System.Linq.Enumerable.FirstOrDefault(results, s => s.Contains("_XBLD_GRDK_EDITION_", StringComparison.Ordinal));
+				if (gdkEdition != null)
 				{
-					GDKEdition = GDKEdition.Substring(GDKEdition.Length - 6, 6); //take last 6 characters   _XBLD_GRDK_EDITION_YYMMQQ -> YYMMQQ
-					if (GDKEdition != CurrentGDKEdition)
+					gdkEdition = gdkEdition.Substring(gdkEdition.Length - 6, 6); //take last 6 characters   _XBLD_GRDK_EDITION_YYMMQQ -> YYMMQQ
+					if (gdkEdition != currentGDKEdition)
 					{
-						Logger.LogWarning("Library {LibraryFullName} was built against GDK edition {GDKEdition}. The current GDK edition is {CurrentGDKEdition}.", Library.FullName, GDKEdition, CurrentGDKEdition);
+						logger.LogWarning("Library {LibraryFullName} was built against GDK edition {GDKEdition}. The current GDK edition is {CurrentGDKEdition}.", library.FullName, gdkEdition, currentGDKEdition);
 					}
 				}
 			}
@@ -118,29 +118,29 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Optionally verify that any DLLs the application links to are using the same GDK edition
 		/// </summary>
-		internal static void VerifyRuntimeDependencies(VCEnvironment EnvVars, UnrealTargetPlatform Platform, IEnumerable<FileReference> RuntimeFileDependencies, ILogger Logger)
+		internal static void VerifyRuntimeDependencies(VCEnvironment envVars, UnrealTargetPlatform platform, IEnumerable<FileReference> runtimeFileDependencies, ILogger logger)
 		{
-			Config Config = new();
-			if (!Config.bVerifyDLLGDKEditions)
+			Config config = new();
+			if (!config.bVerifyDLLGDKEditions)
 			{
 				return;
 			}
-			Logger.LogInformation("Verifying GDK editions from DLL dependencies...");
+			logger.LogInformation("Verifying GDK editions from DLL dependencies...");
 
 			// locate dumpbin
-			string DumpBinPath = DirectoryReference.Combine(EnvVars.CompilerDir, "bin", "Hostx64", "x64", "dumpbin.exe").ToString();
-			if (!File.Exists(DumpBinPath))
+			string dumpBinPath = DirectoryReference.Combine(envVars.CompilerDir, "bin", "Hostx64", "x64", "dumpbin.exe").ToString();
+			if (!File.Exists(dumpBinPath))
 			{
-				Logger.LogWarning("Cannot verify the GDK edition of any DLLs because dumpbin cannot be found at {DumpBinPath}", DumpBinPath);
+				logger.LogWarning("Cannot verify the GDK edition of any DLLs because dumpbin cannot be found at {DumpBinPath}", dumpBinPath);
 				return;
 			}
 
 			// iterate all DLLs
-			string? CurrentGDKEdition = UEBuildPlatformSDK.GetSDKForPlatform(Platform.ToString())!.GetInstalledVersion();
-			foreach (FileReference FileDependency in RuntimeFileDependencies)
+			string? currentGDKEdition = UEBuildPlatformSDK.GetSDKForPlatform(platform.ToString())!.GetInstalledVersion();
+			foreach (FileReference fileDependency in runtimeFileDependencies)
 			{
 				// skip anything that's not a DLL
-				if (!FileDependency.HasExtension("dll"))
+				if (!fileDependency.HasExtension("dll"))
 				{
 					continue;
 				}
@@ -148,39 +148,39 @@ namespace UnrealBuildTool
 				try
 				{
 					// run DUMPBIN /SECTION:.xbld /RAWDATA:1,10000 to get the .xbld section contents. The 10000 hopefully means the entire block will be printed one one line so it's easier to parse
-					string StdOutString = Utils.RunLocalProcessAndReturnStdOut(DumpBinPath, String.Format($"/NOLOGO /SECTION:.xbld /RAWDATA:1,10000 \"{FileDependency.FullName}\""), null, out int ExitCode);
-					if (ExitCode != 0)
+					string stdOutString = Utils.RunLocalProcessAndReturnStdOut(dumpBinPath, String.Format($"/NOLOGO /SECTION:.xbld /RAWDATA:1,10000 \"{fileDependency.FullName}\""), null, out int exitCode);
+					if (exitCode != 0)
 					{
-						Logger.LogError("{Error}", StdOutString);
+						logger.LogError("{Error}", stdOutString);
 						continue;
 					}
-					string[] Results = StdOutString.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+					string[] results = stdOutString.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
 
 					// parse the result.
 					// Step 1: find the start of the raw data
-					int StartIndex = Results.FindIndex(s => s.StartsWith("RAW DATA #", StringComparison.Ordinal));
-					if (StartIndex != -1 && StartIndex < Results.Length)
+					int startIndex = results.FindIndex(s => s.StartsWith("RAW DATA #", StringComparison.Ordinal));
+					if (startIndex != -1 && startIndex < results.Length)
 					{
 						// Step 2: raw data is formatted <base address>:<hex data>  - separate it
-						string[] RawData = Results[StartIndex + 1].Split([':'], StringSplitOptions.RemoveEmptyEntries);
-						if (RawData.Length == 2)
+						string[] rawData = results[startIndex + 1].Split([':'], StringSplitOptions.RemoveEmptyEntries);
+						if (rawData.Length == 2)
 						{
 							// Step 3: get each byte of the hex data
-							byte[] SectionBytes = [.. RawData[1].Split([' '], StringSplitOptions.RemoveEmptyEntries).Select(s => Convert.ToByte(s, 16))];
+							byte[] sectionBytes = [.. rawData[1].Split([' '], StringSplitOptions.RemoveEmptyEntries).Select(s => Convert.ToByte(s, 16))];
 							// Step 4: convert the bytes into string table. The bytes contain a series of null-terminated strings
-							string[] XBLDStrings = System.Text.Encoding.ASCII.GetString(SectionBytes).Split(['\0'], StringSplitOptions.RemoveEmptyEntries);
+							string[] xbldStrings = System.Text.Encoding.ASCII.GetString(sectionBytes).Split(['\0'], StringSplitOptions.RemoveEmptyEntries);
 
 							// find the string we're interested in
-							List<string> FoundGDKEditions = [];
-							foreach (string XBLDString in XBLDStrings)
+							List<string> foundGDKEditions = [];
+							foreach (string xbldString in xbldStrings)
 							{
-								if (XBLDString.StartsWith("_xbld_edition_sdktype=", StringComparison.Ordinal))
+								if (xbldString.StartsWith("_xbld_edition_sdktype=", StringComparison.Ordinal))
 								{
-									string GDKEdition = XBLDString.Substring(XBLDString.Length - 6, 6); // check last 6 characters - YYMMQQ
-									if (GDKEdition != CurrentGDKEdition && !FoundGDKEditions.Contains(GDKEdition))
+									string gdkEdition = xbldString.Substring(xbldString.Length - 6, 6); // check last 6 characters - YYMMQQ
+									if (gdkEdition != currentGDKEdition && !foundGDKEditions.Contains(gdkEdition))
 									{
-										FoundGDKEditions.Add(GDKEdition);
-										Logger.LogWarning("Runtime dependency {FileDependency} was built against GDK edition {GDKEdition}. The current GDK edition is {CurrentGDKEdition}", FileDependency, GDKEdition, CurrentGDKEdition);
+										foundGDKEditions.Add(gdkEdition);
+										logger.LogWarning("Runtime dependency {FileDependency} was built against GDK edition {GDKEdition}. The current GDK edition is {CurrentGDKEdition}", fileDependency, gdkEdition, currentGDKEdition);
 									}
 								}
 							}

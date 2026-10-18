@@ -24,9 +24,9 @@ namespace UnrealBuildTool
 		/// Whether the project requires 'Deploy' option set (VC projects)
 		public bool ProjectDeploys = false;
 
-		public Project(UnrealTargetPlatform[] SupportedPlatforms)
+		public Project(UnrealTargetPlatform[] supportedPlatforms)
 		{
-			this.SupportedPlatforms = SupportedPlatforms;
+			SupportedPlatforms = supportedPlatforms;
 		}
 
 		/// Optional target rules for this target.  If the target came from a *.Target.cs file on disk, then it will have one of these.

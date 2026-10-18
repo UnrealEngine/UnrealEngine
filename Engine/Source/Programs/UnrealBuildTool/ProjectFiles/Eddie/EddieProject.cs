@@ -12,18 +12,18 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public EddieSourceFile(FileReference InitFilePath, DirectoryReference? InitRelativeBaseFolder)
-			: base(InitFilePath, InitRelativeBaseFolder)
+		public EddieSourceFile(FileReference initFilePath, DirectoryReference? initRelativeBaseFolder)
+			: base(initFilePath, initRelativeBaseFolder)
 		{
 		}
 	}
 
 	class EddieFolder
 	{
-		public EddieFolder(string InName, string InPath)
+		public EddieFolder(string inName, string inPath)
 		{
-			Name = InName;
-			Path = InPath;
+			Name = inName;
+			Path = inPath;
 			FullPath = null;
 			bIsModuleFolder = false;
 		}
@@ -39,10 +39,10 @@ namespace UnrealBuildTool
 
 	class EddieProjectFile : ProjectFile
 	{
-		Dictionary<string, EddieFolder> Folders = [];
+		Dictionary<string, EddieFolder> _folders = [];
 
-		public EddieProjectFile(FileReference InitFilePath, DirectoryReference BaseDir)
-			: base(InitFilePath, BaseDir)
+		public EddieProjectFile(FileReference initFilePath, DirectoryReference baseDir)
+			: base(initFilePath, baseDir)
 		{
 		}
 
@@ -60,39 +60,39 @@ namespace UnrealBuildTool
 			return new EddieSourceFile(InitFilePath, InitProjectSubFolder);
 		}
 
-		public static EddieFolder? FindFolderByRelativePath(ref Dictionary<string, EddieFolder> Groups, string RelativePath)
+		public static EddieFolder? FindFolderByRelativePath(ref Dictionary<string, EddieFolder> groups, string relativePath)
 		{
-			string[] Parts = RelativePath.Split(Path.DirectorySeparatorChar);
-			string CurrentPath = "";
-			Dictionary<string, EddieFolder> CurrentParent = Groups;
+			string[] parts = relativePath.Split(Path.DirectorySeparatorChar);
+			string currentPath = "";
+			Dictionary<string, EddieFolder> currentParent = groups;
 
-			foreach (string Part in Parts)
+			foreach (string part in parts)
 			{
-				EddieFolder CurrentGroup;
+				EddieFolder currentGroup;
 
-				if (!System.String.IsNullOrEmpty(CurrentPath))
+				if (!System.String.IsNullOrEmpty(currentPath))
 				{
-					CurrentPath += Path.DirectorySeparatorChar;
+					currentPath += Path.DirectorySeparatorChar;
 				}
 
-				CurrentPath += Part;
+				currentPath += part;
 
-				if (!CurrentParent.ContainsKey(CurrentPath))
+				if (!currentParent.ContainsKey(currentPath))
 				{
-					CurrentGroup = new EddieFolder(Path.GetFileName(CurrentPath), CurrentPath);
-					CurrentParent.Add(CurrentPath, CurrentGroup);
+					currentGroup = new EddieFolder(Path.GetFileName(currentPath), currentPath);
+					currentParent.Add(currentPath, currentGroup);
 				}
 				else
 				{
-					CurrentGroup = CurrentParent[CurrentPath];
+					currentGroup = currentParent[currentPath];
 				}
 
-				if (CurrentPath == RelativePath)
+				if (currentPath == relativePath)
 				{
-					return CurrentGroup;
+					return currentGroup;
 				}
 
-				CurrentParent = CurrentGroup.Folders;
+				currentParent = currentGroup.Folders;
 			}
 
 			return null;
@@ -100,79 +100,79 @@ namespace UnrealBuildTool
 
 		private void ParseSourceFilesIntoGroups()
 		{
-			foreach (SourceFile CurSourceFile in SourceFiles)
+			foreach (SourceFile curSourceFile in SourceFiles)
 			{
-				EddieSourceFile SourceFile = (EddieSourceFile)CurSourceFile;
-				string FileName = SourceFile.Reference.GetFileName();
+				EddieSourceFile sourceFile = (EddieSourceFile)curSourceFile;
+				string fileName = sourceFile.Reference.GetFileName();
 				//string FileExtension = Path.GetExtension(FileName);
 				//string FilePath = SourceFile.Reference.MakeRelativeTo(ProjectFilePath.Directory);
 				//string FilePathMac = Utils.CleanDirectorySeparators(FilePath, '/');
 
-				string ProjectRelativeSourceFile = CurSourceFile.Reference.MakeRelativeTo(ProjectFilePath.Directory);
-				string RelativeSourceDirectory = Path.GetDirectoryName(ProjectRelativeSourceFile)!;
+				string projectRelativeSourceFile = curSourceFile.Reference.MakeRelativeTo(ProjectFilePath.Directory);
+				string relativeSourceDirectory = Path.GetDirectoryName(projectRelativeSourceFile)!;
 				// Use the specified relative base folder
-				if (CurSourceFile.BaseFolder != null)   // NOTE: We are looking for null strings, not empty strings!
+				if (curSourceFile.BaseFolder != null)   // NOTE: We are looking for null strings, not empty strings!
 				{
-					RelativeSourceDirectory = Path.GetDirectoryName(CurSourceFile.Reference.MakeRelativeTo(CurSourceFile.BaseFolder))!;
+					relativeSourceDirectory = Path.GetDirectoryName(curSourceFile.Reference.MakeRelativeTo(curSourceFile.BaseFolder))!;
 				}
-				EddieFolder? Group = FindFolderByRelativePath(ref Folders, RelativeSourceDirectory);
-				if (Group != null)
+				EddieFolder? group = FindFolderByRelativePath(ref _folders, relativeSourceDirectory);
+				if (group != null)
 				{
-					if (FileName.EndsWith(".build.cs", System.StringComparison.Ordinal) ||
-						FileName.EndsWith(".Build.cs", System.StringComparison.Ordinal) ||
-						FileName.EndsWith(".csproj", System.StringComparison.Ordinal))
+					if (fileName.EndsWith(".build.cs", System.StringComparison.Ordinal) ||
+						fileName.EndsWith(".Build.cs", System.StringComparison.Ordinal) ||
+						fileName.EndsWith(".csproj", System.StringComparison.Ordinal))
 					{
-						Group.bIsModuleFolder = true;
-						Group.WorksetPath = ProjectFilePath.FullName + "." + Group.Name + ".wkst";
+						group.bIsModuleFolder = true;
+						group.WorksetPath = ProjectFilePath.FullName + "." + group.Name + ".wkst";
 					}
 
-					Group.FullPath = Path.GetDirectoryName(SourceFile.Reference.FullName);
-					Group.Files.Add(SourceFile);
+					group.FullPath = Path.GetDirectoryName(sourceFile.Reference.FullName);
+					group.Files.Add(sourceFile);
 				}
 			}
 		}
 
-		private static void EmitProject(StringBuilder Content, Dictionary<string, EddieFolder> Folders, ILogger Logger)
+		private static void EmitProject(StringBuilder content, Dictionary<string, EddieFolder> folders, ILogger logger)
 		{
-			foreach (KeyValuePair<string, EddieFolder> CurGroup in Folders)
+			foreach (KeyValuePair<string, EddieFolder> curGroup in folders)
 			{
-				if (Path.GetFileName(CurGroup.Key) != "Documentation")
+				if (Path.GetFileName(curGroup.Key) != "Documentation")
 				{
-					Content.Append("AddFileGroup \"" + Path.GetFileName(CurGroup.Key) + "\" \"" + (CurGroup.Value.FullPath ?? CurGroup.Value.Path) + "\"" + ProjectFileGenerator.NewLine);
+					content.Append("AddFileGroup \"" + Path.GetFileName(curGroup.Key) + "\" \"" + (curGroup.Value.FullPath ?? curGroup.Value.Path) + "\"" + ProjectFileGenerator.NewLine);
 
-					if (CurGroup.Value.bIsModuleFolder)
+					if (curGroup.Value.bIsModuleFolder)
 					{
-						StringBuilder ProjectFileContent = new();
+						StringBuilder projectFileContent = new();
 
-						ProjectFileContent.Append("# @Eddie Workset@" + ProjectFileGenerator.NewLine);
-						ProjectFileContent.Append("AddWorkset \"" + Path.GetFileName(CurGroup.Key) + ".wkst\" \"" + CurGroup.Value.WorksetPath + "\"" + ProjectFileGenerator.NewLine);
+						projectFileContent.Append("# @Eddie Workset@" + ProjectFileGenerator.NewLine);
+						projectFileContent.Append("AddWorkset \"" + Path.GetFileName(curGroup.Key) + ".wkst\" \"" + curGroup.Value.WorksetPath + "\"" + ProjectFileGenerator.NewLine);
 
-						ProjectFileContent.Append("AddFileGroup \"" + Path.GetFileName(CurGroup.Key) + "\" \"" + (CurGroup.Value.FullPath ?? CurGroup.Value.Path) + "\"" + ProjectFileGenerator.NewLine);
+						projectFileContent.Append("AddFileGroup \"" + Path.GetFileName(curGroup.Key) + "\" \"" + (curGroup.Value.FullPath ?? curGroup.Value.Path) + "\"" + ProjectFileGenerator.NewLine);
 
-						EmitProject(ProjectFileContent, CurGroup.Value.Folders, Logger);
+						EmitProject(projectFileContent, curGroup.Value.Folders, logger);
 
-						foreach (EddieSourceFile File in CurGroup.Value.Files)
+						foreach (EddieSourceFile file in curGroup.Value.Files)
 						{
-							ProjectFileContent.Append("AddFile \"" + File.Reference.GetFileName() + "\" \"" + File.Reference.FullName + "\"" + ProjectFileGenerator.NewLine);
+							projectFileContent.Append("AddFile \"" + file.Reference.GetFileName() + "\" \"" + file.Reference.FullName + "\"" + ProjectFileGenerator.NewLine);
 						}
 
-						ProjectFileContent.Append("EndFileGroup \"" + Path.GetFileName(CurGroup.Key) + "\"" + ProjectFileGenerator.NewLine);
+						projectFileContent.Append("EndFileGroup \"" + Path.GetFileName(curGroup.Key) + "\"" + ProjectFileGenerator.NewLine);
 
-						ProjectFileGenerator.WriteFileIfChanged(CurGroup.Value.WorksetPath!, ProjectFileContent.ToString(), Logger);
+						ProjectFileGenerator.WriteFileIfChanged(curGroup.Value.WorksetPath!, projectFileContent.ToString(), logger);
 
-						Content.Append("AddFile \"" + Path.GetFileName(CurGroup.Key) + "\" \"" + CurGroup.Value.WorksetPath + "\"" + ProjectFileGenerator.NewLine);
+						content.Append("AddFile \"" + Path.GetFileName(curGroup.Key) + "\" \"" + curGroup.Value.WorksetPath + "\"" + ProjectFileGenerator.NewLine);
 					}
 					else
 					{
-						EmitProject(Content, CurGroup.Value.Folders, Logger);
+						EmitProject(content, curGroup.Value.Folders, logger);
 
-						foreach (EddieSourceFile File in CurGroup.Value.Files)
+						foreach (EddieSourceFile file in curGroup.Value.Files)
 						{
-							Content.Append("AddFile \"" + File.Reference.GetFileName() + "\" \"" + File.Reference.FullName + "\"" + ProjectFileGenerator.NewLine);
+							content.Append("AddFile \"" + file.Reference.GetFileName() + "\" \"" + file.Reference.FullName + "\"" + ProjectFileGenerator.NewLine);
 						}
 					}
 
-					Content.Append("EndFileGroup \"" + Path.GetFileName(CurGroup.Key) + "\"" + ProjectFileGenerator.NewLine);
+					content.Append("EndFileGroup \"" + Path.GetFileName(curGroup.Key) + "\"" + ProjectFileGenerator.NewLine);
 				}
 			}
 		}
@@ -191,15 +191,15 @@ namespace UnrealBuildTool
 			//	}
 			//}
 
-			StringBuilder ProjectFileContent = new();
+			StringBuilder projectFileContent = new();
 
-			ProjectFileContent.Append("# @Eddie Workset@" + ProjectFileGenerator.NewLine);
-			ProjectFileContent.Append("AddWorkset \"" + ToString() + ".wkst\" \"" + ProjectFilePath.FullName + "\"" + ProjectFileGenerator.NewLine);
+			projectFileContent.Append("# @Eddie Workset@" + ProjectFileGenerator.NewLine);
+			projectFileContent.Append("AddWorkset \"" + ToString() + ".wkst\" \"" + ProjectFilePath.FullName + "\"" + ProjectFileGenerator.NewLine);
 
 			ParseSourceFilesIntoGroups();
-			EmitProject(ProjectFileContent, Folders, Logger);
+			EmitProject(projectFileContent, _folders, Logger);
 
-			return ProjectFileGenerator.WriteFileIfChanged(ProjectFilePath.FullName, ProjectFileContent.ToString(), Logger);
+			return ProjectFileGenerator.WriteFileIfChanged(ProjectFilePath.FullName, projectFileContent.ToString(), Logger);
 		}
 	}
 }

@@ -22,7 +22,7 @@ namespace UnrealBuildTool
 
 		internal IReadOnlySet<FileReference> TargetFiles => Inner.TargetFiles!;
 
-		internal ConfigValueTracker ConfigValueTracker => Inner.ConfigValueTracker;
+		internal ConfigValueTracker ConfigValueTracker => Inner._configValueTracker;
 
 		// Reaches into the nested CppCompileWarningSettings rather than a TargetRules property.
 		public WarningLevel DisablePluginsConflictWarningLevel => Inner.CppCompileWarningSettings.DisablePluginsConflictWarningLevel;
@@ -30,7 +30,7 @@ namespace UnrealBuildTool
 		// Computed from GlobalDefinitions.
 		public bool bUseVerseVM => !bUseVerseBPVM || Inner.GlobalDefinitions.Contains("WITH_VERSE_VM=1") || Inner.GlobalDefinitions.Contains("WITH_VERSE_VM=WITH_COREUOBJECT");
 
-		internal List<FileReference>? PGOProfileDataFiles => Inner.PGOProfileDataFiles;
+		internal List<FileReference>? PGOProfileDataFiles => Inner._pgoProfileDataFiles;
 
 		internal bool bNoManifestChanges => Inner.bNoManifestChanges;
 

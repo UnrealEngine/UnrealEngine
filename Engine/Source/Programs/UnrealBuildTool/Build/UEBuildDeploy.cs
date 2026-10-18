@@ -11,48 +11,48 @@ namespace UnrealBuildTool
 	{
 		protected readonly ILogger Logger;
 
-		public UEBuildDeploy(ILogger InLogger)
+		public UEBuildDeploy(ILogger inLogger)
 		{
-			Logger = InLogger;
+			Logger = inLogger;
 		}
 
-		protected bool CopyFilesRecursively(string FromDir, string ToDir)
+		protected bool CopyFilesRecursively(string fromDir, string toDir)
 		{
-			DirectoryInfo FromDirInfo = new(FromDir);
+			DirectoryInfo fromDirInfo = new(fromDir);
 
-			if (!FromDirInfo.Exists)
+			if (!fromDirInfo.Exists)
 			{
-				Logger.LogError("Cannot copy files, source directory not found: {FromDir}", FromDirInfo.FullName);
+				Logger.LogError("Cannot copy files, source directory not found: {FromDir}", fromDirInfo.FullName);
 				return false;
 			}
 
-			DirectoryInfo[] DirsToCopy = FromDirInfo.GetDirectories();
+			DirectoryInfo[] dirsToCopy = fromDirInfo.GetDirectories();
 
-			Directory.CreateDirectory(ToDir);
+			Directory.CreateDirectory(toDir);
 
-			foreach (FileInfo FromFile in FromDirInfo.GetFiles())
+			foreach (FileInfo fromFile in fromDirInfo.GetFiles())
 			{
 				try
 				{
 					// Ensure we can overrwrite dest file as non-read only.
-					string ToDestFile = Path.Combine(ToDir, FromFile.Name);
-					if (File.Exists(ToDestFile))
+					string toDestFile = Path.Combine(toDir, fromFile.Name);
+					if (File.Exists(toDestFile))
 					{
-						File.SetAttributes(ToDestFile, File.GetAttributes(ToDestFile) & ~FileAttributes.ReadOnly);
+						File.SetAttributes(toDestFile, File.GetAttributes(toDestFile) & ~FileAttributes.ReadOnly);
 					}
 
-					FromFile.CopyTo(ToDestFile, true);
+					fromFile.CopyTo(toDestFile, true);
 				}
 				catch (Exception ex)
 				{
-					Logger.LogError(ex, "Error while copying {FromFile} from {FromDir} to {ToDir}: {Ex}", FromFile, FromDir, ToDir, ex);
+					Logger.LogError(ex, "Error while copying {FromFile} from {FromDir} to {ToDir}: {Ex}", fromFile, fromDir, toDir, ex);
 					return false;
 				}
 			}
 
-			foreach (DirectoryInfo SubDir in DirsToCopy)
+			foreach (DirectoryInfo subDir in dirsToCopy)
 			{
-				CopyFilesRecursively(SubDir.FullName, Path.Combine(ToDir, SubDir.Name));
+				CopyFilesRecursively(subDir.FullName, Path.Combine(toDir, subDir.Name));
 			}
 			return true;
 		}
@@ -64,19 +64,19 @@ namespace UnrealBuildTool
 		/// <returns>True if successful, false if not</returns>
 		public virtual bool PrepTargetForDeployment(TargetReceipt Receipt)
 		{
-			bool Result = true;
+			bool result = true;
 			if (Receipt.IsTestTarget && Receipt.Launch != null)
 			{
-				foreach (ReceiptProperty TestResourcesFolder in Receipt.AdditionalProperties.FindAll(Prop => Prop.Name == "ResourcesFolder"))
+				foreach (ReceiptProperty testResourcesFolder in Receipt.AdditionalProperties.FindAll(prop => prop.Name == "ResourcesFolder"))
 				{
-					DirectoryInfo ResourceDirectoryInfo = new(TestResourcesFolder.Value);
-					if (ResourceDirectoryInfo.Exists)
+					DirectoryInfo resourceDirectoryInfo = new(testResourcesFolder.Value);
+					if (resourceDirectoryInfo.Exists)
 					{
-						Result &= CopyFilesRecursively(TestResourcesFolder.Value, Path.Combine(Receipt.Launch.Directory.FullName, ResourceDirectoryInfo.Name));
+						result &= CopyFilesRecursively(testResourcesFolder.Value, Path.Combine(Receipt.Launch.Directory.FullName, resourceDirectoryInfo.Name));
 					}
 				}
 			}
-			return Result;
+			return result;
 		}
 	}
 }

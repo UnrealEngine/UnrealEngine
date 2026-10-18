@@ -18,9 +18,9 @@ namespace UnrealBuildTool
 {
 	static class UHTModuleTypeExtensions
 	{
-		public static UHTModuleType? GetEngineModuleType(this ModuleHostType ModuleType)
+		public static UHTModuleType? GetEngineModuleType(this ModuleHostType moduleType)
 		{
-			return ModuleType switch
+			return moduleType switch
 			{
 				ModuleHostType.Program => UHTModuleType.Program,
 
@@ -45,9 +45,9 @@ namespace UnrealBuildTool
 			};
 		}
 
-		public static UHTModuleType? GetGameModuleType(this ModuleHostType ModuleType)
+		public static UHTModuleType? GetGameModuleType(this ModuleHostType moduleType)
 		{
-			return ModuleType switch
+			return moduleType switch
 			{
 				ModuleHostType.Program => UHTModuleType.Program,
 
@@ -253,76 +253,76 @@ namespace UnrealBuildTool
 		}
 
 		[SetsRequiredMembers]
-		public UHTModuleInfo(BinaryArchiveReader Reader)
+		public UHTModuleInfo(BinaryArchiveReader reader)
 		{
-			ModuleName = Reader.ReadString()!;
-			ModuleRulesFile = Reader.ReadFileReference();
-			ModuleDirectories = Reader.ReadArray<DirectoryItem>(() => Reader.ReadDirectoryItem()!)!;
-			ModuleIncludePaths = Reader.ReadArray<DirectoryReference>(Reader.ReadDirectoryReferenceNotNull)!;
-			ModuleDependencies = Reader.ReadHashSet(Reader.ReadString)!;
-			ModuleType = Reader.ReadString()!;
-			OverrideModuleType = Reader.ReadString()!;
-			PublicUObjectClassesHeaders = Reader.ReadList(() => Reader.ReadFileItem())!;
-			PublicUObjectHeaders = Reader.ReadList(() => Reader.ReadFileItem())!;
-			InternalUObjectHeaders = Reader.ReadList(() => Reader.ReadFileItem())!;
-			PrivateUObjectHeaders = Reader.ReadList(() => Reader.ReadFileItem())!;
-			GeneratedCPPFilenameBase = Reader.ReadString();
-			GeneratedCodeDirectory = Reader.ReadDirectoryItem()!;
-			GeneratedCodeVersion = (EGeneratedCodeVersion)Reader.ReadInt();
-			bIsReadOnly = Reader.ReadBool();
-			PublicDefines = Reader.ReadList(() => Reader.ReadString())!;
-			VersePath = Reader.ReadString()!;
-			VerseModulePublicName = Reader.ReadString()!;
-			VerseScope = (VerseScope)Reader.ReadInt();
-			HasVerse = Reader.ReadBool();
-			VerseMountPoint = Reader.ReadString()!;
-			VersePackageName = Reader.ReadString()!;
-			VerseDirectoryPath = Reader.ReadString()!;
-			VersePublicDependencies = Reader.ReadHashSet(() => Reader.ReadString())!;
-			VersePrivateDependencies = Reader.ReadHashSet(() => Reader.ReadString())!;
-			VerseFiles = Reader.ReadList(() => Reader.ReadFileItem())!;
-			VerseEnableVNI = Reader.ReadBool();
-			AlwaysExportStructs = Reader.ReadBool();
-			AlwaysExportEnums = Reader.ReadBool();
-			AllowUETypesInNamespaces = Reader.ReadBool();
-			MinimizeGeneratedIncludes = Reader.ReadBool();
-			ForcePreserveMetaDataInShippingEditor = Reader.ReadBool();
+			ModuleName = reader.ReadString()!;
+			ModuleRulesFile = reader.ReadFileReference();
+			ModuleDirectories = reader.ReadArray<DirectoryItem>(() => reader.ReadDirectoryItem()!)!;
+			ModuleIncludePaths = reader.ReadArray<DirectoryReference>(reader.ReadDirectoryReferenceNotNull)!;
+			ModuleDependencies = reader.ReadHashSet(reader.ReadString)!;
+			ModuleType = reader.ReadString()!;
+			OverrideModuleType = reader.ReadString()!;
+			PublicUObjectClassesHeaders = reader.ReadList(() => reader.ReadFileItem())!;
+			PublicUObjectHeaders = reader.ReadList(() => reader.ReadFileItem())!;
+			InternalUObjectHeaders = reader.ReadList(() => reader.ReadFileItem())!;
+			PrivateUObjectHeaders = reader.ReadList(() => reader.ReadFileItem())!;
+			GeneratedCPPFilenameBase = reader.ReadString();
+			GeneratedCodeDirectory = reader.ReadDirectoryItem()!;
+			GeneratedCodeVersion = (EGeneratedCodeVersion)reader.ReadInt();
+			bIsReadOnly = reader.ReadBool();
+			PublicDefines = reader.ReadList(() => reader.ReadString())!;
+			VersePath = reader.ReadString()!;
+			VerseModulePublicName = reader.ReadString()!;
+			VerseScope = (VerseScope)reader.ReadInt();
+			HasVerse = reader.ReadBool();
+			VerseMountPoint = reader.ReadString()!;
+			VersePackageName = reader.ReadString()!;
+			VerseDirectoryPath = reader.ReadString()!;
+			VersePublicDependencies = reader.ReadHashSet(() => reader.ReadString())!;
+			VersePrivateDependencies = reader.ReadHashSet(() => reader.ReadString())!;
+			VerseFiles = reader.ReadList(() => reader.ReadFileItem())!;
+			VerseEnableVNI = reader.ReadBool();
+			AlwaysExportStructs = reader.ReadBool();
+			AlwaysExportEnums = reader.ReadBool();
+			AllowUETypesInNamespaces = reader.ReadBool();
+			MinimizeGeneratedIncludes = reader.ReadBool();
+			ForcePreserveMetaDataInShippingEditor = reader.ReadBool();
 		}
 
-		public void Write(BinaryArchiveWriter Writer)
+		public void Write(BinaryArchiveWriter writer)
 		{
-			Writer.WriteString(ModuleName);
-			Writer.WriteFileReference(ModuleRulesFile);
-			Writer.WriteArray<DirectoryItem>(ModuleDirectories, Writer.WriteDirectoryItem);
-			Writer.WriteArray<DirectoryReference>(ModuleIncludePaths, Writer.WriteDirectoryReference);
-			Writer.WriteHashSet(ModuleDependencies, Writer.WriteString);
-			Writer.WriteString(ModuleType);
-			Writer.WriteString(OverrideModuleType);
-			Writer.WriteList(PublicUObjectClassesHeaders, Item => Writer.WriteFileItem(Item));
-			Writer.WriteList(PublicUObjectHeaders, Item => Writer.WriteFileItem(Item));
-			Writer.WriteList(InternalUObjectHeaders, Item => Writer.WriteFileItem(Item));
-			Writer.WriteList(PrivateUObjectHeaders, Item => Writer.WriteFileItem(Item));
-			Writer.WriteString(GeneratedCPPFilenameBase);
-			Writer.WriteDirectoryItem(GeneratedCodeDirectory);
-			Writer.WriteInt((int)GeneratedCodeVersion);
-			Writer.WriteBool(bIsReadOnly);
-			Writer.WriteList(PublicDefines, Item => Writer.WriteString(Item));
-			Writer.WriteString(VersePath);
-			Writer.WriteString(VerseModulePublicName);
-			Writer.WriteInt((int)VerseScope);
-			Writer.WriteBool(HasVerse);
-			Writer.WriteString(VerseMountPoint);
-			Writer.WriteString(VersePackageName);
-			Writer.WriteString(VerseDirectoryPath);
-			Writer.WriteHashSet(VersePublicDependencies, Item => Writer.WriteString(Item));
-			Writer.WriteHashSet(VersePrivateDependencies, Item => Writer.WriteString(Item));
-			Writer.WriteList(VerseFiles, Item => Writer.WriteFileItem(Item));
-			Writer.WriteBool(VerseEnableVNI);
-			Writer.WriteBool(AlwaysExportStructs);
-			Writer.WriteBool(AlwaysExportEnums);
-			Writer.WriteBool(AllowUETypesInNamespaces);
-			Writer.WriteBool(MinimizeGeneratedIncludes);
-			Writer.WriteBool(ForcePreserveMetaDataInShippingEditor);
+			writer.WriteString(ModuleName);
+			writer.WriteFileReference(ModuleRulesFile);
+			writer.WriteArray<DirectoryItem>(ModuleDirectories, writer.WriteDirectoryItem);
+			writer.WriteArray<DirectoryReference>(ModuleIncludePaths, writer.WriteDirectoryReference);
+			writer.WriteHashSet(ModuleDependencies, writer.WriteString);
+			writer.WriteString(ModuleType);
+			writer.WriteString(OverrideModuleType);
+			writer.WriteList(PublicUObjectClassesHeaders, item => writer.WriteFileItem(item));
+			writer.WriteList(PublicUObjectHeaders, item => writer.WriteFileItem(item));
+			writer.WriteList(InternalUObjectHeaders, item => writer.WriteFileItem(item));
+			writer.WriteList(PrivateUObjectHeaders, item => writer.WriteFileItem(item));
+			writer.WriteString(GeneratedCPPFilenameBase);
+			writer.WriteDirectoryItem(GeneratedCodeDirectory);
+			writer.WriteInt((int)GeneratedCodeVersion);
+			writer.WriteBool(bIsReadOnly);
+			writer.WriteList(PublicDefines, item => writer.WriteString(item));
+			writer.WriteString(VersePath);
+			writer.WriteString(VerseModulePublicName);
+			writer.WriteInt((int)VerseScope);
+			writer.WriteBool(HasVerse);
+			writer.WriteString(VerseMountPoint);
+			writer.WriteString(VersePackageName);
+			writer.WriteString(VerseDirectoryPath);
+			writer.WriteHashSet(VersePublicDependencies, item => writer.WriteString(item));
+			writer.WriteHashSet(VersePrivateDependencies, item => writer.WriteString(item));
+			writer.WriteList(VerseFiles, item => writer.WriteFileItem(item));
+			writer.WriteBool(VerseEnableVNI);
+			writer.WriteBool(AlwaysExportStructs);
+			writer.WriteBool(AlwaysExportEnums);
+			writer.WriteBool(AllowUETypesInNamespaces);
+			writer.WriteBool(MinimizeGeneratedIncludes);
+			writer.WriteBool(ForcePreserveMetaDataInShippingEditor);
 		}
 
 		public override string ToString()
@@ -338,28 +338,28 @@ namespace UnrealBuildTool
 		public List<FileItem> VerseSourceFiles;
 		public bool bUsePrecompiled;
 
-		public UHTModuleHeaderInfo(DirectoryItem SourceFolder, List<FileItem> HeaderFiles, List<FileItem> VerseSourceFiles, bool bUsePrecompiled)
+		public UHTModuleHeaderInfo(DirectoryItem sourceFolder, List<FileItem> headerFiles, List<FileItem> verseSourceFiles, bool bUsePrecompiled)
 		{
-			this.SourceFolder = SourceFolder;
-			this.HeaderFiles = HeaderFiles;
-			this.VerseSourceFiles = VerseSourceFiles;
+			SourceFolder = sourceFolder;
+			HeaderFiles = headerFiles;
+			VerseSourceFiles = verseSourceFiles;
 			this.bUsePrecompiled = bUsePrecompiled;
 		}
 
-		public UHTModuleHeaderInfo(BinaryArchiveReader Reader)
+		public UHTModuleHeaderInfo(BinaryArchiveReader reader)
 		{
-			SourceFolder = Reader.ReadDirectoryItem()!;
-			HeaderFiles = Reader.ReadList(() => Reader.ReadFileItem())!;
-			VerseSourceFiles = Reader.ReadList(() => Reader.ReadFileItem())!;
-			bUsePrecompiled = Reader.ReadBool();
+			SourceFolder = reader.ReadDirectoryItem()!;
+			HeaderFiles = reader.ReadList(() => reader.ReadFileItem())!;
+			VerseSourceFiles = reader.ReadList(() => reader.ReadFileItem())!;
+			bUsePrecompiled = reader.ReadBool();
 		}
 
-		public void Write(BinaryArchiveWriter Writer)
+		public void Write(BinaryArchiveWriter writer)
 		{
-			Writer.WriteDirectoryItem(SourceFolder);
-			Writer.WriteList(HeaderFiles, Item => Writer.WriteFileItem(Item));
-			Writer.WriteList(VerseSourceFiles, Item => Writer.WriteFileItem(Item));
-			Writer.WriteBool(bUsePrecompiled);
+			writer.WriteDirectoryItem(SourceFolder);
+			writer.WriteList(HeaderFiles, item => writer.WriteFileItem(item));
+			writer.WriteList(VerseSourceFiles, item => writer.WriteFileItem(item));
+			writer.WriteBool(bUsePrecompiled);
 		}
 	}
 
@@ -368,113 +368,113 @@ namespace UnrealBuildTool
 	/// </summary>
 	class UHTExecution
 	{
-		static UHTModuleType GetEngineModuleTypeFromDescriptor(ModuleDescriptor Module)
+		static UHTModuleType GetEngineModuleTypeFromDescriptor(ModuleDescriptor module)
 		{
-			return Module.Type.GetEngineModuleType() ?? throw new BuildException("Unhandled engine module type {0} for {1}", Module.Type.ToString(), Module.Name);
+			return module.Type.GetEngineModuleType() ?? throw new BuildException("Unhandled engine module type {0} for {1}", module.Type.ToString(), module.Name);
 		}
 
-		static UHTModuleType GetGameModuleTypeFromDescriptor(ModuleDescriptor Module)
+		static UHTModuleType GetGameModuleTypeFromDescriptor(ModuleDescriptor module)
 		{
-			return Module.Type.GetGameModuleType() ?? throw new BuildException("Unhandled game module type {0} for {1}", Module.Type.ToString(), Module.Name);
+			return module.Type.GetGameModuleType() ?? throw new BuildException("Unhandled game module type {0} for {1}", module.Type.ToString(), module.Name);
 		}
 
 		/// <summary>
 		/// Return the mount point for the given module
 		/// </summary>
-		/// <param name="Module"></param>
+		/// <param name="module"></param>
 		/// <returns></returns>
 		/// <exception cref="BuildException"></exception>
-		public static string GetVerseMountPointForModule(UEBuildModule Module)
+		public static string GetVerseMountPointForModule(UEBuildModule module)
 		{
-			if (Module.Rules.Plugin != null)
+			if (module.Rules._plugin != null)
 			{
-				if (Module.bHasVerse && !Module.Rules.Plugin.Descriptor.bCanContainVerse)
+				if (module.bHasVerse && !module.Rules._plugin.Descriptor.bCanContainVerse)
 				{
-					throw new BuildException("Module '{0}' has an associated Verse directory but its containing plugin '{1}' does not specify \"CanContainVerse\": true.", Module.Name, Module.Rules.Plugin.Name);
+					throw new BuildException("Module '{0}' has an associated Verse directory but its containing plugin '{1}' does not specify \"CanContainVerse\": true.", module.Name, module.Rules._plugin.Name);
 				}
 
-				return Module.Rules.Plugin.Name;
+				return module.Rules._plugin.Name;
 			}
 			// We currently allow Verse only in plugins and programs
-			if (Module.bHasVerse && Module.Rules.Context.DefaultUHTModuleType.GetValueOrDefault(UHTModuleType.Program) != UHTModuleType.Program)
+			if (module.bHasVerse && module.Rules.Context.DefaultUHTModuleType.GetValueOrDefault(UHTModuleType.Program) != UHTModuleType.Program)
 			{
-				throw new BuildException("Module '{0}' has an associated Verse directory but it is neither in a plugin nor program.", Module.Name);
+				throw new BuildException("Module '{0}' has an associated Verse directory but it is neither in a plugin nor program.", module.Name);
 			}
 
-			return Module.Rules.Context.Scope.Name == "Project" ? "Game" : "Engine";
+			return module.Rules.Context.Scope.Name == "Project" ? "Game" : "Engine";
 		}
 
 		/// <summary>
 		/// Gets the module type for a given rules object
 		/// </summary>
-		/// <param name="RulesObject">The rules object</param>
-		/// <param name="ProjectDescriptor">Descriptor for the project being built</param>
+		/// <param name="rulesObject">The rules object</param>
+		/// <param name="projectDescriptor">Descriptor for the project being built</param>
 		/// <returns>The module type</returns>
-		static UHTModuleType GetModuleType(ModuleRules RulesObject, ProjectDescriptor? ProjectDescriptor)
+		static UHTModuleType GetModuleType(ModuleRules rulesObject, ProjectDescriptor? projectDescriptor)
 		{
-			ModuleRulesContext Context = RulesObject.Context;
-			if (Context.bClassifyAsGameModuleForUHT)
+			ModuleRulesContext context = rulesObject.Context;
+			if (context.bClassifyAsGameModuleForUHT)
 			{
-				if (RulesObject.Type == ModuleRules.ModuleType.External)
+				if (rulesObject.Type == ModuleRules.ModuleType.External)
 				{
 					return UHTModuleType.GameThirdParty;
 				}
-				if (Context.DefaultUHTModuleType.HasValue)
+				if (context.DefaultUHTModuleType.HasValue)
 				{
-					return Context.DefaultUHTModuleType.Value;
+					return context.DefaultUHTModuleType.Value;
 				}
-				if (RulesObject.Plugin != null)
+				if (rulesObject._plugin != null)
 				{
-					ModuleDescriptor? Module = RulesObject.Plugin.Descriptor.Modules?.FirstOrDefault(x => x.Name == RulesObject.Name);
-					if (Module != null)
+					ModuleDescriptor? module = rulesObject._plugin.Descriptor.Modules?.FirstOrDefault(x => x.Name == rulesObject.Name);
+					if (module != null)
 					{
-						return GetGameModuleTypeFromDescriptor(Module);
+						return GetGameModuleTypeFromDescriptor(module);
 					}
 				}
-				if (ProjectDescriptor != null && ProjectDescriptor.Modules != null)
+				if (projectDescriptor != null && projectDescriptor.Modules != null)
 				{
-					ModuleDescriptor? Module = ProjectDescriptor.Modules.FirstOrDefault(x => x.Name == RulesObject.Name);
-					if (Module != null)
+					ModuleDescriptor? module = projectDescriptor.Modules.FirstOrDefault(x => x.Name == rulesObject.Name);
+					if (module != null)
 					{
-						return Module.Type.GetGameModuleType() ?? UHTModuleType.GameRuntime;
+						return module.Type.GetGameModuleType() ?? UHTModuleType.GameRuntime;
 					}
 				}
 				return UHTModuleType.GameRuntime;
 			}
 			else
 			{
-				if (RulesObject.Type == ModuleRules.ModuleType.External)
+				if (rulesObject.Type == ModuleRules.ModuleType.External)
 				{
 					return UHTModuleType.EngineThirdParty;
 				}
-				if (Context.DefaultUHTModuleType.HasValue)
+				if (context.DefaultUHTModuleType.HasValue)
 				{
-					return Context.DefaultUHTModuleType.Value;
+					return context.DefaultUHTModuleType.Value;
 				}
-				if (RulesObject.Plugin != null)
+				if (rulesObject._plugin != null)
 				{
-					string PluginName = !RulesObject.IsTestModule ? RulesObject.Name : TargetDescriptor.GetTestedName(RulesObject.Name);
-					ModuleDescriptor? Module = RulesObject.Plugin.Descriptor.Modules?.FirstOrDefault(x => x.Name == PluginName);
-					if (Module != null)
+					string pluginName = !rulesObject.IsTestModule ? rulesObject.Name : TargetDescriptor.GetTestedName(rulesObject.Name);
+					ModuleDescriptor? module = rulesObject._plugin.Descriptor.Modules?.FirstOrDefault(x => x.Name == pluginName);
+					if (module != null)
 					{
-						return GetEngineModuleTypeFromDescriptor(Module);
+						return GetEngineModuleTypeFromDescriptor(module);
 					}
 				}
-				throw new BuildException("Unable to determine UHT module type for {0}", RulesObject.File);
+				throw new BuildException("Unable to determine UHT module type for {0}", rulesObject.File);
 			}
 		}
 
 		/// <summary>
 		/// Find all the headers under the given base directory, excluding any other platform folders with the option to exclude particular test folders.
 		/// </summary>
-		/// <param name="ModuleBaseDirectory">Base module directory</param>
-		/// <param name="BaseDirectory">Base directory to search</param>
-		/// <param name="ExcludeFolders">Array of folders to exclude</param>
-		/// <param name="Headers">Receives the list of headers that was found</param>
+		/// <param name="moduleBaseDirectory">Base module directory</param>
+		/// <param name="baseDirectory">Base directory to search</param>
+		/// <param name="excludeFolders">Array of folders to exclude</param>
+		/// <param name="headers">Receives the list of headers that was found</param>
 		/// <param name="bShouldExcludeTestsFolder">Whether to exclude the Tests/ folder from the module's generated files</param>
-		static void FindHeadersTest(DirectoryItem ModuleBaseDirectory, DirectoryItem BaseDirectory, IReadOnlySet<string> ExcludeFolders, List<FileItem> Headers, bool bShouldExcludeTestsFolder = false)
+		static void FindHeadersTest(DirectoryItem moduleBaseDirectory, DirectoryItem baseDirectory, IReadOnlySet<string> excludeFolders, List<FileItem> headers, bool bShouldExcludeTestsFolder = false)
 		{
-			if (BaseDirectory.TryGetFile(".ubtignore", out FileItem? OutIgnoreFile))
+			if (baseDirectory.TryGetFile(".ubtignore", out FileItem? outIgnoreFile))
 			{
 				return;
 			}
@@ -482,20 +482,20 @@ namespace UnrealBuildTool
 			if (bShouldExcludeTestsFolder)
 			{
 				// Skip the <Module Base Directory>/Tests folder
-				if (BaseDirectory.Location.Equals(DirectoryReference.Combine(ModuleBaseDirectory.Location, "Tests")))
+				if (baseDirectory.Location.Equals(DirectoryReference.Combine(moduleBaseDirectory.Location, "Tests")))
 				{
 					return;
 				}
 			}
 
 			// Check for all the headers in this folder
-			Headers.AddRange(BaseDirectory.EnumerateFiles().Where((fi) => fi.HasExtension(".h")));
+			headers.AddRange(baseDirectory.EnumerateFiles().Where((fi) => fi.HasExtension(".h")));
 
-			foreach (DirectoryItem SubDirectory in BaseDirectory.EnumerateDirectories())
+			foreach (DirectoryItem subDirectory in baseDirectory.EnumerateDirectories())
 			{
-				if (!ExcludeFolders.Contains(SubDirectory.Name))
+				if (!excludeFolders.Contains(subDirectory.Name))
 				{
-					FindHeadersTest(ModuleBaseDirectory, SubDirectory, ExcludeFolders, Headers, bShouldExcludeTestsFolder);
+					FindHeadersTest(moduleBaseDirectory, subDirectory, excludeFolders, headers, bShouldExcludeTestsFolder);
 				}
 			}
 		}
@@ -503,24 +503,24 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Find all the headers under the given base directory, excluding any other platform folders.
 		/// </summary>
-		/// <param name="BaseDirectory">Base directory to search</param>
-		/// <param name="ExcludeFolders">Array of folders to exclude</param>
-		/// <param name="Headers">Receives the list of headers that was found</param>
-		static void FindHeaders(DirectoryItem BaseDirectory, IReadOnlySet<string> ExcludeFolders, List<FileItem> Headers)
+		/// <param name="baseDirectory">Base directory to search</param>
+		/// <param name="excludeFolders">Array of folders to exclude</param>
+		/// <param name="headers">Receives the list of headers that was found</param>
+		static void FindHeaders(DirectoryItem baseDirectory, IReadOnlySet<string> excludeFolders, List<FileItem> headers)
 		{
-			if (BaseDirectory.TryGetFile(".ubtignore", out FileItem? OutIgnoreFile))
+			if (baseDirectory.TryGetFile(".ubtignore", out FileItem? outIgnoreFile))
 			{
 				return;
 			}
 
 			// Check for all the headers in this folder
-			Headers.AddRange(BaseDirectory.EnumerateFiles().Where((fi) => fi.HasExtension(".h")));
+			headers.AddRange(baseDirectory.EnumerateFiles().Where((fi) => fi.HasExtension(".h")));
 
-			foreach (DirectoryItem SubDirectory in BaseDirectory.EnumerateDirectories())
+			foreach (DirectoryItem subDirectory in baseDirectory.EnumerateDirectories())
 			{
-				if (!ExcludeFolders.Contains(SubDirectory.Name))
+				if (!excludeFolders.Contains(subDirectory.Name))
 				{
-					FindHeaders(SubDirectory, ExcludeFolders, Headers);
+					FindHeaders(subDirectory, excludeFolders, headers);
 				}
 			}
 		}
@@ -528,235 +528,235 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Recursively find all the native verse files (*.native.verse) and verse module files (*.vmodule) in the given directory
 		/// </summary>
-		static void FindVerseFiles(DirectoryItem BaseDirectory, List<FileItem> VerseFiles)
+		static void FindVerseFiles(DirectoryItem baseDirectory, List<FileItem> verseFiles)
 		{
-			if (BaseDirectory.TryGetFile(".ubtignore", out FileItem? _))
+			if (baseDirectory.TryGetFile(".ubtignore", out FileItem? _))
 			{
 				return;
 			}
 
-			foreach (FileItem fi in BaseDirectory.EnumerateFiles())
+			foreach (FileItem fi in baseDirectory.EnumerateFiles())
 			{
 				if (fi.HasExtension(".native.verse") || fi.HasExtension(".vmodule"))
 				{
-					VerseFiles.Add(fi);
+					verseFiles.Add(fi);
 				}
 			}
 
-			foreach (DirectoryItem SubDirectory in BaseDirectory.EnumerateDirectories())
+			foreach (DirectoryItem subDirectory in baseDirectory.EnumerateDirectories())
 			{
-				FindVerseFiles(SubDirectory, VerseFiles);
+				FindVerseFiles(subDirectory, verseFiles);
 			}
 		}
 
 		public static void SetupUObjectModules(
-			IEnumerable<UEBuildModuleCPP> ModulesToGenerateHeadersFor,
-			UnrealTargetPlatform Platform, 
-			ProjectDescriptor? ProjectDescriptor, 
-			List<UHTModuleInfo> UObjectModules,
-			List<UHTModuleHeaderInfo> UObjectModuleHeaders,
-			DirectoryReference ExecutableDirectory,
-			EGeneratedCodeVersion GeneratedCodeVersion, 
-			SourceFileMetadataCache MetadataCache)
+			IEnumerable<UEBuildModuleCPP> modulesToGenerateHeadersFor,
+			UnrealTargetPlatform platform, 
+			ProjectDescriptor? projectDescriptor, 
+			List<UHTModuleInfo> uobjectModules,
+			List<UHTModuleHeaderInfo> uobjectModuleHeaders,
+			DirectoryReference executableDirectory,
+			EGeneratedCodeVersion generatedCodeVersion, 
+			SourceFileMetadataCache metadataCache)
 		{
 			// Find the type of each module
-			Dictionary<UEBuildModuleCPP, UHTModuleType> ModuleToType = [];
-			foreach (UEBuildModuleCPP Module in ModulesToGenerateHeadersFor)
+			Dictionary<UEBuildModuleCPP, UHTModuleType> moduleToType = [];
+			foreach (UEBuildModuleCPP module in modulesToGenerateHeadersFor)
 			{
-				ModuleToType[Module] = GetModuleType(Module.Rules, ProjectDescriptor);
+				moduleToType[module] = GetModuleType(module.Rules, projectDescriptor);
 			}
 
 			// Sort modules by type, then by dependency
-			List<UEBuildModuleCPP> ModulesSortedByType = [.. ModulesToGenerateHeadersFor.OrderBy(c => ModuleToType[c])];
-			ModulesSortedByType = [.. UEBuildModule.StableTopologicalSort([.. ModulesSortedByType.Cast<UEBuildModule>()]).Cast<UEBuildModuleCPP>()];
+			List<UEBuildModuleCPP> modulesSortedByType = [.. modulesToGenerateHeadersFor.OrderBy(c => moduleToType[c])];
+			modulesSortedByType = [.. UEBuildModule.StableTopologicalSort([.. modulesSortedByType.Cast<UEBuildModule>()]).Cast<UEBuildModuleCPP>()];
 
 			// Create a module to index lookup
-			Dictionary<UEBuildModule, int> ModuleToIndex = [];
-			for (int Idx = 0; Idx < ModulesSortedByType.Count; Idx++)
+			Dictionary<UEBuildModule, int> moduleToIndex = [];
+			for (int idx = 0; idx < modulesSortedByType.Count; idx++)
 			{
-				ModuleToIndex.Add(ModulesSortedByType[Idx], Idx);
+				moduleToIndex.Add(modulesSortedByType[idx], idx);
 			}
 
 			// We neeed the base dir to make a relative path for the Verse source location
-			DirectoryReference BaseDir = ExecutableDirectory;
-			string? RelativeBaseDir = UEBuildTarget.GetRelativeBaseDir(ExecutableDirectory, Platform);
-			if (RelativeBaseDir != null)
+			DirectoryReference baseDir = executableDirectory;
+			string? relativeBaseDir = UEBuildTarget.GetRelativeBaseDir(executableDirectory, platform);
+			if (relativeBaseDir != null)
 			{
 				// Copy the logic from UEBuildTarget.SetupGlobalEnvironment ~ln 3645 that defines UE_RELATIVE_BASE_DIR to make the BaseDir relative to the Engine directory
 				// This ensures that the source file gathering can always use FPlatformProcess:BaseDir reliably since it has UE_RELATIVE_BASE_DIR baked in
-				BaseDir = DirectoryReference.Combine(ExecutableDirectory, RelativeBaseDir);
+				baseDir = DirectoryReference.Combine(executableDirectory, relativeBaseDir);
 			}
 
 			// Create the info for each module in parallel
-			UHTModuleInfo[] ModuleInfoArray = new UHTModuleInfo[ModulesSortedByType.Count];
+			UHTModuleInfo[] moduleInfoArray = new UHTModuleInfo[modulesSortedByType.Count];
 
 			{
-				ParallelQueue Queue = new();
-				IReadOnlySet<string> ExcludedFolders = UEBuildPlatform.GetBuildPlatform(Platform).GetExcludedFolderNames();
-				for (int Idx = 0; Idx < ModulesSortedByType.Count; Idx++)
+				ParallelQueue queue = new();
+				IReadOnlySet<string> excludedFolders = UEBuildPlatform.GetBuildPlatform(platform).GetExcludedFolderNames();
+				for (int idx = 0; idx < modulesSortedByType.Count; idx++)
 				{
-					UEBuildModuleCPP Module = ModulesSortedByType[Idx];
+					UEBuildModuleCPP module = modulesSortedByType[idx];
 
-					DirectoryItem GeneratedCodeDirectory = DirectoryItem.GetItemByDirectoryReference(Module.GeneratedCodeDirectoryUHT!);
+					DirectoryItem generatedCodeDirectory = DirectoryItem.GetItemByDirectoryReference(module.GeneratedCodeDirectoryUHT!);
 
-					DirectoryReference[] ModuleIncludePaths = [.. Module.PublicIncludePaths.Union(Module.InternalIncludePaths).Union(Module.PrivateIncludePaths)];
-					HashSet<string> ModuleDependencies = [];
-					foreach (UEBuildModule OtherModule in Module.GetDependencies(false, false))
+					DirectoryReference[] moduleIncludePaths = [.. module.PublicIncludePaths.Union(module.InternalIncludePaths).Union(module.PrivateIncludePaths)];
+					HashSet<string> moduleDependencies = [];
+					foreach (UEBuildModule otherModule in module.GetDependencies(false, false))
 					{
-						if (ModuleToIndex.ContainsKey(OtherModule))
+						if (moduleToIndex.ContainsKey(otherModule))
 						{
-							ModuleDependencies.Add(OtherModule.Name);	
+							moduleDependencies.Add(otherModule.Name);	
 						}
 					}
 
-					string VerseMountPoint = String.Empty;
-					string VersePackageName = String.Empty;
-					string VerseDirectoryPath = String.Empty;
-					if (Module.bHasVerse)
+					string verseMountPoint = String.Empty;
+					string versePackageName = String.Empty;
+					string verseDirectoryPath = String.Empty;
+					if (module.bHasVerse)
 					{
-						DirectoryReference SourceDirectory = DirectoryReference.Combine(Module.Rules.Directory, "Verse");
-						VerseMountPoint = GetVerseMountPointForModule(Module);
-						VersePackageName = $"{VerseMountPoint}/{Module.Name}";
-						VerseDirectoryPath = SourceDirectory.MakeRelativeTo(BaseDir).Replace("\\", "/", StringComparison.Ordinal);
+						DirectoryReference sourceDirectory = DirectoryReference.Combine(module.Rules.Directory, "Verse");
+						verseMountPoint = GetVerseMountPointForModule(module);
+						versePackageName = $"{verseMountPoint}/{module.Name}";
+						verseDirectoryPath = sourceDirectory.MakeRelativeTo(baseDir).Replace("\\", "/", StringComparison.Ordinal);
 					}
 
-					UHTModuleInfo Info = new()
+					UHTModuleInfo info = new()
 					{
-						ModuleName = Module.Name,
-						ModuleRulesFile = Module.RulesFile,
-						ModuleDirectories = Module.ModuleDirectories,
-						ModuleIncludePaths = ModuleIncludePaths,
-						ModuleDependencies = ModuleDependencies,
-						ModuleType = ModuleToType[Module].ToString(),
-						GeneratedCodeDirectory = GeneratedCodeDirectory,
-						GeneratedCodeVersion = GeneratedCodeVersion,
-						bIsReadOnly = Module.Rules.bUsePrecompiled,
-						OverrideModuleType = Module.Rules.OverridePackageType.ToString(),
-						VersePath = Module.Rules.VersePath ?? "",
-						VerseModulePublicName = Module.Rules.VerseModulePublicName ?? "",
-						VerseScope = Module.Rules.VerseScope,
-						HasVerse = Module.bHasVerse,
-						VerseMountPoint = VerseMountPoint,
-						VersePackageName = VersePackageName,
-						VerseDirectoryPath = VerseDirectoryPath,
-						VerseEnableVNI = Module.Rules.VerseEnableVNI,
-						AlwaysExportStructs = Module.Rules.bAlwaysExportStructs,
-						AlwaysExportEnums = Module.Rules.bAlwaysExportEnums,
-						AllowUETypesInNamespaces = Module.Rules.bAllowUETypesInNamespaces,
-						MinimizeGeneratedIncludes = Module.Rules.bMinimizeGeneratedIncludes,
-						ForcePreserveMetaDataInShippingEditor = Module.Rules.bForcePreserveMetaDataInShippingEditor,
+						ModuleName = module.Name,
+						ModuleRulesFile = module.RulesFile,
+						ModuleDirectories = module.ModuleDirectories,
+						ModuleIncludePaths = moduleIncludePaths,
+						ModuleDependencies = moduleDependencies,
+						ModuleType = moduleToType[module].ToString(),
+						GeneratedCodeDirectory = generatedCodeDirectory,
+						GeneratedCodeVersion = generatedCodeVersion,
+						bIsReadOnly = module.Rules.bUsePrecompiled,
+						OverrideModuleType = module.Rules.OverridePackageType.ToString(),
+						VersePath = module.Rules.VersePath ?? "",
+						VerseModulePublicName = module.Rules.VerseModulePublicName ?? "",
+						VerseScope = module.Rules.VerseScope,
+						HasVerse = module.bHasVerse,
+						VerseMountPoint = verseMountPoint,
+						VersePackageName = versePackageName,
+						VerseDirectoryPath = verseDirectoryPath,
+						VerseEnableVNI = module.Rules.VerseEnableVNI,
+						AlwaysExportStructs = module.Rules.bAlwaysExportStructs,
+						AlwaysExportEnums = module.Rules.bAlwaysExportEnums,
+						AllowUETypesInNamespaces = module.Rules.bAllowUETypesInNamespaces,
+						MinimizeGeneratedIncludes = module.Rules.bMinimizeGeneratedIncludes,
+						ForcePreserveMetaDataInShippingEditor = module.Rules.bForcePreserveMetaDataInShippingEditor,
 					};
-					ModuleInfoArray[Idx] = Info;
+					moduleInfoArray[idx] = info;
 
-					if (Module.bHasVerse)
+					if (module.bHasVerse)
 					{
-						DirectoryItem VerseDirectoryItem = DirectoryItem.GetItemByDirectoryReference(Module.VerseDirectory!);
-						Queue.Enqueue(() =>
+						DirectoryItem verseDirectoryItem = DirectoryItem.GetItemByDirectoryReference(module.VerseDirectory!);
+						queue.Enqueue(() =>
 						{
-							List<FileItem> VerseFiles = [];
-							FindVerseFiles(VerseDirectoryItem, VerseFiles);
-							VerseFiles.Sort(FileItem.SortByPath);
-							Info.VerseFiles = VerseFiles;
+							List<FileItem> verseFiles = [];
+							FindVerseFiles(verseDirectoryItem, verseFiles);
+							verseFiles.Sort(FileItem.SortByPath);
+							info.VerseFiles = verseFiles;
 						});
 					}
 
-					if (Module.Rules.Target.IsTestTarget)
+					if (module.Rules.Target.IsTestTarget)
 					{
-						Info.bShouldExcludeTestsFolder = Module.Rules.Target.ExclusiveTestModuleNames.Count > 0 && !Module.Rules.Target.ExclusiveTestModuleNames.Contains(Module.Name);
-						Queue.Enqueue(() => SetupUObjectModuleTest(Info, ExcludedFolders, MetadataCache, Queue));
+						info.bShouldExcludeTestsFolder = module.Rules.Target.ExclusiveTestModuleNames.Count > 0 && !module.Rules.Target.ExclusiveTestModuleNames.Contains(module.Name);
+						queue.Enqueue(() => SetupUObjectModuleTest(info, excludedFolders, metadataCache, queue));
 					}
 					else
 					{
-						Queue.Enqueue(() => SetupUObjectModule(Info, ExcludedFolders, MetadataCache, Queue, Module.Rules.bForceIncludeTestsFolder));
+						queue.Enqueue(() => SetupUObjectModule(info, excludedFolders, metadataCache, queue, module.Rules.bForceIncludeTestsFolder));
 					}
 				}
-				Queue.Drain();
+				queue.Drain();
 			}
 
 			// Gather all the verse dependencies
-			BitArray ModuleHasBeenGathered = new(ModulesSortedByType.Count, false);
-			for (int Idx = 0; Idx < ModulesSortedByType.Count; Idx++)
+			BitArray moduleHasBeenGathered = new(modulesSortedByType.Count, false);
+			for (int idx = 0; idx < modulesSortedByType.Count; idx++)
 			{
-				GatherVerseDependencies(Idx, ModulesSortedByType, ModuleInfoArray, ModuleToIndex, ModuleHasBeenGathered);
+				GatherVerseDependencies(idx, modulesSortedByType, moduleInfoArray, moduleToIndex, moduleHasBeenGathered);
 			}
 
 			// Include all the modules with reflection data or that have verse without VNI being enabled
-			for (int Idx = 0; Idx < ModulesSortedByType.Count; Idx++)
+			for (int idx = 0; idx < modulesSortedByType.Count; idx++)
 			{
-				UEBuildModuleCPP Module = ModulesSortedByType[Idx];
-				UHTModuleInfo Info = ModuleInfoArray[Idx];
-				Info.PublicDefines.AddRange(Module.PublicDefinitions);
+				UEBuildModuleCPP module = modulesSortedByType[idx];
+				UHTModuleInfo info = moduleInfoArray[idx];
+				info.PublicDefines.AddRange(module.PublicDefinitions);
 
 				// Do not consider the presence of native verse files until VNI is fully disabled
-				bool bHasUObjects = Info.PublicUObjectClassesHeaders.Count > 0 || Info.PrivateUObjectHeaders.Count > 0 || Info.PublicUObjectHeaders.Count > 0 || Info.InternalUObjectHeaders.Count > 0/* || Info.NativeVerseFiles.Count > 0*/;
-				if (bHasUObjects || (Module.bHasVerse && !Module.Rules.VerseEnableVNI))
+				bool bHasUObjects = info.PublicUObjectClassesHeaders.Count > 0 || info.PrivateUObjectHeaders.Count > 0 || info.PublicUObjectHeaders.Count > 0 || info.InternalUObjectHeaders.Count > 0/* || Info.NativeVerseFiles.Count > 0*/;
+				if (bHasUObjects || (module.bHasVerse && !module.Rules.VerseEnableVNI))
 				{
-					Module.bHasUObjects = bHasUObjects;
+					module.bHasUObjects = bHasUObjects;
 
 					// If we've got this far and there are no source files then it's likely we're installed and ignoring
 					// engine files, so we don't need a .gen.cpp either
-					DirectoryReference GeneratedCodeDirectoryUHT = Module.GeneratedCodeDirectoryUHT!;
-					Info.GeneratedCPPFilenameBase = Path.Combine(GeneratedCodeDirectoryUHT.FullName, Info.ModuleName) + ".gen";
-					if (!Module.Rules.bUsePrecompiled)
+					DirectoryReference generatedCodeDirectoryUHT = module.GeneratedCodeDirectoryUHT!;
+					info.GeneratedCPPFilenameBase = Path.Combine(generatedCodeDirectoryUHT.FullName, info.ModuleName) + ".gen";
+					if (!module.Rules.bUsePrecompiled)
 					{
-						List<FileItem> GeneratedCppFiles = [.. GetGeneratedFileNames(Info).Where(x => x.EndsWith(".gen.cpp", StringComparison.Ordinal)).Select(x => FileItem.GetItemByFileReference(FileReference.Combine(GeneratedCodeDirectoryUHT, x)))];
+						List<FileItem> generatedCppFiles = [.. GetGeneratedFileNames(info).Where(x => x.EndsWith(".gen.cpp", StringComparison.Ordinal)).Select(x => FileItem.GetItemByFileReference(FileReference.Combine(generatedCodeDirectoryUHT, x)))];
 
-						Module.GeneratedCppDirectories ??= [];
-						Module.GeneratedCppDirectories.Add(new(Info.GeneratedCodeDirectory, GeneratedCppFiles));
+						module.GeneratedCppDirectories ??= [];
+						module.GeneratedCppDirectories.Add(new(info.GeneratedCodeDirectory, generatedCppFiles));
 					}
 
-					UObjectModules.Add(Info);
+					uobjectModules.Add(info);
 
-					DirectoryItem ModuleDirectoryItem = DirectoryItem.GetItemByDirectoryReference(Module.ModuleDirectory);
+					DirectoryItem moduleDirectoryItem = DirectoryItem.GetItemByDirectoryReference(module.ModuleDirectory);
 
-					List<FileItem> ReflectedHeaderFiles =
+					List<FileItem> reflectedHeaderFiles =
 					[
-						.. Info.PublicUObjectClassesHeaders,
-						.. Info.PublicUObjectHeaders,
-						.. Info.InternalUObjectHeaders,
-						.. Info.PrivateUObjectHeaders,
-						.. Info.ExcludedUObjectHeaders,
+						.. info.PublicUObjectClassesHeaders,
+						.. info.PublicUObjectHeaders,
+						.. info.InternalUObjectHeaders,
+						.. info.PrivateUObjectHeaders,
+						.. info.ExcludedUObjectHeaders,
 					];
-					UObjectModuleHeaders.Add(new UHTModuleHeaderInfo(ModuleDirectoryItem, ReflectedHeaderFiles, Info.VerseFiles, Module.Rules.bUsePrecompiled));
+					uobjectModuleHeaders.Add(new UHTModuleHeaderInfo(moduleDirectoryItem, reflectedHeaderFiles, info.VerseFiles, module.Rules.bUsePrecompiled));
 				}
-				else if (Info.VerseFiles.Count > 0)
+				else if (info.VerseFiles.Count > 0)
 				{
 					// A VNI module without reflected headers is not a UHT module, but TargetMakefile.IsValidForSourceFiles scans every module
 					// source directory for verse files. Record them so the lists match and an added or removed file still invalidates.
-					UObjectModuleHeaders.Add(new UHTModuleHeaderInfo(DirectoryItem.GetItemByDirectoryReference(Module.ModuleDirectory), [], Info.VerseFiles, Module.Rules.bUsePrecompiled));
+					uobjectModuleHeaders.Add(new UHTModuleHeaderInfo(DirectoryItem.GetItemByDirectoryReference(module.ModuleDirectory), [], info.VerseFiles, module.Rules.bUsePrecompiled));
 				}
 			}
 
 			// Set Module.bHasUObjects for any IncludePathModules not already processed.
 			// This is necessary to keep include paths consistent between targets built with -AllModules and without
 			// Note that PublicIncludePathModules can be recursive so we need to traverse the entire chain
-			List<UEBuildModuleCPP> IncludePathModules = [];
-			CollectModulesOnlyIncluded(ModulesToGenerateHeadersFor, IncludePathModules);
-			if (IncludePathModules.Count > 0)
+			List<UEBuildModuleCPP> includePathModules = [];
+			CollectModulesOnlyIncluded(modulesToGenerateHeadersFor, includePathModules);
+			if (includePathModules.Count > 0)
 			{
-				Dictionary<UEBuildModuleCPP, UHTModuleInfo> IncludePathInfo = [];
+				Dictionary<UEBuildModuleCPP, UHTModuleInfo> includePathInfo = [];
 
-				using ThreadPoolWorkQueue Queue = new();
-				IReadOnlySet<string> ExcludedFolders = UEBuildPlatform.GetBuildPlatform(Platform).GetExcludedFolderNames();
-				foreach (UEBuildModuleCPP Module in IncludePathModules)
+				using ThreadPoolWorkQueue queue = new();
+				IReadOnlySet<string> excludedFolders = UEBuildPlatform.GetBuildPlatform(platform).GetExcludedFolderNames();
+				foreach (UEBuildModuleCPP module in includePathModules)
 				{
-					Queue.Enqueue(() =>
+					queue.Enqueue(() =>
 					{
-						foreach (DirectoryItem ModuleDirectoryItem in Module.ModuleDirectories)
+						foreach (DirectoryItem moduleDirectoryItem in module.ModuleDirectories)
 						{
-							List<FileItem> HeaderFiles = [];
-							if (Module.Rules.Target.IsTestTarget)
+							List<FileItem> headerFiles = [];
+							if (module.Rules.Target.IsTestTarget)
 							{
-								FindHeadersTest(DirectoryItem.GetItemByDirectoryReference(Module.ModuleDirectory), ModuleDirectoryItem, ExcludedFolders, HeaderFiles, Module.Rules.Target.ExclusiveTestModuleNames.Count > 0 && !Module.Rules.Target.ExclusiveTestModuleNames.Contains(Module.Name));
+								FindHeadersTest(DirectoryItem.GetItemByDirectoryReference(module.ModuleDirectory), moduleDirectoryItem, excludedFolders, headerFiles, module.Rules.Target.ExclusiveTestModuleNames.Count > 0 && !module.Rules.Target.ExclusiveTestModuleNames.Contains(module.Name));
 							}
 							else
 							{
-								FindHeaders(ModuleDirectoryItem, ExcludedFolders, HeaderFiles);
+								FindHeaders(moduleDirectoryItem, excludedFolders, headerFiles);
 							}
 
-							if (HeaderFiles.Any(x => MetadataCache.ContainsReflectionMarkup(x)))
+							if (headerFiles.Any(x => metadataCache.ContainsReflectionMarkup(x)))
 							{
-								Module.bHasUObjects = true;
+								module.bHasUObjects = true;
 								break;
 							}
 						}
@@ -765,167 +765,167 @@ namespace UnrealBuildTool
 			}
 		}
 
-		static UHTModuleInfo GatherVerseDependencies(int Idx, List<UEBuildModuleCPP> ModulesSortedByType, UHTModuleInfo[] ModuleInfoArray, Dictionary<UEBuildModule, int> ModuleToIndex, BitArray ModuleHasBeenGathered)
+		static UHTModuleInfo GatherVerseDependencies(int idx, List<UEBuildModuleCPP> modulesSortedByType, UHTModuleInfo[] moduleInfoArray, Dictionary<UEBuildModule, int> moduleToIndex, BitArray moduleHasBeenGathered)
 		{
-			UHTModuleInfo ModuleInfo = ModuleInfoArray[Idx];
-			if (ModuleHasBeenGathered[Idx])
+			UHTModuleInfo moduleInfo = moduleInfoArray[idx];
+			if (moduleHasBeenGathered[idx])
 			{
-				return ModuleInfo;
+				return moduleInfo;
 			}
-			ModuleHasBeenGathered[Idx] = true;
+			moduleHasBeenGathered[idx] = true;
 
-			UEBuildModuleCPP BuildModule = ModulesSortedByType[Idx];
-			if (BuildModule.bHasVerse)
+			UEBuildModuleCPP buildModule = modulesSortedByType[idx];
+			if (buildModule.bHasVerse)
 			{
-				GatherVerseDependencies(ModulesSortedByType, ModuleInfoArray, ModuleToIndex, ModuleHasBeenGathered, BuildModule.PublicDependencyModules, ModuleInfo.VersePublicDependencies);
-				GatherVerseDependencies(ModulesSortedByType, ModuleInfoArray, ModuleToIndex, ModuleHasBeenGathered, BuildModule.PrivateDependencyModules, ModuleInfo.VersePrivateDependencies);
+				GatherVerseDependencies(modulesSortedByType, moduleInfoArray, moduleToIndex, moduleHasBeenGathered, buildModule.PublicDependencyModules, moduleInfo.VersePublicDependencies);
+				GatherVerseDependencies(modulesSortedByType, moduleInfoArray, moduleToIndex, moduleHasBeenGathered, buildModule.PrivateDependencyModules, moduleInfo.VersePrivateDependencies);
 			}
-			return ModuleInfo;
+			return moduleInfo;
 		}
 
-		static void GatherVerseDependencies(List<UEBuildModuleCPP> ModulesSortedByType, UHTModuleInfo[] ModuleInfoArray, Dictionary<UEBuildModule, int> ModuleToIndex, BitArray ModuleHasBeenGathered, 
-			List<UEBuildModule>? InDependencies, HashSet<string> OutDependencies)
+		static void GatherVerseDependencies(List<UEBuildModuleCPP> modulesSortedByType, UHTModuleInfo[] moduleInfoArray, Dictionary<UEBuildModule, int> moduleToIndex, BitArray moduleHasBeenGathered, 
+			List<UEBuildModule>? inDependencies, HashSet<string> outDependencies)
 		{
-			if (InDependencies != null)
+			if (inDependencies != null)
 			{
-				foreach (UEBuildModule Dependency in InDependencies)
+				foreach (UEBuildModule dependency in inDependencies)
 				{
-					if (ModuleToIndex.TryGetValue(Dependency, out int GatherIdx))
+					if (moduleToIndex.TryGetValue(dependency, out int gatherIdx))
 					{
-						UHTModuleInfo GatherModuleInfo = GatherVerseDependencies(GatherIdx, ModulesSortedByType, ModuleInfoArray, ModuleToIndex, ModuleHasBeenGathered);
-						if (GatherModuleInfo.HasVerse)
+						UHTModuleInfo gatherModuleInfo = GatherVerseDependencies(gatherIdx, modulesSortedByType, moduleInfoArray, moduleToIndex, moduleHasBeenGathered);
+						if (gatherModuleInfo.HasVerse)
 						{
-							OutDependencies.Add(GatherModuleInfo.VersePackageName);
+							outDependencies.Add(gatherModuleInfo.VersePackageName);
 						}
-						OutDependencies.UnionWith(GatherModuleInfo.VersePublicDependencies); // This is correct, private inherits public
+						outDependencies.UnionWith(gatherModuleInfo.VersePublicDependencies); // This is correct, private inherits public
 					}
 				}
 			}
 		}
 
-		static void CollectModulesOnlyIncluded(HashSet<UEBuildModuleCPP> HandledModules, List<UEBuildModule> IncludedModules, List<UEBuildModuleCPP> OutList)
+		static void CollectModulesOnlyIncluded(HashSet<UEBuildModuleCPP> handledModules, List<UEBuildModule> includedModules, List<UEBuildModuleCPP> outList)
 		{
-			foreach (UEBuildModule pi in IncludedModules)
+			foreach (UEBuildModule pi in includedModules)
 			{
-				if (pi is UEBuildModuleCPP IncludedModule)
+				if (pi is UEBuildModuleCPP includedModule)
 				{
-					if (IncludedModule.bHasUObjects)
+					if (includedModule.bHasUObjects)
 					{
 						continue;
 					}
 
-					if (!HandledModules.Add(IncludedModule))
+					if (!handledModules.Add(includedModule))
 					{
 						continue;
 					}
 
-					OutList.Add(IncludedModule);
+					outList.Add(includedModule);
 
-					if (IncludedModule.PublicIncludePathModules != null)
+					if (includedModule.PublicIncludePathModules != null)
 					{
-						CollectModulesOnlyIncluded(HandledModules, IncludedModule.PublicIncludePathModules, OutList);
+						CollectModulesOnlyIncluded(handledModules, includedModule.PublicIncludePathModules, outList);
 					}
 				}
 			}
 		}
 
-		static void CollectModulesOnlyIncluded(IEnumerable<UEBuildModuleCPP> ModulesToGenerateHeadersFor, List<UEBuildModuleCPP> OutList)
+		static void CollectModulesOnlyIncluded(IEnumerable<UEBuildModuleCPP> modulesToGenerateHeadersFor, List<UEBuildModuleCPP> outList)
 		{
-			HashSet<UEBuildModuleCPP> HandledModules = [];
-			foreach (UEBuildModuleCPP Module in ModulesToGenerateHeadersFor)
+			HashSet<UEBuildModuleCPP> handledModules = [];
+			foreach (UEBuildModuleCPP module in modulesToGenerateHeadersFor)
 			{
-				HandledModules.Add(Module);
+				handledModules.Add(module);
 			}
 
-			foreach (UEBuildModuleCPP Module in ModulesToGenerateHeadersFor)
+			foreach (UEBuildModuleCPP module in modulesToGenerateHeadersFor)
 			{
-				if (Module.PublicIncludePathModules != null)
+				if (module.PublicIncludePathModules != null)
 				{
-					CollectModulesOnlyIncluded(HandledModules, Module.PublicIncludePathModules, OutList);
+					CollectModulesOnlyIncluded(handledModules, module.PublicIncludePathModules, outList);
 				}
-				if (Module.PrivateIncludePathModules != null)
+				if (module.PrivateIncludePathModules != null)
 				{
-					CollectModulesOnlyIncluded(HandledModules, Module.PrivateIncludePathModules, OutList);
+					CollectModulesOnlyIncluded(handledModules, module.PrivateIncludePathModules, outList);
 				}
 			}
 		}
 
-		static void SetupUObjectModuleTest(UHTModuleInfo ModuleInfo, IReadOnlySet<string> ExcludedFolders, SourceFileMetadataCache MetadataCache, ParallelQueue Queue)
+		static void SetupUObjectModuleTest(UHTModuleInfo moduleInfo, IReadOnlySet<string> excludedFolders, SourceFileMetadataCache metadataCache, ParallelQueue queue)
 		{
-			foreach (DirectoryItem ModuleDirectory in ModuleInfo.ModuleDirectories)
+			foreach (DirectoryItem moduleDirectory in moduleInfo.ModuleDirectories)
 			{
-				List<FileItem> HeaderFiles = [];
-				FindHeadersTest(ModuleInfo.ModuleDirectories[0], ModuleDirectory, ExcludedFolders, HeaderFiles, ModuleInfo.bShouldExcludeTestsFolder);
+				List<FileItem> headerFiles = [];
+				FindHeadersTest(moduleInfo.ModuleDirectories[0], moduleDirectory, excludedFolders, headerFiles, moduleInfo.bShouldExcludeTestsFolder);
 
-				foreach (FileItem HeaderFile in HeaderFiles)
+				foreach (FileItem headerFile in headerFiles)
 				{
-					Queue.Enqueue(() => SetupUObjectModuleHeader(ModuleInfo, HeaderFile, MetadataCache, true));
+					queue.Enqueue(() => SetupUObjectModuleHeader(moduleInfo, headerFile, metadataCache, true));
 				}
 			}
 		}
 
-		static void SetupUObjectModule(UHTModuleInfo ModuleInfo, IReadOnlySet<string> ExcludedFolders, SourceFileMetadataCache MetadataCache, ParallelQueue Queue, bool IncludeTestsFolder = false)
+		static void SetupUObjectModule(UHTModuleInfo moduleInfo, IReadOnlySet<string> excludedFolders, SourceFileMetadataCache metadataCache, ParallelQueue queue, bool includeTestsFolder = false)
 		{
-			foreach (DirectoryItem ModuleDirectory in ModuleInfo.ModuleDirectories)
+			foreach (DirectoryItem moduleDirectory in moduleInfo.ModuleDirectories)
 			{
-				List<FileItem> HeaderFiles = [];
-				FindHeaders(ModuleDirectory, ExcludedFolders, HeaderFiles);
+				List<FileItem> headerFiles = [];
+				FindHeaders(moduleDirectory, excludedFolders, headerFiles);
 
-				foreach (FileItem HeaderFile in HeaderFiles)
+				foreach (FileItem headerFile in headerFiles)
 				{
-					Queue.Enqueue(() => SetupUObjectModuleHeader(ModuleInfo, HeaderFile, MetadataCache, IncludeTestsFolder));
+					queue.Enqueue(() => SetupUObjectModuleHeader(moduleInfo, headerFile, metadataCache, includeTestsFolder));
 				}
 			}
 		}
 
-		static void SetupUObjectModuleHeader(UHTModuleInfo ModuleInfo, FileItem HeaderFile, SourceFileMetadataCache MetadataCache, bool IncludeTestsFolder = false)
+		static void SetupUObjectModuleHeader(UHTModuleInfo moduleInfo, FileItem headerFile, SourceFileMetadataCache metadataCache, bool includeTestsFolder = false)
 		{
 			// Check to see if we know anything about this file.  If we have up-to-date cached information about whether it has
 			// UObjects or not, we can skip doing a test here.
-			if (MetadataCache.ContainsReflectionMarkup(HeaderFile))
+			if (metadataCache.ContainsReflectionMarkup(headerFile))
 			{
-				lock (ModuleInfo)
+				lock (moduleInfo)
 				{
 					bool bFoundHeaderLocation = false;
-					foreach (DirectoryItem ModuleDirectory in ModuleInfo.ModuleDirectories)
+					foreach (DirectoryItem moduleDirectory in moduleInfo.ModuleDirectories)
 					{
-						if (HeaderFile.Location.IsUnderDirectory(DirectoryReference.Combine(ModuleDirectory.Location, "Classes")))
+						if (headerFile.Location.IsUnderDirectory(DirectoryReference.Combine(moduleDirectory.Location, "Classes")))
 						{
-							ModuleInfo.PublicUObjectClassesHeaders.Add(HeaderFile);
+							moduleInfo.PublicUObjectClassesHeaders.Add(headerFile);
 							bFoundHeaderLocation = true;
 						}
-						else if (HeaderFile.Location.IsUnderDirectory(DirectoryReference.Combine(ModuleDirectory.Location, "Public")))
+						else if (headerFile.Location.IsUnderDirectory(DirectoryReference.Combine(moduleDirectory.Location, "Public")))
 						{
-							ModuleInfo.PublicUObjectHeaders.Add(HeaderFile);
+							moduleInfo.PublicUObjectHeaders.Add(headerFile);
 							bFoundHeaderLocation = true;
 						}
-						else if (HeaderFile.Location.IsUnderDirectory(DirectoryReference.Combine(ModuleDirectory.Location, "Internal")))
+						else if (headerFile.Location.IsUnderDirectory(DirectoryReference.Combine(moduleDirectory.Location, "Internal")))
 						{
-							ModuleInfo.InternalUObjectHeaders.Add(HeaderFile);
+							moduleInfo.InternalUObjectHeaders.Add(headerFile);
 							bFoundHeaderLocation = true;
 						}
-						else if (HeaderFile.Location.IsUnderDirectory(DirectoryReference.Combine(ModuleDirectory.Location, "Tests")) && !IncludeTestsFolder)
+						else if (headerFile.Location.IsUnderDirectory(DirectoryReference.Combine(moduleDirectory.Location, "Tests")) && !includeTestsFolder)
 						{
-							ModuleInfo.ExcludedUObjectHeaders.Add(HeaderFile);
+							moduleInfo.ExcludedUObjectHeaders.Add(headerFile);
 							bFoundHeaderLocation = true;
 						}
 					}
 					if (!bFoundHeaderLocation)
 					{
-						ModuleInfo.PrivateUObjectHeaders.Add(HeaderFile);
+						moduleInfo.PrivateUObjectHeaders.Add(headerFile);
 					}
 				}
 			}
 		}
 
-		private static FileInfo GetInitGenCppFileInfo(string ModuleName, string ModuleGeneratedCodeDirectory) =>
-			new(Path.Combine(ModuleGeneratedCodeDirectory, ModuleName + ".init.gen.cpp"));
+		private static FileInfo GetInitGenCppFileInfo(string moduleName, string moduleGeneratedCodeDirectory) =>
+			new(Path.Combine(moduleGeneratedCodeDirectory, moduleName + ".init.gen.cpp"));
 
 		/// <summary>
 		/// Gets the timestamp of CoreUObject.gen.cpp file.
 		/// </summary>
 		/// <returns>Last write time of CoreUObject.gen.cpp or DateTime.MaxValue if it doesn't exist.</returns>
-		private static DateTime GetCoreGeneratedTimestampUtc(string ModuleName, string ModuleGeneratedCodeDirectory)
+		private static DateTime GetCoreGeneratedTimestampUtc(string moduleName, string moduleGeneratedCodeDirectory)
 		{
 			// In Installed Builds, we don't check the timestamps on engine headers.  Default to a very old date.
 			if (Unreal.IsEngineInstalled())
@@ -934,10 +934,10 @@ namespace UnrealBuildTool
 			}
 
 			// Otherwise look for CoreUObject.init.gen.cpp
-			FileInfo CoreGeneratedFileInfo = GetInitGenCppFileInfo(ModuleName, ModuleGeneratedCodeDirectory);
-			if (CoreGeneratedFileInfo.Exists)
+			FileInfo coreGeneratedFileInfo = GetInitGenCppFileInfo(moduleName, moduleGeneratedCodeDirectory);
+			if (coreGeneratedFileInfo.Exists)
 			{
-				return CoreGeneratedFileInfo.LastWriteTimeUtc;
+				return coreGeneratedFileInfo.LastWriteTimeUtc;
 			}
 
 			// Doesn't exist, so use a 'newer that everything' date to force rebuild headers.
@@ -956,56 +956,56 @@ namespace UnrealBuildTool
 				return DateTime.MinValue;
 			}
 
-			string EngineVersionHeaderPath = Path.Combine(Unreal.EngineSourceDirectory.FullName, "Runtime", "Launch", "Resources", "Version.h");
-			FileInfo EngineVersionHeaderFileInfo = new(EngineVersionHeaderPath);
-			if (EngineVersionHeaderFileInfo.Exists)
+			string engineVersionHeaderPath = Path.Combine(Unreal.EngineSourceDirectory.FullName, "Runtime", "Launch", "Resources", "Version.h");
+			FileInfo engineVersionHeaderFileInfo = new(engineVersionHeaderPath);
+			if (engineVersionHeaderFileInfo.Exists)
 			{
-				return EngineVersionHeaderFileInfo.LastWriteTimeUtc;
+				return engineVersionHeaderFileInfo.LastWriteTimeUtc;
 			}
 
 			// The Version.h header doesn't exist somehow (maybe it was moved).
-			throw new BuildException("Could not find engine version header, expected: {0}", EngineVersionHeaderPath);
+			throw new BuildException("Could not find engine version header, expected: {0}", engineVersionHeaderPath);
 		}
 
 		/// <summary>
 		/// Checks the class header files and determines if generated UObject code files are out of date in comparison.
 		/// </summary>
 		/// <param name="timestampsFile">Modules that we generate headers for</param>
-		/// <param name="UObjectModules">Modules that we generate headers for</param>
-		/// <param name="HeaderToolTimestampUtc">Timestamp for UHT</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="uobjectModules">Modules that we generate headers for</param>
+		/// <param name="headerToolTimestampUtc">Timestamp for UHT</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>True if the code files are out of date</returns>
-		private static bool AreGeneratedCodeFilesOutOfDate(TimestampsFile timestampsFile, List<UHTModuleInfo> UObjectModules, DateTime HeaderToolTimestampUtc, ILogger Logger)
+		private static bool AreGeneratedCodeFilesOutOfDate(TimestampsFile timestampsFile, List<UHTModuleInfo> uobjectModules, DateTime headerToolTimestampUtc, ILogger logger)
 		{
 			// Get CoreUObject.init.gen.cpp timestamp.  If the source files are older than the CoreUObject generated code, we'll
 			// need to regenerate code for the module
-			DateTime? CoreGeneratedTimestampUtc = null;
+			DateTime? coreGeneratedTimestampUtc = null;
 			{
 				// Find the CoreUObject module
-				foreach (UHTModuleInfo Module in UObjectModules)
+				foreach (UHTModuleInfo module in uobjectModules)
 				{
-					if (Module.ModuleName.Equals("CoreUObject", StringComparison.OrdinalIgnoreCase))
+					if (module.ModuleName.Equals("CoreUObject", StringComparison.OrdinalIgnoreCase))
 					{
-						CoreGeneratedTimestampUtc = GetCoreGeneratedTimestampUtc(Module.ModuleName, Module.GeneratedCodeDirectory.FullName);
+						coreGeneratedTimestampUtc = GetCoreGeneratedTimestampUtc(module.ModuleName, module.GeneratedCodeDirectory.FullName);
 						break;
 					}
 				}
-				if (CoreGeneratedTimestampUtc == null)
+				if (coreGeneratedTimestampUtc == null)
 				{
 					throw new BuildException("Could not find CoreUObject in list of all UObjectModules");
 				}
 			}
 
 			// Load timestamps file
-			timestampsFile.Load(Logger);
+			timestampsFile.Load(logger);
 
 			// Also get the Version.h timestamp.  If it is newer than the last UHT run, it could affect preprocessor conditionals
 			// that check for the engine version
-			DateTime EngineVersionHeaderTimestampUtc = GetEngineVersionHeaderTimestampUtc();
+			DateTime engineVersionHeaderTimestampUtc = GetEngineVersionHeaderTimestampUtc();
 
 			int invalidCounter = 0;
 
-			Parallel2.ForEach(UObjectModules, Module =>
+			Parallel2.ForEach(uobjectModules, module =>
 			{
 				if (invalidCounter != 0)
 				{
@@ -1013,105 +1013,105 @@ namespace UnrealBuildTool
 				}
 
 				// If we're using a precompiled engine, skip checking timestamps for modules that are under the engine directory
-				if (Module.bIsReadOnly)
+				if (module.bIsReadOnly)
 				{
 					return;
 				}
 
 				// Make sure we have an existing init.gen.cpp for generated code. If not, then we definitely need to generate code.
 				// We can't check the generated code directory for existence as this is now pre-created in PrepopulateDirectoryCache.
-				FileInfo GenCppFileInfo = GetInitGenCppFileInfo(Module.ModuleName, Module.GeneratedCodeDirectory.FullName);
-				if (!GenCppFileInfo.Exists)
+				FileInfo genCppFileInfo = GetInitGenCppFileInfo(module.ModuleName, module.GeneratedCodeDirectory.FullName);
+				if (!genCppFileInfo.Exists)
 				{
 					// Generated code directory is missing entirely!
 					if (Interlocked.Increment(ref invalidCounter) == 1)
 					{
-						Logger.LogDebug("UnrealHeaderTool needs to run because no generated code directory was found for module {ModuleName}", Module.ModuleName);
+						logger.LogDebug("UnrealHeaderTool needs to run because no generated code directory was found for module {ModuleName}", module.ModuleName);
 					}
 					return;
 				}
 
-				if (!timestampsFile.GetModuleInfo(Module.ModuleName, out UInt128 moduleOldHash, out long moduleLastUpdateUtc))
+				if (!timestampsFile.GetModuleInfo(module.ModuleName, out UInt128 moduleOldHash, out long moduleLastUpdateUtc))
 				{
 					if (Interlocked.Increment(ref invalidCounter) == 1)
 					{
-						Logger.LogDebug("UnrealHeaderTool needs to run because module {ModuleName} was not found in timestamps file", Module.ModuleName);
+						logger.LogDebug("UnrealHeaderTool needs to run because module {ModuleName} was not found in timestamps file", module.ModuleName);
 					}
 					return;
 				}
 
 				// Make sure the last UHT run completed after UnrealHeaderTool.exe was compiled last, and after the CoreUObject headers were touched last.
-				DateTime SavedTimestampUtc = new(moduleLastUpdateUtc);
-				if (HeaderToolTimestampUtc > SavedTimestampUtc)
+				DateTime savedTimestampUtc = new(moduleLastUpdateUtc);
+				if (headerToolTimestampUtc > savedTimestampUtc)
 				{
 					// Generated code is older than UnrealHeaderTool.exe.  Out of date!
 					if (Interlocked.Increment(ref invalidCounter) == 1)
 					{
-						Logger.LogDebug("UnrealHeaderTool needs to run because UnrealHeaderTool timestamp ({Time}) is later than timestamp for module {ModuleName} ({ModuleTime})", HeaderToolTimestampUtc.ToLocalTime(), Module.ModuleName, SavedTimestampUtc.ToLocalTime());
+						logger.LogDebug("UnrealHeaderTool needs to run because UnrealHeaderTool timestamp ({Time}) is later than timestamp for module {ModuleName} ({ModuleTime})", headerToolTimestampUtc.ToLocalTime(), module.ModuleName, savedTimestampUtc.ToLocalTime());
 					}
 					return;
 				}
-				if (CoreGeneratedTimestampUtc > SavedTimestampUtc)
+				if (coreGeneratedTimestampUtc > savedTimestampUtc)
 				{
 					// Generated code is older than CoreUObject headers.  Out of date!
 					if (Interlocked.Increment(ref invalidCounter) == 1)
 					{
-						Logger.LogDebug("UnrealHeaderTool needs to run because CoreUObject timestamp ({Time}) is newer than timestamp for module {ModuleName} ({ModuleTime})", CoreGeneratedTimestampUtc.Value.ToLocalTime(), Module.ModuleName, SavedTimestampUtc.ToLocalTime());
+						logger.LogDebug("UnrealHeaderTool needs to run because CoreUObject timestamp ({Time}) is newer than timestamp for module {ModuleName} ({ModuleTime})", coreGeneratedTimestampUtc.Value.ToLocalTime(), module.ModuleName, savedTimestampUtc.ToLocalTime());
 					}
 					return;
 				}
-				if (EngineVersionHeaderTimestampUtc > SavedTimestampUtc)
+				if (engineVersionHeaderTimestampUtc > savedTimestampUtc)
 				{
 					// Generated code is older than engine version header.  Out of date!
 					if (Interlocked.Increment(ref invalidCounter) == 1)
 					{
-						Logger.LogDebug("UnrealHeaderTool needs to run because engine version header timestamp ({Time}) is newer than timestamp for module {ModuleName} ({ModuleTime})", EngineVersionHeaderTimestampUtc.ToLocalTime(), Module.ModuleName, SavedTimestampUtc.ToLocalTime());
+						logger.LogDebug("UnrealHeaderTool needs to run because engine version header timestamp ({Time}) is newer than timestamp for module {ModuleName} ({ModuleTime})", engineVersionHeaderTimestampUtc.ToLocalTime(), module.ModuleName, savedTimestampUtc.ToLocalTime());
 					}
 					return;
 				}
 
 				// Has the .build.cs file changed since we last generated headers successfully?
-				FileInfo ModuleRulesFile = new(Module.ModuleRulesFile.FullName);
-				if (!ModuleRulesFile.Exists || ModuleRulesFile.LastWriteTimeUtc > SavedTimestampUtc)
+				FileInfo moduleRulesFile = new(module.ModuleRulesFile.FullName);
+				if (!moduleRulesFile.Exists || moduleRulesFile.LastWriteTimeUtc > savedTimestampUtc)
 				{
 					if (Interlocked.Increment(ref invalidCounter) == 1)
 					{
-						Logger.LogDebug("UnrealHeaderTool needs to run because SavedTimestamp is older than the rules file ({ModuleModuleRulesFile}) for module {ModuleModuleName}", Module.ModuleRulesFile, Module.ModuleName);
+						logger.LogDebug("UnrealHeaderTool needs to run because SavedTimestamp is older than the rules file ({ModuleModuleRulesFile}) for module {ModuleModuleName}", module.ModuleRulesFile, module.ModuleName);
 					}
 					return;
 				}
 
-				UInt128 moduleHash = CalculateHash(Module);
+				UInt128 moduleHash = CalculateHash(module);
 
 				if (moduleHash != moduleOldHash)
 				{
 					if (Interlocked.Increment(ref invalidCounter) == 1)
 					{
-						Logger.LogDebug("UnrealHeaderTool needs to run because module {ModuleName} had different hash than what was found in timestamps file", Module.ModuleName);
+						logger.LogDebug("UnrealHeaderTool needs to run because module {ModuleName} had different hash than what was found in timestamps file", module.ModuleName);
 					}
 					return;
 				}
 
 				// Iterate over our UObjects headers and figure out if any of them have changed
-				List <FileItem> AllUObjectHeaders =
+				List <FileItem> allUObjectHeaders =
 				[
-					.. Module.PublicUObjectClassesHeaders,
-					.. Module.PublicUObjectHeaders,
-					.. Module.InternalUObjectHeaders,
-					.. Module.PrivateUObjectHeaders,
-					.. Module.VerseFiles,
+					.. module.PublicUObjectClassesHeaders,
+					.. module.PublicUObjectHeaders,
+					.. module.InternalUObjectHeaders,
+					.. module.PrivateUObjectHeaders,
+					.. module.VerseFiles,
 				];
 
-				foreach (FileItem HeaderFile in AllUObjectHeaders)
+				foreach (FileItem headerFile in allUObjectHeaders)
 				{
-					DateTime HeaderFileTimestampUtc = HeaderFile.LastWriteTimeUtc;
+					DateTime headerFileTimestampUtc = headerFile.LastWriteTimeUtc;
 
 					// Has the source header changed since we last generated headers successfully?
-					if (HeaderFileTimestampUtc > SavedTimestampUtc)
+					if (headerFileTimestampUtc > savedTimestampUtc)
 					{
 						if (Interlocked.Increment(ref invalidCounter) == 1)
 						{
-							Logger.LogDebug("UnrealHeaderTool needs to run because SavedTimestamp is older than HeaderFileTimestamp ({HeaderFileAbsolutePath}) for module {ModuleModuleName}", HeaderFile.AbsolutePath, Module.ModuleName);
+							logger.LogDebug("UnrealHeaderTool needs to run because SavedTimestamp is older than HeaderFileTimestamp ({HeaderFileAbsolutePath}) for module {ModuleModuleName}", headerFile.AbsolutePath, module.ModuleName);
 						}
 						return;
 					}
@@ -1124,24 +1124,24 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determines if any external dependencies for generated code is out of date
 		/// </summary>
-		/// <param name="ExternalDependenciesFile">Path to the external dependencies file</param>
+		/// <param name="externalDependenciesFile">Path to the external dependencies file</param>
 		/// <returns>True if any external dependencies are out of date</returns>
-		private static bool AreExternalDependenciesOutOfDate(FileReference ExternalDependenciesFile)
+		private static bool AreExternalDependenciesOutOfDate(FileReference externalDependenciesFile)
 		{
-			if (!FileReference.Exists(ExternalDependenciesFile))
+			if (!FileReference.Exists(externalDependenciesFile))
 			{
 				return true;
 			}
 
-			DateTime LastWriteTime = File.GetLastWriteTimeUtc(ExternalDependenciesFile.FullName);
+			DateTime lastWriteTime = File.GetLastWriteTimeUtc(externalDependenciesFile.FullName);
 
-			string[] Lines = File.ReadAllLines(ExternalDependenciesFile.FullName);
-			foreach (string Line in Lines)
+			string[] lines = File.ReadAllLines(externalDependenciesFile.FullName);
+			foreach (string line in lines)
 			{
-				string ExternalDependencyFile = Line.Trim();
-				if (ExternalDependencyFile.Length > 0)
+				string externalDependencyFile = line.Trim();
+				if (externalDependencyFile.Length > 0)
 				{
-					if (!File.Exists(ExternalDependencyFile) || File.GetLastWriteTimeUtc(ExternalDependencyFile) > LastWriteTime)
+					if (!File.Exists(externalDependencyFile) || File.GetLastWriteTimeUtc(externalDependencyFile) > lastWriteTime)
 					{
 						return true;
 					}
@@ -1154,128 +1154,128 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Return the file reference for the UHT manifest file
 		/// </summary>
-		/// <param name="Makefile">Input makefile</param>
-		/// <param name="TargetName">Name of the target</param>
+		/// <param name="makefile">Input makefile</param>
+		/// <param name="targetName">Name of the target</param>
 		/// <returns>Manifest file name</returns>
-		public static FileReference GetUHTModuleInfoFileName(TargetMakefile Makefile, string TargetName)
+		public static FileReference GetUHTModuleInfoFileName(TargetMakefile makefile, string targetName)
 		{
-			return FileReference.Combine(Makefile.ProjectIntermediateDirectoryNoArch.ParentDirectory!, TargetName + ".uhtmanifest");
+			return FileReference.Combine(makefile.ProjectIntermediateDirectoryNoArch.ParentDirectory!, targetName + ".uhtmanifest");
 		}
 
 		/// <summary>
 		/// Return the file reference for an intermediate file containing the UHT settings last used to build a given target
 		/// </summary>
-		/// <param name="Makefile">Input makefile</param>
-		/// <param name="TargetName">Name of the target</param>
+		/// <param name="makefile">Input makefile</param>
+		/// <param name="targetName">Name of the target</param>
 		/// <returns>Manifest file name</returns>
-		public static FileReference GetUHTSettingsFileName(TargetMakefile Makefile, string TargetName)
+		public static FileReference GetUHTSettingsFileName(TargetMakefile makefile, string targetName)
 		{
-			return FileReference.Combine(Makefile.ProjectIntermediateDirectoryNoArch.ParentDirectory!, TargetName + ".uhtsettings");
+			return FileReference.Combine(makefile.ProjectIntermediateDirectoryNoArch.ParentDirectory!, targetName + ".uhtsettings");
 		}
 
 		/// <summary>
 		/// Return the file reference for the UHT deps file
 		/// </summary>
-		/// <param name="ModuleInfoFileName">Manifest info file name</param>
+		/// <param name="moduleInfoFileName">Manifest info file name</param>
 		/// <returns>UHT dependency file name</returns>
-		public static FileReference GetUHTDepsFileName(FileReference ModuleInfoFileName)
+		public static FileReference GetUHTDepsFileName(FileReference moduleInfoFileName)
 		{
-			return ModuleInfoFileName.ChangeExtension(".deps");
+			return moduleInfoFileName.ChangeExtension(".deps");
 		}
 
 		/// <summary>
 		/// Convert the makefile to a UHTManifest object
 		/// </summary>
-		/// <param name="Makefile">Input makefile</param>
-		/// <param name="TargetName">Name of the target</param>
-		/// <param name="DepsFileName">Name of the dependencies file.</param>
+		/// <param name="makefile">Input makefile</param>
+		/// <param name="targetName">Name of the target</param>
+		/// <param name="depsFileName">Name of the dependencies file.</param>
 		/// <returns>Output UHT manifest</returns>
-		public static UHTManifest CreateUHTManifest(TargetMakefile Makefile, string TargetName, FileReference DepsFileName)
+		public static UHTManifest CreateUHTManifest(TargetMakefile makefile, string targetName, FileReference depsFileName)
 		{
-			List<UHTManifest.Module> Modules = [];
-			foreach (UHTModuleInfo UObjectModule in Makefile.UObjectModules)
+			List<UHTManifest.Module> modules = [];
+			foreach (UHTModuleInfo uobjectModule in makefile.UObjectModules)
 			{
-				List<string> VerseDependencies = [.. UObjectModule.VersePublicDependencies.Union(UObjectModule.VersePrivateDependencies)];
-				VerseDependencies.Sort(StringComparer.Ordinal);
+				List<string> verseDependencies = [.. uobjectModule.VersePublicDependencies.Union(uobjectModule.VersePrivateDependencies)];
+				verseDependencies.Sort(StringComparer.Ordinal);
 
-				Modules.Add(
+				modules.Add(
 					new UHTManifest.Module
 					{
-						Name = UObjectModule.ModuleName,
-						ModuleType = (UHTModuleType)Enum.Parse(typeof(UHTModuleType), UObjectModule.ModuleType),
-						OverrideModuleType = (EPackageOverrideType)Enum.Parse(typeof(EPackageOverrideType), UObjectModule.OverrideModuleType),
-						BaseDirectory = UObjectModule.ModuleDirectories[0].FullName,
-						IncludePaths = [.. UObjectModule.ModuleIncludePaths.Select(IncludePath => IncludePath.FullName)],
-						OutputDirectory = Path.GetDirectoryName(UObjectModule.GeneratedCPPFilenameBase)!,
-						ClassesHeaders = [.. UObjectModule.PublicUObjectClassesHeaders.Select((Header) => Header.AbsolutePath)],
-						PublicHeaders = [.. UObjectModule.PublicUObjectHeaders.Select((Header) => Header.AbsolutePath)],
-						InternalHeaders = [.. UObjectModule.InternalUObjectHeaders.Select((Header) => Header.AbsolutePath)],
-						PrivateHeaders = [.. UObjectModule.PrivateUObjectHeaders.Select((Header) => Header.AbsolutePath)],
-						ModuleDependencies = [.. UObjectModule.ModuleDependencies ],
-						PublicDefines = UObjectModule.PublicDefines,
-						GeneratedCPPFilenameBase = UObjectModule.GeneratedCPPFilenameBase,
-						SaveExportedHeaders = !UObjectModule.bIsReadOnly,
-						GeneratedCodeVersion = UObjectModule.GeneratedCodeVersion,
-						VersePath = UObjectModule.VersePath,
-						VerseModulePublicName = UObjectModule.VerseModulePublicName,
-						VerseScope = (UHTVerseScope)Enum.Parse(typeof(UHTVerseScope), UObjectModule.VerseScope.ToString()),
-						HasVerse = UObjectModule.HasVerse,
-						VerseMountPoint = UObjectModule.VerseMountPoint,
-						VersePackageName = UObjectModule.VersePackageName,
-						VerseDirectoryPath = UObjectModule.VerseDirectoryPath,
-						VerseDependencies = VerseDependencies,
-						VerseFiles = [.. UObjectModule.VerseFiles.Select((File) => File.AbsolutePath)],
-						VerseEnableVNI = UObjectModule.VerseEnableVNI,
-						AlwaysExportStructs = UObjectModule.AlwaysExportStructs,
-						AlwaysExportEnums = UObjectModule.AlwaysExportEnums,
-						AllowUETypesInNamespaces = UObjectModule.AllowUETypesInNamespaces,
-						MinimizeGeneratedIncludes = UObjectModule.MinimizeGeneratedIncludes,
-						ForcePreserveMetaDataInShippingEditor = UObjectModule.ForcePreserveMetaDataInShippingEditor,
+						Name = uobjectModule.ModuleName,
+						ModuleType = (UHTModuleType)Enum.Parse(typeof(UHTModuleType), uobjectModule.ModuleType),
+						OverrideModuleType = (EPackageOverrideType)Enum.Parse(typeof(EPackageOverrideType), uobjectModule.OverrideModuleType),
+						BaseDirectory = uobjectModule.ModuleDirectories[0].FullName,
+						IncludePaths = [.. uobjectModule.ModuleIncludePaths.Select(includePath => includePath.FullName)],
+						OutputDirectory = Path.GetDirectoryName(uobjectModule.GeneratedCPPFilenameBase)!,
+						ClassesHeaders = [.. uobjectModule.PublicUObjectClassesHeaders.Select((header) => header.AbsolutePath)],
+						PublicHeaders = [.. uobjectModule.PublicUObjectHeaders.Select((header) => header.AbsolutePath)],
+						InternalHeaders = [.. uobjectModule.InternalUObjectHeaders.Select((header) => header.AbsolutePath)],
+						PrivateHeaders = [.. uobjectModule.PrivateUObjectHeaders.Select((header) => header.AbsolutePath)],
+						ModuleDependencies = [.. uobjectModule.ModuleDependencies ],
+						PublicDefines = uobjectModule.PublicDefines,
+						GeneratedCPPFilenameBase = uobjectModule.GeneratedCPPFilenameBase,
+						SaveExportedHeaders = !uobjectModule.bIsReadOnly,
+						GeneratedCodeVersion = uobjectModule.GeneratedCodeVersion,
+						VersePath = uobjectModule.VersePath,
+						VerseModulePublicName = uobjectModule.VerseModulePublicName,
+						VerseScope = (UHTVerseScope)Enum.Parse(typeof(UHTVerseScope), uobjectModule.VerseScope.ToString()),
+						HasVerse = uobjectModule.HasVerse,
+						VerseMountPoint = uobjectModule.VerseMountPoint,
+						VersePackageName = uobjectModule.VersePackageName,
+						VerseDirectoryPath = uobjectModule.VerseDirectoryPath,
+						VerseDependencies = verseDependencies,
+						VerseFiles = [.. uobjectModule.VerseFiles.Select((file) => file.AbsolutePath)],
+						VerseEnableVNI = uobjectModule.VerseEnableVNI,
+						AlwaysExportStructs = uobjectModule.AlwaysExportStructs,
+						AlwaysExportEnums = uobjectModule.AlwaysExportEnums,
+						AllowUETypesInNamespaces = uobjectModule.AllowUETypesInNamespaces,
+						MinimizeGeneratedIncludes = uobjectModule.MinimizeGeneratedIncludes,
+						ForcePreserveMetaDataInShippingEditor = uobjectModule.ForcePreserveMetaDataInShippingEditor,
 					});
 			}
 
-			List<string> UhtPlugins = [];
-			if (Makefile.EnabledUhtPlugins != null)
+			List<string> uhtPlugins = [];
+			if (makefile.EnabledUhtPlugins != null)
 			{
-				foreach (FileReference UhtPlugin in Makefile.EnabledUhtPlugins)
+				foreach (FileReference uhtPlugin in makefile.EnabledUhtPlugins)
 				{
-					UhtPlugins.Add(UhtPlugin.FullName);
+					uhtPlugins.Add(uhtPlugin.FullName);
 				}
 			}
 
-			UHTManifest Manifest = new()
+			UHTManifest manifest = new()
 			{
-				TargetName = TargetName,
-				IsGameTarget = Makefile.TargetType != TargetType.Program,
+				TargetName = targetName,
+				IsGameTarget = makefile.TargetType != TargetType.Program,
 				RootLocalPath = Unreal.RootDirectory.FullName,
-				ExternalDependenciesFile = DepsFileName.FullName,
-				TargetSettings = Makefile.UHTTargetSettings,
-				Modules = Modules,
-				UhtPlugins = UhtPlugins,
+				ExternalDependenciesFile = depsFileName.FullName,
+				TargetSettings = makefile.UHTTargetSettings,
+				Modules = modules,
+				UhtPlugins = uhtPlugins,
 			};
 
-			return Manifest;
+			return manifest;
 		}
 
 		/// <summary>
 		/// Write the manifest to disk
 		/// </summary>
-		/// <param name="Makefile">Input makefile</param>
-		/// <param name="TargetName">Name of the target</param>
-		/// <param name="ModuleInfoFileName">Destination file name.  If not supplied, it will be generated.</param>
-		/// <param name="DepsFileName">Name of the dependencies file.  If not supplied, it will be generated.</param>
-		public static void WriteUHTManifest(TargetMakefile Makefile, string TargetName, FileReference ModuleInfoFileName, FileReference DepsFileName)
+		/// <param name="makefile">Input makefile</param>
+		/// <param name="targetName">Name of the target</param>
+		/// <param name="moduleInfoFileName">Destination file name.  If not supplied, it will be generated.</param>
+		/// <param name="depsFileName">Name of the dependencies file.  If not supplied, it will be generated.</param>
+		public static void WriteUHTManifest(TargetMakefile makefile, string targetName, FileReference moduleInfoFileName, FileReference depsFileName)
 		{
 			// @todo ubtmake: Optimization: Ideally we could avoid having to generate this data in the case where UHT doesn't even need to run!  Can't we use the existing copy?  (see below use of Manifest)
-			UHTManifest Manifest = CreateUHTManifest(Makefile, TargetName, DepsFileName);
-			Directory.CreateDirectory(ModuleInfoFileName.Directory.FullName);
+			UHTManifest manifest = CreateUHTManifest(makefile, targetName, depsFileName);
+			Directory.CreateDirectory(moduleInfoFileName.Directory.FullName);
 
 			int retry = 0;
 			while (true)
 			{
 				try
 				{
-					System.IO.File.WriteAllText(ModuleInfoFileName.FullName, JsonSerializer.Serialize(Manifest, new JsonSerializerOptions { WriteIndented = true }));
+					System.IO.File.WriteAllText(moduleInfoFileName.FullName, JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
 					break;
 				}
 				catch (IOException) // I have no idea what could cause this. Something is holding on to the file but I can't see what. and it goes away when waiting a little bit
@@ -1420,48 +1420,48 @@ namespace UnrealBuildTool
 		/// Builds and runs the header tool and touches the header directories.
 		/// Performs any early outs if headers need no changes, given the UObject modules, tool path, game name, and configuration
 		/// </summary>
-		public static (Task run, Task timestamp) ExecuteHeaderToolIfNecessary(BuildConfiguration BuildConfiguration, FileReference? ProjectFile, TargetMakefile Makefile, string TargetName, ILogger Logger)
+		public static (Task run, Task timestamp) ExecuteHeaderToolIfNecessary(BuildConfiguration buildConfiguration, FileReference? projectFile, TargetMakefile makefile, string targetName, ILogger logger)
 		{
 			bool runTimestamp = false;
 
-			TimestampsFile timestampsFile = new(FileReference.Combine(Makefile.ProjectIntermediateDirectoryNoArch.ParentDirectory!, TargetName + ".uhttimestamps"));
+			TimestampsFile timestampsFile = new(FileReference.Combine(makefile.ProjectIntermediateDirectoryNoArch.ParentDirectory!, targetName + ".uhttimestamps"));
 
 			Task runTask = new(() =>
 			{
-				if (ProgressWriter.bWriteMarkup)
+				if (ProgressWriter.s_bWriteMarkup)
 				{
-					Logger.LogInformation("@progress push 5%");
+					logger.LogInformation("@progress push 5%");
 				}
-				using (ProgressWriter Progress = new("Generating code...", false, Logger))
+				using (ProgressWriter progress = new("Generating code...", false, logger))
 				{
 					using TelemetrySpan uhtManifestScope = UbtTracer.StartActiveSpan("UHTManifest");
 
-					string RootLocalPath = Unreal.RootDirectory.FullName;
+					string rootLocalPath = Unreal.RootDirectory.FullName;
 
 					// Get the path to the assemblies we care about
-					string UhtAssemblyPath = typeof(UhtSession).Assembly.Location;
+					string uhtAssemblyPath = typeof(UhtSession).Assembly.Location;
 
 					// Get a composite date/time for critical assemblies being used
-					DateTime CompositeTimestamp = UhtUtilities.GetLatestAssemblyDateTime(Makefile.EnabledUhtPlugins?.Select(x => x.FullName));
+					DateTime compositeTimestamp = UhtUtilities.GetLatestAssemblyDateTime(makefile.EnabledUhtPlugins?.Select(x => x.FullName));
 
 					bool bUHTNeedsToRun = false;
 
 					// Check explicit settings passed to UHT - this info is also saved in the manifest but we load just the settings here
-					FileReference UHTSettingsFileName = GetUHTSettingsFileName(Makefile, TargetName);
-					if (!FileReference.Exists(UHTSettingsFileName))
+					FileReference uhtSettingsFileName = GetUHTSettingsFileName(makefile, targetName);
+					if (!FileReference.Exists(uhtSettingsFileName))
 					{
 						bUHTNeedsToRun = true;
 					}
 					else
 					{
-						using (BinaryArchiveReader reader = new(UHTSettingsFileName))
+						using (BinaryArchiveReader reader = new(uhtSettingsFileName))
 						{
 							// Note that even if default/omitted values cause the settings to compare equal here, the UHT module version check below 
 							// will ensure that we rerun UHT when new properties are added to UHTTargetSettings
 							try
 							{
 								UHTTargetSettings settings = new(reader);
-								if (settings != Makefile.UHTTargetSettings)
+								if (settings != makefile.UHTTargetSettings)
 								{
 									bUHTNeedsToRun = true;
 								}
@@ -1474,142 +1474,142 @@ namespace UnrealBuildTool
 					}
 
 					// ensure the headers are up to date
-					if (BuildConfiguration.ForceHeaderGeneration)
+					if (buildConfiguration.ForceHeaderGeneration)
 					{
 						bUHTNeedsToRun = true;
 					}
-					else if (!bUHTNeedsToRun && AreGeneratedCodeFilesOutOfDate(timestampsFile, Makefile.UObjectModules, CompositeTimestamp, Logger))
+					else if (!bUHTNeedsToRun && AreGeneratedCodeFilesOutOfDate(timestampsFile, makefile.UObjectModules, compositeTimestamp, logger))
 					{
 						bUHTNeedsToRun = true;
 					}
 
 					// Check we're not using a different version of UHT
-					FileReference ModuleInfoFileName = GetUHTModuleInfoFileName(Makefile, TargetName);
-					FileReference ToolInfoFile = ModuleInfoFileName.ChangeExtension(".uhtpath");
+					FileReference moduleInfoFileName = GetUHTModuleInfoFileName(makefile, targetName);
+					FileReference toolInfoFile = moduleInfoFileName.ChangeExtension(".uhtpath");
 					if (!bUHTNeedsToRun)
 					{
-						if (!FileReference.Exists(ToolInfoFile))
+						if (!FileReference.Exists(toolInfoFile))
 						{
 							bUHTNeedsToRun = true;
 						}
-						else if (FileReference.ReadAllText(ToolInfoFile) != UhtAssemblyPath)
+						else if (FileReference.ReadAllText(toolInfoFile) != uhtAssemblyPath)
 						{
 							bUHTNeedsToRun = true;
 						}
 					}
 
 					// Get the file containing dependencies for the generated code
-					FileReference ExternalDependenciesFile = GetUHTDepsFileName(ModuleInfoFileName);
-					if (AreExternalDependenciesOutOfDate(ExternalDependenciesFile))
+					FileReference externalDependenciesFile = GetUHTDepsFileName(moduleInfoFileName);
+					if (AreExternalDependenciesOutOfDate(externalDependenciesFile))
 					{
 						bUHTNeedsToRun = true;
 					}
 
 					if (bUHTNeedsToRun)
 					{
-						Progress.Write(1, 3);
+						progress.Write(1, 3);
 
-						WriteUHTManifest(Makefile, TargetName, ModuleInfoFileName, ExternalDependenciesFile);
-						string ActualTargetName = String.IsNullOrEmpty(TargetName) ? "UE" : TargetName;
-						Logger.LogDebug("Parsing headers for {ActualTargetName}", ActualTargetName);
+						WriteUHTManifest(makefile, targetName, moduleInfoFileName, externalDependenciesFile);
+						string actualTargetName = String.IsNullOrEmpty(targetName) ? "UE" : targetName;
+						logger.LogDebug("Parsing headers for {ActualTargetName}", actualTargetName);
 
 						// Generate the command line
-						List<string> CmdArgs = [
-							(ProjectFile != null) ? ProjectFile.FullName : TargetName,
-							ModuleInfoFileName.FullName,
+						List<string> cmdArgs = [
+							(projectFile != null) ? projectFile.FullName : targetName,
+							moduleInfoFileName.FullName,
 							"-WarningsAsErrors",
 						];
 
 						if (Unreal.IsEngineInstalled())
 						{
-							CmdArgs.Add("-installed");
+							cmdArgs.Add("-installed");
 						}
 
-						if (BuildConfiguration.FailIfGeneratedCodeChanges)
+						if (buildConfiguration.FailIfGeneratedCodeChanges)
 						{
-							CmdArgs.Add("-FailIfGeneratedCodeChanges");
+							cmdArgs.Add("-FailIfGeneratedCodeChanges");
 						}
 
-						if (Makefile.UHTAdditionalArguments != null)
+						if (makefile.UHTAdditionalArguments != null)
 						{
-							foreach (string Arg in Makefile.UHTAdditionalArguments)
+							foreach (string arg in makefile.UHTAdditionalArguments)
 							{
-								if (Arg[0] == '"' && Arg[^1] == '"')
+								if (arg[0] == '"' && arg[^1] == '"')
 								{
-									CmdArgs.Add(Arg[1..^1]);
+									cmdArgs.Add(arg[1..^1]);
 								}
 								else
 								{
-									CmdArgs.Add(Arg);
+									cmdArgs.Add(arg);
 								}
 							}
 						}
-						CommandLineArguments Arguments = new([.. CmdArgs]);
+						CommandLineArguments arguments = new([.. cmdArgs]);
 
-						StringBuilder CmdLine = new();
-						foreach (string Arg in CmdArgs)
+						StringBuilder cmdLine = new();
+						foreach (string arg in cmdArgs)
 						{
-							CmdLine.AppendArgument(Arg);
+							cmdLine.AppendArgument(arg);
 						}
 
 						uhtManifestScope.End();
 
-						Logger.LogDebug("  Running Internal UnrealHeaderTool {CmdLine}", CmdLine);
+						logger.LogDebug("  Running Internal UnrealHeaderTool {CmdLine}", cmdLine);
 
 						// Run UHT
-						TelemetrySpan Timer = UbtTracer.StartActiveSpan("Executing UnrealHeaderTool");
-						UnrealHeaderToolMode UHTTool = new();
+						TelemetrySpan timer = UbtTracer.StartActiveSpan("Executing UnrealHeaderTool");
+						UnrealHeaderToolMode uhtTool = new();
 
-						CompilationResult UHTResult = (CompilationResult)UHTTool.ExecuteAsync(Arguments, Logger).Result;
-						Timer.End();
+						CompilationResult uhtResult = (CompilationResult)uhtTool.ExecuteAsync(arguments, logger).Result;
+						timer.End();
 
-						if (UHTResult != CompilationResult.Succeeded)
+						if (uhtResult != CompilationResult.Succeeded)
 						{
 							// On Linux and Mac, the shell will return 128+signal number exit codes if UHT gets a signal (e.g. crashes or is interrupted)
 							if ((BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux ||
 								BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac) &&
-								(int)(UHTResult) >= 128
+								(int)(uhtResult) >= 128
 								)
 							{
 								// SIGINT is 2, so 128 + SIGINT is 130
-								UHTResult = ((int)(UHTResult) == 130) ? CompilationResult.Canceled : CompilationResult.CrashOrAssert;
+								uhtResult = ((int)(uhtResult) == 130) ? CompilationResult.Canceled : CompilationResult.CrashOrAssert;
 							}
 
 							if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64 &&
-								(int)(UHTResult) < 0)
+								(int)(uhtResult) < 0)
 							{
-								Logger.LogError("UnrealHeaderTool failed with exit code 0x{Result:X} - check that Unreal Engine prerequisites are installed.", (int)UHTResult);
+								logger.LogError("UnrealHeaderTool failed with exit code 0x{Result:X} - check that Unreal Engine prerequisites are installed.", (int)uhtResult);
 							}
 
-							throw new CompilationResultException(UHTResult);
+							throw new CompilationResultException(uhtResult);
 						}
 
 						// Update the tool info file
-						DirectoryReference.CreateDirectory(ToolInfoFile.Directory);
-						FileReference.WriteAllText(ToolInfoFile, UhtAssemblyPath);
+						DirectoryReference.CreateDirectory(toolInfoFile.Directory);
+						FileReference.WriteAllText(toolInfoFile, uhtAssemblyPath);
 
 						// Update saved UHT settings
-						using (BinaryArchiveWriter writer = new(UHTSettingsFileName))
+						using (BinaryArchiveWriter writer = new(uhtSettingsFileName))
 						{
-							Makefile.UHTTargetSettings.Write(writer);
+							makefile.UHTTargetSettings.Write(writer);
 						}
 					}
 					else
 					{
 						uhtManifestScope.End();
 
-						Logger.LogDebug("Generated code is up to date.");
+						logger.LogDebug("Generated code is up to date.");
 					}
 
-					Progress.Write(2, 3);
+					progress.Write(2, 3);
 
 					runTimestamp = true;
 
-					Progress.Write(3, 3);
+					progress.Write(3, 3);
 				}
-				if (ProgressWriter.bWriteMarkup)
+				if (ProgressWriter.s_bWriteMarkup)
 				{
-					Logger.LogInformation("@progress pop");
+					logger.LogInformation("@progress pop");
 				}
 			});
 			Task timestampTask = runTask.ContinueWith((prev) =>
@@ -1618,7 +1618,7 @@ namespace UnrealBuildTool
 				{
 					using (UbtTracer.StartActiveSpan("UHTExecution.UpdateTimestamps()"))
 					{
-						timestampsFile.Update(Makefile.UObjectModules);
+						timestampsFile.Update(makefile.UObjectModules);
 						timestampsFile.Save();
 					}
 				}
@@ -1633,19 +1633,19 @@ namespace UnrealBuildTool
 		/// Will wait for execution task to finish and the reset cached directories
 		/// </summary>
 		/// <param name="executionTask"></param>
-		/// <param name="Makefile"></param>
-		public static void WaitForExecution(Task executionTask, TargetMakefile Makefile)
+		/// <param name="makefile"></param>
+		public static void WaitForExecution(Task executionTask, TargetMakefile makefile)
 		{
 			using TelemetrySpan uhtManifestScope = UbtTracer.StartActiveSpan("UHTWait");
 			executionTask.Wait();
-			ResetCachedHeaderInfo(Makefile.UObjectModules);
+			ResetCachedHeaderInfo(makefile.UObjectModules);
 		}
 
-		static void ResetCachedHeaderInfo(List<UHTModuleInfo> UObjectModules)
+		static void ResetCachedHeaderInfo(List<UHTModuleInfo> uobjectModules)
 		{
-			foreach (UHTModuleInfo ModuleInfo in UObjectModules)
+			foreach (UHTModuleInfo moduleInfo in uobjectModules)
 			{
-				ModuleInfo.GeneratedCodeDirectory.ResetCachedInfo();
+				moduleInfo.GeneratedCodeDirectory.ResetCachedInfo();
 			}
 		}
 	}

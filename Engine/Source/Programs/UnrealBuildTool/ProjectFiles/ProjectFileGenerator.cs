@@ -14,9 +14,9 @@ namespace UnrealBuildTool
 {
 	struct AdditionalPluginData
 	{
-		public AdditionalPluginData(List<FileReference> InPluginFiles)
+		public AdditionalPluginData(List<FileReference> inPluginFiles)
 		{
-			PluginFiles = InPluginFiles;
+			PluginFiles = inPluginFiles;
 			ReferencingProjects = [];
 			ModuleToSourceFiles = [];
 		}
@@ -34,28 +34,28 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="InitOwnerProjectFileGenerator">Project file generator that owns this object</param>
-		/// <param name="InitFolderName">Name for this folder</param>
-		public PrimaryProjectFolder(ProjectFileGenerator InitOwnerProjectFileGenerator, string InitFolderName)
+		/// <param name="initOwnerProjectFileGenerator">Project file generator that owns this object</param>
+		/// <param name="initFolderName">Name for this folder</param>
+		public PrimaryProjectFolder(ProjectFileGenerator initOwnerProjectFileGenerator, string initFolderName)
 		{
-			OwnerProjectFileGenerator = InitOwnerProjectFileGenerator;
-			FolderName = InitFolderName;
+			_ownerProjectFileGenerator = initOwnerProjectFileGenerator;
+			FolderName = initFolderName;
 		}
 
 		/// <summary>
 		/// Deep clone a primary project folder.
 		/// </summary>
-		/// <param name="Other">The folder to clone.</param>
+		/// <param name="other">The folder to clone.</param>
 		/// <remarks>
 		/// Not all project files are necessarily immutable, so check your use-case carefully.
 		/// </remarks>
-		public PrimaryProjectFolder(PrimaryProjectFolder Other)
+		public PrimaryProjectFolder(PrimaryProjectFolder other)
 		{
-			OwnerProjectFileGenerator = Other.OwnerProjectFileGenerator;
-			FolderName = Other.FolderName;
-			SubFolders.AddRange(Other.SubFolders.Select(x => new PrimaryProjectFolder(x)));
-			ChildProjects.AddRange(Other.ChildProjects);
-			Files.AddRange(Other.Files);
+			_ownerProjectFileGenerator = other._ownerProjectFileGenerator;
+			FolderName = other.FolderName;
+			SubFolders.AddRange(other.SubFolders.Select(x => new PrimaryProjectFolder(x)));
+			ChildProjects.AddRange(other.ChildProjects);
+			Files.AddRange(other.Files);
 		}
 
 		/// Name of this folder
@@ -68,60 +68,60 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Adds a new sub-folder to this folder
 		/// </summary>
-		/// <param name="SubFolderName">Name of the new folder</param>
+		/// <param name="subFolderName">Name of the new folder</param>
 		/// <returns>The newly-added folder</returns>
-		public PrimaryProjectFolder AddSubFolder(string SubFolderName)
+		public PrimaryProjectFolder AddSubFolder(string subFolderName)
 		{
-			PrimaryProjectFolder? ResultFolder = null;
+			PrimaryProjectFolder? resultFolder = null;
 
-			List<string> FolderNames = [.. SubFolderName.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], 2, StringSplitOptions.RemoveEmptyEntries)];
-			string FirstFolderName = FolderNames[0];
+			List<string> folderNames = [.. subFolderName.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], 2, StringSplitOptions.RemoveEmptyEntries)];
+			string firstFolderName = folderNames[0];
 
-			bool AlreadyExists = false;
-			foreach (PrimaryProjectFolder ExistingFolder in SubFolders)
+			bool alreadyExists = false;
+			foreach (PrimaryProjectFolder existingFolder in SubFolders)
 			{
-				if (ExistingFolder.FolderName.Equals(FirstFolderName, StringComparison.OrdinalIgnoreCase))
+				if (existingFolder.FolderName.Equals(firstFolderName, StringComparison.OrdinalIgnoreCase))
 				{
 					// Already exists!
-					ResultFolder = ExistingFolder;
-					AlreadyExists = true;
+					resultFolder = existingFolder;
+					alreadyExists = true;
 					break;
 				}
 			}
 
-			if (!AlreadyExists)
+			if (!alreadyExists)
 			{
-				ResultFolder = new PrimaryProjectFolder(OwnerProjectFileGenerator, FirstFolderName);
-				SubFolders.Add(ResultFolder);
+				resultFolder = new PrimaryProjectFolder(_ownerProjectFileGenerator, firstFolderName);
+				SubFolders.Add(resultFolder);
 			}
 
-			if (FolderNames.Count > 1)
+			if (folderNames.Count > 1)
 			{
-				ResultFolder = ResultFolder!.AddSubFolder(FolderNames[1]);
+				resultFolder = resultFolder!.AddSubFolder(folderNames[1]);
 			}
 
-			return ResultFolder!;
+			return resultFolder!;
 		}
 
 		/// <summary>
 		/// Recursively searches for the specified project and returns the folder that it lives in, or null if not found
 		/// </summary>
-		/// <param name="Project">The project file to look for</param>
+		/// <param name="project">The project file to look for</param>
 		/// <returns>The found folder that the project is in, or null</returns>
-		public PrimaryProjectFolder? FindFolderForProject(ProjectFile Project)
+		public PrimaryProjectFolder? FindFolderForProject(ProjectFile project)
 		{
-			foreach (PrimaryProjectFolder CurFolder in SubFolders)
+			foreach (PrimaryProjectFolder curFolder in SubFolders)
 			{
-				PrimaryProjectFolder? FoundFolder = CurFolder.FindFolderForProject(Project);
-				if (FoundFolder != null)
+				PrimaryProjectFolder? foundFolder = curFolder.FindFolderForProject(project);
+				if (foundFolder != null)
 				{
-					return FoundFolder;
+					return foundFolder;
 				}
 			}
 
-			foreach (ProjectFile ChildProject in ChildProjects)
+			foreach (ProjectFile childProject in ChildProjects)
 			{
-				if (ChildProject == Project)
+				if (childProject == project)
 				{
 					return this;
 				}
@@ -136,23 +136,23 @@ namespace UnrealBuildTool
 			lock (this)
 #pragma warning restore CA2002
 			{
-				foreach (ProjectFile Project in ChildProjects)
+				foreach (ProjectFile project in ChildProjects)
 				{
-					yield return Project;
+					yield return project;
 				}
 
-				foreach (PrimaryProjectFolder Folder in SubFolders)
+				foreach (PrimaryProjectFolder folder in SubFolders)
 				{
-					foreach (ProjectFile Project in Folder.EnumerateAllDescendantProjects())
+					foreach (ProjectFile project in folder.EnumerateAllDescendantProjects())
 					{
-						yield return Project;
+						yield return project;
 					}
 				}
 			}
 		}
 
 		/// Owner project generator
-		readonly ProjectFileGenerator OwnerProjectFileGenerator;
+		readonly ProjectFileGenerator _ownerProjectFileGenerator;
 
 		/// Sub-folders
 		public readonly List<PrimaryProjectFolder> SubFolders = [];
@@ -202,21 +202,21 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Parses a list of project file formats from a string
 		/// </summary>
-		/// <param name="Formats"></param>
-		/// <param name="Logger"></param>
+		/// <param name="formats"></param>
+		/// <param name="logger"></param>
 		/// <returns>Sequence of project file formats</returns>
-		public static IEnumerable<ProjectFileFormat> ParseFormatList(string Formats, ILogger Logger)
+		public static IEnumerable<ProjectFileFormat> ParseFormatList(string formats, ILogger logger)
 		{
-			foreach (string FormatName in Formats.Split('+').Select(x => x.Trim()))
+			foreach (string formatName in formats.Split('+').Select(x => x.Trim()))
 			{
-				ProjectFileFormat Format;
-				if (Enum.TryParse(FormatName, true, out Format))
+				ProjectFileFormat format;
+				if (Enum.TryParse(formatName, true, out format))
 				{
-					yield return Format;
+					yield return format;
 				}
 				else
 				{
-					Logger.LogError("Invalid project file format '{FormatName}'", FormatName);
+					logger.LogError("Invalid project file format '{FormatName}'", formatName);
 				}
 			}
 		}
@@ -492,7 +492,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public readonly FileReference? OnlyGameProject;
 
-		readonly ProjectDescriptor? OnlyGameProjectDescriptor;
+		readonly ProjectDescriptor? _onlyGameProjectDescriptor;
 
 		private FileHashCache? _fileHashCache;
 
@@ -502,9 +502,9 @@ namespace UnrealBuildTool
 
 		protected ConcurrentDictionary<string, CppCompileEnvironment> GlobalCompileEnvironmentCache = new();
 
-		protected static string MakeGlobalCompileEnvironmentCacheKey(FileReference? UnrealProjectFilePath, string TargetName, UnrealTargetPlatform Platform, UnrealTargetConfiguration Config, UnrealArchitectures Archs)
+		protected static string MakeGlobalCompileEnvironmentCacheKey(FileReference? unrealProjectFilePath, string targetName, UnrealTargetPlatform platform, UnrealTargetConfiguration config, UnrealArchitectures archs)
 		{
-			return (UnrealProjectFilePath != null ? UnrealProjectFilePath.FullName : "") + "|" + TargetName + "|" + Platform.ToString() + "|" + Config.ToString() + "|" + Archs.ToString();
+			return (unrealProjectFilePath != null ? unrealProjectFilePath.FullName : "") + "|" + targetName + "|" + platform.ToString() + "|" + config.ToString() + "|" + archs.ToString();
 		}
 
 		/// <summary>
@@ -551,106 +551,106 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Default constructor.
 		/// </summary>
-		/// <param name="InOnlyGameProject">The project file passed in on the command line</param>
-		/// <param name="InCSharpProjCache">A cache for C# projects to prevent needing to parse projects multiple times</param>
-		public ProjectFileGenerator(FileReference? InOnlyGameProject, CSharpProjectCache InCSharpProjCache)
+		/// <param name="inOnlyGameProject">The project file passed in on the command line</param>
+		/// <param name="inCSharpProjCache">A cache for C# projects to prevent needing to parse projects multiple times</param>
+		public ProjectFileGenerator(FileReference? inOnlyGameProject, CSharpProjectCache inCSharpProjCache)
 		{
-			OnlyGameProject = InOnlyGameProject;
+			OnlyGameProject = inOnlyGameProject;
 			XmlConfig.ApplyTo(this);
 
 			RootFolder = new PrimaryProjectFolder(this, "<Root>");
-			OnlyGameProjectDescriptor = OnlyGameProject != null && FileReference.Exists(OnlyGameProject) ? ProjectDescriptor.FromFile(OnlyGameProject) : null;
-			CSharpProjCache = InCSharpProjCache;
+			_onlyGameProjectDescriptor = OnlyGameProject != null && FileReference.Exists(OnlyGameProject) ? ProjectDescriptor.FromFile(OnlyGameProject) : null;
+			CSharpProjCache = inCSharpProjCache;
 		}
 
 		/// <summary>
 		/// Adds all rules project files to the solution.
 		/// </summary>
-		protected void AddRulesModules(Rules.RulesFileType RulesFileType, string ProgramSubDirectory, List<ProjectFile> AddedProjectFiles,
-			List<FileReference> UnrealProjectFiles, PrimaryProjectFolder RootFolder, PrimaryProjectFolder ProgramsFolder)
+		protected void AddRulesModules(Rules.RulesFileType rulesFileType, string programSubDirectory, List<ProjectFile> addedProjectFiles,
+			List<FileReference> unrealProjectFiles, PrimaryProjectFolder rootFolder, PrimaryProjectFolder programsFolder)
 		{
-			List<DirectoryReference> GameFolders = [];
-			List<DirectoryReference> BuildFolders = [];
-			foreach (FileReference UnrealProjectFile in UnrealProjectFiles)
+			List<DirectoryReference> gameFolders = [];
+			List<DirectoryReference> buildFolders = [];
+			foreach (FileReference unrealProjectFile in unrealProjectFiles)
 			{
-				GameFolders.Add(UnrealProjectFile.Directory);
-				DirectoryReference GameBuildFolder = DirectoryReference.Combine(UnrealProjectFile.Directory, "Build");
-				if (DirectoryReference.Exists(GameBuildFolder))
+				gameFolders.Add(unrealProjectFile.Directory);
+				DirectoryReference gameBuildFolder = DirectoryReference.Combine(unrealProjectFile.Directory, "Build");
+				if (DirectoryReference.Exists(gameBuildFolder))
 				{
-					BuildFolders.Add(GameBuildFolder);
+					buildFolders.Add(gameBuildFolder);
 				}
 			}
 
-			PrimaryProjectFolder Folder = ProgramsFolder;
-			if (!String.IsNullOrWhiteSpace(ProgramSubDirectory))
+			PrimaryProjectFolder folder = programsFolder;
+			if (!String.IsNullOrWhiteSpace(programSubDirectory))
 			{
-				lock (ProgramsFolder)
+				lock (programsFolder)
 				{
-					Folder = ProgramsFolder.AddSubFolder(ProgramSubDirectory);
+					folder = programsFolder.AddSubFolder(programSubDirectory);
 				}
 			}
-			DirectoryReference SamplesDirectory = DirectoryReference.Combine(Unreal.RootDirectory, "Samples");
+			DirectoryReference samplesDirectory = DirectoryReference.Combine(Unreal.RootDirectory, "Samples");
 
 			// Find all the modules .csproj files to add
-			List<FileReference> ModuleFiles = Rules.FindAllRulesSourceFiles(RulesFileType, GameFolders, foreignPlugins: null, additionalSearchPaths: BuildFolders);
+			List<FileReference> moduleFiles = Rules.FindAllRulesSourceFiles(rulesFileType, gameFolders, foreignPlugins: null, additionalSearchPaths: buildFolders);
 
 			Dictionary<FileReference, VCSharpProjectFile> projectFiles = [];
-			Parallel.ForEach(ModuleFiles, (ProjectFile) =>
+			Parallel.ForEach(moduleFiles, (projectFile) =>
 			{
-				if (FileReference.Exists(ProjectFile))
+				if (FileReference.Exists(projectFile))
 				{
-					using TelemetrySpan _ = UbtTracer.StartActiveSpan(ProjectFile.GetFileName());
-					VCSharpProjectFile Project = CSharpProjCache[ProjectFile];
+					using TelemetrySpan _ = UbtTracer.StartActiveSpan(projectFile.GetFileName());
+					VCSharpProjectFile project = CSharpProjCache[projectFile];
 					lock (projectFiles)
 					{
-						projectFiles.Add(ProjectFile, Project);
+						projectFiles.Add(projectFile, project);
 					}
 				}
 			});
 
-			foreach (FileReference ProjectFile in ModuleFiles)
+			foreach (FileReference projectFile in moduleFiles)
 			{
-				if (projectFiles.TryGetValue(ProjectFile, out VCSharpProjectFile? Project))
+				if (projectFiles.TryGetValue(projectFile, out VCSharpProjectFile? project))
 				{
 
-					Project.ShouldBuildForAllSolutionTargets = false;//true;
-					AddExistingProjectFile(Project, bForceDevelopmentConfiguration: true);
-					AddedProjectFiles.Add(Project);
+					project.ShouldBuildForAllSolutionTargets = false;//true;
+					AddExistingProjectFile(project, bForceDevelopmentConfiguration: true);
+					addedProjectFiles.Add(project);
 
 					// Always create a props file for UBT plugins.  Makes packaging a plugin easier if
 					// it happens to be in the engine
-					bool bCreatePropsFile = RulesFileType == Rules.RulesFileType.UbtPlugin;
+					bool bCreatePropsFile = rulesFileType == Rules.RulesFileType.UbtPlugin;
 
-					if (!ProjectFile.IsUnderDirectory(Unreal.EngineDirectory))
+					if (!projectFile.IsUnderDirectory(Unreal.EngineDirectory))
 					{
 						bCreatePropsFile = true;
 
-						if (ProjectFile.IsUnderDirectory(SamplesDirectory))
+						if (projectFile.IsUnderDirectory(samplesDirectory))
 						{
-							lock (RootFolder)
+							lock (rootFolder)
 							{
-								RootFolder.AddSubFolder("Samples").AddSubFolder(ProjectFile.GetFileNameWithoutAnyExtensions()).ChildProjects.Add(Project);
+								rootFolder.AddSubFolder("Samples").AddSubFolder(projectFile.GetFileNameWithoutAnyExtensions()).ChildProjects.Add(project);
 							}
 						}
 						else
 						{
 							// @todo: adding to a group that is the name of the game's automation - if the name is not the name of the game,
 							// we'd have to search up looking for the .uproject. not sure if this happens
-							lock (RootFolder)
+							lock (rootFolder)
 							{
-								RootFolder.AddSubFolder("Games").AddSubFolder(ProjectFile.GetFileNameWithoutAnyExtensions()).ChildProjects.Add(Project);
+								rootFolder.AddSubFolder("Games").AddSubFolder(projectFile.GetFileNameWithoutAnyExtensions()).ChildProjects.Add(project);
 							}
 						}
 					}
 					else
 					{
-						Folder.ChildProjects.Add(Project);
+						folder.ChildProjects.Add(project);
 					}
 
 					if (bCreatePropsFile)
 					{
-						FileReference PropsFile = new(ProjectFile.FullName + ".props");
-						CreateProjectPropsFile(PropsFile);
+						FileReference propsFile = new(projectFile.FullName + ".props");
+						CreateProjectPropsFile(propsFile);
 					}
 				}
 			}
@@ -659,38 +659,38 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Adds all the DotNet folder to the solution.
 		/// </summary>
-		private Task AddSharedDotNetModulesAsync(List<DirectoryReference> AllEngineDirectories, PrimaryProjectFolder ProgramsFolder)
+		private Task AddSharedDotNetModulesAsync(List<DirectoryReference> allEngineDirectories, PrimaryProjectFolder programsFolder)
 		{
-			List<Task> ProjectTasks = [];
-			foreach (DirectoryReference EngineDir in AllEngineDirectories)
+			List<Task> projectTasks = [];
+			foreach (DirectoryReference engineDir in allEngineDirectories)
 			{
-				DirectoryInfo DotNetDir = new(DirectoryReference.Combine(EngineDir, "Shared").FullName);
-				if (DotNetDir.Exists)
+				DirectoryInfo dotNetDir = new(DirectoryReference.Combine(engineDir, "Shared").FullName);
+				if (dotNetDir.Exists)
 				{
-					List<FileInfo> ProjectFiles = [];
-					foreach (DirectoryInfo ProjectDir in DotNetDir.EnumerateDirectories())
+					List<FileInfo> projectFiles = [];
+					foreach (DirectoryInfo projectDir in dotNetDir.EnumerateDirectories())
 					{
-						ProjectFiles.AddRange(ProjectDir.EnumerateFiles("*.csproj"));
+						projectFiles.AddRange(projectDir.EnumerateFiles("*.csproj"));
 					}
-					if (ProjectFiles.Count > 0)
+					if (projectFiles.Count > 0)
 					{
-						PrimaryProjectFolder Folder = ProgramsFolder.AddSubFolder("Shared");
-						foreach (FileInfo ProjectFile in ProjectFiles)
+						PrimaryProjectFolder folder = programsFolder.AddSubFolder("Shared");
+						foreach (FileInfo projectFile in projectFiles)
 						{
 							// Don't add Shared Test projects unless all engine programs are included
-							if (!bIncludeEnginePrograms && ProjectFile.Name.EndsWith(".Tests.csproj", StringComparison.OrdinalIgnoreCase))
+							if (!bIncludeEnginePrograms && projectFile.Name.EndsWith(".Tests.csproj", StringComparison.OrdinalIgnoreCase))
 							{
 								continue;
 							}
 
-							ProjectTasks.Add(Task.Run(() =>
+							projectTasks.Add(Task.Run(() =>
 							{
-								VCSharpProjectFile Project = CSharpProjCache[new FileReference(ProjectFile)];
-								Project.ShouldBuildForAllSolutionTargets = false;
-								AddExistingProjectFile(Project, bForceDevelopmentConfiguration: true);
-								lock (Folder)
+								VCSharpProjectFile project = CSharpProjCache[new FileReference(projectFile)];
+								project.ShouldBuildForAllSolutionTargets = false;
+								AddExistingProjectFile(project, bForceDevelopmentConfiguration: true);
+								lock (folder)
 								{
-									Folder.ChildProjects.Add(Project);
+									folder.ChildProjects.Add(project);
 								}
 							}));
 						}
@@ -698,213 +698,213 @@ namespace UnrealBuildTool
 				}
 			}
 
-			return Task.WhenAll(ProjectTasks);
+			return Task.WhenAll(projectTasks);
 		}
 
 		/// <summary>
 		/// Creates a .props file next to each project which specifies the path to the engine directory
 		/// </summary>
-		/// <param name="PropsFile">The properties file path</param>
-		static void CreateProjectPropsFile(FileReference PropsFile)
+		/// <param name="propsFile">The properties file path</param>
+		static void CreateProjectPropsFile(FileReference propsFile)
 		{
-			using StringWriter Writer = new();
-			Writer.WriteLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
-			Writer.WriteLine("<Project ToolsVersion=\"Current\" xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">");
-			Writer.WriteLine("\t<PropertyGroup>");
-			Writer.WriteLine("\t\t<EngineDir Condition=\"'$(EngineDir)' == ''\">{0}</EngineDir>", Unreal.EngineDirectory);
-			Writer.WriteLine("\t</PropertyGroup>");
-			Writer.WriteLine("</Project>");
-			FileReference.WriteAllTextIfDifferent(PropsFile, Writer.ToString());
+			using StringWriter writer = new();
+			writer.WriteLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
+			writer.WriteLine("<Project ToolsVersion=\"Current\" xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">");
+			writer.WriteLine("\t<PropertyGroup>");
+			writer.WriteLine("\t\t<EngineDir Condition=\"'$(EngineDir)' == ''\">{0}</EngineDir>", Unreal.EngineDirectory);
+			writer.WriteLine("\t</PropertyGroup>");
+			writer.WriteLine("</Project>");
+			FileReference.WriteAllTextIfDifferent(propsFile, writer.ToString());
 		}
 
 		/// <summary>
 		/// Finds all csproj within Engine/Source/Programs, and add them if their .uprogram file exists.
 		/// </summary>
 		private Task DiscoverCSharpProgramProjectsAsync(
-			List<DirectoryReference> AllEngineDirectories,
-			List<FileReference> AllGameProjects,
-			PrimaryProjectFolder ProgramsFolder,
-			ILogger Logger)
+			List<DirectoryReference> allEngineDirectories,
+			List<FileReference> allGameProjects,
+			PrimaryProjectFolder programsFolder,
+			ILogger logger)
 		{
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan("DiscoverCSharpPrograms");
 
-			List<FileReference> FoundProjects = [];
-			List<DirectoryReference> ProjectDirs = [];
-			using ParallelQueue Queue = new();
+			List<FileReference> foundProjects = [];
+			List<DirectoryReference> projectDirs = [];
+			using ParallelQueue queue = new();
 			if (bIncludeEnginePrograms)
 			{
-				DirectoryReference EngineExtras = DirectoryReference.Combine(Unreal.EngineDirectory, "Extras");
-				ProjectDirs.Add(EngineExtras);
-				DiscoverCSharpProgramProjectsRecursivelyInternal(EngineExtras, FoundProjects, Queue);
+				DirectoryReference engineExtras = DirectoryReference.Combine(Unreal.EngineDirectory, "Extras");
+				projectDirs.Add(engineExtras);
+				DiscoverCSharpProgramProjectsRecursivelyInternal(engineExtras, foundProjects, queue);
 
-				ProjectDirs = [.. ProjectDirs.Union(AllEngineDirectories)];
-				foreach (DirectoryReference EngineDir in AllEngineDirectories)
+				projectDirs = [.. projectDirs.Union(allEngineDirectories)];
+				foreach (DirectoryReference engineDir in allEngineDirectories)
 				{
-					DiscoverCSharpProgramProjectsRecursivelyInternal(EngineDir, FoundProjects, Queue);
+					DiscoverCSharpProgramProjectsRecursivelyInternal(engineDir, foundProjects, queue);
 				}
 			}
 
-			foreach (FileReference GameProjectFile in AllGameProjects)
+			foreach (FileReference gameProjectFile in allGameProjects)
 			{
-				DirectoryReference GameRootFolder = GameProjectFile.Directory;
-				List<DirectoryReference> AllGameDirectories = Unreal.GetExtensionDirs(GameRootFolder, "Source/Programs");
-				ProjectDirs = [.. ProjectDirs.Union(AllGameDirectories)];
-				foreach (DirectoryReference GameDir in AllGameDirectories)
+				DirectoryReference gameRootFolder = gameProjectFile.Directory;
+				List<DirectoryReference> allGameDirectories = Unreal.GetExtensionDirs(gameRootFolder, "Source/Programs");
+				projectDirs = [.. projectDirs.Union(allGameDirectories)];
+				foreach (DirectoryReference gameDir in allGameDirectories)
 				{
-					DiscoverCSharpProgramProjectsRecursivelyInternal(GameDir, FoundProjects, Queue);
+					DiscoverCSharpProgramProjectsRecursivelyInternal(gameDir, foundProjects, queue);
 				}
 			}
-			Queue.Drain();
+			queue.Drain();
 
-			List<Task> ProjectParseTasks = [];
+			List<Task> projectParseTasks = [];
 
-			string[] UnsupportedPlatformNames = [.. Utils.MakeListOfUnsupportedPlatforms(SupportedPlatforms, bIncludeUnbuildablePlatforms: true, Logger)];
-			foreach (FileReference FoundProject in FoundProjects)
+			string[] unsupportedPlatformNames = [.. Utils.MakeListOfUnsupportedPlatforms(SupportedPlatforms, bIncludeUnbuildablePlatforms: true, logger)];
+			foreach (FileReference foundProject in foundProjects)
 			{
-				foreach (DirectoryReference ProjectDir in ProjectDirs)
+				foreach (DirectoryReference projectDir in projectDirs)
 				{
-					if (FoundProject.IsUnderDirectory(ProjectDir))
+					if (foundProject.IsUnderDirectory(projectDir))
 					{
-						if (!FoundProject.ContainsAnyNames(UnsupportedPlatformNames, ProjectDir))
+						if (!foundProject.ContainsAnyNames(unsupportedPlatformNames, projectDir))
 						{
-							ProjectParseTasks.Add(Task.Run(() =>
+							projectParseTasks.Add(Task.Run(() =>
 							{
-								using TelemetrySpan _ = UbtTracer.StartActiveSpan(FoundProject.GetFileName());
-								VCSharpProjectFile Project = CSharpProjCache[FoundProject];
+								using TelemetrySpan _ = UbtTracer.StartActiveSpan(foundProject.GetFileName());
+								VCSharpProjectFile project = CSharpProjCache[foundProject];
 
-								Project.ShouldBuildForAllSolutionTargets = true;
-								Project.ShouldBuildByDefaultForSolutionTargets = true;
+								project.ShouldBuildForAllSolutionTargets = true;
+								project.ShouldBuildByDefaultForSolutionTargets = true;
 
-								AddExistingProjectFile(Project, bForceDevelopmentConfiguration: false);
+								AddExistingProjectFile(project, bForceDevelopmentConfiguration: false);
 
-								PrimaryProjectFolder ProjectFolderToAddTo = ProgramsFolder;
-								if (FoundProject.Directory != null && FoundProject.Directory.ParentDirectory != null)
+								PrimaryProjectFolder projectFolderToAddTo = programsFolder;
+								if (foundProject.Directory != null && foundProject.Directory.ParentDirectory != null)
 								{
-									string ProjectRelativePath = FoundProject.Directory.ParentDirectory.MakeRelativeTo(ProjectDir);
-									if (ProjectRelativePath != ".")
+									string projectRelativePath = foundProject.Directory.ParentDirectory.MakeRelativeTo(projectDir);
+									if (projectRelativePath != ".")
 									{
-										string[] Directories = ProjectRelativePath.Split(Path.DirectorySeparatorChar);
-										foreach (string IntermediateDir in Directories)
+										string[] directories = projectRelativePath.Split(Path.DirectorySeparatorChar);
+										foreach (string intermediateDir in directories)
 										{
 											// To be clear, we are intentionally locking on the original value.
-											PrimaryProjectFolder ProjectFolderToLock = ProjectFolderToAddTo;
-											lock (ProjectFolderToLock)
+											PrimaryProjectFolder projectFolderToLock = projectFolderToAddTo;
+											lock (projectFolderToLock)
 											{
-												ProjectFolderToAddTo = ProjectFolderToLock.AddSubFolder(IntermediateDir);
+												projectFolderToAddTo = projectFolderToLock.AddSubFolder(intermediateDir);
 											}
 										}
 									}
 								}
 
-								lock (ProjectFolderToAddTo)
+								lock (projectFolderToAddTo)
 								{
-									ProjectFolderToAddTo.ChildProjects.Add(Project);
+									projectFolderToAddTo.ChildProjects.Add(project);
 								}
 							}));
 						}
 						else
 						{
-							Logger.LogDebug("Skipping C# project \"{FoundProject}\" due to unsupported platform", FoundProject);
+							logger.LogDebug("Skipping C# project \"{FoundProject}\" due to unsupported platform", foundProject);
 						}
 						break;
 					}
 				}
 			}
 
-			return Task.WhenAll(ProjectParseTasks);
+			return Task.WhenAll(projectParseTasks);
 		}
 
-		private VCSharpProjectFile CreateRulesAssemblyProject(Dictionary<RulesAssembly, DirectoryReference> RulesAssemblies, RulesAssembly RulesAssembly, DirectoryReference FSPathBase, ILogger Logger)
+		private VCSharpProjectFile CreateRulesAssemblyProject(Dictionary<RulesAssembly, DirectoryReference> rulesAssemblies, RulesAssembly rulesAssembly, DirectoryReference fsPathBase, ILogger logger)
 		{
-			string ProjectFilename = RulesAssembly.GetSimpleAssemblyName() + ".csproj";
-			using TelemetrySpan _ = UbtTracer.StartActiveSpan(ProjectFilename);
-			DirectoryReference ProjectFilesDirectory = DirectoryReference.Combine(FSPathBase, "Intermediate/Build/BuildRulesProjects", RulesAssembly.GetSimpleAssemblyName()!);
-			DirectoryReference.CreateDirectory(ProjectFilesDirectory);
-			FileReference ModuleFilesProjectLocation = FileReference.Combine(ProjectFilesDirectory, ProjectFilename);
+			string projectFilename = rulesAssembly.GetSimpleAssemblyName() + ".csproj";
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan(projectFilename);
+			DirectoryReference projectFilesDirectory = DirectoryReference.Combine(fsPathBase, "Intermediate/Build/BuildRulesProjects", rulesAssembly.GetSimpleAssemblyName()!);
+			DirectoryReference.CreateDirectory(projectFilesDirectory);
+			FileReference moduleFilesProjectLocation = FileReference.Combine(projectFilesDirectory, projectFilename);
 
-			SortedSet<FileReference> ReferencedProjects =
+			SortedSet<FileReference> referencedProjects =
 			[
 				FileReference.Combine(Unreal.EngineDirectory, "Source", "Programs", "Shared", "EpicGames.Build", "EpicGames.Build.csproj"),
 				FileReference.Combine(Unreal.EngineDirectory, "Source", "Programs", "UnrealBuildTool", "UnrealBuildTool.csproj")
 			];
 
-			string TargetFramework =
+			string targetFramework =
 #if NET10_0_OR_GREATER
 				"net10.0";
 #elif NET8_0_OR_GREATER
 				"net8.0";
 #endif
 
-			RulesAssembly? CurrentParent = RulesAssembly.Parent;
-			while (CurrentParent != null)
+			RulesAssembly? currentParent = rulesAssembly.Parent;
+			while (currentParent != null)
 			{
-				if (RulesAssemblies.TryGetValue(CurrentParent, out DirectoryReference? FSParentPathBase))
+				if (rulesAssemblies.TryGetValue(currentParent, out DirectoryReference? fsParentPathBase))
 				{
-					string? assemblyName = CurrentParent.GetSimpleAssemblyName();
+					string? assemblyName = currentParent.GetSimpleAssemblyName();
 					if (assemblyName != null)
 					{
-						DirectoryReference ProjectFilesParentDirectory = DirectoryReference.Combine(FSParentPathBase, "Intermediate", "Build", "BuildRulesProjects", assemblyName);
-						ReferencedProjects.Add(FileReference.Combine(ProjectFilesParentDirectory, CurrentParent.GetSimpleAssemblyName() + ".csproj"));
+						DirectoryReference projectFilesParentDirectory = DirectoryReference.Combine(fsParentPathBase, "Intermediate", "Build", "BuildRulesProjects", assemblyName);
+						referencedProjects.Add(FileReference.Combine(projectFilesParentDirectory, currentParent.GetSimpleAssemblyName() + ".csproj"));
 					}
 				}
-				CurrentParent = CurrentParent.Parent;
+				currentParent = currentParent.Parent;
 			}
 
 			{
-				using FileStream Stream = FileReference.Open(ModuleFilesProjectLocation, FileMode.Create, FileAccess.Write, FileShare.Read);
-				using StreamWriter Writer = new(Stream, Encoding.UTF8);
+				using FileStream stream = FileReference.Open(moduleFilesProjectLocation, FileMode.Create, FileAccess.Write, FileShare.Read);
+				using StreamWriter writer = new(stream, Encoding.UTF8);
 
-				Writer.WriteLine("<!-- This file was generated by UnrealBuildTool.ProjectFileGenerator.CreateRulesAssemblyProject() -->");
-				Writer.WriteLine("<Project Sdk=\"Microsoft.NET.Sdk\">");
+				writer.WriteLine("<!-- This file was generated by UnrealBuildTool.ProjectFileGenerator.CreateRulesAssemblyProject() -->");
+				writer.WriteLine("<Project Sdk=\"Microsoft.NET.Sdk\">");
 
-				Writer.WriteLine("  <Import Project=\"" +
-					FileReference.Combine(Unreal.EngineDirectory, "Source", "Programs", "Shared", "UnrealEngine.csproj.props").MakeRelativeTo(ProjectFilesDirectory) +
+				writer.WriteLine("  <Import Project=\"" +
+					FileReference.Combine(Unreal.EngineDirectory, "Source", "Programs", "Shared", "UnrealEngine.csproj.props").MakeRelativeTo(projectFilesDirectory) +
 					"\" />");
 
-				Writer.WriteLine("  <PropertyGroup>");
-				Writer.WriteLine($"    <TargetFramework>{TargetFramework}</TargetFramework>");
-				Writer.WriteLine($"    <DefineConstants>$(DefineConstants);{String.Join(';', RulesAssembly.PreprocessorDefines!)}</DefineConstants>");
-				Writer.WriteLine($"    <NoWarn>$(NoWarn);CS1587;CS1591</NoWarn>");
-				Writer.WriteLine("  </PropertyGroup>");
+				writer.WriteLine("  <PropertyGroup>");
+				writer.WriteLine($"    <TargetFramework>{targetFramework}</TargetFramework>");
+				writer.WriteLine($"    <DefineConstants>$(DefineConstants);{String.Join(';', rulesAssembly.PreprocessorDefines!)}</DefineConstants>");
+				writer.WriteLine($"    <NoWarn>$(NoWarn);CS1587;CS1591</NoWarn>");
+				writer.WriteLine("  </PropertyGroup>");
 
-				Writer.WriteLine("  <ItemGroup>");
-				foreach (FileReference Reference in ReferencedProjects)
+				writer.WriteLine("  <ItemGroup>");
+				foreach (FileReference reference in referencedProjects)
 				{
 					// <Private>false</Private> suppress copying of dependencies into output directory
-					Writer.WriteLine($"    <ProjectReference Include=\"{Reference.MakeRelativeTo(ProjectFilesDirectory)}\"><Private>false</Private></ProjectReference>");
+					writer.WriteLine($"    <ProjectReference Include=\"{reference.MakeRelativeTo(projectFilesDirectory)}\"><Private>false</Private></ProjectReference>");
 				}
-				Writer.WriteLine("  </ItemGroup>");
+				writer.WriteLine("  </ItemGroup>");
 
-				Writer.WriteLine("  <ItemGroup>");
-				foreach (FileReference ModuleFile in RulesAssembly.AssemblySourceFiles!.OrderBy(x => x.FullName))
+				writer.WriteLine("  <ItemGroup>");
+				foreach (FileReference moduleFile in rulesAssembly.AssemblySourceFiles!.OrderBy(x => x.FullName))
 				{
-					string CsprojRelativePath = ModuleFile.MakeRelativeTo(ProjectFilesDirectory);
-					string ProjectFolder = ModuleFile.MakeRelativeTo(FSPathBase);
-					Writer.WriteLine($"  <Compile Include=\"{CsprojRelativePath}\"><Link>{ProjectFolder}</Link></Compile>");
+					string csprojRelativePath = moduleFile.MakeRelativeTo(projectFilesDirectory);
+					string projectFolder = moduleFile.MakeRelativeTo(fsPathBase);
+					writer.WriteLine($"  <Compile Include=\"{csprojRelativePath}\"><Link>{projectFolder}</Link></Compile>");
 				}
-				Writer.WriteLine("  </ItemGroup>");
+				writer.WriteLine("  </ItemGroup>");
 
-				Writer.WriteLine("</Project>");
+				writer.WriteLine("</Project>");
 			}
 
-			VCSharpProjectFile ModuleFilesProject = CSharpProjCache[ModuleFilesProjectLocation];
-			return ModuleFilesProject;
+			VCSharpProjectFile moduleFilesProject = CSharpProjCache[moduleFilesProjectLocation];
+			return moduleFilesProject;
 		}
 
-		private static void DiscoverCSharpProgramProjectsRecursivelyInternal(DirectoryReference SearchFolder, List<FileReference> FoundProjects, ParallelQueue Queue)
+		private static void DiscoverCSharpProgramProjectsRecursivelyInternal(DirectoryReference searchFolder, List<FileReference> foundProjects, ParallelQueue queue)
 		{
 			// Scan all the files in this directory
 			bool bSearchSubFolders = true;
-			foreach (FileReference File in DirectoryLookupCache.EnumerateFiles(SearchFolder))
+			foreach (FileReference file in DirectoryLookupCache.EnumerateFiles(searchFolder))
 			{
-				if (File.GetFileName() == ".ubtignore") // Folder should be ignored, nothing to see here
+				if (file.GetFileName() == ".ubtignore") // Folder should be ignored, nothing to see here
 				{
 					bSearchSubFolders = false;
 				}
 
 				// If we find a csproj or sln, we should not recurse this directory.
-				bool bIsCsProj = File.HasExtension(".csproj");
-				bool bIsSln = File.HasExtension(".sln");
+				bool bIsCsProj = file.HasExtension(".csproj");
+				bool bIsSln = file.HasExtension(".sln");
 				bSearchSubFolders &= !(bIsCsProj || bIsSln);
 				// If we found an sln, ignore completely.
 				if (bIsSln)
@@ -912,11 +912,11 @@ namespace UnrealBuildTool
 					break;
 				}
 				// For csproj files, add them to the sln if the .uprogram file also exists.
-				if (bIsCsProj && FileReference.Exists(File.ChangeExtension(".uprogram")))
+				if (bIsCsProj && FileReference.Exists(file.ChangeExtension(".uprogram")))
 				{
-					lock (FoundProjects)
+					lock (foundProjects)
 					{
-						FoundProjects.Add(File);
+						foundProjects.Add(file);
 					}
 				}
 			}
@@ -924,9 +924,9 @@ namespace UnrealBuildTool
 			// If we didn't find anything to stop the search, search all the subdirectories too
 			if (bSearchSubFolders)
 			{
-				foreach (DirectoryReference SubDirectory in DirectoryLookupCache.EnumerateDirectories(SearchFolder))
+				foreach (DirectoryReference subDirectory in DirectoryLookupCache.EnumerateDirectories(searchFolder))
 				{
-					Queue.Enqueue(() => DiscoverCSharpProgramProjectsRecursivelyInternal(SubDirectory, FoundProjects, Queue));
+					queue.Enqueue(() => DiscoverCSharpProgramProjectsRecursivelyInternal(subDirectory, foundProjects, queue));
 				}
 			}
 		}
@@ -934,108 +934,108 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Finds the game projects that we're generating project files for
 		/// </summary>
-		/// <param name="Logger"></param>
+		/// <param name="logger"></param>
 		/// <returns>List of project files</returns>
-		public List<FileReference> FindGameProjects(ILogger Logger)
+		public List<FileReference> FindGameProjects(ILogger logger)
 		{
-			List<FileReference> ProjectFiles = [];
+			List<FileReference> projectFiles = [];
 			if (OnlyGameProject != null)
 			{
-				ProjectFiles.Add(OnlyGameProject);
+				projectFiles.Add(OnlyGameProject);
 			}
 			else
 			{
-				ProjectFiles.AddRange(NativeProjectsBase.EnumerateProjectFiles(Logger));
+				projectFiles.AddRange(NativeProjectsBase.EnumerateProjectFiles(logger));
 			}
-			return ProjectFiles;
+			return projectFiles;
 		}
 
 		/// <summary>
 		/// Generate a mapping for source file directories when using VFS for debugger configuration 
 		/// </summary>
-		/// <param name="InTargetRules">Target the debugging settings are being generated for</param>
-		/// <param name="UProjectFile">Path to uproject file for the target we're generating debugger config for</param>
+		/// <param name="inTargetRules">Target the debugging settings are being generated for</param>
+		/// <param name="uprojectFile">Path to uproject file for the target we're generating debugger config for</param>
 		/// <returns>A mapping where keys are VFS paths and values are disk paths</returns>
-		public static Dictionary<DirectoryReference, DirectoryReference> GenerateSourceMap(TargetRules InTargetRules, FileReference? UProjectFile)
+		public static Dictionary<DirectoryReference, DirectoryReference> GenerateSourceMap(TargetRules inTargetRules, FileReference? uprojectFile)
 		{
-			Dictionary<DirectoryReference, DirectoryReference> SourceFileMap = [];
+			Dictionary<DirectoryReference, DirectoryReference> sourceFileMap = [];
 			if (Unreal.OriginalCompilationRootDirectory != Unreal.RootDirectory)
 			{
-				SourceFileMap.Add(Unreal.OriginalCompilationRootDirectory, Unreal.RootDirectory);
+				sourceFileMap.Add(Unreal.OriginalCompilationRootDirectory, Unreal.RootDirectory);
 			}
-			if (InTargetRules.bUseVFS)
+			if (inTargetRules.bUseVFS)
 			{
-				CppRootPaths RootPaths = new() { bUseVfs = InTargetRules.bUseVFS };
-				RootPaths[CppRootPathFolder.Root] = Unreal.RootDirectory;
-				if (UProjectFile != null)
+				CppRootPaths rootPaths = new() { bUseVfs = inTargetRules.bUseVFS };
+				rootPaths[CppRootPathFolder.Root] = Unreal.RootDirectory;
+				if (uprojectFile != null)
 				{
-					RootPaths[CppRootPathFolder.Project] = UProjectFile.Directory;
+					rootPaths[CppRootPathFolder.Project] = uprojectFile.Directory;
 				}
 
-				foreach ((uint id, DirectoryReference vfs, DirectoryReference local) entry in RootPaths)
+				foreach ((uint id, DirectoryReference vfs, DirectoryReference local) entry in rootPaths)
 				{
-					SourceFileMap.Add(entry.vfs, entry.local);
+					sourceFileMap.Add(entry.vfs, entry.local);
 				}
 			}
-			return SourceFileMap;
+			return sourceFileMap;
 		}
 
 		/// <summary>
 		/// Gets the user's preferred IDE from their editor settings
 		/// </summary>
-		/// <param name="ProjectFile">Project file being built</param>
-		/// <param name="Format">Preferred format for the project being built</param>
+		/// <param name="projectFile">Project file being built</param>
+		/// <param name="format">Preferred format for the project being built</param>
 		/// <returns>True if a preferred IDE was set, false otherwise</returns>
-		public static bool GetPreferredSourceCodeAccessor(FileReference? ProjectFile, out ProjectFileFormat Format)
+		public static bool GetPreferredSourceCodeAccessor(FileReference? projectFile, out ProjectFileFormat format)
 		{
-			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.EditorSettings, DirectoryReference.FromFile(ProjectFile), BuildHostPlatform.Current.Platform);
+			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.EditorSettings, DirectoryReference.FromFile(projectFile), BuildHostPlatform.Current.Platform);
 
-			string PreferredAccessor;
-			if (Ini.GetString("/Script/SourceCodeAccess.SourceCodeAccessSettings", "PreferredAccessor", out PreferredAccessor))
+			string preferredAccessor;
+			if (ini.GetString("/Script/SourceCodeAccess.SourceCodeAccessSettings", "PreferredAccessor", out preferredAccessor))
 			{
-				if (PreferredAccessor.Equals("clionsourcecodeaccessor", StringComparison.OrdinalIgnoreCase))
+				if (preferredAccessor.Equals("clionsourcecodeaccessor", StringComparison.OrdinalIgnoreCase))
 				{
-					Format = ProjectFileFormat.CLion;
+					format = ProjectFileFormat.CLion;
 					return true;
 				}
-				else if (PreferredAccessor.Equals("codelitesourcecodeaccessor", StringComparison.OrdinalIgnoreCase))
+				else if (preferredAccessor.Equals("codelitesourcecodeaccessor", StringComparison.OrdinalIgnoreCase))
 				{
-					Format = ProjectFileFormat.CodeLite;
+					format = ProjectFileFormat.CodeLite;
 					return true;
 				}
-				else if (PreferredAccessor.Equals("xcodesourcecodeaccessor", StringComparison.OrdinalIgnoreCase))
+				else if (preferredAccessor.Equals("xcodesourcecodeaccessor", StringComparison.OrdinalIgnoreCase))
 				{
-					Format = ProjectFileFormat.XCode;
+					format = ProjectFileFormat.XCode;
 					return true;
 				}
-				else if (PreferredAccessor.Equals("visualstudiocode", StringComparison.OrdinalIgnoreCase))
+				else if (preferredAccessor.Equals("visualstudiocode", StringComparison.OrdinalIgnoreCase))
 				{
-					Format = ProjectFileFormat.VisualStudioCode;
+					format = ProjectFileFormat.VisualStudioCode;
 					return true;
 				}
-				else if (PreferredAccessor.Equals("kdevelopsourcecodeaccessor", StringComparison.OrdinalIgnoreCase))
+				else if (preferredAccessor.Equals("kdevelopsourcecodeaccessor", StringComparison.OrdinalIgnoreCase))
 				{
-					Format = ProjectFileFormat.KDevelop;
+					format = ProjectFileFormat.KDevelop;
 					return true;
 				}
-				else if (PreferredAccessor.Equals("visualstudiosourcecodeaccessor", StringComparison.OrdinalIgnoreCase))
+				else if (preferredAccessor.Equals("visualstudiosourcecodeaccessor", StringComparison.OrdinalIgnoreCase))
 				{
-					Format = ProjectFileFormat.VisualStudio;
+					format = ProjectFileFormat.VisualStudio;
 					return true;
 				}
-				else if (PreferredAccessor.Equals("visualstudio2022", StringComparison.OrdinalIgnoreCase))
+				else if (preferredAccessor.Equals("visualstudio2022", StringComparison.OrdinalIgnoreCase))
 				{
-					Format = ProjectFileFormat.VisualStudio2022;
+					format = ProjectFileFormat.VisualStudio2022;
 					return true;
 				}
-				else if (PreferredAccessor.Equals("visualstudio2026", StringComparison.OrdinalIgnoreCase))
+				else if (preferredAccessor.Equals("visualstudio2026", StringComparison.OrdinalIgnoreCase))
 				{
-					Format = ProjectFileFormat.VisualStudio2026;
+					format = ProjectFileFormat.VisualStudio2026;
 					return true;
 				}
 			}
 
-			Format = ProjectFileFormat.VisualStudio;
+			format = ProjectFileFormat.VisualStudio;
 			return false;
 		}
 
@@ -1051,8 +1051,8 @@ namespace UnrealBuildTool
 			bool bSuccess = true;
 
 			// Parse project generator options
-			bool IncludeAllPlatforms = true;
-			ConfigureProjectFileGeneration(Arguments, ref IncludeAllPlatforms, Logger);
+			bool includeAllPlatforms = true;
+			ConfigureProjectFileGeneration(Arguments, ref includeAllPlatforms, Logger);
 
 			if (bGeneratingGameProjectFiles || Unreal.IsEngineInstalled())
 			{
@@ -1095,24 +1095,24 @@ namespace UnrealBuildTool
 				}
 				else if (bPrimaryProjectNameFromFolder)
 				{
-					string NewPrimaryProjectName = PrimaryProjectPath.GetDirectoryName();
-					if (!String.IsNullOrEmpty(NewPrimaryProjectName))
+					string newPrimaryProjectName = PrimaryProjectPath.GetDirectoryName();
+					if (!String.IsNullOrEmpty(newPrimaryProjectName))
 					{
-						PrimaryProjectName = NewPrimaryProjectName;
+						PrimaryProjectName = newPrimaryProjectName;
 					}
 				}
 			}
 
 			if (bPrimaryProjectNameAppendDriveLetter)
 			{
-				string PrimaryProjectPathString = PrimaryProjectPath.ToString();
+				string primaryProjectPathString = PrimaryProjectPath.ToString();
 
-				if (PrimaryProjectPathString.Length > 2 && PrimaryProjectPathString.Substring(1, 1) == ":")
+				if (primaryProjectPathString.Length > 2 && primaryProjectPathString.Substring(1, 1) == ":")
 				{
-					string NewPrimaryProjectDrive = PrimaryProjectPathString.Substring(0, 1);
-					if (!String.IsNullOrEmpty(NewPrimaryProjectDrive))
+					string newPrimaryProjectDrive = primaryProjectPathString.Substring(0, 1);
+					if (!String.IsNullOrEmpty(newPrimaryProjectDrive))
 					{
-						PrimaryProjectName += "-" + NewPrimaryProjectDrive;
+						PrimaryProjectName += "-" + newPrimaryProjectDrive;
 					}
 				}
 			}
@@ -1127,18 +1127,18 @@ namespace UnrealBuildTool
 			if (ProjectPlatforms.Count > 0 && bAppendPlatformSuffix)
 			{
 				// Sort the platforms names so we get consistent names
-				List<string> SortedPlatformNames = [];
-				foreach (UnrealTargetPlatform SpecificPlatform in ProjectPlatforms)
+				List<string> sortedPlatformNames = [];
+				foreach (UnrealTargetPlatform specificPlatform in ProjectPlatforms)
 				{
-					SortedPlatformNames.Add(SpecificPlatform.ToString());
+					sortedPlatformNames.Add(specificPlatform.ToString());
 				}
-				SortedPlatformNames.Sort();
+				sortedPlatformNames.Sort();
 
 				PrimaryProjectName += "_";
-				foreach (string SortedPlatform in SortedPlatformNames)
+				foreach (string sortedPlatform in sortedPlatformNames)
 				{
-					PrimaryProjectName += SortedPlatform;
-					IntermediateProjectFilesPath = new DirectoryReference(IntermediateProjectFilesPath.FullName + SortedPlatform);
+					PrimaryProjectName += sortedPlatform;
+					IntermediateProjectFilesPath = new DirectoryReference(IntermediateProjectFilesPath.FullName + sortedPlatform);
 				}
 			}
 
@@ -1146,39 +1146,39 @@ namespace UnrealBuildTool
 			_fileHashCache.MountAll(IntermediateProjectFilesPath, Logger);
 
 			// Write out the name of the primary project file and it's path, so the runtime knows to use it
-			FileReference PrimaryProjectNameLocation = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "ProjectFiles", "PrimaryProjectName.txt");
-			await _fileHashCache.WriteFileIfChangedAsync(FileItem.GetItemByFileReference(PrimaryProjectNameLocation), PrimaryProjectName, Logger, false);
-			FileReference PrimaryProjectPathLocation = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "ProjectFiles", "PrimaryProjectPath.txt");
-			await _fileHashCache.WriteFileIfChangedAsync(FileItem.GetItemByFileReference(PrimaryProjectPathLocation), DirectoryReference.Combine(PrimaryProjectPath, PrimaryProjectName).FullName.Replace("\\", "/", StringComparison.InvariantCultureIgnoreCase), Logger, false);
+			FileReference primaryProjectNameLocation = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "ProjectFiles", "PrimaryProjectName.txt");
+			await _fileHashCache.WriteFileIfChangedAsync(FileItem.GetItemByFileReference(primaryProjectNameLocation), PrimaryProjectName, Logger, false);
+			FileReference primaryProjectPathLocation = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "ProjectFiles", "PrimaryProjectPath.txt");
+			await _fileHashCache.WriteFileIfChangedAsync(FileItem.GetItemByFileReference(primaryProjectPathLocation), DirectoryReference.Combine(PrimaryProjectPath, PrimaryProjectName).FullName.Replace("\\", "/", StringComparison.InvariantCultureIgnoreCase), Logger, false);
 
 			bool bCleanProjectFiles = Arguments.Any(x => x.Equals("-CleanProjects", StringComparison.OrdinalIgnoreCase));
 			if (bCleanProjectFiles)
 			{
-				using TelemetrySpan CleanTimer = UbtTracer.StartActiveSpan("CleanProjectFiles");
+				using TelemetrySpan cleanTimer = UbtTracer.StartActiveSpan("CleanProjectFiles");
 				CleanProjectFiles(PrimaryProjectPath, PrimaryProjectName, IntermediateProjectFilesPath, Logger);
 			}
 
 			// Figure out which platforms we should generate project files for.
-			string SupportedPlatformNames;
-			SetupSupportedPlatformsAndConfigurations(IncludeAllPlatforms: IncludeAllPlatforms, Logger: Logger, SupportedPlatformNames: out SupportedPlatformNames);
+			string supportedPlatformNames;
+			SetupSupportedPlatformsAndConfigurations(IncludeAllPlatforms: includeAllPlatforms, Logger: Logger, SupportedPlatformNames: out supportedPlatformNames);
 
-			Logger.LogDebug("Detected supported platforms: {Platforms}", SupportedPlatformNames);
+			Logger.LogDebug("Detected supported platforms: {Platforms}", supportedPlatformNames);
 
 			// Build the list of games to generate projects for
-			List<FileReference> AllGameProjects = FindGameProjects(Logger);
+			List<FileReference> allGameProjects = FindGameProjects(Logger);
 
 			// Run automation after setup but before we start adding C++ projects.
-			if (!Arguments.Any(Arg => Arg.Equals("-NOAUTOMATION", StringComparison.OrdinalIgnoreCase)))
+			if (!Arguments.Any(arg => arg.Equals("-NOAUTOMATION", StringComparison.OrdinalIgnoreCase)))
 			{
-				GenerateAutomationProjectFiles(AllGameProjects, PlatformProjectGenerators, Logger);
+				GenerateAutomationProjectFiles(allGameProjects, PlatformProjectGenerators, Logger);
 			}
 
 			// before we detect targets, if we allow hybrid content only projects, look for hybrid projects and create .Target.cs files as needed
 			if (bAllowContentOnlyProjects)
 			{
-				foreach (FileReference GameUProjectFile in AllGameProjects)
+				foreach (FileReference gameUProjectFile in allGameProjects)
 				{
-					NativeProjects.ConditionalMakeTempTargetForHybridProject(GameUProjectFile, Logger);
+					NativeProjects.ConditionalMakeTempTargetForHybridProject(gameUProjectFile, Logger);
 				}
 
 				// they are created in a temp location, which we need to scan
@@ -1187,25 +1187,25 @@ namespace UnrealBuildTool
 
 			// Find all of the target files.  This will filter out any modules or targets that don't
 			// belong to platforms we're generating project files for.
-			List<FileReference> AllTargetFiles = DiscoverTargets(AllGameProjects, Logger, OnlyGameProject, SupportedPlatforms, bIncludeEngineSource, bIncludeTempTargets);
+			List<FileReference> allTargetFiles = DiscoverTargets(allGameProjects, Logger, OnlyGameProject, SupportedPlatforms, bIncludeEngineSource, bIncludeTempTargets);
 
 			// if we only want one target, remove the others (keeping the UnrealGame targets, as some code expects it to exist0
 			if (SingleTargetName != null)
 			{
-				AllTargetFiles.RemoveAll(x => !x.GetFileNameWithoutAnyExtensions().Equals(SingleTargetName, StringComparison.OrdinalIgnoreCase) &&
+				allTargetFiles.RemoveAll(x => !x.GetFileNameWithoutAnyExtensions().Equals(SingleTargetName, StringComparison.OrdinalIgnoreCase) &&
 					!x.GetFileNameWithoutAnyExtensions().Equals(EngineProjectFileNameBase, StringComparison.OrdinalIgnoreCase));
 
 			}
 
 			// Sort the targets by name. When we have multiple targets of a given type for a project, we'll use the order to determine which goes in the primary project file (so that client names with a suffix will go into their own project).
-			AllTargetFiles = [.. AllTargetFiles.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase)];
+			allTargetFiles = [.. allTargetFiles.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase)];
 
 			// Remove any game projects that don't have a target (or are under a directory "Programs" since they don't have Targets under the .uproject)
-			List<FileReference> CodeBasedGameProjects = [.. AllGameProjects];
-			CodeBasedGameProjects.RemoveAll(x =>
+			List<FileReference> codeBasedGameProjects = [.. allGameProjects];
+			codeBasedGameProjects.RemoveAll(x =>
 			{
 				// anything with a target is valid
-				bool bHasTarget = AllTargetFiles.Any(y => y.IsUnderDirectory(x.Directory));
+				bool bHasTarget = allTargetFiles.Any(y => y.IsUnderDirectory(x.Directory));
 				// anything under Programs directory, since they don't have Targets under the .uproject
 				bool bIsUnderPrograms = x.ContainsName("Programs", 0);
 				// so we allow projects with a target or are programs
@@ -1213,121 +1213,121 @@ namespace UnrealBuildTool
 				return bIsValidProject == false;
 			});
 
-			Dictionary<FileReference, List<DirectoryReference>> AdditionalSearchPaths = [];
+			Dictionary<FileReference, List<DirectoryReference>> additionalSearchPaths = [];
 
-			foreach (FileReference GameProject in CodeBasedGameProjects)
+			foreach (FileReference gameProject in codeBasedGameProjects)
 			{
-				ProjectDescriptor Project = ProjectDescriptor.FromFile(GameProject);
-				if (Project.AdditionalPluginDirectories.Count > 0)
+				ProjectDescriptor project = ProjectDescriptor.FromFile(gameProject);
+				if (project.AdditionalPluginDirectories.Count > 0)
 				{
-					AdditionalSearchPaths[GameProject] = Project.AdditionalPluginDirectories;
+					additionalSearchPaths[gameProject] = project.AdditionalPluginDirectories;
 				}
 			}
 
 			// Find all of the module files.  This will filter out any modules or targets that don't belong to platforms
 			// we're generating project files for.
-			List<FileReference> AllModuleFiles = DiscoverModules(CodeBasedGameProjects, [.. AdditionalSearchPaths.Values.SelectMany(x => x)]);
+			List<FileReference> allModuleFiles = DiscoverModules(codeBasedGameProjects, [.. additionalSearchPaths.Values.SelectMany(x => x)]);
 
-			List<ProjectFile> EngineProjects = [];
-			List<ProjectFile> GameProjects = [];
-			List<ProjectFile> ModProjects = [];
-			Dictionary<FileReference, ProjectFile> ProgramProjects = [];
-			Dictionary<RulesAssembly, DirectoryReference> RulesAssemblies = [];
-			Dictionary<ProjectFile, FileReference> ProjectFileToUProjectFile = [];
+			List<ProjectFile> engineProjects = [];
+			List<ProjectFile> gameProjects = [];
+			List<ProjectFile> modProjects = [];
+			Dictionary<FileReference, ProjectFile> programProjects = [];
+			Dictionary<RulesAssembly, DirectoryReference> rulesAssemblies = [];
+			Dictionary<ProjectFile, FileReference> projectFileToUProjectFile = [];
 			if (IncludeCppSource)
 			{
 				// Setup buildable projects for all targets
 				Logger.LogInformation("Adding projects for all targets...");
 				using (UbtTracer.StartActiveSpan("Adding projects for all targets"))
 				{
-					AddProjectsForAllTargets(PlatformProjectGenerators, AllGameProjects, AllTargetFiles, Arguments, EngineProjects, GameProjects, ProjectFileToUProjectFile, ProgramProjects, RulesAssemblies, Logger);
+					AddProjectsForAllTargets(PlatformProjectGenerators, allGameProjects, allTargetFiles, Arguments, engineProjects, gameProjects, projectFileToUProjectFile, programProjects, rulesAssemblies, Logger);
 				}
 
-				Task GameTask = Task.Run(() =>
+				Task gameTask = Task.Run(() =>
 				{
 
 					// Add projects for mods
-					AddProjectsForMods(GameProjects, ModProjects);
+					AddProjectsForMods(gameProjects, modProjects);
 
 					// Add all game projects and game config files
 					using (UbtTracer.StartActiveSpan("Adding projects for all game projects"))
 					{
-						AddAllGameProjects(GameProjects);
+						AddAllGameProjects(gameProjects);
 					}
 
 					// Set the game to be the default project
-					if (ModProjects.Count > 0)
+					if (modProjects.Count > 0)
 					{
-						DefaultProject = ModProjects.First();
+						DefaultProject = modProjects.First();
 					}
-					else if (bGeneratingGameProjectFiles && GameProjects.Count > 0)
+					else if (bGeneratingGameProjectFiles && gameProjects.Count > 0)
 					{
-						DefaultProject = GameProjects.First();
+						DefaultProject = gameProjects.First();
 					}
 				});
 
 				//Related Debug Project Files - Tuple here has the related Debug Project, SolutionFolder
-				List<Tuple<ProjectFile, string>> DebugProjectFiles = [];
+				List<Tuple<ProjectFile, string>> debugProjectFiles = [];
 
-				Task EngineTask = Task.Run(() =>
+				Task engineTask = Task.Run(() =>
 				{
 					// Place projects into root level solution folders
 					if (bIncludeEngineSource)
 					{
-						using TelemetrySpan EngineTimer = UbtTracer.StartActiveSpan("Adding Engine Source");
+						using TelemetrySpan engineTimer = UbtTracer.StartActiveSpan("Adding Engine Source");
 						// If we're still missing an engine project because we don't have any targets for it, make one up.
-						if (EngineProjects.Count == 0)
+						if (engineProjects.Count == 0)
 						{
-							FileReference ProjectFilePath = FileReference.Combine(IntermediateProjectFilesPath, EngineProjectFileNameBase + ProjectFileExtension);
+							FileReference projectFilePath = FileReference.Combine(IntermediateProjectFilesPath, EngineProjectFileNameBase + ProjectFileExtension);
 
-							ProjectFile EngineProject = FindOrAddProject(ProjectFilePath, Unreal.EngineDirectory);
+							ProjectFile engineProject = FindOrAddProject(projectFilePath, Unreal.EngineDirectory);
 
-							EngineProject.IsForeignProject = false;
-							EngineProject.IsGeneratedProject = true;
-							EngineProject.IsStubProject = true;
+							engineProject.IsForeignProject = false;
+							engineProject.IsGeneratedProject = true;
+							engineProject.IsStubProject = true;
 
-							EngineProjects.Add(EngineProject);
+							engineProjects.Add(engineProject);
 						}
 
-						if (EngineProjects.Count > 0)
+						if (engineProjects.Count > 0)
 						{
 							// put all engine projects into solution
-							PrimaryProjectFolder EngineFolder = RootFolder.AddSubFolder("Engine");
-							foreach (ProjectFile Project in EngineProjects)
+							PrimaryProjectFolder engineFolder = RootFolder.AddSubFolder("Engine");
+							foreach (ProjectFile project in engineProjects)
 							{
-								EngineFolder.ChildProjects.Add(Project);
+								engineFolder.ChildProjects.Add(project);
 							}
 
 							// put all this stuff into one of the engine projects
-							ProjectFile EngineProject = EngineProjects.First(x => x.ProjectFilePath.GetFileNameWithoutAnyExtensions() == EngineProjectFileNameBase);
+							ProjectFile engineProject = engineProjects.First(x => x.ProjectFilePath.GetFileNameWithoutAnyExtensions() == EngineProjectFileNameBase);
 
 							// Engine config files
 							if (bIncludeConfigFiles)
 							{
-								AddEngineConfigFiles(EngineProject);
+								AddEngineConfigFiles(engineProject);
 								if (bIncludeEnginePrograms)
 								{
-									AddUnrealHeaderToolConfigFiles(EngineProject);
-									AddUBTConfigFilesToEngineProject(EngineProject);
+									AddUnrealHeaderToolConfigFiles(engineProject);
+									AddUBTConfigFilesToEngineProject(engineProject);
 								}
 							}
 
 							// Engine Extras files
-							AddEngineExtrasFiles(EngineProject);
+							AddEngineExtrasFiles(engineProject);
 
 							// Platform Extension files
-							AddEngineExtensionFiles(EngineProject);
+							AddEngineExtensionFiles(engineProject);
 
 							// Engine localization files
 							if (bIncludeLocalizationFiles)
 							{
-								AddEngineLocalizationFiles(EngineProject);
+								AddEngineLocalizationFiles(engineProject);
 							}
 
 							// Engine template files
 							if (bIncludeTemplateFiles)
 							{
-								AddEngineTemplateFiles(EngineProject);
+								AddEngineTemplateFiles(engineProject);
 							}
 
 							if (bIncludeShaderSource)
@@ -1335,115 +1335,115 @@ namespace UnrealBuildTool
 								Logger.LogDebug("Adding shader source code...");
 
 								// Find shader source files and generate stub project
-								AddEngineShaderSource(EngineProject);
+								AddEngineShaderSource(engineProject);
 							}
 
 							if (bIncludeBuildSystemFiles)
 							{
 								Logger.LogDebug("Adding build system files...");
 
-								AddEngineBuildFiles(EngineProject);
+								AddEngineBuildFiles(engineProject);
 							}
 
 							if (bIncludeDocumentation)
 							{
-								AddEngineDocumentation(EngineProject, Logger);
+								AddEngineDocumentation(engineProject, Logger);
 							}
 
-							List<Tuple<ProjectFile, string>>? NewProjectFiles = EngineProject.WriteDebugProjectFiles(SupportedPlatforms, SupportedConfigurations, PlatformProjectGenerators, Logger);
+							List<Tuple<ProjectFile, string>>? newProjectFiles = engineProject.WriteDebugProjectFiles(SupportedPlatforms, SupportedConfigurations, PlatformProjectGenerators, Logger);
 
-							if (NewProjectFiles != null)
+							if (newProjectFiles != null)
 							{
-								DebugProjectFiles.AddRange(NewProjectFiles);
+								debugProjectFiles.AddRange(newProjectFiles);
 							}
 						}
 					}
 				});
 
-				await GameTask;
-				await EngineTask;
+				await gameTask;
+				await engineTask;
 
-				foreach (ProjectFile CurModProject in ModProjects)
+				foreach (ProjectFile curModProject in modProjects)
 				{
-					RootFolder.AddSubFolder("Mods").ChildProjects.Add(CurModProject);
+					RootFolder.AddSubFolder("Mods").ChildProjects.Add(curModProject);
 				}
 
-				DirectoryReference TemplatesDirectory = DirectoryReference.Combine(Unreal.RootDirectory, "Templates");
-				DirectoryReference SamplesDirectory = DirectoryReference.Combine(Unreal.RootDirectory, "Samples");
+				DirectoryReference templatesDirectory = DirectoryReference.Combine(Unreal.RootDirectory, "Templates");
+				DirectoryReference samplesDirectory = DirectoryReference.Combine(Unreal.RootDirectory, "Samples");
 
-				foreach (ProjectFile CurGameProject in GameProjects)
+				foreach (ProjectFile curGameProject in gameProjects)
 				{
 					// Templates go under a different solution folder than games
-					FileReference? UnrealProjectFile = CurGameProject.ProjectTargets.First().UnrealProjectFilePath;
-					if (UnrealProjectFile == null) // content only projects, if allowed
+					FileReference? unrealProjectFile = curGameProject.ProjectTargets.First().UnrealProjectFilePath;
+					if (unrealProjectFile == null) // content only projects, if allowed
 					{
-						RootFolder.AddSubFolder(CurGameProject.BaseDir.GetDirectoryName()).ChildProjects.Add(CurGameProject);
+						RootFolder.AddSubFolder(curGameProject.BaseDir.GetDirectoryName()).ChildProjects.Add(curGameProject);
 					}
-					else if (UnrealProjectFile.IsUnderDirectory(TemplatesDirectory))
+					else if (unrealProjectFile.IsUnderDirectory(templatesDirectory))
 					{
-						DirectoryReference TemplateGameDirectory = CurGameProject.BaseDir;
-						RootFolder.AddSubFolder("Templates").ChildProjects.Add(CurGameProject);
+						DirectoryReference templateGameDirectory = curGameProject.BaseDir;
+						RootFolder.AddSubFolder("Templates").ChildProjects.Add(curGameProject);
 					}
-					else if (UnrealProjectFile.IsUnderDirectory(SamplesDirectory))
+					else if (unrealProjectFile.IsUnderDirectory(samplesDirectory))
 					{
-						DirectoryReference SampleGameDirectory = CurGameProject.BaseDir;
-						RootFolder.AddSubFolder("Samples").AddSubFolder(UnrealProjectFile.GetFileNameWithoutExtension()).ChildProjects.Add(CurGameProject);
+						DirectoryReference sampleGameDirectory = curGameProject.BaseDir;
+						RootFolder.AddSubFolder("Samples").AddSubFolder(unrealProjectFile.GetFileNameWithoutExtension()).ChildProjects.Add(curGameProject);
 					}
 					else
 					{
-						RootFolder.AddSubFolder("Games").AddSubFolder(UnrealProjectFile.GetFileNameWithoutExtension()).ChildProjects.Add(CurGameProject);
+						RootFolder.AddSubFolder("Games").AddSubFolder(unrealProjectFile.GetFileNameWithoutExtension()).ChildProjects.Add(curGameProject);
 					}
 
-					List<Tuple<ProjectFile, string>>? NewProjectFiles = CurGameProject.WriteDebugProjectFiles(SupportedPlatforms, SupportedConfigurations, PlatformProjectGenerators, Logger);
+					List<Tuple<ProjectFile, string>>? newProjectFiles = curGameProject.WriteDebugProjectFiles(SupportedPlatforms, SupportedConfigurations, PlatformProjectGenerators, Logger);
 
-					if (NewProjectFiles != null)
+					if (newProjectFiles != null)
 					{
-						DebugProjectFiles.AddRange(NewProjectFiles);
+						debugProjectFiles.AddRange(newProjectFiles);
 					}
 				}
 
 				//Related Debug Project Files - Tuple has the related Debug Project, SolutionFolder
-				foreach (Tuple<ProjectFile, string> DebugProjectFile in DebugProjectFiles)
+				foreach (Tuple<ProjectFile, string> debugProjectFile in debugProjectFiles)
 				{
-					AddExistingProjectFile(DebugProjectFile.Item1, bForceDevelopmentConfiguration: false);
+					AddExistingProjectFile(debugProjectFile.Item1, bForceDevelopmentConfiguration: false);
 
 					//add it to the Android Debug Projects folder in the solution
-					RootFolder.AddSubFolder(DebugProjectFile.Item2).ChildProjects.Add(DebugProjectFile.Item1);
+					RootFolder.AddSubFolder(debugProjectFile.Item2).ChildProjects.Add(debugProjectFile.Item1);
 				}
 
-				foreach (KeyValuePair<FileReference, ProjectFile> CurProgramProject in ProgramProjects)
+				foreach (KeyValuePair<FileReference, ProjectFile> curProgramProject in programProjects)
 				{
-					FileReference? UnrealProjectFile = CurProgramProject.Value.ProjectTargets.First().UnrealProjectFilePath;
-					if (!bIncludeEnginePrograms && UnrealProjectFile != null && UnrealProjectFile.IsUnderDirectory(Unreal.EngineDirectory) &&
+					FileReference? unrealProjectFile = curProgramProject.Value.ProjectTargets.First().UnrealProjectFilePath;
+					if (!bIncludeEnginePrograms && unrealProjectFile != null && unrealProjectFile.IsUnderDirectory(Unreal.EngineDirectory) &&
 						// allow a program passed in with -project= to be added, even if bIncludeEnginePrograms is false
-						!DoesProgramMatchOnlyGameProject(UnrealProjectFile))
+						!DoesProgramMatchOnlyGameProject(unrealProjectFile))
 					{
 						continue;
 					}
 
-					Project? Target = CurProgramProject.Value.ProjectTargets.FirstOrDefault(t => !String.IsNullOrEmpty(t.TargetRules!.SolutionDirectory));
-					if (Target != null)
+					Project? target = curProgramProject.Value.ProjectTargets.FirstOrDefault(t => !String.IsNullOrEmpty(t.TargetRules!.SolutionDirectory));
+					if (target != null)
 					{
-						RootFolder.AddSubFolder(Target.TargetRules!.SolutionDirectory).ChildProjects.Add(CurProgramProject.Value);
+						RootFolder.AddSubFolder(target.TargetRules!.SolutionDirectory).ChildProjects.Add(curProgramProject.Value);
 					}
 					else
 					{
-						RootFolder.AddSubFolder("Programs").ChildProjects.Add(CurProgramProject.Value);
+						RootFolder.AddSubFolder("Programs").ChildProjects.Add(curProgramProject.Value);
 					}
 				}
 
 				// Add all of the config files for generated program targets
-				AddEngineProgramConfigFiles(ProgramProjects);
+				AddEngineProgramConfigFiles(programProjects);
 			}
 
 			// Setup "stub" projects for all modules
 			using (UbtTracer.StartActiveSpan("Adding projects for all modules"))
 			{
-				AddProjectsForAllModules(AllGameProjects, ProjectFileToUProjectFile, ProgramProjects, ModProjects, AllModuleFiles, AdditionalSearchPaths, bGatherThirdPartySource, Logger);
+				AddProjectsForAllModules(allGameProjects, projectFileToUProjectFile, programProjects, modProjects, allModuleFiles, additionalSearchPaths, bGatherThirdPartySource, Logger);
 			}
 
 			{
-				AddDotnetProjects(AllGameProjects, RulesAssemblies, Logger);
+				AddDotnetProjects(allGameProjects, rulesAssemblies, Logger);
 
 				// Eliminate all redundant project folders.  E.g., folders which contain only one project and that project
 				// has the same name as the folder itself.  To the user, projects "feel like" folders already in the IDE, so we
@@ -1452,50 +1452,50 @@ namespace UnrealBuildTool
 
 				// Figure out which targets we need about IntelliSense for.  We only need to worry about targets for projects
 				// that we're actually generating in this session.
-				List<(ProjectFile, ProjectTarget)> IntelliSenseTargetFiles = [];
-				List<(ProjectFile, ProjectTarget)> AllProjectTargetFiles = [];
+				List<(ProjectFile, ProjectTarget)> intelliSenseTargetFiles = [];
+				List<(ProjectFile, ProjectTarget)> allProjectTargetFiles = [];
 				{
 					// Engine targets
-					foreach (ProjectFile EngineProject in EngineProjects)
+					foreach (ProjectFile engineProject in engineProjects)
 					{
 						//ProjectTarget ProjectTarget = (ProjectTarget)EngineProject.ProjectTarget!;
-						foreach (ProjectTarget EngineTarget in EngineProject.ProjectTargets)
+						foreach (ProjectTarget engineTarget in engineProject.ProjectTargets)
 						{
 							// Only bother with the editor target.  We want to make sure that definitions are setup to be as inclusive as possible
 							// for good quality IntelliSense.  For example, we want WITH_EDITORONLY_DATA=1, so using the editor targets works well.
-							if (bMakeProjectPerTarget || EngineTarget.TargetRules!.Type == TargetType.Editor) // @todo <-- try removing first term
+							if (bMakeProjectPerTarget || engineTarget.TargetRules!.Type == TargetType.Editor) // @todo <-- try removing first term
 							{
-								IntelliSenseTargetFiles.Add((EngineProject, EngineTarget));
+								intelliSenseTargetFiles.Add((engineProject, engineTarget));
 							}
-							AllProjectTargetFiles.Add((EngineProject, EngineTarget));
+							allProjectTargetFiles.Add((engineProject, engineTarget));
 						}
 					}
 
 					// Program targets
-					foreach (ProjectFile ProgramProject in ProgramProjects.Values)
+					foreach (ProjectFile programProject in programProjects.Values)
 					{
-						foreach (ProjectTarget ProjectTarget in ProgramProject.ProjectTargets)
+						foreach (ProjectTarget projectTarget in programProject.ProjectTargets)
 						{
-							if (ProjectTarget.TargetFilePath != null)
+							if (projectTarget.TargetFilePath != null)
 							{
-								IntelliSenseTargetFiles.Add((ProgramProject, ProjectTarget));
+								intelliSenseTargetFiles.Add((programProject, projectTarget));
 							}
-							AllProjectTargetFiles.Add((ProgramProject, ProjectTarget));
+							allProjectTargetFiles.Add((programProject, projectTarget));
 						}
 					}
 
 					// Game/template targets
-					foreach (ProjectFile GameProject in GameProjects)
+					foreach (ProjectFile gameProject in gameProjects)
 					{
-						foreach (ProjectTarget ProjectTarget in GameProject.ProjectTargets)
+						foreach (ProjectTarget projectTarget in gameProject.ProjectTargets)
 						{
 							// Only bother with the editor target.  We want to make sure that definitions are setup to be as inclusive as possible
 							// for good quality IntelliSense.  For example, we want WITH_EDITORONLY_DATA=1, so using the editor targets works well.
-							if (bMakeProjectPerTarget || ProjectTarget.TargetRules!.Type == TargetType.Editor)
+							if (bMakeProjectPerTarget || projectTarget.TargetRules!.Type == TargetType.Editor)
 							{
-								IntelliSenseTargetFiles.Add((GameProject, ProjectTarget));
+								intelliSenseTargetFiles.Add((gameProject, projectTarget));
 							}
-							AllProjectTargetFiles.Add((GameProject, ProjectTarget));
+							allProjectTargetFiles.Add((gameProject, projectTarget));
 						}
 					}
 				}
@@ -1504,11 +1504,11 @@ namespace UnrealBuildTool
 				WriteDebugSolutionFiles(PlatformProjectGenerators, IntermediateProjectFilesPath, Logger);
 
 				// add any native project information for all Targets we are generating
-				AddAdditionalNativeTargetInformation(PlatformProjectGenerators, AllProjectTargetFiles, Logger);
+				AddAdditionalNativeTargetInformation(PlatformProjectGenerators, allProjectTargetFiles, Logger);
 
 				// Generate IntelliSense data if we need to.  This involves having UBT simulate the action compilation of
 				// the targets so that we can extra the compiler defines, include paths, etc.
-				GenerateIntelliSenseData(Arguments, IntelliSenseTargetFiles, Logger);
+				GenerateIntelliSenseData(Arguments, intelliSenseTargetFiles, Logger);
 
 				// Write the project files
 				using (UbtTracer.StartActiveSpan("Writing project files"))
@@ -1532,34 +1532,34 @@ namespace UnrealBuildTool
 			// Currently only implemented for Visual Studio.
 		}
 
-		protected void AddAutomationProjects(List<FileReference> AllGameProjects, ILogger Logger)
+		protected void AddAutomationProjects(List<FileReference> allGameProjects, ILogger logger)
 		{
-			using TelemetrySpan AutomationProjectTimer = UbtTracer.StartActiveSpan("Adding Automation Projects");
+			using TelemetrySpan automationProjectTimer = UbtTracer.StartActiveSpan("Adding Automation Projects");
 
-			List<Task> DotnetProjectTasks = [];
+			List<Task> dotnetProjectTasks = [];
 
-			DotnetProjectTasks.Add(Task.Run(() => AddAutomationToolProject(RootFolder)));
+			dotnetProjectTasks.Add(Task.Run(() => AddAutomationToolProject(RootFolder)));
 
-			PrimaryProjectFolder UbtPluginsFolder;
+			PrimaryProjectFolder ubtPluginsFolder;
 			lock (RootFolder)
 			{
-				UbtPluginsFolder = RootFolder.AddSubFolder("UBTPlugins");
+				ubtPluginsFolder = RootFolder.AddSubFolder("UBTPlugins");
 			}
 
 			// Include UBT plugins as part of any automation solution.
-			DotnetProjectTasks.Add(Task.Run(() =>
-				AddRulesModules(Rules.RulesFileType.UbtPlugin, "UnrealBuildTool.Plugins", UbtPluginProjectFiles, AllGameProjects, RootFolder, UbtPluginsFolder)));
+			dotnetProjectTasks.Add(Task.Run(() =>
+				AddRulesModules(Rules.RulesFileType.UbtPlugin, "UnrealBuildTool.Plugins", UbtPluginProjectFiles, allGameProjects, RootFolder, ubtPluginsFolder)));
 
-			DotnetProjectTasks.Add(Task.Run(() =>
-				AddRulesModules(Rules.RulesFileType.AutomationModule, "", AutomationProjectFiles, AllGameProjects, RootFolder, RootFolder)));
-			Task.WaitAll([.. DotnetProjectTasks]);
+			dotnetProjectTasks.Add(Task.Run(() =>
+				AddRulesModules(Rules.RulesFileType.AutomationModule, "", AutomationProjectFiles, allGameProjects, RootFolder, RootFolder)));
+			Task.WaitAll([.. dotnetProjectTasks]);
 
-			PrimaryProjectFolder DependenciesFolder;
-			PrimaryProjectFolder TestsFolder;
+			PrimaryProjectFolder dependenciesFolder;
+			PrimaryProjectFolder testsFolder;
 			lock (RootFolder)
 			{
-				DependenciesFolder = RootFolder.AddSubFolder("Dependencies");
-				TestsFolder = RootFolder.AddSubFolder("Tests");
+				dependenciesFolder = RootFolder.AddSubFolder("Dependencies");
+				testsFolder = RootFolder.AddSubFolder("Tests");
 			}
 
 			bool runLoop = true;
@@ -1568,219 +1568,219 @@ namespace UnrealBuildTool
 			{
 				runLoop = false;
 
-				DotnetProjectTasks = GetDotnetDependencies(RootFolder, DependenciesFolder, Logger);
-				Task.WaitAll([.. DotnetProjectTasks]);
-				runLoop |= DotnetProjectTasks.Count > 0;
+				dotnetProjectTasks = GetDotnetDependencies(RootFolder, dependenciesFolder, logger);
+				Task.WaitAll([.. dotnetProjectTasks]);
+				runLoop |= dotnetProjectTasks.Count > 0;
 
-				DotnetProjectTasks = GetDotnetTests(RootFolder, TestsFolder);
-				Task.WaitAll([.. DotnetProjectTasks]);
-				runLoop |= DotnetProjectTasks.Count > 0;
+				dotnetProjectTasks = GetDotnetTests(RootFolder, testsFolder);
+				Task.WaitAll([.. dotnetProjectTasks]);
+				runLoop |= dotnetProjectTasks.Count > 0;
 			}
 		}
 
 		/// <summary>
 		/// Get a single level of dotnet dependency projects. Should be called recursively until it yields no more results.
 		/// </summary>
-		protected List<Task> GetDotnetDependencies(PrimaryProjectFolder FolderToScan, PrimaryProjectFolder FolderToAddTo, ILogger Logger)
+		protected List<Task> GetDotnetDependencies(PrimaryProjectFolder folderToScan, PrimaryProjectFolder folderToAddTo, ILogger logger)
 		{
-			HashSet<FileReference> ProjectFileReferences = [];
-			HashSet<FileReference> NewProjects = [];
-			List<Task> ProjectTasks = [];
+			HashSet<FileReference> projectFileReferences = [];
+			HashSet<FileReference> newProjects = [];
+			List<Task> projectTasks = [];
 
-			foreach (VCSharpProjectFile Project in FolderToScan.EnumerateAllDescendantProjects().OfType<VCSharpProjectFile>())
+			foreach (VCSharpProjectFile project in folderToScan.EnumerateAllDescendantProjects().OfType<VCSharpProjectFile>())
 			{
-				ProjectFileReferences.Add(Project.ProjectFilePath);
+				projectFileReferences.Add(project.ProjectFilePath);
 			}
 
-			foreach (VCSharpProjectFile Project in FolderToScan.EnumerateAllDescendantProjects().OfType<VCSharpProjectFile>())
+			foreach (VCSharpProjectFile project in folderToScan.EnumerateAllDescendantProjects().OfType<VCSharpProjectFile>())
 			{
-				IDotnetProjectInfo ProjectInfo = Project.GetProjectInfo(UnrealTargetConfiguration.Debug);
-				foreach (FileReference ProjectReference in ProjectInfo.ProjectReferences.Keys)
+				IDotnetProjectInfo projectInfo = project.GetProjectInfo(UnrealTargetConfiguration.Debug);
+				foreach (FileReference projectReference in projectInfo.ProjectReferences.Keys)
 				{
-					if (!ProjectFileReferences.Contains(ProjectReference) && !NewProjects.Contains(ProjectReference))
+					if (!projectFileReferences.Contains(projectReference) && !newProjects.Contains(projectReference))
 					{
-						NewProjects.Add(ProjectReference);
+						newProjects.Add(projectReference);
 
-						if (!FileReference.Exists(ProjectReference))
+						if (!FileReference.Exists(projectReference))
 						{
-							Logger.LogWarning(
+							logger.LogWarning(
 								"Project file '{Dependency}' is depended on by '{Depender}' but does not exist on disk, skipping.",
-								ProjectReference,
-								Project.ProjectFilePath);
+								projectReference,
+								project.ProjectFilePath);
 							continue;
 						}
 
-						ProjectTasks.Add(Task.Run(() =>
+						projectTasks.Add(Task.Run(() =>
 						{
-							using TelemetrySpan _ = UbtTracer.StartActiveSpan(ProjectReference.GetFileName());
-							VCSharpProjectFile Project = CSharpProjCache[ProjectReference];
-							Project.ShouldBuildForAllSolutionTargets = false;
-							AddExistingProjectFile(Project);
-							lock (FolderToAddTo)
+							using TelemetrySpan _ = UbtTracer.StartActiveSpan(projectReference.GetFileName());
+							VCSharpProjectFile project = CSharpProjCache[projectReference];
+							project.ShouldBuildForAllSolutionTargets = false;
+							AddExistingProjectFile(project);
+							lock (folderToAddTo)
 							{
-								FolderToAddTo.ChildProjects.Add(Project);
+								folderToAddTo.ChildProjects.Add(project);
 							}
 						}));
 					}
 				}
 			}
 
-			return ProjectTasks;
+			return projectTasks;
 		}
 
-		protected List<Task> GetDotnetTests(PrimaryProjectFolder FolderToScan, PrimaryProjectFolder FolderToAddTo)
+		protected List<Task> GetDotnetTests(PrimaryProjectFolder folderToScan, PrimaryProjectFolder folderToAddTo)
 		{
-			HashSet<FileReference> ProjectFileReferences = [];
-			List<Task> ProjectTasks = [];
+			HashSet<FileReference> projectFileReferences = [];
+			List<Task> projectTasks = [];
 
-			foreach (VCSharpProjectFile Project in FolderToScan.EnumerateAllDescendantProjects().OfType<VCSharpProjectFile>())
+			foreach (VCSharpProjectFile project in folderToScan.EnumerateAllDescendantProjects().OfType<VCSharpProjectFile>())
 			{
-				ProjectFileReferences.Add(Project.ProjectFilePath);
+				projectFileReferences.Add(project.ProjectFilePath);
 			}
 
-			foreach (VCSharpProjectFile Project in FolderToScan.EnumerateAllDescendantProjects().OfType<VCSharpProjectFile>())
+			foreach (VCSharpProjectFile project in folderToScan.EnumerateAllDescendantProjects().OfType<VCSharpProjectFile>())
 			{
-				FileReference ProjectReference = Project.ProjectFilePath;
-				string ProjectName = ProjectReference.GetFileNameWithoutExtension();
-				string TestProjectName = $"{ProjectName}.Tests";
+				FileReference projectReference = project.ProjectFilePath;
+				string projectName = projectReference.GetFileNameWithoutExtension();
+				string testProjectName = $"{projectName}.Tests";
 
 				// Project `Engine\Source\Programs\Foo\Foo.csproj` should have test project `Engine\Source\Programs\Foo.Tests\Foo.Tests.csproj`
-				DirectoryReference? ParentDirectory = ProjectReference.Directory.ParentDirectory;
-				if (ParentDirectory is null)
+				DirectoryReference? parentDirectory = projectReference.Directory.ParentDirectory;
+				if (parentDirectory is null)
 				{
 					continue;
 				}
-				FileReference MaybeTestProject = FileReference.Combine(ParentDirectory, TestProjectName, $"{TestProjectName}.csproj");
-				if (FileReference.Exists(MaybeTestProject) && !ProjectFileReferences.Contains(MaybeTestProject))
+				FileReference maybeTestProject = FileReference.Combine(parentDirectory, testProjectName, $"{testProjectName}.csproj");
+				if (FileReference.Exists(maybeTestProject) && !projectFileReferences.Contains(maybeTestProject))
 				{
-					ProjectTasks.Add(Task.Run(() =>
+					projectTasks.Add(Task.Run(() =>
 					{
-						using TelemetrySpan _ = UbtTracer.StartActiveSpan(MaybeTestProject.GetFileName());
-						VCSharpProjectFile Project = CSharpProjCache[MaybeTestProject];
-						Project.ShouldBuildForAllSolutionTargets = false;
-						AddExistingProjectFile(Project);
-						lock (FolderToAddTo)
+						using TelemetrySpan _ = UbtTracer.StartActiveSpan(maybeTestProject.GetFileName());
+						VCSharpProjectFile project = CSharpProjCache[maybeTestProject];
+						project.ShouldBuildForAllSolutionTargets = false;
+						AddExistingProjectFile(project);
+						lock (folderToAddTo)
 						{
-							FolderToAddTo.ChildProjects.Add(Project);
+							folderToAddTo.ChildProjects.Add(project);
 						}
 					}));
 				}
 			}
 
-			return ProjectTasks;
+			return projectTasks;
 		}
 
-		private void AddDotnetProjects(List<FileReference> AllGameProjects, Dictionary<RulesAssembly, DirectoryReference> RulesAssemblies, ILogger Logger)
+		private void AddDotnetProjects(List<FileReference> allGameProjects, Dictionary<RulesAssembly, DirectoryReference> rulesAssemblies, ILogger logger)
 		{
-			PrimaryProjectFolder ProgramsFolder = RootFolder.AddSubFolder("Programs");
-			ConcurrentBag<Task> DotnetProjectTasks = [];
+			PrimaryProjectFolder programsFolder = RootFolder.AddSubFolder("Programs");
+			ConcurrentBag<Task> dotnetProjectTasks = [];
 
 			if (bIncludeDotNetPrograms)
 			{
-				using TelemetrySpan DotNetTimer = UbtTracer.StartActiveSpan("Adding DotNet Programs");
+				using TelemetrySpan dotNetTimer = UbtTracer.StartActiveSpan("Adding DotNet Programs");
 
 				// gather engine directories across extension dirs
-				string[] UnsupportedPlatformNames = [.. Utils.MakeListOfUnsupportedPlatforms(SupportedPlatforms, bIncludeUnbuildablePlatforms: true, Logger)];
-				List<DirectoryReference> AllEngineDirectories =
+				string[] unsupportedPlatformNames = [.. Utils.MakeListOfUnsupportedPlatforms(SupportedPlatforms, bIncludeUnbuildablePlatforms: true, logger)];
+				List<DirectoryReference> allEngineDirectories =
 					[.. Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Source/Programs").Where(x =>
 					{
-						if (x.ContainsAnyNames(UnsupportedPlatformNames, Unreal.EngineDirectory))
+						if (x.ContainsAnyNames(unsupportedPlatformNames, Unreal.EngineDirectory))
 						{
-							Logger.LogDebug("Skipping any C# project files in \"{Directory}\" due to unsupported platform", x);
+							logger.LogDebug("Skipping any C# project files in \"{Directory}\" due to unsupported platform", x);
 							return false;
 						}
 						return true;
 					})];
 
 				// Add UnrealBuildTool to the primary project
-				DotnetProjectTasks.Add(Task.Run(() => AddUnrealBuildToolProject(ProgramsFolder)));
+				dotnetProjectTasks.Add(Task.Run(() => AddUnrealBuildToolProject(programsFolder)));
 
 				// Add AutomationTool to the primary project
-				DotnetProjectTasks.Add(Task.Run(() => AddAutomationToolProject(ProgramsFolder)));
+				dotnetProjectTasks.Add(Task.Run(() => AddAutomationToolProject(programsFolder)));
 
 				// Add automation.csproj files to the primary project
-				DotnetProjectTasks.Add(Task.Run(() =>
-					AddRulesModules(Rules.RulesFileType.AutomationModule, "Automation", AutomationProjectFiles, AllGameProjects, RootFolder, ProgramsFolder)));
+				dotnetProjectTasks.Add(Task.Run(() =>
+					AddRulesModules(Rules.RulesFileType.AutomationModule, "Automation", AutomationProjectFiles, allGameProjects, RootFolder, programsFolder)));
 
 				// Add ubtplugin.csproj files to the primary project
-				DotnetProjectTasks.Add(Task.Run(() =>
-					AddRulesModules(Rules.RulesFileType.UbtPlugin, "UnrealBuildTool.Plugins", UbtPluginProjectFiles, AllGameProjects, RootFolder, ProgramsFolder)));
+				dotnetProjectTasks.Add(Task.Run(() =>
+					AddRulesModules(Rules.RulesFileType.UbtPlugin, "UnrealBuildTool.Plugins", UbtPluginProjectFiles, allGameProjects, RootFolder, programsFolder)));
 
 				// Add shared projects
-				DotnetProjectTasks.Add(Task.Run(() => AddSharedDotNetModulesAsync(AllEngineDirectories, ProgramsFolder)));
+				dotnetProjectTasks.Add(Task.Run(() => AddSharedDotNetModulesAsync(allEngineDirectories, programsFolder)));
 
 				if (bIncludeEnginePrograms)
 				{
 					// Discover C# programs which should additionally be included in the solution.
-					DotnetProjectTasks.Add(Task.Run(() => DiscoverCSharpProgramProjectsAsync(AllEngineDirectories, AllGameProjects, ProgramsFolder, Logger)));
+					dotnetProjectTasks.Add(Task.Run(() => DiscoverCSharpProgramProjectsAsync(allEngineDirectories, allGameProjects, programsFolder, logger)));
 				}
 
-				PrimaryProjectFolder RulesFolder = RootFolder.AddSubFolder("Rules");
-				foreach (KeyValuePair<RulesAssembly, DirectoryReference> RulesAssemblyEntry in RulesAssemblies)
+				PrimaryProjectFolder rulesFolder = RootFolder.AddSubFolder("Rules");
+				foreach (KeyValuePair<RulesAssembly, DirectoryReference> rulesAssemblyEntry in rulesAssemblies)
 				{
-					if (RulesAssemblyEntry.Key.GetSimpleAssemblyName() != null)
+					if (rulesAssemblyEntry.Key.GetSimpleAssemblyName() != null)
 					{
-						DotnetProjectTasks.Add(Task.Run(() =>
+						dotnetProjectTasks.Add(Task.Run(() =>
 						{
-							VCSharpProjectFile RulesProject = CreateRulesAssemblyProject(RulesAssemblies, RulesAssemblyEntry.Key, RulesAssemblyEntry.Value, Logger);
-							AddExistingProjectFile(RulesProject, bForceDevelopmentConfiguration: false);
-							lock (RulesFolder)
+							VCSharpProjectFile rulesProject = CreateRulesAssemblyProject(rulesAssemblies, rulesAssemblyEntry.Key, rulesAssemblyEntry.Value, logger);
+							AddExistingProjectFile(rulesProject, bForceDevelopmentConfiguration: false);
+							lock (rulesFolder)
 							{
-								RulesFolder.ChildProjects.Add(RulesProject);
+								rulesFolder.ChildProjects.Add(rulesProject);
 							}
 						}));
 					}
 				}
 
-				Task.WaitAll([.. DotnetProjectTasks]);
+				Task.WaitAll([.. dotnetProjectTasks]);
 			}
 		}
 
-		public void GenerateQueryTargetsDataForEditor(string[] Arguments, ILogger Logger)
+		public void GenerateQueryTargetsDataForEditor(string[] arguments, ILogger logger)
 		{
-			using TelemetrySpan GenerateTimer = UbtTracer.StartActiveSpan("Generating QueryTargets data for editor");
-			Logger.LogInformation("");
-			Logger.LogInformation("Generating QueryTargets data for editor...");
+			using TelemetrySpan generateTimer = UbtTracer.StartActiveSpan("Generating QueryTargets data for editor");
+			logger.LogInformation("");
+			logger.LogInformation("Generating QueryTargets data for editor...");
 
 			// Build the list of games to generate projects for
-			List<FileReference> AllGameProjects = FindGameProjects(Logger);
+			List<FileReference> allGameProjects = FindGameProjects(logger);
 
-			ConcurrentBag<KeyValuePair<FileReference?, RulesAssembly>> ProjectFileToRules = [];
-			using TelemetrySpan CompileTimer = UbtTracer.StartActiveSpan("Compiling Rules Assemblies");
-			using (ProgressWriter Progress = new("Compiling Rules Assemblies", true, Logger))
+			ConcurrentBag<KeyValuePair<FileReference?, RulesAssembly>> projectFileToRules = [];
+			using TelemetrySpan compileTimer = UbtTracer.StartActiveSpan("Compiling Rules Assemblies");
+			using (ProgressWriter progress = new("Compiling Rules Assemblies", true, logger))
 			{
-				int TasksFinished = 0;
+				int tasksFinished = 0;
 
 				// Engine targets
-				ProjectFileToRules.Add(new(null, RulesCompiler.CreateEngineRulesAssembly(false, false, false, Logger)));
-				Progress.Write(++TasksFinished, AllGameProjects.Count + 1);
+				projectFileToRules.Add(new(null, RulesCompiler.CreateEngineRulesAssembly(false, false, false, logger)));
+				progress.Write(++tasksFinished, allGameProjects.Count + 1);
 
 				// Project targets
-				foreach (FileReference ProjectFile in AllGameProjects)
+				foreach (FileReference projectFile in allGameProjects)
 				{
-					RulesAssembly RulesAssembly = RulesCompiler.CreateProjectRulesAssembly(ProjectFile, false, false, false, Logger);
-					ProjectFileToRules.Add(new(ProjectFile, RulesAssembly));
-					Progress.Write(++TasksFinished, AllGameProjects.Count + 1);
+					RulesAssembly rulesAssembly = RulesCompiler.CreateProjectRulesAssembly(projectFile, false, false, false, logger);
+					projectFileToRules.Add(new(projectFile, rulesAssembly));
+					progress.Write(++tasksFinished, allGameProjects.Count + 1);
 				}
 			}
-			CompileTimer.End();
+			compileTimer.End();
 
 			// Generate all the target info files for the editor
-			using TelemetrySpan WriteTimer = UbtTracer.StartActiveSpan("Writing Query Target Info");
-			using (ProgressWriter Progress = new("Writing Query Target Info", true, Logger))
+			using TelemetrySpan writeTimer = UbtTracer.StartActiveSpan("Writing Query Target Info");
+			using (ProgressWriter progress = new("Writing Query Target Info", true, logger))
 			{
-				int TasksFinished = 0;
-				Parallel2.ForEach(ProjectFileToRules, Item =>
+				int tasksFinished = 0;
+				Parallel2.ForEach(projectFileToRules, item =>
 				{
-					using TelemetrySpan t = UbtTracer.StartActiveSpan(Item.Key?.GetFileName() ?? "Unknown");
-					QueryTargetsMode.WriteTargetInfo(Item.Key, Item.Value, QueryTargetsMode.GetDefaultOutputFile(Item.Key), new CommandLineArguments(GetTargetArguments(Arguments)), Logger,
+					using TelemetrySpan t = UbtTracer.StartActiveSpan(item.Key?.GetFileName() ?? "Unknown");
+					QueryTargetsMode.WriteTargetInfo(item.Key, item.Value, QueryTargetsMode.GetDefaultOutputFile(item.Key), new CommandLineArguments(GetTargetArguments(arguments)), logger,
 							/*bIncludeAllTargets*/ true, /*bIncludeParentAssembly*/ false, /*bIncludeProgramTargets*/ false);
-					Progress.Write(Interlocked.Increment(ref TasksFinished), ProjectFileToRules.Count);
+					progress.Write(Interlocked.Increment(ref tasksFinished), projectFileToRules.Count);
 				});
 			}
 		}
 
-		private bool DoesProgramMatchOnlyGameProject(FileReference TargetFile)
+		private bool DoesProgramMatchOnlyGameProject(FileReference targetFile)
 		{
 			// this function is for programs, and when running with -project=
 			if (OnlyGameProject == null || !OnlyGameProject.ContainsName("Programs", 0))
@@ -1788,47 +1788,47 @@ namespace UnrealBuildTool
 				return false;
 			}
 
-			if (TargetFile.IsUnderDirectory(OnlyGameProject.Directory))
+			if (targetFile.IsUnderDirectory(OnlyGameProject.Directory))
 			{
 				return true;
 			}
-			if (OnlyGameProjectDescriptor != null && OnlyGameProjectDescriptor.AdditionalRootDirectories.Any(x => TargetFile.IsUnderDirectory(x)))
+			if (_onlyGameProjectDescriptor != null && _onlyGameProjectDescriptor.AdditionalRootDirectories.Any(x => targetFile.IsUnderDirectory(x)))
 			{
 				return true;
 			}
 
 			// programs have the Target.cs name match the .uprojet name (for the rare program with a .uproject)
-			string TargetName = TargetFile.GetFileNameWithoutAnyExtensions();
-			string UProjectName = OnlyGameProject.GetFileNameWithoutAnyExtensions();
-			return TargetName.Equals(UProjectName, StringComparison.OrdinalIgnoreCase);
+			string targetName = targetFile.GetFileNameWithoutAnyExtensions();
+			string uprojectName = OnlyGameProject.GetFileNameWithoutAnyExtensions();
+			return targetName.Equals(uprojectName, StringComparison.OrdinalIgnoreCase);
 		}
 
 		/// <summary>
 		/// Adds detected UBT configuration files (BuildConfiguration.xml) to engine project.
 		/// </summary>
-		/// <param name="EngineProject">Engine project to add files to.</param>
-		private static void AddUBTConfigFilesToEngineProject(ProjectFile EngineProject)
+		/// <param name="engineProject">Engine project to add files to.</param>
+		private static void AddUBTConfigFilesToEngineProject(ProjectFile engineProject)
 		{
 			// UHT in UBT has a configuration file that needs to be included.
-			DirectoryReference UBTConfigDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Programs", "UnrealBuildTool", "Config");
-			if (DirectoryReference.Exists(UBTConfigDirectory))
+			DirectoryReference ubtConfigDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Programs", "UnrealBuildTool", "Config");
+			if (DirectoryReference.Exists(ubtConfigDirectory))
 			{
-				EngineProject.AddFilesToProject(SourceFileSearch.FindFiles(UBTConfigDirectory), Unreal.EngineDirectory);
+				engineProject.AddFilesToProject(SourceFileSearch.FindFiles(ubtConfigDirectory), Unreal.EngineDirectory);
 			}
 
-			EngineProject.AddAliasedFileToProject(new AliasedFile(
+			engineProject.AddAliasedFileToProject(new AliasedFile(
 					XmlConfig.GetSchemaLocation(),
 					XmlConfig.GetSchemaLocation().FullName,
 					Path.Combine("Programs", "UnrealBuildTool")
 				));
 
-			foreach (XmlConfig.InputFile InputFile in XmlConfig.InputFiles)
+			foreach (XmlConfig.InputFile inputFile in XmlConfig.InputFiles)
 			{
-				EngineProject.AddAliasedFileToProject(
+				engineProject.AddAliasedFileToProject(
 						new AliasedFile(
-							InputFile.Location,
-							InputFile.Location.FullName,
-							Path.Combine("Config", "UnrealBuildTool", InputFile.FolderName)
+							inputFile.Location,
+							inputFile.Location.FullName,
+							Path.Combine("Config", "UnrealBuildTool", inputFile.FolderName)
 						)
 					);
 			}
@@ -1853,51 +1853,51 @@ namespace UnrealBuildTool
 		{
 			if (PlatformNames != null)
 			{
-				foreach (string PlatformName in PlatformNames)
+				foreach (string platformName in PlatformNames)
 				{
-					UnrealTargetPlatform Platform;
-					if (UnrealTargetPlatform.TryParse(PlatformName, out Platform) && !ProjectPlatforms.Contains(Platform))
+					UnrealTargetPlatform platform;
+					if (UnrealTargetPlatform.TryParse(platformName, out platform) && !ProjectPlatforms.Contains(platform))
 					{
-						ProjectPlatforms.Add(Platform);
+						ProjectPlatforms.Add(platform);
 					}
 				}
 			}
 
-			foreach (string CurArgument in Arguments)
+			foreach (string curArgument in Arguments)
 			{
-				if (CurArgument.StartsWith('-'))
+				if (curArgument.StartsWith('-'))
 				{
-					if (CurArgument.StartsWith("-Platforms=", StringComparison.OrdinalIgnoreCase))
+					if (curArgument.StartsWith("-Platforms=", StringComparison.OrdinalIgnoreCase))
 					{
 						// Parse the list... will be in Foo+Bar+New format
-						string PlatformList = CurArgument.Substring(11);
-						while (PlatformList.Length > 0)
+						string platformList = curArgument.Substring(11);
+						while (platformList.Length > 0)
 						{
-							string PlatformString = PlatformList;
-							int PlusIdx = PlatformList.IndexOf('+', StringComparison.Ordinal);
-							if (PlusIdx != -1)
+							string platformString = platformList;
+							int plusIdx = platformList.IndexOf('+', StringComparison.Ordinal);
+							if (plusIdx != -1)
 							{
-								PlatformString = PlatformList.Substring(0, PlusIdx);
-								PlatformList = PlatformList.Substring(PlusIdx + 1);
+								platformString = platformList.Substring(0, plusIdx);
+								platformList = platformList.Substring(plusIdx + 1);
 							}
 							else
 							{
 								// We are on the last platform... clear the list to exit the loop
-								PlatformList = "";
+								platformList = "";
 							}
 
 							// Is the string a valid platform? If so, add it to the list
-							UnrealTargetPlatform SpecifiedPlatform;
-							if (UnrealTargetPlatform.TryParse(PlatformString, out SpecifiedPlatform))
+							UnrealTargetPlatform specifiedPlatform;
+							if (UnrealTargetPlatform.TryParse(platformString, out specifiedPlatform))
 							{
-								if (ProjectPlatforms.Contains(SpecifiedPlatform) == false)
+								if (ProjectPlatforms.Contains(specifiedPlatform) == false)
 								{
-									ProjectPlatforms.Add(SpecifiedPlatform);
+									ProjectPlatforms.Add(specifiedPlatform);
 								}
 							}
 							else
 							{
-								Logger.LogWarning("ProjectFiles invalid platform specified: {PlatformString}", PlatformString);
+								Logger.LogWarning("ProjectFiles invalid platform specified: {PlatformString}", platformString);
 							}
 
 							// Append the platform suffix to the solution name
@@ -1906,7 +1906,7 @@ namespace UnrealBuildTool
 					}
 					else
 					{
-						switch (CurArgument.ToUpperInvariant())
+						switch (curArgument.ToUpperInvariant())
 						{
 							case "-ALLPLATFORMS":
 								IncludeAllPlatforms = true;
@@ -2034,26 +2034,26 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Adds all game project files, including target projects and config files
 		/// </summary>
-		protected void AddAllGameProjects(List<ProjectFile> GameProjects)
+		protected void AddAllGameProjects(List<ProjectFile> gameProjects)
 		{
-			Dictionary<DirectoryReference, ProjectFile> UniqueGameProjectDirectories = new(GameProjects.Count);
-			foreach (ProjectFile GameProject in GameProjects)
+			Dictionary<DirectoryReference, ProjectFile> uniqueGameProjectDirectories = new(gameProjects.Count);
+			foreach (ProjectFile gameProject in gameProjects)
 			{
-				UniqueGameProjectDirectories.TryAdd(GameProject.BaseDir, GameProject);
+				uniqueGameProjectDirectories.TryAdd(gameProject.BaseDir, gameProject);
 			}
 
-			Parallel2.ForEach(GameProjects, (GameProject) =>
+			Parallel2.ForEach(gameProjects, (gameProject) =>
 			{
-				DirectoryReference GameProjectDirectory = GameProject.BaseDir;
+				DirectoryReference gameProjectDirectory = gameProject.BaseDir;
 
 				// add the uproject to all projects using this game project - some project generators requires at least one source file to exist, but if
 				//this is a codeonly project, then there is not the usual Target.cs file to be that one file
-				foreach (DirectoryReference ExtensionDir in Unreal.GetExtensionDirs(GameProjectDirectory))
+				foreach (DirectoryReference extensionDir in Unreal.GetExtensionDirs(gameProjectDirectory))
 				{
-					GameProject.AddFilesToProject(SourceFileSearch.FindFiles(ExtensionDir, SearchSubdirectories: false), GameProjectDirectory);
+					gameProject.AddFilesToProject(SourceFileSearch.FindFiles(extensionDir, searchSubdirectories: false), gameProjectDirectory);
 				}
 
-				if (UniqueGameProjectDirectories[GameProjectDirectory] != GameProject)
+				if (uniqueGameProjectDirectories[gameProjectDirectory] != gameProject)
 				{
 					return;
 				}
@@ -2061,26 +2061,26 @@ namespace UnrealBuildTool
 				// @todo projectfiles: We have engine localization files, but should we also add GAME localization files?
 
 				// Game restricted source files, since they won't be added via a module FileReference
-				foreach (DirectoryReference GameRestrictedSourceDirectory in Unreal.GetExtensionDirs(GameProjectDirectory, "Source", includePlatformDirectories: false, includeBaseDirectory: false))
+				foreach (DirectoryReference gameRestrictedSourceDirectory in Unreal.GetExtensionDirs(gameProjectDirectory, "Source", includePlatformDirectories: false, includeBaseDirectory: false))
 				{
-					GameProject.AddFilesToProject(SourceFileSearch.FindFiles(GameRestrictedSourceDirectory), GameRestrictedSourceDirectory);
+					gameProject.AddFilesToProject(SourceFileSearch.FindFiles(gameRestrictedSourceDirectory), gameRestrictedSourceDirectory);
 				}
 
 				// Game config files
 				if (bIncludeConfigFiles)
 				{
-					foreach (DirectoryReference GameConfigDirectory in Unreal.GetExtensionDirs(GameProjectDirectory, "Config"))
+					foreach (DirectoryReference gameConfigDirectory in Unreal.GetExtensionDirs(gameProjectDirectory, "Config"))
 					{
-						GameProject.AddFilesToProject(SourceFileSearch.FindFiles(GameConfigDirectory), GameProjectDirectory);
+						gameProject.AddFilesToProject(SourceFileSearch.FindFiles(gameConfigDirectory), gameProjectDirectory);
 					}
 				}
 
 				// Game build files
 				if (bIncludeBuildSystemFiles)
 				{
-					foreach (DirectoryReference GameBuildDirectory in Unreal.GetExtensionDirs(GameProjectDirectory, "Build"))
+					foreach (DirectoryReference gameBuildDirectory in Unreal.GetExtensionDirs(gameProjectDirectory, "Build"))
 					{
-						List<string> SubdirectoryNamesToExclude = [
+						List<string> subdirectoryNamesToExclude = [
 							"Receipts",
 							"Scripts",
 							"FileOpenOrder",
@@ -2088,49 +2088,49 @@ namespace UnrealBuildTool
 							"symbols",
 						];
 
-						GameProject.AddFilesToProject(SourceFileSearch.FindFiles(GameBuildDirectory, SubdirectoryNamesToExclude), GameProjectDirectory);
+						gameProject.AddFilesToProject(SourceFileSearch.FindFiles(gameBuildDirectory, subdirectoryNamesToExclude), gameProjectDirectory);
 					}
 				}
 
-				foreach (DirectoryReference GameShaderDirectory in Unreal.GetExtensionDirs(GameProjectDirectory, "Shaders"))
+				foreach (DirectoryReference gameShaderDirectory in Unreal.GetExtensionDirs(gameProjectDirectory, "Shaders"))
 				{
-					GameProject.AddFilesToProject(SourceFileSearch.FindFiles(GameShaderDirectory), GameProjectDirectory);
+					gameProject.AddFilesToProject(SourceFileSearch.FindFiles(gameShaderDirectory), gameProjectDirectory);
 				}
 
-				foreach (DirectoryReference GameVerseDirectory in Unreal.GetExtensionDirs(GameProjectDirectory, "Verse"))
+				foreach (DirectoryReference gameVerseDirectory in Unreal.GetExtensionDirs(gameProjectDirectory, "Verse"))
 				{
-					GameProject.AddFilesToProject(SourceFileSearch.FindFiles(GameVerseDirectory), GameProjectDirectory);
+					gameProject.AddFilesToProject(SourceFileSearch.FindFiles(gameVerseDirectory), gameProjectDirectory);
 				}
 			});
 		}
 
 		/// Adds all engine localization text files to the specified project
-		private static void AddEngineLocalizationFiles(ProjectFile EngineProject)
+		private static void AddEngineLocalizationFiles(ProjectFile engineProject)
 		{
-			DirectoryReference EngineLocalizationDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Content", "Localization");
-			if (DirectoryReference.Exists(EngineLocalizationDirectory))
+			DirectoryReference engineLocalizationDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Content", "Localization");
+			if (DirectoryReference.Exists(engineLocalizationDirectory))
 			{
-				EngineProject.AddFilesToProject(SourceFileSearch.FindFiles(EngineLocalizationDirectory), Unreal.EngineDirectory);
+				engineProject.AddFilesToProject(SourceFileSearch.FindFiles(engineLocalizationDirectory), Unreal.EngineDirectory);
 			}
 		}
 
 		/// Adds all engine template text files to the specified project
-		private static void AddEngineTemplateFiles(ProjectFile EngineProject)
+		private static void AddEngineTemplateFiles(ProjectFile engineProject)
 		{
-			DirectoryReference EngineTemplateDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Content", "Editor", "Templates");
-			if (DirectoryReference.Exists(EngineTemplateDirectory))
+			DirectoryReference engineTemplateDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Content", "Editor", "Templates");
+			if (DirectoryReference.Exists(engineTemplateDirectory))
 			{
-				EngineProject.AddFilesToProject(SourceFileSearch.FindFiles(EngineTemplateDirectory), Unreal.EngineDirectory);
+				engineProject.AddFilesToProject(SourceFileSearch.FindFiles(engineTemplateDirectory), Unreal.EngineDirectory);
 			}
 		}
 
 		/// Adds all engine config files to the specified project
-		private static void AddEngineConfigFiles(ProjectFile EngineProject)
+		private static void AddEngineConfigFiles(ProjectFile engineProject)
 		{
-			DirectoryReference EngineConfigDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Config");
-			if (DirectoryReference.Exists(EngineConfigDirectory))
+			DirectoryReference engineConfigDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Config");
+			if (DirectoryReference.Exists(engineConfigDirectory))
 			{
-				EngineProject.AddFilesToProject(SourceFileSearch.FindFiles(EngineConfigDirectory), Unreal.EngineDirectory);
+				engineProject.AddFilesToProject(SourceFileSearch.FindFiles(engineConfigDirectory), Unreal.EngineDirectory);
 			}
 		}
 
@@ -2142,7 +2142,7 @@ namespace UnrealBuildTool
 		/// Adds additional files from the platform extensions folder
 		protected virtual void AddEngineExtensionFiles(ProjectFile EngineProject)
 		{
-			List<string> SubdirectoryNamesToExclude = [
+			List<string> subdirectoryNamesToExclude = [
 				"AutomationTool", //automation files are added separately to the AutomationTool project
 				"Binaries",
 				"Content",
@@ -2150,26 +2150,26 @@ namespace UnrealBuildTool
 
 			// @todo: this will add the same files to the solution (like the UBT source files that also get added to UnrealBuildTool project).
 			// not sure of a good filtering method here
-			Parallel2.ForEach(Unreal.GetExtensionDirs(Unreal.EngineDirectory), (ExtensionDir) =>
+			Parallel2.ForEach(Unreal.GetExtensionDirs(Unreal.EngineDirectory), (extensionDir) =>
 			{
-				if (ExtensionDir != Unreal.EngineDirectory)
+				if (extensionDir != Unreal.EngineDirectory)
 				{
-					List<FileReference> Files = SourceFileSearch.FindFiles(ExtensionDir, SubdirectoryNamesToExclude);
+					List<FileReference> files = SourceFileSearch.FindFiles(extensionDir, subdirectoryNamesToExclude);
 					lock (EngineProject)
 					{
-						EngineProject.AddFilesToProject(Files, Unreal.EngineDirectory);
+						EngineProject.AddFilesToProject(files, Unreal.EngineDirectory);
 					}
 				}
 			});
 		}
 
 		/// Adds UnrealHeaderTool config files to the specified project
-		private static void AddUnrealHeaderToolConfigFiles(ProjectFile EngineProject)
+		private static void AddUnrealHeaderToolConfigFiles(ProjectFile engineProject)
 		{
-			DirectoryReference UHTConfigDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Programs", "UnrealHeaderTool", "Config");
-			if (DirectoryReference.Exists(UHTConfigDirectory))
+			DirectoryReference uhtConfigDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Programs", "UnrealHeaderTool", "Config");
+			if (DirectoryReference.Exists(uhtConfigDirectory))
 			{
-				EngineProject.AddFilesToProject(SourceFileSearch.FindFiles(UHTConfigDirectory), Unreal.EngineDirectory);
+				engineProject.AddFilesToProject(SourceFileSearch.FindFiles(uhtConfigDirectory), Unreal.EngineDirectory);
 			}
 		}
 
@@ -2177,107 +2177,107 @@ namespace UnrealBuildTool
 		/// Finds all module files (filtering by platform)
 		/// </summary>
 		/// <returns>Filtered list of module files</returns>
-		protected static List<FileReference> DiscoverModules(List<FileReference> AllGameProjects, List<DirectoryReference>? AdditionalSearchPaths)
+		protected static List<FileReference> DiscoverModules(List<FileReference> allGameProjects, List<DirectoryReference>? additionalSearchPaths)
 		{
 			// Locate all modules (*.Build.cs files)
-			return Rules.FindAllRulesSourceFiles(Rules.RulesFileType.Module, gameFolders: [.. AllGameProjects.Select(x => x.Directory)], foreignPlugins: null, additionalSearchPaths: AdditionalSearchPaths);
+			return Rules.FindAllRulesSourceFiles(Rules.RulesFileType.Module, gameFolders: [.. allGameProjects.Select(x => x.Directory)], foreignPlugins: null, additionalSearchPaths: additionalSearchPaths);
 		}
 
 		/// <summary>
 		/// Finds all target files (filtering by platform)
 		/// </summary>
 		/// <returns>Filtered list of target files</returns>
-		public static List<FileReference> DiscoverTargets(List<FileReference> AllGameProjects, ILogger Logger, FileReference? OnlyGameProject, List<UnrealTargetPlatform> SupportedPlatforms, bool bIncludeEngineSource, bool bIncludeTempTargets)
+		public static List<FileReference> DiscoverTargets(List<FileReference> allGameProjects, ILogger logger, FileReference? onlyGameProject, List<UnrealTargetPlatform> supportedPlatforms, bool bIncludeEngineSource, bool bIncludeTempTargets)
 		{
-			using TelemetrySpan Timer = UbtTracer.StartActiveSpan("DiscoverTargets");
-			List<FileReference> AllTargetFiles = [];
+			using TelemetrySpan timer = UbtTracer.StartActiveSpan("DiscoverTargets");
+			List<FileReference> allTargetFiles = [];
 
 			// Make a list of all platform name strings that we're *not* including in the project files
-			List<string> UnsupportedPlatformNameStrings = Utils.MakeListOfUnsupportedPlatforms(SupportedPlatforms, bIncludeUnbuildablePlatforms: true, Logger);
+			List<string> unsupportedPlatformNameStrings = Utils.MakeListOfUnsupportedPlatforms(supportedPlatforms, bIncludeUnbuildablePlatforms: true, logger);
 
 			// Locate all targets (*.Target.cs files)
-			List<FileReference> FoundTargetFiles = Rules.FindAllRulesSourceFiles(Rules.RulesFileType.Target, [.. AllGameProjects.Select(x => x.Directory)], foreignPlugins: null, additionalSearchPaths: null, includeEngine: bIncludeEngineSource, includeTempTargets: bIncludeTempTargets);
-			foreach (FileReference CurTargetFile in FoundTargetFiles)
+			List<FileReference> foundTargetFiles = Rules.FindAllRulesSourceFiles(Rules.RulesFileType.Target, [.. allGameProjects.Select(x => x.Directory)], foreignPlugins: null, additionalSearchPaths: null, includeEngine: bIncludeEngineSource, includeTempTargets: bIncludeTempTargets);
+			foreach (FileReference curTargetFile in foundTargetFiles)
 			{
-				string CleanTargetFileName = Utils.CleanDirectorySeparators(CurTargetFile.FullName);
+				string cleanTargetFileName = Utils.CleanDirectorySeparators(curTargetFile.FullName);
 
 				// remove the local root
-				string LocalRoot = Unreal.RootDirectory.FullName;
-				string Search = CleanTargetFileName;
-				if (Search.StartsWith(LocalRoot, StringComparison.InvariantCultureIgnoreCase))
+				string localRoot = Unreal.RootDirectory.FullName;
+				string search = cleanTargetFileName;
+				if (search.StartsWith(localRoot, StringComparison.InvariantCultureIgnoreCase))
 				{
-					if (LocalRoot.EndsWith('\\') || LocalRoot.EndsWith('/'))
+					if (localRoot.EndsWith('\\') || localRoot.EndsWith('/'))
 					{
-						Search = Search.Substring(LocalRoot.Length - 1);
+						search = search.Substring(localRoot.Length - 1);
 					}
 					else
 					{
-						Search = Search.Substring(LocalRoot.Length);
+						search = search.Substring(localRoot.Length);
 					}
 				}
 
-				if (OnlyGameProject != null)
+				if (onlyGameProject != null)
 				{
-					string ProjectRoot = OnlyGameProject.Directory.FullName;
-					if (Search.StartsWith(ProjectRoot, StringComparison.InvariantCultureIgnoreCase))
+					string projectRoot = onlyGameProject.Directory.FullName;
+					if (search.StartsWith(projectRoot, StringComparison.InvariantCultureIgnoreCase))
 					{
-						if (ProjectRoot.EndsWith('\\') || ProjectRoot.EndsWith('/'))
+						if (projectRoot.EndsWith('\\') || projectRoot.EndsWith('/'))
 						{
-							Search = Search.Substring(ProjectRoot.Length - 1);
+							search = search.Substring(projectRoot.Length - 1);
 						}
 						else
 						{
-							Search = Search.Substring(ProjectRoot.Length);
+							search = search.Substring(projectRoot.Length);
 						}
 					}
 				}
 
 				// Skip targets in unsupported platform directories
-				bool IncludeThisTarget = true;
-				foreach (string CurPlatformName in UnsupportedPlatformNameStrings)
+				bool includeThisTarget = true;
+				foreach (string curPlatformName in unsupportedPlatformNameStrings)
 				{
-					if (Search.Contains(Path.DirectorySeparatorChar + CurPlatformName + Path.DirectorySeparatorChar, StringComparison.InvariantCultureIgnoreCase))
+					if (search.Contains(Path.DirectorySeparatorChar + curPlatformName + Path.DirectorySeparatorChar, StringComparison.InvariantCultureIgnoreCase))
 					{
-						IncludeThisTarget = false;
+						includeThisTarget = false;
 						break;
 					}
 				}
 
-				if (IncludeThisTarget)
+				if (includeThisTarget)
 				{
-					AllTargetFiles.Add(CurTargetFile);
+					allTargetFiles.Add(curTargetFile);
 				}
 			}
 
-			return AllTargetFiles;
+			return allTargetFiles;
 		}
 
 		/// <summary>
 		/// Returns a list of all sub-targets that are specialized for a given platform. 
 		/// </summary>
-		/// <param name="AllTargetFiles">List of target files to find sub-targets for</param>
-		/// <param name="AllSubTargetFiles">List of sub-targets in a flat list</param>
-		/// <param name="AllSubTargetFilesPerTarget">List of sub-targets bucketed by their parent target</param>
+		/// <param name="allTargetFiles">List of target files to find sub-targets for</param>
+		/// <param name="allSubTargetFiles">List of sub-targets in a flat list</param>
+		/// <param name="allSubTargetFilesPerTarget">List of sub-targets bucketed by their parent target</param>
 		protected static void GetPlatformSpecializationsSubTargetsForAllTargets(
-			List<FileReference> AllTargetFiles,
-			out HashSet<FileReference> AllSubTargetFiles,
-			out Dictionary<string, List<FileReference>> AllSubTargetFilesPerTarget)
+			List<FileReference> allTargetFiles,
+			out HashSet<FileReference> allSubTargetFiles,
+			out Dictionary<string, List<FileReference>> allSubTargetFilesPerTarget)
 		{
-			AllSubTargetFilesPerTarget = [];
-			AllSubTargetFiles = [];
-			foreach (FileReference TargetFilePath in AllTargetFiles)
+			allSubTargetFilesPerTarget = [];
+			allSubTargetFiles = [];
+			foreach (FileReference targetFilePath in allTargetFiles)
 			{
-				string[] TargetPathSplit = TargetFilePath.GetFileNameWithoutAnyExtensions().Split(['_'], StringSplitOptions.RemoveEmptyEntries);
-				if (TargetPathSplit.Length > 1 && (UnrealTargetPlatform.IsValidName(TargetPathSplit.Last()) || UnrealPlatformGroup.IsValidName(TargetPathSplit.Last())))
+				string[] targetPathSplit = targetFilePath.GetFileNameWithoutAnyExtensions().Split(['_'], StringSplitOptions.RemoveEmptyEntries);
+				if (targetPathSplit.Length > 1 && (UnrealTargetPlatform.IsValidName(targetPathSplit.Last()) || UnrealPlatformGroup.IsValidName(targetPathSplit.Last())))
 				{
-					string TargetName = TargetPathSplit.First();
-					if (!AllSubTargetFilesPerTarget.ContainsKey(TargetName))
+					string targetName = targetPathSplit.First();
+					if (!allSubTargetFilesPerTarget.ContainsKey(targetName))
 					{
-						AllSubTargetFilesPerTarget.Add(TargetName, []);
+						allSubTargetFilesPerTarget.Add(targetName, []);
 					}
 
-					AllSubTargetFilesPerTarget[TargetName].Add(TargetFilePath);
-					AllSubTargetFiles.Add(TargetFilePath);
+					allSubTargetFilesPerTarget[targetName].Add(targetFilePath);
+					allSubTargetFiles.Add(targetFilePath);
 				}
 			}
 		}
@@ -2286,12 +2286,12 @@ namespace UnrealBuildTool
 		/// Recursively collapses all sub-folders that are redundant.  Should only be called after we're done adding
 		/// files and projects to the primary project.
 		/// </summary>
-		/// <param name="Folder">The folder whose sub-folders we should potentially collapse into</param>
-		/// <param name="ParentPrimaryProjectFolderPath"></param>
-		void EliminateRedundantPrimaryProjectSubFolders(PrimaryProjectFolder Folder, string ParentPrimaryProjectFolderPath)
+		/// <param name="folder">The folder whose sub-folders we should potentially collapse into</param>
+		/// <param name="parentPrimaryProjectFolderPath"></param>
+		void EliminateRedundantPrimaryProjectSubFolders(PrimaryProjectFolder folder, string parentPrimaryProjectFolderPath)
 		{
 			// NOTE: This is for diagnostics output only
-			string PrimaryProjectFolderPath = String.IsNullOrEmpty(ParentPrimaryProjectFolderPath) ? Folder.FolderName : (ParentPrimaryProjectFolderPath + "/" + Folder.FolderName);
+			string primaryProjectFolderPath = String.IsNullOrEmpty(parentPrimaryProjectFolderPath) ? folder.FolderName : (parentPrimaryProjectFolderPath + "/" + folder.FolderName);
 
 			// We can eliminate folders that meet all of these requirements:
 			//		1) Have only a single project file in them
@@ -2302,83 +2302,83 @@ namespace UnrealBuildTool
 			//
 			// Also, we can kill folders that are completely empty.
 
-			foreach (PrimaryProjectFolder SubFolder in Folder.SubFolders)
+			foreach (PrimaryProjectFolder subFolder in folder.SubFolders)
 			{
 				// Recurse
-				EliminateRedundantPrimaryProjectSubFolders(SubFolder, PrimaryProjectFolderPath);
+				EliminateRedundantPrimaryProjectSubFolders(subFolder, primaryProjectFolderPath);
 			}
 
-			List<PrimaryProjectFolder> SubFoldersToAdd = [];
-			List<PrimaryProjectFolder> SubFoldersToRemove = [];
-			foreach (PrimaryProjectFolder SubFolder in Folder.SubFolders)
+			List<PrimaryProjectFolder> subFoldersToAdd = [];
+			List<PrimaryProjectFolder> subFoldersToRemove = [];
+			foreach (PrimaryProjectFolder subFolder in folder.SubFolders)
 			{
-				bool CanCollapseFolder = false;
+				bool canCollapseFolder = false;
 
 				// 1)
-				if (SubFolder.ChildProjects.Count == 1)
+				if (subFolder.ChildProjects.Count == 1)
 				{
 					// 2)
-					if (SubFolder.Files.Count == 0 &&
-						SubFolder.SubFolders.Count == 0)
+					if (subFolder.Files.Count == 0 &&
+						subFolder.SubFolders.Count == 0)
 					{
 						// 3)
-						if (SubFolder.FolderName.Equals(SubFolder.ChildProjects[0].ProjectFilePath.GetFileNameWithoutExtension(), StringComparison.OrdinalIgnoreCase))
+						if (subFolder.FolderName.Equals(subFolder.ChildProjects[0].ProjectFilePath.GetFileNameWithoutExtension(), StringComparison.OrdinalIgnoreCase))
 						{
-							CanCollapseFolder = true;
+							canCollapseFolder = true;
 						}
 					}
 				}
 
 				if (!bKeepSourceSubDirectories)
 				{
-					if (SubFolder.FolderName.Equals("Source", StringComparison.OrdinalIgnoreCase))
+					if (subFolder.FolderName.Equals("Source", StringComparison.OrdinalIgnoreCase))
 					{
 						// Avoid collapsing the Engine's Source directory, since there are so many other solution folders in
 						// the parent directory.
-						if (!Folder.FolderName.Equals("Engine", StringComparison.OrdinalIgnoreCase))
+						if (!folder.FolderName.Equals("Engine", StringComparison.OrdinalIgnoreCase))
 						{
-							CanCollapseFolder = true;
+							canCollapseFolder = true;
 						}
 					}
 				}
 
-				if (SubFolder.ChildProjects.Count == 0 && SubFolder.Files.Count == 0 && SubFolder.SubFolders.Count == 0)
+				if (subFolder.ChildProjects.Count == 0 && subFolder.Files.Count == 0 && subFolder.SubFolders.Count == 0)
 				{
 					// Folder is totally empty
-					CanCollapseFolder = true;
+					canCollapseFolder = true;
 				}
 
-				if (CanCollapseFolder)
+				if (canCollapseFolder)
 				{
 					// OK, this folder is redundant and can be collapsed away.
 
-					SubFoldersToAdd.AddRange(SubFolder.SubFolders);
-					SubFolder.SubFolders.Clear();
+					subFoldersToAdd.AddRange(subFolder.SubFolders);
+					subFolder.SubFolders.Clear();
 
-					Folder.ChildProjects.AddRange(SubFolder.ChildProjects);
-					SubFolder.ChildProjects.Clear();
+					folder.ChildProjects.AddRange(subFolder.ChildProjects);
+					subFolder.ChildProjects.Clear();
 
-					Folder.Files.AddRange(SubFolder.Files);
-					SubFolder.Files.Clear();
+					folder.Files.AddRange(subFolder.Files);
+					subFolder.Files.Clear();
 
-					SubFoldersToRemove.Add(SubFolder);
+					subFoldersToRemove.Add(subFolder);
 				}
 			}
 
-			foreach (PrimaryProjectFolder SubFolderToRemove in SubFoldersToRemove)
+			foreach (PrimaryProjectFolder subFolderToRemove in subFoldersToRemove)
 			{
-				Folder.SubFolders.Remove(SubFolderToRemove);
+				folder.SubFolders.Remove(subFolderToRemove);
 			}
-			Folder.SubFolders.AddRange(SubFoldersToAdd);
+			folder.SubFolders.AddRange(subFoldersToAdd);
 
 			// Sort subfolders to be deterministic
-			Folder.SubFolders.Sort(static (a, b) => String.Compare(a.FolderName, b.FolderName, StringComparison.Ordinal));
+			folder.SubFolders.Sort(static (a, b) => String.Compare(a.FolderName, b.FolderName, StringComparison.Ordinal));
 
 			// Sort child projects as well while we're at it... to make .sln deterministic
-			Folder.ChildProjects.Sort(static (a, b) => a.ProjectFilePath.CompareTo(b.ProjectFilePath));
+			folder.ChildProjects.Sort(static (a, b) => a.ProjectFilePath.CompareTo(b.ProjectFilePath));
 
 			// After everything has been collapsed, do a bit of data validation
-			Validate(Folder, ParentPrimaryProjectFolderPath);
+			Validate(folder, parentPrimaryProjectFolderPath);
 		}
 
 		/// <summary>
@@ -2389,46 +2389,46 @@ namespace UnrealBuildTool
 		/// <param name="PrimaryProjectFolderPath">Parent primary project folder path.</param>
 		protected virtual void Validate(PrimaryProjectFolder Folder, string PrimaryProjectFolderPath)
 		{
-			foreach (ProjectFile CurChildProject in Folder.ChildProjects)
+			foreach (ProjectFile curChildProject in Folder.ChildProjects)
 			{
-				foreach (ProjectFile OtherChildProject in Folder.ChildProjects)
+				foreach (ProjectFile otherChildProject in Folder.ChildProjects)
 				{
-					if (CurChildProject != OtherChildProject)
+					if (curChildProject != otherChildProject)
 					{
-						if (CurChildProject.ProjectFilePath.GetFileName().Equals(OtherChildProject.ProjectFilePath.GetFileNameWithoutExtension(), StringComparison.OrdinalIgnoreCase))
+						if (curChildProject.ProjectFilePath.GetFileName().Equals(otherChildProject.ProjectFilePath.GetFileNameWithoutExtension(), StringComparison.OrdinalIgnoreCase))
 						{
-							throw new BuildException("Detected collision between two project files with the same path in the same primary project folder, " + OtherChildProject.ProjectFilePath.FullName + " and " + CurChildProject.ProjectFilePath.FullName + " (primary project folder: " + PrimaryProjectFolderPath + ")");
+							throw new BuildException("Detected collision between two project files with the same path in the same primary project folder, " + otherChildProject.ProjectFilePath.FullName + " and " + curChildProject.ProjectFilePath.FullName + " (primary project folder: " + PrimaryProjectFolderPath + ")");
 						}
 					}
 				}
 			}
 
-			foreach (PrimaryProjectFolder SubFolder in Folder.SubFolders)
+			foreach (PrimaryProjectFolder subFolder in Folder.SubFolders)
 			{
 				// If the parent folder already has a child project or file item with the same name as this sub-folder, then
 				// that's considered an error (it should never have been allowed to have a folder name that collided
 				// with project file names or file items, as that's not supported in Visual Studio.)
-				foreach (ProjectFile CurChildProject in Folder.ChildProjects)
+				foreach (ProjectFile curChildProject in Folder.ChildProjects)
 				{
-					if (CurChildProject.ProjectFilePath.GetFileNameWithoutExtension().Equals(SubFolder.FolderName, StringComparison.OrdinalIgnoreCase))
+					if (curChildProject.ProjectFilePath.GetFileNameWithoutExtension().Equals(subFolder.FolderName, StringComparison.OrdinalIgnoreCase))
 					{
-						throw new BuildException("Detected collision between a primary project sub-folder " + SubFolder.FolderName + " and a project within the outer folder " + CurChildProject.ProjectFilePath + " (primary project folder: " + PrimaryProjectFolderPath + ")");
+						throw new BuildException("Detected collision between a primary project sub-folder " + subFolder.FolderName + " and a project within the outer folder " + curChildProject.ProjectFilePath + " (primary project folder: " + PrimaryProjectFolderPath + ")");
 					}
 				}
-				foreach (string CurFile in Folder.Files)
+				foreach (string curFile in Folder.Files)
 				{
-					if (Path.GetFileName(CurFile).Equals(SubFolder.FolderName, StringComparison.OrdinalIgnoreCase))
+					if (Path.GetFileName(curFile).Equals(subFolder.FolderName, StringComparison.OrdinalIgnoreCase))
 					{
-						throw new BuildException("Detected collision between a primary project sub-folder " + SubFolder.FolderName + " and a file within the outer folder " + CurFile + " (primary project folder: " + PrimaryProjectFolderPath + ")");
+						throw new BuildException("Detected collision between a primary project sub-folder " + subFolder.FolderName + " and a file within the outer folder " + curFile + " (primary project folder: " + PrimaryProjectFolderPath + ")");
 					}
 				}
-				foreach (PrimaryProjectFolder CurFolder in Folder.SubFolders)
+				foreach (PrimaryProjectFolder curFolder in Folder.SubFolders)
 				{
-					if (CurFolder != SubFolder)
+					if (curFolder != subFolder)
 					{
-						if (CurFolder.FolderName.Equals(SubFolder.FolderName, StringComparison.OrdinalIgnoreCase))
+						if (curFolder.FolderName.Equals(subFolder.FolderName, StringComparison.OrdinalIgnoreCase))
 						{
-							throw new BuildException("Detected collision between a primary project sub-folder " + SubFolder.FolderName + " and a sibling folder " + CurFolder.FolderName + " (primary project folder: " + PrimaryProjectFolderPath + ")");
+							throw new BuildException("Detected collision between a primary project sub-folder " + subFolder.FolderName + " and a sibling folder " + curFolder.FolderName + " (primary project folder: " + PrimaryProjectFolderPath + ")");
 						}
 					}
 				}
@@ -2438,71 +2438,71 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Adds UnrealBuildTool to the primary project
 		/// </summary>
-		private void AddUnrealBuildToolProject(PrimaryProjectFolder ProgramsFolder)
+		private void AddUnrealBuildToolProject(PrimaryProjectFolder programsFolder)
 		{
 			const string UnrealBuildToolFilename = "UnrealBuildTool.csproj";
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan(UnrealBuildToolFilename);
-			DirectoryReference ProgramsDirectory = DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Programs");
+			DirectoryReference programsDirectory = DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Programs");
 
-			FileReference ProjectFileName = FileReference.Combine(ProgramsDirectory, "UnrealBuildTool", UnrealBuildToolFilename);
-			if (FileReference.Exists(ProjectFileName))
+			FileReference projectFileName = FileReference.Combine(programsDirectory, "UnrealBuildTool", UnrealBuildToolFilename);
+			if (FileReference.Exists(projectFileName))
 			{
-				VCSharpProjectFile UnrealBuildToolProject = CSharpProjCache[ProjectFileName];
-				UnrealBuildToolProject.ShouldBuildForAllSolutionTargets = true;
+				VCSharpProjectFile unrealBuildToolProject = CSharpProjCache[projectFileName];
+				unrealBuildToolProject.ShouldBuildForAllSolutionTargets = true;
 
 				// Store it off as we need it when generating target projects.
-				UBTProject = UnrealBuildToolProject;
+				UBTProject = unrealBuildToolProject;
 
 				// Add the project
-				AddExistingProjectFile(UnrealBuildToolProject, bNeedsAllPlatformAndConfigurations: true, bForceDevelopmentConfiguration: true);
+				AddExistingProjectFile(unrealBuildToolProject, bNeedsAllPlatformAndConfigurations: true, bForceDevelopmentConfiguration: true);
 
 				// Put this in a solution folder
-				lock (ProgramsFolder)
+				lock (programsFolder)
 				{
-					ProgramsFolder.ChildProjects.Add(UnrealBuildToolProject);
+					programsFolder.ChildProjects.Add(unrealBuildToolProject);
 				}
 			}
 
 			if (bIncludeEnginePrograms)
 			{
-				FileReference UatTestsProjectFileName = FileReference.Combine(ProgramsDirectory, "AutomationTool.Tests", "AutomationTool.Tests.csproj");
-				if (FileReference.Exists(UatTestsProjectFileName))
+				FileReference uatTestsProjectFileName = FileReference.Combine(programsDirectory, "AutomationTool.Tests", "AutomationTool.Tests.csproj");
+				if (FileReference.Exists(uatTestsProjectFileName))
 				{
-					VCSharpProjectFile UatTestsProject = CSharpProjCache[UatTestsProjectFileName];
-					AddExistingProjectFile(UatTestsProject, bNeedsAllPlatformAndConfigurations: true, bForceDevelopmentConfiguration: true);
-					lock (ProgramsFolder)
+					VCSharpProjectFile uatTestsProject = CSharpProjCache[uatTestsProjectFileName];
+					AddExistingProjectFile(uatTestsProject, bNeedsAllPlatformAndConfigurations: true, bForceDevelopmentConfiguration: true);
+					lock (programsFolder)
 					{
-						ProgramsFolder.ChildProjects.Add(UatTestsProject);
+						programsFolder.ChildProjects.Add(uatTestsProject);
 					}
 				}
 
-				FileReference UbtTestsProjectFileName = FileReference.Combine(ProgramsDirectory, "UnrealBuildTool.Tests", "UnrealBuildTool.Tests.csproj");
-				if (FileReference.Exists(UbtTestsProjectFileName))
+				FileReference ubtTestsProjectFileName = FileReference.Combine(programsDirectory, "UnrealBuildTool.Tests", "UnrealBuildTool.Tests.csproj");
+				if (FileReference.Exists(ubtTestsProjectFileName))
 				{
-					VCSharpProjectFile UbtTestsProject = CSharpProjCache[UbtTestsProjectFileName];
-					AddExistingProjectFile(UbtTestsProject, bNeedsAllPlatformAndConfigurations: true, bForceDevelopmentConfiguration: true);
-					lock (ProgramsFolder)
+					VCSharpProjectFile ubtTestsProject = CSharpProjCache[ubtTestsProjectFileName];
+					AddExistingProjectFile(ubtTestsProject, bNeedsAllPlatformAndConfigurations: true, bForceDevelopmentConfiguration: true);
+					lock (programsFolder)
 					{
-						ProgramsFolder.ChildProjects.Add(UbtTestsProject);
+						programsFolder.ChildProjects.Add(ubtTestsProject);
 					}
 				}
 			}
 		}
 
-		private void AddAutomationToolProject(PrimaryProjectFolder ProgramsFolder)
+		private void AddAutomationToolProject(PrimaryProjectFolder programsFolder)
 		{
-			FileReference AutomationToolCsproj = FileReference.Combine(
+			FileReference automationToolCsproj = FileReference.Combine(
 				Unreal.EngineSourceDirectory,
 				"Programs",
 				"AutomationTool",
 				"AutomationTool",
 				"AutomationTool.csproj");
-			VCSharpProjectFile AutomationToolProject = AddSimpleCSharpProject(AutomationToolCsproj, bShouldBuildForAllSolutionTargets: true, bForceDevelopmentConfiguration: true);
-			if (AutomationToolProject != null)
+			VCSharpProjectFile automationToolProject = AddSimpleCSharpProject(automationToolCsproj, bShouldBuildForAllSolutionTargets: true, bForceDevelopmentConfiguration: true);
+			if (automationToolProject != null)
 			{
-				lock (ProgramsFolder)
+				lock (programsFolder)
 				{
-					ProgramsFolder.ChildProjects.Add(AutomationToolProject);
+					programsFolder.ChildProjects.Add(automationToolProject);
 				}
 			}
 		}
@@ -2510,58 +2510,58 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Adds a C# project to the primary project
 		/// </summary>
-		/// <param name="ProjectPath">The path to the project to add</param>
+		/// <param name="projectPath">The path to the project to add</param>
 		/// <param name="bShouldBuildForAllSolutionTargets"></param>
 		/// <param name="bForceDevelopmentConfiguration"></param>
 		/// <param name="bShouldBuildByDefaultForSolutionTargets"></param>
 		/// <returns>ProjectFile if the operation was successful, otherwise null.</returns>
 		private VCSharpProjectFile AddSimpleCSharpProject(
-			FileReference ProjectPath,
+			FileReference projectPath,
 			bool bShouldBuildForAllSolutionTargets,
 			bool bForceDevelopmentConfiguration,
 			bool bShouldBuildByDefaultForSolutionTargets = true)
 		{
-			VCSharpProjectFile Project;
+			VCSharpProjectFile project;
 
-			FileInfo Info = new(ProjectPath.FullName);
-			if (Info.Exists)
+			FileInfo info = new(projectPath.FullName);
+			if (info.Exists)
 			{
-				Project = CSharpProjCache[ProjectPath];
+				project = CSharpProjCache[projectPath];
 
-				Project.ShouldBuildForAllSolutionTargets = bShouldBuildForAllSolutionTargets;
-				Project.ShouldBuildByDefaultForSolutionTargets = bShouldBuildByDefaultForSolutionTargets;
-				AddExistingProjectFile(Project, bForceDevelopmentConfiguration: bForceDevelopmentConfiguration);
+				project.ShouldBuildForAllSolutionTargets = bShouldBuildForAllSolutionTargets;
+				project.ShouldBuildByDefaultForSolutionTargets = bShouldBuildByDefaultForSolutionTargets;
+				AddExistingProjectFile(project, bForceDevelopmentConfiguration: bForceDevelopmentConfiguration);
 			}
 			else
 			{
-				throw new BuildException(ProjectPath.FullName + " doesn't exist!");
+				throw new BuildException(projectPath.FullName + " doesn't exist!");
 			}
 
-			return Project;
+			return project;
 		}
 
 		/// <summary>
 		/// Adds all of the config files for program targets to their project files
 		/// </summary>
-		private void AddEngineProgramConfigFiles(Dictionary<FileReference, ProjectFile> ProgramProjects)
+		private void AddEngineProgramConfigFiles(Dictionary<FileReference, ProjectFile> programProjects)
 		{
 			if (bIncludeConfigFiles)
 			{
-				foreach (KeyValuePair<FileReference, ProjectFile> FileAndProject in ProgramProjects)
+				foreach (KeyValuePair<FileReference, ProjectFile> fileAndProject in programProjects)
 				{
-					string ProgramName = FileAndProject.Key.GetFileNameWithoutAnyExtensions();
-					ProjectFile ProgramProjectFile = FileAndProject.Value;
+					string programName = fileAndProject.Key.GetFileNameWithoutAnyExtensions();
+					ProjectFile programProjectFile = fileAndProject.Value;
 
 					// @todo projectfiles: The config folder for programs is kind of weird -- you end up going UP a few directories to get to it.  This stuff is not great.
 					// @todo projectfiles: Fragile assumption here about Programs always being under /Engine/Programs
 
-					DirectoryReference ProgramDirectory;
-					ProgramDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Programs", ProgramName);
+					DirectoryReference programDirectory;
+					programDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Programs", programName);
 
-					DirectoryReference ProgramConfigDirectory = DirectoryReference.Combine(ProgramDirectory, "Config");
-					if (DirectoryReference.Exists(ProgramConfigDirectory))
+					DirectoryReference programConfigDirectory = DirectoryReference.Combine(programDirectory, "Config");
+					if (DirectoryReference.Exists(programConfigDirectory))
 					{
-						ProgramProjectFile.AddFilesToProject(SourceFileSearch.FindFiles(ProgramConfigDirectory), ProgramDirectory);
+						programProjectFile.AddFilesToProject(SourceFileSearch.FindFiles(programConfigDirectory), programDirectory);
 					}
 				}
 			}
@@ -2570,163 +2570,163 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Generates data for IntelliSense (compile definitions, include paths)
 		/// </summary>
-		/// <param name="Arguments">Incoming command-line arguments to UBT</param>
-		/// <param name="Targets">Targets to build for intellisense</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="arguments">Incoming command-line arguments to UBT</param>
+		/// <param name="targets">Targets to build for intellisense</param>
+		/// <param name="logger">Logger for output</param>
 		/// <return>Whether the process was successful or not</return>
-		private void GenerateIntelliSenseData(string[] Arguments, List<(ProjectFile, ProjectTarget)> Targets, ILogger Logger)
+		private void GenerateIntelliSenseData(string[] arguments, List<(ProjectFile, ProjectTarget)> targets, ILogger logger)
 		{
-			if (ShouldGenerateIntelliSenseData() && Targets.Any())
+			if (ShouldGenerateIntelliSenseData() && targets.Any())
 			{
 				// Ignore projects for platforms we can't build for
-				List<(ProjectFile, ProjectTarget)> SupportedTargets = [.. Targets.Where(x => x.Item2.SupportedPlatforms.Any(x => GetIntelliSensePlatforms().Contains(x)))];
+				List<(ProjectFile, ProjectTarget)> supportedTargets = [.. targets.Where(x => x.Item2.SupportedPlatforms.Any(x => GetIntelliSensePlatforms().Contains(x)))];
 
-				using TelemetrySpan CompileTimer = UbtTracer.StartActiveSpan("Compiling Rules Assemblies");
-				using (ProgressWriter Progress = new("Compiling Rules Assemblies", true, Logger))
+				using TelemetrySpan compileTimer = UbtTracer.StartActiveSpan("Compiling Rules Assemblies");
+				using (ProgressWriter progress = new("Compiling Rules Assemblies", true, logger))
 				{
-					int TasksFinished = 0;
-					foreach ((ProjectFile, ProjectTarget) Item in SupportedTargets)
+					int tasksFinished = 0;
+					foreach ((ProjectFile, ProjectTarget) item in supportedTargets)
 					{
-						ProjectTarget CurTarget = Item.Item2;
+						ProjectTarget curTarget = item.Item2;
 
-						Logger.LogDebug("Found target: {Target}", CurTarget.Name);
+						logger.LogDebug("Found target: {Target}", curTarget.Name);
 
-						List<string> NewArguments = new(Arguments.Length + 4);
-						if (CurTarget.TargetRules!.Type != TargetType.Program)
+						List<string> newArguments = new(arguments.Length + 4);
+						if (curTarget.TargetRules!.Type != TargetType.Program)
 						{
-							NewArguments.Add("-precompile");
+							newArguments.Add("-precompile");
 						}
-						NewArguments.AddRange(Arguments);
+						newArguments.AddRange(arguments);
 
 						// Get the architecture from the target platform
-						UnrealArchitectures DefaultArchitecture = UnrealArchitectureConfig.ForPlatform(BuildHostPlatform.Current.Platform).ActiveArchitectures(CurTarget.UnrealProjectFilePath, CurTarget.Name);
+						UnrealArchitectures defaultArchitecture = UnrealArchitectureConfig.ForPlatform(BuildHostPlatform.Current.Platform).ActiveArchitectures(curTarget.UnrealProjectFilePath, curTarget.Name);
 
 						// Create the target descriptor
-						TargetDescriptor TargetDesc = new(CurTarget.UnrealProjectFilePath, CurTarget.Name, BuildHostPlatform.Current.Platform, UnrealTargetConfiguration.Development, DefaultArchitecture, new CommandLineArguments([.. NewArguments]));
-						TargetDesc.IntermediateEnvironment = UnrealIntermediateEnvironment.GenerateProjectFiles;
+						TargetDescriptor targetDesc = new(curTarget.UnrealProjectFilePath, curTarget.Name, BuildHostPlatform.Current.Platform, UnrealTargetConfiguration.Development, defaultArchitecture, new CommandLineArguments([.. newArguments]));
+						targetDesc.IntermediateEnvironment = UnrealIntermediateEnvironment.GenerateProjectFiles;
 
 						// Create the target rules assembly 
-						RulesCompiler.CreateTargetRulesAssembly(CurTarget.UnrealProjectFilePath, CurTarget.Name, false, false, bUsePrecompiled, TargetDesc.ForeignPlugin, TargetDesc.bBuildPluginAsLocal, Logger);
+						RulesCompiler.CreateTargetRulesAssembly(curTarget.UnrealProjectFilePath, curTarget.Name, false, false, bUsePrecompiled, targetDesc.ForeignPlugin, targetDesc.bBuildPluginAsLocal, logger);
 
-						Progress.Write(Interlocked.Increment(ref TasksFinished), SupportedTargets.Count);
+						progress.Write(Interlocked.Increment(ref tasksFinished), supportedTargets.Count);
 					}
 				}
-				CompileTimer.End();
+				compileTimer.End();
 
-				ConcurrentBag<UEBuildTarget> BuildTargets = [];
-				ConcurrentDictionary<UEBuildTarget, ProjectFile> BuildTargetToProjectFile = new();
-				ConcurrentDictionary<UEBuildTarget, string> BuildTargetToCompileEnvironmentCacheKey = new();
-				using TelemetrySpan BuildTargetsTimer = UbtTracer.StartActiveSpan("Creating Build Targets");
-				using (ProgressWriter Progress = new("Creating Build Targets", true, Logger))
+				ConcurrentBag<UEBuildTarget> buildTargets = [];
+				ConcurrentDictionary<UEBuildTarget, ProjectFile> buildTargetToProjectFile = new();
+				ConcurrentDictionary<UEBuildTarget, string> buildTargetToCompileEnvironmentCacheKey = new();
+				using TelemetrySpan buildTargetsTimer = UbtTracer.StartActiveSpan("Creating Build Targets");
+				using (ProgressWriter progress = new("Creating Build Targets", true, logger))
 				{
-					int NumTargets = SupportedTargets.Count;
-					int NumTasks = NumTargets;
-					int TasksFinished = 0;
+					int numTargets = supportedTargets.Count;
+					int numTasks = numTargets;
+					int tasksFinished = 0;
 
-					void CreateBuildTarget(ProjectFile TargetProjectFile, ProjectTarget CurTarget)
+					void CreateBuildTarget(ProjectFile targetProjectFile, ProjectTarget curTarget)
 					{
-						using TelemetrySpan _ = UbtTracer.StartActiveSpan(CurTarget.Name);
+						using TelemetrySpan _ = UbtTracer.StartActiveSpan(curTarget.Name);
 
-						List<string> NewArguments = new(Arguments.Length + 4);
-						if (CurTarget.TargetRules!.Type != TargetType.Program)
+						List<string> newArguments = new(arguments.Length + 4);
+						if (curTarget.TargetRules!.Type != TargetType.Program)
 						{
-							NewArguments.Add("-precompile");
+							newArguments.Add("-precompile");
 						}
-						NewArguments.AddRange(Arguments);
+						newArguments.AddRange(arguments);
 
 						try
 						{
-							foreach (UnrealTargetPlatform IntellisensePlatform in GetIntelliSensePlatforms().Where(x => CurTarget.SupportedPlatforms.Contains(x)))
+							foreach (UnrealTargetPlatform intellisensePlatform in GetIntelliSensePlatforms().Where(x => curTarget.SupportedPlatforms.Contains(x)))
 							{
 								// Get the architecture from the target platform
-								UnrealArchitectures DefaultArchitecture = UnrealArchitectureConfig.ForPlatform(IntellisensePlatform).ActiveArchitectures(CurTarget.UnrealProjectFilePath, CurTarget.Name);
+								UnrealArchitectures defaultArchitecture = UnrealArchitectureConfig.ForPlatform(intellisensePlatform).ActiveArchitectures(curTarget.UnrealProjectFilePath, curTarget.Name);
 
 								// Create the target descriptor
-								TargetDescriptor TargetDesc = new(CurTarget.UnrealProjectFilePath, CurTarget.Name, IntellisensePlatform, UnrealTargetConfiguration.Development, DefaultArchitecture, new CommandLineArguments([.. NewArguments]));
-								TargetDesc.IntermediateEnvironment = UnrealIntermediateEnvironment.GenerateProjectFiles;
+								TargetDescriptor targetDesc = new(curTarget.UnrealProjectFilePath, curTarget.Name, intellisensePlatform, UnrealTargetConfiguration.Development, defaultArchitecture, new CommandLineArguments([.. newArguments]));
+								targetDesc.IntermediateEnvironment = UnrealIntermediateEnvironment.GenerateProjectFiles;
 
 								// Create the target
-								UEBuildTarget Target = UEBuildTarget.Create(TargetDesc, true, false, bUsePrecompiled, UnrealIntermediateEnvironment.GenerateProjectFiles, Logger);
-								BuildTargets.Add(Target);
-								BuildTargetToProjectFile.TryAdd(Target, TargetProjectFile);
-								string cacheKey = MakeGlobalCompileEnvironmentCacheKey(CurTarget.UnrealProjectFilePath, CurTarget.Name, IntellisensePlatform, UnrealTargetConfiguration.Development, DefaultArchitecture);
-								BuildTargetToCompileEnvironmentCacheKey.TryAdd(Target, cacheKey);
+								UEBuildTarget target = UEBuildTarget.Create(targetDesc, true, false, bUsePrecompiled, UnrealIntermediateEnvironment.GenerateProjectFiles, logger);
+								buildTargets.Add(target);
+								buildTargetToProjectFile.TryAdd(target, targetProjectFile);
+								string cacheKey = MakeGlobalCompileEnvironmentCacheKey(curTarget.UnrealProjectFilePath, curTarget.Name, intellisensePlatform, UnrealTargetConfiguration.Development, defaultArchitecture);
+								buildTargetToCompileEnvironmentCacheKey.TryAdd(target, cacheKey);
 							}
 						}
-						catch (Exception Ex)
+						catch (Exception ex)
 						{
-							Logger.LogWarning("Exception while creating build target for {Target}: {Ex}", CurTarget.Name, Ex.ToString());
+							logger.LogWarning("Exception while creating build target for {Target}: {Ex}", curTarget.Name, ex.ToString());
 						}
 
-						Progress.Write(Interlocked.Increment(ref TasksFinished), SupportedTargets.Count);
+						progress.Write(Interlocked.Increment(ref tasksFinished), supportedTargets.Count);
 					}
 
-					Parallel2.ForEach(SupportedTargets, Item => CreateBuildTarget(Item.Item1, Item.Item2));
+					Parallel2.ForEach(supportedTargets, item => CreateBuildTarget(item.Item1, item.Item2));
 				}
-				BuildTargetsTimer.End();
+				buildTargetsTimer.End();
 
-				string ProgressInfoText = OperatingSystem.IsWindows() ? "Binding IntelliSense data" : "Generating data for project indexing";
-				using TelemetrySpan IntellisenseTimer = UbtTracer.StartActiveSpan(ProgressInfoText);
-				using (ProgressWriter Progress = new(ProgressInfoText + "...", true, Logger))
+				string progressInfoText = OperatingSystem.IsWindows() ? "Binding IntelliSense data" : "Generating data for project indexing";
+				using TelemetrySpan intellisenseTimer = UbtTracer.StartActiveSpan(progressInfoText);
+				using (ProgressWriter progress = new(progressInfoText + "...", true, logger))
 				{
-					int TasksFinished = 0;
-					int TotalTasks = BuildTargets.Count;
+					int tasksFinished = 0;
+					int totalTasks = buildTargets.Count;
 					if (ShouldGenerateIntelliSenseCompileEnvironments())
 					{
-						TotalTasks += BuildTargets.SelectMany(x => x.Binaries).SelectMany(x => x.Modules.OfType<UEBuildModuleCPP>()).Count();
+						totalTasks += buildTargets.SelectMany(x => x.Binaries).SelectMany(x => x.Modules.OfType<UEBuildModuleCPP>()).Count();
 					}
 
-					NullActionGraphBuilder builder = new(Logger, _fileHashCache);
+					NullActionGraphBuilder builder = new(logger, _fileHashCache);
 
 					ConcurrentDictionary<ProjectFile, ConcurrentBag<(UEBuildModuleCPP, CppCompileEnvironment)>> toAdd = [];
 
-					void Gen(UEBuildTarget Target)
+					void Gen(UEBuildTarget target)
 					{
-						using TelemetrySpan _ = UbtTracer.StartActiveSpan(Target.TargetName);
-						ConcurrentBag<(UEBuildModuleCPP, CppCompileEnvironment)> ModulesForTarget = [];
+						using TelemetrySpan _ = UbtTracer.StartActiveSpan(target.TargetName);
+						ConcurrentBag<(UEBuildModuleCPP, CppCompileEnvironment)> modulesForTarget = [];
 
 						// If the project generator just cares about the result of UEBuildTarget.Create, skip generating the compile environments.
-						if (ShouldGenerateIntelliSenseCompileEnvironments() && BuildTargetToProjectFile.TryGetValue(Target, out ProjectFile? TargetProjectFile))
+						if (ShouldGenerateIntelliSenseCompileEnvironments() && buildTargetToProjectFile.TryGetValue(target, out ProjectFile? targetProjectFile))
 						{
 							// Generate a compile environment for each module in the binary, but read from cache if possible
-							CppCompileEnvironment GlobalCompileEnvironment;
-							if (!GlobalCompileEnvironmentCache.IsEmpty && BuildTargetToCompileEnvironmentCacheKey.TryGetValue(Target, out string? CacheKey) && GlobalCompileEnvironmentCache.ContainsKey(CacheKey))
+							CppCompileEnvironment globalCompileEnvironment;
+							if (!GlobalCompileEnvironmentCache.IsEmpty && buildTargetToCompileEnvironmentCacheKey.TryGetValue(target, out string? cacheKey) && GlobalCompileEnvironmentCache.ContainsKey(cacheKey))
 							{
-								GlobalCompileEnvironment = GlobalCompileEnvironmentCache[CacheKey];
+								globalCompileEnvironment = GlobalCompileEnvironmentCache[cacheKey];
 							}
 							else
 							{
-								GlobalCompileEnvironment = Target.CreateCompileEnvironmentForProjectFiles(Logger, builder);
+								globalCompileEnvironment = target.CreateCompileEnvironmentForProjectFiles(logger, builder);
 							}
 
-							void ProcessBinary(UEBuildBinary Binary)
+							void ProcessBinary(UEBuildBinary binary)
 							{
-								CppCompileEnvironment? BinaryCompileEnvironment = null;
-								foreach (UEBuildModuleCPP Module in Binary.Modules.OfType<UEBuildModuleCPP>())
+								CppCompileEnvironment? binaryCompileEnvironment = null;
+								foreach (UEBuildModuleCPP module in binary.Modules.OfType<UEBuildModuleCPP>())
 								{
-									if (ModuleToEditorProjectFileMap.TryGetValue(Module.RulesFile, out ProjectFile? ProjectFileForIDE) && ProjectFileForIDE == TargetProjectFile)
+									if (ModuleToEditorProjectFileMap.TryGetValue(module.RulesFile, out ProjectFile? projectFileForIDE) && projectFileForIDE == targetProjectFile)
 									{
-										BinaryCompileEnvironment ??= Binary.CreateBinaryCompileEnvironment(GlobalCompileEnvironment);
-										CppCompileEnvironment ModuleCompileEnvironment = Module.CreateCompileEnvironmentForIntellisense(Target.Rules, BinaryCompileEnvironment, Logger, builder);
+										binaryCompileEnvironment ??= binary.CreateBinaryCompileEnvironment(globalCompileEnvironment);
+										CppCompileEnvironment moduleCompileEnvironment = module.CreateCompileEnvironmentForIntellisense(target.Rules, binaryCompileEnvironment, logger, builder);
 
-										ConcurrentBag<(UEBuildModuleCPP, CppCompileEnvironment)> list = toAdd.GetOrAdd(ProjectFileForIDE, _ => []);
-										list.Add((Module, ModuleCompileEnvironment));
-										ModulesForTarget.Add((Module, ModuleCompileEnvironment));
+										ConcurrentBag<(UEBuildModuleCPP, CppCompileEnvironment)> list = toAdd.GetOrAdd(projectFileForIDE, _ => []);
+										list.Add((module, moduleCompileEnvironment));
+										modulesForTarget.Add((module, moduleCompileEnvironment));
 									}
-									Progress.Write(Interlocked.Increment(ref TasksFinished), TotalTasks);
+									progress.Write(Interlocked.Increment(ref tasksFinished), totalTasks);
 								}
 							}
-							Parallel2.ForEach(Target.Binaries, Binary => ProcessBinary(Binary));
+							Parallel2.ForEach(target.Binaries, binary => ProcessBinary(binary));
 						}
 
-						AddTargetForIntellisense(Target, ModulesForTarget, Logger);
+						AddTargetForIntellisense(target, modulesForTarget, logger);
 
-						Progress.Write(Interlocked.Increment(ref TasksFinished), TotalTasks);
+						progress.Write(Interlocked.Increment(ref tasksFinished), totalTasks);
 					}
 
-					Parallel2.ForEach(BuildTargets, Target =>
+					Parallel2.ForEach(buildTargets, target =>
 					{
-						Gen(Target);
+						Gen(target);
 					});
 
 					using TelemetrySpan _ = UbtTracer.StartActiveSpan("AddModules");
@@ -2764,92 +2764,92 @@ namespace UnrealBuildTool
 		/// <param name="SupportedPlatformNames">Output string for supported platforms, returned as comma-separated values.</param>
 		protected virtual void SetupSupportedPlatformsAndConfigurations(bool IncludeAllPlatforms, ILogger Logger, out string SupportedPlatformNames)
 		{
-			StringBuilder SupportedPlatformsString = new();
+			StringBuilder supportedPlatformsString = new();
 
-			foreach (UnrealTargetPlatform Platform in UnrealTargetPlatform.GetValidPlatforms())
+			foreach (UnrealTargetPlatform platform in UnrealTargetPlatform.GetValidPlatforms())
 			{
 				// project is in the explicit platform list or we include them all, we add the valid desktop platforms as they are required
-				bool bInProjectPlatformsList = ProjectPlatforms.Count <= 0 || (IsValidDesktopPlatform(Platform) || ProjectPlatforms.Contains(Platform));
+				bool bInProjectPlatformsList = ProjectPlatforms.Count <= 0 || (IsValidDesktopPlatform(platform) || ProjectPlatforms.Contains(platform));
 
 				// project is a desktop platform or we have specified some platforms explicitly
-				bool IsRequiredPlatform = (IsValidDesktopPlatform(Platform) || ProjectPlatforms.Count > 0);
+				bool isRequiredPlatform = (IsValidDesktopPlatform(platform) || ProjectPlatforms.Count > 0);
 
 				// Only include desktop platforms unless we were explicitly asked to include all platforms or restricted to a single platform.
-				if (bInProjectPlatformsList && (IncludeAllPlatforms || IsRequiredPlatform))
+				if (bInProjectPlatformsList && (IncludeAllPlatforms || isRequiredPlatform))
 				{
 					// If there is a build platform present, add it to the SupportedPlatforms list
-					if (UEBuildPlatform.TryGetBuildPlatform(Platform, out _))
+					if (UEBuildPlatform.TryGetBuildPlatform(platform, out _))
 					{
-						if (InstalledPlatformInfo.IsValidPlatform(Platform, EProjectType.Code))
+						if (InstalledPlatformInfo.IsValidPlatform(platform, EProjectType.Code))
 						{
-							SupportedPlatforms.Add(Platform);
+							SupportedPlatforms.Add(platform);
 
-							if (SupportedPlatformsString.Length > 0)
+							if (supportedPlatformsString.Length > 0)
 							{
-								SupportedPlatformsString.Append(", ");
+								supportedPlatformsString.Append(", ");
 							}
-							SupportedPlatformsString.Append(Platform.ToString());
+							supportedPlatformsString.Append(platform.ToString());
 						}
 					}
 				}
 			}
 
-			List<UnrealTargetConfiguration> AllowedTargetConfigurations = [];
+			List<UnrealTargetConfiguration> allowedTargetConfigurations = [];
 
 			if (ConfigurationNames == null)
 			{
-				AllowedTargetConfigurations = [.. Enum.GetValues(typeof(UnrealTargetConfiguration)).Cast<UnrealTargetConfiguration>()];
+				allowedTargetConfigurations = [.. Enum.GetValues(typeof(UnrealTargetConfiguration)).Cast<UnrealTargetConfiguration>()];
 			}
 			else
 			{
-				foreach (string ConfigName in ConfigurationNames)
+				foreach (string configName in ConfigurationNames)
 				{
 					try
 					{
-						UnrealTargetConfiguration AllowedConfiguration = (UnrealTargetConfiguration)Enum.Parse(typeof(UnrealTargetConfiguration), ConfigName);
-						AllowedTargetConfigurations.Add(AllowedConfiguration);
+						UnrealTargetConfiguration allowedConfiguration = (UnrealTargetConfiguration)Enum.Parse(typeof(UnrealTargetConfiguration), configName);
+						allowedTargetConfigurations.Add(allowedConfiguration);
 					}
 					catch (Exception)
 					{
-						Logger.LogWarning("Invalid entry found in Configurations: {ConfigName}. Must be a member of UnrealTargetConfiguration", ConfigName);
+						Logger.LogWarning("Invalid entry found in Configurations: {ConfigName}. Must be a member of UnrealTargetConfiguration", configName);
 						continue;
 					}
 				}
 			}
 
 			// Add all configurations
-			foreach (UnrealTargetConfiguration CurConfiguration in AllowedTargetConfigurations)
+			foreach (UnrealTargetConfiguration curConfiguration in allowedTargetConfigurations)
 			{
-				if (CurConfiguration != UnrealTargetConfiguration.Unknown)
+				if (curConfiguration != UnrealTargetConfiguration.Unknown)
 				{
-					if (InstalledPlatformInfo.IsValidConfiguration(CurConfiguration, EProjectType.Code))
+					if (InstalledPlatformInfo.IsValidConfiguration(curConfiguration, EProjectType.Code))
 					{
-						SupportedConfigurations.Add(CurConfiguration);
+						SupportedConfigurations.Add(curConfiguration);
 					}
 				}
 			}
 
-			SupportedPlatformNames = SupportedPlatformsString.ToString();
+			SupportedPlatformNames = supportedPlatformsString.ToString();
 		}
 
 		/// <summary>
 		/// Is this a valid platform. Used primarily for Installed vs non-Installed builds.
 		/// </summary>
-		/// <param name="InPlatform"></param>
+		/// <param name="inPlatform"></param>
 		/// <returns>true if valid, false if not</returns>
-		public static bool IsValidDesktopPlatform(UnrealTargetPlatform InPlatform)
+		public static bool IsValidDesktopPlatform(UnrealTargetPlatform inPlatform)
 		{
 			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux)
 			{
-				return InPlatform == UnrealTargetPlatform.Linux;
+				return inPlatform == UnrealTargetPlatform.Linux;
 			}
 			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac)
 			{
-				return InPlatform == UnrealTargetPlatform.Mac;
+				return inPlatform == UnrealTargetPlatform.Mac;
 			}
 			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
 			{
-				return InPlatform == UnrealTargetPlatform.Win64;
+				return inPlatform == UnrealTargetPlatform.Win64;
 			}
 
 			throw new BuildException("Invalid RuntimePlatform:" + BuildHostPlatform.Current.Platform);
@@ -2858,15 +2858,15 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Find the game which contains a given input file.
 		/// </summary>
-		/// <param name="AllGames">All game folders</param>
-		/// <param name="File">Full path of the file to search for</param>
-		protected static FileReference? FindGameContainingFile(List<FileReference> AllGames, FileReference File)
+		/// <param name="allGames">All game folders</param>
+		/// <param name="file">Full path of the file to search for</param>
+		protected static FileReference? FindGameContainingFile(List<FileReference> allGames, FileReference file)
 		{
-			foreach (FileReference Game in AllGames)
+			foreach (FileReference game in allGames)
 			{
-				if (File.IsUnderDirectory(Game.Directory))
+				if (file.IsUnderDirectory(game.Directory))
 				{
-					return Game;
+					return game;
 				}
 			}
 			return null;
@@ -2875,86 +2875,86 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Finds all modules and code files, given a list of games to process
 		/// </summary>
-		/// <param name="AllGames">All game folders</param>
-		/// <param name="ProjectFileToUProjectFile">Map of generated Project File to the .uproject file for a given game.</param>
-		/// <param name="ProgramProjects">All program projects</param>
-		/// <param name="ModProjects">All mod projects</param>
-		/// <param name="AllModuleFiles">List of *.Build.cs files for all engine programs and games</param>
-		/// <param name="AdditionalSearchPaths"></param>
+		/// <param name="allGames">All game folders</param>
+		/// <param name="projectFileToUProjectFile">Map of generated Project File to the .uproject file for a given game.</param>
+		/// <param name="programProjects">All program projects</param>
+		/// <param name="modProjects">All mod projects</param>
+		/// <param name="allModuleFiles">List of *.Build.cs files for all engine programs and games</param>
+		/// <param name="additionalSearchPaths"></param>
 		/// <param name="bGatherThirdPartySource">True to gather source code from third party projects too</param>
-		/// <param name="Logger">Logger for output</param>
-		protected void AddProjectsForAllModules(List<FileReference> AllGames, Dictionary<ProjectFile, FileReference> ProjectFileToUProjectFile, Dictionary<FileReference, ProjectFile> ProgramProjects, List<ProjectFile> ModProjects, List<FileReference> AllModuleFiles, Dictionary<FileReference, List<DirectoryReference>> AdditionalSearchPaths, bool bGatherThirdPartySource, ILogger Logger)
+		/// <param name="logger">Logger for output</param>
+		protected void AddProjectsForAllModules(List<FileReference> allGames, Dictionary<ProjectFile, FileReference> projectFileToUProjectFile, Dictionary<FileReference, ProjectFile> programProjects, List<ProjectFile> modProjects, List<FileReference> allModuleFiles, Dictionary<FileReference, List<DirectoryReference>> additionalSearchPaths, bool bGatherThirdPartySource, ILogger logger)
 		{
-			Dictionary<DirectoryReference, AdditionalPluginData> AdditionalPluginsByDirectory = [];
-			Dictionary<FileReference, AdditionalPluginData> ModuleToAdditionalPlugin = [];
+			Dictionary<DirectoryReference, AdditionalPluginData> additionalPluginsByDirectory = [];
+			Dictionary<FileReference, AdditionalPluginData> moduleToAdditionalPlugin = [];
 
 			if (IncludeCppSource)
 			{
-				foreach ((FileReference ProjectPath, List<DirectoryReference> AdditionalPluginDirectories) in AdditionalSearchPaths)
+				foreach ((FileReference projectPath, List<DirectoryReference> additionalPluginDirectories) in additionalSearchPaths)
 				{
-					foreach (DirectoryReference AdditionalPluginDirectory in AdditionalPluginDirectories)
+					foreach (DirectoryReference additionalPluginDirectory in additionalPluginDirectories)
 					{
-						AdditionalPluginData PluginData;
-						if (!AdditionalPluginsByDirectory.TryGetValue(AdditionalPluginDirectory, out PluginData))
+						AdditionalPluginData pluginData;
+						if (!additionalPluginsByDirectory.TryGetValue(additionalPluginDirectory, out pluginData))
 						{
-							PluginData = new AdditionalPluginData([.. PluginsBase.EnumeratePlugins(AdditionalPluginDirectory)]);
-							AdditionalPluginsByDirectory.Add(AdditionalPluginDirectory, PluginData);
+							pluginData = new AdditionalPluginData([.. PluginsBase.EnumeratePlugins(additionalPluginDirectory)]);
+							additionalPluginsByDirectory.Add(additionalPluginDirectory, pluginData);
 						}
 
-						PluginData.ReferencingProjects.Add(ProjectPath);
+						pluginData.ReferencingProjects.Add(projectPath);
 					}
 				}
 
-				foreach (FileReference ModuleFile in AllModuleFiles)
+				foreach (FileReference moduleFile in allModuleFiles)
 				{
-					if (ModuleToAdditionalPlugin.ContainsKey(ModuleFile))
+					if (moduleToAdditionalPlugin.ContainsKey(moduleFile))
 					{
 						continue;
 					}
 
-					foreach ((DirectoryReference AdditionalPluginDirectory, AdditionalPluginData PluginData) in AdditionalPluginsByDirectory)
+					foreach ((DirectoryReference additionalPluginDirectory, AdditionalPluginData pluginData) in additionalPluginsByDirectory)
 					{
-						if (ModuleFile.IsUnderDirectory(AdditionalPluginDirectory))
+						if (moduleFile.IsUnderDirectory(additionalPluginDirectory))
 						{
-							ModuleToAdditionalPlugin.Add(ModuleFile, PluginData);
-							PluginData.ModuleToSourceFiles[ModuleFile] = [];
+							moduleToAdditionalPlugin.Add(moduleFile, pluginData);
+							pluginData.ModuleToSourceFiles[moduleFile] = [];
 						}
 					}
 				}
 			}
 
-			List<ProjectDescriptor> AllGameDescriptors = AllGames.ConvertAll(ProjectDescriptor.FromFile);
-			HashSet<ProjectFile> ProjectsWithPlugins = [];
-			ConcurrentBag<(FileReference, DirectoryReference, ProjectFile)> PluginsToAdd = [];
+			List<ProjectDescriptor> allGameDescriptors = allGames.ConvertAll(ProjectDescriptor.FromFile);
+			HashSet<ProjectFile> projectsWithPlugins = [];
+			ConcurrentBag<(FileReference, DirectoryReference, ProjectFile)> pluginsToAdd = [];
 
 			// Store Source directory reference because DirectoryReference.Combine is (surprisingly) expensive
-			List<(FileReference, DirectoryReference, ProjectDescriptor, DirectoryReference)> AllGamesZipped = new(AllGames.Count);
-			foreach ((FileReference Game, ProjectDescriptor GameDescriptor) in AllGames.Zip(AllGameDescriptors))
+			List<(FileReference, DirectoryReference, ProjectDescriptor, DirectoryReference)> allGamesZipped = new(allGames.Count);
+			foreach ((FileReference game, ProjectDescriptor gameDescriptor) in allGames.Zip(allGameDescriptors))
 			{
-				DirectoryReference GameDir = Game.Directory; // Game.Directory is quite expensive so cache it here for FindProjectsForModule loop
-				AllGamesZipped.Add((Game, GameDir, GameDescriptor, DirectoryReference.Combine(GameDir, "Source")));
+				DirectoryReference gameDir = game.Directory; // Game.Directory is quite expensive so cache it here for FindProjectsForModule loop
+				allGamesZipped.Add((game, gameDir, gameDescriptor, DirectoryReference.Combine(gameDir, "Source")));
 			}
 
-			Parallel2.ForEach(AllModuleFiles, (CurModuleFile) =>
+			Parallel2.ForEach(allModuleFiles, (curModuleFile) =>
 			{
-				using TelemetrySpan _ = UbtTracer.StartActiveSpan(CurModuleFile.GetFileName());
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan(curModuleFile.GetFileName());
 
 				// The module's "base directory" is simply the directory where its xxx.Build.cs file is stored.  We'll always
 				// harvest source files for this module in this base directory directory and all of its sub-directories.
-				string ModuleName = CurModuleFile.GetFileNameWithoutAnyExtensions();        // Remove both ".cs" and ".Build"
+				string moduleName = curModuleFile.GetFileNameWithoutAnyExtensions();        // Remove both ".cs" and ".Build"
 
-				bool WantProjectFileForModule = true;
+				bool wantProjectFileForModule = true;
 
 				// We'll keep track of whether this is an "engine" or "external" module.  This is determined below while loading module rules.
-				bool IsThirdPartyModule = CurModuleFile.ContainsName("ThirdParty", Unreal.RootDirectory);
+				bool isThirdPartyModule = curModuleFile.ContainsName("ThirdParty", Unreal.RootDirectory);
 
 				// check for engine, or platform extension engine folders
 				if (!bIncludeEngineSource)
 				{
-					if (CurModuleFile.IsUnderDirectory(Unreal.EngineDirectory))
+					if (curModuleFile.IsUnderDirectory(Unreal.EngineDirectory))
 					{
 						// We were asked to exclude engine modules from the generated projects
-						WantProjectFileForModule = false;
+						wantProjectFileForModule = false;
 						return;
 					}
 				}
@@ -2964,88 +2964,88 @@ namespace UnrealBuildTool
 					return;
 				}
 
-				if (WantProjectFileForModule)
+				if (wantProjectFileForModule)
 				{
-					DirectoryReference BaseFolder;
-					List<ProjectFile> ProjectFiles = FindProjectsForModule(CurModuleFile, AllGamesZipped, ProgramProjects, ModProjects, ModuleToAdditionalPlugin, out BaseFolder)!;
+					DirectoryReference baseFolder;
+					List<ProjectFile> projectFiles = FindProjectsForModule(curModuleFile, allGamesZipped, programProjects, modProjects, moduleToAdditionalPlugin, out baseFolder)!;
 
 					// Update our module map
-					if (ProjectFiles.Count == 1)
+					if (projectFiles.Count == 1)
 					{
 						lock (ModuleToEditorProjectFileMap)
 						{
-							ModuleToEditorProjectFileMap[CurModuleFile] = ProjectFiles[0];
+							ModuleToEditorProjectFileMap[curModuleFile] = projectFiles[0];
 						}
 					}
 					else
 					{
-						Debug.Assert(bAllowMultiModuleReference, "ProjectFileGenerator assert", $"Unexpected multi projects for module {CurModuleFile.GetFileName()}");
+						Debug.Assert(bAllowMultiModuleReference, "ProjectFileGenerator assert", $"Unexpected multi projects for module {curModuleFile.GetFileName()}");
 						// e.g. QAGame module would be add to both QAGame.xcodeproj and QAGameEditor.xcodeproj, use the game project for module map, this way IOS workspace can have indexing
-						ProjectFile? EditorProjectFile = ProjectFiles.FirstOrDefault(x => x.ProjectTargets.Any(x => x.TargetRules!.Type == TargetType.Game));
+						ProjectFile? editorProjectFile = projectFiles.FirstOrDefault(x => x.ProjectTargets.Any(x => x.TargetRules!.Type == TargetType.Game));
 						// if no game, then try client
-						EditorProjectFile ??= ProjectFiles.FirstOrDefault(x => x.ProjectTargets.Any(x => x.TargetRules!.Type == TargetType.Client));
-						if (EditorProjectFile != null)
+						editorProjectFile ??= projectFiles.FirstOrDefault(x => x.ProjectTargets.Any(x => x.TargetRules!.Type == TargetType.Client));
+						if (editorProjectFile != null)
 						{
 							lock (ModuleToEditorProjectFileMap)
 							{
-								ModuleToEditorProjectFileMap[CurModuleFile] = EditorProjectFile;
+								ModuleToEditorProjectFileMap[curModuleFile] = editorProjectFile;
 							}
 						}
 						else
 						{
-							Logger.LogWarning("No suitable project found for {Module}", CurModuleFile.GetFileName());
+							logger.LogWarning("No suitable project found for {Module}", curModuleFile.GetFileName());
 						}
 					}
-					ProjectFiles.ForEach(x => x.IsGeneratedProject = true);
+					projectFiles.ForEach(x => x.IsGeneratedProject = true);
 
 					// Only search subdirectories for non-external modules.  We don't want to add all of the source and header files
 					// for every third-party module, unless we were configured to do so.
-					bool SearchSubdirectories = !IsThirdPartyModule || bGatherThirdPartySource;
+					bool searchSubdirectories = !isThirdPartyModule || bGatherThirdPartySource;
 
 					// Find all of the source files (and other files) and add them to the project
-					List<FileReference> FoundFiles = SourceFileSearch.FindModuleSourceFiles(CurModuleFile, SearchSubdirectories: SearchSubdirectories);
+					List<FileReference> foundFiles = SourceFileSearch.FindModuleSourceFiles(curModuleFile, searchSubdirectories: searchSubdirectories);
 					// remove any target files, they are technically not part of the module and are explicitly added when the project is created
-					FoundFiles.RemoveAll(f => f.FullName.EndsWith(".Target.cs", StringComparison.Ordinal));
+					foundFiles.RemoveAll(f => f.FullName.EndsWith(".Target.cs", StringComparison.Ordinal));
 
-					lock (ModuleToAdditionalPlugin)
+					lock (moduleToAdditionalPlugin)
 					{
-						if (ModuleToAdditionalPlugin.ContainsKey(CurModuleFile))
+						if (moduleToAdditionalPlugin.ContainsKey(curModuleFile))
 						{
-							ModuleToAdditionalPlugin[CurModuleFile].ModuleToSourceFiles[CurModuleFile] = FoundFiles;
+							moduleToAdditionalPlugin[curModuleFile].ModuleToSourceFiles[curModuleFile] = foundFiles;
 							return;
 						}
 					}
 
-					foreach (ProjectFile aProjectFile in ProjectFiles)
+					foreach (ProjectFile aProjectFile in projectFiles)
 					{
 						lock (aProjectFile)
 						{
-							if (!aProjectFile.Contains(CurModuleFile))
+							if (!aProjectFile.Contains(curModuleFile))
 							{
 								// Skip if already added
-								aProjectFile.AddFilesToProject(FoundFiles, BaseFolder);
+								aProjectFile.AddFilesToProject(foundFiles, baseFolder);
 							}
 						}
 
 						bool added;
 						// Check if there's a plugin directory here
-						lock (ProjectsWithPlugins)
+						lock (projectsWithPlugins)
 						{
-							added = ProjectsWithPlugins.Add(aProjectFile);
+							added = projectsWithPlugins.Add(aProjectFile);
 						}
 						if (added)
 						{
-							List<DirectoryReference> plugins = Unreal.GetExtensionDirs(BaseFolder, "Plugins");
+							List<DirectoryReference> plugins = Unreal.GetExtensionDirs(baseFolder, "Plugins");
 							if (plugins.Count > 0)
 							{
-								foreach (DirectoryReference PluginFolder in plugins)
+								foreach (DirectoryReference pluginFolder in plugins)
 								{
 									// Add all the plugin files for this project
-									foreach (FileReference PluginFileName in PluginsBase.EnumeratePlugins(PluginFolder))
+									foreach (FileReference pluginFileName in PluginsBase.EnumeratePlugins(pluginFolder))
 									{
-										if (!ModProjects.Any(x => x.BaseDir == PluginFileName.Directory))
+										if (!modProjects.Any(x => x.BaseDir == pluginFileName.Directory))
 										{
-											PluginsToAdd.Add((PluginFileName, BaseFolder, aProjectFile));
+											pluginsToAdd.Add((pluginFileName, baseFolder, aProjectFile));
 										}
 									}
 								}
@@ -3057,35 +3057,35 @@ namespace UnrealBuildTool
 
 			{
 				using TelemetrySpan _ = UbtTracer.StartActiveSpan("AddPlugins");
-				Parallel2.ForEach(PluginsToAdd, (Rec) =>
+				Parallel2.ForEach(pluginsToAdd, (rec) =>
 				{
-					AddPluginFilesToProject(Rec.Item1, Rec.Item2, Rec.Item3);
+					AddPluginFilesToProject(rec.Item1, rec.Item2, rec.Item3);
 				});
 			}
 
 			if (IncludeCppSource)
 			{
-				foreach ((DirectoryReference PluginDirectory, AdditionalPluginData PluginData) in AdditionalPluginsByDirectory)
+				foreach ((DirectoryReference pluginDirectory, AdditionalPluginData pluginData) in additionalPluginsByDirectory)
 				{
-					foreach (FileReference ReferencingProject in PluginData.ReferencingProjects)
+					foreach (FileReference referencingProject in pluginData.ReferencingProjects)
 					{
-						string ProjectToAddTo = ReferencingProject.GetFileNameWithoutExtension();
+						string projectToAddTo = referencingProject.GetFileNameWithoutExtension();
 						// if we are making a project for each target, there won't be a project named for the game, so add it to the Editor project
 						if (bMakeProjectPerTarget)
 						{
-							string? DefaultEditorTarget = GetProjectDefaultTargetNameForType(ReferencingProject.Directory, TargetType.Editor);
-							ProjectToAddTo = DefaultEditorTarget ?? ProjectToAddTo + "Editor";
+							string? defaultEditorTarget = GetProjectDefaultTargetNameForType(referencingProject.Directory, TargetType.Editor);
+							projectToAddTo = defaultEditorTarget ?? projectToAddTo + "Editor";
 						}
-						ProjectFile ProjectFile = FindOrAddProjectHelper(ProjectToAddTo, ReferencingProject.Directory);
-						FileReference? GameUProject = ProjectFileToUProjectFile.GetValueOrDefault(ProjectFile);
-						if (GameUProject != null)
+						ProjectFile projectFile = FindOrAddProjectHelper(projectToAddTo, referencingProject.Directory);
+						FileReference? gameUProject = projectFileToUProjectFile.GetValueOrDefault(projectFile);
+						if (gameUProject != null)
 						{
-							PluginData.PluginFiles.ForEach(PluginFile => AddPluginFilesToProject(PluginFile, ProjectFile.BaseDir, ProjectFile));
-							foreach ((FileReference _, List<FileReference> ModuleSourceFiles) in PluginData.ModuleToSourceFiles)
+							pluginData.PluginFiles.ForEach(pluginFile => AddPluginFilesToProject(pluginFile, projectFile.BaseDir, projectFile));
+							foreach ((FileReference _, List<FileReference> moduleSourceFiles) in pluginData.ModuleToSourceFiles)
 							{
-								if (ModuleSourceFiles != null && ModuleSourceFiles.Count > 0)
+								if (moduleSourceFiles != null && moduleSourceFiles.Count > 0)
 								{
-									ProjectFile.AddFilesToProject(ModuleSourceFiles, ProjectFile.BaseDir);
+									projectFile.AddFilesToProject(moduleSourceFiles, projectFile.BaseDir);
 								}
 							}
 						}
@@ -3094,278 +3094,278 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private void AddPluginFilesToProject(FileReference PluginFileName, DirectoryReference BaseFolder, ProjectFile ProjectFile)
+		private void AddPluginFilesToProject(FileReference pluginFileName, DirectoryReference baseFolder, ProjectFile projectFile)
 		{
 			// Add the .uplugin file
-			lock (ProjectFile)
+			lock (projectFile)
 			{
-				ProjectFile.AddFileToProject(PluginFileName, BaseFolder);
+				projectFile.AddFileToProject(pluginFileName, baseFolder);
 			}
 
-			DirectoryItem PluginDir = DirectoryItem.GetItemByDirectoryReference(PluginFileName.Directory);
+			DirectoryItem pluginDir = DirectoryItem.GetItemByDirectoryReference(pluginFileName.Directory);
 
 			// Add plugin config files if we have any
 			if (bIncludeConfigFiles)
 			{
-				if (PluginDir.TryGetDirectory("Config", out DirectoryItem? PluginConfigDirectory))
+				if (pluginDir.TryGetDirectory("Config", out DirectoryItem? pluginConfigDirectory))
 				{
-					List<FileReference> files = SourceFileSearch.FindFiles(PluginConfigDirectory);
-					lock (ProjectFile)
+					List<FileReference> files = SourceFileSearch.FindFiles(pluginConfigDirectory);
+					lock (projectFile)
 					{
-						ProjectFile.AddFilesToProject(files, BaseFolder);
+						projectFile.AddFilesToProject(files, baseFolder);
 					}
 				}
 			}
 
 			// Add plugin "resource" files if we have any
-			if (PluginDir.TryGetDirectory("Resources", out DirectoryItem? PluginResourcesFolder))
+			if (pluginDir.TryGetDirectory("Resources", out DirectoryItem? pluginResourcesFolder))
 			{
-				List<FileReference> files = SourceFileSearch.FindFiles(PluginResourcesFolder);
-				lock (ProjectFile)
+				List<FileReference> files = SourceFileSearch.FindFiles(pluginResourcesFolder);
+				lock (projectFile)
 				{
-					ProjectFile.AddFilesToProject(files, BaseFolder);
+					projectFile.AddFilesToProject(files, baseFolder);
 				}
 			}
 
 			// Add plugin shader files if we have any
-			if (PluginDir.TryGetDirectory("Shaders", out DirectoryItem? PluginShadersFolder))
+			if (pluginDir.TryGetDirectory("Shaders", out DirectoryItem? pluginShadersFolder))
 			{
-				List<FileReference> files = SourceFileSearch.FindFiles(PluginShadersFolder);
-				lock (ProjectFile)
+				List<FileReference> files = SourceFileSearch.FindFiles(pluginShadersFolder);
+				lock (projectFile)
 				{
-					ProjectFile.AddFilesToProject(files, BaseFolder);
+					projectFile.AddFilesToProject(files, baseFolder);
 				}
 			}
 
 			// Add plugin Verse files from the Content directory if we have any.
 			// We filter by extension here rather than using FindFiles because Content
 			// directories can contain large binary assets that should not be added.
-			if (PluginDir.TryGetDirectory("Content", out DirectoryItem? PluginContentFolder))
+			if (pluginDir.TryGetDirectory("Content", out DirectoryItem? pluginContentFolder))
 			{
-				List<FileReference> files = FindVerseFilesInDirectory(PluginContentFolder);
+				List<FileReference> files = FindVerseFilesInDirectory(pluginContentFolder);
 				if (files.Count > 0)
 				{
-					lock (ProjectFile)
+					lock (projectFile)
 					{
-						ProjectFile.AddFilesToProject(files, BaseFolder);
+						projectFile.AddFilesToProject(files, baseFolder);
 					}
 				}
 			}
 		}
 
-		private static readonly string[] VerseFileExtensions = [".verse", ".versetest", ".vmodule", ".vproject"];
+		private static readonly string[] s_verseFileExtensions = [".verse", ".versetest", ".vmodule", ".vproject"];
 
-		private static List<FileReference> FindVerseFilesInDirectory(DirectoryItem Directory, bool bFullRecurse = false)
+		private static List<FileReference> FindVerseFilesInDirectory(DirectoryItem directory, bool bFullRecurse = false)
 		{
-			List<FileReference> Result = [];
-			foreach (FileItem File in Directory.EnumerateFiles())
+			List<FileReference> result = [];
+			foreach (FileItem file in directory.EnumerateFiles())
 			{
-				foreach (string Ext in VerseFileExtensions)
+				foreach (string ext in s_verseFileExtensions)
 				{
-					if (File.Name.EndsWith(Ext, StringComparison.OrdinalIgnoreCase))
+					if (file.Name.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
 					{
-						Result.Add(File.Location);
+						result.Add(file.Location);
 						break;
 					}
 				}
 			}
-			foreach (DirectoryItem SubDir in Directory.EnumerateDirectories())
+			foreach (DirectoryItem subDir in directory.EnumerateDirectories())
 			{
 				// When scanning from a Content root, only descend into subdirectories
 				// named "Verse" to avoid traversing large asset trees (Textures, Materials,
 				// etc.). Once inside a Verse subtree, recurse fully.
-				if (bFullRecurse || SubDir.Name.Equals("Verse", StringComparison.OrdinalIgnoreCase))
+				if (bFullRecurse || subDir.Name.Equals("Verse", StringComparison.OrdinalIgnoreCase))
 				{
-					Result.AddRange(FindVerseFilesInDirectory(SubDir, bFullRecurse: true));
+					result.AddRange(FindVerseFilesInDirectory(subDir, bFullRecurse: true));
 				}
 			}
-			return Result;
+			return result;
 		}
 
-		private ProjectFile FindOrAddProjectHelper(string InProjectFileNameBase, DirectoryReference InBaseFolder)
+		private ProjectFile FindOrAddProjectHelper(string inProjectFileNameBase, DirectoryReference inBaseFolder)
 		{
 			// Setup a project file entry for this module's project.  Remember, some projects may host multiple modules!
-			FileReference ProjectFileName = FileReference.Combine(IntermediateProjectFilesPath, InProjectFileNameBase + ProjectFileExtension);
-			return FindOrAddProject(ProjectFileName, InBaseFolder);
+			FileReference projectFileName = FileReference.Combine(IntermediateProjectFilesPath, inProjectFileNameBase + ProjectFileExtension);
+			return FindOrAddProject(projectFileName, inBaseFolder);
 		}
 
-		private List<ProjectFile> FindProjectsForModule(FileReference CurModuleFile, List<(FileReference, DirectoryReference, ProjectDescriptor, DirectoryReference)> AllGames, Dictionary<FileReference, ProjectFile> ProgramProjects, List<ProjectFile> ModProjects, Dictionary<FileReference, AdditionalPluginData> ModuleToAdditionalPlugin, out DirectoryReference BaseFolder)
+		private List<ProjectFile> FindProjectsForModule(FileReference curModuleFile, List<(FileReference, DirectoryReference, ProjectDescriptor, DirectoryReference)> allGames, Dictionary<FileReference, ProjectFile> programProjects, List<ProjectFile> modProjects, Dictionary<FileReference, AdditionalPluginData> moduleToAdditionalPlugin, out DirectoryReference baseFolder)
 		{
 			// Starting at the base directory of the module find a project which has the same directory as base, walking up the directory hierarchy until a match is found
 
-			List<ProjectFile> FoundProjects = [];
-			DirectoryReference Path = CurModuleFile.Directory;
-			bool bIsTemporaryModule = Path.ContainsName("Intermediate", 0);
+			List<ProjectFile> foundProjects = [];
+			DirectoryReference path = curModuleFile.Directory;
+			bool bIsTemporaryModule = path.ContainsName("Intermediate", 0);
 
-			while (!Path.IsRootDirectory())
+			while (!path.IsRootDirectory())
 			{
 				// Figure out which game project this target belongs to
-				foreach ((FileReference Game, DirectoryReference GameDir, ProjectDescriptor GameDescriptor, DirectoryReference SourceDir) in AllGames)
+				foreach ((FileReference game, DirectoryReference gameDir, ProjectDescriptor gameDescriptor, DirectoryReference sourceDir) in allGames)
 				{
 					// the source and the actual game directory are conceptually the same
-					if (Path == GameDir || Path == SourceDir)
+					if (path == gameDir || path == sourceDir)
 					{
-						FileReference ProjectInfo = Game;
-						BaseFolder = ProjectInfo.Directory;
+						FileReference projectInfo = game;
+						baseFolder = projectInfo.Directory;
 
 						// if we are in SingleTargetMode, then skip this and just put it into the project's projet
 						if (bMakeProjectPerTarget && !bIsTemporaryModule)
 						{
 							if (SingleTargetName != null)
 							{
-								FoundProjects.Add(FindOrAddProjectHelper(SingleTargetName, BaseFolder));
-								return FoundProjects;
+								foundProjects.Add(FindOrAddProjectHelper(SingleTargetName, baseFolder));
+								return foundProjects;
 							}
 
-							ModuleDescriptor? CurModuleDescriptor = GameDescriptor.Modules?.FirstOrDefault(x => x.Name == CurModuleFile.GetFileNameWithoutAnyExtensions());
+							ModuleDescriptor? curModuleDescriptor = gameDescriptor.Modules?.FirstOrDefault(x => x.Name == curModuleFile.GetFileNameWithoutAnyExtensions());
 
 							// find the project that the module is under, and has a TargetType target (useful with bMakeProjectPerTarget)
-							foreach (Lazy<ProjectFile> Pair in ProjectFileMap.Values)
+							foreach (Lazy<ProjectFile> pair in ProjectFileMap.Values)
 							{
-								FileReference TargetFile = ((ProjectTarget)Pair.Value.ProjectTargets[0]).TargetFilePath;
-								bool bIsTemporaryTarget = TargetFile.ContainsName("Intermediate", 0);
+								FileReference targetFile = ((ProjectTarget)pair.Value.ProjectTargets[0]).TargetFilePath;
+								bool bIsTemporaryTarget = targetFile.ContainsName("Intermediate", 0);
 
 								// check if the TargetFile is under <project>/Source, or under <project>/Intermediate/Source
-								if ((!bIsTemporaryTarget && TargetFile.Directory.ParentDirectory == Path) ||
-									(bIsTemporaryTarget && TargetFile.Directory.ParentDirectory!.ParentDirectory == Path))
+								if ((!bIsTemporaryTarget && targetFile.Directory.ParentDirectory == path) ||
+									(bIsTemporaryTarget && targetFile.Directory.ParentDirectory!.ParentDirectory == path))
 								{
-									if (CurModuleDescriptor != null
-										&& new[] { ModuleHostType.Editor, ModuleHostType.EditorNoCommandlet, ModuleHostType.EditorAndProgram }.Contains(CurModuleDescriptor.Type))
+									if (curModuleDescriptor != null
+										&& new[] { ModuleHostType.Editor, ModuleHostType.EditorNoCommandlet, ModuleHostType.EditorAndProgram }.Contains(curModuleDescriptor.Type))
 									{
 										// if this module is for editor, then only add it to the editor project
-										if (Pair.Value.ProjectTargets.Any(x => x.TargetRules!.Type == TargetType.Editor))
+										if (pair.Value.ProjectTargets.Any(x => x.TargetRules!.Type == TargetType.Editor))
 										{
-											FoundProjects.Add(Pair.Value);
+											foundProjects.Add(pair.Value);
 										}
 									}
 									else
 									{
 										// plugins and game/client modules add into both editor and game/client projects
-										if (Pair.Value.ProjectTargets.Any(x => (x.TargetRules!.Type == TargetType.Editor) || (x.TargetRules!.Type == TargetType.Client) || (x.TargetRules!.Type == TargetType.Game)))
+										if (pair.Value.ProjectTargets.Any(x => (x.TargetRules!.Type == TargetType.Editor) || (x.TargetRules!.Type == TargetType.Client) || (x.TargetRules!.Type == TargetType.Game)))
 										{
-											FoundProjects.Add(Pair.Value);
+											foundProjects.Add(pair.Value);
 										}
 									}
 								}
 							}
-							if (FoundProjects.Count > 0)
+							if (foundProjects.Count > 0)
 							{
 								if (bAllowMultiModuleReference)
 								{
-									return FoundProjects;
+									return foundProjects;
 								}
 								else
 								{
-									return [FoundProjects[0]];
+									return [foundProjects[0]];
 								}
 							}
 						}
 						else
 						{
-							FoundProjects.Add(FindOrAddProjectHelper(ProjectInfo.GetFileNameWithoutExtension(), BaseFolder));
-							return FoundProjects;
+							foundProjects.Add(FindOrAddProjectHelper(projectInfo.GetFileNameWithoutExtension(), baseFolder));
+							return foundProjects;
 						}
 					}
 				}
 				// Check if it's a mod
-				foreach (ProjectFile ModProject in ModProjects)
+				foreach (ProjectFile modProject in modProjects)
 				{
-					if (Path == ModProject.BaseDir)
+					if (path == modProject.BaseDir)
 					{
-						BaseFolder = ModProject.BaseDir;
-						FoundProjects.Add(ModProject);
-						return FoundProjects;
+						baseFolder = modProject.BaseDir;
+						foundProjects.Add(modProject);
+						return foundProjects;
 					}
 				}
 
 				// Check if this module is under any program project base folder
-				if (ProgramProjects != null)
+				if (programProjects != null)
 				{
-					foreach (ProjectFile ProgramProject in ProgramProjects.Values)
+					foreach (ProjectFile programProject in programProjects.Values)
 					{
 						// program name needs to matche module name, e.g. to prevent FortniteGame being added to FortniteContentSentry
-						if (Path == ProgramProject.BaseDir && ProgramProject.ProjectFilePath.GetFileNameWithoutAnyExtensions() == CurModuleFile.GetFileNameWithoutAnyExtensions())
+						if (path == programProject.BaseDir && programProject.ProjectFilePath.GetFileNameWithoutAnyExtensions() == curModuleFile.GetFileNameWithoutAnyExtensions())
 						{
-							BaseFolder = ProgramProject.BaseDir;
-							FoundProjects.Add(ProgramProject);
-							return FoundProjects;
+							baseFolder = programProject.BaseDir;
+							foundProjects.Add(programProject);
+							return foundProjects;
 						}
 					}
 				}
 
 				// check for engine, or platform extension engine folders
-				foreach (DirectoryReference ExtensionDir in Unreal.GetExtensionDirs(Unreal.EngineDirectory))
+				foreach (DirectoryReference extensionDir in Unreal.GetExtensionDirs(Unreal.EngineDirectory))
 				{
-					if (Path == ExtensionDir)
+					if (path == extensionDir)
 					{
-						BaseFolder = Unreal.EngineDirectory;
-						FoundProjects.Add(FindOrAddProjectHelper(EngineEditorProjectFileNameBase, BaseFolder));
-						return FoundProjects;
+						baseFolder = Unreal.EngineDirectory;
+						foundProjects.Add(FindOrAddProjectHelper(EngineEditorProjectFileNameBase, baseFolder));
+						return foundProjects;
 					}
 				}
 
 				// no match found, lets search the parent directory
-				Path = Path.ParentDirectory!;
+				path = path.ParentDirectory!;
 			}
 
-			if (ModuleToAdditionalPlugin.TryGetValue(CurModuleFile, out AdditionalPluginData PluginData))
+			if (moduleToAdditionalPlugin.TryGetValue(curModuleFile, out AdditionalPluginData pluginData))
 			{
-				FileReference ProjectFileRef = PluginData.ReferencingProjects[0];
-				BaseFolder = ProjectFileRef.Directory;
+				FileReference projectFileRef = pluginData.ReferencingProjects[0];
+				baseFolder = projectFileRef.Directory;
 
-				string ProjectToAddTo = ProjectFileRef.GetFileNameWithoutExtension();
+				string projectToAddTo = projectFileRef.GetFileNameWithoutExtension();
 				// if we are making a project for each target, there won't be a project named for the game, so add it to the Editor project
 				if (bMakeProjectPerTarget)
 				{
-					string? DefaultEditorTarget = GetProjectDefaultTargetNameForType(BaseFolder, TargetType.Editor);
-					ProjectToAddTo = DefaultEditorTarget ?? ProjectToAddTo + "Editor";
+					string? defaultEditorTarget = GetProjectDefaultTargetNameForType(baseFolder, TargetType.Editor);
+					projectToAddTo = defaultEditorTarget ?? projectToAddTo + "Editor";
 				}
-				FoundProjects.Add(FindOrAddProjectHelper(ProjectToAddTo, BaseFolder));
-				return FoundProjects;
+				foundProjects.Add(FindOrAddProjectHelper(projectToAddTo, baseFolder));
+				return foundProjects;
 			}
 
-			throw new BuildException("Found a module file (" + CurModuleFile + ") that did not exist within any of the known game folders or other source locations");
+			throw new BuildException("Found a module file (" + curModuleFile + ") that did not exist within any of the known game folders or other source locations");
 		}
 
 		/// <summary>
 		/// Creates project entries for all known targets (*.Target.cs files)
 		/// </summary>
-		/// <param name="PlatformProjectGenerators">The registered platform project generators</param>
-		/// <param name="AllGames">All game folders</param>
-		/// <param name="AllTargetFiles">All the target files to add</param>
-		/// <param name="Arguments">The commandline arguments used</param>
-		/// <param name="EngineProjects">The engine projects we created</param>
-		/// <param name="GameProjects">Map of game folder name to all of the game projects we created</param>
-		/// <param name="ProjectFileToUProjectFile">Map of generated Project File to the .uproject file for a given game.</param>
-		/// <param name="ProgramProjects">Map of program names to all of the program projects we created</param>
-		/// <param name="RulesAssemblies">Map of RuleAssemblies to their base folders</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="platformProjectGenerators">The registered platform project generators</param>
+		/// <param name="allGames">All game folders</param>
+		/// <param name="allTargetFiles">All the target files to add</param>
+		/// <param name="arguments">The commandline arguments used</param>
+		/// <param name="engineProjects">The engine projects we created</param>
+		/// <param name="gameProjects">Map of game folder name to all of the game projects we created</param>
+		/// <param name="projectFileToUProjectFile">Map of generated Project File to the .uproject file for a given game.</param>
+		/// <param name="programProjects">Map of program names to all of the program projects we created</param>
+		/// <param name="rulesAssemblies">Map of RuleAssemblies to their base folders</param>
+		/// <param name="logger">Logger for output</param>
 		protected void AddProjectsForAllTargets(
-			PlatformProjectGeneratorCollection PlatformProjectGenerators,
-			List<FileReference> AllGames,
-			List<FileReference> AllTargetFiles,
-			string[] Arguments,
-			List<ProjectFile> EngineProjects,
-			List<ProjectFile> GameProjects,
-			Dictionary<ProjectFile, FileReference> ProjectFileToUProjectFile,
-			Dictionary<FileReference, ProjectFile> ProgramProjects,
-			Dictionary<RulesAssembly, DirectoryReference> RulesAssemblies,
-			ILogger Logger)
+			PlatformProjectGeneratorCollection platformProjectGenerators,
+			List<FileReference> allGames,
+			List<FileReference> allTargetFiles,
+			string[] arguments,
+			List<ProjectFile> engineProjects,
+			List<ProjectFile> gameProjects,
+			Dictionary<ProjectFile, FileReference> projectFileToUProjectFile,
+			Dictionary<FileReference, ProjectFile> programProjects,
+			Dictionary<RulesAssembly, DirectoryReference> rulesAssemblies,
+			ILogger logger)
 		{
 			// Separate the .target.cs files that are platform extension specializations, per target name. These will be added alongside their base target.cs
-			HashSet<FileReference> AllSubTargetFiles;
-			Dictionary<string, List<FileReference>> AllSubTargetFilesPerTarget;
-			GetPlatformSpecializationsSubTargetsForAllTargets(AllTargetFiles, out AllSubTargetFiles, out AllSubTargetFilesPerTarget);
+			HashSet<FileReference> allSubTargetFiles;
+			Dictionary<string, List<FileReference>> allSubTargetFilesPerTarget;
+			GetPlatformSpecializationsSubTargetsForAllTargets(allTargetFiles, out allSubTargetFiles, out allSubTargetFilesPerTarget);
 
 			// Get some standard directories
 			//DirectoryReference EngineSourceProgramsDirectory = DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Programs");
 
 			// Keep a cache of the default editor target for each project so that we don't have to interrogate the configs for each target
-			Dictionary<string, string?> DefaultProjectEditorTargetCache = [];
+			Dictionary<string, string?> defaultProjectEditorTargetCache = [];
 
-			RulesAssembly EngineRulesAssembly = RulesCompiler.CreateEngineRulesAssembly(false, false, false, Logger);
+			RulesAssembly engineRulesAssembly = RulesCompiler.CreateEngineRulesAssembly(false, false, false, logger);
 
-			List<FileReference> AllTargetsExceptSubTargets = [.. AllTargetFiles.Except(AllSubTargetFiles)];
+			List<FileReference> allTargetsExceptSubTargets = [.. allTargetFiles.Except(allSubTargetFiles)];
 
 			Dictionary<FileReference, (
 				TargetRules TargetRulesObject,
@@ -3376,129 +3376,129 @@ namespace UnrealBuildTool
 				bool IsEngineTarget,
 				RulesAssembly RulesAssembly,
 				FileReference? CheckProjectFile,
-				bool IsHybridContentOnlyProject)> TargetInfos = [];
+				bool IsHybridContentOnlyProject)> targetInfos = [];
 
-			List<FileReference> UnprocessedGameProjects = [.. AllGames];
+			List<FileReference> unprocessedGameProjects = [.. allGames];
 
 			// We will create the projects in two steps because CreateProjectRulesAssemly is very expensive and trigger c# compiler etc.
 			// .. so first part need to run in parallel. Second part must be in order so TargetInfos dictionary will store info created in first step and used in second step
 
 			// First step
-			Parallel2.ForEach(AllTargetsExceptSubTargets, (TargetFilePath) =>
+			Parallel2.ForEach(allTargetsExceptSubTargets, (targetFilePath) =>
 			{
-				using TelemetrySpan _ = UbtTracer.StartActiveSpan(TargetFilePath.GetFileNameWithoutAnyExtensions());
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan(targetFilePath.GetFileNameWithoutAnyExtensions());
 
-				TargetRules TargetRulesObject;
-				string ProjectFileNameBase;
-				DirectoryReference? GameFolder = null;
-				string TargetName;
-				bool IsProgramTarget = false;
-				bool IsEngineTarget = false;
-				FileReference? CheckProjectFile;
+				TargetRules targetRulesObject;
+				string projectFileNameBase;
+				DirectoryReference? gameFolder = null;
+				string targetName;
+				bool isProgramTarget = false;
+				bool isEngineTarget = false;
+				FileReference? checkProjectFile;
 
 				{
-					TargetName = TargetFilePath.GetFileNameWithoutAnyExtensions();       // Remove both ".cs" and ".Target"
+					targetName = targetFilePath.GetFileNameWithoutAnyExtensions();       // Remove both ".cs" and ".Target"
 
 					// Check to see if this is an Engine target.  That is, the target is located under the "Engine" folder
-					bool WantProjectFileForTarget = true;
-					bool ForceProgramInProject = false;
+					bool wantProjectFileForTarget = true;
+					bool forceProgramInProject = false;
 
-					if (TargetFilePath.IsUnderDirectory(Unreal.EngineDirectory))
+					if (targetFilePath.IsUnderDirectory(Unreal.EngineDirectory))
 					{
 						// This is an engine target
-						IsEngineTarget = true;
+						isEngineTarget = true;
 
 						// if we are generating projects for a single game project, then we want the target, independent of bIncludeEngine flags
-						if (DoesProgramMatchOnlyGameProject(TargetFilePath))
+						if (DoesProgramMatchOnlyGameProject(targetFilePath))
 						{
-							WantProjectFileForTarget = true;
-							ForceProgramInProject = true;
+							wantProjectFileForTarget = true;
+							forceProgramInProject = true;
 						}
-						else if (Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Source/Programs").Any(x => TargetFilePath.IsUnderDirectory(x)))
+						else if (Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Source/Programs").Any(x => targetFilePath.IsUnderDirectory(x)))
 						{
-							WantProjectFileForTarget = bIncludeEnginePrograms;
+							wantProjectFileForTarget = bIncludeEnginePrograms;
 						}
-						else if (Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Source").Any(x => TargetFilePath.IsUnderDirectory(x)))
+						else if (Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Source").Any(x => targetFilePath.IsUnderDirectory(x)))
 						{
-							WantProjectFileForTarget = bIncludeEngineSource;
+							wantProjectFileForTarget = bIncludeEngineSource;
 						}
 					}
 
-					if (!WantProjectFileForTarget)
+					if (!wantProjectFileForTarget)
 					{
 						return;
 					}
 
-					RulesAssembly RulesAssembly = EngineRulesAssembly;
+					RulesAssembly rulesAssembly = engineRulesAssembly;
 
-					CheckProjectFile = AllGames.FirstOrDefault(x => TargetFilePath.IsUnderDirectory(x.Directory));
+					checkProjectFile = allGames.FirstOrDefault(x => targetFilePath.IsUnderDirectory(x.Directory));
 					// if it wasn't found, it may be a program, and the target file isn't under the uproject, so look up by name
-					if (CheckProjectFile == null && TargetFilePath.ContainsName("Programs", 0))
+					if (checkProjectFile == null && targetFilePath.ContainsName("Programs", 0))
 					{
-						string BaseName = TargetFilePath.GetFileNameWithoutAnyExtensions();
-						CheckProjectFile = AllGames.FirstOrDefault(x => x.GetFileNameWithoutAnyExtensions().Equals(BaseName, StringComparison.OrdinalIgnoreCase));
+						string baseName = targetFilePath.GetFileNameWithoutAnyExtensions();
+						checkProjectFile = allGames.FirstOrDefault(x => x.GetFileNameWithoutAnyExtensions().Equals(baseName, StringComparison.OrdinalIgnoreCase));
 					}
 
-					if (CheckProjectFile == null)
+					if (checkProjectFile == null)
 					{
 						// Record the Engine assembly, and any parent assemblies (varies e.g. Rules, ProgramRules, MarketplaceRules)
-						lock (RulesAssemblies)
+						lock (rulesAssemblies)
 						{
-							if (!RulesAssemblies.ContainsKey(RulesAssembly))
+							if (!rulesAssemblies.ContainsKey(rulesAssembly))
 							{
-								RulesAssembly? NextAssembly = RulesAssembly;
+								RulesAssembly? nextAssembly = rulesAssembly;
 								do
 								{
-									RulesAssemblies.Add(NextAssembly, Unreal.EngineDirectory);
-								} while ((NextAssembly = NextAssembly.Parent) != null);
+									rulesAssemblies.Add(nextAssembly, Unreal.EngineDirectory);
+								} while ((nextAssembly = nextAssembly.Parent) != null);
 							}
 						}
 					}
 					else
 					{
-						RulesAssembly = RulesCompiler.CreateProjectRulesAssembly(CheckProjectFile, false, false, false, Logger);
+						rulesAssembly = RulesCompiler.CreateProjectRulesAssembly(checkProjectFile, false, false, false, logger);
 						// Recording of game rule assemblies happens after BaseFolder has been computed
 
-						lock (UnprocessedGameProjects)
+						lock (unprocessedGameProjects)
 						{
-							UnprocessedGameProjects.Remove(CheckProjectFile);
+							unprocessedGameProjects.Remove(checkProjectFile);
 						}
 					}
 
 					// Create target rules for all of the platforms and configuration combinations that we want to enable support for.
 					// Just use the current platform as we only need to recover the target type and both should be supported for all targets...
-					TargetRulesObject = RulesAssembly.CreateTargetRules(TargetName, BuildHostPlatform.Current.Platform, UnrealTargetConfiguration.Development, null, CheckProjectFile, new CommandLineArguments(GetTargetArguments(Arguments)), Logger, false, TargetRulesValidationOptions.ValidateTargetAndSDK, UnrealIntermediateEnvironment.GenerateProjectFiles);
+					targetRulesObject = rulesAssembly.CreateTargetRules(targetName, BuildHostPlatform.Current.Platform, UnrealTargetConfiguration.Development, null, checkProjectFile, new CommandLineArguments(GetTargetArguments(arguments)), logger, false, TargetRulesValidationOptions.ValidateTargetAndSDK, UnrealIntermediateEnvironment.GenerateProjectFiles);
 
-					if (TargetRulesObject.Type == TargetType.Program || TargetRulesObject.bGenerateProgramProject)
+					if (targetRulesObject.Type == TargetType.Program || targetRulesObject.bGenerateProgramProject)
 					{
-						if (!ForceProgramInProject && !bIncludeEnginePrograms && IsEngineTarget)
+						if (!forceProgramInProject && !bIncludeEnginePrograms && isEngineTarget)
 						{
 							return;
 						}
-						IsProgramTarget = true;
-						ProjectFileNameBase = TargetName;
+						isProgramTarget = true;
+						projectFileNameBase = targetName;
 					}
-					else if (IsEngineTarget)
+					else if (isEngineTarget)
 					{
-						ProjectFileNameBase = EngineProjectFileNameBase;
+						projectFileNameBase = EngineProjectFileNameBase;
 					}
 					else
 					{
 						// Figure out which game project this target belongs to
-						FileReference? ProjectInfo = FindGameContainingFile(AllGames, TargetFilePath);
-						if (ProjectInfo == null)
+						FileReference? projectInfo = FindGameContainingFile(allGames, targetFilePath);
+						if (projectInfo == null)
 						{
-							throw new BuildException("Found a non-engine target file (" + TargetFilePath + ") that did not exist within any of the known game folders");
+							throw new BuildException("Found a non-engine target file (" + targetFilePath + ") that did not exist within any of the known game folders");
 						}
-						GameFolder = ProjectInfo.Directory;
-						ProjectFileNameBase = ProjectInfo.GetFileNameWithoutExtension();
+						gameFolder = projectInfo.Directory;
+						projectFileNameBase = projectInfo.GetFileNameWithoutExtension();
 					}
 
-					bool IsHybridContentOnlyProject = CheckProjectFile != null && NativeProjects.IsHybridContentOnlyProject(CheckProjectFile, out string? _, Logger);
+					bool isHybridContentOnlyProject = checkProjectFile != null && NativeProjects.IsHybridContentOnlyProject(checkProjectFile, out string? _, logger);
 
-					lock (TargetInfos)
+					lock (targetInfos)
 					{
-						TargetInfos.Add(TargetFilePath, (TargetRulesObject, ProjectFileNameBase, GameFolder, TargetName, IsProgramTarget, IsEngineTarget, RulesAssembly, CheckProjectFile, IsHybridContentOnlyProject));
+						targetInfos.Add(targetFilePath, (targetRulesObject, projectFileNameBase, gameFolder, targetName, isProgramTarget, isEngineTarget, rulesAssembly, checkProjectFile, isHybridContentOnlyProject));
 					}
 				}
 			});
@@ -3508,16 +3508,16 @@ namespace UnrealBuildTool
 			// will generate projects with the same name. This looks for conflicts, and lower down in this function, will
 			// use the .Target.cs filename instead of the target's Name property, for the project name (as seen on disk and in the
 			// solution).
-			Dictionary<FileReference, string> PerTargetProjectNames = [];
+			Dictionary<FileReference, string> perTargetProjectNames = [];
 			if (bMakeProjectPerTarget)
 			{
 				// for each project, remember the name to use below (either TargetRules.Name or TargetInfo.TargetName), after grouping by Name
-				foreach (IGrouping<string, FileReference> Group in TargetInfos.ToLookup(x => x.Value.TargetRulesObject.Name, x => x.Key, StringComparer.OrdinalIgnoreCase))
+				foreach (IGrouping<string, FileReference> group in targetInfos.ToLookup(x => x.Value.TargetRulesObject.Name, x => x.Key, StringComparer.OrdinalIgnoreCase))
 				{
-					bool bNameIsUnique = Group.Count() == 1;
-					foreach (FileReference TargetFile in Group)
+					bool bNameIsUnique = group.Count() == 1;
+					foreach (FileReference targetFile in group)
 					{
-						PerTargetProjectNames[TargetFile] = bNameIsUnique ? Group.Key : TargetInfos[TargetFile].TargetName;
+						perTargetProjectNames[targetFile] = bNameIsUnique ? group.Key : targetInfos[targetFile].TargetName;
 					}
 				}
 
@@ -3525,244 +3525,244 @@ namespace UnrealBuildTool
 				//   Engine/A.Target.cs / Name = A
 				//   Engine/B.Target.cs / Name = A
 				//   Lyra/B.Target.cs / Name = B
-				foreach (IGrouping<string, FileReference> Collision in PerTargetProjectNames.ToLookup(x => x.Value, x => x.Key, StringComparer.OrdinalIgnoreCase).Where(x => x.Count() > 1))
+				foreach (IGrouping<string, FileReference> collision in perTargetProjectNames.ToLookup(x => x.Value, x => x.Key, StringComparer.OrdinalIgnoreCase).Where(x => x.Count() > 1))
 				{
-					throw new BuildException("Multiple targets would generate the project file {0}: {1}. Target files must have distinct base names, and a TargetRules.Name override must not collide with another target's file base name.", GetProjectLocation(Collision.Key), String.Join(", ", Collision));
+					throw new BuildException("Multiple targets would generate the project file {0}: {1}. Target files must have distinct base names, and a TargetRules.Name override must not collide with another target's file base name.", GetProjectLocation(collision.Key), String.Join(", ", collision));
 				}
 			}
 
 			// Second step
-			foreach (FileReference TargetFilePath in AllTargetsExceptSubTargets)
+			foreach (FileReference targetFilePath in allTargetsExceptSubTargets)
 			{
-				if (!TargetInfos.ContainsKey(TargetFilePath))
+				if (!targetInfos.ContainsKey(targetFilePath))
 				{
 					continue;
 				}
 
 				(
-				TargetRules TargetRulesObject,
-				string ProjectFileNameBase,
-				DirectoryReference? GameFolder,
-				string TargetName,
-				bool IsProgramTarget,
-				bool IsEngineTarget,
-				RulesAssembly RulesAssembly,
-				FileReference? CheckProjectFile,
-				bool IsHybridContentOnlyProject
-				) = TargetInfos[TargetFilePath];
+				TargetRules targetRulesObject,
+				string projectFileNameBase,
+				DirectoryReference? gameFolder,
+				string targetName,
+				bool isProgramTarget,
+				bool isEngineTarget,
+				RulesAssembly rulesAssembly,
+				FileReference? checkProjectFile,
+				bool isHybridContentOnlyProject
+				) = targetInfos[targetFilePath];
 
-				FileReference ProjectFilePath;
-				DirectoryReference BaseFolder;
+				FileReference projectFilePath;
+				DirectoryReference baseFolder;
 
 				if (bMakeProjectPerTarget)
 				{
-					ProjectFilePath = GetProjectLocation(PerTargetProjectNames[TargetFilePath]);
+					projectFilePath = GetProjectLocation(perTargetProjectNames[targetFilePath]);
 				}
 				else
 				{
 					// Look at the project engine config to see if it has specified a default editor target
-					FileReference ProjectLocation = GetProjectLocation(ProjectFileNameBase);
-					string? DefaultEditorTarget = null;
+					FileReference projectLocation = GetProjectLocation(projectFileNameBase);
+					string? defaultEditorTarget = null;
 
-					lock (DefaultProjectEditorTargetCache)
+					lock (defaultProjectEditorTargetCache)
 					{
-						if (!DefaultProjectEditorTargetCache.TryGetValue(ProjectFileNameBase, out DefaultEditorTarget))
+						if (!defaultProjectEditorTargetCache.TryGetValue(projectFileNameBase, out defaultEditorTarget))
 						{
-							if (GameFolder != null)
+							if (gameFolder != null)
 							{
-								DefaultEditorTarget = GetProjectDefaultTargetNameForType(GameFolder, TargetType.Editor);
+								defaultEditorTarget = GetProjectDefaultTargetNameForType(gameFolder, TargetType.Editor);
 							}
 
-							DefaultProjectEditorTargetCache.Add(ProjectFileNameBase, DefaultEditorTarget);
+							defaultProjectEditorTargetCache.Add(projectFileNameBase, defaultEditorTarget);
 						}
 					}
 
 					// Get the suffix to use for this project file. If we have multiple targets of the same type, we'll have to split them out into separate IDE project files.
-					string? GeneratedProjectName = TargetRulesObject.GeneratedProjectName;
-					if (GeneratedProjectName == null)
+					string? generatedProjectName = targetRulesObject.GeneratedProjectName;
+					if (generatedProjectName == null)
 					{
-						Lazy<ProjectFile>? ExistingProjectFile;
+						Lazy<ProjectFile>? existingProjectFile;
 						// We should create a separate project for targets which aren't the default for this target type.
 						// Note that we currently only support changing the default editor target and not any other types, so
 						// if we aren't an editor, we'll just fall back to previous behavior and assume the first one we encounter
 						// should be added to the main project
-						bool bIsDefaultTargetForType = (DefaultEditorTarget == null) || (TargetRulesObject.Type != TargetType.Editor) || (TargetRulesObject.Name == DefaultEditorTarget);
-						bIsDefaultTargetForType &= !TargetRulesObject.bExplicitTargetForType;
-						if (!bIsDefaultTargetForType || (ProjectFileMap.TryGetValue(ProjectLocation, out ExistingProjectFile) && ExistingProjectFile.Value.ProjectTargets.Any(x => x.TargetRules!.Type == TargetRulesObject.Type)))
+						bool bIsDefaultTargetForType = (defaultEditorTarget == null) || (targetRulesObject.Type != TargetType.Editor) || (targetRulesObject.Name == defaultEditorTarget);
+						bIsDefaultTargetForType &= !targetRulesObject.bExplicitTargetForType;
+						if (!bIsDefaultTargetForType || (ProjectFileMap.TryGetValue(projectLocation, out existingProjectFile) && existingProjectFile.Value.ProjectTargets.Any(x => x.TargetRules!.Type == targetRulesObject.Type)))
 						{
-							GeneratedProjectName = TargetRulesObject.Name;
+							generatedProjectName = targetRulesObject.Name;
 						}
 						else
 						{
-							GeneratedProjectName = ProjectFileNameBase;
+							generatedProjectName = projectFileNameBase;
 						}
 					}
 
 					// @todo projectfiles: We should move all of the Target.cs files out of sub-folders to clean up the project directories a bit (e.g. GameUncooked folder)
-					ProjectFilePath = GetProjectLocation(GeneratedProjectName);
-					if (TargetRulesObject.Type == TargetType.Game || TargetRulesObject.Type == TargetType.Client || TargetRulesObject.Type == TargetType.Server)
+					projectFilePath = GetProjectLocation(generatedProjectName);
+					if (targetRulesObject.Type == TargetType.Game || targetRulesObject.Type == TargetType.Client || targetRulesObject.Type == TargetType.Server)
 					{
 						// Allow platforms to generate stub projects here...
-						PlatformProjectGenerators.GenerateGameProjectStubs(
-							InGenerator: this,
-							InTargetName: TargetName,
-							InTargetFilepath: TargetFilePath.FullName,
-							InTargetRules: TargetRulesObject,
-							InPlatforms: SupportedPlatforms,
-							InConfigurations: SupportedConfigurations);
+						platformProjectGenerators.GenerateGameProjectStubs(
+							inGenerator: this,
+							inTargetName: targetName,
+							inTargetFilepath: targetFilePath.FullName,
+							inTargetRules: targetRulesObject,
+							inPlatforms: SupportedPlatforms,
+							inConfigurations: SupportedConfigurations);
 					}
 				}
 
-				if (IsProgramTarget)
+				if (isProgramTarget)
 				{
-					BaseFolder = TargetFilePath.Directory;
+					baseFolder = targetFilePath.Directory;
 				}
-				else if (IsEngineTarget)
+				else if (isEngineTarget)
 				{
-					BaseFolder = Unreal.EngineDirectory;
+					baseFolder = Unreal.EngineDirectory;
 				}
 				else
 				{
-					BaseFolder = GameFolder!;
+					baseFolder = gameFolder!;
 
-					lock (RulesAssemblies)
+					lock (rulesAssemblies)
 					{
-						RulesAssemblies.TryAdd(RulesAssembly, BaseFolder);
+						rulesAssemblies.TryAdd(rulesAssembly, baseFolder);
 					}
 				}
 
-				ProjectFile ProjectFile = FindOrAddProject(ProjectFilePath, BaseFolder);
-				ProjectFile.IsForeignProject = CheckProjectFile != null && !NativeProjectsBase.IsNativeProject(CheckProjectFile, Logger);
-				ProjectFile.IsGeneratedProject = true;
-				ProjectFile.IsStubProject = Unreal.IsProjectInstalled();
-				ProjectFile.IsHybridContentOnlyProject = IsHybridContentOnlyProject;
-				if (TargetRulesObject.bBuildInSolutionByDefault.HasValue)
+				ProjectFile projectFile = FindOrAddProject(projectFilePath, baseFolder);
+				projectFile.IsForeignProject = checkProjectFile != null && !NativeProjectsBase.IsNativeProject(checkProjectFile, logger);
+				projectFile.IsGeneratedProject = true;
+				projectFile.IsStubProject = Unreal.IsProjectInstalled();
+				projectFile.IsHybridContentOnlyProject = isHybridContentOnlyProject;
+				if (targetRulesObject.bBuildInSolutionByDefault.HasValue)
 				{
-					ProjectFile.ShouldBuildByDefaultForSolutionTargets = TargetRulesObject.bBuildInSolutionByDefault.Value;
+					projectFile.ShouldBuildByDefaultForSolutionTargets = targetRulesObject.bBuildInSolutionByDefault.Value;
 				}
 
 				// Add the project to the right output list
-				if (IsProgramTarget)
+				if (isProgramTarget)
 				{
-					ProgramProjects[TargetFilePath] = ProjectFile;
+					programProjects[targetFilePath] = projectFile;
 				}
-				else if (IsEngineTarget)
+				else if (isEngineTarget)
 				{
 					// if we want only one project for all types, then remove any previous ones
 					if (bMakeProjectPerTarget == false)
 					{
-						EngineProjects.Clear();
+						engineProjects.Clear();
 					}
-					EngineProjects.Add(ProjectFile);
+					engineProjects.Add(projectFile);
 
 					if (Unreal.IsEngineInstalled())
 					{
 						// Allow engine projects to be created but not built for Installed Engine builds
-						ProjectFile.IsForeignProject = false;
-						ProjectFile.IsGeneratedProject = true;
-						ProjectFile.IsStubProject = true;
+						projectFile.IsForeignProject = false;
+						projectFile.IsGeneratedProject = true;
+						projectFile.IsStubProject = true;
 					}
 				}
 				else
 				{
-					if (!GameProjects.Contains(ProjectFile))
+					if (!gameProjects.Contains(projectFile))
 					{
-						GameProjects.Add(ProjectFile);
+						gameProjects.Add(projectFile);
 
 						// Add the .uproject file for this game/template
-						FileReference UProjectFilePath = FileReference.Combine(BaseFolder, ProjectFileNameBase + ".uproject");
-						if (FileReference.Exists(UProjectFilePath))
+						FileReference uprojectFilePath = FileReference.Combine(baseFolder, projectFileNameBase + ".uproject");
+						if (FileReference.Exists(uprojectFilePath))
 						{
-							ProjectFile.AddFileToProject(UProjectFilePath, BaseFolder);
-							ProjectFileToUProjectFile.Add(ProjectFile, UProjectFilePath);
+							projectFile.AddFileToProject(uprojectFilePath, baseFolder);
+							projectFileToUProjectFile.Add(projectFile, uprojectFilePath);
 						}
 						else
 						{
-							throw new BuildException("Not expecting to find a game with no .uproject file.  File '{0}' doesn't exist", UProjectFilePath);
+							throw new BuildException("Not expecting to find a game with no .uproject file.  File '{0}' doesn't exist", uprojectFilePath);
 						}
 					}
 				}
 
-				foreach (Project ExistingProjectTarget in ProjectFile.ProjectTargets)
+				foreach (Project existingProjectTarget in projectFile.ProjectTargets)
 				{
-					if (ExistingProjectTarget.TargetRules!.Type == TargetRulesObject.Type)
+					if (existingProjectTarget.TargetRules!.Type == targetRulesObject.Type)
 					{
 						// Include both target files: the rules type names alone do not identify which .Target.cs files collided.
-						throw new BuildException("Not expecting project {0} to already have a target rules of with configuration name {1} ({2}, from {3}) while trying to add: {4} (from {5})", ProjectFilePath, TargetRulesObject.Type.ToString(), ExistingProjectTarget.TargetRules.ToString(), (ExistingProjectTarget as ProjectTarget)?.TargetFilePath?.ToString() ?? "unknown target file", TargetRulesObject.ToString(), TargetFilePath);
+						throw new BuildException("Not expecting project {0} to already have a target rules of with configuration name {1} ({2}, from {3}) while trying to add: {4} (from {5})", projectFilePath, targetRulesObject.Type.ToString(), existingProjectTarget.TargetRules.ToString(), (existingProjectTarget as ProjectTarget)?.TargetFilePath?.ToString() ?? "unknown target file", targetRulesObject.ToString(), targetFilePath);
 					}
 
 					// Not expecting to have both a game and a program in the same project.  These would alias because we share the project and solution configuration names (just because it makes sense to)
-					if ((ExistingProjectTarget.TargetRules.Type == TargetType.Game && TargetRulesObject.Type == TargetType.Program) ||
-						(ExistingProjectTarget.TargetRules.Type == TargetType.Program && TargetRulesObject.Type == TargetType.Game))
+					if ((existingProjectTarget.TargetRules.Type == TargetType.Game && targetRulesObject.Type == TargetType.Program) ||
+						(existingProjectTarget.TargetRules.Type == TargetType.Program && targetRulesObject.Type == TargetType.Game))
 					{
-						throw new BuildException("Not expecting project {0} to already have a Game/Program target ({1}) associated with it while trying to add: {2}", ProjectFilePath, ExistingProjectTarget.TargetRules.ToString(), TargetRulesObject.ToString());
+						throw new BuildException("Not expecting project {0} to already have a Game/Program target ({1}) associated with it while trying to add: {2}", projectFilePath, existingProjectTarget.TargetRules.ToString(), targetRulesObject.ToString());
 					}
 				}
 
-				ProjectTarget ProjectTarget = new(
-						TargetFilePath: TargetFilePath,
-						ProjectFilePath: ProjectFilePath,
-						UnrealProjectFilePath: CheckProjectFile,
-						TargetRules: TargetRulesObject,
-						SupportedPlatforms: [.. TargetRulesObject.GetSupportedPlatforms().Where(
+				ProjectTarget projectTarget = new(
+						targetFilePath: targetFilePath,
+						projectFilePath: projectFilePath,
+						unrealProjectFilePath: checkProjectFile,
+						targetRules: targetRulesObject,
+						supportedPlatforms: [.. targetRulesObject.GetSupportedPlatforms().Where(
 												x => UEBuildPlatform.TryGetBuildPlatform(x, out UEBuildPlatform? _) &&
-												(TargetRulesObject.LinkType != TargetLinkType.Modular || !UEBuildPlatform.PlatformRequiresMonolithicBuilds(x))
+												(targetRulesObject.LinkType != TargetLinkType.Modular || !UEBuildPlatform.PlatformRequiresMonolithicBuilds(x))
 												)],
-						CreateRulesDelegate: (Platform, Configuration) => RulesAssembly.CreateTargetRules(TargetName, Platform, Configuration, null, CheckProjectFile, new CommandLineArguments(GetTargetArguments(Arguments)), Logger, false, TargetRulesValidationOptions.ValidateNothing, UnrealIntermediateEnvironment.GenerateProjectFiles),
-						CreateRulesDelegateWithArch: (Platform, Configuration, Arch) => RulesAssembly.CreateTargetRules(TargetName, Platform, Configuration, new(Arch), CheckProjectFile, new CommandLineArguments(GetTargetArguments(Arguments)), Logger, false, TargetRulesValidationOptions.ValidateNothing, UnrealIntermediateEnvironment.GenerateProjectFiles)
+						createRulesDelegate: (platform, configuration) => rulesAssembly.CreateTargetRules(targetName, platform, configuration, null, checkProjectFile, new CommandLineArguments(GetTargetArguments(arguments)), logger, false, TargetRulesValidationOptions.ValidateNothing, UnrealIntermediateEnvironment.GenerateProjectFiles),
+						createRulesDelegateWithArch: (platform, configuration, arch) => rulesAssembly.CreateTargetRules(targetName, platform, configuration, new(arch), checkProjectFile, new CommandLineArguments(GetTargetArguments(arguments)), logger, false, TargetRulesValidationOptions.ValidateNothing, UnrealIntermediateEnvironment.GenerateProjectFiles)
 					);
 
-				ProjectFile.ProjectTargets.Add(ProjectTarget);
+				projectFile.ProjectTargets.Add(projectTarget);
 
 				// Make sure the *.Target.cs file is in the project.
-				ProjectFile.AddFileToProject(TargetFilePath, BaseFolder);
+				projectFile.AddFileToProject(targetFilePath, baseFolder);
 
 				// Add all matching *_<platform>.Target.cs to the same folder
-				if (AllSubTargetFilesPerTarget.ContainsKey(TargetName))
+				if (allSubTargetFilesPerTarget.ContainsKey(targetName))
 				{
-					ProjectFile.AddFilesToProject(AllSubTargetFilesPerTarget[TargetName], BaseFolder);
+					projectFile.AddFilesToProject(allSubTargetFilesPerTarget[targetName], baseFolder);
 				}
-				Logger.LogDebug("Generating target {Target} for {Project}", TargetRulesObject.Type.ToString(), ProjectFilePath);
+				logger.LogDebug("Generating target {Target} for {Project}", targetRulesObject.Type.ToString(), projectFilePath);
 			}
 
 			// if we allow content only projects, we assume anything that wasn't processed above is content-only, because it would have had a target 
 			if (bAllowContentOnlyProjects)
 			{
-				foreach (FileReference ContentOnlyGameProject in UnprocessedGameProjects)
+				foreach (FileReference contentOnlyGameProject in unprocessedGameProjects)
 				{
-					string ProjectName = ContentOnlyGameProject.GetFileNameWithoutAnyExtensions();
+					string projectName = contentOnlyGameProject.GetFileNameWithoutAnyExtensions();
 					// only allow ContentOnly projects when using -project= - for now
-					if (OnlyGameProject == null || OnlyGameProject != ContentOnlyGameProject)
+					if (OnlyGameProject == null || OnlyGameProject != contentOnlyGameProject)
 					{
 						continue;
 					}
 
 					// hook up to the engine target(s)
-					foreach (ProjectFile EngineProject in EngineProjects)
+					foreach (ProjectFile engineProject in engineProjects)
 					{
-						ProjectFile? ProjectFile = null;
-						foreach (Project EngineTarget in EngineProject.ProjectTargets)
+						ProjectFile? projectFile = null;
+						foreach (Project engineTarget in engineProject.ProjectTargets)
 						{
 							if (bMakeProjectPerTarget)
 							{
 								// don't append Game suffix to the ContentOnly game target names, so the default case has the target/product named after the BP project name
 								// @note if this changes, see ApplePlatform.MakeContentOnlyTargetName
-								string TargetTypeSuffix = /*EngineTarget.TargetRules!.Type == TargetType.Game ? "" :*/ EngineTarget.TargetRules!.Type.ToString();
-								ProjectFile = FindOrAddProject(GetProjectLocation($"{ProjectName}{TargetTypeSuffix}"), ContentOnlyGameProject.Directory);
+								string targetTypeSuffix = /*EngineTarget.TargetRules!.Type == TargetType.Game ? "" :*/ engineTarget.TargetRules!.Type.ToString();
+								projectFile = FindOrAddProject(GetProjectLocation($"{projectName}{targetTypeSuffix}"), contentOnlyGameProject.Directory);
 							}
 							else
 							{
-								ProjectFile ??= FindOrAddProject(GetProjectLocation(ProjectName), ContentOnlyGameProject.Directory);
+								projectFile ??= FindOrAddProject(GetProjectLocation(projectName), contentOnlyGameProject.Directory);
 							}
 
-							ProjectFile.IsForeignProject = true;
-							ProjectFile.IsGeneratedProject = true;
-							ProjectFile.IsStubProject = false;
-							ProjectFile.IsContentOnlyProject = true;
+							projectFile.IsForeignProject = true;
+							projectFile.IsGeneratedProject = true;
+							projectFile.IsStubProject = false;
+							projectFile.IsContentOnlyProject = true;
 
 							// reuse the engine target directly, anything else needed specially will be handled by the projet generator
-							ProjectFile.ProjectTargets.Add(EngineTarget);
-							GameProjects.Add(ProjectFile);
+							projectFile.ProjectTargets.Add(engineTarget);
+							gameProjects.Add(projectFile);
 						}
 					}
 				}
@@ -3772,29 +3772,29 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Adds separate project files for all mods
 		/// </summary>
-		/// <param name="GameProjects">List of game project files</param>
-		/// <param name="ModProjects">Receives the list of mod projects on success</param>
-		protected void AddProjectsForMods(List<ProjectFile> GameProjects, List<ProjectFile> ModProjects)
+		/// <param name="gameProjects">List of game project files</param>
+		/// <param name="modProjects">Receives the list of mod projects on success</param>
+		protected void AddProjectsForMods(List<ProjectFile> gameProjects, List<ProjectFile> modProjects)
 		{
 			// Find all the mods for game projects
-			if (GameProjects.Count == 1)
+			if (gameProjects.Count == 1)
 			{
-				ProjectFile GameProject = GameProjects.First();
-				foreach (PluginInfo PluginInfo in Plugins.ReadProjectPlugins(GameProject.BaseDir))
+				ProjectFile gameProject = gameProjects.First();
+				foreach (PluginInfo pluginInfo in Plugins.ReadProjectPlugins(gameProject.BaseDir))
 				{
-					if (PluginInfo.Descriptor.Modules != null && PluginInfo.Descriptor.Modules.Count > 0 && PluginInfo.Type == PluginType.Mod)
+					if (pluginInfo.Descriptor.Modules != null && pluginInfo.Descriptor.Modules.Count > 0 && pluginInfo.Type == PluginType.Mod)
 					{
-						FileReference ModProjectFilePath = FileReference.Combine(PluginInfo.Directory, "Mods", PluginInfo.Name + ProjectFileExtension);
+						FileReference modProjectFilePath = FileReference.Combine(pluginInfo.Directory, "Mods", pluginInfo.Name + ProjectFileExtension);
 
-						ProjectFile ModProjectFile = FindOrAddProject(ModProjectFilePath, PluginInfo.Directory);
-						ModProjectFile.IsForeignProject = GameProject.IsForeignProject;
-						ModProjectFile.IsGeneratedProject = true;
-						ModProjectFile.IsStubProject = false;
-						ModProjectFile.ProjectTargets.AddRange(GameProject.ProjectTargets);
+						ProjectFile modProjectFile = FindOrAddProject(modProjectFilePath, pluginInfo.Directory);
+						modProjectFile.IsForeignProject = gameProject.IsForeignProject;
+						modProjectFile.IsGeneratedProject = true;
+						modProjectFile.IsStubProject = false;
+						modProjectFile.ProjectTargets.AddRange(gameProject.ProjectTargets);
 
-						AddPluginFilesToProject(PluginInfo.File, PluginInfo.Directory, ModProjectFile);
+						AddPluginFilesToProject(pluginInfo.File, pluginInfo.Directory, modProjectFile);
 
-						ModProjects.Add(ModProjectFile);
+						modProjects.Add(modProjectFile);
 					}
 				}
 			}
@@ -3811,73 +3811,73 @@ namespace UnrealBuildTool
 		}
 
 		/// Adds shader source code to the specified project
-		protected static void AddEngineShaderSource(ProjectFile EngineProject)
+		protected static void AddEngineShaderSource(ProjectFile engineProject)
 		{
 			// Setup a project file entry for this module's project.  Remember, some projects may host multiple modules!
-			DirectoryReference ShadersDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Shaders");
-			if (DirectoryReference.Exists(ShadersDirectory))
+			DirectoryReference shadersDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Shaders");
+			if (DirectoryReference.Exists(shadersDirectory))
 			{
-				List<string> SubdirectoryNamesToExclude = [];
+				List<string> subdirectoryNamesToExclude = [];
 				{
 					// Don't include binary shaders in the project file.
-					SubdirectoryNamesToExclude.Add("Binaries");
+					subdirectoryNamesToExclude.Add("Binaries");
 					// We never want shader intermediate files in our project file
-					SubdirectoryNamesToExclude.Add("PDBDump");
-					SubdirectoryNamesToExclude.Add("WorkingDirectory");
+					subdirectoryNamesToExclude.Add("PDBDump");
+					subdirectoryNamesToExclude.Add("WorkingDirectory");
 				}
 
-				EngineProject.AddFilesToProject(SourceFileSearch.FindFiles(ShadersDirectory, SubdirectoryNamesToExclude), Unreal.EngineDirectory);
+				engineProject.AddFilesToProject(SourceFileSearch.FindFiles(shadersDirectory, subdirectoryNamesToExclude), Unreal.EngineDirectory);
 			}
 		}
 
 		/// Adds engine build infrastructure files to the specified project
-		protected static void AddEngineBuildFiles(ProjectFile EngineProject)
+		protected static void AddEngineBuildFiles(ProjectFile engineProject)
 		{
-			DirectoryReference BuildDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Build");
+			DirectoryReference buildDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Build");
 
-			List<string> SubdirectoryNamesToExclude = ["Receipts"];
+			List<string> subdirectoryNamesToExclude = ["Receipts"];
 
-			EngineProject.AddFilesToProject(SourceFileSearch.FindFiles(BuildDirectory, SubdirectoryNamesToExclude), Unreal.EngineDirectory);
+			engineProject.AddFilesToProject(SourceFileSearch.FindFiles(buildDirectory, subdirectoryNamesToExclude), Unreal.EngineDirectory);
 		}
 
 		/// Adds engine documentation to the specified project
-		protected void AddEngineDocumentation(ProjectFile EngineProject, ILogger Logger)
+		protected void AddEngineDocumentation(ProjectFile engineProject, ILogger logger)
 		{
 			// NOTE: The project folder added here will actually be collapsed away later if not needed
-			DirectoryReference DocumentationProjectDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Documentation");
-			DirectoryReference DocumentationSourceDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Documentation", "Source");
-			DirectoryInfo DirInfo = new(DocumentationProjectDirectory.FullName);
-			if (DirInfo.Exists && DirectoryReference.Exists(DocumentationSourceDirectory))
+			DirectoryReference documentationProjectDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Documentation");
+			DirectoryReference documentationSourceDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Documentation", "Source");
+			DirectoryInfo dirInfo = new(documentationProjectDirectory.FullName);
+			if (dirInfo.Exists && DirectoryReference.Exists(documentationSourceDirectory))
 			{
-				Logger.LogDebug("Adding documentation files...");
+				logger.LogDebug("Adding documentation files...");
 
-				List<string> SubdirectoryNamesToExclude = [];
+				List<string> subdirectoryNamesToExclude = [];
 				{
 					// We never want any of the images or attachment files included in our generated project
-					SubdirectoryNamesToExclude.Add("Images");
-					SubdirectoryNamesToExclude.Add("Attachments");
+					subdirectoryNamesToExclude.Add("Images");
+					subdirectoryNamesToExclude.Add("Attachments");
 
 					// The API directory is huge, so don't include any of it
-					SubdirectoryNamesToExclude.Add("API");
+					subdirectoryNamesToExclude.Add("API");
 
 					// Omit Javascript source because it just confuses the Visual Studio IDE
-					SubdirectoryNamesToExclude.Add("Javascript");
+					subdirectoryNamesToExclude.Add("Javascript");
 				}
 
-				List<FileReference> DocumentationFiles = SourceFileSearch.FindFiles(DocumentationSourceDirectory, SubdirectoryNamesToExclude);
+				List<FileReference> documentationFiles = SourceFileSearch.FindFiles(documentationSourceDirectory, subdirectoryNamesToExclude);
 
 				// Filter out non-English documentation files if we were configured to do so
 				if (!bAllDocumentationLanguages)
 				{
-					List<FileReference> FilteredDocumentationFiles = [];
-					foreach (FileReference DocumentationFile in DocumentationFiles)
+					List<FileReference> filteredDocumentationFiles = [];
+					foreach (FileReference documentationFile in documentationFiles)
 					{
 						bool bPassesFilter = true;
-						if (DocumentationFile.FullName.EndsWith(".udn", StringComparison.InvariantCultureIgnoreCase))
+						if (documentationFile.FullName.EndsWith(".udn", StringComparison.InvariantCultureIgnoreCase))
 						{
-							string LanguageSuffix = Path.GetExtension(Path.GetFileNameWithoutExtension(DocumentationFile.FullName));
-							if (!String.IsNullOrEmpty(LanguageSuffix) &&
-								!LanguageSuffix.Equals(".int", StringComparison.OrdinalIgnoreCase))
+							string languageSuffix = Path.GetExtension(Path.GetFileNameWithoutExtension(documentationFile.FullName));
+							if (!String.IsNullOrEmpty(languageSuffix) &&
+								!languageSuffix.Equals(".int", StringComparison.OrdinalIgnoreCase))
 							{
 								bPassesFilter = false;
 							}
@@ -3885,29 +3885,29 @@ namespace UnrealBuildTool
 
 						if (bPassesFilter)
 						{
-							FilteredDocumentationFiles.Add(DocumentationFile);
+							filteredDocumentationFiles.Add(documentationFile);
 						}
 					}
-					DocumentationFiles = FilteredDocumentationFiles;
+					documentationFiles = filteredDocumentationFiles;
 				}
 
-				EngineProject.AddFilesToProject(DocumentationFiles, Unreal.EngineDirectory);
+				engineProject.AddFilesToProject(documentationFiles, Unreal.EngineDirectory);
 			}
 			else
 			{
-				Logger.LogDebug("Skipping documentation project... directory not found");
+				logger.LogDebug("Skipping documentation project... directory not found");
 			}
 		}
 
 		/// <summary>
 		/// Adds a new project file and returns an object that represents that project file (or if the project file is already known, returns that instead.)
 		/// </summary>
-		/// <param name="FilePath">Full path to the project file</param>
-		/// <param name="BaseDir">Base directory for files in this project</param>
+		/// <param name="filePath">Full path to the project file</param>
+		/// <param name="baseDir">Base directory for files in this project</param>
 		/// <returns>Object that represents this project file in Unreal Build Tool</returns>
-		public ProjectFile FindOrAddProject(FileReference FilePath, DirectoryReference BaseDir)
+		public ProjectFile FindOrAddProject(FileReference filePath, DirectoryReference baseDir)
 		{
-			if (FilePath == null)
+			if (filePath == null)
 			{
 				throw new BuildException("Not valid to call FindOrAddProject() with an empty file path!");
 			}
@@ -3918,11 +3918,11 @@ namespace UnrealBuildTool
 			// Do we already have this project?
 			lock (ProjectFileMap)
 			{
-				if (!ProjectFileMap.TryGetValue(FilePath, out file))
+				if (!ProjectFileMap.TryGetValue(filePath, out file))
 				{
 					// Add a new project file for the specified path
-					file = new Lazy<ProjectFile>(AllocateProjectFile(FilePath, BaseDir));
-					ProjectFileMap[FilePath] = file;
+					file = new Lazy<ProjectFile>(AllocateProjectFile(filePath, baseDir));
+					ProjectFileMap[filePath] = file;
 					added = true;
 				}
 			}
@@ -3963,13 +3963,13 @@ namespace UnrealBuildTool
 					{
 						if (AllProjectFilesModified)
 						{
-							AllProjectFilesCached.Clear();
-							AllProjectFilesCached.AddRange(GeneratedProjectFiles);
-							AllProjectFilesCached.AddRange(OtherProjectFiles);
-							AllProjectFilesCached.Sort(static (a, b) => a.ProjectFilePath.CompareTo(b.ProjectFilePath));
+							_allProjectFilesCached.Clear();
+							_allProjectFilesCached.AddRange(GeneratedProjectFiles);
+							_allProjectFilesCached.AddRange(OtherProjectFiles);
+							_allProjectFilesCached.Sort(static (a, b) => a.ProjectFilePath.CompareTo(b.ProjectFilePath));
 							AllProjectFilesModified = false;
 						}
-						return AllProjectFilesCached;
+						return _allProjectFilesCached;
 					}
 				}
 			}
@@ -3981,39 +3981,39 @@ namespace UnrealBuildTool
 		/// <returns>True if successful</returns>
 		protected virtual bool WriteProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
 		{
-			using (ProgressWriter Progress = new("Writing project files...", true, Logger))
+			using (ProgressWriter progress = new("Writing project files...", true, Logger))
 			{
-				int TotalProjectFileCount = GeneratedProjectFiles.Count + 1;    // +1 for the primary project file, which we'll save next
+				int totalProjectFileCount = GeneratedProjectFiles.Count + 1;    // +1 for the primary project file, which we'll save next
 
 				GeneratedProjectFiles.Reverse(); // It is likely the biggest projects were added last
 
-				int ProjectsFinished = 0;
-				bool ProjectCreationFailed = false;
-				Parallel2.ForEach(GeneratedProjectFiles, CurProject =>
+				int projectsFinished = 0;
+				bool projectCreationFailed = false;
+				Parallel2.ForEach(GeneratedProjectFiles, curProject =>
 				{
-					if (ProjectCreationFailed)
+					if (projectCreationFailed)
 					{
 						return;
 					}
 
-					using TelemetrySpan _ = UbtTracer.StartActiveSpan(CurProject.ProjectFilePath.GetFileName());
+					using TelemetrySpan _ = UbtTracer.StartActiveSpan(curProject.ProjectFilePath.GetFileName());
 
-					if (!CurProject.WriteProjectFile(SupportedPlatforms, SupportedConfigurations, PlatformProjectGenerators, Logger))
+					if (!curProject.WriteProjectFile(SupportedPlatforms, SupportedConfigurations, PlatformProjectGenerators, Logger))
 					{
-						ProjectCreationFailed = true;
+						projectCreationFailed = true;
 						return;
 					}
 
-					Progress.Write(Interlocked.Increment(ref ProjectsFinished), TotalProjectFileCount);
+					progress.Write(Interlocked.Increment(ref projectsFinished), totalProjectFileCount);
 				});
 
-				if (ProjectCreationFailed)
+				if (projectCreationFailed)
 				{
 					return false;
 				}
 
 				WritePrimaryProjectFile(UBTProject, PlatformProjectGenerators, Logger);
-				Progress.Write(TotalProjectFileCount, TotalProjectFileCount);
+				progress.Write(totalProjectFileCount, totalProjectFileCount);
 			}
 
 			return true;
@@ -4048,7 +4048,7 @@ namespace UnrealBuildTool
 		{
 		}
 
-		private static readonly FrozenDictionary<string, string> NewToLegacyFilenames = new Dictionary<string, string>(FileSystemReference.Comparer)
+		private static readonly FrozenDictionary<string, string> s_newToLegacyFilenames = new Dictionary<string, string>(FileSystemReference.Comparer)
 		{
 			{"UE.sln", "UE5.sln"},
 			{"UE.slnx", "UE5.slnx"},
@@ -4056,13 +4056,13 @@ namespace UnrealBuildTool
 			{"Automation_UE.slnx", "Automation_UE5.slnx"},
 		}.ToFrozenDictionary();
 
-		private static void CheckForAndDeleteLegacyFiles(FileReference FileReference)
+		private static void CheckForAndDeleteLegacyFiles(FileReference fileReference)
 		{
-			string FileName = FileReference.GetFileName();
+			string fileName = fileReference.GetFileName();
 
-			if (NewToLegacyFilenames.TryGetValue(FileName, out string? LegacyFileName))
+			if (s_newToLegacyFilenames.TryGetValue(fileName, out string? legacyFileName))
 			{
-				FileReference toDelete = FileReference.Combine(FileReference.Directory, LegacyFileName);
+				FileReference toDelete = FileReference.Combine(fileReference.Directory, legacyFileName);
 				try
 				{
 					FileReference.Delete(toDelete);
@@ -4077,71 +4077,71 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Writes the specified string content to a file.  Before writing to the file, it loads the existing file (if present) to see if the contents have changed
 		/// </summary>
-		/// <param name="FileName">File to write</param>
-		/// <param name="NewFileContents">File content</param>
-		/// <param name="Logger"></param>
-		/// <param name="InEncoding"></param>
+		/// <param name="fileName">File to write</param>
+		/// <param name="newFileContents">File content</param>
+		/// <param name="logger"></param>
+		/// <param name="inEncoding"></param>
 		/// <returns>True if the file was saved, or if it didn't need to be overwritten because the content was unchanged</returns>
-		public static bool WriteFileIfChanged(string FileName, string NewFileContents, ILogger Logger, Encoding? InEncoding = null)
+		public static bool WriteFileIfChanged(string fileName, string newFileContents, ILogger logger, Encoding? inEncoding = null)
 		{
-			CheckForAndDeleteLegacyFiles(new(FileName));
+			CheckForAndDeleteLegacyFiles(new(fileName));
 
 			if (Current != null && Current._fileHashCache != null)
 			{
 				// API is silly, we can discard the task because we pass `allowAsync: false`.
-				_ = Current._fileHashCache.WriteFileIfChangedAsync(FileItem.GetItemByPath(FileName), NewFileContents, Logger, allowAsync: false);
+				_ = Current._fileHashCache.WriteFileIfChangedAsync(FileItem.GetItemByPath(fileName), newFileContents, logger, allowAsync: false);
 				return true;
 			}
 
 			// Check to see if the file already exists, and if so, load it up
-			string? LoadedFileContent = null;
-			bool FileAlreadyExists = File.Exists(FileName);
-			if (FileAlreadyExists)
+			string? loadedFileContent = null;
+			bool fileAlreadyExists = File.Exists(fileName);
+			if (fileAlreadyExists)
 			{
 				try
 				{
-					LoadedFileContent = File.ReadAllText(FileName);
+					loadedFileContent = File.ReadAllText(fileName);
 				}
 				catch (Exception)
 				{
-					Logger.LogInformation("Error while trying to load existing file {FileName}.  Ignored.", FileName);
+					logger.LogInformation("Error while trying to load existing file {FileName}.  Ignored.", fileName);
 				}
 			}
 
 			// Don't bother saving anything out if the new file content is the same as the old file's content
-			bool FileNeedsSave = true;
-			if (LoadedFileContent != null)
+			bool fileNeedsSave = true;
+			if (loadedFileContent != null)
 			{
 				bool bIgnoreProjectFileWhitespaces = true;
-				if (ProjectFileComparer.CompareOrdinalIgnoreCase(LoadedFileContent, NewFileContents, bIgnoreProjectFileWhitespaces) == 0)
+				if (ProjectFileComparer.CompareOrdinalIgnoreCase(loadedFileContent, newFileContents, bIgnoreProjectFileWhitespaces) == 0)
 				{
 					// Exact match!
-					FileNeedsSave = false;
+					fileNeedsSave = false;
 				}
 
-				if (!FileNeedsSave)
+				if (!fileNeedsSave)
 				{
-					Logger.LogDebug("Skipped saving {Path} because contents haven't changed.", Path.GetFileName(FileName));
+					logger.LogDebug("Skipped saving {Path} because contents haven't changed.", Path.GetFileName(fileName));
 				}
 			}
 
-			if (FileNeedsSave)
+			if (fileNeedsSave)
 			{
 				// Save the file
 				try
 				{
-					Directory.CreateDirectory(Path.GetDirectoryName(FileName)!);
+					Directory.CreateDirectory(Path.GetDirectoryName(fileName)!);
 					// Encoding.Default is UTF8 without bom
-					File.WriteAllText(FileName, NewFileContents, InEncoding ?? Encoding.Default);
-					Logger.LogDebug("Saved {Path}", Path.GetFileName(FileName));
+					File.WriteAllText(fileName, newFileContents, inEncoding ?? Encoding.Default);
+					logger.LogDebug("Saved {Path}", Path.GetFileName(fileName));
 				}
 				catch (Exception ex)
 				{
 					// Unable to write to the project file.
-					string Message = String.Format("Error while trying to write file {0}.  The file is probably read-only.", FileName);
-					Logger.LogInformation("");
-					Logger.LogError("{Message}", Message);
-					throw new BuildException(ex, Message);
+					string message = String.Format("Error while trying to write file {0}.  The file is probably read-only.", fileName);
+					logger.LogInformation("");
+					logger.LogError("{Message}", message);
+					throw new BuildException(ex, message);
 				}
 			}
 
@@ -4151,69 +4151,69 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Adds the given project to the OtherProjects list
 		/// </summary>
-		/// <param name="InProject">The project to add</param>
+		/// <param name="inProject">The project to add</param>
 		/// <param name="bNeedsAllPlatformAndConfigurations"></param>
 		/// <param name="bForceDevelopmentConfiguration"></param>
 		/// <param name="bProjectDeploys"></param>
-		/// <param name="InSupportedPlatforms"></param>
-		/// <param name="InSupportedConfigurations"></param>
+		/// <param name="inSupportedPlatforms"></param>
+		/// <param name="inSupportedConfigurations"></param>
 		/// <returns>True if successful</returns>
-		public void AddExistingProjectFile(ProjectFile InProject, bool bNeedsAllPlatformAndConfigurations = false, bool bForceDevelopmentConfiguration = false, bool bProjectDeploys = false, List<UnrealTargetPlatform>? InSupportedPlatforms = null, List<UnrealTargetConfiguration>? InSupportedConfigurations = null)
+		public void AddExistingProjectFile(ProjectFile inProject, bool bNeedsAllPlatformAndConfigurations = false, bool bForceDevelopmentConfiguration = false, bool bProjectDeploys = false, List<UnrealTargetPlatform>? inSupportedPlatforms = null, List<UnrealTargetConfiguration>? inSupportedConfigurations = null)
 		{
-			if (InProject.ProjectTargets.Count != 0)
+			if (inProject.ProjectTargets.Count != 0)
 			{
 				throw new BuildException("Expecting existing project to not have any ProjectTargets defined yet.");
 			}
 
-			Project ProjectTarget = new([]);
+			Project projectTarget = new([]);
 
 			if (bForceDevelopmentConfiguration)
 			{
-				ProjectTarget.ForceDevelopmentConfiguration = true;
+				projectTarget.ForceDevelopmentConfiguration = true;
 			}
-			ProjectTarget.ProjectDeploys = bProjectDeploys;
+			projectTarget.ProjectDeploys = bProjectDeploys;
 
 			if (bNeedsAllPlatformAndConfigurations)
 			{
 				// Add all platforms
-				ProjectTarget.ExtraSupportedPlatforms.AddRange(UnrealTargetPlatform.GetValidPlatforms());
+				projectTarget.ExtraSupportedPlatforms.AddRange(UnrealTargetPlatform.GetValidPlatforms());
 
 				// Add all configurations
-				foreach (UnrealTargetConfiguration CurConfiguration in (UnrealTargetConfiguration[])Enum.GetValues(typeof(UnrealTargetConfiguration)))
+				foreach (UnrealTargetConfiguration curConfiguration in (UnrealTargetConfiguration[])Enum.GetValues(typeof(UnrealTargetConfiguration)))
 				{
-					ProjectTarget.ExtraSupportedConfigurations.Add(CurConfiguration);
+					projectTarget.ExtraSupportedConfigurations.Add(curConfiguration);
 				}
 			}
-			else if (InSupportedPlatforms != null || InSupportedConfigurations != null)
+			else if (inSupportedPlatforms != null || inSupportedConfigurations != null)
 			{
-				if (InSupportedPlatforms != null)
+				if (inSupportedPlatforms != null)
 				{
 					// Add all explicitly specified platforms
-					foreach (UnrealTargetPlatform CurPlatfrom in InSupportedPlatforms)
+					foreach (UnrealTargetPlatform curPlatfrom in inSupportedPlatforms)
 					{
-						ProjectTarget.ExtraSupportedPlatforms.Add(CurPlatfrom);
+						projectTarget.ExtraSupportedPlatforms.Add(curPlatfrom);
 					}
 				}
 				else
 				{
 					// Otherwise, add all platforms
-					ProjectTarget.ExtraSupportedPlatforms.AddRange(UnrealTargetPlatform.GetValidPlatforms());
+					projectTarget.ExtraSupportedPlatforms.AddRange(UnrealTargetPlatform.GetValidPlatforms());
 				}
 
-				if (InSupportedConfigurations != null)
+				if (inSupportedConfigurations != null)
 				{
 					// Add all explicitly specified configurations
-					foreach (UnrealTargetConfiguration CurConfiguration in InSupportedConfigurations)
+					foreach (UnrealTargetConfiguration curConfiguration in inSupportedConfigurations)
 					{
-						ProjectTarget.ExtraSupportedConfigurations.Add(CurConfiguration);
+						projectTarget.ExtraSupportedConfigurations.Add(curConfiguration);
 					}
 				}
 				else
 				{
 					// Otherwise, add all configurations
-					foreach (UnrealTargetConfiguration CurConfiguration in (UnrealTargetConfiguration[])Enum.GetValues(typeof(UnrealTargetConfiguration)))
+					foreach (UnrealTargetConfiguration curConfiguration in (UnrealTargetConfiguration[])Enum.GetValues(typeof(UnrealTargetConfiguration)))
 					{
-						ProjectTarget.ExtraSupportedConfigurations.Add(CurConfiguration);
+						projectTarget.ExtraSupportedConfigurations.Add(curConfiguration);
 					}
 				}
 			}
@@ -4226,7 +4226,7 @@ namespace UnrealBuildTool
 				{
 					// Parse the project and check if UnrealEngine.csproj.props is imported
 					bool configsFound = false;
-					if (InProject is VCSharpProjectFile csProject && csProject.IsDotnetCoreOrDotnet5Plus())
+					if (inProject is VCSharpProjectFile csProject && csProject.IsDotnetCoreOrDotnet5Plus())
 					{
 						configsFound = true;
 						bFoundDevelopmentConfig = csProject.Configurations.Contains("Development");
@@ -4236,17 +4236,17 @@ namespace UnrealBuildTool
 					// Parse the project and ensure both Development and Debug configurations are present
 					if (!configsFound)
 					{
-						foreach (string Config in XElement.Load(InProject.ProjectFilePath.FullName).Elements("{http://schemas.microsoft.com/developer/msbuild/2003}PropertyGroup")
+						foreach (string config in XElement.Load(inProject.ProjectFilePath.FullName).Elements("{http://schemas.microsoft.com/developer/msbuild/2003}PropertyGroup")
 										   .Where(node => node.Attribute("Condition") != null)
 										   .Select(node => node.Attribute("Condition")!.ToString()))
 						{
 							configsFound = true;
 
-							if (Config.Contains("Development|", StringComparison.Ordinal))
+							if (config.Contains("Development|", StringComparison.Ordinal))
 							{
 								bFoundDevelopmentConfig = true;
 							}
-							else if (Config.Contains("Debug|", StringComparison.Ordinal))
+							else if (config.Contains("Debug|", StringComparison.Ordinal))
 							{
 								bFoundDebugConfig = true;
 							}
@@ -4258,16 +4258,16 @@ namespace UnrealBuildTool
 					// as such we we expect every proj to have configurations presents.
 					if (!configsFound)
 					{
-						foreach (string Config in XElement.Load(InProject.ProjectFilePath.FullName).Elements("PropertyGroup")
+						foreach (string config in XElement.Load(inProject.ProjectFilePath.FullName).Elements("PropertyGroup")
 							.Elements("Configurations")
 							.SelectMany(node => node.Value.Split(';'))
 							.ToList())
 						{
-							if (Config == "Development")
+							if (config == "Development")
 							{
 								bFoundDevelopmentConfig = true;
 							}
-							else if (Config == "Debug")
+							else if (config == "Debug")
 							{
 								bFoundDebugConfig = true;
 							}
@@ -4276,29 +4276,29 @@ namespace UnrealBuildTool
 				}
 				catch
 				{
-					Trace.TraceError("Unable to parse existing project file {0}", InProject.ProjectFilePath.FullName);
+					Trace.TraceError("Unable to parse existing project file {0}", inProject.ProjectFilePath.FullName);
 				}
 
 				if (!bFoundDebugConfig || !bFoundDevelopmentConfig)
 				{
-					throw new BuildException("Existing C# project {0} must contain a {1} configuration", InProject.ProjectFilePath.FullName, bFoundDebugConfig ? "Development" : "Debug");
+					throw new BuildException("Existing C# project {0} must contain a {1} configuration", inProject.ProjectFilePath.FullName, bFoundDebugConfig ? "Development" : "Debug");
 				}
 
 				// For existing project files, just support the default desktop platforms and configurations
-				ProjectTarget.ExtraSupportedPlatforms.AddRange(Utils.GetPlatformsInClass(UnrealPlatformClass.Desktop));
+				projectTarget.ExtraSupportedPlatforms.AddRange(Utils.GetPlatformsInClass(UnrealPlatformClass.Desktop));
 				// Debug and Development only
-				ProjectTarget.ExtraSupportedConfigurations.Add(UnrealTargetConfiguration.Debug);
-				ProjectTarget.ExtraSupportedConfigurations.Add(UnrealTargetConfiguration.Development);
+				projectTarget.ExtraSupportedConfigurations.Add(UnrealTargetConfiguration.Debug);
+				projectTarget.ExtraSupportedConfigurations.Add(UnrealTargetConfiguration.Development);
 			}
 
-			InProject.ProjectTargets.Add(ProjectTarget);
+			inProject.ProjectTargets.Add(projectTarget);
 
 			// Existing projects must always have a GUID.  This will throw an exception if one isn't found.
-			InProject.LoadGUIDFromExistingProject();
+			inProject.LoadGUIDFromExistingProject();
 
 			lock (OtherProjectFiles)
 			{
-				OtherProjectFiles.Add(InProject);
+				OtherProjectFiles.Add(inProject);
 				AllProjectFilesModified = true;
 			}
 		}
@@ -4307,21 +4307,21 @@ namespace UnrealBuildTool
 		/// Retrieves the user-set default target name for a given target type. This is used for cases where
 		/// a target type can have multiple target names but only one is used for default builds.
 		/// </summary>
-		/// <param name="ProjectDirectory">The project directory to find the configuration files in</param>
-		/// <param name="TargetType">The target type to find a default value for.</param>
+		/// <param name="projectDirectory">The project directory to find the configuration files in</param>
+		/// <param name="targetType">The target type to find a default value for.</param>
 		/// <returns>The name of the default target, or null</returns>
-		public static string? GetProjectDefaultTargetNameForType(DirectoryReference ProjectDirectory, TargetType TargetType)
+		public static string? GetProjectDefaultTargetNameForType(DirectoryReference projectDirectory, TargetType targetType)
 		{
 			// For now, we only support editor targets.
-			if (TargetType != TargetType.Editor)
+			if (targetType != TargetType.Editor)
 			{
 				return null;
 			}
 
-			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectDirectory, BuildHostPlatform.Current.Platform);
-			string? Value;
-			Ini.TryGetValue("/Script/BuildSettings.BuildSettings", "DefaultEditorTarget", out Value);
-			return Value;
+			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, projectDirectory, BuildHostPlatform.Current.Platform);
+			string? value;
+			ini.TryGetValue("/Script/BuildSettings.BuildSettings", "DefaultEditorTarget", out value);
+			return value;
 		}
 
 		public virtual string[] GetTargetArguments(string[] Arguments)
@@ -4363,7 +4363,7 @@ namespace UnrealBuildTool
 		protected PrimaryProjectFolder RootFolder;
 
 		protected bool AllProjectFilesModified = true;
-		private readonly List<ProjectFile> AllProjectFilesCached = [];
+		private readonly List<ProjectFile> _allProjectFilesCached = [];
 	}
 
 	/// <summary>
@@ -4377,12 +4377,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Used by CompareOrdinalIgnoreWhitespaceAndCase to determine if a whitespace can be ignored.
 		/// </summary>
-		/// <param name="Whitespace">Whitespace character.</param>
+		/// <param name="whitespace">Whitespace character.</param>
 		/// <returns>true if the character can be ignored, false otherwise.</returns>
-		static bool CanIgnoreWhitespace(char Whitespace)
+		static bool CanIgnoreWhitespace(char whitespace)
 		{
 			// Only ignore spaces and tabs.
-			return Whitespace == ' ' || Whitespace == '\t';
+			return whitespace == ' ' || whitespace == '\t';
 		}
 
 		/*
@@ -4406,97 +4406,97 @@ namespace UnrealBuildTool
 		/// Only space and tabulation characters are ignored. Ignores leading whitespaces at the beginning of each line and 
 		/// differences in whitespace sequences between matching non-whitespace sub-strings.
 		/// </remarks>
-		/// <param name="StrA">The first string to compare.</param>
-		/// <param name="StrB">The second string to compare. </param>
+		/// <param name="strA">The first string to compare.</param>
+		/// <param name="strB">The second string to compare. </param>
 		/// <returns>An integer that indicates the lexical relationship between the two comparands.</returns>
-		public static int CompareOrdinalIgnoreWhitespaceAndCase(string StrA, string StrB)
+		public static int CompareOrdinalIgnoreWhitespaceAndCase(string strA, string strB)
 		{
 			// Remove GUIDs before processing the strings.
 			//StrA = StripGUIDs(StrA);
 			//StrB = StripGUIDs(StrB);
 
-			int IndexA = 0;
-			int IndexB = 0;
-			while (IndexA < StrA.Length && IndexB < StrB.Length)
+			int indexA = 0;
+			int indexB = 0;
+			while (indexA < strA.Length && indexB < strB.Length)
 			{
-				char A = Char.ToLowerInvariant(StrA[IndexA]);
-				char B = Char.ToLowerInvariant(StrB[IndexB]);
-				if (Char.IsWhiteSpace(A) && Char.IsWhiteSpace(B) && CanIgnoreWhitespace(A) && CanIgnoreWhitespace(B))
+				char a = Char.ToLowerInvariant(strA[indexA]);
+				char b = Char.ToLowerInvariant(strB[indexB]);
+				if (Char.IsWhiteSpace(a) && Char.IsWhiteSpace(b) && CanIgnoreWhitespace(a) && CanIgnoreWhitespace(b))
 				{
 					// Skip whitespaces in both strings
-					for (IndexA++; IndexA < StrA.Length && Char.IsWhiteSpace(StrA[IndexA]) == true; IndexA++)
+					for (indexA++; indexA < strA.Length && Char.IsWhiteSpace(strA[indexA]) == true; indexA++)
 					{
 						;
 					}
 
-					for (IndexB++; IndexB < StrB.Length && Char.IsWhiteSpace(StrB[IndexB]) == true; IndexB++)
+					for (indexB++; indexB < strB.Length && Char.IsWhiteSpace(strB[indexB]) == true; indexB++)
 					{
 						;
 					}
 				}
-				else if (Char.IsWhiteSpace(A) && IndexA > 0 && StrA[IndexA - 1] == '\n')
+				else if (Char.IsWhiteSpace(a) && indexA > 0 && strA[indexA - 1] == '\n')
 				{
 					// Skip whitespaces in StrA at the beginning of each line
-					for (IndexA++; IndexA < StrA.Length && Char.IsWhiteSpace(StrA[IndexA]) == true; IndexA++)
+					for (indexA++; indexA < strA.Length && Char.IsWhiteSpace(strA[indexA]) == true; indexA++)
 					{
 						;
 					}
 				}
-				else if (Char.IsWhiteSpace(B) && IndexB > 0 && StrB[IndexB - 1] == '\n')
+				else if (Char.IsWhiteSpace(b) && indexB > 0 && strB[indexB - 1] == '\n')
 				{
 					// Skip whitespaces in StrA at the beginning of each line
-					for (IndexB++; IndexB < StrB.Length && Char.IsWhiteSpace(StrB[IndexB]) == true; IndexB++)
+					for (indexB++; indexB < strB.Length && Char.IsWhiteSpace(strB[indexB]) == true; indexB++)
 					{
 						;
 					}
 				}
-				else if (A != B)
+				else if (a != b)
 				{
-					return A - B;
+					return a - b;
 				}
 				else
 				{
-					IndexA++;
-					IndexB++;
+					indexA++;
+					indexB++;
 				}
 			}
 			// Check if we reached the end in both strings
-			return (StrA.Length - IndexA) - (StrB.Length - IndexB);
+			return (strA.Length - indexA) - (strB.Length - indexB);
 		}
 
 		/// <summary>
 		/// Compares two project files ignoring case and GUIDs.
 		/// </summary>
-		/// <param name="StrA">The first string to compare.</param>
-		/// <param name="StrB">The second string to compare. </param>
+		/// <param name="strA">The first string to compare.</param>
+		/// <param name="strB">The second string to compare. </param>
 		/// <returns>An integer that indicates the lexical relationship between the two comparands.</returns>
-		public static int CompareOrdinalIgnoreCase(string StrA, string StrB)
+		public static int CompareOrdinalIgnoreCase(string strA, string strB)
 		{
 			// Remove GUIDs before processing the strings.
 			//StrA = StripGUIDs(StrA);
 			//StrB = StripGUIDs(StrB);
 
 			// Use simple ordinal comparison.
-			return String.Compare(StrA, StrB, StringComparison.OrdinalIgnoreCase);
+			return String.Compare(strA, strB, StringComparison.OrdinalIgnoreCase);
 		}
 
 		/// <summary>
 		/// Compares two project files ignoring case and GUIDs.
 		/// </summary>
 		/// <see cref="CompareOrdinalIgnoreWhitespaceAndCase"/>
-		/// <param name="StrA">The first string to compare.</param>
-		/// <param name="StrB">The second string to compare. </param>
+		/// <param name="strA">The first string to compare.</param>
+		/// <param name="strB">The second string to compare. </param>
 		/// <param name="bIgnoreWhitespace">True if whitsapces should be ignored.</param>
 		/// <returns>An integer that indicates the lexical relationship between the two comparands.</returns>
-		public static int CompareOrdinalIgnoreCase(string StrA, string StrB, bool bIgnoreWhitespace)
+		public static int CompareOrdinalIgnoreCase(string strA, string strB, bool bIgnoreWhitespace)
 		{
 			if (bIgnoreWhitespace)
 			{
-				return CompareOrdinalIgnoreWhitespaceAndCase(StrA, StrB);
+				return CompareOrdinalIgnoreWhitespaceAndCase(strA, strB);
 			}
 			else
 			{
-				return CompareOrdinalIgnoreCase(StrA, StrB);
+				return CompareOrdinalIgnoreCase(strA, strB);
 			}
 		}
 	}

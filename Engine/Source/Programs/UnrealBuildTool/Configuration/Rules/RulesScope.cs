@@ -20,24 +20,24 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="Name">Name of this scope</param>
-		/// <param name="Parent">The parent scope</param>
-		public RulesScope(string Name, RulesScope? Parent)
+		/// <param name="name">Name of this scope</param>
+		/// <param name="parent">The parent scope</param>
+		public RulesScope(string name, RulesScope? parent)
 		{
-			this.Name = Name;
-			this.Parent = Parent;
+			Name = name;
+			Parent = parent;
 		}
 
 		/// <summary>
 		/// Checks whether this scope contains another scope
 		/// </summary>
-		/// <param name="Other">The other scope to check</param>
+		/// <param name="other">The other scope to check</param>
 		/// <returns>True if this scope contains the other scope</returns>
-		public bool Contains(RulesScope Other)
+		public bool Contains(RulesScope other)
 		{
-			for (RulesScope? Scope = this; Scope != null; Scope = Scope.Parent)
+			for (RulesScope? scope = this; scope != null; scope = scope.Parent)
 			{
-				if (Scope == Other)
+				if (scope == other)
 				{
 					return true;
 				}

@@ -10,11 +10,11 @@ namespace UnrealBuildTool
 	/// </summary>
 	abstract class AppleProjectGenerator : PlatformProjectGenerator
 	{
-		private static readonly XcrunRunner AppleHelper = new();
+		private static readonly XcrunRunner s_appleHelper = new();
 
 		/// <inheritdoc/>
-		protected AppleProjectGenerator(ILogger Logger)
-			: base(Logger)
+		protected AppleProjectGenerator(ILogger logger)
+			: base(logger)
 		{
 		}
 
@@ -30,7 +30,7 @@ namespace UnrealBuildTool
 			if (UEBuildPlatform.IsPlatformInGroup(BuildHostPlatform.Current.Platform, UnrealPlatformGroup.Apple))
 			{
 				// Only generate Apple system include paths when host platform is Apple OS
-				return AppleHelper.GetAppleSystemIncludePaths(InTarget.Architectures.SingleArchitecture, InTarget.Platform, Logger);
+				return s_appleHelper.GetAppleSystemIncludePaths(InTarget.Architectures.SingleArchitecture, InTarget.Platform, Logger);
 			}
 
 			// TODO: Fix case when working with MacOS on Windows host platform
@@ -39,114 +39,114 @@ namespace UnrealBuildTool
 
 		private sealed class XcrunRunner : IDisposable
 		{
-			private readonly Dictionary<string, IList<string>> CachedIncludePaths = [];
+			private readonly Dictionary<string, IList<string>> _cachedIncludePaths = [];
 
-			private string CurrentlyProcessedSDK = String.Empty;
-			private Process? XcrunProcess;
-			private bool IsReadingIncludesSection;
+			private string _currentlyProcessedSDK = String.Empty;
+			private Process? _xcrunProcess;
+			private bool _isReadingIncludesSection;
 
 			/// <inheritdoc/>
 			public void Dispose()
 			{
-				XcrunProcess?.Kill(true);
-				XcrunProcess?.Dispose();
-				XcrunProcess = null;
+				_xcrunProcess?.Kill(true);
+				_xcrunProcess?.Dispose();
+				_xcrunProcess = null;
 			}
 
-			public IList<string> GetAppleSystemIncludePaths(UnrealArch Architecture, UnrealTargetPlatform Platform, ILogger Logger)
+			public IList<string> GetAppleSystemIncludePaths(UnrealArch architecture, UnrealTargetPlatform platform, ILogger logger)
 			{
-				if (!UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.Apple))
+				if (!UEBuildPlatform.IsPlatformInGroup(platform, UnrealPlatformGroup.Apple))
 				{
 					throw new InvalidOperationException("xcrun can be run only for Apple's platforms");
 				}
 
-				string SDKPath = GetSDKPath(Architecture, Platform);
-				if (!CachedIncludePaths.ContainsKey(SDKPath))
+				string sdkPath = GetSDKPath(architecture, platform);
+				if (!_cachedIncludePaths.ContainsKey(sdkPath))
 				{
-					CalculateSystemIncludePaths(SDKPath, Logger);
+					CalculateSystemIncludePaths(sdkPath, logger);
 				}
 
-				return CachedIncludePaths[SDKPath];
+				return _cachedIncludePaths[sdkPath];
 			}
 
-			private void CalculateSystemIncludePaths(string SDKPath, ILogger Logger)
+			private void CalculateSystemIncludePaths(string sdkPath, ILogger logger)
 			{
-				if (!String.IsNullOrEmpty(CurrentlyProcessedSDK))
+				if (!String.IsNullOrEmpty(_currentlyProcessedSDK))
 				{
 					throw new InvalidOperationException("Cannot calculate include paths for several platforms at once");
 				}
 
-				CurrentlyProcessedSDK = SDKPath;
-				CachedIncludePaths[SDKPath] = [];
-				using (XcrunProcess = new Process())
+				_currentlyProcessedSDK = sdkPath;
+				_cachedIncludePaths[sdkPath] = [];
+				using (_xcrunProcess = new Process())
 				{
-					string AppName = "xcrun";
-					string SystemRootArgument = String.IsNullOrEmpty(SDKPath) ? String.Empty : (" -isysroot " + SDKPath);
-					string Arguments = "clang++ -Wp,-v -x c++ - -fsyntax-only" + SystemRootArgument;
-					XcrunProcess.StartInfo.FileName = AppName;
-					XcrunProcess.StartInfo.Arguments = Arguments;
-					XcrunProcess.StartInfo.UseShellExecute = false;
-					XcrunProcess.StartInfo.CreateNoWindow = true;
+					string appName = "xcrun";
+					string systemRootArgument = String.IsNullOrEmpty(sdkPath) ? String.Empty : (" -isysroot " + sdkPath);
+					string arguments = "clang++ -Wp,-v -x c++ - -fsyntax-only" + systemRootArgument;
+					_xcrunProcess.StartInfo.FileName = appName;
+					_xcrunProcess.StartInfo.Arguments = arguments;
+					_xcrunProcess.StartInfo.UseShellExecute = false;
+					_xcrunProcess.StartInfo.CreateNoWindow = true;
 
 					// For some weird reason output of this command is written to error channel so we're redirecting both channels
-					XcrunProcess.StartInfo.RedirectStandardOutput = true;
-					XcrunProcess.StartInfo.RedirectStandardError = true;
-					XcrunProcess.OutputDataReceived += OnOutputDataReceived;
-					XcrunProcess.ErrorDataReceived += OnOutputDataReceived;
-					XcrunProcess.Start();
-					XcrunProcess.BeginOutputReadLine();
-					XcrunProcess.BeginErrorReadLine();
+					_xcrunProcess.StartInfo.RedirectStandardOutput = true;
+					_xcrunProcess.StartInfo.RedirectStandardError = true;
+					_xcrunProcess.OutputDataReceived += OnOutputDataReceived;
+					_xcrunProcess.ErrorDataReceived += OnOutputDataReceived;
+					_xcrunProcess.Start();
+					_xcrunProcess.BeginOutputReadLine();
+					_xcrunProcess.BeginErrorReadLine();
 
 					// xcrun is not finished on it's own. It should be killed by OnOutputDataReceived when reading is finished. But we'll add timeout as a safeguard.
 					// While usually it is fast, first launch on macOS might take ~10 seconds so timeout is quite big: https://github.com/llvm/llvm-project/issues/75179
-					bool HasExited = XcrunProcess.WaitForExit(30_000);
-					if (!HasExited)
+					bool hasExited = _xcrunProcess.WaitForExit(30_000);
+					if (!hasExited)
 					{
-						Logger.LogWarning("xcrun didn't finish in 30 second. List of system include paths will not be complete");
-						XcrunProcess.Kill();
+						logger.LogWarning("xcrun didn't finish in 30 second. List of system include paths will not be complete");
+						_xcrunProcess.Kill();
 					}
 				}
 
-				XcrunProcess = null;
-				IsReadingIncludesSection = false;
-				CurrentlyProcessedSDK = String.Empty;
+				_xcrunProcess = null;
+				_isReadingIncludesSection = false;
+				_currentlyProcessedSDK = String.Empty;
 			}
 
-			private void OnOutputDataReceived(object Sender, DataReceivedEventArgs Args)
+			private void OnOutputDataReceived(object sender, DataReceivedEventArgs args)
 			{
-				if (Args.Data != null)
+				if (args.Data != null)
 				{
-					if (IsReadingIncludesSection)
+					if (_isReadingIncludesSection)
 					{
-						if (Args.Data.StartsWith("End of search", StringComparison.Ordinal))
+						if (args.Data.StartsWith("End of search", StringComparison.Ordinal))
 						{
-							IsReadingIncludesSection = false;
-							XcrunProcess!.Kill();
+							_isReadingIncludesSection = false;
+							_xcrunProcess!.Kill();
 						}
 						else
 						{
-							if (!Args.Data.EndsWith("(framework directory)", StringComparison.Ordinal))
+							if (!args.Data.EndsWith("(framework directory)", StringComparison.Ordinal))
 							{
-								CachedIncludePaths[CurrentlyProcessedSDK].Add(Args.Data.Trim(' ', '"'));
+								_cachedIncludePaths[_currentlyProcessedSDK].Add(args.Data.Trim(' ', '"'));
 							}
 						}
 					}
 
-					if (Args.Data.StartsWith("#include <...>", StringComparison.Ordinal))
+					if (args.Data.StartsWith("#include <...>", StringComparison.Ordinal))
 					{
-						IsReadingIncludesSection = true;
+						_isReadingIncludesSection = true;
 					}
 				}
 			}
 
-			private static string GetSDKPath(UnrealArch Architecture, UnrealTargetPlatform Platform)
+			private static string GetSDKPath(UnrealArch architecture, UnrealTargetPlatform platform)
 			{
-				if (Platform == UnrealTargetPlatform.Mac)
+				if (platform == UnrealTargetPlatform.Mac)
 				{
 					return ApplePlatformSDK.GetPlatformSDKDirectory("MacOSX").FullName;
 				}
 
-				return ApplePlatformSDK.GetPlatformSDKDirectory(Architecture == UnrealArch.IOSSimulator ? "iPhoneSimulator" : "iPhoneOS").FullName;
+				return ApplePlatformSDK.GetPlatformSDKDirectory(architecture == UnrealArch.IOSSimulator ? "iPhoneSimulator" : "iPhoneOS").FullName;
 			}
 		}
 	}

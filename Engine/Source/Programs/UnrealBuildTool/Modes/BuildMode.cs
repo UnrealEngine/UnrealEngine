@@ -118,20 +118,20 @@ namespace UnrealBuildTool
 			XmlConfig.ApplyTo(this);
 
 			// Apply to architecture configs that need to read commandline arguments and didn't have the Arguments passed in during construction
-			foreach (UnrealArchitectureConfig Config in UnrealArchitectureConfig.AllConfigs())
+			foreach (UnrealArchitectureConfig config in UnrealArchitectureConfig.AllConfigs())
 			{
-				Arguments.ApplyTo(Config);
+				Arguments.ApplyTo(config);
 			}
 
 			// Create the build configuration object, and read the settings
-			BuildConfiguration BuildConfiguration = new();
-			XmlConfig.ApplyTo(BuildConfiguration);
-			Arguments.ApplyTo(BuildConfiguration);
+			BuildConfiguration buildConfiguration = new();
+			XmlConfig.ApplyTo(buildConfiguration);
+			Arguments.ApplyTo(buildConfiguration);
 
 			// Check the root path length isn't too long
-			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64 && Unreal.RootDirectory.FullName.Length > BuildConfiguration.MaxRootPathLength)
+			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64 && Unreal.RootDirectory.FullName.Length > buildConfiguration.MaxRootPathLength)
 			{
-				Logger.LogWarning("Running from a path with a long directory name (\"{Path}\" = {NumChars} characters). Root paths shorter than {MaxChars} characters are recommended to avoid exceeding maximum path lengths on Windows.", Unreal.RootDirectory, Unreal.RootDirectory.FullName.Length, BuildConfiguration.MaxRootPathLength);
+				Logger.LogWarning("Running from a path with a long directory name (\"{Path}\" = {NumChars} characters). Root paths shorter than {MaxChars} characters are recommended to avoid exceeding maximum path lengths on Windows.", Unreal.RootDirectory, Unreal.RootDirectory.FullName.Length, buildConfiguration.MaxRootPathLength);
 			}
 
 			// now that we know the available platforms, we can delete other platforms' junk. if we're only building specific modules from the editor, don't touch anything else (it may be in use).
@@ -156,88 +156,88 @@ namespace UnrealBuildTool
 			// Parse and build the targets
 			try
 			{
-				List<TargetDescriptor> TargetDescriptors;
+				List<TargetDescriptor> targetDescriptors;
 
 				// Parse all the target descriptors
 				using (UbtTracer.StartActiveSpan("TargetDescriptor.ParseCommandLine()"))
 				{
-					TargetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, BuildConfiguration, Logger);
+					targetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, buildConfiguration, Logger);
 
 					// Handle BuildConfiguration arguments nested inside -Target= args
-					TargetDescriptors.ForEach(x => x.AdditionalArguments.ApplyTo(BuildConfiguration));
+					targetDescriptors.ForEach(x => x.AdditionalArguments.ApplyTo(buildConfiguration));
 				}
 
 				// Clean any target that wanted to be cleaned before being rebuilt
-				if (TargetDescriptors.Any(D => D.bRebuild))
+				if (targetDescriptors.Any(d => d.bRebuild))
 				{
-					CleanMode CleanMode = new();
-					CleanMode.bSkipPreBuildTargets = bSkipPreBuildTargets;
-					CleanMode.Clean([.. TargetDescriptors.Where(D => D.bRebuild)], BuildConfiguration, Logger);
+					CleanMode cleanMode = new();
+					cleanMode.bSkipPreBuildTargets = bSkipPreBuildTargets;
+					cleanMode.Clean([.. targetDescriptors.Where(d => d.bRebuild)], buildConfiguration, Logger);
 				}
 
 				// If we're using the UBA executor (very likely), we want to get a headstart on creating it, so it'll be ready when it needs it.
 				// Based on not-particularly-rigorous profiling, this saves maybe ~0.4s per execution of UBT by doing this here -
 				// enough to justify this slightly ugly pre-creation logic.
-				executor = ExecutorFactory.Instance.PrecreateExecutor(BuildConfiguration, TargetDescriptors, Logger);
+				executor = ExecutorFactory.Instance.PrecreateExecutor(buildConfiguration, targetDescriptors, Logger);
 
 				// Handle remote builds
-				for (int Idx = 0; Idx < TargetDescriptors.Count; ++Idx)
+				for (int idx = 0; idx < targetDescriptors.Count; ++idx)
 				{
-					TargetDescriptor TargetDesc = TargetDescriptors[Idx];
-					if (RemoteMac.HandlesTargetPlatform(TargetDesc.Platform))
+					TargetDescriptor targetDesc = targetDescriptors[idx];
+					if (RemoteMac.HandlesTargetPlatform(targetDesc.Platform))
 					{
-						FileReference BaseLogFile = Log.OutputFile ?? FileReference.Combine(UnrealBuildToolLogging.LogDirectory, BaseLogName!);
-						FileReference RemoteLogFile = FileReference.Combine(BaseLogFile.Directory, BaseLogFile.GetFileNameWithoutExtension() + "_Remote.txt");
+						FileReference baseLogFile = Log.OutputFile ?? FileReference.Combine(UnrealBuildToolLogging.LogDirectory, BaseLogName!);
+						FileReference remoteLogFile = FileReference.Combine(baseLogFile.Directory, baseLogFile.GetFileNameWithoutExtension() + "_Remote.txt");
 
-						int RemoteIniIndex = TargetDesc.AdditionalArguments.FindIndex(x => x.StartsWith("-remoteini=", StringComparison.OrdinalIgnoreCase));
-						string? RemoteIni = RemoteIniIndex == -1 ? null : new string(TargetDesc.AdditionalArguments[RemoteIniIndex].Substring(11));
-						RemoteMac RemoteMac = new(TargetDesc.ProjectFile, Logger, RemoteIni);
-						if (!RemoteMac.Build(TargetDesc, RemoteLogFile, bSkipPreBuildTargets, Logger))
+						int remoteIniIndex = targetDesc.AdditionalArguments.FindIndex(x => x.StartsWith("-remoteini=", StringComparison.OrdinalIgnoreCase));
+						string? remoteIni = remoteIniIndex == -1 ? null : new string(targetDesc.AdditionalArguments[remoteIniIndex].Substring(11));
+						RemoteMac remoteMac = new(targetDesc.ProjectFile, Logger, remoteIni);
+						if (!remoteMac.Build(targetDesc, remoteLogFile, bSkipPreBuildTargets, Logger))
 						{
 							return (int)CompilationResult.Unknown;
 						}
 
-						TargetDescriptors.RemoveAt(Idx--);
+						targetDescriptors.RemoveAt(idx--);
 					}
 				}
 
 				// Handle local builds
-				if (TargetDescriptors.Count > 0)
+				if (targetDescriptors.Count > 0)
 				{
 					// Get a set of all the project directories
-					HashSet<DirectoryReference> ProjectDirs = [];
-					foreach (TargetDescriptor TargetDesc in TargetDescriptors)
+					HashSet<DirectoryReference> projectDirs = [];
+					foreach (TargetDescriptor targetDesc in targetDescriptors)
 					{
-						if (TargetDesc.ProjectFile != null)
+						if (targetDesc.ProjectFile != null)
 						{
-							DirectoryReference ProjectDirectory = TargetDesc.ProjectFile.Directory;
-							Task task = FileMetadataPrefetch.QueueProjectDirectory(ProjectDirectory);
-							ProjectDirs.Add(ProjectDirectory);
+							DirectoryReference projectDirectory = targetDesc.ProjectFile.Directory;
+							Task task = FileMetadataPrefetch.QueueProjectDirectory(projectDirectory);
+							projectDirs.Add(projectDirectory);
 						}
 
 						// print out SDK info for only the platforms that are being compiled
-						UEBuildPlatformSDK.GetSDKForPlatform(TargetDesc.Platform.ToString())?.PrintSDKInfoAndReturnValidity();
+						UEBuildPlatformSDK.GetSDKForPlatform(targetDesc.Platform.ToString())?.PrintSDKInfoAndReturnValidity();
 					}
 
 					// Get all the build options
-					BuildOptions Options = BuildOptions.None;
+					BuildOptions options = BuildOptions.None;
 					if (bSkipBuild)
 					{
-						Options |= BuildOptions.SkipBuild;
+						options |= BuildOptions.SkipBuild;
 					}
 					if (bXGEExport)
 					{
-						Options |= BuildOptions.XGEExport;
+						options |= BuildOptions.XGEExport;
 					}
 					if (bNoEngineChanges)
 					{
-						Options |= BuildOptions.NoEngineChanges;
+						options |= BuildOptions.NoEngineChanges;
 					}
 
 					// Create the working set provider per group.
-					using (ISourceFileWorkingSet WorkingSet = SourceFileWorkingSet.Create(Unreal.RootDirectory, ProjectDirs, Logger))
+					using (ISourceFileWorkingSet workingSet = SourceFileWorkingSet.Create(Unreal.RootDirectory, projectDirs, Logger))
 					{
-						List<List<(TargetDescriptor, TargetMakefile)>> targetsPasses = CreateMakefiles(BuildConfiguration, TargetDescriptors, WorkingSet, Logger, true, false, tasks, cppDependencyCache, fileHashCache);
+						List<List<(TargetDescriptor, TargetMakefile)>> targetsPasses = CreateMakefiles(buildConfiguration, targetDescriptors, workingSet, Logger, true, false, tasks, cppDependencyCache, fileHashCache);
 						if (fileHashCache.HasErrors)
 						{
 							throw new BuildException("FileHashCache had errors");
@@ -250,10 +250,10 @@ namespace UnrealBuildTool
 							if (usedExecutor)
 							{
 								executor?.Dispose();
-								executor = ExecutorFactory.Instance.PrecreateExecutor(BuildConfiguration, TargetDescriptors, Logger);
+								executor = ExecutorFactory.Instance.PrecreateExecutor(buildConfiguration, targetDescriptors, Logger);
 							}
 
-							await BuildAsync(pass, BuildConfiguration, Options, WriteOutdatedActionsFile, cppDependencyCache, Logger, ActionTypeFilter, executor);
+							await BuildAsync(pass, buildConfiguration, options, WriteOutdatedActionsFile, cppDependencyCache, Logger, ActionTypeFilter, executor);
 							usedExecutor = true;
 						}
 					}
@@ -282,127 +282,127 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Creates scripts for executing the init scripts (only supported on project descriptors)
 		/// </summary>
-		/// <param name="TargetDescriptor">The current target</param>
+		/// <param name="targetDescriptor">The current target</param>
 		/// <returns>List of created script files</returns>
-		public static FileReference[] CreateInitScripts(TargetDescriptor TargetDescriptor)
+		public static FileReference[] CreateInitScripts(TargetDescriptor targetDescriptor)
 		{
-			if (TargetDescriptor.ProjectFile == null)
+			if (targetDescriptor.ProjectFile == null)
 			{
 				return [];
 			}
 
-			ProjectDescriptor ProjectDescriptor = ProjectDescriptor.FromFile(TargetDescriptor.ProjectFile);
-			List<string[]> InitCommandBatches = [];
+			ProjectDescriptor projectDescriptor = ProjectDescriptor.FromFile(targetDescriptor.ProjectFile);
+			List<string[]> initCommandBatches = [];
 
-			if (ProjectDescriptor != null && ProjectDescriptor.InitSteps != null)
+			if (projectDescriptor != null && projectDescriptor.InitSteps != null)
 			{
-				if (ProjectDescriptor.InitSteps.TryGetCommands(BuildHostPlatform.Current.Platform, out string[]? Commands))
+				if (projectDescriptor.InitSteps.TryGetCommands(BuildHostPlatform.Current.Platform, out string[]? commands))
 				{
-					InitCommandBatches.Add(Commands);
+					initCommandBatches.Add(commands);
 				}
 			}
 
-			if (InitCommandBatches.Count == 0)
+			if (initCommandBatches.Count == 0)
 			{
 				return [];
 			}
 
-			DirectoryReference ProjectDirectory = DirectoryReference.FromFile(TargetDescriptor.ProjectFile);
-			string PlatformIntermediateFolder = UEBuildTarget.GetPlatformIntermediateFolder(TargetDescriptor.Platform, TargetDescriptor.Architectures, false);
+			DirectoryReference projectDirectory = DirectoryReference.FromFile(targetDescriptor.ProjectFile);
+			string platformIntermediateFolder = UEBuildTarget.GetPlatformIntermediateFolder(targetDescriptor.Platform, targetDescriptor.Architectures, false);
 
-			DirectoryReference ProjectIntermediateDirectory = DirectoryReference.Combine(ProjectDirectory, PlatformIntermediateFolder, TargetDescriptor.Name, TargetDescriptor.Configuration.ToString());
+			DirectoryReference projectIntermediateDirectory = DirectoryReference.Combine(projectDirectory, platformIntermediateFolder, targetDescriptor.Name, targetDescriptor.Configuration.ToString());
 
-			return WriteInitScripts(TargetDescriptor, ProjectIntermediateDirectory, "Init", InitCommandBatches);
+			return WriteInitScripts(targetDescriptor, projectIntermediateDirectory, "Init", initCommandBatches);
 		}
 
 		/// <summary>
 		/// Write scripts containing the custom build steps for the host platform
 		/// </summary>
-		/// <param name="TargetDescriptor">The current target</param>
-		/// <param name="Directory">The output directory for the scripts</param>
-		/// <param name="FilePrefix">Bare prefix for all the created script files</param>
-		/// <param name="CommandBatches">List of custom build steps</param>
+		/// <param name="targetDescriptor">The current target</param>
+		/// <param name="directory">The output directory for the scripts</param>
+		/// <param name="filePrefix">Bare prefix for all the created script files</param>
+		/// <param name="commandBatches">List of custom build steps</param>
 		/// <returns>List of created script files</returns>
-		private static FileReference[] WriteInitScripts(TargetDescriptor TargetDescriptor, DirectoryReference Directory, string FilePrefix, List<string[]> CommandBatches)
+		private static FileReference[] WriteInitScripts(TargetDescriptor targetDescriptor, DirectoryReference directory, string filePrefix, List<string[]> commandBatches)
 		{
-			List<FileReference> ScriptFiles = [];
-			foreach (string[] CommandBatch in CommandBatches)
+			List<FileReference> scriptFiles = [];
+			foreach (string[] commandBatch in commandBatches)
 			{
 				// Find all the standard variables
-				Dictionary<string, string> Variables = GetTargetVariables(TargetDescriptor);
+				Dictionary<string, string> variables = GetTargetVariables(targetDescriptor);
 
 				// Get the output path to the script
-				string ScriptExtension = OperatingSystem.IsWindows() ? ".bat" : ".sh";
-				FileReference ScriptFile = FileReference.Combine(Directory, String.Format("{0}-{1}{2}", FilePrefix, ScriptFiles.Count + 1, ScriptExtension));
+				string scriptExtension = OperatingSystem.IsWindows() ? ".bat" : ".sh";
+				FileReference scriptFile = FileReference.Combine(directory, String.Format("{0}-{1}{2}", filePrefix, scriptFiles.Count + 1, scriptExtension));
 
 				// Write it to disk
-				List<string> Contents = [];
+				List<string> contents = [];
 				if (OperatingSystem.IsWindows())
 				{
-					Contents.Insert(0, "@echo off");
+					contents.Insert(0, "@echo off");
 				}
-				foreach (string Command in CommandBatch)
+				foreach (string command in commandBatch)
 				{
-					Contents.Add(Utils.ExpandVariables(Command, Variables));
+					contents.Add(Utils.ExpandVariables(command, variables));
 				}
-				if (!DirectoryReference.Exists(ScriptFile.Directory))
+				if (!DirectoryReference.Exists(scriptFile.Directory))
 				{
-					DirectoryReference.CreateDirectory(ScriptFile.Directory);
+					DirectoryReference.CreateDirectory(scriptFile.Directory);
 				}
-				FileReference.WriteAllLines(ScriptFile, Contents);
+				FileReference.WriteAllLines(scriptFile, contents);
 
 				// Add the output file to the list of generated scripts
-				ScriptFiles.Add(ScriptFile);
+				scriptFiles.Add(scriptFile);
 			}
-			return [.. ScriptFiles];
+			return [.. scriptFiles];
 		}
 
 		/// <summary>
 		/// Gets a list of variables that can be expanded in paths referenced by this target
 		/// </summary>
-		/// <param name="TargetDescriptor">The current target</param>
+		/// <param name="targetDescriptor">The current target</param>
 		/// <returns>Map of variable names to values</returns>
-		private static Dictionary<string, string> GetTargetVariables(TargetDescriptor TargetDescriptor)
+		private static Dictionary<string, string> GetTargetVariables(TargetDescriptor targetDescriptor)
 		{
-			Dictionary<string, string> Variables = [];
-			Variables.Add("RootDir", Unreal.RootDirectory.FullName);
-			Variables.Add("EngineDir", Unreal.EngineDirectory.FullName);
-			Variables.Add("TargetName", TargetDescriptor.Name);
-			Variables.Add("TargetPlatform", TargetDescriptor.Platform.ToString());
-			Variables.Add("TargetConfiguration", TargetDescriptor.Configuration.ToString());
-			if (TargetDescriptor.ProjectFile != null)
+			Dictionary<string, string> variables = [];
+			variables.Add("RootDir", Unreal.RootDirectory.FullName);
+			variables.Add("EngineDir", Unreal.EngineDirectory.FullName);
+			variables.Add("TargetName", targetDescriptor.Name);
+			variables.Add("TargetPlatform", targetDescriptor.Platform.ToString());
+			variables.Add("TargetConfiguration", targetDescriptor.Configuration.ToString());
+			if (targetDescriptor.ProjectFile != null)
 			{
-				Variables.Add("ProjectDir", TargetDescriptor.ProjectFile.Directory.FullName);
-				Variables.Add("ProjectFile", TargetDescriptor.ProjectFile.FullName);
+				variables.Add("ProjectDir", targetDescriptor.ProjectFile.Directory.FullName);
+				variables.Add("ProjectFile", targetDescriptor.ProjectFile.FullName);
 			}
-			if (BuildVersion.TryRead(BuildVersion.GetDefaultFileName(), out BuildVersion? Version))
+			if (BuildVersion.TryRead(BuildVersion.GetDefaultFileName(), out BuildVersion? version))
 			{
-				Variables.Add("EngineVersion", String.Format("{0}.{1}.{2}", Version.MajorVersion, Version.MinorVersion, Version.PatchVersion));
+				variables.Add("EngineVersion", String.Format("{0}.{1}.{2}", version.MajorVersion, version.MinorVersion, version.PatchVersion));
 			}
-			return Variables;
+			return variables;
 		}
 
 		/// <summary>
 		/// Build a list of targets
 		/// </summary>
-		/// <param name="TargetDescriptors">Target descriptors</param>
-		/// <param name="BuildConfiguration">Current build configuration</param>
-		/// <param name="WorkingSet">The source file working set</param>
-		/// <param name="Options">Additional options for the build</param>
-		/// <param name="WriteOutdatedActionsFile">Files to write the list of outdated actions to (rather than building them)</param>
+		/// <param name="targetDescriptors">Target descriptors</param>
+		/// <param name="buildConfiguration">Current build configuration</param>
+		/// <param name="workingSet">The source file working set</param>
+		/// <param name="options">Additional options for the build</param>
+		/// <param name="writeOutdatedActionsFile">Files to write the list of outdated actions to (rather than building them)</param>
 		/// <param name="cppDependencyCache"></param>
-		/// <param name="Logger">Logger for output</param>
-		/// <param name="ActionTypeFilter">If specified, only actions of this type will be run</param>
+		/// <param name="logger">Logger for output</param>
+		/// <param name="actionTypeFilter">If specified, only actions of this type will be run</param>
 		/// <returns>Result from the compilation</returns>
-		public static async Task BuildAsync(List<TargetDescriptor> TargetDescriptors, BuildConfiguration BuildConfiguration, ISourceFileWorkingSet WorkingSet, BuildOptions Options, FileReference? WriteOutdatedActionsFile, CppDependencyCache cppDependencyCache, ILogger Logger, string? ActionTypeFilter = null)
+		public static async Task BuildAsync(List<TargetDescriptor> targetDescriptors, BuildConfiguration buildConfiguration, ISourceFileWorkingSet workingSet, BuildOptions options, FileReference? writeOutdatedActionsFile, CppDependencyCache cppDependencyCache, ILogger logger, string? actionTypeFilter = null)
 		{
 			List<Task> tasks = [];
 			try
 			{
-				List<List<(TargetDescriptor, TargetMakefile)>> targetsPasses = CreateMakefiles(BuildConfiguration, TargetDescriptors, WorkingSet, Logger, true, true, tasks, cppDependencyCache, new(false, true));
+				List<List<(TargetDescriptor, TargetMakefile)>> targetsPasses = CreateMakefiles(buildConfiguration, targetDescriptors, workingSet, logger, true, true, tasks, cppDependencyCache, new(false, true));
 				foreach (List<(TargetDescriptor, TargetMakefile)> targets in targetsPasses)
 				{
-					await BuildAsync(targets, BuildConfiguration, Options, WriteOutdatedActionsFile, cppDependencyCache, Logger, ActionTypeFilter, null);
+					await BuildAsync(targets, buildConfiguration, options, writeOutdatedActionsFile, cppDependencyCache, logger, actionTypeFilter, null);
 				}
 			}
 			finally
@@ -414,103 +414,103 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Build a list of targets with a given set of makefiles.
 		/// </summary>
-		/// <param name="Targets">Targets</param>
-		/// <param name="BuildConfiguration">Current build configuration</param>
-		/// <param name="Options">Additional options for the build</param>
-		/// <param name="WriteOutdatedActionsFile">Files to write the list of outdated actions to (rather than building them)</param>
-		/// <param name="Logger">Logger for output</param>
-		/// <param name="ActionTypeFilter">If specified, only actions of this type will be run</param>
+		/// <param name="targets">Targets</param>
+		/// <param name="buildConfiguration">Current build configuration</param>
+		/// <param name="options">Additional options for the build</param>
+		/// <param name="writeOutdatedActionsFile">Files to write the list of outdated actions to (rather than building them)</param>
+		/// <param name="logger">Logger for output</param>
+		/// <param name="actionTypeFilter">If specified, only actions of this type will be run</param>
 		/// <param name="cppDependencyCache"></param>
 		/// <param name="executor"></param>
 		/// <returns>Result from the compilation</returns>
-		internal static async Task BuildAsync(List<(TargetDescriptor Descriptor, TargetMakefile Makefile)> Targets, BuildConfiguration BuildConfiguration, BuildOptions Options, FileReference? WriteOutdatedActionsFile, CppDependencyCache cppDependencyCache, ILogger Logger, string? ActionTypeFilter = null, ActionExecutor? executor = null)
+		internal static async Task BuildAsync(List<(TargetDescriptor Descriptor, TargetMakefile Makefile)> targets, BuildConfiguration buildConfiguration, BuildOptions options, FileReference? writeOutdatedActionsFile, CppDependencyCache cppDependencyCache, ILogger logger, string? actionTypeFilter = null, ActionExecutor? executor = null)
 		{
-			List<TargetDescriptor> TargetDescriptors = [.. Targets.Select(T => T.Descriptor)];
-			TargetMakefile[] Makefiles = [.. Targets.Select(T => T.Makefile)];
+			List<TargetDescriptor> targetDescriptors = [.. targets.Select(t => t.Descriptor)];
+			TargetMakefile[] makefiles = [.. targets.Select(t => t.Makefile)];
 
 			// Execute the build
-			if ((Options & BuildOptions.SkipBuild) == 0)
+			if ((options & BuildOptions.SkipBuild) == 0)
 			{
 				// Create the C++ dependency cache
-				for (int TargetIdx = 0; TargetIdx < Targets.Count; TargetIdx++)
+				for (int targetIdx = 0; targetIdx < targets.Count; targetIdx++)
 				{
-					cppDependencyCache.Mount(Targets[TargetIdx].Descriptor, Makefiles[TargetIdx].TargetType, Logger);
+					cppDependencyCache.Mount(targets[targetIdx].Descriptor, makefiles[targetIdx].TargetType, logger);
 				}
 
-				using TelemetrySpan ActionGraphTimer = UbtTracer.StartActiveSpan($"Preparing ActionGraph");
+				using TelemetrySpan actionGraphTimer = UbtTracer.StartActiveSpan($"Preparing ActionGraph");
 				// Make sure that none of the actions conflict with any other (producing output files differently, etc...)
 				using (UbtTracer.StartActiveSpan("ActionGraph.CheckForConflicts"))
 				{
 					// TODO: Skipping conflicts for WriteMetadata is a hack to maintain parity with the BuildGraph executor which allowed
 					// exporting mulitple conflicing WriteMetadata actions.
 					// This is technically buggy behavior and should be properly fixed in UEBuildTarget.cs
-					IEnumerable<IExternalAction> CheckActions = Targets.Select(T => T.Makefile).SelectMany(x => x.Actions).Where(x => !x.IgnoreConflicts());
-					ActionGraph.CheckForConflicts(CheckActions, Logger);
+					IEnumerable<IExternalAction> checkActions = targets.Select(t => t.Makefile).SelectMany(x => x.Actions).Where(x => !x.IgnoreConflicts());
+					ActionGraph.CheckForConflicts(checkActions, logger);
 				}
 
 				// Check we don't exceed the nominal max path length
 				using (UbtTracer.StartActiveSpan("ActionGraph.CheckPathLengths"))
 				{
-					ActionGraph.CheckPathLengths(BuildConfiguration, Targets.Select(T => T.Makefile).SelectMany(x => x.Actions), Logger);
+					ActionGraph.CheckPathLengths(buildConfiguration, targets.Select(t => t.Makefile).SelectMany(x => x.Actions), logger);
 				}
 
-				HashSet<FileItem> MergedOutputItems = [];
+				HashSet<FileItem> mergedOutputItems = [];
 
 				// Create a QueuedAction instance for each action in the makefiles
-				List<LinkedAction>[] QueuedActions = new List<LinkedAction>[Targets.Count];
-				for (int Idx = 0; Idx < Targets.Count; Idx++)
+				List<LinkedAction>[] queuedActions = new List<LinkedAction>[targets.Count];
+				for (int idx = 0; idx < targets.Count; idx++)
 				{
-					TargetDescriptor TargetDescriptor = Targets[Idx].Descriptor;
-					TargetMakefile Makefile = Targets[Idx].Makefile;
+					TargetDescriptor targetDescriptor = targets[idx].Descriptor;
+					TargetMakefile makefile = targets[idx].Makefile;
 
-					QueuedActions[Idx] = Makefile.Actions.ConvertAll(x => new LinkedAction(x, TargetDescriptor));
+					queuedActions[idx] = makefile.Actions.ConvertAll(x => new LinkedAction(x, targetDescriptor));
 
-					(ImmutableArray<FileItem> ProducedItems, ImmutableArray<LinkedAction> ProducedActions) =
-						HandleSpecificFileActions(BuildConfiguration,  TargetDescriptor, Makefile, QueuedActions[Idx], Logger);
-					QueuedActions[Idx].AddRange(ProducedActions);
-					MergedOutputItems.UnionWith(ProducedItems);
+					(ImmutableArray<FileItem> producedItems, ImmutableArray<LinkedAction> producedActions) =
+						HandleSpecificFileActions(buildConfiguration,  targetDescriptor, makefile, queuedActions[idx], logger);
+					queuedActions[idx].AddRange(producedActions);
+					mergedOutputItems.UnionWith(producedItems);
 				}
 
 				// Clean up any previous hot reload runs, and reapply the current state if it's already active
-				Dictionary<FileReference, FileReference>? InitialPatchedOldLocationToNewLocation = null;
-				for (int TargetIdx = 0; TargetIdx < Targets.Count; TargetIdx++)
+				Dictionary<FileReference, FileReference>? initialPatchedOldLocationToNewLocation = null;
+				for (int targetIdx = 0; targetIdx < targets.Count; targetIdx++)
 				{
-					InitialPatchedOldLocationToNewLocation = HotReload.Setup(Targets[TargetIdx].Descriptor, Targets[TargetIdx].Makefile, QueuedActions[TargetIdx], BuildConfiguration, Logger);
+					initialPatchedOldLocationToNewLocation = HotReload.Setup(targets[targetIdx].Descriptor, targets[targetIdx].Makefile, queuedActions[targetIdx], buildConfiguration, logger);
 				}
 
 				// Merge the action graphs together
-				List<LinkedAction> MergedActions;
-				if (TargetDescriptors.Count == 1)
+				List<LinkedAction> mergedActions;
+				if (targetDescriptors.Count == 1)
 				{
-					MergedActions = QueuedActions[0];
+					mergedActions = queuedActions[0];
 				}
 				else
 				{
-					MergedActions = MergeActionGraphs(TargetDescriptors, QueuedActions);
+					mergedActions = MergeActionGraphs(targetDescriptors, queuedActions);
 				}
 
 				// Gather all the prerequisite actions that are part of the targets
-				for (int TargetIdx = 0; TargetIdx < TargetDescriptors.Count; TargetIdx++)
+				for (int targetIdx = 0; targetIdx < targetDescriptors.Count; targetIdx++)
 				{
-					GatherOutputItems(TargetDescriptors[TargetIdx], Makefiles[TargetIdx], MergedOutputItems);
+					GatherOutputItems(targetDescriptors[targetIdx], makefiles[targetIdx], mergedOutputItems);
 				}
 
 				// Link all the actions together (No need sorting, we'll do that later again)
-				ActionGraph.Link(MergedActions, Logger, Sort: false);
+				ActionGraph.Link(mergedActions, logger, sort: false);
 
 				// Get all the actions that are prerequisites for these targets. This forms the list of actions that we want executed.
-				List<LinkedAction> PrerequisiteActions = ActionGraph.GatherPrerequisiteActions(MergedActions, MergedOutputItems);
+				List<LinkedAction> prerequisiteActions = ActionGraph.GatherPrerequisiteActions(mergedActions, mergedOutputItems);
 
 				// Create the action history
-				ActionHistory History = new();
-				for (int TargetIdx = 0; TargetIdx < TargetDescriptors.Count; TargetIdx++)
+				ActionHistory history = new();
+				for (int targetIdx = 0; targetIdx < targetDescriptors.Count; targetIdx++)
 				{
 					using (UbtTracer.StartActiveSpan("Reading action history"))
 					{
-						TargetDescriptor TargetDescriptor = TargetDescriptors[TargetIdx];
-						if (TargetDescriptor.ProjectFile != null)
+						TargetDescriptor targetDescriptor = targetDescriptors[targetIdx];
+						if (targetDescriptor.ProjectFile != null)
 						{
-							History.Mount(TargetDescriptor.ProjectFile.Directory);
+							history.Mount(targetDescriptor.ProjectFile.Directory);
 						}
 					}
 				}
@@ -519,336 +519,336 @@ namespace UnrealBuildTool
 				cppDependencyCache.WaitAsync();
 
 				// Pre-process module interfaces to generate dependency files
-				List<LinkedAction> ModuleDependencyActions = [.. PrerequisiteActions.Where(x => x.ActionType == ActionType.GatherModuleDependencies)];
-				if (ModuleDependencyActions.Count > 0)
+				List<LinkedAction> moduleDependencyActions = [.. prerequisiteActions.Where(x => x.ActionType == ActionType.GatherModuleDependencies)];
+				if (moduleDependencyActions.Count > 0)
 				{
-					ConcurrentDictionary<LinkedAction, bool> PreprocessActionToOutdatedFlag = new();
-					ActionGraph.GatherAllOutdatedActions(ModuleDependencyActions, History, PreprocessActionToOutdatedFlag, cppDependencyCache, BuildConfiguration.IgnoreOutdatedImportLibraries, Logger);
+					ConcurrentDictionary<LinkedAction, bool> preprocessActionToOutdatedFlag = new();
+					ActionGraph.GatherAllOutdatedActions(moduleDependencyActions, history, preprocessActionToOutdatedFlag, cppDependencyCache, buildConfiguration.IgnoreOutdatedImportLibraries, logger);
 
-					List<LinkedAction> PreprocessActions = [.. PreprocessActionToOutdatedFlag.Where(x => x.Value).Select(x => x.Key)];
-					if (PreprocessActions.Count > 0)
+					List<LinkedAction> preprocessActions = [.. preprocessActionToOutdatedFlag.Where(x => x.Value).Select(x => x.Key)];
+					if (preprocessActions.Count > 0)
 					{
-						Logger.LogInformation("Updating module dependencies...");
-						await ActionGraph.ExecuteActionsAsync(BuildConfiguration, PreprocessActions, TargetDescriptors, Logger, null);
+						logger.LogInformation("Updating module dependencies...");
+						await ActionGraph.ExecuteActionsAsync(buildConfiguration, preprocessActions, targetDescriptors, logger, null);
 
-						foreach (FileItem ProducedItem in PreprocessActions.SelectMany(x => x.ProducedItems))
+						foreach (FileItem producedItem in preprocessActions.SelectMany(x => x.ProducedItems))
 						{
-							ProducedItem.ResetCachedInfo();
+							producedItem.ResetCachedInfo();
 						}
 					}
 				}
 
 				// Figure out which actions need to be built
-				ConcurrentDictionary<LinkedAction, bool> ActionToOutdatedFlag = new();
-				for (int TargetIdx = 0; TargetIdx < TargetDescriptors.Count; TargetIdx++)
+				ConcurrentDictionary<LinkedAction, bool> actionToOutdatedFlag = new();
+				for (int targetIdx = 0; targetIdx < targetDescriptors.Count; targetIdx++)
 				{
-					TargetDescriptor TargetDescriptor = TargetDescriptors[TargetIdx];
+					TargetDescriptor targetDescriptor = targetDescriptors[targetIdx];
 
 					// Update the module dependencies
-					Dictionary<string, FileItem> ModuleOutputs = new(StringComparer.Ordinal);
-					if (ModuleDependencyActions.Count > 0)
+					Dictionary<string, FileItem> moduleOutputs = new(StringComparer.Ordinal);
+					if (moduleDependencyActions.Count > 0)
 					{
-						Dictionary<FileItem, List<string>> ModuleImports = [];
+						Dictionary<FileItem, List<string>> moduleImports = [];
 
-						List<FileItem> CompiledModuleInterfaces = [];
-						foreach (LinkedAction ModuleDependencyAction in ModuleDependencyActions)
+						List<FileItem> compiledModuleInterfaces = [];
+						foreach (LinkedAction moduleDependencyAction in moduleDependencyActions)
 						{
-							ICppCompileAction? CppModulesAction = ModuleDependencyAction.Inner as ICppCompileAction;
-							if (CppModulesAction != null && CppModulesAction.CompiledModuleInterfaceFile != null)
+							ICppCompileAction? cppModulesAction = moduleDependencyAction.Inner as ICppCompileAction;
+							if (cppModulesAction != null && cppModulesAction.CompiledModuleInterfaceFile != null)
 							{
-								string? ProducedModule;
-								if (cppDependencyCache.TryGetProducedModule(ModuleDependencyAction.DependencyListFile!, Logger, out ProducedModule))
+								string? producedModule;
+								if (cppDependencyCache.TryGetProducedModule(moduleDependencyAction.DependencyListFile!, logger, out producedModule))
 								{
-									ModuleOutputs[ProducedModule] = CppModulesAction.CompiledModuleInterfaceFile;
+									moduleOutputs[producedModule] = cppModulesAction.CompiledModuleInterfaceFile;
 								}
 
-								List<(string Name, string BMI)>? ImportedModules;
-								if (cppDependencyCache.TryGetImportedModules(ModuleDependencyAction.DependencyListFile!, Logger, out ImportedModules))
+								List<(string Name, string BMI)>? importedModules;
+								if (cppDependencyCache.TryGetImportedModules(moduleDependencyAction.DependencyListFile!, logger, out importedModules))
 								{
-									ModuleImports[CppModulesAction.CompiledModuleInterfaceFile] = [.. ImportedModules.Select(x => x.Name)];
+									moduleImports[cppModulesAction.CompiledModuleInterfaceFile] = [.. importedModules.Select(x => x.Name)];
 								}
 
-								CompiledModuleInterfaces.Add(CppModulesAction.CompiledModuleInterfaceFile);
+								compiledModuleInterfaces.Add(cppModulesAction.CompiledModuleInterfaceFile);
 							}
 						}
 
-						Dictionary<FileItem, string> ModuleInputs = ModuleOutputs.ToDictionary(x => x.Value, x => x.Key);
-						foreach (LinkedAction PrerequisiteAction in PrerequisiteActions)
+						Dictionary<FileItem, string> moduleInputs = moduleOutputs.ToDictionary(x => x.Value, x => x.Key);
+						foreach (LinkedAction prerequisiteAction in prerequisiteActions)
 						{
-							if (PrerequisiteAction.ActionType == ActionType.CompileModuleInterface)
+							if (prerequisiteAction.ActionType == ActionType.CompileModuleInterface)
 							{
-								ICppCompileAction CppModulesAction = (ICppCompileAction)PrerequisiteAction.Inner;
+								ICppCompileAction cppModulesAction = (ICppCompileAction)prerequisiteAction.Inner;
 
-								List<string>? ImportedModules;
-								if (ModuleImports.TryGetValue(CppModulesAction.CompiledModuleInterfaceFile!, out ImportedModules))
+								List<string>? importedModules;
+								if (moduleImports.TryGetValue(cppModulesAction.CompiledModuleInterfaceFile!, out importedModules))
 								{
-									foreach (string ImportedModule in ImportedModules)
+									foreach (string importedModule in importedModules)
 									{
-										FileItem? ModuleOutput;
-										if (ModuleOutputs.TryGetValue(ImportedModule, out ModuleOutput))
+										FileItem? moduleOutput;
+										if (moduleOutputs.TryGetValue(importedModule, out moduleOutput))
 										{
-											Action NewAction = new(PrerequisiteAction.Inner);
-											NewAction.PrerequisiteItems.Add(ModuleOutput);
-											NewAction.CommandArguments += String.Format(" /reference \"{0}={1}\"", ImportedModule, ModuleOutput.FullName);
-											PrerequisiteAction.Inner = NewAction;
+											Action newAction = new(prerequisiteAction.Inner);
+											newAction.PrerequisiteItems.Add(moduleOutput);
+											newAction.CommandArguments += String.Format(" /reference \"{0}={1}\"", importedModule, moduleOutput.FullName);
+											prerequisiteAction.Inner = newAction;
 										}
 										else
 										{
-											throw new BuildException("Unable to find interface for module '{0}'", ImportedModule);
+											throw new BuildException("Unable to find interface for module '{0}'", importedModule);
 										}
 									}
 								}
 							}
-							else if (PrerequisiteAction.ActionType == ActionType.Compile)
+							else if (prerequisiteAction.ActionType == ActionType.Compile)
 							{
-								foreach (FileItem PrerequisiteItem in PrerequisiteAction.PrerequisiteItems)
+								foreach (FileItem prerequisiteItem in prerequisiteAction.PrerequisiteItems)
 								{
-									string? ModuleName;
-									if (ModuleInputs.TryGetValue(PrerequisiteItem, out ModuleName))
+									string? moduleName;
+									if (moduleInputs.TryGetValue(prerequisiteItem, out moduleName))
 									{
-										Action NewAction = new(PrerequisiteAction.Inner);
-										NewAction.CommandArguments += String.Format(" /reference \"{0}={1}\"", ModuleName, PrerequisiteItem.AbsolutePath);
-										PrerequisiteAction.Inner = NewAction;
+										Action newAction = new(prerequisiteAction.Inner);
+										newAction.CommandArguments += String.Format(" /reference \"{0}={1}\"", moduleName, prerequisiteItem.AbsolutePath);
+										prerequisiteAction.Inner = newAction;
 									}
 								}
 							}
 							else
 							{
-								if (PrerequisiteAction.ActionType != ActionType.GatherModuleDependencies)
+								if (prerequisiteAction.ActionType != ActionType.GatherModuleDependencies)
 								{
-									Action NewAction = new(PrerequisiteAction.Inner);
-									NewAction.PrerequisiteItems.UnionWith(CompiledModuleInterfaces);
-									PrerequisiteAction.Inner = NewAction;
+									Action newAction = new(prerequisiteAction.Inner);
+									newAction.PrerequisiteItems.UnionWith(compiledModuleInterfaces);
+									prerequisiteAction.Inner = newAction;
 								}
 							}
 						}
 					}
 
 					// Plan the actions to execute for the build. For single file compiles, always rebuild the source file regardless of whether it's out of date.
-					ActionGraph.GatherAllOutdatedActions(PrerequisiteActions, History, ActionToOutdatedFlag, cppDependencyCache, BuildConfiguration.IgnoreOutdatedImportLibraries, Logger);
+					ActionGraph.GatherAllOutdatedActions(prerequisiteActions, history, actionToOutdatedFlag, cppDependencyCache, buildConfiguration.IgnoreOutdatedImportLibraries, logger);
 				}
 
 				// Link the action graph again to sort it
-				List<LinkedAction> MergedActionsToExecute = [.. ActionToOutdatedFlag.Where(x => x.Value).Select(x => x.Key)];
+				List<LinkedAction> mergedActionsToExecute = [.. actionToOutdatedFlag.Where(x => x.Value).Select(x => x.Key)];
 
 				// if we want to only run one type of action, filter it now
-				if (ActionTypeFilter != null)
+				if (actionTypeFilter != null)
 				{
-					ActionType Filter;
-					if (Enum.TryParse<ActionType>(ActionTypeFilter, out Filter))
+					ActionType filter;
+					if (Enum.TryParse<ActionType>(actionTypeFilter, out filter))
 					{
-						MergedActionsToExecute = [.. MergedActionsToExecute.Where(x => x.ActionType == Filter)];
+						mergedActionsToExecute = [.. mergedActionsToExecute.Where(x => x.ActionType == filter)];
 					}
 					else
 					{
-						throw new BuildException($"Unknown ActionType for ActionTypeFilter: {ActionTypeFilter}");
+						throw new BuildException($"Unknown ActionType for ActionTypeFilter: {actionTypeFilter}");
 					}
 				}
 
-				ActionGraph.Link(MergedActionsToExecute, Logger);
+				ActionGraph.Link(mergedActionsToExecute, logger);
 
 				// Allow hot reload to override the actions
-				int HotReloadTargetIdx = -1;
-				for (int Idx = 0; Idx < TargetDescriptors.Count; Idx++)
+				int hotReloadTargetIdx = -1;
+				for (int idx = 0; idx < targetDescriptors.Count; idx++)
 				{
-					if (TargetDescriptors[Idx].HotReloadMode != HotReloadMode.Disabled)
+					if (targetDescriptors[idx].HotReloadMode != HotReloadMode.Disabled)
 					{
-						if (HotReloadTargetIdx != -1)
+						if (hotReloadTargetIdx != -1)
 						{
 							throw new BuildException("Unable to perform hot reload with multiple targets.");
 						}
 						else
 						{
-							MergedActionsToExecute = HotReload.PatchActionsForTarget(BuildConfiguration, TargetDescriptors[Idx], Makefiles[Idx], PrerequisiteActions, MergedActionsToExecute, InitialPatchedOldLocationToNewLocation, Logger);
+							mergedActionsToExecute = HotReload.PatchActionsForTarget(buildConfiguration, targetDescriptors[idx], makefiles[idx], prerequisiteActions, mergedActionsToExecute, initialPatchedOldLocationToNewLocation, logger);
 						}
-						HotReloadTargetIdx = Idx;
+						hotReloadTargetIdx = idx;
 					}
-					else if (MergedActionsToExecute.Count > 0)
+					else if (mergedActionsToExecute.Count > 0)
 					{
-						HotReload.CheckForLiveCodingSessionActive(TargetDescriptors[Idx], Makefiles[Idx], BuildConfiguration, Logger);
+						HotReload.CheckForLiveCodingSessionActive(targetDescriptors[idx], makefiles[idx], buildConfiguration, logger);
 					}
 				}
 
-				if (HotReloadTargetIdx != -1)
+				if (hotReloadTargetIdx != -1)
 				{
-					Logger.LogDebug("Re-evaluating action graph");
+					logger.LogDebug("Re-evaluating action graph");
 					// Re-check the graph to remove any LiveCoding actions added by PatchActionsForTarget() that are already up to date.
-					ConcurrentDictionary<LinkedAction, bool> LiveActionToOutdatedFlag = new(Environment.ProcessorCount, MergedActionsToExecute.Count);
-					ActionGraph.GatherAllOutdatedActions(MergedActionsToExecute, History, LiveActionToOutdatedFlag, cppDependencyCache, BuildConfiguration.IgnoreOutdatedImportLibraries, Logger);
-					List<LinkedAction> LiveCodingActionsToExecute = [.. LiveActionToOutdatedFlag.Where(x => x.Value).Select(x => x.Key)];
-					ActionGraph.Link(LiveCodingActionsToExecute, Logger);
-					MergedActionsToExecute = LiveCodingActionsToExecute;
+					ConcurrentDictionary<LinkedAction, bool> liveActionToOutdatedFlag = new(Environment.ProcessorCount, mergedActionsToExecute.Count);
+					ActionGraph.GatherAllOutdatedActions(mergedActionsToExecute, history, liveActionToOutdatedFlag, cppDependencyCache, buildConfiguration.IgnoreOutdatedImportLibraries, logger);
+					List<LinkedAction> liveCodingActionsToExecute = [.. liveActionToOutdatedFlag.Where(x => x.Value).Select(x => x.Key)];
+					ActionGraph.Link(liveCodingActionsToExecute, logger);
+					mergedActionsToExecute = liveCodingActionsToExecute;
 				}
 
 				// Make sure we're not modifying any existing engine files while allowing new engine files to be created
-				if (Options.HasFlag(BuildOptions.NoEngineChanges))
+				if (options.HasFlag(BuildOptions.NoEngineChanges))
 				{
-					IEnumerable<FileItem> EngineChanges = MergedActionsToExecute.SelectMany(x => x.ProducedItems).Where(x => x.Location.IsUnderDirectory(Unreal.EngineDirectory) && x.Exists).Distinct().OrderBy(x => x.AbsolutePath);
-					if (EngineChanges.Any())
+					IEnumerable<FileItem> engineChanges = mergedActionsToExecute.SelectMany(x => x.ProducedItems).Where(x => x.Location.IsUnderDirectory(Unreal.EngineDirectory) && x.Exists).Distinct().OrderBy(x => x.AbsolutePath);
+					if (engineChanges.Any())
 					{
-						StringBuilder Result = new("Building would modify the following existing engine files:");
-						Result.AppendLine();
-						foreach (FileItem EngineChange in EngineChanges)
+						StringBuilder result = new("Building would modify the following existing engine files:");
+						result.AppendLine();
+						foreach (FileItem engineChange in engineChanges)
 						{
-							Result.AppendLine(EngineChange.FullName);
+							result.AppendLine(engineChange.FullName);
 						}
-						Result.AppendLine();
-						Result.AppendLine("Please build from an IDE instead.");
-						Logger.LogError("{Result}", Result.ToString());
+						result.AppendLine();
+						result.AppendLine("Please build from an IDE instead.");
+						logger.LogError("{Result}", result.ToString());
 						throw new CompilationResultException(CompilationResult.FailedDueToEngineChange);
 					}
 				}
 
 				// Make sure the appropriate executor is selected
-				foreach (TargetDescriptor TargetDescriptor in TargetDescriptors)
+				foreach (TargetDescriptor targetDescriptor in targetDescriptors)
 				{
-					UEBuildPlatform BuildPlatform = UEBuildPlatform.GetBuildPlatform(TargetDescriptor.Platform);
-					BuildConfiguration.AllowXGE &= BuildPlatform.CanUseXGE();
-					BuildConfiguration.AllowFASTBuild &= BuildPlatform.CanUseFASTBuild();
-					BuildConfiguration.AllowSNDBS &= BuildPlatform.CanUseSNDBS();
+					UEBuildPlatform buildPlatform = UEBuildPlatform.GetBuildPlatform(targetDescriptor.Platform);
+					buildConfiguration.AllowXGE &= buildPlatform.CanUseXGE();
+					buildConfiguration.AllowFASTBuild &= buildPlatform.CanUseFASTBuild();
+					buildConfiguration.AllowSNDBS &= buildPlatform.CanUseSNDBS();
 				}
 
 				// Delete produced items that are outdated.
-				ActionGraph.DeleteOutdatedProducedItems(MergedActionsToExecute, Logger);
+				ActionGraph.DeleteOutdatedProducedItems(mergedActionsToExecute, logger);
 
 				// Save all the action histories now that files have been removed. We have to do this after deleting produced items to ensure that any
 				// items created during the build don't have the wrong command line.
 				using (UbtTracer.StartActiveSpan($"SaveActionHistory"))
 				{
-					await History.SaveAsync();
+					await history.SaveAsync();
 				}
 
 				// Create directories for the outdated produced items.
-				ActionGraph.CreateDirectoriesForProducedItems(MergedActionsToExecute);
+				ActionGraph.CreateDirectoriesForProducedItems(mergedActionsToExecute);
 
-				ActionGraphTimer.End();
+				actionGraphTimer.End();
 
 				// Execute the actions
-				if ((Options & BuildOptions.XGEExport) != 0)
+				if ((options & BuildOptions.XGEExport) != 0)
 				{
-					OutputToolchainInfo(TargetDescriptors, Makefiles, Logger);
+					OutputToolchainInfo(targetDescriptors, makefiles, logger);
 
 					// Just export to an XML file
 					using (UbtTracer.StartActiveSpan("XGE.ExportActions()"))
 					{
-						XGE.ExportActions(MergedActionsToExecute, Logger);
+						XGE.ExportActions(mergedActionsToExecute, logger);
 					}
 				}
-				else if (WriteOutdatedActionsFile != null)
+				else if (writeOutdatedActionsFile != null)
 				{
-					OutputToolchainInfo(TargetDescriptors, Makefiles, Logger);
+					OutputToolchainInfo(targetDescriptors, makefiles, logger);
 
 					// Write actions to an output file
 					using (UbtTracer.StartActiveSpan("ActionGraph.WriteActions"))
 					{
-						ActionGraph.ExportJson(MergedActionsToExecute, WriteOutdatedActionsFile);
-						Logger.LogInformation("Exported build actions to {WriteOutdatedActionsFile}", WriteOutdatedActionsFile);
+						ActionGraph.ExportJson(mergedActionsToExecute, writeOutdatedActionsFile);
+						logger.LogInformation("Exported build actions to {WriteOutdatedActionsFile}", writeOutdatedActionsFile);
 					}
 				}
 				else
 				{
 					// Execute the actions
-					if (MergedActionsToExecute.Count != 0)
+					if (mergedActionsToExecute.Count != 0)
 					{
-						if (TargetDescriptors.Any(x => !x.bQuiet))
+						if (targetDescriptors.Any(x => !x.bQuiet))
 						{
-							Logger.LogInformation("Building {Targets}...", StringUtils.FormatList(TargetDescriptors.Select(x => x.Name).Distinct()));
+							logger.LogInformation("Building {Targets}...", StringUtils.FormatList(targetDescriptors.Select(x => x.Name).Distinct()));
 						}
 
-						OutputToolchainInfo(TargetDescriptors, Makefiles, Logger);
+						OutputToolchainInfo(targetDescriptors, makefiles, logger);
 
-						ActionExecutor.SetMemoryPerActionOverride(Makefiles.Select(x => x.MemoryPerActionGB).Max());
+						ActionExecutor.SetMemoryPerActionOverride(makefiles.Select(x => x.MemoryPerActionGB).Max());
 					}
 
 					//using ITimelineEvent ExcuteTimer = Timeline.ScopeEvent("Executing ActionGraph");
 					using (UbtTracer.StartActiveSpan("ActionGraph.ExecuteActions()", initialAttributes: UbaTraceProcessor.HideFromUba))
 					{
-						await ActionGraph.ExecuteActionsAsync(BuildConfiguration, MergedActionsToExecute, TargetDescriptors, Logger, executor);
+						await ActionGraph.ExecuteActionsAsync(buildConfiguration, mergedActionsToExecute, targetDescriptors, logger, executor);
 					}
 
 					// Log the output binary path for each target
-					foreach (TargetMakefile Makefile in Makefiles)
+					foreach (TargetMakefile makefile in makefiles)
 					{
-						Logger.LogInformation("Output binary: {ExecutableFile}", Makefile.ExecutableFile);
+						logger.LogInformation("Output binary: {ExecutableFile}", makefile.ExecutableFile);
 					}
 
 					// these are parsed by external tools wishing to open this file directly
-					foreach (LinkedAction BuildAction in MergedActionsToExecute.Where(BuildAction => BuildAction.ActionType == ActionType.Compile && (BuildAction.Inner as VCCompileAction)?.bIsAnalyzing != true))
+					foreach (LinkedAction buildAction in mergedActionsToExecute.Where(buildAction => buildAction.ActionType == ActionType.Compile && (buildAction.Inner as VCCompileAction)?.bIsAnalyzing != true))
 					{
-						FileItem? PreprocessedFile = BuildAction.ProducedItems.FirstOrDefault(x => x.HasExtension(".i"));
-						if (PreprocessedFile != null)
+						FileItem? preprocessedFile = buildAction.ProducedItems.FirstOrDefault(x => x.HasExtension(".i"));
+						if (preprocessedFile != null)
 						{
-							Logger.LogInformation("PreProcessPath: {File}", PreprocessedFile);
+							logger.LogInformation("PreProcessPath: {File}", preprocessedFile);
 						}
 
-						FileItem? AssemblyPath = BuildAction.ProducedItems.FirstOrDefault(x => x.HasExtension(".asm"));
-						if (AssemblyPath != null)
+						FileItem? assemblyPath = buildAction.ProducedItems.FirstOrDefault(x => x.HasExtension(".asm"));
+						if (assemblyPath != null)
 						{
-							Logger.LogInformation("AssemblyPath: {File}", AssemblyPath);
+							logger.LogInformation("AssemblyPath: {File}", assemblyPath);
 						}
 					}
 
 					// Run the deployment steps
-					using TelemetrySpan DeployTimer = UbtTracer.StartActiveSpan("Deploying targets");
-					foreach (TargetMakefile Makefile in Makefiles)
+					using TelemetrySpan deployTimer = UbtTracer.StartActiveSpan("Deploying targets");
+					foreach (TargetMakefile makefile in makefiles)
 					{
 						// Receipt file may not exist when compiling specific files
-						if (Makefile.bDeployAfterCompile && FileReference.Exists(Makefile.ReceiptFile))
+						if (makefile.bDeployAfterCompile && FileReference.Exists(makefile.ReceiptFile))
 						{
-							TargetReceipt Receipt = TargetReceipt.Read(Makefile.ReceiptFile);
-							Logger.LogInformation("Deploying {ReceiptTargetName} {ReceiptPlatform} {ReceiptConfiguration}...", Receipt.TargetName, Receipt.Platform, Receipt.Configuration);
+							TargetReceipt receipt = TargetReceipt.Read(makefile.ReceiptFile);
+							logger.LogInformation("Deploying {ReceiptTargetName} {ReceiptPlatform} {ReceiptConfiguration}...", receipt.TargetName, receipt.Platform, receipt.Configuration);
 
-							UEBuildPlatform.GetBuildPlatform(Receipt.Platform).Deploy(Receipt);
+							UEBuildPlatform.GetBuildPlatform(receipt.Platform).Deploy(receipt);
 						}
 					}
 				}
 			}
 			else
 			{
-				using TelemetrySpan MetadataTimer = UbtTracer.StartActiveSpan("Writing Target Metadata");
-				foreach (TargetMakefile Makefile in Makefiles)
+				using TelemetrySpan metadataTimer = UbtTracer.StartActiveSpan("Writing Target Metadata");
+				foreach (TargetMakefile makefile in makefiles)
 				{
-					FileReference TargetInfoFile = FileReference.Combine(Makefile.ProjectIntermediateDirectory, "TargetMetadata.json");
-					if (FileReference.Exists(TargetInfoFile))
+					FileReference targetInfoFile = FileReference.Combine(makefile.ProjectIntermediateDirectory, "TargetMetadata.json");
+					if (FileReference.Exists(targetInfoFile))
 					{
-						List<string> ArgumentsList =
+						List<string> argumentsList =
 						[
-							$"-Input={TargetInfoFile}",
+							$"-Input={targetInfoFile}",
 							$"-Version={WriteMetadataMode.CurrentVersionNumber}"
 						];
-						CommandLineArguments Arguments = new([.. ArgumentsList]);
-						WriteMetadataMode MetadataMode = new();
-						await MetadataMode.ExecuteAsync(Arguments, Logger);
+						CommandLineArguments arguments = new([.. argumentsList]);
+						WriteMetadataMode metadataMode = new();
+						await metadataMode.ExecuteAsync(arguments, logger);
 					}
 				}
 			}
 		}
 
 		internal static (ImmutableArray<FileItem> ProducedItems, ImmutableArray<LinkedAction> ProducedActions) HandleSpecificFileActions(
-			BuildConfiguration BuildConfiguration,
-			TargetDescriptor TargetDescriptor,
-			TargetMakefile Makefile,
-			List<LinkedAction> Actions,
-			ILogger Logger)
+			BuildConfiguration buildConfiguration,
+			TargetDescriptor targetDescriptor,
+			TargetMakefile makefile,
+			List<LinkedAction> actions,
+			ILogger logger)
 		{
-			if (TargetDescriptor.SpecificFilesToCompile.Count != 0)
+			if (targetDescriptor.SpecificFilesToCompile.Count != 0)
 			{
 				// Filter out SpecificFilesToCompile so only source files and headers included in the target are considered
-				HashSet<FileReference> TargetFiles = [.. Makefile.SourceAndHeaderFiles.Select(x => x.Location)];
-				List<FileReference> FilesToBuild = [.. TargetDescriptor.SpecificFilesToCompile
-					.Where(x => TargetFiles.Contains(x))];
+				HashSet<FileReference> targetFiles = [.. makefile.SourceAndHeaderFiles.Select(x => x.Location)];
+				List<FileReference> filesToBuild = [.. targetDescriptor.SpecificFilesToCompile
+					.Where(x => targetFiles.Contains(x))];
 
 				// If we have specific files to build we need to put those as MergedOutputItems (and create special single file actions if needed)
-				if (FilesToBuild.Count != 0)
+				if (filesToBuild.Count != 0)
 				{
 					// If there are headers in the list, expand the FilesToBuild to also include all files that include those headers
-					if (TargetDescriptor.bSingleFileBuildDependents)
+					if (targetDescriptor.bSingleFileBuildDependents)
 					{
-						FilesToBuild = GetAllSourceFilesIncludingHeader(FilesToBuild, TargetDescriptor.ProjectFile, Makefile.Actions, Logger);
+						filesToBuild = GetAllSourceFilesIncludingHeader(filesToBuild, targetDescriptor.ProjectFile, makefile.Actions, logger);
 					}
 
 					// We have specific files to compile so we will only queue up those files.
-					return CreateLinkedActionsFromFileList(TargetDescriptor, BuildConfiguration, FilesToBuild, Actions, Logger);
+					return CreateLinkedActionsFromFileList(targetDescriptor, buildConfiguration, filesToBuild, actions, logger);
 				}
 			}
 
@@ -856,116 +856,116 @@ namespace UnrealBuildTool
 		}
 
 		internal static (ImmutableArray<FileItem> ProducedItems, ImmutableArray<LinkedAction> ProducedActions) CreateLinkedActionsFromFileList(
-			TargetDescriptor Target,
-			BuildConfiguration BuildConfiguration,
-			IReadOnlyList<FileReference> FileList,
-			IReadOnlyList<LinkedAction> Actions,
-			ILogger Logger)
+			TargetDescriptor target,
+			BuildConfiguration buildConfiguration,
+			IReadOnlyList<FileReference> fileList,
+			IReadOnlyList<LinkedAction> actions,
+			ILogger logger)
 		{
 			// We have specific files to compile so we will only queue up those files.
 			// We will also add them to the MergedOutputItems to make sure they are not skipped
-			List<FileItem> ProducedItems = [];
-			List<LinkedAction> ProducedActions = [];
+			List<FileItem> producedItems = [];
+			List<LinkedAction> producedActions = [];
 
 			// First, find all the SpecificFileActions.
 			// These are used to create a custom action for the source file in case it is inside a unity or normally not part of the build (headers for example)
-			Dictionary<DirectoryReference, ISpecificFileAction> SpecificFileActions = [];
-			foreach (ISpecificFileAction SpecificFileAction in Actions.Select(x => x.Inner).OfType<ISpecificFileAction>())
+			Dictionary<DirectoryReference, ISpecificFileAction> specificFileActions = [];
+			foreach (ISpecificFileAction specificFileAction in actions.Select(x => x.Inner).OfType<ISpecificFileAction>())
 			{
-				SpecificFileActions.TryAdd(SpecificFileAction.RootDirectory, SpecificFileAction);
+				specificFileActions.TryAdd(specificFileAction.RootDirectory, specificFileAction);
 			}
 
-			SourceFileMetadataCache MetadataCache = SourceFileMetadataCache.CreateHierarchy(null, Logger);
+			SourceFileMetadataCache metadataCache = SourceFileMetadataCache.CreateHierarchy(null, logger);
 
 			// PVS single-file: accumulate analysis actions and create one gather action after the loop; a per-file gather made them all race to write the shared .single.log.
-			LinkedAction? PvsFinalizeAction = Actions.FirstOrDefault(x => x.CommandDescription == "Process PVS-Studio Results");
-			HashSet<IExternalAction> PvsAnalysisActions = [];
+			LinkedAction? pvsFinalizeAction = actions.FirstOrDefault(x => x.CommandDescription == "Process PVS-Studio Results");
+			HashSet<IExternalAction> pvsAnalysisActions = [];
 
 			// Now traverse all specific files and make sure we find or create actions for them.
-			foreach (FileItem SourceFile in FileList.Select(x => FileItem.GetItemByFileReference(x)).Where(x => x.Exists))
+			foreach (FileItem sourceFile in fileList.Select(x => FileItem.GetItemByFileReference(x)).Where(x => x.Exists))
 			{
-				if (SourceFile.HasExtension(".h") && MetadataCache.GetHeaderUnitType(SourceFile) != HeaderUnitType.Valid)
+				if (sourceFile.HasExtension(".h") && metadataCache.GetHeaderUnitType(sourceFile) != HeaderUnitType.Valid)
 				{
 					continue;
 				}
 
-				ISpecificFileAction? SpecificFileAction = null;
+				ISpecificFileAction? specificFileAction = null;
 
 				// Traverse upwards from file directory to try to find a SpecificFileAction.
-				DirectoryItem? Dir = SourceFile.Directory;
-				while (Dir != null)
+				DirectoryItem? dir = sourceFile.Directory;
+				while (dir != null)
 				{
-					if (SpecificFileActions.TryGetValue(Dir.Location, out SpecificFileAction))
+					if (specificFileActions.TryGetValue(dir.Location, out specificFileAction))
 					{
 						break;
 					}
-					Dir = Dir.GetParentDirectoryItem();
+					dir = dir.GetParentDirectoryItem();
 				}
 
 				// We found an action to take care of this file.
-				if (SpecificFileAction != null)
+				if (specificFileAction != null)
 				{
-					IExternalAction? NewAction = SpecificFileAction.CreateAction(SourceFile, Logger);
-					if (NewAction != null)
+					IExternalAction? newAction = specificFileAction.CreateAction(sourceFile, logger);
+					if (newAction != null)
 					{
-						ProducedActions.Add(new LinkedAction(NewAction, Target));
-						ProducedItems.AddRange(NewAction.ProducedItems);
+						producedActions.Add(new LinkedAction(newAction, target));
+						producedItems.AddRange(newAction.ProducedItems);
 						continue;
 					}
 				}
 
 				// There is no special action for this file.. let's look for any actions that has this exact file as input and use that (for example ispc files)
-				IEnumerable<LinkedAction> prereqActions = Actions.Where(x => x.PrerequisiteItems.Contains(SourceFile));
+				IEnumerable<LinkedAction> prereqActions = actions.Where(x => x.PrerequisiteItems.Contains(sourceFile));
 
 				if (prereqActions.Any())
 				{
-					if (PvsFinalizeAction != null)
+					if (pvsFinalizeAction != null)
 					{
-						prereqActions = prereqActions.Except([PvsFinalizeAction]);
-						PvsAnalysisActions.UnionWith(prereqActions);
+						prereqActions = prereqActions.Except([pvsFinalizeAction]);
+						pvsAnalysisActions.UnionWith(prereqActions);
 					}
 
-					ProducedItems.AddRange(prereqActions.SelectMany(x => x.ProducedItems));
+					producedItems.AddRange(prereqActions.SelectMany(x => x.ProducedItems));
 				}
-				else if (!BuildConfiguration.IgnoreInvalidFiles)
+				else if (!buildConfiguration.IgnoreInvalidFiles)
 				{
-					Logger.LogError("ERROR: Failed to find an Action that can be used to build \"{Path}\" (does target use this file?)", SourceFile);
+					logger.LogError("ERROR: Failed to find an Action that can be used to build \"{Path}\" (does target use this file?)", sourceFile);
 				}
 			}
 
-			if (PvsFinalizeAction != null && PvsAnalysisActions.Count > 0)
+			if (pvsFinalizeAction != null && pvsAnalysisActions.Count > 0)
 			{
-				IExternalAction? NewPvsFinalizeAction = PVSToolChain.SingleFileFinalizeOutput(PvsFinalizeAction, PvsAnalysisActions);
-				if (NewPvsFinalizeAction != null)
+				IExternalAction? newPvsFinalizeAction = PVSToolChain.SingleFileFinalizeOutput(pvsFinalizeAction, pvsAnalysisActions);
+				if (newPvsFinalizeAction != null)
 				{
-					ProducedActions.Add(new LinkedAction(NewPvsFinalizeAction, Target));
-					ProducedItems.AddRange(NewPvsFinalizeAction.ProducedItems);
+					producedActions.Add(new LinkedAction(newPvsFinalizeAction, target));
+					producedItems.AddRange(newPvsFinalizeAction.ProducedItems);
 				}
 			}
 
-			return ([.. ProducedItems], [.. ProducedActions]);
+			return ([.. producedItems], [.. producedActions]);
 		}
 
 		/// <summary>
 		/// If there are headers in the specific list, this function will expand the list to include all files that include those headers
 		/// </summary>
-		/// <param name="SpecificFilesToCompile">List of files to compile</param>
-		/// <param name="ProjectFile">Project file if there is one</param>
-		/// <param name="Actions">Actions to filter out expansion of files</param>
-		/// <param name="Logger">Logger for output</param>
-		internal static List<FileReference> GetAllSourceFilesIncludingHeader(List<FileReference> SpecificFilesToCompile, FileReference? ProjectFile, List<IExternalAction> Actions, ILogger Logger)
+		/// <param name="specificFilesToCompile">List of files to compile</param>
+		/// <param name="projectFile">Project file if there is one</param>
+		/// <param name="actions">Actions to filter out expansion of files</param>
+		/// <param name="logger">Logger for output</param>
+		internal static List<FileReference> GetAllSourceFilesIncludingHeader(List<FileReference> specificFilesToCompile, FileReference? projectFile, List<IExternalAction> actions, ILogger logger)
 		{
-			Func<FileReference, bool> IsCode = x => IsHeader(x) || x.HasExtension(".cpp") || x.HasExtension(".c");
-			IEnumerable<FileReference> SpecificHeaderFiles = SpecificFilesToCompile.Where(IsHeader);
-			if (!SpecificHeaderFiles.Any())
+			Func<FileReference, bool> isCode = x => IsHeader(x) || x.HasExtension(".cpp") || x.HasExtension(".c");
+			IEnumerable<FileReference> specificHeaderFiles = specificFilesToCompile.Where(IsHeader);
+			if (!specificHeaderFiles.Any())
 			{
-				return SpecificFilesToCompile;
+				return specificFilesToCompile;
 			}
 
-			Logger.LogInformation("Building dependency cache for specified headers");
-			foreach (FileReference HeaderFile in SpecificHeaderFiles)
+			logger.LogInformation("Building dependency cache for specified headers");
+			foreach (FileReference headerFile in specificHeaderFiles)
 			{
-				Logger.LogDebug("  {HeaderFile}", HeaderFile);
+				logger.LogDebug("  {HeaderFile}", headerFile);
 			}
 
 			// TODO: This code below works very similar to the code before this changelist but is not a great solution for figuring out which files to compile.
@@ -975,110 +975,110 @@ namespace UnrealBuildTool
 			// 3. Fix so CppIncludeLookup is including headers... Current code does not handle this: A.h <- B.h <- C.cpp... C.cpp is not added.
 			// 4. Cache which files unity files include to reduce number of files needed to be read
 
-			List<DirectoryReference> BaseDirs = [Unreal.EngineDirectory];
-			DirectoryReference CacheDir = Unreal.EngineDirectory;
-			if (ProjectFile != null)
+			List<DirectoryReference> baseDirs = [Unreal.EngineDirectory];
+			DirectoryReference cacheDir = Unreal.EngineDirectory;
+			if (projectFile != null)
 			{
-				BaseDirs.Add(ProjectFile.Directory);
-				CacheDir = ProjectFile.Directory;
+				baseDirs.Add(projectFile.Directory);
+				cacheDir = projectFile.Directory;
 			}
 
 			// Ignore generated files
-			IEnumerable<FileItem> CodeFiles = 
-				Actions
+			IEnumerable<FileItem> codeFiles = 
+				actions
 				.SelectMany(x => x.PrerequisiteItems)
 				.Distinct()
-				.Where(x => IsCode(x.Location) && !x.Name.StartsWith(Unity.ModulePrefix, StringComparison.Ordinal) && !x.HasExtension(".gen.cpp"));
+				.Where(x => isCode(x.Location) && !x.Name.StartsWith(Unity.ModulePrefix, StringComparison.Ordinal) && !x.HasExtension(".gen.cpp"));
 
-			FileReference IncludeCache = FileReference.Combine(CacheDir, "Intermediate", "HeaderLookup.dat");
-			CppIncludeLookup IncludeLookup = new(IncludeCache);
-			IncludeLookup.Load();
-			IncludeLookup.Update(BaseDirs, CodeFiles);
-			IncludeLookup.Save();
+			FileReference includeCache = FileReference.Combine(cacheDir, "Intermediate", "HeaderLookup.dat");
+			CppIncludeLookup includeLookup = new(includeCache);
+			includeLookup.Load();
+			includeLookup.Update(baseDirs, codeFiles);
+			includeLookup.Save();
 
 			// Find all files that can be part of this build
-			IEnumerable<FileReference> UsedFiles = CodeFiles.Select(x => x.Location);
-			IEnumerable<FileReference> FoundFiles = IncludeLookup.FindFiles(SpecificFilesToCompile.Select(x => x.GetFileName()).Distinct()).Select(x => x.Location);
+			IEnumerable<FileReference> usedFiles = codeFiles.Select(x => x.Location);
+			IEnumerable<FileReference> foundFiles = includeLookup.FindFiles(specificFilesToCompile.Select(x => x.GetFileName()).Distinct()).Select(x => x.Location);
 
 			// Found files can be a lot (Commandline.h gives 130.000+ files). And we only want to build the ones that are in existing actions
-			IEnumerable<FileReference> NewFiles = FoundFiles.Intersect(UsedFiles).Distinct();
+			IEnumerable<FileReference> newFiles = foundFiles.Intersect(usedFiles).Distinct();
 
-			Logger.LogInformation("Found {NewFilesCount} source files", NewFiles.Count());
-			foreach (FileReference NewFile in NewFiles.Order())
+			logger.LogInformation("Found {NewFilesCount} source files", newFiles.Count());
+			foreach (FileReference newFile in newFiles.Order())
 			{
-				Logger.LogTrace("  {NewFile}", NewFile);
+				logger.LogTrace("  {NewFile}", newFile);
 			}
 
-			return [.. NewFiles.Concat(SpecificFilesToCompile).Distinct().Order()];
+			return [.. newFiles.Concat(specificFilesToCompile).Distinct().Order()];
 		}
 
 		/// <summary>
 		/// Outputs the toolchain used to build each target
 		/// </summary>
-		/// <param name="TargetDescriptors">List of targets being built</param>
-		/// <param name="Makefiles">Matching array of makefiles for each target</param>
-		/// <param name="Logger">Logger for output</param>
-		static void OutputToolchainInfo(List<TargetDescriptor> TargetDescriptors, TargetMakefile[] Makefiles, ILogger Logger)
+		/// <param name="targetDescriptors">List of targets being built</param>
+		/// <param name="makefiles">Matching array of makefiles for each target</param>
+		/// <param name="logger">Logger for output</param>
+		static void OutputToolchainInfo(List<TargetDescriptor> targetDescriptors, TargetMakefile[] makefiles, ILogger logger)
 		{
-			Dictionary<(string, UnrealTargetPlatform, UnrealTargetConfiguration), IEnumerable<string>> DistinctTargets = [];
-			for (int Idx = 0; Idx < TargetDescriptors.Count; Idx++)
+			Dictionary<(string, UnrealTargetPlatform, UnrealTargetConfiguration), IEnumerable<string>> distinctTargets = [];
+			for (int idx = 0; idx < targetDescriptors.Count; idx++)
 			{
-				if (!TargetDescriptors[Idx].bQuiet && Makefiles[Idx].Diagnostics.Count > 0)
+				if (!targetDescriptors[idx].bQuiet && makefiles[idx].Diagnostics.Count > 0)
 				{
-					DistinctTargets.TryAdd((TargetDescriptors[Idx].Name, TargetDescriptors[Idx].Platform, TargetDescriptors[Idx].Configuration), Makefiles[Idx].Diagnostics);
+					distinctTargets.TryAdd((targetDescriptors[idx].Name, targetDescriptors[idx].Platform, targetDescriptors[idx].Configuration), makefiles[idx].Diagnostics);
 				}
 			}
 
-			if (DistinctTargets.Count == 0)
+			if (distinctTargets.Count == 0)
 			{
 				return;
 			}
 
-			Logger.LogInformation("===== Toolchain Information =====");
-			if (DistinctTargets.Count == 1)
+			logger.LogInformation("===== Toolchain Information =====");
+			if (distinctTargets.Count == 1)
 			{
-				foreach (string Diagnostic in DistinctTargets.First().Value)
+				foreach (string diagnostic in distinctTargets.First().Value)
 				{
-					Logger.LogInformation("{Diagnostic}", Diagnostic);
+					logger.LogInformation("{Diagnostic}", diagnostic);
 				}
 			}
 			else
 			{
-				foreach (KeyValuePair<(string, UnrealTargetPlatform, UnrealTargetConfiguration), IEnumerable<string>> DistinctTarget in DistinctTargets)
+				foreach (KeyValuePair<(string, UnrealTargetPlatform, UnrealTargetConfiguration), IEnumerable<string>> distinctTarget in distinctTargets)
 				{
-					Logger.LogInformation("{Name} {Platform} {Configuration}:", DistinctTarget.Key.Item1, DistinctTarget.Key.Item2, DistinctTarget.Key.Item3);
-					foreach (string Diagnostic in DistinctTarget.Value)
+					logger.LogInformation("{Name} {Platform} {Configuration}:", distinctTarget.Key.Item1, distinctTarget.Key.Item2, distinctTarget.Key.Item3);
+					foreach (string diagnostic in distinctTarget.Value)
 					{
-						Logger.LogInformation("  {Diagnostic}", Diagnostic);
+						logger.LogInformation("  {Diagnostic}", diagnostic);
 					}
 				}
 			}
-			Logger.LogInformation("===== End Toolchain Information =====");
+			logger.LogInformation("===== End Toolchain Information =====");
 		}
 
 		/// <summary>
 		/// Returns true if File is header
 		/// </summary>
-		/// <param name="File">File to check</param>
-		internal static bool IsHeader(FileReference File) { return File.HasExtension(".h") || File.HasExtension(".hpp") || File.HasExtension(".hxx"); }
+		/// <param name="file">File to check</param>
+		internal static bool IsHeader(FileReference file) { return file.HasExtension(".h") || file.HasExtension(".hpp") || file.HasExtension(".hxx"); }
 
 		/// <summary>
 		/// Creates the makefile for a target. If an existing, valid makefile already exists on disk, loads that instead.
 		/// </summary>
-		/// <param name="BuildConfiguration">The build configuration</param>
-		/// <param name="TargetDescriptor">Target being built</param>
-		/// <param name="WorkingSet">Set of source files which are part of the working set</param>
-		/// <param name="Logger">Logger for output</param>
-		/// <param name="CppDependencyCache">If specified, mounted with the target's own intermediate folder (eg. targets with a unique build environment)</param>
+		/// <param name="buildConfiguration">The build configuration</param>
+		/// <param name="targetDescriptor">Target being built</param>
+		/// <param name="workingSet">Set of source files which are part of the working set</param>
+		/// <param name="logger">Logger for output</param>
+		/// <param name="cppDependencyCache">If specified, mounted with the target's own intermediate folder (eg. targets with a unique build environment)</param>
 		/// <returns>Makefile for the given target</returns>
-		internal static async Task<TargetMakefile> CreateMakefileAsync(BuildConfiguration BuildConfiguration, TargetDescriptor TargetDescriptor, ISourceFileWorkingSet WorkingSet, ILogger Logger, CppDependencyCache? CppDependencyCache = null)
+		internal static async Task<TargetMakefile> CreateMakefileAsync(BuildConfiguration buildConfiguration, TargetDescriptor targetDescriptor, ISourceFileWorkingSet workingSet, ILogger logger, CppDependencyCache? cppDependencyCache = null)
 		{
 			await Task.CompletedTask;
 
 			List<Task> tasks = [];
 			try
 			{
-				List<List<(TargetDescriptor, TargetMakefile Makefile)>> targetsPasses = CreateMakefiles(BuildConfiguration, [TargetDescriptor], WorkingSet, Logger, false, false, tasks, CppDependencyCache, new(false, true));
+				List<List<(TargetDescriptor, TargetMakefile Makefile)>> targetsPasses = CreateMakefiles(buildConfiguration, [targetDescriptor], workingSet, logger, false, false, tasks, cppDependencyCache, new(false, true));
 				return targetsPasses[0][0].Makefile;
 			}
 			finally
@@ -1090,11 +1090,11 @@ namespace UnrealBuildTool
 		// Function that will load makefile and check if it is valid. (First round of targets will have their makefiles loaded in parallel with other work)
 		private static (TargetMakefile? makefile, bool ranPrebuildScripts) LoadMakefile(FileReference location, TargetDescriptor descriptor, ISourceFileWorkingSet workingSet, ILogger logger)
 		{
-			string? ReasonNotLoaded;
-			TargetMakefile? makefile = TargetMakefile.Load(location, descriptor.ProjectFile, descriptor.Platform, descriptor.AdditionalArguments.GetRawArray(), logger, out ReasonNotLoaded);
+			string? reasonNotLoaded;
+			TargetMakefile? makefile = TargetMakefile.Load(location, descriptor.ProjectFile, descriptor.Platform, descriptor.AdditionalArguments.GetRawArray(), logger, out reasonNotLoaded);
 			if (makefile == null)
 			{
-				logger.LogInformation("Creating makefile for {DescriptorName} ({ReasonNotLoaded})", descriptor.Name, ReasonNotLoaded);
+				logger.LogInformation("Creating makefile for {DescriptorName} ({ReasonNotLoaded})", descriptor.Name, reasonNotLoaded);
 				return (null, false);
 			}
 
@@ -1102,10 +1102,10 @@ namespace UnrealBuildTool
 			Utils.ExecuteCustomBuildSteps(makefile.PreBuildScripts, logger);
 
 			// Check that the makefile is still valid
-			string? Reason;
-			if (!TargetMakefile.IsValidForSourceFiles(makefile, descriptor.ProjectFile, descriptor.Platform, workingSet, logger, out Reason))
+			string? reason;
+			if (!TargetMakefile.IsValidForSourceFiles(makefile, descriptor.ProjectFile, descriptor.Platform, workingSet, logger, out reason))
 			{
-				logger.LogInformation("Invalidating makefile for {DescriptorName} ({Reason})", descriptor.Name, Reason);
+				logger.LogInformation("Invalidating makefile for {DescriptorName} ({Reason})", descriptor.Name, reason);
 				return (null, true);
 			}
 
@@ -1273,10 +1273,10 @@ namespace UnrealBuildTool
 								if (runInitScripts)
 								{
 									// Create and execute the init scripts
-									FileReference[] InitScripts = CreateInitScripts(descriptor);
-									if (InitScripts.Length > 0)
+									FileReference[] initScripts = CreateInitScripts(descriptor);
+									if (initScripts.Length > 0)
 									{
-										Utils.ExecuteCustomBuildSteps(InitScripts, logger);
+										Utils.ExecuteCustomBuildSteps(initScripts, logger);
 									}
 								}
 
@@ -1331,12 +1331,12 @@ namespace UnrealBuildTool
 										buildTarget.PreBuildSetup(captureLogger);
 
 										// Create the pre-build scripts
-										FileReference[] PreBuildScripts = buildTarget.CreatePreBuildScripts();
+										FileReference[] preBuildScripts = buildTarget.CreatePreBuildScripts();
 
 										// Execute the pre-build scripts
 										if (!ranPrebuildScripts)
 										{
-											Utils.ExecuteCustomBuildSteps(PreBuildScripts, captureLogger);
+											Utils.ExecuteCustomBuildSteps(preBuildScripts, captureLogger);
 											ranPrebuildScripts = true;
 										}
 
@@ -1348,9 +1348,9 @@ namespace UnrealBuildTool
 										UEBuildTarget.BuildContext context = buildTarget.BuildMakefile1(buildConfiguration, descriptor, captureLogger, sourceFileMetaDataCache);
 										buildContexts[index] = context;
 
-										makefile = context.Makefile;
+										makefile = context._makefile;
 
-										makefile.PreBuildScripts = PreBuildScripts;
+										makefile.PreBuildScripts = preBuildScripts;
 
 										// Write the clean scripts next to the makefile so a clean can run them without loading the makefile
 										buildTarget.CreatePreCleanScript();
@@ -1361,7 +1361,7 @@ namespace UnrealBuildTool
 										// Save the additional command line arguments
 										makefile.AdditionalArguments = descriptor.AdditionalArguments.GetRawArray();
 
-										generatedHeaderFuncs = context.GenerateHeaderFuncs;
+										generatedHeaderFuncs = context._generateHeaderFuncs;
 										makefile.LogEvents = [.. captureLogger.Events];
 									}
 									finally
@@ -1378,12 +1378,12 @@ namespace UnrealBuildTool
 
 								UEBuildTarget.CodeGenContext codeGenContext = new()
 								{
-									Descriptor = descriptor,
-									Makefile = makefile,
-									TargetName = buildTarget.TargetName,
-									GenerateHeaderFuncs = generatedHeaderFuncs,
-									bPrecompile = buildTarget.Rules.bPrecompile,
-									CodeGenSpan = targetTimelines[index],
+									_descriptor = descriptor,
+									_makefile = makefile,
+									_targetName = buildTarget.TargetName,
+									_generateHeaderFuncs = generatedHeaderFuncs,
+									_bPrecompile = buildTarget.Rules.bPrecompile,
+									_codeGenSpan = targetTimelines[index],
 								};
 
 								codeGenContexts[index] = codeGenContext;
@@ -1404,7 +1404,7 @@ namespace UnrealBuildTool
 
 							// Sort codegen based on config with Shipping last.
 							// Since shipping often has fewer modules, that means previous configs will include later ones
-							contextsForCodeGen.SortBy(context => context.Descriptor.Configuration);
+							contextsForCodeGen.SortBy(context => context._descriptor.Configuration);
 
 							// Run codegen for all targets
 							UEBuildTarget.RunCodeGen(buildConfiguration, contextsForCodeGen, logger);
@@ -1414,7 +1414,7 @@ namespace UnrealBuildTool
 							// Because of this, we need to wait for UHT to finish and reset the FileItem cache
 							// before moving on to makefile generation (which also generates receipts).
 							// UHT plugin exporter output can only be found by scanning once UHT is done, so it needs the wait too.
-							if (contextsForCodeGen.Any(c => c.bPrecompile || c.Makefile.EnabledUhtPlugins?.Length > 0))
+							if (contextsForCodeGen.Any(c => c._bPrecompile || c._makefile.EnabledUhtPlugins?.Length > 0))
 							{
 								UEBuildTarget.WaitCodeGen(contextsForCodeGen, prefetchAfterReset: true);
 							}
@@ -1452,11 +1452,11 @@ namespace UnrealBuildTool
 										// Save the environment variables. Toolchains etc might set environment variables
 										// and we want to be able to restore them on runs where makefile is not invalidated.
 										// We know they can contain other target's environment variables too which is bad but by-design atm.
-										foreach (System.Collections.DictionaryEntry? EnvironmentVariable in Environment.GetEnvironmentVariables())
+										foreach (System.Collections.DictionaryEntry? environmentVariable in Environment.GetEnvironmentVariables())
 										{
-											if (EnvironmentVariable != null)
+											if (environmentVariable != null)
 											{
-												makefile.EnvironmentVariables.Add(Tuple.Create((string)EnvironmentVariable.Value.Key, (string)EnvironmentVariable.Value.Value!));
+												makefile.EnvironmentVariables.Add(Tuple.Create((string)environmentVariable.Value.Key, (string)environmentVariable.Value.Value!));
 											}
 										}
 
@@ -1476,9 +1476,9 @@ namespace UnrealBuildTool
 								else
 								{
 									// Restore the environment variables
-									foreach (Tuple<string, string> EnvironmentVariable in makefile.EnvironmentVariables)
+									foreach (Tuple<string, string> environmentVariable in makefile.EnvironmentVariables)
 									{
-										Environment.SetEnvironmentVariable(EnvironmentVariable.Item1, EnvironmentVariable.Item2);
+										Environment.SetEnvironmentVariable(environmentVariable.Item1, environmentVariable.Item2);
 									}
 								}
 
@@ -1489,11 +1489,11 @@ namespace UnrealBuildTool
 
 								if (!skipPreBuildTargets)
 								{
-									foreach (TargetInfo PreBuildTarget in makefile.PreBuildTargets)
+									foreach (TargetInfo preBuildTarget in makefile.PreBuildTargets)
 									{
 										lock (newDescriptors)
 										{
-											newDescriptors.Add(TargetDescriptor.FromTargetInfo(PreBuildTarget));
+											newDescriptors.Add(TargetDescriptor.FromTargetInfo(preBuildTarget));
 										}
 									}
 								}
@@ -1592,7 +1592,7 @@ namespace UnrealBuildTool
 				return Task.CompletedTask;
 			}
 
-			Task?[] work = [codeGenContext?.uhtRun, codeGenContext?.uhtTimestamp, codeGenContext?.vniRun, saveMakefileTask];
+			Task?[] work = [codeGenContext?._uhtRun, codeGenContext?._uhtTimestamp, codeGenContext?._vniRun, saveMakefileTask];
 
 			return Task.WhenAll(work.OfType<Task>()).ContinueWith(completedWork =>
 			{
@@ -1607,81 +1607,81 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determines all the actions that should be executed for a target (filtering for single module/file, etc..)
 		/// </summary>
-		/// <param name="TargetDescriptor">The target being built</param>
-		/// <param name="Makefile">Makefile for the target</param>
-		/// <param name="OutputItems">Set of all output items</param>
+		/// <param name="targetDescriptor">The target being built</param>
+		/// <param name="makefile">Makefile for the target</param>
+		/// <param name="outputItems">Set of all output items</param>
 		/// <returns>List of actions that need to be executed</returns>
-		static void GatherOutputItems(TargetDescriptor TargetDescriptor, TargetMakefile Makefile, HashSet<FileItem> OutputItems)
+		static void GatherOutputItems(TargetDescriptor targetDescriptor, TargetMakefile makefile, HashSet<FileItem> outputItems)
 		{
-			if (TargetDescriptor.SpecificFilesToCompile.Count > 0)
+			if (targetDescriptor.SpecificFilesToCompile.Count > 0)
 			{
 			}
-			else if (TargetDescriptor.OnlyModuleNames.Count > 0)
+			else if (targetDescriptor.OnlyModuleNames.Count > 0)
 			{
 				// Find the output items for this module
-				foreach (string OnlyModuleName in TargetDescriptor.OnlyModuleNames)
+				foreach (string onlyModuleName in targetDescriptor.OnlyModuleNames)
 				{
-					FileItem[]? OutputItemsForModule;
-					if (!Makefile.ModuleNameToOutputItems.TryGetValue(OnlyModuleName, out OutputItemsForModule))
+					FileItem[]? outputItemsForModule;
+					if (!makefile.ModuleNameToOutputItems.TryGetValue(onlyModuleName, out outputItemsForModule))
 					{
-						throw new BuildException("Unable to find output items for module '{0}'", OnlyModuleName);
+						throw new BuildException("Unable to find output items for module '{0}'", onlyModuleName);
 					}
-					OutputItems.UnionWith(OutputItemsForModule);
+					outputItems.UnionWith(outputItemsForModule);
 				}
 			}
 			else
 			{
 				// Use all the output items from the target
-				OutputItems.UnionWith(Makefile.OutputItems);
+				outputItems.UnionWith(makefile.OutputItems);
 			}
 		}
 
 		/// <summary>
 		/// Merge action graphs for multiple targets into a single set of actions. Sets group names on merged actions to indicate which target they belong to.
 		/// </summary>
-		/// <param name="TargetDescriptors">List of target descriptors</param>
-		/// <param name="TargetActions">Array of actions for each target</param>
+		/// <param name="targetDescriptors">List of target descriptors</param>
+		/// <param name="targetActions">Array of actions for each target</param>
 		/// <returns>List of merged actions</returns>
-		static List<LinkedAction> MergeActionGraphs(List<TargetDescriptor> TargetDescriptors, List<LinkedAction>[] TargetActions)
+		static List<LinkedAction> MergeActionGraphs(List<TargetDescriptor> targetDescriptors, List<LinkedAction>[] targetActions)
 		{
 			// Set of all output items. Knowing that there are no conflicts in produced items, we use this to eliminate duplicate actions.
-			Dictionary<FileItem, LinkedAction> OutputItemToProducingAction = [];
-			HashSet<LinkedAction> IgnoreConflictActions = [];
-			for (int TargetIdx = 0; TargetIdx < TargetDescriptors.Count; TargetIdx++)
+			Dictionary<FileItem, LinkedAction> outputItemToProducingAction = [];
+			HashSet<LinkedAction> ignoreConflictActions = [];
+			for (int targetIdx = 0; targetIdx < targetDescriptors.Count; targetIdx++)
 			{
-				string GroupPrefix = String.Format("{0}-{1}-{2}", TargetDescriptors[TargetIdx].Name, TargetDescriptors[TargetIdx].Platform, TargetDescriptors[TargetIdx].Configuration);
-				foreach (LinkedAction TargetAction in TargetActions[TargetIdx])
+				string groupPrefix = String.Format("{0}-{1}-{2}", targetDescriptors[targetIdx].Name, targetDescriptors[targetIdx].Platform, targetDescriptors[targetIdx].Configuration);
+				foreach (LinkedAction targetAction in targetActions[targetIdx])
 				{
-					if (!TargetAction.ProducedItems.Any())
+					if (!targetAction.ProducedItems.Any())
 					{
 						continue;
 					}
 
-					if (TargetAction.IgnoreConflicts())
+					if (targetAction.IgnoreConflicts())
 					{
-						IgnoreConflictActions.Add(TargetAction);
-						TargetAction.GroupNames.Add(GroupPrefix);
+						ignoreConflictActions.Add(targetAction);
+						targetAction.GroupNames.Add(groupPrefix);
 						continue;
 					}
 
-					FileItem ProducedItem = TargetAction.ProducedItems.First();
+					FileItem producedItem = targetAction.ProducedItems.First();
 
-					LinkedAction? ExistingAction;
-					if (!OutputItemToProducingAction.TryGetValue(ProducedItem, out ExistingAction))
+					LinkedAction? existingAction;
+					if (!outputItemToProducingAction.TryGetValue(producedItem, out existingAction))
 					{
-						ExistingAction = new LinkedAction(TargetAction, TargetDescriptors[TargetIdx]);
-						OutputItemToProducingAction[ProducedItem] = ExistingAction;
+						existingAction = new LinkedAction(targetAction, targetDescriptors[targetIdx]);
+						outputItemToProducingAction[producedItem] = existingAction;
 					}
-					ExistingAction.GroupNames.Add(GroupPrefix);
+					existingAction.GroupNames.Add(groupPrefix);
 				}
 			}
-			List<LinkedAction> Results = [.. OutputItemToProducingAction.Values, .. IgnoreConflictActions];
-			return Results;
+			List<LinkedAction> results = [.. outputItemToProducingAction.Values, .. ignoreConflictActions];
+			return results;
 		}
 
-		private static void ProcessCoreDumps(DirectoryReference? SaveCrashDumpDirectory, ILogger Logger)
+		private static void ProcessCoreDumps(DirectoryReference? saveCrashDumpDirectory, ILogger logger)
 		{
-			if (SaveCrashDumpDirectory == null)
+			if (saveCrashDumpDirectory == null)
 			{
 				return;
 			}
@@ -1694,61 +1694,61 @@ namespace UnrealBuildTool
 			// set to true to have this code create some files in expected locations to report 
 			bool bTestDumpDetection = false;
 
-			using TelemetrySpan Scope = UbtTracer.StartActiveSpan("Processing crash dump files");
+			using TelemetrySpan scope = UbtTracer.StartActiveSpan("Processing crash dump files");
 
-			DateTime UBTStartTime = Process.GetCurrentProcess().StartTime;
+			DateTime ubtStartTime = Process.GetCurrentProcess().StartTime;
 
-			List<FileReference> FoundCrashDumps = [];
+			List<FileReference> foundCrashDumps = [];
 
 			// examine the contents of %LOCALAPPDATA%\CrashDumps
-			string? LocalAppData = Environment.GetEnvironmentVariable("LOCALAPPDATA");
-			if (LocalAppData != null)
+			string? localAppData = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+			if (localAppData != null)
 			{
-				DirectoryReference CrashDumpsDirectory = DirectoryReference.Combine(DirectoryReference.FromString(LocalAppData)!, "CrashDumps");
-				if (DirectoryReference.Exists(CrashDumpsDirectory))
+				DirectoryReference crashDumpsDirectory = DirectoryReference.Combine(DirectoryReference.FromString(localAppData)!, "CrashDumps");
+				if (DirectoryReference.Exists(crashDumpsDirectory))
 				{
 					if (bTestDumpDetection)
 					{
-						System.IO.File.Create(System.IO.Path.Combine(CrashDumpsDirectory.FullName, Guid.NewGuid().ToString() + ".dmp")).Close();
+						System.IO.File.Create(System.IO.Path.Combine(crashDumpsDirectory.FullName, Guid.NewGuid().ToString() + ".dmp")).Close();
 					}
 
-					foreach (FileReference CrashDump in DirectoryReference.EnumerateFiles(CrashDumpsDirectory))
+					foreach (FileReference crashDump in DirectoryReference.EnumerateFiles(crashDumpsDirectory))
 					{
-						if (FileReference.GetLastWriteTime(CrashDump) > UBTStartTime)
+						if (FileReference.GetLastWriteTime(crashDump) > ubtStartTime)
 						{
-							Logger.LogWarning("Crash dump {CrashDump} was created duing UnrealBuildTool execution", CrashDump);
-							FoundCrashDumps.Add(CrashDump);
+							logger.LogWarning("Crash dump {CrashDump} was created duing UnrealBuildTool execution", crashDump);
+							foundCrashDumps.Add(crashDump);
 						}
 					}
 				}
 			}
 
 			// examine the contents of %TMP% (on CI agents, this should not be unreasonably slow as the tmp dir gets cleaned between builds
-			string? TMP = Environment.GetEnvironmentVariable("TMP");
-			if (TMP != null)
+			string? tmp = Environment.GetEnvironmentVariable("TMP");
+			if (tmp != null)
 			{
-				DirectoryReference TmpDir = DirectoryReference.FromString(TMP)!;
+				DirectoryReference tmpDir = DirectoryReference.FromString(tmp)!;
 
 				if (bTestDumpDetection)
 				{
-					System.IO.File.Create(System.IO.Path.Combine(TmpDir.FullName, Guid.NewGuid().ToString() + ".dmp")); //.Close(); Intentionally not closed, to trigger catch() block below
+					System.IO.File.Create(System.IO.Path.Combine(tmpDir.FullName, Guid.NewGuid().ToString() + ".dmp")); //.Close(); Intentionally not closed, to trigger catch() block below
 				}
 
-				List<DirectoryReference> AccessibleTmpDirectories = [TmpDir];
+				List<DirectoryReference> accessibleTmpDirectories = [tmpDir];
 
-				for (int I = 0; I < AccessibleTmpDirectories.Count; ++I)
+				for (int i = 0; i < accessibleTmpDirectories.Count; ++i)
 				{
 					try
 					{
 						// Manual recursion to avoid the case where an inaccessible file prevents us from iterating reachable parts of the dir
-						AccessibleTmpDirectories.AddRange(DirectoryReference.EnumerateDirectories(AccessibleTmpDirectories[I]));
+						accessibleTmpDirectories.AddRange(DirectoryReference.EnumerateDirectories(accessibleTmpDirectories[i]));
 
-						foreach (FileReference TmpFile in DirectoryReference.EnumerateFiles(AccessibleTmpDirectories[I]))
+						foreach (FileReference tmpFile in DirectoryReference.EnumerateFiles(accessibleTmpDirectories[i]))
 						{
-							if (TmpFile.HasExtension(".dmp") && FileReference.GetLastWriteTime(TmpFile) > UBTStartTime)
+							if (tmpFile.HasExtension(".dmp") && FileReference.GetLastWriteTime(tmpFile) > ubtStartTime)
 							{
-								Logger.LogWarning("Crash dump {TmpFile} was created duing UnrealBuildTool execution", TmpFile);
-								FoundCrashDumps.Add(TmpFile);
+								logger.LogWarning("Crash dump {TmpFile} was created duing UnrealBuildTool execution", tmpFile);
+								foundCrashDumps.Add(tmpFile);
 							}
 						}
 					}
@@ -1759,20 +1759,20 @@ namespace UnrealBuildTool
 				}
 			}
 
-			if (FoundCrashDumps.Count > 0)
+			if (foundCrashDumps.Count > 0)
 			{
-				DirectoryReference.CreateDirectory(SaveCrashDumpDirectory);
-				foreach (FileReference CrashDump in FoundCrashDumps)
+				DirectoryReference.CreateDirectory(saveCrashDumpDirectory);
+				foreach (FileReference crashDump in foundCrashDumps)
 				{
-					Logger.LogInformation("Copying {CrashDump} to {SaveCrashDumpDirectory}", CrashDump, SaveCrashDumpDirectory);
+					logger.LogInformation("Copying {CrashDump} to {SaveCrashDumpDirectory}", crashDump, saveCrashDumpDirectory);
 					try
 					{
-						FileReference.Copy(CrashDump, FileReference.Combine(SaveCrashDumpDirectory, CrashDump.GetFileName()));
+						FileReference.Copy(crashDump, FileReference.Combine(saveCrashDumpDirectory, crashDump.GetFileName()));
 					}
-					catch (Exception Ex)
+					catch (Exception ex)
 					{
 						// don't stop if there was a problem copying one of the files
-						Logger.LogWarning("Failed to copy crash dump {CrashDump}: {Ex}", CrashDump, ExceptionUtils.FormatException(Ex));
+						logger.LogWarning("Failed to copy crash dump {CrashDump}: {Ex}", crashDump, ExceptionUtils.FormatException(ex));
 					}
 				}
 			}

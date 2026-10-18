@@ -13,111 +13,111 @@ static class ActionGraphBuilderExtensions
 	/// <summary>
 	/// Creates a new action to be built as part of this target
 	/// </summary>
-	/// <param name="Graph">Graph to add the action to</param>
-	/// <param name="Type">Type of action to create</param>
+	/// <param name="graph">Graph to add the action to</param>
+	/// <param name="type">Type of action to create</param>
 	/// <returns>New action</returns>
-	public static Action CreateAction(this IActionGraphBuilder Graph, ActionType Type)
+	public static Action CreateAction(this IActionGraphBuilder graph, ActionType type)
 	{
-		Action Action = new(Type);
-		Graph.AddAction(Action);
-		return Action;
+		Action action = new(type);
+		graph.AddAction(action);
+		return action;
 	}
 
 	/// <summary>
 	/// Creates an action which copies a file from one location to another
 	/// </summary>
-	/// <param name="Graph">The action graph</param>
-	/// <param name="SourceFile">The source file location</param>
-	/// <param name="TargetFile">The target file location</param>
+	/// <param name="graph">The action graph</param>
+	/// <param name="sourceFile">The source file location</param>
+	/// <param name="targetFile">The target file location</param>
 	/// <returns>File item for the output file</returns>
-	public static Action CreateCopyAction(this IActionGraphBuilder Graph, FileItem SourceFile, FileItem TargetFile)
+	public static Action CreateCopyAction(this IActionGraphBuilder graph, FileItem sourceFile, FileItem targetFile)
 	{
-		Action CopyAction = Graph.CreateAction(ActionType.BuildProject);
-		CopyAction.CommandDescription = "Copy";
-		CopyAction.CommandPath = BuildHostPlatform.Current.Shell;
+		Action copyAction = graph.CreateAction(ActionType.BuildProject);
+		copyAction.CommandDescription = "Copy";
+		copyAction.CommandPath = BuildHostPlatform.Current.Shell;
 		if (BuildHostPlatform.Current.ShellType == ShellType.Cmd)
 		{
-			CopyAction.CommandArguments = String.Format("/C \"copy /Y \"{0}\" \"{1}\" 1>nul\"", SourceFile.AbsolutePath, TargetFile.AbsolutePath);
+			copyAction.CommandArguments = String.Format("/C \"copy /Y \"{0}\" \"{1}\" 1>nul\"", sourceFile.AbsolutePath, targetFile.AbsolutePath);
 		}
 		else
 		{
-			CopyAction.CommandArguments = String.Format("-c \"cp -f \\\"{0}\\\" \\\"{1}\\\"\"", SourceFile.AbsolutePath, TargetFile.AbsolutePath);
+			copyAction.CommandArguments = String.Format("-c \"cp -f \\\"{0}\\\" \\\"{1}\\\"\"", sourceFile.AbsolutePath, targetFile.AbsolutePath);
 		}
-		CopyAction.WorkingDirectory = Unreal.EngineSourceDirectory;
-		CopyAction.PrerequisiteItems.Add(SourceFile);
-		CopyAction.ProducedItems.Add(TargetFile);
-		CopyAction.DeleteItems.Add(TargetFile);
-		CopyAction.StatusDescription = TargetFile.Location.GetFileName();
-		CopyAction.bCanExecuteRemotely = false;
-		return CopyAction;
+		copyAction.WorkingDirectory = Unreal.EngineSourceDirectory;
+		copyAction.PrerequisiteItems.Add(sourceFile);
+		copyAction.ProducedItems.Add(targetFile);
+		copyAction.DeleteItems.Add(targetFile);
+		copyAction.StatusDescription = targetFile.Location.GetFileName();
+		copyAction.bCanExecuteRemotely = false;
+		return copyAction;
 	}
 
 	/// <summary>
 	/// Creates an action which copies a file from one location to another
 	/// </summary>
-	/// <param name="Graph">Graph of actions to be executed. Additional actions will be added to this graph.</param>
-	/// <param name="SourceFile">The source file location</param>
-	/// <param name="TargetFile">The target file location</param>
+	/// <param name="graph">Graph of actions to be executed. Additional actions will be added to this graph.</param>
+	/// <param name="sourceFile">The source file location</param>
+	/// <param name="targetFile">The target file location</param>
 	/// <returns>File item for the output file</returns>
-	public static FileItem CreateCopyAction(this IActionGraphBuilder Graph, FileReference SourceFile, FileReference TargetFile)
+	public static FileItem CreateCopyAction(this IActionGraphBuilder graph, FileReference sourceFile, FileReference targetFile)
 	{
-		FileItem SourceFileItem = FileItem.GetItemByFileReference(SourceFile);
-		FileItem TargetFileItem = FileItem.GetItemByFileReference(TargetFile);
+		FileItem sourceFileItem = FileItem.GetItemByFileReference(sourceFile);
+		FileItem targetFileItem = FileItem.GetItemByFileReference(targetFile);
 
-		Graph.CreateCopyAction(SourceFileItem, TargetFileItem);
+		graph.CreateCopyAction(sourceFileItem, targetFileItem);
 
-		return TargetFileItem;
+		return targetFileItem;
 	}
 
 	/// <summary>
 	/// Creates an action which calls UBT recursively
 	/// </summary>
-	/// <param name="Graph">The action graph</param>
-	/// <param name="Type">Type of the action</param>
-	/// <param name="Arguments">Arguments for the action</param>
+	/// <param name="graph">The action graph</param>
+	/// <param name="type">Type of the action</param>
+	/// <param name="arguments">Arguments for the action</param>
 	/// <returns>New action instance</returns>
-	public static Action CreateRecursiveAction<T>(this IActionGraphBuilder Graph, ActionType Type, string Arguments) where T : IToolMode<T>, new()
+	public static Action CreateRecursiveAction<T>(this IActionGraphBuilder graph, ActionType type, string arguments) where T : IToolMode<T>, new()
 	{
-		Action NewAction = Graph.CreateAction(Type);
-		NewAction.CommandPath = Unreal.DotnetPath;
-		NewAction.WorkingDirectory = Unreal.EngineSourceDirectory;
-		NewAction.CommandArguments = $"\"{Unreal.UnrealBuildToolDllPath}\" -Session=\"{UnrealBuildTool.SessionIdentifier}\" -Mode={T.Name} {Arguments}";
-		NewAction.CommandDescription = T.Name;
-		NewAction.bCanExecuteRemotely = false;
-		NewAction.bCanExecuteRemotelyWithSNDBS = false;
-		NewAction.bCanExecuteInUBA = false;
-		return NewAction;
+		Action newAction = graph.CreateAction(type);
+		newAction.CommandPath = Unreal.DotnetPath;
+		newAction.WorkingDirectory = Unreal.EngineSourceDirectory;
+		newAction.CommandArguments = $"\"{Unreal.UnrealBuildToolDllPath}\" -Session=\"{UnrealBuildTool.SessionIdentifier}\" -Mode={T.Name} {arguments}";
+		newAction.CommandDescription = T.Name;
+		newAction.bCanExecuteRemotely = false;
+		newAction.bCanExecuteRemotelyWithSNDBS = false;
+		newAction.bCanExecuteInUBA = false;
+		return newAction;
 	}
 
 	/// <summary>
 	/// Creates a text file with the given contents.  If the contents of the text file aren't changed, it won't write the new contents to
 	/// the file to avoid causing an action to be considered outdated.
 	/// </summary>
-	/// <param name="Graph">The action graph</param>
-	/// <param name="AbsolutePath">Path to the intermediate file to create</param>
-	/// <param name="Contents">Contents of the new file</param>
-	/// <param name="AllowAsync">Allows the backend to write the file in a separate task.</param>
+	/// <param name="graph">The action graph</param>
+	/// <param name="absolutePath">Path to the intermediate file to create</param>
+	/// <param name="contents">Contents of the new file</param>
+	/// <param name="allowAsync">Allows the backend to write the file in a separate task.</param>
 	/// <returns>File item for the newly created file</returns>
-	public static FileItem CreateIntermediateTextFile(this IActionGraphBuilder Graph, FileReference AbsolutePath, string Contents, bool AllowAsync = true)
+	public static FileItem CreateIntermediateTextFile(this IActionGraphBuilder graph, FileReference absolutePath, string contents, bool allowAsync = true)
 	{
-		FileItem FileItem = FileItem.GetItemByFileReference(AbsolutePath);
-		Graph.CreateIntermediateTextFile(FileItem, Contents, AllowAsync);
-		return FileItem;
+		FileItem fileItem = FileItem.GetItemByFileReference(absolutePath);
+		graph.CreateIntermediateTextFile(fileItem, contents, allowAsync);
+		return fileItem;
 	}
 
 	/// <summary>
 	/// Creates a text file with the given contents.  If the contents of the text file aren't changed, it won't write the new contents to
 	/// the file to avoid causing an action to be considered outdated.
 	/// </summary>
-	/// <param name="Graph">The action graph</param>
-	/// <param name="AbsolutePath">Path to the intermediate file to create</param>
-	/// <param name="ContentLines">Contents of the new file</param>
-	/// <param name="AllowAsync">Allows the backend to write the file in a separate task.</param>
+	/// <param name="graph">The action graph</param>
+	/// <param name="absolutePath">Path to the intermediate file to create</param>
+	/// <param name="contentLines">Contents of the new file</param>
+	/// <param name="allowAsync">Allows the backend to write the file in a separate task.</param>
 	/// <returns>File item for the newly created file</returns>
-	public static FileItem CreateIntermediateTextFile(this IActionGraphBuilder Graph, FileReference AbsolutePath, IEnumerable<string> ContentLines, bool AllowAsync = true)
+	public static FileItem CreateIntermediateTextFile(this IActionGraphBuilder graph, FileReference absolutePath, IEnumerable<string> contentLines, bool allowAsync = true)
 	{
-		FileItem FileItem = UnrealBuildBase.FileItem.GetItemByFileReference(AbsolutePath);
-		Graph.CreateIntermediateTextFile(FileItem, ContentLines, AllowAsync);
-		return FileItem;
+		FileItem fileItem = UnrealBuildBase.FileItem.GetItemByFileReference(absolutePath);
+		graph.CreateIntermediateTextFile(fileItem, contentLines, allowAsync);
+		return fileItem;
 	}
 }

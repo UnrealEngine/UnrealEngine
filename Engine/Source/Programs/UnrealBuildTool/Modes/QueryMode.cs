@@ -37,30 +37,30 @@ namespace UnrealBuildTool
 		public ConcurrentDictionary<UEBuildModule, CompileSettings> ModuleToCompileSettings = [];
 		public ConcurrentDictionary<DirectoryReference, UEBuildModule> DirToModule = [];
 
-		public UEBuildModule? FindModuleForFile(FileReference File)
+		public UEBuildModule? FindModuleForFile(FileReference file)
 		{
-			DirectoryReference? Dir = File.Directory;
-			while (Dir != null)
+			DirectoryReference? dir = file.Directory;
+			while (dir != null)
 			{
-				if (DirToModule.TryGetValue(Dir, out UEBuildModule? Module))
+				if (DirToModule.TryGetValue(dir, out UEBuildModule? module))
 				{
-					return Module;
+					return module;
 				}
-				Dir = Dir.ParentDirectory;
+				dir = dir.ParentDirectory;
 			}
 			return null;
 		}
 
-		public UEBuildModule? FindModuleForDirectory(DirectoryReference Directory)
+		public UEBuildModule? FindModuleForDirectory(DirectoryReference directory)
 		{
-			DirectoryReference? Dir = Directory;
-			while (Dir != null)
+			DirectoryReference? dir = directory;
+			while (dir != null)
 			{
-				if (DirToModule.TryGetValue(Dir, out UEBuildModule? Module))
+				if (DirToModule.TryGetValue(dir, out UEBuildModule? module))
 				{
-					return Module;
+					return module;
 				}
-				Dir = Dir.ParentDirectory;
+				dir = dir.ParentDirectory;
 			}
 			return null;
 		}
@@ -116,14 +116,14 @@ namespace UnrealBuildTool
 		[CommandLine("-NoIntellisense")]
 		public bool bNoIntellisense = false;
 
-		private readonly BuildConfiguration BuildConfiguration = new();
+		private readonly BuildConfiguration _buildConfiguration = new();
 
 		public Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			Arguments.ApplyTo(this);
 
-			XmlConfig.ApplyTo(BuildConfiguration);
-			Arguments.ApplyTo(BuildConfiguration);
+			XmlConfig.ApplyTo(_buildConfiguration);
+			Arguments.ApplyTo(_buildConfiguration);
 
 			// TODO: Document this hack 
 			ProjectFileGenerator.bGenerateProjectFiles = true;
@@ -133,7 +133,7 @@ namespace UnrealBuildTool
 				return Task.FromResult(0);
 			}
 
-			JsonSerializerOptions ResponseOptions = new()
+			JsonSerializerOptions responseOptions = new()
 			{
 				PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
 				WriteIndented = bIndented,
@@ -142,39 +142,39 @@ namespace UnrealBuildTool
 			{
 				case QueryType.Capabilities:
 					Logger.LogInformation("QueryCapabilities");
-					return QueryCapabilities(Logger, ResponseOptions);
+					return QueryCapabilitiesAsync(Logger, responseOptions);
 				case QueryType.AvailableTargets:
 					Logger.LogInformation("QueryAvailableTargets");
-					return QueryAvailableTargetsAsync(Arguments, Logger, ResponseOptions);
+					return QueryAvailableTargetsAsync(Arguments, Logger, responseOptions);
 				case QueryType.TargetDetails:
 					Logger.LogInformation("QueryTargetDetails");
-					return QueryTargetDetails(Arguments, Logger, ResponseOptions);
+					return QueryTargetDetailsAsync(Arguments, Logger, responseOptions);
 				case QueryType.TargetModuleReferences:
 					Logger.LogInformation("QueryTargetModuleReferences");
-					return QueryTargetModuleReferences(Arguments, Logger, ResponseOptions);
+					return QueryTargetModuleReferencesAsync(Arguments, Logger, responseOptions);
 				case QueryType.CompileDetails:
 					Logger.LogInformation("QueryCompileDetails");
-					return QueryCompileDetails(Arguments, Logger, ResponseOptions);
+					return QueryCompileDetailsAsync(Arguments, Logger, responseOptions);
 			}
 
 			return Task.FromResult(0);
 		}
 
-		private async Task WriteResultsAsync(object? Value, JsonSerializerOptions JsonOptions, ILogger Logger)
+		private async Task WriteResultsAsync(object? value, JsonSerializerOptions jsonOptions, ILogger logger)
 		{
 			if (OutputPath == null)
 			{
-				Console.WriteLine(JsonSerializer.Serialize(Value, JsonOptions));
+				Console.WriteLine(JsonSerializer.Serialize(value, jsonOptions));
 				return;
 			}
-			using FileStream Stream = new(OutputPath.FullName, FileMode.Create, FileAccess.Write);
-			Logger.LogInformation("Writing {File}...", OutputPath.FullName);
-			await JsonSerializer.SerializeAsync(Stream, Value, JsonOptions);
+			using FileStream stream = new(OutputPath.FullName, FileMode.Create, FileAccess.Write);
+			logger.LogInformation("Writing {File}...", OutputPath.FullName);
+			await JsonSerializer.SerializeAsync(stream, value, jsonOptions);
 		}
 
-		private async Task<int> QueryCapabilities(ILogger Logger, JsonSerializerOptions JsonOptions)
+		private async Task<int> QueryCapabilitiesAsync(ILogger logger, JsonSerializerOptions jsonOptions)
 		{
-			var Reply = new
+			var reply = new
 			{
 				Queries = new List<string>
 				{
@@ -185,102 +185,102 @@ namespace UnrealBuildTool
 					QueryType.CompileDetails.ToString(),
 				}
 			};
-			await WriteResultsAsync(Reply, JsonOptions, Logger);
+			await WriteResultsAsync(reply, jsonOptions, logger);
 			return 0;
 		}
 
-		private async Task<int> QueryAvailableTargetsAsync(CommandLineArguments Arguments, ILogger Logger, JsonSerializerOptions JsonOptions)
+		private async Task<int> QueryAvailableTargetsAsync(CommandLineArguments arguments, ILogger logger, JsonSerializerOptions jsonOptions)
 		{
 			try
 			{
-				Utils.TryParseProjectFileArgument(Arguments, Logger, out FileReference? ProjectFileArg);
+				Utils.TryParseProjectFileArgument(arguments, logger, out FileReference? projectFileArg);
 
-				List<UnrealTargetPlatform> Platforms = [];
-				foreach (UnrealTargetPlatform Platform in UnrealTargetPlatform.GetValidPlatforms())
+				List<UnrealTargetPlatform> platforms = [];
+				foreach (UnrealTargetPlatform platform in UnrealTargetPlatform.GetValidPlatforms())
 				{
 					// If there is a build platform present, add it to the SupportedPlatforms list
-					UEBuildPlatform? BuildPlatform;
-					if (UEBuildPlatform.TryGetBuildPlatform(Platform, out BuildPlatform))
+					UEBuildPlatform? buildPlatform;
+					if (UEBuildPlatform.TryGetBuildPlatform(platform, out buildPlatform))
 					{
-						if (InstalledPlatformInfo.IsValidPlatform(Platform, EProjectType.Code))
+						if (InstalledPlatformInfo.IsValidPlatform(platform, EProjectType.Code))
 						{
-							Platforms.Add(Platform);
+							platforms.Add(platform);
 						}
 					}
 				}
 
-				List<UnrealTargetConfiguration> AllowedTargetConfigurations = [];
-				AllowedTargetConfigurations = [.. Enum.GetValues(typeof(UnrealTargetConfiguration)).Cast<UnrealTargetConfiguration>()];
+				List<UnrealTargetConfiguration> allowedTargetConfigurations = [];
+				allowedTargetConfigurations = [.. Enum.GetValues(typeof(UnrealTargetConfiguration)).Cast<UnrealTargetConfiguration>()];
 
-				List<UnrealTargetConfiguration> Configurations = [];
-				foreach (UnrealTargetConfiguration CurConfiguration in AllowedTargetConfigurations)
+				List<UnrealTargetConfiguration> configurations = [];
+				foreach (UnrealTargetConfiguration curConfiguration in allowedTargetConfigurations)
 				{
-					if (CurConfiguration != UnrealTargetConfiguration.Unknown)
+					if (curConfiguration != UnrealTargetConfiguration.Unknown)
 					{
-						if (InstalledPlatformInfo.IsValidConfiguration(CurConfiguration, EProjectType.Code))
+						if (InstalledPlatformInfo.IsValidConfiguration(curConfiguration, EProjectType.Code))
 						{
-							Configurations.Add(CurConfiguration);
+							configurations.Add(curConfiguration);
 						}
 					}
 				}
 
-				List<FileReference> Projects = ProjectFileArg != null ? [ProjectFileArg] : [.. NativeProjectsBase.EnumerateProjectFiles(Logger)];
-				List<FileReference> AllTargetFiles = ProjectFileGenerator.DiscoverTargets(Projects, Logger, null, Platforms, bIncludeEngineSource: bIncludeEngineSource, bIncludeTempTargets: false);
+				List<FileReference> projects = projectFileArg != null ? [projectFileArg] : [.. NativeProjectsBase.EnumerateProjectFiles(logger)];
+				List<FileReference> allTargetFiles = ProjectFileGenerator.DiscoverTargets(projects, logger, null, platforms, bIncludeEngineSource: bIncludeEngineSource, bIncludeTempTargets: false);
 
-				Dictionary<string, TargetConfigs> Targets = [];
-				string? DefaultTarget = null;
-				foreach (FileReference TargetFilePath in AllTargetFiles)
+				Dictionary<string, TargetConfigs> targets = [];
+				string? defaultTarget = null;
+				foreach (FileReference targetFilePath in allTargetFiles)
 				{
 					try
 					{
-						FileReference? ProjectPath = Projects.FirstOrDefault(p => TargetFilePath.IsUnderDirectory(p.Directory));
-						string TargetType = String.Empty;
-						List<UnrealTargetConfiguration> SupportedConfigurations = [.. Configurations];
-						List<UnrealTargetPlatform> SupportedPlatforms = [.. Platforms];
+						FileReference? projectPath = projects.FirstOrDefault(p => targetFilePath.IsUnderDirectory(p.Directory));
+						string targetType = String.Empty;
+						List<UnrealTargetConfiguration> supportedConfigurations = [.. configurations];
+						List<UnrealTargetPlatform> supportedPlatforms = [.. platforms];
 						if (bLoadTargets)
 						{
-							List<string> RawArgs = [TargetFilePath.GetFileNameWithoutAnyExtensions(), UnrealTargetConfiguration.Development.ToString(), UnrealTargetPlatform.Win64.ToString()];
-							if (ProjectPath != null)
+							List<string> rawArgs = [targetFilePath.GetFileNameWithoutAnyExtensions(), UnrealTargetConfiguration.Development.ToString(), UnrealTargetPlatform.Win64.ToString()];
+							if (projectPath != null)
 							{
-								RawArgs.Add($"-Project={ProjectPath.FullName}");
+								rawArgs.Add($"-Project={projectPath.FullName}");
 							}
-							CommandLineArguments Args = new([.. RawArgs]);
+							CommandLineArguments args = new([.. rawArgs]);
 
-							List<TargetDescriptor> TargetDescriptors = [];
-							TargetDescriptor.ParseSingleCommandLine(Args, false, false, false, TargetDescriptors, NullLogger.Instance);
+							List<TargetDescriptor> targetDescriptors = [];
+							TargetDescriptor.ParseSingleCommandLine(args, false, false, false, targetDescriptors, NullLogger.Instance);
 
 							// Ensure the intermediate environment does not conflict with normal builds
-							TargetDescriptors[0].IntermediateEnvironment = UnrealIntermediateEnvironment.Query;
+							targetDescriptors[0].IntermediateEnvironment = UnrealIntermediateEnvironment.Query;
 
-							UEBuildTarget CurrentTarget;
+							UEBuildTarget currentTarget;
 							using (UbtTracer.StartActiveSpan("UEBuildTarget.Create()"))
 							{
 								bool bUsePrecompiled = false;
 
 								// Prevent multiple conflicting processes building TargetRules at the same time
-								string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath(UEBuildTargetCreateMutexName, Unreal.RootDirectory);
-								using (await SingleInstanceMutex.AcquireAsync(MutexName))
+								string mutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath(UEBuildTargetCreateMutexName, Unreal.RootDirectory);
+								using (await SingleInstanceMutex.AcquireAsync(mutexName))
 								{
-									CurrentTarget = UEBuildTarget.Create(TargetDescriptors[0], false, false, bUsePrecompiled, TargetDescriptors[0].IntermediateEnvironment, NullLogger.Instance);
+									currentTarget = UEBuildTarget.Create(targetDescriptors[0], false, false, bUsePrecompiled, targetDescriptors[0].IntermediateEnvironment, NullLogger.Instance);
 								}
 							}
-							TargetType = CurrentTarget.Rules.Type.ToString();
-							SupportedConfigurations = [.. CurrentTarget.Rules.SupportedConfigurations];
-							SupportedPlatforms = [.. CurrentTarget.Rules.SupportedPlatforms];
+							targetType = currentTarget.Rules.Type.ToString();
+							supportedConfigurations = [.. currentTarget.Rules.SupportedConfigurations];
+							supportedPlatforms = [.. currentTarget.Rules.SupportedPlatforms];
 						}
 
-						string TargetName = TargetFilePath.GetFileNameWithoutAnyExtensions();
-						Targets.Add(TargetName, new TargetConfigs()
+						string targetName = targetFilePath.GetFileNameWithoutAnyExtensions();
+						targets.Add(targetName, new TargetConfigs()
 						{
-							TargetPath = TargetFilePath.FullName,
-							ProjectPath = ProjectPath?.ToString() ?? String.Empty,
-							TargetType = TargetType,
-							Configurations = [.. SupportedConfigurations.Select(x => x.ToString())],
-							Platforms = [.. SupportedPlatforms.Select(x => x.ToString())]
+							TargetPath = targetFilePath.FullName,
+							ProjectPath = projectPath?.ToString() ?? String.Empty,
+							TargetType = targetType,
+							Configurations = [.. supportedConfigurations.Select(x => x.ToString())],
+							Platforms = [.. supportedPlatforms.Select(x => x.ToString())]
 						});
-						if (DefaultTarget == null || TargetName == "UnrealEditor")
+						if (defaultTarget == null || targetName == "UnrealEditor")
 						{
-							DefaultTarget = TargetName;
+							defaultTarget = targetName;
 						}
 					}
 					catch (Exception)
@@ -289,21 +289,21 @@ namespace UnrealBuildTool
 					}
 				}
 
-				var Reply = new
+				var reply = new
 				{
-					Targets,
-					DefaultTarget,
-					DefaultPlatform = Platforms[0].ToString(),
+					Targets = targets,
+					DefaultTarget = defaultTarget,
+					DefaultPlatform = platforms[0].ToString(),
 					DefaultConfiguration = UnrealTargetConfiguration.Development.ToString(),
 				};
 
-				await WriteResultsAsync(Reply, JsonOptions, Logger);
+				await WriteResultsAsync(reply, jsonOptions, logger);
 				return 0;
 			}
-			catch (Exception Ex)
+			catch (Exception ex)
 			{
-				Logger.LogError("Failed to query available targets: {Error}", Ex.Message);
-				Logger.LogDebug(Ex, "Unhandled exception: {Ex}", ExceptionUtils.FormatExceptionDetails(Ex));
+				logger.LogError("Failed to query available targets: {Error}", ex.Message);
+				logger.LogDebug(ex, "Unhandled exception: {Ex}", ExceptionUtils.FormatExceptionDetails(ex));
 				return 1;
 			}
 		}
@@ -315,82 +315,82 @@ namespace UnrealBuildTool
 		/// Invoke UBT with:
 		/// <c>-Mode=Query -Query=CompileDetails -OutputPath=C:\path\to\query.json -Target=UnrealEditor -Configuration=Development -Platform=Win64 -SingleFile="C:\path\to\file.cpp" -SyntaxCheckOnly</c>
 		/// </example>
-		private async Task<int> QueryCompileDetails(CommandLineArguments Arguments, ILogger Logger, JsonSerializerOptions JsonOptions)
+		private async Task<int> QueryCompileDetailsAsync(CommandLineArguments arguments, ILogger logger, JsonSerializerOptions jsonOptions)
 		{
 			if (TargetName == null)
 			{
-				Logger.LogError("Missing argument Target");
+				logger.LogError("Missing argument Target");
 				return 1;
 			}
 			if (TargetConfiguration == null)
 			{
-				Logger.LogError("Missing argument Configuration");
+				logger.LogError("Missing argument Configuration");
 				return 1;
 			}
 			if (TargetPlatform == null)
 			{
-				Logger.LogError("Missing argument Platform");
+				logger.LogError("Missing argument Platform");
 				return 1;
 			}
 
-			Utils.TryParseProjectFileArgument(Arguments, Logger, out FileReference? ProjectFileArg);
-			List<string> RawArgs = [TargetName, TargetConfiguration, TargetPlatform];
-			if (ProjectFileArg != null)
+			Utils.TryParseProjectFileArgument(arguments, logger, out FileReference? projectFileArg);
+			List<string> rawArgs = [TargetName, TargetConfiguration, TargetPlatform];
+			if (projectFileArg != null)
 			{
-				RawArgs.Add(ProjectFileArg.ToString());
+				rawArgs.Add(projectFileArg.ToString());
 			}
-			RawArgs.AddRange(Arguments.GetUnusedArguments());
-			CommandLineArguments Args = new([.. RawArgs]);
-			List<TargetDescriptor> TargetDescriptors = [];
+			rawArgs.AddRange(arguments.GetUnusedArguments());
+			CommandLineArguments args = new([.. rawArgs]);
+			List<TargetDescriptor> targetDescriptors = [];
 
-			TargetDescriptor.ParseSingleCommandLine(Args, false, false, false, TargetDescriptors, Logger);
-			if (TargetDescriptors.Count != 1)
+			TargetDescriptor.ParseSingleCommandLine(args, false, false, false, targetDescriptors, logger);
+			if (targetDescriptors.Count != 1)
 			{
-				Logger.LogError("Could not parse a target descriptor from the command line.");
+				logger.LogError("Could not parse a target descriptor from the command line.");
 				return 1;
 			}
 
-			TargetDescriptor Descriptor = TargetDescriptors[0];
+			TargetDescriptor descriptor = targetDescriptors[0];
 
 			// Ensure the intermediate environment does not conflict with normal builds
-			Descriptor.IntermediateEnvironment = UnrealIntermediateEnvironment.Query;
+			descriptor.IntermediateEnvironment = UnrealIntermediateEnvironment.Query;
 
 			try
 			{
-				UEBuildTarget CurrentTarget;
+				UEBuildTarget currentTarget;
 				using (UbtTracer.StartActiveSpan("UEBuildTarget.Create()"))
 				{
 					bool bUsePrecompiled = false;
 
 					// Prevent multiple conflicting processes building TargetRules at the same time
-					string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath(UEBuildTargetCreateMutexName, Unreal.RootDirectory);
-					using (await SingleInstanceMutex.AcquireAsync(MutexName))
+					string mutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath(UEBuildTargetCreateMutexName, Unreal.RootDirectory);
+					using (await SingleInstanceMutex.AcquireAsync(mutexName))
 					{
-						CurrentTarget = UEBuildTarget.Create(Descriptor, false, false, bUsePrecompiled, Descriptor.IntermediateEnvironment, Logger);
+						currentTarget = UEBuildTarget.Create(descriptor, false, false, bUsePrecompiled, descriptor.IntermediateEnvironment, logger);
 					}
 				}
 
 				// Create the makefile for the target and export the module information
-				using ISourceFileWorkingSet WorkingSet = new EmptySourceFileWorkingSet();
-				TargetMakefile Makefile;
+				using ISourceFileWorkingSet workingSet = new EmptySourceFileWorkingSet();
+				TargetMakefile makefile;
 				try
 				{
-					Makefile = await BuildMode.CreateMakefileAsync(BuildConfiguration, Descriptor, WorkingSet, Logger);
-					List<LinkedAction> LinkedActions = Makefile.Actions.ConvertAll(x => new LinkedAction(x, Descriptor));
-					(_, ImmutableArray<LinkedAction> ProducedActions) = BuildMode.HandleSpecificFileActions(BuildConfiguration, Descriptor, Makefile, LinkedActions, Logger);
-					if (ProducedActions.Length != 1)
+					makefile = await BuildMode.CreateMakefileAsync(_buildConfiguration, descriptor, workingSet, logger);
+					List<LinkedAction> linkedActions = makefile.Actions.ConvertAll(x => new LinkedAction(x, descriptor));
+					(_, ImmutableArray<LinkedAction> producedActions) = BuildMode.HandleSpecificFileActions(_buildConfiguration, descriptor, makefile, linkedActions, logger);
+					if (producedActions.Length != 1)
 					{
-						Logger.LogError("Could not identify a specific file action. Please check the command-line.");
+						logger.LogError("Could not identify a specific file action. Please check the command-line.");
 						return -1;
 					}
-					LinkedAction Action = ProducedActions[0];
+					LinkedAction action = producedActions[0];
 
 					var result = new
 					{
-						Executable = Action.CommandPath,
-						Arguments = Action.CommandArguments,
+						Executable = action.CommandPath,
+						Arguments = action.CommandArguments,
 					};
-					await WriteResultsAsync(result, JsonOptions, Logger);
+					await WriteResultsAsync(result, jsonOptions, logger);
 					return 0;
 				}
 				finally
@@ -398,92 +398,92 @@ namespace UnrealBuildTool
 					SourceFileMetadataCache.SaveAll();
 				}
 			}
-			catch (Exception Ex)
+			catch (Exception ex)
 			{
-				Logger.LogError(Ex, "Failed to query compile details: {Error}", Ex.Message);
-				Logger.LogDebug(Ex, "Unhandled exception: {Ex}", ExceptionUtils.FormatExceptionDetails(Ex));
+				logger.LogError(ex, "Failed to query compile details: {Error}", ex.Message);
+				logger.LogDebug(ex, "Unhandled exception: {Ex}", ExceptionUtils.FormatExceptionDetails(ex));
 				return 1;
 			}
 		}
 
-		private async Task<int> QueryTargetDetails(CommandLineArguments Arguments, ILogger Logger, JsonSerializerOptions JsonOptions)
+		private async Task<int> QueryTargetDetailsAsync(CommandLineArguments arguments, ILogger logger, JsonSerializerOptions jsonOptions)
 		{
 			if (TargetName == null)
 			{
-				Logger.LogError("Missing argument Target");
+				logger.LogError("Missing argument Target");
 				return 1;
 			}
 			else if (TargetConfiguration == null)
 			{
-				Logger.LogError("Missing argument Configuration");
+				logger.LogError("Missing argument Configuration");
 				return 1;
 			}
 			else if (TargetPlatform == null)
 			{
-				Logger.LogError("Missing argument Platform");
+				logger.LogError("Missing argument Platform");
 				return 1;
 			}
 
-			Utils.TryParseProjectFileArgument(Arguments, Logger, out FileReference? ProjectFileArg);
-			List<string> RawArgs = [TargetName, TargetConfiguration, TargetPlatform];
-			if (ProjectFileArg != null)
+			Utils.TryParseProjectFileArgument(arguments, logger, out FileReference? projectFileArg);
+			List<string> rawArgs = [TargetName, TargetConfiguration, TargetPlatform];
+			if (projectFileArg != null)
 			{
-				RawArgs.Add(ProjectFileArg.ToString());
+				rawArgs.Add(projectFileArg.ToString());
 			}
-			RawArgs.AddRange(Arguments.GetUnusedArguments());
-			RawArgs.Add("-NoPCHChain"); // Currently unsupported
-			CommandLineArguments Args = new([.. RawArgs]);
-			List<TargetDescriptor> TargetDescriptors = [];
+			rawArgs.AddRange(arguments.GetUnusedArguments());
+			rawArgs.Add("-NoPCHChain"); // Currently unsupported
+			CommandLineArguments args = new([.. rawArgs]);
+			List<TargetDescriptor> targetDescriptors = [];
 
-			TargetDescriptor.ParseSingleCommandLine(Args, false, false, false, TargetDescriptors, Logger);
-			if (TargetDescriptors.Count == 0)
+			TargetDescriptor.ParseSingleCommandLine(args, false, false, false, targetDescriptors, logger);
+			if (targetDescriptors.Count == 0)
 			{
 				// TOOD: Error 
 				return 1;
 			}
 
 			// Ensure the intermediate environment does not conflict with normal builds
-			TargetDescriptors[0].IntermediateEnvironment = UnrealIntermediateEnvironment.Query;
+			targetDescriptors[0].IntermediateEnvironment = UnrealIntermediateEnvironment.Query;
 
 			try
 			{
-				UEBuildTarget CurrentTarget;
+				UEBuildTarget currentTarget;
 				using (UbtTracer.StartActiveSpan("UEBuildTarget.Create()"))
 				{
 					bool bUsePrecompiled = false;
 
 					// Prevent multiple conflicting processes building TargetRules at the same time
-					string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath(UEBuildTargetCreateMutexName, Unreal.RootDirectory);
-					using (await SingleInstanceMutex.AcquireAsync(MutexName))
+					string mutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath(UEBuildTargetCreateMutexName, Unreal.RootDirectory);
+					using (await SingleInstanceMutex.AcquireAsync(mutexName))
 					{
-						CurrentTarget = UEBuildTarget.Create(TargetDescriptors[0], false, false, bUsePrecompiled, TargetDescriptors[0].IntermediateEnvironment, Logger);
+						currentTarget = UEBuildTarget.Create(targetDescriptors[0], false, false, bUsePrecompiled, targetDescriptors[0].IntermediateEnvironment, logger);
 					}
 				}
 
-				UEBuildBinary? LaunchBinary = CurrentTarget.Binaries.FirstOrDefault(Binary => Binary.Modules.Any(Module => Module.Name == CurrentTarget.Rules.LaunchModuleName));
-				if (LaunchBinary == null)
+				UEBuildBinary? launchBinary = currentTarget.Binaries.FirstOrDefault(binary => binary.Modules.Any(module => module.Name == currentTarget.Rules.LaunchModuleName));
+				if (launchBinary == null)
 				{
 					throw new BuildException("Unable to find launch binary for target");
 				}
 
-				LaunchSettings CurrentLaunchSettings = new();
-				CurrentLaunchSettings.Description = $"{CurrentTarget.TargetName} {CurrentTarget.Configuration} {CurrentTarget.Platform}";
-				CurrentLaunchSettings.BinaryPath = LaunchBinary.OutputFilePath.FullName;
-				if (CurrentTarget.ProjectFile != null && CurrentTarget.TargetType != TargetType.Program)
+				LaunchSettings currentLaunchSettings = new();
+				currentLaunchSettings.Description = $"{currentTarget.TargetName} {currentTarget.Configuration} {currentTarget.Platform}";
+				currentLaunchSettings.BinaryPath = launchBinary.OutputFilePath.FullName;
+				if (currentTarget.ProjectFile != null && currentTarget.TargetType != TargetType.Program)
 				{
-					CurrentLaunchSettings.Arguments.Add(CurrentTarget.ProjectFile.FullName);
+					currentLaunchSettings.Arguments.Add(currentTarget.ProjectFile.FullName);
 				}
 
-				TargetIntellisenseInfo? CurrentTargetIntellisenseInfo = null;
+				TargetIntellisenseInfo? currentTargetIntellisenseInfo = null;
 				if (!bNoIntellisense)
 				{
 					// Create the makefile for the target and export the module information
 					{
-						using ISourceFileWorkingSet WorkingSet = new EmptySourceFileWorkingSet();
-						TargetMakefile Makefile;
+						using ISourceFileWorkingSet workingSet = new EmptySourceFileWorkingSet();
+						TargetMakefile makefile;
 						try
 						{
-							Makefile = await BuildMode.CreateMakefileAsync(BuildConfiguration, TargetDescriptors[0], WorkingSet, Logger);
+							makefile = await BuildMode.CreateMakefileAsync(_buildConfiguration, targetDescriptors[0], workingSet, logger);
 						}
 						finally
 						{
@@ -491,170 +491,170 @@ namespace UnrealBuildTool
 						}
 					}
 
-					CurrentTargetIntellisenseInfo = new TargetIntellisenseInfo();
+					currentTargetIntellisenseInfo = new TargetIntellisenseInfo();
 					// Partially duplicated from UEBuildTarget.Build because we just want to get C++ compile actions without running UHT
 					// or generating link actions / full dependency graph 
-					CppConfiguration CppConfiguration = UEBuildTarget.GetCppConfiguration(CurrentTarget.Configuration);
-					SourceFileMetadataCache MetadataCache = SourceFileMetadataCache.CreateHierarchy(null, Logger);
-					CppCompileEnvironment GlobalCompileEnvironment = new(CurrentTarget.Platform, CppConfiguration, CurrentTarget.Architectures, MetadataCache);
-					LinkEnvironment GlobalLinkEnvironment = new(GlobalCompileEnvironment.Platform, GlobalCompileEnvironment.Configuration, GlobalCompileEnvironment.Architectures);
+					CppConfiguration cppConfiguration = UEBuildTarget.GetCppConfiguration(currentTarget.Configuration);
+					SourceFileMetadataCache metadataCache = SourceFileMetadataCache.CreateHierarchy(null, logger);
+					CppCompileEnvironment globalCompileEnvironment = new(currentTarget.Platform, cppConfiguration, currentTarget.Architectures, metadataCache);
+					LinkEnvironment globalLinkEnvironment = new(globalCompileEnvironment.Platform, globalCompileEnvironment.Configuration, globalCompileEnvironment.Architectures);
 
-					UEToolChain TargetToolChain = CurrentTarget.CreateToolchain(CurrentTarget.Platform, Logger);
-					TargetToolChain.SetEnvironmentVariables();
-					CurrentTarget.SetupGlobalEnvironment(TargetToolChain, GlobalCompileEnvironment, GlobalLinkEnvironment);
+					UEToolChain targetToolChain = currentTarget.CreateToolchain(currentTarget.Platform, logger);
+					targetToolChain.SetEnvironmentVariables();
+					currentTarget.SetupGlobalEnvironment(targetToolChain, globalCompileEnvironment, globalLinkEnvironment);
 
-					if (CurrentTarget.Rules.bUseSharedPCHs)
+					if (currentTarget.Rules.bUseSharedPCHs)
 					{
 						// Find all the shared PCHs.
-						CurrentTarget.FindSharedPCHs(CurrentTarget.Binaries, GlobalCompileEnvironment, Logger);
+						currentTarget.FindSharedPCHs(currentTarget.Binaries, globalCompileEnvironment, logger);
 
 						// Create all the shared PCH instances before processing the modules
-						UEBuildTarget.CreateSharedPCHInstances(CurrentTarget.Rules, TargetToolChain, CurrentTarget.Binaries, GlobalCompileEnvironment, new NullActionGraphBuilder(Logger), Logger);
+						UEBuildTarget.CreateSharedPCHInstances(currentTarget.Rules, targetToolChain, currentTarget.Binaries, globalCompileEnvironment, new NullActionGraphBuilder(logger), logger);
 					}
 
-					await Parallel.ForEachAsync(CurrentTarget.Binaries, async (Binary, CancellationToken) =>
+					await Parallel.ForEachAsync(currentTarget.Binaries, async (binary, cancellationToken) =>
 					{
-						CppCompileEnvironment BinaryCompileEnvironment = Binary.CreateBinaryCompileEnvironment(GlobalCompileEnvironment);
+						CppCompileEnvironment binaryCompileEnvironment = binary.CreateBinaryCompileEnvironment(globalCompileEnvironment);
 
-						IEnumerable<UEBuildModuleCPP> Modules = Binary.Modules.OfType<UEBuildModuleCPP>().Where(x => x.Binary == Binary);
+						IEnumerable<UEBuildModuleCPP> modules = binary.Modules.OfType<UEBuildModuleCPP>().Where(x => x.Binary == binary);
 
-						await Parallel.ForEachAsync(Modules, (Module, CancellationToken) =>
+						await Parallel.ForEachAsync(modules, (module, cancellationToken) =>
 						{
-							if (CurrentTargetIntellisenseInfo.ModuleToCompileSettings.ContainsKey(Module))
+							if (currentTargetIntellisenseInfo.ModuleToCompileSettings.ContainsKey(module))
 							{
 								return ValueTask.CompletedTask;
 							}
 
-							foreach (DirectoryItem Dir in Module.ModuleDirectories)
+							foreach (DirectoryItem dir in module.ModuleDirectories)
 							{
-								CurrentTargetIntellisenseInfo.DirToModule.TryAdd(Dir.Location, Module);
+								currentTargetIntellisenseInfo.DirToModule.TryAdd(dir.Location, module);
 							}
-							if (Module.GeneratedCodeDirectory != null)
+							if (module.GeneratedCodeDirectory != null)
 							{
-								CurrentTargetIntellisenseInfo.DirToModule.TryAdd(Module.GeneratedCodeDirectory, Module);
+								currentTargetIntellisenseInfo.DirToModule.TryAdd(module.GeneratedCodeDirectory, module);
 							}
 
-							CppCompileEnvironment ModuleCompileEnvironment = Module.CreateCompileEnvironmentForIntellisense(CurrentTarget.Rules, BinaryCompileEnvironment, Logger);
-							if (ModuleCompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Include)
+							CppCompileEnvironment moduleCompileEnvironment = module.CreateCompileEnvironmentForIntellisense(currentTarget.Rules, binaryCompileEnvironment, logger);
+							if (moduleCompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Include)
 							{
-								FileItem IncludeHeader = FileItem.GetItemByFileReference(ModuleCompileEnvironment.PrecompiledHeaderIncludeFilename!);
-								ModuleCompileEnvironment.ForceIncludeFiles.Insert(0, IncludeHeader);
+								FileItem includeHeader = FileItem.GetItemByFileReference(moduleCompileEnvironment.PrecompiledHeaderIncludeFilename!);
+								moduleCompileEnvironment.ForceIncludeFiles.Insert(0, includeHeader);
 							}
 
 							// Remove include paths and defintiions from an environment used to get the command line args
-							CppCompileEnvironment ModuleCompileEnvironmentForArgs = new(ModuleCompileEnvironment);
-							ModuleCompileEnvironmentForArgs.SystemIncludePaths.Clear();
-							ModuleCompileEnvironmentForArgs.UserIncludePaths.Clear();
-							ModuleCompileEnvironmentForArgs.Definitions.Clear();
+							CppCompileEnvironment moduleCompileEnvironmentForArgs = new(moduleCompileEnvironment);
+							moduleCompileEnvironmentForArgs.SystemIncludePaths.Clear();
+							moduleCompileEnvironmentForArgs.UserIncludePaths.Clear();
+							moduleCompileEnvironmentForArgs.Definitions.Clear();
 
-							TargetIntellisenseInfo.CompileSettings Settings = new();
-							Settings.IncludePaths.AddRange(ModuleCompileEnvironment.UserIncludePaths.Select(x => x.ToString()));
-							Settings.IncludePaths.AddRange(ModuleCompileEnvironment.SystemIncludePaths.Select(x => x.ToString()));
-							if (TargetToolChain is VCToolChain TargetVCToolChain)
+							TargetIntellisenseInfo.CompileSettings settings = new();
+							settings.IncludePaths.AddRange(moduleCompileEnvironment.UserIncludePaths.Select(x => x.ToString()));
+							settings.IncludePaths.AddRange(moduleCompileEnvironment.SystemIncludePaths.Select(x => x.ToString()));
+							if (targetToolChain is VCToolChain targetVCToolChain)
 							{
-								Settings.IncludePaths.AddRange(TargetVCToolChain.GetVCIncludePaths().Select(x => x.ToString()));
+								settings.IncludePaths.AddRange(targetVCToolChain.GetVCIncludePaths().Select(x => x.ToString()));
 							}
-							Settings.Defines = ModuleCompileEnvironment.Definitions;
-							Settings.Standard = ModuleCompileEnvironment.CppStandard.ToString();
-							Settings.ForcedIncludes = [.. ModuleCompileEnvironment.ForceIncludeFiles.Select(x => x.ToString())];
-							Settings.CompilerPath = TargetToolChain.GetCppCompilerPath()?.ToString();
-							Settings.CompilerArgs = [.. TargetToolChain.GetGlobalCommandLineArgs(ModuleCompileEnvironmentForArgs)];
-							Settings.CompilerAdditionalArgs.Add("c", [.. TargetToolChain.GetCCommandLineArgs(ModuleCompileEnvironmentForArgs)]);
-							Settings.CompilerAdditionalArgs.Add("cpp", [.. TargetToolChain.GetCPPCommandLineArgs(ModuleCompileEnvironmentForArgs)]);
-							Settings.WindowsSdkVersion = CurrentTarget.Rules.WindowsPlatform.WindowsSdkVersion;
-							CurrentTargetIntellisenseInfo.ModuleToCompileSettings.TryAdd(Module, Settings);
+							settings.Defines = moduleCompileEnvironment.Definitions;
+							settings.Standard = moduleCompileEnvironment.CppStandard.ToString();
+							settings.ForcedIncludes = [.. moduleCompileEnvironment.ForceIncludeFiles.Select(x => x.ToString())];
+							settings.CompilerPath = targetToolChain.GetCppCompilerPath()?.ToString();
+							settings.CompilerArgs = [.. targetToolChain.GetGlobalCommandLineArgs(moduleCompileEnvironmentForArgs)];
+							settings.CompilerAdditionalArgs.Add("c", [.. targetToolChain.GetCCommandLineArgs(moduleCompileEnvironmentForArgs)]);
+							settings.CompilerAdditionalArgs.Add("cpp", [.. targetToolChain.GetCPPCommandLineArgs(moduleCompileEnvironmentForArgs)]);
+							settings.WindowsSdkVersion = currentTarget.Rules.WindowsPlatform.WindowsSdkVersion;
+							currentTargetIntellisenseInfo.ModuleToCompileSettings.TryAdd(module, settings);
 
 							return ValueTask.CompletedTask;
 						});
 					});
 				}
 
-				var Result = new
+				var result = new
 				{
-					DirToModule = CurrentTargetIntellisenseInfo?.DirToModule.ToImmutableSortedDictionary(x => x.Key.ToString(), x => x.Value.Name),
-					ModuleToCompileSettings = CurrentTargetIntellisenseInfo?.ModuleToCompileSettings.ToImmutableSortedDictionary(x => x.Key.Name, x => x.Value),
-					LaunchSettings = CurrentLaunchSettings,
-					CurrentTarget.Rules.IsTestTarget
+					DirToModule = currentTargetIntellisenseInfo?.DirToModule.ToImmutableSortedDictionary(x => x.Key.ToString(), x => x.Value.Name),
+					ModuleToCompileSettings = currentTargetIntellisenseInfo?.ModuleToCompileSettings.ToImmutableSortedDictionary(x => x.Key.Name, x => x.Value),
+					LaunchSettings = currentLaunchSettings,
+					currentTarget.Rules.IsTestTarget
 				};
 
-				await WriteResultsAsync(Result, JsonOptions, Logger);
+				await WriteResultsAsync(result, jsonOptions, logger);
 				return 0;
 			}
-			catch (Exception Ex)
+			catch (Exception ex)
 			{
-				Logger.LogError("Failed to query available targets: {Error}", Ex.Message);
-				Logger.LogDebug(Ex, "Unhandled exception: {Ex}", ExceptionUtils.FormatExceptionDetails(Ex));
+				logger.LogError("Failed to query available targets: {Error}", ex.Message);
+				logger.LogDebug(ex, "Unhandled exception: {Ex}", ExceptionUtils.FormatExceptionDetails(ex));
 				return 1;
 			}
 		}
 
-		private async Task<int> QueryTargetModuleReferences(CommandLineArguments Arguments, ILogger Logger, JsonSerializerOptions JsonOptions)
+		private async Task<int> QueryTargetModuleReferencesAsync(CommandLineArguments arguments, ILogger logger, JsonSerializerOptions jsonOptions)
 		{
 			if (TargetName == null)
 			{
-				Logger.LogError("Missing argument Target");
+				logger.LogError("Missing argument Target");
 				return 1;
 			}
 			else if (TargetConfiguration == null)
 			{
-				Logger.LogError("Missing argument Configuration");
+				logger.LogError("Missing argument Configuration");
 				return 1;
 			}
 			else if (TargetPlatform == null)
 			{
-				Logger.LogError("Missing argument Platform");
+				logger.LogError("Missing argument Platform");
 				return 1;
 			}
 
-			Utils.TryParseProjectFileArgument(Arguments, Logger, out FileReference? ProjectFileArg);
-			List<string> RawArgs = [TargetName, TargetConfiguration, TargetPlatform];
-			if (ProjectFileArg != null)
+			Utils.TryParseProjectFileArgument(arguments, logger, out FileReference? projectFileArg);
+			List<string> rawArgs = [TargetName, TargetConfiguration, TargetPlatform];
+			if (projectFileArg != null)
 			{
-				RawArgs.Add(ProjectFileArg.ToString());
+				rawArgs.Add(projectFileArg.ToString());
 			}
-			RawArgs.AddRange(Arguments.GetUnusedArguments());
-			RawArgs.Add("-NoPCHChain"); // Currently unsupported
-			CommandLineArguments Args = new([.. RawArgs]);
-			List<TargetDescriptor> TargetDescriptors = [];
+			rawArgs.AddRange(arguments.GetUnusedArguments());
+			rawArgs.Add("-NoPCHChain"); // Currently unsupported
+			CommandLineArguments args = new([.. rawArgs]);
+			List<TargetDescriptor> targetDescriptors = [];
 
-			TargetDescriptor.ParseSingleCommandLine(Args, false, false, false, TargetDescriptors, Logger);
-			if (TargetDescriptors.Count == 0)
+			TargetDescriptor.ParseSingleCommandLine(args, false, false, false, targetDescriptors, logger);
+			if (targetDescriptors.Count == 0)
 			{
 				// TOOD: Error 
 				return 1;
 			}
 
 			// Ensure the intermediate environment does not conflict with normal builds
-			TargetDescriptors[0].IntermediateEnvironment = UnrealIntermediateEnvironment.Query;
+			targetDescriptors[0].IntermediateEnvironment = UnrealIntermediateEnvironment.Query;
 
 			try
 			{
-				UEBuildTarget CurrentTarget;
+				UEBuildTarget currentTarget;
 				using (UbtTracer.StartActiveSpan("UEBuildTarget.Create()"))
 				{
 					bool bUsePrecompiled = false;
 
 					// Prevent multiple conflicting processes building TargetRules at the same time
-					string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath(UEBuildTargetCreateMutexName, Unreal.RootDirectory);
-					using (await SingleInstanceMutex.AcquireAsync(MutexName))
+					string mutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath(UEBuildTargetCreateMutexName, Unreal.RootDirectory);
+					using (await SingleInstanceMutex.AcquireAsync(mutexName))
 					{
-						CurrentTarget = UEBuildTarget.Create(TargetDescriptors[0], false, false, bUsePrecompiled, TargetDescriptors[0].IntermediateEnvironment, Logger);
+						currentTarget = UEBuildTarget.Create(targetDescriptors[0], false, false, bUsePrecompiled, targetDescriptors[0].IntermediateEnvironment, logger);
 					}
 				}
 
-				UEBuildBinary? LaunchBinary = CurrentTarget.Binaries.FirstOrDefault(Binary => Binary.Modules.Any(Module => Module.Name == CurrentTarget.Rules.LaunchModuleName));
-				if (LaunchBinary == null)
+				UEBuildBinary? launchBinary = currentTarget.Binaries.FirstOrDefault(binary => binary.Modules.Any(module => module.Name == currentTarget.Rules.LaunchModuleName));
+				if (launchBinary == null)
 				{
 					throw new BuildException("Unable to find launch binary for target");
 				}
 
 				// Create the makefile for the target and export the module information
 				{
-					using ISourceFileWorkingSet WorkingSet = new EmptySourceFileWorkingSet();
-					TargetMakefile Makefile;
+					using ISourceFileWorkingSet workingSet = new EmptySourceFileWorkingSet();
+					TargetMakefile makefile;
 					try
 					{
-						Makefile = await BuildMode.CreateMakefileAsync(BuildConfiguration, TargetDescriptors[0], WorkingSet, Logger);
+						makefile = await BuildMode.CreateMakefileAsync(_buildConfiguration, targetDescriptors[0], workingSet, logger);
 					}
 					finally
 					{
@@ -662,51 +662,51 @@ namespace UnrealBuildTool
 					}
 				}
 
-				ConcurrentDictionary<UEBuildModuleCPP, object> ModuleInfo = [];
+				ConcurrentDictionary<UEBuildModuleCPP, object> moduleInfo = [];
 
-				await Parallel.ForEachAsync(CurrentTarget.Binaries, async (Binary, CancellationToken) =>
+				await Parallel.ForEachAsync(currentTarget.Binaries, async (binary, cancellationToken) =>
 				{
-					IEnumerable<UEBuildModuleCPP> Modules = Binary.Modules.OfType<UEBuildModuleCPP>().Where(x => x.Binary == Binary);
+					IEnumerable<UEBuildModuleCPP> modules = binary.Modules.OfType<UEBuildModuleCPP>().Where(x => x.Binary == binary);
 
-					await Parallel.ForEachAsync(Modules, (Module, CancellationToken) =>
+					await Parallel.ForEachAsync(modules, (module, cancellationToken) =>
 					{
-						if (ModuleInfo.ContainsKey(Module))
+						if (moduleInfo.ContainsKey(module))
 						{
 							return ValueTask.CompletedTask;
 						}
 
-						var Info = new
+						var info = new
 						{
-							ShortName = Module.Rules.ShortName,
-							ModuleDirectory = Module.ModuleDirectory.FullName,
+							ShortName = module.Rules.ShortName,
+							ModuleDirectory = module.ModuleDirectory.FullName,
 							// Strip the query suffix from the target name so we output the real path.
-							IntermediateDirectory = Module.IntermediateDirectory.FullName.Replace($"{CurrentTarget.TargetName}QRY", CurrentTarget.TargetName, StringComparison.Ordinal),
-							Public = new SortedSet<string>(Module.PublicDependencyModules?.Where(x => x is UEBuildModuleCPP).Select(x => x.Name) ?? []),
-							Private = new SortedSet<string>(Module.PrivateDependencyModules?.Where(x => x is UEBuildModuleCPP).Select(x => x.Name) ?? []),
-							PublicInclude = new SortedSet<string>(Module.PublicIncludePathModules?.Where(x => x is UEBuildModuleCPP).Select(x => x.Name) ?? []),
-							PrivateInclude = new SortedSet<string>(Module.PrivateIncludePathModules?.Where(x => x is UEBuildModuleCPP).Select(x => x.Name) ?? []),
-							DynamicallyLoaded = new SortedSet<string>(Module.DynamicallyLoadedModules?.Where(x => x is UEBuildModuleCPP).Select(x => x.Name) ?? []),
-							Circular = new SortedSet<string>(Module.Rules.CircularlyReferencedDependentModules),
+							IntermediateDirectory = module.IntermediateDirectory.FullName.Replace($"{currentTarget.TargetName}QRY", currentTarget.TargetName, StringComparison.Ordinal),
+							Public = new SortedSet<string>(module.PublicDependencyModules?.Where(x => x is UEBuildModuleCPP).Select(x => x.Name) ?? []),
+							Private = new SortedSet<string>(module.PrivateDependencyModules?.Where(x => x is UEBuildModuleCPP).Select(x => x.Name) ?? []),
+							PublicInclude = new SortedSet<string>(module.PublicIncludePathModules?.Where(x => x is UEBuildModuleCPP).Select(x => x.Name) ?? []),
+							PrivateInclude = new SortedSet<string>(module.PrivateIncludePathModules?.Where(x => x is UEBuildModuleCPP).Select(x => x.Name) ?? []),
+							DynamicallyLoaded = new SortedSet<string>(module.DynamicallyLoadedModules?.Where(x => x is UEBuildModuleCPP).Select(x => x.Name) ?? []),
+							Circular = new SortedSet<string>(module.Rules.CircularlyReferencedDependentModules),
 						};
 
-						ModuleInfo.TryAdd(Module, Info);
+						moduleInfo.TryAdd(module, info);
 
 						return ValueTask.CompletedTask;
 					});
 				});
 
-				var Result = new
+				var result = new
 				{
-					Modules = ModuleInfo.ToImmutableSortedDictionary(x => x.Key.Name, x => x.Value)
+					Modules = moduleInfo.ToImmutableSortedDictionary(x => x.Key.Name, x => x.Value)
 				};
 
-				await WriteResultsAsync(Result, JsonOptions, Logger);
+				await WriteResultsAsync(result, jsonOptions, logger);
 				return 0;
 			}
-			catch (Exception Ex)
+			catch (Exception ex)
 			{
-				Logger.LogError("Failed to query available targets: {Error}", Ex.Message);
-				Logger.LogDebug(Ex, "Unhandled exception: {Ex}", ExceptionUtils.FormatExceptionDetails(Ex));
+				logger.LogError("Failed to query available targets: {Error}", ex.Message);
+				logger.LogDebug(ex, "Unhandled exception: {Ex}", ExceptionUtils.FormatExceptionDetails(ex));
 				return 1;
 			}
 		}

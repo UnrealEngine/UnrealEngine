@@ -11,8 +11,8 @@ namespace UnrealBuildTool
 {
 	class VSCodeProject : ProjectFile
 	{
-		public VSCodeProject(FileReference InitFilePath, DirectoryReference BaseDir)
-			: base(InitFilePath, BaseDir)
+		public VSCodeProject(FileReference initFilePath, DirectoryReference baseDir)
+			: base(initFilePath, baseDir)
 		{
 		}
 
@@ -24,13 +24,13 @@ namespace UnrealBuildTool
 
 	class VSCodeProjectFileGenerator : ProjectFileGenerator
 	{
-		private UnrealTargetPlatform HostPlatform = BuildHostPlatform.Current.Platform;
-		private bool bForeignProject;
-		private readonly DirectoryReference ProjectRoot;
-		private readonly string FrameworkExecutableExtension = OperatingSystem.IsWindows() ? ".exe" : "";
-		private readonly string FrameworkLibraryExtension = ".dll";
+		private UnrealTargetPlatform _hostPlatform = BuildHostPlatform.Current.Platform;
+		private bool _bForeignProject;
+		private readonly DirectoryReference _projectRoot;
+		private readonly string _frameworkExecutableExtension = OperatingSystem.IsWindows() ? ".exe" : "";
+		private readonly string _frameworkLibraryExtension = ".dll";
 
-		private readonly ConcurrentBag<BuildTarget> BuildTargets = [];
+		private readonly ConcurrentBag<BuildTarget> _buildTargets = [];
 
 #pragma warning disable IDE0044 // Make field readonly - these private static fields are set by XML configuration.
 		/// <summary>
@@ -85,22 +85,22 @@ namespace UnrealBuildTool
 			Double,
 		}
 
-		private string CommonMakePathString(FileSystemReference InRef, EPathType InPathType, DirectoryReference? InRelativeRoot)
+		private string CommonMakePathString(FileSystemReference inRef, EPathType inPathType, DirectoryReference? inRelativeRoot)
 		{
-			if (InRelativeRoot == null)
+			if (inRelativeRoot == null)
 			{
-				InRelativeRoot = ProjectRoot;
+				inRelativeRoot = _projectRoot;
 			}
 
-			string Processed = InRef.ToString();
+			string processed = inRef.ToString();
 
-			switch (InPathType)
+			switch (inPathType)
 			{
 				case EPathType.Relative:
 					{
-						if (InRef.IsUnderDirectory(InRelativeRoot))
+						if (inRef.IsUnderDirectory(inRelativeRoot))
 						{
-							Processed = InRef.MakeRelativeTo(InRelativeRoot).ToString();
+							processed = inRef.MakeRelativeTo(inRelativeRoot).ToString();
 						}
 
 						break;
@@ -112,58 +112,58 @@ namespace UnrealBuildTool
 					}
 			}
 
-			if (HostPlatform == UnrealTargetPlatform.Win64)
+			if (_hostPlatform == UnrealTargetPlatform.Win64)
 			{
-				Processed = Processed.Replace('/', '\\');
+				processed = processed.Replace('/', '\\');
 			}
 			else
 			{
-				Processed = Processed.Replace('\\', '/');
+				processed = processed.Replace('\\', '/');
 			}
 
-			return Processed;
+			return processed;
 		}
 
-		private string MakeQuotedPathString(FileSystemReference InRef, EPathType InPathType, DirectoryReference? InRelativeRoot = null, EQuoteType InQuoteType = EQuoteType.Double)
+		private string MakeQuotedPathString(FileSystemReference inRef, EPathType inPathType, DirectoryReference? inRelativeRoot = null, EQuoteType inQuoteType = EQuoteType.Double)
 		{
-			string Processed = CommonMakePathString(InRef, InPathType, InRelativeRoot);
+			string processed = CommonMakePathString(inRef, inPathType, inRelativeRoot);
 
-			if (Processed.Contains(' ', StringComparison.Ordinal))
+			if (processed.Contains(' ', StringComparison.Ordinal))
 			{
-				if (HostPlatform == UnrealTargetPlatform.Win64 && InQuoteType == EQuoteType.Double)
+				if (_hostPlatform == UnrealTargetPlatform.Win64 && inQuoteType == EQuoteType.Double)
 				{
-					Processed = "\"" + Processed + "\"";
+					processed = "\"" + processed + "\"";
 				}
 				else
 				{
-					Processed = "'" + Processed + "'";
+					processed = "'" + processed + "'";
 				}
 			}
 
-			return Processed;
+			return processed;
 		}
 
-		private string MakeUnquotedPathString(FileSystemReference InRef, EPathType InPathType, DirectoryReference? InRelativeRoot = null)
+		private string MakeUnquotedPathString(FileSystemReference inRef, EPathType inPathType, DirectoryReference? inRelativeRoot = null)
 		{
-			return CommonMakePathString(InRef, InPathType, InRelativeRoot);
+			return CommonMakePathString(inRef, inPathType, inRelativeRoot);
 		}
 
-		private string MakePathString(FileSystemReference InRef, bool bInAbsolute = false, bool bForceSkipQuotes = false)
+		private string MakePathString(FileSystemReference inRef, bool bInAbsolute = false, bool bForceSkipQuotes = false)
 		{
 			if (bForceSkipQuotes)
 			{
-				return MakeUnquotedPathString(InRef, bInAbsolute ? EPathType.Absolute : EPathType.Relative, ProjectRoot);
+				return MakeUnquotedPathString(inRef, bInAbsolute ? EPathType.Absolute : EPathType.Relative, _projectRoot);
 			}
 			else
 			{
-				return MakeQuotedPathString(InRef, bInAbsolute ? EPathType.Absolute : EPathType.Relative, ProjectRoot);
+				return MakeQuotedPathString(inRef, bInAbsolute ? EPathType.Absolute : EPathType.Relative, _projectRoot);
 			}
 		}
 
-		public VSCodeProjectFileGenerator(FileReference? InOnlyGameProject, CSharpProjectCache CSharpProjCache)
-			: base(InOnlyGameProject, CSharpProjCache)
+		public VSCodeProjectFileGenerator(FileReference? inOnlyGameProject, CSharpProjectCache csharpProjCache)
+			: base(inOnlyGameProject, csharpProjCache)
 		{
-			ProjectRoot = Unreal.RootDirectory;
+			_projectRoot = Unreal.RootDirectory;
 		}
 
 		// TODO: Do we really need this instead of just using System.Text.Json?
@@ -181,68 +181,68 @@ namespace UnrealBuildTool
 			public void EndRootObject()
 			{
 				EndObject();
-				if (TabString.Length > 0)
+				if (_tabString.Length > 0)
 				{
 					throw new Exception("Called EndRootObject before all objects and arrays have been closed");
 				}
 			}
 
-			public void BeginObject(string? Name = null)
+			public void BeginObject(string? name = null)
 			{
-				string Prefix = Name == null ? "" : Quoted(JsonWriter.EscapeString(Name)) + ": ";
-				Lines.Add(TabString + Prefix + "{");
-				TabString += "\t";
+				string prefix = name == null ? "" : Quoted(JsonWriter.EscapeString(name)) + ": ";
+				_lines.Add(_tabString + prefix + "{");
+				_tabString += "\t";
 			}
 
 			public void EndObject()
 			{
-				Lines[^1] = Lines[^1].TrimEnd(',');
-				TabString = TabString.Remove(TabString.Length - 1);
-				Lines.Add(TabString + "},");
+				_lines[^1] = _lines[^1].TrimEnd(',');
+				_tabString = _tabString.Remove(_tabString.Length - 1);
+				_lines.Add(_tabString + "},");
 			}
 
-			public void BeginArray(string? Name = null)
+			public void BeginArray(string? name = null)
 			{
-				string Prefix = Name == null ? "" : Quoted(JsonWriter.EscapeString(Name)) + ": ";
-				Lines.Add(TabString + Prefix + "[");
-				TabString += "\t";
+				string prefix = name == null ? "" : Quoted(JsonWriter.EscapeString(name)) + ": ";
+				_lines.Add(_tabString + prefix + "[");
+				_tabString += "\t";
 			}
 
 			public void EndArray()
 			{
-				Lines[^1] = Lines[^1].TrimEnd(',');
-				TabString = TabString.Remove(TabString.Length - 1);
-				Lines.Add(TabString + "],");
+				_lines[^1] = _lines[^1].TrimEnd(',');
+				_tabString = _tabString.Remove(_tabString.Length - 1);
+				_lines.Add(_tabString + "],");
 			}
 
-			public void AddField(string Name, bool Value)
+			public void AddField(string name, bool value)
 			{
-				Lines.Add(TabString + Quoted(JsonWriter.EscapeString(Name)) + ": " + (Value ? "true" : "false") + ",");
+				_lines.Add(_tabString + Quoted(JsonWriter.EscapeString(name)) + ": " + (value ? "true" : "false") + ",");
 			}
 
-			public void AddField(string Name, string Value)
+			public void AddField(string name, string value)
 			{
-				Lines.Add(TabString + Quoted(JsonWriter.EscapeString(Name)) + ": " + Quoted(JsonWriter.EscapeString(Value)) + ",");
+				_lines.Add(_tabString + Quoted(JsonWriter.EscapeString(name)) + ": " + Quoted(JsonWriter.EscapeString(value)) + ",");
 			}
 
-			public void AddUnnamedField(string Value)
+			public void AddUnnamedField(string value)
 			{
-				Lines.Add(TabString + Quoted(JsonWriter.EscapeString(Value)) + ",");
+				_lines.Add(_tabString + Quoted(JsonWriter.EscapeString(value)) + ",");
 			}
 
-			public void Write(FileReference File)
+			public void Write(FileReference file)
 			{
-				Lines[^1] = Lines[^1].TrimEnd(',');
-				FileReference.WriteAllLines(File, [.. Lines]);
+				_lines[^1] = _lines[^1].TrimEnd(',');
+				FileReference.WriteAllLines(file, [.. _lines]);
 			}
 
-			private static string Quoted(string Value)
+			private static string Quoted(string value)
 			{
-				return "\"" + Value + "\"";
+				return "\"" + value + "\"";
 			}
 
-			private readonly List<string> Lines = [];
-			private string TabString = "";
+			private readonly List<string> _lines = [];
+			private string _tabString = "";
 		}
 
 		public override string ProjectFileExtension => ".vscode";
@@ -263,42 +263,42 @@ namespace UnrealBuildTool
 
 		protected override bool WritePrimaryProjectFile(ProjectFile? UBTProject, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
 		{
-			DirectoryReference VSCodeDir = DirectoryReference.Combine(PrimaryProjectPath, ".vscode");
-			DirectoryReference.CreateDirectory(VSCodeDir);
+			DirectoryReference vsCodeDir = DirectoryReference.Combine(PrimaryProjectPath, ".vscode");
+			DirectoryReference.CreateDirectory(vsCodeDir);
 
-			bForeignProject = !VSCodeDir.IsUnderDirectory(ProjectRoot);
+			_bForeignProject = !vsCodeDir.IsUnderDirectory(_projectRoot);
 
-			List<ProjectFile> Projects;
+			List<ProjectFile> projects;
 
-			if (bForeignProject)
+			if (_bForeignProject)
 			{
-				Projects = [];
-				foreach (ProjectFile Project in AllProjectFiles)
+				projects = [];
+				foreach (ProjectFile project in AllProjectFiles)
 				{
-					if (GameProjectName == Project.ProjectFilePath.GetFileNameWithoutAnyExtensions())
+					if (GameProjectName == project.ProjectFilePath.GetFileNameWithoutAnyExtensions())
 					{
-						Projects.Add(Project);
+						projects.Add(project);
 						break;
 					}
 				}
 			}
 			else
 			{
-				Projects = [.. AllProjectFiles];
+				projects = [.. AllProjectFiles];
 			}
-			Projects.Sort((A, B) => { return String.Compare(A.ProjectFilePath.GetFileName(), B.ProjectFilePath.GetFileName(), StringComparison.Ordinal); });
+			projects.Sort((a, b) => { return String.Compare(a.ProjectFilePath.GetFileName(), b.ProjectFilePath.GetFileName(), StringComparison.Ordinal); });
 
-			ProjectData ProjectData = GatherProjectData(Projects);
+			ProjectData projectData = GatherProjectData(projects);
 
-			WriteWorkspaceIgnoreFile(Projects);
-			WriteCppPropertiesFile(VSCodeDir, ProjectData);
-			WriteWorkspaceFile(ProjectData);
+			WriteWorkspaceIgnoreFile(projects);
+			WriteCppPropertiesFile(vsCodeDir, projectData);
+			WriteWorkspaceFile(projectData);
 
-			if (bForeignProject && bIncludeEngineSource)
+			if (_bForeignProject && bIncludeEngineSource)
 			{
 				// for installed builds we need to write the cpp properties file under the installed engine as well for intellisense to work
-				DirectoryReference VsCodeDirectory = DirectoryReference.Combine(Unreal.RootDirectory, ".vscode");
-				WriteCppPropertiesFile(VsCodeDirectory, ProjectData);
+				DirectoryReference vsCodeDirectory = DirectoryReference.Combine(Unreal.RootDirectory, ".vscode");
+				WriteCppPropertiesFile(vsCodeDirectory, projectData);
 			}
 
 			return true;
@@ -314,16 +314,16 @@ namespace UnrealBuildTool
 			public readonly DirectoryReference? SysRootPath;
 			public readonly Dictionary<DirectoryReference, string> ModuleCommandLines;
 
-			public BuildTarget(string InName, TargetType InType, UnrealTargetPlatform InPlatform, UnrealTargetConfiguration InConfiguration, CppStandardVersion InCppStandard, FileReference InCompilerPath, DirectoryReference? InSysRootPath, Dictionary<DirectoryReference, string> InModulesCommandLines)
+			public BuildTarget(string inName, TargetType inType, UnrealTargetPlatform inPlatform, UnrealTargetConfiguration inConfiguration, CppStandardVersion inCppStandard, FileReference inCompilerPath, DirectoryReference? inSysRootPath, Dictionary<DirectoryReference, string> inModulesCommandLines)
 			{
-				Name = InName;
-				Type = InType;
-				Platform = InPlatform;
-				Configuration = InConfiguration;
-				CppStandard = InCppStandard;
-				CompilerPath = InCompilerPath;
-				SysRootPath = InSysRootPath;
-				ModuleCommandLines = InModulesCommandLines;
+				Name = inName;
+				Type = inType;
+				Platform = inPlatform;
+				Configuration = inConfiguration;
+				CppStandard = inCppStandard;
+				CompilerPath = inCompilerPath;
+				SysRootPath = inSysRootPath;
+				ModuleCommandLines = inModulesCommandLines;
 			}
 
 			public override string ToString()
@@ -341,34 +341,34 @@ namespace UnrealBuildTool
 				return;
 			}
 
-			bool UsingClang = true;
-			FileReference CompilerPath;
-			DirectoryReference? SysRootPath = null;
+			bool usingClang = true;
+			FileReference compilerPath;
+			DirectoryReference? sysRootPath = null;
 			if (OperatingSystem.IsWindows())
 			{
-				VCEnvironment Environment = VCEnvironment.Create(WindowsPlatform.GetDefaultCompiler(null, Target.Rules.WindowsPlatform.Architecture, Logger, true), WindowsCompiler.Default, Target.Platform, Target.Rules.WindowsPlatform.Architecture, null, null, Target.Rules.WindowsPlatform.WindowsSdkVersion, null, Target.Rules.WindowsPlatform.bUseCPPWinRT, Target.Rules.WindowsPlatform.bAllowRadLinker, Target.Rules.WindowsPlatform.bAllowRadObj, Logger);
-				CompilerPath = Environment.CompilerPath;
-				UsingClang = false;
+				VCEnvironment environment = VCEnvironment.Create(WindowsPlatform.GetDefaultCompiler(null, Target.Rules.WindowsPlatform.Architecture, Logger, true), WindowsCompiler.Default, Target.Platform, Target.Rules.WindowsPlatform.Architecture, null, null, Target.Rules.WindowsPlatform.WindowsSdkVersion, null, Target.Rules.WindowsPlatform.bUseCPPWinRT, Target.Rules.WindowsPlatform.bAllowRadLinker, Target.Rules.WindowsPlatform.bAllowRadObj, Logger);
+				compilerPath = environment.CompilerPath;
+				usingClang = false;
 			}
 			else if (OperatingSystem.IsLinux())
 			{
-				string? ClangPath = LinuxCommon.WhichClang(Logger);
-				if (ClangPath == null)
+				string? clangPath = LinuxCommon.WhichClang(Logger);
+				if (clangPath == null)
 				{
 					return;
 				}
-				CompilerPath = new(ClangPath);
-				string? InternalSDKPath = UEBuildPlatform.GetSDK(UnrealTargetPlatform.Linux)?.GetInternalSDKPath();
-				if (!String.IsNullOrEmpty(InternalSDKPath))
+				compilerPath = new(clangPath);
+				string? internalSDKPath = UEBuildPlatform.GetSDK(UnrealTargetPlatform.Linux)?.GetInternalSDKPath();
+				if (!String.IsNullOrEmpty(internalSDKPath))
 				{
-					SysRootPath = DirectoryReference.FromString(InternalSDKPath);
+					sysRootPath = DirectoryReference.FromString(internalSDKPath);
 				}
 			}
 			else if (OperatingSystem.IsMacOS())
 			{
-				MacToolChainSettings Settings = new(false, Logger);
-				CompilerPath = FileReference.Combine(MacToolChainSettings.ToolchainDir, "clang++");
-				SysRootPath = Settings.GetSDKPath(UnrealArch.Host.Value);
+				MacToolChainSettings settings = new(false, Logger);
+				compilerPath = FileReference.Combine(MacToolChainSettings.ToolchainDir, "clang++");
+				sysRootPath = settings.GetSDKPath(UnrealArch.Host.Value);
 			}
 			else
 			{
@@ -376,44 +376,44 @@ namespace UnrealBuildTool
 			}
 
 			// we do not need to keep track of which binary the invocation belongs to, only which target, as such we join all binaries into a single set
-			Dictionary<DirectoryReference, string> ModuleDirectoryToCompileCommand = [];
+			Dictionary<DirectoryReference, string> moduleDirectoryToCompileCommand = [];
 
-			CppStandardVersion CppStandard = CppStandardVersion.EngineDefault;
-			foreach ((UEBuildModuleCPP Module, CppCompileEnvironment ModuleCompileEnvironment) in Modules)
+			CppStandardVersion cppStandard = CppStandardVersion.EngineDefault;
+			foreach ((UEBuildModuleCPP module, CppCompileEnvironment moduleCompileEnvironment) in Modules)
 			{
-				List<FileReference> ForceIncludePaths = [.. ModuleCompileEnvironment.ForceIncludeFiles.Select(x => x.Location)];
-				if (ModuleCompileEnvironment.PrecompiledHeaderIncludeFilename != null)
+				List<FileReference> forceIncludePaths = [.. moduleCompileEnvironment.ForceIncludeFiles.Select(x => x.Location)];
+				if (moduleCompileEnvironment.PrecompiledHeaderIncludeFilename != null)
 				{
-					ForceIncludePaths.Add(ModuleCompileEnvironment.PrecompiledHeaderIncludeFilename);
+					forceIncludePaths.Add(moduleCompileEnvironment.PrecompiledHeaderIncludeFilename);
 				}
 
-				StringBuilder CommandBuilder = new();
+				StringBuilder commandBuilder = new();
 
-				foreach (FileReference ForceIncludeFile in ForceIncludePaths)
+				foreach (FileReference forceIncludeFile in forceIncludePaths)
 				{
-					CommandBuilder.AppendFormat("{0} \"{1}\" {2}", UsingClang ? "-include" : "/FI", ForceIncludeFile.FullName, Environment.NewLine);
+					commandBuilder.AppendFormat("{0} \"{1}\" {2}", usingClang ? "-include" : "/FI", forceIncludeFile.FullName, Environment.NewLine);
 				}
-				foreach (string Definition in ModuleCompileEnvironment.Definitions)
+				foreach (string definition in moduleCompileEnvironment.Definitions)
 				{
-					CommandBuilder.AppendFormat("{0} \"{1}\" {2}", UsingClang ? "-D" : "/D", Definition, Environment.NewLine);
+					commandBuilder.AppendFormat("{0} \"{1}\" {2}", usingClang ? "-D" : "/D", definition, Environment.NewLine);
 				}
-				foreach (DirectoryReference IncludePath in ModuleCompileEnvironment.UserIncludePaths)
+				foreach (DirectoryReference includePath in moduleCompileEnvironment.UserIncludePaths)
 				{
-					CommandBuilder.AppendFormat("{0} \"{1}\" {2}", UsingClang ? "-I" : "/I", IncludePath, Environment.NewLine);
+					commandBuilder.AppendFormat("{0} \"{1}\" {2}", usingClang ? "-I" : "/I", includePath, Environment.NewLine);
 				}
-				foreach (DirectoryReference IncludePath in ModuleCompileEnvironment.SystemIncludePaths)
+				foreach (DirectoryReference includePath in moduleCompileEnvironment.SystemIncludePaths)
 				{
-					CommandBuilder.AppendFormat("{0} \"{1}\" {2}", UsingClang ? "-I" : "/I", IncludePath, Environment.NewLine);
+					commandBuilder.AppendFormat("{0} \"{1}\" {2}", usingClang ? "-I" : "/I", includePath, Environment.NewLine);
 				}
 
-				ModuleDirectoryToCompileCommand.TryAdd(Module.ModuleDirectory, CommandBuilder.ToString());
-				if (Module.Rules.CppStandard != null && Module.Rules.CppStandard > CppStandard)
+				moduleDirectoryToCompileCommand.TryAdd(module.ModuleDirectory, commandBuilder.ToString());
+				if (module.Rules.CppStandard != null && module.Rules.CppStandard > cppStandard)
 				{
-					CppStandard = (CppStandardVersion)Module.Rules.CppStandard;
+					cppStandard = (CppStandardVersion)module.Rules.CppStandard;
 				}
 			}
 
-			BuildTargets.Add(new BuildTarget(Target.TargetName, Target.TargetType, Target.Platform, Target.Configuration, CppStandard, CompilerPath, SysRootPath, ModuleDirectoryToCompileCommand));
+			_buildTargets.Add(new BuildTarget(Target.TargetName, Target.TargetType, Target.Platform, Target.Configuration, cppStandard, compilerPath, sysRootPath, moduleDirectoryToCompileCommand));
 		}
 
 		private class ProjectData
@@ -441,9 +441,9 @@ namespace UnrealBuildTool
 					return Platform.ToString() + " " + Config.ToString();
 				}
 
-				public BuildProduct(FileReference OutputFile)
+				public BuildProduct(FileReference outputFile)
 				{
-					this.OutputFile = OutputFile;
+					OutputFile = outputFile;
 				}
 			}
 
@@ -455,18 +455,18 @@ namespace UnrealBuildTool
 				public TargetRules? TargetRules;
 				public List<BuildProduct> BuildProducts = [];
 
-				public Target(Project InParentProject, TargetRules InTargetRules)
+				public Target(Project inParentProject, TargetRules inTargetRules)
 				{
-					Name = InTargetRules.Name;
-					Type = InTargetRules.Type;
-					TargetRules = InTargetRules;
-					InParentProject.Targets.Add(this);
+					Name = inTargetRules.Name;
+					Type = inTargetRules.Type;
+					TargetRules = inTargetRules;
+					inParentProject.Targets.Add(this);
 				}
-				public Target(Project InParentProject, string InName, TargetType InType)
+				public Target(Project inParentProject, string inName, TargetType inType)
 				{
-					Name = InName;
-					Type = InType;
-					InParentProject.Targets.Add(this);
+					Name = inName;
+					Type = inType;
+					inParentProject.Targets.Add(this);
 				}
 
 				public override string ToString()
@@ -486,10 +486,10 @@ namespace UnrealBuildTool
 					return Name;
 				}
 
-				public Project(string Name, ProjectFile SourceProject)
+				public Project(string name, ProjectFile sourceProject)
 				{
-					this.Name = Name;
-					this.SourceProject = SourceProject;
+					Name = name;
+					SourceProject = sourceProject;
 				}
 			}
 
@@ -498,46 +498,46 @@ namespace UnrealBuildTool
 			public List<Project> AllProjects = [];
 		}
 
-		private ProjectData GatherProjectData(List<ProjectFile> InProjects)
+		private ProjectData GatherProjectData(List<ProjectFile> inProjects)
 		{
-			ProjectData ProjectData = new();
+			ProjectData projectData = new();
 
-			foreach (ProjectFile Project in InProjects)
+			foreach (ProjectFile project in inProjects)
 			{
 				// Create new project record
-				ProjectData.Project NewProject = new(Project.ProjectFilePath.GetFileNameWithoutExtension(), Project);
+				ProjectData.Project newProject = new(project.ProjectFilePath.GetFileNameWithoutExtension(), project);
 
-				ProjectData.AllProjects.Add(NewProject);
+				projectData.AllProjects.Add(newProject);
 
 				// Add into the correct easy-access list
-				if (Project is VSCodeProject)
+				if (project is VSCodeProject)
 				{
-					foreach (ProjectTarget Target in Project.ProjectTargets.OfType<ProjectTarget>())
+					foreach (ProjectTarget target in project.ProjectTargets.OfType<ProjectTarget>())
 					{
-						UnrealTargetConfiguration[] Configs = (UnrealTargetConfiguration[])Enum.GetValues(typeof(UnrealTargetConfiguration));
-						List<UnrealTargetPlatform> Platforms = [.. Target.TargetRules!.GetSupportedPlatforms()];
+						UnrealTargetConfiguration[] configs = (UnrealTargetConfiguration[])Enum.GetValues(typeof(UnrealTargetConfiguration));
+						List<UnrealTargetPlatform> platforms = [.. target.TargetRules!.GetSupportedPlatforms()];
 
-						ProjectData.Target NewTarget = new(NewProject, Target.TargetRules);
+						ProjectData.Target newTarget = new(newProject, target.TargetRules);
 
-						if (HostPlatform != UnrealTargetPlatform.Win64)
+						if (_hostPlatform != UnrealTargetPlatform.Win64)
 						{
-							Platforms.Remove(UnrealTargetPlatform.Win64);
+							platforms.Remove(UnrealTargetPlatform.Win64);
 						}
 
-						foreach (UnrealTargetPlatform Platform in Platforms)
+						foreach (UnrealTargetPlatform platform in platforms)
 						{
-							UEBuildPlatform.TryGetBuildPlatform(Platform, out UEBuildPlatform? BuildPlatform);
-							if (SupportedPlatforms.Contains(Platform) && (BuildPlatform != null) && (BuildPlatform.HasRequiredSDKsInstalled() == SDKStatus.Valid))
+							UEBuildPlatform.TryGetBuildPlatform(platform, out UEBuildPlatform? buildPlatform);
+							if (SupportedPlatforms.Contains(platform) && (buildPlatform != null) && (buildPlatform.HasRequiredSDKsInstalled() == SDKStatus.Valid))
 							{
-								foreach (UnrealTargetConfiguration Config in Configs)
+								foreach (UnrealTargetConfiguration config in configs)
 								{
-									if (MSBuildProjectFile.IsValidProjectPlatformAndConfiguration(Target, Platform, Config))
+									if (MSBuildProjectFile.IsValidProjectPlatformAndConfiguration(target, platform, config))
 									{
-										NewTarget.BuildProducts.Add(new ProjectData.BuildProduct(GetExecutableFilename(Project, Target, Platform, Config))
+										newTarget.BuildProducts.Add(new ProjectData.BuildProduct(GetExecutableFilename(project, target, platform, config))
 										{
-											Platform = Platform,
-											Config = Config,
-											UProjectFile = Target.UnrealProjectFilePath,
+											Platform = platform,
+											Config = config,
+											UProjectFile = target.UnrealProjectFilePath,
 											OutputType = ProjectData.EOutputType.Exe,
 											CSharpInfo = null
 										});
@@ -547,846 +547,846 @@ namespace UnrealBuildTool
 						}
 					}
 
-					ProjectData.NativeProjects.Add(NewProject);
+					projectData.NativeProjects.Add(newProject);
 				}
 				else
 				{
-					VCSharpProjectFile VCSharpProject = (VCSharpProjectFile)Project;
+					VCSharpProjectFile vcSharpProject = (VCSharpProjectFile)project;
 
-					string ProjectName = Project.ProjectFilePath.GetFileNameWithoutExtension();
+					string projectName = project.ProjectFilePath.GetFileNameWithoutExtension();
 
-					ProjectData.Target Target = new(NewProject, ProjectName, TargetType.Program);
+					ProjectData.Target target = new(newProject, projectName, TargetType.Program);
 
-					UnrealTargetConfiguration[] Configs = [UnrealTargetConfiguration.Debug, UnrealTargetConfiguration.Development];
+					UnrealTargetConfiguration[] configs = [UnrealTargetConfiguration.Debug, UnrealTargetConfiguration.Development];
 
-					foreach (UnrealTargetConfiguration Config in Configs)
+					foreach (UnrealTargetConfiguration config in configs)
 					{
-						IDotnetProjectInfo? Info = VCSharpProject.GetProjectInfo(Config)!;
+						IDotnetProjectInfo? info = vcSharpProject.GetProjectInfo(config)!;
 
 						{
-							ProjectData.EOutputType OutputType;
-							string? OutputTypeName;
-							if (Info.Properties.TryGetValue("OutputType", out OutputTypeName))
+							ProjectData.EOutputType outputType;
+							string? outputTypeName;
+							if (info.Properties.TryGetValue("OutputType", out outputTypeName))
 							{
-								OutputType = (ProjectData.EOutputType)Enum.Parse(typeof(ProjectData.EOutputType), OutputTypeName);
+								outputType = (ProjectData.EOutputType)Enum.Parse(typeof(ProjectData.EOutputType), outputTypeName);
 							}
 							else
 							{
-								OutputType = ProjectData.EOutputType.Library;
+								outputType = ProjectData.EOutputType.Library;
 							}
 
-							if (OutputType == ProjectData.EOutputType.WinExe)
+							if (outputType == ProjectData.EOutputType.WinExe)
 							{
-								OutputType = ProjectData.EOutputType.Exe;
+								outputType = ProjectData.EOutputType.Exe;
 							}
 
-							DirectoryReference OutputPath = Info.GetOutputDir(VCSharpProject.ProjectFilePath.Directory);
-							FileReference? OutputFile = null;
-							HashSet<FileReference> ProjectBuildProducts = [];
-							Info.FindCompiledBuildProducts(OutputPath, ProjectBuildProducts);
-							foreach (FileReference ProjectBuildProduct in ProjectBuildProducts)
+							DirectoryReference outputPath = info.GetOutputDir(vcSharpProject.ProjectFilePath.Directory);
+							FileReference? outputFile = null;
+							HashSet<FileReference> projectBuildProducts = [];
+							info.FindCompiledBuildProducts(outputPath, projectBuildProducts);
+							foreach (FileReference projectBuildProduct in projectBuildProducts)
 							{
-								if ((OutputType == ProjectData.EOutputType.Exe && ProjectBuildProduct.GetExtension() == FrameworkExecutableExtension) ||
-									(OutputType == ProjectData.EOutputType.Library && ProjectBuildProduct.GetExtension() == FrameworkLibraryExtension))
+								if ((outputType == ProjectData.EOutputType.Exe && projectBuildProduct.GetExtension() == _frameworkExecutableExtension) ||
+									(outputType == ProjectData.EOutputType.Library && projectBuildProduct.GetExtension() == _frameworkLibraryExtension))
 								{
-									OutputFile = ProjectBuildProduct;
+									outputFile = projectBuildProduct;
 									break;
 								}
 							}
 
-							if (OutputFile != null)
+							if (outputFile != null)
 							{
-								Target.BuildProducts.Add(new ProjectData.BuildProduct(OutputFile)
+								target.BuildProducts.Add(new ProjectData.BuildProduct(outputFile)
 								{
-									Platform = HostPlatform,
-									Config = Config,
-									OutputType = OutputType,
-									CSharpInfo = Info
+									Platform = _hostPlatform,
+									Config = config,
+									OutputType = outputType,
+									CSharpInfo = info
 								});
 							}
 						}
 					}
 
-					ProjectData.CSharpProjects.Add(NewProject);
+					projectData.CSharpProjects.Add(newProject);
 				}
 			}
 
-			return ProjectData;
+			return projectData;
 		}
 
-		private void WriteCppPropertiesFile(DirectoryReference OutputDirectory, ProjectData Projects)
+		private void WriteCppPropertiesFile(DirectoryReference outputDirectory, ProjectData projects)
 		{
-			DirectoryReference.CreateDirectory(OutputDirectory);
+			DirectoryReference.CreateDirectory(outputDirectory);
 
-			JsonFile OutFile = new();
+			JsonFile outFile = new();
 
-			OutFile.BeginRootObject();
+			outFile.BeginRootObject();
 			{
-				OutFile.BeginArray("configurations");
+				outFile.BeginArray("configurations");
 				{
-					HashSet<FileReference> AllSourceFiles = [];
-					Dictionary<DirectoryReference, string> AllModuleCommandLines = [];
-					FileReference? CompilerPath = null;
-					DirectoryReference? SysRootPath = null;
-					CppStandardVersion CppStandard = CppStandardVersion.Default;
+					HashSet<FileReference> allSourceFiles = [];
+					Dictionary<DirectoryReference, string> allModuleCommandLines = [];
+					FileReference? compilerPath = null;
+					DirectoryReference? sysRootPath = null;
+					CppStandardVersion cppStandard = CppStandardVersion.Default;
 
-					foreach (ProjectData.Project Project in Projects.AllProjects)
+					foreach (ProjectData.Project project in projects.AllProjects)
 					{
-						AllSourceFiles.UnionWith(Project.SourceProject.SourceFiles.Select(x => x.Reference));
+						allSourceFiles.UnionWith(project.SourceProject.SourceFiles.Select(x => x.Reference));
 
-						foreach (ProjectData.Target ProjectTarget in Project.Targets)
+						foreach (ProjectData.Target projectTarget in project.Targets)
 						{
-							BuildTarget? BuildTarget = BuildTargets.FirstOrDefault(Target => Target.Name == ProjectTarget.Name);
+							BuildTarget? buildTarget = _buildTargets.FirstOrDefault(target => target.Name == projectTarget.Name);
 
 							// we do not generate intellisense for every target, as that just causes a lot of redundancy, as such we will not find a mapping for a lot of the targets
-							if (BuildTarget == null)
+							if (buildTarget == null)
 							{
 								continue;
 							}
 
-							string Name = String.Format("{0} {1} {2} {3} ({4})", ProjectTarget.Name, ProjectTarget.Type, BuildTarget.Platform, BuildTarget.Configuration, Project.Name);
-							WriteConfiguration(Name, Project.Name, Project.SourceProject.SourceFiles.Select(x => x.Reference), BuildTarget.CppStandard, BuildTarget.CompilerPath, BuildTarget.SysRootPath, BuildTarget.ModuleCommandLines, OutFile, OutputDirectory);
+							string name = String.Format("{0} {1} {2} {3} ({4})", projectTarget.Name, projectTarget.Type, buildTarget.Platform, buildTarget.Configuration, project.Name);
+							WriteConfiguration(name, project.Name, project.SourceProject.SourceFiles.Select(x => x.Reference), buildTarget.CppStandard, buildTarget.CompilerPath, buildTarget.SysRootPath, buildTarget.ModuleCommandLines, outFile, outputDirectory);
 
-							CompilerPath = BuildTarget.CompilerPath;
+							compilerPath = buildTarget.CompilerPath;
 
-							foreach (KeyValuePair<DirectoryReference, string> Pair in BuildTarget.ModuleCommandLines)
+							foreach (KeyValuePair<DirectoryReference, string> pair in buildTarget.ModuleCommandLines)
 							{
-								if (!AllModuleCommandLines.ContainsKey(Pair.Key))
+								if (!allModuleCommandLines.ContainsKey(pair.Key))
 								{
-									AllModuleCommandLines[Pair.Key] = Pair.Value;
+									allModuleCommandLines[pair.Key] = pair.Value;
 								}
 							}
 
-							if (BuildTarget.CppStandard > CppStandard)
+							if (buildTarget.CppStandard > cppStandard)
 							{
-								CppStandard = BuildTarget.CppStandard;
+								cppStandard = buildTarget.CppStandard;
 							}
-							if (BuildTarget.SysRootPath != null)
+							if (buildTarget.SysRootPath != null)
 							{
-								SysRootPath = BuildTarget.SysRootPath;
+								sysRootPath = buildTarget.SysRootPath;
 							}
 						}
 					}
 
-					string DefaultConfigName;
-					if (HostPlatform == UnrealTargetPlatform.Linux)
+					string defaultConfigName;
+					if (_hostPlatform == UnrealTargetPlatform.Linux)
 					{
-						DefaultConfigName = "Linux";
+						defaultConfigName = "Linux";
 					}
-					else if (HostPlatform == UnrealTargetPlatform.Mac)
+					else if (_hostPlatform == UnrealTargetPlatform.Mac)
 					{
-						DefaultConfigName = "Mac";
+						defaultConfigName = "Mac";
 					}
 					else
 					{
-						DefaultConfigName = "Win32";
+						defaultConfigName = "Win32";
 					}
 
-					WriteConfiguration(DefaultConfigName, "Default", AllSourceFiles, CppStandard, CompilerPath, SysRootPath, AllModuleCommandLines, OutFile, OutputDirectory);
+					WriteConfiguration(defaultConfigName, "Default", allSourceFiles, cppStandard, compilerPath, sysRootPath, allModuleCommandLines, outFile, outputDirectory);
 				}
-				OutFile.EndArray();
+				outFile.EndArray();
 			}
-			OutFile.EndRootObject();
+			outFile.EndRootObject();
 
-			OutFile.Write(FileReference.Combine(OutputDirectory, "c_cpp_properties.json"));
+			outFile.Write(FileReference.Combine(outputDirectory, "c_cpp_properties.json"));
 		}
 
-		private void WriteConfiguration(string Name, string ProjectName, IEnumerable<FileReference> SourceFiles, CppStandardVersion CppStandard, FileReference? CompilerPath, DirectoryReference? SysRootPath, Dictionary<DirectoryReference, string> ModuleCommandLines, JsonFile OutFile, DirectoryReference OutputDirectory)
+		private void WriteConfiguration(string name, string projectName, IEnumerable<FileReference> sourceFiles, CppStandardVersion cppStandard, FileReference? compilerPath, DirectoryReference? sysRootPath, Dictionary<DirectoryReference, string> moduleCommandLines, JsonFile outFile, DirectoryReference outputDirectory)
 		{
-			OutFile.BeginObject();
+			outFile.BeginObject();
 
-			OutFile.AddField("name", Name);
-			if (CompilerPath != null)
+			outFile.AddField("name", name);
+			if (compilerPath != null)
 			{
-				OutFile.AddField("compilerPath", CompilerPath.FullName);
+				outFile.AddField("compilerPath", compilerPath.FullName);
 			}
 
-			if (HostPlatform == UnrealTargetPlatform.Mac)
+			if (_hostPlatform == UnrealTargetPlatform.Mac)
 			{
-				string SysRoot = SysRootPath != null ? SysRootPath.FullName : "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk";
-				OutFile.BeginArray("compilerArgs");
+				string sysRoot = sysRootPath != null ? sysRootPath.FullName : "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk";
+				outFile.BeginArray("compilerArgs");
 				{
-					OutFile.AddUnnamedField("-isysroot");
-					OutFile.AddUnnamedField(SysRoot);
+					outFile.AddUnnamedField("-isysroot");
+					outFile.AddUnnamedField(sysRoot);
 				}
-				OutFile.EndArray();
+				outFile.EndArray();
 
-				OutFile.BeginArray("macFrameworkPath");
+				outFile.BeginArray("macFrameworkPath");
 				{
-					OutFile.AddUnnamedField(SysRoot + "/System/Library/Frameworks");
+					outFile.AddUnnamedField(sysRoot + "/System/Library/Frameworks");
 				}
-				OutFile.EndArray();
+				outFile.EndArray();
 			}
-			else if (SysRootPath != null)
+			else if (sysRootPath != null)
 			{
-				OutFile.BeginArray("compilerArgs");
+				outFile.BeginArray("compilerArgs");
 				{
-					OutFile.AddUnnamedField("-isysroot");
-					OutFile.AddUnnamedField(SysRootPath.FullName);
+					outFile.AddUnnamedField("-isysroot");
+					outFile.AddUnnamedField(sysRootPath.FullName);
 				}
-				OutFile.EndArray();
+				outFile.EndArray();
 			}
 
-			OutFile.AddField("cStandard", "c17");
+			outFile.AddField("cStandard", "c17");
 
-			switch (CppStandard)
+			switch (cppStandard)
 			{
 				default:
 				case CppStandardVersion.Cpp20:
-					OutFile.AddField("cppStandard", "c++20");
+					outFile.AddField("cppStandard", "c++20");
 					break;
 				case CppStandardVersion.Cpp23:
-					OutFile.AddField("cppStandard", "c++23");
+					outFile.AddField("cppStandard", "c++23");
 					break;
 				case CppStandardVersion.Cpp26:
 				case CppStandardVersion.Latest:
-					OutFile.AddField("cppStandard", "c++26");
+					outFile.AddField("cppStandard", "c++26");
 					break;
 			}
 
-			string CompilerPrefix = HostPlatform == UnrealTargetPlatform.Win64 ? "msvc" : "clang";
-			string ArchSuffix = UnrealArch.Host.Value.bIsX64 ? "x64" : "arm64";
+			string compilerPrefix = _hostPlatform == UnrealTargetPlatform.Win64 ? "msvc" : "clang";
+			string archSuffix = UnrealArch.Host.Value.bIsX64 ? "x64" : "arm64";
 			// make msvc-x64, clang-arm64, etc
-			OutFile.AddField("intelliSenseMode", $"{CompilerPrefix}-{ArchSuffix}");
+			outFile.AddField("intelliSenseMode", $"{compilerPrefix}-{archSuffix}");
 
 			if (bUseVSCodeExtension)
 			{
-				OutFile.AddField("configurationProvider", "epic.ue");
+				outFile.AddField("configurationProvider", "epic.ue");
 			}
 
-			if (ShouldGenerateIntelliSenseData() && CompilerPath != null)
+			if (ShouldGenerateIntelliSenseData() && compilerPath != null)
 			{
-				FileReference CompileCommands = FileReference.Combine(OutputDirectory, String.Format("compileCommands_{0}.json", ProjectName));
-				WriteCompileCommands(CompileCommands, SourceFiles, CompilerPath, ModuleCommandLines);
-				OutFile.AddField("compileCommands", MakePathString(CompileCommands, bInAbsolute: true, bForceSkipQuotes: true));
+				FileReference compileCommands = FileReference.Combine(outputDirectory, String.Format("compileCommands_{0}.json", projectName));
+				WriteCompileCommands(compileCommands, sourceFiles, compilerPath, moduleCommandLines);
+				outFile.AddField("compileCommands", MakePathString(compileCommands, bInAbsolute: true, bForceSkipQuotes: true));
 			}
 
-			OutFile.EndObject();
+			outFile.EndObject();
 		}
 
-		private void WriteNativeTaskDeployAndroid(JsonFile OutFile, ProjectData.Target Target, ProjectData.BuildProduct BuildProduct)
+		private void WriteNativeTaskDeployAndroid(JsonFile outFile, ProjectData.Target target, ProjectData.BuildProduct buildProduct)
 		{
-			if (BuildProduct.UProjectFile == null)
+			if (buildProduct.UProjectFile == null)
 			{
 				return;
 			}
 
-			string[] ConfigTypes = ["Cook+Deploy", "Cook", "Deploy"];
+			string[] configTypes = ["Cook+Deploy", "Cook", "Deploy"];
 
-			foreach (string ConfigType in ConfigTypes)
+			foreach (string configType in configTypes)
 			{
-				OutFile.BeginObject();
+				outFile.BeginObject();
 				{
-					string TaskName = String.Format("{0} {1} {2} {3}", Target.Name, BuildProduct.Platform.ToString(), BuildProduct.Config, ConfigType);
-					OutFile.AddField("label", TaskName);
-					OutFile.AddField("group", "build");
+					string taskName = String.Format("{0} {1} {2} {3}", target.Name, buildProduct.Platform.ToString(), buildProduct.Config, configType);
+					outFile.AddField("label", taskName);
+					outFile.AddField("group", "build");
 
-					if (HostPlatform == UnrealTargetPlatform.Win64)
+					if (_hostPlatform == UnrealTargetPlatform.Win64)
 					{
-						OutFile.AddField("command", MakePathString(FileReference.Combine(ProjectRoot, "Engine", "Build", "BatchFiles", "RunUAT.bat")));
+						outFile.AddField("command", MakePathString(FileReference.Combine(_projectRoot, "Engine", "Build", "BatchFiles", "RunUAT.bat")));
 					}
 					else
 					{
-						OutFile.AddField("command", MakePathString(FileReference.Combine(ProjectRoot, "Engine", "Build", "BatchFiles", "RunUAT.sh")));
+						outFile.AddField("command", MakePathString(FileReference.Combine(_projectRoot, "Engine", "Build", "BatchFiles", "RunUAT.sh")));
 					}
 
-					OutFile.BeginArray("args");
+					outFile.BeginArray("args");
 					{
-						OutFile.AddUnnamedField("BuildCookRun");
-						OutFile.AddUnnamedField("-ScriptsForProject=" + BuildProduct.UProjectFile.ToNormalizedPath());
-						OutFile.AddUnnamedField("-Project=" + BuildProduct.UProjectFile.ToNormalizedPath());
-						OutFile.AddUnnamedField("-noP4");
-						OutFile.AddUnnamedField(String.Format("-ClientConfig={0}", BuildProduct.Config.ToString()));
-						OutFile.AddUnnamedField(String.Format("-ServerConfig={0}", BuildProduct.Config.ToString()));
-						OutFile.AddUnnamedField("-NoCompileEditor");
-						OutFile.AddUnnamedField(String.Format("-Platform={0}", BuildProduct.Platform.ToString()));
-						OutFile.AddUnnamedField(String.Format("-TargetPlatform={0}", BuildProduct.Platform.ToString()));
-						OutFile.AddUnnamedField("-Compressed");
-						OutFile.AddUnnamedField("-IterativeCooking");
-						OutFile.AddUnnamedField("-IterativeDeploy");
-						switch (ConfigType)
+						outFile.AddUnnamedField("BuildCookRun");
+						outFile.AddUnnamedField("-ScriptsForProject=" + buildProduct.UProjectFile.ToNormalizedPath());
+						outFile.AddUnnamedField("-Project=" + buildProduct.UProjectFile.ToNormalizedPath());
+						outFile.AddUnnamedField("-noP4");
+						outFile.AddUnnamedField(String.Format("-ClientConfig={0}", buildProduct.Config.ToString()));
+						outFile.AddUnnamedField(String.Format("-ServerConfig={0}", buildProduct.Config.ToString()));
+						outFile.AddUnnamedField("-NoCompileEditor");
+						outFile.AddUnnamedField(String.Format("-Platform={0}", buildProduct.Platform.ToString()));
+						outFile.AddUnnamedField(String.Format("-TargetPlatform={0}", buildProduct.Platform.ToString()));
+						outFile.AddUnnamedField("-Compressed");
+						outFile.AddUnnamedField("-IterativeCooking");
+						outFile.AddUnnamedField("-IterativeDeploy");
+						switch (configType)
 						{
 							case "Cook+Deploy":
 								{
-									OutFile.AddUnnamedField("-Cook");
-									OutFile.AddUnnamedField("-Stage");
-									OutFile.AddUnnamedField("-Deploy");
+									outFile.AddUnnamedField("-Cook");
+									outFile.AddUnnamedField("-Stage");
+									outFile.AddUnnamedField("-Deploy");
 									break;
 								}
 							case "Cook":
 								{
-									OutFile.AddUnnamedField("-Cook");
+									outFile.AddUnnamedField("-Cook");
 									break;
 								}
 							case "Deploy":
 								{
-									OutFile.AddUnnamedField("-DeploySoToDevice");
-									OutFile.AddUnnamedField("-SkipCook");
-									OutFile.AddUnnamedField("-Stage");
-									OutFile.AddUnnamedField("-Deploy");
+									outFile.AddUnnamedField("-DeploySoToDevice");
+									outFile.AddUnnamedField("-SkipCook");
+									outFile.AddUnnamedField("-Stage");
+									outFile.AddUnnamedField("-Deploy");
 									break;
 								}
 						}
 					}
-					OutFile.EndArray();
-					OutFile.BeginArray("dependsOn");
+					outFile.EndArray();
+					outFile.BeginArray("dependsOn");
 					{
-						switch (ConfigType)
+						switch (configType)
 						{
 							case "Cook+Deploy":
 							case "Cook":
 								{
-									OutFile.AddUnnamedField(String.Format("{0}Editor {1} Development Build", Target.Name, HostPlatform.ToString()));
-									OutFile.AddUnnamedField(String.Format("{0} {1} {2} Build", Target.Name, BuildProduct.Platform.ToString(), BuildProduct.Config));
+									outFile.AddUnnamedField(String.Format("{0}Editor {1} Development Build", target.Name, _hostPlatform.ToString()));
+									outFile.AddUnnamedField(String.Format("{0} {1} {2} Build", target.Name, buildProduct.Platform.ToString(), buildProduct.Config));
 									break;
 								}
 							default:
 								{
-									OutFile.AddUnnamedField(String.Format("{0} {1} {2} Build", Target.Name, BuildProduct.Platform.ToString(), BuildProduct.Config));
+									outFile.AddUnnamedField(String.Format("{0} {1} {2} Build", target.Name, buildProduct.Platform.ToString(), buildProduct.Config));
 									break;
 								}
 						}
 					}
-					OutFile.EndArray();
+					outFile.EndArray();
 
-					OutFile.AddField("type", "shell");
+					outFile.AddField("type", "shell");
 
-					OutFile.BeginObject("options");
+					outFile.BeginObject("options");
 					{
-						OutFile.AddField("cwd", MakeUnquotedPathString(ProjectRoot, EPathType.Absolute));
+						outFile.AddField("cwd", MakeUnquotedPathString(_projectRoot, EPathType.Absolute));
 					}
-					OutFile.EndObject();
+					outFile.EndObject();
 				}
-				OutFile.EndObject();
+				outFile.EndObject();
 			}
 		}
 
-		private void WriteCompileCommands(FileReference CompileCommandsFile, IEnumerable<FileReference> SourceFiles,
-			FileReference CompilerPath, Dictionary<DirectoryReference, string> ModuleCommandLines)
+		private void WriteCompileCommands(FileReference compileCommandsFile, IEnumerable<FileReference> sourceFiles,
+			FileReference compilerPath, Dictionary<DirectoryReference, string> moduleCommandLines)
 		{
 			// this creates a compileCommands.json
 			// see VsCode Docs - https://code.visualstudio.com/docs/cpp/c-cpp-properties-schema-reference (compileCommands attribute)
 			// and the clang format description https://clang.llvm.org/docs/JSONCompilationDatabase.html
 
-			using (JsonWriter Writer = new(CompileCommandsFile))
+			using (JsonWriter writer = new(compileCommandsFile))
 			{
-				Writer.WriteArrayStart();
+				writer.WriteArrayStart();
 
-				DirectoryReference ResponseFileDir = DirectoryReference.Combine(CompileCommandsFile.Directory, CompileCommandsFile.GetFileNameWithoutExtension());
-				DirectoryReference.CreateDirectory(ResponseFileDir);
+				DirectoryReference responseFileDir = DirectoryReference.Combine(compileCommandsFile.Directory, compileCommandsFile.GetFileNameWithoutExtension());
+				DirectoryReference.CreateDirectory(responseFileDir);
 
-				Dictionary<DirectoryReference, FileReference?> DirectoryToResponseFile = [];
-				foreach (KeyValuePair<DirectoryReference, string> Pair in ModuleCommandLines)
+				Dictionary<DirectoryReference, FileReference?> directoryToResponseFile = [];
+				foreach (KeyValuePair<DirectoryReference, string> pair in moduleCommandLines)
 				{
-					FileReference ResponseFile = FileReference.Combine(ResponseFileDir, String.Format("{0}.{1}.rsp", Pair.Key.GetDirectoryName(), DirectoryToResponseFile.Count));
-					FileReference.WriteAllText(ResponseFile, Pair.Value);
-					DirectoryToResponseFile.Add(Pair.Key, ResponseFile);
+					FileReference responseFile = FileReference.Combine(responseFileDir, String.Format("{0}.{1}.rsp", pair.Key.GetDirectoryName(), directoryToResponseFile.Count));
+					FileReference.WriteAllText(responseFile, pair.Value);
+					directoryToResponseFile.Add(pair.Key, responseFile);
 				}
 
-				IEnumerable<FileReference> SourceFilesForClangCompilationDatabase = SourceFiles
+				IEnumerable<FileReference> sourceFilesForClangCompilationDatabase = sourceFiles
 					.Where(x => x.HasExtension(".cpp") || x.HasExtension(".cc") || x.HasExtension(".cxx") || x.HasExtension(".c"))
 					.OrderBy(x => x.FullName);
-				foreach (FileReference File in SourceFilesForClangCompilationDatabase)
+				foreach (FileReference file in sourceFilesForClangCompilationDatabase)
 				{
-					DirectoryReference Directory = File.Directory;
+					DirectoryReference directory = file.Directory;
 
-					FileReference? ResponseFile = null;
-					if (!DirectoryToResponseFile.TryGetValue(Directory, out ResponseFile))
+					FileReference? responseFile = null;
+					if (!directoryToResponseFile.TryGetValue(directory, out responseFile))
 					{
-						for (DirectoryReference? ParentDir = Directory; ParentDir != null && ParentDir != Unreal.RootDirectory; ParentDir = ParentDir.ParentDirectory)
+						for (DirectoryReference? parentDir = directory; parentDir != null && parentDir != Unreal.RootDirectory; parentDir = parentDir.ParentDirectory)
 						{
-							if (DirectoryToResponseFile.TryGetValue(ParentDir, out ResponseFile))
+							if (directoryToResponseFile.TryGetValue(parentDir, out responseFile))
 							{
 								break;
 							}
 						}
-						DirectoryToResponseFile[Directory] = ResponseFile;
+						directoryToResponseFile[directory] = responseFile;
 					}
 
-					if (ResponseFile == null)
+					if (responseFile == null)
 					{
 						// no compiler command associated with the file, will happen for any file that is not a C++ file and is not an error
 						continue;
 					}
 
-					Writer.WriteObjectStart();
-					Writer.WriteValue("file", MakePathString(File, bInAbsolute: true, bForceSkipQuotes: true));
-					Writer.WriteArrayStart("arguments");
-					Writer.WriteValue(MakePathString(CompilerPath, bInAbsolute: true, bForceSkipQuotes: true));
-					Writer.WriteValue($"@{MakePathString(ResponseFile, bInAbsolute: true, bForceSkipQuotes: true)}");
-					Writer.WriteArrayEnd();
-					Writer.WriteValue("directory", Unreal.EngineSourceDirectory.ToString());
-					Writer.WriteObjectEnd();
+					writer.WriteObjectStart();
+					writer.WriteValue("file", MakePathString(file, bInAbsolute: true, bForceSkipQuotes: true));
+					writer.WriteArrayStart("arguments");
+					writer.WriteValue(MakePathString(compilerPath, bInAbsolute: true, bForceSkipQuotes: true));
+					writer.WriteValue($"@{MakePathString(responseFile, bInAbsolute: true, bForceSkipQuotes: true)}");
+					writer.WriteArrayEnd();
+					writer.WriteValue("directory", Unreal.EngineSourceDirectory.ToString());
+					writer.WriteObjectEnd();
 				}
-				Writer.WriteArrayEnd();
+				writer.WriteArrayEnd();
 			}
 		}
 
-		private void WriteNativeTask(ProjectData.Project InProject, JsonFile OutFile)
+		private void WriteNativeTask(ProjectData.Project inProject, JsonFile outFile)
 		{
-			string[] Commands = ["Build", "Rebuild", "Clean"];
+			string[] commands = ["Build", "Rebuild", "Clean"];
 
-			foreach (ProjectData.Target Target in InProject.Targets)
+			foreach (ProjectData.Target target in inProject.Targets)
 			{
-				foreach (ProjectData.BuildProduct BuildProduct in Target.BuildProducts)
+				foreach (ProjectData.BuildProduct buildProduct in target.BuildProducts)
 				{
-					foreach (string BaseCommand in Commands)
+					foreach (string baseCommand in commands)
 					{
-						string Command = BaseCommand == "Rebuild" ? "Build" : BaseCommand;
-						string TaskName = String.Format("{0} {1} {2} {3}", Target.Name, BuildProduct.Platform.ToString(), BuildProduct.Config, BaseCommand);
-						string CleanTaskName = String.Format("{0} {1} {2} {3}", Target.Name, BuildProduct.Platform.ToString(), BuildProduct.Config, "Clean");
+						string command = baseCommand == "Rebuild" ? "Build" : baseCommand;
+						string taskName = String.Format("{0} {1} {2} {3}", target.Name, buildProduct.Platform.ToString(), buildProduct.Config, baseCommand);
+						string cleanTaskName = String.Format("{0} {1} {2} {3}", target.Name, buildProduct.Platform.ToString(), buildProduct.Config, "Clean");
 
-						OutFile.BeginObject();
+						outFile.BeginObject();
 						{
-							OutFile.AddField("label", TaskName);
-							OutFile.AddField("group", "build");
+							outFile.AddField("label", taskName);
+							outFile.AddField("group", "build");
 
-							string? CleanParam = Command == "Clean" ? "-clean" : null;
+							string? cleanParam = command == "Clean" ? "-clean" : null;
 
-							if (HostPlatform == UnrealTargetPlatform.Win64)
+							if (_hostPlatform == UnrealTargetPlatform.Win64)
 							{
-								OutFile.AddField("command", MakePathString(FileReference.Combine(ProjectRoot, "Engine", "Build", "BatchFiles", Command + ".bat")));
-								CleanParam = null;
+								outFile.AddField("command", MakePathString(FileReference.Combine(_projectRoot, "Engine", "Build", "BatchFiles", command + ".bat")));
+								cleanParam = null;
 							}
 							else
 							{
-								OutFile.AddField("command", MakePathString(FileReference.Combine(ProjectRoot, "Engine", "Build", "BatchFiles", HostPlatform.ToString(), "Build.sh")));
+								outFile.AddField("command", MakePathString(FileReference.Combine(_projectRoot, "Engine", "Build", "BatchFiles", _hostPlatform.ToString(), "Build.sh")));
 
-								if (Command == "Clean")
+								if (command == "Clean")
 								{
-									CleanParam = "-clean";
+									cleanParam = "-clean";
 								}
 							}
 
-							OutFile.BeginArray("args");
+							outFile.BeginArray("args");
 							{
-								OutFile.AddUnnamedField(Target.Name);
-								OutFile.AddUnnamedField(BuildProduct.Platform.ToString());
-								OutFile.AddUnnamedField(BuildProduct.Config.ToString());
-								if (bForeignProject)
+								outFile.AddUnnamedField(target.Name);
+								outFile.AddUnnamedField(buildProduct.Platform.ToString());
+								outFile.AddUnnamedField(buildProduct.Config.ToString());
+								if (_bForeignProject)
 								{
-									OutFile.AddUnnamedField(MakeUnquotedPathString(BuildProduct.UProjectFile!, EPathType.Relative, null));
+									outFile.AddUnnamedField(MakeUnquotedPathString(buildProduct.UProjectFile!, EPathType.Relative, null));
 								}
-								OutFile.AddUnnamedField("-waitmutex");
+								outFile.AddUnnamedField("-waitmutex");
 
-								if (!String.IsNullOrEmpty(CleanParam))
+								if (!String.IsNullOrEmpty(cleanParam))
 								{
-									OutFile.AddUnnamedField(CleanParam);
+									outFile.AddUnnamedField(cleanParam);
 								}
 							}
-							OutFile.EndArray();
-							OutFile.AddField("problemMatcher", "$msCompile");
-							if (!bForeignProject || BaseCommand == "Rebuild")
+							outFile.EndArray();
+							outFile.AddField("problemMatcher", "$msCompile");
+							if (!_bForeignProject || baseCommand == "Rebuild")
 							{
-								OutFile.BeginArray("dependsOn");
+								outFile.BeginArray("dependsOn");
 								{
-									if (!bForeignProject)
+									if (!_bForeignProject)
 									{
-										if (Command == "Build" && Target.Type == TargetType.Editor)
+										if (command == "Build" && target.Type == TargetType.Editor)
 										{
-											OutFile.AddUnnamedField("ShaderCompileWorker " + HostPlatform.ToString() + " Development Build");
+											outFile.AddUnnamedField("ShaderCompileWorker " + _hostPlatform.ToString() + " Development Build");
 										}
 										else
 										{
-											OutFile.AddUnnamedField("UnrealBuildTool " + HostPlatform.ToString() + " Development Build");
+											outFile.AddUnnamedField("UnrealBuildTool " + _hostPlatform.ToString() + " Development Build");
 										}
 									}
 
-									if (BaseCommand == "Rebuild")
+									if (baseCommand == "Rebuild")
 									{
-										OutFile.AddUnnamedField(CleanTaskName);
+										outFile.AddUnnamedField(cleanTaskName);
 									}
 								}
-								OutFile.EndArray();
+								outFile.EndArray();
 							}
 
-							OutFile.AddField("type", "shell");
+							outFile.AddField("type", "shell");
 
-							OutFile.BeginObject("options");
+							outFile.BeginObject("options");
 							{
-								OutFile.AddField("cwd", MakeUnquotedPathString(ProjectRoot, EPathType.Absolute));
+								outFile.AddField("cwd", MakeUnquotedPathString(_projectRoot, EPathType.Absolute));
 							}
-							OutFile.EndObject();
+							outFile.EndObject();
 						}
-						OutFile.EndObject();
+						outFile.EndObject();
 
-						if (BuildProduct.Platform == UnrealTargetPlatform.Android && BaseCommand.Equals("Build", StringComparison.Ordinal))
+						if (buildProduct.Platform == UnrealTargetPlatform.Android && baseCommand.Equals("Build", StringComparison.Ordinal))
 						{
-							WriteNativeTaskDeployAndroid(OutFile, Target, BuildProduct);
+							WriteNativeTaskDeployAndroid(outFile, target, buildProduct);
 						}
 					}
 				}
 			}
 		}
 
-		private void WriteCSharpTask(ProjectData.Project InProject, JsonFile OutFile)
+		private void WriteCSharpTask(ProjectData.Project inProject, JsonFile outFile)
 		{
-			string[] Commands = ["Build", "Clean"];
+			string[] commands = ["Build", "Clean"];
 
-			foreach (ProjectData.Target Target in InProject.Targets)
+			foreach (ProjectData.Target target in inProject.Targets)
 			{
-				foreach (ProjectData.BuildProduct BuildProduct in Target.BuildProducts)
+				foreach (ProjectData.BuildProduct buildProduct in target.BuildProducts)
 				{
-					foreach (string Command in Commands)
+					foreach (string command in commands)
 					{
-						string TaskName = String.Format("{0} {1} {2} {3}", Target.Name, BuildProduct.Platform, BuildProduct.Config, Command);
+						string taskName = String.Format("{0} {1} {2} {3}", target.Name, buildProduct.Platform, buildProduct.Config, command);
 
-						OutFile.BeginObject();
+						outFile.BeginObject();
 						{
-							OutFile.AddField("label", TaskName);
-							OutFile.AddField("group", "build");
-							OutFile.AddField("command", MakePathString(Unreal.DotnetPath));
-							OutFile.BeginArray("args");
+							outFile.AddField("label", taskName);
+							outFile.AddField("group", "build");
+							outFile.AddField("command", MakePathString(Unreal.DotnetPath));
+							outFile.BeginArray("args");
 							{
 #pragma warning disable CA1308 // Normalize strings to uppercase - preserve existing behaviour as it may be case-sensitive
-								OutFile.AddUnnamedField(Command.ToLowerInvariant());
+								outFile.AddUnnamedField(command.ToLowerInvariant());
 #pragma warning restore CA1308
 
-								OutFile.AddUnnamedField("--configuration");
-								OutFile.AddUnnamedField(BuildProduct.Config.ToString());
-								OutFile.AddUnnamedField(MakeUnquotedPathString(BuildProduct.CSharpInfo!.ProjectPath, EPathType.Absolute));
+								outFile.AddUnnamedField("--configuration");
+								outFile.AddUnnamedField(buildProduct.Config.ToString());
+								outFile.AddUnnamedField(MakeUnquotedPathString(buildProduct.CSharpInfo!.ProjectPath, EPathType.Absolute));
 							}
-							OutFile.EndArray();
+							outFile.EndArray();
 
-							OutFile.AddField("problemMatcher", "$msCompile");
-							OutFile.AddField("type", "shell");
+							outFile.AddField("problemMatcher", "$msCompile");
+							outFile.AddField("type", "shell");
 
-							OutFile.BeginObject("options");
+							outFile.BeginObject("options");
 							{
-								OutFile.AddField("cwd", MakeUnquotedPathString(ProjectRoot, EPathType.Absolute));
-								OutFile.BeginObject("env");
+								outFile.AddField("cwd", MakeUnquotedPathString(_projectRoot, EPathType.Absolute));
+								outFile.BeginObject("env");
 								{
-									OutFile.AddField("PATH", $"{Unreal.DotnetDirectory}{Path.PathSeparator}${{env:PATH}}");
-									OutFile.AddField("DOTNET_MULTILEVEL_LOOKUP", "0");
-									OutFile.AddField("DOTNET_ROLL_FORWARD", "LatestMajor");
+									outFile.AddField("PATH", $"{Unreal.DotnetDirectory}{Path.PathSeparator}${{env:PATH}}");
+									outFile.AddField("DOTNET_MULTILEVEL_LOOKUP", "0");
+									outFile.AddField("DOTNET_ROLL_FORWARD", "LatestMajor");
 								}
-								OutFile.EndObject();
+								outFile.EndObject();
 							}
-							OutFile.EndObject();
+							outFile.EndObject();
 						}
-						OutFile.EndObject();
+						outFile.EndObject();
 					}
 				}
 			}
 
-			if (InProject.Name.Equals("AutomationTool", StringComparison.OrdinalIgnoreCase))
+			if (inProject.Name.Equals("AutomationTool", StringComparison.OrdinalIgnoreCase))
 			{
-				WriteAutomationScriptTask(InProject, OutFile);
+				WriteAutomationScriptTask(inProject, outFile);
 			}
 		}
 
-		private void WriteAutomationScriptTask(ProjectData.Project InProject, JsonFile OutFile)
+		private void WriteAutomationScriptTask(ProjectData.Project inProject, JsonFile outFile)
 		{
-			string[] Commands = ["Build"];
+			string[] commands = ["Build"];
 
-			foreach (ProjectData.Target Target in InProject.Targets)
+			foreach (ProjectData.Target target in inProject.Targets)
 			{
-				foreach (ProjectData.BuildProduct BuildProduct in Target.BuildProducts.Where(x => x.OutputType == ProjectData.EOutputType.Exe))
+				foreach (ProjectData.BuildProduct buildProduct in target.BuildProducts.Where(x => x.OutputType == ProjectData.EOutputType.Exe))
 				{
-					foreach (string Command in Commands)
+					foreach (string command in commands)
 					{
-						string TaskName = String.Format("{0}+Scripts {1} {2} {3}", Target.Name, BuildProduct.Platform, BuildProduct.Config, Command);
-						string DependsOnTaskName = String.Format("{0} {1} {2} {3}", Target.Name, BuildProduct.Platform, BuildProduct.Config, Command);
+						string taskName = String.Format("{0}+Scripts {1} {2} {3}", target.Name, buildProduct.Platform, buildProduct.Config, command);
+						string dependsOnTaskName = String.Format("{0} {1} {2} {3}", target.Name, buildProduct.Platform, buildProduct.Config, command);
 
-						OutFile.BeginObject();
+						outFile.BeginObject();
 						{
-							OutFile.AddField("label", TaskName);
-							OutFile.AddField("group", "build");
-							OutFile.AddField("command", MakePathString(BuildProduct.OutputFile));
-							OutFile.BeginArray("args");
+							outFile.AddField("label", taskName);
+							outFile.AddField("group", "build");
+							outFile.AddField("command", MakePathString(buildProduct.OutputFile));
+							outFile.BeginArray("args");
 							{
-								OutFile.AddUnnamedField("-list");
+								outFile.AddUnnamedField("-list");
 							}
-							OutFile.EndArray();
-							OutFile.BeginArray("dependsOn");
+							outFile.EndArray();
+							outFile.BeginArray("dependsOn");
 							{
-								OutFile.AddUnnamedField(DependsOnTaskName);
+								outFile.AddUnnamedField(dependsOnTaskName);
 							}
-							OutFile.EndArray();
+							outFile.EndArray();
 
-							OutFile.AddField("problemMatcher", "$msCompile");
-							OutFile.AddField("type", "shell");
+							outFile.AddField("problemMatcher", "$msCompile");
+							outFile.AddField("type", "shell");
 
-							OutFile.BeginObject("options");
+							outFile.BeginObject("options");
 							{
-								OutFile.AddField("cwd", MakeUnquotedPathString(ProjectRoot, EPathType.Absolute));
-								OutFile.BeginObject("env");
+								outFile.AddField("cwd", MakeUnquotedPathString(_projectRoot, EPathType.Absolute));
+								outFile.BeginObject("env");
 								{
-									OutFile.AddField("PATH", $"{Unreal.DotnetDirectory}{Path.PathSeparator}${{env:PATH}}");
-									OutFile.AddField("DOTNET_MULTILEVEL_LOOKUP", "0");
-									OutFile.AddField("DOTNET_ROLL_FORWARD", "LatestMajor");
+									outFile.AddField("PATH", $"{Unreal.DotnetDirectory}{Path.PathSeparator}${{env:PATH}}");
+									outFile.AddField("DOTNET_MULTILEVEL_LOOKUP", "0");
+									outFile.AddField("DOTNET_ROLL_FORWARD", "LatestMajor");
 								}
-								OutFile.EndObject();
+								outFile.EndObject();
 							}
-							OutFile.EndObject();
+							outFile.EndObject();
 						}
-						OutFile.EndObject();
+						outFile.EndObject();
 					}
 				}
 			}
 		}
 
-		private void WriteTasks(JsonFile OutFile, ProjectData ProjectData)
+		private void WriteTasks(JsonFile outFile, ProjectData projectData)
 		{
-			OutFile.AddField("version", "2.0.0");
+			outFile.AddField("version", "2.0.0");
 
-			OutFile.BeginArray("tasks");
+			outFile.BeginArray("tasks");
 			{
 				if (!bUseVSCodeExtension)
 				{
-					foreach (ProjectData.Project NativeProject in ProjectData.NativeProjects)
+					foreach (ProjectData.Project nativeProject in projectData.NativeProjects)
 					{
-						WriteNativeTask(NativeProject, OutFile);
+						WriteNativeTask(nativeProject, outFile);
 					}
 				}
 
-				foreach (ProjectData.Project CSharpProject in ProjectData.CSharpProjects)
+				foreach (ProjectData.Project csharpProject in projectData.CSharpProjects)
 				{
-					WriteCSharpTask(CSharpProject, OutFile);
+					WriteCSharpTask(csharpProject, outFile);
 				}
 
-				OutFile.EndArray();
+				outFile.EndArray();
 			}
 		}
 
-		private static FileReference GetExecutableFilename(ProjectFile Project, ProjectTarget Target, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration)
+		private static FileReference GetExecutableFilename(ProjectFile project, ProjectTarget target, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration)
 		{
-			TargetRules? TargetRulesObject = Target.TargetRules;
-			FileReference TargetFilePath = Target.TargetFilePath;
-			string TargetName = TargetFilePath == null ? Project.ProjectFilePath.GetFileNameWithoutExtension() : TargetFilePath.GetFileNameWithoutAnyExtensions();
-			string UBTPlatformName = Platform.ToString();
+			TargetRules? targetRulesObject = target.TargetRules;
+			FileReference targetFilePath = target.TargetFilePath;
+			string targetName = targetFilePath == null ? project.ProjectFilePath.GetFileNameWithoutExtension() : targetFilePath.GetFileNameWithoutAnyExtensions();
+			string ubtPlatformName = platform.ToString();
 
 			// Setup output path
-			UEBuildPlatform BuildPlatform = UEBuildPlatform.GetBuildPlatform(Platform);
+			UEBuildPlatform buildPlatform = UEBuildPlatform.GetBuildPlatform(platform);
 
 			// Figure out if this is a monolithic build
-			bool bShouldCompileMonolithic = BuildPlatform.ShouldCompileMonolithicBinary(Platform);
+			bool bShouldCompileMonolithic = buildPlatform.ShouldCompileMonolithicBinary(platform);
 
-			if (TargetRulesObject != null)
+			if (targetRulesObject != null)
 			{
 				try
 				{
-					bShouldCompileMonolithic |= (Target.CreateRulesDelegate(Platform, Configuration).LinkType == TargetLinkType.Monolithic);
+					bShouldCompileMonolithic |= (target.CreateRulesDelegate(platform, configuration).LinkType == TargetLinkType.Monolithic);
 				}
 				catch (BuildException)
 				{
 				}
 			}
 
-			TargetType TargetRulesType = Target.TargetRules == null ? TargetType.Program : Target.TargetRules.Type;
+			TargetType targetRulesType = target.TargetRules == null ? TargetType.Program : target.TargetRules.Type;
 
 			// Get the output directory
-			DirectoryReference RootDirectory = Unreal.EngineDirectory;
-			if (TargetRulesType != TargetType.Program && (bShouldCompileMonolithic || TargetRulesObject!.BuildEnvironment == TargetBuildEnvironment.Unique))
+			DirectoryReference rootDirectory = Unreal.EngineDirectory;
+			if (targetRulesType != TargetType.Program && (bShouldCompileMonolithic || targetRulesObject!.BuildEnvironment == TargetBuildEnvironment.Unique))
 			{
-				if (Target.UnrealProjectFilePath != null)
+				if (target.UnrealProjectFilePath != null)
 				{
-					RootDirectory = Target.UnrealProjectFilePath.Directory;
+					rootDirectory = target.UnrealProjectFilePath.Directory;
 				}
 			}
 
-			if (TargetRulesType == TargetType.Program)
+			if (targetRulesType == TargetType.Program)
 			{
-				if (Target.UnrealProjectFilePath != null)
+				if (target.UnrealProjectFilePath != null)
 				{
-					RootDirectory = Target.UnrealProjectFilePath.Directory;
+					rootDirectory = target.UnrealProjectFilePath.Directory;
 				}
 			}
 
 			// Get the output directory
-			DirectoryReference OutputDirectory = DirectoryReference.Combine(RootDirectory, "Binaries", UBTPlatformName);
+			DirectoryReference outputDirectory = DirectoryReference.Combine(rootDirectory, "Binaries", ubtPlatformName);
 
 			// Get the executable name (minus any platform or config suffixes)
-			string BinaryName;
-			if (Target.TargetRules!.BuildEnvironment == TargetBuildEnvironment.Shared && TargetRulesType != TargetType.Program)
+			string binaryName;
+			if (target.TargetRules!.BuildEnvironment == TargetBuildEnvironment.Shared && targetRulesType != TargetType.Program)
 			{
-				BinaryName = UEBuildTarget.GetAppNameForTargetType(TargetRulesType);
+				binaryName = UEBuildTarget.GetAppNameForTargetType(targetRulesType);
 			}
 			else
 			{
-				BinaryName = TargetName;
+				binaryName = targetName;
 			}
 
 			// Make the output file path
-			string BinaryFileName = UEBuildTarget.MakeBinaryFileName(BinaryName, TargetRulesObject!.DecoratedSeparator, Platform, Configuration, TargetRulesObject!.Architectures, TargetRulesObject.UndecoratedConfiguration, UEBuildBinaryType.Executable);
-			string ExecutableFilename = FileReference.Combine(OutputDirectory, BinaryFileName).FullName;
+			string binaryFileName = UEBuildTarget.MakeBinaryFileName(binaryName, targetRulesObject!.DecoratedSeparator, platform, configuration, targetRulesObject!.Architectures, targetRulesObject.UndecoratedConfiguration, UEBuildBinaryType.Executable);
+			string executableFilename = FileReference.Combine(outputDirectory, binaryFileName).FullName;
 
 			// Include the path to the actual executable for a Mac app bundle
-			if (Platform == UnrealTargetPlatform.Mac && !Target.TargetRules.bIsBuildingConsoleApplication)
+			if (platform == UnrealTargetPlatform.Mac && !target.TargetRules.bIsBuildingConsoleApplication)
 			{
-				ExecutableFilename += ".app/Contents/MacOS/" + Path.GetFileName(ExecutableFilename);
+				executableFilename += ".app/Contents/MacOS/" + Path.GetFileName(executableFilename);
 			}
 
-			return new FileReference(ExecutableFilename);
+			return new FileReference(executableFilename);
 		}
 
-		private void WriteNativeLaunchConfigAndroidOculus(JsonFile OutFile, ProjectData.Target Target, ProjectData.BuildProduct BuildProduct)
+		private void WriteNativeLaunchConfigAndroidOculus(JsonFile outFile, ProjectData.Target target, ProjectData.BuildProduct buildProduct)
 		{
-			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(BuildProduct.UProjectFile), BuildProduct.Platform);
+			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(buildProduct.UProjectFile), buildProduct.Platform);
 
 			// Check if packaging for Meta Quest
-			bool BoolResult = Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bPackageForMetaQuest", out bool bPackageForMetaQuest);
-			if (!BoolResult || !bPackageForMetaQuest)
+			bool boolResult = ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bPackageForMetaQuest", out bool bPackageForMetaQuest);
+			if (!boolResult || !bPackageForMetaQuest)
 			{
 				return;
 			}
 
 			// Get package name
-			string PackageName;
-			Ini.GetString("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "PackageName", out PackageName);
-			if (PackageName.Contains("[PROJECT]", StringComparison.Ordinal))
+			string packageName;
+			ini.GetString("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "PackageName", out packageName);
+			if (packageName.Contains("[PROJECT]", StringComparison.Ordinal))
 			{
 				// project name must start with a letter
-				if (!Char.IsLetter(Target.Name[0]))
+				if (!Char.IsLetter(target.Name[0]))
 				{
 					Trace.TraceWarning("Package name segments must all start with a letter. Please replace [PROJECT] with a valid name");
 				}
 
-				string ProjectName = Target.Name;
+				string projectName = target.Name;
 				// hyphens not allowed so change them to underscores in project name
-				if (ProjectName.Contains('-', StringComparison.Ordinal))
+				if (projectName.Contains('-', StringComparison.Ordinal))
 				{
 					Trace.TraceWarning("Project name contained hyphens, converted to underscore");
-					ProjectName = ProjectName.Replace("-", "_", StringComparison.Ordinal);
+					projectName = projectName.Replace("-", "_", StringComparison.Ordinal);
 				}
 
 				// check for special characters
-				for (int Index = 0; Index < ProjectName.Length; Index++)
+				for (int index = 0; index < projectName.Length; index++)
 				{
-					char c = ProjectName[Index];
+					char c = projectName[index];
 					if (c != '.' && c != '_' && !Char.IsLetterOrDigit(c))
 					{
 						Trace.TraceWarning("Project name contains illegal characters (only letters, numbers, and underscore allowed); please replace [PROJECT] with a valid name");
-						ProjectName = ProjectName.Replace(c, '_');
+						projectName = projectName.Replace(c, '_');
 					}
 				}
 
-				PackageName = PackageName.Replace("[PROJECT]", ProjectName, StringComparison.Ordinal);
+				packageName = packageName.Replace("[PROJECT]", projectName, StringComparison.Ordinal);
 			}
 
 			// Get store version
-			int StoreVersionArm64;
-			Ini.GetInt32("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "StoreVersion", out int StoreVersion);
-			Ini.GetInt32("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "StoreVersionOffsetArm64", out int StoreVersionOffsetArm64);
-			StoreVersionArm64 = StoreVersion + StoreVersionOffsetArm64;
+			int storeVersionArm64;
+			ini.GetInt32("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "StoreVersion", out int storeVersion);
+			ini.GetInt32("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "StoreVersionOffsetArm64", out int storeVersionOffsetArm64);
+			storeVersionArm64 = storeVersion + storeVersionOffsetArm64;
 
-			DirectoryReference SymbolPathArm64 = DirectoryReference.Combine(
-				BuildProduct.OutputFile.Directory,
-				Target.Name + "_Symbols_v" + StoreVersionArm64.ToString(),
-				Target.Name + "-arm64");
+			DirectoryReference symbolPathArm64 = DirectoryReference.Combine(
+				buildProduct.OutputFile.Directory,
+				target.Name + "_Symbols_v" + storeVersionArm64.ToString(),
+				target.Name + "-arm64");
 
-			string LaunchTaskName = String.Format("{0} {1} {2} Deploy", Target.Name, BuildProduct.Platform, BuildProduct.Config);
+			string launchTaskName = String.Format("{0} {1} {2} Deploy", target.Name, buildProduct.Platform, buildProduct.Config);
 
-			List<string> ConfigTypes = ["Launch"];
-			if (BuildProduct.Config == UnrealTargetConfiguration.Development)
+			List<string> configTypes = ["Launch"];
+			if (buildProduct.Config == UnrealTargetConfiguration.Development)
 			{
-				ConfigTypes.Add("Attach");
+				configTypes.Add("Attach");
 			}
 
-			foreach (string ConfigType in ConfigTypes)
+			foreach (string configType in configTypes)
 			{
-				OutFile.BeginObject();
+				outFile.BeginObject();
 				{
-					OutFile.AddField("name", Target.Name + " Oculus (" + BuildProduct.Config.ToString() + ") " + ConfigType);
+					outFile.AddField("name", target.Name + " Oculus (" + buildProduct.Config.ToString() + ") " + configType);
 #pragma warning disable CA1308 // Normalize strings to uppercase - should maintain compatibility with the output file schema
-					OutFile.AddField("request", ConfigType.ToLowerInvariant());
+					outFile.AddField("request", configType.ToLowerInvariant());
 #pragma warning restore CA1308
-					if (ConfigType == "Launch")
+					if (configType == "Launch")
 					{
-						OutFile.AddField("preLaunchTask", LaunchTaskName);
+						outFile.AddField("preLaunchTask", launchTaskName);
 					}
-					OutFile.AddField("type", "fb-lldb");
+					outFile.AddField("type", "fb-lldb");
 
-					OutFile.BeginObject("android");
+					outFile.BeginObject("android");
 					{
-						OutFile.BeginObject("application");
+						outFile.BeginObject("application");
 						{
-							OutFile.AddField("package", PackageName);
-							OutFile.AddField("activity", "com.epicgames.unreal.GameActivity");
+							outFile.AddField("package", packageName);
+							outFile.AddField("activity", "com.epicgames.unreal.GameActivity");
 						}
-						OutFile.EndObject();
+						outFile.EndObject();
 
-						OutFile.BeginObject("lldbConfig");
+						outFile.BeginObject("lldbConfig");
 						{
-							OutFile.BeginArray("librarySearchPaths");
-							OutFile.AddUnnamedField("\\\"" + SymbolPathArm64.ToNormalizedPath() + "\\\"");
-							OutFile.EndArray();
+							outFile.BeginArray("librarySearchPaths");
+							outFile.AddUnnamedField("\\\"" + symbolPathArm64.ToNormalizedPath() + "\\\"");
+							outFile.EndArray();
 
-							OutFile.BeginArray("lldbPreTargetCreateCommands");
-							FileReference DataFormatters = FileReference.Combine(ProjectRoot, "Engine", "Extras", "LLDBDataFormatters", "UEDataFormatters_2ByteChars.py");
-							OutFile.AddUnnamedField("command script import \\\"" + DataFormatters.FullName.Replace("\\", "/", StringComparison.Ordinal) + "\\\"");
-							OutFile.EndArray();
+							outFile.BeginArray("lldbPreTargetCreateCommands");
+							FileReference dataFormatters = FileReference.Combine(_projectRoot, "Engine", "Extras", "LLDBDataFormatters", "UEDataFormatters_2ByteChars.py");
+							outFile.AddUnnamedField("command script import \\\"" + dataFormatters.FullName.Replace("\\", "/", StringComparison.Ordinal) + "\\\"");
+							outFile.EndArray();
 
-							OutFile.BeginArray("lldbPostTargetCreateCommands");
+							outFile.BeginArray("lldbPostTargetCreateCommands");
 							//on Oculus devices, we use SIGILL for input redirection, so the debugger shouldn't catch it.
-							OutFile.AddUnnamedField("process handle --pass true --stop false --notify true SIGILL");
-							OutFile.EndArray();
+							outFile.AddUnnamedField("process handle --pass true --stop false --notify true SIGILL");
+							outFile.EndArray();
 						}
-						OutFile.EndObject();
+						outFile.EndObject();
 					}
-					OutFile.EndObject();
+					outFile.EndObject();
 				}
-				OutFile.EndObject();
+				outFile.EndObject();
 			}
 		}
 
-		private void WriteNativeLaunchConfig(ProjectData.Project InProject, JsonFile OutFile, ProjectData.Target Target, ProjectData.BuildProduct BuildProduct)
+		private void WriteNativeLaunchConfig(ProjectData.Project inProject, JsonFile outFile, ProjectData.Target target, ProjectData.BuildProduct buildProduct)
 		{
-			bool bIsLinux = BuildProduct.Platform == UnrealTargetPlatform.Linux;
-			List<string> Types = ["Launch"];
+			bool bIsLinux = buildProduct.Platform == UnrealTargetPlatform.Linux;
+			List<string> types = ["Launch"];
 
 			if (bAddDebugAttachConfig && bIsLinux)
 			{
-				Types.Add("Attach");
+				types.Add("Attach");
 			}
 
 			if (bAddDebugCoreConfig && bIsLinux)
 			{
-				Types.Add("Debug Core");
+				types.Add("Debug Core");
 			}
 
-			string LaunchTaskName = String.Format("{0} {1} {2} Build", Target.Name, BuildProduct.Platform, BuildProduct.Config);
+			string launchTaskName = String.Format("{0} {1} {2} Build", target.Name, buildProduct.Platform, buildProduct.Config);
 
-			foreach (string Type in Types)
+			foreach (string type in types)
 			{
-				OutFile.BeginObject();
+				outFile.BeginObject();
 				{
-					OutFile.AddField("name", Type + " " + Target.Name + " (" + BuildProduct.Config.ToString() + ")");
-					OutFile.AddField("request", (Type == "Attach") ? "attach" : "launch");
-					OutFile.AddField("program", MakeUnquotedPathString(BuildProduct.OutputFile, EPathType.Absolute));
-					switch (Type)
+					outFile.AddField("name", type + " " + target.Name + " (" + buildProduct.Config.ToString() + ")");
+					outFile.AddField("request", (type == "Attach") ? "attach" : "launch");
+					outFile.AddField("program", MakeUnquotedPathString(buildProduct.OutputFile, EPathType.Absolute));
+					switch (type)
 					{
 						case "Launch":
-							OutFile.AddField("preLaunchTask", LaunchTaskName);
+							outFile.AddField("preLaunchTask", launchTaskName);
 							break;
 						case "Debug Core":
-							OutFile.AddField("coreDumpPath", "${input:coreFileName}");
+							outFile.AddField("coreDumpPath", "${input:coreFileName}");
 							break;
 						case "Attach":
-							OutFile.AddField("processId", "${command:pickProcess}");
+							outFile.AddField("processId", "${command:pickProcess}");
 							break;
 					}
 
-					if (Type != "Attach")
+					if (type != "Attach")
 					{
-						OutFile.BeginArray("args");
+						outFile.BeginArray("args");
 						{
-							if (Target.Type == TargetRules.TargetType.Editor)
+							if (target.Type == TargetRules.TargetType.Editor)
 							{
-								if (InProject.Name != "UE")
+								if (inProject.Name != "UE")
 								{
-									if (bForeignProject)
+									if (_bForeignProject)
 									{
-										OutFile.AddUnnamedField(MakePathString(BuildProduct.UProjectFile!, false, true));
+										outFile.AddUnnamedField(MakePathString(buildProduct.UProjectFile!, false, true));
 									}
 									else
 									{
-										OutFile.AddUnnamedField(InProject.Name);
+										outFile.AddUnnamedField(inProject.Name);
 									}
 								}
 							}
 						}
-						OutFile.EndArray();
+						outFile.EndArray();
 					}
 
 					/*
@@ -1400,242 +1400,242 @@ namespace UnrealBuildTool
 										OutFile.AddField("cwd", MakePathString(CWD, true, true));
 									}
 					*/
-					OutFile.AddField("cwd", MakeUnquotedPathString(ProjectRoot, EPathType.Absolute));
+					outFile.AddField("cwd", MakeUnquotedPathString(_projectRoot, EPathType.Absolute));
 
-					if (HostPlatform == UnrealTargetPlatform.Win64)
+					if (_hostPlatform == UnrealTargetPlatform.Win64)
 					{
-						OutFile.AddField("stopAtEntry", false);
-						OutFile.AddField("console", "integratedTerminal");
+						outFile.AddField("stopAtEntry", false);
+						outFile.AddField("console", "integratedTerminal");
 
-						OutFile.AddField("type", "cppvsdbg");
-						OutFile.AddField("visualizerFile", MakeUnquotedPathString(FileReference.Combine(ProjectRoot, "Engine", "Extras", "VisualStudioDebugging", "Unreal.natvis"), EPathType.Absolute));
+						outFile.AddField("type", "cppvsdbg");
+						outFile.AddField("visualizerFile", MakeUnquotedPathString(FileReference.Combine(_projectRoot, "Engine", "Extras", "VisualStudioDebugging", "Unreal.natvis"), EPathType.Absolute));
 					}
-					else if (HostPlatform == UnrealTargetPlatform.Linux)
+					else if (_hostPlatform == UnrealTargetPlatform.Linux)
 					{
-						OutFile.AddField("type", LinuxDebuggerType);
-						OutFile.AddField("visualizerFile", MakeUnquotedPathString(FileReference.Combine(ProjectRoot, "Engine", "Extras", "VisualStudioDebugging", "Unreal.natvis"), EPathType.Absolute));
-						OutFile.AddField("showDisplayString", true);
+						outFile.AddField("type", LinuxDebuggerType);
+						outFile.AddField("visualizerFile", MakeUnquotedPathString(FileReference.Combine(_projectRoot, "Engine", "Extras", "VisualStudioDebugging", "Unreal.natvis"), EPathType.Absolute));
+						outFile.AddField("showDisplayString", true);
 					}
 					else
 					{
-						OutFile.AddField("type", "lldb");
+						outFile.AddField("type", "lldb");
 					}
 
-					if (Target.TargetRules is not null)
+					if (target.TargetRules is not null)
 					{ 
-						Dictionary<DirectoryReference, DirectoryReference> SourceFileMap = GenerateSourceMap(Target.TargetRules, BuildProduct.UProjectFile);
-						if (SourceFileMap.Count != 0)
+						Dictionary<DirectoryReference, DirectoryReference> sourceFileMap = GenerateSourceMap(target.TargetRules, buildProduct.UProjectFile);
+						if (sourceFileMap.Count != 0)
 						{
 							// https://github.com/llvm/vscode-lldb/blob/3c2eb665730175c3dacf624d760c22e8837f1d7b/README.md?plain=1#L236
 							// https://code.visualstudio.com/docs/cpp/launch-json-reference#_sourcefilemap
 							// The documentation disagrees on whether this should be `sourceMap` or `sourceFileMap`.
 							// From testing, lldb uses `sourceMap`, gdb uses 'sourceFileMap', so write both.
-							WriteSourceMap(OutFile, SourceFileMap, "sourceFileMap");
-							WriteSourceMap(OutFile, SourceFileMap, "sourceMap");
+							WriteSourceMap(outFile, sourceFileMap, "sourceFileMap");
+							WriteSourceMap(outFile, sourceFileMap, "sourceMap");
 						}
 					}
 				}
-				OutFile.EndObject();
+				outFile.EndObject();
 			}
 		}
 
-		private void WriteSourceMap(JsonFile OutFile, Dictionary<DirectoryReference, DirectoryReference> SourceFileMap, string FieldName)
+		private void WriteSourceMap(JsonFile outFile, Dictionary<DirectoryReference, DirectoryReference> sourceFileMap, string fieldName)
 		{
-			OutFile.BeginObject(FieldName);
+			outFile.BeginObject(fieldName);
 
-			foreach (KeyValuePair<DirectoryReference, DirectoryReference> entry in SourceFileMap)
+			foreach (KeyValuePair<DirectoryReference, DirectoryReference> entry in sourceFileMap)
 			{
-				OutFile.AddField(
+				outFile.AddField(
 					MakeUnquotedPathString(entry.Key, EPathType.Absolute),
 					MakeUnquotedPathString(entry.Value, EPathType.Absolute));
 			}
 
-			OutFile.EndObject();
+			outFile.EndObject();
 		}
 
-		private void WriteNativeLaunchConfig(ProjectData.Project InProject, JsonFile OutFile)
+		private void WriteNativeLaunchConfig(ProjectData.Project inProject, JsonFile outFile)
 		{
-			foreach (ProjectData.Target Target in InProject.Targets)
+			foreach (ProjectData.Target target in inProject.Targets)
 			{
-				foreach (ProjectData.BuildProduct BuildProduct in Target.BuildProducts)
+				foreach (ProjectData.BuildProduct buildProduct in target.BuildProducts)
 				{
-					if (BuildProduct.Platform == HostPlatform)
+					if (buildProduct.Platform == _hostPlatform)
 					{
-						WriteNativeLaunchConfig(InProject, OutFile, Target, BuildProduct);
+						WriteNativeLaunchConfig(inProject, outFile, target, buildProduct);
 					}
-					else if (BuildProduct.Platform == UnrealTargetPlatform.Android)
+					else if (buildProduct.Platform == UnrealTargetPlatform.Android)
 					{
-						WriteNativeLaunchConfigAndroidOculus(OutFile, Target, BuildProduct);
+						WriteNativeLaunchConfigAndroidOculus(outFile, target, buildProduct);
 					}
 				}
 			}
 		}
 
-		private void WriteSingleCSharpLaunchConfig(JsonFile OutFile, string InTaskName, string InBuildTaskName, FileReference InExecutable, string[]? InArgs)
+		private void WriteSingleCSharpLaunchConfig(JsonFile outFile, string inTaskName, string inBuildTaskName, FileReference inExecutable, string[]? inArgs)
 		{
-			OutFile.BeginObject();
+			outFile.BeginObject();
 			{
-				OutFile.AddField("name", InTaskName);
-				OutFile.AddField("type", "coreclr");
-				OutFile.AddField("request", "launch");
+				outFile.AddField("name", inTaskName);
+				outFile.AddField("type", "coreclr");
+				outFile.AddField("request", "launch");
 
-				if (!String.IsNullOrEmpty(InBuildTaskName))
+				if (!String.IsNullOrEmpty(inBuildTaskName))
 				{
-					OutFile.AddField("preLaunchTask", InBuildTaskName);
+					outFile.AddField("preLaunchTask", inBuildTaskName);
 				}
 
-				DirectoryReference CWD = ProjectRoot;
+				DirectoryReference cwd = _projectRoot;
 
-				OutFile.AddField("program", MakeUnquotedPathString(InExecutable, EPathType.Absolute));
-				OutFile.BeginArray("args");
+				outFile.AddField("program", MakeUnquotedPathString(inExecutable, EPathType.Absolute));
+				outFile.BeginArray("args");
 				{
-					if (InArgs != null)
+					if (inArgs != null)
 					{
-						foreach (string Arg in InArgs)
+						foreach (string arg in inArgs)
 						{
-							OutFile.AddUnnamedField(Arg);
+							outFile.AddUnnamedField(arg);
 						}
 					}
 				}
-				OutFile.EndArray();
-				OutFile.BeginObject("env");
+				outFile.EndArray();
+				outFile.BeginObject("env");
 				{
-					OutFile.AddField("PATH", $"{Unreal.DotnetDirectory}{Path.PathSeparator}${{env:PATH}}");
-					OutFile.AddField("DOTNET_ROOT", Unreal.DotnetDirectory.FullName);
-					OutFile.AddField("DOTNET_HOST_PATH", Unreal.DotnetPath.FullName);
-					OutFile.AddField("DOTNET_MULTILEVEL_LOOKUP", "0");
-					OutFile.AddField("DOTNET_ROLL_FORWARD", "LatestMajor");
+					outFile.AddField("PATH", $"{Unreal.DotnetDirectory}{Path.PathSeparator}${{env:PATH}}");
+					outFile.AddField("DOTNET_ROOT", Unreal.DotnetDirectory.FullName);
+					outFile.AddField("DOTNET_HOST_PATH", Unreal.DotnetPath.FullName);
+					outFile.AddField("DOTNET_MULTILEVEL_LOOKUP", "0");
+					outFile.AddField("DOTNET_ROLL_FORWARD", "LatestMajor");
 				}
-				OutFile.EndObject();
-				if (HostPlatform == UnrealTargetPlatform.Win64)
+				outFile.EndObject();
+				if (_hostPlatform == UnrealTargetPlatform.Win64)
 				{
-					OutFile.AddField("console", "integratedTerminal");
+					outFile.AddField("console", "integratedTerminal");
 				}
 				else
 				{
-					OutFile.AddField("console", "internalConsole");
-					OutFile.AddField("internalConsoleOptions", "openOnSessionStart");
+					outFile.AddField("console", "internalConsole");
+					outFile.AddField("internalConsoleOptions", "openOnSessionStart");
 				}
 
-				OutFile.AddField("stopAtEntry", false);
+				outFile.AddField("stopAtEntry", false);
 
-				OutFile.AddField("cwd", MakeUnquotedPathString(CWD, EPathType.Absolute));
+				outFile.AddField("cwd", MakeUnquotedPathString(cwd, EPathType.Absolute));
 			}
-			OutFile.EndObject();
+			outFile.EndObject();
 		}
 
-		private void WriteCSharpLaunchConfig(ProjectData.Project InProject, JsonFile OutFile)
+		private void WriteCSharpLaunchConfig(ProjectData.Project inProject, JsonFile outFile)
 		{
-			foreach (ProjectData.Target Target in InProject.Targets)
+			foreach (ProjectData.Target target in inProject.Targets)
 			{
-				foreach (ProjectData.BuildProduct BuildProduct in Target.BuildProducts)
+				foreach (ProjectData.BuildProduct buildProduct in target.BuildProducts)
 				{
-					if (BuildProduct.OutputType == ProjectData.EOutputType.Exe)
+					if (buildProduct.OutputType == ProjectData.EOutputType.Exe)
 					{
-						string TaskName = String.Format("{0} ({1})", Target.Name, BuildProduct.Config);
-						string BuildTaskName = String.Format("{0} {1} {2} Build", Target.Name, HostPlatform, BuildProduct.Config);
-						string[]? Args = null;
-						if (Target.Name.Equals("AutomationTool", StringComparison.OrdinalIgnoreCase))
+						string taskName = String.Format("{0} ({1})", target.Name, buildProduct.Config);
+						string buildTaskName = String.Format("{0} {1} {2} Build", target.Name, _hostPlatform, buildProduct.Config);
+						string[]? args = null;
+						if (target.Name.Equals("AutomationTool", StringComparison.OrdinalIgnoreCase))
 						{
-							BuildTaskName = String.Format("{0}+Scripts {1} {2} Build", Target.Name, HostPlatform, BuildProduct.Config);
-							Args = ["-NoCompile"];
+							buildTaskName = String.Format("{0}+Scripts {1} {2} Build", target.Name, _hostPlatform, buildProduct.Config);
+							args = ["-NoCompile"];
 						}
 
-						WriteSingleCSharpLaunchConfig(OutFile, TaskName, BuildTaskName, BuildProduct.OutputFile, Args);
+						WriteSingleCSharpLaunchConfig(outFile, taskName, buildTaskName, buildProduct.OutputFile, args);
 					}
 				}
 			}
 		}
 
-		private void WriteLaunch(JsonFile OutFile, ProjectData ProjectData)
+		private void WriteLaunch(JsonFile outFile, ProjectData projectData)
 		{
-			OutFile.AddField("version", "0.2.0");
+			outFile.AddField("version", "0.2.0");
 			if (bAddDebugCoreConfig)
 			{
-				OutFile.BeginArray("inputs");
-				OutFile.BeginObject();
-				OutFile.AddField("id", "coreFileName");
-				OutFile.AddField("type", "command");
-				OutFile.AddField("command", "filePicker.pick");
-				OutFile.BeginObject("args");
-				OutFile.AddField("masks", "core*");
-				OutFile.BeginObject("display");
-				OutFile.AddField("type", "fileRelativePath");
-				OutFile.AddField("detail", "filePath");
-				OutFile.EndObject();
-				OutFile.AddField("output", "filePath");
-				OutFile.EndObject();
-				OutFile.EndObject();
-				OutFile.EndArray();
+				outFile.BeginArray("inputs");
+				outFile.BeginObject();
+				outFile.AddField("id", "coreFileName");
+				outFile.AddField("type", "command");
+				outFile.AddField("command", "filePicker.pick");
+				outFile.BeginObject("args");
+				outFile.AddField("masks", "core*");
+				outFile.BeginObject("display");
+				outFile.AddField("type", "fileRelativePath");
+				outFile.AddField("detail", "filePath");
+				outFile.EndObject();
+				outFile.AddField("output", "filePath");
+				outFile.EndObject();
+				outFile.EndObject();
+				outFile.EndArray();
 			}
 
-			OutFile.BeginArray("configurations");
+			outFile.BeginArray("configurations");
 			{
 				if (!bUseVSCodeExtension)
 				{
-					foreach (ProjectData.Project Project in ProjectData.NativeProjects)
+					foreach (ProjectData.Project project in projectData.NativeProjects)
 					{
-						WriteNativeLaunchConfig(Project, OutFile);
+						WriteNativeLaunchConfig(project, outFile);
 					}
 				}
 
-				foreach (ProjectData.Project Project in ProjectData.CSharpProjects)
+				foreach (ProjectData.Project project in projectData.CSharpProjects)
 				{
-					WriteCSharpLaunchConfig(Project, OutFile);
+					WriteCSharpLaunchConfig(project, outFile);
 				}
 			}
 
 			// Add in a special task for regenerating project files
-			string PreLaunchTask = "";
-			List<string> Args = ["-projectfiles", "-vscode"];
+			string preLaunchTask = "";
+			List<string> args = ["-projectfiles", "-vscode"];
 
 			if (bGeneratingGameProjectFiles)
 			{
-				Args.Add("-project=" + MakeUnquotedPathString(OnlyGameProject!, EPathType.Absolute));
-				Args.Add("-game");
+				args.Add("-project=" + MakeUnquotedPathString(OnlyGameProject!, EPathType.Absolute));
+				args.Add("-game");
 			}
 			if (bIncludeEngineSource)
 			{
-				Args.Add("-engine");
+				args.Add("-engine");
 			}
 
 			if (bIncludeDotNetPrograms)
 			{
-				Args.Add("-dotnet");
-				PreLaunchTask = "UnrealBuildTool " + HostPlatform.ToString() + " Development Build";
+				args.Add("-dotnet");
+				preLaunchTask = "UnrealBuildTool " + _hostPlatform.ToString() + " Development Build";
 			}
 
-			FileReference RunUbtPath;
-			string ScriptExt = HostPlatform == UnrealTargetPlatform.Win64 ? ".bat" : ".sh";
-			RunUbtPath = FileReference.Combine(ProjectRoot, "Engine", "Build", "BatchFiles", $"RunUBT{ScriptExt}");
+			FileReference runUbtPath;
+			string scriptExt = _hostPlatform == UnrealTargetPlatform.Win64 ? ".bat" : ".sh";
+			runUbtPath = FileReference.Combine(_projectRoot, "Engine", "Build", "BatchFiles", $"RunUBT{scriptExt}");
 
 			WriteSingleCSharpLaunchConfig(
-				OutFile,
+				outFile,
 				"Generate Project Files",
-				PreLaunchTask,
-				RunUbtPath,
-				[.. Args]
+				preLaunchTask,
+				runUbtPath,
+				[.. args]
 			);
 
-			OutFile.EndArray();
+			outFile.EndArray();
 		}
 
-		private void WriteWorkspaceIgnoreFile(List<ProjectFile> Projects)
+		private void WriteWorkspaceIgnoreFile(List<ProjectFile> projects)
 		{
-			List<string> PathsToExclude = [];
+			List<string> pathsToExclude = [];
 
-			foreach (ProjectFile Project in Projects)
+			foreach (ProjectFile project in projects)
 			{
 				bool bFoundTarget = false;
-				foreach (ProjectTarget Target in Project.ProjectTargets.OfType<ProjectTarget>())
+				foreach (ProjectTarget target in project.ProjectTargets.OfType<ProjectTarget>())
 				{
-					if (Target.TargetFilePath != null)
+					if (target.TargetFilePath != null)
 					{
-						DirectoryReference ProjDir = Target.TargetFilePath.Directory.GetDirectoryName() == "Source" ? Target.TargetFilePath.Directory.ParentDirectory! : Target.TargetFilePath.Directory;
-						GetExcludePathsCPP(ProjDir, PathsToExclude);
+						DirectoryReference projDir = target.TargetFilePath.Directory.GetDirectoryName() == "Source" ? target.TargetFilePath.Directory.ParentDirectory! : target.TargetFilePath.Directory;
+						GetExcludePathsCPP(projDir, pathsToExclude);
 
-						DirectoryReference PluginRootDir = DirectoryReference.Combine(ProjDir, "Plugins");
-						WriteWorkspaceIgnoreFileForPlugins(PluginRootDir, PathsToExclude);
+						DirectoryReference pluginRootDir = DirectoryReference.Combine(projDir, "Plugins");
+						WriteWorkspaceIgnoreFileForPlugins(pluginRootDir, pathsToExclude);
 
 						bFoundTarget = true;
 					}
@@ -1643,198 +1643,198 @@ namespace UnrealBuildTool
 
 				if (!bFoundTarget)
 				{
-					GetExcludePathsCSharp(Project.ProjectFilePath.Directory.ToString(), PathsToExclude);
+					GetExcludePathsCSharp(project.ProjectFilePath.Directory.ToString(), pathsToExclude);
 				}
 			}
 
-			StringBuilder OutFile = new();
+			StringBuilder outFile = new();
 			if (!IncludeAllFiles)
 			{
 				// TODO: Adding ignore patterns to .ignore hides files from Open File Dialog but it does not hide them in the File Explorer
 				// but using files.exclude with our full set of excludes breaks vscode for larger code bases so a verbose file explorer
 				// seems like less of an issue and thus we are not adding these to files.exclude.
 				// see https://github.com/microsoft/vscode/issues/109380 for discussions with vscode team
-				DirectoryReference WorkspaceRoot = bForeignProject ? Projects[0].BaseDir : Unreal.RootDirectory;
-				string WorkspaceRootPath = WorkspaceRoot.ToString().Replace('\\', '/') + "/";
+				DirectoryReference workspaceRoot = _bForeignProject ? projects[0].BaseDir : Unreal.RootDirectory;
+				string workspaceRootPath = workspaceRoot.ToString().Replace('\\', '/') + "/";
 
-				if (!bForeignProject)
+				if (!_bForeignProject)
 				{
-					OutFile.AppendLine(".vscode");
+					outFile.AppendLine(".vscode");
 				}
 
-				foreach (string PathToExclude in PathsToExclude)
+				foreach (string pathToExclude in pathsToExclude)
 				{
-					OutFile.AppendLine(PathToExclude.Replace('\\', '/').Replace(WorkspaceRootPath, "/", StringComparison.Ordinal));
+					outFile.AppendLine(pathToExclude.Replace('\\', '/').Replace(workspaceRootPath, "/", StringComparison.Ordinal));
 				}
 			}
-			FileReference.WriteAllText(FileReference.Combine(PrimaryProjectPath, ".ignore"), OutFile.ToString());
+			FileReference.WriteAllText(FileReference.Combine(PrimaryProjectPath, ".ignore"), outFile.ToString());
 		}
 
-		private static void WriteWorkspaceIgnoreFileForPlugins(DirectoryReference PluginBaseDir, List<string> PathsToExclude)
+		private static void WriteWorkspaceIgnoreFileForPlugins(DirectoryReference pluginBaseDir, List<string> pathsToExclude)
 		{
-			if (DirectoryReference.Exists(PluginBaseDir))
+			if (DirectoryReference.Exists(pluginBaseDir))
 			{
-				foreach (DirectoryReference SubDir in DirectoryReference.EnumerateDirectories(PluginBaseDir, "*", SearchOption.TopDirectoryOnly))
+				foreach (DirectoryReference subDir in DirectoryReference.EnumerateDirectories(pluginBaseDir, "*", SearchOption.TopDirectoryOnly))
 				{
-					string[] UPluginFiles = Directory.GetFiles(SubDir.ToString(), "*.uplugin");
-					if (UPluginFiles.Length == 1)
+					string[] upluginFiles = Directory.GetFiles(subDir.ToString(), "*.uplugin");
+					if (upluginFiles.Length == 1)
 					{
-						DirectoryReference PluginDir = SubDir;
-						GetExcludePathsCPP(PluginDir, PathsToExclude);
+						DirectoryReference pluginDir = subDir;
+						GetExcludePathsCPP(pluginDir, pathsToExclude);
 					}
 					else
 					{
-						WriteWorkspaceIgnoreFileForPlugins(SubDir, PathsToExclude);
+						WriteWorkspaceIgnoreFileForPlugins(subDir, pathsToExclude);
 					}
 				}
 			}
 		}
 
-		private void WriteWorkspaceFile(ProjectData ProjectData)
+		private void WriteWorkspaceFile(ProjectData projectData)
 		{
-			JsonFile WorkspaceFile = new();
+			JsonFile workspaceFile = new();
 
-			WorkspaceFile.BeginRootObject();
+			workspaceFile.BeginRootObject();
 			{
-				WorkspaceFile.BeginArray("folders");
+				workspaceFile.BeginArray("folders");
 				{
 					// Add the directory in which which the code-workspace file exists.
 					// This is also known as ${workspaceRoot}
-					WorkspaceFile.BeginObject();
+					workspaceFile.BeginObject();
 					{
-						string ProjectName = bForeignProject ? GameProjectName! : "UE";
-						WorkspaceFile.AddField("name", ProjectName);
-						WorkspaceFile.AddField("path", ".");
+						string projectName = _bForeignProject ? GameProjectName! : "UE";
+						workspaceFile.AddField("name", projectName);
+						workspaceFile.AddField("path", ".");
 					}
-					WorkspaceFile.EndObject();
+					workspaceFile.EndObject();
 
 					// If this project is outside the engine folder, add the root engine directory
-					if (bIncludeEngineSource && bForeignProject)
+					if (bIncludeEngineSource && _bForeignProject)
 					{
-						WorkspaceFile.BeginObject();
+						workspaceFile.BeginObject();
 						{
-							WorkspaceFile.AddField("name", "UE");
-							WorkspaceFile.AddField("path", MakeUnquotedPathString(Unreal.RootDirectory, EPathType.Absolute));
+							workspaceFile.AddField("name", "UE");
+							workspaceFile.AddField("path", MakeUnquotedPathString(Unreal.RootDirectory, EPathType.Absolute));
 						}
-						WorkspaceFile.EndObject();
+						workspaceFile.EndObject();
 					}
 				}
-				WorkspaceFile.EndArray();
+				workspaceFile.EndArray();
 			}
 
-			WorkspaceFile.BeginObject("settings");
+			workspaceFile.BeginObject("settings");
 			{
 				// disable autodetect for javascript/typescript files to workaround slowdown in vscode as a result of parsing all files
-				WorkspaceFile.AddField("js/ts.tsc.autoDetect", "off");
+				workspaceFile.AddField("js/ts.tsc.autoDetect", "off");
 				// disable npm script autodetect to avoid lag populating tasks list 
-				WorkspaceFile.AddField("npm.autoDetect", "off");
+				workspaceFile.AddField("npm.autoDetect", "off");
 				// set environment variables so correct dotnet is used
-				WorkspaceFile.BeginObject($"terminal.integrated.env.{(OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "osx" : "linux")}");
+				workspaceFile.BeginObject($"terminal.integrated.env.{(OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "osx" : "linux")}");
 				{
-					WorkspaceFile.AddField("PATH", $"{Unreal.DotnetDirectory}{Path.PathSeparator}${{env:PATH}}");
-					WorkspaceFile.AddField("DOTNET_ROOT", Unreal.DotnetDirectory.FullName);
-					WorkspaceFile.AddField("DOTNET_HOST_PATH", Unreal.DotnetPath.FullName);
-					WorkspaceFile.AddField("DOTNET_MULTILEVEL_LOOKUP", "0");
-					WorkspaceFile.AddField("DOTNET_ROLL_FORWARD", "LatestMajor");
+					workspaceFile.AddField("PATH", $"{Unreal.DotnetDirectory}{Path.PathSeparator}${{env:PATH}}");
+					workspaceFile.AddField("DOTNET_ROOT", Unreal.DotnetDirectory.FullName);
+					workspaceFile.AddField("DOTNET_HOST_PATH", Unreal.DotnetPath.FullName);
+					workspaceFile.AddField("DOTNET_MULTILEVEL_LOOKUP", "0");
+					workspaceFile.AddField("DOTNET_ROLL_FORWARD", "LatestMajor");
 				}
-				WorkspaceFile.EndObject();
+				workspaceFile.EndObject();
 
 				if (bUseVSCodeExtension)
 				{
-					if (HostPlatform == UnrealTargetPlatform.Win64)
+					if (_hostPlatform == UnrealTargetPlatform.Win64)
 					{
-						WorkspaceFile.AddField("UE.UBTScriptPath", MakePathString(FileReference.Combine(ProjectRoot, "Engine", "Build", "BatchFiles", "RunUBT.bat"), true));
+						workspaceFile.AddField("UE.UBTScriptPath", MakePathString(FileReference.Combine(_projectRoot, "Engine", "Build", "BatchFiles", "RunUBT.bat"), true));
 					}
 					else
 					{
-						WorkspaceFile.AddField("UE.UBTScriptPath", MakePathString(FileReference.Combine(ProjectRoot, "Engine", "Build", "BatchFiles", HostPlatform.ToString(), "RunUBT.sh"), true));
+						workspaceFile.AddField("UE.UBTScriptPath", MakePathString(FileReference.Combine(_projectRoot, "Engine", "Build", "BatchFiles", _hostPlatform.ToString(), "RunUBT.sh"), true));
 					}
 
 					// Exclude some large directories/filetypes by default
-					WorkspaceFile.BeginObject("files.exclude");
-					WorkspaceFile.AddField("**/Intermediate/", true);
-					WorkspaceFile.AddField("**/Binaries/", true);
-					WorkspaceFile.AddField("Engine/DerivedDataCache", true);
-					WorkspaceFile.AddField("**/*.uasset", true);
-					WorkspaceFile.AddField("**/*.umap", true);
-					WorkspaceFile.AddField("**/*.uexp", true);
-					WorkspaceFile.AddField("**/*.upayload", true);
-					WorkspaceFile.AddField("**/*.ubulk", true);
-					WorkspaceFile.AddField("**/*.m.ubulk", true);
-					WorkspaceFile.AddField("**/*.uptnl", true);
-					WorkspaceFile.EndObject();
-					WorkspaceFile.BeginObject("search.exclude");
-					WorkspaceFile.EndObject();
+					workspaceFile.BeginObject("files.exclude");
+					workspaceFile.AddField("**/Intermediate/", true);
+					workspaceFile.AddField("**/Binaries/", true);
+					workspaceFile.AddField("Engine/DerivedDataCache", true);
+					workspaceFile.AddField("**/*.uasset", true);
+					workspaceFile.AddField("**/*.umap", true);
+					workspaceFile.AddField("**/*.uexp", true);
+					workspaceFile.AddField("**/*.upayload", true);
+					workspaceFile.AddField("**/*.ubulk", true);
+					workspaceFile.AddField("**/*.m.ubulk", true);
+					workspaceFile.AddField("**/*.uptnl", true);
+					workspaceFile.EndObject();
+					workspaceFile.BeginObject("search.exclude");
+					workspaceFile.EndObject();
 				}
 			}
-			WorkspaceFile.EndObject();
+			workspaceFile.EndObject();
 
-			WorkspaceFile.BeginObject("extensions");
+			workspaceFile.BeginObject("extensions");
 			{
 				// extensions is a set of recommended extensions that a user should install.
 				// Adding this section aids discovery of extensions which are helpful to have installed for Unreal development.
-				WorkspaceFile.BeginArray("recommendations");
+				workspaceFile.BeginArray("recommendations");
 				{
 					// Add when/if published to marketplace. 
 					// WorkspaceFile.AddUnnamedField("epic.vscode-ue");
-					WorkspaceFile.AddUnnamedField("ms-vscode.cpptools");
-					WorkspaceFile.AddUnnamedField("ms-dotnettools.csharp");
+					workspaceFile.AddUnnamedField("ms-vscode.cpptools");
+					workspaceFile.AddUnnamedField("ms-dotnettools.csharp");
 
 					if (bUseVSCodeExtension)
 					{
-						WorkspaceFile.AddUnnamedField("epic.vscode-ue");
+						workspaceFile.AddUnnamedField("epic.vscode-ue");
 					}
 				}
-				WorkspaceFile.EndArray();
+				workspaceFile.EndArray();
 			}
-			WorkspaceFile.EndObject();
+			workspaceFile.EndObject();
 
-			WorkspaceFile.BeginObject("tasks");
-			WriteTasks(WorkspaceFile, ProjectData);
-			WorkspaceFile.EndObject();
+			workspaceFile.BeginObject("tasks");
+			WriteTasks(workspaceFile, projectData);
+			workspaceFile.EndObject();
 
-			WorkspaceFile.BeginObject("launch");
-			WriteLaunch(WorkspaceFile, ProjectData);
-			WorkspaceFile.EndObject();
+			workspaceFile.BeginObject("launch");
+			WriteLaunch(workspaceFile, projectData);
+			workspaceFile.EndObject();
 
-			WorkspaceFile.EndRootObject();
+			workspaceFile.EndRootObject();
 
 			// Write the .code-workspace under PrimaryProjectName, matching what
 			// VCProjectFileGenerator does for .sln and what
 			// ProjectFileGenerator already records in PrimaryProjectPath.txt.
-			WorkspaceFile.Write(FileReference.Combine(PrimaryProjectPath, PrimaryProjectName + ".code-workspace"));
+			workspaceFile.Write(FileReference.Combine(PrimaryProjectPath, PrimaryProjectName + ".code-workspace"));
 		}
 
-		private static void GetExcludePathsCPP(DirectoryReference BaseDir, List<string> PathsToExclude)
+		private static void GetExcludePathsCPP(DirectoryReference baseDir, List<string> pathsToExclude)
 		{
-			string[] DirAllowList = ["Binaries", "Build", "Config", "Plugins", "Source", "Private", "Public", "Internal", "Classes", "Resources", "Restricted"];
-			foreach (DirectoryReference SubDir in DirectoryReference.EnumerateDirectories(BaseDir, "*", SearchOption.TopDirectoryOnly))
+			string[] dirAllowList = ["Binaries", "Build", "Config", "Plugins", "Source", "Private", "Public", "Internal", "Classes", "Resources", "Restricted"];
+			foreach (DirectoryReference subDir in DirectoryReference.EnumerateDirectories(baseDir, "*", SearchOption.TopDirectoryOnly))
 			{
-				if (Array.Find(DirAllowList, Dir => Dir == SubDir.GetDirectoryName()) == null)
+				if (Array.Find(dirAllowList, dir => dir == subDir.GetDirectoryName()) == null)
 				{
-					string NewSubDir = SubDir.ToString();
-					if (!PathsToExclude.Contains(NewSubDir))
+					string newSubDir = subDir.ToString();
+					if (!pathsToExclude.Contains(newSubDir))
 					{
-						PathsToExclude.Add(NewSubDir);
+						pathsToExclude.Add(newSubDir);
 					}
 				}
 			}
 		}
 
-		private static void GetExcludePathsCSharp(string BaseDir, List<string> PathsToExclude)
+		private static void GetExcludePathsCSharp(string baseDir, List<string> pathsToExclude)
 		{
-			string[] DenyList =
+			string[] denyList =
 			[
 				"obj",
 				"bin"
 			];
 
-			foreach (string DenyListDir in DenyList)
+			foreach (string denyListDir in denyList)
 			{
-				string ExcludePath = Path.Combine(BaseDir, DenyListDir);
-				if (!PathsToExclude.Contains(ExcludePath))
+				string excludePath = Path.Combine(baseDir, denyListDir);
+				if (!pathsToExclude.Contains(excludePath))
 				{
-					PathsToExclude.Add(ExcludePath);
+					pathsToExclude.Add(excludePath);
 				}
 			}
 		}

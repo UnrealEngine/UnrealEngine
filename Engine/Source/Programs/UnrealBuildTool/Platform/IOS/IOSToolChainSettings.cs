@@ -6,13 +6,13 @@ namespace UnrealBuildTool
 {
 	class IOSToolChainSettings : AppleToolChainSettings
 	{
-		public IOSToolChainSettings(IOSProjectSettings ProjectSettings, ILogger Logger)
-			: this("iPhoneOS", "iPhoneSimulator", "ios", ProjectSettings, Logger)
+		public IOSToolChainSettings(IOSProjectSettings projectSettings, ILogger logger)
+			: this("iPhoneOS", "iPhoneSimulator", "ios", projectSettings, logger)
 		{
 		}
 
-		protected IOSToolChainSettings(string DevicePlatformName, string SimulatorPlatformName, string TargetOSName, IOSProjectSettings ProjectSettings, ILogger Logger)
-			: base(DevicePlatformName, SimulatorPlatformName, TargetOSName, ProjectSettings.RuntimeVersion, true, Logger)
+		protected IOSToolChainSettings(string devicePlatformName, string simulatorPlatformName, string targetOSName, IOSProjectSettings projectSettings, ILogger logger)
+			: base(devicePlatformName, simulatorPlatformName, targetOSName, projectSettings.RuntimeVersion, true, logger)
 		{
 		}
 	}

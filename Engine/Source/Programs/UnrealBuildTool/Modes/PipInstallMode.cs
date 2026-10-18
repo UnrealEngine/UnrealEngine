@@ -82,16 +82,16 @@ namespace UnrealBuildTool.Modes
 			Arguments.ApplyTo(this);
 
 			// Create the build configuration object, and read the settings
-			BuildConfiguration BuildConfiguration = new();
-			XmlConfig.ApplyTo(BuildConfiguration);
-			Arguments.ApplyTo(BuildConfiguration);
+			BuildConfiguration buildConfiguration = new();
+			XmlConfig.ApplyTo(buildConfiguration);
+			Arguments.ApplyTo(buildConfiguration);
 
 			// Parse all the target descriptors
-			List<TargetDescriptor> TargetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, BuildConfiguration.UsePrecompiled, BuildConfiguration.SkipRulesCompile, BuildConfiguration.ForceRulesCompile, Logger);
-			foreach (TargetDescriptor TargetDescriptor in TargetDescriptors)
+			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, buildConfiguration.UsePrecompiled, buildConfiguration.SkipRulesCompile, buildConfiguration.ForceRulesCompile, Logger);
+			foreach (TargetDescriptor targetDescriptor in targetDescriptors)
 			{
 				//Logger.LogInformation("Pip Installer: {TargetDescriptor}", TargetDescriptor);
-				int retcode = PipInstallProjectDependencies(TargetDescriptor, BuildConfiguration, Logger);
+				int retcode = PipInstallProjectDependencies(targetDescriptor, buildConfiguration, Logger);
 				if (retcode != 0)
 				{
 					return Task.FromResult(retcode);
@@ -101,41 +101,41 @@ namespace UnrealBuildTool.Modes
 			return Task.FromResult(0);
 		}
 
-		private int PipInstallProjectDependencies(TargetDescriptor TargetDescriptor, BuildConfiguration BuildConfiguration, ILogger Logger)
+		private int PipInstallProjectDependencies(TargetDescriptor targetDescriptor, BuildConfiguration buildConfiguration, ILogger logger)
 		{
-			if (TargetDescriptor.ProjectFile == null)
+			if (targetDescriptor.ProjectFile == null)
 			{
-				Logger.LogError("No valid project file for Target: {}", TargetDescriptor.ToString());
+				logger.LogError("No valid project file for Target: {}", targetDescriptor.ToString());
 				return 1;
 			}
 
-			UEBuildTarget Target = UEBuildTarget.Create(TargetDescriptor, BuildConfiguration, Logger);
-			if (Target.TargetType != TargetType.Editor)
+			UEBuildTarget target = UEBuildTarget.Create(targetDescriptor, buildConfiguration, logger);
+			if (target.TargetType != TargetType.Editor)
 			{
-				Logger.LogWarning("PipInstall unsupported for non-editor target: {TargetName} (Skipping)", TargetDescriptor.Name);
+				logger.LogWarning("PipInstall unsupported for non-editor target: {TargetName} (Skipping)", targetDescriptor.Name);
 				return 0;
 			}
 
 			Action ??= PipAction.Install;
 
-			DirectoryReference ProjectDir = DirectoryReference.FromFile(TargetDescriptor.ProjectFile);
-			DirectoryReference InstallDir = DirectoryReference.Combine(ProjectDir, "Intermediate", "PipInstall");
+			DirectoryReference projectDir = DirectoryReference.FromFile(targetDescriptor.ProjectFile);
+			DirectoryReference installDir = DirectoryReference.Combine(projectDir, "Intermediate", "PipInstall");
 
 			// Let env variable override pip install path
-			DirectoryReference? EnvInstallPath = DirectoryReference.FromString(Environment.GetEnvironmentVariable("UE_PIPINSTALL_PATH"));
-			if (EnvInstallPath != null)
+			DirectoryReference? envInstallPath = DirectoryReference.FromString(Environment.GetEnvironmentVariable("UE_PIPINSTALL_PATH"));
+			if (envInstallPath != null)
 			{
-				InstallDir = EnvInstallPath;
+				installDir = envInstallPath;
 			}
 
-			PipEnv Pip = new(InstallDir, TargetDescriptor, Logger, ProgressWriter.bWriteMarkup);
+			PipEnv pip = new(installDir, targetDescriptor, logger, ProgressWriter.s_bWriteMarkup);
 			if ((Action & (PipAction)ActionBits.GenReqs) != 0)
 			{
 				// Make sure the virtual environment used for installs is compatible with python interpreter version
-				Pip.RemoveInvalidVenv(PythonInterpreter);
+				pip.RemoveInvalidVenv(PythonInterpreter);
 
-				Pip.WritePluginsListing(Target, Logger, bAllPlugins);
-				if (!Pip.WritePluginDependencies())
+				pip.WritePluginsListing(target, logger, bAllPlugins);
+				if (!pip.WritePluginDependencies())
 				{
 					return 1;
 				}
@@ -143,7 +143,7 @@ namespace UnrealBuildTool.Modes
 
 			if ((Action & (PipAction)ActionBits.SetupPip) != 0)
 			{
-				if (!Pip.SetupPipEnv(PythonInterpreter))
+				if (!pip.SetupPipEnv(PythonInterpreter))
 				{
 					return 1;
 				}
@@ -152,7 +152,7 @@ namespace UnrealBuildTool.Modes
 			if ((Action & (PipAction)ActionBits.ParseReqs) != 0)
 			{
 
-				if (!Pip.ParsePluginDependencies(!bIgnoreHashes))
+				if (!pip.ParsePluginDependencies(!bIgnoreHashes))
 				{
 					return 1;
 				}
@@ -160,7 +160,7 @@ namespace UnrealBuildTool.Modes
 
 			if ((Action & (PipAction)ActionBits.InstallReqs) != 0)
 			{
-				if (!Pip.InstallPluginDependencies(!bIgnoreHashes, false, OverrideIndexUrl))
+				if (!pip.InstallPluginDependencies(!bIgnoreHashes, false, OverrideIndexUrl))
 				{
 					return 1;
 				}
@@ -168,7 +168,7 @@ namespace UnrealBuildTool.Modes
 
 			if ((Action & (PipAction)ActionBits.ViewLicenses) != 0)
 			{
-				if (!Pip.ViewInstalledLicenses())
+				if (!pip.ViewInstalledLicenses())
 				{
 					return 1;
 				}
@@ -197,41 +197,41 @@ namespace UnrealBuildTool.Modes
 		private const string ExtraUrlsFilename = "extra_urls.txt";
 		private const string MergedRequirementsFilename = "merged_requirements.txt";
 
-		private readonly UnrealArch TargetArch;
-		private readonly UnrealTargetPlatform TargetPlatform;
-		private readonly DirectoryReference InstallDir;
-		private readonly FileReference PythonVenvExe;
-		private readonly string? PythonVenvVer;
+		private readonly UnrealArch _targetArch;
+		private readonly UnrealTargetPlatform _targetPlatform;
+		private readonly DirectoryReference _installDir;
+		private readonly FileReference _pythonVenvExe;
+		private readonly string? _pythonVenvVer;
 
-		private readonly ILogger Logger;
-		private readonly IBaseProgressLogFactory LoggerFactory;
+		private readonly ILogger _logger;
+		private readonly IBaseProgressLogFactory _loggerFactory;
 
-		public PipEnv(DirectoryReference InInstallDir, TargetDescriptor InTargetDesc, ILogger InLogger, bool UseProgressWriter = false)
+		public PipEnv(DirectoryReference inInstallDir, TargetDescriptor inTargetDesc, ILogger inLogger, bool useProgressWriter = false)
 		{
-			if (InTargetDesc.Architectures.bIsMultiArch)
+			if (inTargetDesc.Architectures.bIsMultiArch)
 			{
-				InLogger.LogWarning("PipInstall expects single-arch target(host): {Arch}", InTargetDesc.Architectures.ToString());
+				inLogger.LogWarning("PipInstall expects single-arch target(host): {Arch}", inTargetDesc.Architectures.ToString());
 			}
 			
-			Logger = InLogger;
-			InstallDir = InInstallDir;
-			TargetPlatform = InTargetDesc.Platform;
-			TargetArch = InTargetDesc.Architectures.SingleArchitecture;
+			_logger = inLogger;
+			_installDir = inInstallDir;
+			_targetPlatform = inTargetDesc.Platform;
+			_targetArch = inTargetDesc.Architectures.SingleArchitecture;
 
-			LoggerFactory = (UseProgressWriter) ? new PipProgressLogCreator(Logger) : new SimpleCmdLogCreator(Logger);
+			_loggerFactory = (useProgressWriter) ? new PipProgressLogCreator(_logger) : new SimpleCmdLogCreator(_logger);
 
-			PythonVenvExe = GetVenvInterpreter(InstallDir, TargetPlatform);
-			PythonVenvVer = ParseVenvVersion(InstallDir);
+			_pythonVenvExe = GetVenvInterpreter(_installDir, _targetPlatform);
+			_pythonVenvVer = ParseVenvVersion(_installDir);
 		}
 
-		public void RemoveInvalidVenv(FileReference? EnginePython)
+		public void RemoveInvalidVenv(FileReference? enginePython)
 		{
 			// Invalid or non-existent virtual env
-			if (PythonVenvVer == null)
+			if (_pythonVenvVer == null)
 			{
 				// Only delete virtual environment if version mismatch
-				FileReference VenvConfig = FileReference.Combine(InstallDir, "pyvenv.cfg");
-				if (FileReference.Exists(VenvConfig))
+				FileReference venvConfig = FileReference.Combine(_installDir, "pyvenv.cfg");
+				if (FileReference.Exists(venvConfig))
 				{
 					CleanVenvDir();
 				}
@@ -239,49 +239,49 @@ namespace UnrealBuildTool.Modes
 				return;
 			}
 
-			FileReference EnginePythonInterp = GetEnginePythonInterpreter(EnginePython);
-			if (!FileReference.Exists(EnginePythonInterp))
+			FileReference enginePythonInterp = GetEnginePythonInterpreter(enginePython);
+			if (!FileReference.Exists(enginePythonInterp))
 			{
-				Logger.LogError("PipInstall: Invalid path to UE python interpreter: {Interp}", EnginePythonInterp.ToString());
+				_logger.LogError("PipInstall: Invalid path to UE python interpreter: {Interp}", enginePythonInterp.ToString());
 				return;
 			}
 
-			using (IBaseCmdProgressLogger SimpleLogger = new SimpleCmdLogger(Logger))
+			using (IBaseCmdProgressLogger simpleLogger = new SimpleCmdLogger(_logger))
 			{
 				const string PyInterpVerCheckCmd = "import sys; exit(0) if f'{sys.version_info[0]}.{sys.version_info[1]}.{sys.version_info[2]}' == sys.argv[1] else exit(1)";
-				if (RunPythonCmd(EnginePythonInterp, $"-c \"{PyInterpVerCheckCmd}\" \"{PythonVenvVer}\"", SimpleLogger) != 0)
+				if (RunPythonCmd(enginePythonInterp, $"-c \"{PyInterpVerCheckCmd}\" \"{_pythonVenvVer}\"", simpleLogger) != 0)
 				{
-					Logger.LogWarning("PipInstall: Found Incompatible virtual environment ({VenvVer}), removing...", PythonVenvVer);
+					_logger.LogWarning("PipInstall: Found Incompatible virtual environment ({VenvVer}), removing...", _pythonVenvVer);
 					CleanVenvDir();
 				}
 			}
 		}
 
-		public void WritePluginsListing(UEBuildTarget Target, ILogger Logger, bool bAllPlugins = false)
+		public void WritePluginsListing(UEBuildTarget target, ILogger logger, bool bAllPlugins = false)
 		{
 			// TODO: The path listing file won't match the .pth generated in-engine.
 			//		 In particular the additional paths setting
 
-			FileReference PluginsListingFile = FileReference.Combine(InstallDir, PluginsListingFilename);
-			DirectoryReference PipSitePackagesPath = DirectoryReference.Combine(InstallDir, "Lib", "site-packages");
-			FileReference PyPluginsSitePackageFile = FileReference.Combine(PipSitePackagesPath, PluginsSitePackageFilename);
+			FileReference pluginsListingFile = FileReference.Combine(_installDir, PluginsListingFilename);
+			DirectoryReference pipSitePackagesPath = DirectoryReference.Combine(_installDir, "Lib", "site-packages");
+			FileReference pyPluginsSitePackageFile = FileReference.Combine(pipSitePackagesPath, PluginsSitePackageFilename);
 
-			if (FileReference.Exists(PluginsListingFile))
+			if (FileReference.Exists(pluginsListingFile))
 			{
-				FileReference.Delete(PluginsListingFile);
+				FileReference.Delete(pluginsListingFile);
 			}
 
-			List<PluginInfo> CheckPlugins = [];
+			List<PluginInfo> checkPlugins = [];
 			if (bAllPlugins)
 			{
-				CheckPlugins.AddAll([.. Plugins.ReadEnginePlugins(Unreal.EngineDirectory)]);
-				CheckPlugins.AddAll([.. Plugins.ReadProjectPlugins(Target.ProjectDirectory)]);
+				checkPlugins.AddAll([.. Plugins.ReadEnginePlugins(Unreal.EngineDirectory)]);
+				checkPlugins.AddAll([.. Plugins.ReadProjectPlugins(target.ProjectDirectory)]);
 			}
-			else if (Target.EnabledPlugins != null)
+			else if (target.EnabledPlugins != null)
 			{
-				foreach (UEBuildPlugin Plugin in Target.EnabledPlugins)
+				foreach (UEBuildPlugin plugin in target.EnabledPlugins)
 				{
-					CheckPlugins.Add(Plugin.Info);
+					checkPlugins.Add(plugin.Info);
 				}
 			}
 			else
@@ -290,149 +290,149 @@ namespace UnrealBuildTool.Modes
 			}
 
 			// May need to handle this differently
-			string ArchStr = MakeArchString(TargetArch);
+			string archStr = MakeArchString(_targetArch);
 
-			List<string> PluginsSitePackages = [];
-			List<string> PluginsList = [];
+			List<string> pluginsSitePackages = [];
+			List<string> pluginsList = [];
 
-			string[] SitePkgSubdirs = [
-				Path.Combine("Lib", Target.Platform.ToString(), ArchStr, "site-packages"),
-				Path.Combine("Lib", Target.Platform.ToString(), "site-packages"),
+			string[] sitePkgSubdirs = [
+				Path.Combine("Lib", target.Platform.ToString(), archStr, "site-packages"),
+				Path.Combine("Lib", target.Platform.ToString(), "site-packages"),
 				Path.Combine("Lib", "site-packages")
 			];
 			
-			foreach (PluginInfo Plugin in CheckPlugins)
+			foreach (PluginInfo plugin in checkPlugins)
 			{
 				// Add all existing plugin site-packages subdirs to be written to pth file listing
-				DirectoryReference PythonContentPath = DirectoryReference.Combine(Plugin.Directory, "Content", "Python");
-				foreach (string CheckSubdir in SitePkgSubdirs)
+				DirectoryReference pythonContentPath = DirectoryReference.Combine(plugin.Directory, "Content", "Python");
+				foreach (string checkSubdir in sitePkgSubdirs)
 				{
-					DirectoryReference CheckPluginPath = DirectoryReference.Combine(PythonContentPath, CheckSubdir);
-					if (DirectoryReference.Exists(CheckPluginPath))
+					DirectoryReference checkPluginPath = DirectoryReference.Combine(pythonContentPath, checkSubdir);
+					if (DirectoryReference.Exists(checkPluginPath))
 					{
-						PluginsSitePackages.Add(CheckPluginPath.ToString());
+						pluginsSitePackages.Add(checkPluginPath.ToString());
 					}
 				}
 
-				if (!JsonObject.TryRead(Plugin.File, out JsonObject? PluginJson))
+				if (!JsonObject.TryRead(plugin.File, out JsonObject? pluginJson))
 				{
-					Logger.LogWarning("Unable to parse {PluginFile}", Plugin.File.ToString());
+					logger.LogWarning("Unable to parse {PluginFile}", plugin.File.ToString());
 					continue;
 				}
 
-				foreach (JsonObject _ in PipEnv.CompatibleRequirements(PluginJson, TargetPlatform, TargetArch))
+				foreach (JsonObject _ in PipEnv.CompatibleRequirements(pluginJson, _targetPlatform, _targetArch))
 				{
-					PluginsList.Add(Plugin.File.ToString());
+					pluginsList.Add(plugin.File.ToString());
 					break;
 				}
 			}
 
 			// Add UE_PYTHONPATH to .pth file
-			string? UEPythonPaths = Environment.GetEnvironmentVariable("UE_PYTHONPATH");
-			if (UEPythonPaths != null)
+			string? uePythonPaths = Environment.GetEnvironmentVariable("UE_PYTHONPATH");
+			if (uePythonPaths != null)
 			{
-				string[] EnvPaths = UEPythonPaths.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-				foreach (string EnvPath in EnvPaths)
+				string[] envPaths = uePythonPaths.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+				foreach (string envPath in envPaths)
 				{
-					PluginsSitePackages.Add(EnvPath);
+					pluginsSitePackages.Add(envPath);
 				}
 			}
 
-			if (!DirectoryReference.Exists(PipSitePackagesPath))
+			if (!DirectoryReference.Exists(pipSitePackagesPath))
 			{
-				DirectoryReference.CreateDirectory(PipSitePackagesPath);
+				DirectoryReference.CreateDirectory(pipSitePackagesPath);
 			}
 
-			FileReference.WriteAllLines(PluginsListingFile, PluginsList);
-			FileReference.WriteAllLines(PyPluginsSitePackageFile, PluginsSitePackages);
+			FileReference.WriteAllLines(pluginsListingFile, pluginsList);
+			FileReference.WriteAllLines(pyPluginsSitePackageFile, pluginsSitePackages);
 		}
 
 		public bool WritePluginDependencies()
 		{
-			FileReference PluginsListingFile = FileReference.Combine(InstallDir, PluginsListingFilename);
-			FileReference MergedReqsInFile = FileReference.Combine(InstallDir, MergedReqsInFilename);
-			FileReference ExtraUrlsFile = FileReference.Combine(InstallDir, ExtraUrlsFilename);
+			FileReference pluginsListingFile = FileReference.Combine(_installDir, PluginsListingFilename);
+			FileReference mergedReqsInFile = FileReference.Combine(_installDir, MergedReqsInFilename);
+			FileReference extraUrlsFile = FileReference.Combine(_installDir, ExtraUrlsFilename);
 
 			// Make merged requirements input file
-			if (!MergeRequirements(PluginsListingFile, out List<string>? MergedRequirements, out List<string>? ExtraIndexUrls))
+			if (!MergeRequirements(pluginsListingFile, out List<string>? mergedRequirements, out List<string>? extraIndexUrls))
 			{
 				return false;
 			}
 
-			FileReference.WriteAllLines(MergedReqsInFile, MergedRequirements!);
-			FileReference.WriteAllLines(ExtraUrlsFile, ExtraIndexUrls!);
+			FileReference.WriteAllLines(mergedReqsInFile, mergedRequirements!);
+			FileReference.WriteAllLines(extraUrlsFile, extraIndexUrls!);
 
 			return true;
 		}
 
-		public bool SetupPipEnv(FileReference? EnginePython, bool ForceRebuild = false)
+		public bool SetupPipEnv(FileReference? enginePython, bool forceRebuild = false)
 		{
-			using (IBaseCmdProgressLogger CmdLogger = LoggerFactory.Create("Creating pip installer virtual environment", 5))
+			using (IBaseCmdProgressLogger cmdLogger = _loggerFactory.Create("Creating pip installer virtual environment", 5))
 			{
-				if (!ForceRebuild && FileReference.Exists(PythonVenvExe))
+				if (!forceRebuild && FileReference.Exists(_pythonVenvExe))
 				{
-					return SetupPipInstallUtils(CmdLogger);
+					return SetupPipInstallUtils(cmdLogger);
 				}
 
-				if (ForceRebuild && DirectoryReference.Exists(InstallDir))
+				if (forceRebuild && DirectoryReference.Exists(_installDir))
 				{
-					DirectoryReference.Delete(InstallDir, true);
+					DirectoryReference.Delete(_installDir, true);
 				}
 
-				FileReference EnginePythonInterp = GetEnginePythonInterpreter(EnginePython);
-				if (!FileReference.Exists(EnginePythonInterp))
+				FileReference enginePythonInterp = GetEnginePythonInterpreter(enginePython);
+				if (!FileReference.Exists(enginePythonInterp))
 				{
-					Logger.LogError("PipInstall: Invalid path to UE python interpreter: {Interp}", EnginePythonInterp.ToString());
+					_logger.LogError("PipInstall: Invalid path to UE python interpreter: {Interp}", enginePythonInterp.ToString());
 					return false;
 				}
 
-				int result = RunPythonCmd(EnginePythonInterp, $"-m venv \"{InstallDir}\"", CmdLogger);
-				if (result != 0 || !FileReference.Exists(PythonVenvExe))
+				int result = RunPythonCmd(enginePythonInterp, $"-m venv \"{_installDir}\"", cmdLogger);
+				if (result != 0 || !FileReference.Exists(_pythonVenvExe))
 				{
 					return false;
 				}
 
-				return SetupPipInstallUtils(CmdLogger);
+				return SetupPipInstallUtils(cmdLogger);
 			}
 		}
 
 		public bool ParsePluginDependencies(bool bPipStrictHashCheck = true)
 		{
-			FileReference MergedReqsInFile = FileReference.Combine(InstallDir, MergedReqsInFilename);
-			FileReference MergedRequirmentsFile = FileReference.Combine(InstallDir, MergedRequirementsFilename);
+			FileReference mergedReqsInFile = FileReference.Combine(_installDir, MergedReqsInFilename);
+			FileReference mergedRequirmentsFile = FileReference.Combine(_installDir, MergedRequirementsFilename);
 
 			// NOTE: Hashes are all-or-nothing so if we are ignoring, just remove them all with the parser
-			string DisableHashing = "";
+			string disableHashing = "";
 			if (!bPipStrictHashCheck)
 			{
-				DisableHashing = "--disable-hashes";
+				disableHashing = "--disable-hashes";
 			}
 
-			using (IBaseCmdProgressLogger CmdLogger = new PythonCmdLogger(Logger))
+			using (IBaseCmdProgressLogger cmdLogger = new PythonCmdLogger(_logger))
 			{
-				return (RunPythonVenv($"-m ue_parse_plugin_reqs {DisableHashing} -vv \"{MergedReqsInFile}\" \"{MergedRequirmentsFile}\"", CmdLogger) == 0);
+				return (RunPythonVenv($"-m ue_parse_plugin_reqs {disableHashing} -vv \"{mergedReqsInFile}\" \"{mergedRequirmentsFile}\"", cmdLogger) == 0);
 			}
 		}
 
-		public bool InstallPluginDependencies(bool bPipStrictHashCheck = true, bool OfflineOnly = false, string? ForceIndexUrl = null)
+		public bool InstallPluginDependencies(bool bPipStrictHashCheck = true, bool offlineOnly = false, string? forceIndexUrl = null)
 		{
-			FileReference MergedRequirementsFile = FileReference.Combine(InstallDir, MergedRequirementsFilename);
-			FileReference ExtraUrlsFile = FileReference.Combine(InstallDir, ExtraUrlsFilename);
+			FileReference mergedRequirementsFile = FileReference.Combine(_installDir, MergedRequirementsFilename);
+			FileReference extraUrlsFile = FileReference.Combine(_installDir, ExtraUrlsFilename);
 
-			if (!FileReference.Exists(MergedRequirementsFile))
+			if (!FileReference.Exists(mergedRequirementsFile))
 			{
 				return true;
 			}
 
-			string[]? ExtraUrls = null;
-			if (FileReference.Exists(ExtraUrlsFile))
+			string[]? extraUrls = null;
+			if (FileReference.Exists(extraUrlsFile))
 			{
-				ExtraUrls = FileReference.ReadAllLines(ExtraUrlsFile);
+				extraUrls = FileReference.ReadAllLines(extraUrlsFile);
 			}
 
 			// Pip install from merged requirments
 			// TODO: Support pip-tools compile/sync system
-			return PipInstall(MergedRequirementsFile, ExtraUrls, bPipStrictHashCheck, OfflineOnly, ForceIndexUrl);
+			return PipInstall(mergedRequirementsFile, extraUrls, bPipStrictHashCheck, offlineOnly, forceIndexUrl);
 		}
 
 		public bool ViewInstalledLicenses()
@@ -440,60 +440,60 @@ namespace UnrealBuildTool.Modes
 			// TODO: Check that install is up to date and reverse-map package to plugin requirements
 			//DirectoryReference WorkDir = DirectoryReference.FromFile(PluginsListingFile);
 
-			using (IBaseCmdProgressLogger CmdLogger = new PythonCmdLogger(Logger))
+			using (IBaseCmdProgressLogger cmdLogger = new PythonCmdLogger(_logger))
 			{
-				return (RunPythonVenv($"-m ue_py_license_check -vv", CmdLogger) == 0);
+				return (RunPythonVenv($"-m ue_py_license_check -vv", cmdLogger) == 0);
 			}
 		}
 
-		public static IEnumerable<JsonObject> CompatibleRequirements(JsonObject PluginJson, UnrealTargetPlatform Platform, UnrealArch Arch)
+		public static IEnumerable<JsonObject> CompatibleRequirements(JsonObject pluginJson, UnrealTargetPlatform platform, UnrealArch arch)
 		{
 			// Check for python requirements field
-			if (!PluginJson.TryGetObjectArrayField("PythonRequirements", out JsonObject[]? RequirementsJson))
+			if (!pluginJson.TryGetObjectArrayField("PythonRequirements", out JsonObject[]? requirementsJson))
 			{
 				yield break;
 			}
 
-			foreach (JsonObject PlatformReqs in RequirementsJson)
+			foreach (JsonObject platformReqs in requirementsJson)
 			{
-				PlatformReqs.TryGetStringField("Platform", out string? PlatformField);
-				if (!CompatiblePlatform(PlatformField, Platform))
+				platformReqs.TryGetStringField("Platform", out string? platformField);
+				if (!CompatiblePlatform(platformField, platform))
 				{
 					continue;
 				}
 				
-				PlatformReqs.TryGetStringField("Architecture", out string? ArchField);
-				if (!CompatibleArch(ArchField, Arch))
+				platformReqs.TryGetStringField("Architecture", out string? archField);
+				if (!CompatibleArch(archField, arch))
 				{
 					continue;
 				}
 
-				yield return PlatformReqs;
+				yield return platformReqs;
 			}
 		}
 
-		private static bool CompatiblePlatform(string? PlatformField, UnrealTargetPlatform Platform)
+		private static bool CompatiblePlatform(string? platformField, UnrealTargetPlatform platform)
 		{
-			return (PlatformField == null)
-				|| String.Equals(PlatformField, Platform.ToString(), StringComparison.OrdinalIgnoreCase)
-				|| String.Equals(PlatformField, "All", StringComparison.OrdinalIgnoreCase);
+			return (platformField == null)
+				|| String.Equals(platformField, platform.ToString(), StringComparison.OrdinalIgnoreCase)
+				|| String.Equals(platformField, "All", StringComparison.OrdinalIgnoreCase);
 		}
 
-		private static bool CompatibleArch(string? ArchField, UnrealArch Arch)
+		private static bool CompatibleArch(string? archField, UnrealArch arch)
 		{
-			return (ArchField == null)
-				|| String.Equals(ArchField, MakeArchString(Arch), StringComparison.OrdinalIgnoreCase)
-				|| String.Equals(ArchField, "All", StringComparison.OrdinalIgnoreCase);
+			return (archField == null)
+				|| String.Equals(archField, MakeArchString(arch), StringComparison.OrdinalIgnoreCase)
+				|| String.Equals(archField, "All", StringComparison.OrdinalIgnoreCase);
 		}
 
-		private static string MakeArchString(UnrealArch Arch)
+		private static string MakeArchString(UnrealArch arch)
 		{
-			if (Arch == UnrealArch.X64)
+			if (arch == UnrealArch.X64)
 			{
 				return "X64";
 			}
 
-			if (Arch == UnrealArch.Arm64 || Arch == UnrealArch.Arm64ec)
+			if (arch == UnrealArch.Arm64 || arch == UnrealArch.Arm64ec)
 			{
 				return "Arm64";
 			}
@@ -501,19 +501,19 @@ namespace UnrealBuildTool.Modes
 			return "Unknown";
 		}
 		
-		private string? ParseVenvVersion(DirectoryReference VenvDir)
+		private string? ParseVenvVersion(DirectoryReference venvDir)
 		{
-			FileReference VenvConfig = FileReference.Combine(VenvDir, "pyvenv.cfg");
-			if (!FileReference.Exists(VenvConfig))
+			FileReference venvConfig = FileReference.Combine(venvDir, "pyvenv.cfg");
+			if (!FileReference.Exists(venvConfig))
 			{
 				return null;
 			}
 
-			string ConfigInfo = FileReference.ReadAllText(VenvConfig);
-			Match m = Regex.Match(ConfigInfo, @"version\s*=\s*(\d+\.\d+\.\d+)", RegexOptions.IgnoreCase);
+			string configInfo = FileReference.ReadAllText(venvConfig);
+			Match m = Regex.Match(configInfo, @"version\s*=\s*(\d+\.\d+\.\d+)", RegexOptions.IgnoreCase);
 			if (!m.Success)
 			{
-				Logger.LogWarning("PipInstall: Unable to match venv version config: {VenvFile}", ConfigInfo);
+				_logger.LogWarning("PipInstall: Unable to match venv version config: {VenvFile}", configInfo);
 				return null;
 			}
 
@@ -522,118 +522,118 @@ namespace UnrealBuildTool.Modes
 
 		private void CleanVenvDir()
 		{
-			if (!DirectoryReference.Exists(InstallDir))
+			if (!DirectoryReference.Exists(_installDir))
 			{
-				DirectoryReference.CreateDirectory(InstallDir);
+				DirectoryReference.CreateDirectory(_installDir);
 				return;
 			}
 
 			// HACK: On windows these script files are set read-only and can't be deleted
-			foreach (FileReference File in DirectoryReference.EnumerateFiles(DirectoryReference.Combine(InstallDir, "Scripts")))
+			foreach (FileReference file in DirectoryReference.EnumerateFiles(DirectoryReference.Combine(_installDir, "Scripts")))
 			{
-				FileReference.SetAttributes(File, FileAttributes.Normal);
+				FileReference.SetAttributes(file, FileAttributes.Normal);
 			}
 
-			DirectoryReference.Delete(InstallDir, true);
-			DirectoryReference.CreateDirectory(InstallDir);
+			DirectoryReference.Delete(_installDir, true);
+			DirectoryReference.CreateDirectory(_installDir);
 		}
 
-		private bool PipInstall(FileReference RequirementsFile, string[]? ExtraUrls, bool bPipStrictHashCheck, bool OfflineOnly, string? ForceIndexUrl)
+		private bool PipInstall(FileReference requirementsFile, string[]? extraUrls, bool bPipStrictHashCheck, bool offlineOnly, string? forceIndexUrl)
 		{
-			string[] Reqs = FileReference.ReadAllLines(RequirementsFile);
-			int RequirementsCount = Reqs.Length;
+			string[] reqs = FileReference.ReadAllLines(requirementsFile);
+			int requirementsCount = reqs.Length;
 
-			if (RequirementsCount == 0)
+			if (requirementsCount == 0)
 			{
 				return true;
 			}
 
-			string Args = "-m pip install --disable-pip-version-check --only-binary=:all:";
+			string args = "-m pip install --disable-pip-version-check --only-binary=:all:";
 			if (bPipStrictHashCheck)
 			{
-				Args += " --require-hashes";
+				args += " --require-hashes";
 			}
 
-			if (OfflineOnly)
+			if (offlineOnly)
 			{
-				Args += " --no-index";
+				args += " --no-index";
 			}
-			else if (ForceIndexUrl != null)
+			else if (forceIndexUrl != null)
 			{
-				Args += "--index-url " + ForceIndexUrl;
+				args += "--index-url " + forceIndexUrl;
 			}
-			else if (ExtraUrls != null)
+			else if (extraUrls != null)
 			{
-				foreach (string Url in ExtraUrls)
+				foreach (string url in extraUrls)
 				{
-					Args += " --extra-index-url " + Url;
+					args += " --extra-index-url " + url;
 				}
 			}
 
-			Args += " -r \"" + RequirementsFile.ToString() + "\"";
+			args += " -r \"" + requirementsFile.ToString() + "\"";
 
-			using (IBaseCmdProgressLogger StatusLogger = LoggerFactory.Create("Installing Python Dependencies...", RequirementsCount))
+			using (IBaseCmdProgressLogger statusLogger = _loggerFactory.Create("Installing Python Dependencies...", requirementsCount))
 			{
-				int Result = RunPythonVenv(Args, StatusLogger);
-				return (Result == 0);
+				int result = RunPythonVenv(args, statusLogger);
+				return (result == 0);
 			}
 		}
 
-		private bool MergeRequirements(FileReference PluginsListingFile, out List<string>? MergedRequirements, out List<string>? ExtraIndexUrls)
+		private bool MergeRequirements(FileReference pluginsListingFile, out List<string>? mergedRequirements, out List<string>? extraIndexUrls)
 		{
-			ExtraIndexUrls = null;
-			MergedRequirements = null;
+			extraIndexUrls = null;
+			mergedRequirements = null;
 
-			if (!FileReference.Exists(PluginsListingFile))
+			if (!FileReference.Exists(pluginsListingFile))
 			{
 				return false;
 			}
 
 			// TODO: Support --index-url in per-plugin manner (split pip calls when necessary)
-			List<string> RequirementsList = [];
-			List<string> ExtraUrlsList = [];
+			List<string> requirementsList = [];
+			List<string> extraUrlsList = [];
 
-			string[] PythonPlugins = FileReference.ReadAllLines(PluginsListingFile);
-			foreach (string PluginPath in PythonPlugins)
+			string[] pythonPlugins = FileReference.ReadAllLines(pluginsListingFile);
+			foreach (string pluginPath in pythonPlugins)
 			{
-				FileReference? PluginFile = FileReference.FromString(PluginPath);
-				if (PluginFile is null || !FileReference.Exists(PluginFile))
+				FileReference? pluginFile = FileReference.FromString(pluginPath);
+				if (pluginFile is null || !FileReference.Exists(pluginFile))
 				{
 					continue;
 				}
 
-				JsonObject PluginJson = JsonObject.Read(PluginFile);
+				JsonObject pluginJson = JsonObject.Read(pluginFile);
 				// This shouldn't happen here as we pre-filter, but check in case that changes
-				if (!PluginJson.TryGetObjectArrayField("PythonRequirements", out JsonObject[]? RequirementsJson))
+				if (!pluginJson.TryGetObjectArrayField("PythonRequirements", out JsonObject[]? requirementsJson))
 				{
-					Logger.LogDebug("PipInstall: Warning: Plugin has no requirements (but in lising): {Plugin}", PluginFile.ToString());
+					_logger.LogDebug("PipInstall: Warning: Plugin has no requirements (but in lising): {Plugin}", pluginFile.ToString());
 					continue;
 				}
 
-				foreach (JsonObject PlatformReqs in CompatibleRequirements(PluginJson, TargetPlatform, TargetArch))
+				foreach (JsonObject platformReqs in CompatibleRequirements(pluginJson, _targetPlatform, _targetArch))
 				{
-					if (!PlatformReqs.TryGetStringArrayField("Requirements", out string[]? Reqs))
+					if (!platformReqs.TryGetStringArrayField("Requirements", out string[]? reqs))
 					{
-						Logger.LogError("PythonRequirements missing 'Requirements' field in {Plugin} (Skipping)", PluginsListingFile.ToString());
+						_logger.LogError("PythonRequirements missing 'Requirements' field in {Plugin} (Skipping)", pluginsListingFile.ToString());
 						continue;
 					}
 
-					if (PlatformReqs.TryGetStringArrayField("ExtraIndexUrls", out string[]? ExtraUrls))
+					if (platformReqs.TryGetStringArrayField("ExtraIndexUrls", out string[]? extraUrls))
 					{
-						ExtraUrlsList.AddRange(ExtraUrls);
+						extraUrlsList.AddRange(extraUrls);
 					}
 
-					foreach (string Req in Reqs)
+					foreach (string req in reqs)
 					{
-						RequirementsList.Add(Req + " # " + PluginFile.GetFileName());
+						requirementsList.Add(req + " # " + pluginFile.GetFileName());
 					}
 				}
 			}
 
-			RequirementsList.Sort();
+			requirementsList.Sort();
 
-			ExtraIndexUrls = ExtraUrlsList;
-			MergedRequirements = RequirementsList;
+			extraIndexUrls = extraUrlsList;
+			mergedRequirements = requirementsList;
 
 			return true;
 		}
@@ -641,118 +641,118 @@ namespace UnrealBuildTool.Modes
 		public bool CheckPipInstallUtils()
 		{
 			// Verify that correct version of pip install utils is already available
-			string Args = $"-c \"import pkg_resources;dist=pkg_resources.working_set.find(pkg_resources.Requirement.parse('ue-pipinstall-utils'));exit(dist.version!='{PipInstallUtilsVer}' if dist is not None else 1)\"";
-			using IBaseCmdProgressLogger CmdLogger = new PythonCmdLogger(Logger);
-			return (RunPythonVenv(Args, CmdLogger) == 0);
+			string args = $"-c \"import pkg_resources;dist=pkg_resources.working_set.find(pkg_resources.Requirement.parse('ue-pipinstall-utils'));exit(dist.version!='{PipInstallUtilsVer}' if dist is not None else 1)\"";
+			using IBaseCmdProgressLogger cmdLogger = new PythonCmdLogger(_logger);
+			return (RunPythonVenv(args, cmdLogger) == 0);
 		}
 
-		private bool SetupPipInstallUtils(IBaseCmdProgressLogger StatusLogger)
+		private bool SetupPipInstallUtils(IBaseCmdProgressLogger statusLogger)
 		{
 			if (CheckPipInstallUtils())
 			{
 				return true;
 			}
 
-			Logger.LogInformation("PipInstall: Updating UE PipInstall Utilities");
-			FileReference? PythonScriptPlugin = GetPythonScriptPlugin();
-			if (PythonScriptPlugin == null)
+			_logger.LogInformation("PipInstall: Updating UE PipInstall Utilities");
+			FileReference? pythonScriptPlugin = GetPythonScriptPlugin();
+			if (pythonScriptPlugin == null)
 			{
-				Logger.LogError("PipInstall: Unable to locate engine PythonScriptPlugin");
+				_logger.LogError("PipInstall: Unable to locate engine PythonScriptPlugin");
 				return false;
 			}
-			DirectoryReference PythonScriptDir = DirectoryReference.FromFile(PythonScriptPlugin);
-			DirectoryReference PipInstallUtilsDir = DirectoryReference.Combine(PythonScriptDir, "Content", "Python", "PipInstallUtils");
-			DirectoryReference PipWheelsDir = DirectoryReference.Combine(PythonScriptDir, "Content", "Python", "Lib", "wheels");
-			FileReference RequirementsFile = FileReference.Combine(PipInstallUtilsDir, "requirements.txt");
-			string Args = $"-m pip install --upgrade --no-index --find-links \"{PipWheelsDir}\" -r \"{RequirementsFile}\" ue-pipinstall-utils=={PipInstallUtilsVer}";
-			int Result = RunPythonVenv(Args, StatusLogger);
-			return (Result == 0);
+			DirectoryReference pythonScriptDir = DirectoryReference.FromFile(pythonScriptPlugin);
+			DirectoryReference pipInstallUtilsDir = DirectoryReference.Combine(pythonScriptDir, "Content", "Python", "PipInstallUtils");
+			DirectoryReference pipWheelsDir = DirectoryReference.Combine(pythonScriptDir, "Content", "Python", "Lib", "wheels");
+			FileReference requirementsFile = FileReference.Combine(pipInstallUtilsDir, "requirements.txt");
+			string args = $"-m pip install --upgrade --no-index --find-links \"{pipWheelsDir}\" -r \"{requirementsFile}\" ue-pipinstall-utils=={PipInstallUtilsVer}";
+			int result = RunPythonVenv(args, statusLogger);
+			return (result == 0);
 		}
 
-		private int RunPythonVenv(string Args, IBaseCmdProgressLogger InCmdLogger)
+		private int RunPythonVenv(string args, IBaseCmdProgressLogger inCmdLogger)
 		{
-			return RunPythonCmd(PythonVenvExe, Args, InCmdLogger);
+			return RunPythonCmd(_pythonVenvExe, args, inCmdLogger);
 		}
 
-		private int RunPythonCmd(FileReference PythonBin, string Args, IBaseCmdProgressLogger InCmdLogger)
+		private int RunPythonCmd(FileReference pythonBin, string args, IBaseCmdProgressLogger inCmdLogger)
 		{
-			Logger.LogDebug("PythonCmd: {PythonBin} {Args}", PythonBin.ToString(), Args);
+			_logger.LogDebug("PythonCmd: {PythonBin} {Args}", pythonBin.ToString(), args);
 
-			Process Process = new();
-			Process.StartInfo.WindowStyle = ProcessWindowStyle.Hidden;
-			Process.StartInfo.CreateNoWindow = true;
-			Process.StartInfo.UseShellExecute = false;
-			Process.StartInfo.RedirectStandardInput = true;
-			Process.StartInfo.RedirectStandardOutput = true;
-			Process.StartInfo.RedirectStandardError = true;
-			Process.StartInfo.FileName = PythonBin.ToString();
-			Process.StartInfo.Arguments = Args;
+			Process process = new();
+			process.StartInfo.WindowStyle = ProcessWindowStyle.Hidden;
+			process.StartInfo.CreateNoWindow = true;
+			process.StartInfo.UseShellExecute = false;
+			process.StartInfo.RedirectStandardInput = true;
+			process.StartInfo.RedirectStandardOutput = true;
+			process.StartInfo.RedirectStandardError = true;
+			process.StartInfo.FileName = pythonBin.ToString();
+			process.StartInfo.Arguments = args;
 
-			Process.OutputDataReceived += (object o, DataReceivedEventArgs args) => { InCmdLogger.OutputData(args); };
-			Process.ErrorDataReceived += (object o, DataReceivedEventArgs args) => { InCmdLogger.ErrorData(args); };
+			process.OutputDataReceived += (object o, DataReceivedEventArgs args) => { inCmdLogger.OutputData(args); };
+			process.ErrorDataReceived += (object o, DataReceivedEventArgs args) => { inCmdLogger.ErrorData(args); };
 
-			Process.Start();
+			process.Start();
 
-			Process.BeginOutputReadLine();
-			Process.BeginErrorReadLine();
+			process.BeginOutputReadLine();
+			process.BeginErrorReadLine();
 
-			Process.WaitForExit();
+			process.WaitForExit();
 
-			return Process.ExitCode;
+			return process.ExitCode;
 		}
 
-		private FileReference GetEnginePythonInterpreter(FileReference? EnginePython)
+		private FileReference GetEnginePythonInterpreter(FileReference? enginePython)
 		{
-			if (EnginePython != null)
+			if (enginePython != null)
 			{
-				return EnginePython;
+				return enginePython;
 			}
 
-			DirectoryReference EngineDir = Unreal.EngineDirectory;
-			DirectoryReference PythonSDKRoot = DirectoryReference.Combine(EngineDir, "Binaries", "ThirdParty", "Python3", TargetPlatform.ToString());
+			DirectoryReference engineDir = Unreal.EngineDirectory;
+			DirectoryReference pythonSDKRoot = DirectoryReference.Combine(engineDir, "Binaries", "ThirdParty", "Python3", _targetPlatform.ToString());
 
-			FileReference PythonSDKFile = FileReference.Combine(PythonSDKRoot, "PythonSDKRoot.txt");
-			if (FileReference.Exists(PythonSDKFile))
+			FileReference pythonSDKFile = FileReference.Combine(pythonSDKRoot, "PythonSDKRoot.txt");
+			if (FileReference.Exists(pythonSDKFile))
 			{
-				string SDKRootText = FileReference.ReadAllText(PythonSDKFile).Trim();
-				PythonSDKRoot = new DirectoryReference(SDKRootText.Replace("{ENGINE_DIR}", EngineDir.ToString(), StringComparison.Ordinal));
+				string sdkRootText = FileReference.ReadAllText(pythonSDKFile).Trim();
+				pythonSDKRoot = new DirectoryReference(sdkRootText.Replace("{ENGINE_DIR}", engineDir.ToString(), StringComparison.Ordinal));
 			}
 			else
 			{
-				Logger.LogWarning("PipInstall: PythonSDKRoot.txt does not exist, assming engine was built using internal python.");
+				_logger.LogWarning("PipInstall: PythonSDKRoot.txt does not exist, assming engine was built using internal python.");
 			}
 
-			return GetBaseInterpreter(PythonSDKRoot, TargetPlatform);
+			return GetBaseInterpreter(pythonSDKRoot, _targetPlatform);
 		}
 
 		private static FileReference? GetPythonScriptPlugin()
 		{
-			List<PluginInfo> AllPlugins = Plugins.ReadAvailablePlugins(Unreal.EngineDirectory, null, null);
-			PluginInfo? ScriptPlugin = AllPlugins.Find(x => x.Name == "PythonScriptPlugin");
-			return ScriptPlugin?.File;
+			List<PluginInfo> allPlugins = Plugins.ReadAvailablePlugins(Unreal.EngineDirectory, null, null);
+			PluginInfo? scriptPlugin = allPlugins.Find(x => x.Name == "PythonScriptPlugin");
+			return scriptPlugin?.File;
 		}
 
-		static FileReference GetVenvInterpreter(DirectoryReference VenvDir, UnrealTargetPlatform InPlatform)
+		static FileReference GetVenvInterpreter(DirectoryReference venvDir, UnrealTargetPlatform inPlatform)
 		{
-			if (InPlatform.IsInGroup(UnrealPlatformGroup.Windows))
+			if (inPlatform.IsInGroup(UnrealPlatformGroup.Windows))
 			{
-				return FileReference.Combine(VenvDir, "Scripts", "python.exe");
+				return FileReference.Combine(venvDir, "Scripts", "python.exe");
 			}
 			else
 			{
-				return FileReference.Combine(VenvDir, "bin", "python3");
+				return FileReference.Combine(venvDir, "bin", "python3");
 			}
 		}
 
-		static FileReference GetBaseInterpreter(DirectoryReference PyDir, UnrealTargetPlatform InPlatform)
+		static FileReference GetBaseInterpreter(DirectoryReference pyDir, UnrealTargetPlatform inPlatform)
 		{
-			if (InPlatform.IsInGroup(UnrealPlatformGroup.Windows))
+			if (inPlatform.IsInGroup(UnrealPlatformGroup.Windows))
 			{
-				return FileReference.Combine(PyDir, "python.exe");
+				return FileReference.Combine(pyDir, "python.exe");
 			}
 			else
 			{
-				return FileReference.Combine(PyDir, "bin", "python3");
+				return FileReference.Combine(pyDir, "bin", "python3");
 			}
 		}
 	}
@@ -777,23 +777,23 @@ namespace UnrealBuildTool.Modes
 	/// </summary>
 	class SimpleCmdLogCreator : IBaseProgressLogFactory
 	{
-		private readonly ILogger Logger;
+		private readonly ILogger _logger;
 
-		public SimpleCmdLogCreator(ILogger InLogger) { Logger = InLogger; }
+		public SimpleCmdLogCreator(ILogger inLogger) { _logger = inLogger; }
 		public IBaseCmdProgressLogger Create(string Message, int GuessSteps)
 		{
-			return new SimpleCmdLogger(Logger);
+			return new SimpleCmdLogger(_logger);
 		}
 	}
 
 	class PipProgressLogCreator : IBaseProgressLogFactory
 	{
-		private readonly ILogger Logger;
+		private readonly ILogger _logger;
 
-		public PipProgressLogCreator(ILogger InLogger) { Logger = InLogger; }
+		public PipProgressLogCreator(ILogger inLogger) { _logger = inLogger; }
 		public IBaseCmdProgressLogger Create(string Message, int GuessSteps)
 		{
-			return new PipProgressLogger(Logger, Message, GuessSteps);
+			return new PipProgressLogger(_logger, Message, GuessSteps);
 		}
 	}
 
@@ -802,10 +802,10 @@ namespace UnrealBuildTool.Modes
 	/// </summary>
 	class SimpleCmdLogger : IBaseCmdProgressLogger
 	{
-		private readonly ILogger Logger;
-		public SimpleCmdLogger(ILogger InLogger)
+		private readonly ILogger _logger;
+		public SimpleCmdLogger(ILogger inLogger)
 		{
-			Logger = InLogger;
+			_logger = inLogger;
 		}
 		public void OutputData(DataReceivedEventArgs DataLine)
 		{
@@ -814,7 +814,7 @@ namespace UnrealBuildTool.Modes
 				return;
 			}
 
-			Logger.LogInformation("  {Data}", DataLine.Data);
+			_logger.LogInformation("  {Data}", DataLine.Data);
 		}
 		public void ErrorData(DataReceivedEventArgs ErrorLine)
 		{
@@ -823,7 +823,7 @@ namespace UnrealBuildTool.Modes
 				return;
 			}
 
-			Logger.LogError("{ErrorData}", ErrorLine.Data);
+			_logger.LogError("{ErrorData}", ErrorLine.Data);
 		}
 
 		public void Dispose() { }
@@ -836,10 +836,10 @@ namespace UnrealBuildTool.Modes
 	/// </summary>
 	class PythonCmdLogger : IBaseCmdProgressLogger
 	{
-		private readonly ILogger Logger;
-		public PythonCmdLogger(ILogger InLogger)
+		private readonly ILogger _logger;
+		public PythonCmdLogger(ILogger inLogger)
 		{
-			Logger = InLogger;
+			_logger = inLogger;
 		}
 		public void OutputData(DataReceivedEventArgs DataLine)
 		{
@@ -868,52 +868,52 @@ namespace UnrealBuildTool.Modes
 
 		public void FinishProgress() { }
 
-		private void HandleLogging(string LogLine)
+		private void HandleLogging(string logLine)
 		{
-			SplitOn(LogLine, ':', out string CheckTag, out string? LineTag);
-			if (LineTag == null)
+			SplitOn(logLine, ':', out string checkTag, out string? lineTag);
+			if (lineTag == null)
 			{
-				Logger.LogInformation("{Data}", LogLine);
+				_logger.LogInformation("{Data}", logLine);
 				return;
 			}
 
-			switch (CheckTag)
+			switch (checkTag)
 			{
-				case "DEBUG": Logger.LogDebug("  {Line}", SplitRight(LineTag, ':').Trim()); break;
-				case "INFO": Logger.LogInformation("  {Line}", SplitRight(LineTag, ':').Trim()); break;
-				case "WARNING": Logger.LogWarning("Warning: {Line}", SplitRight(LineTag, ':').Trim()); break;
-				case "ERROR": Logger.LogError("Error: {Line}", SplitRight(LineTag, ':').Trim()); break;
-				case "CRITICAL": Logger.LogCritical("Error: {Line}", SplitRight(LineTag, ':').Trim()); break;
-				default: Logger.LogInformation("  {Line}", LogLine); break;
+				case "DEBUG": _logger.LogDebug("  {Line}", SplitRight(lineTag, ':').Trim()); break;
+				case "INFO": _logger.LogInformation("  {Line}", SplitRight(lineTag, ':').Trim()); break;
+				case "WARNING": _logger.LogWarning("Warning: {Line}", SplitRight(lineTag, ':').Trim()); break;
+				case "ERROR": _logger.LogError("Error: {Line}", SplitRight(lineTag, ':').Trim()); break;
+				case "CRITICAL": _logger.LogCritical("Error: {Line}", SplitRight(lineTag, ':').Trim()); break;
+				default: _logger.LogInformation("  {Line}", logLine); break;
 			}
 		}
 
-		private static void SplitOn(string InStr, char SplitChar, out string Left, out string? Right)
+		private static void SplitOn(string inStr, char splitChar, out string left, out string? right)
 		{
-			Left = InStr;
-			Right = null;
+			left = inStr;
+			right = null;
 
-			int SplitIdx = InStr.IndexOf(SplitChar, StringComparison.Ordinal);
-			if (SplitIdx < 0)
+			int splitIdx = inStr.IndexOf(splitChar, StringComparison.Ordinal);
+			if (splitIdx < 0)
 			{
 				return;
 			}
 
-			Left = InStr.Substring(0, SplitIdx);
-			Right = InStr.Substring(SplitIdx + 1);
+			left = inStr.Substring(0, splitIdx);
+			right = inStr.Substring(splitIdx + 1);
 		}
 
-		private static string SplitRight(string InStr, char SplitChar)
+		private static string SplitRight(string inStr, char splitChar)
 		{
-			SplitOn(InStr, SplitChar, out string Left, out string? Right);
+			SplitOn(inStr, splitChar, out string left, out string? right);
 
 			// Return the string if the split works
-			if (Right == null)
+			if (right == null)
 			{
-				return Left;
+				return left;
 			}
 
-			return Right;
+			return right;
 		}
 	}
 
@@ -922,12 +922,12 @@ namespace UnrealBuildTool.Modes
 	/// </summary>
 	class FileCmdLogger : IBaseCmdProgressLogger
 	{
-		private readonly ILogger Logger;
-		private readonly TextWriter TextWriter;
-		public FileCmdLogger(FileReference InTargetFile, ILogger InLogger)
+		private readonly ILogger _logger;
+		private readonly TextWriter _textWriter;
+		public FileCmdLogger(FileReference inTargetFile, ILogger inLogger)
 		{
-			Logger = InLogger;
-			TextWriter = new StreamWriter(InTargetFile.ToString());
+			_logger = inLogger;
+			_textWriter = new StreamWriter(inTargetFile.ToString());
 		}
 		public void OutputData(DataReceivedEventArgs DataLine)
 		{
@@ -936,7 +936,7 @@ namespace UnrealBuildTool.Modes
 				return;
 			}
 
-			TextWriter.WriteLine(DataLine.Data.Trim());
+			_textWriter.WriteLine(DataLine.Data.Trim());
 		}
 		public void ErrorData(DataReceivedEventArgs ErrorLine)
 		{
@@ -945,12 +945,12 @@ namespace UnrealBuildTool.Modes
 				return;
 			}
 
-			Logger.LogError("{ErrorData}", ErrorLine.Data);
+			_logger.LogError("{ErrorData}", ErrorLine.Data);
 		}
 
 		public void Dispose()
 		{
-			TextWriter.Close();
+			_textWriter.Close();
 		}
 
 		public void FinishProgress() { }
@@ -961,32 +961,32 @@ namespace UnrealBuildTool.Modes
 	/// </summary>
 	class PipProgressLogger : IBaseCmdProgressLogger
 	{
-		private readonly ILogger Logger;
-		private ProgressWriter Writer;
+		private readonly ILogger _logger;
+		private ProgressWriter _writer;
 
-		private int StepsDone;
-		private int TotalSteps;
+		private int _stepsDone;
+		private int _totalSteps;
 
 		// Start strings to use 
-		private static readonly string[] MatchStrs = ["Requirement", "Collecting", "Installing"];
-		private readonly Dictionary<string, string> LogReplaceStrs = [];
+		private static readonly string[] s_matchStrs = ["Requirement", "Collecting", "Installing"];
+		private readonly Dictionary<string, string> _logReplaceStrs = [];
 
-		public PipProgressLogger(ILogger InLogger, string message, int GuessSteps)
+		public PipProgressLogger(ILogger inLogger, string message, int guessSteps)
 		{
-			Logger = InLogger;
-			StepsDone = 0;
-			TotalSteps = Math.Max(GuessSteps, 1);
+			_logger = inLogger;
+			_stepsDone = 0;
+			_totalSteps = Math.Max(guessSteps, 1);
 
-			Writer = new ProgressWriter(message, true, Logger);
+			_writer = new ProgressWriter(message, true, _logger);
 
-			LogReplaceStrs["Installing collected packages:"] = "Installing collected python package dependencies:";
+			_logReplaceStrs["Installing collected packages:"] = "Installing collected python package dependencies:";
 		}
 
-		static bool CheckUpdateStr(string CheckStr)
+		static bool CheckUpdateStr(string checkStr)
 		{
-			foreach (string ProgressMatch in MatchStrs)
+			foreach (string progressMatch in s_matchStrs)
 			{
-				if (CheckStr.StartsWith(ProgressMatch, StringComparison.InvariantCultureIgnoreCase))
+				if (checkStr.StartsWith(progressMatch, StringComparison.InvariantCultureIgnoreCase))
 				{
 					return true;
 				}
@@ -995,17 +995,17 @@ namespace UnrealBuildTool.Modes
 			return false;
 		}
 
-		string ReplaceMatchStr(string CheckStr)
+		string ReplaceMatchStr(string checkStr)
 		{
-			foreach (KeyValuePair<string, string> ChkPair in LogReplaceStrs)
+			foreach (KeyValuePair<string, string> chkPair in _logReplaceStrs)
 			{
-				if (CheckStr.Contains(ChkPair.Key, StringComparison.Ordinal))
+				if (checkStr.Contains(chkPair.Key, StringComparison.Ordinal))
 				{
-					return CheckStr.Replace(ChkPair.Key, ChkPair.Value, StringComparison.Ordinal);
+					return checkStr.Replace(chkPair.Key, chkPair.Value, StringComparison.Ordinal);
 				}
 			}
 
-			return CheckStr;
+			return checkStr;
 		}
 
 		public void OutputData(DataReceivedEventArgs DataLine)
@@ -1016,34 +1016,34 @@ namespace UnrealBuildTool.Modes
 				return;
 			}
 
-			string CheckStr = DataLine.Data.Trim();
-			bool ShouldUpdate = CheckUpdateStr(CheckStr);
-			if (ShouldUpdate)
+			string checkStr = DataLine.Data.Trim();
+			bool shouldUpdate = CheckUpdateStr(checkStr);
+			if (shouldUpdate)
 			{
-				CheckStr = ReplaceMatchStr(CheckStr);
+				checkStr = ReplaceMatchStr(checkStr);
 
-				Writer = new ProgressWriter(CheckStr, true, Logger);
-				Writer.Write(StepsDone, TotalSteps);
+				_writer = new ProgressWriter(checkStr, true, _logger);
+				_writer.Write(_stepsDone, _totalSteps);
 
-				StepsDone += 1;
-				TotalSteps = Math.Max(TotalSteps, StepsDone + 1);
+				_stepsDone += 1;
+				_totalSteps = Math.Max(_totalSteps, _stepsDone + 1);
 			}
 			else
 			{
-				Logger.LogInformation("{CheckStr}", CheckStr);
+				_logger.LogInformation("{CheckStr}", checkStr);
 			}
 		}
 
 		public void Dispose()
 		{
 			FinishProgress();
-			Writer.Dispose();
+			_writer.Dispose();
 		}
 
 		public void FinishProgress()
 		{
-			StepsDone = TotalSteps;
-			Writer.Write(StepsDone, TotalSteps);
+			_stepsDone = _totalSteps;
+			_writer.Write(_stepsDone, _totalSteps);
 		}
 
 		public void ErrorData(DataReceivedEventArgs ErrorLine)
@@ -1053,7 +1053,7 @@ namespace UnrealBuildTool.Modes
 				return;
 			}
 
-			Logger.LogError("PipInstall: {ErrorData}", ErrorLine.Data);
+			_logger.LogError("PipInstall: {ErrorData}", ErrorLine.Data);
 		}
 	}
 }

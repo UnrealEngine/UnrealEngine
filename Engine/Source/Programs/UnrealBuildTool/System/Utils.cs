@@ -31,8 +31,8 @@ namespace UnrealBuildTool
 			// Find an argument with the given name.
 			for (ArgumentIndex = 0; ArgumentIndex < Arguments.Length; ArgumentIndex++)
 			{
-				string Argument = Arguments[ArgumentIndex].ToUpperInvariant();
-				if (Argument == FlagName.ToUpperInvariant())
+				string argument = Arguments[ArgumentIndex].ToUpperInvariant();
+				if (argument == FlagName.ToUpperInvariant())
 				{
 					return true;
 				}
@@ -43,7 +43,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Regular expression to match $(ENV) and/ or %ENV% environment variables.
 		/// </summary>
-		static readonly Regex EnvironmentVariableRegex = new(@"\$\((.*?)\)|\%(.*?)\%", RegexOptions.None);
+		static readonly Regex s_environmentVariableRegex = new(@"\$\((.*?)\)|\%(.*?)\%", RegexOptions.None);
 
 		/// <summary>
 		/// Resolves $(ENV) and/ or %ENV% to the value of the environment variable in the passed in string.
@@ -53,34 +53,34 @@ namespace UnrealBuildTool
 		[Obsolete("Deprecated in UE6.0. Replace with Environment.ExpandEnvironmentVariables or ExpandVariables.")]
 		public static string ResolveEnvironmentVariable(string InString)
 		{
-			string Result = InString;
+			string result = InString;
 
 			// Try to find $(ENV) substring.
-			Match M = EnvironmentVariableRegex.Match(InString);
+			Match m = s_environmentVariableRegex.Match(InString);
 
 			// Iterate over all matches, resolving the match to an environment variable.
-			while (M.Success)
+			while (m.Success)
 			{
 				// Convoluted way of stripping first and last character and '(' in the case of $(ENV) to get to ENV
-				string EnvironmentVariable = M.ToString();
-				if (EnvironmentVariable.StartsWith('$') && EnvironmentVariable.EndsWith(')'))
+				string environmentVariable = m.ToString();
+				if (environmentVariable.StartsWith('$') && environmentVariable.EndsWith(')'))
 				{
-					EnvironmentVariable = EnvironmentVariable.Substring(1, EnvironmentVariable.Length - 2).Replace("(", "", StringComparison.Ordinal);
+					environmentVariable = environmentVariable.Substring(1, environmentVariable.Length - 2).Replace("(", "", StringComparison.Ordinal);
 				}
 
-				if (EnvironmentVariable.StartsWith('%') && EnvironmentVariable.EndsWith('%'))
+				if (environmentVariable.StartsWith('%') && environmentVariable.EndsWith('%'))
 				{
-					EnvironmentVariable = EnvironmentVariable.Substring(1, EnvironmentVariable.Length - 2);
+					environmentVariable = environmentVariable.Substring(1, environmentVariable.Length - 2);
 				}
 
 				// Resolve environment variable.
-				Result = Result.Replace(M.ToString(), Environment.GetEnvironmentVariable(EnvironmentVariable), StringComparison.Ordinal);
+				result = result.Replace(m.ToString(), Environment.GetEnvironmentVariable(environmentVariable), StringComparison.Ordinal);
 
 				// Move on to next match. Multiple environment variables are handled correctly by regexp.
-				M = M.NextMatch();
+				m = m.NextMatch();
 			}
 
-			return Result;
+			return result;
 		}
 
 		/// <summary>
@@ -93,38 +93,38 @@ namespace UnrealBuildTool
 		/// <returns>String with all variables replaced</returns>
 		public static string ExpandVariables(string InputString, Dictionary<string, string>? AdditionalVariables = null, bool bUseAdditionalVariablesOnly = false)
 		{
-			string Result = InputString;
-			for (int Idx = Result.IndexOf("$(", StringComparison.Ordinal); Idx != -1; Idx = Result.IndexOf("$(", Idx, StringComparison.Ordinal))
+			string result = InputString;
+			for (int idx = result.IndexOf("$(", StringComparison.Ordinal); idx != -1; idx = result.IndexOf("$(", idx, StringComparison.Ordinal))
 			{
 				// Find the end of the variable name
-				int EndIdx = Result.IndexOf(')', Idx + 2);
-				if (EndIdx == -1)
+				int endIdx = result.IndexOf(')', idx + 2);
+				if (endIdx == -1)
 				{
 					break;
 				}
 
 				// Extract the variable name from the string
-				string Name = Result.Substring(Idx + 2, EndIdx - (Idx + 2));
+				string name = result.Substring(idx + 2, endIdx - (idx + 2));
 
 				// Find the value for it, either from the dictionary or the environment block
-				string? Value = null;
-				if (AdditionalVariables == null || !AdditionalVariables.TryGetValue(Name, out Value))
+				string? value = null;
+				if (AdditionalVariables == null || !AdditionalVariables.TryGetValue(name, out value))
 				{
 					if (bUseAdditionalVariablesOnly == false)
 					{
-						Value = Environment.GetEnvironmentVariable(Name);
+						value = Environment.GetEnvironmentVariable(name);
 					}
-					if (Value == null)
+					if (value == null)
 					{
-						Idx = EndIdx + 1;
+						idx = endIdx + 1;
 						continue;
 					}
 				}
 
 				// Replace the variable, or skip past it
-				Result = Result.Substring(0, Idx) + Value + Result.Substring(EndIdx + 1);
+				result = result.Substring(0, idx) + value + result.Substring(endIdx + 1);
 			}
-			return Result;
+			return result;
 		}
 
 		/// <summary>
@@ -172,9 +172,9 @@ namespace UnrealBuildTool
 		[Obsolete("Deprecated in UE6.0. Replace with FileReference.ReadAllText.")]
 		public static string ReadAllText(string SourceFile)
 		{
-			using (StreamReader Reader = new(SourceFile, System.Text.Encoding.UTF8))
+			using (StreamReader reader = new(SourceFile, System.Text.Encoding.UTF8))
 			{
-				return Reader.ReadToEnd();
+				return reader.ReadToEnd();
 			}
 		}
 
@@ -187,11 +187,11 @@ namespace UnrealBuildTool
 		[Obsolete("Deprecated in UE6.0. Replace with Environment.GetEnvironmentVariable(x) ?? y.")]
 		public static bool GetEnvironmentVariable(string VarName, bool bDefault)
 		{
-			string? Value = Environment.GetEnvironmentVariable(VarName);
-			if (Value != null)
+			string? value = Environment.GetEnvironmentVariable(VarName);
+			if (value != null)
 			{
 				// Convert the string to its boolean value
-				return Convert.ToBoolean(Value);
+				return Convert.ToBoolean(value);
 			}
 			return bDefault;
 		}
@@ -205,10 +205,10 @@ namespace UnrealBuildTool
 		[Obsolete("Deprecated in UE6.0. Replace with Environment.GetEnvironmentVariable(x) ?? y.")]
 		public static string GetStringEnvironmentVariable(string VarName, string Default)
 		{
-			string? Value = Environment.GetEnvironmentVariable(VarName);
-			if (Value != null)
+			string? value = Environment.GetEnvironmentVariable(VarName);
+			if (value != null)
 			{
-				return Value;
+				return value;
 			}
 			return Default;
 		}
@@ -222,10 +222,10 @@ namespace UnrealBuildTool
 		[Obsolete("Deprecated in UE6.0. Replace with Environment.GetEnvironmentVariable(x) ?? y.")]
 		public static double GetEnvironmentVariable(string VarName, double Default)
 		{
-			string? Value = Environment.GetEnvironmentVariable(VarName);
-			if (Value != null)
+			string? value = Environment.GetEnvironmentVariable(VarName);
+			if (value != null)
 			{
-				return Convert.ToDouble(Value);
+				return Convert.ToDouble(value);
 			}
 			return Default;
 		}
@@ -239,10 +239,10 @@ namespace UnrealBuildTool
 		[Obsolete("Deprecated in UE6.0. Replace with Environment.GetEnvironmentVariable(x) ?? y.")]
 		public static string GetEnvironmentVariable(string VarName, string Default)
 		{
-			string? Value = Environment.GetEnvironmentVariable(VarName);
-			if (Value != null)
+			string? value = Environment.GetEnvironmentVariable(VarName);
+			if (value != null)
 			{
-				return Value;
+				return value;
 			}
 			return Default;
 		}
@@ -256,21 +256,21 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static int RunLocalProcess(Process LocalProcess, TimeSpan? Timeout = null, bool bProvideEmptyStandardInput = false)
 		{
-			int ExitCode = -1;
+			int exitCode = -1;
 
 			// release all process resources
 			using (LocalProcess)
 			{
 				// validate before starting the process, so a bad Timeout can't leave an orphaned child running
-				int TimeoutMilliseconds = 0;
+				int timeoutMilliseconds = 0;
 				if (Timeout.HasValue)
 				{
-					double TotalMilliseconds = Timeout.Value.TotalMilliseconds;
-					if (TotalMilliseconds < 0.0 || TotalMilliseconds > int.MaxValue)
+					double totalMilliseconds = Timeout.Value.TotalMilliseconds;
+					if (totalMilliseconds < 0.0 || totalMilliseconds > int.MaxValue)
 					{
 						throw new ArgumentOutOfRangeException(nameof(Timeout), Timeout.Value, "Timeout must be between zero and int.MaxValue milliseconds.");
 					}
-					TimeoutMilliseconds = (int)TotalMilliseconds;
+					timeoutMilliseconds = (int)totalMilliseconds;
 				}
 
 				LocalProcess.StartInfo.UseShellExecute = false;
@@ -296,7 +296,7 @@ namespace UnrealBuildTool
 					LocalProcess.BeginErrorReadLine();
 					if (Timeout.HasValue)
 					{
-						if (!LocalProcess.WaitForExit(TimeoutMilliseconds))
+						if (!LocalProcess.WaitForExit(timeoutMilliseconds))
 						{
 							LocalProcess.Kill(entireProcessTree: true);
 							throw new BuildException("Process did not exit within {0}, killed: {1} {2}", Timeout.Value, LocalProcess.StartInfo.FileName, LocalProcess.StartInfo.Arguments);
@@ -318,7 +318,7 @@ namespace UnrealBuildTool
 					{
 						LocalProcess.WaitForExit();
 					}
-					ExitCode = LocalProcess.ExitCode;
+					exitCode = LocalProcess.ExitCode;
 				}
 				catch (Exception ex) when (ex is not BuildException)
 				{
@@ -326,7 +326,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			return ExitCode;
+			return exitCode;
 		}
 
 		/// <summary>
@@ -334,27 +334,27 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static int RunLocalProcessAndLogOutput(ProcessStartInfo StartInfo, ILogger Logger)
 		{
-			Process LocalProcess = new();
-			LocalProcess.StartInfo = StartInfo;
-			LocalProcess.OutputDataReceived += (Sender, Args) => { LocalProcessOutput(Args, false, Logger); };
-			LocalProcess.ErrorDataReceived += (Sender, Args) => { LocalProcessOutput(Args, true, Logger); };
-			return RunLocalProcess(LocalProcess);
+			Process localProcess = new();
+			localProcess.StartInfo = StartInfo;
+			localProcess.OutputDataReceived += (sender, args) => { LocalProcessOutput(args, false, Logger); };
+			localProcess.ErrorDataReceived += (sender, args) => { LocalProcessOutput(args, true, Logger); };
+			return RunLocalProcess(localProcess);
 		}
 
 		/// <summary>
 		/// Output a line of text from a local process. Implemented as a separate function to give a useful function name in the UAT log prefix.
 		/// </summary>
-		static void LocalProcessOutput(DataReceivedEventArgs Args, bool bIsError, ILogger Logger)
+		static void LocalProcessOutput(DataReceivedEventArgs args, bool bIsError, ILogger logger)
 		{
-			if (Args != null && Args.Data != null)
+			if (args != null && args.Data != null)
 			{
 				if (bIsError)
 				{
-					Logger.LogError("{Message}", Args.Data.TrimEnd());
+					logger.LogError("{Message}", args.Data.TrimEnd());
 				}
 				else
 				{
-					Logger.LogInformation("{Message}", Args.Data.TrimEnd());
+					logger.LogInformation("{Message}", args.Data.TrimEnd());
 				}
 			}
 		}
@@ -365,42 +365,42 @@ namespace UnrealBuildTool
 		[Obsolete("Deprecated in UE6.0.")]
 		public static int RunLocalProcessAndPrintfOutput(ProcessStartInfo StartInfo, ILogger Logger)
 		{
-			string AppName = Path.GetFileNameWithoutExtension(StartInfo.FileName);
-			string LogFilenameBase = String.Format("{0}_{1}", AppName, DateTime.Now.ToString("yyyy.MM.dd-HH.mm.ss"));
-			string LogDir = Path.Combine(Unreal.EngineDirectory.FullName, "Programs", "AutomationTool", "Saved", "Logs");
-			string LogFilename = "";
-			for (int Attempt = 1; Attempt < 100; ++Attempt)
+			string appName = Path.GetFileNameWithoutExtension(StartInfo.FileName);
+			string logFilenameBase = String.Format("{0}_{1}", appName, DateTime.Now.ToString("yyyy.MM.dd-HH.mm.ss"));
+			string logDir = Path.Combine(Unreal.EngineDirectory.FullName, "Programs", "AutomationTool", "Saved", "Logs");
+			string logFilename = "";
+			for (int attempt = 1; attempt < 100; ++attempt)
 			{
 				try
 				{
-					if (!Directory.Exists(LogDir))
+					if (!Directory.Exists(logDir))
 					{
-						string? IniPath = UnrealBuildTool.GetRemoteIniPath();
-						if (String.IsNullOrEmpty(IniPath))
+						string? iniPath = UnrealBuildTool.GetRemoteIniPath();
+						if (String.IsNullOrEmpty(iniPath))
 						{
 							break;
 						}
 
-						LogDir = Path.Combine(IniPath, "Saved", "Logs");
-						if (!Directory.Exists(LogDir) && !Directory.CreateDirectory(LogDir).Exists)
+						logDir = Path.Combine(iniPath, "Saved", "Logs");
+						if (!Directory.Exists(logDir) && !Directory.CreateDirectory(logDir).Exists)
 						{
 							break;
 						}
 					}
 
-					string LogFilenameBaseToCreate = LogFilenameBase;
-					if (Attempt > 1)
+					string logFilenameBaseToCreate = logFilenameBase;
+					if (attempt > 1)
 					{
-						LogFilenameBaseToCreate += "_" + Attempt;
+						logFilenameBaseToCreate += "_" + attempt;
 					}
-					LogFilenameBaseToCreate += ".txt";
-					string LogFilenameToCreate = Path.Combine(LogDir, LogFilenameBaseToCreate);
-					if (File.Exists(LogFilenameToCreate))
+					logFilenameBaseToCreate += ".txt";
+					string logFilenameToCreate = Path.Combine(logDir, logFilenameBaseToCreate);
+					if (File.Exists(logFilenameToCreate))
 					{
 						continue;
 					}
-					File.CreateText(LogFilenameToCreate).Close();
-					LogFilename = LogFilenameToCreate;
+					File.CreateText(logFilenameToCreate).Close();
+					logFilename = logFilenameToCreate;
 					break;
 				}
 				catch (IOException)
@@ -410,19 +410,19 @@ namespace UnrealBuildTool
 				}
 			}
 
-			DataReceivedEventHandler Output = (object sender, DataReceivedEventArgs Args) =>
+			DataReceivedEventHandler output = (object sender, DataReceivedEventArgs args) =>
 			{
-				if (Args != null && Args.Data != null)
+				if (args != null && args.Data != null)
 				{
-					string data = Args.Data.TrimEnd();
+					string data = args.Data.TrimEnd();
 					if (String.IsNullOrEmpty(data))
 					{
 						return;
 					}
 
-					if (!String.IsNullOrEmpty(LogFilename))
+					if (!String.IsNullOrEmpty(logFilename))
 					{
-						File.AppendAllLines(LogFilename, data.Split('\n'));
+						File.AppendAllLines(logFilename, data.Split('\n'));
 					}
 					else
 					{
@@ -430,17 +430,17 @@ namespace UnrealBuildTool
 					}
 				}
 			};
-			Process LocalProcess = new();
-			LocalProcess.StartInfo = StartInfo;
-			LocalProcess.OutputDataReceived += Output;
-			LocalProcess.ErrorDataReceived += Output;
-			int ExitCode = RunLocalProcess(LocalProcess);
-			if (ExitCode != 0 && !String.IsNullOrEmpty(LogFilename))
+			Process localProcess = new();
+			localProcess.StartInfo = StartInfo;
+			localProcess.OutputDataReceived += output;
+			localProcess.ErrorDataReceived += output;
+			int exitCode = RunLocalProcess(localProcess);
+			if (exitCode != 0 && !String.IsNullOrEmpty(logFilename))
 			{
-				Logger.LogError("Process \'{AppName}\' failed. Details are in \'{LogFilename}\'", AppName, LogFilename);
+				Logger.LogError("Process \'{AppName}\' failed. Details are in \'{LogFilename}\'", appName, logFilename);
 			}
 
-			return ExitCode;
+			return exitCode;
 		}
 
 		/// <summary>
@@ -507,52 +507,52 @@ namespace UnrealBuildTool
 			// for rules see https://docs.microsoft.com/en-us/cpp/cpp/main-function-command-line-args
 			Args = Args?.Replace('\'', '\"') ?? String.Empty;
 
-			ProcessStartInfo StartInfo = new(Command, Args);
-			StartInfo.UseShellExecute = false;
-			StartInfo.RedirectStandardInput = true;
-			StartInfo.RedirectStandardOutput = true;
-			StartInfo.RedirectStandardError = true;
-			StartInfo.CreateNoWindow = true;
-			StartInfo.StandardOutputEncoding = Encoding.UTF8;
+			ProcessStartInfo startInfo = new(Command, Args);
+			startInfo.UseShellExecute = false;
+			startInfo.RedirectStandardInput = true;
+			startInfo.RedirectStandardOutput = true;
+			startInfo.RedirectStandardError = true;
+			startInfo.CreateNoWindow = true;
+			startInfo.StandardOutputEncoding = Encoding.UTF8;
 
-			string FullOutput = "";
-			string ErrorOutput = "";
-			using (Process LocalProcess = Process.Start(StartInfo)!)
+			string fullOutput = "";
+			string errorOutput = "";
+			using (Process localProcess = Process.Start(startInfo)!)
 			{
-				StreamReader OutputReader = LocalProcess.StandardOutput;
+				StreamReader outputReader = localProcess.StandardOutput;
 				// trim off any extraneous new lines, helpful for those one-line outputs
-				FullOutput = OutputReader.ReadToEnd().Trim();
+				fullOutput = outputReader.ReadToEnd().Trim();
 
-				StreamReader ErrorReader = LocalProcess.StandardError;
+				StreamReader errorReader = localProcess.StandardError;
 				// trim off any extraneous new lines, helpful for those one-line outputs
-				ErrorOutput = ErrorReader.ReadToEnd().Trim();
+				errorOutput = errorReader.ReadToEnd().Trim();
 				if (Logger != null)
 				{
-					if (FullOutput.Length > 0)
+					if (fullOutput.Length > 0)
 					{
-						Logger.LogInformation("{Output}", FullOutput);
+						Logger.LogInformation("{Output}", fullOutput);
 					}
 
-					if (ErrorOutput.Length > 0)
+					if (errorOutput.Length > 0)
 					{
-						Logger.LogError("{Output}", ErrorOutput);
+						Logger.LogError("{Output}", errorOutput);
 					}
 				}
 
-				LocalProcess.WaitForExit();
-				ExitCode = LocalProcess.ExitCode;
+				localProcess.WaitForExit();
+				ExitCode = localProcess.ExitCode;
 			}
 
 			// trim off any extraneous new lines, helpful for those one-line outputs
-			if (ErrorOutput.Length > 0)
+			if (errorOutput.Length > 0)
 			{
-				if (FullOutput.Length > 0)
+				if (fullOutput.Length > 0)
 				{
-					FullOutput += Environment.NewLine;
+					fullOutput += Environment.NewLine;
 				}
-				FullOutput += ErrorOutput;
+				fullOutput += errorOutput;
 			}
-			return FullOutput;
+			return fullOutput;
 		}
 
 		/// <summary>
@@ -562,12 +562,12 @@ namespace UnrealBuildTool
 		/// <returns>Array of platforms in the given class</returns>
 		public static UnrealTargetPlatform[] GetPlatformsInClass(UnrealPlatformClass Class)
 		{
-			return s_PlatformsInClass.TryGetValue(Class, out Lazy<UnrealTargetPlatform[]>? LazyArray)
-				? LazyArray.Value
+			return s_platformsInClass.TryGetValue(Class, out Lazy<UnrealTargetPlatform[]>? lazyArray)
+				? lazyArray.Value
 				: throw new ArgumentException($"'{(int)Class}' is not a valid value for {typeof(UnrealPlatformClass).Name}");
 
 		}
-		static readonly Dictionary<UnrealPlatformClass, Lazy<UnrealTargetPlatform[]>> s_PlatformsInClass = new()
+		static readonly Dictionary<UnrealPlatformClass, Lazy<UnrealTargetPlatform[]>> s_platformsInClass = new()
 		{
 			{ UnrealPlatformClass.All, new(UnrealTargetPlatform.GetValidPlatforms) },
 			{ UnrealPlatformClass.Desktop, new(() => [.. UEBuildPlatform.GetPlatformsInGroup(UnrealPlatformGroup.Desktop)]) },
@@ -595,69 +595,69 @@ namespace UnrealBuildTool
 		{
 			// Make a list of all platform name strings that we're *not* currently compiling, to speed
 			// up file path comparisons later on
-			List<string> OtherPlatformNameStrings = [];
+			List<string> otherPlatformNameStrings = [];
 			{
-				List<UnrealPlatformGroup> SupportedGroups = [];
+				List<UnrealPlatformGroup> supportedGroups = [];
 
 				// look at each group to see if any supported platforms are in it
-				foreach (UnrealPlatformGroup Group in UnrealPlatformGroup.GetValidGroups())
+				foreach (UnrealPlatformGroup group in UnrealPlatformGroup.GetValidGroups())
 				{
 					// get the list of platforms registered to this group, if any
-					List<UnrealTargetPlatform> Platforms = UEBuildPlatform.GetPlatformsInGroup(Group);
-					if (Platforms != null)
+					List<UnrealTargetPlatform> platforms = UEBuildPlatform.GetPlatformsInGroup(group);
+					if (platforms != null)
 					{
 						// loop over each one
-						foreach (UnrealTargetPlatform Platform in Platforms)
+						foreach (UnrealTargetPlatform platform in platforms)
 						{
 							// if it's a compiled platform, then add this group to be supported
-							if (SupportedPlatforms.Contains(Platform))
+							if (SupportedPlatforms.Contains(platform))
 							{
-								SupportedGroups.Add(Group);
+								supportedGroups.Add(group);
 							}
 						}
 					}
 				}
 
 				// loop over groups one more time, anything NOT in SupportedGroups is now unsupported, and should be added to the output list
-				foreach (UnrealPlatformGroup Group in UnrealPlatformGroup.GetValidGroups())
+				foreach (UnrealPlatformGroup group in UnrealPlatformGroup.GetValidGroups())
 				{
-					if (SupportedGroups.Contains(Group) == false)
+					if (supportedGroups.Contains(group) == false)
 					{
-						OtherPlatformNameStrings.Add(Group.ToString());
+						otherPlatformNameStrings.Add(group.ToString());
 					}
 				}
 
-				foreach (UnrealTargetPlatform CurPlatform in UnrealTargetPlatform.GetValidPlatforms())
+				foreach (UnrealTargetPlatform curPlatform in UnrealTargetPlatform.GetValidPlatforms())
 				{
-					bool ShouldConsider = true;
+					bool shouldConsider = true;
 
 					// If we have a platform and a group with the same name, don't add the platform
 					// to the other list if the same-named group is supported.  This is a lot of
 					// lines because we need to do the comparisons as strings.
-					string CurPlatformString = CurPlatform.ToString();
-					foreach (UnrealPlatformGroup Group in UnrealPlatformGroup.GetValidGroups())
+					string curPlatformString = curPlatform.ToString();
+					foreach (UnrealPlatformGroup group in UnrealPlatformGroup.GetValidGroups())
 					{
-						if (Group.ToString().Equals(CurPlatformString, StringComparison.Ordinal))
+						if (group.ToString().Equals(curPlatformString, StringComparison.Ordinal))
 						{
-							ShouldConsider = false;
+							shouldConsider = false;
 							break;
 						}
 					}
 
 					// Don't add our current platform to the list of platform sub-directory names that
 					// we'll skip source files for
-					if (ShouldConsider && !SupportedPlatforms.Contains(CurPlatform))
+					if (shouldConsider && !SupportedPlatforms.Contains(curPlatform))
 					{
-						OtherPlatformNameStrings.Add(CurPlatform.ToString());
+						otherPlatformNameStrings.Add(curPlatform.ToString());
 					}
 					// if a platform isn't available to build, then return it 
-					else if (bIncludeUnbuildablePlatforms && !UEBuildPlatform.IsPlatformAvailable(CurPlatform))
+					else if (bIncludeUnbuildablePlatforms && !UEBuildPlatform.IsPlatformAvailable(curPlatform))
 					{
-						OtherPlatformNameStrings.Add(CurPlatform.ToString());
+						otherPlatformNameStrings.Add(curPlatform.ToString());
 					}
 				}
 
-				return OtherPlatformNameStrings;
+				return otherPlatformNameStrings;
 			}
 		}
 
@@ -669,28 +669,28 @@ namespace UnrealBuildTool
 		/// <returns>File path with consistent separators</returns>
 		public static string CleanDirectorySeparators(string FilePath, char UseDirectorySeparatorChar = '\0')
 		{
-			StringBuilder? CleanPath = null;
+			StringBuilder? cleanPath = null;
 			if (UseDirectorySeparatorChar == '\0')
 			{
 				UseDirectorySeparatorChar = Path.DirectorySeparatorChar;
 			}
-			char PrevC = '\0';
+			char prevC = '\0';
 			// Don't check for double separators until we run across a valid dir name. Paths that start with '//' or '\\' can still be valid.
 			bool bCanCheckDoubleSeparators = false;
-			for (int Index = 0; Index < FilePath.Length; ++Index)
+			for (int index = 0; index < FilePath.Length; ++index)
 			{
-				char C = FilePath[Index];
-				if (C == '/' || C == '\\')
+				char c = FilePath[index];
+				if (c == '/' || c == '\\')
 				{
-					if (C != UseDirectorySeparatorChar)
+					if (c != UseDirectorySeparatorChar)
 					{
-						C = UseDirectorySeparatorChar;
-						CleanPath ??= new StringBuilder(FilePath.Substring(0, Index), FilePath.Length);
+						c = UseDirectorySeparatorChar;
+						cleanPath ??= new StringBuilder(FilePath.Substring(0, index), FilePath.Length);
 					}
 
-					if (bCanCheckDoubleSeparators && C == PrevC)
+					if (bCanCheckDoubleSeparators && c == prevC)
 					{
-						CleanPath ??= new StringBuilder(FilePath.Substring(0, Index), FilePath.Length);
+						cleanPath ??= new StringBuilder(FilePath.Substring(0, index), FilePath.Length);
 						continue;
 					}
 				}
@@ -700,10 +700,10 @@ namespace UnrealBuildTool
 					bCanCheckDoubleSeparators = true;
 				}
 
-				CleanPath?.Append(C);
-				PrevC = C;
+				cleanPath?.Append(c);
+				prevC = c;
 			}
-			return CleanPath != null ? CleanPath.ToString() : FilePath;
+			return cleanPath != null ? cleanPath.ToString() : FilePath;
 		}
 
 		/// <summary>
@@ -713,78 +713,78 @@ namespace UnrealBuildTool
 		/// <returns>true if the path could be collapsed, false otherwise.</returns>
 		public static string CollapseRelativeDirectories(string InPath)
 		{
-			string LocalString = InPath;
+			string localString = InPath;
 			bool bHadBackSlashes = false;
 			// look to see what kind of slashes we had
-			if (LocalString.Contains('\\', StringComparison.Ordinal))
+			if (localString.Contains('\\', StringComparison.Ordinal))
 			{
-				LocalString = LocalString.Replace("\\", "/", StringComparison.Ordinal);
+				localString = localString.Replace("\\", "/", StringComparison.Ordinal);
 				bHadBackSlashes = true;
 			}
 
-			string ParentDir = "/..";
-			int ParentDirLength = ParentDir.Length;
+			string parentDir = "/..";
+			int parentDirLength = parentDir.Length;
 
 			for (; ; )
 			{
 				// An empty path is finished
-				if (String.IsNullOrEmpty(LocalString))
+				if (String.IsNullOrEmpty(localString))
 				{
 					break;
 				}
 
 				// Consider empty paths or paths which start with .. or /.. as invalid
-				if (LocalString.StartsWith("..", StringComparison.Ordinal) || LocalString.StartsWith(ParentDir, StringComparison.Ordinal))
+				if (localString.StartsWith("..", StringComparison.Ordinal) || localString.StartsWith(parentDir, StringComparison.Ordinal))
 				{
 					return InPath;
 				}
 
 				// If there are no "/.."s left then we're done
-				int Index = LocalString.IndexOf(ParentDir, StringComparison.Ordinal);
-				if (Index == -1)
+				int index = localString.IndexOf(parentDir, StringComparison.Ordinal);
+				if (index == -1)
 				{
 					break;
 				}
 
-				int PreviousSeparatorIndex = Index;
+				int previousSeparatorIndex = index;
 				for (; ; )
 				{
 					// Find the previous slash
-					PreviousSeparatorIndex = Math.Max(0, LocalString.LastIndexOf('/', PreviousSeparatorIndex - 1));
+					previousSeparatorIndex = Math.Max(0, localString.LastIndexOf('/', previousSeparatorIndex - 1));
 
 					// Stop if we've hit the start of the string
-					if (PreviousSeparatorIndex == 0)
+					if (previousSeparatorIndex == 0)
 					{
 						break;
 					}
 
 					// Stop if we've found a directory that isn't "/./"
-					if ((Index - PreviousSeparatorIndex) > 1 && (LocalString[PreviousSeparatorIndex + 1] != '.' || LocalString[PreviousSeparatorIndex + 2] != '/'))
+					if ((index - previousSeparatorIndex) > 1 && (localString[previousSeparatorIndex + 1] != '.' || localString[previousSeparatorIndex + 2] != '/'))
 					{
 						break;
 					}
 				}
 
 				// If we're attempting to remove the drive letter, that's illegal
-				int Colon = LocalString.IndexOf(':', PreviousSeparatorIndex);
-				if (Colon >= 0 && Colon < Index)
+				int colon = localString.IndexOf(':', previousSeparatorIndex);
+				if (colon >= 0 && colon < index)
 				{
 					return InPath;
 				}
 
-				LocalString = LocalString.Substring(0, PreviousSeparatorIndex) + LocalString.Substring(Index + ParentDirLength);
+				localString = localString.Substring(0, previousSeparatorIndex) + localString.Substring(index + parentDirLength);
 			}
 
-			LocalString = LocalString.Replace("./", "", StringComparison.Ordinal);
+			localString = localString.Replace("./", "", StringComparison.Ordinal);
 
 			// restore back slashes now
 			if (bHadBackSlashes)
 			{
-				LocalString = LocalString.Replace("/", "\\", StringComparison.Ordinal);
+				localString = localString.Replace("/", "\\", StringComparison.Ordinal);
 			}
 
 			// and pass back out
-			return LocalString;
+			return localString;
 		}
 
 		/// <summary>
@@ -802,46 +802,46 @@ namespace UnrealBuildTool
 				RelativeToDirectory = ".";
 			}
 
-			string AbsolutePath = SourcePath;
-			if (!Path.IsPathRooted(AbsolutePath))
+			string absolutePath = SourcePath;
+			if (!Path.IsPathRooted(absolutePath))
 			{
-				AbsolutePath = Path.GetFullPath(SourcePath);
+				absolutePath = Path.GetFullPath(SourcePath);
 			}
-			bool SourcePathEndsWithDirectorySeparator = AbsolutePath.EndsWith(Path.DirectorySeparatorChar) || AbsolutePath.EndsWith(Path.AltDirectorySeparatorChar);
-			if (AlwaysTreatSourceAsDirectory && !SourcePathEndsWithDirectorySeparator)
+			bool sourcePathEndsWithDirectorySeparator = absolutePath.EndsWith(Path.DirectorySeparatorChar) || absolutePath.EndsWith(Path.AltDirectorySeparatorChar);
+			if (AlwaysTreatSourceAsDirectory && !sourcePathEndsWithDirectorySeparator)
 			{
-				AbsolutePath += Path.DirectorySeparatorChar;
+				absolutePath += Path.DirectorySeparatorChar;
 			}
 
-			Uri AbsolutePathUri = new(AbsolutePath);
+			Uri absolutePathUri = new(absolutePath);
 
-			string AbsoluteRelativeDirectory = RelativeToDirectory;
-			if (!Path.IsPathRooted(AbsoluteRelativeDirectory))
+			string absoluteRelativeDirectory = RelativeToDirectory;
+			if (!Path.IsPathRooted(absoluteRelativeDirectory))
 			{
-				AbsoluteRelativeDirectory = Path.GetFullPath(AbsoluteRelativeDirectory);
+				absoluteRelativeDirectory = Path.GetFullPath(absoluteRelativeDirectory);
 			}
 
 			// Make sure the directory has a trailing directory separator so that the relative directory that
 			// MakeRelativeUri creates doesn't include our directory -- only the directories beneath it!
-			if (!AbsoluteRelativeDirectory.EndsWith(Path.DirectorySeparatorChar) && !AbsoluteRelativeDirectory.EndsWith(Path.AltDirectorySeparatorChar))
+			if (!absoluteRelativeDirectory.EndsWith(Path.DirectorySeparatorChar) && !absoluteRelativeDirectory.EndsWith(Path.AltDirectorySeparatorChar))
 			{
-				AbsoluteRelativeDirectory += Path.DirectorySeparatorChar;
+				absoluteRelativeDirectory += Path.DirectorySeparatorChar;
 			}
 
 			// Convert to URI form which is where we can make the relative conversion happen
-			Uri AbsoluteRelativeDirectoryUri = new(AbsoluteRelativeDirectory);
+			Uri absoluteRelativeDirectoryUri = new(absoluteRelativeDirectory);
 
 			// Ask the URI system to convert to a nicely formed relative path, then convert it back to a regular path string
-			Uri UriRelativePath = AbsoluteRelativeDirectoryUri.MakeRelativeUri(AbsolutePathUri);
-			string RelativePath = Uri.UnescapeDataString(UriRelativePath.ToString()).Replace('/', Path.DirectorySeparatorChar);
+			Uri uriRelativePath = absoluteRelativeDirectoryUri.MakeRelativeUri(absolutePathUri);
+			string relativePath = Uri.UnescapeDataString(uriRelativePath.ToString()).Replace('/', Path.DirectorySeparatorChar);
 
 			// If we added a directory separator character earlier on, remove it now
-			if (!SourcePathEndsWithDirectorySeparator && AlwaysTreatSourceAsDirectory && RelativePath.EndsWith(Path.DirectorySeparatorChar))
+			if (!sourcePathEndsWithDirectorySeparator && AlwaysTreatSourceAsDirectory && relativePath.EndsWith(Path.DirectorySeparatorChar))
 			{
-				RelativePath = RelativePath.Substring(0, RelativePath.Length - 1);
+				relativePath = relativePath.Substring(0, relativePath.Length - 1);
 			}
 
-			return RelativePath;
+			return relativePath;
 		}
 
 		/*
@@ -864,34 +864,34 @@ namespace UnrealBuildTool
 		/// <returns>New deserialized instance of type T</returns>
 		public static T ReadClass<T>(string FileName, ILogger Logger) where T : new()
 		{
-			T Instance = new();
-			StreamReader? XmlStream = null;
+			T instance = new();
+			StreamReader? xmlStream = null;
 			try
 			{
 				// Get the XML data stream to read from
-				XmlStream = new StreamReader(FileName);
+				xmlStream = new StreamReader(FileName);
 
 				// Creates an instance of the XmlSerializer class so we can read the settings object
-				XmlSerializer Serialiser = new(typeof(T));
+				XmlSerializer serialiser = new(typeof(T));
 				// Add our callbacks for unknown nodes and attributes
-				Serialiser.UnknownNode += new XmlNodeEventHandler(UnknownNodeDelegate);
-				Serialiser.UnknownAttribute += new XmlAttributeEventHandler(UnknownAttributeDelegate);
+				serialiser.UnknownNode += new XmlNodeEventHandler(UnknownNodeDelegate);
+				serialiser.UnknownAttribute += new XmlAttributeEventHandler(UnknownAttributeDelegate);
 
 				// Create an object graph from the XML data
-				using XmlReader XmlReader = XmlReader.Create(XmlStream);
-				Instance = (T)Serialiser.Deserialize(XmlReader)!;
+				using XmlReader xmlReader = XmlReader.Create(xmlStream);
+				instance = (T)serialiser.Deserialize(xmlReader)!;
 			}
-			catch (Exception E)
+			catch (Exception e)
 			{
-				Logger.LogInformation("{Output}", E.Message);
+				Logger.LogInformation("{Output}", e.Message);
 			}
 			finally
 			{
 				// Done with the file so close it
-				XmlStream?.Close();
+				xmlStream?.Close();
 			}
 
-			return Instance;
+			return instance;
 		}
 
 		/// <summary>
@@ -907,31 +907,31 @@ namespace UnrealBuildTool
 		{
 			try
 			{
-				FileInfo Info = new(FileName);
-				if (Info.Exists)
+				FileInfo info = new(FileName);
+				if (info.Exists)
 				{
-					Info.IsReadOnly = false;
+					info.IsReadOnly = false;
 				}
 
 				// Make sure the output directory exists
 				Directory.CreateDirectory(Path.GetDirectoryName(FileName)!);
 
-				XmlSerializerNamespaces EmptyNameSpace = new();
-				EmptyNameSpace.Add("", DefaultNameSpace);
+				XmlSerializerNamespaces emptyNameSpace = new();
+				emptyNameSpace.Add("", DefaultNameSpace);
 
-				using StreamWriter XmlStream = new(FileName, false, Encoding.Unicode);
-				XmlSerializer Serialiser = new(typeof(T));
+				using StreamWriter xmlStream = new(FileName, false, Encoding.Unicode);
+				XmlSerializer serialiser = new(typeof(T));
 
 				// Add our callbacks for unknown nodes and attributes
-				Serialiser.UnknownNode += new XmlNodeEventHandler(UnknownNodeDelegate);
-				Serialiser.UnknownAttribute += new XmlAttributeEventHandler(UnknownAttributeDelegate);
+				serialiser.UnknownNode += new XmlNodeEventHandler(UnknownNodeDelegate);
+				serialiser.UnknownAttribute += new XmlAttributeEventHandler(UnknownAttributeDelegate);
 
-				Serialiser.Serialize(XmlStream, Data, EmptyNameSpace);
+				serialiser.Serialize(xmlStream, Data, emptyNameSpace);
 				return true;
 			}
-			catch (Exception E)
+			catch (Exception e)
 			{
-				Logger.LogInformation("{Message}", E.Message);
+				Logger.LogInformation("{Message}", e.Message);
 				return false;
 			}
 		}
@@ -946,14 +946,14 @@ namespace UnrealBuildTool
 		{
 			Filename = Path.GetFileName(Filename);
 
-			int DotIndex = Filename.IndexOf('.', StringComparison.Ordinal);
-			if (DotIndex == -1)
+			int dotIndex = Filename.IndexOf('.', StringComparison.Ordinal);
+			if (dotIndex == -1)
 			{
 				return Filename; // No need to copy string
 			}
 			else
 			{
-				return Filename.Substring(0, DotIndex);
+				return Filename.Substring(0, dotIndex);
 			}
 		}
 
@@ -984,12 +984,12 @@ namespace UnrealBuildTool
 		[Obsolete("Deprecated in UE6.0. Replace with FileSystemReference.IsUnderDirectory.")]
 		public static bool IsFileUnderDirectory(string FilePath, string Directory)
 		{
-			string DirectoryPathPlusSeparator = Path.GetFullPath(Directory);
-			if (!DirectoryPathPlusSeparator.EndsWith(Path.DirectorySeparatorChar))
+			string directoryPathPlusSeparator = Path.GetFullPath(Directory);
+			if (!directoryPathPlusSeparator.EndsWith(Path.DirectorySeparatorChar))
 			{
-				DirectoryPathPlusSeparator += Path.DirectorySeparatorChar;
+				directoryPathPlusSeparator += Path.DirectorySeparatorChar;
 			}
-			return Path.GetFullPath(FilePath).StartsWith(DirectoryPathPlusSeparator, StringComparison.OrdinalIgnoreCase);
+			return Path.GetFullPath(FilePath).StartsWith(directoryPathPlusSeparator, StringComparison.OrdinalIgnoreCase);
 		}
 
 		/// <summary>
@@ -1084,40 +1084,40 @@ namespace UnrealBuildTool
 			}
 
 			// Get the number of logical processors
-			int NumLogicalCores = SystemUtils.GetLogicalProcessorCount();
+			int numLogicalCores = SystemUtils.GetLogicalProcessorCount();
 
 			// Use WMI to figure out physical cores, excluding hyper threading.
-			int NumPhysicalCores = SystemUtils.GetPhysicalProcessorCount();
-			if (NumPhysicalCores == -1)
+			int numPhysicalCores = SystemUtils.GetPhysicalProcessorCount();
+			if (numPhysicalCores == -1)
 			{
-				NumPhysicalCores = NumLogicalCores;
+				numPhysicalCores = numLogicalCores;
 			}
 
-			Log.TraceInformationOnce($"Determining max actions to execute in parallel ({NumPhysicalCores} physical cores, {NumLogicalCores} logical cores)");
+			Log.TraceInformationOnce($"Determining max actions to execute in parallel ({numPhysicalCores} physical cores, {numLogicalCores} logical cores)");
 
 			// The number of actions to execute in parallel is trying to keep the CPU busy enough in presence of I/O stalls.
-			int MaxActionsToExecuteInParallel;
+			int maxActionsToExecuteInParallel;
 			if (ProcessorCountMultiplier != 1.0)
 			{
 				// The CPU has more logical cores than physical ones, aka uses hyper-threading. 
 				// Use multiplier if provided
-				MaxActionsToExecuteInParallel = (int)(NumPhysicalCores * ProcessorCountMultiplier);
+				maxActionsToExecuteInParallel = (int)(numPhysicalCores * ProcessorCountMultiplier);
 
 				// make sure we don't try to run more actions than cores we have
-				MaxActionsToExecuteInParallel = Math.Min(MaxActionsToExecuteInParallel, Math.Max(NumLogicalCores, NumPhysicalCores));
+				maxActionsToExecuteInParallel = Math.Min(maxActionsToExecuteInParallel, Math.Max(numLogicalCores, numPhysicalCores));
 
-				Log.TraceInformationOnce($"  Requested {ProcessorCountMultiplier} process count multiplier: limiting max parallel actions to {MaxActionsToExecuteInParallel}");
+				Log.TraceInformationOnce($"  Requested {ProcessorCountMultiplier} process count multiplier: limiting max parallel actions to {maxActionsToExecuteInParallel}");
 			}
-			else if (ConsiderLogicalCores && NumLogicalCores > NumPhysicalCores)
+			else if (ConsiderLogicalCores && numLogicalCores > numPhysicalCores)
 			{
-				Log.TraceInformationOnce($"  Executing up to {NumLogicalCores} processes, one per logical core");
-				MaxActionsToExecuteInParallel = NumLogicalCores;
+				Log.TraceInformationOnce($"  Executing up to {numLogicalCores} processes, one per logical core");
+				maxActionsToExecuteInParallel = numLogicalCores;
 			}
 			// kick off a task per physical core - evidence suggests that, in general, using more cores does not yield significantly better throughput
 			else
 			{
-				Log.TraceInformationOnce($"  Executing up to {NumPhysicalCores} processes, one per physical core");
-				MaxActionsToExecuteInParallel = NumPhysicalCores;
+				Log.TraceInformationOnce($"  Executing up to {numPhysicalCores} processes, one per physical core");
+				maxActionsToExecuteInParallel = numPhysicalCores;
 			}
 
 			// Limit number of actions to execute if the system is memory starved.
@@ -1128,20 +1128,20 @@ namespace UnrealBuildTool
 				// limiting based on total system memory and relying on the OS to swap out other processes to make room is fine.
 				// That said only Mac has been extensively tested here in this scenario, and does tend to have faster disk access
 				// than other platforms. So for now we'll change Mac and leave Windows/Linux using the old behavior
-				long AvailableMemoryBytes = OperatingSystem.IsMacOS() ? SystemUtils.GetTotalSystemMemoryBytes() : SystemUtils.GetFreeMemoryBytes();
+				long availableMemoryBytes = OperatingSystem.IsMacOS() ? SystemUtils.GetTotalSystemMemoryBytes() : SystemUtils.GetFreeMemoryBytes();
 
-				if (AvailableMemoryBytes != -1)
+				if (availableMemoryBytes != -1)
 				{
-					int TotalMemoryActions = Convert.ToInt32(AvailableMemoryBytes / MemoryPerActionBytes);
-					if (TotalMemoryActions < MaxActionsToExecuteInParallel)
+					int totalMemoryActions = Convert.ToInt32(availableMemoryBytes / MemoryPerActionBytes);
+					if (totalMemoryActions < maxActionsToExecuteInParallel)
 					{
-						MaxActionsToExecuteInParallel = Math.Max(1, Math.Min(MaxActionsToExecuteInParallel, TotalMemoryActions));
-						Log.TraceInformationOnce($"  Requested {StringUtils.FormatBytesString(MemoryPerActionBytes)} memory per action, {StringUtils.FormatBytesString(AvailableMemoryBytes)} available: limiting max parallel actions to {MaxActionsToExecuteInParallel}");
+						maxActionsToExecuteInParallel = Math.Max(1, Math.Min(maxActionsToExecuteInParallel, totalMemoryActions));
+						Log.TraceInformationOnce($"  Requested {StringUtils.FormatBytesString(MemoryPerActionBytes)} memory per action, {StringUtils.FormatBytesString(availableMemoryBytes)} available: limiting max parallel actions to {maxActionsToExecuteInParallel}");
 					}
 				}
 			}
 
-			return MaxActionsToExecuteInParallel;
+			return maxActionsToExecuteInParallel;
 		}
 
 		/// <summary>
@@ -1152,26 +1152,26 @@ namespace UnrealBuildTool
 		/// <returns>True if the steps succeeded, false otherwise</returns>
 		public static void ExecuteCustomBuildSteps(FileReference[] ScriptFiles, ILogger Logger)
 		{
-			foreach (FileReference ScriptFile in ScriptFiles)
+			foreach (FileReference scriptFile in ScriptFiles)
 			{
-				using TelemetrySpan _ = UbtTracer.StartActiveSpan(ScriptFile.GetFileName());
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan(scriptFile.GetFileName());
 
-				ProcessStartInfo StartInfo = new();
-				StartInfo.FileName = BuildHostPlatform.Current.Shell.FullName;
+				ProcessStartInfo startInfo = new();
+				startInfo.FileName = BuildHostPlatform.Current.Shell.FullName;
 
 				if (BuildHostPlatform.Current.ShellType == ShellType.Cmd)
 				{
-					StartInfo.Arguments = String.Format("/C \"{0}\"", ScriptFile.FullName);
+					startInfo.Arguments = String.Format("/C \"{0}\"", scriptFile.FullName);
 				}
 				else
 				{
-					StartInfo.Arguments = String.Format("\"{0}\"", ScriptFile.FullName);
+					startInfo.Arguments = String.Format("\"{0}\"", scriptFile.FullName);
 				}
 
-				int ReturnCode = Utils.RunLocalProcessAndLogOutput(StartInfo, Logger);
-				if (ReturnCode != 0)
+				int returnCode = Utils.RunLocalProcessAndLogOutput(startInfo, Logger);
+				if (returnCode != 0)
 				{
-					throw new BuildException("Custom build step {0} {1} terminated with exit code {2}", StartInfo.FileName, StartInfo.Arguments, ReturnCode);
+					throw new BuildException("Custom build step {0} {1} terminated with exit code {2}", startInfo.FileName, startInfo.Arguments, returnCode);
 				}
 			}
 
@@ -1191,37 +1191,37 @@ namespace UnrealBuildTool
 		/// <returns>List of output arguments</returns>
 		public static List<string> ParseArgumentList(string CommandLine)
 		{
-			List<string> Arguments = [];
+			List<string> arguments = [];
 
-			StringBuilder CurrentArgument = new();
-			for (int Idx = 0; Idx < CommandLine.Length; Idx++)
+			StringBuilder currentArgument = new();
+			for (int idx = 0; idx < CommandLine.Length; idx++)
 			{
-				if (!Char.IsWhiteSpace(CommandLine[Idx]))
+				if (!Char.IsWhiteSpace(CommandLine[idx]))
 				{
-					CurrentArgument.Clear();
+					currentArgument.Clear();
 
 					bool bInQuotes = false;
-					for (; Idx < CommandLine.Length; Idx++)
+					for (; idx < CommandLine.Length; idx++)
 					{
-						if (CommandLine[Idx] == '\"')
+						if (CommandLine[idx] == '\"')
 						{
 							bInQuotes ^= true;
 						}
-						else if (CommandLine[Idx] == ' ' && !bInQuotes)
+						else if (CommandLine[idx] == ' ' && !bInQuotes)
 						{
 							break;
 						}
 						else
 						{
-							CurrentArgument.Append(CommandLine[Idx]);
+							currentArgument.Append(CommandLine[idx]);
 						}
 					}
 
-					Arguments.Add(CurrentArgument.ToString());
+					arguments.Add(currentArgument.ToString());
 				}
 			}
 
-			return Arguments;
+			return arguments;
 		}
 
 		/// <summary>
@@ -1234,10 +1234,10 @@ namespace UnrealBuildTool
 		/// <returns>True if the project file was parsed, false otherwise</returns>
 		public static bool TryParseProjectFileArgument(CommandLineArguments Arguments, ILogger Logger, [NotNullWhen(true)] out FileReference? ProjectFile, bool MarkArgumentAsUsed = true)
 		{
-			string? CandidateProjectPath = null;
+			string? candidateProjectPath = null;
 
 			// look for -project=<path>, if it does not exist check arguments for anything that has .uproject in it
-			if (!Arguments.TryGetValue("-Project=", out CandidateProjectPath) )
+			if (!Arguments.TryGetValue("-Project=", out candidateProjectPath) )
 			{
 				Logger.LogDebug("No project argument provided while trying to parse Project File. Attempting fallback parsing to attempt to find a Project File.");
 
@@ -1245,27 +1245,27 @@ namespace UnrealBuildTool
 				// EngineTest, EngineTest.uproject
 				// Collaboration/FooProject
 				// by checking for those in the native project list, and checking for common -Target="...... "SomeProjectFile.uproject\"" strings in the multi-target scenario.
-				List<FileReference> TargetProjectFiles = [];
-				for (int Idx = 0; Idx < Arguments.Count; Idx++)
+				List<FileReference> targetProjectFiles = [];
+				for (int idx = 0; idx < Arguments.Count; idx++)
 				{
-					if (!Arguments[Idx].StartsWith('-') && Arguments[Idx].EndsWith(".uproject", StringComparison.OrdinalIgnoreCase))
+					if (!Arguments[idx].StartsWith('-') && Arguments[idx].EndsWith(".uproject", StringComparison.OrdinalIgnoreCase))
 					{
-						CandidateProjectPath = Arguments[Idx];
+						candidateProjectPath = Arguments[idx];
 
 						if (MarkArgumentAsUsed)
 						{
-							Arguments.MarkAsUsed(Idx);
+							Arguments.MarkAsUsed(idx);
 						}
 						break;
 					}
-					else if (Arguments[Idx].StartsWith("-Target", StringComparison.OrdinalIgnoreCase)) // Potentially a -Target="...." aggregate argument
+					else if (Arguments[idx].StartsWith("-Target", StringComparison.OrdinalIgnoreCase)) // Potentially a -Target="...." aggregate argument
 					{
 						Logger.LogDebug("-Target argument detected in original command line args. Will attempt to subparse in search of ProjectFile.");
 
 						FileReference? targetProjectFile = null;
-						CommandLineArguments subCommand = new([.. ParseArgumentList(Arguments[Idx])]);
+						CommandLineArguments subCommand = new([.. ParseArgumentList(Arguments[idx])]);
 
-						if (Arguments[Idx].Contains("-Project", StringComparison.OrdinalIgnoreCase)) //If there's a -Project argument, just recurse and let the rest capture. Ignore any other sources within this -Target="..."
+						if (Arguments[idx].Contains("-Project", StringComparison.OrdinalIgnoreCase)) //If there's a -Project argument, just recurse and let the rest capture. Ignore any other sources within this -Target="..."
 						{
 							TryParseProjectFileArgument(subCommand, Logger, out targetProjectFile, MarkArgumentAsUsed);
 						}
@@ -1280,28 +1280,28 @@ namespace UnrealBuildTool
 
 						if(targetProjectFile != null)
 						{
-							TargetProjectFiles.Add(targetProjectFile);
+							targetProjectFiles.Add(targetProjectFile);
 						}
 					}
-					else if (!Arguments[Idx].StartsWith("-Target", StringComparison.OrdinalIgnoreCase)) // Assume it *could* just be a raw target; this amortizes to a cheap dictionary check now.
+					else if (!Arguments[idx].StartsWith("-Target", StringComparison.OrdinalIgnoreCase)) // Assume it *could* just be a raw target; this amortizes to a cheap dictionary check now.
 					{
 						FileReference? targetProjectFile = null;
-						if (NativeProjects.TryGetProjectForTarget(Arguments[Idx], Logger, out targetProjectFile) && targetProjectFile != null)
+						if (NativeProjects.TryGetProjectForTarget(Arguments[idx], Logger, out targetProjectFile) && targetProjectFile != null)
 						{
-							TargetProjectFiles.Add(targetProjectFile);
+							targetProjectFiles.Add(targetProjectFile);
 						}
 					}
 				}
 				
-				if (TargetProjectFiles.Count > 0 && TargetProjectFiles.GroupBy(x => x.FullName.ToUpperInvariant()).Count() == 1)
+				if (targetProjectFiles.Count > 0 && targetProjectFiles.GroupBy(x => x.FullName.ToUpperInvariant()).Count() == 1)
 				{
 					// We can return early as we have already resolved a file reference.
-					ProjectFile = TargetProjectFiles[0];
+					ProjectFile = targetProjectFiles[0];
 					Logger.LogDebug("Resolved project argument {CandidateProjectPath} to {CandidateProjectFile} through -Target resolution.", ProjectFile, ProjectFile.ToNormalizedPath());
 
 					return true;
 				}
-				else if (TargetProjectFiles.Count > 0 && TargetProjectFiles.GroupBy(x => x.FullName.ToUpperInvariant()).Count() > 1)
+				else if (targetProjectFiles.Count > 0 && targetProjectFiles.GroupBy(x => x.FullName.ToUpperInvariant()).Count() > 1)
 				{
 					Logger.LogInformation("Multiple unique uprojects provided. Cannot determine a single project file to use from command line: will not apply a project scope BuildConfiguration.xml.");
 				}
@@ -1309,37 +1309,37 @@ namespace UnrealBuildTool
 
 			// We have a project file either via -project= or because there was something called .uproject in the arg list
 			// so now validate it
-			if (!String.IsNullOrEmpty(CandidateProjectPath))
+			if (!String.IsNullOrEmpty(candidateProjectPath))
 			{
-				FileReference? CandidateProjectFile = FileReference.FindCorrectCase(new FileReference(CandidateProjectPath));
+				FileReference? candidateProjectFile = FileReference.FindCorrectCase(new FileReference(candidateProjectPath));
 
 				// if the path doesn't exist then check native paths (ueprojectdirs)
-				if (!FileReference.Exists(CandidateProjectFile))
+				if (!FileReference.Exists(candidateProjectFile))
 				{
 					// clean everything the user provided to just the name and make sure it has the expected extension
-					string ProjectName = CandidateProjectFile.ChangeExtension("uproject").GetFileName();
+					string projectName = candidateProjectFile.ChangeExtension("uproject").GetFileName();
 
 					// check native project paths (uprojectdirs)
-					IEnumerable<FileReference> NativeProjectFiles = NativeProjectsBase.EnumerateProjectFiles(Logger);
+					IEnumerable<FileReference> nativeProjectFiles = NativeProjectsBase.EnumerateProjectFiles(Logger);
 
-					CandidateProjectFile = NativeProjectFiles.Where(F => F.GetFileName().Equals(ProjectName, StringComparison.OrdinalIgnoreCase)).FirstOrDefault();
+					candidateProjectFile = nativeProjectFiles.Where(f => f.GetFileName().Equals(projectName, StringComparison.OrdinalIgnoreCase)).FirstOrDefault();
 				}
 
-				if (CandidateProjectFile == null || !FileReference.Exists(CandidateProjectFile))
+				if (candidateProjectFile == null || !FileReference.Exists(candidateProjectFile))
 				{
 					// if we didn't find anything then throw an error as the user explicitly provided a uproject
-					throw new Exception(String.Format("Unable to find project file based on argument {0}", CandidateProjectPath));
+					throw new Exception(String.Format("Unable to find project file based on argument {0}", candidateProjectPath));
 				}
 
-				Logger.LogDebug("Resolved project argument {CandidateProjectPath} to {CandidateProjectFile}", CandidateProjectPath, CandidateProjectFile);
-				ProjectFile = CandidateProjectFile;
+				Logger.LogDebug("Resolved project argument {CandidateProjectPath} to {CandidateProjectFile}", candidateProjectPath, candidateProjectFile);
+				ProjectFile = candidateProjectFile;
 				return true;
 			}
 
-			FileReference? InstalledProjectFile = Unreal.GetInstalledProjectFile();
-			if (InstalledProjectFile != null)
+			FileReference? installedProjectFile = Unreal.GetInstalledProjectFile();
+			if (installedProjectFile != null)
 			{
-				ProjectFile = InstalledProjectFile;
+				ProjectFile = installedProjectFile;
 				return true;
 			}
 
@@ -1354,144 +1354,144 @@ namespace UnrealBuildTool
 		/// <returns>Command line string</returns>
 		public static string FormatCommandLine(List<string> Arguments)
 		{
-			StringBuilder CommandLine = new();
-			foreach (string Argument in Arguments)
+			StringBuilder commandLine = new();
+			foreach (string argument in Arguments)
 			{
-				if (CommandLine.Length > 0)
+				if (commandLine.Length > 0)
 				{
-					CommandLine.Append(' ');
+					commandLine.Append(' ');
 				}
 
-				if (!Argument.Contains(' ', StringComparison.Ordinal))
+				if (!argument.Contains(' ', StringComparison.Ordinal))
 				{
-					CommandLine.Append(Argument);
+					commandLine.Append(argument);
 				}
 				else
 				{
-					int EqualsIdx = Argument.IndexOf('=', StringComparison.Ordinal);
-					if (EqualsIdx != -1 && Argument[0] == '-')
+					int equalsIdx = argument.IndexOf('=', StringComparison.Ordinal);
+					if (equalsIdx != -1 && argument[0] == '-')
 					{
-						CommandLine.Append(Argument, 0, EqualsIdx + 1);
-						CommandLine.Append('\"');
-						CommandLine.Append(Argument, EqualsIdx + 1, Argument.Length - (EqualsIdx + 1));
-						CommandLine.Append('\"');
+						commandLine.Append(argument, 0, equalsIdx + 1);
+						commandLine.Append('\"');
+						commandLine.Append(argument, equalsIdx + 1, argument.Length - (equalsIdx + 1));
+						commandLine.Append('\"');
 					}
 					else
 					{
-						CommandLine.Append('\"');
-						CommandLine.Append(Argument);
-						CommandLine.Append('\"');
+						commandLine.Append('\"');
+						commandLine.Append(argument);
+						commandLine.Append('\"');
 					}
 				}
 			}
-			return CommandLine.ToString();
+			return commandLine.ToString();
 		}
 
 		/// <summary>
 		/// Writes a file if the contents have changed
 		/// </summary>
-		/// <param name="Location">Location of the file</param>
-		/// <param name="Contents">New contents of the file</param>
-		/// <param name="Logger">Logger for output</param>
-		internal static void WriteFileIfChanged(FileReference Location, string Contents, ILogger Logger)
+		/// <param name="location">Location of the file</param>
+		/// <param name="contents">New contents of the file</param>
+		/// <param name="logger">Logger for output</param>
+		internal static void WriteFileIfChanged(FileReference location, string contents, ILogger logger)
 		{
-			WriteFileIfChanged(Location, Contents, StringComparison.Ordinal, Logger);
+			WriteFileIfChanged(location, contents, StringComparison.Ordinal, logger);
 		}
 
 		/// <summary>
 		/// Writes a file if the contents have changed
 		/// </summary>
-		/// <param name="Location">Location of the file</param>
-		/// <param name="Contents">New contents of the file</param>
-		/// <param name="Comparison">The type of string comparison to use</param>
-		/// <param name="Logger">Logger for output</param>
-		internal static void WriteFileIfChanged(FileReference Location, string Contents, StringComparison Comparison, ILogger Logger)
+		/// <param name="location">Location of the file</param>
+		/// <param name="contents">New contents of the file</param>
+		/// <param name="comparison">The type of string comparison to use</param>
+		/// <param name="logger">Logger for output</param>
+		internal static void WriteFileIfChanged(FileReference location, string contents, StringComparison comparison, ILogger logger)
 		{
-			FileItem FileItem = FileItem.GetItemByFileReference(Location);
-			WriteFileIfChanged(FileItem, Contents, Comparison, Logger);
+			FileItem fileItem = FileItem.GetItemByFileReference(location);
+			WriteFileIfChanged(fileItem, contents, comparison, logger);
 		}
 
 		/// <summary>
 		/// Writes a file if the contents have changed
 		/// </summary>
-		/// <param name="Location">Location of the file</param>
-		/// <param name="ContentLines">New contents of the file</param>
-		/// <param name="Logger">Logger for output</param>
-		internal static void WriteFileIfChanged(FileReference Location, IEnumerable<string> ContentLines, ILogger Logger)
+		/// <param name="location">Location of the file</param>
+		/// <param name="contentLines">New contents of the file</param>
+		/// <param name="logger">Logger for output</param>
+		internal static void WriteFileIfChanged(FileReference location, IEnumerable<string> contentLines, ILogger logger)
 		{
-			WriteFileIfChanged(Location, ContentLines, StringComparison.Ordinal, Logger);
+			WriteFileIfChanged(location, contentLines, StringComparison.Ordinal, logger);
 		}
 
 		/// <summary>
 		/// Writes a file if the contents have changed
 		/// </summary>
-		/// <param name="Location">Location of the file</param>
-		/// <param name="ContentLines">New contents of the file</param>
-		/// <param name="Comparison">The type of string comparison to use</param>
-		/// <param name="Logger">Logger for output</param>
-		internal static void WriteFileIfChanged(FileReference Location, IEnumerable<string> ContentLines, StringComparison Comparison, ILogger Logger)
+		/// <param name="location">Location of the file</param>
+		/// <param name="contentLines">New contents of the file</param>
+		/// <param name="comparison">The type of string comparison to use</param>
+		/// <param name="logger">Logger for output</param>
+		internal static void WriteFileIfChanged(FileReference location, IEnumerable<string> contentLines, StringComparison comparison, ILogger logger)
 		{
-			FileItem FileItem = FileItem.GetItemByFileReference(Location);
-			WriteFileIfChanged(FileItem, ContentLines, Comparison, Logger);
+			FileItem fileItem = FileItem.GetItemByFileReference(location);
+			WriteFileIfChanged(fileItem, contentLines, comparison, logger);
 		}
 
 		/// <summary>
 		/// Record each file that has been requested written, with the number of times the file has been written
 		/// </summary>
-		static readonly Dictionary<FileReference, (int WriteRequestCount, int ActualWriteCount)> WriteFileIfChangedRecord = [];
+		static readonly Dictionary<FileReference, (int WriteRequestCount, int ActualWriteCount)> s_writeFileIfChangedRecord = [];
 
-		internal static FileReference? WriteFileIfChangedTrace = null;
-		internal static string WriteFileIfChangedContext = "";
+		internal static FileReference? s_writeFileIfChangedTrace = null;
+		internal static string s_writeFileIfChangedContext = "";
 
-		static void RecordWriteFileIfChanged(FileReference File, bool bNew, bool bChanged, ILogger Logger)
+		static void RecordWriteFileIfChanged(FileReference file, bool bNew, bool bChanged, ILogger logger)
 		{
-			int NewWriteRequestCount = 1;
-			int NewActualWriteCount = bChanged ? 1 : 0;
+			int newWriteRequestCount = 1;
+			int newActualWriteCount = bChanged ? 1 : 0;
 
-			bool bOverrideLogEventType = FileReference.Equals(WriteFileIfChangedTrace, File);
-			LogLevel OverrideType = LogLevel.Information;
+			bool bOverrideLogEventType = FileReference.Equals(s_writeFileIfChangedTrace, file);
+			LogLevel overrideType = LogLevel.Information;
 
-			string Prefix = "";
+			string prefix = "";
 			if (bOverrideLogEventType)
 			{
-				Prefix = "[TraceWrites] ";
+				prefix = "[TraceWrites] ";
 			}
 
-			string Context = "";
-			if (!String.IsNullOrEmpty(WriteFileIfChangedContext))
+			string context = "";
+			if (!String.IsNullOrEmpty(s_writeFileIfChangedContext))
 			{
-				Context = $" ({WriteFileIfChangedContext})";
+				context = $" ({s_writeFileIfChangedContext})";
 			}
 
-			lock (WriteFileIfChangedRecord)
+			lock (s_writeFileIfChangedRecord)
 			{
-				if (WriteFileIfChangedRecord.TryGetValue(File, out (int WriteRequestCount, int ActualWriteCount) WriteRecord))
+				if (s_writeFileIfChangedRecord.TryGetValue(file, out (int WriteRequestCount, int ActualWriteCount) writeRecord))
 				{
 					// Unexepected that a file is getting written more than once during a single execution
 
-					NewWriteRequestCount += WriteRecord.WriteRequestCount;
-					NewActualWriteCount += WriteRecord.ActualWriteCount;
+					newWriteRequestCount += writeRecord.WriteRequestCount;
+					newActualWriteCount += writeRecord.ActualWriteCount;
 
-					if (WriteRecord.ActualWriteCount == 0)
+					if (writeRecord.ActualWriteCount == 0)
 					{
 						if (bNew)
 						{
-							Logger.Log(bOverrideLogEventType ? OverrideType : LogLevel.Warning,
-								"{Prefix}Writing a file that previously existed was not overwritten and then removed: \"{File}\"{Context}", Prefix, File, Context);
+							logger.Log(bOverrideLogEventType ? overrideType : LogLevel.Warning,
+								"{Prefix}Writing a file that previously existed was not overwritten and then removed: \"{File}\"{Context}", prefix, file, context);
 						}
 						else
 						{
 							if (bChanged)
 							{
-								Logger.Log(bOverrideLogEventType ? OverrideType : LogLevel.Warning,
-									"{Prefix}Writing a file that previously was not written \"{File}\"{Context}", Prefix, File, Context);
+								logger.Log(bOverrideLogEventType ? overrideType : LogLevel.Warning,
+									"{Prefix}Writing a file that previously was not written \"{File}\"{Context}", prefix, file, context);
 							}
 							else
 							{
 								if (bOverrideLogEventType)
 								{
-									Logger.Log(OverrideType,
-										"{Prefix}Not writing a file that was previously not written: \"{File}\"{Context}", Prefix, File, Context);
+									logger.Log(overrideType,
+										"{Prefix}Not writing a file that was previously not written: \"{File}\"{Context}", prefix, file, context);
 								}
 							}
 						}
@@ -1500,22 +1500,22 @@ namespace UnrealBuildTool
 					{
 						if (bNew)
 						{
-							Logger.Log(bOverrideLogEventType ? OverrideType : LogLevel.Warning,
-								"{Prefix}Re-writing a file that was previously written and then removed: \"{File}\"{Context}", Prefix, File, Context);
+							logger.Log(bOverrideLogEventType ? overrideType : LogLevel.Warning,
+								"{Prefix}Re-writing a file that was previously written and then removed: \"{File}\"{Context}", prefix, file, context);
 						}
 						else
 						{
 							if (bChanged)
 							{
-								Logger.Log(bOverrideLogEventType ? OverrideType : LogLevel.Warning,
-									"{Prefix}Re-writing a file that was previously written: \"{File}\"{Context}", Prefix, File, Context);
+								logger.Log(bOverrideLogEventType ? overrideType : LogLevel.Warning,
+									"{Prefix}Re-writing a file that was previously written: \"{File}\"{Context}", prefix, file, context);
 							}
 							else
 							{
 								if (bOverrideLogEventType)
 								{
-									Logger.Log(OverrideType,
-										"{Prefix}Not writing a file that was previously written: \"{File}\"{Context}", Prefix, File, Context);
+									logger.Log(overrideType,
+										"{Prefix}Not writing a file that was previously written: \"{File}\"{Context}", prefix, file, context);
 								}
 							}
 						}
@@ -1523,98 +1523,98 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					if (FileReference.Equals(WriteFileIfChangedTrace, File))
+					if (FileReference.Equals(s_writeFileIfChangedTrace, file))
 					{
 						if (bNew)
 						{
-							Logger.LogInformation("{Prefix}Writing new file: \"{File}\"{Context}", Prefix, File, Context);
+							logger.LogInformation("{Prefix}Writing new file: \"{File}\"{Context}", prefix, file, context);
 						}
 						else
 						{
 							if (bChanged)
 							{
-								Logger.LogInformation("{Prefix}Writing changed file: \"{File}\"{Context}", Prefix, File, Context);
+								logger.LogInformation("{Prefix}Writing changed file: \"{File}\"{Context}", prefix, file, context);
 							}
 							else
 							{
-								Logger.LogInformation("{Prefix}Not writing unchanged file: \"{File}\"{Context}", Prefix, File, Context);
+								logger.LogInformation("{Prefix}Not writing unchanged file: \"{File}\"{Context}", prefix, file, context);
 							}
 						}
 					}
 				}
 
-				WriteFileIfChangedRecord[File] = (NewWriteRequestCount, NewActualWriteCount);
+				s_writeFileIfChangedRecord[file] = (newWriteRequestCount, newActualWriteCount);
 			}
 		}
 
-		internal static void LogWriteFileIfChangedActivity(ILogger Logger)
+		internal static void LogWriteFileIfChangedActivity(ILogger logger)
 		{
-			int TotalRequests = 0;
-			int TotalWrites = 0;
-			foreach ((int Requested, int Actual) in WriteFileIfChangedRecord.Values)
+			int totalRequests = 0;
+			int totalWrites = 0;
+			foreach ((int requested, int actual) in s_writeFileIfChangedRecord.Values)
 			{
-				TotalRequests += Requested;
-				TotalWrites += Actual;
+				totalRequests += requested;
+				totalWrites += actual;
 			}
 
-			Logger.LogDebug("WriteFileIfChanged() wrote {TotalWrites} changed files of {TotalRequests} requested writes.", TotalWrites, TotalRequests);
+			logger.LogDebug("WriteFileIfChanged() wrote {TotalWrites} changed files of {TotalRequests} requested writes.", totalWrites, totalRequests);
 		}
 
 		/// <summary>
 		/// Writes a file if the contents have changed
 		/// </summary>
-		/// <param name="FileItem">Location of the file</param>
-		/// <param name="Contents">New contents of the file</param>
-		/// <param name="Logger">Logger for output</param>
-		internal static void WriteFileIfChanged(FileItem FileItem, string Contents, ILogger Logger)
+		/// <param name="fileItem">Location of the file</param>
+		/// <param name="contents">New contents of the file</param>
+		/// <param name="logger">Logger for output</param>
+		internal static void WriteFileIfChanged(FileItem fileItem, string contents, ILogger logger)
 		{
-			WriteFileIfChanged(FileItem, Contents, StringComparison.Ordinal, Logger);
+			WriteFileIfChanged(fileItem, contents, StringComparison.Ordinal, logger);
 		}
 
 		/// <summary>
 		/// Writes a file if the contents have changed
 		/// </summary>
-		/// <param name="FileItem">Location of the file</param>
-		/// <param name="Contents">New contents of the file</param>
-		/// <param name="Comparison">The type of string comparison to use</param>
-		/// <param name="Logger">Logger for output</param>
-		internal static void WriteFileIfChanged(FileItem FileItem, string Contents, StringComparison Comparison, ILogger Logger)
+		/// <param name="fileItem">Location of the file</param>
+		/// <param name="contents">New contents of the file</param>
+		/// <param name="comparison">The type of string comparison to use</param>
+		/// <param name="logger">Logger for output</param>
+		internal static void WriteFileIfChanged(FileItem fileItem, string contents, StringComparison comparison, ILogger logger)
 		{
 			// Only write the file if its contents have changed.
-			FileReference Location = FileItem.Location;
-			if (!FileItem.Exists)
+			FileReference location = fileItem.Location;
+			if (!fileItem.Exists)
 			{
-				DirectoryReference.CreateDirectory(Location.Directory);
-				FileReference.WriteAllText(Location, Contents);
-				FileItem.ResetCachedInfo();
+				DirectoryReference.CreateDirectory(location.Directory);
+				FileReference.WriteAllText(location, contents);
+				fileItem.ResetCachedInfo();
 
-				RecordWriteFileIfChanged(FileItem.Location, bNew: true, bChanged: true, Logger);
+				RecordWriteFileIfChanged(fileItem.Location, bNew: true, bChanged: true, logger);
 			}
 			else
 			{
-				string CurrentContents = FileReference.ReadAllText(FileItem.Location);
-				if (!String.Equals(CurrentContents, Contents, Comparison))
+				string currentContents = FileReference.ReadAllText(fileItem.Location);
+				if (!String.Equals(currentContents, contents, comparison))
 				{
-					FileReference BackupFile = new(FileItem.FullName + ".old");
+					FileReference backupFile = new(fileItem.FullName + ".old");
 					try
 					{
-						Logger.LogDebug("Updating {File}: contents have changed. Saving previous version to {BackupFile}.", FileItem.Location, BackupFile);
-						FileReference.Delete(BackupFile);
-						FileReference.Move(Location, BackupFile);
+						logger.LogDebug("Updating {File}: contents have changed. Saving previous version to {BackupFile}.", fileItem.Location, backupFile);
+						FileReference.Delete(backupFile);
+						FileReference.Move(location, backupFile);
 					}
-					catch (Exception Ex)
+					catch (Exception ex)
 					{
-						Logger.LogWarning("Unable to rename {FileItem} to {BackupFile}", FileItem, BackupFile);
-						Logger.LogDebug(Ex, "{Ex}", ExceptionUtils.FormatExceptionDetails(Ex));
+						logger.LogWarning("Unable to rename {FileItem} to {BackupFile}", fileItem, backupFile);
+						logger.LogDebug(ex, "{Ex}", ExceptionUtils.FormatExceptionDetails(ex));
 					}
-					FileReference.WriteAllText(Location, Contents);
-					FileItem.ResetCachedInfo();
+					FileReference.WriteAllText(location, contents);
+					fileItem.ResetCachedInfo();
 
-					RecordWriteFileIfChanged(FileItem.Location, bNew: false, bChanged: true, Logger);
+					RecordWriteFileIfChanged(fileItem.Location, bNew: false, bChanged: true, logger);
 				}
 				else
 				{
-					RecordWriteFileIfChanged(FileItem.Location, bNew: false, bChanged: false, Logger);
+					RecordWriteFileIfChanged(fileItem.Location, bNew: false, bChanged: false, logger);
 				}
 			}
 		}
@@ -1622,50 +1622,50 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Writes a file if the contents have changed
 		/// </summary>
-		/// <param name="FileItem">Location of the file</param>
-		/// <param name="ContentLines">New contents of the file</param>
-		/// <param name="Logger">Logger for output</param>
-		internal static void WriteFileIfChanged(FileItem FileItem, IEnumerable<string> ContentLines, ILogger Logger)
+		/// <param name="fileItem">Location of the file</param>
+		/// <param name="contentLines">New contents of the file</param>
+		/// <param name="logger">Logger for output</param>
+		internal static void WriteFileIfChanged(FileItem fileItem, IEnumerable<string> contentLines, ILogger logger)
 		{
-			WriteFileIfChanged(FileItem, ContentLines, StringComparison.Ordinal, Logger);
+			WriteFileIfChanged(fileItem, contentLines, StringComparison.Ordinal, logger);
 		}
 
 		/// <summary>
 		/// Writes a file if the contents have changed
 		/// </summary>
-		/// <param name="FileItem">Location of the file</param>
-		/// <param name="ContentLines">New contents of the file</param>
-		/// <param name="Comparison">The type of string comparison to use</param>
-		/// <param name="Logger">Logger for output</param>
-		internal static void WriteFileIfChanged(FileItem FileItem, IEnumerable<string> ContentLines, StringComparison Comparison, ILogger Logger)
+		/// <param name="fileItem">Location of the file</param>
+		/// <param name="contentLines">New contents of the file</param>
+		/// <param name="comparison">The type of string comparison to use</param>
+		/// <param name="logger">Logger for output</param>
+		internal static void WriteFileIfChanged(FileItem fileItem, IEnumerable<string> contentLines, StringComparison comparison, ILogger logger)
 		{
-			string Contents = String.Join(Environment.NewLine, ContentLines);
-			WriteFileIfChanged(FileItem, Contents, Comparison, Logger);
+			string contents = String.Join(Environment.NewLine, contentLines);
+			WriteFileIfChanged(fileItem, contents, comparison, logger);
 		}
 
 		/// <summary>
 		/// Creates a hard link at Path pointing to PathToTarget.
 		/// If that fails, copies the file at PathToTarget to Path if it's different, using Length and LastWriteTimeUtc.
 		/// </summary>
-		/// <param name="Path">Path to create the hard link/copy file at.</param>
-		/// <param name="PathToTarget">Path to which the hard link should point to/copy from.</param>
+		/// <param name="path">Path to create the hard link/copy file at.</param>
+		/// <param name="pathToTarget">Path to which the hard link should point to/copy from.</param>
 		/// <returns>True if the files were different.</returns>
-		internal static bool HardLinkOrCopyIfDifferent(string Path, string PathToTarget)
+		internal static bool HardLinkOrCopyIfDifferent(string path, string pathToTarget)
 		{
-			FileInfo Info = new(Path), TargetInfo = new(PathToTarget);
+			FileInfo info = new(path), targetInfo = new(pathToTarget);
 
-			if (Info.Exists)
+			if (info.Exists)
 			{
 				if (OperatingSystem.IsWindows())
 				{
-					using (SafeFileHandle Handle = File.OpenHandle(Path), HandleToTarget = File.OpenHandle(PathToTarget))
+					using (SafeFileHandle handle = File.OpenHandle(path), handleToTarget = File.OpenHandle(pathToTarget))
 					{
-						if (!Windows.GetFileInformationByHandle(Handle, out Windows.BY_HANDLE_FILE_INFORMATION FileInformation) || !Windows.GetFileInformationByHandle(HandleToTarget, out Windows.BY_HANDLE_FILE_INFORMATION FileInformationToTarget))
+						if (!Windows.GetFileInformationByHandle(handle, out Windows.BY_HANDLE_FILE_INFORMATION fileInformation) || !Windows.GetFileInformationByHandle(handleToTarget, out Windows.BY_HANDLE_FILE_INFORMATION fileInformationToTarget))
 						{
 							throw Marshal.GetExceptionForHR(Marshal.GetHRForLastWin32Error())!;
 						}
 
-						if (FileInformation.dwVolumeSerialNumber == FileInformationToTarget.dwVolumeSerialNumber && FileInformation.nFileIndexHigh == FileInformationToTarget.nFileIndexHigh && FileInformation.nFileIndexLow == FileInformationToTarget.nFileIndexLow)
+						if (fileInformation.dwVolumeSerialNumber == fileInformationToTarget.dwVolumeSerialNumber && fileInformation.nFileIndexHigh == fileInformationToTarget.nFileIndexHigh && fileInformation.nFileIndexLow == fileInformationToTarget.nFileIndexLow)
 						{
 							return false;
 						}
@@ -1673,22 +1673,22 @@ namespace UnrealBuildTool
 				}
 
 				// Allow 1s slop in case one of the files is on a FAT volume, and the other is not
-				if (Info.Length == TargetInfo.Length && Math.Abs((Info.LastWriteTimeUtc - TargetInfo.LastWriteTimeUtc).TotalSeconds) <= 1)
+				if (info.Length == targetInfo.Length && Math.Abs((info.LastWriteTimeUtc - targetInfo.LastWriteTimeUtc).TotalSeconds) <= 1)
 				{
 					return false;
 				}
 
-				Info.Delete();
+				info.Delete();
 			}
 
-			if (OperatingSystem.IsWindows() && Windows.CreateHardLink(Path, PathToTarget))
+			if (OperatingSystem.IsWindows() && Windows.CreateHardLink(path, pathToTarget))
 			{
 				return true;
 			}
 
-			Info = TargetInfo.CopyTo(Path);
+			info = targetInfo.CopyTo(path);
 
-			Info.LastWriteTimeUtc = TargetInfo.LastWriteTimeUtc;
+			info.LastWriteTimeUtc = targetInfo.LastWriteTimeUtc;
 			return true;
 		}
 
@@ -1696,27 +1696,27 @@ namespace UnrealBuildTool
 		/// Creates a hard/symbolic link at Path pointing to PathToTarget.
 		/// If that fails, copies the file at PathToTarget to Path if it's different, using Length and LastWriteTimeUtc.
 		/// </summary>
-		/// <param name="Path">Path to create the hard/symbolic link/copy file at.</param>
-		/// <param name="PathToTarget">Path to which the hard/symbolic link should point to/copy from.</param>
+		/// <param name="path">Path to create the hard/symbolic link/copy file at.</param>
+		/// <param name="pathToTarget">Path to which the hard/symbolic link should point to/copy from.</param>
 		/// <returns>True if the files were different.</returns>
-		internal static bool LinkOrCopyIfDifferent(string Path, string PathToTarget)
+		internal static bool LinkOrCopyIfDifferent(string path, string pathToTarget)
 		{
-			FileInfo Info = new(Path), TargetInfo = new(PathToTarget);
+			FileInfo info = new(path), targetInfo = new(pathToTarget);
 
-			if (Info.Exists)
+			if (info.Exists)
 			{
-				if (Info.LinkTarget == null)
+				if (info.LinkTarget == null)
 				{
 					if (OperatingSystem.IsWindows())
 					{
-						using (SafeFileHandle Handle = File.OpenHandle(Path), HandleToTarget = File.OpenHandle(PathToTarget))
+						using (SafeFileHandle handle = File.OpenHandle(path), handleToTarget = File.OpenHandle(pathToTarget))
 						{
-							if (!Windows.GetFileInformationByHandle(Handle, out Windows.BY_HANDLE_FILE_INFORMATION FileInformation) || !Windows.GetFileInformationByHandle(HandleToTarget, out Windows.BY_HANDLE_FILE_INFORMATION FileInformationToTarget))
+							if (!Windows.GetFileInformationByHandle(handle, out Windows.BY_HANDLE_FILE_INFORMATION fileInformation) || !Windows.GetFileInformationByHandle(handleToTarget, out Windows.BY_HANDLE_FILE_INFORMATION fileInformationToTarget))
 							{
 								throw Marshal.GetExceptionForHR(Marshal.GetHRForLastWin32Error())!;
 							}
 
-							if (FileInformation.dwVolumeSerialNumber == FileInformationToTarget.dwVolumeSerialNumber && FileInformation.nFileIndexHigh == FileInformationToTarget.nFileIndexHigh && FileInformation.nFileIndexLow == FileInformationToTarget.nFileIndexLow)
+							if (fileInformation.dwVolumeSerialNumber == fileInformationToTarget.dwVolumeSerialNumber && fileInformation.nFileIndexHigh == fileInformationToTarget.nFileIndexHigh && fileInformation.nFileIndexLow == fileInformationToTarget.nFileIndexLow)
 							{
 								return false;
 							}
@@ -1724,41 +1724,41 @@ namespace UnrealBuildTool
 					}
 
 					// Allow 1s slop in case one of the files is on a FAT volume, and the other is not
-					if (Info.Length == TargetInfo.Length && Math.Abs((Info.LastWriteTimeUtc - TargetInfo.LastWriteTimeUtc).TotalSeconds) <= 1)
+					if (info.Length == targetInfo.Length && Math.Abs((info.LastWriteTimeUtc - targetInfo.LastWriteTimeUtc).TotalSeconds) <= 1)
 					{
 						return false;
 					}
 				}
-				else if (Info.LinkTarget == TargetInfo.FullName)
+				else if (info.LinkTarget == targetInfo.FullName)
 				{
 					// Allow 1s slop in case one of the files is on a FAT volume, and the other is not
-					if (Math.Abs((Info.LastWriteTimeUtc - TargetInfo.LastWriteTimeUtc).TotalSeconds) <= 1)
+					if (Math.Abs((info.LastWriteTimeUtc - targetInfo.LastWriteTimeUtc).TotalSeconds) <= 1)
 					{
 						return false;
 					}
 
-					Info.LastWriteTimeUtc = TargetInfo.LastWriteTimeUtc;
+					info.LastWriteTimeUtc = targetInfo.LastWriteTimeUtc;
 					return true;
 				}
 
-				Info.Delete();
+				info.Delete();
 			}
 
-			if (OperatingSystem.IsWindows() && Windows.CreateHardLink(Path, PathToTarget))
+			if (OperatingSystem.IsWindows() && Windows.CreateHardLink(path, pathToTarget))
 			{
 				return true;
 			}
 
 			try
 			{
-				Info.CreateAsSymbolicLink(TargetInfo.FullName);
+				info.CreateAsSymbolicLink(targetInfo.FullName);
 			}
 			catch (IOException)
 			{
-				Info = TargetInfo.CopyTo(Path);
+				info = targetInfo.CopyTo(path);
 			}
 
-			Info.LastWriteTimeUtc = TargetInfo.LastWriteTimeUtc;
+			info.LastWriteTimeUtc = targetInfo.LastWriteTimeUtc;
 			return true;
 		}
 

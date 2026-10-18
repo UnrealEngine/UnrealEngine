@@ -29,17 +29,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// A portion of the target "tuple"
 		/// </summary>
-		private readonly string TargetOSName;
+		private readonly string _targetOSName;
 
 		/// <summary>
 		/// SDK name for the device platform (like "iPhoneOS"), used to locate the Xcode platform directory
 		/// </summary>
-		private readonly string DeviceOSPrefix;
+		private readonly string _deviceOSPrefix;
 
 		/// <summary>
 		/// Developer directory for the device platform
 		/// </summary>
-		public DirectoryReference PlatformDeveloperDir => ApplePlatformSDK.GetPlatformDeveloperDirectory(DeviceOSPrefix);
+		public DirectoryReference PlatformDeveloperDir => ApplePlatformSDK.GetPlatformDeveloperDirectory(_deviceOSPrefix);
 
 		/// <summary>
 		/// The version of the SDK being used to build with
@@ -71,8 +71,8 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Cache SDK dir for device and simulator (for non-Mac)
 		/// </summary>
-		readonly DirectoryReference SDKDir;
-		readonly DirectoryReference? SimulatorSDKDir = null;
+		readonly DirectoryReference _sdkDir;
+		readonly DirectoryReference? _simulatorSDKDir = null;
 
 		/// <summary>
 		/// Dummy UUID for running iOS binary natively on Mac
@@ -90,17 +90,17 @@ namespace UnrealBuildTool
 		/// <param name="Logger"></param>
 		protected AppleToolChainSettings(string OSPrefix, string? SimulatorOSPrefix, string TargetOSName, string TargetOSVersion, bool bVerbose, ILogger Logger)
 		{
-			this.TargetOSName = TargetOSName;
-			DeviceOSPrefix = OSPrefix;
+			_targetOSName = TargetOSName;
+			_deviceOSPrefix = OSPrefix;
 #pragma warning disable CA1308 // Normalize strings to uppercase - file path should use the correct case
 			PlatformDirName = OSPrefix.ToLowerInvariant();
 #pragma warning restore CA1308
 
 			// set up directories
-			SDKDir = ApplePlatformSDK.GetPlatformSDKDirectory(OSPrefix);
+			_sdkDir = ApplePlatformSDK.GetPlatformSDKDirectory(OSPrefix);
 			if (SimulatorOSPrefix != null)
 			{
-				SimulatorSDKDir = ApplePlatformSDK.GetPlatformSDKDirectory(SimulatorOSPrefix);
+				_simulatorSDKDir = ApplePlatformSDK.GetPlatformSDKDirectory(SimulatorOSPrefix);
 #pragma warning disable CA1308 // Normalize strings to uppercase - file path should use the correct case
 				SimulatorPlatformDirName = SimulatorOSPrefix.ToLowerInvariant();
 #pragma warning restore CA1308
@@ -126,9 +126,9 @@ namespace UnrealBuildTool
 			// note that VisionOS uses IOSSimulator (as TVOS should eventually do as well)
 			if (Architecture == UnrealArch.IOSSimulator || Architecture == UnrealArch.TVOSSimulator)
 			{
-				return SimulatorSDKDir!;
+				return _simulatorSDKDir!;
 			}
-			return SDKDir;
+			return _sdkDir;
 		}
 
 		/// <summary>
@@ -141,11 +141,11 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		public virtual string GetTargetTuple(UnrealArch Architecture, UnrealTargetPlatform Platform, TargetType TargetType, string? ForcedVersion = null)
 		{
-			string Prefix = Architecture.AppleName;
-			string Suffix = (Architecture == UnrealArch.IOSSimulator || Architecture == UnrealArch.TVOSSimulator) ? "-simulator" : "";
-			string TargetVersion = ForcedVersion ?? GetTargetVersionForTargetType(TargetType);
+			string prefix = Architecture.AppleName;
+			string suffix = (Architecture == UnrealArch.IOSSimulator || Architecture == UnrealArch.TVOSSimulator) ? "-simulator" : "";
+			string targetVersion = ForcedVersion ?? GetTargetVersionForTargetType(TargetType);
 
-			return $"{Prefix}-apple-{TargetOSName}{TargetVersion}{Suffix}";
+			return $"{prefix}-apple-{_targetOSName}{targetVersion}{suffix}";
 		}
 
 		/// <summary>
@@ -155,37 +155,37 @@ namespace UnrealBuildTool
 		/// <exception cref="BuildException"></exception>
 		private static void TestXcode(bool bVerbose)
 		{
-			DirectoryReference XcodeDeveloperDir = ApplePlatformSDK.DeveloperDir;
+			DirectoryReference xcodeDeveloperDir = ApplePlatformSDK.DeveloperDir;
 			// make sure we get a full path
-			if (DirectoryReference.Exists(XcodeDeveloperDir) == false)
+			if (DirectoryReference.Exists(xcodeDeveloperDir) == false)
 			{
-				throw new BuildException("Selected Xcode ('{0}') doesn't exist, cannot continue.", XcodeDeveloperDir);
+				throw new BuildException("Selected Xcode ('{0}') doesn't exist, cannot continue.", xcodeDeveloperDir);
 			}
 
-			if (XcodeDeveloperDir.ContainsName("CommandLineTools", 0))
+			if (xcodeDeveloperDir.ContainsName("CommandLineTools", 0))
 			{
-				throw new BuildException($"Your Mac is set to use CommandLineTools for its build tools ({XcodeDeveloperDir}). Unreal expects Xcode as the build tools. Please install Xcode if it's not already, then do one of the following:\n" +
+				throw new BuildException($"Your Mac is set to use CommandLineTools for its build tools ({xcodeDeveloperDir}). Unreal expects Xcode as the build tools. Please install Xcode if it's not already, then do one of the following:\n" +
 					"  - Run Xcode, go to Settings, and in the Locations tab, choose your Xcode in Command Line Tools dropdown.\n" +
 					"  - In Terminal, run 'sudo xcode-select -s /Applications/Xcode.app' (or an alternate location if you installed Xcode to a non-standard location)\n" +
 					"Either way, you will need to enter your Mac password.");
 			}
 
-			if (bVerbose && !XcodeDeveloperDir.FullName.StartsWith("/Applications/Xcode.app", StringComparison.Ordinal))
+			if (bVerbose && !xcodeDeveloperDir.FullName.StartsWith("/Applications/Xcode.app", StringComparison.Ordinal))
 			{
-				Log.TraceInformationOnce("Compiling with non-standard Xcode: {0}", XcodeDeveloperDir);
+				Log.TraceInformationOnce("Compiling with non-standard Xcode: {0}", xcodeDeveloperDir);
 			}
 
 			// Installed engine requires Xcode 13
 			if (Unreal.IsEngineInstalled())
 			{
-				string? InstalledSdkVersion = ApplePlatformSDK.InstalledXcodeVersion.Value;
-				if (String.IsNullOrEmpty(InstalledSdkVersion))
+				string? installedSdkVersion = ApplePlatformSDK.InstalledXcodeVersion.Value;
+				if (String.IsNullOrEmpty(installedSdkVersion))
 				{
 					throw new BuildException("Unable to get xcode version");
 				}
-				if (Int32.Parse(InstalledSdkVersion.Substring(0, 2)) < 13)
+				if (Int32.Parse(installedSdkVersion.Substring(0, 2)) < 13)
 				{
-					throw new BuildException("Building for macOS, iOS and tvOS requires Xcode 13.4.1 or newer, Xcode " + InstalledSdkVersion + " detected");
+					throw new BuildException("Building for macOS, iOS and tvOS requires Xcode 13.4.1 or newer, Xcode " + installedSdkVersion + " detected");
 				}
 			}
 		}

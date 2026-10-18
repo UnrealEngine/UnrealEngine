@@ -12,8 +12,8 @@ namespace UnrealBuildTool
 {
 	internal partial class ApplePlatformSDK : UEBuildPlatformSDK
 	{
-		public ApplePlatformSDK(ILogger Logger)
-			: base(Logger)
+		public ApplePlatformSDK(ILogger logger)
+			: base(logger)
 		{
 		}
 
@@ -30,65 +30,65 @@ namespace UnrealBuildTool
 			return DirectoryReference.Combine(DeveloperDir, "Toolchains/XcodeDefault.xctoolchain/usr/bin");
 		}
 
-		public static DirectoryReference GetPlatformSDKDirectory(string AppleOSName)
+		public static DirectoryReference GetPlatformSDKDirectory(string appleOSName)
 		{
-			return DirectoryReference.Combine(DeveloperDir, $"Platforms/{AppleOSName}.platform/Developer/SDKs/{AppleOSName}.sdk");
+			return DirectoryReference.Combine(DeveloperDir, $"Platforms/{appleOSName}.platform/Developer/SDKs/{appleOSName}.sdk");
 		}
 
 		/// <summary>
 		/// Gets the Developer directory for an Xcode platform
 		/// </summary>
-		public static DirectoryReference GetPlatformDeveloperDirectory(string AppleOSName)
+		public static DirectoryReference GetPlatformDeveloperDirectory(string appleOSName)
 		{
-			return DirectoryReference.Combine(DeveloperDir, $"Platforms/{AppleOSName}.platform/Developer");
+			return DirectoryReference.Combine(DeveloperDir, $"Platforms/{appleOSName}.platform/Developer");
 		}
 
-		public static string? GetPlatformSDKVersion(string AppleOSName)
+		public static string? GetPlatformSDKVersion(string appleOSName)
 		{
-			return GetVersionFromSDKDir(AppleOSName);
+			return GetVersionFromSDKDir(appleOSName);
 		}
 
-		public static float GetPlatformSDKVersionFloat(string AppleOSName)
+		public static float GetPlatformSDKVersionFloat(string appleOSName)
 		{
-			return Single.Parse(GetPlatformSDKVersion(AppleOSName) ?? "0.0", System.Globalization.CultureInfo.InvariantCulture);
+			return Single.Parse(GetPlatformSDKVersion(appleOSName) ?? "0.0", System.Globalization.CultureInfo.InvariantCulture);
 		}
 
 		/// <summary>
 		/// Get the default deployment target version for the given target type. This will be put into the .plist file for runtime check
 		/// Will be in the format A.B.C
 		/// </summary>
-		/// <param name="Type"></param>
+		/// <param name="type"></param>
 		/// <returns></returns>
-		public string GetDeploymentTargetVersion(TargetType Type)
+		public string GetDeploymentTargetVersion(TargetType type)
 		{
-			string? DeploymentTarget = null;
-			if (Type == TargetType.Editor || Type == TargetType.Program)
+			string? deploymentTarget = null;
+			if (type == TargetType.Editor || type == TargetType.Program)
 			{
-				DeploymentTarget = GetVersionFromConfig("EditorDeploymentTarget");
+				deploymentTarget = GetVersionFromConfig("EditorDeploymentTarget");
 			}
 
-			DeploymentTarget ??= GetRequiredVersionFromConfig("DeploymentTarget");
+			deploymentTarget ??= GetRequiredVersionFromConfig("DeploymentTarget");
 
-			return DeploymentTarget;
+			return deploymentTarget;
 		}
 
 		/// <summary>
 		/// Get the default build target version for the given target type. This will be passed to clang when compiling/linking
 		/// Will be in the format AA.BB
 		/// </summary>
-		/// <param name="Type"></param>
+		/// <param name="type"></param>
 		/// <returns></returns>
-		public string GetBuildTargetVersion(TargetType Type)
+		public string GetBuildTargetVersion(TargetType type)
 		{
-			string? DeploymentTarget = null;
-			if (Type == TargetType.Editor || Type == TargetType.Program)
+			string? deploymentTarget = null;
+			if (type == TargetType.Editor || type == TargetType.Program)
 			{
-				DeploymentTarget = GetVersionFromConfig("EditorBuildTarget");
+				deploymentTarget = GetVersionFromConfig("EditorBuildTarget");
 			}
 
-			DeploymentTarget ??= GetRequiredVersionFromConfig("BuildTarget");
+			deploymentTarget ??= GetRequiredVersionFromConfig("BuildTarget");
 
-			return DeploymentTarget;
+			return deploymentTarget;
 		}
 
 		// 8 bits per component, with high getting extra from high 32
@@ -104,17 +104,17 @@ namespace UnrealBuildTool
 				return false;
 			}
 
-			Match Result = VersionToIntRegex().Match(StringValue);
-			if (Result.Success)
+			Match result = VersionToIntRegex().Match(StringValue);
+			if (result.Success)
 			{
-				OutValue = UInt64.Parse(Result.Groups[1].Value) << 24 | UInt64.Parse(Result.Groups[2].Value) << 16;
-				if (Result.Groups[4].Success)
+				OutValue = UInt64.Parse(result.Groups[1].Value) << 24 | UInt64.Parse(result.Groups[2].Value) << 16;
+				if (result.Groups[4].Success)
 				{
-					OutValue |= UInt64.Parse(Result.Groups[4].Value) << 8;
+					OutValue |= UInt64.Parse(result.Groups[4].Value) << 8;
 				}
-				if (Result.Groups[6].Success)
+				if (result.Groups[6].Success)
 				{
-					OutValue |= UInt64.Parse(Result.Groups[6].Value) << 0;
+					OutValue |= UInt64.Parse(result.Groups[6].Value) << 0;
 				}
 				return true;
 			}
@@ -136,14 +136,14 @@ namespace UnrealBuildTool
 				{
 					return null;
 				}
-				FileReference Plist = FileReference.Combine(DeveloperDir.ParentDirectory!, "Info.plist");
+				FileReference plist = FileReference.Combine(DeveloperDir.ParentDirectory!, "Info.plist");
 				// Find out the version number in Xcode.app/Contents/Info.plist
-				int ExitCode;
-				string Output = Utils.RunLocalProcessAndReturnStdOut("/bin/sh",
-						$"-c 'plutil -extract CFBundleShortVersionString raw {Plist}'", out ExitCode);
-				if (ExitCode == 0)
+				int exitCode;
+				string output = Utils.RunLocalProcessAndReturnStdOut("/bin/sh",
+						$"-c 'plutil -extract CFBundleShortVersionString raw {plist}'", out exitCode);
+				if (exitCode == 0)
 				{
-					return Output;
+					return output;
 				}
 				return null;
 			}
@@ -151,40 +151,40 @@ namespace UnrealBuildTool
 			if (OperatingSystem.IsWindows())
 			{
 				// otherwise, get iTunes "Version"
-				string? DllPath =
+				string? dllPath =
 					Registry.GetValue(
 						"HKEY_LOCAL_MACHINE\\SOFTWARE\\Wow6432Node\\Apple Inc.\\Apple Mobile Device Support\\Shared",
 						"iTunesMobileDeviceDLL", null) as string;
-				if (String.IsNullOrEmpty(DllPath) || !File.Exists(DllPath))
+				if (String.IsNullOrEmpty(dllPath) || !File.Exists(dllPath))
 				{
-					DllPath = Registry.GetValue(
+					dllPath = Registry.GetValue(
 						"HKEY_LOCAL_MACHINE\\SOFTWARE\\Wow6432Node\\Apple Inc.\\Apple Mobile Device Support\\Shared",
 						"MobileDeviceDLL", null) as string;
-					if (String.IsNullOrEmpty(DllPath) || !File.Exists(DllPath))
+					if (String.IsNullOrEmpty(dllPath) || !File.Exists(dllPath))
 					{
 						// iTunes >= 12.7 doesn't have a key specifying the 32-bit DLL but it does have a ASMapiInterfaceDLL key and MobileDevice.dll is in usually in the same directory
-						DllPath = Registry.GetValue(
+						dllPath = Registry.GetValue(
 							"HKEY_LOCAL_MACHINE\\SOFTWARE\\Wow6432Node\\Apple Inc.\\Apple Mobile Device Support\\Shared",
 							"ASMapiInterfaceDLL", null) as string;
-						DllPath = String.IsNullOrEmpty(DllPath)
+						dllPath = String.IsNullOrEmpty(dllPath)
 							? null
-							: DllPath.Substring(0, DllPath.LastIndexOf('\\') + 1) + "MobileDevice.dll";
+							: dllPath.Substring(0, dllPath.LastIndexOf('\\') + 1) + "MobileDevice.dll";
 
-						if (String.IsNullOrEmpty(DllPath) || !File.Exists(DllPath))
+						if (String.IsNullOrEmpty(dllPath) || !File.Exists(dllPath))
 						{
-							DllPath = FindWindowsStoreITunesDLL();
+							dllPath = FindWindowsStoreITunesDLL();
 						}
 					}
 				}
 
-				if (!String.IsNullOrEmpty(DllPath) && File.Exists(DllPath))
+				if (!String.IsNullOrEmpty(dllPath) && File.Exists(dllPath))
 				{
-					string? DllVersion = FileVersionInfo.GetVersionInfo(DllPath).FileVersion;
+					string? dllVersion = FileVersionInfo.GetVersionInfo(dllPath).FileVersion;
 					// Only return the DLL version as the SDK version if we can correctly parse it
-					ApplePlatformSDK? Sdk = UEBuildPlatformSDK.GetSDKForPlatformOrMakeTemp<ApplePlatformSDK>("Mac");
-					if (Sdk != null && Sdk.TryConvertVersionToInt(DllVersion, out _, null))
+					ApplePlatformSDK? sdk = UEBuildPlatformSDK.GetSDKForPlatformOrMakeTemp<ApplePlatformSDK>("Mac");
+					if (sdk != null && sdk.TryConvertVersionToInt(dllVersion, out _, null))
 					{
-						return DllVersion;
+						return dllVersion;
 					}
 				}
 			}
@@ -195,29 +195,29 @@ namespace UnrealBuildTool
 		[SupportedOSPlatform("windows")]
 		private static string? FindWindowsStoreITunesDLL()
 		{
-			string? InstallPath = null;
+			string? installPath = null;
 
-			string PackagesKeyName = "Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\PackageRepository\\Packages";
+			string packagesKeyName = "Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\PackageRepository\\Packages";
 
-			RegistryKey? PackagesKey = Registry.LocalMachine.OpenSubKey(PackagesKeyName);
-			if (PackagesKey != null)
+			RegistryKey? packagesKey = Registry.LocalMachine.OpenSubKey(packagesKeyName);
+			if (packagesKey != null)
 			{
-				string[] PackageSubKeyNames = PackagesKey.GetSubKeyNames();
+				string[] packageSubKeyNames = packagesKey.GetSubKeyNames();
 
-				foreach (string PackageSubKeyName in PackageSubKeyNames)
+				foreach (string packageSubKeyName in packageSubKeyNames)
 				{
-					if (PackageSubKeyName.Contains("AppleInc.iTunes", StringComparison.Ordinal) &&
-						(PackageSubKeyName.Contains("_x64", StringComparison.Ordinal) || PackageSubKeyName.Contains("_x86", StringComparison.Ordinal)))
+					if (packageSubKeyName.Contains("AppleInc.iTunes", StringComparison.Ordinal) &&
+						(packageSubKeyName.Contains("_x64", StringComparison.Ordinal) || packageSubKeyName.Contains("_x86", StringComparison.Ordinal)))
 					{
-						string FullPackageSubKeyName = PackagesKeyName + "\\" + PackageSubKeyName;
+						string fullPackageSubKeyName = packagesKeyName + "\\" + packageSubKeyName;
 
-						RegistryKey? iTunesKey = Registry.LocalMachine.OpenSubKey(FullPackageSubKeyName);
+						RegistryKey? iTunesKey = Registry.LocalMachine.OpenSubKey(fullPackageSubKeyName);
 						if (iTunesKey != null)
 						{
-							object? Value = iTunesKey.GetValue("Path");
-							if (Value != null)
+							object? value = iTunesKey.GetValue("Path");
+							if (value != null)
 							{
-								InstallPath = (string)Value + "\\AMDS32\\MobileDevice.dll";
+								installPath = (string)value + "\\AMDS32\\MobileDevice.dll";
 							}
 							break;
 						}
@@ -225,51 +225,51 @@ namespace UnrealBuildTool
 				}
 			}
 
-			return InstallPath;
+			return installPath;
 		}
 
 		private static DirectoryReference? GetDeveloperDir()
 		{
-			int ExitCode;
+			int exitCode;
 			// xcode-select -p gives the currently selected Xcode location (xcodebuild -version may fail if Xcode.app is broken)
 			// Example output: /Applications/Xcode.app/Contents/Developer
-			string Output = Utils.RunLocalProcessAndReturnStdOut("/bin/sh", "-c 'xcode-select -p'", out ExitCode);
+			string output = Utils.RunLocalProcessAndReturnStdOut("/bin/sh", "-c 'xcode-select -p'", out exitCode);
 
-			if (ExitCode == 0)
+			if (exitCode == 0)
 			{
-				return new DirectoryReference(Output);
+				return new DirectoryReference(output);
 			}
 
 			return null;
 		}
 
-		private static string? GetVersionFromSDKDir(string AppleOSName)
+		private static string? GetVersionFromSDKDir(string appleOSName)
 		{
-			string? PlatformSDKVersion = null;
+			string? platformSDKVersion = null;
 			try
 			{
 				// loop over the subdirs and parse out the version
-				int MaxSDKVersionMajor = 0;
-				int MaxSDKVersionMinor = 0;
-				string? MaxSDKVersionString = null;
-				foreach (DirectoryReference SubDir in DirectoryReference.EnumerateDirectories(GetPlatformSDKDirectory(AppleOSName).ParentDirectory!))
+				int maxSDKVersionMajor = 0;
+				int maxSDKVersionMinor = 0;
+				string? maxSDKVersionString = null;
+				foreach (DirectoryReference subDir in DirectoryReference.EnumerateDirectories(GetPlatformSDKDirectory(appleOSName).ParentDirectory!))
 				{
-					string SubDirName = Path.GetFileNameWithoutExtension(SubDir.GetDirectoryName());
-					if (SubDirName.StartsWith(AppleOSName, StringComparison.Ordinal))
+					string subDirName = Path.GetFileNameWithoutExtension(subDir.GetDirectoryName());
+					if (subDirName.StartsWith(appleOSName, StringComparison.Ordinal))
 					{
 						// get the SDK version from the directory name
-						string SDKString = SubDirName.Replace(AppleOSName, "", StringComparison.Ordinal);
-						int Major = 0;
-						int Minor = 0;
+						string sdkString = subDirName.Replace(appleOSName, "", StringComparison.Ordinal);
+						int major = 0;
+						int minor = 0;
 
 						// parse it into whole and fractional parts (since 10.10 > 10.9 in versions, but not in math)
 						try
 						{
-							string[] Tokens = SDKString.Split(".".ToCharArray());
-							if (Tokens.Length == 2)
+							string[] tokens = sdkString.Split(".".ToCharArray());
+							if (tokens.Length == 2)
 							{
-								Major = Int32.Parse(Tokens[0]);
-								Minor = Int32.Parse(Tokens[1]);
+								major = Int32.Parse(tokens[0]);
+								minor = Int32.Parse(tokens[1]);
 							}
 						}
 						catch (Exception)
@@ -279,19 +279,19 @@ namespace UnrealBuildTool
 						}
 
 						// update largest SDK version number
-						if (Major > MaxSDKVersionMajor || (Major == MaxSDKVersionMajor && Minor > MaxSDKVersionMinor))
+						if (major > maxSDKVersionMajor || (major == maxSDKVersionMajor && minor > maxSDKVersionMinor))
 						{
-							MaxSDKVersionString = SDKString;
-							MaxSDKVersionMajor = Major;
-							MaxSDKVersionMinor = Minor;
+							maxSDKVersionString = sdkString;
+							maxSDKVersionMajor = major;
+							maxSDKVersionMinor = minor;
 						}
 					}
 				}
 
 				// use the largest version
-				if (MaxSDKVersionString != null)
+				if (maxSDKVersionString != null)
 				{
-					PlatformSDKVersion = MaxSDKVersionString;
+					platformSDKVersion = maxSDKVersionString;
 				}
 			}
 			catch (Exception)
@@ -299,20 +299,20 @@ namespace UnrealBuildTool
 				return null;
 			}
 
-			return PlatformSDKVersion;
+			return platformSDKVersion;
 		}
 
 		protected override SDKStatus HasRequiredManualSDKInternal()
 		{
-			SDKStatus Status = base.HasRequiredManualSDKInternal();
+			SDKStatus status = base.HasRequiredManualSDKInternal();
 
 			// iTunes is technically only need to deploy to and run on connected devices.
 			// This code removes requirement for Windows builders to have Xcode installed.
-			if (Status == SDKStatus.Invalid && !OperatingSystem.IsMacOS() && Unreal.IsBuildMachine())
+			if (status == SDKStatus.Invalid && !OperatingSystem.IsMacOS() && Unreal.IsBuildMachine())
 			{
-				Status = SDKStatus.Valid;
+				status = SDKStatus.Valid;
 			}
-			return Status;
+			return status;
 		}
 	}
 }

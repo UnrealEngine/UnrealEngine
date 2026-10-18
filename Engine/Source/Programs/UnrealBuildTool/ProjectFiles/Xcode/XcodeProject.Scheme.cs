@@ -7,59 +7,59 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 {
 	static class XcodeSchemeFile
 	{
-		private static FileReference GetUserSchemeManagementFilePath(DirectoryReference ProjectFile, UnrealTargetPlatform? Platform)
+		private static FileReference GetUserSchemeManagementFilePath(DirectoryReference projectFile, UnrealTargetPlatform? platform)
 		{
-			return FileReference.Combine(XcodeUtils.ProjectDirPathForPlatform(ProjectFile, Platform), $"xcuserdata/{Environment.UserName}.xcuserdatad/xcschemes/xcschememanagement.plist");
+			return FileReference.Combine(XcodeUtils.ProjectDirPathForPlatform(projectFile, platform), $"xcuserdata/{Environment.UserName}.xcuserdatad/xcschemes/xcschememanagement.plist");
 		}
 
-		private static DirectoryReference GetProjectSchemeDirectory(DirectoryReference ProjectFile, UnrealTargetPlatform? Platform)
+		private static DirectoryReference GetProjectSchemeDirectory(DirectoryReference projectFile, UnrealTargetPlatform? platform)
 		{
-			return DirectoryReference.Combine(XcodeUtils.ProjectDirPathForPlatform(ProjectFile, Platform), "xcshareddata/xcschemes");
+			return DirectoryReference.Combine(XcodeUtils.ProjectDirPathForPlatform(projectFile, platform), "xcshareddata/xcschemes");
 		}
 
-		private static FileReference GetProjectSchemeFilePathForTarget(DirectoryReference ProjectFile, UnrealTargetPlatform? Platform, string TargetName)
+		private static FileReference GetProjectSchemeFilePathForTarget(DirectoryReference projectFile, UnrealTargetPlatform? platform, string targetName)
 		{
-			return FileReference.Combine(GetProjectSchemeDirectory(ProjectFile, Platform), TargetName + ".xcscheme");
+			return FileReference.Combine(GetProjectSchemeDirectory(projectFile, platform), targetName + ".xcscheme");
 		}
 
-		public static void WriteSchemeFile(UnrealData UnrealData, UnrealTargetPlatform? Platform, string ProjectName, List<XcodeRunTarget> RunTargets, string? BuildTargetGuid, string? IndexTargetGuid)
+		public static void WriteSchemeFile(UnrealData unrealData, UnrealTargetPlatform? platform, string projectName, List<XcodeRunTarget> runTargets, string? buildTargetGuid, string? indexTargetGuid)
 		{
-			StringBuilder Content = new();
+			StringBuilder content = new();
 
-			string ProductName = UnrealData.ProductName;
-			string GameProjectPath = UnrealData.UProjectFileLocation != null ? UnrealData.UProjectFileLocation.FullName : "";
+			string productName = unrealData.ProductName;
+			string gameProjectPath = unrealData.UProjectFileLocation != null ? unrealData.UProjectFileLocation.FullName : "";
 
-			foreach (XcodeRunTarget RunTarget in RunTargets)
+			foreach (XcodeRunTarget runTarget in runTargets)
 			{
-				string TargetName = RunTarget.Name;
-				string TargetGuid = RunTarget.Guid;
+				string targetName = runTarget.Name;
+				string targetGuid = runTarget.Guid;
 
-				bool bHasEditorConfiguration = RunTarget.BuildConfigList!.BuildConfigs.Any(x => x.Info.ProjectTarget!.TargetRules!.Type == TargetType.Editor);
-				bool bUseEditorConfiguration = bHasEditorConfiguration && !UnrealData.bMakeProjectPerTarget && !XcodeProjectFileGenerator.bGenerateRunOnlyProject;
-				string DefaultConfiguration = bUseEditorConfiguration ? "Development Editor" : "Development";
+				bool bHasEditorConfiguration = runTarget.BuildConfigList!.BuildConfigs.Any(x => x.Info.ProjectTarget!.TargetRules!.Type == TargetType.Editor);
+				bool bUseEditorConfiguration = bHasEditorConfiguration && !unrealData.bMakeProjectPerTarget && !XcodeProjectFileGenerator.bGenerateRunOnlyProject;
+				string defaultConfiguration = bUseEditorConfiguration ? "Development Editor" : "Development";
 
-				FileReference SchemeFilePath = GetProjectSchemeFilePathForTarget(UnrealData.XcodeProjectFileLocation, Platform, TargetName);
+				FileReference schemeFilePath = GetProjectSchemeFilePathForTarget(unrealData.XcodeProjectFileLocation, platform, targetName);
 
-				DirectoryReference.CreateDirectory(SchemeFilePath.Directory);
+				DirectoryReference.CreateDirectory(schemeFilePath.Directory);
 
-				string? OldCommandLineArguments = null;
-				if (FileReference.Exists(SchemeFilePath))
+				string? oldCommandLineArguments = null;
+				if (FileReference.Exists(schemeFilePath))
 				{
-					string OldContents = File.ReadAllText(SchemeFilePath.FullName);
-					int OldCommandLineArgumentsStart = OldContents.IndexOf("<CommandLineArguments>", StringComparison.Ordinal) + "<CommandLineArguments>".Length;
-					int OldCommandLineArgumentsEnd = OldContents.IndexOf("</CommandLineArguments>", StringComparison.Ordinal);
-					if (OldCommandLineArgumentsStart != -1 && OldCommandLineArgumentsEnd != -1)
+					string oldContents = File.ReadAllText(schemeFilePath.FullName);
+					int oldCommandLineArgumentsStart = oldContents.IndexOf("<CommandLineArguments>", StringComparison.Ordinal) + "<CommandLineArguments>".Length;
+					int oldCommandLineArgumentsEnd = oldContents.IndexOf("</CommandLineArguments>", StringComparison.Ordinal);
+					if (oldCommandLineArgumentsStart != -1 && oldCommandLineArgumentsEnd != -1)
 					{
-						OldCommandLineArguments = OldContents.Substring(OldCommandLineArgumentsStart, OldCommandLineArgumentsEnd - OldCommandLineArgumentsStart);
+						oldCommandLineArguments = oldContents.Substring(oldCommandLineArgumentsStart, oldCommandLineArgumentsEnd - oldCommandLineArgumentsStart);
 					}
 				}
 
-				FileReference lldbInitFile = FileReference.Combine(SchemeFilePath.Directory, "LLDBInit");
+				FileReference lldbInitFile = FileReference.Combine(schemeFilePath.Directory, "LLDBInit");
 
 				List<string> sourceMappings = [];
-				if (UnrealData.RootPaths != null)
+				if (unrealData.RootPaths != null)
 				{
-					foreach ((uint id, DirectoryReference vfs, DirectoryReference local) in UnrealData.RootPaths)
+					foreach ((uint id, DirectoryReference vfs, DirectoryReference local) in unrealData.RootPaths)
 					{
 						sourceMappings.Add($"settings append target.source-map \"{vfs}\" \"{local}\"");
 					}
@@ -67,7 +67,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					FileReference.WriteAllLines(lldbInitFile, sourceMappings);
 				}
 
-				IEnumerable<string> ScriptLines =
+				IEnumerable<string> scriptLines =
 				[
 					"# if a UBTGenerated plist doesn&apos;t exist, create it now for Xcode&apos;s dependency needs",
 					"if [ ! -f &quot;${PROJECT_DIR}/${INFOPLIST_FILE}&quot; ]",
@@ -92,7 +92,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 				if (!XcodeProjectFileGenerator.bGenerateRunOnlyProject)
 				{
-					ScriptLines = ScriptLines.Concat(
+					scriptLines = scriptLines.Concat(
 					[
 						"# Sometimes Xcode won't redo code sign iOS.app, leads to deployment fails",
 						"# Force Xcode to redo code sign during each build",
@@ -105,236 +105,236 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				}
 
 				// convert special characters to be xml happy
-				IEnumerable<string> Lines = ScriptLines.Concat(UnrealData.ExtraPreBuildScriptLines);
-				Lines = Lines.Select(x => x.Replace("\"", "&quot;", StringComparison.Ordinal).Replace("&&", "&amp;&amp;", StringComparison.Ordinal));
+				IEnumerable<string> lines = scriptLines.Concat(unrealData.ExtraPreBuildScriptLines);
+				lines = lines.Select(x => x.Replace("\"", "&quot;", StringComparison.Ordinal).Replace("&&", "&amp;&amp;", StringComparison.Ordinal));
 
-				Content.WriteLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
-				Content.WriteLine("<Scheme");
-				Content.WriteLine("   LastUpgradeVersion = \"2000\"");
-				Content.WriteLine("   version = \"1.3\">");
-				Content.WriteLine("   <BuildAction");
-				Content.WriteLine("      parallelizeBuildables = \"YES\"");
-				Content.WriteLine("      buildImplicitDependencies = \"YES\">");
-				Content.WriteLine("      <PreActions>");
-				Content.WriteLine("	        <ExecutionAction");
-				Content.WriteLine("            ActionType = \"Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction\">");
-				Content.WriteLine("            <ActionContent");
-				Content.WriteLine("               title = \"Touch UBT generated tiles\"");
-				Content.WriteLine("               scriptText = \"" + String.Join("&#10;", Lines) + "\">");
-				Content.WriteLine("               <EnvironmentBuildable>");
-				Content.WriteLine("                  <BuildableReference");
-				Content.WriteLine("                     BuildableIdentifier = \"primary\"");
-				Content.WriteLine("                     BlueprintIdentifier = \"" + TargetGuid + "\"");
-				Content.WriteLine("                     BuildableName = \"" + ProductName + ".app\"");
-				Content.WriteLine("                     BlueprintName = \"" + TargetName + "\"");
-				Content.WriteLine("                     ReferencedContainer = \"container:" + ProjectName + ".xcodeproj\">");
-				Content.WriteLine("                  </BuildableReference>");
-				Content.WriteLine("               </EnvironmentBuildable>");
-				Content.WriteLine("            </ActionContent>");
-				Content.WriteLine("         </ExecutionAction>");
-				Content.WriteLine("      </PreActions>");
-				Content.WriteLine("      <BuildActionEntries>");
-				Content.WriteLine("         <BuildActionEntry");
-				Content.WriteLine("            buildForTesting = \"YES\"");
-				Content.WriteLine("            buildForRunning = \"YES\"");
-				Content.WriteLine("            buildForProfiling = \"YES\"");
-				Content.WriteLine("            buildForArchiving = \"YES\"");
-				Content.WriteLine("            buildForAnalyzing = \"YES\">");
-				Content.WriteLine("            <BuildableReference");
-				Content.WriteLine("               BuildableIdentifier = \"primary\"");
-				Content.WriteLine("               BlueprintIdentifier = \"" + TargetGuid + "\"");
-				Content.WriteLine("               BuildableName = \"" + ProductName + ".app\"");
-				Content.WriteLine("               BlueprintName = \"" + TargetName + "\"");
-				Content.WriteLine("               ReferencedContainer = \"container:" + ProjectName + ".xcodeproj\">");
-				Content.WriteLine("            </BuildableReference>");
-				Content.WriteLine("         </BuildActionEntry>");
-				Content.WriteLine("      </BuildActionEntries>");
-				Content.WriteLine("   </BuildAction>");
-				Content.WriteLine("   <TestAction");
-				Content.WriteLine("      buildConfiguration = \"" + DefaultConfiguration + "\"");
-				Content.WriteLine("      selectedDebuggerIdentifier = \"Xcode.DebuggerFoundation.Debugger.LLDB\"");
-				Content.WriteLine("      selectedLauncherIdentifier = \"Xcode.DebuggerFoundation.Launcher.LLDB\"");
-				Content.WriteLine("      shouldUseLaunchSchemeArgsEnv = \"YES\">");
-				Content.WriteLine("      <MacroExpansion>");
-				Content.WriteLine("         <BuildableReference");
-				Content.WriteLine("            BuildableIdentifier = \"primary\"");
-				Content.WriteLine("            BlueprintIdentifier = \"" + TargetGuid + "\"");
-				Content.WriteLine("            BuildableName = \"" + ProductName + ".app\"");
-				Content.WriteLine("            BlueprintName = \"" + TargetName + "\"");
-				Content.WriteLine("            ReferencedContainer = \"container:" + ProjectName + ".xcodeproj\">");
-				Content.WriteLine("         </BuildableReference>");
-				Content.WriteLine("      </MacroExpansion>");
-				Content.WriteLine("      <Testables>");
-				Content.WriteLine("      </Testables>");
-				Content.WriteLine("   </TestAction>");
-				Content.WriteLine("   <LaunchAction");
-				Content.WriteLine("      buildConfiguration = \"" + DefaultConfiguration + "\"");
+				content.WriteLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+				content.WriteLine("<Scheme");
+				content.WriteLine("   LastUpgradeVersion = \"2000\"");
+				content.WriteLine("   version = \"1.3\">");
+				content.WriteLine("   <BuildAction");
+				content.WriteLine("      parallelizeBuildables = \"YES\"");
+				content.WriteLine("      buildImplicitDependencies = \"YES\">");
+				content.WriteLine("      <PreActions>");
+				content.WriteLine("	        <ExecutionAction");
+				content.WriteLine("            ActionType = \"Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction\">");
+				content.WriteLine("            <ActionContent");
+				content.WriteLine("               title = \"Touch UBT generated tiles\"");
+				content.WriteLine("               scriptText = \"" + String.Join("&#10;", lines) + "\">");
+				content.WriteLine("               <EnvironmentBuildable>");
+				content.WriteLine("                  <BuildableReference");
+				content.WriteLine("                     BuildableIdentifier = \"primary\"");
+				content.WriteLine("                     BlueprintIdentifier = \"" + targetGuid + "\"");
+				content.WriteLine("                     BuildableName = \"" + productName + ".app\"");
+				content.WriteLine("                     BlueprintName = \"" + targetName + "\"");
+				content.WriteLine("                     ReferencedContainer = \"container:" + projectName + ".xcodeproj\">");
+				content.WriteLine("                  </BuildableReference>");
+				content.WriteLine("               </EnvironmentBuildable>");
+				content.WriteLine("            </ActionContent>");
+				content.WriteLine("         </ExecutionAction>");
+				content.WriteLine("      </PreActions>");
+				content.WriteLine("      <BuildActionEntries>");
+				content.WriteLine("         <BuildActionEntry");
+				content.WriteLine("            buildForTesting = \"YES\"");
+				content.WriteLine("            buildForRunning = \"YES\"");
+				content.WriteLine("            buildForProfiling = \"YES\"");
+				content.WriteLine("            buildForArchiving = \"YES\"");
+				content.WriteLine("            buildForAnalyzing = \"YES\">");
+				content.WriteLine("            <BuildableReference");
+				content.WriteLine("               BuildableIdentifier = \"primary\"");
+				content.WriteLine("               BlueprintIdentifier = \"" + targetGuid + "\"");
+				content.WriteLine("               BuildableName = \"" + productName + ".app\"");
+				content.WriteLine("               BlueprintName = \"" + targetName + "\"");
+				content.WriteLine("               ReferencedContainer = \"container:" + projectName + ".xcodeproj\">");
+				content.WriteLine("            </BuildableReference>");
+				content.WriteLine("         </BuildActionEntry>");
+				content.WriteLine("      </BuildActionEntries>");
+				content.WriteLine("   </BuildAction>");
+				content.WriteLine("   <TestAction");
+				content.WriteLine("      buildConfiguration = \"" + defaultConfiguration + "\"");
+				content.WriteLine("      selectedDebuggerIdentifier = \"Xcode.DebuggerFoundation.Debugger.LLDB\"");
+				content.WriteLine("      selectedLauncherIdentifier = \"Xcode.DebuggerFoundation.Launcher.LLDB\"");
+				content.WriteLine("      shouldUseLaunchSchemeArgsEnv = \"YES\">");
+				content.WriteLine("      <MacroExpansion>");
+				content.WriteLine("         <BuildableReference");
+				content.WriteLine("            BuildableIdentifier = \"primary\"");
+				content.WriteLine("            BlueprintIdentifier = \"" + targetGuid + "\"");
+				content.WriteLine("            BuildableName = \"" + productName + ".app\"");
+				content.WriteLine("            BlueprintName = \"" + targetName + "\"");
+				content.WriteLine("            ReferencedContainer = \"container:" + projectName + ".xcodeproj\">");
+				content.WriteLine("         </BuildableReference>");
+				content.WriteLine("      </MacroExpansion>");
+				content.WriteLine("      <Testables>");
+				content.WriteLine("      </Testables>");
+				content.WriteLine("   </TestAction>");
+				content.WriteLine("   <LaunchAction");
+				content.WriteLine("      buildConfiguration = \"" + defaultConfiguration + "\"");
 				if (sourceMappings.Count > 0)
 				{
-					Content.WriteLine("      customLLDBInitFile = \"" + lldbInitFile + "\"");
+					content.WriteLine("      customLLDBInitFile = \"" + lldbInitFile + "\"");
 				}
-				Content.WriteLine("      selectedDebuggerIdentifier = \"Xcode.DebuggerFoundation.Debugger.LLDB\"");
-				Content.WriteLine("      selectedLauncherIdentifier = \"Xcode.DebuggerFoundation.Launcher.LLDB\"");
-				Content.WriteLine("      launchStyle = \"0\"");
-				Content.WriteLine("      useCustomWorkingDirectory = \"NO\"");
-				Content.WriteLine("      ignoresPersistentStateOnLaunch = \"NO\"");
-				Content.WriteLine("      debugDocumentVersioning = \"NO\"");
-				Content.WriteLine("      debugServiceExtension = \"internal\"");
-				Content.WriteLine("      allowLocationSimulation = \"YES\">");
-				Content.WriteLine("      <BuildableProductRunnable");
-				Content.WriteLine("         runnableDebuggingMode = \"0\">");
-				Content.WriteLine("         <BuildableReference");
-				Content.WriteLine("            BuildableIdentifier = \"primary\"");
-				Content.WriteLine("            BlueprintIdentifier = \"" + TargetGuid + "\"");
-				Content.WriteLine("            BuildableName = \"" + ProductName + ".app\"");
-				Content.WriteLine("            BlueprintName = \"" + TargetName + "\"");
-				Content.WriteLine("            ReferencedContainer = \"container:" + ProjectName + ".xcodeproj\">");
-				Content.WriteLine("         </BuildableReference>");
-				Content.WriteLine("      </BuildableProductRunnable>");
-				Content.WriteLine("      <AdditionalOptions>");
-				Content.WriteLine("        <AdditionalOption");
-				Content.WriteLine("          key = \"APP_DISTRIBUTOR_ID_OVERRIDE\"");
-				Content.WriteLine("          value = \"com.apple.AppStore\"");
-				Content.WriteLine("          isEnabled = \"YES\">");
-				Content.WriteLine("        </AdditionalOption>");
-				Content.WriteLine(".     </AdditionalOptions>");
-				if (String.IsNullOrEmpty(OldCommandLineArguments))
+				content.WriteLine("      selectedDebuggerIdentifier = \"Xcode.DebuggerFoundation.Debugger.LLDB\"");
+				content.WriteLine("      selectedLauncherIdentifier = \"Xcode.DebuggerFoundation.Launcher.LLDB\"");
+				content.WriteLine("      launchStyle = \"0\"");
+				content.WriteLine("      useCustomWorkingDirectory = \"NO\"");
+				content.WriteLine("      ignoresPersistentStateOnLaunch = \"NO\"");
+				content.WriteLine("      debugDocumentVersioning = \"NO\"");
+				content.WriteLine("      debugServiceExtension = \"internal\"");
+				content.WriteLine("      allowLocationSimulation = \"YES\">");
+				content.WriteLine("      <BuildableProductRunnable");
+				content.WriteLine("         runnableDebuggingMode = \"0\">");
+				content.WriteLine("         <BuildableReference");
+				content.WriteLine("            BuildableIdentifier = \"primary\"");
+				content.WriteLine("            BlueprintIdentifier = \"" + targetGuid + "\"");
+				content.WriteLine("            BuildableName = \"" + productName + ".app\"");
+				content.WriteLine("            BlueprintName = \"" + targetName + "\"");
+				content.WriteLine("            ReferencedContainer = \"container:" + projectName + ".xcodeproj\">");
+				content.WriteLine("         </BuildableReference>");
+				content.WriteLine("      </BuildableProductRunnable>");
+				content.WriteLine("      <AdditionalOptions>");
+				content.WriteLine("        <AdditionalOption");
+				content.WriteLine("          key = \"APP_DISTRIBUTOR_ID_OVERRIDE\"");
+				content.WriteLine("          value = \"com.apple.AppStore\"");
+				content.WriteLine("          isEnabled = \"YES\">");
+				content.WriteLine("        </AdditionalOption>");
+				content.WriteLine(".     </AdditionalOptions>");
+				if (String.IsNullOrEmpty(oldCommandLineArguments))
 				{
-					if (bHasEditorConfiguration && !String.IsNullOrEmpty(GameProjectPath))
+					if (bHasEditorConfiguration && !String.IsNullOrEmpty(gameProjectPath))
 					{
-						Content.WriteLine("      <CommandLineArguments>");
-						if (UnrealData.bIsForeignProject)
+						content.WriteLine("      <CommandLineArguments>");
+						if (unrealData.bIsForeignProject)
 						{
-							Content.WriteLine("         <CommandLineArgument");
-							Content.WriteLine("            argument = \"&quot;" + GameProjectPath + "&quot;\"");
-							Content.WriteLine("            isEnabled = \"YES\">");
-							Content.WriteLine("         </CommandLineArgument>");
+							content.WriteLine("         <CommandLineArgument");
+							content.WriteLine("            argument = \"&quot;" + gameProjectPath + "&quot;\"");
+							content.WriteLine("            isEnabled = \"YES\">");
+							content.WriteLine("         </CommandLineArgument>");
 						}
 						else
 						{
-							Content.WriteLine("         <CommandLineArgument");
-							Content.WriteLine("            argument = \"" + Path.GetFileNameWithoutExtension(GameProjectPath) + "\"");
-							Content.WriteLine("            isEnabled = \"YES\">");
-							Content.WriteLine("         </CommandLineArgument>");
+							content.WriteLine("         <CommandLineArgument");
+							content.WriteLine("            argument = \"" + Path.GetFileNameWithoutExtension(gameProjectPath) + "\"");
+							content.WriteLine("            isEnabled = \"YES\">");
+							content.WriteLine("         </CommandLineArgument>");
 						}
-						Content.WriteLine("      </CommandLineArguments>");
+						content.WriteLine("      </CommandLineArguments>");
 					}
-					else if (UnrealData.TargetRules.Type == TargetType.Editor && UnrealData.UProjectFileLocation == null)
+					else if (unrealData.TargetRules.Type == TargetType.Editor && unrealData.UProjectFileLocation == null)
 					{
-						Content.WriteLine("      <CommandLineArguments>");
-						Content.WriteLine("         <CommandLineArgument");
-						Content.WriteLine("            argument = \"$(UE_CONTENTONLY_EDITOR_STARTUP_PROJECT)\"");
-						Content.WriteLine("            isEnabled = \"YES\">");
-						Content.WriteLine("         </CommandLineArgument>");
-						Content.WriteLine("      </CommandLineArguments>");
+						content.WriteLine("      <CommandLineArguments>");
+						content.WriteLine("         <CommandLineArgument");
+						content.WriteLine("            argument = \"$(UE_CONTENTONLY_EDITOR_STARTUP_PROJECT)\"");
+						content.WriteLine("            isEnabled = \"YES\">");
+						content.WriteLine("         </CommandLineArgument>");
+						content.WriteLine("      </CommandLineArguments>");
 					}
-					else if (UnrealData.TargetRules.Type == TargetType.Editor && UnrealData.TargetRules.Type != TargetType.Program && UnrealData.UProjectFileLocation == null)
+					else if (unrealData.TargetRules.Type == TargetType.Editor && unrealData.TargetRules.Type != TargetType.Program && unrealData.UProjectFileLocation == null)
 					{
-						Content.WriteLine("      <CommandLineArguments>");
-						Content.WriteLine("         <CommandLineArgument");
-						Content.WriteLine("            argument = \"../../../$(UE_CONTENTONLY_PROJECT_NAME)/$(UE_CONTENTONLY_PROJECT_NAME).uproject\"");
-						Content.WriteLine("            isEnabled = \"YES\">");
-						Content.WriteLine("         </CommandLineArgument>");
-						Content.WriteLine("      </CommandLineArguments>");
+						content.WriteLine("      <CommandLineArguments>");
+						content.WriteLine("         <CommandLineArgument");
+						content.WriteLine("            argument = \"../../../$(UE_CONTENTONLY_PROJECT_NAME)/$(UE_CONTENTONLY_PROJECT_NAME).uproject\"");
+						content.WriteLine("            isEnabled = \"YES\">");
+						content.WriteLine("         </CommandLineArgument>");
+						content.WriteLine("      </CommandLineArguments>");
 					}
 				}
 				else
 				{
-					Content.WriteLine("      <CommandLineArguments>" + OldCommandLineArguments + "</CommandLineArguments>");
+					content.WriteLine("      <CommandLineArguments>" + oldCommandLineArguments + "</CommandLineArguments>");
 				}
-				Content.WriteLine("   </LaunchAction>");
-				Content.WriteLine("   <ProfileAction");
-				Content.WriteLine("      buildConfiguration = \"" + DefaultConfiguration + "\"");
-				Content.WriteLine("      shouldUseLaunchSchemeArgsEnv = \"YES\"");
-				Content.WriteLine("      savedToolIdentifier = \"\"");
-				Content.WriteLine("      useCustomWorkingDirectory = \"NO\"");
-				Content.WriteLine("      debugDocumentVersioning = \"NO\">");
-				Content.WriteLine("      <BuildableProductRunnable");
-				Content.WriteLine("         runnableDebuggingMode = \"0\">");
-				Content.WriteLine("         <BuildableReference");
-				Content.WriteLine("            BuildableIdentifier = \"primary\"");
-				Content.WriteLine("            BlueprintIdentifier = \"" + TargetGuid + "\"");
-				Content.WriteLine("            BuildableName = \"" + ProductName + ".app\"");
-				Content.WriteLine("            BlueprintName = \"" + TargetName + "\"");
-				Content.WriteLine("            ReferencedContainer = \"container:" + ProjectName + ".xcodeproj\">");
-				Content.WriteLine("         </BuildableReference>");
-				Content.WriteLine("      </BuildableProductRunnable>");
-				Content.WriteLine("   </ProfileAction>");
-				Content.WriteLine("   <AnalyzeAction");
-				Content.WriteLine("      buildConfiguration = \"" + DefaultConfiguration + "\">");
-				Content.WriteLine("   </AnalyzeAction>");
-				Content.WriteLine("   <ArchiveAction");
-				Content.WriteLine("      buildConfiguration = \"Shipping\"");
-				Content.WriteLine("      revealArchiveInOrganizer = \"YES\">");
-				Content.WriteLine("   </ArchiveAction>");
-				Content.WriteLine("</Scheme>");
+				content.WriteLine("   </LaunchAction>");
+				content.WriteLine("   <ProfileAction");
+				content.WriteLine("      buildConfiguration = \"" + defaultConfiguration + "\"");
+				content.WriteLine("      shouldUseLaunchSchemeArgsEnv = \"YES\"");
+				content.WriteLine("      savedToolIdentifier = \"\"");
+				content.WriteLine("      useCustomWorkingDirectory = \"NO\"");
+				content.WriteLine("      debugDocumentVersioning = \"NO\">");
+				content.WriteLine("      <BuildableProductRunnable");
+				content.WriteLine("         runnableDebuggingMode = \"0\">");
+				content.WriteLine("         <BuildableReference");
+				content.WriteLine("            BuildableIdentifier = \"primary\"");
+				content.WriteLine("            BlueprintIdentifier = \"" + targetGuid + "\"");
+				content.WriteLine("            BuildableName = \"" + productName + ".app\"");
+				content.WriteLine("            BlueprintName = \"" + targetName + "\"");
+				content.WriteLine("            ReferencedContainer = \"container:" + projectName + ".xcodeproj\">");
+				content.WriteLine("         </BuildableReference>");
+				content.WriteLine("      </BuildableProductRunnable>");
+				content.WriteLine("   </ProfileAction>");
+				content.WriteLine("   <AnalyzeAction");
+				content.WriteLine("      buildConfiguration = \"" + defaultConfiguration + "\">");
+				content.WriteLine("   </AnalyzeAction>");
+				content.WriteLine("   <ArchiveAction");
+				content.WriteLine("      buildConfiguration = \"Shipping\"");
+				content.WriteLine("      revealArchiveInOrganizer = \"YES\">");
+				content.WriteLine("   </ArchiveAction>");
+				content.WriteLine("</Scheme>");
 
-				File.WriteAllText(SchemeFilePath.FullName, Content.ToString());
-				Content.Clear();
-			}
-
-			Content.WriteLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
-			Content.WriteLine("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">");
-			Content.WriteLine("<plist version=\"1.0\">");
-			Content.WriteLine("<dict>");
-			Content.WriteLine("\t<key>SchemeUserState</key>");
-			Content.WriteLine("\t<dict>");
-			foreach (XcodeRunTarget RunTarget in RunTargets)
-			{
-				Content.WriteLine("\t\t<key>" + RunTarget.Name + ".xcscheme_^#shared#^_</key>");
-				Content.WriteLine("\t\t<dict>");
-				Content.WriteLine("\t\t\t<key>orderHint</key>");
-				Content.WriteLine("\t\t\t<integer>1</integer>");
-				Content.WriteLine("\t\t</dict>");
-			}
-			Content.WriteLine("\t</dict>");
-			Content.WriteLine("\t<key>SuppressBuildableAutocreation</key>");
-			Content.WriteLine("\t<dict>");
-			foreach (XcodeRunTarget RunTarget in RunTargets)
-			{
-				Content.WriteLine("\t\t<key>" + RunTarget.Guid + "</key>");
-				Content.WriteLine("\t\t<dict>");
-				Content.WriteLine("\t\t\t<key>primary</key>");
-				Content.WriteLine("\t\t\t<true/>");
-				Content.WriteLine("\t\t</dict>");
-			}
-			if (BuildTargetGuid != null)
-			{
-				Content.WriteLine("\t\t<key>" + BuildTargetGuid + "</key>");
-				Content.WriteLine("\t\t<dict>");
-				Content.WriteLine("\t\t\t<key>primary</key>");
-				Content.WriteLine("\t\t\t<true/>");
-				Content.WriteLine("\t\t</dict>");
-			}
-			if (IndexTargetGuid != null)
-			{
-				Content.WriteLine("\t\t<key>" + IndexTargetGuid + "</key>");
-				Content.WriteLine("\t\t<dict>");
-				Content.WriteLine("\t\t\t<key>primary</key>");
-				Content.WriteLine("\t\t\t<true/>");
-				Content.WriteLine("\t\t</dict>");
-			}
-			Content.WriteLine("\t</dict>");
-			Content.WriteLine("</dict>");
-			Content.WriteLine("</plist>");
-
-			FileReference ManagementFile = GetUserSchemeManagementFilePath(UnrealData.XcodeProjectFileLocation, Platform);
-			if (!DirectoryReference.Exists(ManagementFile.Directory))
-			{
-				DirectoryReference.CreateDirectory(ManagementFile.Directory);
+				File.WriteAllText(schemeFilePath.FullName, content.ToString());
+				content.Clear();
 			}
 
-			File.WriteAllText(ManagementFile.FullName, Content.ToString());
+			content.WriteLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+			content.WriteLine("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">");
+			content.WriteLine("<plist version=\"1.0\">");
+			content.WriteLine("<dict>");
+			content.WriteLine("\t<key>SchemeUserState</key>");
+			content.WriteLine("\t<dict>");
+			foreach (XcodeRunTarget runTarget in runTargets)
+			{
+				content.WriteLine("\t\t<key>" + runTarget.Name + ".xcscheme_^#shared#^_</key>");
+				content.WriteLine("\t\t<dict>");
+				content.WriteLine("\t\t\t<key>orderHint</key>");
+				content.WriteLine("\t\t\t<integer>1</integer>");
+				content.WriteLine("\t\t</dict>");
+			}
+			content.WriteLine("\t</dict>");
+			content.WriteLine("\t<key>SuppressBuildableAutocreation</key>");
+			content.WriteLine("\t<dict>");
+			foreach (XcodeRunTarget runTarget in runTargets)
+			{
+				content.WriteLine("\t\t<key>" + runTarget.Guid + "</key>");
+				content.WriteLine("\t\t<dict>");
+				content.WriteLine("\t\t\t<key>primary</key>");
+				content.WriteLine("\t\t\t<true/>");
+				content.WriteLine("\t\t</dict>");
+			}
+			if (buildTargetGuid != null)
+			{
+				content.WriteLine("\t\t<key>" + buildTargetGuid + "</key>");
+				content.WriteLine("\t\t<dict>");
+				content.WriteLine("\t\t\t<key>primary</key>");
+				content.WriteLine("\t\t\t<true/>");
+				content.WriteLine("\t\t</dict>");
+			}
+			if (indexTargetGuid != null)
+			{
+				content.WriteLine("\t\t<key>" + indexTargetGuid + "</key>");
+				content.WriteLine("\t\t<dict>");
+				content.WriteLine("\t\t\t<key>primary</key>");
+				content.WriteLine("\t\t\t<true/>");
+				content.WriteLine("\t\t</dict>");
+			}
+			content.WriteLine("\t</dict>");
+			content.WriteLine("</dict>");
+			content.WriteLine("</plist>");
+
+			FileReference managementFile = GetUserSchemeManagementFilePath(unrealData.XcodeProjectFileLocation, platform);
+			if (!DirectoryReference.Exists(managementFile.Directory))
+			{
+				DirectoryReference.CreateDirectory(managementFile.Directory);
+			}
+
+			File.WriteAllText(managementFile.FullName, content.ToString());
 		}
 
-		public static void CleanSchemeFile(UnrealData UnrealData, UnrealTargetPlatform? Platform)
+		public static void CleanSchemeFile(UnrealData unrealData, UnrealTargetPlatform? platform)
 		{
 			// clean this up because we don't want it persisting if we narrow our project list
-			DirectoryReference SchemeDir = GetProjectSchemeDirectory(UnrealData.XcodeProjectFileLocation, Platform);
+			DirectoryReference schemeDir = GetProjectSchemeDirectory(unrealData.XcodeProjectFileLocation, platform);
 
-			if (DirectoryReference.Exists(SchemeDir))
+			if (DirectoryReference.Exists(schemeDir))
 			{
-				DirectoryReference.Delete(SchemeDir, true);
+				DirectoryReference.Delete(schemeDir, true);
 			}
 		}
 	}

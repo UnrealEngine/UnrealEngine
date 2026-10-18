@@ -151,9 +151,9 @@ internal class Action : IExternalAction
 	IEnumerable<FileItem> IExternalAction.PrerequisiteItems => PrerequisiteItems;
 	IEnumerable<FileItem> IExternalAction.ProducedItems => ProducedItems;
 	IEnumerable<FileItem> IExternalAction.DeleteItems => DeleteItems;
-	public Action(ActionType InActionType)
+	public Action(ActionType inActionType)
 	{
-		ActionType = InActionType;
+		ActionType = inActionType;
 
 		// link actions are going to run locally on SN-DBS so don't try to distribute them as that generates warnings for missing tool templates
 		if (ActionType == ActionType.Link)
@@ -162,70 +162,70 @@ internal class Action : IExternalAction
 		}
 	}
 
-	public Action(IExternalAction InOther)
+	public Action(IExternalAction inOther)
 	{
-		ActionType = InOther.ActionType;
-		ArtifactMode = InOther.ArtifactMode;
-		PrerequisiteItems = new(InOther.PrerequisiteItems, FileItem.SortByPath);
-		ProducedItems = new(InOther.ProducedItems, FileItem.SortByPath);
-		DeleteItems = new(InOther.DeleteItems, FileItem.SortByPath);
-		RootPaths = new(InOther.RootPaths);
-		DependencyListFile = InOther.DependencyListFile;
-		WorkingDirectory = InOther.WorkingDirectory;
-		CommandPath = InOther.CommandPath;
-		CommandArguments = InOther.CommandArguments;
-		ResponseFileContents = InOther.ResponseFileContents;
-		CommandVersion = InOther.CommandVersion;
-		CommandDescription = InOther.CommandDescription;
-		StatusDescription = InOther.StatusDescription;
-		bCanExecuteRemotely = InOther.bCanExecuteRemotely;
-		bCanExecuteRemotelyWithSNDBS = InOther.bCanExecuteRemotelyWithSNDBS;
-		bCanExecuteRemotelyWithXGE = InOther.bCanExecuteRemotelyWithXGE;
-		bCanExecuteInUBA = InOther.bCanExecuteInUBA;
-		bCanExecuteInUBACrossArchitecture = InOther.bCanExecuteInUBACrossArchitecture;
-		bIsClangCompiler = InOther.bIsClangCompiler;
-		bDeleteProducedItemsOnError = InOther.bDeleteProducedItemsOnError;
-		bForceWarningsAsError = InOther.bForceWarningsAsError;
-		bShouldOutputStatusDescription = InOther.bShouldOutputStatusDescription;
-		bShouldOutputLog = InOther.bShouldOutputLog;
-		bProducesImportLibrary = InOther.bProducesImportLibrary;
-		bUseActionHistory = InOther.bUseActionHistory;
-		bIsHighPriority = InOther.bIsHighPriority;
-		Weight = InOther.Weight;
-		CacheBucket = InOther.CacheBucket;
+		ActionType = inOther.ActionType;
+		ArtifactMode = inOther.ArtifactMode;
+		PrerequisiteItems = new(inOther.PrerequisiteItems, FileItem.SortByPath);
+		ProducedItems = new(inOther.ProducedItems, FileItem.SortByPath);
+		DeleteItems = new(inOther.DeleteItems, FileItem.SortByPath);
+		RootPaths = new(inOther.RootPaths);
+		DependencyListFile = inOther.DependencyListFile;
+		WorkingDirectory = inOther.WorkingDirectory;
+		CommandPath = inOther.CommandPath;
+		CommandArguments = inOther.CommandArguments;
+		ResponseFileContents = inOther.ResponseFileContents;
+		CommandVersion = inOther.CommandVersion;
+		CommandDescription = inOther.CommandDescription;
+		StatusDescription = inOther.StatusDescription;
+		bCanExecuteRemotely = inOther.bCanExecuteRemotely;
+		bCanExecuteRemotelyWithSNDBS = inOther.bCanExecuteRemotelyWithSNDBS;
+		bCanExecuteRemotelyWithXGE = inOther.bCanExecuteRemotelyWithXGE;
+		bCanExecuteInUBA = inOther.bCanExecuteInUBA;
+		bCanExecuteInUBACrossArchitecture = inOther.bCanExecuteInUBACrossArchitecture;
+		bIsClangCompiler = inOther.bIsClangCompiler;
+		bDeleteProducedItemsOnError = inOther.bDeleteProducedItemsOnError;
+		bForceWarningsAsError = inOther.bForceWarningsAsError;
+		bShouldOutputStatusDescription = inOther.bShouldOutputStatusDescription;
+		bShouldOutputLog = inOther.bShouldOutputLog;
+		bProducesImportLibrary = inOther.bProducesImportLibrary;
+		bUseActionHistory = inOther.bUseActionHistory;
+		bIsHighPriority = inOther.bIsHighPriority;
+		Weight = inOther.Weight;
+		CacheBucket = inOther.CacheBucket;
 	}
 
-	public Action(BinaryArchiveReader Reader)
+	public Action(BinaryArchiveReader reader)
 	{
-		ActionType = (ActionType)Reader.ReadByte();
-		ArtifactMode = (ArtifactMode)Reader.ReadByte();
-		WorkingDirectory = Reader.ReadDirectoryReferenceNotNull();
-		CommandPath = Reader.ReadFileReference();
-		CommandArguments = Reader.ReadString()!;
-		ResponseFileContents = [.. Reader.ReadList(() => Reader.ReadString()!)!];
-		CommandVersion = Reader.ReadString()!;
-		CommandDescription = Reader.ReadString()!;
-		StatusDescription = Reader.ReadString()!;
-		bCanExecuteRemotely = Reader.ReadBool();
-		bCanExecuteRemotelyWithSNDBS = Reader.ReadBool();
-		bCanExecuteRemotelyWithXGE = Reader.ReadBool();
-		bCanExecuteInUBA = Reader.ReadBool();
-		bCanExecuteInUBACrossArchitecture = Reader.ReadBool();
-		bIsClangCompiler = Reader.ReadBool();
-		bDeleteProducedItemsOnError = Reader.ReadBool();
-		bForceWarningsAsError = Reader.ReadBool();
-		bShouldOutputStatusDescription = Reader.ReadBool();
-		bShouldOutputLog = Reader.ReadBool();
-		bProducesImportLibrary = Reader.ReadBool();
-		PrerequisiteItems = Reader.ReadSortedSet(() => Reader.ReadFileItem(), FileItem.SortByPath)!;
-		ProducedItems = Reader.ReadSortedSet(() => Reader.ReadFileItem(), FileItem.SortByPath)!;
-		DeleteItems = Reader.ReadSortedSet(() => Reader.ReadFileItem(), FileItem.SortByPath)!;
-		RootPaths = new(Reader);
-		DependencyListFile = Reader.ReadFileItem();
-		bUseActionHistory = Reader.ReadBool();
-		bIsHighPriority = Reader.ReadBool();
-		Weight = Reader.ReadDouble();
-		CacheBucket = new(Reader.ReadUnsignedInt(), Reader.ReadString());
+		ActionType = (ActionType)reader.ReadByte();
+		ArtifactMode = (ArtifactMode)reader.ReadByte();
+		WorkingDirectory = reader.ReadDirectoryReferenceNotNull();
+		CommandPath = reader.ReadFileReference();
+		CommandArguments = reader.ReadString()!;
+		ResponseFileContents = [.. reader.ReadList(() => reader.ReadString()!)!];
+		CommandVersion = reader.ReadString()!;
+		CommandDescription = reader.ReadString()!;
+		StatusDescription = reader.ReadString()!;
+		bCanExecuteRemotely = reader.ReadBool();
+		bCanExecuteRemotelyWithSNDBS = reader.ReadBool();
+		bCanExecuteRemotelyWithXGE = reader.ReadBool();
+		bCanExecuteInUBA = reader.ReadBool();
+		bCanExecuteInUBACrossArchitecture = reader.ReadBool();
+		bIsClangCompiler = reader.ReadBool();
+		bDeleteProducedItemsOnError = reader.ReadBool();
+		bForceWarningsAsError = reader.ReadBool();
+		bShouldOutputStatusDescription = reader.ReadBool();
+		bShouldOutputLog = reader.ReadBool();
+		bProducesImportLibrary = reader.ReadBool();
+		PrerequisiteItems = reader.ReadSortedSet(() => reader.ReadFileItem(), FileItem.SortByPath)!;
+		ProducedItems = reader.ReadSortedSet(() => reader.ReadFileItem(), FileItem.SortByPath)!;
+		DeleteItems = reader.ReadSortedSet(() => reader.ReadFileItem(), FileItem.SortByPath)!;
+		RootPaths = new(reader);
+		DependencyListFile = reader.ReadFileItem();
+		bUseActionHistory = reader.ReadBool();
+		bIsHighPriority = reader.ReadBool();
+		Weight = reader.ReadDouble();
+		CacheBucket = new(reader.ReadUnsignedInt(), reader.ReadString());
 	}
 
 	internal static IEnumerable<ActionOutputLine> GenericProcessOutput(IEnumerable<ActionOutputLine> output, ActionType actionType)
@@ -250,38 +250,38 @@ internal class Action : IExternalAction
 	/// <summary>
 	/// ISerializable: Called when serialized to report additional properties that should be saved
 	/// </summary>
-	public void Write(BinaryArchiveWriter Writer)
+	public void Write(BinaryArchiveWriter writer)
 	{
-		Writer.WriteByte((byte)ActionType);
-		Writer.WriteByte((byte)ArtifactMode);
-		Writer.WriteDirectoryReference(WorkingDirectory);
-		Writer.WriteFileReference(CommandPath);
-		Writer.WriteString(CommandArguments);
-		Writer.WriteList(ResponseFileContents, Writer.WriteString);
-		Writer.WriteString(CommandVersion);
-		Writer.WriteString(CommandDescription);
-		Writer.WriteString(StatusDescription);
-		Writer.WriteBool(bCanExecuteRemotely);
-		Writer.WriteBool(bCanExecuteRemotelyWithSNDBS);
-		Writer.WriteBool(bCanExecuteRemotelyWithXGE);
-		Writer.WriteBool(bCanExecuteInUBA);
-		Writer.WriteBool(bCanExecuteInUBACrossArchitecture);
-		Writer.WriteBool(bIsClangCompiler);
-		Writer.WriteBool(bDeleteProducedItemsOnError);
-		Writer.WriteBool(bForceWarningsAsError);
-		Writer.WriteBool(bShouldOutputStatusDescription);
-		Writer.WriteBool(bShouldOutputLog);
-		Writer.WriteBool(bProducesImportLibrary);
-		Writer.WriteSortedSet(PrerequisiteItems, Item => Writer.WriteFileItem(Item));
-		Writer.WriteSortedSet(ProducedItems, Item => Writer.WriteFileItem(Item));
-		Writer.WriteSortedSet(DeleteItems, Item => Writer.WriteFileItem(Item));
-		RootPaths.Write(Writer);
-		Writer.WriteFileItem(DependencyListFile);
-		Writer.WriteBool(bUseActionHistory);
-		Writer.WriteBool(bIsHighPriority);
-		Writer.WriteDouble(Weight);
-		Writer.WriteUnsignedInt(CacheBucket.Id);
-		Writer.WriteString(CacheBucket.Key);
+		writer.WriteByte((byte)ActionType);
+		writer.WriteByte((byte)ArtifactMode);
+		writer.WriteDirectoryReference(WorkingDirectory);
+		writer.WriteFileReference(CommandPath);
+		writer.WriteString(CommandArguments);
+		writer.WriteList(ResponseFileContents, writer.WriteString);
+		writer.WriteString(CommandVersion);
+		writer.WriteString(CommandDescription);
+		writer.WriteString(StatusDescription);
+		writer.WriteBool(bCanExecuteRemotely);
+		writer.WriteBool(bCanExecuteRemotelyWithSNDBS);
+		writer.WriteBool(bCanExecuteRemotelyWithXGE);
+		writer.WriteBool(bCanExecuteInUBA);
+		writer.WriteBool(bCanExecuteInUBACrossArchitecture);
+		writer.WriteBool(bIsClangCompiler);
+		writer.WriteBool(bDeleteProducedItemsOnError);
+		writer.WriteBool(bForceWarningsAsError);
+		writer.WriteBool(bShouldOutputStatusDescription);
+		writer.WriteBool(bShouldOutputLog);
+		writer.WriteBool(bProducesImportLibrary);
+		writer.WriteSortedSet(PrerequisiteItems, item => writer.WriteFileItem(item));
+		writer.WriteSortedSet(ProducedItems, item => writer.WriteFileItem(item));
+		writer.WriteSortedSet(DeleteItems, item => writer.WriteFileItem(item));
+		RootPaths.Write(writer);
+		writer.WriteFileItem(DependencyListFile);
+		writer.WriteBool(bUseActionHistory);
+		writer.WriteBool(bIsHighPriority);
+		writer.WriteDouble(Weight);
+		writer.WriteUnsignedInt(CacheBucket.Id);
+		writer.WriteString(CacheBucket.Key);
 	}
 
 	/// <summary>
@@ -290,156 +290,156 @@ internal class Action : IExternalAction
 	/// <param name="Object">The object to parse</param>
 	public static Action ImportJson(JsonObject Object)
 	{
-		Action Action = new(Object.GetEnumField<ActionType>("Type"));
+		Action action = new(Object.GetEnumField<ActionType>("Type"));
 
-		if (Object.TryGetEnumField("ArtifactMode", out ArtifactMode ArtifactMode))
+		if (Object.TryGetEnumField("ArtifactMode", out ArtifactMode artifactMode))
 		{
-			Action.ArtifactMode = ArtifactMode;
+			action.ArtifactMode = artifactMode;
 		}
 
-		if (Object.TryGetStringField("WorkingDirectory", out string? WorkingDirectory))
+		if (Object.TryGetStringField("WorkingDirectory", out string? workingDirectory))
 		{
-			Action.WorkingDirectory = new DirectoryReference(WorkingDirectory);
+			action.WorkingDirectory = new DirectoryReference(workingDirectory);
 		}
 
-		if (Object.TryGetStringField("CommandPath", out string? CommandPath))
+		if (Object.TryGetStringField("CommandPath", out string? commandPath))
 		{
-			Action.CommandPath = new FileReference(CommandPath);
+			action.CommandPath = new FileReference(commandPath);
 		}
 
-		if (Object.TryGetStringField("CommandArguments", out string? CommandArguments))
+		if (Object.TryGetStringField("CommandArguments", out string? commandArguments))
 		{
-			Action.CommandArguments = CommandArguments;
+			action.CommandArguments = commandArguments;
 		}
 
-		if (Object.TryGetStringArrayField("ResponseFileContents", out string[]? ResponseFileContents))
+		if (Object.TryGetStringArrayField("ResponseFileContents", out string[]? responseFileContents))
 		{
-			Action.ResponseFileContents = [.. ResponseFileContents];
+			action.ResponseFileContents = [.. responseFileContents];
 		}
 
-		if (Object.TryGetStringField("CommandVersion", out string? CommandVersion))
+		if (Object.TryGetStringField("CommandVersion", out string? commandVersion))
 		{
-			Action.CommandVersion = CommandVersion;
+			action.CommandVersion = commandVersion;
 		}
 
-		if (Object.TryGetStringField("CommandDescription", out string? CommandDescription))
+		if (Object.TryGetStringField("CommandDescription", out string? commandDescription))
 		{
-			Action.CommandDescription = CommandDescription;
+			action.CommandDescription = commandDescription;
 		}
 
-		if (Object.TryGetStringField("StatusDescription", out string? StatusDescription))
+		if (Object.TryGetStringField("StatusDescription", out string? statusDescription))
 		{
-			Action.StatusDescription = StatusDescription;
+			action.StatusDescription = statusDescription;
 		}
 
 		if (Object.TryGetBoolField("bCanExecuteRemotely", out bool bCanExecuteRemotely))
 		{
-			Action.bCanExecuteRemotely = bCanExecuteRemotely;
+			action.bCanExecuteRemotely = bCanExecuteRemotely;
 		}
 
 		if (Object.TryGetBoolField("bCanExecuteRemotelyWithSNDBS", out bool bCanExecuteRemotelyWithSNDBS))
 		{
-			Action.bCanExecuteRemotelyWithSNDBS = bCanExecuteRemotelyWithSNDBS;
+			action.bCanExecuteRemotelyWithSNDBS = bCanExecuteRemotelyWithSNDBS;
 		}
 
 		if (Object.TryGetBoolField("bCanExecuteRemotelyWithXGE", out bool bCanExecuteRemotelyWithXGE))
 		{
-			Action.bCanExecuteRemotelyWithXGE = bCanExecuteRemotelyWithXGE;
+			action.bCanExecuteRemotelyWithXGE = bCanExecuteRemotelyWithXGE;
 		}
 
 		if (Object.TryGetBoolField("bCanExecuteInUBA", out bool bCanExecuteInUBA))
 		{
-			Action.bCanExecuteInUBA = bCanExecuteInUBA;
+			action.bCanExecuteInUBA = bCanExecuteInUBA;
 		}
 
 		if (Object.TryGetBoolField("bCanExecuteInUBACrossArchitecture", out bool bCanExecuteInUBACrossArchitecture))
 		{
-			Action.bCanExecuteInUBACrossArchitecture = bCanExecuteInUBACrossArchitecture;
+			action.bCanExecuteInUBACrossArchitecture = bCanExecuteInUBACrossArchitecture;
 		}
 
 		if (Object.TryGetBoolField("bIsClangCompiler", out bool bIsClangCompiler))
 		{
-			Action.bIsClangCompiler = bIsClangCompiler;
+			action.bIsClangCompiler = bIsClangCompiler;
 		}
 
 		if (Object.TryGetBoolField("bDeleteProducedItemsOnError", out bool bDeleteProducedItemsOnError))
 		{
-			Action.bDeleteProducedItemsOnError = bDeleteProducedItemsOnError;
+			action.bDeleteProducedItemsOnError = bDeleteProducedItemsOnError;
 		}
 
 		if (Object.TryGetBoolField("bForceWarningsAsError", out bool bForceWarningsAsError))
 		{
-			Action.bForceWarningsAsError = bForceWarningsAsError;
+			action.bForceWarningsAsError = bForceWarningsAsError;
 		}
 
 		if (Object.TryGetBoolField("bShouldOutputStatusDescription", out bool bShouldOutputStatusDescription))
 		{
-			Action.bShouldOutputStatusDescription = bShouldOutputStatusDescription;
+			action.bShouldOutputStatusDescription = bShouldOutputStatusDescription;
 		}
 
 		if (Object.TryGetBoolField("bShouldOutputLog", out bool bShouldOutputLog))
 		{
-			Action.bShouldOutputLog = bShouldOutputLog;
+			action.bShouldOutputLog = bShouldOutputLog;
 		}
 
 		if (Object.TryGetBoolField("bProducesImportLibrary", out bool bProducesImportLibrary))
 		{
-			Action.bProducesImportLibrary = bProducesImportLibrary;
+			action.bProducesImportLibrary = bProducesImportLibrary;
 		}
 
-		if (Object.TryGetStringArrayField("PrerequisiteItems", out string[]? PrerequisiteItems))
+		if (Object.TryGetStringArrayField("PrerequisiteItems", out string[]? prerequisiteItems))
 		{
-			Action.PrerequisiteItems.UnionWith(PrerequisiteItems.Select(x => FileItem.GetItemByPath(x)));
+			action.PrerequisiteItems.UnionWith(prerequisiteItems.Select(x => FileItem.GetItemByPath(x)));
 		}
 
-		if (Object.TryGetStringArrayField("ProducedItems", out string[]? ProducedItems))
+		if (Object.TryGetStringArrayField("ProducedItems", out string[]? producedItems))
 		{
-			Action.ProducedItems.UnionWith(ProducedItems.Select(x => FileItem.GetItemByPath(x)));
+			action.ProducedItems.UnionWith(producedItems.Select(x => FileItem.GetItemByPath(x)));
 		}
 
-		if (Object.TryGetStringArrayField("DeleteItems", out string[]? DeleteItems))
+		if (Object.TryGetStringArrayField("DeleteItems", out string[]? deleteItems))
 		{
-			Action.DeleteItems.UnionWith(DeleteItems.Select(x => FileItem.GetItemByPath(x)));
+			action.DeleteItems.UnionWith(deleteItems.Select(x => FileItem.GetItemByPath(x)));
 		}
 
-		if (Object.TryGetObjectField("RootPaths", out JsonObject? RootPaths))
+		if (Object.TryGetObjectField("RootPaths", out JsonObject? rootPaths))
 		{
-			Action.RootPaths.Read(RootPaths);
+			action.RootPaths.Read(rootPaths);
 		}
 
-		if (Object.TryGetStringField("DependencyListFile", out string? DependencyListFile))
+		if (Object.TryGetStringField("DependencyListFile", out string? dependencyListFile))
 		{
-			Action.DependencyListFile = FileItem.GetItemByPath(DependencyListFile);
+			action.DependencyListFile = FileItem.GetItemByPath(dependencyListFile);
 		}
 
-		if (Object.TryGetDoubleField("Weight", out double Weight))
+		if (Object.TryGetDoubleField("Weight", out double weight))
 		{
-			Action.Weight = Weight;
+			action.Weight = weight;
 		}
 
-		if (Object.TryGetUnsignedIntegerField("CacheBucket", out uint CacheBucket))
+		if (Object.TryGetUnsignedIntegerField("CacheBucket", out uint cacheBucket))
 		{
-			Action.CacheBucket = (ActionCacheBucket)CacheBucket;
+			action.CacheBucket = (ActionCacheBucket)cacheBucket;
 		}
-		if (Object.TryGetStringField("CacheBucketKey", out string? CacheBucketKey))
+		if (Object.TryGetStringField("CacheBucketKey", out string? cacheBucketKey))
 		{
-			Action.CacheBucket = new(Action.CacheBucket.Id, CacheBucketKey);
+			action.CacheBucket = new(action.CacheBucket.Id, cacheBucketKey);
 		}
 
-		return Action;
+		return action;
 	}
 
 	public override string ToString()
 	{
-		string ReturnString = "";
+		string returnString = "";
 		if (CommandPath != null)
 		{
-			ReturnString += CommandPath + " - ";
+			returnString += CommandPath + " - ";
 		}
 		if (CommandArguments != null)
 		{
-			ReturnString += CommandArguments;
+			returnString += CommandArguments;
 		}
-		return ReturnString;
+		return returnString;
 	}
 }

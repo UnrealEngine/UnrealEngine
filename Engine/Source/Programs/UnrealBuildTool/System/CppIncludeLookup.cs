@@ -21,7 +21,7 @@ namespace UnrealBuildTool
 			public List<CppIncludeNameInfo>? IncludedNames { get; set; }
 			public DateTime LastWriteTimeUtc { get; set; }
 
-			public CppIncludeFileInfo(FileItem File) => this.File = File;
+			public CppIncludeFileInfo(FileItem file) => File = file;
 		}
 
 		[DebuggerDisplay("{Name}")]
@@ -32,50 +32,50 @@ namespace UnrealBuildTool
 			public HashSet<CppIncludeNameInfo> IncludedByNames { get; set; } = [];
 			public int Index { get; set; }
 
-			public CppIncludeNameInfo(string Name) => this.Name = Name;
+			public CppIncludeNameInfo(string name) => Name = name;
 		}
 
 		const int CurrentVersion = 1;
 
-		static readonly Regex SourceFileRegex = new(@"\.(?:c|cpp|cxx)$");
-		static readonly Regex SourceOrHeaderFileRegex = new(@"\.(?:c|h|cpp|hpp|cxx|hxx)$");
+		static readonly Regex s_sourceFileRegex = new(@"\.(?:c|cpp|cxx)$");
+		static readonly Regex s_sourceOrHeaderFileRegex = new(@"\.(?:c|h|cpp|hpp|cxx|hxx)$");
 
-		readonly FileReference Location;
-		Dictionary<string, CppIncludeNameInfo> NameToInfo = new(StringComparer.OrdinalIgnoreCase);
+		readonly FileReference _location;
+		Dictionary<string, CppIncludeNameInfo> _nameToInfo = new(StringComparer.OrdinalIgnoreCase);
 
-		public CppIncludeLookup(FileReference Location)
+		public CppIncludeLookup(FileReference location)
 		{
-			this.Location = Location;
+			_location = location;
 		}
 
 		public void Load()
 		{
-			if (FileReference.Exists(Location))
+			if (FileReference.Exists(_location))
 			{
-				using (BinaryArchiveReader Reader = new(Location))
+				using (BinaryArchiveReader reader = new(_location))
 				{
-					int Version = Reader.ReadInt();
-					if (Version == CurrentVersion)
+					int version = reader.ReadInt();
+					if (version == CurrentVersion)
 					{
-						CppIncludeNameInfo[] NameInfos = Reader.ReadArray(() => new CppIncludeNameInfo(Reader.ReadString()!))!;
-						foreach (CppIncludeNameInfo NameInfo in NameInfos)
+						CppIncludeNameInfo[] nameInfos = reader.ReadArray(() => new CppIncludeNameInfo(reader.ReadString()!))!;
+						foreach (CppIncludeNameInfo nameInfo in nameInfos)
 						{
-							int NumFiles = Reader.ReadInt();
-							for (int Idx = 0; Idx < NumFiles; Idx++)
+							int numFiles = reader.ReadInt();
+							for (int idx = 0; idx < numFiles; idx++)
 							{
-								CppIncludeFileInfo FileInfo = new(Reader.ReadCompactFileItem()!);
+								CppIncludeFileInfo fileInfo = new(reader.ReadCompactFileItem()!);
 
-								int[]? NameIndexes = Reader.ReadIntArray();
-								if (NameIndexes != null)
+								int[]? nameIndexes = reader.ReadIntArray();
+								if (nameIndexes != null)
 								{
-									FileInfo.IncludedNames = [.. NameIndexes.Select(x => NameInfos[x])];
-									FileInfo.LastWriteTimeUtc = new DateTime(Reader.ReadLong(), DateTimeKind.Utc);
+									fileInfo.IncludedNames = [.. nameIndexes.Select(x => nameInfos[x])];
+									fileInfo.LastWriteTimeUtc = new DateTime(reader.ReadLong(), DateTimeKind.Utc);
 								}
 
-								NameInfo.Files.Add(FileInfo);
+								nameInfo.Files.Add(fileInfo);
 							}
 						}
-						NameToInfo = NameInfos.ToDictionary(x => x.Name, x => x, StringComparer.OrdinalIgnoreCase);
+						_nameToInfo = nameInfos.ToDictionary(x => x.Name, x => x, StringComparer.OrdinalIgnoreCase);
 					}
 				}
 			}
@@ -83,273 +83,273 @@ namespace UnrealBuildTool
 
 		public void Save()
 		{
-			using (BinaryArchiveWriter Writer = new(Location))
+			using (BinaryArchiveWriter writer = new(_location))
 			{
-				List<CppIncludeNameInfo> NameInfos = [.. NameToInfo.Values];
-				Writer.WriteInt(CurrentVersion);
+				List<CppIncludeNameInfo> nameInfos = [.. _nameToInfo.Values];
+				writer.WriteInt(CurrentVersion);
 
-				Dictionary<CppIncludeNameInfo, int> NameToIndex = new(NameInfos.Count);
-				for (int Idx = 0; Idx < NameInfos.Count; Idx++)
+				Dictionary<CppIncludeNameInfo, int> nameToIndex = new(nameInfos.Count);
+				for (int idx = 0; idx < nameInfos.Count; idx++)
 				{
-					NameToIndex[NameInfos[Idx]] = Idx;
+					nameToIndex[nameInfos[idx]] = idx;
 				}
 
-				Writer.WriteList(NameInfos, x => Writer.WriteString(x.Name));
-				foreach (CppIncludeNameInfo NameInfo in NameInfos)
+				writer.WriteList(nameInfos, x => writer.WriteString(x.Name));
+				foreach (CppIncludeNameInfo nameInfo in nameInfos)
 				{
-					Writer.WriteInt(NameInfo.Files.Count);
-					foreach (CppIncludeFileInfo FileInfo in NameInfo.Files)
+					writer.WriteInt(nameInfo.Files.Count);
+					foreach (CppIncludeFileInfo fileInfo in nameInfo.Files)
 					{
-						Writer.WriteCompactFileItem(FileInfo.File);
-						if (FileInfo.IncludedNames == null)
+						writer.WriteCompactFileItem(fileInfo.File);
+						if (fileInfo.IncludedNames == null)
 						{
-							Writer.WriteIntArray(null);
+							writer.WriteIntArray(null);
 						}
 						else
 						{
-							Writer.WriteIntArray([.. FileInfo.IncludedNames.Select(x => NameToIndex[x])]);
-							Writer.WriteLong(FileInfo.LastWriteTimeUtc.Ticks);
+							writer.WriteIntArray([.. fileInfo.IncludedNames.Select(x => nameToIndex[x])]);
+							writer.WriteLong(fileInfo.LastWriteTimeUtc.Ticks);
 						}
 					}
 				}
 			}
 		}
 
-		public IEnumerable<FileItem> FindFiles(IEnumerable<string> Names)
+		public IEnumerable<FileItem> FindFiles(IEnumerable<string> names)
 		{
-			List<CppIncludeNameInfo> NameInfoList = [];
-			foreach (string Name in Names)
+			List<CppIncludeNameInfo> nameInfoList = [];
+			foreach (string name in names)
 			{
-				CppIncludeNameInfo? NameInfo;
-				if (NameToInfo.TryGetValue(Name, out NameInfo))
+				CppIncludeNameInfo? nameInfo;
+				if (_nameToInfo.TryGetValue(name, out nameInfo))
 				{
-					NameInfoList.Add(NameInfo);
+					nameInfoList.Add(nameInfo);
 				}
 			}
 
-			HashSet<CppIncludeNameInfo> NameInfoSet = [.. NameInfoList];
-			for (int Idx = 0; Idx < NameInfoList.Count; Idx++)
+			HashSet<CppIncludeNameInfo> nameInfoSet = [.. nameInfoList];
+			for (int idx = 0; idx < nameInfoList.Count; idx++)
 			{
-				CppIncludeNameInfo NameInfo = NameInfoList[Idx];
-				foreach (CppIncludeNameInfo IncludedByName in NameInfo.IncludedByNames)
+				CppIncludeNameInfo nameInfo = nameInfoList[idx];
+				foreach (CppIncludeNameInfo includedByName in nameInfo.IncludedByNames)
 				{
-					if (NameInfoSet.Add(IncludedByName))
+					if (nameInfoSet.Add(includedByName))
 					{
-						NameInfoList.Add(IncludedByName);
+						nameInfoList.Add(includedByName);
 					}
 				}
 			}
 
-			return NameInfoSet.SelectMany(x => x.Files).Select(x => x.File);
+			return nameInfoSet.SelectMany(x => x.Files).Select(x => x.File);
 		}
 
-		public void Update(IEnumerable<DirectoryReference> RootDirs, IEnumerable<FileItem> AdditionalFiles)
+		public void Update(IEnumerable<DirectoryReference> rootDirs, IEnumerable<FileItem> additionalFiles)
 		{
 			// Find all the source files in the given root directory
-			ConcurrentBag<FileItem> KeepFileItems = [.. AdditionalFiles];
-			using (ThreadPoolWorkQueue Queue = new())
+			ConcurrentBag<FileItem> keepFileItems = [.. additionalFiles];
+			using (ThreadPoolWorkQueue queue = new())
 			{
-				foreach (DirectoryReference RootDir in RootDirs)
+				foreach (DirectoryReference rootDir in rootDirs)
 				{
-					DirectoryItem RootDirItem = DirectoryItem.GetItemByDirectoryReference(RootDir);
-					Queue.Enqueue(() => ScanRootDir(RootDirItem, KeepFileItems, Queue));
+					DirectoryItem rootDirItem = DirectoryItem.GetItemByDirectoryReference(rootDir);
+					queue.Enqueue(() => ScanRootDir(rootDirItem, keepFileItems, queue));
 				}
 			}
 
 			// Remove any files which no longer exist
-			HashSet<FileItem> FileItemsSet = [.. KeepFileItems];
-			foreach (CppIncludeNameInfo NameInfo in NameToInfo.Values)
+			HashSet<FileItem> fileItemsSet = [.. keepFileItems];
+			foreach (CppIncludeNameInfo nameInfo in _nameToInfo.Values)
 			{
-				NameInfo.Files.RemoveAll(x => !FileItemsSet.Contains(x.File));
+				nameInfo.Files.RemoveAll(x => !fileItemsSet.Contains(x.File));
 			}
-			FileItemsSet.ExceptWith(NameToInfo.Values.SelectMany(x => x.Files).Select(x => x.File));
+			fileItemsSet.ExceptWith(_nameToInfo.Values.SelectMany(x => x.Files).Select(x => x.File));
 
 			// Add any new items
-			foreach (FileItem FileItem in FileItemsSet)
+			foreach (FileItem fileItem in fileItemsSet)
 			{
-				CppIncludeNameInfo NameInfo = FindOrAddNameInfo(FileItem.Name);
-				NameInfo.Files.Add(new CppIncludeFileInfo(FileItem));
+				CppIncludeNameInfo nameInfo = FindOrAddNameInfo(fileItem.Name);
+				nameInfo.Files.Add(new CppIncludeFileInfo(fileItem));
 			}
 
 			// Update all the dependencies
-			HashSet<CppIncludeFileInfo> Files = [];
-			using (ThreadPoolWorkQueue Queue = new())
+			HashSet<CppIncludeFileInfo> files = [];
+			using (ThreadPoolWorkQueue queue = new())
 			{
-				List<CppIncludeFileInfo> RootFiles = [.. NameToInfo.Values.Where(x => SourceFileRegex.IsMatch(x.Name)).SelectMany(x => x.Files)];
-				foreach (CppIncludeFileInfo FileInfo in RootFiles)
+				List<CppIncludeFileInfo> rootFiles = [.. _nameToInfo.Values.Where(x => s_sourceFileRegex.IsMatch(x.Name)).SelectMany(x => x.Files)];
+				foreach (CppIncludeFileInfo fileInfo in rootFiles)
 				{
-					Queue.Enqueue(() => ScanDependencies(FileInfo, Files, Queue));
+					queue.Enqueue(() => ScanDependencies(fileInfo, files, queue));
 				}
 			}
 
 			// Build the inverse lookup from name to files
-			foreach (CppIncludeNameInfo NameInfo in NameToInfo.Values)
+			foreach (CppIncludeNameInfo nameInfo in _nameToInfo.Values)
 			{
-				foreach (CppIncludeFileInfo FileInfo in NameInfo.Files)
+				foreach (CppIncludeFileInfo fileInfo in nameInfo.Files)
 				{
-					if (FileInfo.IncludedNames != null)
+					if (fileInfo.IncludedNames != null)
 					{
-						foreach (CppIncludeNameInfo IncludeNameInfo in FileInfo.IncludedNames)
+						foreach (CppIncludeNameInfo includeNameInfo in fileInfo.IncludedNames)
 						{
-							IncludeNameInfo.IncludedByNames.Add(NameInfo);
+							includeNameInfo.IncludedByNames.Add(nameInfo);
 						}
 					}
 				}
 			}
 		}
 
-		void ScanDependencies(CppIncludeFileInfo FileInfo, HashSet<CppIncludeFileInfo> Files, ThreadPoolWorkQueue Queue)
+		void ScanDependencies(CppIncludeFileInfo fileInfo, HashSet<CppIncludeFileInfo> files, ThreadPoolWorkQueue queue)
 		{
-			if (!FileInfo.File.Exists)
+			if (!fileInfo.File.Exists)
 			{
 				return;
 			}
 			// Update names for this file
-			if (FileInfo.IncludedNames == null || FileInfo.File.LastWriteTimeUtc != FileInfo.LastWriteTimeUtc)
+			if (fileInfo.IncludedNames == null || fileInfo.File.LastWriteTimeUtc != fileInfo.LastWriteTimeUtc)
 			{
-				byte[] Data = FileReference.ReadAllBytes(FileInfo.File.Location);
+				byte[] data = FileReference.ReadAllBytes(fileInfo.File.Location);
 
-				List<string> Names = [];
-				FindIncludes(Data, Names);
+				List<string> names = [];
+				FindIncludes(data, names);
 
-				lock (NameToInfo)
+				lock (_nameToInfo)
 				{
-					FileInfo.IncludedNames = Names.ConvertAll(x => FindOrAddNameInfo(x));
-					FileInfo.LastWriteTimeUtc = FileInfo.File.LastWriteTimeUtc;
+					fileInfo.IncludedNames = names.ConvertAll(x => FindOrAddNameInfo(x));
+					fileInfo.LastWriteTimeUtc = fileInfo.File.LastWriteTimeUtc;
 				}
 			}
 
 			// Update all the files that 
-			lock (Files)
+			lock (files)
 			{
-				foreach (CppIncludeFileInfo IncludedFile in FileInfo.IncludedNames.SelectMany(x => x.Files))
+				foreach (CppIncludeFileInfo includedFile in fileInfo.IncludedNames.SelectMany(x => x.Files))
 				{
-					if (Files.Add(IncludedFile))
+					if (files.Add(includedFile))
 					{
-						Queue.Enqueue(() => ScanDependencies(IncludedFile, Files, Queue));
+						queue.Enqueue(() => ScanDependencies(includedFile, files, queue));
 					}
 				}
 			}
 		}
 
-		static void ScanRootDir(DirectoryItem DirItem, ConcurrentBag<FileItem> FileItems, ThreadPoolWorkQueue Queue)
+		static void ScanRootDir(DirectoryItem dirItem, ConcurrentBag<FileItem> fileItems, ThreadPoolWorkQueue queue)
 		{
-			foreach (DirectoryReference ExtensionDir in Unreal.GetExtensionDirs(DirItem.Location))
+			foreach (DirectoryReference extensionDir in Unreal.GetExtensionDirs(dirItem.Location))
 			{
-				DirectoryItem ExtensionDirItem = DirectoryItem.GetItemByDirectoryReference(ExtensionDir);
+				DirectoryItem extensionDirItem = DirectoryItem.GetItemByDirectoryReference(extensionDir);
 
-				DirectoryItem PluginsDirItem = DirectoryItem.Combine(ExtensionDirItem, "Plugins");
-				if (PluginsDirItem.Exists)
+				DirectoryItem pluginsDirItem = DirectoryItem.Combine(extensionDirItem, "Plugins");
+				if (pluginsDirItem.Exists)
 				{
-					Queue.Enqueue(() => ScanPluginDir(PluginsDirItem, FileItems, Queue));
+					queue.Enqueue(() => ScanPluginDir(pluginsDirItem, fileItems, queue));
 				}
 
-				DirectoryItem SourceDirItem = DirectoryItem.Combine(ExtensionDirItem, "Source");
-				if (SourceDirItem.Exists)
+				DirectoryItem sourceDirItem = DirectoryItem.Combine(extensionDirItem, "Source");
+				if (sourceDirItem.Exists)
 				{
-					Queue.Enqueue(() => ScanSourceDir(SourceDirItem, FileItems, Queue));
+					queue.Enqueue(() => ScanSourceDir(sourceDirItem, fileItems, queue));
 				}
 			}
 		}
 
-		static void ScanPluginDir(DirectoryItem DirItem, ConcurrentBag<FileItem> FileItems, ThreadPoolWorkQueue Queue)
+		static void ScanPluginDir(DirectoryItem dirItem, ConcurrentBag<FileItem> fileItems, ThreadPoolWorkQueue queue)
 		{
-			if (DirItem.EnumerateFiles().Any(x => x.HasExtension(".uplugin")))
+			if (dirItem.EnumerateFiles().Any(x => x.HasExtension(".uplugin")))
 			{
-				DirectoryItem SourceDirItem = DirectoryItem.Combine(DirItem, "Source");
-				if (SourceDirItem.Exists)
+				DirectoryItem sourceDirItem = DirectoryItem.Combine(dirItem, "Source");
+				if (sourceDirItem.Exists)
 				{
-					Queue.Enqueue(() => ScanSourceDir(SourceDirItem, FileItems, Queue));
+					queue.Enqueue(() => ScanSourceDir(sourceDirItem, fileItems, queue));
 				}
 			}
 			else
 			{
-				foreach (DirectoryItem SubDirItem in DirItem.EnumerateDirectories())
+				foreach (DirectoryItem subDirItem in dirItem.EnumerateDirectories())
 				{
-					Queue.Enqueue(() => ScanPluginDir(SubDirItem, FileItems, Queue));
+					queue.Enqueue(() => ScanPluginDir(subDirItem, fileItems, queue));
 				}
 			}
 		}
 
-		static void ScanSourceDir(DirectoryItem DirItem, ConcurrentBag<FileItem> FileItems, ThreadPoolWorkQueue Queue)
+		static void ScanSourceDir(DirectoryItem dirItem, ConcurrentBag<FileItem> fileItems, ThreadPoolWorkQueue queue)
 		{
-			foreach (DirectoryItem SubDirItem in DirItem.EnumerateDirectories())
+			foreach (DirectoryItem subDirItem in dirItem.EnumerateDirectories())
 			{
-				Queue.Enqueue(() => ScanSourceDir(SubDirItem, FileItems, Queue));
+				queue.Enqueue(() => ScanSourceDir(subDirItem, fileItems, queue));
 			}
-			foreach (FileItem FileItem in DirItem.EnumerateFiles().Where(x => SourceOrHeaderFileRegex.IsMatch(x.Name)))
+			foreach (FileItem fileItem in dirItem.EnumerateFiles().Where(x => s_sourceOrHeaderFileRegex.IsMatch(x.Name)))
 			{
-				FileItems.Add(FileItem);
+				fileItems.Add(fileItem);
 			}
 		}
 
-		CppIncludeNameInfo FindOrAddNameInfo(string Name)
+		CppIncludeNameInfo FindOrAddNameInfo(string name)
 		{
-			CppIncludeNameInfo? NameInfo;
-			if (!NameToInfo.TryGetValue(Name, out NameInfo))
+			CppIncludeNameInfo? nameInfo;
+			if (!_nameToInfo.TryGetValue(name, out nameInfo))
 			{
-				NameInfo = new CppIncludeNameInfo(Name);
-				NameToInfo.Add(Name, NameInfo);
+				nameInfo = new CppIncludeNameInfo(name);
+				_nameToInfo.Add(name, nameInfo);
 			}
-			return NameInfo;
+			return nameInfo;
 		}
 
 		const string IncludeText = "include";
-		static readonly ReadOnlyMemory<byte> IncludeBytes = Encoding.UTF8.GetBytes(IncludeText);
-		static readonly sbyte[] SkipTable = CreateSkipTable();
+		static readonly ReadOnlyMemory<byte> s_includeBytes = Encoding.UTF8.GetBytes(IncludeText);
+		static readonly sbyte[] s_skipTable = CreateSkipTable();
 
 		static sbyte[] CreateSkipTable()
 		{
-			sbyte[] Table = new sbyte[256];
-			for (int Idx = 0; Idx < 256; Idx++)
+			sbyte[] table = new sbyte[256];
+			for (int idx = 0; idx < 256; idx++)
 			{
-				Table[Idx] = (sbyte)IncludeText.Length;
+				table[idx] = (sbyte)IncludeText.Length;
 			}
-			for (int Idx = IncludeText.Length - 1; Idx >= 0; Idx--)
+			for (int idx = IncludeText.Length - 1; idx >= 0; idx--)
 			{
-				Table[IncludeText[Idx]] = (sbyte)-Idx;
+				table[IncludeText[idx]] = (sbyte)-idx;
 			}
-			return Table;
+			return table;
 		}
 
-		static void FindIncludes(ReadOnlySpan<byte> Span, List<string> Names)
+		static void FindIncludes(ReadOnlySpan<byte> span, List<string> names)
 		{
-			ReadOnlySpan<byte> IncludeSpan = IncludeBytes.Span;
+			ReadOnlySpan<byte> includeSpan = s_includeBytes.Span;
 
-			int Idx = IncludeText.Length;
-			while (Idx < Span.Length)
+			int idx = IncludeText.Length;
+			while (idx < span.Length)
 			{
-				int Skip = SkipTable[Span[Idx]];
-				Idx += Skip;
+				int skip = s_skipTable[span[idx]];
+				idx += skip;
 
-				if (Skip > 0)
+				if (skip > 0)
 				{
 					continue;
 				}
 
-				byte[]? Name = ParseIncludeName(Span, Idx);
-				if (Name != null)
+				byte[]? name = ParseIncludeName(span, idx);
+				if (name != null)
 				{
-					Names.Add(Encoding.UTF8.GetString(Name));
+					names.Add(Encoding.UTF8.GetString(name));
 				}
 
-				Idx += IncludeSpan.Length;
+				idx += includeSpan.Length;
 			}
 		}
 
-		static byte[]? ParseIncludeName(ReadOnlySpan<byte> Span, int Idx)
+		static byte[]? ParseIncludeName(ReadOnlySpan<byte> span, int idx)
 		{
-			ReadOnlySpan<byte> IncludeSpan = IncludeBytes.Span;
-			if (!Span.Slice(Idx).StartsWith(IncludeSpan))
+			ReadOnlySpan<byte> includeSpan = s_includeBytes.Span;
+			if (!span.Slice(idx).StartsWith(includeSpan))
 			{
 				return null;
 			}
 
 			// Check it's an include directive
-			int MinIdx = Idx;
+			int minIdx = idx;
 			for (; ; )
 			{
-				byte Char = Span[--MinIdx];
+				byte Char = span[--minIdx];
 				if (Char == '#')
 				{
 					break;
@@ -358,14 +358,14 @@ namespace UnrealBuildTool
 				{
 					return null;
 				}
-				if (MinIdx == 1)
+				if (minIdx == 1)
 				{
 					return null;
 				}
 			}
-			for (; MinIdx > 0;)
+			for (; minIdx > 0;)
 			{
-				byte Char = Span[--MinIdx];
+				byte Char = span[--minIdx];
 				if (Char == '\n')
 				{
 					break;
@@ -377,14 +377,14 @@ namespace UnrealBuildTool
 			}
 
 			// Scan to the start of the filename
-			int MinNameIdx = Idx + IncludeSpan.Length;
-			if (MinNameIdx + 1 >= Span.Length)
+			int minNameIdx = idx + includeSpan.Length;
+			if (minNameIdx + 1 >= span.Length)
 			{
 				return null;
 			}
 			for (; ; )
 			{
-				byte Char = Span[MinNameIdx++];
+				byte Char = span[minNameIdx++];
 				if (Char == '\"' || Char == '<')
 				{
 					break;
@@ -393,35 +393,35 @@ namespace UnrealBuildTool
 				{
 					return null;
 				}
-				if (MinNameIdx + 1 >= Span.Length)
+				if (minNameIdx + 1 >= span.Length)
 				{
 					return null;
 				}
 			}
 
 			// Scan to the end of the included file. Update MinNameIndex to the start of the filename.
-			int MaxNameIdx = MinNameIdx;
-			for (; ; MaxNameIdx++)
+			int maxNameIdx = minNameIdx;
+			for (; ; maxNameIdx++)
 			{
-				byte Char = Span[MaxNameIdx];
+				byte Char = span[maxNameIdx];
 				if (Char == '\"' || Char == '>')
 				{
 					break;
 				}
 				if (Char == '/' || Char == '\\')
 				{
-					MinNameIdx = MaxNameIdx + 1;
+					minNameIdx = maxNameIdx + 1;
 				}
-				if (MaxNameIdx + 1 >= Span.Length)
+				if (maxNameIdx + 1 >= span.Length)
 				{
 					return null;
 				}
 			}
 
 			// Normalize the filename
-			byte[] Name = new byte[MaxNameIdx - MinNameIdx];
-			Span.Slice(MinNameIdx, MaxNameIdx - MinNameIdx).CopyTo(Name);
-			return Name;
+			byte[] name = new byte[maxNameIdx - minNameIdx];
+			span.Slice(minNameIdx, maxNameIdx - minNameIdx).CopyTo(name);
+			return name;
 		}
 	}
 }

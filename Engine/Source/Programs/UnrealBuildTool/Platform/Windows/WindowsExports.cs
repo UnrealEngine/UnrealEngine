@@ -69,27 +69,27 @@ namespace UnrealBuildTool
 		[SupportedOSPlatform("windows")]
 		public static List<KeyValuePair<string, DirectoryReference>> GetWindowsSdkDirs()
 		{
-			List<KeyValuePair<string, DirectoryReference>> WindowsSdkDirs = [];
+			List<KeyValuePair<string, DirectoryReference>> windowsSdkDirs = [];
 
 			// Add the default directory first
-			VersionNumber? Version;
-			DirectoryReference? DefaultWindowsSdkDir;
-			if (WindowsPlatform.TryGetWindowsSdkDir(null, Log.Logger, out Version, out DefaultWindowsSdkDir))
+			VersionNumber? version;
+			DirectoryReference? defaultWindowsSdkDir;
+			if (WindowsPlatform.TryGetWindowsSdkDir(null, Log.Logger, out version, out defaultWindowsSdkDir))
 			{
-				WindowsSdkDirs.Add(new KeyValuePair<string, DirectoryReference>(Version.ToString(), DefaultWindowsSdkDir));
+				windowsSdkDirs.Add(new KeyValuePair<string, DirectoryReference>(version.ToString(), defaultWindowsSdkDir));
 			}
 
 			// Add all the other directories sorted in reverse order
-			IReadOnlyDictionary<VersionNumber, DirectoryReference> WindowsSdkDirPairs = MicrosoftPlatformSDK.FindWindowsSdkDirs(Log.Logger);
-			foreach (KeyValuePair<VersionNumber, DirectoryReference> Pair in WindowsSdkDirPairs.OrderByDescending(x => x.Key))
+			IReadOnlyDictionary<VersionNumber, DirectoryReference> windowsSdkDirPairs = MicrosoftPlatformSDK.FindWindowsSdkDirs(Log.Logger);
+			foreach (KeyValuePair<VersionNumber, DirectoryReference> pair in windowsSdkDirPairs.OrderByDescending(x => x.Key))
 			{
-				if (!WindowsSdkDirs.Any(x => x.Value == Pair.Value))
+				if (!windowsSdkDirs.Any(x => x.Value == pair.Value))
 				{
-					WindowsSdkDirs.Add(new KeyValuePair<string, DirectoryReference>(Pair.Key.ToString(), Pair.Value));
+					windowsSdkDirs.Add(new KeyValuePair<string, DirectoryReference>(pair.Key.ToString(), pair.Value));
 				}
 			}
 
-			return WindowsSdkDirs;
+			return windowsSdkDirs;
 		}
 
 		/// <summary>

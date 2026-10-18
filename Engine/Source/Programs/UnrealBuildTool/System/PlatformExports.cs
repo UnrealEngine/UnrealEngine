@@ -37,8 +37,8 @@ namespace UnrealBuildTool
 		/// <returns>True if the project uses the default build configuration</returns>
 		public static bool HasDefaultBuildConfig(FileReference ProjectFile, UnrealTargetPlatform Platform)
 		{
-			UEBuildPlatform.TryGetBuildPlatform(Platform, out UEBuildPlatform? BuildPlat);
-			return (BuildPlat == null) || BuildPlat.HasDefaultBuildConfig(Platform, ProjectFile.Directory);
+			UEBuildPlatform.TryGetBuildPlatform(Platform, out UEBuildPlatform? buildPlat);
+			return (buildPlat == null) || buildPlat.HasDefaultBuildConfig(Platform, ProjectFile.Directory);
 		}
 
 		/// <summary>
@@ -49,8 +49,8 @@ namespace UnrealBuildTool
 		/// <returns>True if the project requires a build for the platform</returns>
 		public static bool RequiresBuild(FileReference ProjectFile, UnrealTargetPlatform Platform)
 		{
-			UEBuildPlatform.TryGetBuildPlatform(Platform, out UEBuildPlatform? BuildPlat);
-			return BuildPlat?.RequiresBuild(Platform, ProjectFile.Directory) == true;
+			UEBuildPlatform.TryGetBuildPlatform(Platform, out UEBuildPlatform? buildPlat);
+			return buildPlat?.RequiresBuild(Platform, ProjectFile.Directory) == true;
 		}
 
 		/// <summary>
@@ -69,8 +69,8 @@ namespace UnrealBuildTool
 		/// <returns>All platform folder names</returns>
 		public static string[] GetIncludedFolderNames(UnrealTargetPlatform Platform)
 		{
-			UEBuildPlatform BuildPlatform = UEBuildPlatform.GetBuildPlatform(Platform);
-			return [.. BuildPlatform.GetIncludedFolderNames()];
+			UEBuildPlatform buildPlatform = UEBuildPlatform.GetBuildPlatform(Platform);
+			return [.. buildPlatform.GetIncludedFolderNames()];
 		}
 
 		/// <summary>
@@ -80,8 +80,8 @@ namespace UnrealBuildTool
 		/// <returns>Array of folder names</returns>
 		public static string[] GetExcludedFolderNames(UnrealTargetPlatform Platform)
 		{
-			UEBuildPlatform BuildPlatform = UEBuildPlatform.GetBuildPlatform(Platform);
-			return [.. BuildPlatform.GetExcludedFolderNames()];
+			UEBuildPlatform buildPlatform = UEBuildPlatform.GetBuildPlatform(Platform);
+			return [.. buildPlatform.GetExcludedFolderNames()];
 		}
 
 		/// <summary>

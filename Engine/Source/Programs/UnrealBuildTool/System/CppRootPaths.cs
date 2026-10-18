@@ -52,83 +52,83 @@ namespace UnrealBuildTool
 	/// </summary>
 	class CppRootPaths : IEnumerable<(uint id, DirectoryReference vfs, DirectoryReference local)>
 	{
-		private static readonly DirectoryReference _vfsRootPath = new(OperatingSystem.IsWindows() ? "Z:/UEVFS" : "/UEVFS");
+		private static readonly DirectoryReference s_vfsRootPath = new(OperatingSystem.IsWindows() ? "Z:/UEVFS" : "/UEVFS");
 
 		/// <summary>
 		/// Default constructor
 		/// </summary>
 		public CppRootPaths()
 		{
-			_lookup = [];
-			_extras = [];
-			_folderNames = [];
+			Lookup = [];
+			Extras = [];
+			FolderNames = [];
 		}
 
 		/// <summary>
 		/// Archive reader constructor
 		/// </summary>
-		public CppRootPaths(BinaryArchiveReader Reader)
+		public CppRootPaths(BinaryArchiveReader reader)
 		{
 			{
-				int count = Reader.ReadInt();
-				_folderNames = [];
+				int count = reader.ReadInt();
+				FolderNames = [];
 				for (int idx = 0; idx < count; idx++)
 				{
-					CppRootPathFolder folder = (CppRootPathFolder)Reader.ReadInt();
-					string name = Reader.ReadString()!;
-					_folderNames[folder] = name;
+					CppRootPathFolder folder = (CppRootPathFolder)reader.ReadInt();
+					string name = reader.ReadString()!;
+					FolderNames[folder] = name;
 				}
 			}
 			{
-				int count = Reader.ReadInt();
-				_lookup = [];
+				int count = reader.ReadInt();
+				Lookup = [];
 				for (int idx = 0; idx < count; idx++)
 				{
-					CppRootPathFolder folder = (CppRootPathFolder)Reader.ReadInt();
-					DirectoryReference local = Reader.ReadCompactDirectoryReference();
-					_lookup.Add((folder, (AsVfsPath(folder), local)));
+					CppRootPathFolder folder = (CppRootPathFolder)reader.ReadInt();
+					DirectoryReference local = reader.ReadCompactDirectoryReference();
+					Lookup.Add((folder, (AsVfsPath(folder), local)));
 				}
-				_lookup.Sort(static (a, b) => a.root.CompareTo(b.root));
+				Lookup.Sort(static (a, b) => a.root.CompareTo(b.root));
 			}
 			{
-				int count = Reader.ReadInt();
-				_extras = [];
+				int count = reader.ReadInt();
+				Extras = [];
 				for (int idx = 0; idx < count; idx++)
 				{
-					string id = Reader.ReadString()!;
-					DirectoryReference vfs = DirectoryReference.Combine(_vfsRootPath, id);
-					DirectoryReference local = Reader.ReadCompactDirectoryReference();
-					_extras.Add(id, (vfs, local));
+					string id = reader.ReadString()!;
+					DirectoryReference vfs = DirectoryReference.Combine(s_vfsRootPath, id);
+					DirectoryReference local = reader.ReadCompactDirectoryReference();
+					Extras.Add(id, (vfs, local));
 				}
 			}
 
-			bUseVfs = Reader.ReadBool();
+			bUseVfs = reader.ReadBool();
 		}
 
 		/// <summary>
 		/// Copy constructor
 		/// </summary>
-		public CppRootPaths(CppRootPaths Other)
+		public CppRootPaths(CppRootPaths other)
 		{
-			_lookup = [.. Other._lookup];
-			_extras = new(Other._extras);
-			_folderNames = new(Other._folderNames);
-			bUseVfs = Other.bUseVfs;
+			Lookup = [.. other.Lookup];
+			Extras = new(other.Extras);
+			FolderNames = new(other.FolderNames);
+			bUseVfs = other.bUseVfs;
 		}
 
 		/// <summary>
 		/// Write root paths to archive
 		/// </summary>
-		public void Write(BinaryArchiveWriter Writer)
+		public void Write(BinaryArchiveWriter writer)
 		{
-			Writer.WriteDictionary(_folderNames, Key => Writer.WriteInt((int)Key), Value => Writer.WriteString(Value));
-			Writer.WriteList(_lookup, item =>
+			writer.WriteDictionary(FolderNames, key => writer.WriteInt((int)key), value => writer.WriteString(value));
+			writer.WriteList(Lookup, item =>
 			{
-				Writer.WriteInt((int)item.root);
-				Writer.WriteCompactDirectoryReference(item.Item2.local);
+				writer.WriteInt((int)item.root);
+				writer.WriteCompactDirectoryReference(item.Item2.local);
 			});
-			Writer.WriteDictionary(_extras, Key => Writer.WriteString(Key), Value => Writer.WriteCompactDirectoryReference(Value.local));
-			Writer.WriteBool(bUseVfs);
+			writer.WriteDictionary(Extras, key => writer.WriteString(key), value => writer.WriteCompactDirectoryReference(value.local));
+			writer.WriteBool(bUseVfs);
 		}
 
 		/// <summary>
@@ -146,16 +146,16 @@ namespace UnrealBuildTool
 						AddFolderName(CppRootPathFolder.Project, value.GetDirectoryName());
 					}
 				}
-				for (int i = 0; i != _lookup.Count; ++i)
+				for (int i = 0; i != Lookup.Count; ++i)
 				{
-					if (_lookup[i].root == key)
+					if (Lookup[i].root == key)
 					{
-						_lookup[i] = (key, (AsVfsPath(key), value));
+						Lookup[i] = (key, (AsVfsPath(key), value));
 						return;
 					}
 				}
-				_lookup.Add((key, (AsVfsPath(key), value)));
-				_lookup.Sort(static (a, b) => a.root.CompareTo(b.root));
+				Lookup.Add((key, (AsVfsPath(key), value)));
+				Lookup.Sort(static (a, b) => a.root.CompareTo(b.root));
 			}
 		}
 
@@ -164,13 +164,13 @@ namespace UnrealBuildTool
 		/// </summary>
 		public IEnumerator<(uint id, DirectoryReference vfs, DirectoryReference local)> GetEnumerator()
 		{
-			foreach ((CppRootPathFolder root, (DirectoryReference vfs, DirectoryReference local)) in _lookup)
+			foreach ((CppRootPathFolder root, (DirectoryReference vfs, DirectoryReference local)) in Lookup)
 			{
 				yield return ((uint)root, vfs, local);
 			}
 
 			uint index = (uint)CppRootPathFolder.Count; // Max of CppRootPathFolder
-			foreach (KeyValuePair<string, (DirectoryReference vfs, DirectoryReference local)> kv in _extras)
+			foreach (KeyValuePair<string, (DirectoryReference vfs, DirectoryReference local)> kv in Extras)
 			{
 				yield return (index++, kv.Value.vfs, kv.Value.local);
 			}
@@ -182,7 +182,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
 		{
-			return _lookup.GetEnumerator();
+			return Lookup.GetEnumerator();
 		}
 
 		/// <summary>
@@ -203,7 +203,7 @@ namespace UnrealBuildTool
 
 			string id = extra.Value.id;
 
-			if (_extras.TryGetValue(id, out (DirectoryReference vfs, DirectoryReference local) root))
+			if (Extras.TryGetValue(id, out (DirectoryReference vfs, DirectoryReference local) root))
 			{
 				if (root.local != path)
 				{
@@ -212,8 +212,8 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				DirectoryReference vfs = DirectoryReference.Combine(_vfsRootPath, id);
-				_extras[id] = (vfs, path);
+				DirectoryReference vfs = DirectoryReference.Combine(s_vfsRootPath, id);
+				Extras[id] = (vfs, path);
 			}
 		}
 
@@ -223,25 +223,25 @@ namespace UnrealBuildTool
 		/// <param name="other">The paths to merge from</param>
 		public void Merge(CppRootPaths other)
 		{
-			foreach ((CppRootPathFolder root, (DirectoryReference vfs, DirectoryReference local)) otherEntry in other._lookup)
+			foreach ((CppRootPathFolder root, (DirectoryReference vfs, DirectoryReference local)) otherEntry in other.Lookup)
 			{
 				bool found = false;
-				foreach ((CppRootPathFolder root, (DirectoryReference vfs, DirectoryReference local)) in _lookup)
+				foreach ((CppRootPathFolder root, (DirectoryReference vfs, DirectoryReference local)) in Lookup)
 				{
 					found |= root == otherEntry.root;
 				}
 				if (!found)
 				{
-					_lookup.Add(otherEntry);
+					Lookup.Add(otherEntry);
 				}
 			}
-			_lookup.Sort(static (a, b) => a.root.CompareTo(b.root));
+			Lookup.Sort(static (a, b) => a.root.CompareTo(b.root));
 
-			foreach (KeyValuePair<string, (DirectoryReference vfs, DirectoryReference local)> extra in other._extras.Where(x => !_extras.ContainsKey(x.Key)))
+			foreach (KeyValuePair<string, (DirectoryReference vfs, DirectoryReference local)> extra in other.Extras.Where(x => !Extras.ContainsKey(x.Key)))
 			{
 				AddExtraPath((extra.Key, extra.Value.local.FullName));
 			}
-			foreach (KeyValuePair<CppRootPathFolder, string> name in other._folderNames.Where(x => !_folderNames.ContainsKey(x.Key)))
+			foreach (KeyValuePair<CppRootPathFolder, string> name in other.FolderNames.Where(x => !FolderNames.ContainsKey(x.Key)))
 			{
 				AddFolderName(name.Key, name.Value);
 			}
@@ -280,7 +280,7 @@ namespace UnrealBuildTool
 				return false;
 			}
 
-			foreach ((CppRootPathFolder root, (DirectoryReference vfs, DirectoryReference local)) in _lookup)
+			foreach ((CppRootPathFolder root, (DirectoryReference vfs, DirectoryReference local)) in Lookup)
 			{
 				if (InternalGet(vfs, local, out vfsPath))
 				{
@@ -288,7 +288,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			foreach ((DirectoryReference vfs, DirectoryReference local) in _extras.Values)
+			foreach ((DirectoryReference vfs, DirectoryReference local) in Extras.Values)
 			{
 				if (InternalGet(vfs, local, out vfsPath))
 				{
@@ -309,7 +309,7 @@ namespace UnrealBuildTool
 				return reference;
 			}
 
-			foreach ((_, (DirectoryReference vfs, DirectoryReference local)) in _lookup)
+			foreach ((_, (DirectoryReference vfs, DirectoryReference local)) in Lookup)
 			{
 				if (reference.IsUnderDirectory(vfs))
 				{
@@ -317,7 +317,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			foreach ((DirectoryReference vfs, DirectoryReference local) in _extras.Values)
+			foreach ((DirectoryReference vfs, DirectoryReference local) in Extras.Values)
 			{
 				if (reference.IsUnderDirectory(vfs))
 				{
@@ -340,15 +340,15 @@ namespace UnrealBuildTool
 					DirectoryReference local = new(item.GetStringField("Path"));
 					if (item.TryGetEnumField("Root", out CppRootPathFolder folder))
 					{
-						_lookup.Add((folder, (AsVfsPath(folder), local)));
+						Lookup.Add((folder, (AsVfsPath(folder), local)));
 
 						if (item.TryGetStringField("Root", out string? folderName))
 						{
-							_folderNames.Add(folder, folderName);
+							FolderNames.Add(folder, folderName);
 						}
 					}
 				}
-				_lookup.Sort(static (a, b) => a.root.CompareTo(b.root));
+				Lookup.Sort(static (a, b) => a.root.CompareTo(b.root));
 			}
 
 			if (Object.TryGetObjectArrayField("Extras", out JsonObject[]? extraItems))
@@ -357,7 +357,7 @@ namespace UnrealBuildTool
 				{
 					string id = item.GetStringField("Id");
 					DirectoryReference local = new(item.GetStringField("Path"));
-					_extras.Add(id, (AsVfsPath(id), local));
+					Extras.Add(id, (AsVfsPath(id), local));
 				}
 			}
 
@@ -372,15 +372,15 @@ namespace UnrealBuildTool
 		/// </summary>
 		public void Write(JsonWriter writer)
 		{
-			if (_lookup.Count > 0)
+			if (Lookup.Count > 0)
 			{
 				writer.WriteArrayStart("Lookup");
-				foreach ((CppRootPathFolder root, (_, DirectoryReference local)) in _lookup)
+				foreach ((CppRootPathFolder root, (_, DirectoryReference local)) in Lookup)
 				{
 					writer.WriteObjectStart();
 					writer.WriteEnumValue("Root", root);
 					writer.WriteValue("Path", local.FullName);
-					if (!_folderNames.TryGetValue(root, out string? folderName))
+					if (!FolderNames.TryGetValue(root, out string? folderName))
 					{
 						writer.WriteValue("Name", folderName);
 					}
@@ -389,10 +389,10 @@ namespace UnrealBuildTool
 				writer.WriteArrayEnd();
 			}
 
-			if (_extras.Any())
+			if (Extras.Any())
 			{
 				writer.WriteArrayStart("Extras");
-				foreach (KeyValuePair<string, (DirectoryReference vfs, DirectoryReference local)> item in _extras)
+				foreach (KeyValuePair<string, (DirectoryReference vfs, DirectoryReference local)> item in Extras)
 				{
 					writer.WriteObjectStart();
 					writer.WriteValue("Id", item.Key);
@@ -402,10 +402,10 @@ namespace UnrealBuildTool
 				writer.WriteArrayEnd();
 			}
 
-			if (_folderNames.Any())
+			if (FolderNames.Any())
 			{
 				writer.WriteArrayStart("Names");
-				foreach (KeyValuePair<CppRootPathFolder, string> item in _folderNames)
+				foreach (KeyValuePair<CppRootPathFolder, string> item in FolderNames)
 				{
 					writer.WriteObjectStart();
 					writer.WriteEnumValue("Root", item.Key);
@@ -425,23 +425,23 @@ namespace UnrealBuildTool
 		/// <param name="name">The new string name</param>
 		public void AddFolderName(CppRootPathFolder folder, string name)
 		{
-			_folderNames[folder] = name;
+			FolderNames[folder] = name;
 		}
 
 		private DirectoryReference AsVfsPath(CppRootPathFolder folder)
 		{
 			string? folderName;
-			if (!_folderNames.TryGetValue(folder, out folderName))
+			if (!FolderNames.TryGetValue(folder, out folderName))
 			{
 				folderName = folder.ToString();
 			}
-			return DirectoryReference.Combine(_vfsRootPath, folderName);
+			return DirectoryReference.Combine(s_vfsRootPath, folderName);
 		}
-		private static DirectoryReference AsVfsPath(string id) => DirectoryReference.Combine(_vfsRootPath, id);
+		private static DirectoryReference AsVfsPath(string id) => DirectoryReference.Combine(s_vfsRootPath, id);
 
-		private Dictionary<CppRootPathFolder, string> _folderNames { get; }
-		private List<(CppRootPathFolder root, (DirectoryReference vfs, DirectoryReference local))> _lookup { get; } // We want this to be a list for perf reasons
-		private SortedDictionary<string, (DirectoryReference vfs, DirectoryReference local)> _extras { get; }
+		private Dictionary<CppRootPathFolder, string> FolderNames { get; }
+		private List<(CppRootPathFolder root, (DirectoryReference vfs, DirectoryReference local))> Lookup { get; } // We want this to be a list for perf reasons
+		private SortedDictionary<string, (DirectoryReference vfs, DirectoryReference local)> Extras { get; }
 
 		/// <summary>
 		/// Set to true to make sure all created paths are using virtual path

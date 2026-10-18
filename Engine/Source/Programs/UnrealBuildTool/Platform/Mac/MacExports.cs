@@ -19,12 +19,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Cached result for AppleArch check
 		/// </summary>
-		private static bool? IsRunningOnAppleArchitectureVar;
+		private static bool? s_isRunningOnAppleArchitectureVar;
 
 		/// <summary>
 		/// Cached result for Rosetta check
 		/// </summary>
-		private static bool? IsRunningUnderRosettaVar;
+		private static bool? s_isRunningUnderRosettaVar;
 
 		/// <summary>
 		/// Returns true if we're running under Rosetta 
@@ -34,13 +34,13 @@ namespace UnrealBuildTool
 		{
 			get
 			{
-				if (!IsRunningUnderRosettaVar.HasValue)
+				if (!s_isRunningUnderRosettaVar.HasValue)
 				{
-					string TranslatedOutput = Utils.RunLocalProcessAndReturnStdOut("/usr/sbin/sysctl", "sysctl", null);
-					IsRunningUnderRosettaVar = TranslatedOutput.Contains("sysctl.proc_translated: 1", StringComparison.Ordinal);
+					string translatedOutput = Utils.RunLocalProcessAndReturnStdOut("/usr/sbin/sysctl", "sysctl", null);
+					s_isRunningUnderRosettaVar = translatedOutput.Contains("sysctl.proc_translated: 1", StringComparison.Ordinal);
 				}
 
-				return IsRunningUnderRosettaVar.Value;
+				return s_isRunningUnderRosettaVar.Value;
 			}
 		}
 
@@ -52,14 +52,14 @@ namespace UnrealBuildTool
 		{
 			get
 			{
-				if (!IsRunningOnAppleArchitectureVar.HasValue)
+				if (!s_isRunningOnAppleArchitectureVar.HasValue)
 				{
 					// On an m1 mac this appears to be where the brand is.
-					string BrandOutput = Utils.RunLocalProcessAndReturnStdOut("/usr/sbin/sysctl", "-n machdep.cpu.brand_string", null);
-					IsRunningOnAppleArchitectureVar = BrandOutput.Contains("Apple", StringComparison.Ordinal) || IsRunningUnderRosetta;
+					string brandOutput = Utils.RunLocalProcessAndReturnStdOut("/usr/sbin/sysctl", "-n machdep.cpu.brand_string", null);
+					s_isRunningOnAppleArchitectureVar = brandOutput.Contains("Apple", StringComparison.Ordinal) || IsRunningUnderRosetta;
 				}
 
-				return IsRunningOnAppleArchitectureVar.Value;
+				return s_isRunningOnAppleArchitectureVar.Value;
 			}
 		}
 
@@ -71,8 +71,8 @@ namespace UnrealBuildTool
 		/// <param name="Logger"></param>
 		public static void StripSymbols(FileReference SourceFile, FileReference TargetFile, ILogger Logger)
 		{
-			MacToolChain ToolChain = new(null, ClangToolChainOptions.None, Logger);
-			ToolChain.StripSymbols(SourceFile, TargetFile);
+			MacToolChain toolChain = new(null, ClangToolChainOptions.None, Logger);
+			toolChain.StripSymbols(SourceFile, TargetFile);
 		}
 	}
 }

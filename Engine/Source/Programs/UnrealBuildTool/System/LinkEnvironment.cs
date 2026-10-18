@@ -356,109 +356,109 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Default constructor.
 		/// </summary>
-		public LinkEnvironment(UnrealTargetPlatform Platform, CppConfiguration Configuration, UnrealArchitectures Architectures)
+		public LinkEnvironment(UnrealTargetPlatform platform, CppConfiguration configuration, UnrealArchitectures architectures)
 		{
-			this.Platform = Platform;
-			this.Configuration = Configuration;
-			this.Architectures = new(Architectures);
+			Platform = platform;
+			Configuration = configuration;
+			Architectures = new(architectures);
 			RootPaths = new();
 		}
 
 		/// <summary>
 		/// Copy constructor.
 		/// </summary>
-		public LinkEnvironment(LinkEnvironment Other)
+		public LinkEnvironment(LinkEnvironment other)
 		{
-			Platform = Other.Platform;
-			Configuration = Other.Configuration;
-			Architectures = Other.Architectures;
-			LinkType = Other.LinkType;
-			RootPaths = new(Other.RootPaths);
-			BundleDirectory = Other.BundleDirectory;
-			OutputDirectory = Other.OutputDirectory;
-			IntermediateDirectory = Other.IntermediateDirectory;
-			LocalShadowDirectory = Other.LocalShadowDirectory;
-			OutputFilePaths = [.. Other.OutputFilePaths];
-			RuntimeDependencies.AddRange(Other.RuntimeDependencies);
-			Libraries.AddRange(Other.Libraries);
-			SystemLibraries.AddRange(Other.SystemLibraries);
-			SystemLibraryPaths.AddRange(Other.SystemLibraryPaths);
-			ExcludedLibraries.AddRange(Other.ExcludedLibraries);
-			RuntimeLibraryPaths.AddRange(Other.RuntimeLibraryPaths);
-			RuntimeDependencies.AddRange(Other.RuntimeDependencies);
-			Frameworks.AddRange(Other.Frameworks);
-			AdditionalFrameworks.AddRange(Other.AdditionalFrameworks);
-			WeakFrameworks.AddRange(Other.WeakFrameworks);
-			AdditionalBundleResources.AddRange(Other.AdditionalBundleResources);
-			DelayLoadDLLs.AddRange(Other.DelayLoadDLLs);
-			AdditionalArguments = Other.AdditionalArguments;
-			bCreateDebugInfo = Other.bCreateDebugInfo;
-			bGenerateRuntimeSymbolFiles = Other.bGenerateRuntimeSymbolFiles;
-			bIsBuildingLibrary = Other.bIsBuildingLibrary;
-			bDisableSymbolCache = Other.bDisableSymbolCache;
-			bIsBuildingDLL = Other.bIsBuildingDLL;
-			LinkType = Other.LinkType;
-			bUseStaticCRT = Other.bUseStaticCRT;
-			bUseDebugCRT = Other.bUseDebugCRT;
-			bIsBuildingConsoleApplication = Other.bIsBuildingConsoleApplication;
-			WindowsEntryPointOverride = Other.WindowsEntryPointOverride;
-			bIsCrossReferenced = Other.bIsCrossReferenced;
-			bHasExports = Other.bHasExports;
-			bIsBuildingDotNetAssembly = Other.bIsBuildingDotNetAssembly;
-			DefaultStackSize = Other.DefaultStackSize;
-			DefaultStackSizeCommit = Other.DefaultStackSizeCommit;
-			bCodeCoverage = Other.bCodeCoverage;
-			bOmitFramePointers = Other.bOmitFramePointers;
-			bSupportEditAndContinue = Other.bSupportEditAndContinue;
-			bUseIncrementalLinking = Other.bUseIncrementalLinking;
-			bAllowLTCG = Other.bAllowLTCG;
-			bPGOOptimize = Other.bPGOOptimize;
-			bPGOProfile = Other.bPGOProfile;
-			PGOProfileData = Other.PGOProfileData;
-			bCreateMapFile = Other.bCreateMapFile;
-			bUsePDBFiles = Other.bUsePDBFiles;
-			bUsePIE = Other.bUsePIE;
-			bIgnoreUnresolvedSymbols = Other.bIgnoreUnresolvedSymbols;
-			bDeterministic = Other.bDeterministic;
-			bPrintTimingInfo = Other.bPrintTimingInfo;
-			PackagePath = Other.PackagePath;
-			CrashDiagnosticDirectory = Other.CrashDiagnosticDirectory;
-			ThinLTOCacheDirectory = Other.ThinLTOCacheDirectory;
-			ThinLTOCachePruningArguments = Other.ThinLTOCachePruningArguments;
-			BundleVersion = Other.BundleVersion;
-			InstallName = Other.InstallName;
-			InputFiles.AddRange(Other.InputFiles);
-			DefaultResourceFiles.AddRange(Other.DefaultResourceFiles);
-			DefaultConvertedResourceFiles.AddRange(Other.DefaultConvertedResourceFiles);
-			IncludeFunctions.AddRange(Other.IncludeFunctions);
-			DebuggerVisualizerFiles.AddRange(Other.DebuggerVisualizerFiles);
-			ModuleDefinitionFile = Other.ModuleDefinitionFile;
-			AdditionalProperties.AddRange(Other.AdditionalProperties);
+			Platform = other.Platform;
+			Configuration = other.Configuration;
+			Architectures = other.Architectures;
+			LinkType = other.LinkType;
+			RootPaths = new(other.RootPaths);
+			BundleDirectory = other.BundleDirectory;
+			OutputDirectory = other.OutputDirectory;
+			IntermediateDirectory = other.IntermediateDirectory;
+			LocalShadowDirectory = other.LocalShadowDirectory;
+			OutputFilePaths = [.. other.OutputFilePaths];
+			RuntimeDependencies.AddRange(other.RuntimeDependencies);
+			Libraries.AddRange(other.Libraries);
+			SystemLibraries.AddRange(other.SystemLibraries);
+			SystemLibraryPaths.AddRange(other.SystemLibraryPaths);
+			ExcludedLibraries.AddRange(other.ExcludedLibraries);
+			RuntimeLibraryPaths.AddRange(other.RuntimeLibraryPaths);
+			RuntimeDependencies.AddRange(other.RuntimeDependencies);
+			Frameworks.AddRange(other.Frameworks);
+			AdditionalFrameworks.AddRange(other.AdditionalFrameworks);
+			WeakFrameworks.AddRange(other.WeakFrameworks);
+			AdditionalBundleResources.AddRange(other.AdditionalBundleResources);
+			DelayLoadDLLs.AddRange(other.DelayLoadDLLs);
+			AdditionalArguments = other.AdditionalArguments;
+			bCreateDebugInfo = other.bCreateDebugInfo;
+			bGenerateRuntimeSymbolFiles = other.bGenerateRuntimeSymbolFiles;
+			bIsBuildingLibrary = other.bIsBuildingLibrary;
+			bDisableSymbolCache = other.bDisableSymbolCache;
+			bIsBuildingDLL = other.bIsBuildingDLL;
+			LinkType = other.LinkType;
+			bUseStaticCRT = other.bUseStaticCRT;
+			bUseDebugCRT = other.bUseDebugCRT;
+			bIsBuildingConsoleApplication = other.bIsBuildingConsoleApplication;
+			WindowsEntryPointOverride = other.WindowsEntryPointOverride;
+			bIsCrossReferenced = other.bIsCrossReferenced;
+			bHasExports = other.bHasExports;
+			bIsBuildingDotNetAssembly = other.bIsBuildingDotNetAssembly;
+			DefaultStackSize = other.DefaultStackSize;
+			DefaultStackSizeCommit = other.DefaultStackSizeCommit;
+			bCodeCoverage = other.bCodeCoverage;
+			bOmitFramePointers = other.bOmitFramePointers;
+			bSupportEditAndContinue = other.bSupportEditAndContinue;
+			bUseIncrementalLinking = other.bUseIncrementalLinking;
+			bAllowLTCG = other.bAllowLTCG;
+			bPGOOptimize = other.bPGOOptimize;
+			bPGOProfile = other.bPGOProfile;
+			PGOProfileData = other.PGOProfileData;
+			bCreateMapFile = other.bCreateMapFile;
+			bUsePDBFiles = other.bUsePDBFiles;
+			bUsePIE = other.bUsePIE;
+			bIgnoreUnresolvedSymbols = other.bIgnoreUnresolvedSymbols;
+			bDeterministic = other.bDeterministic;
+			bPrintTimingInfo = other.bPrintTimingInfo;
+			PackagePath = other.PackagePath;
+			CrashDiagnosticDirectory = other.CrashDiagnosticDirectory;
+			ThinLTOCacheDirectory = other.ThinLTOCacheDirectory;
+			ThinLTOCachePruningArguments = other.ThinLTOCachePruningArguments;
+			BundleVersion = other.BundleVersion;
+			InstallName = other.InstallName;
+			InputFiles.AddRange(other.InputFiles);
+			DefaultResourceFiles.AddRange(other.DefaultResourceFiles);
+			DefaultConvertedResourceFiles.AddRange(other.DefaultConvertedResourceFiles);
+			IncludeFunctions.AddRange(other.IncludeFunctions);
+			DebuggerVisualizerFiles.AddRange(other.DebuggerVisualizerFiles);
+			ModuleDefinitionFile = other.ModuleDefinitionFile;
+			AdditionalProperties.AddRange(other.AdditionalProperties);
 
-			foreach (KeyValuePair<string, HashSet<UnrealArch>> Pair in Other.DependenciesToSkipPerArchitecture)
+			foreach (KeyValuePair<string, HashSet<UnrealArch>> pair in other.DependenciesToSkipPerArchitecture)
 			{
-				DependenciesToSkipPerArchitecture[Pair.Key] = [.. Pair.Value];
+				DependenciesToSkipPerArchitecture[pair.Key] = [.. pair.Value];
 			}
 		}
 
 		/// <summary>
 		/// Construct a LinkEnvironment from another, and filter it down to only files/dependencies that apply to the given architecture
 		/// </summary>
-		/// <param name="Other">Parent LinkEnvironment to start with that may have been created from multiple architectures (arch1+arch2)</param>
-		/// <param name="OverrideArchitecture">The single architecture to filter down to</param>
-		public LinkEnvironment(LinkEnvironment Other, UnrealArch OverrideArchitecture)
-			: this(Other)
+		/// <param name="other">Parent LinkEnvironment to start with that may have been created from multiple architectures (arch1+arch2)</param>
+		/// <param name="overrideArchitecture">The single architecture to filter down to</param>
+		public LinkEnvironment(LinkEnvironment other, UnrealArch overrideArchitecture)
+			: this(other)
 		{
-			Architectures = new UnrealArchitectures(OverrideArchitecture);
+			Architectures = new UnrealArchitectures(overrideArchitecture);
 
 			// filter the input files 
-			UnrealArchitectureConfig ArchConfig = UnrealArchitectureConfig.ForPlatform(Platform);
-			string IntermediateDirPart = ArchConfig.GetFolderNameForArchitectures(Architectures);
-			InputFiles = [.. Other.InputFiles.Where(x => x.Location.ContainsName(IntermediateDirPart, 0))];
+			UnrealArchitectureConfig archConfig = UnrealArchitectureConfig.ForPlatform(Platform);
+			string intermediateDirPart = archConfig.GetFolderNameForArchitectures(Architectures);
+			InputFiles = [.. other.InputFiles.Where(x => x.Location.ContainsName(intermediateDirPart, 0))];
 
-			IntermediateDirectory = new DirectoryReference(Other.IntermediateDirectory!.FullName.Replace(
-				ArchConfig.GetFolderNameForArchitectures(Other.Architectures),
-				ArchConfig.GetFolderNameForArchitecture(OverrideArchitecture),
+			IntermediateDirectory = new DirectoryReference(other.IntermediateDirectory!.FullName.Replace(
+				archConfig.GetFolderNameForArchitectures(other.Architectures),
+				archConfig.GetFolderNameForArchitecture(overrideArchitecture),
 				StringComparison.Ordinal));
 
 			if (DependenciesToSkipPerArchitecture.Count > 0)

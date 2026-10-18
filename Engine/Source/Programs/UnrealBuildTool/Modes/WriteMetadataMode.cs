@@ -45,7 +45,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Serializer options for serializing <see cref="WriteMetadataTargetInfo"/> instances.
 		/// </summary>
-		internal static readonly JsonSerializerOptions SerializerOptions = new()
+		internal static readonly JsonSerializerOptions s_serializerOptions = new()
 		{
 			IncludeFields = true,
 		};
@@ -60,182 +60,182 @@ namespace UnrealBuildTool
 		{
 			// Acquire a different mutex to the regular UBT instance, since this mode will be called as part of a build. We need the mutex to ensure that building two modular configurations 
 			// in parallel don't clash over writing shared *.modules files (eg. DebugGame and Development editors).
-			string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_WriteMetadata", Unreal.RootDirectory);
-			using (await SingleInstanceMutex.AcquireAsync(MutexName))
+			string mutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_WriteMetadata", Unreal.RootDirectory);
+			using (await SingleInstanceMutex.AcquireAsync(mutexName))
 			{
-				return await ExecuteInternal(Arguments, Logger);
+				return await ExecuteInternalAsync(Arguments, Logger);
 			}
 		}
 
 		/// <summary>
 		/// Execute the command, having obtained the appropriate mutex
 		/// </summary>
-		/// <param name="Arguments">Command line arguments</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="arguments">Command line arguments</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>Exit code</returns>
-		private static async Task<int> ExecuteInternal(CommandLineArguments Arguments, ILogger Logger)
+		private static async Task<int> ExecuteInternalAsync(CommandLineArguments arguments, ILogger logger)
 		{
 			// Read the target info
-			FileReference FilePath = Arguments.GetFileReference("-Input=");
-			WriteMetadataTargetInfo TargetInfo;
-			using (FileStream FileStream = FileReference.Open(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+			FileReference filePath = arguments.GetFileReference("-Input=");
+			WriteMetadataTargetInfo targetInfo;
+			using (FileStream fileStream = FileReference.Open(filePath, FileMode.Open, FileAccess.Read, FileShare.Read))
 			{
-				WriteMetadataTargetInfo? MaybeTargetInfo = await JsonSerializer.DeserializeAsync<WriteMetadataTargetInfo>(FileStream, SerializerOptions);
-				TargetInfo = MaybeTargetInfo ?? throw new BuildLogEventException("Target info file '{FilePath}' was invalid", FilePath);
+				WriteMetadataTargetInfo? maybeTargetInfo = await JsonSerializer.DeserializeAsync<WriteMetadataTargetInfo>(fileStream, s_serializerOptions);
+				targetInfo = maybeTargetInfo ?? throw new BuildLogEventException("Target info file '{FilePath}' was invalid", filePath);
 			}
 
-			bool bNoManifestChanges = Arguments.HasOption("-NoManifestChanges");
-			int VersionNumber = Arguments.GetInteger("-Version=");
-			Arguments.CheckAllArgumentsUsed();
+			bool bNoManifestChanges = arguments.HasOption("-NoManifestChanges");
+			int versionNumber = arguments.GetInteger("-Version=");
+			arguments.CheckAllArgumentsUsed();
 
 			// Make sure the version number is correct
-			if (VersionNumber != CurrentVersionNumber)
+			if (versionNumber != CurrentVersionNumber)
 			{
-				throw new BuildException("Version number to WriteMetadataMode is incorrect (expected {0}, got {1})", CurrentVersionNumber, VersionNumber);
+				throw new BuildException("Version number to WriteMetadataMode is incorrect (expected {0}, got {1})", CurrentVersionNumber, versionNumber);
 			}
 
 			// Get the build id to use
-			string? BuildId;
-			if (TargetInfo.Version != null && !String.IsNullOrEmpty(TargetInfo.Version.BuildId))
+			string? buildId;
+			if (targetInfo.Version != null && !String.IsNullOrEmpty(targetInfo.Version.BuildId))
 			{
-				BuildId = TargetInfo.Version.BuildId;
+				buildId = targetInfo.Version.BuildId;
 			}
-			else if (TargetInfo.Receipt != null && !String.IsNullOrEmpty(TargetInfo.Receipt.Version.BuildId))
+			else if (targetInfo.Receipt != null && !String.IsNullOrEmpty(targetInfo.Receipt.Version.BuildId))
 			{
-				BuildId = TargetInfo.Receipt.Version.BuildId;
+				buildId = targetInfo.Receipt.Version.BuildId;
 			}
-			else if (TargetInfo.VersionFile != null && BuildVersion.TryRead(TargetInfo.VersionFile, out BuildVersion? PrevVersion) && CanRecycleBuildId(PrevVersion.BuildId, TargetInfo.FileToManifest, Logger))
+			else if (targetInfo.VersionFile != null && BuildVersion.TryRead(targetInfo.VersionFile, out BuildVersion? prevVersion) && CanRecycleBuildId(prevVersion.BuildId, targetInfo.FileToManifest, logger))
 			{
-				BuildId = PrevVersion.BuildId;
+				buildId = prevVersion.BuildId;
 			}
 			else
 			{
-				BuildId = Guid.NewGuid().ToString();
+				buildId = Guid.NewGuid().ToString();
 			}
 
 			// Read all the existing manifests and merge them into the new ones if they have the same build id and not merging modules
-			if (!TargetInfo.MergeModules)
+			if (!targetInfo.MergeModules)
 			{
-				foreach (KeyValuePair<FileReference, ModuleManifest> Pair in TargetInfo.FileToManifest)
+				foreach (KeyValuePair<FileReference, ModuleManifest> pair in targetInfo.FileToManifest)
 				{
-					if (TryReadManifest(Pair.Key, Logger, out ModuleManifest? SourceManifest) && SourceManifest.BuildId == BuildId)
+					if (TryReadManifest(pair.Key, logger, out ModuleManifest? sourceManifest) && sourceManifest.BuildId == buildId)
 					{
-						MergeManifests(SourceManifest, Pair.Value);
+						MergeManifests(sourceManifest, pair.Value);
 					}
 				}
 			}
 
 			// Update the build id in all the manifests, and write them out
-			foreach (KeyValuePair<FileReference, ModuleManifest> Pair in TargetInfo.FileToManifest)
+			foreach (KeyValuePair<FileReference, ModuleManifest> pair in targetInfo.FileToManifest)
 			{
-				FileReference ManifestFile = Pair.Key;
-				if (!Unreal.IsFileInstalled(ManifestFile))
+				FileReference manifestFile = pair.Key;
+				if (!Unreal.IsFileInstalled(manifestFile))
 				{
-					ModuleManifest Manifest = Pair.Value;
-					Manifest.BuildId = BuildId ?? String.Empty;
+					ModuleManifest manifest = pair.Value;
+					manifest.BuildId = buildId ?? String.Empty;
 
-					if (!FileReference.Exists(ManifestFile))
+					if (!FileReference.Exists(manifestFile))
 					{
 						// If the file doesn't already exist, just write it out
-						DirectoryReference.CreateDirectory(ManifestFile.Directory);
-						Manifest.Write(ManifestFile);
+						DirectoryReference.CreateDirectory(manifestFile.Directory);
+						manifest.Write(manifestFile);
 					}
 					else
 					{
 						// Otherwise write it to a buffer first
-						string OutputText;
-						using (StringWriter Writer = new())
+						string outputText;
+						using (StringWriter writer = new())
 						{
-							Manifest.Write(Writer);
-							OutputText = Writer.ToString();
+							manifest.Write(writer);
+							outputText = writer.ToString();
 						}
 
 						// Check if the manifest has changed. Note that if a manifest is out of date, we should have generated a new build id causing the contents to differ.
-						string CurrentText = await FileReference.ReadAllTextAsync(ManifestFile);
-						if (CurrentText != OutputText)
+						string currentText = await FileReference.ReadAllTextAsync(manifestFile);
+						if (currentText != outputText)
 						{
 							if (bNoManifestChanges)
 							{
-								Logger.LogError(
+								logger.LogError(
 									"Build modifies {File}. This is not permitted. Before:\n    {OldFile}\nAfter:\n    {NewFile}",
-									ManifestFile,
-									CurrentText.Replace("\n", "\n    ", StringComparison.Ordinal),
-									OutputText.Replace("\n", "\n    ", StringComparison.Ordinal));
+									manifestFile,
+									currentText.Replace("\n", "\n    ", StringComparison.Ordinal),
+									outputText.Replace("\n", "\n    ", StringComparison.Ordinal));
 							}
 
 							// Write it to disk
-							await FileReference.WriteAllTextAsync(ManifestFile, OutputText);
+							await FileReference.WriteAllTextAsync(manifestFile, outputText);
 						}
 						else
 						{
-							FileReference.SetLastWriteTime(ManifestFile, DateTime.Now);
+							FileReference.SetLastWriteTime(manifestFile, DateTime.Now);
 						}
 					}
 				}
 			}
 
 			// Write load order manifests out.
-			foreach (KeyValuePair<FileReference, LoadOrderManifest> Pair in TargetInfo.FileToLoadOrderManifest)
+			foreach (KeyValuePair<FileReference, LoadOrderManifest> pair in targetInfo.FileToLoadOrderManifest)
 			{
-				FileReference ManifestFile = Pair.Key;
-				if (!Unreal.IsFileInstalled(ManifestFile))
+				FileReference manifestFile = pair.Key;
+				if (!Unreal.IsFileInstalled(manifestFile))
 				{
-					LoadOrderManifest Manifest = Pair.Value;
+					LoadOrderManifest manifest = pair.Value;
 
-					if (!FileReference.Exists(ManifestFile))
+					if (!FileReference.Exists(manifestFile))
 					{
 						// If the file doesn't already exist, just write it out
-						DirectoryReference.CreateDirectory(ManifestFile.Directory);
-						Manifest.Write(ManifestFile);
+						DirectoryReference.CreateDirectory(manifestFile.Directory);
+						manifest.Write(manifestFile);
 					}
 					else
 					{
 						// Otherwise write it to a buffer first
-						string OutputText;
-						using (StringWriter Writer = new())
+						string outputText;
+						using (StringWriter writer = new())
 						{
-							Manifest.Write(Writer);
-							OutputText = Writer.ToString();
+							manifest.Write(writer);
+							outputText = writer.ToString();
 						}
 
 						// Check if the manifest has changed. Note that if a manifest is out of date, we should have generated a new build id causing the contents to differ.
-						string CurrentText = await FileReference.ReadAllTextAsync(ManifestFile);
-						if (CurrentText != OutputText)
+						string currentText = await FileReference.ReadAllTextAsync(manifestFile);
+						if (currentText != outputText)
 						{
 							if (bNoManifestChanges)
 							{
-								Logger.LogError(
+								logger.LogError(
 									"Build modifies {File}. This is not permitted. Before:\n    {OldFile}\nAfter:\n    {NewFile}",
-									ManifestFile,
-									CurrentText.Replace("\n", "\n    ", StringComparison.Ordinal),
-									OutputText.Replace("\n", "\n    ", StringComparison.Ordinal));
+									manifestFile,
+									currentText.Replace("\n", "\n    ", StringComparison.Ordinal),
+									outputText.Replace("\n", "\n    ", StringComparison.Ordinal));
 							}
 
 							// Write it to disk
-							await FileReference.WriteAllTextAsync(ManifestFile, OutputText);
+							await FileReference.WriteAllTextAsync(manifestFile, outputText);
 						}
 						else
 						{
-							FileReference.SetLastWriteTime(ManifestFile, DateTime.Now);
+							FileReference.SetLastWriteTime(manifestFile, DateTime.Now);
 						}
 					}
 				}
 			}
 
 			// Write out the version file
-			if (TargetInfo.Version != null && TargetInfo.VersionFile != null)
+			if (targetInfo.Version != null && targetInfo.VersionFile != null)
 			{
-				DirectoryReference.CreateDirectory(TargetInfo.VersionFile.Directory);
-				TargetInfo.Version.BuildId = BuildId;
-				TargetInfo.Version.Write(TargetInfo.VersionFile);
+				DirectoryReference.CreateDirectory(targetInfo.VersionFile.Directory);
+				targetInfo.Version.BuildId = buildId;
+				targetInfo.Version.Write(targetInfo.VersionFile);
 			}
 
 			// Write out the receipt
-			if (TargetInfo.Receipt != null && TargetInfo.ReceiptFile != null)
+			if (targetInfo.Receipt != null && targetInfo.ReceiptFile != null)
 			{
-				DirectoryReference.CreateDirectory(TargetInfo.ReceiptFile.Directory);
-				TargetInfo.Receipt.Version.BuildId = BuildId;
-				TargetInfo.Receipt.Write(TargetInfo.ReceiptFile);
+				DirectoryReference.CreateDirectory(targetInfo.ReceiptFile.Directory);
+				targetInfo.Receipt.Version.BuildId = buildId;
+				targetInfo.Receipt.Write(targetInfo.ReceiptFile);
 			}
 
 			return 0;
@@ -244,22 +244,22 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Checks if this 
 		/// </summary>
-		/// <param name="BuildId"></param>
-		/// <param name="FileToManifest"></param>
-		/// <param name="Logger"></param>
+		/// <param name="buildId"></param>
+		/// <param name="fileToManifest"></param>
+		/// <param name="logger"></param>
 		/// <returns></returns>
-		private static bool CanRecycleBuildId(string? BuildId, Dictionary<FileReference, ModuleManifest> FileToManifest, ILogger Logger)
+		private static bool CanRecycleBuildId(string? buildId, Dictionary<FileReference, ModuleManifest> fileToManifest, ILogger logger)
 		{
-			foreach (FileReference ManifestFileName in FileToManifest.Keys)
+			foreach (FileReference manifestFileName in fileToManifest.Keys)
 			{
-				ModuleManifest? Manifest;
-				if (ManifestFileName.IsUnderDirectory(Unreal.EngineDirectory) && TryReadManifest(ManifestFileName, Logger, out Manifest) && Manifest.BuildId == BuildId)
+				ModuleManifest? manifest;
+				if (manifestFileName.IsUnderDirectory(Unreal.EngineDirectory) && TryReadManifest(manifestFileName, logger, out manifest) && manifest.BuildId == buildId)
 				{
-					DateTime ManifestTime = FileReference.GetLastWriteTimeUtc(ManifestFileName);
-					foreach (string FileName in Manifest.ModuleNameToFileName.Values)
+					DateTime manifestTime = FileReference.GetLastWriteTimeUtc(manifestFileName);
+					foreach (string fileName in manifest.ModuleNameToFileName.Values)
 					{
-						FileInfo ModuleInfo = new(FileReference.Combine(ManifestFileName.Directory, FileName).FullName);
-						if (!ModuleInfo.Exists || ModuleInfo.LastWriteTimeUtc > ManifestTime)
+						FileInfo moduleInfo = new(FileReference.Combine(manifestFileName.Directory, fileName).FullName);
+						if (!moduleInfo.Exists || moduleInfo.LastWriteTimeUtc > manifestTime)
 						{
 							return false;
 						}
@@ -272,23 +272,23 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Attempts to read a manifest from the given location
 		/// </summary>
-		/// <param name="ManifestFileName">Path to the manifest</param>
-		/// <param name="Logger"></param>
+		/// <param name="manifestFileName">Path to the manifest</param>
+		/// <param name="logger"></param>
 		/// <param name="Manifest">If successful, receives the manifest that was read</param>
 		/// <returns>True if the manifest was read correctly, false otherwise</returns>
-		public static bool TryReadManifest(FileReference ManifestFileName, ILogger Logger, [NotNullWhen(true)] out ModuleManifest? Manifest)
+		public static bool TryReadManifest(FileReference manifestFileName, ILogger logger, [NotNullWhen(true)] out ModuleManifest? Manifest)
 		{
-			if (FileReference.Exists(ManifestFileName))
+			if (FileReference.Exists(manifestFileName))
 			{
 				try
 				{
-					Manifest = ModuleManifest.Read(ManifestFileName);
+					Manifest = ModuleManifest.Read(manifestFileName);
 					return true;
 				}
-				catch (Exception Ex)
+				catch (Exception ex)
 				{
-					Logger.LogWarning("Unable to read '{ManifestFileName}'; ignoring.", ManifestFileName);
-					Logger.LogInformation("{Ex}", ExceptionUtils.FormatExceptionDetails(Ex));
+					logger.LogWarning("Unable to read '{ManifestFileName}'; ignoring.", manifestFileName);
+					logger.LogInformation("{Ex}", ExceptionUtils.FormatExceptionDetails(ex));
 				}
 			}
 
@@ -299,15 +299,15 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Merge a manifest into another manifest
 		/// </summary>
-		/// <param name="SourceManifest">The source manifest</param>
-		/// <param name="TargetManifest">The target manifest to merge into</param>
-		static void MergeManifests(ModuleManifest SourceManifest, ModuleManifest TargetManifest)
+		/// <param name="sourceManifest">The source manifest</param>
+		/// <param name="targetManifest">The target manifest to merge into</param>
+		static void MergeManifests(ModuleManifest sourceManifest, ModuleManifest targetManifest)
 		{
-			foreach (KeyValuePair<string, string> ModulePair in SourceManifest.ModuleNameToFileName)
+			foreach (KeyValuePair<string, string> modulePair in sourceManifest.ModuleNameToFileName)
 			{
-				if (!TargetManifest.ModuleNameToFileName.ContainsKey(ModulePair.Key))
+				if (!targetManifest.ModuleNameToFileName.ContainsKey(modulePair.Key))
 				{
-					TargetManifest.ModuleNameToFileName.Add(ModulePair.Key, ModulePair.Value);
+					targetManifest.ModuleNameToFileName.Add(modulePair.Key, modulePair.Value);
 				}
 			}
 		}

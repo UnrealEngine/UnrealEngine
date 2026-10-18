@@ -88,23 +88,23 @@ internal class LinkedAction : IExternalAction
 	/// <summary>
 	/// Constructor
 	/// </summary>
-	/// <param name="Inner">The inner action instance</param>
-	/// <param name="Target"></param>
-	public LinkedAction(IExternalAction Inner, TargetDescriptor? Target)
+	/// <param name="inner">The inner action instance</param>
+	/// <param name="target"></param>
+	public LinkedAction(IExternalAction inner, TargetDescriptor? target)
 	{
-		this.Inner = Inner;
-		this.Target = Target;
-		IsHighPriority = Inner.bIsHighPriority ? 1 : 0;
+		Inner = inner;
+		Target = target;
+		IsHighPriority = inner.bIsHighPriority ? 1 : 0;
 	}
 
 	/// <summary>
 	/// Increment the number of dependents, recursively
 	/// </summary>
-	/// <param name="VisitedActions">Set of visited actions</param>
+	/// <param name="visitedActions">Set of visited actions</param>
 	/// <param name="bIsHighPriority">Propagate high priority to this and prerequisite actions</param>
-	public void IncrementDependentCount(HashSet<LinkedAction> VisitedActions, bool bIsHighPriority)
+	public void IncrementDependentCount(HashSet<LinkedAction> visitedActions, bool bIsHighPriority)
 	{
-		if (VisitedActions.Add(this))
+		if (visitedActions.Add(this))
 		{
 			if (bIsHighPriority)
 			{
@@ -112,9 +112,9 @@ internal class LinkedAction : IExternalAction
 			}
 
 			Interlocked.Increment(ref NumTotalDependentActions);
-			foreach (LinkedAction PrerequisiteAction in PrerequisiteActions)
+			foreach (LinkedAction prerequisiteAction in PrerequisiteActions)
 			{
-				PrerequisiteAction.IncrementDependentCount(VisitedActions, bIsHighPriority);
+				prerequisiteAction.IncrementDependentCount(visitedActions, bIsHighPriority);
 			}
 		}
 	}

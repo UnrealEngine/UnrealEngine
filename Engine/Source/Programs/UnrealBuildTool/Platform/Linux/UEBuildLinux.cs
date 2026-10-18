@@ -10,7 +10,7 @@ namespace UnrealBuildTool
 {
 	partial struct UnrealArch
 	{
-		private static readonly IReadOnlyDictionary<UnrealArch, string> LinuxToolchainArchitectures = new Dictionary<UnrealArch, string>()
+		private static readonly IReadOnlyDictionary<UnrealArch, string> s_linuxToolchainArchitectures = new Dictionary<UnrealArch, string>()
 		{
 			{ UnrealArch.Arm64,         "aarch64-unknown-linux-gnueabi" },
 			{ UnrealArch.X64,           "x86_64-unknown-linux-gnu" },
@@ -23,9 +23,9 @@ namespace UnrealBuildTool
 		{
 			get
 			{
-				if (LinuxToolchainArchitectures.ContainsKey(this))
+				if (s_linuxToolchainArchitectures.ContainsKey(this))
 				{
-					return LinuxToolchainArchitectures[this];
+					return s_linuxToolchainArchitectures[this];
 				}
 
 				throw new BuildException($"Unknown architecture {ToString()} passed to UnrealArch.LinuxName");
@@ -155,8 +155,8 @@ namespace UnrealBuildTool
 	// Usable by both Linux and LinuxArm64 (platform passed to constructor)
 	class LinuxArchitectureConfig : UnrealArchitectureConfig
 	{
-		public LinuxArchitectureConfig(UnrealTargetPlatform Platform)
-			: base(Platform == UnrealTargetPlatform.Linux ? UnrealArch.X64 : UnrealArch.Arm64)
+		public LinuxArchitectureConfig(UnrealTargetPlatform platform)
+			: base(platform == UnrealTargetPlatform.Linux ? UnrealArch.X64 : UnrealArch.Arm64)
 		{
 		}
 	}
@@ -177,92 +177,92 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public LinuxPlatform(LinuxPlatformSDK InSDK, ILogger Logger)
-			: this(UnrealTargetPlatform.Linux, InSDK, Logger)
+		public LinuxPlatform(LinuxPlatformSDK inSDK, ILogger logger)
+			: this(UnrealTargetPlatform.Linux, inSDK, logger)
 		{
-			SDK = InSDK;
+			SDK = inSDK;
 		}
 
-		public LinuxPlatform(UnrealTargetPlatform UnrealTarget, LinuxPlatformSDK InSDK, ILogger Logger)
-			: base(UnrealTarget, InSDK, new LinuxArchitectureConfig(UnrealTarget), Logger)
+		public LinuxPlatform(UnrealTargetPlatform unrealTarget, LinuxPlatformSDK inSDK, ILogger logger)
+			: base(unrealTarget, inSDK, new LinuxArchitectureConfig(unrealTarget), logger)
 		{
-			SDK = InSDK;
+			SDK = inSDK;
 		}
 
 		// Linux and LinuxArm64 resolve to the same host toolchains
-		static readonly Lazy<IEnumerable<EpicGames.UBA.CrossArchitecturePath>> CachedCrossArchitectureToolchains = new(FindCrossArchitectureToolchainPaths);
+		static readonly Lazy<IEnumerable<EpicGames.UBA.CrossArchitecturePath>> s_cachedCrossArchitectureToolchains = new(FindCrossArchitectureToolchainPaths);
 
 		// The Linux cross-toolchain may ship a native Linux clang in binlinux next to the host clang in bin
-		public override IEnumerable<EpicGames.UBA.CrossArchitecturePath> GetCrossArchitectureToolchainPaths() => [.. base.GetCrossArchitectureToolchainPaths(), .. CachedCrossArchitectureToolchains.Value];
+		public override IEnumerable<EpicGames.UBA.CrossArchitecturePath> GetCrossArchitectureToolchainPaths() => [.. base.GetCrossArchitectureToolchainPaths(), .. s_cachedCrossArchitectureToolchains.Value];
 
 		static IEnumerable<EpicGames.UBA.CrossArchitecturePath> FindCrossArchitectureToolchainPaths()
 		{
-			List<EpicGames.UBA.CrossArchitecturePath> Toolchains = [];
+			List<EpicGames.UBA.CrossArchitecturePath> toolchains = [];
 
-			AddEpicClangToolchains(Toolchains);
+			AddEpicClangToolchains(toolchains);
 
-			DirectoryReference? SdksRoot = DirectoryReference.FromString(Environment.GetEnvironmentVariable("UE_SDKS_ROOT"));
-			if (SdksRoot == null)
+			DirectoryReference? sdksRoot = DirectoryReference.FromString(Environment.GetEnvironmentVariable("UE_SDKS_ROOT"));
+			if (sdksRoot == null)
 			{
-				return Toolchains;
+				return toolchains;
 			}
 
-			DirectoryReference LinuxRoot = DirectoryReference.Combine(SdksRoot, $"Host{BuildHostPlatform.Current.Platform}", "Linux_x64");
-			if (!DirectoryReference.Exists(LinuxRoot))
+			DirectoryReference linuxRoot = DirectoryReference.Combine(sdksRoot, $"Host{BuildHostPlatform.Current.Platform}", "Linux_x64");
+			if (!DirectoryReference.Exists(linuxRoot))
 			{
-				return Toolchains;
+				return toolchains;
 			}
 
-			List<DirectoryReference> HostArchPaths = [];
-			foreach (DirectoryReference VersionDir in DirectoryReference.EnumerateDirectories(LinuxRoot))
+			List<DirectoryReference> hostArchPaths = [];
+			foreach (DirectoryReference versionDir in DirectoryReference.EnumerateDirectories(linuxRoot))
 			{
-				HostArchPaths.AddRange(DirectoryReference.EnumerateDirectories(VersionDir).Where(x => DirectoryReference.Exists(DirectoryReference.Combine(x, "bin"))));
+				hostArchPaths.AddRange(DirectoryReference.EnumerateDirectories(versionDir).Where(x => DirectoryReference.Exists(DirectoryReference.Combine(x, "bin"))));
 			}
 
-			foreach (DirectoryReference ArchPath in HostArchPaths)
+			foreach (DirectoryReference archPath in hostArchPaths)
 			{
-				DirectoryReference HostBin = DirectoryReference.Combine(ArchPath, "bin");
-				DirectoryReference LinuxBin = DirectoryReference.Combine(ArchPath, "binlinux");
-				if (DirectoryReference.Exists(LinuxBin))
+				DirectoryReference hostBin = DirectoryReference.Combine(archPath, "bin");
+				DirectoryReference linuxBin = DirectoryReference.Combine(archPath, "binlinux");
+				if (DirectoryReference.Exists(linuxBin))
 				{
 					// ArchPath names the target triple, not the arch these binaries run on, which is always x64 here
-					Toolchains.Add(new EpicGames.UBA.CrossArchitecturePath(HostBin, LinuxBin, OSPlatform.Linux, Architecture.X64));
-					Log.Logger.LogDebug("[UBA] Cross-architecture toolchain: {Path} -> {CrossPath} (Linux X64)", HostBin, LinuxBin);
+					toolchains.Add(new EpicGames.UBA.CrossArchitecturePath(hostBin, linuxBin, OSPlatform.Linux, Architecture.X64));
+					Log.Logger.LogDebug("[UBA] Cross-architecture toolchain: {Path} -> {CrossPath} (Linux X64)", hostBin, linuxBin);
 				}
 			}
 
-			return Toolchains;
+			return toolchains;
 		}
 
 		// AutoRTFM compiles Linux targets with the host's in-tree EpicClang, which is laid out per host arch
-		private static void AddEpicClangToolchains(List<EpicGames.UBA.CrossArchitecturePath> Toolchains)
+		private static void AddEpicClangToolchains(List<EpicGames.UBA.CrossArchitecturePath> toolchains)
 		{
 			bool bHostIsX64 = RuntimeInformation.ProcessArchitecture == Architecture.X64;
-			string HostArch = bHostIsX64 ? "x64" : "arm64";
-			string CrossArch = bHostIsX64 ? "arm64" : "x64";
-			Architecture CrossArchitecture = bHostIsX64 ? Architecture.Arm64 : Architecture.X64;
-			OSPlatform HostOs = UBAExecutor.GetHostPlatform();
+			string hostArch = bHostIsX64 ? "x64" : "arm64";
+			string crossArch = bHostIsX64 ? "arm64" : "x64";
+			Architecture crossArchitecture = bHostIsX64 ? Architecture.Arm64 : Architecture.X64;
+			OSPlatform hostOs = UBAExecutor.GetHostPlatform();
 
-			DirectoryReference EpicClangBaseDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), "EpicClang");
-			if (!DirectoryReference.Exists(EpicClangBaseDir))
+			DirectoryReference epicClangBaseDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), "EpicClang");
+			if (!DirectoryReference.Exists(epicClangBaseDir))
 			{
 				return;
 			}
 
-			void Add(DirectoryReference Native, DirectoryReference Cross, OSPlatform Platform, Architecture Arch)
+			void Add(DirectoryReference native, DirectoryReference cross, OSPlatform platform, Architecture arch)
 			{
-				if (!DirectoryReference.Exists(Native) || !DirectoryReference.Exists(Cross))
+				if (!DirectoryReference.Exists(native) || !DirectoryReference.Exists(cross))
 				{
 					return;
 				}
-				Toolchains.Add(new EpicGames.UBA.CrossArchitecturePath(Native, Cross, Platform, Arch));
-				Log.Logger.LogDebug("[UBA] Cross-architecture toolchain: {Path} -> {CrossPath} ({Os} {Arch})", Native, Cross, Platform, Arch);
+				toolchains.Add(new EpicGames.UBA.CrossArchitecturePath(native, cross, platform, arch));
+				Log.Logger.LogDebug("[UBA] Cross-architecture toolchain: {Path} -> {CrossPath} ({Os} {Arch})", native, cross, platform, arch);
 			}
 
-			foreach (DirectoryReference VersionDir in DirectoryReference.EnumerateDirectories(EpicClangBaseDir))
+			foreach (DirectoryReference versionDir in DirectoryReference.EnumerateDirectories(epicClangBaseDir))
 			{
-				DirectoryReference HostBin = DirectoryReference.Combine(VersionDir, "bin", HostArch);
-				Add(HostBin, DirectoryReference.Combine(VersionDir, "bin", CrossArch), HostOs, CrossArchitecture);
+				DirectoryReference hostBin = DirectoryReference.Combine(versionDir, "bin", hostArch);
+				Add(hostBin, DirectoryReference.Combine(versionDir, "bin", crossArch), hostOs, crossArchitecture);
 			}
 		}
 
@@ -271,10 +271,10 @@ namespace UnrealBuildTool
 			ValidateTarget(Target);
 		}
 
-		public static bool IsLTOEnabled(ReadOnlyTargetRules Target)
+		public static bool IsLTOEnabled(ReadOnlyTargetRules target)
 		{
 			// Force LTO on if using PGO, or if specified in the target rules.
-			return Target.bAllowLTCG || Target.bPGOOptimize || Target.bPGOProfile;
+			return target.bAllowLTCG || target.bPGOOptimize || target.bPGOProfile;
 		}
 
 		public override void ValidateTarget(TargetRules Target)
@@ -313,36 +313,36 @@ namespace UnrealBuildTool
 			// These need to be promoted to higher level concepts vs this hacky solution
 			if (!Target.IsNameOverriden() && !String.IsNullOrEmpty(Target.BuildVersion) && Target.Type != TargetType.Editor)
 			{
-				string? SanitizerSuffix = null;
+				string? sanitizerSuffix = null;
 
 				if (Target.LinuxPlatform.bEnableAddressSanitizer)
 				{
-					SanitizerSuffix = "ASan";
+					sanitizerSuffix = "ASan";
 				}
 				else if (Target.LinuxPlatform.bEnableThreadSanitizer)
 				{
-					SanitizerSuffix = "TSan";
+					sanitizerSuffix = "TSan";
 				}
 				else if (Target.LinuxPlatform.bEnableUndefinedBehaviorSanitizer)
 				{
-					SanitizerSuffix = "UBSan";
+					sanitizerSuffix = "UBSan";
 				}
 				else if (Target.LinuxPlatform.bEnableMemorySanitizer)
 				{
-					SanitizerSuffix = "MSan";
+					sanitizerSuffix = "MSan";
 				}
 				if (Target.LinuxPlatform.bEnableAutoRTFMSanitizer)
 				{
-					SanitizerSuffix += "AutoRTFMSan";
+					sanitizerSuffix += "AutoRTFMSan";
 				}
 				if (Target.LinuxPlatform.bEnableLibFuzzer)
 				{
-					SanitizerSuffix += "LibFuzzer";
+					sanitizerSuffix += "LibFuzzer";
 				}
 
-				if (!String.IsNullOrEmpty(SanitizerSuffix))
+				if (!String.IsNullOrEmpty(sanitizerSuffix))
 				{
-					Target.Name = Target.Name + "-" + SanitizerSuffix;
+					Target.Name = Target.Name + "-" + sanitizerSuffix;
 				}
 			}
 
@@ -571,8 +571,8 @@ namespace UnrealBuildTool
 		public override void SetUpEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment CompileEnvironment, LinkEnvironment LinkEnvironment)
 		{
 			// During the native builds, check the system includes as well (check toolchain when cross-compiling?)
-			DirectoryReference? BaseLinuxPath = SDK.GetBaseLinuxPathForArchitecture(Target.Architecture);
-			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux && BaseLinuxPath == null)
+			DirectoryReference? baseLinuxPath = SDK.GetBaseLinuxPathForArchitecture(Target.Architecture);
+			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux && baseLinuxPath == null)
 			{
 				CompileEnvironment.SystemIncludePaths.Add(new DirectoryReference("/usr/include"));
 			}
@@ -624,11 +624,11 @@ namespace UnrealBuildTool
 			if (Target.bUseAutoRTFMCompiler)
 			{
 				// #jira SOL-9041: Sections prefixes cause relocation errors and thus we avoid using them.
-				string DisableSectionsGuidedSectionPrefix = "-bbsections-guided-section-prefix=0";
-				string DisableProfileGuidedSectionPrefix = "-profile-guided-section-prefix=0";
+				string disableSectionsGuidedSectionPrefix = "-bbsections-guided-section-prefix=0";
+				string disableProfileGuidedSectionPrefix = "-profile-guided-section-prefix=0";
 
-				CompileEnvironment.AdditionalArguments += $" -Xclang -mllvm -Xclang {DisableSectionsGuidedSectionPrefix} -Xclang -mllvm -Xclang {DisableProfileGuidedSectionPrefix}";
-				LinkEnvironment.AdditionalArguments += $" -Wl,-mllvm -Wl,{DisableSectionsGuidedSectionPrefix} -Wl,-mllvm -Wl,{DisableProfileGuidedSectionPrefix}";
+				CompileEnvironment.AdditionalArguments += $" -Xclang -mllvm -Xclang {disableSectionsGuidedSectionPrefix} -Xclang -mllvm -Xclang {disableProfileGuidedSectionPrefix}";
+				LinkEnvironment.AdditionalArguments += $" -Wl,-mllvm -Wl,{disableSectionsGuidedSectionPrefix} -Wl,-mllvm -Wl,{disableProfileGuidedSectionPrefix}";
 			}
 
 			// let this class or a sub class do settings specific to that class
@@ -660,20 +660,20 @@ namespace UnrealBuildTool
 		/// <returns>New toolchain instance.</returns>
 		public override UEToolChain CreateToolChain(ReadOnlyTargetRules Target)
 		{
-			ClangToolChainOptions Options = ClangToolChainOptions.None;
+			ClangToolChainOptions options = ClangToolChainOptions.None;
 
 			if (Target.LinuxPlatform.bEnableAddressSanitizer)
 			{
-				Options |= ClangToolChainOptions.EnableAddressSanitizer;
+				options |= ClangToolChainOptions.EnableAddressSanitizer;
 
 				if (Target.LinkType != TargetLinkType.Monolithic)
 				{
-					Options |= ClangToolChainOptions.EnableSharedSanitizer;
+					options |= ClangToolChainOptions.EnableSharedSanitizer;
 				}
 			}
 			if (Target.LinuxPlatform.bEnableThreadSanitizer)
 			{
-				Options |= ClangToolChainOptions.EnableThreadSanitizer;
+				options |= ClangToolChainOptions.EnableThreadSanitizer;
 
 				if (Target.LinkType != TargetLinkType.Monolithic)
 				{
@@ -682,16 +682,16 @@ namespace UnrealBuildTool
 			}
 			if (Target.LinuxPlatform.bEnableUndefinedBehaviorSanitizer)
 			{
-				Options |= ClangToolChainOptions.EnableUndefinedBehaviorSanitizer;
+				options |= ClangToolChainOptions.EnableUndefinedBehaviorSanitizer;
 
 				if (Target.LinkType != TargetLinkType.Monolithic)
 				{
-					Options |= ClangToolChainOptions.EnableSharedSanitizer;
+					options |= ClangToolChainOptions.EnableSharedSanitizer;
 				}
 			}
 			if (Target.LinuxPlatform.bEnableMemorySanitizer)
 			{
-				Options |= ClangToolChainOptions.EnableMemorySanitizer;
+				options |= ClangToolChainOptions.EnableMemorySanitizer;
 
 				if (Target.LinkType != TargetLinkType.Monolithic)
 				{
@@ -700,19 +700,19 @@ namespace UnrealBuildTool
 			}
 			if (Target.LinuxPlatform.bEnableAutoRTFMSanitizer)
 			{
-				Options |= ClangToolChainOptions.EnableAutoRTFMSanitizer;
+				options |= ClangToolChainOptions.EnableAutoRTFMSanitizer;
 			}
 			if (Target.LinuxPlatform.bDisableDumpSyms)
 			{
-				Options |= ClangToolChainOptions.DisableDumpSyms;
+				options |= ClangToolChainOptions.DisableDumpSyms;
 			}
 			if (Target.LinuxPlatform.bDisableStripSymbols)
 			{
-				Options |= ClangToolChainOptions.DisableStripSymbols;
+				options |= ClangToolChainOptions.DisableStripSymbols;
 			}
 			if (Target.LinuxPlatform.bEnableLibFuzzer)
 			{
-				Options |= ClangToolChainOptions.EnableLibFuzzer;
+				options |= ClangToolChainOptions.EnableLibFuzzer;
 
 				if (Target.LinkType != TargetLinkType.Monolithic)
 				{
@@ -722,38 +722,38 @@ namespace UnrealBuildTool
 
 			if (IsLTOEnabled(Target))
 			{
-				Options |= ClangToolChainOptions.EnableLinkTimeOptimization;
+				options |= ClangToolChainOptions.EnableLinkTimeOptimization;
 
 				// Prefer Thin LTO for PGO builds, even if it's not explicitly specified
 				if (Target.bPreferThinLTO || Target.bPGOOptimize || Target.bPGOProfile)
 				{
-					Options |= ClangToolChainOptions.EnableThinLTO;
+					options |= ClangToolChainOptions.EnableThinLTO;
 				}
 			}
 
 			if (Target.LinuxPlatform.bLinuxSampleBasedPGO)
 			{
-				Options |= ClangToolChainOptions.SampleBasedPGO;
+				options |= ClangToolChainOptions.SampleBasedPGO;
 			}
 
 			if (Target.bUseAutoRTFMCompiler)
 			{
-				Options |= ClangToolChainOptions.UseAutoRTFMCompiler;
+				options |= ClangToolChainOptions.UseAutoRTFMCompiler;
 			}
 
 			if (Target.bCompressDebugFile)
 			{
-				Options |= ClangToolChainOptions.CompressDebugFile;
+				options |= ClangToolChainOptions.CompressDebugFile;
 			}
 
 			if (Target.LinuxPlatform.bTuneDebugInfoForLLDB)
 			{
-				Options |= ClangToolChainOptions.TuneDebugInfoForLLDB;
+				options |= ClangToolChainOptions.TuneDebugInfoForLLDB;
 			}
 
 			if (Target.LinuxPlatform.bPreservePSYM)
 			{
-				Options |= ClangToolChainOptions.PreservePSYM;
+				options |= ClangToolChainOptions.PreservePSYM;
 			}
 
 			// Disable color logging if we are on a build machine
@@ -762,7 +762,7 @@ namespace UnrealBuildTool
 				Log.ColorConsoleOutput = false;
 			}
 
-			LinuxToolChain toolChain = new(Target.Architecture, SDK, Options, Logger);
+			LinuxToolChain toolChain = new(Target.Architecture, SDK, options, Logger);
 
 			if (Target.bIWYU)
 			{
@@ -781,8 +781,8 @@ namespace UnrealBuildTool
 
 	class UEDeployLinux : UEBuildDeploy
 	{
-		public UEDeployLinux(ILogger InLogger)
-			: base(InLogger)
+		public UEDeployLinux(ILogger inLogger)
+			: base(inLogger)
 		{
 		}
 
@@ -801,17 +801,17 @@ namespace UnrealBuildTool
 		/// </summary>
 		public override void RegisterBuildPlatforms(ILogger Logger)
 		{
-			LinuxPlatformSDK SDK = new(Logger);
-			LinuxPlatformSDK SDKArm64 = new(Logger);
+			LinuxPlatformSDK sdk = new(Logger);
+			LinuxPlatformSDK sdkArm64 = new(Logger);
 
 			// Register this build platform for Linux x86-64 and Arm64
-			UEBuildPlatform.RegisterBuildPlatform(new LinuxPlatform(UnrealTargetPlatform.Linux, SDK, Logger), Logger);
+			UEBuildPlatform.RegisterBuildPlatform(new LinuxPlatform(UnrealTargetPlatform.Linux, sdk, Logger), Logger);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.Linux, UnrealPlatformGroup.Linux);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.Linux, UnrealPlatformGroup.Unix);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.Linux, UnrealPlatformGroup.Desktop);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.Linux, UnrealPlatformGroup.PosixOS);
 
-			UEBuildPlatform.RegisterBuildPlatform(new LinuxPlatform(UnrealTargetPlatform.LinuxArm64, SDKArm64, Logger), Logger);
+			UEBuildPlatform.RegisterBuildPlatform(new LinuxPlatform(UnrealTargetPlatform.LinuxArm64, sdkArm64, Logger), Logger);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.LinuxArm64, UnrealPlatformGroup.Linux);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.LinuxArm64, UnrealPlatformGroup.Unix);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.LinuxArm64, UnrealPlatformGroup.Desktop);

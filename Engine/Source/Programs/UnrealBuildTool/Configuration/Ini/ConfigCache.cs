@@ -44,10 +44,10 @@ namespace UnrealBuildTool
 			/// <summary>
 			/// Constructor
 			/// </summary>
-			/// <param name="Attribute"></param>
-			public ConfigMember(ConfigFileAttribute Attribute)
+			/// <param name="attribute"></param>
+			public ConfigMember(ConfigFileAttribute attribute)
 			{
-				this.Attribute = Attribute;
+				Attribute = attribute;
 			}
 
 			/// <summary>
@@ -79,23 +79,23 @@ namespace UnrealBuildTool
 			/// <summary>
 			/// Reflection description of the field with the config attribute.
 			/// </summary>
-			private readonly FieldInfo FieldInfo;
+			private readonly FieldInfo _fieldInfo;
 
 			/// <summary>
 			/// Constructor
 			/// </summary>
-			/// <param name="FieldInfo"></param>
-			/// <param name="Attribute"></param>
-			public ConfigField(FieldInfo FieldInfo, ConfigFileAttribute Attribute)
-				: base(Attribute)
+			/// <param name="fieldInfo"></param>
+			/// <param name="attribute"></param>
+			public ConfigField(FieldInfo fieldInfo, ConfigFileAttribute attribute)
+				: base(attribute)
 			{
-				this.FieldInfo = FieldInfo;
+				_fieldInfo = fieldInfo;
 			}
 
-			public override MemberInfo MemberInfo => FieldInfo;
-			public override Type Type => FieldInfo.FieldType;
-			public override Action<object?, object?> SetValue => FieldInfo.SetValue;
-			public override Func<object?, object?> GetValue => FieldInfo.GetValue;
+			public override MemberInfo MemberInfo => _fieldInfo;
+			public override Type Type => _fieldInfo.FieldType;
+			public override Action<object?, object?> SetValue => _fieldInfo.SetValue;
+			public override Func<object?, object?> GetValue => _fieldInfo.GetValue;
 		}
 
 		/// <summary>
@@ -106,23 +106,23 @@ namespace UnrealBuildTool
 			/// <summary>
 			/// Reflection description of the property with the config attribute.
 			/// </summary>
-			private readonly PropertyInfo PropertyInfo;
+			private readonly PropertyInfo _propertyInfo;
 
 			/// <summary>
 			/// Constructor
 			/// </summary>
-			/// <param name="PropertyInfo"></param>
-			/// <param name="Attribute"></param>
-			public ConfigProperty(PropertyInfo PropertyInfo, ConfigFileAttribute Attribute)
-				: base(Attribute)
+			/// <param name="propertyInfo"></param>
+			/// <param name="attribute"></param>
+			public ConfigProperty(PropertyInfo propertyInfo, ConfigFileAttribute attribute)
+				: base(attribute)
 			{
-				this.PropertyInfo = PropertyInfo;
+				_propertyInfo = propertyInfo;
 			}
 
-			public override MemberInfo MemberInfo => PropertyInfo;
-			public override Type Type => PropertyInfo.PropertyType;
-			public override Action<object?, object?> SetValue => PropertyInfo.SetValue;
-			public override Func<object?, object?> GetValue => PropertyInfo.GetValue;
+			public override MemberInfo MemberInfo => _propertyInfo;
+			public override Type Type => _propertyInfo.PropertyType;
+			public override Action<object?, object?> SetValue => _propertyInfo.SetValue;
+			public override Func<object?, object?> GetValue => _propertyInfo.GetValue;
 		}
 
 		/// <summary>
@@ -183,22 +183,22 @@ namespace UnrealBuildTool
 			/// <summary>
 			/// Constructor
 			/// </summary>
-			/// <param name="Type">The hierarchy type</param>
-			/// <param name="ProjectDir">The project directory to read from</param>
-			/// <param name="Platform">Which platform-specific files to read</param>
-			/// <param name="CustomConfig">Custom config subdirectory to load</param>
-			/// <param name="OverrideStrings">Custom override strings</param>
-			/// <param name="HotfixDir">A hotfix directory where modifications/additions to config files can be read from</param>
-			/// <param name="IncludePluginsForTargetType">If specified, this hierarchy will unclude plugins enabled for the given target type</param>
-			public ConfigHierarchyKey(ConfigHierarchyType Type, DirectoryReference? ProjectDir, UnrealTargetPlatform Platform, string CustomConfig, List<string> OverrideStrings, DirectoryReference? HotfixDir, TargetType? IncludePluginsForTargetType)
+			/// <param name="type">The hierarchy type</param>
+			/// <param name="projectDir">The project directory to read from</param>
+			/// <param name="platform">Which platform-specific files to read</param>
+			/// <param name="customConfig">Custom config subdirectory to load</param>
+			/// <param name="overrideStrings">Custom override strings</param>
+			/// <param name="hotfixDir">A hotfix directory where modifications/additions to config files can be read from</param>
+			/// <param name="includePluginsForTargetType">If specified, this hierarchy will unclude plugins enabled for the given target type</param>
+			public ConfigHierarchyKey(ConfigHierarchyType type, DirectoryReference? projectDir, UnrealTargetPlatform platform, string customConfig, List<string> overrideStrings, DirectoryReference? hotfixDir, TargetType? includePluginsForTargetType)
 			{
-				this.Type = Type;
-				this.ProjectDir = ProjectDir;
-				this.Platform = Platform;
-				this.CustomConfig = CustomConfig;
-				this.OverrideStrings = OverrideStrings;
-				this.HotfixDir = HotfixDir;
-				this.IncludePluginsForTargetType = IncludePluginsForTargetType;
+				Type = type;
+				ProjectDir = projectDir;
+				Platform = platform;
+				CustomConfig = customConfig;
+				OverrideStrings = overrideStrings;
+				HotfixDir = hotfixDir;
+				IncludePluginsForTargetType = includePluginsForTargetType;
 			}
 
 			/// <summary>
@@ -208,15 +208,15 @@ namespace UnrealBuildTool
 			/// <returns>True if the objects match, false otherwise</returns>
 			public override bool Equals(object? Other)
 			{
-				ConfigHierarchyKey? OtherKey = Other as ConfigHierarchyKey;
-				return OtherKey != null &&
-					OtherKey.Type == Type &&
-					OtherKey.ProjectDir == ProjectDir &&
-					OtherKey.Platform == Platform &&
-					OtherKey.CustomConfig == CustomConfig &&
-					OtherKey.OverrideStrings.SequenceEqual(OverrideStrings) &&
-					OtherKey.HotfixDir == HotfixDir &&
-					OtherKey.IncludePluginsForTargetType == IncludePluginsForTargetType;
+				ConfigHierarchyKey? otherKey = Other as ConfigHierarchyKey;
+				return otherKey != null &&
+					otherKey.Type == Type &&
+					otherKey.ProjectDir == ProjectDir &&
+					otherKey.Platform == Platform &&
+					otherKey.CustomConfig == CustomConfig &&
+					otherKey.OverrideStrings.SequenceEqual(OverrideStrings) &&
+					otherKey.HotfixDir == HotfixDir &&
+					otherKey.IncludePluginsForTargetType == IncludePluginsForTargetType;
 			}
 
 			/// <summary>
@@ -225,50 +225,50 @@ namespace UnrealBuildTool
 			/// <returns>Hash value for this object</returns>
 			public override int GetHashCode()
 			{
-				int Hash = 17;
-				Hash = (Hash * 31) + Type.GetHashCode();
-				Hash = (Hash * 31) + ((ProjectDir == null) ? 0 : ProjectDir.GetHashCode());
-				Hash = (Hash * 31) + Platform.GetHashCode();
-				Hash = (Hash * 31) + CustomConfig.GetHashCode(StringComparison.Ordinal);
-				foreach (string OverrideString in OverrideStrings)
+				int hash = 17;
+				hash = (hash * 31) + Type.GetHashCode();
+				hash = (hash * 31) + ((ProjectDir == null) ? 0 : ProjectDir.GetHashCode());
+				hash = (hash * 31) + Platform.GetHashCode();
+				hash = (hash * 31) + CustomConfig.GetHashCode(StringComparison.Ordinal);
+				foreach (string overrideString in OverrideStrings)
 				{
-					Hash = (Hash * 31) + OverrideString.GetHashCode(StringComparison.Ordinal);
+					hash = (hash * 31) + overrideString.GetHashCode(StringComparison.Ordinal);
 				}
-				Hash = (Hash * 31) + ((HotfixDir == null) ? 0 : HotfixDir.GetHashCode());
-				Hash = (Hash * 31) + ((IncludePluginsForTargetType == null) ? 0 : IncludePluginsForTargetType.GetHashCode());
+				hash = (hash * 31) + ((HotfixDir == null) ? 0 : HotfixDir.GetHashCode());
+				hash = (hash * 31) + ((IncludePluginsForTargetType == null) ? 0 : IncludePluginsForTargetType.GetHashCode());
 
-				return Hash;
+				return hash;
 			}
 		}
 
 		/// <summary>
 		/// Cache of individual config files
 		/// </summary>
-		static readonly ConcurrentDictionary<FileReference, Lazy<ConfigFile?>> LocationToConfigFile = [];
+		static readonly ConcurrentDictionary<FileReference, Lazy<ConfigFile?>> s_locationToConfigFile = [];
 
 		/// <summary>
 		/// Cache of config hierarchies by project
 		/// </summary>
-		static readonly ConcurrentDictionary<ConfigHierarchyKey, Lazy<ConfigHierarchy>> HierarchyKeyToHierarchy = [];
+		static readonly ConcurrentDictionary<ConfigHierarchyKey, Lazy<ConfigHierarchy>> s_hierarchyKeyToHierarchy = [];
 
 		/// <summary>
 		/// Cache of config fields by type
 		/// </summary>
-		static readonly ConcurrentDictionary<Type, Lazy<List<ConfigMember>>> TypeToConfigMembers = [];
+		static readonly ConcurrentDictionary<Type, Lazy<List<ConfigMember>>> s_typeToConfigMembers = [];
 
 		/// <summary>
 		/// Attempts to read a config file (or retrieve it from the cache)
 		/// </summary>
-		/// <param name="Location">Location of the file to read</param>
+		/// <param name="location">Location of the file to read</param>
 		/// <param name="ConfigFile">On success, receives the parsed config file</param>
 		/// <returns>True if the file exists and was read, false otherwise</returns>
-		internal static bool TryReadFile(FileReference Location, [NotNullWhen(true)] out ConfigFile? ConfigFile)
+		internal static bool TryReadFile(FileReference location, [NotNullWhen(true)] out ConfigFile? ConfigFile)
 		{
-			ConfigFile = LocationToConfigFile.GetOrAdd(Location, static Location => new Lazy<ConfigFile?>(() =>
+			ConfigFile = s_locationToConfigFile.GetOrAdd(location, static location => new Lazy<ConfigFile?>(() =>
 			{
-				if (FileReference.Exists(Location))
+				if (FileReference.Exists(location))
 				{
-					return new ConfigFile(Location);
+					return new ConfigFile(location);
 				}
 
 				// Note: it's important to keep the null value here so we don't keep checking for files that don't exist
@@ -290,29 +290,29 @@ namespace UnrealBuildTool
 		/// <returns>The requested config hierarchy</returns>
 		public static ConfigHierarchy ReadHierarchy(ConfigHierarchyType Type, DirectoryReference? ProjectDir, UnrealTargetPlatform Platform, string CustomConfig = "", string[]? CustomArgs = null, DirectoryReference? HotfixDir = null, TargetType? IncludePluginsForTargetType = null)
 		{
-			CommandLineArguments CombinedArgs;
+			CommandLineArguments combinedArgs;
 			if (CustomArgs != null)
 			{
-				List<string> CommandLineArgs = [.. Environment.GetCommandLineArgs()];
-				foreach (string CustomArg in CustomArgs)
+				List<string> commandLineArgs = [.. Environment.GetCommandLineArgs()];
+				foreach (string customArg in CustomArgs)
 				{
-					if (CustomArg.StartsWith("-", StringComparison.InvariantCultureIgnoreCase))
+					if (customArg.StartsWith("-", StringComparison.InvariantCultureIgnoreCase))
 					{
-						CommandLineArgs.Add(CustomArg);
+						commandLineArgs.Add(customArg);
 					}
 					else
 					{
-						CommandLineArgs.Add("-" + CustomArg);
+						commandLineArgs.Add("-" + customArg);
 					}
 				}
-				CombinedArgs = new CommandLineArguments([.. CommandLineArgs]);
+				combinedArgs = new CommandLineArguments([.. commandLineArgs]);
 			}
 			else
 			{
-				CombinedArgs = new CommandLineArguments(Environment.GetCommandLineArgs());
+				combinedArgs = new CommandLineArguments(Environment.GetCommandLineArgs());
 			}
 
-			return ReadHierarchy(Type, ProjectDir, Platform, CustomConfig, CombinedArgs, HotfixDir, IncludePluginsForTargetType);
+			return ReadHierarchy(Type, ProjectDir, Platform, CustomConfig, combinedArgs, HotfixDir, IncludePluginsForTargetType);
 		}
 
 		/// <summary>
@@ -330,22 +330,22 @@ namespace UnrealBuildTool
 			string CustomConfig, CommandLineArguments CmdLineArgs, DirectoryReference? HotfixDir = null, TargetType? IncludePluginsForTargetType = null)
 		{
 			// Handle command line overrides
-			List<string> OverrideStrings = [];
+			List<string> overrideStrings = [];
 
-			string IniConfigArgPrefix = "-ini:" + Enum.GetName(typeof(ConfigHierarchyType), Type) + ":";
-			string CustomConfigPrefix = "-CustomConfig=";
+			string iniConfigArgPrefix = "-ini:" + Enum.GetName(typeof(ConfigHierarchyType), Type) + ":";
+			string customConfigPrefix = "-CustomConfig=";
 			bool bDumpIniLoads = false;
-			foreach (string CmdLineArg in CmdLineArgs)
+			foreach (string cmdLineArg in CmdLineArgs)
 			{
-				if (CmdLineArg.StartsWith(IniConfigArgPrefix, StringComparison.OrdinalIgnoreCase))
+				if (cmdLineArg.StartsWith(iniConfigArgPrefix, StringComparison.OrdinalIgnoreCase))
 				{
-					OverrideStrings.Add(CmdLineArg.Substring(IniConfigArgPrefix.Length));
+					overrideStrings.Add(cmdLineArg.Substring(iniConfigArgPrefix.Length));
 				}
-				if (CmdLineArg.StartsWith(CustomConfigPrefix, StringComparison.OrdinalIgnoreCase))
+				if (cmdLineArg.StartsWith(customConfigPrefix, StringComparison.OrdinalIgnoreCase))
 				{
-					CustomConfig = CmdLineArg.Substring(CustomConfigPrefix.Length);
+					CustomConfig = cmdLineArg.Substring(customConfigPrefix.Length);
 				}
-				if (CmdLineArg.Equals("-dumpiniloads", StringComparison.OrdinalIgnoreCase))
+				if (cmdLineArg.Equals("-dumpiniloads", StringComparison.OrdinalIgnoreCase))
 				{
 					bDumpIniLoads = true;
 				}
@@ -354,111 +354,111 @@ namespace UnrealBuildTool
 			CustomConfig ??= String.Empty;
 
 			// Get the key to use for the cache. It cannot be null, so we use the engine directory if a project directory is not given.
-			ConfigHierarchyKey Key = new(Type, ProjectDir, Platform, CustomConfig, OverrideStrings, HotfixDir, IncludePluginsForTargetType);
+			ConfigHierarchyKey key = new(Type, ProjectDir, Platform, CustomConfig, overrideStrings, HotfixDir, IncludePluginsForTargetType);
 
-			ILogger Logger = NullLogger.Instance;
+			ILogger logger = NullLogger.Instance;
 
 			if (bDumpIniLoads)
 			{
-				Logger = Log.Logger;
+				logger = Log.Logger;
 			}
 
 			// Try to get the cached hierarchy with this key
-			Logger.LogInformation("Requested Hierarchy: {Type},{ProjectDir},{Platform},{CustomConfig}", Type, ProjectDir, Platform, CustomConfig);
-			return HierarchyKeyToHierarchy.GetOrAdd(Key, new Lazy<ConfigHierarchy>(() => InternalReadHierarchy(Logger, Type, ProjectDir, Platform, CustomConfig, HotfixDir, IncludePluginsForTargetType, OverrideStrings))).Value;
+			logger.LogInformation("Requested Hierarchy: {Type},{ProjectDir},{Platform},{CustomConfig}", Type, ProjectDir, Platform, CustomConfig);
+			return s_hierarchyKeyToHierarchy.GetOrAdd(key, new Lazy<ConfigHierarchy>(() => InternalReadHierarchy(logger, Type, ProjectDir, Platform, CustomConfig, HotfixDir, IncludePluginsForTargetType, overrideStrings))).Value;
 		}
 
-		static ConfigHierarchy InternalReadHierarchy(ILogger Logger, ConfigHierarchyType Type, DirectoryReference? ProjectDir, UnrealTargetPlatform Platform, string CustomConfig
-			, DirectoryReference? HotfixDir, TargetType? IncludePluginsForTargetType, List<string> OverrideStrings)
+		static ConfigHierarchy InternalReadHierarchy(ILogger logger, ConfigHierarchyType type, DirectoryReference? projectDir, UnrealTargetPlatform platform, string customConfig
+			, DirectoryReference? hotfixDir, TargetType? includePluginsForTargetType, List<string> overrideStrings)
 		{
 			// Find all the input files
-			List<ConfigFile> Files = [];
-			IEnumerable<FileReference> IniFileNames = ConfigHierarchy.EnumerateConfigFileLocations(Type, ProjectDir, Platform, CustomConfig, IncludePluginsForTargetType);
-			List<FileReference> ReadFiles = [];
-			foreach (FileReference IniFileName in IniFileNames)
+			List<ConfigFile> files = [];
+			IEnumerable<FileReference> iniFileNames = ConfigHierarchy.EnumerateConfigFileLocations(type, projectDir, platform, customConfig, includePluginsForTargetType);
+			List<FileReference> readFiles = [];
+			foreach (FileReference iniFileName in iniFileNames)
 			{
-				ConfigFile? File;
-				Logger.LogInformation("Trying to load: {IniPath}", IniFileName);
-				if (TryReadFile(IniFileName, out File))
+				ConfigFile? file;
+				logger.LogInformation("Trying to load: {IniPath}", iniFileName);
+				if (TryReadFile(iniFileName, out file))
 				{
-					Logger.LogInformation($"    Found!");
-					Files.Add(File);
-					ReadFiles.Add(IniFileName);
+					logger.LogInformation($"    Found!");
+					files.Add(file);
+					readFiles.Add(iniFileName);
 				}
 
-				if (HotfixDir != null)
+				if (hotfixDir != null)
 				{
-					FileReference HotfixFile = FileReference.Combine(HotfixDir, IniFileName.GetFileName());
+					FileReference hotfixFile = FileReference.Combine(hotfixDir, iniFileName.GetFileName());
 
-					if (TryReadFile(HotfixFile, out File))
+					if (TryReadFile(hotfixFile, out file))
 					{
-						Logger.LogInformation("    Hotfixed with '{HotfixPath}'", HotfixFile);
-						Files.Add(File);
-						ReadFiles.Add(HotfixFile);
+						logger.LogInformation("    Hotfixed with '{HotfixPath}'", hotfixFile);
+						files.Add(file);
+						readFiles.Add(hotfixFile);
 					}
 				}
 			}
 
-			foreach (string OverrideString in OverrideStrings)
+			foreach (string overrideString in overrideStrings)
 			{
-				ConfigFile OverrideFile = new(OverrideString);
-				Files.Add(OverrideFile);
-				Logger.LogInformation("Trying to load override: {OverridePath}", OverrideFile);
+				ConfigFile overrideFile = new(overrideString);
+				files.Add(overrideFile);
+				logger.LogInformation("Trying to load override: {OverridePath}", overrideFile);
 			}
 
 			// Create the hierarchy
-			return new ConfigHierarchy(Files, ReadFiles);
+			return new ConfigHierarchy(files, readFiles);
 		}
 
 		/// <summary>
 		/// Gets a list of ConfigFields for the given type
 		/// </summary>
-		/// <param name="TargetObjectType">Type to get configurable fields for</param>
+		/// <param name="targetObjectType">Type to get configurable fields for</param>
 		/// <returns>List of config fields for the given type</returns>
-		static List<ConfigMember> FindConfigMembersForType(Type TargetObjectType)
+		static List<ConfigMember> FindConfigMembersForType(Type targetObjectType)
 		{
-			return TypeToConfigMembers.GetOrAdd(TargetObjectType, static TargetObjectType => new Lazy<List<ConfigMember>>(() =>
+			return s_typeToConfigMembers.GetOrAdd(targetObjectType, static targetObjectType => new Lazy<List<ConfigMember>>(() =>
 			{
-				List<ConfigMember> Members = [];
-				if (TargetObjectType.BaseType != null)
+				List<ConfigMember> members = [];
+				if (targetObjectType.BaseType != null)
 				{
-					Members.AddRange(FindConfigMembersForType(TargetObjectType.BaseType));
+					members.AddRange(FindConfigMembersForType(targetObjectType.BaseType));
 				}
-				foreach (FieldInfo FieldInfo in TargetObjectType.GetFields(BindingFlags.Instance | BindingFlags.GetField | BindingFlags.GetProperty | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+				foreach (FieldInfo fieldInfo in targetObjectType.GetFields(BindingFlags.Instance | BindingFlags.GetField | BindingFlags.GetProperty | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
 				{
-					ProcessConfigTypeMember<FieldInfo>(FieldInfo, Members, (FieldInfo, Attribute) => new ConfigField(FieldInfo, Attribute));
+					ProcessConfigTypeMember<FieldInfo>(fieldInfo, members, (fieldInfo, attribute) => new ConfigField(fieldInfo, attribute));
 				}
-				foreach (PropertyInfo PropertyInfo in TargetObjectType.GetProperties(BindingFlags.Instance | BindingFlags.GetField | BindingFlags.GetProperty | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+				foreach (PropertyInfo propertyInfo in targetObjectType.GetProperties(BindingFlags.Instance | BindingFlags.GetField | BindingFlags.GetProperty | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
 				{
-					ProcessConfigTypeMember<PropertyInfo>(PropertyInfo, Members, (PropertyInfo, Attribute) => new ConfigProperty(PropertyInfo, Attribute));
+					ProcessConfigTypeMember<PropertyInfo>(propertyInfo, members, (propertyInfo, attribute) => new ConfigProperty(propertyInfo, attribute));
 				}
-				return Members;
+				return members;
 			})).Value;
 		}
 
-		static void ProcessConfigTypeMember<MEMBER>(MEMBER MemberInfo, List<ConfigMember> Members, Func<MEMBER, ConfigFileAttribute, ConfigMember> CreateConfigMember)
+		static void ProcessConfigTypeMember<MEMBER>(MEMBER memberInfo, List<ConfigMember> members, Func<MEMBER, ConfigFileAttribute, ConfigMember> createConfigMember)
 			where MEMBER : System.Reflection.MemberInfo
 		{
-			IEnumerable<ConfigFileAttribute> Attributes = MemberInfo.GetCustomAttributes<ConfigFileAttribute>();
-			foreach (ConfigFileAttribute Attribute in Attributes)
+			IEnumerable<ConfigFileAttribute> attributes = memberInfo.GetCustomAttributes<ConfigFileAttribute>();
+			foreach (ConfigFileAttribute attribute in attributes)
 			{
 				// Copy the field 
-				ConfigMember Setter = CreateConfigMember(MemberInfo, Attribute);
+				ConfigMember setter = createConfigMember(memberInfo, attribute);
 
 				// Check if the field type implements ICollection<>. If so, we can take multiple values.
-				foreach (Type InterfaceType in Setter.Type.GetInterfaces())
+				foreach (Type interfaceType in setter.Type.GetInterfaces())
 				{
-					if (InterfaceType.IsGenericType && InterfaceType.GetGenericTypeDefinition() == typeof(ICollection<>))
+					if (interfaceType.IsGenericType && interfaceType.GetGenericTypeDefinition() == typeof(ICollection<>))
 					{
-						MethodInfo MethodInfo = InterfaceType.GetRuntimeMethod("Add", [InterfaceType.GenericTypeArguments[0]])!;
-						Setter.AddElement = (Target, Value) => { MethodInfo.Invoke(Setter.GetValue(Target), [Value]); };
-						Setter.ElementType = InterfaceType.GenericTypeArguments[0];
+						MethodInfo methodInfo = interfaceType.GetRuntimeMethod("Add", [interfaceType.GenericTypeArguments[0]])!;
+						setter.AddElement = (target, value) => { methodInfo.Invoke(setter.GetValue(target), [value]); };
+						setter.ElementType = interfaceType.GenericTypeArguments[0];
 						break;
 					}
 				}
 
 				// Add it to the output list
-				Members.Add(Setter);
+				members.Add(setter);
 			}
 		}
 
@@ -477,69 +477,69 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Read config settings for the given object
 		/// </summary>
-		/// <param name="ProjectDir">Path to the project directory</param>
-		/// <param name="Platform">The platform being built</param>
-		/// <param name="TargetObject">Object to receive the settings</param>
-		/// <param name="ConfigValues">Will be populated with config values that were retrieved. May be null.</param>
-		/// <param name="CmdLineArgs">Command line arguments, if null the application's command line arguments will be used</param>
-		/// <param name="CustomConfig">Optional override config directory to search, for support of multiple target types</param>
-		internal static void ReadSettings(DirectoryReference? ProjectDir, UnrealTargetPlatform Platform, object TargetObject, Dictionary<ConfigDependencyKey, IReadOnlyList<string>?>? ConfigValues, CommandLineArguments? CmdLineArgs, string CustomConfig = "")
+		/// <param name="projectDir">Path to the project directory</param>
+		/// <param name="platform">The platform being built</param>
+		/// <param name="targetObject">Object to receive the settings</param>
+		/// <param name="configValues">Will be populated with config values that were retrieved. May be null.</param>
+		/// <param name="cmdLineArgs">Command line arguments, if null the application's command line arguments will be used</param>
+		/// <param name="customConfig">Optional override config directory to search, for support of multiple target types</param>
+		internal static void ReadSettings(DirectoryReference? projectDir, UnrealTargetPlatform platform, object targetObject, Dictionary<ConfigDependencyKey, IReadOnlyList<string>?>? configValues, CommandLineArguments? cmdLineArgs, string customConfig = "")
 		{
-			List<ConfigMember> Members = FindConfigMembersForType(TargetObject.GetType());
+			List<ConfigMember> members = FindConfigMembersForType(targetObject.GetType());
 
-			foreach (ConfigMember Member in Members)
+			foreach (ConfigMember member in members)
 			{
 				// Read the hierarchy listed
-				ConfigHierarchy Hierarchy;
+				ConfigHierarchy hierarchy;
 
-				if (CmdLineArgs == null)
+				if (cmdLineArgs == null)
 				{
-					Hierarchy = ReadHierarchy(Member.Attribute.ConfigType, ProjectDir, Platform, CustomConfig);
+					hierarchy = ReadHierarchy(member.Attribute.ConfigType, projectDir, platform, customConfig);
 				}
 				else
 				{
-					Hierarchy = ReadHierarchy(Member.Attribute.ConfigType, ProjectDir, Platform, CustomConfig, CmdLineArgs);
+					hierarchy = ReadHierarchy(member.Attribute.ConfigType, projectDir, platform, customConfig, cmdLineArgs);
 				}
 
 				// Get the key name
-				string KeyName = Member.Attribute.KeyName ?? Member.MemberInfo.Name;
+				string keyName = member.Attribute.KeyName ?? member.MemberInfo.Name;
 
 				// Get the value(s) associated with this key
-				IReadOnlyList<string>? Values;
-				Hierarchy.TryGetValues(Member.Attribute.SectionName, KeyName, out Values);
+				IReadOnlyList<string>? values;
+				hierarchy.TryGetValues(member.Attribute.SectionName, keyName, out values);
 
 				// Parse the values from the config files and update the target object
-				if (Member.AddElement == null)
+				if (member.AddElement == null)
 				{
-					if (Values != null && Values.Count == 1)
+					if (values != null && values.Count == 1)
 					{
-						object? Value;
-						if (TryParseValue(Values[0], Member.Type, out Value))
+						object? value;
+						if (TryParseValue(values[0], member.Type, out value))
 						{
-							Member.SetValue(TargetObject, Value);
+							member.SetValue(targetObject, value);
 						}
 					}
 				}
 				else
 				{
-					if (Values != null)
+					if (values != null)
 					{
-						foreach (string Item in Values)
+						foreach (string item in values)
 						{
-							object? Value;
-							if (TryParseValue(Item, Member.ElementType!, out Value))
+							object? value;
+							if (TryParseValue(item, member.ElementType!, out value))
 							{
-								Member.AddElement(TargetObject, Value);
+								member.AddElement(targetObject, value);
 							}
 						}
 					}
 				}
 
 				// Save the dependency
-				if (ConfigValues != null)
+				if (configValues != null)
 				{
-					ConfigDependencyKey Key = new(Member.Attribute.ConfigType, ProjectDir, Platform, Member.Attribute.SectionName, KeyName);
-					ConfigValues[Key] = Values;
+					ConfigDependencyKey key = new(member.Attribute.ConfigType, projectDir, platform, member.Attribute.SectionName, keyName);
+					configValues[key] = values;
 				}
 			}
 		}
@@ -560,10 +560,10 @@ namespace UnrealBuildTool
 			}
 			else if (FieldType == typeof(bool))
 			{
-				bool BoolValue;
-				if (ConfigHierarchy.TryParse(Text, out BoolValue))
+				bool boolValue;
+				if (ConfigHierarchy.TryParse(Text, out boolValue))
 				{
-					Value = BoolValue;
+					Value = boolValue;
 					return true;
 				}
 				else
@@ -574,10 +574,10 @@ namespace UnrealBuildTool
 			}
 			else if (FieldType == typeof(int))
 			{
-				int IntValue;
-				if (ConfigHierarchy.TryParse(Text, out IntValue))
+				int intValue;
+				if (ConfigHierarchy.TryParse(Text, out intValue))
 				{
-					Value = IntValue;
+					Value = intValue;
 					return true;
 				}
 				else
@@ -588,10 +588,10 @@ namespace UnrealBuildTool
 			}
 			else if (FieldType == typeof(float))
 			{
-				float FloatValue;
-				if (ConfigHierarchy.TryParse(Text, out FloatValue))
+				float floatValue;
+				if (ConfigHierarchy.TryParse(Text, out floatValue))
 				{
-					Value = FloatValue;
+					Value = floatValue;
 					return true;
 				}
 				else
@@ -602,10 +602,10 @@ namespace UnrealBuildTool
 			}
 			else if (FieldType == typeof(double))
 			{
-				double DoubleValue;
-				if (ConfigHierarchy.TryParse(Text, out DoubleValue))
+				double doubleValue;
+				if (ConfigHierarchy.TryParse(Text, out doubleValue))
 				{
-					Value = DoubleValue;
+					Value = doubleValue;
 					return true;
 				}
 				else
@@ -616,10 +616,10 @@ namespace UnrealBuildTool
 			}
 			else if (FieldType == typeof(Guid))
 			{
-				Guid GuidValue;
-				if (ConfigHierarchy.TryParse(Text, out GuidValue))
+				Guid guidValue;
+				if (ConfigHierarchy.TryParse(Text, out guidValue))
 				{
-					Value = GuidValue;
+					Value = guidValue;
 					return true;
 				}
 				else
@@ -687,8 +687,8 @@ namespace UnrealBuildTool
 		/// <returns></returns>		
 		public static bool WriteSettingToDefaultConfig(ConfigHierarchyType ConfigType, DirectoryReference ProjectDir, ConfigDefaultUpdateType UpdateType, string Section, string Key, string Value, ILogger Logger)
 		{
-			FileReference DefaultConfigFile = GetDefaultConfigFileReference(ConfigType, ProjectDir);
-			return WriteSettingToConfigFile(DefaultConfigFile, UpdateType, Section, Key, Value, Logger);
+			FileReference defaultConfigFile = GetDefaultConfigFileReference(ConfigType, ProjectDir);
+			return WriteSettingToConfigFile(defaultConfigFile, UpdateType, Section, Key, Value, Logger);
 		}
 
 		/// <summary>
@@ -705,8 +705,8 @@ namespace UnrealBuildTool
 		/// <returns></returns>		
 		public static bool WriteSettingToPlatformConfigFile(ConfigHierarchyType ConfigType, DirectoryReference ProjectDir, string Platform, ConfigDefaultUpdateType UpdateType, string Section, string Key, string Value, ILogger Logger)
 		{
-			FileReference PlatformConfigFile = GetPlatformConfigFileReference(ConfigType, ProjectDir, Platform);
-			return WriteSettingToConfigFile(PlatformConfigFile, UpdateType, Section, Key, Value, Logger);
+			FileReference platformConfigFile = GetPlatformConfigFileReference(ConfigType, ProjectDir, Platform);
+			return WriteSettingToConfigFile(platformConfigFile, UpdateType, Section, Key, Value, Logger);
 		}
 
 		/// <summary>
@@ -735,56 +735,56 @@ namespace UnrealBuildTool
 			}
 
 			// generate the section header
-			string SectionString = $"[{Section}]";
+			string sectionString = $"[{Section}]";
 
 			// genrate the line we are going to write to the config
-			string KeyWithEquals = $"{Key}=";
-			string LineToWrite = (UpdateType == ConfigDefaultUpdateType.AddArrayEntry ? "+" : "");
-			LineToWrite += KeyWithEquals + Value;
+			string keyWithEquals = $"{Key}=";
+			string lineToWrite = (UpdateType == ConfigDefaultUpdateType.AddArrayEntry ? "+" : "");
+			lineToWrite += keyWithEquals + Value;
 
 			// read in all the lines so we can insert or replace one
-			List<string> Lines = [.. File.ReadAllLines(ConfigFile.FullName)];
+			List<string> lines = [.. File.ReadAllLines(ConfigFile.FullName)];
 
 			// look for the section
-			int SectionIndex = -1;
-			for (int Index = 0; Index < Lines.Count; Index++)
+			int sectionIndex = -1;
+			for (int index = 0; index < lines.Count; index++)
 			{
-				if (Lines[Index].Trim().Equals(SectionString, StringComparison.OrdinalIgnoreCase))
+				if (lines[index].Trim().Equals(sectionString, StringComparison.OrdinalIgnoreCase))
 				{
-					SectionIndex = Index;
+					sectionIndex = index;
 					break;
 				}
 			}
 
 			// if section not found, just append to the end
-			if (SectionIndex == -1)
+			if (sectionIndex == -1)
 			{
-				Lines.Add(SectionString);
-				Lines.Add(LineToWrite);
+				lines.Add(sectionString);
+				lines.Add(lineToWrite);
 
-				File.WriteAllLines(ConfigFile.FullName, Lines);
+				File.WriteAllLines(ConfigFile.FullName, lines);
 				return true;
 			}
 
 			// find the last line in the section with the prefix
-			int LastIndexOfPrefix = -1;
-			int NextSectionIndex = -1;
-			for (int Index = SectionIndex + 1; Index < Lines.Count; Index++)
+			int lastIndexOfPrefix = -1;
+			int nextSectionIndex = -1;
+			for (int index = sectionIndex + 1; index < lines.Count; index++)
 			{
-				string Line = Lines[Index];
-				if (Line.StartsWith('+') || Line.StartsWith('-') || Line.StartsWith('.') || Line.StartsWith('!'))
+				string line = lines[index];
+				if (line.StartsWith('+') || line.StartsWith('-') || line.StartsWith('.') || line.StartsWith('!'))
 				{
-					Line = Line.Substring(1);
+					line = line.Substring(1);
 				}
 
 				// look for last array entry in case of multiples (or the only line for non-array type)
-				if (Line.StartsWith(KeyWithEquals, StringComparison.InvariantCultureIgnoreCase))
+				if (line.StartsWith(keyWithEquals, StringComparison.InvariantCultureIgnoreCase))
 				{
-					LastIndexOfPrefix = Index;
+					lastIndexOfPrefix = index;
 				}
-				else if (Lines[Index].StartsWith("[", StringComparison.Ordinal))
+				else if (lines[index].StartsWith("[", StringComparison.Ordinal))
 				{
-					NextSectionIndex = Index;
+					nextSectionIndex = index;
 					// we found another section, so break out
 					break;
 				}
@@ -793,37 +793,37 @@ namespace UnrealBuildTool
 			// now we know enough to either insert or replace a line
 
 			// if we never found the key, we will insert at the end of the section
-			if (LastIndexOfPrefix == -1)
+			if (lastIndexOfPrefix == -1)
 			{
 				// if we didn't find a next section, thjen we will insert at the end of the file
-				if (NextSectionIndex == -1)
+				if (nextSectionIndex == -1)
 				{
-					NextSectionIndex = Lines.Count;
+					nextSectionIndex = lines.Count;
 				}
 
 				// move past blank lines between sections
-				while (String.IsNullOrWhiteSpace(Lines[NextSectionIndex - 1]))
+				while (String.IsNullOrWhiteSpace(lines[nextSectionIndex - 1]))
 				{
-					NextSectionIndex--;
+					nextSectionIndex--;
 				}
 				// insert before the next section (or end of file)
-				Lines.Insert(NextSectionIndex, LineToWrite);
+				lines.Insert(nextSectionIndex, lineToWrite);
 			}
 			// otherwise, insert after, or replace, a line, depending on type
 			else
 			{
 				if (UpdateType == ConfigDefaultUpdateType.AddArrayEntry)
 				{
-					Lines.Insert(LastIndexOfPrefix + 1, LineToWrite);
+					lines.Insert(lastIndexOfPrefix + 1, lineToWrite);
 				}
 				else
 				{
-					Lines[LastIndexOfPrefix] = LineToWrite;
+					lines[lastIndexOfPrefix] = lineToWrite;
 				}
 			}
 
 			// now the lines are updated, we can overwrite the file
-			File.WriteAllLines(ConfigFile.FullName, Lines);
+			File.WriteAllLines(ConfigFile.FullName, lines);
 			return true;
 		}
 
@@ -833,14 +833,14 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static void InvalidateCaches()
 		{
-			lock (LocationToConfigFile)
+			lock (s_locationToConfigFile)
 			{
-				LocationToConfigFile.Clear();
+				s_locationToConfigFile.Clear();
 			}
 
-			lock (HierarchyKeyToHierarchy)
+			lock (s_hierarchyKeyToHierarchy)
 			{
-				HierarchyKeyToHierarchy.Clear();
+				s_hierarchyKeyToHierarchy.Clear();
 			}
 		}
 

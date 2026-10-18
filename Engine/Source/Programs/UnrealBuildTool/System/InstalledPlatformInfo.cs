@@ -116,23 +116,23 @@ namespace UnrealBuildTool
 		}
 #pragma warning restore CA1034
 
-		private static readonly List<InstalledPlatformConfiguration>? InstalledPlatformConfigurations;
+		private static readonly List<InstalledPlatformConfiguration>? s_installedPlatformConfigurations;
 
 #pragma warning disable CA1810 // Initialize reference type static fields inline
 		static InstalledPlatformInfo()
 		{
-			List<string>? InstalledPlatforms;
-			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, (DirectoryReference?)null, BuildHostPlatform.Current.Platform);
+			List<string>? installedPlatforms;
+			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, (DirectoryReference?)null, BuildHostPlatform.Current.Platform);
 
 			bool bHasInstalledPlatformInfo;
-			if (Ini.TryGetValue("InstalledPlatforms", "HasInstalledPlatformInfo", out bHasInstalledPlatformInfo) && bHasInstalledPlatformInfo)
+			if (ini.TryGetValue("InstalledPlatforms", "HasInstalledPlatformInfo", out bHasInstalledPlatformInfo) && bHasInstalledPlatformInfo)
 			{
-				InstalledPlatformConfigurations = [];
-				if (Ini.GetArray("InstalledPlatforms", "InstalledPlatformConfigurations", out InstalledPlatforms))
+				s_installedPlatformConfigurations = [];
+				if (ini.GetArray("InstalledPlatforms", "InstalledPlatformConfigurations", out installedPlatforms))
 				{
-					foreach (string InstalledPlatform in InstalledPlatforms)
+					foreach (string installedPlatform in installedPlatforms)
 					{
-						ParsePlatformConfiguration(InstalledPlatform);
+						ParsePlatformConfiguration(installedPlatform);
 					}
 				}
 			}
@@ -147,114 +147,114 @@ namespace UnrealBuildTool
 			// Unused, but allows timing call of the static constructor
 		}
 
-		private static void ParsePlatformConfiguration(string PlatformConfiguration)//, ILogger Logger)
+		private static void ParsePlatformConfiguration(string platformConfiguration)//, ILogger Logger)
 		{
 			// Trim whitespace at the beginning.
-			PlatformConfiguration = PlatformConfiguration.Trim();
+			platformConfiguration = platformConfiguration.Trim();
 			// Remove brackets.
-			PlatformConfiguration = PlatformConfiguration.TrimStart('(');
-			PlatformConfiguration = PlatformConfiguration.TrimEnd(')');
+			platformConfiguration = platformConfiguration.TrimStart('(');
+			platformConfiguration = platformConfiguration.TrimEnd(')');
 
 			bool bCanCreateEntry = true;
 
-			string ConfigurationName;
-			UnrealTargetConfiguration Configuration = UnrealTargetConfiguration.Unknown;
-			if (ParseSubValue(PlatformConfiguration, "Configuration=", out ConfigurationName))
+			string configurationName;
+			UnrealTargetConfiguration configuration = UnrealTargetConfiguration.Unknown;
+			if (ParseSubValue(platformConfiguration, "Configuration=", out configurationName))
 			{
-				_ = Enum.TryParse(ConfigurationName, out Configuration);
+				_ = Enum.TryParse(configurationName, out configuration);
 			}
-			if (Configuration == UnrealTargetConfiguration.Unknown)
+			if (configuration == UnrealTargetConfiguration.Unknown)
 			{
 				//				Logger.LogWarning("Unable to read configuration from {PlatformConfiguration}", PlatformConfiguration);
 				bCanCreateEntry = false;
 			}
 
-			string PlatformName;
-			if (ParseSubValue(PlatformConfiguration, "PlatformName=", out PlatformName))
+			string platformName;
+			if (ParseSubValue(platformConfiguration, "PlatformName=", out platformName))
 			{
-				if (!UnrealTargetPlatform.IsValidName(PlatformName))
+				if (!UnrealTargetPlatform.IsValidName(platformName))
 				{
 					//					Logger.LogWarning("Unable to read platform from {PlatformConfiguration}", PlatformConfiguration);
 					bCanCreateEntry = false;
 				}
 			}
 
-			string PlatformTypeName;
-			TargetType PlatformType = TargetType.Game;
-			if (ParseSubValue(PlatformConfiguration, "PlatformType=", out PlatformTypeName))
+			string platformTypeName;
+			TargetType platformType = TargetType.Game;
+			if (ParseSubValue(platformConfiguration, "PlatformType=", out platformTypeName))
 			{
-				if (!Enum.TryParse(PlatformTypeName, out PlatformType))
+				if (!Enum.TryParse(platformTypeName, out platformType))
 				{
 					//					Logger.LogWarning("Unable to read Platform Type from {PlatformConfiguration}, defaulting to Game", PlatformConfiguration);
-					PlatformType = TargetType.Game;
+					platformType = TargetType.Game;
 				}
 			}
-			if (PlatformType == TargetType.Program)
+			if (platformType == TargetType.Program)
 			{
 				//				Logger.LogWarning("Program is not a valid PlatformType for an Installed Platform, defaulting to Game");
-				PlatformType = TargetType.Game;
+				platformType = TargetType.Game;
 			}
 
-			string ArchitectureString;
-			ParseSubValue(PlatformConfiguration, "Architecture=", out ArchitectureString);
-			UnrealArch Architecture = UnrealArch.Parse(ArchitectureString);
+			string architectureString;
+			ParseSubValue(platformConfiguration, "Architecture=", out architectureString);
+			UnrealArch architecture = UnrealArch.Parse(architectureString);
 
-			string RequiredFile;
-			if (ParseSubValue(PlatformConfiguration, "RequiredFile=", out RequiredFile))
+			string requiredFile;
+			if (ParseSubValue(platformConfiguration, "RequiredFile=", out requiredFile))
 			{
-				RequiredFile = FileReference.Combine(Unreal.RootDirectory, RequiredFile).ToNormalizedPath();
+				requiredFile = FileReference.Combine(Unreal.RootDirectory, requiredFile).ToNormalizedPath();
 			}
 
-			string ProjectTypeName;
-			EProjectType ProjectType = EProjectType.Any;
-			if (ParseSubValue(PlatformConfiguration, "ProjectType=", out ProjectTypeName))
+			string projectTypeName;
+			EProjectType projectType = EProjectType.Any;
+			if (ParseSubValue(platformConfiguration, "ProjectType=", out projectTypeName))
 			{
-				_ = Enum.TryParse(ProjectTypeName, out ProjectType);
+				_ = Enum.TryParse(projectTypeName, out projectType);
 			}
-			if (ProjectType == EProjectType.Unknown)
+			if (projectType == EProjectType.Unknown)
 			{
 				//				Logger.LogWarning("Unable to read project type from {PlatformConfiguration}", PlatformConfiguration);
 				bCanCreateEntry = false;
 			}
 
-			string CanBeDisplayedString;
+			string canBeDisplayedString;
 			bool bCanBeDisplayed = false;
-			if (ParseSubValue(PlatformConfiguration, "bCanBeDisplayed=", out CanBeDisplayedString))
+			if (ParseSubValue(platformConfiguration, "bCanBeDisplayed=", out canBeDisplayedString))
 			{
-				bCanBeDisplayed = Convert.ToBoolean(CanBeDisplayedString);
+				bCanBeDisplayed = Convert.ToBoolean(canBeDisplayedString);
 			}
 
 			if (bCanCreateEntry)
 			{
-				InstalledPlatformConfigurations!.Add(new InstalledPlatformConfiguration(Configuration, UnrealTargetPlatform.Parse(PlatformName), PlatformType, Architecture, RequiredFile, ProjectType, bCanBeDisplayed));
+				s_installedPlatformConfigurations!.Add(new InstalledPlatformConfiguration(configuration, UnrealTargetPlatform.Parse(platformName), platformType, architecture, requiredFile, projectType, bCanBeDisplayed));
 			}
 		}
 
-		private static bool ParseSubValue(string TrimmedLine, string Match, out string Result)
+		private static bool ParseSubValue(string trimmedLine, string match, out string result)
 		{
-			Result = String.Empty;
-			int MatchIndex = TrimmedLine.IndexOf(Match, StringComparison.Ordinal);
-			if (MatchIndex < 0)
+			result = String.Empty;
+			int matchIndex = trimmedLine.IndexOf(match, StringComparison.Ordinal);
+			if (matchIndex < 0)
 			{
 				return false;
 			}
 			// Get the remainder of the string after the match
-			MatchIndex += Match.Length;
-			TrimmedLine = TrimmedLine.Substring(MatchIndex);
-			if (String.IsNullOrEmpty(TrimmedLine))
+			matchIndex += match.Length;
+			trimmedLine = trimmedLine.Substring(matchIndex);
+			if (String.IsNullOrEmpty(trimmedLine))
 			{
 				return false;
 			}
 			// get everything up to the first comma and trim any new whitespace
-			Result = TrimmedLine.Split(',')[0];
-			Result = Result.Trim();
-			if (Result.StartsWith('\"'))
+			result = trimmedLine.Split(',')[0];
+			result = result.Trim();
+			if (result.StartsWith('\"'))
 			{
 				// Remove quotes
-				int QuoteEnd = Result.LastIndexOf('\"');
-				if (QuoteEnd > 0)
+				int quoteEnd = result.LastIndexOf('\"');
+				if (quoteEnd > 0)
 				{
-					Result = Result.Substring(1, QuoteEnd - 1);
+					result = result.Substring(1, quoteEnd - 1);
 				}
 			}
 			return true;
@@ -269,11 +269,11 @@ namespace UnrealBuildTool
 		public static bool IsValidConfiguration(UnrealTargetConfiguration Configuration, EProjectType ProjectType = EProjectType.Any)
 		{
 			return ContainsValidConfiguration(
-				(InstalledPlatformConfiguration CurConfig) =>
+				(InstalledPlatformConfiguration curConfig) =>
 				{
-					return CurConfig.Configuration == Configuration
-						&& (ProjectType == EProjectType.Any || CurConfig.ProjectType == EProjectType.Any
-						|| CurConfig.ProjectType == ProjectType);
+					return curConfig.Configuration == Configuration
+						&& (ProjectType == EProjectType.Any || curConfig.ProjectType == EProjectType.Any
+						|| curConfig.ProjectType == ProjectType);
 				}
 			);
 		}
@@ -293,11 +293,11 @@ namespace UnrealBuildTool
 			}
 
 			return ContainsValidConfiguration(
-				(InstalledPlatformConfiguration CurConfig) =>
+				(InstalledPlatformConfiguration curConfig) =>
 				{
-					return CurConfig.Platform == Platform
-						&& (ProjectType == EProjectType.Any || CurConfig.ProjectType == EProjectType.Any
-						|| CurConfig.ProjectType == ProjectType);
+					return curConfig.Platform == Platform
+						&& (ProjectType == EProjectType.Any || curConfig.ProjectType == EProjectType.Any
+						|| curConfig.ProjectType == ProjectType);
 				}
 			);
 		}
@@ -312,11 +312,11 @@ namespace UnrealBuildTool
 		public static bool IsValidPlatformAndConfiguration(UnrealTargetConfiguration Configuration, UnrealTargetPlatform Platform, EProjectType ProjectType = EProjectType.Any)
 		{
 			return ContainsValidConfiguration(
-				(InstalledPlatformConfiguration CurConfig) =>
+				(InstalledPlatformConfiguration curConfig) =>
 				{
-					return CurConfig.Configuration == Configuration && CurConfig.Platform == Platform
-						&& (ProjectType == EProjectType.Any || CurConfig.ProjectType == EProjectType.Any
-						|| CurConfig.ProjectType == ProjectType);
+					return curConfig.Configuration == Configuration && curConfig.Platform == Platform
+						&& (ProjectType == EProjectType.Any || curConfig.ProjectType == EProjectType.Any
+						|| curConfig.ProjectType == ProjectType);
 				}
 			);
 		}
@@ -332,31 +332,31 @@ namespace UnrealBuildTool
 		/// <returns>True if the target can be built</returns>
 		public static bool IsValid(TargetType? TargetType, UnrealTargetPlatform? Platform, UnrealTargetConfiguration? Configuration, EProjectType ProjectType, InstalledPlatformState State)
 		{
-			if (!Unreal.IsEngineInstalled() || InstalledPlatformConfigurations == null)
+			if (!Unreal.IsEngineInstalled() || s_installedPlatformConfigurations == null)
 			{
 				return true;
 			}
 
-			foreach (InstalledPlatformConfiguration Config in InstalledPlatformConfigurations)
+			foreach (InstalledPlatformConfiguration config in s_installedPlatformConfigurations)
 			{
 				// Check whether this configuration matches all the criteria
-				if (TargetType.HasValue && Config.PlatformType != TargetType.Value)
+				if (TargetType.HasValue && config.PlatformType != TargetType.Value)
 				{
 					continue;
 				}
-				if (Platform.HasValue && Config.Platform != Platform.Value)
+				if (Platform.HasValue && config.Platform != Platform.Value)
 				{
 					continue;
 				}
-				if (Configuration.HasValue && Config.Configuration != Configuration.Value)
+				if (Configuration.HasValue && config.Configuration != Configuration.Value)
 				{
 					continue;
 				}
-				if (ProjectType != EProjectType.Any && Config.ProjectType != EProjectType.Any && Config.ProjectType != ProjectType)
+				if (ProjectType != EProjectType.Any && config.ProjectType != EProjectType.Any && config.ProjectType != ProjectType)
 				{
 					continue;
 				}
-				if (State == InstalledPlatformState.Downloaded && !String.IsNullOrEmpty(Config.RequiredFile) && !File.Exists(Config.RequiredFile))
+				if (State == InstalledPlatformState.Downloaded && !String.IsNullOrEmpty(config.RequiredFile) && !File.Exists(config.RequiredFile))
 				{
 					continue;
 				}
@@ -368,16 +368,16 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		private static bool ContainsValidConfiguration(Predicate<InstalledPlatformConfiguration> ConfigFilter)
+		private static bool ContainsValidConfiguration(Predicate<InstalledPlatformConfiguration> configFilter)
 		{
-			if (Unreal.IsEngineInstalled() && InstalledPlatformConfigurations != null)
+			if (Unreal.IsEngineInstalled() && s_installedPlatformConfigurations != null)
 			{
-				foreach (InstalledPlatformConfiguration PlatformConfiguration in InstalledPlatformConfigurations)
+				foreach (InstalledPlatformConfiguration platformConfiguration in s_installedPlatformConfigurations)
 				{
 					// Check whether filter accepts this configuration and it has required file
-					if (ConfigFilter(PlatformConfiguration)
-					&& (String.IsNullOrEmpty(PlatformConfiguration.RequiredFile)
-					|| File.Exists(PlatformConfiguration.RequiredFile)))
+					if (configFilter(platformConfiguration)
+					&& (String.IsNullOrEmpty(platformConfiguration.RequiredFile)
+					|| File.Exists(platformConfiguration.RequiredFile)))
 					{
 						return true;
 					}
@@ -399,36 +399,36 @@ namespace UnrealBuildTool
 			OutEntries.Add("[InstalledPlatforms]");
 			OutEntries.Add("HasInstalledPlatformInfo=true");
 
-			foreach (InstalledPlatformConfiguration Config in Configs)
+			foreach (InstalledPlatformConfiguration config in Configs)
 			{
-				WriteConfigFileEntry(Config, OutEntries);
+				WriteConfigFileEntry(config, OutEntries);
 			}
 		}
 
-		private static void WriteConfigFileEntry(InstalledPlatformConfiguration Config, List<string> OutEntries)
+		private static void WriteConfigFileEntry(InstalledPlatformConfiguration config, List<string> outEntries)
 		{
-			string ConfigDescription = "+InstalledPlatformConfigurations=(";
-			ConfigDescription += String.Format("PlatformName=\"{0}\", ", Config.Platform.ToString());
-			if (Config.Configuration != UnrealTargetConfiguration.Unknown)
+			string configDescription = "+InstalledPlatformConfigurations=(";
+			configDescription += String.Format("PlatformName=\"{0}\", ", config.Platform.ToString());
+			if (config.Configuration != UnrealTargetConfiguration.Unknown)
 			{
-				ConfigDescription += String.Format("Configuration=\"{0}\", ", Config.Configuration.ToString());
+				configDescription += String.Format("Configuration=\"{0}\", ", config.Configuration.ToString());
 			}
-			if (Config.PlatformType != TargetType.Program)
+			if (config.PlatformType != TargetType.Program)
 			{
-				ConfigDescription += String.Format("PlatformType=\"{0}\", ", Config.PlatformType.ToString());
+				configDescription += String.Format("PlatformType=\"{0}\", ", config.PlatformType.ToString());
 			}
-			ConfigDescription += String.Format("Architecture=\"{0}\", ", Config.Architecture);
-			if (!String.IsNullOrEmpty(Config.RequiredFile))
+			configDescription += String.Format("Architecture=\"{0}\", ", config.Architecture);
+			if (!String.IsNullOrEmpty(config.RequiredFile))
 			{
-				ConfigDescription += String.Format("RequiredFile=\"{0}\", ", Config.RequiredFile);
+				configDescription += String.Format("RequiredFile=\"{0}\", ", config.RequiredFile);
 			}
-			if (Config.ProjectType != EProjectType.Unknown)
+			if (config.ProjectType != EProjectType.Unknown)
 			{
-				ConfigDescription += String.Format("ProjectType=\"{0}\", ", Config.ProjectType.ToString());
+				configDescription += String.Format("ProjectType=\"{0}\", ", config.ProjectType.ToString());
 			}
-			ConfigDescription += String.Format("bCanBeDisplayed={0})", Config.bCanBeDisplayed.ToString());
+			configDescription += String.Format("bCanBeDisplayed={0})", config.bCanBeDisplayed.ToString());
 
-			OutEntries.Add(ConfigDescription);
+			outEntries.Add(configDescription);
 		}
 	}
 }

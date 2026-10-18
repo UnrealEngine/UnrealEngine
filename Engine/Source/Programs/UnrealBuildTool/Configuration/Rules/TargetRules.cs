@@ -601,7 +601,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public string Name
 		{
-			get => !String.IsNullOrEmpty(NameOverride) ? NameOverride : DefaultName;
+			get => !String.IsNullOrEmpty(NameOverride) ? NameOverride : _defaultName;
 			set => NameOverride = value;
 		}
 
@@ -613,7 +613,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Return the original target name without overrides or adornments
 		/// </summary>
-		public string OriginalName => DefaultName;
+		public string OriginalName => _defaultName;
 
 		/// <summary>
 		/// Override the name used for this target
@@ -621,7 +621,7 @@ namespace UnrealBuildTool
 		[CommandLine("-TargetNameOverride=")]
 		private string? NameOverride;
 
-		private readonly string DefaultName;
+		private readonly string _defaultName;
 
 		/// <summary>
 		/// Whether this is a low level tests target.
@@ -758,10 +758,10 @@ namespace UnrealBuildTool
 		/// </summary>
 		public BuildSettingsVersion DefaultBuildSettings
 		{
-			get => DefaultBuildSettingsPrivate ?? BuildSettingsVersion.V1;
-			set => DefaultBuildSettingsPrivate = value;
+			get => _defaultBuildSettingsPrivate ?? BuildSettingsVersion.V1;
+			set => _defaultBuildSettingsPrivate = value;
 		}
-		private BuildSettingsVersion? DefaultBuildSettingsPrivate; // Cannot be initialized inline; potentially overridden before the constructor is called.
+		private BuildSettingsVersion? _defaultBuildSettingsPrivate; // Cannot be initialized inline; potentially overridden before the constructor is called.
 
 		/// <summary>
 		/// Force the include order to a specific version. Overrides any Target and Module rules.
@@ -774,10 +774,10 @@ namespace UnrealBuildTool
 		/// </summary>
 		public EngineIncludeOrderVersion IncludeOrderVersion
 		{
-			get => ForcedIncludeOrder ?? IncludeOrderVersionPrivate ?? EngineIncludeOrderVersion.Oldest;
-			set => IncludeOrderVersionPrivate = value;
+			get => ForcedIncludeOrder ?? _includeOrderVersionPrivate ?? EngineIncludeOrderVersion.Oldest;
+			set => _includeOrderVersionPrivate = value;
 		}
-		private EngineIncludeOrderVersion? IncludeOrderVersionPrivate;
+		private EngineIncludeOrderVersion? _includeOrderVersionPrivate;
 
 		/// <summary>
 		/// Path to the output file for the main executable, relative to the Engine or project directory.
@@ -788,7 +788,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Tracks a list of config values read while constructing this target
 		/// </summary>
-		internal readonly ConfigValueTracker ConfigValueTracker;
+		internal readonly ConfigValueTracker _configValueTracker;
 
 		/// <summary>
 		/// Whether the target uses CEF3.
@@ -849,10 +849,10 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool bAllowHotReload
 		{
-			get => bAllowHotReloadOverride ?? (Type == TargetType.Editor && LinkType == TargetLinkType.Modular);
-			set => bAllowHotReloadOverride = value;
+			get => _bAllowHotReloadOverride ?? (Type == TargetType.Editor && LinkType == TargetLinkType.Modular);
+			set => _bAllowHotReloadOverride = value;
 		}
-		private bool? bAllowHotReloadOverride;
+		private bool? _bAllowHotReloadOverride;
 
 		/// <summary>
 		/// Build all the modules that are valid for this target type. Used for CIS and making installed engine builds.
@@ -1081,17 +1081,17 @@ namespace UnrealBuildTool
 		{
 			get 
 			{
-				if (bEnableChaosVisualDebuggerSupport.HasValue)
+				if (_bEnableChaosVisualDebuggerSupport.HasValue)
 				{
-					return bEnableChaosVisualDebuggerSupport.Value;
+					return _bEnableChaosVisualDebuggerSupport.Value;
 				}
 
 				// By default, if we didn't explicitly ask for CVD support, we should only enable it in non-shipping builds and only if trace is enabled
 				return Configuration != UnrealTargetConfiguration.Shipping && bEnableTrace;
 			}  
-			set => bEnableChaosVisualDebuggerSupport = value;
+			set => _bEnableChaosVisualDebuggerSupport = value;
 		}
-		private bool? bEnableChaosVisualDebuggerSupport;
+		private bool? _bEnableChaosVisualDebuggerSupport;
 
 		/// <summary>
 		/// Whether to compile in RewindDebugger (RWD) support features to record traces for debug primitives and logs
@@ -1103,17 +1103,17 @@ namespace UnrealBuildTool
 		{
 			get
 			{
-				if (bEnableRewindDebuggerSupport.HasValue)
+				if (_bEnableRewindDebuggerSupport.HasValue)
 				{
-					return bEnableRewindDebuggerSupport.Value;
+					return _bEnableRewindDebuggerSupport.Value;
 				}
 
 				// By default, if we didn't explicitly ask for RWD support, we should only enable it in non-shipping builds and only if trace is enabled
 				return Configuration != UnrealTargetConfiguration.Shipping && bEnableTrace;
 			}
-			set => bEnableRewindDebuggerSupport = value;
+			set => _bEnableRewindDebuggerSupport = value;
 		}
-		private bool? bEnableRewindDebuggerSupport;
+		private bool? _bEnableRewindDebuggerSupport;
 		
 		/// <summary>
 		/// Whether to compile in ssl support in the third party asio module
@@ -1176,24 +1176,24 @@ namespace UnrealBuildTool
 		{
 			get
 			{
-				if (UseGameplayDebuggerOverride == GameplayDebuggerOverrideState.Default)
+				if (_useGameplayDebuggerOverride == GameplayDebuggerOverrideState.Default)
 				{
 					return (bBuildDeveloperTools || (Configuration != UnrealTargetConfiguration.Test && Configuration != UnrealTargetConfiguration.Shipping));
 				}
 				else
 				{
-					return UseGameplayDebuggerOverride == GameplayDebuggerOverrideState.Full;
+					return _useGameplayDebuggerOverride == GameplayDebuggerOverrideState.Full;
 				}
 			}
 			set
 			{
 				if (value)
 				{
-					UseGameplayDebuggerOverride = GameplayDebuggerOverrideState.Full;
+					_useGameplayDebuggerOverride = GameplayDebuggerOverrideState.Full;
 				}
-				else if (UseGameplayDebuggerOverride != GameplayDebuggerOverrideState.Core)
+				else if (_useGameplayDebuggerOverride != GameplayDebuggerOverrideState.Core)
 				{
-					UseGameplayDebuggerOverride = GameplayDebuggerOverrideState.Default;
+					_useGameplayDebuggerOverride = GameplayDebuggerOverrideState.Default;
 				}
 			}
 		}
@@ -1204,16 +1204,16 @@ namespace UnrealBuildTool
 		[RequiresUniqueBuildEnvironment]
 		public bool bUseGameplayDebuggerCore
 		{
-			get => (UseGameplayDebuggerOverride == GameplayDebuggerOverrideState.Core) || bUseGameplayDebugger;
+			get => (_useGameplayDebuggerOverride == GameplayDebuggerOverrideState.Core) || bUseGameplayDebugger;
 			set
 			{
-				if (UseGameplayDebuggerOverride != GameplayDebuggerOverrideState.Full)
+				if (_useGameplayDebuggerOverride != GameplayDebuggerOverrideState.Full)
 				{
-					UseGameplayDebuggerOverride = value ? GameplayDebuggerOverrideState.Core : GameplayDebuggerOverrideState.Default;
+					_useGameplayDebuggerOverride = value ? GameplayDebuggerOverrideState.Core : GameplayDebuggerOverrideState.Default;
 				}
 			}
 		}
-		GameplayDebuggerOverrideState UseGameplayDebuggerOverride;
+		GameplayDebuggerOverrideState _useGameplayDebuggerOverride;
 
 		/// <summary>
 		/// Whether to use I/O store on-demand
@@ -1245,10 +1245,10 @@ namespace UnrealBuildTool
 		[RequiresUniqueBuildEnvironment]
 		public bool bBuildRequiresCookedData
 		{
-			get => bBuildRequiresCookedDataOverride ?? (Type == TargetType.Game || Type == TargetType.Client || Type == TargetType.Server);
-			set => bBuildRequiresCookedDataOverride = value;
+			get => _bBuildRequiresCookedDataOverride ?? (Type == TargetType.Game || Type == TargetType.Client || Type == TargetType.Server);
+			set => _bBuildRequiresCookedDataOverride = value;
 		}
-		bool? bBuildRequiresCookedDataOverride;
+		bool? _bBuildRequiresCookedDataOverride;
 
 		/// <summary>
 		/// Whether to compile WITH_EDITORONLY_DATA disabled. Only Windows will use this, other platforms force this to false.
@@ -1256,10 +1256,10 @@ namespace UnrealBuildTool
 		[RequiresUniqueBuildEnvironment]
 		public bool bBuildWithEditorOnlyData
 		{
-			get => bBuildWithEditorOnlyDataOverride ?? (Type == TargetType.Editor || Type == TargetType.Program);
-			set => bBuildWithEditorOnlyDataOverride = value;
+			get => _bBuildWithEditorOnlyDataOverride ?? (Type == TargetType.Editor || Type == TargetType.Program);
+			set => _bBuildWithEditorOnlyDataOverride = value;
 		}
-		private bool? bBuildWithEditorOnlyDataOverride;
+		private bool? _bBuildWithEditorOnlyDataOverride;
 
 		/// <summary>
 		/// Whether to compile the developer tools.
@@ -1267,10 +1267,10 @@ namespace UnrealBuildTool
 		[RequiresUniqueBuildEnvironment]
 		public bool bBuildDeveloperTools
 		{
-			set => bBuildDeveloperToolsOverride = value;
-			get => bBuildDeveloperToolsOverride ?? (bCompileAgainstEngine && (Type == TargetType.Editor || Type == TargetType.Program || (Configuration != UnrealTargetConfiguration.Test && Configuration != UnrealTargetConfiguration.Shipping)));
+			set => _bBuildDeveloperToolsOverride = value;
+			get => _bBuildDeveloperToolsOverride ?? (bCompileAgainstEngine && (Type == TargetType.Editor || Type == TargetType.Program || (Configuration != UnrealTargetConfiguration.Test && Configuration != UnrealTargetConfiguration.Shipping)));
 		}
-		private bool? bBuildDeveloperToolsOverride;
+		private bool? _bBuildDeveloperToolsOverride;
 
 		/// <summary>
 		/// Whether to compile the developer tools that are for target platforms or connected devices (defaults to bBuildDeveloperTools)
@@ -1278,10 +1278,10 @@ namespace UnrealBuildTool
 		[RequiresUniqueBuildEnvironment]
 		public bool bBuildTargetDeveloperTools
 		{
-			set => bBuildTargetDeveloperToolsOverride = value;
-			get => bBuildTargetDeveloperToolsOverride ?? bBuildDeveloperTools;
+			set => _bBuildTargetDeveloperToolsOverride = value;
+			get => _bBuildTargetDeveloperToolsOverride ?? bBuildDeveloperTools;
 		}
-		private bool? bBuildTargetDeveloperToolsOverride;
+		private bool? _bBuildTargetDeveloperToolsOverride;
 
 		/// <summary>
 		/// Whether to force compiling the target platform modules, even if they wouldn't normally be built.
@@ -1340,10 +1340,10 @@ namespace UnrealBuildTool
 		[RequiresUniqueBuildEnvironment]
 		public virtual bool bCompileAgainstCoreUObject
 		{
-			get => bCompileAgainstCoreUObjectPrivate;
-			set => bCompileAgainstCoreUObjectPrivate = value;
+			get => _bCompileAgainstCoreUObjectPrivate;
+			set => _bCompileAgainstCoreUObjectPrivate = value;
 		}
-		private bool bCompileAgainstCoreUObjectPrivate = true;
+		private bool _bCompileAgainstCoreUObjectPrivate = true;
 
 		/// <summary>
 		/// Enable compilation of UClass and related reflection objects as statically initialized global variables.
@@ -1353,10 +1353,10 @@ namespace UnrealBuildTool
 		[CommandLine("-NoConstInitUObject", Value="false")]
 		public virtual bool bEnableConstInitUObject 
 		{
-			get => bEnableConstInitUObjectPrivate;
-			set => bEnableConstInitUObjectPrivate = value;
+			get => _bEnableConstInitUObjectPrivate;
+			set => _bEnableConstInitUObjectPrivate = value;
 		}
-		private bool bEnableConstInitUObjectPrivate;
+		private bool _bEnableConstInitUObjectPrivate;
 
 		/// <summary>
 		/// Whether to compile in the garbage collector's write barriers, which incremental reachability analysis needs in
@@ -1369,10 +1369,10 @@ namespace UnrealBuildTool
 		[CommandLine("-NoGCBarrier", Value = "false")]
 		public virtual bool bWithGCBarrier
 		{
-			get => bWithGCBarrierPrivate ?? Type == TargetType.Editor;
-			set => bWithGCBarrierPrivate = value;
+			get => _bWithGCBarrierPrivate ?? Type == TargetType.Editor;
+			set => _bWithGCBarrierPrivate = value;
 		}
-		private bool? bWithGCBarrierPrivate = null;
+		private bool? _bWithGCBarrierPrivate = null;
 
 		/// <summary>
 		/// Enabled for builds that need to initialize the ApplicationCore module. Command line utilities do not normally need this.
@@ -1380,10 +1380,10 @@ namespace UnrealBuildTool
 		[RequiresUniqueBuildEnvironment]
 		public virtual bool bCompileAgainstApplicationCore
 		{
-			get => bCompileAgainstApplicationCorePrivate;
-			set => bCompileAgainstApplicationCorePrivate = value;
+			get => _bCompileAgainstApplicationCorePrivate;
+			set => _bCompileAgainstApplicationCorePrivate = value;
 		}
-		private bool bCompileAgainstApplicationCorePrivate = true;
+		private bool _bCompileAgainstApplicationCorePrivate = true;
 
 		/// <summary>
 		/// Enabled for builds that want to use against the Trace module for profiling and diagnostics.
@@ -1393,9 +1393,9 @@ namespace UnrealBuildTool
 		{
 			get
 			{
-				if (bEnableTracePrivate.HasValue)
+				if (_bEnableTracePrivate.HasValue)
 				{
-					return bEnableTracePrivate.Value;
+					return _bEnableTracePrivate.Value;
 				}
 				if (Configuration == UnrealTargetConfiguration.Shipping || Type == TargetType.Program)
 				{
@@ -1410,9 +1410,9 @@ namespace UnrealBuildTool
 				}
 				return false;
 			}
-			set => bEnableTracePrivate = value;
+			set => _bEnableTracePrivate = value;
 		}
-		private bool? bEnableTracePrivate;
+		private bool? _bEnableTracePrivate;
 
 		/// <summary>
 		/// Force enable tracing - used to allow testing programs to verify tracing works as intended.
@@ -1422,16 +1422,16 @@ namespace UnrealBuildTool
 		{
 			get
 			{
-				if (bForceEnableTracePrivate.HasValue)
+				if (_bForceEnableTracePrivate.HasValue)
 				{
-					return bForceEnableTracePrivate.Value;
+					return _bForceEnableTracePrivate.Value;
 				}
 
 				return false;
 			}
-			set => bForceEnableTracePrivate = value;
+			set => _bForceEnableTracePrivate = value;
 		}
-		private bool? bForceEnableTracePrivate;
+		private bool? _bForceEnableTracePrivate;
 
 		/// <summary>
 		/// Enables secure socket connection support for Trace.
@@ -1441,16 +1441,16 @@ namespace UnrealBuildTool
 		{
 			get 
 			{
-				if (bEnableTraceSecureConnectionPrivate.HasValue)
+				if (_bEnableTraceSecureConnectionPrivate.HasValue)
 				{
-					return bEnableTraceSecureConnectionPrivate.Value;
+					return _bEnableTraceSecureConnectionPrivate.Value;
 				}
 
 				return false;
 			}
-			set => bEnableTraceSecureConnectionPrivate = value;
+			set => _bEnableTraceSecureConnectionPrivate = value;
 		}
-		private bool? bEnableTraceSecureConnectionPrivate;
+		private bool? _bEnableTraceSecureConnectionPrivate;
 
 		/// <summary>
 		/// Enabled for editor builds (TargetType.Editor). Can be overridden for programs (TargetType.Program) that would need to compile against editor code. Not available for other target types.
@@ -1459,10 +1459,10 @@ namespace UnrealBuildTool
 		[RequiresUniqueBuildEnvironment]
 		public virtual bool bCompileAgainstEditor
 		{
-			set => bCompileAgainstEditorOverride = value;
-			get => bCompileAgainstEditorOverride ?? (Type == TargetType.Editor);
+			set => _bCompileAgainstEditorOverride = value;
+			get => _bCompileAgainstEditorOverride ?? (Type == TargetType.Editor);
 		}
-		private bool? bCompileAgainstEditorOverride;
+		private bool? _bCompileAgainstEditorOverride;
 
 		/// <summary>
 		/// Whether to compile Recast navmesh generation.
@@ -1551,10 +1551,10 @@ namespace UnrealBuildTool
 		[RequiresUniqueBuildEnvironment]
 		public bool bWithClientCode
 		{
-			get => bWithClientCodeOverride ?? (Type != TargetType.Server);
-			set => bWithClientCodeOverride = value;
+			get => _bWithClientCodeOverride ?? (Type != TargetType.Server);
+			set => _bWithClientCodeOverride = value;
 		}
-		private bool? bWithClientCodeOverride;
+		private bool? _bWithClientCodeOverride;
 
 		/// <summary>
 		/// Compile server-only code.
@@ -1562,10 +1562,10 @@ namespace UnrealBuildTool
 		[RequiresUniqueBuildEnvironment]
 		public bool bWithServerCode
 		{
-			get => bWithServerCodeOverride ?? (Type != TargetType.Client);
-			set => bWithServerCodeOverride = value;
+			get => _bWithServerCodeOverride ?? (Type != TargetType.Client);
+			set => _bWithServerCodeOverride = value;
 		}
-		private bool? bWithServerCodeOverride;
+		private bool? _bWithServerCodeOverride;
 
 		/// <summary>
 		/// Compile with FName storing the number part in the name table. 
@@ -1575,10 +1575,10 @@ namespace UnrealBuildTool
 		[RequiresUniqueBuildEnvironment]
 		public bool bFNameOutlineNumber
 		{
-			get => bFNameOutlineNumberOverride ?? false;
-			set => bFNameOutlineNumberOverride = value;
+			get => _bFNameOutlineNumberOverride ?? false;
+			set => _bFNameOutlineNumberOverride = value;
 		}
-		private bool? bFNameOutlineNumberOverride;
+		private bool? _bFNameOutlineNumberOverride;
 
 		/// <summary>
 		/// When enabled, Push Model Networking support will be compiled in.
@@ -1588,10 +1588,10 @@ namespace UnrealBuildTool
 		[RequiresUniqueBuildEnvironment]
 		public bool bWithPushModel
 		{
-			get => bWithPushModelOverride ?? (Type == TargetType.Editor);
-			set => bWithPushModelOverride = value;
+			get => _bWithPushModelOverride ?? (Type == TargetType.Editor);
+			set => _bWithPushModelOverride = value;
 		}
-		private bool? bWithPushModelOverride;
+		private bool? _bWithPushModelOverride;
 
 		/// <summary>
 		/// When enabled, certain thread safety mechanisms will be removed from Iris code
@@ -1620,10 +1620,10 @@ namespace UnrealBuildTool
 		[RequiresUniqueBuildEnvironment]
 		public bool bIncludePluginsForTargetPlatforms
 		{
-			get => bIncludePluginsForTargetPlatformsOverride ?? (Type == TargetType.Editor);
-			set => bIncludePluginsForTargetPlatformsOverride = value;
+			get => _bIncludePluginsForTargetPlatformsOverride ?? (Type == TargetType.Editor);
+			set => _bIncludePluginsForTargetPlatformsOverride = value;
 		}
-		private bool? bIncludePluginsForTargetPlatformsOverride;
+		private bool? _bIncludePluginsForTargetPlatformsOverride;
 
 		/// <summary>
 		/// Whether to allow accessibility code in both Slate and the OS layer.
@@ -1653,10 +1653,10 @@ namespace UnrealBuildTool
 		[CommandLine("-NoLiveCoding", Value = "false")]
 		public bool bWithLiveCoding
 		{
-			get => bWithLiveCodingPrivate ?? (Platform == UnrealTargetPlatform.Win64 && Architecture.bIsX64 && Configuration != UnrealTargetConfiguration.Shipping && Configuration != UnrealTargetConfiguration.Test && Type != TargetType.Program);
-			set => bWithLiveCodingPrivate = value;
+			get => _bWithLiveCodingPrivate ?? (Platform == UnrealTargetPlatform.Win64 && Architecture.bIsX64 && Configuration != UnrealTargetConfiguration.Shipping && Configuration != UnrealTargetConfiguration.Test && Type != TargetType.Program);
+			set => _bWithLiveCodingPrivate = value;
 		}
-		bool? bWithLiveCodingPrivate;
+		bool? _bWithLiveCodingPrivate;
 
 		/// <summary>
 		/// Whether to enable support for live coding
@@ -1680,10 +1680,10 @@ namespace UnrealBuildTool
 		[CommandLine("-NoExtendedTLS", Value = "false")]
 		public bool bWithExtendedTLS
 		{
-			get => bWithExtendedTLSPrivate ?? ((Platform == UnrealTargetPlatform.Win64 || Platform == UnrealTargetPlatform.Mac) && Type == TargetType.Editor);
-			set => bWithExtendedTLSPrivate = value;
+			get => _bWithExtendedTLSPrivate ?? ((Platform == UnrealTargetPlatform.Win64 || Platform == UnrealTargetPlatform.Mac) && Type == TargetType.Editor);
+			set => _bWithExtendedTLSPrivate = value;
 		}
-		bool? bWithExtendedTLSPrivate;
+		bool? _bWithExtendedTLSPrivate;
 
 		/// <summary>
 		/// Whether shared engine code is allowed to write directly to the standard I/O streams (stdout/stderr).
@@ -1785,10 +1785,10 @@ namespace UnrealBuildTool
 		[RequiresUniqueBuildEnvironment]
 		public bool bDefineForceInlineHintToInline
 		{
-			get => bDefineForceInlineHintToInlinePrivate ?? (bPGOOptimize || bPGOProfile || bAllowLTCG);
-			set => bDefineForceInlineHintToInlinePrivate = value;
+			get => _bDefineForceInlineHintToInlinePrivate ?? (bPGOOptimize || bPGOProfile || bAllowLTCG);
+			set => _bDefineForceInlineHintToInlinePrivate = value;
 		}
-		private bool? bDefineForceInlineHintToInlinePrivate;
+		private bool? _bDefineForceInlineHintToInlinePrivate;
 
 		/// <summary>
 		/// If enabled sparse set will have additional runtime checks against usage that conflicts with compact sets. This can be used to catch 
@@ -1867,10 +1867,10 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		public bool bIncludeHeaders
 		{
-			get => bIncludeHeadersPrivate || bIWYU;
-			set => bIncludeHeadersPrivate = value;
+			get => _bIncludeHeadersPrivate || bIWYU;
+			set => _bIncludeHeadersPrivate = value;
 		}
-		private bool bIncludeHeadersPrivate = false;
+		private bool _bIncludeHeadersPrivate = false;
 
 		/// <summary>
 		/// When used with -IncludeHeaders, only header files will be compiled.
@@ -1893,10 +1893,10 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool bHasExports
 		{
-			get => bHasExportsOverride ?? (LinkType == TargetLinkType.Modular);
-			set => bHasExportsOverride = value;
+			get => _bHasExportsOverride ?? (LinkType == TargetLinkType.Modular);
+			set => _bHasExportsOverride = value;
 		}
-		private bool? bHasExportsOverride;
+		private bool? _bHasExportsOverride;
 
 		/// <summary>
 		/// Make static libraries for all engine modules as intermediates for this target.
@@ -1922,10 +1922,10 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool bBuildAdditionalConsoleApp
 		{
-			get => bBuildAdditionalConsoleAppOverride ?? (Type == TargetType.Editor);
-			set => bBuildAdditionalConsoleAppOverride = value;
+			get => _bBuildAdditionalConsoleAppOverride ?? (Type == TargetType.Editor);
+			set => _bBuildAdditionalConsoleAppOverride = value;
 		}
-		private bool? bBuildAdditionalConsoleAppOverride;
+		private bool? _bBuildAdditionalConsoleAppOverride;
 
 		/// <summary>
 		/// If true, only creates an additional console application. Overrides bBuildAdditionalConsoleApp.		
@@ -2068,10 +2068,10 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		public bool bRequireObjectPtrForAddReferencedObjects
 		{
-			get => bRequireObjectPtrForAddReferencedObjectsPrivate ?? true;
-			set => bRequireObjectPtrForAddReferencedObjectsPrivate = value;
+			get => _bRequireObjectPtrForAddReferencedObjectsPrivate ?? true;
+			set => _bRequireObjectPtrForAddReferencedObjectsPrivate = value;
 		}
-		private bool? bRequireObjectPtrForAddReferencedObjectsPrivate;
+		private bool? _bRequireObjectPtrForAddReferencedObjectsPrivate;
 
 		/// <summary>
 		/// Emits compilation errors for incorrect UE_LOGF format strings.
@@ -2079,10 +2079,10 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		public bool bValidateFormatStrings
 		{
-			get => bValidateFormatStringsPrivate ?? (DefaultBuildSettings >= BuildSettingsVersion.V5);
-			set => bValidateFormatStringsPrivate = value;
+			get => _bValidateFormatStringsPrivate ?? (DefaultBuildSettings >= BuildSettingsVersion.V5);
+			set => _bValidateFormatStringsPrivate = value;
 		}
-		private bool? bValidateFormatStringsPrivate;
+		private bool? _bValidateFormatStringsPrivate;
 
 		/// <summary>
 		/// C++ Warnings settings object used by the target
@@ -2286,10 +2286,10 @@ namespace UnrealBuildTool
 		[RequiresUniqueBuildEnvironment]
 		public bool bDeterministic
 		{
-			get => bDeterministicPrivate ?? (Configuration == UnrealTargetConfiguration.Shipping);
-			set => bDeterministicPrivate = value;
+			get => _bDeterministicPrivate ?? (Configuration == UnrealTargetConfiguration.Shipping);
+			set => _bDeterministicPrivate = value;
 		}
-		private bool? bDeterministicPrivate;
+		private bool? _bDeterministicPrivate;
 
 		/// <summary>
 		/// Experimental work in progress: Set flags to use toolchain virtual file system support, to generate consistent pathing in outputs
@@ -2495,7 +2495,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// PGO profile-data inputs.
 		/// </summary>
-		internal List<FileReference>? PGOProfileDataFiles;
+		internal List<FileReference>? _pgoProfileDataFiles;
 
 		/// <summary>
 		/// Whether the target requires code coverage compilation and linking.
@@ -2717,10 +2717,10 @@ namespace UnrealBuildTool
 		[RequiresUniqueBuildEnvironment]
 		public bool bIdenticalCodeFolding
 		{
-			get => bIdenticalCodeFoldingPrivate ?? Configuration == UnrealTargetConfiguration.Test || Configuration == UnrealTargetConfiguration.Shipping;
-			set => bIdenticalCodeFoldingPrivate = value;
+			get => _bIdenticalCodeFoldingPrivate ?? Configuration == UnrealTargetConfiguration.Test || Configuration == UnrealTargetConfiguration.Shipping;
+			set => _bIdenticalCodeFoldingPrivate = value;
 		}
-		private bool? bIdenticalCodeFoldingPrivate;
+		private bool? _bIdenticalCodeFoldingPrivate;
 
 		/// <summary>
 		/// Allows overriding the toolchain to be created for this target. This must match the name of a class declared in the UnrealBuildTool assembly.
@@ -2761,20 +2761,20 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool bLegacyPublicIncludePaths
 		{
-			get => bLegacyPublicIncludePathsPrivate ?? (DefaultBuildSettings < BuildSettingsVersion.V2);
-			set => bLegacyPublicIncludePathsPrivate = value;
+			get => _bLegacyPublicIncludePathsPrivate ?? (DefaultBuildSettings < BuildSettingsVersion.V2);
+			set => _bLegacyPublicIncludePathsPrivate = value;
 		}
-		private bool? bLegacyPublicIncludePathsPrivate;
+		private bool? _bLegacyPublicIncludePathsPrivate;
 
 		/// <summary>
 		/// Add all the parent folders as include paths for the compile environment.
 		/// </summary>
 		public bool bLegacyParentIncludePaths
 		{
-			get => bLegacyParentIncludePathsPrivate ?? (DefaultBuildSettings < BuildSettingsVersion.V3);
-			set => bLegacyParentIncludePathsPrivate = value;
+			get => _bLegacyParentIncludePathsPrivate ?? (DefaultBuildSettings < BuildSettingsVersion.V3);
+			set => _bLegacyParentIncludePathsPrivate = value;
 		}
-		private bool? bLegacyParentIncludePathsPrivate;
+		private bool? _bLegacyParentIncludePathsPrivate;
 
 		/// <summary>
 		/// Which C++ standard to use for compiling this target (for engine modules)
@@ -2784,10 +2784,10 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		public CppStandardVersion CppStandardEngine
 		{
-			get => CppStandardEnginePrivate ?? CppStandardVersion.EngineDefault;
-			set => CppStandardEnginePrivate = value;
+			get => _cppStandardEnginePrivate ?? CppStandardVersion.EngineDefault;
+			set => _cppStandardEnginePrivate = value;
 		}
-		private CppStandardVersion? CppStandardEnginePrivate;
+		private CppStandardVersion? _cppStandardEnginePrivate;
 
 		/// <summary>
 		/// Which C++ standard to use for compiling this target (for non-engine modules)
@@ -2797,11 +2797,11 @@ namespace UnrealBuildTool
 		public CppStandardVersion CppStandard
 		{
 #pragma warning disable CS0618 // Type or member is obsolete
-			get => CppStandardPrivate ?? (DefaultBuildSettings < BuildSettingsVersion.V4 ? CppStandardVersion.Cpp17 : DefaultBuildSettings < BuildSettingsVersion.V9 ? CppStandardVersion.Cpp20 : CppStandardVersion.Default);
+			get => _cppStandardPrivate ?? (DefaultBuildSettings < BuildSettingsVersion.V4 ? CppStandardVersion.Cpp17 : DefaultBuildSettings < BuildSettingsVersion.V9 ? CppStandardVersion.Cpp20 : CppStandardVersion.Default);
 #pragma warning restore CS0618 // Type or member is obsolete
-			set => CppStandardPrivate = value;
+			set => _cppStandardPrivate = value;
 		}
-		private CppStandardVersion? CppStandardPrivate;
+		private CppStandardVersion? _cppStandardPrivate;
 
 		/// <summary>
 		/// Which C standard to use for compiling this target
@@ -3507,8 +3507,8 @@ namespace UnrealBuildTool
 		/// <param name="platform">Explicit platform to use</param>
 		public static void ValidateMergedTarget(TargetRules target, UnrealTargetPlatform platform)
 		{
-			UEBuildPlatform BuildPlatform = UEBuildPlatform.GetBuildPlatform(platform);
-			BuildPlatform.ValidateMergedTarget(target);
+			UEBuildPlatform buildPlatform = UEBuildPlatform.GetBuildPlatform(platform);
+			buildPlatform.ValidateMergedTarget(target);
 		}
 		
 		/// <summary>
@@ -3517,7 +3517,7 @@ namespace UnrealBuildTool
 		/// <param name="target">Information about the target being built</param>
 		protected TargetRules(TargetInfo target)
 		{
-			DefaultName = target.Name;
+			_defaultName = target.Name;
 			Platform = target.Platform;
 			Configuration = target.Configuration;
 			Architectures = target.Architectures;
@@ -3549,7 +3549,7 @@ namespace UnrealBuildTool
 				XmlConfig.ApplyTo(configurableObject);
 				target.Arguments?.ApplyTo(configurableObject);
 			}
-			ConfigValueTracker = new ConfigValueTracker(configValues);
+			_configValueTracker = new ConfigValueTracker(configValues);
 
 			// If we've got a changelist set, set that we're making a formal build
 			bFormalBuild = bFormalBuild || (Version.Changelist != 0 && Version.IsPromotedBuild);

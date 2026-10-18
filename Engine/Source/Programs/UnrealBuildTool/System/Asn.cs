@@ -39,7 +39,7 @@ namespace UnrealBuildTool
 			public static readonly int[] Pkcs7_Data = [1, 2, 840, 113549, 1, 7, 1];
 		}
 
-		static readonly List<KeyValuePair<int[], string>> KnownObjectIdentifiers =
+		static readonly List<KeyValuePair<int[], string>> s_knownObjectIdentifiers =
 		[
 			new KeyValuePair<int[], string>(ObjectIdentifier.CountryName, "CountryName"),
 			new KeyValuePair<int[], string>(ObjectIdentifier.OrganizationName, "OrganizationName"),
@@ -47,86 +47,86 @@ namespace UnrealBuildTool
 			new KeyValuePair<int[], string>(ObjectIdentifier.Pkcs7_Data, "Pkcs7-Data"),
 		];
 
-		public static FieldInfo ReadField(BinaryReader Reader)
+		public static FieldInfo ReadField(BinaryReader reader)
 		{
 			// Read the type and length
-			int Type = Reader.ReadByte();
-			int Length = ReadLength(Reader);
+			int type = reader.ReadByte();
+			int length = ReadLength(reader);
 
 			// Unpack the type
-			FieldInfo Field = new();
-			Field.TagClass = (Type >> 6);
-			Field.bPrimitive = (Type & 0x20) == 0;
-			Field.Tag = (FieldTag)(Type & 0x1f);
-			Field.Length = Length;
-			return Field;
+			FieldInfo field = new();
+			field.TagClass = (type >> 6);
+			field.bPrimitive = (type & 0x20) == 0;
+			field.Tag = (FieldTag)(type & 0x1f);
+			field.Length = length;
+			return field;
 		}
 
-		public static void SkipValue(BinaryReader Reader, FieldInfo Field)
+		public static void SkipValue(BinaryReader reader, FieldInfo field)
 		{
-			if (Field.bPrimitive)
+			if (field.bPrimitive)
 			{
-				Reader.BaseStream.Seek(Field.Length, SeekOrigin.Current);
+				reader.BaseStream.Seek(field.Length, SeekOrigin.Current);
 			}
 		}
 
-		public static int ReadInteger(BinaryReader Reader, int Length)
+		public static int ReadInteger(BinaryReader reader, int length)
 		{
-			int Value = 0;
-			for (int Idx = 0; Idx < Length; Idx++)
+			int value = 0;
+			for (int idx = 0; idx < length; idx++)
 			{
-				Value = (Value << 8) | (int)Reader.ReadByte();
+				value = (value << 8) | (int)reader.ReadByte();
 			}
-			return Value;
+			return value;
 		}
 
-		public static int ReadLength(BinaryReader Reader)
+		public static int ReadLength(BinaryReader reader)
 		{
-			int Count = (int)Reader.ReadByte();
-			if (Count <= 0x7f)
+			int count = (int)reader.ReadByte();
+			if (count <= 0x7f)
 			{
-				return Count;
+				return count;
 			}
 			else
 			{
-				return ReadInteger(Reader, Count & 0x7f);
+				return ReadInteger(reader, count & 0x7f);
 			}
 		}
 
-		public static int[] ReadObjectIdentifier(BinaryReader Reader, int Length)
+		public static int[] ReadObjectIdentifier(BinaryReader reader, int length)
 		{
-			byte[] Data = Reader.ReadBytes(Length);
+			byte[] data = reader.ReadBytes(length);
 
-			List<int> Values = [(int)Data[0] / 40, (int)Data[0] % 40];
-			for (int Idx = 1; Idx < Data.Length; Idx++)
+			List<int> values = [(int)data[0] / 40, (int)data[0] % 40];
+			for (int idx = 1; idx < data.Length; idx++)
 			{
-				int Value = (int)Data[Idx] & 0x7f;
-				while (((int)Data[Idx] & 0x80) != 0)
+				int value = (int)data[idx] & 0x7f;
+				while (((int)data[idx] & 0x80) != 0)
 				{
-					Value = (Value << 7) | ((int)Data[++Idx] & 0x7f);
+					value = (value << 7) | ((int)data[++idx] & 0x7f);
 				}
-				Values.Add(Value);
+				values.Add(value);
 			}
-			return [.. Values];
+			return [.. values];
 		}
 
-		public static string GetObjectIdentifierName(int[] Values)
+		public static string GetObjectIdentifierName(int[] values)
 		{
-			string? Description;
-			if (!TryGetObjectIdentifierName(Values, out Description))
+			string? description;
+			if (!TryGetObjectIdentifierName(values, out description))
 			{
-				Description = String.Format("Unknown ({0})", String.Join(", ", Values.Select(x => x.ToString())));
+				description = String.Format("Unknown ({0})", String.Join(", ", values.Select(x => x.ToString())));
 			}
-			return Description;
+			return description;
 		}
 
-		public static bool TryGetObjectIdentifierName(int[] Values, [NotNullWhen(true)] out string? Name)
+		public static bool TryGetObjectIdentifierName(int[] values, [NotNullWhen(true)] out string? Name)
 		{
-			foreach (KeyValuePair<int[], string> KnownObjectIdentifier in KnownObjectIdentifiers)
+			foreach (KeyValuePair<int[], string> knownObjectIdentifier in s_knownObjectIdentifiers)
 			{
-				if (Enumerable.SequenceEqual(Values, KnownObjectIdentifier.Key))
+				if (Enumerable.SequenceEqual(values, knownObjectIdentifier.Key))
 				{
-					Name = KnownObjectIdentifier.Value;
+					Name = knownObjectIdentifier.Value;
 					return true;
 				}
 			}
@@ -135,47 +135,47 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		public static void Dump(BinaryReader Reader, string Indent)
+		public static void Dump(BinaryReader reader, string indent)
 		{
-			FieldInfo Field = ReadField(Reader);
+			FieldInfo field = ReadField(reader);
 
 			// If it's a primitive type, unpack the value
-			string DescriptionSuffix = "";
-			if (Field.bPrimitive)
+			string descriptionSuffix = "";
+			if (field.bPrimitive)
 			{
-				if (Field.Length > 0)
+				if (field.Length > 0)
 				{
-					string Description;
-					switch (Field.Tag)
+					string description;
+					switch (field.Tag)
 					{
 						case FieldTag.INTEGER:
-							Description = String.Format("{0}", ReadInteger(Reader, Field.Length));
+							description = String.Format("{0}", ReadInteger(reader, field.Length));
 							break;
 						case FieldTag.OBJECT_IDENTIFIER:
-							Description = GetObjectIdentifierName(ReadObjectIdentifier(Reader, Field.Length));
+							description = GetObjectIdentifierName(ReadObjectIdentifier(reader, field.Length));
 							break;
 						case FieldTag.PRINTABLE_STRING:
-							Description = Encoding.ASCII.GetString(Reader.ReadBytes(Field.Length));
+							description = Encoding.ASCII.GetString(reader.ReadBytes(field.Length));
 							break;
 						default:
-							Reader.ReadBytes(Field.Length);
-							Description = "unknown";
+							reader.ReadBytes(field.Length);
+							description = "unknown";
 							break;
 					}
-					DescriptionSuffix = String.Format(" = {0}", Description);
+					descriptionSuffix = String.Format(" = {0}", description);
 				}
 			}
 
 			// Print the contents/name of this element
-			Console.WriteLine("{0}{1}{2}", Indent, Field.Tag, DescriptionSuffix);
+			Console.WriteLine("{0}{1}{2}", indent, field.Tag, descriptionSuffix);
 
 			// If it's not a primitive, print the contents
-			if (!Field.bPrimitive)
+			if (!field.bPrimitive)
 			{
-				long EndOffset = Reader.BaseStream.Position + Field.Length;
-				while (Reader.BaseStream.Position < EndOffset)
+				long endOffset = reader.BaseStream.Position + field.Length;
+				while (reader.BaseStream.Position < endOffset)
 				{
-					Dump(Reader, Indent + "  ");
+					Dump(reader, indent + "  ");
 				}
 			}
 		}

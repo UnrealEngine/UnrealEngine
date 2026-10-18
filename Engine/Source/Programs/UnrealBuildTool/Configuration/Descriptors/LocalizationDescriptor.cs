@@ -125,14 +125,14 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Write this target to a JsonWriter
 		/// </summary>
-		/// <param name="Writer">Writer to output to</param>
-		void Write(JsonWriter Writer)
+		/// <param name="writer">Writer to output to</param>
+		void Write(JsonWriter writer)
 		{
-			Writer.WriteObjectStart();
-			Writer.WriteValue("Name", Name);
-			Writer.WriteValue("LoadingPolicy", LoadingPolicy.ToString());
-			Writer.WriteValue("ConfigGenerationPolicy", ConfigGenerationPolicy.ToString());
-			Writer.WriteObjectEnd();
+			writer.WriteObjectStart();
+			writer.WriteValue("Name", Name);
+			writer.WriteValue("LoadingPolicy", LoadingPolicy.ToString());
+			writer.WriteValue("ConfigGenerationPolicy", ConfigGenerationPolicy.ToString());
+			writer.WriteObjectEnd();
 		}
 
 		JsonObject ToJsonObject()
@@ -156,9 +156,9 @@ namespace UnrealBuildTool
 			if (Targets != null && Targets.Length > 0)
 			{
 				Writer.WriteArrayStart(Name);
-				foreach (LocalizationTargetDescriptor Target in Targets)
+				foreach (LocalizationTargetDescriptor target in Targets)
 				{
-					Target.Write(Writer);
+					target.Write(Writer);
 				}
 				Writer.WriteArrayEnd();
 			}
@@ -174,8 +174,8 @@ namespace UnrealBuildTool
 		{
 			if (Targets != null && Targets.Length > 0)
 			{
-				JsonObject[] JsonObjects = [.. Targets.Select(X => X.ToJsonObject())];
-				InObject.AddOrSetFieldValue(Name, JsonObjects);
+				JsonObject[] jsonObjects = [.. Targets.Select(x => x.ToJsonObject())];
+				InObject.AddOrSetFieldValue(Name, jsonObjects);
 			}
 			else
 			{

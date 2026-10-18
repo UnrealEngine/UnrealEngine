@@ -52,39 +52,39 @@ namespace UnrealBuildTool
 			}
 
 			// Output a line for each registered platform
-			List<string> ExceptionMessages = [];
-			foreach (UnrealTargetPlatform Platform in Platforms)
+			List<string> exceptionMessages = [];
+			foreach (UnrealTargetPlatform platform in Platforms)
 			{
-				UEBuildPlatform.TryGetBuildPlatform(Platform, out UEBuildPlatform? BuildPlatform);
-				string PlatformSDKString = "";
+				UEBuildPlatform.TryGetBuildPlatform(platform, out UEBuildPlatform? buildPlatform);
+				string platformSDKString = "";
 				if (bOutputSDKs)
 				{
-					PlatformSDKString = "<UNKNOWN>";
-					if (BuildPlatform != null)
+					platformSDKString = "<UNKNOWN>";
+					if (buildPlatform != null)
 					{
 						try
 						{
-							PlatformSDKString = UEBuildPlatform.GetSDK(Platform)!.GetMainVersion();
+							platformSDKString = UEBuildPlatform.GetSDK(platform)!.GetMainVersion();
 						}
-						catch (Exception Ex)
+						catch (Exception ex)
 						{
-							ExceptionMessages.Add(Ex.Message.TrimEnd());
+							exceptionMessages.Add(ex.Message.TrimEnd());
 						}
 					}
 				}
 
-				if (BuildPlatform != null && BuildPlatform.HasRequiredSDKsInstalled() == SDKStatus.Valid)
+				if (buildPlatform != null && buildPlatform.HasRequiredSDKsInstalled() == SDKStatus.Valid)
 				{
-					Logger.LogInformation("##PlatformValidate: {Platform} VALID {PlatformSdkString}", Platform.ToString(), PlatformSDKString);
+					Logger.LogInformation("##PlatformValidate: {Platform} VALID {PlatformSdkString}", platform.ToString(), platformSDKString);
 				}
 				else
 				{
-					Logger.LogInformation("##PlatformValidate: {Platform} INVALID {PlatformSdkString}", Platform.ToString(), PlatformSDKString);
+					Logger.LogInformation("##PlatformValidate: {Platform} INVALID {PlatformSdkString}", platform.ToString(), platformSDKString);
 				}
 			}
-			foreach (string Message in ExceptionMessages)
+			foreach (string message in exceptionMessages)
 			{
-				Logger.LogInformation("{Message}", Message);
+				Logger.LogInformation("{Message}", message);
 			}
 			return Task.FromResult(0);
 		}

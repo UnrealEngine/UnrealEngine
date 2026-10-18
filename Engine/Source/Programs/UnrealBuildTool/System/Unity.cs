@@ -60,13 +60,13 @@ namespace UnrealBuildTool
 				VirtualLength = 0;
 			}
 
-			public void AddFile(FileItem File)
+			public void AddFile(FileItem file)
 			{
-				Files.Add(File);
+				Files.Add(file);
 
-				long Length = FileLength(File);
-				TotalLength += Length;
-				VirtualLength += Length;
+				long length = FileLength(file);
+				TotalLength += length;
+				VirtualLength += length;
 			}
 
 			/// <summary>
@@ -75,11 +75,11 @@ namespace UnrealBuildTool
 			/// one of that module's unity blobs.  Basically, it can prevent dozens of files from being recompiled after the first
 			/// time building after your working set of source files changes
 			/// </summary>
-			/// <param name="File">The virtual file to add to the collection</param>
-			public void AddVirtualFile(FileItem File)
+			/// <param name="file">The virtual file to add to the collection</param>
+			public void AddVirtualFile(FileItem file)
 			{
-				VirtualFiles.Add(File);
-				VirtualLength += File.Length;
+				VirtualFiles.Add(file);
+				VirtualLength += file.Length;
 			}
 		}
 
@@ -89,34 +89,34 @@ namespace UnrealBuildTool
 		/// </summary>
 		public class UnityFileBuilder
 		{
-			private List<FileCollection> UnityFiles;
-			private FileCollection CurrentCollection;
-			private readonly int SplitLength;
+			private List<FileCollection> _unityFiles;
+			private FileCollection _currentCollection;
+			private readonly int _splitLength;
 
 			/// <summary>
 			/// Constructs a new UnityFileBuilder.
 			/// </summary>
-			/// <param name="InSplitLength">The accumulated length at which to automatically split a unity file, or -1 to disable automatic splitting.</param>
-			public UnityFileBuilder(int InSplitLength)
+			/// <param name="inSplitLength">The accumulated length at which to automatically split a unity file, or -1 to disable automatic splitting.</param>
+			public UnityFileBuilder(int inSplitLength)
 			{
-				UnityFiles = [];
-				CurrentCollection = new FileCollection();
-				SplitLength = InSplitLength;
+				_unityFiles = [];
+				_currentCollection = new FileCollection();
+				_splitLength = inSplitLength;
 			}
 
 			/// <summary>
 			/// Adds a file to the current unity file.  If splitting is required and the total size of the
 			/// unity file exceeds the split limit, then a new file is automatically started.
 			/// </summary>
-			/// <param name="File">The file to add.</param>
-			public void AddFile(FileItem File)
+			/// <param name="file">The file to add.</param>
+			public void AddFile(FileItem file)
 			{
-				if (SplitLength != -1 && FileLength(File) > SplitLength)
+				if (_splitLength != -1 && FileLength(file) > _splitLength)
 				{
 					EndCurrentUnityFile();
 				}
-				CurrentCollection.AddFile(File);
-				if (SplitLength != -1 && CurrentCollection.VirtualLength > SplitLength)
+				_currentCollection.AddFile(file);
+				if (_splitLength != -1 && _currentCollection.VirtualLength > _splitLength)
 				{
 					EndCurrentUnityFile();
 				}
@@ -126,15 +126,15 @@ namespace UnrealBuildTool
 			/// Doesn't actually add a file, but instead reserves space, then splits the unity blob normally as if it
 			/// was a real file that was added.  See the comment above FileCollection.AddVirtualFile() for more info.
 			/// </summary>
-			/// <param name="File">The file to add virtually.  Only the size of the file is tracked.</param>
-			public void AddVirtualFile(FileItem File)
+			/// <param name="file">The file to add virtually.  Only the size of the file is tracked.</param>
+			public void AddVirtualFile(FileItem file)
 			{
-				if (SplitLength != -1 && FileLength(File) > SplitLength)
+				if (_splitLength != -1 && FileLength(file) > _splitLength)
 				{
 					EndCurrentUnityFile();
 				}
-				CurrentCollection.AddVirtualFile(File);
-				if (SplitLength != -1 && CurrentCollection.VirtualLength > SplitLength)
+				_currentCollection.AddVirtualFile(file);
+				if (_splitLength != -1 && _currentCollection.VirtualLength > _splitLength)
 				{
 					EndCurrentUnityFile();
 				}
@@ -145,13 +145,13 @@ namespace UnrealBuildTool
 			/// </summary>
 			public void EndCurrentUnityFile()
 			{
-				if (CurrentCollection.Files.Count == 0)
+				if (_currentCollection.Files.Count == 0)
 				{
 					return;
 				}
 
-				UnityFiles.Add(CurrentCollection);
-				CurrentCollection = new FileCollection();
+				_unityFiles.Add(_currentCollection);
+				_currentCollection = new FileCollection();
 			}
 
 			/// <summary>
@@ -162,13 +162,13 @@ namespace UnrealBuildTool
 			{
 				EndCurrentUnityFile();
 
-				List<FileCollection> Result = UnityFiles;
+				List<FileCollection> result = _unityFiles;
 
 				// Null everything to ensure that failure will occur if you accidentally reuse this object.
-				CurrentCollection = null!;
-				UnityFiles = null!;
+				_currentCollection = null!;
+				_unityFiles = null!;
 
-				return Result;
+				return result;
 			}
 		}
 
@@ -177,62 +177,62 @@ namespace UnrealBuildTool
 		/// files, the goal being to compile the same code in fewer translation units.
 		/// The "unity" files are written to the IntermediateDirectory.
 		/// </summary>
-		/// <param name="Target">The target we're building</param>
-		/// <param name="SourceFiles">The source files to #include.</param>
-		/// <param name="HeaderFiles">The header files that might correspond to the source files.</param>
-		/// <param name="CompileEnvironment">The environment that is used to compile the source files.</param>
-		/// <param name="WorkingSet">Interface to query files which belong to the working set</param>
-		/// <param name="BaseName">Base name to use for the Unity files</param>
-		/// <param name="IntermediateDirectory">Intermediate directory for unity source files</param>
-		/// <param name="Graph">The makefile being built</param>
-		/// <param name="SourceFileToUnityFile">Receives a mapping of source file to unity file</param>
-		/// <param name="NormalFiles">Receives the files to compile using the normal configuration.</param>
-		/// <param name="AdaptiveFiles">Receives the files to compile using the adaptive unity configuration.</param>
-		/// <param name="NumIncludedBytesPerUnitySource">An approximate number of bytes of source code to target for inclusion in a single unified source file.</param>
+		/// <param name="target">The target we're building</param>
+		/// <param name="sourceFiles">The source files to #include.</param>
+		/// <param name="headerFiles">The header files that might correspond to the source files.</param>
+		/// <param name="compileEnvironment">The environment that is used to compile the source files.</param>
+		/// <param name="workingSet">Interface to query files which belong to the working set</param>
+		/// <param name="baseName">Base name to use for the Unity files</param>
+		/// <param name="intermediateDirectory">Intermediate directory for unity source files</param>
+		/// <param name="graph">The makefile being built</param>
+		/// <param name="sourceFileToUnityFile">Receives a mapping of source file to unity file</param>
+		/// <param name="normalFiles">Receives the files to compile using the normal configuration.</param>
+		/// <param name="adaptiveFiles">Receives the files to compile using the adaptive unity configuration.</param>
+		/// <param name="numIncludedBytesPerUnitySource">An approximate number of bytes of source code to target for inclusion in a single unified source file.</param>
 		public static void GenerateUnitySource(
-			ReadOnlyTargetRules Target,
-			List<FileItem> SourceFiles,
-			List<FileItem> HeaderFiles,
-			CppCompileEnvironment CompileEnvironment,
-			ISourceFileWorkingSet WorkingSet,
-			string BaseName,
-			DirectoryReference IntermediateDirectory,
-			IActionGraphBuilder Graph,
-			Dictionary<FileItem, FileItem> SourceFileToUnityFile,
-			out List<FileItem> NormalFiles,
-			out List<FileItem> AdaptiveFiles,
-			int NumIncludedBytesPerUnitySource)
+			ReadOnlyTargetRules target,
+			List<FileItem> sourceFiles,
+			List<FileItem> headerFiles,
+			CppCompileEnvironment compileEnvironment,
+			ISourceFileWorkingSet workingSet,
+			string baseName,
+			DirectoryReference intermediateDirectory,
+			IActionGraphBuilder graph,
+			Dictionary<FileItem, FileItem> sourceFileToUnityFile,
+			out List<FileItem> normalFiles,
+			out List<FileItem> adaptiveFiles,
+			int numIncludedBytesPerUnitySource)
 		{
-			List<FileItem> NewSourceFiles = [];
+			List<FileItem> newSourceFiles = [];
 
 			// Figure out size of all input files combined. We use this to determine whether to use larger unity threshold or not.
-			long TotalBytesInSourceFiles = SourceFiles.Sum(F => FileLength(F));
+			long totalBytesInSourceFiles = sourceFiles.Sum(f => FileLength(f));
 
 			// We have an increased threshold for unity file size if, and only if, all files fit into the same unity file. This
 			// is beneficial when dealing with PCH files. The default PCH creation limit is X unity files so if we generate < X 
 			// this could be fairly slow and we'd rather bump the limit a bit to group them all into the same unity file.
 			// Optimization only makes sense if PCH files are enabled.
-			bool bForceIntoSingleUnityFile = Target.bStressTestUnity || (TotalBytesInSourceFiles < NumIncludedBytesPerUnitySource * 2 && Target.bUsePCHFiles);
+			bool bForceIntoSingleUnityFile = target.bStressTestUnity || (totalBytesInSourceFiles < numIncludedBytesPerUnitySource * 2 && target.bUsePCHFiles);
 
 			// Even if every single file in the module appears in the working set adaptive unity should still be used even if it's slower.
-			GetAdaptiveFiles(Target, SourceFiles, HeaderFiles, CompileEnvironment, WorkingSet, IntermediateDirectory, Graph, out NormalFiles, out AdaptiveFiles);
+			GetAdaptiveFiles(target, sourceFiles, headerFiles, compileEnvironment, workingSet, intermediateDirectory, graph, out normalFiles, out adaptiveFiles);
 
 			// Build the list of unity files.
-			List<FileCollection> AllUnityFiles;
+			List<FileCollection> allUnityFiles;
 			{
 				// Sort the incoming file paths lexicographically, so there will be consistency in unity blobs across multiple machines.
 				// Note that we're relying on this not only sorting files within each directory, but also the directories
 				// themselves, so the whole list of file paths is the same across computers.
 				// Case-insensitive file path compare, because you never know what is going on with local file systems.
-				List<FileItem> SortedSourceFiles = [.. SourceFiles];
-				SortedSourceFiles.Sort((A, B) =>
+				List<FileItem> sortedSourceFiles = [.. sourceFiles];
+				sortedSourceFiles.Sort((a, b) =>
 				{
 					// Generated files from UHT need to be first in the list because they implement templated functions that aren't
 					// declared in the header but are required to link. If they are placed later in the list, you will see
 					// compile errors because the templated function is instantiated but is defined later in the same translation unit
 					// which results in 'error C2908: explicit specialization; '*****' has already been instantiated'
-					bool bAIsGenerated = A.AbsolutePath.EndsWith(".gen.cpp", StringComparison.Ordinal) || CompileEnvironment.FileMatchesExtraGeneratedCPPTypes(A.AbsolutePath);
-					bool bBIsGenerated = B.AbsolutePath.EndsWith(".gen.cpp", StringComparison.Ordinal) || CompileEnvironment.FileMatchesExtraGeneratedCPPTypes(B.AbsolutePath);
+					bool bAIsGenerated = a.AbsolutePath.EndsWith(".gen.cpp", StringComparison.Ordinal) || compileEnvironment.FileMatchesExtraGeneratedCPPTypes(a.AbsolutePath);
+					bool bBIsGenerated = b.AbsolutePath.EndsWith(".gen.cpp", StringComparison.Ordinal) || compileEnvironment.FileMatchesExtraGeneratedCPPTypes(b.AbsolutePath);
 					if (bAIsGenerated != bBIsGenerated)
 					{
 						return bAIsGenerated && !bBIsGenerated ? -1 : 1;
@@ -241,219 +241,219 @@ namespace UnrealBuildTool
 					// Sort oversized files to the end of the list so they will be placed into their own unity file
 					if (!bForceIntoSingleUnityFile)
 					{
-						bool bAIsOversized = FileLength(A) > NumIncludedBytesPerUnitySource;
-						bool bBIsOversized = FileLength(B) > NumIncludedBytesPerUnitySource;
+						bool bAIsOversized = FileLength(a) > numIncludedBytesPerUnitySource;
+						bool bBIsOversized = FileLength(b) > numIncludedBytesPerUnitySource;
 						if (bAIsOversized != bBIsOversized)
 						{
 							return !bAIsOversized && bBIsOversized ? -1 : 1;
 						}
 					}
 
-					return String.Compare(A.AbsolutePath, B.AbsolutePath, StringComparison.OrdinalIgnoreCase);
+					return String.Compare(a.AbsolutePath, b.AbsolutePath, StringComparison.OrdinalIgnoreCase);
 				});
 
-				HashSet<FileItem> AdaptiveFileSet = [.. AdaptiveFiles];
-				UnityFileBuilder SourceUnityFileBuilder = new(bForceIntoSingleUnityFile ? -1 : NumIncludedBytesPerUnitySource);
-				foreach (FileItem SourceFile in SortedSourceFiles)
+				HashSet<FileItem> adaptiveFileSet = [.. adaptiveFiles];
+				UnityFileBuilder sourceUnityFileBuilder = new(bForceIntoSingleUnityFile ? -1 : numIncludedBytesPerUnitySource);
+				foreach (FileItem sourceFile in sortedSourceFiles)
 				{
-					if (!bForceIntoSingleUnityFile && SourceFile.AbsolutePath.Contains(".GeneratedWrapper.", StringComparison.InvariantCultureIgnoreCase))
+					if (!bForceIntoSingleUnityFile && sourceFile.AbsolutePath.Contains(".GeneratedWrapper.", StringComparison.InvariantCultureIgnoreCase))
 					{
-						NewSourceFiles.Add(SourceFile);
+						newSourceFiles.Add(sourceFile);
 					}
 
 					// When adaptive unity is enabled, go ahead and exclude any source files that we're actively working with
-					if (AdaptiveFileSet.Contains(SourceFile))
+					if (adaptiveFileSet.Contains(sourceFile))
 					{
 						// Let the unity file builder know about the file, so that we can retain the existing size of the unity blobs.
 						// This won't actually make the source file part of the unity blob, but it will keep track of how big the
 						// file is so that other existing unity blobs from the same module won't be invalidated. This prevents much
 						// longer compile times the first time you build after your working file set changes.
-						SourceUnityFileBuilder.AddVirtualFile(SourceFile);
+						sourceUnityFileBuilder.AddVirtualFile(sourceFile);
 					}
 					else
 					{
 						// Compile this file as part of the unity blob
-						SourceUnityFileBuilder.AddFile(SourceFile);
+						sourceUnityFileBuilder.AddFile(sourceFile);
 					}
 				}
 
-				AllUnityFiles = SourceUnityFileBuilder.GetUnityFiles();
+				allUnityFiles = sourceUnityFileBuilder.GetUnityFiles();
 			}
 
 			// Create a set of CPP files that combine smaller CPP files into larger compilation units, along with the corresponding 
 			// actions to compile them.
-			int CurrentUnityFileCount = 0;
-			foreach (FileCollection UnityFile in AllUnityFiles)
+			int currentUnityFileCount = 0;
+			foreach (FileCollection unityFile in allUnityFiles)
 			{
-				++CurrentUnityFileCount;
+				++currentUnityFileCount;
 
-				FileItem FirstFile = UnityFile.Files.FirstOrDefault() ?? UnityFile.VirtualFiles.First();
+				FileItem firstFile = unityFile.Files.FirstOrDefault() ?? unityFile.VirtualFiles.First();
 #pragma warning disable CA1308 // Normalize strings to uppercase - File extensions are safe to lowercase under normal usage
-				string UnityExt = FirstFile.Location.GetExtension().ToLowerInvariant();
+				string unityExt = firstFile.Location.GetExtension().ToLowerInvariant();
 #pragma warning restore CA1308
-				StringWriter OutputUnitySourceWriter = new();
+				StringWriter outputUnitySourceWriter = new();
 
-				OutputUnitySourceWriter.WriteLine($"// This file is automatically generated at compile-time to include some subset of the user-created {UnityExt.Trim('.')} files.");
+				outputUnitySourceWriter.WriteLine($"// This file is automatically generated at compile-time to include some subset of the user-created {unityExt.Trim('.')} files.");
 
 				// Determine unity file path name
-				string UnitySourceFileName = AllUnityFiles.Count > 1
-					? $"{ModulePrefix}{BaseName}.{CurrentUnityFileCount}{UnityExt}"
-					: $"{ModulePrefix}{BaseName}{UnityExt}";
-				FileReference UnitySourceFilePath = FileReference.Combine(IntermediateDirectory, UnitySourceFileName);
+				string unitySourceFileName = allUnityFiles.Count > 1
+					? $"{ModulePrefix}{baseName}.{currentUnityFileCount}{unityExt}"
+					: $"{ModulePrefix}{baseName}{unityExt}";
+				FileReference unitySourceFilePath = FileReference.Combine(intermediateDirectory, unitySourceFileName);
 
-				HashSet<FileItem> InlinedSourceFilesInUnity = [];
+				HashSet<FileItem> inlinedSourceFilesInUnity = [];
 
 				// Add source files to the unity file
-				foreach (FileItem SourceFile in UnityFile.Files)
+				foreach (FileItem sourceFile in unityFile.Files)
 				{
-					string SourceFileString = SourceFile.AbsolutePath;
-					if (CompileEnvironment.RootPaths.GetVfsOverlayPath(SourceFile.Location, out string? vfsPath))
+					string sourceFileString = sourceFile.AbsolutePath;
+					if (compileEnvironment.RootPaths.GetVfsOverlayPath(sourceFile.Location, out string? vfsPath))
 					{
-						SourceFileString = vfsPath;
+						sourceFileString = vfsPath;
 					}
-					else if (SourceFile.Location.IsUnderDirectory(Unreal.RootDirectory))
+					else if (sourceFile.Location.IsUnderDirectory(Unreal.RootDirectory))
 					{
-						SourceFileString = SourceFile.Location.MakeRelativeTo(Unreal.EngineSourceDirectory);
+						sourceFileString = sourceFile.Location.MakeRelativeTo(Unreal.EngineSourceDirectory);
 					}
-					OutputUnitySourceWriter.WriteLine("#include \"{0}\"", SourceFileString.Replace('\\', '/'));
+					outputUnitySourceWriter.WriteLine("#include \"{0}\"", sourceFileString.Replace('\\', '/'));
 
-					if (CompileEnvironment.FileInlineSourceMap.TryGetValue(SourceFile, out HashSet<FileItem>? InlinedFiles))
+					if (compileEnvironment.FileInlineSourceMap.TryGetValue(sourceFile, out HashSet<FileItem>? inlinedFiles))
 					{
-						InlinedSourceFilesInUnity.UnionWith(InlinedFiles);
+						inlinedSourceFilesInUnity.UnionWith(inlinedFiles);
 					}
-					InlinedSourceFilesInUnity.Add(SourceFile);
+					inlinedSourceFilesInUnity.Add(sourceFile);
 				}
 
 				// Write the unity file to the intermediate folder.
-				FileItem UnitySourceFile = Graph.CreateIntermediateTextFile(UnitySourceFilePath, OutputUnitySourceWriter.ToString());
-				NewSourceFiles.Add(UnitySourceFile);
+				FileItem unitySourceFile = graph.CreateIntermediateTextFile(unitySourceFilePath, outputUnitySourceWriter.ToString());
+				newSourceFiles.Add(unitySourceFile);
 
 				// Store all the inlined gen.cpp files
-				CompileEnvironment.FileInlineSourceMap[UnitySourceFile] = InlinedSourceFilesInUnity;
+				compileEnvironment.FileInlineSourceMap[unitySourceFile] = inlinedSourceFilesInUnity;
 
 				// Store the mapping of source files to unity files in the makefile
-				foreach (FileItem SourceFile in UnityFile.Files)
+				foreach (FileItem sourceFile in unityFile.Files)
 				{
-					SourceFileToUnityFile[SourceFile] = UnitySourceFile;
+					sourceFileToUnityFile[sourceFile] = unitySourceFile;
 				}
-				foreach (FileItem SourceFile in UnityFile.VirtualFiles)
+				foreach (FileItem sourceFile in unityFile.VirtualFiles)
 				{
-					SourceFileToUnityFile[SourceFile] = UnitySourceFile;
+					sourceFileToUnityFile[sourceFile] = unitySourceFile;
 				}
 			}
 
-			NormalFiles = NewSourceFiles;
+			normalFiles = newSourceFiles;
 		}
 
 		public static void GetAdaptiveFiles(
-			ReadOnlyTargetRules Target,
-			List<FileItem> CPPFiles,
-			List<FileItem> HeaderFiles,
-			CppCompileEnvironment CompileEnvironment,
-			ISourceFileWorkingSet WorkingSet,
-			DirectoryReference IntermediateDirectory,
-			IActionGraphBuilder Graph,
-			out List<FileItem> NormalFiles,
-			out List<FileItem> AdaptiveFiles)
+			ReadOnlyTargetRules target,
+			List<FileItem> cppFiles,
+			List<FileItem> headerFiles,
+			CppCompileEnvironment compileEnvironment,
+			ISourceFileWorkingSet workingSet,
+			DirectoryReference intermediateDirectory,
+			IActionGraphBuilder graph,
+			out List<FileItem> normalFiles,
+			out List<FileItem> adaptiveFiles)
 		{
-			NormalFiles = [];
-			AdaptiveFiles = [];
+			normalFiles = [];
+			adaptiveFiles = [];
 
-			if (!Target.bUseAdaptiveUnityBuild || Target.bStressTestUnity)
+			if (!target.bUseAdaptiveUnityBuild || target.bStressTestUnity)
 			{
-				NormalFiles = CPPFiles;
+				normalFiles = cppFiles;
 				return;
 			}
 
-			HashSet<FileItem> HeaderFilesInWorkingSet = [.. HeaderFiles.Where(WorkingSet.Contains)];
+			HashSet<FileItem> headerFilesInWorkingSet = [.. headerFiles.Where(workingSet.Contains)];
 
 			// Figure out which uniquely-named header files are in the working set.
 			// Unique names are important to avoid ambiguity about which header a source file includes.
-			Dictionary<string, FileItem> NameToHeaderFileInWorkingSet = [];
-			List<string> DuplicateHeaderNames = [];
-			HashSet<string> HeaderNames = [];
-			foreach (FileItem HeaderFile in HeaderFiles)
+			Dictionary<string, FileItem> nameToHeaderFileInWorkingSet = [];
+			List<string> duplicateHeaderNames = [];
+			HashSet<string> headerNames = [];
+			foreach (FileItem headerFile in headerFiles)
 			{
-				string HeaderFileName = HeaderFile.Location.GetFileName();
-				if (!HeaderNames.Add(HeaderFileName))
+				string headerFileName = headerFile.Location.GetFileName();
+				if (!headerNames.Add(headerFileName))
 				{
-					DuplicateHeaderNames.Add(HeaderFileName);
+					duplicateHeaderNames.Add(headerFileName);
 				}
-				else if (HeaderFilesInWorkingSet.Contains(HeaderFile))
+				else if (headerFilesInWorkingSet.Contains(headerFile))
 				{
-					NameToHeaderFileInWorkingSet[HeaderFileName] = HeaderFile;
+					nameToHeaderFileInWorkingSet[headerFileName] = headerFile;
 				}
 			}
-			foreach (string Name in DuplicateHeaderNames)
+			foreach (string name in duplicateHeaderNames)
 			{
-				NameToHeaderFileInWorkingSet.Remove(Name);
+				nameToHeaderFileInWorkingSet.Remove(name);
 			}
 
-			HashSet<FileItem> UnhandledHeaderFilesInWorkingSet = [.. HeaderFilesInWorkingSet];
+			HashSet<FileItem> unhandledHeaderFilesInWorkingSet = [.. headerFilesInWorkingSet];
 
 			// Add source files to the adaptive set if they or their first included header are in the working set.
-			foreach (FileItem CPPFile in CPPFiles)
+			foreach (FileItem cppFile in cppFiles)
 			{
 				bool bHeaderInWorkingSet = false;
-				if (CPPFile.Name.EndsWith(".gen.cpp", StringComparison.Ordinal))
+				if (cppFile.Name.EndsWith(".gen.cpp", StringComparison.Ordinal))
 				{
 					// Ignore these files, does not need to be in adapt 
 				}
-				else if (CompileEnvironment.MetadataCache.GetFirstInclude(CPPFile) is string FirstInclude &&
-					NameToHeaderFileInWorkingSet.TryGetValue(Path.GetFileName(FirstInclude), out FileItem? HeaderFile))
+				else if (compileEnvironment.MetadataCache.GetFirstInclude(cppFile) is string firstInclude &&
+					nameToHeaderFileInWorkingSet.TryGetValue(Path.GetFileName(firstInclude), out FileItem? headerFile))
 				{
 					bHeaderInWorkingSet = true;
-					UnhandledHeaderFilesInWorkingSet.Remove(HeaderFile);
+					unhandledHeaderFilesInWorkingSet.Remove(headerFile);
 				}
 
-				bool bAdaptive = (bHeaderInWorkingSet || WorkingSet.Contains(CPPFile)) && !CompileEnvironment.FileMatchesExtraGeneratedCPPTypes(CPPFile.FullName);
-				List<FileItem> Files = bAdaptive ? AdaptiveFiles : NormalFiles;
-				Files.Add(CPPFile);
+				bool bAdaptive = (bHeaderInWorkingSet || workingSet.Contains(cppFile)) && !compileEnvironment.FileMatchesExtraGeneratedCPPTypes(cppFile.FullName);
+				List<FileItem> files = bAdaptive ? adaptiveFiles : normalFiles;
+				files.Add(cppFile);
 			}
 
 			// Add adaptive files to the working set that will invalidate the makefile if it changes.
-			foreach (FileItem File in AdaptiveFiles)
+			foreach (FileItem file in adaptiveFiles)
 			{
-				Graph.AddFileToWorkingSet(File);
+				graph.AddFileToWorkingSet(file);
 			}
 
 			// We also need to add the headers since we don't want to invalidate makefile if they are changing
-			foreach (FileItem File in HeaderFilesInWorkingSet)
+			foreach (FileItem file in headerFilesInWorkingSet)
 			{
-				Graph.AddFileToWorkingSet(File);
+				graph.AddFileToWorkingSet(file);
 			}
 
 			// Add header files in the working set to the adaptive files if they are not the first include of a source file.
-			if (Target.bAdaptiveUnityCompilesHeaderFiles)
+			if (target.bAdaptiveUnityCompilesHeaderFiles)
 			{
-				foreach (FileItem HeaderFile in UnhandledHeaderFilesInWorkingSet)
+				foreach (FileItem headerFile in unhandledHeaderFilesInWorkingSet)
 				{
 					// If file is skipped by header units it means they can't be compiled by themselves and we must skip them too
-					if (CompileEnvironment.MetadataCache.GetHeaderUnitType(HeaderFile) != HeaderUnitType.Valid)
+					if (compileEnvironment.MetadataCache.GetHeaderUnitType(headerFile) != HeaderUnitType.Valid)
 					{
 						continue;
 					}
 
-					StringWriter OutputHeaderCPPWriter = new();
-					OutputHeaderCPPWriter.WriteLine("// This file is automatically generated at compile-time to include a modified header file.");
-					OutputHeaderCPPWriter.WriteLine($"#include \"{HeaderFile.AbsolutePath.Replace('\\', '/')}\"");
+					StringWriter outputHeaderCPPWriter = new();
+					outputHeaderCPPWriter.WriteLine("// This file is automatically generated at compile-time to include a modified header file.");
+					outputHeaderCPPWriter.WriteLine($"#include \"{headerFile.AbsolutePath.Replace('\\', '/')}\"");
 
-					string HeaderCPPFileName = $"{HeaderFile.Location.GetFileNameWithoutExtension()}.h.cpp";
-					FileReference HeaderCPPFilePath = FileReference.Combine(IntermediateDirectory, HeaderCPPFileName);
+					string headerCPPFileName = $"{headerFile.Location.GetFileNameWithoutExtension()}.h.cpp";
+					FileReference headerCPPFilePath = FileReference.Combine(intermediateDirectory, headerCPPFileName);
 
-					AdaptiveFiles.Add(Graph.CreateIntermediateTextFile(HeaderCPPFilePath, OutputHeaderCPPWriter.ToString()));
+					adaptiveFiles.Add(graph.CreateIntermediateTextFile(headerCPPFilePath, outputHeaderCPPWriter.ToString()));
 				}
 			}
 
-			HashSet<FileItem> CandidateAdaptiveFiles = [];
-			CandidateAdaptiveFiles.UnionWith(CPPFiles);
-			CandidateAdaptiveFiles.UnionWith(HeaderFiles);
-			CandidateAdaptiveFiles.ExceptWith(AdaptiveFiles);
-			CandidateAdaptiveFiles.ExceptWith(HeaderFilesInWorkingSet);
+			HashSet<FileItem> candidateAdaptiveFiles = [];
+			candidateAdaptiveFiles.UnionWith(cppFiles);
+			candidateAdaptiveFiles.UnionWith(headerFiles);
+			candidateAdaptiveFiles.ExceptWith(adaptiveFiles);
+			candidateAdaptiveFiles.ExceptWith(headerFilesInWorkingSet);
 
-			foreach (FileItem File in CandidateAdaptiveFiles)
+			foreach (FileItem file in candidateAdaptiveFiles)
 			{
-				Graph.AddCandidateForWorkingSet(File);
+				graph.AddCandidateForWorkingSet(file);
 			}
 		}
 	}

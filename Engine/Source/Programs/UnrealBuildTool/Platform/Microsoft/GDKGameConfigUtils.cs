@@ -50,8 +50,8 @@ namespace UnrealBuildTool.GDK
 		public readonly Dictionary<string, string>? IdToExecuatable;
 
 		/// only valid if we are created from a MicrosoftGame.config or via ParseAppList
-		public List<string>? AUMIDs => InternalAUMIDs;
-		private readonly List<string>? InternalAUMIDs;
+		public List<string>? AUMIDs => _internalAUMIDs;
+		private readonly List<string>? _internalAUMIDs;
 
 		/// <summary>
 		/// Create empty manifest identity
@@ -84,13 +84,13 @@ namespace UnrealBuildTool.GDK
 			try
 			{
 				// read the Identity
-				XmlDocument XmlDoc = new();
-				XmlDoc.Load(ManifestFile.FullName);
-				XmlNodeList IdentityNodes = XmlDoc.GetElementsByTagName("Identity");
-				if (IdentityNodes.Count == 1)
+				XmlDocument xmlDoc = new();
+				xmlDoc.Load(ManifestFile.FullName);
+				XmlNodeList identityNodes = xmlDoc.GetElementsByTagName("Identity");
+				if (identityNodes.Count == 1)
 				{
-					XmlElement XmlIdentity = (XmlElement)IdentityNodes[0]!;
-					SetFromIdentity(XmlIdentity);
+					XmlElement xmlIdentity = (XmlElement)identityNodes[0]!;
+					SetFromIdentity(xmlIdentity);
 				}
 				else
 				{
@@ -98,20 +98,20 @@ namespace UnrealBuildTool.GDK
 				}
 
 				// read the executables (NB. MicrosoftGame.config only... old AppXManifest.xml uses "Applications")
-				XmlNodeList ExecutableList = XmlDoc.GetElementsByTagName("ExecutableList");
-				if (ExecutableList.Count > 0)
+				XmlNodeList executableList = xmlDoc.GetElementsByTagName("ExecutableList");
+				if (executableList.Count > 0)
 				{
 					IdToExecuatable = [];
-					InternalAUMIDs = [];
+					_internalAUMIDs = [];
 
-					foreach (XmlNode? Executable in ExecutableList[0]!.ChildNodes)
+					foreach (XmlNode? executable in executableList[0]!.ChildNodes)
 					{
-						if (Executable != null)
+						if (executable != null)
 						{
-							string Name = Executable.Attributes!["Name"]!.Value;
-							string Id = Executable.Attributes["Id"]!.Value;
-							IdToExecuatable.Add(Id, Name);
-							InternalAUMIDs.Add($"{PackageFamilyName}!{Id}");
+							string name = executable.Attributes!["Name"]!.Value;
+							string id = executable.Attributes["Id"]!.Value;
+							IdToExecuatable.Add(id, name);
+							_internalAUMIDs.Add($"{PackageFamilyName}!{id}");
 						}
 					}
 				}
@@ -122,28 +122,28 @@ namespace UnrealBuildTool.GDK
 			}
 		}
 
-		internal GDKGameConfigInfo(JsonElement JsonPkg) : this()
+		internal GDKGameConfigInfo(JsonElement jsonPkg) : this()
 		{
 			try
 			{
-				if (JsonPkg.TryGetStringProperty("PackageFullName", out string? PackageFullName) || JsonPkg.TryGetStringProperty("FullName", out PackageFullName))
+				if (jsonPkg.TryGetStringProperty("PackageFullName", out string? packageFullName) || jsonPkg.TryGetStringProperty("FullName", out packageFullName))
 				{
-					if (SetFromPackageFullName(PackageFullName))
+					if (SetFromPackageFullName(packageFullName))
 					{
-						if (JsonPkg.TryGetProperty("Applications", out JsonElement JsonApplications))
+						if (jsonPkg.TryGetProperty("Applications", out JsonElement jsonApplications))
 						{
 							IdToExecuatable = [];
-							InternalAUMIDs = [];
+							_internalAUMIDs = [];
 
-							foreach (JsonElement JsonApp in JsonApplications.EnumerateArray())
+							foreach (JsonElement jsonApp in jsonApplications.EnumerateArray())
 							{
-								if (JsonApp.TryGetStringProperty("Aumid", out string? AUMID))
+								if (jsonApp.TryGetStringProperty("Aumid", out string? aumid))
 								{
-									InternalAUMIDs.Add(AUMID);
+									_internalAUMIDs.Add(aumid);
 
-									if (JsonApp.TryGetStringProperty("Executable", out string? Executable) && JsonApp.TryGetStringProperty("Id", out string? Id))
+									if (jsonApp.TryGetStringProperty("Executable", out string? executable) && jsonApp.TryGetStringProperty("Id", out string? id))
 									{
-										IdToExecuatable.Add(Id, Executable);
+										IdToExecuatable.Add(id, executable);
 									}
 								}
 							}
@@ -156,43 +156,43 @@ namespace UnrealBuildTool.GDK
 			}
 		}
 
-		internal bool SetFromPackageFullName(string InPackageFullName)
+		internal bool SetFromPackageFullName(string inPackageFullName)
 		{
-			Match M = Regex.Match(InPackageFullName, PackageIdentityRegEx, RegexOptions.IgnoreCase);
-			if (M.Success)
+			Match m = Regex.Match(inPackageFullName, PackageIdentityRegEx, RegexOptions.IgnoreCase);
+			if (m.Success)
 			{
-				Identity = M.Groups[1].Value;
-				Version = M.Groups[2].Value;
-				Architecture = M.Groups[3].Value;
-				ResourceId = M.Groups[4].Value;
-				PublisherId = M.Groups[5].Value;
+				Identity = m.Groups[1].Value;
+				Version = m.Groups[2].Value;
+				Architecture = m.Groups[3].Value;
+				ResourceId = m.Groups[4].Value;
+				PublisherId = m.Groups[5].Value;
 			}
 
-			return M.Success;
+			return m.Success;
 		}
 
-		internal bool SetFromIdentity(XmlElement XmlIdentity)
+		internal bool SetFromIdentity(XmlElement xmlIdentity)
 		{
-			Identity = XmlIdentity.HasAttribute("Name") ? XmlIdentity.GetAttribute("Name") : "";
-			Version = XmlIdentity.HasAttribute("Version") ? XmlIdentity.GetAttribute("Version") : "";
-			ResourceId = XmlIdentity.HasAttribute("ResourceId") ? XmlIdentity.GetAttribute("ResourceId") : "";
+			Identity = xmlIdentity.HasAttribute("Name") ? xmlIdentity.GetAttribute("Name") : "";
+			Version = xmlIdentity.HasAttribute("Version") ? xmlIdentity.GetAttribute("Version") : "";
+			ResourceId = xmlIdentity.HasAttribute("ResourceId") ? xmlIdentity.GetAttribute("ResourceId") : "";
 
 			Architecture = DefaultArchitecture;
-			if (XmlIdentity.HasAttribute("ProcessorArchitecture"))
+			if (xmlIdentity.HasAttribute("ProcessorArchitecture"))
 			{
-				Architecture = XmlIdentity.GetAttribute("ProcessorArchitecture");
+				Architecture = xmlIdentity.GetAttribute("ProcessorArchitecture");
 			}
 			else
 			{
-				XmlNodeList XmlProcessorArchitectureNodes = XmlIdentity.OwnerDocument.GetElementsByTagName("ProcessorArchitecture");
-				if (XmlProcessorArchitectureNodes.Count == 1)
+				XmlNodeList xmlProcessorArchitectureNodes = xmlIdentity.OwnerDocument.GetElementsByTagName("ProcessorArchitecture");
+				if (xmlProcessorArchitectureNodes.Count == 1)
 				{
-					Architecture = XmlProcessorArchitectureNodes[0]!.InnerText;
+					Architecture = xmlProcessorArchitectureNodes[0]!.InnerText;
 				}
 			}
 
-			string Publisher = XmlIdentity.HasAttribute("Publisher") ? XmlIdentity.GetAttribute("Publisher") : "";
-			PublisherId = EncodePublisherNameForPackageName(Publisher);
+			string publisher = xmlIdentity.HasAttribute("Publisher") ? xmlIdentity.GetAttribute("Publisher") : "";
+			PublisherId = EncodePublisherNameForPackageName(publisher);
 
 			return true;
 		}
@@ -210,12 +210,12 @@ namespace UnrealBuildTool.GDK
 		{
 			if (IdToExecuatable != null)
 			{
-				string ExecutableFileName = Path.GetFileName(ExecutableName);
-				foreach (KeyValuePair<string, string> Pair in IdToExecuatable)
+				string executableFileName = Path.GetFileName(ExecutableName);
+				foreach (KeyValuePair<string, string> pair in IdToExecuatable)
 				{
-					if (Path.GetFileName(Pair.Value).Equals(ExecutableFileName, StringComparison.OrdinalIgnoreCase))
+					if (Path.GetFileName(pair.Value).Equals(executableFileName, StringComparison.OrdinalIgnoreCase))
 					{
-						return Pair.Value;
+						return pair.Value;
 					}
 				}
 			}
@@ -230,12 +230,12 @@ namespace UnrealBuildTool.GDK
 		{
 			if (IdToExecuatable != null)
 			{
-				string ExecutableFileName = Path.GetFileName(ExecutableName);
-				foreach (KeyValuePair<string, string> Pair in IdToExecuatable)
+				string executableFileName = Path.GetFileName(ExecutableName);
+				foreach (KeyValuePair<string, string> pair in IdToExecuatable)
 				{
-					if (Path.GetFileName(Pair.Value).Equals(ExecutableFileName, StringComparison.OrdinalIgnoreCase))
+					if (Path.GetFileName(pair.Value).Equals(executableFileName, StringComparison.OrdinalIgnoreCase))
 					{
-						return $"{PackageFamilyName}!{Pair.Key}";
+						return $"{PackageFamilyName}!{pair.Key}";
 					}
 				}
 			}
@@ -272,19 +272,19 @@ namespace UnrealBuildTool.GDK
 				throw new Exception("no executables");
 			}
 
-			string? Executable = IdToExecuatable.Values.FirstOrDefault(X => X.EndsWith(Configuration.ToString(), StringComparison.Ordinal));
+			string? executable = IdToExecuatable.Values.FirstOrDefault(x => x.EndsWith(Configuration.ToString(), StringComparison.Ordinal));
 			// fall back to any executable not tagged as Dev/Test/Shipping
-			Executable ??= IdToExecuatable.Values.FirstOrDefault(X =>
-				!X.EndsWith(@"Development", StringComparison.Ordinal) &&
-				!X.EndsWith(@"Test", StringComparison.Ordinal) &&
-				!X.EndsWith(@"Shipping", StringComparison.Ordinal));
+			executable ??= IdToExecuatable.Values.FirstOrDefault(x =>
+				!x.EndsWith(@"Development", StringComparison.Ordinal) &&
+				!x.EndsWith(@"Test", StringComparison.Ordinal) &&
+				!x.EndsWith(@"Shipping", StringComparison.Ordinal));
 
-			if (Executable == null)
+			if (executable == null)
 			{
 				throw new Exception($"Unable to find executable for configuration {Configuration} from {String.Join(',', IdToExecuatable.Values)}");
 			}
 
-			return Executable!;
+			return executable!;
 		}
 
 		/// <summary>
@@ -294,12 +294,12 @@ namespace UnrealBuildTool.GDK
 		{
 			if (IdToExecuatable != null)
 			{
-				foreach (KeyValuePair<string, string> Pair in IdToExecuatable)
+				foreach (KeyValuePair<string, string> pair in IdToExecuatable)
 				{
-					string ThisAUMID = $"{PackageFamilyName}!{Pair.Key}";
-					if (AUMID.Equals(ThisAUMID, StringComparison.OrdinalIgnoreCase))
+					string thisAUMID = $"{PackageFamilyName}!{pair.Key}";
+					if (AUMID.Equals(thisAUMID, StringComparison.OrdinalIgnoreCase))
 					{
-						return Pair.Value;
+						return pair.Value;
 					}
 				}
 			}
@@ -322,67 +322,67 @@ namespace UnrealBuildTool.GDK
 		/// </summary>
 		public static string EncodePublisherNameForPackageName(string PublisherName)
 		{
-			byte[] PublisherBytes = Encoding.Unicode.GetBytes(PublisherName);
-			byte[] PublisherBytesHash = System.Security.Cryptography.SHA256.HashData(PublisherBytes);
+			byte[] publisherBytes = Encoding.Unicode.GetBytes(PublisherName);
+			byte[] publisherBytesHash = System.Security.Cryptography.SHA256.HashData(publisherBytes);
 
-			byte[] FirstBytes = new byte[8];
-			Array.Copy(PublisherBytesHash, 0, FirstBytes, 0, 8);
-			return GetBase32CharsForPackageName(FirstBytes);
+			byte[] firstBytes = new byte[8];
+			Array.Copy(publisherBytesHash, 0, firstBytes, 0, 8);
+			return GetBase32CharsForPackageName(firstBytes);
 		}
 
-		private static string GetBase32CharsForPackageName(byte[] Bytes)
+		private static string GetBase32CharsForPackageName(byte[] bytes)
 		{
-			StringBuilder Result = new();
+			StringBuilder result = new();
 
-			for (int ByteIndex = 0; ByteIndex < Bytes.Length; ByteIndex += 5)
+			for (int byteIndex = 0; byteIndex < bytes.Length; byteIndex += 5)
 			{
-				byte FirstByte = Bytes[ByteIndex];
-				byte SecondByte = (ByteIndex + 1) < Bytes.Length ? Bytes[ByteIndex + 1] : (byte)0;
+				byte firstByte = bytes[byteIndex];
+				byte secondByte = (byteIndex + 1) < bytes.Length ? bytes[byteIndex + 1] : (byte)0;
 
-				Result.Append(ValueToDigitForPackageName((byte)((FirstByte & 0xF8) >> 3)));
-				Result.Append(ValueToDigitForPackageName((byte)(((FirstByte & 0x07) << 2) | ((SecondByte & 0xC0) >> 6))));
+				result.Append(ValueToDigitForPackageName((byte)((firstByte & 0xF8) >> 3)));
+				result.Append(ValueToDigitForPackageName((byte)(((firstByte & 0x07) << 2) | ((secondByte & 0xC0) >> 6))));
 
-				if (ByteIndex + 1 < Bytes.Length)
+				if (byteIndex + 1 < bytes.Length)
 				{
-					byte thirdByte = (ByteIndex + 2) < Bytes.Length ? Bytes[ByteIndex + 2] : (byte)0;
+					byte thirdByte = (byteIndex + 2) < bytes.Length ? bytes[byteIndex + 2] : (byte)0;
 
-					Result.Append(ValueToDigitForPackageName((byte)((SecondByte & 0x3E) >> 1)));
-					Result.Append(ValueToDigitForPackageName((byte)(((SecondByte & 0x01) << 4) | ((thirdByte & 0xF0) >> 4))));
+					result.Append(ValueToDigitForPackageName((byte)((secondByte & 0x3E) >> 1)));
+					result.Append(ValueToDigitForPackageName((byte)(((secondByte & 0x01) << 4) | ((thirdByte & 0xF0) >> 4))));
 
-					if (ByteIndex + 2 < Bytes.Length)
+					if (byteIndex + 2 < bytes.Length)
 					{
-						byte fourthByte = (ByteIndex + 3) < Bytes.Length ? Bytes[ByteIndex + 3] : (byte)0;
+						byte fourthByte = (byteIndex + 3) < bytes.Length ? bytes[byteIndex + 3] : (byte)0;
 
-						Result.Append(ValueToDigitForPackageName((byte)(((thirdByte & 0x0F) << 1) | ((fourthByte & 0x80) >> 7))));
+						result.Append(ValueToDigitForPackageName((byte)(((thirdByte & 0x0F) << 1) | ((fourthByte & 0x80) >> 7))));
 
-						if (ByteIndex + 3 < Bytes.Length)
+						if (byteIndex + 3 < bytes.Length)
 						{
-							byte fifthByte = (ByteIndex + 4) < Bytes.Length ? Bytes[ByteIndex + 4] : (byte)0;
+							byte fifthByte = (byteIndex + 4) < bytes.Length ? bytes[byteIndex + 4] : (byte)0;
 
-							Result.Append(ValueToDigitForPackageName((byte)((fourthByte & 0x7C) >> 2)));
-							Result.Append(ValueToDigitForPackageName((byte)(((fourthByte & 0x03) << 3) | ((fifthByte & 0xE0) >> 5))));
+							result.Append(ValueToDigitForPackageName((byte)((fourthByte & 0x7C) >> 2)));
+							result.Append(ValueToDigitForPackageName((byte)(((fourthByte & 0x03) << 3) | ((fifthByte & 0xE0) >> 5))));
 
-							if (ByteIndex + 4 < Bytes.Length)
+							if (byteIndex + 4 < bytes.Length)
 							{
-								Result.Append(ValueToDigitForPackageName((byte)(fifthByte & 0x1F)));
+								result.Append(ValueToDigitForPackageName((byte)(fifthByte & 0x1F)));
 							}
 						}
 					}
 				}
 			}
 
-			return Result.ToString();
+			return result.ToString();
 		}
 
-		private static char ValueToDigitForPackageName(byte Value)
+		private static char ValueToDigitForPackageName(byte value)
 		{
-			if (Value >= 0x20)
+			if (value >= 0x20)
 			{
-				throw new ArgumentOutOfRangeException(nameof(Value));
+				throw new ArgumentOutOfRangeException(nameof(value));
 			}
 
 			const string Base32DigitList = "0123456789abcdefghjkmnpqrstvwxyz";
-			return Base32DigitList[Value];
+			return Base32DigitList[value];
 		}
 
 		#endregion
@@ -392,8 +392,8 @@ namespace UnrealBuildTool.GDK
 		/// </summary>
 		public static string GetPackageFullNameFromManifest(string PathToManifest)
 		{
-			GDKGameConfigInfo Manifest = new(new FileReference(PathToManifest));
-			return Manifest.PackageFullName;
+			GDKGameConfigInfo manifest = new(new FileReference(PathToManifest));
+			return manifest.PackageFullName;
 		}
 
 		/// <summary>
@@ -401,8 +401,8 @@ namespace UnrealBuildTool.GDK
 		/// </summary>
 		public static string GetPackageFamilyNameFromManifest(string PathToManifest)
 		{
-			GDKGameConfigInfo Manifest = new(new FileReference(PathToManifest));
-			return Manifest.PackageFamilyName;
+			GDKGameConfigInfo manifest = new(new FileReference(PathToManifest));
+			return manifest.PackageFamilyName;
 		}
 
 		/// <summary>
@@ -410,18 +410,18 @@ namespace UnrealBuildTool.GDK
 		/// </summary>
 		public static string GetAUMIDFromManifest(string PathToManifest, string ExecutableName, string? AlternativeExecutableName = null)
 		{
-			GDKGameConfigInfo Manifest = new(new FileReference(PathToManifest));
-			string? AUMID = Manifest.GetAUMIDForExecutable(ExecutableName);
-			if (AUMID == null && AlternativeExecutableName != null)
+			GDKGameConfigInfo manifest = new(new FileReference(PathToManifest));
+			string? aumid = manifest.GetAUMIDForExecutable(ExecutableName);
+			if (aumid == null && AlternativeExecutableName != null)
 			{
-				AUMID = Manifest.GetAUMIDForExecutable(AlternativeExecutableName);
+				aumid = manifest.GetAUMIDForExecutable(AlternativeExecutableName);
 			}
-			if (AUMID == null)
+			if (aumid == null)
 			{
 				throw new Exception($"Unable to find AUMID for Executable {ExecutableName} {AlternativeExecutableName ?? ""} in manifest {PathToManifest}");
 			}
 
-			return AUMID;
+			return aumid;
 		}
 
 		/// <summary>
@@ -434,19 +434,19 @@ namespace UnrealBuildTool.GDK
 				throw new Exception("No AUMIDs");
 			}
 
-			string? AUMID = AUMIDs.FirstOrDefault(A => A.EndsWith(Configuration.ToString(), StringComparison.Ordinal));
+			string? aumid = AUMIDs.FirstOrDefault(a => a.EndsWith(Configuration.ToString(), StringComparison.Ordinal));
 			// fall back on any AUMIDs that are not tagged as Dev/Test/shipping
-			AUMID ??= AUMIDs.FirstOrDefault(A =>
-				!A.EndsWith(@"Development", StringComparison.Ordinal) &&
-				!A.EndsWith(@"Test", StringComparison.Ordinal) &&
-				!A.EndsWith(@"Shipping", StringComparison.Ordinal));
+			aumid ??= AUMIDs.FirstOrDefault(a =>
+				!a.EndsWith(@"Development", StringComparison.Ordinal) &&
+				!a.EndsWith(@"Test", StringComparison.Ordinal) &&
+				!a.EndsWith(@"Shipping", StringComparison.Ordinal));
 
-			if (AUMID == null)
+			if (aumid == null)
 			{
 				throw new Exception($"Unable to find AUMID for configuration {Configuration} from {String.Join(',', AUMIDs)}");
 			}
 
-			return AUMID;
+			return aumid;
 		}
 	}
 
@@ -473,33 +473,33 @@ namespace UnrealBuildTool.GDK
 			NetworkShare,
 		};
 
-		internal GDKInstalledApp(JsonElement JsonPkg)
+		internal GDKInstalledApp(JsonElement jsonPkg)
 		{
-			GameConfig = new GDKGameConfigInfo(JsonPkg);
+			GameConfig = new GDKGameConfigInfo(jsonPkg);
 
-			DisplayName = JsonPkg.TryGetStringProperty("DisplayName", out string? Temp) ? Temp : "unknown";
-			DeployPath = JsonPkg.TryGetStringProperty("InstallPath", out Temp) || JsonPkg.TryGetStringProperty("DeployPath", out Temp) || JsonPkg.TryGetStringProperty("Network", out Temp) ? Temp : "";
+			DisplayName = jsonPkg.TryGetStringProperty("DisplayName", out string? temp) ? temp : "unknown";
+			DeployPath = jsonPkg.TryGetStringProperty("InstallPath", out temp) || jsonPkg.TryGetStringProperty("DeployPath", out temp) || jsonPkg.TryGetStringProperty("Network", out temp) ? temp : "";
 
 			Type = AppType.Unknown;
 			IsRegistered = false;
-			if (JsonPkg.TryGetStringProperty("DeployType", out Temp))
+			if (jsonPkg.TryGetStringProperty("DeployType", out temp))
 			{
-				string[] PackageTypes = ["MSIXVC", "Package", "Install"];
-				string[] StagedTypes = ["Loose", "Folder"];
-				string[] NetworkTypes = ["Network"];
-				if (PackageTypes.Any(X => Temp.Contains(X, StringComparison.OrdinalIgnoreCase)))
+				string[] packageTypes = ["MSIXVC", "Package", "Install"];
+				string[] stagedTypes = ["Loose", "Folder"];
+				string[] networkTypes = ["Network"];
+				if (packageTypes.Any(x => temp.Contains(x, StringComparison.OrdinalIgnoreCase)))
 				{
 					Type = AppType.Packaged;
 				}
-				else if (StagedTypes.Any(X => Temp.Contains(X, StringComparison.OrdinalIgnoreCase)))
+				else if (stagedTypes.Any(x => temp.Contains(x, StringComparison.OrdinalIgnoreCase)))
 				{
 					Type = AppType.Staged;
 				}
-				else if (NetworkTypes.Any(X => Temp.Contains(X, StringComparison.OrdinalIgnoreCase)))
+				else if (networkTypes.Any(x => temp.Contains(x, StringComparison.OrdinalIgnoreCase)))
 				{
 					Type = AppType.NetworkShare;
 				}
-				IsRegistered = !Temp.Contains("Unregistered", StringComparison.OrdinalIgnoreCase);
+				IsRegistered = !temp.Contains("Unregistered", StringComparison.OrdinalIgnoreCase);
 			}
 		}
 
@@ -531,9 +531,9 @@ namespace UnrealBuildTool.GDK
 		/// <returns>List of all applications</returns>
 		public static IEnumerable<GDKInstalledApp> ParseAppList(JsonDocument JsonAppList)
 		{
-			foreach (JsonElement JsonPkg in JsonAppList.RootElement.GetProperty("Packages").EnumerateArray())
+			foreach (JsonElement jsonPkg in JsonAppList.RootElement.GetProperty("Packages").EnumerateArray())
 			{
-				yield return new GDKInstalledApp(JsonPkg);
+				yield return new GDKInstalledApp(jsonPkg);
 			}
 		}
 	}

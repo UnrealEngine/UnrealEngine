@@ -17,8 +17,8 @@ namespace UnrealBuildTool
 {
 	internal partial class MicrosoftPlatformSDK : UEBuildPlatformSDK
 	{
-		public MicrosoftPlatformSDK(ILogger Logger)
-			: base(Logger)
+		public MicrosoftPlatformSDK(ILogger logger)
+			: base(logger)
 		{
 		}
 
@@ -31,10 +31,10 @@ namespace UnrealBuildTool
 			}
 
 			// use the PreferredWindowsSdkVersions array to find the SDK version that UBT will use to build with - 
-			VersionNumber? WindowsVersion;
-			if (TryGetWindowsSdkDir(null, Logger, out WindowsVersion, out _))
+			VersionNumber? windowsVersion;
+			if (TryGetWindowsSdkDir(null, Logger, out windowsVersion, out _))
 			{
-				return WindowsVersion.ToString();
+				return windowsVersion.ToString();
 			}
 
 			// if that failed, we aren't able to build, so give up
@@ -50,23 +50,23 @@ namespace UnrealBuildTool
 				return false;
 			}
 
-			Match Result = Regex.Match(StringValue, @"^(\d+).(\d+).(\d+)");
-			if (Result.Success)
+			Match result = Regex.Match(StringValue, @"^(\d+).(\d+).(\d+)");
+			if (result.Success)
 			{
 				// 8 bits for major, 8 for minor, 16 for build - we ignore patch (ie the 1234 in 10.0.14031.1234)
-				OutValue |= UInt64.Parse(Result.Groups[1].Value) << 24;
-				OutValue |= UInt64.Parse(Result.Groups[2].Value) << 16;
-				OutValue |= UInt64.Parse(Result.Groups[3].Value) << 0;
+				OutValue |= UInt64.Parse(result.Groups[1].Value) << 24;
+				OutValue |= UInt64.Parse(result.Groups[2].Value) << 16;
+				OutValue |= UInt64.Parse(result.Groups[3].Value) << 0;
 
 				return true;
 			}
 
-			Result = Regex.Match(StringValue, @"^(\d+).(\d+)");
-			if (Result.Success)
+			result = Regex.Match(StringValue, @"^(\d+).(\d+)");
+			if (result.Success)
 			{
 				// 8 bits for major, 8 for minor - ignore build and patch
-				OutValue |= UInt64.Parse(Result.Groups[1].Value) << 24;
-				OutValue |= UInt64.Parse(Result.Groups[2].Value) << 16;
+				OutValue |= UInt64.Parse(result.Groups[1].Value) << 24;
+				OutValue |= UInt64.Parse(result.Groups[2].Value) << 16;
 
 				return true;
 			}
@@ -81,29 +81,29 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Cache of Visual C++ installation directories
 		/// </summary>
-		private static readonly ConcurrentDictionary<WindowsCompiler, List<ToolChainInstallation>> CachedToolChainInstallations = new();
+		private static readonly ConcurrentDictionary<WindowsCompiler, List<ToolChainInstallation>> s_cachedToolChainInstallations = new();
 
 		/// <summary>
 		/// Cache of Windows SDK installation directories
 		/// </summary>
-		private static IReadOnlyDictionary<VersionNumber, DirectoryReference>? CachedWindowsSdkDirs;
+		private static IReadOnlyDictionary<VersionNumber, DirectoryReference>? s_cachedWindowsSdkDirs;
 
 		/// <summary>
 		/// Cache of Universal CRT installation directories
 		/// </summary>
-		private static IReadOnlyDictionary<VersionNumber, DirectoryReference>? CachedUniversalCrtDirs;
+		private static IReadOnlyDictionary<VersionNumber, DirectoryReference>? s_cachedUniversalCrtDirs;
 
 		/// <summary>
 		/// Cache of Visual Studio installation directories
 		/// </summary>
-		private static IReadOnlyList<VisualStudioInstallation>? CachedVisualStudioInstallations;
+		private static IReadOnlyList<VisualStudioInstallation>? s_cachedVisualStudioInstallations;
 
-		private static readonly Lock CachedVisualStudioInstallationsLock = new();
+		private static readonly Lock s_cachedVisualStudioInstallationsLock = new();
 
 		/// <summary>
 		/// Cache of DIA SDK installation directories
 		/// </summary>
-		private static readonly ConcurrentDictionary<WindowsCompiler, List<DirectoryReference>> CachedDiaSdkDirs = new();
+		private static readonly ConcurrentDictionary<WindowsCompiler, List<DirectoryReference>> s_cachedDiaSdkDirs = new();
 
 		#endregion
 
@@ -114,113 +114,113 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Finds all the installed Windows SDK versions
 		/// </summary>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>Map of version number to Windows SDK directories</returns>
 		[SupportedOSPlatform("windows")]
-		public static IReadOnlyDictionary<VersionNumber, DirectoryReference> FindWindowsSdkDirs(ILogger Logger)
+		public static IReadOnlyDictionary<VersionNumber, DirectoryReference> FindWindowsSdkDirs(ILogger logger)
 		{
 			// Update the cache of install directories, if it's not set
-			if (CachedWindowsSdkDirs == null)
+			if (s_cachedWindowsSdkDirs == null)
 			{
-				UpdateCachedWindowsSdks(Logger);
+				UpdateCachedWindowsSdks(logger);
 			}
-			return CachedWindowsSdkDirs!;
+			return s_cachedWindowsSdkDirs!;
 		}
 
 		/// <summary>
 		/// List all the installed Windows SDK versions
 		/// </summary>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="logger">Logger for output</param>
 		[SupportedOSPlatform("windows")]
-		public static void DumpWindowsSdkDirs(ILogger Logger)
+		public static void DumpWindowsSdkDirs(ILogger logger)
 		{
-			IOrderedEnumerable<KeyValuePair<VersionNumber, DirectoryReference>> SortedSdkDirs = FindWindowsSdkDirs(Logger).OrderByDescending(x => x.Key);
+			IOrderedEnumerable<KeyValuePair<VersionNumber, DirectoryReference>> sortedSdkDirs = FindWindowsSdkDirs(logger).OrderByDescending(x => x.Key);
 
-			if (SortedSdkDirs.Any())
+			if (sortedSdkDirs.Any())
 			{
-				Logger.LogInformation("Available Windows SDKs ({Count}):", SortedSdkDirs.Count());
-				foreach (KeyValuePair<VersionNumber, DirectoryReference> Item in SortedSdkDirs)
+				logger.LogInformation("Available Windows SDKs ({Count}):", sortedSdkDirs.Count());
+				foreach (KeyValuePair<VersionNumber, DirectoryReference> item in sortedSdkDirs)
 				{
-					Logger.LogInformation(" * {SdkDir}\n    (Version={Version})", Item.Value, Item.Key);
+					logger.LogInformation(" * {SdkDir}\n    (Version={Version})", item.Value, item.Key);
 				}
 			}
 			else
 			{
-				Logger.LogInformation("No available Windows SDKs found");
+				logger.LogInformation("No available Windows SDKs found");
 			}
 		}
 
 		/// <summary>
 		/// Finds all the installed Universal CRT versions
 		/// </summary>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>Map of version number to universal CRT directories</returns>
 		[SupportedOSPlatform("windows")]
-		public static IReadOnlyDictionary<VersionNumber, DirectoryReference> FindUniversalCrtDirs(ILogger Logger)
+		public static IReadOnlyDictionary<VersionNumber, DirectoryReference> FindUniversalCrtDirs(ILogger logger)
 		{
-			if (CachedUniversalCrtDirs == null)
+			if (s_cachedUniversalCrtDirs == null)
 			{
-				UpdateCachedWindowsSdks(Logger);
+				UpdateCachedWindowsSdks(logger);
 			}
-			return CachedUniversalCrtDirs!;
+			return s_cachedUniversalCrtDirs!;
 		}
 
 		/// <summary>
 		/// Determines the directory containing the Windows SDK toolchain
 		/// </summary>
-		/// <param name="DesiredVersion">The desired Windows SDK version. This may be "Latest", a specific version number, or null. If null, the function will look for DefaultWindowsSdkVersion. Failing that, it will return the latest version.</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="desiredVersion">The desired Windows SDK version. This may be "Latest", a specific version number, or null. If null, the function will look for DefaultWindowsSdkVersion. Failing that, it will return the latest version.</param>
+		/// <param name="logger">Logger for output</param>
 		/// <param name="OutSdkVersion">Receives the version number of the selected Windows SDK</param>
 		/// <param name="OutSdkDir">Receives the root directory for the selected SDK</param>
-		/// <param name="MinVersion">Optional minimum required version. Ignored if DesiredVesrion is specified</param>
-		/// <param name="MaxVersion">Optional maximum required version. Ignored if DesiredVesrion is specified</param>
+		/// <param name="minVersion">Optional minimum required version. Ignored if DesiredVesrion is specified</param>
+		/// <param name="maxVersion">Optional maximum required version. Ignored if DesiredVesrion is specified</param>
 		/// <returns>True if the toolchain directory was found correctly</returns>
 		[SupportedOSPlatform("windows")]
-		public static bool TryGetWindowsSdkDir(string? DesiredVersion, ILogger Logger, [NotNullWhen(true)] out VersionNumber? OutSdkVersion, [NotNullWhen(true)] out DirectoryReference? OutSdkDir, VersionNumber? MinVersion = null, VersionNumber? MaxVersion = null)
+		public static bool TryGetWindowsSdkDir(string? desiredVersion, ILogger logger, [NotNullWhen(true)] out VersionNumber? OutSdkVersion, [NotNullWhen(true)] out DirectoryReference? OutSdkDir, VersionNumber? minVersion = null, VersionNumber? maxVersion = null)
 		{
 			// Get a map of Windows SDK versions to their root directories
 			/*IReadOnlyDictionary<VersionNumber, DirectoryReference> WindowsSdkDirs =*/
-			FindWindowsSdkDirs(Logger);
+			FindWindowsSdkDirs(logger);
 
 			// Figure out which version number to look for
-			VersionNumber? WindowsSdkVersion = null;
-			if (!String.IsNullOrEmpty(DesiredVersion))
+			VersionNumber? windowsSdkVersion = null;
+			if (!String.IsNullOrEmpty(desiredVersion))
 			{
-				if (String.Equals(DesiredVersion, "Latest", StringComparison.OrdinalIgnoreCase) && CachedWindowsSdkDirs!.Count > 0)
+				if (String.Equals(desiredVersion, "Latest", StringComparison.OrdinalIgnoreCase) && s_cachedWindowsSdkDirs!.Count > 0)
 				{
-					WindowsSdkVersion = CachedWindowsSdkDirs.OrderBy(x => x.Key).Last().Key;
+					windowsSdkVersion = s_cachedWindowsSdkDirs.OrderBy(x => x.Key).Last().Key;
 				}
-				else if (!VersionNumber.TryParse(DesiredVersion, out WindowsSdkVersion))
+				else if (!VersionNumber.TryParse(desiredVersion, out windowsSdkVersion))
 				{
-					throw new BuildException("Unable to find requested Windows SDK; '{0}' is an invalid version", DesiredVersion);
+					throw new BuildException("Unable to find requested Windows SDK; '{0}' is an invalid version", desiredVersion);
 				}
 			}
-			else if (CachedWindowsSdkDirs!.Count > 0)
+			else if (s_cachedWindowsSdkDirs!.Count > 0)
 			{
-				IEnumerable<KeyValuePair<VersionNumber, DirectoryReference>> AllowedSdkDirs = CachedWindowsSdkDirs.OrderBy(x => x.Key).Where(
+				IEnumerable<KeyValuePair<VersionNumber, DirectoryReference>> allowedSdkDirs = s_cachedWindowsSdkDirs.OrderBy(x => x.Key).Where(
 					x =>
-					(MinVersion == null || x.Key >= MinVersion) &&
-					(MaxVersion == null || x.Key <= MaxVersion));
+					(minVersion == null || x.Key >= minVersion) &&
+					(maxVersion == null || x.Key <= maxVersion));
 
 				// convert the desired version into a VersionNumber
-				VersionNumber MainVersion = VersionNumber.Parse(GetSDKForPlatform("Win64")!.GetMainVersion());
-				if (AllowedSdkDirs.Any(x => x.Key == MainVersion))
+				VersionNumber mainVersion = VersionNumber.Parse(GetSDKForPlatform("Win64")!.GetMainVersion());
+				if (allowedSdkDirs.Any(x => x.Key == mainVersion))
 				{
-					WindowsSdkVersion = MainVersion;
+					windowsSdkVersion = mainVersion;
 				}
 				// if it's not an installed version, use the highest installed version
-				else if (AllowedSdkDirs.Any())
+				else if (allowedSdkDirs.Any())
 				{
-					WindowsSdkVersion = AllowedSdkDirs.Last().Key;
+					windowsSdkVersion = allowedSdkDirs.Last().Key;
 				}
 			}
 
 			// Get the actual directory for this version
-			DirectoryReference? SdkDir;
-			if (WindowsSdkVersion != null && CachedWindowsSdkDirs!.TryGetValue(WindowsSdkVersion, out SdkDir))
+			DirectoryReference? sdkDir;
+			if (windowsSdkVersion != null && s_cachedWindowsSdkDirs!.TryGetValue(windowsSdkVersion, out sdkDir))
 			{
-				OutSdkDir = SdkDir;
-				OutSdkVersion = WindowsSdkVersion;
+				OutSdkDir = sdkDir;
+				OutSdkVersion = windowsSdkVersion;
 				return true;
 			}
 			else
@@ -239,90 +239,90 @@ namespace UnrealBuildTool
 		/// Updates the CachedWindowsSdkDirs and CachedUniversalCrtDirs variables
 		/// </summary>
 		[SupportedOSPlatform("windows")]
-		private static void UpdateCachedWindowsSdks(ILogger Logger)
+		private static void UpdateCachedWindowsSdks(ILogger logger)
 		{
-			Dictionary<VersionNumber, DirectoryReference> WindowsSdkDirs = [];
-			Dictionary<VersionNumber, DirectoryReference> UniversalCrtDirs = [];
+			Dictionary<VersionNumber, DirectoryReference> windowsSdkDirs = [];
+			Dictionary<VersionNumber, DirectoryReference> universalCrtDirs = [];
 
 			// Enumerate the Windows 8.1 SDK, if present
-			DirectoryReference? InstallDir_8_1;
-			if (TryReadInstallDirRegistryKey32("Microsoft\\Microsoft SDKs\\Windows\\v8.1", "InstallationFolder", out InstallDir_8_1))
+			DirectoryReference? installDir_8_1;
+			if (TryReadInstallDirRegistryKey32("Microsoft\\Microsoft SDKs\\Windows\\v8.1", "InstallationFolder", out installDir_8_1))
 			{
-				if (FileReference.Exists(FileReference.Combine(InstallDir_8_1, "Include", "um", "windows.h")))
+				if (FileReference.Exists(FileReference.Combine(installDir_8_1, "Include", "um", "windows.h")))
 				{
-					Logger.LogDebug("Found Windows 8.1 SDK at {InstallDir_8_1}", InstallDir_8_1);
-					VersionNumber Version_8_1 = new(8, 1);
-					WindowsSdkDirs[Version_8_1] = InstallDir_8_1;
+					logger.LogDebug("Found Windows 8.1 SDK at {InstallDir_8_1}", installDir_8_1);
+					VersionNumber version_8_1 = new(8, 1);
+					windowsSdkDirs[version_8_1] = installDir_8_1;
 				}
 			}
 
 			// Find all the root directories for Windows 10 SDKs
-			List<DirectoryReference> InstallDirs_10 = [];
-			EnumerateSdkRootDirs(InstallDirs_10, Logger);
+			List<DirectoryReference> installDirs_10 = [];
+			EnumerateSdkRootDirs(installDirs_10, logger);
 
 			// Enumerate all the Windows 10 SDKs
-			foreach (DirectoryReference InstallDir_10 in InstallDirs_10.Distinct())
+			foreach (DirectoryReference installDir_10 in installDirs_10.Distinct())
 			{
-				DirectoryReference IncludeRootDir = DirectoryReference.Combine(InstallDir_10, "Include");
-				if (DirectoryReference.Exists(IncludeRootDir))
+				DirectoryReference includeRootDir = DirectoryReference.Combine(installDir_10, "Include");
+				if (DirectoryReference.Exists(includeRootDir))
 				{
-					foreach (DirectoryReference IncludeDir in DirectoryReference.EnumerateDirectories(IncludeRootDir))
+					foreach (DirectoryReference includeDir in DirectoryReference.EnumerateDirectories(includeRootDir))
 					{
-						VersionNumber? IncludeVersion;
-						if (VersionNumber.TryParse(IncludeDir.GetDirectoryName(), out IncludeVersion))
+						VersionNumber? includeVersion;
+						if (VersionNumber.TryParse(includeDir.GetDirectoryName(), out includeVersion))
 						{
-							if (FileReference.Exists(FileReference.Combine(IncludeDir, "um", "windows.h")))
+							if (FileReference.Exists(FileReference.Combine(includeDir, "um", "windows.h")))
 							{
-								Logger.LogDebug("Found Windows 10 SDK version {IncludeVersion} at {InstallDir_10}", IncludeVersion, InstallDir_10);
-								WindowsSdkDirs[IncludeVersion] = InstallDir_10;
+								logger.LogDebug("Found Windows 10 SDK version {IncludeVersion} at {InstallDir_10}", includeVersion, installDir_10);
+								windowsSdkDirs[includeVersion] = installDir_10;
 							}
-							if (FileReference.Exists(FileReference.Combine(IncludeDir, "ucrt", "corecrt.h")))
+							if (FileReference.Exists(FileReference.Combine(includeDir, "ucrt", "corecrt.h")))
 							{
-								Logger.LogDebug("Found Universal CRT version {IncludeVersion} at {InstallDir_10}", IncludeVersion, InstallDir_10);
-								UniversalCrtDirs[IncludeVersion] = InstallDir_10;
+								logger.LogDebug("Found Universal CRT version {IncludeVersion} at {InstallDir_10}", includeVersion, installDir_10);
+								universalCrtDirs[includeVersion] = installDir_10;
 							}
 						}
 					}
 				}
 			}
 
-			CachedWindowsSdkDirs = WindowsSdkDirs;
-			CachedUniversalCrtDirs = UniversalCrtDirs;
+			s_cachedWindowsSdkDirs = windowsSdkDirs;
+			s_cachedUniversalCrtDirs = universalCrtDirs;
 		}
 
 		/// <summary>
 		/// Enumerates all the Windows 10 SDK root directories
 		/// </summary>
-		/// <param name="RootDirs">Receives all the Windows 10 sdk root directories</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="rootDirs">Receives all the Windows 10 sdk root directories</param>
+		/// <param name="logger">Logger for output</param>
 		[SupportedOSPlatform("windows")]
-		public static void EnumerateSdkRootDirs(List<DirectoryReference> RootDirs, ILogger Logger)
+		public static void EnumerateSdkRootDirs(List<DirectoryReference> rootDirs, ILogger logger)
 		{
-			DirectoryReference? RootDir;
-			if (TryReadInstallDirRegistryKey32("Microsoft\\Windows Kits\\Installed Roots", "KitsRoot10", out RootDir))
+			DirectoryReference? rootDir;
+			if (TryReadInstallDirRegistryKey32("Microsoft\\Windows Kits\\Installed Roots", "KitsRoot10", out rootDir))
 			{
-				Logger.LogDebug("Found Windows 10 SDK root at {RootDir} (1)", RootDir);
-				RootDirs.Add(RootDir);
+				logger.LogDebug("Found Windows 10 SDK root at {RootDir} (1)", rootDir);
+				rootDirs.Add(rootDir);
 			}
-			if (TryReadInstallDirRegistryKey32("Microsoft\\Microsoft SDKs\\Windows\\v10.0", "InstallationFolder", out RootDir))
+			if (TryReadInstallDirRegistryKey32("Microsoft\\Microsoft SDKs\\Windows\\v10.0", "InstallationFolder", out rootDir))
 			{
-				Logger.LogDebug("Found Windows 10 SDK root at {RootDir} (2)", RootDir);
-				RootDirs.Add(RootDir);
+				logger.LogDebug("Found Windows 10 SDK root at {RootDir} (2)", rootDir);
+				rootDirs.Add(rootDir);
 			}
 
-			DirectoryReference? HostAutoSdkDir;
-			if (TryGetHostPlatformAutoSDKDir(out HostAutoSdkDir))
+			DirectoryReference? hostAutoSdkDir;
+			if (TryGetHostPlatformAutoSDKDir(out hostAutoSdkDir))
 			{
-				DirectoryReference WindowsKitsDirAutoSdk = DirectoryReference.Combine(HostAutoSdkDir, "Win64", "Windows Kits");
-				if (DirectoryReference.Exists(WindowsKitsDirAutoSdk))
+				DirectoryReference windowsKitsDirAutoSdk = DirectoryReference.Combine(hostAutoSdkDir, "Win64", "Windows Kits");
+				if (DirectoryReference.Exists(windowsKitsDirAutoSdk))
 				{
-					foreach (DirectoryReference RootDirAutoSdk in DirectoryReference.EnumerateDirectories(WindowsKitsDirAutoSdk))
+					foreach (DirectoryReference rootDirAutoSdk in DirectoryReference.EnumerateDirectories(windowsKitsDirAutoSdk))
 					{
-						DirectoryReference IncludeRootDir = DirectoryReference.Combine(RootDirAutoSdk, "Include");
-						if (DirectoryReference.Exists(IncludeRootDir))
+						DirectoryReference includeRootDir = DirectoryReference.Combine(rootDirAutoSdk, "Include");
+						if (DirectoryReference.Exists(includeRootDir))
 						{
-							Logger.LogDebug("Found Windows 10 AutoSDK root at {RootDirAutoSdk}", RootDirAutoSdk);
-							RootDirs.Add(RootDirAutoSdk);
+							logger.LogDebug("Found Windows 10 AutoSDK root at {RootDirAutoSdk}", rootDirAutoSdk);
+							rootDirs.Add(rootDirAutoSdk);
 						}
 					}
 				}
@@ -342,50 +342,50 @@ namespace UnrealBuildTool
 		[SupportedOSPlatform("windows")]
 		public static bool TryGetNetFxSdkInstallDir([NotNullWhen(true)] out DirectoryReference? OutInstallDir)
 		{
-			DirectoryReference? HostAutoSdkDir;
-			string[] PreferredVersions = ["4.6.2", "4.6.1", "4.6"];
-			if (UEBuildPlatformSDK.TryGetHostPlatformAutoSDKDir(out HostAutoSdkDir))
+			DirectoryReference? hostAutoSdkDir;
+			string[] preferredVersions = ["4.6.2", "4.6.1", "4.6"];
+			if (UEBuildPlatformSDK.TryGetHostPlatformAutoSDKDir(out hostAutoSdkDir))
 			{
-				foreach (string PreferredVersion in PreferredVersions)
+				foreach (string preferredVersion in preferredVersions)
 				{
-					DirectoryReference NetFxDir = DirectoryReference.Combine(HostAutoSdkDir, "Win64", "Windows Kits", "NETFXSDK", PreferredVersion);
-					if (FileReference.Exists(FileReference.Combine(NetFxDir, "Include", "um", "mscoree.h")))
+					DirectoryReference netFxDir = DirectoryReference.Combine(hostAutoSdkDir, "Win64", "Windows Kits", "NETFXSDK", preferredVersion);
+					if (FileReference.Exists(FileReference.Combine(netFxDir, "Include", "um", "mscoree.h")))
 					{
-						OutInstallDir = NetFxDir;
+						OutInstallDir = netFxDir;
 						return true;
 					}
 				}
 			}
 
-			string NetFxSDKKeyName = "Microsoft\\Microsoft SDKs\\NETFXSDK";
-			foreach (string PreferredVersion in PreferredVersions)
+			string netFxSDKKeyName = "Microsoft\\Microsoft SDKs\\NETFXSDK";
+			foreach (string preferredVersion in preferredVersions)
 			{
-				if (TryReadInstallDirRegistryKey32(NetFxSDKKeyName + "\\" + PreferredVersion, "KitsInstallationFolder", out OutInstallDir))
+				if (TryReadInstallDirRegistryKey32(netFxSDKKeyName + "\\" + preferredVersion, "KitsInstallationFolder", out OutInstallDir))
 				{
 					return true;
 				}
 			}
 
 			// If we didn't find one of our preferred versions for NetFXSDK, use the max version present on the system
-			Version? MaxVersion = null;
-			string? MaxVersionString = null;
-			foreach (string ExistingVersionString in ReadInstallDirSubKeys32(NetFxSDKKeyName))
+			Version? maxVersion = null;
+			string? maxVersionString = null;
+			foreach (string existingVersionString in ReadInstallDirSubKeys32(netFxSDKKeyName))
 			{
-				Version? ExistingVersion;
-				if (!Version.TryParse(ExistingVersionString, out ExistingVersion))
+				Version? existingVersion;
+				if (!Version.TryParse(existingVersionString, out existingVersion))
 				{
 					continue;
 				}
-				if (MaxVersion == null || ExistingVersion.CompareTo(MaxVersion) > 0)
+				if (maxVersion == null || existingVersion.CompareTo(maxVersion) > 0)
 				{
-					MaxVersion = ExistingVersion;
-					MaxVersionString = ExistingVersionString;
+					maxVersion = existingVersion;
+					maxVersionString = existingVersionString;
 				}
 			}
 
-			if (MaxVersionString != null)
+			if (maxVersionString != null)
 			{
-				return TryReadInstallDirRegistryKey32(NetFxSDKKeyName + "\\" + MaxVersionString, "KitsInstallationFolder", out OutInstallDir);
+				return TryReadInstallDirRegistryKey32(netFxSDKKeyName + "\\" + maxVersionString, "KitsInstallationFolder", out OutInstallDir);
 			}
 
 			OutInstallDir = null;
@@ -406,18 +406,18 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Reads an install directory for a 32-bit program from a registry key. This checks for per-user and machine wide settings, and under the Wow64 virtual keys (HKCU\SOFTWARE, HKLM\SOFTWARE, HKCU\SOFTWARE\Wow6432Node, HKLM\SOFTWARE\Wow6432Node).
 		/// </summary>
-		/// <param name="KeySuffix">Path to the key to read, under one of the roots listed above.</param>
-		/// <param name="ValueName">Value to be read.</param>
+		/// <param name="keySuffix">Path to the key to read, under one of the roots listed above.</param>
+		/// <param name="valueName">Value to be read.</param>
 		/// <param name="InstallDir">On success, the directory corresponding to the value read.</param>
 		/// <returns>True if the key was read, false otherwise.</returns>
 		[SupportedOSPlatform("windows")]
-		public static bool TryReadInstallDirRegistryKey32(string KeySuffix, string ValueName, [NotNullWhen(true)] out DirectoryReference? InstallDir)
+		public static bool TryReadInstallDirRegistryKey32(string keySuffix, string valueName, [NotNullWhen(true)] out DirectoryReference? InstallDir)
 		{
-			foreach (KeyValuePair<RegistryKey, string> InstallRoot in InstallDirRoots.Value)
+			foreach (KeyValuePair<RegistryKey, string> installRoot in InstallDirRoots.Value)
 			{
-				using (RegistryKey? Key = InstallRoot.Key.OpenSubKey(InstallRoot.Value + KeySuffix))
+				using (RegistryKey? key = installRoot.Key.OpenSubKey(installRoot.Value + keySuffix))
 				{
-					if (Key != null && TryReadDirRegistryKey(Key.Name, ValueName, out InstallDir))
+					if (key != null && TryReadDirRegistryKey(key.Name, valueName, out InstallDir))
 					{
 						return true;
 					}
@@ -431,49 +431,49 @@ namespace UnrealBuildTool
 		/// For each root location relevant to install dirs, look for the given key and add its subkeys to the set of subkeys to return.
 		/// This checks for per-user and machine wide settings, and under the Wow64 virtual keys (HKCU\SOFTWARE, HKLM\SOFTWARE, HKCU\SOFTWARE\Wow6432Node, HKLM\SOFTWARE\Wow6432Node).
 		/// </summary>
-		/// <param name="KeyName">The subkey to look for under each root location</param>
+		/// <param name="keyName">The subkey to look for under each root location</param>
 		/// <returns>A list of unique subkeys found under any of the existing subkeys</returns>
 		[SupportedOSPlatform("windows")]
-		static string[] ReadInstallDirSubKeys32(string KeyName)
+		static string[] ReadInstallDirSubKeys32(string keyName)
 		{
-			HashSet<string> AllSubKeys = new(StringComparer.Ordinal);
-			foreach (KeyValuePair<RegistryKey, string> Root in InstallDirRoots.Value)
+			HashSet<string> allSubKeys = new(StringComparer.Ordinal);
+			foreach (KeyValuePair<RegistryKey, string> root in InstallDirRoots.Value)
 			{
-				using (RegistryKey? Key = Root.Key.OpenSubKey(Root.Value + KeyName))
+				using (RegistryKey? key = root.Key.OpenSubKey(root.Value + keyName))
 				{
-					if (Key == null)
+					if (key == null)
 					{
 						continue;
 					}
 
-					foreach (string SubKey in Key.GetSubKeyNames())
+					foreach (string subKey in key.GetSubKeyNames())
 					{
-						AllSubKeys.Add(SubKey);
+						allSubKeys.Add(subKey);
 					}
 				}
 			}
-			return [.. AllSubKeys];
+			return [.. allSubKeys];
 		}
 
 		/// <summary>
 		/// Attempts to reads a directory name stored in a registry key
 		/// </summary>
-		/// <param name="KeyName">Key to read from</param>
-		/// <param name="ValueName">Value within the key to read</param>
+		/// <param name="keyName">Key to read from</param>
+		/// <param name="valueName">Value within the key to read</param>
 		/// <param name="Value">The directory read from the registry key</param>
 		/// <returns>True if the key was read, false if it was missing or empty</returns>
 		[SupportedOSPlatform("windows")]
-		static bool TryReadDirRegistryKey(string KeyName, string ValueName, [NotNullWhen(true)] out DirectoryReference? Value)
+		static bool TryReadDirRegistryKey(string keyName, string valueName, [NotNullWhen(true)] out DirectoryReference? Value)
 		{
-			string? StringValue = Registry.GetValue(KeyName, ValueName, null) as string;
-			if (String.IsNullOrEmpty(StringValue))
+			string? stringValue = Registry.GetValue(keyName, valueName, null) as string;
+			if (String.IsNullOrEmpty(stringValue))
 			{
 				Value = null;
 				return false;
 			}
 			else
 			{
-				Value = new DirectoryReference(StringValue);
+				Value = new DirectoryReference(stringValue);
 				return true;
 			}
 		}
@@ -491,132 +491,132 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <returns>Path to MSBuild</returns>
 		[SupportedOSPlatform("windows")]
-		public static FileReference GetMsBuildToolPath(ILogger Logger)
+		public static FileReference GetMsBuildToolPath(ILogger logger)
 		{
-			FileReference? Location;
-			if (!TryGetMsBuildPath(Logger, out Location))
+			FileReference? location;
+			if (!TryGetMsBuildPath(logger, out location))
 			{
 				throw new BuildException("Unable to find installation of MSBuild.");
 			}
-			return Location;
+			return location;
 		}
 
 		/// <summary>
 		/// Determines if a given compiler is installed
 		/// </summary>
-		/// <param name="Compiler">Compiler to check for</param>
-		/// <param name="Architecture">Architecture the compiler must support</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="compiler">Compiler to check for</param>
+		/// <param name="architecture">Architecture the compiler must support</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>True if the given compiler is installed</returns>
-		public static bool HasCompiler(WindowsCompiler Compiler, UnrealArch Architecture, ILogger Logger)
+		public static bool HasCompiler(WindowsCompiler compiler, UnrealArch architecture, ILogger logger)
 		{
-			return FindToolChainInstallations(Compiler, Logger).Any(x => (x.Architecture == Architecture));
+			return FindToolChainInstallations(compiler, logger).Any(x => (x.Architecture == architecture));
 		}
 
 		/// <summary>
 		/// Determines if a given compiler is installed and valid
 		/// </summary>
-		/// <param name="Compiler">Compiler to check for</param>
-		/// <param name="Architecture">Architecture the compiler must support</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="compiler">Compiler to check for</param>
+		/// <param name="architecture">Architecture the compiler must support</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>True if the given compiler is installed and valid</returns>
-		public static bool HasValidCompiler(WindowsCompiler Compiler, UnrealArch Architecture, ILogger Logger)
+		public static bool HasValidCompiler(WindowsCompiler compiler, UnrealArch architecture, ILogger logger)
 		{
 			// since this is static, we get the instance for it
-			MicrosoftPlatformSDK SDK = (MicrosoftPlatformSDK)GetSDKForPlatform("Win64")!;
-			return FindToolChainInstallations(Compiler, Logger).Any(x => (x.Error == null && x.Architecture == Architecture));
+			MicrosoftPlatformSDK sdk = (MicrosoftPlatformSDK)GetSDKForPlatform("Win64")!;
+			return FindToolChainInstallations(compiler, logger).Any(x => (x.Error == null && x.Architecture == architecture));
 		}
 
 		/// <summary>
 		/// Determines the directory containing the MSVC toolchain
 		/// </summary>
-		/// <param name="Compiler">Major version of the compiler to use</param>
-		/// <param name="CompilerVersion">The minimum compiler version to use</param>
-		/// <param name="Architecture">Architecture that is required</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="compiler">Major version of the compiler to use</param>
+		/// <param name="compilerVersion">The minimum compiler version to use</param>
+		/// <param name="architecture">Architecture that is required</param>
+		/// <param name="logger">Logger for output</param>
 		/// <param name="OutToolChainVersion">Receives the chosen toolchain version</param>
 		/// <param name="OutToolChainDir">Receives the directory containing the toolchain</param>
-		/// <param name="OutRedistDir">Receives the optional directory containing redistributable components</param>
+		/// <param name="outRedistDir">Receives the optional directory containing redistributable components</param>
 		/// <returns>True if the toolchain directory was found correctly</returns>
-		public static bool TryGetToolChainDir(WindowsCompiler Compiler, string? CompilerVersion, UnrealArch Architecture, ILogger Logger, [NotNullWhen(true)] out VersionNumber? OutToolChainVersion, [NotNullWhen(true)] out DirectoryReference? OutToolChainDir, out DirectoryReference? OutRedistDir)
+		public static bool TryGetToolChainDir(WindowsCompiler compiler, string? compilerVersion, UnrealArch architecture, ILogger logger, [NotNullWhen(true)] out VersionNumber? OutToolChainVersion, [NotNullWhen(true)] out DirectoryReference? OutToolChainDir, out DirectoryReference? outRedistDir)
 		{
 			// Find all the installed toolchains
-			List<ToolChainInstallation> ToolChains = FindToolChainInstallations(Compiler, Logger);
+			List<ToolChainInstallation> toolChains = FindToolChainInstallations(compiler, logger);
 
 			// Figure out the actual version number that we want
-			ToolChainInstallation? ToolChain = null;
-			if (String.IsNullOrEmpty(CompilerVersion))
+			ToolChainInstallation? toolChain = null;
+			if (String.IsNullOrEmpty(compilerVersion))
 			{
-				ToolChain = SelectToolChain(ToolChains, x => x, Architecture);
-				if (ToolChain == null)
+				toolChain = SelectToolChain(toolChains, x => x, architecture);
+				if (toolChain == null)
 				{
 					OutToolChainVersion = null;
 					OutToolChainDir = null;
-					OutRedistDir = null;
+					outRedistDir = null;
 					return false;
 				}
 			}
-			else if (CompilerVersion.StartsWith('<') && VersionNumber.TryParse(CompilerVersion[1..], out VersionNumber? LessThanToolChainVersion))
+			else if (compilerVersion.StartsWith('<') && VersionNumber.TryParse(compilerVersion[1..], out VersionNumber? lessThanToolChainVersion))
 			{
-				ToolChain = SelectToolChain(ToolChains.Where(x => x.Version < LessThanToolChainVersion && x.Family < LessThanToolChainVersion), x => x, Architecture);
-				if (ToolChain == null || !(ToolChain.Version < LessThanToolChainVersion || ToolChain.Family < LessThanToolChainVersion))
+				toolChain = SelectToolChain(toolChains.Where(x => x.Version < lessThanToolChainVersion && x.Family < lessThanToolChainVersion), x => x, architecture);
+				if (toolChain == null || !(toolChain.Version < lessThanToolChainVersion || toolChain.Family < lessThanToolChainVersion))
 				{
-					DumpToolChains(ToolChains, x => x.ThenByDescending(x => x.Version < LessThanToolChainVersion).ThenByDescending(x => x.Family < LessThanToolChainVersion), Architecture, Logger);
-					throw new BuildException("Unable to find valid <{0} C++ toolchain for {1} {2}", LessThanToolChainVersion, Compiler, Architecture.ToString());
+					DumpToolChains(toolChains, x => x.ThenByDescending(x => x.Version < lessThanToolChainVersion).ThenByDescending(x => x.Family < lessThanToolChainVersion), architecture, logger);
+					throw new BuildException("Unable to find valid <{0} C++ toolchain for {1} {2}", lessThanToolChainVersion, compiler, architecture.ToString());
 				}
 			}
-			else if (VersionNumber.TryParse(CompilerVersion, out VersionNumber? ToolChainVersion))
+			else if (VersionNumber.TryParse(compilerVersion, out VersionNumber? toolChainVersion))
 			{
-				ToolChain = SelectToolChain(ToolChains, x => x.ThenByDescending(x => x.Version == ToolChainVersion).ThenByDescending(x => x.Family == ToolChainVersion), Architecture);
-				if (ToolChain == null || !(ToolChain.Version == ToolChainVersion || ToolChain.Family == ToolChainVersion))
+				toolChain = SelectToolChain(toolChains, x => x.ThenByDescending(x => x.Version == toolChainVersion).ThenByDescending(x => x.Family == toolChainVersion), architecture);
+				if (toolChain == null || !(toolChain.Version == toolChainVersion || toolChain.Family == toolChainVersion))
 				{
-					DumpToolChains(ToolChains, x => x.ThenByDescending(x => x.Version == ToolChainVersion).ThenByDescending(x => x.Family == ToolChainVersion), Architecture, Logger);
-					throw new BuildException("Unable to find valid {0} C++ toolchain for {1} {2}", ToolChainVersion, Compiler, Architecture.ToString());
+					DumpToolChains(toolChains, x => x.ThenByDescending(x => x.Version == toolChainVersion).ThenByDescending(x => x.Family == toolChainVersion), architecture, logger);
+					throw new BuildException("Unable to find valid {0} C++ toolchain for {1} {2}", toolChainVersion, compiler, architecture.ToString());
 				}
 			}
 
-			foreach (WindowsCompilerChannel Channel in Enum.GetValues(typeof(WindowsCompilerChannel)))
+			foreach (WindowsCompilerChannel channel in Enum.GetValues(typeof(WindowsCompilerChannel)))
 			{
-				if (String.Equals(CompilerVersion, Channel.ToString(), StringComparison.OrdinalIgnoreCase))
+				if (String.Equals(compilerVersion, channel.ToString(), StringComparison.OrdinalIgnoreCase))
 				{
-					ToolChain = SelectToolChain(ToolChains.Where(x => x.ReleaseChannel.HasFlag(Channel)), x => x.ThenBy(x => x.ReleaseChannel).ThenByDescending(x => x.Version), Architecture);
-					if (ToolChain == null)
+					toolChain = SelectToolChain(toolChains.Where(x => x.ReleaseChannel.HasFlag(channel)), x => x.ThenBy(x => x.ReleaseChannel).ThenByDescending(x => x.Version), architecture);
+					if (toolChain == null)
 					{
-						DumpToolChains(ToolChains, x => x.ThenBy(x => x.ReleaseChannel).ThenByDescending(x => x.Version), Architecture, Logger);
-						throw new BuildException("Unable to find valid {0} C++ toolchain for {1} {2}", Channel, GetCompilerName(Compiler), Architecture);
+						DumpToolChains(toolChains, x => x.ThenBy(x => x.ReleaseChannel).ThenByDescending(x => x.Version), architecture, logger);
+						throw new BuildException("Unable to find valid {0} C++ toolchain for {1} {2}", channel, GetCompilerName(compiler), architecture);
 					}
 					break;
 				}
 			}
 
-			if (ToolChain == null)
+			if (toolChain == null)
 			{
-				DumpToolChains(ToolChains, x => x.ThenBy(x => x.ReleaseChannel).ThenByDescending(x => x.Version), Architecture, Logger);
-				throw new BuildException("Unable to find {0} {1} C++ toolchain; '{2}' is an invalid version", GetCompilerName(Compiler), Architecture, CompilerVersion);
+				DumpToolChains(toolChains, x => x.ThenBy(x => x.ReleaseChannel).ThenByDescending(x => x.Version), architecture, logger);
+				throw new BuildException("Unable to find {0} {1} C++ toolchain; '{2}' is an invalid version", GetCompilerName(compiler), architecture, compilerVersion);
 			}
 
 			// Get the actual directory for this version
-			OutToolChainVersion = ToolChain.Version;
-			OutToolChainDir = ToolChain.BaseDir;
-			OutRedistDir = ToolChain.RedistDir;
+			OutToolChainVersion = toolChain.Version;
+			OutToolChainDir = toolChain.BaseDir;
+			outRedistDir = toolChain.RedistDir;
 			return true;
 		}
 
 		/// <summary>
 		/// Returns the human-readable name of the given compiler
 		/// </summary>
-		/// <param name="Compiler">The compiler value</param>
+		/// <param name="compiler">The compiler value</param>
 		/// <returns>Name of the compiler</returns>
-		public static string GetCompilerName(WindowsCompiler Compiler)
+		public static string GetCompilerName(WindowsCompiler compiler)
 		{
-			switch (Compiler)
+			switch (compiler)
 			{
 				case WindowsCompiler.VisualStudio2022:
 					return "Visual Studio 2022";
 				case WindowsCompiler.VisualStudio2026:
 					return "Visual Studio";
 				default:
-					return Compiler.ToString();
+					return compiler.ToString();
 			}
 		}
 
@@ -627,13 +627,13 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Select which toolchain to use, combining a custom preference with a default sort order
 		/// </summary>
-		/// <param name="ToolChains"></param>
-		/// <param name="Preference">Ordering function</param>
-		/// <param name="Architecture">Architecture that must be supported</param>
+		/// <param name="toolChains"></param>
+		/// <param name="preference">Ordering function</param>
+		/// <param name="architecture">Architecture that must be supported</param>
 		/// <returns></returns>
-		static ToolChainInstallation? SelectToolChain(IEnumerable<ToolChainInstallation> ToolChains, Func<IOrderedEnumerable<ToolChainInstallation>, IOrderedEnumerable<ToolChainInstallation>> Preference, UnrealArch Architecture)
+		static ToolChainInstallation? SelectToolChain(IEnumerable<ToolChainInstallation> toolChains, Func<IOrderedEnumerable<ToolChainInstallation>, IOrderedEnumerable<ToolChainInstallation>> preference, UnrealArch architecture)
 		{
-			ToolChainInstallation? ToolChain = Preference(ToolChains.Where(x => x.Architecture == Architecture && x.HostArchitecture == MicrosoftPlatformSDK.MSVCHostUnrealArch)
+			ToolChainInstallation? toolChain = preference(toolChains.Where(x => x.Architecture == architecture && x.HostArchitecture == MicrosoftPlatformSDK.MSVCHostUnrealArch)
 				.OrderByDescending(x => x.Error == null))
 				.ThenBy(x => x.ReleaseChannel)
 				.ThenBy(x => x.FamilyRank)
@@ -642,9 +642,9 @@ namespace UnrealBuildTool
 				.FirstOrDefault();
 
 			// Allow x64 host toolchains on arm64 if no native arm64 toolchains are available, and not running via wine
-			if (!RuntimePlatform.IsRunningOnWine() && MicrosoftPlatformSDK.MSVCHostUnrealArch == UnrealArch.Arm64 && (ToolChain == null || ToolChain.Error != null))
+			if (!RuntimePlatform.IsRunningOnWine() && MicrosoftPlatformSDK.MSVCHostUnrealArch == UnrealArch.Arm64 && (toolChain == null || toolChain.Error != null))
 			{
-				ToolChain = Preference(ToolChains.Where(x => x.Architecture == Architecture && x.HostArchitecture != MicrosoftPlatformSDK.MSVCHostUnrealArch)
+				toolChain = preference(toolChains.Where(x => x.Architecture == architecture && x.HostArchitecture != MicrosoftPlatformSDK.MSVCHostUnrealArch)
 					.OrderByDescending(x => x.Error == null))
 					.ThenBy(x => x.ReleaseChannel)
 					.ThenBy(x => x.FamilyRank)
@@ -653,29 +653,29 @@ namespace UnrealBuildTool
 					.FirstOrDefault();
 			}
 
-			if (ToolChain?.Error != null)
+			if (toolChain?.Error != null)
 			{
 				if (!IgnoreToolchainErrors)
 				{
-					throw new BuildException(ToolChain.Error);
+					throw new BuildException(toolChain.Error);
 				}
 				// If errors are ignored, log the warning instead
-				Log.TraceWarningOnce(ToolChain.Error);
+				Log.TraceWarningOnce(toolChain.Error);
 			}
 
-			return ToolChain;
+			return toolChain;
 		}
 
 		/// <summary>
 		/// Dump all available toolchain info, combining a custom preference with a default sort order
 		/// </summary>
-		/// <param name="ToolChains"></param>
-		/// <param name="Preference">Ordering function</param>
-		/// <param name="Architecture">Architecture that must be supported</param>
-		/// <param name="Logger">The ILogger interface to write to</param>
-		static void DumpToolChains(IEnumerable<ToolChainInstallation> ToolChains, Func<IOrderedEnumerable<ToolChainInstallation>, IOrderedEnumerable<ToolChainInstallation>> Preference, UnrealArch Architecture, ILogger Logger)
+		/// <param name="toolChains"></param>
+		/// <param name="preference">Ordering function</param>
+		/// <param name="architecture">Architecture that must be supported</param>
+		/// <param name="logger">The ILogger interface to write to</param>
+		static void DumpToolChains(IEnumerable<ToolChainInstallation> toolChains, Func<IOrderedEnumerable<ToolChainInstallation>, IOrderedEnumerable<ToolChainInstallation>> preference, UnrealArch architecture, ILogger logger)
 		{
-			IOrderedEnumerable<ToolChainInstallation> SortedToolChains = Preference(ToolChains.Where(x => x.Architecture == Architecture)
+			IOrderedEnumerable<ToolChainInstallation> sortedToolChains = preference(toolChains.Where(x => x.Architecture == architecture)
 				.OrderByDescending(x => x.Error == null))
 				.ThenBy(x => x.ReleaseChannel)
 				.ThenBy(x => x.FamilyRank)
@@ -683,233 +683,233 @@ namespace UnrealBuildTool
 				.ThenByDescending(x => x.Version)
 				.ThenBy(x => x.HostArchitecture.ToString());
 
-			if (SortedToolChains.Any())
+			if (sortedToolChains.Any())
 			{
-				IEnumerable<ToolChainInstallation> AvailableToolChains = SortedToolChains.Where(x => x.Error == null);
-				IEnumerable<ToolChainInstallation> UnavailableToolChains = SortedToolChains.Where(x => x.Error != null);
+				IEnumerable<ToolChainInstallation> availableToolChains = sortedToolChains.Where(x => x.Error == null);
+				IEnumerable<ToolChainInstallation> unavailableToolChains = sortedToolChains.Where(x => x.Error != null);
 
-				if (AvailableToolChains.Any())
+				if (availableToolChains.Any())
 				{
-					Logger.LogInformation("Available {Architecture} toolchains ({Count}):", Architecture, AvailableToolChains.Count());
-					foreach (ToolChainInstallation ToolChain in AvailableToolChains)
+					logger.LogInformation("Available {Architecture} toolchains ({Count}):", architecture, availableToolChains.Count());
+					foreach (ToolChainInstallation toolChain in availableToolChains)
 					{
-						Logger.LogInformation(" * {ToolChainDir}\n    (Family={Family}, FamilyRank={FamilyRank}, Version={Version}, HostArchitecture={HostArchitecture}, ReleaseChannel={ReleaseChannel}, Architecture={Arch})", ToolChain.BaseDir, ToolChain.Family, ToolChain.FamilyRank, ToolChain.Version, ToolChain.HostArchitecture, ToolChain.ReleaseChannel, ToolChain.Architecture);
+						logger.LogInformation(" * {ToolChainDir}\n    (Family={Family}, FamilyRank={FamilyRank}, Version={Version}, HostArchitecture={HostArchitecture}, ReleaseChannel={ReleaseChannel}, Architecture={Arch})", toolChain.BaseDir, toolChain.Family, toolChain.FamilyRank, toolChain.Version, toolChain.HostArchitecture, toolChain.ReleaseChannel, toolChain.Architecture);
 					}
 				}
 
-				if (UnavailableToolChains.Any())
+				if (unavailableToolChains.Any())
 				{
-					Logger.LogWarning("Unavailable {Architecture} toolchains ({Count}):", Architecture, UnavailableToolChains.Count());
-					foreach (ToolChainInstallation ToolChain in UnavailableToolChains.Where(x => x.Error != null))
+					logger.LogWarning("Unavailable {Architecture} toolchains ({Count}):", architecture, unavailableToolChains.Count());
+					foreach (ToolChainInstallation toolChain in unavailableToolChains.Where(x => x.Error != null))
 					{
-						Logger.LogWarning(" * {ToolChainDir}\n    (Family={Family}, FamilyRank={FamilyRank}, Version={Version}, HostArchitecture={HostArchitecture}, ReleaseChannel={ReleaseChannel}, Architecture={Arch}, Error=\"{Error}\")", ToolChain.BaseDir, ToolChain.Family, ToolChain.FamilyRank, ToolChain.Version, ToolChain.HostArchitecture, ToolChain.ReleaseChannel, ToolChain.Architecture, ToolChain.Error);
+						logger.LogWarning(" * {ToolChainDir}\n    (Family={Family}, FamilyRank={FamilyRank}, Version={Version}, HostArchitecture={HostArchitecture}, ReleaseChannel={ReleaseChannel}, Architecture={Arch}, Error=\"{Error}\")", toolChain.BaseDir, toolChain.Family, toolChain.FamilyRank, toolChain.Version, toolChain.HostArchitecture, toolChain.ReleaseChannel, toolChain.Architecture, toolChain.Error);
 					}
 				}
 			}
 			else
 			{
-				Logger.LogInformation("No available {Architecture} toolchains found", Architecture);
+				logger.LogInformation("No available {Architecture} toolchains found", architecture);
 			}
 		}
 
 		/// <summary>
 		/// Dump all available toolchain info for a compiler
 		/// </summary>
-		/// <param name="Compiler">The compiler to filter by</param>
-		/// <param name="Architecture">Architecture that must be supported</param>
-		/// <param name="Logger">The ILogger interface to write to</param>
-		public static void DumpAllToolChainInstallations(WindowsCompiler Compiler, UnrealArch Architecture, ILogger Logger)
+		/// <param name="compiler">The compiler to filter by</param>
+		/// <param name="architecture">Architecture that must be supported</param>
+		/// <param name="logger">The ILogger interface to write to</param>
+		public static void DumpAllToolChainInstallations(WindowsCompiler compiler, UnrealArch architecture, ILogger logger)
 		{
-			List<ToolChainInstallation>? ToolChains = CachedToolChainInstallations.GetValueOrDefault(Compiler);
-			if (ToolChains != null)
+			List<ToolChainInstallation>? toolChains = s_cachedToolChainInstallations.GetValueOrDefault(compiler);
+			if (toolChains != null)
 			{
-				DumpToolChains(ToolChains, x => x.ThenBy(x => x.ReleaseChannel).ThenByDescending(x => x.Version), Architecture, Logger);
+				DumpToolChains(toolChains, x => x.ThenBy(x => x.ReleaseChannel).ThenByDescending(x => x.Version), architecture, logger);
 			}
 		}
 
-		static List<ToolChainInstallation> FindToolChainInstallations(WindowsCompiler Compiler, ILogger Logger)
+		static List<ToolChainInstallation> FindToolChainInstallations(WindowsCompiler compiler, ILogger logger)
 		{
-			return CachedToolChainInstallations.GetOrAdd(Compiler, _ =>
+			return s_cachedToolChainInstallations.GetOrAdd(compiler, _ =>
 			{
-				List<ToolChainInstallation>? ToolChains = [];
+				List<ToolChainInstallation>? toolChains = [];
 				if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
 				{
-					if (Compiler == WindowsCompiler.Clang)
+					if (compiler == WindowsCompiler.Clang)
 					{
 						// Check for a manual installation to the default directory
-						DirectoryReference ManualInstallDir = DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.ProgramFiles)!, "LLVM");
-						AddClangToolChain(Compiler, ManualInstallDir, ToolChains, IsAutoSdk: false, Logger);
+						DirectoryReference manualInstallDir = DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.ProgramFiles)!, "LLVM");
+						AddClangToolChain(compiler, manualInstallDir, toolChains, isAutoSdk: false, logger);
 
 						// Check for a manual installation to a custom directory
-						string? LlvmPath = Environment.GetEnvironmentVariable("LLVM_PATH");
-						if (!String.IsNullOrEmpty(LlvmPath))
+						string? llvmPath = Environment.GetEnvironmentVariable("LLVM_PATH");
+						if (!String.IsNullOrEmpty(llvmPath))
 						{
-							AddClangToolChain(Compiler, new DirectoryReference(LlvmPath), ToolChains, IsAutoSdk: false, Logger);
+							AddClangToolChain(compiler, new DirectoryReference(llvmPath), toolChains, isAutoSdk: false, logger);
 						}
 
 						// Check for installations bundled with Visual Studio
-						foreach (VisualStudioInstallation Installation in FindVisualStudioInstallations(WindowsCompiler.VisualStudio2022, Logger)
-							.Concat(FindVisualStudioInstallations(WindowsCompiler.VisualStudio2026, Logger)))
+						foreach (VisualStudioInstallation installation in FindVisualStudioInstallations(WindowsCompiler.VisualStudio2022, logger)
+							.Concat(FindVisualStudioInstallations(WindowsCompiler.VisualStudio2026, logger)))
 						{
-							AddClangToolChain(Compiler, DirectoryReference.Combine(Installation.BaseDir, "VC", "Tools", "Llvm"), ToolChains, IsAutoSdk: false, Logger);
-							AddClangToolChain(Compiler, DirectoryReference.Combine(Installation.BaseDir, "VC", "Tools", "Llvm", "x64"), ToolChains, IsAutoSdk: false, Logger);
-							AddClangToolChain(Compiler, DirectoryReference.Combine(Installation.BaseDir, "VC", "Tools", "Llvm", "ARM64"), ToolChains, IsAutoSdk: false, Logger);
+							AddClangToolChain(compiler, DirectoryReference.Combine(installation.BaseDir, "VC", "Tools", "Llvm"), toolChains, isAutoSdk: false, logger);
+							AddClangToolChain(compiler, DirectoryReference.Combine(installation.BaseDir, "VC", "Tools", "Llvm", "x64"), toolChains, isAutoSdk: false, logger);
+							AddClangToolChain(compiler, DirectoryReference.Combine(installation.BaseDir, "VC", "Tools", "Llvm", "ARM64"), toolChains, isAutoSdk: false, logger);
 						}
 
 						// Check for AutoSDK paths
-						DirectoryReference? AutoSdkDir;
-						if (UEBuildPlatformSDK.TryGetHostPlatformAutoSDKDir(out AutoSdkDir))
+						DirectoryReference? autoSdkDir;
+						if (UEBuildPlatformSDK.TryGetHostPlatformAutoSDKDir(out autoSdkDir))
 						{
-							DirectoryReference ClangBaseDir = DirectoryReference.Combine(AutoSdkDir, "Win64", "LLVM");
-							if (DirectoryReference.Exists(ClangBaseDir))
+							DirectoryReference clangBaseDir = DirectoryReference.Combine(autoSdkDir, "Win64", "LLVM");
+							if (DirectoryReference.Exists(clangBaseDir))
 							{
-								foreach (DirectoryReference ToolChainDir in DirectoryReference.EnumerateDirectories(ClangBaseDir))
+								foreach (DirectoryReference toolChainDir in DirectoryReference.EnumerateDirectories(clangBaseDir))
 								{
-									AddClangToolChain(Compiler, ToolChainDir, ToolChains, IsAutoSdk: true, Logger);
+									AddClangToolChain(compiler, toolChainDir, toolChains, isAutoSdk: true, logger);
 								}
 							}
 						}
 					}
-					else if (Compiler == WindowsCompiler.EpicClang)
+					else if (compiler == WindowsCompiler.EpicClang)
 					{
 						// the EpicClang compiler (which hosts AutoRTFM) is in-tree
-						DirectoryReference EpicClangBaseDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "Win64", "EpicClang");
-						foreach (DirectoryReference EpicClangDir in DirectoryReference.EnumerateDirectories(EpicClangBaseDir))
+						DirectoryReference epicClangBaseDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "Win64", "EpicClang");
+						foreach (DirectoryReference epicClangDir in DirectoryReference.EnumerateDirectories(epicClangBaseDir))
 						{
-							AddClangToolChain(Compiler, EpicClangDir, ToolChains, IsAutoSdk: false, Logger);
+							AddClangToolChain(compiler, epicClangDir, toolChains, isAutoSdk: false, logger);
 						}
 
 						// Check for AutoSDK paths
-						DirectoryReference? AutoSdkDir;
-						if (UEBuildPlatformSDK.TryGetHostPlatformAutoSDKDir(out AutoSdkDir))
+						DirectoryReference? autoSdkDir;
+						if (UEBuildPlatformSDK.TryGetHostPlatformAutoSDKDir(out autoSdkDir))
 						{
-							DirectoryReference ClangBaseDir = DirectoryReference.Combine(AutoSdkDir, "Win64", "EpicClang");
-							if (DirectoryReference.Exists(ClangBaseDir))
+							DirectoryReference clangBaseDir = DirectoryReference.Combine(autoSdkDir, "Win64", "EpicClang");
+							if (DirectoryReference.Exists(clangBaseDir))
 							{
-								foreach (DirectoryReference ToolChainDir in DirectoryReference.EnumerateDirectories(ClangBaseDir))
+								foreach (DirectoryReference toolChainDir in DirectoryReference.EnumerateDirectories(clangBaseDir))
 								{
-									AddClangToolChain(Compiler, ToolChainDir, ToolChains, IsAutoSdk: true, Logger);
+									AddClangToolChain(compiler, toolChainDir, toolChains, isAutoSdk: true, logger);
 								}
 							}
 						}
 					}
-					else if (Compiler == WindowsCompiler.ClangCustom)
+					else if (compiler == WindowsCompiler.ClangCustom)
 					{
 						// Check for a manual installation to a custom directory
-						string? LlvmPath = Environment.GetEnvironmentVariable("LLVM_CUSTOM_PATH");
-						if (!String.IsNullOrEmpty(LlvmPath))
+						string? llvmPath = Environment.GetEnvironmentVariable("LLVM_CUSTOM_PATH");
+						if (!String.IsNullOrEmpty(llvmPath))
 						{
-							AddClangToolChain(Compiler, new DirectoryReference(LlvmPath), ToolChains, IsAutoSdk: false, Logger);
+							AddClangToolChain(compiler, new DirectoryReference(llvmPath), toolChains, isAutoSdk: false, logger);
 						}
 						else
 						{
 							throw new BuildException("ClangCustom needs LLVM_CUSTOM_PATH environment variable to be defined");
 						}
 					}
-					else if (Compiler == WindowsCompiler.Intel)
+					else if (compiler == WindowsCompiler.Intel)
 					{
-						DirectoryReference InstallDir = DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.ProgramFiles)!, "Intel", "oneAPI", "compiler");
-						FindIntelOneApiToolChains(InstallDir, ToolChains, IsAutoSdk: false, Logger);
+						DirectoryReference installDir = DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.ProgramFiles)!, "Intel", "oneAPI", "compiler");
+						FindIntelOneApiToolChains(installDir, toolChains, isAutoSdk: false, logger);
 
-						InstallDir = DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.ProgramFilesX86)!, "Intel", "oneAPI", "compiler");
-						FindIntelOneApiToolChains(InstallDir, ToolChains, IsAutoSdk: false, Logger);
+						installDir = DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.ProgramFilesX86)!, "Intel", "oneAPI", "compiler");
+						FindIntelOneApiToolChains(installDir, toolChains, isAutoSdk: false, logger);
 
 						// Check for AutoSDK paths
-						DirectoryReference? AutoSdkDir;
-						if (UEBuildPlatformSDK.TryGetHostPlatformAutoSDKDir(out AutoSdkDir))
+						DirectoryReference? autoSdkDir;
+						if (UEBuildPlatformSDK.TryGetHostPlatformAutoSDKDir(out autoSdkDir))
 						{
-							DirectoryReference IntelBaseDir = DirectoryReference.Combine(AutoSdkDir, "Win64", "Intel");
-							if (DirectoryReference.Exists(IntelBaseDir))
+							DirectoryReference intelBaseDir = DirectoryReference.Combine(autoSdkDir, "Win64", "Intel");
+							if (DirectoryReference.Exists(intelBaseDir))
 							{
-								FindIntelOneApiToolChains(IntelBaseDir, ToolChains, IsAutoSdk: true, Logger);
+								FindIntelOneApiToolChains(intelBaseDir, toolChains, isAutoSdk: true, logger);
 							}
 						}
 					}
-					else if (Compiler.IsMSVC())
+					else if (compiler.IsMSVC())
 					{
 						// Enumerate all the manually installed toolchains
-						List<VisualStudioInstallation> Installations = FindVisualStudioInstallations(Compiler, Logger);
-						foreach (VisualStudioInstallation Installation in Installations)
+						List<VisualStudioInstallation> installations = FindVisualStudioInstallations(compiler, logger);
+						foreach (VisualStudioInstallation installation in installations)
 						{
-							DirectoryReference ToolChainBaseDir = DirectoryReference.Combine(Installation.BaseDir, "VC", "Tools", "MSVC");
-							DirectoryReference RedistBaseDir = DirectoryReference.Combine(Installation.BaseDir, "VC", "Redist", "MSVC");
-							FindVisualStudioToolChains(ToolChainBaseDir, RedistBaseDir, Installation.ReleaseChannel, ToolChains, IsAutoSdk: false, Logger);
+							DirectoryReference toolChainBaseDir = DirectoryReference.Combine(installation.BaseDir, "VC", "Tools", "MSVC");
+							DirectoryReference redistBaseDir = DirectoryReference.Combine(installation.BaseDir, "VC", "Redist", "MSVC");
+							FindVisualStudioToolChains(toolChainBaseDir, redistBaseDir, installation.ReleaseChannel, toolChains, isAutoSdk: false, logger);
 						}
 
 						// Enumerate all the AutoSDK toolchains
-						DirectoryReference? PlatformDir;
-						if (UEBuildPlatformSDK.TryGetHostPlatformAutoSDKDir(out PlatformDir))
+						DirectoryReference? platformDir;
+						if (UEBuildPlatformSDK.TryGetHostPlatformAutoSDKDir(out platformDir))
 						{
-							string VSDir = String.Empty;
-							switch (Compiler)
+							string vsDir = String.Empty;
+							switch (compiler)
 							{
-								case WindowsCompiler.VisualStudio2022: VSDir = "VS2022"; break;
-								case WindowsCompiler.VisualStudio2026: VSDir = "VS2026"; break;
+								case WindowsCompiler.VisualStudio2022: vsDir = "VS2022"; break;
+								case WindowsCompiler.VisualStudio2026: vsDir = "VS2026"; break;
 							}
 
-							if (!String.IsNullOrEmpty(VSDir))
+							if (!String.IsNullOrEmpty(vsDir))
 							{
-								DirectoryReference ReleaseBaseDir = DirectoryReference.Combine(PlatformDir, "Win64", VSDir);
-								FindVisualStudioToolChains(ReleaseBaseDir, null, WindowsCompilerChannel.Latest, ToolChains, IsAutoSdk: true, Logger);
+								DirectoryReference releaseBaseDir = DirectoryReference.Combine(platformDir, "Win64", vsDir);
+								FindVisualStudioToolChains(releaseBaseDir, null, WindowsCompilerChannel.Latest, toolChains, isAutoSdk: true, logger);
 
-								DirectoryReference PreviewBaseDir = DirectoryReference.Combine(PlatformDir, "Win64", $"{VSDir}-Preview");
-								FindVisualStudioToolChains(PreviewBaseDir, null, WindowsCompilerChannel.Preview, ToolChains, IsAutoSdk: true, Logger);
+								DirectoryReference previewBaseDir = DirectoryReference.Combine(platformDir, "Win64", $"{vsDir}-Preview");
+								FindVisualStudioToolChains(previewBaseDir, null, WindowsCompilerChannel.Preview, toolChains, isAutoSdk: true, logger);
 
-								DirectoryReference ExperimentalBaseDir = DirectoryReference.Combine(PlatformDir, "Win64", $"{VSDir}-Experimental");
-								FindVisualStudioToolChains(ExperimentalBaseDir, null, WindowsCompilerChannel.Experimental, ToolChains, IsAutoSdk: true, Logger);
+								DirectoryReference experimentalBaseDir = DirectoryReference.Combine(platformDir, "Win64", $"{vsDir}-Experimental");
+								FindVisualStudioToolChains(experimentalBaseDir, null, WindowsCompilerChannel.Experimental, toolChains, isAutoSdk: true, logger);
 							}
 						}
 
 						// Additionally allow msvc toolchains from older versions of Visual Studio
-						if (Compiler == WindowsCompiler.VisualStudio2026)
+						if (compiler == WindowsCompiler.VisualStudio2026)
 						{
-							ToolChains.AddRange(FindToolChainInstallations(WindowsCompiler.VisualStudio2022, Logger));
+							toolChains.AddRange(FindToolChainInstallations(WindowsCompiler.VisualStudio2022, logger));
 						}
 					}
 					else
 					{
-						throw new BuildException("Unsupported compiler version ({0})", Compiler);
+						throw new BuildException("Unsupported compiler version ({0})", compiler);
 					}
 
-					foreach (ToolChainInstallation? ToolChain in ToolChains.Where(x => x.Error == null && x.HostArchitecture == MSVCHostUnrealArch))
+					foreach (ToolChainInstallation? toolChain in toolChains.Where(x => x.Error == null && x.HostArchitecture == MSVCHostUnrealArch))
 					{
-						ToolChainInstallation? CrossToolChain;
-						if (Compiler.IsMSVC())
+						ToolChainInstallation? crossToolChain;
+						if (compiler.IsMSVC())
 						{
 							// MSVC has the same base dir. Version may not match between Hostx64 and Hostarm64.
-							CrossToolChain = ToolChains.FirstOrDefault(x =>
+							crossToolChain = toolChains.FirstOrDefault(x =>
 								x.Error == null &&
-								x.Architecture == ToolChain.Architecture &&
-								x.ReleaseChannel == ToolChain.ReleaseChannel &&
-								x.BaseDir == ToolChain.BaseDir &&
+								x.Architecture == toolChain.Architecture &&
+								x.ReleaseChannel == toolChain.ReleaseChannel &&
+								x.BaseDir == toolChain.BaseDir &&
 								x.HostArchitecture != MSVCHostUnrealArch);
 						}
 						else
 						{
 							// Clang the version should match.
-							CrossToolChain = ToolChains.FirstOrDefault(x =>
+							crossToolChain = toolChains.FirstOrDefault(x =>
 								x.Error == null &&
-								x.Architecture == ToolChain.Architecture &&
-								x.ReleaseChannel == ToolChain.ReleaseChannel &&
-								x.Version == ToolChain.Version &&
+								x.Architecture == toolChain.Architecture &&
+								x.ReleaseChannel == toolChain.ReleaseChannel &&
+								x.Version == toolChain.Version &&
 								x.HostArchitecture != MSVCHostUnrealArch);
 						}
 
-						if (CrossToolChain != null)
+						if (crossToolChain != null)
 						{
-							DirectoryReference HostBinDir = GetToolChainHostBinDir(Compiler, ToolChain);
-							DirectoryReference CrossBinDir = GetToolChainHostBinDir(Compiler, CrossToolChain);
+							DirectoryReference hostBinDir = GetToolChainHostBinDir(compiler, toolChain);
+							DirectoryReference crossBinDir = GetToolChainHostBinDir(compiler, crossToolChain);
 
-							if (DirectoryReference.Exists(HostBinDir) && DirectoryReference.Exists(CrossBinDir))
+							if (DirectoryReference.Exists(hostBinDir) && DirectoryReference.Exists(crossBinDir))
 							{
-								Architecture CrossArch = MSVCHostUnrealArch.bIsX64 ? Architecture.Arm64 : Architecture.X64;
-								EpicGames.UBA.Utils.RegisterCrossArchitecturePath(HostBinDir, CrossBinDir, OSPlatform.Windows, CrossArch);
-								Logger.LogDebug("[UBA] Cross-architecture toolchain: {Path} -> {CrossPath} (Windows {Arch})", HostBinDir, CrossBinDir, CrossArch);
+								Architecture crossArch = MSVCHostUnrealArch.bIsX64 ? Architecture.Arm64 : Architecture.X64;
+								EpicGames.UBA.Utils.RegisterCrossArchitecturePath(hostBinDir, crossBinDir, OSPlatform.Windows, crossArch);
+								logger.LogDebug("[UBA] Cross-architecture toolchain: {Path} -> {CrossPath} (Windows {Arch})", hostBinDir, crossBinDir, crossArch);
 							}
 						}
 					}
 				}
-				return ToolChains;
+				return toolChains;
 			});
 		}
 
@@ -918,99 +918,99 @@ namespace UnrealBuildTool
 		/// Visual Studio, and vice versa.
 		/// </summary>
 		/// <returns>List of directories containing Visual Studio installations</returns>
-		public static IReadOnlyList<VisualStudioInstallation> FindVisualStudioInstallations(ILogger Logger)
+		public static IReadOnlyList<VisualStudioInstallation> FindVisualStudioInstallations(ILogger logger)
 		{
-			lock (CachedVisualStudioInstallationsLock)
+			lock (s_cachedVisualStudioInstallationsLock)
 			{
-				if (CachedVisualStudioInstallations != null)
+				if (s_cachedVisualStudioInstallations != null)
 				{
-					return CachedVisualStudioInstallations;
+					return s_cachedVisualStudioInstallations;
 				}
 
-				List<VisualStudioInstallation> Installations = [];
+				List<VisualStudioInstallation> installations = [];
 				if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
 				{
 					try
 					{
-						SetupConfiguration Setup = new();
-						IEnumSetupInstances Enumerator = Setup.EnumAllInstances();
+						SetupConfiguration setup = new();
+						IEnumSetupInstances enumerator = setup.EnumAllInstances();
 
-						ISetupInstance[] Instances = new ISetupInstance[1];
+						ISetupInstance[] instances = new ISetupInstance[1];
 						for (; ; )
 						{
-							int NumFetched;
-							Enumerator.Next(1, Instances, out NumFetched);
+							int numFetched;
+							enumerator.Next(1, instances, out numFetched);
 
-							if (NumFetched == 0)
+							if (numFetched == 0)
 							{
 								break;
 							}
 
-							ISetupInstance2 Instance = (ISetupInstance2)Instances[0];
-							if ((Instance.GetState() & InstanceState.Local) != InstanceState.Local)
+							ISetupInstance2 instance = (ISetupInstance2)instances[0];
+							if ((instance.GetState() & InstanceState.Local) != InstanceState.Local)
 							{
 								continue;
 							}
 
-							VersionNumber? Version;
-							if (!VersionNumber.TryParse(Instance.GetInstallationVersion(), out Version))
+							VersionNumber? installationVersion;
+							if (!VersionNumber.TryParse(instance.GetInstallationVersion(), out installationVersion))
 							{
 								continue;
 							}
 
-							int MajorVersion = Version.GetComponent(0);
+							int majorVersion = installationVersion.GetComponent(0);
 
-							WindowsCompiler Compiler;
-							if (Version >= MicrosoftPlatformSDK.MinimumVisualStudio2026Version) // Treat any newer versions as 2026, until we have an explicit enum for them
+							WindowsCompiler compiler;
+							if (installationVersion >= MicrosoftPlatformSDK.MinimumVisualStudio2026Version) // Treat any newer versions as 2026, until we have an explicit enum for them
 							{
-								Compiler = WindowsCompiler.VisualStudio2026;
+								compiler = WindowsCompiler.VisualStudio2026;
 							}
-							else if (Version >= MicrosoftPlatformSDK.MinimumVisualStudio2022Version)
+							else if (installationVersion >= MicrosoftPlatformSDK.MinimumVisualStudio2022Version)
 							{
-								Compiler = WindowsCompiler.VisualStudio2022;
+								compiler = WindowsCompiler.VisualStudio2022;
 							}
 							else // Unsupported older versions still detected for legacy MSBuild projects, but will not be used to compile
 							{
 #pragma warning disable CS0618 // Type or member is obsolete
-								Compiler = WindowsCompiler.VisualStudioUnsupported; // Unsupported but still detected for legacy MSBuild projects
+								compiler = WindowsCompiler.VisualStudioUnsupported; // Unsupported but still detected for legacy MSBuild projects
 #pragma warning restore CS0618 // Type or member is obsolete
 							}
 
-							ISetupInstanceCatalog? Catalog = Instance as ISetupInstanceCatalog;
-							WindowsCompilerChannel ReleaseChannel = Catalog?.IsPrerelease() == true ? WindowsCompilerChannel.Preview : WindowsCompilerChannel.Latest;
+							ISetupInstanceCatalog? catalog = instance as ISetupInstanceCatalog;
+							WindowsCompilerChannel releaseChannel = catalog?.IsPrerelease() == true ? WindowsCompilerChannel.Preview : WindowsCompilerChannel.Latest;
 
-							string ProductId = Instance.GetProduct().GetId();
-							bool bCommunity = ProductId.Equals("Microsoft.VisualStudio.Product.Community", StringComparison.Ordinal);
+							string productId = instance.GetProduct().GetId();
+							bool bCommunity = productId.Equals("Microsoft.VisualStudio.Product.Community", StringComparison.Ordinal);
 
-							Dictionary<string, VisualStudioPackage> Packages = [];
-							foreach (ISetupPackageReference Package in Instance.GetPackages())
+							Dictionary<string, VisualStudioPackage> packages = [];
+							foreach (ISetupPackageReference package in instance.GetPackages())
 							{
-								if (System.Version.TryParse(Package.GetVersion(), out Version? version))
+								if (System.Version.TryParse(package.GetVersion(), out Version? version))
 								{
-									Packages[Package.GetId()] = new(Package.GetId(), version, Package.GetIsExtension());
+									packages[package.GetId()] = new(package.GetId(), version, package.GetIsExtension());
 								}
 							}
 
-							DirectoryReference BaseDir = new(Instance.GetInstallationPath());
-							Installations.Add(new VisualStudioInstallation(Compiler, Version, BaseDir, bCommunity, ReleaseChannel, Packages));
+							DirectoryReference baseDir = new(instance.GetInstallationPath());
+							installations.Add(new VisualStudioInstallation(compiler, installationVersion, baseDir, bCommunity, releaseChannel, packages));
 
-							Logger.LogDebug("Found {VisualStudio} installation: {BaseDir} (Product={ProductId}, Version={Version})", Compiler, BaseDir, ProductId, Version);
+							logger.LogDebug("Found {VisualStudio} installation: {BaseDir} (Product={ProductId}, Version={Version})", compiler, baseDir, productId, installationVersion);
 						}
 
-						Installations = [.. Installations.OrderByDescending(x => x.Compiler)
+						installations = [.. installations.OrderByDescending(x => x.Compiler)
 							.ThenBy(x => x.bCommunity)
 							.ThenBy(x => x.ReleaseChannel)
 							.ThenByDescending(x => x.Version)
 						];
 					}
-					catch (Exception Ex)
+					catch (Exception ex)
 					{
-						Logger.LogDebug(Ex, "Unable to enumerate Visual Studio installations");
+						logger.LogDebug(ex, "Unable to enumerate Visual Studio installations");
 					}
 				}
-				CachedVisualStudioInstallations = Installations;
+				s_cachedVisualStudioInstallations = installations;
 
-				return Installations;
+				return installations;
 			}
 		}
 
@@ -1019,37 +1019,37 @@ namespace UnrealBuildTool
 		/// Visual Studio, and vice versa.
 		/// </summary>
 		/// <returns>List of directories containing Visual Studio installations</returns>
-		public static List<VisualStudioInstallation> FindVisualStudioInstallations(WindowsCompiler Compiler, ILogger Logger)
+		public static List<VisualStudioInstallation> FindVisualStudioInstallations(WindowsCompiler compiler, ILogger logger)
 		{
-			return [.. FindVisualStudioInstallations(Logger).Where(x => x.Compiler == Compiler)];
+			return [.. FindVisualStudioInstallations(logger).Where(x => x.Compiler == compiler)];
 		}
 
 		/// <summary>
 		/// Finds all the valid Visual Studio toolchains under the given base directory
 		/// </summary>
-		/// <param name="BaseDir">Base directory to search</param>
-		/// <param name="OptionalRedistDir">Optional directory for redistributable components (DLLs etc)</param>
-		/// <param name="ReleaseChannel">The release channel of this installation</param>
-		/// <param name="ToolChains">Map of tool chain version to installation info</param>
-		/// <param name="IsAutoSdk">Whether this folder contains AutoSDK entries</param>
-		/// <param name="Logger">Logger for output</param>
-		static void FindVisualStudioToolChains(DirectoryReference BaseDir, DirectoryReference? OptionalRedistDir, WindowsCompilerChannel ReleaseChannel, List<ToolChainInstallation> ToolChains, bool IsAutoSdk, ILogger Logger)
+		/// <param name="baseDir">Base directory to search</param>
+		/// <param name="optionalRedistDir">Optional directory for redistributable components (DLLs etc)</param>
+		/// <param name="releaseChannel">The release channel of this installation</param>
+		/// <param name="toolChains">Map of tool chain version to installation info</param>
+		/// <param name="isAutoSdk">Whether this folder contains AutoSDK entries</param>
+		/// <param name="logger">Logger for output</param>
+		static void FindVisualStudioToolChains(DirectoryReference baseDir, DirectoryReference? optionalRedistDir, WindowsCompilerChannel releaseChannel, List<ToolChainInstallation> toolChains, bool isAutoSdk, ILogger logger)
 		{
-			if (DirectoryReference.Exists(BaseDir))
+			if (DirectoryReference.Exists(baseDir))
 			{
-				foreach (DirectoryReference ToolChainDir in DirectoryReference.EnumerateDirectories(BaseDir))
+				foreach (DirectoryReference toolChainDir in DirectoryReference.EnumerateDirectories(baseDir))
 				{
-					VersionNumber? Version;
-					if (IsValidToolChainDirMSVC(ToolChainDir, UnrealArch.X64, out Version))
+					VersionNumber? version;
+					if (IsValidToolChainDirMSVC(toolChainDir, UnrealArch.X64, out version))
 					{
-						DirectoryReference? RedistDir = FindVisualStudioRedistForToolChain(ToolChainDir, OptionalRedistDir);
-						AddVisualCppToolChain(Version, UnrealArch.X64, ReleaseChannel, ToolChainDir, RedistDir, ToolChains, IsAutoSdk, Logger);
+						DirectoryReference? redistDir = FindVisualStudioRedistForToolChain(toolChainDir, optionalRedistDir);
+						AddVisualCppToolChain(version, UnrealArch.X64, releaseChannel, toolChainDir, redistDir, toolChains, isAutoSdk, logger);
 					}
 
-					if (IsValidToolChainDirMSVC(ToolChainDir, UnrealArch.Arm64, out Version))
+					if (IsValidToolChainDirMSVC(toolChainDir, UnrealArch.Arm64, out version))
 					{
-						DirectoryReference? RedistDir = FindVisualStudioRedistForToolChain(ToolChainDir, OptionalRedistDir);
-						AddVisualCppToolChain(Version, UnrealArch.Arm64, ReleaseChannel, ToolChainDir, RedistDir, ToolChains, IsAutoSdk, Logger);
+						DirectoryReference? redistDir = FindVisualStudioRedistForToolChain(toolChainDir, optionalRedistDir);
+						AddVisualCppToolChain(version, UnrealArch.Arm64, releaseChannel, toolChainDir, redistDir, toolChains, isAutoSdk, logger);
 					}
 				}
 			}
@@ -1058,33 +1058,33 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Finds the most appropriate redist directory for the given toolchain version
 		/// </summary>
-		/// <param name="ToolChainDir"></param>
-		/// <param name="OptionalRedistDir"></param>
+		/// <param name="toolChainDir"></param>
+		/// <param name="optionalRedistDir"></param>
 		/// <returns></returns>
-		static DirectoryReference? FindVisualStudioRedistForToolChain(DirectoryReference ToolChainDir, DirectoryReference? OptionalRedistDir)
+		static DirectoryReference? FindVisualStudioRedistForToolChain(DirectoryReference toolChainDir, DirectoryReference? optionalRedistDir)
 		{
-			DirectoryReference? RedistDir;
-			if (OptionalRedistDir == null)
+			DirectoryReference? redistDir;
+			if (optionalRedistDir == null)
 			{
-				RedistDir = DirectoryReference.Combine(ToolChainDir, "redist"); // AutoSDK keeps redist under the toolchain
+				redistDir = DirectoryReference.Combine(toolChainDir, "redist"); // AutoSDK keeps redist under the toolchain
 			}
 			else
 			{
-				RedistDir = DirectoryReference.Combine(OptionalRedistDir, ToolChainDir.GetDirectoryName());
+				redistDir = DirectoryReference.Combine(optionalRedistDir, toolChainDir.GetDirectoryName());
 
 				// exact redist not found - find highest version (they are backwards compatible)
-				if (!DirectoryReference.Exists(RedistDir) && DirectoryReference.Exists(OptionalRedistDir))
+				if (!DirectoryReference.Exists(redistDir) && DirectoryReference.Exists(optionalRedistDir))
 				{
-					RedistDir = DirectoryReference.EnumerateDirectories(OptionalRedistDir)
-						.Where(X => VersionNumber.TryParse(X.GetDirectoryName(), out VersionNumber? DirVersion))
-						.OrderByDescending(X => VersionNumber.Parse(X.GetDirectoryName()))
+					redistDir = DirectoryReference.EnumerateDirectories(optionalRedistDir)
+						.Where(x => VersionNumber.TryParse(x.GetDirectoryName(), out VersionNumber? dirVersion))
+						.OrderByDescending(x => VersionNumber.Parse(x.GetDirectoryName()))
 						.FirstOrDefault();
 				}
 			}
 
-			if (RedistDir != null && DirectoryReference.Exists(RedistDir))
+			if (redistDir != null && DirectoryReference.Exists(redistDir))
 			{
-				return RedistDir;
+				return redistDir;
 			}
 
 			return null;
@@ -1093,193 +1093,193 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Adds a Visual C++ toolchain to a list of installations
 		/// </summary>
-		/// <param name="Version"></param>
-		/// <param name="HostArchitecture"></param>
-		/// <param name="ReleaseChannel"></param>
-		/// <param name="ToolChainDir"></param>
-		/// <param name="RedistDir"></param>
-		/// <param name="ToolChains"></param>
-		/// <param name="IsAutoSdk"></param>
-		/// <param name="Logger"></param>
-		static void AddVisualCppToolChain(VersionNumber Version, UnrealArch HostArchitecture, WindowsCompilerChannel ReleaseChannel, DirectoryReference ToolChainDir, DirectoryReference? RedistDir, List<ToolChainInstallation> ToolChains, bool IsAutoSdk, ILogger Logger)
+		/// <param name="version"></param>
+		/// <param name="hostArchitecture"></param>
+		/// <param name="releaseChannel"></param>
+		/// <param name="toolChainDir"></param>
+		/// <param name="redistDir"></param>
+		/// <param name="toolChains"></param>
+		/// <param name="isAutoSdk"></param>
+		/// <param name="logger"></param>
+		static void AddVisualCppToolChain(VersionNumber version, UnrealArch hostArchitecture, WindowsCompilerChannel releaseChannel, DirectoryReference toolChainDir, DirectoryReference? redistDir, List<ToolChainInstallation> toolChains, bool isAutoSdk, ILogger logger)
 		{
-			VersionNumber? Family;
-			if (!VersionNumber.TryParse(ToolChainDir.GetDirectoryName(), out Family))
+			VersionNumber? family;
+			if (!VersionNumber.TryParse(toolChainDir.GetDirectoryName(), out family))
 			{
-				Family = Version;
+				family = version;
 			}
 
-			int FamilyRank = PreferredVisualCppVersions.TakeWhile(x => !x.Contains(Family)).Count();
+			int familyRank = PreferredVisualCppVersions.TakeWhile(x => !x.Contains(family)).Count();
 
-			string? Error = null;
+			string? error = null;
 
-			VersionNumberRange? Banned = BannedVisualCppVersions.FirstOrDefault(x => x.Contains(Version));
-			if (Banned != null)
+			VersionNumberRange? banned = BannedVisualCppVersions.FirstOrDefault(x => x.Contains(version));
+			if (banned != null)
 			{
-				Error = $"UnrealBuildTool has banned the MSVC {Banned} toolchains due to compiler issues. Please install a different toolchain such as {SuggestedVisualCppVersion} by opening the generated solution and installing recommended components or from the Visual Studio installer.";
+				error = $"UnrealBuildTool has banned the MSVC {banned} toolchains due to compiler issues. Please install a different toolchain such as {SuggestedVisualCppVersion} by opening the generated solution and installing recommended components or from the Visual Studio installer.";
 			}
-			else if (Version < MinimumVisualCppVersion)
+			else if (version < MinimumVisualCppVersion)
 			{
-				Error = $"UnrealBuildTool requires at minimum the MSVC {MinimumVisualCppVersion} toolchain. Please install a later toolchain such as {SuggestedVisualCppVersion} from the Visual Studio installer.";
-			}
-
-			if (HasX64ToolChain(ToolChainDir, HostArchitecture))
-			{
-				Logger.LogDebug("Found Visual Studio toolchain: {ToolChainDir} (Family={Family}, FamilyRank={FamilyRank}, Version={Version}, HostArchitecture={HostArchitecture}, ReleaseChannel={ReleaseChannel}, Architecture={Arch}, Error={Error}, Redist={RedistDir})", ToolChainDir, Family, FamilyRank, Version, HostArchitecture, ReleaseChannel, UnrealArch.X64.ToString(), Error != null, RedistDir);
-				ToolChains.Add(new ToolChainInstallation(Family, FamilyRank, Version, HostArchitecture, ReleaseChannel, UnrealArch.X64, Error, ToolChainDir, RedistDir, IsAutoSdk));
+				error = $"UnrealBuildTool requires at minimum the MSVC {MinimumVisualCppVersion} toolchain. Please install a later toolchain such as {SuggestedVisualCppVersion} from the Visual Studio installer.";
 			}
 
-			if (HasArm64ToolChain(ToolChainDir, HostArchitecture))
+			if (HasX64ToolChain(toolChainDir, hostArchitecture))
 			{
-				Logger.LogDebug("Found Visual Studio toolchain: {ToolChainDir} (Family={Family}, FamilyRank={FamilyRank}, Version={Version}, HostArchitecture={HostArchitecture}, ReleaseChannel={ReleaseChannel}, Architecture={Arch}, Error={Error}, Redist={RedistDir})", ToolChainDir, Family, FamilyRank, Version, HostArchitecture, ReleaseChannel, UnrealArch.Arm64.ToString(), Error != null, RedistDir);
-				ToolChains.Add(new ToolChainInstallation(Family, FamilyRank, Version, HostArchitecture, ReleaseChannel, UnrealArch.Arm64, Error, ToolChainDir, RedistDir, IsAutoSdk));
+				logger.LogDebug("Found Visual Studio toolchain: {ToolChainDir} (Family={Family}, FamilyRank={FamilyRank}, Version={Version}, HostArchitecture={HostArchitecture}, ReleaseChannel={ReleaseChannel}, Architecture={Arch}, Error={Error}, Redist={RedistDir})", toolChainDir, family, familyRank, version, hostArchitecture, releaseChannel, UnrealArch.X64.ToString(), error != null, redistDir);
+				toolChains.Add(new ToolChainInstallation(family, familyRank, version, hostArchitecture, releaseChannel, UnrealArch.X64, error, toolChainDir, redistDir, isAutoSdk));
+			}
 
-				Logger.LogDebug("Found Visual Studio toolchain: {ToolChainDir} (Family={Family}, FamilyRank={FamilyRank}, Version={Version}, HostArchitecture={HostArchitecture}, ReleaseChannel={ReleaseChannel}, Architecture={Arch}, Error={Error}, Redist={RedistDir})", ToolChainDir, Family, FamilyRank, Version, HostArchitecture, ReleaseChannel, UnrealArch.Arm64ec.ToString(), Error != null, RedistDir);
-				ToolChains.Add(new ToolChainInstallation(Family, FamilyRank, Version, HostArchitecture, ReleaseChannel, UnrealArch.Arm64ec, Error, ToolChainDir, RedistDir, IsAutoSdk));
+			if (HasArm64ToolChain(toolChainDir, hostArchitecture))
+			{
+				logger.LogDebug("Found Visual Studio toolchain: {ToolChainDir} (Family={Family}, FamilyRank={FamilyRank}, Version={Version}, HostArchitecture={HostArchitecture}, ReleaseChannel={ReleaseChannel}, Architecture={Arch}, Error={Error}, Redist={RedistDir})", toolChainDir, family, familyRank, version, hostArchitecture, releaseChannel, UnrealArch.Arm64.ToString(), error != null, redistDir);
+				toolChains.Add(new ToolChainInstallation(family, familyRank, version, hostArchitecture, releaseChannel, UnrealArch.Arm64, error, toolChainDir, redistDir, isAutoSdk));
+
+				logger.LogDebug("Found Visual Studio toolchain: {ToolChainDir} (Family={Family}, FamilyRank={FamilyRank}, Version={Version}, HostArchitecture={HostArchitecture}, ReleaseChannel={ReleaseChannel}, Architecture={Arch}, Error={Error}, Redist={RedistDir})", toolChainDir, family, familyRank, version, hostArchitecture, releaseChannel, UnrealArch.Arm64ec.ToString(), error != null, redistDir);
+				toolChains.Add(new ToolChainInstallation(family, familyRank, version, hostArchitecture, releaseChannel, UnrealArch.Arm64ec, error, toolChainDir, redistDir, isAutoSdk));
 			}
 		}
 
 		/// <summary>
 		/// Add a Clang toolchain
 		/// </summary>
-		/// <param name="ToolChainDir"></param>
-		/// <param name="CompilerFile"></param>
-		/// <param name="ToolChains"></param>
-		/// <param name="IsAutoSdk"></param>
-		/// <param name="Logger"></param>
-		static void AddClangToolChain(DirectoryReference ToolChainDir, FileReference CompilerFile, List<ToolChainInstallation> ToolChains, bool IsAutoSdk, ILogger Logger)
+		/// <param name="toolChainDir"></param>
+		/// <param name="compilerFile"></param>
+		/// <param name="toolChains"></param>
+		/// <param name="isAutoSdk"></param>
+		/// <param name="logger"></param>
+		static void AddClangToolChain(DirectoryReference toolChainDir, FileReference compilerFile, List<ToolChainInstallation> toolChains, bool isAutoSdk, ILogger logger)
 		{
-			if (FileReference.Exists(CompilerFile))
+			if (FileReference.Exists(compilerFile))
 			{
-				FileVersionInfo VersionInfo = FileVersionInfo.GetVersionInfo(CompilerFile.FullName);
-				VersionNumber Version = new(VersionInfo.FileMajorPart, VersionInfo.FileMinorPart, VersionInfo.FileBuildPart);
-				VersionNumber Family = new(VersionInfo.FileMajorPart);
+				FileVersionInfo versionInfo = FileVersionInfo.GetVersionInfo(compilerFile.FullName);
+				VersionNumber version = new(versionInfo.FileMajorPart, versionInfo.FileMinorPart, versionInfo.FileBuildPart);
+				VersionNumber family = new(versionInfo.FileMajorPart);
 
-				int Rank = PreferredClangVersions.TakeWhile(x => !x.Contains(Version)).Count();
+				int rank = s_preferredClangVersions.TakeWhile(x => !x.Contains(version)).Count();
 
-				string? Error = null;
-				VersionNumberRange? Banned = BannedClangVersions.FirstOrDefault(x => x.Contains(Version));
-				if (Banned != null)
+				string? error = null;
+				VersionNumberRange? banned = BannedClangVersions.FirstOrDefault(x => x.Contains(version));
+				if (banned != null)
 				{
-					Error = $"UnrealBuildTool has banned the Clang {Banned} toolchains due to compiler issues. Please install a different toolchain such as {SuggestedClangVersion} from LLVM.";
+					error = $"UnrealBuildTool has banned the Clang {banned} toolchains due to compiler issues. Please install a different toolchain such as {SuggestedClangVersion} from LLVM.";
 				}
-				else if (Version < MinimumClangVersion)
+				else if (version < MinimumClangVersion)
 				{
-					Error = $"UnrealBuildTool requires at minimum the Clang {MinimumClangVersion} toolchain. Please install a later toolchain such as {SuggestedClangVersion} from LLVM.";
+					error = $"UnrealBuildTool requires at minimum the Clang {MinimumClangVersion} toolchain. Please install a later toolchain such as {SuggestedClangVersion} from LLVM.";
 				}
 
-				UnrealArch HostArchitecture;
-				if (IsX64Executable(CompilerFile))
+				UnrealArch hostArchitecture;
+				if (IsX64Executable(compilerFile))
 				{
-					HostArchitecture = UnrealArch.X64;
+					hostArchitecture = UnrealArch.X64;
 				}
-				else if (IsArm64Executable(CompilerFile))
+				else if (IsArm64Executable(compilerFile))
 				{
-					HostArchitecture = UnrealArch.Arm64;
+					hostArchitecture = UnrealArch.Arm64;
 				}
 				else
 				{
 					// Unknown binary architecture
-					HostArchitecture = UnrealArch.Deprecated;
-					Error = $"Clang binary is not x64 or arm64.";
+					hostArchitecture = UnrealArch.Deprecated;
+					error = $"Clang binary is not x64 or arm64.";
 				}
 
-				Logger.LogDebug("Found Clang toolchain: {ToolChainDir} (Version={Version}, HostArchitecture={HostArchitecture}, Rank={Rank}, Error={Error})", ToolChainDir, Version, HostArchitecture, Rank, Error != null);
-				ToolChains.Add(new ToolChainInstallation(Family, Rank, Version, HostArchitecture, WindowsCompilerChannel.Any, UnrealArch.X64, Error, ToolChainDir, null, IsAutoSdk));
-				ToolChains.Add(new ToolChainInstallation(Family, Rank, Version, HostArchitecture, WindowsCompilerChannel.Any, UnrealArch.Arm64, Error, ToolChainDir, null, IsAutoSdk));
-				ToolChains.Add(new ToolChainInstallation(Family, Rank, Version, HostArchitecture, WindowsCompilerChannel.Any, UnrealArch.Arm64ec, Error, ToolChainDir, null, IsAutoSdk));
+				logger.LogDebug("Found Clang toolchain: {ToolChainDir} (Version={Version}, HostArchitecture={HostArchitecture}, Rank={Rank}, Error={Error})", toolChainDir, version, hostArchitecture, rank, error != null);
+				toolChains.Add(new ToolChainInstallation(family, rank, version, hostArchitecture, WindowsCompilerChannel.Any, UnrealArch.X64, error, toolChainDir, null, isAutoSdk));
+				toolChains.Add(new ToolChainInstallation(family, rank, version, hostArchitecture, WindowsCompilerChannel.Any, UnrealArch.Arm64, error, toolChainDir, null, isAutoSdk));
+				toolChains.Add(new ToolChainInstallation(family, rank, version, hostArchitecture, WindowsCompilerChannel.Any, UnrealArch.Arm64ec, error, toolChainDir, null, isAutoSdk));
 			}
 		}
 
 		/// <summary>
 		/// Add a Clang toolchain
 		/// </summary>
-		/// <param name="Compiler"></param>
-		/// <param name="ToolChainDir"></param>
-		/// <param name="ToolChains"></param>
-		/// <param name="IsAutoSdk"></param>
-		/// <param name="Logger"></param>
-		static void AddClangToolChain(WindowsCompiler Compiler, DirectoryReference ToolChainDir, List<ToolChainInstallation> ToolChains, bool IsAutoSdk, ILogger Logger)
+		/// <param name="compiler"></param>
+		/// <param name="toolChainDir"></param>
+		/// <param name="toolChains"></param>
+		/// <param name="isAutoSdk"></param>
+		/// <param name="logger"></param>
+		static void AddClangToolChain(WindowsCompiler compiler, DirectoryReference toolChainDir, List<ToolChainInstallation> toolChains, bool isAutoSdk, ILogger logger)
 		{
-			if (Compiler == WindowsCompiler.EpicClang)
+			if (compiler == WindowsCompiler.EpicClang)
 			{
 				// EpicClang lays its host binaries out under <version>/bin/<hostArch>.
-				AddClangToolChain(ToolChainDir, FileReference.Combine(ToolChainDir, "bin", "x64", "EpicClang-cl.exe"), ToolChains, IsAutoSdk, Logger);
-				AddClangToolChain(ToolChainDir, FileReference.Combine(ToolChainDir, "bin", "arm64", "EpicClang-cl.exe"), ToolChains, IsAutoSdk, Logger);
+				AddClangToolChain(toolChainDir, FileReference.Combine(toolChainDir, "bin", "x64", "EpicClang-cl.exe"), toolChains, isAutoSdk, logger);
+				AddClangToolChain(toolChainDir, FileReference.Combine(toolChainDir, "bin", "arm64", "EpicClang-cl.exe"), toolChains, isAutoSdk, logger);
 				return;
 			}
 
 			// Upstream Clang (LLVM AutoSDK) uses the bin / bin-woa64 layout.
-			AddClangToolChain(ToolChainDir, FileReference.Combine(ToolChainDir, "bin", "clang-cl.exe"), ToolChains, IsAutoSdk, Logger);
-			AddClangToolChain(ToolChainDir, FileReference.Combine(ToolChainDir, "bin-woa64", "clang-cl.exe"), ToolChains, IsAutoSdk, Logger);
+			AddClangToolChain(toolChainDir, FileReference.Combine(toolChainDir, "bin", "clang-cl.exe"), toolChains, isAutoSdk, logger);
+			AddClangToolChain(toolChainDir, FileReference.Combine(toolChainDir, "bin-woa64", "clang-cl.exe"), toolChains, isAutoSdk, logger);
 		}
 
 		/// <summary>
 		/// Add an Intel OneAPI toolchain
 		/// </summary>
-		/// <param name="ToolChainDir"></param>
-		/// <param name="ToolChains"></param>
-		/// <param name="IsAutoSdk"></param>
-		/// <param name="Logger"></param>
-		static void AddIntelOneApiToolChain(DirectoryReference ToolChainDir, List<ToolChainInstallation> ToolChains, bool IsAutoSdk, ILogger Logger)
+		/// <param name="toolChainDir"></param>
+		/// <param name="toolChains"></param>
+		/// <param name="isAutoSdk"></param>
+		/// <param name="logger"></param>
+		static void AddIntelOneApiToolChain(DirectoryReference toolChainDir, List<ToolChainInstallation> toolChains, bool isAutoSdk, ILogger logger)
 		{
-			FileReference CompilerFile = FileReference.Combine(ToolChainDir, "bin", "icx.exe");
-			if (FileReference.Exists(CompilerFile))
+			FileReference compilerFile = FileReference.Combine(toolChainDir, "bin", "icx.exe");
+			if (FileReference.Exists(compilerFile))
 			{
-				FileVersionInfo VersionInfo = FileVersionInfo.GetVersionInfo(CompilerFile.FullName);
-				VersionNumber Version = new(VersionInfo.FileMajorPart, VersionInfo.FileMinorPart, VersionInfo.FileBuildPart, VersionInfo.FilePrivatePart);
-				VersionNumber Family = new(VersionInfo.FileMajorPart);
+				FileVersionInfo versionInfo = FileVersionInfo.GetVersionInfo(compilerFile.FullName);
+				VersionNumber version = new(versionInfo.FileMajorPart, versionInfo.FileMinorPart, versionInfo.FileBuildPart, versionInfo.FilePrivatePart);
+				VersionNumber family = new(versionInfo.FileMajorPart);
 
 				// The icx.exe version may be lower than the toolchain folder version, so use that instead if available
-				if (VersionNumber.TryParse(ToolChainDir.GetDirectoryName(), out VersionNumber? FolderVersion) && FolderVersion > Version)
+				if (VersionNumber.TryParse(toolChainDir.GetDirectoryName(), out VersionNumber? folderVersion) && folderVersion > version)
 				{
-					Version = FolderVersion;
+					version = folderVersion;
 				}
 
-				int Rank = PreferredIntelOneApiVersions.TakeWhile(x => !x.Contains(Version)).Count();
-				bool Is64Bit = IsX64Executable(CompilerFile);
+				int rank = PreferredIntelOneApiVersions.TakeWhile(x => !x.Contains(version)).Count();
+				bool is64Bit = IsX64Executable(compilerFile);
 
-				string? Error = null;
-				if (Version < MinimumIntelOneApiVersion)
+				string? error = null;
+				if (version < MinimumIntelOneApiVersion)
 				{
-					Error = $"UnrealBuildTool requires at minimum the Intel OneAPI {MinimumIntelOneApiVersion} toolchain. Please install a later toolchain such as {PreferredIntelOneApiVersions.Max(x => x.Min)} from Intel.";
+					error = $"UnrealBuildTool requires at minimum the Intel OneAPI {MinimumIntelOneApiVersion} toolchain. Please install a later toolchain such as {PreferredIntelOneApiVersions.Max(x => x.Min)} from Intel.";
 				}
 
-				UnrealArch HostArchitecture;
-				if (IsX64Executable(CompilerFile))
+				UnrealArch hostArchitecture;
+				if (IsX64Executable(compilerFile))
 				{
-					HostArchitecture = UnrealArch.X64;
+					hostArchitecture = UnrealArch.X64;
 				}
-				else if (IsArm64Executable(CompilerFile))
+				else if (IsArm64Executable(compilerFile))
 				{
-					HostArchitecture = UnrealArch.Arm64;
+					hostArchitecture = UnrealArch.Arm64;
 				}
 				else
 				{
 					// Unknown binary architecture
-					HostArchitecture = UnrealArch.Deprecated;
-					Error = $"Clang binary is not x64 or arm64.";
+					hostArchitecture = UnrealArch.Deprecated;
+					error = $"Clang binary is not x64 or arm64.";
 				}
 
-				Logger.LogDebug("Found Intel OneAPI toolchain: {ToolChainDir} (Version={Version}, HostArchitecture={HostArchitecture}, Rank={Rank}, Error={Error})", ToolChainDir, Version, Is64Bit, Rank, Error != null);
-				ToolChains.Add(new ToolChainInstallation(Family, Rank, Version, HostArchitecture, WindowsCompilerChannel.Any, UnrealArch.X64, Error, ToolChainDir, null, IsAutoSdk));
+				logger.LogDebug("Found Intel OneAPI toolchain: {ToolChainDir} (Version={Version}, HostArchitecture={HostArchitecture}, Rank={Rank}, Error={Error})", toolChainDir, version, is64Bit, rank, error != null);
+				toolChains.Add(new ToolChainInstallation(family, rank, version, hostArchitecture, WindowsCompilerChannel.Any, UnrealArch.X64, error, toolChainDir, null, isAutoSdk));
 			}
 		}
 
 		/// <summary>
 		/// Finds all the valid Intel oneAPI toolchains under the given base directory
 		/// </summary>
-		/// <param name="BaseDir">Base directory to search</param>
-		/// <param name="ToolChains">Map of tool chain version to installation info</param>
-		/// <param name="IsAutoSdk"></param>
-		/// <param name="Logger">Logger for output</param>
-		static void FindIntelOneApiToolChains(DirectoryReference BaseDir, List<ToolChainInstallation> ToolChains, bool IsAutoSdk, ILogger Logger)
+		/// <param name="baseDir">Base directory to search</param>
+		/// <param name="toolChains">Map of tool chain version to installation info</param>
+		/// <param name="isAutoSdk"></param>
+		/// <param name="logger">Logger for output</param>
+		static void FindIntelOneApiToolChains(DirectoryReference baseDir, List<ToolChainInstallation> toolChains, bool isAutoSdk, ILogger logger)
 		{
-			if (DirectoryReference.Exists(BaseDir))
+			if (DirectoryReference.Exists(baseDir))
 			{
-				foreach (DirectoryReference ToolChainDir in DirectoryReference.EnumerateDirectories(BaseDir))
+				foreach (DirectoryReference toolChainDir in DirectoryReference.EnumerateDirectories(baseDir))
 				{
-					AddIntelOneApiToolChain(ToolChainDir, ToolChains, IsAutoSdk, Logger);
+					AddIntelOneApiToolChain(toolChainDir, toolChains, isAutoSdk, logger);
 				}
 			}
 		}
@@ -1287,24 +1287,24 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Directory holding the binaries of a toolchain that run on its own host architecture.
 		/// </summary>
-		static DirectoryReference GetToolChainHostBinDir(WindowsCompiler Compiler, ToolChainInstallation ToolChain)
+		static DirectoryReference GetToolChainHostBinDir(WindowsCompiler compiler, ToolChainInstallation toolChain)
 		{
-			if (Compiler.IsMSVC())
+			if (compiler.IsMSVC())
 			{
-				return DirectoryReference.Combine(ToolChain.BaseDir, "bin", UnrealArchToMSVCHostDirectoryName(ToolChain.HostArchitecture));
+				return DirectoryReference.Combine(toolChain.BaseDir, "bin", UnrealArchToMSVCHostDirectoryName(toolChain.HostArchitecture));
 			}
-			if (Compiler == WindowsCompiler.EpicClang)
+			if (compiler == WindowsCompiler.EpicClang)
 			{
-				return DirectoryReference.Combine(ToolChain.BaseDir, "bin", ToolChain.HostArchitecture.bIsX64 ? "x64" : "arm64");
+				return DirectoryReference.Combine(toolChain.BaseDir, "bin", toolChain.HostArchitecture.bIsX64 ? "x64" : "arm64");
 			}
 
 			// A native arm64 LLVM install keeps its arm64 binaries in bin, so bin-woa64 only applies when it is present
-			DirectoryReference Woa64BinDir = DirectoryReference.Combine(ToolChain.BaseDir, "bin-woa64");
-			if (!ToolChain.HostArchitecture.bIsX64 && DirectoryReference.Exists(Woa64BinDir))
+			DirectoryReference woa64BinDir = DirectoryReference.Combine(toolChain.BaseDir, "bin-woa64");
+			if (!toolChain.HostArchitecture.bIsX64 && DirectoryReference.Exists(woa64BinDir))
 			{
-				return Woa64BinDir;
+				return woa64BinDir;
 			}
-			return DirectoryReference.Combine(ToolChain.BaseDir, "bin");
+			return DirectoryReference.Combine(toolChain.BaseDir, "bin");
 		}
 
 		/// <summary>
@@ -1315,8 +1315,8 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The compiler host directory name for an UnrealArch.
 		/// </summary>
-		/// <param name="HostArchitecture">The binary architecture for the toolchain</param>
-		public static string UnrealArchToMSVCHostDirectoryName(UnrealArch HostArchitecture) => HostArchitecture.bIsX64 ? "Hostx64" : "Hostarm64";
+		/// <param name="hostArchitecture">The binary architecture for the toolchain</param>
+		public static string UnrealArchToMSVCHostDirectoryName(UnrealArch hostArchitecture) => hostArchitecture.bIsX64 ? "Hostx64" : "Hostarm64";
 
 		/// <summary>
 		/// The compiler host directory name for the running process architecture.
@@ -1326,152 +1326,152 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Test whether an executable is a specific machine type
 		/// </summary>
-		/// <param name="File">Executable to test</param>
-		/// <param name="MachineType">The machine type to check</param>
+		/// <param name="file">Executable to test</param>
+		/// <param name="machineType">The machine type to check</param>
 		/// <returns></returns>
-		static bool IsExecutableMachineType(FileReference File, ushort MachineType)
+		static bool IsExecutableMachineType(FileReference file, ushort machineType)
 		{
-			using (FileStream Stream = new(File.FullName, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+			using (FileStream stream = new(file.FullName, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
 			{
-				byte[] Header = new byte[64];
-				if (Stream.Read(Header, 0, Header.Length) != Header.Length)
+				byte[] header = new byte[64];
+				if (stream.Read(header, 0, header.Length) != header.Length)
 				{
 					return false;
 				}
-				if (Header[0] != (byte)'M' || Header[1] != (byte)'Z')
-				{
-					return false;
-				}
-
-				int Offset = BinaryPrimitives.ReadInt32LittleEndian(Header.AsSpan(0x3c));
-				if (Stream.Seek(Offset, SeekOrigin.Begin) != Offset)
+				if (header[0] != (byte)'M' || header[1] != (byte)'Z')
 				{
 					return false;
 				}
 
-				byte[] PeHeader = new byte[6];
-				if (Stream.Read(PeHeader, 0, PeHeader.Length) != PeHeader.Length)
-				{
-					return false;
-				}
-				if (BinaryPrimitives.ReadUInt32BigEndian(PeHeader.AsSpan()) != 0x50450000)
+				int offset = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(0x3c));
+				if (stream.Seek(offset, SeekOrigin.Begin) != offset)
 				{
 					return false;
 				}
 
-				return MachineType == BinaryPrimitives.ReadUInt16LittleEndian(PeHeader.AsSpan(4));
+				byte[] peHeader = new byte[6];
+				if (stream.Read(peHeader, 0, peHeader.Length) != peHeader.Length)
+				{
+					return false;
+				}
+				if (BinaryPrimitives.ReadUInt32BigEndian(peHeader.AsSpan()) != 0x50450000)
+				{
+					return false;
+				}
+
+				return machineType == BinaryPrimitives.ReadUInt16LittleEndian(peHeader.AsSpan(4));
 			}
 		}
 
 		/// <summary>
 		/// Test whether an executable is x64
 		/// </summary>
-		/// <param name="File">Executable to test</param>
+		/// <param name="file">Executable to test</param>
 		/// <returns></returns>
-		internal static bool IsX64Executable(FileReference File)
+		internal static bool IsX64Executable(FileReference file)
 		{
 			const ushort IMAGE_FILE_MACHINE_AMD64 = 0x8664;
-			return IsExecutableMachineType(File, IMAGE_FILE_MACHINE_AMD64);
+			return IsExecutableMachineType(file, IMAGE_FILE_MACHINE_AMD64);
 		}
 
 		/// <summary>
 		/// Test whether an executable is arm64
 		/// </summary>
-		/// <param name="File">Executable to test</param>
+		/// <param name="file">Executable to test</param>
 		/// <returns></returns>
-		static bool IsArm64Executable(FileReference File)
+		static bool IsArm64Executable(FileReference file)
 		{
 			const ushort IMAGE_FILE_MACHINE_ARM64 = 0xaa64;
-			return IsExecutableMachineType(File, IMAGE_FILE_MACHINE_ARM64);
+			return IsExecutableMachineType(file, IMAGE_FILE_MACHINE_ARM64);
 		}
 
 		/// <summary>
 		/// Determines if the given path is a valid Visual C++ version number
 		/// </summary>
-		/// <param name="ToolChainDir">The toolchain directory</param>
-		/// <param name="HostArchitecture">The binary architecture for the toolchain</param>
+		/// <param name="toolChainDir">The toolchain directory</param>
+		/// <param name="hostArchitecture">The binary architecture for the toolchain</param>
 		/// <param name="Version">The version number for the toolchain</param>
 		/// <returns>True if the path is a valid version</returns>
-		static bool IsValidToolChainDirMSVC(DirectoryReference ToolChainDir, UnrealArch HostArchitecture, [NotNullWhen(true)] out VersionNumber? Version)
+		static bool IsValidToolChainDirMSVC(DirectoryReference toolChainDir, UnrealArch hostArchitecture, [NotNullWhen(true)] out VersionNumber? Version)
 		{
-			FileReference CompilerExe = FileReference.Combine(ToolChainDir, "bin", UnrealArchToMSVCHostDirectoryName(HostArchitecture), "x64", "cl.exe");
-			if (!FileReference.Exists(CompilerExe))
+			FileReference compilerExe = FileReference.Combine(toolChainDir, "bin", UnrealArchToMSVCHostDirectoryName(hostArchitecture), "x64", "cl.exe");
+			if (!FileReference.Exists(compilerExe))
 			{
-				CompilerExe = FileReference.Combine(ToolChainDir, "bin", UnrealArchToMSVCHostDirectoryName(HostArchitecture), "arm64", "cl.exe");
+				compilerExe = FileReference.Combine(toolChainDir, "bin", UnrealArchToMSVCHostDirectoryName(hostArchitecture), "arm64", "cl.exe");
 			}
 
-			if (!FileReference.Exists(CompilerExe))
+			if (!FileReference.Exists(compilerExe))
 			{
 				Version = null;
 				return false;
 			}
 
-			FileVersionInfo VersionInfo = FileVersionInfo.GetVersionInfo(CompilerExe.FullName);
-			if (VersionInfo.ProductMajorPart != 0)
+			FileVersionInfo versionInfo = FileVersionInfo.GetVersionInfo(compilerExe.FullName);
+			if (versionInfo.ProductMajorPart != 0)
 			{
-				Version = new VersionNumber(VersionInfo.ProductMajorPart, VersionInfo.ProductMinorPart, VersionInfo.ProductBuildPart);
+				Version = new VersionNumber(versionInfo.ProductMajorPart, versionInfo.ProductMinorPart, versionInfo.ProductBuildPart);
 				return true;
 			}
 
-			return VersionNumber.TryParse(ToolChainDir.GetDirectoryName(), out Version);
+			return VersionNumber.TryParse(toolChainDir.GetDirectoryName(), out Version);
 		}
 
 		/// <summary>
 		/// Checks if the given directory contains a x64 toolchain. 
 		/// </summary>
-		/// <param name="ToolChainDir">Directory to check</param>
-		/// <param name="HostArchitecture">The host binary architecture to check</param>
+		/// <param name="toolChainDir">Directory to check</param>
+		/// <param name="hostArchitecture">The host binary architecture to check</param>
 		/// <returns>True if the given directory contains a 64-bit toolchain</returns>
-		static bool HasX64ToolChain(DirectoryReference ToolChainDir, UnrealArch HostArchitecture)
+		static bool HasX64ToolChain(DirectoryReference toolChainDir, UnrealArch hostArchitecture)
 		{
-			return FileReference.Exists(FileReference.Combine(ToolChainDir, "bin", UnrealArchToMSVCHostDirectoryName(HostArchitecture), "x64", "cl.exe"));
+			return FileReference.Exists(FileReference.Combine(toolChainDir, "bin", UnrealArchToMSVCHostDirectoryName(hostArchitecture), "x64", "cl.exe"));
 		}
 
 		/// <summary>
 		/// Checks if the given directory contains an arm64 toolchain.
 		/// </summary>
-		/// <param name="ToolChainDir">Directory to check</param>
-		/// <param name="HostArchitecture">The host binary architecture to check</param>
+		/// <param name="toolChainDir">Directory to check</param>
+		/// <param name="hostArchitecture">The host binary architecture to check</param>
 		/// <returns>True if the given directory contains the arm64 toolchain</returns>
-		static bool HasArm64ToolChain(DirectoryReference ToolChainDir, UnrealArch HostArchitecture)
+		static bool HasArm64ToolChain(DirectoryReference toolChainDir, UnrealArch hostArchitecture)
 		{
-			return FileReference.Exists(FileReference.Combine(ToolChainDir, "bin", UnrealArchToMSVCHostDirectoryName(HostArchitecture), "arm64", "cl.exe"));
+			return FileReference.Exists(FileReference.Combine(toolChainDir, "bin", UnrealArchToMSVCHostDirectoryName(hostArchitecture), "arm64", "cl.exe"));
 		}
 
 		/// <summary>
 		/// Determines if an IDE for the given compiler is installed.
 		/// </summary>
-		/// <param name="Compiler">Compiler to check for</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="compiler">Compiler to check for</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>True if the given compiler is installed</returns>
-		public static bool HasIDE(WindowsCompiler Compiler, ILogger Logger)
+		public static bool HasIDE(WindowsCompiler compiler, ILogger logger)
 		{
-			return FindVisualStudioInstallations(Compiler, Logger).Count > 0;
+			return FindVisualStudioInstallations(compiler, logger).Count > 0;
 		}
 
 		/// <summary>
 		/// Gets the path to MSBuild. This mirrors the logic in GetMSBuildPath.bat.
 		/// </summary>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="logger">Logger for output</param>
 		/// <param name="OutLocation">On success, receives the path to the MSBuild executable.</param>
 		/// <returns>True on success.</returns>
 		[SupportedOSPlatform("windows")]
-		public static bool TryGetMsBuildPath(ILogger Logger, [NotNullWhen(true)] out FileReference? OutLocation)
+		public static bool TryGetMsBuildPath(ILogger logger, [NotNullWhen(true)] out FileReference? OutLocation)
 		{
 			// Get the Visual Studio install directory
 #pragma warning disable CS0618 // Type or member is obsolete
-			IEnumerable<DirectoryReference> InstallDirs = FindVisualStudioInstallations(WindowsCompiler.VisualStudio2022, Logger)
-				.Concat(FindVisualStudioInstallations(WindowsCompiler.VisualStudio2026, Logger))
-				.Concat(FindVisualStudioInstallations(WindowsCompiler.VisualStudioUnsupported, Logger))
+			IEnumerable<DirectoryReference> installDirs = FindVisualStudioInstallations(WindowsCompiler.VisualStudio2022, logger)
+				.Concat(FindVisualStudioInstallations(WindowsCompiler.VisualStudio2026, logger))
+				.Concat(FindVisualStudioInstallations(WindowsCompiler.VisualStudioUnsupported, logger))
 				.Select(x => x.BaseDir);
 #pragma warning restore CS0618 // Type or member is obsolete
 
-			foreach (DirectoryReference InstallDir in InstallDirs)
+			foreach (DirectoryReference installDir in installDirs)
 			{
-				FileReference MsBuildLocation = FileReference.Combine(InstallDir, "MSBuild", "Current", "Bin", "MSBuild.exe");
-				if (FileReference.Exists(MsBuildLocation))
+				FileReference msBuildLocation = FileReference.Combine(installDir, "MSBuild", "Current", "Bin", "MSBuild.exe");
+				if (FileReference.Exists(msBuildLocation))
 				{
-					OutLocation = MsBuildLocation;
+					OutLocation = msBuildLocation;
 					return true;
 				}
 			}
@@ -1486,9 +1486,9 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <returns></returns>
 		[SupportedOSPlatform("windows")]
-		static bool TryReadMsBuildInstallPath(string KeyRelativePath, string KeyName, string MsBuildRelativePath, [NotNullWhen(true)] out FileReference? OutMsBuildPath)
+		static bool TryReadMsBuildInstallPath(string keyRelativePath, string keyName, string msBuildRelativePath, [NotNullWhen(true)] out FileReference? OutMsBuildPath)
 		{
-			string[] KeyBasePaths =
+			string[] keyBasePaths =
 			[
 				@"HKEY_CURRENT_USER\SOFTWARE\",
 				@"HKEY_LOCAL_MACHINE\SOFTWARE\",
@@ -1496,15 +1496,15 @@ namespace UnrealBuildTool
 				@"HKEY_LOCAL_MACHINE\SOFTWARE\Wow6432Node\"
 			];
 
-			foreach (string KeyBasePath in KeyBasePaths)
+			foreach (string keyBasePath in keyBasePaths)
 			{
-				string? Value = Registry.GetValue(KeyBasePath + KeyRelativePath, KeyName, null) as string;
-				if (Value != null)
+				string? value = Registry.GetValue(keyBasePath + keyRelativePath, keyName, null) as string;
+				if (value != null)
 				{
-					FileReference MsBuildPath = FileReference.Combine(new DirectoryReference(Value), MsBuildRelativePath);
-					if (FileReference.Exists(MsBuildPath))
+					FileReference msBuildPath = FileReference.Combine(new DirectoryReference(value), msBuildRelativePath);
+					if (FileReference.Exists(msBuildPath))
 					{
-						OutMsBuildPath = MsBuildPath;
+						OutMsBuildPath = msBuildPath;
 						return true;
 					}
 				}
@@ -1521,7 +1521,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The default compiler version to be used, if installed. 
 		/// </summary>
-		static readonly VersionNumberRange[] PreferredClangVersions = SDK.GetVersionNumberRangeArrayFromConfig("PreferredClangVersions");
+		static readonly VersionNumberRange[] s_preferredClangVersions = SDK.GetVersionNumberRangeArrayFromConfig("PreferredClangVersions");
 
 		/// <summary>
 		/// Tested compiler toolchains that should not be allowed.
@@ -1575,30 +1575,30 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The Clang version to suggest installing when a toolchain is rejected
 		/// </summary>
-		static VersionNumber SuggestedClangVersion => GetSuggestedVersion(PreferredClangVersions, BannedClangVersions) ?? PreferredClangVersions.Max(x => x.Min)!;
+		static VersionNumber SuggestedClangVersion => GetSuggestedVersion(s_preferredClangVersions, BannedClangVersions) ?? s_preferredClangVersions.Max(x => x.Min)!;
 
 		/// <summary>
 		/// Finds the lowest version in the newest preferred range that is not banned
 		/// </summary>
-		/// <param name="PreferredVersions">Preferred version ranges</param>
-		/// <param name="BannedVersions">Banned version ranges</param>
+		/// <param name="preferredVersions">Preferred version ranges</param>
+		/// <param name="bannedVersions">Banned version ranges</param>
 		/// <returns>The version to suggest, or null if every preferred range is entirely banned</returns>
-		static VersionNumber? GetSuggestedVersion(VersionNumberRange[] PreferredVersions, VersionNumberRange[] BannedVersions)
+		static VersionNumber? GetSuggestedVersion(VersionNumberRange[] preferredVersions, VersionNumberRange[] bannedVersions)
 		{
-			foreach (VersionNumberRange PreferredRange in PreferredVersions.OrderByDescending(x => x.Min))
+			foreach (VersionNumberRange preferredRange in preferredVersions.OrderByDescending(x => x.Min))
 			{
-				VersionNumber Version = PreferredRange.Min;
-				VersionNumberRange? BannedRange;
-				while ((BannedRange = BannedVersions.FirstOrDefault(x => x.Contains(Version))) != null)
+				VersionNumber version = preferredRange.Min;
+				VersionNumberRange? bannedRange;
+				while ((bannedRange = bannedVersions.FirstOrDefault(x => x.Contains(version))) != null)
 				{
-					int[] Components = [.. BannedRange.Max.Components];
-					Components[^1]++;
-					Version = new VersionNumber(Components);
+					int[] components = [.. bannedRange.Max.Components];
+					components[^1]++;
+					version = new VersionNumber(components);
 				}
 
-				if (PreferredRange.Contains(Version))
+				if (preferredRange.Contains(version))
 				{
-					return Version;
+					return version;
 				}
 			}
 			return null;
@@ -1622,7 +1622,7 @@ namespace UnrealBuildTool
 			}
 			else if (toolchain.IsClang())
 			{
-				return PreferredClangVersions.Any(x => x.Contains(version));
+				return s_preferredClangVersions.Any(x => x.Contains(version));
 			}
 			return false;
 		}
@@ -1691,63 +1691,63 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determines the directory containing the MSVC toolchain
 		/// </summary>
-		/// <param name="Compiler">Major version of the compiler to use</param>
+		/// <param name="compiler">Major version of the compiler to use</param>
 		/// <returns>Map of version number to directories</returns>
-		public static List<DirectoryReference> FindDiaSdkDirs(WindowsCompiler Compiler)
+		public static List<DirectoryReference> FindDiaSdkDirs(WindowsCompiler compiler)
 		{
-			return CachedDiaSdkDirs.GetOrAdd(Compiler, _ =>
+			return s_cachedDiaSdkDirs.GetOrAdd(compiler, _ =>
 			{
-				List<DirectoryReference> DiaSdkDirs = [];
+				List<DirectoryReference> diaSdkDirs = [];
 
 				// VisualStudio and VisualStudio2026 are synonymous, so try both VS2026 and VS2022 if that's specified.
-				List<WindowsCompiler> CompilersToCheck = Compiler == WindowsCompiler.VisualStudio ?
+				List<WindowsCompiler> compilersToCheck = compiler == WindowsCompiler.VisualStudio ?
 					[WindowsCompiler.VisualStudio2026, WindowsCompiler.VisualStudio2022] :
-					[Compiler];
+					[compiler];
 
-				foreach (WindowsCompiler CompilerToCheck in CompilersToCheck)
+				foreach (WindowsCompiler compilerToCheck in compilersToCheck)
 				{
-					DirectoryReference? PlatformDir;
-					if (TryGetHostPlatformAutoSDKDir(out PlatformDir))
+					DirectoryReference? platformDir;
+					if (TryGetHostPlatformAutoSDKDir(out platformDir))
 					{
-						string VSDir = "";
-						switch (CompilerToCheck)
+						string vsDir = "";
+						switch (compilerToCheck)
 						{
-							case WindowsCompiler.VisualStudio2026: VSDir = "VS2026"; break;
-							case WindowsCompiler.VisualStudio2022: VSDir = "VS2022"; break;
+							case WindowsCompiler.VisualStudio2026: vsDir = "VS2026"; break;
+							case WindowsCompiler.VisualStudio2022: vsDir = "VS2022"; break;
 						}
 
-						if (VSDir.Length != 0)
+						if (vsDir.Length != 0)
 						{
-							DirectoryReference DiaSdkDir = DirectoryReference.Combine(PlatformDir, "Win64", "DIA SDK", VSDir);
-							if (IsValidDiaSdkDir(DiaSdkDir))
+							DirectoryReference diaSdkDir = DirectoryReference.Combine(platformDir, "Win64", "DIA SDK", vsDir);
+							if (IsValidDiaSdkDir(diaSdkDir))
 							{
-								DiaSdkDirs.Add(DiaSdkDir);
+								diaSdkDirs.Add(diaSdkDir);
 							}
 						}
 					}
 
-					List<DirectoryReference> VisualStudioDirs = FindVisualStudioInstallations(CompilerToCheck, Log.Logger).ConvertAll(x => x.BaseDir);
-					foreach (DirectoryReference VisualStudioDir in VisualStudioDirs)
+					List<DirectoryReference> visualStudioDirs = FindVisualStudioInstallations(compilerToCheck, Log.Logger).ConvertAll(x => x.BaseDir);
+					foreach (DirectoryReference visualStudioDir in visualStudioDirs)
 					{
-						DirectoryReference DiaSdkDir = DirectoryReference.Combine(VisualStudioDir, "DIA SDK");
-						if (IsValidDiaSdkDir(DiaSdkDir))
+						DirectoryReference diaSdkDir = DirectoryReference.Combine(visualStudioDir, "DIA SDK");
+						if (IsValidDiaSdkDir(diaSdkDir))
 						{
-							DiaSdkDirs.Add(DiaSdkDir);
+							diaSdkDirs.Add(diaSdkDir);
 						}
 					}
 				}
-				return DiaSdkDirs;
+				return diaSdkDirs;
 			});
 		}
 
 		/// <summary>
 		/// Determines if a directory contains a valid DIA SDK
 		/// </summary>
-		/// <param name="DiaSdkDir">The directory to check</param>
+		/// <param name="diaSdkDir">The directory to check</param>
 		/// <returns>True if it contains a valid DIA SDK</returns>
-		static bool IsValidDiaSdkDir(DirectoryReference DiaSdkDir)
+		static bool IsValidDiaSdkDir(DirectoryReference diaSdkDir)
 		{
-			return FileReference.Exists(FileReference.Combine(DiaSdkDir, "bin", "amd64", "msdia140.dll"));
+			return FileReference.Exists(FileReference.Combine(diaSdkDir, "bin", "amd64", "msdia140.dll"));
 		}
 
 		#endregion // Dia
@@ -1814,28 +1814,28 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="Family"></param>
-		/// <param name="FamilyRank"></param>
-		/// <param name="Version"></param>
-		/// <param name="HostArchitecture">The architecture of the binaries in this toolchain</param>
-		/// <param name="ReleaseChannel">The release channel of this toolchain</param>
-		/// <param name="Architecture">The target architecture this toolchain can compile</param>
-		/// <param name="Error"></param>
-		/// <param name="BaseDir">Base directory for the toolchain</param>
-		/// <param name="RedistDir">Optional directory for redistributable components (DLLs etc)</param>
-		/// <param name="IsAutoSdk">Whether this toolchain comes from AutoSDK</param>
-		public ToolChainInstallation(VersionNumber Family, int FamilyRank, VersionNumber Version, UnrealArch HostArchitecture, WindowsCompilerChannel ReleaseChannel, UnrealArch Architecture, string? Error, DirectoryReference BaseDir, DirectoryReference? RedistDir, bool IsAutoSdk)
+		/// <param name="family"></param>
+		/// <param name="familyRank"></param>
+		/// <param name="version"></param>
+		/// <param name="hostArchitecture">The architecture of the binaries in this toolchain</param>
+		/// <param name="releaseChannel">The release channel of this toolchain</param>
+		/// <param name="architecture">The target architecture this toolchain can compile</param>
+		/// <param name="error"></param>
+		/// <param name="baseDir">Base directory for the toolchain</param>
+		/// <param name="redistDir">Optional directory for redistributable components (DLLs etc)</param>
+		/// <param name="isAutoSdk">Whether this toolchain comes from AutoSDK</param>
+		public ToolChainInstallation(VersionNumber family, int familyRank, VersionNumber version, UnrealArch hostArchitecture, WindowsCompilerChannel releaseChannel, UnrealArch architecture, string? error, DirectoryReference baseDir, DirectoryReference? redistDir, bool isAutoSdk)
 		{
-			this.Family = Family;
-			this.FamilyRank = FamilyRank;
-			this.Version = Version;
-			this.HostArchitecture = HostArchitecture;
-			this.ReleaseChannel = ReleaseChannel;
-			this.Architecture = Architecture;
-			this.Error = Error;
-			this.BaseDir = BaseDir;
-			this.RedistDir = RedistDir;
-			this.IsAutoSdk = IsAutoSdk;
+			Family = family;
+			FamilyRank = familyRank;
+			Version = version;
+			HostArchitecture = hostArchitecture;
+			ReleaseChannel = releaseChannel;
+			Architecture = architecture;
+			Error = error;
+			BaseDir = baseDir;
+			RedistDir = redistDir;
+			IsAutoSdk = isAutoSdk;
 		}
 	}
 }

@@ -9,8 +9,8 @@ namespace UnrealBuildTool
 {
 	class CMakefileProjectFile : ProjectFile
 	{
-		public CMakefileProjectFile(FileReference InitFilePath, DirectoryReference BaseDir)
-			: base(InitFilePath, BaseDir)
+		public CMakefileProjectFile(FileReference initFilePath, DirectoryReference baseDir)
+			: base(initFilePath, baseDir)
 		{
 		}
 	}
@@ -22,8 +22,8 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Creates a new instance of the <see cref="CMakefileGenerator"/> class.
 		/// </summary>
-		public CMakefileGenerator(FileReference? InOnlyGameProject, CSharpProjectCache CSharpProjCache)
-			: base(InOnlyGameProject, CSharpProjCache)
+		public CMakefileGenerator(FileReference? inOnlyGameProject, CSharpProjectCache csharpProjCache)
+			: base(inOnlyGameProject, csharpProjCache)
 		{
 		}
 
@@ -128,73 +128,73 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		private void AppendCleanedPathToList(StringBuilder EngineFiles, StringBuilder ProjectFiles, string SourceFileRelativeToRoot, string FullName, string GameProjectPath, string UnrealRootPath, string GameRootPath)
+		private void AppendCleanedPathToList(StringBuilder engineFiles, StringBuilder projectFiles, string sourceFileRelativeToRoot, string fullName, string gameProjectPath, string unrealRootPath, string gameRootPath)
 		{
-			if (!SourceFileRelativeToRoot.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(SourceFileRelativeToRoot))
+			if (!sourceFileRelativeToRoot.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(sourceFileRelativeToRoot))
 			{
-				EngineFiles.Append("\t\"" + UnrealRootPath + "/Engine/" + Utils.CleanDirectorySeparators(SourceFileRelativeToRoot, '/') + "\"\n");
+				engineFiles.Append("\t\"" + unrealRootPath + "/Engine/" + Utils.CleanDirectorySeparators(sourceFileRelativeToRoot, '/') + "\"\n");
 			}
 			else
 			{
 				if (String.IsNullOrEmpty(GameProjectName))
 				{
-					EngineFiles.Append("\t\"" + Utils.CleanDirectorySeparators(SourceFileRelativeToRoot, '/').Substring(3) + "\"\n");
+					engineFiles.Append("\t\"" + Utils.CleanDirectorySeparators(sourceFileRelativeToRoot, '/').Substring(3) + "\"\n");
 				}
 				else
 				{
-					string RelativeGameSourcePath = Utils.MakePathRelativeTo(FullName, GameProjectPath);
-					ProjectFiles.Append("\t\"" + GameRootPath + "/" + Utils.CleanDirectorySeparators(RelativeGameSourcePath, '/') + "\"\n");
+					string relativeGameSourcePath = Utils.MakePathRelativeTo(fullName, gameProjectPath);
+					projectFiles.Append("\t\"" + gameRootPath + "/" + Utils.CleanDirectorySeparators(relativeGameSourcePath, '/') + "\"\n");
 				}
 			}
 		}
 
-		private bool WriteCMakeLists(ILogger Logger)
+		private bool WriteCMakeLists(ILogger logger)
 		{
-			string BuildCommand;
+			string buildCommand;
 			const string CMakeSectionEnd = " )\n\n";
-			StringBuilder CMakefileContent = new();
+			StringBuilder cmakefileContent = new();
 
 			// Create Engine/Project specific lists
-			StringBuilder CMakeEngineSourceFilesList = new("set(ENGINE_SOURCE_FILES \n");
-			StringBuilder CMakeProjectSourceFilesList = new("set(PROJECT_SOURCE_FILES \n");
-			StringBuilder CMakeEngineHeaderFilesList = new("set(ENGINE_HEADER_FILES \n");
-			StringBuilder CMakeProjectHeaderFilesList = new("set(PROJECT_HEADER_FILES \n");
-			StringBuilder CMakeEngineCSFilesList = new("set(ENGINE_CSHARP_FILES \n");
-			StringBuilder CMakeProjectCSFilesList = new("set(PROJECT_CSHARP_FILES \n");
-			StringBuilder CMakeEngineConfigFilesList = new("set(ENGINE_CONFIG_FILES \n");
-			StringBuilder CMakeProjectConfigFilesList = new("set(PROJECT_CONFIG_FILES \n");
-			StringBuilder CMakeEngineShaderFilesList = new("set(ENGINE_SHADER_FILES \n");
-			StringBuilder CMakeProjectShaderFilesList = new("set(PROJECT_SHADER_FILES \n");
+			StringBuilder cmakeEngineSourceFilesList = new("set(ENGINE_SOURCE_FILES \n");
+			StringBuilder cmakeProjectSourceFilesList = new("set(PROJECT_SOURCE_FILES \n");
+			StringBuilder cmakeEngineHeaderFilesList = new("set(ENGINE_HEADER_FILES \n");
+			StringBuilder cmakeProjectHeaderFilesList = new("set(PROJECT_HEADER_FILES \n");
+			StringBuilder cmakeEngineCSFilesList = new("set(ENGINE_CSHARP_FILES \n");
+			StringBuilder cmakeProjectCSFilesList = new("set(PROJECT_CSHARP_FILES \n");
+			StringBuilder cmakeEngineConfigFilesList = new("set(ENGINE_CONFIG_FILES \n");
+			StringBuilder cmakeProjectConfigFilesList = new("set(PROJECT_CONFIG_FILES \n");
+			StringBuilder cmakeEngineShaderFilesList = new("set(ENGINE_SHADER_FILES \n");
+			StringBuilder cmakeProjectShaderFilesList = new("set(PROJECT_SHADER_FILES \n");
 
-			StringBuilder IncludeDirectoriesList = new("include_directories( \n");
-			StringBuilder PreprocessorDefinitionsList = new("add_definitions( \n");
+			StringBuilder includeDirectoriesList = new("include_directories( \n");
+			StringBuilder preprocessorDefinitionsList = new("add_definitions( \n");
 
-			string UnrealRootPath = Utils.CleanDirectorySeparators(Unreal.RootDirectory.FullName, '/');
-			string CMakeGameRootPath = "";
-			string GameProjectPath = "";
-			string CMakeGameProjectFile = "";
+			string unrealRootPath = Utils.CleanDirectorySeparators(Unreal.RootDirectory.FullName, '/');
+			string cmakeGameRootPath = "";
+			string gameProjectPath = "";
+			string cmakeGameProjectFile = "";
 
-			string HostArchitecture;
-			string SetCompiler = "";
+			string hostArchitecture;
+			string setCompiler = "";
 			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
 			{
-				HostArchitecture = "Win64";
-				BuildCommand = "call \"" + UnrealRootPath + "/Engine/Build/BatchFiles/Build.bat\"";
+				hostArchitecture = "Win64";
+				buildCommand = "call \"" + unrealRootPath + "/Engine/Build/BatchFiles/Build.bat\"";
 			}
 			else if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac)
 			{
-				HostArchitecture = "Mac";
-				BuildCommand = "cd \"" + UnrealRootPath + "\" && bash \"" + UnrealRootPath + "/Engine/Build/BatchFiles/" + HostArchitecture + "/Build.sh\"";
+				hostArchitecture = "Mac";
+				buildCommand = "cd \"" + unrealRootPath + "\" && bash \"" + unrealRootPath + "/Engine/Build/BatchFiles/" + hostArchitecture + "/Build.sh\"";
 				bIncludeIOSTargets = true;
 				bIncludeTVOSTargets = true;
 			}
 			else if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux)
 			{
-				HostArchitecture = "Linux";
-				BuildCommand = "cd \"" + UnrealRootPath + "\" && bash \"" + UnrealRootPath + "/Engine/Build/BatchFiles/" + HostArchitecture + "/Build.sh\"";
+				hostArchitecture = "Linux";
+				buildCommand = "cd \"" + unrealRootPath + "\" && bash \"" + unrealRootPath + "/Engine/Build/BatchFiles/" + hostArchitecture + "/Build.sh\"";
 
-				string? CompilerPath = LinuxCommon.WhichClang(Logger);
-				SetCompiler = "set(CMAKE_CXX_COMPILER " + CompilerPath + ")\n\n";
+				string? compilerPath = LinuxCommon.WhichClang(logger);
+				setCompiler = "set(CMAKE_CXX_COMPILER " + compilerPath + ")\n\n";
 			}
 			else
 			{
@@ -203,27 +203,27 @@ namespace UnrealBuildTool
 
 			if (IsProjectBuild)
 			{
-				GameProjectPath = OnlyGameProject!.Directory.FullName;
-				CMakeGameRootPath = Utils.CleanDirectorySeparators(OnlyGameProject.Directory.FullName, '/');
-				CMakeGameProjectFile = Utils.CleanDirectorySeparators(OnlyGameProject.FullName, '/');
+				gameProjectPath = OnlyGameProject!.Directory.FullName;
+				cmakeGameRootPath = Utils.CleanDirectorySeparators(OnlyGameProject.Directory.FullName, '/');
+				cmakeGameProjectFile = Utils.CleanDirectorySeparators(OnlyGameProject.FullName, '/');
 			}
 
 			// Additional CMake file definitions
-			string EngineHeadersFilePath = FileReference.Combine(IntermediateProjectFilesPath, CMakeEngineHeadersFileName).ToNormalizedPath();
-			string ProjectHeadersFilePath = FileReference.Combine(IntermediateProjectFilesPath, CMakeProjectHeadersFileName).ToNormalizedPath();
-			string EngineSourcesFilePath = FileReference.Combine(IntermediateProjectFilesPath, CMakeEngineSourcesFileName).ToNormalizedPath();
-			string ProjectSourcesFilePath = FileReference.Combine(IntermediateProjectFilesPath, CMakeProjectSourcesFileName).ToNormalizedPath();
+			string engineHeadersFilePath = FileReference.Combine(IntermediateProjectFilesPath, CMakeEngineHeadersFileName).ToNormalizedPath();
+			string projectHeadersFilePath = FileReference.Combine(IntermediateProjectFilesPath, CMakeProjectHeadersFileName).ToNormalizedPath();
+			string engineSourcesFilePath = FileReference.Combine(IntermediateProjectFilesPath, CMakeEngineSourcesFileName).ToNormalizedPath();
+			string projectSourcesFilePath = FileReference.Combine(IntermediateProjectFilesPath, CMakeProjectSourcesFileName).ToNormalizedPath();
 			//string ProjectFilePath = FileReference.Combine(IntermediateProjectFilesPath, CMakeProjectSourcesFileName).ToNormalizedPath();
-			string IncludeFilePath = FileReference.Combine(IntermediateProjectFilesPath, CMakeIncludesFileName).ToNormalizedPath();
-			string EngineConfigsFilePath = FileReference.Combine(IntermediateProjectFilesPath, CMakeEngineConfigsFileName).ToNormalizedPath();
-			string ProjectConfigsFilePath = FileReference.Combine(IntermediateProjectFilesPath, CMakeProjectConfigsFileName).ToNormalizedPath();
-			string EngineCSFilePath = FileReference.Combine(IntermediateProjectFilesPath, CMakeEngineCSFileName).ToNormalizedPath();
-			string ProjectCSFilePath = FileReference.Combine(IntermediateProjectFilesPath, CMakeProjectCSFileName).ToNormalizedPath();
-			string EngineShadersFilePath = FileReference.Combine(IntermediateProjectFilesPath, CMakeEngineShadersFileName).ToNormalizedPath();
-			string ProjectShadersFilePath = FileReference.Combine(IntermediateProjectFilesPath, CMakeProjectShadersFileName).ToNormalizedPath();
-			string DefinitionsFilePath = FileReference.Combine(IntermediateProjectFilesPath, CMakeDefinitionsFileName).ToNormalizedPath();
+			string includeFilePath = FileReference.Combine(IntermediateProjectFilesPath, CMakeIncludesFileName).ToNormalizedPath();
+			string engineConfigsFilePath = FileReference.Combine(IntermediateProjectFilesPath, CMakeEngineConfigsFileName).ToNormalizedPath();
+			string projectConfigsFilePath = FileReference.Combine(IntermediateProjectFilesPath, CMakeProjectConfigsFileName).ToNormalizedPath();
+			string engineCSFilePath = FileReference.Combine(IntermediateProjectFilesPath, CMakeEngineCSFileName).ToNormalizedPath();
+			string projectCSFilePath = FileReference.Combine(IntermediateProjectFilesPath, CMakeProjectCSFileName).ToNormalizedPath();
+			string engineShadersFilePath = FileReference.Combine(IntermediateProjectFilesPath, CMakeEngineShadersFileName).ToNormalizedPath();
+			string projectShadersFilePath = FileReference.Combine(IntermediateProjectFilesPath, CMakeProjectShadersFileName).ToNormalizedPath();
+			string definitionsFilePath = FileReference.Combine(IntermediateProjectFilesPath, CMakeDefinitionsFileName).ToNormalizedPath();
 
-			CMakefileContent.Append(
+			cmakefileContent.Append(
 				"# Makefile generated by CMakefileGenerator.cs (v1.2)\n" +
 				"# *DO NOT EDIT*\n\n" +
 				"cmake_minimum_required (VERSION 2.6)\n" +
@@ -232,255 +232,255 @@ namespace UnrealBuildTool
 				"set(CMAKE_CXX_STANDARD 14)\n" + // Need to keep this updated
 				"set(CMAKE_CXX_USE_RESPONSE_FILE_FOR_OBJECTS 1 CACHE BOOL \"\" FORCE)\n" +
 				"set(CMAKE_CXX_USE_RESPONSE_FILE_FOR_INCLUDES 1 CACHE BOOL \"\" FORCE)\n\n" +
-				SetCompiler +
+				setCompiler +
 				"# Standard Includes\n" +
-				"include(\"" + IncludeFilePath + "\")\n" +
-				"include(\"" + DefinitionsFilePath + "\")\n" +
-				"include(\"" + EngineHeadersFilePath + "\")\n" +
-				"include(\"" + ProjectHeadersFilePath + "\")\n" +
-				"include(\"" + EngineSourcesFilePath + "\")\n" +
-				"include(\"" + ProjectSourcesFilePath + "\")\n" +
-				"include(\"" + EngineCSFilePath + "\")\n" +
-				"include(\"" + ProjectCSFilePath + "\")\n\n"
+				"include(\"" + includeFilePath + "\")\n" +
+				"include(\"" + definitionsFilePath + "\")\n" +
+				"include(\"" + engineHeadersFilePath + "\")\n" +
+				"include(\"" + projectHeadersFilePath + "\")\n" +
+				"include(\"" + engineSourcesFilePath + "\")\n" +
+				"include(\"" + projectSourcesFilePath + "\")\n" +
+				"include(\"" + engineCSFilePath + "\")\n" +
+				"include(\"" + projectCSFilePath + "\")\n\n"
 			);
 
-			List<string> IncludeDirectories = [];
-			List<string> PreprocessorDefinitions = [];
+			List<string> includeDirectories = [];
+			List<string> preprocessorDefinitions = [];
 
-			foreach (ProjectFile CurProject in GeneratedProjectFiles)
+			foreach (ProjectFile curProject in GeneratedProjectFiles)
 			{
-				foreach (string IncludeSearchPath in CurProject.IntelliSenseIncludeSearchPaths)
+				foreach (string includeSearchPath in curProject.IntelliSenseIncludeSearchPaths)
 				{
-					string IncludeDirectory = GetIncludeDirectory(IncludeSearchPath, Path.GetDirectoryName(CurProject.ProjectFilePath.FullName)!);
-					if (IncludeDirectory != null && !IncludeDirectories.Contains(IncludeDirectory))
+					string includeDirectory = GetIncludeDirectory(includeSearchPath, Path.GetDirectoryName(curProject.ProjectFilePath.FullName)!);
+					if (includeDirectory != null && !includeDirectories.Contains(includeDirectory))
 					{
-						if (IncludeDirectory.Contains(Unreal.RootDirectory.FullName, StringComparison.Ordinal))
+						if (includeDirectory.Contains(Unreal.RootDirectory.FullName, StringComparison.Ordinal))
 						{
-							IncludeDirectories.Add(IncludeDirectory.Replace(Unreal.RootDirectory.FullName, UnrealRootPath, StringComparison.Ordinal));
+							includeDirectories.Add(includeDirectory.Replace(Unreal.RootDirectory.FullName, unrealRootPath, StringComparison.Ordinal));
 						}
 						else
 						{
 							// If the path isn't rooted, then it is relative to the game root
-							if (!Path.IsPathRooted(IncludeDirectory))
+							if (!Path.IsPathRooted(includeDirectory))
 							{
-								IncludeDirectories.Add(CMakeGameRootPath + "/" + IncludeDirectory);
+								includeDirectories.Add(cmakeGameRootPath + "/" + includeDirectory);
 							}
 							else
 							{
 								// This is a rooted path like /usr/local/sometool/include
-								IncludeDirectories.Add(IncludeDirectory);
+								includeDirectories.Add(includeDirectory);
 							}
 						}
 					}
 				}
 
-				foreach (string PreProcessorDefinition in CurProject.IntelliSensePreprocessorDefinitions)
+				foreach (string preProcessorDefinition in curProject.IntelliSensePreprocessorDefinitions)
 				{
-					string Definition = PreProcessorDefinition.Replace("TEXT(\"", "", StringComparison.Ordinal).Replace("\")", "", StringComparison.Ordinal).Replace("()=", "=", StringComparison.Ordinal);
-					string AlternateDefinition = Definition.Contains("=0", StringComparison.Ordinal) ? Definition.Replace("=0", "=1", StringComparison.Ordinal) : Definition.Replace("=1", "=0", StringComparison.Ordinal);
+					string definition = preProcessorDefinition.Replace("TEXT(\"", "", StringComparison.Ordinal).Replace("\")", "", StringComparison.Ordinal).Replace("()=", "=", StringComparison.Ordinal);
+					string alternateDefinition = definition.Contains("=0", StringComparison.Ordinal) ? definition.Replace("=0", "=1", StringComparison.Ordinal) : definition.Replace("=1", "=0", StringComparison.Ordinal);
 
-					if (Definition.Equals("WITH_EDITORONLY_DATA=0", StringComparison.Ordinal))
+					if (definition.Equals("WITH_EDITORONLY_DATA=0", StringComparison.Ordinal))
 					{
-						Definition = AlternateDefinition;
+						definition = alternateDefinition;
 					}
 
-					if (!PreprocessorDefinitions.Contains(Definition) &&
-						!PreprocessorDefinitions.Contains(AlternateDefinition) &&
-						!Definition.StartsWith("UE_ENGINE_DIRECTORY", StringComparison.Ordinal) &&
-						!Definition.StartsWith("ORIGINAL_FILE_NAME", StringComparison.Ordinal))
+					if (!preprocessorDefinitions.Contains(definition) &&
+						!preprocessorDefinitions.Contains(alternateDefinition) &&
+						!definition.StartsWith("UE_ENGINE_DIRECTORY", StringComparison.Ordinal) &&
+						!definition.StartsWith("ORIGINAL_FILE_NAME", StringComparison.Ordinal))
 					{
-						PreprocessorDefinitions.Add(Definition);
+						preprocessorDefinitions.Add(definition);
 					}
 				}
 			}
 
 			// Create SourceFiles, HeaderFiles, and ConfigFiles sections.
-			List<FileReference> AllModuleFiles = DiscoverModules(FindGameProjects(Logger), null);
-			foreach (FileReference CurModuleFile in AllModuleFiles)
+			List<FileReference> allModuleFiles = DiscoverModules(FindGameProjects(logger), null);
+			foreach (FileReference curModuleFile in allModuleFiles)
 			{
-				List<FileReference> FoundFiles = SourceFileSearch.FindModuleSourceFiles(CurModuleFile);
-				foreach (FileReference CurSourceFile in FoundFiles)
+				List<FileReference> foundFiles = SourceFileSearch.FindModuleSourceFiles(curModuleFile);
+				foreach (FileReference curSourceFile in foundFiles)
 				{
-					string SourceFileRelativeToRoot = CurSourceFile.MakeRelativeTo(Unreal.EngineDirectory);
+					string sourceFileRelativeToRoot = curSourceFile.MakeRelativeTo(Unreal.EngineDirectory);
 
 					// Exclude files/folders on a per-platform basis.
-					if (!IsPathExcludedOnPlatform(SourceFileRelativeToRoot))
+					if (!IsPathExcludedOnPlatform(sourceFileRelativeToRoot))
 					{
-						if (SourceFileRelativeToRoot.EndsWith(".cpp", StringComparison.Ordinal))
+						if (sourceFileRelativeToRoot.EndsWith(".cpp", StringComparison.Ordinal))
 						{
-							AppendCleanedPathToList(CMakeEngineSourceFilesList, CMakeProjectSourceFilesList, SourceFileRelativeToRoot, CurSourceFile.FullName, GameProjectPath, UnrealRootPath, CMakeGameRootPath);
+							AppendCleanedPathToList(cmakeEngineSourceFilesList, cmakeProjectSourceFilesList, sourceFileRelativeToRoot, curSourceFile.FullName, gameProjectPath, unrealRootPath, cmakeGameRootPath);
 						}
-						else if (SourceFileRelativeToRoot.EndsWith(".h", StringComparison.Ordinal))
+						else if (sourceFileRelativeToRoot.EndsWith(".h", StringComparison.Ordinal))
 						{
-							AppendCleanedPathToList(CMakeEngineHeaderFilesList, CMakeProjectHeaderFilesList, SourceFileRelativeToRoot, CurSourceFile.FullName, GameProjectPath, UnrealRootPath, CMakeGameRootPath);
+							AppendCleanedPathToList(cmakeEngineHeaderFilesList, cmakeProjectHeaderFilesList, sourceFileRelativeToRoot, curSourceFile.FullName, gameProjectPath, unrealRootPath, cmakeGameRootPath);
 						}
-						else if (SourceFileRelativeToRoot.EndsWith(".cs", StringComparison.Ordinal))
+						else if (sourceFileRelativeToRoot.EndsWith(".cs", StringComparison.Ordinal))
 						{
-							AppendCleanedPathToList(CMakeEngineCSFilesList, CMakeProjectCSFilesList, SourceFileRelativeToRoot, CurSourceFile.FullName, GameProjectPath, UnrealRootPath, CMakeGameRootPath);
+							AppendCleanedPathToList(cmakeEngineCSFilesList, cmakeProjectCSFilesList, sourceFileRelativeToRoot, curSourceFile.FullName, gameProjectPath, unrealRootPath, cmakeGameRootPath);
 						}
-						else if (SourceFileRelativeToRoot.EndsWith(".usf", StringComparison.Ordinal) || SourceFileRelativeToRoot.EndsWith(".ush", StringComparison.Ordinal))
+						else if (sourceFileRelativeToRoot.EndsWith(".usf", StringComparison.Ordinal) || sourceFileRelativeToRoot.EndsWith(".ush", StringComparison.Ordinal))
 						{
-							AppendCleanedPathToList(CMakeEngineShaderFilesList, CMakeProjectShaderFilesList, SourceFileRelativeToRoot, CurSourceFile.FullName, GameProjectPath, UnrealRootPath, CMakeGameRootPath);
+							AppendCleanedPathToList(cmakeEngineShaderFilesList, cmakeProjectShaderFilesList, sourceFileRelativeToRoot, curSourceFile.FullName, gameProjectPath, unrealRootPath, cmakeGameRootPath);
 						}
-						else if (SourceFileRelativeToRoot.EndsWith(".ini", StringComparison.Ordinal))
+						else if (sourceFileRelativeToRoot.EndsWith(".ini", StringComparison.Ordinal))
 						{
-							AppendCleanedPathToList(CMakeEngineConfigFilesList, CMakeProjectConfigFilesList, SourceFileRelativeToRoot, CurSourceFile.FullName, GameProjectPath, UnrealRootPath, CMakeGameRootPath);
+							AppendCleanedPathToList(cmakeEngineConfigFilesList, cmakeProjectConfigFilesList, sourceFileRelativeToRoot, curSourceFile.FullName, gameProjectPath, unrealRootPath, cmakeGameRootPath);
 						}
 					}
 				}
 			}
 
-			foreach (string IncludeDirectory in IncludeDirectories)
+			foreach (string includeDirectory in includeDirectories)
 			{
-				IncludeDirectoriesList.Append("\t\"" + Utils.CleanDirectorySeparators(IncludeDirectory, '/') + "\"\n");
+				includeDirectoriesList.Append("\t\"" + Utils.CleanDirectorySeparators(includeDirectory, '/') + "\"\n");
 			}
 
-			foreach (string PreprocessorDefinition in PreprocessorDefinitions)
+			foreach (string preprocessorDefinition in preprocessorDefinitions)
 			{
-				int EqPos = PreprocessorDefinition.IndexOf('=', StringComparison.Ordinal);
-				if (EqPos >= 0)
+				int eqPos = preprocessorDefinition.IndexOf('=', StringComparison.Ordinal);
+				if (eqPos >= 0)
 				{
-					string Key = PreprocessorDefinition.Substring(0, EqPos);
-					string Value = PreprocessorDefinition.Substring(EqPos).Replace("\"", "\\\"", StringComparison.Ordinal);
-					PreprocessorDefinitionsList.Append("\t\"-D" + Key + Value + "\"\n");
+					string key = preprocessorDefinition.Substring(0, eqPos);
+					string value = preprocessorDefinition.Substring(eqPos).Replace("\"", "\\\"", StringComparison.Ordinal);
+					preprocessorDefinitionsList.Append("\t\"-D" + key + value + "\"\n");
 				}
 				else
 				{
-					PreprocessorDefinitionsList.Append("\t\"-D" + PreprocessorDefinition + "\"\n");
+					preprocessorDefinitionsList.Append("\t\"-D" + preprocessorDefinition + "\"\n");
 				}
 			}
 
 			// Add Engine/Shaders files (game are added via modules)
-			List<FileReference> EngineShaderFiles = SourceFileSearch.FindFiles(DirectoryReference.Combine(Unreal.EngineDirectory, "Shaders"));
-			foreach (FileReference CurSourceFile in EngineShaderFiles)
+			List<FileReference> engineShaderFiles = SourceFileSearch.FindFiles(DirectoryReference.Combine(Unreal.EngineDirectory, "Shaders"));
+			foreach (FileReference curSourceFile in engineShaderFiles)
 			{
-				string SourceFileRelativeToRoot = CurSourceFile.MakeRelativeTo(Unreal.EngineDirectory);
-				if (SourceFileRelativeToRoot.EndsWith(".usf", StringComparison.Ordinal) || SourceFileRelativeToRoot.EndsWith(".ush", StringComparison.Ordinal))
+				string sourceFileRelativeToRoot = curSourceFile.MakeRelativeTo(Unreal.EngineDirectory);
+				if (sourceFileRelativeToRoot.EndsWith(".usf", StringComparison.Ordinal) || sourceFileRelativeToRoot.EndsWith(".ush", StringComparison.Ordinal))
 				{
-					AppendCleanedPathToList(CMakeEngineShaderFilesList, CMakeProjectShaderFilesList, SourceFileRelativeToRoot, CurSourceFile.FullName, GameProjectPath, UnrealRootPath, CMakeGameRootPath);
+					AppendCleanedPathToList(cmakeEngineShaderFilesList, cmakeProjectShaderFilesList, sourceFileRelativeToRoot, curSourceFile.FullName, gameProjectPath, unrealRootPath, cmakeGameRootPath);
 				}
 			}
 
 			// Add Engine/Config ini files (game are added via modules)
-			List<FileReference> EngineConfigFiles = SourceFileSearch.FindFiles(DirectoryReference.Combine(Unreal.EngineDirectory, "Config"));
-			foreach (FileReference CurSourceFile in EngineConfigFiles)
+			List<FileReference> engineConfigFiles = SourceFileSearch.FindFiles(DirectoryReference.Combine(Unreal.EngineDirectory, "Config"));
+			foreach (FileReference curSourceFile in engineConfigFiles)
 			{
-				string SourceFileRelativeToRoot = CurSourceFile.MakeRelativeTo(Unreal.EngineDirectory);
-				if (SourceFileRelativeToRoot.EndsWith(".ini", StringComparison.Ordinal))
+				string sourceFileRelativeToRoot = curSourceFile.MakeRelativeTo(Unreal.EngineDirectory);
+				if (sourceFileRelativeToRoot.EndsWith(".ini", StringComparison.Ordinal))
 				{
-					AppendCleanedPathToList(CMakeEngineConfigFilesList, CMakeProjectConfigFilesList, SourceFileRelativeToRoot, CurSourceFile.FullName, GameProjectPath, UnrealRootPath, CMakeGameRootPath);
+					AppendCleanedPathToList(cmakeEngineConfigFilesList, cmakeProjectConfigFilesList, sourceFileRelativeToRoot, curSourceFile.FullName, gameProjectPath, unrealRootPath, cmakeGameRootPath);
 				}
 			}
 
 			// Add section end to section strings;
-			CMakeEngineSourceFilesList.Append(CMakeSectionEnd);
-			CMakeEngineHeaderFilesList.Append(CMakeSectionEnd);
-			CMakeEngineCSFilesList.Append(CMakeSectionEnd);
-			CMakeEngineConfigFilesList.Append(CMakeSectionEnd);
-			CMakeEngineShaderFilesList.Append(CMakeSectionEnd);
+			cmakeEngineSourceFilesList.Append(CMakeSectionEnd);
+			cmakeEngineHeaderFilesList.Append(CMakeSectionEnd);
+			cmakeEngineCSFilesList.Append(CMakeSectionEnd);
+			cmakeEngineConfigFilesList.Append(CMakeSectionEnd);
+			cmakeEngineShaderFilesList.Append(CMakeSectionEnd);
 
-			CMakeProjectSourceFilesList.Append(CMakeSectionEnd);
-			CMakeProjectHeaderFilesList.Append(CMakeSectionEnd);
-			CMakeProjectCSFilesList.Append(CMakeSectionEnd);
-			CMakeProjectConfigFilesList.Append(CMakeSectionEnd);
-			CMakeProjectShaderFilesList.Append(CMakeSectionEnd);
+			cmakeProjectSourceFilesList.Append(CMakeSectionEnd);
+			cmakeProjectHeaderFilesList.Append(CMakeSectionEnd);
+			cmakeProjectCSFilesList.Append(CMakeSectionEnd);
+			cmakeProjectConfigFilesList.Append(CMakeSectionEnd);
+			cmakeProjectShaderFilesList.Append(CMakeSectionEnd);
 
-			IncludeDirectoriesList.Append(CMakeSectionEnd);
-			PreprocessorDefinitionsList.Append(CMakeSectionEnd);
+			includeDirectoriesList.Append(CMakeSectionEnd);
+			preprocessorDefinitionsList.Append(CMakeSectionEnd);
 
 			if (bIncludeShaderSource)
 			{
-				CMakefileContent.Append("# Optional Shader Include\n");
+				cmakefileContent.Append("# Optional Shader Include\n");
 				if (!IsProjectBuild || bIncludeEngineSource)
 				{
-					CMakefileContent.Append("include(\"" + EngineShadersFilePath + "\")\n");
-					CMakefileContent.Append("set_source_files_properties(${ENGINE_SHADER_FILES} PROPERTIES HEADER_FILE_ONLY TRUE)\n");
+					cmakefileContent.Append("include(\"" + engineShadersFilePath + "\")\n");
+					cmakefileContent.Append("set_source_files_properties(${ENGINE_SHADER_FILES} PROPERTIES HEADER_FILE_ONLY TRUE)\n");
 				}
-				CMakefileContent.Append("include(\"" + ProjectShadersFilePath + "\")\n");
-				CMakefileContent.Append("set_source_files_properties(${PROJECT_SHADER_FILES} PROPERTIES HEADER_FILE_ONLY TRUE)\n");
-				CMakefileContent.Append("source_group(\"Shader Files\" REGULAR_EXPRESSION .*.usf)\n\n");
+				cmakefileContent.Append("include(\"" + projectShadersFilePath + "\")\n");
+				cmakefileContent.Append("set_source_files_properties(${PROJECT_SHADER_FILES} PROPERTIES HEADER_FILE_ONLY TRUE)\n");
+				cmakefileContent.Append("source_group(\"Shader Files\" REGULAR_EXPRESSION .*.usf)\n\n");
 			}
 
 			if (bIncludeConfigFiles)
 			{
-				CMakefileContent.Append("# Optional Config Include\n");
+				cmakefileContent.Append("# Optional Config Include\n");
 				if (!IsProjectBuild || bIncludeEngineSource)
 				{
-					CMakefileContent.Append("include(\"" + EngineConfigsFilePath + "\")\n");
-					CMakefileContent.Append("set_source_files_properties(${ENGINE_CONFIG_FILES} PROPERTIES HEADER_FILE_ONLY TRUE)\n");
+					cmakefileContent.Append("include(\"" + engineConfigsFilePath + "\")\n");
+					cmakefileContent.Append("set_source_files_properties(${ENGINE_CONFIG_FILES} PROPERTIES HEADER_FILE_ONLY TRUE)\n");
 				}
-				CMakefileContent.Append("include(\"" + ProjectConfigsFilePath + "\")\n");
-				CMakefileContent.Append("set_source_files_properties(${PROJECT_CONFIG_FILES} PROPERTIES HEADER_FILE_ONLY TRUE)\n");
-				CMakefileContent.Append("source_group(\"Config Files\" REGULAR_EXPRESSION .*.ini)\n\n");
+				cmakefileContent.Append("include(\"" + projectConfigsFilePath + "\")\n");
+				cmakefileContent.Append("set_source_files_properties(${PROJECT_CONFIG_FILES} PROPERTIES HEADER_FILE_ONLY TRUE)\n");
+				cmakefileContent.Append("source_group(\"Config Files\" REGULAR_EXPRESSION .*.ini)\n\n");
 			}
 
-			string CMakeProjectCmdArg = "";
-			string UBTArguements = "";
+			string cmakeProjectCmdArg = "";
+			string ubtArguements = "";
 
 			if (bGeneratingGameProjectFiles)
 			{
-				UBTArguements += " -game";
+				ubtArguements += " -game";
 			}
 			// Should the builder output progress ticks
-			if (ProgressWriter.bWriteMarkup)
+			if (ProgressWriter.s_bWriteMarkup)
 			{
-				UBTArguements += " -progress";
+				ubtArguements += " -progress";
 			}
 
-			foreach (ProjectFile Project in GeneratedProjectFiles)
+			foreach (ProjectFile project in GeneratedProjectFiles)
 			{
-				foreach (ProjectTarget TargetFile in Project.ProjectTargets.OfType<ProjectTarget>())
+				foreach (ProjectTarget targetFile in project.ProjectTargets.OfType<ProjectTarget>())
 				{
-					if (TargetFile.TargetFilePath == null)
+					if (targetFile.TargetFilePath == null)
 					{
 						continue;
 					}
 
-					string TargetName = TargetFile.TargetFilePath.GetFileNameWithoutAnyExtensions();       // Remove both ".cs" and ".
+					string targetName = targetFile.TargetFilePath.GetFileNameWithoutAnyExtensions();       // Remove both ".cs" and ".
 
-					foreach (UnrealTargetConfiguration CurConfiguration in (UnrealTargetConfiguration[])Enum.GetValues(typeof(UnrealTargetConfiguration)))
+					foreach (UnrealTargetConfiguration curConfiguration in (UnrealTargetConfiguration[])Enum.GetValues(typeof(UnrealTargetConfiguration)))
 					{
-						if (CurConfiguration != UnrealTargetConfiguration.Unknown && CurConfiguration != UnrealTargetConfiguration.Development)
+						if (curConfiguration != UnrealTargetConfiguration.Unknown && curConfiguration != UnrealTargetConfiguration.Development)
 						{
-							if (InstalledPlatformInfo.IsValidConfiguration(CurConfiguration, EProjectType.Code) && !IsTargetExcluded(TargetName, BuildHostPlatform.Current.Platform, CurConfiguration))
+							if (InstalledPlatformInfo.IsValidConfiguration(curConfiguration, EProjectType.Code) && !IsTargetExcluded(targetName, BuildHostPlatform.Current.Platform, curConfiguration))
 							{
-								if (TargetName == GameProjectName || TargetName == (GameProjectName + "Editor"))
+								if (targetName == GameProjectName || targetName == (GameProjectName + "Editor"))
 								{
-									CMakeProjectCmdArg = "\"-project=" + CMakeGameProjectFile + "\"";
+									cmakeProjectCmdArg = "\"-project=" + cmakeGameProjectFile + "\"";
 								}
 
-								string ConfName = Enum.GetName(typeof(UnrealTargetConfiguration), CurConfiguration)!;
-								CMakefileContent.Append(String.Format("add_custom_target({0}-{3}-{1} {5} {0} {3} {1} {2}{4} -buildscw VERBATIM)\n", TargetName, ConfName, CMakeProjectCmdArg, HostArchitecture, UBTArguements, BuildCommand));
+								string confName = Enum.GetName(typeof(UnrealTargetConfiguration), curConfiguration)!;
+								cmakefileContent.Append(String.Format("add_custom_target({0}-{3}-{1} {5} {0} {3} {1} {2}{4} -buildscw VERBATIM)\n", targetName, confName, cmakeProjectCmdArg, hostArchitecture, ubtArguements, buildCommand));
 
 								// Add iOS and TVOS targets if valid
-								if (bIncludeIOSTargets && !IsTargetExcluded(TargetName, UnrealTargetPlatform.IOS, CurConfiguration))
+								if (bIncludeIOSTargets && !IsTargetExcluded(targetName, UnrealTargetPlatform.IOS, curConfiguration))
 								{
-									CMakefileContent.Append(String.Format("add_custom_target({0}-{3}-{1} {5} {0} {3} {1} {2}{4} VERBATIM)\n", TargetName, ConfName, CMakeProjectCmdArg, UnrealTargetPlatform.IOS, UBTArguements, BuildCommand));
+									cmakefileContent.Append(String.Format("add_custom_target({0}-{3}-{1} {5} {0} {3} {1} {2}{4} VERBATIM)\n", targetName, confName, cmakeProjectCmdArg, UnrealTargetPlatform.IOS, ubtArguements, buildCommand));
 								}
-								if (bIncludeTVOSTargets && !IsTargetExcluded(TargetName, UnrealTargetPlatform.TVOS, CurConfiguration))
+								if (bIncludeTVOSTargets && !IsTargetExcluded(targetName, UnrealTargetPlatform.TVOS, curConfiguration))
 								{
-									CMakefileContent.Append(String.Format("add_custom_target({0}-{3}-{1} {5} {0} {3} {1} {2}{4} VERBATIM)\n", TargetName, ConfName, CMakeProjectCmdArg, UnrealTargetPlatform.TVOS, UBTArguements, BuildCommand));
+									cmakefileContent.Append(String.Format("add_custom_target({0}-{3}-{1} {5} {0} {3} {1} {2}{4} VERBATIM)\n", targetName, confName, cmakeProjectCmdArg, UnrealTargetPlatform.TVOS, ubtArguements, buildCommand));
 								}
 							}
 						}
 					}
-					if (!IsTargetExcluded(TargetName, BuildHostPlatform.Current.Platform, UnrealTargetConfiguration.Development))
+					if (!IsTargetExcluded(targetName, BuildHostPlatform.Current.Platform, UnrealTargetConfiguration.Development))
 					{
-						if (TargetName == GameProjectName || TargetName == (GameProjectName + "Editor"))
+						if (targetName == GameProjectName || targetName == (GameProjectName + "Editor"))
 						{
-							CMakeProjectCmdArg = "\"-project=" + CMakeGameProjectFile + "\"";
+							cmakeProjectCmdArg = "\"-project=" + cmakeGameProjectFile + "\"";
 						}
 
-						CMakefileContent.Append(String.Format("add_custom_target({0} {4} {0} {2} Development {1}{3} -buildscw VERBATIM)\n\n", TargetName, CMakeProjectCmdArg, HostArchitecture, UBTArguements, BuildCommand));
+						cmakefileContent.Append(String.Format("add_custom_target({0} {4} {0} {2} Development {1}{3} -buildscw VERBATIM)\n\n", targetName, cmakeProjectCmdArg, hostArchitecture, ubtArguements, buildCommand));
 
 						// Add iOS and TVOS targets if valid
-						if (bIncludeIOSTargets && !IsTargetExcluded(TargetName, UnrealTargetPlatform.IOS, UnrealTargetConfiguration.Development))
+						if (bIncludeIOSTargets && !IsTargetExcluded(targetName, UnrealTargetPlatform.IOS, UnrealTargetConfiguration.Development))
 						{
-							CMakefileContent.Append(String.Format("add_custom_target({0}-{3} {5} {0} {3} {1} {2}{4} VERBATIM)\n", TargetName, UnrealTargetConfiguration.Development, CMakeProjectCmdArg, UnrealTargetPlatform.IOS, UBTArguements, BuildCommand));
+							cmakefileContent.Append(String.Format("add_custom_target({0}-{3} {5} {0} {3} {1} {2}{4} VERBATIM)\n", targetName, UnrealTargetConfiguration.Development, cmakeProjectCmdArg, UnrealTargetPlatform.IOS, ubtArguements, buildCommand));
 						}
-						if (bIncludeTVOSTargets && !IsTargetExcluded(TargetName, UnrealTargetPlatform.TVOS, UnrealTargetConfiguration.Development))
+						if (bIncludeTVOSTargets && !IsTargetExcluded(targetName, UnrealTargetPlatform.TVOS, UnrealTargetConfiguration.Development))
 						{
-							CMakefileContent.Append(String.Format("add_custom_target({0}-{3} {5} {0} {3} {1} {2}{4} VERBATIM)\n", TargetName, UnrealTargetConfiguration.Development, CMakeProjectCmdArg, UnrealTargetPlatform.TVOS, UBTArguements, BuildCommand));
+							cmakefileContent.Append(String.Format("add_custom_target({0}-{3} {5} {0} {3} {1} {2}{4} VERBATIM)\n", targetName, UnrealTargetConfiguration.Development, cmakeProjectCmdArg, UnrealTargetPlatform.TVOS, ubtArguements, buildCommand));
 						}
 					}
 				}
@@ -489,29 +489,29 @@ namespace UnrealBuildTool
 			// Create Build Template
 			if (IsProjectBuild && !bIncludeEngineSource)
 			{
-				CMakefileContent.AppendLine("add_executable(FakeTarget ${PROJECT_HEADER_FILES} ${PROJECT_SOURCE_FILES} ${PROJECT_CSHARP_FILES} ${PROJECT_SHADER_FILES} ${PROJECT_CONFIG_FILES})");
+				cmakefileContent.AppendLine("add_executable(FakeTarget ${PROJECT_HEADER_FILES} ${PROJECT_SOURCE_FILES} ${PROJECT_CSHARP_FILES} ${PROJECT_SHADER_FILES} ${PROJECT_CONFIG_FILES})");
 			}
 			else
 			{
-				CMakefileContent.AppendLine("add_executable(FakeTarget ${ENGINE_HEADER_FILES} ${ENGINE_SOURCE_FILES} ${ENGINE_CSHARP_FILES} ${ENGINE_SHADER_FILES} ${ENGINE_CONFIG_FILES} ${PROJECT_HEADER_FILES} ${PROJECT_SOURCE_FILES} ${PROJECT_CSHARP_FILES} ${PROJECT_SHADER_FILES} ${PROJECT_CONFIG_FILES})");
+				cmakefileContent.AppendLine("add_executable(FakeTarget ${ENGINE_HEADER_FILES} ${ENGINE_SOURCE_FILES} ${ENGINE_CSHARP_FILES} ${ENGINE_SHADER_FILES} ${ENGINE_CONFIG_FILES} ${PROJECT_HEADER_FILES} ${PROJECT_SOURCE_FILES} ${PROJECT_CSHARP_FILES} ${PROJECT_SHADER_FILES} ${PROJECT_CONFIG_FILES})");
 			}
 
-			string FullFileName = Path.Combine(PrimaryProjectPath.FullName, ProjectFileName);
+			string fullFileName = Path.Combine(PrimaryProjectPath.FullName, ProjectFileName);
 
 			// Write out CMake files
-			bool bWriteMakeList = WriteFileIfChanged(FullFileName, CMakefileContent.ToString(), Logger);
-			bool bWriteEngineHeaders = WriteFileIfChanged(EngineHeadersFilePath, CMakeEngineHeaderFilesList.ToString(), Logger);
-			bool bWriteProjectHeaders = WriteFileIfChanged(ProjectHeadersFilePath, CMakeProjectHeaderFilesList.ToString(), Logger);
-			bool bWriteEngineSources = WriteFileIfChanged(EngineSourcesFilePath, CMakeEngineSourceFilesList.ToString(), Logger);
-			bool bWriteProjectSources = WriteFileIfChanged(ProjectSourcesFilePath, CMakeProjectSourceFilesList.ToString(), Logger);
-			bool bWriteIncludes = WriteFileIfChanged(IncludeFilePath, IncludeDirectoriesList.ToString(), Logger);
-			bool bWriteDefinitions = WriteFileIfChanged(DefinitionsFilePath, PreprocessorDefinitionsList.ToString(), Logger);
-			bool bWriteEngineConfigs = WriteFileIfChanged(EngineConfigsFilePath, CMakeEngineConfigFilesList.ToString(), Logger);
-			bool bWriteProjectConfigs = WriteFileIfChanged(ProjectConfigsFilePath, CMakeProjectConfigFilesList.ToString(), Logger);
-			bool bWriteEngineShaders = WriteFileIfChanged(EngineShadersFilePath, CMakeEngineShaderFilesList.ToString(), Logger);
-			bool bWriteProjectShaders = WriteFileIfChanged(ProjectShadersFilePath, CMakeProjectShaderFilesList.ToString(), Logger);
-			bool bWriteEngineCS = WriteFileIfChanged(EngineCSFilePath, CMakeEngineCSFilesList.ToString(), Logger);
-			bool bWriteProjectCS = WriteFileIfChanged(ProjectCSFilePath, CMakeProjectCSFilesList.ToString(), Logger);
+			bool bWriteMakeList = WriteFileIfChanged(fullFileName, cmakefileContent.ToString(), logger);
+			bool bWriteEngineHeaders = WriteFileIfChanged(engineHeadersFilePath, cmakeEngineHeaderFilesList.ToString(), logger);
+			bool bWriteProjectHeaders = WriteFileIfChanged(projectHeadersFilePath, cmakeProjectHeaderFilesList.ToString(), logger);
+			bool bWriteEngineSources = WriteFileIfChanged(engineSourcesFilePath, cmakeEngineSourceFilesList.ToString(), logger);
+			bool bWriteProjectSources = WriteFileIfChanged(projectSourcesFilePath, cmakeProjectSourceFilesList.ToString(), logger);
+			bool bWriteIncludes = WriteFileIfChanged(includeFilePath, includeDirectoriesList.ToString(), logger);
+			bool bWriteDefinitions = WriteFileIfChanged(definitionsFilePath, preprocessorDefinitionsList.ToString(), logger);
+			bool bWriteEngineConfigs = WriteFileIfChanged(engineConfigsFilePath, cmakeEngineConfigFilesList.ToString(), logger);
+			bool bWriteProjectConfigs = WriteFileIfChanged(projectConfigsFilePath, cmakeProjectConfigFilesList.ToString(), logger);
+			bool bWriteEngineShaders = WriteFileIfChanged(engineShadersFilePath, cmakeEngineShaderFilesList.ToString(), logger);
+			bool bWriteProjectShaders = WriteFileIfChanged(projectShadersFilePath, cmakeProjectShaderFilesList.ToString(), logger);
+			bool bWriteEngineCS = WriteFileIfChanged(engineCSFilePath, cmakeEngineCSFilesList.ToString(), logger);
+			bool bWriteProjectCS = WriteFileIfChanged(projectCSFilePath, cmakeProjectCSFilesList.ToString(), logger);
 
 			// Return success flag if all files were written out successfully
 			return bWriteMakeList &&
@@ -523,19 +523,19 @@ namespace UnrealBuildTool
 					bWriteIncludes && bWriteDefinitions;
 		}
 
-		private static bool IsPathExcludedOnPlatform(string SourceFileRelativeToRoot)
+		private static bool IsPathExcludedOnPlatform(string sourceFileRelativeToRoot)
 		{
 			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux)
 			{
-				return IsPathExcludedOnLinux(SourceFileRelativeToRoot);
+				return IsPathExcludedOnLinux(sourceFileRelativeToRoot);
 			}
 			else if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac)
 			{
-				return IsPathExcludedOnMac(SourceFileRelativeToRoot);
+				return IsPathExcludedOnMac(sourceFileRelativeToRoot);
 			}
 			else if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
 			{
-				return IsPathExcludedOnWindows(SourceFileRelativeToRoot);
+				return IsPathExcludedOnWindows(sourceFileRelativeToRoot);
 			}
 			else
 			{
@@ -543,39 +543,39 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private static bool IsPathExcludedOnLinux(string SourceFileRelativeToRoot)
+		private static bool IsPathExcludedOnLinux(string sourceFileRelativeToRoot)
 		{
 			// minimal filtering as it is helpful to be able to look up symbols from other platforms
-			return SourceFileRelativeToRoot.Contains("Source/ThirdParty/", StringComparison.Ordinal);
+			return sourceFileRelativeToRoot.Contains("Source/ThirdParty/", StringComparison.Ordinal);
 		}
 
-		private static bool IsPathExcludedOnMac(string SourceFileRelativeToRoot)
+		private static bool IsPathExcludedOnMac(string sourceFileRelativeToRoot)
 		{
-			return SourceFileRelativeToRoot.Contains("Source/ThirdParty/", StringComparison.Ordinal) ||
-				SourceFileRelativeToRoot.Contains("/Windows/", StringComparison.Ordinal) ||
-				SourceFileRelativeToRoot.Contains("/Linux/", StringComparison.Ordinal) ||
-				SourceFileRelativeToRoot.Contains("/VisualStudioSourceCodeAccess/", StringComparison.Ordinal) ||
-				SourceFileRelativeToRoot.Contains("/WmfMedia/", StringComparison.Ordinal) ||
-				SourceFileRelativeToRoot.Contains("/WindowsDeviceProfileSelector/", StringComparison.Ordinal) ||
-				SourceFileRelativeToRoot.Contains("/WindowsMoviePlayer/", StringComparison.Ordinal) ||
-				SourceFileRelativeToRoot.Contains("/WinRT/", StringComparison.Ordinal);
+			return sourceFileRelativeToRoot.Contains("Source/ThirdParty/", StringComparison.Ordinal) ||
+				sourceFileRelativeToRoot.Contains("/Windows/", StringComparison.Ordinal) ||
+				sourceFileRelativeToRoot.Contains("/Linux/", StringComparison.Ordinal) ||
+				sourceFileRelativeToRoot.Contains("/VisualStudioSourceCodeAccess/", StringComparison.Ordinal) ||
+				sourceFileRelativeToRoot.Contains("/WmfMedia/", StringComparison.Ordinal) ||
+				sourceFileRelativeToRoot.Contains("/WindowsDeviceProfileSelector/", StringComparison.Ordinal) ||
+				sourceFileRelativeToRoot.Contains("/WindowsMoviePlayer/", StringComparison.Ordinal) ||
+				sourceFileRelativeToRoot.Contains("/WinRT/", StringComparison.Ordinal);
 		}
 
-		private static bool IsPathExcludedOnWindows(string SourceFileRelativeToRoot)
+		private static bool IsPathExcludedOnWindows(string sourceFileRelativeToRoot)
 		{
 			// minimal filtering as it is helpful to be able to look up symbols from other platforms
-			return SourceFileRelativeToRoot.Contains("Source\\ThirdParty\\", StringComparison.Ordinal);
+			return sourceFileRelativeToRoot.Contains("Source\\ThirdParty\\", StringComparison.Ordinal);
 		}
 
-		private bool IsTargetExcluded(string TargetName, UnrealTargetPlatform TargetPlatform, UnrealTargetConfiguration TargetConfig)
+		private bool IsTargetExcluded(string targetName, UnrealTargetPlatform targetPlatform, UnrealTargetConfiguration targetConfig)
 		{
-			if (TargetPlatform == UnrealTargetPlatform.IOS || TargetPlatform == UnrealTargetPlatform.TVOS)
+			if (targetPlatform == UnrealTargetPlatform.IOS || targetPlatform == UnrealTargetPlatform.TVOS)
 			{
 				if (
 					(
-						TargetName.StartsWith("UnrealGame", StringComparison.Ordinal) ||
-						(IsProjectBuild && TargetName.StartsWith(GameProjectName!, StringComparison.Ordinal)) || TargetName.StartsWith("QAGame", StringComparison.Ordinal)
-					) && !TargetName.StartsWith("QAGameEditor", StringComparison.Ordinal))
+						targetName.StartsWith("UnrealGame", StringComparison.Ordinal) ||
+						(IsProjectBuild && targetName.StartsWith(GameProjectName!, StringComparison.Ordinal)) || targetName.StartsWith("QAGame", StringComparison.Ordinal)
+					) && !targetName.StartsWith("QAGameEditor", StringComparison.Ordinal))
 				{
 					return false;
 				}
@@ -586,19 +586,19 @@ namespace UnrealBuildTool
 			{
 				// Editor or game builds get all target configs
 				// The game project editor or game get all configs
-				if ((TargetName.StartsWith("UnrealEditor", StringComparison.Ordinal) && !TargetName.StartsWith("UnrealEditorServices", StringComparison.Ordinal)) ||
-					TargetName.StartsWith("UnrealGame", StringComparison.Ordinal) ||
-					(IsProjectBuild && TargetName.StartsWith(GameProjectName!, StringComparison.Ordinal)))
+				if ((targetName.StartsWith("UnrealEditor", StringComparison.Ordinal) && !targetName.StartsWith("UnrealEditorServices", StringComparison.Ordinal)) ||
+					targetName.StartsWith("UnrealGame", StringComparison.Ordinal) ||
+					(IsProjectBuild && targetName.StartsWith(GameProjectName!, StringComparison.Ordinal)))
 				{
 					return false;
 				}
 				// SCW & CRC are minimally included as just development builds
-				else if (TargetConfig == UnrealTargetConfiguration.Development &&
-					(TargetName.StartsWith("ShaderCompileWorker", StringComparison.Ordinal) || TargetName.StartsWith("CrashReportClient", StringComparison.Ordinal)))
+				else if (targetConfig == UnrealTargetConfiguration.Development &&
+					(targetName.StartsWith("ShaderCompileWorker", StringComparison.Ordinal) || targetName.StartsWith("CrashReportClient", StringComparison.Ordinal)))
 				{
 					return false;
 				}
-				else if ((TargetName.StartsWith("QAGameEditor", StringComparison.Ordinal) && !TargetName.StartsWith("QAGameEditorServices", StringComparison.Ordinal)) || TargetName.StartsWith("QAGame", StringComparison.Ordinal))
+				else if ((targetName.StartsWith("QAGameEditor", StringComparison.Ordinal) && !targetName.StartsWith("QAGameEditorServices", StringComparison.Ordinal)) || targetName.StartsWith("QAGame", StringComparison.Ordinal))
 				{
 					return false;
 				}
@@ -608,28 +608,28 @@ namespace UnrealBuildTool
 		}
 
 		/// Adds the include directory to the list, after converting it to relative to Unreal root
-		private static string GetIncludeDirectory(string IncludeDir, string ProjectDir)
+		private static string GetIncludeDirectory(string includeDir, string projectDir)
 		{
-			string FullProjectPath = Path.GetFullPath(PrimaryProjectPath.FullName);
-			string FullPath;
+			string fullProjectPath = Path.GetFullPath(PrimaryProjectPath.FullName);
+			string fullPath;
 			// Check for paths outside of both the engine and the project
-			if (Path.IsPathRooted(IncludeDir) &&
-				!IncludeDir.StartsWith(FullProjectPath, StringComparison.Ordinal) &&
-				!IncludeDir.StartsWith(Unreal.RootDirectory.FullName, StringComparison.Ordinal))
+			if (Path.IsPathRooted(includeDir) &&
+				!includeDir.StartsWith(fullProjectPath, StringComparison.Ordinal) &&
+				!includeDir.StartsWith(Unreal.RootDirectory.FullName, StringComparison.Ordinal))
 			{
 				// Full path to a folder outside of project
-				FullPath = IncludeDir;
+				fullPath = includeDir;
 			}
 			else
 			{
-				FullPath = Path.GetFullPath(Path.Combine(ProjectDir, IncludeDir));
-				if (!FullPath.StartsWith(Unreal.RootDirectory.FullName, StringComparison.Ordinal))
+				fullPath = Path.GetFullPath(Path.Combine(projectDir, includeDir));
+				if (!fullPath.StartsWith(Unreal.RootDirectory.FullName, StringComparison.Ordinal))
 				{
-					FullPath = Utils.MakePathRelativeTo(FullPath, FullProjectPath);
+					fullPath = Utils.MakePathRelativeTo(fullPath, fullProjectPath);
 				}
-				FullPath = FullPath.TrimEnd('/');
+				fullPath = fullPath.TrimEnd('/');
 			}
-			return FullPath;
+			return fullPath;
 		}
 
 		#region ProjectFileGenerator implementation
@@ -658,9 +658,9 @@ namespace UnrealBuildTool
 		{
 			base.ConfigureProjectFileGeneration(Arguments, ref IncludeAllPlatforms, Logger);
 			// Check for minimal build targets to speed up cmake processing
-			foreach (string CurArgument in Arguments)
+			foreach (string curArgument in Arguments)
 			{
-				switch (CurArgument.ToUpperInvariant())
+				switch (curArgument.ToUpperInvariant())
 				{
 					case "-CMAKEMINIMALTARGETS":
 						// To speed things up
@@ -689,84 +689,84 @@ namespace UnrealBuildTool
 		public override void CleanProjectFiles(DirectoryReference InPrimaryProjectDirectory, string InPrimaryProjectName, DirectoryReference InIntermediateProjectFilesDirectory, ILogger Logger)
 		{
 			// Remove Project File
-			FileReference PrimaryProjectFile = FileReference.Combine(InPrimaryProjectDirectory, ProjectFileName);
-			if (FileReference.Exists(PrimaryProjectFile))
+			FileReference primaryProjectFile = FileReference.Combine(InPrimaryProjectDirectory, ProjectFileName);
+			if (FileReference.Exists(primaryProjectFile))
 			{
-				FileReference.Delete(PrimaryProjectFile);
+				FileReference.Delete(primaryProjectFile);
 			}
 
 			// Remove Headers Files
-			FileReference EngineHeadersFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeEngineHeadersFileName);
-			if (FileReference.Exists(EngineHeadersFile))
+			FileReference engineHeadersFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeEngineHeadersFileName);
+			if (FileReference.Exists(engineHeadersFile))
 			{
-				FileReference.Delete(EngineHeadersFile);
+				FileReference.Delete(engineHeadersFile);
 			}
-			FileReference ProjectHeadersFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeProjectHeadersFileName);
-			if (FileReference.Exists(ProjectHeadersFile))
+			FileReference projectHeadersFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeProjectHeadersFileName);
+			if (FileReference.Exists(projectHeadersFile))
 			{
-				FileReference.Delete(ProjectHeadersFile);
+				FileReference.Delete(projectHeadersFile);
 			}
 
 			// Remove Sources Files
-			FileReference EngineSourcesFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeEngineSourcesFileName);
-			if (FileReference.Exists(EngineSourcesFile))
+			FileReference engineSourcesFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeEngineSourcesFileName);
+			if (FileReference.Exists(engineSourcesFile))
 			{
-				FileReference.Delete(EngineSourcesFile);
+				FileReference.Delete(engineSourcesFile);
 			}
-			FileReference ProjectSourcesFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeProjectSourcesFileName);
-			if (FileReference.Exists(ProjectSourcesFile))
+			FileReference projectSourcesFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeProjectSourcesFileName);
+			if (FileReference.Exists(projectSourcesFile))
 			{
-				FileReference.Delete(ProjectSourcesFile);
+				FileReference.Delete(projectSourcesFile);
 			}
 
 			// Remove Includes File
-			FileReference IncludeFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeIncludesFileName);
-			if (FileReference.Exists(IncludeFile))
+			FileReference includeFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeIncludesFileName);
+			if (FileReference.Exists(includeFile))
 			{
-				FileReference.Delete(IncludeFile);
+				FileReference.Delete(includeFile);
 			}
 
 			// Remove CSharp Files
-			FileReference EngineCSFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeEngineCSFileName);
-			if (FileReference.Exists(EngineCSFile))
+			FileReference engineCSFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeEngineCSFileName);
+			if (FileReference.Exists(engineCSFile))
 			{
-				FileReference.Delete(EngineCSFile);
+				FileReference.Delete(engineCSFile);
 			}
-			FileReference ProjectCSFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeProjectCSFileName);
-			if (FileReference.Exists(ProjectCSFile))
+			FileReference projectCSFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeProjectCSFileName);
+			if (FileReference.Exists(projectCSFile))
 			{
-				FileReference.Delete(ProjectCSFile);
-			}
-
-			// Remove Config Files
-			FileReference EngineConfigFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeEngineConfigsFileName);
-			if (FileReference.Exists(EngineConfigFile))
-			{
-				FileReference.Delete(EngineConfigFile);
-			}
-			FileReference ProjectConfigsFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeProjectConfigsFileName);
-			if (FileReference.Exists(ProjectConfigsFile))
-			{
-				FileReference.Delete(ProjectConfigsFile);
+				FileReference.Delete(projectCSFile);
 			}
 
 			// Remove Config Files
-			FileReference EngineShadersFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeEngineShadersFileName);
-			if (FileReference.Exists(EngineShadersFile))
+			FileReference engineConfigFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeEngineConfigsFileName);
+			if (FileReference.Exists(engineConfigFile))
 			{
-				FileReference.Delete(EngineShadersFile);
+				FileReference.Delete(engineConfigFile);
 			}
-			FileReference ProjectShadersFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeProjectShadersFileName);
-			if (FileReference.Exists(ProjectShadersFile))
+			FileReference projectConfigsFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeProjectConfigsFileName);
+			if (FileReference.Exists(projectConfigsFile))
 			{
-				FileReference.Delete(ProjectShadersFile);
+				FileReference.Delete(projectConfigsFile);
+			}
+
+			// Remove Config Files
+			FileReference engineShadersFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeEngineShadersFileName);
+			if (FileReference.Exists(engineShadersFile))
+			{
+				FileReference.Delete(engineShadersFile);
+			}
+			FileReference projectShadersFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeProjectShadersFileName);
+			if (FileReference.Exists(projectShadersFile))
+			{
+				FileReference.Delete(projectShadersFile);
 			}
 
 			// Remove Definitions File
-			FileReference DefinitionsFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeDefinitionsFileName);
-			if (FileReference.Exists(DefinitionsFile))
+			FileReference definitionsFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeDefinitionsFileName);
+			if (FileReference.Exists(definitionsFile))
 			{
-				FileReference.Delete(DefinitionsFile);
+				FileReference.Delete(definitionsFile);
 			}
 		}
 
