@@ -3571,7 +3571,12 @@ void UNiagaraDataInterfaceStaticMesh::BindSourceDelegates()
 {
 	if (AActor* Source = SoftSourceActor.Get())
 	{
-		Source->OnEndPlay.AddDynamic(this, &UNiagaraDataInterfaceStaticMesh::OnSourceEndPlay);
+		// Only game worlds reach EndPlay, and they are never saved, so the serialized binding can never leak into a cooked package
+		UWorld* SourceWorld = Source->GetWorld();
+		if (SourceWorld && SourceWorld->IsGameWorld())
+		{
+			Source->OnEndPlay.AddDynamic(this, &UNiagaraDataInterfaceStaticMesh::OnSourceEndPlay);
+		}
 	}
 	else if (SourceComponent.IsValid())
 	{
