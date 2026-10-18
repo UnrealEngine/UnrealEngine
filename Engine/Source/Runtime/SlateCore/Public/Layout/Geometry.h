@@ -23,6 +23,7 @@
 
 class FArrangedWidget;
 class FLayoutGeometry;
+struct FPaintGeometry;
 class SWidget;
 template <typename T> struct TIsPODType;
 
@@ -312,10 +313,7 @@ public:
 	 * 
 	 * @return	The new paint geometry.
 	 */
-	FORCEINLINE_DEBUGGABLE FPaintGeometry ToPaintGeometry() const
-	{
-		return FPaintGeometry(GetAccumulatedLayoutTransform(), GetAccumulatedRenderTransform(), FVector2f(Size), bHasRenderTransform);
-	}
+	SLATECORE_API FPaintGeometry ToPaintGeometry() const;
 
 	/**
 	 * Create a paint geometry relative to this one with a given local space size and layout transform.
@@ -326,11 +324,7 @@ public:
 	 *
 	 * @return					The new paint geometry derived from this one.
 	 */
-	FORCEINLINE_DEBUGGABLE FPaintGeometry ToPaintGeometry(const UE::Slate::FDeprecateVector2DParameter& InLocalSize, const FSlateLayoutTransform& InLayoutTransform) const
-	{
-		FSlateLayoutTransform NewAccumulatedLayoutTransform = Concatenate(InLayoutTransform, GetAccumulatedLayoutTransform());
-		return FPaintGeometry(NewAccumulatedLayoutTransform, Concatenate(InLayoutTransform, GetAccumulatedRenderTransform()), UE::Slate::CastToVector2f(InLocalSize), bHasRenderTransform);
-	}
+	SLATECORE_API FPaintGeometry ToPaintGeometry(const UE::Slate::FDeprecateVector2DParameter& InLocalSize, const FSlateLayoutTransform& InLayoutTransform) const;
 
 	/**
 	 * Create a paint geometry relative to this one with a given local space size and layout transform.
@@ -341,10 +335,7 @@ public:
 	 *
 	 * @return					The new paint geometry derived from this one.
 	 */
-	FORCEINLINE_DEBUGGABLE FPaintGeometry ToPaintGeometry(const UE::Slate::FDeprecateVector2DParameter& InLocalSize, const FSlateLayoutTransform& InLayoutTransform, const FSlateRenderTransform& RenderTransform, const UE::Slate::FDeprecateVector2DParameter& RenderTransformPivot = FVector2f(0.5f, 0.5f)) const
-	{
-		return MakeChild(InLocalSize, InLayoutTransform, RenderTransform, RenderTransformPivot).ToPaintGeometry();
-	}
+	SLATECORE_API FPaintGeometry ToPaintGeometry(const UE::Slate::FDeprecateVector2DParameter& InLocalSize, const FSlateLayoutTransform& InLayoutTransform, const FSlateRenderTransform& RenderTransform, const UE::Slate::FDeprecateVector2DParameter& RenderTransformPivot = FVector2f(0.5f, 0.5f)) const;
 
 	/**
 	 * Create a paint geometry with the same size as this geometry with a given layout transform.
@@ -354,10 +345,7 @@ public:
 	 * 
 	 * @return					The new paint geometry derived from this one.
 	 */
-	FORCEINLINE_DEBUGGABLE FPaintGeometry ToPaintGeometry(const FSlateLayoutTransform& LayoutTransform) const
-	{
-		return ToPaintGeometry(FVector2f(Size), LayoutTransform);
-	}
+	SLATECORE_API FPaintGeometry ToPaintGeometry(const FSlateLayoutTransform& LayoutTransform) const;
 
 #if UE_ENABLE_SLATE_VECTOR_DEPRECATION_MECHANISMS
 
@@ -373,12 +361,7 @@ public:
 	 * @return				The new paint geometry derived from this one.
 	 */
 	UE_DEPRECATED(5.2, "Use FPaintGeometry ToPaintGeometry(const FVector2f& InLocalSize, const FSlateLayoutTransform& InLayoutTransform) instead.")
-	FORCEINLINE_DEBUGGABLE FPaintGeometry ToPaintGeometry(const UE::Slate::FDeprecateVector2DParameter& InLocalOffset, const UE::Slate::FDeprecateVector2DParameter& InLocalSize, float InLocalScale = 1.0f) const
-	{
-		// Since ChildOffset is given as a LocalSpaceOffset, we MUST convert this offset into the space of the parent to construct a valid layout transform.
-		// The extra TransformPoint below does this by converting the local offset to an offset in parent space.
-		return ToPaintGeometry(InLocalSize, FSlateLayoutTransform(InLocalScale, TransformPoint(InLocalScale, UE::Slate::CastToVector2f(InLocalOffset))));
-	}
+	SLATECORE_API FPaintGeometry ToPaintGeometry(const UE::Slate::FDeprecateVector2DParameter& InLocalOffset, const UE::Slate::FDeprecateVector2DParameter& InLocalSize, float InLocalScale = 1.0f) const;
 
 #endif
 
@@ -391,10 +374,7 @@ public:
 	 * 
 	 * @return				The new paint geometry derived from this one.
 	 */
-	inline FPaintGeometry ToOffsetPaintGeometry(const UE::Slate::FDeprecateVector2DParameter& LocalOffset) const
-	{
-		return ToPaintGeometry(FSlateLayoutTransform(UE::Slate::CastToVector2f(LocalOffset)));
-	}
+	SLATECORE_API FPaintGeometry ToOffsetPaintGeometry(const UE::Slate::FDeprecateVector2DParameter& LocalOffset) const;
 
 	/**
 	 * Create a paint geometry relative to this one that whose local space is "inflated" by the specified amount in each direction.
@@ -404,14 +384,7 @@ public:
 	 * 
 	 * @return				The new paint geometry derived from this one.
 	 */
-	inline FPaintGeometry ToInflatedPaintGeometry(const UE::Slate::FDeprecateVector2DParameter& InflateAmount) const
-	{
-		FVector2f InflateAmount2f = UE::Slate::CastToVector2f(InflateAmount);
-		// This essentially adds (or subtracts) a border around the widget. We scale the size then offset by the border amount.
-		// Note this is not scaling child widgets, so the scale is not changing.
-		FVector2f NewSize = FVector2f(Size) + InflateAmount2f* 2;
-		return ToPaintGeometry(NewSize, FSlateLayoutTransform(-InflateAmount2f));
-	}
+	SLATECORE_API FPaintGeometry ToInflatedPaintGeometry(const UE::Slate::FDeprecateVector2DParameter& InflateAmount) const;
 
 	/** 
 	 * Absolute coordinates could be either desktop or window space depending on what space the root of the widget hierarchy is in.

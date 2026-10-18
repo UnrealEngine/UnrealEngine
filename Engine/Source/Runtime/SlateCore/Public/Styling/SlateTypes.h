@@ -15,6 +15,7 @@
 #include "Styling/SlateBrush.h"
 #include "Styling/SlateWidgetStyle.h"
 #include "Types/SlateVector2.h"
+#include "Styling/CheckBoxState.h"
 
 #include "SlateTypes.generated.h"
 
@@ -58,18 +59,6 @@ namespace ESlateCheckBoxType
 		ToggleButton,
 	};
 }
-
-/** Current state of the check box */
-UENUM(BlueprintType)
-enum class ECheckBoxState : uint8
-{
-	/** Unchecked */
-	Unchecked,
-	/** Checked */
-	Checked,
-	/** Neither checked nor unchecked */
-	Undetermined
-};
 
 /**
  * The different methods that can be used to determine what happens to text when it is longer than its allowed length
