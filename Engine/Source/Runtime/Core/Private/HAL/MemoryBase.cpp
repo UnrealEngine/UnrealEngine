@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HAL/MemoryBase.h"
+#include "Misc/OutputDevice.h"
 #include "Stats/Stats.h"
 #include "HAL/MemoryMisc.h"
 
@@ -124,4 +125,9 @@ void* FMalloc::TryMallocZeroed(SIZE_T Count, uint32 Alignment)
 	}
 
 	return Memory;
+}
+
+void FMalloc::DumpAllocatorStats( class FOutputDevice& Ar )
+{
+	Ar.Logf( TEXT("Allocator Stats for %s: (not implemented)" ), GetDescriptiveName() );
 }

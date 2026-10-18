@@ -12,6 +12,7 @@
 
 class UWorld;
 template <typename T> class TAtomic;
+class FOutputDevice;
 
 #ifndef UPDATE_MALLOC_STATS
 	#define UPDATE_MALLOC_STATS 1
@@ -253,10 +254,7 @@ public:
 	CORE_API virtual void GetAllocatorStats( FGenericMemoryStats& out_Stats );
 
 	/** Dumps current allocator stats to the log. */
-	virtual void DumpAllocatorStats( class FOutputDevice& Ar )
-	{
-		Ar.Logf( TEXT("Allocator Stats for %s: (not implemented)" ), GetDescriptiveName() );
-	}
+	CORE_API virtual void DumpAllocatorStats( class FOutputDevice& Ar );
 
 	/**
 	 * Returns if the allocator is guaranteed to be thread-safe and therefore
