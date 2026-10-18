@@ -7,7 +7,9 @@
 #include "IRivermaxCoreModule.h"
 #include "IRivermaxManager.h"
 #include "IRivermaxOutputStream.h"
+#include "Misc/ScopeRWLock.h"
 #include "RenderGraphUtils.h"
+#include "RenderingThread.h"
 #include "RivermaxMediaLog.h"
 #include "RivermaxMediaOutput.h"
 #include "RivermaxMediaUtils.h"
@@ -102,16 +104,37 @@ void URivermaxMediaCapture::GetLastPresentedFrameInformation(UE::RivermaxCore::F
 	}
 }
 
+void URivermaxMediaCapture::BeginDestroy()
+{
+	// GC skips the UObject-bound state delegate on unreachable objects, so release waiters before the base stop flushes.
+	ReleaseTeardownWaiters();
+
+	Super::BeginDestroy();
+}
+
 void URivermaxMediaCapture::WaitForGPU(FRHITexture* InRHITexture)
 {
 	if (bIsActive && ShouldCaptureRHIResource())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(URivermaxMediaCapture::GPUDirect_WaitForGPU);
+		bool bIsFenceSignalled = true;
 		while (!ShaderCompletedRenderingFence->Poll())
 		{
+			// Once stopping, the fence pass stops writing, so this frame's signal may never come.
+			if (StoppingCaptureFlag && StoppingCaptureFlag->load(std::memory_order_acquire))
+			{
+				bIsFenceSignalled = false;
+				break;
+			}
+
 			FPlatformProcess::YieldThread();
 		}
-		ShaderCompletedRenderingFence->Clear();
+
+		// Clear only a signalled fence: an unsignalled one may still have its write in flight on the RHI thread.
+		if (bIsFenceSignalled)
+		{
+			ShaderCompletedRenderingFence->Clear();
+		}
 		GPUWaitCompleteEvent->Trigger();
 	}
 }
@@ -150,6 +173,14 @@ void URivermaxMediaCapture::StopCaptureImpl(bool bAllowPendingFrameToBeProcess)
 {
 	bIsActive = false;
 
+	// Usually done on the state change already; repeated for paths without one, such as Initialize() failing.
+	ReleaseTeardownWaiters();
+
+	// Queued render/RHI work uses Streams and the frame allocator, so drain it before destroying them.
+	FlushRenderingCommands();
+
+	// The framework doesn't wait for SyncThread readbacks before this, and they can still be pushing to Streams.
+	FWriteScopeLock StreamsWriteLock(StreamsLock);
 	for (TUniquePtr<UE::RivermaxCore::IRivermaxOutputStream>& Stream : Streams)
 	{
 		if (Stream.IsValid())
@@ -162,13 +193,7 @@ void URivermaxMediaCapture::StopCaptureImpl(bool bAllowPendingFrameToBeProcess)
 
 bool URivermaxMediaCapture::ShouldCaptureRHIResource() const
 {
-	using namespace UE::RivermaxCore;
-	if (Streams[ERivermaxStreamType::ST2110_20].IsValid())
-	{
-		return Streams[ERivermaxStreamType::ST2110_20]->IsGPUDirectSupported();
-	}
-
-	return false;
+	return bIsGPUDirectCapture;
 }
 
 bool URivermaxMediaCapture::HasFinishedProcessing() const
@@ -221,6 +246,8 @@ bool URivermaxMediaCapture::Initialize(const UE::RivermaxCore::FRivermaxOutputOp
 		}
 	}
 
+	// Not cleared on stop: in-flight frames must keep taking the path they were captured for.
+	bIsGPUDirectCapture = bStreamsInitialized && Streams[ERivermaxStreamType::ST2110_20].IsValid() && Streams[ERivermaxStreamType::ST2110_20]->IsGPUDirectSupported();
 	bIsActive = bStreamsInitialized;
 
 	// All streams should be initialized. If at least one fails - stop.
@@ -232,6 +259,7 @@ bool URivermaxMediaCapture::Initialize(const UE::RivermaxCore::FRivermaxOutputOp
 	
 
 	ShaderCompletedRenderingFence = RHICreateGPUFence(TEXT("RmaxRenderingCompleteFence"));
+	StoppingCaptureFlag = MakeShared<std::atomic<bool>, ESPMode::ThreadSafe>(false);
 	GPUWaitCompleteEvent = MakeShareable(FPlatformProcess::GetSynchEventFromPool(true /*bIsManualReset*/), [](FEvent* EventToDelete)
 		{
 			FPlatformProcess::ReturnSynchEventToPool(EventToDelete);
@@ -241,7 +269,46 @@ bool URivermaxMediaCapture::Initialize(const UE::RivermaxCore::FRivermaxOutputOp
 	// Since nothing has been completed yet, this needs to be triggered.
 	GPUWaitCompleteEvent->Trigger();
 
+	// RemoveAll first: RestartCapture() comes back through here without destroying the capture object.
+	OnStateChangedNative.RemoveAll(this);
+	OnStateChangedNative.AddUObject(this, &URivermaxMediaCapture::ReleaseGPUWaitOnStateChanged);
+
 	return bIsActive;
+}
+
+void URivermaxMediaCapture::ReleaseGPUWaitOnStateChanged()
+{
+	// Allow-list: only these end frame production before flushing; the other states still need the fence throttle.
+	const EMediaCaptureState CurrentState = GetState();
+	if (CurrentState != EMediaCaptureState::Stopped && CurrentState != EMediaCaptureState::Preparing && CurrentState != EMediaCaptureState::Error)
+	{
+		return;
+	}
+
+	ReleaseTeardownWaiters();
+}
+
+void URivermaxMediaCapture::ReleaseTeardownWaiters()
+{
+	// Queued RHI work can be parked in ReserveFrame() (BlockOnReservation), and no pushed frame will free it now.
+	for (TUniquePtr<UE::RivermaxCore::IRivermaxOutputStream>& Stream : Streams)
+	{
+		if (Stream.IsValid())
+		{
+			Stream->RequestStop();
+		}
+	}
+
+	// Stop the streams before publishing the flag: WaitForGPU() exits on it without a completed fence.
+	if (StoppingCaptureFlag)
+	{
+		StoppingCaptureFlag->store(true, std::memory_order_release);
+	}
+
+	if (GPUWaitCompleteEvent)
+	{
+		GPUWaitCompleteEvent->Trigger();
+	}
 }
 
 bool URivermaxMediaCapture::ConfigureCapture() const
@@ -333,6 +400,13 @@ void URivermaxMediaCapture::AddFrameReservationPass(FRDGBuilder& GraphBuilder)
 void URivermaxMediaCapture::OnFrameCapturedInternal_AnyThread(const FCaptureBaseData& InBaseData, TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData, void* InBuffer, int32 Width, int32 Height, int32 BytesPerRow)
 {
 	using namespace UE::RivermaxCore;
+
+	FReadScopeLock StreamsReadLock(StreamsLock);
+	if (!bIsActive)
+	{
+		return;
+	}
+
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FRivermaxTracingUtils::RmaxOutMediaCapturePipeTraceEvents[InBaseData.SourceFrameNumberRenderThread % 10]);
 
 	TSharedPtr<FRivermaxOutputInfoVideo> NewFrameVideo = MakeShared<FRivermaxOutputInfoVideo>();
@@ -364,6 +438,13 @@ void URivermaxMediaCapture::OnFrameCapturedInternal_AnyThread(const FCaptureBase
 void URivermaxMediaCapture::OnRHIResourceCapturedInternal_AnyThread(const FCaptureBaseData& InBaseData, TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData, FBufferRHIRef InBuffer)
 {
 	using namespace UE::RivermaxCore;
+
+	FReadScopeLock StreamsReadLock(StreamsLock);
+	if (!bIsActive)
+	{
+		return;
+	}
+
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FRivermaxTracingUtils::RmaxOutMediaCapturePipeTraceEvents[InBaseData.SourceFrameNumberRenderThread % 10]);
 	TSharedPtr<FRivermaxOutputInfoVideo> NewFrameVideo = MakeShared<FRivermaxOutputInfoVideo>();
 	NewFrameVideo->FrameIdentifier = InBaseData.SourceFrameNumberRenderThread;
@@ -579,13 +660,22 @@ void URivermaxMediaCapture::OnCustomCapture_RenderingThread(FRDGBuilder& GraphBu
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("RivermaxWriteGPUFence"),
 			ERDGPassFlags::NeverCull,
-			[CompleteFence = ShaderCompletedRenderingFence, InGPUWaitCompleteEvent = GPUWaitCompleteEvent](FRHICommandList& RHICmdList)
+			[CompleteFence = ShaderCompletedRenderingFence, InGPUWaitCompleteEvent = GPUWaitCompleteEvent, InStoppingFlag = StoppingCaptureFlag](FRHICommandList& RHICmdList)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(RivermaxWriteGPUFence);
 				// Render thread could get to this point before Fence is reset. This could cause a deadlock, therefore it 
 				// is necessary to wait for Sync thread to complete the copy
+				// Must stay unbounded: it orders the fence write after WaitForGPU()'s Poll/Clear.
 				InGPUWaitCompleteEvent->Wait();
 				InGPUWaitCompleteEvent->Reset();
+
+				// Re-check after Reset(): a stop signalled in between would be swallowed. Once stopping, skip the write too,
+				// as it would no longer be ordered against WaitForGPU()'s Clear().
+				if (InStoppingFlag && InStoppingFlag->load(std::memory_order_acquire))
+				{
+					InGPUWaitCompleteEvent->Trigger();
+					return;
+				}
 				RHICmdList.WriteGPUFence(CompleteFence);
 			}
 		);

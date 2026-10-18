@@ -6,6 +6,7 @@
 
 #include "Containers/SpscQueue.h"
 #include "Delegates/DelegateCombinations.h"
+#include "HAL/CriticalSection.h"
 #include "RivermaxOutputFrame.h"
 #include "RHI.h"
 
@@ -110,11 +111,17 @@ namespace UE::RivermaxCore::Private
 		/** Allocated memory base address used when it's time to free */
 		void* CudaAllocatedMemoryBaseAddress = nullptr;
 
-		/** Total allocated gpu memory. */
-		int32 CudaAllocatedMemory = 0;
+		/** Total reserved gpu memory, set as soon as the address range is reserved. */
+		size_t CudaAllocatedMemory = 0;
 
-		/** Cuda stream used for our operations */
+		/** Whether memory was mapped into the reserved range. */
+		bool bIsCudaMemoryMapped = false;
+
+		/** Cuda stream used for our operations. Guarded by GPUStreamCS. */
 		void* GPUStream = nullptr;
+
+		/** Serializes queueing work on GPUStream against clearing it during teardown. */
+		FCriticalSection GPUStreamCS;
 
 		/** Map between buffer we are sending and their mapped address in gpu space */
 		TMap<FBufferRHIRef, void*> BufferCudaMemoryMap;

@@ -49,11 +49,14 @@ namespace UE::RivermaxCore::Private
 
 	private:
 
-		/** All the information required for ANC data to be sent. */
+		/** Pending ANC payload, paired with NextFrameToSend. Guarded by ReservedFramesCS. */
 		TSharedPtr<FRivermaxOutputInfoAnc> FrameInfoToSend;
 
-		/** Next frame to send. */
+		/** Next frame to send. Guarded by ReservedFramesCS. */
 		TSharedPtr<FRivermaxOutputFrame> NextFrameToSend;
+
+		/** Payload of the frame GetNextFrameToSend() handed out, consumed with it. Only touched by the output thread. */
+		TSharedPtr<FRivermaxOutputInfoAnc> CurrentFrameInfoToSend;
 	};
 
 	/** Ancillary Timecode. */

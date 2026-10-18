@@ -167,6 +167,8 @@ namespace UE::RivermaxCore::Private
 			return false;
 		}
 
+		bool bWasInitialized = false;
+
 		// The following scope used to be initialized asynchronously; however, 
 		// it caused synchronization issues between nodes. When either barrier or 
 		// synchronization correction is added to nDisplay, this can be switched back 
@@ -248,15 +250,25 @@ namespace UE::RivermaxCore::Private
 
 							bIsActive = true;
 							RivermaxThread.Reset(FRunnableThread::Create(this, TEXT("Rmax OutputStream Thread"), 128 * 1024, TPri_TimeCritical, FPlatformAffinity::GetPoolThreadMask()));
+							if (!RivermaxThread)
+							{
+								// Run() normally destroys the stream, and it will never execute.
+								UE_LOGF(LogRivermax, Warning, "Failed to create the Rivermax output stream thread. Output Stream won't be created.");
+								bIsActive = false;
+								DestroyPartiallyCreatedStream(StreamId);
+								StreamId = 0;
+							}
 						}
 						else
 						{
 							UE_LOGF(LogRivermax, Warning, "Failed querying destination address. Output Stream won't be created. Status: %d", Status);
+							DestroyPartiallyCreatedStream(NewId);
 						}
 					}
 					else
 					{
 						UE_LOGF(LogRivermax, Warning, "Failed querying local address. Output Stream won't be created. Status: %d", Status);
+						DestroyPartiallyCreatedStream(NewId);
 					}
 				}
 				else
@@ -265,28 +277,47 @@ namespace UE::RivermaxCore::Private
 				}
 			}
 
-			Listener->OnInitializationCompleted(bIsActive);
+			// Read once: the worker thread is already running and can clear bIsActive from its own error paths.
+			bWasInitialized = bIsActive;
+			Listener->OnInitializationCompleted(bWasInitialized);
 		}
 
-		return true;
+		return bWasInitialized;
+	}
+
+	void FRivermaxOutStream::DestroyPartiallyCreatedStream(rmx_stream_id InStreamId)
+	{
+		// No chunks committed yet, so unlike DestroyStream() there is nothing to cancel and no retry needed.
+		const rmx_status Status = CachedAPI->rmx_output_media_destroy_stream(InStreamId);
+		if (Status != RMX_OK)
+		{
+			UE_LOGF(LogRivermax, Warning, "Failed to destroy partially created output stream %d. Status: %d", InStreamId, Status);
+		}
+	}
+
+	void FRivermaxOutStream::RequestStop()
+	{
+		Stop();
 	}
 
 	void FRivermaxOutStream::Uninitialize()
 	{
 		if (RivermaxThread != nullptr)
 		{
-			Stop();
-
-			FrameAvailableSignal->Trigger();
-			FrameReadyToSendSignal->Trigger();
+			RequestStop();
 			RivermaxThread->Kill(true);
 			RivermaxThread.Reset();
 
-			CleanupFrameManagement();
-
-			RivermaxModule->GetRivermaxBoundaryMonitor().StopMonitoring(MonitoringGuid, GetFrameRate());
-			
 			UE_LOGF(LogRivermax, Log, "Rivermax Output stream has shutdown");
+		}
+
+		// Frames and monitoring are set up before the thread exists, so release them even if init failed earlier.
+		CleanupFrameManagement();
+
+		if (MonitoringGuid.IsValid())
+		{
+			RivermaxModule->GetRivermaxBoundaryMonitor().StopMonitoring(MonitoringGuid, GetFrameRate());
+			MonitoringGuid.Invalidate();
 		}
 
 		if (IConsoleVariable* CvarDelay = CVarRivermaxOutputRandomDelay.AsVariable())
@@ -403,10 +434,18 @@ namespace UE::RivermaxCore::Private
 			}
 			else
 			{
-				const uint32 WaitMs = FMath::Floor((WaitTimeSec - YieldTimeSec) * 1000.);
-				do 
+				// Deadline-based: the auto-reset signal can be left set by an already-consumed frame and return early.
+				const double WaitUntilSec = FPlatformTime::Seconds() + FMath::Max(0.0, WaitTimeSec - YieldTimeSec);
+				do
 				{
-					bIsFrameReady = FrameReadyToSendSignal->Wait(WaitMs);
+					const double RemainingSec = WaitUntilSec - FPlatformTime::Seconds();
+					if (RemainingSec <= 0.0)
+					{
+						bIsFrameReady = IsFrameAvailableToSend();
+						break;
+					}
+
+					bIsFrameReady = FrameReadyToSendSignal->Wait(static_cast<uint32>(RemainingSec * 1000.0));
 				} while (!IsFrameAvailableToSend() && bIsFrameReady && bIsActive);
 			}
 		}
@@ -770,6 +809,15 @@ namespace UE::RivermaxCore::Private
 	void FRivermaxOutStream::Stop()
 	{
 		bIsActive = false;
+
+		// Every stop path, including errors, must wake ReserveFrame()/WaitForNextRound(); queued render work can be parked there.
+		FrameAvailableSignal->Trigger();
+		FrameReadyToSendSignal->Trigger();
+
+		if (Stats.ChunkCompletionTracker.IsValid())
+		{
+			Stats.ChunkCompletionTracker->Stop();
+		}
 	}
 
 	void FRivermaxOutStream::Exit()
@@ -1364,7 +1412,7 @@ namespace UE::RivermaxCore::Private
 
 	void FRivermaxChunkCompletionTracker::MarkChunkForTracking(const FString& ChunkId, const rmx_output_media_chunk_handle& ChunkMarkedForCompletion, uint64 FrameScheduledTimeNanosec, uint64 DeltaTimePerChunkNs, uint32 ChunkNumber)
 	{
-		if (!bIsActive)
+		if (!bIsTrackingEnabled)
 		{
 			return;
 		}
@@ -1394,7 +1442,7 @@ namespace UE::RivermaxCore::Private
 
 	void FRivermaxChunkCompletionTracker::PollAndReportCompletionOfTrackedChunks()
 	{
-		if (!bIsActive || TrackedChunks.Num() == 0)
+		if (!bIsTrackingEnabled || TrackedChunks.Num() == 0)
 		{
 			return;
 		}
@@ -1416,7 +1464,13 @@ namespace UE::RivermaxCore::Private
 			{
 				Status = CachedAPI->rmx_output_media_poll_for_completion(&ChunkHandle);
 				FPlatformProcess::SleepNoStats(0.f);
-			} while (Status != RMX_OK);
+			} while (Status != RMX_OK && bIsPollingAllowed.load(std::memory_order_acquire));
+
+			// Reached only when Stop() aborted the wait, so abandon the remaining chunks too.
+			if (Status != RMX_OK)
+			{
+				break;
+			}
 
 			const rmx_output_chunk_completion* ChunkCompletion = CachedAPI->rmx_output_media_get_last_completion(&ChunkHandle);
 			if (!ChunkCompletion)
@@ -1460,6 +1514,11 @@ namespace UE::RivermaxCore::Private
 
 		TrackedChunks.Empty();
 		TrackedChunksIds.Empty();
+	}
+
+	void FRivermaxChunkCompletionTracker::Stop()
+	{
+		bIsPollingAllowed.store(false, std::memory_order_release);
 	}
 }
 

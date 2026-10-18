@@ -3,6 +3,7 @@
 #include "RivermaxFrameAllocator.h"
 
 #include "Async/ParallelFor.h"
+#include "Misc/ScopeLock.h"
 #include "RivermaxLog.h"
 #include "IRivermaxOutputStream.h"
 
@@ -37,7 +38,27 @@ namespace UE::RivermaxCore::Private
 		TRACE_CPUPROFILER_EVENT_SCOPE(Rmax::GPUAllocation);
 
 		FCUDAModule& CudaModule = FModuleManager::GetModuleChecked<FCUDAModule>("CUDA");
-		CudaModule.DriverAPI()->cuCtxPushCurrent(CudaModule.GetCudaContext());
+		const CUresult PushStatus = CudaModule.DriverAPI()->cuCtxPushCurrent(CudaModule.GetCudaContext());
+		if (PushStatus != CUDA_SUCCESS)
+		{
+			UE_LOGF(LogRivermax, Warning, "Can't allocate GPUMemory. Failed to make the cuda context current. Status: %d", PushStatus);
+			return false;
+		}
+
+		ON_SCOPE_EXIT
+		{
+			FCUDAModule::CUDA().cuCtxPopCurrent(nullptr);
+		};
+
+		// On failure the caller falls back to a system allocator without deallocating, so release partial state here.
+		bool bHasAllocated = false;
+		ON_SCOPE_EXIT
+		{
+			if (!bHasAllocated)
+			{
+				Deallocate();
+			}
+		};
 
 		// Todo: Add support for mgpu. For now, this will not work unless the memcpy does implicitely a cross gpu transfer.
 		const int GPUIndex = CudaModule.GetCudaDeviceIndex();
@@ -82,6 +103,10 @@ namespace UE::RivermaxCore::Private
 			return false;
 		}
 
+		// Cache right away: the reservation has to be freed even if the steps below fail.
+		CudaAllocatedMemory = TotalCudaAllocSize;
+		CudaAllocatedMemoryBaseAddress = reinterpret_cast<void*>(CudaBaseAddress);
+
 		// Make the allocation on device memory
 		CUmemGenericAllocationHandle Handle;
 		Status = CudaModule.DriverAPI()->cuMemCreate(&Handle, TotalCudaAllocSize, &AllocationProperties, Flags);
@@ -100,10 +125,10 @@ namespace UE::RivermaxCore::Private
 			// Need to release handle no matter what
 			bExit = true;
 		}
-
-		// Cache to know we need to unmap/deallocate even if it fails down the road
-		CudaAllocatedMemory = TotalCudaAllocSize;
-		CudaAllocatedMemoryBaseAddress = reinterpret_cast<void*>(CudaBaseAddress);
+		else
+		{
+			bIsCudaMemoryMapped = true;
+		}
 
 		Status = CudaModule.DriverAPI()->cuMemRelease(Handle);
 		if (Status != CUDA_SUCCESS)
@@ -158,8 +183,7 @@ namespace UE::RivermaxCore::Private
 			AllocatedFrameSize = DesiredFrameSize;
 		}
 
-		CudaModule.DriverAPI()->cuCtxPopCurrent(nullptr);
-
+		bHasAllocated = true;
 		return true;
 	}
 
@@ -167,8 +191,37 @@ namespace UE::RivermaxCore::Private
 	{
 		if (CudaAllocatedMemory > 0)
 		{
+			// Clear under the lock so a concurrent CopyData bails; synchronize outside it, as it waits on host callbacks.
+			void* StreamToDestroy = nullptr;
+			{
+				FScopeLock Lock(&GPUStreamCS);
+				StreamToDestroy = GPUStream;
+				GPUStream = nullptr;
+			}
+
 			FCUDAModule& CudaModule = FModuleManager::GetModuleChecked<FCUDAModule>("CUDA");
-			CudaModule.DriverAPI()->cuCtxPushCurrent(CudaModule.GetCudaContext());
+			const CUresult PushStatus = CudaModule.DriverAPI()->cuCtxPushCurrent(CudaModule.GetCudaContext());
+			if (PushStatus != CUDA_SUCCESS)
+			{
+				UE_LOGF(LogRivermax, Error, "Failed to make the cuda context current during teardown. Status: %d", PushStatus);
+			}
+
+			// Drain queued copies first; a pending cuLaunchHostFunc would otherwise fire against freed state.
+			if (StreamToDestroy)
+			{
+				CUresult SyncStatus = CudaModule.DriverAPI()->cuStreamSynchronize(reinterpret_cast<CUstream>(StreamToDestroy));
+				if (SyncStatus != CUDA_SUCCESS)
+				{
+					UE_LOGF(LogRivermax, Warning, "Failed to synchronize cuda stream during teardown, draining the whole context instead. Status: %d", SyncStatus);
+
+					// The callbacks capture this allocator, which is freed once we return, so drain the whole context as a fallback.
+					SyncStatus = CudaModule.DriverAPI()->cuCtxSynchronize();
+					if (SyncStatus != CUDA_SUCCESS)
+					{
+						UE_LOGF(LogRivermax, Error, "Failed to drain cuda work during teardown. A queued copy callback may still be pending. Status: %d", SyncStatus);
+					}
+				}
+			}
 
 			for (const TPair<FBufferRHIRef, void*>& Entry : BufferCudaMemoryMap)
 			{
@@ -180,10 +233,16 @@ namespace UE::RivermaxCore::Private
 			BufferCudaMemoryMap.Empty();
 
 			const CUdeviceptr BaseAddress = reinterpret_cast<CUdeviceptr>(CudaAllocatedMemoryBaseAddress);
-			CUresult Status = CudaModule.DriverAPI()->cuMemUnmap(BaseAddress, CudaAllocatedMemory);
-			if (Status != CUDA_SUCCESS)
+			CUresult Status = CUDA_SUCCESS;
+			if (bIsCudaMemoryMapped)
 			{
-				UE_LOGF(LogRivermax, Warning, "Failed to unmap cuda memory. Status: %d", Status);
+				Status = CudaModule.DriverAPI()->cuMemUnmap(BaseAddress, CudaAllocatedMemory);
+				if (Status != CUDA_SUCCESS)
+				{
+					UE_LOGF(LogRivermax, Warning, "Failed to unmap cuda memory. Status: %d", Status);
+				}
+
+				bIsCudaMemoryMapped = false;
 			}
 
 			Status = CudaModule.DriverAPI()->cuMemAddressFree(BaseAddress, CudaAllocatedMemory);
@@ -192,15 +251,24 @@ namespace UE::RivermaxCore::Private
 				UE_LOGF(LogRivermax, Warning, "Failed to free cuda memory. Status: %d", Status);
 			}
 
-			Status = CudaModule.DriverAPI()->cuStreamDestroy(reinterpret_cast<CUstream>(GPUStream));
-			if (Status != CUDA_SUCCESS)
+			if (StreamToDestroy)
 			{
-				UE_LOGF(LogRivermax, Warning, "Failed to destroy cuda stream. Status: %d", Status);
+				Status = CudaModule.DriverAPI()->cuStreamDestroy(reinterpret_cast<CUstream>(StreamToDestroy));
+				if (Status != CUDA_SUCCESS)
+				{
+					UE_LOGF(LogRivermax, Warning, "Failed to destroy cuda stream. Status: %d", Status);
+				}
 			}
-			GPUStream = nullptr;
 			AllocatedFrameCount = 0;
 
-			CudaModule.DriverAPI()->cuCtxPopCurrent(nullptr);
+			// A failed Allocate() has already deallocated by the time the owner calls this again.
+			CudaAllocatedMemory = 0;
+			CudaAllocatedMemoryBaseAddress = nullptr;
+
+			if (PushStatus == CUDA_SUCCESS)
+			{
+				CudaModule.DriverAPI()->cuCtxPopCurrent(nullptr);
+			}
 		}
 	}
 
@@ -220,8 +288,20 @@ namespace UE::RivermaxCore::Private
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(Rmax::CudaCopyStart);
 		{
+			// Held through cuLaunchHostFunc so Deallocate() can't destroy the stream mid-sequence; the callback takes no lock.
+			FScopeLock Lock(&GPUStreamCS);
+			if (GPUStream == nullptr)
+			{
+				return false;
+			}
+
 			FCUDAModule& CudaModule = FModuleManager::GetModuleChecked<FCUDAModule>("CUDA");
 			CUresult Result = CudaModule.DriverAPI()->cuCtxPushCurrent(CudaModule.GetCudaContext());
+			if (Result != CUDA_SUCCESS)
+			{
+				UE_LOGF(LogRivermax, Error, "Failed to make the cuda context current. Stopping capture. Error: %d", Result);
+				return false;
+			}
 
 			ON_SCOPE_EXIT
 			{
@@ -281,7 +361,13 @@ namespace UE::RivermaxCore::Private
 			// Schedule a callback to make the frame available
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(Rmax::CudaLaunchHost);
-				CudaModule.DriverAPI()->cuLaunchHostFunc(reinterpret_cast<CUstream>(GPUStream), CudaCallback, this);
+				Result = CudaModule.DriverAPI()->cuLaunchHostFunc(reinterpret_cast<CUstream>(GPUStream), CudaCallback, this);
+				if (Result != CUDA_SUCCESS)
+				{
+					// Leave the stranded PendingCopies entry: only the callback thread may dequeue it, and returning false stops capture.
+					UE_LOGF(LogRivermax, Error, "Failed to schedule the cuda copy completion callback. Stopping capture. Error: %d", Result);
+					return false;
+				}
 			}
 
 			return true;

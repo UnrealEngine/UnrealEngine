@@ -10,6 +10,7 @@
 #include "IRivermaxBoundaryMonitor.h"
 #include "IRivermaxManager.h"
 #include "Misc/ByteSwap.h"
+#include "Misc/ScopeLock.h"
 #include "RivermaxFrameAllocator.h"
 #include "RivermaxFrameManager.h"
 #include "RivermaxLog.h"
@@ -541,7 +542,12 @@ namespace UE::RivermaxCore::Private
 		// Clear reserved frame if there is one. If not, try to get free frame.
 		// ReservedFrame should always be valid when block on reservation mode is used.
 		TSharedPtr<FRivermaxOutputFrame> ReservedFrame;
-		if (!ReservedFrames.RemoveAndCopyValue(FrameInfo->FrameIdentifier, ReservedFrame))
+		bool bHadReservedFrame;
+		{
+			FScopeLock Lock(&ReservedFramesCS);
+			bHadReservedFrame = ReservedFrames.RemoveAndCopyValue(FrameInfo->FrameIdentifier, ReservedFrame);
+		}
+		if (!bHadReservedFrame)
 		{
 			check(Options.FrameLockingMode != EFrameLockingMode::BlockOnReservation);
 			ReservedFrame = FrameManager->GetFreeFrame();
@@ -857,7 +863,18 @@ namespace UE::RivermaxCore::Private
 				// Update memory offset for next copy
 				SourceFrame->Offset += CopySize;
 
-				Allocator->CopyData(Args);
+				if (!Allocator->CopyData(Args))
+				{
+					// After Stop() the stream is already going down, so don't report a second error.
+					if (bIsActive)
+					{
+						UE_LOGF(LogRivermax, Error, "Failed to copy frame data to gpu memory. Shutting down.");
+						Listener->OnStreamError();
+						Stop();
+					}
+
+					return false;
+				}
 
 				return true;
 			}
@@ -973,17 +990,18 @@ namespace UE::RivermaxCore::Private
 
 	void FRivermaxOutputStreamVideo::CleanupFrameManagement()
 	{
+		if (Allocator)
+		{
+			Allocator->Deallocate();
+			Allocator.Reset();
+		}
+
 		if (FrameManager)
 		{
 			FrameManager->Cleanup();
 			FrameManager.Reset();
 		}
 
-		if (Allocator)
-		{
-			Allocator->Deallocate();
-			Allocator.Reset();
-		}
 		FRivermaxOutStream::CleanupFrameManagement();
 	}
 
@@ -1006,7 +1024,7 @@ namespace UE::RivermaxCore::Private
 
 			uint8* DataRawPtr = FirstHeaderPtr + PacketIndex * StreamMemory.HeaderStrideSize;
 
-			// Since the static part of the RTP header is filled on initalization we only need to update the 
+			// Since the static part of the RTP header is filled on initialization we only need to update the 
 			// non static parts.
 			if (CachedCVars.bPrefillRTPHeaders)
 			{
@@ -1090,6 +1108,7 @@ namespace UE::RivermaxCore::Private
 		if (ReservedFrame.IsValid() && bIsActive)
 		{
 			ReservedFrame->SetFrameCounter(FrameCounter);
+			FScopeLock Lock(&ReservedFramesCS);
 			ReservedFrames.Add(FrameCounter, ReservedFrame);
 		}
 

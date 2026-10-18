@@ -32,7 +32,8 @@ namespace UE::RivermaxCore::Private
 	bool FRivermaxInStream::Initialize(const FRivermaxInputStreamOptions& InOptions, IRivermaxInputStreamListener& InListener)
 	{
 		IRivermaxCoreModule& RivermaxModule = FModuleManager::LoadModuleChecked<IRivermaxCoreModule>(TEXT("RivermaxCore"));
-		if (RivermaxModule.GetRivermaxManager()->ValidateLibraryIsLoaded() == false)
+		CachedRivermaxManager = RivermaxModule.GetRivermaxManager();
+		if (!CachedRivermaxManager.IsValid() || CachedRivermaxManager->ValidateLibraryIsLoaded() == false)
 		{
 			UE_LOGF(LogRivermax, Warning, "Can't create Rivermax Input Stream. Library isn't initialized.");
 			return false;
@@ -40,7 +41,7 @@ namespace UE::RivermaxCore::Private
 
 		Options = InOptions;
 		Listener = &InListener;
-		CachedAPI = RivermaxModule.GetRivermaxManager()->GetApi();
+		CachedAPI = CachedRivermaxManager->GetApi();
 		checkSlow(CachedAPI);
 
 		OnPreInitialize(RivermaxModule);
@@ -69,16 +70,50 @@ namespace UE::RivermaxCore::Private
 				}
 			}
 
+			// Shutdown raced creation: abandon without notifying the listener, which is already closing.
+			if (bIsShuttingDown.load(std::memory_order_acquire))
+			{
+				if (bWasSuccessful)
+				{
+					// No thread is started on this path, so Run() won't destroy it.
+					DetachAndDestroyStream();
+				}
+				else
+				{
+					UE_LOGF(LogRivermax, Warning, "%ls", *ErrorMessage);
+				}
+
+				DeallocateBuffers();
+				return;
+			}
+
 			if (bWasSuccessful)
 			{
+				// Before the thread starts: it may destroy the stream and zero StreamId straight away on shutdown.
+				LogStreamDescriptionOnCreation();
+
 				bIsActive = true;
 				RivermaxThread = FRunnableThread::Create(this, *GetThreadName(), 128 * 1024, TPri_AboveNormal, FPlatformAffinity::GetPoolThreadMask());
-				LogStreamDescriptionOnCreation();
+				if (!RivermaxThread)
+				{
+					// Run() normally destroys the stream, and it will never execute.
+					bIsActive = false;
+					bWasSuccessful = false;
+					ErrorMessage = TEXT("Failed to create the Rivermax Input stream reception thread.");
+					DetachAndDestroyStream();
+				}
 			}
-			else
+
+			if (!bWasSuccessful)
 			{
 				UE_LOGF(LogRivermax, Warning, "%ls", *ErrorMessage);
 				DeallocateBuffers();
+			}
+
+			// Shutdown can also land after the check above; Uninitialize() joins the thread and frees the rest.
+			if (bIsShuttingDown.load(std::memory_order_acquire))
+			{
+				return;
 			}
 
 			FRivermaxInputInitializationResult Result;
@@ -99,8 +134,6 @@ namespace UE::RivermaxCore::Private
 			InitTaskFuture.Wait();
 		}
 
-		OnPreThreadStop();
-
 		if (RivermaxThread != nullptr)
 		{
 			Stop();
@@ -113,6 +146,9 @@ namespace UE::RivermaxCore::Private
 		OnPostThreadStop();
 
 		DeallocateBuffers();
+
+		// The module owns the manager, whose destructor unloads the library; don't keep it alive past teardown.
+		CachedRivermaxManager.Reset();
 	}
 
 	void FRivermaxInStream::Process_AnyThread()
@@ -154,12 +190,19 @@ namespace UE::RivermaxCore::Private
 
 	uint32 FRivermaxInStream::Run()
 	{
-		while (bIsActive)
+		while (bIsActive && !bIsShuttingDown)
 		{
 			Process_AnyThread();
 			LogStats();
 		}
 
+		DetachAndDestroyStream();
+
+		return 0;
+	}
+
+	void FRivermaxInStream::DetachAndDestroyStream()
+	{
 		if (StreamId)
 		{
 			checkSlow(CachedAPI);
@@ -174,9 +217,9 @@ namespace UE::RivermaxCore::Private
 			{
 				UE_LOGF(LogRivermax, Warning, "Failed to destroy input stream %d. Status: %d", StreamId, Status);
 			}
-		}
 
-		return 0;
+			StreamId = 0;
+		}
 	}
 
 	void FRivermaxInStream::Stop()
@@ -242,6 +285,8 @@ namespace UE::RivermaxCore::Private
 			{
 				UE_LOGF(LogRivermax, Warning, "Failed to destroy input stream %d after completion moderation failure. Status: %d", StreamId, DestroyStatus);
 			}
+
+			StreamId = 0;
 			return false;
 		}
 
@@ -268,6 +313,8 @@ namespace UE::RivermaxCore::Private
 			{
 				UE_LOGF(LogRivermax, Warning, "Failed to destroy input stream %d after flow attach failure. Status: %d", StreamId, DestroyStatus);
 			}
+
+			StreamId = 0;
 			return false;
 		}
 

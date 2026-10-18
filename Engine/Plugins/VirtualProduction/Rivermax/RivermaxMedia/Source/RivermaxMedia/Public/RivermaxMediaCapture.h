@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "HAL/CriticalSection.h"
 #include "MediaCapture.h"
 
 #include "IRivermaxOutputStream.h"
@@ -31,6 +32,10 @@ public:
 
 	/** In cases of GPUDirect we should manually wait for work to be done. */
 	virtual void WaitForGPU(FRHITexture* InRHITexture) override;
+
+	//~ Begin UObject interface
+	virtual void BeginDestroy() override;
+	//~ End UObject interface
 
 public:
 
@@ -101,6 +106,12 @@ private:
 	/** Common method called for gpudirect route when a frame is captured, either from render thread or any thread  */
 	void OnRHIResourceCapturedInternal_AnyThread(const FCaptureBaseData& InBaseData, TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData, FBufferRHIRef InBuffer);
 
+	/** Releases teardown waiters once frames are deactivated, ahead of the framework's flush before StopCaptureImpl(). */
+	void ReleaseGPUWaitOnStateChanged();
+
+	/** Unblocks queued render work waiting on this capture: the GPUDirect fence event and frame reservation. */
+	void ReleaseTeardownWaiters();
+
 private:
 
 	TStaticArray<TUniquePtr<UE::RivermaxCore::IRivermaxOutputStream>, static_cast<uint32>(UE::RivermaxCore::ERivermaxStreamType::MAX)> Streams;
@@ -113,6 +124,15 @@ private:
 	/** Used with GPUDirect An Event used to block from render thread writing a fence again when we wait for it. */
 	TSharedPtr<FEvent, ESPMode::ThreadSafe> GPUWaitCompleteEvent;
 
+	/** Set on stop so the fence pass leaves GPUWaitCompleteEvent signalled instead of re-arming it. */
+	TSharedPtr<std::atomic<bool>, ESPMode::ThreadSafe> StoppingCaptureFlag;
+
 	/** Whether capture is active. Used to be queried by sync task */
 	std::atomic<bool> bIsActive;
+
+	/** Read by the any-thread capture callbacks using Streams, written while StopCaptureImpl() destroys them. */
+	FRWLock StreamsLock;
+
+	/** ShouldCaptureRHIResource() result, fixed by Initialize() so the SyncThread never reads Streams. */
+	std::atomic<bool> bIsGPUDirectCapture = false;
 };

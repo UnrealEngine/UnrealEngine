@@ -115,6 +115,12 @@ namespace UE::RivermaxCore
 
 		/** Returns information about the last frame that was presented on the wire */
 		virtual void GetLastPresentedFrame(FPresentedFrameInfo& OutFrameInfo) const = 0;
+
+		/**
+		 * Begins shutdown and releases callers blocked on this stream, such as ReserveFrame() in BlockOnReservation mode.
+		 * Implementations that can block callers must override this. The stream cannot be restarted; Uninitialize() must still be called.
+		 */
+		virtual void RequestStop() {}
 	};
 }
 

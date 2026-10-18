@@ -209,10 +209,26 @@ namespace UE::RivermaxMedia
 		{
 			if (const URivermaxMediaSource* RivermaxSource = Cast<URivermaxMediaSource>(Options->ToUObject()))
 			{
+				// An ANC flow on an endpoint already in use would compete for its packets, so it is skipped.
+				TArray<const FRivermaxStream*> OccupiedStreams;
+				OccupiedStreams.Add(&RivermaxSource->VideoStream);
+
 				for (const FRivermaxAncStream& AncStreamConfig : RivermaxSource->AncStreams)
 				{
 					if (AncStreamConfig.StreamType == ERivermaxAncStreamType::None)
 					{
+						continue;
+					}
+
+					const bool bIsEndpointOccupied = OccupiedStreams.ContainsByPredicate([&AncStreamConfig](const FRivermaxStream* Occupied)
+						{
+							return UE::RivermaxMediaUtils::Private::DoStreamsShareEndpoint(*Occupied, AncStreamConfig);
+						});
+
+					if (bIsEndpointOccupied)
+					{
+						UE_LOGF(LogRivermaxMedia, Warning, "Not receiving the ANC stream on %ls:%d: another stream of this source already uses that interface, address and port.",
+							*AncStreamConfig.StreamAddress, AncStreamConfig.Port);
 						continue;
 					}
 
@@ -232,6 +248,8 @@ namespace UE::RivermaxMedia
 						TUniquePtr<FAncStreamListener> NewListener = MakeUnique<FAncStreamListener>(*this);
 						if (NewAncInputStream->Initialize(AncOptions, *NewListener))
 						{
+							// Claimed only once accepted, so a failed hand-off doesn't block a later entry.
+							OccupiedStreams.Add(&AncStreamConfig);
 							AncInputStreams.Add(MoveTemp(NewAncInputStream));
 							AncStreamListeners.Add(MoveTemp(NewListener));
 						}

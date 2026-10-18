@@ -14,7 +14,9 @@ enum class ERivermaxMediaOutputVersion : int32
 	BeforeAncTimecode = 0,
 	AncTimecode = 1,
 	FrameManagementChange = 2,
-	Latest = FrameManagementChange
+	// An enabled ANC stream sharing the video stream's address and port became invalid, so such entries get repointed.
+	AncStreamPortCollisionResolved = 3,
+	Latest = AncStreamPortCollisionResolved
 };
 
 struct FRivermaxMediaOutputCustomVersion
@@ -41,7 +43,33 @@ bool URivermaxMediaOutput::Validate(FString& OutFailureReason) const
 	{
 		return false;
 	}
-	
+
+	// GenerateStreamOptions() keys its stream options by ANC type, so a duplicate type can't be output at all.
+	TSet<ERivermaxAncStreamType> SeenAncStreamTypes;
+	for (const FRivermaxAncStream& AncStream : AncStreams)
+	{
+		if (AncStream.StreamType == ERivermaxAncStreamType::None)
+		{
+			continue;
+		}
+
+		bool bIsAlreadyInSet = false;
+		SeenAncStreamTypes.Add(AncStream.StreamType, &bIsAlreadyInSet);
+		if (bIsAlreadyInSet)
+		{
+			OutFailureReason = FString::Printf(TEXT("More than one ANC stream of type '%s' is configured. Only one stream per ANC type can be output."),
+				*StaticEnum<ERivermaxAncStreamType>()->GetNameStringByValue(static_cast<int64>(AncStream.StreamType)));
+			return false;
+		}
+	}
+
+	const TArray<UE::RivermaxMediaUtils::Private::FStreamEndpointToValidate> Endpoints =
+		UE::RivermaxMediaUtils::Private::GatherStreamEndpoints(VideoStream, AncStreams);
+	if (!UE::RivermaxMediaUtils::Private::ValidateStreamEndpoints(Endpoints, OutFailureReason))
+	{
+		return false;
+	}
+
 	return true;
 }
 
@@ -201,8 +229,12 @@ UE::RivermaxCore::FRivermaxOutputOptions URivermaxMediaOutput::GenerateStreamOpt
 		TSharedPtr<FRivermaxAncOutputOptions> AncOptions
 			= StaticCastSharedPtr<FRivermaxAncOutputOptions>(OutOutputOptions.StreamOptions[StreamType]);
 
-		// Sanity check. Making sure that Anc Options are not intialized prior.
-		check(!AncOptions.IsValid());
+		if (AncOptions.IsValid())
+		{
+			UE_LOGF(LogRivermaxMedia, Warning, "Ignoring duplicate ANC stream of type '%ls'; only the first entry is used.",
+				*StaticEnum<ERivermaxAncStreamType>()->GetNameStringByValue(static_cast<int64>(AncStream.StreamType)));
+			continue;
+		}
 
 		TPair<uint8, uint8> DIDSDID = MapDIDSDID[AncStream.StreamType];
 		uint8 DID = DIDSDID.Key;
@@ -260,7 +292,16 @@ void URivermaxMediaOutput::PostLoad()
 		NumberOfTextureBuffers = PresentationQueueSize_DEPRECATED;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
-	
+
+	if (Version < (int32)ERivermaxMediaOutputVersion::AncStreamPortCollisionResolved)
+	{
+		// No Modify(): a package can't be dirtied during load, so this is reapplied on load until the asset is resaved.
+		FString ChangeDescription;
+		if (UE::RivermaxMediaUtils::Private::ResolveAncStreamPortCollisions(VideoStream, AncStreams, ChangeDescription))
+		{
+			UE_LOGF(LogRivermaxMedia, Warning, "Rivermax media output '%ls': %ls.", *GetName(), *ChangeDescription);
+		}
+	}
 }
 
 
@@ -272,6 +313,17 @@ bool URivermaxMediaOutput::CanEditChange(const FProperty* InProperty) const
 
 void URivermaxMediaOutput::PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent)
 {
+	// A newly enabled ANC stream keeps the shared default endpoint, which Validate() rejects.
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(URivermaxMediaOutput, AncStreams)
+		&& (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FRivermaxAncStream, StreamType) || PropertyChangedEvent.ChangeType == EPropertyChangeType::Duplicate))
+	{
+		FString ChangeDescription;
+		if (UE::RivermaxMediaUtils::Private::ResolveAncStreamPortCollisions(VideoStream, AncStreams, ChangeDescription))
+		{
+			UE_LOGF(LogRivermaxMedia, Display, "Rivermax media output '%ls': %ls.", *GetName(), *ChangeDescription);
+		}
+	}
+
 	Super::PostEditChangeChainProperty(PropertyChangedEvent);
 }
 #endif //WITH_EDITOR
