@@ -159,14 +159,14 @@ public:
 
 #if WITH_EDITOR
 	/**
-	 * Set this section's end frame so that it lasts as long as its MediaSource, keeping its start frame.
+	 * Set this section's end frame so that it lasts as long as the media, keeping its start frame.
 	 * The media is opened in a separate player, so the duration is known one or more ticks later.
-	 * For a section that plays from a proxy, set MediaSource to the same media first.
 	 *
+	 * @param InMediaSource		Media to measure. When null, the section's MediaSource is measured.
 	 * @return Completes with the media duration in seconds once the section's end frame is set. Null when a script error is raised.
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Media")
-	UE_API UAsyncFunctionResultFloat* SizeToMediaDuration();
+	UE_API UAsyncFunctionResultFloat* SizeToMediaDuration(UMediaSource* InMediaSource = nullptr);
 #endif // WITH_EDITOR
 
 	/**

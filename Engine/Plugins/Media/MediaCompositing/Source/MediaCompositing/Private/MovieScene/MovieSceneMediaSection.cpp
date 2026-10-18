@@ -139,12 +139,12 @@ UMediaSource* UMovieSceneMediaSection::GetMediaSource() const
 }
 
 #if WITH_EDITOR
-UAsyncFunctionResultFloat* UMovieSceneMediaSection::SizeToMediaDuration()
+UAsyncFunctionResultFloat* UMovieSceneMediaSection::SizeToMediaDuration(UMediaSource* InMediaSource)
 {
-	UMediaSource* MediaSourceToMeasure = MediaSource.Get();
+	UMediaSource* MediaSourceToMeasure = InMediaSource ? InMediaSource : MediaSource.Get();
 	if (MediaSourceToMeasure == nullptr)
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("The section has no media source to measure."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("The section has no media source to measure, and none was passed."));
 		return nullptr;
 	}
 
