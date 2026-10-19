@@ -67,7 +67,7 @@ namespace verse
 		UE_API void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize);
 
 		// TODO: should take verse collision_volumes, not body setup
-		UE_API static FVerseRigidBodySharedPtr Make(TNotNull<component*> InOwner, TWeakObjectPtr<UBodySetup> BodySetup, IPhysicsBodyInstanceOwner* BodyInstanceOwner);
+		UE_API static FVerseRigidBodySharedPtr Make(TNotNull<component*> InOwner, UBodySetup* BodySetup, IPhysicsBodyInstanceOwner* BodyInstanceOwner);
 
 		UE_API ~FVerseRigidBody();
 
@@ -114,7 +114,7 @@ namespace verse
 		UE_API void AddAngularImpulse(const FVector& AngularImpulseVector);
 
 		UE_API FPhysicsActorHandle GetPhysicsActor();
-		UE_API const UBodySetup* GetBodySetup() const;
+		UE_API TObjectPtr<const UBodySetup> GetBodySetup() const;
 
 		FBodyInstance& GetBodyInstance()
 		{
@@ -171,7 +171,7 @@ namespace verse
 		UE_API void SetPhysicalMaterialOverride(UPhysicalMaterial* InPhysicalMaterialOverride);
 
 	private:
-		UE_API FVerseRigidBody(TNotNull<component*> InOwner, TWeakObjectPtr<UBodySetup> InBodySetup, IPhysicsBodyInstanceOwner* InBodyInstanceOwner);
+		UE_API FVerseRigidBody(TNotNull<component*> InOwner, UBodySetup* InBodySetup, IPhysicsBodyInstanceOwner* InBodyInstanceOwner);
 
 		void AddToScene(FVersePhysicsScene* InPhysicsScene, const FTransform3d& InTransform);
 		void RemoveFromScene();
@@ -184,7 +184,7 @@ namespace verse
 
 		TSharedPtr<FBodyInstance> SharedBodyInstance;
 		FTransform3d BodyTransform;
-		TWeakObjectPtr<UBodySetup> BodySetup;
+		TObjectPtr<UBodySetup> BodySetup;
 		IPhysicsBodyInstanceOwner* BodyInstanceOwner;
 		TSharedPtr<FEntityComponentChaosData> ChaosUserData;
 
