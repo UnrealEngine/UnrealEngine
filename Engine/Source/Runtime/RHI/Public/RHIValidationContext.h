@@ -160,6 +160,7 @@ public:
 		FRHIShaderBindingTable* SBT, const FRayTracingShaderBindings& GlobalResourceBindings,
 		uint32 Width, uint32 Height) override final
 	{
+		FValidationRHI::ValidateRayTracingPipelineOpacityMicromaps(RayTracingPipelineState, RayGenShader, GlobalResourceBindings);
 		SBT->ValidateStateForDispatch(Tracker);
 		RHIContext->RHIRayTraceDispatch(RayTracingPipelineState, RayGenShader, SBT, GlobalResourceBindings, Width, Height);
 	}
@@ -172,6 +173,7 @@ public:
 		Tracker->Assert(ArgumentBuffer->GetWholeResourceIdentity(), ERHIAccess::IndirectArgs);
 		Tracker->Assert(ArgumentBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
 
+		FValidationRHI::ValidateRayTracingPipelineOpacityMicromaps(RayTracingPipelineState, RayGenShader, GlobalResourceBindings);
 		SBT->ValidateStateForDispatch(Tracker);
 		RHIContext->RHIRayTraceDispatchIndirect(RayTracingPipelineState, RayGenShader, SBT, GlobalResourceBindings, ArgumentBuffer, ArgumentOffset);
 	}
@@ -1341,6 +1343,7 @@ public:
 		FRHIShaderBindingTable* SBT, const FRayTracingShaderBindings& GlobalResourceBindings,
 		uint32 Width, uint32 Height) override final
 	{
+		FValidationRHI::ValidateRayTracingPipelineOpacityMicromaps(RayTracingPipelineState, RayGenShader, GlobalResourceBindings);
 		SBT->ValidateStateForDispatch(Tracker);
 		RHIContext->RHIRayTraceDispatch(RayTracingPipelineState, RayGenShader, SBT, GlobalResourceBindings, Width, Height);
 	}
@@ -1353,6 +1356,7 @@ public:
 		Tracker->Assert(ArgumentBuffer->GetWholeResourceIdentity(), ERHIAccess::IndirectArgs);
 		Tracker->Assert(ArgumentBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
 
+		FValidationRHI::ValidateRayTracingPipelineOpacityMicromaps(RayTracingPipelineState, RayGenShader, GlobalResourceBindings);
 		SBT->ValidateStateForDispatch(Tracker);
 		RHIContext->RHIRayTraceDispatchIndirect(RayTracingPipelineState, RayGenShader, SBT, GlobalResourceBindings, ArgumentBuffer, ArgumentOffset);
 	}
