@@ -7,6 +7,9 @@
 #include "PSOPrecache.h"
 #include "Misc/App.h"
 #include "HAL/IConsoleManager.h"
+#include "Containers/Ticker.h"
+#include "Misc/DelayedAutoRegister.h"
+#include "Misc/Optional.h"
 #include "ShaderCodeLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
@@ -111,12 +114,48 @@ static FAutoConsoleVariableRef CVarDefaultMaterialDelayStratCanIgnorePSOPrioBoos
 	TEXT("false: PSO precache requests are boosted during proxy create. (default) \n")
 	TEXT("true: When r.PSOPrecache.ProxyCreationStrategy is set to UseFallbackMaterialUntilPSOPrecached, priority boost during proxy create will be ignored."));
 
-// The request cache doesn't tag entries by mode, so a mode change must invalidate it; clearing
-// unconditionally is simplest since a reliable "did it change" baseline can't be guaranteed.
-static void OnPSOPrecacheModeChanged(IConsoleVariable* Var)
+static void OnShaderPreloadCVarChanged(IConsoleVariable* Var);
+
+int32 GPSOPrecacheMode = 0;
+static FAutoConsoleVariableRef CVarPSOPrecacheMode(
+	TEXT("r.PSOPrecache.Mode"),
+	GPSOPrecacheMode,
+	TEXT(" 0: Full PSO (default)\n")
+	TEXT(" 1: Preload shaders\n"),
+	FConsoleVariableDelegate::CreateStatic(&OnShaderPreloadCVarChanged),
+	ECVF_Default
+);
+
+// Dynamic shader preloading depends on both r.PSOPrecache.Mode and r.ShaderCodeLibrary.PreloadShaderMaps, and a hotfix
+// may set them in any order. Changes to either are coalesced into one refresh on the next game thread tick, which only
+// does work when the pair differs from the one last applied.
+struct FPSOShaderPreloadState
+{
+	int32 Mode = 0;
+	bool bPreloadShaderMapsAtLoadTime = false;
+
+	bool operator==(const FPSOShaderPreloadState&) const = default;
+};
+
+static TOptional<FPSOShaderPreloadState> GAppliedPSOShaderPreloadState;
+static bool GIsPSOShaderPreloadRefreshQueued = false;
+
+static void RefreshPSOShaderPreloadState()
 {
 	check(IsInGameThread());
+	GIsPSOShaderPreloadRefreshQueued = false;
 
+	const FPSOShaderPreloadState NewState{ GPSOPrecacheMode, FShaderCodeLibrary::AreShaderMapsPreloadedAtLoadTime() };
+	if (GAppliedPSOShaderPreloadState.IsSet() && GAppliedPSOShaderPreloadState.GetValue() == NewState)
+	{
+		return;
+	}
+	GAppliedPSOShaderPreloadState = NewState;
+
+	UE_LOGF(LogEngine, Log, "PSO precache: Mode %d, shader maps preloaded at load time %d, dynamic shader preloading %d",
+		NewState.Mode, NewState.bPreloadShaderMapsAtLoadTime, IsPSOShaderPreloadingEnabled());
+
+	// The request cache doesn't tag entries by mode, so a mode change must invalidate it.
 	ClearMaterialPSORequests();
 
 	// Mirrors ActorComponent.cpp's clear+re-precache pairing - the clear above also drops the fallback
@@ -126,20 +165,35 @@ static void OnPSOPrecacheModeChanged(IConsoleVariable* Var)
 		UMaterialInterface::PrecacheFallbackMaterialPSOs(PSOPrecacheFallbackMaterial);
 	}
 
-	// Full recreate is affordable only because this CVar is expected to flip pre-gameplay (loading screen).
+	// Full recreate is affordable only because these CVars are expected to change pre-gameplay (frontend, loading screen).
 	// Whether components re-issue requests here depends on r.PrecachePSOsOnComponentRecreateRenderContext.
 	FGlobalComponentRecreateRenderStateContext Context;
 }
 
-int32 GPSOPrecacheMode = 0;
-static FAutoConsoleVariableRef CVarPSOPrecacheMode(
-	TEXT("r.PSOPrecache.Mode"),
-	GPSOPrecacheMode,
-	TEXT(" 0: Full PSO (default)\n")
-	TEXT(" 1: Preload shaders\n"),
-	FConsoleVariableDelegate::CreateStatic(&OnPSOPrecacheModeChanged),
-	ECVF_Default
-);
+static void OnShaderPreloadCVarChanged(IConsoleVariable* Var)
+{
+	check(IsInGameThread());
+
+	if (!GIsPSOShaderPreloadRefreshQueued)
+	{
+		GIsPSOShaderPreloadRefreshQueued = true;
+		FTSTicker::GetCoreTicker().AddTicker(TEXT("RefreshPSOShaderPreloadState"), 0.0f, [](float DeltaTime)
+		{
+			RefreshPSOShaderPreloadState();
+			return false;
+		});
+	}
+}
+
+// r.ShaderCodeLibrary.PreloadShaderMaps lives in RenderCore, so bind to it by name.
+static FDelayedAutoRegisterHelper GBindPreloadShaderMapsCVarHelper(EDelayedRegisterRunPhase::StartOfEnginePreInit, []()
+{
+	IConsoleVariable* PreloadShaderMapsCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ShaderCodeLibrary.PreloadShaderMaps"));
+	if (ensureMsgf(PreloadShaderMapsCVar, TEXT("r.ShaderCodeLibrary.PreloadShaderMaps not found, its changes won't refresh PSO precaching")))
+	{
+		PreloadShaderMapsCVar->OnChangedDelegate().AddStatic(&OnShaderPreloadCVarChanged);
+	}
+});
 
 CSV_DECLARE_CATEGORY_EXTERN(PSOPrecache);
 
