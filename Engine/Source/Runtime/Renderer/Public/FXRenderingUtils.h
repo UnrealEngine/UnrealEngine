@@ -89,6 +89,7 @@ namespace UE::FXRenderingUtils
 		RENDERER_API FRDGBufferSRVRef GetRayTracingSceneViewRDG(const FSceneInterface& Scene, const FSceneView& View);
 
 		RENDERER_API FRHIShaderResourceView* GetInlineRayTracingBindingDataBuffer(const FSceneInterface& Scene);
+		RENDERER_API FRDGBufferSRVRef GetInlineRayTracingBindingDataBufferRDG(FRDGBuilder& GraphBuilder, const FSceneInterface& Scene);
 
 		UE_DEPRECATED(5.7, "Please provide Scene reference instead.")
 		inline bool HasRayTracingScene(const FSceneInterface* Scene)

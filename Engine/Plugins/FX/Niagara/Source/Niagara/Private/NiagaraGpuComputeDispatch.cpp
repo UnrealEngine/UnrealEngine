@@ -2128,6 +2128,9 @@ void FNiagaraGpuComputeDispatch::PostInitViews(FRDGBuilder& GraphBuilder, TConst
 
 BEGIN_SHADER_PARAMETER_STRUCT(FNiagaraGpuComputeDispatchParameters,)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
+	// HWRT async traces (issued from EndFrame) bind these RDG buffers through raw RHI SRVs, so they must be declared here or RDG can split a transition across the trace dispatch.
+	SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, TLAS)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, InlineRayTracingBindingData)
 END_SHADER_PARAMETER_STRUCT()
 
 static FNiagaraGpuComputeDispatchParameters *MakeParameters(FRDGBuilder& GraphBuilder, TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformBufferRDG)
@@ -2198,6 +2201,14 @@ void FNiagaraGpuComputeDispatch::PostRenderOpaque(FRDGBuilder& GraphBuilder, TCo
 	}
 	{
 		auto PassParameters = MakeParameters(GraphBuilder, SceneUniformBufferRDG);
+#if RHI_RAYTRACING
+		// Mirrors FNiagaraAsyncGpuTraceProviderHwrt::IsAvailable
+		if (bAllowGPUParticleUpdate && !IsOutsideSceneRenderer() && RequiresRayTracingScene() && Views[0].bIsViewInfo && UE::FXRenderingUtils::RayTracing::HasRayTracingScene(*GetSceneInterface()))
+		{
+			PassParameters->TLAS = UE::FXRenderingUtils::RayTracing::GetRayTracingSceneViewRDG(*GetSceneInterface(), Views[0]);
+			PassParameters->InlineRayTracingBindingData = UE::FXRenderingUtils::RayTracing::GetInlineRayTracingBindingDataBufferRDG(GraphBuilder, *GetSceneInterface());
+		}
+#endif
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("Niagara::PostRenderFinish"),
 			PassParameters,
