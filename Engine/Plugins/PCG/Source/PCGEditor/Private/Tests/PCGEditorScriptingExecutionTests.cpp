@@ -268,7 +268,8 @@ void FPCGEditorScriptingExecutionSpec::Define()
 			 * original verbosity (capture works) while the test-event suppression at AddEvent
 			 * still consults AddExpectedError and keeps the runner output clean.
 			 */
-			AddExpectedErrorPlain(TEXT("CellSize must not be less than 0"));
+			// Some projects suppress automation warnings, so validate the captured result rather than the log count.
+			AddExpectedErrorPlain(TEXT("CellSize must not be less than 0"), EAutomationExpectedErrorFlags::Contains, -1);
 			FFeedbackContext* SavedGWarn = GWarn;
 			GWarn = nullptr;
 			UPCGExecuteGraphInstanceAsyncResult* Result = PCGEditorScriptingTest::GetSubsystem().ExecuteGraphInstance(Volume.Get());
@@ -288,9 +289,14 @@ void FPCGEditorScriptingExecutionSpec::Define()
 			TestEqual(TEXT("Result error empty (warnings, not failure)"), Result->Error, FString());
 			TestTrue(TEXT("At least one node-level message captured"), Result->Value.Num() > 0);
 
-			const bool bHasWarning = Result->Value.ContainsByPredicate(
-				[](const FPCGNodeExecutionMessage& Msg) { return Msg.Severity == TEXT("Warning"); });
-			TestTrue(TEXT("Captured at least one Warning entry"), bHasWarning);
+			const FString GridNodeName = GridNode->GetFName().ToString();
+			const bool bHasWarning = Result->Value.ContainsByPredicate([&GridNodeName](const FPCGNodeExecutionMessage& Message)
+			{
+				return Message.Severity == TEXT("Warning") && Message.ReporterNode == GridNodeName
+					&& Message.Message.Contains(TEXT("CellSize must not be less than 0"));
+			});
+
+			TestTrue(TEXT("Captured the cell size warning from the grid node"), bHasWarning);
 		});
 
 		It(TEXT("returns a failed AsyncResult when called with a null volume"), [this]()
