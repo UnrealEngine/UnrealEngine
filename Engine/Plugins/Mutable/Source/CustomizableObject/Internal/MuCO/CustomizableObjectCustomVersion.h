@@ -310,6 +310,8 @@ struct FCustomizableObjectCustomVersion
 
 		SkeletalMeshModifyNodeSlotNamePins,
 
+		ModifierSkeletalMeshMergeAddedPinName, // The Skeletal Mesh Merge modifier input added by ModifierSkeletalMeshMergeUseSkeletalMeshPin is named "Added", as on new nodes, not "Skeletal Mesh".
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
