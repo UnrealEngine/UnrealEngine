@@ -239,7 +239,7 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 	{
 		IDatabase db = _redisConnection.GetDatabase();
 		DataStoreSegmentId foundSegmentId;
-		bool newSegmentAllocated = false;
+		bool newSegmentAllocated;
 		TimeSpan segmentIdTTL = TimeSpan.FromMinutes(15);
 
 		RedisKey redisKey = BuildRedisKeyForCurrentSegment(Keyspace, Type, Prefix);
@@ -253,32 +253,20 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 		}
 		else
 		{
-			RedisValue existingSegment = await db.StringGetAsync(redisKey);
-			if (existingSegment.IsNull)
-			{
-				DataStoreSegmentId newSegmentId = DataStoreSegmentId.NewId();
-				// TODO: Compare and swap requires redis 8.4 which AWS does not yet support
-				//await db.StringSetAsync(redisKey, newSegmentId.ToString(), expiry: segmentIdTTL, when: ValueCondition.Equal(RedisValue.Null));
-				await db.StringGetSetAsync(redisKey, newSegmentId.ToString());
-				if (existingSegment.IsNull)
-				{
-					// old value was null, we replaced it with our value
-					foundSegmentId = newSegmentId;
-					// update the TTL as GetSet does not support specifying a TTL, can be removed once we can do compare and swap
-					await db.StringGetSetExpiryAsync(redisKey, expiry: segmentIdTTL);
-				}
-				else
-				{
-					// value changed as we were attempting to set a new value use the old value and reset it
-					await db.StringSetAsync(redisKey, existingSegment, expiry: segmentIdTTL);
-					foundSegmentId = DataStoreSegmentId.Parse(existingSegment.ToString());
-				}
-				newSegmentAllocated = true;
-			}
-			else
-			{
-				foundSegmentId = DataStoreSegmentId.Parse(existingSegment.ToString());
-			}
+			// Claim a missing key together with its expiry without overwriting another allocator or rotation.
+			const string GetOrCreateSegmentScript = """
+				local current = redis.call('GET', KEYS[1])
+				if current then
+					return {current, 0}
+				end
+				redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
+				return {ARGV[1], 1}
+				""";
+
+			RedisResult[] result = (RedisResult[])(await db.ScriptEvaluateAsync(GetOrCreateSegmentScript,
+				[redisKey], [DataStoreSegmentId.NewId().ToString(), (long)segmentIdTTL.TotalMilliseconds]))!;
+			foundSegmentId = DataStoreSegmentId.Parse((string)result[0]!);
+			newSegmentAllocated = (int)result[1] == 1;
 		}
 
 		if (newSegmentAllocated)

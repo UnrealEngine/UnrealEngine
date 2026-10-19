@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -49,6 +50,148 @@ public class DataStoreFlushIntegrationTests : FunctionalTestBase
 			Assert.Inconclusive("Set JUPITER_FLUSH_TEST_REDIS to a dedicated test Redis. Tests use unique keyspaces and never flush a database.");
 		}
 		return connection;
+	}
+
+	[TestMethod]
+	[DataRow(TableType.Blob)]
+	[DataRow(TableType.Cid)]
+	[DataRow(TableType.Ref)]
+	public async Task ConcurrentFirstWritersShareOneRedisSegmentAsync(TableType type)
+	{
+		BlockingStore store = new();
+		ConcurrentQueue<DataStoreNewSegmentIdMessage> allocations = new();
+		Mock<ICloudEventPublisher> publisher = new();
+		publisher.Setup(p => p.PublishMessageAsync(It.IsAny<DataStoreNewSegmentIdMessage>()))
+			.Callback<DataStoreNewSegmentIdMessage>(allocations.Enqueue).Returns(Task.CompletedTask);
+		IHost firstHost = await CreateHostAsync(store, redis: true, publisher.Object);
+		IHost secondHost = await CreateHostAsync(store, redis: true, publisher.Object);
+		DataStoreTableLogService firstLogs = (DataStoreTableLogService)firstHost.Services.GetRequiredService<IDataStoreTableLogService>();
+		DataStoreTableLogService secondLogs = (DataStoreTableLogService)secondHost.Services.GetRequiredService<IDataStoreTableLogService>();
+		await RunFlushPassAsync(firstLogs);
+		await RunFlushPassAsync(secondLogs);
+		KeyspaceId keyspace = new("allocate-" + Guid.NewGuid().ToString("N"));
+		IDataStoreTableLog first = firstLogs.GetLogFor(keyspace, type, "first");
+		IDataStoreTableLog second = secondLogs.GetLogFor(keyspace, type, "first");
+		TaskCompletionSource start = Signal();
+		List<Task> writes = new();
+		for (byte value = 0; value < 32; value++)
+		{
+			writes.Add(InsertWhenReleasedAsync(value % 2 == 0 ? first : second, value));
+		}
+		start.SetResult();
+		await Task.WhenAll(writes).WaitAsync(s_timeout);
+		IDatabase db = firstHost.Services.GetRequiredService<IConnectionMultiplexer>().GetDatabase();
+		RedisKey currentKey = $"current.{type}.{keyspace}.first";
+		RedisValue current = await db.StringGetAsync(currentKey);
+		Assert.IsFalse(current.IsNull);
+		Assert.AreEqual(1, allocations.Count, "Only the creator should announce an initial segment, even without event delivery.");
+		Assert.AreEqual(current.ToString(), allocations.Single().NewSegmentId.ToString());
+		Assert.AreEqual(32L, await db.HashLengthAsync($"s.{type}.{keyspace}.first.{current}"), "All first writes must reach the same pending segment.");
+		TimeSpan? ttl = await db.KeyTimeToLiveAsync(currentKey);
+		Assert.IsNotNull(ttl);
+		Assert.IsTrue(ttl.Value > TimeSpan.FromMinutes(14) && ttl.Value <= TimeSpan.FromMinutes(15));
+		await first.FlushAsync();
+		Assert.AreEqual(1, store.Inner.StoredPaths.Count);
+		using FilesystemDataStoreTableLog reader = CreateReader(store, keyspace, "first", type);
+		await reader.DownloadLogSegmentAsync(DataStoreSegmentId.Parse(current.ToString()), default);
+		List<byte> replayed = new();
+		await foreach ((DataStoreSegmentId _, DataStorePartitionKey _, byte[] payload) in reader.GetEntriesAsync())
+		{
+			replayed.Add(payload[0]);
+		}
+		CollectionAssert.AreEquivalent(Enumerable.Range(0, 32).Select(v => (byte)v).ToArray(), replayed);
+
+		async Task InsertWhenReleasedAsync(IDataStoreTableLog log, byte value)
+		{
+			await start.Task;
+			await log.InsertAsync(Key(value), new byte[] { value });
+		}
+	}
+
+	[TestMethod]
+	public async Task ExistingRedisSegmentKeepsItsExpiryAndExpiredSegmentIsRecreatedAsync()
+	{
+		BlockingStore store = new();
+		Mock<ICloudEventPublisher> publisher = new();
+		IHost firstHost = await CreateHostAsync(store, redis: true, publisher.Object);
+		IHost secondHost = await CreateHostAsync(store, redis: true, publisher.Object);
+		DataStoreTableLogService firstLogs = (DataStoreTableLogService)firstHost.Services.GetRequiredService<IDataStoreTableLogService>();
+		DataStoreTableLogService secondLogs = (DataStoreTableLogService)secondHost.Services.GetRequiredService<IDataStoreTableLogService>();
+		await RunFlushPassAsync(firstLogs);
+		await RunFlushPassAsync(secondLogs);
+		KeyspaceId keyspace = new("allocate-" + Guid.NewGuid().ToString("N"));
+		IDatabase db = firstHost.Services.GetRequiredService<IConnectionMultiplexer>().GetDatabase();
+		RedisKey currentKey = $"current.Blob.{keyspace}.first";
+		DataStoreSegmentId existing = DataStoreSegmentId.NewId();
+		await db.StringSetAsync(currentKey, existing.ToString(), expiry: TimeSpan.FromMinutes(3));
+		await firstLogs.GetLogFor(keyspace, TableType.Blob, "first").InsertAsync(Key(1), new byte[] { 1 });
+		Assert.AreEqual(existing.ToString(), (await db.StringGetAsync(currentKey)).ToString());
+		TimeSpan? ttl = await db.KeyTimeToLiveAsync(currentKey);
+		Assert.IsNotNull(ttl);
+		Assert.IsTrue(ttl.Value > TimeSpan.FromMinutes(2) && ttl.Value <= TimeSpan.FromMinutes(3), "Joining a segment must not renew its lifetime.");
+		publisher.Verify(p => p.PublishMessageAsync(It.IsAny<DataStoreNewSegmentIdMessage>()), Times.Never);
+		await db.KeyExpireAsync(currentKey, TimeSpan.Zero);
+		Assert.IsFalse(await db.KeyExistsAsync(currentKey));
+		await secondLogs.GetLogFor(keyspace, TableType.Blob, "first").InsertAsync(Key(2), new byte[] { 2 });
+		Assert.AreNotEqual(existing.ToString(), (await db.StringGetAsync(currentKey)).ToString());
+		ttl = await db.KeyTimeToLiveAsync(currentKey);
+		Assert.IsNotNull(ttl);
+		Assert.IsTrue(ttl.Value > TimeSpan.FromMinutes(14) && ttl.Value <= TimeSpan.FromMinutes(15));
+		publisher.Verify(p => p.PublishMessageAsync(It.IsAny<DataStoreNewSegmentIdMessage>()), Times.Once);
+	}
+
+	[TestMethod]
+	public async Task NewRedisWriterJoinsRotatedSegmentAsync()
+	{
+		BlockingStore store = new();
+		Mock<ICloudEventPublisher> publisher = new();
+		IHost firstHost = await CreateHostAsync(store, redis: true, publisher.Object);
+		IHost secondHost = await CreateHostAsync(store, redis: true, publisher.Object);
+		DataStoreTableLogService firstLogs = (DataStoreTableLogService)firstHost.Services.GetRequiredService<IDataStoreTableLogService>();
+		DataStoreTableLogService secondLogs = (DataStoreTableLogService)secondHost.Services.GetRequiredService<IDataStoreTableLogService>();
+		await RunFlushPassAsync(firstLogs);
+		await RunFlushPassAsync(secondLogs);
+		KeyspaceId keyspace = new("allocate-" + Guid.NewGuid().ToString("N"));
+		IDatabase db = firstHost.Services.GetRequiredService<IConnectionMultiplexer>().GetDatabase();
+		RedisKey currentKey = $"current.Blob.{keyspace}.first";
+		IDataStoreTableLog first = firstLogs.GetLogFor(keyspace, TableType.Blob, "first");
+		await first.InsertAsync(Key(1), new byte[] { 1 });
+		RedisValue original = await db.StringGetAsync(currentKey);
+		await first.FlushAsync();
+		RedisValue rotated = await db.StringGetAsync(currentKey);
+		Assert.AreNotEqual(original, rotated);
+		await secondLogs.GetLogFor(keyspace, TableType.Blob, "first").InsertAsync(Key(2), new byte[] { 2 });
+		Assert.AreEqual(rotated, await db.StringGetAsync(currentKey));
+		Assert.IsTrue(await db.HashExistsAsync($"s.Blob.{keyspace}.first.{rotated}", Key(2).ToByteArray()));
+		publisher.Verify(p => p.PublishMessageAsync(It.IsAny<DataStoreNewSegmentIdMessage>()), Times.Exactly(2));
+	}
+
+	[TestMethod]
+	public async Task RedisAllocationFailureDoesNotPublishOrPoisonRetryAsync()
+	{
+		BlockingStore store = new();
+		Mock<ICloudEventPublisher> publisher = new();
+		IHost host = await CreateHostAsync(store, redis: true, publisher.Object);
+		DataStoreTableLogService logs = (DataStoreTableLogService)host.Services.GetRequiredService<IDataStoreTableLogService>();
+		await RunFlushPassAsync(logs);
+		KeyspaceId keyspace = new("allocate-" + Guid.NewGuid().ToString("N"));
+		IDatabase db = host.Services.GetRequiredService<IConnectionMultiplexer>().GetDatabase();
+		RedisKey currentKey = $"current.Blob.{keyspace}.first";
+		IDataStoreTableLog log = logs.GetLogFor(keyspace, TableType.Blob, "first");
+		await db.HashSetAsync(currentKey, "invalid", "type");
+		try
+		{
+			await Assert.ThrowsAsync<RedisServerException>(() => log.InsertAsync(Key(1), new byte[] { 1 }));
+			publisher.Verify(p => p.PublishMessageAsync(It.IsAny<DataStoreNewSegmentIdMessage>()), Times.Never);
+		}
+		finally
+		{
+			await db.KeyDeleteAsync(currentKey);
+		}
+		await log.InsertAsync(Key(1), new byte[] { 1 });
+		RedisValue segment = await db.StringGetAsync(currentKey);
+		Assert.IsTrue(await db.HashExistsAsync($"s.Blob.{keyspace}.first.{segment}", Key(1).ToByteArray()));
+		publisher.Verify(p => p.PublishMessageAsync(It.IsAny<DataStoreNewSegmentIdMessage>()), Times.Once);
 	}
 
 	[TestMethod]
@@ -213,7 +356,7 @@ public class DataStoreFlushIntegrationTests : FunctionalTestBase
 		}
 	}
 
-	private async Task<IHost> CreateHostAsync(BlockingStore store, bool redis)
+	private async Task<IHost> CreateHostAsync(BlockingStore store, bool redis, ICloudEventPublisher? publisher = null)
 	{
 		string? connection = redis ? RedisConnection() : null;
 		string root = Directory.CreateTempSubdirectory("datastore-flush-integration-").FullName;
@@ -243,7 +386,7 @@ public class DataStoreFlushIntegrationTests : FunctionalTestBase
 			{
 				services.AddSingleton<IDataStoreObjectStore>(store);
 				// Withhold notifications to make delayed replay explicit in these tests.
-				services.AddSingleton(Mock.Of<ICloudEventPublisher>());
+				services.AddSingleton(publisher ?? Mock.Of<ICloudEventPublisher>());
 				services.AddSingleton(Mock.Of<ICloudEventSource>());
 				Mock<INamespacePolicyResolver> policies = new();
 				policies.Setup(p => p.GetPoliciesForNs(It.IsAny<NamespaceId>())).Returns(new NamespacePolicy());
@@ -259,7 +402,7 @@ public class DataStoreFlushIntegrationTests : FunctionalTestBase
 		return host;
 	}
 
-	private FilesystemDataStoreTableLog CreateReader(IDataStoreObjectStore store, KeyspaceId keyspace, string prefix)
+	private FilesystemDataStoreTableLog CreateReader(IDataStoreObjectStore store, KeyspaceId keyspace, string prefix, TableType type = TableType.Blob)
 	{
 		string root = Directory.CreateTempSubdirectory("datastore-flush-replay-").FullName;
 		_roots.Add(root);
@@ -267,7 +410,7 @@ public class DataStoreFlushIntegrationTests : FunctionalTestBase
 		settings.SetupGet(s => s.CurrentValue).Returns(new DataStoreSettings { RootDir = root });
 		Mock<IOptionsMonitor<GCSettings>> gc = new();
 		gc.SetupGet(s => s.CurrentValue).Returns(new GCSettings());
-		return new FilesystemDataStoreTableLog(settings.Object, gc.Object, store, NullLogger<FilesystemDataStoreTableLog>.Instance, keyspace, TableType.Blob, prefix);
+		return new FilesystemDataStoreTableLog(settings.Object, gc.Object, store, NullLogger<FilesystemDataStoreTableLog>.Instance, keyspace, type, prefix);
 	}
 
 	[TestCleanup]
