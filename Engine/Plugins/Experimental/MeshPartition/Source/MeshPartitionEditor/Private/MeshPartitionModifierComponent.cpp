@@ -495,6 +495,12 @@ void UModifierComponent::OnUpdateTransform(EUpdateTransformFlags InUpdateTransfo
 	Super::OnUpdateTransform(InUpdateTransformFlags, InTeleport);
 
 	UpdateCacheKey(/* bInChangeCacheKey */ true);
+
+	// The scene proxy draws world-space bounds, so it must be recreated rather than just moved
+	if (ShouldDrawBoundingBox())
+	{
+		MarkRenderStateDirty();
+	}
 }
 
 FBoxSphereBounds UModifierComponent::CalcBounds(const FTransform& LocalToWorld) const
@@ -701,6 +707,12 @@ FName UModifierComponent::BuildPropertyKey(const FString& InModifierIndex, const
 void UModifierComponent::OnChanged(TConstArrayView<FBox> InBoundingBoxes, EChangeType InChangeType)
 {
 	const AMeshPartition* MegaMesh = GetAffectedMeshPartition();
+
+	// Changes that don't move or re-register the component can still change the drawn bounds
+	if (ShouldDrawBoundingBox())
+	{
+		MarkRenderStateDirty();
+	}
 
 	// always update the cache key, no matter if there's an assigned megamesh or not.
 	UpdateCacheKey(InChangeType == EChangeType::StateChange);
