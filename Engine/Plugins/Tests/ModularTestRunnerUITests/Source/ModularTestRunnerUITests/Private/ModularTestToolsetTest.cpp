@@ -2,7 +2,11 @@
 
 #include "ModularTestToolset.h"
 #include "ModularTestToolsetTypes.h"
+#include "AsyncFunctionResult/AsyncFunctionResultBool.h"
+#include "Containers/Ticker.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
+#include "ModularTestRunner.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
@@ -486,6 +490,125 @@ bool FModularTestToolsetTestCreateTestSuiteWritesResolvableSuite::RunTest(const 
 
 	const FModularTestFrameworkClassApi Api = UModularTestToolset::GetTestClassApi(NewSuiteClassName);
 	TestTrue("New class became resolvable after RefreshTests", Api.Class != nullptr);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FModularTestToolsetTestListPluginsFilterMatchesCompanion,
+	"ModularTestFramework.ModularTestToolset.ListPlugins.FilterMatchesCompanionName",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FModularTestToolsetTestListPluginsFilterMatchesCompanion::RunTest(const FString& UnusedParameters)
+{
+	const TArray<FModularTestFrameworkPluginInfo> AllPlugins = UModularTestToolset::ListPlugins();
+
+	// Needs a companion the owner's name lacks, or an owner-only filter would pass this too.
+	FString CompanionName;
+	FString DeclaringOwnerName;
+
+	for (const FModularTestFrameworkPluginInfo& Info : AllPlugins)
+	{
+		for (const FString& Candidate : Info.TestCompanionNames)
+		{
+			if (!Info.OwningPluginName.Contains(Candidate, ESearchCase::IgnoreCase))
+			{
+				CompanionName = Candidate;
+				DeclaringOwnerName = Info.OwningPluginName;
+				break;
+			}
+		}
+
+		if (!CompanionName.IsEmpty())
+		{
+			break;
+		}
+	}
+
+	if (!TestFalse("A companion the owner's name does not contain is present to filter on", CompanionName.IsEmpty()))
+	{
+		return false;
+	}
+
+	const TArray<FModularTestFrameworkPluginInfo> Filtered = UModularTestToolset::ListPlugins(CompanionName);
+
+	const bool bDeclaringOwnerKept = Filtered.ContainsByPredicate(
+		[&DeclaringOwnerName](const FModularTestFrameworkPluginInfo& Info)
+		{
+			return Info.OwningPluginName == DeclaringOwnerName;
+		});
+
+	TestTrue("Filtering by a companion name keeps the owner that declares it", bDeclaringOwnerKept);
+
+	// Widening the filter to match everything would also satisfy the assertion above.
+	bool bEveryEntryMatchesFilter = true;
+	for (const FModularTestFrameworkPluginInfo& Info : Filtered)
+	{
+		const bool bOwnerMatches = Info.OwningPluginName.Contains(CompanionName, ESearchCase::IgnoreCase);
+		const bool bCompanionMatches = Info.TestCompanionNames.ContainsByPredicate(
+			[&CompanionName](const FString& Candidate)
+			{
+				return Candidate.Contains(CompanionName, ESearchCase::IgnoreCase);
+			});
+
+		if (!bOwnerMatches && !bCompanionMatches)
+		{
+			bEveryEntryMatchesFilter = false;
+			break;
+		}
+	}
+
+	TestTrue("Filtering still drops entries matching neither owner nor companion", bEveryEntryMatchesFilter);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FModularTestToolsetTestRefreshCompletesWhenSuperseded,
+	"ModularTestFramework.ModularTestToolset.RefreshTests.CompletesWhenDiscoverySuperseded",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FModularTestToolsetTestRefreshCompletesWhenSuperseded::RunTest(const FString& UnusedParameters)
+{
+	IConsoleVariable* DeferCompletion = IConsoleManager::Get().FindConsoleVariable(TEXT("ModularTest.LocalResolver.DeferCompletion"));
+	if (DeferCompletion == nullptr)
+	{
+		AddError(TEXT("ModularTest.LocalResolver.DeferCompletion is gone, so the in-flight discovery this test needs cannot be staged."));
+		return false;
+	}
+
+	const bool bPreviousDefer = DeferCompletion->GetBool();
+	DeferCompletion->Set(true);
+	ON_SCOPE_EXIT{ DeferCompletion->Set(bPreviousDefer); };
+
+	const FString CompanionName = TEXT("ModularTestRunnerUITests");
+
+	TStrongObjectPtr<UAsyncFunctionResultBool> Result(UModularTestToolset::RefreshTests(CompanionName));
+	if (!TestFalse("A deferred refresh is still in flight on return", Result->bIsComplete))
+	{
+		return false;
+	}
+
+	// Any other registrar releases this one, which cancels it without user action.
+	FModularTestRunParams SupersedingParams;
+	SupersedingParams.PluginNames = { FModularTestUnresolvedPluginRef(CompanionName) };
+	FModularTestRunner::RegisterWithAutomation(MoveTemp(SupersedingParams));
+
+	for (int32 TickIndex = 0; TickIndex < 16 && !Result->bIsComplete; ++TickIndex)
+	{
+		FTSTicker::GetCoreTicker().Tick(0.1f);
+	}
+
+	TestTrue("A superseded refresh completes rather than leaving the caller pending", Result->bIsComplete);
+	TestFalse("A superseded refresh says why instead of reporting success", Result->Error.IsEmpty());
+
+	// The superseding discovery queued its own deferred delivery, so settling it is a matter of ticking.
+	for (int32 TickIndex = 0; TickIndex < 32 && FModularTestRunner::IsDiscovering(); ++TickIndex)
+	{
+		FTSTicker::GetCoreTicker().Tick(0.1f);
+	}
+
+	TestFalse("The superseding discovery settles rather than leaking into a later test", FModularTestRunner::IsDiscovering());
 
 	return true;
 }

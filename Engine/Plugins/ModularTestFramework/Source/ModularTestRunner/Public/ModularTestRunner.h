@@ -139,6 +139,11 @@ struct FModularTestRunParams
 	/** Knob overrides applied for exactly this run: pushed at registration, before discovery evaluates
 	 *  opt-out gates, and released when the run ends - completion, cancel, refusal, or replacement. */
 	FModularTestRunOverrides Overrides;
+
+	/** Deliver OnComplete with an empty list when discovery is cancelled or superseded instead of dropping it.
+	 *  Required by a caller that awaits OnComplete; the delivery is deferred a tick, so it can run after a
+	 *  newer registration has begun. */
+	bool bCompletesOnCancel = false;
 };
 
 /** The parent that discovers one mounted companion, and every parent claiming it. */

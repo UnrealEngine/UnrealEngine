@@ -10,6 +10,7 @@ public class ModularTestToolset : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 			[
+				"AsyncFunctionResult",
 				"Core",
 				"CoreUObject",
 				"Engine",

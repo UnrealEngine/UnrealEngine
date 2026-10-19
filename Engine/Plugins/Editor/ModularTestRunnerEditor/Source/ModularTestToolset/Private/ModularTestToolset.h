@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AsyncFunctionResult/AsyncFunctionResultBool.h"
 #include "ModularTestToolsetTypes.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "ModularTestToolset.generated.h"
@@ -28,8 +29,22 @@ public:
 	 * @return One entry per test-enabled plugin, with both the owner (declaring) plugin
 	 *         and its test companion.
 	 */
-	UFUNCTION(BlueprintCallable, meta = (AICallable), Category = "ModularTestFramework")
-	static TArray<FModularTestFrameworkPluginInfo> ListPlugins(const FString& NameFilter = TEXT(""));
+	// Exported: ModularTestRunnerUITests's automation tests call this directly, bypassing MinimalAPI.
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Read"), Category = "ModularTestFramework")
+	static MODULARTESTTOOLSET_API TArray<FModularTestFrameworkPluginInfo> ListPlugins(const FString& NameFilter = TEXT(""));
+
+	/**
+	 * Report whether a plugin can be mounted in this host, without attempting the mount.
+	 *
+	 * Separate from ListPlugins because probing module availability registers plugin binaries
+	 * directories as a side effect, so this costs more than a descriptor read and is not free per plugin.
+	 *
+	 * @param PluginName Plugin to probe.
+	 * @return Tier and, when the tier is not MountNow, the reason. An undiscovered plugin reports
+	 *         Unavailable rather than failing.
+	 */
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Write"), Category = "ModularTestFramework")
+	static FModularTestFrameworkPluginLoadability GetPluginLoadability(const FString& PluginName);
 
 	/**
 	 * Resolve the on-disk layout for a test companion plugin.
@@ -38,15 +53,21 @@ public:
 	 * @return Layout fields populated only when bFound is true.
 	 */
 	// Exported: ModularTestRunnerUITests's automation tests call this directly, bypassing MinimalAPI.
-	UFUNCTION(BlueprintCallable, meta = (AICallable), Category = "ModularTestFramework")
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Read"), Category = "ModularTestFramework")
 	static MODULARTESTTOOLSET_API FModularTestFrameworkPluginLayout GetPluginLayout(const FString& TestCompanionPluginName);
 
 	/**
-	 * Call this to refresh the test list, especially when adding new tests.
-	 * @param TestCompanionPluginName Companion plugin name. Refresh all plugins if empty.
+	 * Mount a test companion and refresh the test list. Call after adding new tests.
+	 *
+	 * Loads modules and can execute Python shipped in the companion, hence Execute.
+	 *
+	 * @param TestCompanionPluginName Companion plugin name. Refreshes all plugins if empty.
+	 * @return True once discovery registers at least one parent. Errored, with a reason, when a run or
+	 *         discovery is already in flight or when nothing registers.
 	 */
-	UFUNCTION(BlueprintCallable, meta = (AICallable), Category = "ModularTestFramework")
-	static void RefreshTests(const FString& TestCompanionPluginName);
+	// Exported: ModularTestRunnerUITests's automation tests call this directly, bypassing MinimalAPI.
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Execute"), Category = "ModularTestFramework")
+	static MODULARTESTTOOLSET_API UAsyncFunctionResultBool* RefreshTests(const FString& TestCompanionPluginName);
 
 	/**
 	 * Return UModularTestSuite's UClass and the list of UFunctions subclasses are meant to override.
@@ -54,7 +75,7 @@ public:
 	 * @return The UClass for UModularTestSuite and its overridable methods.
 	 */
 	// Exported: ModularTestAIContext (ModularTestRunnerUI module) calls this directly, bypassing MinimalAPI.
-	UFUNCTION(BlueprintCallable, meta = (AICallable), Category = "ModularTestFramework")
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Read"), Category = "ModularTestFramework")
 	static MODULARTESTTOOLSET_API FModularTestFrameworkClassApi GetModularTestSuiteApi();
 
 	/**
@@ -62,7 +83,7 @@ public:
 	 *
 	 * @return The UClass for UModularTest and its overridable methods.
 	 */
-	UFUNCTION(BlueprintCallable, meta = (AICallable), Category = "ModularTestFramework")
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Read"), Category = "ModularTestFramework")
 	static FModularTestFrameworkClassApi GetModularTestApi();
 
 	/**
@@ -79,7 +100,7 @@ public:
 	 *         The returned list will include both the `_E2E` variants and the inherited base
 	 *         methods.
 	 */
-	UFUNCTION(BlueprintCallable, meta = (AICallable), Category = "ModularTestFramework")
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Read"), Category = "ModularTestFramework")
 	static FModularTestFrameworkClassApi GetE2ETestApi();
 
 	/**
@@ -93,7 +114,7 @@ public:
 	 *         ambiguous, or not a UModularTest/UModularTestSuite subclass.
 	 */
 	// Exported: ModularTestRunnerUITests's automation tests call this directly, bypassing MinimalAPI.
-	UFUNCTION(BlueprintCallable, meta = (AICallable), Category = "ModularTestFramework")
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Read"), Category = "ModularTestFramework")
 	static MODULARTESTTOOLSET_API FModularTestFrameworkClassApi GetTestClassApi(const FString& ClassPathOrName);
 
 	/**
@@ -109,7 +130,7 @@ public:
 	 * @return The created file's absolute path, or empty on any failure (see RaiseScriptError).
 	 */
 	// Exported: ModularTestRunnerUITests's automation tests call this directly, bypassing MinimalAPI.
-	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Write"), Category = "ModularTestFramework")
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Execute"), Category = "ModularTestFramework")
 	static MODULARTESTTOOLSET_API FString CreateTest(const FString& TestCompanionPluginName, const FString& SuiteClassPathOrName, const FString& NewTestClassName, const FString& DisplayName);
 
 	/**
@@ -124,7 +145,7 @@ public:
 	 * @return The created file's absolute path, or empty on any failure (see RaiseScriptError).
 	 */
 	// Exported: ModularTestRunnerUITests's automation tests call this directly, bypassing MinimalAPI.
-	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Write"), Category = "ModularTestFramework")
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Execute"), Category = "ModularTestFramework")
 	static MODULARTESTTOOLSET_API FString CreateTestSuite(const FString& TestCompanionPluginName, const FString& NewSuiteClassName, const FString& DisplayName);
 
 	//~ Begin UToolsetDefinition Interface

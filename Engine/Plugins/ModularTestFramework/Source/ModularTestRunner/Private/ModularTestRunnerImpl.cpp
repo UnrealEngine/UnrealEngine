@@ -2017,7 +2017,7 @@ void FModularTestRunner::RegisterWithAutomation(FModularTestRunParams Params, TF
 	State->Params = MoveTemp(Params);
 	State->OnComplete = MoveTemp(OnComplete);
 	State->bDispatchesRun = OuterOperation.IsSet() && OuterOperation->bDispatchesRun;
-	State->bCompletesOnCancel = OuterOperation.IsSet() && OuterOperation->bCompletesOnCancel;
+	State->bCompletesOnCancel = State->Params.bCompletesOnCancel || (OuterOperation.IsSet() && OuterOperation->bCompletesOnCancel);
 	State->ProgressScope = OuterOperation.IsSet()
 		? UE::MTF::FMTFProgressScope::Acquire(LOCTEXT("DiscoveringTests", "Discovering tests..."))
 		: UE::MTF::FMTFProgressScope::AcquireNew(LOCTEXT("DiscoveringTests", "Discovering tests..."));

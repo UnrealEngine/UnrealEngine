@@ -13,7 +13,9 @@
 #include "ModularTestDiscovery.h"
 #include "ModularTestRunner.h"
 #include "ModularTestSuite.h"
+#include "MTFPluginMount.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectIterator.h"
 
@@ -261,6 +263,7 @@ namespace
 			*NewClassName, *FilePath, bDeleted ? TEXT("") : TEXT(" The file could not be deleted.")));
 		return FString();
 	}
+
 }
 
 TArray<FModularTestFrameworkPluginInfo> UModularTestToolset::ListPlugins(const FString& NameFilter)
@@ -277,11 +280,6 @@ TArray<FModularTestFrameworkPluginInfo> UModularTestToolset::ListPlugins(const F
 		const FString& OwningName = Pair.Key;
 		const FModularTestConfig& Config = Pair.Value;
 
-		if (bHasFilter && !OwningName.Contains(NameFilter, ESearchCase::IgnoreCase))
-		{
-			continue;
-		}
-
 		FModularTestFrameworkPluginInfo Info;
 		Info.OwningPluginName = OwningName;
 
@@ -290,12 +288,61 @@ TArray<FModularTestFrameworkPluginInfo> UModularTestToolset::ListPlugins(const F
 			Info.TestCompanionNames.Add(ConfigEntry.TestPlugin.ToString());
 		}
 
+		// Collected before filtering so the filter can match a companion name, not just the owner.
+		if (bHasFilter)
+		{
+			const bool bOwnerMatches = OwningName.Contains(NameFilter, ESearchCase::IgnoreCase);
+			const bool bCompanionMatches = Info.TestCompanionNames.ContainsByPredicate(
+				[&NameFilter](const FString& CompanionName)
+				{
+					return CompanionName.Contains(NameFilter, ESearchCase::IgnoreCase);
+				});
+
+			if (!bOwnerMatches && !bCompanionMatches)
+			{
+				continue;
+			}
+		}
+
 		if (const TSharedPtr<IPlugin> OwningPlugin = PluginManager.FindPlugin(OwningName))
 		{
 			Info.OwningPluginBaseDir = OwningPlugin->GetBaseDir();
 		}
 
 		Result.Add(MoveTemp(Info));
+	}
+
+	return Result;
+}
+
+FModularTestFrameworkPluginLoadability UModularTestToolset::GetPluginLoadability(const FString& PluginName)
+{
+	const UE::MTF::FMTFLoadabilityInfo Info = UE::MTF::ComputeLoadabilityTier(PluginName);
+
+	FModularTestFrameworkPluginLoadability Result;
+	Result.ReasonText = Info.ReasonText;
+	Result.RootPluginName = Info.RootPluginName;
+
+	// Fails closed: a tier added to the framework enum and not mirrored here must not read as mountable.
+	Result.Tier = EModularTestFrameworkLoadabilityTier::Unavailable;
+
+	switch (Info.Tier)
+	{
+	case UE::MTF::EMTFLoadabilityTier::MountNow:
+		Result.Tier = EModularTestFrameworkLoadabilityTier::MountNow;
+		break;
+
+	case UE::MTF::EMTFLoadabilityTier::RelaunchWithChunk:
+		Result.Tier = EModularTestFrameworkLoadabilityTier::RelaunchWithChunk;
+		break;
+
+	case UE::MTF::EMTFLoadabilityTier::NeedsProjectBoot:
+		Result.Tier = EModularTestFrameworkLoadabilityTier::NeedsProjectBoot;
+		break;
+
+	case UE::MTF::EMTFLoadabilityTier::Unavailable:
+		Result.Tier = EModularTestFrameworkLoadabilityTier::Unavailable;
+		break;
 	}
 
 	return Result;
@@ -322,9 +369,21 @@ FModularTestFrameworkPluginLayout UModularTestToolset::GetPluginLayout(const FSt
 	return Layout;
 }
 
-void UModularTestToolset::RefreshTests(const FString& TestCompanionPluginName)
+UAsyncFunctionResultBool* UModularTestToolset::RefreshTests(const FString& TestCompanionPluginName)
 {
+	UAsyncFunctionResultBool* Result = NewObject<UAsyncFunctionResultBool>();
+
+	// RegisterWithAutomation releases the prior registration, so refreshing mid-run abandons that run.
+	if (FModularTestRunner::GetLiveRunStatus().bRunning || FModularTestRunner::IsDiscovering())
+	{
+		Result->SetError(TEXT("A test run or discovery is already in progress; try again after it completes."));
+		return Result;
+	}
+
 	FModularTestRunParams RunParams;
+
+	// Without this a cancelled or superseded discovery drops OnComplete, leaving this result pending forever.
+	RunParams.bCompletesOnCancel = true;
 
 	if (TestCompanionPluginName.IsEmpty())
 	{
@@ -335,7 +394,21 @@ void UModularTestToolset::RefreshTests(const FString& TestCompanionPluginName)
 		RunParams.PluginNames = { FModularTestUnresolvedPluginRef(TestCompanionPluginName) };
 	}
 
-	FModularTestRunner::RegisterWithAutomation(MoveTemp(RunParams));
+	FModularTestRunner::RegisterWithAutomation(MoveTemp(RunParams),
+		[StrongResult = TStrongObjectPtr<UAsyncFunctionResultBool>(Result)](TArray<FString> RegisteredParents)
+		{
+			// The resolvers' reason maps are reset by whichever registration superseded this one, so naming a
+			// reason here would sometimes name another run's.
+			if (RegisteredParents.IsEmpty())
+			{
+				StrongResult->SetError(TEXT("No test companions were registered: the refresh matched nothing, or was cancelled or superseded."));
+				return;
+			}
+
+			StrongResult->SetValue(true);
+		});
+
+	return Result;
 }
 
 FModularTestFrameworkClassApi UModularTestToolset::GetModularTestSuiteApi()
@@ -449,7 +522,25 @@ FString UModularTestToolset::CreateTestSuite(const FString& TestCompanionPluginN
 
 TArray<FModularTestFrameworkPluginInfo> UModularTestToolset::ListPlugins(const FString&) { return {}; }
 FModularTestFrameworkPluginLayout UModularTestToolset::GetPluginLayout(const FString&) { return {}; }
-void UModularTestToolset::RefreshTests(const FString&) {}
+
+FModularTestFrameworkPluginLoadability UModularTestToolset::GetPluginLoadability(const FString&)
+{
+	FModularTestFrameworkPluginLoadability Result;
+	Result.Tier = EModularTestFrameworkLoadabilityTier::Unavailable;
+	Result.ReasonText = TEXT("cannot be mounted because the Modular Test Runner is not compiled into this build.");
+
+	return Result;
+}
+
+// Errored rather than default-constructed: an awaitable that never completes would hang its caller.
+UAsyncFunctionResultBool* UModularTestToolset::RefreshTests(const FString&)
+{
+	UAsyncFunctionResultBool* Result = NewObject<UAsyncFunctionResultBool>();
+	Result->SetError(TEXT("The Modular Test Runner is not compiled into this build."));
+
+	return Result;
+}
+
 FModularTestFrameworkClassApi UModularTestToolset::GetModularTestSuiteApi() { return {}; }
 FModularTestFrameworkClassApi UModularTestToolset::GetModularTestApi() { return {}; }
 FModularTestFrameworkClassApi UModularTestToolset::GetE2ETestApi() { return {}; }

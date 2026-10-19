@@ -28,6 +28,52 @@ struct FModularTestFrameworkPluginInfo
 };
 
 /**
+ * What this host can do with a plugin, computed from descriptor facts before any mount attempt.
+ *
+ * Mirrors UE::MTF::EMTFLoadabilityTier, which is a namespaced enum and so unreachable by UHT.
+ */
+UENUM(BlueprintType)
+enum class EModularTestFrameworkLoadabilityTier : uint8
+{
+	/** Eligible for an in-process mount, verified per-module at execute. Eligibility is not a guarantee. */
+	MountNow,
+
+	/** A required module declares a pre-Default loading phase; only boot-time enablement loads it safely. */
+	RelaunchWithChunk,
+
+	/** A required dependency only enables under a project boot. */
+	NeedsProjectBoot,
+
+	/** This host can never load it. */
+	Unavailable
+};
+
+/**
+ * Whether a plugin can be mounted in this host, and why not when it cannot.
+ */
+USTRUCT(BlueprintType)
+struct FModularTestFrameworkPluginLoadability
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "ModularTestFramework")
+	EModularTestFrameworkLoadabilityTier Tier = EModularTestFrameworkLoadabilityTier::MountNow;
+
+	/**
+	 * Why the tier is not MountNow, phrased to follow the plugin name. Empty for MountNow.
+	 *
+	 * Most refusals mean the build is wrong rather than that this host lacks a capability, so treat a
+	 * non-MountNow tier as something to report rather than something to route around.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "ModularTestFramework")
+	FString ReasonText;
+
+	/** The dependency the reason describes, which may differ from the plugin asked about. */
+	UPROPERTY(BlueprintReadOnly, Category = "ModularTestFramework")
+	FString RootPluginName;
+};
+
+/**
  * On-disk layout for authoring tests in a companion plugin.
  */
 USTRUCT(BlueprintType)
