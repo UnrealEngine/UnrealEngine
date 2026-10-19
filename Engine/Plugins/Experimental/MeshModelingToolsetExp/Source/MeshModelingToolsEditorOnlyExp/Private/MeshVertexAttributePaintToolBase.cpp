@@ -766,6 +766,8 @@ void UMeshVertexAttributePaintToolBase::Setup()
 	UMeshSculptToolBase::BrushProperties->bShowPerBrushProps = false;
 	UMeshSculptToolBase::BrushProperties->bShowFalloff = true;
 	UMeshSculptToolBase::BrushProperties->bShowLazyness = false;
+	// this tool does not register the base class brush size hotkey actions, so the proportional-size-steps option would have no effect
+	UMeshSculptToolBase::BrushProperties->bShowProportionalBrushSizeSteps = false;
 	UMeshSculptToolBase::BrushProperties->FlowRate = 0.0f;
 	CalculateBrushRadius();
 
@@ -1619,7 +1621,6 @@ void UMeshVertexAttributePaintToolBase::SetBrushMode(EMeshVertexAttributePaintTo
 		ToolProperties->PostEditChangeProperty(BrushModePropertyChangedEvent);
 
 		ToolProperties->SaveConfig();
-		BrushProperties->SaveConfig();
 
 		UpdateBrushType(NewBrushMode);
 

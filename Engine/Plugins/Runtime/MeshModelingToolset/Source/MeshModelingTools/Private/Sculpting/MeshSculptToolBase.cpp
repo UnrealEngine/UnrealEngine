@@ -68,34 +68,85 @@ float FBrushToolRadius::GetWorldRadius() const
 	}
 }
 
-void FBrushToolRadius::IncreaseRadius(bool bSmallStep)
+namespace BrushToolRadiusLocals
 {
+	// Percentage change of the current radius per step when using proportional stepping.
+	// The regular step matches the Landscape sculpt brush (FEdModeLandscape::ChangeBrushSize).
+	constexpr float ProportionalStepScale = 1.05f;
+	constexpr float ProportionalSmallStepScale = 1.02f;
+
+	// Upper bound for the AdaptiveSize hotkey steps; matches the AdaptiveSize UPROPERTY ClampMax, so the
+	// hotkeys can reach the same values as typing in the details panel
+	constexpr float AdaptiveSizeMax = 10.0f;
+
+	// Clamp a stepped size value to [RangeMin, RangeMax] -- expanded to include the current value so we don't suddenly snap to the range extrema if we're outside
+	float ClampStepPreservingDirection(float CurrentValue, float SteppedValue, float RangeMin, float RangeMax)
+	{
+		return FMath::Clamp(SteppedValue, FMath::Min(RangeMin, CurrentValue), FMath::Max(RangeMax, CurrentValue));
+	}
+}
+
+void FBrushToolRadius::IncreaseRadius(bool bSmallStep, bool bProportional)
+{
+	if (bProportional)
+	{
+		ScaleRadius(bSmallStep ? BrushToolRadiusLocals::ProportionalSmallStepScale : BrushToolRadiusLocals::ProportionalStepScale);
+		return;
+	}
+
 	float StepSize = (bSmallStep) ? 0.005f : 0.025f;
 	if (SizeType == EBrushToolSizeType::Adaptive)
 	{
-		AdaptiveSize = FMath::Clamp(AdaptiveSize + StepSize, 0.0f, 1.0f);
+		AdaptiveSize = BrushToolRadiusLocals::ClampStepPreservingDirection(AdaptiveSize, AdaptiveSize + StepSize, 0.0f, BrushToolRadiusLocals::AdaptiveSizeMax);
 	}
 	else
 	{
 		float dt = StepSize * 0.5 * WorldSizeRange.Size();
-		WorldRadius = FMath::Clamp(WorldRadius + dt, WorldSizeRange.Min, WorldSizeRange.Max);
+		WorldRadius = BrushToolRadiusLocals::ClampStepPreservingDirection(WorldRadius, WorldRadius + dt, WorldSizeRange.Min, WorldSizeRange.Max);
 	}
 }
 
-void FBrushToolRadius::DecreaseRadius(bool bSmallStep)
+void FBrushToolRadius::DecreaseRadius(bool bSmallStep, bool bProportional)
 {
+	if (bProportional)
+	{
+		ScaleRadius(1.0f / (bSmallStep ? BrushToolRadiusLocals::ProportionalSmallStepScale : BrushToolRadiusLocals::ProportionalStepScale));
+		return;
+	}
+
 	float StepSize = (bSmallStep) ? 0.005f : 0.025f;
 	if (SizeType == EBrushToolSizeType::Adaptive)
 	{
-		AdaptiveSize = FMath::Clamp(AdaptiveSize - StepSize, 0.0f, 1.0f);
+		AdaptiveSize = BrushToolRadiusLocals::ClampStepPreservingDirection(AdaptiveSize, AdaptiveSize - StepSize, 0.0f, BrushToolRadiusLocals::AdaptiveSizeMax);
 	}
 	else
 	{
 		float dt = StepSize * 0.5 * WorldSizeRange.Size();
-		WorldRadius = FMath::Clamp(WorldRadius - dt, WorldSizeRange.Min, WorldSizeRange.Max);
+		WorldRadius = BrushToolRadiusLocals::ClampStepPreservingDirection(WorldRadius, WorldRadius - dt, WorldSizeRange.Min, WorldSizeRange.Max);
 	}
 }
 
+void FBrushToolRadius::ScaleRadius(float ScaleFactor)
+{
+	const float MinScaledRadius = 0.001f * WorldSizeRange.Size();
+	if (SizeType == EBrushToolSizeType::Adaptive)
+	{
+		// scale the effective world radius, then map back to the adaptive parameter
+		// (GetWorldRadius returns 0.5 * WorldSizeRange.Interpolate(AdaptiveSize))
+		const float NewRadius = FMath::Max(GetWorldRadius() * ScaleFactor, MinScaledRadius);
+		const float RangeSize = WorldSizeRange.Size();
+		if (RangeSize > 0.0f)
+		{
+			const float NewAdaptiveSize = (2.0f * NewRadius - WorldSizeRange.Min) / RangeSize;
+			AdaptiveSize = BrushToolRadiusLocals::ClampStepPreservingDirection(AdaptiveSize, NewAdaptiveSize, 0.0f, BrushToolRadiusLocals::AdaptiveSizeMax);
+		}
+	}
+	else
+	{
+		WorldRadius = BrushToolRadiusLocals::ClampStepPreservingDirection(WorldRadius, WorldRadius * ScaleFactor,
+			FMath::Max(WorldSizeRange.Min, MinScaledRadius), WorldSizeRange.Max);
+	}
+}
 
 
 
@@ -1378,28 +1429,28 @@ double UMeshSculptToolBase::GetCurrentBrushDepth()
 
 void UMeshSculptToolBase::IncreaseBrushRadiusAction()
 {
-	BrushProperties->BrushSize.IncreaseRadius(false);
+	BrushProperties->BrushSize.IncreaseRadius(false, BrushProperties->bProportionalBrushSizeSteps);
 	NotifyOfPropertyChangeByTool(BrushProperties);
 	CalculateBrushRadius();
 }
 
 void UMeshSculptToolBase::DecreaseBrushRadiusAction()
 {
-	BrushProperties->BrushSize.DecreaseRadius(false);
+	BrushProperties->BrushSize.DecreaseRadius(false, BrushProperties->bProportionalBrushSizeSteps);
 	NotifyOfPropertyChangeByTool(BrushProperties);
 	CalculateBrushRadius();
 }
 
 void UMeshSculptToolBase::IncreaseBrushRadiusSmallStepAction()
 {
-	BrushProperties->BrushSize.IncreaseRadius(true);
+	BrushProperties->BrushSize.IncreaseRadius(true, BrushProperties->bProportionalBrushSizeSteps);
 	NotifyOfPropertyChangeByTool(BrushProperties);
 	CalculateBrushRadius();
 }
 
 void UMeshSculptToolBase::DecreaseBrushRadiusSmallStepAction()
 {
-	BrushProperties->BrushSize.DecreaseRadius(true);
+	BrushProperties->BrushSize.DecreaseRadius(true, BrushProperties->bProportionalBrushSizeSteps);
 	NotifyOfPropertyChangeByTool(BrushProperties);
 	CalculateBrushRadius();
 }

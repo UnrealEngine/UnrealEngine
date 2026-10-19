@@ -77,10 +77,14 @@ struct FBrushToolRadius
 	UE_API void InitializeWorldSizeRange(TInterval<float> Range, bool bValidateWorldRadius = true);
 	/** Return the set/calculated world-space radius for the current settings */
 	UE_API float GetWorldRadius() const;
-	/** Increase the current radius dimension by a fixed step (or a smaller fixed step) */
-	UE_API void IncreaseRadius(bool bSmallStep);
-	/** Decrease the current radius dimension by a fixed step (or a smaller fixed step) */
-	UE_API void DecreaseRadius(bool bSmallStep);
+	/** Increase the current radius dimension by a fixed step (or a smaller fixed step). If bProportional, step by a percentage of the current radius instead. */
+	UE_API void IncreaseRadius(bool bSmallStep, bool bProportional = false);
+	/** Decrease the current radius dimension by a fixed step (or a smaller fixed step). If bProportional, step by a percentage of the current radius instead. */
+	UE_API void DecreaseRadius(bool bSmallStep, bool bProportional = false);
+
+private:
+	/** Scale the current world-space radius by the given factor, clamped to WorldSizeRange */
+	void ScaleRadius(float ScaleFactor);
 };
 
  
@@ -101,7 +105,7 @@ enum class EMeshSculptFalloffType : uint8
 };
 
 
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, Config = EditorPerProjectUserSettings)
 class USculptBrushProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
@@ -112,6 +116,14 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = Brush, meta = (DisplayPriority = 1, ModelingQuickEdit, ModelingQuickSettings = 100))
 	FBrushToolRadius BrushSize;
+
+	/** When enabled, the brush size hotkeys change the radius by a percentage of its current value, instead of by a fixed fraction of the brush size range */
+	UPROPERTY(EditAnywhere, Config, Category = Brush, AdvancedDisplay, meta = (DisplayName = "Proportional Size Steps", HideEditConditionToggle, EditConditionHides, EditCondition = "bShowProportionalBrushSizeSteps", TransientToolProperty))
+	bool bProportionalBrushSizeSteps = false;
+
+	/** If false, then bProportionalBrushSizeSteps will not be shown in DetailsView panels (otherwise no effect). Tools that do not register the brush size hotkey actions should hide it. */
+	UPROPERTY(meta = (TransientToolProperty))
+	bool bShowProportionalBrushSizeSteps = true;
 
 	/** Amount of falloff to apply (0.0 - 1.0) */
 	UPROPERTY(EditAnywhere, Category = Brush, meta = (DisplayName = "Falloff", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", HideEditConditionToggle, EditConditionHides, EditCondition="bShowFalloff", DisplayPriority = 3))
@@ -328,6 +340,8 @@ protected:
 	virtual const FDynamicMesh3* GetBaseMesh() const { check(false); return nullptr; }
 
 	// For any subclass where this returns false, BrushProperties will not be automatically saved/restored, so the class won't use BrushProperties changes made in other tools.
+	// NOTE: UPROPERTY(Config) members of the property set are global user preferences shared by ALL tools using the set, including subclasses that return false here.
+	// Config members should also be marked TransientToolProperty so the session cache never overwrites the config-backed value.
 	virtual bool SharesBrushPropertiesChanges() const { return true; }
 	
 	// Should be overriden by subclasses so that settings are not shared across this tool and subclasses.

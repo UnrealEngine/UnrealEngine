@@ -171,8 +171,6 @@ public:
 	bool bFlatShading = true;
 
 	/** Draw the brush radius and falloff indicators as the intersection of the brush sphere with the painted surface, instead of as flat circles in the brush plane */
-	// A global preference shared by all tools using this property set: TransientToolProperty excludes it
-	//  from the per-tool session cache in editor builds, so every tool reads the (config-backed) class default on Setup
 	UPROPERTY(EditAnywhere, Config, Category = Rendering, meta = (DisplayName = "Show Brush on Surface", TransientToolProperty))
 	bool bProjectIndicatorOnSurface = false;
 };

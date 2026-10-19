@@ -328,8 +328,8 @@ void UBaseBrushTool::IncreaseBrushSizeAction()
 {
 	if (BrushProperties->bSpecifyRadius)
 	{
-		// Hardcoded max of 1000 chosen to match the BrushRadius "UIMax" specified in UBrushBaseProperties
-		BrushProperties->BrushRadius = FMath::Min(BrushProperties->BrushRadius * 1.1f, 1000.f);
+		// Hardcoded max of 50000 chosen to match the BrushRadius "ClampMax" specified in UBrushBaseProperties
+		BrushProperties->BrushRadius = FMath::Min(BrushProperties->BrushRadius * 1.1f, 50000.f);
 	}
 	else
 	{
