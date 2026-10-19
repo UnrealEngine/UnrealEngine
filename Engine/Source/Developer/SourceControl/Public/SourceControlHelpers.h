@@ -212,7 +212,80 @@ public:
 };  // FSourceControlState
 
 
-/** 
+/**
+ * Snapshot of a single revision from a file's source control history
+ * @see	USourceControlHelpers::GetFileHistoryInDateRange()
+ */
+USTRUCT(BlueprintType)
+struct FSourceControlFileRevision
+{
+	GENERATED_BODY()
+
+public:
+
+	FSourceControlFileRevision() = default;
+
+	FSourceControlFileRevision(const ISourceControlRevision& InRevision, const FString& InQueriedFilename)
+		: QueriedFilename(InQueriedFilename)
+		, Filename(InRevision.GetFilename())
+		, Revision(InRevision.GetRevision())
+		, CheckInIdentifier(InRevision.GetCheckInIdentifier())
+		, UserName(InRevision.GetUserName())
+		, Description(InRevision.GetDescription())
+		, ClientSpec(InRevision.GetClientSpec())
+		, Action(InRevision.GetAction())
+		, BranchSource(InRevision.GetBranchSource().IsValid() ? InRevision.GetBranchSource()->GetFilename() : FString())
+		, Date(InRevision.GetDate())
+		, FileSize(InRevision.GetFileSize())
+	{}
+
+	/** The queried file whose history this revision is part of */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
+	FString QueriedFilename;
+
+	/** The filename that this revision belongs to - differs from QueriedFilename when the revision is from a file the queried file was branched from */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
+	FString Filename;
+
+	/** String representation of the revision */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
+	FString Revision;
+
+	/** Changelist number/revision number of the revision - an identifier for the check-in */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
+	int32 CheckInIdentifier = 0;
+
+	/** User name of the submitter */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
+	FString UserName;
+
+	/** Changelist/Commit description */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
+	FString Description;
+
+	/** Workspace/Clientspec of the submitter (if any) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
+	FString ClientSpec;
+
+	/** Action taken to the file this revision (branch/integrate/edit/etc.) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
+	FString Action;
+
+	/** Filename of the branch source of this revision, if any */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
+	FString BranchSource;
+
+	/** Date of the revision (UTC) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
+	FDateTime Date;
+
+	/** File size of the revision (0 if the file was deleted) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
+	int32 FileSize = 0;
+};  // FSourceControlFileRevision
+
+
+/**
  * Delegate used for performing operation on files that may need a checkout, but before they are added to source control 
  * @param	InDestFile			The filename that was potentially checked out
  * @param	InFileDescription	Description of the file to display to the user, e.g. "Text" or "Image"
@@ -566,7 +639,37 @@ public:
 	static UE_API void AsyncQueryFileState(FQueryFileStateDelegate FileStateCallback, const FString& InFile, bool bSilent = false);
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
 	static UE_API void AsyncQueryFileStates(FQueryFileStateDelegate FileStateCallback, TArray<FString> InFiles, bool bSilent = false);
-	
+
+	/**
+	 * Use currently set source control provider to gather the history of the specified files, keeping only revisions submitted within a date range.
+	 * @note	Blocks until action is complete.
+	 * @note	Only the history the provider fetches is searched; e.g. Perforce fetches the last 100 revisions of each file.
+	 * @note	If a file was branched from another file, the history of the branch source up to the branch point is included as well.
+	 *
+	 * @param	InFiles			Files to query - can be either fully qualified path, relative path, long package name, asset path or export text path (often stored on clipboard)
+	 * @param	InStartDate		Earliest revision date to include (UTC, inclusive)
+	 * @param	InEndDate		Latest revision date to include (UTC, inclusive)
+	 * @param	OutRevisions	Revisions of all queried files submitted within the date range, ordered as returned by the provider for each file
+	 * @param	bSilent			if false (default) then write out any error info to the Log. Any error text can be retrieved by LastErrorMsg() regardless.
+	 * @return	true if succeeded, false if failed and can call LastErrorMsg() for more info.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
+	static UE_API bool GetFileHistoryInDateRange(const TArray<FString>& InFiles, const FDateTime& InStartDate, const FDateTime& InEndDate, TArray<FSourceControlFileRevision>& OutRevisions, bool bSilent = false);
+
+	/**
+	 * Use currently set source control provider to gather the history of the specified files, keeping only revisions submitted within a date range.
+	 * @note	Blocks until action is complete. C++ only version of GetFileHistoryInDateRange() providing access to the full revisions.
+	 * @see		GetFileHistoryInDateRange()
+	 *
+	 * @param	InFiles			Files to query - can be either fully qualified path, relative path, long package name, asset path or export text path (often stored on clipboard)
+	 * @param	InStartDate		Earliest revision date to include (UTC, inclusive)
+	 * @param	InEndDate		Latest revision date to include (UTC, inclusive)
+	 * @param	OutRevisions	Map of each queried file (as a fully qualified path) to its revisions submitted within the date range, including those of its branch sources
+	 * @param	bSilent			if false (default) then write out any error info to the Log. Any error text can be retrieved by LastErrorMsg() regardless.
+	 * @return	true if succeeded, false if failed and can call LastErrorMsg() for more info.
+	 */
+	static UE_API bool GetFileHistoryInDateRange(const TArray<FString>& InFiles, const FDateTime& InStartDate, const FDateTime& InEndDate, TMap<FString, TArray<TSharedRef<ISourceControlRevision, ESPMode::ThreadSafe>>>& OutRevisions, bool bSilent = false);
+
 	/**
 	 * Use currently set source control provider to query the list of files in the depot under a certain path.
 	 * @note	Blocks until action is complete.

@@ -1816,6 +1816,139 @@ void USourceControlHelpers::AsyncQueryFileState(FQueryFileStateDelegate FileStat
 	AsyncQueryFileStates(FileStateCallback, TArray<FString> {InFile}, bSilent);
 }
 
+bool USourceControlHelpers::GetFileHistoryInDateRange(const TArray<FString>& InFiles, const FDateTime& InStartDate, const FDateTime& InEndDate, TArray<FSourceControlFileRevision>& OutRevisions, bool bSilent)
+{
+	OutRevisions.Reset();
+
+	TMap<FString, TArray<TSharedRef<ISourceControlRevision, ESPMode::ThreadSafe>>> RevisionsPerFile;
+	const bool bSuccess = GetFileHistoryInDateRange(InFiles, InStartDate, InEndDate, RevisionsPerFile, bSilent);
+
+	for (const TPair<FString, TArray<TSharedRef<ISourceControlRevision, ESPMode::ThreadSafe>>>& FileRevisions : RevisionsPerFile)
+	{
+		for (const TSharedRef<ISourceControlRevision, ESPMode::ThreadSafe>& Revision : FileRevisions.Value)
+		{
+			OutRevisions.Emplace(*Revision, FileRevisions.Key);
+		}
+	}
+
+	return bSuccess;
+}
+
+bool USourceControlHelpers::GetFileHistoryInDateRange(const TArray<FString>& InFiles, const FDateTime& InStartDate, const FDateTime& InEndDate, TMap<FString, TArray<TSharedRef<ISourceControlRevision, ESPMode::ThreadSafe>>>& OutRevisions, bool bSilent)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(USourceControlHelpers::GetFileHistoryInDateRange);
+
+	OutRevisions.Reset();
+
+	// If we have nothing to process, exit immediately
+	if (InFiles.IsEmpty())
+	{
+		return true;
+	}
+
+	// Ensure source control system is up and running
+	ISourceControlProvider* Provider = SourceControlHelpersInternal::VerifySourceControl(bSilent);
+	if (!Provider)
+	{
+		// Error or can't communicate with source control
+		return false;
+	}
+
+	if (InStartDate > InEndDate)
+	{
+		FFormatNamedArguments Arguments;
+		Arguments.Add(TEXT("StartDate"), FText::FromString(InStartDate.ToString()));
+		Arguments.Add(TEXT("EndDate"), FText::FromString(InEndDate.ToString()));
+		SourceControlHelpersInternal::LogError(FText::Format(LOCTEXT("InvalidHistoryDateRange", "Invalid history date range: start date {StartDate} is after end date {EndDate}."), Arguments), bSilent);
+
+		return false;
+	}
+
+	TArray<FString> SCFiles;
+
+	SourceControlHelpersInternal::ConvertFilesToQualifiedPaths(InFiles, SCFiles, bSilent);
+	if (SCFiles.IsEmpty())
+	{
+		return false;
+	}
+
+	FScopedSlowTask SlowTaskScoped(1.f, LOCTEXT("GatheringFileHistory", "Gathering file history from revision control..."));
+	SlowTaskScoped.MakeDialog();
+	SlowTaskScoped.EnterProgressFrame(1.f);
+	SlowTaskScoped.ForceRefresh();
+
+	TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> UpdateStatusOperation = ISourceControlOperation::Create<FUpdateStatus>();
+	UpdateStatusOperation->SetUpdateHistory(true);
+
+	if (Provider->Execute(UpdateStatusOperation, SCFiles, EConcurrency::Synchronous) != ECommandResult::Succeeded)
+	{
+		SourceControlHelpersInternal::LogError(LOCTEXT("CouldNotGetFileHistory", "Could not retrieve file history from revision control."), bSilent);
+
+		return false;
+	}
+
+	for (const FString& SCFile : SCFiles)
+	{
+		if (OutRevisions.Contains(SCFile))
+		{
+			// File was specified more than once
+			continue;
+		}
+
+		TArray<TSharedRef<ISourceControlRevision, ESPMode::ThreadSafe>>& FileRevisions = OutRevisions.Add(SCFile);
+
+		// Follow the file back through the branches it originated from, as the history window does
+		TSet<FString> VisitedFiles;
+		FString FileToQuery = SCFile;
+		FDateTime BranchDate = FDateTime::MaxValue();
+
+		while (!FileToQuery.IsEmpty())
+		{
+			bool bAlreadyVisited = false;
+			VisitedFiles.Add(FileToQuery, &bAlreadyVisited);
+			if (bAlreadyVisited)
+			{
+				break;
+			}
+
+			// The provider caches the history of branch sources when updating the history of the original files
+			FSourceControlStatePtr SCState = Provider->GetState(FileToQuery, EStateCacheUsage::Use);
+			FileToQuery.Reset();
+
+			const int32 HistorySize = SCState.IsValid() ? SCState->GetHistorySize() : 0;
+			if (HistorySize == 0)
+			{
+				break;
+			}
+
+			for (int32 Index = 0; Index < HistorySize; Index++)
+			{
+				const TSharedPtr<ISourceControlRevision, ESPMode::ThreadSafe> Revision = SCState->GetHistoryItem(Index);
+
+				// Revisions of a branch source made after the branch occurred are not part of this file's history
+				if (Revision.IsValid() && Revision->GetDate() <= BranchDate && Revision->GetDate() >= InStartDate && Revision->GetDate() <= InEndDate)
+				{
+					FileRevisions.Add(Revision.ToSharedRef());
+				}
+			}
+
+			// Check to see if the origin of this file is a branch, and continue with the history from the branch point
+			const TSharedPtr<ISourceControlRevision, ESPMode::ThreadSafe> InitialRevision = SCState->GetHistoryItem(HistorySize - 1);
+			if (InitialRevision.IsValid() && InitialRevision->GetDate() > InStartDate)
+			{
+				const TSharedPtr<ISourceControlRevision, ESPMode::ThreadSafe> BranchSource = InitialRevision->GetBranchSource();
+				if (BranchSource.IsValid())
+				{
+					FileToQuery = BranchSource->GetFilename();
+					BranchDate = FMath::Min(BranchDate, InitialRevision->GetDate());
+				}
+			}
+		}
+	}
+
+	return OutRevisions.Num() > 0;
+}
+
 bool USourceControlHelpers::GetFilesInDepotAtPath(const FString& Path, TArray<FString>& OutFilesList, bool bIncludeDeleted, bool bSilent, bool bIsFileRegexSearch)
 {
 	TArray<FString> Paths;
