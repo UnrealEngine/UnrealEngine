@@ -335,9 +335,11 @@ public:
 	/** Adds a new emitter handle to this system without copying the original asset. This should only be used for temporary systems and never for live assets. */
 	NIAGARA_API void AddEmitterHandleDirect(FNiagaraEmitterHandle& EmitterHandleToAdd);
 
-	/** Duplicates an existing emitter handle and adds it to the System.  The new handle will reference the same source asset,
-		but will have a copy of the duplicated Instance value. */
-	NIAGARA_API FNiagaraEmitterHandle DuplicateEmitterHandle(const FNiagaraEmitterHandle& EmitterHandleToDuplicate, FName EmitterName);
+	/**
+	Duplicates an existing emitter handle and adds it to the System.  The new handle will reference the same source asset, but will have a copy of the duplicated Instance value.
+	Taken by value because the source is read after emplacing into EmitterHandles, which would dangle a reference into that array.
+	*/
+	NIAGARA_API FNiagaraEmitterHandle DuplicateEmitterHandle(FNiagaraEmitterHandle EmitterHandleToDuplicate, FName EmitterName);
 
 	/** Removes the provided emitter handle. */
 	NIAGARA_API void RemoveEmitterHandle(const FNiagaraEmitterHandle& EmitterHandleToDelete);
