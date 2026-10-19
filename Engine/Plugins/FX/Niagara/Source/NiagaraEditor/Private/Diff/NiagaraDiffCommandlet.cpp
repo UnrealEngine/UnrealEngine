@@ -70,7 +70,7 @@ int32 UNiagaraDiffCommandlet::Main(const FString& Params)
 			return Tests::RunMutationTests(FSoftObjectPath(SystemPath)) == 0 ? 0 : 1;
 		}
 
-		int32 NumFailed = 0;
+		int32 NumFailed = Tests::RunUnitTests();
 		NumFailed += Tests::RunMutationTests(FSoftObjectPath(TEXT("/Niagara/DefaultAssets/Templates/Systems/SimpleExplosion.SimpleExplosion")));
 		NumFailed += Tests::RunMutationTests(FSoftObjectPath(TEXT("/Niagara/DefaultAssets/Templates/Systems/FountainLightweight.FountainLightweight")));
 		return NumFailed == 0 ? 0 : 1;

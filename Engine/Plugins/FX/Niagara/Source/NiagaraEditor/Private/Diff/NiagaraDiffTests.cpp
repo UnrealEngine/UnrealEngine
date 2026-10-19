@@ -6,26 +6,34 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetToolsModule.h"
 #include "Diff/NiagaraDiffAssetLoading.h"
+#include "Diff/NiagaraDiffLibrary.h"
 #include "Diff/NiagaraDiffStackFocus.h"
+#include "Diff/NiagaraDiffUtilities.h"
 #include "Diff/NiagaraSystemDiffer.h"
 #include "EdGraph/EdGraphPin.h"
+#include "EdGraphSchema_Niagara.h"
 #include "FileHelpers.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Interfaces/ISlateNullRendererModule.h"
 #include "IAssetTools.h"
 #include "Misc/PackageName.h"
+#include "Misc/PackagePath.h"
+#include "NiagaraComponentRendererProperties.h"
 #include "NiagaraDataInterface.h"
 #include "NiagaraDataInterfaceCurve.h"
 #include "NiagaraEditorModule.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraGraph.h"
+#include "NiagaraMergeable.h"
+#include "NiagaraMeshRendererProperties.h"
 #include "NiagaraNodeAssignment.h"
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraNodeInput.h"
 #include "NiagaraNodeOutput.h"
 #include "NiagaraParameterMapHistory.h"
 #include "NiagaraRendererProperties.h"
+#include "NiagaraRibbonRendererProperties.h"
 #include "NiagaraScript.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraSimulationStageBase.h"
@@ -211,7 +219,9 @@ namespace NiagaraDiffTestsPrivate
 	}
 
 	// Prepared content is created separately in both copies, so it shares the ids a real revision of one asset would have.
+	const FGuid BoolSetParametersNodeGuid(0x4E494147, 0x41524144, 0x49464654, 0x45535434);
 	const FName DataInterfaceUserParameterName("User.DiffGroup.DiffCurve");
+	const FGuid PreparedRendererMergeId(0x4E494147, 0x41524144, 0x49464654, 0x45535435);
 	const FGuid SetParametersNodeGuid(0x4E494147, 0x41524144, 0x49464654, 0x45535431);
 	const FGuid SimulationStageNodeGuid(0x4E494147, 0x41524144, 0x49464654, 0x45535432);
 	const FGuid SimulationStageUsageId(0x4E494147, 0x41524144, 0x49464654, 0x45535433);
@@ -273,6 +283,92 @@ namespace NiagaraDiffTestsPrivate
 		if (OutputNode != nullptr)
 		{
 			AddSetParametersModule(*OutputNode, *Stage->Script, Emitter, ENiagaraScriptUsage::ParticleSimulationStageScript, SimulationStageNodeGuid);
+		}
+	}
+
+	struct FUnitTestReporter
+	{
+		explicit FUnitTestReporter(int32& InNumFailed) : NumFailed(InNumFailed) {}
+
+		void operator()(const TCHAR* CaseName, bool bPassed, const FString& Details) const
+		{
+			if (bPassed)
+			{
+				UE_LOGF(LogNiagaraEditor, Display, "[PASS] %ls", CaseName);
+				return;
+			}
+			UE_LOGF(LogNiagaraEditor, Error, "[FAIL] %ls: %ls", CaseName, *Details);
+			++NumFailed;
+		}
+
+		int32& NumFailed;
+	};
+
+	void AddPreparedRenderer(UNiagaraSystem& System, UClass* RendererClass)
+	{
+		FNiagaraEmitterHandle* Handle = FindStandardEmitterHandle(System);
+		if (Handle == nullptr)
+		{
+			return;
+		}
+		const FVersionedNiagaraEmitter Emitter = Handle->GetInstance();
+		UNiagaraRendererProperties* Renderer = NewObject<UNiagaraRendererProperties>(Emitter.Emitter, RendererClass, NAME_None, RF_Transactional);
+
+		// The merge id has no setter, and the stack panes find renderers by it.
+		static const FStructProperty* MergeIdProperty = FindFProperty<FStructProperty>(UNiagaraMergeable::StaticClass(), FName("MergeId"));
+		*MergeIdProperty->ContainerPtrToValuePtr<FGuid>(Renderer) = PreparedRendererMergeId;
+
+		if (UNiagaraMeshRendererProperties* MeshRenderer = Cast<UNiagaraMeshRendererProperties>(Renderer))
+		{
+			if (MeshRenderer->Meshes.IsEmpty())
+			{
+				MeshRenderer->Meshes.AddDefaulted();
+			}
+		}
+		Emitter.Emitter->AddRenderer(Renderer, Emitter.Version);
+	}
+
+	void PrepareRibbonRenderer(UNiagaraSystem& System)
+	{
+		AddPreparedRenderer(System, UNiagaraRibbonRendererProperties::StaticClass());
+	}
+
+	void PrepareComponentRenderer(UNiagaraSystem& System)
+	{
+		AddPreparedRenderer(System, UNiagaraComponentRendererProperties::StaticClass());
+	}
+
+	void PrepareMeshRenderer(UNiagaraSystem& System)
+	{
+		AddPreparedRenderer(System, UNiagaraMeshRendererProperties::StaticClass());
+	}
+
+	UNiagaraRendererProperties* FindPreparedRenderer(const FNiagaraEmitterHandle& Handle)
+	{
+		for (UNiagaraRendererProperties* Renderer : Handle.GetEmitterData()->GetRenderers())
+		{
+			if (Renderer != nullptr && Renderer->GetMergeId() == PreparedRendererMergeId)
+			{
+				return Renderer;
+			}
+		}
+		return nullptr;
+	}
+
+	void PrepareBoolSetParametersModule(UNiagaraSystem& System)
+	{
+		FNiagaraEmitterHandle* Handle = FindStandardEmitterHandle(System);
+		UNiagaraScriptSource* Source = Handle ? Cast<UNiagaraScriptSource>(Handle->GetEmitterData()->GraphSource) : nullptr;
+		UNiagaraNodeOutput* OutputNode = Source ? Source->NodeGraph->FindEquivalentOutputNode(ENiagaraScriptUsage::ParticleUpdateScript, FGuid()) : nullptr;
+		if (OutputNode == nullptr)
+		{
+			return;
+		}
+		// Bools aren't rapid iteration parameters, so their default lives on the Set Parameters node itself.
+		const TArray<FNiagaraVariable> Targets = { FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), FName("Particles.DiffTestBool")) };
+		if (UNiagaraNodeAssignment* AssignmentNode = FNiagaraStackGraphUtilities::AddParameterModuleToStack(Targets, *OutputNode, 0, { TEXT("false") }))
+		{
+			AssignmentNode->NodeGuid = BoolSetParametersNodeGuid;
 		}
 	}
 
@@ -867,6 +963,146 @@ namespace NiagaraDiffTestsPrivate
 		Context.SkipReason = TEXT("no prepared simulation stage");
 	}
 
+	void MutateRibbonLinkOrder(FMutationContext& Context)
+	{
+		FNiagaraEmitterHandle* Handle = nullptr;
+		UNiagaraRendererProperties* Renderer = RequireStandardEmitter(Context, Handle) ? FindPreparedRenderer(*Handle) : nullptr;
+		const FBoolProperty* LinkOrderProperty = FindFProperty<FBoolProperty>(UNiagaraRibbonRendererProperties::StaticClass(), FName("bLinkOrderUseUniqueID"));
+		if (!Cast<UNiagaraRibbonRendererProperties>(Renderer) || LinkOrderProperty == nullptr)
+		{
+			Context.SkipReason = TEXT("no prepared ribbon renderer");
+			return;
+		}
+		LinkOrderProperty->SetPropertyValue_InContainer(Renderer, !LinkOrderProperty->GetPropertyValue_InContainer(Renderer));
+		Context.ExpectedPatterns.Add(FString::Printf(TEXT("Changed | * > %s > Renderers > * > %s"), *GetEmitterName(*Handle), *LinkOrderProperty->GetDisplayNameText().ToString()));
+	}
+
+	void MutateComponentRendererBinding(FMutationContext& Context)
+	{
+		FNiagaraEmitterHandle* Handle = nullptr;
+		UNiagaraComponentRendererProperties* Renderer = RequireStandardEmitter(Context, Handle) ? Cast<UNiagaraComponentRendererProperties>(FindPreparedRenderer(*Handle)) : nullptr;
+		if (Renderer == nullptr)
+		{
+			Context.SkipReason = TEXT("no prepared component renderer");
+			return;
+		}
+		FNiagaraComponentPropertyBinding Binding;
+		Binding.PropertyName = FName("DiffTestProperty");
+		Renderer->PropertyBindings.Add(Binding);
+		Context.ExpectedPatterns.Add(FString::Printf(TEXT("Changed | * > %s > Renderers > * > %s"), *GetEmitterName(*Handle), *GetPropertyDisplayName(UNiagaraComponentRendererProperties::StaticClass(), TEXT("PropertyBindings"))));
+	}
+
+	void MutateMeshRendererArrayElement(FMutationContext& Context)
+	{
+		FNiagaraEmitterHandle* Handle = nullptr;
+		UNiagaraMeshRendererProperties* Renderer = RequireStandardEmitter(Context, Handle) ? Cast<UNiagaraMeshRendererProperties>(FindPreparedRenderer(*Handle)) : nullptr;
+		if (Renderer == nullptr || Renderer->Meshes.IsEmpty())
+		{
+			Context.SkipReason = TEXT("no prepared mesh renderer");
+			return;
+		}
+		// The label is "Meshes[0].Scale", whose bracket comes before its dot, so the focus has to cut at the bracket.
+		Renderer->Meshes[0].Scale.X += 1.0;
+		Context.ExpectedPatterns.Add(FString::Printf(TEXT("Changed | * > %s > Renderers > * > %s*"), *GetEmitterName(*Handle), *GetPropertyDisplayName(UNiagaraMeshRendererProperties::StaticClass(), TEXT("Meshes"))));
+	}
+
+	void MutateLinkedDefaultToLiteral(FMutationContext& Context)
+	{
+		FNiagaraEmitterHandle* Handle = nullptr;
+		if (!RequireStandardEmitter(Context, Handle))
+		{
+			return;
+		}
+		// An explicit value equal to the unused literal on a connected default pin still changes behavior.
+		const FVersionedNiagaraEmitter Emitter = Handle->GetInstance();
+		for (const ENiagaraScriptUsage Usage : { ENiagaraScriptUsage::EmitterSpawnScript, ENiagaraScriptUsage::EmitterUpdateScript, ENiagaraScriptUsage::ParticleSpawnScript, ENiagaraScriptUsage::ParticleUpdateScript })
+		{
+			FStackModules Stack = GetStackModules(*Handle, Usage);
+			if (Stack.Script == nullptr)
+			{
+				continue;
+			}
+			const FCompileConstantResolver Resolver(Emitter, Usage);
+			for (UNiagaraNodeFunctionCall* Module : Stack.Modules)
+			{
+				if (Module->IsA<UNiagaraNodeAssignment>())
+				{
+					continue;
+				}
+				TArray<FNiagaraVariable> Inputs;
+				FNiagaraStackGraphUtilities::GetStackFunctionInputs(*Module, Inputs, Resolver, FNiagaraStackGraphUtilities::ENiagaraGetStackFunctionInputPinsOptions::ModuleInputsOnly);
+				TArray<FName> InputNames;
+				for (const FNiagaraVariable& Input : Inputs)
+				{
+					InputNames.Add(Input.GetName());
+				}
+				TArray<UEdGraphPin*> DefaultPins;
+				DefaultPins.AddZeroed(Inputs.Num());
+				Module->FindParameterMapDefaultValuePins(InputNames, Usage, Resolver, DefaultPins);
+
+				for (int32 InputIndex = 0; InputIndex < Inputs.Num(); ++InputIndex)
+				{
+					const FNiagaraVariable& Input = Inputs[InputIndex];
+					UEdGraphPin* DefaultPin = DefaultPins[InputIndex];
+					if (!Input.IsValid() || DefaultPin == nullptr || DefaultPin->LinkedTo.IsEmpty() || !FNiagaraStackGraphUtilities::IsRapidIterationType(Input.GetType()))
+					{
+						continue;
+					}
+					const FNiagaraParameterHandle AliasedHandle = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle(Input.GetName()), Module);
+					const FNiagaraVariable RapidIterationParameter = FNiagaraStackGraphUtilities::CreateRapidIterationParameter(Emitter.Emitter->GetUniqueEmitterName(), Usage, AliasedHandle.GetParameterHandleString(), Input.GetType());
+					const FNiagaraVariable Literal = UEdGraphSchema_Niagara::PinToNiagaraVariable(DefaultPin);
+					const bool bHasValue = FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(*Module, AliasedHandle) != nullptr || Stack.Script->RapidIterationParameters.GetParameterData(RapidIterationParameter) != nullptr;
+					if (bHasValue || !Literal.IsDataAllocated() || Literal.GetSizeInBytes() != RapidIterationParameter.GetSizeInBytes())
+					{
+						continue;
+					}
+					Stack.Script->RapidIterationParameters.SetParameterData(Literal.GetData(), RapidIterationParameter, true);
+					Context.ExpectedPatterns.Add(FString::Printf(TEXT("Changed | * > %s > * > %s > %s"), *GetEmitterName(*Handle), *GetModuleLabel(*Module), *FNiagaraParameterHandle(Input.GetName()).GetName().ToString()));
+					return;
+				}
+			}
+		}
+		Context.SkipReason = TEXT("no module input with a connected default and no value");
+	}
+
+	void MutateBoolSetParametersDefault(FMutationContext& Context)
+	{
+		FNiagaraEmitterHandle* Handle = nullptr;
+		if (!RequireStandardEmitter(Context, Handle))
+		{
+			return;
+		}
+		const FStackModules Stack = GetStackModules(*Handle, ENiagaraScriptUsage::ParticleUpdateScript);
+		UNiagaraNodeFunctionCall* const* Found = Stack.Modules.FindByPredicate([](const UNiagaraNodeFunctionCall* Module) { return Module->NodeGuid == BoolSetParametersNodeGuid; });
+		if (Found == nullptr)
+		{
+			Context.SkipReason = TEXT("no prepared bool Set Parameters module");
+			return;
+		}
+		UNiagaraNodeFunctionCall& Module = **Found;
+		const FCompileConstantResolver Resolver(Handle->GetInstance(), ENiagaraScriptUsage::ParticleUpdateScript);
+		TArray<FNiagaraVariable> Inputs;
+		FNiagaraStackGraphUtilities::GetStackFunctionInputs(Module, Inputs, Resolver, FNiagaraStackGraphUtilities::ENiagaraGetStackFunctionInputPinsOptions::ModuleInputsOnly);
+		TArray<FName> InputNames;
+		for (const FNiagaraVariable& Input : Inputs)
+		{
+			InputNames.Add(Input.GetName());
+		}
+		TArray<UEdGraphPin*> DefaultPins;
+		DefaultPins.AddZeroed(Inputs.Num());
+		Module.FindParameterMapDefaultValuePins(InputNames, ENiagaraScriptUsage::ParticleUpdateScript, Resolver, DefaultPins);
+		for (int32 InputIndex = 0; InputIndex < Inputs.Num(); ++InputIndex)
+		{
+			if (Inputs[InputIndex].GetType() == FNiagaraTypeDefinition::GetBoolDef() && DefaultPins[InputIndex] != nullptr)
+			{
+				DefaultPins[InputIndex]->DefaultValue = DefaultPins[InputIndex]->DefaultValue == TEXT("true") ? TEXT("false") : TEXT("true");
+				Context.ExpectedPatterns.Add(FString::Printf(TEXT("Changed | * > %s > Particle Update > * > *DiffTestBool"), *GetEmitterName(*Handle)));
+				return;
+			}
+		}
+		Context.SkipReason = TEXT("no default pin for the bool Set Parameters target");
+	}
+
 	void MutateSystemProperty(FMutationContext& Context)
 	{
 		const FFloatProperty* WarmupProperty = FindFProperty<FFloatProperty>(UNiagaraSystem::StaticClass(), FName("WarmupTime"));
@@ -896,6 +1132,11 @@ namespace NiagaraDiffTestsPrivate
 		{ TEXT("StaticSwitchChanged"), &MutateStaticSwitch },
 		{ TEXT("RendererProperty"), &MutateRendererProperty },
 		{ TEXT("RendererAdded"), &MutateRendererAdded },
+		{ TEXT("RibbonLinkOrderChanged"), &MutateRibbonLinkOrder, &PrepareRibbonRenderer },
+		{ TEXT("ComponentRendererBindingAdded"), &MutateComponentRendererBinding, &PrepareComponentRenderer },
+		{ TEXT("MeshRendererArrayElementChanged"), &MutateMeshRendererArrayElement, &PrepareMeshRenderer },
+		{ TEXT("LinkedDefaultReplacedByValue"), &MutateLinkedDefaultToLiteral },
+		{ TEXT("BoolSetParameterDefaultChanged"), &MutateBoolSetParametersDefault, &PrepareBoolSetParametersModule },
 		{ TEXT("SimulationStageModuleValueChanged"), &MutateSimulationStageModuleValue, &PrepareSimulationStageModule },
 		{ TEXT("SimulationStageDisabled"), &MutateSimulationStageDisabled, &PrepareSimulationStageModule },
 		{ TEXT("StatelessModuleDisabled"), &MutateStatelessModuleEnabled },
@@ -1085,6 +1326,13 @@ namespace NiagaraDiffTestsPrivate
 					}
 					continue;
 				}
+				// Stack rows are top-level properties; user parameter names may legitimately contain dots.
+				int32 NestedSeparatorIndex = INDEX_NONE;
+				if (Focus.Section != ENiagaraDiffStackSection::UserParameters && (Focus.PropertyName.FindChar(TEXT('.'), NestedSeparatorIndex) || Focus.PropertyName.FindChar(TEXT('['), NestedSeparatorIndex)))
+				{
+					Unresolved.Add(FString::Printf(TEXT("%s side, '%s': property name '%s' is not a top-level property"), bIsOldSide ? TEXT("old") : TEXT("new"), *Leaf.Label.ToString(), *Focus.PropertyName));
+				}
+
 				if (Focus.Section == ENiagaraDiffStackSection::UserParameters && !Focus.PropertyName.IsEmpty())
 				{
 					TArray<FNiagaraVariable> UserParameters;
@@ -1342,6 +1590,84 @@ namespace UE::Niagara::Diff::Tests
 		}
 
 		UE_LOGF(LogNiagaraEditor, Display, "Read-only test on %ls: %d failed", *SystemPath.ToString(), NumFailed);
+		return NumFailed;
+	}
+
+	int32 RunUnitTests()
+	{
+		using namespace NiagaraDiffTestsPrivate;
+
+		int32 NumFailed = 0;
+		FUnitTestReporter Check(NumFailed);
+
+		const FSoftObjectPath TemplatePath(TEXT("/Niagara/DefaultAssets/Templates/Systems/SimpleExplosion.SimpleExplosion"));
+		UNiagaraSystem* Original = Cast<UNiagaraSystem>(TemplatePath.TryLoad());
+		UNiagaraSystem* Copy = LoadSystemCopy(TemplatePath);
+		FNiagaraEmitterHandle* CopyHandle = Copy ? FindStandardEmitterHandle(*Copy) : nullptr;
+		UNiagaraGraph* Graph = CopyHandle ? GetEmitterGraph(*CopyHandle) : nullptr;
+		if (Original == nullptr || Graph == nullptr)
+		{
+			Check(TEXT("UnitTestSetup"), false, TEXT("could not load the template or its emitter graph"));
+			return NumFailed;
+		}
+
+		// Scratch pad changes are detected through this fingerprint, so it must react to compile-affecting edits.
+		UEdGraphNode* FunctionNode = nullptr;
+		for (UEdGraphNode* Node : Graph->Nodes)
+		{
+			if (Node != nullptr && Node->IsA<UNiagaraNodeFunctionCall>())
+			{
+				FunctionNode = Node;
+				break;
+			}
+		}
+		const FString FingerprintBefore = BuildGraphFingerprint(*Graph);
+		if (FunctionNode != nullptr)
+		{
+			FunctionNode->SetEnabledState(ENodeEnabledState::Disabled, false);
+		}
+		Check(TEXT("FingerprintTracksNodeEnabledState"), FunctionNode != nullptr && BuildGraphFingerprint(*Graph) != FingerprintBefore, TEXT("disabling a node did not change the fingerprint"));
+
+		UEdGraphPin* TypedPin = nullptr;
+		for (UEdGraphNode* Node : Graph->Nodes)
+		{
+			UEdGraphPin* const* Found = Node ? Node->Pins.FindByPredicate([](const UEdGraphPin* Pin) { return Pin->PinType.PinSubCategoryObject.IsValid(); }) : nullptr;
+			if (Found != nullptr)
+			{
+				TypedPin = *Found;
+				break;
+			}
+		}
+		const FString FingerprintBeforeType = BuildGraphFingerprint(*Graph);
+		if (TypedPin != nullptr)
+		{
+			UScriptStruct* FloatStruct = FNiagaraTypeDefinition::GetFloatDef().GetScriptStruct();
+			TypedPin->PinType.PinSubCategoryObject = TypedPin->PinType.PinSubCategoryObject == FloatStruct ? FNiagaraTypeDefinition::GetVec3Def().GetScriptStruct() : FloatStruct;
+		}
+		Check(TEXT("FingerprintTracksPinType"), TypedPin != nullptr && BuildGraphFingerprint(*Graph) != FingerprintBeforeType, TEXT("changing a pin type did not change the fingerprint"));
+
+		// The Python and Blueprint entry points, called the way a script would.
+		const FString NoDifferences = TEXT("0 difference(s)");
+		const FString SelfReport = UNiagaraDiffLibrary::DiffSystems(Original, LoadSystemCopy(TemplatePath));
+		Check(TEXT("LibraryDiffSystemsUnchanged"), SelfReport.Contains(NoDifferences), SelfReport);
+
+		UNiagaraSystem* Edited = LoadSystemCopy(TemplatePath);
+		FMutationContext Context{ *Edited };
+		MutateSystemProperty(Context);
+		const FString EditedReport = UNiagaraDiffLibrary::DiffSystems(Original, Edited);
+		Check(TEXT("LibraryDiffSystemsChanged"), EditedReport.Contains(TEXT("Warmup Time")) && !EditedReport.Contains(NoDifferences), EditedReport);
+
+		const FString SavedReport = UNiagaraDiffLibrary::DiffSystemAgainstSaved(Original);
+		Check(TEXT("LibraryDiffAgainstSaved"), SavedReport.Contains(NoDifferences), SavedReport);
+
+		FPackagePath TemplateFile;
+		const bool bHasFile = FPackageName::DoesPackageExist(FPackagePath::FromPackageNameChecked(TemplatePath.GetLongPackageName()), &TemplateFile);
+		const FString FileReport = bHasFile ? UNiagaraDiffLibrary::DiffSystemAgainstFile(TemplateFile.GetLocalFullPath(), Original) : FString();
+		Check(TEXT("LibraryDiffAgainstFile"), FileReport.Contains(NoDifferences), FileReport);
+
+		Check(TEXT("LibraryNullSystem"), UNiagaraDiffLibrary::DiffSystems(nullptr, Original).IsEmpty() && UNiagaraDiffLibrary::DiffSystemAgainstSaved(nullptr).IsEmpty(), TEXT("expected empty reports for a null system"));
+
+		UE_LOGF(LogNiagaraEditor, Display, "Unit tests: %d failed", NumFailed);
 		return NumFailed;
 	}
 
