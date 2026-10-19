@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Containers/Array.h"
+#include "Math/MathFwd.h"
 #include "Templates/SharedPointer.h"
 
 namespace UE::Geometry
@@ -28,4 +30,7 @@ namespace UE::MeshPartition
 		//  touched (and is therefore safe to use on all threads).
 		std::atomic<bool> bInitializationCompleted = false;
 	};
+
+	/** Triangulates a closed-spline polyline (last point repeating the first) into spline-space CachedData.MeshedLoop/MeshedLoopSpatial, remeshed to roughly NumTriTarget triangles. @return false if the loop couldn't be triangulated */
+	[[nodiscard]] bool BuildMeshedLoop(FSplineCachedSurfaceData& CachedData, const TArray<FVector3d>& WorldLoopPoints, const FTransform& SplineTransform, double NumTriTarget);
 } // namespace UE::MeshPartition

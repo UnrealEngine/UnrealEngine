@@ -32,6 +32,12 @@ public:
 
 	UE_API void SetSplineComponent(USplineComponent*, bool bUpdate = true);
 
+	float GetSplineRadius() const { return SplineRadius; }
+	UE_API void SetSplineRadius(const float InRadius);
+
+	bool GetCreateVolumeFromClosedSpline() const { return bCreateVolumeFromClosedSpline; }
+	UE_API void SetCreateVolumeFromClosedSpline(const bool bCreateVolume);
+
 private:
 
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;

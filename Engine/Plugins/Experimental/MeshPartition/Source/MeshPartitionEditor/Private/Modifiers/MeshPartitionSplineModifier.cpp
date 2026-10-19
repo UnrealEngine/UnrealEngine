@@ -7,7 +7,6 @@
 #include "BoxTypes.h"
 #include "MeshPartitionEditorModule.h"
 #include "MeshPartitionMeshView.h"
-#include "CompGeom/PolygonTriangulation.h"
 #include "Components/SplineComponent.h"
 #include "MeshPartitionEditorComponent.h"
 #include "Solvers/ConstrainedMeshSmoother.h"
@@ -20,7 +19,6 @@
 #include "Drawing/MeshElementsVisualizer.h"
 #include "Algo/Reverse.h"
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
-#include "CleaningOps/RemeshMeshOp.h"
 #include "Curves/CurveFloat.h"
 #include "Kismet2/ComponentEditorUtils.h"
 #include "Misc/TransactionObjectEvent.h"
@@ -89,7 +87,7 @@ namespace MegaMeshSplineModifierLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static FGuid VersionKey(TEXT("147a0079-e4c0-4c77-9a74-6b99a4b9b621"));
+			static FGuid VersionKey(TEXT("491c49ec-bd02-4fa5-851c-ed8f65b15baf"));
 			return VersionKey;
 		}
 
@@ -103,7 +101,6 @@ namespace MegaMeshSplineModifierLocals
 	private:
 		bool ShouldFillInterior() const;
 		void ComputeLoopMesh(FSplineCachedSurfaceData& CachedData) const;
-		TUniquePtr<Geometry::FDynamicMeshOperator> CreateRemeshingOperator(FSplineCachedSurfaceData& CachedData, double TargetEdgeLength) const;
 	};
 
 	inline double BlendValues(
@@ -422,7 +419,7 @@ void MegaMeshSplineModifierLocals::FBackgroundOp::GetInstancesInBounds(const FBo
 
 bool MegaMeshSplineModifierLocals::FBackgroundOp::ShouldFillInterior() const
 {
-	return SplineCurves.Position.bIsLooped && bMeshClosedInterior && WorldSampledLoopPoints.Num() > 2;
+	return SplineCurves.Position.bIsLooped && bMeshClosedInterior && WorldSampledLoopPoints.Num() > 3;
 }
 
 bool USplineModifier::ShouldFillInterior() const
@@ -503,11 +500,6 @@ TSharedPtr<const MeshPartition::IModifierBackgroundOp> USplineModifier::CreateBa
 		SplineComponent->ConvertSplineToPolyLine(ESplineCoordinateSpace::World,
 			SplinePolygonErrorTolerance * SplinePolygonErrorTolerance,
 			Op->WorldSampledLoopPoints);
-
-		if (Op->WorldSampledLoopPoints.Num() > 2 && Op->WorldSampledLoopPoints.Last() == Op->WorldSampledLoopPoints[0])
-		{
-			Op->WorldSampledLoopPoints.Pop();
-		}
 	}
 	Op->MeshedInteriorNumTriTarget = MeshedInteriorNumTriTarget;
 	
@@ -1063,91 +1055,13 @@ void MegaMeshSplineModifierLocals::FBackgroundOp::ComputeLoopMesh(FSplineCachedS
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::USplineModifier::ComputeLoopMesh);
 
-	using namespace Geometry;
-
-	if (!ensure(WorldSampledLoopPoints.Num() > 2))
+	if (!BuildMeshedLoop(CachedData, WorldSampledLoopPoints, SplineTransform, MeshedInteriorNumTriTarget))
 	{
 		return;
-	}
-
-	TArray<FIndex3i> Tris;
-	PolygonTriangulation::TriangulateSimplePolygon<double>(WorldSampledLoopPoints, Tris);
-
-	if (Tris.Num() == 0)
-	{
-		return;
-	}
-
-	CachedData.MeshedLoop = MakeShared<FDynamicMesh3>();
-	double MeshedLoopArea = 0;
-	for (const FVector3d& WorldPoint : WorldSampledLoopPoints)
-	{
-		CachedData.MeshedLoop->AppendVertex(SplineTransform.InverseTransformPosition(WorldPoint));
-	}
-	for (const FIndex3i& Triangle : Tris)
-	{
-		int32 Tid = CachedData.MeshedLoop->AppendTriangle(Triangle);
-		MeshedLoopArea += CachedData.MeshedLoop->GetTriArea(Tid);
-	}
-
-	CachedData.MeshedLoopSpatial = MakeShared<FDynamicMeshAABBTree3>(CachedData.MeshedLoop.Get());
-
-	double TargetTriArea = MeshedLoopArea / FMath::Max(0, MeshedInteriorNumTriTarget);
-	double TargetEdgeLength = TriangleUtil::EquilateralEdgeLengthForArea(TargetTriArea);
-
-	TUniquePtr<Geometry::FDynamicMeshOperator> RemeshOperator = CreateRemeshingOperator(CachedData, TargetEdgeLength);
-	RemeshOperator->CalculateResult(nullptr);
-	if (RemeshOperator->GetResultInfo().Result == EGeometryResultType::Success)
-	{
-		TUniquePtr<FDynamicMesh3> ResultMesh = RemeshOperator->ExtractResult();
-		CachedData.MeshedLoop->Copy(*ResultMesh);
-		CachedData.MeshedLoopSpatial->Build();
 	}
 
 	// memory_order_release to make sure this doesn't get moved up by the compiler.
 	CachedData.bInitializationCompleted.store(true, std::memory_order_release);
-}
-
-TUniquePtr<Geometry::FDynamicMeshOperator> MegaMeshSplineModifierLocals::FBackgroundOp::CreateRemeshingOperator(
-	FSplineCachedSurfaceData& CachedData, double TargetEdgeLength) const
-{
-	using namespace Geometry;
-
-	TUniquePtr<FRemeshMeshOp> Op = MakeUnique<FRemeshMeshOp>();
-
-	Op->RemeshType = ERemeshType::Standard;
-	Op->TargetEdgeLength = TargetEdgeLength;
-	Op->bCollapses = true;
-	Op->bDiscardAttributes = true;
-	// We always want attributes enabled on result even if we discard them initially
-	Op->bResultMustHaveAttributesEnabled = true;
-	Op->bFlips = true;
-	Op->bPreserveSharpEdges = true;
-	Op->MeshBoundaryConstraint = EEdgeRefineFlags::FullyConstrained;
-	Op->GroupBoundaryConstraint = EEdgeRefineFlags::NoConstraint;
-	Op->MaterialBoundaryConstraint = EEdgeRefineFlags::NoConstraint;
-	Op->bPreventNormalFlips = true;
-	Op->bPreventTinyTriangles = true;
-	Op->bReproject = true;
-	Op->bReprojectConstraints = false;
-	Op->BoundaryCornerAngleThreshold = 45.0;
-	Op->bSplits = true;
-	Op->RemeshIterations = 20;
-	Op->MaxRemeshIterations = 20;
-	Op->ExtraProjectionIterations = 5;
-	Op->SmoothingStrength = 0.25;
-	Op->SmoothingType = ERemeshSmoothingType::MeanValue;
-
-	FTransform LocalToWorld = FTransform::Identity;
-	Op->SetTransform(LocalToWorld);
-
-	Op->OriginalMesh = CachedData.MeshedLoop;
-	Op->OriginalMeshSpatial = CachedData.MeshedLoopSpatial;
-
-	Op->ProjectionTarget = nullptr;
-	Op->ProjectionTargetSpatial = nullptr;
-
-	return Op;
 }
 
 void USplineModifier::DrawVisualization(const FSceneView* View, FPrimitiveDrawInterface* PDI) const

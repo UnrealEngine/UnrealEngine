@@ -5,7 +5,6 @@
 #include "Modifiers/MeshPartitionSplineDelegateHelper.h"
 #include "Components/SplineComponent.h"
 #include "Misc/TransactionObjectEvent.h"
-#include "CompGeom/PolygonTriangulation.h"
 #include "Kismet2/ComponentEditorUtils.h"
 #include "PrimitiveDrawInterface.h"
 #include "PrimitiveDrawingUtils.h"
@@ -47,87 +46,16 @@ namespace MegaMeshSplineRemeshModifierLocals
 
 		bool ShouldFillInterior() const
 		{
-			return SplineCurves.Position.bIsLooped && bMeshInterior && WorldSampledLoopPoints.Num() > 2;
+			return SplineCurves.Position.bIsLooped && bMeshInterior && WorldSampledLoopPoints.Num() > 3;
 		}
 
 		void CreateLoopMesh(FSplineCachedSurfaceData& CachedData) const
 		{
 			using namespace Geometry;
 
-			auto CreateRemeshingOperator = [](FSplineCachedSurfaceData& CachedData, double TargetEdgeLength) -> TUniquePtr<Geometry::FDynamicMeshOperator>
-			{
-				TUniquePtr<FRemeshMeshOp> Op = MakeUnique<FRemeshMeshOp>();
-
-				Op->RemeshType = ERemeshType::Standard;
-				Op->TargetEdgeLength = TargetEdgeLength;
-				Op->bCollapses = true;
-				Op->bDiscardAttributes = true;
-				// We always want attributes enabled on result even if we discard them initially
-				Op->bResultMustHaveAttributesEnabled = true;
-				Op->bFlips = true;
-				Op->bPreserveSharpEdges = true;
-				Op->MeshBoundaryConstraint = EEdgeRefineFlags::FullyConstrained;
-				Op->GroupBoundaryConstraint = EEdgeRefineFlags::NoConstraint;
-				Op->MaterialBoundaryConstraint = EEdgeRefineFlags::NoConstraint;
-				Op->bPreventNormalFlips = true;
-				Op->bPreventTinyTriangles = true;
-				Op->bReproject = true;
-				Op->bReprojectConstraints = false;
-				Op->BoundaryCornerAngleThreshold = 45.0;
-				Op->bSplits = true;
-				Op->RemeshIterations = 20;
-				Op->MaxRemeshIterations = 20;
-				Op->ExtraProjectionIterations = 5;
-				Op->SmoothingStrength = 0.25;
-				Op->SmoothingType = ERemeshSmoothingType::MeanValue;
-
-				Op->SetTransform(FTransform::Identity);
-				Op->OriginalMesh = CachedData.MeshedLoop;
-				Op->OriginalMeshSpatial = CachedData.MeshedLoopSpatial;
-
-				Op->ProjectionTarget = nullptr;
-				Op->ProjectionTargetSpatial = nullptr;
-
-				return Op;
-			};
-
-			if (!ensure(WorldSampledLoopPoints.Num() > 2))
+			if (!BuildMeshedLoop(CachedData, WorldSampledLoopPoints, SplineTransform, MeshedInteriorNumTriTarget))
 			{
 				return;
-			}
-
-			TArray<FIndex3i> Tris;
-			PolygonTriangulation::TriangulateSimplePolygon<double>(WorldSampledLoopPoints, Tris);
-
-			if (Tris.Num() == 0)
-			{
-				return;
-			}
-
-			CachedData.MeshedLoop = MakeShared<FDynamicMesh3>();
-			double MeshedLoopArea = 0;
-			for (const FVector3d& WorldPoint : WorldSampledLoopPoints)
-			{
-				CachedData.MeshedLoop->AppendVertex(SplineTransform.InverseTransformPosition(WorldPoint));
-			}
-			for (const FIndex3i& Triangle : Tris)
-			{
-				int32 Tid = CachedData.MeshedLoop->AppendTriangle(Triangle);
-				MeshedLoopArea += CachedData.MeshedLoop->GetTriArea(Tid);
-			}
-
-			CachedData.MeshedLoopSpatial = MakeShared<FDynamicMeshAABBTree3>(CachedData.MeshedLoop.Get());
-
-			const double TargetTriArea = MeshedLoopArea / MeshedInteriorNumTriTarget;
-			const double TargetEdgeLength = TriangleUtil::EquilateralEdgeLengthForArea(TargetTriArea);
-
-			const TUniquePtr<Geometry::FDynamicMeshOperator> RemeshOperator = CreateRemeshingOperator(CachedData, TargetEdgeLength);
-			RemeshOperator->CalculateResult(nullptr);
-			if (RemeshOperator->GetResultInfo().Result == EGeometryResultType::Success)
-			{
-				const TUniquePtr<const FDynamicMesh3> ResultMesh = RemeshOperator->ExtractResult();
-				CachedData.MeshedLoop->Copy(*ResultMesh);
-				CachedData.MeshedLoopSpatial->Build();
 			}
 
 			FMeshNormals MeshNormals(CachedData.MeshedLoop.Get());
@@ -154,9 +82,9 @@ namespace MegaMeshSplineRemeshModifierLocals
 
 			const double SplineRadiusSq = SplineRadius * SplineRadius;
 
+			TSharedPtr<const FSplineCachedSurfaceData> CachedDataToUse;
 			if (ShouldFillInterior())
 			{
-				TSharedPtr<const FSplineCachedSurfaceData> CachedDataToUse;
 				if (CachedDataIn)
 				{
 					CachedDataToUse = CachedDataIn;
@@ -174,7 +102,11 @@ namespace MegaMeshSplineRemeshModifierLocals
 					CreateLoopMesh(*CachedData);
 					CachedDataToUse = CachedData;
 				}
+			}
 
+			// Falls back to distance from the spline curve if the loop couldn't be meshed
+			if (CachedDataToUse && CachedDataToUse->MeshedLoopSpatial)
+			{
 				for (const int32 VertexID : Mesh.VertexIndicesItr())
 				{
 					const FVector3d MeshVertexPosition = Mesh.GetVertex(VertexID);
@@ -239,7 +171,7 @@ namespace MegaMeshSplineRemeshModifierLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static FGuid VersionKey(TEXT("b9ac53a9-d55b-4c97-96c2-958ef8caad5c"));
+			static FGuid VersionKey(TEXT("e745cd17-aeb7-4a2c-b23d-5d7ddbcc5ec6"));
 			return VersionKey;
 		}
 
@@ -303,7 +235,7 @@ namespace MegaMeshSplineRemeshModifierLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static FGuid VersionKey(TEXT("409803a8-a07e-4e3d-a4e5-ba7260bdd545"));
+			static FGuid VersionKey(TEXT("2f9babae-7872-471a-89b5-062d6971883e"));
 			return VersionKey;
 		}
 
@@ -368,7 +300,7 @@ namespace MegaMeshSplineRemeshModifierLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static FGuid VersionKey(TEXT("a2c1f048-8e9b-4d3a-bf1e-19f5cb73d61b"));
+			static FGuid VersionKey(TEXT("46d272d9-15fd-4ed8-a149-bd271df24fb7"));
 			return VersionKey;
 		}
 
@@ -543,6 +475,25 @@ void USplineRemeshModifier::SetSplineComponent(USplineComponent* Spline, bool bU
 		OnChanged(ComputeBounds(), EChangeType::StateChange);
 	}
 	CurrentCachedData.Reset();
+}
+
+void USplineRemeshModifier::SetSplineRadius(const float InRadius)
+{
+	const float ClampedRadius = FMath::Max(0.1f, InRadius);
+	if (SplineRadius != ClampedRadius)
+	{
+		SplineRadius = ClampedRadius;
+		OnChanged(ComputeBounds(), EChangeType::StateChange);
+	}
+}
+
+void USplineRemeshModifier::SetCreateVolumeFromClosedSpline(const bool bCreateVolume)
+{
+	if (bCreateVolumeFromClosedSpline != bCreateVolume)
+	{
+		bCreateVolumeFromClosedSpline = bCreateVolume;
+		OnChanged(ComputeBounds(), EChangeType::StateChange);
+	}
 }
 
 void USplineRemeshModifier::UpdateSplineData()
