@@ -27,7 +27,8 @@
 	
 	<TrayIcon.Icons>
 		<TrayIcons>
-			<TrayIcon Clicked="TrayIcon_Click"/>
+			<!-- The macOS tray throws on a null tooltip when the icon attaches. Initialize replaces this text. -->
+			<TrayIcon Clicked="TrayIcon_Click" ToolTipText="Unreal Toolbox"/>
 		</TrayIcons>
 	</TrayIcon.Icons>
 	
