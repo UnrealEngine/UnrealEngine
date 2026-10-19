@@ -3165,24 +3165,6 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 		UE::Private::FReplaceReferenceHelper::FindAndReplaceReferences(SourceObjects, ObjectsThatShouldUseOldStuff, ObjectsReplaced, OldToNewInstanceMap, ReinstancedObjectsWeakReferenceMap);
 	}
 	
-	// Batch export patches to avoid repeated export-table scans.
-	// Legacy animation initialization can execute callbacks, so preserve its interleaving with export patches.
-	const bool bBatchExportPatches = !GUseLegacyAnimInstanceReinstancingBehavior;
-	if (bBatchExportPatches)
-	{
-		TArray<TPair<UObject*, UObject*>> ExportReplacements;
-		ExportReplacements.Reserve(ObjectsReplaced.Num());
-		for (UObject* Obj : ObjectsReplaced)
-		{
-			UObject** NewObject = OldToNewInstanceMap.Find(Obj);
-			if (Obj && NewObject && *NewObject)
-			{
-				ExportReplacements.Emplace(Obj, *NewObject);
-			}
-		}
-		FLinkerLoad::PRIVATE_PatchNewObjectsIntoExports(ExportReplacements);
-	}
-
 	for (UObject* Obj : ObjectsReplaced)
 	{
 		UObject** NewObject = OldToNewInstanceMap.Find(Obj);
@@ -3192,10 +3174,7 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 			{
 				// Patch the new object into the old object linker's export map; subsequent loads may import
 				// this entry and we need to make sure that it returns the new object instead of the old one.
-				if (!bBatchExportPatches)
-				{
-					FLinkerLoad::PRIVATE_PatchNewObjectIntoExport(Obj, *NewObject);
-				}
+				FLinkerLoad::PRIVATE_PatchNewObjectIntoExport(Obj, *NewObject);
 
 				// In some cases (e.g. reparenting across a hierarchy), the new object may contain subobjects
 				// (e.g. components) which are no longer binary-compatible with the old object's instance, which

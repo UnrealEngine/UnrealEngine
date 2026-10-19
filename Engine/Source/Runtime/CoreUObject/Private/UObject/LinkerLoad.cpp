@@ -701,29 +701,6 @@ void FLinkerLoad::PRIVATE_PatchNewObjectIntoExport(UObject* OldObject, UObject* 
 	}
 }
 
-struct FLinkerLoad::FExportPatchContext
-{
-	TMap<const FLinkerLoad*, TMap<int32, TArray<int32>>> ChildExportsByLinker;
-};
-
-void FLinkerLoad::PRIVATE_PatchNewObjectsIntoExports(TConstArrayView<TPair<UObject*, UObject*>> Replacements,
-	FUObjectSerializeContext* InLoadContext, bool bHideGarbageObjects)
-{
-	FExportPatchContext PatchContext;
-	for (const TPair<UObject*, UObject*>& Replacement : Replacements)
-	{
-		UObject* OldObject = Replacement.Key;
-		UObject* NewObject = Replacement.Value;
-		if (OldObject && NewObject)
-		{
-			if (FLinkerLoad* OldObjectLinker = OldObject->GetLinker())
-			{
-				OldObjectLinker->PatchNewObjectIntoExportInternal(OldObject->GetLinkerIndex(), NewObject, InLoadContext, bHideGarbageObjects, &PatchContext);
-			}
-		}
-	}
-}
-
 /**
  * !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
  * CAUTION:  This function is potentially DANGEROUS.  Should only be used when you're really, really sure you know what you're doing.
@@ -739,12 +716,6 @@ void FLinkerLoad::PRIVATE_PatchNewObjectsIntoExports(TConstArrayView<TPair<UObje
  */
 void FLinkerLoad::PRIVATE_PatchNewObjectIntoExport(int32 OldExportIndex, UObject* NewObject,
 	FUObjectSerializeContext* InLoadContext, bool bHideGarbageObjects)
-{
-	PatchNewObjectIntoExportInternal(OldExportIndex, NewObject, InLoadContext, bHideGarbageObjects, nullptr);
-}
-
-void FLinkerLoad::PatchNewObjectIntoExportInternal(int32 OldExportIndex, UObject* NewObject,
-	FUObjectSerializeContext* InLoadContext, bool bHideGarbageObjects, FExportPatchContext* PatchContext)
 {
 	if (!ExportMap.IsValidIndex(OldExportIndex))
 	{
@@ -811,14 +782,14 @@ void FLinkerLoad::PatchNewObjectIntoExportInternal(int32 OldExportIndex, UObject
 		ObjExport.bExportLoadFailed = true;
 	}
 
-	// Recursively patch every old child object in the linker map that matches a new child object,
-	// and recursively invalidate every old child object that doesn't have a match.
+	// Recursively call PRIVATE_PatchNewObjectIntoExport for every old child object in the linker map that matches
+	// a new child object, and recursively InvalidateExport for every old child object that doesn't have a match.
 	// We need to do this because a change in identity for the outer object implies a change in identity for the
 	// child objects.
 	// We have to use children in the linker map rather than children in the in-memory OldObject because children
 	// of the in-memory OldObject may have been renamed out of OldObject by e.g. blueprint reinstancing.
 	TArray<int32> OldChildExports;
-	FindDirectChildExportsFromExportTable(OldExportIndex, OldChildExports, PatchContext);
+	FindDirectChildExportsFromExportTable(OldExportIndex, OldChildExports);
 	TMap<FName, UObject*> NewChildMap;
 	if (!bHideNewObject)
 	{
@@ -836,11 +807,11 @@ void FLinkerLoad::PatchNewObjectIntoExportInternal(int32 OldExportIndex, UObject
 		UObject** NewChildPtr = NewChildMap.Find(OldChildExport.ObjectName);
 		if (NewChildPtr)
 		{
-			PatchNewObjectIntoExportInternal(OldChildIndex, *NewChildPtr, InLoadContext, bHideGarbageObjects, PatchContext);
+			PRIVATE_PatchNewObjectIntoExport(OldChildIndex, *NewChildPtr, InLoadContext, bHideGarbageObjects);
 		}
 		else
 		{
-			InvalidateExportIndex(OldChildIndex, bHideGarbageObjects, PatchContext);
+			InvalidateExportIndex(OldChildIndex, bHideGarbageObjects);
 		}
 	}
 }
@@ -876,37 +847,8 @@ void FLinkerLoad::InvalidateExport(UObject* OldObject, bool bHideGarbageObjects)
 	}
 }
 
-void FLinkerLoad::FindDirectChildExportsFromExportTable(int32 ExportIndex, TArray<int32>& OutChildExports, FExportPatchContext* PatchContext)
+void FLinkerLoad::FindDirectChildExportsFromExportTable(int32 ExportIndex, TArray<int32>& OutChildExports)
 {
-	if (PatchContext)
-	{
-		TMap<int32, TArray<int32>>* ChildExportsByOuter = PatchContext->ChildExportsByLinker.Find(this);
-		if (!ChildExportsByOuter)
-		{
-			ChildExportsByOuter = &PatchContext->ChildExportsByLinker.Add(this);
-			for (int32 ChildIndex = 0; ChildIndex < ExportMap.Num(); ++ChildIndex)
-			{
-				const FPackageIndex OuterIndex = ExportMap[ChildIndex].OuterIndex;
-				if (OuterIndex.IsExport())
-				{
-					ChildExportsByOuter->FindOrAdd(OuterIndex.ToExport()).Add(ChildIndex);
-				}
-			}
-		}
-		// Temporarily validate the cache against the original scan and use the uncached result.
-		TArray<int32> UncachedChildExports;
-		FindDirectChildExportsFromExportTable(ExportIndex, UncachedChildExports);
-		const TArray<int32>* Children = ChildExportsByOuter->Find(ExportIndex);
-		const bool bChildExportsMatch = Children ? (*Children == UncachedChildExports) : UncachedChildExports.IsEmpty();
-		if (!bChildExportsMatch)
-		{
-			UE_ASSET_LOG(LogLinker, Error, PackagePath, TEXT("Cached child exports differ from the export table for export %d (cached: %d, uncached: %d)."),
-				ExportIndex, Children ? Children->Num() : 0, UncachedChildExports.Num());
-		}
-		OutChildExports.Append(UncachedChildExports);
-		return;
-	}
-
 	int32 NumExports = ExportMap.Num();
 	for (int32 ChildIndex = 0; ChildIndex < NumExports; ++ChildIndex)
 	{
@@ -918,7 +860,7 @@ void FLinkerLoad::FindDirectChildExportsFromExportTable(int32 ExportIndex, TArra
 	}
 }
 
-void FLinkerLoad::InvalidateExportIndex(int32 ExportIndex, bool bHideGarbageObjects, FExportPatchContext* PatchContext)
+void FLinkerLoad::InvalidateExportIndex(int32 ExportIndex, bool bHideGarbageObjects)
 {
 	FObjectExport& ObjExport = ExportMap[ExportIndex];
 	UObject* OldObject = ObjExport.Object;
@@ -936,10 +878,10 @@ void FLinkerLoad::InvalidateExportIndex(int32 ExportIndex, bool bHideGarbageObje
 
 	// Recursively call InvalidateExport for every child object in the linker map; see comment in InvalidateExport.
 	TArray<int32> ChildExports;
-	FindDirectChildExportsFromExportTable(ExportIndex, ChildExports, PatchContext);
+	FindDirectChildExportsFromExportTable(ExportIndex, ChildExports);
 	for (int32 ChildExport : ChildExports)
 	{
-		InvalidateExportIndex(ChildExport, bHideGarbageObjects, PatchContext);
+		InvalidateExportIndex(ChildExport, bHideGarbageObjects);
 	}
 }
 
