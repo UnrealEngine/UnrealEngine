@@ -84,6 +84,7 @@
 #include "NiagaraSystem.h"
 #include "NiagaraTypes.h"
 #include "NiagaraUnusedParameterCleanupAction.h"
+#include "Diff/NiagaraDiffAgainstFileAction.h"
 #include "NiagaraSystemFactoryNew.h"
 #include "NiagaraSystemEditorData.h"
 #include "NiagaraClipboard.h"
@@ -2847,6 +2848,41 @@ void FNiagaraEditorModule::RegisterMenuExtensions()
 {
 	RegisterMenuExtension_MigrateToUserAssetTags();
 	RegisterMenuExtension_CleanupUnusedParameters();
+	RegisterMenuExtension_DiffAgainstFile();
+}
+
+void FNiagaraEditorModule::RegisterMenuExtension_DiffAgainstFile()
+{
+	UToolMenus::RegisterStartupCallback(
+		FSimpleMulticastDelegate::FDelegate::CreateLambda(
+			[]()
+			{
+				UToolMenu* MenuExtension = UToolMenus::Get()->ExtendMenu("ContentBrowser.AssetContextMenu.NiagaraSystem");
+				FToolMenuSection& Section = MenuExtension->FindOrAddSection("GetAssetActions");
+				Section.AddDynamicEntry(
+					"DiffAgainstFileDynamic",
+					FNewToolMenuSectionDelegate::CreateLambda(
+						[](FToolMenuSection& InSection)
+						{
+							UContentBrowserAssetContextMenuContext* Context = InSection.FindContext<UContentBrowserAssetContextMenuContext>();
+							if (Context == nullptr || Context->SelectedAssets.Num() != 1)
+							{
+								return;
+							}
+
+							InSection.AddMenuEntry(
+								"DiffAgainstFile",
+								LOCTEXT("DiffAgainstFile_Label", "Diff Against File..."),
+								LOCTEXT("DiffAgainstFile_Tooltip", "Pick a Niagara system .uasset anywhere on disk and show what changed between it and this system."),
+								FSlateIcon(FAppStyle::GetAppStyleSetName(), "SourceControl.Actions.Diff"),
+								FExecuteAction::CreateLambda([SelectedAsset = Context->SelectedAssets[0]]() { NiagaraDiffAgainstFileAction::ExecuteForAsset(SelectedAsset); })
+							);
+						}
+					)
+				);
+			}
+		)
+	);
 }
 
 void FNiagaraEditorModule::RegisterMenuExtension_CleanupUnusedParameters()

@@ -79,6 +79,7 @@ public class NiagaraEditor : ModuleRules
 				"MessageLog",
 				"Messaging",
                 "LevelEditor",
+				"SlateNullRenderer",
 				"WorkspaceMenuStructure"
 			}
         );
@@ -111,6 +112,7 @@ public class NiagaraEditor : ModuleRules
 
         DynamicallyLoadedModuleNames.AddRange(
             new string[] {
+                "SlateNullRenderer",
                 "WorkspaceMenuStructure",
                 }
             );

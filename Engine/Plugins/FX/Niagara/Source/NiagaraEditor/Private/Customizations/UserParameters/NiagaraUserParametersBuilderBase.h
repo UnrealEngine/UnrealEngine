@@ -62,6 +62,8 @@ protected:
 
 	virtual UNiagaraSystem* GetSystem() const = 0;
 	virtual FNiagaraVariant GetCurrentParameterValue(const FNiagaraVariableBase& UserParameter) const = 0;
+	/** When true, value widgets are disabled and value change callbacks refuse to write. */
+	virtual bool IsReadOnly() const { return false; }
 	/** Allows the addition of right-click context actions for a specific user parameter */
 	virtual void AddCustomMenuActionsForParameter(FDetailWidgetRow& WidgetRow, FNiagaraVariable UserParameter);
 	virtual void GenerateRowForUserParameterInternal(IDetailChildrenBuilder& ChildrenBuilder, FNiagaraVariable UserParameter) = 0;

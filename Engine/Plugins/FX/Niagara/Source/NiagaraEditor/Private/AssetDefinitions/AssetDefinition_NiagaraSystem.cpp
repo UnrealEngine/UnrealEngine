@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AssetDefinition_NiagaraSystem.h"
+#include "Diff/SNiagaraSystemDiff.h"
 #include "NiagaraSystem.h"
 #include "Toolkits/NiagaraSystemToolkit.h"
 #include "NiagaraEditorStyle.h"
@@ -20,5 +21,19 @@ EAssetCommandResult UAssetDefinition_NiagaraSystem::OpenAssets(const FAssetOpenA
 		NiagaraSystemToolkit->InitializeWithSystem(OpenArgs.GetToolkitMode(), OpenArgs.ToolkitHost, *System);
 	}
 
+	return EAssetCommandResult::Handled;
+}
+
+EAssetCommandResult UAssetDefinition_NiagaraSystem::PerformAssetDiff(const FAssetDiffArgs& DiffArgs) const
+{
+	UNiagaraSystem* OldSystem = Cast<UNiagaraSystem>(DiffArgs.OldAsset);
+	UNiagaraSystem* NewSystem = Cast<UNiagaraSystem>(DiffArgs.NewAsset);
+	if (OldSystem == nullptr || NewSystem == nullptr)
+	{
+		// An added or deleted revision has nothing to compare against, so fall back to the text diff.
+		return Super::PerformAssetDiff(DiffArgs);
+	}
+
+	SNiagaraSystemDiff::OpenDiffWindow(*OldSystem, *NewSystem, DiffArgs.OldRevision, DiffArgs.NewRevision);
 	return EAssetCommandResult::Handled;
 }

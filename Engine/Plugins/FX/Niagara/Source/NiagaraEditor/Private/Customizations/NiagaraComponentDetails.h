@@ -78,8 +78,12 @@ class FNiagaraSystemUserParameterDetails : public IDetailCustomization
 public:
 	static TSharedRef<IDetailCustomization> MakeInstance();
 
+	/** As MakeInstance, with the row of the parameter named by HighlightedParameter (no User namespace) drawn highlighted. */
+	static TSharedRef<IDetailCustomization> MakeInstanceWithHighlight(TAttribute<FName> HighlightedParameter);
+
 	virtual void CustomizeDetails( IDetailLayoutBuilder& DetailBuilder ) override;
 
 protected:
 	TWeakObjectPtr<UNiagaraSystem> System;
+	TAttribute<FName> HighlightedParameter;
 };

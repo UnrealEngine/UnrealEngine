@@ -1,0 +1,72 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "AssetDefinition.h"
+#include "Diff/NiagaraDiffTypes.h"
+#include "UObject/GCObject.h"
+#include "Widgets/SCompoundWidget.h"
+#include "Widgets/Views/STreeView.h"
+
+class SNiagaraSystemDiffStackPane;
+class UNiagaraSystem;
+
+/** Tree of the stack-level differences between two revisions of a Niagara system, beside the two stacks. */
+class SNiagaraSystemDiff : public SCompoundWidget, public FGCObject
+{
+public:
+	SLATE_BEGIN_ARGS(SNiagaraSystemDiff) {}
+		SLATE_ARGUMENT(UNiagaraSystem*, OldSystem)
+		SLATE_ARGUMENT(UNiagaraSystem*, NewSystem)
+		SLATE_ARGUMENT(FRevisionInfo, OldRevision)
+		SLATE_ARGUMENT(FRevisionInfo, NewRevision)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+
+	static void OpenDiffWindow(UNiagaraSystem& OldSystem, UNiagaraSystem& NewSystem, const FRevisionInfo& OldRevision, const FRevisionInfo& NewRevision);
+
+	//~ Begin FGCObject Interface
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	virtual FString GetReferencerName() const override;
+	//~ End FGCObject Interface
+
+private:
+	using FEntryRef = TSharedRef<FNiagaraDiffEntry>;
+
+	TSharedRef<SWidget> MakeToolbar();
+	FReply CopyAsText() const;
+	TSharedRef<ITableRow> GenerateRow(FEntryRef Entry, const TSharedRef<STableViewBase>& OwnerTable);
+	void OnTreeSelectionChanged(TSharedPtr<FNiagaraDiffEntry> SelectedEntry, ESelectInfo::Type SelectInfo);
+	void GetEntryChildren(FEntryRef Entry, TArray<FEntryRef>& OutChildren) const;
+	bool IsEntryVisible(const FNiagaraDiffEntry& Entry) const;
+
+	void RefreshTree();
+	FReply SetAllExpansion(bool bExpanded);
+	void SetExpansionRecursive(const FEntryRef& Entry, bool bExpanded);
+	void GatherVisibleEntries(const FEntryRef& Entry, TArray<FEntryRef>& OutEntries) const;
+	FReply SelectAdjacentDifference(int32 Direction);
+
+	FText GetSummaryText() const;
+	ECheckBoxState GetShowCosmeticState() const;
+	void OnShowCosmeticChanged(ECheckBoxState NewState);
+
+	TObjectPtr<UNiagaraSystem> OldSystem;
+	TObjectPtr<UNiagaraSystem> NewSystem;
+
+	/** Copies shown in the stack panes so nothing done there can reach the diffed assets. */
+	TObjectPtr<UNiagaraSystem> OldViewSystem;
+	TObjectPtr<UNiagaraSystem> NewViewSystem;
+
+	TSharedPtr<SNiagaraSystemDiffStackPane> OldPane;
+	TSharedPtr<SNiagaraSystemDiffStackPane> NewPane;
+	FString OldDescription;
+	FString NewDescription;
+	TSharedPtr<FNiagaraDiffEntry> Root;
+	TArray<FEntryRef> RootItems;
+	TMap<const FNiagaraDiffEntry*, TSharedPtr<FNiagaraDiffEntry>> ParentByEntry;
+	TSharedPtr<STreeView<FEntryRef>> TreeView;
+	int32 NumCosmeticDifferences = 0;
+	int32 NumDifferences = 0;
+	bool bShowCosmetic = false;
+};

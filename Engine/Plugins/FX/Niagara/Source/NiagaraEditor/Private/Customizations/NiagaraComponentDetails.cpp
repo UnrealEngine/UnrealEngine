@@ -43,6 +43,13 @@ TSharedRef<IDetailCustomization> FNiagaraSystemUserParameterDetails::MakeInstanc
 	return MakeShared<FNiagaraSystemUserParameterDetails>();
 }
 
+TSharedRef<IDetailCustomization> FNiagaraSystemUserParameterDetails::MakeInstanceWithHighlight(TAttribute<FName> HighlightedParameter)
+{
+	TSharedRef<FNiagaraSystemUserParameterDetails> Details = MakeShared<FNiagaraSystemUserParameterDetails>();
+	Details->HighlightedParameter = MoveTemp(HighlightedParameter);
+	return Details;
+}
+
 void FNiagaraSystemUserParameterDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
 	TArray<TWeakObjectPtr<UObject>> CustomizedObjects;
@@ -65,6 +72,7 @@ void FNiagaraSystemUserParameterDetails::CustomizeDetails(IDetailLayoutBuilder& 
 		TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = TNiagaraViewModelManager<UNiagaraSystem, FNiagaraSystemViewModel>::GetExistingViewModelForObject(System.Get());
 		ensure(SystemViewModel.IsValid());
 		TSharedRef<FNiagaraSystemUserParameterBuilder> SystemUserParameterBuilder = MakeShared<FNiagaraSystemUserParameterBuilder>(SystemViewModel, ParamCategoryName);
+		SystemUserParameterBuilder->SetHighlightedParameter(HighlightedParameter);
 		InputParamCategory.AddCustomBuilder(SystemUserParameterBuilder);
 		TSharedRef<SWidget> AdditionalHeaderWidgets = SystemUserParameterBuilder->GetAdditionalHeaderWidgets();
 		InputParamCategory.HeaderContent(AdditionalHeaderWidgets);

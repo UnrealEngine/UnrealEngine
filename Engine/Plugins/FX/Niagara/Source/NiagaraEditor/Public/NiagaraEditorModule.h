@@ -459,6 +459,7 @@ private:
 	
 	void RegisterMenuExtension_MigrateToUserAssetTags();
 	void RegisterMenuExtension_CleanupUnusedParameters();
+	void RegisterMenuExtension_DiffAgainstFile();
 
 	void ConditionalRegisterDynamicStruct(const UScriptStruct* Struct);
 

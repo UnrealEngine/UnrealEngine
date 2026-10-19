@@ -140,7 +140,8 @@ IDetailPropertyRow* FNiagaraUserParameterNodeBuilder::AddValueParameterAsRow(IDe
 	.ValueContent()
 	[
 		bHasCustomEditor ? NiagaraParameterEditors[ChoppedUserParameter] : DefaultValueWidget.ToSharedRef()
-	];
+	]
+	.IsValueEnabled(IsReadOnly() == false);
 
 	AddCustomMenuActionsForParameter(DetailWidgetRow, ChoppedUserParameter);
 	

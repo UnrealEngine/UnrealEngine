@@ -28,6 +28,8 @@
 #include "Widgets/SNiagaraDebugger.h"
 #include "Widgets/SNiagaraParameterName.h"
 #include "Widgets/Images/SImage.h"
+#include "Styling/StyleColors.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/SNiagaraSystemUserParameters.h"
@@ -107,7 +109,11 @@ void FNiagaraSystemUserParameterBuilder::GenerateChildContent(IDetailChildrenBui
 void FNiagaraSystemUserParameterBuilder::AddCustomMenuActionsForParameter(FDetailWidgetRow& WidgetRow, FNiagaraVariable UserParameter)
 {
 	/** We want to add rename & delete actions within a system asset */
-	
+	if (IsReadOnly())
+	{
+		return;
+	}
+
 	FNiagaraUserParameterNodeBuilder::AddCustomMenuActionsForParameter(WidgetRow, UserParameter);
 	
 	FUIAction RenameAction(FExecuteAction::CreateSP(this, &FNiagaraSystemUserParameterBuilder::RequestRename, UserParameter));
@@ -120,8 +126,31 @@ void FNiagaraSystemUserParameterBuilder::AddCustomMenuActionsForParameter(FDetai
 	WidgetRow.AddCustomContextMenuAction(DeleteAction, LOCTEXT("DeleteParameterAction", "Delete"), LOCTEXT("DeleteParameterActionTooltip", "Delete this user parameter"), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"));
 }
 
+void FNiagaraSystemUserParameterBuilder::SetHighlightedParameter(TAttribute<FName> InHighlightedParameter)
+{
+	HighlightedParameter = MoveTemp(InHighlightedParameter);
+}
+
+bool FNiagaraSystemUserParameterBuilder::IsReadOnly() const
+{
+	TSharedPtr<FNiagaraSystemViewModel> PinnedSystemViewModel = SystemViewModel.Pin();
+	return PinnedSystemViewModel.IsValid() && PinnedSystemViewModel->GetIsReadOnly();
+}
+
+FSlateColor FNiagaraSystemUserParameterBuilder::GetNameHighlightColor(FName ChoppedParameterName) const
+{
+	const bool bIsHighlighted = HighlightedParameter.IsSet() && HighlightedParameter.Get() == ChoppedParameterName;
+	return bIsHighlighted ? FStyleColors::Select.GetSpecifiedColor().CopyWithNewOpacity(0.35f) : FLinearColor::Transparent;
+}
+
 TSharedRef<SWidget> FNiagaraSystemUserParameterBuilder::GetAdditionalHeaderWidgets()
 {
+	// Hierarchy editing and adding parameters both modify the system.
+	if (IsReadOnly())
+	{
+		return SNullWidget::NullWidget;
+	}
+
 	if(!AdditionalHeaderWidgetsContainer.IsValid())
 	{
 		AdditionalHeaderWidgetsContainer = SNew(SBox)
@@ -214,8 +243,10 @@ void FNiagaraSystemUserParameterBuilder::GenerateRowForUserParameterInternal(IDe
 			.AllowChildren(true)
 			.CreateCategoryNodes(false);
 	
-		IDetailPropertyRow* DataInterfaceRow = ChildrenBuilder.AddExternalObjectProperty(Objects, NAME_None, Params);			
+		IDetailPropertyRow* DataInterfaceRow = ChildrenBuilder.AddExternalObjectProperty(Objects, NAME_None, Params);
 		DataInterfaceRow->DisplayName(FText::FromName(ChoppedUserParameter.GetName()));
+		// The data interface's own properties are child rows, which only inherit the row's enabled state.
+		DataInterfaceRow->IsEnabled(IsReadOnly() == false);
 		
 		FDetailWidgetRow& CustomWidget = DataInterfaceRow->CustomWidget(true);
 
@@ -271,7 +302,8 @@ void FNiagaraSystemUserParameterBuilder::GenerateRowForUserParameterInternal(IDe
 			.ThumbnailPool(UThumbnailManager::Get().GetSharedThumbnailPool())
 			.NewAssetFactories(TArray<UFactory*>())
 			.OwnerAssetDataArray({ FAssetData(SystemAsset) })
-		];
+		]
+		.IsValueEnabled(IsReadOnly() == false);
 
 		AddCustomMenuActionsForParameter(DetailWidgetRow, UserParameter);
 	}
@@ -435,8 +467,16 @@ TSharedRef<SWidget> FNiagaraSystemUserParameterBuilder::CreateUserParameterNameW
 		});
 	}
 	ParameterName->SetToolTipText(Tooltip);
-	
-	return ParameterName;
+
+	FString ChoppedName = UserParameter.GetName().ToString();
+	ChoppedName.RemoveFromStart(FNiagaraConstants::UserNamespaceString + TEXT("."));
+	return SNew(SBorder)
+		.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
+		.BorderBackgroundColor(this, &FNiagaraSystemUserParameterBuilder::GetNameHighlightColor, FName(ChoppedName))
+		.Padding(0.0f)
+		[
+			ParameterName
+		];
 }
 
 void FNiagaraSystemUserParameterBuilder::SelectAllSection()
@@ -505,8 +545,13 @@ FReply FNiagaraSystemUserParameterBuilder::GenerateParameterDragDropOp(const FGe
 
 void FNiagaraSystemUserParameterBuilder::OnParameterEditorValueChanged(FNiagaraVariable UserParameter)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
+
 	UNiagaraSystem* SystemAsset = GetSystem();
-	
+
 	if(UserParameter.IsDataInterface() || UserParameter.IsUObject())
 	{
 		ensure(false);
@@ -532,7 +577,7 @@ void FNiagaraSystemUserParameterBuilder::OnParameterEditorValueChanged(FNiagaraV
 
 void FNiagaraSystemUserParameterBuilder::OnDisplayDataPostChange(const FPropertyChangedEvent& ChangedEvent, FNiagaraVariable UserParameter)
 {
-	if(ChangedEvent.ChangeType != EPropertyChangeType::Interactive)
+	if(ChangedEvent.ChangeType != EPropertyChangeType::Interactive && IsReadOnly() == false)
 	{
 		UNiagaraSystem* SystemAsset = GetSystem();
 
@@ -561,7 +606,11 @@ void FNiagaraSystemUserParameterBuilder::OnDisplayDataPostChange(const FProperty
 void FNiagaraSystemUserParameterBuilder::OnObjectAssetChanged(const FAssetData& NewObject, FNiagaraVariable UserParameter)
 {
 	UNiagaraSystem* SystemAsset = GetSystem();
-	
+
+	if (IsReadOnly())
+	{
+		return;
+	}
 	if(UserParameter.IsUObject() == false || UserParameter.IsDataInterface())
 	{
 		ensure(false);
@@ -623,6 +672,11 @@ bool FNiagaraSystemUserParameterBuilder::IsDataInterfaceResetToDefaultVisible(TS
 
 void FNiagaraSystemUserParameterBuilder::OnHandleDataInterfaceReset(TSharedPtr<IPropertyHandle> PropertyHandle,	FNiagaraVariable UserParameter)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
+
 	UNiagaraDataInterface* DataInterface = GetSystem()->GetExposedParameters().GetDataInterface(UserParameter);
 
 	if(DataInterface == nullptr)
@@ -663,6 +717,11 @@ bool FNiagaraSystemUserParameterBuilder::IsLocalPropertyResetToDefaultVisible(TS
 
 void FNiagaraSystemUserParameterBuilder::OnHandleLocalPropertyReset(TSharedPtr<IPropertyHandle> PropertyHandle, FNiagaraVariable UserParameter)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
+
 	FScopedTransaction Transaction(ResetUserParameterTransactionText);
 	GetSystem()->Modify();
 	
@@ -708,6 +767,11 @@ bool FNiagaraSystemUserParameterBuilder::IsObjectAssetCustomRowResetToDefaultVis
 
 void FNiagaraSystemUserParameterBuilder::OnHandleObjectAssetReset(FNiagaraVariable UserParameter)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
+
 	FScopedTransaction Transaction(ResetUserParameterTransactionText);
 	TGuardValue<bool> UpdateSystemGuard(bUpdatingSystem, true);
 	GetSystem()->Modify();
