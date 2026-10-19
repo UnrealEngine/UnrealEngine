@@ -1,9 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ToolsetRegistry/Tests/TestAssetSandbox.h"
+#include "Tests/TestAssetSandbox.h"
 
 #include "Editor.h"
-#include "EditorValidatorSubsystem.h"
 #include "Engine/Engine.h"
 #include "FileHelpers.h"
 #include "HAL/FileManager.h"
@@ -43,9 +42,6 @@ FString FTestAssetSandbox::Folder() const
 
 bool FTestAssetSandbox::SaveDirtyPackages() const
 {
-	// Validating on save ensures for packages under a mount no asset reference domain covers.
-	FScopedDisableValidateOnSave DisableValidateOnSave;
-
 	TArray<UPackage*> Dirty;
 	FEditorFileUtils::GetDirtyWorldPackages(Dirty);
 	FEditorFileUtils::GetDirtyContentPackages(Dirty);
