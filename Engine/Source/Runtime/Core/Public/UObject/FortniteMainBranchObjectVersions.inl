@@ -835,5 +835,8 @@ FORTNITE_MAIN_VERSION(SkeletalMeshPolygonWireframe, 273)
 // Persist the world-space grid offset in PCG partition actor descriptors.
 FORTNITE_MAIN_VERSION(PCGPartitionActorDescGridOffset, 274)
 
+// RigLogic: cooked RigLogic dump and MinRuntimeDNA live in FByteBulkData (non-inline when bDeferRuntimeUntilRequested)
+FORTNITE_MAIN_VERSION(RigLogicStreamableRuntimeDump, 275)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

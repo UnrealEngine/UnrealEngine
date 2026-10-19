@@ -7,7 +7,10 @@
 #include "TransformArrayOperations.h"
 
 #include "RigLogicUAF.h"
+#include "DNA.h"
+#include "DNAAssetUserData.h"
 #include "DNAIndexMapping.h"
+#include "Engine/SkeletalMesh.h"
 #include "RigLogic.h"
 #include "RigInstance.h"
 #include "SharedRigRuntimeContext.h"
@@ -17,10 +20,11 @@
 
 DEFINE_STAT(STAT_UAF_Task_RigLogic);
 
-FUAFRigLogicTask FUAFRigLogicTask::Make(UE::UAF::FRigLogicTrait::FInstanceData* InstanceData)
+FUAFRigLogicTask FUAFRigLogicTask::Make(UE::UAF::FRigLogicTrait::FInstanceData* InstanceData, int32 InLODThreshold)
 {
 	FUAFRigLogicTask Result;
 	Result.TraitInstanceData = InstanceData;
+	Result.LODThreshold = InLODThreshold;
 	return Result;
 }
 
@@ -36,15 +40,47 @@ void FUAFRigLogicTask::Execute(UE::UAF::FEvaluationVM& VM) const
 		return;
 	}
 
-	// Lazy-init instance data.
+	UDNA* DNA = nullptr;
+	if (USkeletalMesh* SkeletalMesh = const_cast<USkeletalMesh*>(Keyframe->Pose.RefPose->SkeletalMesh.Get()))
+	{
+		if (UDNAAssetUserData* DNAUserData = Cast<UDNAAssetUserData>(SkeletalMesh->GetAssetUserDataOfClass(UDNAAssetUserData::StaticClass())))
+		{
+			DNA = DNAUserData->DNAAsset;
+		}
+	}
+
+	const bool bWantsRig = (LODThreshold == INDEX_NONE) || (Keyframe->Pose.LODLevel <= LODThreshold);
+	if (!bWantsRig)
+	{
+		// Keep the binding across LOD flapping; drop it once an evictable asset evicts or republishes.
+		TraitInstanceData->ResidencyClaim.Reset();
+		if (DNA && TraitInstanceData->BoundRigRuntimeContext.IsValid() && DNA->GetResidency().IsEvictable())
+		{
+			DNA->GetResidency().EvictIfDue();
+			if (DNA->GetRigRuntimeContext() != TraitInstanceData->BoundRigRuntimeContext)
+			{
+				TraitInstanceData->RigInstance.Reset();
+				TraitInstanceData->BoundRigRuntimeContext.Reset();
+			}
+		}
+		VM.PushValue(UE::UAF::KEYFRAME_STACK_NAME, MoveTemp(Keyframe));
+		return;
+	}
+
+	// Request before the pool reads the context: on a deferred asset the first read is always null.
+	TraitInstanceData->ResidencyClaim.Update(DNA);
+
 	UE::UAF::FRigLogicModule& Module = FModuleManager::GetModuleChecked<UE::UAF::FRigLogicModule>("RigLogicUAF");
 	TSharedPtr<UE::UAF::FRigLogicInstanceData_DEPRECATED> PoolInstanceData = Module.DataPoolDeprecated.RequestData(Keyframe->Pose.RefPose);
 
-	if (const FSharedRigRuntimeContext* RigRuntimeContext = PoolInstanceData->CachedRigRuntimeContext.Get())
+	if (TSharedPtr<FSharedRigRuntimeContext> PinnedContext = PoolInstanceData->CachedRigRuntimeContext.Pin())
 	{
-		if (!TraitInstanceData->RigInstance)
+		const FSharedRigRuntimeContext* RigRuntimeContext = PinnedContext.Get();
+
+		if (!TraitInstanceData->RigInstance || TraitInstanceData->BoundRigRuntimeContext != PinnedContext)
 		{
 			TraitInstanceData->RigInstance = TUniquePtr<FRigInstance>(new FRigInstance(RigRuntimeContext->RigLogic.Get()));
+			TraitInstanceData->BoundRigRuntimeContext = PinnedContext;
 		}
 		FRigInstance* RigInstance = TraitInstanceData->RigInstance.Get();
 
@@ -57,7 +93,7 @@ void FUAFRigLogicTask::Execute(UE::UAF::FEvaluationVM& VM) const
 
 				// 1. Feed input curves to RigLogic.
 				FBlendedCurve& Curves = Keyframe->Curves;
-				const TArrayView<const float> NeutralJointValues = PoolInstanceData->CachedRigRuntimeContext->RigLogic->GetNeutralJointValues();
+				const TArrayView<const float> NeutralJointValues = RigLogic->GetNeutralJointValues();
 
 				UpdateControlCurves(RigInstance,
 					Curves,
@@ -85,6 +121,15 @@ void FUAFRigLogicTask::Execute(UE::UAF::FEvaluationVM& VM) const
 				UpdateAnimMapCurves(DNAIndexMapping->MaskMultiplierCurvesPerLOD[LODLevel], RigInstance->GetAnimatedMapOutputs(), Curves);
 			}
 		}
+	}
+	else
+	{
+		if (DNA && DNA->GetResidency().GetState() != ERigResidencyState::Loading)
+		{
+			TraitInstanceData->ResidencyClaim.Revalidate();
+		}
+		TraitInstanceData->RigInstance.Reset();
+		TraitInstanceData->BoundRigRuntimeContext.Reset();
 	}
 
 	Module.DataPoolDeprecated.FreeData(Keyframe->Pose.RefPose->SkeletalMesh, PoolInstanceData);

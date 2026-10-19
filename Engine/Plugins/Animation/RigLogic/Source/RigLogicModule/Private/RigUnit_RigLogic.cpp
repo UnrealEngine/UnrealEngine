@@ -7,6 +7,7 @@
 #include "DNA.h"
 #include "DNAAsset.h"
 #include "DNAAssetUserData.h"
+#include "RigResidency.h"
 #include "Engine/SkeletalMesh.h"
 #include "RigInstance.h"
 #include "RigLogic.h"
@@ -58,7 +59,15 @@ FRigUnit_RigLogic_Data::FRigUnit_RigLogic_Data()
 
 FRigUnit_RigLogic_Data::~FRigUnit_RigLogic_Data()
 {
-	LocalRigRuntimeContext = nullptr;
+	ResidencyClaim.Reset();
+	ReleaseRuntime();
+}
+
+void FRigUnit_RigLogic_Data::ReleaseRuntime()
+{
+	// RigInstance holds a raw FRigLogic* into the snapshot; destroy it first.
+	RigInstance.Reset();
+	LocalRigRuntimeContext.Reset();
 }
 
 FRigUnit_RigLogic_Data::FRigUnit_RigLogic_Data(const FRigUnit_RigLogic_Data& Other)
@@ -69,8 +78,8 @@ FRigUnit_RigLogic_Data::FRigUnit_RigLogic_Data(const FRigUnit_RigLogic_Data& Oth
 FRigUnit_RigLogic_Data& FRigUnit_RigLogic_Data::operator=(const FRigUnit_RigLogic_Data& Other)
 {
 	SkelMeshComponent = Other.SkelMeshComponent;
-	LocalRigRuntimeContext = nullptr;
-	RigInstance = nullptr;
+	ResidencyClaim.Reset();
+	ReleaseRuntime();
 	InputCurveIndices = Other.InputCurveIndices;
 	MLMaskCurveIndices = Other.MLMaskCurveIndices;
 	HierarchyBoneIndices = Other.HierarchyBoneIndices;
@@ -94,14 +103,15 @@ void FRigUnit_RigLogic_Data::InitializeRigLogic(const URigHierarchy* InHierarchy
 
 	if (!NewContext.IsValid())
 	{
-		UE_LOGF(LogRigLogicUnit, Warning, "No valid DNA file found, abort initialization.");
+		ReleaseRuntime();
+		UE_LOGF(LogRigLogicUnit, Verbose, "No valid DNA runtime context, abort initialization.");
 		return;
 	}
 
 	if (LocalRigRuntimeContext != NewContext)
 	{
-		LocalRigRuntimeContext = NewContext;
 		RigInstance = nullptr;
+		LocalRigRuntimeContext = NewContext;
 	}
 
 	if (!RigInstance.IsValid())
@@ -498,29 +508,6 @@ void FRigUnit_RigLogic_Data::UpdateAnimMapCurves(URigHierarchy* InHierarchy, TAr
 	}	
 }
 
-TSharedPtr<FSharedRigRuntimeContext> FRigUnit_RigLogic::GetSharedRigRuntimeContext(USkeletalMesh* SkelMesh)
-{
-	TSharedPtr<FSharedRigRuntimeContext> SharedRigRuntimeContext = nullptr;
-
-	// We either have DNAAssetUserData on SKM and then use it to get DNA asset or we use legacy asset user data as a fallback option in else
-	if (UDNAAssetUserData* DNAAssetUserData = SkelMesh->GetAssetUserData<UDNAAssetUserData>())
-	{
-		if (UDNA* DNA = DNAAssetUserData->DNAAsset)
-		{
-			SharedRigRuntimeContext = DNA->GetRigRuntimeContext();
-		}
-	}
-	else
-	{
-		if (UDNAAsset* DNAAsset = SkelMesh->GetAssetUserData<UDNAAsset>())
-		{
-			SharedRigRuntimeContext = DNAAsset->GetRigRuntimeContext();
-		}
-	}
-
-	return SharedRigRuntimeContext;
-}
-
 FRigUnit_RigLogic_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
@@ -529,30 +516,93 @@ FRigUnit_RigLogic_Execute()
  	URigHierarchy* Hierarchy = ExecuteContext.Hierarchy;
 	if (Hierarchy)
 	{
-		if(!bIsInitialized)
+		if (!Data.SkelMeshComponent.IsValid())
 		{
-			//const double startTime = FPlatformTime::Seconds();
-			if (!Data.SkelMeshComponent.IsValid())
-			{
-				Data.SkelMeshComponent = ExecuteContext.UnitContext.DataSourceRegistry->RequestSource<USkeletalMeshComponent>(UControlRig::OwnerComponent);
-				// In normal execution, Data.SkelMeshComponent will be nullptr at the beginning
-				// however, during unit testing we cannot fetch it from DataSourceRegistry 
-				// in that case, a mock version will be inserted into Data by unit test beforehand
-			}
-			if (!Data.SkelMeshComponent.IsValid() || Data.SkelMeshComponent->GetSkeletalMeshAsset() == nullptr)
-			{
-				return;
-			}
-			Data.CurrentLOD = Data.SkelMeshComponent->GetPredictedLODLevel();
+			Data.SkelMeshComponent = ExecuteContext.UnitContext.DataSourceRegistry->RequestSource<USkeletalMeshComponent>(UControlRig::OwnerComponent);
+			// In normal execution, Data.SkelMeshComponent will be nullptr at the beginning
+			// however, during unit testing we cannot fetch it from DataSourceRegistry
+			// in that case, a mock version will be inserted into Data by unit test beforehand
+		}
+		if (!Data.SkelMeshComponent.IsValid() || Data.SkelMeshComponent->GetSkeletalMeshAsset() == nullptr)
+		{
+			Data.ResidencyClaim.Reset();
+			Data.ReleaseRuntime();
+			bIsInitialized = false;
+			return;
+		}
+		Data.CurrentLOD = Data.SkelMeshComponent->GetPredictedLODLevel();
 
-			// Fetch shared runtime context of rig from DNAAsset
-			TSharedPtr<FSharedRigRuntimeContext> RigRuntimeContext = GetSharedRigRuntimeContext(Data.SkelMeshComponent->GetSkeletalMeshAsset());
-			// Context is initialized with a BehaviorReader, which can be imported into SkeletalMesh from DNA file
-			// or overwritten by GeneSplicer when making a new character
+		const bool bWantsRig = (LODThreshold == INDEX_NONE) || (static_cast<int32>(Data.CurrentLOD) <= LODThreshold);
+		USkeletalMesh* SkelMesh = Data.SkelMeshComponent->GetSkeletalMeshAsset();
+
+		UDNA* ModernDNA = nullptr;
+		UDNAAsset* LegacyDNAAsset = nullptr;
+		if (UDNAAssetUserData* DNAAssetUserData = SkelMesh->GetAssetUserData<UDNAAssetUserData>())
+		{
+			ModernDNA = DNAAssetUserData->DNAAsset;
+		}
+		else
+		{
+			LegacyDNAAsset = SkelMesh->GetAssetUserData<UDNAAsset>();
+		}
+
+		if (!bWantsRig)
+		{
+			// Keep the mapping state across LOD flapping; drop it once the asset evicts or republishes.
+			Data.ResidencyClaim.Reset();
+			TSharedPtr<FSharedRigRuntimeContext> StillShared;
+			if (ModernDNA)
+			{
+				ModernDNA->GetResidency().EvictIfDue();
+				StillShared = ModernDNA->GetRigRuntimeContext();
+			}
+			else if (LegacyDNAAsset)
+			{
+				StillShared = LegacyDNAAsset->GetRigRuntimeContext();
+			}
+			if (StillShared != Data.LocalRigRuntimeContext)
+			{
+				Data.ReleaseRuntime();
+				bIsInitialized = false;
+			}
+			return;
+		}
+
+		TSharedPtr<FSharedRigRuntimeContext> RigRuntimeContext;
+		if (ModernDNA)
+		{
+			// Request before reading: on a deferred asset the first read is always null.
+			Data.ResidencyClaim.Update(ModernDNA);
+			RigRuntimeContext = ModernDNA->GetRigRuntimeContext();
+			if (!RigRuntimeContext.IsValid() && ModernDNA->GetResidency().GetState() != ERigResidencyState::Loading)
+			{
+				Data.ResidencyClaim.Revalidate();
+			}
+		}
+		else
+		{
+			Data.ResidencyClaim.Reset();
+			if (LegacyDNAAsset)
+			{
+				RigRuntimeContext = LegacyDNAAsset->GetRigRuntimeContext();
+			}
+		}
+		if (!RigRuntimeContext.IsValid())
+		{
+			// Eager / legacy: transient null during a rebuild; keep the binding and skip this frame.
+			// No asset at all, or an evictable one: drop it.
+			const bool bKeepBinding = (ModernDNA != nullptr) ? !ModernDNA->GetResidency().IsEvictable() : (LegacyDNAAsset != nullptr);
+			if (!bKeepBinding)
+			{
+				Data.ReleaseRuntime();
+				bIsInitialized = false;
+			}
+			return;
+		}
+		if (!bIsInitialized || Data.LocalRigRuntimeContext != RigRuntimeContext)
+		{
 			Data.InitializeRigLogic(Hierarchy, RigRuntimeContext);
 			bIsInitialized = true;
-			//const double delta = FPlatformTime::Seconds() - startTime;
-			//UE_LOGF(LogRigLogicUnit, Warning, "RigLogic::Init execution time: %f", delta);
 		}
 		
 

@@ -5,33 +5,51 @@
 
 namespace UE::UAF
 {
-	TSharedPtr<FRigLogicInstanceData> FRigLogicInstanceDataPool::RequestData(const USkeletalMesh* InSkeletalMesh, const FNamedSetSchema& NamedSet)
+	TSharedPtr<FRigLogicInstanceData> FRigLogicInstanceDataPool::RequestData(const USkeletalMesh* InSkeletalMesh, const FNamedSetSchema& NamedSet, const TSharedRef<FSharedRigRuntimeContext>& Context)
 	{
 		LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 
-		const TObjectKey<const USkeletalMesh> Key(InSkeletalMesh);
+		const FKey Key{TObjectKey<const USkeletalMesh>(InSkeletalMesh), &Context.Get(), &NamedSet};
 
-		// Fast path: Read lock for lookup (concurrent, no contention).
+		// The key holds a raw address that can be recycled after the snapshot dies, so a hit must also
+		// pin to the requested snapshot.
+		auto MatchesRequestedSnapshot = [&Context, &NamedSet](const TSharedPtr<FRigLogicInstanceData>& Entry)
+		{
+			return Entry.IsValid() && Entry->DNAContext.RigRuntimeContext.Pin() == Context && Entry->HasCompatibleSchema(NamedSet);
+		};
+
 		{
 			FRWScopeLock ReadLock(PoolLock, SLT_ReadOnly);
-			if (const TSharedPtr<FRigLogicInstanceData>* Found = Pool.Find(Key))
+			if (const TSharedPtr<FRigLogicInstanceData>* Found = Pool.Find(Key); Found && MatchesRequestedSnapshot(*Found))
 			{
 				return *Found;
 			}
 		}
 
-		// Slow path: Write lock for creation.
-		// If multiple threads race here with the same key, the first one creates and subsequent ones find the existing entry.
+		// Build outside the lock (name lookups per joint / curve); a losing racer just uses the winner's.
+		TSharedPtr<FRigLogicInstanceData> NewEntry = MakeShared<FRigLogicInstanceData>();
+		NewEntry->Init(InSkeletalMesh, NamedSet, Context);
+
+		FRWScopeLock WriteLock(PoolLock, SLT_Write);
+		if (const TSharedPtr<FRigLogicInstanceData>* Found = Pool.Find(Key))
 		{
-			FRWScopeLock WriteLock(PoolLock, SLT_Write);
-			TSharedPtr<FRigLogicInstanceData>& Entry = Pool.FindOrAdd(Key);
-			if (!Entry)
+			if (MatchesRequestedSnapshot(*Found))
 			{
-				Entry = MakeShared<FRigLogicInstanceData>();
-				Entry->Init(InSkeletalMesh, NamedSet);
+				return *Found;
 			}
-			return Entry;
+			Pool.Remove(Key);
 		}
+
+		for (auto It = Pool.CreateIterator(); It; ++It)
+		{
+			if (It->Key.Mesh == Key.Mesh && (!It->Value.IsValid() || !It->Value->DNAContext.RigRuntimeContext.IsValid()))
+			{
+				It.RemoveCurrent();
+			}
+		}
+
+		Pool.Add(Key, NewEntry);
+		return NewEntry;
 	}
 
 	void FRigLogicInstanceDataPool::GarbageCollect()
@@ -41,7 +59,10 @@ namespace UE::UAF
 
 		for (auto It = Pool.CreateIterator(); It; ++It)
 		{
-			if (!It->Key.ResolveObjectPtr())
+			const bool bMeshGone = !It->Key.Mesh.ResolveObjectPtr();
+			const bool bSnapshotGone = !It->Value.IsValid() || !It->Value->DNAContext.RigRuntimeContext.IsValid();
+			const bool bSchemaGone = It->Value.IsValid() && !It->Value->MappingAttributeSchema.IsValid();
+			if (bMeshGone || bSnapshotGone || bSchemaGone)
 			{
 				It.RemoveCurrent();
 			}
@@ -64,8 +85,10 @@ namespace UE::UAF
 			{
 				if (!Found->IsEmpty())
 				{
-					// We have pre-allocated data already, use one that is already there.
-					return Found->Pop();
+					TSharedPtr<FRigLogicInstanceData_DEPRECATED> Recycled = Found->Pop();
+					Lock.Unlock();
+					Recycled->Init(InReferencePose);
+					return Recycled;
 				}
 			}
 		}

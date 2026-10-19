@@ -42,11 +42,8 @@ namespace UE::UAF
 
 		if (InstanceData->Input.IsValid())
 		{
-			// TODO: Only add the task in case we want to actually want to apply facial animation for the current LOD.
-			//if (LODLevel < LODThreshold)
-			{
-				Context.AppendTask(FUAFRigLogicTask::Make(InstanceData));
-			}
+			const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
+			Context.AppendTask(FUAFRigLogicTask::Make(InstanceData, SharedData->GetLODThreshold(Binding)));
 		}
 	}
 

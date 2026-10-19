@@ -5,6 +5,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "DNAAsset.h"
 #include "DNA.h"
+#include "RigResidency.h"
 #include "DNAAssetUserData.h"
 #include "DNAIndexMapping.h"
 #include "DNAReader.h"
@@ -15,7 +16,9 @@
 #include "SharedRigRuntimeContext.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Animation/AnimInstanceProxy.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/LowLevelMemTracker.h"
+#include "HAL/PlatformTime.h"
 #include "Animation/MorphTarget.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_RigLogic)
@@ -37,6 +40,8 @@ FAnimNode_RigLogic::FAnimNode_RigLogic() : RigInstance(nullptr)
 
 FAnimNode_RigLogic::~FAnimNode_RigLogic()
 {
+	ResidencyClaim.Reset();
+	// RigInstance holds a raw FRigLogic* into LocalRigRuntimeContext, which is destroyed after this body.
 	if (RigInstance != nullptr)
 	{
 		delete RigInstance;
@@ -182,53 +187,116 @@ void FAnimNode_RigLogic::CacheBones_AnyThread(const FAnimationCacheBonesContext&
 	LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 
 	AnimSequence.CacheBones(Context);
+	RefreshRuntimeBinding(Context.AnimInstanceProxy);
+}
 
-	USkeletalMeshComponent* SkeletalMeshComponent = Context.AnimInstanceProxy->GetSkelMeshComponent();
-	if (SkeletalMeshComponent == nullptr)
+void FAnimNode_RigLogic::ReleaseRuntimeBinding()
+{
+	// RigInstance holds a raw FRigLogic* into the snapshot; destroy it first.
+	if (RigInstance != nullptr)
+	{
+		delete RigInstance;
+		RigInstance = nullptr;
+	}
+	LocalRigRuntimeContext.Reset();
+	LocalDNAIndexMapping.Reset();
+	LocalJointMappingsPerLOD.Empty();
+	PoseCurvesToRigLogicControlsMap.Empty();
+	BoundDNA.Reset();
+	PollEvictionUntilSeconds = 0.0;
+}
+
+void FAnimNode_RigLogic::RefreshRuntimeBinding(FAnimInstanceProxy* Proxy)
+{
+	if (Proxy == nullptr)
 	{
 		return;
 	}
 
-	USkeletalMesh* SkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset();
-	if (SkeletalMesh == nullptr)
+	const int32 MeshLOD = Proxy->GetLODLevel();
+	const bool bWantsRig = (LODThreshold == INDEX_NONE) || (MeshLOD <= LODThreshold);
+	bLastWantsRig = bWantsRig;
+
+	USkeletalMeshComponent* SkeletalMeshComponent = Proxy->GetSkelMeshComponent();
+	USkeletalMesh* SkeletalMesh = SkeletalMeshComponent ? SkeletalMeshComponent->GetSkeletalMeshAsset() : nullptr;
+	USkeleton* Skeleton = Proxy->GetSkeleton();
+	if (SkeletalMesh == nullptr || Skeleton == nullptr)
 	{
+		ResidencyClaim.Reset();
+		ReleaseRuntimeBinding();
 		return;
 	}
 
-	USkeleton* Skeleton = Context.AnimInstanceProxy->GetSkeleton();
-	if (Skeleton == nullptr)
-	{
-		return;
-	}
-
-	TSharedPtr<FSharedRigRuntimeContext> SharedRigRuntimeContext;
-	TSharedPtr<FDNAIndexMapping> SharedDNAIndexMapping;
-
-	// We either have DNAAssetUserData on SKM and then use it to get DNA asset or we use legacy asset user data as a fallback option in else
+	UDNA* DNA = nullptr;
+	UDNAAsset* LegacyDNAAsset = nullptr;
 	if (UDNAAssetUserData* DNAAssetUserData = SkeletalMesh->GetAssetUserData<UDNAAssetUserData>())
 	{
-		if (UDNA* DNA = DNAAssetUserData->DNAAsset)
+		DNA = DNAAssetUserData->DNAAsset;
+	}
+	else
+	{
+		LegacyDNAAsset = SkeletalMesh->GetAssetUserData<UDNAAsset>();
+	}
+
+	// A binding from a different asset than the mesh now carries must go, whatever else happens.
+	if (LocalRigRuntimeContext.IsValid() && BoundDNA.Get() != DNA)
+	{
+		ReleaseRuntimeBinding();
+	}
+
+	if (DNA == nullptr && LegacyDNAAsset == nullptr)
+	{
+		ResidencyClaim.Reset();
+		ReleaseRuntimeBinding();
+		return;
+	}
+
+	if (!bWantsRig)
+	{
+		// Keep the binding across LOD flapping; Update drops it once the asset evicts.
+		ResidencyClaim.Reset();
+		if (DNA && DNA->GetResidency().IsEvictable() && PollEvictionUntilSeconds <= 0.0)
 		{
-			SharedRigRuntimeContext = DNA->GetRigRuntimeContext();
-			SharedDNAIndexMapping = DNA->GetDNAIndexMapping(Skeleton, SkeletalMesh);
+			static const IConsoleVariable* UnloadDelayCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("a.RigLogic.ResidencyUnloadDelay"));
+			const float UnloadDelay = UnloadDelayCVar ? UnloadDelayCVar->GetFloat() : 2.0f;
+			PollEvictionUntilSeconds = FPlatformTime::Seconds() + 2.0 * UnloadDelay + 0.5;
+		}
+		return;
+	}
+	PollEvictionUntilSeconds = 0.0;
+
+	TSharedPtr<FSharedRigRuntimeContext> SharedRigRuntimeContext;
+	if (DNA)
+	{
+		// Request before reading: on a deferred asset the first read is always null.
+		ResidencyClaim.Update(DNA);
+		SharedRigRuntimeContext = DNA->GetRigRuntimeContext();
+		if (!SharedRigRuntimeContext.IsValid())
+		{
+			if (DNA->GetResidency().GetState() != ERigResidencyState::Loading)
+			{
+				ResidencyClaim.Revalidate();
+			}
+			if (DNA->GetResidency().IsEvictable())
+			{
+				ReleaseRuntimeBinding();
+			}
+			// Eager asset: transient null during a rebuild; keep the binding until the next CacheBones.
+			return;
 		}
 	}
 	else
 	{
-		if (UDNAAsset* DNAAsset = SkeletalMesh->GetAssetUserData<UDNAAsset>())
+		ResidencyClaim.Reset();
+		SharedRigRuntimeContext = LegacyDNAAsset->GetRigRuntimeContext();
+		if (!SharedRigRuntimeContext.IsValid())
 		{
-			SharedRigRuntimeContext = DNAAsset->GetRigRuntimeContext();
-			SharedDNAIndexMapping = DNAAsset->GetDNAIndexMapping(Skeleton, SkeletalMesh);
+			return;
 		}
 	}
 
-	// Both the runtime context AND the index mapping must be valid to make progress here.
-	// GetDNAIndexMapping() can return null when the underlying UDNAAsset has no DNA reader yet
-	// (e.g. a legacy UDNAAsset re-attached via AssetUserData after being superseded by
-	// UDNAAssetUserData on reimport). Evaluate_AnyThread already has the symmetric guard;
-	// without it here, CacheVariableJointAttributes / CacheDriverJoints below would deref a
-	// null LocalDNAIndexMapping.
-	if (!SharedRigRuntimeContext.IsValid() || !SharedDNAIndexMapping.IsValid())
+	TSharedPtr<FDNAIndexMapping> SharedDNAIndexMapping = SharedRigRuntimeContext->GetOrCreateIndexMapping(Skeleton, SkeletalMesh);
+	if (!SharedDNAIndexMapping.IsValid())
 	{
 		return;
 	}
@@ -237,16 +305,18 @@ void FAnimNode_RigLogic::CacheBones_AnyThread(const FAnimationCacheBonesContext&
 
 	if (LocalRigRuntimeContext != SharedRigRuntimeContext)
 	{
-		LocalRigRuntimeContext = SharedRigRuntimeContext;
 		if (RigInstance != nullptr)
 		{
 			delete RigInstance;
+			RigInstance = nullptr;
 		}
+		LocalRigRuntimeContext = SharedRigRuntimeContext;
+		BoundDNA = DNA;
 		RigInstance = new FRigInstance(LocalRigRuntimeContext->RigLogic.Get());
 		bResetCaches = true;
 	}
 
-	RigInstance->SetLOD(Context.AnimInstanceProxy->GetLODLevel());
+	RigInstance->SetLOD(MeshLOD);
 
 	if (LocalDNAIndexMapping != SharedDNAIndexMapping)
 	{
@@ -264,7 +334,7 @@ void FAnimNode_RigLogic::CacheBones_AnyThread(const FAnimationCacheBonesContext&
 	}
 
 	// CacheBones is called on LOD switches as well, in which case compact pose bone indices must be remapped
-	const FBoneContainer& RequiredBones = Context.AnimInstanceProxy->GetRequiredBones();
+	const FBoneContainer& RequiredBones = Proxy->GetRequiredBones();
 	if (RequiredBones.IsValid() && (LODCount > 0))
 	{
 		const uint16 CurrentLOD = RigInstance->GetLOD();
@@ -299,7 +369,52 @@ void FAnimNode_RigLogic::Update_AnyThread(const FAnimationUpdateContext& Context
 
 	GetEvaluateGraphExposedInputs().Execute(Context);
 	AnimSequence.Update(Context);
+
+	FAnimInstanceProxy* Proxy = Context.AnimInstanceProxy;
+	if (Proxy == nullptr)
+	{
+		return;
+	}
+
+	// CacheBones only runs on LOD / mesh changes. Everything else that can change the binding is
+	// handled here with cheap per-frame checks.
+	const bool bWantsRig = (LODThreshold == INDEX_NONE) || (Proxy->GetLODLevel() <= LODThreshold);
+
+	if (bWantsRig != bLastWantsRig)
+	{
+		RefreshRuntimeBinding(Proxy);
+		return;
+	}
+
+	if (bWantsRig)
+	{
+		// A deferred restore is in flight.
+		if (ResidencyClaim.IsValid() && !LocalRigRuntimeContext.IsValid()
+			&& ResidencyClaim.GetDNA()->GetResidency().GetState() != ERigResidencyState::Unloaded)
+		{
+			RefreshRuntimeBinding(Proxy);
+		}
+		return;
+	}
+
+	// Past the threshold on an evictable asset: observe the unload deadline (we may be the last
+	// evaluator) and drop our refs once the asset has, or at the time bound regardless.
+	if (PollEvictionUntilSeconds > 0.0)
+	{
+		UDNA* DNA = BoundDNA.Get();
+		if (DNA == nullptr || FPlatformTime::Seconds() >= PollEvictionUntilSeconds)
+		{
+			ReleaseRuntimeBinding();
+			return;
+		}
+		DNA->GetResidency().EvictIfDue();
+		if (DNA->GetRigRuntimeContext() != LocalRigRuntimeContext)
+		{
+			ReleaseRuntimeBinding();
+		}
+	}
 }
+
 
 void FAnimNode_RigLogic::Evaluate_AnyThread(FPoseContext& OutputContext)
 {

@@ -27,7 +27,7 @@ struct FUAFRigLogicTask : public FAnimNextEvaluationTask
 
 	DECLARE_ANIM_EVALUATION_TASK(FUAFRigLogicTask)
 
-	static FUAFRigLogicTask Make(UE::UAF::FRigLogicTrait::FInstanceData* InstanceData);
+	static FUAFRigLogicTask Make(UE::UAF::FRigLogicTrait::FInstanceData* InstanceData, int32 InLODThreshold = INDEX_NONE);
 
 	// Task entry point
 	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
@@ -54,4 +54,5 @@ struct FUAFRigLogicTask : public FAnimNextEvaluationTask
 	static void UpdateAnimMapCurves(const FCachedIndexedCurve& MaskMultiplierCurves, const TArrayView<const float> AnimMapOutputs, FBlendedCurve& OutputCurves);
 
 	UE::UAF::FRigLogicTrait::FInstanceData* TraitInstanceData = nullptr;
+	int32 LODThreshold = INDEX_NONE;
 };

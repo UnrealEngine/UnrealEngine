@@ -6,9 +6,12 @@
 #include "UAF/AnimOpCore/UAFAnimOp.h"
 #include "RigLogicInstanceData.h"
 
+#include "RigResidency.h"
+
 #include "UAFRigLogicAnimOp.generated.h"
 
 class FRigInstance;
+struct FSharedRigRuntimeContext;
 
 /**
  * FUAFRigLogicAnimOp
@@ -33,18 +36,17 @@ struct FUAFRigLogicAnimOp : public UE::UAF::FUAFAnimOp
 	void SetLODThreshold(int32 InLODThreshold) { LODThreshold = InLODThreshold; }
 
 private:
-	/** Lazy-init: Request instance data from the pool on first evaluation. Returns false if init failed. */
-	bool InitFromPool(const UE::UAF::FUAFAnimOpValueEvaluator& Evaluator);
+	bool BindToSnapshot(const UE::UAF::FUAFAnimOpValueEvaluator& Evaluator, const TSharedRef<FSharedRigRuntimeContext>& Context);
+	void ReleaseRuntimeBinding();
 
-	/** The RigInstance for evaluation. Created and owned by this AnimOp. */
-	TSharedPtr<FRigInstance> RigInstance;
-
-	/** Pooled instance data containing cached DNA context and per-LOD bone/driver mappings. */
+	// Declaration order matters (members destroy in reverse): RigInstance holds a raw FRigLogic* into
+	// BoundRigRuntimeContext, and the claim must release while the snapshot is still pinned.
+	TSharedPtr<FSharedRigRuntimeContext> BoundRigRuntimeContext;
+	TWeakObjectPtr<const USkeletalMesh> BoundMesh;
 	TSharedPtr<UE::UAF::FRigLogicInstanceData> InstanceData;
+	TSharedPtr<FRigInstance> RigInstance;
+	FRigResidencyClaim ResidencyClaim;
 
 	/** Max LOD level at which RigLogic is evaluated. INDEX_NONE = always evaluate. */
 	int32 LODThreshold = INDEX_NONE;
-
-	/** Whether we have initialized. */
-	bool bInitialized = false;
 };

@@ -9,25 +9,35 @@
 namespace UE::UAF
 {
 	/**
-	 * Shared pool for FRigLogicInstanceData, keyed by skeletal mesh.
-	 * All anim ops using the same skeletal mesh share the same rig logic instance data (bone/driver mappings are const after init).
-	 * Uses a read-write lock: Concurrent reads are lock-free, writes only lock when a new mesh is first encountered.
+	 * Shared pool for FRigLogicInstanceData, keyed by (skeletal mesh, runtime snapshot). Entries are
+	 * immutable once published and hold the snapshot weakly; a new snapshot gets a new entry.
 	 */
 	class FRigLogicInstanceDataPool
 	{
 	public:
-		/**
-		 * Get or create rig logic instance data for the given skeletal mesh.
-		 * The named set is only used on first access to initialize the bone mappings.
-		 * Returns a shared pointer as multiple anim ops share the same data for the same mesh.
-		 */
-		TSharedPtr<FRigLogicInstanceData> RequestData(const USkeletalMesh* SkeletalMesh, const FNamedSetSchema& NamedSet);
+		TSharedPtr<FRigLogicInstanceData> RequestData(const USkeletalMesh* SkeletalMesh, const FNamedSetSchema& NamedSet, const TSharedRef<FSharedRigRuntimeContext>& Context);
 
-		/** Remove entries for skeletal meshes that are no longer loaded. Call periodically (e.g. on GC). */
 		void GarbageCollect();
 
 	private:
-		TMap<TObjectKey<const USkeletalMesh>, TSharedPtr<FRigLogicInstanceData>> Pool;
+		struct FKey
+		{
+			TObjectKey<const USkeletalMesh> Mesh;
+			const FSharedRigRuntimeContext* Context = nullptr;
+			const FNamedSetSchema* NamedSet = nullptr;
+
+			bool operator==(const FKey& Other) const
+			{
+				return Mesh == Other.Mesh && Context == Other.Context && NamedSet == Other.NamedSet;
+			}
+
+			friend uint32 GetTypeHash(const FKey& Key)
+			{
+				return HashCombine(HashCombine(GetTypeHash(Key.Mesh), PointerHash(Key.Context)), PointerHash(Key.NamedSet));
+			}
+		};
+
+		TMap<FKey, TSharedPtr<FRigLogicInstanceData>> Pool;
 		mutable FRWLock PoolLock;
 	};
 	

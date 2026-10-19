@@ -7,6 +7,7 @@
 #include "LODPose.h"
 #include "Engine/SkeletalMesh.h"
 #include "UAF/Attributes/NamedSetSchema.h"
+#include "UAF/Attributes/UAFAttributeSchema.h"
 
 struct FSharedRigRuntimeContext;
 struct FDNAIndexMapping;
@@ -14,19 +15,13 @@ struct FReferenceSkeleton;
 
 namespace UE::UAF
 {
-	/**
-	 * Shared DNA context resolved from a skeletal mesh.
-	 */
+	/** Snapshot a pool entry was built against. Weak so an idle entry cannot pin an evicted FRigLogic. */
 	struct FRigLogicDNAContext
 	{
-		/** Cached pointer to the shared RigLogic runtime context. */
-		TSharedPtr<FSharedRigRuntimeContext> RigRuntimeContext;
+		TWeakPtr<FSharedRigRuntimeContext> RigRuntimeContext;
 
-		/** Cached pointer to the DNA index mapping. */
+		/** Mapping for (this mesh, this snapshot). Owned by the snapshot's own cache; small. */
 		TSharedPtr<FDNAIndexMapping> DNAIndexMapping;
-
-		/** Resolves DNA from a skeletal mesh. Returns false if not available. */
-		bool InitFromSkeletalMesh(const USkeletalMesh* SkeletalMesh);
 	};
 
 	/** Maps a RigLogic joint index to a bone index in a pose (value bundle's bone transform map). */
@@ -63,6 +58,15 @@ namespace UE::UAF
 		/** Shared DNA context (rig runtime context + index mapping + LOD count). */
 		FRigLogicDNAContext DNAContext;
 
+		// Mappings carry attribute indices for one named set's layout; reuse only for that layout.
+		const FNamedSetSchema* MappingNamedSet = nullptr;
+		TWeakObjectPtr<const UUAFAttributeSchema> MappingAttributeSchema;
+
+		bool HasCompatibleSchema(const FNamedSetSchema& NamedSet) const
+		{
+			return MappingNamedSet == &NamedSet && MappingAttributeSchema.IsValid() && MappingAttributeSchema.Get() == NamedSet.GetAttributeSchema().Get();
+		}
+
 		/** Per-LOD bone mappings: RigLogic joint -> pose via FAttributeSetIndex. */
 		TArray<TArray<FRigLogicBoneMapping>> BoneMappingsPerLOD;
 
@@ -78,11 +82,8 @@ namespace UE::UAF
 		TArray<FCachedCurveIndexMap> MorphTargetCurveIndexMapPerLOD;
 		TArray<FCachedCurveIndexMap> MaskMultiplierCurveIndexMapPerLOD;
 
-		/**
-		 * Initialize from a skeletal mesh and an attribute named set.
-		 * The named set provides the FTypedSetSchema used for bone name -> FAttributeSetIndex lookups.
-		 */
-		void Init(const USkeletalMesh* SkeletalMesh, const FNamedSetSchema& NamedSet);
+		/** Built once per (mesh, snapshot) by the pool; immutable afterwards. */
+		void Init(const USkeletalMesh* SkeletalMesh, const FNamedSetSchema& NamedSet, const TSharedRef<FSharedRigRuntimeContext>& Context);
 
 	private:
 		void InitBoneMappings(const FReferenceSkeleton& RefSkeleton, const FTypedSetSchema& BoneTypedSet);
@@ -117,10 +118,9 @@ namespace UE::UAF
 	// New code should use FRigLogicInstanceData (below) which works with the new AnimNode/AnimOp attribute system.
 	struct FRigLogicInstanceData_DEPRECATED
 	{
-		/** Cached pointer to the shared RigLogic runtime context originally owned by UDNAAsset. */
-		TSharedPtr<FSharedRigRuntimeContext> CachedRigRuntimeContext;
+		/** Weak so an idle pooled entry cannot pin an evicted FRigLogic; the task pins it per Execute. */
+		TWeakPtr<FSharedRigRuntimeContext> CachedRigRuntimeContext;
 
-		/** Cached pointer to the DNA index mapping which is originally owned by UDNAAsset. */
 		TSharedPtr<FDNAIndexMapping> CachedDNAIndexMapping;
 
 		/** Bone index mapping from a RigLogic joint index to the reference skeleton bone index, one per LOD level. */

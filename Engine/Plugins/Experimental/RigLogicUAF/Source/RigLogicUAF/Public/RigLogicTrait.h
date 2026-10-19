@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 
 #include "RigInstance.h"
+#include "RigResidency.h"
 #include "TraitCore/Trait.h"
 #include "TraitInterfaces/IContinuousBlend.h"
 #include "TraitInterfaces/IEvaluate.h"
@@ -12,6 +13,8 @@
 #include "TraitInterfaces/IUpdate.h"
 
 #include "RigLogicTrait.generated.h"
+
+struct FSharedRigRuntimeContext;
 
 USTRUCT(meta = (DisplayName = "RigLogic"))
 struct FUAFRigLogicTraitSharedData : public FAnimNextTraitSharedData
@@ -56,8 +59,11 @@ namespace UE::UAF
 			/** Input node from which we receive the input pose as well as the facial expression curves. */
 			FTraitPtr Input;
 
-			/** Actually cloned RigLogic instance owned by this class. */
+			// Declaration order matters (members destroy in reverse): RigInstance holds a raw FRigLogic*
+			// into BoundRigRuntimeContext, and the claim must release while the snapshot is still pinned.
+			TSharedPtr<FSharedRigRuntimeContext> BoundRigRuntimeContext;
 			TUniquePtr<FRigInstance> RigInstance;
+			FRigResidencyClaim ResidencyClaim;
 		};
 
 		// IEvaluate impl

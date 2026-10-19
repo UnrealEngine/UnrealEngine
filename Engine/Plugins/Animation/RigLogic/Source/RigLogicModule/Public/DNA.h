@@ -14,6 +14,7 @@
 
 #include "DNACommon.h"
 #include "RigLogic.h"
+#include "RigRuntimeResidency.h"
 
 #include "DNA.generated.h"
 
@@ -52,6 +53,8 @@ public:
 	TObjectPtr<class UAssetImportData> AssetImportData;
 #endif
 
+	/** The asset's reader. For a deferred cooked asset this is the resident snapshot's reader, or
+	  * null while the rig is evicted. */
 	UE_API TSharedPtr<IDNAReader> GetDNAReader();
 
 	UPROPERTY(EditAnywhere, Category = "DNA")
@@ -71,6 +74,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = RuntimeSettings)
 	bool bUseOptimizedCooking = true;
 
+	/** If true, cooked packages do not load the RigLogic dump into RAM (FByteBulkData, not inline)
+	  * and skip FRigLogic construction until requested through GetResidency(). Recook required.
+	  * Default false: eager load (inline dump + CreateFromArchive on package load).
+	  * Only meaningful with bUseOptimizedCooking.
+	 **/
+	UPROPERTY(EditAnywhere, Category = RuntimeSettings)
+	bool bDeferRuntimeUntilRequested = false;
+
 	/** Collection of runtime metadata related to a specific character.
 	  * The value field is a FString and requires casting for a derived types.
 	 **/
@@ -89,7 +100,10 @@ public:
 	UE_API bool Init(const FString& Filename);
 	UE_API bool Init(const FString& Filename, const FDNAConfig& InDNAConfig);
 	UE_API void Serialize(FArchive& Ar) override;
+	UE_API void BeginDestroy() override;
+	UE_API bool IsReadyForFinishDestroy() override;
 	UE_API void PreSave(FObjectPreSaveContext SaveContext);
+	UE_API void PostSaveRoot(FObjectPostSaveRootContext SaveContext) override;
 	UE_API void PostLoad() override;
 
 	/** Alias or Copy DNA Reader and optionally reinitialize RigLogic with the new DNA data.
@@ -105,21 +119,15 @@ public:
 							 EDNACopyPolicy CopyPolicy = EDNACopyPolicy::Copy,
 							 ERigLogicInitPolicy InitPolicy = ERigLogicInitPolicy::Initialize);
 
-	/** Initialize this object for use at runtime from another instance that has already been
-	  * initialized. 
-	  * 
-	  * Overwrites all member variables. Only data needed for runtime evaluation will be copied.
-	  * 
-	  * Performs a shallow copy, so the runtime data is shared between the two instances and the
-	  * memory cost of the copied UDNA is very low.
-	  *
-	  * Note that the reference to the shared runtime data will be dropped if the source DNA is
-	  * modified, so the two instances are effectively independent and can safely be modified or
-	  * deleted without affecting the other.
-	 **/
+	/** Shallow runtime copy sharing Other's rig. Not supported on a deferred-residency source. */
 	UE_API void InitializeForRuntimeFrom(UDNA* Other);
+
 	UE_API TSharedPtr<FSharedRigRuntimeContext> GetRigRuntimeContext();
 	UE_API TSharedPtr<FDNAIndexMapping> GetDNAIndexMapping(const USkeleton* Skeleton, const USkeletalMesh* SkeletalMesh);
+
+	/** Runtime residency of the rig: evaluators request / release demand here. */
+	UE_API FRigRuntimeResidency& GetResidency();
+
 	/**
 	 * Fallback for users who have not updated to the new conversion workflow.
 	 * Converts DNA reader data back to its original source space (Maya coordinate space)
@@ -135,34 +143,7 @@ private:
 	void InitializeRigRuntimeContext(TSharedPtr<IDNAReader> ReaderForRigLogic);
 
 private:
-	struct FSkeletalMeshSkeletonToDNAIndexMappingKey
-	{
-		TWeakObjectPtr<const USkeletalMesh> SkeletalMesh;
-		TWeakObjectPtr<const USkeleton> Skeleton;
-
-		bool operator==(const FSkeletalMeshSkeletonToDNAIndexMappingKey& Other) const
-		{
-			return (SkeletalMesh == Other.SkeletalMesh) && (Skeleton == Other.Skeleton);
-		}
-		bool operator!=(const FSkeletalMeshSkeletonToDNAIndexMappingKey& Other) const
-		{
-			return !(*this == Other);
-		}
-		friend uint32 GetTypeHash(const FSkeletalMeshSkeletonToDNAIndexMappingKey& Instance)
-		{
-			return HashCombine(GetTypeHash(Instance.SkeletalMesh), GetTypeHash(Instance.Skeleton));
-		}
-	};
-
-private:
-	// Synchronize DNA updates
 	FTransactionallySafeRWLock DNAUpdateLock;
-
-	// Synchronize Rig Runtime Context updates
-	FTransactionallySafeRWLock RigRuntimeContextUpdateLock;
-
-	// Synchronize DNA Index Mapping updates
-	FTransactionallySafeRWLock DNAIndexMappingUpdateLock;
 
 	// Keep ref-count to shared memory resource alive in case the DNA asset is GCed during engine shutdown
 	TSharedPtr<rl4::MemoryResource> MemoryResource;
@@ -172,17 +153,9 @@ private:
 	**/
 	TSharedPtr<IDNAReader> DNAReader;
 
-	/** Runtime data necessary for rig computations that is shared between
-	  * multiple rig instances based on the same DNA.
-	**/
-	TSharedPtr<FSharedRigRuntimeContext> RigRuntimeContext;
-
-	/** Container for Skeleton <-> DNAAsset index mappings
-	  * The mapping object owners will be the SkeletalMeshes, and periodic cleanups will
-	  * ensure that dead objects are deleted from the map.
-	 **/
-	TMap<FSkeletalMeshSkeletonToDNAIndexMappingKey, TSharedPtr<FDNAIndexMapping>> DNAIndexMappingContainer;
-
+	/** Owns the runtime snapshot (FSharedRigRuntimeContext), the cooked payloads and their
+	  * residency. See RigRuntimeResidency.h. */
+	FRigRuntimeResidency Residency;
 };
 
 #undef UE_API

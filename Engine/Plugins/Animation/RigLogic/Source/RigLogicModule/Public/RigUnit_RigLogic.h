@@ -6,6 +6,7 @@
 #include "RigLogic.h"
 
 #include "DNAAsset.h"
+#include "RigResidency.h"
 #include "Materials/Material.h"
 #include "Units/RigUnit.h"
 
@@ -67,6 +68,7 @@ struct FRigUnit_RigLogic_Data
 	UPROPERTY(transient)
 	TWeakObjectPtr<USkeletalMeshComponent> SkelMeshComponent;
 
+	// Declaration order matters: RigInstance holds a raw FRigLogic* into LocalRigRuntimeContext.
 	TSharedPtr<FSharedRigRuntimeContext> LocalRigRuntimeContext;
 
 	/** RigInstance is a thin class, containing only character instance specific data
@@ -74,6 +76,8 @@ struct FRigUnit_RigLogic_Data
 	  * to each instance of a rig.
 	**/
 	TUniquePtr<FRigInstance> RigInstance;
+
+	FRigResidencyClaim ResidencyClaim;
 
 	/** Mapping RL indices to UE indices
 	  * Note: we use int32 instead of uint32 to allow storing INDEX_NONE for missing elements
@@ -119,6 +123,8 @@ struct FRigUnit_RigLogic_Data
 	static const uint8 MAX_ATTRS_PER_JOINT;
 
 	bool IsRigLogicInitialized();
+
+	void ReleaseRuntime();
 	void InitializeRigLogic(const URigHierarchy* InHierarchy, TSharedPtr<FSharedRigRuntimeContext> NewContext);
 
 	/** Makes a map of input curve indices from DNA file to the control rig curves **/
@@ -157,6 +163,7 @@ struct FRigUnit_RigLogic: public FRigUnitMutable
 	FRigUnit_RigLogic()
 		: Data()
 		, bIsInitialized(false)
+		, LODThreshold(INDEX_NONE)
 	{}
 
 public:
@@ -170,9 +177,6 @@ public:
 	virtual void Execute() override;
 
 private:
-	static TSharedPtr<FSharedRigRuntimeContext> GetSharedRigRuntimeContext(USkeletalMesh* SkelMesh);
-
-private:
 	// internal work data for the unit
 	UPROPERTY(transient)
 	FRigUnit_RigLogic_Data Data;
@@ -180,4 +184,8 @@ private:
 	// flag to determine if the node has been initialized
 	UPROPERTY(transient)
 	bool bIsInitialized;
+
+	/** Max mesh LOD at which RigLogic is requested. INDEX_NONE = always. Fortnite faces typically 1. */
+	UPROPERTY(meta = (Input))
+	int32 LODThreshold;
 };

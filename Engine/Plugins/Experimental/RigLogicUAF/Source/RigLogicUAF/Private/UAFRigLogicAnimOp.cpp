@@ -2,8 +2,13 @@
 
 #include "UAFRigLogicAnimOp.h"
 
+#include "DNA.h"
+#include "DNAAsset.h"
+#include "DNAAssetUserData.h"
+#include "Engine/SkeletalMesh.h"
 #include "RigLogicInstanceDataPool.h"
 #include "RigLogicUAF.h"
+#include "RigResidency.h"
 
 #include "DNAIndexMapping.h"
 #include "RigLogic.h"
@@ -251,31 +256,46 @@ FUAFRigLogicAnimOp::FUAFRigLogicAnimOp()
 	InitializeAs<FUAFRigLogicAnimOp>();
 }
 
-bool FUAFRigLogicAnimOp::InitFromPool(const UE::UAF::FUAFAnimOpValueEvaluator& Evaluator)
+void FUAFRigLogicAnimOp::ReleaseRuntimeBinding()
+{
+	// RigInstance holds a raw FRigLogic* into the snapshot; destroy it first.
+	RigInstance.Reset();
+	InstanceData.Reset();
+	BoundRigRuntimeContext.Reset();
+	BoundMesh.Reset();
+}
+
+bool FUAFRigLogicAnimOp::BindToSnapshot(const UE::UAF::FUAFAnimOpValueEvaluator& Evaluator, const TSharedRef<FSharedRigRuntimeContext>& Context)
 {
 	using namespace UE::UAF;
 
-	const FUAFAnimOpValueEvaluationContext& EvalContext = Evaluator.GetActiveEvaluationContext();
-	const USkeletalMesh* SkeletalMesh = EvalContext.GetSkeletalMesh();
+	const USkeletalMesh* SkeletalMesh = Evaluator.GetActiveEvaluationContext().GetSkeletalMesh();
 	if (!SkeletalMesh)
 	{
+		ReleaseRuntimeBinding();
 		return false;
 	}
 
+	// Pool entries are per (mesh, snapshot): a mesh swap must rebind even on the same snapshot.
 	const FNamedSetSchema& NamedSet = Evaluator.GetActiveNamedSet();
-
-	// Request pooled instance data (contains DNA context and per-LOD bone/driver mappings).
-	FRigLogicModule& Module = FModuleManager::GetModuleChecked<FRigLogicModule>("RigLogicUAF");
-	InstanceData = Module.DataPool.RequestData(SkeletalMesh, NamedSet);
-	if (!InstanceData || !InstanceData->DNAContext.RigRuntimeContext.IsValid())
+	if (BoundRigRuntimeContext == Context && BoundMesh.Get() == SkeletalMesh && InstanceData.IsValid() && RigInstance.IsValid() && InstanceData->HasCompatibleSchema(NamedSet))
 	{
+		return true;
+	}
+
+	FRigLogicModule& Module = FModuleManager::GetModuleChecked<FRigLogicModule>("RigLogicUAF");
+	InstanceData = Module.DataPool.RequestData(SkeletalMesh, NamedSet, Context);
+	if (!InstanceData.IsValid()
+		|| !InstanceData->DNAContext.DNAIndexMapping.IsValid()
+		|| InstanceData->DNAContext.RigRuntimeContext.Pin() != Context)
+	{
+		ReleaseRuntimeBinding();
 		return false;
 	}
 
-	// Create the RigInstance (one per AnimOp, not pooled).
-	RigInstance = MakeShareable(new FRigInstance(InstanceData->DNAContext.RigRuntimeContext->RigLogic.Get()));
-
-	bInitialized = true;
+	RigInstance = MakeShareable(new FRigInstance(Context->RigLogic.Get()));
+	BoundRigRuntimeContext = Context;
+	BoundMesh = SkeletalMesh;
 	return true;
 }
 
@@ -283,31 +303,89 @@ void FUAFRigLogicAnimOp::EvaluateValues(UE::UAF::FUAFAnimOpValueEvaluator& Evalu
 {
 	using namespace UE::UAF;
 
-	// Skip evaluation if we're beyond the LOD threshold.
-	if (LODThreshold != INDEX_NONE && Evaluator.GetCurrentLOD() > LODThreshold)
-	{
-		return;
-	}
+	const int32 MeshLOD = Evaluator.GetCurrentLOD();
+	const bool bWantsRig = (LODThreshold == INDEX_NONE) || (MeshLOD <= LODThreshold);
 
-	// Lazy-init: Request pooled instance data on first evaluation.
-	if (!bInitialized)
+	UDNA* DNA = nullptr;
+	UDNAAsset* LegacyDNAAsset = nullptr;
+	const USkeletalMesh* SkeletalMesh = Evaluator.GetActiveEvaluationContext().GetSkeletalMesh();
+	if (SkeletalMesh)
 	{
-		if (!InitFromPool(Evaluator))
+		// GetAssetUserDataOfClass is non-const on IInterface_AssetUserData.
+		USkeletalMesh* MutableMesh = const_cast<USkeletalMesh*>(SkeletalMesh);
+		if (UDNAAssetUserData* DNAUserData = Cast<UDNAAssetUserData>(MutableMesh->GetAssetUserDataOfClass(UDNAAssetUserData::StaticClass())))
 		{
-			return;
+			DNA = DNAUserData->DNAAsset;
+		}
+		else
+		{
+			LegacyDNAAsset = Cast<UDNAAsset>(MutableMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass()));
 		}
 	}
 
-	const FRigLogicDNAContext& DNAContext = InstanceData->DNAContext;
-	const FSharedRigRuntimeContext* RigRuntimeContext = DNAContext.RigRuntimeContext.Get();
-	const FDNAIndexMapping* DNAIndexMapping = DNAContext.DNAIndexMapping.Get();
-	if (!RigRuntimeContext || !DNAIndexMapping)
+	if (DNA == nullptr && LegacyDNAAsset == nullptr)
+	{
+		ResidencyClaim.Reset();
+		ReleaseRuntimeBinding();
+		return;
+	}
+
+	if (!bWantsRig)
+	{
+		// Keep the binding across LOD flapping; drop it if the mesh changed or an evictable asset evicted.
+		ResidencyClaim.Reset();
+		if (BoundRigRuntimeContext.IsValid())
+		{
+			if (BoundMesh.Get() != SkeletalMesh)
+			{
+				ReleaseRuntimeBinding();
+			}
+			else if (DNA && DNA->GetResidency().IsEvictable())
+			{
+				DNA->GetResidency().EvictIfDue();
+				if (DNA->GetRigRuntimeContext() != BoundRigRuntimeContext)
+				{
+					ReleaseRuntimeBinding();
+				}
+			}
+		}
+		return;
+	}
+
+	// Everything below reads from Pinned, never from the pool entry, so a concurrent republish
+	// cannot pair this RigInstance with a different FRigLogic.
+	TSharedPtr<FSharedRigRuntimeContext> Pinned;
+	if (DNA)
+	{
+		// Request before reading: on a deferred asset the first read is always null.
+		ResidencyClaim.Update(DNA);
+		Pinned = DNA->GetRigRuntimeContext();
+		if (!Pinned.IsValid() && DNA->GetResidency().GetState() != ERigResidencyState::Loading)
+		{
+			ResidencyClaim.Revalidate();
+		}
+	}
+	else
+	{
+		ResidencyClaim.Reset();
+		Pinned = LegacyDNAAsset->GetRigRuntimeContext();
+	}
+
+	if (!Pinned.IsValid())
+	{
+		ReleaseRuntimeBinding();
+		return;
+	}
+
+	if (!BindToSnapshot(Evaluator, Pinned.ToSharedRef()))
 	{
 		return;
 	}
 
+	const FSharedRigRuntimeContext* RigRuntimeContext = Pinned.Get();
+	const FDNAIndexMapping* DNAIndexMapping = InstanceData->DNAContext.DNAIndexMapping.Get();
 	const FRigLogic* RigLogic = RigRuntimeContext->RigLogic.Get();
-	if (!RigLogic)
+	if (!DNAIndexMapping || !RigLogic)
 	{
 		return;
 	}
@@ -331,7 +409,7 @@ void FUAFRigLogicAnimOp::EvaluateValues(UE::UAF::FUAFAnimOpValueEvaluator& Evalu
 	}
 
 	FRigInstance* CurrentRigInstance = RigInstance.Get();
-	const int32 LODLevel = FMath::Clamp(Evaluator.GetCurrentLOD(), 0, (int32)DNAContext.RigRuntimeContext->VariableJointIndicesPerLOD.Num() - 1);
+	const int32 LODLevel = FMath::Clamp(Evaluator.GetCurrentLOD(), 0, (int32)RigRuntimeContext->VariableJointIndicesPerLOD.Num() - 1);
 	const TArrayView<const float> NeutralJointValues = RigLogic->GetNeutralJointValues();
 
 	// 1. Feed input curves and joint rotations to RigLogic.

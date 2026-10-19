@@ -14,58 +14,21 @@
 
 namespace UE::UAF
 {
-	bool FRigLogicDNAContext::InitFromSkeletalMesh(const USkeletalMesh* InSkeletalMesh)
+	void FRigLogicInstanceData::Init(const USkeletalMesh* InSkeletalMesh, const FNamedSetSchema& NamedSet, const TSharedRef<FSharedRigRuntimeContext>& Context)
 	{
 		LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 
-		if (!InSkeletalMesh)
-		{
-			return false;
-		}
+		DNAContext.RigRuntimeContext = Context;
+		MappingNamedSet = &NamedSet;
+		MappingAttributeSchema = NamedSet.GetAttributeSchema().Get();
 
-		// const_cast required because GetAssetUserDataOfClass/GetDNAIndexMapping are non-const
-		USkeletalMesh* MutableMesh = const_cast<USkeletalMesh*>(InSkeletalMesh);
-
-		const USkeleton* Skeleton = MutableMesh->GetSkeleton();
-		if (!Skeleton)
-		{
-			return false;
-		}
-
-		// Resolve DNA: try the new UDNAAssetUserData first, then fall back to the legacy UDNAAsset
-		if (UDNAAssetUserData* DNAUserData = Cast<UDNAAssetUserData>(
-				MutableMesh->GetAssetUserDataOfClass(UDNAAssetUserData::StaticClass())))
-		{
-			if (UDNA* DNA = DNAUserData->DNAAsset)
-			{
-				RigRuntimeContext = DNA->GetRigRuntimeContext();
-				DNAIndexMapping = DNA->GetDNAIndexMapping(Skeleton, MutableMesh);
-			}
-		}
-		else if (UDNAAsset* DNAAsset = Cast<UDNAAsset>(
-				MutableMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass())))
-		{
-			RigRuntimeContext = DNAAsset->GetRigRuntimeContext();
-			DNAIndexMapping = DNAAsset->GetDNAIndexMapping(Skeleton, MutableMesh);
-		}
-
-		if (!RigRuntimeContext.IsValid() || !DNAIndexMapping.IsValid())
-		{
-			return false;
-		}
-		return true;
-	}
-
-	void FRigLogicInstanceData::Init(const USkeletalMesh* InSkeletalMesh, const FNamedSetSchema& NamedSet)
-	{
-		LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
-
-		if (!InSkeletalMesh)
+		if (!InSkeletalMesh || !InSkeletalMesh->GetSkeleton())
 		{
 			return;
 		}
 
-		if (!DNAContext.InitFromSkeletalMesh(InSkeletalMesh))
+		DNAContext.DNAIndexMapping = Context->GetOrCreateIndexMapping(InSkeletalMesh->GetSkeleton(), InSkeletalMesh);
+		if (!DNAContext.DNAIndexMapping.IsValid())
 		{
 			return;
 		}
@@ -93,10 +56,16 @@ namespace UE::UAF
 	{
 		LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 
-		const uint32 NumLODs = DNAContext.RigRuntimeContext->VariableJointIndicesPerLOD.Num();
-		const FSharedRigRuntimeContext* RigRuntimeContext = DNAContext.RigRuntimeContext.Get();
+		const TSharedPtr<FSharedRigRuntimeContext> Pinned = DNAContext.RigRuntimeContext.Pin();
+		const FSharedRigRuntimeContext* RigRuntimeContext = Pinned.Get();
 		const FDNAIndexMapping* IndexMapping = DNAContext.DNAIndexMapping.Get();
+		if (!RigRuntimeContext || !IndexMapping)
+		{
+			return;
+		}
+		const uint32 NumLODs = RigRuntimeContext->VariableJointIndicesPerLOD.Num();
 
+		BoneMappingsPerLOD.Reset();
 		BoneMappingsPerLOD.SetNum(NumLODs);
 
 		for (uint32 LODLevel = 0; LODLevel < NumLODs; ++LODLevel)
@@ -136,10 +105,16 @@ namespace UE::UAF
 	{
 		LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 
-		const uint32 NumLODs = DNAContext.RigRuntimeContext->VariableJointIndicesPerLOD.Num();
+		const TSharedPtr<FSharedRigRuntimeContext> Pinned = DNAContext.RigRuntimeContext.Pin();
 		const FDNAIndexMapping* IndexMapping = DNAContext.DNAIndexMapping.Get();
+		if (!Pinned.IsValid() || !IndexMapping)
+		{
+			return;
+		}
+		const uint32 NumLODs = Pinned->VariableJointIndicesPerLOD.Num();
 
-
+		SparseDriverMappingsPerLOD.Reset();
+		DenseDriverMappingsPerLOD.Reset();
 		SparseDriverMappingsPerLOD.SetNum(NumLODs);
 		DenseDriverMappingsPerLOD.SetNum(NumLODs);
 
@@ -218,7 +193,12 @@ namespace UE::UAF
 		MLMaskCurveIndexMap = BuildCurveIndexMap(IndexMapping->MLMaskCurves, FloatTypedSet);
 
 		// Morph targets and mask multipliers are per-LOD.
-		const uint32 NumLODs = DNAContext.RigRuntimeContext->VariableJointIndicesPerLOD.Num();
+		const TSharedPtr<FSharedRigRuntimeContext> Pinned = DNAContext.RigRuntimeContext.Pin();
+		if (!Pinned.IsValid())
+		{
+			return;
+		}
+		const uint32 NumLODs = Pinned->VariableJointIndicesPerLOD.Num();
 		MorphTargetCurveIndexMapPerLOD.SetNum(NumLODs);
 		MaskMultiplierCurveIndexMapPerLOD.SetNum(NumLODs);
 
@@ -239,54 +219,62 @@ namespace UE::UAF
 	{
 		LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 
+		// Runs on every recycle now, so these are Verbose rather than per-frame Errors.
 		if (!ReferencePose)
 		{
-			UE_LOGF(LogRigLogicUAF, Error, "Reference pose invalid.");
+			UE_LOGF(LogRigLogicUAF, Verbose, "Reference pose invalid.");
 			return;
 		}
 
 		USkeletalMesh* SkeletalMesh = const_cast<USkeletalMesh*>(ReferencePose->SkeletalMesh.Get());
 		if (!SkeletalMesh)
 		{
-			UE_LOGF(LogRigLogicUAF, Error, "No skeletal mesh assigned to reference pose.");
+			UE_LOGF(LogRigLogicUAF, Verbose, "No skeletal mesh assigned to reference pose.");
 			return;
 		}
 
 		const USkeleton* Skeleton = SkeletalMesh->GetSkeleton();
 		if (!Skeleton)
 		{
-			UE_LOGF(LogRigLogicUAF, Error, "No skeleton assigned to the skeletal mesh.");
+			UE_LOGF(LogRigLogicUAF, Verbose, "No skeleton assigned to the skeletal mesh.");
 			return;
 		}
 
-		// Resolve DNA: try the new UDNAAssetUserData first, then fall back to the legacy UDNAAsset
 		TSharedPtr<FSharedRigRuntimeContext> SharedRigRuntimeContext;
 		if (UDNAAssetUserData* DNAUserData = Cast<UDNAAssetUserData>(SkeletalMesh->GetAssetUserDataOfClass(UDNAAssetUserData::StaticClass())))
 		{
 			if (UDNA* DNA = DNAUserData->DNAAsset)
 			{
 				SharedRigRuntimeContext = DNA->GetRigRuntimeContext();
-				CachedDNAIndexMapping = DNA->GetDNAIndexMapping(Skeleton, SkeletalMesh);
 			}
 		}
 		else if (UDNAAsset* DNAAsset = Cast<UDNAAsset>(SkeletalMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass())))
 		{
 			SharedRigRuntimeContext = DNAAsset->GetRigRuntimeContext();
-			CachedDNAIndexMapping = DNAAsset->GetDNAIndexMapping(Skeleton, SkeletalMesh);
 		}
 
-		if (!SharedRigRuntimeContext.IsValid())
+		// Mapping comes from the snapshot itself so the two can never be from different publishes.
+		TSharedPtr<FDNAIndexMapping> NewDNAIndexMapping;
+		if (SharedRigRuntimeContext.IsValid())
 		{
-			UE_LOGF(LogRigLogicUAF, Warning, "No DNA asset assigned to the skeletal mesh.");
+			NewDNAIndexMapping = SharedRigRuntimeContext->GetOrCreateIndexMapping(Skeleton, SkeletalMesh);
+		}
+		if (!NewDNAIndexMapping.IsValid())
+		{
+			CachedRigRuntimeContext.Reset();
+			CachedDNAIndexMapping.Reset();
+			NumLODs = 0;
 			return;
 		}
 
-		if (CachedRigRuntimeContext != SharedRigRuntimeContext)
+		if (CachedRigRuntimeContext.Pin() == SharedRigRuntimeContext && CachedDNAIndexMapping == NewDNAIndexMapping && NumLODs > 0)
 		{
-			CachedRigRuntimeContext = SharedRigRuntimeContext;
+			return;
 		}
 
-		NumLODs = CachedRigRuntimeContext->VariableJointIndicesPerLOD.Num();
+		CachedRigRuntimeContext = SharedRigRuntimeContext;
+		CachedDNAIndexMapping = NewDNAIndexMapping;
+		NumLODs = SharedRigRuntimeContext->VariableJointIndicesPerLOD.Num();
 
 		InitBoneIndexMapping(ReferencePose);
 		InitSparseAndDenseDriverJointMapping(ReferencePose);
@@ -301,9 +289,15 @@ namespace UE::UAF
 
 		const TArrayView<const FBoneIndexType> MeshToPoseBoneIndexMap = ReferencePose->GetMeshBoneIndexToLODBoneIndexMap(); // mesh -> pose
 
+		const TSharedPtr<FSharedRigRuntimeContext> Pinned = CachedRigRuntimeContext.Pin();
+		if (!Pinned.IsValid())
+		{
+			return;
+		}
+
 		for (uint32 LODLevel = 0; LODLevel < NumLODs; ++LODLevel)
 		{
-			const TArray<uint16>& VariableJointIndices = CachedRigRuntimeContext->VariableJointIndicesPerLOD[LODLevel].Values;
+			const TArray<uint16>& VariableJointIndices = Pinned->VariableJointIndicesPerLOD[LODLevel].Values;
 			RigLogicToSkeletonBoneIndexMappingPerLOD[LODLevel].Reserve(VariableJointIndices.Num());
 
 			for (const uint16 RigLogicJointIndex : VariableJointIndices)

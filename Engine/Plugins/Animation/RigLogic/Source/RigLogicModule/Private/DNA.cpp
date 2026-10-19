@@ -5,6 +5,7 @@
 
 #include "ArchiveMemoryStream.h"
 #include "DNAAssetCustomVersion.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "DNAReaderAdapter.h"
 #include "DNAIndexMapping.h"
 #include "DNAUtils.h"
@@ -27,7 +28,7 @@
 #endif
 #include "Engine/AssetUserData.h"
 #include "Serialization/BufferArchive.h"
-#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 #include "UObject/Package.h"
@@ -206,22 +207,43 @@ static ERigLogicFloatingPointType ResolveFloatingPointTypeForPlatform(ERigLogicF
 }
 #endif // WITH_EDITOR
 
-UDNA::UDNA() : MemoryResource(FMemoryResource::SharedInstance()), RigRuntimeContext(nullptr)
+UDNA::UDNA() : MemoryResource(FMemoryResource::SharedInstance())
 {
+	Residency.SetOwner(this);
 }
 
 UDNA::~UDNA() = default;
 
+void UDNA::BeginDestroy()
+{
+	Residency.BeginShutdown();
+	Super::BeginDestroy();
+}
+
+bool UDNA::IsReadyForFinishDestroy()
+{
+	// A restore worker may still be reading our bulks; GC revisits rather than blocking on it.
+	return Residency.HasWorkerFinished() && Super::IsReadyForFinishDestroy();
+}
+
 TSharedPtr<IDNAReader> UDNA::GetDNAReader()
 {
-	UE::TReadScopeLock DNAScopeLock(DNAUpdateLock);
-	return DNAReader;
+	{
+		UE::TReadScopeLock DNAScopeLock(DNAUpdateLock);
+		if (DNAReader.IsValid())
+		{
+			return DNAReader;
+		}
+	}
+	// Deferred cooked asset: the reader lives on the snapshot and is null while evicted.
+	TSharedPtr<FSharedRigRuntimeContext> Context = Residency.GetContext();
+	return Context.IsValid() ? Context->DNAReader : nullptr;
 }
 
 void UDNA::SetDNAReader(TSharedPtr<IDNAReader> SourceDNAReader, EDNACopyPolicy CopyPolicy, ERigLogicInitPolicy InitPolicy)
 {
-	// Hold DNAUpdateLock for the whole function so that DNAConfig and DNAReader are mutated
-	// atomically with respect to concurrent readers.
+	Residency.OnOwnerAcquiredDNA();
+
 	UE::TWriteScopeLock DNAScopeLock(DNAUpdateLock);
 
 	DNAConfig.CoordinateSystem = SourceDNAReader->GetCoordinateSystem();
@@ -239,11 +261,7 @@ void UDNA::SetDNAReader(TSharedPtr<IDNAReader> SourceDNAReader, EDNACopyPolicy C
 		DNAReader = SourceDNAReader;
 	}
 
-	// Defer invalidates the entire (RigRuntimeContext, DNAIndexMappingContainer) pair together.
-	// Skipping invalidation under Defer is safe because GetDNAIndexMapping sources its reader
-	// from RigRuntimeContext->DNAReader (not UDNA::DNAReader), so a stale-but-still-valid context
-	// stays paired with mappings built from the same underlying reader. The follow-up call
-	// (e.g. RestoreLegacyUEMHCCompatibility) will Invalidate+Initialize together.
+	// Under Defer the caller rebuilds the context itself (e.g. RestoreLegacyUEMHCCompatibility).
 	if (InitPolicy == ERigLogicInitPolicy::Initialize)
 	{
 		InvalidateRigRuntimeContext();
@@ -253,149 +271,73 @@ void UDNA::SetDNAReader(TSharedPtr<IDNAReader> SourceDNAReader, EDNACopyPolicy C
 
 void UDNA::InitializeForRuntimeFrom(UDNA* Other)
 {
-	UE::TWriteScopeLock DNAScopeLock(DNAUpdateLock);
-	UE::TWriteScopeLock ContextScopeLock(RigRuntimeContextUpdateLock);
-	UE::TWriteScopeLock MappingScopeLock(DNAIndexMappingUpdateLock);
+	// The copy shares Other's snapshot. A deferred source would be pinned by that shared pointer
+	// and never evict, so copies of deferred assets are unsupported.
+	ensureMsgf(!Other->Residency.IsEvictable(), TEXT("InitializeForRuntimeFrom is not supported on deferred-residency DNA %s"), *Other->GetPathName());
 
-	// Store a reference to the other asset's runtime context, using the accessor function to 
-	// ensure that the necessary lock is taken.
-	//
-	// The runtime context is immutable, i.e. not modified after initialization, so it's safe to
-	// share across UDNAs.
-	RigRuntimeContext = Other->GetRigRuntimeContext();
+	Residency.OnOwnerAcquiredDNA();
 
-	DNAConfig = Other->DNAConfig;
+	TSharedPtr<FSharedRigRuntimeContext> SharedContext = Other->GetRigRuntimeContext();
+	{
+		UE::TWriteScopeLock DNAScopeLock(DNAUpdateLock);
+		DNAConfig = Other->DNAConfig;
+		DNAReader = SharedContext.IsValid() ? SharedContext->DNAReader : nullptr;
+		bKeepDNAAfterInitialization = Other->bKeepDNAAfterInitialization;
+		bUseOptimizedCooking = Other->bUseOptimizedCooking;
+		bDeferRuntimeUntilRequested = Other->bDeferRuntimeUntilRequested;
+	}
+	Residency.SetContext(SharedContext);
 
-	// DNAReader is used at runtime by GetDNAIndexMapping, so it needs to be populated here.
-	//
-	// The reference is taken from RigRuntimeContext to ensure it's consistent with the runtime
-	// context, as the UDNA's DNAReader can be changed to point to a new one before the
-	// runtime context is updated.
-	//
-	// As with the runtime context itself, the DNAReader is immutable and safe to share.
-	// The source asset's context can be null if its FRigLogic failed to initialize; propagate
-	// the empty state instead of dereferencing.
-	DNAReader = RigRuntimeContext.IsValid() ? RigRuntimeContext->DNAReader : nullptr;
-
-	// Ensure bKeepDNAAfterInitialization reflects the current state of the DNAReader, i.e.
-	// if bKeepDNAAfterInitialization is true, DNAReader will contain DNA and vice versa.
-	bKeepDNAAfterInitialization = Other->bKeepDNAAfterInitialization;
-
-	bUseOptimizedCooking = Other->bUseOptimizedCooking;
-
-	// This map is populated on demand, so doesn't need to be copied.
-	DNAIndexMappingContainer.Empty(1);
-
-	// Clear any fields not needed at runtime to avoid any old data causing confusion
 #if WITH_EDITORONLY_DATA
 	AssetImportData = nullptr;
 #endif
 }
 
-
 void UDNA::InvalidateRigRuntimeContext()
 {
-	UE::TWriteScopeLock ContextScopeLock(RigRuntimeContextUpdateLock);
-	UE::TWriteScopeLock MappingScopeLock(DNAIndexMappingUpdateLock);
-	RigRuntimeContext = nullptr;
-	DNAIndexMappingContainer.Empty(1);
+	Residency.SetContext(nullptr);
 }
 
 void UDNA::InitializeRigRuntimeContext(TSharedPtr<IDNAReader> ReaderForRigLogic)
 {
 	LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 
-	if (ReaderForRigLogic.IsValid())
+	if (!ReaderForRigLogic.IsValid())
 	{
-		TSharedPtr<FRigLogic> RigLogic = FRigLogic::Create(ReaderForRigLogic.Get(), RigLogicConfiguration);
-		if (RigLogic.IsValid())
-		{
-			TSharedPtr<FSharedRigRuntimeContext> NewContext = MakeShared<FSharedRigRuntimeContext>(ReaderForRigLogic, RigLogic);
-			{
-				UE::TWriteScopeLock ContextScopeLock(RigRuntimeContextUpdateLock);
-				RigRuntimeContext = NewContext;
-			}
-		}
-#if !WITH_EDITOR
-		// In cooked builds (Optimized Cooking off) the stream still carries the full DNA. FRigLogic
-		// has copied what it needs above, so unload the reader's heavy payload to reclaim memory.
-		if (!bKeepDNAAfterInitialization)
-		{
-			ReaderForRigLogic->Unload(EDNADataLayer::Behavior);
-			ReaderForRigLogic->Unload(EDNADataLayer::Geometry);
-			ReaderForRigLogic->Unload(EDNADataLayer::MachineLearnedBehavior);
-			ReaderForRigLogic->Unload(EDNADataLayer::RBFBehavior);
-		}
-#endif  // !WITH_EDITOR
+		return;
 	}
+
+	TSharedPtr<FRigLogic> RigLogic = FRigLogic::Create(ReaderForRigLogic.Get(), RigLogicConfiguration);
+	if (RigLogic.IsValid())
+	{
+		Residency.SetContext(MakeShared<FSharedRigRuntimeContext>(ReaderForRigLogic, RigLogic));
+	}
+#if !WITH_EDITOR
+	if (!bKeepDNAAfterInitialization)
+	{
+		ReaderForRigLogic->Unload(EDNADataLayer::Behavior);
+		ReaderForRigLogic->Unload(EDNADataLayer::Geometry);
+		ReaderForRigLogic->Unload(EDNADataLayer::MachineLearnedBehavior);
+		ReaderForRigLogic->Unload(EDNADataLayer::RBFBehavior);
+	}
+#endif
 }
 
 TSharedPtr<FSharedRigRuntimeContext> UDNA::GetRigRuntimeContext()
 {
 	LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
-
-	UE::TReadScopeLock ContextScopeLock(RigRuntimeContextUpdateLock);
-	return RigRuntimeContext;
+	return Residency.GetContext();
 }
 
 TSharedPtr<FDNAIndexMapping> UDNA::GetDNAIndexMapping(const USkeleton* Skeleton, const USkeletalMesh* SkeletalMesh)
 {
-	LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
+	TSharedPtr<FSharedRigRuntimeContext> Context = GetRigRuntimeContext();
+	return Context.IsValid() ? Context->GetOrCreateIndexMapping(Skeleton, SkeletalMesh) : nullptr;
+}
 
-	UE::TReadScopeLock DNAScopeLock(DNAUpdateLock);
-
-	// Snapshot the runtime context's reader before acquiring DNAIndexMappingUpdateLock to keep
-	// the lock order (DNA -> Context -> Mapping) consistent with InitializeForRuntimeFrom and
-	// InvalidateRigRuntimeContext, avoiding a Mapping<->Context inversion.
-	TSharedPtr<IDNAReader> RuntimeReaderSnapshot;
-	{
-		UE::TReadScopeLock ContextScopeLock(RigRuntimeContextUpdateLock);
-		if (RigRuntimeContext.IsValid())
-		{
-			RuntimeReaderSnapshot = RigRuntimeContext->DNAReader;
-		}
-	}
-
-	UE::TWriteScopeLock MappingScopeLock(DNAIndexMappingUpdateLock);
-
-	// Find currently needed mapping and also clean stale objects along the way (requires only one iteration over the map)
-	TSharedPtr<FDNAIndexMapping> DNAIndexMapping;
-	for (auto Iterator = DNAIndexMappingContainer.CreateIterator(); Iterator; ++Iterator)
-	{
-		if ((Iterator->Key.SkeletalMesh.IsValid()) && (Iterator->Key.Skeleton.IsValid()))
-		{
-			if ((Iterator->Key.SkeletalMesh == SkeletalMesh) && (Iterator->Key.Skeleton == Skeleton))
-			{
-				DNAIndexMapping = Iterator->Value;
-			}
-		}
-		else
-		{
-			Iterator.RemoveCurrent();
-		}
-	}
-
-	// Check if currently needed mapping exists, and if not, create it now
-	const FGuid SkeletonGuid = Skeleton->GetGuid();
-	if (!DNAIndexMapping.IsValid() || (SkeletonGuid != DNAIndexMapping->SkeletonGuid))
-	{
-		// Use the runtime context's reader (snapshotted earlier) so any AnimNode that pairs
-		// (RigRuntimeContext, DNAIndexMapping) sees consistent buffer sizes. UDNA::DNAReader
-		// can transiently differ from RigRuntimeContext->DNAReader between SetDNAReader(Defer)
-		// and the follow-up Convert/Initialize. Falls back to UDNA::DNAReader when the context
-		// isn't built yet (e.g. before the first Initialize).
-		const IDNAReader* ReaderForMapping = RuntimeReaderSnapshot.IsValid() ? RuntimeReaderSnapshot.Get() : DNAReader.Get();
-		if (ReaderForMapping == nullptr)
-		{
-			return nullptr;
-		}
-
-		DNAIndexMapping = MakeShared<FDNAIndexMapping>();
-		DNAIndexMapping->Init(ReaderForMapping, Skeleton, SkeletalMesh);
-		DNAIndexMappingContainer.Add({ SkeletalMesh, Skeleton }, DNAIndexMapping);
-	}
-
-	return DNAIndexMapping;
+FRigRuntimeResidency& UDNA::GetResidency()
+{
+	return Residency;
 }
 
 void UDNA::RestoreLegacyUEMHCCompatibility()
@@ -405,6 +347,11 @@ void UDNA::RestoreLegacyUEMHCCompatibility()
 	// Hold DNAUpdateLock for the whole function so all DNAReader/DNAConfig reads and writes
 	// are consistent with respect to concurrent readers.
 	UE::TWriteScopeLock DNAScopeLock(DNAUpdateLock);
+
+	if (!DNAReader.IsValid())
+	{
+		return;
+	}
 
 	// Backwards-compatible with the legacy broken pipeline (UEMHC):
 	//   - DNAReader must end up in Source (Maya) space, wrapped in FLegacyDNAReader so geometry
@@ -557,11 +504,11 @@ bool UDNA::Init(const FString& DNAFilename, const FDNAConfig& InDNAConfig)
 	}
 
 #if WITH_EDITOR
-	// Snapshot dependent meshes before the rebuild. The container is cleared during reinitialisation.
 	TSet<TWeakObjectPtr<USkeletalMesh>> MeshesToRefresh;
+	if (TSharedPtr<FSharedRigRuntimeContext> Context = GetRigRuntimeContext())
 	{
-		UE::TReadScopeLock MappingScopeLock(DNAIndexMappingUpdateLock);
-		MeshesToRefresh = SnapshotMeshesUsingDNAIndexMapping(DNAIndexMappingContainer);
+		UE::TReadScopeLock MappingScopeLock(Context->MappingLock);
+		MeshesToRefresh = SnapshotMeshesUsingDNAIndexMapping(Context->IndexMappings);
 	}
 #endif
 
@@ -569,24 +516,19 @@ bool UDNA::Init(const FString& DNAFilename, const FDNAConfig& InDNAConfig)
 		UE::TWriteScopeLock DNAScopeLock(DNAUpdateLock);
 
 		DNAConfig = InDNAConfig;
-		DNAReader = LoadDNAFromBuffer(&TempFileBuffer, DNAConfig);
-		if (!DNAReader.IsValid())
+		TSharedPtr<IDNAReader> NewReader = LoadDNAFromBuffer(&TempFileBuffer, DNAConfig);
+		if (!NewReader.IsValid())
 		{
 			return false;
 		}
 
+		DNAReader = MoveTemp(NewReader);
+		Residency.OnOwnerAcquiredDNA();
 		InvalidateRigRuntimeContext();
 		InitializeRigRuntimeContext(DNAReader);
 	}
 
 #if WITH_EDITOR
-	// Drop the index mapping cache. Defends against any query that landed in the brief window between
-	// the unlock and now and re-populated stale-against-new-reader entries).
-	{
-		UE::TWriteScopeLock MappingScopeLock(DNAIndexMappingUpdateLock);
-		DNAIndexMappingContainer.Empty();
-	}
-
 	RefreshSkeletalMeshComponentsAnim(MeshesToRefresh);
 #endif
 
@@ -600,6 +542,7 @@ void UDNA::Serialize(FArchive& Ar)
 	Super::Serialize(Ar);
 
 	Ar.UsingCustomVersion(FDNAAssetCustomVersion::GUID);
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
 	// CDO has no DNA payload to (de)serialize.
 	if (HasAnyFlags(RF_ClassDefaultObject))
@@ -653,41 +596,41 @@ void UDNA::Serialize(FArchive& Ar)
 				Ar << IsValid;
 				if (IsValid)
 				{
-					FArchiveMemoryStream DNAStream(&Ar);
-					// IMPORTANT: do NOT pass UDNA::DNAConfig here. The bytes in the stream are
-					// MinRuntimeDNA, written from CookedDNA -- which was already LOD-filtered by
-					// the cook-target's MaxLOD/MinLOD. UDNA::DNAConfig still carries those same
-					// values (PreSave flattened them into Default), so applying them again would
-					// re-clamp against an already-clamped stream and produce a zero-LOD reader,
-					// breaking FDNAIndexMapping which relies on DNAReader->GetLODCount() to size
-					// MorphTargetCurvesPerLOD / MaskMultiplierCurvesPerLOD.
-					// A default FDNAConfig has MaxLOD=0 / MinLOD=-1 (load all LODs in the stream)
-					// and Preserve coordinate-transform policy, which is what we want here since
-					// the stream bytes are already in the cook-target's coordinate space.
-					const FDNAConfig PassThroughConfig;
-					DNAReader = LoadDNAFromStream(&DNAStream, PassThroughConfig);
-
-					// The cooked payload is the raw rl4 snapshot. restore() validates its own
-					// header (magic + version) before touching any structure, so stale or
-					// pre-header cooked data fails cleanly with a null result -- recooking the
-					// asset is the fix in every failure case.
-					TSharedPtr<FRigLogic> RigLogic = FRigLogic::CreateFromArchive(&Ar, RigLogicConfiguration);
-
-					if (RigLogic.IsValid())
+					if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::RigLogicStreamableRuntimeDump)
 					{
-						TSharedPtr<FSharedRigRuntimeContext> NewContext = MakeShared<FSharedRigRuntimeContext>(DNAReader, RigLogic);
+						Residency.SerializeBulks(Ar, this);
+						if (!Residency.OnCookedPackageLoaded(bDeferRuntimeUntilRequested, RigLogicConfiguration))
 						{
-							UE::TWriteScopeLock ContextScopeLock(RigRuntimeContextUpdateLock);
-							RigRuntimeContext = NewContext;
+							UE_LOGF(LogDNA, Error, "Failed to restore RigLogic dump in cooked DNA asset %ls (runtime RigLogicLib %u.%u); the asset must be recooked. Animation will be disabled.", *GetPathName(), RL_MAJOR_VERSION, RL_MINOR_VERSION);
+						}
+						else if (TSharedPtr<FSharedRigRuntimeContext> LoadedContext = Residency.GetContext())
+						{
+							DNAReader = LoadedContext->DNAReader;
 						}
 					}
 					else
 					{
-						UE_LOGF(LogDNA, Error, "Failed to restore RigLogic dump in cooked DNA asset %ls (runtime RigLogicLib %u.%u); the asset must be recooked. Animation will be disabled.", *GetPathName(), RL_MAJOR_VERSION, RL_MINOR_VERSION);
-						// Skip stale cooked asset data
-						if (Ar.GetLinker() == nullptr && Ar.Tell() < Ar.TotalSize())
+						// Legacy layout: MinRuntimeDNA inline, then the rl4 snapshot. Already LOD-filtered at
+						// cook, so no DNAConfig here.
 						{
-							Ar.Seek(Ar.TotalSize());
+							FArchiveMemoryStream DNAStream(&Ar);
+							DNAReader = LoadDNAFromStream(&DNAStream, FDNAConfig());
+						}
+
+						TSharedPtr<FRigLogic> RigLogic = FRigLogic::CreateFromArchive(&Ar, RigLogicConfiguration);
+
+						if (RigLogic.IsValid())
+						{
+							Residency.SetContext(MakeShared<FSharedRigRuntimeContext>(DNAReader, RigLogic));
+						}
+						else
+						{
+							UE_LOGF(LogDNA, Error, "Failed to restore RigLogic dump in cooked DNA asset %ls (runtime RigLogicLib %u.%u); the asset must be recooked. Animation will be disabled.", *GetPathName(), RL_MAJOR_VERSION, RL_MINOR_VERSION);
+							// Skip stale cooked asset data
+							if (Ar.GetLinker() == nullptr && Ar.Tell() < Ar.TotalSize())
+							{
+								Ar.Seek(Ar.TotalSize());
+							}
 						}
 					}
 				}
@@ -759,10 +702,11 @@ void UDNA::Serialize(FArchive& Ar)
 				// cook-target values so the cooked archive contains data matching the target
 				// -- including the Definition-layer entries written via WriteMinimumRuntimeDNAToStream,
 				// whose output is filtered by MaxLOD/MinLOD (joint, mesh, blend-shape names, etc.).
-				// RigRuntimeContext can legitimately be null here: InitializeRigRuntimeContext leaves it
+				// The context can legitimately be null here: InitializeRigRuntimeContext leaves it
 				// unset when FRigLogic creation from the DNA reader fails.
 				IDNAReader* SourceReader = DNAReader.Get();
-				TSharedPtr<FRigLogic> RigLogic = RigRuntimeContext.IsValid() ? RigRuntimeContext->RigLogic : nullptr;
+				TSharedPtr<FSharedRigRuntimeContext> HostContext = Residency.GetContext();
+				TSharedPtr<FRigLogic> RigLogic = HostContext.IsValid() ? HostContext->RigLogic : nullptr;
 				TSharedPtr<IDNAReader> CookedDNA;  // kept alive across the writes below when bNeedsRebuild
 
 #if WITH_EDITOR
@@ -832,11 +776,23 @@ void UDNA::Serialize(FArchive& Ar)
 				Ar << IsValid;
 				if (IsValid)
 				{
-					FArchiveMemoryStream DNAStream(&Ar);
-					DNA_Helpers::WriteMinimumRuntimeDNAToStream(SourceReader, &DNAStream);
-					// Raw rl4 snapshot. It self-identifies through its leading 'RLDS' header,
-					// which the load path sniffs to tell current dumps from pre-header data.
-					RigLogic->Dump(&Ar);
+					TArray<uint8> MinBytes;
+					{
+						FMemoryWriter MinWriter(MinBytes, /*bIsPersistent=*/true);
+						FArchiveMemoryStream MinStream(&MinWriter);
+						DNA_Helpers::WriteMinimumRuntimeDNAToStream(SourceReader, &MinStream);
+					}
+
+					TArray<uint8> DumpBytes;
+					{
+						FMemoryWriter DumpWriter(DumpBytes, /*bIsPersistent=*/true);
+						RigLogic->Dump(&DumpWriter);
+					}
+
+					// Staged on this editor object; non-inline payloads are appended by the linker after
+					// export serialization. PostSaveRoot frees them.
+					Residency.StageCookPayload(MinBytes, DumpBytes, bDeferRuntimeUntilRequested);
+					Residency.SerializeBulks(Ar, this);
 				}
 			}
 			else
@@ -877,6 +833,16 @@ void UDNA::PreSave(FObjectPreSaveContext SaveContext)
 		}
 	}
 #endif
+}
+
+void UDNA::PostSaveRoot(FObjectPostSaveRootContext SaveContext)
+{
+	Super::PostSaveRoot(SaveContext);
+
+	if (SaveContext.IsCooking())
+	{
+		Residency.ReleaseStagedCookPayload();
+	}
 }
 
 void UDNA::PostLoad()
@@ -926,11 +892,11 @@ void UDNA::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 		return;
 	}
 
-	// Snapshot dependent meshes before the rebuild
 	TSet<TWeakObjectPtr<USkeletalMesh>> MeshesToRefresh;
+	if (TSharedPtr<FSharedRigRuntimeContext> Context = GetRigRuntimeContext())
 	{
-		UE::TReadScopeLock MappingScopeLock(DNAIndexMappingUpdateLock);
-		MeshesToRefresh = SnapshotMeshesUsingDNAIndexMapping(DNAIndexMappingContainer);
+		UE::TReadScopeLock MappingScopeLock(Context->MappingLock);
+		MeshesToRefresh = SnapshotMeshesUsingDNAIndexMapping(Context->IndexMappings);
 	}
 
 	if (bRigLogicConfigChanged)
@@ -971,18 +937,10 @@ void UDNA::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 		{
 			RestoreLegacyUEMHCCompatibility();
 		}
-
-		// Editing DNAConfig changes which LODs (and which Definition-layer entries)
-		// the reader exposes. Cached FDNAIndexMapping entries were built against the
-		// previous reader and would silently return stale data on lookup, since the
-		// container is keyed by (SkeletalMesh, Skeleton) and only invalidates on
-		// Skeleton GUID change. Drop the cache so consumers rebuild against the new
-		// reader on next GetDNAIndexMapping call.
-		{
-			UE::TWriteScopeLock MappingScopeLock(DNAIndexMappingUpdateLock);
-			DNAIndexMappingContainer.Empty();
-		}
 	}
+
+	// Both branches republished the snapshot; index mappings live on it, so none built against the
+	// old reader can survive. The refresh below makes bound nodes pick the new one up.
 
 	RefreshSkeletalMeshComponentsAnim(MeshesToRefresh);
 }

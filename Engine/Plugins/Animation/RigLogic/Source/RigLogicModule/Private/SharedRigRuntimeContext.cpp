@@ -3,6 +3,9 @@
 #include "SharedRigRuntimeContext.h"
 
 #include "CoreMinimal.h"
+#include "Animation/Skeleton.h"
+#include "DNAIndexMapping.h"
+#include "Engine/SkeletalMesh.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "DNAReader.h"
 #include "RigLogic.h"
@@ -64,4 +67,47 @@ void FSharedRigRuntimeContext::CacheInverseNeutralJointRotations()
 		const tdm::fquat InverseNeutralRotation = tdm::inverse(NeutralRotation);
 		InverseNeutralJointRotations.Add(FQuat(InverseNeutralRotation.x, InverseNeutralRotation.y, InverseNeutralRotation.z, InverseNeutralRotation.w));
 	}
+}
+
+TSharedPtr<FDNAIndexMapping> FSharedRigRuntimeContext::GetOrCreateIndexMapping(const USkeleton* Skeleton, const USkeletalMesh* SkeletalMesh) const
+{
+	if (Skeleton == nullptr || SkeletalMesh == nullptr || !DNAReader.IsValid())
+	{
+		return nullptr;
+	}
+
+	const FMeshSkeletonKey Key{SkeletalMesh, Skeleton};
+	{
+		UE::TReadScopeLock ReadLock(MappingLock);
+		if (const TSharedPtr<FDNAIndexMapping>* Found = IndexMappings.Find(Key))
+		{
+			if (Found->IsValid() && (*Found)->SkeletonGuid == Skeleton->GetGuid())
+			{
+				return *Found;
+			}
+		}
+	}
+
+	UE::TWriteScopeLock WriteLock(MappingLock);
+	if (const TSharedPtr<FDNAIndexMapping>* Found = IndexMappings.Find(Key))
+	{
+		if (Found->IsValid() && (*Found)->SkeletonGuid == Skeleton->GetGuid())
+		{
+			return *Found;
+		}
+	}
+
+	// Prune entries for GC'd meshes / skeletons; eager snapshots live for the whole session.
+	for (auto It = IndexMappings.CreateIterator(); It; ++It)
+	{
+		if (!It->Key.SkeletalMesh.IsValid() || !It->Key.Skeleton.IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	TSharedPtr<FDNAIndexMapping> Mapping = MakeShared<FDNAIndexMapping>();
+	Mapping->Init(DNAReader.Get(), Skeleton, SkeletalMesh);
+	IndexMappings.Add(Key, Mapping);
+	return Mapping;
 }

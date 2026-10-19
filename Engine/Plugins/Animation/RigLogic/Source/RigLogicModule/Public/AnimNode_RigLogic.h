@@ -9,6 +9,8 @@
 #include "Animation/AnimNodeBase.h"
 #include "Animation/SmartName.h"
 
+#include "RigResidency.h"
+
 #include "AnimNode_RigLogic.generated.h"
 
 #define UE_API RIGLOGICMODULE_API
@@ -51,6 +53,8 @@ private:
 	using FCachedIndexedCurve = TBaseBlendedCurve<FDefaultAllocator, UE::Anim::FCurveElementIndexed>;
 
 private:
+	UE_API void RefreshRuntimeBinding(FAnimInstanceProxy* Proxy);
+	UE_API void ReleaseRuntimeBinding();
 	UE_API void CacheVariableJointAttributes(const FBoneContainer& RequiredBones);
 	UE_API void CacheDriverJoints(const FBoneContainer& RequiredBones);
 	UE_API void CachePoseCurvesToRigLogicControlsMap(const FPoseContext& InputContext, const FCachedIndexedCurve& IndexedCurves, TArray<int32>& Indices);
@@ -116,6 +120,19 @@ private:
 	TSharedPtr<FSharedRigRuntimeContext> LocalRigRuntimeContext;
 	TSharedPtr<FDNAIndexMapping> LocalDNAIndexMapping;
 	FRigInstance* RigInstance;
+	FRigResidencyClaim ResidencyClaim;
+
+	// Modern UDNA the binding came from (null for a legacy UDNAAsset binding).
+	TWeakObjectPtr<UDNA> BoundDNA;
+
+	// While past the LOD threshold on an evictable asset, Update polls the unload deadline until
+	// this time, then drops the binding regardless. (Only while the node keeps updating; a holder
+	// that stops ticking releases on destruction.)
+	double PollEvictionUntilSeconds = 0.0;
+
+	// LODThreshold is a live pin; Update re-decides when the demand decision flips without a CacheBones.
+	bool bLastWantsRig = false;
+
 	TArray<FCachedJointMapping> LocalJointMappingsPerLOD;
 	TArray<FCurveElementControlAttributeMapping> PoseCurvesToRigLogicControlsMap;
 };
