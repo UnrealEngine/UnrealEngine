@@ -292,7 +292,7 @@ bool PCGEditorScripting::Graph::SetGraphInstanceParams(UPCGGraphInstance* GraphI
 	if (!UToolsetLibrary::SetObjectProperties(GraphInstance, Json::ToJsonString(Wrapped), EBypassContainerCheck::Yes))
 	{
 		GraphInstance->ParametersOverrides = MoveTemp(PreviousOverrides);
-		GraphInstance->OnGraphParametersChanged(EPCGGraphParameterEvent::ValueModifiedLocally, NAME_None);
+		GraphInstance->OnGraphParametersChanged(EPCGGraphParameterEvent::UndoRedo, NAME_None);
 		return false;
 	}
 

@@ -365,6 +365,10 @@ void FPCGEditorScriptingGraphInstanceSpec::Define()
 			});
 			ExpectNoException();
 
+			TStrongObjectPtr<UPCGGraphInstance> ChildInstance(NewObject<UPCGGraphInstance>());
+			ChildInstance->SetGraph(Instance);
+			TestEqual(TEXT("Child radius override set"), ChildInstance->SetGraphParameter<float>(FName("Radius"), 0.7f), EPropertyBagResult::Success);
+
 			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
 			ExceptionHandler->CaptureErrorsIn([this]()
 			{
@@ -394,6 +398,20 @@ void FPCGEditorScriptingGraphInstanceSpec::Define()
 
 			TestEqual(TEXT("Existing value restored"), Density.GetValue(), 0.42f);
 			TestEqual(TEXT("Default value preserved"), Radius.GetValue(), 0.0f);
+
+			TestFalse(TEXT("Child density remains inherited"), ChildInstance->IsPropertyOverridden(DensityProperty));
+			TestTrue(TEXT("Child radius override preserved"), ChildInstance->IsPropertyOverridden(RadiusProperty));
+			const TValueOrError<float, EPropertyBagResult> ChildDensity = ChildInstance->GetGraphParameter<float>(FName("Density"));
+			const TValueOrError<float, EPropertyBagResult> ChildRadius = ChildInstance->GetGraphParameter<float>(FName("Radius"));
+			TestTrue(TEXT("Child density remains readable"), ChildDensity.IsValid());
+			TestTrue(TEXT("Child radius remains readable"), ChildRadius.IsValid());
+			if (ChildDensity.HasError() || ChildRadius.HasError())
+			{
+				return;
+			}
+
+			TestEqual(TEXT("Child inherited value restored"), ChildDensity.GetValue(), 0.42f);
+			TestEqual(TEXT("Child overridden value preserved"), ChildRadius.GetValue(), 0.7f);
 		});
 
 		It(TEXT("raises on malformed JSON"), [this]()
