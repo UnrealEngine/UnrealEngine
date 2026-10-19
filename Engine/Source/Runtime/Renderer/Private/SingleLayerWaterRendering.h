@@ -7,9 +7,12 @@
 #include "ScreenSpaceRayTracing.h"
 #include "SingleLayerWaterDefinitions.h"
 #include "Froxel/Froxel.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 class FViewInfo;
 enum class ECustomDepthPassLocation : uint32;
+
+DECLARE_GPU_DRAWCALL_STAT_EXTERN(SingleLayerWater);
 
 struct FSingleLayerWaterTileClassification
 {

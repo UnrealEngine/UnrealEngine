@@ -37,7 +37,7 @@ using namespace DepthCopy;
 DECLARE_GPU_STAT_NAMED(RayTracingWaterReflections, TEXT("Ray Tracing Water Reflections"));
 
 DECLARE_GPU_DRAWCALL_STAT(SingleLayerWaterDepthPrepass);
-DECLARE_GPU_DRAWCALL_STAT(SingleLayerWater);
+DEFINE_GPU_DRAWCALL_STAT(SingleLayerWater);
 
 static TAutoConsoleVariable<int32> CVarWaterSingleLayer(
 	TEXT("r.Water.SingleLayer"), 1,

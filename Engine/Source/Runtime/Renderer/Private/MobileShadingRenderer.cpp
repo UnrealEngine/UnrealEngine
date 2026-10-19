@@ -3228,7 +3228,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 			
 		if (bRenderSingleLayerWater)
 		{
-			RDG_EVENT_SCOPE(GraphBuilder, "SingleLayerWater");
+			RDG_EVENT_SCOPE_STAT(GraphBuilder, SingleLayerWater, "SingleLayerWater");
 
 			auto* SLWPassParameters = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
 			*SLWPassParameters = *PassParameters;
