@@ -2781,6 +2781,9 @@ void UWorldPartition::ApplyRuntimeCellsTransformerStack(ULevel* InLevel)
 			TRACE_CPUPROFILER_EVENT_SCOPE(PostTransform);
 			ApplyTransformPhase([](const FRuntimeCellTransformerInstance& TransformerInstance, ULevel* Level) { TransformerInstance.PostTransform(Level); });
 		}
+
+		// Transformers can leave references to objects they marked as garbage. Cleanup any remaining garbage leftover on the level now
+		FWorldPartitionLevelHelper::FixupLevelAfterCellTransformers(InLevel);
 	}
 }
 

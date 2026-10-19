@@ -25,6 +25,7 @@
 #include "LevelUtils.h"
 #include "ActorFolder.h"
 #include "UObject/UObjectGlobalsInternal.h"
+#include "UObject/UObjectHash.h"
 
 FUObjectAnnotationSparse<FWorldPartitionLevelHelper::FActorPropertyOverridesAnnotation, true> FWorldPartitionLevelHelper::ActorPropertyOverridesAnnotation;
 #endif
@@ -466,6 +467,63 @@ void FWorldPartitionLevelHelper::MoveExternalActorsToLevel(const TArray<FWorldPa
 			{
 				UE_LOGF(LogWorldPartition, Log, "\t'%ls'", *Object->GetName());
 			}
+		}
+	}
+}
+
+static TAutoConsoleVariable<bool> CVarCellTransformersNullOutInvalidReferences(
+	TEXT("wp.Editor.CellTransformers.NullOutInvalidReferences"),
+	true,
+	TEXT("After the runtime cell transformer stack runs on a level, null out strong references from any valid object in the level to objects that are no longer valid (e.g. garbage left by transformers)."));
+
+void FWorldPartitionLevelHelper::FixupLevelAfterCellTransformers(ULevel* InLevel)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FWorldPartitionLevelHelper::FixupLevelAfterCellTransformers);
+	check(InLevel);
+
+	if (CVarCellTransformersNullOutInvalidReferences.GetValueOnGameThread())
+	{
+		// Visit every valid object in the level rather than walking from InLevel->Actors: actors a transformer dropped from the actor list
+		// are still outered to the level and can stay alive while referencing what the transformer marked as garbage.
+		TArray<UObject*> LevelObjects;
+		GetObjectsWithOuter(InLevel, LevelObjects, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
+		LevelObjects.Add(InLevel);
+
+		int32 NumNulledOut = 0;
+		for (UObject* Object : LevelObjects)
+		{
+			Object->GetClass()->Visit(Object,
+				[Object, &NumNulledOut](const FPropertyVisitorContext& Context) -> EPropertyVisitorControlFlow
+				{
+					const FPropertyVisitorPath& Path = Context.Path;
+					const FProperty* Property = Path.Top().Property;
+
+					if (const FObjectPropertyBase* ObjectPropertyBase = CastField<FObjectPropertyBase>(Property))
+					{
+						// Only strong references keep garbage reachable; weak, lazy and soft references are left alone
+						if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(ObjectPropertyBase))
+						{
+							const FPropertyVisitorData& Data = Context.Data;
+							if (UObject* PropertyObject = ObjectProperty->GetObjectPropertyValue(Data.PropertyData); PropertyObject && !IsValidChecked(PropertyObject))
+							{
+								UE_LOGF(LogWorldPartition, Log, "Invalid object '%ls' referenced from '%ls' (%ls) after cell transformers will be nulled out",
+									*GetNameSafe(PropertyObject), *Object->GetPathName(), *Path.ToString());
+								ObjectProperty->SetObjectPropertyValue(Data.PropertyData, nullptr);
+								NumNulledOut++;
+							}
+						}
+
+						// Every object in the level is visited on its own, so don't follow references into other objects
+						return EPropertyVisitorControlFlow::StepOver;
+					}
+
+					return EPropertyVisitorControlFlow::StepInto;
+				}, FPropertyVisitorContext::EScope::ObjectRefs);
+		}
+
+		if (NumNulledOut)
+		{
+			UE_LOGF(LogWorldPartition, Log, "Nulled out %d reference(s) to invalid objects after cell transformers in '%ls'", NumNulledOut, *InLevel->GetPackage()->GetName());
 		}
 	}
 }

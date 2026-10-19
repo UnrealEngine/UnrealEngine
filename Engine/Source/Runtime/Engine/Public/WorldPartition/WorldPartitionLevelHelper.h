@@ -40,6 +40,13 @@ public:
 	static ULevel* CreateEmptyLevelForRuntimeCell(const UWorldPartitionRuntimeCell* Cell, const UWorld* InWorld, const FString& InWorldAssetName, UPackage* DestPackage = nullptr);
 	ENGINE_API static void MoveExternalActorsToLevel(const TArray<FWorldPartitionRuntimeCellObjectMapping>& InChildPackages, ULevel* InLevel, TArray<UPackage*>& OutModifiedPackages);
 	static void RemapLevelSoftObjectPaths(ULevel* InLevel, UWorldPartition* InWorldPartition);
+
+	/**
+	 * Fixes up a level after the runtime cell transformer stack has run on it.
+	 * Transformers can mark objects as garbage (e.g. stripped components) while other objects in the level still hold strong references to them,
+	 * including actors a transformer dropped from the level's actor list, which stay outered to the level and can be kept alive (e.g. rooted by the loader).
+	 */
+	static void FixupLevelAfterCellTransformers(ULevel* InLevel);
 	
 	/* Struct of optional parameters passed to LoadActors function. */
 	struct FLoadActorsParams
