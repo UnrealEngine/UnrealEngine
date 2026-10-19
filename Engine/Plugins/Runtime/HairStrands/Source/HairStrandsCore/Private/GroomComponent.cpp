@@ -3078,6 +3078,17 @@ void UGroomComponent::InitResources(bool bIsBindingReloading)
 		{
 			UE_LOGF(LogHairStrands, Warning, "[Groom] %ls - Group %d requires guides but its interpolation data were not built. Simulation/deformation are disabled until the asset is rebuilt.", *GroomAsset->GetPathName(), GroupIt);
 			bNeedGuides = false;
+
+			// Dynamic resource allocation and the guide/strands interpolation passes key off these flags and assume guides exist
+			FHairGroupPublicData* PublicData = HairGroupInstance->HairGroupPublicData;
+			PublicData->LODSimulations.Init(false, PublicData->LODSimulations.Num());
+			PublicData->LODGlobalInterpolations.Init(false, PublicData->LODGlobalInterpolations.Num());
+			PublicData->bIsDeformationEnable = false;
+			PublicData->bIsSimulationCacheEnable = false;
+			if (HairGroupInstance->Debug.GroomCacheType == EGroomCacheType::Guides)
+			{
+				HairGroupInstance->Debug.GroomCacheType = EGroomCacheType::None;
+			}
 		}
 
 		if (bNeedGuides)
