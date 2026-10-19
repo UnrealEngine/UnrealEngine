@@ -36,6 +36,10 @@ struct FUAFSequenceTraceInfo
 
 namespace UE::UAF
 {
+	// Returns whether a player loops, from the asset's own bLoop setting and the LoopMode override.
+	// Takes the base class so the sequence and composite players share it.
+	UE_API bool ShouldLoopSequence(const UAnimSequenceBase* Sequence, EAnimAssetLoopMode LoopMode);
+
 	// Anim node shared data for playing an AnimSequence
 	USTRUCT(DisplayName = "Sequence Player")
 	struct FUAFSequencePlayerNodeDesc : public FUAFAnimNodeDesc

@@ -24,6 +24,7 @@ private:
 	void UnregisterAnimTreeGraphEditor();
 
 	FTopLevelAssetPath AnimSequenceClassPath;
+	FTopLevelAssetPath AnimCompositeClassPath;
 	FTopLevelAssetPath BlendSpaceClassPath;
 	FTopLevelAssetPath UAFAnimTreeClassPath;
 	FTopLevelAssetPath UAFAnimTreeAssetPath;

@@ -17,6 +17,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescExDetails.h"
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
+#include "UAF/AnimNodes/UAFCompositePlayerNode.h"
 #include "RewindDebugger/UAFAnimNodeTrack.h"
 #include "Styling/SlateIconFinder.h"
 #include "UAF/AnimNodes/UAFBlendSpacePlayerNode.h"
@@ -107,6 +108,14 @@ void FModule::StartupModule()
 				return SequencePlayer;
 			});
 	
+	AnimCompositeClassPath = FUAFAnimNodeDataFactory::RegisterAsset<FUAFCompositePlayerNodeDesc, UAnimComposite>(
+		[](UAnimComposite* AnimComposite)
+			{
+				FUAFCompositePlayerNodeDesc CompositePlayer;
+				CompositePlayer.Composite = AnimComposite;
+				return CompositePlayer;
+			});
+
 	BlendSpaceClassPath = FUAFAnimNodeDataFactory::RegisterAsset<FUAFBlendSpacePlayerNodeDesc, UBlendSpace>(
 		[](UBlendSpace* BlendSpace)
 			{
@@ -604,6 +613,7 @@ void FModule::ShutdownModule()
 	}
 
 	FUAFAnimNodeDataFactory::UnregisterAsset(AnimSequenceClassPath);
+	FUAFAnimNodeDataFactory::UnregisterAsset(AnimCompositeClassPath);
 	FUAFAnimNodeDataFactory::UnregisterAsset(BlendSpaceClassPath);
 	FUAFAnimNodeDataFactory::UnregisterAsset(UAFAnimTreeClassPath);
 
