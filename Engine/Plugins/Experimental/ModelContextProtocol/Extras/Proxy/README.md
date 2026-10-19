@@ -1,6 +1,6 @@
 # unreal-mcp-proxy
 
-Stdio bridge between an MCP client and the Unreal Editor MCP server. Keeps the client-facing session alive across editor restarts. The proxy stores Unreal's last complete `tools/list` result. It serves that result while Unreal is unavailable. The proxy also emits `notifications/tools/list_changed` after reconnect.
+Stdio bridge between an MCP client and the Unreal Editor MCP server. Keeps the client-facing connection alive across editor restarts. The proxy stores Unreal's last complete `tools/list` result. It serves that result while Unreal is unavailable. The proxy also emits `notifications/tools/list_changed` after reconnect.
 
 ## Install / uninstall
 
@@ -21,11 +21,13 @@ If an in-editor integration rewrites `.mcp.json` on activation (e.g. the `Claude
 
 ## Usage
 
-After `install`, restart the MCP client. The proxy is spawned via stdio and runs transparently. It answers `initialize` locally, reconnects on session loss, and reports clean JSON-RPC errors when UE is unreachable. Independent downstream handlers keep cancellation and shutdown responsive during long Unreal calls. Logs go to stderr. Pass `-v` for debug output.
+After `install`, restart the MCP client. The proxy is spawned via stdio and runs transparently. It answers legacy `initialize` locally and forwards request-metadata negotiation to UE. It reconnects on connection loss and reports clean JSON-RPC errors when UE is unreachable. Independent downstream handlers keep cancellation and shutdown responsive during long Unreal calls. Logs go to stderr. Pass `-v` for debug output.
+
+The proxy does not keep a separate protocol version list. UE accepts or rejects the client's selected version.
 
 The proxy stores catalogs under the directory returned by Go's `os.UserCacheDir()`. This selects `%LocalAppData%` on Windows, `$HOME/Library/Caches` on macOS, and `$XDG_CACHE_HOME` or `$HOME/.cache` on Linux. The cache scope includes the configuration path, proxy path, engine build identity, and MCP protocol version. Port changes do not change the scope. The proxy replaces the cache only after it receives every catalog page from Unreal.
 
-The cache uses the client's protocol version from `initialize`. Before an upstream session exists, the proxy returns a stored catalog immediately and starts connection probes. It does not wait for a handshake before this cached response. This is a temporary compatibility measure for clients that retain their initial catalog. Those clients can retain an older catalog even when Unreal is online. A successful connection refreshes the stored catalog for later sessions.
+The cache uses the client's protocol version from `initialize` or request metadata. Before an upstream connection exists, the proxy returns a stored catalog immediately and starts connection probes. It does not wait for negotiation before this cached response. This is a temporary compatibility measure for clients that retain their initial catalog. Those clients can retain an older catalog even when Unreal is online. A successful connection refreshes the stored catalog for later connections.
 
 Cached pagination uses a frozen snapshot and proxy-owned cursors. Recovery cannot replace pages within that snapshot. A new cached traversal expires the previous traversal's cursors. Expired cursors return an error instead of switching catalogs.
 
@@ -39,7 +41,7 @@ Endpoint changes start background recovery. Each proxy reads the preserved `_ups
 
 An empty cache cannot solve a client's failure to refresh tools after `notifications/tools/list_changed`. The client must implement that refresh.
 
-The current raw Go SDK connection does not start a standalone upstream SSE stream or set the negotiated protocol header. Proxy-generated recovery notifications still work. Idle upstream catalog notifications and strict protocol-header servers need separate transport work. Cached catalogs refresh during connection setup, not after every live catalog change.
+The current raw Go SDK connection does not start a standalone upstream SSE stream. Request-metadata protocols carry their version on each request. Proxy-generated recovery notifications still work. Idle upstream catalog notifications need separate transport work. Cached catalogs refresh during connection setup, not after every live catalog change.
 
 ## Build
 
@@ -67,3 +69,5 @@ go test ./...
 Empty output from `gofmt` / `goimports` / `vet` / `staticcheck` is the pass signal. Add `-w` to `gofmt` / `goimports` to rewrite in place.
 
 Tests live alongside the implementation under `cmd/unreal_mcp_proxy/`. `config_test.go` covers `.mcp.json` discovery and atomic writes. `catalog_cache_test.go` covers cache scope, persistence, and paginated capture. `proxy_test.go` covers proxy state and forwarding through a fake `mcp.Connection`.
+
+External protocol tests live under `cmd/mcp_protocol_tests/`. See its [README](cmd/mcp_protocol_tests/README.md) for reference-server, comparison, and SDK interoperability commands.
