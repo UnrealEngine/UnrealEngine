@@ -68,9 +68,23 @@ TScriptInterface<IMetaSoundDocumentInterface> UMetaSoundEditorSubsystem::BuildTo
 		
 		// Duplicate referenced preset object to preserve object properties (ex. quality settings, soundwave properties)
 		UObject* NewMetaSound = nullptr;
+		const USoundWave* CookedParentWave = nullptr;
 		if (const FPresetTemplate* PresetTemplate = InBuilder->GetConstBuilder().GetConstTemplateAs<FPresetTemplate>())
 		{
-			NewMetaSound = IAssetTools::Get().DuplicateAsset(AssetName, PackagePath, PresetTemplate->Parent.GetObject());
+			UObject* ParentObject = PresetTemplate->Parent.GetObject();
+			if (ParentObject && ParentObject->GetPackage()->bIsCookedForEditor)
+			{
+				// Cooked parents can't be duplicated; settings are copied from the parent after building
+				UFactory* Factory = MetaSoundUClass.IsChildOf<USoundWave>()
+					? static_cast<UFactory*>(NewObject<UMetaSoundSourceFactory>())
+					: static_cast<UFactory*>(NewObject<UMetaSoundFactory>());
+				NewMetaSound = IAssetTools::Get().CreateAsset(AssetName, PackagePath, &MetaSoundUClass, Factory);
+				CookedParentWave = Cast<USoundWave>(ParentObject);
+			}
+			else
+			{
+				NewMetaSound = IAssetTools::Get().DuplicateAsset(AssetName, PackagePath, ParentObject);
+			}
 		}
 		else
 		{
@@ -105,6 +119,10 @@ TScriptInterface<IMetaSoundDocumentInterface> UMetaSoundEditorSubsystem::BuildTo
 				// Template SoundWave settings only apply to sources
 				// and will override settings from a template SoundWave's values
 				const bool bIsSound = MetaSoundUClass.IsChildOf(USoundWave::StaticClass());
+				if (CookedParentWave && bIsSound)
+				{
+					SetSoundWaveSettingsFromTemplate(*CastChecked<USoundWave>(NewMetaSound), *CookedParentWave);
+				}
 				if (TemplateSoundWave && bIsSound)
 				{
 					SetSoundWaveSettingsFromTemplate(*CastChecked<USoundWave>(NewMetaSound), *TemplateSoundWave);
