@@ -14,6 +14,8 @@
 #include "Styling/CoreStyle.h"
 #include "Application/ActiveTimerHandle.h"
 #include "Input/HittestGrid.h"
+#include "FastUpdate/SlateInvalidationRoot.h"
+#include "FastUpdate/SlateInvalidationWidgetList.h"
 #include "Debugging/SlateDebugging.h"
 #include "Debugging/SlateCrashReporterHandler.h"
 #include "Debugging/WidgetList.h"
@@ -985,20 +987,10 @@ static TOptional<FSlateClippingState> FindNearestAlwaysClipState(const SWidget& 
 	return TOptional<FSlateClippingState>();
 }
 
-void SWidget::UpdateFastPathRenderTransform(const FSlateRenderTransform& Delta, FHittestGrid* RootHittestGrid, const TOptional<FSlateClippingState>& InheritedClipState, const FSlateRect& InheritedCullingBounds)
+void SWidget::UpdateFastPathRenderTransform_Widget(const FSlateRenderTransform& Delta, FHittestGrid* RootHittestGrid, const TOptional<FSlateClippingState>& InheritedClipState, const FSlateRect& InheritedCullingBounds, bool bHasNoChildren, TOptional<FSlateClippingState>& OutChildClipState, FSlateRect& OutChildCullingBounds)
 {
-	// This widget clipped inside its own OnPaint, which the fast path can't rebuild from geometry. Repaint it
-	// instead - both flags are set, so Repaint applies the pending transform before painting.
-	if (PersistentState.bClipsInOnPaint)
-	{
-		Invalidate(EInvalidateWidgetReason::Paint | EInvalidateWidgetReason::RenderTransform);
-		return;
-	}
-
-	FChildren* Children = GetAllChildren();
-
 	// A leaf with nothing cached was culled when it last painted, so there is no drawing to move.
-	const bool bMayNeedCullRepaint = !PersistentState.CachedElementHandle.HasCachedElements() && Children->Num() == 0;
+	const bool bMayNeedCullRepaint = bHasNoChildren && !PersistentState.CachedElementHandle.HasCachedElements();
 	const FSlateRect PreDeltaRect = bMayNeedCullRepaint ? PersistentState.AllottedGeometry.GetRenderBoundingRect() : FSlateRect();
 
 	PersistentState.AllottedGeometry.AppendAccumulatedRenderTransform(Delta);
@@ -1025,12 +1017,12 @@ void SWidget::UpdateFastPathRenderTransform(const FSlateRenderTransform& Delta, 
 
 	// Paint works these out before it pushes its bounds clip, and rebuilding that clip needs them.
 	bool bClipToBounds, bAlwaysClip, bIntersectClipBounds;
-	const FSlateRect ChildCullingBounds = CalculateCullingAndClippingRules(PersistentState.AllottedGeometry, InheritedCullingBounds, bClipToBounds, bAlwaysClip, bIntersectClipBounds);
+	OutChildCullingBounds = CalculateCullingAndClippingRules(PersistentState.AllottedGeometry, InheritedCullingBounds, bClipToBounds, bAlwaysClip, bIntersectClipBounds);
 	PersistentState.CullingBounds = InheritedCullingBounds;
 
 	// Rebuild the clip exactly as paint would: this widget's own bounds cut down by what it inherited.
 	// Everything the widget drew sits under this one state, and so does everything its children inherit.
-	TOptional<FSlateClippingState> MyClipState = InheritedClipState;
+	OutChildClipState = InheritedClipState;
 	if (bClipToBounds)
 	{
 		FSlateClippingZone BoundsZone(PersistentState.AllottedGeometry);
@@ -1039,18 +1031,18 @@ void SWidget::UpdateFastPathRenderTransform(const FSlateRenderTransform& Delta, 
 
 		if (bIntersectClipBounds)
 		{
-			MyClipState = UE::Slate::CreateIntersectedClippingState(BoundsZone, InheritedClipState.GetPtrOrNull());
+			OutChildClipState = UE::Slate::CreateIntersectedClippingState(BoundsZone, InheritedClipState.GetPtrOrNull());
 		}
 		else
 		{
 			// ClipToBoundsWithoutIntersecting ignores the inherited clip, but an ancestor that always clips
 			// still applies, so intersect with that one instead of with nothing.
 			const TOptional<FSlateClippingState> AlwaysClipState = FindNearestAlwaysClipState(*this);
-			MyClipState = UE::Slate::CreateIntersectedClippingState(BoundsZone, AlwaysClipState.GetPtrOrNull());
+			OutChildClipState = UE::Slate::CreateIntersectedClippingState(BoundsZone, AlwaysClipState.GetPtrOrNull());
 		}
 	}
 
-	PersistentState.CachedElementHandle.ApplyRenderTransformDelta(Delta, MyClipState);
+	PersistentState.CachedElementHandle.ApplyRenderTransformDelta(Delta, OutChildClipState);
 
 	// If we're already in the hittest grid we should re-add ourselves because we want to make sure the grid cells update.
 	// NOTE: AddWidget on the hittest grid will remove any previous entries of the widget.
@@ -1058,12 +1050,96 @@ void SWidget::UpdateFastPathRenderTransform(const FSlateRenderTransform& Delta, 
 	{
 		RootHittestGrid->AddWidget(this, 0, PersistentState.LayerId, FastPathProxyHandle.GetWidgetSortOrder());
 	}
+}
 
-	// Make sure all children for this widget have updated their render transforms too.
-	Children->ForEachWidget([&Delta, RootHittestGrid, &MyClipState, &ChildCullingBounds](SWidget& Child)
+void SWidget::UpdateFastPathRenderTransform(const FSlateRenderTransform& Delta, FHittestGrid* RootHittestGrid, const TOptional<FSlateClippingState>& InheritedClipState, const FSlateRect& InheritedCullingBounds)
+{
+	// A widget that is not in a widget list repaints, which rebuilds its geometry.
+	if (!FastPathProxyHandle.IsValid(this))
+	{
+		return;
+	}
+
+	// What a widget hands down to the widgets below it.
+	struct FChildState
+	{
+		FChildState(FSlateInvalidationWidgetIndex InWidgetIndex, TOptional<FSlateClippingState> InClipState, const FSlateRect& InCullingBounds)
+			: WidgetIndex(InWidgetIndex)
+			, ClipState(MoveTemp(InClipState))
+			, CullingBounds(InCullingBounds)
 		{
-			Child.UpdateFastPathRenderTransform(Delta, RootHittestGrid, MyClipState, ChildCullingBounds);
-		});
+		}
+
+		FSlateInvalidationWidgetIndex WidgetIndex;
+		TOptional<FSlateClippingState> ClipState;
+		FSlateRect CullingBounds;
+	};
+
+	// The widget list is depth first. A widget comes after its parent, and everything below it is the range up to its LeafMostChildIndex.
+	// Walk that range instead of recursing through the widget tree.
+	const FSlateInvalidationRoot* InvalidationRoot = FastPathProxyHandle.GetInvalidationRootHandle().GetInvalidationRoot();
+	const FSlateInvalidationWidgetList& WidgetList = InvalidationRoot->GetFastPathWidgetList();
+	const FWidgetProxy& MyProxy = FastPathProxyHandle.GetProxy();
+	const FSlateInvalidationWidgetIndex EndIndex = WidgetList.IncrementIndex(MyProxy.LeafMostChildIndex);
+
+	// The first entry stands in for this widget's parent. It holds what this widget inherits.
+	TArray<FChildState, TInlineAllocator<16>> Stack;
+	Stack.Emplace(MyProxy.ParentIndex, InheritedClipState, InheritedCullingBounds);
+
+	FSlateInvalidationWidgetIndex Index = MyProxy.Index;
+	while (Index != EndIndex && WidgetList.IsValidIndex(Index))
+	{
+		const FWidgetProxy& Proxy = WidgetList[Index];
+		SWidget* Widget = Proxy.GetWidget();
+		const FSlateInvalidationWidgetIndex ParentIndex = Proxy.ParentIndex;
+		const FSlateInvalidationWidgetIndex LeafIndex = Proxy.LeafMostChildIndex;
+		const bool bHasListChildren = LeafIndex != Index;
+		// A nested invalidation root keeps its children in its own widget list.
+		const bool bIsNestedRoot = Proxy.bIsInvalidationRoot && !bHasListChildren;
+		// A widget that is not visible has nothing cached or in the hittest grid, and neither does anything below it. Its geometry is
+		// rebuilt by its parent's repaint when it becomes visible again, so skip the whole subtree.
+		const bool bWidgetVisible = Widget && Proxy.Visibility.IsVisible();
+		// This widget clipped inside its own OnPaint, which the fast path can't rebuild from geometry.
+		const bool bWidgetClipsInOnPaint = bWidgetVisible && Widget->PersistentState.bClipsInOnPaint;
+		const bool bVisitChildren = bWidgetVisible && !bWidgetClipsInOnPaint;
+
+		// Decide where to go next before calling into the widget, in case that resets the list.
+		const FSlateInvalidationWidgetIndex NextIndex = WidgetList.IncrementIndex(bVisitChildren ? Index : LeafIndex);
+
+		// Back up to this widget's parent. Its siblings share the frames above it.
+		while (Stack.Num() > 1 && Stack.Last().WidgetIndex != ParentIndex)
+		{
+			Stack.RemoveAt(Stack.Num() - 1, EAllowShrinking::No);
+		}
+
+		if (bWidgetClipsInOnPaint)
+		{
+			// Repaint it instead - both flags are set, so Repaint applies the pending transform before painting.
+			Widget->Invalidate(EInvalidateWidgetReason::Paint | EInvalidateWidgetReason::RenderTransform);
+		}
+		else if (bWidgetVisible)
+		{
+			TOptional<FSlateClippingState> ChildClipState;
+			FSlateRect ChildCullingBounds;
+			const FChildState& Parent = Stack.Last();
+			Widget->UpdateFastPathRenderTransform_Widget(Delta, RootHittestGrid, Parent.ClipState, Parent.CullingBounds, !bHasListChildren && !bIsNestedRoot, ChildClipState, ChildCullingBounds);
+
+			if (bIsNestedRoot)
+			{
+				// Each child walks the nested root's widget list.
+				Widget->GetAllChildren()->ForEachWidget([&Delta, RootHittestGrid, &ChildClipState, &ChildCullingBounds](SWidget& Child)
+					{
+						Child.UpdateFastPathRenderTransform(Delta, RootHittestGrid, ChildClipState, ChildCullingBounds);
+					});
+			}
+			else if (bHasListChildren)
+			{
+				Stack.Emplace(Index, MoveTemp(ChildClipState), ChildCullingBounds);
+			}
+		}
+
+		Index = NextIndex;
+	}
 }
 
 void SWidget::UpdateFastPathVolatility(bool bParentVolatile)

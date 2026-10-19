@@ -787,14 +787,22 @@ private:
 	SLATECORE_API void UpdateFastPathVolatility(bool bParentVolatile);
 
 	/**
-	 * Updates the render transform for widget's cached element handles, updates the geometry with the render transform delta, and force
-	 * a hittest grid update for this widget. 
+	 * Updates the render transform for this widget and the widgets below it in the fast path widget list: their cached element handles,
+	 * their geometry, and their hittest grid entries. Widgets that are not visible are skipped along with everything below them.
 	 * @param Delta The render transform delta needed to update the widget's internals
 	 * @param RootHittestGrid The hittest grid of the invalidation root which is usually the SWindow.
 	 * @param InheritedClipState The clipping state that's inherited or recomputed from the parent.
 	 * @param InheritedCullingBounds The culling bounds this widget inherits from its parent.
 	 */
 	SLATECORE_API void UpdateFastPathRenderTransform(const FSlateRenderTransform& Delta, FHittestGrid* RootHittestGrid, const TOptional<FSlateClippingState>& InheritedClipState, const FSlateRect& InheritedCullingBounds);
+
+	/**
+	 * The part of UpdateFastPathRenderTransform that applies to this widget alone.
+	 * @param bHasNoChildren True when there is nothing below this widget to visit. A leaf with nothing cached was culled when it last painted.
+	 * @param OutChildClipState The clipping state the widgets below this one inherit.
+	 * @param OutChildCullingBounds The culling bounds the widgets below this one inherit.
+	 */
+	void UpdateFastPathRenderTransform_Widget(const FSlateRenderTransform& Delta, FHittestGrid* RootHittestGrid, const TOptional<FSlateClippingState>& InheritedClipState, const FSlateRect& InheritedCullingBounds, bool bHasNoChildren, TOptional<FSlateClippingState>& OutChildClipState, FSlateRect& OutChildCullingBounds);
 
 	/**
 	 * Explicitly set the desired size. This is highly advanced functionality that is meant
