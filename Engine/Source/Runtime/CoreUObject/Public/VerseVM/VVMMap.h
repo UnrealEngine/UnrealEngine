@@ -246,7 +246,7 @@ struct AUTORTFM_DISABLE VPersistentMap : VMutableMap
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VMutableMap);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	static VPersistentMap& Register(FAllocationContext Context, FString Path, FString RelativePath, EPersistenceExternalAccess, FVersePersistentRatingField RatingField, UObject* Outer, VValue ValueType);
+	static VPersistentMap& Register(FAllocationContext Context, FString Path, FString RelativePath, EPersistenceExternalAccess, UObject* Outer, VValue ValueType);
 
 	static void SerializeLayout(FAllocationContext Context, VPersistentMap*& This, FStructuredArchiveVisitor& Visitor);
 
@@ -259,17 +259,15 @@ struct AUTORTFM_DISABLE VPersistentMap : VMutableMap
 	FString Path;
 	FString RelativePath;
 	EPersistenceExternalAccess ExternalAccess;
-	FVersePersistentRatingField RatingField;
 	TWriteBarrier<VValue> ValueType;
 	TMap<UObject*, VValue> UpdatedPairs;
 
 private:
-	VPersistentMap(FAllocationContext Context, FString Path, FString RelativePath, EPersistenceExternalAccess ExternalAccess, FVersePersistentRatingField RatingField, VValue ValueType)
+	VPersistentMap(FAllocationContext Context, FString Path, FString RelativePath, EPersistenceExternalAccess ExternalAccess, VValue ValueType)
 		: VMutableMap(Context, 0, &GlobalTrivialEmergentType.Get(Context))
 		, Path(::MoveTemp(Path))
 		, RelativePath(::MoveTemp(RelativePath))
 		, ExternalAccess(ExternalAccess)
-		, RatingField(::MoveTemp(RatingField))
 		, ValueType(Context, ValueType)
 	{
 	}

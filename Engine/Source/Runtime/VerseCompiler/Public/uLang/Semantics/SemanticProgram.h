@@ -268,11 +268,6 @@ public:
     CSymbol _Message;
     CSymbol _DiscontinuedAtFNVersion;
 
-    // @matchmaking_attribute_rating symbols
-    CSymbol _Default;
-    CSymbol _Duration;
-    CSymbol _ExpansionLimit;
-
     CSymbol _VersePath;
 
 private:
@@ -446,7 +441,6 @@ public:
 
     CClass* _expose_to_web_data_sync_service_reads{nullptr};
     CClass* _expose_to_web_data_sync_service_writes{nullptr};
-    CClass* _matchmaking_attribute_rating{nullptr};
 
     // Tracks whether all non-local definitions are created, and thus definition path resolutions
     // are definitive and safe to cache.

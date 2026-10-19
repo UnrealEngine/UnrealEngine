@@ -2,12 +2,10 @@
 
 #include "uLang/Semantics/DataDefinition.h"
 #include "uLang/Semantics/ClassKind.h"
-#include "uLang/Semantics/Expression.h"
 #include "uLang/Semantics/SemanticClass.h"
 #include "uLang/Semantics/SemanticFunction.h"
 #include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Semantics/SemanticScope.h"
-#include "uLang/Semantics/SemanticTypes.h"
 
 namespace uLang
 {
@@ -23,129 +21,6 @@ EPersistenceExternalAccess GetPersistenceExternalAccess(const CAttributable& Att
         Result = static_cast<EPersistenceExternalAccess>(static_cast<std::uint8_t>(Result) | static_cast<std::uint8_t>(EPersistenceExternalAccess::Write));
     }
     return Result;
-}
-
-bool HasMatchmakingRatingAttribute(const CAttributable& Attributes, const CSemanticProgram& Program)
-{
-    // All queries run at or after Deferred_FinalValidation, so attributes are resolved and the
-    // pre-resolution name-matching of HasAttributeClassHack is not needed.
-    return Attributes.HasAttributeClass(Program._matchmaking_attribute_rating, Program);
-}
-
-bool HasDuplicateMatchmakingRatingAttribute(const CAttributable& Attributes, const CSemanticProgram& Program)
-{
-    return Attributes.FindAttributes(Program._matchmaking_attribute_rating, Program).Num() > 1;
-}
-
-namespace
-{
-CSymbol GetRatingArgumentName(const CExprDefinition& FieldDef)
-{
-    const TSPtr<CExpressionBase>& Element = FieldDef.Element();
-    if (TSPtr<CExprIdentifierData> IdData = AsNullable<CExprIdentifierData>(Element))
-    {
-        return IdData->GetName();
-    }
-    if (TSPtr<CExprIdentifierUnresolved> IdUnresolved = AsNullable<CExprIdentifierUnresolved>(Element))
-    {
-        return IdUnresolved->_Symbol;
-    }
-    return CSymbol();
-}
-
-TOptional<Float> GetRatingArgumentValue(const CExprDefinition& FieldDef)
-{
-    TSPtr<CExpressionBase> ValueExpr = FieldDef.Value();
-    if (TSPtr<CExprInvokeType> InvokeType = AsNullable<CExprInvokeType>(ValueExpr))
-    {
-        ValueExpr = InvokeType->_Argument;
-    }
-    if (TSPtr<CExprNumber> NumberExpr = AsNullable<CExprNumber>(ValueExpr); NumberExpr && NumberExpr->IsFloat())
-    {
-        return NumberExpr->GetFloatValue();
-    }
-    return {};
-}
-}    // namespace
-
-EMatchmakingRatingArgs GetMatchmakingRatingAttributeArgs(const CAttributable& Attributes, const CSemanticProgram& Program, SMatchmakingRatingAttributeArgs& OutArgs)
-{
-    TOptional<Float> Default;
-    TOptional<Float> Duration;
-    TOptional<Float> ExpansionLimit;
-    bool bAnyArgument = false;
-    for (const SAttribute& Attribute : Attributes.FindAttributes(Program._matchmaking_attribute_rating, Program))
-    {
-        const CExprArchetypeInstantiation* Archetype = AsNullable<CExprArchetypeInstantiation>(Attribute._Expression);
-        if (!Archetype)
-        {
-            continue;
-        }
-        auto ExtractArgument = [&Program, &Default, &Duration, &ExpansionLimit, &bAnyArgument](const CExpressionBase& Expr)
-        {
-            const CExprDefinition* FieldDef = AsNullable<CExprDefinition>(&Expr);
-            if (!FieldDef)
-            {
-                return;
-            }
-            bAnyArgument = true;
-            const CSymbol ArgumentName = GetRatingArgumentName(*FieldDef);
-            if (ArgumentName == Program._IntrinsicSymbols._Default)
-            {
-                Default = GetRatingArgumentValue(*FieldDef);
-            }
-            else if (ArgumentName == Program._IntrinsicSymbols._Duration)
-            {
-                Duration = GetRatingArgumentValue(*FieldDef);
-            }
-            else if (ArgumentName == Program._IntrinsicSymbols._ExpansionLimit)
-            {
-                ExpansionLimit = GetRatingArgumentValue(*FieldDef);
-            }
-        };
-        for (const TSRef<CExpressionBase>& Argument : Archetype->Arguments())
-        {
-            ExtractArgument(*Argument);
-        }
-        for (const TSRef<CExpressionBase>& BodyExpr : Archetype->_BodyAst.Exprs())
-        {
-            ExtractArgument(*BodyExpr);
-        }
-    }
-    if (!bAnyArgument)
-    {
-        return EMatchmakingRatingArgs::None;
-    }
-    if (!Default.IsSet() || !Duration.IsSet() || !ExpansionLimit.IsSet())
-    {
-        return EMatchmakingRatingArgs::Invalid;
-    }
-    OutArgs.Default = *Default;
-    OutArgs.Duration = *Duration;
-    OutArgs.ExpansionLimit = *ExpansionLimit;
-    return EMatchmakingRatingArgs::Valid;
-}
-
-const CDataDefinition* FindMatchmakingRatingDataMember(const CTypeBase* WeakMapValueType)
-{
-    if (!WeakMapValueType)
-    {
-        return nullptr;
-    }
-    const CDataDefinition* RatingMember = nullptr;
-    SemanticTypeUtils::ForEachAncestorClass(WeakMapValueType->GetNormalType().AsNullable<CClass>(), [&RatingMember](const CClass& Class)
-    {
-        for (const CDataDefinition* DataMember : Class.GetDefinitionsOfKind<CDataDefinition>())
-        {
-            if (DataMember->HasMatchmakingRatingAttribute())
-            {
-                RatingMember = DataMember;
-                return false;
-            }
-        }
-        return true;
-    });
-    return RatingMember;
 }
 
 void CDataDefinition::SetAstNode(CExprDefinition* AstNode)
@@ -244,21 +119,6 @@ bool CDataDefinition::IsModuleScopedVar() const
 EPersistenceExternalAccess CDataDefinition::GetPersistenceExternalAccess() const
 {
     return uLang::GetPersistenceExternalAccess(GetPrototypeDefinition()->GetAttributes(), _EnclosingScope.GetProgram());
-}
-
-bool CDataDefinition::HasMatchmakingRatingAttribute() const
-{
-    return uLang::HasMatchmakingRatingAttribute(GetPrototypeDefinition()->GetAttributes(), _EnclosingScope.GetProgram());
-}
-
-bool CDataDefinition::HasDuplicateMatchmakingRatingAttribute() const
-{
-    return uLang::HasDuplicateMatchmakingRatingAttribute(GetPrototypeDefinition()->GetAttributes(), _EnclosingScope.GetProgram());
-}
-
-EMatchmakingRatingArgs CDataDefinition::GetMatchmakingRatingAttributeArgs(SMatchmakingRatingAttributeArgs& OutArgs) const
-{
-    return uLang::GetMatchmakingRatingAttributeArgs(GetPrototypeDefinition()->GetAttributes(), _EnclosingScope.GetProgram(), OutArgs);
 }
 
 void CDataDefinition::MarkPersistenceCompatConstraint() const

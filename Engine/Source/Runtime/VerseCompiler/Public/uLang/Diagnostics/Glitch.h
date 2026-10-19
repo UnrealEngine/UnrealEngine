@@ -74,7 +74,6 @@ enum class EDiagnosticSeverity : uint8_t
     v(2306, Warning, WarnSemantic_CaseInsensitiveNames,             "") \
     v(2307, Warning, WarnSemantic_DeprecatedOctalLiteral,           "Octal literals are deprecated, and will be interpreted as a decimal literal in future versions of Verse. " \
                                                                     " To preserve the current meaning of this code in future versions of Verse, you should rewrite it as a decimal literal without any leading zeroes.") \
-    v(2308, Warning, WarnSemantic_MissingMatchmakingRatingAttribute, "") \
     /* Errors (3000+) */ \
     v(3000, Error,   ErrSystem_CannotReadText,                      "Error reading text file") \
     v(3001, Error,   ErrSystem_CannotReadVst,                       "Error reading text file") \

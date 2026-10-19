@@ -118,24 +118,24 @@ void FSolarisPersistence::SetPersistablePredicate(TPersistablePredicateSave Arg)
 }
 
 #if WITH_VERSE_BPVM
-void FSolarisPersistence::AddPersistentMap(const FString& Path, const FString& RelativePath, EExternalAccess ExternalAccess, const Verse::FVersePersistentRatingField& RatingField, const FMapProperty* Property, UObject* Container)
+void FSolarisPersistence::AddPersistentMap(const FString& Path, const FString& RelativePath, EExternalAccess ExternalAccess, const FMapProperty* Property, UObject* Container)
 {
 	PersistentMapReferences.Inner.Emplace(RelativePath, FSolarisPersistentMapReference{Property, TStrongObjectPtr<UObject>(Container)});
 
 	UPackage* Package = Container->GetPackage();
 	FString MountPointName = Package ? FPackageName::GetPackageMountPoint(Package->GetName()).ToString() : FString();
 
-	OnPersistentMapConstructedEvent.Broadcast(Path, RelativePath, ExternalAccess, RatingField, MountPointName);
+	OnPersistentMapConstructedEvent.Broadcast(Path, RelativePath, ExternalAccess, MountPointName);
 }
 #else
-void FSolarisPersistence::AddPersistentMap(const FString& Path, const FString& RelativePath, EExternalAccess ExternalAccess, const Verse::FVersePersistentRatingField& RatingField, const FString& MountPointName, Verse::VPersistentMap& Map)
+void FSolarisPersistence::AddPersistentMap(const FString& Path, const FString& RelativePath, EExternalAccess ExternalAccess, const FString& MountPointName, Verse::VPersistentMap& Map)
 {
 	{
 		Verse::FCellUniqueLock Lock(PersistentMapReferences->Mutex);
 		Verse::TWriteBarrier<Verse::VPersistentMap> MapBarrier = Verse::TWriteBarrier(Verse::MakePersistentContext(), Map);
 		PersistentMapReferences->Inner.Emplace(RelativePath, FSolarisPersistentMapReference{MapBarrier});
 	}
-	OnPersistentMapConstructedEvent.Broadcast(Path, RelativePath, ExternalAccess, RatingField, MountPointName);
+	OnPersistentMapConstructedEvent.Broadcast(Path, RelativePath, ExternalAccess, MountPointName);
 }
 #endif
 

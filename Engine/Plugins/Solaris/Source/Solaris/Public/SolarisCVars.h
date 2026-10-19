@@ -37,8 +37,6 @@ SOLARIS_API extern TAutoConsoleVariable<int32> CVarUseDefinitionUsageTelemetry;
 
 SOLARIS_API extern TAutoConsoleVariable<bool> CVarUseExportMetadata;
 
-SOLARIS_API extern TAutoConsoleVariable<bool> CVarExportMatchmakingRatingMutator;
-
 SOLARIS_API extern bool bExitFailureOnVerseCompileFailure;
 
 SOLARIS_API extern int32 MarketplaceNameMaxLength;

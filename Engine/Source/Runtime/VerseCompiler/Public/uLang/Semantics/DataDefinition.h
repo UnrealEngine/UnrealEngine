@@ -58,34 +58,6 @@ inline bool IsExternallyReadable(EPersistenceExternalAccess Arg)
 
 UE_API EPersistenceExternalAccess GetPersistenceExternalAccess(const CAttributable&, const CSemanticProgram&);
 
-UE_API bool HasMatchmakingRatingAttribute(const CAttributable&, const CSemanticProgram&);
-
-/// True when `@matchmaking_attribute_rating` appears more than once on the same definition.
-UE_API bool HasDuplicateMatchmakingRatingAttribute(const CAttributable&, const CSemanticProgram&);
-
-/// Finds the data member marked `@matchmaking_attribute_rating` among the top-level data members
-/// (including inherited ones) of a persistable `weak_map` value type. Returns null if the type is
-/// not a class or no member carries the attribute.
-UE_API const CDataDefinition* FindMatchmakingRatingDataMember(const CTypeBase* WeakMapValueType);
-
-struct SMatchmakingRatingAttributeArgs
-{
-    Float Default{0.0};
-    Float Duration{0.0};
-    Float ExpansionLimit{0.0};
-};
-
-enum struct EMatchmakingRatingArgs : std::uint8_t
-{
-    None,     // Bare marker with no arguments.
-    Invalid,  // Arguments present but not all of Default/Duration/ExpansionLimit as float literals.
-    Valid,    // All three arguments present as float literals.
-};
-
-/// Reads the `@matchmaking_attribute_rating` arguments from the attributes of the marked data
-/// member. `OutArgs` is only written for a `Valid` result.
-UE_API EMatchmakingRatingArgs GetMatchmakingRatingAttributeArgs(const CAttributable&, const CSemanticProgram&, SMatchmakingRatingAttributeArgs& OutArgs);
-
 /**
  *  Joining structure, making data-members attributable.
  **/
@@ -229,12 +201,6 @@ public:
     UE_API bool IsModuleScopedVar() const;
 
     UE_API EPersistenceExternalAccess GetPersistenceExternalAccess() const;
-
-    UE_API bool HasMatchmakingRatingAttribute() const;
-
-    UE_API bool HasDuplicateMatchmakingRatingAttribute() const;
-
-    UE_API EMatchmakingRatingArgs GetMatchmakingRatingAttributeArgs(SMatchmakingRatingAttributeArgs& OutArgs) const;
 
     UE_API void MarkPersistenceCompatConstraint() const;
 

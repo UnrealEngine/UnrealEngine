@@ -8,13 +8,9 @@
 #include "SolarisCVars.h"
 #include "ULangUEUtils.h"
 #include "VerseExportMetadataLogging.h"
-#include "VerseVM/VVMPersistence.h"
 #include "uLang/CompilerPasses/CompilerTypes.h"
 #include "uLang/CompilerPasses/SemanticAnalyzerPassUtils.h"
 #include "uLang/Diagnostics/Diagnostics.h"
-#include "uLang/Semantics/DataDefinition.h"
-#include "uLang/Semantics/SemanticClass.h"
-#include "uLang/Semantics/SemanticTypes.h"
 #include "uLang/Semantics/TypeAlias.h"
 #include "uLang/SourceProject/PackageRole.h"
 #include "uLang/Syntax/VstNode.h"
@@ -107,11 +103,6 @@ void FVerseExportMetadataVisitor::VisitElement(uLang::CAstNode& AstNode)
 	{
 		const CExprIdentifierFunction& FuncId = static_cast<const CExprIdentifierFunction&>(AstNode);
 		CheckDefinitionForExportMetadata(FuncId._Function, AstNode);
-		break;
-	}
-	case EAstNodeType::Definition_Data:
-	{
-		CheckDefinitionForMatchmakingRatingExport(static_cast<const CExprDataDefinition&>(AstNode));
 		break;
 	}
 	default:
@@ -228,77 +219,6 @@ void FVerseExportMetadataVisitor::CheckDefinitionForExportMetadata(
 		const CUTF8String SnippetPath = MappedVstNode ? MappedVstNode->GetSnippetPath() : CUTF8String();
 		_OutEntries.Add(SExportedMetadata{MoveTemp(Category), MoveTemp(Key), MoveTemp(Value), SnippetPath});
 	}
-}
-
-void FVerseExportMetadataVisitor::CheckDefinitionForMatchmakingRatingExport(const uLang::CExprDataDefinition& DataDefAst)
-{
-	using namespace uLang;
-
-	if (!Verse::CVarExportMatchmakingRatingMutator.GetValueOnAnyThread())
-	{
-		return;
-	}
-
-	const TSRef<CDataDefinition>& DataDefinition = DataDefAst._DataMember;
-	if (!DataDefinition->IsModuleScopedVar() || !DataDefinition->GetType())
-	{
-		return;
-	}
-
-	const CPointerType* PointerType = DataDefinition->GetType()->GetNormalType().AsNullable<CPointerType>();
-	if (!PointerType)
-	{
-		return;
-	}
-
-	const CMapType* MapType = PointerType->PositiveValueType()->GetNormalType().AsNullable<CMapType>();
-	if (!MapType)
-	{
-		return;
-	}
-
-	const CClass* KeyType = MapType->GetKeyType()->GetNormalType().AsNullable<CClass>();
-	if (!KeyType || !KeyType->IsPersistent())
-	{
-		return;
-	}
-
-	const CDataDefinition* RatingMember = FindMatchmakingRatingDataMember(MapType->GetValueType());
-	if (!RatingMember)
-	{
-		return;
-	}
-
-	// Non-valid arguments are rejected by the analyzer.
-	SMatchmakingRatingAttributeArgs RatingArgs;
-	if (RatingMember->GetMatchmakingRatingAttributeArgs(RatingArgs) != EMatchmakingRatingArgs::Valid)
-	{
-		return;
-	}
-
-	// Must match FSolClassGenerator::PopulateDataMemberFromInitializer so the link's ratingType is the rating type the save service reports at runtime.
-	const FString VarScopePath = FULangConversionUtils::ULangStrToFString(DataDefinition->GetScopePath('/', CScope::EPathMode::Default));
-	const FString AnnotatedVersePath = Verse::PathAndShortNameToFieldPath(VarScopePath, UTF8_TO_TCHAR(RatingMember->AsNameCString()));
-	const Verse::Vst::Node* MappedVstNode = DataDefAst.GetMappedVstNode();
-	const CUTF8String SnippetPath = MappedVstNode ? MappedVstNode->GetSnippetPath() : CUTF8String();
-	const FString Payload = FString::Printf(
-		TEXT("args=defaultRating:%s,ratedMatchmakingDuration:%s,maximumMatchRatingDelta:%s,annotatedVersePath:%s;"),
-		*FString::SanitizeFloat(RatingArgs.Default),
-		*FString::SanitizeFloat(RatingArgs.Duration),
-		*FString::SanitizeFloat(RatingArgs.ExpansionLimit),
-		*AnnotatedVersePath);
-
-	_OutEntries.Add(SExportedMetadata{
-		"PublishingMutators",
-		"user_rbmm_params_v1",
-		FULangConversionUtils::TCharToULangStr(*Payload),
-		SnippetPath});
-
-	UE_LOGF(LogVerseExportMetadata, Display,
-		"%hs: Publishing-mutator export user_rbmm_params_v1 created from @matchmaking_attribute_rating markup (%ls) in [%hs].",
-		__FUNCTION__,
-		*Payload,
-		SnippetPath.AsCString());
 }
 
 void FVerseExportMetadataInjection::Reset()

@@ -75,13 +75,13 @@ public:
 	/**
 	 * Notify of the construction of a persistent `var` `weak_map`
 	 */
-	AUTORTFM_DISABLE virtual void AddPersistentMap(const FString& Path, const FString& RelativePath, EExternalAccess, const Verse::FVersePersistentRatingField& RatingField, const FMapProperty*, UObject* Container) override;
+	AUTORTFM_DISABLE virtual void AddPersistentMap(const FString& Path, const FString& RelativePath, EExternalAccess, const FMapProperty*, UObject* Container) override;
 #endif
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	/**
 	 * Notify of the construction of a persistent `var` `weak_map`
 	 */
-	AUTORTFM_DISABLE virtual void AddPersistentMap(const FString& Path, const FString& RelativePath, EExternalAccess, const Verse::FVersePersistentRatingField& RatingField, const FString& MountPointName, Verse::VPersistentMap& Map) override;
+	AUTORTFM_DISABLE virtual void AddPersistentMap(const FString& Path, const FString& RelativePath, EExternalAccess, const FString& MountPointName, Verse::VPersistentMap& Map) override;
 #endif
 
 	AUTORTFM_DISABLE void UpdatePersistentPairs(const Verse::FUpdatedPersistentPairVM*, const Verse::FUpdatedPersistentPairVM*) override;

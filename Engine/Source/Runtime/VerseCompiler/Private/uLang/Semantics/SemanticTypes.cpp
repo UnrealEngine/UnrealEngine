@@ -5528,17 +5528,6 @@ void SemanticTypeUtils::ForEachDataTypeRecursive(const CTypeBase* Type, const TF
     ForEachDataTypeRecursiveImpl(Type, F, Visited);
 }
 
-void SemanticTypeUtils::ForEachAncestorClass(const CClass* Class, const TFunction<bool(const CClass&)>& F)
-{
-    for (; Class; Class = Class->_Superclass)
-    {
-        if (!F(*Class))
-        {
-            return;
-        }
-    }
-}
-
 namespace
 {
 SemanticTypeUtils::EIsEditable Combine(SemanticTypeUtils::EIsEditable lhs, SemanticTypeUtils::EIsEditable rhs)

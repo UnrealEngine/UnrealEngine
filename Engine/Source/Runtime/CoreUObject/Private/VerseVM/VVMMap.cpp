@@ -384,10 +384,10 @@ FOpResult VMutableMap::FreezeImpl(FAllocationContext Context, VTask* Task)
 	V_RETURN(Result);
 }
 
-VPersistentMap& VPersistentMap::Register(FAllocationContext Context, FString Path, FString RelativePath, EPersistenceExternalAccess ExternalAccess, FVersePersistentRatingField RatingField, UObject* Outer, VValue ValueType)
+VPersistentMap& VPersistentMap::Register(FAllocationContext Context, FString Path, FString RelativePath, EPersistenceExternalAccess ExternalAccess, UObject* Outer, VValue ValueType)
 {
 	std::byte* Buffer = Context.Allocate(FHeap::DestructorSpace, sizeof(VPersistentMap));
-	VPersistentMap& Result = *new (Buffer) VPersistentMap(Context, Path, RelativePath, ExternalAccess, ::MoveTemp(RatingField), ValueType);
+	VPersistentMap& Result = *new (Buffer) VPersistentMap(Context, Path, RelativePath, ExternalAccess, ValueType);
 	FString PackagePath = Outer->GetPackage()->GetName();
 	Result.RegisterWithSaveService(FPackageName::GetPackageMountPoint(PackagePath));
 	if (UVerseModuleClass* ModuleClass = Cast<UVerseModuleClass>(Outer->GetClass()))
@@ -421,12 +421,6 @@ void VPersistentMap::SerializeImpl(FAllocationContext Context, FStructuredArchiv
 		uint8 ScratchExternalAccess;
 		Visitor.Visit(ScratchExternalAccess, TEXT("ExternalAccess"));
 		ExternalAccess = static_cast<EPersistenceExternalAccess>(ScratchExternalAccess);
-		FUtf8String ScratchRatingFieldJsonKey;
-		Visitor.Visit(ScratchRatingFieldJsonKey, TEXT("RatingFieldJsonKey"));
-		RatingField.JsonFieldKey = FString(::MoveTemp(ScratchRatingFieldJsonKey));
-		FUtf8String ScratchRatingTypePath;
-		Visitor.Visit(ScratchRatingTypePath, TEXT("RatingTypePath"));
-		RatingField.RatingTypePath = FString(::MoveTemp(ScratchRatingTypePath));
 		FString PackagePath = Visitor.GetArchiveName();
 		RegisterWithSaveService(FPackageName::GetPackageMountPoint(PackagePath));
 	}
@@ -438,10 +432,6 @@ void VPersistentMap::SerializeImpl(FAllocationContext Context, FStructuredArchiv
 		Visitor.Visit(ScratchRelativePath, TEXT("RelativePath"));
 		std::uint8_t ScratchExternalAccess = static_cast<uint8>(ExternalAccess);
 		Visitor.Visit(ScratchExternalAccess, TEXT("ExternalAccess"));
-		FUtf8String ScratchRatingFieldJsonKey(RatingField.JsonFieldKey);
-		Visitor.Visit(ScratchRatingFieldJsonKey, TEXT("RatingFieldJsonKey"));
-		FUtf8String ScratchRatingTypePath(RatingField.RatingTypePath);
-		Visitor.Visit(ScratchRatingTypePath, TEXT("RatingTypePath"));
 	}
 }
 
@@ -478,7 +468,7 @@ void VPersistentMap::VisitReferencesImpl(TVisitor& Visitor)
 
 void VPersistentMap::RegisterWithSaveService(FName MountPointName)
 {
-	VerseVM::GetEngineEnvironment()->GetPersistence()->AddPersistentMap(Path, RelativePath, ExternalAccess, RatingField, MountPointName.ToString(), *this);
+	VerseVM::GetEngineEnvironment()->GetPersistence()->AddPersistentMap(Path, RelativePath, ExternalAccess, MountPointName.ToString(), *this);
 }
 
 DEFINE_DERIVED_VCPPCLASSINFO(VMap);

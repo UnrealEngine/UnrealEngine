@@ -1801,10 +1801,6 @@ namespace SemanticTypeUtils
     /// the immediately passed type.
     VERSECOMPILER_API void ForEachDataTypeRecursive(const CTypeBase*, const TFunction<void(const CTypeBase*)>&);
 
-    /// Apply a function to a class and each of its superclasses, derived-most first,
-    /// until the function returns false. A null class is a no-op.
-    VERSECOMPILER_API void ForEachAncestorClass(const CClass*, const TFunction<bool(const CClass&)>&);
-
     // Returns whether the type is string, i.e. []char8.
     inline bool IsStringType(const CNormalType& NormalType)
     {

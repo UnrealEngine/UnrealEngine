@@ -34,7 +34,6 @@ struct AUTORTFM_DISABLE FVerseExportMetadataVisitor : public uLang::SAstVisitor
 
 private:
 	void CheckDefinitionForExportMetadata(const uLang::CDefinition& Definition, const uLang::CAstNode& UseNode);
-	void CheckDefinitionForMatchmakingRatingExport(const uLang::CExprDataDefinition& DataDefAst);
 
 	uLang::TSRef<uLang::CSemanticProgram> _Program;
 	uLang::CDiagnostics& _Diagnostics;

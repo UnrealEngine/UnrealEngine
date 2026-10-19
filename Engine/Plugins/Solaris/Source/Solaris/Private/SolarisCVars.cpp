@@ -117,15 +117,6 @@ TAutoConsoleVariable<bool> Verse::CVarUseExportMetadata(
 	)
 );
 
-TAutoConsoleVariable<bool> Verse::CVarExportMatchmakingRatingMutator(
-	TEXT("Verse.ExportMatchmakingRatingMutator"),
-	true,
-	TEXT("Creates the user_rbmm_params_v1 publishing-mutator export from "
-		 "@matchmaking_attribute_rating markup during the @export_metadata injection. "
-		 "No effect when Verse.UseExportMetadata is off."
-	)
-);
-
 bool Verse::bExitFailureOnVerseCompileFailure = false;
 static FAutoConsoleVariableRef CVarExitFailureOnVerseCompileFailure(
 	TEXT("Verse.ExitFailureOnVerseCompileFailure"),

@@ -1573,23 +1573,11 @@ bool FSolClassGenerator::PopulateDataMemberInitializer(FSolarisScopeBindingData*
 		const uLang::CClass& KeyType = MapType.GetKeyType()->GetNormalType().AsChecked<uLang::CClass>();
 		if (KeyType.IsPersistent())
 		{
-			// Forward the value class's @matchmaking_attribute_rating member (if any) so the save
-			// service can extract and report the rating; empty strings mean no markup.
-			FString RatingFieldJsonKey;
-			FString RatingTypePath;
-			if (const uLang::CDataDefinition* RatingMember = uLang::FindMatchmakingRatingDataMember(MapType.GetValueType()))
-			{
-				const FString RatingMemberName = UTF8_TO_TCHAR(RatingMember->AsNameCString());
-				RatingFieldJsonKey = Verse::ShortNameToFieldName(RatingMemberName);
-				RatingTypePath = Verse::PathAndShortNameToFieldPath(FULangConversionUtils::ULangStrToFString(Path), RatingMemberName);
-			}
 			Class->PersistentVars.Emplace(FVersePersistentVar(
 				FULangConversionUtils::ULangStrToFString(Path),
 				FULangConversionUtils::ULangStrToFString(RelativePath),
 				static_cast<Verse::EPersistenceExternalAccess>(DataMember->GetPersistenceExternalAccess()),
-				CastFieldChecked<FMapProperty>(DataProperty),
-				MoveTemp(RatingFieldJsonKey),
-				MoveTemp(RatingTypePath)));
+				CastFieldChecked<FMapProperty>(DataProperty)));
 			uLang::SemanticTypeUtils::ForEachDataTypeRecursive(MapType.GetValueType(), [this, ScopeBindingData](const uLang::CTypeBase* DataType)
 				{
 					if (const uLang::CClass* Class = DataType->GetNormalType().AsNullable<uLang::CClass>())

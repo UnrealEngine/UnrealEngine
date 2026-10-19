@@ -102,7 +102,7 @@ VIntrinsics::VIntrinsics(FAllocationContext Context, VPackage& BuiltInPackage)
 	FitsInPlayerMap.Set(Context, MakeFunction(Context, 1, &FitsInPlayerMapImpl, "(/Verse.org/Verse:)FitsInPlayerMap"));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)FitsInPlayerMap:)Native"), *FitsInPlayerMap);
 
-	MakePersistentMap.Set(Context, MakeFunction(Context, 7, &MakePersistentMapImpl, "(/Verse.org/Verse:)MakePersistentMap"));
+	MakePersistentMap.Set(Context, MakeFunction(Context, 5, &MakePersistentMapImpl, "(/Verse.org/Verse:)MakePersistentMap"));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)MakePersistentMap:)Native"), *MakePersistentMap);
 
 	MakeSessionVar.Set(Context, MakeFunction(Context, 2, &MakeSessionVarImpl, "(/Verse.org/Verse:)MakeSessionVar"));
@@ -265,14 +265,12 @@ FNativeCallResult VIntrinsics::FitsInPlayerMapImpl(FRunningContext Context, VVal
 
 FNativeCallResult VIntrinsics::MakePersistentMapImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
 {
-	checkSlow(Arguments.Num() == 7); // The interpreter already checks this
+	checkSlow(Arguments.Num() == 5); // The interpreter already checks this
 	V_REQUIRE_CONCRETE(Arguments[0]);
 	V_REQUIRE_CONCRETE(Arguments[1]);
 	V_REQUIRE_CONCRETE(Arguments[2]);
 	V_REQUIRE_CONCRETE(Arguments[3]);
 	V_REQUIRE_CONCRETE(Arguments[4]);
-	V_REQUIRE_CONCRETE(Arguments[5]);
-	V_REQUIRE_CONCRETE(Arguments[6]);
 
 	VRef& Out = Arguments[0].StaticCast<VRef>();
 	FString Path = FString(Arguments[1].StaticCast<VUniqueString>().AsStringView());
@@ -280,11 +278,7 @@ FNativeCallResult VIntrinsics::MakePersistentMapImpl(FRunningContext Context, VV
 	EPersistenceExternalAccess ExternalAccess = static_cast<EPersistenceExternalAccess>(Arguments[3].AsInt32());
 	UObject* Outer = FInstantiationScope::Context.Outer;
 	VValue ValueType = Arguments[4];
-	// Empty strings mean the map's value class carries no @matchmaking_attribute_rating member.
-	FVersePersistentRatingField RatingField;
-	RatingField.JsonFieldKey = FString(Arguments[5].StaticCast<VUniqueString>().AsStringView());
-	RatingField.RatingTypePath = FString(Arguments[6].StaticCast<VUniqueString>().AsStringView());
-	Out.SetNonTransactionally(Context, VPersistentMap::Register(Context, ::MoveTemp(Path), ::MoveTemp(RelativePath), ExternalAccess, ::MoveTemp(RatingField), Outer, ValueType));
+	Out.SetNonTransactionally(Context, VPersistentMap::Register(Context, ::MoveTemp(Path), ::MoveTemp(RelativePath), ExternalAccess, Outer, ValueType));
 
 	V_RETURN(VValue());
 }

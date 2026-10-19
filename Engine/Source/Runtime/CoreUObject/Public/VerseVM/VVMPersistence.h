@@ -24,12 +24,6 @@ FString ShortNameToFieldName(TShortName&& ShortName)
 	return "x_" + FString{::Forward<TShortName>(ShortName)};
 }
 
-template <typename TPath, typename TShortName>
-FString PathAndShortNameToFieldPath(TPath&& Path, TShortName&& ShortName)
-{
-	return FString{::Forward<TPath>(Path)} + "." + FString{::Forward<TShortName>(ShortName)};
-}
-
 template <typename TArg>
 TOptional<TArg> NameToShortName(TArg PropertyName)
 {
@@ -170,18 +164,6 @@ inline bool IsExternallyReadable(EPersistenceExternalAccess Arg)
 	return static_cast<uint8>(Arg) & static_cast<uint8>(EPersistenceExternalAccess::Read);
 }
 
-// Describes the optional `@matchmaking_attribute_rating` data member of a persistent `var`
-// `weak_map`'s value class. Unset (empty) when the map carries no rating markup.
-struct FVersePersistentRatingField
-{
-	// JSON field key of the rating inside the persisted pair value.
-	FString JsonFieldKey;
-	// Full Verse path of the `weak_map` plus the member name; reported as the rating type.
-	FString RatingTypePath;
-
-	bool IsSet() const { return !JsonFieldKey.IsEmpty(); }
-};
-
 class IVersePersistence
 {
 protected:
@@ -212,13 +194,13 @@ public:
 	/**
 	 * Notify of the construction of a persistent `var` `weak_map`
 	 */
-	AUTORTFM_DISABLE virtual void AddPersistentMap(const FString& Path, const FString& RelativePath, EExternalAccess, const FVersePersistentRatingField& RatingField, const FMapProperty*, UObject* Container) = 0;
+	AUTORTFM_DISABLE virtual void AddPersistentMap(const FString& Path, const FString& RelativePath, EExternalAccess, const FMapProperty*, UObject* Container) = 0;
 #endif
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	/**
 	 * Notify of the construction of a persistent `var` `weak_map`
 	 */
-	AUTORTFM_DISABLE virtual void AddPersistentMap(const FString& Path, const FString& RelativePath, EExternalAccess, const FVersePersistentRatingField& RatingField, const FString& MountPointName, VPersistentMap& Map) = 0;
+	AUTORTFM_DISABLE virtual void AddPersistentMap(const FString& Path, const FString& RelativePath, EExternalAccess, const FString& MountPointName, VPersistentMap& Map) = 0;
 #endif
 
 	/**
@@ -229,7 +211,7 @@ public:
 	/**
 	 * Event indicating when a persistent `var` is constructed (correlating directly with a call to `AddPersistentMap`)
 	 */
-	DECLARE_EVENT_FiveParams(IVersePersistence, FOnPersistentMapConstructed, const FString& Path, const FString& RelativePath, EExternalAccess, const FVersePersistentRatingField& RatingField, const FString& MountPointName);
+	DECLARE_EVENT_FourParams(IVersePersistence, FOnPersistentMapConstructed, const FString& Path, const FString& RelativePath, EExternalAccess, const FString& MountPointName);
 	virtual FOnPersistentMapConstructed& OnPersistentMapConstructed() = 0;
 
 	DECLARE_EVENT_OneParam(IVersePersistence, FOnPersistentPairsUpdated, const TArray<FUpdatedPersistentPairSave>&);
