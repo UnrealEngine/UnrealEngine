@@ -37,6 +37,32 @@ namespace RayTracing
 
 		uint32 Internal = UINT32_MAX;
 
+	private:
+		static constexpr uint32 IndexNumBits = 22;
+		static constexpr uint32 IndexMask = (1u << IndexNumBits) - 1;
+		static constexpr uint32 VersionMask = (1u << (32 - IndexNumBits)) - 1;
+
+		uint32 GetIndex() const
+		{
+			return Internal & IndexMask;
+		}
+
+		uint32 GetVersion() const
+		{
+			return Internal >> IndexNumBits;
+		}
+
+		static uint32 Pack(uint32 Version, uint32 Index)
+		{
+			check(Version <= VersionMask && Index < IndexMask);
+			return (Version << IndexNumBits) | (Index & IndexMask);
+		}
+
+		static uint32 GetNextVersion(uint32 Version)
+		{
+			return (Version + 1) & VersionMask;
+		}
+
 		friend class ::IRayTracingGeometryManager;
 	};
 
