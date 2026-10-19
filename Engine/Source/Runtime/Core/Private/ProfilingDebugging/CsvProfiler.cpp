@@ -137,7 +137,7 @@ TAutoConsoleVariable<bool> CVarCsvBenchmark(
 #else
 	true,
 #endif
-	TEXT("If emabled, do a quick benchmark test on the frame before the CSV profiler starts"),
+	TEXT("If enabled, do a quick benchmark test on the frame before the CSV profiler starts"),
 	ECVF_Default
 );
 
@@ -282,6 +282,20 @@ TAutoConsoleVariable<int32> CVarCsvStatNameValidation(
 	TEXT("If 1, warns if there are invalid characters\r\n")
 	TEXT("If 2, warns and sanitizes stat names with invalid characters\r\n")
 	TEXT("If 3, warns and removes stats with invalid characters"),
+	ECVF_Default
+);
+
+TAutoConsoleVariable<bool> CVarCsvExecCmdsSelfClear(
+	TEXT("csv.ExecCmdsSelfClear"),
+	false,
+	TEXT("If enabled, non-modulo -csvExecCmds are removed once executed. Can be toggled at runtime"),
+	ECVF_Default
+);
+
+TAutoConsoleVariable<bool> CVarCsvEventExecCmdsSelfClear(
+	TEXT("csv.EventExecCmdsSelfClear"),
+	false,
+	TEXT("If enabled, csvEventExecCmds are removed once executed. Can be toggled at runtime"),
 	ECVF_Default
 );
 
@@ -542,11 +556,12 @@ static TMap<uint32, TArray<FString>>* GCsvFrameModuloExecCmds = NULL;
 
 struct FEventExecCmds
 {
-	alignas(PLATFORM_CACHE_LINE_SIZE) volatile int32 bIsActive;
 	FString EventWildcard;
 	TArray<FString> Cmds;
 };
+static TSAN_ATOMIC(bool) GCsvEventExecCmdsActive = false;
 static TArray<FEventExecCmds>* GCsvEventExecCmds = NULL;
+static TQueue<FString, EQueueMode::Mpsc> GCsvFrameEvents;
 
 bool IsContinuousWriteEnabled(bool bGameThread)
 {
@@ -1026,6 +1041,8 @@ int32 FCsvProfiler::GetCategoryCount()
 
 void FCsvProfiler::GetFrameExecCommands(TArray<FString>& OutFrameCommands)
 {
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(CsvProfiler);
+	CSV_SCOPED_TIMING_STAT(CsvProfiler, FrameExecCommands);
 	check(IsInGameThread());
 	OutFrameCommands.Empty();
 	if (!GCsvProfilerIsCapturing)
@@ -1038,6 +1055,10 @@ void FCsvProfiler::GetFrameExecCommands(TArray<FString>& OutFrameCommands)
 		if (FrameCommands)
 		{
 			OutFrameCommands = *FrameCommands;
+			if (CVarCsvExecCmdsSelfClear.GetValueOnGameThread())
+			{
+				FrameCommands->Empty();
+			}
 		}
 	}
 	if (GCsvFrameModuloExecCmds)
@@ -1051,14 +1072,34 @@ void FCsvProfiler::GetFrameExecCommands(TArray<FString>& OutFrameCommands)
 			}
 		}
 	}
-	if (GCsvEventExecCmds)
+	if (GCsvEventExecCmdsActive && GCsvEventExecCmds != nullptr)
 	{
-		for (FEventExecCmds& EventPair : *GCsvEventExecCmds)
+		FString FullEventText;
+		while (GCsvFrameEvents.Dequeue(FullEventText))
 		{
-			if (FPlatformAtomics::InterlockedExchange(&EventPair.bIsActive, (int32)0) > 0)
+			FStringView Match(FullEventText);
+			TArray<int32> MatchedExecCmdIndices;
+			for (int32 i = 0; i < GCsvEventExecCmds->Num(); i++)
 			{
-				OutFrameCommands.Append(EventPair.Cmds);
+				const FEventExecCmds& EventExecCmds = (*GCsvEventExecCmds)[i];
+				if (FWildcardString::IsMatchSubstring(*EventExecCmds.EventWildcard, Match.begin(), Match.end(), ESearchCase::IgnoreCase))
+				{
+					OutFrameCommands.Append(EventExecCmds.Cmds);
+					MatchedExecCmdIndices.Add(i);
+				}
 			}
+			if (CVarCsvEventExecCmdsSelfClear.GetValueOnGameThread())
+			{
+				// Remove the matched elements. Indices in this list are always ascending, so we traverse backwards
+				for (int32 i = MatchedExecCmdIndices.Num() - 1; i >= 0; i--)
+				{
+					GCsvEventExecCmds->RemoveAt(MatchedExecCmdIndices[i]);
+				}
+			}
+		}
+		if (GCsvEventExecCmds->Num() == 0)
+		{
+			GCsvEventExecCmdsActive = false;
 		}
 	}
 }
@@ -4114,15 +4155,8 @@ void FCsvProfiler::BeginCaptureInternal(const FCsvCaptureCommand& CurrentCommand
 		}
 	}
 
-	// Reset the state of csv event triggers, because there could be some stale state from previous CSVProfile session
-	// and event were triggered at the last frame but didn't have a chance to be consumed
-	if (GCsvEventExecCmds)
-	{
-		for (FEventExecCmds& EventPair : *GCsvEventExecCmds)
-		{
-			FPlatformAtomics::AtomicStore(&EventPair.bIsActive, (int32)0);
-		}
-	}
+	// Clear any unprocessed frame CSV events
+	GCsvFrameEvents.Empty();
 
 	SetMetadataInternal(TEXT("TargetFramerate"), *FString::FromInt(TargetFPS));
 	SetMetadataInternal(TEXT("StartTimestamp"), *FString::Printf(TEXT("%lld"), FDateTime::UtcNow().ToUnixTimestamp()));
@@ -4954,7 +4988,7 @@ void FCsvProfiler::RecordEvent(int32 CategoryIndex, const FString& EventText, bo
 		if (CategoryIndex != CSV_CATEGORY_INDEX_GLOBAL)
 		{
 			CategoryName = FCsvCategoryData::Get()->GetCategoryNameByIndex(CategoryIndex);
-			if (bLog || GCsvEventExecCmds)
+			if (bLog || GCsvEventExecCmdsActive)
 			{
 				FullEventText = FString::Printf(TEXT("%s/%s"), *CategoryName, *EventText);
 			}			
@@ -4968,16 +5002,9 @@ void FCsvProfiler::RecordEvent(int32 CategoryIndex, const FString& EventText, bo
 		{
 			FCsvProfiler::Get()->OnCSVProfileEvent().Broadcast(CategoryName, EventText);
 		}
-		if (GCsvEventExecCmds)
+		if (GCsvEventExecCmdsActive)
 		{
-			FStringView Match(FullEventText);
-			for (FEventExecCmds& EventWildcard : *GCsvEventExecCmds)
-			{
-				if (FWildcardString::IsMatchSubstring(*EventWildcard.EventWildcard, Match.begin(), Match.end(), ESearchCase::IgnoreCase))
-				{
-					FPlatformAtomics::AtomicStore(&EventWildcard.bIsActive, 1);
-				}
-			}
+			GCsvFrameEvents.Enqueue(MoveTemp(FullEventText));
 		}
 #endif 
 	}
@@ -5416,6 +5443,7 @@ void FCsvProfiler::InitInternal()
 	if (FParse::Value(FCommandLine::Get(), TEXT("-csvEventExecCmds="), CsvExecCommandsStr, false))
 	{
 		GCsvEventExecCmds = new TArray<FEventExecCmds>();
+		GCsvEventExecCmdsActive = true;
 		
 		TArray<FString> CsvExecCommandsList;
 		if (CsvExecCommandsStr.ParseIntoArray(CsvExecCommandsList, TEXT(","), true) > 0)
