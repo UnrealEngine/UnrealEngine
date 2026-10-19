@@ -2080,14 +2080,24 @@ bool UMaterial::SetMaterialUsage(EMaterialUsage Usage)
 			if (!MarkPackageDirty())
 			{
 #if WITH_EDITOR
-				// The package could not be marked as dirty as we're loading content in the editor. Add a Map Check error to notify the user.
 				FFormatNamedArguments Arguments;
 				Arguments.Add(TEXT("Material"), FText::FromString(GetPathName()));
 				Arguments.Add(TEXT("Usage"), FText::FromString(*GetUsageName(Usage)));
-				FMessageLog("MapCheck").Warning()
-					->AddToken(FUObjectToken::Create(this))
-					->AddToken(FTextToken::Create(FText::Format(LOCTEXT("MapCheck_SetMaterialUsage", "Material {Material} was missing the usage flag {Usage}. If the material asset is not re-saved, it may not render correctly when run outside the editor."), Arguments)))
-					->AddToken(FActionToken::Create(LOCTEXT("MapCheck_FixMaterialUsage", "Fix"), LOCTEXT("MapCheck_FixMaterialUsage_Desc", "Click to set the usage flag correctly and mark the asset file as needing to be saved."), FOnActionTokenExecuted::CreateUObject(this, &UMaterial::FixupMaterialUsageAfterLoad), true));
+				TSharedRef<FTokenizedMessage> Message = FMessageLog("MapCheck").Warning()
+					->AddToken(FUObjectToken::Create(this));
+
+				const UPackage* Package = GetPackage();
+				if (Package && Package->bIsCookedForEditor)
+				{
+					// A cooked package can never be dirtied or saved, so a fix action would do nothing.
+					Message->AddToken(FTextToken::Create(FText::Format(LOCTEXT("MapCheck_SetMaterialUsagePrebuilt", "Material {Material} is missing the usage flag {Usage}. This prebuilt asset cannot be edited or saved in this editor, so the flag applies to this session only and the material may not render correctly when run outside the editor."), Arguments)));
+				}
+				else
+				{
+					// Dirtying is refused during package load, undo/redo and reload; the fix action lets the user mark the package dirty afterwards.
+					Message->AddToken(FTextToken::Create(FText::Format(LOCTEXT("MapCheck_SetMaterialUsage", "Material {Material} was missing the usage flag {Usage}. If the material asset is not re-saved, it may not render correctly when run outside the editor."), Arguments)))
+						->AddToken(FActionToken::Create(LOCTEXT("MapCheck_FixMaterialUsage", "Fix"), LOCTEXT("MapCheck_FixMaterialUsage_Desc", "Click to set the usage flag correctly and mark the asset file as needing to be saved."), FOnActionTokenExecuted::CreateUObject(this, &UMaterial::FixupMaterialUsageAfterLoad), true));
+				}
 				FMessageLog("MapCheck").Open(EMessageSeverity::Warning);
 #endif
 			}
