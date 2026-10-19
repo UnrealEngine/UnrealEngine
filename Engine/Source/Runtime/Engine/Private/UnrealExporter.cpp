@@ -46,6 +46,9 @@ namespace UnrealExporterPrivate
 
 FString UExporter::CurrentFilename(TEXT(""));
 
+FOnPreAssetExportTask UExporter::OnPreAssetExportTask;
+FOnPostAssetExportTask UExporter::OnPostAssetExportTask;
+
 TSet< TWeakObjectPtr<UExporter> > UExporter::RegisteredExporters;
 
 UExporter::UExporter(const FObjectInitializer& ObjectInitializer)
@@ -250,6 +253,14 @@ bool UExporter::RunAssetExportTask(class UAssetExportTask* Task)
 {
 	check(Task);
 
+	OnPreAssetExportTask.Broadcast(*Task);
+	const bool bSuccess = RunAssetExportTaskInternal(Task);
+	OnPostAssetExportTask.Broadcast(*Task, bSuccess);
+	return bSuccess;
+}
+
+bool UExporter::RunAssetExportTaskInternal(UAssetExportTask* Task)
+{
 	CurrentFilename = Task->Filename;
 	struct FScopedCleanup
 	{
