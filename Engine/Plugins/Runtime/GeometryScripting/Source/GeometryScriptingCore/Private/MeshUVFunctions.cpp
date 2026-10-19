@@ -10,6 +10,7 @@
 #include "Parameterization/PatchBasedMeshUVGenerator.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "Parameterization/MeshLocalParam.h"
+#include "Parameterization/UVMetrics.h"
 #include "ParameterizationOps/UVLayoutOp.h"
 #include "TriangleTypes.h"
 #include "XAtlasWrapper.h"
@@ -1297,7 +1298,77 @@ UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::GetMeshUVSizeInfo(
 
 	MeshBounds = (FBox)MeshBoundsTmp;
 	UVBounds = (FBox2D)UVBoundsTmp;
-	
+
+	return TargetMesh;
+}
+
+
+UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::GetMeshUVDistortionMetrics(
+	UDynamicMesh* TargetMesh,
+	int UVSetIndex,
+	FGeometryScriptMeshSelection Selection,
+	FGeometryScriptScalarList& PerTriangleMetrics,
+	bool& bIsValidUVSet,
+	bool& bFoundUnsetUVs,
+	EGeometryScriptUVDistortionMetric Metric,
+	int MapSize,
+	UGeometryScriptDebug* Debug)
+{
+	PerTriangleMetrics.Reset();
+	bIsValidUVSet = false;
+	bFoundUnsetUVs = false;
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("GetMeshUVDistortionMetrics_InvalidInput", "GetMeshUVDistortionMetrics: TargetMesh is Null"));
+		return TargetMesh;
+	}
+	if (Metric == EGeometryScriptUVDistortionMetric::TexelDensity && MapSize <= 0)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("GetMeshUVDistortionMetrics_InvalidMapSize", "GetMeshUVDistortionMetrics: MapSize must be positive for the TexelDensity metric"));
+		return TargetMesh;
+	}
+	TargetMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh)
+	{
+		const FDynamicMeshUVOverlay* UVOverlay = nullptr;
+		if (ReadMesh.HasAttributes())
+		{
+			UVOverlay = (UVSetIndex >= 0 && UVSetIndex < ReadMesh.Attributes()->NumUVLayers()) ? ReadMesh.Attributes()->GetUVLayer(UVSetIndex) : nullptr;
+		}
+		if (UVOverlay == nullptr)
+		{
+			UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("GetMeshUVDistortionMetrics_InvalidUVSet", "GetMeshUVDistortionMetrics: UV Set does not Exist"));
+			return;
+		}
+		bIsValidUVSet = true;
+
+		TArray<double>& Metrics = *PerTriangleMetrics.List;
+		Metrics.Init(-1.0, ReadMesh.MaxTriangleID());
+
+		Selection.ProcessByTriangleID(ReadMesh, [&](int32 TriangleID)
+		{
+			if (UVOverlay->IsSetTriangle(TriangleID) == false)
+			{
+				bFoundUnsetUVs = true;
+				return;
+			}
+			switch (Metric)
+			{
+			case EGeometryScriptUVDistortionMetric::SanderL2Stretch:
+				Metrics[TriangleID] = FUVMetrics::Sander(ReadMesh, UVSetIndex, TriangleID, /*bUseL2*/ true);
+				break;
+			case EGeometryScriptUVDistortionMetric::SanderLInfStretch:
+				Metrics[TriangleID] = FUVMetrics::Sander(ReadMesh, UVSetIndex, TriangleID, /*bUseL2*/ false);
+				break;
+			case EGeometryScriptUVDistortionMetric::EllipticalEccentricity:
+				Metrics[TriangleID] = FUVMetrics::ReedBeta(ReadMesh, UVSetIndex, TriangleID);
+				break;
+			case EGeometryScriptUVDistortionMetric::TexelDensity:
+				Metrics[TriangleID] = FUVMetrics::TexelDensity(ReadMesh, UVSetIndex, TriangleID, MapSize);
+				break;
+			}
+		}, true);
+	});
+
 	return TargetMesh;
 }
 
