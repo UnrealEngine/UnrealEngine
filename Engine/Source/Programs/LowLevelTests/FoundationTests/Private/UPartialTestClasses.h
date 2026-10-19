@@ -83,3 +83,29 @@ public:
 	UPROPERTY()
 	int32 DerivedProperty = 200;
 };
+
+// Same reflected layout as UMovedPropertyPartialObject, but with the properties declared on the class itself.
+// Data saved from this class stands in for data saved before the properties moved into FMovedPropertyPartial.
+UCLASS()
+class UMovedPropertyNativeObject : public UObject
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY()
+	int32 StayingValue = 1;
+
+	UPROPERTY()
+	int32 MovedValue = 2;
+
+	UPROPERTY()
+	FString MovedString = TEXT("Default");
+};
+
+UCLASS(Partial)
+class UMovedPropertyPartialObject : public UObject
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY()
+	int32 StayingValue = 1;
+};

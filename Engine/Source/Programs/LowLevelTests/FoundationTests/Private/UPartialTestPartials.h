@@ -176,6 +176,68 @@ struct FTestEmptyPartial
 	GENERATED_BODY()
 };
 
+// Non-public reflected members: the generated statics must be able to take their offsets,
+// and the generated lifetime wrappers must reach a non-public constructor and BeginDestroy
+UPARTIAL(UTestPartialObject)
+struct FTestAccessPartial
+{
+	GENERATED_BODY()
+
+	int32 GetProtectedValue() const { return ProtectedValue; }
+	int32 GetPrivateValue() const { return PrivateValue; }
+	const FString& GetPrivateString() const { return PrivateString; }
+	bool GetPrivateBitfield() const { return bPrivateBitfield; }
+
+	// Counted across all instances, since GC frees the partial before the test can look at it
+	static int32 GetBeginDestroyCount() { return BeginDestroyCount; }
+	static int32 GetDestructCount() { return DestructCount; }
+
+	UFUNCTION(BlueprintPure, Category = "PartialTest")
+	int32 GetPrivateValueBP() const { return PrivateValue; }
+
+protected:
+	UPROPERTY(EditDefaultsOnly, Category = "PartialTest")
+	int32 ProtectedValue = 7;
+
+	UPROPERTY()
+	TArray<int32> ProtectedArray;
+
+	UFUNCTION()
+	int32 AddToProtectedValue(int32 Value) const { return ProtectedValue + Value; }
+
+private:
+	FTestAccessPartial()
+		: bPrivateBitfield(true)
+	{
+		ProtectedArray = { 1, 2 };
+	}
+
+	~FTestAccessPartial()
+	{
+		++DestructCount;
+	}
+
+	void BeginDestroy()
+	{
+		++BeginDestroyCount;
+	}
+
+	UPROPERTY()
+	int32 PrivateValue = 11;
+
+	UPROPERTY()
+	FString PrivateString = TEXT("Private");
+
+	UPROPERTY()
+	uint8 bPrivateBitfield : 1;
+
+	UFUNCTION()
+	void SetPrivateValue(int32 NewValue) { PrivateValue = NewValue; }
+
+	static inline int32 BeginDestroyCount = 0;
+	static inline int32 DestructCount = 0;
+};
+
 UPARTIAL(UBlueprintablePartialObject)
 struct FBlueprintFunctionPartial
 {
@@ -253,4 +315,21 @@ struct FDerivedSerializationTestPartial
 
 	UPROPERTY()
 	float DerivedPartialFloat = 3.14f;
+};
+
+// Properties moved out of UMovedPropertyNativeObject's layout, kept protected as they would be on the original class
+UPARTIAL(UMovedPropertyPartialObject)
+struct FMovedPropertyPartial
+{
+	GENERATED_BODY()
+
+	int32 GetMovedValue() const { return MovedValue; }
+	const FString& GetMovedString() const { return MovedString; }
+
+protected:
+	UPROPERTY()
+	int32 MovedValue = 2;
+
+	UPROPERTY()
+	FString MovedString = TEXT("Default");
 };

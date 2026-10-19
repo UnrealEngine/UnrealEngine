@@ -976,6 +976,8 @@ public:
 
 protected:
 
+	void LinkInternal(FArchive& Ar, bool bRelinkExistingProperties, int32& InOutPropertiesStartOffset);
+
 	/** Serializes properties of this struct */
 	COREUOBJECT_API void SerializeProperties(FArchive& Ar);
 

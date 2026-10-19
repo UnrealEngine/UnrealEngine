@@ -9,6 +9,14 @@
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
+#include "Misc/ScopeExit.h"
+
+// Tags a test as allowed to fail in constinit builds, for known gaps that only exist with constinit UObjects
+#if UE_WITH_CONSTINIT_UOBJECT
+#define UE_WITH_CONSTINIT_UOBJECT_MAYFAIL_TAG "[!mayfail]"
+#else
+#define UE_WITH_CONSTINIT_UOBJECT_MAYFAIL_TAG ""
+#endif
 
 TEST_CASE("Partials BasicAccess", "[CoreUObject][Partials][UHT]")
 {
@@ -835,4 +843,396 @@ TEST_CASE("Partials GetDefaultValue_NegativeOffset", "[CoreUObject][Serializatio
 	const void* Defaults = Class->GetDefaultObject();
 	Class->SerializeTaggedProperties(Adapter.GetSlot(), (uint8*)Obj, Class, (uint8*)Defaults);
 	CHECK(SaveData.Num() > 0);
+}
+
+// ============================================================================
+// Non-public members - the generated statics are a friend of the partial
+// ============================================================================
+
+TEST_CASE("Partials NonPublicMembers", "[CoreUObject][Partials][UHT]")
+{
+	UTestPartialObject* TestObj = NewObject<UTestPartialObject>();
+	UClass* TestClass = TestObj->GetClass();
+	FTestAccessPartial& Partial = TestObj->GetPartial<FTestAccessPartial>();
+
+	SECTION("Private partial constructor runs")
+	{
+		CHECK(Partial.GetProtectedValue() == 7);
+		CHECK(Partial.GetPrivateValue() == 11);
+		CHECK(Partial.GetPrivateString() == TEXT("Private"));
+		CHECK(Partial.GetPrivateBitfield());
+	}
+
+	SECTION("Private partial constructor runs for the CDO")
+	{
+		UTestPartialObject* CDO = GetMutableDefault<UTestPartialObject>();
+		FTestAccessPartial& CDOPartial = CDO->GetPartial<FTestAccessPartial>();
+		CHECK(CDOPartial.GetProtectedValue() == 7);
+		CHECK(CDOPartial.GetPrivateValue() == 11);
+		CHECK(CDOPartial.GetPrivateBitfield());
+	}
+
+	SECTION("Non-public partial properties are on the owner class with their access flags")
+	{
+		FProperty* ProtectedProp = TestClass->FindPropertyByName(FName("ProtectedValue"));
+		FProperty* PrivateProp = TestClass->FindPropertyByName(FName("PrivateValue"));
+		REQUIRE(ProtectedProp != nullptr);
+		REQUIRE(PrivateProp != nullptr);
+		CHECK(ProtectedProp->GetOwnerClass() == TestClass);
+		CHECK(ProtectedProp->HasAllPropertyFlags(CPF_Edit | CPF_DisableEditOnInstance));
+		CHECK(ProtectedProp->HasAnyPropertyFlags(CPF_NativeAccessSpecifierProtected));
+		CHECK(PrivateProp->HasAnyPropertyFlags(CPF_NativeAccessSpecifierPrivate));
+	}
+
+	SECTION("Reflected access to non-public partial properties reaches the partial's members")
+	{
+		FIntProperty* PrivateProp = CastField<FIntProperty>(TestClass->FindPropertyByName(FName("PrivateValue")));
+		REQUIRE(PrivateProp != nullptr);
+		CHECK(PrivateProp->GetPropertyValue_InContainer(TestObj) == 11);
+		PrivateProp->SetPropertyValue_InContainer(TestObj, 21);
+		CHECK(Partial.GetPrivateValue() == 21);
+
+		FStrProperty* StringProp = CastField<FStrProperty>(TestClass->FindPropertyByName(FName("PrivateString")));
+		REQUIRE(StringProp != nullptr);
+		CHECK(StringProp->GetPropertyValue_InContainer(TestObj) == TEXT("Private"));
+		StringProp->SetPropertyValue_InContainer(TestObj, TEXT("Reflected"));
+		CHECK(Partial.GetPrivateString() == TEXT("Reflected"));
+
+		FArrayProperty* ArrayProp = CastField<FArrayProperty>(TestClass->FindPropertyByName(FName("ProtectedArray")));
+		REQUIRE(ArrayProp != nullptr);
+		FScriptArrayHelper ArrayHelper(ArrayProp, ArrayProp->ContainerPtrToValuePtr<void>(TestObj));
+		CHECK(ArrayHelper.Num() == 2);
+	}
+
+	SECTION("Non-public partial UFUNCTIONs are on the owner class and callable through reflection")
+	{
+		UFunction* AddFunc = TestClass->FindFunctionByName(FName("AddToProtectedValue"));
+		REQUIRE(AddFunc != nullptr);
+		CHECK(AddFunc->GetOuter() == TestClass);
+		struct { int32 Value; int32 ReturnValue; } AddParams{ 5, 0 };
+		TestObj->ProcessEvent(AddFunc, &AddParams);
+		CHECK(AddParams.ReturnValue == 12);
+
+		UFunction* SetFunc = TestClass->FindFunctionByName(FName("SetPrivateValue"));
+		REQUIRE(SetFunc != nullptr);
+		struct { int32 NewValue; } SetParams{ 33 };
+		TestObj->ProcessEvent(SetFunc, &SetParams);
+		CHECK(Partial.GetPrivateValue() == 33);
+
+		UFunction* GetFunc = TestClass->FindFunctionByName(FName("GetPrivateValueBP"));
+		REQUIRE(GetFunc != nullptr);
+		CHECK(GetFunc->HasAllFunctionFlags(FUNC_BlueprintCallable | FUNC_BlueprintPure));
+		struct { int32 ReturnValue; } GetParams{ 0 };
+		TestObj->ProcessEvent(GetFunc, &GetParams);
+		CHECK(GetParams.ReturnValue == 33);
+	}
+
+	SECTION("Private partial BeginDestroy and destructor run when GC destroys the owner")
+	{
+		TestObj->AddToRoot();
+		CollectGarbage(RF_NoFlags);
+
+		const int32 BeginDestroyCountBefore = FTestAccessPartial::GetBeginDestroyCount();
+		const int32 DestructCountBefore = FTestAccessPartial::GetDestructCount();
+		TWeakObjectPtr<UTestPartialObject> Weak = NewObject<UTestPartialObject>();
+		CollectGarbage(RF_NoFlags);
+		TestObj->RemoveFromRoot();
+
+		CHECK(!Weak.IsValid());
+		CHECK(FTestAccessPartial::GetBeginDestroyCount() == BeginDestroyCountBefore + 1);
+		CHECK(FTestAccessPartial::GetDestructCount() == DestructCountBefore + 1);
+	}
+}
+
+// Bitfield bools in partials get the wrong offset with constinit UObjects: FBoolProperty::LinkInternal recomputes
+// the offset from SetBit relative to the partial and drops the partial offset added by ConstructUClassPartials.
+// Without constinit the offset is computed once in the FBoolProperty constructor, before the partial offset is added.
+TEST_CASE("Partials BitfieldBool", "[CoreUObject][Partials][UHT]" UE_WITH_CONSTINIT_UOBJECT_MAYFAIL_TAG)
+{
+	UTestPartialObject* TestObj = NewObject<UTestPartialObject>();
+	FTestAccessPartial& Partial = TestObj->GetPartial<FTestAccessPartial>();
+
+	FBoolProperty* BitProp = CastField<FBoolProperty>(TestObj->GetClass()->FindPropertyByName(FName("bPrivateBitfield")));
+	REQUIRE(BitProp != nullptr);
+	CHECK(!BitProp->IsNativeBool());
+	CHECK(BitProp->GetPropertyValue_InContainer(TestObj));
+	BitProp->SetPropertyValue_InContainer(TestObj, false);
+	CHECK(!Partial.GetPrivateBitfield());
+	CHECK(Partial.GetPrivateValue() == 11);
+	BitProp->SetPropertyValue_InContainer(TestObj, true);
+	CHECK(Partial.GetPrivateBitfield());
+}
+
+// ============================================================================
+// Moving a property from a class into a partial - tagged data saved before the move must still load
+// ============================================================================
+
+namespace UE::PartialTests
+{
+	static void SaveTagged(UObject* Obj, TArray<uint8>& OutData)
+	{
+		FMemoryWriter Writer(OutData);
+		FObjectAndNameAsStringProxyArchive Ar(Writer, false);
+		FStructuredArchiveFromArchive Adapter(Ar);
+		UClass* Class = Obj->GetClass();
+		Class->SerializeTaggedProperties(Adapter.GetSlot(), (uint8*)Obj, Class, (uint8*)Class->GetDefaultObject());
+	}
+
+	static void LoadTagged(UObject* Obj, const TArray<uint8>& Data)
+	{
+		FMemoryReader Reader(Data);
+		FObjectAndNameAsStringProxyArchive Ar(Reader, false);
+		FStructuredArchiveFromArchive Adapter(Ar);
+		UClass* Class = Obj->GetClass();
+		Class->SerializeTaggedProperties(Adapter.GetSlot(), (uint8*)Obj, Class, (uint8*)Class->GetDefaultObject());
+	}
+}
+
+TEST_CASE("Partials MovedPropertyTaggedSerialization", "[CoreUObject][Serialization][Partials]")
+{
+	using namespace UE::PartialTests;
+
+	SECTION("Tagged data saved before the move loads into the partial")
+	{
+		UMovedPropertyNativeObject* OldObj = NewObject<UMovedPropertyNativeObject>();
+		OldObj->StayingValue = 10;
+		OldObj->MovedValue = 20;
+		OldObj->MovedString = TEXT("SavedBeforeMove");
+		TArray<uint8> SaveData;
+		SaveTagged(OldObj, SaveData);
+		CHECK(SaveData.Num() > 0);
+
+		UMovedPropertyPartialObject* NewObj = NewObject<UMovedPropertyPartialObject>();
+		LoadTagged(NewObj, SaveData);
+		CHECK(NewObj->StayingValue == 10);
+		FMovedPropertyPartial& Partial = NewObj->GetPartial<FMovedPropertyPartial>();
+		CHECK(Partial.GetMovedValue() == 20);
+		CHECK(Partial.GetMovedString() == TEXT("SavedBeforeMove"));
+	}
+
+	SECTION("Tagged data saved from the partial loads into the original layout")
+	{
+		UMovedPropertyPartialObject* NewObj = NewObject<UMovedPropertyPartialObject>();
+		NewObj->StayingValue = 30;
+		FProperty* MovedValueProp = NewObj->GetClass()->FindPropertyByName(FName("MovedValue"));
+		REQUIRE(MovedValueProp != nullptr);
+		CastFieldChecked<FIntProperty>(MovedValueProp)->SetPropertyValue_InContainer(NewObj, 40);
+		TArray<uint8> SaveData;
+		SaveTagged(NewObj, SaveData);
+
+		UMovedPropertyNativeObject* OldObj = NewObject<UMovedPropertyNativeObject>();
+		LoadTagged(OldObj, SaveData);
+		CHECK(OldObj->StayingValue == 30);
+		CHECK(OldObj->MovedValue == 40);
+		CHECK(OldObj->MovedString == TEXT("Default"));
+	}
+
+	SECTION("Tagged data with default partial values leaves the partial at its defaults")
+	{
+		UMovedPropertyNativeObject* OldObj = NewObject<UMovedPropertyNativeObject>();
+		OldObj->StayingValue = 50;
+		TArray<uint8> SaveData;
+		SaveTagged(OldObj, SaveData);
+
+		UMovedPropertyPartialObject* NewObj = NewObject<UMovedPropertyPartialObject>();
+		LoadTagged(NewObj, SaveData);
+		CHECK(NewObj->StayingValue == 50);
+		FMovedPropertyPartial& Partial = NewObj->GetPartial<FMovedPropertyPartial>();
+		CHECK(Partial.GetMovedValue() == 2);
+		CHECK(Partial.GetMovedString() == TEXT("Default"));
+	}
+}
+
+// ============================================================================
+// Classes created at runtime (e.g. Blueprint generated classes) deriving from a class with partials
+// ============================================================================
+
+namespace UE::PartialTests
+{
+	// Builds a class the way the Blueprint compiler does: only script-inherited flags (so no CLASS_Partial),
+	// one added property, then relinked so the layout is computed at runtime
+	static UClass* NewRuntimeSubclass(UClass* SuperClass, TFunctionRef<FProperty*(UClass*)> NewProperty)
+	{
+		UClass* NewClass = NewObject<UClass>(GetTransientPackage(), NAME_None, RF_Public | RF_Transient);
+		NewClass->ClassFlags |= (SuperClass->ClassFlags & CLASS_ScriptInherit) | CLASS_CompiledFromBlueprint;
+		NewClass->ClassCastFlags |= SuperClass->ClassCastFlags;
+		NewClass->AddCppProperty(NewProperty(NewClass));
+		NewClass->SetSuperStruct(SuperClass);
+		NewClass->Bind();
+		NewClass->StaticLink(/*bRelinkExistingProperties =*/ true);
+		NewClass->AssembleReferenceTokenStream();
+		NewClass->AddToRoot();
+		return NewClass;
+	}
+
+	static UClass* NewRuntimeSubclass(UClass* SuperClass, FName PropertyName)
+	{
+		return NewRuntimeSubclass(SuperClass, [PropertyName](UClass* Owner) -> FProperty* { return new FIntProperty(Owner, PropertyName); });
+	}
+
+	static UClass* NewRuntimeSubclass(UClass* SuperClass, FName PropertyName, UScriptStruct* Struct)
+	{
+		return NewRuntimeSubclass(SuperClass, [PropertyName, Struct](UClass* Owner) -> FProperty*
+		{
+			FStructProperty* Property = new FStructProperty(Owner, PropertyName);
+			Property->Struct = Struct;
+			return Property;
+		});
+	}
+}
+
+TEST_CASE("Partials RuntimeSubclass", "[CoreUObject][Partials]")
+{
+	using namespace UE::PartialTests;
+
+	UClass* NativeClass = UTestPartialObject::StaticClass();
+	UClass* RuntimeClass = NewRuntimeSubclass(NativeClass, FName("RuntimeValue"));
+	UClass* RuntimeSubclass = NewRuntimeSubclass(RuntimeClass, FName("RuntimeSubValue"));
+	ON_SCOPE_EXIT
+	{
+		RuntimeSubclass->RemoveFromRoot();
+		RuntimeClass->RemoveFromRoot();
+	};
+
+	FIntProperty* RuntimeProp = CastField<FIntProperty>(RuntimeSubclass->FindPropertyByName(FName("RuntimeValue")));
+	FIntProperty* RuntimeSubProp = CastField<FIntProperty>(RuntimeSubclass->FindPropertyByName(FName("RuntimeSubValue")));
+	REQUIRE(RuntimeProp != nullptr);
+	REQUIRE(RuntimeSubProp != nullptr);
+
+	SECTION("Runtime subclasses keep the partial memory in front of the object")
+	{
+		CHECK(NativeClass->GetPropertiesStartOffset() < 0);
+		CHECK(RuntimeClass->GetPropertiesStartOffset() == NativeClass->GetPropertiesStartOffset());
+		CHECK(RuntimeSubclass->GetPropertiesStartOffset() == NativeClass->GetPropertiesStartOffset());
+		CHECK(RuntimeClass->GetMinAlignment() == NativeClass->GetMinAlignment());
+	}
+
+	SECTION("Properties added by runtime subclasses start after the super class object and fit in the allocation")
+	{
+		const int32 NativeObjectEnd = NativeClass->GetPropertiesSize() + NativeClass->GetPropertiesStartOffset();
+		const int32 RuntimeObjectEnd = RuntimeClass->GetPropertiesSize() + RuntimeClass->GetPropertiesStartOffset();
+		const int32 RuntimeSubObjectEnd = RuntimeSubclass->GetPropertiesSize() + RuntimeSubclass->GetPropertiesStartOffset();
+		CHECK(RuntimeProp->GetOffset_ForInternal() >= NativeObjectEnd);
+		CHECK(RuntimeProp->GetOffset_ForInternal() + RuntimeProp->GetSize() <= RuntimeObjectEnd);
+		CHECK(RuntimeSubProp->GetOffset_ForInternal() >= RuntimeObjectEnd);
+		CHECK(RuntimeSubProp->GetOffset_ForInternal() + RuntimeSubProp->GetSize() <= RuntimeSubObjectEnd);
+	}
+
+	SECTION("Partials are constructed for instances and the CDO of runtime subclasses")
+	{
+		UTestPartialObject* Obj = CastChecked<UTestPartialObject>(NewObject<UObject>(GetTransientPackage(), RuntimeSubclass));
+		CHECK(Obj->NativeValue == 100);
+		FTestObjectPartial& Partial = Obj->GetPartial<FTestObjectPartial>();
+		CHECK(Partial.PartialValue == 43);
+		CHECK(Partial.PartialString == TEXT("PartialDefault"));
+		CHECK(Partial.PartialArray.Num() == 3);
+		CHECK(Obj->GetPartial<FTestAccessPartial>().GetPrivateValue() == 11);
+
+		UTestPartialObject* CDO = CastChecked<UTestPartialObject>(RuntimeSubclass->GetDefaultObject());
+		CHECK(CDO->GetPartial<FTestObjectPartial>().PartialString == TEXT("PartialDefault"));
+		CHECK(CDO->GetPartial<FTestAccessPartial>().GetProtectedValue() == 7);
+	}
+
+	SECTION("Partial, native and runtime properties of a runtime subclass instance don't overlap")
+	{
+		UTestPartialObject* Obj = CastChecked<UTestPartialObject>(NewObject<UObject>(GetTransientPackage(), RuntimeSubclass));
+		FIntProperty* PartialProp = CastField<FIntProperty>(RuntimeSubclass->FindPropertyByName(FName("PartialValue")));
+		FIntProperty* NativeProp = CastField<FIntProperty>(RuntimeSubclass->FindPropertyByName(FName("NativeValue")));
+		REQUIRE(PartialProp != nullptr);
+		REQUIRE(NativeProp != nullptr);
+
+		PartialProp->SetPropertyValue_InContainer(Obj, 1);
+		NativeProp->SetPropertyValue_InContainer(Obj, 2);
+		RuntimeProp->SetPropertyValue_InContainer(Obj, 3);
+		RuntimeSubProp->SetPropertyValue_InContainer(Obj, 4);
+
+		CHECK(Obj->GetPartial<FTestObjectPartial>().PartialValue == 1);
+		CHECK(Obj->NativeValue == 2);
+		CHECK(RuntimeProp->GetPropertyValue_InContainer(Obj) == 3);
+		CHECK(RuntimeSubProp->GetPropertyValue_InContainer(Obj) == 4);
+		CHECK(Obj->GetPartial<FTestObjectPartial>().PartialString == TEXT("PartialDefault"));
+		CHECK(Obj->GetPartial<FTestAccessPartial>().GetPrivateValue() == 11);
+	}
+
+	SECTION("Partial BeginDestroy and destructor run when GC destroys a runtime subclass instance")
+	{
+		CollectGarbage(RF_NoFlags);
+
+		const int32 BeginDestroyCountBefore = FTestAccessPartial::GetBeginDestroyCount();
+		const int32 DestructCountBefore = FTestAccessPartial::GetDestructCount();
+		TWeakObjectPtr<UObject> Weak = NewObject<UObject>(GetTransientPackage(), RuntimeSubclass);
+		CollectGarbage(RF_NoFlags);
+
+		CHECK(!Weak.IsValid());
+		CHECK(FTestAccessPartial::GetBeginDestroyCount() == BeginDestroyCountBefore + 1);
+		CHECK(FTestAccessPartial::GetDestructCount() == DestructCountBefore + 1);
+	}
+}
+
+TEST_CASE("Partials RuntimeSubclass Alignment", "[CoreUObject][Partials]")
+{
+	using namespace UE::PartialTests;
+
+	UClass* NativeClass = UTestPartialObject::StaticClass();
+	UScriptStruct* AlignedStruct = TBaseStructure<FTransform>::Get();
+	const int32 StructAlignment = AlignedStruct->GetMinAlignment();
+	REQUIRE(StructAlignment > NativeClass->GetMinAlignment()); // Otherwise this doesn't test anything
+
+	UClass* AlignedClass = NewRuntimeSubclass(NativeClass, FName("AlignedValue"), AlignedStruct);
+	UClass* AlignedSubclass = NewRuntimeSubclass(AlignedClass, FName("AlignedSubValue"));
+	ON_SCOPE_EXIT
+	{
+		AlignedSubclass->RemoveFromRoot();
+		AlignedClass->RemoveFromRoot();
+	};
+
+	FStructProperty* AlignedProp = CastField<FStructProperty>(AlignedSubclass->FindPropertyByName(FName("AlignedValue")));
+	FIntProperty* AlignedSubProp = CastField<FIntProperty>(AlignedSubclass->FindPropertyByName(FName("AlignedSubValue")));
+	REQUIRE(AlignedProp != nullptr);
+	REQUIRE(AlignedSubProp != nullptr);
+
+	SECTION("A property with higher alignment pads in front of the partial memory")
+	{
+		CHECK(AlignedClass->GetMinAlignment() == StructAlignment);
+		CHECK(AlignedClass->GetPropertiesStartOffset() <= NativeClass->GetPropertiesStartOffset());
+		CHECK((-AlignedClass->GetPropertiesStartOffset()) % StructAlignment == 0);
+		CHECK(AlignedProp->GetOffset_ForInternal() % StructAlignment == 0);
+		CHECK(AlignedSubclass->GetPropertiesStartOffset() == AlignedClass->GetPropertiesStartOffset());
+		CHECK(AlignedSubProp->GetOffset_ForInternal() >= AlignedProp->GetOffset_ForInternal() + AlignedProp->GetSize());
+	}
+
+	SECTION("Instances keep the object, partials and aligned properties aligned")
+	{
+		UTestPartialObject* Obj = CastChecked<UTestPartialObject>(NewObject<UObject>(GetTransientPackage(), AlignedSubclass));
+		CHECK(((UPTRINT)Obj % StructAlignment) == 0);
+		CHECK(((UPTRINT)AlignedProp->ContainerPtrToValuePtr<void>(Obj) % StructAlignment) == 0);
+		CHECK(((UPTRINT)&Obj->GetPartial<FTestObjectPartial>() % alignof(FTestObjectPartial)) == 0);
+
+		FTransform* Transform = AlignedProp->ContainerPtrToValuePtr<FTransform>(Obj);
+		CHECK(Transform->Equals(FTransform::Identity)); // Constructed, not copied from past the end of the native CDO
+		CHECK(AlignedProp->ContainerPtrToValuePtr<FTransform>(AlignedSubclass->GetDefaultObject())->Equals(FTransform::Identity));
+		Transform->SetTranslation(FVector(1.0, 2.0, 3.0));
+		AlignedSubProp->SetPropertyValue_InContainer(Obj, 5);
+
+		CHECK(Obj->NativeValue == 100);
+		CHECK(Obj->GetPartial<FTestObjectPartial>().PartialValue == 43);
+		CHECK(Obj->GetPartial<FTestObjectPartial>().PartialString == TEXT("PartialDefault"));
+		CHECK(Obj->GetPartial<FTestAccessPartial>().GetPrivateValue() == 11);
+		CHECK(AlignedProp->ContainerPtrToValuePtr<FTransform>(Obj)->GetTranslation() == FVector(1.0, 2.0, 3.0));
+		CHECK(AlignedSubProp->GetPropertyValue_InContainer(Obj) == 5);
+	}
+
+	SECTION("Partial BeginDestroy and destructor run when GC destroys an instance with padding")
+	{
+		CollectGarbage(RF_NoFlags);
+
+		const int32 BeginDestroyCountBefore = FTestAccessPartial::GetBeginDestroyCount();
+		const int32 DestructCountBefore = FTestAccessPartial::GetDestructCount();
+		TWeakObjectPtr<UObject> Weak = NewObject<UObject>(GetTransientPackage(), AlignedSubclass);
+		CollectGarbage(RF_NoFlags);
+
+		CHECK(!Weak.IsValid());
+		CHECK(FTestAccessPartial::GetBeginDestroyCount() == BeginDestroyCountBefore + 1);
+		CHECK(FTestAccessPartial::GetDestructCount() == DestructCountBefore + 1);
+	}
 }

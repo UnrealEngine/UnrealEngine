@@ -30,8 +30,8 @@ namespace UE::CoreUObject::Private
 			if (SuperClass->PropertiesStartOffset < 0)
 			{
 				Class.MinAlignment = FMath::Max(Class.MinAlignment, SuperClass->MinAlignment); // Update alignment in case there are partials that increased alignment in base class
-				Class.PropertiesStartOffset = SuperClass->PropertiesStartOffset;
-				Class.SetPropertiesSize(Class.GetPropertiesSize() - SuperClass->PropertiesStartOffset);
+				Class.PropertiesStartOffset = -Align(-SuperClass->PropertiesStartOffset, (int32)Class.MinAlignment); // Pad in front of the partials in case this class increased alignment
+				Class.SetPropertiesSize(Class.GetPropertiesSize() - Class.PropertiesStartOffset);
 			}
 			return;
 		}
@@ -168,9 +168,15 @@ namespace UE::CoreUObject::Private
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
+	// Classes derived at runtime from a partial class (e.g. Blueprint generated classes) don't have CLASS_Partial but inherit the partial memory
+	static bool HasPartials(const UClass& Class)
+	{
+		return Class.HasAnyClassFlags(CLASS_Partial) || Class.GetPropertiesStartOffset() < 0;
+	}
+
 	void ConstructPartials(const UClass& Class, UObject* Obj)
 	{
-		if (Class.HasAnyClassFlags(CLASS_Partial))
+		if (HasPartials(Class))
 		{
 			ConstructPartials(*Class.GetSuperClass(), Obj);
 			for (FPartialClass* It = Class.Partials; It; It = It->NextPartial)
@@ -183,7 +189,7 @@ namespace UE::CoreUObject::Private
 
 	void BeginDestroyPartials(const UClass& Class, UObject* Obj)
 	{
-		if (Class.HasAnyClassFlags(CLASS_Partial))
+		if (HasPartials(Class))
 		{
 			for (FPartialClass* It = Class.Partials; It; It = It->NextPartial)
 			{
@@ -198,7 +204,7 @@ namespace UE::CoreUObject::Private
 
 	void DestructPartials(const UClass& Class, UObject* Obj)
 	{
-		if (Class.HasAnyClassFlags(CLASS_Partial))
+		if (HasPartials(Class))
 		{
 			for (FPartialClass* It = Class.Partials; It; It = It->NextPartial)
 			{
@@ -210,7 +216,7 @@ namespace UE::CoreUObject::Private
 
 	void CallPartialsGetLifetimeReplicatedProps(const UClass& Class, UObject* Obj, TArray<FLifetimeProperty>& OutLifetimeProps)
 	{
-		if (Class.HasAnyClassFlags(CLASS_Partial))
+		if (HasPartials(Class))
 		{
 			CallPartialsGetLifetimeReplicatedProps(*Class.GetSuperClass(), Obj, OutLifetimeProps);
 			for (FPartialClass* It = Class.Partials; It; It = It->NextPartial)

@@ -877,6 +877,12 @@ void UStruct::PreloadChildren(FArchive& Ar)
 
 void UStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 {
+	int32 PropertiesStartOffset = 0;
+	LinkInternal(Ar, bRelinkExistingProperties, PropertiesStartOffset);
+}
+
+void UStruct::LinkInternal(FArchive& Ar, bool bRelinkExistingProperties, int32& InOutPropertiesStartOffset)
+{
 #if WITH_EDITORONLY_DATA
 	// In the editor structures can be relinked to accomdate changes elsewhere in the struct hierarchy (mostly
 	// due to blueprint compilation, but also from package reload, live coding, and other blueprint like systems
@@ -917,6 +923,10 @@ void UStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 			MinAlignment = IntCastChecked<int16>(InheritanceSuper->GetMinAlignment());
 		}
 
+		// Memory of the super struct in front of the struct (partials) is counted in PropertiesSize but properties
+		// are placed relative to the struct, so exclude it while placing properties after the end of the super struct
+		PropertiesSize += InOutPropertiesStartOffset;
+
 		for (FField* Field = ChildProperties; Field; Field = Field->Next)
 		{
 			if (Field->GetOwner<UObject>() != this)
@@ -943,6 +953,11 @@ void UStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 				MinAlignment = IntCastChecked<int16>(FMath::Max(MinAlignment, Property->GetMinAlignment()));
 			}
 		}
+
+		// The struct is placed at -InOutPropertiesStartOffset in its memory, so pad in front of the memory in front of the
+		// struct to keep the struct and the properties added here aligned
+		InOutPropertiesStartOffset = -Align(-InOutPropertiesStartOffset, (int32)MinAlignment);
+		PropertiesSize -= InOutPropertiesStartOffset;
 
 		bool bHandledWithCppStructOps = false;
 		if (GetClass()->IsChildOf(UScriptStruct::StaticClass()))
@@ -5576,7 +5591,18 @@ void UClass::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 void UClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 {
 	check(!bRelinkExistingProperties || !(ClassFlags & CLASS_Intrinsic));
-	Super::Link(Ar, bRelinkExistingProperties);
+	if (bRelinkExistingProperties && !HasAnyClassFlags(CLASS_Partial))
+	{
+		// Classes linked at runtime (e.g. Blueprint generated classes) can't add partials, but keep the partial memory of the super class
+		// in front of the object. Classes with CLASS_Partial get their layout from ConstructUClassPartials
+		const UClass* SuperClass = GetSuperClass();
+		PropertiesStartOffset = SuperClass ? SuperClass->PropertiesStartOffset : 0;
+		LinkInternal(Ar, bRelinkExistingProperties, PropertiesStartOffset);
+	}
+	else
+	{
+		Super::Link(Ar, bRelinkExistingProperties);
+	}
 }
 
 EStructPropertyLinkFlags UClass::GetPropertyLinkFlags(UStruct* ContainerStruct, FProperty* Property) const

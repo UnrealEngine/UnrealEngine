@@ -16,8 +16,14 @@ static class UhtCodeGeneratorPartial
 		public StringBuilder AppendPartialDecl(UhtPreprocessorDefineFactory defineFactory, UhtPartial partial)
 		{
 			UhtModule module = partial.Module;
+
+			// Forward declare the statics struct at global scope so the partial can befriend it.
+			// The statics take member offsets and construct/destruct the partial, which must work for non-public members.
+			builder.Append($"struct {partial.StaticsName};\r\n\r\n");
+
 			using (UhtPreprocessorDefine macro = defineFactory.Make(builder, partial, UhtSuffix.GeneratedBody))
 			{
+				builder.Append($"\tfriend struct ::{partial.StaticsName}; \\\r\n");
 				builder.Append('\t').Append(module.Api).Append("static int32 PartialOffset; \\\r\n");
 				builder.Append('\t').Append(partial.OwnerClassName).Append("& GetOwner() {");
 				builder.Append(" return *reinterpret_cast<").Append(partial.OwnerClassName).Append("*>((uint8*)this - PartialOffset); } \\\r\n");
@@ -93,21 +99,20 @@ static class UhtCodeGeneratorPartial
 				});
 			}
 
+			// Lifetime wrappers live in the statics struct, which the partial befriends, so they can reach a non-public constructor, destructor or BeginDestroy
+			string partialFullName = $"{partial.Namespace.FullSourceName}{partial.SourceName}";
+			builder.Append($"\tstatic void ConstructPartial(void* Memory) {{ new(Memory) {partialFullName}(); }}\r\n");
+			builder.Append($"\tstatic void DestructPartial(void* Memory) {{ (({partialFullName}*)Memory)->~{partial.SourceName}(); }}\r\n");
+			if (partial.HasBeginDestroy)
+			{
+				builder.Append($"\tstatic void BeginDestroyPartial(void* Memory) {{ (({partialFullName}*)Memory)->BeginDestroy(); }}\r\n");
+			}
+
 			builder.Append("};\r\n\r\n");
 
 			// Define properties
 			builder.AppendPropertiesDefs(context, properties, propertyNexts.Nexts, 0);
 			builder.Append("\r\n");
-
-			// Wrappers
-			builder.Append($"static void Construct_{partial.SourceName}(void* Memory) {{ new(Memory) {partial.Namespace.FullSourceName}{partial.SourceName}(); }}\r\n");
-			builder.Append($"static void Destruct_{partial.SourceName}(void* Memory) {{ (({partial.Namespace.FullSourceName}{partial.SourceName}*)Memory)->~{partial.SourceName}(); }}\r\n");
-			if (partial.HasBeginDestroy)
-			{
-				// BeginDestroy wrapper (only if partial defines BeginDestroy method)
-				// For now, we'll always generate it and have it check for the method
-				builder.Append($"static void BeginDestroy_{partial.SourceName}(void* Memory) {{ (({partial.Namespace.FullSourceName}{partial.SourceName}*)Memory)->BeginDestroy(); }}\r\n");
-			}
 
 			// Define static PartialOffset member
 			builder.Append($"int32 {partial.Namespace.FullSourceName}{partial.SourceName}::PartialOffset;\r\n\r\n");
@@ -188,9 +193,9 @@ static class UhtCodeGeneratorPartial
 			});
 
 			builder.Append($"\t.PartialOffsetPtr = &{partial.Namespace.FullSourceName}{partial.SourceName}::PartialOffset,\r\n");
-			builder.Append($"\t.Constructor = &Construct_{partial.SourceName},\r\n");
-			builder.Append($"\t.BeginDestroy = {(partial.HasBeginDestroy ? $"BeginDestroy_{partial.SourceName}" : "nullptr")},\r\n");
-			builder.Append($"\t.Destructor = &Destruct_{partial.SourceName},\r\n");
+			builder.Append("\t.Constructor = &UHT_STATICS::ConstructPartial,\r\n");
+			builder.Append($"\t.BeginDestroy = {(partial.HasBeginDestroy ? "&UHT_STATICS::BeginDestroyPartial" : "nullptr")},\r\n");
+			builder.Append("\t.Destructor = &UHT_STATICS::DestructPartial,\r\n");
 			builder.Append($"\t.GetLifetimeReplicatedProps = nullptr, // TODO: Detect if method exists\r\n");
 			builder.Append("};\r\n");
 

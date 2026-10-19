@@ -4560,6 +4560,15 @@ void FObjectInitializer::InitProperties(UObject* Obj, UClass* DefaultsClass, UOb
 	// bool to indicate that we can use the faster PostConstructLink chain for initialization.
 	bool bCanUsePostConstructLink = !bCopyTransientsFromClassDefaults && DefaultsClass == Class;
 
+	// Properties that exist in the memory of the defaults. Partials are allocated in front of the object, at negative offsets,
+	// and counted in PropertiesSize, so subclasses can have properties past both ends of the memory of the defaults
+	const int32 DefaultsStartOffset = DefaultsClass->GetPropertiesStartOffset();
+	const int32 DefaultsEndOffset = DefaultsClass->GetPropertiesSize() + DefaultsStartOffset;
+	auto IsInDefaults = [DefaultsStartOffset, DefaultsEndOffset](const FProperty* P)
+	{
+		return P->IsInContainer(DefaultsEndOffset) && P->GetOffset_ForInternal() >= DefaultsStartOffset;
+	};
+
 	if (Obj->HasAnyFlags(RF_NeedLoad))
 	{
 		bCopyTransientsFromClassDefaults = false;
@@ -4597,7 +4606,7 @@ void FObjectInitializer::InitProperties(UObject* Obj, UClass* DefaultsClass, UOb
 					bool bIsTransient = P->HasAnyPropertyFlags(CPF_Transient | CPF_DuplicateTransient | CPF_NonPIEDuplicateTransient);
 					if (!bIsTransient || !P->ContainsInstancedObjectProperty())
 					{
-						if (P->IsInContainer(DefaultsClass))
+						if (IsInDefaults(P))
 						{
 							P->CopyCompleteValue_InContainer(Obj, DefaultData);
 						#if WITH_EDITORONLY_DATA
@@ -4615,7 +4624,7 @@ void FObjectInitializer::InitProperties(UObject* Obj, UClass* DefaultsClass, UOb
 					bool bIsTransient = P->HasAnyPropertyFlags(CPF_Transient | CPF_DuplicateTransient | CPF_NonPIEDuplicateTransient);
 					if (!bIsTransient || !P->ContainsInstancedObjectProperty())
 					{
-						if (P->IsInContainer(DefaultsClass))
+						if (IsInDefaults(P))
 						{
 							P->CopyCompleteValue_InContainer(Obj, DefaultData);
 						#if WITH_EDITORONLY_DATA
@@ -4653,7 +4662,7 @@ void FObjectInitializer::InitProperties(UObject* Obj, UClass* DefaultsClass, UOb
 					SetUpPropertyInitializedFlag(ClassDefaults, P);
 				#endif
 				}
-				else if (P->IsInContainer(DefaultsClass))
+				else if (IsInDefaults(P))
 				{
 					P->CopyCompleteValue_InContainer(Obj, DefaultData);
 				#if WITH_EDITORONLY_DATA
