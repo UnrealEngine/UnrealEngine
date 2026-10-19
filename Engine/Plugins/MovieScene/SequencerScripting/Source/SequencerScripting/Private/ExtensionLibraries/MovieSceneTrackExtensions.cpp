@@ -4,6 +4,7 @@
 #include "MovieSceneNameableTrack.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneTrack.h"
+#include "Tracks/MovieSceneVectorTrack.h"
 #include "SequencerScriptingAccess.h"
 #include "UObject/Stack.h"
 
@@ -71,10 +72,38 @@ FText UMovieSceneTrackExtensions::GetTrackRowDisplayName(UMovieSceneTrack* Track
 #endif
 }
 
+namespace
+{
+	/** Vector sections assert on a channel count outside 2-4, and a vector track created from script starts with none. */
+	bool CanCreateVectorSection(const UMovieSceneTrack* Track)
+	{
+		int32 NumChannelsUsed = 0;
+		if (const UMovieSceneFloatVectorTrack* FloatVectorTrack = Cast<UMovieSceneFloatVectorTrack>(Track))
+		{
+			NumChannelsUsed = FloatVectorTrack->GetNumChannelsUsed();
+		}
+		else if (const UMovieSceneDoubleVectorTrack* DoubleVectorTrack = Cast<UMovieSceneDoubleVectorTrack>(Track))
+		{
+			NumChannelsUsed = DoubleVectorTrack->GetNumChannelsUsed();
+		}
+		else
+		{
+			return true;
+		}
+		return NumChannelsUsed >= 2 && NumChannelsUsed <= 4;
+	}
+}
+
 UMovieSceneSection* UMovieSceneTrackExtensions::AddSection(UMovieSceneTrack* Track)
 {
 	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Track, true, TEXT("Cannot call AddSection on a null track")))
 	{
+		return nullptr;
+	}
+
+	if (!CanCreateVectorSection(Track))
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Call SetNumChannelsUsed (set_num_channels_used in Python) with 2, 3 or 4 on a vector track before adding a section"));
 		return nullptr;
 	}
 

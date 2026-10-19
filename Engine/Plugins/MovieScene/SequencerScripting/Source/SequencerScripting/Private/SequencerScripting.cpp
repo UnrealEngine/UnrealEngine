@@ -11,6 +11,7 @@
 #include "ExtensionLibraries/MovieSceneSectionEasingExtensions.h"
 #include "ExtensionLibraries/MovieSceneSequenceExtensions.h"
 #include "ExtensionLibraries/MovieSceneTrackExtensions.h"
+#include "ExtensionLibraries/MovieSceneVectorTrackExtensions.h"
 #include "Modules/ModuleManager.h"
 #include "SequencerScriptingAccess.h"
 
@@ -28,11 +29,15 @@ void FSequencerScriptingModule::StartupModule()
 	SectionEasingToolsetRegistration.Emplace(UMovieSceneSectionEasingExtensions::StaticClass());
 	SequenceToolsetRegistration.Emplace(UMovieSceneSequenceExtensions::StaticClass());
 	BindingToolsetRegistration.Emplace(UMovieSceneBindingExtensions::StaticClass());
+	FloatVectorTrackToolsetRegistration.Emplace(UMovieSceneFloatVectorTrackExtensions::StaticClass());
+	DoubleVectorTrackToolsetRegistration.Emplace(UMovieSceneDoubleVectorTrackExtensions::StaticClass());
 }
 
 void FSequencerScriptingModule::ShutdownModule()
 {
 	UE::SequencerScripting::ShutdownAssetAccessCache();
+	DoubleVectorTrackToolsetRegistration.Reset();
+	FloatVectorTrackToolsetRegistration.Reset();
 	BindingToolsetRegistration.Reset();
 	SequenceToolsetRegistration.Reset();
 	SectionToolsetRegistration.Reset();
