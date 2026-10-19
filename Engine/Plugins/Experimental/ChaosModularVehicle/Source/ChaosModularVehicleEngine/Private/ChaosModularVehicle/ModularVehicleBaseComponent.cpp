@@ -34,6 +34,9 @@
 DEFINE_LOG_CATEGORY(LogModularBase);
 
 
+bool bModularVehicle_GameThreadOutputData_Reuse = true;
+FAutoConsoleVariableRef CVarModularVehicleGameThreadOutputDataReuse(TEXT("p.ModularVehicle.GameThreadOutputData.Reuse"), bModularVehicle_GameThreadOutputData_Reuse, TEXT("Refill last frame's interpolated module outputs on the game thread instead of allocating new ones every frame."));
+
 bool bModularVehicle_SuspensionConstraint_Enabled = true;
 FAutoConsoleVariableRef CVarModularVehicleSuspensionConstraintEnabled(TEXT("p.ModularVehicle.SuspensionConstraint.Enabled"), bModularVehicle_SuspensionConstraint_Enabled, TEXT("Enable/Disable suspension constraint falling back to simple forces when constraint disabled (requires restart)."));
 
@@ -1339,39 +1342,60 @@ void UModularVehicleBaseComponent::ParallelUpdate(const Chaos::FCreatedModules& 
 	{
 		if (CurrentOutput->bValid && PVehicleOutput)
 		{
-			PVehicleOutput->Clean();
+			const int NumItems = CurrentOutput->VehicleSimOutput.SimTreeOutputData.Num();
+
+			// Last frame's entries are refilled below when the same module is still at the index, and freed otherwise
+			TArray<Chaos::FSimOutputData*>& PreviousFrameOutputs = PVehicleOutput->PreviousSimTreeOutputData;
+			Swap(PreviousFrameOutputs, PVehicleOutput->SimTreeOutputData);
+			PVehicleOutput->SimTreeOutputData.Reset(NumItems);
+			PVehicleOutput->SimTreeOutputNodes.Reset();
+			PVehicleOutput->OutputLayoutId = 0;
 
 			PVehicleOutput->NewlyCreatedModuleGuids = ModuleEvents.ModuleEvents;
 
-			int NumItems = CurrentOutput->VehicleSimOutput.SimTreeOutputData.Num();
-			PVehicleOutput->SimTreeOutputData.Reserve(NumItems);
+			const FModularVehicleAsyncOutput* NextOutput = static_cast<FModularVehicleAsyncOutput*>(NextAsyncOutput);
+			for (int I = 0; I < NumItems; I++)
+			{
+				Chaos::FSimOutputData* CurrentSimData = CurrentOutput->VehicleSimOutput.SimTreeOutputData[I];
 
-			if (const FModularVehicleAsyncOutput* NextOutput = static_cast<FModularVehicleAsyncOutput*>(NextAsyncOutput))
-			{
-				for (int I = 0; I < NumItems; I++)
+				// Same index first; the guid search covers a tree that changed between steps
+				const Chaos::FSimOutputData* NextSimData = nullptr;
+				if (NextOutput)
 				{
-					Chaos::FSimOutputData* CurrentSimData = CurrentOutput->VehicleSimOutput.SimTreeOutputData[I];
-					if (Chaos::FSimOutputData* NextSimData = FindModuleOutputFromGuid(NextOutput->VehicleSimOutput, CurrentSimData->ModuleGuid)) //NextOutput->VehicleSimOutput.SimTreeOutputData[I];
-					{
-						PVehicleOutput->SimTreeOutputData.EmplaceAt(I, CurrentSimData->MakeNewData());
-						PVehicleOutput->SimTreeOutputData[I]->Lerp(*CurrentSimData, *NextSimData, OutputInterpAlpha);
-					}
-					else
-					{
-						PVehicleOutput->SimTreeOutputData.EmplaceAt(I, CurrentSimData->MakeNewData());
-						PVehicleOutput->SimTreeOutputData[I]->Lerp(*CurrentSimData, *CurrentSimData, 0);
-					}
+					const TArray<Chaos::FSimOutputData*>& NextItems = NextOutput->VehicleSimOutput.SimTreeOutputData;
+					const bool bAligned = NextItems.IsValidIndex(I) && NextItems[I] && NextItems[I]->ModuleGuid == CurrentSimData->ModuleGuid;
+					NextSimData = bAligned ? NextItems[I] : FindModuleOutputFromGuid(NextOutput->VehicleSimOutput, CurrentSimData->ModuleGuid);
+				}
+
+				Chaos::FSimOutputData* InterpolatedData = nullptr;
+				if (bModularVehicle_GameThreadOutputData_Reuse && PreviousFrameOutputs.IsValidIndex(I) && PreviousFrameOutputs[I]
+					&& PreviousFrameOutputs[I]->ModuleGuid == CurrentSimData->ModuleGuid
+					&& PreviousFrameOutputs[I]->GetSimType() == CurrentSimData->GetSimType())
+				{
+					InterpolatedData = PreviousFrameOutputs[I];
+					PreviousFrameOutputs[I] = nullptr;
+				}
+				else
+				{
+					InterpolatedData = CurrentSimData->MakeNewData();
+				}
+
+				PVehicleOutput->SimTreeOutputData.Add(InterpolatedData);
+				if (NextSimData)
+				{
+					InterpolatedData->Lerp(*CurrentSimData, *NextSimData, OutputInterpAlpha);
+				}
+				else
+				{
+					InterpolatedData->Lerp(*CurrentSimData, *CurrentSimData, 0);
 				}
 			}
-			else
+
+			for (Chaos::FSimOutputData* Unused : PreviousFrameOutputs)
 			{
-				for (int I = 0; I < NumItems; I++)
-				{
-					Chaos::FSimOutputData* CurrentSimData = CurrentOutput->VehicleSimOutput.SimTreeOutputData[I];
-					PVehicleOutput->SimTreeOutputData.EmplaceAt(I, CurrentSimData->MakeNewData());
-					PVehicleOutput->SimTreeOutputData[I]->Lerp(*CurrentSimData, *CurrentSimData, 0);
-				}
+				delete Unused;
 			}
+			PreviousFrameOutputs.Reset();
 
 
 			for (int I = 0; I < NumItems; I++)

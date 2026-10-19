@@ -193,6 +193,11 @@ struct FPhysicsVehicleOutput
 			}
 		}
 		SimTreeOutputData.Empty();
+		for (Chaos::FSimOutputData* Data : PreviousSimTreeOutputData)
+		{
+			delete Data;
+		}
+		PreviousSimTreeOutputData.Empty();
 		SimTreeOutputNodes.Empty();
 		OutputLayoutId = 0;
 	}
@@ -218,6 +223,8 @@ struct FPhysicsVehicleOutput
 	}
 
 	TArray<Chaos::FSimOutputData*> SimTreeOutputData;
+	/** Last frame's SimTreeOutputData, swapped out by ParallelUpdate so the entries and both buffers are refilled instead of reallocated */
+	TArray<Chaos::FSimOutputData*> PreviousSimTreeOutputData;
 	TArray<Chaos::FCreatedModule> NewlyCreatedModuleGuids;
 
 	/** The module tree layout that filled SimTreeOutputData, and the tree node of each entry. Zero if no layout filled it. */
