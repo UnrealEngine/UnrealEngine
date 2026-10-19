@@ -77,51 +77,49 @@ TArray<FDetailsViewObjectRoot> FEntityDetailsViewObjectFilter::FilterObjects(con
 		}
 
 		// Narrow the displayed class to the nearest ancestor the current editing scope may see.
-		if (UE::SceneGraphEditorUtil::AreAccessSpecifiersEnforced())
+		using namespace UE::Editor::DataStorage;
+		ICoreProvider* CoreProvider = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		const RowHandle EditingScopeRow = Scope::GetCurrentScope();
+		if (CoreProvider && UE::SceneGraphEditorUtil::AreAccessSpecifiersEnforced(*CoreProvider, FTedsRowHandle{ .RowHandle = EditingScopeRow }))
 		{
-			using namespace UE::Editor::DataStorage;
-			if (ICoreProvider* CoreProvider = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+			const UClass* CommonVisibleClass = nullptr;
+			bool bAllResolved = true;
+			bool bAnyPartial = false;
+
+			for (UObject* Object : Root.Objects)
 			{
-				const RowHandle ClampEditingScopeRow = Scope::GetCurrentScope();
-				const UClass* CommonVisibleClass = nullptr;
-				bool bAllResolved = true;
-				bool bAnyPartial = false;
-
-				for (UObject* Object : Root.Objects)
+				if (Object == nullptr)
 				{
-					if (Object == nullptr)
-					{
-						bAllResolved = false;
-						break;
-					}
-
-					verse::entity* const ResolvedEntity = ResolveEntity(Object);
-					if (ResolvedEntity == nullptr && !Object->IsA<verse::component>())
-					{
-						bAllResolved = false;
-						break;
-					}
-					UObject* const KeyObject = ResolvedEntity ? static_cast<UObject*>(ResolvedEntity) : Object;
-
-					const RowHandle ValueRow = CoreProvider->LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKey(KeyObject));
-					const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*CoreProvider, ClampEditingScopeRow, ValueRow);
-					const FVerseAccessResult Visible = UE::SceneGraphEditorUtil::ResolveVisibleTypeFromScope(*CoreProvider, ScopeVerseRow, ValueRow);
-
-					if (Visible.VisibleClass == nullptr)
-					{
-						bAllResolved = false;
-						break;
-					}
-					bAnyPartial |= (Visible.Result == EAccessResult::Partial);
-					CommonVisibleClass = CommonVisibleClass
-						? UClass::FindCommonBase(const_cast<UClass*>(CommonVisibleClass), const_cast<UClass*>(Visible.VisibleClass))
-						: Visible.VisibleClass;
+					bAllResolved = false;
+					break;
 				}
 
-				if (bAllResolved && bAnyPartial && CommonVisibleClass != nullptr)
+				verse::entity* const ResolvedEntity = ResolveEntity(Object);
+				if (ResolvedEntity == nullptr && !Object->IsA<verse::component>())
 				{
-					Root.DisplayClassOverride = CommonVisibleClass;
+					bAllResolved = false;
+					break;
 				}
+				UObject* const KeyObject = ResolvedEntity ? static_cast<UObject*>(ResolvedEntity) : Object;
+
+				const RowHandle ValueRow = CoreProvider->LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKey(KeyObject));
+				const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*CoreProvider, EditingScopeRow, ValueRow);
+				const FVerseAccessResult Visible = UE::SceneGraphEditorUtil::ResolveVisibleTypeFromScope(*CoreProvider, ScopeVerseRow, ValueRow);
+
+				if (Visible.VisibleClass == nullptr)
+				{
+					bAllResolved = false;
+					break;
+				}
+				bAnyPartial |= (Visible.Result == EAccessResult::Partial);
+				CommonVisibleClass = CommonVisibleClass
+					? UClass::FindCommonBase(const_cast<UClass*>(CommonVisibleClass), const_cast<UClass*>(Visible.VisibleClass))
+					: Visible.VisibleClass;
+			}
+
+			if (bAllResolved && bAnyPartial && CommonVisibleClass != nullptr)
+			{
+				Root.DisplayClassOverride = CommonVisibleClass;
 			}
 		}
 
@@ -132,10 +130,6 @@ TArray<FDetailsViewObjectRoot> FEntityDetailsViewObjectFilter::FilterObjects(con
 				FClassViewerModule& ClassViewerModule = FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer");
 				const TSharedPtr<IClassViewerFilter>& GlobalClassFilter = ClassViewerModule.GetGlobalClassViewerFilter();
 				TSharedRef<FClassViewerFilterFuncs> ClassFilterFuncs = ClassViewerModule.CreateFilterFuncs();
-
-				using namespace UE::Editor::DataStorage;
-				ICoreProvider* CoreProvider = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-				const RowHandle EditingScopeRow = Scope::GetCurrentScope();
 
 				EntityDisplayManager->ClearDisplayedComponents();
 

@@ -49,6 +49,7 @@
 #include "ILevelEditor.h"
 #include "Input/DragAndDrop.h"
 #include "IPlacementModeModule.h"
+#include "ISolarisEditorModule.h"
 #include "KismetCompilerModule.h"
 #include "LevelEditor.h"
 #include "LevelEditorContextMenu.h"
@@ -579,6 +580,13 @@ void FEntityEditorModule::StartupModule()
 	SetSceneGraphToolsetEnabled(CVarEnableSceneGraphToolset.GetValueOnGameThread());
 	SceneGraphToolsetEnabledChangedHandle = CVarEnableSceneGraphToolset.AsVariable()->OnChangedDelegate().Add(
 		FConsoleVariableDelegate::CreateRaw(this, &FEntityEditorModule::OnSceneGraphToolsetEnabledChanged));
+
+	// Access specifier enforcement is derived from this CVar and the current Verse project; republish it whenever either changes
+	if (IConsoleVariable* EnforceAccessSpecifierCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.EnforceAccessSpecifierVisibility")))
+	{
+		EnforceAccessSpecifierCVarChangedHandle = EnforceAccessSpecifierCVar->OnChangedDelegate().AddRaw(this, &FEntityEditorModule::OnEnforceAccessSpecifierCVarChanged);
+	}
+	CurrentVerseProjectChangedHandle = ISolarisEditorModule::Get().OnCurrentProjectChanged().AddRaw(this, &FEntityEditorModule::OnCurrentVerseProjectChanged);
 
 	PropertyModule.RegisterCustomClassLayout(verse::component::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FEntityComponentCustomization::MakeInstance));
@@ -1260,6 +1268,23 @@ void FEntityEditorModule::ShutdownModule()
 	SceneGraphToolsetEnabledChangedHandle.Reset();
 	SceneGraphToolsetRegistration.Reset();
 
+	if (EnforceAccessSpecifierCVarChangedHandle.IsValid())
+	{
+		if (IConsoleVariable* EnforceAccessSpecifierCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.EnforceAccessSpecifierVisibility")))
+		{
+			EnforceAccessSpecifierCVar->OnChangedDelegate().Remove(EnforceAccessSpecifierCVarChangedHandle);
+		}
+		EnforceAccessSpecifierCVarChangedHandle.Reset();
+	}
+	if (CurrentVerseProjectChangedHandle.IsValid())
+	{
+		if (ISolarisEditorModule::IsModuleLoaded())
+		{
+			ISolarisEditorModule::Get().OnCurrentProjectChanged().Remove(CurrentVerseProjectChangedHandle);
+		}
+		CurrentVerseProjectChangedHandle.Reset();
+	}
+
 	if (FModuleManager::Get().IsModuleLoaded(TEXT("PropertyEditor")))
 	{
 		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
@@ -1561,7 +1586,28 @@ void FEntityEditorModule::OnPostEngineInit()
 		IAdvancedRenamerModule::Get().OnCollectCanOpenRenamer().AddRaw(this, &FEntityEditorModule::CanOpenEntityRenameProvider);
 		RegisterSelectedObjectsBatchRenameContextMenuEntry();
 	}
-	
+
+	PublishAccessSpecifierEnforcement();
+}
+
+void FEntityEditorModule::OnEnforceAccessSpecifierCVarChanged(IConsoleVariable* CVar)
+{
+	PublishAccessSpecifierEnforcement();
+}
+
+void FEntityEditorModule::OnCurrentVerseProjectChanged(const FVerseEditorProjectInfo& ProjectInfo)
+{
+	PublishAccessSpecifierEnforcement();
+}
+
+void FEntityEditorModule::PublishAccessSpecifierEnforcement()
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		UE::SceneGraphEditorUtil::PublishAccessSpecifierEnforcement(*Storage);
+	}
 }
 
 void FEntityEditorModule::OnEnginePreExit()

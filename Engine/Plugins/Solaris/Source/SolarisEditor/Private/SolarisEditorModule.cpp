@@ -2002,7 +2002,10 @@ private:
 	//~ End IModuleInterface interface
 
 	//~ Begin ISolarisEditorModule interface
-	virtual void SetCurrentProject(const FString& ProjectName) override;
+	using ISolarisEditorModule::SetCurrentProject;
+	virtual void SetCurrentProject(const FVerseEditorProjectInfo& ProjectInfo) override;
+	virtual const FVerseEditorProjectInfo& GetCurrentProject() const override { return CurrentProject; }
+	virtual FOnCurrentProjectChanged& OnCurrentProjectChanged() override { return OnCurrentProjectChangedEvent; }
 	virtual void UpdateVerseIde(const FString& ProjectName, TArray<uLang::CUTF8String> ProjectContentDirs) override;
 	virtual FString GetProjectName() const override { return ensure(SolarisEditor) ? SolarisEditor->CurrentProjectName : ""; }
 	virtual uLang::CUTF8String GetProjectFilePath() const override { return ensure(SolarisEditor) ? SolarisEditor->GenerateProjectFilePath() : ""; }
@@ -2107,6 +2110,8 @@ private:
 
 	FPreBuildScriptsEvent OnPreBuildScriptsEvent;
 	FOnBuildScriptsButtonPressed OnBuildScriptsButtonPressedEvent;
+	FVerseEditorProjectInfo CurrentProject;
+	FOnCurrentProjectChanged OnCurrentProjectChangedEvent;
 	TUniquePtr<FVisualStudioCodeVerseEditorAccessor> VSCodeVerseEditorAccessor;
 	TUniquePtr<FCustomCommandLineVerseEditorAccessor> CustomCommandLineVerseEditorAccessor;
 	mutable FVerseEditorOpenResult LastVerseFileOpenResult;
@@ -2504,14 +2509,22 @@ void FSolarisEditorModule::ShutdownModule()
 	UE::UnrealEd::PackageTools_Private::OnUnloadPackagesDelegate.RemoveAll(this);
 }
 
-void FSolarisEditorModule::SetCurrentProject(const FString& ProjectName)
+void FSolarisEditorModule::SetCurrentProject(const FVerseEditorProjectInfo& ProjectInfo)
 {
-	ISolarisLoadCompilerModule::Get().SetCurrentProject(ProjectName);
+	ISolarisLoadCompilerModule::Get().SetCurrentProject(ProjectInfo.Name);
 
 	if (ensureAlways(SolarisEditor))
 	{
-		SolarisEditor->CurrentProjectName = ProjectName;
+		SolarisEditor->CurrentProjectName = ProjectInfo.Name;
 		SolarisEditor->ResetBuildScriptsIcon();
+	}
+
+	if (ProjectInfo != CurrentProject)
+	{
+		CurrentProject = ProjectInfo;
+		// Broadcast a copy: a listener that calls SetCurrentProject again would otherwise change it under later listeners
+		const FVerseEditorProjectInfo ChangedProject = CurrentProject;
+		OnCurrentProjectChangedEvent.Broadcast(ChangedProject);
 	}
 }
 

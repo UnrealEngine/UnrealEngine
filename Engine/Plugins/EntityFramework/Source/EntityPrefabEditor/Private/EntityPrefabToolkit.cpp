@@ -5,6 +5,7 @@
 #include "AssetEditorModeManager.h"
 #include "Columns/EntityEditorWidgetColumns.h" // FHideEntityGuidsTag
 #include "Columns/EntityIdentificationColumns.h" // FEntityTag
+#include "Columns/VerseAccessSpecifierColumns.h"
 #include "EditorViewportCommands.h"
 #include "EditorViewportTabContent.h"
 #include "MeshEntityComponent.h"
@@ -3130,6 +3131,23 @@ void FEntityPrefabToolkit::Tick(float DeltaTime)
 
 	// Push the prefab editor context so child operations see it
 	Scope::FPushScopeGuard PushScopeGuard(PrefabEditorScopeRow);
+
+	// Enforcement is scope data, not data on the filtered rows, so the Verse access filter doesn't notice when it changes
+	if (DataStorage)
+	{
+		const Scope::FScopeDataVersion AccessEnforcementVersion = DataStorage->GetScopeDataVersion<FVerseAccessSpecifierEnforcementColumn>(PrefabEditorScopeRow);
+		if (AccessEnforcementVersion != LastAccessEnforcementVersion)
+		{
+			LastAccessEnforcementVersion = AccessEnforcementVersion;
+			// The version moves on any scope data write to the row that holds the column, so only refresh when the value flips
+			const bool bAccessEnforced = UE::SceneGraphEditorUtil::AreAccessSpecifiersEnforced(*DataStorage, FTedsRowHandle{ .RowHandle = PrefabEditorScopeRow });
+			if (!LastAccessEnforced.IsSet() || LastAccessEnforced.GetValue() != bAccessEnforced)
+			{
+				LastAccessEnforced = bAccessEnforced;
+				bVerseAccessNeedsRefresh = true;
+			}
+		}
+	}
 
 	bool bAnyComponentSelected = false;
 

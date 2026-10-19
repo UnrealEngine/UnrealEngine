@@ -4,6 +4,7 @@
 
 #include "Component.h"
 #include "DataStorage/Handles.h"
+#include "DataStorage/Scope/EditorDataScope.h"
 #include "Containers/Array.h"
 #include "Elements/Framework/TypedElementHandle.h"
 #include "Settings/LevelEditorMiscSettings.h"
@@ -277,7 +278,7 @@ namespace UE::SceneGraphEditorUtil
 	 * Prefer CanReadValueFieldFromScope when a value row is available so the per-field access specifier authored on
 	 * the parent entity class is honored.
 	 *
-	 * Returns true (allow) when: the Verse.EnforceAccessSpecifierVisibility CVar is off, Class is null or
+	 * Returns true (allow) when: access specifiers aren't enforced, Class is null or
 	 * has no Verse path, ScopeVersePathRow is invalid, no access provider exists, or the class path is absent from the
 	 * Verse path mapping domain.
 	 */
@@ -291,7 +292,7 @@ namespace UE::SceneGraphEditorUtil
 	 * Returns true if ClassToConstruct can be constructed from the scope identified by ScopeVersePathRow (a Verse-path
 	 * mapping-domain row; obtain it via ResolveEditingScopeVerseRow) via IVerseAccessSpecifierProvider::CanConstruct.
 	 *
-	 * Returns true (allow) when: the Verse.EnforceAccessSpecifierVisibility CVar is off, ClassToConstruct is null or
+	 * Returns true (allow) when: access specifiers aren't enforced, ClassToConstruct is null or
 	 * has no Verse path, ScopeVersePathRow is invalid, no access provider exists, or the class path is absent from the
 	 * Verse path mapping domain.
 	 */
@@ -324,7 +325,7 @@ namespace UE::SceneGraphEditorUtil
 	 * (Subject = ValueRow, Object = Field row) and asks IVerseAccessSpecifierProvider::CanRead with the Field row as
 	 * target, honoring the per-field access specifier authored on the parent entity class.
 	 *
-	 * Returns true (allow) when: the Verse.EnforceAccessSpecifierVisibility CVar is off, the Verse entity fields
+	 * Returns true (allow) when: access specifiers aren't enforced, the Verse entity fields
 	 * feature is disabled, ScopeVersePathRow or ValueRow is invalid, no access provider exists, the VerseFieldValueOf
 	 * relation is unregistered, or no Field row owns ValueRow (legacy / non-verse components).
 	 */
@@ -345,10 +346,21 @@ namespace UE::SceneGraphEditorUtil
 		UE::Editor::DataStorage::EAccessResult MinAccessLevel);
 
 	/**
-	 * Reports whether Verse access specifiers are being enforced in editor workflows.
-	 * Backed by the Verse.EnforceAccessSpecifierVisibility CVar.
+	 * Reports whether Verse access specifiers are being enforced in editor workflows. On when the current Verse project
+	 * (ISolarisEditorModule::GetCurrentProject) has a Verse version that enforces them, unless the
+	 * Verse.EnforceAccessSpecifierVisibility CVar forces it on (1) or off (0). Reads FVerseAccessSpecifierEnforcementColumn from
+	 * ScopeRow's scope hierarchy, or from the root scope when ScopeRow isn't available. The column is only published on the root
+	 * scope, so the answer is the same from every scope; watch the column's scope data version to know when it changes.
 	 */
-	UE_INTERNAL bool AreAccessSpecifiersEnforced();
+	UE_INTERNAL ENTITYEDITOR_API bool AreAccessSpecifiersEnforced(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		FTedsRowHandle ScopeRow = FTedsRowHandle{ .RowHandle = UE::Editor::DataStorage::Scope::GetCurrentScope() });
+
+	/**
+	 * Recomputes enforcement from the CVar and the current Verse project and publishes it on the TEDS root scope as
+	 * FVerseAccessSpecifierEnforcementColumn. Only writes when the value changes. Call whenever either input changes.
+	 */
+	UE_INTERNAL ENTITYEDITOR_API void PublishAccessSpecifierEnforcement(UE::Editor::DataStorage::ICoreProvider& Storage);
 
 	namespace Private
 	{

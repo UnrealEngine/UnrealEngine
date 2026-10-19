@@ -29,6 +29,7 @@ class IAdvancedRenamerProvider;
 class IPropertyTypeIdentifier;
 struct FOnGenerateGlobalRowExtensionArgs;
 struct FPropertyRowExtensionButton;
+struct FVerseEditorProjectInfo;
 class IConsoleVariable;
 
 namespace UE::Toolset
@@ -111,6 +112,11 @@ private:
 	void SetSceneGraphToolsetEnabled(bool bEnabled);
 	void OnSceneGraphToolsetEnabledChanged(IConsoleVariable* Variable);
 
+	// Keeps FVerseAccessSpecifierEnforcementColumn on the TEDS root scope in sync with its inputs
+	void PublishAccessSpecifierEnforcement();
+	void OnEnforceAccessSpecifierCVarChanged(IConsoleVariable* CVar);
+	void OnCurrentVerseProjectChanged(const FVerseEditorProjectInfo& ProjectInfo);
+
 	// Publishes the level's entry as the base of the FEditingVerseScopeStack on the level editor's root scope row. Refreshed on map change.
 	void RefreshLevelEditorScopeRoot(UWorld* World);
 	void ClearLevelEditorScopeRoot();
@@ -128,6 +134,8 @@ private:
 	FDelegateHandle ObjectsReplacedHandle;
 	FDelegateHandle TedsUiOverrideChangedHandle;
 	FDelegateHandle SceneGraphToolsetEnabledChangedHandle;
+	FDelegateHandle EnforceAccessSpecifierCVarChangedHandle;
+	FDelegateHandle CurrentVerseProjectChangedHandle;
 	FDelegateHandle LevelEditorMapChangedHandle;
 	FDelegateHandle LevelViewportClientListChangedHandle;
 

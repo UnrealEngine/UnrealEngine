@@ -7,12 +7,35 @@
 #include "SolBuildResults.h"
 #include "IVersaTilesIde.h"
 #include "uLang/VerseLocalizationGen.h"
+#include "uLang/SourceProject/VerseVersion.h"
 #include "VerseEditorOpenResult.h"
 
 class IPlugin;
 class IVerseEditorAccessor;
 class SVerseExplorer;
 class UVerseClass;
+
+/**
+ * The Verse project the editor has open, as set by the host that manages projects (e.g. the UEFN project manager).
+ * Engine code uses this to make per-project decisions without depending on the host's project system.
+ */
+struct FVerseEditorProjectInfo
+{
+	/** Name of the Verse project. Empty means the Verse project associated with the uproject. */
+	FString Name;
+
+	/**
+	 * Effective Verse language version of the project. Compare against the feature constants in Verse::Version.
+	 * Versions are authored per plugin; the host decides how to fold them into one (UEFN uses the minimum).
+	 */
+	uint32 VerseVersion = Verse::Version::Default;
+
+	// Case-sensitive, unlike FString's operator==, so a rename that only changes case still counts as a change
+	bool operator==(const FVerseEditorProjectInfo& Other) const
+	{
+		return Name.Equals(Other.Name, ESearchCase::CaseSensitive) && VerseVersion == Other.VerseVersion;
+	}
+};
 
 class ISolarisEditorModule : public IModuleInterface
 {
@@ -29,10 +52,27 @@ public:
 	}
 
 	/**
-	 * Tell the editor's Verse compiler to switch to a new Verse project with the specified name
-	 * @note if the specified name is empty, it switches to the Verse project associated with the uproject
+	 * Tell the editor's Verse compiler to switch to the given Verse project, and make it the project reported by
+	 * GetCurrentProject. Hosts call this again when a project setting such as the Verse version changes.
+	 * OnCurrentProjectChanged is broadcast only if ProjectInfo differs from the current project.
+	 * @note if ProjectInfo.Name is empty, it switches to the Verse project associated with the uproject
 	 */
-	virtual void SetCurrentProject(const FString& ProjectName) = 0;
+	virtual void SetCurrentProject(const FVerseEditorProjectInfo& ProjectInfo) = 0;
+
+	/** Switch to the named Verse project, with the default Verse version. */
+	void SetCurrentProject(const FString& ProjectName)
+	{
+		FVerseEditorProjectInfo ProjectInfo;
+		ProjectInfo.Name = ProjectName;
+		SetCurrentProject(ProjectInfo);
+	}
+
+	/** The Verse project last passed to SetCurrentProject. */
+	virtual const FVerseEditorProjectInfo& GetCurrentProject() const = 0;
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnCurrentProjectChanged, const FVerseEditorProjectInfo& /*ProjectInfo*/);
+	/** Broadcast after SetCurrentProject changes the current project, including only its Verse version changing. */
+	virtual FOnCurrentProjectChanged& OnCurrentProjectChanged() = 0;
 
 	/**
 	 * Update the Verse IDE

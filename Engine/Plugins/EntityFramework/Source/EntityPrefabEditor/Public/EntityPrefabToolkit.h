@@ -10,7 +10,9 @@
 #include "Tools/BaseAssetToolkit.h"
 #include "EditorUndoClient.h"
 #include "DataStorage/Handles.h"
+#include "DataStorage/Scope/EditorDataScopeTypes.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Misc/Optional.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 
@@ -332,6 +334,12 @@ private:
 	/** Atomic because the type info processor can set these from worker threads. */
 	std::atomic<bool> bRebuildFilters = false;
 	std::atomic<bool> bVerseAccessNeedsRefresh = false;
+
+	/** FVerseAccessSpecifierEnforcementColumn's scope data version as of the last check */
+	UE::Editor::DataStorage::Scope::FScopeDataVersion LastAccessEnforcementVersion;
+
+	/** Whether access specifiers were enforced as of the last Verse access refresh. Unset until the first check. */
+	TOptional<bool> LastAccessEnforced;
 
 	/**
 	 * Selection is stored in TEDS as the source of truth. To get updated selection, use QuerySelectedEntities()

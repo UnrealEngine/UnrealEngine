@@ -5,8 +5,11 @@
 #include "Columns/EntityEditorWidgetColumns.h"
 #include "Columns/EntityIdentificationColumns.h"
 #include "Columns/SceneOutlinerColumns.h"
+#include "Columns/VerseAccessSpecifierColumns.h"
 #include "Compatibility/SceneOutlinerRowHandleColumn.h"
+#include "Containers/Ticker.h"
 #include "DataStorage/Features.h"
+#include "DataStorage/Scope/EditorDataScopeTypes.h"
 #include "Entity.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
@@ -50,6 +53,94 @@ namespace UE::EntityEditor::Private
 		}
 		return Storage->LookupMappedRow(UE::Editor::Outliner::OutlinerMappingDomain, FMapKey(OutlinerId));
 	}
+
+	/**
+	 * Hides entity and component rows the current editing scope can't read. Whether access specifiers are enforced is scope
+	 * data rather than data on these rows, so TEDS won't re-filter them on its own; the outliner is refreshed whenever the
+	 * FVerseAccessSpecifierEnforcementColumn on the root scope changes.
+	 */
+	class FHideVerseInaccessibleRowsFilter : public UE::Editor::Outliner::FTedsOutlinerFilter
+	{
+	public:
+		FHideVerseInaccessibleRowsFilter(UE::Editor::DataStorage::ICoreProvider& InStorage, UE::Editor::DataStorage::Queries::TConstQueryFunction<bool>&& InFilterQuery)
+			: FTedsOutlinerFilter(FName(TEXT("HideVerseInaccessibleRows")), FText::GetEmpty(), MoveTemp(InFilterQuery),
+				/*bInteractiveFilter=*/ false, /*bActiveByDefault=*/ true)
+			, Storage(InStorage)
+		{
+		}
+
+		virtual ~FHideVerseInaccessibleRowsFilter() override
+		{
+			StopWatchingAccessEnforcement();
+		}
+
+		virtual void ActiveStateChanged(bool bActive) override
+		{
+			FTedsOutlinerFilter::ActiveStateChanged(bActive);
+			if (bActive)
+			{
+				StartWatchingAccessEnforcement();
+			}
+			else
+			{
+				StopWatchingAccessEnforcement();
+			}
+		}
+
+	private:
+		UE::Editor::DataStorage::Scope::FScopeDataVersion GetAccessEnforcementVersion() const
+		{
+			return Storage.GetScopeDataVersion<FVerseAccessSpecifierEnforcementColumn>(Storage.GetRootScope());
+		}
+
+		bool IsAccessEnforced() const
+		{
+			return UE::SceneGraphEditorUtil::AreAccessSpecifiersEnforced(Storage, FTedsRowHandle{ .RowHandle = Storage.GetRootScope() });
+		}
+
+		void StartWatchingAccessEnforcement()
+		{
+			if (AccessEnforcementTickerHandle.IsValid())
+			{
+				return;
+			}
+			LastAccessEnforcementVersion = GetAccessEnforcementVersion();
+			bLastAccessEnforced = IsAccessEnforced();
+			// Filters aren't shared-from-this, so the ticker is bound raw and removed before the filter is destroyed
+			AccessEnforcementTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FHideVerseInaccessibleRowsFilter::RefreshIfAccessEnforcementChanged));
+		}
+
+		void StopWatchingAccessEnforcement()
+		{
+			FTSTicker::RemoveTicker(AccessEnforcementTickerHandle);
+			AccessEnforcementTickerHandle.Reset();
+		}
+
+		bool RefreshIfAccessEnforcementChanged(float DeltaTime)
+		{
+			const UE::Editor::DataStorage::Scope::FScopeDataVersion AccessEnforcementVersion = GetAccessEnforcementVersion();
+			if (AccessEnforcementVersion != LastAccessEnforcementVersion)
+			{
+				LastAccessEnforcementVersion = AccessEnforcementVersion;
+				// The version moves on any scope data write to the root scope, so only refresh when the value flips
+				const bool bAccessEnforced = IsAccessEnforced();
+				if (bAccessEnforced != bLastAccessEnforced)
+				{
+					bLastAccessEnforced = bAccessEnforced;
+					if (const TSharedPtr<UE::Editor::Outliner::FTedsOutlinerImpl> TedsOutlinerImplPin = TedsOutlinerImpl.Pin())
+					{
+						TedsOutlinerImplPin->FullRefresh();
+					}
+				}
+			}
+			return true;
+		}
+
+		UE::Editor::DataStorage::ICoreProvider& Storage;
+		UE::Editor::DataStorage::Scope::FScopeDataVersion LastAccessEnforcementVersion;
+		bool bLastAccessEnforced = false;
+		FTSTicker::FDelegateHandle AccessEnforcementTickerHandle;
+	};
 }
 
 void UEntityEditorSceneOutlinerWidgetFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
@@ -296,12 +387,7 @@ void FEntityEditorTedsSceneOutlinerWidgetConstructor::GetFilters(UE::Editor::Dat
 			return UE::SceneGraphEditorUtil::CanReachValueFieldFromScope(
 				*DataStorage, Scope::GetCurrentScope(), Row, EAccessResult::Full);
 		});
-	Filters.Add(MakeShared<UE::Editor::Outliner::FTedsOutlinerFilter>(
-		FName(TEXT("HideVerseInaccessibleRows")),
-		FText::GetEmpty(),
-		MoveTemp(HideVerseInaccessibleFilter),
-		/*bInteractiveFilter=*/ false,
-		/*bActiveByDefault=*/ true));
+	Filters.Add(MakeShared<UE::EntityEditor::Private::FHideVerseInaccessibleRowsFilter>(*DataStorage, MoveTemp(HideVerseInaccessibleFilter)));
 }
 
 void FEntityEditorTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::DataStorage::ICoreProvider* DataStorage, TMap<FName, TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters) const

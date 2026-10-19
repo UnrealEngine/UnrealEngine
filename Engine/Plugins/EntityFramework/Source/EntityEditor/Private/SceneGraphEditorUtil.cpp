@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "Assets/AssetTypes.h" // verse::mesh
 #include "Columns/EntityIdentificationColumns.h" // FEntityTag
+#include "Columns/VerseAccessSpecifierColumns.h"
 #include "Containers/VersePath.h"
 #include "DataStorage/Features.h"
 #include "DataStorage/MapKey.h"
@@ -40,6 +41,8 @@
 #include "EntityTypedElementSupport.h"
 #include "EntityNameHelpers.h"
 #include "GameProjectGenerationModule.h"
+#include "HAL/IConsoleManager.h"
+#include "ISolarisEditorModule.h"
 #include "LevelEditor.h" // FLevelEditorModule
 #include "LevelEditorSubsystem.h"
 #include "LevelEntity.h"
@@ -62,6 +65,7 @@
 #include "VerseVM/VVMVerseClass.h"
 #include "Selection.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
+#include "uLang/SourceProject/VerseVersion.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/PropertyVisitor.h"
 
@@ -954,15 +958,29 @@ TSharedPtr<IAssetReferenceFilter> UE::SceneGraphEditorUtil::MakeEntityAssetRefer
 
 namespace UE::SceneGraphEditorUtilLocals
 {
-	// True when Verse access specifiers should be enforced. When off, callers allow full access by default.
-	static bool AreAccessSpecifiersEnforced()
+	// Projects at or above this Verse version get access specifiers enforced in editor workflows.
+	static constexpr uint32 AccessSpecifierEnforcementVerseVersion = ::Verse::Version::V2;
+
+	static int32 GEnforceAccessSpecifierVisibility = -1;
+	static FAutoConsoleVariableRef CVarEnforceAccessSpecifierVisibility(
+		TEXT("Verse.EnforceAccessSpecifierVisibility"),
+		GEnforceAccessSpecifierVisibility,
+		TEXT("Enforcement of Verse access specifiers in editor workflows.\n")
+		TEXT("-1: on when the current Verse project's language version supports it (default)\n")
+		TEXT(" 0: off\n")
+		TEXT(" 1: on"),
+		ECVF_Default);
+
+	// Derives enforcement from its inputs. Readers use the published FVerseAccessSpecifierEnforcementColumn instead, since this takes
+	// module manager locks and they run per row.
+	static bool ComputeAccessSpecifiersEnforced()
 	{
-		static IConsoleVariable* EnforceAccessCVar = nullptr;
-		if (EnforceAccessCVar == nullptr)
+		if (GEnforceAccessSpecifierVisibility >= 0)
 		{
-			EnforceAccessCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.EnforceAccessSpecifierVisibility"));
+			return GEnforceAccessSpecifierVisibility > 0;
 		}
-		return EnforceAccessCVar != nullptr && EnforceAccessCVar->GetBool();
+		return ISolarisEditorModule::IsModuleLoaded()
+			&& ISolarisEditorModule::Get().GetCurrentProject().VerseVersion >= AccessSpecifierEnforcementVerseVersion;
 	}
 
 	// Returns the access provider with OutTargetRow filled when the check should run, or nullptr when it should be
@@ -979,7 +997,7 @@ namespace UE::SceneGraphEditorUtilLocals
 
 		OutTargetRow = InvalidRowHandle;
 
-		if (!AreAccessSpecifiersEnforced())
+		if (!SceneGraphEditorUtil::AreAccessSpecifiersEnforced(Storage))
 		{
 			return nullptr;
 		}
@@ -1169,9 +1187,36 @@ bool UE::SceneGraphEditorUtil::IsVerseClassConstructible(const UClass* Class)
 	return true;
 }
 
-bool UE::SceneGraphEditorUtil::AreAccessSpecifiersEnforced()
+bool UE::SceneGraphEditorUtil::AreAccessSpecifiersEnforced(
+	UE::Editor::DataStorage::ICoreProvider& Storage,
+	FTedsRowHandle ScopeRow)
 {
-	return SceneGraphEditorUtilLocals::AreAccessSpecifiersEnforced();
+	using namespace UE::Editor::DataStorage;
+
+	const RowHandle LookupScopeRow = Storage.IsRowAvailable(ScopeRow) ? ScopeRow : Storage.GetRootScope();
+	if (const FVerseAccessSpecifierEnforcementColumn* Enforcement = Storage.GetScopeData<FVerseAccessSpecifierEnforcementColumn>(LookupScopeRow))
+	{
+		return Enforcement->bEnforced;
+	}
+	// Nothing published yet, such as during startup
+	return SceneGraphEditorUtilLocals::ComputeAccessSpecifiersEnforced();
+}
+
+void UE::SceneGraphEditorUtil::PublishAccessSpecifierEnforcement(UE::Editor::DataStorage::ICoreProvider& Storage)
+{
+	using namespace UE::Editor::DataStorage;
+
+	const RowHandle RootScope = Storage.GetRootScope();
+	const bool bEnforced = SceneGraphEditorUtilLocals::ComputeAccessSpecifiersEnforced();
+
+	// Every write bumps the scope data version, which readers refresh on, so only write when the value flips
+	const FVerseAccessSpecifierEnforcementColumn* Published = Storage.GetScopeData<FVerseAccessSpecifierEnforcementColumn>(RootScope);
+	if (Published == nullptr || Published->bEnforced != bEnforced)
+	{
+		FVerseAccessSpecifierEnforcementColumn Enforcement;
+		Enforcement.bEnforced = bEnforced;
+		Storage.SetScopeData<FVerseAccessSpecifierEnforcementColumn>(RootScope, MoveTemp(Enforcement));
+	}
 }
 
 UE::Editor::DataStorage::FVerseAccessResult UE::SceneGraphEditorUtil::Private::DegradeUnpresentableToHidden(
@@ -1194,7 +1239,7 @@ UE::Editor::DataStorage::FVerseAccessResult UE::SceneGraphEditorUtil::ResolveVis
 	using namespace UE::Editor::DataStorage;
 
 	// When access specifiers are not enforced, present every value as its own type by default.
-	if (!SceneGraphEditorUtilLocals::AreAccessSpecifiersEnforced())
+	if (!AreAccessSpecifiersEnforced(Storage))
 	{
 		return SceneGraphEditorUtilLocals::FullAsOwnType(Storage, ValueRow);
 	}
@@ -1245,7 +1290,14 @@ bool UE::SceneGraphEditorUtil::CanReachValueFieldFromScope(
 {
 	using namespace UE::Editor::DataStorage;
 
-	if (!SceneGraphEditorUtilLocals::AreAccessSpecifiersEnforced())
+	if (!AreAccessSpecifiersEnforced(Storage, FTedsRowHandle{ .RowHandle = EditingContextRow }))
+	{
+		return true;
+	}
+
+	// The editing scope root is what's being edited, so it's reachable from its own scope even though the field holding it
+	// is declared outside it. The ancestor walk below stops at the same boundary.
+	if (ResolveEditingScopeRootRow(Storage, EditingContextRow, ValueRow) == ValueRow)
 	{
 		return true;
 	}
