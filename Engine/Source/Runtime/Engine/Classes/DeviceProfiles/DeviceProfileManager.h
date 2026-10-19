@@ -354,8 +354,8 @@ public:
 	/**
 	 * Gets the parent chain and fragment that make up the final DP settings
 	 * @return a list of pairs of DP/fragment name, along with the section name to look up in ConfigSystem
-	 * Static: a pure function of (name, ConfigSystem) with no instance state, so it can be called from the static
-	 * SetDeviceProfileCVars without forcing early singleton creation via Get().
+	 * Once the manager exists, the active profile's chain uses the device's fragment selection; any other query matches
+	 * afresh and keeps nothing. Only enabled fragments are included. Static so the apply can run before the manager exists.
 	 */
 	static TArray<TTuple<FName, FString>> GetDPChain(const FString& DeviceProfileName, FConfigCacheIni* ConfigSystem);
 
@@ -494,12 +494,14 @@ private:
 
 	// Operations run their work inside this scope; a callback requesting one while it is held is rejected. When it ends,
 	// a dynamic config change notified meanwhile is reconciled, before the sinks and delegates that follow the operation;
-	// in legacy mode that reconcile is a complete reapply with its own delegates.
+	// a reapply that reconcile runs notifies the reapply listeners unless ReapplyDeviceProfile's notification covers it.
 	struct FProfileOperationScope;
 
 	// The operations' work, called by their guarded public entries and by each other.
 	static void InitializeCVarsForActiveDeviceProfileInternal(bool bPushSettings, bool bIsDeviceProfilePreview, bool bForceReload);
-	void SetOverrideDeviceProfileInternal(UDeviceProfile* DeviceProfile, const TArray<FSelectedFragmentProperties>& Fragments);
+	// bKeepSelection: a reapply keeps the fragment selection, a rule-based one matched again with its toggles; otherwise
+	// Fragments is the explicit selection, or empty to match the profile's rules afresh.
+	void SetOverrideDeviceProfileInternal(UDeviceProfile* DeviceProfile, const TArray<FSelectedFragmentProperties>& Fragments, bool bKeepSelection = false);
 #if ALLOW_OTHER_PLATFORM_CONFIG
 	void SetPreviewDeviceProfileInternal(UDeviceProfile* DeviceProfile, FName PreviewModeTag, TArray<FSelectedFragmentProperties>* OutSelectedFragments);
 	void RestorePreviewDeviceProfileInternal(FName PreviewModeTag);
@@ -508,7 +510,8 @@ private:
 
 	// Applies a dynamic config change to entries of an unchanged active chain without rebuilding it.
 	static void UpdateChainEntriesInPlace(const TArray<TTuple<FName, FString>>& Chain, TArray<TPair<int32, TMap<FName, FString>>>& ModifiedEntries);
-	// Compares the active chain with the current config and applies the differences.
+	// Compares the active chain with the current config and applies the differences; a reapply notifies the reapply
+	// delegates as ReapplyDeviceProfile does.
 	static void ReconcileActiveDeviceProfileChain(const TSet<FString>* ModifiedSections);
 	// The device profile, scalability section and preview parts of a dynamic config change.
 	static void ApplyDynamicConfigChange(const TMap<FName, TSet<FString>>& ModifiedSectionsPerBranch);
@@ -524,4 +527,21 @@ private:
 	
 	// The list of fragments that have been selected by the active profile.
 	static ENGINE_API TArray<FSelectedFragmentProperties> PlatformFragmentsSelected;
+	// The active profile's selection, matched once against the config system that holds the profile, keeping the
+	// toggles of the selection it replaces; after ResetPlatformFragmentsSelected or RefreshPlatformFragmentsSelected the
+	// next call matches again. Any other profile gets a match that is not kept.
+	static TArray<FSelectedFragmentProperties> GetPlatformFragmentsSelected(const FString& DeviceProfileName, FConfigCacheIni* ConfigSystem);
+	// The rules' current result, tagged fragments keeping their state.
+	static TArray<FSelectedFragmentProperties> MatchPlatformFragmentsKeepingToggles(const FString& DeviceProfileName, FConfigCacheIni* ConfigSystem);
+	// That result when the rules changed since the selection was matched; unset for an explicit selection or unchanged
+	// rules. The caller commits it with SetMatchedPlatformFragments inside its operation.
+	static TOptional<TArray<FSelectedFragmentProperties>> RematchPlatformFragments(const FString& DeviceProfileName);
+	// A reapply of the same profile: a matched selection stays in place and is matched again by the next apply, keeping
+	// its toggles; an explicit one is kept.
+	static void RefreshPlatformFragmentsSelected();
+	static void SetMatchedPlatformFragments(const FString& DeviceProfileName, FConfigCacheIni* ConfigSystem, TArray<FSelectedFragmentProperties>&& Fragments);
+	static void SetPlatformFragmentsSelected(TArray<FSelectedFragmentProperties> Fragments, bool bExplicit);
+	// Empties the selection so the next apply matches again.
+	static void ResetPlatformFragmentsSelected();
+	static TArray<TTuple<FName, FString>> GetDPChain(const FString& DeviceProfileName, FConfigCacheIni* ConfigSystem, const TArray<FSelectedFragmentProperties>& Fragments);
 };

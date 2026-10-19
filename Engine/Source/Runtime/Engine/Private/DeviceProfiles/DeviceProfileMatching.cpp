@@ -603,7 +603,7 @@ static FDPMatchingRulestruct ParseToRuleStruct(const FString& RuleText, FDeviceP
 	return RuleStruct;
 }
 
-static FString LoadAndProcessMatchingRulesFromConfig(const FString& ParentDP, IDeviceProfileSelectorModule* DPSelector, FConfigCacheIni* ConfigSystem)
+static FString LoadAndProcessMatchingRulesFromConfig(const FString& ParentDP, IDeviceProfileSelectorModule* DPSelector, FConfigCacheIni* ConfigSystem, bool bRecordStatus)
 {
 	const TArray<FString> MatchingRulesArray = GetMatchedRulesArray(ParentDP, ConfigSystem);
 
@@ -629,7 +629,10 @@ static FString LoadAndProcessMatchingRulesFromConfig(const FString& ParentDP, ID
 		UE_CLOGF(DPMatchingErrorOutput.NumErrors > 0, LogInit, Error, "DeviceProfileMatching: %d Error(s) encountered while processing MatchedRules for %ls", DPMatchingErrorOutput.NumErrors, *ParentDP);
 	}
 
-	FGenericCrashContext::SetEngineData(TEXT("MatchingDPStatus"), ParentDP + (DPMatchingErrorOutput.NumErrors > 0 ? TEXT("Error") : TEXT("No errors")));
+	if (bRecordStatus)
+	{
+		FGenericCrashContext::SetEngineData(TEXT("MatchingDPStatus"), ParentDP + (DPMatchingErrorOutput.NumErrors > 0 ? TEXT("Error") : TEXT("No errors")));
+	}
 
 	return SelectedFragments;
 }
@@ -696,16 +699,6 @@ TArray<FSelectedFragmentProperties> UDeviceProfileManager::FindMatchingFragments
 {
 	FString SelectedFragments;
 
-	// this is temporary and will be removed when we move to mode 2 forever
-	extern int32 CVarSetMode();
-	// PlatformFragmentsSelected is a static member; access it directly rather than via Get(), which would force
-	// early singleton creation when this runs on the SetDeviceProfileCVars -> GetDPChain path before the object
-	// system is ready.
-	if (CVarSetMode() > 0 && PlatformFragmentsSelected.Num() > 0)
-	{
-		return PlatformFragmentsSelected;
-	}
-
 #if !UE_BUILD_SHIPPING
 	// Override selected fragments with commandline specified list -DPFragments=fragmentname,fragmentname2,[taggedname]fragment,... 
 	FString DPFragmentString;
@@ -726,8 +719,9 @@ TArray<FSelectedFragmentProperties> UDeviceProfileManager::FindMatchingFragments
 		}
 #endif
 		IDeviceProfileSelectorModule* DPSelector = PreviewDPSelector ? PreviewDPSelector : GetDeviceProfileSelectorModule();
-		SelectedFragments = LoadAndProcessMatchingRulesFromConfig(ParentDP, DPSelector, ConfigSystem);
-		
+		// the crash context describes the running device: its own config and, once the manager exists, its active profile
+		const bool bIsActiveDevice = ConfigSystem == GConfig && (DeviceProfileManagerSingleton == nullptr || ParentDP == DeviceProfileManagerSingleton->GetActiveDeviceProfileName());
+		SelectedFragments = LoadAndProcessMatchingRulesFromConfig(ParentDP, DPSelector, ConfigSystem, bIsActiveDevice);
 	}
 	SelectedFragments = RemoveAllWhiteSpace(SelectedFragments);
 

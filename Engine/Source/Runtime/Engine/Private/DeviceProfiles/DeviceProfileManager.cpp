@@ -125,6 +125,19 @@ namespace UE::CVarApplyMode
 	// Cvars the chain set while they were placeholders. Registering one keeps only an untagged value, so the chain's
 	// tags stay missing from its history until the chain is torn down.
 	static TSet<FName> UntrackedChainCVars;
+	// True once a selection is in place, matched or explicit, so a match with no fragments is not matched again.
+	static bool bPlatformFragmentsSelected = false;
+	// True while PlatformFragmentsSelected is a caller's explicit selection rather than the matching rules' result.
+	static bool bPlatformFragmentsExplicit = false;
+	// Advances whenever the selection or one of its toggles changes, so a reconcile can tell a listener changed it.
+	static uint32 PlatformFragmentsRevision = 0;
+	// True after a reapply asked for the selection to be matched again by the next apply, keeping its toggles.
+	static bool bPlatformFragmentsRefreshPending = false;
+	// The MatchingRules the selection was matched from; a dynamic config change re-matches only when they differ.
+	static TArray<FString> MatchedRules;
+	// True from a reapply's will-reapply broadcast to the end of its operation, in ReapplyDeviceProfile and in the
+	// reconcile; a reapply nested there sends no pair of its own.
+	static bool bReapplyListenersNotified = false;
 #if WITH_DEV_AUTOMATION_TESTS
 	// Test-only override so a single process can drive the apply mode through each value. Setting it through
 	// UDeviceProfileManager::SetCVarApplyModeForTesting transitions the active profile. Takes precedence over ResolvedMode.
@@ -218,9 +231,9 @@ static void RevertRejectedRequest(IConsoleVariable* CVar, const FString& Accepte
 	CVar->Set(*AcceptedValue, Context);
 }
 
-#if WITH_DEV_AUTOMATION_TESTS
 static void RestorePushedState(TMap<FString, FPushedCVarSetting>& PushedSettings);
 
+#if WITH_DEV_AUTOMATION_TESTS
 void UDeviceProfileManager::SetCVarApplyModeForTesting(TOptional<int32> Mode)
 {
 	if (RejectNestedProfileOperation(TEXT("SetCVarApplyModeForTesting")))
@@ -522,7 +535,11 @@ void UDeviceProfileManager::UpdateChainEntriesInPlace(const TArray<TTuple<FName,
 void UDeviceProfileManager::ReconcileActiveDeviceProfileChain(const TSet<FString>* ModifiedSections)
 {
 	UDeviceProfileManager& DPManager = UDeviceProfileManager::Get();
-	TArray<TTuple<FName, FString>> NewChain = DPManager.GetDPChain(DPManager.GetActiveDeviceProfileName(), GConfig);
+	FString ActiveProfileName = DPManager.GetActiveDeviceProfileName();
+	// a changed selection is committed inside the operation, so listeners see it together with the cvars it produced
+	const uint32 RevisionBefore = UE::CVarApplyMode::PlatformFragmentsRevision;
+	TOptional<TArray<FSelectedFragmentProperties>> RematchedFragments = RematchPlatformFragments(ActiveProfileName);
+	TArray<TTuple<FName, FString>> NewChain = GetDPChain(ActiveProfileName, GConfig, RematchedFragments.IsSet() ? RematchedFragments.GetValue() : PlatformFragmentsSelected);
 
 	// if the chain has changed, for safety, we wipe all previous cvars and start over
 	const bool bChainChanged = NewChain != DPManager.GetActiveDeviceProfileChain() || NewChain.Num() != UE::CVarApplyMode::ActiveChainCVars.Num();
@@ -548,12 +565,56 @@ void UDeviceProfileManager::ReconcileActiveDeviceProfileChain(const TSet<FString
 	// mode 1 unsets everything, then sets everything; mode 2 updates the modified entries in place
 	if (bChainChanged || (CVarSetMode() == 1 && !ModifiedEntries.IsEmpty()))
 	{
-		UnsetActiveDeviceProfileChainTags();
-		InitializeCVarsForActiveDeviceProfileInternal(false, false, false);
+		// Let listeners preserve and restore user scalability around a full reapply, unless ReapplyDeviceProfile's
+		// notification already covers this one.
+		const bool bNotify = !UE::CVarApplyMode::bReapplyListenersNotified;
+		{
+			// the guard covers the listeners too, so a reapply one of them requests is nested in this notification;
+			// one the sinks or the post-reapply listeners below request is not, unless an enclosing reapply's
+			// notification covers this reconcile, and so them
+			TGuardValue<bool> NotifiedGuard(UE::CVarApplyMode::bReapplyListenersNotified, true);
+			if (bNotify)
+			{
+				DPManager.PreReapplyDeviceProfilesDelegate.Broadcast();
+			}
+			FProfileOperationScope Scope;
+			if (bNotify)
+			{
+				// a listener may have changed the profile, its selection, or the config; then the selection is matched
+				// for what is active now
+				const FString ProfileNameNow = DPManager.GetActiveDeviceProfileName();
+				if (ProfileNameNow != ActiveProfileName || UE::CVarApplyMode::PlatformFragmentsRevision != RevisionBefore
+					|| UE::CVarApplyMode::bDynamicConfigPending)
+				{
+					ActiveProfileName = ProfileNameNow;
+					RematchedFragments = RematchPlatformFragments(ActiveProfileName);
+				}
+			}
+			if (RematchedFragments.IsSet())
+			{
+				SetMatchedPlatformFragments(ActiveProfileName, GConfig, MoveTemp(RematchedFragments.GetValue()));
+			}
+			// a listener may also have changed the apply mode, so the teardown follows the mode in effect now
+			RestorePushedState(PushedSettings);
+			InitializeCVarsForActiveDeviceProfileInternal(false, false, false);
+		}
+		IConsoleManager::Get().CallAllConsoleVariableSinks();
+		if (bNotify)
+		{
+			DPManager.PostReapplyDeviceProfilesDelegate.Broadcast();
+		}
 	}
-	else if (!ModifiedEntries.IsEmpty())
+	else if (!ModifiedEntries.IsEmpty() || RematchedFragments.IsSet())
 	{
-		UpdateChainEntriesInPlace(NewChain, ModifiedEntries);
+		FProfileOperationScope Scope;
+		if (RematchedFragments.IsSet())
+		{
+			SetMatchedPlatformFragments(ActiveProfileName, GConfig, MoveTemp(RematchedFragments.GetValue()));
+		}
+		if (!ModifiedEntries.IsEmpty())
+		{
+			UpdateChainEntriesInPlace(NewChain, ModifiedEntries);
+		}
 	}
 }
 
@@ -567,7 +628,6 @@ void UDeviceProfileManager::ApplyDynamicConfigChange(const TMap<FName, TSet<FStr
 	{
 		if (CVarSetMode() > 0)
 		{
-			FProfileOperationScope Scope;
 			ReconcileActiveDeviceProfileChain(DeviceProfileSections);
 		}
 		else
@@ -722,7 +782,7 @@ UDeviceProfileManager& UDeviceProfileManager::Get(bool bFromPostCDOContruct)
 	return *DeviceProfileManagerSingleton;
 }
 
-TArray<TTuple<FName, FString>> UDeviceProfileManager::GetDPChain(const FString& DeviceProfileName, FConfigCacheIni* ConfigSystem)
+TArray<TTuple<FName, FString>> UDeviceProfileManager::GetDPChain(const FString& DeviceProfileName, FConfigCacheIni* ConfigSystem, const TArray<FSelectedFragmentProperties>& Fragments)
 {
 	static FString DPSectionSuffix = *FString::Printf(TEXT(" %s"), *UDeviceProfile::StaticClass()->GetName());
 	static FString FragmentSectionSuffix = *FString::Printf(TEXT(" %s"), *UDeviceProfileFragment::StaticClass()->GetName());
@@ -777,15 +837,124 @@ TArray<TTuple<FName, FString>> UDeviceProfileManager::GetDPChain(const FString& 
 		}
 	}
 
-	// get fragments then append in reverse order
-	TArray<FSelectedFragmentProperties> DynamicFragments = FindMatchingFragments(DeviceProfileName, ConfigSystem);
-	for (int Index = DynamicFragments.Num() - 1; Index >= 0; Index--)
+	for (int Index = Fragments.Num() - 1; Index >= 0; Index--)
 	{
-		// @todo check benabled?
-		DPChain.Emplace(*DynamicFragments[Index].Fragment, DynamicFragments[Index].Fragment + FragmentSectionSuffix);
+		if (Fragments[Index].bEnabled)
+		{
+			DPChain.Emplace(*Fragments[Index].Fragment, Fragments[Index].Fragment + FragmentSectionSuffix);
+		}
 	}
 
 	return DPChain;
+}
+
+TArray<TTuple<FName, FString>> UDeviceProfileManager::GetDPChain(const FString& DeviceProfileName, FConfigCacheIni* ConfigSystem)
+{
+	// the device's selection belongs to its active profile; any other query matches afresh, and this entry keeps nothing
+	const bool bActiveProfile = ConfigSystem == GConfig && UE::CVarApplyMode::bPlatformFragmentsSelected
+		&& DeviceProfileManagerSingleton != nullptr && DeviceProfileName == DeviceProfileManagerSingleton->GetActiveDeviceProfileName();
+	return GetDPChain(DeviceProfileName, ConfigSystem, bActiveProfile ? PlatformFragmentsSelected : FindMatchingFragments(DeviceProfileName, ConfigSystem));
+}
+
+// The matching rules live in the profile's own section.
+static TArray<FString> ReadMatchingRules(const FString& DeviceProfileName, FConfigCacheIni* ConfigSystem)
+{
+	TArray<FString> Rules;
+	ConfigSystem->GetArray(*FString::Printf(TEXT("%s %s"), *DeviceProfileName, *UDeviceProfile::StaticClass()->GetName()), TEXT("MatchingRules"), Rules, GDeviceProfilesIni);
+	return Rules;
+}
+
+// Rule text carries case-sensitive values.
+static bool AreMatchingRulesEqual(const TArray<FString>& Rules, const TArray<FString>& OtherRules)
+{
+	if (Rules.Num() != OtherRules.Num())
+	{
+		return false;
+	}
+	for (int32 Index = 0; Index < Rules.Num(); Index++)
+	{
+		if (!Rules[Index].Equals(OtherRules[Index], ESearchCase::CaseSensitive))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+TArray<FSelectedFragmentProperties> UDeviceProfileManager::GetPlatformFragmentsSelected(const FString& DeviceProfileName, FConfigCacheIni* ConfigSystem)
+{
+	// the selection is the active profile's; a query for another profile matches without keeping the result
+	if (DeviceProfileManagerSingleton != nullptr && DeviceProfileName != DeviceProfileManagerSingleton->GetActiveDeviceProfileName())
+	{
+		return FindMatchingFragments(DeviceProfileName, ConfigSystem);
+	}
+	if (!UE::CVarApplyMode::bPlatformFragmentsSelected || UE::CVarApplyMode::bPlatformFragmentsRefreshPending)
+	{
+		SetMatchedPlatformFragments(DeviceProfileName, ConfigSystem, MatchPlatformFragmentsKeepingToggles(DeviceProfileName, ConfigSystem));
+	}
+	return PlatformFragmentsSelected;
+}
+
+TArray<FSelectedFragmentProperties> UDeviceProfileManager::MatchPlatformFragmentsKeepingToggles(const FString& DeviceProfileName, FConfigCacheIni* ConfigSystem)
+{
+	TArray<FSelectedFragmentProperties> Fragments = FindMatchingFragments(DeviceProfileName, ConfigSystem);
+	for (FSelectedFragmentProperties& Fragment : Fragments)
+	{
+		if (!Fragment.Tag.IsNone())
+		{
+			const FSelectedFragmentProperties* Current = PlatformFragmentsSelected.FindByPredicate([&Fragment](const FSelectedFragmentProperties& Selected) { return Selected.Tag == Fragment.Tag; });
+			if (Current != nullptr)
+			{
+				Fragment.bEnabled = Current->bEnabled;
+			}
+		}
+	}
+	return Fragments;
+}
+
+TOptional<TArray<FSelectedFragmentProperties>> UDeviceProfileManager::RematchPlatformFragments(const FString& DeviceProfileName)
+{
+	TOptional<TArray<FSelectedFragmentProperties>> Rematched;
+	// the tagged modes build the active chain from GConfig, so its selection is matched there too
+	const bool bRulesChanged = !UE::CVarApplyMode::bPlatformFragmentsSelected || UE::CVarApplyMode::bPlatformFragmentsRefreshPending
+		|| !AreMatchingRulesEqual(ReadMatchingRules(DeviceProfileName, GConfig), UE::CVarApplyMode::MatchedRules);
+	if (!UE::CVarApplyMode::bPlatformFragmentsExplicit && bRulesChanged)
+	{
+		Rematched.Emplace(MatchPlatformFragmentsKeepingToggles(DeviceProfileName, GConfig));
+	}
+	return Rematched;
+}
+
+void UDeviceProfileManager::RefreshPlatformFragmentsSelected()
+{
+	// the selection stays in place, as the toggles' source, until the next apply matches again after any config reload
+	if (!UE::CVarApplyMode::bPlatformFragmentsExplicit)
+	{
+		UE::CVarApplyMode::bPlatformFragmentsRefreshPending = true;
+	}
+}
+
+void UDeviceProfileManager::SetMatchedPlatformFragments(const FString& DeviceProfileName, FConfigCacheIni* ConfigSystem, TArray<FSelectedFragmentProperties>&& Fragments)
+{
+	UE::CVarApplyMode::MatchedRules = ReadMatchingRules(DeviceProfileName, ConfigSystem);
+	SetPlatformFragmentsSelected(MoveTemp(Fragments), false);
+}
+
+void UDeviceProfileManager::SetPlatformFragmentsSelected(TArray<FSelectedFragmentProperties> Fragments, bool bExplicit)
+{
+	PlatformFragmentsSelected = MoveTemp(Fragments);
+	UE::CVarApplyMode::bPlatformFragmentsSelected = true;
+	UE::CVarApplyMode::bPlatformFragmentsRefreshPending = false;
+	UE::CVarApplyMode::bPlatformFragmentsExplicit = bExplicit;
+	UE::CVarApplyMode::PlatformFragmentsRevision++;
+	FGenericCrashContext::SetEngineData(TEXT("DeviceProfile.MatchedFragmentsSorted"), FragmentPropertyArrayToFragmentString(PlatformFragmentsSelected, false, false, true));
+}
+
+void UDeviceProfileManager::ResetPlatformFragmentsSelected()
+{
+	SetPlatformFragmentsSelected({}, false);
+	UE::CVarApplyMode::bPlatformFragmentsSelected = false;
+	UE::CVarApplyMode::MatchedRules.Reset();
 }
 
 void UDeviceProfileManager::UpdateCVarsAfterDynamicConfig(const FConfigModificationTracker* ChangeTracker)
@@ -982,18 +1151,7 @@ TMap<FName, FString> UDeviceProfileManager::GatherDeviceProfileCVars(const FGath
 	// no fragments when doing single at a time
 	else if (!bSingleSectionMode)
 	{
-		// the very first time, this is called to set cvars, we cache the current device's fragments
-		if (PlatformFragmentsSelected.Num() == 0)
-		{
-			PlatformFragmentsSelected = FindMatchingFragments(DeviceProfileName, ConfigSystem);
-			if(PlatformFragmentsSelected.Num())
-			{
-				// Store the fragment string:
-				FString MatchedFragmentString = FragmentPropertyArrayToFragmentString(PlatformFragmentsSelected, false, false, true);
-				FGenericCrashContext::SetEngineData(TEXT("DeviceProfile.MatchedFragmentsSorted"), MatchedFragmentString);
-			}
-		}
-		FragmentsSelected = PlatformFragmentsSelected;
+		FragmentsSelected = GetPlatformFragmentsSelected(DeviceProfileName, ConfigSystem);
 	}
 
 	// Hand the matched fragments back when requested (e.g. the editor preview overlay) so the caller need not re-run the match.
@@ -1220,7 +1378,7 @@ void UDeviceProfileManager::SetDeviceProfileCVars(const FString& DeviceProfileNa
 	if (CVarSetMode() > 0)
 	{
 		FConfigCacheIni* ConfigSystem = GConfig;
-		TArray<TTuple<FName, FString>> DPChain = GetDPChain(DeviceProfileName, ConfigSystem);
+		TArray<TTuple<FName, FString>> DPChain = GetDPChain(DeviceProfileName, ConfigSystem, GetPlatformFragmentsSelected(DeviceProfileName, ConfigSystem));
 
 		// get the cvars for every DP and Fragment in the chain up front, so the chain's scalability groups are known
 		TArray<TMap<FName, FString>> ChainCVars;
@@ -1538,6 +1696,7 @@ void UDeviceProfileManager::ChangeTaggedFragmentState(FName FragmentTag, bool bN
 				RestorePushedState(PushedSettings);
 				// set the new state and reapply all fragments.
 				Fragment.bEnabled = bNewState;
+				UE::CVarApplyMode::PlatformFragmentsRevision++;
 				SetDeviceProfileCVars(GetActiveDeviceProfileName());
 			}
 			break;
@@ -1631,10 +1790,17 @@ void UDeviceProfileManager::ReapplyDeviceProfile(bool bForceReload, TSet<FString
 		return;
 	}
 
-	// listeners may change the override or base profile, so the apply reads them afterwards
-	PreReapplyDeviceProfilesDelegate.Broadcast();
+	// listeners may change the override or base profile, so the apply reads them afterwards; a reapply they request,
+	// or one nested in the operation (including any the sinks of a nested reconcile request), is covered by this
+	// notification; one the sinks or the post-reapply listeners below request is not
+	const bool bNotify = !UE::CVarApplyMode::bReapplyListenersNotified;
 	bool bCallSinks = false;
 	{
+		TGuardValue<bool> NotifiedGuard(UE::CVarApplyMode::bReapplyListenersNotified, true);
+		if (bNotify)
+		{
+			PreReapplyDeviceProfilesDelegate.Broadcast();
+		}
 		FProfileOperationScope Scope;
 		UDeviceProfile* OverrideProfile = DeviceProfileManagerSingleton->BaseDeviceProfile ? DeviceProfileManagerSingleton->GetActiveProfile() : nullptr;
 		UDeviceProfile* BaseProfile = DeviceProfileManagerSingleton->BaseDeviceProfile ? DeviceProfileManagerSingleton->BaseDeviceProfile : DeviceProfileManagerSingleton->GetActiveProfile();
@@ -1666,14 +1832,14 @@ void UDeviceProfileManager::ReapplyDeviceProfile(bool bForceReload, TSet<FString
 		{
 			UE_LOGF(LogDeviceProfileManager, Log, "ReapplyDeviceProfile applying override profile: [%ls]", *OverrideProfile->GetName());
 
-			// reapply the override.
-			SetOverrideDeviceProfileInternal(OverrideProfile, {});
+			// reapply the override, keeping its fragment selection
+			SetOverrideDeviceProfileInternal(OverrideProfile, {}, true);
 			bCallSinks = true;
 		}
 		else
 		{
-			// reset any fragments, this will cause them to be rematched.
-			PlatformFragmentsSelected.Empty();
+			// the apply matches the fragments again, after the reload, keeping the tagged ones' toggles
+			RefreshPlatformFragmentsSelected();
 
 			// restore to the pre-DP cvar state:
 			RestorePushedState(PushedSettings);
@@ -1687,7 +1853,10 @@ void UDeviceProfileManager::ReapplyDeviceProfile(bool bForceReload, TSet<FString
 	{
 		IConsoleManager::Get().CallAllConsoleVariableSinks();
 	}
-	PostReapplyDeviceProfilesDelegate.Broadcast();
+	if (bNotify)
+	{
+		PostReapplyDeviceProfilesDelegate.Broadcast();
+	}
 }
 
 
@@ -2255,7 +2424,7 @@ void UDeviceProfileManager::SetOverrideDeviceProfile(UDeviceProfile* DeviceProfi
 	IConsoleManager::Get().CallAllConsoleVariableSinks();
 }
 
-void UDeviceProfileManager::SetOverrideDeviceProfileInternal(UDeviceProfile* DeviceProfile, const TArray<FSelectedFragmentProperties>& Fragments)
+void UDeviceProfileManager::SetOverrideDeviceProfileInternal(UDeviceProfile* DeviceProfile, const TArray<FSelectedFragmentProperties>& Fragments, bool bKeepSelection)
 {
 	if (!ensure(DeviceProfile))
 	{
@@ -2270,8 +2439,19 @@ void UDeviceProfileManager::SetOverrideDeviceProfileInternal(UDeviceProfile* Dev
 	UE_LOGF(LogDeviceProfileManager, Log, "Overriding DeviceProfile to %ls with %d explicit fragment(s), base device profile %ls", *DeviceProfile->GetName(), Fragments.Num(), *BaseDeviceProfile->GetName());
 	// restore to the pre-DP cvar state:
 	RestorePushedState(PushedSettings);
-	// Pre-seed so InitializeCVarsForActiveDeviceProfile honours these fragments instead of re-matching.
-	PlatformFragmentsSelected = Fragments;
+	// the selection the apply reads: the current one for a reapply, the explicit list, or a fresh match of the rules
+	if (bKeepSelection)
+	{
+		RefreshPlatformFragmentsSelected();
+	}
+	else if (!Fragments.IsEmpty())
+	{
+		SetPlatformFragmentsSelected(Fragments, true);
+	}
+	else
+	{
+		ResetPlatformFragmentsSelected();
+	}
 
 	// activate new one!
 	DeviceProfileManagerSingleton->SetActiveDeviceProfile(DeviceProfile);
@@ -2298,7 +2478,7 @@ void UDeviceProfileManager::RestoreDefaultDeviceProfile()
 		// reset the base profile as we are no longer overriding
 		RestorePushedState(PushedSettings);
 		// reset any fragments, this will cause them to be rematched.
-		PlatformFragmentsSelected.Empty();
+		ResetPlatformFragmentsSelected();
 		SetActiveDeviceProfile(BaseDeviceProfile);
 		BaseDeviceProfile = nullptr;
 		//set the DP cvar state

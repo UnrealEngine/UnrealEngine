@@ -133,6 +133,32 @@ namespace
 		}
 	};
 
+	// Fixture for the fragment-selection cases: a matching rule appends a tagged, so initially disabled, fragment to
+	// the profile; two more fragments stand in for a caller's explicit selection.
+	const FName TestFragmentTag(TEXT("DPTestTag"));
+	struct FScopedTestFragmentSelectionConfig
+	{
+		FScopedTestFragmentSelectionConfig()
+		{
+			FConfigFile* DeviceProfilesConfig = GConfig->Find(GDeviceProfilesIni);
+			check(DeviceProfilesConfig != nullptr);
+
+			DeviceProfilesConfig->SetArray(*TestProfileSection, TEXT("CVars"), { TEXT("r.DPTest.Plain=7") });
+			DeviceProfilesConfig->SetArray(*TestProfileSection, TEXT("MatchingRules"), { TEXT("(RuleName=\"DPTestTagged\",AppendFragments=\"[DPTestTag]DPTest_Frag\")") });
+			DeviceProfilesConfig->SetArray(*TestFragmentSection, TEXT("CVars"), { TEXT("r.DPTest.Frag=3") });
+			DeviceProfilesConfig->SetArray(*TestFragmentASection, TEXT("CVars"), { TEXT("r.DPTest.A=1") });
+			DeviceProfilesConfig->SetArray(*TestFragmentBSection, TEXT("CVars"), { TEXT("r.DPTest.Shared=30") });
+		}
+
+		~FScopedTestFragmentSelectionConfig()
+		{
+			GConfig->EmptySection(*TestProfileSection, GDeviceProfilesIni);
+			GConfig->EmptySection(*TestFragmentSection, GDeviceProfilesIni);
+			GConfig->EmptySection(*TestFragmentASection, GDeviceProfilesIni);
+			GConfig->EmptySection(*TestFragmentBSection, GDeviceProfilesIni);
+		}
+	};
+
 	// Fixture for the profile-switch case: two whole profiles. A sets an exclusive cvar plus a shared one; B sets
 	// only the shared one, so switching the active profile A -> B must clean up A's exclusive cvar.
 	struct FScopedTestSwitchConfig
@@ -249,6 +275,13 @@ namespace
 	{
 		int32 CommandlineMode = 0;
 		return FParse::Value(FCommandLine::Get(), TEXT("DPApplyMode="), CommandlineMode);
+	}
+
+	// A -DPFragments= commandline override replaces the matching rules' result, which the selection tests drive.
+	bool IsFragmentSelectionForcedByCommandline()
+	{
+		FString CommandlineFragments;
+		return FParse::Value(FCommandLine::Get(), TEXT("DPFragments="), CommandlineFragments, false);
 	}
 
 	// A mode other than the cvar's value, which the change handler compares against (the test override plays no part),
@@ -1963,6 +1996,606 @@ bool FDeviceProfileCVarApplyModeTickedReconcileTest::RunTest(const FString& Para
 	return true;
 }
 
+/** Tagged fragments start disabled and can be enabled and disabled in every apply mode. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModeTaggedFragmentToggleTest, "System.Engine.DeviceProfiles.CVarApplyMode.TaggedFragmentToggle",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileCVarApplyModeTaggedFragmentToggleTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+	if (IsFragmentSelectionForcedByCommandline())
+	{
+		AddInfo(TEXT("-DPFragments= replaces the matching rules' result, which this test drives"));
+		return true;
+	}
+
+	UDeviceProfileManager& DPManager = UDeviceProfileManager::Get();
+	for (int32 Mode = 0; Mode <= 2; ++Mode)
+	{
+		FScopedTestFragmentSelectionConfig ConfigScope;
+		FScopedCVarApplyMode ModeGuard(Mode);
+
+		ApplyTestProfile();
+		TestEqual(*FString::Printf(TEXT("[Mode%d] profile applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Plain")), FString(TEXT("7")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] tagged fragment starts disabled"), Mode), GetCVarStringValue(TEXT("r.DPTest.Frag")), FString(TEXT("-1")));
+
+		FName Tag = TestFragmentTag;
+		const FSelectedFragmentProperties* Fragment = DPManager.GetActiveDeviceProfileFragmentByTag(Tag);
+		TestTrue(*FString::Printf(TEXT("[Mode%d] tagged fragment selected"), Mode), Fragment != nullptr && !Fragment->bEnabled);
+
+		DPManager.ChangeTaggedFragmentState(TestFragmentTag, true);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] enabled fragment applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Frag")), FString(TEXT("3")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] enabled fragment: profile still applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Plain")), FString(TEXT("7")));
+
+		// a reapply matches the fragments again but keeps the toggle
+		DPManager.ReapplyDeviceProfile();
+		TestEqual(*FString::Printf(TEXT("[Mode%d] reapply: enabled fragment kept"), Mode), GetCVarStringValue(TEXT("r.DPTest.Frag")), FString(TEXT("3")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] reapply: profile still applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Plain")), FString(TEXT("7")));
+
+		DPManager.ChangeTaggedFragmentState(TestFragmentTag, false);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] disabled fragment removed"), Mode), GetCVarStringValue(TEXT("r.DPTest.Frag")), FString(TEXT("-1")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] disabled fragment: profile still applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Plain")), FString(TEXT("7")));
+
+		DPManager.RestoreDefaultDeviceProfile();
+		TestEqual(*FString::Printf(TEXT("[Mode%d] restore: profile's value cleaned"), Mode), GetCVarStringValue(TEXT("r.DPTest.Plain")), FString(TEXT("-1")));
+	}
+
+	return true;
+}
+
+/** Explicit fragment selections replace rule matches and retain tagged-fragment toggles, across reapplies and dynamic changes; a plain override of the same profile returns to the rules. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModeExplicitFragmentsTest, "System.Engine.DeviceProfiles.CVarApplyMode.OverrideWithExplicitFragments",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileCVarApplyModeExplicitFragmentsTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+	if (IsFragmentSelectionForcedByCommandline())
+	{
+		AddInfo(TEXT("-DPFragments= replaces the matching rules' result, which this test drives"));
+		return true;
+	}
+
+	UDeviceProfileManager& DPManager = UDeviceProfileManager::Get();
+	for (int32 Mode = 0; Mode <= 2; ++Mode)
+	{
+		FScopedTestFragmentSelectionConfig ConfigScope;
+		FScopedCVarApplyMode ModeGuard(Mode);
+
+		const TArray<FSelectedFragmentProperties> Fragments = UDeviceProfileManager::FragmentStringToFragmentProperties(TEXT("DPTest_FragA,[DPTestTag]DPTest_FragB"));
+		DPManager.SetOverrideDeviceProfile(DPManager.FindProfile(TestProfileName, true), Fragments);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] profile applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Plain")), FString(TEXT("7")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] rule-matched fragment not applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Frag")), FString(TEXT("-1")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] explicit fragment applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.A")), FString(TEXT("1")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] explicit tagged fragment starts disabled"), Mode), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("-1")));
+
+		DPManager.ChangeTaggedFragmentState(TestFragmentTag, true);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] enabled tagged fragment applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("30")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] enabled tagged fragment: explicit fragment still applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.A")), FString(TEXT("1")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] enabled tagged fragment: rule-matched fragment still not applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Frag")), FString(TEXT("-1")));
+
+		// a reapply keeps the explicit selection and its toggle
+		DPManager.ReapplyDeviceProfile();
+		TestEqual(*FString::Printf(TEXT("[Mode%d] reapply: explicit fragment kept"), Mode), GetCVarStringValue(TEXT("r.DPTest.A")), FString(TEXT("1")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] reapply: tagged fragment still enabled"), Mode), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("30")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] reapply: rule-matched fragment still not applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Frag")), FString(TEXT("-1")));
+
+		// a dynamic change to the profile applies, and its changed rules are not consulted while the selection is explicit
+		UE::DynamicConfig::PerformDynamicConfig(FName(TEXT("DPTestDynamicLayer")),
+			[](FConfigModificationTracker* ChangeTracker)
+			{
+				GConfig->Find(GDeviceProfilesIni)->SetArray(*TestProfileSection, TEXT("CVars"), { TEXT("r.DPTest.Plain=8") });
+				GConfig->Find(GDeviceProfilesIni)->SetArray(*TestProfileSection, TEXT("MatchingRules"), { TEXT("(RuleName=\"DPTestRules\",AppendFragments=\"DPTest_Frag\")") });
+				ChangeTracker->ModifiedSectionsPerBranch.FindOrAdd(FName(*GDeviceProfilesIni)).Add(TestProfileSection);
+			});
+		TestEqual(*FString::Printf(TEXT("[Mode%d] dynamic change applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Plain")), FString(TEXT("8")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] dynamic change: explicit fragment kept"), Mode), GetCVarStringValue(TEXT("r.DPTest.A")), FString(TEXT("1")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] dynamic change: tagged fragment still enabled"), Mode), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("30")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] dynamic change: changed rules not consulted"), Mode), GetCVarStringValue(TEXT("r.DPTest.Frag")), FString(TEXT("-1")));
+
+		// overriding with the same profile and no fragments drops the explicit selection for the rules' result
+		DPManager.SetOverrideDeviceProfile(DPManager.FindProfile(TestProfileName, true));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] plain override: explicit fragment dropped"), Mode), GetCVarStringValue(TEXT("r.DPTest.A")), FString(TEXT("-1")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] plain override: explicit tagged fragment dropped"), Mode), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("-1")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] plain override: rule-matched fragment applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Frag")), FString(TEXT("3")));
+
+		DPManager.RestoreDefaultDeviceProfile();
+		TestEqual(*FString::Printf(TEXT("[Mode%d] restore: rule-matched fragment's value cleaned"), Mode), GetCVarStringValue(TEXT("r.DPTest.Frag")), FString(TEXT("-1")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] restore: explicit fragment's value cleaned"), Mode), GetCVarStringValue(TEXT("r.DPTest.A")), FString(TEXT("-1")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] restore: tagged fragment's value cleaned"), Mode), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("-1")));
+	}
+
+	return true;
+}
+
+/** Dynamic full reapplies notify listeners around the cvar changes; mode 2 in-place updates do not. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModeReapplyDelegatesTest, "System.Engine.DeviceProfiles.CVarApplyMode.ReapplyDelegatesDynamicConfig",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileCVarApplyModeReapplyDelegatesTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+
+	UDeviceProfileManager& DPManager = UDeviceProfileManager::Get();
+	int32 WillReapplyCount = 0;
+	int32 ReapplyCount = 0;
+	// the cvar each step changes, read inside the delegates: the old value before the reapply, the new one after it
+	FString ValueAtWillReapply;
+	FString ValueAtReapply;
+	const TCHAR* ObservedCVar = TEXT("r.DPTest.Plain");
+	const FDelegateHandle WillReapplyHandle = DPManager.WillReapplyDeviceProfiles().AddLambda([&WillReapplyCount, &ValueAtWillReapply, &ObservedCVar]()
+		{
+			++WillReapplyCount;
+			ValueAtWillReapply = GetCVarStringValue(ObservedCVar);
+		});
+	const FDelegateHandle ReapplyHandle = DPManager.OnReapplyDeviceProfiles().AddLambda([&ReapplyCount, &ValueAtReapply, &ObservedCVar]()
+		{
+			++ReapplyCount;
+			ValueAtReapply = GetCVarStringValue(ObservedCVar);
+		});
+	ON_SCOPE_EXIT
+	{
+		DPManager.WillReapplyDeviceProfiles().Remove(WillReapplyHandle);
+		DPManager.OnReapplyDeviceProfiles().Remove(ReapplyHandle);
+	};
+
+	for (int32 Mode = 0; Mode <= 2; ++Mode)
+	{
+		FScopedTestAdditionConfig ConfigScope;
+		FScopedCVarApplyMode ModeGuard(Mode);
+		ApplyTestProfile();
+
+		WillReapplyCount = 0;
+		ReapplyCount = 0;
+		ValueAtWillReapply.Reset();
+		ValueAtReapply.Reset();
+		ObservedCVar = TEXT("r.DPTest.Plain");
+		SetProfileCVarsDynamically(TestProfileSection, { TEXT("r.DPTest.Plain=8"), TEXT("r.DPTest.Shared=10") });
+		const int32 ExpectedReapplies = Mode == 2 ? 0 : 1;
+		TestEqual(*FString::Printf(TEXT("[Mode%d] value change: will-reapply"), Mode), WillReapplyCount, ExpectedReapplies);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] value change: reapplied"), Mode), ReapplyCount, ExpectedReapplies);
+		if (ExpectedReapplies == 1)
+		{
+			TestEqual(*FString::Printf(TEXT("[Mode%d] value change: will-reapply saw the old value"), Mode), ValueAtWillReapply, FString(TEXT("7")));
+			TestEqual(*FString::Printf(TEXT("[Mode%d] value change: reapply saw the new value"), Mode), ValueAtReapply, FString(TEXT("8")));
+		}
+		TestEqual(*FString::Printf(TEXT("[Mode%d] value change applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Plain")), FString(TEXT("8")));
+
+		WillReapplyCount = 0;
+		ReapplyCount = 0;
+		ValueAtWillReapply.Reset();
+		ValueAtReapply.Reset();
+		ObservedCVar = TEXT("r.DPTest.Frag");
+		UE::DynamicConfig::PerformDynamicConfig(FName(TEXT("DPTestDynamicLayer")),
+			[](FConfigModificationTracker* ChangeTracker)
+			{
+				GConfig->Find(GDeviceProfilesIni)->SetArray(*TestProfileSection, TEXT("FragmentIncludes"), { TEXT("DPTest_Frag") });
+				ChangeTracker->ModifiedSectionsPerBranch.FindOrAdd(FName(*GDeviceProfilesIni)).Add(TestProfileSection);
+			});
+		TestEqual(*FString::Printf(TEXT("[Mode%d] chain change: will-reapply"), Mode), WillReapplyCount, 1);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] chain change: reapplied"), Mode), ReapplyCount, 1);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] chain change: will-reapply saw the old value"), Mode), ValueAtWillReapply, FString(TEXT("-1")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] chain change: reapply saw the new value"), Mode), ValueAtReapply, FString(TEXT("3")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] chain change applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Frag")), FString(TEXT("3")));
+
+		DPManager.RestoreDefaultDeviceProfile();
+	}
+
+	return true;
+}
+
+/** A dynamic change to the matching rules replaces the matched fragments; a tagged fragment keeps its toggle. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModeMatchingRulesChangeTest, "System.Engine.DeviceProfiles.CVarApplyMode.MatchingRulesDynamicConfig",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileCVarApplyModeMatchingRulesChangeTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+	if (IsFragmentSelectionForcedByCommandline())
+	{
+		AddInfo(TEXT("-DPFragments= replaces the matching rules' result, which this test drives"));
+		return true;
+	}
+
+	UDeviceProfileManager& DPManager = UDeviceProfileManager::Get();
+	for (int32 Mode = 0; Mode <= 2; ++Mode)
+	{
+		FScopedTestFragmentSelectionConfig ConfigScope;
+		FScopedCVarApplyMode ModeGuard(Mode);
+
+		GConfig->Find(GDeviceProfilesIni)->SetArray(*TestProfileSection, TEXT("MatchingRules"), { TEXT("(RuleName=\"DPTestRules\",AppendFragments=\"DPTest_FragA,[DPTestTag]DPTest_Frag\")") });
+		ApplyTestProfile();
+		TestEqual(*FString::Printf(TEXT("[Mode%d] matched fragment applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.A")), FString(TEXT("1")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] unmatched fragment not applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("-1")));
+
+		DPManager.ChangeTaggedFragmentState(TestFragmentTag, true);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] tagged fragment enabled"), Mode), GetCVarStringValue(TEXT("r.DPTest.Frag")), FString(TEXT("3")));
+
+		// the rule now selects B instead of A, without touching either fragment's section
+		UE::DynamicConfig::PerformDynamicConfig(FName(TEXT("DPTestDynamicLayer")),
+			[](FConfigModificationTracker* ChangeTracker)
+			{
+				GConfig->Find(GDeviceProfilesIni)->SetArray(*TestProfileSection, TEXT("MatchingRules"), { TEXT("(RuleName=\"DPTestRules\",AppendFragments=\"DPTest_FragB,[DPTestTag]DPTest_Frag\")") });
+				ChangeTracker->ModifiedSectionsPerBranch.FindOrAdd(FName(*GDeviceProfilesIni)).Add(TestProfileSection);
+			});
+		TestEqual(*FString::Printf(TEXT("[Mode%d] rules changed: replaced fragment removed"), Mode), GetCVarStringValue(TEXT("r.DPTest.A")), FString(TEXT("-1")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] rules changed: newly matched fragment applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("30")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] rules changed: tagged fragment still enabled"), Mode), GetCVarStringValue(TEXT("r.DPTest.Frag")), FString(TEXT("3")));
+
+		DPManager.RestoreDefaultDeviceProfile();
+		TestEqual(*FString::Printf(TEXT("[Mode%d] restore: matched fragment's value cleaned"), Mode), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("-1")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] restore: tagged fragment's value cleaned"), Mode), GetCVarStringValue(TEXT("r.DPTest.Frag")), FString(TEXT("-1")));
+	}
+
+	return true;
+}
+
+/** A dynamic change deferred during ReapplyDeviceProfile is applied as its scope ends, inside the one Will/On pair the reapply sends. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModeNestedReapplyDelegatesTest, "System.Engine.DeviceProfiles.CVarApplyMode.ReapplyDelegatesCoverDeferredDynamicConfig",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileCVarApplyModeNestedReapplyDelegatesTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+
+	UDeviceProfileManager& DPManager = UDeviceProfileManager::Get();
+	int32 WillReapplyCount = 0;
+	int32 ReapplyCount = 0;
+	// the deferred change's cvar, read inside the delegates: unset at the outer will-reapply, applied by the outer reapply
+	FString FragAtWillReapply;
+	FString FragAtReapply;
+	const FDelegateHandle WillReapplyHandle = DPManager.WillReapplyDeviceProfiles().AddLambda([&WillReapplyCount, &FragAtWillReapply]()
+		{
+			++WillReapplyCount;
+			FragAtWillReapply = GetCVarStringValue(TEXT("r.DPTest.Frag"));
+		});
+	const FDelegateHandle ReapplyHandle = DPManager.OnReapplyDeviceProfiles().AddLambda([&ReapplyCount, &FragAtReapply]()
+		{
+			++ReapplyCount;
+			FragAtReapply = GetCVarStringValue(TEXT("r.DPTest.Frag"));
+		});
+	ON_SCOPE_EXIT
+	{
+		DPManager.WillReapplyDeviceProfiles().Remove(WillReapplyHandle);
+		DPManager.OnReapplyDeviceProfiles().Remove(ReapplyHandle);
+	};
+
+	for (int32 Mode = 0; Mode <= 2; ++Mode)
+	{
+		FScopedTestAdditionConfig ConfigScope;
+		FScopedCVarApplyMode ModeGuard(Mode);
+		ApplyTestProfile();
+
+		// the reapply's own cvar changes make a plugin-style change that adds the fragment; it is deferred until the
+		// reapply's operation ends. The set of the profile's value, not the unset before it, so the reapply has already
+		// read the chain the change alters.
+		bool bRequested = false;
+		const FDelegateHandle ChangeHandle = CVarDPTestPlain.AsVariable()->OnChangedDelegate().AddLambda([&bRequested](IConsoleVariable* Variable)
+			{
+				if (!bRequested && Variable->GetInt() == 7)
+				{
+					bRequested = true;
+					UE::DynamicConfig::PerformDynamicConfig(FName(TEXT("DPTestDynamicLayer")),
+						[](FConfigModificationTracker* ChangeTracker)
+						{
+							GConfig->Find(GDeviceProfilesIni)->SetArray(*TestProfileSection, TEXT("FragmentIncludes"), { TEXT("DPTest_Frag") });
+							ChangeTracker->ModifiedSectionsPerBranch.FindOrAdd(FName(*GDeviceProfilesIni)).Add(TestProfileSection);
+						});
+				}
+			});
+		ON_SCOPE_EXIT{ CVarDPTestPlain.AsVariable()->OnChangedDelegate().Remove(ChangeHandle); };
+
+		WillReapplyCount = 0;
+		ReapplyCount = 0;
+		FragAtWillReapply.Reset();
+		FragAtReapply.Reset();
+		DPManager.ReapplyDeviceProfile();
+		TestTrue(*FString::Printf(TEXT("[Mode%d] change requested during the reapply"), Mode), bRequested);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] one will-reapply"), Mode), WillReapplyCount, 1);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] one reapply"), Mode), ReapplyCount, 1);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] will-reapply ran before the deferred change"), Mode), FragAtWillReapply, FString(TEXT("-1")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] reapply ran after the deferred change"), Mode), FragAtReapply, FString(TEXT("3")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] deferred change applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Frag")), FString(TEXT("3")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] profile still applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Plain")), FString(TEXT("7")));
+
+		DPManager.RestoreDefaultDeviceProfile();
+	}
+
+	return true;
+}
+
+/** A will-reapply listener may change the override; the reapply then applies the selection in effect afterwards. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModeListenerOverrideTest, "System.Engine.DeviceProfiles.CVarApplyMode.ReapplyListenerOverridesSelection",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileCVarApplyModeListenerOverrideTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+	if (IsFragmentSelectionForcedByCommandline())
+	{
+		AddInfo(TEXT("-DPFragments= replaces the matching rules' result, which this test drives"));
+		return true;
+	}
+
+	UDeviceProfileManager& DPManager = UDeviceProfileManager::Get();
+	for (int32 Mode = 0; Mode <= 2; ++Mode)
+	{
+		FScopedTestFragmentSelectionConfig ConfigScope;
+		FScopedCVarApplyMode ModeGuard(Mode);
+		ApplyTestProfile();
+		TestEqual(*FString::Printf(TEXT("[Mode%d] tagged fragment starts disabled"), Mode), GetCVarStringValue(TEXT("r.DPTest.Frag")), FString(TEXT("-1")));
+
+		bool bOverridden = false;
+		const FDelegateHandle WillReapplyHandle = DPManager.WillReapplyDeviceProfiles().AddLambda([&bOverridden, &DPManager]()
+			{
+				if (!bOverridden)
+				{
+					bOverridden = true;
+					DPManager.SetOverrideDeviceProfile(DPManager.FindProfile(TestProfileName, true), UDeviceProfileManager::FragmentStringToFragmentProperties(TEXT("DPTest_FragA")));
+				}
+			});
+		ON_SCOPE_EXIT{ DPManager.WillReapplyDeviceProfiles().Remove(WillReapplyHandle); };
+
+		// the rules now select the fragment outright, which changes the chain and re-applies the profile
+		UE::DynamicConfig::PerformDynamicConfig(FName(TEXT("DPTestDynamicLayer")),
+			[](FConfigModificationTracker* ChangeTracker)
+			{
+				GConfig->Find(GDeviceProfilesIni)->SetArray(*TestProfileSection, TEXT("MatchingRules"), { TEXT("(RuleName=\"DPTestRules\",AppendFragments=\"DPTest_Frag\")") });
+				ChangeTracker->ModifiedSectionsPerBranch.FindOrAdd(FName(*GDeviceProfilesIni)).Add(TestProfileSection);
+			});
+		TestTrue(*FString::Printf(TEXT("[Mode%d] listener overrode the profile"), Mode), bOverridden);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] listener's explicit fragment applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.A")), FString(TEXT("1")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] rule-matched fragment not applied over the explicit selection"), Mode), GetCVarStringValue(TEXT("r.DPTest.Frag")), FString(TEXT("-1")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] profile applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Plain")), FString(TEXT("7")));
+
+		DPManager.RestoreDefaultDeviceProfile();
+		TestEqual(*FString::Printf(TEXT("[Mode%d] restore: explicit fragment's value cleaned"), Mode), GetCVarStringValue(TEXT("r.DPTest.A")), FString(TEXT("-1")));
+	}
+
+	return true;
+}
+
+/** A will-reapply listener may toggle a tagged fragment; the reapply applies the toggle rather than the selection matched before it ran. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModeListenerToggleTest, "System.Engine.DeviceProfiles.CVarApplyMode.ReapplyListenerTogglesFragment",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileCVarApplyModeListenerToggleTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+	if (IsFragmentSelectionForcedByCommandline())
+	{
+		AddInfo(TEXT("-DPFragments= replaces the matching rules' result, which this test drives"));
+		return true;
+	}
+
+	UDeviceProfileManager& DPManager = UDeviceProfileManager::Get();
+	for (int32 Mode = 0; Mode <= 2; ++Mode)
+	{
+		FScopedTestFragmentSelectionConfig ConfigScope;
+		FScopedCVarApplyMode ModeGuard(Mode);
+		ApplyTestProfile();
+		TestEqual(*FString::Printf(TEXT("[Mode%d] tagged fragment starts disabled"), Mode), GetCVarStringValue(TEXT("r.DPTest.Frag")), FString(TEXT("-1")));
+
+		bool bToggled = false;
+		const FDelegateHandle WillReapplyHandle = DPManager.WillReapplyDeviceProfiles().AddLambda([&bToggled, &DPManager]()
+			{
+				if (!bToggled)
+				{
+					bToggled = true;
+					DPManager.ChangeTaggedFragmentState(TestFragmentTag, true);
+				}
+			});
+		ON_SCOPE_EXIT{ DPManager.WillReapplyDeviceProfiles().Remove(WillReapplyHandle); };
+
+		// the rules now add a fragment, which changes the chain and re-applies the profile
+		UE::DynamicConfig::PerformDynamicConfig(FName(TEXT("DPTestDynamicLayer")),
+			[](FConfigModificationTracker* ChangeTracker)
+			{
+				GConfig->Find(GDeviceProfilesIni)->SetArray(*TestProfileSection, TEXT("MatchingRules"), { TEXT("(RuleName=\"DPTestRules\",AppendFragments=\"DPTest_FragA,[DPTestTag]DPTest_Frag\")") });
+				ChangeTracker->ModifiedSectionsPerBranch.FindOrAdd(FName(*GDeviceProfilesIni)).Add(TestProfileSection);
+			});
+		TestTrue(*FString::Printf(TEXT("[Mode%d] listener toggled the fragment"), Mode), bToggled);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] newly matched fragment applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.A")), FString(TEXT("1")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] listener's toggle kept"), Mode), GetCVarStringValue(TEXT("r.DPTest.Frag")), FString(TEXT("3")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] profile applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Plain")), FString(TEXT("7")));
+
+		DPManager.RestoreDefaultDeviceProfile();
+		TestEqual(*FString::Printf(TEXT("[Mode%d] restore: tagged fragment's value cleaned"), Mode), GetCVarStringValue(TEXT("r.DPTest.Frag")), FString(TEXT("-1")));
+	}
+
+	return true;
+}
+
+/** A will-reapply listener may change the matching rules; the reapply commits the selection those rules produce, not the one matched before it ran. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModeListenerRulesTest, "System.Engine.DeviceProfiles.CVarApplyMode.ReapplyListenerChangesRules",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileCVarApplyModeListenerRulesTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+	if (IsFragmentSelectionForcedByCommandline())
+	{
+		AddInfo(TEXT("-DPFragments= replaces the matching rules' result, which this test drives"));
+		return true;
+	}
+
+	UDeviceProfileManager& DPManager = UDeviceProfileManager::Get();
+	for (int32 Mode = 0; Mode <= 2; ++Mode)
+	{
+		FScopedTestFragmentSelectionConfig ConfigScope;
+		FScopedCVarApplyMode ModeGuard(Mode);
+		ApplyTestProfile();
+		TestEqual(*FString::Printf(TEXT("[Mode%d] fragment B's cvar starts unset"), Mode), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("-1")));
+
+		bool bRulesChanged = false;
+		const FDelegateHandle WillReapplyHandle = DPManager.WillReapplyDeviceProfiles().AddLambda([&bRulesChanged]()
+			{
+				if (!bRulesChanged)
+				{
+					bRulesChanged = true;
+					// notified while the outer change is processed, so the profile reconciliation for it is deferred
+					UE::DynamicConfig::PerformDynamicConfig(FName(TEXT("DPTestDynamicLayer")),
+						[](FConfigModificationTracker* ChangeTracker)
+						{
+							GConfig->Find(GDeviceProfilesIni)->SetArray(*TestProfileSection, TEXT("MatchingRules"), { TEXT("(RuleName=\"DPTestRules\",AppendFragments=\"DPTest_FragB\")") });
+							ChangeTracker->ModifiedSectionsPerBranch.FindOrAdd(FName(*GDeviceProfilesIni)).Add(TestProfileSection);
+						});
+				}
+			});
+		ON_SCOPE_EXIT{ DPManager.WillReapplyDeviceProfiles().Remove(WillReapplyHandle); };
+
+		// the rules now add fragment A, which changes the chain and re-applies the profile; the listener replaces them with B
+		UE::DynamicConfig::PerformDynamicConfig(FName(TEXT("DPTestDynamicLayer")),
+			[](FConfigModificationTracker* ChangeTracker)
+			{
+				GConfig->Find(GDeviceProfilesIni)->SetArray(*TestProfileSection, TEXT("MatchingRules"), { TEXT("(RuleName=\"DPTestRules\",AppendFragments=\"DPTest_FragA\")") });
+				ChangeTracker->ModifiedSectionsPerBranch.FindOrAdd(FName(*GDeviceProfilesIni)).Add(TestProfileSection);
+			});
+		TestTrue(*FString::Printf(TEXT("[Mode%d] listener changed the rules"), Mode), bRulesChanged);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] listener's rules' fragment applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("30")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] replaced rules' fragment not applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.A")), FString(TEXT("-1")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] profile applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Plain")), FString(TEXT("7")));
+
+		DPManager.RestoreDefaultDeviceProfile();
+		TestEqual(*FString::Printf(TEXT("[Mode%d] restore: fragment B's value cleaned"), Mode), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("-1")));
+	}
+
+	return true;
+}
+
+/** A reapply a will-reapply listener requests runs inside the one Will/On pair of the reapply that notified it. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModeListenerReapplyTest, "System.Engine.DeviceProfiles.CVarApplyMode.ReapplyRequestedByListenerCoalesced",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileCVarApplyModeListenerReapplyTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+
+	UDeviceProfileManager& DPManager = UDeviceProfileManager::Get();
+	int32 WillReapplyCount = 0;
+	int32 ReapplyCount = 0;
+	// the listener requests only during the reapply under test, not during the setup around it
+	bool bArmed = false;
+	const FDelegateHandle WillReapplyHandle = DPManager.WillReapplyDeviceProfiles().AddLambda([&WillReapplyCount, &bArmed, &DPManager]()
+		{
+			if (++WillReapplyCount == 1 && bArmed)
+			{
+				DPManager.ReapplyDeviceProfile();
+			}
+		});
+	const FDelegateHandle ReapplyHandle = DPManager.OnReapplyDeviceProfiles().AddLambda([&ReapplyCount]() { ++ReapplyCount; });
+	ON_SCOPE_EXIT
+	{
+		DPManager.WillReapplyDeviceProfiles().Remove(WillReapplyHandle);
+		DPManager.OnReapplyDeviceProfiles().Remove(ReapplyHandle);
+	};
+
+	for (int32 Mode = 0; Mode <= 2; ++Mode)
+	{
+		FScopedTestDeviceProfileConfig ConfigScope;
+		FScopedCVarApplyMode ModeGuard(Mode);
+		ApplyTestProfile();
+
+		WillReapplyCount = 0;
+		ReapplyCount = 0;
+		bArmed = true;
+		DPManager.ReapplyDeviceProfile();
+		bArmed = false;
+		TestEqual(*FString::Printf(TEXT("[Mode%d] one will-reapply"), Mode), WillReapplyCount, 1);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] one reapply"), Mode), ReapplyCount, 1);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] profile applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Plain")), FString(TEXT("7")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] fragment applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Frag")), FString(TEXT("3")));
+
+		DPManager.RestoreDefaultDeviceProfile();
+	}
+
+	return true;
+}
+
+/** A reapply an on-reapply listener requests runs after the pair that notified it and sends its own Will/On pair. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModePostListenerReapplyTest, "System.Engine.DeviceProfiles.CVarApplyMode.ReapplyRequestedFromOnReapplyNotified",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileCVarApplyModePostListenerReapplyTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+
+	UDeviceProfileManager& DPManager = UDeviceProfileManager::Get();
+	int32 WillReapplyCount = 0;
+	int32 ReapplyCount = 0;
+	// the listener's reapply sends its own pair while the first pair's post-reapply broadcast is still running
+	int32 WillReapplyCountAtRequest = -1;
+	// the listener requests only during the reapply under test, not during the setup around it
+	bool bArmed = false;
+	const FDelegateHandle WillReapplyHandle = DPManager.WillReapplyDeviceProfiles().AddLambda([&WillReapplyCount]() { ++WillReapplyCount; });
+	const FDelegateHandle ReapplyHandle = DPManager.OnReapplyDeviceProfiles().AddLambda([&ReapplyCount, &WillReapplyCount, &WillReapplyCountAtRequest, &bArmed, &DPManager]()
+		{
+			if (++ReapplyCount == 1 && bArmed)
+			{
+				WillReapplyCountAtRequest = WillReapplyCount;
+				DPManager.ReapplyDeviceProfile();
+			}
+		});
+	ON_SCOPE_EXIT
+	{
+		DPManager.WillReapplyDeviceProfiles().Remove(WillReapplyHandle);
+		DPManager.OnReapplyDeviceProfiles().Remove(ReapplyHandle);
+	};
+
+	for (int32 Mode = 0; Mode <= 2; ++Mode)
+	{
+		FScopedTestDeviceProfileConfig ConfigScope;
+		FScopedCVarApplyMode ModeGuard(Mode);
+		ApplyTestProfile();
+
+		WillReapplyCount = 0;
+		ReapplyCount = 0;
+		WillReapplyCountAtRequest = -1;
+		bArmed = true;
+		DPManager.ReapplyDeviceProfile();
+		bArmed = false;
+		TestEqual(*FString::Printf(TEXT("[Mode%d] requested after the first pair's will-reapply"), Mode), WillReapplyCountAtRequest, 1);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] two will-reapplies"), Mode), WillReapplyCount, 2);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] two reapplies"), Mode), ReapplyCount, 2);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] profile applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Plain")), FString(TEXT("7")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] fragment applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Frag")), FString(TEXT("3")));
+
+		DPManager.RestoreDefaultDeviceProfile();
+	}
+
+	return true;
+}
+
 #if ALLOW_OTHER_PLATFORM_CONFIG
 
 namespace
@@ -2152,6 +2785,55 @@ bool FDeviceProfilePreviewReentryTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("preview completed: previewed profile recorded"), DPManager.GetPreviewDeviceProfile() == PreviewProfile);
 	TestTrue(TEXT("preview-changed delegate ran"), bRequestedFromDelegate);
 	TestEqual(TEXT("request from the preview-changed delegate: accepted"), DPManager.GetActiveDeviceProfileName(), TestNeutralProfileName);
+
+	return true;
+}
+
+/** In legacy mode an override profile held only by another platform's config has its fragments matched from that config. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileOtherPlatformOverrideFragmentsTest, "System.Engine.DeviceProfiles.CVarApplyMode.OtherPlatformOverrideFragments",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileOtherPlatformOverrideFragmentsTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+	if (IsFragmentSelectionForcedByCommandline())
+	{
+		AddInfo(TEXT("-DPFragments= replaces the matching rules' result, which this test drives"));
+		return true;
+	}
+
+	// the host platform's other-platform config system stands in for another platform's; the profile exists only there
+	FConfigCacheIni* PlatformConfig = FConfigCacheIni::ForPlatform(FName(FPlatformProperties::IniPlatformName()));
+	FConfigFile* DeviceProfilesConfig = PlatformConfig != nullptr && PlatformConfig != GConfig ? PlatformConfig->Find(GDeviceProfilesIni) : nullptr;
+	if (DeviceProfilesConfig == nullptr)
+	{
+		AddInfo(TEXT("The host platform's other-platform config system has no DeviceProfiles config to plant a profile in"));
+		return true;
+	}
+
+	const FString OtherProfileName = TEXT("DPTest_Other");
+	const FString OtherProfileSection = TEXT("DPTest_Other DeviceProfile");
+	DeviceProfilesConfig->SetArray(*OtherProfileSection, TEXT("CVars"), { TEXT("r.DPTest.Plain=9") });
+	DeviceProfilesConfig->SetArray(*OtherProfileSection, TEXT("MatchingRules"), { TEXT("(RuleName=\"DPTestRules\",AppendFragments=\"DPTest_FragA\")") });
+	DeviceProfilesConfig->SetArray(*TestFragmentASection, TEXT("CVars"), { TEXT("r.DPTest.A=1") });
+	ON_SCOPE_EXIT
+	{
+		PlatformConfig->EmptySection(*OtherProfileSection, GDeviceProfilesIni);
+		PlatformConfig->EmptySection(*TestFragmentASection, GDeviceProfilesIni);
+	};
+
+	UDeviceProfileManager& DPManager = UDeviceProfileManager::Get();
+	FScopedCVarApplyMode ModeGuard(0);
+	DPManager.SetOverrideDeviceProfile(DPManager.FindProfile(OtherProfileName, true));
+	TestEqual(TEXT("profile applied from the other config"), GetCVarStringValue(TEXT("r.DPTest.Plain")), FString(TEXT("9")));
+	TestEqual(TEXT("fragment matched from the other config"), GetCVarStringValue(TEXT("r.DPTest.A")), FString(TEXT("1")));
+
+	DPManager.RestoreDefaultDeviceProfile();
+	TestEqual(TEXT("restore: profile's value cleaned"), GetCVarStringValue(TEXT("r.DPTest.Plain")), FString(TEXT("-1")));
+	TestEqual(TEXT("restore: fragment's value cleaned"), GetCVarStringValue(TEXT("r.DPTest.A")), FString(TEXT("-1")));
 
 	return true;
 }
