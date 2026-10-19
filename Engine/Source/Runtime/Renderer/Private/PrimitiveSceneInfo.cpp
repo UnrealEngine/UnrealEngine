@@ -1112,6 +1112,7 @@ static void CheckPrimitiveRayTracingData(const FScene::FPrimitiveRayTracingData&
 	check(PrimitiveRayTracingData.bIsVisibleInSceneCaptures == !SceneProxy->IsHiddenInSceneCapture());
 	check(PrimitiveRayTracingData.bIsVisibleInSceneCapturesOnly == SceneProxy->IsVisibleInSceneCaptureOnly());
 	check(PrimitiveRayTracingData.LightingChannelMask == SceneProxy->GetLightingChannelMask());
+	check(PrimitiveRayTracingData.bReverseCulling == SceneProxy->IsCullingReversedByComponent());
 	check(PrimitiveRayTracingData.ProxyGeometryType == SceneProxy->GetRayTracingProxyType());
 }
 
@@ -1463,7 +1464,7 @@ void FPrimitiveSceneInfo::SetupCachedRayTracingInstance(FPrimitiveSceneInfo* Sce
 		OutCachedRayTracingInstance.Flags |= ERayTracingInstanceFlags::TriangleCullDisable;
 	}
 
-	if (InstanceMaskAndFlags.bReverseCulling)
+	if (SceneProxy->IsCullingReversedByComponent())
 	{
 		OutCachedRayTracingInstance.Flags |= ERayTracingInstanceFlags::TriangleCullReverse;
 	}

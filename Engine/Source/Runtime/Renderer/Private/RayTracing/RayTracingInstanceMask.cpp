@@ -228,7 +228,6 @@ FRayTracingMaskAndFlags BuildRayTracingInstanceMaskAndFlags(const FRayTracingIns
 	bool bAnySegmentsDecal = false;
 	bool bAllSegmentsDecal = true;
 	bool bDoubleSided = false;
-	bool bAllSegmentsReverseCulling = true;
 
 	Result.Mask = 0;
 	for (const FMeshBatch& MeshBatch : Instance.GetMaterials())
@@ -247,7 +246,6 @@ FRayTracingMaskAndFlags BuildRayTracingInstanceMaskAndFlags(const FRayTracingIns
 			bAnySegmentsDecal |= Material.IsDeferredDecal();
 			bAllSegmentsDecal &= Material.IsDeferredDecal();
 			bDoubleSided |= MeshBatch.bDisableBackfaceCulling || Material.IsTwoSided();
-			bAllSegmentsReverseCulling &= MeshBatch.ReverseCulling;
 		}
 	}
     MaskInfo.bVisibleToShadow = bAnySegmentsCastShadow;
@@ -263,7 +261,6 @@ FRayTracingMaskAndFlags BuildRayTracingInstanceMaskAndFlags(const FRayTracingIns
 	Result.bDoubleSided = bDoubleSided;	
 	Result.bAnySegmentsDecal = bAnySegmentsDecal;
 	Result.bAllSegmentsDecal = bAllSegmentsDecal;
-	Result.bReverseCulling = bAllSegmentsReverseCulling;
 
 	const bool bIsHairStrands = Instance.bThinGeometry;
 	if (bIsHairStrands)
@@ -291,7 +288,10 @@ void SetupRayTracingMeshCommandMaskAndStatus(FRayTracingMeshCommand& MeshCommand
 	MeshCommand.bIsSky = MaterialResource.IsSky();
 	MeshCommand.bTwoSided = MaterialResource.IsTwoSided() || MeshBatch.bForceTwoSidedInRayTracing;
 	MeshCommand.bIsTranslucent = MaterialResource.GetBlendMode() == EBlendMode::BLEND_Translucent;
-	MeshCommand.bReverseCulling = MeshBatch.ReverseCulling;
+
+	// MeshBatch.ReverseCulling is generally not what we want as the value could be set including the transform's orientation.
+	// This is because cached mesh commands are shared with rasterization.
+	// For ray tracing, only the user decision of wanting reversed culling matters, so the flag is derived from FPrimitiveSceneProxy::IsCullingReversedByComponent() when setting up the instance later.
 
 	MeshCommand.InstanceMask = BlendModeToRayTracingInstanceMask(MaterialResource.GetBlendMode(), MaterialResource.IsDitherMasked(), MeshCommand.bCastRayTracedShadows, RayTracingType);
 
@@ -299,12 +299,6 @@ void SetupRayTracingMeshCommandMaskAndStatus(FRayTracingMeshCommand& MeshCommand
 	{
 		return;
 	}
-
-	// MeshBatch.ReverseCulling is generally not what we want as the value could be set including the transform's orientation.
-	// This is because cached mesh commands are shared with rasterization.
-	// For ray tracing, only the user decision of wanting reversed culling matters, so query this directly here.
-	// In the case that that this mesh command is not associated with a primitive, the mesh batch value will still apply.
-	MeshCommand.bReverseCulling = PrimitiveSceneProxy->IsCullingReversedByComponent();
 
 	MeshCommand.bNaniteRayTracing = (Nanite::GetRayTracingMode() != Nanite::ERayTracingMode::Fallback) && PrimitiveSceneProxy->IsNaniteMesh();
 

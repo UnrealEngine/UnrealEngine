@@ -1773,6 +1773,7 @@ public:
 		bool bRetainWhileHidden : 1;
 		bool bIsVisibleInSceneCaptures : 1;
 		bool bIsVisibleInSceneCapturesOnly : 1;
+		bool bReverseCulling : 1;
 		uint8 LightingChannelMask : 3;
 		bool bCachedRaytracingDataDirty : 1 = true;
 		ERayTracingProxyType ProxyGeometryType : 7;

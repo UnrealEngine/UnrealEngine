@@ -331,6 +331,7 @@ namespace RayTracing
 		int32 InstanceContributionToHitGroupIndexBase = INDEX_NONE;
 		int32 InstanceContributionToHitGroupIndexDecal = INDEX_NONE;
 		uint8 LightingChannelMask : 3 = GetDefaultLightingChannelMask();
+		uint8 bReverseCulling : 1 = false;
 
 		uint64 InstancingKey() const
 		{
@@ -344,7 +345,7 @@ namespace RayTracing
 			Key ^= CachedMeshCommandFlags.bTwoSided ? 0x1ull << 45 : 0x0;
 			Key ^= CachedMeshCommandFlags.bIsSky ? 0x1ull << 46 : 0x0;
 			Key ^= CachedMeshCommandFlags.bAllSegmentsTranslucent ? 0x1ull << 47 : 0x0;
-			Key ^= CachedMeshCommandFlags.bAllSegmentsReverseCulling ? 0x1ull << 48 : 0x0;
+			Key ^= bReverseCulling ? 0x1ull << 48 : 0x0;
 			Key ^= uint64(LightingChannelMask) << 49;
 			return Key ^ reinterpret_cast<uint64>(RayTracingGeometry->GetRHI());
 		}
@@ -1073,7 +1074,6 @@ namespace RayTracing
 						SceneInfo->DynamicRayTracingInstanceCachedData.Mask = InstanceMaskAndFlags.Mask;
 						SceneInfo->DynamicRayTracingInstanceCachedData.bForceOpaque = InstanceMaskAndFlags.bForceOpaque;
 						SceneInfo->DynamicRayTracingInstanceCachedData.bDoubleSided = InstanceMaskAndFlags.bDoubleSided;
-						SceneInfo->DynamicRayTracingInstanceCachedData.bReverseCulling = InstanceMaskAndFlags.bReverseCulling;
 						SceneInfo->DynamicRayTracingInstanceCachedData.bAnySegmentsDecal = InstanceMaskAndFlags.bAnySegmentsDecal;
 						SceneInfo->DynamicRayTracingInstanceCachedData.bAllSegmentsDecal = InstanceMaskAndFlags.bAllSegmentsDecal;
 						SceneInfo->DynamicRayTracingInstanceCachedData.bAllSegmentsTranslucent = InstanceMaskAndFlags.bAllSegmentsTranslucent;
@@ -1123,7 +1123,7 @@ namespace RayTracing
 					{
 						RayTracingInstance.Flags |= ERayTracingInstanceFlags::TriangleCullDisable;
 					}
-					if (SceneInfo->DynamicRayTracingInstanceCachedData.bReverseCulling)
+					if (PrimitiveRayTracingData.bReverseCulling)
 					{
 						RayTracingInstance.Flags |= ERayTracingInstanceFlags::TriangleCullReverse;
 					}
@@ -1665,6 +1665,7 @@ namespace RayTracing
 						RelevantPrimitive->CachedShaderBindingDataBase = RTInstanceData.CachedShaderBindingDataBase;
 						RelevantPrimitive->CachedShaderBindingDataDecal = RTInstanceData.CachedShaderBindingDataDecal;
 						RelevantPrimitive->LightingChannelMask = PrimitiveRayTracingData.LightingChannelMask;
+						RelevantPrimitive->bReverseCulling = PrimitiveRayTracingData.bReverseCulling;
 					}
 				}
 			}, GRayTracingParallelPrimitiveGather ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
@@ -1885,7 +1886,7 @@ namespace RayTracing
 				{
 					RayTracingInstance.Flags |= ERayTracingInstanceFlags::TriangleCullDisable;
 				}
-				if (RelevantPrimitive.CachedMeshCommandFlags.bAllSegmentsReverseCulling)
+				if (RelevantPrimitive.bReverseCulling)
 				{
 					RayTracingInstance.Flags |= ERayTracingInstanceFlags::TriangleCullReverse;
 				}
