@@ -4,6 +4,7 @@
 
 #include "Async/AsyncWork.h"
 #include "CoreMinimal.h"
+#include "Framework/Commands/Commands.h"
 
 #include <atomic>
 #include "ISourceControlProvider.h"
@@ -17,12 +18,25 @@
 #include "Widgets/Views/STreeView.h"
 
 class FChangelistGroupTreeItem;
+class FUICommandList;
 class IPlugin;
 class SExpandableArea;
 class SExpandableChangelistArea;
 class SWidgetSwitcher;
 class SSearchBox;
 class USourceControlSettings;
+
+/** Commands (and rebindable shortcuts) of the View Changes window. */
+class FSourceControlWindowsCommands : public TCommands<FSourceControlWindowsCommands>
+{
+public:
+	FSourceControlWindowsCommands();
+
+	virtual void RegisterCommands() override;
+
+	TSharedPtr<FUICommandInfo> DiffAgainstDepot;
+	TSharedPtr<FUICommandInfo> EditChangelist;
+};
 
 /**
  * Displays the user source control change lists.
@@ -263,6 +277,9 @@ private:
 	TSharedPtr<TTextFilter<const IChangelistTreeItem&>> UncontrolledChangelistTextFilter;
 	TSharedPtr<TTextFilter<const IChangelistTreeItem&>> FileTextFilter;
 	TSharedPtr<SSearchBox> FileSearchBox;
+
+	/** Maps the commands of FSourceControlWindowsCommands to this widget. */
+	TSharedPtr<FUICommandList> CommandList;
 
 	void StartRefreshStatus();
 	void TickRefreshStatus(double InDeltaTime);

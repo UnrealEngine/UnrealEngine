@@ -73,6 +73,8 @@ void FSourceControlWindowsModule::StartupModule()
 {
 	ISourceControlWindowsModule::StartupModule();
 
+	FSourceControlWindowsCommands::Register();
+
 	// Create a Source Control group under the Tools category
 	const FSlateIcon SourceControlIcon(FAppStyle::GetAppStyleSetName(), "SourceControl.ChangelistsTab");
 
@@ -94,6 +96,8 @@ void FSourceControlWindowsModule::StartupModule()
 
 void FSourceControlWindowsModule::ShutdownModule()
 {
+	FSourceControlWindowsCommands::Unregister();
+
 	if (FSlateApplication::IsInitialized())
 	{
 		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(SourceControlChangelistsTabName);

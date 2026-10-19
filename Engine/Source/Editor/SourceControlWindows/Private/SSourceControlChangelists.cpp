@@ -53,6 +53,7 @@
 #include "SSourceControlSubmit.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "Framework/Commands/UICommandList.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -385,8 +386,32 @@ void SSourceControlChangelistsWidget::FAsyncTimestampUpdater::DoWork()
 }
 
 
+FSourceControlWindowsCommands::FSourceControlWindowsCommands()
+	: TCommands<FSourceControlWindowsCommands>(
+		TEXT("SourceControlWindows"),
+		LOCTEXT("SourceControlWindowsCommands", "Revision Control Windows"),
+		NAME_None,
+		FAppStyle::GetAppStyleSetName())
+{
+}
+
+void FSourceControlWindowsCommands::RegisterCommands()
+{
+	UI_COMMAND(DiffAgainstDepot, "Diff Against Depot...", "Diff local file against depot revision.", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::D));
+	UI_COMMAND(EditChangelist, "Edit Changelist...", "Edit a changelist description", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::E));
+}
+
 void SSourceControlChangelistsWidget::Construct(const FArguments& InArgs)
 {
+	CommandList = MakeShared<FUICommandList>();
+	CommandList->MapAction(
+		FSourceControlWindowsCommands::Get().DiffAgainstDepot,
+		FExecuteAction::CreateSP(this, &SSourceControlChangelistsWidget::OnDiffAgainstDepot),
+		FCanExecuteAction::CreateSP(this, &SSourceControlChangelistsWidget::CanDiffAgainstDepot));
+	CommandList->MapAction(
+		FSourceControlWindowsCommands::Get().EditChangelist,
+		FExecuteAction::CreateSP(this, &SSourceControlChangelistsWidget::OnEditChangelist));
+
 	bShowingContentVersePath = FAssetToolsModule::GetModule().Get().ShowingContentVersePath();
 
 	// Register delegates
@@ -1993,7 +2018,11 @@ void SSourceControlChangelistsWidget::OnEndSourceControlOperation(const TSharedR
 FReply SSourceControlChangelistsWidget::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	FText FailureMessage;
-	if (InKeyEvent.GetKey() == EKeys::Enter)
+	if (CommandList->ProcessCommandBindings(InKeyEvent))
+	{
+		return FReply::Handled();
+	}
+	else if (InKeyEvent.GetKey() == EKeys::Enter)
 	{
 		// Submit the currently selected changelist (if any, and if conditions are met)
 		if (CanSubmitChangelist(&FailureMessage))
@@ -3405,12 +3434,7 @@ TSharedPtr<SWidget> SSourceControlChangelistsWidget::OnOpenContextMenu()
 
 	if (bHasSelectedChangelist)
 	{
-		Section.AddMenuEntry(
-			"EditChangelist",
-			LOCTEXT("SourceControl_EditChangelist", "Edit Changelist..."),
-			LOCTEXT("SourceControl_Edit_Changelist_Tooltip", "Edit a changelist description"),
-			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateSP(this, &SSourceControlChangelistsWidget::OnEditChangelist)));
+		Section.AddEntry(FToolMenuEntry::InitMenuEntryWithCommandList(FSourceControlWindowsCommands::Get().EditChangelist, CommandList));
 
 		Section.AddMenuEntry(
 			"DeleteChangelist",
@@ -3461,14 +3485,7 @@ TSharedPtr<SWidget> SSourceControlChangelistsWidget::OnOpenContextMenu()
 			FSlateIcon(),
 			FUIAction(FExecuteAction::CreateSP(this, &SSourceControlChangelistsWidget::OnShowHistory)));
 
-		Section.AddMenuEntry(
-			"DiffAgainstLocalVersion",
-			LOCTEXT("SourceControl_DiffAgainstDepot", "Diff Against Depot..."),
-			LOCTEXT("SourceControl_DiffAgainstLocal_Tooltip", "Diff local file against depot revision."),
-			FSlateIcon(),
-			FUIAction(
-				FExecuteAction::CreateSP(this, &SSourceControlChangelistsWidget::OnDiffAgainstDepot),
-				FCanExecuteAction::CreateSP(this, &SSourceControlChangelistsWidget::CanDiffAgainstDepot)));
+		Section.AddEntry(FToolMenuEntry::InitMenuEntryWithCommandList(FSourceControlWindowsCommands::Get().DiffAgainstDepot, CommandList));
 	}
 
 	if (FUncontrolledChangelistsModule::Get().IsEnabled() && !bHasSelectedUnsavedAsset)
