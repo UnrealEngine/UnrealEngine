@@ -39,6 +39,9 @@ namespace UnrealToolbox
 		/// <summary>Application owner name used in handoff and management labels.</summary>
 		public string OwnerName { get; set; } = String.Empty;
 
+		/// <summary>Where the owner distributes the application, such as a store or artifact service. Shown as the catalog source label.</summary>
+		public string? SourceName { get; set; }
+
 		/// <summary>Fully qualified Windows executable path. Environment references are supported.</summary>
 		public string ExecutablePath { get; set; } = String.Empty;
 

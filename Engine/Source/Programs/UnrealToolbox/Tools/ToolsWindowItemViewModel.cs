@@ -268,6 +268,21 @@ namespace UnrealToolbox
 		bool _canInstall;
 
 		[ObservableProperty]
+		bool _showOwnerRetryInstall;
+
+		[ObservableProperty]
+		bool _showOwnerRemove;
+
+		[ObservableProperty]
+		bool _showManage;
+
+		[ObservableProperty]
+		bool _showRefreshStatus;
+
+		[ObservableProperty]
+		bool _showStopWaiting;
+
+		[ObservableProperty]
 		string _installActionTooltip = String.Empty;
 
 		[ObservableProperty]
@@ -431,6 +446,147 @@ namespace UnrealToolbox
 			Category = ToolItemCategory.Installed;
 		}
 
+		// The application owner decides versions, updates, and removal, so managed actions never apply.
+		void ApplyToolOwnedMode(ToolOwnedToolInfo owned)
+		{
+			ExternalToolObservation observation = owned.Observation;
+			ExternalToolOperation? operation = owned.Operation;
+			bool needsRetryConfirmation = !owned.IsBusy && operation?.Status is ExternalToolOperationStatus.Unknown or ExternalToolOperationStatus.HandoffOpened;
+			bool installed = IsToolOwnedInstalled(observation);
+
+			IsBusy = owned.IsBusy;
+			ShowUpdate = false;
+			ShowRepair = false;
+			ShowRemove = false;
+			ShowForgetInstallation = false;
+			ShowRetrySaving = false;
+			ShowRecheckLocation = false;
+			ShowAdditionalArguments = false;
+
+			ShowAdd = owned.CanInstall && !needsRetryConfirmation;
+			CanInstall = ShowAdd;
+			InstallActionTooltip = "Install";
+			ShowOwnerRetryInstall = owned.CanInstall && needsRetryConfirmation;
+			ShowOwnerRemove = owned.CanRemove;
+			ShowManage = owned.ManagementUrl != null;
+			ShowRefreshStatus = !owned.IsBusy;
+			// Stopping the wait leaves the owner process running, so only a known running process offers it.
+			ShowStopWaiting = operation?.Status == ExternalToolOperationStatus.Running;
+
+			ShowRun = owned.CanLaunch && _profileItem?.CanRun == true;
+			ShowPlay = owned.CanLaunch && (ShowRun || HasProfiles);
+			ShowRunInTerminal = OperatingSystem.IsWindows() && owned.CanLaunch
+				&& _profileItem?.GetProfiles().Any(profile => TerminalLaunchViewModel.SupportsTerminal(profile.Command)) == true;
+			ShowOpenFolder = owned.CanLaunch && !ShowRun && !HasProfiles;
+			OpenFolderTooltip = ShowOpenFolder ? "No applicable launch profile is available. Open the application folder." : String.Empty;
+
+			string? failure = operation?.Status is ExternalToolOperationStatus.Failed or ExternalToolOperationStatus.Unknown ? operation.Message : null;
+			// Log access does not depend on Pending, so it survives a restart after an uncertain handoff.
+			ShowStatusLink = failure != null || observation.Error != null;
+			Status = owned.IsBusy || failure != null || operation?.Status == ExternalToolOperationStatus.HandoffOpened
+				? operation?.Message ?? String.Empty
+				: observation.Error ?? String.Empty;
+			ShowStatusText = !owned.IsBusy && !String.IsNullOrWhiteSpace(Status);
+
+			IsStatusBadgeClickable = false;
+			if (owned.IsBusy)
+			{
+				StatusText = operation?.Kind == ExternalToolOperationKind.Remove ? "Removing..." : "Installing...";
+				StatusBrush = CreateBrush(s_busyColor);
+			}
+			else if (operation?.Status == ExternalToolOperationStatus.Failed)
+			{
+				StatusText = "Failed";
+				StatusBrush = CreateBrush(s_errorColor);
+			}
+			else if (operation?.Status == ExternalToolOperationStatus.HandoffOpened)
+			{
+				StatusText = "Setup opened";
+				StatusBrush = CreateBrush(s_blockedColor);
+			}
+			else if (operation?.Status == ExternalToolOperationStatus.Unknown)
+			{
+				StatusText = "Unconfirmed";
+				StatusBrush = CreateBrush(s_blockedColor);
+			}
+			else if (installed)
+			{
+				StatusText = "Installed";
+				StatusBrush = CreateBrush(s_installedColor);
+			}
+			else if (observation.Presence == ExternalToolPresence.Absent)
+			{
+				StatusText = ShowAdd ? "Install" : "Not installed";
+				StatusBrush = CreateBrush(ShowAdd ? s_installColor : s_blockedColor);
+				IsStatusBadgeClickable = ShowAdd;
+			}
+			else
+			{
+				StatusText = "Status unknown";
+				StatusBrush = CreateBrush(s_blockedColor);
+			}
+			ShowStatusBadge = true;
+			ShowGridBadge = true;
+
+			ShowSecondaryBadge = ShowRun || ShowOpenFolder;
+			SecondaryBadgeText = ShowRun ? "Run" : ShowOpenFolder ? "Open" : String.Empty;
+			SecondaryBadgeBrush = CreateBrush(ShowSecondaryBadge ? s_runColor : s_transparentColor);
+
+			Category = owned.IsBusy || installed ? ToolItemCategory.Installed : ToolItemCategory.Available;
+		}
+
+		// Unknown presence keeps the last confirmed result, so a failed check does not hide a working installation.
+		static bool IsToolOwnedInstalled(ExternalToolObservation observation)
+			=> observation.Presence == ExternalToolPresence.Present
+				|| (observation.Presence == ExternalToolPresence.Unknown && observation.LastConfirmedPresence == ExternalToolPresence.Present);
+
+		// A tool-owned item's source identity names where Toolbox found the descriptor. Users need to know where the owner distributes the application.
+		internal static ToolSourceInfo? GetDisplaySource(IToolCatalogItem item)
+		{
+			if (item.ToolOwned == null)
+			{
+				return item.Source;
+			}
+			return item.ToolOwned.SourceName is string sourceName ? new ToolSourceInfo(ToolSourceKind.External, sourceName) : null;
+		}
+
+		void ApplyOwnershipMode(ToolOwnedToolInfo? owned)
+		{
+			ShowOwnerRetryInstall = false;
+			ShowOwnerRemove = false;
+			ShowManage = false;
+			ShowRefreshStatus = false;
+			ShowStopWaiting = false;
+			if (owned != null)
+			{
+				ApplyToolOwnedMode(owned);
+			}
+			else if (ActiveMigration is MigrationItemViewModel migration)
+			{
+				ApplyMigrationMode(migration);
+			}
+		}
+
+		// Only the installed application reports its version. A catalog version would misstate what is installed.
+		void UpdateVersionText(ToolOwnedToolInfo? owned)
+		{
+			if (owned == null)
+			{
+				VersionTooltip = ComputeRawVersionText();
+				VersionText = ComputeVersionText();
+				return;
+			}
+			string? version = IsToolOwnedInstalled(owned.Observation) ? owned.Observation.Version : null;
+			if (version == null)
+			{
+				VersionText = IsToolOwnedInstalled(owned.Observation) ? "Installed version unknown" : String.Empty;
+				VersionTooltip = VersionText;
+				return;
+			}
+			VersionText = ShortenVersion(version);
+			VersionTooltip = owned.Observation.IsStale ? $"Last observed version {version}. Refresh status to check again." : version;
+		}
+
 		void UpdateFromModel()
 		{
 			UpdateNotice();
@@ -540,7 +696,7 @@ namespace UnrealToolbox
 				? "No launch command is defined. Open the installed tool folder."
 				: (ShowOpenFolder ? "No applicable launch profile is available. Open the installed tool folder." : String.Empty);
 
-			ToolSourceInfo? source = _item.Source;
+			ToolSourceInfo? source = GetDisplaySource(_item);
 			ShowSource = source != null;
 
 			if (source != null)
@@ -673,13 +829,9 @@ namespace UnrealToolbox
 				Category = ToolItemCategory.Available;
 			}
 
-			if (ActiveMigration is MigrationItemViewModel migration)
-			{
-				ApplyMigrationMode(migration);
-			}
-
-			VersionTooltip = ComputeRawVersionText();
-			VersionText = ComputeVersionText();
+			ToolOwnedToolInfo? owned = _item.ToolOwned;
+			ApplyOwnershipMode(owned);
+			UpdateVersionText(owned);
 
 			IsPinned = _item.IsPinned;
 			IsNotPinned = !_item.IsPinned;
@@ -1039,7 +1191,7 @@ namespace UnrealToolbox
 		public Task RunInTerminalAsync()
 		{
 			if (_showTerminalDialog != null && _profileItem != null
-				&& _item.Source?.Kind != ToolSourceKind.UnrealGameSync && _item.Current?.Dir != null
+				&& _item.Source?.Kind != ToolSourceKind.UnrealGameSync && HasLaunchTarget
 				&& String.IsNullOrWhiteSpace(_item.LifecycleError) && (_item.Pending == null || _item.Pending.Failed))
 			{
 				return _showTerminalDialog(_profileItem);
@@ -1055,7 +1207,7 @@ namespace UnrealToolbox
 				return;
 			}
 			if (_item.Source?.Kind != ToolSourceKind.UnrealGameSync
-				&& _item.Current?.Dir != null
+				&& HasLaunchTarget
 				&& String.IsNullOrWhiteSpace(_item.LifecycleError))
 			{
 				_item.Run();
@@ -1065,12 +1217,39 @@ namespace UnrealToolbox
 		public void OpenFolder()
 		{
 			if (_item.Source?.Kind != ToolSourceKind.UnrealGameSync
-				&& _item.Current?.Dir != null
+				&& HasLaunchTarget
 				&& String.IsNullOrWhiteSpace(_item.LifecycleError))
 			{
 				_item.OpenDirectory();
 			}
 		}
+
+		// A tool-owned application has no managed directory. The catalog revalidates its target at click time.
+		bool HasLaunchTarget => _item.Current?.Dir != null || _item.ToolOwned?.CanLaunch == true;
+
+		/// <summary>
+		/// Requests the owner action the user confirmed. Returns false if the catalog rejected it because the tool changed since confirmation.
+		/// </summary>
+		internal bool RequestOwnerOperation(ToolOwnedToolInfo confirmed, ExternalToolOperationKind kind)
+		{
+			ExternalToolOperation? operation = confirmed.Operation;
+			Guid? confirmedPrevious = operation?.Status is ExternalToolOperationStatus.Unknown or ExternalToolOperationStatus.HandoffOpened ? operation.Id : null;
+			Task<bool> request = _item.RequestOwnerOperationAsync(kind, confirmed.Revision, confirmedPrevious, kind == ExternalToolOperationKind.Remove, confirmed.SnapshotKey);
+			// The catalog rejects synchronously. An admitted request runs until the owner finishes and reports progress on the card.
+			return !(request.IsCompletedSuccessfully && !request.Result);
+		}
+
+		public void Manage()
+		{
+			if (_item.ToolOwned?.ManagementUrl is string url)
+			{
+				Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+			}
+		}
+
+		public Task RefreshStatusAsync() => _item.RefreshStatusAsync(CancellationToken.None);
+
+		public void StopWaiting() => _item.Cancel();
 
 		public async Task AddAsync()
 			=> await TryAddAsync();

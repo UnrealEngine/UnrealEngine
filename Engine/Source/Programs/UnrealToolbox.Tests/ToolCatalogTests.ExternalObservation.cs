@@ -55,6 +55,20 @@ namespace UnrealToolbox.Tests
 			public IAwaitableProcessHandle Start(IAwaitableLaunchBlock launch) => throw new InvalidOperationException("Observation must not start a process.");
 		}
 
+		[Fact]
+		public async Task ToolOwnedInfoCarriesTheDescriptorDistributionName()
+		{
+			ToolOwnedToolDescriptor descriptor = CreateExternalDescriptor();
+			descriptor.ExternalInstallation!.SourceName = "Acme Store";
+			await using ToolCatalog catalog = CreateExternalCatalog();
+			ApplyAndFlush(catalog, ExternalMarketplaceTool(descriptor));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+
+			// The card labels the source from this value, not from the catalog source identity that listed the tool.
+			Assert.Equal("Acme Store", item.ToolOwned?.SourceName);
+			Assert.NotEqual("Acme Store", item.Source?.Detail);
+		}
+
 		[Theory]
 		[InlineData("0.1.0")]
 		[InlineData("999.0.0")]

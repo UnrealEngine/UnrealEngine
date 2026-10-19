@@ -207,7 +207,8 @@ namespace UnrealToolbox
 		static bool CanApplyBulkAction(ToolsWindowItemViewModel item, BulkToolAction action)
 			=> !item.IsBusy && action switch
 			{
-				BulkToolAction.Install => item.ShowAdd && item.CanInstall,
+				// Owner installers are interactive and may elevate, so each one needs its own explicit request.
+				BulkToolAction.Install => item.ShowAdd && item.CanInstall && item.Item.ToolOwned == null,
 				BulkToolAction.Update => item.ShowUpdate && item.CanInstall,
 				BulkToolAction.Remove => item.ShowRemove && item.CanRemove,
 				_ => false
@@ -648,7 +649,7 @@ namespace UnrealToolbox
 				}
 				if (!MatchesSource(toolItem.Item))
 				{
-					ToolSourceInfo? source = toolItem.Item.Source;
+					ToolSourceInfo? source = ToolsWindowItemViewModel.GetDisplaySource(toolItem.Item);
 					int sourceIndex = source == null ? 0 : _sourceFilters.FindIndex(filter => filter.Kind == source.Kind
 						&& (filter.Detail == null || String.Equals(filter.Detail, source.Detail, StringComparison.OrdinalIgnoreCase)));
 					if (sourceIndex > 0 && sourceIndex < SourceOptions.Count)
@@ -960,7 +961,7 @@ namespace UnrealToolbox
 
 			foreach (IToolCatalogItem item in _catalog.Items)
 			{
-				ToolSourceInfo? source = item.Source;
+				ToolSourceInfo? source = ToolsWindowItemViewModel.GetDisplaySource(item);
 				if (source != null)
 				{
 					if (source.Kind == ToolSourceKind.Horde)
@@ -1487,7 +1488,7 @@ namespace UnrealToolbox
 
 		bool MatchesSource(IToolCatalogItem item)
 		{
-			ToolSourceInfo? source = item.Source;
+			ToolSourceInfo? source = ToolsWindowItemViewModel.GetDisplaySource(item);
 			bool hasSelectedSource = false;
 			for (int idx = 1; idx < SourceOptions.Count && idx < _sourceFilters.Count; idx++)
 			{

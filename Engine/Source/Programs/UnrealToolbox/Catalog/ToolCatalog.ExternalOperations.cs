@@ -27,7 +27,8 @@ namespace UnrealToolbox
 				canMutate && state.ExternalObservation?.Presence == ExternalToolPresence.Absent
 					&& (descriptor.InstallCommand != null || descriptor.ExternalInstallation.SetupUrl != null),
 				canMutate && state.ExternalObservation?.Presence == ExternalToolPresence.Present && descriptor.UninstallCommand != null, integration.ProfileIdentity.SnapshotKey,
-				!HasExternalMutation(state) && state.ExternalObservation?.LastConfirmedPresence == ExternalToolPresence.Present);
+				!HasExternalMutation(state) && state.ExternalObservation?.LastConfirmedPresence == ExternalToolPresence.Present,
+				descriptor.ExternalInstallation.SourceName);
 		}
 
 		Task<bool> RequestExternalOperationAsync(Item item, ExternalToolOperationKind kind, string expectedRevision, Guid? confirmedPreviousOperation, bool confirmedRemoval, string? expectedSnapshotKey = null)

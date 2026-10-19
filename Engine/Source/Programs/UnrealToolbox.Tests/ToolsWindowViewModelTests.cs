@@ -42,6 +42,7 @@ namespace UnrealToolbox.Tests
 			public int UninstallCalls { get; private set; }
 			public Action? InstallAction { get; init; }
 			public bool SupportsManagedRootSelection { get; init; }
+			public ToolOwnedToolInfo? ToolOwned { get; init; }
 
 			public void Install()
 			{
@@ -444,6 +445,23 @@ namespace UnrealToolbox.Tests
 
 			ToolsWindowItemViewModel item = Assert.Single(viewModel.FilteredItems);
 			Assert.Equal("External Tool", item.Name);
+		}
+
+		[AvaloniaFact]
+		public void SourceFilterListsToolOwnedToolsUnderTheirDistributionInsteadOfTheListingCatalog()
+		{
+			ToolSourceInfo listing = new ToolSourceInfo(ToolSourceKind.External, "Listing Catalog");
+			ExternalToolObservation absent = new ExternalToolObservation(ExternalToolPresence.Absent);
+			FakeCatalogItem distributed = new FakeCatalogItem { Name = "Distributed", Source = listing, ToolOwned = new ToolOwnedToolInfo("Acme Shell", "rev-1", absent, true, null, SourceName: "Acme Store") };
+			FakeCatalogItem undeclared = new FakeCatalogItem { Name = "Undeclared", Source = listing, ToolOwned = new ToolOwnedToolInfo("LaunchIt", "rev-1", absent, true, null) };
+			FakeCatalogItem horde = new FakeCatalogItem { Name = "Horde Tool", Source = new ToolSourceInfo(ToolSourceKind.Horde, "Horde") };
+
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(new FakeCatalog(distributed, undeclared, horde));
+
+			// The filter must match the card chips, so the listing catalog never appears as a source.
+			Assert.DoesNotContain(viewModel.SourceOptions, option => option.Label == "Listing Catalog");
+			Assert.Single(viewModel.SourceOptions, option => option.Label == "Acme Store").IsSelected = true;
+			Assert.Equal("Distributed", Assert.Single(viewModel.FilteredItems).Name);
 		}
 
 		[AvaloniaFact]
@@ -1542,6 +1560,33 @@ namespace UnrealToolbox.Tests
 			Assert.False(viewModel.CanUpdateSelected);
 			Assert.False(viewModel.CanRemoveSelected);
 			Assert.Contains("requested", viewModel.BulkActionStatus);
+		}
+
+		[AvaloniaFact]
+		public async Task BulkActionsNeverStartOwnerInstallersOrRemoveToolOwnedApplications()
+		{
+			ToolDeploymentInfo latest = MakeDeployment("000000000000000000000002");
+			FakeCatalogItem managed = new FakeCatalogItem { Name = "Managed", Latest = latest };
+			ExternalToolObservation absent = new ExternalToolObservation(ExternalToolPresence.Absent, LastConfirmedPresence: ExternalToolPresence.Absent);
+			ExternalToolObservation present = new ExternalToolObservation(ExternalToolPresence.Present, @"C:\Apps\LaunchIt\LaunchIt.exe", LastConfirmedPresence: ExternalToolPresence.Present);
+			FakeCatalogItem ownedAbsent = new FakeCatalogItem { Name = "Owned Absent", Latest = latest, ToolOwned = new ToolOwnedToolInfo("Acme Shell", "rev-1", absent, true, null, CanInstall: true) };
+			FakeCatalogItem ownedPresent = new FakeCatalogItem { Name = "Owned Present", Latest = latest, ToolOwned = new ToolOwnedToolInfo("Acme Shell", "rev-1", present, true, null, CanRemove: true, CanLaunch: true) };
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(new FakeCatalog(managed, ownedAbsent, ownedPresent));
+			foreach (ToolsWindowItemViewModel row in viewModel.FilteredItems)
+			{
+				row.IsSelected = true;
+			}
+
+			Assert.Equal(3, viewModel.SelectedToolCount);
+			// Owner installers are interactive and may elevate, so a multi-select must not start several at once.
+			Assert.Equal(1, viewModel.BulkInstallCount);
+			// The owner's uninstaller decides what is deleted, so it needs the per-tool confirmation.
+			Assert.Equal(0, viewModel.BulkRemoveCount);
+			await viewModel.InstallSelectedAsync();
+			Assert.Equal(1, managed.InstallCalls);
+			Assert.Equal(0, ownedAbsent.InstallCalls);
+			await viewModel.RemoveSelectedAsync();
+			Assert.Equal(0, ownedPresent.UninstallCalls);
 		}
 
 		[AvaloniaFact]

@@ -103,6 +103,10 @@ namespace UnrealToolbox
 				return;
 			}
 			ValidateRequired(installation.OwnerName, "externalInstallation.ownerName", result);
+			if (installation.SourceName != null)
+			{
+				ValidateRequired(installation.SourceName, "externalInstallation.sourceName", result);
+			}
 			ValidateExternalExecutablePath(installation.ExecutablePath, "externalInstallation.executablePath", result);
 			ValidateOwnerUrl(installation.SetupUrl, "externalInstallation.setupUrl", result);
 			ValidateOwnerUrl(installation.ManagementUrl, "externalInstallation.managementUrl", result);

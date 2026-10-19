@@ -156,11 +156,14 @@ namespace UnrealToolbox
 			writer.WriteStringValue("executablePath");
 			writer.WriteEndArray();
 			writer.WriteStartObject("properties");
-			writer.WriteStartObject("ownerName");
-			writer.WriteString("type", "string");
-			writer.WriteNumber("minLength", 1);
-			writer.WriteString("pattern", RequiredTextPattern);
-			writer.WriteEndObject();
+			foreach (string field in new[] { "ownerName", "sourceName" })
+			{
+				writer.WriteStartObject(field);
+				writer.WriteString("type", "string");
+				writer.WriteNumber("minLength", 1);
+				writer.WriteString("pattern", RequiredTextPattern);
+				writer.WriteEndObject();
+			}
 			writer.WriteStartObject("executablePath");
 			writer.WriteString("type", "string");
 			writer.WriteString("pattern", ToolExternalInstallationConfig.ExecutablePathPattern);

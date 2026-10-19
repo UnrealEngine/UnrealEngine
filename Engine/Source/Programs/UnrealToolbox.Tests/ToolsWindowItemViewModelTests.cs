@@ -90,8 +90,17 @@ namespace UnrealToolbox.Tests
 			public int RunCalls { get; private set; }
 			public int OpenDirectoryCalls { get; private set; }
 
+			public ToolOwnedToolInfo? ToolOwned { get; set; }
+			public List<(ExternalToolOperationKind Kind, string Revision, Guid? ConfirmedPrevious, bool ConfirmedRemoval, string? SnapshotKey)> OwnerRequests { get; } = new();
+			public Task<bool> OwnerRequestResult { get; set; } = new TaskCompletionSource<bool>().Task;
+			public Task<bool> RequestOwnerOperationAsync(ExternalToolOperationKind kind, string expectedRevision, Guid? confirmedPreviousOperation = null, bool confirmedRemoval = false, string? expectedSnapshotKey = null, CancellationToken cancellationToken = default)
+			{
+				OwnerRequests.Add((kind, expectedRevision, confirmedPreviousOperation, confirmedRemoval, expectedSnapshotKey));
+				return OwnerRequestResult;
+			}
+			public int CancelCalls { get; private set; }
 			public event Action? OnItemChanged;
-			public void Cancel() { }
+			public void Cancel() => CancelCalls++;
 			public void Install() => InstallCalls++;
 			public Task InstallAsync(ManagedToolInstallRequest request)
 			{
@@ -435,6 +444,231 @@ namespace UnrealToolbox.Tests
 			{
 				CultureInfo.CurrentCulture = _originalCulture;
 			}
+		}
+
+		static readonly ExternalToolObservation s_ownedAbsent = new ExternalToolObservation(ExternalToolPresence.Absent, LastConfirmedPresence: ExternalToolPresence.Absent);
+		static readonly ExternalToolObservation s_ownedPresent = new ExternalToolObservation(ExternalToolPresence.Present, @"C:\Apps\LaunchIt\LaunchIt.exe", "3.1", LastConfirmedPresence: ExternalToolPresence.Present);
+
+		static FakeCatalogItem CreateToolOwnedItem(ToolOwnedToolInfo owned)
+		{
+			ToolCommand command = new ToolCommand { FileName = @"C:\Apps\LaunchIt\LaunchIt.exe" };
+			return new FakeCatalogItem
+			{
+				Name = "LaunchIt",
+				// A catalog version must never stand in for what the owner installed.
+				Latest = new ToolDeploymentInfo(new ToolDeploymentId(BinaryId.Parse("000000000000000000000002")), "9.9"),
+				Source = new ToolSourceInfo(ToolSourceKind.Horde, "test source"),
+				ToolOwned = owned,
+				Profiles = owned.CanLaunch ? new[] { new ToolLaunchProfile { Name = "Run", Id = new ToolLaunchProfileId { ToolDefinedIndex = 0 }, Command = command } } : Array.Empty<ToolLaunchProfile>(),
+			};
+		}
+
+		static ToolOwnedToolInfo Owned(ExternalToolObservation observation, ExternalToolOperation? operation = null, bool canInstall = false, bool canRemove = false, bool canLaunch = false, string? managementUrl = null, bool sourceAvailable = true, bool processRunning = false, string? sourceName = null)
+			=> new ToolOwnedToolInfo("Acme Shell", "rev-1", observation, sourceAvailable, managementUrl, operation, processRunning, canInstall, canRemove, "snapshot-1", canLaunch, sourceName);
+
+		static ExternalToolOperation OwnerOperation(ExternalToolOperationStatus status, ExternalToolOperationKind kind = ExternalToolOperationKind.Install)
+			=> new ExternalToolOperation(Guid.NewGuid(), kind, "rev-1", DateTimeOffset.UtcNow, status, $"Owner said {status}");
+
+		static void AssertNoManagedActions(ToolsWindowItemViewModel vm)
+		{
+			Assert.False(vm.ShowUpdate);
+			Assert.False(vm.ShowRemove);
+			Assert.False(vm.ShowRepair);
+			Assert.False(vm.ShowForgetInstallation);
+			Assert.False(vm.ShowAdditionalArguments);
+		}
+
+		[AvaloniaFact]
+		public void ToolOwnedCardWithoutDeclaredDistributionHidesTheSourceChip()
+		{
+			using ToolsWindowItemViewModel vm = CreateVm(CreateToolOwnedItem(Owned(s_ownedPresent, canLaunch: true)));
+
+			// The catalog that listed the tool does not distribute it, so its name would mislead.
+			Assert.False(vm.ShowSource);
+		}
+
+		[AvaloniaFact]
+		public async Task AbsentToolOwnedCardOffersOnlyTheOwnerInstallAndHidesTheCatalogVersion()
+		{
+			FakeCatalogItem item = CreateToolOwnedItem(Owned(s_ownedAbsent, canInstall: true, sourceName: "Acme Store"));
+			using ToolsWindowItemViewModel vm = CreateVm(item);
+
+			Assert.True(vm.ShowAdd);
+			Assert.True(vm.CanInstall);
+			Assert.Equal("Install", vm.StatusText);
+			Assert.True(vm.IsStatusBadgeClickable);
+			// Users get the application from the owner's distribution channel, not from the catalog that listed it.
+			Assert.True(vm.ShowSource);
+			Assert.Equal("Acme Store", vm.SourceLabel);
+			Assert.Equal("Acme Store", vm.SourceTooltip);
+			Assert.Equal(String.Empty, vm.VersionText);
+			Assert.Equal(ToolItemCategory.Available, vm.Category);
+			Assert.False(vm.ShowRun);
+			Assert.False(vm.ShowOwnerRemove);
+			AssertNoManagedActions(vm);
+
+			// The owner chooses the install location, so the managed install dialog must not appear.
+			await vm.StatusBadgeCommandAsync();
+			Assert.Equal(1, item.InstallCalls);
+			Assert.Null(item.InstallRequest);
+		}
+
+		[AvaloniaFact]
+		public void InstalledToolOwnedCardLaunchesWithoutAManagedDeployment()
+		{
+			FakeCatalogItem item = CreateToolOwnedItem(Owned(s_ownedPresent, canLaunch: true));
+			using ToolsWindowItemViewModel vm = CreateVm(item);
+
+			Assert.Null(item.Current);
+			Assert.True(vm.ShowRun);
+			Assert.True(vm.ShowPlay);
+			Assert.Equal("Run", vm.SecondaryBadgeText);
+			Assert.Equal("Installed", vm.StatusText);
+			Assert.Equal("3.1", vm.VersionText);
+			Assert.Equal(ToolItemCategory.Installed, vm.Category);
+			Assert.False(vm.ShowAdd);
+			AssertNoManagedActions(vm);
+
+			vm.Run();
+			Assert.Equal(1, item.RunCalls);
+		}
+
+		[AvaloniaFact]
+		public void InstalledToolOwnedCardWithoutVersionEvidenceSaysTheVersionIsUnknown()
+		{
+			FakeCatalogItem item = CreateToolOwnedItem(Owned(s_ownedPresent with { Version = null }, canLaunch: true));
+			using ToolsWindowItemViewModel vm = CreateVm(item);
+
+			Assert.Equal("Installed version unknown", vm.VersionText);
+			Assert.True(vm.ShowRun);
+		}
+
+		[AvaloniaFact]
+		public void FailedStatusCheckKeepsTheConfirmedInstallationLaunchableAndOffersTheLog()
+		{
+			ExternalToolObservation failedCheck = s_ownedPresent with { Presence = ExternalToolPresence.Unknown, Error = "The status check failed.", IsStale = true };
+			FakeCatalogItem item = CreateToolOwnedItem(Owned(failedCheck, canLaunch: true));
+			using ToolsWindowItemViewModel vm = CreateVm(item);
+
+			Assert.Equal("Installed", vm.StatusText);
+			Assert.True(vm.ShowRun);
+			Assert.True(vm.ShowStatusLink);
+			Assert.Equal("The status check failed.", vm.Status);
+			Assert.Equal("3.1", vm.VersionText);
+			Assert.Contains("Last observed version 3.1", vm.VersionTooltip, StringComparison.Ordinal);
+		}
+
+		[AvaloniaFact]
+		public void RunningOwnerInstallerBlocksActionsAndOnlyOffersToStopWaiting()
+		{
+			FakeCatalogItem item = CreateToolOwnedItem(Owned(s_ownedAbsent, OwnerOperation(ExternalToolOperationStatus.Running), processRunning: true));
+			using ToolsWindowItemViewModel vm = CreateVm(item);
+
+			Assert.True(vm.IsBusy);
+			Assert.Equal("Installing...", vm.StatusText);
+			Assert.Equal(ToolItemCategory.Installed, vm.Category);
+			Assert.False(vm.ShowAdd);
+			Assert.False(vm.ShowOwnerRetryInstall);
+			Assert.False(vm.ShowRefreshStatus);
+			Assert.False(vm.ShowRun);
+			Assert.True(vm.ShowStopWaiting);
+
+			vm.StopWaiting();
+			Assert.Equal(1, item.CancelCalls);
+		}
+
+		[AvaloniaFact]
+		public void OpenedSetupPageNeedsADeliberateRetryThatConfirmsTheEarlierHandoff()
+		{
+			ExternalToolOperation handoff = OwnerOperation(ExternalToolOperationStatus.HandoffOpened);
+			ToolOwnedToolInfo owned = Owned(s_ownedAbsent, handoff, canInstall: true);
+			FakeCatalogItem item = CreateToolOwnedItem(owned);
+			using ToolsWindowItemViewModel vm = CreateVm(item);
+
+			Assert.Equal("Setup opened", vm.StatusText);
+			Assert.Equal(handoff.Message, vm.Status);
+			Assert.True(vm.ShowRefreshStatus);
+			// A browser tab is not proof that setup finished, so a plain Install could start a duplicate setup.
+			Assert.False(vm.ShowAdd);
+			Assert.False(vm.CanInstall);
+			Assert.True(vm.ShowOwnerRetryInstall);
+
+			Assert.True(vm.RequestOwnerOperation(owned, ExternalToolOperationKind.Install));
+			Assert.Equal((ExternalToolOperationKind.Install, "rev-1", (Guid?)handoff.Id, false, (string?)"snapshot-1"), Assert.Single(item.OwnerRequests));
+		}
+
+		[AvaloniaTheory]
+		[InlineData(ExternalToolOperationStatus.Failed, "Failed")]
+		[InlineData(ExternalToolOperationStatus.Unknown, "Unconfirmed")]
+		public void FailedOrUnconfirmedOwnerOperationOffersTheLogWithoutPendingState(ExternalToolOperationStatus status, string expectedBadge)
+		{
+			ExternalToolOperation operation = OwnerOperation(status);
+			FakeCatalogItem item = CreateToolOwnedItem(Owned(s_ownedAbsent, operation, canInstall: true));
+			using ToolsWindowItemViewModel vm = CreateVm(item);
+
+			Assert.Null(item.Pending);
+			Assert.Equal(expectedBadge, vm.StatusText);
+			Assert.True(vm.ShowStatusLink);
+			Assert.True(vm.ShowStatusText);
+			Assert.Equal(operation.Message, vm.Status);
+			Assert.Equal(status == ExternalToolOperationStatus.Failed, vm.ShowAdd);
+			Assert.Equal(status == ExternalToolOperationStatus.Unknown, vm.ShowOwnerRetryInstall);
+		}
+
+		[AvaloniaFact]
+		public void UnavailableToolSourceKeepsTheInstalledApplicationLaunchable()
+		{
+			FakeCatalogItem item = CreateToolOwnedItem(Owned(s_ownedPresent, canLaunch: true, sourceAvailable: false));
+			using ToolsWindowItemViewModel vm = CreateVm(item);
+
+			Assert.True(vm.ShowRun);
+			Assert.Equal("Installed", vm.StatusText);
+		}
+
+		[AvaloniaFact]
+		public void OwnerRemovalSendsTheConfirmedSnapshotAndManagementLinkCoversOwnersWithoutAnUninstaller()
+		{
+			ToolOwnedToolInfo owned = Owned(s_ownedPresent, canRemove: true, canLaunch: true, managementUrl: "https://example.com/manage");
+			FakeCatalogItem item = CreateToolOwnedItem(owned);
+			using ToolsWindowItemViewModel vm = CreateVm(item);
+
+			Assert.True(vm.ShowOwnerRemove);
+			Assert.True(vm.ShowManage);
+			AssertNoManagedActions(vm);
+
+			Assert.True(vm.RequestOwnerOperation(owned, ExternalToolOperationKind.Remove));
+			Assert.Equal((ExternalToolOperationKind.Remove, "rev-1", (Guid?)null, true, (string?)"snapshot-1"), Assert.Single(item.OwnerRequests));
+			Assert.Equal(0, item.UninstallCalls);
+
+			item.ToolOwned = owned with { CanRemove = false };
+			item.RaiseChanged();
+			Assert.False(vm.ShowOwnerRemove);
+			Assert.True(vm.ShowManage);
+		}
+
+		[AvaloniaFact]
+		public void RejectedOwnerRequestIsReportedSoTheUserIsNotLeftWithoutFeedback()
+		{
+			ToolOwnedToolInfo owned = Owned(s_ownedPresent, canRemove: true, canLaunch: true);
+			FakeCatalogItem item = CreateToolOwnedItem(owned);
+			item.OwnerRequestResult = Task.FromResult(false);
+			using ToolsWindowItemViewModel vm = CreateVm(item);
+
+			Assert.False(vm.RequestOwnerOperation(owned, ExternalToolOperationKind.Remove));
+		}
+
+		[AvaloniaFact]
+		public void ManagedCardKeepsItsOwnLabelsAndHidesOwnerActions()
+		{
+			FakeCatalogItem item = FakeCatalogItem.Available(ToolSourceKind.Horde);
+			using ToolsWindowItemViewModel vm = CreateVm(item);
+
+			Assert.Equal("Install", vm.InstallActionTooltip);
+			Assert.False(vm.ShowOwnerRetryInstall);
+			Assert.False(vm.ShowOwnerRemove);
+			Assert.False(vm.ShowManage);
+			Assert.False(vm.ShowRefreshStatus);
+			Assert.False(vm.ShowStopWaiting);
 		}
 
 		static ToolsWindowItemViewModel CreateVm(FakeCatalogItem item)

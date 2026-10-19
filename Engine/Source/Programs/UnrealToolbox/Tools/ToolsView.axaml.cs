@@ -431,6 +431,66 @@ namespace UnrealToolbox
 			}
 		}
 
+		async void OnOwnerRetryInstallClickAsync(object? sender, RoutedEventArgs e)
+		{
+			if (sender is MenuItem { DataContext: ToolsWindowItemViewModel item } && item.ShowOwnerRetryInstall
+				&& item.Item.ToolOwned is ToolOwnedToolInfo owned)
+			{
+				await ConfirmOwnerOperationAsync(item, owned, ExternalToolOperationKind.Install, $"Install {item.Name} again?",
+					$"Toolbox could not confirm that the earlier {owned.OwnerName} setup finished. Before you continue, check that no setup window or browser page from it is still open.",
+					"Install again");
+			}
+		}
+
+		async void OnOwnerRemoveClickAsync(object? sender, RoutedEventArgs e)
+		{
+			if (sender is MenuItem { DataContext: ToolsWindowItemViewModel item } && item.ShowOwnerRemove && item.CanRemove
+				&& item.Item.ToolOwned is ToolOwnedToolInfo owned)
+			{
+				string retryWarning = owned.Operation?.Status is ExternalToolOperationStatus.Unknown or ExternalToolOperationStatus.HandoffOpened
+					? $" Toolbox could not confirm that the earlier {owned.OwnerName} operation finished. Check that it is no longer running."
+					: String.Empty;
+				await ConfirmOwnerOperationAsync(item, owned, ExternalToolOperationKind.Remove, $"Uninstall {item.Name}?",
+					$"This runs the {owned.OwnerName} uninstaller, which decides what is removed, including any user data. Toolbox does not delete files itself and checks the installation afterward.{retryWarning}",
+					"Uninstall");
+			}
+		}
+
+		// The confirmed snapshot goes with the request, so the catalog rejects it if the tool changed while the dialog was open.
+		async Task ConfirmOwnerOperationAsync(ToolsWindowItemViewModel item, ToolOwnedToolInfo confirmed, ExternalToolOperationKind kind, string title, string content, string primaryButtonText)
+		{
+			if (TopLevel.GetTopLevel(this) is not Window owner)
+			{
+				return;
+			}
+
+			try
+			{
+				FAContentDialog dialog = new FAContentDialog
+				{
+					Title = title,
+					Content = content,
+					PrimaryButtonText = primaryButtonText,
+					CloseButtonText = "Cancel",
+				};
+				if (await dialog.ShowAsync(owner) != FAContentDialogResult.Primary || item.RequestOwnerOperation(confirmed, kind))
+				{
+					return;
+				}
+				FAContentDialog rejectedDialog = new FAContentDialog
+				{
+					Title = "Unable to continue",
+					Content = "The tool changed or an owner operation is already running. Review the tool's current status and try again.",
+					CloseButtonText = "Close",
+				};
+				await rejectedDialog.ShowAsync(owner);
+			}
+			catch (Exception ex)
+			{
+				_logger?.LogWarning(ex, "Unable to request owner operation {Intent} for {ToolId}", kind, item.Item.Id);
+			}
+		}
+
 		async void OnProfileSelectClickAsync(object? sender, RoutedEventArgs e)
 		{
 			if (sender is not MenuItem menuItem || menuItem.DataContext is not ProfileItemViewModel profile)

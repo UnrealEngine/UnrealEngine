@@ -260,6 +260,20 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(valid, ToolManifestValidator.ValidateToolOwnedDescriptor(descriptor).IsValid);
 		}
 
+		[Theory]
+		[InlineData(null, true)]
+		[InlineData("Acme Store", true)]
+		[InlineData("", false)]
+		[InlineData(" ", false)]
+		[InlineData(" Acme Store", false)]
+		public void ToolOwnedSourceNameIsOptionalButCannotBeBlank(string? sourceName, bool valid)
+		{
+			ToolOwnedToolDescriptor descriptor = ToolOwnedDescriptorFixture.Create();
+			descriptor.ExternalInstallation!.SourceName = sourceName;
+			// A blank value would show an empty source chip instead of hiding it.
+			Assert.Equal(valid, ToolManifestValidator.ValidateToolOwnedDescriptor(descriptor).IsValid);
+		}
+
 		[Fact]
 		public void ToolOwnedSchemaRequiresVersionIdentityAndSeparatesApplicationAuthority()
 		{
@@ -273,6 +287,9 @@ namespace UnrealToolbox.Tests
 			Assert.Equal("tool", root.GetProperty("properties").GetProperty("lifecycleOwner").GetProperty("enum")[0].GetString());
 			Assert.Contains(root.GetProperty("not").GetProperty("anyOf").EnumerateArray(),
 				condition => condition.GetProperty("required").EnumerateArray().Any(field => field.GetString() == "updateCommand"));
+			JsonElement installation = root.GetProperty("properties").GetProperty("externalInstallation");
+			Assert.Equal(1, installation.GetProperty("properties").GetProperty("sourceName").GetProperty("minLength").GetInt32());
+			Assert.DoesNotContain(installation.GetProperty("required").EnumerateArray(), field => field.GetString() == "sourceName");
 
 			using MemoryStream managedStream = new MemoryStream();
 			ToolManifestSchema.Write(managedStream);

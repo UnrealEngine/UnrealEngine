@@ -35,7 +35,8 @@ namespace UnrealToolbox
 		bool CanInstall = false,
 		bool CanRemove = false,
 		string? SnapshotKey = null,
-		bool CanLaunch = false)
+		bool CanLaunch = false,
+		string? SourceName = null)
 	{
 		/// <summary>A known owner mutation, including a process whose visible wait was canceled.</summary>
 		public bool IsBusy => IsProcessRunning || Operation?.Status is ExternalToolOperationStatus.Preparing
