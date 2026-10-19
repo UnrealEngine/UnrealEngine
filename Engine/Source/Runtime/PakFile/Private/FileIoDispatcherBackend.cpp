@@ -1322,6 +1322,11 @@ TIoStatusOr<FIoMappedRegion> FFileIoDispatcherBackend::OpenMapped(const FIoChunk
 	uint64 BlockOffsetInPartition					= MAX_uint64;
 	FContainerPartition& Partition					= Container.GetPartition(Block.GetOffset(), BlockOffsetInPartition);
 
+	if (EnumHasAnyFlags(Container.ContainerFlags, EIoContainerFlags::Encrypted))
+	{
+		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Encrypted chunks cannot be memory mapped"));
+	}
+
 	if (Partition.MappedFileHandle.IsValid() == false && Partition.bOpenMappedFailed == false)
 	{
 		IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
