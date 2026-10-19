@@ -3,6 +3,7 @@
 #include "NiagaraSystemToolkitMode_Default.h"
 
 #include "NiagaraEditorCommands.h"
+#include "Diff/SNiagaraSystemDiff.h"
 #include "Toolkits/NiagaraSystemToolkit.h"
 #include "NiagaraDebuggerCommon.h"
 #include "NiagaraEditorModule.h"
@@ -182,6 +183,25 @@ void FNiagaraSystemToolkitMode_Default::ExtendToolbar()
 					true);
 			}
 			ToolbarBuilder.EndSection();
+
+			if (Toolkit->HasEmitter() == false)
+			{
+				ToolbarBuilder.BeginSection("Diff");
+				{
+					FUIAction DiffAgainstSavedAction(
+						FExecuteAction::CreateLambda([Toolkit]() { SNiagaraSystemDiff::OpenDiffAgainstSaved(Toolkit->GetSystemViewModel()->GetSystem()); }),
+						FCanExecuteAction::CreateLambda([Toolkit]() { return SNiagaraSystemDiff::CanDiffAgainstSaved(Toolkit->GetSystemViewModel()->GetSystem()); })
+					);
+					ToolbarBuilder.AddToolBarButton(
+						DiffAgainstSavedAction,
+						NAME_None,
+						LOCTEXT("DiffAgainstSavedLabel", "Diff"),
+						LOCTEXT("DiffAgainstSavedTooltip", "Show your unsaved changes by comparing this system with the version saved on disk."),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), "SourceControl.Actions.Diff")
+					);
+				}
+				ToolbarBuilder.EndSection();
+			}
 
 			ToolbarBuilder.BeginSection("NiagaraThumbnail");
 			{

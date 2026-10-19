@@ -26,6 +26,12 @@ public:
 
 	static void OpenDiffWindow(UNiagaraSystem& OldSystem, UNiagaraSystem& NewSystem, const FRevisionInfo& OldRevision, const FRevisionInfo& NewRevision);
 
+	/** True when the system's package has been saved to disk, so its unsaved changes can be diffed. */
+	static bool CanDiffAgainstSaved(const UNiagaraSystem& System);
+
+	/** Opens a diff of the system's unsaved changes, comparing its package on disk with the system in memory. */
+	static void OpenDiffAgainstSaved(UNiagaraSystem& System);
+
 	//~ Begin FGCObject Interface
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override;

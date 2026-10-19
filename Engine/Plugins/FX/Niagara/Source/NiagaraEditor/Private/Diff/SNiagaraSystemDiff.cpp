@@ -2,17 +2,20 @@
 
 #include "Diff/SNiagaraSystemDiff.h"
 
+#include "Diff/NiagaraDiffAssetLoading.h"
 #include "Diff/NiagaraSystemDiffer.h"
 #include "Diff/SNiagaraSystemDiffStackPane.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 #include "NiagaraSystem.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "UObject/Package.h"
+#include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectGlobals.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SSplitter.h"
@@ -244,6 +247,24 @@ void SNiagaraSystemDiff::OpenDiffWindow(UNiagaraSystem& OldSystem, UNiagaraSyste
 	{
 		FSlateApplication::Get().AddWindow(Window);
 	}
+}
+
+bool SNiagaraSystemDiff::CanDiffAgainstSaved(const UNiagaraSystem& System)
+{
+	const FString PackageName = System.GetPackage()->GetName();
+	return !FPackageName::IsTempPackage(PackageName) && FPackageName::DoesPackageExist(PackageName);
+}
+
+void SNiagaraSystemDiff::OpenDiffAgainstSaved(UNiagaraSystem& System)
+{
+	UNiagaraSystem* SavedSystem = CanDiffAgainstSaved(System) ? UE::Niagara::Diff::LoadSystemCopy(FSoftObjectPath(&System)) : nullptr;
+	if (SavedSystem == nullptr)
+	{
+		return;
+	}
+	FRevisionInfo SavedRevision = FRevisionInfo::InvalidRevision();
+	SavedRevision.Revision = FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(System.GetPackage()->GetName(), FPackageName::GetAssetPackageExtension()));
+	OpenDiffWindow(*SavedSystem, System, SavedRevision, FRevisionInfo::InvalidRevision());
 }
 
 void SNiagaraSystemDiff::AddReferencedObjects(FReferenceCollector& Collector)
