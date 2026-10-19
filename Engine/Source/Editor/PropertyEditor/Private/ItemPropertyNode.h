@@ -61,6 +61,8 @@ protected:
 	 * Overridden function for Creating Child Nodes
 	 */
 	virtual void InitChildNodes() override;
+	virtual void InitChildNodesWithArrayBuildMode(
+		FPropertyNode::EArrayElementBuildMode ArrayElementBuildMode) override;
 	
 	virtual EPropertyDataValidationResult EnsureDataIsValid() override;
 	

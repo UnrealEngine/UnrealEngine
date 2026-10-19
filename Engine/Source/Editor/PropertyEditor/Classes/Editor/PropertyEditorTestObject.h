@@ -342,6 +342,30 @@ class UPropertyEditorTestObject : public UObject
 	UPROPERTY(EditAnywhere, Category=ArraysOfProperties)
 	TArray<int32> IntProperty32Array;
 
+	// Integer, shown by the virtualized table once large
+	UPROPERTY(EditAnywhere, Category=ArraysOfProperties, meta=(ContainerView="Table"))
+	TArray<int32> IntProperty32TableArray;
+
+	// String, shown by the virtualized table once large
+	UPROPERTY(EditAnywhere, Category=ArraysOfProperties, meta=(ContainerView="Table"))
+	TArray<FString> StringPropertyTableArray;
+
+	// Names, shown by the virtualized table once large
+	UPROPERTY(EditAnywhere, Category=ArraysOfProperties, meta=(ContainerView="Table"))
+	TArray<FName> NamePropertyTableArray;
+
+	// Object references, shown by the virtualized table once large
+	UPROPERTY(EditAnywhere, Category=ArraysOfProperties, meta=(ContainerView="Table"))
+	TArray<TObjectPtr<UObject>> ObjectPropertyTableArray;
+
+	// Soft object paths, shown by the virtualized table once large
+	UPROPERTY(EditAnywhere, Category=ArraysOfProperties, meta=(ContainerView="Table"))
+	TArray<FSoftObjectPath> SoftObjectPathTableArray;
+
+	// Text, shown by the virtualized table once large
+	UPROPERTY(EditAnywhere, Category=ArraysOfProperties, meta=(ContainerView="Table"))
+	TArray<FText> TextPropertyTableArray;
+
 	// Byte
 	UPROPERTY(EditAnywhere, Category=ArraysOfProperties)
 	TArray<uint8> BytePropertyArray;

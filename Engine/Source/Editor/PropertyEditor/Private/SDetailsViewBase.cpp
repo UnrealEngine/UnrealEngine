@@ -24,6 +24,7 @@
 #include "PropertyPermissionList.h"
 #include "ScopedTransaction.h"
 #include "SDetailNameArea.h"
+#include "SVirtualArrayView.h"
 #include "DataStorage/Features.h"
 #include "DataStorage/Scope/EditorDataScope.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
@@ -2243,6 +2244,16 @@ TSharedPtr<FDetailsDisplayManager> SDetailsViewBase::GetDisplayManager()
 		DisplayManager = MakeShared<FDetailsDisplayManager>();
 	}
 	return DisplayManager;
+}
+
+TSharedRef<FVirtualArrayColumnVisibility> SDetailsViewBase::GetVirtualArrayColumnVisibility(FName ArrayPropertyPath)
+{
+	if (const TSharedRef<FVirtualArrayColumnVisibility>* ExistingColumnVisibility = VirtualArrayColumnVisibility.Find(ArrayPropertyPath))
+	{
+		return *ExistingColumnVisibility;
+	}
+
+	return VirtualArrayColumnVisibility.Add(ArrayPropertyPath, MakeShared<FVirtualArrayColumnVisibility>());
 }
 
 FVector2D SDetailsViewBase::GetScrollDistance()

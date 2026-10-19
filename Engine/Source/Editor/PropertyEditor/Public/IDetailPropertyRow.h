@@ -11,6 +11,7 @@
 class FDetailWidgetRow;
 class FDetailWidgetDecl;
 class IDetailDragDropHandler;
+class IVirtualArrayDataSource;
 
 DECLARE_DELEGATE_RetVal_OneParam(bool, FIsResetToDefaultVisible, TSharedPtr<IPropertyHandle> /* PropertyHandle */);
 DECLARE_DELEGATE_OneParam(FResetToDefaultHandler, TSharedPtr<IPropertyHandle> /* PropertyHandle*/);
@@ -278,4 +279,15 @@ public:
 	 * @return	Pointer to reset to default widget if custom property widget already exists, nullptr otherwise
 	 */
 	virtual FDetailWidgetDecl* CustomResetToDefaultWidget() = 0;
+
+	/**
+	 * Supplies the rows shown for this array when it is too large to build a row per element.
+	 * Without a data source, element values are listed through reflection.
+	 *
+	 * @param InDataSource	Source of the virtualized rows, or null to restore the default
+	 */
+	virtual IDetailPropertyRow& VirtualArrayDataSource(TSharedPtr<IVirtualArrayDataSource> InDataSource)
+	{
+		return *this;
+	}
 };

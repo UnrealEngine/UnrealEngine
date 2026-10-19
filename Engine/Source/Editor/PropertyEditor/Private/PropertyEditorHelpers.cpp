@@ -1548,7 +1548,7 @@ namespace PropertyEditorHelpers
 			return PropertyEditorConstants::DefaultUndeterminedText;
 		}
 
-		return FText::Format(LOCTEXT("NumItemsFmt", "{0} {1} {0}|plural(one=element,other=elements)"), FText::AsNumber(InPropertyEditor.GetPropertyNode()->GetNumChildNodes()), InContainerText);
+		return FText::Format(LOCTEXT("NumItemsFmt", "{0} {1} {0}|plural(one=element,other=elements)"), FText::AsNumber(InPropertyEditor.GetPropertyNode()->GetNumContainerElements()), InContainerText);
 	}
 
 }

@@ -46,6 +46,19 @@ namespace UE::PropertyEditor::Private
 		bShowInlineEditConditionToggleWhenNotSpecifiedAndNotEditable,
 		TEXT("Enables legacy behavior to show the InlineEditConditionToggle when the edit condition property does not have this specifier and is not editable.")
 	);
+
+	static int32 GVirtualArrayThreshold = 512;
+	static FAutoConsoleVariableRef CVarVirtualArrayThreshold(
+		TEXT("PropertyEditor.VirtualArrayThreshold"),
+		GVirtualArrayThreshold,
+		TEXT("Arrays opted in with meta=(ContainerView=\"Table\") that have more elements than this are shown by a virtualized view\n")
+		TEXT("instead of building a details row per element. Other arrays always build a row per element.\n")
+		TEXT("Negative values always build a row per element."),
+		ECVF_Default);
+
+	/** Metadata choosing how a container is presented. Only the virtualized table exists so far. */
+	const FName ContainerViewMetaDataName("ContainerView");
+	const TCHAR* const ContainerViewTableValue = TEXT("Table");
 }
 
 namespace PropertyEditorPolicy
@@ -501,7 +514,7 @@ namespace FPropertyNodeUtils
 /**
  * Used for rebuilding a sub portion of the tree
  */
-void FPropertyNode::RebuildChildren()
+void FPropertyNode::RebuildChildren(EArrayElementBuildMode ArrayElementBuildMode)
 {
 	CachedReadAddresses.Reset();
 	
@@ -519,7 +532,7 @@ void FPropertyNode::RebuildChildren()
 		//The example is a material assigned to a static mesh.
 		if (HasNodeFlags(EPropertyNodeFlags::CanBeExpanded) && (ChildNodes.Num() == 0))
 		{
-			InitChildNodes();
+			InitChildNodesWithArrayBuildMode(ArrayElementBuildMode);
 			if (ExpandedPropertyItemSet.Size() > 0)
 			{
 				FPropertyNodeUtils::SetExpandedItems(ThisAsSharedRef, ExpandedPropertyItemSet);
@@ -879,11 +892,21 @@ EPropertyDataValidationResult FPropertyNode::EnsureDataIsValid()
 					{
 						NumContainerChildren = ArrayNum;
 					}
-					bContainerHasNewItem = GetNumChildNodes() < ArrayNum;
 					// Make sure multiple arrays match
 					bContainersHaveEqualNum = bContainersHaveEqualNum && (NumContainerChildren == ArrayNum);
-					// Make sure the array matches the number of property node children
-					bContainersMatchChildNum = bContainersMatchChildNum && (GetNumChildNodes() == ArrayNum);
+
+					if (AreArrayElementsVirtualized())
+					{
+						// A virtualized array has no element nodes by design and its view follows size changes by itself, so only
+						// rebuild once the array is small enough to be shown with a node per element again.
+						bContainersMatchChildNum = bContainersMatchChildNum && ShouldVirtualizeArrayElements(ArrayNum);
+					}
+					else
+					{
+						bContainerHasNewItem = GetNumChildNodes() < ArrayNum;
+						// Make sure the array matches the number of property node children
+						bContainersMatchChildNum = bContainersMatchChildNum && (GetNumChildNodes() == ArrayNum);
+					}
 				}
 
 				if (SetProperty && !bIgnoreAllMismatch)
@@ -1339,6 +1362,45 @@ void FPropertyNode::SetNodeFlags(const EPropertyNodeFlags::Type InFlags, const b
 	}
 }
 
+bool FPropertyNode::ShouldVirtualizeArrayElements(int32 NumElements) const
+{
+	using namespace UE::PropertyEditor::Private;
+
+	if ((GVirtualArrayThreshold < 0) || (NumElements <= GVirtualArrayThreshold))
+	{
+		return false;
+	}
+
+	// Opt in per property, because the table is read-only and some large arrays are still edited element by element.
+	const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property.Get());
+	return (ArrayProperty != nullptr) && (ArrayProperty->GetMetaData(ContainerViewMetaDataName) == ContainerViewTableValue);
+}
+
+int32 FPropertyNode::GetNumContainerElements() const
+{
+	if (!AreArrayElementsVirtualized())
+	{
+		return GetNumChildNodes();
+	}
+
+	const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property.Get());
+	if (ArrayProperty == nullptr)
+	{
+		return GetNumChildNodes();
+	}
+
+	FReadAddressList ReadAddresses;
+	if (GetReadAddress(ReadAddresses))
+	{
+		if (const uint8* Address = ReadAddresses.GetAddress(0))
+		{
+			return FScriptArrayHelper(ArrayProperty, Address).Num();
+		}
+	}
+
+	return 0;
+}
+
 bool FPropertyNode::GetChildNode(const int32 ChildArrayIndex, TSharedPtr<FPropertyNode>& OutChildNode)
 {
 	OutChildNode = nullptr;
@@ -1384,26 +1446,26 @@ TSharedPtr<FPropertyNode> FPropertyNode::FindChildPropertyNode( const FName InPr
 	// };
 	// depth-first search would find FBar::ID before UFoo::ID when searching for "ID", which is rarely what was intended
 
-	TDeque<TSharedPtr<FPropertyNode>> NodesToSearch;
+	TArray<FPropertyNode*> NodesToSearch;
+	int32 NextNodeIndex = 0;
 
 	auto PushAll = [&NodesToSearch](const TArray<TSharedPtr<FPropertyNode>>& Nodes)
 	{
 		NodesToSearch.Reserve(NodesToSearch.Num() + Nodes.Num());
 		for (const TSharedPtr<FPropertyNode>& Node : Nodes)
 		{
-			NodesToSearch.PushLast(Node);
+			NodesToSearch.Add(Node.Get());
 		}
 	};
 
 	PushAll(ChildNodes);
-	while (!NodesToSearch.IsEmpty())
+	while (NextNodeIndex < NodesToSearch.Num())
 	{
-		TSharedPtr<FPropertyNode> Node = NodesToSearch.First();
-		NodesToSearch.PopFirst();
+		FPropertyNode* Node = NodesToSearch[NextNodeIndex++];
 
 		if (Node->GetProperty() && Node->GetProperty()->GetFName() == InPropertyName)
 		{
-			return Node;
+			return Node->AsShared();
 		}
 
 		if (bRecurse)

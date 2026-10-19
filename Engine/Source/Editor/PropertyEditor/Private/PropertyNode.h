@@ -93,6 +93,9 @@ namespace EPropertyNodeFlags
 
 	inline const Type	CollapsedWhileFiltered			= 1 << 29;	/** User collapsed this node while a filter was active; do not auto-expand it on re-filter */
 	
+	inline const Type   ArrayElementsVirtualized		= 1 << 30;  /** This array is too large to build a node per element, so its elements are shown by a virtualized view.
+																		Element counts must be read from the live array because the child nodes no longer describe it. */
+
 	inline const Type 	NoFlags							= 0;
 
 };
@@ -383,6 +386,11 @@ private:
 class FPropertyNode : public TSharedFromThis<FPropertyNode>
 {
 public:
+	enum class EArrayElementBuildMode : uint8
+	{
+		VirtualizeWhenEligible,
+		BuildElementNodes,
+	};
 
 	FPropertyNode();
 	virtual ~FPropertyNode();
@@ -399,9 +407,10 @@ public:
 	void RequestRebuildChildren() { bRebuildChildrenRequested = true; }
 
 	/**
-	 * Used for rebuilding this nodes children
+	 * Rebuilds this node's children using the requested array-element build mode.
 	 */
-	void RebuildChildren();
+	void RebuildChildren(
+		EArrayElementBuildMode ArrayElementBuildMode = EArrayElementBuildMode::VirtualizeWhenEligible);
 
 	/**
 	 * Mark this and all children as having been rebuilt.
@@ -533,6 +542,21 @@ public:
 	 * Return number of children that survived being filtered
 	 */
 	int32 GetNumChildNodes() const { return ChildNodes.Num(); }
+
+	/** True when this array skipped building a node per element, so the child nodes no longer describe its contents. */
+	bool AreArrayElementsVirtualized() const { return HasNodeFlags(EPropertyNodeFlags::ArrayElementsVirtualized) != 0; }
+
+	/**
+	 * True when this node is an array opted in with meta=(ContainerView="Table") and this many elements put it above
+	 * PropertyEditor.VirtualArrayThreshold, so it is shown by a virtualized view instead of a node per element.
+	 */
+	bool ShouldVirtualizeArrayElements(int32 NumElements) const;
+
+	/**
+	 * Number of elements in the container this node represents. Identical to GetNumChildNodes() for the normal case, but
+	 * reads the live array when its elements are virtualized, so callers keep seeing the real element count.
+	 */
+	int32 GetNumContainerElements() const;
 
 	/**
 	 * Returns the matching Child node
@@ -1169,6 +1193,11 @@ protected:
 	 * Interface function for Creating Child Nodes
 	 */
 	virtual void InitChildNodes() = 0;
+	/** Creates child nodes, building array element nodes as requested. Nodes without array elements ignore the mode. */
+	virtual void InitChildNodesWithArrayBuildMode(EArrayElementBuildMode)
+	{
+		InitChildNodes();
+	}
 
 	/**
 	 * Does the string compares to ensure this Name is acceptable to the filter that is passed in

@@ -194,6 +194,11 @@ void FItemPropertyNode::InitExpansionFlags(void)
  */
 void FItemPropertyNode::InitChildNodes()
 {
+	InitChildNodesWithArrayBuildMode(FPropertyNode::EArrayElementBuildMode::VirtualizeWhenEligible);
+}
+
+void FItemPropertyNode::InitChildNodesWithArrayBuildMode(FPropertyNode::EArrayElementBuildMode ArrayElementBuildMode)
+{
 	//NOTE - this is only turned off as to not invalidate child object nodes.
 	FProperty* MyProperty = GetProperty();
 	FStructProperty* StructProperty = CastField<FStructProperty>(MyProperty);
@@ -256,6 +261,18 @@ void FItemPropertyNode::InitChildNodes()
 		if( Array )
 		{
 			FScriptArrayHelper ArrayHelper(ArrayProperty, Array);
+
+			// Building a node per element is what makes selecting an object with a huge array stall, and no one can browse
+			// that many rows anyway. The details row shows a virtualized view instead.
+			const bool bVirtualizeElements = ArrayElementBuildMode == FPropertyNode::EArrayElementBuildMode::VirtualizeWhenEligible
+				&& ShouldVirtualizeArrayElements(ArrayHelper.Num());
+
+			SetNodeFlags(EPropertyNodeFlags::ArrayElementsVirtualized, bVirtualizeElements);
+			if (bVirtualizeElements)
+			{
+				return;
+			}
+
 			for( int32 Index = 0 ; Index < ArrayHelper.Num(); Index++ )
 			{
 				TSharedPtr<FItemPropertyNode> NewItemNode( new FItemPropertyNode );

@@ -5,6 +5,7 @@
 #include "CustomChildBuilder.h"
 #include "DetailCategoryGroupNode.h"
 #include "DetailItemNode.h"
+#include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "ItemPropertyNode.h"
 #include "ObjectPropertyNode.h"
@@ -12,9 +13,12 @@
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyEditorHelpers.h"
 #include "PropertyHandleImpl.h"
+#include "ReflectedArrayDataSource.h"
 #include "StructurePropertyNode.h"
+#include "SVirtualArrayView.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/Layout/SSpacer.h"
+#include "Widgets/Text/STextBlock.h"
 #include "IDetailPropertyChildrenCustomizationHandler.h"
 
 #include "UObject/PropertyOptional.h"
@@ -193,6 +197,12 @@ IDetailPropertyRow& FDetailPropertyRow::OverrideResetToDefault(const FResetToDef
 IDetailPropertyRow& FDetailPropertyRow::DragDropHandler(TSharedPtr<IDetailDragDropHandler> InDragDropHandler)
 {
 	CustomDragDropHandler = InDragDropHandler;
+	return *this;
+}
+
+IDetailPropertyRow& FDetailPropertyRow::VirtualArrayDataSource(TSharedPtr<IVirtualArrayDataSource> InDataSource)
+{
+	CustomVirtualArrayDataSource = InDataSource;
 	return *this;
 }
 
@@ -441,6 +451,55 @@ void FDetailPropertyRow::OnGenerateChildren( FDetailNodeList& OutChildren )
 	}
 }
 
+TSharedRef<FDetailTreeNode> FDetailPropertyRow::MakeVirtualArrayNode( const TSharedRef<FPropertyNode>& ArrayNode, const TAttribute<bool>& ParentEnabledState ) const
+{
+	TSharedRef<FDetailCategoryImpl> ParentCategoryRef = ParentCategory.Pin().ToSharedRef();
+
+	FDetailLayoutCustomization Customization;
+	Customization.WidgetDecl = MakeShared<FDetailWidgetRow>();
+	Customization.WidgetDecl->FilterString(ArrayNode->GetDisplayName());
+
+	const FObjectPropertyNode* ObjectNode = ArrayNode->FindObjectItemParent();
+	const bool bHasMultipleObjects = (ObjectNode != nullptr) && (ObjectNode->GetNumObjects() > 1);
+
+	// The reflected rows read a single array, so they cannot represent a selection whose arrays may differ.
+	if (!CustomVirtualArrayDataSource.IsValid() && bHasMultipleObjects)
+	{
+		Customization.WidgetDecl->WholeRowContent()
+		[
+			SNew(STextBlock)
+			.Font(IDetailLayoutBuilder::GetDetailFontItalic())
+			.Text(LOCTEXT("VirtualArrayMultipleObjects", "Too many elements to list for multiple objects. Select a single object to see them."))
+		];
+	}
+	else
+	{
+		TSharedRef<IVirtualArrayDataSource> DataSource = CustomVirtualArrayDataSource.IsValid()
+			? CustomVirtualArrayDataSource.ToSharedRef()
+			: MakeShared<FReflectedArrayDataSource>(ArrayNode);
+
+		// Kept by the details view and keyed by property, so column choices carry over between objects of the same type
+		// while the panel stays open. Rows generated without a details view keep them local to the widget.
+		TSharedPtr<FVirtualArrayColumnVisibility> ColumnVisibility;
+		const FProperty* ArrayProperty = ArrayNode->GetProperty();
+		const TSharedPtr<IDetailsViewPrivate> DetailsView = ParentCategoryRef->GetDetailsViewSharedPtr();
+		if (DetailsView.IsValid() && (ArrayProperty != nullptr))
+		{
+			ColumnVisibility = DetailsView->GetVirtualArrayColumnVisibility(FName(*ArrayProperty->GetPathName()));
+		}
+
+		Customization.WidgetDecl->WholeRowContent()
+		[
+			SNew(SVirtualArrayView, DataSource)
+			.ColumnVisibility(ColumnVisibility)
+		];
+	}
+
+	TSharedRef<FDetailItemNode> VirtualArrayNode = MakeShared<FDetailItemNode>(Customization, ParentCategoryRef, ParentEnabledState);
+	VirtualArrayNode->Initialize();
+	return VirtualArrayNode;
+}
+
 void FDetailPropertyRow::GenerateChildrenForPropertyNode( TSharedPtr<FPropertyNode>& RootPropertyNode, FDetailNodeList& OutChildren )
 {
 	// Children should be disabled if we are disabled
@@ -460,6 +519,10 @@ void FDetailPropertyRow::GenerateChildrenForPropertyNode( TSharedPtr<FPropertyNo
 	else if (ExternalObjectLayout.IsValid() && ExternalObjectLayout->DetailLayout->HasDetails())
 	{
 		OutChildren.Append(ExternalObjectLayout->DetailLayout->GetAllRootTreeNodes());
+	}
+	else if ((bShowCustomPropertyChildren || !CustomPropertyWidget.IsValid()) && RootPropertyNode->AreArrayElementsVirtualized())
+	{
+		OutChildren.Add(MakeVirtualArrayNode(RootPropertyNode.ToSharedRef(), ParentEnabledState));
 	}
 	else if ((bShowCustomPropertyChildren || !CustomPropertyWidget.IsValid()) && RootPropertyNode->GetNumChildNodes() > 0)
 	{

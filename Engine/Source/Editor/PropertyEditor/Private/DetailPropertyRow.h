@@ -19,6 +19,7 @@ struct FAddPropertyParams;
 
 class FCustomChildrenBuilder;
 class IDetailGroup;
+class IVirtualArrayDataSource;
 
 class FDetailPropertyRow : public IDetailPropertyRow, public IPropertyTypeCustomizationUtils, public IDetailLayoutRow, public TSharedFromThis<FDetailPropertyRow>
 {
@@ -44,6 +45,7 @@ public:
 	virtual FDetailWidgetDecl* CustomResetToDefaultWidget() override;
 	virtual void GetDefaultWidgets( TSharedPtr<SWidget>& OutNameWidget, TSharedPtr<SWidget>& OutValueWidget, bool bAddWidgetDecoration = false) override;
 	virtual void GetDefaultWidgets( TSharedPtr<SWidget>& OutNameWidget, TSharedPtr<SWidget>& OutValueWidget, FDetailWidgetRow& Row, bool bAddWidgetDecoration = false) override;
+	virtual IDetailPropertyRow& VirtualArrayDataSource(TSharedPtr<IVirtualArrayDataSource> InDataSource) override;
 
 	/** IPropertyTypeCustomizationUtils interface */
 	virtual TSharedPtr<class FAssetThumbnailPool> GetThumbnailPool() const override;
@@ -186,6 +188,9 @@ private:
 	 */
 	void GenerateChildrenForPropertyNode( TSharedPtr<FPropertyNode>& RootPropertyNode, FDetailNodeList& OutChildren );
 
+	/** Makes the single child row that stands in for the elements of a virtualized array. */
+	TSharedRef<FDetailTreeNode> MakeVirtualArrayNode( const TSharedRef<FPropertyNode>& ArrayNode, const TAttribute<bool>& ParentEnabledState ) const;
+
 	/**
 	 * Makes a property editor from the property node on this row
 	 *
@@ -242,6 +247,8 @@ private:
 	TOptional<FResetToDefaultOverride> CustomResetToDefault;
 	/** User customized drag/drop handler */
 	TSharedPtr<IDetailDragDropHandler> CustomDragDropHandler;
+	/** User supplied rows for this array when its elements are virtualized */
+	TSharedPtr<IVirtualArrayDataSource> CustomVirtualArrayDataSource;
 	/** The category this row resides in */
 	TWeakPtr<FDetailCategoryImpl> ParentCategory;
 	/** Root of the property node if this node comes from an external tree */

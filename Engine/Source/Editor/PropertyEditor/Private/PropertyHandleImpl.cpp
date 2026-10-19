@@ -276,6 +276,34 @@ void FPropertyValueImpl::GenerateArrayIndexMapToObjectNode( TMap<FPropertyChange
 	}
 }
 
+namespace UE::PropertyEditor::Private::FormattedImport
+{
+	/** True when imported values must fit within NAME_SIZE characters. */
+	bool HasImportStringLengthLimit(const FProperty* Property)
+	{
+		return Property != nullptr
+			&& (Property->IsA<FObjectProperty>()
+				|| Property->IsA<FNameProperty>());
+	}
+
+	/**
+	 * True when array elements of this type must be imported through element handles.
+	 * Object, interface and soft path handles enforce reference restrictions,
+	 * text handles generate stable localization keys,
+	 * and name handles enforce the string-length limit.
+	 */
+	bool RequiresPerElementImport(const FProperty* Property)
+	{
+		return Property != nullptr
+			&& (Property->IsA<FObjectPropertyBase>()
+				|| Property->IsA<FInterfaceProperty>()
+				|| PropertyEditorHelpers::IsSoftObjectPath(Property)
+				|| PropertyEditorHelpers::IsSoftClassPath(Property)
+				|| Property->IsA<FTextProperty>()
+				|| HasImportStringLengthLimit(Property));
+	}
+}
+
 FPropertyAccess::Result FPropertyValueImpl::ImportText( const FString& InValue, FPropertyNode* InPropertyNode, EPropertyValueSetFlags::Type Flags )
 {
 	TArray<FObjectBaseAddress> ObjectsToModify;
@@ -311,7 +339,7 @@ FPropertyAccess::Result FPropertyValueImpl::ImportText( const TArray<FObjectBase
 		// The property has been deleted out from under this
 		Result = FPropertyAccess::Fail;
 	}
-	else if( NodeProperty->IsA<FObjectProperty>() || NodeProperty->IsA<FNameProperty>() )
+	else if (UE::PropertyEditor::Private::FormattedImport::HasImportStringLengthLimit(NodeProperty))
 	{
 		// certain properties have requirements on the size of string values that can be imported.  Search for strings that are too large.
 		for (const FString& Value : InValues)
@@ -1102,6 +1130,17 @@ int32 FPropertyValueImpl::GetNumChildren() const
 	if( PropertyNodePin.IsValid() )
 	{
 		return PropertyNodePin->GetNumChildNodes();
+	}
+
+	return 0;
+}
+
+int32 FPropertyValueImpl::GetNumContainerElements() const
+{
+	TSharedPtr<FPropertyNode> PropertyNodePin = PropertyNode.Pin();
+	if( PropertyNodePin.IsValid() )
+	{
+		return PropertyNodePin->GetNumContainerElements();
 	}
 
 	return 0;
@@ -2037,6 +2076,8 @@ void FPropertyValueImpl::MoveElementTo(int32 OriginalIndex, int32 NewIndex)
 		return;
 	}
 
+	check(!GetPropertyNode()->AreArrayElementsVirtualized());
+
 	// We don't do a true swap of the old index and new index here
 	// Instead we insert a new item after the existing item at the desired NewIndex, swap the Original after the "NewIndex" node, and delete the item at OriginalIndex
 	// To try to describe with array examples..
@@ -2196,8 +2237,9 @@ void FPropertyValueImpl::MoveElementTo(int32 OriginalIndex, int32 NewIndex)
 		}
 	}
 
-	// Both Insert and Add are deferred so you need to rebuild the parent node's children
-	GetPropertyNode()->RebuildChildren();
+	// The handle API only enters this path when element nodes exist.
+	// Preserve them until the temporary element is removed.
+	GetPropertyNode()->RebuildChildren(FPropertyNode::EArrayElementBuildMode::BuildElementNodes);
 
 	//Swap
 	{
@@ -5633,7 +5675,7 @@ FPropertyAccess::Result FPropertyHandleArray::SwapItems(int32 FirstIndex, int32 
 
 FPropertyAccess::Result FPropertyHandleArray::GetNumElements( uint32 &OutNumItems ) const
 {
-	OutNumItems = Implementation->GetNumChildren();
+	OutNumItems = Implementation->GetNumContainerElements();
 	return FPropertyAccess::Success;
 }
 
@@ -5670,13 +5712,21 @@ TSharedPtr<IPropertyHandleArray> FPropertyHandleArray::AsArray()
 TSharedRef<IPropertyHandle> FPropertyHandleArray::GetElement( int32 Index ) const
 {
 	TSharedPtr<FPropertyNode> PropertyNode = Implementation->GetChildNode( Index );
+
+	// Virtualized arrays have no element nodes, so the count from GetNumElements does not guarantee an element exists.
+	if( !PropertyNode.IsValid() )
+	{
+		return MakeShareable( new FPropertyHandleBase( nullptr, nullptr, nullptr ) );
+	}
+
 	return PropertyEditorHelpers::GetPropertyHandle( PropertyNode.ToSharedRef(), Implementation->GetNotifyHook(), Implementation->GetPropertyUtilities() ).ToSharedRef();
 }
 
 FPropertyAccess::Result FPropertyHandleArray::MoveElementTo(int32 OriginalIndex, int32 NewIndex)
 {
 	FPropertyAccess::Result Result = FPropertyAccess::Fail;
-	if (IsEditable() && OriginalIndex >= 0 && NewIndex >= 0)
+	// Moving is implemented on top of the element nodes, which virtualized arrays do not have.
+	if (IsEditable() && OriginalIndex >= 0 && NewIndex >= 0 && OriginalIndex < Implementation->GetNumChildren())
 	{
 		Implementation->MoveElementTo(OriginalIndex, NewIndex);
 		Result = FPropertyAccess::Success;
@@ -5689,19 +5739,67 @@ FPropertyAccess::Result FPropertyHandleArray::SetValueFromFormattedString(const 
 {
 	FPropertyAccess::Result Result = FPropertyAccess::Success;
 
-	// for array of objects, copy each object individually in case some objects are forbidden
+	// Preserve element-level import checks for types whose element nodes enforce them.
 	if (InValue.StartsWith("(\"") && InValue.EndsWith("\")"))
 	{
+		TArray<FString> Values;
+
+		// Remove firsts and lasts parenthesis, and split the string
+		InValue.LeftChop(1).RightChop(1).ParseIntoArray(Values, TEXT(","), true);
+
+		TSharedPtr<FPropertyNode> PropertyNode = Implementation->GetPropertyNode();
+		if (!PropertyNode.IsValid())
+		{
+			return FPropertyAccess::Fail;
+		}
+
+		FArrayProperty* ArrayProperty = CastField<FArrayProperty>(PropertyNode->GetProperty());
+		if (ArrayProperty == nullptr)
+		{
+			return FPropertyAccess::Fail;
+		}
+
+		// Commas inside quoted values may make this parsed count an upper bound.
+		// An overcount conservatively rejects arrays requiring per-element import.
+		const int32 ParsedValueUpperBound = Values.Num();
+		const bool bShouldVirtualizeImportedArray = PropertyNode->ShouldVirtualizeArrayElements(ParsedValueUpperBound);
+		FProperty* ElementProperty = ArrayProperty->Inner;
+		const bool bRequiresPerElementImport = UE::PropertyEditor::Private::FormattedImport::RequiresPerElementImport(ElementProperty);
+
+		// Virtualized arrays have no element handles for per-element import checks.
+		// Bulk-import other direct element types.
+		if (bShouldVirtualizeImportedArray)
+		{
+			if (bRequiresPerElementImport)
+			{
+				// Element-level import rules require element nodes.
+				// Preserve the array if virtualization would remove them.
+				UE_LOGF(LogPropertyNode, Warning,
+					"Rejected importing %d values into '%ls': elements of this type are imported individually, "
+					"which is unavailable for arrays shown by the virtualized table (PropertyEditor.VirtualArrayThreshold).",
+					ParsedValueUpperBound,
+					*ArrayProperty->GetName());
+				return FPropertyAccess::Fail;
+			}
+
+			// Replacing the elements requires the same edit and item-change permissions as clearing and adding them.
+			const bool bCanReplaceElements = IsEditable()
+				&& Implementation->CanItemChange(EPropertyChangeType::ArrayClear, INDEX_NONE)
+				&& Implementation->CanItemChange(EPropertyChangeType::ArrayAdd, INDEX_NONE);
+			if (!bCanReplaceElements)
+			{
+				return FPropertyAccess::Fail;
+			}
+
+			return FPropertyHandleBase::SetValueFromFormattedString(InValue, Flags);
+		}
+
 		if (EmptyArray() != FPropertyAccess::Success)
 		{
 			return FPropertyAccess::Fail;
 		}
 
-		TArray<FString> Values;
-
-		// Remove firsts and lasts parenthesis, and split the string 
-		InValue.LeftChop(1).RightChop(1).ParseIntoArray(Values, TEXT(","), true);
-
+		// A failure from here on leaves the array holding the elements imported so far.
 		for (const FString& Value : Values)
 		{
 			if (AddItem() != FPropertyAccess::Success)
@@ -5714,13 +5812,18 @@ FPropertyAccess::Result FPropertyHandleArray::SetValueFromFormattedString(const 
 				return FPropertyAccess::Fail;
 			}
 			
-			const TSharedRef<IPropertyHandle> Property = GetElement( NumElements - 1 );
+			const TSharedRef<IPropertyHandle> Property = GetElement(NumElements - 1);
+			if (!Property->IsValidHandle())
+			{
+				return FPropertyAccess::Fail;
+			}
+
 			ensure(!Property->AsStruct());
 
 			// Trim ""
 			FString FormattedString = Value.TrimQuotes();
-			
-			if (Property->IsValidHandle() && Property->SetValueFromFormattedString(FormattedString, Flags) == FPropertyAccess::Fail)
+
+			if (Property->SetValueFromFormattedString(FormattedString, Flags) == FPropertyAccess::Fail)
 			{
 				Result = FPropertyAccess::Fail;
 			}

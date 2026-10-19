@@ -220,6 +220,8 @@ public:
 	 */
 	virtual TSharedPtr<FDetailsDisplayManager> GetDisplayManager() override;
 
+	virtual TSharedRef<FVirtualArrayColumnVisibility> GetVirtualArrayColumnVisibility(FName ArrayPropertyPath) override;
+
 	//~ Begin SWidget
 	virtual bool SupportsKeyboardFocus() const override;
 	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
@@ -587,6 +589,9 @@ protected:
 	 * details display
 	 */
 	TSharedPtr<FDetailsDisplayManager> DisplayManager;
+
+	/** Column visibility of virtualized array views, by array property path. Shared so views of the same array agree. */
+	TMap<FName, TSharedRef<FVirtualArrayColumnVisibility>> VirtualArrayColumnVisibility;
 
 	/** Current set of expanded detail nodes (by path) that should be saved when the details panel closes */
 	FStringPrefixTree ExpandedDetailNodes;

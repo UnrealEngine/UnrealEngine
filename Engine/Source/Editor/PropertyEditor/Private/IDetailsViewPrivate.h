@@ -15,6 +15,7 @@ class FNotifyHook;
 class IDetailPropertyExtensionHandler;
 class IDetailRootObjectCustomization;
 class FStringPrefixTree;
+struct FVirtualArrayColumnVisibility;
 
 class IDetailsViewPrivate : public IDetailsView
 {
@@ -233,4 +234,12 @@ public:
 	{
 		return nullptr;
 	}
+
+	/**
+	 * Column visibility of the virtualized views of an array property. Kept by the details view so the choices survive
+	 * rebuilding the rows, for example when the selection changes, and go away with the panel.
+	 *
+	 * @param ArrayPropertyPath	Path name of the array property, shared by every object of the same type.
+	 */
+	virtual TSharedRef<FVirtualArrayColumnVisibility> GetVirtualArrayColumnVisibility(FName ArrayPropertyPath) = 0;
 };

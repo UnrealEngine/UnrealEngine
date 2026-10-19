@@ -75,7 +75,7 @@ protected:
 	TObjectPtr<class UTransformProviderData> TransformProvider;
 
 	/** Array of instances, bulk serialized. */
-	UPROPERTY(EditAnywhere, SkipSerialization, DisplayName="Instances", Category=Instances, meta=(MakeEditWidget=true, EditFixedOrder))
+	UPROPERTY(EditAnywhere, SkipSerialization, DisplayName="Instances", Category=Instances, meta=(MakeEditWidget=true, EditFixedOrder, ContainerView="Table"))
 	TArray<FSkinnedMeshInstanceData> InstanceData;
 
 	/** Defines the number of floats that will be available per instance for custom data */

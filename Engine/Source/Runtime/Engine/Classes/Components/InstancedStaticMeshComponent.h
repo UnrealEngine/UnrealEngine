@@ -164,7 +164,7 @@ class UInstancedStaticMeshComponent : public UStaticMeshComponent, public ISMIns
 	ENGINE_API virtual ~UInstancedStaticMeshComponent();
 	
 	/** Array of instances, bulk serialized. */
-	UPROPERTY(EditAnywhere, SkipSerialization, DisplayName="Instances", Category=Instances, meta=(MakeEditWidget=true, EditFixedOrder))
+	UPROPERTY(EditAnywhere, SkipSerialization, DisplayName="Instances", Category=Instances, meta=(MakeEditWidget=true, EditFixedOrder, ContainerView="Table"))
 	TArray<FInstancedStaticMeshInstanceData> PerInstanceSMData;
 	
 	// TODO: KevinO cleanup
@@ -501,8 +501,6 @@ public:
 	/** One bit per instance if the instance is selected. */
 	TBitArray<> SelectedInstances;
 
-	/** Indicates that the user has purposedly chosen to show the instance list in the details panel, despite the performance warning. */
-	bool bForceShowAllInstancesDetails = false;
 
 	/** The reason why a deletion operation is currently happening. */
 	enum class EInstanceDeletionReason : uint8

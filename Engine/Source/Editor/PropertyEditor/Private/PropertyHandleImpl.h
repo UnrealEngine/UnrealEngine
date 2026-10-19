@@ -260,6 +260,11 @@ public:
 	int32 GetNumChildren() const;
 
 	/**
+	 * @return The number of elements in the container, read from the live array when its elements are virtualized
+	 */
+	int32 GetNumContainerElements() const;
+
+	/**
 	 * Gets a child node of the property node
 	 * 
 	 * @param ChildName	The name of the child to get
