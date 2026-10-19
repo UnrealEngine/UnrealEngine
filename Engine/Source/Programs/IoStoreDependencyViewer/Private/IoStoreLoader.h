@@ -262,6 +262,17 @@ public:
 	 * consumer can tell a whole-build file from a partial one without re-running the load.
 	 */
 	void AddContainerLoadStatsToJson(const TSharedPtr<FJsonObject>& RootObj) const;
+
+	/**
+	 * The shared body of both dependency exports: builds the JSON tree the two of them write.
+	 * See the definition for why this is one function rather than a copy in each.
+	 *
+	 * @return the populated root object, or null when there is nothing to export.
+	 */
+	TSharedPtr<FJsonObject> BuildDepsJsonRoot(
+		const IAssetGraph& Graph,
+		const FString& RootPackage,
+		int32 Depth) const;
 	TSharedPtr<FIoContainerMetaReader> GetMetaReader() const { return MetaReader; }
 
 	/**

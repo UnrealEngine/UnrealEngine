@@ -1419,16 +1419,32 @@ bool FIoStoreLoader::ExportAssetsToJsonSync(const FString& OutputPath)
 // ExportDepsToJsonSync
 // ============================================================================
 
-bool FIoStoreLoader::ExportDepsToJsonSync(const FString& OutputPath, const FString& RootPackage, int32 Depth)
+/**
+ * Build the dependency-export JSON tree: the whole of what both deps exports write.
+ *
+ * Extracted because the two entry points had ~195 near-identical lines and had already drifted:
+ * CL 59402264 landed the same fix into both AND the same defect into both (each read the
+ * moved-from collection in its single-root branch). They now differ only in how they write the
+ * result -- ExportDepsToJsonSync writes it inline, BeginExportDepsToJson hands it to a task.
+ *
+ * @param Graph       the pinned graph to read; pinned once by the caller so a load finishing
+ *                    midway cannot hand the second half of the file a different graph.
+ * @param RootPackage empty for the flat whole-build table, otherwise the subgraph root.
+ * @param Depth       -1 for unlimited, else the dependency depth limit.
+ * @return the populated root object, or null when there is nothing to export (reason logged).
+ */
+TSharedPtr<FJsonObject> FIoStoreLoader::BuildDepsJsonRoot(
+	const IAssetGraph& Graph,
+	const FString& RootPackage,
+	int32 Depth) const
 {
-	// One pin for the whole export. Re-pinning per asset would take the swap lock millions of
-	// times, and worse, a load finishing midway could hand the second half of the file a
-	// different graph than the first.
-	const TSharedRef<const IAssetGraph> Graph = ActiveGraph();
-	if (Graph->GetAssetCount() == 0)
+	// Here rather than in the two callers: an empty graph has to fail the export, not write an
+	// empty file and report success. Both paths checked this before they were merged, and putting
+	// it in the shared body is what stops the next caller inheriting the hole instead of the check.
+	if (Graph.GetAssetCount() == 0)
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Warning, "No assets loaded for export");
-		return false;
+		return nullptr;
 	}
 
 	TSharedPtr<FJsonObject> RootObj = MakeShared<FJsonObject>();
@@ -1445,21 +1461,21 @@ bool FIoStoreLoader::ExportDepsToJsonSync(const FString& OutputPath, const FStri
 		// entries than the file holds. BuildChunkAssetJsonObject already folds the other
 		// variant's tags in, so nothing is lost by skipping it.
 		int32 NumExported = 0;
-		Graph->ForEachAsset([&](const TSharedPtr<FIoStoreAssetInfo>& Asset)
+		Graph.ForEachAsset([&](const TSharedPtr<FIoStoreAssetInfo>& Asset)
 		{
 			if (!Asset.IsValid())
 				return;
 
-			if (Graph->FindAssetByChunkId(Asset->ChunkId) != Asset)
+			if (Graph.FindAssetByChunkId(Asset->ChunkId) != Asset)
 				return;
 
-			AssetsMap->SetObjectField(LexToString(Asset->ChunkId), BuildChunkAssetJsonObject(*Graph, Asset));
-			DepsMap->SetObjectField(LexToString(Asset->ChunkId), BuildDependencyJsonObject(*Asset, *Graph));
+			AssetsMap->SetObjectField(LexToString(Asset->ChunkId), BuildChunkAssetJsonObject(Graph, Asset));
+			DepsMap->SetObjectField(LexToString(Asset->ChunkId), BuildDependencyJsonObject(*Asset, Graph));
 			++NumExported;
 		});
 		UE_LOGF(LogIoStoreDependencyViewer, Display,
 			"Exporting %d chunk(s) (%d asset entries collapsed to their canonical container variant)",
-			NumExported, Graph->GetAssetCount() - NumExported);
+			NumExported, Graph.GetAssetCount() - NumExported);
 
 		RootObj->SetObjectField(TEXT("assets"), AssetsMap);
 		RootObj->SetObjectField(TEXT("dependencies"), DepsMap);
@@ -1468,12 +1484,12 @@ bool FIoStoreLoader::ExportDepsToJsonSync(const FString& OutputPath, const FStri
 	{
 		TSharedPtr<FIoStoreAssetInfo> RootAsset = nullptr;
 
-		RootAsset = Graph->FindAssetByPackageName(RootPackage);
+		RootAsset = Graph.FindAssetByPackageName(RootPackage);
 
 		if (!RootAsset.IsValid())
 		{
 			UE_LOGF(LogIoStoreDependencyViewer, Warning, "Root asset not found: %ls", *RootPackage);
-			return false;
+			return nullptr;
 		}
 
 		TSet<FIoChunkId> VisitedChunks;
@@ -1493,20 +1509,20 @@ bool FIoStoreLoader::ExportDepsToJsonSync(const FString& OutputPath, const FStri
 
 			VisitedChunks.Add(CurrentChunkId);
 
-			const TSharedPtr<FIoStoreAssetInfo> AssetPtr = Graph->FindAssetByChunkId(CurrentChunkId);
+			const TSharedPtr<FIoStoreAssetInfo> AssetPtr = Graph.FindAssetByChunkId(CurrentChunkId);
 			if (!AssetPtr.IsValid())
 				continue;
 
 			const TSharedPtr<FIoStoreAssetInfo>& Asset = AssetPtr;
 			int32 CurrentDepth = ChunkDepths[CurrentChunkId];
 
-			AssetsMap->SetObjectField(LexToString(CurrentChunkId), BuildChunkAssetJsonObject(*Graph, Asset));
+			AssetsMap->SetObjectField(LexToString(CurrentChunkId), BuildChunkAssetJsonObject(Graph, Asset));
 
 			if (Depth == -1 || CurrentDepth < Depth)
 			{
 				for (const FAssetDependency& Dep : Asset->HardDependencies)
 				{
-					const TSharedPtr<FIoStoreAssetInfo> DepAssetPtr = Graph->FindAssetByPackageId(Dep.PackageId);
+					const TSharedPtr<FIoStoreAssetInfo> DepAssetPtr = Graph.FindAssetByPackageId(Dep.PackageId);
 					if (DepAssetPtr && DepAssetPtr.IsValid())
 					{
 						FIoChunkId DepChunkId = DepAssetPtr->ChunkId;
@@ -1520,7 +1536,7 @@ bool FIoStoreLoader::ExportDepsToJsonSync(const FString& OutputPath, const FStri
 
 				for (const FAssetDependency& Dep : Asset->SoftDependencies)
 				{
-					const TSharedPtr<FIoStoreAssetInfo> DepAssetPtr = Graph->FindAssetByPackageId(Dep.PackageId);
+					const TSharedPtr<FIoStoreAssetInfo> DepAssetPtr = Graph.FindAssetByPackageId(Dep.PackageId);
 					if (DepAssetPtr && DepAssetPtr.IsValid())
 					{
 						FIoChunkId DepChunkId = DepAssetPtr->ChunkId;
@@ -1551,7 +1567,7 @@ bool FIoStoreLoader::ExportDepsToJsonSync(const FString& OutputPath, const FStri
 			TArray<TSharedPtr<FJsonValue>> HardDepsArray;
 			TArray<TSharedPtr<FJsonValue>> SoftDepsArray;
 
-			const TSharedPtr<FIoStoreAssetInfo> AssetPtr = Graph->FindAssetByChunkId(ChunkId);
+			const TSharedPtr<FIoStoreAssetInfo> AssetPtr = Graph.FindAssetByChunkId(ChunkId);
 			if (AssetPtr.IsValid())
 			{
 				const TSharedPtr<FIoStoreAssetInfo>& Asset = AssetPtr;
@@ -1560,7 +1576,7 @@ bool FIoStoreLoader::ExportDepsToJsonSync(const FString& OutputPath, const FStri
 				{
 					for (const FAssetDependency& Dep : Asset->HardDependencies)
 					{
-						const TSharedPtr<FIoStoreAssetInfo> DepAssetPtr = Graph->FindAssetByPackageId(Dep.PackageId);
+						const TSharedPtr<FIoStoreAssetInfo> DepAssetPtr = Graph.FindAssetByPackageId(Dep.PackageId);
 						if (DepAssetPtr && DepAssetPtr.IsValid() && VisitedChunks.Contains(DepAssetPtr->ChunkId))
 						{
 							HardDepsArray.Add(MakeShared<FJsonValueObject>(BuildTree(DepAssetPtr->ChunkId, CurrentDepth + 1)));
@@ -1569,7 +1585,7 @@ bool FIoStoreLoader::ExportDepsToJsonSync(const FString& OutputPath, const FStri
 
 					for (const FAssetDependency& Dep : Asset->SoftDependencies)
 					{
-						const TSharedPtr<FIoStoreAssetInfo> DepAssetPtr = Graph->FindAssetByPackageId(Dep.PackageId);
+						const TSharedPtr<FIoStoreAssetInfo> DepAssetPtr = Graph.FindAssetByPackageId(Dep.PackageId);
 						if (DepAssetPtr && DepAssetPtr.IsValid() && VisitedChunks.Contains(DepAssetPtr->ChunkId))
 						{
 							SoftDepsArray.Add(MakeShared<FJsonValueObject>(BuildTree(DepAssetPtr->ChunkId, CurrentDepth + 1)));
@@ -1592,6 +1608,22 @@ bool FIoStoreLoader::ExportDepsToJsonSync(const FString& OutputPath, const FStri
 	// than a flat table does, because an absent dependency there is indistinguishable from one
 	// that was never in the build.
 	AddContainerLoadStatsToJson(RootObj);
+
+	return RootObj;
+}
+
+bool FIoStoreLoader::ExportDepsToJsonSync(const FString& OutputPath, const FString& RootPackage, int32 Depth)
+{
+	// One pin for the whole export. Re-pinning per asset would take the swap lock millions of
+	// times, and worse, a load finishing midway could hand the second half of the file a
+	// different graph than the first.
+	const TSharedRef<const IAssetGraph> Graph = ActiveGraph();
+
+	const TSharedPtr<FJsonObject> RootObj = BuildDepsJsonRoot(*Graph, RootPackage, Depth);
+	if (!RootObj.IsValid())
+	{
+		return false;
+	}
 
 	TUniquePtr<FArchive> FileArchive(IFileManager::Get().CreateFileWriter(*OutputPath));
 	if (!FileArchive)
@@ -1799,161 +1831,24 @@ bool FIoStoreLoader::BeginExportAssetsToJson(const FString& OutputPath)
 
 bool FIoStoreLoader::BeginExportDepsToJson(const FString& OutputPath, const FString& RootPackage, int32 Depth)
 {
-	// One pin for the whole export. Re-pinning per asset would take the swap lock millions of
-	// times, and worse, a load finishing midway could hand the second half of the file a
-	// different graph than the first.
-	const TSharedRef<const IAssetGraph> Graph = ActiveGraph();
 	if (IsOperationInProgress())
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Warning, "Cannot export while another operation is in progress");
 		return false;
 	}
 
-	// Build the full JSON tree up front (the CPU-intensive part), then do file I/O on a background thread.
-	TSharedPtr<FJsonObject> RootObj = MakeShared<FJsonObject>();
+	// One pin for the whole export. Re-pinning per asset would take the swap lock millions of
+	// times, and worse, a load finishing midway could hand the second half of the file a
+	// different graph than the first.
+	const TSharedRef<const IAssetGraph> Graph = ActiveGraph();
+
+	// The tree is built here, on the calling thread, because that is the CPU-intensive part and
+	// it reads the graph; only the file write goes to the task below.
+	const TSharedPtr<FJsonObject> RootObj = BuildDepsJsonRoot(*Graph, RootPackage, Depth);
+	if (!RootObj.IsValid())
 	{
-		if (Graph->GetAssetCount() == 0)
-		{
-			UE_LOGF(LogIoStoreDependencyViewer, Warning, "No assets loaded for export (async deps): asset count 0, State=%d",
-				(int)State);
-			return false;
-		}
-
-		TSharedPtr<FJsonObject> AssetsMap = MakeShared<FJsonObject>();
-		TSharedPtr<FJsonObject> DepsMap = MakeShared<FJsonObject>();
-
-		if (RootPackage.IsEmpty())
-		{
-			// Iterate AllAssets so deps.json mirrors assets.json coverage. Chunks without
-			// package data (failed/empty container header) get empty hard/soft dep arrays.
-			// Canonical-variant filter must match ExportDepsToJsonSync: both maps are keyed
-			// by ChunkId and a .utoc/.uondemandtoc twin pair shares every ChunkId, so without
-			// it whichever variant comes later in AllAssets wins the slot -- which is not
-			// necessarily the canonical one, so this GUI export could emit the .uondemandtoc
-			// entry (no directory index, hence no file names) while the CLI export emitted
-			// the .utoc one for the same build.
-			Graph->ForEachAsset([&](const TSharedPtr<FIoStoreAssetInfo>& Asset)
-			{
-				if (!Asset.IsValid()) return;
-				if (Graph->FindAssetByChunkId(Asset->ChunkId) != Asset) return;
-				AssetsMap->SetObjectField(LexToString(Asset->ChunkId), BuildChunkAssetJsonObject(*Graph, Asset));
-				DepsMap->SetObjectField(LexToString(Asset->ChunkId), BuildDependencyJsonObject(*Asset, *Graph));
-			});
-			RootObj->SetObjectField(TEXT("assets"), AssetsMap);
-			RootObj->SetObjectField(TEXT("dependencies"), DepsMap);
-		}
-		else
-		{
-			TSharedPtr<FIoStoreAssetInfo> RootAsset = nullptr;
-			RootAsset = Graph->FindAssetByPackageName(RootPackage);
-
-			if (!RootAsset.IsValid())
-			{
-				UE_LOGF(LogIoStoreDependencyViewer, Warning, "Root asset not found: %ls", *RootPackage);
-				return false;
-			}
-
-			TSet<FIoChunkId> VisitedChunks;
-			TMap<FIoChunkId, int32> ChunkDepths;
-			TQueue<FIoChunkId> Queue;
-			Queue.Enqueue(RootAsset->ChunkId);
-			ChunkDepths.Add(RootAsset->ChunkId, 0);
-
-			while (!Queue.IsEmpty())
-			{
-				FIoChunkId CurrentChunkId;
-				Queue.Dequeue(CurrentChunkId);
-				if (VisitedChunks.Contains(CurrentChunkId)) continue;
-				VisitedChunks.Add(CurrentChunkId);
-
-				const TSharedPtr<FIoStoreAssetInfo> AssetPtr = Graph->FindAssetByChunkId(CurrentChunkId);
-				if (!AssetPtr.IsValid()) continue;
-				const TSharedPtr<FIoStoreAssetInfo>& Asset = AssetPtr;
-				int32 CurrentDepth = ChunkDepths[CurrentChunkId];
-
-				AssetsMap->SetObjectField(LexToString(CurrentChunkId), BuildChunkAssetJsonObject(*Graph, Asset));
-
-				if (Depth == -1 || CurrentDepth < Depth)
-				{
-					for (const FAssetDependency& Dep : Asset->HardDependencies)
-					{
-						const TSharedPtr<FIoStoreAssetInfo> DepAssetPtr = Graph->FindAssetByPackageId(Dep.PackageId);
-						if (DepAssetPtr && DepAssetPtr.IsValid())
-						{
-							FIoChunkId DepChunkId = DepAssetPtr->ChunkId;
-							if (!VisitedChunks.Contains(DepChunkId) && !ChunkDepths.Contains(DepChunkId))
-							{
-								Queue.Enqueue(DepChunkId);
-								ChunkDepths.Add(DepChunkId, CurrentDepth + 1);
-							}
-						}
-					}
-					for (const FAssetDependency& Dep : Asset->SoftDependencies)
-					{
-						const TSharedPtr<FIoStoreAssetInfo> DepAssetPtr = Graph->FindAssetByPackageId(Dep.PackageId);
-						if (DepAssetPtr && DepAssetPtr.IsValid())
-						{
-							FIoChunkId DepChunkId = DepAssetPtr->ChunkId;
-							if (!VisitedChunks.Contains(DepChunkId) && !ChunkDepths.Contains(DepChunkId))
-							{
-								Queue.Enqueue(DepChunkId);
-								ChunkDepths.Add(DepChunkId, CurrentDepth + 1);
-							}
-						}
-					}
-				}
-			}
-
-			TSet<FIoChunkId> TreeVisited;
-			TFunction<TSharedPtr<FJsonObject>(FIoChunkId, int32)> BuildTree = [&](FIoChunkId ChunkId, int32 CurrentDepth) -> TSharedPtr<FJsonObject>
-			{
-				TSharedPtr<FJsonObject> TreeNode = MakeShared<FJsonObject>();
-				TreeNode->SetStringField(TEXT("chunkId"), LexToString(ChunkId));
-				if (TreeVisited.Contains(ChunkId))
-				{
-					TreeNode->SetArrayField(TEXT("hardDeps"), TArray<TSharedPtr<FJsonValue>>());
-					TreeNode->SetArrayField(TEXT("softDeps"), TArray<TSharedPtr<FJsonValue>>());
-					return TreeNode;
-				}
-				TreeVisited.Add(ChunkId);
-
-				TArray<TSharedPtr<FJsonValue>> HardDepsArray, SoftDepsArray;
-				const TSharedPtr<FIoStoreAssetInfo> AssetPtr = Graph->FindAssetByChunkId(ChunkId);
-				if (AssetPtr.IsValid())
-				{
-					const TSharedPtr<FIoStoreAssetInfo>& Asset = AssetPtr;
-					if (Depth == -1 || CurrentDepth < Depth)
-					{
-						for (const FAssetDependency& Dep : Asset->HardDependencies)
-						{
-							const TSharedPtr<FIoStoreAssetInfo> DepAssetPtr = Graph->FindAssetByPackageId(Dep.PackageId);
-							if (DepAssetPtr && DepAssetPtr.IsValid() && VisitedChunks.Contains(DepAssetPtr->ChunkId))
-								HardDepsArray.Add(MakeShared<FJsonValueObject>(BuildTree(DepAssetPtr->ChunkId, CurrentDepth + 1)));
-						}
-						for (const FAssetDependency& Dep : Asset->SoftDependencies)
-						{
-							const TSharedPtr<FIoStoreAssetInfo> DepAssetPtr = Graph->FindAssetByPackageId(Dep.PackageId);
-							if (DepAssetPtr && DepAssetPtr.IsValid() && VisitedChunks.Contains(DepAssetPtr->ChunkId))
-								SoftDepsArray.Add(MakeShared<FJsonValueObject>(BuildTree(DepAssetPtr->ChunkId, CurrentDepth + 1)));
-						}
-					}
-				}
-				TreeNode->SetArrayField(TEXT("hardDeps"), HardDepsArray);
-				TreeNode->SetArrayField(TEXT("softDeps"), SoftDepsArray);
-				return TreeNode;
-			};
-
-			RootObj->SetStringField(TEXT("root"), LexToString(RootAsset->ChunkId));
-			RootObj->SetObjectField(TEXT("dependencyTree"), BuildTree(RootAsset->ChunkId, 0));
-			RootObj->SetObjectField(TEXT("assets"), AssetsMap);
-		}
-
-		// Outside the branch above, for the same reason as ExportDepsToJsonSync: a -root subgraph
-		// from a partial load is the output where a missing dependency is least distinguishable
-		// from an absent one.
-		AddContainerLoadStatsToJson(RootObj);
+		return false;
 	}
-	// Lock released — file I/O happens on background thread
 
 	State = ELoaderState::Exporting;
 	ActiveProgress = MakeShared<FAsyncOperationProgress>();
