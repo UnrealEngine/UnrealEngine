@@ -53,8 +53,6 @@ public:
 
 	void UpdateRenderingQuality(const int32 InActiveProfileIndex);
 
-	void SetViewportWidget(const TWeakPtr<SEditorViewport>& InEditorViewportWidget);
-
 	void ClearShortcuts();
 	void SetShortcuts(const TArray<TPair<FText, FText>>& InShortcuts);
 

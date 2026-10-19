@@ -750,11 +750,6 @@ void FMetaHumanCharacterViewportClient::FocusOnFeet(const float InDistanceScale,
 	FocusOnBodyPartPair(FName("foot_r"), FName("foot_l"), InDistanceScale, InOffset, bInInstant);
 }
 
-void FMetaHumanCharacterViewportClient::SetViewportWidget(const TWeakPtr<SEditorViewport>& InEditorViewportWidget)
-{
-	EditorViewportWidget = InEditorViewportWidget;
-}
-
 void FMetaHumanCharacterViewportClient::DrawInfos(FCanvas* InCanvas, const FText& Title, const TArray<TPair<FText, FText>>& Infos, const FDrawInfoOptions& InDrawInfoOptions) const
 {
 	const float DPIInvScale = InCanvas->GetDPIScale() > 0 ? (1.0f / InCanvas->GetDPIScale()) : 1.0f;

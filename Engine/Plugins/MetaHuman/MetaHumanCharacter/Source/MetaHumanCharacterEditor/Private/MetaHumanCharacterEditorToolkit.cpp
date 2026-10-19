@@ -439,11 +439,7 @@ void FMetaHumanCharacterEditorToolkit::PostInitAssetEditor()
 	MetaHumanCharacterSubsystem->OnLightRotationChanged(MetaHumanCharacter).BindSP(this, &FMetaHumanCharacterEditorToolkit::OnLightRotationChanged);
 	MetaHumanCharacterSubsystem->OnBackgroundColorChanged(MetaHumanCharacter).BindSP(this, &FMetaHumanCharacterEditorToolkit::OnBackgroundColorChanged);
 
-	// Set widget of viewport client
 	TSharedRef<FMetaHumanCharacterViewportClient> MHCViewportClient = StaticCastSharedPtr<FMetaHumanCharacterViewportClient>(ViewportClient).ToSharedRef();
-	TSharedPtr<SEditorViewport> ViewportWidget = StaticCastSharedPtr<SMetaHumanCharacterEditorViewport>(ViewportTabContent->GetFirstViewport());
-	MHCViewportClient->SetViewportWidget(ViewportWidget);
-	
 	MetaHumanCharacterSubsystem->OnCameraFocusRequested(MetaHumanCharacter).BindSP(MHCViewportClient, &FMetaHumanCharacterViewportClient::HandleCameraFocusRequest);
 
 	// Load all of the lighting environments which are represented as streaming levels

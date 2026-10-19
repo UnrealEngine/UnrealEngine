@@ -49,7 +49,7 @@ void SMetaHumanCharacterEditorViewport::Construct(const FArguments& InArgs, cons
 	CurrentViewportBrush = MakeShared<FSlateBrush>();
 	TrackerImageViewerBrush = MakeShared<FSlateBrush>();
 
-	// Needs to be created before the call to SetEditorViewportWidget
+	// Needs to be created before SAssetEditorViewport::Construct, which gives the viewport client this widget
 	SAssignNew(TrackerImageViewer, SMetaHumanOverlayWidget<STrackerImageViewer>)
 		.ShouldDrawCurves(true)
 		.ShouldDrawPoints(this, &SMetaHumanCharacterEditorViewport::ShouldDrawTrackingPoints);
@@ -65,10 +65,6 @@ void SMetaHumanCharacterEditorViewport::Construct(const FArguments& InArgs, cons
 		});
 	TrackerImageViewer->SetNavigationMode(EABImageNavigationMode::TwoD);
 	TrackerImageViewer->SetVisibility(EVisibility::Hidden);
-
-	// Give the viewport client a reference to the viewport as we
-	// can't pass it in the constructor due to restrictions on FBaseAssetToolkit
-	ViewportClient->SetViewportWidget(SharedThis(this));
 
 	SAssetEditorViewport::Construct(SAssetEditorViewport::FArguments()
 		.EditorViewportClient(InArgs._EditorViewportClient),
