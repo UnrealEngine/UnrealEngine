@@ -100,7 +100,6 @@ private:
 
 
 ////////////////////////////////////////////////////////////////////////////////
-FUObjectPacket	CreateUObjectPacket(const FLinkerSave& LinkerSave);
 void			WriteUObjectPacket(FArchive&, const FUObjectPacket&);
 void			WriteUObjectPacket(FLinkerSave&, const FUObjectPacket&);
 int64			FindUObjectPacket(const FLinkerLoad&);

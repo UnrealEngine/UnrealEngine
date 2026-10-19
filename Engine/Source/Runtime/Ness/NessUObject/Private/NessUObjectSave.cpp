@@ -2,6 +2,7 @@
 
 #include "NessBuildSchema.h"
 #include "NessDeclareMember.h"
+#include "NessLinker.h"
 #include "NessUObjectBindingsInternal.h"
 #include "NessUObjectLoadSave.h"
 #include "NessUObjectMetaBindingsInternal.h"
@@ -12,7 +13,9 @@
 #include "NessWrite.h"
 #include "Serialization/BufferWriter.h"
 #include "StructUtils/PropertyBag.h"
+#include "UObject/LinkerSave.h"
 #include "UObject/NameBatchSerialization.h"
+#include "UObject/OverridableManager.h"
 
 namespace UE::Ness
 {
@@ -393,6 +396,70 @@ void FBatchSaver::Write(const FWriter& Writer, bool bWithNames, FUObjectPacketBu
 
 	// Write property bag terminator
 	WriteSkippableSlice(Out, TConstArrayView64<uint8>());
+}
+
+FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SaveUObjectPacket);
+
+	SchemaBindPendingDataDefinedTypes();
+
+	FLinkerPropertyBatch Properties(LinkerSave);
+	FLinkerPropertyBindings Customs(Properties, GUE.Customs);
+	FBatchSaver BatchSaver(Customs.Overlay, LinkerSave.ExportMap.Num());
+	FUnsupportedStructCache Cache(GUE.UnsupportedStructs, Customs.Overlay, GUE.Schemas);
+
+	for (const FObjectExport& Export : LinkerSave.ExportMap)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SaveExport);
+
+		if (UField* Field = Cast<UField>(Export.Object))
+		{
+			check(!FOverridableManager::Get().GetOverriddenProperties(Export.Object));
+			const UClass* Class = FindEffectiveClass(Field->GetClass());
+			checkf(Class, TEXT("UStruct and UEnum are custom bound so every field class has an effective class"));
+			const FBindId Id = GUEIds.Indexer.IndexBindId(IndexType(Class));
+			if (UStruct* Struct = Cast<UStruct>(Field))
+			{
+				CacheParametricProperties(Struct);
+				BatchSaver.SaveStructMeta(Id, Struct);
+			}
+			else
+			{
+				BatchSaver.SaveEnumMeta(Id, CastChecked<UEnum>(Field));
+			}
+			continue;
+		}
+
+		const UClass* Class = FindEffectiveClass(Export.Object->GetClass());
+		if (!Class)
+		{
+			FBindId Id = GUEIds.Indexer.IndexBindId(IndexType(Export.Object->GetClass()));
+			BatchSaver.Skip(Id, Export.Object);
+			continue;
+		}
+		FBindId Id = GUEIds.Indexer.IndexBindId(IndexType(Class));
+		check(GUE.Schemas.FindStruct(Id));
+		if (Cache.IsUnsupported(Id))
+		{
+			BatchSaver.Skip(Id, Export.Object);
+		}
+		else if (const FOverriddenPropertySet* Overriddes = FOverridableManager::Get().GetOverriddenProperties(Export.Object))
+		{
+			BatchSaver.SaveObjectWithOverrides(Id, Export.Object, *Overriddes, Export.Object->GetArchetype());
+		}
+		else
+		{
+			BatchSaver.Save(Id, Export.Object, Export.Object->GetArchetype(), EObjectState::Properties);
+		}
+	}
+
+	BatchSaver.SavePropertyBags();
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(BatchWrite);
+	FUObjectPacket Ret = BatchSaver.Write();
+
+	return Ret;
 }
 
 } // namespace UE::Ness

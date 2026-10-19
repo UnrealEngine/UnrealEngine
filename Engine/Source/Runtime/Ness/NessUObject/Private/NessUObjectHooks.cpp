@@ -319,7 +319,7 @@ static void SerializeSave(const FSerializeOverrideContext& Context)
 	FLinkerSave* Linker = Context.LinkerSave;
 	check(Linker != nullptr);
 
-	FUObjectPacket Packet = CreateUObjectPacket(*Linker);
+	FUObjectPacket Packet = SaveUObjectPacket(*Linker);
 	if (!Packet.IsValid())
 	{
 		return;

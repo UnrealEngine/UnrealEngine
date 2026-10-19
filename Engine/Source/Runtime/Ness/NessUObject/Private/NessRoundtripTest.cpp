@@ -973,7 +973,7 @@ static void ReportUnsupportedStructSkip(const TSet<FBindId>& UnsupportedStructs,
 	}
 }
 
-// Mirrors the CreateUObjectPacket export loop, but only records which exports the save will skip.
+// Mirrors the SaveUObjectPacket export loop, but only records which exports the save will skip.
 static void ReportSaveSkips(const FLinkerSave& LinkerSave, FSaveSkipReport& Report)
 {
 	FUnsupportedStructCache Cache(GUE.UnsupportedStructs, GUE.Customs, GUE.Schemas);
@@ -1104,7 +1104,7 @@ void FLinkerSandbox::SaveNess(FLinkerSave& LinkerSave)
 
 	UE_LOGFMT(LogNessUObject, Log, " Saving Ness for {PackageName}...", PackageName);
 	ReportSaveSkips(LinkerSave, SaveSkipReport);
-	FUObjectPacket Packet = CreateUObjectPacket(LinkerSave);
+	FUObjectPacket Packet = SaveUObjectPacket(LinkerSave);
 	if (!Packet.IsValid())
 	{
 		// Every export was skipped; write no packet so the package loads via its legacy stream.

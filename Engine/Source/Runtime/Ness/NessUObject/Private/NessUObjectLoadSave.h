@@ -144,7 +144,8 @@ private:
 	FSaveContext								DeltaCtx;
 };
 
-
+////////////////////////////////////////////////////////////////////////////////
+FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave);
 
 // Reads a StableNames name section from the reader and returns the
 // interned names.
