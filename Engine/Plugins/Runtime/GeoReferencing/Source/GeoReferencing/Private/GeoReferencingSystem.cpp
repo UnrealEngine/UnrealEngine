@@ -30,8 +30,6 @@
 THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 
-#define ECEF_EPSG_FSTRING FString(TEXT("EPSG:4978"))
-
 // LWC_TODO - To be replaced once FVector::Normalize will use a smaller number than 1e-8
 #define GEOREF_DOUBLE_SMALL_NUMBER			(1.e-50)
 
@@ -111,7 +109,8 @@ public:
 	void DeInitPROJLibrary();
 	PJ* GetPROJProjection(FString SourceCRS, FString DestinationCRS);
 	bool GetEllipsoid(FString CRSString, FEllipsoid& Ellipsoid);
-	
+	bool IsGeocentricCRS(const FString& CRSString);
+
 	FMatrix GetWorldFrameToECEFFrame(const FEllipsoid& Ellipsoid, const FVector& ECEFLocation);
 
 	PJ_CONTEXT* ProjContext;
@@ -683,6 +682,27 @@ bool AGeoReferencingSystem::FGeoReferencingSystemInternals::GetEllipsoid(FString
 	return bSuccess;
 }
 
+bool AGeoReferencingSystem::FGeoReferencingSystemInternals::IsGeocentricCRS(const FString& CRSString)
+{
+	FTCHARToUTF8 ConvertCRSString(*CRSString);
+	PJ* CRSPJ = proj_create(ProjContext, ConvertCRSString.Get());
+	if (CRSPJ == nullptr)
+	{
+		// Parsing errors are already reported by GetPROJProjection
+		return false;
+	}
+
+	const bool bIsGeocentric = proj_get_type(CRSPJ) == PJ_TYPE_GEOCENTRIC_CRS;
+	proj_destroy(CRSPJ);
+
+	if (!bIsGeocentric)
+	{
+		// A PROJ string without +type=crs is parsed as a conversion, not a CRS
+		UE_LOGF(LogGeoReferencing, Error, "AGeoReferencingSystem: GeocentricCRS must describe a geocentric CRS (PROJ strings need +type=crs) : %ls ", *CRSString);
+	}
+	return bIsGeocentric;
+}
+
 void AGeoReferencingSystem::ApplySettings()
 {
 	// Apply Projection settings
@@ -699,19 +719,36 @@ void AGeoReferencingSystem::ApplySettings()
 	{
 		proj_destroy(Impl->ProjProjectedToECEF);
 	}
-	Impl->ProjProjectedToECEF = Impl->GetPROJProjection(ProjectedCRS, ECEF_EPSG_FSTRING);
+	Impl->ProjProjectedToECEF = Impl->GetPROJProjection(ProjectedCRS, GeocentricCRS);
 
 	// Geographic -> Geocentric
 	if (Impl->ProjGeographicToECEF != nullptr)
 	{
 		proj_destroy(Impl->ProjGeographicToECEF);
 	}
-	Impl->ProjGeographicToECEF = Impl->GetPROJProjection(GeographicCRS, ECEF_EPSG_FSTRING);
+	Impl->ProjGeographicToECEF = Impl->GetPROJProjection(GeographicCRS, GeocentricCRS);
 
 	bool bProjectedEllipsoidSuccess = Impl->GetEllipsoid(ProjectedCRS, Impl->ProjectedEllipsoid);
 	bool bGeographicEllipsoidSuccess = Impl->GetEllipsoid(GeographicCRS, Impl->GeographicEllipsoid);
 
-	bool bSuccess = Impl->ProjProjectedToGeographic != nullptr && Impl->ProjProjectedToECEF != nullptr && Impl->ProjGeographicToECEF != nullptr && bProjectedEllipsoidSuccess && bGeographicEllipsoidSuccess;
+	FEllipsoid GeocentricEllipsoid;
+	bool bGeocentricSuccess = Impl->IsGeocentricCRS(GeocentricCRS) && Impl->GetEllipsoid(GeocentricCRS, GeocentricEllipsoid);
+
+	bool bSuccess = Impl->ProjProjectedToGeographic != nullptr && Impl->ProjProjectedToECEF != nullptr && Impl->ProjGeographicToECEF != nullptr && bProjectedEllipsoidSuccess && bGeographicEllipsoidSuccess && bGeocentricSuccess;
+
+	if (bSuccess)
+	{
+		// Without a known datum transformation between different ellipsoids, PROJ silently falls back to a ballpark
+		// transformation (coordinates reinterpreted as-is on the target ellipsoid), and the ENU frames are computed
+		// on the Projected/Geographic ellipsoid rather than the Geocentric one.
+		constexpr double EllipsoidRadiiToleranceMetre = 0.01;
+		if (!Impl->ProjectedEllipsoid.Radii.Equals(GeocentricEllipsoid.Radii, EllipsoidRadiiToleranceMetre) ||
+			!Impl->GeographicEllipsoid.Radii.Equals(GeocentricEllipsoid.Radii, EllipsoidRadiiToleranceMetre))
+		{
+			UE_LOGF(LogGeoReferencing, Warning, "AGeoReferencingSystem: ProjectedCRS, GeographicCRS and GeocentricCRS do not share the same ellipsoid, conversions may be inaccurate. Radii (m) - Projected : %ls, Geographic : %ls, Geocentric : %ls ",
+				*Impl->ProjectedEllipsoid.Radii.ToString(), *Impl->GeographicEllipsoid.Radii.ToString(), *GeocentricEllipsoid.Radii.ToString());
+		}
+	}
 
 #if WITH_EDITOR
 	if (!bSuccess)
@@ -787,16 +824,17 @@ void AGeoReferencingSystem::ApplySettings()
 
 static void ProjLog(void* app_data, int level, const char* message)
 {
+	FUTF8ToTCHAR Message (message);
 	switch (level)
 	{
 	case PJ_LOG_ERROR:
-		UE_LOGF(LogGeoReferencing, Error, "%s", message);
+		UE_LOGF(LogGeoReferencing, Error, "%ls", Message.Get());
 		break;
 	case PJ_LOG_DEBUG:
-		UE_LOGF(LogGeoReferencing, Verbose, "%s", message);
+		UE_LOGF(LogGeoReferencing, Verbose, "%ls", Message.Get());
 		break;
 	case PJ_LOG_TRACE:
-		UE_LOGF(LogGeoReferencing, VeryVerbose, "%s", message);
+		UE_LOGF(LogGeoReferencing, VeryVerbose, "%ls", Message.Get());
 		break;
 	}
 }
@@ -917,6 +955,12 @@ PJ* AGeoReferencingSystem::FGeoReferencingSystemInternals::GetPROJProjection(FSt
 		UE_LOGF(LogGeoReferencing, Display, "SourceCRS was : %ls ", *SourceCRS);
 		UE_LOGF(LogGeoReferencing, Display, "DestinationCRS was : %ls ", *DestinationCRS);
 
+		// PROJ strings carry no celestial body, so PROJ cannot match them with a non-Earth authority code
+		if (SourceCRS.Contains(TEXT("+proj=")) != DestinationCRS.Contains(TEXT("+proj=")))
+		{
+			UE_LOGF(LogGeoReferencing, Warning, "AGeoReferencingSystem: if you are working on a celestial body other than Earth, do not mix authority codes (e.g. IAU_2015:...) with PROJ strings (+proj=...) : use PROJ strings for the Projected, Geographic and Geocentric CRS.");
+		}
+
 		return nullptr;
 	}
 
@@ -977,6 +1021,7 @@ void AGeoReferencingSystem::PostEditChangeProperty(FPropertyChangedEvent& Proper
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(AGeoReferencingSystem, ProjectedCRS) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(AGeoReferencingSystem, GeographicCRS) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(AGeoReferencingSystem, GeocentricCRS) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(AGeoReferencingSystem, bOriginAtPlanetCenter) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(AGeoReferencingSystem, bOriginLocationInProjectedCRS) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(AGeoReferencingSystem, OriginLatitude) ||

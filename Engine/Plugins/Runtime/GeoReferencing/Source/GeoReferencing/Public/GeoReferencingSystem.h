@@ -362,6 +362,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Config, Category = "GeoReferencing")
 	FString GeographicCRS = FString(TEXT("EPSG:4326")); // WGS84 https://epsg.io/4326
 
+	/**
+	* String that describes the GEOCENTRIC CRS used by the plugin's internal ECEF-style transforms.
+	*    For Earth this should stay EPSG:4978. Other planets can provide their own planet-centric CRS,
+	*    e.g. for Mars : +proj=geocent +a=3396190 +b=3376200 +units=m +no_defs +type=crs
+	*    It must be a geocentric CRS, and should share the ellipsoid of the Projected and Geographic CRS (a warning is logged otherwise).
+	*    PROJ strings carry no celestial body, so for non-Earth bodies PROJ refuses to mix them with authority codes (IAU_2015:...)
+	*    ("Source and target ellipsoid do not belong to the same celestial body"): use PROJ strings for all three CRS.
+	**/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Config, Category = "GeoReferencing")
+	FString GeocentricCRS = FString(TEXT("EPSG:4978")); // WGS84 geocentric https://epsg.io/4978
+
 	//////////////////////////////////////////////////////////////////////////
 	// Origin Location
 
