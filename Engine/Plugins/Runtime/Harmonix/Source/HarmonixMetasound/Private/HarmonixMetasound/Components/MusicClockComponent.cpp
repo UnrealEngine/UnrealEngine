@@ -19,7 +19,7 @@ DEFINE_LOG_CATEGORY(LogMusicClock)
 
 namespace MusicClockComponent
 {
-	bool bUseNewMusicClock = false;
+	bool bUseNewMusicClock = true;
 
 	FAutoConsoleVariableRef CVarUseNewMusicClock(
 		TEXT("hmx.MusicClock.UseNewMusicClock"),
