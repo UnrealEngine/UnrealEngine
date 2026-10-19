@@ -1476,43 +1476,7 @@ public:
 	 * the timing of the cycles used
 	 */
 	AUTORTFM_OPEN
-	inline void Start(TStatId InStatId, EStatFlags InStatFlags, bool bAlways = false, UE::FSourceLocation SourceLocation = UE::FSourceLocation::Current())
-	{
-		FMinimalName StatMinimalName = InStatId.GetMinimalName(EMemoryOrder::Relaxed);
-		if (StatMinimalName.IsNone())
-		{
-			return;
-		}
-
-		// Emit named event for active cycle stat.
-		if (GCycleStatsShouldEmitNamedEvents
-			&& (GShouldEmitVerboseNamedEvents || !EnumHasAnyFlags(InStatFlags, EStatFlags::Verbose)))
-		{
-#if PLATFORM_USES_ANSI_STRING_FOR_EXTERNAL_PROFILING
-			FPlatformMisc::BeginNamedEvent(FColor(0), InStatId.GetStatDescriptionANSI());
-#else
-			FPlatformMisc::BeginNamedEvent(FColor(0), InStatId.GetStatDescriptionWIDE());
-#endif
-			EmittedEvent |= NamedEventFlag;
-
-#if CPUPROFILERTRACE_ENABLED
-			if (UE_TRACE_CHANNELEXPR_IS_ENABLED(CpuChannel))
-			{
-				FName StatName = MinimalNameToName(StatMinimalName);
-				FCpuProfilerTrace::OutputBeginDynamicEventWithId(StatName, InStatId.GetStatDescriptionWIDE(), SourceLocation.GetFileName(), SourceLocation.GetLine());
-				EmittedEvent |= TraceEventFlag;
-			}
-#endif
-		}
-
-		if ((bAlways && FThreadStats::WillEverCollectData()) || FThreadStats::IsCollectingData())
-		{
-			FName StatName = MinimalNameToName(StatMinimalName);
-			StatId = StatName;
-			FThreadStats::AddMessage(StatName, EStatOperation::CycleScopeStart);
-			EmittedEvent |= ThreadStatsEventFlag;
-		}
-	}
+	CORE_API void Start(TStatId InStatId, EStatFlags InStatFlags, bool bAlways = false, UE::FSourceLocation SourceLocation = UE::FSourceLocation::Current());
 
 	AUTORTFM_OPEN
 	UE_FORCEINLINE_HINT void Start(TStatId InStatId, bool bAlways = false, UE::FSourceLocation SourceLocation = UE::FSourceLocation::Current())

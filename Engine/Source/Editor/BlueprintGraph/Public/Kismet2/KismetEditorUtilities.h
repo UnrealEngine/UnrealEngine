@@ -18,6 +18,7 @@ class IBlueprintEditor;
 class UEdGraph;
 class USCS_Node;
 struct Rect;
+class AActor;
 
 enum class EBlueprintBytecodeRecompileOptions
 {
@@ -276,25 +277,9 @@ public:
 	/** Parameter struct for customizing calls to CreateBlueprintFromActors */
 	struct FCreateBlueprintFromActorsParams
 	{
-		FCreateBlueprintFromActorsParams(const TArray<AActor*>& Actors)
-			: RootActor(nullptr)
-			, AdditionalActors(Actors)
-			, bReplaceActors(true)
-			, bDeferCompilation(false)
-			, bOpenBlueprint(true)
-			, ParentClass(AActor::StaticClass())
-		{
-		}
+		BLUEPRINTGRAPH_API FCreateBlueprintFromActorsParams(const TArray<AActor*>& Actors);
 
-		FCreateBlueprintFromActorsParams(AActor* RootActor, const TArray<AActor*>& ChildActors)
-			: RootActor(RootActor)
-			, AdditionalActors(ChildActors)
-			, bReplaceActors(true)
-			, bDeferCompilation(false)
-			, bOpenBlueprint(true)
-			, ParentClass(RootActor->GetClass())
-		{
-		}
+		BLUEPRINTGRAPH_API FCreateBlueprintFromActorsParams(AActor* RootActor, const TArray<AActor*>& ChildActors);
 
 		/** Optional Actor to use as the template for the blueprint */
 		AActor* RootActor;
@@ -335,12 +320,7 @@ public:
 	/** Parameter struct for customizing calls to CreateBlueprintFromActor */
 	struct FHarvestBlueprintFromActorsParams
 	{
-		FHarvestBlueprintFromActorsParams()
-			: bReplaceActors(true)
-			, bOpenBlueprint(true)
-			, ParentClass(AActor::StaticClass())
-		{
-		}
+		BLUEPRINTGRAPH_API FHarvestBlueprintFromActorsParams();
 
 		/** If true, replace the actors in the scene with one based on the created blueprint */
 		bool bReplaceActors;

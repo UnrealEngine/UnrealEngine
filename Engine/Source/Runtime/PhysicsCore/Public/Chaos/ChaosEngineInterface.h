@@ -10,6 +10,7 @@
 #include "PhysicsInterfaceTypesCore.h"
 #include "Chaos/Evolution/IterationSettings.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxyFwd.h"
+#include "Chaos/MaskFilter.h"
 #include "ChaosEngineInterface.generated.h"
 
 //NOTE: Do not include Chaos headers directly as it means recompiling all of engine. This should be reworked to avoid allocations
@@ -195,9 +196,6 @@ enum ELinearConstraintMotion : int
 	LCM_MAX,
 };
 
-/** This filter allows us to refine queries (channel, object) with an additional level of ignore by tagging entire classes of objects (e.g. "Red team", "Blue team")
-    If(QueryIgnoreMask & ShapeFilter != 0) filter out */
-typedef uint8 FMaskFilter;
 
 namespace Chaos
 {

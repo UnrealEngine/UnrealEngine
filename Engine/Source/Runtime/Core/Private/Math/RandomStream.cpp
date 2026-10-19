@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Math/RandomStream.h"
+#include "Math/Box.h"
 #include "Math/RotationMatrix.h"
 
 FVector FRandomStream::VRandCone( FVector const& Dir, float ConeHalfAngleRad ) const
@@ -80,4 +81,11 @@ FVector FRandomStream::VRandCone( FVector const& Dir, float HorizontalConeHalfAn
 	{
 		return Dir.GetSafeNormal();
 	}
+}
+
+FVector FRandomStream::RandPointInBox(const FBox& Box) const
+{
+	return FVector(	FRandRange(Box.Min.X, Box.Max.X),
+					FRandRange(Box.Min.Y, Box.Max.Y),
+					FRandRange(Box.Min.Z, Box.Max.Z) );
 }

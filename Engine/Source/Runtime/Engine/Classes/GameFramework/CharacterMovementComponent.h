@@ -904,7 +904,7 @@ public:
 
 	/** Accessor to the Last Server Movement Base, only relevant during server update*/
 	UE_DEPRECATED(5.8, "Movement functions using UPrimitiveComponents have been deprecated (GetLastServerMovementBase included). Use GetLastServerMovementBaseInterfaceData instead.")
-	UPrimitiveComponent* GetLastServerMovementBase() const { return Cast<UPrimitiveComponent>(LastMovementBaseInterfaceData.PhysicsObjectOwner.Get()); }
+	ENGINE_API UPrimitiveComponent* GetLastServerMovementBase() const;
 
 	/** Accessor to the Last Server Movement Base Interface Data, only relevant during server update*/
 	const FMovementBaseInterfaceData* GetLastServerMovementBaseInterfaceData() const { return &LastMovementBaseInterfaceData; }

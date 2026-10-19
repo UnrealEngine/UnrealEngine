@@ -14059,3 +14059,5 @@ bool UCharacterMovementComponent::IsAsyncCallbackRegistered() const
 {
 	return AsyncCallback != nullptr;
 }
+
+UPrimitiveComponent* UCharacterMovementComponent::GetLastServerMovementBase() const { return Cast<UPrimitiveComponent>(LastMovementBaseInterfaceData.PhysicsObjectOwner.Get()); }

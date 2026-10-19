@@ -442,3 +442,27 @@ void FPrimitiveIdDummyBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 }
 
 TGlobalResource<FPrimitiveIdDummyBuffer> GPrimitiveIdDummy;
+
+#if WITH_EDITOR
+void FVertexFactoryType::ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment) const
+{
+	// Set up the mapping from VertexFactory.usf to the vertex factory type's source code.
+	FString VertexFactoryIncludeString = FString::Printf( TEXT("#include \"%s\""), GetShaderFilename() );
+	OutEnvironment.IncludeVirtualPathToContentsMap.Add(TEXT("/Engine/Generated/VertexFactory.ush"), VertexFactoryIncludeString);
+
+	if (IncludesFwdShaderFile())
+	{
+		FString VertexFactoryFwdIncludeString = FString::Printf(TEXT("#include \"%s\""), GetShaderFwdFilename());
+		OutEnvironment.IncludeVirtualPathToContentsMap.Add(TEXT("/Engine/Generated/VertexFactoryFwd.ush"), VertexFactoryFwdIncludeString);
+		OutEnvironment.SetDefine(TEXT("USE_VERTEX_FACTORY_FWD"), 1);
+	}
+	else
+	{
+		OutEnvironment.IncludeVirtualPathToContentsMap.Add(TEXT("/Engine/Generated/VertexFactoryFwd.ush"), TEXT("#include \"/Engine/Private/VertexFactoryDefaultFwd.ush\""));
+	}
+
+	OutEnvironment.SetDefine(TEXT("HAS_PRIMITIVE_UNIFORM_BUFFER"), 1);
+
+	(*ModifyCompilationEnvironmentRef)(Parameters, OutEnvironment);
+}
+#endif

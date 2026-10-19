@@ -122,21 +122,12 @@ inline void SetTextureParameter(
 	SetSamplerParameter(BatchedParameters, SamplerParameter, SamplerStateRHI);
 }
 
-inline void SetTextureParameter(
+RENDERCORE_API void SetTextureParameter(
 	FRHIBatchedShaderParameters& BatchedParameters,
 	const FShaderResourceParameter& TextureParameter,
 	const FShaderResourceParameter& SamplerParameter,
 	const FTexture* Texture
-)
-{
-	if (TextureParameter.IsBound())
-	{
-		Texture->LastRenderTime = FAppTime::GetApproximateCurrentTime();
-	}
-
-	SetTextureParameter(BatchedParameters, TextureParameter, Texture->TextureRHI);
-	SetSamplerParameter(BatchedParameters, SamplerParameter, Texture->SamplerStateRHI);
-}
+);
 
 inline void SetSRVParameter(FRHIBatchedShaderParameters& BatchedParameters, const FShaderResourceParameter& Parameter, FRHIShaderResourceView* SRV)
 {

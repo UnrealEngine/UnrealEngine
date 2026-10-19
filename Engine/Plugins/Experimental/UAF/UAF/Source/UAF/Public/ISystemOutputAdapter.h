@@ -35,11 +35,7 @@ public:
 			, LOD(InLOD)
 		{}
 
-		FInputData(TNonNullPtr<USkeletalMeshComponent> InSkeletalMeshComponent)
-			: SkeletalMesh(InSkeletalMeshComponent->GetSkeletalMeshAsset())
-			, SkeletalMeshComponent(InSkeletalMeshComponent)
-			, LOD(InSkeletalMeshComponent->GetPredictedLODLevel())
-		{}
+		UAF_API FInputData(TNonNullPtr<USkeletalMeshComponent> InSkeletalMeshComponent);
 
 		// Mesh to use, can be nullptr when using SkeletalMeshComponent (as the component can have a null mesh), but must be valid when not
 		USkeletalMesh* SkeletalMesh = nullptr;

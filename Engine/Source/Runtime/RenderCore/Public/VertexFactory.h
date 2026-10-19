@@ -40,6 +40,8 @@ class FMaterial;
 class FMeshDrawSingleShaderBindings;
 class FMeshMaterialShader;
 class FPrimitiveSceneProxy;
+class FShaderParameterMap;
+struct FShaderCompilerEnvironment;
 struct FVertexFactoryShaderPermutationParameters;
 
 #if PLATFORM_SUPPORTS_PRAGMA_PACK
@@ -463,27 +465,7 @@ public:
 	* Calls the function ptr for the shader type on the given environment
 	* @param Environment - shader compile environment to modify
 	*/
-	void ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment) const
-	{
-		// Set up the mapping from VertexFactory.usf to the vertex factory type's source code.
-		FString VertexFactoryIncludeString = FString::Printf( TEXT("#include \"%s\""), GetShaderFilename() );
-		OutEnvironment.IncludeVirtualPathToContentsMap.Add(TEXT("/Engine/Generated/VertexFactory.ush"), VertexFactoryIncludeString);
-
-		if (IncludesFwdShaderFile())
-		{
-			FString VertexFactoryFwdIncludeString = FString::Printf(TEXT("#include \"%s\""), GetShaderFwdFilename());
-			OutEnvironment.IncludeVirtualPathToContentsMap.Add(TEXT("/Engine/Generated/VertexFactoryFwd.ush"), VertexFactoryFwdIncludeString);
-			OutEnvironment.SetDefine(TEXT("USE_VERTEX_FACTORY_FWD"), 1);
-		}
-		else
-		{
-			OutEnvironment.IncludeVirtualPathToContentsMap.Add(TEXT("/Engine/Generated/VertexFactoryFwd.ush"), TEXT("#include \"/Engine/Private/VertexFactoryDefaultFwd.ush\""));
-		}
-
-		OutEnvironment.SetDefine(TEXT("HAS_PRIMITIVE_UNIFORM_BUFFER"), 1);
-
-		(*ModifyCompilationEnvironmentRef)(Parameters, OutEnvironment);
-	}
+	RENDERCORE_API void ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment) const;
 
 	void ValidateCompiledResult(EShaderPlatform Platform, const FShaderParameterMap& ParameterMap, TArray<FString>& OutErrors) const
 	{

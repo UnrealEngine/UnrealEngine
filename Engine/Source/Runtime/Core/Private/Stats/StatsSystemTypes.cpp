@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Stats/StatsSystemTypes.h"
+#include "Math/Color.h"
 
 #include "Async/AsyncWork.h"
 #include "Async/TaskGraphInterfaces.h"
@@ -1407,4 +1408,42 @@ void FThreadStats::WaitForStats()
 	}
 }
 
+AUTORTFM_OPEN
+void FCycleCounter::Start(TStatId InStatId, EStatFlags InStatFlags, bool bAlways, UE::FSourceLocation SourceLocation)
+{
+	FMinimalName StatMinimalName = InStatId.GetMinimalName(EMemoryOrder::Relaxed);
+	if (StatMinimalName.IsNone())
+	{
+		return;
+	}
+
+	// Emit named event for active cycle stat.
+	if (GCycleStatsShouldEmitNamedEvents
+		&& (GShouldEmitVerboseNamedEvents || !EnumHasAnyFlags(InStatFlags, EStatFlags::Verbose)))
+	{
+#if PLATFORM_USES_ANSI_STRING_FOR_EXTERNAL_PROFILING
+		FPlatformMisc::BeginNamedEvent(FColor(0), InStatId.GetStatDescriptionANSI());
+#else
+		FPlatformMisc::BeginNamedEvent(FColor(0), InStatId.GetStatDescriptionWIDE());
+#endif
+		EmittedEvent |= NamedEventFlag;
+
+#if CPUPROFILERTRACE_ENABLED
+		if (UE_TRACE_CHANNELEXPR_IS_ENABLED(CpuChannel))
+		{
+			FName StatName = MinimalNameToName(StatMinimalName);
+			FCpuProfilerTrace::OutputBeginDynamicEventWithId(StatName, InStatId.GetStatDescriptionWIDE(), SourceLocation.GetFileName(), SourceLocation.GetLine());
+			EmittedEvent |= TraceEventFlag;
+		}
+#endif
+	}
+
+	if ((bAlways && FThreadStats::WillEverCollectData()) || FThreadStats::IsCollectingData())
+	{
+		FName StatName = MinimalNameToName(StatMinimalName);
+		StatId = StatName;
+		FThreadStats::AddMessage(StatName, EStatOperation::CycleScopeStart);
+		EmittedEvent |= ThreadStatsEventFlag;
+	}
+}
 #endif // STATS

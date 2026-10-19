@@ -13,21 +13,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealNames.h"
+#include "Logging/MessageSeverity.h"
 
-/** The severity of the message type */
-namespace EMessageSeverity
-{
-	/** Ordered according to their severity */
-	enum Type : int
-	{
-		CriticalError UE_DEPRECATED(5.1, "CriticalError was removed because it can't trigger an assert at the callsite. Use 'checkf' instead.") = 0,
-		Error = 1,
-		PerformanceWarning = 2,
-		Warning = 3,
-		Info = 4,	// Should be last
-	};
-}
-ENUM_RANGE_BY_FIRST_AND_LAST(EMessageSeverity::Type, EMessageSeverity::Error, EMessageSeverity::Info);
 
 /** Delgate used when clocking a message token */
 DECLARE_DELEGATE_OneParam(FOnMessageTokenActivated, const TSharedRef<class IMessageToken>&);

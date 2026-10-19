@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Serialization/Archive.h"
+#include "Serialization/ArchiveSavePackageData.h"
 
 #include "Async/AsyncWork.h"
 #include "Compression/CompressionUtil.h"
@@ -1627,3 +1628,23 @@ void FArchiveState::SetIsPersistent(bool bInIsPersistent)
 static_assert(sizeof(FArchive) == sizeof(FArchiveState), "New FArchive members should be added to FArchiveState instead");
 
 PRAGMA_RESTORE_UNSAFE_TYPECAST_WARNINGS
+
+const ITargetPlatform* FArchiveState::CookingTarget() const
+{
+	return SavePackageData ? SavePackageData->TargetPlatform : nullptr;
+}
+
+FArchiveCookContext* FArchiveState::GetCookContext()
+{
+	return SavePackageData ? SavePackageData->CookContext : nullptr;
+}
+
+FObjectSavePackageSerializeContext* FArchiveState::GetSavePackageSerializeContext()
+{
+	return SavePackageData ? &SavePackageData->SavePackageContext : nullptr;
+}
+
+bool FArchiveState::IsCooking() const
+{
+	return SavePackageData && SavePackageData->CookContext;
+}

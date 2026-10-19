@@ -31,6 +31,7 @@ class FBulkData;
 class FCustomVersionContainer;
 class FLinker;
 class FName;
+class FObjectSavePackageSerializeContext;
 class FProperty;
 class FString;
 class FText;
@@ -38,6 +39,7 @@ class ITargetPlatform;
 class UObject;
 namespace Verse { struct VCell; }
 namespace UE::Serialization{ class FEditorBulkData; }
+struct FArchiveSavePackageData;
 struct FArchiveSerializedPropertyChain;
 struct FBulkDataSerializationParams;
 struct FCompressedChunk;
@@ -671,10 +673,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 *
 	 * @return true if the archive is used for cooking, false otherwise.
 	 */
-	UE_FORCEINLINE_HINT bool IsCooking() const
-	{
-		return SavePackageData && SavePackageData->CookContext;
-	}
+	CORE_API bool IsCooking() const;
 
 	/**
 	 * Marks that this archive is one of the archives used by SavePackage, and provides access
@@ -699,10 +698,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return SavePackageData;
 	}
 
-	UE_FORCEINLINE_HINT FArchiveCookContext* GetCookContext()
-	{
-		return SavePackageData ? SavePackageData->CookContext : nullptr;
-	}
+	CORE_API FArchiveCookContext* GetCookContext();
 
 	/**
 	 * Returns the cooking target platform.
@@ -710,19 +706,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 *
 	 * @return Target platform.
 	 */
-	UE_FORCEINLINE_HINT const ITargetPlatform* CookingTarget() const
-	{
-		return SavePackageData ? SavePackageData->TargetPlatform : nullptr;
-	}
+	CORE_API const ITargetPlatform* CookingTarget() const;
 
 	/**
 	 * Return the API object used to record extra data for SavePackage calls (e.g. cook build dependencies).
 	 * Returns null if not being serialized from SavePackage.
 	 */
-	FObjectSavePackageSerializeContext* GetSavePackageSerializeContext()
-	{
-		return SavePackageData ? &SavePackageData->SavePackageContext : nullptr;
-	}
+	CORE_API FObjectSavePackageSerializeContext* GetSavePackageSerializeContext();
 
 	/**
 	 * Checks whether the archive is used to resolve out-of-date enum indexes

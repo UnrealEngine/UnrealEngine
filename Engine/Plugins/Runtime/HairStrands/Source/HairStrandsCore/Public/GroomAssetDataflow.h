@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Dataflow/DataflowContent.h"
+struct FManagedArrayCollection;
 #include "Dataflow/DataflowInstance.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
@@ -82,7 +83,7 @@ struct FGroomDataflowSettings : public FDataflowInstance
 	}
 	
 	/** Set the rest collection onto the groom asset dataflow settings */
-	void SetRestCollection(FManagedArrayCollection* InRestCollection) { RestCollection = TSharedPtr<FManagedArrayCollection, ESPMode::ThreadSafe>(InRestCollection); }
+	HAIRSTRANDSCORE_API void SetRestCollection(FManagedArrayCollection* InRestCollection);
 
 	/** Custom serialization function for the ManagedArrayCollection */
 	UE_API bool Serialize(FArchive& Ar);

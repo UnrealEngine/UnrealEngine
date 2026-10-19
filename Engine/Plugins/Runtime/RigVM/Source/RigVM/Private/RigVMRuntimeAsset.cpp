@@ -3,6 +3,7 @@
 #include "RigVMRuntimeAsset.h"
 
 #include "RigVMHost.h"
+#include "Engine/World.h"
 #include "RigVMCore/RigVMMemoryStorage.h"
 #include "StructUtils/PropertyBag.h"
 #include "Misc/StringOutputDevice.h"
@@ -1017,3 +1018,4 @@ FRigVMAssetVariablesChangeScope::~FRigVMAssetVariablesChangeScope()
 }
 #endif
 
+void URigVMRuntimeAsset::SetWorldBeingDebugged(UWorld* NewWorld) { CurrentWorldBeingDebugged = NewWorld; }

@@ -113,3 +113,5 @@ bool FGroomDataflowSettings::Serialize(FArchive& Ar)
 	
 	return true;
 }
+
+void FGroomDataflowSettings::SetRestCollection(FManagedArrayCollection* InRestCollection) { RestCollection = TSharedPtr<FManagedArrayCollection, ESPMode::ThreadSafe>(InRestCollection); }

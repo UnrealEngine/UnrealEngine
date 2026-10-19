@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "RigVMHost.h"
+class UWorld;
 #include "RigVMCore/RigVM.h"
 #include "RigVMCore/RigVMGraphFunctionHost.h"
 #include "RigVMCore/RigVMMemoryStorageStruct.h"
@@ -226,7 +227,7 @@ public:
 	virtual void SetObjectBeingDebuggedPath(const FString& InPath) { ObjectPathToDebug = InPath; }
 	virtual void SetObjectBeingDebugged(UObject* InObject) { CurrentObjectBeingDebugged = InObject; }
 	virtual UWorld* GetWorldBeingDebugged() const { return CurrentWorldBeingDebugged.Get(); }
-	virtual void SetWorldBeingDebugged(UWorld* NewWorld) { CurrentWorldBeingDebugged = NewWorld; }
+	RIGVM_API virtual void SetWorldBeingDebugged(UWorld* NewWorld);
 	
 #if WITH_EDITORONLY_DATA
 	virtual TArray<FRigVMReferenceNodeData>& GetFunctionReferenceNodeData() { return FunctionReferenceNodeData; }

@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Serialization/BulkData.h"
+#include "Templates/ValueOrError.h"
 
 #include "Async/MappedFileHandle.h"
 #include "HAL/IConsoleManager.h"
@@ -1963,3 +1964,4 @@ bool ShouldUseClassPath()
 
 }
 
+UE::UnifiedError::FResult FBulkDataRequest::GetError() const { return Handle.IsValid() ? Handle->GetError() : MakeValue(); }

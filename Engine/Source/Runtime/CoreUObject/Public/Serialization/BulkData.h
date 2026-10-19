@@ -1372,7 +1372,7 @@ public:
 	EStatus GetStatus() const { return Handle.IsValid() ? Handle->GetStatus() : EStatus::None; }
 
 	/** Returns current Error status of the request. Will return a value if the request is None or Pending */
-	UE::UnifiedError::FResult GetError() const { return Handle.IsValid() ? Handle->GetError() : MakeValue(); }
+	COREUOBJECT_API UE::UnifiedError::FResult GetError() const;
 
 	/** Returns whether the request is associated with a pending or completed request. */
 	bool IsNone() const { return FBulkDataRequest::EStatus::None == GetStatus(); }

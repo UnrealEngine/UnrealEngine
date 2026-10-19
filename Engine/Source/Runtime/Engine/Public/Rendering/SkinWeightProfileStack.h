@@ -104,11 +104,7 @@ struct FSkinWeightProfileStack
 		return NormalizedLayers;
 	}
 
-	FString GetUniqueId() const
-	{
-		TStringBuilder<256> IdString(InPlace, UE::String::JoinBy(Layers, [](FName InLayerName) { return InLayerName.ToString(); }, TEXT("-")));
-		return IdString.ToString();
-	}
+	ENGINE_API FString GetUniqueId() const;
 
 	friend uint32 GetTypeHash(const FSkinWeightProfileStack& InProfileStack)
 	{

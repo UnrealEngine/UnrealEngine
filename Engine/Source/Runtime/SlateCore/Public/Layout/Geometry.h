@@ -391,12 +391,7 @@ public:
 	 * 
 	 * @return true if the provided location in absolute coordinates is within the bounds of this geometry. 
 	 */
-	inline bool IsUnderLocation(const UE::Slate::FDeprecateVector2DParameter& AbsoluteCoordinate) const
-	{
-		// this render transform invert is a little expensive. We might consider caching it?
-		FSlateRotatedRect Rect = TransformRect(GetAccumulatedRenderTransform(), FSlateRotatedRect(FSlateRect(FVector2f(0.0f, 0.0f), FVector2f(Size))));
-		return Rect.IsUnderLocation(AbsoluteCoordinate);
-	}
+	SLATECORE_API bool IsUnderLocation(const UE::Slate::FDeprecateVector2DParameter& AbsoluteCoordinate) const;
 
 	/** 
 	 * Absolute coordinates could be either desktop or window space depending on what space the root of the widget hierarchy is in.
@@ -445,10 +440,7 @@ public:
 		return GetLayoutBoundingRect(FSlateRect(FVector2f::ZeroVector, FVector2f(Size)).ExtendBy(LocalSpaceExtendBy));
 	}
 
-	FORCEINLINE_DEBUGGABLE FSlateRect GetLayoutBoundingRect(const FSlateRect& LocalSpaceRect) const
-	{
-		return TransformRect(GetAccumulatedLayoutTransform(), FSlateRotatedRect(LocalSpaceRect)).ToBoundingRect();
-	}
+	SLATECORE_API FSlateRect GetLayoutBoundingRect(const FSlateRect& LocalSpaceRect) const;
 
 	FORCEINLINE_DEBUGGABLE FSlateRect GetRenderBoundingRect() const
 	{
@@ -460,10 +452,7 @@ public:
 		return GetRenderBoundingRect(FSlateRect(FVector2f::ZeroVector, FVector2f(Size)).ExtendBy(LocalSpaceExtendBy));
 	}
 
-	FORCEINLINE_DEBUGGABLE FSlateRect GetRenderBoundingRect(const FSlateRect& LocalSpaceRect) const
-	{
-		return TransformRect(GetAccumulatedRenderTransform(), FSlateRotatedRect(LocalSpaceRect)).ToBoundingRect();
-	}
+	SLATECORE_API FSlateRect GetRenderBoundingRect(const FSlateRect& LocalSpaceRect) const;
 	
 	/** @return A String representation of this Geometry */
 	SLATECORE_API FString ToString() const;

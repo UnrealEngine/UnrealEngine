@@ -16,6 +16,8 @@
 class FWidgetPath;
 class SWidget;
 class SWindow;
+enum class EGestureEvent : uint8;
+enum class EGesturePhase : uint8;
 
 /**
 * Context for focus change
@@ -755,26 +757,10 @@ public:
 	/**
 	 * UStruct Constructor.  Not meant for normal usage.
 	 */
-	FPointerEvent()
-		: ScreenSpacePosition(FVector2f(0.f, 0.f))
-		, LastScreenSpacePosition(FVector2f(0.f, 0.f))
-		, CursorDelta(FVector2f(0.f, 0.f))
-		, PressedButtons(FTouchKeySet::EmptySet)
-		, EffectingButton()
-		, PointerIndex(0)
-		, TouchpadIndex(0)
-		, Force(1.0f)
-		, bIsTouchEvent(false)
-		, GestureType(EGestureEvent::None)
-		, GesturePhase(EGesturePhase::None)
-		, WheelOrGestureDelta(0.0f, 0)
-		, bIsDirectionInvertedFromDevice(false)
-		, bIsTouchForceChanged(false)
-		, bIsTouchFirstMove(false)
-	{ }
+	SLATECORE_API FPointerEvent();
 
 	/** Events are immutable once constructed. */
-	FPointerEvent(
+	SLATECORE_API FPointerEvent(
 		uint32 InPointerIndex,
 		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
 		const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
@@ -782,26 +768,9 @@ public:
 		FKey InEffectingButton,
 		float InWheelDelta,
 		const FModifierKeysState& InModifierKeys
-	)
-		: FInputEvent(InModifierKeys, 0, false)
-		, ScreenSpacePosition(InScreenSpacePosition)
-		, LastScreenSpacePosition(InLastScreenSpacePosition)
-		, CursorDelta(FVector2f(InScreenSpacePosition) - FVector2f(InLastScreenSpacePosition))
-		, PressedButtons(InPressedButtons)
-		, EffectingButton(InEffectingButton)
-		, PointerIndex(InPointerIndex)
-		, TouchpadIndex(0)
-		, Force(1.0f)
-		, bIsTouchEvent(false)
-		, GestureType(EGestureEvent::None)
-		, GesturePhase(EGesturePhase::None)
-		, WheelOrGestureDelta(0.0f, InWheelDelta)
-		, bIsDirectionInvertedFromDevice(false)
-		, bIsTouchForceChanged(false)
-		, bIsTouchFirstMove(false)
-	{ }
+	);
 
-	FPointerEvent(
+	SLATECORE_API FPointerEvent(
 		uint32 InUserIndex,
 		uint32 InPointerIndex,
 		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
@@ -810,26 +779,9 @@ public:
 		FKey InEffectingButton,
 		float InWheelDelta,
 		const FModifierKeysState& InModifierKeys
-	)
-		: FInputEvent(InModifierKeys, InUserIndex, false)
-		, ScreenSpacePosition(InScreenSpacePosition)
-		, LastScreenSpacePosition(InLastScreenSpacePosition)
-		, CursorDelta(FVector2f(InScreenSpacePosition) - FVector2f(InLastScreenSpacePosition))
-		, PressedButtons(InPressedButtons)
-		, EffectingButton(InEffectingButton)
-		, PointerIndex(InPointerIndex)
-		, TouchpadIndex(0)
-		, Force(1.0f)
-		, bIsTouchEvent(false)
-		, GestureType(EGestureEvent::None)
-		, GesturePhase(EGesturePhase::None)
-		, WheelOrGestureDelta(0.0f, InWheelDelta)
-		, bIsDirectionInvertedFromDevice(false)
-		, bIsTouchForceChanged(false)
-		, bIsTouchFirstMove(false)
-	{ }
+	);
 
-	FPointerEvent(
+	SLATECORE_API FPointerEvent(
 		FInputDeviceId InDeviceId,
 		uint32 InPointerIndex,
 		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
@@ -839,31 +791,9 @@ public:
 		float InWheelDelta,
 		const FModifierKeysState& InModifierKeys,
 		const TOptional<int32> InOptionalSlateUserIndex = TOptional<int32>()
-	)
-		: FInputEvent(InModifierKeys, InDeviceId, false)
-		, ScreenSpacePosition(InScreenSpacePosition)
-		, LastScreenSpacePosition(InLastScreenSpacePosition)
-		, CursorDelta(FVector2f(InScreenSpacePosition) - FVector2f(InLastScreenSpacePosition))
-		, PressedButtons(InPressedButtons)
-		, EffectingButton(InEffectingButton)
-		, PointerIndex(InPointerIndex)
-		, TouchpadIndex(0)
-		, Force(1.0f)
-		, bIsTouchEvent(false)
-		, GestureType(EGestureEvent::None)
-		, GesturePhase(EGesturePhase::None)
-		, WheelOrGestureDelta(0.0f, InWheelDelta)
-		, bIsDirectionInvertedFromDevice(false)
-		, bIsTouchForceChanged(false)
-		, bIsTouchFirstMove(false)
-	{
-		if (InOptionalSlateUserIndex.IsSet())
-		{
-			UserIndex = InOptionalSlateUserIndex.GetValue();
-		}
-	}
+	);
 
-	FPointerEvent(
+	SLATECORE_API FPointerEvent(
 		uint32 InUserIndex,
 		uint32 InPointerIndex,
 		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
@@ -871,52 +801,20 @@ public:
 		const UE::Slate::FDeprecateVector2DParameter& InDelta,
 		const TSet<FKey>& InPressedButtons,
 		const FModifierKeysState& InModifierKeys
-	)
-		: FInputEvent(InModifierKeys, InUserIndex, false)
-		, ScreenSpacePosition(InScreenSpacePosition)
-		, LastScreenSpacePosition(InLastScreenSpacePosition)
-		, CursorDelta(InDelta)
-		, PressedButtons(InPressedButtons)
-		, PointerIndex(InPointerIndex)
-		, TouchpadIndex(0)
-		, Force(1.0f)
-		, bIsTouchEvent(false)
-		, GestureType(EGestureEvent::None)
-		, GesturePhase(EGesturePhase::None)
-		, WheelOrGestureDelta(0.0f, 0.0f)
-		, bIsDirectionInvertedFromDevice(false)
-		, bIsTouchForceChanged(false)
-		, bIsTouchFirstMove(false)
-	{ }
+	);
 
 	/** A constructor for raw mouse events */
-	FPointerEvent(
+	SLATECORE_API FPointerEvent(
 		uint32 InPointerIndex,
 		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
 		const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
 		const UE::Slate::FDeprecateVector2DParameter& InDelta,
 		const TSet<FKey>& InPressedButtons,
 		const FModifierKeysState& InModifierKeys
-	)
-		: FInputEvent(InModifierKeys, 0, false)
-		, ScreenSpacePosition(InScreenSpacePosition)
-		, LastScreenSpacePosition(InLastScreenSpacePosition)
-		, CursorDelta(InDelta)
-		, PressedButtons(InPressedButtons)
-		, PointerIndex(InPointerIndex)
-		, TouchpadIndex(0)
-		, Force(1.0f)
-		, bIsTouchEvent(false)
-		, GestureType(EGestureEvent::None)
-		, GesturePhase(EGesturePhase::None)
-		, WheelOrGestureDelta(0.0f, 0.0f)
-		, bIsDirectionInvertedFromDevice(false)
-		, bIsTouchForceChanged(false)
-		, bIsTouchFirstMove(false)
-	{ }
+	);
 
 	UE_DEPRECATED(5.8, "TouchpadIndex is was never fully implemented and has been retired.")
-	FPointerEvent(
+	SLATECORE_API FPointerEvent(
 		const uint32 InUserIndex,
 		const uint32 InPointerIndex,
 		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
@@ -927,26 +825,9 @@ public:
 		const bool bInIsFirstMove,
 		const FModifierKeysState& InModifierKeys,
 		const uint32 InTouchpadIndex
-	)
-		: FInputEvent(InModifierKeys, InUserIndex, false)
-		, ScreenSpacePosition(InScreenSpacePosition)
-		, LastScreenSpacePosition(InLastScreenSpacePosition)
-		, CursorDelta(FVector2f(InScreenSpacePosition) - FVector2f(InLastScreenSpacePosition))
-		, PressedButtons(bPressLeftMouseButton ? FTouchKeySet::StandardSet : FTouchKeySet::EmptySet)
-		, EffectingButton(EKeys::LeftMouseButton)
-		, PointerIndex(InPointerIndex)
-		, TouchpadIndex(InTouchpadIndex)
-		, Force(InForce)
-		, bIsTouchEvent(true)
-		, GestureType(EGestureEvent::None)
-		, GesturePhase(EGesturePhase::None)
-		, WheelOrGestureDelta(0.0f, 0.0f)
-		, bIsDirectionInvertedFromDevice(false)
-		, bIsTouchForceChanged(bInIsForceChanged)
-		, bIsTouchFirstMove(bInIsFirstMove)
-	{ }
+	);
 
-	FPointerEvent(
+	SLATECORE_API FPointerEvent(
 		const uint32 InUserIndex,
 		const uint32 InPointerIndex,
 		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
@@ -956,27 +837,9 @@ public:
 		const bool bInIsForceChanged = false,
 		const bool bInIsFirstMove = false,
 		const FModifierKeysState& InModifierKeys = FModifierKeysState()
-	)
-		: FInputEvent(InModifierKeys, InUserIndex, false)
-		, ScreenSpacePosition(InScreenSpacePosition)
-		, LastScreenSpacePosition(InLastScreenSpacePosition)
-		, CursorDelta(FVector2f(InScreenSpacePosition) - FVector2f(InLastScreenSpacePosition))
-		, PressedButtons(bPressLeftMouseButton ? FTouchKeySet::StandardSet : FTouchKeySet::EmptySet)
-		, EffectingButton(EKeys::LeftMouseButton)
-		, PointerIndex(InPointerIndex)
-		, TouchpadIndex(0)
-		, Force(InForce)
-		, bIsTouchEvent(true)
-		, GestureType(EGestureEvent::None)
-		, GesturePhase(EGesturePhase::None)
-		, WheelOrGestureDelta(0.0f, 0.0f)
-		, bIsDirectionInvertedFromDevice(false)
-		, bIsTouchForceChanged(bInIsForceChanged)
-		, bIsTouchFirstMove(bInIsFirstMove)
-	{
-	}
+	);
 
-	FPointerEvent(
+	SLATECORE_API FPointerEvent(
 		const FInputDeviceId InDeviceId,
 		const uint32 InPointerIndex,
 		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
@@ -987,32 +850,10 @@ public:
 		const bool bInIsFirstMove = false,
 		const FModifierKeysState& InModifierKeys = FModifierKeysState(),
 		const TOptional<int32> InOptionalSlateUserIndex = TOptional<int32>()
-	)
-	: FInputEvent(InModifierKeys, InDeviceId, false)
-		, ScreenSpacePosition(InScreenSpacePosition)
-		, LastScreenSpacePosition(InLastScreenSpacePosition)
-		, CursorDelta(FVector2f(InScreenSpacePosition) - FVector2f(InLastScreenSpacePosition))
-		, PressedButtons(bPressLeftMouseButton ? FTouchKeySet::StandardSet : FTouchKeySet::EmptySet)
-		, EffectingButton(EKeys::LeftMouseButton)
-		, PointerIndex(InPointerIndex)
-		, TouchpadIndex(0)
-		, Force(InForce)
-		, bIsTouchEvent(true)
-		, GestureType(EGestureEvent::None)
-		, GesturePhase(EGesturePhase::None)
-		, WheelOrGestureDelta(0.0f, 0.0f)
-		, bIsDirectionInvertedFromDevice(false)
-		, bIsTouchForceChanged(bInIsForceChanged)
-		, bIsTouchFirstMove(bInIsFirstMove)
-	{
-		if (InOptionalSlateUserIndex.IsSet())
-		{
-			UserIndex = InOptionalSlateUserIndex.GetValue();
-		}
-	}
+	);
 
 	UE_DEPRECATED(5.8, "TouchpadIndex is was never fully implemented and has been retired.")
-	FPointerEvent(
+	SLATECORE_API FPointerEvent(
 		const FInputDeviceId InDeviceId,
 		const uint32 InPointerIndex,
 		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
@@ -1024,32 +865,10 @@ public:
 		const FModifierKeysState& InModifierKeys,
 		const uint32 InTouchpadIndex,
 		const TOptional<int32> InOptionalSlateUserIndex = TOptional<int32>()
-	)
-	: FInputEvent(InModifierKeys, InDeviceId, false)
-		, ScreenSpacePosition(InScreenSpacePosition)
-		, LastScreenSpacePosition(InLastScreenSpacePosition)
-		, CursorDelta(FVector2f(InScreenSpacePosition) - FVector2f(InLastScreenSpacePosition))
-		, PressedButtons(bPressLeftMouseButton ? FTouchKeySet::StandardSet : FTouchKeySet::EmptySet)
-		, EffectingButton(EKeys::LeftMouseButton)
-		, PointerIndex(InPointerIndex)
-		, TouchpadIndex(InTouchpadIndex)
-		, Force(InForce)
-		, bIsTouchEvent(true)
-		, GestureType(EGestureEvent::None)
-		, GesturePhase(EGesturePhase::None)
-		, WheelOrGestureDelta(0.0f, 0.0f)
-		, bIsDirectionInvertedFromDevice(false)
-		, bIsTouchForceChanged(bInIsForceChanged)
-		, bIsTouchFirstMove(bInIsFirstMove)
-	{
-		if (InOptionalSlateUserIndex.IsSet())
-		{
-			UserIndex = InOptionalSlateUserIndex.GetValue();
-		}
-	}
+	);
 
 	/** A constructor for gesture events */
-	FPointerEvent(
+	SLATECORE_API FPointerEvent(
 		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
 		const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
 		const TSet<FKey>& InPressedButtons,
@@ -1058,26 +877,10 @@ public:
 		EGesturePhase InGesturePhase,
 		const UE::Slate::FDeprecateVector2DParameter& InGestureDelta,
 		bool bInIsDirectionInvertedFromDevice
-	)
-		: FInputEvent(InModifierKeys, 0, false)
-		, ScreenSpacePosition(InScreenSpacePosition)
-		, LastScreenSpacePosition(InLastScreenSpacePosition)
-		, CursorDelta(FVector2f(LastScreenSpacePosition) - FVector2f(ScreenSpacePosition))
-		, PressedButtons(InPressedButtons)
-		, PointerIndex(0)
-		, TouchpadIndex(0)
-		, Force(1.0f)
-		, bIsTouchEvent(InGestureType != EGestureEvent::None)
-		, GestureType(InGestureType)
-		, GesturePhase(InGesturePhase)
-		, WheelOrGestureDelta(InGestureDelta)
-		, bIsDirectionInvertedFromDevice(bInIsDirectionInvertedFromDevice)
-		, bIsTouchForceChanged(false)
-		, bIsTouchFirstMove(false)
-	{ }
+	);
 
 	/** A constructor for gesture events with a specific input device */
-	FPointerEvent(
+	SLATECORE_API FPointerEvent(
 		FInputDeviceId InDeviceId,
 		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
 		const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
@@ -1088,28 +891,7 @@ public:
 		const UE::Slate::FDeprecateVector2DParameter& InGestureDelta,
 		bool bInIsDirectionInvertedFromDevice,
 		const TOptional<int32> InOptionalSlateUserIndex = TOptional<int32>()
-	)
-		: FInputEvent(InModifierKeys, InDeviceId, false)
-		, ScreenSpacePosition(InScreenSpacePosition)
-		, LastScreenSpacePosition(InLastScreenSpacePosition)
-		, CursorDelta(FVector2f(LastScreenSpacePosition) - FVector2f(ScreenSpacePosition))
-		, PressedButtons(InPressedButtons)
-		, PointerIndex(0)
-		, TouchpadIndex(0)
-		, Force(1.0f)
-		, bIsTouchEvent(InGestureType != EGestureEvent::None)
-		, GestureType(InGestureType)
-		, GesturePhase(InGesturePhase)
-		, WheelOrGestureDelta(InGestureDelta)
-		, bIsDirectionInvertedFromDevice(bInIsDirectionInvertedFromDevice)
-		, bIsTouchForceChanged(false)
-		, bIsTouchFirstMove(false)
-	{
-		if (InOptionalSlateUserIndex.IsSet())
-		{
-			UserIndex = InOptionalSlateUserIndex.GetValue();
-		}
-	}
+	);
 
 	/** A constructor to alter cursor positions */
 	FPointerEvent(

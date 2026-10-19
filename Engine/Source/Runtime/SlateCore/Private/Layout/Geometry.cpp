@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Layout/Geometry.h"
+#include "Layout/SlateRotatedRect.h"
 #include "Layout/PaintGeometry.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Geometry)
@@ -72,4 +73,21 @@ FPaintGeometry FGeometry::ToInflatedPaintGeometry(const UE::Slate::FDeprecateVec
 	// Note this is not scaling child widgets, so the scale is not changing.
 	FVector2f NewSize = FVector2f(Size) + InflateAmount2f* 2;
 	return ToPaintGeometry(NewSize, FSlateLayoutTransform(-InflateAmount2f));
+}
+
+FSlateRect FGeometry::GetLayoutBoundingRect(const FSlateRect& LocalSpaceRect) const
+{
+	return TransformRect(GetAccumulatedLayoutTransform(), FSlateRotatedRect(LocalSpaceRect)).ToBoundingRect();
+}
+
+FSlateRect FGeometry::GetRenderBoundingRect(const FSlateRect& LocalSpaceRect) const
+{
+	return TransformRect(GetAccumulatedRenderTransform(), FSlateRotatedRect(LocalSpaceRect)).ToBoundingRect();
+}
+
+bool FGeometry::IsUnderLocation(const UE::Slate::FDeprecateVector2DParameter& AbsoluteCoordinate) const
+{
+	// this render transform invert is a little expensive. We might consider caching it?
+	FSlateRotatedRect Rect = TransformRect(GetAccumulatedRenderTransform(), FSlateRotatedRect(FSlateRect(FVector2f(0.0f, 0.0f), FVector2f(Size))));
+	return Rect.IsUnderLocation(AbsoluteCoordinate);
 }

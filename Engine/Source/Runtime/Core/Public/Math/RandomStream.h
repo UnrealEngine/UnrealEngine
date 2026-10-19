@@ -243,12 +243,7 @@ public:
 		return GetUnitVector();
 	}
 
-	inline FVector RandPointInBox(const FBox& Box) const
-	{
-		return FVector(	FRandRange(Box.Min.X, Box.Max.X),
-						FRandRange(Box.Min.Y, Box.Max.Y),
-						FRandRange(Box.Min.Z, Box.Max.Z) );
-	}
+	CORE_API FVector RandPointInBox(const FBox& Box) const;
 
 	/**
 	 * Returns a random unit vector, uniformly distributed, within the specified cone.

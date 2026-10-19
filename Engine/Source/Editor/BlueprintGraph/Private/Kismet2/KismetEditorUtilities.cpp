@@ -1044,6 +1044,33 @@ UBlueprint* FKismetEditorUtilities::CreateBlueprintFromActor(const FString& Path
 	return NewBlueprint;
 }
 
+FKismetEditorUtilities::FCreateBlueprintFromActorsParams::FCreateBlueprintFromActorsParams(const TArray<AActor*>& Actors)
+	: RootActor(nullptr)
+	, AdditionalActors(Actors)
+	, bReplaceActors(true)
+	, bDeferCompilation(false)
+	, bOpenBlueprint(true)
+	, ParentClass(AActor::StaticClass())
+{
+}
+
+FKismetEditorUtilities::FCreateBlueprintFromActorsParams::FCreateBlueprintFromActorsParams(AActor* RootActor, const TArray<AActor*>& ChildActors)
+	: RootActor(RootActor)
+	, AdditionalActors(ChildActors)
+	, bReplaceActors(true)
+	, bDeferCompilation(false)
+	, bOpenBlueprint(true)
+	, ParentClass(RootActor->GetClass())
+{
+}
+
+FKismetEditorUtilities::FHarvestBlueprintFromActorsParams::FHarvestBlueprintFromActorsParams()
+	: bReplaceActors(true)
+	, bOpenBlueprint(true)
+	, ParentClass(AActor::StaticClass())
+{
+}
+
 UBlueprint* FKismetEditorUtilities::CreateBlueprintFromActors(const FString& Path, const FKismetEditorUtilities::FCreateBlueprintFromActorsParams& Params)
 {
 	UBlueprint* NewBlueprint = nullptr;

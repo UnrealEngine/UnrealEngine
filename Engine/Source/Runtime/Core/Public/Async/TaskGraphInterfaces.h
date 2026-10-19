@@ -34,6 +34,7 @@
 #include "Async/TaskTrace.h"
 #include "Tasks/TaskPrivate.h"
 #include "Async/InheritedContext.h"
+#include "Async/AutoConsoleTaskPriority.h"
 
 #if !defined(STATS)
 #error "STATS must be defined as either zero or one."
@@ -113,16 +114,6 @@ namespace ENamedThreads
 		return Result;
 	}
 
-	inline Type SetPriorities(Type ThreadAndIndex, Type ThreadPriority, Type TaskPriority)
-	{
-		check(
-			!(ThreadAndIndex & ~ThreadIndexMask) &&  // not a thread index
-			!(ThreadPriority & ~ThreadPriorityMask) && // not a thread priority
-			(ThreadPriority & ThreadPriorityMask) != ThreadPriorityMask && // not a valid thread priority
-			!(TaskPriority & ~TaskPriorityMask) // not a task priority
-			);
-		return Type(ThreadAndIndex | ThreadPriority | TaskPriority);
-	}
 
 	inline Type SetPriorities(Type ThreadAndIndex, int32 PriorityIndex, bool bHiPri)
 	{
@@ -143,50 +134,10 @@ namespace ENamedThreads
 		return Type(ThreadAndIndex | ThreadPriority);
 	}
 
-	inline Type SetTaskPriority(Type ThreadAndIndex, Type TaskPriority)
-	{
-		check(
-			!(ThreadAndIndex & ~ThreadIndexMask) &&  // not a thread index
-			!(TaskPriority & ~TaskPriorityMask) // not a task priority
-			);
-		return Type(ThreadAndIndex | TaskPriority);
-	}
 }
 
 DECLARE_INTRINSIC_TYPE_LAYOUT(ENamedThreads::Type);
 
-class FAutoConsoleTaskPriority
-{
-	FString RawSetting;
-	FString FullHelpText;
-	FAutoConsoleVariableRef Variable;
-	ENamedThreads::Type ThreadPriority;
-	ENamedThreads::Type TaskPriority;
-	ENamedThreads::Type TaskPriorityIfForcedToNormalThreadPriority;
-
-	static FString CreateFullHelpText(const TCHAR* Name, const TCHAR* OriginalHelp);
-	static FString ConfigStringFromPriorities(ENamedThreads::Type InThreadPriority, ENamedThreads::Type InTaskPriority, ENamedThreads::Type InTaskPriorityBackup);
-	void OnSettingChanged(IConsoleVariable* Variable);
-
-public:
-	CORE_API FAutoConsoleTaskPriority(const TCHAR* Name, const TCHAR* Help, ENamedThreads::Type DefaultThreadPriority, ENamedThreads::Type DefaultTaskPriority, ENamedThreads::Type DefaultTaskPriorityIfForcedToNormalThreadPriority = ENamedThreads::UnusedAnchor);
-
-	inline ENamedThreads::Type Get(ENamedThreads::Type Thread = ENamedThreads::AnyThread)
-	{
-		// if we don't have the high priority thread that was asked for, or we are downgrading thread priority due to power saving
-		// then use a normal thread priority with the backup task priority
-		if (ThreadPriority == ENamedThreads::HighThreadPriority && !ENamedThreads::bHasHighPriorityThreads)
-		{
-			return ENamedThreads::SetTaskPriority(Thread, TaskPriorityIfForcedToNormalThreadPriority);
-		}
-		// if we don't have the background priority thread that was asked for, then use a normal thread priority with the backup task priority
-		if (ThreadPriority == ENamedThreads::BackgroundThreadPriority && !ENamedThreads::bHasBackgroundThreads)
-		{
-			return ENamedThreads::SetTaskPriority(Thread, TaskPriorityIfForcedToNormalThreadPriority);
-		}
-		return ENamedThreads::SetPriorities(Thread, ThreadPriority, TaskPriority);
-	}
-};
 
 
 namespace ESubsequentsMode

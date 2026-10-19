@@ -10,6 +10,7 @@
 #include "RHI.h"
 #include "Misc/Timeout.h"
 #include "Misc/EnumClassFlags.h"
+#include "PSOPrecachePriority.h"
 
 class FComputePipelineState;
 class FGraphicsPipelineState;
@@ -26,19 +27,6 @@ enum class EApplyRendertargetOption : int
 
 ENUM_CLASS_FLAGS(EApplyRendertargetOption);
 
-/**
- * PSO Precache request priority
- */
-enum class EPSOPrecachePriority : uint8
-{
-	Low = 0,
-	Medium,
-	High,
-	Highest,
-	Critical,
-	Num,
-	NotSet = Num,
-};
 
 /**
  * PSO Precache InMemory mode
