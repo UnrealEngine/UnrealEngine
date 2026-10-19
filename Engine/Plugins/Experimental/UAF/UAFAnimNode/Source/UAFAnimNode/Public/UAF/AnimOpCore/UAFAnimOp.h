@@ -22,6 +22,7 @@ namespace UE::UAF
 	class FUAFAnimOpSyncEvaluator;
 	class FUAFAnimOpNotifyEvaluator;
 	class FUAFAnimOpValueEvaluator;
+	struct FUAFSkipAnimOp;
 }
 
 namespace UE::UAF
@@ -69,6 +70,9 @@ namespace UE::UAF
 		// To opt in, declare in the derived type: static constexpr bool bProducesUnnormalizedRotations = true;
 		// Types derived from an op that opted in inherit the declaration, declare it as false to opt out
 		[[nodiscard]] bool ProducesUnnormalizedRotations() const;
+
+		// Whether or not this op is a FUAFSkipAnimOp
+		[[nodiscard]] bool IsSkipAnimOp() const;
 
 		// Entry point for AnimOps that manipulate animated values
 		// Values are evaluated first
@@ -133,10 +137,15 @@ namespace UE::UAF
 		// Copied from AnimOpType::bProducesUnnormalizedRotations, a distinct name keeps the lookup in InitializeAs from finding this member
 		bool bOutputsUnnormalizedRotations : 1 = false;
 
+		// Whether or not this op is a FUAFSkipAnimOp, set by its constructor
+		bool bIsSkipAnimOp : 1 = false;
+
 #if DO_CHECK
 		// Whether or not InitializeAs<T>(..) has been called
 		bool bIsInitialized : 1 = false;
 #endif
+
+		friend FUAFSkipAnimOp;
 	};
 
 #if DO_CHECK
@@ -184,6 +193,11 @@ namespace UE::UAF
 	inline bool FUAFAnimOp::HasEvaluateSynchronization() const
 	{
 		return bHasEvaluateSynchronization;
+	}
+
+	inline bool FUAFAnimOp::IsSkipAnimOp() const
+	{
+		return bIsSkipAnimOp;
 	}
 
 	template<class AnimOpType>

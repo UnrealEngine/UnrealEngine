@@ -464,6 +464,9 @@ namespace UE::UAF
 			{
 				ensureMsgf(AnimOp->GetNumInputs() == 0, TEXT("A PreAnimOp cannot consume any inputs."));
 				ensureMsgf(AnimOp->GetNumOutputs() == 0, TEXT("A PreAnimOp cannot produce any outputs."));
+
+				// A list does not jump, so a skip in it would let the AnimOps it should cover run
+				ensureMsgf(AnimOp == PreAnimOp || !AnimOp->IsSkipAnimOp(), TEXT("A skip AnimOp can be a PreAnimOp or a PostAnimOp, but it cannot be part of a list AnimOp. Its count is a number of top-level AnimOps."));
 			}
 		}
 
@@ -473,6 +476,9 @@ namespace UE::UAF
 			const TArray<const FUAFAnimOp*> AnimOps = FlattenAnimOps(PostAnimOp);
 			for (const FUAFAnimOp* AnimOp : AnimOps)
 			{
+				// A list does not jump, so a skip in it would let the AnimOps it should cover run
+				ensureMsgf(AnimOp == PostAnimOp || !AnimOp->IsSkipAnimOp(), TEXT("A skip AnimOp can be a PreAnimOp or a PostAnimOp, but it cannot be part of a list AnimOp. Its count is a number of top-level AnimOps."));
+
 				// Consume our inputs
 				if (ensureMsgf(NumAnimOpInputs >= AnimOp->GetNumInputs(), TEXT("Not enough inputs for this AnimOp to consume.")))
 				{

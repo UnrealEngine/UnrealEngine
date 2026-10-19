@@ -10,6 +10,13 @@
 
 namespace UE::UAF
 {
+	namespace Private
+	{
+		// Whether an AnimOp type can only be part of a top-level list, such as FUAFSkipAnimOp
+		template<typename AnimOpType>
+		inline constexpr bool TIsTopLevelOnlyAnimOp = requires { AnimOpType::bIsTopLevelOnlyAnimOp; };
+	}
+
 	/**
 	 * TUAFAnimOpTuple
 	 *
@@ -19,6 +26,9 @@ namespace UE::UAF
 	template<typename... AnimOpTypes>
 	struct TUAFAnimOpTuple : public FUAFAnimOpListBase
 	{
+		// A skip counts top-level entries, which a tuple does not have
+		static_assert((!Private::TIsTopLevelOnlyAnimOp<AnimOpTypes> && ...), "A skip AnimOp cannot be part of a tuple, it must be a top-level AnimOp.");
+
 		TUAFAnimOpTuple();
 
 		// Returns the AnimOp with the specified index from the specified order

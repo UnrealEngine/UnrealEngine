@@ -34,6 +34,9 @@ namespace UE::UAF
 				continue;
 			}
 
+			// A skip counts top-level entries, which a view does not have
+			checkf(!AnimOp->IsSkipAnimOp(), TEXT("A skip AnimOp cannot be part of an array view, it must be a top-level AnimOp."));
+
 			if (EvaluationStack.Num() < AnimOp->GetNumInputs()) [[unlikely]]
 			{
 				UE_LOGF(LogAnimation, Warning, "Too few inputs provided, AnimOp will be skipped.");
@@ -80,6 +83,9 @@ namespace UE::UAF
 				continue;
 			}
 
+			// A skip counts top-level entries, which a view does not have
+			checkf(!AnimOp->IsSkipAnimOp(), TEXT("A skip AnimOp cannot be part of an array view, it must be a top-level AnimOp."));
+
 			if (!AnimOp->HasEvaluateNotifies()) [[likely]]
 			{
 				// We skip AnimOps that don't implement EvaluateNotifies since most of them don't
@@ -99,6 +105,9 @@ namespace UE::UAF
 			{
 				continue;
 			}
+
+			// A skip counts top-level entries, which a view does not have
+			checkf(!AnimOp->IsSkipAnimOp(), TEXT("A skip AnimOp cannot be part of an array view, it must be a top-level AnimOp."));
 
 			AnimOp->EvaluateSynchronization(Evaluator);
 		}

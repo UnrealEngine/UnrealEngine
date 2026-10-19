@@ -265,6 +265,13 @@ namespace UE::UAF
 		// Must be used by leaf nodes to produce an output
 		void SetPostAnimOp(FUAFAnimOp* AnimOp);
 
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+		// Sets how often the topology of this node changes. A node with the Always rate never joins a cluster,
+		// so the traversal appends its AnimOps right after its PreUpdate and its PostUpdate
+		// Must be called within the node construction, before its first update
+		void SetTopologyChangeRate(EUAFAnimNodeChangeRate ChangeRate);
+#endif
+
 		// Sets whether or not this node is a modifier
 		void SetIsModifier(bool bIsModifier);
 
@@ -608,6 +615,17 @@ namespace UE::UAF
 
 		bIsModifier = bInIsModifier;
 	}
+
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+	inline void FUAFAnimNode::SetTopologyChangeRate(EUAFAnimNodeChangeRate ChangeRate)
+	{
+#if DO_CHECK
+		checkf(!HasUpdatedOnce(), TEXT("SetTopologyChangeRate(..) can only be called during node construction."));
+#endif
+
+		TopologyChangeRate = ChangeRate;
+	}
+#endif
 
 	template<typename InterfaceType>
 	inline InterfaceType* FUAFAnimNode::FindInterface(EUAFAnimNodeSearchMode SearchMode)
