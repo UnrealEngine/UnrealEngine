@@ -68,14 +68,20 @@ FContentBrowserItemData CreateAssetFileItem(
 	const FAssetData& InAssetData,
 	const bool bIsPluginAsset)
 {
+	TSharedRef<FContentBrowserAssetFileItemDataPayload> Payload = MakeShared<FContentBrowserAssetFileItemDataPayload>(InAssetData);
+
+	// The payload caches the asset definition, so the lookup is not repeated when the item is displayed
+	const UAssetDefinition* AssetDefinition = Payload->GetAssetDefinition();
+	FText DisplayNameOverride = AssetDefinition ? AssetDefinition->GetAssetItemDisplayName(InAssetData) : FText();
+
 	return FContentBrowserItemData(
 		InOwnerDataSource,
 		EContentBrowserItemFlags::Type_File | EContentBrowserItemFlags::Category_Asset
 			| (bIsPluginAsset ? EContentBrowserItemFlags::Category_Plugin : EContentBrowserItemFlags::None),
 		InVirtualPath,
 		InAssetData.AssetName,
-		FText(),
-		MakeShared<FContentBrowserAssetFileItemDataPayload>(InAssetData),
+		MoveTemp(DisplayNameOverride),
+		MoveTemp(Payload),
 		{ InInternalPath });
 }
 

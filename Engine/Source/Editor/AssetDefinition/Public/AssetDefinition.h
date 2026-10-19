@@ -485,6 +485,14 @@ public:
 	/** Returns additional tooltip information for the specified asset, if it has any. */
 	virtual FText GetAssetDescription(const FAssetData& AssetData) const { return FText::GetEmpty(); }
 
+	/**
+	 * Returns the name the Content Browser shows for the specified asset in place of its asset name, or empty to use the asset name. 
+	 * Called whenever Content Browser items are created, possibly off the game thread, so it should only read from AssetData and must not load the asset.
+	 *
+	 * Note: Avoid overriding this when at all possible, this is here as a workaround for special cases where PrimaryAsset names being globally unique is preventing actual names from being shorter.
+	 */
+	UE_INTERNAL virtual FText GetAssetItemDisplayName(const FAssetData& AssetData) const { return FText::GetEmpty(); }
+
 	/** Gets a list of categories this asset is in, these categories are used to help organize */
 	UE_API virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const;
 	
