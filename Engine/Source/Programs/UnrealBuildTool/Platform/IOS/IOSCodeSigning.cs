@@ -127,7 +127,7 @@ namespace UnrealBuildTool
 				{
 					// run certtool y to get the currently installed certificates
 					s_certToolData = "";
-					Process certTool = new();
+					using Process certTool = new();
 					certTool.StartInfo.FileName = "/usr/bin/security";
 					certTool.StartInfo.UseShellExecute = false;
 					certTool.StartInfo.Arguments = String.Format("find-certificate -a -c \"{0}\" -p", searchPrefix);
@@ -345,7 +345,7 @@ namespace UnrealBuildTool
 			{
 				// run certtool y to get the currently installed certificates
 				s_certToolData = "";
-				Process certTool = new();
+				using Process certTool = new();
 				certTool.StartInfo.FileName = "/usr/bin/security";
 				certTool.StartInfo.UseShellExecute = false;
 				certTool.StartInfo.Arguments = "find-identity -p codesigning -v";
@@ -672,32 +672,15 @@ namespace UnrealBuildTool
 		public string? Platform;
 
 		/// <summary>
-		/// The logger
-		/// </summary>
-		static ILogger? s_logger;
-
-		/// <summary>
-		/// The constructor
-		/// </summary>
-		public MobileProvision()
-		{
-			ILoggerFactory loggerFactory = LoggerFactory.Create(builder =>
-			{
-				builder.AddConsole();
-			});
-			s_logger = loggerFactory.CreateLogger("MobileProvision");
-		}
-
-		/// <summary>
 		/// Cache the mobile provisions
 		/// </summary>
 		public static void CacheMobileProvisions()
 		{
-			s_logger?.LogInformation("Caching provisions");
+			Log.Logger.LogDebug("Caching provisions");
 			string provisionDirectory = AppleCodeSign.ProvisionDirectory;
 			if (!Directory.Exists(provisionDirectory))
 			{
-				s_logger?.LogInformation("Provision Folder {ProvisionDirectory} doesn't exist, creating..", provisionDirectory);
+				Log.Logger.LogDebug("Provision Folder {ProvisionDirectory} doesn't exist, creating..", provisionDirectory);
 				Directory.CreateDirectory(provisionDirectory);
 			}
 
@@ -729,7 +712,7 @@ namespace UnrealBuildTool
 			{
 				if (Directory.Exists(provisionCopySrcDirectory))
 				{
-					s_logger?.LogInformation("Finding provisions in {ProvisionCopySrcDirectory}", provisionCopySrcDirectory);
+					Log.Logger.LogDebug("Finding provisions in {ProvisionCopySrcDirectory}", provisionCopySrcDirectory);
 					foreach (string provision in Directory.EnumerateFiles(provisionCopySrcDirectory, "*.mobileprovision", SearchOption.AllDirectories))
 					{
 						string targetFile = Path.Combine(provisionDirectory, Path.GetFileName(provision));
@@ -741,18 +724,18 @@ namespace UnrealBuildTool
 								destFileInfo = new FileInfo(targetFile);
 								destFileInfo.Attributes &= ~FileAttributes.ReadOnly;
 							}
-							s_logger?.LogInformation("  Copying {ProvisionFilePath} -> {TargetFilePath}", provision, targetFile);
+							Log.Logger.LogDebug("  Copying {ProvisionFilePath} -> {TargetFilePath}", provision, targetFile);
 							File.Copy(provision, targetFile, true);
 							destFileInfo = new FileInfo(targetFile);
 							destFileInfo.Attributes &= ~FileAttributes.ReadOnly;
 							if (!File.Exists(targetFile))
 							{
-								s_logger?.LogInformation("ERROR: Failed to copy {ProvisionFilePath} -> {TargetFilePath}", provision, targetFile);
+								Log.Logger.LogDebug("ERROR: Failed to copy {ProvisionFilePath} -> {TargetFilePath}", provision, targetFile);
 							}
 						}
 						else
 						{
-							s_logger?.LogInformation("  Not copying {ProvisionFilePath} as {TargetFilePath} already exists and is not older", provision, targetFile);
+							Log.Logger.LogDebug("  Not copying {ProvisionFilePath} as {TargetFilePath} already exists and is not older", provision, targetFile);
 						}
 					}
 				}
@@ -766,11 +749,11 @@ namespace UnrealBuildTool
 		{
 			if (!Directory.Exists(AppleCodeSign.ProvisionDirectory))
 			{
-				s_logger?.LogInformation("Provision Folder {ProvisionDirectory} doesn't exist, nothing to do.", AppleCodeSign.ProvisionDirectory);
+				Log.Logger.LogDebug("Provision Folder {ProvisionDirectory} doesn't exist, nothing to do.", AppleCodeSign.ProvisionDirectory);
 			}
 			else
 			{
-				s_logger?.LogInformation("Cleaning out contents of Provision Folder {ProvisionDirectory}", AppleCodeSign.ProvisionDirectory);
+				Log.Logger.LogDebug("Cleaning out contents of Provision Folder {ProvisionDirectory}", AppleCodeSign.ProvisionDirectory);
 				foreach (string provision in Directory.GetFiles(AppleCodeSign.ProvisionDirectory))
 				{
 					File.Delete(provision);
@@ -834,7 +817,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			s_logger?.LogInformation(
+			Log.Logger.LogDebug(
 				"Searching for mobile provisions that match the game '{GameName}' (distribution: {ForDistribution}) with CFBundleIdentifier='{CFBundleIdentifier}' in '{ProvisionDirectory}'",
 				gameName,
 				CodeSigningConfig.s_bForDistribution,
@@ -865,18 +848,18 @@ namespace UnrealBuildTool
 						continue;
 					}
 
-					s_logger?.LogInformation(" Phase {Phase} considering provision '{Filename}' named '{Name}'", phase, debugName, testProvision.ProvisionName);
+					Log.Logger.LogDebug(" Phase {Phase} considering provision '{Filename}' named '{Name}'", phase, debugName, testProvision.ProvisionName);
 
 					if (testProvision.ProvisionName == "iOS Team Provisioning Profile: " + CFBundleIdentifier)
 					{
-						s_logger?.LogInformation("  Failing as provisioning is automatic");
+						Log.Logger.LogDebug("  Failing as provisioning is automatic");
 						continue;
 					}
 
 					// check to see if the platform is the same as what we are looking for
 					if (!String.IsNullOrEmpty(testProvision.Platform) && testProvision.Platform != CodeSigningConfig.s_osString && !String.IsNullOrEmpty(CodeSigningConfig.s_osString))
 					{
-						s_logger?.LogInformation("  Failing platform {Platform} Config: {OS}", testProvision.Platform, CodeSigningConfig.s_osString);
+						Log.Logger.LogDebug("  Failing platform {Platform} Config: {OS}", testProvision.Platform, CodeSigningConfig.s_osString);
 						continue;
 					}
 
@@ -914,7 +897,7 @@ namespace UnrealBuildTool
 					}
 					if (!bPassesNameCheck && bCheckIdentifier)
 					{
-						s_logger?.LogInformation("  .. Failed phase {Phase} name check (provision app ID was {ApplicationIdentifier})", phase, testProvision.ApplicationIdentifier);
+						Log.Logger.LogDebug("  .. Failed phase {Phase} name check (provision app ID was {ApplicationIdentifier})", phase, testProvision.ApplicationIdentifier);
 						continue;
 					}
 
@@ -925,7 +908,7 @@ namespace UnrealBuildTool
 						bool bDistroProv = !testProvision.bDebug;
 						if (!bDistroProv)
 						{
-							s_logger?.LogInformation(
+							Log.Logger.LogDebug(
 								"  .. Failed distribution check (mode={ForDistribution}, get-task-allow={Debug}, #devices={NumDevices})",
 								CodeSigningConfig.s_bForDistribution,
 								testProvision.bDebug,
@@ -940,7 +923,7 @@ namespace UnrealBuildTool
 							bool bPassesDebugCheck = testProvision.bDebug;
 							if (!bPassesDebugCheck)
 							{
-								s_logger?.LogInformation(
+								Log.Logger.LogDebug(
 									" .. Failed debugging check (mode={ForDistribution}, get-task-allow={Debug}, #devices={NumDevices})",
 									CodeSigningConfig.s_bForDistribution,
 									testProvision.bDebug,
@@ -958,7 +941,7 @@ namespace UnrealBuildTool
 					bool bPassesDateCheck = (currentUTCTime >= testProvision.CreationDate) && (currentUTCTime < testProvision.ExpirationDate);
 					if (!bPassesDateCheck)
 					{
-						s_logger?.LogInformation("  .. Failed time period check (valid from {StartDate} to {EndDate}, but UTC time is now {CurrentDate})",
+						Log.Logger.LogDebug("  .. Failed time period check (valid from {StartDate} to {EndDate}, but UTC time is now {CurrentDate})",
 						testProvision.CreationDate, testProvision.ExpirationDate, currentUTCTime);
 						continue;
 					}
@@ -992,12 +975,12 @@ namespace UnrealBuildTool
 
 					if (!bPassesHasMatchingCertCheck)
 					{
-						s_logger?.LogInformation("  .. Failed to find a matching certificate that was in date");
+						Log.Logger.LogDebug("  .. Failed to find a matching certificate that was in date");
 						continue;
 					}
 
 					// Made it past all the tests
-					s_logger?.LogInformation(
+					Log.Logger.LogDebug(
 						"  Picked '{Filename}' with AppID '{ApplicationIdentifier}' and Name '{Name}' as a matching provision for the game '{GameName}'",
 						debugName,
 						testProvision.ApplicationIdentifier,
@@ -1010,7 +993,7 @@ namespace UnrealBuildTool
 			// check to see if there is already an embedded provision
 			string embeddedMobileProvisionFilename = Path.Combine(CodeSigningConfig.s_repackageStagingDirectory, "embedded.mobileprovision");
 
-			s_logger?.LogWarning("Failed to find a valid matching mobile provision, will attempt to use the embedded mobile provision instead if present");
+			Log.Logger.LogWarning("Failed to find a valid matching mobile provision, will attempt to use the embedded mobile provision instead if present");
 			return embeddedMobileProvisionFilename;
 		}
 
@@ -1176,7 +1159,7 @@ namespace UnrealBuildTool
 			List<string> prefixList = Data.GetArray("ApplicationIdentifierPrefix", "string");
 			if (prefixList.Count > 1)
 			{
-				s_logger?.LogWarning("Found more than one entry for ApplicationIdentifierPrefix in the .mobileprovision, using the first one found");
+				Log.Logger.LogWarning("Found more than one entry for ApplicationIdentifierPrefix in the .mobileprovision, using the first one found");
 			}
 
 			if (prefixList.Count > 0)
