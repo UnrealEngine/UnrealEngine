@@ -385,7 +385,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Ribbon Tessellation", meta = (DisplayName = "Screen Space", EditCondition = "TessellationMode == ENiagaraRibbonTessellationMode::Custom && !bUseConstantFactor", EditConditionHides, DisplayAfter="TessellationAngle"))
 	uint8 bScreenSpaceTessellation : 1;
 
-	UPROPERTY()
+	UPROPERTY(meta = (NiagaraIncludeInDiff))
 	uint8 bLinkOrderUseUniqueID : 1;
 
 	/**

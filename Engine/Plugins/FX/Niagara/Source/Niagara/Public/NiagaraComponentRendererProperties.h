@@ -139,7 +139,7 @@ public:
 	UPROPERTY(Export, Instanced, EditAnywhere, Category = "Component Properties")
 	TObjectPtr<USceneComponent> TemplateComponent;
 
-	UPROPERTY()
+	UPROPERTY(meta = (NiagaraIncludeInDiff))
 	TArray<FNiagaraComponentPropertyBinding> PropertyBindings;
 
 	TMap<FName, FNiagaraPropertySetter> SetterFunctionMapping;

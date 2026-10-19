@@ -847,6 +847,26 @@ namespace NiagaraDiffTestsPrivate
 		Context.ExpectedPatterns.Add(FString::Printf(TEXT("Changed | * > %s > Simulation Stage: * > %s > %s"), *GetEmitterName(*Handle), *GetModuleLabel(*Modules[0]), *InputName));
 	}
 
+	void MutateSimulationStageDisabled(FMutationContext& Context)
+	{
+		FNiagaraEmitterHandle* Handle = nullptr;
+		if (!RequireStandardEmitter(Context, Handle))
+		{
+			return;
+		}
+		// bEnabled isn't editable in the details panel, so this checks the diff compares it anyway.
+		for (UNiagaraSimulationStageBase* Stage : Handle->GetEmitterData()->GetSimulationStages())
+		{
+			if (Stage != nullptr && Stage->Script != nullptr && Stage->Script->GetUsageId() == SimulationStageUsageId)
+			{
+				Stage->bEnabled = false;
+				Context.ExpectedPatterns.Add(FString::Printf(TEXT("Changed | * > %s > Simulation Stage: * > Enabled"), *GetEmitterName(*Handle)));
+				return;
+			}
+		}
+		Context.SkipReason = TEXT("no prepared simulation stage");
+	}
+
 	void MutateSystemProperty(FMutationContext& Context)
 	{
 		const FFloatProperty* WarmupProperty = FindFProperty<FFloatProperty>(UNiagaraSystem::StaticClass(), FName("WarmupTime"));
@@ -877,6 +897,7 @@ namespace NiagaraDiffTestsPrivate
 		{ TEXT("RendererProperty"), &MutateRendererProperty },
 		{ TEXT("RendererAdded"), &MutateRendererAdded },
 		{ TEXT("SimulationStageModuleValueChanged"), &MutateSimulationStageModuleValue, &PrepareSimulationStageModule },
+		{ TEXT("SimulationStageDisabled"), &MutateSimulationStageDisabled, &PrepareSimulationStageModule },
 		{ TEXT("StatelessModuleDisabled"), &MutateStatelessModuleEnabled },
 		{ TEXT("StatelessDistributionChanged"), &MutateStatelessDistribution },
 		{ TEXT("StatelessRendererProperty"), &MutateStatelessRendererProperty },

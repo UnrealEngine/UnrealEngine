@@ -360,6 +360,22 @@ namespace NiagaraDiffUtilitiesPrivate
 		return FString::Join(Curves, TEXT(" | "));
 	}
 
+	/** Visible properties plus those tagged NiagaraIncludeInDiff: authored state set through customizations or fixes rather than the details panel. */
+	TArray<FPropertySoftPath> GetRootPropertiesToDiff(const UStruct* Struct)
+	{
+		static const FName IncludeInDiffMetaName("NiagaraIncludeInDiff");
+
+		TArray<FPropertySoftPath> RootPaths = DiffUtils::GetVisiblePropertiesInOrderDeclared(Struct);
+		for (TFieldIterator<FProperty> PropertyIt(Struct); PropertyIt; ++PropertyIt)
+		{
+			if (!PropertyIt->HasAnyPropertyFlags(CPF_Edit) && PropertyIt->HasMetaData(IncludeInDiffMetaName))
+			{
+				RootPaths.Add(FPropertySoftPath(*PropertyIt));
+			}
+		}
+		return RootPaths;
+	}
+
 	FText GetBindingText(const FResolvedProperty& Resolved, const FNameProperty& RootNameProperty)
 	{
 		if (Resolved.Property == nullptr || Resolved.Object == nullptr)
@@ -527,7 +543,7 @@ namespace UE::Niagara::Diff
 			return Property.HasAnyPropertyFlags(CPF_Transient | CPF_DuplicateTransient) || IgnoredProperties.Contains(Property.GetFName());
 		};
 
-		for (const FPropertySoftPath& RootPath : DiffUtils::GetVisiblePropertiesInOrderDeclared(Struct))
+		for (const FPropertySoftPath& RootPath : GetRootPropertiesToDiff(Struct))
 		{
 			const FResolvedProperty OldRoot = RootPath.Resolve(Struct, OldData);
 			const FResolvedProperty NewRoot = RootPath.Resolve(Struct, NewData);

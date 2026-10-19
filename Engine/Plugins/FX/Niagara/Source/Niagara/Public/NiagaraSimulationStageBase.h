@@ -35,7 +35,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Simulation Stage")
 	FName SimulationStageName;
 
-	UPROPERTY()
+	UPROPERTY(meta = (NiagaraIncludeInDiff))
 	uint32 bEnabled : 1;
 
 #if WITH_EDITORONLY_DATA
