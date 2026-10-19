@@ -159,11 +159,7 @@ void ScreenSpaceShadowsBendCS(
 	uint3 DispatchThreadId : SV_DispatchThreadID,
 	uint3 GroupThreadId : SV_GroupThreadID)
 {
-#if SHADING_PATH_MOBILE
-	Texture2D DepthTexture = MobileSceneTextures.SceneDepthTexture;
-#else
 	Texture2D DepthTexture = SceneTexturesStruct.SceneDepthTexture;
-#endif
 	DispatchParameters Parameters = SetupBendDispatchParameters(DepthTexture, NearDepthValue, FarDepthValue, SurfaceThickness);
 
 	float Result;

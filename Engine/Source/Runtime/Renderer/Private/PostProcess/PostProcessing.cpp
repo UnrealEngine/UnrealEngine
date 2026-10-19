@@ -2849,7 +2849,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 	const FScreenPassRenderTarget ViewFamilyDepthOutput = FScreenPassRenderTarget::CreateViewFamilyOutput(Inputs.ViewFamilyDepthTexture, View);
 	const FScreenPassTexture SceneDepth((*Inputs.SceneTextures)->SceneDepthTexture, FinalOutputViewRect);
 	const FScreenPassTexture CustomDepth((*Inputs.SceneTextures)->CustomDepthTexture, FinalOutputViewRect);
-	const FScreenPassTexture Velocity((*Inputs.SceneTextures)->SceneVelocityTexture, FinalOutputViewRect);
+	const FScreenPassTexture Velocity((*Inputs.SceneTextures)->GBufferVelocityTexture, FinalOutputViewRect);
 	const FScreenPassTexture BlackAlphaOneDummy(GSystemTextures.GetBlackAlphaOneDummy(GraphBuilder));
 
 	// Scene color is updated incrementally through the post process pipeline.
@@ -4056,7 +4056,7 @@ void AddRuntimeReflectionCapturePostPass(FRDGBuilder& GraphBuilder, FViewFamilyI
 	FMobilePostProcessingInputs Inputs;
 	Inputs.ViewFamilyTexture = ViewFamilyTexture;
 	Inputs.ViewFamilyDepthTexture = ViewFamilyDepthTexture;
-	Inputs.SceneTextures = CreateMobileSceneTextureUniformBuffer(GraphBuilder, &ViewFamily.GetSceneTextures(), EMobileSceneTextureSetupMode::All);
+	Inputs.SceneTextures = CreateSceneTextureUniformBuffer(GraphBuilder, &ViewFamily.GetSceneTextures(), ESceneTextureSetupMode::All);
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{

@@ -21,7 +21,6 @@ class FViewInfo;
 class FGlobalDistanceFieldParameterData;
 class FSceneTextureUniformParameters;
 class FSubstratePublicGlobalUniformParameters;
-class FMobileSceneTextureUniformParameters;
 DECLARE_UNIFORM_BUFFER_STRUCT(FSceneUniformParameters, RENDERER_API)
 DECLARE_UNIFORM_BUFFER_STRUCT(FNaniteRayTracingUniformParameters, RENDERER_API)
 
@@ -56,11 +55,6 @@ namespace UE::FXRenderingUtils
 		TConstStridedView<FSceneView> Views,
 		ERHIFeatureLevel::Type FeatureLevel,
 		ESceneTextureSetupMode SetupMode = ESceneTextureSetupMode::All);
-
-	RENDERER_API TRDGUniformBufferRef<FMobileSceneTextureUniformParameters> GetOrCreateMobileSceneTextureUniformBuffer(
-		FRDGBuilder& GraphBuilder,
-		TConstStridedView<FSceneView> Views,
-		EMobileSceneTextureSetupMode SetupMode = EMobileSceneTextureSetupMode::All);
 
 	RENDERER_API TRDGUniformBufferRef<FSubstratePublicGlobalUniformParameters> GetSubstratePublicGlobalUniformBuffer(
 		FRDGBuilder& GraphBuilder,

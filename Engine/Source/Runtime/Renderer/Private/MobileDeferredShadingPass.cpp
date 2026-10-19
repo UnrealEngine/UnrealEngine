@@ -97,7 +97,7 @@ static bool IsMobileContactShadowOnHairForUnshadowedLightsEnabled(const FStaticS
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FMobileDeferredPassParameters, )
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileSceneTextureUniformParameters, MobileSceneTextures)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTextures)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 

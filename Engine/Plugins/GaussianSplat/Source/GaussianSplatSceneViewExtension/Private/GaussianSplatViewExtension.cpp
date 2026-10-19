@@ -175,12 +175,6 @@ namespace
 			OutSceneDepthTexture = Contents->SceneDepthTexture;
 			OutSceneVelocityTexture = Contents->GBufferVelocityTexture;
 		}
-		else if (Inputs.SceneTextures.MobileSceneTextures)
-		{
-			const FMobileSceneTextureUniformParameters* Contents = Inputs.SceneTextures.MobileSceneTextures->GetContents();
-			OutSceneDepthTexture = Contents->SceneDepthTexture;
-			OutSceneVelocityTexture = Contents->SceneVelocityTexture;
-		}
 	}
 }
 

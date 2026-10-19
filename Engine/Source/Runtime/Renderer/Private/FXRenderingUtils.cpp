@@ -121,7 +121,7 @@ TRDGUniformBufferRef<FSceneTextureUniformParameters> UE::FXRenderingUtils::GetOr
 	{
 		const FViewFamilyInfo& ViewFamily = *static_cast<const FViewFamilyInfo*>(View->Family);
 
-		if (!HasRayTracedOverlay(ViewFamily))
+		if (GetFeatureLevelShadingPath(FeatureLevel) == EShadingPath::Mobile || !HasRayTracedOverlay(ViewFamily))
 		{
 			if (const FSceneTextures* SceneTextures = ViewFamily.GetSceneTexturesChecked())
 			{
@@ -136,27 +136,6 @@ TRDGUniformBufferRef<FSceneTextureUniformParameters> UE::FXRenderingUtils::GetOr
 	}
 
 	return SceneTexturesUniformParams;
-}
-
-TRDGUniformBufferRef<FMobileSceneTextureUniformParameters> UE::FXRenderingUtils::GetOrCreateMobileSceneTextureUniformBuffer(
-	FRDGBuilder& GraphBuilder,
-	TConstStridedView<FSceneView> Views,
-	EMobileSceneTextureSetupMode SetupMode)
-{
-	TRDGUniformBufferRef<FMobileSceneTextureUniformParameters> MobileSceneTexturesUniformParams = nullptr;
-
-	const FViewInfo* View = Views.Num() > 0 ? static_cast<const FViewInfo*>(&Views[0]) : nullptr;
-	if (const FSceneTextures* SceneTextures = View ? static_cast<const FViewFamilyInfo*>(View->Family)->GetSceneTexturesChecked() : nullptr)
-	{
-		MobileSceneTexturesUniformParams = SceneTextures->MobileUniformBuffer;
-	}
-
-	if (MobileSceneTexturesUniformParams == nullptr)
-	{
-		MobileSceneTexturesUniformParams = CreateMobileSceneTextureUniformBuffer(GraphBuilder, nullptr, SetupMode);
-	}
-
-	return MobileSceneTexturesUniformParams;
 }
 
 TRDGUniformBufferRef<FSubstratePublicGlobalUniformParameters> UE::FXRenderingUtils::GetSubstratePublicGlobalUniformBuffer(

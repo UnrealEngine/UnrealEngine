@@ -15,19 +15,11 @@ FSceneTexturesConfig FSceneTexturesConfig::GlobalInstance;
 DEFINE_LOG_CATEGORY_STATIC(LogSceneTextures, Log, All);
 IMPLEMENT_STATIC_UNIFORM_BUFFER_SLOT(SceneTextures);
 IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FSceneTextureUniformParameters, "SceneTexturesStruct", SceneTextures);
-IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FMobileSceneTextureUniformParameters, "MobileSceneTextures", SceneTextures);
 
 FSceneTextureShaderParameters GetSceneTextureShaderParameters(TRDGUniformBufferRef<FSceneTextureUniformParameters> UniformBuffer)
 {
 	FSceneTextureShaderParameters Parameters;
 	Parameters.SceneTextures = UniformBuffer;
-	return Parameters;
-}
-
-FSceneTextureShaderParameters GetSceneTextureShaderParameters(TRDGUniformBufferRef<FMobileSceneTextureUniformParameters> UniformBuffer)
-{
-	FSceneTextureShaderParameters Parameters;
-	Parameters.MobileSceneTextures = UniformBuffer;
 	return Parameters;
 }
 
