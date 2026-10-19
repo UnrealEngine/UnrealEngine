@@ -384,7 +384,7 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
                                 </Stack>
                                 <Stack horizontal style={{ width: 50, paddingLeft: 3 }} verticalFill verticalAlign="center" tokens={{ childrenGap: 4 }}>
                                     <Text variant="xSmall" style={{ fontWeight: fontWeight }}>{session.commitId}</Text>
-                                    {session.commitId === latestCommit.id && <FontIcon style={{ fontSize: 11, color: color }} iconName="Star" />}
+                                    {session.commitId === latestCommit.id && <FontIcon style={{ fontSize: 11, color: color }} iconName="FlameSolid" title="Latest commit" />}
                                     {bShowWarning && <FontIcon style={{ fontSize: 11, color: outOfSyncColor }} iconName="Warning" title={`${daysBehind}d behind latest commit ${latestCommit.id}`} />}
                                 </Stack>
                                 <Stack style={{ width: 60 }} horizontalAlign="end">
