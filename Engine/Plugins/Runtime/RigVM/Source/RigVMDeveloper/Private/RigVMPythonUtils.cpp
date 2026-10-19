@@ -51,9 +51,16 @@ FString RigVMPythonUtils::PythonizeName(FStringView InName, const RigVMPythonUti
 		TEXT("property"),
 	};
 
-	// Remove spaces
+	// Replace each character a Python identifier can't hold, such as a space or a slash, with an underscore
 	FString Name = InName.GetData();
-	Name.ReplaceCharInline(' ', '_');
+	for (TCHAR& Character : Name)
+	{
+		const bool bIsIdentifierCharacter = FChar::IsAlnum(Character) || Character == TEXT('_');
+		if (!bIsIdentifierCharacter)
+		{
+			Character = TEXT('_');
+		}
+	}
 
 	FString PythonizedName;
 	PythonizedName.Reserve(Name.Len() + 10);
