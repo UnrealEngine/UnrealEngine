@@ -1780,18 +1780,92 @@ void FRemoteBuildExecutionRequest::OnGetResultPackageComplete(const UE::Zen::FZe
 	DeliverBuildOutput();
 }
 
+// Name of the streaming output that carries the build output object. A streaming worker writes each
+// value's raw bytes as an output named by its value id, and the build output object, saved as a
+// compact binary field like the file mode Build.output, under this name, which is not a value id.
+static constexpr FUtf8StringView StreamingBuildOutputName = UTF8TEXTVIEW("BuildOutput");
+
+// Finds the build output object in a remote execution result package. Zen returns one of:
+// - file mode: the worker's Build.output object (Values, Messages, Logs) with the values as attachments;
+// - streaming: {ExitCode, Message, Outputs: [{Name, RawHash, RawSize}]}, with the build output object
+//   in the output named StreamingBuildOutputName and every output as an attachment keyed by raw hash;
+// - a failed, abandoned or cancelled action: an object with only FailureReason and no attachments.
+// Anything else, including an empty object, is an error rather than an empty build output.
+static bool TryFindRemoteBuildOutput(const FCbPackage& Package, FCbObject& OutObject, FStringBuilderBase& OutError)
+{
+	const FCbObject& Object = Package.GetObject();
+
+	if (FCbFieldView FailureReason = Object.FindView(ANSITEXTVIEW("FailureReason")); FailureReason.HasValue())
+	{
+		OutError << TEXT("action failed on the server: ") << FailureReason.AsString();
+		return false;
+	}
+
+	if (FCbFieldView Outputs = Object.FindView(ANSITEXTVIEW("Outputs")); Outputs.IsArray())
+	{
+		if (const int32 ExitCode = Object.FindView(ANSITEXTVIEW("ExitCode")).AsInt32(); ExitCode != 0)
+		{
+			OutError << TEXT("streaming worker completed with exit code ") << ExitCode << TEXT(": ")
+				<< Object.FindView(ANSITEXTVIEW("Message")).AsString();
+			return false;
+		}
+
+		for (FCbFieldView Output : Outputs.AsArrayView())
+		{
+			if (Output[ANSITEXTVIEW("Name")].AsString() != StreamingBuildOutputName)
+			{
+				continue;
+			}
+
+			const FIoHash RawHash = Output[ANSITEXTVIEW("RawHash")].AsAttachment();
+			const FCbAttachment* Attachment = Package.FindAttachment(RawHash);
+			FSharedBuffer Buffer = Attachment ? Attachment->AsCompressedBinary().Decompress() : FSharedBuffer();
+			if (Buffer.IsNull())
+			{
+				OutError << TEXT("streaming result is missing the data for its ") << StreamingBuildOutputName << TEXT(" output");
+				return false;
+			}
+			if (ValidateCompactBinary(Buffer.GetView(), ECbValidateMode::Default) != ECbValidateError::None ||
+				!FCbFieldView(Buffer.GetData()).IsObject())
+			{
+				OutError << TEXT("streaming result's ") << StreamingBuildOutputName << TEXT(" output is not a valid compact binary object");
+				return false;
+			}
+			OutObject = FCbObject(MoveTemp(Buffer));
+			return true;
+		}
+
+		OutError << TEXT("streaming result has no ") << StreamingBuildOutputName << TEXT(" output");
+		return false;
+	}
+
+	if (Object.FindView(ANSITEXTVIEW("Values")).HasValue() ||
+		Object.FindView(ANSITEXTVIEW("Messages")).HasValue() ||
+		Object.FindView(ANSITEXTVIEW("Logs")).HasValue())
+	{
+		OutObject = Object;
+		return true;
+	}
+
+	OutError << TEXT("result package has no build output");
+	return false;
+}
+
 void FRemoteBuildExecutionRequest::DeliverBuildOutput()
 {
-	FOptionalBuildOutput RemoteBuildOutput = FBuildOutput::Load(State.BuildAction.GetName(), State.BuildAction.GetFunction(), State.ResultPackage.GetObject());
+	FCbObject BuildOutputObject;
+	TStringBuilder<256> Error;
+	if (!TryFindRemoteBuildOutput(State.ResultPackage, BuildOutputObject, Error))
+	{
+		DeliverError(*Error);
+		return;
+	}
+
+	FOptionalBuildOutput RemoteBuildOutput = FBuildOutput::Load(State.BuildAction.GetName(), State.BuildAction.GetFunction(), BuildOutputObject);
 
 	if (RemoteBuildOutput.IsNull())
 	{
-		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning, "Remote execution system error: build output blob missing!");
-		State.Owner.End(this, [this]
-			{
-				CompletionCallback({ State.BuildAction.GetKey(), {}, {}, EStatus::Error });
-				CompletionEvent->Trigger();
-			});
+		DeliverError(TEXT("build output object is not valid"));
 		return;
 	}
 
@@ -1818,12 +1892,14 @@ void FRemoteBuildExecutionRequest::DeliverBuildOutput()
 
 		if (BufferForValue.IsNull())
 		{
-			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning, "Remote execution system error: payload blob missing!");
-			State.Owner.End(this, [this]
-				{
-					CompletionCallback({ State.BuildAction.GetKey(), {}, {}, EStatus::Error });
-					CompletionEvent->Trigger();
-				});
+			DeliverError(*WriteToString<128>(TEXT("data missing for value "), Value.GetId()));
+			return;
+		}
+
+		if (BufferForValue.GetRawSize() != Value.GetRawSize())
+		{
+			DeliverError(*WriteToString<128>(TEXT("data for value "), Value.GetId(), TEXT(" has raw size "),
+				BufferForValue.GetRawSize(), TEXT(", expected "), Value.GetRawSize()));
 			return;
 		}
 
