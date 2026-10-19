@@ -561,7 +561,8 @@ export class JobDetailsV2 extends PollBase {
             // containing many inline HTML line breaks, which can hang the render thread. Convert <br/> to
             // markdown hard line-breaks so the content renders reliably while preserving the line breaks.
             const reportContent = r.content.replace(/<br\s*\/?>/gi, "  \n");
-            return `**${r.name}**:  \n` + `${reportContent}  \n  \n`
+            // A bare blank line is required to close a list in the report, otherwise the next report renders inside it.
+            return `**${r.name}**:  \n` + `${reportContent}\n\n`
          }  else {
             return "";
          }
