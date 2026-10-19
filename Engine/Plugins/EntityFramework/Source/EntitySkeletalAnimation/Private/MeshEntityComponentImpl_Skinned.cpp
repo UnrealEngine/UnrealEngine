@@ -132,9 +132,9 @@ void FMeshEntityComponentImpl_Skinned::CreateRenderState(FRegisterComponentConte
 	FObjectCacheEventSink::NotifySkinnedMeshChanged_Concurrent(this);
 #endif
 
-	// Initialize world/local bounds prior to create render state.
+	// Initialize local bounds prior to create render state.
 	// CreateRenderState needs to have valid bound for correctly registering the scene primitive. 
-	// However the world/local bounds are only updated during the render proxy creation. So we 
+	// However the local bounds are only updated during the render proxy creation. So we 
 	// initialize the bounds here using the reference pose, not the current pose. If this turns out to 
 	// not be sufficient in the future, we would need to evaluate the full UAF pose in order to compute 
 	// the actual bound (costly)
@@ -252,7 +252,7 @@ void FMeshEntityComponentImpl_Skinned::RemoveFromWorld()
 
 FBoxSphereBounds FMeshEntityComponentImpl_Skinned::ComputeBounds(const FTransform& LocalToWorld) const
 {
-	return WorldBounds;
+	return LocalBounds.TransformBy(LocalToWorld);
 }
 
 FBoxSphereBounds FMeshEntityComponentImpl_Skinned::ComputeLocalBounds() const
@@ -654,9 +654,7 @@ void FMeshEntityComponentImpl_Skinned::InitializeBounds()
 	USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(GetSkinnedAsset());
 	check(SkeletalMesh);
 
-	const FTransform& InLocalToWorld = GetTransform();
 	LocalBounds = SkeletalMesh->GetBounds();
-	WorldBounds = LocalBounds.TransformBy(InLocalToWorld);
 }
 
 verse::modifier_stack* FMeshEntityComponentImpl_Skinned::GetModifierStack() const
@@ -805,21 +803,17 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 			}
 
 			// Calc bounds
-			auto CalcMeshBound = [SkeletalMesh](TConstArrayView<FTransform> InComponentTransforms, const FTransform& InLocalToWorld, FBoxSphereBounds& OutWorldBounds, FBoxSphereBounds& OutLocalBounds)
+			auto CalcMeshBound = [SkeletalMesh](TConstArrayView<FTransform> InComponentTransforms, FBoxSphereBounds& OutLocalBounds)
 			{
-				const FVector DrawScale = InLocalToWorld.GetScale3D();
 				const UPhysicsAsset* PhysicsAsset = SkeletalMesh->GetPhysicsAsset();
 
-				// Can only use the PhysicsAsset to calculate the bounding box if we are not non-uniformly scaling the mesh.
-				if(DrawScale.IsUniform() && PhysicsAsset != nullptr && PhysicsAsset->SkeletalBodySetups.Num())
+				if(PhysicsAsset != nullptr && PhysicsAsset->SkeletalBodySetups.Num())
 				{
-					FBox WorldBox;
 					FBox LocalBox;
 					
-					auto CalcBoundsFromPhysicsAsset = [SkeletalMesh](const UPhysicsAsset* InPhysicAsset, TConstArrayView<FTransform> InComponentTransforms, const FTransform& InLocalToWorld, FBox& OutWorldBounds, FBox& OutLocalBounds)
+					auto CalcBoundsFromPhysicsAsset = [SkeletalMesh](const UPhysicsAsset* InPhysicAsset, TConstArrayView<FTransform> InComponentTransforms, FBox& OutLocalBounds)
 					{
 						OutLocalBounds = FBox(ForceInit);
-						OutWorldBounds = FBox(ForceInit);
 
 						const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetRefSkeleton();
 						TConstArrayView<int32> BodyIndexRefs = InPhysicAsset->BoundsBodies;
@@ -844,9 +838,6 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 							{
 								FBox BodySetupLocalBounds = BodySetup->AggGeom.CalcAABB(InComponentTransforms[BoneIndex]);
 
-								const FTransform WorldBoneTransform = InComponentTransforms[BoneIndex] * InLocalToWorld;
-								FBox BodySetupWorldBounds = BodySetup->AggGeom.CalcAABB(WorldBoneTransform);
-
 								auto SanitizeScaledBounds = [](FBox& InBounds)
 								{
 									if (InBounds.Min.X > InBounds.Max.X)
@@ -866,18 +857,16 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 								};
 
 								SanitizeScaledBounds(BodySetupLocalBounds);
-								SanitizeScaledBounds(BodySetupWorldBounds);
 
 								OutLocalBounds += BodySetupLocalBounds;
-								OutWorldBounds += BodySetupWorldBounds;
 							}
 						};
 
-						auto SanitizeZeroBounds = [&InLocalToWorld](FBox& InBox)
+						auto SanitizeZeroBounds = [](FBox& InBox)
 						{
 							if(!InBox.IsValid)
 							{
-								InBox = FBox(InLocalToWorld.GetLocation(), InLocalToWorld.GetLocation());
+								InBox = FBox(FVector::ZeroVector, FVector::ZeroVector);
 							}
 
 							const float MinBoundSize = 1.f;
@@ -891,19 +880,16 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 						};
 
 						SanitizeZeroBounds(OutLocalBounds);
-						SanitizeZeroBounds(OutWorldBounds);
 					};
 
-					CalcBoundsFromPhysicsAsset(PhysicsAsset, InComponentTransforms, InLocalToWorld, WorldBox, LocalBox);
+					CalcBoundsFromPhysicsAsset(PhysicsAsset, InComponentTransforms, LocalBox);
 					OutLocalBounds = FBoxSphereBounds(LocalBox);
-					OutWorldBounds = FBoxSphereBounds(WorldBox);
 				}
 				// Fallback is to use the one from the skeletal mesh.
 				// Usually pretty bad in terms of accuracy of where the SkelMesh Bounds are located (i.e. usually bigger than it needs to be)
 				else
 				{
 					OutLocalBounds = SkeletalMesh->GetBounds();
-					OutWorldBounds = OutLocalBounds.TransformBy(InLocalToWorld);
 				}
 			};
 
@@ -911,7 +897,7 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 			CachedComponentSpacePose.Reset(ComponentSpacePose.Num());
 			CachedComponentSpacePose.Append(ComponentSpacePose.GetData(), ComponentSpacePose.Num());
 
-			CalcMeshBound(ComponentSpacePose, GetTransform(), WorldBounds, LocalBounds);
+			CalcMeshBound(ComponentSpacePose, LocalBounds);
 
 			FSkinnedMeshSceneProxyDynamicData DynamicData;
 			DynamicData.Name = GetMeshComponent()->GetFName();
@@ -1009,7 +995,6 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 			);
 
 			LocalBounds = GetSkinnedAsset()->GetBounds();
-			WorldBounds = LocalBounds.TransformBy(GetTransform());
 		}
 	}
 }

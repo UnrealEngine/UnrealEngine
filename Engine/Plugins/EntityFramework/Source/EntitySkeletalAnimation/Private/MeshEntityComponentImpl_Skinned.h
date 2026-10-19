@@ -182,8 +182,6 @@ struct FMeshEntityComponentImpl_Skinned : public FMeshEntityComponentImpl, publi
 
 	TArray<FTransform> CachedComponentSpacePose;
 
-	FBoxSphereBounds WorldBounds = FBoxSphereBounds(ForceInit);
-
 	/** Accumulated set of hidden material slot names (for hideable interface). */
 	TSet<FName> HiddenMaterialSlotNames;
 
