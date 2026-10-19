@@ -2,6 +2,7 @@
 
 #include "uLang/Semantics/SemanticTypes.h"
 
+#include "HAL/IConsoleManager.h"
 #include "Templates/Tuple.h"
 #include "uLang/Common/Algo/AllOf.h"
 #include "uLang/Common/Algo/AnyOf.h"
@@ -23,6 +24,12 @@
 #include "uLang/Semantics/TypeAlias.h"
 #include "uLang/Semantics/TypeVariable.h"
 #include "uLang/Semantics/UnknownType.h"
+
+static TAutoConsoleVariable<int32> CVarVerseMaxConstrainDepth(
+    TEXT("Verse.MaxConstrainDepth"),
+    512,
+    TEXT("Maximum recursion depth of `Constrain`.  0 means unbounded."),
+    ECVF_Default);
 
 namespace uLang
 {
@@ -789,6 +796,12 @@ const CTypeBase* SemanticTypeUtils::Substitute(const CTypeBase& Type, ETypePolar
         const CFlowType* InstSuperFlowType = InstSuperType->AsFlowType();
         if (!InstSuperFlowType)
         {
+            // The substituted type may itself already be castable, e.g. a
+            // type variable whose instantiated type is `castable_subtype(x)`.
+            if (InstSuperType->GetNormalType().IsA<CCastableType>())
+            {
+                return InstSuperType;
+            }
             return &Program.GetOrCreateCastableType(*InstSuperType);
         }
         if (InstSuperFlowType->GetChild()->GetNormalType().IsA<CCastableType>())
@@ -811,6 +824,12 @@ const CTypeBase* SemanticTypeUtils::Substitute(const CTypeBase& Type, ETypePolar
         const CFlowType* InstSuperFlowType = InstSuperType->AsFlowType();
         if (!InstSuperFlowType)
         {
+            // The substituted type may itself already be concrete, e.g. a
+            // type variable whose instantiated type is `concrete_subtype(x)`.
+            if (InstSuperType->GetNormalType().IsA<CConcreteType>())
+            {
+                return InstSuperType;
+            }
             return &Program.GetOrCreateConcreteType(*InstSuperType);
         }
         if (InstSuperFlowType->GetChild()->GetNormalType().IsA<CConcreteType>())
@@ -822,10 +841,17 @@ const CTypeBase* SemanticTypeUtils::Substitute(const CTypeBase& Type, ETypePolar
         return &Result;
     }
     case ETypeKind::Class:
-        return &Program.CreateInstantiatedClass(
-            NormalType.AsChecked<CClass>(),
-            Polarity,
-            InstTypeVariables);
+    {
+        const CClass& Class = NormalType.AsChecked<CClass>();
+        if (Class.GetParentScope()->GetKind() != CScope::EKind::Function)
+        {
+            // Only function-scoped classes can be instantiated (see
+            // `InstantiatePositiveClass`).  Return the class itself rather
+            // than a `CInstantiatedClass` that would normalize to it anyway.
+            return &Class;
+        }
+        return &Program.CreateInstantiatedClass(Class, Polarity, InstTypeVariables);
+    }
     case ETypeKind::Tuple:
     {
         const CTupleType& TupleType = NormalType.AsChecked<CTupleType>();
@@ -1057,13 +1083,13 @@ const CFunctionType* SemanticTypeUtils::Instantiate(const CFunctionType* Functio
     return Instantiate(FunctionType, UploadedAtFnVersion, InstTypeVariables);
 }
 
-TArray<SInstantiatedTypeVariable> SemanticTypeUtils::AsInstantiatedTypeVariables(const TArray<STypeVariableSubstitution>& Subst)
+TArray<SInstantiatedTypeVariable> SemanticTypeUtils::AsInstantiatedTypeVariables(const TArray<STypeVariableSubstitution>& Substitutions)
 {
     TArray<SInstantiatedTypeVariable> Result;
-    Result.Reserve(Subst.Num());
-    for (auto [TypeVariable, NegativeType, PositiveType] : Subst)
+    Result.Reserve(Substitutions.Num());
+    for (const STypeVariableSubstitution& Substitution : Substitutions)
     {
-        Result.Emplace(NegativeType, PositiveType);
+        Result.Emplace(Substitution._NegativeType, Substitution._PositiveType);
     }
     return Result;
 }
@@ -2697,41 +2723,35 @@ namespace {
         return true;
     }
 
-    void RemoveAdmissableFlowEdges(const CFlowType& FlowType, ETypePolarity Polarity, const uint32_t UploadedAtFnVersion)
-    {
-        const CTypeBase* Child = FlowType.GetChild();
-        TSet<const CFlowType*>& NegativeFlowTypes = FlowType.FlowEdges();
-        TArrayG<const CFlowType*, TInlineElementAllocator<16>> ToRemove;
-        TArrayG<SAdmissableTypes, TInlineElementAllocator<16>> Visited;
-        for (const CFlowType* NegativeFlowType : NegativeFlowTypes)
-        {
-            const CTypeBase* NegativeChild = NegativeFlowType->GetChild();
-            Visited.Reset();
-            bool bAdmissable;
-            switch (Polarity)
-            {
-            case ETypePolarity::Negative:
-                bAdmissable = Admissable(*Child, *NegativeChild, UploadedAtFnVersion, Visited);
-                break;
-            case ETypePolarity::Positive:
-                bAdmissable = Admissable(*NegativeChild, *Child, UploadedAtFnVersion, Visited);
-                break;
-            default:
-                ULANG_UNREACHABLE();
-            }
-            if (bAdmissable)
-            {
-                ToRemove.Add(NegativeFlowType);
-            }
-        }
-        for (const CFlowType* NegativeFlowType : ToRemove)
-        {
-            NegativeFlowType->FlowEdges().Remove(&FlowType);
-            NegativeFlowTypes.Remove(NegativeFlowType);
-        }
-    }
-
     using SConstrainedTypes = TPair<const CTypeBase*, const CTypeBase*>;
+
+    struct SConstrainState
+    {
+        TArrayG<SConstrainedTypes, TInlineElementAllocator<16>> _Visited;
+        int32_t _Depth = 0;
+    };
+
+    struct SConstrainDepthScope
+    {
+        explicit SConstrainDepthScope(SConstrainState& State)
+            : _State(State)
+        {
+            ++_State._Depth;
+        }
+
+        ~SConstrainDepthScope()
+        {
+            --_State._Depth;
+        }
+
+        SConstrainDepthScope(const SConstrainDepthScope&) = delete;
+        SConstrainDepthScope(SConstrainDepthScope&&) = delete;
+        SConstrainDepthScope& operator=(const SConstrainDepthScope&) = delete;
+        SConstrainDepthScope& operator=(SConstrainDepthScope&&) = delete;
+
+    private:
+        SConstrainState& _State;
+    };
 
     /// Require `Type1` to be a subtype of `Type2`
     /// Runs in O(n^2) relative to the number of flow types, due to RemoveAdmissableFlowEdges.
@@ -2742,7 +2762,7 @@ namespace {
         const CTypeBase* Type2,
         UnaryFunction,
         const uint32_t UploadedAtFnVersion,
-        TArrayG<SConstrainedTypes, TInlineElementAllocator<16>>& Visited);
+        SConstrainState& State);
 
     template <typename UnaryFunction>
     bool ConstrainImpl(
@@ -2750,25 +2770,30 @@ namespace {
         const CTypeBase& Type2,
         UnaryFunction Transform,
         const uint32_t UploadedAtFnVersion,
-        TArrayG<SConstrainedTypes, TInlineElementAllocator<16>>& Visited)
+        SConstrainState& State)
     {
-        if (Contains(Visited, SConstrainedTypes{ &Type1, &Type2 }))
+        if (Contains(State._Visited, SConstrainedTypes{ &Type1, &Type2 }))
         {
             return true;
         }
-        Visited.Add({&Type1, &Type2});
+        State._Visited.Add({&Type1, &Type2});
+        if (const int32_t MaxDepth = CVarVerseMaxConstrainDepth.GetValueOnAnyThread(); MaxDepth > 0 && State._Depth >= MaxDepth)
+        {
+            return false;
+        }
+        SConstrainDepthScope DepthScope{State};
         if (const CFlowType* FlowType1 = Type1.AsFlowType())
         {
             ULANG_ASSERTF(FlowType1->Polarity() == ETypePolarity::Positive, "`Type1` must be positive");
             if (const CFlowType* FlowType2 = Type2.AsFlowType())
             {
                 ULANG_ASSERTF(FlowType2->Polarity() == ETypePolarity::Negative, "`Type2` must be negative");
-                if (!ConstrainImpl(FlowType1->GetChild(), FlowType2->GetChild(), Transform, UploadedAtFnVersion, Visited))
+                if (!ConstrainImpl(FlowType1->GetChild(), FlowType2->GetChild(), Transform, UploadedAtFnVersion, State))
                 {
                     return false;
                 }
-                RemoveAdmissableFlowEdges(*FlowType1, ETypePolarity::Positive, UploadedAtFnVersion);
-                RemoveAdmissableFlowEdges(*FlowType2, ETypePolarity::Negative, UploadedAtFnVersion);
+                SemanticTypeUtils::RemoveAdmissableFlowEdges(*FlowType1, ETypePolarity::Positive, UploadedAtFnVersion);
+                SemanticTypeUtils::RemoveAdmissableFlowEdges(*FlowType2, ETypePolarity::Negative, UploadedAtFnVersion);
                 for (const CFlowType* NegativeFlowType1 : FlowType1->FlowEdges())
                 {
                     MergeNegative(*NegativeFlowType1, *FlowType2, Transform, UploadedAtFnVersion);
@@ -2779,11 +2804,11 @@ namespace {
                 }
                 return true;
             }
-            if (!ConstrainImpl(FlowType1->GetChild(), &Type2, Transform, UploadedAtFnVersion, Visited))
+            if (!ConstrainImpl(FlowType1->GetChild(), &Type2, Transform, UploadedAtFnVersion, State))
             {
                 return false;
             }
-            RemoveAdmissableFlowEdges(*FlowType1, ETypePolarity::Positive, UploadedAtFnVersion);
+            SemanticTypeUtils::RemoveAdmissableFlowEdges(*FlowType1, ETypePolarity::Positive, UploadedAtFnVersion);
             for (const CFlowType* NegativeFlowType1 : FlowType1->FlowEdges())
             {
                 MergeNegativeChild(*NegativeFlowType1, &Type2, Transform, UploadedAtFnVersion);
@@ -2793,11 +2818,11 @@ namespace {
         else if (const CFlowType* FlowType2 = Type2.AsFlowType())
         {
             ULANG_ASSERTF(FlowType2->Polarity() == ETypePolarity::Negative, "`Type2` must be negative");
-            if (!ConstrainImpl(&Type1, FlowType2->GetChild(), Transform, UploadedAtFnVersion, Visited))
+            if (!ConstrainImpl(&Type1, FlowType2->GetChild(), Transform, UploadedAtFnVersion, State))
             {
                 return false;
             }
-            RemoveAdmissableFlowEdges(*FlowType2, ETypePolarity::Negative, UploadedAtFnVersion);
+            SemanticTypeUtils::RemoveAdmissableFlowEdges(*FlowType2, ETypePolarity::Negative, UploadedAtFnVersion);
             for (const CFlowType* PositiveFlowType2 : FlowType2->FlowEdges())
             {
                 MergePositiveChild(*PositiveFlowType2, &Type1, Transform, UploadedAtFnVersion);
@@ -2811,7 +2836,7 @@ namespace {
             NormalType2, ETypePolarity::Negative, nullptr,
             UploadedAtFnVersion,
             [&](const CTypeBase* ElementType1, auto, auto, const CTypeBase* ElementType2, auto, auto) {
-                return ConstrainImpl(ElementType1, ElementType2, Transform, UploadedAtFnVersion, Visited);
+                return ConstrainImpl(ElementType1, ElementType2, Transform, UploadedAtFnVersion, State);
             });
     }
 
@@ -2821,32 +2846,32 @@ namespace {
         const CTypeBase* Type2,
         UnaryFunction Transform,
         const uint32_t UploadedAtFnVersion,
-        TArrayG<SConstrainedTypes, TInlineElementAllocator<16>>& Visited)
+        SConstrainState& State)
     {
         ULANG_ASSERTF(Type1, "Expected non-`nullptr` `Type1`");
         ULANG_ASSERTF(Type2, "Expected non-`nullptr` `Type2`");
-        return ConstrainImpl(*Type1, *Type2, Transform, UploadedAtFnVersion, Visited);
+        return ConstrainImpl(*Type1, *Type2, Transform, UploadedAtFnVersion, State);
     }
 
     bool Constrain(
         const CTypeBase* Type1,
         const CTypeBase* Type2,
         const uint32_t UploadedAtFnVersion,
-        TArrayG<SConstrainedTypes, TInlineElementAllocator<16>>& Visited)
+        SConstrainState& State)
     {
         return ConstrainImpl(
             Type1,
             Type2,
             Identity,
             UploadedAtFnVersion,
-            Visited);
+            State);
     }
 
     bool ConstrainCanonicalized(
         const CTypeBase* Type1,
         const CTypeBase* Type2,
         const uint32_t UploadedAtFnVersion,
-        TArrayG<SConstrainedTypes, TInlineElementAllocator<16>>& Visited)
+        SConstrainState& State)
     {
         return ConstrainImpl(
             Type1,
@@ -2888,7 +2913,7 @@ namespace {
                 return NormalType;
             },
             UploadedAtFnVersion,
-            Visited);
+            State);
     }
 
     using SSubsumedTypes = TPair<const CTypeBase*, const CTypeBase*>;
@@ -3036,14 +3061,14 @@ namespace {
 
 bool SemanticTypeUtils::Constrain(const CTypeBase* Type1, const CTypeBase* Type2, const uint32_t UploadedAtFnVersion)
 {
-    TArrayG<SConstrainedTypes, TInlineElementAllocator<16>> Visited;
-    return uLang::Constrain(Type1, Type2, UploadedAtFnVersion, Visited);
+    SConstrainState State;
+    return uLang::Constrain(Type1, Type2, UploadedAtFnVersion, State);
 }
 
 bool SemanticTypeUtils::ConstrainCanonicalized(const CTypeBase* Type1, const CTypeBase* Type2, const uint32_t UploadedAtFnVersion)
 {
-    TArrayG<SConstrainedTypes, TInlineElementAllocator<16>> Visited;
-    return uLang::ConstrainCanonicalized(Type1, Type2, UploadedAtFnVersion, Visited);
+    SConstrainState State;
+    return uLang::ConstrainCanonicalized(Type1, Type2, UploadedAtFnVersion, State);
 }
 
 bool SemanticTypeUtils::IsSubtype(const CTypeBase* Type1, const CTypeBase* Type2, const uint32_t UploadedAtFnVersion)
@@ -3062,12 +3087,56 @@ bool SemanticTypeUtils::Matches(const CTypeBase* Type1, const CTypeBase* Type2, 
     return uLang::Matches(Type1, Type2, UploadedAtFnVersion, Visited);
 }
 
+void SemanticTypeUtils::RemoveAdmissableFlowEdges(const CTypeBase& Type, ETypePolarity Polarity, const uint32_t UploadedAtFnVersion)
+{
+    const CFlowType* FlowType = Type.AsFlowType();
+    if (!FlowType)
+    {
+        return;
+    }
+    RemoveAdmissableFlowEdges(*FlowType, Polarity, UploadedAtFnVersion);
+}
+
+void SemanticTypeUtils::RemoveAdmissableFlowEdges(const CFlowType& FlowType, ETypePolarity Polarity, const uint32_t UploadedAtFnVersion)
+{
+    const CTypeBase* Child = FlowType.GetChild();
+    TSet<const CFlowType*>& NegativeFlowTypes = FlowType.FlowEdges();
+    TArrayG<const CFlowType*, TInlineElementAllocator<16>> AdmissableFlowEdges;
+    TArrayG<SAdmissableTypes, TInlineElementAllocator<16>> Visited;
+    for (const CFlowType* NegativeFlowType : NegativeFlowTypes)
+    {
+        const CTypeBase* NegativeChild = NegativeFlowType->GetChild();
+        Visited.Reset();
+        bool bAdmissable;
+        switch (Polarity)
+        {
+        case ETypePolarity::Negative:
+            bAdmissable = Admissable(*Child, *NegativeChild, UploadedAtFnVersion, Visited);
+            break;
+        case ETypePolarity::Positive:
+            bAdmissable = Admissable(*NegativeChild, *Child, UploadedAtFnVersion, Visited);
+            break;
+        default:
+            ULANG_UNREACHABLE();
+        }
+        if (bAdmissable)
+        {
+            AdmissableFlowEdges.Add(NegativeFlowType);
+        }
+    }
+    for (const CFlowType* NegativeFlowType : AdmissableFlowEdges)
+    {
+        NegativeFlowType->FlowEdges().Remove(&FlowType);
+        NegativeFlowTypes.Remove(NegativeFlowType);
+    }
+}
+
 namespace {
 const CTypeBase* SkipIdentityFlowType(const CTypeBase&, ETypePolarity, const uint32_t UploadedAtFnVersion);
 
 const CTypeBase* SkipIdentityFlowTypeImpl(const CFlowType& FlowType, ETypePolarity Polarity, const uint32_t UploadedAtFnVersion)
 {
-    RemoveAdmissableFlowEdges(FlowType, Polarity, UploadedAtFnVersion);
+    SemanticTypeUtils::RemoveAdmissableFlowEdges(FlowType, Polarity, UploadedAtFnVersion);
     if (FlowType.FlowEdges().IsEmpty())
     {
         if (const CTypeBase* NewChild = SkipIdentityFlowType(*FlowType.GetChild(), Polarity, UploadedAtFnVersion))
