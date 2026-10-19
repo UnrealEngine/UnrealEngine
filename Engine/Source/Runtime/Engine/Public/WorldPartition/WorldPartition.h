@@ -393,6 +393,9 @@ public:
 
 	ENGINE_API void CheckForErrors(IStreamingGenerationErrorHandler* ErrorHandler) const;
 
+	/** Returns whether CheckForErrors can check the actors, which needs the initialized World Partition of a world that isn't a game world. */
+	ENGINE_API bool CanCheckForErrors(FText& OutReason) const;
+
 	/* Struct of optional parameters passed to check for errors function. */
 	struct FCheckForErrorsParams
 	{

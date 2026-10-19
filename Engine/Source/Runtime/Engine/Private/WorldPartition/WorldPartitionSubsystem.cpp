@@ -40,12 +40,16 @@
 #include "Algo/Transform.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "Components/StaticMeshComponent.h"
+#include "CoreGlobals.h"
+#include "HAL/FileManager.h"
 #include "Materials/MaterialInterface.h"
 #include "MaterialShared.h"
+#include "Misc/PackagePath.h"
 #include "Misc/ScopedSlowTask.h"
 #include "UObject/StrongObjectPtr.h"
 #include "WorldPartition/ActorDescContainerInstanceCollection.h"
 #include "WorldPartition/IWorldPartitionEditorModule.h"
+#include "WorldPartition/ErrorHandling/WorldPartitionStreamingGenerationCheckMessageErrorHandler.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
@@ -1104,6 +1108,72 @@ bool UWorldPartitionSubsystem::BuildMiniMap(UWorld* World)
 				Reason = LOCTEXT("MiniMapBuildFailedNoReason", "The minimap build didn't complete. See log for details.");
 			}
 		}
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return false;
+}
+
+TArray<FWorldPartitionCheckMessage> UWorldPartitionSubsystem::CheckForErrors() const
+{
+	FText Reason;
+	const UWorldPartition* WorldPartition = GetWorldPartitionWithReason(Reason);
+	if (WorldPartition && WorldPartition->CanCheckForErrors(Reason))
+	{
+		FStreamingGenerationCheckMessageErrorHandler ErrorHandler;
+		WorldPartition->CheckForErrors(&ErrorHandler);
+		TArray<FWorldPartitionCheckMessage> Messages = ErrorHandler.ExtractMessages();
+		Messages.Append(IWorldPartitionEditorModule::Get().GetErrors(GetWorld()));
+		return Messages;
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return TArray<FWorldPartitionCheckMessage>();
+}
+
+bool UWorldPartitionSubsystem::RepairErrors()
+{
+	FText Reason;
+	const UWorldPartition* WorldPartition = GetWorldPartitionWithReason(Reason);
+	if (WorldPartition && WorldPartition->CanChangeSetup(Reason))
+	{
+		IWorldPartitionEditorModule& WorldPartitionEditorModule = IWorldPartitionEditorModule::Get();
+
+		// The repair forgets every invalid actor file, even one it fails to delete, so check their files instead
+		TArray<FName> InvalidActorPackages;
+		for (const FWorldPartitionCheckMessage& Error : WorldPartitionEditorModule.GetErrors(GetWorld()))
+		{
+			if (Error.ErrorType == EWorldPartitionCheckErrorType::InvalidActorFile)
+			{
+				InvalidActorPackages.Add(Error.ActorPackage);
+			}
+		}
+
+		{
+			// Saves without the checkout dialog, which an unattended editor cancels, skipping the save
+			TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+			WorldPartitionEditorModule.RepairErrors(GetWorld());
+		}
+
+		// The repair doesn't report failures, such as a package that couldn't be saved or deleted
+		TArray<FString> RemainingErrorMessages;
+		Algo::Transform(WorldPartitionEditorModule.GetErrors(GetWorld()), RemainingErrorMessages, &FWorldPartitionCheckMessage::Message);
+		for (FName InvalidActorPackage : InvalidActorPackages)
+		{
+			// The asset registry can still list a deleted file, so look at the file the repair deletes
+			FPackagePath InvalidActorPackagePath;
+			if (FPackagePath::TryFromPackageName(InvalidActorPackage, InvalidActorPackagePath) && IFileManager::Get().FileExists(*InvalidActorPackagePath.GetLocalFullPath()))
+			{
+				RemainingErrorMessages.Add(FText::Format(LOCTEXT("RepairErrorsInvalidActorFileRemains", "Invalid actor file '{0}' wasn't deleted."), FText::FromName(InvalidActorPackage)).ToString());
+			}
+		}
+
+		if (RemainingErrorMessages.IsEmpty())
+		{
+			return true;
+		}
+
+		Reason = FText::Format(LOCTEXT("RepairErrorsIncomplete", "Some errors of world '{0}' couldn't be repaired, see log for details: {1}"), FText::FromString(GetWorld()->GetName()), FText::FromString(FString::Join(RemainingErrorMessages, TEXT(" "))));
 	}
 
 	FWorldPartitionHelpers::ReportScriptError(Reason);

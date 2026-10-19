@@ -98,6 +98,7 @@ public:
 
 	virtual bool HasErrors(UWorld* World) const override;
 	virtual FText GetErrorsText(UWorld* World) const override;
+	virtual TArray<FWorldPartitionCheckMessage> GetErrors(UWorld* World) const override;
 	virtual void RepairErrors(UWorld* World) override;
 
 	/**

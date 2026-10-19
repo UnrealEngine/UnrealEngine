@@ -2,6 +2,7 @@
 #include "WorldPartitionEditorModule.h"
 
 #include "WorldPartition/WorldPartition.h"
+#include "WorldPartition/ErrorHandling/WorldPartitionCheckMessage.h"
 #include "WorldPartition/WorldPartitionHLODsBuilder.h"
 #include "WorldPartition/WorldPartitionMiniMapBuilder.h"
 #include "WorldPartition/WorldPartitionLandscapeSplineMeshesBuilder.h"
@@ -1270,6 +1271,21 @@ static bool ShouldRepairInvalidActors(const UWorldPartition* WorldPartition)
 	return bHasInvalidActors;
 }
 
+static FText GetRepairExternalActorsText()
+{
+	return LOCTEXT("WorldIsNotUsingExternalActors", "This partitioned world is not using external actors, so new actors are saved inside the level file and any edit checks out the whole level. Click the Repair button to move them into their own files.");
+}
+
+static FText GetRepairWorldDataLayersText()
+{
+	return LOCTEXT("WorldDataLayersNotSaved", "The world's data layers have not been saved. Click the Repair button to save them.");
+}
+
+static FText GetRepairInvalidActorsText()
+{
+	return LOCTEXT("WorldHasInvalidActorFiles", "The world contains invalid actor files. Click the Repair button to repair them.");
+}
+
 bool FWorldPartitionEditorModule::HasErrors(UWorld* World) const
 {
 	if (UWorldPartition* const WorldPartition = World ? World->GetWorldPartition() : nullptr)
@@ -1288,21 +1304,60 @@ FText FWorldPartitionEditorModule::GetErrorsText(UWorld* World) const
 	{
 		if (ShouldRepairExternalActors(World))
 		{
-			Errors.Add(LOCTEXT("WorldIsNotUsingExternalActors", "This partitioned world is not using external actors, so new actors are saved inside the level file and any edit checks out the whole level. Click the Repair button to move them into their own files."));
+			Errors.Add(GetRepairExternalActorsText());
 		}
 
 		if (ShouldRepairWorldDataLayers(World))
 		{
-			Errors.Add(LOCTEXT("WorldDataLayersNotSaved", "The world's data layers have not been saved. Click the Repair button to save them."));
+			Errors.Add(GetRepairWorldDataLayersText());
 		}
 
 		if (ShouldRepairInvalidActors(WorldPartition))
 		{
-			Errors.Add(LOCTEXT("WorldHasInvalidActorFiles", "The world contains invalid actor files. Click the Repair button to repair them."));
+			Errors.Add(GetRepairInvalidActorsText());
 		}
 	}
 
 	return FText::Join(FText::FromString(TEXT("\n")), Errors);
+}
+
+TArray<FWorldPartitionCheckMessage> FWorldPartitionEditorModule::GetErrors(UWorld* World) const
+{
+	TArray<FWorldPartitionCheckMessage> Errors;
+
+	if (UWorldPartition* const WorldPartition = World ? World->GetWorldPartition() : nullptr)
+	{
+		auto AddError = [&Errors](EWorldPartitionCheckErrorType ErrorType, const FText& Text) -> FWorldPartitionCheckMessage&
+		{
+			FWorldPartitionCheckMessage& Error = Errors.AddDefaulted_GetRef();
+			Error.ErrorType = ErrorType;
+			Error.Severity = EWorldPartitionCheckSeverity::Error;
+			Error.Message = Text.ToString();
+			return Error;
+		};
+
+		if (ShouldRepairExternalActors(World))
+		{
+			AddError(EWorldPartitionCheckErrorType::NotUsingExternalActors, GetRepairExternalActorsText());
+		}
+
+		if (ShouldRepairWorldDataLayers(World))
+		{
+			AddError(EWorldPartitionCheckErrorType::WorldDataLayersNotSaved, GetRepairWorldDataLayersText());
+		}
+
+		WorldPartition->ForEachActorDescContainerInstance([&AddError](UActorDescContainerInstance* ActorDescContainerInstance)
+		{
+			for (const FAssetData& InvalidActor : ActorDescContainerInstance->GetContainer()->GetInvalidActors())
+			{
+				FWorldPartitionCheckMessage& Error = AddError(EWorldPartitionCheckErrorType::InvalidActorFile, GetRepairInvalidActorsText());
+				Error.ActorPath = InvalidActor.GetSoftObjectPath();
+				Error.ActorPackage = InvalidActor.PackageName;
+			}
+		});
+	}
+
+	return Errors;
 }
 
 void FWorldPartitionEditorModule::RepairErrors(UWorld* World)

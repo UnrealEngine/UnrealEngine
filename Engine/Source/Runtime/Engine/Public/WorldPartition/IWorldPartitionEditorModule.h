@@ -6,6 +6,7 @@
 #include "Templates/SubclassOf.h"
 
 class UWorldPartitionBuilder;
+struct FWorldPartitionCheckMessage;
 
 /**
  * The module holding all of the UI related pieces for WorldPartition
@@ -83,6 +84,9 @@ public:
 
 	/** Returns a description of the errors detected in the world, or empty text if it has none. */
 	virtual FText GetErrorsText(UWorld* World) const = 0;
+
+	/** Returns the errors detected in the world with the text GetErrorsText gives them, with one message per invalid actor file, until RepairErrors forgets them. */
+	virtual TArray<FWorldPartitionCheckMessage> GetErrors(UWorld* World) const = 0;
 
 	/** Repairs detected errors in the partitioned world. */
 	virtual void RepairErrors(UWorld* World) = 0;
