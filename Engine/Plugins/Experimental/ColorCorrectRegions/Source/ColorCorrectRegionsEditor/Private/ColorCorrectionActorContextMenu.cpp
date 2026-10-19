@@ -2,6 +2,7 @@
 
 #include "ColorCorrectionActorContextMenu.h"
 #include "IActorPickerMode.h"
+#include "ActorPickingMode.h"
 #include "ActorTreeItem.h"
 #include "ColorCorrectRegion.h"
 #include "ColorCorrectWindow.h"
@@ -36,23 +37,6 @@ namespace
 	{
 		Window,
 		Region
-	};
-
-	class FCCActorPickingMode : public FActorMode
-	{
-	public:
-		FCCActorPickingMode(SSceneOutliner* InSceneOutliner, FOnSceneOutlinerItemPicked InOnCCActorPicked);
-		virtual ~FCCActorPickingMode() {}
-
-		/* Begin ISceneOutlinerMode Implementation */
-		virtual void OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, ESelectInfo::Type SelectionType, const FSceneOutlinerItemSelection& Selection) override;
-		virtual bool ShowViewButton() const override { return true; }
-		virtual bool ShouldShowFolders() const { return false; }
-		/* End ISceneOutlinerMode Implementation */
-	protected:
-
-		/** Callback for when CC Actor is selected. */
-		FOnSceneOutlinerItemPicked OnCCActorPicked;
 	};
 
 	// Map from actor to parent CCRs from which to remove the actor
@@ -260,7 +244,7 @@ namespace
 	{
 		FCreateSceneOutlinerMode ModeFactory = FCreateSceneOutlinerMode::CreateLambda([](SSceneOutliner* Outliner, TSharedPtr<TArray<AActor*>> SelectedActors)
 		{
-			return new FCCActorPickingMode(Outliner, FOnSceneOutlinerItemPicked::CreateStatic(OnAddPerActorCCFromCCRTreeItemSelected, SelectedActors));
+			return new FActorPickingMode(FActorModeParams(Outliner), FOnSceneOutlinerItemPicked::CreateStatic(OnAddPerActorCCFromCCRTreeItemSelected, SelectedActors));
 		}, InSelectedActors);
 
 		FSceneOutlinerInitializationOptions TargetSceneOutlinerInitOptions;
@@ -332,7 +316,7 @@ namespace
 
 		FCreateSceneOutlinerMode ModeFactory = FCreateSceneOutlinerMode::CreateLambda([](SSceneOutliner* Outliner, TSharedPtr<TArray<AActor*>> SelectedActors)
 		{
-			return new FCCActorPickingMode(Outliner, FOnSceneOutlinerItemPicked::CreateStatic(OnAddPerActorCCFromActorTreeItemSelected, SelectedActors));
+			return new FActorPickingMode(FActorModeParams(Outliner), FOnSceneOutlinerItemPicked::CreateStatic(OnAddPerActorCCFromActorTreeItemSelected, SelectedActors));
 		}, InSelectedActors);
 		
 		FSceneOutlinerInitializationOptions CCSceneOutlinerInitOptions;
@@ -531,25 +515,6 @@ void FColorCorrectionActorContextMenu::UnregisterContextMenuExtender()
 			{
 				return Delegate.GetHandle() == ContextMenuExtenderDelegateHandle;
 			});
-	}
-}
-
-FCCActorPickingMode::FCCActorPickingMode(SSceneOutliner* InSceneOutliner, FOnSceneOutlinerItemPicked InOnCCActorPicked)
-	: FActorMode(FActorModeParams(InSceneOutliner))
-	, OnCCActorPicked(InOnCCActorPicked)
-{
-}
-
-void FCCActorPickingMode::OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, ESelectInfo::Type SelectionType, const FSceneOutlinerItemSelection& Selection)
-{
-	auto SelectedItems = SceneOutliner->GetSelectedItems();
-	if (SelectedItems.Num() > 0)
-	{
-		auto FirstItem = SelectedItems[0];
-		if (FirstItem->CanInteract())
-		{
-			OnCCActorPicked.ExecuteIfBound(FirstItem.ToSharedRef());
-		}
 	}
 }
 
