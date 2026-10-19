@@ -1679,11 +1679,11 @@ void FPackageHarvester::AppendCurrentExportDependencies()
 			{
 				FHarvestedRealm& RealmData = SaveContext.GetHarvestedRealm(HarvestingRealm);
 				RealmData.GetObjectDependencies().Add(CurrentExportDependencies.CurrentExport,
-					MoveTemp(CurrentExportDependencies.ObjectReferences));
+					CurrentExportDependencies.ObjectReferences);
 				RealmData.GetNativeObjectDependencies().Add(CurrentExportDependencies.CurrentExport,
-					MoveTemp(CurrentExportDependencies.NativeObjectReferences));
+					CurrentExportDependencies.NativeObjectReferences);
 				RealmData.GetCellDependencies().Add(CurrentExportDependencies.CurrentExport,
-					MoveTemp(CurrentExportDependencies.CellReferences));
+					CurrentExportDependencies.CellReferences);
 			});
 		CurrentExportDependencies.CurrentExport = nullptr;
 	}
@@ -1693,9 +1693,9 @@ void FPackageHarvester::AppendCurrentExportDependencies()
 			{
 				FHarvestedRealm& RealmData = SaveContext.GetHarvestedRealm(HarvestingRealm);
 				RealmData.GetCellObjectDependencies().Add(CurrentExportDependencies.CurrentCellExport,
-					MoveTemp(CurrentExportDependencies.ObjectReferences));
+					CurrentExportDependencies.ObjectReferences);
 				RealmData.GetCellCellDependencies().Add(CurrentExportDependencies.CurrentCellExport,
-					MoveTemp(CurrentExportDependencies.CellReferences));
+					CurrentExportDependencies.CellReferences);
 			});
 		CurrentExportDependencies.CurrentCellExport = nullptr;
 	}
