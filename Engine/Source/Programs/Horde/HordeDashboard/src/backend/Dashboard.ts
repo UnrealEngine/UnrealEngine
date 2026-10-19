@@ -2,8 +2,9 @@
 
 import { action, makeObservable, observable } from 'mobx';
 import backend from '.';
-import { AuthMethod, DashboardPreference, DownloadFormat, GetDashboardAgentCategoryResponse, GetDashboardArtifactTypeResponse, GetDashboardConfigResponse, GetDashboardPoolCategoryResponse, GetJobTemplateSettingsResponse, GetUserResponse, UserClaim } from './Api';
+import { AuthMethod, DashboardPreference, DownloadFormat, GetDashboardAgentCategoryResponse, GetDashboardArtifactTypeResponse, GetDashboardConfigResponse, GetDashboardHolidayResponse, GetDashboardPoolCategoryResponse, GetJobTemplateSettingsResponse, GetUserResponse, UserClaim } from './Api';
 import { getSiteConfig } from './Config';
+import { activeHolidayFor, isHolidayEventsEnabled } from '../base/utilities/holidayUtils';
 
 export enum StatusColor {
     Success,
@@ -422,6 +423,24 @@ export class Dashboard {
 
     get leftAlignLog(): boolean {
         return this.preferences.get(DashboardPreference.LeftAlignLog) === 'true';
+    }
+
+    get holidays(): GetDashboardHolidayResponse[] {
+        return this.config?.holidays ?? [];
+    }
+
+    get showHolidayEvents(): boolean {
+        return isHolidayEventsEnabled(this.getPreference(DashboardPreference.ShowHolidayEvents));
+    }
+
+    setShowHolidayEvents(value: boolean | undefined): void {
+        this.setPreference(DashboardPreference.ShowHolidayEvents, value ? "true" : "false");
+        // The preference lives in a plain Map, so observers (TopNav, Breadcrumbs, HolidayNotice) re-render off the counter.
+        this.setUpdated();
+    }
+
+    getActiveHoliday(search: string): GetDashboardHolidayResponse | undefined {
+        return activeHolidayFor(this.holidays, search, this.getPreference(DashboardPreference.ShowHolidayEvents), new Date());
     }
 
     setShowPreflights(value: boolean | undefined) {

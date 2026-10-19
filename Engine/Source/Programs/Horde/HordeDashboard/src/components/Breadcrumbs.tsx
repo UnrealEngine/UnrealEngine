@@ -3,13 +3,14 @@
 import { divProperties, mergeStyleSets, MessageBar, MessageBarType, Separator, Spinner, SpinnerSize, Stack, Text } from '@fluentui/react';
 import { observer } from 'mobx-react-lite';
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import dashboard from '../backend/Dashboard';
 import { Markdown } from "../base/components/Markdown";
 import notices from '../backend/Notices';
 import { getHordeTheme } from '../styles/theme';
 import { getHordeStyling } from '../styles/Styles';
 import { ErrorBar } from './error/ErrorBar';
+import { HolidayBandImage, HolidayNotice, holidayBandStyles } from './HolidayHeader';
 
 export type BreadcrumbItem = {
    text: string;
@@ -50,11 +51,14 @@ const getStyles = () => {
 export const Breadcrumbs: React.FC<{ items: BreadcrumbItem[], title?: string, suppressHome?: boolean, spinner?: boolean }> = observer((({ items: itemsIn, title, suppressHome, spinner }) => {
 
    const [, setHideAlert] = useState(false);
+   const location = useLocation();
+   const holiday = dashboard.getActiveHoliday(location.search);
 
    const hordeTheme = getHordeTheme();
    const classes = getStyles();
 
    if (notices.updated) { }
+   if (dashboard.updated) { }
 
    // hack fix to stop the entire stack item acting as a link
    function onLinkClick(ev: any, toLink: string | undefined) {
@@ -104,8 +108,8 @@ export const Breadcrumbs: React.FC<{ items: BreadcrumbItem[], title?: string, su
       <Separator styles={{ root: { fontSize: 0, padding: 0 } }} />
       <Stack>
          <Stack styles={{ root: { userInput: 'all' } }}>
-            <Stack tokens={{ childrenGap: 4 }} styles={{ root: { height: 88, padding: 0, paddingLeft: 0, paddingBottom: 8, paddingTop: 8, backgroundColor: hordeTheme.horde.breadCrumbsBackground, userSelect: 'text' } }}>
-               <Stack tokens={{ childrenGap: 0 }} disableShrink={true} styles={{ root: { margin: "auto", width: "1440px"} }}>
+            <Stack tokens={{ childrenGap: 4 }} styles={{ root: { height: 88, padding: 0, paddingLeft: 0, paddingBottom: 8, paddingTop: 8, backgroundColor: hordeTheme.horde.breadCrumbsBackground, userSelect: 'text', ...(holiday ? holidayBandStyles.band : {}) } }}>
+               <Stack tokens={{ childrenGap: 0 }} disableShrink={true} styles={{ root: { margin: "auto", width: "1440px", ...(holiday ? holidayBandStyles.column : {}) } }}>
                   <Stack horizontal tokens={{ childrenGap: 8, padding: 0 }}>{topElements}</Stack>
                   {
                      <Stack horizontal tokens={{ childrenGap: 18 }}>
@@ -114,6 +118,11 @@ export const Breadcrumbs: React.FC<{ items: BreadcrumbItem[], title?: string, su
                      </Stack>
                   }
                </Stack>
+               {/* Absolutely positioned layers follow the column so it stays the first child, which the gap margin skips. */}
+               <HolidayBandImage key={holiday?.id} holiday={holiday} />
+               {!!holiday && <div style={holidayBandStyles.noticeWrapper}>
+                  <HolidayNotice holiday={holiday} />
+               </div>}
             </Stack>
          </Stack>
          {!alert && !!dashboard.preview && <Stack horizontalAlign="center" disableShrink={true} style={{ position: "absolute", width: "100%", pointerEvents: "none" }} >

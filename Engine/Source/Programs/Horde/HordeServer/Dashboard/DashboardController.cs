@@ -164,6 +164,11 @@ namespace HordeServer.Dashboard
 
 			dashboardConfigResponse.ConfigVersion = _globalConfig.Value.Version;
 
+			foreach (DashboardHolidayConfig holiday in _globalConfig.Value.Dashboard.Holidays)
+			{
+				dashboardConfigResponse.Holidays.Add(CreateHolidayResponse(holiday));
+			}
+
 			foreach (IPluginResponseFilter responseFilter in _responseFilters)
 			{
 				responseFilter.Apply(HttpContext, dashboardConfigResponse);
@@ -237,6 +242,19 @@ namespace HordeServer.Dashboard
 		{
 			List<IDashboardPreview> previews = await _previewCollection.FindPreviewsAsync(open, cancellationToken);
 			return previews.Select(CreatePreviewResponse).ToList();
+		}
+
+		// Image flags use the image endpoint's predicate: a resource without a path or without data is treated as absent
+		internal static GetDashboardHolidayResponse CreateHolidayResponse(DashboardHolidayConfig holiday)
+		{
+			GetDashboardHolidayResponse response = new GetDashboardHolidayResponse();
+			response.Id = holiday.Id;
+			response.Name = holiday.Name;
+			response.Start = holiday.Start;
+			response.End = holiday.End;
+			response.HasLogo = DashboardHolidayConfig.HasImageData(holiday.Logo);
+			response.HasHeaderImage = DashboardHolidayConfig.HasImageData(holiday.HeaderImage);
+			return response;
 		}
 
 		static GetDashboardPreviewResponse CreatePreviewResponse(IDashboardPreview preview)

@@ -3,7 +3,7 @@
 import { CommandBar, CommandBarButton, ContextualMenu, ContextualMenuItem, ContextualMenuItemType, DefaultButton, Dialog, DialogFooter, DialogType, IButton, IButtonProps, ICommandBarItemProps, IContextualMenuItem, IContextualMenuItemProps, IContextualMenuItemStyles, IContextualMenuStyles, Persona, PersonaSize, PrimaryButton, Stack, Text } from '@fluentui/react';
 import { observer } from 'mobx-react-lite';
 import React, { useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import backend, { useBackend } from '../backend';
 import { AuthMethod, ProjectData } from "../backend/Api";
 import dashboard from '../backend/Dashboard';
@@ -16,6 +16,7 @@ import { ArtifactQueryState, FindArtifactsModal } from './artifacts/ArtifactsSea
 import { getHordePlugins, getFilteredMounts, MountType } from 'hordePlugins';
 import { SupportModal } from './SupportModal';
 import { getAliasDisplayName, getStreamLink } from '../base/utilities/streamUtils';
+import { holidayLogoUrl, resolveLogoSrc } from '../base/utilities/holidayUtils';
 
 const getStyles = () => {
 
@@ -440,13 +441,17 @@ export const TopNav: React.FC<{ suppressServer?: boolean }> = observer(({ suppre
    const [showVersion, setShowVersion] = useState(false);
    const [showSupport, setShowSupport] = useState(false);
    const [showPreviewChanges, setShowPreviewChanges] = useState(false);
+   // The holiday logo URL that failed to load; keyed by URL so another holiday or theme retries.
+   const [failedLogoUrl, setFailedLogoUrl] = useState<string | undefined>();
    const navigate = useNavigate();
    const { projectStore } = useBackend();
 
    const divRef = useRef(null);
 
+   const location = useLocation();
    const query = new URLSearchParams(window.location.search);
    const showArtifacts = query.has("showArtifacts");
+   const holiday = dashboard.getActiveHoliday(location.search);
 
    // subscribe
    if (dashboard.updated) { }
@@ -814,6 +819,9 @@ export const TopNav: React.FC<{ suppressServer?: boolean }> = observer(({ suppre
       logoSrc = dashboard.darktheme ? "/images/horde_white.svg" : "/images/horde_black.svg";
    }
 
+   const holidayUrl = holidayLogoUrl(holiday, dashboard.darktheme);
+   logoSrc = resolveLogoSrc(holidayUrl, failedLogoUrl, logoSrc);
+
    return (
       <div style={{ backgroundColor: hordeTheme.horde.topNavBackground }}>
          {showArtifacts && <FindArtifactsModal onClose={() => {
@@ -831,7 +839,7 @@ export const TopNav: React.FC<{ suppressServer?: boolean }> = observer(({ suppre
 
                <Link to="/index"><Stack horizontal styles={{ root: { paddingLeft: 0, cursor: 'pointer' } }}>
                   <Stack styles={{ root: { paddingTop: 2, paddingRight: 6 } }}>
-                     <img style={{ width: 32 }} src={logoSrc} alt="" />
+                     <img style={{ width: 32 }} src={logoSrc} alt="" onError={holidayUrl && holidayUrl === logoSrc ? () => setFailedLogoUrl(holidayUrl) : undefined} />
                   </Stack>
                   <Stack styles={{ root: { paddingTop: 11 } }}>
                      <Text styles={{ root: { fontFamily: "Horde Raleway Bold" } }}>HORDE{dashboard.preview ? " PREVIEW" : ""}</Text>

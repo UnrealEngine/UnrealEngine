@@ -171,6 +171,8 @@ namespace HordeServer.Server
 				downtime.PostLoad();
 			}
 
+			Dashboard.PostLoad();
+
 			_aclLookup.Clear();
 			BuildAclScopeLookup(Acl, _aclLookup);
 		}

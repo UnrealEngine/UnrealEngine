@@ -435,6 +435,9 @@ const GeneralPanel: React.FC = observer(() => {
                   <Toggle label="Left Align Log View" inlineLabel={true} defaultChecked={dashboard.leftAlignLog} onChange={(ev, checked) => {
                      dashboard.setLeftAlignLog(checked ? true : false);
                   }} />
+                  <Toggle label="Show Holiday Themes" inlineLabel={true} defaultChecked={dashboard.showHolidayEvents} onChange={(ev, checked) => {
+                     dashboard.setShowHolidayEvents(checked ? true : false);
+                  }} />
                </Stack>
                <Stack style={{ paddingLeft: 8 }} tokens={{ childrenGap: 12 }}>
                   <ComboBox style={{ width: 218 }} label="Download Format" defaultSelectedKey={defaultDownloadKey} options={downloadOptions} autoComplete="off" onChange={(ev, option, index, value) => {

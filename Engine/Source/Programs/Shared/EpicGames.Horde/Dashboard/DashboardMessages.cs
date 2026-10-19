@@ -84,6 +84,47 @@ namespace EpicGames.Horde.Dashboard
 		/// The server's global config version number. Maps to the ConfigVersion enum on the server.
 		/// </summary>
 		public int? ConfigVersion { get; set; }
+
+		/// <summary>
+		/// Configured holiday events, in config order. Image bytes are served by a separate endpoint.
+		/// </summary>
+		public List<GetDashboardHolidayResponse> Holidays { get; set; } = [];
+	}
+
+	/// <summary>
+	/// Describes a holiday event shown on the dashboard
+	/// </summary>
+	public class GetDashboardHolidayResponse
+	{
+		/// <summary>
+		/// Unique identifier of the event
+		/// </summary>
+		public string Id { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Display name of the event
+		/// </summary>
+		public string Name { get; set; } = String.Empty;
+
+		/// <summary>
+		/// First day of the event, inclusive: <c>yyyy-MM-dd</c>, for a one-off event or <c>MM-dd</c> for one that recurs every year
+		/// </summary>
+		public string Start { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Last day of the event, inclusive, in the same form as <see cref="Start"/>
+		/// </summary>
+		public string End { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Whether the event has a logo image to fetch
+		/// </summary>
+		public bool HasLogo { get; set; }
+
+		/// <summary>
+		/// Whether the event has a header image to fetch
+		/// </summary>
+		public bool HasHeaderImage { get; set; }
 	}
 
 	/// <summary>

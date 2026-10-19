@@ -457,6 +457,16 @@ export type GetDashboardArtifactTypeResponse = {
 	keepDays?: number;
 }
 
+/** Holiday event metadata required by dashboard */
+export type GetDashboardHolidayResponse = {
+	id: string;
+	name: string;
+	start: string;
+	end: string;
+	hasLogo: boolean;
+	hasHeaderImage: boolean;
+}
+
 /** Setting information required by dashboard */
 export type GetDashboardConfigResponse = {
 
@@ -498,6 +508,9 @@ export type GetDashboardConfigResponse = {
 
 	/** The server's global config version number */
 	configVersion?: number;
+
+	/** Holiday events configured on the server */
+	holidays?: GetDashboardHolidayResponse[];
 }
 
 /**Parameters to register a new agent */
@@ -3684,7 +3697,8 @@ export enum DashboardPreference {
 	LeftAlignLog = "LeftAlignLog",
 	CompactViews = "CompactViews",
 	ShowPreflights = "ShowPreflights",
-	DownloadFormat = "DownloadFormat"
+	DownloadFormat = "DownloadFormat",
+	ShowHolidayEvents = "ShowHolidayEvents"
 
 }
 
