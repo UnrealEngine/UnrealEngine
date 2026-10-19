@@ -370,6 +370,27 @@ void InitQueueCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 
 RWStructuredBuffer<uint> RWReferenceErrors;
 
+float ReferenceErrorMinDistance;
+float RcpQualityScale;
+
+float CalculateReferenceError(FNaniteView NaniteView, float2 ProjectedEdgeScales, float UniformScale, float InMinCutError)
+{
+	float EdgeScale = ProjectedEdgeScales.x;
+
+	// Ortho views return a constant edge scale, so a distance clamp is meaningless there.
+	if (NaniteView.ViewToClip[3][3] < 1.0f)
+	{
+		EdgeScale = max(EdgeScale, ReferenceErrorMinDistance);
+	}
+
+	const float Error = EdgeScale / UniformScale / NaniteView.LODScale; // TODO: Doesn't take into account cluster sizes
+
+	// The floor is a world-space error. Convert it to the resource's local space like Error so it means the same thing on scaled instances.
+	// The per-resource InterlockedMin then picks the finest local error any instance needs, keeping every instance sharing the BLAS within the world-space floor.
+	const float MinError = InMinCutError * RcpQualityScale / UniformScale;
+	return max(Error, MinError);
+}
+
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void CalculateReferenceErrorCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 {
@@ -401,15 +422,13 @@ void CalculateReferenceErrorCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : 
 	float Error;
 	if (Cull.bIsVisible)
 	{
-		float2 ProjectedEdgeScales = GetProjectedEdgeScales(NaniteView, InstanceData, DynamicData, LocalBounds);
-		Error = ProjectedEdgeScales.x / UniformScale / NaniteView.LODScale; // TODO: Doesn't take into account cluster sizes
-		Error = max(Error, MinCutError);
+		const float2 ProjectedEdgeScales = GetProjectedEdgeScales(NaniteView, InstanceData, DynamicData, LocalBounds);
+		Error = CalculateReferenceError(NaniteView, ProjectedEdgeScales, UniformScale, MinCutError);
 	}
 	else
 	{
-		float2 ProjectedEdgeScales = GetProjectedEdgeScales_Offscreen(OffscreenNaniteView, InstanceData, DynamicData, LocalBounds);
-		Error = ProjectedEdgeScales.x / UniformScale / OffscreenNaniteView.LODScale; // TODO: Doesn't take into account cluster sizes
-		Error = max(Error, OffscreenMinCutError);
+		const float2 ProjectedEdgeScales = GetProjectedEdgeScales_Offscreen(OffscreenNaniteView, InstanceData, DynamicData, LocalBounds);
+		Error = CalculateReferenceError(OffscreenNaniteView, ProjectedEdgeScales, UniformScale, OffscreenMinCutError);
 	}
 
 	const uint ErrorUint = asuint(Error);

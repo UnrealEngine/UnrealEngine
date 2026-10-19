@@ -65,11 +65,12 @@ static TAutoConsoleVariable<float> CVarNaniteRayTracingLodBias(
 	TEXT("LOD bias for nanite geometry in ray tracing. 0 = full detail. >0 = reduced detail."),
 	ECVF_RenderThreadSafe);
 
+// With ReferenceInstances, this is a world-space error. Otherwise it is in mesh local space and ignores instance scale.
 static float GNaniteRayTracingMinCutError = 0.0f;
 static FAutoConsoleVariableRef CVarNaniteRayTracingMinCutError(
 	TEXT("r.RayTracing.Nanite.MinCutError"),
 	GNaniteRayTracingMinCutError,
-	TEXT("Global minimum cut error to control quality when using Nanite Ray Tracing."),
+	TEXT("Global minimum cut error to control quality in the ray tracing scene."),
 	ECVF_RenderThreadSafe
 );
 
@@ -78,19 +79,30 @@ static TAutoConsoleVariable<float> CVarNaniteRayTracingOffscreenLodBias(
 	TEXT("LOD bias for offscreen nanite geometry in ray tracing. 0 = full detail. >0 = reduced detail."),
 	ECVF_RenderThreadSafe);
 
+// With ReferenceInstances, this is a world-space error. Otherwise it is in mesh local space and ignores instance scale.
 static float GNaniteRayTracingOffscreenMinCutError = 4.0f;
 static FAutoConsoleVariableRef CVarNaniteRayTracingOffscreenMinCutError(
 	TEXT("r.RayTracing.Nanite.Offscreen.MinCutError"),
 	GNaniteRayTracingOffscreenMinCutError,
-	TEXT("Global target cut error when generating Nanite streaming requests for instances in ray tracing scene."),
+	TEXT("Global minimum cut error to control quality for offscreen instances in the ray tracing scene."),
 	ECVF_RenderThreadSafe
 );
 
-static bool GNaniteRayTracingUseReferenceInstances = true;
-static FAutoConsoleVariableRef CVarNaniteRayTracingUseReferenceInstances(
-	TEXT("r.RayTracing.Nanite.UseReferenceInstances"),
-	GNaniteRayTracingUseReferenceInstances,
+static bool GNaniteRayTracingReferenceInstances = true;
+static FAutoConsoleVariableRef CVarNaniteRayTracingReferenceInstances(
+	TEXT("r.RayTracing.Nanite.ReferenceInstances"),
+	GNaniteRayTracingReferenceInstances,
 	TEXT("Whether streaming requests and BLAS LOD should be based on a per-resource 'reference instance'."),
+	ECVF_RenderThreadSafe
+);
+
+static float GNaniteRayTracingReferenceErrorMinDistance = 100.0f;
+static FAutoConsoleVariableRef CVarNaniteRayTracingReferenceErrorMinDistance(
+	TEXT("r.RayTracing.Nanite.ReferenceInstances.MinDistance"),
+	GNaniteRayTracingReferenceErrorMinDistance,
+	TEXT("Minimum distance (in world units) from the camera used when calculating the per-resource reference error. Requires ReferenceInstances.\n")
+	TEXT("The reference error is driven by the closest point of the instance bounds, so instances overlapping the camera would otherwise always select full detail regardless of LOD bias or quality scaling.\n")
+	TEXT("0 = use the view near plane."),
 	ECVF_RenderThreadSafe
 );
 
@@ -98,7 +110,7 @@ static bool GNaniteRayTracingBLASCache = true;
 static FAutoConsoleVariableRef CVarNaniteRayTracingBLASCache(
 	TEXT("r.RayTracing.Nanite.BLAS.Cache"),
 	GNaniteRayTracingBLASCache,
-	TEXT("Whether to enable the BLAS cache for Nanite Ray Tracing. Requires UseReferenceInstances."),
+	TEXT("Whether to enable the BLAS cache for Nanite Ray Tracing. Requires ReferenceInstances."),
 	ECVF_RenderThreadSafe
 );
 
@@ -490,6 +502,8 @@ namespace Nanite
 
 			SHADER_PARAMETER(float, MinCutError)
 			SHADER_PARAMETER(float, OffscreenMinCutError)
+			SHADER_PARAMETER(float, ReferenceErrorMinDistance)
+			SHADER_PARAMETER(float, RcpQualityScale)
 		END_SHADER_PARAMETER_STRUCT()
 
 		using FPermutationDomain = TShaderPermutationDomain<>;
@@ -1775,7 +1789,7 @@ namespace Nanite
 		// Demand-driven CLAS force enables DriveStreaming since the signal "this page is referenced by ray tracing" is produced from the ray tracing streaming traversal.
 		const bool bRunStreamingTraversal = GNaniteRayTracingDriveStreaming || Nanite::GStreamingManager.IsRayTracingClasDemandDriven();
 
-		if ((!bRunStreamingTraversal && !GNaniteRayTracingUseReferenceInstances) || Views.IsEmpty() || VisiblePrimitives.IsEmpty())
+		if ((!bRunStreamingTraversal && !GNaniteRayTracingReferenceInstances) || Views.IsEmpty() || VisiblePrimitives.IsEmpty())
 		{
 			return;
 		}
@@ -1802,7 +1816,7 @@ namespace Nanite
 
 		FRayTracingLoadBalancer::FGPUData LoadBalancerGPUData = LoadBalancer.Upload(GraphBuilder);
 		
-		if (GNaniteRayTracingUseReferenceInstances)
+		if (GNaniteRayTracingReferenceInstances)
 		{
 			CalculateReferenceErrors(GraphBuilder, SceneUniformBuffer, PackedNaniteViewsSRV, LoadBalancerGPUData);
 		}
@@ -1873,6 +1887,9 @@ namespace Nanite
 			PassParameters->PackedNaniteViews = PackedNaniteViews;
 			PassParameters->MinCutError = GNaniteRayTracingMinCutError;
 			PassParameters->OffscreenMinCutError = GNaniteRayTracingOffscreenMinCutError;
+			PassParameters->ReferenceErrorMinDistance = FMath::Max(GNaniteRayTracingReferenceErrorMinDistance, 0.0f);
+			// Must match the quality scale folded into the packed views' LODScale (see PreparePackedNaniteViewsBuffer).
+			PassParameters->RcpQualityScale = 1.0f / FMath::Max(Nanite::GStreamingManager.GetQualityScaleFactor() * QualityScaleFactor, UE_SMALL_NUMBER);
 			PassParameters->RWReferenceErrors = ReferenceErrorsBufferUAV;
 
 			FNaniteRayTracingCalculateReferenceErrorCS::FPermutationDomain PermutationVector;
@@ -2664,7 +2681,7 @@ namespace Nanite
 
 	void FRayTracingManager::ResizeBLASCacheIfNeeded(FRDGBuilder& GraphBuilder)
 	{
-		const bool bEnableBLASCache = GNaniteRayTracingBLASCache && GNaniteRayTracingUseReferenceInstances;
+		const bool bEnableBLASCache = GNaniteRayTracingBLASCache && GNaniteRayTracingReferenceInstances;
 		if (bEnableBLASCache)
 		{
 			const int32 BLASCacheSizeMB = FMath::Clamp(GNaniteRayTracingBLASCacheSizeMB, 1, 2048);
