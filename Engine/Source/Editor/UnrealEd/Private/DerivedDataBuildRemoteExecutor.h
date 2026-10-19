@@ -3,4 +3,5 @@
 #pragma once
 
 void InitDerivedDataBuildRemoteExecutor();
+void ShutdownDerivedDataBuildRemoteExecutor();
 void DumpDerivedDataBuildRemoteExecutorStats();

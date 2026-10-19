@@ -41,6 +41,7 @@
 #include "Elements/Framework/TypedElementRegistry.h"
 
 #include "IVREditorProvider.h"
+#include "DerivedDataBuildRemoteExecutor.h"
 
 UUnrealEdEngine* GUnrealEd = nullptr;
 
@@ -459,6 +460,16 @@ public:
 		// unguarded during Blueprint serialization, so the DLL must be resident before any Blueprint
 		// asset can load.
 		FModuleManager::Get().LoadModule(TEXT("BlueprintGraph"));
+	}
+
+	virtual void ShutdownModule() override
+	{
+		// Shut down the remote build executor here rather than during static destruction, where its
+		// shutdown (joining its thread, draining its Zen compute queue over HTTP) can run after the
+		// services it uses are gone. Not in UEditorEngine::FinishDestroy alongside the build workers,
+		// because the shader compiling manager can still submit builds until AppPreExit deletes it,
+		// which happens after FinishDestroy.
+		ShutdownDerivedDataBuildRemoteExecutor();
 	}
 };
 

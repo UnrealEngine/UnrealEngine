@@ -306,6 +306,24 @@ private:
 	bool BuildQueueUri(TStringBuilder<128>& OutUri) const;
 };
 
+/**
+ * Role of a request in getting its worker onto the Zen server. Only one request per worker
+ * checks for and uploads it at a time; requests that arrive in the meantime wait for it.
+ */
+enum class EWorkerUploadRole : uint8
+{
+	/** Not checking for or uploading the worker. */
+	None,
+	/** The worker is known to exist on the server. */
+	Ready,
+	/** Another request is checking for or uploading the worker. */
+	Waiting,
+	/** This request checks for and uploads the worker on behalf of any waiting requests. */
+	Leader,
+	/** Coordinated attempts kept failing, so this request checks for and uploads the worker on its own. */
+	Independent,
+};
+
 class FRemoteBuildExecutionRequest final : public FRequestBase
 {
 public:
@@ -381,6 +399,11 @@ private:
 	const bool bUseQueueApi;
 	int32 QueueLsn = -1;
 
+	// Leader or Independent while this request is checking for or uploading its worker,
+	// otherwise None. Released by FinishWorkerStage, or by the destructor if the request ends
+	// during the worker stage.
+	EWorkerUploadRole WorkerUploadRole = EWorkerUploadRole::None;
+
 	// Cycle counter at the moment the action was successfully submitted to the queue. 0 means
 	// not yet submitted. Read by the executor's polling thread under InFlightLock to enforce
 	// a client-side per-request deadline (catches actions whose LSN is never reported on the
@@ -417,6 +440,14 @@ private:
 	void GetResultPackage_Async();
 
 	void QueueGetResultPackage();
+
+	// Ends this request's worker stage if it is the leader or independent, recording whether
+	// the worker is now on the server and resuming any requests waiting for it.
+	void FinishWorkerStage(bool bReady);
+
+	// Called on a task when the leader that this request was waiting for finishes. Proceeds to
+	// action submission if the worker is ready, otherwise checks for the worker again.
+	void OnWorkerUploadFinished(bool bReady);
 
 	// Branch point shared by both paths: invoked once the worker is confirmed/uploaded.
 	void BeginActionSubmission();
@@ -542,7 +573,26 @@ public:
 			bProcessingThreadRunning = false;
 			ProcessingThreadEvent->Trigger();
 			ProcessingThread->WaitForCompletion();
+			// Destroy the thread before returning the event: the thread's destructor calls Stop() on
+			// this runnable, which triggers ProcessingThreadEvent.
+			ProcessingThread.Reset();
 			FPlatformProcess::ReturnSynchEventToPool(ProcessingThreadEvent);
+			ProcessingThreadEvent = nullptr;
+
+			// Fail any requests still waiting for a worker upload so their owners don't hang on Wait().
+			TArray<FRemoteBuildExecutionRequest*> WorkerUploadWaiters;
+			{
+				FScopeLock Lock(&WorkerLock);
+				for (TPair<FIoHash, FWorkerUploadState>& Pair : WorkerUploads)
+				{
+					WorkerUploadWaiters.Append(MoveTemp(Pair.Value.Waiters));
+				}
+				WorkerUploads.Empty();
+			}
+			for (FRemoteBuildExecutionRequest* Request : WorkerUploadWaiters)
+			{
+				Request->DeliverError(TEXT("executor shut down while waiting for a worker upload"));
+			}
 
 			// Drain the server-side queue last so the polling thread is guaranteed quiesced
 			// before we issue the drain. Drain itself is best-effort and never blocks long.
@@ -733,6 +783,11 @@ private:
 		FBlobStat TotalObjectsDownloaded;
 		FBlobStat TotalPackagesDownloaded;
 
+		// Requests that skipped the worker check because the worker was known to be on the
+		// server, and requests that waited for another request to check for or upload it.
+		std::atomic<uint64> TotalWorkerChecksSkipped{0};
+		std::atomic<uint64> TotalWorkerUploadWaits{0};
+
 		// Queue-mode counters. All zero unless bUseQueueApi is set.
 		std::atomic<uint64> TotalQueueCreates{0};
 		std::atomic<uint64> TotalQueueExpiries{0};
@@ -756,6 +811,8 @@ private:
 			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Uploaded worker objects (KB)", TotalWorkerObjectsUploaded.Bytes.load()/1024);
 			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Uploaded worker packages (quantity)", TotalWorkerPackagesUploaded.Quantity.load());
 			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Uploaded worker packages (KB)", TotalWorkerPackagesUploaded.Bytes.load() / 1024);
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Worker checks skipped (cached)", TotalWorkerChecksSkipped.load());
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Waited for worker upload", TotalWorkerUploadWaits.load());
 
 			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Uploaded action objects (quantity)", TotalActionObjectsUploaded.Quantity.load());
 			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Uploaded action objects (KB)", TotalActionObjectsUploaded.Bytes.load() / 1024);
@@ -901,6 +958,36 @@ private:
 	// for completed LSNs, and dispatches result fetches.
 	void TickQueueMode();
 
+	// Worker upload coordination, called from requests.
+	//
+	// GetWorkerDescriptor returns the cached descriptor and hash for the worker, building it on
+	// first use. JoinWorkerUpload decides the request's role for the worker with this descriptor
+	// hash; if it returns Waiting, the request has been added to the waiters and may be resumed
+	// on another thread before JoinWorkerUpload returns, so the caller must not touch it again.
+	// FinishWorkerUpload ends a Leader or Independent role and resumes any waiters.
+	void GetWorkerDescriptor(const FBuildWorker& Worker, FCbObject& OutDescriptor, FIoHash& OutHash);
+	EWorkerUploadRole JoinWorkerUpload(const FIoHash& WorkerHash, FRemoteBuildExecutionRequest* Request);
+	void FinishWorkerUpload(const FIoHash& WorkerHash, EWorkerUploadRole Role, bool bReady);
+
+	struct FWorkerDescriptor
+	{
+		FCbObject Object;
+		FIoHash Hash;
+	};
+
+	struct FWorkerUploadState
+	{
+		TArray<FRemoteBuildExecutionRequest*> Waiters;
+		int32 FailedAttempts = 0;
+		bool bReady = false;
+		bool bHasLeader = false;
+	};
+
+	// After this many failed leader attempts in a row for a worker, requests stop waiting on a
+	// leader and check for or upload the worker independently, so that a server that keeps
+	// failing slowly is not hit by one request at a time.
+	static constexpr int32 MaxCoordinatedWorkerUploadAttempts = 3;
+
 	FStats Stats;
 	FLimitingHeuristics LimitingHeuristics;
 	TUniquePtr<FRunnableThread> ProcessingThread;
@@ -918,6 +1005,12 @@ private:
 	TUniquePtr<FZenQueueClient> QueueClient;
 	FCriticalSection InFlightLock;
 	TMap<int32, FRemoteBuildExecutionRequest*> InFlightByLsn;
+
+	// Worker descriptors by worker key, and the upload state of each worker on the server by
+	// descriptor hash. The descriptor depends only on the worker and GlobalExecutionTimeoutSeconds.
+	FCriticalSection WorkerLock;
+	TMap<FBuildWorkerKey, FWorkerDescriptor> WorkerDescriptors;
+	TMap<FIoHash, FWorkerUploadState> WorkerUploads;
 
 	// Sequential id source for trace event correlation. 0 is reserved for "unset"; first
 	// request gets 1. uint32 wraps around at 4 billion, which we will never see.
@@ -1008,6 +1101,10 @@ FRemoteBuildExecutionRequest::~FRemoteBuildExecutionRequest()
 	{
 		Executor.UnregisterInFlight(QueueLsn);
 	}
+
+	// A request that ends during its worker stage (error or cancellation) is destroyed as soon
+	// as it calls Owner.End, so this is where a failed leader hands off to its waiters.
+	FinishWorkerStage(/*bReady*/ false);
 
 	UE_TRACE_LOG(DDCRemoteExec, RequestEnd, DDCRemoteExecChannel)
 		<< RequestEnd.RequestId(RequestId)
@@ -1143,8 +1240,7 @@ void FRemoteBuildExecutionRequest::DetermineIfWorkerExists_Async()
 
 	UE::Tasks::Launch(TEXT("FRemoteBuildExecutionRequest::GetWorkerExists"), [this]
 		{
-			State.WorkerDescriptor = BuildWorkerDescriptor(State.BuildWorker, Executor.GlobalExecutionTimeoutSeconds);
-			State.WorkerDescriptionId = State.WorkerDescriptor.GetHash();
+			Executor.GetWorkerDescriptor(State.BuildWorker, State.WorkerDescriptor, State.WorkerDescriptionId);
 
 			// Optional payload-channel emission: the worker descriptor bytes. Useful for
 			// offline analysis to inspect what worker config produced a given hash.
@@ -1157,6 +1253,22 @@ void FRemoteBuildExecutionRequest::DetermineIfWorkerExists_Async()
 					<< WorkerDescriptorPayload.WorkerHash(reinterpret_cast<const uint8*>(State.WorkerDescriptionId.GetBytes()), uint32(sizeof(FIoHash::ByteArray)))
 					<< WorkerDescriptorPayload.Bytes(reinterpret_cast<const uint8*>(View.GetData()), uint32(View.GetSize()));
 			}
+
+			const EWorkerUploadRole Role = Executor.JoinWorkerUpload(State.WorkerDescriptionId, this);
+			if (Role == EWorkerUploadRole::Waiting)
+			{
+				// Resumed by OnWorkerUploadFinished, possibly already on another thread.
+				return;
+			}
+			if (Role == EWorkerUploadRole::Ready)
+			{
+				if (!ProcessCancellation())
+				{
+					BeginActionSubmission();
+				}
+				return;
+			}
+			WorkerUploadRole = Role;
 
 			TStringBuilder<128> WorkerUri;
 			WorkerUri.Append("/compute/workers/");
@@ -1493,6 +1605,7 @@ void FRemoteBuildExecutionRequest::OnWorkerExistsDetermined(const UE::Zen::FZenH
 	}
 
 	// Worker exists, proceed to action
+	FinishWorkerStage(/*bReady*/ true);
 	BeginActionSubmission();
 }
 
@@ -1521,6 +1634,7 @@ void FRemoteBuildExecutionRequest::OnPostWorkerObjectComplete(const UE::Zen::FZe
 	}
 
 	// Worker exists and is not missing anything, proceed to action
+	FinishWorkerStage(/*bReady*/ true);
 	BeginActionSubmission();
 }
 void FRemoteBuildExecutionRequest::OnPostWorkerPackageComplete(const UE::Zen::FZenHttpRequest::Result& Result)
@@ -1536,7 +1650,36 @@ void FRemoteBuildExecutionRequest::OnPostWorkerPackageComplete(const UE::Zen::FZ
 	}
 
 	// Worker exists and is not missing anything, proceed to action
+	FinishWorkerStage(/*bReady*/ true);
 	BeginActionSubmission();
+}
+
+void FRemoteBuildExecutionRequest::FinishWorkerStage(bool bReady)
+{
+	if (WorkerUploadRole != EWorkerUploadRole::None)
+	{
+		const EWorkerUploadRole Role = WorkerUploadRole;
+		WorkerUploadRole = EWorkerUploadRole::None;
+		Executor.FinishWorkerUpload(State.WorkerDescriptionId, Role, bReady);
+	}
+}
+
+void FRemoteBuildExecutionRequest::OnWorkerUploadFinished(bool bReady)
+{
+	if (ProcessCancellation())
+	{
+		return;
+	}
+
+	if (bReady)
+	{
+		BeginActionSubmission();
+	}
+	else
+	{
+		// The leader failed. Check again, which makes one waiter the new leader.
+		DetermineIfWorkerExists_Async();
+	}
 }
 
 void FRemoteBuildExecutionRequest::OnPostActionObjectComplete(const UE::Zen::FZenHttpRequest::Result& Result)
@@ -2109,6 +2252,99 @@ void FZenQueueClient::Drain()
 }
 
 // =====================================================================================
+// FRemoteBuildWorkerExecutor - worker upload coordination
+// =====================================================================================
+
+void FRemoteBuildWorkerExecutor::GetWorkerDescriptor(const FBuildWorker& Worker, FCbObject& OutDescriptor, FIoHash& OutHash)
+{
+	const FBuildWorkerKey Key = Worker.GetKey();
+	{
+		FScopeLock Lock(&WorkerLock);
+		if (const FWorkerDescriptor* Descriptor = WorkerDescriptors.Find(Key))
+		{
+			OutDescriptor = Descriptor->Object;
+			OutHash = Descriptor->Hash;
+			return;
+		}
+	}
+
+	// Build outside the lock. Concurrent first uses of a worker may build it more than once,
+	// but they produce the same descriptor, and the first one added is kept.
+	FWorkerDescriptor NewDescriptor;
+	NewDescriptor.Object = FRemoteBuildExecutionRequest::BuildWorkerDescriptor(Worker, GlobalExecutionTimeoutSeconds);
+	NewDescriptor.Hash = NewDescriptor.Object.GetHash();
+
+	FScopeLock Lock(&WorkerLock);
+	const FWorkerDescriptor& Descriptor = WorkerDescriptors.FindOrAdd(Key, MoveTemp(NewDescriptor));
+	OutDescriptor = Descriptor.Object;
+	OutHash = Descriptor.Hash;
+}
+
+EWorkerUploadRole FRemoteBuildWorkerExecutor::JoinWorkerUpload(const FIoHash& WorkerHash, FRemoteBuildExecutionRequest* Request)
+{
+	FScopeLock Lock(&WorkerLock);
+	FWorkerUploadState& Upload = WorkerUploads.FindOrAdd(WorkerHash);
+	if (Upload.bReady)
+	{
+		Stats.TotalWorkerChecksSkipped.fetch_add(1, std::memory_order_relaxed);
+		return EWorkerUploadRole::Ready;
+	}
+	if (Upload.FailedAttempts >= MaxCoordinatedWorkerUploadAttempts)
+	{
+		return EWorkerUploadRole::Independent;
+	}
+	if (Upload.bHasLeader)
+	{
+		Stats.TotalWorkerUploadWaits.fetch_add(1, std::memory_order_relaxed);
+		Upload.Waiters.Add(Request);
+		return EWorkerUploadRole::Waiting;
+	}
+	Upload.bHasLeader = true;
+	return EWorkerUploadRole::Leader;
+}
+
+void FRemoteBuildWorkerExecutor::FinishWorkerUpload(const FIoHash& WorkerHash, EWorkerUploadRole Role, bool bReady)
+{
+	check(Role == EWorkerUploadRole::Leader || Role == EWorkerUploadRole::Independent);
+
+	TArray<FRemoteBuildExecutionRequest*> Waiters;
+	{
+		FScopeLock Lock(&WorkerLock);
+		FWorkerUploadState* Upload = WorkerUploads.Find(WorkerHash);
+		if (!Upload)
+		{
+			// The executor is shutting down and has already failed the waiters.
+			return;
+		}
+
+		if (Role == EWorkerUploadRole::Leader)
+		{
+			Upload->bHasLeader = false;
+			if (!bReady)
+			{
+				++Upload->FailedAttempts;
+			}
+		}
+		if (bReady)
+		{
+			Upload->bReady = true;
+			Upload->FailedAttempts = 0;
+		}
+		Waiters = MoveTemp(Upload->Waiters);
+	}
+
+	// Resume each waiter on its own task, so that this thread (possibly a request destructor)
+	// does not run their action submissions or retries inline.
+	for (FRemoteBuildExecutionRequest* Waiter : Waiters)
+	{
+		UE::Tasks::Launch(TEXT("FRemoteBuildExecutionRequest::OnWorkerUploadFinished"), [Waiter, bReady]
+			{
+				Waiter->OnWorkerUploadFinished(bReady);
+			});
+	}
+}
+
+// =====================================================================================
 // FRemoteBuildWorkerExecutor - queue-mode helpers
 // =====================================================================================
 
@@ -2339,6 +2575,11 @@ void InitDerivedDataBuildRemoteExecutor()
 	{
 		GRemoteBuildWorkerExecutor.Emplace();
 	}
+}
+
+void ShutdownDerivedDataBuildRemoteExecutor()
+{
+	GRemoteBuildWorkerExecutor.Reset();
 }
 
 void DumpDerivedDataBuildRemoteExecutorStats()
