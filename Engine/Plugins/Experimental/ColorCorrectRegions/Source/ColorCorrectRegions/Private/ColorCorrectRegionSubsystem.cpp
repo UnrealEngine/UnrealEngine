@@ -46,8 +46,13 @@ namespace
 	{
 		int32 HighestPriority = 0;
 		bool bAssignNewPriority = InRegion->Priority == 0;
-		for (const TWeakObjectPtr<AColorCorrectRegion> Region : RegionsPriorityBased)
+		for (const TWeakObjectPtr<AColorCorrectRegion>& WeakRegion : RegionsPriorityBased)
 		{
+			const AColorCorrectRegion* Region = WeakRegion.Get();
+			if (!Region)
+			{
+				continue;
+			}
 			if (InRegion->Priority == Region->Priority)
 			{
 				bAssignNewPriority = true;
@@ -56,11 +61,11 @@ namespace
 		}
 		if (bAssignNewPriority)
 		{
-			InRegion->Priority = HighestPriority + (HighestPriority == 0 ? 1 : FMath::Max(CVarCCRPriorityIncrement.GetValueOnAnyThread(), 1));
 #if WITH_EDITOR
 			const FScopedTransaction Transaction(LOCTEXT("NewPriorityAssigned", "New Priority Assigned to CC Actor."));
 			InRegion->Modify();
 #endif
+			InRegion->Priority = HighestPriority + (HighestPriority == 0 ? 1 : FMath::Max(CVarCCRPriorityIncrement.GetValueOnAnyThread(), 1));
 		}
 	}
 
