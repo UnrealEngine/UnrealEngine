@@ -107,6 +107,7 @@ enum class ECookByTheBookOptions
 	RunAssetValidation =				0x00100000, // Run asset validation (EditorValidatorSubsystem) on assets loaded during cook
 	RunMapValidation =					0x00200000, // Run map validation (MapCheck) on maps loaded during cook
 	ValidationErrorsAreFatal =			0x00400000, // Consider validation errors (from RunAssetValidation or RunMapValidation) as fatal (preventing the package from being cooked)
+	NoMaterialShaderCompile =			0x00800000, // Cook material shader maps empty, apart from the default materials. The client draws the default material until an ODSC server supplies the shaders
 };
 ENUM_CLASS_FLAGS(ECookByTheBookOptions);
 
@@ -905,6 +906,12 @@ public:
 	 * the Packages that use them?
 	 */
 	UNREALED_API bool IsUsingShaderCodeLibrary() const;
+
+	/**
+	 * Was this cook by the book started with ECookByTheBookOptions::NoMaterialShaderCompile?
+	 * Material shader maps are then cooked empty and not fetched from the DDC, apart from the default materials.
+	 */
+	UNREALED_API bool IsMaterialShaderCompilationDisabled() const;
 
 	/**
 	 * Is the local CookOnTheFlyServer using ZenStore (cooked packages are stored in Zen's Cache storage rather

@@ -529,6 +529,11 @@ void HashMaterialDependenciesForCook(FCbFieldViewIterator Args, UE::Cook::FCookD
 		return;
 	}
 
+	// A cook with material shader compilation skipped (-NoMaterialShaderCompile) writes empty shader maps.
+	// The cooked package differs from a normal cook and an incremental cook must not reuse one for the other.
+	const uint8 bShaderCompilationSkipped = GShaderCompilingManager->IsShaderCompilationSkipped() ? 1 : 0;
+	Context.Update(&bShaderCompilationSkipped, sizeof(bShaderCompilationSkipped));
+
 	for (FRecordedMaterialResourceForCooking& Resource : CookResources)
 	{
 		FMaterialKeyGeneratorContext KeyGenContext([&Context](const void* Data, uint64 Size)

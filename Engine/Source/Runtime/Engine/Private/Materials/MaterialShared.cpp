@@ -1696,7 +1696,9 @@ void FMaterial::SerializeInlineShaderMap(FArchive& Ar, const FName& SerializingA
 #if WITH_EDITOR
 			FinishCompilation();
 
-			bool bValid = GameThreadShaderMap != nullptr && GameThreadShaderMap->CompiledSuccessfully() && (GameThreadShaderMap->GetShaderNum() > 0);
+			// A cook that skips material shader compilation leaves an empty shader map behind.
+			const bool bCookEmptyShaderMap = GShaderCompilingManager->IsShaderCompilationSkipped() && !IsRequiredComplete();
+			bool bValid = GameThreadShaderMap != nullptr && GameThreadShaderMap->CompiledSuccessfully() && (GameThreadShaderMap->GetShaderNum() > 0 || bCookEmptyShaderMap);
 			
 			Ar << bValid;
 
@@ -3244,7 +3246,8 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 	else
 	{
 #if WITH_EDITOR
-		if (AllowShaderCompiling())
+		const bool bSkipCachedShaderMap = GShaderCompilingManager->IsShaderCompilationSkipped() && !IsRequiredComplete();
+		if (AllowShaderCompiling() && !bSkipCachedShaderMap)
 		{
 			TRefCountPtr<FMaterialShaderMap> ShaderMap = FMaterialShaderMap::FindId(ShaderMapId, GetShaderPlatform());
 			if (ShaderMap)
@@ -3310,7 +3313,9 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 			CacheShadersPending.Reset();
 		}
 		
-		if (!ShaderMap) // if we still don't have a shader map it wasn't initially in the inprocess cache and also was not in the DDC
+		// Same exception as the FindId in BeginCacheShaders, a cook that skips material shader compilation must not pick up a cached map here either.
+		const bool bSkipCachedShaderMap = GShaderCompilingManager->IsShaderCompilationSkipped() && !IsRequiredComplete();
+		if (!ShaderMap && !bSkipCachedShaderMap) // if we still don't have a shader map it wasn't initially in the inprocess cache and also was not in the DDC
 		{
 			// we need to check again if another material has created, registered and began compilation on the shader map we need
 			// since our previous call to FMaterialShaderMap::FindId in BeginCacheShaders
@@ -3402,7 +3407,7 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 		}
 		else
 		{
-			const bool bSkipCompilationForODSC = !RequiresSynchronousCompilation() && (GShaderCompilingManager->IsShaderCompilationSkipped() || (IsMaterialMapDDCEnabled() == false));
+			const bool bSkipCompilationForODSC = !IsRequiredComplete() && (GShaderCompilingManager->IsShaderCompilationSkipped() || (IsMaterialMapDDCEnabled() == false));
 			// If we aren't actually generating shadermaps, don't print the debug message that we are generating shadermaps.
 			if (!bSkipCompilationForODSC)
 			{
@@ -3877,7 +3882,8 @@ bool FMaterial::BeginCompileShaderMap(
 
 		// we can ignore requests for synch compilation if we are compiling for a different platform than we're running, or we're a commandlet that doesn't render (e.g. cooker)
 		const bool bCanIgnoreSynchronousRequirement = (TargetPlatform && !TargetPlatform->IsRunningPlatform()) || (IsRunningCommandlet() && !IsAllowCommandletRendering());
-		const bool bSkipCompilationForODSC = !RequiresSynchronousCompilation() && GShaderCompilingManager->IsShaderCompilationSkipped();
+		// A client refuses to start without a complete map for the default and special engine materials, so those compile even here.
+		const bool bSkipCompilationForODSC = !IsRequiredComplete() && GShaderCompilingManager->IsShaderCompilationSkipped();
 		if (bSkipCompilationForODSC)
 		{
 			// Force compilation off.

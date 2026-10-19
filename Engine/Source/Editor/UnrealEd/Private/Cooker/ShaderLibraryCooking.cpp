@@ -71,6 +71,11 @@ static void GenerateAutogenShaderHeadersForAllShaderFormats(const TArray<ITarget
 	}
 }
 
+bool UCookOnTheFlyServer::IsMaterialShaderCompilationDisabled() const
+{
+	return EnumHasAnyFlags(CookByTheBookOptions->StartupOptions, ECookByTheBookOptions::NoMaterialShaderCompile);
+}
+
 bool UCookOnTheFlyServer::IsUsingShaderCodeLibrary() const
 {
 	const UProjectPackagingSettings* const PackagingSettings = GetDefault<UProjectPackagingSettings>();

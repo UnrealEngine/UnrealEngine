@@ -350,7 +350,9 @@ bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx, uint64* OutCookedSh
 
 		bool bShareCode = false;
 #if WITH_EDITOR
-		bShareCode = FShaderLibraryCooker::IsShaderLibraryEnabled() && Ar.IsCooking() && !FShaderLibraryCooker::IsInlineShaderCodeForced();
+		// A map without shaders, which a cook that skips material shader compilation produces, has nothing to share and the
+		// library rejects an entry with no shaders, so it is written inline.
+		bShareCode = FShaderLibraryCooker::IsShaderLibraryEnabled() && Ar.IsCooking() && !FShaderLibraryCooker::IsInlineShaderCodeForced() && !Code->ShaderHashes.IsEmpty();
 #endif // WITH_EDITOR
 		Ar << bShareCode;
 #if WITH_EDITOR

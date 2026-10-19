@@ -7549,6 +7549,8 @@ void GetAdditionalCurrentIniVersionStrings( const UCookOnTheFlyServer* CookOnThe
 		IniVersionMap.Add(TEXT("fastcook"));
 	}
 
+	IniVersionMap.Add(TEXT("NoMaterialShaderCompile"), CookOnTheFlyServer->IsMaterialShaderCompilationDisabled() ? TEXT("1") : TEXT("0"));
+
 	FCustomVersionContainer AllCurrentVersions = FCurrentCustomVersions::GetAll();
 	for (const FCustomVersion& CustomVersion : AllCurrentVersions.GetAllVersions())
 	{
@@ -10273,6 +10275,13 @@ void UCookOnTheFlyServer::ShutdownCookSession()
 		check(!CookWorkerClient);
 		UnregisterCookByTheBookDelegates();
 
+		// Restore the process-wide setting here rather than in CookByTheBookFinished so that a cancelled cook restores it too.
+		// CookWorkers restore it in CookAsCookWorkerFinished.
+		if (IsMaterialShaderCompilationDisabled())
+		{
+			GShaderCompilingManager->SkipShaderCompilation(false);
+		}
+
 		PrintFinishStats();
 		OutputHierarchyTimers();
 		if (PlatformManager->GetSessionPlatforms().Num() > 0 &&
@@ -11773,6 +11782,7 @@ void UCookOnTheFlyServer::StartCookByTheBook( const FCookByTheBookStartupOptions
 	RegisterValidationCookArtifact();
 	RegisterShaderLibraryIncrementalCookArtifact(BeginContext);
 	LoadBeginCookIncrementalFlags(BeginContext);
+	GShaderCompilingManager->SkipShaderCompilation(IsMaterialShaderCompilationDisabled());
 
 	// Initialize systems referenced by later stages or that need to start early for async performance
 	// Functions in this section must not need to read/write the SandboxDirectory or MemoryCookedPackages
@@ -12266,6 +12276,10 @@ void UCookOnTheFlyServer::StartCookAsCookWorker()
 		GShaderCompilingManager->SkipShaderCompilation(bDisableShaderCompilationDuringCookOnTheFly);
 		GShaderCompilingManager->SetAllowForIncompleteShaderMaps(bAllowIncompleteShaderMapsDuringCookOnTheFly);
 	}
+	if (IsMaterialShaderCompilationDisabled())
+	{
+		GShaderCompilingManager->SkipShaderCompilation(true);
+	}
 	CookWorkerClient->DoneWithInitialSettings();
 
 	// Initialize systems referenced by later stages or that need to start early for async performance
@@ -12337,6 +12351,10 @@ void UCookOnTheFlyServer::CookAsCookWorkerFinished()
 		{
 			GShaderCompilingManager->SetAllowForIncompleteShaderMaps(false);
 		}
+	}
+	if (IsMaterialShaderCompilationDisabled())
+	{
+		GShaderCompilingManager->SkipShaderCompilation(false);
 	}
 
 	LogCookWorkerStats();
