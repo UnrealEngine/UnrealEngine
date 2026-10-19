@@ -18,13 +18,13 @@ static TAutoConsoleVariable<int32> CVarStencilIdRangeMin(
 	TEXT("r.CCR.StencilIdRangeMin"),
 	127,
 	TEXT("The lower boundary of stencil Ids that are reserved by CCR.\n\
-		By default this value is set to 127. Must be within the range of [0, 255]."));
+		By default this value is set to 127. Must be within the range of [1, 255]."));
 
 static TAutoConsoleVariable<int32> CVarStencilIdRangeMax(
 	TEXT("r.CCR.StencilIdRangeMax"),
 	255,
 	TEXT("The upper boundary of stencil Ids that are reserved by CCR. \n\
-		By default this value is set to 255. Must be within the range of [0, 255].\n"));
+		By default this value is set to 255. Must be within the range of [1, 255].\n"));
 
 static TAutoConsoleVariable<bool> CVarEnablePopupStencilIdChangedOnActors(
 	TEXT("r.CCR.EnablePopupStencilIdChangedOnActors"),
@@ -36,6 +36,15 @@ static TAutoConsoleVariable<bool> CVarEnablePopupStencilIdChangedOnActors(
 
 namespace
 {
+	/** Stencil 0 means no stencil, so the managed range never includes it. */
+	static void GetManagedStencilRange(int32& OutMin, int32& OutMax)
+	{
+		const int32 RangeA = FMath::Clamp(CVarStencilIdRangeMin.GetValueOnAnyThread(), 1, 255);
+		const int32 RangeB = FMath::Clamp(CVarStencilIdRangeMax.GetValueOnAnyThread(), 1, 255);
+		OutMin = FMath::Min(RangeA, RangeB);
+		OutMax = FMath::Max(RangeA, RangeB);
+	}
+
 	/*
 	* returns true if Actor is being used by another CCR and is currently sharing the same stencil number with other actors assigned to that CCR.
 	* This means that we need to assign a new stencil number to this actor across all CCRs that use it.
@@ -86,8 +95,8 @@ namespace
 			ActorToAssignStencilTo->Modify();
 		}
 #endif
-		uint8 StencilIdMin = FMath::Min(CVarStencilIdRangeMin.GetValueOnAnyThread(), CVarStencilIdRangeMax.GetValueOnAnyThread());
-		uint8 StencilIdMax = FMath::Max(CVarStencilIdRangeMin.GetValueOnAnyThread(), CVarStencilIdRangeMax.GetValueOnAnyThread());
+		int32 StencilIdMin, StencilIdMax;
+		GetManagedStencilRange(StencilIdMin, StencilIdMax);
 		for (UPrimitiveComponent* PrimitiveComponent : PrimitiveComponents)
 		{
 			// If the stencil id is already assigned and not by another CCR then we need to notify the user.
@@ -131,7 +140,8 @@ namespace
 	*/
 	static void ClearStencilIdFromActor(TSoftObjectPtr<AActor> ActorToAssignStencilTo)
 	{
-		uint8 StencilIdMin = FMath::Min(CVarStencilIdRangeMin.GetValueOnAnyThread(), CVarStencilIdRangeMax.GetValueOnAnyThread());
+		int32 StencilIdMin, StencilIdMax;
+		GetManagedStencilRange(StencilIdMin, StencilIdMax);
 		if (ActorToAssignStencilTo.IsLoaded())
 		{
 			TArray<UPrimitiveComponent*> PrimitiveComponents;
@@ -234,8 +244,8 @@ void FColorCorrectRegionsStencilManager::AssignStencilNumberToActorForSelectedRe
 
 	bool bUsedByAnotherCCR = StencilDataToUse.IsValid();
 
-	uint8 StencilIdMin = FMath::Min(CVarStencilIdRangeMin.GetValueOnAnyThread(), CVarStencilIdRangeMax.GetValueOnAnyThread());
-	uint8 StencilIdMax = FMath::Max(CVarStencilIdRangeMin.GetValueOnAnyThread(), CVarStencilIdRangeMax.GetValueOnAnyThread());
+	int32 StencilIdMin, StencilIdMax;
+	GetManagedStencilRange(StencilIdMin, StencilIdMax);
 
 	/*
 	* If the actor is not used by any other CCR, it means that we need to see if we can group up stencil id
@@ -255,8 +265,8 @@ void FColorCorrectRegionsStencilManager::AssignStencilNumberToActorForSelectedRe
 			{
 				if (!IsActorAssignedToOtherCCR(Region, ActorDataPair.Key, AllCCRsInCurrentLevel))
 				{
-					if (ActorDataPair.Value->AssignedStencil >= StencilIdMin
-						&& ActorDataPair.Value->AssignedStencil <= StencilIdMax)
+					if (ActorDataPair.Value->AssignedStencil >= static_cast<uint32>(StencilIdMin)
+						&& ActorDataPair.Value->AssignedStencil <= static_cast<uint32>(StencilIdMax))
 					{
 						// we reuse stencil Id of another actor which is assigned to the same CCR. 
 						bAssignNewStencilId = false;
@@ -281,7 +291,7 @@ void FColorCorrectRegionsStencilManager::AssignStencilNumberToActorForSelectedRe
 
 	if (bAssignNewStencilId)
 	{
-		uint8 NextAvailableStencilId = StencilIdMin;
+		int32 NextAvailableStencilId = StencilIdMin;
 
 		while (NextAvailableStencilId <= StencilIdMax)
 		{
