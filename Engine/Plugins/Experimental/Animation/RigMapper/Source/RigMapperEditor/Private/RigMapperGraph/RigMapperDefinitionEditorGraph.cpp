@@ -2,14 +2,42 @@
 
 #include "RigMapperDefinitionEditorGraph.h"
 #include "RigMapperDefinition.h"
+#include "RigMapperEditorLog.h"
 #include "RigMapperDefinitionEditorGraphNode.h"
 #include "RigMapperDefinitionEditorGraphSchema.h"
 #include "RigMapperUtils.h"
 #include "GraphEditor.h"
 #include "SGraphNode.h"
 #include "SGraphPanel.h"
+#include "EdGraph/EdGraphPin.h"
+#include "Algo/StableSort.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigMapperDefinitionEditorGraph)
+
+namespace UE::RigMapper::Graph::Private
+{
+	static bool IsNameLess(const FString& Left, const FString& Right)
+	{
+		return Left.Compare(Right, ESearchCase::CaseSensitive) < 0;
+	}
+
+	static bool IsFeatureNameLess(const FRigMapperFeature& Left, const FRigMapperFeature& Right)
+	{
+		return IsNameLess(Left.Name, Right.Name);
+	}
+
+	static void SortDefinitionArrays(URigMapperDefinition& Definition)
+	{
+		// Graph traversal order is not definition array order for name-keyed features. Only normalize
+		// disposable copies. Inputs stay in array order: the runtime assigns each input its array index,
+		// so a different input order is a real difference. Operand and key order also stay unchanged.
+		Definition.NullOutputs.Sort(IsNameLess);
+		Definition.Features.Multiply.Sort(IsFeatureNameLess);
+		Definition.Features.WeightedSums.Sort(IsFeatureNameLess);
+		Definition.Features.SDKs.Sort(IsFeatureNameLess);
+		Definition.Features.MathOps.Sort(IsFeatureNameLess);
+	}
+}
 
 static UClass* GetGraphNodeClassForFeatureType(ERigMapperFeatureType InNodeType)
 {
@@ -36,6 +64,51 @@ void URigMapperDefinitionEditorGraph::Initialize(URigMapperDefinition* InDefinit
 	WeakDefinition = InDefinition;
 }
 
+void URigMapperDefinitionEditorGraph::PostEditUndo()
+{
+	Super::PostEditUndo();
+	// These lookup maps are not serialized. Headless edits have no toolkit undo client to repair them.
+	RebuildNodeMaps();
+	RecomputeDefinitionOutOfSync();
+	NotifyGraphChanged();
+	OnGraphStructureUpdated.Broadcast();
+}
+
+bool URigMapperDefinitionEditorGraph::TryReconcileMatchingDefinition()
+{
+	if (!WeakDefinition.IsValid() || bIsRebuildingGraph)
+	{
+		return false;
+	}
+	// The graph or definition can receive its undo callback before UEdGraphNode::PostEditUndo,
+	// which normally resolves these references. Compilation must not read unresolved pin links.
+	UEdGraphPin::ResolveAllPinReferences();
+	URigMapperDefinition* Scratch = NewObject<URigMapperDefinition>(
+		(UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+	ApplyToDefinition(Scratch);
+	const uint32 DefinitionHash = WeakDefinition->ComputeContentHash();
+	if (Scratch->ComputeContentHash() != DefinitionHash)
+	{
+		URigMapperDefinition* CanonicalDefinition = NewObject<URigMapperDefinition>(
+			(UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		CanonicalDefinition->Inputs = WeakDefinition->Inputs;
+		CanonicalDefinition->NullOutputs = WeakDefinition->NullOutputs;
+		CanonicalDefinition->Outputs = WeakDefinition->Outputs;
+		CanonicalDefinition->Features = WeakDefinition->Features;
+		UE::RigMapper::Graph::Private::SortDefinitionArrays(*Scratch);
+		UE::RigMapper::Graph::Private::SortDefinitionArrays(*CanonicalDefinition);
+		if (Scratch->ComputeContentHash() != CanonicalDefinition->ComputeContentHash())
+		{
+			return false;
+		}
+	}
+	// A transaction can restore graph and definition together, but not this baseline. Keep the
+	// restored nodes and links instead of rebuilding them and damaging a subsequent redo.
+	SyncedDefinitionContentHash = DefinitionHash;
+	SetDefinitionOutOfSync(false);
+	return true;
+}
+
 void URigMapperDefinitionEditorGraph::ApplyToDefinition()
 {
 	ApplyToDefinition(WeakDefinition.Get());
@@ -57,7 +130,8 @@ void URigMapperDefinitionEditorGraph::ApplyToDefinition(URigMapperDefinition* In
 	InTargetDefinition->Outputs.Empty();
 	InTargetDefinition->NullOutputs.Empty();
 
-	// Create definition features from graph nodes
+	// Create definition features from graph nodes. Inputs compile in Nodes order, which ConstructNodes
+	// seeds with the definition's input order (see there).
 	for (UEdGraphNode* Node : Nodes)
 	{
 		if (URigMapperDefinitionEditorGraphNode* RigMapperNode = Cast<URigMapperDefinitionEditorGraphNode>(Node))
@@ -73,6 +147,50 @@ void URigMapperDefinitionEditorGraph::ApplyToDefinition(URigMapperDefinition* In
 	{
 		SyncedDefinitionContentHash = InTargetDefinition->ComputeContentHash();
 		SetDefinitionOutOfSync(false);
+	}
+}
+
+void URigMapperDefinitionEditorGraph::NormalizeInputNodeOrder()
+{
+	if (!WeakDefinition.IsValid() || bDefinitionOutOfSync)
+	{
+		return;
+	}
+	const TArray<FString>& DefinitionInputs = WeakDefinition->Inputs;
+	TArray<int32> InputSlots;
+	TArray<URigMapperDefinitionEditorGraphNode*> InputNodesInGraphOrder;
+	for (int32 NodeIndex = 0; NodeIndex < Nodes.Num(); ++NodeIndex)
+	{
+		URigMapperDefinitionEditorGraphNode* RigMapperNode = Cast<URigMapperDefinitionEditorGraphNode>(Nodes[NodeIndex]);
+		if (RigMapperNode && RigMapperNode->GetNodeType() == ERigMapperFeatureType::Input)
+		{
+			InputSlots.Add(NodeIndex);
+			InputNodesInGraphOrder.Add(RigMapperNode);
+		}
+	}
+	const auto GetDefinitionIndex = [&DefinitionInputs](const URigMapperDefinitionEditorGraphNode& Node)
+	{
+		const int32 Index = DefinitionInputs.IndexOfByPredicate([&Node](const FString& Name)
+		{
+			return Name.Equals(Node.NodeName, ESearchCase::CaseSensitive);
+		});
+		return Index == INDEX_NONE ? MAX_int32 : Index;
+	};
+	TArray<URigMapperDefinitionEditorGraphNode*> InputNodesInDefinitionOrder = InputNodesInGraphOrder;
+	Algo::StableSort(InputNodesInDefinitionOrder,
+		[&GetDefinitionIndex](const URigMapperDefinitionEditorGraphNode* Left, const URigMapperDefinitionEditorGraphNode* Right)
+		{
+			return GetDefinitionIndex(*Left) < GetDefinitionIndex(*Right);
+		});
+	if (InputNodesInDefinitionOrder == InputNodesInGraphOrder)
+	{
+		return;
+	}
+	// Order-only fix-up of an in-sync graph: the compiled content now matches the definition it was
+	// synced to, so the package is not dirtied and the change is not transacted.
+	for (int32 Index = 0; Index < InputSlots.Num(); ++Index)
+	{
+		Nodes[InputSlots[Index]] = InputNodesInDefinitionOrder[Index];
 	}
 }
 
@@ -110,10 +228,13 @@ void URigMapperDefinitionEditorGraph::RecomputeDefinitionOutOfSync()
 		return;
 	}
 
-	// Compile the CURRENT graph into a throwaway definition and hash it. Comparing against
-	// SyncedDefinitionContentHash (what the graph last wrote / last rebuilt from) rather than
-	// the live asset is what makes save-then-undo correct: after save the live asset already
-	// matches the pre-undo graph, so hashing the live asset would never detect the revert.
+	if (TryReconcileMatchingDefinition())
+	{
+		return;
+	}
+
+	// A graph-only undo after save no longer matches the applied definition. The sync baseline
+	// stays outside transactions so restoring the old dirty flag cannot hide those unapplied edits.
 	URigMapperDefinition* Scratch = NewObject<URigMapperDefinition>(
 		(UObject*)GetTransientPackage(),
 		URigMapperDefinition::StaticClass(),
@@ -133,6 +254,17 @@ void URigMapperDefinitionEditorGraph::SetDefinitionOutOfSync(bool bOutOfSync)
 	OnDefinitionDirtyStateChanged.Broadcast();
 }
 
+bool URigMapperDefinitionEditorGraph::HasSyncConflictWithDefinition() const
+{
+	if (!WeakDefinition.IsValid() || !bDefinitionOutOfSync)
+	{
+		return false;
+	}
+	// D != S while the graph holds unapplied work: an external mutation happened after the artist
+	// started editing. Inspection is allowed to report this without compiling or mutating state.
+	return WeakDefinition->ComputeContentHash() != SyncedDefinitionContentHash;
+}
+
 void URigMapperDefinitionEditorGraph::SyncGraphFromDefinition()
 {
 	if (!WeakDefinition.IsValid())
@@ -140,12 +272,20 @@ void URigMapperDefinitionEditorGraph::SyncGraphFromDefinition()
 		return;
 	}
 
-	// The definition is the ground truth: a content mismatch rebuilds the graph from it wholesale.
-	// Node positions are not preserved - RebuildGraph requests a layout refresh.
-	if (WeakDefinition->ComputeContentHash() != SyncedDefinitionContentHash)
+	// Definition notifications can arrive before this graph's PostEditUndo. A stale baseline does
+	// not require a rebuild when the transaction restored both representations to matching content.
+	if (WeakDefinition->ComputeContentHash() == SyncedDefinitionContentHash || TryReconcileMatchingDefinition())
 	{
-		RebuildGraph();
+		return;
 	}
+	if (bDefinitionOutOfSync)
+	{
+		UE_LOGF(LogRigMapperEditor, Warning,
+			"RigMapper definition %ls changed outside the graph while the graph has unapplied edits; keeping the graph. Apply or discard the graph before accepting the external change.",
+			*WeakDefinition->GetPathName());
+		return;
+	}
+	RebuildGraph();
 }
 
 void URigMapperDefinitionEditorGraph::ConstructNodes()
@@ -155,7 +295,18 @@ void URigMapperDefinitionEditorGraph::ConstructNodes()
 		return;
 	}
 	URigMapperDefinition* Definition = WeakDefinition.Get();
-	
+
+	// The runtime indexes inputs by array position, and ApplyToDefinition emits them in Nodes order.
+	// Creating them first, in definition order, ties each index to its node rather than its name, so
+	// renaming an input keeps its index; new inputs are appended, and undo restores the Nodes order.
+	for (const FString& Input : Definition->Inputs)
+	{
+		if (!InputNodes.Contains(Input))
+		{
+			ConstructGraphNode(Input, ERigMapperFeatureType::Input);
+		}
+	}
+
 	for (const TPair<FString, FString>& Output : Definition->Outputs)
 	{
 		ConstructGraphNodesRec(Definition, Output.Key, true);
@@ -172,13 +323,6 @@ void URigMapperDefinitionEditorGraph::ConstructNodes()
 			&& !MultiplyNodes.Contains(Feature))
 		{
 			ConstructGraphNodesRec(Definition, Feature, false);
-		}
-	}
-	for (const FString& Input : Definition->Inputs)
-	{
-		if (!InputNodes.Contains(Input))
-		{
-			ConstructGraphNode(Input, ERigMapperFeatureType::Input);
 		}
 	}
 	for (const FString& NullOutput : Definition->NullOutputs)
@@ -289,68 +433,32 @@ TArray<FString> URigMapperDefinitionEditorGraph::GetNodesByType(ERigMapperFeatur
 
 bool URigMapperDefinitionEditorGraph::UpdateNodeNameInMap(const FString& InOldName, const FString& InNewName, const ERigMapperFeatureType InNodeType)
 {
+	TMap<FString, URigMapperDefinitionEditorGraphNode*>* NodeMap = nullptr;
 	switch (InNodeType)
 	{
-	case ERigMapperFeatureType::WeightedSum:
-		if (URigMapperDefinitionEditorGraphNode* FoundNode = WSNodes.FindRef(InOldName))
-		{
-			WSNodes.Add(InNewName, FoundNode);
-			WSNodes.Remove(InOldName);
-			return true;
-		}
-		break;
-	case ERigMapperFeatureType::SDK:
-		if (URigMapperDefinitionEditorGraphNode* FoundNode = SDKNodes.FindRef(InOldName))
-		{
-			SDKNodes.Add(InNewName, FoundNode);
-			SDKNodes.Remove(InOldName);
-			return true;
-		}
-		break;
-	case ERigMapperFeatureType::Multiply:
-		if (URigMapperDefinitionEditorGraphNode* FoundNode = MultiplyNodes.FindRef(InOldName))
-		{
-			MultiplyNodes.Add(InNewName, FoundNode);
-			MultiplyNodes.Remove(InOldName);
-			return true;
-		}
-		break;
-	case ERigMapperFeatureType::MathOp:
-		if (URigMapperDefinitionEditorGraphNode* FoundNode = MathNodes.FindRef(InOldName))
-		{
-			MathNodes.Add(InNewName, FoundNode);
-			MathNodes.Remove(InOldName);
-			return true;
-		}
-		break;
-	case ERigMapperFeatureType::Input:
-		if (URigMapperDefinitionEditorGraphNode* FoundNode = InputNodes.FindRef(InOldName))
-		{
-			InputNodes.Add(InNewName, FoundNode);
-			InputNodes.Remove(InOldName);
-			return true;
-		}
-		break;
-	case ERigMapperFeatureType::Output:
-		if (URigMapperDefinitionEditorGraphNode* FoundNode = OutputNodes.FindRef(InOldName))
-		{
-			OutputNodes.Add(InNewName, FoundNode);
-			OutputNodes.Remove(InOldName);
-			return true;
-		}
-		break;
-	case ERigMapperFeatureType::NullOutput:
-		if (URigMapperDefinitionEditorGraphNode* FoundNode = NullOutputNodes.FindRef(InOldName))
-		{
-			NullOutputNodes.Add(InNewName, FoundNode);
-			NullOutputNodes.Remove(InOldName);
-			return true;
-		}
-		break;
-	default:
-		break;
+	case ERigMapperFeatureType::WeightedSum: NodeMap = &WSNodes; break;
+	case ERigMapperFeatureType::SDK: NodeMap = &SDKNodes; break;
+	case ERigMapperFeatureType::Multiply: NodeMap = &MultiplyNodes; break;
+	case ERigMapperFeatureType::MathOp: NodeMap = &MathNodes; break;
+	case ERigMapperFeatureType::Input: NodeMap = &InputNodes; break;
+	case ERigMapperFeatureType::Output: NodeMap = &OutputNodes; break;
+	case ERigMapperFeatureType::NullOutput: NodeMap = &NullOutputNodes; break;
+	default: break;
 	}
-	return false;
+	if (!NodeMap)
+	{
+		return false;
+	}
+	URigMapperDefinitionEditorGraphNode* FoundNode = NodeMap->FindRef(InOldName);
+	if (!FoundNode)
+	{
+		return false;
+	}
+	// Remove before Add: FString keys compare case-insensitively, so on a case-only rename
+	// ("Jaw" -> "jaw") Add would overwrite the entry and Remove would then delete it.
+	NodeMap->Remove(InOldName);
+	NodeMap->Add(InNewName, FoundNode);
+	return true;
 }
 
 bool URigMapperDefinitionEditorGraph::RemoveNodeFromMap(const FString& InNodeName, const ERigMapperFeatureType InNodeType)
@@ -809,6 +917,36 @@ URigMapperDefinitionEditorGraphNode* URigMapperDefinitionEditorGraph::CreateGrap
 	// Notify listeners that new node is created.
 	OnGraphStructureUpdated.Broadcast();
 	return NewNode;
+}
+
+void URigMapperDefinitionEditorGraph::RemoveNodes(const TArray<UEdGraphNode*>& InNodes)
+{
+	const UEdGraphSchema* GraphSchema = GetSchema();
+	Modify();
+	bool bDeletedDefinitionNode = false;
+	for (UEdGraphNode* Node : InNodes)
+	{
+		if (!Node)
+		{
+			continue;
+		}
+		if (Cast<URigMapperDefinitionEditorGraphNode>(Node))
+		{
+			bDeletedDefinitionNode = true;
+		}
+		if (GraphSchema)
+		{
+			GraphSchema->SafeDeleteNodeFromGraph(this, Node);
+		}
+		Node->Modify();
+		Node->DestroyNode();
+	}
+	if (bDeletedDefinitionNode)
+	{
+		MarkDefinitionOutOfSync();
+	}
+	NotifyGraphChanged();
+	OnGraphStructureUpdated.Broadcast();
 }
 
 void URigMapperDefinitionEditorGraph::LayoutNodeRec(URigMapperDefinitionEditorGraphNode* InNode, double InputsWidth, double PosY, TArray<URigMapperDefinitionEditorGraphNode*>& LayedOutNodes) const

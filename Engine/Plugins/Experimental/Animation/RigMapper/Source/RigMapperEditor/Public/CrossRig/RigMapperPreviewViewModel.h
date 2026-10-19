@@ -57,6 +57,16 @@ public:
 	/** Sets the rig the definition writes curves to. @param InMesh Target mesh, or null to clear. */
 	UE_API void SetTargetMesh(USkeletalMesh* InMesh);
 
+	/** Sets a preview mesh from its soft path, retaining paths that cannot currently resolve. */
+	UE_API void SetSourceMeshPath(const FSoftObjectPath& InMeshPath);
+	UE_API void SetTargetMeshPath(const FSoftObjectPath& InMeshPath);
+
+	/** @return The source mesh's persisted path, including unresolved paths. */
+	UE_API FString GetSourceMeshPath() const;
+
+	/** @return The target mesh's persisted path, including unresolved paths. */
+	UE_API FString GetTargetMeshPath() const;
+
 	/** @return The source rig, or null. */
 	UE_API USkeletalMesh* GetSourceMesh() const;
 
@@ -195,6 +205,15 @@ public:
 private:
 	UAnimSingleNodeInstance* GetSourceAnimInstance() const;
 
+	/** Applies both persisted paths to the preview without writing them back to the definition. */
+	void ApplyPreviewMeshes(const FSoftObjectPath& InSourceMeshPath, const FSoftObjectPath& InTargetMeshPath);
+	/** Without a watched definition: the last requested path (kept even when unresolved), else the shown mesh. */
+	FSoftObjectPath GetUnboundMeshPath(bool bSource) const;
+	void ApplySourceMesh(USkeletalMesh* InMesh);
+	void ApplyTargetMesh(USkeletalMesh* InMesh);
+	void AdoptSharedMeshes();
+	void UnbindPreviewMeshesChanged();
+
 	/** Places the two rigs side by side, spaced off their own bounds. Re-run whenever either mesh changes. */
 	void UpdateComponentPlacement();
 
@@ -221,6 +240,11 @@ private:
 	TStrongObjectPtr<UDebugSkelMeshComponent> TargetComponent;
 
 	TWeakObjectPtr<URigMapperDefinitionEditorGraph> WatchedGraph;
+	TWeakObjectPtr<URigMapperDefinition> WatchedDefinition;
+	FDelegateHandle PreviewMeshesChangedHandle;
+	FSoftObjectPath AppliedSourceMeshPath;
+	FSoftObjectPath AppliedTargetMeshPath;
+	bool bHasAppliedPreviewMeshPaths = false;
 
 	/** Transient, owned exclusively by this view model. Never the asset the editor has open, and never saved. */
 	TStrongObjectPtr<URigMapperDefinition> ScratchDefinition;

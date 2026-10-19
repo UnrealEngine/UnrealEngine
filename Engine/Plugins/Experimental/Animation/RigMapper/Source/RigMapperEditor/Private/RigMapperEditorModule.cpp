@@ -31,6 +31,10 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
 #include "ScopedTransaction.h"
+#include "RigMapperEditorLog.h"
+#include "RigMapperEditorGraphUtils.h"
+#include "UObject/ObjectSaveContext.h"
+#include "UObject/UObjectGlobals.h"
 #include "Engine/SkeletalMesh.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -48,31 +52,55 @@
 #include "CrossRig/SRigMapperCrossRigLauncher.h"
 #include "CrossRig/SRigMapperCurveImportPicker.h"
 
+namespace UE::RigMapper::EditorModule::Private
+{
+	// Registered in StartupModule; removed in ShutdownModule.
+	static FDelegateHandle GDefinitionPreSaveHandle;
+
+	/**
+	 * Apply an out-of-sync editor graph before ANY save path persists the definition - Save All,
+	 * content-browser save, autosave or an AI host save, not only the toolkit's own Save button.
+	 * The definition is what gets serialized; an unapplied graph would otherwise be persisted while
+	 * the definition stays stale. Cooking and procedural saves are left alone: WITH_EDITORONLY_DATA
+	 * graphs are absent there, and procedural passes must not mutate content.
+	 */
+	static void ApplyGraphBeforeDefinitionSave(UObject* InObject, FObjectPreSaveContext InSaveContext)
+	{
+		if (!InObject || InObject->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+		{
+			return;
+		}
+		if (InSaveContext.IsCooking() || InSaveContext.IsProceduralSave())
+		{
+			return;
+		}
+		URigMapperDefinition* Definition = Cast<URigMapperDefinition>(InObject);
+		if (!Definition)
+		{
+			return;
+		}
+		URigMapperDefinitionEditorGraph* Graph = UE::RigMapper::EditorGraph::FindInitializedGraph(Definition);
+		if (!Graph || !Graph->IsDefinitionOutOfSync())
+		{
+			return;
+		}
+		if (Graph->HasSyncConflictWithDefinition())
+		{
+			UE_LOGF(LogRigMapperEditor, Warning,
+				"Skipped applying the unapplied RigMapper graph of %ls during save: the definition also changed outside the graph. Resolve the conflict before saving.",
+				*Definition->GetPathName());
+			return;
+		}
+		Graph->ApplyToDefinition();
+		Definition->InvalidateCache();
+	}
+}
+
 namespace UE::RigMapper::Editor::Private
 {
-	/**
-	 * Resolves the open definition editor for an asset.
-	 *
-	 * @param InAssetEditorSubsystem Subsystem to query.
-	 * @param InDefinition           Asset whose editor to find.
-	 * @return The definition toolkit, or null if no editor is open or a different editor type owns the
-	 *         asset. IAssetEditorInstance offers no RTTI, so GetEditorName() is checked before casting.
-	 */
-	static FRigMapperDefinitionEditorToolkit* FindDefinitionToolkit(UAssetEditorSubsystem* InAssetEditorSubsystem, URigMapperDefinition* InDefinition)
+	static FRigMapperDefinitionEditorToolkit* FindDefinitionToolkit(UAssetEditorSubsystem* /*InAssetEditorSubsystem*/, URigMapperDefinition* InDefinition)
 	{
-		if (!InAssetEditorSubsystem || !InDefinition)
-		{
-			return nullptr;
-		}
-
-		// bFocusIfOpen=false: callers are inspecting an already-open editor, not raising its window.
-		IAssetEditorInstance* EditorInstance = InAssetEditorSubsystem->FindEditorForAsset(InDefinition, false);
-		if (!EditorInstance || EditorInstance->GetEditorName() != FName("RigMapperDefinitionEditor"))
-		{
-			return nullptr;
-		}
-
-		return static_cast<FRigMapperDefinitionEditorToolkit*>(EditorInstance);
+		return UE::RigMapper::EditorGraph::FindDefinitionToolkit(InDefinition);
 	}
 }
 
@@ -114,10 +142,16 @@ void FRigMapperEditorModule::StartupModule()
 	FEdGraphUtilities::RegisterVisualNodeFactory(RigMapperDefinitionGraphEditorNodeFactory);
 
 	RegisterCrossRigLauncherTab();
+
+	UE::RigMapper::EditorModule::Private::GDefinitionPreSaveHandle = FCoreUObjectDelegates::OnObjectPreSave.AddStatic(
+		&UE::RigMapper::EditorModule::Private::ApplyGraphBeforeDefinitionSave);
 }
 
 void FRigMapperEditorModule::ShutdownModule()
 {
+	FCoreUObjectDelegates::OnObjectPreSave.Remove(UE::RigMapper::EditorModule::Private::GDefinitionPreSaveHandle);
+	UE::RigMapper::EditorModule::Private::GDefinitionPreSaveHandle.Reset();
+
 	// The resolver's lambdas live in this module; unbind them before its code can unload.
 	UE::RigMapper::PoseAuthoring::ShutdownMeshDefaultsInvalidation();
 

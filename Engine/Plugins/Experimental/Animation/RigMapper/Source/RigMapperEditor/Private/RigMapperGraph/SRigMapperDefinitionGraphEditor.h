@@ -53,6 +53,9 @@ public:
 	 */
 	UE_API TSet<UObject*> GetSelectedNodes() const;
 
+	/** Focus the node and its connected chain (the graph's Focus Connected Nodes command). */
+	UE_API void FocusNode(URigMapperDefinitionEditorGraphNode* InNode);
+
 private:
 	UE_API void ZoomToFitNodes(const TArray<URigMapperDefinitionEditorGraphNode*>& SelectedNodes) const;
 	static UE_API void GetAllLinkedNodes(const URigMapperDefinitionEditorGraphNode* BaseNode, TArray<URigMapperDefinitionEditorGraphNode*>& LinkedNodes, bool bDescend);

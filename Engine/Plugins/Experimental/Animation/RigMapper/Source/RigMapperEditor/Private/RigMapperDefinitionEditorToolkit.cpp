@@ -4,10 +4,13 @@
 
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
+#include "RigMapperEditorGraphUtils.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraphNode.h"
 #include "RigMapperGraph/SRigMapperDefinitionGraphEditor.h"
 #include "RigMapperGraph/SRigMapperValidationBanner.h"
+#include "RigMapperAuthoringSubsystem.h"
+#include "RigMapperEditorLog.h"
 #include "RigMapperEditorModule.h"
 
 #include "CrossRig/RigMapperGraphPatchService.h"
@@ -24,6 +27,7 @@
 #include "RigMapperGraph/SRigMapperDefinitionStructureView.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "Editor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Text/STextBlock.h"
@@ -53,24 +57,7 @@ void FRigMapperDefinitionEditorToolkit::Initialize(URigMapperDefinition* InDefin
 	Definition = InDefinition;
 	if (Definition)
 	{
-		URigMapperDefinitionEditorGraph* Graph = Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph);
-		if (!Graph)
-		{
-			Graph = NewObject<URigMapperDefinitionEditorGraph>(Definition, NAME_None, RF_Transactional);
-			Definition->EditorGraph = Graph;
-			Definition->MarkPackageDirty();
-			Graph->Initialize(Definition);
-			Graph->RebuildGraph();
-			Graph->LayoutNodes();
-		}
-		else
-		{
-			Graph->Initialize(Definition);
-			Graph->RebuildNodeMaps();
-			// The definition may have been changed outside the graph (bake, JSON import) while the
-			// editor was closed - the persisted graph does not follow such changes by itself.
-			Graph->SyncGraphFromDefinition();
-		}
+		UE::RigMapper::EditorGraph::GetOrCreateInitializedGraph(Definition);
 
 		// Bakes, JSON imports and details-panel edits mutate the definition without touching the graph.
 		// HandleGraphStructureUpdated resyncs first (hash-gated) so a later save or close cannot write
@@ -195,7 +182,18 @@ void FRigMapperDefinitionEditorToolkit::OnClose()
 		// Sync graph state back to Definition before closing
 		if (URigMapperDefinitionEditorGraph* Graph = Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph))
 		{
-			Graph->ApplyToDefinition();
+			// Same rule as the save hook: never write unapplied graph work over an external definition change.
+			// The graph keeps its edits, so the conflict is still there to resolve on the next open.
+			if (Graph->HasSyncConflictWithDefinition())
+			{
+				UE_LOGF(LogRigMapperEditor, Warning,
+					"Skipped applying the unapplied RigMapper graph of %ls on close: the definition also changed outside the graph. Resolve the conflict before saving.",
+					*Definition->GetPathName());
+			}
+			else
+			{
+				Graph->ApplyToDefinition();
+			}
 			Graph->OnGraphStructureUpdated.RemoveAll(this);
 			Graph->OnDefinitionDirtyStateChanged.RemoveAll(this);
 			Definition->OnRigMapperDefinitionCreated.RemoveAll(this);
@@ -260,8 +258,14 @@ void FRigMapperDefinitionEditorToolkit::OnClose()
 	PreviewScene.Reset();
 
 	// Slate tabs may outlive the toolkit; explicitly stop the authoring world and retire its rigs.
+	// The session belongs to the authoring subsystem (scripts share it), so end it there.
 	if (PosePairViewModel.IsValid())
 	{
+		URigMapperAuthoringSubsystem* AuthoringSubsystem = GEditor ? GEditor->GetEditorSubsystem<URigMapperAuthoringSubsystem>() : nullptr;
+		if (AuthoringSubsystem && Definition)
+		{
+			AuthoringSubsystem->ShutdownSession(Definition);
+		}
 		PosePairViewModel->Shutdown();
 	}
 	PosePairsPanel.Reset();
@@ -576,8 +580,11 @@ TSharedRef<SDockTab> FRigMapperDefinitionEditorToolkit::SpawnPosePairsTab(const 
 
 	if (!PosePairViewModel.IsValid() && Definition)
 	{
-		PosePairViewModel = MakeShared<FRigMapperPoseAuthoringViewModel>(
-			Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph));
+		// One session per definition, shared with Python and AI toolset callers.
+		if (URigMapperAuthoringSubsystem* AuthoringSubsystem = GEditor ? GEditor->GetEditorSubsystem<URigMapperAuthoringSubsystem>() : nullptr)
+		{
+			PosePairViewModel = AuthoringSubsystem->GetOrCreateSession(Definition);
+		}
 	}
 	if (PosePairViewModel.IsValid())
 	{
@@ -652,6 +659,117 @@ void FRigMapperDefinitionEditorToolkit::InvokePosePairsTab()
 	{
 		Manager->TryInvokeTab(FTabId(DefinitionEditorPosePairsTabId));
 	}
+}
+
+bool FRigMapperDefinitionEditorToolkit::SelectNodesByName(const TArray<FString>& InNames, FString& OutError)
+{
+	if (!GraphEditor.IsValid() || !Definition)
+	{
+		OutError = TEXT("The definition graph tab is not open.");
+		return false;
+	}
+	URigMapperDefinitionEditorGraph* Graph = Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph);
+	if (!Graph)
+	{
+		OutError = TEXT("The definition has no editor graph.");
+		return false;
+	}
+
+	TArray<FString> Inputs;
+	TArray<FString> Features;
+	TArray<FString> Outputs;
+	TArray<FString> NullOutputs;
+	for (const FString& Name : InNames)
+	{
+		URigMapperDefinitionEditorGraphNode* Feature = Graph->FindFeatureNodeByName(Name);
+		URigMapperDefinitionEditorGraphNode* Output = Graph->FindOutputNodeByName(Name);
+		if (Feature && Output && Feature->GetNodeType() != ERigMapperFeatureType::Input)
+		{
+			OutError = FString::Printf(
+				TEXT("Node name '%s' is used by both a feature and an output node; rename one first."), *Name);
+			return false;
+		}
+		if (!Feature && !Output)
+		{
+			OutError = FString::Printf(TEXT("No node named '%s'."), *Name);
+			return false;
+		}
+		URigMapperDefinitionEditorGraphNode* NodesToSelect[2] = { Feature, Output };
+		for (int32 Index = 0; Index < 2; ++Index)
+		{
+			if (!NodesToSelect[Index])
+			{
+				continue;
+			}
+			switch (NodesToSelect[Index]->GetNodeType())
+			{
+			case ERigMapperFeatureType::Input:
+				Inputs.Add(Name);
+				break;
+			case ERigMapperFeatureType::Output:
+				Outputs.Add(Name);
+				break;
+			case ERigMapperFeatureType::NullOutput:
+				NullOutputs.Add(Name);
+				break;
+			default:
+				Features.Add(Name);
+				break;
+			}
+		}
+	}
+
+	GraphEditor->SelectNodes(Inputs, Features, Outputs, NullOutputs);
+	return true;
+}
+
+bool FRigMapperDefinitionEditorToolkit::FocusNodeByName(const FString& InName, FString& OutError)
+{
+	if (!GraphEditor.IsValid() || !Definition)
+	{
+		OutError = TEXT("The definition graph tab is not open.");
+		return false;
+	}
+	URigMapperDefinitionEditorGraph* Graph = Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph);
+	if (!Graph)
+	{
+		OutError = TEXT("The definition has no editor graph.");
+		return false;
+	}
+	URigMapperDefinitionEditorGraphNode* Feature = Graph->FindFeatureNodeByName(InName);
+	URigMapperDefinitionEditorGraphNode* Output = Graph->FindOutputNodeByName(InName);
+	if (Feature && Output && Feature->GetNodeType() != ERigMapperFeatureType::Input)
+	{
+		OutError = FString::Printf(
+			TEXT("Node name '%s' is used by both a feature and an output node; rename one first."), *InName);
+		return false;
+	}
+	URigMapperDefinitionEditorGraphNode* Node = Output ? Output : Feature;
+	if (!Node)
+	{
+		OutError = FString::Printf(TEXT("No node named '%s'."), *InName);
+		return false;
+	}
+	GraphEditor->FocusNode(Node);
+	return true;
+}
+
+TArray<FString> FRigMapperDefinitionEditorToolkit::GetSelectedNodeNames() const
+{
+	TArray<FString> Names;
+	if (!GraphEditor.IsValid())
+	{
+		return Names;
+	}
+	const TSet<UObject*> Selected = GraphEditor->GetSelectedNodes();
+	for (UObject* Object : Selected)
+	{
+		if (const URigMapperDefinitionEditorGraphNode* Node = Cast<URigMapperDefinitionEditorGraphNode>(Object))
+		{
+			Names.Add(Node->NodeName);
+		}
+	}
+	return Names;
 }
 
 bool FRigMapperDefinitionEditorToolkit::HandleIsPropertyVisible(const FPropertyAndParent& PropertyAndParent)

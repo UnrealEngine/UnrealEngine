@@ -26,6 +26,7 @@ class URigMapperDefinitionEditorGraph : public UEdGraph
 
 public:
 	UE_API void Initialize(URigMapperDefinition* InDefinition);
+	UE_API virtual void PostEditUndo() override;
 	
 	FOnGraphStructureUpdated OnGraphStructureUpdated;
 	/** Broadcast when the graph starts or stops holding changes that have not been applied to the definition. */
@@ -55,9 +56,21 @@ public:
 	/**
 	 * Brings the graph back in sync with the definition when its content changed outside the graph
 	 * (bake, JSON import) since the graph was last built or applied. No-op when the content hash
-	 * matches; otherwise a full RebuildGraph (node positions are not preserved).
+	 * matches. If current graph content already matches the definition, only the sync baseline changes.
+	 * When the graph holds unapplied edits AND the definition changed, the graph is kept and a warning
+	 * is logged (see HasSyncConflictWithDefinition) - the caller resolves the conflict explicitly.
+	 * Only with no unapplied edits does this fall through to a full RebuildGraph (node positions are
+	 * not preserved).
 	 */
 	UE_API void SyncGraphFromDefinition();
+
+	/**
+	 * True when the definition changed outside this graph (bake, JSON import) while the graph holds
+	 * unapplied edits of its own. SyncGraphFromDefinition refuses to rebuild in that state - the
+	 * definition would silently discard artist work; the caller must resolve the conflict explicitly.
+	 * Pure: no pin resolution, no baseline update, no package dirtied.
+	 */
+	UE_API bool HasSyncConflictWithDefinition() const;
 	void RequestRefreshLayout(bool bInRefreshLayout) { bRefreshLayout = bInRefreshLayout; }
 	bool NeedsRefreshLayout() const { return bRefreshLayout; }
 
@@ -86,6 +99,12 @@ public:
 	void GetExistingNodeNames(const ERigMapperFeatureType InNodeType, TArray<FString>& OutExistingNames);
 
 	UE_API URigMapperDefinitionEditorGraphNode* CreateGraphNode(const ERigMapperFeatureType InNodeType, UEdGraphPin* InFromPin, const FVector2f& InLocation, bool bSelectNewNode = true, const FString InDesiredNodeName = TEXT(""));
+
+	/**
+	 * Deletes the given nodes the same way the graph editor does: schema neighbour cleanup,
+	 * DestroyNode, maps, unapplied flag. Comments do not mark the definition out of sync.
+	 */
+	UE_API void RemoveNodes(const TArray<UEdGraphNode*>& InNodes);
 	UE_API TArray<URigMapperDefinitionEditorGraphNode*> GetNodesByName(const TArray<FString>& Inputs, const TArray<FString>& Features, const TArray<FString>& Outputs, const TArray<FString>& NullOutputs) const;
 	/** Retrieves first feature node that matches the InNodeName (assumes node names are unique and includes input nodes) */
 	UE_API URigMapperDefinitionEditorGraphNode* FindFeatureNodeByName(const FString& InNodeName);
@@ -99,12 +118,20 @@ public:
 	UE_API bool RemoveNodeFromMap(const FString& InNodeName, const ERigMapperFeatureType InNodeType);
 	/** Rebuilds node map from graph nodes **/
 	UE_API void RebuildNodeMaps();
+	/**
+	 * Inputs compile in Nodes order (see ConstructNodes). Graphs saved before inputs were constructed
+	 * first can hold them output-first; while the graph is in sync its input names match the definition,
+	 * so this moves input nodes into definition order within their existing Nodes slots. No-op otherwise.
+	 */
+	UE_API void NormalizeInputNodeOrder();
 	/** Gets the next available node position. Input types are placed in the input column; all other types in the output column. */
 	UE_API FVector2D GetNextNodeSlotPosition(ERigMapperFeatureType InNodeType) const;
 	/** Gets the position for the next node below the given node **/
 	UE_API FVector2D GetNextNodeSlotPositionFromNode(const URigMapperDefinitionEditorGraphNode* InNode) const;
 
 private:
+	/** Advances the nontransactional sync baseline only when both current representations already agree. */
+	bool TryReconcileMatchingDefinition();
 	UE_API void ConstructNodes();
 	UE_API void RemoveAllNodes();
 	UE_API URigMapperDefinitionEditorGraphNode* ConstructGraphNode(const FString& NodeName, const ERigMapperFeatureType NodeType);
@@ -130,9 +157,13 @@ private:
 
 	/**
 	 * True while the graph holds changes ApplyToDefinition has not yet written to the asset definition.
-	 * Session-only (not serialized). Not transactional: save clears it without Modify(), so undo
-	 * must recompute it from content rather than restore a snapshot.
+	 * Serialized (not transactional) so a conflict save - a package written with an unapplied graph
+	 * next to an externally changed definition - still reports unapplied work after reload; without
+	 * it, the first SyncGraphFromDefinition would rebuild from the definition and discard that work.
+	 * Save clears it without Modify(), so undo recomputes it from content rather than restoring a
+	 * snapshot (see RecomputeDefinitionOutOfSync).
 	 */
+	UPROPERTY(NonTransactional)
 	bool bDefinitionOutOfSync = false;
 
 	/** Set while RebuildGraph constructs nodes so construction-time pin links are not read as user edits. */

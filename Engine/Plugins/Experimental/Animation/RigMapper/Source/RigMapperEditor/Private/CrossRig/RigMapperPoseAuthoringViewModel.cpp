@@ -4,14 +4,17 @@
 
 #include "Animation/DebugSkelMeshComponent.h"
 #include "CrossRig/RigMapperAuthoringSetupResolver.h"
+#include "CrossRig/RigMapperCrossRigTypes.h"
 #include "CrossRig/RigMapperPoseAuthoringDriver.h"
 #include "CrossRig/RigMapperPoseAuthoringSessionIO.h"
 #include "CrossRig/RigMapperPoseMappingService.h"
 #include "Engine/World.h"
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/WorldSettings.h"
+#include "RigMapperEditorGraphUtils.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraphNode.h"
+#include "Templates/UnrealTemplate.h"
 
 namespace UE::RigMapper::PoseAuthoring::View
 {
@@ -133,7 +136,11 @@ FRigMapperPoseAuthoringViewModel::FRigMapperPoseAuthoringViewModel(URigMapperDef
 {
 	if (InGraph && InGraph->GetDefinition())
 	{
-		Session.DefinitionPath = InGraph->GetDefinition()->GetPathName();
+		URigMapperDefinition* Definition = InGraph->GetDefinition();
+		Session.DefinitionPath = Definition->GetPathName();
+		MeshSelectionDefinition = Definition;
+		PreviewMeshesChangedHandle = Definition->OnPreviewMeshesChanged.AddRaw(this, &FRigMapperPoseAuthoringViewModel::AdoptSharedMeshes);
+		AdoptSharedMeshes();
 	}
 	Status = TEXT("Choose source and target rigs. This wizard owns its poses; Preview and Sequencer are not used.");
 }
@@ -179,6 +186,202 @@ void FRigMapperPoseAuthoringViewModel::InvalidateChannelIndex()
 uint32 FRigMapperPoseAuthoringViewModel::GetChannelRevision() const
 {
 	return ChannelRevision;
+}
+
+uint64 FRigMapperPoseAuthoringViewModel::GetRevision() const
+{
+	return Revision;
+}
+
+uint64 FRigMapperPoseAuthoringViewModel::GetConfigurationRevision() const
+{
+	return ConfigurationRevision;
+}
+
+uint64 FRigMapperPoseAuthoringViewModel::GetSideRevision(bool bSource) const
+{
+	return bSource ? SourceSideRevision : TargetSideRevision;
+}
+
+const FRigMapperAuthoringRigSettings& FRigMapperPoseAuthoringViewModel::GetDraft(bool bSource) const
+{
+	return bSource ? DraftSource : DraftTarget;
+}
+
+FRigMapperAuthoringRigSettings& FRigMapperPoseAuthoringViewModel::GetDraftMutable(bool bSource)
+{
+	return bSource ? DraftSource : DraftTarget;
+}
+
+uint64 FRigMapperPoseAuthoringViewModel::GetDraftRevision() const
+{
+	return DraftRevision;
+}
+
+void FRigMapperPoseAuthoringViewModel::MarkDraftEdited()
+{
+	// Drafts are session state readers poll under the revision, but they are not unsaved authoring
+	// work: a mesh pick before Start Posing must not make the session dirty.
+	++DraftRevision;
+	++Revision;
+	bDraftSetupErrorValid = false;
+}
+
+void FRigMapperPoseAuthoringViewModel::AdoptDraftsFromSession()
+{
+	DraftSource = Session.Source.Settings;
+	DraftTarget = Session.Target.Settings;
+	// Frozen is session state, not setup: an adopted frozen session must not make the next Start
+	// Posing begin frozen (every channel editable) without the user choosing Freeze and Edit.
+	DraftSource.bFrozenFrame = false;
+	DraftTarget.bFrozenFrame = false;
+	MarkDraftEdited();
+	PublishSharedMeshes();
+}
+
+void FRigMapperPoseAuthoringViewModel::ReplaceDraftMesh(bool bSource, const FSoftObjectPath& InMesh)
+{
+	FRigMapperAuthoringRigSettings& Settings = GetDraftMutable(bSource);
+	const FSoftObjectPath PreviousMesh = Settings.Mesh;
+	Settings.Mesh = InMesh;
+	Settings.Mesh.TryLoad();
+	// Deformation overrides belong to the previous mesh. Discover the new mesh's defaults,
+	// including an empty post-process field when it has no attached AnimBlueprint.
+	Settings.PostProcessAnimBlueprint.Reset();
+	Settings.PoseAsset.Reset();
+	UE::RigMapper::PoseAuthoring::RefreshInheritedAssets(Settings, PreviousMesh);
+}
+
+void FRigMapperPoseAuthoringViewModel::AdoptSharedMeshes()
+{
+	URigMapperDefinition* Definition = MeshSelectionDefinition.Get();
+	if (!Definition || bClosed || bPublishingMeshSelection)
+	{
+		return;
+	}
+	bool bChanged = false;
+	for (const bool bSource : { true, false })
+	{
+		const FSoftObjectPath Mesh = (bSource ? Definition->SourceSkeletalMesh : Definition->TargetSkeletalMesh).ToSoftObjectPath();
+		if (GetDraft(bSource).Mesh != Mesh)
+		{
+			ReplaceDraftMesh(bSource, Mesh);
+			bChanged = true;
+		}
+	}
+	if (bChanged)
+	{
+		// A selection change must not discard a configured rig or its recorded examples.
+		MarkDraftEdited();
+	}
+}
+
+void FRigMapperPoseAuthoringViewModel::PublishSharedMeshes()
+{
+	if (URigMapperDefinition* Definition = MeshSelectionDefinition.Get())
+	{
+		TGuardValue<bool> PublishingGuard(bPublishingMeshSelection, true);
+		UE::RigMapper::EditorGraph::SetPreviewMeshes(Definition, DraftSource.Mesh, DraftTarget.Mesh);
+	}
+}
+
+void FRigMapperPoseAuthoringViewModel::SetDraftMesh(bool bSource, const FSoftObjectPath& InMesh)
+{
+	if (bClosed || GetDraft(bSource).Mesh == InMesh)
+	{
+		return;
+	}
+	ReplaceDraftMesh(bSource, InMesh);
+	MarkDraftEdited();
+	PublishSharedMeshes();
+}
+
+void FRigMapperPoseAuthoringViewModel::SetDraftProvider(bool bSource, ERigMapperAuthoringProvider InProvider)
+{
+	FRigMapperAuthoringRigSettings& Settings = GetDraftMutable(bSource);
+	Settings.Provider = InProvider;
+	Settings.bFrozenFrame = false;
+	if (Settings.Provider != ERigMapperAuthoringProvider::ControlCurves)
+	{
+		Settings.ControlRig.Reset();
+	}
+	else if (Settings.ControlRig.IsNull())
+	{
+		// Restore only the mesh default Control Rig; PoseAsset/post-process choices stay untouched.
+		Settings.ControlRig = UE::RigMapper::PoseAuthoring::DiscoverMeshDefaults(Settings.Mesh).ControlRig;
+	}
+	if (Settings.Provider != ERigMapperAuthoringProvider::AnimationFrame)
+	{
+		Settings.Animation.Reset();
+		Settings.TimeSeconds = 0.0;
+	}
+	MarkDraftEdited();
+}
+
+void FRigMapperPoseAuthoringViewModel::SetDraftControlRig(bool bSource, const FSoftObjectPath& InAsset)
+{
+	GetDraftMutable(bSource).ControlRig = InAsset;
+	MarkDraftEdited();
+}
+
+void FRigMapperPoseAuthoringViewModel::SetDraftPostProcessAnimBlueprint(bool bSource, const FSoftObjectPath& InAsset)
+{
+	GetDraftMutable(bSource).PostProcessAnimBlueprint = InAsset;
+	MarkDraftEdited();
+}
+
+void FRigMapperPoseAuthoringViewModel::SetDraftPoseAsset(bool bSource, const FSoftObjectPath& InAsset)
+{
+	GetDraftMutable(bSource).PoseAsset = InAsset;
+	MarkDraftEdited();
+}
+
+void FRigMapperPoseAuthoringViewModel::SetDraftAnimation(bool bSource, const FSoftObjectPath& InAsset, double InTimeSeconds)
+{
+	FRigMapperAuthoringRigSettings& Settings = GetDraftMutable(bSource);
+	Settings.Animation = InAsset;
+	Settings.TimeSeconds = FMath::IsFinite(InTimeSeconds) ? InTimeSeconds : 0.0;
+	MarkDraftEdited();
+}
+
+FString FRigMapperPoseAuthoringViewModel::GetDraftSetupError() const
+{
+	if (!bDraftSetupErrorValid)
+	{
+		// Discovery resolves only; the drafts may reference meshes not yet loaded (e.g. a loaded
+		// session). One TryLoad per recompute, not per Slate poll.
+		DraftSource.Mesh.TryLoad();
+		DraftTarget.Mesh.TryLoad();
+		FString SourceError;
+		FString TargetError;
+		UE::RigMapper::PoseAuthoring::PreflightProvider(DraftSource, SourceError);
+		UE::RigMapper::PoseAuthoring::PreflightProvider(DraftTarget, TargetError);
+		TArray<FString> Errors;
+		if (!SourceError.IsEmpty())
+		{
+			Errors.Add(TEXT("Source: ") + SourceError);
+		}
+		if (!TargetError.IsEmpty())
+		{
+			Errors.Add(TEXT("Target: ") + TargetError);
+		}
+		CachedDraftSetupError = FString::Join(Errors, TEXT("\n"));
+		bDraftSetupErrorValid = true;
+	}
+	return CachedDraftSetupError;
+}
+
+bool FRigMapperPoseAuthoringViewModel::ConfigureFromDrafts()
+{
+	const FString SetupError = GetDraftSetupError();
+	if (!SetupError.IsEmpty())
+	{
+		return SetError(SetupError);
+	}
+	// Copies: Configure re-adopts the drafts from the configured sides on success.
+	const FRigMapperAuthoringRigSettings Source = DraftSource;
+	const FRigMapperAuthoringRigSettings Target = DraftTarget;
+	return Configure(Source, Target);
 }
 
 const FRigMapperAuthoringChannel* FRigMapperPoseAuthoringViewModel::FindChannel(bool bSource, const FString& InName) const
@@ -282,6 +485,7 @@ bool FRigMapperPoseAuthoringViewModel::SetError(const FString& InError)
 
 void FRigMapperPoseAuthoringViewModel::MarkEdited(bool bInvalidateProposal)
 {
+	++Revision;
 	bDirty = true;
 	bReadinessValid = false;
 	bCustomNeutralValid = false;
@@ -294,9 +498,10 @@ void FRigMapperPoseAuthoringViewModel::MarkEdited(bool bInvalidateProposal)
 
 void FRigMapperPoseAuthoringViewModel::MarkPoseValueEdited()
 {
+	++Revision;
 	bDirty = true;
 	// Readiness only reads live values while no examples exist (IsPosed). Once examples exist it
-	// depends on inclusion/examples/neutral/rule, so slider ticks keep the cached proposal path.
+	// depends on recorded examples/neutral/rule, so slider ticks keep the cached proposal path.
 	if (Session.Examples.IsEmpty())
 	{
 		bReadinessValid = false;
@@ -305,6 +510,7 @@ void FRigMapperPoseAuthoringViewModel::MarkPoseValueEdited()
 
 void FRigMapperPoseAuthoringViewModel::InvalidateProposal()
 {
+	++Revision;
 	bReadinessValid = false;
 	const bool bHadMappedRig = MappedDriver.IsValid();
 	bHasProposal = false;
@@ -355,11 +561,16 @@ bool FRigMapperPoseAuthoringViewModel::Configure(
 	Session.Target = MoveTemp(TargetSide);
 	Session.Examples.Reset();
 	Session.ExampleReplays.Reset();
+	NormalizeRuleForBlendEligibility();
 	Session.GroupId = FGuid::NewGuid();
 	InvalidateChannelIndex();
+	++ConfigurationRevision;
+	++SourceSideRevision;
+	++TargetSideRevision;
+	AdoptDraftsFromSession();
 	MarkEdited(false);
 	UpdatePlacement();
-	Status = TEXT("Source is on the left; desired target is on the right. Include channels, pose each side, then Add Example.");
+	Status = TEXT("Source is on the left; desired target is on the right. Select channels for this example, pose each side, then Add Example.");
 	const FString SourceWarning = SourceDriver->GetSetupWarning();
 	const FString TargetWarning = TargetDriver->GetSetupWarning();
 	if (!SourceWarning.IsEmpty())
@@ -375,19 +586,49 @@ bool FRigMapperPoseAuthoringViewModel::Configure(
 
 bool FRigMapperPoseAuthoringViewModel::SetChannelValue(bool bSource, const FString& InName, double InValue)
 {
-	if (!IsConfigured() || !FMath::IsFinite(InValue))
+	return SetChannelValues(bSource, { TPair<FString, double>(InName, InValue) });
+}
+
+bool FRigMapperPoseAuthoringViewModel::SetChannelValues(bool bSource, const TArray<TPair<FString, double>>& InValues)
+{
+	if (!IsConfigured())
 	{
-		return SetError(TEXT("A configured rig and a finite channel value are required."));
+		return SetError(TEXT("Configure both rigs before posing."));
+	}
+	if (InValues.IsEmpty())
+	{
+		return SetError(TEXT("No channel values were given."));
 	}
 	FRigMapperAuthoringSide& Side = bSource ? Session.Source : Session.Target;
-	FRigMapperAuthoringChannel* Channel = FindChannelMutable(bSource, InName);
-	if (!Channel || !Channel->bEditable)
+	// Validate everything before touching the side, so a rejected batch leaves no partial pose.
+	TArray<FRigMapperAuthoringChannel*> Targets;
+	Targets.Reserve(InValues.Num());
+	FRigMapperNameSet SeenNames;
+	for (const TPair<FString, double>& Edit : InValues)
 	{
-		return SetError(TEXT("This channel is read-only. Freeze an animation frame before editing its curves."));
-	}
-	if (FMath::Abs(InValue) > static_cast<double>(MAX_flt))
-	{
-		return SetError(TEXT("This value cannot be represented by the rig's float channel."));
+		FRigMapperAuthoringChannel* Channel = FindChannelMutable(bSource, Edit.Key);
+		if (!Channel)
+		{
+			return SetError(FString::Printf(TEXT("Channel '%s' does not exist on the %s rig."), *Edit.Key,
+				bSource ? TEXT("source") : TEXT("target")));
+		}
+		if (!Channel->bEditable)
+		{
+			return SetError(FString::Printf(TEXT("Channel '%s' is read-only. Freeze an animation frame before editing its curves."),
+				*Edit.Key));
+		}
+		if (!FMath::IsFinite(Edit.Value) || FMath::Abs(Edit.Value) > static_cast<double>(MAX_flt))
+		{
+			return SetError(FString::Printf(TEXT("Channel '%s' needs a finite value the rig's float channel can represent."),
+				*Edit.Key));
+		}
+		bool bAlreadySeen = false;
+		SeenNames.Add(Edit.Key, &bAlreadySeen);
+		if (bAlreadySeen)
+		{
+			return SetError(FString::Printf(TEXT("Channel '%s' is listed more than once."), *Edit.Key));
+		}
+		Targets.Add(Channel);
 	}
 	// ApplyPose can rewrite channel values while clamping before it fails, so snapshot values
 	// (cheap doubles, no string copies) and restore them all on failure.
@@ -397,8 +638,10 @@ bool FRigMapperPoseAuthoringViewModel::SetChannelValue(bool bSource, const FStri
 	{
 		PreviousValues.Add(Existing.Value);
 	}
-	const float RuntimeValue = static_cast<float>(InValue);
-	Channel->Value = static_cast<double>(RuntimeValue);
+	for (int32 EditIndex = 0; EditIndex < InValues.Num(); ++EditIndex)
+	{
+		Targets[EditIndex]->Value = static_cast<double>(static_cast<float>(InValues[EditIndex].Value));
+	}
 	FString Error;
 	FRigMapperPoseAuthoringDriver* Driver = bSource ? SourceDriver.Get() : TargetDriver.Get();
 	if (!Driver->ApplyPose(Side, Error))
@@ -429,7 +672,8 @@ void FRigMapperPoseAuthoringViewModel::SetChannelIncluded(bool bSource, const FS
 		if (Channel->bIncluded != bIncluded)
 		{
 			Channel->bIncluded = bIncluded;
-			MarkEdited(true);
+			NormalizeRuleForBlendEligibility();
+			MarkEdited(false);
 		}
 	}
 }
@@ -468,6 +712,11 @@ void FRigMapperPoseAuthoringViewModel::SetLabel(const FString& InLabel)
 
 void FRigMapperPoseAuthoringViewModel::SetRule(ERigMapperAuthoringRule InRule)
 {
+	if (InRule == ERigMapperAuthoringRule::CombinedExpression && !CanUseManualBlendWeights())
+	{
+		SetError(TEXT("Manual blend weights require multiple source candidates for at least one target."));
+		return;
+	}
 	if (Session.Rule != InRule)
 	{
 		Session.Rule = InRule;
@@ -576,6 +825,58 @@ bool FRigMapperPoseAuthoringViewModel::RevertNeutralToRest()
 	return true;
 }
 
+bool FRigMapperPoseAuthoringViewModel::CanUseManualBlendWeights() const
+{
+	if (IsConfigured())
+	{
+		int32 SelectedSourceCount = 0;
+		int32 SelectedTargetCount = 0;
+		for (const FRigMapperAuthoringChannel& Channel : Session.Source.Channels)
+		{
+			SelectedSourceCount += Channel.bIncluded ? 1 : 0;
+		}
+		for (const FRigMapperAuthoringChannel& Channel : Session.Target.Channels)
+		{
+			SelectedTargetCount += Channel.bIncluded ? 1 : 0;
+		}
+		if (SelectedSourceCount > 1 && SelectedTargetCount > 0)
+		{
+			return true;
+		}
+	}
+
+	// Channel names are case-sensitive; stock FString keys would merge case-only variants (FRigMapperNameKeyFuncs).
+	struct FTargetNameKeyFuncs : TDefaultMapKeyFuncs<FString, FRigMapperNameSet, false>
+	{
+		static bool Matches(const FString& InA, const FString& InB)
+		{
+			return FRigMapperNameKeyFuncs::Matches(InA, InB);
+		}
+
+		static uint32 GetKeyHash(const FString& InKey)
+		{
+			return FRigMapperNameKeyFuncs::GetKeyHash(InKey);
+		}
+	};
+	TMap<FString, FRigMapperNameSet, FDefaultSetAllocator, FTargetNameKeyFuncs> SourcesByTarget;
+	for (const FRigMapperPosePair& Example : Session.Examples)
+	{
+		for (const FRigMapperPoseValue& Target : Example.TargetReference.Values)
+		{
+			FRigMapperNameSet& Sources = SourcesByTarget.FindOrAdd(Target.Name);
+			for (const FRigMapperPoseValue& Source : Example.Source.Values)
+			{
+				Sources.Add(Source.Name);
+			}
+			if (Sources.Num() > 1)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 bool FRigMapperPoseAuthoringViewModel::HasCustomNeutral() const
 {
 	using namespace UE::RigMapper::PoseAuthoring::Guidance;
@@ -595,7 +896,10 @@ void FRigMapperPoseAuthoringViewModel::ExcludeChannels(bool bSource, const TArra
 	int32 ExcludedCount = 0;
 	for (FRigMapperAuthoringChannel& Channel : Side.Channels)
 	{
-		if (Channel.bIncluded && InNames.Contains(Channel.Name))
+		if (Channel.bIncluded && InNames.ContainsByPredicate([&Channel](const FString& Name)
+			{
+				return Name.Equals(Channel.Name, ESearchCase::CaseSensitive);
+			}))
 		{
 			Channel.bIncluded = false;
 			++ExcludedCount;
@@ -603,8 +907,9 @@ void FRigMapperPoseAuthoringViewModel::ExcludeChannels(bool bSource, const TArra
 	}
 	if (ExcludedCount > 0)
 	{
-		MarkEdited(true);
-		Status = FString::Printf(TEXT("Excluded %d %s channel(s). Existing examples keep their recorded values."),
+		NormalizeRuleForBlendEligibility();
+		MarkEdited(false);
+		Status = FString::Printf(TEXT("Deselected %d %s channel(s). Existing examples keep their recorded values."),
 			ExcludedCount, bSource ? TEXT("source") : TEXT("target"));
 	}
 }
@@ -625,97 +930,49 @@ const FRigMapperPoseAuthoringViewModel::FReadiness& FRigMapperPoseAuthoringViewM
 		return Result;
 	}
 
-	TArray<const FRigMapperAuthoringChannel*> Sources;
+	if (!Session.Examples.IsEmpty())
+	{
+		FRigMapperPoseMappingProposal Candidate;
+		FString Error;
+		Result.Step = 3;
+		if (!FRigMapperPoseMappingService::BuildProposal(Session, Candidate, Error,
+			UE::RigMapper::PoseAuthoring::View::CollectGraphFeatureNames(Graph.Get())))
+		{
+			Result.Message = TEXT("The recorded examples cannot build a mapping yet: ") + Error;
+			return Result;
+		}
+		Result.bReady = true;
+		Result.Step = 4;
+		Result.Message = FString::Printf(TEXT("Ready: %d source -> %d target channel(s) from %d recorded example(s). "
+			"Review Mapping, or select channels for another example."), Candidate.Inputs.Num(), Candidate.Outputs.Num(), Session.Examples.Num());
+		return Result;
+	}
+
+	int32 SourceCount = 0;
 	int32 TargetCount = 0;
 	for (const FRigMapperAuthoringChannel& Channel : Session.Source.Channels)
 	{
-		if (Channel.bIncluded)
-		{
-			Sources.Add(&Channel);
-		}
+		SourceCount += Channel.bIncluded ? 1 : 0;
 	}
 	for (const FRigMapperAuthoringChannel& Channel : Session.Target.Channels)
 	{
 		TargetCount += Channel.bIncluded ? 1 : 0;
 	}
-	if (Sources.IsEmpty() || TargetCount == 0)
+	if (SourceCount == 0 || TargetCount == 0)
 	{
 		Result.Step = 1;
-		Result.Message = FString::Printf(TEXT("Check Include on at least one %s channel."),
-			Sources.IsEmpty() && TargetCount == 0 ? TEXT("source and one target") : Sources.IsEmpty() ? TEXT("source") : TEXT("target"));
+		Result.Message = FString::Printf(TEXT("Select at least one %s channel for this example."),
+			SourceCount == 0 && TargetCount == 0 ? TEXT("source and one target") : SourceCount == 0 ? TEXT("source") : TEXT("target"));
 		return Result;
 	}
 
-	const TArray<FRigMapperPosePair>& Examples = Session.Examples;
-	if (Examples.IsEmpty())
-	{
-		const bool bSourcePosed = IsPosed(Session.Source);
-		const bool bTargetPosed = IsPosed(Session.Target);
-		Result.Step = bSourcePosed && bTargetPosed ? 3 : 2;
-		Result.Message = Result.Step == 2
-			? FString::Printf(TEXT("Pose %s into the same expression using the included channels, then add it as an example."),
-				!bSourcePosed && !bTargetPosed ? TEXT("both rigs") : !bSourcePosed ? TEXT("the source rig") : TEXT("the target rig"))
-			: FString(TEXT("Name this expression and click Add Example."));
-		return Result;
-	}
-
-	TArray<FString> MissingSources;
-	for (const FRigMapperAuthoringChannel* Channel : Sources)
-	{
-		const double Neutral = GetNeutral(Session.Source, *Channel);
-		bool bMoved = false;
-		bool bMissing = false;
-		for (const FRigMapperPosePair& Example : Examples)
-		{
-			const FRigMapperPoseValue* Value = Example.Source.FindValue(Channel->Name);
-			bMissing |= Value == nullptr;
-			bMoved |= Value && !IsAtValue(Value->Value, Neutral);
-		}
-		if (bMissing)
-		{
-			MissingSources.Add(Channel->Name);
-		}
-		else if (!bMoved)
-		{
-			Result.UnusedSources.Add(Channel->Name);
-		}
-	}
-	Result.Step = 3;
-	if (!MissingSources.IsEmpty())
-	{
-		Result.Message = FString::Printf(TEXT("%s was included after some examples were recorded, so those examples have no value for it. "
-			"Exclude it, or remove and re-add those examples."), *JoinNames(MissingSources));
-		return Result;
-	}
-	if (!Result.UnusedSources.IsEmpty())
-	{
-		Result.Message = FString::Printf(TEXT("Source %s never moves away from neutral in any example, so its effect cannot be learned. "
-			"Exclude it, or pose it in an example."), *JoinNames(Result.UnusedSources));
-		return Result;
-	}
-	const bool bLearnWeights = Session.Rule == ERigMapperAuthoringRule::Independent && Sources.Num() > 1;
-	if (bLearnWeights && Examples.Num() < Sources.Num())
-	{
-		Result.Message = FString::Printf(TEXT("%d source channels need at least %d examples in which they move independently "
-			"(you have %d). Add examples, include fewer source channels, or choose 'Set blend weights manually'."),
-			Sources.Num(), Sources.Num(), Examples.Num());
-		return Result;
-	}
-
-	FRigMapperPoseMappingProposal Candidate;
-	FString Error;
-	if (!FRigMapperPoseMappingService::BuildProposal(Session, Candidate, Error,
-		UE::RigMapper::PoseAuthoring::View::CollectGraphFeatureNames(Graph.Get())))
-	{
-		Result.Message = TEXT("The mapping cannot be built yet: ") + Error;
-		return Result;
-	}
-	Result.bReady = true;
-	Result.Step = 4;
-	Result.Message = FString::Printf(TEXT("Ready: %d source -> %d target channel(s) from %d example(s), %s. Click Review Mapping."),
-		Sources.Num(), TargetCount, Examples.Num(),
-		bLearnWeights ? TEXT("with learned weights")
-		: Sources.Num() == 1 ? TEXT("as one curve per target") : TEXT("using your blend weights"));
+	const bool bSourcePosed = IsPosed(Session.Source);
+	const bool bTargetPosed = IsPosed(Session.Target);
+	Result.Step = bSourcePosed && bTargetPosed ? 3 : 2;
+	Result.Message = Result.Step == 2
+		? FString::Printf(TEXT("Pose %s using the selected channels, then Add Example. A selected zero is also recorded."),
+			!bSourcePosed && !bTargetPosed ? TEXT("both rigs") : !bSourcePosed ? TEXT("the source rig") : TEXT("the target rig"))
+		: FString(TEXT("Add Example to record these poses. The name is optional; a default is generated."));
 	return Result;
 }
 
@@ -734,6 +991,7 @@ bool FRigMapperPoseAuthoringViewModel::SampleAnimation(bool bSource, double InTi
 	}
 	(bSource ? Session.Source : Session.Target) = MoveTemp(NewSide);
 	InvalidateChannelIndex();
+	++(bSource ? SourceSideRevision : TargetSideRevision);
 	MarkEdited(false);
 	if (bShowingMapped)
 	{
@@ -767,12 +1025,57 @@ bool FRigMapperPoseAuthoringViewModel::FreezeAnimation(bool bSource)
 	return true;
 }
 
+void FRigMapperPoseAuthoringViewModel::NormalizeRuleForBlendEligibility()
+{
+	if (Session.Rule == ERigMapperAuthoringRule::CombinedExpression && !CanUseManualBlendWeights())
+	{
+		Session.Rule = ERigMapperAuthoringRule::Independent;
+		InvalidateProposal();
+	}
+}
+
+void FRigMapperPoseAuthoringViewModel::ClearExampleSelection()
+{
+	for (FRigMapperAuthoringSide* Side : { &Session.Source, &Session.Target })
+	{
+		for (FRigMapperAuthoringChannel& Channel : Side->Channels)
+		{
+			Channel.bIncluded = false;
+		}
+	}
+	NormalizeRuleForBlendEligibility();
+}
+
+bool FRigMapperPoseAuthoringViewModel::StartNewExample()
+{
+	if (!IsConfigured())
+	{
+		return SetError(TEXT("Configure both rigs before starting an example."));
+	}
+	ClearExampleSelection();
+	MarkEdited(false);
+	Status = TEXT("New example: select the channels to record. Poses are unchanged; saved examples are kept.");
+	return true;
+}
+
 bool FRigMapperPoseAuthoringViewModel::AddExample(const FString& InLabel)
 {
-	const FString Label = InLabel.TrimStartAndEnd();
-	if (!IsConfigured() || Label.IsEmpty())
+	FString Label = InLabel.TrimStartAndEnd();
+	if (!IsConfigured())
 	{
-		return SetError(TEXT("Pose both rigs and enter an example label."));
+		return SetError(TEXT("Configure and pose both rigs before adding an example."));
+	}
+	if (Label.IsEmpty())
+	{
+		int32 ExampleNumber = 1;
+		do
+		{
+			Label = FString::Printf(TEXT("Example %d"), ExampleNumber++);
+		}
+		while (Session.Examples.ContainsByPredicate([&Label](const FRigMapperPosePair& InPair)
+		{
+			return InPair.Label.Equals(Label, ESearchCase::CaseSensitive);
+		}));
 	}
 	if (Session.Examples.ContainsByPredicate([&Label](const FRigMapperPosePair& InPair)
 	{
@@ -788,7 +1091,7 @@ bool FRigMapperPoseAuthoringViewModel::AddExample(const FString& InLabel)
 	Pair.CapturedAtUtc = FDateTime::UtcNow();
 	if (!Pair.IsValid())
 	{
-		return SetError(TEXT("Include at least one source and one target channel before adding an example."));
+		return SetError(TEXT("Select at least one source and one target channel before adding an example."));
 	}
 	FRigMapperAuthoringExampleReplay Replay;
 	Replay.Label = Pair.Label;
@@ -807,14 +1110,120 @@ bool FRigMapperPoseAuthoringViewModel::AddExample(const FString& InLabel)
 	}
 	Session.Examples.Add(MoveTemp(Pair));
 	Session.ExampleReplays.Add(MoveTemp(Replay));
+	ClearExampleSelection();
 	MarkEdited(true);
-	Status = FString::Printf(TEXT("Example '%s' added."), *Label);
+	Status = FString::Printf(TEXT("Example '%s' added. Selections cleared for the next example; poses are unchanged."), *Label);
 	if (!AtNeutral.IsEmpty())
 	{
-		Status += FString::Printf(TEXT(" Note: source %s %s at neutral in this example, so this example teaches nothing about %s."),
-			*JoinNames(AtNeutral), AtNeutral.Num() == 1 ? TEXT("is") : TEXT("are"),
-			AtNeutral.Num() == 1 ? TEXT("that channel") : TEXT("those channels"));
+		Status += FString::Printf(TEXT(" Source %s %s recorded at neutral, not omitted."),
+			*JoinNames(AtNeutral), AtNeutral.Num() == 1 ? TEXT("is") : TEXT("are"));
 	}
+	return true;
+}
+
+bool FRigMapperPoseAuthoringViewModel::UpdateExample(int32 InIndex)
+{
+	if (!IsConfigured() || !Session.Examples.IsValidIndex(InIndex))
+	{
+		return SetError(TEXT("Configure both rigs and choose an existing example to update."));
+	}
+
+	const FString Label = Session.Examples[InIndex].Label;
+	FRigMapperPosePair UpdatedPair;
+	UpdatedPair.Label = Label;
+	UpdatedPair.Source = MakeSnapshot(Session.Source, true);
+	UpdatedPair.TargetReference = MakeSnapshot(Session.Target, true);
+	UpdatedPair.CapturedAtUtc = FDateTime::UtcNow();
+	if (!UpdatedPair.IsValid())
+	{
+		return SetError(TEXT("Select at least one source and one target channel before updating an example."));
+	}
+
+	FRigMapperAuthoringExampleReplay UpdatedReplay;
+	UpdatedReplay.Label = Label;
+	UpdatedReplay.SourceSettings = Session.Source.Settings;
+	UpdatedReplay.TargetSettings = Session.Target.Settings;
+	UpdatedReplay.SourcePose = MakeSnapshot(Session.Source, false);
+	UpdatedReplay.TargetPose = MakeSnapshot(Session.Target, false);
+	const FRigMapperPoseSnapshot* FullSnapshots[] = { &UpdatedReplay.SourcePose, &UpdatedReplay.TargetPose };
+	for (const FRigMapperPoseSnapshot* Snapshot : FullSnapshots)
+	{
+		if (Snapshot->IsEmpty())
+		{
+			return SetError(TEXT("Both complete replay poses must contain channel values before updating an example."));
+		}
+		TSet<FString> Names;
+		for (const FRigMapperPoseValue& Value : Snapshot->Values)
+		{
+			if (Value.Name.IsEmpty() || !FMath::IsFinite(Value.Value) || Names.Contains(Value.Name))
+			{
+				return SetError(TEXT("A complete replay pose contains an empty/duplicate channel name or non-finite value."));
+			}
+			Names.Add(Value.Name);
+		}
+	}
+	if (!FMath::IsFinite(UpdatedReplay.SourceSettings.TimeSeconds) || UpdatedReplay.SourceSettings.TimeSeconds < 0.0
+		|| !FMath::IsFinite(UpdatedReplay.TargetSettings.TimeSeconds) || UpdatedReplay.TargetSettings.TimeSeconds < 0.0)
+	{
+		return SetError(TEXT("Replay frame times must be finite and non-negative."));
+	}
+
+	const int32 ReplayIndex = Session.ExampleReplays.IndexOfByPredicate([&Label](const FRigMapperAuthoringExampleReplay& InReplay)
+	{
+		return InReplay.Label.Equals(Label, ESearchCase::CaseSensitive);
+	});
+
+	// Construct and validate the complete replacement before changing either persisted collection.
+	Session.Examples[InIndex] = MoveTemp(UpdatedPair);
+	if (ReplayIndex != INDEX_NONE)
+	{
+		Session.ExampleReplays[ReplayIndex] = MoveTemp(UpdatedReplay);
+	}
+	else
+	{
+		Session.ExampleReplays.Add(MoveTemp(UpdatedReplay));
+	}
+	NormalizeRuleForBlendEligibility();
+	MarkEdited(true);
+	Status = FString::Printf(TEXT("Example '%s' updated with the current selected evidence and full pose replay."), *Label);
+	return true;
+}
+
+bool FRigMapperPoseAuthoringViewModel::RenameExample(int32 InIndex, const FString& InNewLabel)
+{
+	if (!Session.Examples.IsValidIndex(InIndex))
+	{
+		return SetError(TEXT("Choose an existing example to rename."));
+	}
+	const FString NewLabel = InNewLabel.TrimStartAndEnd();
+	if (NewLabel.IsEmpty())
+	{
+		return SetError(TEXT("Example label must not be empty."));
+	}
+	for (int32 Index = 0; Index < Session.Examples.Num(); ++Index)
+	{
+		if (Index != InIndex && Session.Examples[Index].Label.Equals(NewLabel, ESearchCase::CaseSensitive))
+		{
+			return SetError(TEXT("An example already has that label."));
+		}
+	}
+
+	const FString OldLabel = Session.Examples[InIndex].Label;
+	if (OldLabel.Equals(NewLabel, ESearchCase::CaseSensitive))
+	{
+		return true;
+	}
+	const int32 ReplayIndex = Session.ExampleReplays.IndexOfByPredicate([&OldLabel](const FRigMapperAuthoringExampleReplay& InReplay)
+	{
+		return InReplay.Label.Equals(OldLabel, ESearchCase::CaseSensitive);
+	});
+	Session.Examples[InIndex].Label = NewLabel;
+	if (ReplayIndex != INDEX_NONE)
+	{
+		Session.ExampleReplays[ReplayIndex].Label = NewLabel;
+	}
+	MarkEdited(true);
+	Status = FString::Printf(TEXT("Example '%s' renamed to '%s' and its replay label was updated."), *OldLabel, *NewLabel);
 	return true;
 }
 
@@ -822,9 +1231,10 @@ bool FRigMapperPoseAuthoringViewModel::RestoreExample(int32 InIndex)
 {
 	if (!IsConfigured() || !Session.Examples.IsValidIndex(InIndex))
 	{
-		return false;
+		return SetError(TEXT("Configure both rigs and choose an existing example to recall."));
 	}
-	const FString Label = Session.Examples[InIndex].Label;
+	const FRigMapperPosePair& Example = Session.Examples[InIndex];
+	const FString Label = Example.Label;
 	const FRigMapperAuthoringExampleReplay* Replay = Session.ExampleReplays.FindByPredicate(
 		[&Label](const FRigMapperAuthoringExampleReplay& InReplay)
 		{
@@ -839,13 +1249,13 @@ bool FRigMapperPoseAuthoringViewModel::RestoreExample(int32 InIndex)
 	// is the one the rig exposes at the recorded frame, not whatever the current frame exposes.
 	FRigMapperAuthoringRigSettings Settings[] = { Replay->SourceSettings, Replay->TargetSettings };
 	const FRigMapperPoseSnapshot* Snapshots[] = { &Replay->SourcePose, &Replay->TargetPose };
+	const FRigMapperPoseSnapshot* Selections[] = { &Example.Source, &Example.TargetReference };
 	const FRigMapperAuthoringSide* Current[] = { &Session.Source, &Session.Target };
 	TUniquePtr<FRigMapperPoseAuthoringDriver> Drivers[] = {
 		MakeUnique<FRigMapperPoseAuthoringDriver>(), MakeUnique<FRigMapperPoseAuthoringDriver>()
 	};
 	FRigMapperAuthoringSide Sides[2];
 	FRigMapperPoseSnapshot Rests[2];
-	TArray<FString> DroppedIncluded;
 	FString Error;
 	for (int32 SideIndex = 0; SideIndex < 2; ++SideIndex)
 	{
@@ -863,6 +1273,12 @@ bool FRigMapperPoseAuthoringViewModel::RestoreExample(int32 InIndex)
 		FChannelIndexMap CurrentIndex;
 		FChannelIndexMap NewIndex;
 		FChannelIndexMap RecordedIndex;
+		FChannelIndexMap SelectedIndex;
+		SelectedIndex.Reserve(Selections[SideIndex]->Values.Num());
+		for (int32 Index = 0; Index < Selections[SideIndex]->Values.Num(); ++Index)
+		{
+			SelectedIndex.Add(Selections[SideIndex]->Values[Index].Name, Index);
+		}
 		CurrentIndex.Reserve(Current[SideIndex]->Channels.Num());
 		NewIndex.Reserve(Side.Channels.Num());
 		RecordedIndex.Reserve(Snapshots[SideIndex]->Values.Num());
@@ -878,17 +1294,17 @@ bool FRigMapperPoseAuthoringViewModel::RestoreExample(int32 InIndex)
 		{
 			RecordedIndex.Add(Snapshots[SideIndex]->Values[Index].Name, Index);
 		}
-		// Mapping settings (inclusion, neutral, mix weight) come from the current session; only the
-		// pose values come from the replay. Channels the recorded frame does not expose keep defaults.
+		// Full replay preserves deformation from unselected controls; only the sparse evidence
+		// determines which channels this example selected. Neutral and mix weights remain group settings.
 		for (FRigMapperAuthoringChannel& Channel : Side.Channels)
 		{
 			if (const int32* ExistingIndex = CurrentIndex.Find(Channel.Name))
 			{
 				const FRigMapperAuthoringChannel& Existing = Current[SideIndex]->Channels[*ExistingIndex];
 				Channel.NeutralValue = Existing.NeutralValue;
-				Channel.bIncluded = Existing.bIncluded;
 				Channel.MixerWeight = Existing.MixerWeight;
 			}
+			Channel.bIncluded = SelectedIndex.Contains(Channel.Name);
 			if (const int32* RecordedValueIndex = RecordedIndex.Find(Channel.Name))
 			{
 				const double Recorded = Snapshots[SideIndex]->Values[*RecordedValueIndex].Value;
@@ -909,11 +1325,16 @@ bool FRigMapperPoseAuthoringViewModel::RestoreExample(int32 InIndex)
 					*Value.Name));
 			}
 		}
-		for (const FRigMapperAuthoringChannel& Existing : Current[SideIndex]->Channels)
+		for (const FRigMapperPoseValue& Selected : Selections[SideIndex]->Values)
 		{
-			if (Existing.bIncluded && !NewIndex.Contains(Existing.Name))
+			const int32* RecordedValueIndex = RecordedIndex.Find(Selected.Name);
+			if (!NewIndex.Contains(Selected.Name) || !RecordedValueIndex)
 			{
-				DroppedIncluded.Add(Existing.Name);
+				return SetError(FString::Printf(TEXT("Selected channel '%s' has no complete replay. Recall was cancelled."), *Selected.Name));
+			}
+			if (Selected.Value != Snapshots[SideIndex]->Values[*RecordedValueIndex].Value)
+			{
+				return SetError(FString::Printf(TEXT("Selected channel '%s' disagrees with its replay pose. Recall was cancelled."), *Selected.Name));
 			}
 		}
 		// Neutral covers exactly the recorded frame's inventory: the rig's rest values, overridden by
@@ -933,6 +1354,16 @@ bool FRigMapperPoseAuthoringViewModel::RestoreExample(int32 InIndex)
 				Side.Neutral.Values[*NeutralValueIndex].Value = SessionNeutral.Value;
 			}
 		}
+		// Keep each channel's NeutralValue equal to the rebuilt snapshot. Channels the recalled frame
+		// exposes but the current inventory lacked would otherwise keep their rest value, and resets
+		// that read NeutralValue (New Group) would drop the session's custom neutral for them.
+		for (FRigMapperAuthoringChannel& Channel : Side.Channels)
+		{
+			if (const int32* NeutralValueIndex = NeutralIndex.Find(Channel.Name))
+			{
+				Channel.NeutralValue = Side.Neutral.Values[*NeutralValueIndex].Value;
+			}
+		}
 		if (!Drivers[SideIndex]->ApplyPose(Side, Error))
 		{
 			return SetError(Error);
@@ -946,17 +1377,14 @@ bool FRigMapperPoseAuthoringViewModel::RestoreExample(int32 InIndex)
 	TargetRestNeutral = MoveTemp(Rests[1]);
 	Session.Source = MoveTemp(Sides[0]);
 	Session.Target = MoveTemp(Sides[1]);
+	NormalizeRuleForBlendEligibility();
 	InvalidateChannelIndex();
+	++SourceSideRevision;
+	++TargetSideRevision;
 	MarkEdited(false);
 	UpdatePlacement();
-	Status = TEXT("Example recalled with its original frame and full pose. Mapping inclusion is unchanged.");
-	if (!DroppedIncluded.IsEmpty())
-	{
-		using namespace UE::RigMapper::PoseAuthoring::Guidance;
-		Status = FString::Printf(TEXT("Example recalled. Included %s %s not exposed at the recorded frame and %s dropped."),
-			*JoinNames(DroppedIncluded), DroppedIncluded.Num() == 1 ? TEXT("is") : TEXT("are"),
-			DroppedIncluded.Num() == 1 ? TEXT("was") : TEXT("were"));
-	}
+	Status = FString::Printf(TEXT("Example '%s' recalled with its recorded selections, original frame and full pose. "
+		"Select channels and Add Example to create another example; its name is optional."), *Label);
 	return true;
 }
 
@@ -972,18 +1400,53 @@ bool FRigMapperPoseAuthoringViewModel::RemoveExample(int32 InIndex)
 		return Replay.Label.Equals(Label, ESearchCase::CaseSensitive);
 	});
 	Session.Examples.RemoveAt(InIndex);
+	NormalizeRuleForBlendEligibility();
 	MarkEdited(true);
 	return true;
 }
 
-void FRigMapperPoseAuthoringViewModel::StartNewMappingGroup()
+bool FRigMapperPoseAuthoringViewModel::StartNewMappingGroup()
 {
-	Session.GroupId = FGuid::NewGuid();
-	Session.Examples.Reset();
-	Session.ExampleReplays.Reset();
-	Session.Label = TEXT("Pose mapping");
+	FRigMapperPoseAuthoringSession NewSession = Session;
+	NewSession.GroupId = FGuid::NewGuid();
+	NewSession.Examples.Reset();
+	NewSession.ExampleReplays.Reset();
+	NewSession.Label = TEXT("Pose mapping");
+	bool bFrozeFrame = false;
+	for (FRigMapperAuthoringSide* Side : { &NewSession.Source, &NewSession.Target })
+	{
+		// Sampled frames need curve overrides to show neutral without changing their animation time.
+		if (Side->Settings.Provider == ERigMapperAuthoringProvider::AnimationFrame)
+		{
+			bFrozeFrame |= !Side->Settings.bFrozenFrame;
+			Side->Settings.bFrozenFrame = true;
+		}
+		for (FRigMapperAuthoringChannel& Channel : Side->Channels)
+		{
+			Channel.Value = Channel.NeutralValue;
+			Channel.bIncluded = false;
+		}
+	}
+	if (IsConfigured())
+	{
+		// Stage both rigs before discarding examples or changing either live pose.
+		if (!RestoreSession(MoveTemp(NewSession), false))
+		{
+			return false;
+		}
+	}
+	else
+	{
+		Session = MoveTemp(NewSession);
+	}
+	NormalizeRuleForBlendEligibility();
 	MarkEdited(true);
-	Status = TEXT("New mapping group. Previous graph commits are unchanged; selected channels and neutral poses are retained.");
+	Status = TEXT("New mapping group. Both poses reset to neutral; examples and selections cleared. Committed mappings are kept.");
+	if (bFrozeFrame)
+	{
+		Status += TEXT(" Animation frames were frozen to apply neutral curve values.");
+	}
+	return true;
 }
 
 uint32 FRigMapperPoseAuthoringViewModel::ComputeGraphHash() const
@@ -1029,6 +1492,7 @@ bool FRigMapperPoseAuthoringViewModel::BuildProposal()
 
 bool FRigMapperPoseAuthoringViewModel::CompareProposal(bool bShowMapped)
 {
+	++Revision;
 	bComparisonValid = false;
 	if (!bShowMapped)
 	{
@@ -1126,6 +1590,12 @@ bool FRigMapperPoseAuthoringViewModel::CommitProposal(bool bReplaceExistingOutpu
 	{
 		return SetError(TEXT("Review and successfully compare the proposed mapping before committing it."));
 	}
+	// An open definition editor does not resolve the conflict: the graph keeps its unapplied edits over the
+	// external definition change, so committing into it would build on, and later save, stale content.
+	if (Graph->HasSyncConflictWithDefinition())
+	{
+		return SetError(TEXT("The definition changed outside the graph while the graph has unapplied edits. Resolve that conflict before committing."));
+	}
 	if (ProposalGraphHash != ComputeGraphHash())
 	{
 		InvalidateProposal();
@@ -1145,6 +1615,9 @@ bool FRigMapperPoseAuthoringViewModel::CommitProposal(bool bReplaceExistingOutpu
 
 void FRigMapperPoseAuthoringViewModel::NotifyGraphEdited()
 {
+	// Readiness runs the proposal build against the graph's feature names, so its result can change
+	// even without a proposal; revision readers must not see new readiness under an old revision.
+	++Revision;
 	bReadinessValid = false;
 	if (bHasProposal)
 	{
@@ -1210,6 +1683,8 @@ bool FRigMapperPoseAuthoringViewModel::SaveSession(const FString& InFilename)
 	}
 	SessionFilename = InFilename;
 	bDirty = false;
+	// Dirty state and filename are reported with the revision; a reader must not see them change under it.
+	++Revision;
 	Status = TEXT("Authoring session saved: ") + InFilename;
 	return true;
 }
@@ -1245,7 +1720,7 @@ bool FRigMapperPoseAuthoringViewModel::RestoreSide(
 	return true;
 }
 
-bool FRigMapperPoseAuthoringViewModel::RestoreSession(FRigMapperPoseAuthoringSession&& InSession)
+bool FRigMapperPoseAuthoringViewModel::RestoreSession(FRigMapperPoseAuthoringSession&& InSession, bool bRestoreSetup)
 {
 	TUniquePtr<FRigMapperPoseAuthoringDriver> NewSource = MakeUnique<FRigMapperPoseAuthoringDriver>();
 	TUniquePtr<FRigMapperPoseAuthoringDriver> NewTarget = MakeUnique<FRigMapperPoseAuthoringDriver>();
@@ -1272,10 +1747,21 @@ bool FRigMapperPoseAuthoringViewModel::RestoreSession(FRigMapperPoseAuthoringSes
 	InvalidateProposal();
 	SourceDriver = MoveTemp(NewSource);
 	TargetDriver = MoveTemp(NewTarget);
-	SourceRestNeutral = MoveTemp(NewSourceRest);
-	TargetRestNeutral = MoveTemp(NewTargetRest);
+	if (bRestoreSetup)
+	{
+		SourceRestNeutral = MoveTemp(NewSourceRest);
+		TargetRestNeutral = MoveTemp(NewTargetRest);
+	}
 	Session = MoveTemp(InSession);
 	InvalidateChannelIndex();
+	++SourceSideRevision;
+	++TargetSideRevision;
+	if (bRestoreSetup)
+	{
+		++ConfigurationRevision;
+		AdoptDraftsFromSession();
+	}
+	++Revision;
 	bReadinessValid = false;
 	bCustomNeutralValid = false;
 	UpdatePlacement();
@@ -1335,6 +1821,12 @@ void FRigMapperPoseAuthoringViewModel::Shutdown()
 	if (!bClosed)
 	{
 		bClosed = true;
+		if (URigMapperDefinition* Definition = MeshSelectionDefinition.Get())
+		{
+			Definition->OnPreviewMeshesChanged.Remove(PreviewMeshesChangedHandle);
+		}
+		PreviewMeshesChangedHandle.Reset();
+		MeshSelectionDefinition.Reset();
 		Scene->SetActive(false);
 		InvalidateProposal();
 		SourceDriver.Reset();
@@ -1344,3 +1836,46 @@ void FRigMapperPoseAuthoringViewModel::Shutdown()
 		bCustomNeutralValid = false;
 	}
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#include "Misc/Paths.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperPoseAuthoringRevisionSignalsTest,
+	"RigMapper.CrossRig.PoseAuthoring.RevisionSignals",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperPoseAuthoringRevisionSignalsTest::RunTest(const FString& Parameters)
+{
+	// The Pose Pairs panel polls these counters; each must move only for the changes it names.
+	FRigMapperPoseAuthoringViewModel ViewModel(nullptr);
+	const uint64 Revision = ViewModel.GetRevision();
+	const uint64 ConfigurationRevision = ViewModel.GetConfigurationRevision();
+	const uint64 SourceRevision = ViewModel.GetSideRevision(true);
+	const uint64 TargetRevision = ViewModel.GetSideRevision(false);
+	const uint32 ChannelRevision = ViewModel.GetChannelRevision();
+
+	TestFalse(TEXT("Configure without meshes fails"),
+		ViewModel.Configure(FRigMapperAuthoringRigSettings(), FRigMapperAuthoringRigSettings()));
+	TestEqual(TEXT("A failed configure does not replace the rig pair"), ViewModel.GetConfigurationRevision(), ConfigurationRevision);
+	TestEqual(TEXT("A failed configure does not replace the source side"), ViewModel.GetSideRevision(true), SourceRevision);
+	TestEqual(TEXT("A failed configure does not replace the target side"), ViewModel.GetSideRevision(false), TargetRevision);
+	TestFalse(TEXT("Saving an unconfigured session fails"), ViewModel.SaveSession(FPaths::Combine(FPaths::ProjectSavedDir(),
+		TEXT("RigMapperRevisionSignals.posepairs.json"))));
+	TestEqual(TEXT("A failed save leaves the revision unchanged"), ViewModel.GetRevision(), Revision);
+
+	ViewModel.NotifyGraphEdited();
+	TestTrue(TEXT("A graph edit advances the revision because readiness depends on the graph"), ViewModel.GetRevision() > Revision);
+	TestEqual(TEXT("A graph edit does not rebuild channel lists"), ViewModel.GetChannelRevision(), ChannelRevision);
+	TestEqual(TEXT("A graph edit does not replace the rig pair"), ViewModel.GetConfigurationRevision(), ConfigurationRevision);
+
+	const uint64 BeforeGroup = ViewModel.GetRevision();
+	ViewModel.StartNewMappingGroup();
+	TestTrue(TEXT("A new group advances the revision"), ViewModel.GetRevision() > BeforeGroup);
+	TestNotEqual(TEXT("A new group is a structural change (example rows refresh)"), ViewModel.GetChannelRevision(), ChannelRevision);
+	TestEqual(TEXT("A new group keeps the setup drafts"), ViewModel.GetConfigurationRevision(), ConfigurationRevision);
+	TestEqual(TEXT("A new group keeps the source frame"), ViewModel.GetSideRevision(true), SourceRevision);
+	ViewModel.Shutdown();
+	return true;
+}
+#endif

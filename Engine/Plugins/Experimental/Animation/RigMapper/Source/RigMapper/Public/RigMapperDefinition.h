@@ -13,6 +13,7 @@
 
 class FJsonObject;
 class FJsonValue;
+class USkeletalMesh;
 class URigMapperLinkedDefinitions;
 class UEdGraph;
 
@@ -478,6 +479,11 @@ public:
 	// Delegate to notify listeners that the definition is modified (features added or deleted)
 	FOnRigMapperDefinitionUpdated OnRigMapperDefinitionUpdated;
 
+#if WITH_EDITOR
+	/** Notifies preview tools that either persisted preview mesh path changed. */
+	FSimpleMulticastDelegate OnPreviewMeshesChanged;
+#endif
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Animation|Rig Mapper")
 	TArray<FString> Inputs;
 
@@ -494,6 +500,13 @@ public:
 	bool bValidated = false;
 
 #if WITH_EDITORONLY_DATA
+	/** Meshes selected by the editor preview. These are intentionally excluded from JSON and content hashing. */
+	UPROPERTY(EditAnywhere, Category="Animation|Rig Mapper")
+	TSoftObjectPtr<USkeletalMesh> SourceSkeletalMesh;
+
+	UPROPERTY(EditAnywhere, Category="Animation|Rig Mapper")
+	TSoftObjectPtr<USkeletalMesh> TargetSkeletalMesh;
+
 	/** Graph used by the definition editor. */
 	UPROPERTY()
 	TObjectPtr<UEdGraph> EditorGraph;
@@ -564,13 +577,21 @@ public:
 	 * Only clears definition from the cache.
 	 */
 	UE_API virtual void InvalidateCache();
+	UE_API virtual void PreEditUndo() override;
+	UE_API virtual void PostEditUndo() override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	/**
 	 * Similar to PostEditChangeProperty but for Definition editor graph wrapper changes.
 	 */
 	UE_API virtual void BroadcastDefinitionModified();
 
-private:	
+private:
+	uint32 PreEditUndoContentHash = 0;
+	FSoftObjectPath PreEditUndoSourceMeshPath;
+	FSoftObjectPath PreEditUndoTargetMeshPath;
+	bool bHandlingUndoRedo = false;
+	bool bUndoPreviewMeshChangeBroadcast = false;
+
 	UE_API virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 #endif
 	

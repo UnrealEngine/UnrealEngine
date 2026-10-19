@@ -39,6 +39,7 @@ public:
 	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& Event) override;
 	UE_API virtual void PostEditUndo() override;
 	UE_API virtual void PostLoad() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	// !UEdGraphNode implementation
 
 	virtual void LoadFromFeature(const FRigMapperFeature* InFeature) {}
@@ -96,6 +97,9 @@ protected:
 	ERigMapperFeatureType NodeType;
 
 	FString PreviousNodeName;
+
+private:
+	void RebuildPinCaches();
 };
 
 UCLASS(MinimalAPI)

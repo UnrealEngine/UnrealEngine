@@ -4,6 +4,8 @@
 
 #include "CrossRig/RigMapperPoseAuthoringViewModel.h"
 #include "Misc/MessageDialog.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SSearchBox.h"
@@ -12,6 +14,10 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/STableRow.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#endif
 
 #define LOCTEXT_NAMESPACE "RigMapperPoseChannelEditor"
 
@@ -44,7 +50,7 @@ void SRigMapperPoseChannelEditor::Construct(
 			]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 0.0f, 10.0f, 0.0f)
 			[
-				MakeFilter(LOCTEXT("IncludedFilter", "Included"), EChannelFilter::Included)
+				MakeFilter(LOCTEXT("IncludedFilter", "Selected"), EChannelFilter::Included)
 			]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
@@ -94,7 +100,7 @@ void SRigMapperPoseChannelEditor::Construct(
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f)
 		[
 			SNew(STextBlock)
-			.Text(LOCTEXT("InclusionHint", "Check to include, even at zero. Editing does not include."))
+			.Text(LOCTEXT("InclusionHint", "Check channels to record in this example. Zero is recorded; unchecked channels are not."))
 			.AutoWrapText(true)
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f)
@@ -116,37 +122,11 @@ void SRigMapperPoseChannelEditor::Construct(
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f)
 		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(0.0f, 0.0f, 4.0f, 0.0f)
+			SNew(SComboButton)
+			.OnGetMenuContent(this, &SRigMapperPoseChannelEditor::BuildChannelActions)
+			.ButtonContent()
 			[
-				SNew(SButton)
-				.Text(LOCTEXT("IncludeShown", "Include Shown"))
-				.OnClicked(this, &SRigMapperPoseChannelEditor::IncludeShown, true)
-			]
-			+ SHorizontalBox::Slot().FillWidth(1.0f)
-			[
-				SNew(SButton)
-				.Text(LOCTEXT("ExcludeShown", "Exclude Shown"))
-				.OnClicked(this, &SRigMapperPoseChannelEditor::IncludeShown, false)
-			]
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f)
-		[
-			SNew(SHorizontalBox)
-			.IsEnabled(this, &SRigMapperPoseChannelEditor::CanEditPose)
-			+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(0.0f, 0.0f, 4.0f, 0.0f)
-			[
-				SNew(SButton)
-				.Text(LOCTEXT("ResetIncluded", "Reset Included"))
-				.ToolTipText(LOCTEXT("ResetIncludedTooltip", "Reset all included channels to neutral, including channels hidden by the filter."))
-				.OnClicked(this, &SRigMapperPoseChannelEditor::ResetChannels, true)
-			]
-			+ SHorizontalBox::Slot().FillWidth(1.0f)
-			[
-				SNew(SButton)
-				.Text(LOCTEXT("ResetAll", "Reset All"))
-				.ToolTipText(LOCTEXT("ResetAllTooltip", "Reset every channel to neutral, including channels hidden by the filter."))
-				.OnClicked(this, &SRigMapperPoseChannelEditor::ResetChannels, false)
+				SNew(STextBlock).Text(LOCTEXT("ChannelActions", "Selection & pose actions"))
 			]
 		]
 	];
@@ -154,12 +134,47 @@ void SRigMapperPoseChannelEditor::Construct(
 	RefreshChannels();
 }
 
+TSharedRef<SWidget> SRigMapperPoseChannelEditor::BuildChannelActions()
+{
+	FMenuBuilder Menu(true, nullptr);
+	Menu.BeginSection(NAME_None, LOCTEXT("SelectionSection", "Next example selection"));
+	Menu.AddMenuEntry(LOCTEXT("SelectShown", "Select visible channels"),
+		LOCTEXT("SelectShownTip", "Select channels matching the current filter without changing their values."), FSlateIcon(),
+		FUIAction(FExecuteAction::CreateLambda([this]()
+		{
+			IncludeShown(true);
+		})));
+	Menu.AddMenuEntry(LOCTEXT("DeselectShown", "Deselect visible channels"),
+		LOCTEXT("DeselectShownTip", "Deselect channels matching the current filter without changing their values."), FSlateIcon(),
+		FUIAction(FExecuteAction::CreateLambda([this]()
+		{
+			IncludeShown(false);
+		})));
+	Menu.EndSection();
+	Menu.BeginSection(NAME_None, LOCTEXT("PoseSection", "Live pose only"));
+	Menu.AddMenuEntry(LOCTEXT("NeutralSelected", "Reset selected values to neutral"),
+		LOCTEXT("NeutralSelectedTip", "Reset selected channels, including hidden ones. Keep selections and recorded examples."), FSlateIcon(),
+		FUIAction(FExecuteAction::CreateLambda([this]()
+		{
+			ResetChannels(true);
+		}), FCanExecuteAction::CreateSP(this, &SRigMapperPoseChannelEditor::CanEditPose)));
+	Menu.AddMenuEntry(LOCTEXT("NeutralAll", "Reset all values to neutral"),
+		LOCTEXT("NeutralAllTip", "Reset every channel on this rig. Keep selections and recorded examples."), FSlateIcon(),
+		FUIAction(FExecuteAction::CreateLambda([this]()
+		{
+			ResetChannels(false);
+		}), FCanExecuteAction::CreateSP(this, &SRigMapperPoseChannelEditor::CanEditPose)));
+	Menu.EndSection();
+	return Menu.MakeWidget();
+}
+
 TSharedRef<SWidget> SRigMapperPoseChannelEditor::MakeFilter(const FText& Label, EChannelFilter Filter)
 {
 	return SNew(SCheckBox)
 		.IsChecked(this, &SRigMapperPoseChannelEditor::GetFilterState, Filter)
 		.OnCheckStateChanged(this, &SRigMapperPoseChannelEditor::FilterChanged, Filter)
-		.ToolTipText(LOCTEXT("FilterTooltip", "Display filter only. Modified means different from neutral. Filters do not change the pose or inclusion."))
+		.ToolTipText(LOCTEXT("FilterTooltip",
+			"Display filter only. Modified means different from neutral. Filters do not change the pose or example selection."))
 		[
 			SNew(STextBlock).Text(Label)
 		];
@@ -177,7 +192,7 @@ TSharedRef<ITableRow> SRigMapperPoseChannelEditor::GenerateChannelRow(
 				SNew(SCheckBox)
 				.IsChecked(this, &SRigMapperPoseChannelEditor::GetIncluded, InName)
 				.OnCheckStateChanged(this, &SRigMapperPoseChannelEditor::InclusionChanged, InName)
-				.ToolTipText(LOCTEXT("IncludeTooltip", "Include this channel in the mapping, independently of its value."))
+				.ToolTipText(LOCTEXT("IncludeTooltip", "Record this channel in the next example, including a zero value. Existing examples are unchanged."))
 			]
 			+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center).Padding(0.0f, 0.0f, 4.0f, 0.0f)
 			[
@@ -226,6 +241,13 @@ TSharedRef<ITableRow> SRigMapperPoseChannelEditor::GenerateChannelRow(
 
 void SRigMapperPoseChannelEditor::RefreshChannels()
 {
+	const FGuid GroupId = ViewModel->GetSession().GroupId;
+	if (FilterGroupId != GroupId)
+	{
+		// Observe the shared group so UI and scripted New Group actions reset both channel lists.
+		FilterGroupId = GroupId;
+		ActiveFilter = EChannelFilter::All;
+	}
 	if (!bHasDraftFrameTime)
 	{
 		DraftFrameTime = ViewModel->GetSide(bSource).Settings.TimeSeconds;
@@ -414,7 +436,7 @@ FText SRigMapperPoseChannelEditor::GetCounts() const
 			IncludedChannelCount += Channel.bIncluded ? 1 : 0;
 		}
 	}
-	return FText::Format(LOCTEXT("ChannelCounts", "{0} total · {1} shown · {2} included"),
+	return FText::Format(LOCTEXT("ChannelCounts", "{0} total · {1} shown · {2} selected for this example"),
 		FText::AsNumber(TotalChannelCount), FText::AsNumber(ShownChannels.Num()), FText::AsNumber(IncludedChannelCount));
 }
 
@@ -516,5 +538,53 @@ bool SRigMapperPoseChannelEditor::HasFrozenFrameEdits() const
 	}
 	return false;
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperPoseChannelGroupFilterTest,
+	"RigMapper.CrossRig.PoseAuthoring.NewGroupChannelFilters",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperPoseChannelGroupFilterTest::RunTest(const FString& Parameters)
+{
+	const TSharedRef<FRigMapperPoseAuthoringViewModel> ViewModel = MakeShared<FRigMapperPoseAuthoringViewModel>(nullptr);
+	FRigMapperPoseAuthoringSession& Session = const_cast<FRigMapperPoseAuthoringSession&>(ViewModel->GetSession());
+	FRigMapperAuthoringChannel Mouth;
+	Mouth.Name = TEXT("Mouth");
+	Mouth.Value = 1.0;
+	Mouth.bIncluded = true;
+	FRigMapperAuthoringChannel Brow;
+	Brow.Name = TEXT("Brow");
+	Session.Source.Channels = { Mouth, Brow };
+	Session.Target.Channels = { Mouth, Brow };
+
+	const TSharedRef<SRigMapperPoseChannelEditor> Source = SNew(SRigMapperPoseChannelEditor, ViewModel, true);
+	const TSharedRef<SRigMapperPoseChannelEditor> Target = SNew(SRigMapperPoseChannelEditor, ViewModel, false);
+	Source->FilterChanged(ECheckBoxState::Checked, SRigMapperPoseChannelEditor::EChannelFilter::Modified);
+	Target->FilterChanged(ECheckBoxState::Checked, SRigMapperPoseChannelEditor::EChannelFilter::Included);
+	Source->RefreshChannels();
+	Target->RefreshChannels();
+	TestEqual(TEXT("Same-group refresh keeps the source Modified filter"), Source->ShownChannels.Num(), 1);
+	TestEqual(TEXT("Same-group refresh keeps the target Selected filter"), Target->ShownChannels.Num(), 1);
+
+	TestTrue(TEXT("Start a new mapping group through the shared view model"), ViewModel->StartNewMappingGroup());
+	Source->RefreshChannels();
+	Target->RefreshChannels();
+	for (const TSharedRef<SRigMapperPoseChannelEditor>& Editor : { Source, Target })
+	{
+		TestTrue(TEXT("New group selects All on both sides"),
+			Editor->GetFilterState(SRigMapperPoseChannelEditor::EChannelFilter::All) == ECheckBoxState::Checked);
+		TestEqual(TEXT("Neutral, unchecked channels are visible in the new group"), Editor->ShownChannels.Num(), 2);
+		Editor->FilterChanged(ECheckBoxState::Checked, SRigMapperPoseChannelEditor::EChannelFilter::Modified);
+		Editor->RefreshChannels();
+		TestTrue(TEXT("A filter chosen after New Group survives subsequent refreshes"),
+			Editor->GetFilterState(SRigMapperPoseChannelEditor::EChannelFilter::Modified) == ECheckBoxState::Checked);
+		TestEqual(TEXT("Modified stays empty after the neutral reset"), Editor->ShownChannels.Num(), 0);
+	}
+	ViewModel->Shutdown();
+	return true;
+}
+
+#endif
 
 #undef LOCTEXT_NAMESPACE

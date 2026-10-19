@@ -1228,9 +1228,57 @@ void URigMapperDefinition::InvalidateCache()
 	FRigMapperDefinitionsSingleton::Get().ClearFromCache(this);
 }
 
+void URigMapperDefinition::PreEditUndo()
+{
+	Super::PreEditUndo();
+
+	PreEditUndoContentHash = ComputeContentHash();
+	PreEditUndoSourceMeshPath = SourceSkeletalMesh.ToSoftObjectPath();
+	PreEditUndoTargetMeshPath = TargetSkeletalMesh.ToSoftObjectPath();
+}
+
+void URigMapperDefinition::PostEditUndo()
+{
+	bHandlingUndoRedo = true;
+	bUndoPreviewMeshChangeBroadcast = false;
+	Super::PostEditUndo();
+	bHandlingUndoRedo = false;
+
+	const bool bPreviewMeshesChanged = PreEditUndoSourceMeshPath != SourceSkeletalMesh.ToSoftObjectPath()
+		|| PreEditUndoTargetMeshPath != TargetSkeletalMesh.ToSoftObjectPath();
+	if (bPreviewMeshesChanged && !bUndoPreviewMeshChangeBroadcast)
+	{
+		OnPreviewMeshesChanged.Broadcast();
+	}
+}
+
 void URigMapperDefinition::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
+	const FName MemberPropertyName = PropertyChangedEvent.GetMemberPropertyName();
+	const bool bPreviewMeshProperty = PropertyName == GET_MEMBER_NAME_CHECKED(URigMapperDefinition, SourceSkeletalMesh)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(URigMapperDefinition, TargetSkeletalMesh)
+		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(URigMapperDefinition, SourceSkeletalMesh)
+		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(URigMapperDefinition, TargetSkeletalMesh);
+
+	const bool bUndoChangedOnlyPreviewMeshes = bHandlingUndoRedo
+		&& PreEditUndoContentHash == ComputeContentHash()
+		&& (PreEditUndoSourceMeshPath != SourceSkeletalMesh.ToSoftObjectPath()
+			|| PreEditUndoTargetMeshPath != TargetSkeletalMesh.ToSoftObjectPath());
+	if (bUndoChangedOnlyPreviewMeshes)
+	{
+		OnPreviewMeshesChanged.Broadcast();
+		bUndoPreviewMeshChangeBroadcast = true;
+		return;
+	}
+
+	if (!bHandlingUndoRedo && bPreviewMeshProperty)
+	{
+		OnPreviewMeshesChanged.Broadcast();
+		return;
+	}
 
 	// if the definition exists in the global cache, delete it so that the editor doesn't get out of sync with the cache
 	FRigMapperDefinitionsSingleton::Get().ClearFromCache(this);

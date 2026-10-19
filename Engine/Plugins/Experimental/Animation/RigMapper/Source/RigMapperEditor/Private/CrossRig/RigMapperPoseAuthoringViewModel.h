@@ -32,8 +32,6 @@ public:
 		/** 1 choose channels, 2 pose both rigs, 3 add examples, 4 review. */
 		int32 Step = 1;
 		FString Message;
-		/** Included source channels that never leave neutral in any example; their influence cannot be learned. */
-		TArray<FString> UnusedSources;
 	};
 
 	explicit FRigMapperPoseAuthoringViewModel(URigMapperDefinitionEditorGraph* InGraph);
@@ -53,14 +51,56 @@ public:
 	const FString& GetSessionFilename() const;
 	const FString& GetProposalSummary() const;
 	const FReadiness& GetReadiness() const;
+	/** Whether a multi-source blend rule can be selected for the current draft or recorded evidence. */
+	bool CanUseManualBlendWeights() const;
 	/** True when the neutral pair differs from the rigs' rest poses. */
 	bool HasCustomNeutral() const;
 	/** Bumped whenever channel lists or inclusion may have changed; pose-value edits do not bump it. */
 	uint32 GetChannelRevision() const;
+	/**
+	 * Bumped by every change to session state, pose values, proposal, readiness inputs (graph edits) or
+	 * save state, from any caller (UI or script).
+	 */
+	uint64 GetRevision() const;
+	/** Bumped only when the rig pair is replaced from new settings (Configure, Load Session); views re-adopt their setup drafts. */
+	uint64 GetConfigurationRevision() const;
+	/** Bumped when one side's rig or frame is replaced (configure, load, example recall, frame sampling). */
+	uint64 GetSideRevision(bool bSource) const;
+
+	/**
+	 * Rig setup being chosen before Start Posing (the Rig Setup pages' pickers). Shared by the Pose Pairs
+	 * tab and scripts so an assistant can pre-fill a mesh the user then completes by hand. Independent of
+	 * the configured rigs until Configure; Configure and LoadSession re-adopt the configured settings.
+	 */
+	const FRigMapperAuthoringRigSettings& GetDraft(bool bSource) const;
+	/** Bumped by every draft change from any caller. */
+	uint64 GetDraftRevision() const;
+	/**
+	 * Pick a mesh the way the Rig Setup page does: fields matching the previous mesh's defaults are
+	 * refreshed from the new mesh; explicit picks are kept. Re-picking the current mesh is a no-op, so it
+	 * keeps explicit picks rather than re-applying defaults.
+	 */
+	void SetDraftMesh(bool bSource, const FSoftObjectPath& InMesh);
+	/** Choose how the rig is posed; drops fields the provider cannot use, fills the mesh default Control Rig. */
+	void SetDraftProvider(bool bSource, ERigMapperAuthoringProvider InProvider);
+	/** Set one non-mesh asset field (ControlRig, post-process, PoseAsset, Animation) or the frame time. */
+	void SetDraftControlRig(bool bSource, const FSoftObjectPath& InAsset);
+	void SetDraftPostProcessAnimBlueprint(bool bSource, const FSoftObjectPath& InAsset);
+	void SetDraftPoseAsset(bool bSource, const FSoftObjectPath& InAsset);
+	void SetDraftAnimation(bool bSource, const FSoftObjectPath& InAsset, double InTimeSeconds);
+	/** Provider/deformation preflight of both drafts; empty when Start Posing may proceed. */
+	FString GetDraftSetupError() const;
+	/** Start Posing: Configure from the drafts. */
+	bool ConfigureFromDrafts();
 
 	/** Replaces the rigs only after both drivers initialize successfully. Starts a new mapping group. */
 	bool Configure(const FRigMapperAuthoringRigSettings& InSource, const FRigMapperAuthoringRigSettings& InTarget);
 	bool SetChannelValue(bool bSource, const FString& InName, double InValue);
+	/**
+	 * Validates every edit first (configured rig, existing editable channel, finite float-representable
+	 * value, no duplicate names) and applies the pose once. Nothing changes when any edit is rejected.
+	 */
+	bool SetChannelValues(bool bSource, const TArray<TPair<FString, double>>& InValues);
 	void SetChannelIncluded(bool bSource, const FString& InName, bool bIncluded);
 	bool SetMixerWeight(const FString& InName, double InWeight);
 	void SetLabel(const FString& InLabel);
@@ -72,10 +112,18 @@ public:
 	bool SampleAnimation(bool bSource, double InTimeSeconds);
 	bool FreezeAnimation(bool bSource);
 
+	/** Capture selected channels, including explicit zeros, then clear selections for the next example. */
 	bool AddExample(const FString& InLabel);
+	/** Replace an example's fitting evidence and full replay with the current pose; retain its label and position. */
+	bool UpdateExample(int32 InIndex);
+	/** Rename an example and its associated replay atomically. */
+	bool RenameExample(int32 InIndex, const FString& InNewLabel);
+	/** Clear draft selections; preserve live poses and examples. A blend-rule fallback invalidates the reviewed mapping. */
+	bool StartNewExample();
 	bool RestoreExample(int32 InIndex);
 	bool RemoveExample(int32 InIndex);
-	void StartNewMappingGroup();
+	/** Reset both poses to the current neutral and clear examples and selections; preserve committed mappings. */
+	bool StartNewMappingGroup();
 
 	bool BuildProposal();
 	bool CompareProposal(bool bShowMapped);
@@ -91,7 +139,16 @@ public:
 
 private:
 	bool SetError(const FString& InError);
+	void NormalizeRuleForBlendEligibility();
+	void ClearExampleSelection();
 	void MarkEdited(bool bInvalidateProposal);
+	void MarkDraftEdited();
+	/** Copies the configured sides into the drafts; frozen state is session, not setup. */
+	void AdoptDraftsFromSession();
+	void AdoptSharedMeshes();
+	void PublishSharedMeshes();
+	void ReplaceDraftMesh(bool bSource, const FSoftObjectPath& InMesh);
+	FRigMapperAuthoringRigSettings& GetDraftMutable(bool bSource);
 	/** Dirty without rebuilding readiness when examples already exist (live slider values). */
 	void MarkPoseValueEdited();
 	void InvalidateProposal();
@@ -101,11 +158,14 @@ private:
 	void UpdatePlacement();
 	bool RefreshMappedPose();
 	uint32 ComputeGraphHash() const;
-	bool RestoreSession(FRigMapperPoseAuthoringSession&& InSession);
+	bool RestoreSession(FRigMapperPoseAuthoringSession&& InSession, bool bRestoreSetup = true);
 	static FRigMapperPoseSnapshot MakeSnapshot(const FRigMapperAuthoringSide& InSide, bool bIncludedOnly);
 	static bool RestoreSide(const FRigMapperAuthoringSide& InSaved, FRigMapperAuthoringSide& InOutCurrent, FString& OutError);
 
 	TWeakObjectPtr<URigMapperDefinitionEditorGraph> Graph;
+	TWeakObjectPtr<URigMapperDefinition> MeshSelectionDefinition;
+	FDelegateHandle PreviewMeshesChangedHandle;
+	bool bPublishingMeshSelection = false;
 	TSharedPtr<FRigMapperPoseAuthoringScene> Scene;
 	TUniquePtr<FRigMapperPoseAuthoringDriver> SourceDriver;
 	TUniquePtr<FRigMapperPoseAuthoringDriver> TargetDriver;
@@ -114,6 +174,10 @@ private:
 	FRigMapperPreviewEvaluator ProposalEvaluator;
 	FRigMapperPoseAuthoringSession Session;
 	FRigMapperPoseMappingProposal Proposal;
+	FRigMapperAuthoringRigSettings DraftSource;
+	FRigMapperAuthoringRigSettings DraftTarget;
+	mutable FString CachedDraftSetupError;
+	mutable bool bDraftSetupErrorValid = false;
 	FString Status;
 	FString SessionFilename;
 	uint32 ProposalGraphHash = 0;
@@ -146,4 +210,9 @@ private:
 	mutable bool bChannelIndexValid = false;
 	mutable uint64 LastMissRebuildFrame = MAX_uint64;
 	uint32 ChannelRevision = 0;
+	uint64 Revision = 0;
+	uint64 ConfigurationRevision = 0;
+	uint64 SourceSideRevision = 0;
+	uint64 TargetSideRevision = 0;
+	uint64 DraftRevision = 0;
 };

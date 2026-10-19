@@ -6,6 +6,9 @@ public class RigMapperEditor : ModuleRules
 {
 	public RigMapperEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// Authoring request/result descriptions are part of the editor scripting API.
+		bForcePreserveMetaDataInShippingEditor = true;
+
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{

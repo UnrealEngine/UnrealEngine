@@ -56,15 +56,40 @@ void URigMapperDefinitionEditorGraphNode::SetupNode(const FString& InNodeName, E
 void URigMapperDefinitionEditorGraphNode::PostLoad()
 {
 	Super::PostLoad();
+	RebuildPinCaches();
+	UpdateNodeFields();
+}
 
+void URigMapperDefinitionEditorGraphNode::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+	if (Ar.IsLoading())
+	{
+		// Transactions can recreate pins at new addresses. Restore these derived arrays during load,
+		// before a graph/definition undo callback can compile us; our own PostEditUndo may run later.
+		RebuildPinCaches();
+	}
+}
+
+void URigMapperDefinitionEditorGraphNode::RebuildPinCaches()
+{
 	InputPins.Reset();
 	OutputPins.Reset();
 	for (UEdGraphPin* Pin : Pins)
 	{
-		if (Pin->Direction == EGPD_Input) { InputPins.Add(Pin); }
-		else if (Pin->Direction == EGPD_Output) { OutputPins.Add(Pin); }
+		if (!Pin)
+		{
+			continue;
+		}
+		if (Pin->Direction == EGPD_Input)
+		{
+			InputPins.Add(Pin);
+		}
+		else if (Pin->Direction == EGPD_Output)
+		{
+			OutputPins.Add(Pin);
+		}
 	}
-	UpdateNodeFields();
 }
 
 void URigMapperDefinitionEditorGraphNode::UpdateNodeFields()

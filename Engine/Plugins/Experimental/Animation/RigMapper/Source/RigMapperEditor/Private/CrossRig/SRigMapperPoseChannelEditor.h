@@ -31,6 +31,10 @@ public:
 	void InvalidateFrameBaseline();
 
 private:
+#if WITH_DEV_AUTOMATION_TESTS
+	friend class FRigMapperPoseChannelGroupFilterTest;
+#endif
+
 	enum class EChannelFilter : uint8
 	{
 		All,
@@ -40,6 +44,7 @@ private:
 
 	TSharedRef<ITableRow> GenerateChannelRow(TSharedPtr<FString> InName, const TSharedRef<STableViewBase>& OwnerTable);
 	TSharedRef<SWidget> MakeFilter(const FText& Label, EChannelFilter Filter);
+	TSharedRef<SWidget> BuildChannelActions();
 	void RebuildChannelList();
 	void SearchChanged(const FText& InText);
 	void FilterChanged(ECheckBoxState InState, EChannelFilter InFilter);
@@ -76,6 +81,7 @@ private:
 	TMap<FString, double> FrameBaseline;
 	FString SearchText;
 	EChannelFilter ActiveFilter = EChannelFilter::All;
+	FGuid FilterGroupId;
 	double DraftFrameTime = 0.0;
 	// Recounted only when the view model's channel revision changes, not every paint.
 	mutable int32 TotalChannelCount = 0;

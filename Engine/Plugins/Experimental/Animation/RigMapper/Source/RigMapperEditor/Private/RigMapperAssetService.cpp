@@ -1,0 +1,588 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "RigMapperAssetService.h"
+
+#include "AssetRegistry/AssetIdentifier.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "ContentBrowserModule.h"
+#include "Editor.h"
+#include "Engine/SkeletalMesh.h"
+#include "IContentBrowserSingleton.h"
+#include "RigMapperDefinitionEditorToolkit.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Misc/PackageName.h"
+#include "ObjectTools.h"
+#include "RigMapperAuthoringSubsystem.h"
+#include "RigMapperDefinition.h"
+#include "RigMapperDefinitionService.h"
+#include "RigMapperEditorGraphUtils.h"
+#include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "UObject/Package.h"
+#include "UObject/SavePackage.h"
+#include "UObject/UObjectIterator.h"
+
+
+namespace UE::RigMapper::AssetService::Private
+{
+	static FRigMapperScriptAssetInfo Fail(const FString& InError)
+	{
+		FRigMapperScriptAssetInfo Result;
+		Result.Status = InError;
+		UKismetSystemLibrary::RaiseScriptError(InError);
+		return Result;
+	}
+
+	static bool IsWritableRoot(const FString& InPackageName);
+	static FRigMapperScriptAssetInfo MakeInfo(URigMapperDefinition* InDefinition, const FString& InStatus)
+	{
+		FRigMapperScriptAssetInfo Result;
+		Result.bSucceeded = InDefinition != nullptr;
+		Result.Status = InStatus;
+		Result.Definition = InDefinition;
+		if (InDefinition)
+		{
+			Result.AssetPath = InDefinition->GetPathName();
+			Result.bEditorOpen = UE::RigMapper::EditorGraph::IsDefinitionEditorOpen(InDefinition);
+			Result.bPackageDirty = InDefinition->GetOutermost()->IsDirty();
+			Result.Document = FRigMapperDefinitionService::GetDocument(InDefinition);
+		}
+		return Result;
+	}
+
+	static bool ParseWritableAssetPath(const FString& InAssetPath, FString& OutPackageName, FString& OutAssetName, FString& OutError)
+	{
+		FString Path = InAssetPath;
+		Path.ReplaceInline(TEXT("\\"), TEXT("/"));
+		Path.TrimStartAndEndInline();
+		if (Path.IsEmpty())
+		{
+			OutError = TEXT("Asset path is empty.");
+			return false;
+		}
+		if (!Path.StartsWith(TEXT("/")))
+		{
+			OutError = TEXT("Asset path must be a long package path starting with /Game or /Temp.");
+			return false;
+		}
+
+		while (Path.EndsWith(TEXT("/")))
+		{
+			Path.LeftChopInline(1);
+		}
+		// An object suffix is allowed only when it repeats the package asset name
+		// (/Game/Dir/Name.Name). Anything else would silently create a different object.
+		int32 SlashIndex = INDEX_NONE;
+		int32 DotIndex = INDEX_NONE;
+		Path.FindLastChar(TEXT('/'), SlashIndex);
+		if (Path.FindLastChar(TEXT('.'), DotIndex) && DotIndex > SlashIndex)
+		{
+			const FString ObjectName = Path.Mid(DotIndex + 1);
+			Path.LeftInline(DotIndex);
+			if (ObjectName != FPackageName::GetLongPackageAssetName(Path))
+			{
+				OutError = FString::Printf(
+					TEXT("Object name '%s' does not match the package name in '%s'."), *ObjectName, *Path);
+				return false;
+			}
+		}
+
+		FText Reason;
+		if (!FPackageName::IsValidLongPackageName(Path, true, &Reason))
+		{
+			OutError = FString::Printf(TEXT("'%s' is not a valid package path: %s"), *Path, *Reason.ToString());
+			return false;
+		}
+		if (!IsWritableRoot(Path))
+		{
+			OutError = TEXT("Definitions may only be created under /Game or /Temp.");
+			return false;
+		}
+
+		OutPackageName = Path;
+		OutAssetName = FPackageName::GetLongPackageAssetName(Path);
+		if (OutAssetName.IsEmpty())
+		{
+			OutError = TEXT("Asset path has no asset name.");
+			return false;
+		}
+		return true;
+	}
+
+	static bool IsWritableRoot(const FString& InPackageName)
+	{
+		return InPackageName.StartsWith(TEXT("/Game/")) || InPackageName.StartsWith(TEXT("/Temp/"))
+			|| InPackageName == TEXT("/Game") || InPackageName == TEXT("/Temp");
+	}
+
+	// Create/duplicate validate the target path up front; save/delete act on an already-loaded
+	// definition and must enforce the same writable-root policy on its package.
+	static bool IsWritablePackage(const UPackage* InPackage)
+	{
+		return InPackage && IsWritableRoot(InPackage->GetName());
+	}
+
+	static bool PackageAlreadyExists(const FString& InPackageName, const FString& InAssetName, FString& OutError)
+	{
+		const FString ObjectPath = InPackageName + TEXT(".") + InAssetName;
+		if (FindObject<UObject>(nullptr, *ObjectPath))
+		{
+			OutError = FString::Printf(TEXT("An object already exists at '%s'."), *ObjectPath);
+			return true;
+		}
+		if (FindPackage(nullptr, *InPackageName) || FPackageName::DoesPackageExist(InPackageName))
+		{
+			OutError = FString::Printf(TEXT("A package already exists at '%s'."), *InPackageName);
+			return true;
+		}
+		return false;
+	}
+
+	static UAssetEditorSubsystem* GetAssetEditors()
+	{
+		return GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+	}
+
+	static bool OpenEditor(URigMapperDefinition* InDefinition, FString& OutError)
+	{
+		UAssetEditorSubsystem* AssetEditors = GetAssetEditors();
+		if (!AssetEditors)
+		{
+			OutError = TEXT("No asset editor subsystem is available.");
+			return false;
+		}
+		if (!AssetEditors->OpenEditorForAsset(InDefinition, EToolkitMode::Standalone, TSharedPtr<IToolkitHost>(), false))
+		{
+			OutError = FString::Printf(TEXT("Failed to open the definition editor for '%s'."), *InDefinition->GetPathName());
+			return false;
+		}
+		return true;
+	}
+
+	static bool CloseEditor(URigMapperDefinition* InDefinition)
+	{
+		UAssetEditorSubsystem* AssetEditors = GetAssetEditors();
+		if (!AssetEditors)
+		{
+			return false;
+		}
+		AssetEditors->CloseAllEditorsForAsset(InDefinition);
+		return true;
+	}
+
+	static bool RefuseConflict(URigMapperDefinition* InDefinition, FString& OutError)
+	{
+		URigMapperDefinitionEditorGraph* Graph = UE::RigMapper::EditorGraph::FindInitializedGraph(InDefinition);
+		if (Graph && Graph->HasSyncConflictWithDefinition())
+		{
+			OutError = TEXT("The definition changed outside the graph while the graph has unapplied edits. Resolve that conflict before saving or closing.");
+			return true;
+		}
+		return false;
+	}
+
+	static void DiscardUnappliedGraph(URigMapperDefinition* InDefinition)
+	{
+		if (URigMapperDefinitionEditorGraph* Graph = UE::RigMapper::EditorGraph::FindInitializedGraph(InDefinition))
+		{
+			Graph->RebuildGraph();
+		}
+	}
+
+	// A Pose Pairs session holds unsaved examples and poses outside the definition asset. Ending it is
+	// destructive, so close/delete require the same explicit consent as the graph's unapplied edits.
+	static bool HasDirtyAuthoringSession(URigMapperDefinition* InDefinition)
+	{
+		URigMapperAuthoringSubsystem* Authoring = GEditor
+			? GEditor->GetEditorSubsystem<URigMapperAuthoringSubsystem>() : nullptr;
+		if (!Authoring)
+		{
+			return false;
+		}
+		const FRigMapperScriptSessionInfo Session = Authoring->GetSession(InDefinition);
+		return Session.bExists && Session.bDirty;
+	}
+
+	static void ShutdownAuthoringSession(URigMapperDefinition* InDefinition)
+	{
+		if (URigMapperAuthoringSubsystem* Authoring = GEditor
+			? GEditor->GetEditorSubsystem<URigMapperAuthoringSubsystem>() : nullptr)
+		{
+			Authoring->ShutdownSession(InDefinition);
+		}
+	}
+
+	static void CollectReferencerNames(URigMapperDefinition* InDefinition, TArray<FString>& OutNames)
+	{
+		const FName PackageName = InDefinition->GetOutermost()->GetFName();
+		IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+		TArray<FAssetIdentifier> Referencers;
+		Registry.GetReferencers(FAssetIdentifier(PackageName), Referencers);
+		for (const FAssetIdentifier& Referencer : Referencers)
+		{
+			if (Referencer.PackageName != PackageName)
+			{
+				OutNames.AddUnique(Referencer.PackageName.ToString());
+			}
+		}
+
+		for (TObjectIterator<URigMapperLinkedDefinitions> It; It; ++It)
+		{
+			URigMapperLinkedDefinitions* Linked = *It;
+			if (!Linked || Linked->HasAnyFlags(RF_ClassDefaultObject))
+			{
+				continue;
+			}
+			if (Linked->BakedDefinition == InDefinition || Linked->SourceDefinitions.Contains(InDefinition))
+			{
+				OutNames.AddUnique(Linked->GetPathName());
+			}
+		}
+
+		for (TObjectIterator<URigMapperDefinitionUserData> It; It; ++It)
+		{
+			URigMapperDefinitionUserData* UserData = *It;
+			if (!UserData || UserData->HasAnyFlags(RF_ClassDefaultObject))
+			{
+				continue;
+			}
+			if (UserData->Definitions.Contains(InDefinition))
+			{
+				const UObject* Owner = UserData->GetOuter();
+				OutNames.AddUnique(Owner ? Owner->GetPathName() : UserData->GetPathName());
+			}
+		}
+	}
+}
+
+FRigMapperScriptAssetInfo FRigMapperAssetService::CreateDefinition(const FString& AssetPath, bool bOpenEditor, bool bOpenPosePairs)
+{
+	bOpenEditor |= bOpenPosePairs;
+	using namespace UE::RigMapper::AssetService::Private;
+	FString PackageName;
+	FString AssetName;
+	FString Error;
+	if (!ParseWritableAssetPath(AssetPath, PackageName, AssetName, Error))
+	{
+		return Fail(Error);
+	}
+	if (PackageAlreadyExists(PackageName, AssetName, Error))
+	{
+		return Fail(Error);
+	}
+
+	UPackage* Package = CreatePackage(*PackageName);
+	if (!Package)
+	{
+		return Fail(FString::Printf(TEXT("Could not create package '%s'."), *PackageName));
+	}
+	URigMapperDefinition* Definition = NewObject<URigMapperDefinition>(Package, *AssetName, RF_Public | RF_Standalone | RF_Transactional);
+	if (!Definition)
+	{
+		return Fail(FString::Printf(TEXT("Could not create a RigMapper definition at '%s'."), *PackageName));
+	}
+	FAssetRegistryModule::AssetCreated(Definition);
+	Package->MarkPackageDirty();
+
+	if (bOpenEditor)
+	{
+		if (!OpenEditor(Definition, Error))
+		{
+			// The asset already exists; reporting failure would strand it as an orphan the caller
+			// cannot see. Delete it so the result and the workspace agree.
+			TArray<UObject*> ToDelete;
+			ToDelete.Add(Definition);
+			ObjectTools::ForceDeleteObjects(ToDelete, false);
+			return Fail(Error);
+		}
+		if (bOpenPosePairs)
+		{
+			if (FRigMapperDefinitionEditorToolkit* Toolkit = UE::RigMapper::EditorGraph::FindDefinitionToolkit(Definition))
+			{
+				Toolkit->InvokePosePairsTab();
+			}
+		}
+	}
+	return MakeInfo(Definition, TEXT("Created a new RigMapper definition. It is unsaved until SaveDefinition."));
+}
+
+FRigMapperScriptAssetInfo FRigMapperAssetService::OpenPosePairs(URigMapperDefinition* Definition)
+{
+	using namespace UE::RigMapper::AssetService::Private;
+	if (!Definition)
+	{
+		return Fail(TEXT("No RigMapper definition was given."));
+	}
+	FString Error;
+	if (!OpenEditor(Definition, Error))
+	{
+		return Fail(Error);
+	}
+	FRigMapperDefinitionEditorToolkit* Toolkit = UE::RigMapper::EditorGraph::FindDefinitionToolkit(Definition);
+	if (!Toolkit)
+	{
+		return Fail(TEXT("The definition editor opened but is not a RigMapper definition editor."));
+	}
+	Toolkit->InvokePosePairsTab();
+	return MakeInfo(Definition, TEXT("Opened the Pose Pairs tab. Its session is shared with RigMapperAuthoringSubsystem."));
+}
+
+TArray<FRigMapperScriptSelectedAsset> FRigMapperAssetService::GetContentBrowserSelection()
+{
+	TArray<FRigMapperScriptSelectedAsset> Selected;
+	FContentBrowserModule* ContentBrowser = FModuleManager::GetModulePtr<FContentBrowserModule>(TEXT("ContentBrowser"));
+	if (!ContentBrowser)
+	{
+		return Selected;
+	}
+	TArray<FAssetData> Assets;
+	ContentBrowser->Get().GetSelectedAssets(Assets);
+	Selected.Reserve(Assets.Num());
+	for (const FAssetData& Asset : Assets)
+	{
+		FRigMapperScriptSelectedAsset& Entry = Selected.AddDefaulted_GetRef();
+		Entry.AssetPath = Asset.GetObjectPathString();
+		Entry.ClassName = Asset.AssetClassPath.GetAssetName().ToString();
+		// Class checks by registry data only: an AI poll must not load the user's selection.
+		Entry.bIsSkeletalMesh = Asset.IsInstanceOf(USkeletalMesh::StaticClass());
+		Entry.bIsRigMapperDefinition = Asset.IsInstanceOf(URigMapperDefinition::StaticClass());
+	}
+	return Selected;
+}
+
+FRigMapperScriptAssetInfo FRigMapperAssetService::OpenDefinition(URigMapperDefinition* Definition)
+{
+	using namespace UE::RigMapper::AssetService::Private;
+	if (!Definition)
+	{
+		return Fail(TEXT("No RigMapper definition was given."));
+	}
+	FString Error;
+	if (!OpenEditor(Definition, Error))
+	{
+		return Fail(Error);
+	}
+	return MakeInfo(Definition, TEXT("Opened the definition editor."));
+}
+
+FRigMapperScriptAssetInfo FRigMapperAssetService::OpenDefinitionAtPath(const FString& AssetPath)
+{
+	using namespace UE::RigMapper::AssetService::Private;
+	FString Path = AssetPath;
+	Path.ReplaceInline(TEXT("\\"), TEXT("/"));
+	Path.TrimStartAndEndInline();
+	if (Path.IsEmpty())
+	{
+		return Fail(TEXT("Asset path is empty."));
+	}
+
+	URigMapperDefinition* Definition = LoadObject<URigMapperDefinition>(nullptr, *Path);
+	if (!Definition)
+	{
+		FString PackageName = Path;
+		int32 DotIndex = INDEX_NONE;
+		if (PackageName.FindChar(TEXT('.'), DotIndex))
+		{
+			PackageName.LeftInline(DotIndex);
+		}
+		const FString AssetName = FPackageName::GetLongPackageAssetName(PackageName);
+		const FString ObjectPath = PackageName + TEXT(".") + AssetName;
+		Definition = LoadObject<URigMapperDefinition>(nullptr, *ObjectPath);
+	}
+	if (!Definition)
+	{
+		return Fail(FString::Printf(TEXT("No RigMapper definition was found at '%s'."), *AssetPath));
+	}
+	return OpenDefinition(Definition);
+}
+
+FRigMapperScriptAssetInfo FRigMapperAssetService::CloseDefinition(URigMapperDefinition* Definition, bool bDiscardUnapplied)
+{
+	using namespace UE::RigMapper::AssetService::Private;
+	if (!Definition)
+	{
+		return Fail(TEXT("No RigMapper definition was given."));
+	}
+	if (!UE::RigMapper::EditorGraph::IsDefinitionEditorOpen(Definition))
+	{
+		FRigMapperScriptAssetInfo Result = MakeInfo(Definition, TEXT("No definition editor was open."));
+		Result.bSucceeded = true;
+		return Result;
+	}
+
+	FString Error;
+	if (bDiscardUnapplied)
+	{
+		DiscardUnappliedGraph(Definition);
+	}
+	else if (RefuseConflict(Definition, Error))
+	{
+		return Fail(Error);
+	}
+	if (HasDirtyAuthoringSession(Definition) && !bDiscardUnapplied)
+	{
+		return Fail(TEXT("A Pose Pairs session holds unsaved examples; closing the editor would discard them. Pass bDiscardUnapplied=true, or SaveSession first."));
+	}
+
+	CloseEditor(Definition);
+	// Toolkit OnClose also shuts the session down; call it here so a consented discard is
+	// explicit even if CloseAllEditorsForAsset skipped OnClose for some reason.
+	ShutdownAuthoringSession(Definition);
+	return MakeInfo(Definition, bDiscardUnapplied
+		? TEXT("Closed the definition editor, discarding unapplied graph edits and the Pose Pairs session.")
+		: TEXT("Closed the definition editor. Unapplied graph edits were applied in memory; call SaveDefinition to persist."));
+}
+
+FRigMapperScriptAssetInfo FRigMapperAssetService::SaveDefinition(URigMapperDefinition* Definition)
+{
+	using namespace UE::RigMapper::AssetService::Private;
+	if (!Definition)
+	{
+		return Fail(TEXT("No RigMapper definition was given."));
+	}
+
+	UPackage* Package = Definition->GetOutermost();
+	if (!Package || Package == GetTransientPackage())
+	{
+		return Fail(TEXT("This definition is transient and cannot be saved. CreateDefinition with a /Game or /Temp path first."));
+	}
+	if (!IsWritablePackage(Package))
+	{
+		return Fail(FString::Printf(TEXT("Saving is restricted to /Game and /Temp content; '%s' is not writable."), *Package->GetName()));
+	}
+
+	FString Error;
+	if (RefuseConflict(Definition, Error))
+	{
+		return Fail(Error);
+	}
+
+	if (URigMapperDefinitionEditorGraph* Graph = UE::RigMapper::EditorGraph::FindInitializedGraph(Definition))
+	{
+		if (Graph->IsDefinitionOutOfSync())
+		{
+			Graph->ApplyToDefinition();
+			Definition->InvalidateCache();
+		}
+	}
+
+	const FString Filename = FPackageName::LongPackageNameToFilename(Package->GetName(), FPackageName::GetAssetPackageExtension());
+	FSavePackageArgs SaveArgs;
+	SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
+	if (!UPackage::SavePackage(Package, Definition, *Filename, SaveArgs))
+	{
+		return Fail(FString::Printf(TEXT("Failed to save '%s'."), *Package->GetName()));
+	}
+	return MakeInfo(Definition, TEXT("Saved the definition package."));
+}
+
+FRigMapperScriptAssetInfo FRigMapperAssetService::DuplicateDefinition(URigMapperDefinition* Definition, const FString& NewAssetPath)
+{
+	using namespace UE::RigMapper::AssetService::Private;
+	if (!Definition)
+	{
+		return Fail(TEXT("No RigMapper definition was given."));
+	}
+	FString PackageName;
+	FString AssetName;
+	FString Error;
+	if (!ParseWritableAssetPath(NewAssetPath, PackageName, AssetName, Error))
+	{
+		return Fail(Error);
+	}
+	if (PackageAlreadyExists(PackageName, AssetName, Error))
+	{
+		return Fail(Error);
+	}
+
+	UPackage* Package = CreatePackage(*PackageName);
+	if (!Package)
+	{
+		return Fail(FString::Printf(TEXT("Could not create package '%s'."), *PackageName));
+	}
+	URigMapperDefinition* Copy = Cast<URigMapperDefinition>(StaticDuplicateObject(Definition, Package, *AssetName));
+	if (!Copy)
+	{
+		return Fail(TEXT("Duplicating the definition failed."));
+	}
+	Copy->SetFlags(RF_Public | RF_Standalone | RF_Transactional);
+	// The duplicated graph's back-pointer is runtime state (Initialize sets it; duplication does not),
+	// and the out-of-sync flag does not travel. Initialize the copy's graph so the copy's unapplied
+	// graph edits stay unapplied instead of being rebuilt away at the first sync.
+	if (URigMapperDefinitionEditorGraph* CopyGraph = Cast<URigMapperDefinitionEditorGraph>(Copy->EditorGraph))
+	{
+		URigMapperDefinitionEditorGraph* SourceGraph = UE::RigMapper::EditorGraph::FindInitializedGraph(Definition);
+		if (SourceGraph && SourceGraph->IsDefinitionOutOfSync())
+		{
+			CopyGraph->MarkDefinitionOutOfSync();
+		}
+		UE::RigMapper::EditorGraph::GetOrCreateInitializedGraph(Copy);
+	}
+	FAssetRegistryModule::AssetCreated(Copy);
+	Package->MarkPackageDirty();
+	return MakeInfo(Copy, TEXT("Duplicated the definition. The copy is unsaved until SaveDefinition."));
+}
+
+FRigMapperScriptAssetInfo FRigMapperAssetService::DeleteDefinition(URigMapperDefinition* Definition, bool bForce, bool bDiscardUnapplied)
+{
+	using namespace UE::RigMapper::AssetService::Private;
+	if (!Definition)
+	{
+		return Fail(TEXT("No RigMapper definition was given."));
+	}
+
+	const FString AssetPath = Definition->GetPathName();
+	if (!IsWritablePackage(Definition->GetOutermost()))
+	{
+		return Fail(FString::Printf(TEXT("Deleting is restricted to /Game and /Temp content; '%s' is not writable."), *AssetPath));
+	}
+	URigMapperDefinitionEditorGraph* Graph = UE::RigMapper::EditorGraph::FindInitializedGraph(Definition);
+	if (Graph && Graph->IsDefinitionOutOfSync() && !bDiscardUnapplied)
+	{
+		return Fail(TEXT("The editor graph holds unapplied edits. Pass bDiscardUnapplied=true, or save, before deleting."));
+	}
+	if (HasDirtyAuthoringSession(Definition) && !bDiscardUnapplied)
+	{
+		return Fail(TEXT("A Pose Pairs session holds unsaved examples. Pass bDiscardUnapplied=true to delete anyway, or SaveSession first."));
+	}
+
+	TArray<FString> Referencers;
+	CollectReferencerNames(Definition, Referencers);
+	if (Referencers.Num() > 0 && !bForce)
+	{
+		return Fail(FString::Printf(
+			TEXT("The definition is referenced by %s. Pass bForce=true to delete anyway; this does not retarget those references."),
+			*FString::Join(Referencers, TEXT(", "))));
+	}
+
+	if (UE::RigMapper::EditorGraph::IsDefinitionEditorOpen(Definition))
+	{
+		FString Error;
+		if (bDiscardUnapplied)
+		{
+			DiscardUnappliedGraph(Definition);
+		}
+		else if (RefuseConflict(Definition, Error))
+		{
+			return Fail(Error);
+		}
+		CloseEditor(Definition);
+	}
+
+	ShutdownAuthoringSession(Definition);
+	TArray<UObject*> ToDelete;
+	ToDelete.Add(Definition);
+	const int32 Deleted = ObjectTools::ForceDeleteObjects(ToDelete, false);
+	if (Deleted <= 0)
+	{
+		// The editor and session teardown above is not undone, so say so.
+		return Fail(FString::Printf(TEXT("Failed to delete '%s'. Any open definition editor was closed and any Pose Pairs session ended."),
+			*AssetPath));
+	}
+
+	FRigMapperScriptAssetInfo Result;
+	Result.bSucceeded = true;
+	Result.Status = TEXT("Deleted the definition.");
+	Result.AssetPath = AssetPath;
+	return Result;
+}

@@ -30,27 +30,11 @@ namespace UE::RigMapper::PoseMapping
 		return true;
 	}
 
-	static bool ValidateSnapshot(const FRigMapperPoseSnapshot& Snapshot, FString& OutError,
-		const TArray<FString>& SelectedNames = {})
+	static bool ValidateSnapshot(const FRigMapperPoseSnapshot& Snapshot, FString& OutError)
 	{
-		TMap<FName, FString> SelectedByName;
-		SelectedByName.Reserve(SelectedNames.Num());
-		for (const FString& Selected : SelectedNames)
-		{
-			SelectedByName.Add(FName(*Selected), Selected);
-		}
 		TSet<FName> Names;
 		for (const FRigMapperPoseValue& Value : Snapshot.Values)
 		{
-			if (const FString* Selected = SelectedByName.Find(FName(*Value.Name)))
-			{
-				if (!Selected->Equals(Value.Name, ESearchCase::CaseSensitive))
-				{
-					return Fail(OutError, FString::Printf(
-						TEXT("A pose channel differs in casing from the frozen selection: '%s' vs '%s'."),
-						*Value.Name, **Selected));
-				}
-			}
 			if (!AddName(Names, Value.Name, OutError))
 			{
 				return false;
@@ -63,7 +47,7 @@ namespace UE::RigMapper::PoseMapping
 		return true;
 	}
 
-	static bool SelectChannels(const FRigMapperAuthoringSide& Side, TArray<FString>& OutNames, FString& OutError)
+	static bool ValidateSide(const FRigMapperAuthoringSide& Side, FString& OutError)
 	{
 		TSet<FName> Names;
 		if (!ValidateSnapshot(Side.Neutral, OutError))
@@ -76,16 +60,32 @@ namespace UE::RigMapper::PoseMapping
 			{
 				return false;
 			}
-			if (Channel.bIncluded)
-			{
-				if (!Side.Neutral.FindValue(Channel.Name) || !FMath::IsFinite(Channel.MixerWeight) || !FMath::IsFinite(Channel.Value))
-				{
-					return Fail(OutError, FString::Printf(TEXT("'%s' requires an exact neutral value and finite mix weight."), *Channel.Name));
-				}
-				OutNames.Add(Channel.Name);
-			}
 		}
-		return !OutNames.IsEmpty() || Fail(OutError, TEXT("Select at least one source and one target channel."));
+		return true;
+	}
+
+	static bool GatherRecordedChannels(const FRigMapperAuthoringSide& Side, const FRigMapperPoseSnapshot& Snapshot,
+		TArray<FString>& OutNames, FString& OutError)
+	{
+		if (!ValidateSnapshot(Snapshot, OutError))
+		{
+			return false;
+		}
+		for (const FRigMapperPoseValue& Value : Snapshot.Values)
+		{
+			const FRigMapperAuthoringChannel* Channel = Side.Channels.FindByPredicate([&Value](const FRigMapperAuthoringChannel& Candidate)
+			{
+				return Candidate.Name.Equals(Value.Name, ESearchCase::CaseSensitive);
+			});
+			if (!Channel || !Side.Neutral.FindValue(Value.Name) || !FMath::IsFinite(Channel->MixerWeight))
+			{
+				return Fail(OutError, FString::Printf(
+					TEXT("Recorded channel '%s' requires an exact known channel, neutral value and finite mix weight."), *Value.Name));
+			}
+			// Side validation has already rejected case aliases, so AddUnique cannot merge distinct valid names.
+			OutNames.AddUnique(Value.Name);
+		}
+		return !Snapshot.Values.IsEmpty() || Fail(OutError, TEXT("Every example requires selected source and target channels."));
 	}
 
 	static FString SampleName(const FRigMapperPoseAuthoringSession& Session, int32 Sample)
@@ -203,6 +203,52 @@ namespace UE::RigMapper::PoseMapping
 			}
 		}
 		return true;
+	}
+
+	/** Compare changes in output units, not raw coefficients (a tiny weight can drive a large-valued input). */
+	static void SimplifyLinearFit(const TArray<TArray<double>>& Rows, const TArray<double>& Values,
+		TArray<double>& InOutWeights, double& InOutOffset)
+	{
+		double OutputScale = 0.0;
+		for (const double Value : Values)
+		{
+			OutputScale = FMath::Max(OutputScale, FMath::Abs(Value));
+		}
+		const double Tolerance = OutputScale * 1.e-10;
+		TArray<double> Weights = InOutWeights;
+		for (int32 Column = 0; Column < Weights.Num(); ++Column)
+		{
+			double InputScale = 0.0;
+			for (const TArray<double>& Row : Rows)
+			{
+				InputScale = FMath::Max(InputScale, FMath::Abs(Row[Column]));
+			}
+			if (FMath::Abs(Weights[Column]) * InputScale <= Tolerance)
+			{
+				Weights[Column] = 0.0;
+			}
+			else if (FMath::Abs(Weights[Column] - 1.0) * InputScale <= Tolerance)
+			{
+				Weights[Column] = 1.0;
+			}
+		}
+		const double Offset = FMath::Abs(InOutOffset) <= Tolerance ? 0.0 : InOutOffset;
+		// Validate the aggregate change on every complete sample, including the neutral. Individually tiny
+		// terms may accumulate, and neutral offsets must not disappear merely because deltas still match.
+		for (const TArray<double>& Row : Rows)
+		{
+			double Difference = Offset - InOutOffset;
+			for (int32 Column = 0; Column < Weights.Num(); ++Column)
+			{
+				Difference += (Weights[Column] - InOutWeights[Column]) * Row[Column];
+			}
+			if (!FMath::IsFinite(Difference) || FMath::Abs(Difference) > Tolerance)
+			{
+				return;
+			}
+		}
+		InOutWeights = MoveTemp(Weights);
+		InOutOffset = Offset;
 	}
 
 	/** "Brow raise" -> "Brow_raise"; anything outside ASCII [A-Za-z0-9_] collapses to one '_'. */
@@ -342,9 +388,10 @@ namespace UE::RigMapper::PoseMapping
 		}
 		for (const FRigMapperMathFeature& Feature : Proposal.Features.MathOps)
 		{
-			if (Feature.Operation != ERigMapperMathOperation::Sum || Feature.Inputs.Num() != 2)
+			if (Feature.Operation != ERigMapperMathOperation::Sum
+				|| Feature.Inputs.Num() < FRigMapperMathFeature::GetMinInputCount(Feature.Operation))
 			{
-				return Fail(OutError, TEXT("Pose MathOp primitives must be two-operand sums."));
+				return Fail(OutError, TEXT("Pose MathOp primitives must be valid sums (including constants-only sums)."));
 			}
 			for (const FRigMapperMathInput& Input : Feature.Inputs)
 			{
@@ -407,7 +454,7 @@ bool FRigMapperPoseMappingService::BuildProposal(const FRigMapperPoseAuthoringSe
 	FRigMapperPoseMappingProposal Proposal;
 	Proposal.GroupId = InSession.GroupId;
 	TArray<FString> Targets;
-	if (!SelectChannels(InSession.Source, Proposal.Inputs, OutError) || !SelectChannels(InSession.Target, Targets, OutError))
+	if (!ValidateSide(InSession.Source, OutError) || !ValidateSide(InSession.Target, OutError))
 	{
 		return false;
 	}
@@ -415,59 +462,98 @@ bool FRigMapperPoseMappingService::BuildProposal(const FRigMapperPoseAuthoringSe
 	{
 		return Fail(OutError, TEXT("Unknown authoring rule."));
 	}
+	if (InSession.Examples.IsEmpty())
+	{
+		return Fail(OutError, TEXT("Record an example with selected source and target channels before reviewing a mapping."));
+	}
 	for (const FRigMapperPosePair& Pair : InSession.Examples)
 	{
-		if (!ValidateSnapshot(Pair.Source, OutError, Proposal.Inputs) || !ValidateSnapshot(Pair.TargetReference, OutError, Targets))
+		if (!GatherRecordedChannels(InSession.Source, Pair.Source, Proposal.Inputs, OutError)
+			|| !GatherRecordedChannels(InSession.Target, Pair.TargetReference, Targets, OutError))
 		{
 			return false;
 		}
 	}
-	const int32 InputCount = Proposal.Inputs.Num();
-	const bool bMixed = InputCount > 1 && InSession.Rule == ERigMapperAuthoringRule::CombinedExpression;
-	const bool bLinear = InputCount > 1 && !bMixed;
 	const FString MappingToken = SanitizeMappingToken(InSession.Label);
 	TArray<FString> OccupiedNames = InExistingFeatureNames;
 	OccupiedNames.Append(Proposal.Inputs);
-	TArray<double> MixWeights;
-	MixWeights.Init(1.0, InputCount);
-	FString MixerName;
-	if (bMixed)
-	{
-		MixerName = AssignFeatureName(OccupiedNames, MappingToken, FString(), ERigMapperFeatureType::WeightedSum);
-		FRigMapperWsFeature Mixer(MixerName);
-		bool bNonzero = false;
-		for (int32 Index = 0; Index < InputCount; ++Index)
-		{
-			for (const FRigMapperAuthoringChannel& Channel : InSession.Source.Channels)
-			{
-				if (Channel.Name.Equals(Proposal.Inputs[Index], ESearchCase::CaseSensitive))
-				{
-					MixWeights[Index] = Channel.MixerWeight;
-				}
-			}
-			bNonzero |= MixWeights[Index] != 0.0;
-			Mixer.Inputs.Add(Proposal.Inputs[Index], MixWeights[Index]);
-		}
-		if (!bNonzero)
-		{
-			return Fail(OutError, TEXT("Combined Expression requires at least one nonzero mixing coefficient."));
-		}
-		Proposal.Features.WeightedSums.Add(MoveTemp(Mixer));
-	}
-	Proposal.Summary = bLinear ? TEXT("Full-rank linear delta fit; neutral offset; no clamps or regularization.\n")
-		: TEXT("Piecewise-linear SDK; nonmonotonic keys allowed; endpoint hold.\n");
+	Proposal.Summary = TEXT("Drivers come from channels recorded together with each target, not the current selection.\n");
 	Proposal.Summary += TEXT("Source and target samples rounded to processor float precision; graph arithmetic remains double.\n");
-	if (bMixed)
-	{
-		Proposal.Summary += TEXT("Absolute expression coordinates (no implicit normalization):\n");
-		for (int32 Index = 0; Index < InputCount; ++Index)
-		{
-			Proposal.Summary += FString::Printf(TEXT("  %s * %.9g\n"), *Proposal.Inputs[Index], MixWeights[Index]);
-		}
-	}
+	Proposal.Summary += TEXT("Linear cleanup is bounded to 1e-10 of the target sample scale over complete samples, including neutral.\n");
+	Proposal.Summary += TEXT("Removed zero-weight links no longer count as available inputs; constant mappings evaluate without inputs.\n");
 	for (int32 TargetIndex = 0; TargetIndex < Targets.Num(); ++TargetIndex)
 	{
 		const FString& Target = Targets[TargetIndex];
+		TArray<FString> TargetInputs;
+		for (const FRigMapperPosePair& Pair : InSession.Examples)
+		{
+			if (Pair.TargetReference.FindValue(Target))
+			{
+				for (const FRigMapperPoseValue& Value : Pair.Source.Values)
+				{
+					TargetInputs.AddUnique(Value.Name);
+				}
+			}
+		}
+		const int32 InputCount = TargetInputs.Num();
+		const bool bMixed = InSession.Rule == ERigMapperAuthoringRule::CombinedExpression;
+		const bool bLinear = InputCount > 1 && !bMixed;
+		TArray<double> MixWeights;
+		MixWeights.Init(1.0, InputCount);
+		FString MixerName;
+		if (bMixed)
+		{
+			FRigMapperWsFeature Mixer;
+			for (int32 Index = 0; Index < InputCount; ++Index)
+			{
+				for (const FRigMapperAuthoringChannel& Channel : InSession.Source.Channels)
+				{
+					if (Channel.Name.Equals(TargetInputs[Index], ESearchCase::CaseSensitive))
+					{
+						MixWeights[Index] = Channel.MixerWeight;
+					}
+				}
+				if (MixWeights[Index] != 0.0)
+				{
+					Mixer.Inputs.Add(TargetInputs[Index], MixWeights[Index]);
+				}
+			}
+			if (Mixer.Inputs.IsEmpty())
+			{
+				return Fail(OutError, TEXT("Combined Expression requires at least one nonzero mixing coefficient per target."));
+			}
+			if (Mixer.Inputs.Num() == 1 && Mixer.Inputs.CreateConstIterator().Value() == 1.0)
+			{
+				MixerName = Mixer.Inputs.CreateConstIterator().Key();
+			}
+			else
+			{
+				const FRigMapperWsFeature* ExistingMixer = Proposal.Features.WeightedSums.FindByPredicate(
+					[&Mixer](const FRigMapperWsFeature& Feature)
+					{
+						return Feature.Inputs.OrderIndependentCompareEqual(Mixer.Inputs);
+					});
+				if (ExistingMixer)
+				{
+					MixerName = ExistingMixer->Name;
+				}
+				else
+				{
+					MixerName = AssignFeatureName(OccupiedNames, MappingToken, FString(), ERigMapperFeatureType::WeightedSum);
+					Mixer.Name = MixerName;
+					Proposal.Features.WeightedSums.Add(MoveTemp(Mixer));
+				}
+			}
+			Proposal.Summary += FString::Printf(TEXT("%s: absolute expression coordinates (no implicit normalization).\n"), *Target);
+		}
+		else if (bLinear)
+		{
+			Proposal.Summary += FString::Printf(TEXT("%s: full-rank linear delta fit; neutral offset; no clamps or regularization.\n"), *Target);
+		}
+		else
+		{
+			Proposal.Summary += FString::Printf(TEXT("%s: piecewise-linear SDK; nonmonotonic keys allowed; endpoint hold.\n"), *Target);
+		}
 		TArray<TArray<double>> Rows;
 		TArray<double> Values;
 		TArray<int32> SampleIndices;
@@ -482,7 +568,7 @@ bool FRigMapperPoseMappingService::BuildProposal(const FRigMapperPoseAuthoringSe
 		{
 			const FRigMapperPoseValue* TargetValue = References[Sample]->FindValue(Target);
 			TArray<double> Row;
-			for (const FString& Input : Proposal.Inputs)
+			for (const FString& Input : TargetInputs)
 			{
 				if (const FRigMapperPoseValue* Value = Sources[Sample]->FindValue(Input))
 				{
@@ -547,30 +633,52 @@ bool FRigMapperPoseMappingService::BuildProposal(const FRigMapperPoseAuthoringSe
 				OutError = Target + TEXT(": ") + OutError;
 				return false;
 			}
-			const FString LinearName = AssignFeatureName(OccupiedNames, MappingToken, FString(), ERigMapperFeatureType::WeightedSum);
-			FRigMapperWsFeature WeightedSum(LinearName);
 			double Offset = Values[0];
 			for (int32 Column = 0; Column < InputCount; ++Column)
 			{
-				WeightedSum.Inputs.Add(Proposal.Inputs[Column], Weights[Column]);
 				Offset -= Weights[Column] * Rows[0][Column];
 			}
 			if (!FMath::IsFinite(Offset))
 			{
 				return Fail(OutError, FString::Printf(TEXT("%s: neutral offset overflow."), *Target));
 			}
-			Name = AssignFeatureName(OccupiedNames, MappingToken, Target, ERigMapperFeatureType::MathOp);
-			FRigMapperMathFeature Sum(Name);
-			Sum.Operation = ERigMapperMathOperation::Sum;
-			Sum.Inputs.AddDefaulted_GetRef().NodeName = WeightedSum.Name;
-			Sum.Inputs.AddDefaulted_GetRef().ConstantValue = Offset;
-			double MaxResidual = 0.0;
-			for (int32 Row = 1; Row < Rows.Num(); ++Row)
+			SimplifyLinearFit(Rows, Values, Weights, Offset);
+			FRigMapperWsFeature WeightedSum;
+			for (int32 Column = 0; Column < InputCount; ++Column)
 			{
-				double Residual = -TargetDeltas[Row - 1];
+				if (Weights[Column] != 0.0)
+				{
+					WeightedSum.Inputs.Add(TargetInputs[Column], Weights[Column]);
+				}
+			}
+			if (WeightedSum.Inputs.Num() == 1 && WeightedSum.Inputs.CreateConstIterator().Value() == 1.0)
+			{
+				Name = WeightedSum.Inputs.CreateConstIterator().Key();
+			}
+			else if (!WeightedSum.Inputs.IsEmpty())
+			{
+				Name = AssignFeatureName(OccupiedNames, MappingToken, Target, ERigMapperFeatureType::WeightedSum);
+				WeightedSum.Name = Name;
+				Proposal.Features.WeightedSums.Add(MoveTemp(WeightedSum));
+			}
+			if (Name.IsEmpty() || Offset != 0.0)
+			{
+				FRigMapperMathFeature Sum(AssignFeatureName(OccupiedNames, MappingToken, Target, ERigMapperFeatureType::MathOp));
+				Sum.Operation = ERigMapperMathOperation::Sum;
+				// Runtime Sum requires two operands. Constants (including explicit zero targets) retain
+				// a constants-only sum; ordinary zero-offset mappings need no MathOp at all.
+				Sum.Inputs.AddDefaulted_GetRef().NodeName = Name;
+				Sum.Inputs.AddDefaulted_GetRef().ConstantValue = Offset;
+				Name = Sum.Name;
+				Proposal.Features.MathOps.Add(MoveTemp(Sum));
+			}
+			double MaxResidual = 0.0;
+			for (int32 Row = 0; Row < Rows.Num(); ++Row)
+			{
+				double Residual = Offset - Values[Row];
 				for (int32 Column = 0; Column < InputCount; ++Column)
 				{
-					Residual += Weights[Column] * Deltas[Row - 1][Column];
+					Residual += Weights[Column] * Rows[Row][Column];
 				}
 				if (!FMath::IsFinite(Residual))
 				{
@@ -581,11 +689,12 @@ bool FRigMapperPoseMappingService::BuildProposal(const FRigMapperPoseAuthoringSe
 			Proposal.Summary += FString::Printf(TEXT("%s = %.9g"), *Target, Offset);
 			for (int32 Column = 0; Column < InputCount; ++Column)
 			{
-				Proposal.Summary += FString::Printf(TEXT(" + (%.9g * %s)"), Weights[Column], *Proposal.Inputs[Column]);
+				if (Weights[Column] != 0.0)
+				{
+					Proposal.Summary += FString::Printf(TEXT(" + (%.9g * %s)"), Weights[Column], *TargetInputs[Column]);
+				}
 			}
 			Proposal.Summary += TEXT("\n");
-			Proposal.Features.WeightedSums.Add(MoveTemp(WeightedSum));
-			Proposal.Features.MathOps.Add(MoveTemp(Sum));
 			Proposal.Summary += FString::Printf(TEXT("%s: %d complete examples, rank %d, max training residual %.6g.\n"),
 				*Target, Rows.Num() - 1, InputCount, MaxResidual);
 		}
@@ -593,7 +702,7 @@ bool FRigMapperPoseMappingService::BuildProposal(const FRigMapperPoseAuthoringSe
 		{
 			Name = AssignFeatureName(OccupiedNames, MappingToken, Target, ERigMapperFeatureType::SDK);
 			FRigMapperSdkFeature Sdk(Name);
-			Sdk.Input = bMixed ? MixerName : Proposal.Inputs[0];
+			Sdk.Input = bMixed ? MixerName : TargetInputs[0];
 			for (int32 Row = 0; Row < Rows.Num(); ++Row)
 			{
 				FRigMapperSdkKey Key;

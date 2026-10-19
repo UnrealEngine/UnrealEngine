@@ -17,6 +17,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "IDesktopPlatform.h"
 #include "InputCoreTypes.h"
+#include "Misc/Crc.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/Paths.h"
 #include "PropertyCustomizationHelpers.h"
@@ -26,6 +27,7 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Input/STextEntryPopup.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -171,7 +173,7 @@ namespace UE::RigMapper::PoseWizard
 		bool bFocusPending = true;
 	};
 
-	static FSoftObjectPath& AssetField(FRigMapperAuthoringRigSettings& Settings, int32 Field)
+	static const FSoftObjectPath& AssetField(const FRigMapperAuthoringRigSettings& Settings, int32 Field)
 	{
 		switch (Field)
 		{
@@ -187,19 +189,43 @@ namespace UE::RigMapper::PoseWizard
 			return Settings.Animation;
 		}
 	}
+
+	// Drafts live on the view model so scripts and the tab share one setup; every picker edit goes
+	// through the view model's setters, which also apply the mesh-default inheritance rules.
+	static void SetAssetField(FRigMapperPoseAuthoringViewModel& ViewModel, bool bSource, int32 Field, const FSoftObjectPath& InAsset)
+	{
+		switch (Field)
+		{
+		case 0:
+			ViewModel.SetDraftMesh(bSource, InAsset);
+			break;
+		case 1:
+			ViewModel.SetDraftControlRig(bSource, InAsset);
+			break;
+		case 2:
+			ViewModel.SetDraftPostProcessAnimBlueprint(bSource, InAsset);
+			break;
+		case 4:
+			ViewModel.SetDraftPoseAsset(bSource, InAsset);
+			break;
+		default:
+			ViewModel.SetDraftAnimation(bSource, InAsset, ViewModel.GetDraft(bSource).TimeSeconds);
+			break;
+		}
+	}
 }
 
 void SRigMapperPosePairsPanel::Construct(
 	const FArguments& InArgs, const TSharedRef<FRigMapperPoseAuthoringViewModel>& InViewModel)
 {
 	ViewModel = InViewModel;
-	DraftSource = ViewModel->GetSide(true).Settings;
-	DraftTarget = ViewModel->GetSide(false).Settings;
 	ProviderOptions = {
 		MakeShared<FString>(TEXT("Raw Curves")),
 		MakeShared<FString>(TEXT("Control Curves")),
 		MakeShared<FString>(TEXT("Animation Frame"))
 	};
+	// The session is shared with scripts and may already be configured when the tab first opens.
+	AdoptSessionSetup();
 
 	ChildSlot
 	[
@@ -252,9 +278,91 @@ void SRigMapperPosePairsPanel::Construct(
 			]
 		]
 	];
-	RefreshSessionWidgets();
+	RefreshExampleRows();
+	RecordSeenRevisions();
 	SetPage(ViewModel->IsConfigured() ? 2 : 0);
 	ViewModel->SetActive(true);
+}
+
+void SRigMapperPosePairsPanel::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+	// Polled rather than delegate-driven: changes made while the tab is hidden or closed are adopted when it
+	// is shown again, and no view model call can rebuild widgets from inside a widget callback.
+	SyncWithViewModel();
+}
+
+const FRigMapperAuthoringRigSettings& SRigMapperPosePairsPanel::Draft(bool bSource) const
+{
+	return ViewModel->GetDraft(bSource);
+}
+
+void SRigMapperPosePairsPanel::RecordSeenRevisions()
+{
+	SeenRevision = ViewModel->GetRevision();
+	SeenDraftRevision = ViewModel->GetDraftRevision();
+	SeenConfigurationRevision = ViewModel->GetConfigurationRevision();
+	SeenSourceSideRevision = ViewModel->GetSideRevision(true);
+	SeenTargetSideRevision = ViewModel->GetSideRevision(false);
+	SeenChannelRevision = ViewModel->GetChannelRevision();
+}
+
+void SRigMapperPosePairsPanel::AdoptSessionSetup()
+{
+	SyncProviderCombos();
+}
+
+void SRigMapperPosePairsPanel::SyncWithViewModel()
+{
+	if (!ViewModel.IsValid() || ViewModel->GetRevision() == SeenRevision)
+	{
+		return;
+	}
+	const bool bDraftChanged = ViewModel->GetDraftRevision() != SeenDraftRevision;
+	const bool bConfigurationChanged = ViewModel->GetConfigurationRevision() != SeenConfigurationRevision;
+	const bool bSourceReplaced = ViewModel->GetSideRevision(true) != SeenSourceSideRevision;
+	const bool bTargetReplaced = ViewModel->GetSideRevision(false) != SeenTargetSideRevision;
+	// Live pose values (slider ticks) bump only the session revision; everything else here is structural.
+	const bool bStructureChanged = bConfigurationChanged || bSourceReplaced || bTargetReplaced
+		|| ViewModel->GetChannelRevision() != SeenChannelRevision;
+	if (bStructureChanged && FSlateApplication::IsInitialized() && FSlateApplication::Get().HasAnyMouseCaptor())
+	{
+		// A captured slider, spin box or pressed button may live in a row a refresh would regenerate. Retry
+		// on a later tick; the revisions stay unseen until then.
+		return;
+	}
+	RecordSeenRevisions();
+	if (bDraftChanged)
+	{
+		// A script (or Configure/Load, which re-adopt the configured rigs) changed the shared drafts.
+		AdoptSessionSetup();
+	}
+	if (bConfigurationChanged)
+	{
+		// A loaded session can reuse labels and capture times with different contents; never trust the signature here.
+		RefreshExampleRows();
+	}
+	if (bSourceReplaced && SourceChannels)
+	{
+		SourceChannels->InvalidateFrameBaseline();
+	}
+	if (bTargetReplaced && TargetChannels)
+	{
+		TargetChannels->InvalidateFrameBaseline();
+	}
+	if (bStructureChanged)
+	{
+		RefreshSessionWidgets();
+	}
+	if (bConfigurationChanged && ViewModel->IsConfigured())
+	{
+		SetPage(2);
+	}
+	else if (CurrentPage == 3 && !ViewModel->HasProposal())
+	{
+		// The reviewed proposal was committed or invalidated elsewhere; the review page has nothing left to show.
+		SetPage(2);
+	}
 }
 
 TSharedRef<SWidget> SRigMapperPosePairsPanel::BuildSessionBar()
@@ -314,7 +422,7 @@ TSharedRef<SWidget> SRigMapperPosePairsPanel::MakeAssetPicker(bool bSource, int3
 		.DisplayThumbnail(true)
 		.ObjectPath_Lambda([this, bSource, InField]()
 		{
-			return UE::RigMapper::PoseWizard::AssetField(bSource ? DraftSource : DraftTarget, InField).ToString();
+			return UE::RigMapper::PoseWizard::AssetField(Draft(bSource), InField).ToString();
 		})
 		.OnShouldFilterAsset_Lambda([bControlRig](const FAssetData& InAsset)
 		{
@@ -327,19 +435,7 @@ TSharedRef<SWidget> SRigMapperPosePairsPanel::MakeAssetPicker(bool bSource, int3
 		})
 		.OnObjectChanged_Lambda([this, bSource, InField](const FAssetData& InAsset)
 		{
-			bSetupErrorDirty = true;
-			if (InField == 0)
-			{
-				// Mesh change: carry over only explicit picks; values matching the old mesh's
-				// defaults are refreshed from the new mesh.
-				FRigMapperAuthoringRigSettings& Settings = bSource ? DraftSource : DraftTarget;
-				const FSoftObjectPath PreviousMesh = Settings.Mesh;
-				Settings.Mesh = InAsset.GetSoftObjectPath();
-				Settings.Mesh.TryLoad();
-				UE::RigMapper::PoseAuthoring::RefreshInheritedAssets(Settings, PreviousMesh);
-				return;
-			}
-			UE::RigMapper::PoseWizard::AssetField(bSource ? DraftSource : DraftTarget, InField) = InAsset.GetSoftObjectPath();
+			UE::RigMapper::PoseWizard::SetAssetField(*ViewModel, bSource, InField, InAsset.GetSoftObjectPath());
 		});
 	return Picker;
 }
@@ -382,8 +478,7 @@ TSharedRef<SWidget> SRigMapperPosePairsPanel::BuildRigCard(bool bSource)
 				SNew(STextBlock).AutoWrapText(true)
 				.Text_Lambda([this, bSource]()
 				{
-					return FText::FromString(UE::RigMapper::PoseAuthoring::DescribeDeformationSetup(
-						bSource ? DraftSource : DraftTarget));
+					return FText::FromString(UE::RigMapper::PoseAuthoring::DescribeDeformationSetup(Draft(bSource)));
 				})
 			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 8.0f)
@@ -436,7 +531,7 @@ TSharedRef<SWidget> SRigMapperPosePairsPanel::BuildRigPage()
 				SNew(SButton).Text(LOCTEXT("NextProviders", "Next: Providers →"))
 				.IsEnabled_Lambda([this]()
 				{
-					return !DraftSource.Mesh.IsNull() && !DraftTarget.Mesh.IsNull();
+					return !Draft(true).Mesh.IsNull() && !Draft(false).Mesh.IsNull();
 				})
 				.OnClicked_Lambda([this]()
 				{
@@ -449,35 +544,18 @@ TSharedRef<SWidget> SRigMapperPosePairsPanel::BuildRigPage()
 
 void SRigMapperPosePairsPanel::SelectProvider(bool bSource, int32 InIndex)
 {
-	FRigMapperAuthoringRigSettings& Settings = bSource ? DraftSource : DraftTarget;
-	Settings.Provider = static_cast<ERigMapperAuthoringProvider>(InIndex);
-	Settings.bFrozenFrame = false;
-	bSetupErrorDirty = true;
-	if (Settings.Provider != ERigMapperAuthoringProvider::ControlCurves)
-	{
-		Settings.ControlRig.Reset();
-	}
-	else if (Settings.ControlRig.IsNull())
-	{
-		// Restore only the mesh default Control Rig; PoseAsset/post-process choices stay untouched.
-		Settings.ControlRig = UE::RigMapper::PoseAuthoring::DiscoverMeshDefaults(Settings.Mesh).ControlRig;
-	}
-	if (Settings.Provider != ERigMapperAuthoringProvider::AnimationFrame)
-	{
-		Settings.Animation.Reset();
-		Settings.TimeSeconds = 0.0;
-	}
+	ViewModel->SetDraftProvider(bSource, static_cast<ERigMapperAuthoringProvider>(InIndex));
 }
 
 void SRigMapperPosePairsPanel::SyncProviderCombos()
 {
 	if (SourceProviderCombo)
 	{
-		SourceProviderCombo->SetSelectedItem(ProviderOptions[static_cast<int32>(DraftSource.Provider)]);
+		SourceProviderCombo->SetSelectedItem(ProviderOptions[static_cast<int32>(Draft(true).Provider)]);
 	}
 	if (TargetProviderCombo)
 	{
-		TargetProviderCombo->SetSelectedItem(ProviderOptions[static_cast<int32>(DraftTarget.Provider)]);
+		TargetProviderCombo->SetSelectedItem(ProviderOptions[static_cast<int32>(Draft(false).Provider)]);
 	}
 }
 
@@ -485,7 +563,7 @@ TSharedRef<SWidget> SRigMapperPosePairsPanel::BuildProviderCard(bool bSource)
 {
 	TSharedRef<SComboBox<TSharedPtr<FString>>> ProviderCombo = SNew(SComboBox<TSharedPtr<FString>>)
 		.OptionsSource(&ProviderOptions)
-		.InitiallySelectedItem(ProviderOptions[static_cast<int32>((bSource ? DraftSource : DraftTarget).Provider)])
+		.InitiallySelectedItem(ProviderOptions[static_cast<int32>(Draft(bSource).Provider)])
 		.OnGenerateWidget_Lambda([](TSharedPtr<FString> InOption)
 		{
 			return SNew(STextBlock).Text(FText::FromString(*InOption));
@@ -501,7 +579,7 @@ TSharedRef<SWidget> SRigMapperPosePairsPanel::BuildProviderCard(bool bSource)
 		[
 			SNew(STextBlock).Text_Lambda([this, bSource]()
 			{
-				const int32 Index = static_cast<int32>((bSource ? DraftSource : DraftTarget).Provider);
+				const int32 Index = static_cast<int32>(Draft(bSource).Provider);
 				return FText::FromString(*ProviderOptions[Index]);
 			})
 		];
@@ -529,7 +607,7 @@ TSharedRef<SWidget> SRigMapperPosePairsPanel::BuildProviderCard(bool bSource)
 				SNew(SVerticalBox)
 				.Visibility_Lambda([this, bSource]()
 				{
-					return (bSource ? DraftSource : DraftTarget).Provider == ERigMapperAuthoringProvider::ControlCurves
+					return Draft(bSource).Provider == ERigMapperAuthoringProvider::ControlCurves
 						? EVisibility::Visible : EVisibility::Collapsed;
 				})
 				+ SVerticalBox::Slot().AutoHeight()
@@ -546,7 +624,7 @@ TSharedRef<SWidget> SRigMapperPosePairsPanel::BuildProviderCard(bool bSource)
 				SNew(SVerticalBox)
 				.Visibility_Lambda([this, bSource]()
 				{
-					return (bSource ? DraftSource : DraftTarget).Provider == ERigMapperAuthoringProvider::AnimationFrame
+					return Draft(bSource).Provider == ERigMapperAuthoringProvider::AnimationFrame
 						? EVisibility::Visible : EVisibility::Collapsed;
 				})
 				+ SVerticalBox::Slot().AutoHeight()
@@ -648,7 +726,7 @@ TSharedRef<SWidget> SRigMapperPosePairsPanel::BuildPosePage()
 			{
 				return ViewModel->IsShowingMapped()
 					? LOCTEXT("PoseCompareHelp", "LEFT: Source     CENTER: Desired target     RIGHT: Proposed mapping — source edits update the comparison.")
-					: LOCTEXT("PoseHelp", "LEFT: Source     RIGHT: Desired target. Include selects mapping channels; editing a value only poses that rig.");
+					: LOCTEXT("PoseHelp", "LEFT: Source     RIGHT: Desired target. Select the channels for this example, pose both rigs, then Add Example.");
 			})
 		]
 		+ SVerticalBox::Slot().FillHeight(0.55f)
@@ -674,6 +752,13 @@ TSharedRef<SWidget> SRigMapperPosePairsPanel::BuildExampleBar()
 	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 4.0f)
 		[
+			SNew(STextBlock).AutoWrapText(true)
+			.Text(LOCTEXT("ExampleExplanation",
+				"An example records the checked source and desired target channel values for one pose. "
+				"It teaches how those source values should map to those target values. Checked zeros are recorded; unchecked channels are ignored."))
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 4.0f)
+		[
 			SNew(STextBlock)
 			.Text(this, &SRigMapperPosePairsPanel::GetChecklistText)
 			.ToolTipText(LOCTEXT("ChecklistTip", "Your progress through the current mapping group. The marked step is what to do next."))
@@ -697,23 +782,6 @@ TSharedRef<SWidget> SRigMapperPosePairsPanel::BuildExampleBar()
 					{
 						return ViewModel->GetReadiness().bReady
 							? FSlateColor(FLinearColor(0.45f, 0.9f, 0.45f)) : FSlateColor(FLinearColor(1.0f, 0.78f, 0.35f));
-					})
-				]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8.0f, 0.0f, 0.0f, 0.0f)
-				[
-					SNew(SButton).Text(LOCTEXT("ExcludeUnused", "Exclude Unused Source Channels"))
-					.ToolTipText(LOCTEXT("ExcludeUnusedTip",
-						"Uncheck Include on source channels that never move away from neutral in any example."))
-					.Visibility_Lambda([this]()
-					{
-						return ViewModel->GetReadiness().UnusedSources.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible;
-					})
-					.OnClicked_Lambda([this]()
-					{
-						const TArray<FString> Unused = ViewModel->GetReadiness().UnusedSources;
-						ViewModel->ExcludeChannels(true, Unused);
-						RefreshSessionWidgets();
-						return FReply::Handled();
 					})
 				]
 			]
@@ -750,7 +818,7 @@ TSharedRef<SWidget> SRigMapperPosePairsPanel::BuildExampleBar()
 						"Examples will be measured from it, and Reset will return to it.")))
 					{
 						ViewModel->SetCurrentPoseAsNeutral();
-						RefreshSessionWidgets();
+						SyncWithViewModel();
 					}
 					return FReply::Handled();
 				})
@@ -769,7 +837,7 @@ TSharedRef<SWidget> SRigMapperPosePairsPanel::BuildExampleBar()
 				.OnClicked_Lambda([this]()
 				{
 					ViewModel->RevertNeutralToRest();
-					RefreshSessionWidgets();
+					SyncWithViewModel();
 					return FReply::Handled();
 				})
 			]
@@ -791,22 +859,32 @@ TSharedRef<SWidget> SRigMapperPosePairsPanel::BuildExampleBar()
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(0.0f, 0.0f, 4.0f, 0.0f)
 			[
-				SNew(SEditableTextBox).HintText(LOCTEXT("ExampleName", "Example name — e.g. left brow raise"))
+				SNew(SEditableTextBox).HintText(LOCTEXT("ExampleName", "New example name (optional) — e.g. left brow raise"))
+				.ToolTipText(LOCTEXT("ExampleNameTip", "Press Enter to add an example. Leave the name empty to use Example 1, Example 2, etc."))
+				.Text_Lambda([this]()
+				{
+					return FText::FromString(ExampleLabel);
+				})
 				.OnTextChanged_Lambda([this](const FText& InText)
 				{
 					ExampleLabel = InText.ToString();
+				})
+				.OnTextCommitted_Lambda([this](const FText& InText, ETextCommit::Type InCommitType)
+				{
+					if (InCommitType == ETextCommit::OnEnter)
+					{
+						ExampleLabel = InText.ToString();
+						AddExample();
+					}
 				})
 			]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 0.0f, 8.0f, 0.0f)
 			[
 				SNew(SButton).Text(LOCTEXT("AddExample", "Add Example"))
-				.ToolTipText(LOCTEXT("AddExampleTip", "Record the included channels of both rigs as one matching expression."))
-				.OnClicked_Lambda([this]()
-				{
-					ViewModel->AddExample(ExampleLabel);
-					RefreshSessionWidgets();
-					return FReply::Handled();
-				})
+				.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
+				.ToolTipText(LOCTEXT("AddExampleTip",
+					"Record selected channels and their values, including zeros. Clear selections for the next example; keep the live poses."))
+				.OnClicked(this, &SRigMapperPosePairsPanel::AddExample)
 			]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
@@ -828,6 +906,18 @@ TSharedRef<SWidget> SRigMapperPosePairsPanel::BuildExampleBar()
 				[
 					SAssignNew(ExamplesList, SListView<TSharedPtr<int32>>).ListItemsSource(&ExampleRows)
 					.OnGenerateRow(this, &SRigMapperPosePairsPanel::GenerateExampleRow)
+					.OnMouseButtonDoubleClick(this, &SRigMapperPosePairsPanel::RecallExample)
+					.SelectionMode(ESelectionMode::Single)
+					.ToolTipText(LOCTEXT("ExamplesTip",
+						"Select an example to update, rename or remove it. Double-click to recall its channels and full pose. F2 renames it."))
+					.OnKeyDownHandler_Lambda([this](const FGeometry&, const FKeyEvent& InKeyEvent)
+					{
+						if (InKeyEvent.GetKey() == EKeys::F2 && HasSelectedExample())
+						{
+							return RenameSelectedExample();
+						}
+						return FReply::Unhandled();
+					})
 					.OnSelectionChanged_Lambda([this](TSharedPtr<int32> InIndex, ESelectInfo::Type)
 					{
 						SelectedExample = InIndex;
@@ -839,38 +929,42 @@ TSharedRef<SWidget> SRigMapperPosePairsPanel::BuildExampleBar()
 				SNew(SButton).Text(LOCTEXT("Recall", "Recall"))
 				.IsEnabled_Lambda([this]()
 				{
-					return SelectedExample.IsValid();
+					return HasSelectedExample();
 				})
 				.OnClicked_Lambda([this]()
 				{
-					if (SelectedExample && ViewModel->RestoreExample(*SelectedExample))
-					{
-						if (SourceChannels)
-						{
-							SourceChannels->InvalidateFrameBaseline();
-						}
-						if (TargetChannels)
-						{
-							TargetChannels->InvalidateFrameBaseline();
-						}
-						RefreshSessionWidgets();
-					}
+					RecallExample(SelectedExample);
 					return FReply::Handled();
 				})
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 0.0f, 6.0f, 0.0f)
+			[
+				SNew(SButton).Text(LOCTEXT("UpdateExample", "Update Example"))
+				.ToolTipText(LOCTEXT("UpdateExampleTip",
+					"Replace the selected example with the current checked channels and pose values on both rigs. Keep its name."))
+				.IsEnabled(this, &SRigMapperPosePairsPanel::HasSelectedExample)
+				.OnClicked(this, &SRigMapperPosePairsPanel::UpdateSelectedExample)
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 0.0f, 6.0f, 0.0f)
+			[
+				SNew(SButton).Text(LOCTEXT("RenameExample", "Rename…"))
+				.ToolTipText(LOCTEXT("RenameExampleTip", "Rename the selected example without changing its recorded channels or pose. Shortcut: F2."))
+				.IsEnabled(this, &SRigMapperPosePairsPanel::HasSelectedExample)
+				.OnClicked(this, &SRigMapperPosePairsPanel::RenameSelectedExample)
 			]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
 				SNew(SButton).Text(LOCTEXT("RemoveExample", "Remove"))
 				.IsEnabled_Lambda([this]()
 				{
-					return SelectedExample.IsValid();
+					return HasSelectedExample();
 				})
 				.OnClicked_Lambda([this]()
 				{
-					if (SelectedExample)
+					if (HasSelectedExample())
 					{
 						ViewModel->RemoveExample(*SelectedExample);
-						RefreshSessionWidgets();
+						SyncWithViewModel();
 					}
 					return FReply::Handled();
 				})
@@ -900,33 +994,41 @@ TSharedRef<SWidget> SRigMapperPosePairsPanel::BuildExampleBar()
 			[
 				SNew(STextBlock).Text(LOCTEXT("SourceWeights", "Source weights:"))
 				.ToolTipText(LOCTEXT("SourceWeightsTip",
-					"How several included source channels combine. With a single source channel both choices give the same curve."))
+					"How source channels recorded together for a target combine. With a single source channel both choices give the same curve."))
 			]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 8.0f, 0.0f)
 			[
 				MakeRuleChoice(ERigMapperAuthoringRule::Independent, LOCTEXT("LearnWeights", "Learn from examples"),
 					LOCTEXT("LearnWeightsTip",
 						"The tool learns how strongly each source channel drives each target. "
-						"Needs at least as many examples as source channels, with the sources moving independently."))
+						"For each target, only source channels recorded with that target are used. "
+						"Several sources need complete examples in which they move independently."))
 			]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 12.0f, 0.0f)
 			[
 				MakeRuleChoice(ERigMapperAuthoringRule::CombinedExpression, LOCTEXT("ManualWeights", "Set blend weights manually"),
 					LOCTEXT("ManualWeightsTip",
 						"You type a blend weight for each source channel (new column in the source list). "
-						"The weighted sum then drives each target through a curve, so one example is enough."))
+						"The weighted sum then drives each target through a curve, so one example is enough. "
+						"Available only when multiple source channels contribute to the same target."))
 			]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
 				SNew(SButton).Text(LOCTEXT("NewGroup", "New Group…"))
 				.ToolTipText(LOCTEXT("NewGroupTip",
-					"Clear the examples and start another mapping, e.g. the right blink. Mappings already committed to the graph are kept."))
+					"Reset both poses to neutral and clear examples and selections. Animation frames are frozen for neutral curve overrides. "
+					"Mappings already committed to the graph are kept."))
 				.OnClicked_Lambda([this]()
 				{
-					if (ConfirmDiscard(LOCTEXT("ClearExamples", "Start a new group and clear these examples? Save Session first to retain them.")))
+					if (ConfirmDiscard(LOCTEXT("ClearExamples",
+						"Start a new group, reset both poses to neutral, and clear examples and selections? Save Session first to retain them.")))
 					{
-						ViewModel->StartNewMappingGroup();
-						RefreshSessionWidgets();
+						if (ViewModel->StartNewMappingGroup())
+						{
+							ExampleLabel.Reset();
+							ExamplesList->ClearSelection();
+						}
+						SyncWithViewModel();
 					}
 					return FReply::Handled();
 				})
@@ -934,11 +1036,110 @@ TSharedRef<SWidget> SRigMapperPosePairsPanel::BuildExampleBar()
 		];
 }
 
+bool SRigMapperPosePairsPanel::HasSelectedExample() const
+{
+	return SelectedExample.IsValid() && ViewModel->GetSession().Examples.IsValidIndex(*SelectedExample)
+		&& SeenExamplesSignature == ComputeExamplesSignature();
+}
+
+FReply SRigMapperPosePairsPanel::AddExample()
+{
+	if (ViewModel->AddExample(ExampleLabel))
+	{
+		ExampleLabel.Reset();
+		ExamplesList->ClearSelection();
+	}
+	SyncWithViewModel();
+	return FReply::Handled();
+}
+
+void SRigMapperPosePairsPanel::RefreshAndSelectExample(int32 InIndex)
+{
+	RefreshExampleRows();
+	if (ExampleRows.IsValidIndex(InIndex))
+	{
+		ExamplesList->SetSelection(ExampleRows[InIndex]);
+	}
+	SyncWithViewModel();
+}
+
+FReply SRigMapperPosePairsPanel::UpdateSelectedExample()
+{
+	if (HasSelectedExample())
+	{
+		const int32 Index = *SelectedExample;
+		if (ViewModel->UpdateExample(Index))
+		{
+			RefreshAndSelectExample(Index);
+		}
+	}
+	return FReply::Handled();
+}
+
+FReply SRigMapperPosePairsPanel::RenameSelectedExample()
+{
+	if (!HasSelectedExample())
+	{
+		return FReply::Handled();
+	}
+	const int32 Index = *SelectedExample;
+	const TSharedRef<STextEntryPopup> TextEntry = SNew(STextEntryPopup)
+		.Label(LOCTEXT("RenameExamplePrompt", "Example name"))
+		.DefaultText(FText::FromString(ViewModel->GetSession().Examples[Index].Label))
+		.SelectAllTextWhenFocused(true)
+		.ClearKeyboardFocusOnCommit(false)
+		.OnTextCommitted(this, &SRigMapperPosePairsPanel::CommitExampleRename, Index, ViewModel->GetRevision());
+	RenameExamplePopup = TextEntry;
+	FSlateApplication::Get().PushMenu(SharedThis(this), FWidgetPath(), TextEntry,
+		FSlateApplication::Get().GetCursorPos(), FPopupTransitionEffect(FPopupTransitionEffect::TypeInPopup));
+	return FReply::Handled();
+}
+
+void SRigMapperPosePairsPanel::CommitExampleRename(
+	const FText& InText, ETextCommit::Type InCommitType, int32 InIndex, uint64 InRevision)
+{
+	if (InCommitType != ETextCommit::OnEnter)
+	{
+		return;
+	}
+	// A tool can replace or remove examples while the name popup is open.
+	if (ViewModel->GetRevision() != InRevision)
+	{
+		FSlateApplication::Get().DismissAllMenus();
+		FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("RenameExampleChanged",
+			"The authoring session changed while renaming. Select the example again and retry."));
+		return;
+	}
+	if (ViewModel->RenameExample(InIndex, InText.ToString()))
+	{
+		FSlateApplication::Get().DismissAllMenus();
+		RefreshAndSelectExample(InIndex);
+	}
+	else if (const TSharedPtr<STextEntryPopup> Popup = RenameExamplePopup.Pin())
+	{
+		Popup->SetError(ViewModel->GetStatus());
+	}
+}
+
+void SRigMapperPosePairsPanel::RecallExample(TSharedPtr<int32> InIndex)
+{
+	if (InIndex.IsValid() && SeenExamplesSignature == ComputeExamplesSignature() && ViewModel->RestoreExample(*InIndex))
+	{
+		ExampleLabel.Reset();
+		// Recall replaces both rigs; discard the channel widgets' previous frozen-pose baselines.
+		SyncWithViewModel();
+	}
+}
+
 TSharedRef<SWidget> SRigMapperPosePairsPanel::MakeRuleChoice(ERigMapperAuthoringRule InRule, const FText& InLabel, const FText& InToolTip)
 {
 	return SNew(SCheckBox)
 		.Style(FAppStyle::Get(), "RadioButton")
 		.ToolTipText(InToolTip)
+		.IsEnabled_Lambda([this, InRule]()
+		{
+			return InRule != ERigMapperAuthoringRule::CombinedExpression || ViewModel->CanUseManualBlendWeights();
+		})
 		.IsChecked_Lambda([this, InRule]()
 		{
 			return ViewModel->GetSession().Rule == InRule ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
@@ -948,7 +1149,7 @@ TSharedRef<SWidget> SRigMapperPosePairsPanel::MakeRuleChoice(ERigMapperAuthoring
 			if (InState == ECheckBoxState::Checked)
 			{
 				ViewModel->SetRule(InRule);
-				RefreshSessionWidgets();
+				SyncWithViewModel();
 			}
 		})
 		[
@@ -1040,7 +1241,13 @@ TSharedRef<SWidget> SRigMapperPosePairsPanel::BuildReviewPage()
 TSharedRef<ITableRow> SRigMapperPosePairsPanel::GenerateExampleRow(
 	TSharedPtr<int32> InIndex, const TSharedRef<STableViewBase>& InOwner)
 {
-	const FRigMapperPosePair& Pair = ViewModel->GetSession().Examples[*InIndex];
+	const TArray<FRigMapperPosePair>& Examples = ViewModel->GetSession().Examples;
+	if (!InIndex.IsValid() || !Examples.IsValidIndex(*InIndex))
+	{
+		// Rows can regenerate (scroll, resize) before the next sync drops indices of examples removed elsewhere.
+		return SNew(STableRow<TSharedPtr<int32>>, InOwner);
+	}
+	const FRigMapperPosePair& Pair = Examples[*InIndex];
 	return SNew(STableRow<TSharedPtr<int32>>, InOwner)
 		[
 			SNew(STextBlock).Text(FText::FromString(FString::Printf(TEXT("%s — %d source / %d target values"),
@@ -1048,8 +1255,24 @@ TSharedRef<ITableRow> SRigMapperPosePairsPanel::GenerateExampleRow(
 		];
 }
 
-void SRigMapperPosePairsPanel::RefreshSessionWidgets()
+uint32 SRigMapperPosePairsPanel::ComputeExamplesSignature() const
 {
+	const FRigMapperPoseAuthoringSession& Session = ViewModel->GetSession();
+	uint32 Signature = HashCombineFast(GetTypeHash(Session.GroupId), GetTypeHash(Session.Examples.Num()));
+	for (const FRigMapperPosePair& Example : Session.Examples)
+	{
+		Signature = HashCombineFast(Signature, FCrc::StrCrc32(*Example.Label));
+		Signature = HashCombineFast(Signature, GetTypeHash(Example.CapturedAtUtc.GetTicks()));
+		// Everything the row displays: the label above and these value counts.
+		Signature = HashCombineFast(Signature, GetTypeHash(Example.Source.Values.Num()));
+		Signature = HashCombineFast(Signature, GetTypeHash(Example.TargetReference.Values.Num()));
+	}
+	return Signature;
+}
+
+void SRigMapperPosePairsPanel::RefreshExampleRows()
+{
+	SeenExamplesSignature = ComputeExamplesSignature();
 	ExampleRows.Reset();
 	SelectedExample.Reset();
 	for (int32 Index = 0; Index < ViewModel->GetSession().Examples.Num(); ++Index)
@@ -1058,7 +1281,17 @@ void SRigMapperPosePairsPanel::RefreshSessionWidgets()
 	}
 	if (ExamplesList)
 	{
+		ExamplesList->ClearSelection();
 		ExamplesList->RequestListRefresh();
+	}
+}
+
+void SRigMapperPosePairsPanel::RefreshSessionWidgets()
+{
+	// Inclusion and rule edits also bump the channel revision; keep the example selection unless the examples changed.
+	if (ExampleRows.Num() != ViewModel->GetSession().Examples.Num() || ComputeExamplesSignature() != SeenExamplesSignature)
+	{
+		RefreshExampleRows();
 	}
 	if (SourceChannels)
 	{
@@ -1083,29 +1316,7 @@ bool SRigMapperPosePairsPanel::ConfirmDiscard(const FText& InAction)
 
 FString SRigMapperPosePairsPanel::GetSetupError() const
 {
-	if (bSetupErrorDirty)
-	{
-		// Discovery resolves only; the drafts may reference meshes not yet loaded (e.g. a loaded
-		// session). One TryLoad per recompute, not per Slate poll.
-		DraftSource.Mesh.TryLoad();
-		DraftTarget.Mesh.TryLoad();
-		FString SourceError;
-		FString TargetError;
-		UE::RigMapper::PoseAuthoring::PreflightProvider(DraftSource, SourceError);
-		UE::RigMapper::PoseAuthoring::PreflightProvider(DraftTarget, TargetError);
-		TArray<FString> Errors;
-		if (!SourceError.IsEmpty())
-		{
-			Errors.Add(TEXT("Source: ") + SourceError);
-		}
-		if (!TargetError.IsEmpty())
-		{
-			Errors.Add(TEXT("Target: ") + TargetError);
-		}
-		CachedSetupError = FString::Join(Errors, TEXT("\n"));
-		bSetupErrorDirty = false;
-	}
-	return CachedSetupError;
+	return ViewModel->GetDraftSetupError();
 }
 
 FReply SRigMapperPosePairsPanel::StartPosing()
@@ -1121,18 +1332,10 @@ FReply SRigMapperPosePairsPanel::StartPosing()
 	{
 		return FReply::Handled();
 	}
-	if (ViewModel->Configure(DraftSource, DraftTarget))
+	if (ViewModel->ConfigureFromDrafts())
 	{
-		// Configure replaces the committed frame; reseed the draft time and frozen baseline from it.
-		if (SourceChannels)
-		{
-			SourceChannels->InvalidateFrameBaseline();
-		}
-		if (TargetChannels)
-		{
-			TargetChannels->InvalidateFrameBaseline();
-		}
-		RefreshSessionWidgets();
+		// Configure replaces the committed frame; SyncWithViewModel reseeds the draft time and frozen baseline from it.
+		SyncWithViewModel();
 		SetPage(2);
 	}
 	else
@@ -1216,23 +1419,9 @@ bool SRigMapperPosePairsPanel::LoadSessionDialog()
 	{
 		return false;
 	}
-	DraftSource = ViewModel->GetSide(true).Settings;
-	DraftTarget = ViewModel->GetSide(false).Settings;
-	bSetupErrorDirty = true;
-	SyncProviderCombos();
-	// Frozen is session state, not setup: a loaded frozen session must not make the next Start
-	// Posing begin frozen (every channel editable) without the user choosing Freeze and Edit.
-	DraftSource.bFrozenFrame = false;
-	DraftTarget.bFrozenFrame = false;
-	if (SourceChannels)
-	{
-		SourceChannels->InvalidateFrameBaseline();
-	}
-	if (TargetChannels)
-	{
-		TargetChannels->InvalidateFrameBaseline();
-	}
-	RefreshSessionWidgets();
+	// The configuration revision changed: SyncWithViewModel adopts the loaded rig settings as drafts and
+	// drops both frozen-pose baselines, now or on the next tick once the button releases mouse capture.
+	SyncWithViewModel();
 	SetPage(2);
 	return true;
 }

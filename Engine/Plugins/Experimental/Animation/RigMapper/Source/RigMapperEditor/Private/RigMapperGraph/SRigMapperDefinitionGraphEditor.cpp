@@ -177,6 +177,11 @@ TSet<UObject*> SRigMapperDefinitionGraphEditor::GetSelectedNodes() const
 	return GraphEditor->GetSelectedNodes();
 }
 
+void SRigMapperDefinitionGraphEditor::FocusNode(URigMapperDefinitionEditorGraphNode* InNode)
+{
+	SetFocusOnNode(InNode);
+}
+
 void SRigMapperDefinitionGraphEditor::CaptureKeyboard()
 {
 #if WITH_EDITOR
@@ -339,7 +344,6 @@ void SRigMapperDefinitionGraphEditor::OnDeleteSelectedNodes()
 		return;
 	}
 
-	const UEdGraphSchema* Schema = CurrentGraph->GetSchema();	
 	const FGraphPanelSelectionSet& Selection = GraphEditor->GetSelectedNodes();
 	TSharedPtr<FScopedTransaction> Transaction = MakeShared<FScopedTransaction>(FGenericCommands::Get().Delete->GetDescription());
 
@@ -354,33 +358,11 @@ void SRigMapperDefinitionGraphEditor::OnDeleteSelectedNodes()
 		}
 	}
 
-	CurrentGraph->Modify();
-	bool bDeletedDefinitionNode = false;
-	for (UEdGraphNode* Node : NodesToDelete)
-	{
-		if (Cast<URigMapperDefinitionEditorGraphNode>(Node))
-		{
-			bDeletedDefinitionNode = true;
-		}
-		if (Schema)
-		{
-			Schema->SafeDeleteNodeFromGraph(CurrentGraph, Node);
-		}
-		Node->Modify();
-		Node->DestroyNode();
-	}
-	GraphEditor->ClearSelectionSet();
-
 	if (URigMapperDefinitionEditorGraph* RigMapperGraph = Cast<URigMapperDefinitionEditorGraph>(CurrentGraph))
 	{
-		// Comments and an empty selection do not change the mapping. Neighbour pin-breaks still
-		// mark via PinConnectionListChanged if a real node was deleted.
-		if (bDeletedDefinitionNode)
-		{
-			RigMapperGraph->MarkDefinitionOutOfSync();
-		}
-		RigMapperGraph->OnGraphStructureUpdated.Broadcast();   // Refresh the structure view.
+		RigMapperGraph->RemoveNodes(NodesToDelete);
 	}
+	GraphEditor->ClearSelectionSet();
 }
 
 bool SRigMapperDefinitionGraphEditor::CanDeleteNodes()

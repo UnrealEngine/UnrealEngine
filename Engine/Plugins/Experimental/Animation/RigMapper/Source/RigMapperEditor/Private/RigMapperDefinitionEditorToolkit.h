@@ -70,6 +70,17 @@ public:
 	 */
 	UE_API void InvokePosePairsTab();
 
+	/**
+	 * Select named graph nodes in this editor, framing the result. Unknown names leave the
+	 * selection unchanged. Empty InNames clears the selection.
+	 */
+	UE_API bool SelectNodesByName(const TArray<FString>& InNames, FString& OutError);
+
+	/** Focus the named node and its connected chain. Unknown names leave the selection unchanged. */
+	UE_API bool FocusNodeByName(const FString& InName, FString& OutError);
+
+	UE_API TArray<FString> GetSelectedNodeNames() const;
+
 	class FDetailsViewCustomization : public IDetailCustomization
 	{
 	public:

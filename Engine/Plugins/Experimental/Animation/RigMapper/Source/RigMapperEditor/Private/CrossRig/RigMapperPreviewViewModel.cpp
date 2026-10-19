@@ -8,6 +8,7 @@
 #include "CrossRig/RigMapperPreviewScene.h"
 #include "Engine/SkeletalMesh.h"
 #include "RigMapperDefinition.h"
+#include "RigMapperEditorGraphUtils.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
 
 namespace UE::RigMapper::CrossRig::Preview
@@ -25,6 +26,8 @@ FRigMapperPreviewViewModel::FRigMapperPreviewViewModel() = default;
 
 FRigMapperPreviewViewModel::~FRigMapperPreviewViewModel()
 {
+	UnbindPreviewMeshesChanged();
+
 	if (const TSharedPtr<FRigMapperPreviewScene> PreviewScene = PreviewScenePtr.Pin())
 	{
 		if (SourceComponent.IsValid())
@@ -57,9 +60,100 @@ void FRigMapperPreviewViewModel::Initialize(const TSharedRef<FRigMapperPreviewSc
 
 	InPreviewScene->AddComponent(SourceComponent.Get(), FTransform::Identity);
 	InPreviewScene->AddComponent(TargetComponent.Get(), FTransform::Identity);
+
+	if (WatchedDefinition.IsValid())
+	{
+		AdoptSharedMeshes();
+	}
 }
 
 void FRigMapperPreviewViewModel::SetSourceMesh(USkeletalMesh* InMesh)
+{
+	SetSourceMeshPath(InMesh ? FSoftObjectPath(InMesh) : FSoftObjectPath());
+}
+
+void FRigMapperPreviewViewModel::SetTargetMesh(USkeletalMesh* InMesh)
+{
+	SetTargetMeshPath(InMesh ? FSoftObjectPath(InMesh) : FSoftObjectPath());
+}
+
+void FRigMapperPreviewViewModel::SetSourceMeshPath(const FSoftObjectPath& InMeshPath)
+{
+	if (URigMapperDefinition* Definition = WatchedDefinition.Get())
+	{
+		const bool bChanged = UE::RigMapper::EditorGraph::SetPreviewMeshes(
+			Definition,
+			InMeshPath,
+			Definition->TargetSkeletalMesh.ToSoftObjectPath());
+		if (!bChanged)
+		{
+			ApplyPreviewMeshes(Definition->SourceSkeletalMesh.ToSoftObjectPath(), Definition->TargetSkeletalMesh.ToSoftObjectPath());
+		}
+		return;
+	}
+
+	// Unbound: keep the requested path even when it cannot load, so the getter reports it and setting it
+	// again retries the load, matching the definition-backed behavior.
+	ApplyPreviewMeshes(InMeshPath, GetUnboundMeshPath(false));
+}
+
+void FRigMapperPreviewViewModel::SetTargetMeshPath(const FSoftObjectPath& InMeshPath)
+{
+	if (URigMapperDefinition* Definition = WatchedDefinition.Get())
+	{
+		const bool bChanged = UE::RigMapper::EditorGraph::SetPreviewMeshes(
+			Definition,
+			Definition->SourceSkeletalMesh.ToSoftObjectPath(),
+			InMeshPath);
+		if (!bChanged)
+		{
+			ApplyPreviewMeshes(Definition->SourceSkeletalMesh.ToSoftObjectPath(), Definition->TargetSkeletalMesh.ToSoftObjectPath());
+		}
+		return;
+	}
+
+	ApplyPreviewMeshes(GetUnboundMeshPath(true), InMeshPath);
+}
+
+FSoftObjectPath FRigMapperPreviewViewModel::GetUnboundMeshPath(bool bSource) const
+{
+	if (bHasAppliedPreviewMeshPaths)
+	{
+		return bSource ? AppliedSourceMeshPath : AppliedTargetMeshPath;
+	}
+	const USkeletalMesh* Mesh = bSource ? GetSourceMesh() : GetTargetMesh();
+	return Mesh ? FSoftObjectPath(Mesh) : FSoftObjectPath();
+}
+
+FString FRigMapperPreviewViewModel::GetSourceMeshPath() const
+{
+	if (const URigMapperDefinition* Definition = WatchedDefinition.Get())
+	{
+		return Definition->SourceSkeletalMesh.ToSoftObjectPath().ToString();
+	}
+	return GetUnboundMeshPath(true).ToString();
+}
+
+FString FRigMapperPreviewViewModel::GetTargetMeshPath() const
+{
+	if (const URigMapperDefinition* Definition = WatchedDefinition.Get())
+	{
+		return Definition->TargetSkeletalMesh.ToSoftObjectPath().ToString();
+	}
+	return GetUnboundMeshPath(false).ToString();
+}
+
+USkeletalMesh* FRigMapperPreviewViewModel::GetSourceMesh() const
+{
+	return SourceComponent.IsValid() ? SourceComponent->GetSkeletalMeshAsset() : nullptr;
+}
+
+USkeletalMesh* FRigMapperPreviewViewModel::GetTargetMesh() const
+{
+	return TargetComponent.IsValid() ? TargetComponent->GetSkeletalMeshAsset() : nullptr;
+}
+
+void FRigMapperPreviewViewModel::ApplySourceMesh(USkeletalMesh* InMesh)
 {
 	if (!SourceComponent.IsValid())
 	{
@@ -71,12 +165,9 @@ void FRigMapperPreviewViewModel::SetSourceMesh(USkeletalMesh* InMesh)
 	// Re-enable preview so the component gets a fresh anim instance; SetSkeletalMesh re-initializes the
 	// anim system and would otherwise leave the previous animation unbound.
 	SourceComponent->EnablePreview(true, SourceAnimation.Get());
-
-	UpdateComponentPlacement();
-	EvaluateAndApply();
 }
 
-void FRigMapperPreviewViewModel::SetTargetMesh(USkeletalMesh* InMesh)
+void FRigMapperPreviewViewModel::ApplyTargetMesh(USkeletalMesh* InMesh)
 {
 	if (!TargetComponent.IsValid())
 	{
@@ -88,22 +179,75 @@ void FRigMapperPreviewViewModel::SetTargetMesh(USkeletalMesh* InMesh)
 	// The target plays no animation - EnablePreview(true, nullptr) makes its UAnimPreviewInstance the
 	// active anim instance, which is what FRigMapperPreviewEvaluator::ApplyToTarget writes overrides into.
 	TargetComponent->EnablePreview(true, nullptr);
-
-	UpdateComponentPlacement();
-
-	// The fresh anim instance has none of the previous overrides, and TickPostWorldUpdate does not
-	// re-apply them while isolating, so the new target must be driven here.
-	EvaluateAndApply();
 }
 
-USkeletalMesh* FRigMapperPreviewViewModel::GetSourceMesh() const
+void FRigMapperPreviewViewModel::ApplyPreviewMeshes(const FSoftObjectPath& InSourceMeshPath, const FSoftObjectPath& InTargetMeshPath)
 {
-	return SourceComponent.IsValid() ? SourceComponent->GetSkeletalMeshAsset() : nullptr;
+	if (!SourceComponent.IsValid() || !TargetComponent.IsValid())
+	{
+		bHasAppliedPreviewMeshPaths = false;
+		return;
+	}
+
+	const bool bResolveSourceMesh = !bHasAppliedPreviewMeshPaths || AppliedSourceMeshPath != InSourceMeshPath
+		|| (!InSourceMeshPath.IsNull() && !GetSourceMesh());
+	const bool bResolveTargetMesh = !bHasAppliedPreviewMeshPaths || AppliedTargetMeshPath != InTargetMeshPath
+		|| (!InTargetMeshPath.IsNull() && !GetTargetMesh());
+	bool bComponentMeshChanged = false;
+
+	if (bResolveSourceMesh)
+	{
+		USkeletalMesh* NewSourceMesh = Cast<USkeletalMesh>(InSourceMeshPath.TryLoad());
+		if (NewSourceMesh != GetSourceMesh())
+		{
+			ApplySourceMesh(NewSourceMesh);
+			bComponentMeshChanged = true;
+		}
+	}
+
+	if (bResolveTargetMesh)
+	{
+		USkeletalMesh* NewTargetMesh = Cast<USkeletalMesh>(InTargetMeshPath.TryLoad());
+		if (NewTargetMesh != GetTargetMesh())
+		{
+			ApplyTargetMesh(NewTargetMesh);
+			bComponentMeshChanged = true;
+		}
+	}
+
+	AppliedSourceMeshPath = InSourceMeshPath;
+	AppliedTargetMeshPath = InTargetMeshPath;
+	bHasAppliedPreviewMeshPaths = true;
+
+	if (bComponentMeshChanged)
+	{
+		UpdateComponentPlacement();
+
+		// Re-apply after the target anim instance changes; it has no previous curve overrides.
+		EvaluateAndApply();
+	}
 }
 
-USkeletalMesh* FRigMapperPreviewViewModel::GetTargetMesh() const
+void FRigMapperPreviewViewModel::AdoptSharedMeshes()
 {
-	return TargetComponent.IsValid() ? TargetComponent->GetSkeletalMeshAsset() : nullptr;
+	if (const URigMapperDefinition* Definition = WatchedDefinition.Get())
+	{
+		ApplyPreviewMeshes(Definition->SourceSkeletalMesh.ToSoftObjectPath(), Definition->TargetSkeletalMesh.ToSoftObjectPath());
+	}
+}
+
+void FRigMapperPreviewViewModel::UnbindPreviewMeshesChanged()
+{
+	if (URigMapperDefinition* Definition = WatchedDefinition.Get())
+	{
+		if (PreviewMeshesChangedHandle.IsValid())
+		{
+			Definition->OnPreviewMeshesChanged.Remove(PreviewMeshesChangedHandle);
+		}
+	}
+
+	PreviewMeshesChangedHandle.Reset();
+	WatchedDefinition.Reset();
 }
 
 void FRigMapperPreviewViewModel::UpdateComponentPlacement()
@@ -310,7 +454,28 @@ float FRigMapperPreviewViewModel::GetPlaybackLength() const
 
 void FRigMapperPreviewViewModel::SetGraph(URigMapperDefinitionEditorGraph* InGraph)
 {
-	WatchedGraph = InGraph;
+	if (WatchedGraph.Get() != InGraph)
+	{
+		UnbindPreviewMeshesChanged();
+		WatchedGraph = InGraph;
+
+		if (InGraph)
+		{
+			if (URigMapperDefinition* Definition = InGraph->GetDefinition())
+			{
+				WatchedDefinition = Definition;
+				PreviewMeshesChangedHandle = Definition->OnPreviewMeshesChanged.AddRaw(
+					this,
+					&FRigMapperPreviewViewModel::AdoptSharedMeshes);
+			}
+		}
+	}
+
+	if (const URigMapperDefinition* Definition = WatchedDefinition.Get())
+	{
+		ApplyPreviewMeshes(Definition->SourceSkeletalMesh.ToSoftObjectPath(), Definition->TargetSkeletalMesh.ToSoftObjectPath());
+	}
+
 	RefreshFromGraph();
 }
 
@@ -346,7 +511,8 @@ void FRigMapperPreviewViewModel::RefreshFromGraph()
 	FRigMapperValidationContext ValidationContext;
 	LastValidationError.Reset();
 
-	if (!ScratchDefinition->Validate(&ValidationContext))
+	const bool bDefinitionValid = ScratchDefinition->Validate(&ValidationContext);
+	if (!bDefinitionValid)
 	{
 		// Reports the first error; validation errors on a partially wired graph tend to cascade.
 		for (const FRigMapperValidationMessage& Message : ValidationContext.Messages)
@@ -364,7 +530,7 @@ void FRigMapperPreviewViewModel::RefreshFromGraph()
 		}
 	}
 
-	Evaluator.SetDefinition(ScratchDefinition.Get());
+	Evaluator.SetDefinition(bDefinitionValid ? ScratchDefinition.Get() : nullptr);
 
 	// Re-resolved on every recompile, since the same selection can resolve to different inputs.
 	RefreshInjectedInputs();

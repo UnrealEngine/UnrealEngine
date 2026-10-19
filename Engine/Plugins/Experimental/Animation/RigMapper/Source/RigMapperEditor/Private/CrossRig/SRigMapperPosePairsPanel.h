@@ -10,6 +10,7 @@
 class FRigMapperPoseAuthoringViewModel;
 class SRigMapperPoseChannelEditor;
 class SWidgetSwitcher;
+class STextEntryPopup;
 
 /** Guided setup followed by independently editable source and desired-target poses. */
 class SRigMapperPosePairsPanel : public SCompoundWidget
@@ -22,6 +23,7 @@ public:
 
 	void Construct(const FArguments& InArgs, const TSharedRef<FRigMapperPoseAuthoringViewModel>& InViewModel);
 	bool ConfirmClose();
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 private:
 	TSharedRef<SWidget> BuildSessionBar();
@@ -37,6 +39,25 @@ private:
 	TSharedRef<ITableRow> GenerateExampleRow(TSharedPtr<int32> InIndex, const TSharedRef<STableViewBase>& InOwner);
 
 	void RefreshSessionWidgets();
+	/**
+	 * Brings the widgets up to date with the shared session, whoever changed it (this panel, Python, AI tools).
+	 * Revision-gated and idempotent. Structural refreshes are deferred while any widget holds mouse capture so
+	 * a dragged slider or pressed button is never replaced mid-interaction; pose-value edits never rebuild.
+	 */
+	void SyncWithViewModel();
+	/** Reflects the shared setup drafts (view model) into the provider combos and the cached preflight. */
+	void AdoptSessionSetup();
+	const FRigMapperAuthoringRigSettings& Draft(bool bSource) const;
+	void RefreshExampleRows();
+	void RecallExample(TSharedPtr<int32> InIndex);
+	bool HasSelectedExample() const;
+	FReply AddExample();
+	FReply UpdateSelectedExample();
+	FReply RenameSelectedExample();
+	void CommitExampleRename(const FText& InText, ETextCommit::Type InCommitType, int32 InIndex, uint64 InRevision);
+	void RefreshAndSelectExample(int32 InIndex);
+	uint32 ComputeExamplesSignature() const;
+	void RecordSeenRevisions();
 	void SetPage(int32 InPage);
 	void SelectProvider(bool bSource, int32 InIndex);
 	void SyncProviderCombos();
@@ -57,16 +78,19 @@ private:
 	TSharedPtr<SListView<TSharedPtr<int32>>> ExamplesList;
 	TArray<TSharedPtr<int32>> ExampleRows;
 	TSharedPtr<int32> SelectedExample;
+	TWeakPtr<STextEntryPopup> RenameExamplePopup;
 	TArray<TSharedPtr<FString>> ProviderOptions;
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> SourceProviderCombo;
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> TargetProviderCombo;
-	FRigMapperAuthoringRigSettings DraftSource;
-	FRigMapperAuthoringRigSettings DraftTarget;
 	FString ExampleLabel;
 	int32 CurrentPage = 0;
 	bool bReplaceExistingOutputs = false;
-	// GetSetupError is bound to several per-frame attributes; it is cached and recomputed only
-	// when a draft asset or provider changes (the resolver walks the mesh's defaults).
-	mutable FString CachedSetupError;
-	mutable bool bSetupErrorDirty = true;
+	// Last view model state this panel reflects; see SyncWithViewModel.
+	uint64 SeenRevision = 0;
+	uint64 SeenDraftRevision = 0;
+	uint64 SeenConfigurationRevision = 0;
+	uint64 SeenSourceSideRevision = 0;
+	uint64 SeenTargetSideRevision = 0;
+	uint32 SeenChannelRevision = 0;
+	uint32 SeenExamplesSignature = 0;
 };

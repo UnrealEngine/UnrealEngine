@@ -193,14 +193,12 @@ TSharedRef<SWidget> SRigMapperPreviewPanel::BuildIsolateRow()
 
 FString SRigMapperPreviewPanel::GetSourceMeshPath() const
 {
-	const USkeletalMesh* Mesh = ViewModel.IsValid() ? ViewModel->GetSourceMesh() : nullptr;
-	return Mesh ? Mesh->GetPathName() : FString();
+	return ViewModel.IsValid() ? ViewModel->GetSourceMeshPath() : FString();
 }
 
 FString SRigMapperPreviewPanel::GetTargetMeshPath() const
 {
-	const USkeletalMesh* Mesh = ViewModel.IsValid() ? ViewModel->GetTargetMesh() : nullptr;
-	return Mesh ? Mesh->GetPathName() : FString();
+	return ViewModel.IsValid() ? ViewModel->GetTargetMeshPath() : FString();
 }
 
 FString SRigMapperPreviewPanel::GetSourceAnimationPath() const
@@ -213,7 +211,7 @@ void SRigMapperPreviewPanel::OnSourceMeshChanged(const FAssetData& InAssetData)
 {
 	if (ViewModel.IsValid())
 	{
-		ViewModel->SetSourceMesh(Cast<USkeletalMesh>(InAssetData.GetAsset()));
+		ViewModel->SetSourceMeshPath(InAssetData.GetSoftObjectPath());
 	}
 }
 
@@ -221,7 +219,7 @@ void SRigMapperPreviewPanel::OnTargetMeshChanged(const FAssetData& InAssetData)
 {
 	if (ViewModel.IsValid())
 	{
-		ViewModel->SetTargetMesh(Cast<USkeletalMesh>(InAssetData.GetAsset()));
+		ViewModel->SetTargetMeshPath(InAssetData.GetSoftObjectPath());
 	}
 }
 
