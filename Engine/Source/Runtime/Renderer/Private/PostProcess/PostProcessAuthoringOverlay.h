@@ -7,7 +7,6 @@
 #include "SceneUtils.h"
 
 class FInstanceCullingManager;
-class FSceneRendererBase;
 class FSceneUniformBuffer;
 class FViewInfo;
 class FVirtualShadowMapArray;
@@ -97,7 +96,6 @@ struct FAuthoringOverlayPassInputs
 // Draws selection outlines, editor and debug primitives into the authoring overlay, and composites it onto scene color.
 FScreenPassTexture AddAuthoringOverlayPasses(
 	FRDGBuilder& GraphBuilder,
-	const FSceneRendererBase& SceneRenderer,
 	const FViewInfo& View,
 	int32 ViewIndex,
 	FSceneUniformBuffer& SceneUniformBuffer,

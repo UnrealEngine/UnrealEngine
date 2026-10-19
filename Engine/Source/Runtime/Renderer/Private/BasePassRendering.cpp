@@ -3,7 +3,6 @@
 #include "BasePassRendering.h"
 #include "CoreMinimal.h"
 #include "AnisotropyRendering.h"
-#include "Annotations/AnnotationSceneExtension.h"
 #include "BatchedElements.h"
 #include "ClearQuad.h"
 #include "Containers/ArrayView.h"
@@ -1223,7 +1222,6 @@ END_SHADER_PARAMETER_STRUCT()
 
 static void RenderEditorPrimitivesForDPG(
 	FRDGBuilder& GraphBuilder,
-	const FSceneRendererBase& SceneRenderer,
 	const FViewInfo& View,
 	FOpaqueBasePassParameters* PassParameters,
 	const FMeshPassProcessorRenderState& DrawRenderState,
@@ -1231,21 +1229,16 @@ static void RenderEditorPrimitivesForDPG(
 	FInstanceCullingManager& InstanceCullingManager)
 {
 	const FScene* Scene = View.Family->Scene->GetRenderScene();
-	const FAnnotationSceneExtensionRenderer* AnnotationRenderer = SceneRenderer.GetSceneExtensionRendererPtr<FAnnotationSceneExtensionRenderer>();
 
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("EditorPrimitives: %s", *UEnum::GetValueAsString(DepthPriorityGroup)),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[&View, DrawRenderState, DepthPriorityGroup, AnnotationRenderer](FRHICommandList& RHICmdList)
+		[&View, DrawRenderState, DepthPriorityGroup](FRHICommandList& RHICmdList)
 	{
 		FSceneRenderer::SetStereoViewport(RHICmdList, View, 1.0f);
 
 		View.SimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, DepthPriorityGroup, View.GetStereoPassInstanceFactor());
-		if (AnnotationRenderer)
-		{
-			AnnotationRenderer->DrawInPass(EAnnotationPass::SceneColor, RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, DepthPriorityGroup, View.GetStereoPassInstanceFactor());
-		}
 
 #if !UE_ENABLE_DEBUG_DRAWING
 		// Deprecated, to be removed: see FSceneRenderer::ShouldDrawViewElementsIntoSceneColor.
@@ -1279,14 +1272,9 @@ static void RenderEditorPrimitivesForDPG(
 	});
 }
 
-static bool HasEditorPrimitivesForDPG(const FSceneRendererBase& SceneRenderer, const FViewInfo& View, ESceneDepthPriorityGroup DepthPriorityGroup)
+static bool HasEditorPrimitivesForDPG(const FViewInfo& View, ESceneDepthPriorityGroup DepthPriorityGroup)
 {
 	bool bHasPrimitives = View.SimpleElementCollector.HasPrimitives(DepthPriorityGroup);
-
-	if (const FAnnotationSceneExtensionRenderer* AnnotationRenderer = SceneRenderer.GetSceneExtensionRendererPtr<FAnnotationSceneExtensionRenderer>())
-	{
-		bHasPrimitives |= AnnotationRenderer->HasPassElements(EAnnotationPass::SceneColor, View, DepthPriorityGroup);
-	}
 
 #if !UE_ENABLE_DEBUG_DRAWING
 	if (FSceneRenderer::ShouldDrawViewElementsIntoSceneColor(View))
@@ -1302,7 +1290,6 @@ static bool HasEditorPrimitivesForDPG(const FSceneRendererBase& SceneRenderer, c
 
 static void RenderEditorPrimitives(
 	FRDGBuilder& GraphBuilder,
-	const FSceneRendererBase& SceneRenderer,
 	FOpaqueBasePassParameters* PassParameters,
 	const FViewInfo& View,
 	const FMeshPassProcessorRenderState& DrawRenderState,
@@ -1310,9 +1297,9 @@ static void RenderEditorPrimitives(
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "EditorPrimitives");
 
-	RenderEditorPrimitivesForDPG(GraphBuilder, SceneRenderer, View, PassParameters, DrawRenderState, SDPG_World, InstanceCullingManager);
+	RenderEditorPrimitivesForDPG(GraphBuilder, View, PassParameters, DrawRenderState, SDPG_World, InstanceCullingManager);
 
-	if (HasEditorPrimitivesForDPG(SceneRenderer, View, SDPG_Foreground))
+	if (HasEditorPrimitivesForDPG(View, SDPG_Foreground))
 	{
 		// Write foreground primitives into depth buffer without testing 
 		{
@@ -1325,11 +1312,11 @@ static void RenderEditorPrimitives(
 			FMeshPassProcessorRenderState NoDepthTestDrawRenderState(DrawRenderState);
 			NoDepthTestDrawRenderState.SetDepthStencilState(TStaticDepthStencilState<true, CF_Always>::GetRHI());
 			NoDepthTestDrawRenderState.SetDepthStencilAccess(FExclusiveDepthStencil::DepthWrite_StencilWrite);
-			RenderEditorPrimitivesForDPG(GraphBuilder, SceneRenderer, View, DepthWritePassParameters, NoDepthTestDrawRenderState, SDPG_Foreground, InstanceCullingManager);
+			RenderEditorPrimitivesForDPG(GraphBuilder, View, DepthWritePassParameters, NoDepthTestDrawRenderState, SDPG_Foreground, InstanceCullingManager);
 		}
 
 		// Render foreground primitives with depth testing
-		RenderEditorPrimitivesForDPG(GraphBuilder, SceneRenderer, View, PassParameters, DrawRenderState, SDPG_Foreground, InstanceCullingManager);
+		RenderEditorPrimitivesForDPG(GraphBuilder, View, PassParameters, DrawRenderState, SDPG_Foreground, InstanceCullingManager);
 	}
 }
 
@@ -1531,7 +1518,7 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 					RenderNaniteBasePass(View, ViewIndex);
 				}
 
-				RenderEditorPrimitives(GraphBuilder, Renderer, PassParameters, View, DrawRenderState, InstanceCullingManager);
+				RenderEditorPrimitives(GraphBuilder, PassParameters, View, DrawRenderState, InstanceCullingManager);
 
 				if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::SkyPass]; Pass && bShouldRenderView && View.Family->EngineShowFlags.Atmosphere)
 				{
@@ -1614,7 +1601,7 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 					RenderNaniteBasePass(View, ViewIndex);
 				}
 
-				RenderEditorPrimitives(GraphBuilder, Renderer, PassParameters, View, DrawRenderState, InstanceCullingManager);
+				RenderEditorPrimitives(GraphBuilder, PassParameters, View, DrawRenderState, InstanceCullingManager);
 
 				if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::SkyPass]; Pass && bShouldRenderView && View.Family->EngineShowFlags.Atmosphere)
 				{

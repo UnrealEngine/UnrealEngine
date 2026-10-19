@@ -5,14 +5,12 @@
 #if WITH_EDITOR
 
 #include "Components/BillboardComponent.h"
-#include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
 #include "Mass/EntityFragments.h"
 #include "Mass/EntityManager.h"
 #include "Mesh/MassEngineMeshUtils.h"
 #include "Sprite/MassEngineSpriteFragments.h"
 #include "Sprite/MassSpriteRenderStateFragment.h"
-#include "StateStream/Annotation/AnnotationComponents.h"
 
 // The fragment header cannot include the Engine/Internal desc header, so it carries its own copy of the default.
 static_assert(UE::MassEngine::Sprite::DefaultScreenSize == UE::Sprite::DefaultScreenSize, "FMassEditorSpriteFragment::ScreenSize must default like UBillboardComponent");
@@ -126,121 +124,6 @@ bool FMassSpriteRenderStateHelper::IsHiddenInEditor() const
 TNotNull<const UScriptStruct*> FMassSpriteRenderStateHelper::GetSceneProxyCreatedTagType() const
 {
 	return FMassEditorSpriteSceneProxyCreatedTag::StaticStruct();
-}
-
-void FMassSpriteRenderStateHelper::WriteAnnotationComponents(const EMassRenderStateChange Changes)
-{
-	using namespace UE::StateStream::Annotation;
-
-	FMassEntityManager& Manager = GetEntityManager();
-	// A component-only removal strips the authored fragment at once and this render state through a deferred command,
-	// so a signal raised before the removal can land in between.
-	const FMassEditorSpriteFragment* SpriteFragment = Manager.GetConstSharedFragmentDataPtr<FMassEditorSpriteFragment>(EntityHandle);
-	if (!SpriteFragment)
-	{
-		return;
-	}
-	const FMassEditorSpriteVisualizationFragment* VisualizationFragment = Manager.GetConstSharedFragmentDataPtr<FMassEditorSpriteVisualizationFragment>(EntityHandle);
-
-	FSpriteComponent SpriteComponent;
-	SpriteComponent.Texture = SpriteFragment->Sprite;
-	SpriteComponent.Color = SpriteFragment->Color;
-	SpriteComponent.ScreenSize = SpriteFragment->ScreenSize;
-	// A quarter world unit per texel at unit scale, as a billboard draws.
-	SpriteComponent.Scale = 0.25f * SpriteFragment->SpriteScale * UBillboardComponent::EditorScale;
-	SpriteComponent.bScreenSizeScaled = SpriteFragment->bIsScreenSizeScaled;
-	if (GIsEditor && GEngine)
-	{
-		SpriteComponent.SpriteCategoryIndex = GEngine->GetSpriteCategoryIndex(SpriteFragment->SpriteCategory);
-	}
-
-	// Editor furniture, hidden in game as UBillboardComponent is.
-	FVisibilityComponent Visibility;
-	Visibility.bVisibleInGame = false;
-	Visibility.bVisibleInEditor = !(VisualizationFragment && VisualizationFragment->bHiddenInEditor);
-
-	const bool bSelected = VisualizationFragment && VisualizationFragment->bShouldRenderSelected;
-
-	AnnotationHandle.SetComponentData(MoveTemp(SpriteComponent));
-	AnnotationHandle.SetComponentData(MoveTemp(Visibility));
-	AnnotationHandle.ModifyComponentData([bSelected](FEditorStateComponent& EditorState)
-	{
-		EditorState.bSelected = bSelected;
-	});
-
-	if (EnumHasAnyFlags(Changes, EMassRenderStateChange::Transform | EMassRenderStateChange::RenderStateDirty))
-	{
-		// The entity transform only positions the icon: a billboard ignores its scale too.
-		const FTransformFragment& TransformFragment = Manager.GetFragmentDataChecked<FTransformFragment>(EntityHandle);
-		AnnotationHandle.SetComponentData(FTransformComponent{ FTransform(TransformFragment.GetTransform().GetLocation()) });
-	}
-}
-
-EMassRenderStateCreateResult FMassSpriteRenderStateHelper::TryCreateRenderState(FMassCreateRenderStateContext& Context)
-{
-	if (AnnotationHandle.IsHandleValid())
-	{
-		return EMassRenderStateCreateResult::Done;
-	}
-
-	// The cvar picks the path for render state created from here on; an entity created before a change keeps its proxy until rebuilt.
-	if (!IsRenderStateCreated() && ShouldCreateRenderState() && UE::StateStream::Annotation::IsEnabled())
-	{
-		UE::StateStream::Annotation::CreateEntity(AnnotationHandle, GetWorld());
-		if (!AnnotationHandle.IsHandleValid())
-		{
-			// Never falls back to the proxy while annotations are the enabled path: the create pass retries instead.
-			return EMassRenderStateCreateResult::Pending;
-		}
-
-		TArray<TRefCountPtr<HHitProxy>> HitProxies;
-		UE::StateStream::Annotation::FOwnerComponent OwnerComponent;
-		OwnerComponent.OwnerPrimitiveId = GetPrimitiveSceneId();
-		OwnerComponent.HitProxy = CreatePrimitiveHitProxies(HitProxies);
-		AnnotationHandle.SetComponentData(MoveTemp(OwnerComponent));
-
-		WriteAnnotationComponents(EMassRenderStateChange::RenderStateDirty);
-		return EMassRenderStateCreateResult::Done;
-	}
-
-	return Super::TryCreateRenderState(Context);
-}
-
-EMassRenderStateApplyResult FMassSpriteRenderStateHelper::ApplyChanges(const EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context)
-{
-	if (!AnnotationHandle.IsHandleValid())
-	{
-		return Super::ApplyChanges(Changes, Context);
-	}
-
-	WriteAnnotationComponents(Changes);
-	return EMassRenderStateApplyResult::Applied;
-}
-
-void FMassSpriteRenderStateHelper::DestroyRenderState(FMassDestroyRenderStateContext* Context)
-{
-	if (AnnotationHandle.IsHandleValid())
-	{
-		AnnotationHandle.ReleaseEntityData();
-		return;
-	}
-	Super::DestroyRenderState(Context);
-}
-
-void FMassSpriteRenderStateHelper::InvalidateRenderState(FMassDestroyRenderStateContext* Context)
-{
-	if (AnnotationHandle.IsHandleValid())
-	{
-		AnnotationHandle.ReleaseEntityData();
-		RemoveSceneProxyCreatedTag();
-		return;
-	}
-	Super::InvalidateRenderState(Context);
-}
-
-bool FMassSpriteRenderStateHelper::IsRenderStateCreated() const
-{
-	return AnnotationHandle.IsHandleValid() || Super::IsRenderStateCreated();
 }
 
 UMaterialInterface* FMassSpriteRenderStateHelper::GetMaterial(const int32 ElementIndex) const

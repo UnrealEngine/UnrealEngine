@@ -7,7 +7,6 @@
 #include "SceneRendering.h"
 #include "CoreMinimal.h"
 #include "AmbientLightingVolumeRendering.h"
-#include "Annotations/AnnotationSceneExtension.h"
 #include "ApplyResolutionFraction.h"
 #include "Async/Mutex.h"
 #include "Async/TaskGraphInterfaces.h"
@@ -5078,7 +5077,6 @@ bool FSceneRenderer::ShouldCompositeEditorPrimitives(const FViewInfo& View)
 			|| View.BatchedViewElements.HasPrimsToDraw()
 			|| View.TopBatchedViewElements.HasPrimsToDraw()
 			|| View.NumVisibleDynamicEditorPrimitives > 0
-			|| FAnnotationSceneExtension::HasEditorPrimitives(View)
 			|| (GIsEditor && IsMobileColorsRGB());
 	}
 #endif

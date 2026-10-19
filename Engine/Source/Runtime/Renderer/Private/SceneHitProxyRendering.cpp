@@ -6,7 +6,6 @@
 
 #include "SceneHitProxyRendering.h"
 #include "CoreMinimal.h"
-#include "Annotations/AnnotationSceneExtension.h"
 #include "BatchedElements.h"
 #include "ClearQuad.h"
 #include "Containers/ArrayView.h"
@@ -428,13 +427,11 @@ static void DoRenderHitProxies(
 		PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(HitProxyDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite);
 		PassParameters->SceneTextures = CreateSceneTextureShaderParameters(GraphBuilder, View, ESceneTextureSetupMode::None);
 
-		const FAnnotationSceneExtensionRenderer* AnnotationRenderer = SceneRenderer->GetSceneExtensionRendererPtr<FAnnotationSceneExtensionRenderer>();
-
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("HitProxies::Render"),
 			PassParameters,
 			ERDGPassFlags::Raster,
-			[SceneRenderer, &View, LocalScene, FeatureLevel, PassParameters, AnnotationRenderer](FRHICommandList& RHICmdList)
+			[SceneRenderer, &View, LocalScene, FeatureLevel, PassParameters](FRHICommandList& RHICmdList)
 		{
 			FMeshPassProcessorRenderState DrawRenderState;
 
@@ -484,11 +481,6 @@ static void DoRenderHitProxies(
 
 			View.EditorSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::All, SDPG_World);
 			View.EditorSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::All, SDPG_Foreground);
-
-			if (AnnotationRenderer)
-			{
-				AnnotationRenderer->DrawHitProxies(RHICmdList, DrawRenderState, View);
-			}
 
 			DrawDynamicMeshPass(View, RHICmdList,
 				[&View, &DrawRenderState, LocalScene](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)

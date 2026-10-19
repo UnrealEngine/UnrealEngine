@@ -4,8 +4,6 @@
 #include "PostProcess/PostProcessCompositePrimitivesCommon.h"
 #include "SceneUtils.h"
 
-class FSceneRendererBase;
-
 #if UE_ENABLE_DEBUG_DRAWING
 struct FEditorPrimitiveInputs
 {
@@ -35,5 +33,5 @@ struct FEditorPrimitiveInputs
 	float OccludedBrightness = 0.7f;
 };
 
-void AddEditorPrimitivePass(FRDGBuilder& GraphBuilder, const FSceneRendererBase& SceneRenderer, const FViewInfo& View, const FEditorPrimitiveInputs& Inputs, FInstanceCullingManager& InstanceCullingManager, FAuthoringOverlay& Overlay);
+void AddEditorPrimitivePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FEditorPrimitiveInputs& Inputs, FInstanceCullingManager& InstanceCullingManager, FAuthoringOverlay& Overlay);
 #endif

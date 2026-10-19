@@ -8,7 +8,6 @@
 #include "Mesh/MassPrimitiveRenderStateHelper.h"
 #include "Misc/NotNull.h"
 #include "SpriteSceneProxyDesc.h"
-#include "StateStream/Annotation/AnnotationEntity.h"
 
 class UMaterialInterface;
 struct FMassEditorSpriteFragment;
@@ -66,12 +65,6 @@ public:
 			| EMassRenderStateChange::RenderStateDirty;
 	}
 	virtual TNotNull<const UScriptStruct*> GetSceneProxyCreatedTagType() const override;
-	/** Each of these takes the annotation path while the icon renders as an annotation, and the proxy path otherwise. */
-	virtual EMassRenderStateCreateResult TryCreateRenderState(FMassCreateRenderStateContext& Context) override;
-	virtual EMassRenderStateApplyResult ApplyChanges(EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context) override;
-	virtual void DestroyRenderState(FMassDestroyRenderStateContext* Context) override;
-	virtual void InvalidateRenderState(FMassDestroyRenderStateContext* Context) override;
-	virtual bool IsRenderStateCreated() const override;
 	//~ End FMassRenderStateHelper interface
 
 	//~ Begin FMassPrimitiveRenderStateHelper interface
@@ -113,14 +106,8 @@ private:
 	FMassSpriteRenderStateHelper(FMassEntityHandle InEntityHandle, TNotNull<FMassEntityManager*> InEntityManager, const FMassEditorSpriteFragment& SpriteFragment
 		, const FMassEditorSpriteVisualizationFragment* VisualizationFragment, FMassRenderPrimitiveFragment&& InPrimitiveState);
 
-	/** Writes the annotation components the fragments author, for the changes given. The owner component is written at creation. */
-	void WriteAnnotationComponents(EMassRenderStateChange Changes);
-
 	FSpriteSceneProxyDesc SpriteSceneProxyDesc;
 	FMassRenderPrimitiveFragment PrimitiveState;
-
-	/** Valid while the icon renders as an annotation instead of a proxy, decided at each render state creation. */
-	UE::StateStream::Annotation::FAnnotationHandle AnnotationHandle;
 };
 
 #endif // WITH_EDITOR
