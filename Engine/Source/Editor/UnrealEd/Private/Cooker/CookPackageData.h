@@ -1457,7 +1457,7 @@ public:
 	 */
 	void AddExistingPackageDatasForPlatform(TConstArrayView<FConstructPackageData> ExistingPackages,
 		const ITargetPlatform* TargetPlatform, EWhereCooked WhereCooked, bool bExpectPackageDatasAreNew,
-		int32& OutPackageDataFromBaseGameNum);
+		int32& OutPackageDataFromOtherCooksNum);
 
 	/**
 	 * Try to find the PackageData for the given PackageName.

@@ -750,9 +750,9 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& Begin
 					*BaseGameAssetRegistry->GetFileName(), *DevelopmentAssetRegistryPlatformOverride);
 			}
 
-			int32 UnusedBaseGameNumForOtherPlatforms = 0;
+			int32 UnusedFromOtherCooksNumForOtherPlatforms = 0;
 			int32& NumForStatusReporting = bFirstPlatformForStatusReporting
-				? this->PackageDataFromBaseGameNum : UnusedBaseGameNumForOtherPlatforms;
+				? this->PackageDataFromOtherCooksNum : UnusedFromOtherCooksNumForOtherPlatforms;
 			if (!BaseGameAssetRegistry->GetPackageDatas().IsEmpty())
 			{
 				PackageDatas->AddExistingPackageDatasForPlatform(BaseGameAssetRegistry->GetPackageDatas(), TargetPlatform,
@@ -818,7 +818,7 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& Begin
 						FPackagePlatformData& PlatformData = PackageData->FindOrAddPlatformData(TargetPlatform);
 						if (!PlatformData.IsCookAttempted() && TargetPlatform == BeginContext.TargetPlatforms[0])
 						{
-							++PackageDataFromBaseGameNum;
+							++PackageDataFromOtherCooksNum;
 						}
 						PlatformData.SetWhereCooked(EWhereCooked::ExtraReleaseVersionAssets);
 					}
@@ -860,12 +860,12 @@ void UCookOnTheFlyServer::SelectivelyRecordDLCPackagesFromBaseGame(const TSet<FN
 	BaseGameAssetRegistry->ClearPackageDatas();
 	BaseGameAssetRegistry->LoadPackageDatas(*this, bVerifyPackagesExist, bSkipUncookedPackages, &PossiblePackages);
 
-	int32 UnusedBaseGameNumForOtherPlatforms = 0;
+	int32 UnusedFromOtherCooksNumForOtherPlatforms = 0;
 	
-	// We want to record stats only for the first target platform. This is what RecordDlcPackagesFromBaseGame does as well. 
+	// We want to record stats only for the first target platform. This is what RecordDLCPackagesFromBaseGame does as well. 
 	TConstArrayView<const ITargetPlatform*> SessionPlatforms = PlatformManager->GetSessionPlatforms();
 	int32& NumForStatusReporting = (!SessionPlatforms.IsEmpty() && TargetPlatform == SessionPlatforms[0])
-		? PackageDataFromBaseGameNum : UnusedBaseGameNumForOtherPlatforms;
+		? PackageDataFromOtherCooksNum : UnusedFromOtherCooksNumForOtherPlatforms;
 	
 	PackageDatas->AddExistingPackageDatasForPlatform(BaseGameAssetRegistry->GetPackageDatas(), TargetPlatform,
 		EWhereCooked::BaseGame, false /* bExpectPackageDatasAreNew */, NumForStatusReporting);
@@ -880,11 +880,8 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromPluginDependencies(const TSet<FNa
 
 	FCookSavePackageContext& Context = FindOrCreateSaveContext(TargetPlatform);
 	TRefCountPtr<FBaseGameAssetRegistry> BaseGameAssetRegistry = Context.BaseGameAssetRegistry;
-	if (!BaseGameAssetRegistry)
-	{
-		return;
-	}
-	const TSet<FString>* BaseGamePlugins = BaseGameAssetRegistry->GetPluginsEnabledInBaseGameCook();
+	const TSet<FString>* BaseGamePlugins = BaseGameAssetRegistry
+		? BaseGameAssetRegistry->GetPluginsEnabledInBaseGameCook() : nullptr;
 	if (!BaseGamePlugins)
 	{
 		UE_CALL_ONCE([&BaseGameAssetRegistry]
@@ -893,7 +890,8 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromPluginDependencies(const TSet<FNa
 					"The plugin-only cook could not read the list of plugins enabled in the base-game cook from %ls. "
 					"Assuming that every plugin dependency is cooked separately; Content is Missing from Cook will "
 					"not be reported for references to packages in plugin dependencies.",
-					*BaseGameAssetRegistry->GetCookMetadataPath());
+					BaseGameAssetRegistry
+						? *BaseGameAssetRegistry->GetCookMetadataPath() : TEXT("missing base-game AssetRegistry"));
 			});
 	}
 
@@ -979,9 +977,15 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromPluginDependencies(const TSet<FNa
 		ConstructData.NormalizedFileName = PackageData->GetFileName();
 	}
 
-	int32 UnusedPackageDataFromBaseGameNum = 0;
+	int32 UnusedFromOtherCooksNumForOtherPlatforms = 0;
+
+	// We want to record stats only for the first target platform. This is what RecordDLCPackagesFromBaseGame does as well.
+	TConstArrayView<const ITargetPlatform*> SessionPlatforms = PlatformManager->GetSessionPlatforms();
+	int32& NumForStatusReporting = (!SessionPlatforms.IsEmpty() && TargetPlatform == SessionPlatforms[0])
+		? PackageDataFromOtherCooksNum : UnusedFromOtherCooksNumForOtherPlatforms;
+
 	PackageDatas->AddExistingPackageDatasForPlatform(ConstructDatas, TargetPlatform,
-		EWhereCooked::PluginDependency, false /* bExpectPackageDatasAreNew */, UnusedPackageDataFromBaseGameNum);
+		EWhereCooked::PluginDependency, false /* bExpectPackageDatasAreNew */, NumForStatusReporting);
 }
 
 // allow for a command line to start async preloading a Development AssetRegistry if requested

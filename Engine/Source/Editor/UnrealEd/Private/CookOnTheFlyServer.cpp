@@ -1970,7 +1970,7 @@ void UCookOnTheFlyServer::UpdateDisplay(UE::Cook::FTickStackData& StackData, boo
 				|| DeltaProgressDisplayTime > GCookProgressRepeatTime)))
 	{
 		const int32 CookedPackagesCount = PackageDatas->GetNumCooked()
-			- PackageDatas->GetNumCooked(ECookResult::NeverCookPlaceholder) - PackageDataFromBaseGameNum;
+			- PackageDatas->GetNumCooked(ECookResult::NeverCookPlaceholder) - PackageDataFromOtherCooksNum;
 		int32 CookPendingCount = WorkerRequests->GetNumExternalRequests()
 			+ PackageDatas->GetMonitor().GetNumInProgress();
 		// When a RequestCluster is doing a graph search, it marks uncookable packages as to-be-demoted, and
@@ -10338,9 +10338,9 @@ void UCookOnTheFlyServer::PrintFinishStats()
 		}
 	}
 	int32 ReportedNumCooked = PackageDatas->GetNumCooked(ECookResult::Succeeded)
-		- ReportedNumPackagesIncrementallySkipped - PackageDataFromBaseGameNum;
+		- ReportedNumPackagesIncrementallySkipped - PackageDataFromOtherCooksNum;
 	int32 ReportedTotalPackages = PackageDatas->GetNumCooked()
-		- PackageDatas->GetNumCooked(ECookResult::NeverCookPlaceholder) - PackageDataFromBaseGameNum;
+		- PackageDatas->GetNumCooked(ECookResult::NeverCookPlaceholder) - PackageDataFromOtherCooksNum;
 
 	const FPlatformMemoryStats MemStats = FPlatformMemory::GetStats();
 	UE_LOGF(LogCook, Display, "Peak Used virtual %llu MiB Peak Used physical %llu MiB", MemStats.PeakUsedVirtual / 1024 / 1024, MemStats.PeakUsedPhysical / 1024 / 1024);

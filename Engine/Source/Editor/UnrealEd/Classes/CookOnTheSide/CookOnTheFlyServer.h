@@ -1622,7 +1622,7 @@ private:
 	static UCookOnTheFlyServer* ActiveCOTFS;
 	uint32		StatLoadedPackageCount = 0;
 	uint32		StatSavedPackageCount = 0;
-	int32		PackageDataFromBaseGameNum = 0;
+	int32		PackageDataFromOtherCooksNum = 0;
 	UE::Cook::FStatHistoryInt NumObjectsHistory;
 	UE::Cook::FStatHistoryInt NumPackagesHistory;
 	UE::Cook::FStatHistoryInt VirtualMemoryHistory;
