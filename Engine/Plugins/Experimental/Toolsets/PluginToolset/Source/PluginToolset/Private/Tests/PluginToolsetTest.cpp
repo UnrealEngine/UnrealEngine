@@ -11,7 +11,9 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/App.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "PluginDescriptor.h"
+#include "ProjectDescriptor.h"
 #include "PluginReferenceDescriptor.h"
 #include "SourceControlHelpers.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
@@ -971,7 +973,7 @@ void FPluginToolsetSpec::Define()
 			ExpectExceptionContains(TEXT("PluginToolset"));
 		});
 
-		It(TEXT("Disables and re-enables an existing plugin"), [this]()
+		It(TEXT("Persists plugin enablement and reports save failures in a disposable project"), [this]()
 		{
 			bool bModificationAllowed = true;
 			GConfig->GetBool(TEXT("EditorSettings"), TEXT("bCanModifyPluginsFromBrowser"), bModificationAllowed, GEditorIni);
@@ -980,18 +982,84 @@ void FPluginToolsetSpec::Define()
 				ExceptionHandler.Reset();
 				return;
 			}
+			IProjectManager& ProjectManager = IProjectManager::Get();
+			const FProjectDescriptor* CurrentProject = ProjectManager.GetCurrentProject();
+			if (CurrentProject == nullptr)
+			{
+				AddError(TEXT("No project is loaded."));
+				return;
+			}
+			if (ProjectManager.IsCurrentProjectDirty())
+			{
+				AddWarning(TEXT("Plugin persistence test needs a project without unsaved descriptor changes."));
+				ExceptionHandler.Reset();
+				return;
+			}
+			const FString OriginalProjectFilename = FPaths::GetProjectFilePath();
+			const FString TestDirectory = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::RootDir(), TEXT(".sandbox"), TEXT("PluginToolset"), FGuid::NewGuid().ToString()));
+			if (!TestTrue(TEXT("test directory created"), IFileManager::Get().MakeDirectory(*TestDirectory, true)))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				IFileManager::Get().DeleteDirectory(*TestDirectory, false, true);
+			};
+			const FString TestProjectFilename = FPaths::Combine(TestDirectory, TEXT("Persistence.uproject"));
+			const FString SnapshotFilename = FPaths::Combine(TestDirectory, TEXT("Original.uproject"));
+			FText FailureReason;
+			FProjectDescriptor OriginalDescriptor = *CurrentProject;
+			if (!TestTrue(TEXT("snapshot saves"), OriginalDescriptor.Save(SnapshotFilename, FailureReason)))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				FPaths::SetProjectFilePath(TestProjectFilename);
+				if (ProjectManager.IsCurrentProjectDirty())
+				{
+					TestTrue(TEXT("test project changes saved during cleanup"), ProjectManager.SaveCurrentProjectToDisk(FailureReason));
+				}
+				TestTrue(TEXT("original project descriptor restored"), ProjectManager.LoadProjectFile(SnapshotFilename));
+				FPaths::SetProjectFilePath(OriginalProjectFilename);
+			};
+			FPaths::SetProjectFilePath(TestProjectFilename);
+			const TSharedPtr<IPlugin> TestPlugin = IPluginManager::Get().FindPlugin(TEXT("ToolsetRegistry"));
+			if (!TestTrue(TEXT("test plugin exists"), TestPlugin.IsValid()))
+			{
+				return;
+			}
+			const auto IsSavedPluginEnabled = [&TestPlugin](const FProjectDescriptor& Descriptor)
+			{
+				const FPluginReferenceDescriptor* Reference = Descriptor.Plugins.FindByPredicate([](const FPluginReferenceDescriptor& Entry) { return Entry.Name == TEXT("ToolsetRegistry"); });
+				return Reference ? Reference->bEnabled : TestPlugin->IsEnabledByDefault(!Descriptor.bDisableEnginePluginsByDefault);
+			};
 
 			ExceptionHandler->CaptureErrorsIn([this]()
 			{
 				UPluginToolset::SetPluginEnabled(TEXT("ToolsetRegistry"), false);
 			});
 			ExpectNoException();
+			FProjectDescriptor SavedDescriptor;
+			TestTrue(TEXT("disabled descriptor loads"), SavedDescriptor.Load(TestProjectFilename, FailureReason));
+			TestFalse(TEXT("disabled state persists"), IsSavedPluginEnabled(SavedDescriptor));
 
 			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
 			ExceptionHandler->CaptureErrorsIn([this]()
 			{
 				UPluginToolset::SetPluginEnabled(TEXT("ToolsetRegistry"), true);
 			});
+			ExpectNoException();
+			TestTrue(TEXT("enabled descriptor loads"), SavedDescriptor.Load(TestProjectFilename, FailureReason));
+			TestTrue(TEXT("enabled state persists"), IsSavedPluginEnabled(SavedDescriptor));
+			TestFalse(TEXT("project changes saved"), ProjectManager.IsCurrentProjectDirty());
+			FPaths::SetProjectFilePath(TestDirectory);
+			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+			ExceptionHandler->CaptureErrorsIn([]() { UPluginToolset::SetPluginEnabled(TEXT("ToolsetRegistry"), false); });
+			ExpectExceptionContains(TEXT("PluginToolset"));
+			FPaths::SetProjectFilePath(TestProjectFilename);
+			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+			ExceptionHandler->CaptureErrorsIn([]() { UPluginToolset::SetPluginEnabled(TEXT("ToolsetRegistry"), true); });
 			ExpectNoException();
 		});
 	});

@@ -445,6 +445,25 @@ void UPluginToolset::SetPluginEnabled(const FString& PluginName, bool bEnabled)
 	if (!IProjectManager::Get().SetPluginEnabled(PluginName, bEnabled, FailReason))
 	{
 		UE::PluginToolset::Private::RaiseError(FailReason.ToString());
+		return;
+	}
+	if (IProjectManager::Get().IsCurrentProjectDirty())
+	{
+		const FString ProjectFilename = FPaths::GetProjectFilePath();
+		ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
+		if (SourceControlModule.IsEnabled())
+		{
+			ISourceControlProvider& Provider = SourceControlModule.GetProvider();
+			const TSharedPtr<ISourceControlState, ESPMode::ThreadSafe> State = Provider.GetState(ProjectFilename, EStateCacheUsage::ForceUpdate);
+			if (State.IsValid() && State->CanCheckout())
+			{
+				Provider.Execute(ISourceControlOperation::Create<FCheckOut>(), ProjectFilename);
+			}
+		}
+		if (!IProjectManager::Get().SaveCurrentProjectToDisk(FailReason))
+		{
+			UE::PluginToolset::Private::RaiseError(FailReason.ToString());
+		}
 	}
 }
 
