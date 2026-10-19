@@ -4,6 +4,7 @@
 #include "MassCharacterTraits.h"
 #include "MassWorldUtils.h"
 
+#include "Engine/World.h"
 #include "MassActorSubsystem.h"
 #include "MassCharacterCVarRegistry.h"
 #include "MassCharacterSignificanceHandlers.h"
@@ -193,6 +194,10 @@ void UMassCharacterVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildCon
 
 	BuildContext.AddFragment<FMassCharacterVisualizationFragment>();
 	BuildContext.AddFragment<FMassActorFragment>();
+	if (World.IsNetMode(NM_Client))
+	{
+		BuildContext.AddTag<FMassCharacterClientVisInitTag>();
+	}
 }
 
 void UMassCharacterInstancedAnimationTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const

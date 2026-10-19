@@ -270,9 +270,9 @@ struct FMassCharacterVisualizationFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
-	// Client-local visualization state; NotReplicated keeps it off the MassIris wire (the schema is
-	// auto-built from replicated UPROPERTY reflection).
-	UPROPERTY(Transient, NotReplicated)
+	// Written on the server from the visualization handler. Replicates as an object reference, and the client
+	// builds the entity's ISKM desc from it.
+	UPROPERTY(Transient)
 	FMassCharacterVisualizationKey VisualizationData;
 
 	UPROPERTY(Transient, NotReplicated)
@@ -286,6 +286,16 @@ struct TMassFragmentTraits<FMassCharacterVisualizationFragment> final
 	{
 		AuthorAcceptsItsNotTriviallyCopyable = true
 	};
+};
+
+/**
+ * Client only. Marks an entity whose replicated visualization key still needs binding to its ISKM desc.
+ * Client templates carry it, and a later reference update adds it back.
+ */
+USTRUCT()
+struct FMassCharacterClientVisInitTag : public FMassTag
+{
+	GENERATED_BODY()
 };
 
 USTRUCT()

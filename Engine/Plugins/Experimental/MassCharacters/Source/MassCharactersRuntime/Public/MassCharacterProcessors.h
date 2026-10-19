@@ -185,6 +185,24 @@ private:
 	TMap<const FMassCharacterPawnReplicationFilterSharedFragment*, TArray<FMassArchetypeEntityCollection>> CollectionsByConfig;
 };
 
+/** Binds client entities to their ISKM desc in the frame their object references land. */
+UCLASS(MinimalAPI, meta = (DisplayName = "Character Visualization Init"))
+class UMassCharacterVisInitProcessor : public UMassProcessor
+{
+	GENERATED_BODY()
+
+public:
+	UE_API UMassCharacterVisInitProcessor();
+
+	/** Adds what an entity needs, besides FMassCharacterClientVisInitTag, for this processor to bind it. */
+	static UE_API void AddBindingRequirements(FMassFragmentRequirements& Requirements);
+
+protected:
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+
+	FMassEntityQuery EntityQuery;
+};
 
 
 #undef UE_API

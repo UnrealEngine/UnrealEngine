@@ -8,15 +8,18 @@
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAsset.h"
+#include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/ReplicationSystemDelegates.h"
+#include "Mass/EntityView.h"
 #include "MassActorSubsystem.h"
 #include "MassAgentComponent.h"
 #include "MassCharacterCVarRegistry.h"
 #include "MassCharacterFragments.h"
 #include "MassCharacterGridFilter.h"
+#include "MassCharacterProcessors.h"
 #include "MassCharacterSettings.h"
 #include "MassCharacterVisualizationHandler.h"
 #include "MassEntityConfigAsset.h"
@@ -122,6 +125,10 @@ void UMassCharacterSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	{
 		ClientProxyAttachedHandle = ClientSubsystem->OnClientProxyAttached.AddUObject(
 			this, &UMassCharacterSubsystem::HandleClientProxyAttached);
+		VisInitBindingRequirements.Initialize(EntityManager.ToSharedRef());
+		UMassCharacterVisInitProcessor::AddBindingRequirements(VisInitBindingRequirements);
+		ClientProxyObjectRefsAppliedHandle = ClientSubsystem->OnClientProxyObjectRefsApplied.AddUObject(
+			this, &UMassCharacterSubsystem::RequestVisualizationInit);
 	}
 }
 
@@ -136,8 +143,12 @@ void UMassCharacterSubsystem::Deinitialize()
 		if (UMassNetClientSubsystem* ClientSubsystem = UWorld::GetSubsystem<UMassNetClientSubsystem>(World))
 		{
 			ClientSubsystem->OnClientProxyAttached.Remove(ClientProxyAttachedHandle);
+			ClientSubsystem->OnClientProxyObjectRefsApplied.Remove(ClientProxyObjectRefsAppliedHandle);
 		}
 	}
+
+	DescHandleByDataAsset.Reset();
+	LoggedInvalidVisualizationObjects.Reset();
 
 	UnsubscribeFromReplicationSystem();
 	// The flag is meaningless past teardown, no processor will consume it.
@@ -188,6 +199,90 @@ void UMassCharacterSubsystem::HandleClientProxyAttached(UMassNetGenericProxy* Pr
 	{
 		NetIDFragment->NetID = Proxy->EntityNetID;
 	}
+}
+
+void UMassCharacterSubsystem::RequestVisualizationInit(UMassNetGenericProxy* Proxy)
+{
+	if (Proxy == nullptr || !EntityManager.IsValid() || !EntityManager->IsEntityActive(Proxy->ClientEntityHandle))
+	{
+		return;
+	}
+
+	const FMassArchetypeHandle ArchetypeHandle = EntityManager->GetArchetypeForEntity(Proxy->ClientEntityHandle);
+	if (!VisInitBindingRequirements.DoesArchetypeMatchRequirements(ArchetypeHandle))
+	{
+		return;
+	}
+
+	const FMassEntityView EntityView(*EntityManager, Proxy->ClientEntityHandle);
+	if (EntityView.HasTag<FMassCharacterClientVisInitTag>())
+	{
+		return;
+	}
+
+	// Updates to other references leave a bound entity's key unchanged, so they skip the tag round trip.
+	const FMassCharacterVisualizationFragment& VisualizationFragment = EntityView.GetFragmentData<FMassCharacterVisualizationFragment>();
+	const bool bBoundToCurrentKey = VisualizationFragment.VisualizationHandle.IsValid()
+		&& IsDescForVisualizationObject(VisualizationFragment.VisualizationHandle, VisualizationFragment.VisualizationData.GetKeyData());
+	if (!bBoundToCurrentKey)
+	{
+		// Fires inside UMassNetClientApplyProcessor, so the tag lands with the next command flush.
+		EntityManager->Defer().AddTag<FMassCharacterClientVisInitTag>(Proxy->ClientEntityHandle);
+	}
+}
+
+FSkinnedMeshInstanceVisualizationDescHandle UMassCharacterSubsystem::FindOrAddDescHandleForDataAsset(const UMassCharacterISKMDataAsset* DataAsset)
+{
+	if (DataAsset == nullptr)
+	{
+		return FSkinnedMeshInstanceVisualizationDescHandle();
+	}
+
+	const TObjectKey<UMassCharacterISKMDataAsset> DataAssetKey(DataAsset);
+	if (const FSkinnedMeshInstanceVisualizationDescHandle* CachedHandle = DescHandleByDataAsset.Find(DataAssetKey))
+	{
+		return *CachedHandle;
+	}
+
+	FSkinnedMeshInstanceVisualizationDesc MeshDesc;
+	if (!MakeSkinnedMeshVisualizationDescFromDataAsset(DataAsset, MeshDesc))
+	{
+		// Bad content stays bad, so the invalid handle is cached and the asset reports once.
+		DescHandleByDataAsset.Add(DataAssetKey, FSkinnedMeshInstanceVisualizationDescHandle());
+		return FSkinnedMeshInstanceVisualizationDescHandle();
+	}
+
+	const FSkinnedMeshInstanceVisualizationDescHandle Handle = FindOrAddSkinnedMeshVisualizationDesc(MeshDesc);
+	if (Handle.IsValid())
+	{
+		DescHandleByDataAsset.Add(DataAssetKey, Handle);
+	}
+	return Handle;
+}
+
+FSkinnedMeshInstanceVisualizationDescHandle UMassCharacterSubsystem::ResolveVisualizationDesc(const UObject* VisObject, const FMassEntityHandle Entity)
+{
+	if (const UMassCharacterISKMDataAsset* DataAsset = Cast<UMassCharacterISKMDataAsset>(VisObject))
+	{
+		return FindOrAddDescHandleForDataAsset(DataAsset);
+	}
+
+	bool bAlreadyLogged = false;
+	LoggedInvalidVisualizationObjects.Add(TObjectKey<UObject>(VisObject), &bAlreadyLogged);
+	UE_CLOGF(!bAlreadyLogged, LogMassCharacters, Warning,
+		"Client entity %d resolved visualization object '%ls', which is not a UMassCharacterISKMDataAsset; "
+		"it keeps the fallback visualization.",
+		Entity.Index, *GetNameSafe(VisObject));
+	return FSkinnedMeshInstanceVisualizationDescHandle();
+}
+
+bool UMassCharacterSubsystem::IsDescForVisualizationObject(const FSkinnedMeshInstanceVisualizationDescHandle Handle, const UObject* VisObject) const
+{
+	const UMassCharacterISKMDataAsset* DataAsset = Cast<UMassCharacterISKMDataAsset>(VisObject);
+	const FSkinnedMeshInstanceVisualizationDescHandle* CachedHandle = DataAsset
+		? DescHandleByDataAsset.Find(TObjectKey<UMassCharacterISKMDataAsset>(DataAsset))
+		: nullptr;
+	return CachedHandle != nullptr && *CachedHandle == Handle;
 }
 
 namespace UE::MassCharacters::Private
@@ -694,7 +789,7 @@ void UMassCharacterSubsystem::HandlePendingInitialization()
 				FMassCharacterInstancedVisualizationParameters* VisualizationParameters = EntityManager->GetConstSharedFragmentDataPtr<FMassCharacterInstancedVisualizationParameters>(Entities[AgentIndex]);
 				FMassCharacterVisualizationFragment* VisualizationFragment = EntityManager->GetFragmentDataPtr<FMassCharacterVisualizationFragment>(Entities[AgentIndex]);
 				
-				// Set the Visualization Key here, this Visualization Data will replicate to Clients for Determining MassRepresentation Info
+				// Replicates to clients, which build the entity's ISKM desc from it.
 				if (VisualizationFragment && VisualizationParameters && VisualizationParameters->VisualizationLookupObject.IsValid())
 				{
 					VisualizationFragment->VisualizationData = VisualizationParameters->VisualizationLookupObject->GetVisualizationDataForActor(Owner);

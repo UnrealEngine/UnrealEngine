@@ -15,6 +15,7 @@
 #include "Mass/EntityUtils.h"
 #include "Mass/ExecutionContext.h"
 #include "MassMovementFragments.h"
+#include "MassNetProcessors.h"
 #include "MassNetworkFragments.h"
 #include "MassCharacterAnimationHandler.h"
 #include "MassCharacterVisualizationHandler.h"
@@ -1377,6 +1378,95 @@ void UMassCharacterVisualizationInstanceRemover::Execute(FMassEntityManager& Ent
 			if (CharacterSubsystem)
 			{
 				CharacterSubsystem->SetLocalVisualizationDisabledForEntity(NetIDList[EntityIt].NetID, false);
+			}
+		}
+	});
+}
+
+UMassCharacterVisInitProcessor::UMassCharacterVisInitProcessor()
+	: EntityQuery(*this)
+{
+	ExecutionFlags = static_cast<uint8>(EProcessorExecutionFlags::Client);
+	bAutoRegisterWithProcessingPhases = true;
+	ProcessingPhase = EMassProcessingPhase::PrePhysics;
+	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::CharacterVisualization;
+	// Refs applied in the spawn frame bind before the first instance is added. A late reference update binds the
+	// frame after it lands, replacing the fallback instance.
+	ExecutionOrder.ExecuteAfter.Add(UMassNetClientApplyProcessor::StaticClass()->GetFName());
+	ExecutionOrder.ExecuteBefore.Add(UMassCharacterInstanceProcessor::StaticClass()->GetFName());
+	ExecutionOrder.ExecuteBefore.Add(UE::Mass::ProcessorGroupNames::Representation);
+	// Desc registration goes through the representation subsystem.
+	bRequiresGameThreadExecution = true;
+}
+
+void UMassCharacterVisInitProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	EntityQuery.AddTagRequirement<FMassCharacterClientVisInitTag>(EMassFragmentPresence::All);
+	AddBindingRequirements(EntityQuery);
+	EntityQuery.AddRequirement<FMassNetworkIDFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
+	EntityQuery.AddSubsystemRequirement<UMassCharacterSubsystem>(EMassFragmentAccess::ReadWrite);
+
+	ProcessorRequirements.AddSubsystemRequirement<UMassRepresentationSubsystem>(EMassFragmentAccess::ReadWrite);
+}
+
+void UMassCharacterVisInitProcessor::AddBindingRequirements(FMassFragmentRequirements& Requirements)
+{
+	Requirements.AddRequirement<FMassCharacterVisualizationFragment>(EMassFragmentAccess::ReadWrite);
+	Requirements.AddRequirement<FMassRepresentationFragment>(EMassFragmentAccess::ReadWrite);
+	Requirements.AddConstSharedRequirement<FMassCharacterInstancedVisualizationParameters>();
+}
+
+void UMassCharacterVisInitProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+{
+	EntityQuery.ForEachEntityChunk(Context, [](FMassExecutionContext& ChunkContext)
+	{
+		UMassCharacterSubsystem& CharacterSubsystem = ChunkContext.GetMutableSubsystemChecked<UMassCharacterSubsystem>();
+		const TArrayView<FMassCharacterVisualizationFragment> VisualizationList =
+			ChunkContext.GetMutableFragmentView<FMassCharacterVisualizationFragment>();
+		const TArrayView<FMassRepresentationFragment> RepresentationList = ChunkContext.GetMutableFragmentView<FMassRepresentationFragment>();
+		const TConstArrayView<FMassNetworkIDFragment> NetIDList = ChunkContext.GetFragmentView<FMassNetworkIDFragment>();
+
+		for (FMassExecutionContext::FEntityIterator EntityIt = ChunkContext.CreateEntityIterator(); EntityIt; ++EntityIt)
+		{
+			const FMassEntityHandle Entity = ChunkContext.GetEntity(EntityIt);
+			// Removed whatever the outcome, so every entity leaves this query after one pass.
+			ChunkContext.Defer().RemoveTag<FMassCharacterClientVisInitTag>(Entity);
+
+			FMassCharacterVisualizationFragment& VisualizationFragment = VisualizationList[EntityIt];
+			const UObject* VisObject = VisualizationFragment.VisualizationData.GetKeyData();
+
+			// A bound entity keeps its desc while its visualization is enabled.
+			if (VisualizationFragment.VisualizationHandle.IsValid())
+			{
+				UE_CLOGF(!CharacterSubsystem.IsDescForVisualizationObject(VisualizationFragment.VisualizationHandle, VisObject),
+					LogMassCharacters, Verbose,
+					"Client entity %d's visualization key no longer matches its bound desc (changed, cleared or still resolving); "
+					"it keeps its current visualization.",
+					Entity.Index);
+				continue;
+			}
+
+			// The instance processor clears both handles while local visualization is disabled, so a bind would be lost.
+			if (!NetIDList.IsEmpty() && CharacterSubsystem.IsLocalVisualizationDisabledForEntity(NetIDList[EntityIt].NetID))
+			{
+				continue;
+			}
+
+			// Null means no key or one still resolving. The next reference update tags the entity again.
+			if (VisObject == nullptr)
+			{
+				UE_LOGF(LogMassCharacters, Verbose,
+					"Client entity %d has no resolved visualization object yet; it keeps the fallback visualization.",
+					Entity.Index);
+				continue;
+			}
+
+			const FSkinnedMeshInstanceVisualizationDescHandle DescHandle = CharacterSubsystem.ResolveVisualizationDesc(VisObject, Entity);
+			if (DescHandle.IsValid())
+			{
+				// The instance under the fallback desc is swept once it stops being updated there.
+				RepresentationList[EntityIt].SkinnedMeshDescHandle = DescHandle;
+				VisualizationFragment.VisualizationHandle = DescHandle;
 			}
 		}
 	});

@@ -9,12 +9,14 @@
 #include "InstancedStaticMeshDelegates.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Iris/ReplicationSystem/NetRefHandle.h"
+#include "Mass/Requirements.h"
 #include "Net/Core/Connection/ConnectionHandle.h"
 #include "MassCharacterClientConfig.h"
 #include "MassCharacterComponent.h"
 #include "MassCharacterTypes.h"
 #include "MassSubsystemBase.h"
 #include "MassRepresentationSubsystem.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "MassSystem.h"
@@ -59,6 +61,7 @@ public:
 	// Set true when game code is providing its own visual for the underlying pawn (e.g. a local
 	// ragdoll on death) and the Mass instance would otherwise double up. The visualization processor
 	// honors this on its next tick, tearing down any existing skinned-mesh instance.
+	// Passing false is for teardown only. Re-enabling a live entity renders nothing until a later reference update re-tags it.
 	UE_API void SetLocalVisualizationDisabledForEntity(FMassNetworkID EntityNetID, bool bDisabled);
 	UE_API bool IsLocalVisualizationDisabledForEntity(FMassNetworkID EntityNetID) const;
 
@@ -87,6 +90,13 @@ public:
 	bool TryRegisterForIrisFilter(const AActor* Owner, UE::Net::FNetRefHandle OwnerRefHandle, UReplicationSystem* ReplicationSystem);
 
 	UE_API bool MakeSkinnedMeshVisualizationDescFromDataAsset(const UMassCharacterISKMDataAsset* InDataAsset, FSkinnedMeshInstanceVisualizationDesc& OutDesc);
+
+	/** Client only. The desc for an ISKM data asset key, built on first use. Invalid for any other key, which warns once per object,
+	 *  and for an ISKM asset whose desc fails to build. */
+	FSkinnedMeshInstanceVisualizationDescHandle ResolveVisualizationDesc(const UObject* VisObject, FMassEntityHandle Entity);
+
+	/** True when Handle is the cached desc for VisObject. */
+	bool IsDescForVisualizationObject(FSkinnedMeshInstanceVisualizationDescHandle Handle, const UObject* VisObject) const;
 
 	/** Server-side. Clamps Config against the per-trait ranges and replaces the (PC, prefix) entry.
 	 *  bOptedIn OFF->ON transitions are recorded for ConsumePendingReplicationInit. */
@@ -159,10 +169,28 @@ private:
 	 *  client pawn/entity correlation keyed on FMassNetworkID (ReplicatedPawns) resolves. */
 	void HandleClientProxyAttached(UMassNetGenericProxy* Proxy);
 
+	/** Tags a character entity for UMassCharacterVisInitProcessor when its proxy's object references change and it is
+	 *  unbound or bound to a different key. */
+	void RequestVisualizationInit(UMassNetGenericProxy* Proxy);
+
+	/** Desc handle for DataAsset, built and registered on first use. Invalid for an asset that fails to build a desc. */
+	FSkinnedMeshInstanceVisualizationDescHandle FindOrAddDescHandleForDataAsset(const UMassCharacterISKMDataAsset* DataAsset);
+
 	// Handle for our subscription to UMassNetServerSubsystem::OnServerProxyAllocated.
 	FDelegateHandle ServerProxyAllocatedHandle;
 	// Handle for our subscription to UMassNetClientSubsystem::OnClientProxyAttached.
 	FDelegateHandle ClientProxyAttachedHandle;
+	FDelegateHandle ClientProxyObjectRefsAppliedHandle;
+
+	// Built from UMassCharacterVisInitProcessor::AddBindingRequirements, so only entities the processor binds get tagged.
+	FMassFragmentRequirements VisInitBindingRequirements;
+
+	// Many entities share a few data assets, so each one builds and registers its desc once. Lives as long as the
+	// world, so an edit to a data asset applies from the next world.
+	TMap<TObjectKey<UMassCharacterISKMDataAsset>, FSkinnedMeshInstanceVisualizationDescHandle> DescHandleByDataAsset;
+
+	// Visualization keys of the wrong class, so each one warns once.
+	TSet<TObjectKey<UObject>> LoggedInvalidVisualizationObjects;
 
 	TArray<FPawnReplicationUpdateInfo> PendingPawnReplicationUpdateInfos;
 
