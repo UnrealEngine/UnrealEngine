@@ -459,7 +459,8 @@ namespace UE::Renderer::PostProcess
 
 void AddPostProcessingPasses(
 	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View, 
+	const FSceneRendererBase& SceneRenderer,
+	const FViewInfo& View,
 	const int32 ViewIndex,
 	FSceneUniformBuffer& SceneUniformBuffer,
 	EDiffuseIndirectMethod DiffuseIndirectMethod,
@@ -2083,7 +2084,7 @@ void AddPostProcessingPasses(
 		}
 		PassInputs.VirtualShadowMapArray = VirtualShadowMapArray;
 
-		SceneColor = AddAuthoringOverlayPasses(GraphBuilder, View, ViewIndex, SceneUniformBuffer, PassInputs);
+		SceneColor = AddAuthoringOverlayPasses(GraphBuilder, SceneRenderer, View, ViewIndex, SceneUniformBuffer, PassInputs);
 	}
 #endif
 	
@@ -2390,6 +2391,7 @@ void AddPostProcessingPasses(
 
 void AddDebugViewPostProcessingPasses(
 	FRDGBuilder& GraphBuilder,
+	const FSceneRendererBase& SceneRenderer,
 	const FViewInfo& View,
 	int32 ViewIndex,
 	FSceneUniformBuffer& SceneUniformBuffer,
@@ -2698,7 +2700,7 @@ void AddDebugViewPostProcessingPasses(
 		PassInputs.VirtualShadowMapArray = VirtualShadowMapArray;
 		PassInputs.InstanceCullingManager = &InstanceCullingManager;
 
-		SceneColor = AddAuthoringOverlayPasses(GraphBuilder, View, ViewIndex, SceneUniformBuffer, PassInputs);
+		SceneColor = AddAuthoringOverlayPasses(GraphBuilder, SceneRenderer, View, ViewIndex, SceneUniformBuffer, PassInputs);
 	}
 #endif
 
@@ -2843,7 +2845,7 @@ static bool IsGaussianActive(const FViewInfo& View)
 	return true;
 }
 
-void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, const FViewInfo& View, int32 ViewIndex, FSceneUniformBuffer &SceneUniformBuffer, const FMobilePostProcessingInputs& Inputs, FInstanceCullingManager& InstanceCullingManager)
+void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRendererBase& SceneRenderer, FScene* Scene, const FViewInfo& View, int32 ViewIndex, FSceneUniformBuffer &SceneUniformBuffer, const FMobilePostProcessingInputs& Inputs, FInstanceCullingManager& InstanceCullingManager)
 {
 	RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, RenderPostProcessing);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_PostProcessing_Process);
@@ -3893,7 +3895,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		PassInputs.InstanceCullingManager = &InstanceCullingManager;
 		PassInputs.bUseMetalMSAAHDRDecode = bMetalMSAAHDRDecode;
 
-		SceneColor = AddAuthoringOverlayPasses(GraphBuilder, View, ViewIndex, SceneUniformBuffer, PassInputs);
+		SceneColor = AddAuthoringOverlayPasses(GraphBuilder, SceneRenderer, View, ViewIndex, SceneUniformBuffer, PassInputs);
 	}
 #endif
 

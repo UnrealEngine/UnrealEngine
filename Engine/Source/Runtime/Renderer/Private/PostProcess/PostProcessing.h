@@ -24,6 +24,7 @@ class FInstanceCullingManager;
 struct FSceneWithoutWaterTextures;
 class UMaterialInterface;
 class FScene;
+class FSceneRendererBase;
 
 namespace Nanite
 {
@@ -43,6 +44,7 @@ using FPostProcessVS = FScreenPassVS;
 
 void AddPostProcessingPasses(
 	FRDGBuilder& GraphBuilder,
+	const FSceneRendererBase& SceneRenderer,
 	const FViewInfo& View, int32 ViewIndex,
 	FSceneUniformBuffer& SceneUniformBuffer,
 	EDiffuseIndirectMethod DiffuseIndirectMethod,
@@ -59,8 +61,9 @@ void AddPostProcessingPasses(
 	FRDGTextureRef& InstancedEditorDepthTexture);
 
 void AddDebugViewPostProcessingPasses(
-	FRDGBuilder& GraphBuilder, 
-	const FViewInfo& View, 
+	FRDGBuilder& GraphBuilder,
+	const FSceneRendererBase& SceneRenderer,
+	const FViewInfo& View,
 	int32 ViewIndex,
 	FSceneUniformBuffer& SceneUniformBuffer, 
 	const FPostProcessingInputs& Inputs, 
@@ -70,7 +73,7 @@ void AddDebugViewPostProcessingPasses(
 
 void AddVisualizeCalibrationMaterialPostProcessingPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FPostProcessingInputs& Inputs, const UMaterialInterface* InMaterialInterface);
 
-void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, const FViewInfo& View, int32 ViewIndex, FSceneUniformBuffer &SceneUniformBuffer, const FMobilePostProcessingInputs& Inputs, FInstanceCullingManager& InstanceCullingManager);
+void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRendererBase& SceneRenderer, FScene* Scene, const FViewInfo& View, int32 ViewIndex, FSceneUniformBuffer &SceneUniformBuffer, const FMobilePostProcessingInputs& Inputs, FInstanceCullingManager& InstanceCullingManager);
 
 void AddBasicPostProcessPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View);
 

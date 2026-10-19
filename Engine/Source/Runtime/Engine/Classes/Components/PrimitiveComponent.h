@@ -2747,10 +2747,10 @@ public:
 	 * Pushes new hover state to the render thread primitive proxy
 	 * @param bInHovered - true if the proxy should display as if hovered
 	 */
-	ENGINE_API void PushHoveredToProxy(const bool bInHovered);
+	ENGINE_API virtual void PushHoveredToProxy(const bool bInHovered);
 
 	/** Sends editor visibility updates to the render thread */
-	ENGINE_API void PushEditorVisibilityToProxy( uint64 InVisibility );
+	ENGINE_API virtual void PushEditorVisibilityToProxy( uint64 InVisibility );
 
 	/** Gets the emissive boost for the primitive component. */
 	virtual float GetEmissiveBoost(int32 ElementIndex) const		{ return 1.0f; };
@@ -2768,7 +2768,7 @@ public:
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	/** Sends primitive color updates to the render thread */
-	ENGINE_API void PushPrimitiveColorToProxy(const FLinearColor& InPrimitiveColor);
+	ENGINE_API virtual void PushPrimitiveColorToProxy(const FLinearColor& InPrimitiveColor);
 #endif
 
 #if WITH_EDITOR

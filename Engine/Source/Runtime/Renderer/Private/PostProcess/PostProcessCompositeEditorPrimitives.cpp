@@ -3,6 +3,7 @@
 #include "PostProcess/PostProcessCompositeEditorPrimitives.h"
 
 #if UE_ENABLE_DEBUG_DRAWING
+#include "Annotations/AnnotationSceneExtension.h"
 #include "EditorPrimitivesRendering.h"
 #include "MeshPassProcessor.inl"
 #include "BasePassRendering.h"
@@ -31,7 +32,7 @@ static bool ShouldDrawEditorPrimitives(const FEngineShowFlags& ShowFlags)
 	return ShowFlags.AuthoringOverlay && ShowFlags.EditorPrimitives;
 }
 
-static void RenderEditorPrimitives(FRHICommandList& RHICmdList, const FViewInfo& View, FMeshPassProcessorRenderState& DrawRenderState, FInstanceCullingManager& InstanceCullingManager)
+static void RenderEditorPrimitives(FRHICommandList& RHICmdList, const FViewInfo& View, FMeshPassProcessorRenderState& DrawRenderState, FInstanceCullingManager& InstanceCullingManager, const FAnnotationSceneExtensionRenderer* AnnotationRenderer)
 {
 	// Always depth test against other editor primitives
 	DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<
@@ -76,6 +77,10 @@ static void RenderEditorPrimitives(FRHICommandList& RHICmdList, const FViewInfo&
 	const bool bWriteAlphaCoverage = true;
 
 	View.EditorSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_World, NumInstances, bWriteAlphaCoverage);
+	if (AnnotationRenderer)
+	{
+		AnnotationRenderer->DrawInPass(EAnnotationPass::EditorPrimitives, RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_World, NumInstances, bWriteAlphaCoverage);
+	}
 
 	// Draw the view's batched simple elements(lines, sprites, etc).
 	View.BatchedViewElements.Draw(RHICmdList, DrawRenderState, View, false, 1.0f, EBlendModeFilter::All, NumInstances, bWriteAlphaCoverage);
@@ -141,7 +146,7 @@ static void RenderForegroundTranslucentEditorPrimitives(FRHICommandList& RHICmdL
 	View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, View, false, 1.0f, EBlendModeFilter::Translucent, NumInstances, bWriteAlphaCoverage);
 }
 
-static void RenderForegroundEditorPrimitives(FRHICommandList& RHICmdList, const FViewInfo& View, FMeshPassProcessorRenderState& DrawRenderState, FInstanceCullingManager& InstanceCullingManager)
+static void RenderForegroundEditorPrimitives(FRHICommandList& RHICmdList, const FViewInfo& View, FMeshPassProcessorRenderState& DrawRenderState, FInstanceCullingManager& InstanceCullingManager, const FAnnotationSceneExtensionRenderer* AnnotationRenderer)
 {
 	// EditorPrimitiveColor is premultiplied with coverage in alpha.
 	// Translucent top batched elements are drawn directly into the overlay, see RenderForegroundTranslucentEditorPrimitives.
@@ -153,6 +158,10 @@ static void RenderForegroundEditorPrimitives(FRHICommandList& RHICmdList, const 
 		DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<true, CF_Always>::GetRHI());
 
 		View.EditorSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_Foreground, NumInstances, bWriteAlphaCoverage);
+		if (AnnotationRenderer)
+		{
+			AnnotationRenderer->DrawInPass(EAnnotationPass::EditorPrimitives, RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_Foreground, NumInstances, bWriteAlphaCoverage);
+		}
 
 		DrawDynamicMeshPass(View, RHICmdList,
 			[&View, &DrawRenderState](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
@@ -183,6 +192,10 @@ static void RenderForegroundEditorPrimitives(FRHICommandList& RHICmdList, const 
 
 		DrawRenderState.SetStencilRef(FComposePrimitivesToOverlayPS::EditorStencilFlagForegroundNoDithering);
 		View.EditorSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_Foreground, NumInstances, bWriteAlphaCoverage);
+		if (AnnotationRenderer)
+		{
+			AnnotationRenderer->DrawInPass(EAnnotationPass::EditorPrimitives, RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_Foreground, NumInstances, bWriteAlphaCoverage);
+		}
 
 		DrawRenderState.SetStencilRef(0);
 		DrawDynamicMeshPass(View, RHICmdList,
@@ -391,6 +404,7 @@ static void AddEditorTranslucentPrimitivesToAuthoringOverlayPass(
 
 void AddEditorPrimitivePass(
 	FRDGBuilder& GraphBuilder,
+	const FSceneRendererBase& SceneRenderer,
 	const FViewInfo& View,
 	const FEditorPrimitiveInputs& Inputs,
 	FInstanceCullingManager& InstanceCullingManager,
@@ -467,6 +481,8 @@ void AddEditorPrimitivePass(
 			return DrawRenderState;
 		};
 
+		const FAnnotationSceneExtensionRenderer* AnnotationRenderer = SceneRenderer.GetSceneExtensionRendererPtr<FAnnotationSceneExtensionRenderer>();
+
 		// Draws the editors opaque primitives
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("RenderViewEditorPrimitives %dx%d msaa=%d",
@@ -475,10 +491,10 @@ void AddEditorPrimitivePass(
 				NumMSAASamples),
 			CreatePassParameters(false),
 			ERDGPassFlags::Raster,
-			[&InstanceCullingManager, EditorView, EditorPrimitivesViewport, CreateDrawRenderState](FRHICommandList& RHICmdList)
+			[&InstanceCullingManager, EditorView, EditorPrimitivesViewport, CreateDrawRenderState, AnnotationRenderer](FRHICommandList& RHICmdList)
 		{
 			FMeshPassProcessorRenderState DrawRenderState = CreateDrawRenderState(RHICmdList, EditorPrimitivesViewport);
-			RenderEditorPrimitives(RHICmdList, *EditorView, DrawRenderState, InstanceCullingManager);
+			RenderEditorPrimitives(RHICmdList, *EditorView, DrawRenderState, InstanceCullingManager, AnnotationRenderer);
 		});
 
 		// Draws the editors world translucent primitives, below the foreground primitives
@@ -506,10 +522,10 @@ void AddEditorPrimitivePass(
 				NumMSAASamples),
 			CreatePassParameters(false),
 			ERDGPassFlags::Raster,
-			[&InstanceCullingManager, EditorView, EditorPrimitivesViewport, CreateDrawRenderState](FRHICommandList& RHICmdList)
+			[&InstanceCullingManager, EditorView, EditorPrimitivesViewport, CreateDrawRenderState, AnnotationRenderer](FRHICommandList& RHICmdList)
 		{
 			FMeshPassProcessorRenderState DrawRenderState = CreateDrawRenderState(RHICmdList, EditorPrimitivesViewport);
-			RenderForegroundEditorPrimitives(RHICmdList, *EditorView, DrawRenderState, InstanceCullingManager);
+			RenderForegroundEditorPrimitives(RHICmdList, *EditorView, DrawRenderState, InstanceCullingManager, AnnotationRenderer);
 		});
 	}
 
