@@ -29,8 +29,6 @@
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "SceneView.h"
 #include "RenderGraph.h"
-#include "RenderUtils.h"
-#include "SceneUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "SceneViewExtension.h"
 #include "SceneInterface.h"
@@ -717,7 +715,8 @@ namespace PixelInspector
 						BufferFinalColorValueLinear.Empty();
 					}
 
-					PixelResult.DecodeFinalColor(BufferFinalColorValueLinear, Gamma, bHasAlphaChannel, PixelInspectorSceneViewExtension->GetOutputDevice(), PixelInspectorSceneViewExtension->GetOutputGamut());
+					PixelResult.DecodeFinalColor(BufferFinalColorValueLinear, Gamma, bHasAlphaChannel);
+					
 
 					TArray<FLinearColor> BufferSceneColorValue;
 					FTextureRenderTargetResource* RTResourceSceneColor = Buffer_SceneColorBeforePost_Float[Request.BufferIndex]->GameThread_GetRenderTargetResource();
@@ -855,9 +854,9 @@ namespace PixelInspector
 	{
 		FinalColorPixelFormat = PF_B8G8R8A8;
 		HDRPixelFormat = PF_FloatRGBA;
+		// Default dislay gamma is hardcoded in tonemapper and is set to 2.2. 
+		// We initialize this value and then get the actual value from ViewFamily.
 		FinalColorGamma = DEFAULT_DISPLAY_GAMMA;
-		FinalColorOutputDevice = EDisplayOutputFormat::SDR_sRGB;
-		FinalColorOutputGamut = EDisplayColorGamut::sRGB_D65;
 	}
 
 	void FPixelInspectorSceneViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
@@ -874,20 +873,9 @@ namespace PixelInspector
 
 		if (bAnyUsePixelInspector)
 		{
-			// Matches the tonemapper's gamma-only output, see BuildCommonPermutationDomain and IsPostProcessingEnabled.
-			const FEngineShowFlags& ShowFlags = InViewFamily.EngineShowFlags;
-			const bool bGammaOnly =
-				!ShowFlags.Tonemapper ||
-				!ShowFlags.PostProcessing ||
-				ShowFlags.VisualizeDistanceFieldAO ||
-				ShowFlags.VisualizeShadingModels ||
-				ShowFlags.VisualizeVolumetricCloudConservativeDensity ||
-				ShowFlags.VisualizeVolumetricCloudEmptySpaceSkipping ||
-				ShowFlags.ShaderComplexity ||
-				(GetFeatureLevelShadingPath(InViewFamily.GetFeatureLevel()) == EShadingPath::Mobile && !IsMobileHDR());
-			FinalColorGamma = InViewFamily.RenderTarget->GetDisplayGamma();
-			FinalColorOutputDevice = bGammaOnly ? EDisplayOutputFormat::SDR_sRGB : InViewFamily.RenderTarget->GetDisplayOutputFormat();
-			FinalColorOutputGamut = InViewFamily.RenderTarget->GetDisplayColorGamut();
+			const float DisplayGamma = InViewFamily.RenderTarget->GetDisplayGamma();
+			// We need to apply gamma to the final color if the output is in HDR.
+			FinalColorGamma = (InViewFamily.EngineShowFlags.Tonemapper == 0) ? DEFAULT_DISPLAY_GAMMA : DisplayGamma;
 		}
 	}
 

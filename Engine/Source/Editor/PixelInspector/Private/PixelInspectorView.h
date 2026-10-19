@@ -25,7 +25,7 @@ class UPixelInspectorView : public UObject
 
 	FLinearColor FinalColorContext[FinalColorContextGridSize*FinalColorContextGridSize];
 
-	/** Linearized final color. PQ/scRGB: Rec.709, 1.0 = 100 nits. */
+	/** Final color in display space after tone mapping. */
 	UPROPERTY(VisibleAnywhere, category = FinalColor)
 	FLinearColor FinalColor;
 
