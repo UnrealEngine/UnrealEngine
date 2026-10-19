@@ -185,7 +185,7 @@ bool FRigMapperAssetLifecycleWorkflowTest::RunTest(const FString& Parameters)
 
 	const FString AssetPath = MakeAssetPath(TEXT("RM_Workflow"));
 	const FString PackageName = AssetPath;
-	UTransactor* PreviousTrans = GEditor ? GEditor->Trans : nullptr;
+	UTransactor* PreviousTrans = GEditor ? GEditor->Trans.Get() : nullptr;
 	UTransBuffer* PrivateUndo = NewObject<UTransBuffer>();
 	PrivateUndo->Initialize(4 * 1024 * 1024);
 	if (GEditor)

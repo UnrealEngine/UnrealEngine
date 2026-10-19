@@ -58,7 +58,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperGraphEditChainTest,
 bool FRigMapperGraphEditChainTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::RigMapper::EditorGraph::Tests::GraphEdit;
-	UTransactor* PreviousTrans = GEditor ? GEditor->Trans : nullptr;
+	UTransactor* PreviousTrans = GEditor ? GEditor->Trans.Get() : nullptr;
 	UTransBuffer* PrivateUndo = NewObject<UTransBuffer>();
 	PrivateUndo->Initialize(4 * 1024 * 1024);
 	if (GEditor)
@@ -146,7 +146,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperGraphEditSafetyTest,
 bool FRigMapperGraphEditSafetyTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::RigMapper::EditorGraph::Tests::GraphEdit;
-	UTransactor* PreviousTrans = GEditor ? GEditor->Trans : nullptr;
+	UTransactor* PreviousTrans = GEditor ? GEditor->Trans.Get() : nullptr;
 	UTransBuffer* PrivateUndo = NewObject<UTransBuffer>();
 	PrivateUndo->Initialize(4 * 1024 * 1024);
 	if (GEditor)
@@ -453,7 +453,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperGraphEditRepeatedDriversTest,
 bool FRigMapperGraphEditRepeatedDriversTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::RigMapper::EditorGraph::Tests::GraphEdit;
-	UTransactor* PreviousTrans = GEditor ? GEditor->Trans : nullptr;
+	UTransactor* PreviousTrans = GEditor ? GEditor->Trans.Get() : nullptr;
 	UTransBuffer* PrivateUndo = NewObject<UTransBuffer>();
 	PrivateUndo->Initialize(4 * 1024 * 1024);
 	if (GEditor)
@@ -521,7 +521,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperGraphEditRenameKeepsInputIndexTest,
 bool FRigMapperGraphEditRenameKeepsInputIndexTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::RigMapper::EditorGraph::Tests::GraphEdit;
-	UTransactor* PreviousTrans = GEditor ? GEditor->Trans : nullptr;
+	UTransactor* PreviousTrans = GEditor ? GEditor->Trans.Get() : nullptr;
 	UTransBuffer* PrivateUndo = NewObject<UTransBuffer>();
 	PrivateUndo->Initialize(4 * 1024 * 1024);
 	if (GEditor)
@@ -573,7 +573,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperGraphEditLegacyInputOrderTest,
 bool FRigMapperGraphEditLegacyInputOrderTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::RigMapper::EditorGraph::Tests::GraphEdit;
-	UTransactor* PreviousTrans = GEditor ? GEditor->Trans : nullptr;
+	UTransactor* PreviousTrans = GEditor ? GEditor->Trans.Get() : nullptr;
 	UTransBuffer* PrivateUndo = NewObject<UTransBuffer>();
 	PrivateUndo->Initialize(4 * 1024 * 1024);
 	if (GEditor)
