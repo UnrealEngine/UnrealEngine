@@ -5,6 +5,7 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "Polygroups/PolygroupsGenerator.h"
+#include "Polygroups/PolygroupUtil.h"
 #include "UDynamicMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshPolygroupFunctions)
@@ -165,24 +166,6 @@ UDynamicMesh* UGeometryScriptLibrary_MeshPolygroupFunctions::AddNamedPolygroupLa
 	}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
 
 	return TargetMesh;
-}
-
-// Find the first extended PolyGroup layer with the given name, or INDEX_NONE if none exists.
-// Matches the first-match semantics of FindExtendedPolygroupLayerByName.
-static int32 FindPolygroupLayerIndexByName(const FDynamicMesh3& Mesh, FName LayerName)
-{
-	if (Mesh.HasAttributes())
-	{
-		const int32 NumLayers = Mesh.Attributes()->NumPolygroupLayers();
-		for (int32 LayerIdx = 0; LayerIdx < NumLayers; ++LayerIdx)
-		{
-			if (Mesh.Attributes()->GetPolygroupLayer(LayerIdx)->GetName() == LayerName)
-			{
-				return LayerIdx;
-			}
-		}
-	}
-	return INDEX_NONE;
 }
 
 UDynamicMesh* UGeometryScriptLibrary_MeshPolygroupFunctions::DeleteNamedPolygroupLayer(
