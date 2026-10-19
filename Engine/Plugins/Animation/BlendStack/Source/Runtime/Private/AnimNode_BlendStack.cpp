@@ -186,6 +186,12 @@ void FBlendStackAnimPlayer::StorePoseContext(const FPoseContext& PoseContext)
 		StoredBones = PoseContext.Pose.GetBones();
 		StoredBoneContainer = PoseContext.Pose.GetBoneContainer();
 	}
+	else
+	{
+		// don't leave a stale bone container (e.g. from MovePoseContextTo) paired with empty or mismatched StoredBones
+		StoredBones.Reset();
+		StoredBoneContainer = FBoneContainer();
+	}
 
 	StoredCurve.CopyFrom(PoseContext.Curve);
 	StoredAttributes.CopyFrom(PoseContext.CustomAttributes, PoseContext.Pose.GetBoneContainer());
@@ -212,21 +218,14 @@ void FBlendStackAnimPlayer::RestorePoseContext(FPoseContext& PoseContext) const
 {
 	check(!SequencePlayerNode.GetSequence() && !BlendSpacePlayerNode.GetBlendSpace());
 
-	if (StoredBoneContainer.IsValid())
+	if (StoredBoneContainer.IsValid() && !StoredBones.IsEmpty())
 	{
 		// Serial number mismatch means a potential bone LOD mismatch, even if we have the same number of bones.
 		// Remap the pose manually in those cases.
 		if (PoseContext.Pose.GetBoneContainer().GetSerialNumber() == StoredBoneContainer.GetSerialNumber())
 		{
-			if (StoredBones.IsEmpty())
-			{
-				PoseContext.ResetToRefPose();
-			}
-			else
-			{
-				check(PoseContext.Pose.GetNumBones() == StoredBones.Num());
-				FMemory::Memcpy(PoseContext.Pose.GetMutableBones().GetData(), StoredBones.GetData(), sizeof(FTransform) * PoseContext.Pose.GetNumBones());
-			}
+			check(PoseContext.Pose.GetNumBones() == StoredBones.Num());
+			FMemory::Memcpy(PoseContext.Pose.GetMutableBones().GetData(), StoredBones.GetData(), sizeof(FTransform) * PoseContext.Pose.GetNumBones());
 		}
 		else
 		{
