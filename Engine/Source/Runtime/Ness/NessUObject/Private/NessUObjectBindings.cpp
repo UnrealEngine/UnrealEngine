@@ -6,8 +6,6 @@
 #include "NessRoundtripTest.h"
 #include "NessUObjectRuntime.h"
 #include "Logging/StructuredLog.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
@@ -214,13 +212,6 @@ static bool IsUnsupported(const UStruct* Struct)
 	const UScriptStruct::ICppStructOps* CppStructOps = ScriptStruct->GetCppStructOps();
 
 	return CppStructOps && !CppStructOps->IsNessCompatible();
-}
-
-bool ShouldSavePartialExports()
-{
-	check(FCommandLine::IsInitialized());
-	static const bool bSavePartialExports = FParse::Param(FCommandLine::Get(), TEXT("savepartialexports"));
-	return bSavePartialExports;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

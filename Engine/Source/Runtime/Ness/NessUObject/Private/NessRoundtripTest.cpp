@@ -941,8 +941,6 @@ static UPackage* UnpinPackage(UPackage* Package)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-bool	ShouldSavePartialExports();
-
 // Report of the exports the Ness save skips: objects of classes with no schema binding
 // (chain has no bindable content), and also objects whose effective class
 // reaches a custom-serialize struct with no explicit Ness binding.
@@ -997,13 +995,10 @@ static void ReportSaveSkips(const FLinkerSave& LinkerSave, FSaveSkipReport& Repo
 			continue;
 		}
 
-		if (!ShouldSavePartialExports())
+		const TSet<FBindId>& UnsupportedStructs = Cache.GetUnsupportedStructs(GUEIds.Indexer.IndexBindId(IndexType(Class)));
+		if (!UnsupportedStructs.IsEmpty())
 		{
-			const TSet<FBindId>& UnsupportedStructs = Cache.GetUnsupportedStructs(GUEIds.Indexer.IndexBindId(IndexType(Class)));
-			if (!UnsupportedStructs.IsEmpty())
-			{
-				ReportUnsupportedStructSkip(UnsupportedStructs, Export.Object, Report);
-			}
+			ReportUnsupportedStructSkip(UnsupportedStructs, Export.Object, Report);
 		}
 	}
 }
@@ -1031,11 +1026,6 @@ static void PrintSaveSkipReport(const FSaveSkipReport& Report)
 		}
 		UE_LOGFMT(LogNessUObject, Display, "Save skipped {NumUnbound} object(s) ({NumClasses} unbound property-less classes)",
 			Report.NumPropertyLessObjects, Report.PropertyLessClassObjectCounts.Num());
-	}
-
-	if (ShouldSavePartialExports())
-	{
-		return;
 	}
 
 	if (Report.StructObjectCounts.Num())

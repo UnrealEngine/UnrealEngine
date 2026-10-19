@@ -16,10 +16,6 @@ namespace UE::Ness
 {
 
 ////////////////////////////////////////////////////////////////////////////////
-bool			ShouldSavePartialExports();
-
-
-////////////////////////////////////////////////////////////////////////////////
 enum ENessMarker : uint32
 {
 	Open	= 0x524d524d,
@@ -71,7 +67,7 @@ FUObjectPacket CreateUObjectPacket(const FLinkerSave& LinkerSave)
 		}
 		FBindId Id = GUEIds.Indexer.IndexBindId(IndexType(Class));
 		check(GUE.Schemas.FindStruct(Id));
-		if (!ShouldSavePartialExports() && Cache.IsUnsupported(Id))
+		if (Cache.IsUnsupported(Id))
 		{
 			BatchSaver.Skip(Id, Export.Object);
 		}
