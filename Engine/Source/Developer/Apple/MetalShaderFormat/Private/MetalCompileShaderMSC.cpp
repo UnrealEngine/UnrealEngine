@@ -565,7 +565,6 @@ static TSet<FString> ReflectDXILResourceNames(const TArray<uint32>& DxilData)
 // OutExcludedResources carries the raw name-keyed exclusion data for that resolution step.
 static FSpecializationConstantData ProcessMSCSpecializationConstantsWithExclusions(
 	const FShaderCompilerInput& Input,
-	CrossCompiler::FShaderConductorContext& CompilerContext,
 	const CrossCompiler::FShaderConductorOptions& Options,
 	const TArray<FString>& ExtraArgs,
 	const FAnsiString& OriginalSourceData,
@@ -706,12 +705,17 @@ static FSpecializationConstantData ProcessMSCSpecializationConstantsWithExclusio
 					VariantDefs.SetDefine(FName(*Pair.Value), CurrentValues[Pair.Key]);
 				}
 
-				CompilerContext.LoadSource(PatchedSource, Input.VirtualSourceFilePath, Input.EntryPointName,
+				// LoadSource appends defines rather than replacing them, so a shared context would see every previous
+				// variant's _DEFAULT define (macro redefinition, an error under warnings-as-errors).
+				CrossCompiler::FShaderConductorContext VariantCompilerContext;
+				VariantCompilerContext.LoadSource(PatchedSource, Input.VirtualSourceFilePath, Input.EntryPointName,
 					(EShaderFrequency)Input.Target.Frequency, &VariantDefs, &ExtraArgs);
 
 				TArray<uint32> VariantDxilData;
-				if (!CompilerContext.CompileHlslToDxil(Options, VariantDxilData))
+				if (!VariantCompilerContext.CompileHlslToDxil(Options, VariantDxilData))
 				{
+					VariantCompilerContext.FlushErrors(Output.Errors);
+
 					FString ValStr;
 					for (int32 v : CurrentValues) { ValStr.Appendf(TEXT("%d,"), v); }
 					Output.AddErrorf(
@@ -1387,7 +1391,7 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 		{
 			TSet<FString> UnspecializedResourceNames = ReflectDXILResourceNames(DxilData);
 			MSCSpecConstData = ProcessMSCSpecializationConstantsWithExclusions(
-				Input, CompilerContext, Options, ExtraArgs, SourceData,
+				Input, Options, ExtraArgs, SourceData,
 				UnspecializedResourceNames, MSCSpecConstNameExclusions, Output);
 
 			if (Output.Errors.Num() > 0)
