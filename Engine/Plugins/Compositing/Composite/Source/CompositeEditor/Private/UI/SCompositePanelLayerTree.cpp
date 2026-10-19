@@ -5,6 +5,7 @@
 #include "CompositeActor.h"
 #include "CompositeEditorCommands.h"
 #include "CompositeEditorLibrary.h"
+#include "CompositeEditorUtils.h"
 #include "UI/CompositeEditorPanelWorld.h"
 #include "Editor.h"
 #include "EngineUtils.h"
@@ -48,9 +49,6 @@ namespace CompositePanelLayerTree
 	static const FName LayerTreeColumn_Name = "Name";
 	static const FName LayerTreeColumn_Type = "Type";
 	static const FName LayerTreeColumn_Operation = "Operation";
-
-	static const FLazyName MeshVisualizationParameterName(TEXT("MeshVisualization"));
-	static const FSoftObjectPath MPCCompositePath(TEXT("/Composite/Materials/MPC_Composite.MPC_Composite"));
 }
 
 /** Toolbar combo button that opens a radio menu of ECompositeMeshVisualizationMode entries. */
@@ -1302,20 +1300,6 @@ void SCompositePanelLayerTree::SetMeshVisualizationMode(ECompositeMeshVisualizat
 	UpdateMeshVisualizationMPC();
 }
 
-float SCompositePanelLayerTree::ResolveMeshVisualizationValue(ECompositeMeshVisualizationMode InMode, bool bIsPilotingCompositeCamera)
-{
-	switch (InMode)
-	{
-	case ECompositeMeshVisualizationMode::Enabled:
-		return 1.0f;
-	case ECompositeMeshVisualizationMode::EnabledWhenNotPiloting:
-		return bIsPilotingCompositeCamera ? 0.0f : 1.0f;
-	case ECompositeMeshVisualizationMode::Disabled:
-	default:
-		return 0.0f;
-	}
-}
-
 void SCompositePanelLayerTree::UpdateMeshVisualizationMPC()
 {
 	if (!GEditor)
@@ -1338,7 +1322,7 @@ void SCompositePanelLayerTree::UpdateMeshVisualizationMPC()
 	}
 
 	const ECompositeMeshVisualizationMode Mode = GetMeshVisualizationMode();
-	const float NewValue = ResolveMeshVisualizationValue(Mode, bCachedIsPilotingCamera);
+	const float NewValue = UE::CompositeEditor::Private::ResolveMeshVisualizationValue(Mode, bCachedIsPilotingCamera);
 
 	if (LastWrittenMeshVisualization.IsSet() && LastWrittenMeshVisualization.GetValue() == NewValue)
 	{
@@ -1347,7 +1331,8 @@ void SCompositePanelLayerTree::UpdateMeshVisualizationMPC()
 
 	if (!CachedVisualizationMPC.IsValid())
 	{
-		CachedVisualizationMPC = Cast<UMaterialParameterCollection>(CompositePanelLayerTree::MPCCompositePath.TryLoad());
+		CachedVisualizationMPC = Cast<UMaterialParameterCollection>(
+			FSoftObjectPath(UE::CompositeEditor::Private::CompositeMPCPath).TryLoad());
 	}
 
 	UMaterialParameterCollection* MPC = CachedVisualizationMPC.Get();
@@ -1356,7 +1341,8 @@ void SCompositePanelLayerTree::UpdateMeshVisualizationMPC()
 		return;
 	}
 
-	UKismetMaterialLibrary::SetScalarParameterValue(World, MPC, CompositePanelLayerTree::MeshVisualizationParameterName, NewValue);
+	UKismetMaterialLibrary::SetScalarParameterValue(
+		World, MPC, FName(UE::CompositeEditor::Private::MeshVisualizationParameterName), NewValue);
 
 	LastWrittenMeshVisualization = NewValue;
 }
@@ -2419,23 +2405,8 @@ void SCompositePanelLayerTree::OnLayerMoved(const FCompositeActorTreeItemPtr& In
 		return;
 	}
 	
-	FScopedTransaction MoveLayerTransaction(LOCTEXT("MoveLayerTransaction", "Move Layer"));
-	CompositeActor->Modify();
+	UCompositeEditorLibrary::MoveLayer(CompositeActor.Get(), CompositeLayer, InDestIndex);
 
-	FProperty* CompositeLayersProperty = FindFProperty<FProperty>(ACompositeActor::StaticClass(), GET_MEMBER_NAME_CHECKED(ACompositeActor, CompositeLayers));
-	CompositeActor->PreEditChange(CompositeLayersProperty);
-	
-	CompositeActor->CompositeLayers.RemoveAt(InTreeItem->LayerIndex);
-	CompositeActor->CompositeLayers.Insert(CompositeLayer, InDestIndex);
-
-	FEditPropertyChain EditChain;
-	EditChain.AddTail(CompositeLayersProperty);
-	EditChain.SetActivePropertyNode(CompositeLayersProperty);
-
-	FPropertyChangedEvent ChangeEvent(CompositeLayersProperty, EPropertyChangeType::ArrayMove);
-	FPropertyChangedChainEvent ChainEvent(EditChain, ChangeEvent);
-	CompositeActor->PostEditChangeChainProperty(ChainEvent);
-	
 	RefreshCompositeActorLayers(CompositeActor.Get());
 }
 
@@ -2834,41 +2805,16 @@ void SCompositePanelLayerTree::DeleteSelectedItems()
 	
 	if (LayersToDelete.Num())
 	{
+		FProperty* CompositeLayersProperty = FindFProperty<FProperty>(ACompositeActor::StaticClass(), GET_MEMBER_NAME_CHECKED(ACompositeActor, CompositeLayers));
+		check(CompositeLayersProperty);
+
 		for (TPair<ACompositeActor*, TArray<int32>>& CompositeActorLayerList : LayersToDelete)
 		{
 			ACompositeActor* CompositeActor = CompositeActorLayerList.Key;
-			CompositeActor->Modify();
-			
-			// Delete the layers in reverse order so that indices don't get messed up as we delete
-			TArray<int32>& LayerIndices = CompositeActorLayerList.Value;
-			LayerIndices.Sort();
 
-			FProperty* CompositeLayersProperty = FindFProperty<FProperty>(ACompositeActor::StaticClass(), GET_MEMBER_NAME_CHECKED(ACompositeActor, CompositeLayers));
-			CompositeActor->PreEditChange(CompositeLayersProperty);
-			
-			for (int32 Index = LayerIndices.Num() - 1; Index >= 0; --Index)
-			{
-				const int32 LayerIndex = LayerIndices[Index];
-
-				// Here we replicate details panels instanced property array removal code.
-				// The removed instanced layer objects must be moved to the transient package.
-				TObjectPtr<UCompositeLayerBase>& LayerToRemove = CompositeActor->CompositeLayers[LayerIndex];
-				if (IsValid(LayerToRemove))
-				{
-					LayerToRemove->Modify();
-					LayerToRemove->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
-				}
-
-				CompositeActor->CompositeLayers.RemoveAt(LayerIndex);
-			}
-
-			FEditPropertyChain EditChain;
-			EditChain.AddTail(CompositeLayersProperty);
-			EditChain.SetActivePropertyNode(CompositeLayersProperty);
-
-			FPropertyChangedEvent ChangeEvent(CompositeLayersProperty, EPropertyChangeType::ArrayRemove);
-			FPropertyChangedChainEvent ChainEvent(EditChain, ChangeEvent);
-			CompositeActor->PostEditChangeChainProperty(ChainEvent);
+			// Remove by index rather than through UCompositeEditorLibrary::RemoveLayers so empty layer slots can be deleted too
+			UE::CompositeEditor::Private::RemoveLayersAtIndices(
+				*CompositeActor, CompositeLayersProperty, CompositeActor->CompositeLayers, MoveTemp(CompositeActorLayerList.Value));
 			
 			int32 TreeItemIndex = CompositeActorTreeItems.IndexOfByPredicate([CompositeActor](const FCompositeActorTreeItemPtr& InTreeItem)
 			{

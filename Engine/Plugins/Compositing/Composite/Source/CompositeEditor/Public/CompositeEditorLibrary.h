@@ -154,6 +154,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Composite|Editor")
 	static COMPOSITEEDITOR_API bool RemoveLayer(ACompositeActor* CompositeActor, UCompositeLayerBase* Layer);
 
+	/** Remove several layers from one actor as a single edit. Layers not owned by the actor are skipped. Returns the number removed. */
+	UFUNCTION(BlueprintCallable, Category = "Composite|Editor")
+	static COMPOSITEEDITOR_API int32 RemoveLayers(ACompositeActor* CompositeActor, const TArray<UCompositeLayerBase*>& Layers);
+
 	/** Add a compatible instanced pass to a layer pass group. An index of -1 appends it. */
 	UFUNCTION(BlueprintCallable, Category = "Composite|Editor")
 	static COMPOSITEEDITOR_API UCompositePassBase* AddPass(

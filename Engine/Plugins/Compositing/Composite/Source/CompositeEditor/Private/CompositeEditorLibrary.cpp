@@ -266,7 +266,7 @@ bool UCompositeEditorLibrary::SetMeshVisualizationMode(ECompositeMeshVisualizati
 
 	UWorld* World = CompositeEditorPanelWorld::ResolvePanelWorld();
 	UMaterialParameterCollection* MPC = LoadObject<UMaterialParameterCollection>(
-		nullptr, TEXT("/Composite/Materials/MPC_Composite.MPC_Composite"));
+		nullptr, UE::CompositeEditor::Private::CompositeMPCPath);
 	if (!World || !MPC)
 	{
 		return false;
@@ -289,13 +289,12 @@ bool UCompositeEditorLibrary::SetMeshVisualizationMode(ECompositeMeshVisualizati
 		}
 	}
 
-	const bool bShowGrid = Mode == ECompositeMeshVisualizationMode::Enabled
-		|| (Mode == ECompositeMeshVisualizationMode::EnabledWhenNotPiloting && !bIsPilotingCompositeCamera);
-	const float Value = bShowGrid ? 1.0f : 0.0f;
+	const float Value = UE::CompositeEditor::Private::ResolveMeshVisualizationValue(Mode, bIsPilotingCompositeCamera);
 	UCompositeEditorPanelSettings* Settings = GetMutableDefault<UCompositeEditorPanelSettings>();
 	Settings->MeshVisualizationMode = Mode;
 	Settings->SaveConfig();
-	UKismetMaterialLibrary::SetScalarParameterValue(World, MPC, FName(TEXT("MeshVisualization")), Value);
+	UKismetMaterialLibrary::SetScalarParameterValue(
+		World, MPC, FName(UE::CompositeEditor::Private::MeshVisualizationParameterName), Value);
 	return true;
 }
 
@@ -581,23 +580,39 @@ bool UCompositeEditorLibrary::RemoveLayer(ACompositeActor* CompositeActor, UComp
 		return false;
 	}
 
-	const int32 LayerIndex = CompositeActor->CompositeLayers.IndexOfByKey(Layer);
-	if (LayerIndex == INDEX_NONE)
+	return RemoveLayers(CompositeActor, { Layer }) == 1;
+}
+
+int32 UCompositeEditorLibrary::RemoveLayers(ACompositeActor* CompositeActor, const TArray<UCompositeLayerBase*>& Layers)
+{
+	if (!IsValid(CompositeActor))
 	{
-		return false;
+		return 0;
 	}
 
-	FScopedTransaction Transaction(LOCTEXT("RemoveLayer", "Remove Layer"));
-	CompositeActor->Modify();
-	Layer->Modify();
+	TArray<int32> LayerIndices;
+	for (UCompositeLayerBase* Layer : Layers)
+	{
+		const int32 LayerIndex = IsValid(Layer) ? CompositeActor->CompositeLayers.IndexOfByKey(Layer) : INDEX_NONE;
+		if (LayerIndex != INDEX_NONE)
+		{
+			LayerIndices.AddUnique(LayerIndex);
+		}
+	}
+
+	if (LayerIndices.IsEmpty())
+	{
+		return 0;
+	}
+
+	FScopedTransaction Transaction(LayerIndices.Num() == 1
+		? LOCTEXT("RemoveLayer", "Remove Layer")
+		: LOCTEXT("RemoveLayers", "Remove Layers"));
 	FProperty* CompositeLayersProperty = FindFProperty<FProperty>(
 		ACompositeActor::StaticClass(), GET_MEMBER_NAME_CHECKED(ACompositeActor, CompositeLayers));
 	check(CompositeLayersProperty);
-	CompositeActor->PreEditChange(CompositeLayersProperty);
-	Layer->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
-	CompositeActor->CompositeLayers.RemoveAt(LayerIndex);
-	UE::CompositeEditor::Private::NotifyCompositeLayersChanged(*CompositeActor, CompositeLayersProperty, EPropertyChangeType::ArrayRemove);
-	return true;
+	return UE::CompositeEditor::Private::RemoveLayersAtIndices(
+		*CompositeActor, CompositeLayersProperty, CompositeActor->CompositeLayers, MoveTemp(LayerIndices));
 }
 
 UCompositePassBase* UCompositeEditorLibrary::AddPass(
@@ -627,15 +642,8 @@ UCompositePassBase* UCompositeEditorLibrary::AddPass(
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("AddPass", "Add Pass"));
-	const int32 AddedIndex = Owner->AddPass(PassClass, GroupIndex, NewIndex);
-	UCompositePassBase* NewPass = Owner->GetPass(GroupIndex, AddedIndex);
-	if (NewPass)
-	{
-		NewPass->SetDisplayName(
-			UCompositePassBase::MakeUniqueDisplayName(NewPass->GetDisplayName(), MakeArrayView(Passes), NewPass));
-		Composite::Analytics::RecordPassAdded(*NewPass);
-	}
-	return NewPass;
+	const int32 AddedIndex = UE::CompositeEditor::Private::AddUniquelyNamedPass(*Owner, PassClass, GroupIndex, NewIndex);
+	return Owner->GetPass(GroupIndex, AddedIndex);
 }
 
 UCompositePassBase* UCompositeEditorLibrary::DuplicatePass(

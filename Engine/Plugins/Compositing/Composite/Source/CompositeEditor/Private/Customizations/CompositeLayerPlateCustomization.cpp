@@ -226,11 +226,7 @@ void FCompositeLayerPlateCustomization::OnHiddenColumnsListChanged()
 		return;
 	}
 
-	if (UCompositeEditorPanelSettings* Settings = GetMutableDefault<UCompositeEditorPanelSettings>())
-	{
-		Settings->CompositeMeshTableHiddenColumns = PinnedCompositeMeshPicker->GetHiddenColumnsList();
-		Settings->SaveConfig();
-	}
+	UCompositeEditorLibrary::SetCompositeMeshHiddenColumns(PinnedCompositeMeshPicker->GetHiddenColumnsList());
 }
 
 TSharedRef<SWidget> FCompositeLayerPlateCustomization::GetCompositeMeshColumnWidget(const TSoftObjectPtr<AActor>& InActor, const FName& InColumnName)
@@ -396,11 +392,7 @@ void FCompositeLayerPlateCustomization::OnExtendCompositeMeshAddMenu(FMenuBuilde
 
 void FCompositeLayerPlateCustomization::SetAutoApplyMaterial(bool bInAutoApplyMaterial)
 {
-	if (UCompositeEditorPanelSettings* Settings = GetMutableDefault<UCompositeEditorPanelSettings>())
-	{
-		Settings->bAutoApplyCompositeMeshMaterial = bInAutoApplyMaterial;
-		Settings->SaveConfig();
-	}
+	UCompositeEditorLibrary::SetAutoApplyCompositeMeshMaterial(bInAutoApplyMaterial);
 }
 
 bool FCompositeLayerPlateCustomization::IsAutoApplyMaterialChecked(bool bInAutoApplyMaterial) const
@@ -529,11 +521,7 @@ void FCompositeLayerPlateCustomization::CreateMaterialSubMenu(FMenuBuilder& InMe
 
 void FCompositeLayerPlateCustomization::SetAutoAppliedMaterialType(ECompositeMeshAppliedMaterialType InMaterialType)
 {
-	if (UCompositeEditorPanelSettings* Settings = GetMutableDefault<UCompositeEditorPanelSettings>())
-	{
-		Settings->CompositeMeshMaterialType = InMaterialType;
-		Settings->SaveConfig();
-	}
+	UCompositeEditorLibrary::SetCompositeMeshMaterialType(InMaterialType);
 }
 
 bool FCompositeLayerPlateCustomization::IsAutoAppliedMaterialTypeChecked(ECompositeMeshAppliedMaterialType InMaterialType) const
