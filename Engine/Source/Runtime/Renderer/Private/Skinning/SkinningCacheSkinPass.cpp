@@ -8,6 +8,7 @@
 #include "RenderGraphUtils.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "SceneUniformBuffer.h"
+#include "SkeletalRenderPublic.h"
 #include "ShaderCompilerCore.h"
 #include "ShaderParameterStruct.h"
 
@@ -35,6 +36,7 @@ public:
 		SHADER_PARAMETER(uint32, WeightIndexSize)
 		SHADER_PARAMETER(uint32, WeightSize)
 		SHADER_PARAMETER(uint32, bVariableInfluences)
+		SHADER_PARAMETER(uint32, bHasHighPrecisionTangents)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -59,31 +61,33 @@ BEGIN_SHADER_PARAMETER_STRUCT(FSkinningCacheSkinPassParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, OutVertices)
 END_SHADER_PARAMETER_STRUCT()
 
-bool UE::SkinningCache::FLODSource::Init(FRHICommandListBase& RHICmdList, const FSkeletalMeshLODRenderData& LODData)
+bool UE::SkinningCache::FLODSource::Init(FRHICommandListBase& RHICmdList, const FSkeletalMeshLODRenderData& LODData, const FSkinWeightVertexBufferInfo& SkinWeights)
 {
-	const FSkinWeightDataVertexBuffer* WeightData = LODData.SkinWeightVertexBuffer.GetDataVertexBuffer();
+	FRHIShaderResourceView* WeightView = SkinWeights.InputWeightStreamSRV.GetReference();
+	FRHIBuffer* WeightBuffer = WeightView ? WeightView->GetBuffer() : nullptr;
 	FRHIShaderResourceView* SourcePositions = LODData.StaticVertexBuffers.PositionVertexBuffer.GetSRV();
 	FRHIShaderResourceView* SourceTangents = LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetTangentsSRV();
-	const bool bVariable = LODData.SkinWeightVertexBuffer.GetVariableBonesPerVertex();
-	FRHIShaderResourceView* Lookup = bVariable ? LODData.SkinWeightVertexBuffer.GetLookupVertexBuffer()->GetSRV() : nullptr;
+	const bool bVariable = (SkinWeights.BoneInfluenceType == GPUSkinBoneInfluenceType::UnlimitedBoneInfluence);
+	FRHIShaderResourceView* Lookup = bVariable ? SkinWeights.InputWeightLookupStreamSRV.GetReference() : nullptr;
 
-	if (!WeightData || !WeightData->VertexBufferRHI || !SourcePositions || !SourceTangents || (bVariable && !Lookup))
+	if (!WeightBuffer || !SourcePositions || !SourceTangents || (bVariable && !Lookup))
 	{
 		return false;
 	}
 
-	LODRenderData = &LODData;
 	Positions = SourcePositions;
 	Tangents = SourceTangents;
 	NumVertices = LODData.GetNumVertices();
+	bHasHighPrecisionTangents = LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseHighPrecisionTangentBasis();
+	NumPoseBytes = UE::HLSL::GetSkinningCacheNumPoseBytes(NumVertices, bHasHighPrecisionTangents);
 	bVariableInfluences = bVariable;
-	WeightStride = LODData.SkinWeightVertexBuffer.GetConstantInfluencesVertexStride();
-	MaxInfluences = LODData.SkinWeightVertexBuffer.GetMaxBoneInfluences();
-	WeightIndexSize = LODData.SkinWeightVertexBuffer.GetBoneIndexByteSize();
-	WeightSize = LODData.SkinWeightVertexBuffer.GetBoneWeightByteSize();
+	WeightStride = SkinWeights.InputWeightStride;
+	MaxInfluences = SkinWeights.MaxBoneInfluences;
+	WeightIndexSize = SkinWeights.InputWeightIndexSize & 0xFF;
+	WeightSize = SkinWeights.InputWeightIndexSize >> 8;
 
 	// A byte view lets one shader path decode both constant and variable influence layouts.
-	Weights = RHICmdList.CreateShaderResourceView(WeightData->VertexBufferRHI, FRHIViewDesc::CreateBufferSRV().SetType(FRHIViewDesc::EBufferType::Typed).SetFormat(PF_R8_UINT));
+	Weights = RHICmdList.CreateShaderResourceView(WeightBuffer, FRHIViewDesc::CreateBufferSRV().SetType(FRHIViewDesc::EBufferType::Typed).SetFormat(PF_R8_UINT));
 	WeightLookup = Lookup ? Lookup : Weights.GetReference();
 	return true;
 }
@@ -145,7 +149,8 @@ void UE::SkinningCache::AddSkinPass(
 			Parameters.SourceTangents = Source.Tangents;
 			Parameters.Weights = Source.Weights;
 			Parameters.WeightLookup = Source.WeightLookup;
-			Parameters.NumPoseBytes = UE::HLSL::GetSkinningCacheNumPoseBytes(Source.NumVertices);
+			Parameters.NumPoseBytes = Source.NumPoseBytes;
+			Parameters.bHasHighPrecisionTangents = Source.bHasHighPrecisionTangents ? 1 : 0;
 			Parameters.NumVertices = Source.NumVertices;
 			Parameters.WeightStride = Source.WeightStride;
 			Parameters.MaxInfluences = Source.MaxInfluences;

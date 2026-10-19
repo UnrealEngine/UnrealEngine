@@ -18,6 +18,7 @@
 #include "Animation/MeshDeformerGeometry.h"
 #include "NaniteSceneProxy.h"
 #include "InstancedSkeletalMeshObject.h"
+#include "SkinningCacheVertexFactory.h"
 
 class FPrimitiveDrawInterface;
 class UMorphTarget;
@@ -171,6 +172,7 @@ private:
 		TArray<TUniquePtr<FGPUBaseSkinVertexFactory>> VertexFactories;
 		TUniquePtr<FGPUSkinPassthroughVertexFactory> PassthroughVertexFactory;
 		TUniquePtr<FUnifiedBoneBuffer> UnifiedBoneBuffer;
+		TUniquePtr<FSkinningCacheVertexFactory> SkinningCacheVertexFactory;
 
 		FSkinWeightVertexBuffer* MeshObjectWeightBuffer = nullptr;
 		FSkinWeightVertexBufferInfo MeshObjectWeightBuffer_RenderThread;
@@ -182,7 +184,8 @@ private:
 		{
 		}
 
-		void InitResources(const FSkelMeshComponentLODInfo* LODInfo, ERHIFeatureLevel::Type FeatureLevel);
+		void InitResources(const FSkelMeshComponentLODInfo* LODInfo, ERHIFeatureLevel::Type FeatureLevel, bool bSkinningCacheForRayTracing);
+		const FVertexFactory* GetRayTracingVertexFactory() const;
 		void ReleaseResources();
 		void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize);
 		void UpdateSkinWeights(const FSkelMeshComponentLODInfo* LODInfo);

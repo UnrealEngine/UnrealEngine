@@ -515,7 +515,7 @@ public:
 private:
 	friend class FSkeletalMeshDeformerHelpers;
 
-	bool IsSkinningCacheActive(ESkinVertexFactoryMode VFMode) const;
+	bool IsSkinningCacheActive(ESkinVertexFactoryMode VFMode, int32 LODIndex) const;
 
 	friend class FSkeletalMeshObjectNanite;
 	static void CreateVertexFactory(

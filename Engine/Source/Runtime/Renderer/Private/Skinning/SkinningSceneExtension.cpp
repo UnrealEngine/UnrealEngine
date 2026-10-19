@@ -20,7 +20,6 @@
 #include "UnifiedBuffer.h"
 #include "Animation/Skeleton.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
-#include "SkinningDefinitions.h"
 #include "SkinningSceneExtensionProxy.h"
 #include "InstanceDataSceneProxy.h"
 #include "GPUSceneWriter.h"
@@ -113,6 +112,16 @@ static FAutoConsoleVariableRef CVarSkinningBuffersDefragLowWatermark(
 	TEXT("Ratio of used to allocated memory at which to decide to defrag the skinning buffers."),
 	ECVF_RenderThreadSafe
 );
+
+#if !UE_BUILD_SHIPPING
+static bool GSkinningBuffersDebugForceTransformOverflow = false;
+static FAutoConsoleVariableRef CVarSkinningBuffersDebugForceTransformOverflow(
+	TEXT("r.Skinning.Buffers.Debug.ForceTransformOverflow"),
+	GSkinningBuffersDebugForceTransformOverflow,
+	TEXT("Treats every transform allocation made from now on as overflowed (reference pose fallback)."),
+	ECVF_RenderThreadSafe
+);
+#endif
 
 static bool GSkinningTransformProviders = true;
 static FAutoConsoleVariableRef CVarSkinningTransformProviders(
@@ -481,6 +490,12 @@ void FSkinningSceneExtension::PerformSkinning(
 
 	ON_SCOPE_EXIT
 	{
+		// The skinning cache's plan only reads the active slots the providers wrote.
+		if (Phase == ESkinningProviderPhase::SceneUpdate)
+		{
+			SkinningCacheScheduler->LaunchPlan(GraphBuilder);
+		}
+
 		// Vertex factories are updated prior to rendering regardless of whether the skinning is actually executed. They could
 		// technically be part of the updater but a command list task is expensive, so it's batched together with other skinning work.
 		if (!VertexFactoryUpdateList.IsEmpty() || bVertexFactoryFullUpload)
@@ -1453,7 +1468,10 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 					HeaderData->UpdateCounter = SceneData->UpdateCounter;
 
 					const FSkeletalMeshObject* MeshObject = UpdateEvent.MeshObject;
-					if (MeshObject->SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::Raster))
+					const bool bIsCachedSingleMesh = !HeaderData->bIsInstanced
+						&& MeshObject->SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::Raster | ESkinningCacheEligibility::RayTracing);
+
+					if (bIsCachedSingleMesh)
 					{
 						SkinningCacheMeshObjectUpdates.Add(
 						{
@@ -1715,8 +1733,13 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 		if (Data.ObjectSpaceBufferOffset != INDEX_NONE && Data.ObjectSpaceBufferOffset > SKINNING_BUFFER_OBJECT_SPACE_OFFSET_MAX) { Overflowed |= ESkinningBufferOverflow::ObjectSpace; }
 		if (Data.HierarchyBufferOffset   != INDEX_NONE && Data.HierarchyBufferOffset   > SKINNING_BUFFER_HIERARCHY_OFFSET_MAX)   { Overflowed |= ESkinningBufferOverflow::Hierarchy; }
 		if (Data.TransformBufferOffset   != INDEX_NONE && Data.TransformBufferOffset   > SKINNING_BUFFER_TRANSFORM_OFFSET_MAX)   { Overflowed |= ESkinningBufferOverflow::Transform; }
+#if !UE_BUILD_SHIPPING
+		const bool bIsOverflowForced = GSkinningBuffersDebugForceTransformOverflow && Data.TransformBufferOffset != INDEX_NONE;
+#else
+		const bool bIsOverflowForced = false;
+#endif
 
-		if (Overflowed != ESkinningBufferOverflow::None)
+		if (Overflowed != ESkinningBufferOverflow::None || bIsOverflowForced)
 		{
 			// Log a buffer only on its first overflow (this pass or last) to avoid per-primitive spam.
 			const ESkinningBufferOverflow NewlyOverflowed = Overflowed & ~(SceneData->OverflowedBuffers | SceneData->PreviousOverflowedBuffers);
@@ -2344,7 +2367,7 @@ UE::SkinningCache::FPrimitiveDesc FSkinningSceneExtension::MakePrimitiveDesc(con
 	UE::SkinningCache::FPrimitiveDesc Desc;
 	Desc.MeshObject = Data.MeshObject;
 
-	if (!Data.MeshObject || Data.bIsNanite)
+	if (!Data.MeshObject)
 	{
 		return Desc;
 	}
@@ -2365,13 +2388,15 @@ UE::SkinningCache::FPrimitiveDesc FSkinningSceneExtension::MakePrimitiveDesc(con
 	// Single meshes the mesh object chose for the cache: one slot, skinned when the skeletal mesh updater reports a new pose.
 	if (!Data.bIsInstanced)
 	{
-		if (PrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::Raster))
-		{
-			const bool bUsesRayTracing = bCanRayTraceCache && PrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::RayTracing);
+		const bool bUsesRaster = PrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::Raster);
+		const bool bUsesRayTracing = bCanRayTraceCache && PrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::RayTracing);
 
+		if (bUsesRaster || bUsesRayTracing)
+		{
 			Desc.NumSlots = 1;
-			Desc.Use = EUse::Raster | (bUsesRayTracing ? EUse::RayTracing : EUse::None);
+			Desc.Use = (bUsesRaster ? EUse::Raster : EUse::None) | (bUsesRayTracing ? EUse::RayTracing : EUse::None);
 			Desc.MeshKind = EMeshKind::Single;
+			Desc.RasterLODMask = PrivateData.RasterLODMask;
 			Desc.PreviousMeshObject = PrivateData.PreviousMeshObject;
 		}
 
@@ -2546,12 +2571,6 @@ void FSkinningSceneExtension::FUpdater::PerformSkinningSceneUpdate(FRDGBuilder& 
 		return;
 	}
 
-	// The skinning cache's plan follows this update's transform providers, which write its active slots (on every path below).
-	ON_SCOPE_EXIT
-	{
-		SceneData->SkinningCacheScheduler->LaunchPlan(GraphBuilder);
-	};
-
 	const FGameTime ResolvedTime = SceneData->SkinningTimeTracker.ResolveCurrentTime(CurrentTime);
 
 	FSkinningSceneParameters Parameters;
@@ -2592,6 +2611,26 @@ void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& G
 	SceneUniformBuffer.Set(SceneUB::Skinning, Parameters);
 	Scheduler.Dispatch(GraphBuilder, SceneUniformBuffer.GetBuffer(GraphBuilder));
 
+#if !UE_BUILD_SHIPPING
+	Scheduler.GetCache().ReadBackPoses(GraphBuilder, SceneData->Buffers->TransformDataBuffer.GetPooledBuffer(), [Extension = SceneData](const FSkeletalMeshObject* MeshObject)
+	{
+		FSkinningCache::FPoseReadbackSource Source;
+		FHeaderData* HeaderData = nullptr;
+		int32 PrimitiveIndex = INDEX_NONE;
+		if (!Extension->GetHeaderFromMeshObject(MeshObject, HeaderData, PrimitiveIndex))
+		{
+			return Source;
+		}
+
+		Source.PrimitiveIndex = PrimitiveIndex;
+		Source.TransformBufferOffset = HeaderData->TransformBufferOffset;
+		Source.MaxTransformCount = HeaderData->MaxTransformCount;
+		Source.CurrentTransformSlot = HeaderData->CurrentTransformSlot;
+		Source.bIsReferencePose = HeaderData->bIsRefPose || HeaderData->bRefPoseFallback;
+		return Source;
+	});
+#endif
+
 	if (FRDGBufferRef VertexBuffer = Scheduler.GetCache().RegisterVertexBuffer(GraphBuilder))
 	{
 		Parameters.SkinningCacheVertexBuffer = GraphBuilder.CreateSRV(VertexBuffer);
@@ -2602,17 +2641,20 @@ void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& G
 void FSkinningSceneExtension::ValidateDrawsFromCache() const
 {
 #if !UE_BUILD_SHIPPING
-	// Validation: draws reading the cache need this frame's entries (pending registrations and inline decisions have none).
 	if (UE::SkinningInstanceLOD::IsValidationEnabled())
 	{
+		const FSkinningCache& Cache = SkinningCacheScheduler->GetCache();
 		int32 NumBindPose = 0;
 		for (const FHeaderData& Data : HeaderDatas)
 		{
 			const bool bIsRasterCacheEligible = !Data.bIsNanite && Data.MeshObject && (Data.bIsInstanced || Data.MeshObject->SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::Raster));
-			if (bIsRasterCacheEligible && Data.MeshObject->SkinningSceneExtensionPrivateData.bUseRasterSkinningCache)
+			if (!bIsRasterCacheEligible || !Data.MeshObject->SkinningSceneExtensionPrivateData.bUseRasterSkinningCache)
 			{
-				NumBindPose += SkinningCacheScheduler->GetCache().HasRasterEntriesForDraws(Data.PrimitiveSceneInfo->GetSceneDataId().Index) ? 0 : 1;
+				continue;
 			}
+
+			const int32 PrimitiveIndex = Data.PrimitiveSceneInfo->GetSceneDataId().Index;
+			NumBindPose += Cache.HasRasterEntriesForDraws(PrimitiveIndex) ? 0 : 1;
 		}
 
 		CSV_CUSTOM_STAT(SkinningRasterCache, BindPosePrimitives, NumBindPose, ECsvCustomStatOp::Set);
@@ -2623,6 +2665,21 @@ void FSkinningSceneExtension::ValidateDrawsFromCache() const
 	}
 #endif
 }
+
+#if !UE_BUILD_SHIPPING
+void FSkinningSceneExtension::RequestPoseReadback(const FSkeletalMeshObject* MeshObject, uint32 InstanceIndex, bool bRayTracing, TFunction<void(UE::SkinningCache::FPoseReadback&&)>&& OnReadback)
+{
+	check(IsInRenderingThread());
+
+	if (!SkinningCacheScheduler)
+	{
+		OnReadback({});
+		return;
+	}
+
+	SkinningCacheScheduler->GetCache().RequestPoseReadback(MeshObject, InstanceIndex, bRayTracing, MoveTemp(OnReadback));
+}
+#endif
 
 void FSkinningSceneExtension::GetSkinnedPrimitives(TArray<FPrimitiveSceneInfo*>& OutPrimitives) const
 {

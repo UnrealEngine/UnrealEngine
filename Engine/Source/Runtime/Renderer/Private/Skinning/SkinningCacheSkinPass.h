@@ -10,6 +10,7 @@
 class FRDGBuilder;
 class FSceneUniformParameters;
 class FSkeletalMeshLODRenderData;
+struct FSkinWeightVertexBufferInfo;
 
 namespace UE::SkinningCache
 {
@@ -17,20 +18,21 @@ namespace UE::SkinningCache
 
 	struct FLODSource
 	{
-		const FSkeletalMeshLODRenderData* LODRenderData = nullptr;
 		FShaderResourceViewRHIRef Positions;
 		FShaderResourceViewRHIRef Tangents;
 		FShaderResourceViewRHIRef Weights;
 		FShaderResourceViewRHIRef WeightLookup;
 		uint32 NumVertices = 0;
+		uint32 NumPoseBytes = 0;
 		uint32 WeightStride = 0;
 		uint32 MaxInfluences = 0;
 		uint32 WeightIndexSize = 0;
 		uint32 WeightSize = 0;
 		bool bVariableInfluences = false;
+		bool bHasHighPrecisionTangents = false;
 
 		/** False while the LOD's buffers are not initialized. */
-		bool Init(FRHICommandListBase& RHICmdList, const FSkeletalMeshLODRenderData& LODData);
+		bool Init(FRHICommandListBase& RHICmdList, const FSkeletalMeshLODRenderData& LODData, const FSkinWeightVertexBufferInfo& SkinWeights);
 	};
 
 	struct FSlotWriteDispatch

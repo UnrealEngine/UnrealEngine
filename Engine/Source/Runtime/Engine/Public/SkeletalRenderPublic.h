@@ -568,15 +568,22 @@ public:
 			return EnumHasAnyFlags(SkinningCacheEligibility, Use);
 		}
 
+		bool IsRasterCacheLOD(int32 LODIndex) const
+		{
+			return (RasterLODMask & (1u << LODIndex)) != 0;
+		}
+
 	private:
 		friend class FSkinningSceneExtension;
 		friend class FInstancedSkeletalMeshObject;
 		friend class FSkeletalMeshObjectGPUSkin;
+		friend class FSkeletalMeshObjectNanite;
 
 		const FSkeletalMeshObject* PreviousMeshObject = nullptr;
 		int32 CachedPrimitiveIndex = INDEX_NONE;
 		bool bUseRasterSkinningCache = false;
 		ESkinningCacheEligibility SkinningCacheEligibility = ESkinningCacheEligibility::None;
+		uint16 RasterLODMask = 0;
 
 	} SkinningSceneExtensionPrivateData;
 

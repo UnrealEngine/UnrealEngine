@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Containers/BitArray.h"
 #include "ConvexVolume.h"
+#include "SceneRenderingAllocator.h"
 #include "SkinningCacheDefinitions.h"
 #include "Skinning/SkinningCacheStorage.h"
 
@@ -81,7 +82,6 @@ namespace UE::SkinningCache
 	template <typename AllocatorType>
 	void EnumerateSetBits(const TBitArray<AllocatorType>&& Bits) = delete;
 
-	/** Inclusive range of LOD indices (lower index = more detail). */
 	struct FLODRange
 	{
 		int8 Min = 0;
@@ -99,10 +99,8 @@ namespace UE::SkinningCache
 		uint32 Slot = 0;
 	};
 
-	/** What a removed primitive and a new registration must share for the registration to take the removed primitive's entries over. */
 	struct FHandOffKey
 	{
-		/** For a registration: the mesh object it replaces. */
 		const void* MeshObject = nullptr;
 		const void* RenderData = nullptr;
 		uint32 NumSlots = 0;
@@ -114,12 +112,10 @@ namespace UE::SkinningCache
 	/** The registration replaces the removed primitive's mesh object, with the same render data, slot count and cache use. */
 	bool CanHandOff(const FHandOffKey& Removed, const FHandOffKey& Registered);
 
-	/** Whether a slot's BLAS can be ray traced, and its build progress. */
 	enum class EBLASState : uint8
 	{
 		None,
 		Unbuilt,
-		/** Selected for this frame's initial builds (never skipped): ray traced from this frame. */
 		Pending,
 		Built,
 	};
@@ -145,15 +141,15 @@ namespace UE::SkinningCache::Layout
 
 	static_assert(FStorage::Alignment == SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES, "Instance states and vertex factory flags count entries and poses in SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES units.");
 
-	inline uint32 GetNumPoseBytes(uint32 NumVertices)
+	inline uint32 GetNumPoseViewVertices(uint32 NumPoseBytes)
 	{
-		return uint32(UE::HLSL::GetSkinningCacheNumPoseBytes(NumVertices));
+		return FMath::DivideAndRoundUp(NumPoseBytes, uint32(SKINNING_CACHE_NUM_POSITION_BYTES));
 	}
 
 	/** Raster entries hold two poses back to back: the current one and the previous one, alternating. */
-	inline uint32 GetNumRasterEntryBytes(uint32 NumVertices)
+	inline uint32 GetNumRasterEntryBytes(uint32 NumPoseBytes)
 	{
-		return 2 * GetNumPoseBytes(NumVertices);
+		return 2 * NumPoseBytes;
 	}
 
 	/** Byte offset of the entry's current pose (entries holding one pose keep current half 0). */
@@ -321,12 +317,11 @@ namespace UE::SkinningCache::LODSelection
 /** Admission under the raster and ray tracing budgets, and the initial BLAS builds of a frame. */
 namespace UE::SkinningCache::Budget
 {
-	struct FBuildSelectionInput
+	struct FBuildCandidate
 	{
-		const TBitArray<>* UnbuiltSlots = nullptr;
-		TConstArrayView<float> SlotPriorities;
-		uint32 NumTrianglesPerSlot = 0;
-		/** Builds ignore the triangle cap. */
+		FSlotRef Ref;
+		float Priority = 0.0f;
+		uint32 NumTriangles = 0;
 		bool bIsUncapped = false;
 	};
 
@@ -339,7 +334,7 @@ namespace UE::SkinningCache::Budget
 	};
 
 	/** At least one slot while any is waiting, whatever TriangleCap (0 = unlimited). */
-	void SelectRayTracingInitialBuilds(TConstArrayView<FBuildSelectionInput> Inputs, uint64 TriangleCap, TArray<FSlotRef>& OutSlots);
+	void SelectRayTracingInitialBuilds(TArrayView<FBuildCandidate> Candidates, uint64 TriangleCap, TArray<FSlotRef>& OutSlots);
 
 	struct FRasterEntryCandidate
 	{
@@ -361,19 +356,21 @@ namespace UE::SkinningCache::Budget
 /** Slot write dispatches: slot writes of every primitive that read the same source with the same pose count share one dispatch. */
 namespace UE::SkinningCache::Dispatch
 {
-	/** Slot writes of one LOD table (grouping input) or of one dispatch (grouping output): SourceIndex identifies the source, SourceKey its buffers. */
 	struct FSlotWriteRange
 	{
-		const void* SourceKey = nullptr;
-		int32 SourceIndex = INDEX_NONE;
+		int32 SourceHandle = INDEX_NONE;
 		uint32 FirstSlotWrite = 0;
 		uint32 NumSlotWrites = 0;
 		bool bHasPreviousPositions = false;
 	};
 
 	/**
-	 * Reorders SlotWrites (SlotWriteWords uints each) so the ranges of one source key and pose count are contiguous, and returns one group per
-	 * source key and pose count, in order of first appearance.
+	 * Reorders SlotWrites (SlotWriteWords uints each) so the ranges of one source handle and pose count are contiguous, and returns one group
+	 * per source handle and pose count, in order of first appearance.
 	 */
-	void GroupSlotWriteRanges(TConstArrayView<FSlotWriteRange> Ranges, TArray<uint32>& SlotWrites, uint32 SlotWriteWords, TArray<FSlotWriteRange>& OutGroups);
+	void GroupSlotWriteRanges(
+		TConstArrayView<FSlotWriteRange> Ranges,
+		TArray<uint32>& SlotWrites,
+		uint32 SlotWriteWords,
+		TArray<FSlotWriteRange, SceneRenderingAllocator>& OutGroups);
 }

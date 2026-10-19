@@ -128,6 +128,9 @@ public:
 	virtual void UnregisterUniqueAnimationCountOverride(const FSkinningAssetBatchKey& Key) override;
 	virtual uint32 GetUniqueAnimationCount(const FSkinningAssetBatchKey& Key) const override;
 	virtual FSkinningRayTracingView GetRayTracingView(const FSkeletalMeshObject* MeshObject) const override;
+#if !UE_BUILD_SHIPPING
+	virtual void RequestPoseReadback(const FSkeletalMeshObject* MeshObject, uint32 InstanceIndex, bool bRayTracing, TFunction<void(UE::SkinningCache::FPoseReadback&&)>&& OnReadback) override;
+#endif
 	//~ End ISkinningSceneExtension Interface
 
 	const FSkinningCacheScheduler* GetSkinningCacheScheduler() const
@@ -313,7 +316,6 @@ private:
 
 	void ResizeBatchAnimationCount(FBatchHeaderEntry& Entry, uint32 NewCount);
 
-	/** Validation: draws reading the cache have this frame's entries (r.Skinning.InstanceLOD.Validate). */
 	void ValidateDrawsFromCache() const;
 
 	TUniquePtr<FBuffers> Buffers;

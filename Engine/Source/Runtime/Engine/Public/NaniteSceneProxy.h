@@ -872,6 +872,7 @@ protected:
 		struct FSectionInfo
 		{
 			const FMaterialRenderProxy* MaterialProxy = nullptr;
+			int32 MaterialIndex = INDEX_NONE;
 		};
 
 		TArray<FSectionInfo, TInlineAllocator<1>> Sections;
@@ -889,6 +890,7 @@ protected:
 
 	uint8 bDynamicRayTracingGeometry : 1 = true;
 	uint8 bHasRayTracingRepresentation : 1 = true;
+	uint8 bUseRayTracingCache : 1 = false;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	TOptional<FLinearColor> DebugDrawColor;

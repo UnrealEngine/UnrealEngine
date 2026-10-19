@@ -35,6 +35,9 @@ void FInstancedSkeletalMeshObject::InitSkinningCacheState(const FInstancedSkinne
 	// to inline). Without inline skinning shaders the cached vertex factory is the only one.
 	SkinningSceneExtensionPrivateData.bUseRasterSkinningCache = (Mode == ESkinningCacheMode::Required)
 		|| (Mode == ESkinningCacheMode::Allowed && UE::SkinningCache::IsRasterCacheActive());
+
+	const bool bIsRayTraced = (Type != EType::Static) && UE::SkinningCache::CanRayTraceInstancedSkinnedMesh(GetSkeletalMeshRenderData(), InMeshDesc.bRenderStatic);
+	SkinningSceneExtensionPrivateData.SkinningCacheEligibility = bIsRayTraced ? ESkinningCacheEligibility::RayTracing : ESkinningCacheEligibility::None;
 }
 
 FInstancedSkeletalMeshObject::FInstancedSkeletalMeshObject(
@@ -230,6 +233,13 @@ const FLocalVertexFactory* FInstancedSkeletalMeshObject::GetStaticShadowVertexFa
 	return nullptr;
 }
 
+FSkinWeightVertexBufferInfo FInstancedSkeletalMeshObject::GetSkinWeightVertexBuffer_RenderThread(int32 LODIndex) const
+{
+	check(LODs.IsValidIndex(LODIndex));
+
+	return LODs[LODIndex].SkinWeights_RenderThread;
+}
+
 #if RHI_RAYTRACING
 const FRayTracingGeometry* FInstancedSkeletalMeshObject::GetStaticRayTracingGeometry() const
 {
@@ -280,6 +290,8 @@ void FInstancedSkeletalMeshObject::FLOD::InitResources(
 	ENQUEUE_RENDER_COMMAND(FInstancedSkeletalMeshObjectLOD_InitResources)(UE::RenderCommandPipe::SkeletalMesh,
 		[this, &LODData, VertexBuffers, bRayTracingEnabled, InFeatureLevel, InType, SkinningCacheMode](FRHICommandList& RHICmdList)
 	{
+		SkinWeights_RenderThread = GetSkinWeightVertexBufferInfo(VertexBuffers.SkinWeightVertexBuffer);
+
 		if (InType == EType::GPUSkin && SkinningCacheMode != ESkinningCacheMode::Required)
 		{
 			TConstArrayView<FSkelMeshRenderSection> Sections = LODData.RenderSections;

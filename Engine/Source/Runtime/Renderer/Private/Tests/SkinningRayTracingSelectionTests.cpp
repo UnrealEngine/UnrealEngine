@@ -12,22 +12,17 @@ namespace UE::SkinningRayTracingSelectionTests
 {
 	using namespace UE::SkinningCache;
 
-	static TBitArray<> MakeBits(std::initializer_list<int32> Slots, int32 NumSlots)
+	static void AddCandidates(TArray<Budget::FBuildCandidate>& Candidates, int32 LODTableIndex, std::initializer_list<uint32> UnbuiltSlots, uint32 NumTrianglesPerSlot, bool bIsUncapped)
 	{
-		TBitArray<> Bits(false, NumSlots);
-		for (int32 Slot : Slots)
+		for (uint32 Slot : UnbuiltSlots)
 		{
-			Bits[Slot] = true;
+			Candidates.Add(
+			{
+				  .Ref = { .LODTableIndex = LODTableIndex, .Slot = Slot }
+				, .NumTriangles = NumTrianglesPerSlot
+				, .bIsUncapped = bIsUncapped
+			});
 		}
-		return Bits;
-	}
-
-	static Budget::FBuildSelectionInput MakeEntry(const TBitArray<>& UnbuiltSlots, uint32 NumTrianglesPerSlot)
-	{
-		Budget::FBuildSelectionInput Entry;
-		Entry.UnbuiltSlots = &UnbuiltSlots;
-		Entry.NumTrianglesPerSlot = NumTrianglesPerSlot;
-		return Entry;
 	}
 
 	/** "E:S" per slot, e.g. "0:3 2:1". */
@@ -50,11 +45,18 @@ bool FSkinningRayTracingInitialBuildsTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::SkinningRayTracingSelectionTests;
 
-	const TBitArray<> Unbuilt0 = MakeBits({ 0, 1, 3 }, 8);
-	const TBitArray<> Unbuilt2 = MakeBits({ 5 }, 8);
+	// Table 0 has three unbuilt slots, table 2 one. No priorities: table and slot order.
+	const auto MakeCandidates = [](bool bIsTable0Uncapped, bool bIsTable2Uncapped)
+	{
+		TArray<UE::SkinningCache::Budget::FBuildCandidate> Candidates;
+		AddCandidates(Candidates, 0, { 0, 1, 3 }, 100, bIsTable0Uncapped);
+		AddCandidates(Candidates, 2, { 5 }, 100, bIsTable2Uncapped);
+		return Candidates;
+	};
 
-	// Entry 1 has no ray tracing half (null bits); entry 2 has one unbuilt slot. No priorities: entry and slot order.
-	TArray<UE::SkinningCache::Budget::FBuildSelectionInput> Entries = { MakeEntry(Unbuilt0, 100), UE::SkinningCache::Budget::FBuildSelectionInput(), MakeEntry(Unbuilt2, 100) };
+	const bool bIsUncapped = true;
+	const bool bIsCapped = false;
+	TArray<UE::SkinningCache::Budget::FBuildCandidate> Entries = MakeCandidates(bIsCapped, bIsCapped);
 	TArray<FSlotRef> Builds;
 
 	UE::SkinningCache::Budget::SelectRayTracingInitialBuilds(Entries, 0, Builds);
@@ -67,12 +69,11 @@ bool FSkinningRayTracingInitialBuildsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Cap smaller than one slot still builds one slot"), Describe(Builds), FString(TEXT("0:0")));
 
 	// A primitive registered this frame (new or recreated render state) builds every slot first; capped slots fill the rest.
-	TArray<UE::SkinningCache::Budget::FBuildSelectionInput> Registered = Entries;
-	Registered[2].bIsUncapped = true;
+	TArray<UE::SkinningCache::Budget::FBuildCandidate> Registered = MakeCandidates(bIsCapped, bIsUncapped);
 	UE::SkinningCache::Budget::SelectRayTracingInitialBuilds(Registered, 10, Builds);
 	TestEqual(TEXT("Uncapped slots ignore the cap, capped slots wait"), Describe(Builds), FString(TEXT("2:5")));
 
-	Registered[0].bIsUncapped = true;
+	Registered = MakeCandidates(bIsUncapped, bIsUncapped);
 	UE::SkinningCache::Budget::SelectRayTracingInitialBuilds(Registered, 10, Builds);
 	TestEqual(TEXT("Every uncapped slot builds"), Describe(Builds), FString(TEXT("0:0 0:1 0:3 2:5")));
 
@@ -83,19 +84,13 @@ bool FSkinningRayTracingInitialBuildsTest::RunTest(const FString& Parameters)
 	UE::SkinningCache::Budget::SelectRayTracingInitialBuilds(Entries, 150, Second);
 	TestEqual(TEXT("Idempotent"), Describe(Second), Describe(First));
 
-	const TBitArray<> NoneUnbuilt = MakeBits({}, 8);
-	const TArray<UE::SkinningCache::Budget::FBuildSelectionInput> Done = { MakeEntry(NoneUnbuilt, 100) };
-	UE::SkinningCache::Budget::SelectRayTracingInitialBuilds(Done, 0, Builds);
+	UE::SkinningCache::Budget::SelectRayTracingInitialBuilds({}, 0, Builds);
 	TestTrue(TEXT("Nothing unbuilt: nothing selected"), Builds.IsEmpty());
 
-	UE::SkinningCache::Budget::SelectRayTracingInitialBuilds({}, 0, Builds);
-	TestTrue(TEXT("No entries"), Builds.IsEmpty());
-
-	// Slots past the first word.
-	const TBitArray<> Wide = MakeBits({ 31, 70 }, 80);
-	const TArray<UE::SkinningCache::Budget::FBuildSelectionInput> WideEntries = { MakeEntry(Wide, 1) };
-	UE::SkinningCache::Budget::SelectRayTracingInitialBuilds(WideEntries, 0, Builds);
-	TestEqual(TEXT("Multi-word bit arrays"), Describe(Builds), FString(TEXT("0:31 0:70")));
+	TArray<UE::SkinningCache::Budget::FBuildCandidate> NoTriangles;
+	AddCandidates(NoTriangles, 0, { 0, 1 }, 0, bIsCapped);
+	UE::SkinningCache::Budget::SelectRayTracingInitialBuilds(NoTriangles, 1, Builds);
+	TestEqual(TEXT("Slots without triangles count as one"), Describe(Builds), FString(TEXT("0:0")));
 
 	return true;
 }

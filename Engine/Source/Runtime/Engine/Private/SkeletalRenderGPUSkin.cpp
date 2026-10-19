@@ -628,7 +628,11 @@ FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectGPUSkin(const FSkinnedMeshScenePr
 	BoneTransformAllocationMode = ::GetBoneTransformAllocationMode();
 
 	// Meshes the skinning cache serves skin from the scene extension's bones, never through the GPU skin cache.
-	SkinningSceneExtensionPrivateData.SkinningCacheEligibility = UE::SkinningCache::GetSkeletalMeshEligibility(InMeshDesc, *SkeletalMeshRenderData, InFeatureLevel);
+	SkinningSceneExtensionPrivateData.SkinningCacheEligibility = UE::SkinningCache::GetSkeletalMeshEligibility(
+		InMeshDesc,
+		*SkeletalMeshRenderData,
+		InFeatureLevel,
+		SkinningSceneExtensionPrivateData.RasterLODMask);
 	SkinningSceneExtensionPrivateData.PreviousMeshObject = PreviousMeshObject;
 	const bool bSkinningCacheForRaster = SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::Raster);
 
@@ -710,6 +714,10 @@ void FSkeletalMeshObjectGPUSkin::InitResources(const FSkinnedMeshSceneProxyDesc&
 				VertexAttributeMask = FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags::Position | FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags::Tangent;
 			}
 
+			const ESkinningCacheEligibility LODEligibility = SkinningSceneExtensionPrivateData.IsRasterCacheLOD(LODIndex)
+				? SkinningSceneExtensionPrivateData.SkinningCacheEligibility
+				: (SkinningSceneExtensionPrivateData.SkinningCacheEligibility & ~ESkinningCacheEligibility::Raster);
+
 			SkelLOD.InitResources(
 				GPUSkinCache,
 				MeshLODInfo,
@@ -719,7 +727,7 @@ void FSkeletalMeshObjectGPUSkin::InitResources(const FSkinnedMeshSceneProxyDesc&
 				BoneTransformStorageMode,
 				BoneTransformAllocationMode,
 				InMeshDesc.bRenderShadowStatic,
-				SkinningSceneExtensionPrivateData.SkinningCacheEligibility);
+				LODEligibility);
 		}
 	}
 
@@ -2044,7 +2052,7 @@ const FVertexFactory* FSkeletalMeshObjectGPUSkin::GetSkinVertexFactory(const FSc
 		return nullptr;
 	}
 
-	if (IsSkinningCacheActive(VFMode))
+	if (IsSkinningCacheActive(VFMode, LODIndex))
 	{
 		return LOD.GPUSkinVertexFactories.SkinningCacheVertexFactory.Get();
 	}
@@ -2075,19 +2083,21 @@ const FVertexFactory* FSkeletalMeshObjectGPUSkin::GetSkinVertexFactory(const FSc
 	return GetBaseSkinVertexFactory(LODIndex, ChunkIdx);
 }
 
-bool FSkeletalMeshObjectGPUSkin::IsSkinningCacheActive(ESkinVertexFactoryMode VFMode) const
+bool FSkeletalMeshObjectGPUSkin::IsSkinningCacheActive(ESkinVertexFactoryMode VFMode, int32 LODIndex) const
 {
-	// Ray tracing eligibility implies raster eligibility, so every LOD has a cache vertex factory.
-	return (VFMode == ESkinVertexFactoryMode::RayTracing)
-		? SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::RayTracing)
-		: SkinningSceneExtensionPrivateData.bUseRasterSkinningCache;
+	if (VFMode == ESkinVertexFactoryMode::RayTracing)
+	{
+		return SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::RayTracing);
+	}
+
+	return SkinningSceneExtensionPrivateData.bUseRasterSkinningCache && SkinningSceneExtensionPrivateData.IsRasterCacheLOD(LODIndex);
 }
 
 const FVertexFactory* FSkeletalMeshObjectGPUSkin::GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const
 {
 	const FSkeletalMeshObjectLOD& LOD = LODs[LODIndex];
 
-	if (IsSkinningCacheActive(VFMode))
+	if (IsSkinningCacheActive(VFMode, LODIndex))
 	{
 		return LOD.GPUSkinVertexFactories.SkinningCacheVertexFactory.Get();
 	}
@@ -2663,7 +2673,7 @@ void FSkeletalMeshObjectGPUSkin::FVertexFactoryData::InitVertexFactories(
 	}
 
 	const bool bSkinningCacheForRaster = EnumHasAnyFlags(SkinningCacheEligibility, ESkinningCacheEligibility::Raster);
-	if (bSkinningCacheForRaster)
+	if (bSkinningCacheForRaster || bSkinningCacheForRayTracing)
 	{
 		SkinningCacheVertexFactory = FSkinningCacheVertexFactory::Create(RHICmdList, InFeatureLevel, "FSkeletalMeshObjectGPUSkinLODCached", *VertexBuffers.StaticVertexBuffers, VertexBuffers.ColorVertexBuffer);
 	}

@@ -131,14 +131,14 @@ int32 FSkinningCache::GatherVisualization(
 					continue;
 				}
 
-				const uint32 Slot = FMath::Min(PrimitiveInstances[InstanceIndex].Slot, Primitive.NumSlots - 1);
+				const uint32 Slot = PrimitiveInstances[InstanceIndex].Slot;
 				uint32 EntryByteOffset = ~0u;
 				uint32 Color = ReferencePoseColor;
 
-				if (LODTable && LODTable->RasterEntries[Slot].IsActive())
+				if (LODTable && Slot < Primitive.NumSlots && LODTable->RasterEntries[Slot].IsActive())
 				{
 					const UE::SkinningCache::FSlotTable::FEntry& Entry = LODTable->RasterEntries[Slot];
-					EntryByteOffset = UE::SkinningCache::Layout::GetCurrentPoseOffset(Entry, UE::SkinningCache::Layout::GetNumPoseBytes(LODTable->NumVertices));
+					EntryByteOffset = UE::SkinningCache::Layout::GetCurrentPoseOffset(Entry, LODTable->NumPoseBytes);
 					Color = Entry.bWasSkinnedLastPlan ? SkinnedColor : HeldColor;
 
 #if RHI_RAYTRACING

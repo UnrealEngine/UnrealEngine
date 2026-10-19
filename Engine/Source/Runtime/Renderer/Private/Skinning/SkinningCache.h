@@ -49,7 +49,7 @@ namespace UE::SkinningCache
 }
 
 /**
- * Skinned vertices of unbatched instanced skinned meshes per (animation slot, LOD), for raster draws and ray tracing, in one storage
+ * Skinned vertices of skinned meshes (single and unbatched instanced) per (animation slot, LOD), for raster draws and ray tracing, in one storage
  * buffer with a raster budget and a ray tracing budget.
  *
  * FSkinningCacheScheduler runs it in the frame: for each render with views it registers invalidated primitives, selects instance LODs and plans
@@ -77,6 +77,9 @@ class FSkinningCache final
 	using FVisualizationDraw = UE::SkinningCache::FVisualizationDraw;
 	using FStorage = UE::SkinningCache::FStorage;
 	using FUpdatePacket = UE::SkinningCache::FUpdatePacket;
+#if !UE_BUILD_SHIPPING
+	using FPoseReadback = UE::SkinningCache::FPoseReadback;
+#endif
 
 public:
 	explicit FSkinningCache(TSharedRef<FStorage> InStorage);
@@ -179,6 +182,24 @@ public:
 	/** The primitive's state words address entries: its draws read them this frame or the next (validation of draws). */
 	bool HasRasterEntriesForDraws(int32 PrimitiveIndex) const;
 
+#if !UE_BUILD_SHIPPING
+	struct FPoseReadbackSource
+	{
+		int32 PrimitiveIndex = INDEX_NONE;
+		uint32 TransformBufferOffset = 0;
+		uint32 MaxTransformCount = 0;
+		uint32 CurrentTransformSlot = 0;
+		bool bIsReferencePose = false;
+	};
+
+	void RequestPoseReadback(const FSkeletalMeshObject* MeshObject, uint32 InstanceIndex, bool bRayTracing, TFunction<void(FPoseReadback&&)>&& OnReadback);
+
+	void ReadBackPoses(
+		FRDGBuilder& GraphBuilder,
+		const TRefCountPtr<FRDGPooledBuffer>& TransformBuffer,
+		TFunctionRef<FPoseReadbackSource(const FSkeletalMeshObject* MeshObject)> FindSource);
+#endif
+
 	/**
 	 * Debug view (r.Skinning.Cache.Visualize): every instance of the primitives drawing from the cache, grouped by LOD, as (GPU scene instance,
 	 * entry byte offset or ~0u for the reference pose, FColor of the entry state). Returns the number of entries the instances read.
@@ -251,44 +272,80 @@ private:
 
 	FPrimitive* FindPrimitive(int32 PrimitiveIndex);
 	const FPrimitive* FindPrimitive(int32 PrimitiveIndex) const;
-	/** Registers the record for the primitive: handle, primitive index and the back-pointers of the LOD tables it brings (adoption). */
 	int32 AddPrimitiveRecord(int32 PrimitiveIndex, TUniquePtr<FPrimitive> NewPrimitive);
-	/** Moves the primitive's record (if any) to the hand-off candidates; the registration state stays. */
 	void RemovePrimitiveRecord(int32 PrimitiveIndex);
 	void ResizePrimitive(FPrimitive& Primitive, uint32 NumSlots);
 	void RemoveLODTable(int32 LODTableIndex);
 	void SetRequestedActiveSlots(int32 PrimitiveIndex, const TBitArray<SceneRenderingBitArrayAllocator>& Requested);
-	TUniquePtr<FLODTable> CreateLODTable(FRHICommandListBase& RHICmdList, const FSkeletalMeshObject& MeshObject, int32 LODIndex) const;
+	int32 AddLODTable(FRHICommandListBase& RHICmdList, const FPrimitive& Primitive, int32 LODIndex);
 #if RHI_RAYTRACING
-	/** False while the LOD's ray tracing resources are not initialized. */
-	bool InitLODTableRayTracing(FLODTable& LODTable, const FSkeletalMeshObject& MeshObject, int32 LODIndex) const;
+	bool InitLODTableRayTracing(FLODTable& LODTable, const FSkeletalMeshObject& MeshObject) const;
 #endif
 
-	/** The primitive's existing LOD tables, most detailed first. */
 	UE::SkinningCache::Private::FLODTableRange EnumerateLODTables(const FPrimitive& Primitive);
-
-	/** The primitive's table of the LOD (null for INDEX_NONE, out of range or no table). */
 	const FLODTable* FindLODTable(const FPrimitive& Primitive, int32 LODIndex) const;
 #if RHI_RAYTRACING
-	/** The BLAS state of the slot in the LOD's table (None without a table or ray tracing half). */
 	UE::SkinningCache::EBLASState GetBLASState(const FPrimitive& Primitive, int32 LODIndex, uint32 Slot) const;
 	void CancelInitialBuilds();
 	UE::SkinningCache::Private::FRayTracingSlotGeometry* FindSlotGeometry(const UE::SkinningCache::FSlotRef& Ref);
-	/** The primitive's ray traced LOD and geometry per slot, and the instances ray tracing the static fallback. */
 	void PublishRayTracingView(FPrimitive& Primitive);
 	void ReleaseGeometry(UE::SkinningCache::Private::FRayTracingEntries& RayTracing, uint32 Slot);
+	void ReleaseRayTracingEntries(UE::SkinningCache::Private::FRayTracingEntries& RayTracing);
 #endif
 
-	/** The frame's stats in CSV and stat SkinningCache (SkinningCacheStats.cpp). */
 	void ReportFrameStats();
 	void ReportStats(const FStats& Stats);
 
 #if !UE_BUILD_SHIPPING
-	/** r.Skinning.Cache.Audit: storage and BLAS bookkeeping against the slot tables. */
-	void Audit() const;
+	struct FEntryLocation
+	{
+		uint32 CurrentPoseOffset = 0;
+		uint32 PreviousPoseOffset = ~0u;
+		uint32 NumPoseBytes = 0;
+		uint32 NumVertices = 0;
+		uint32 Slot = 0;
+		int32 LODIndex = INDEX_NONE;
+		bool bHasHighPrecisionTangents = false;
+	};
 
-	/** r.Skinning.Cache.ValidateHistory: reads back both poses of a few raster entries this frame skins or holds. */
+	struct FPoseReadbackRequest
+	{
+		TFunction<void(FPoseReadback&&)> OnReadback;
+		const FSkeletalMeshObject* MeshObject = nullptr;
+		uint32 InstanceIndex = 0;
+		bool bRayTracing = false;
+	};
+
+	struct FPendingPoseReadback
+	{
+		TFunction<void(FPoseReadback&&)> OnReadback;
+		TUniquePtr<FRHIGPUBufferReadback> PoseReadback;
+		TUniquePtr<FRHIGPUBufferReadback> BoneReadback;
+		TUniquePtr<FRHIGPUBufferReadback> StateReadback;
+		FPoseReadback Result;
+
+		uint32 CurrentPoseOffset = 0;
+		uint32 NumPoseBytes = 0;
+		uint32 NumVertices = 0;
+
+		uint32 NumBones = 0;
+		uint32 CurrentTransformSlot = 0;
+
+		uint32 NumStateBytes = 0;
+		uint32 FirstStateWord = 0;
+		uint32 NumStateRanges = 0;
+		int32 PrimitiveIndex = INDEX_NONE;
+		uint32 InstanceIndex = 0;
+
+		bool bHasPreviousPose = false;
+		bool bHasHighPrecisionTangents = false;
+		bool bRayTracing = false;
+	};
+
+	void Audit() const;
 	void ValidateHistory(FRDGBuilder& GraphBuilder, const FUpdatePacket& Packet, FRDGBufferRef StorageBuffer);
+	bool FindEntry(int32 PrimitiveIndex, uint32 InstanceIndex, EUse Use, FEntryLocation& OutLocation) const;
+	void CompletePoseReadbacks();
 #endif
 
 	TSharedRef<FStorage> Storage;
@@ -297,47 +354,41 @@ private:
 #if !UE_BUILD_SHIPPING
 	FSkinningCacheStateValidation StateValidation;
 	FSkinningCacheHistoryValidation HistoryValidation;
+	TArray<FPoseReadbackRequest> PoseReadbackRequests;
+	TArray<FPendingPoseReadback> PendingPoseReadbacks;
+	uint64 LastPoseReadbackFrame = 0;
 #endif
 
-	// Registered primitives; PrimitiveHandles maps a scene primitive id to its element (INDEX_NONE when not registered). LOD tables
-	// refer to primitives by handle.
 	TSparseArray<TUniquePtr<FPrimitive>> Primitives;
 	TArray<int32> PrimitiveHandles;
-	// Persistent primitive indices registered since they entered the scene: hand-off keys apply to the first registration only.
 	TBitArray<> RegisteredPrimitives;
-	// Primitives removed since the last plan (their LOD tables stay), for the registrations of recreated render states.
 	TArray<TUniquePtr<FPrimitive>> HandOffPrimitives;
 	TSparseArray<TUniquePtr<FLODTable>> LODTables;
-
-	// Released by the next plan: renders of the freeing frame can still read these blocks, BLASes and tables.
+	UE::SkinningCache::FLODSources LODSources;
 	UE::SkinningCache::FReleaseList Releases;
 	TArray<TUniquePtr<FLODTable>> RemovedLODTables;
+	TArray<int32> LODTablesWithEntries;
 
 	FStats CurrentStats;
 	FStats ReportedStats;
 	TArray<FVertexFactoryChange> VertexFactoryChanges;
 
 #if RHI_RAYTRACING
-	// Ray tracing halves dropped when the ray tracing LOD bias switches between shared raster entries and own entries, released by the next
-	// plan like removed LOD tables.
 	TArray<TUniquePtr<UE::SkinningCache::Private::FRayTracingEntries>> RemovedRayTracingEntries;
-	// BLASes freed by a plan (pool, geometry), released by the next plan.
 	TArray<TPair<UE::SkinningCache::Private::FRayTracingGeometryPool*, int32>> ReleasedRayTracingGeometries;
-	/** What the cache hands the ray tracing geometry manager (IRayTracingExternalGeometryUpdater overrides). */
+
 	struct FRayTracingBuildRequests
 	{
-		/** This frame's initial builds (Emit). */
 		TArray<UE::SkinningCache::FSlotRef> Initial;
-		/** Marked built by the next plan. */
+		TArray<UE::SkinningCache::FSlotRef> Refits;
 		TArray<UE::SkinningCache::FSlotRef> Scheduled;
-		/** By handle, for the render requesting updates. */
 		TBitArray<> GatheredPrimitives;
 		uint32 NumRefitRequests = 0;
 	};
 
 	FRayTracingBuildRequests RayTracingBuilds;
 #endif
-	// Hand-off records adopted since the last plan.
+
 	int32 NumHandOffs = 0;
 	bool bReportedAllocationFailure = false;
 };

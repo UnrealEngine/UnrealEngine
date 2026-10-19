@@ -12,18 +12,19 @@ struct FSkinningCacheVertex
 	half4 TangentZ;
 };
 
-FSkinningCacheVertex LoadSkinningCacheVertex(uint State, uint NumPoseBytes, uint VertexIndex)
+FSkinningCacheVertex LoadSkinningCacheVertex(uint State, uint VertexFactoryFlags, uint VertexIndex)
 {
+	const uint NumPoseBytes = UnpackSkinningCacheNumPoseBytes(VertexFactoryFlags);
+	const bool bHasHighPrecisionTangents = HasSkinningCacheHighPrecisionTangents(VertexFactoryFlags);
 	const uint CurrentPoseHalf = GetSkinningCacheCurrentPoseHalf(State);
 	const uint EntryAddress = GetSkinningCacheEntryAddress(State);
 	const uint PoseAddress = EntryAddress + CurrentPoseHalf * NumPoseBytes;
 	const uint PreviousPoseAddress = EntryAddress + (1u - CurrentPoseHalf) * NumPoseBytes;
-	const uint2 Tangents = Scene.Skinning.SkinningCacheVertexBuffer.Load2(GetSkinningCacheTangentAddress(PoseAddress, NumPoseBytes, VertexIndex));
+	const uint TangentAddress = GetSkinningCacheTangentAddress(PoseAddress, NumPoseBytes, bHasHighPrecisionTangents, VertexIndex);
 
 	FSkinningCacheVertex Vertex;
 	Vertex.Position = asfloat(Scene.Skinning.SkinningCacheVertexBuffer.Load3(GetSkinningCachePositionAddress(PoseAddress, VertexIndex)));
 	Vertex.PreviousPosition = asfloat(Scene.Skinning.SkinningCacheVertexBuffer.Load3(GetSkinningCachePositionAddress(PreviousPoseAddress, VertexIndex)));
-	Vertex.TangentX = UnpackSkinningCacheTangent(Tangents.x).xyz;
-	Vertex.TangentZ = UnpackSkinningCacheTangent(Tangents.y);
+	LoadSkinningCacheTangents(Scene.Skinning.SkinningCacheVertexBuffer, TangentAddress, bHasHighPrecisionTangents, Vertex.TangentX, Vertex.TangentZ);
 	return Vertex;
 }

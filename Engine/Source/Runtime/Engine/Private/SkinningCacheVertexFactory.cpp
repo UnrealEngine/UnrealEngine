@@ -26,7 +26,9 @@ TUniquePtr<FSkinningCacheVertexFactory> FSkinningCacheVertexFactory::Create(
 		ColorVertexBuffer->BindColorVertexBuffer(VertexFactory.Get(), Data);
 	}
 
-	VertexFactory->UniformFlags = UE::HLSL::PackSkinningCacheVertexFactoryFlags(UE::HLSL::GetSkinningCacheNumPoseBytes(StaticVertexBuffers.PositionVertexBuffer.GetNumVertices()));
+	const bool bHasHighPrecisionTangents = StaticVertexBuffers.StaticMeshVertexBuffer.GetUseHighPrecisionTangentBasis();
+	const uint32 NumPoseBytes = UE::HLSL::GetSkinningCacheNumPoseBytes(StaticVertexBuffers.PositionVertexBuffer.GetNumVertices(), bHasHighPrecisionTangents);
+	VertexFactory->UniformFlags = UE::HLSL::PackSkinningCacheVertexFactoryFlags(NumPoseBytes, bHasHighPrecisionTangents);
 	VertexFactory->SetData(RHICmdList, Data);
 	VertexFactory->InitResource(RHICmdList);
 	return VertexFactory;

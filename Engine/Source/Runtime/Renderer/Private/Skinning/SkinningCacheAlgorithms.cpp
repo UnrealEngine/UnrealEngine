@@ -202,54 +202,11 @@ namespace UE::SkinningCache::LODSelection
 
 namespace UE::SkinningCache::Budget
 {
-	void SelectRayTracingInitialBuilds(TConstArrayView<FBuildSelectionInput> Inputs, uint64 TriangleCap, TArray<FSlotRef>& OutSlots)
+	void SelectRayTracingInitialBuilds(TArrayView<FBuildCandidate> Candidates, uint64 TriangleCap, TArray<FSlotRef>& OutSlots)
 	{
-		struct FCandidate
-		{
-			FSlotRef Ref;
-			float Priority = 0.0f;
-			uint32 NumTriangles = 0;
-			bool bIsUncapped = false;
-		};
-
 		OutSlots.Reset();
-		TArray<FCandidate, SceneRenderingAllocator> Candidates;
 
-		for (int32 LODTableIndex = 0; LODTableIndex < Inputs.Num(); ++LODTableIndex)
-		{
-			const FBuildSelectionInput& LODTable = Inputs[LODTableIndex];
-
-			if (!LODTable.UnbuiltSlots)
-			{
-				continue;
-			}
-
-			// Bits past the slot count are zero.
-			const uint32 NumTrianglesPerSlot = FMath::Max(LODTable.NumTrianglesPerSlot, 1u);
-			const int32 NumWords = FBitSet::CalculateNumWords(LODTable.UnbuiltSlots->Num());
-
-			for (int32 WordIndex = 0; WordIndex < NumWords; ++WordIndex)
-			{
-				uint32 Unbuilt = LODTable.UnbuiltSlots->GetData()[WordIndex];
-
-				while (Unbuilt != 0)
-				{
-					const uint32 Slot = uint32(WordIndex) * NumBitsPerDWORD + FMath::CountTrailingZeros(Unbuilt);
-					Unbuilt &= Unbuilt - 1;
-
-					const float Priority = LODTable.SlotPriorities.IsValidIndex(int32(Slot)) ? LODTable.SlotPriorities[Slot] : 0.0f;
-					Candidates.Add(
-					{
-						  .Ref = { .LODTableIndex = LODTableIndex, .Slot = Slot }
-						, .Priority = Priority
-						, .NumTriangles = NumTrianglesPerSlot
-						, .bIsUncapped = LODTable.bIsUncapped
-					});
-				}
-			}
-		}
-
-		Algo::StableSort(Candidates, [](const FCandidate& A, const FCandidate& B)
+		Algo::StableSort(Candidates, [](const FBuildCandidate& A, const FBuildCandidate& B)
 		{
 			return A.bIsUncapped != B.bIsUncapped ? A.bIsUncapped : A.Priority > B.Priority;
 		});
@@ -257,16 +214,17 @@ namespace UE::SkinningCache::Budget
 		const uint64 Cap = TriangleCap > 0 ? TriangleCap : MAX_uint64;
 		uint64 NumTriangles = 0;
 
-		for (const FCandidate& Candidate : Candidates)
+		for (const FBuildCandidate& Candidate : Candidates)
 		{
 			// The first slot always fits.
-			if (!Candidate.bIsUncapped && !OutSlots.IsEmpty() && NumTriangles + Candidate.NumTriangles > Cap)
+			const uint32 NumCandidateTriangles = FMath::Max(Candidate.NumTriangles, 1u);
+			if (!Candidate.bIsUncapped && !OutSlots.IsEmpty() && NumTriangles + NumCandidateTriangles > Cap)
 			{
 				break;
 			}
 
 			OutSlots.Add(Candidate.Ref);
-			NumTriangles += Candidate.NumTriangles;
+			NumTriangles += NumCandidateTriangles;
 		}
 	}
 
@@ -409,7 +367,11 @@ namespace UE::SkinningCache::Budget
 
 namespace UE::SkinningCache::Dispatch
 {
-	void GroupSlotWriteRanges(TConstArrayView<FSlotWriteRange> Ranges, TArray<uint32>& SlotWrites, uint32 SlotWriteWords, TArray<FSlotWriteRange>& OutGroups)
+	void GroupSlotWriteRanges(
+		TConstArrayView<FSlotWriteRange> Ranges,
+		TArray<uint32>& SlotWrites,
+		uint32 SlotWriteWords,
+		TArray<FSlotWriteRange, SceneRenderingAllocator>& OutGroups)
 	{
 		OutGroups.Reset();
 
@@ -418,7 +380,6 @@ namespace UE::SkinningCache::Dispatch
 			return;
 		}
 
-		// Ranges of one source key and pose count become adjacent; a stable sort keeps their order of appearance.
 		TArray<int32, TInlineAllocator<64>> SortedRanges;
 		SortedRanges.SetNumUninitialized(Ranges.Num());
 
@@ -429,14 +390,14 @@ namespace UE::SkinningCache::Dispatch
 
 		const auto IsSameGroup = [&Ranges](int32 A, int32 B)
 		{
-			return Ranges[A].SourceKey == Ranges[B].SourceKey && Ranges[A].bHasPreviousPositions == Ranges[B].bHasPreviousPositions;
+			return Ranges[A].SourceHandle == Ranges[B].SourceHandle && Ranges[A].bHasPreviousPositions == Ranges[B].bHasPreviousPositions;
 		};
 
 		Algo::StableSort(SortedRanges, [&Ranges](int32 A, int32 B)
 		{
-			if (Ranges[A].SourceKey != Ranges[B].SourceKey)
+			if (Ranges[A].SourceHandle != Ranges[B].SourceHandle)
 			{
-				return Ranges[A].SourceKey < Ranges[B].SourceKey;
+				return Ranges[A].SourceHandle < Ranges[B].SourceHandle;
 			}
 
 			return int32(Ranges[A].bHasPreviousPositions) < int32(Ranges[B].bHasPreviousPositions);
@@ -474,8 +435,7 @@ namespace UE::SkinningCache::Dispatch
 		{
 			const FSlotWriteRange& FirstRange = Ranges[SortedRanges[GroupRange.FirstSorted]];
 			FSlotWriteRange& Group = OutGroups.AddDefaulted_GetRef();
-			Group.SourceKey = FirstRange.SourceKey;
-			Group.SourceIndex = FirstRange.SourceIndex;
+			Group.SourceHandle = FirstRange.SourceHandle;
 			Group.bHasPreviousPositions = FirstRange.bHasPreviousPositions;
 			Group.FirstSlotWrite = uint32(GroupedSlotWrites.Num()) / SlotWriteWords;
 

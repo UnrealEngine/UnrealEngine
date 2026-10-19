@@ -228,24 +228,16 @@ bool FSkinningRayTracingBuildPriorityTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::SkinningRayTracingBudgetTests;
 
-	TBitArray<> Active0(false, 8);
-	Active0[0] = true;
-	Active0[1] = true;
-	TBitArray<> Active1(false, 8);
-	Active1[0] = true;
-	const TArray<float> Priorities0 = { 1.0f, 5.0f };
-	const TArray<float> Priorities1 = { 3.0f };
+	const auto MakeCandidates = [](float Table0Slot0, float Table0Slot1, float Table1Slot0)
+	{
+		TArray<UE::SkinningCache::Budget::FBuildCandidate> Candidates;
+		Candidates.Add({ .Ref = { .LODTableIndex = 0, .Slot = 0 }, .Priority = Table0Slot0, .NumTriangles = 100 });
+		Candidates.Add({ .Ref = { .LODTableIndex = 0, .Slot = 1 }, .Priority = Table0Slot1, .NumTriangles = 100 });
+		Candidates.Add({ .Ref = { .LODTableIndex = 1, .Slot = 0 }, .Priority = Table1Slot0, .NumTriangles = 100 });
+		return Candidates;
+	};
 
-	UE::SkinningCache::Budget::FBuildSelectionInput Entry0;
-	Entry0.UnbuiltSlots = &Active0;
-	Entry0.NumTrianglesPerSlot = 100;
-	Entry0.SlotPriorities = Priorities0;
-
-	UE::SkinningCache::Budget::FBuildSelectionInput Entry1 = Entry0;
-	Entry1.UnbuiltSlots = &Active1;
-	Entry1.SlotPriorities = Priorities1;
-
-	const TArray<UE::SkinningCache::Budget::FBuildSelectionInput> Entries = { Entry0, Entry1 };
+	TArray<UE::SkinningCache::Budget::FBuildCandidate> Entries = MakeCandidates(1.0f, 5.0f, 3.0f);
 	const auto Describe = [](TConstArrayView<FSlotRef> Slots)
 	{
 		TArray<FString> Items;
@@ -260,14 +252,12 @@ bool FSkinningRayTracingBuildPriorityTest::RunTest(const FString& Parameters)
 	UE::SkinningCache::Budget::SelectRayTracingInitialBuilds(Entries, 0, Builds);
 	TestEqual(TEXT("Highest priority first"), Describe(Builds), FString(TEXT("0:1 1:0 0:0")));
 
+	Entries = MakeCandidates(1.0f, 5.0f, 3.0f);
 	UE::SkinningCache::Budget::SelectRayTracingInitialBuilds(Entries, 200, Builds);
 	TestEqual(TEXT("Cap keeps the highest priorities"), Describe(Builds), FString(TEXT("0:1 1:0")));
 
-	const TArray<float> Equal0 = { 2.0f, 2.0f };
-	const TArray<float> Equal1 = { 2.0f };
-	Entry0.SlotPriorities = Equal0;
-	Entry1.SlotPriorities = Equal1;
-	UE::SkinningCache::Budget::SelectRayTracingInitialBuilds({ Entry0, Entry1 }, 0, Builds);
+	TArray<UE::SkinningCache::Budget::FBuildCandidate> Equal = MakeCandidates(2.0f, 2.0f, 2.0f);
+	UE::SkinningCache::Budget::SelectRayTracingInitialBuilds(Equal, 0, Builds);
 	TestEqual(TEXT("Equal priorities: entry and slot order"), Describe(Builds), FString(TEXT("0:0 0:1 1:0")));
 
 	return true;

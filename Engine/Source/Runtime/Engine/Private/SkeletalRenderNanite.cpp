@@ -16,6 +16,7 @@
 #include "Engine/SkinnedAssetCommon.h"
 #include "SkeletalRenderGPUSkin.h"
 #include "SkinnedMeshSceneProxyDesc.h"
+#include "SkinningCacheEligibility.h"
 #include "Async/ParallelFor.h"
 #include <algorithm>
 
@@ -73,7 +74,10 @@ void FDynamicSkelMeshObjectDataNanite::Init(
 	PreviousBoneTransformUpdateMode = InPreviousBoneTransformUpdateMode;
 
 #if RHI_RAYTRACING
-	RayTracingLODIndex = FMath::Clamp(FMath::Max(LODIndex, InMeshObject->RayTracingMinLOD), LODIndex, InRenderData->LODRenderData.Num() - 1);
+	const bool bSkinningCacheForRayTracing = InMeshObject->SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::RayTracing);
+	RayTracingLODIndex = bSkinningCacheForRayTracing
+		? LODIndex
+		: FMath::Clamp(FMath::Max(LODIndex, InMeshObject->RayTracingMinLOD), LODIndex, InRenderData->LODRenderData.Num() - 1);
 #endif
 
 #if !WITH_EDITOR
@@ -239,7 +243,8 @@ void FSkeletalMeshUpdatePacketNanite::Add(FSkeletalMeshObjectNanite* MeshObject,
 	check(DynamicData);
 
 #if RHI_RAYTRACING
-	if (bRayTracingEnabled && IsSkinCacheForRayTracingSupported() && MeshObject->SkeletalMeshRenderData->bSupportRayTracing)
+	const bool bSkinningCacheForRayTracing = MeshObject->SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::RayTracing);
+	if (bRayTracingEnabled && !bSkinningCacheForRayTracing && IsSkinCacheForRayTracingSupported() && MeshObject->SkeletalMeshRenderData->bSupportRayTracing)
 	{
 		if (DynamicData->IsRequiredUpdate() || GSkeletalMeshThrottleNaniteRayTracingUpdates <= 0)
 		{
@@ -349,8 +354,10 @@ FSkeletalMeshObjectNanite::FSkeletalMeshObjectNanite(const FSkinnedMeshSceneProx
 , DynamicData(nullptr)
 {
 	BoneTransformStorageMode = InRenderData->HasUnifiedBoneMap() ? EBoneTransformStorageMode::BoneMap : EBoneTransformStorageMode::Direct;
+	SkinningSceneExtensionPrivateData.SkinningCacheEligibility = UE::SkinningCache::GetNaniteSkeletalMeshEligibility(InMeshDesc, *InRenderData, InFeatureLevel);
 
 #if RHI_RAYTRACING
+	const bool bSkinningCacheForRayTracing = SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::RayTracing);
 	FSkeletalMeshObjectNanite* PreviousMeshObject = nullptr;
 	if (InMeshDesc.PreviousMeshObject && InMeshDesc.PreviousMeshObject->IsNaniteMesh())
 	{
@@ -363,7 +370,11 @@ FSkeletalMeshObjectNanite::FSkeletalMeshObjectNanite(const FSkinnedMeshSceneProx
 		}
 	}
 
-	if (PreviousMeshObject)
+	if (bSkinningCacheForRayTracing)
+	{
+		SkinningSceneExtensionPrivateData.PreviousMeshObject = PreviousMeshObject;
+	}
+	else if (PreviousMeshObject)
 	{
 		// Transfer GPU skin cache from PreviousMeshObject -- needs to happen on render thread.  PreviousMeshObject is defer deleted, so it's safe to access it there.
 		ENQUEUE_RENDER_COMMAND(ReleaseSkeletalMeshSkinCacheResources)(UE::RenderCommandPipe::SkeletalMesh,
@@ -407,6 +418,8 @@ FSkeletalMeshObjectNanite::~FSkeletalMeshObjectNanite()
 
 void FSkeletalMeshObjectNanite::InitResources(const FSkinnedMeshSceneProxyDesc& InMeshDesc)
 {
+	const bool bSkinningCacheForRayTracing = SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::RayTracing);
+
 	for (int32 LODIndex = 0; LODIndex < LODs.Num(); ++LODIndex)
 	{
 		FSkeletalMeshObjectLOD& LOD = LODs[LODIndex];
@@ -415,12 +428,12 @@ void FSkeletalMeshObjectNanite::InitResources(const FSkinnedMeshSceneProxyDesc& 
 		if (LOD.RenderData->LODRenderData[LODIndex].GetNumVertices() > 0)
 		{
 			const FSkelMeshComponentLODInfo* InitLODInfo = InMeshDesc.LODInfo.IsValidIndex(LODIndex) ? &InMeshDesc.LODInfo[LODIndex] : nullptr;
-			LOD.InitResources(InitLODInfo, FeatureLevel);
+			LOD.InitResources(InitLODInfo, FeatureLevel, bSkinningCacheForRayTracing);
 		}
 	}
 
 #if RHI_RAYTRACING
-	if (IsRayTracingEnabled() && bSupportRayTracing)
+	if (IsRayTracingEnabled() && bSupportRayTracing && !bSkinningCacheForRayTracing)
 	{
 		BeginInitResource(&RayTracingGeometry, &UE::RenderCommandPipe::SkeletalMesh);
 	}
@@ -583,7 +596,7 @@ const FVertexFactory* FSkeletalMeshObjectNanite::GetSkinVertexFactory(const FSce
 
 	if (VFMode == ESkinVertexFactoryMode::RayTracing)
 	{
-		return LODs[LODIndex].PassthroughVertexFactory.Get();
+		return LODs[LODIndex].GetRayTracingVertexFactory();
 	}
 
 	return LODs[LODIndex].VertexFactories[ChunkIdx].Get();
@@ -595,7 +608,7 @@ const FVertexFactory* FSkeletalMeshObjectNanite::GetStaticSkinVertexFactory(int3
 
 	if (VFMode == ESkinVertexFactoryMode::RayTracing)
 	{
-		return LODs[LODIndex].PassthroughVertexFactory.Get();
+		return LODs[LODIndex].GetRayTracingVertexFactory();
 	}
 
 	return LODs[LODIndex].VertexFactories[ChunkIdx].Get();
@@ -741,15 +754,26 @@ FSkinningSceneExtensionProxy* FSkeletalMeshObjectNanite::CreateSceneExtensionPro
 	return new FSkinningSceneExtensionProxy(this, InSkinnedAsset, bAllowScaling);
 }
 
-void FSkeletalMeshObjectNanite::FSkeletalMeshObjectLOD::InitResources(const FSkelMeshComponentLODInfo* InLODInfo, ERHIFeatureLevel::Type InFeatureLevel)
+void FSkeletalMeshObjectNanite::FSkeletalMeshObjectLOD::InitResources(const FSkelMeshComponentLODInfo* InLODInfo, ERHIFeatureLevel::Type InFeatureLevel, bool bSkinningCacheForRayTracing)
 {
 	check(RenderData);
 	check(RenderData->LODRenderData.IsValidIndex(LODIndex));
 
 	FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
 
-	// Init vertex factories for ray tracing entry in skin cache
-	if (IsRayTracingEnabled())
+	if (IsRayTracingEnabled() && bSkinningCacheForRayTracing)
+	{
+		MeshObjectWeightBuffer = FSkeletalMeshObject::GetSkinWeightVertexBuffer(LODData, InLODInfo);
+		const FColorVertexBuffer* ColorVertexBuffer = FSkeletalMeshObject::GetColorVertexBuffer(LODData, InLODInfo);
+
+		ENQUEUE_RENDER_COMMAND(FSkeletalMeshObjectLOD_InitSkinningCacheResources)(UE::RenderCommandPipe::SkeletalMesh,
+			[this, &LODData, WeightBuffer = MeshObjectWeightBuffer, ColorVertexBuffer, InFeatureLevel](FRHICommandList& RHICmdList)
+		{
+			MeshObjectWeightBuffer_RenderThread = GetSkinWeightVertexBufferInfo(WeightBuffer);
+			SkinningCacheVertexFactory = FSkinningCacheVertexFactory::Create(RHICmdList, InFeatureLevel, "FSkeletalMeshObjectNaniteLODCached", LODData.StaticVertexBuffers, ColorVertexBuffer);
+		});
+	}
+	else if (IsRayTracingEnabled())
 	{
 		MeshObjectWeightBuffer = FSkeletalMeshObject::GetSkinWeightVertexBuffer(LODData, InLODInfo);
 
@@ -804,9 +828,25 @@ void FSkeletalMeshObjectNanite::FSkeletalMeshObjectLOD::InitResources(const FSke
 	bInitialized = true;
 }
 
+const FVertexFactory* FSkeletalMeshObjectNanite::FSkeletalMeshObjectLOD::GetRayTracingVertexFactory() const
+{
+	if (SkinningCacheVertexFactory)
+	{
+		return SkinningCacheVertexFactory.Get();
+	}
+
+	return PassthroughVertexFactory.Get();
+}
+
 void FSkeletalMeshObjectNanite::FSkeletalMeshObjectLOD::ReleaseResources()
 {
 	bInitialized = false;
+
+	if (SkinningCacheVertexFactory)
+	{
+		SkinningCacheVertexFactory->ReleaseResource();
+		SkinningCacheVertexFactory.Reset();
+	}
 
 	for (auto& VertexFactory : VertexFactories)
 	{

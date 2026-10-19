@@ -4,7 +4,6 @@
 
 #include "ComponentRecreateRenderStateContext.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAsset.h"
 #include "GPUSkinCache.h"
 #include "HAL/IConsoleManager.h"
@@ -114,7 +113,11 @@ namespace UE::SkinningCache
 		for (const FSkeletalMeshLODRenderData& LODData : RenderData.LODRenderData)
 		{
 			const uint64 NumVertices = uint64(LODData.GetNumVertices());
-			if (UE::HLSL::GetSkinningCacheNumPoseBytes(NumVertices) > SKINNING_CACHE_MAX_NUM_POSE_BYTES || NumVertices > MaxDispatchVertices)
+			const bool bHasHighPrecisionTangents = LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseHighPrecisionTangentBasis();
+			const uint64 NumVertexBytes = SKINNING_CACHE_NUM_POSITION_BYTES + UE::HLSL::GetSkinningCacheNumTangentBytes(bHasHighPrecisionTangents);
+			const uint64 NumPoseBytes = Align(NumVertices, uint64(SKINNING_CACHE_POSE_VERTEX_ALIGNMENT)) * NumVertexBytes;
+
+			if (NumPoseBytes > SKINNING_CACHE_MAX_NUM_POSE_BYTES || NumVertices > MaxDispatchVertices)
 			{
 				return false;
 			}
@@ -187,21 +190,16 @@ namespace UE::SkinningCache
 		return ESkinningCacheMode::Disabled;
 	}
 
-	static bool CanServeSkeletalMeshRaster(const FSkinnedMeshSceneProxyDesc& MeshDesc, const FSkeletalMeshRenderData& RenderData, ERHIFeatureLevel::Type FeatureLevel)
+	static bool CanServeSkeletalMesh(const FSkinnedMeshSceneProxyDesc& MeshDesc, const FSkeletalMeshRenderData& RenderData, ERHIFeatureLevel::Type FeatureLevel)
 	{
-		const bool bServesMesh = (GSkinningCacheSkeletalMeshes != 0)
+
+		const bool bServesRenderData = (GSkinningCacheSkeletalMeshes != 0)
 			&& !MeshDesc.bRenderStatic
 			&& GetBoneTransformAllocationMode() == EBoneTransformAllocationMode::Scene
 			&& IsSupported(GetFeatureLevelShaderPlatform(FeatureLevel))
 			&& CanServeRenderData(RenderData);
 
-		if (!bServesMesh)
-		{
-			return false;
-		}
-
-		const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(MeshDesc.GetSkinnedAsset());
-		if (SkeletalMesh && !SkeletalMesh->GetSkinWeightProfiles().IsEmpty())
+		if (!bServesRenderData)
 		{
 			return false;
 		}
@@ -214,14 +212,12 @@ namespace UE::SkinningCache
 				return Section.bRecomputeTangent;
 			});
 
-			const bool bBonesOnly = MeshDesc.IsSkinCacheAllowed(LODIndex)
-				&& !MeshDesc.GetMeshDeformerInstanceForLOD(LODIndex)
+			const bool bIsBonesOnly = !MeshDesc.GetMeshDeformerInstanceForLOD(LODIndex)
 				&& !LODData.HasClothData()
 				&& !bRecomputesTangents
-				&& LODData.MorphTargetVertexInfoBuffers.GetNumMorphs() == 0
-				&& !LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseHighPrecisionTangentBasis();
+				&& LODData.MorphTargetVertexInfoBuffers.GetNumMorphs() == 0;
 
-			if (!bBonesOnly)
+			if (!bIsBonesOnly)
 			{
 				return false;
 			}
@@ -239,14 +235,44 @@ namespace UE::SkinningCache
 #endif
 	}
 
-	ESkinningCacheEligibility GetSkeletalMeshEligibility(const FSkinnedMeshSceneProxyDesc& MeshDesc, const FSkeletalMeshRenderData& RenderData, ERHIFeatureLevel::Type FeatureLevel)
+	ESkinningCacheEligibility GetSkeletalMeshEligibility(
+		const FSkinnedMeshSceneProxyDesc& MeshDesc,
+		const FSkeletalMeshRenderData& RenderData,
+		ERHIFeatureLevel::Type FeatureLevel,
+		uint16& OutRasterLODMask)
 	{
-		if (!CanServeSkeletalMeshRaster(MeshDesc, RenderData, FeatureLevel))
+		static_assert(INSTANCE_LOD_OVERRIDE_MAX_LODS <= 16, "The raster LOD mask holds one bit per LOD.");
+
+		OutRasterLODMask = 0;
+		if (!CanServeSkeletalMesh(MeshDesc, RenderData, FeatureLevel))
 		{
 			return ESkinningCacheEligibility::None;
 		}
 
+		for (int32 LODIndex = 0; LODIndex < RenderData.LODRenderData.Num(); ++LODIndex)
+		{
+			if (MeshDesc.IsSkinCacheAllowed(LODIndex))
+			{
+				OutRasterLODMask |= uint16(1u << LODIndex);
+			}
+		}
+
+		const ESkinningCacheEligibility Raster = (OutRasterLODMask != 0) ? ESkinningCacheEligibility::Raster : ESkinningCacheEligibility::None;
 		const ESkinningCacheEligibility RayTracing = CanRayTraceSkeletalMesh(RenderData) ? ESkinningCacheEligibility::RayTracing : ESkinningCacheEligibility::None;
-		return ESkinningCacheEligibility::Raster | RayTracing;
+		return Raster | RayTracing;
+	}
+
+	ESkinningCacheEligibility GetNaniteSkeletalMeshEligibility(
+		const FSkinnedMeshSceneProxyDesc& MeshDesc,
+		const FSkeletalMeshRenderData& RenderData,
+		ERHIFeatureLevel::Type FeatureLevel)
+	{
+		const bool bIsRayTraced = CanServeSkeletalMesh(MeshDesc, RenderData, FeatureLevel) && CanRayTraceSkeletalMesh(RenderData);
+		return bIsRayTraced ? ESkinningCacheEligibility::RayTracing : ESkinningCacheEligibility::None;
+	}
+
+	bool CanRayTraceInstancedSkinnedMesh(const FSkeletalMeshRenderData& RenderData, bool bRenderStatic)
+	{
+		return !bRenderStatic && CanServeRenderData(RenderData) && IsRayTracingCacheActive();
 	}
 }

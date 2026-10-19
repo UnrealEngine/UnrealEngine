@@ -24,6 +24,7 @@ uint MaxInfluences;
 uint WeightIndexSize;
 uint WeightSize;
 uint bVariableInfluences;
+uint bHasHighPrecisionTangents;
 
 uint LoadWeightValue(uint ByteOffset, uint ByteSize)
 {
@@ -79,11 +80,30 @@ uint PackTangent(float4 Tangent)
 	return Bytes.x | (Bytes.y << 8) | (Bytes.z << 16) | (Bytes.w << 24);
 }
 
+uint2 PackHighPrecisionTangent(float4 Tangent)
+{
+	const uint4 Halves = asuint(int4(round(clamp(Tangent, -1.0f, 1.0f) * 32767.0f))) & 0xFFFFu;
+	return uint2(Halves.x | (Halves.y << 16), Halves.z | (Halves.w << 16));
+}
+
+void StoreTangents(uint Address, float4 TangentX, float4 TangentZ)
+{
+	BRANCH
+	if (bHasHighPrecisionTangents != 0u)
+	{
+		OutVertices.Store4(Address, uint4(PackHighPrecisionTangent(TangentX), PackHighPrecisionTangent(TangentZ)));
+	}
+	else
+	{
+		OutVertices.Store2(Address, uint2(PackTangent(TangentX), PackTangent(TangentZ)));
+	}
+}
+
 struct FSkinnedVertex
 {
 	float3 Position;
-	uint TangentX;
-	uint TangentZ;
+	float4 TangentX;
+	float4 TangentZ;
 };
 
 float3 LoadSourcePosition(uint VertexIndex)
@@ -128,8 +148,8 @@ FSkinnedVertex SkinVertex(FSkinningHeader Header, uint Slot, uint VertexIndex)
 
 	FSkinnedVertex Vertex;
 	Vertex.Position = Position;
-	Vertex.TangentX = PackTangent(TangentX);
-	Vertex.TangentZ = PackTangent(TangentZ);
+	Vertex.TangentX = TangentX;
+	Vertex.TangentZ = TangentZ;
 	return Vertex;
 }
 
@@ -188,7 +208,7 @@ void SkinningCacheSkinCS(uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV
 	const FSkinnedVertex Vertex = SkinVertex(Header, SlotWrite.Slot, VertexIndex);
 
 	OutVertices.Store3(CurrentPositionAddress, asuint(Vertex.Position));
-	OutVertices.Store2(GetSkinningCacheTangentAddress(CurrentPoseAddress, NumPoseBytes, VertexIndex), uint2(Vertex.TangentX, Vertex.TangentZ));
+	StoreTangents(GetSkinningCacheTangentAddress(CurrentPoseAddress, NumPoseBytes, bHasHighPrecisionTangents != 0u, VertexIndex), Vertex.TangentX, Vertex.TangentZ);
 
 	if (SlotWrite.bSkinsPreviousPose)
 	{

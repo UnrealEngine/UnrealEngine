@@ -1,0 +1,1578 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Skinning/SkinningCache.h"
+#include "Skinning/SkinningCacheTypes.h"
+
+#include "InstanceDataSceneProxy.h"
+#include "LogRenderer.h"
+#include "ProfilingDebugging/CsvProfiler.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
+#include "Rendering/SkeletalMeshRenderData.h"
+#include "SkeletalRenderPublic.h"
+#include "SkinningCacheDefinitions.h"
+
+#if RHI_RAYTRACING
+#include "LocalVertexFactory.h"
+#include "RayTracingGeometry.h"
+#include "RenderUtils.h"
+#endif
+
+static int32 GSkinningCacheRasterBudgetMB = 512;
+static FAutoConsoleVariableRef CVarSkinningCacheRasterBudgetMB(
+	TEXT("r.Skinning.Cache.Raster.BudgetMB"),
+	GSkinningCacheRasterBudgetMB,
+	TEXT("Raster skinning cache entries (including the entries ray tracing shares) stay within this many MB. Primitives whose entries do not\n")
+	TEXT("fit draw inline, or in the reference pose without inline skinning shaders."),
+	ECVF_RenderThreadSafe);
+
+static int32 GSkinningCacheRayTracingBudgetMB = 256;
+static FAutoConsoleVariableRef CVarSkinningCacheRayTracingBudgetMB(
+	TEXT("r.Skinning.Cache.RayTracing.BudgetMB"),
+	GSkinningCacheRayTracingBudgetMB,
+	TEXT("Ray tracing skinning cache memory (BLASes, plus the entries only ray tracing uses) stays within this many MB.\n")
+	TEXT("Slots are admitted closest first; slots that do not fit trace static geometry. 0: unlimited."),
+	ECVF_RenderThreadSafe);
+
+#if !UE_BUILD_SHIPPING
+static int32 GSkinningCacheAudit = 0;
+static FAutoConsoleVariableRef CVarSkinningCacheAudit(
+	TEXT("r.Skinning.Cache.Audit"),
+	GSkinningCacheAudit,
+	TEXT("Validates the skinning cache's entry, block and BLAS bookkeeping after every plan and logs inconsistencies as errors."),
+	ECVF_RenderThreadSafe);
+#endif
+
+#if RHI_RAYTRACING
+static int32 GSkinningCacheRayTracingMaxInitialBuildTrianglesPerFrame = 250000;
+static FAutoConsoleVariableRef CVarSkinningCacheRayTracingMaxInitialBuildTrianglesPerFrame(
+	TEXT("r.Skinning.Cache.RayTracing.MaxInitialBuildTrianglesPerFrame"),
+	GSkinningCacheRayTracingMaxInitialBuildTrianglesPerFrame,
+	TEXT("Maximum number of triangles of newly active instanced skinned mesh ray tracing cache slots built per frame, so mass\n")
+	TEXT("activations spread over frames (slots waiting for their first build use static ray tracing geometry). Highest ray tracing priority first;\n")
+	TEXT("at least one slot is built per frame while any is waiting. Primitives without built slots yet (new or recreated render states) build\n")
+	TEXT("all their slots right away. Refits share the dynamic geometry budget instead. 0 = unlimited."),
+	ECVF_RenderThreadSafe);
+#endif
+
+namespace UE::SkinningCache::Private
+{
+	static uint64 GetBudgetBytes(int32 BudgetMB)
+	{
+		return uint64(FMath::Max(BudgetMB, 0)) << 20;
+	}
+
+#if RHI_RAYTRACING
+	/** A primitive stays relevant to ray tracing for this many plans after it was last near a ray traced view. */
+	constexpr uint32 RelevancePlans = 60;
+
+	static int32 GetRayTracingSkeletalMeshLODBias()
+	{
+		static const TConsoleVariableData<int32>* CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.SkeletalMeshes.LODBias"));
+		return CVar ? CVar->GetValueOnAnyThread() : 0;
+	}
+#endif
+
+	struct FTableDemand
+	{
+		int32 LODTableHandle = INDEX_NONE;
+		/** An instance reads the slot's entry of this table (whatever the budget decides). */
+		TBitArray<SceneRenderingBitArrayAllocator> Read;
+		TBitArray<SceneRenderingBitArrayAllocator> Raster;
+		/** Raster entries skinned this frame: an instance can see them (Request), or a ray traced slot uses them (Allocate). Others hold their pose. */
+		TBitArray<SceneRenderingBitArrayAllocator> Skinned;
+		TBitArray<SceneRenderingBitArrayAllocator> RayTracing;
+		TArray<float, SceneRenderingAllocator> Priorities;
+	};
+
+	struct FPrimitiveDemand
+	{
+		void DecideDrawMode(const FPrimitive& Primitive, EDrawMode InDrawMode)
+		{
+			DrawMode = InDrawMode;
+			bDrawsReadEntries = Primitive.UsesRaster() && (Primitive.Raster.DrawMode == EDrawMode::Cache || InDrawMode == EDrawMode::Cache);
+		}
+
+		uint32 FirstRayTracingSlot = 0;
+		/** Decided by Budget: the draw mode from the next scene update, and whether draws read entries this frame (the mode they use) or the next. */
+		EDrawMode DrawMode = EDrawMode::Inline;
+		bool bDrawsReadEntries = false;
+		bool bHasInstances = false;
+		bool bHasValidSlots = true;
+		bool bHasAllTables = true;
+		bool bHasBlockedEntries = false;
+	};
+
+#if RHI_RAYTRACING
+	/** Per ray traced slot: its largest instance screen radius in a ray traced view, and its instances' min LOD (most detail). */
+	struct FRayTracingSlotDemand
+	{
+		TArrayView<float> Priorities;
+		TArrayView<int8> MinLODs;
+	};
+#endif
+
+	/** A plan's demand, per primitive and per LOD table a phase wrote (in first-write order; tables no instance uses and holding no entries have none). */
+	class FPlanDemand
+	{
+	public:
+		FPlanDemand(int32 NumLODTables, int32 MaxLODTableHandle, int32 MaxPrimitiveHandle)
+		{
+			Tables.Reserve(NumLODTables);
+			TableIndices.Init(INDEX_NONE, MaxLODTableHandle);
+			Primitives.SetNum(MaxPrimitiveHandle);
+		}
+
+		FPrimitiveDemand& GetPrimitive(int32 PrimitiveHandle)
+		{
+			return Primitives[PrimitiveHandle];
+		}
+
+		TArrayView<FTableDemand> GetTables()
+		{
+			return Tables;
+		}
+
+		FTableDemand* FindTable(int32 LODTableHandle)
+		{
+			const int32 TableIndex = TableIndices[LODTableHandle];
+			return (TableIndex != INDEX_NONE) ? &Tables[TableIndex] : nullptr;
+		}
+
+		/** References stay valid while other tables are added (reserved for every LOD table). */
+		FTableDemand& FindOrAddTable(const FLODTable& LODTable)
+		{
+			int32& TableIndex = TableIndices[LODTable.Handle];
+			if (TableIndex != INDEX_NONE)
+			{
+				return Tables[TableIndex];
+			}
+
+			check(Tables.Num() < Tables.Max());
+			TableIndex = Tables.Num();
+
+			FTableDemand& TableDemand = Tables.AddDefaulted_GetRef();
+			TableDemand.LODTableHandle = LODTable.Handle;
+
+			const int32 NumSlots = int32(LODTable.RasterEntries.GetNumSlots());
+			const bool bDemanded = false;
+			TableDemand.Read.Init(bDemanded, NumSlots);
+			TableDemand.Raster.Init(bDemanded, NumSlots);
+			TableDemand.Skinned.Init(bDemanded, NumSlots);
+			TableDemand.RayTracing.Init(bDemanded, NumSlots);
+			TableDemand.Priorities.SetNumZeroed(NumSlots);
+			return TableDemand;
+		}
+
+		void ClearRaster(FLODTableRange PrimitiveTables)
+		{
+			for (FLODTable& LODTable : PrimitiveTables)
+			{
+				FTableDemand* TableDemand = FindTable(LODTable.Handle);
+				if (!TableDemand)
+				{
+					continue;
+				}
+
+				const bool bDemanded = false;
+				TableDemand->Raster.SetRange(0, TableDemand->Raster.Num(), bDemanded);
+			}
+		}
+
+#if RHI_RAYTRACING
+		FRayTracingSlotDemand AddRayTracingSlots(const FPrimitive& Primitive)
+		{
+			Primitives[Primitive.Handle].FirstRayTracingSlot = uint32(RayTracingSlotPriorities.Num());
+			RayTracingSlotPriorities.AddZeroed(Primitive.NumSlots);
+			RayTracingSlotMinLODs.AddUninitialized(Primitive.NumSlots);
+
+			const FRayTracingSlotDemand SlotDemand = GetRayTracingSlots(Primitive);
+			for (int8& SlotMinLOD : SlotDemand.MinLODs)
+			{
+				SlotMinLOD = int8(Primitive.MaxLOD);
+			}
+
+			return SlotDemand;
+		}
+
+		/** Valid until the next AddRayTracingSlots. */
+		FRayTracingSlotDemand GetRayTracingSlots(const FPrimitive& Primitive)
+		{
+			const int32 FirstSlot = int32(Primitives[Primitive.Handle].FirstRayTracingSlot);
+			const int32 NumSlots = int32(Primitive.NumSlots);
+
+			FRayTracingSlotDemand SlotDemand;
+			SlotDemand.Priorities = MakeArrayView(RayTracingSlotPriorities).Slice(FirstSlot, NumSlots);
+			SlotDemand.MinLODs = MakeArrayView(RayTracingSlotMinLODs).Slice(FirstSlot, NumSlots);
+			return SlotDemand;
+		}
+#endif
+
+	private:
+		TArray<FTableDemand, SceneRenderingAllocator> Tables;
+		TArray<int32, SceneRenderingAllocator> TableIndices;
+		TArray<FPrimitiveDemand, SceneRenderingAllocator> Primitives;
+#if RHI_RAYTRACING
+		TArray<float, SceneRenderingAllocator> RayTracingSlotPriorities;
+		TArray<int8, SceneRenderingAllocator> RayTracingSlotMinLODs;
+#endif
+	};
+}
+
+FSkinningCacheInstances::FLayoutBounds FSkinningCache::SelectInstanceLODs(
+	TConstArrayView<UE::SkinningCache::Views::FViewSnapshot> Views,
+	TFunctionRef<const FInstanceSceneDataBuffers*(int32 PrimitiveIndex)> GetInstanceData,
+	TConstArrayView<UE::SkinningCache::FMeshObjectUpdate> MeshObjectUpdates,
+	TArray<UE::SkinningCache::EPoseUpdate, SceneRenderingAllocator>& OutPoseUpdates)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::SelectInstanceLODs);
+
+	using namespace UE::SkinningCache;
+
+	// Single meshes: one instance drawing the LOD of their latest update event, skinned in the plans of their update events only.
+	OutPoseUpdates.Init(EPoseUpdate::None, Primitives.GetMaxIndex());
+
+	for (const FMeshObjectUpdate& Update : MeshObjectUpdates)
+	{
+		FPrimitive* Primitive = FindPrimitive(Update.PrimitiveIndex);
+		if (!Primitive || Primitive->MeshKind != EMeshKind::Single)
+		{
+			continue;
+		}
+
+		Primitive->SelectableLODs = LODSelection::GetSelectableLODRange(Primitive->MeshObject->GetMinLOD(), *Primitive->RenderData, Primitive->MaxLOD);
+		const uint8 LODIndex = uint8(Primitive->SelectableLODs.Clamp(Update.LODIndex));
+		if (Primitive->Instances.NumInstances != 1)
+		{
+			Instances.ResizeRange(Primitive->Instances, 1, LODIndex);
+
+#if RHI_RAYTRACING
+			Primitive->RayTracing.SlotOffsets = { 0, 1, 1 };
+			Primitive->RayTracing.InstanceIndices = { 0 };
+#endif
+		}
+
+		Instances.SetRangeLOD(Primitive->Instances, LODIndex, Update.ScreenRadiusSquared);
+		OutPoseUpdates[Primitive->Handle] = Update.PoseUpdate;
+	}
+
+	TArray<FSkinningCacheInstances::FSelection, SceneRenderingAllocator> Selections;
+
+	for (TUniquePtr<FPrimitive>& PrimitivePtr : Primitives)
+	{
+		FPrimitive& Primitive = *PrimitivePtr;
+		if (Primitive.Use == EUse::None || Primitive.MeshKind == EMeshKind::Single)
+		{
+			continue;
+		}
+
+		// Streaming bounds the instance LODs: nothing finer than the first resident (or pending) LOD and the mesh object's minimum.
+		Primitive.SelectableLODs = LODSelection::GetSelectableLODRange(Primitive.MeshObject->GetMinLOD(), *Primitive.RenderData, Primitive.MaxLOD);
+		Selections.Add({ .Range = &Primitive.Instances, .PrimitiveIndex = Primitive.PrimitiveIndex, .SelectableLODs = Primitive.SelectableLODs });
+
+		if (!Primitive.bAreInstancesDirty)
+		{
+			continue;
+		}
+
+		const FInstanceSceneDataBuffers* InstanceData = GetInstanceData(Primitive.PrimitiveIndex);
+		if (!ensureMsgf(InstanceData, TEXT("Skinning cache: registered primitive %d has no instance data."), Primitive.PrimitiveIndex))
+		{
+			continue;
+		}
+
+		Primitive.bAreInstancesDirty = false;
+		const int32 NumInstances = InstanceData->GetNumInstances();
+
+		if (uint32(NumInstances) != Primitive.Instances.NumInstances)
+		{
+			Instances.ResizeRange(Primitive.Instances, uint32(NumInstances), uint8(Primitive.MaxLOD));
+		}
+
+#if RHI_RAYTRACING
+		if (!Primitive.UsesRayTracing())
+		{
+			continue;
+		}
+
+		// Instance indices grouped by slot for ray tracing views; the last group holds instances with invalid slots.
+		const TArray<uint32>& SkinningData = InstanceData->GetReadView().InstanceSkinningData;
+		const uint32 NumSlots = Primitive.NumSlots;
+
+		using UE::SkinningCache::Private::FRayTracingState;
+
+		const uint32 InvalidSlotGroup = FRayTracingState::GetInvalidSlotGroup(NumSlots);
+		const auto GetGroup = [&SkinningData, InvalidSlotGroup](int32 InstanceIndex)
+		{
+			const uint32 Slot = SkinningData.IsValidIndex(InstanceIndex) ? (SkinningData[InstanceIndex] >> 1) : 0u;
+			return FMath::Min(Slot, InvalidSlotGroup);
+		};
+
+		// Count each group's instances (offsets shifted by one), then turn the counts into first indices.
+		TArray<uint32>& SlotOffsets = Primitive.RayTracing.SlotOffsets;
+		SlotOffsets.Reset();
+		SlotOffsets.SetNumZeroed(FRayTracingState::GetNumSlotOffsets(NumSlots));
+
+		for (int32 InstanceIndex = 0; InstanceIndex < NumInstances; ++InstanceIndex)
+		{
+			++SlotOffsets[GetGroup(InstanceIndex) + 1];
+		}
+
+		for (int32 GroupIndex = 1; GroupIndex < SlotOffsets.Num(); ++GroupIndex)
+		{
+			SlotOffsets[GroupIndex] += SlotOffsets[GroupIndex - 1];
+		}
+
+		// Scatter the instances into their groups.
+		TArray<uint32>& InstanceIndices = Primitive.RayTracing.InstanceIndices;
+		InstanceIndices.SetNumUninitialized(NumInstances, EAllowShrinking::No);
+
+		TArray<uint32, TInlineAllocator<64>> NextInGroup(SlotOffsets);
+		for (int32 InstanceIndex = 0; InstanceIndex < NumInstances; ++InstanceIndex)
+		{
+			const uint32 Group = GetGroup(InstanceIndex);
+			InstanceIndices[NextInGroup[Group]++] = uint32(InstanceIndex);
+		}
+#endif
+	}
+
+	Instances.SelectLODs(Views, Selections, GetInstanceData);
+
+	// Relevance reads the LODs each primitive's instances use (raster users only: ray tracing alone keeps the regular LOD selection).
+	LODRanges.Reset();
+
+	for (const FSkinningCacheInstances::FSelection& Selection : Selections)
+	{
+		const bool bHasInstances = (Selection.UsedLODs.Min <= Selection.UsedLODs.Max);
+		if (bHasInstances && Primitives[PrimitiveHandles[Selection.PrimitiveIndex]]->UsesRaster())
+		{
+			LODRanges.Add({ .PrimitiveIndex = Selection.PrimitiveIndex, .LODs = Selection.UsedLODs });
+		}
+	}
+
+	return { .NumStateRanges = uint32(PrimitiveHandles.Num()), .NumStates = Instances.GetNumStatesBound() };
+}
+
+void FSkinningCache::SetRequestedActiveSlots(int32 PrimitiveIndex, const TBitArray<SceneRenderingBitArrayAllocator>& Requested)
+{
+#if RHI_RAYTRACING
+	FPrimitive* Primitive = FindPrimitive(PrimitiveIndex);
+	if (!Primitive || !Primitive->bReportsActiveSlots)
+	{
+		return;
+	}
+
+	TBitArray<>& ActiveSlots = Primitive->RayTracing.ProviderActiveSlots;
+	const int32 NumCopiedSlots = FMath::Min(Requested.Num(), ActiveSlots.Num());
+
+	ActiveSlots.SetRange(0, ActiveSlots.Num(), false);
+	ActiveSlots.SetRangeFromRange(0, NumCopiedSlots, Requested.GetData());
+
+#endif
+}
+
+void FSkinningCache::Plan(FRHICommandListBase& RHICmdList, FUpdatePacket& Packet)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::Plan);
+
+	using namespace UE::SkinningCache;
+	using namespace UE::SkinningCache::Private;
+
+	CSV_CUSTOM_STAT(SkinningRasterCache, Plans, 1, ECsvCustomStatOp::Accumulate);
+
+	CurrentStats = FStats();
+	FRasterStats& RasterStats = CurrentStats.Raster;
+
+	bool bCompactsStorage = false;
+
+#if RHI_RAYTRACING
+	FRayTracingStats& RayTracingStats = CurrentStats.RayTracing;
+	const int32 RayTracingLODBias = GetRayTracingSkeletalMeshLODBias();
+	const bool bShareRasterEntries = (RayTracingLODBias <= 0);
+
+	for (const TPair<int32, TBitArray<SceneRenderingBitArrayAllocator>*>& ActiveSlots : Packet.ActiveSlots)
+	{
+		SetRequestedActiveSlots(ActiveSlots.Key, *ActiveSlots.Value);
+	}
+#endif
+
+	// =========================================================================
+	// Phase 1: Reclaim
+	// =========================================================================
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::Reclaim);
+
+#if RHI_RAYTRACING
+		// Return freed ray tracing geometries and retired ray tracing entries.
+		for (const TPair<FRayTracingGeometryPool*, int32>& Released : ReleasedRayTracingGeometries)
+		{
+			Released.Key->Release(Released.Value);
+		}
+
+		ReleasedRayTracingGeometries.Reset();
+		RemovedRayTracingEntries.Reset();
+
+		// Initial builds scheduled by the last render have run: their BLASes are built.
+		for (const FSlotRef& Ref : RayTracingBuilds.Scheduled)
+		{
+			FRayTracingSlotGeometry* SlotGeometry = FindSlotGeometry(Ref);
+			if (!SlotGeometry || SlotGeometry->State != EBLASState::Pending)
+			{
+				continue;
+			}
+
+			SlotGeometry->State = EBLASState::Built;
+
+			const int32 PrimitiveHandle = LODTables[Ref.LODTableIndex]->PrimitiveHandle;
+			if (PrimitiveHandle != INDEX_NONE)
+			{
+				Primitives[PrimitiveHandle]->RayTracing.bHasBuiltSlots = true;
+			}
+		}
+
+		RayTracingBuilds.Scheduled.Reset();
+
+		CancelInitialBuilds();
+#endif
+
+		// Return unreferenced memory blocks to storage allocator.
+		Releases.ReleaseBlocks();
+		RemovedLODTables.Reset();
+
+		ReleaseHandOffPrimitives();
+		CSV_CUSTOM_STAT(SkinningRasterCache, HandOffPrimitives, NumHandOffs, ECsvCustomStatOp::Set);
+		NumHandOffs = 0;
+
+		// Defragment storage if fragmentation exceeds the watermark.
+		bCompactsStorage = Storage->DecideCompaction();
+		if (bCompactsStorage)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::Compact);
+
+			FReleaseList Compacted;
+			for (TUniquePtr<FLODTable>& LODTable : LODTables)
+			{
+				LODTable->RasterEntries.ReleaseEntries(*Storage, Compacted);
+
+#if RHI_RAYTRACING
+				if (FRayTracingEntries* RayTracing = LODTable->RayTracing.Get())
+				{
+					RayTracing->Entries.ReleaseEntries(*Storage, Compacted);
+				}
+#endif
+			}
+
+			// Free immediately: reallocated entries will be populated before any render pass executes.
+			Compacted.ReleaseBlocks();
+		}
+	}
+
+	// =========================================================================
+	// Phase 2: Update Residency
+	// =========================================================================
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::UpdateResidency);
+
+		for (TUniquePtr<FPrimitive>& PrimitivePtr : Primitives)
+		{
+			FPrimitive& Primitive = *PrimitivePtr;
+			if (Primitive.Use == EUse::None)
+			{
+				continue;
+			}
+
+			const FSkeletalMeshRenderData& RenderData = *Primitive.RenderData;
+			Primitive.ResidentLODs = LODSelection::GetResidentLODRange(RenderData, Primitive.MaxLOD);
+
+			// LOD tables for every resident LOD (creation is retried by later plans while a LOD is not ready).
+			for (int32 LODIndex = Primitive.ResidentLODs.Min; LODIndex <= Primitive.MaxLOD; ++LODIndex)
+			{
+				int32& LODTableIndex = Primitive.LODTablesByLOD[LODIndex];
+				if (LODTableIndex == INDEX_NONE)
+				{
+					LODTableIndex = AddLODTable(RHICmdList, Primitive, LODIndex);
+				}
+			}
+
+#if RHI_RAYTRACING
+			if (!Primitive.UsesRayTracing())
+			{
+				continue;
+			}
+
+			// A ray tracing LOD bias change switches between shared raster entries and own entries: the ray tracing halves start over.
+			const bool bSharingChanged = (Primitive.RayTracing.bSharesRasterEntries != bShareRasterEntries);
+			Primitive.RayTracing.bSharesRasterEntries = bShareRasterEntries;
+
+			if (bSharingChanged)
+			{
+				for (FRayTracingSlot& Slot : Primitive.RayTracing.Slots)
+				{
+					Slot = FRayTracingSlot();
+				}
+			}
+
+			for (FLODTable& LODTable : EnumerateLODTables(Primitive))
+			{
+				if (LODTable.bRayTracingPending && LODTable.LODIndex >= Primitive.ResidentLODs.Min)
+				{
+					LODTable.bRayTracingPending = !InitLODTableRayTracing(LODTable, *Primitive.MeshObject);
+				}
+
+				TUniquePtr<FRayTracingEntries>& RayTracing = LODTable.RayTracing;
+
+				if (bSharingChanged && RayTracing)
+				{
+					ReleaseRayTracingEntries(*RayTracing);
+					RemovedRayTracingEntries.Add(MoveTemp(RayTracing));
+				}
+
+				if (!LODTable.SupportsRayTracing() || RayTracing)
+				{
+					continue;
+				}
+
+				RayTracing = MakeUnique<FRayTracingEntries>(LODTable.NumPoseBytes);
+				RayTracing->Entries.SetNumSlots(Primitive.NumSlots, *Storage, Releases);
+				RayTracing->Slots.SetNum(Primitive.NumSlots);
+			}
+#endif
+		}
+	}
+
+	FPlanDemand Demand(LODTables.Num(), LODTables.GetMaxIndex(), Primitives.GetMaxIndex());
+
+	// Required primitives first (they draw from the cache over budget), then the others, each in registry order.
+	TArray<FPrimitive*, SceneRenderingAllocator> BudgetOrder;
+
+	// =========================================================================
+	// Phase 3: Request
+	// =========================================================================
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::Request);
+
+		TArray<FPrimitive*, SceneRenderingAllocator> OptionalPrimitives;
+
+		for (TUniquePtr<FPrimitive>& PrimitivePtr : Primitives)
+		{
+			FPrimitive& Primitive = *PrimitivePtr;
+			FPrimitiveDemand& PrimitiveDemand = Demand.GetPrimitive(Primitive.Handle);
+
+			if (Primitive.bRequired)
+			{
+				BudgetOrder.Add(&Primitive);
+			}
+			else
+			{
+				OptionalPrimitives.Add(&Primitive);
+			}
+
+			if (Primitive.Use == EUse::None || Primitive.NumSlots == 0)
+			{
+				continue;
+			}
+
+			const TConstArrayView<FSkinningCacheInstances::FInstance> PrimitiveInstances = Instances.GetInstances(Primitive.Instances);
+			PrimitiveDemand.bHasInstances = !PrimitiveInstances.IsEmpty();
+
+			const bool bRequestsRaster = Primitive.UsesRaster();
+			const bool bIsSingleMesh = (Primitive.MeshKind == EMeshKind::Single);
+			const bool bHasPoseUpdate = (Packet.PoseUpdates[Primitive.Handle] != EPoseUpdate::None);
+
+#if RHI_RAYTRACING
+			const bool bRequestsRayTracing = Primitive.UsesRayTracing();
+			FRayTracingSlotDemand RayTracingSlotDemand;
+			bool bHasRayTracingPriority = false;
+
+			if (bRequestsRayTracing)
+			{
+				RayTracingSlotDemand = Demand.AddRayTracingSlots(Primitive);
+			}
+#endif
+
+			for (const FSkinningCacheInstances::FInstance& Instance : PrimitiveInstances)
+			{
+				if (Instance.Slot >= Primitive.NumSlots)
+				{
+					PrimitiveDemand.bHasValidSlots = false;
+					continue;
+				}
+
+				const uint32 Slot = Instance.Slot;
+				const int32 InstanceLOD = int32(Instance.LODIndex);
+
+				const bool bRequestsRasterEntry = bRequestsRaster && Primitive.Raster.IsCachedLOD(InstanceLOD);
+				const FLODTable* LODTable = bRequestsRasterEntry ? FindLODTable(Primitive, InstanceLOD) : nullptr;
+				PrimitiveDemand.bHasAllTables &= (!bRequestsRasterEntry || LODTable != nullptr);
+
+				if (LODTable)
+				{
+					PrimitiveDemand.bHasBlockedEntries |= LODTable->RasterEntries.IsAllocationBlocked();
+
+					FTableDemand& TableDemand = Demand.FindOrAddTable(*LODTable);
+					TableDemand.Read[Slot] = true;
+					TableDemand.Raster[Slot] = true;
+					TableDemand.Priorities[Slot] = FMath::Max(TableDemand.Priorities[Slot], Instance.ScreenRadiusSquared);
+
+					const bool bSkinsSlot = bIsSingleMesh ? bHasPoseUpdate : Instance.bIsVisible;
+					if (bSkinsSlot)
+					{
+						TableDemand.Skinned[Slot] = true;
+					}
+				}
+
+#if RHI_RAYTRACING
+				if (bRequestsRayTracing)
+				{
+					// Single meshes skip instance selection (no ray traced view radii): their update's screen radius ranks them.
+					const float RayTracingPriority = bIsSingleMesh ? Instance.ScreenRadiusSquared : Instance.RayTracingRadiusSquared;
+					RayTracingSlotDemand.Priorities[Slot] = FMath::Max(RayTracingSlotDemand.Priorities[Slot], RayTracingPriority);
+					RayTracingSlotDemand.MinLODs[Slot] = int8(FMath::Min(int32(RayTracingSlotDemand.MinLODs[Slot]), InstanceLOD));
+					bHasRayTracingPriority |= (RayTracingPriority > 0.0f);
+				}
+#endif
+			}
+
+#if RHI_RAYTRACING
+			if (bRequestsRayTracing)
+			{
+				const bool bNearRayTracedView = PrimitiveDemand.bHasInstances
+					&& (bIsSingleMesh || !Instances.HasViews() || bHasRayTracingPriority);
+
+				uint32& NumPlansSinceRelevant = Primitive.RayTracing.NumPlansSinceRelevant;
+				NumPlansSinceRelevant = bNearRayTracedView ? 0 : FMath::Min(NumPlansSinceRelevant + 1, RelevancePlans + 1);
+			}
+#endif
+		}
+
+		BudgetOrder.Append(OptionalPrimitives);
+	}
+
+	// =========================================================================
+	// Phase 4: Budget
+	// =========================================================================
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::Budget);
+
+		// Raster: in budget order.
+		{
+			const bool bInstancedRasterEnabled = UE::SkinningCache::IsRasterCacheActive();
+			const uint64 RasterBudgetBytes = GetBudgetBytes(GSkinningCacheRasterBudgetMB);
+			uint64 RasterBytes = 0;
+
+			RasterStats.BudgetBytes = RasterBudgetBytes;
+
+			TArray<Budget::FRasterEntryCandidate, SceneRenderingAllocator> Candidates;
+
+			for (FPrimitive* PrimitivePtr : BudgetOrder)
+			{
+				FPrimitive& Primitive = *PrimitivePtr;
+				FPrimitiveDemand& PrimitiveDemand = Demand.GetPrimitive(Primitive.Handle);
+
+				if (!Primitive.UsesRaster() || !PrimitiveDemand.bHasInstances)
+				{
+					PrimitiveDemand.DecideDrawMode(Primitive, Primitive.bRequired ? EDrawMode::Cache : EDrawMode::Inline);
+					Demand.ClearRaster(EnumerateLODTables(Primitive));
+					continue;
+				}
+
+				++RasterStats.CandidatePrimitives;
+
+				uint64 DemandedBytes = 0;
+				for (FLODTable& LODTable : EnumerateLODTables(Primitive))
+				{
+					const FTableDemand* TableDemand = Demand.FindTable(LODTable.Handle);
+					const uint64 NumDemandedSlots = TableDemand ? uint64(TableDemand->Raster.CountSetBits()) : 0;
+					DemandedBytes += NumDemandedSlots * LODTable.RasterEntries.GetNumEntryBytes();
+				}
+
+				const bool bFits = (RasterBytes + DemandedBytes <= RasterBudgetBytes);
+
+				// Single meshes opt in through their own eligibility (r.Skinning.Cache.SkeletalMeshes), not the instanced switches.
+				const bool bRasterEnabled = (Primitive.MeshKind == EMeshKind::Single) || bInstancedRasterEnabled;
+				const bool bCanUseEntries = bRasterEnabled && PrimitiveDemand.bHasValidSlots && PrimitiveDemand.bHasAllTables;
+				const bool bCanCache = bCanUseEntries && !PrimitiveDemand.bHasBlockedEntries;
+				const bool bKeepsCache = Primitive.bRequired || (bCanCache && bFits);
+
+				// Blocked allocations are retried while the primitive draws inline: it switches to the cache once its entries exist.
+				const bool bProbesEntries = !Primitive.bRequired && bCanUseEntries && PrimitiveDemand.bHasBlockedEntries && bFits;
+
+				RasterStats.RejectedPrimitives += (!Primitive.bRequired && bCanCache && !bFits) ? 1 : 0;
+				PrimitiveDemand.DecideDrawMode(Primitive, bKeepsCache ? EDrawMode::Cache : EDrawMode::Inline);
+
+				if (!PrimitiveDemand.bDrawsReadEntries && !bProbesEntries)
+				{
+					Demand.ClearRaster(EnumerateLODTables(Primitive));
+					continue;
+				}
+
+				// Required primitives over budget keep their highest priority entries; the rest draw the reference pose.
+				if (Primitive.bRequired && !bFits)
+				{
+					Candidates.Reset();
+
+					for (FLODTable& LODTable : EnumerateLODTables(Primitive))
+					{
+						const FTableDemand* TableDemand = Demand.FindTable(LODTable.Handle);
+						if (!TableDemand)
+						{
+							continue;
+						}
+
+						const uint32 NumEntryBytes = LODTable.RasterEntries.GetNumEntryBytes();
+
+						for (const uint32 Slot : EnumerateSetBits(TableDemand->Raster))
+						{
+							Candidates.Add(
+							{
+								  .Priority = TableDemand->Priorities[Slot]
+								, .Size = NumEntryBytes
+								, .Slot = Slot
+								, .LODIndex = uint16(LODTable.LODIndex)
+							});
+						}
+					}
+
+					const uint64 AvailableBytes = (RasterBudgetBytes > RasterBytes) ? (RasterBudgetBytes - RasterBytes) : 0;
+					const int32 NumAdmitted = Budget::SelectRasterEntries(Candidates, AvailableBytes);
+
+					DemandedBytes = 0;
+					for (int32 CandidateIndex = 0; CandidateIndex < Candidates.Num(); ++CandidateIndex)
+					{
+						const Budget::FRasterEntryCandidate& Candidate = Candidates[CandidateIndex];
+						const bool bAdmitted = (CandidateIndex < NumAdmitted);
+
+						Demand.FindTable(Primitive.LODTablesByLOD[Candidate.LODIndex])->Raster[Candidate.Slot] = bAdmitted;
+						DemandedBytes += bAdmitted ? Candidate.Size : 0;
+					}
+
+					RasterStats.ReferencePoseEntries += (Candidates.Num() - NumAdmitted);
+				}
+
+				// Draws reading entries this frame get all of them, also when switching to inline: such a frame may go over budget.
+				RasterBytes += (PrimitiveDemand.DrawMode == EDrawMode::Cache || bProbesEntries) ? DemandedBytes : 0;
+				RasterStats.CachedPrimitives += (PrimitiveDemand.DrawMode == EDrawMode::Cache) ? 1 : 0;
+			}
+
+			RasterStats.EntryBytes = RasterBytes;
+		}
+
+#if RHI_RAYTRACING
+		// Ray tracing: active slots of relevant primitives, closest first; each slot's cost per LOD is its BLAS plus an entry raster does not
+		// keep anyway.
+		{
+			const uint64 RayTracingBudgetBytes = GetBudgetBytes(GSkinningCacheRayTracingBudgetMB);
+
+			struct FCandidateSlot
+			{
+				int32 PrimitiveHandle = INDEX_NONE;
+				uint32 Slot = 0;
+			};
+
+			TArray<Budget::FRayTracingCandidate, SceneRenderingAllocator> Candidates;
+			TArray<uint64, SceneRenderingAllocator> CandidateCosts;
+			TArray<FCandidateSlot, SceneRenderingAllocator> CandidateSlots;
+
+			for (TUniquePtr<FPrimitive>& PrimitivePtr : Primitives)
+			{
+				FPrimitive& Primitive = *PrimitivePtr;
+
+				// Admission starts over every plan: slots that are not candidates have no admitted LOD.
+				for (FRayTracingSlot& RayTracingSlot : Primitive.RayTracing.Slots)
+				{
+					RayTracingSlot.AdmittedLOD = INDEX_NONE;
+				}
+
+				if (!Primitive.UsesRayTracing() || Primitive.RayTracing.NumPlansSinceRelevant > RelevancePlans)
+				{
+					continue;
+				}
+
+				const FRayTracingSlotDemand RayTracingSlotDemand = Demand.GetRayTracingSlots(Primitive);
+				const bool bSharesRasterEntries = Primitive.RayTracing.bSharesRasterEntries;
+				const int32 NumLODs = Primitive.MaxLOD + 1;
+
+				for (const uint32 Slot : EnumerateSetBits(Primitive.RayTracing.ProviderActiveSlots))
+				{
+					const int32 FirstCost = CandidateCosts.Num();
+					CandidateCosts.AddZeroed(NumLODs);
+					const TArrayView<uint64> CostByLOD = MakeArrayView(CandidateCosts).Slice(FirstCost, NumLODs);
+
+					for (FLODTable& LODTable : EnumerateLODTables(Primitive))
+					{
+						if (!LODTable.RayTracing)
+						{
+							continue;
+						}
+
+						const FTableDemand* TableDemand = Demand.FindTable(LODTable.Handle);
+						const bool bEntryKeptForRaster = bSharesRasterEntries && TableDemand && TableDemand->Raster.IsValidIndex(int32(Slot)) && TableDemand->Raster[Slot];
+						const uint32 NumEntryBytes = LODTable.GetRayTracedEntries(bSharesRasterEntries).GetNumEntryBytes();
+
+						CostByLOD[LODTable.LODIndex] = LODTable.RayTracingBLASBytesPerSlot + (bEntryKeptForRaster ? 0 : NumEntryBytes);
+					}
+
+					const int32 RasterLOD = Primitive.SelectableLODs.Clamp(RayTracingSlotDemand.MinLODs[Slot]);
+
+					int32 DesiredLOD = LODSelection::SelectRayTracingLOD(
+						RasterLOD,
+						RayTracingLODBias,
+						Primitive.MeshObject->RayTracingMinLOD,
+						Primitive.SelectableLODs.Min,
+						NumLODs);
+
+					while (DesiredLOD < Primitive.MaxLOD && CostByLOD[DesiredLOD] == 0)
+					{
+						++DesiredLOD;
+					}
+
+					Candidates.Add(
+					{
+						  .Priority = RayTracingSlotDemand.Priorities[Slot]
+						, .DesiredLOD = DesiredLOD
+						, .MaxLOD = Primitive.MaxLOD
+					});
+
+					CandidateSlots.Add({ .PrimitiveHandle = Primitive.Handle, .Slot = Slot });
+				}
+			}
+
+			// The cost arrays are complete: point each candidate at its slice.
+			int32 FirstCost = 0;
+			for (Budget::FRayTracingCandidate& Candidate : Candidates)
+			{
+				const int32 NumLODs = Candidate.MaxLOD + 1;
+				Candidate.CostByLOD = MakeArrayView(CandidateCosts).Slice(FirstCost, NumLODs);
+				FirstCost += NumLODs;
+			}
+
+			TArray<int32, SceneRenderingAllocator> AdmittedLODs;
+			AdmittedLODs.SetNumUninitialized(Candidates.Num());
+
+			RayTracingStats.AdmittedBytes = Budget::AdmitRayTracingSlots(Candidates, RayTracingBudgetBytes, AdmittedLODs);
+			RayTracingStats.BudgetBytes = RayTracingBudgetBytes;
+
+			for (int32 CandidateIndex = 0; CandidateIndex < CandidateSlots.Num(); ++CandidateIndex)
+			{
+				const FCandidateSlot& CandidateSlot = CandidateSlots[CandidateIndex];
+				const int32 AdmittedLOD = AdmittedLODs[CandidateIndex];
+
+				Primitives[CandidateSlot.PrimitiveHandle]->RayTracing.Slots[CandidateSlot.Slot].AdmittedLOD = int8(AdmittedLOD);
+				RayTracingStats.AdmittedSlots += (AdmittedLOD != INDEX_NONE) ? 1 : 0;
+			}
+
+			RayTracingStats.OverBudgetSlots = Candidates.Num() - RayTracingStats.AdmittedSlots;
+		}
+#endif
+	}
+
+	// =========================================================================
+	// Phase 5: Allocate
+	// =========================================================================
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::Allocate);
+
+#if RHI_RAYTRACING
+		// Ray tracing entries: each slot's admitted LOD, and its older ray traced LOD until the admitted LOD's BLAS is built. A pass of its own:
+		// a slot's requests read the BLAS state of other tables, which the table loop below changes.
+		const auto RequestRayTracing = [this, &Demand](const FPrimitive& Primitive, int32 LODIndex, uint32 Slot)
+		{
+			const FLODTable* LODTable = FindLODTable(Primitive, LODIndex);
+			if (LODTable && LODTable->RayTracing)
+			{
+				Demand.FindOrAddTable(*LODTable).RayTracing[Slot] = true;
+			}
+		};
+
+		for (const TUniquePtr<FPrimitive>& PrimitivePtr : Primitives)
+		{
+			const FPrimitive& Primitive = *PrimitivePtr;
+			if (!Primitive.UsesRayTracing())
+			{
+				continue;
+			}
+
+			for (uint32 Slot = 0; Slot < Primitive.NumSlots; ++Slot)
+			{
+				const FRayTracingSlot& RayTracingSlot = Primitive.RayTracing.Slots[Slot];
+				if (RayTracingSlot.AdmittedLOD == INDEX_NONE)
+				{
+					continue;
+				}
+
+				RequestRayTracing(Primitive, RayTracingSlot.AdmittedLOD, Slot);
+
+				const EBLASState AdmittedState = GetBLASState(Primitive, RayTracingSlot.AdmittedLOD, Slot);
+				if (LODSelection::ShouldKeepOlderLOD(RayTracingSlot.AdmittedLOD, AdmittedState, RayTracingSlot.RayTracedLOD, Primitive.SelectableLODs.Min))
+				{
+					RequestRayTracing(Primitive, RayTracingSlot.RayTracedLOD, Slot);
+				}
+			}
+		}
+#endif
+
+		// Tables that held entries release the ones no longer demanded.
+		for (const int32 LODTableHandle : LODTablesWithEntries)
+		{
+			if (LODTables.IsValidIndex(LODTableHandle) && LODTables[LODTableHandle]->HasEntries())
+			{
+				Demand.FindOrAddTable(*LODTables[LODTableHandle]);
+			}
+		}
+
+		LODTablesWithEntries.Reset();
+		bool bAnyMissing = false;
+
+		// Slot tables match the decision; BLASes cover the ray traced entries.
+		for (FTableDemand& TableDemand : Demand.GetTables())
+		{
+			FLODTable& LODTable = *LODTables[TableDemand.LODTableHandle];
+
+			check(LODTable.PrimitiveHandle != INDEX_NONE);
+
+#if RHI_RAYTRACING
+			// Shared raster entries that ray traced slots use are skinned every frame.
+			const bool bSharesRasterEntries = Primitives[LODTable.PrimitiveHandle]->RayTracing.bSharesRasterEntries;
+			if (bSharesRasterEntries)
+			{
+				TableDemand.Raster.CombineWithBitwiseOR(TableDemand.RayTracing, EBitwiseOperatorFlags::MaintainSize);
+				TableDemand.Skinned.CombineWithBitwiseOR(TableDemand.RayTracing, EBitwiseOperatorFlags::MaintainSize);
+			}
+#endif
+
+			LODTable.RasterEntries.Apply(RHICmdList, TableDemand.Raster, *Storage, Releases);
+			bAnyMissing |= LODTable.RasterEntries.HasMissingAllocations();
+
+#if RHI_RAYTRACING
+			FRayTracingEntries* RayTracing = LODTable.RayTracing.Get();
+			if (RayTracing && !bSharesRasterEntries)
+			{
+				RayTracing->Entries.Apply(RHICmdList, TableDemand.RayTracing, *Storage, Releases);
+				bAnyMissing |= RayTracing->Entries.HasMissingAllocations();
+			}
+#endif
+
+			if (LODTable.HasEntries())
+			{
+				LODTablesWithEntries.Add(LODTable.Handle);
+			}
+
+#if RHI_RAYTRACING
+			if (!RayTracing)
+			{
+				continue;
+			}
+
+			// BLASes: released when no longer ray traced or their entry moved, created for ray traced entries without one.
+			const FSlotTable& Entries = LODTable.GetRayTracedEntries(bSharesRasterEntries);
+			const uint32 NumPoseBytes = LODTable.NumPoseBytes;
+
+			for (uint32 Slot = 0; Slot < uint32(RayTracing->Slots.Num()); ++Slot)
+			{
+				FRayTracingSlotGeometry& SlotGeometry = RayTracing->Slots[Slot];
+				const FSlotTable::FEntry& Entry = Entries[Slot];
+
+				const bool bRayTraced = TableDemand.RayTracing[Slot] && Entry.IsActive();
+				const uint32 EntryOffset = Entry.Block.Offset;
+
+				// Raster entries hold two poses; ray tracing entries hold one. A moved entry's BLAS would make hit shading read the freed block.
+				const bool bAtSecondPose = bSharesRasterEntries && (SlotGeometry.VertexOffset == EntryOffset + NumPoseBytes);
+				const bool bEntryMoved = (SlotGeometry.VertexOffset != EntryOffset) && !bAtSecondPose;
+
+				if (SlotGeometry.Geometry != INDEX_NONE && (!bRayTraced || bEntryMoved))
+				{
+					ReleaseGeometry(*RayTracing, Slot);
+				}
+
+				if (!bRayTraced || SlotGeometry.Geometry != INDEX_NONE)
+				{
+					continue;
+				}
+
+				SlotGeometry.VertexOffset = Layout::GetCurrentPoseOffset(Entry, NumPoseBytes);
+				SlotGeometry.Geometry = RayTracing->Geometries.Create(
+					RHICmdList,
+					LODTable.RayTracingGeometryTemplate,
+					Storage->GetBuffer(),
+					SlotGeometry.VertexOffset,
+					LODTable.LODIndex,
+					Slot);
+
+				const bool bCreated = (SlotGeometry.Geometry != INDEX_NONE);
+				SlotGeometry.State = bCreated ? EBLASState::Unbuilt : EBLASState::None;
+				bAnyMissing |= !bCreated;
+			}
+#endif
+		}
+
+		if (bAnyMissing && !bReportedAllocationFailure)
+		{
+			bReportedAllocationFailure = true;
+			UE_LOGF(LogRenderer, Warning, "Skinning cache: failed to allocate vertex storage or a BLAS; affected instances draw inline or the reference pose and trace static geometry. Storage is retried with a backoff of up to %u plans, BLASes next plan.", FSlotTable::MaxActivationBackoff);
+		}
+	}
+
+	// =========================================================================
+	// Phase 6: Emit
+	// =========================================================================
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::Emit);
+
+		int32 NumRestartedEntries = 0;
+
+		TArray<Dispatch::FSlotWriteRange, SceneRenderingAllocator> SlotWriteRanges;
+
+		const auto AdvanceEntries = [&Packet, &RasterStats, &NumRestartedEntries, &SlotWriteRanges](
+			FSlotTable& Entries,
+			int32 SourceHandle,
+			uint32 PrimitiveIndex,
+			bool bHasPreviousPositions,
+			const TBitArray<SceneRenderingBitArrayAllocator>& SkinnedSlots,
+			bool bResetsHistory,
+			const TBitArray<SceneRenderingBitArrayAllocator>* RasterStatsSlots)
+		{
+			const uint32 FirstSlotWrite = Layout::GetNumSlotWrites(Packet.SlotWrites);
+
+			for (uint32 Slot = 0; Slot < Entries.GetNumSlots(); ++Slot)
+			{
+				FSlotTable::FEntry& Entry = Entries[Slot];
+				if (!Entry.IsActive())
+				{
+					continue;
+				}
+
+				const Layout::FSlotWriteDecision Decision = Layout::DecideSlotWrite(Entry,
+				{
+					.bHasPreviousPositions = bHasPreviousPositions,
+					.bPoseChanged = SkinnedSlots[Slot],
+					.bResetsHistory = bResetsHistory
+				});
+				const bool bSkins = (Decision.Action == Layout::ESlotWriteAction::Skin);
+
+				if (RasterStatsSlots && (*RasterStatsSlots)[Slot])
+				{
+					++RasterStats.Entries;
+					RasterStats.SkinnedEntries += bSkins ? 1 : 0;
+					RasterStats.HeldEntries += bSkins ? 0 : 1;
+				}
+
+				if (Decision.Action != Layout::ESlotWriteAction::None)
+				{
+					NumRestartedEntries += (Decision.SlotWriteFlags & SKINNING_CACHE_SLOT_WRITE_SKIN_PREVIOUS) != 0 ? 1 : 0;
+
+					Layout::AppendSlotWrite(Packet.SlotWrites,
+					{
+						  .Slot = Slot
+						, .Flags = Decision.SlotWriteFlags
+						, .EntryOffset = Entry.Block.Offset
+						, .PrimitiveIndex = PrimitiveIndex
+					});
+				}
+
+				Entry.CurrentPoseHalf = Decision.CurrentPoseHalf;
+				Entry.bWasSkinnedLastPlan = bSkins;
+				Entry.bHasPose = true;
+			}
+
+			const uint32 NumSlotWrites = Layout::GetNumSlotWrites(Packet.SlotWrites) - FirstSlotWrite;
+			if (NumSlotWrites > 0)
+			{
+				SlotWriteRanges.Add(
+				{
+					  .SourceHandle = SourceHandle
+					, .FirstSlotWrite = FirstSlotWrite
+					, .NumSlotWrites = NumSlotWrites
+					, .bHasPreviousPositions = bHasPreviousPositions
+				});
+			}
+		};
+
+#if RHI_RAYTRACING
+		TArray<Budget::FBuildCandidate, SceneRenderingAllocator> BuildCandidates;
+		RayTracingBuilds.Refits.Reset();
+#endif
+
+		for (const FTableDemand& TableDemand : Demand.GetTables())
+		{
+			FLODTable& LODTable = *LODTables[TableDemand.LODTableHandle];
+			check(TableDemand.Read.Num() == int32(LODTable.RasterEntries.GetNumSlots()));
+
+			check(LODTable.PrimitiveHandle != INDEX_NONE);
+			const FPrimitive& Primitive = *Primitives[LODTable.PrimitiveHandle];
+			const FPrimitiveDemand& PrimitiveDemand = Demand.GetPrimitive(LODTable.PrimitiveHandle);
+			const uint32 PrimitiveIndex = uint32(Primitive.PrimitiveIndex);
+
+			// Raster entries. Raster stats count only the entries drawing instances read.
+			{
+				const bool bHasPreviousPositions = true;
+				const bool bResetsHistory = (Packet.PoseUpdates[Primitive.Handle] == EPoseUpdate::ResetsHistory);
+				const TBitArray<SceneRenderingBitArrayAllocator>* RasterStatsSlots = PrimitiveDemand.bDrawsReadEntries ? &TableDemand.Read : nullptr;
+				AdvanceEntries(LODTable.RasterEntries, LODTable.SourceHandle, PrimitiveIndex, bHasPreviousPositions, TableDemand.Skinned, bResetsHistory, RasterStatsSlots);
+			}
+
+#if RHI_RAYTRACING
+			FRayTracingEntries* RayTracing = LODTable.RayTracing.Get();
+			if (!RayTracing)
+			{
+				continue;
+			}
+
+			const bool bSharesRasterEntries = Primitive.RayTracing.bSharesRasterEntries;
+
+			// Own ray tracing entries exist only while ray traced, so every active one is skinned.
+			if (!bSharesRasterEntries)
+			{
+				const bool bHasPreviousPositions = false;
+				const bool bResetsHistory = false;
+				AdvanceEntries(RayTracing->Entries, LODTable.SourceHandle, PrimitiveIndex, bHasPreviousPositions, TableDemand.RayTracing, bResetsHistory, nullptr);
+			}
+
+			const TArrayView<float> SlotPriorities = Demand.GetRayTracingSlots(Primitive).Priorities;
+			const bool bIsUncapped = !Primitive.RayTracing.bHasBuiltSlots;
+
+			// BLASes: built ones refit at the entry's new pose, unbuilt ones become initial build candidates.
+			const FSlotTable& RayTracedEntries = LODTable.GetRayTracedEntries(bSharesRasterEntries);
+			const uint32 NumPoseBytes = LODTable.NumPoseBytes;
+
+			for (int32 Slot = 0; Slot < RayTracing->Slots.Num(); ++Slot)
+			{
+				FRayTracingSlotGeometry& SlotGeometry = RayTracing->Slots[Slot];
+				const bool bHasGeometry = (SlotGeometry.Geometry != INDEX_NONE);
+
+				if (bHasGeometry)
+				{
+					FRayTracingGeometry& Geometry = RayTracing->Geometries.Get(SlotGeometry.Geometry);
+
+					SlotGeometry.VertexOffset = Layout::GetCurrentPoseOffset(RayTracedEntries[Slot], NumPoseBytes);
+
+					if (SlotGeometry.State == EBLASState::Built)
+					{
+						const bool bRequiresUpdate = true;
+						Geometry.SetRequiresUpdate(bRequiresUpdate);
+						RayTracingBuilds.Refits.Add({ .LODTableIndex = LODTable.Handle, .Slot = uint32(Slot) });
+					}
+				}
+
+				if (SlotGeometry.State == EBLASState::Unbuilt)
+				{
+					BuildCandidates.Add(
+					{
+						  .Ref = { .LODTableIndex = LODTable.Handle, .Slot = uint32(Slot) }
+						, .Priority = SlotPriorities.IsValidIndex(Slot) ? SlotPriorities[Slot] : 0.0f
+						, .NumTriangles = LODTable.RayTracingTrianglesPerSlot
+						, .bIsUncapped = bIsUncapped
+					});
+				}
+
+				RayTracingStats.ActiveSlots += bHasGeometry ? 1 : 0;
+				RayTracingStats.SharedSlots += (bHasGeometry && bSharesRasterEntries) ? 1 : 0;
+				RayTracingStats.BuiltSlots += (SlotGeometry.State == EBLASState::Built) ? 1 : 0;
+			}
+
+			RayTracingStats.VertexBytes += uint64(RayTracing->Entries.GetNumActive()) * RayTracing->Entries.GetNumEntryBytes();
+			RayTracingStats.BLASBytes += RayTracing->Geometries.GetBytes();
+#endif
+		}
+
+		CSV_CUSTOM_STAT(SkinningRasterCache, RestartedEntries, NumRestartedEntries, ECsvCustomStatOp::Set);
+
+		// Slot write dispatches: one per source and previous positions mode.
+		{
+			TArray<Dispatch::FSlotWriteRange, SceneRenderingAllocator> SlotWriteGroups;
+			Dispatch::GroupSlotWriteRanges(SlotWriteRanges, Packet.SlotWrites, SKINNING_CACHE_NUM_SLOT_WRITE_WORDS, SlotWriteGroups);
+
+			Packet.SlotWriteDispatches.Reserve(SlotWriteGroups.Num());
+			for (const Dispatch::FSlotWriteRange& Group : SlotWriteGroups)
+			{
+				Packet.SlotWriteDispatches.Add(
+				{
+					  .Source = LODSources[Group.SourceHandle]
+					, .FirstSlotWrite = Group.FirstSlotWrite
+					, .NumSlotWrites = Group.NumSlotWrites
+					, .bHasPreviousPositions = Group.bHasPreviousPositions
+				});
+			}
+		}
+
+#if RHI_RAYTRACING
+		// Initial builds: closest first under the triangle cap, uncapped for primitives without built slots yet.
+		{
+			const uint64 MaxInitialBuildTriangles = bCompactsStorage ? 0 : uint64(FMath::Max(GSkinningCacheRayTracingMaxInitialBuildTrianglesPerFrame, 0));
+			Budget::SelectRayTracingInitialBuilds(BuildCandidates, MaxInitialBuildTriangles, RayTracingBuilds.Initial);
+
+			for (const FSlotRef& Ref : RayTracingBuilds.Initial)
+			{
+				LODTables[Ref.LODTableIndex]->RayTracing->Slots[Ref.Slot].State = EBLASState::Pending;
+			}
+		}
+#endif
+	}
+
+	// =========================================================================
+	// Phase 7: Publish
+	// =========================================================================
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::Publish);
+
+		const int32 NumPendingVertexFactoryChanges = VertexFactoryChanges.Num();
+
+		// Per primitive: the ray traced view, the draw mode switch, and the instance state words
+		// (LOD and the entry draws read; the reference pose without one).
+		for (TUniquePtr<FPrimitive>& PrimitivePtr : Primitives)
+		{
+			FPrimitive& Primitive = *PrimitivePtr;
+			const FPrimitiveDemand& PrimitiveDemand = Demand.GetPrimitive(Primitive.Handle);
+
+#if RHI_RAYTRACING
+			if (Primitive.UsesRayTracing())
+			{
+				PublishRayTracingView(Primitive);
+				RayTracingStats.FallbackInstances += Primitive.RayTracing.StaticPoseInstanceIndices.Num();
+			}
+#endif
+
+			if (PrimitiveDemand.DrawMode != Primitive.Raster.DrawMode)
+			{
+				VertexFactoryChanges.Add(
+				{
+					  .MeshObject = Primitive.MeshObject
+					, .PrimitiveIndex = Primitive.PrimitiveIndex
+					, .bUseRasterSkinningCache = (PrimitiveDemand.DrawMode == EDrawMode::Cache)
+				});
+			}
+
+			const bool bDrawsReadEntries = PrimitiveDemand.bDrawsReadEntries;
+			Primitive.Raster.DrawMode = PrimitiveDemand.DrawMode;
+			Primitive.Raster.bDrawsReadEntries = bDrawsReadEntries;
+
+			if (!Primitive.UsesRaster())
+			{
+				Instances.UnpublishStates(Primitive.PrimitiveIndex);
+				continue;
+			}
+
+			if (bDrawsReadEntries && PrimitiveDemand.DrawMode == EDrawMode::Cache)
+			{
+				RasterStats.CachedInstances += Primitive.Instances.NumInstances;
+			}
+
+			const TConstArrayView<FSkinningCacheInstances::FInstance> PrimitiveInstances = Instances.GetInstances(Primitive.Instances);
+			const TArrayView<uint32> StateWords = Instances.PublishStates(Primitive.PrimitiveIndex, Primitive.Instances);
+
+			for (int32 InstanceIndex = 0; InstanceIndex < PrimitiveInstances.Num(); ++InstanceIndex)
+			{
+				const FSkinningCacheInstances::FInstance& Instance = PrimitiveInstances[InstanceIndex];
+				const int32 InstanceLOD = int32(Instance.LODIndex);
+				const bool bReadsEntry = bDrawsReadEntries && (Instance.Slot < Primitive.NumSlots) && Primitive.Raster.IsCachedLOD(InstanceLOD);
+				const FLODTable* LODTable = bReadsEntry ? FindLODTable(Primitive, InstanceLOD) : nullptr;
+
+				uint32 EntryBits = SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK;
+				if (LODTable)
+				{
+					EntryBits = Layout::GetInstanceStateEntryBits(LODTable->RasterEntries[Instance.Slot]);
+				}
+
+				StateWords[InstanceIndex] = FSkinningCacheInstances::PackState(Instance.LODIndex) | EntryBits;
+			}
+		}
+
+		CSV_CUSTOM_STAT(SkinningRasterCache, DrawRebuilds, VertexFactoryChanges.Num() - NumPendingVertexFactoryChanges, ECsvCustomStatOp::Accumulate);
+	}
+
+	// The committed size is the last resolved commit (the previous frame's): this frame's commit resolves when the graph compiles.
+	CurrentStats.StorageUsedBytes = Storage->GetUsedBytes();
+	CurrentStats.StorageCommittedBytes = Storage->GetCommittedBytes();
+	ReportFrameStats();
+
+#if !UE_BUILD_SHIPPING
+	if (GSkinningCacheAudit)
+	{
+		Audit();
+	}
+#endif
+}
+
+#if RHI_RAYTRACING
+UE::SkinningCache::EBLASState FSkinningCache::GetBLASState(const FPrimitive& Primitive, int32 LODIndex, uint32 Slot) const
+{
+	using UE::SkinningCache::EBLASState;
+
+	const FLODTable* LODTable = FindLODTable(Primitive, LODIndex);
+	if (!LODTable || !LODTable->RayTracing || !LODTable->RayTracing->Slots.IsValidIndex(int32(Slot)))
+	{
+		return EBLASState::None;
+	}
+
+	return LODTable->RayTracing->Slots[Slot].State;
+}
+
+void FSkinningCache::PublishRayTracingView(FPrimitive& Primitive)
+{
+	using namespace UE::SkinningCache;
+	using namespace UE::SkinningCache::Private;
+
+	for (uint32 Slot = 0; Slot < Primitive.NumSlots; ++Slot)
+	{
+		FRayTracingSlot& RayTracingSlot = Primitive.RayTracing.Slots[Slot];
+
+		const EBLASState AdmittedState = GetBLASState(Primitive, RayTracingSlot.AdmittedLOD, Slot);
+		const EBLASState RayTracedState = GetBLASState(Primitive, RayTracingSlot.RayTracedLOD, Slot);
+		RayTracingSlot.RayTracedLOD = int8(LODSelection::SelectRayTracedLOD(
+			RayTracingSlot.AdmittedLOD,
+			AdmittedState,
+			RayTracingSlot.RayTracedLOD,
+			RayTracedState,
+			Primitive.SelectableLODs.Min));
+
+		FSkinningRayTracingSlot& RayTracedSlot = Primitive.RayTracing.RayTracedSlots[Slot];
+		RayTracedSlot = FSkinningRayTracingSlot();
+
+		const FLODTable* RayTraced = FindLODTable(Primitive, RayTracingSlot.RayTracedLOD);
+		if (!RayTraced)
+		{
+			continue;
+		}
+
+		RayTracedSlot.Geometry = &RayTraced->RayTracing->Geometries.Get(RayTraced->RayTracing->Slots[Slot].Geometry);
+		RayTracedSlot.VertexFactoryUniformBuffer = RayTraced->RayTracingUniformBuffer.GetReference();
+		RayTracedSlot.LODIndex = RayTracingSlot.RayTracedLOD;
+	}
+
+	Primitive.RayTracing.StaticPoseInstanceIndices.Reset();
+
+	if (!Primitive.RayTracing.HasSlotGroups(Primitive.NumSlots))
+	{
+		return;
+	}
+
+	const uint32 InvalidSlotGroup = FRayTracingState::GetInvalidSlotGroup(Primitive.NumSlots);
+	for (uint32 Group = 0; Group <= InvalidSlotGroup; ++Group)
+	{
+		const TConstArrayView<uint32> GroupInstances = Primitive.RayTracing.GetGroupInstances(Group);
+		const bool bRayTracesStaticPose = (Group == InvalidSlotGroup) || !Primitive.RayTracing.RayTracedSlots[Group].Geometry;
+
+		if (!GroupInstances.IsEmpty() && bRayTracesStaticPose)
+		{
+			Primitive.RayTracing.StaticPoseInstanceIndices.Append(GroupInstances);
+		}
+	}
+}
+#endif
+
+int32 FSkinningCache::AddLODTable(FRHICommandListBase& RHICmdList, const FPrimitive& Primitive, int32 LODIndex)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::AddLODTable);
+
+	const FSkeletalMeshObject& MeshObject = *Primitive.MeshObject;
+
+	// Transforms are laid out by the unified bone map, which is the only layout valid for a LOD other than the rendered one.
+	const FSkeletalMeshRenderData& RenderData = MeshObject.GetSkeletalMeshRenderData();
+	const bool bHasVertices = RenderData.LODRenderData.IsValidIndex(LODIndex) && RenderData.LODRenderData[LODIndex].GetNumVertices() > 0;
+
+	if (!bHasVertices || !RenderData.HasUnifiedBoneMap())
+	{
+		return INDEX_NONE;
+	}
+
+	const FSkeletalMeshLODRenderData& LODData = RenderData.LODRenderData[LODIndex];
+	const uint64 MaxDispatchVertices = uint64(GRHIMaxDispatchThreadGroupsPerDimension.X) * UE::SkinningCache::SkinThreadGroupSize;
+
+	if (uint64(LODData.GetNumVertices()) > MaxDispatchVertices)
+	{
+		return INDEX_NONE;
+	}
+
+	const FSkinWeightVertexBufferInfo SkinWeights = MeshObject.GetSkinWeightVertexBuffer_RenderThread(LODIndex);
+	const UE::SkinningCache::FLODSourceKey SourceKey = UE::SkinningCache::MakeLODSourceKey(LODData, SkinWeights);
+	int32 SourceHandle = LODSources.AddReference(SourceKey);
+
+	if (SourceHandle == INDEX_NONE)
+	{
+		// Buffers not ready yet: the next plan tries again.
+		UE::SkinningCache::FLODSource Source;
+		if (!Source.Init(RHICmdList, LODData, SkinWeights))
+		{
+			return INDEX_NONE;
+		}
+
+		SourceHandle = LODSources.Add(SourceKey, MoveTemp(Source));
+	}
+
+	TUniquePtr<FLODTable> NewLODTable = MakeUnique<FLODTable>(LODSources[SourceHandle].NumPoseBytes);
+	NewLODTable->SourceHandle = SourceHandle;
+	NewLODTable->LODIndex = LODIndex;
+	NewLODTable->PrimitiveHandle = Primitive.Handle;
+	NewLODTable->RasterEntries.SetNumSlots(Primitive.NumSlots, *Storage, Releases);
+
+#if RHI_RAYTRACING
+	NewLODTable->bRayTracingPending = IsRayTracingEnabled() && RenderData.bSupportRayTracing;
+#endif
+
+	const int32 LODTableHandle = LODTables.Add(MoveTemp(NewLODTable));
+	LODTables[LODTableHandle]->Handle = LODTableHandle;
+	return LODTableHandle;
+}
+
+#if RHI_RAYTRACING
+bool FSkinningCache::InitLODTableRayTracing(FLODTable& LODTable, const FSkeletalMeshObject& MeshObject) const
+{
+	const int32 LODIndex = LODTable.LODIndex;
+	const FSkeletalMeshRenderData& RenderData = MeshObject.GetSkeletalMeshRenderData();
+	const FSkeletalMeshLODRenderData& LODData = RenderData.LODRenderData[LODIndex];
+	const FVertexFactory* VertexFactory = MeshObject.GetStaticSkinVertexFactory(LODIndex, 0, ESkinVertexFactoryMode::RayTracing);
+	const FRawStaticIndexBuffer16or32Interface* IndexBuffer = LODData.MultiSizeIndexContainer.GetIndexBuffer();
+
+	if (!VertexFactory || VertexFactory->GetType() != &FLocalVertexFactory::StaticType || !IndexBuffer)
+	{
+		return true;
+	}
+
+	const FLocalVertexFactory& LocalVertexFactory = *static_cast<const FLocalVertexFactory*>(VertexFactory);
+	if (!LocalVertexFactory.IsInitialized() || !IndexBuffer->IndexBufferRHI)
+	{
+		return false;
+	}
+
+	FRayTracingGeometryInitializer& Initializer = LODTable.RayTracingGeometryTemplate;
+	Initializer.IndexBuffer = IndexBuffer->IndexBufferRHI;
+	Initializer.IndexBufferStride = LODData.MultiSizeIndexContainer.GetDataTypeSize();
+	Initializer.GeometryType = RTGT_Triangles;
+	Initializer.bFastBuild = true;
+	Initializer.bAllowUpdate = true;
+	Initializer.bAllowCompaction = false;
+	Initializer.OwnerName = RenderData.OwnerName;
+
+	// Hit shaders read the pose's tangents after its positions through the segment's vertex buffer view, which spans MaxVertices vertices:
+	// the view covers the whole pose, and the vertices past the mesh's (tangent bytes) are never indexed.
+	const uint32 NumPoseViewVertices = UE::SkinningCache::Layout::GetNumPoseViewVertices(LODTable.NumPoseBytes);
+
+	for (const FSkelMeshRenderSection& Section : LODData.RenderSections)
+	{
+		FRayTracingGeometrySegment& Segment = Initializer.Segments.AddDefaulted_GetRef();
+		Segment.VertexBufferElementType = VET_Float3;
+		Segment.VertexBufferStride = SKINNING_CACHE_NUM_POSITION_BYTES;
+		Segment.MaxVertices = NumPoseViewVertices;
+		Segment.FirstPrimitive = Section.BaseIndex / 3;
+		Segment.NumPrimitives = Section.NumTriangles;
+		Segment.bEnabled = !Section.bDisabled && Section.bVisibleInRayTracing;
+
+		Initializer.TotalPrimitiveCount += Section.NumTriangles;
+	}
+
+	if (Initializer.TotalPrimitiveCount == 0)
+	{
+		return true;
+	}
+
+	LODTable.RayTracingTrianglesPerSlot = Initializer.TotalPrimitiveCount;
+
+	// The size query needs vertex buffers; the source positions have the same count and format as the skinned ones.
+	FRayTracingGeometryInitializer SizeInitializer = Initializer;
+	for (FRayTracingGeometrySegment& Segment : SizeInitializer.Segments)
+	{
+		Segment.VertexBuffer = LODData.StaticVertexBuffers.PositionVertexBuffer.VertexBufferRHI;
+		Segment.VertexBufferStride = sizeof(FVector3f);
+		Segment.MaxVertices = LODData.GetNumVertices();
+	}
+
+	LODTable.RayTracingBLASBytesPerSlot = RHICalcRayTracingGeometrySize(SizeInitializer).ResultSize;
+
+	FLocalVertexFactoryUniformShaderParameters UniformParameters;
+	GetLocalVFUniformShaderParameters(UniformParameters, &LocalVertexFactory, 0, nullptr, 0, 0);
+	UniformParameters.Flags |= UE::HLSL::PackSkinningCacheVertexFactoryFlags(LODTable.NumPoseBytes, LODSources[LODTable.SourceHandle].bHasHighPrecisionTangents);
+
+	LODTable.RayTracingUniformBuffer = TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters>::CreateUniformBufferImmediate(UniformParameters, UniformBuffer_MultiFrame);
+
+	return true;
+}
+#endif
+
+#if !UE_BUILD_SHIPPING
+void FSkinningCache::Audit() const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::Audit);
+
+	using namespace UE::SkinningCache;
+	using namespace UE::SkinningCache::Private;
+
+	TArray<FString> Errors;
+	uint64 UsedBytes = 0;
+
+	const auto AuditSlotTable = [&Errors, &UsedBytes](const FSlotTable& Entries, const TCHAR* Kind, int32 LODTableIndex)
+	{
+		TArray<FString> TableErrors;
+		Entries.Validate(TableErrors);
+
+		for (const FString& Error : TableErrors)
+		{
+			Errors.Add(FString::Printf(TEXT("LOD table %d %s: %s"), LODTableIndex, Kind, *Error));
+		}
+
+		for (const FSlotTable::FEntry& Entry : Entries.GetEntries())
+		{
+			UsedBytes += Entry.Block.Size;
+		}
+	};
+
+	for (const TUniquePtr<FLODTable>& LODTablePtr : LODTables)
+	{
+		const FLODTable& LODTable = *LODTablePtr;
+		const bool bIsPrimitiveTable = Primitives.IsValidIndex(LODTable.PrimitiveHandle)
+			&& Primitives[LODTable.PrimitiveHandle]->LODTablesByLOD[LODTable.LODIndex] == LODTable.Handle;
+
+		if (!bIsPrimitiveTable)
+		{
+			Errors.Add(FString::Printf(TEXT("LOD table %d is not its primitive's table of LOD %d"), LODTable.Handle, LODTable.LODIndex));
+			continue;
+		}
+
+		AuditSlotTable(LODTable.RasterEntries, TEXT("raster"), LODTable.Handle);
+
+#if RHI_RAYTRACING
+		const FRayTracingEntries* RayTracing = LODTable.RayTracing.Get();
+		if (!RayTracing)
+		{
+			continue;
+		}
+
+		AuditSlotTable(RayTracing->Entries, TEXT("ray tracing"), LODTable.Handle);
+
+		const bool bSharesRasterEntries = Primitives[LODTable.PrimitiveHandle]->RayTracing.bSharesRasterEntries;
+		const FSlotTable& RayTraced = bSharesRasterEntries ? LODTable.RasterEntries : RayTracing->Entries;
+		const uint32 NumPoseBytes = LODTable.NumPoseBytes;
+
+		for (int32 Slot = 0; Slot < RayTracing->Slots.Num(); ++Slot)
+		{
+			const FRayTracingSlotGeometry& SlotGeometry = RayTracing->Slots[Slot];
+			const FSlotTable::FEntry& Entry = RayTraced[Slot];
+			const bool bHasGeometry = (SlotGeometry.Geometry != INDEX_NONE);
+
+			if (bHasGeometry && (!Entry.IsActive() || Layout::GetCurrentPoseOffset(Entry, NumPoseBytes) != SlotGeometry.VertexOffset))
+			{
+				const TCHAR* EntryState = Entry.IsActive() ? TEXT("active") : TEXT("inactive");
+				Errors.Add(FString::Printf(TEXT("LOD table %d slot %d: BLAS over offset %u, entry %s at %u"), LODTable.Handle, Slot, SlotGeometry.VertexOffset, EntryState, Entry.Block.Offset));
+			}
+
+			if (bHasGeometry == (SlotGeometry.State == EBLASState::None))
+			{
+				Errors.Add(FString::Printf(TEXT("LOD table %d slot %d: BLAS state %d with geometry %d"), LODTable.Handle, Slot, int32(SlotGeometry.State), SlotGeometry.Geometry));
+			}
+		}
+#endif
+	}
+
+	for (const FReleaseList::FBlockRelease& Release : Releases.Blocks)
+	{
+		UsedBytes += (Release.Source == &Storage.Get()) ? Release.Block.Size : 0;
+	}
+
+	if (UsedBytes != Storage->GetUsedBytes())
+	{
+		Errors.Add(FString::Printf(TEXT("entries and pending releases use %llu bytes, the storage %llu"), UsedBytes, Storage->GetUsedBytes()));
+	}
+
+	for (const FString& Error : Errors)
+	{
+		UE_LOGF(LogRenderer, Error, "Skinning cache audit: %ls", *Error);
+	}
+}
+#endif

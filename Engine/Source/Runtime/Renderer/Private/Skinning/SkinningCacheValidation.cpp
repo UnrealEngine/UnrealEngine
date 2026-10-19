@@ -6,9 +6,14 @@
 
 #if !UE_BUILD_SHIPPING
 
+#include "InstanceLODOverrideDefinitions.h"
 #include "LogRenderer.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
+#include "Skinning/SkinningCache.h"
+#include "SkinningCacheDefinitions.h"
+#include "SkinningDefinitions.h"
 
 void FSkinningCacheStateValidation::Validate(FRDGBuilder& GraphBuilder, TConstArrayView<uint32> ExpectedWords, const TBitArray<>& Tracked, const TRefCountPtr<FRDGPooledBuffer>& StateDataBuffer, uint32 FirstStateWord)
 {
@@ -180,6 +185,293 @@ void FSkinningCacheHistoryValidation::Check(const FPendingReadback& Pending, con
 	{
 		return Pose.Frame + 1 < Pending.Frame;
 	});
+}
+
+bool FSkinningCache::FindEntry(int32 PrimitiveIndex, uint32 InstanceIndex, EUse Use, FEntryLocation& OutLocation) const
+{
+	using namespace UE::SkinningCache;
+
+	const FPrimitive* Primitive = FindPrimitive(PrimitiveIndex);
+	if (!Primitive || Primitive->NumSlots == 0)
+	{
+		return false;
+	}
+
+	const TConstArrayView<FSkinningCacheInstances::FInstance> PrimitiveInstances = Instances.GetInstances(Primitive->Instances);
+	if (!PrimitiveInstances.IsValidIndex(int32(InstanceIndex)))
+	{
+		return false;
+	}
+
+	const uint32 Slot = PrimitiveInstances[InstanceIndex].Slot;
+	if (Slot >= Primitive->NumSlots)
+	{
+		return false;
+	}
+
+	const FSkinningCacheInstances::FInstance& Instance = PrimitiveInstances[InstanceIndex];
+	const FLODTable* LODTable = nullptr;
+	const FSlotTable::FEntry* Entry = nullptr;
+	bool bHasPreviousPose = false;
+
+	if (Use == EUse::Raster)
+	{
+		const bool bDrawsEntry = Primitive->UsesRaster() && Primitive->Raster.bDrawsReadEntries && Primitive->Raster.IsCachedLOD(Instance.LODIndex);
+		LODTable = bDrawsEntry ? FindLODTable(*Primitive, Instance.LODIndex) : nullptr;
+		Entry = LODTable ? &LODTable->RasterEntries[Slot] : nullptr;
+		bHasPreviousPose = true;
+	}
+#if RHI_RAYTRACING
+	else if (Use == EUse::RayTracing && Primitive->UsesRayTracing() && Primitive->RayTracing.Slots.IsValidIndex(int32(Slot)))
+	{
+		const int32 RayTracedLOD = Primitive->RayTracing.Slots[Slot].RayTracedLOD;
+		const bool bIsRayTraced = (RayTracedLOD != INDEX_NONE) && IsRayTraceable(GetBLASState(*Primitive, RayTracedLOD, Slot));
+		LODTable = bIsRayTraced ? FindLODTable(*Primitive, RayTracedLOD) : nullptr;
+
+		const bool bSharesRasterEntries = Primitive->RayTracing.bSharesRasterEntries;
+		Entry = LODTable ? &LODTable->GetRayTracedEntries(bSharesRasterEntries)[Slot] : nullptr;
+		bHasPreviousPose = bSharesRasterEntries;
+	}
+#endif
+
+	if (!Entry || !Entry->IsActive())
+	{
+		return false;
+	}
+
+	const FSkeletalMeshLODRenderData& LODData = Primitive->RenderData->LODRenderData[LODTable->LODIndex];
+	const uint32 PreviousPoseOffset = Entry->Block.Offset + (1u - Entry->CurrentPoseHalf) * LODTable->NumPoseBytes;
+
+	OutLocation =
+	{
+		  .CurrentPoseOffset = Layout::GetCurrentPoseOffset(*Entry, LODTable->NumPoseBytes)
+		, .PreviousPoseOffset = bHasPreviousPose ? PreviousPoseOffset : ~0u
+		, .NumPoseBytes = LODTable->NumPoseBytes
+		, .NumVertices = LODData.GetNumVertices()
+		, .Slot = Slot
+		, .LODIndex = LODTable->LODIndex
+		, .bHasHighPrecisionTangents = LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseHighPrecisionTangentBasis()
+	};
+	return true;
+}
+
+void FSkinningCache::RequestPoseReadback(const FSkeletalMeshObject* MeshObject, uint32 InstanceIndex, bool bRayTracing, TFunction<void(FPoseReadback&&)>&& OnReadback)
+{
+	PoseReadbackRequests.Add(
+	{
+		  .OnReadback = MoveTemp(OnReadback)
+		, .MeshObject = MeshObject
+		, .InstanceIndex = InstanceIndex
+		, .bRayTracing = bRayTracing
+	});
+}
+
+void FSkinningCache::ReadBackPoses(
+	FRDGBuilder& GraphBuilder,
+	const TRefCountPtr<FRDGPooledBuffer>& TransformBuffer,
+	TFunctionRef<FPoseReadbackSource(const FSkeletalMeshObject* MeshObject)> FindSource)
+{
+	if (LastPoseReadbackFrame == GFrameCounterRenderThread)
+	{
+		return;
+	}
+
+	LastPoseReadbackFrame = GFrameCounterRenderThread;
+	CompletePoseReadbacks();
+
+	if (PoseReadbackRequests.IsEmpty())
+	{
+		return;
+	}
+
+	FRDGBufferRef StorageBuffer = Storage->Register(GraphBuilder);
+	FRDGBufferRef BoneBuffer = TransformBuffer ? GraphBuilder.RegisterExternalBuffer(TransformBuffer) : nullptr;
+	const FSkinningCacheInstances::FStateBuffers StateBuffers = Instances.GetStateBuffers(GraphBuilder);
+	FRDGBufferRef StateBuffer = StateBuffers.StateData ? StateBuffers.StateData->Desc.Buffer : nullptr;
+
+	for (FPoseReadbackRequest& Request : PoseReadbackRequests)
+	{
+		const FPoseReadbackSource Source = FindSource(Request.MeshObject);
+		const EUse Use = Request.bRayTracing ? EUse::RayTracing : EUse::Raster;
+		FEntryLocation Location;
+
+		const bool bHasEntry = StorageBuffer
+			&& Source.PrimitiveIndex != INDEX_NONE
+			&& FindEntry(Source.PrimitiveIndex, Request.InstanceIndex, Use, Location);
+		if (!bHasEntry)
+		{
+			Request.OnReadback({});
+			continue;
+		}
+
+		const bool bHasPreviousPose = (Location.PreviousPoseOffset != ~0u);
+		FPendingPoseReadback& Pending = PendingPoseReadbacks.Add_GetRef(
+		{
+			  .OnReadback = MoveTemp(Request.OnReadback)
+			, .PoseReadback = MakeUnique<FRHIGPUBufferReadback>(TEXT("SkinningCache.PoseReadback"))
+			, .Result = { .LODIndex = Location.LODIndex }
+			, .CurrentPoseOffset = Location.CurrentPoseOffset
+			, .NumPoseBytes = Location.NumPoseBytes
+			, .NumVertices = Location.NumVertices
+			, .PrimitiveIndex = Source.PrimitiveIndex
+			, .InstanceIndex = Request.InstanceIndex
+			, .bHasPreviousPose = bHasPreviousPose
+			, .bHasHighPrecisionTangents = Location.bHasHighPrecisionTangents
+			, .bRayTracing = Request.bRayTracing
+		});
+
+		{
+			const uint32 NumCopyBytes = bHasPreviousPose ? 2 * Location.NumPoseBytes : Location.NumPoseBytes;
+			FRDGBufferRef PoseCopy = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(NumCopyBytes), TEXT("SkinningCache.PoseReadbackCopy"));
+			AddCopyBufferPass(GraphBuilder, PoseCopy, 0, StorageBuffer, Location.CurrentPoseOffset, Location.NumPoseBytes);
+
+			if (bHasPreviousPose)
+			{
+				AddCopyBufferPass(GraphBuilder, PoseCopy, Location.NumPoseBytes, StorageBuffer, Location.PreviousPoseOffset, Location.NumPoseBytes);
+			}
+
+			AddEnqueueCopyPass(GraphBuilder, Pending.PoseReadback.Get(), PoseCopy, NumCopyBytes);
+		}
+
+#if !USE_COMPRESSED_BONE_TRANSFORM
+		if (!Source.bIsReferencePose && BoneBuffer)
+		{
+			const uint32 FirstBone = Source.TransformBufferOffset + 2 * Location.Slot * Source.MaxTransformCount;
+			const uint32 NumBoneBytes = 2 * Source.MaxTransformCount * sizeof(FMatrix3x4);
+			Pending.NumBones = Source.MaxTransformCount;
+			Pending.CurrentTransformSlot = Source.CurrentTransformSlot;
+			Pending.BoneReadback = MakeUnique<FRHIGPUBufferReadback>(TEXT("SkinningCache.BoneReadback"));
+
+			FRDGBufferRef BoneCopy = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(NumBoneBytes), TEXT("SkinningCache.BoneReadbackCopy"));
+			AddCopyBufferPass(GraphBuilder, BoneCopy, 0, BoneBuffer, FirstBone * sizeof(FMatrix3x4), NumBoneBytes);
+			AddEnqueueCopyPass(GraphBuilder, Pending.BoneReadback.Get(), BoneCopy, NumBoneBytes);
+		}
+#endif
+
+		if (!Request.bRayTracing && StateBuffer)
+		{
+			Pending.NumStateBytes = StateBuffer->Desc.GetSize();
+			Pending.FirstStateWord = StateBuffers.FirstStateWord;
+			Pending.NumStateRanges = StateBuffers.NumStateRanges;
+			Pending.StateReadback = MakeUnique<FRHIGPUBufferReadback>(TEXT("SkinningCache.StateReadback"));
+			AddEnqueueCopyPass(GraphBuilder, Pending.StateReadback.Get(), StateBuffer, Pending.NumStateBytes);
+		}
+	}
+
+	PoseReadbackRequests.Reset();
+}
+
+void FSkinningCache::CompletePoseReadbacks()
+{
+	for (int32 PendingIndex = PendingPoseReadbacks.Num() - 1; PendingIndex >= 0; --PendingIndex)
+	{
+		FPendingPoseReadback& Pending = PendingPoseReadbacks[PendingIndex];
+		const bool bHasBoneReadback = Pending.BoneReadback.IsValid();
+		const bool bHasStateReadback = Pending.StateReadback.IsValid();
+		const bool bIsReady = Pending.PoseReadback->IsReady()
+			&& (!bHasBoneReadback || Pending.BoneReadback->IsReady())
+			&& (!bHasStateReadback || Pending.StateReadback->IsReady());
+		if (!bIsReady)
+		{
+			continue;
+		}
+
+		FPoseReadback& Result = Pending.Result;
+
+		{
+			const bool bHasHighPrecisionTangents = Pending.bHasHighPrecisionTangents;
+			const uint32 NumReadPoseBytes = Pending.bHasPreviousPose ? 2 * Pending.NumPoseBytes : Pending.NumPoseBytes;
+			const uint8* PoseBytes = static_cast<const uint8*>(Pending.PoseReadback->Lock(NumReadPoseBytes));
+			const FVector3f* Positions = reinterpret_cast<const FVector3f*>(PoseBytes);
+
+			if (Pending.bHasPreviousPose)
+			{
+				const FVector3f* PreviousPositions = reinterpret_cast<const FVector3f*>(PoseBytes + Pending.NumPoseBytes);
+				Result.PreviousPositions.Append(PreviousPositions, Pending.NumVertices);
+			}
+
+			const uint8* Tangents = PoseBytes + UE::HLSL::GetSkinningCacheTangentsOffset(Pending.NumPoseBytes, bHasHighPrecisionTangents);
+			const uint32 NumTangentBytes = UE::HLSL::GetSkinningCacheNumTangentBytes(bHasHighPrecisionTangents);
+
+			Result.Positions.SetNumUninitialized(Pending.NumVertices);
+			Result.TangentsX.SetNumUninitialized(Pending.NumVertices);
+			Result.TangentsZ.SetNumUninitialized(Pending.NumVertices);
+
+			for (uint32 VertexIndex = 0; VertexIndex < Pending.NumVertices; ++VertexIndex)
+			{
+				Result.Positions[VertexIndex] = Positions[VertexIndex];
+
+				const uint8* VertexTangents = Tangents + VertexIndex * NumTangentBytes;
+				if (bHasHighPrecisionTangents)
+				{
+					const int16* Components = reinterpret_cast<const int16*>(VertexTangents);
+					Result.TangentsX[VertexIndex] = FVector4f(Components[0], Components[1], Components[2], Components[3]) / 32767.0f;
+					Result.TangentsZ[VertexIndex] = FVector4f(Components[4], Components[5], Components[6], Components[7]) / 32767.0f;
+				}
+				else
+				{
+					const int8* Components = reinterpret_cast<const int8*>(VertexTangents);
+					Result.TangentsX[VertexIndex] = FVector4f(Components[0], Components[1], Components[2], Components[3]) / 127.0f;
+					Result.TangentsZ[VertexIndex] = FVector4f(Components[4], Components[5], Components[6], Components[7]) / 127.0f;
+				}
+			}
+
+			Pending.PoseReadback->Unlock();
+		}
+
+		if (bHasBoneReadback)
+		{
+			const FMatrix3x4* Bones = static_cast<const FMatrix3x4*>(Pending.BoneReadback->Lock(2 * Pending.NumBones * sizeof(FMatrix3x4)));
+			const uint32 PreviousTransformSlot = 1u - Pending.CurrentTransformSlot;
+			Result.BoneTransforms.Append(Bones + Pending.CurrentTransformSlot * Pending.NumBones, Pending.NumBones);
+			Result.PreviousBoneTransforms.Append(Bones + PreviousTransformSlot * Pending.NumBones, Pending.NumBones);
+			Pending.BoneReadback->Unlock();
+		}
+
+		if (!Pending.bRayTracing)
+		{
+			int32 DrawnLODIndex = INDEX_NONE;
+			uint32 DrawnPoseOffset = ~0u;
+
+			if (bHasStateReadback)
+			{
+				const uint32* StateWords = static_cast<const uint32*>(Pending.StateReadback->Lock(Pending.NumStateBytes));
+				const uint32 NumStateWords = Pending.NumStateBytes / sizeof(uint32);
+				const uint32 RangeWord = 2u * uint32(Pending.PrimitiveIndex);
+				const bool bHasRange = uint32(Pending.PrimitiveIndex) < Pending.NumStateRanges && RangeWord + 1 < NumStateWords;
+				const uint32 FirstState = bHasRange ? StateWords[RangeWord] : 0u;
+				const uint32 NumStates = bHasRange ? StateWords[RangeWord + 1] : 0u;
+				const uint32 StateWordIndex = Pending.FirstStateWord + FirstState + Pending.InstanceIndex;
+
+				if (Pending.InstanceIndex < NumStates && StateWordIndex < NumStateWords)
+				{
+					const uint32 State = StateWords[StateWordIndex];
+					const uint32 EntryUnits = State & SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK;
+					const uint32 CurrentPoseHalf = (State & SKINNING_INSTANCE_STATE_CURRENT_POSE_HALF) != 0 ? 1u : 0u;
+
+					DrawnLODIndex = int32(State >> INSTANCE_LOD_OVERRIDE_LOD_SHIFT);
+					if (EntryUnits != SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK)
+					{
+						DrawnPoseOffset = EntryUnits * SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES + CurrentPoseHalf * Pending.NumPoseBytes;
+					}
+				}
+
+				Pending.StateReadback->Unlock();
+			}
+
+			if (DrawnLODIndex != Result.LODIndex || DrawnPoseOffset != Pending.CurrentPoseOffset)
+			{
+				UE_LOGF(LogRenderer, Error, "Skinning cache pose readback: primitive %d instance %u: the instance state reads LOD %d at byte %u; its entry is LOD %d at byte %u.",
+					Pending.PrimitiveIndex, Pending.InstanceIndex, DrawnLODIndex, DrawnPoseOffset, Result.LODIndex, Pending.CurrentPoseOffset);
+				Result = {};
+			}
+		}
+
+		Pending.OnReadback(MoveTemp(Result));
+
+		const EAllowShrinking AllowShrinking = EAllowShrinking::No;
+		PendingPoseReadbacks.RemoveAtSwap(PendingIndex, 1, AllowShrinking);
+	}
 }
 
 #endif

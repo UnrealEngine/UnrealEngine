@@ -40,7 +40,7 @@ FSkinningCacheInput LoadSkinningCacheInput(FVertexFactoryIntermediatesCommon Int
 	if (SkinningCache.bCached)
 	{
 		const uint VertexIndex = LocalVF.VertexFetch_Parameters[VF_VertexOffset] + VertexId;
-		SkinningCache.Vertex = LoadSkinningCacheVertex(State, UnpackSkinningCacheNumPoseBytes(LocalVF.Flags), VertexIndex);
+		SkinningCache.Vertex = LoadSkinningCacheVertex(State, LocalVF.Flags, VertexIndex);
 	}
 
 	return SkinningCache;
@@ -140,9 +140,8 @@ bool IsSkinningCacheHitGroupVertex(uint VertexFactoryFlags)
 
 void GetSkinningCacheHitGroupTangents(uint VertexFactoryFlags, uint VertexId, out half3 TangentX, out half4 TangentZ)
 {
-	const uint TangentAddress = GetSkinningCacheTangentAddress(0u, UnpackSkinningCacheNumPoseBytes(VertexFactoryFlags), VertexId);
-	const uint2 PackedTangents = HitGroupSystemVertexBuffer.Load2(TangentAddress);
-	TangentX = UnpackSkinningCacheTangent(PackedTangents.x).xyz;
-	TangentZ = UnpackSkinningCacheTangent(PackedTangents.y);
+	const bool bHasHighPrecisionTangents = HasSkinningCacheHighPrecisionTangents(VertexFactoryFlags);
+	const uint TangentAddress = GetSkinningCacheTangentAddress(0u, UnpackSkinningCacheNumPoseBytes(VertexFactoryFlags), bHasHighPrecisionTangents, VertexId);
+	LoadSkinningCacheTangents(HitGroupSystemVertexBuffer, TangentAddress, bHasHighPrecisionTangents, TangentX, TangentZ);
 }
 #endif

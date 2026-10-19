@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Matrix3x4.h"
 #include "RHIShaderPlatform.h"
 
 #ifndef ENABLE_SKINNING_DEBUG_NAME
@@ -75,6 +76,25 @@ struct FSkinningRayTracingView
 		return StaticPoseLODIndex != INDEX_NONE;
 	}
 };
+
+#if !UE_BUILD_SHIPPING
+namespace UE::SkinningCache
+{
+	/** One instance's skinned vertices as stored in the skinning cache, read back from the GPU. Positions is empty when the instance reads no entry. */
+	struct FPoseReadback
+	{
+		TArray<FMatrix3x4> BoneTransforms;
+		TArray<FMatrix3x4> PreviousBoneTransforms;
+
+		TArray<FVector3f> Positions;
+		TArray<FVector3f> PreviousPositions;
+		TArray<FVector4f> TangentsX;
+		TArray<FVector4f> TangentsZ;
+
+		int32 LODIndex = INDEX_NONE;
+	};
+}
+#endif
 
 /**
  * Identity of a skinning extension transform allocation. Two primitives sharing
@@ -158,4 +178,15 @@ public:
 
 	/** [RenderThread / Ray tracing gather] Ray tracing cache state for the primitive owning MeshObject. */
 	virtual FSkinningRayTracingView GetRayTracingView(const FSkeletalMeshObject* MeshObject) const { return {}; }
+
+#if !UE_BUILD_SHIPPING
+	/**
+	 * [RenderThread] Reads back the pose of one instance after the next frame's skinning: the entry its draws read, or with bRayTracing the entry
+	 * its ray tracing geometry is built from. OnReadback runs on the render thread once the GPU copy completes, a few frames later.
+	 */
+	virtual void RequestPoseReadback(const FSkeletalMeshObject* MeshObject, uint32 InstanceIndex, bool bRayTracing, TFunction<void(UE::SkinningCache::FPoseReadback&&)>&& OnReadback)
+	{
+		OnReadback({});
+	}
+#endif
 };

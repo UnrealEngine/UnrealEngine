@@ -34,6 +34,7 @@
 #include "StaticMeshComponentLODInfo.h"
 #include "Stats/StatsTrace.h"
 #include "SkinningDefinitions.h"
+#include "SkinningCacheRayTracing.h"
 #include "MeshCardBuild.h"
 #include "Engine/RendererSettings.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -2597,9 +2598,13 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 				}
 
 				FallbackLOD.Sections[SectionIndex].MaterialProxy = ShadingMaterial->GetRenderProxy();
+				FallbackLOD.Sections[SectionIndex].MaterialIndex = UseMaterialIndex;
 			}
 		}
 	}
+
+	bUseRayTracingCache = bHasRayTracingRepresentation && MeshObject->SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::RayTracing);
+	bDynamicRayTracingGeometry |= bUseRayTracingCache;
 #endif
 
 	bOpaqueOrMasked = true; // Nanite only supports opaque
@@ -2931,6 +2936,26 @@ void FSkinnedSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollec
 {
 	if (!CVarRayTracingNaniteSkinnedProxyMeshes.GetValueOnRenderThread())
 	{
+		return;
+	}
+
+	if (bUseRayTracingCache)
+	{
+		UE::SkinningCache::GatherRayTracingInstances(Collector, GetScene(), *MeshObject, *RenderData, [this](int32 LODIndex, TArray<FMeshBatch>& OutMeshBatches)
+		{
+			const bool bUseStaticRayTracingGeometry = false;
+			const bool bWillCacheInstance = false;
+			SetupFallbackRayTracingMaterials(LODIndex, bUseStaticRayTracingGeometry, bWillCacheInstance, OutMeshBatches);
+
+			const TArray<FSkelMeshRenderSection>& Sections = RenderData->LODRenderData[LODIndex].RenderSections;
+			const FSkinnedFallbackLODInfo& FallbackLOD = RayTracingFallbackLODs[LODIndex];
+
+			OutMeshBatches.RemoveAll([this, LODIndex, &Sections, &FallbackLOD](const FMeshBatch& MeshBatch)
+			{
+				const int32 SectionIndex = MeshBatch.SegmentIndex;
+				return Sections[SectionIndex].bDisabled || MeshObject->IsMaterialHidden(LODIndex, FallbackLOD.Sections[SectionIndex].MaterialIndex);
+			});
+		});
 		return;
 	}
 

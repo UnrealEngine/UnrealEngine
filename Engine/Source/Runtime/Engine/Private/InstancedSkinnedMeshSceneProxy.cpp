@@ -5,7 +5,6 @@
 #include "ComponentRecreateRenderStateContext.h"
 #include "Elements/SMInstance/SMInstanceElementData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
-#include "SkinningSceneExtensionInterface.h"
 
 #if RHI_RAYTRACING
 #include "RayTracingInstance.h"
@@ -73,7 +72,7 @@ FNaniteInstancedSkinnedMeshSceneProxy::FNaniteInstancedSkinnedMeshSceneProxy(con
 
 	bAlwaysHasVelocity = true;
 	bInstancedSkinnedMesh = true;
-	bDynamicRayTracingGeometry = false;
+	bDynamicRayTracingGeometry = bUseRayTracingCache;
 
 	SetupInstanceSceneDataBuffers(Data.InstanceDataSceneProxy.Get());
 }
@@ -102,15 +101,6 @@ FInstancedSkinnedMeshSceneProxy::FInstancedSkinnedMeshSceneProxy(const FInstance
 	{
 		InstanceLODSelection = EInstanceLODSelection::ScreenSize;
 	}
-
-#if RHI_RAYTRACING
-	// The cache skins with the scene extension's transforms, which only address every LOD's vertices under a unified bone map.
-	bUseRayTracingCache = bHasRayTracingRepresentation && bInstancedSkinnedMesh && !bRenderStatic && InRenderData->HasUnifiedBoneMap() && UE::SkinningCache::IsRayTracingCacheActive();
-	if (bUseRayTracingCache)
-	{
-		bRayTraceStatic = false;
-	}
-#endif
 
 	SetupInstanceSceneDataBuffers(Data.InstanceDataSceneProxy.Get());
 }

@@ -39,9 +39,21 @@ namespace UE::SkinningCache
 		ERHIFeatureLevel::Type FeatureLevel);
 
 	/**
-	 * What the skinning cache serves for a single skeletal mesh. Raster (r.Skinning.Cache.SkeletalMeshes): bones only on every LOD (no
-	 * morph targets, clothing, recompute tangents, high precision tangents, mesh deformer or skin weight profiles), bones allocated in
-	 * the scene, and a platform whose vertex shaders read the cache. RayTracing (r.Skinning.Cache.RayTracing) on top of raster.
+	 * What the skinning cache serves for a single skeletal mesh: bones only on every LOD, raster for the LODs in OutRasterLODMask
+	 * (the others draw inline), ray tracing for every LOD.
 	 */
-	ESkinningCacheEligibility GetSkeletalMeshEligibility(const FSkinnedMeshSceneProxyDesc& MeshDesc, const FSkeletalMeshRenderData& RenderData, ERHIFeatureLevel::Type FeatureLevel);
+	ESkinningCacheEligibility GetSkeletalMeshEligibility(
+		const FSkinnedMeshSceneProxyDesc& MeshDesc,
+		const FSkeletalMeshRenderData& RenderData,
+		ERHIFeatureLevel::Type FeatureLevel,
+		uint16& OutRasterLODMask);
+
+	/** What the skinning cache serves for a single Nanite skeletal mesh: ray tracing only, under the single mesh conditions. */
+	ESkinningCacheEligibility GetNaniteSkeletalMeshEligibility(
+		const FSkinnedMeshSceneProxyDesc& MeshDesc,
+		const FSkeletalMeshRenderData& RenderData,
+		ERHIFeatureLevel::Type FeatureLevel);
+
+	/** Instanced skinned meshes with this render data ray trace animated geometry from the skinning cache. */
+	bool CanRayTraceInstancedSkinnedMesh(const FSkeletalMeshRenderData& RenderData, bool bRenderStatic);
 }

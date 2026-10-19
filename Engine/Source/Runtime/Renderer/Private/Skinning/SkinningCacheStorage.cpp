@@ -44,7 +44,7 @@ namespace UE::SkinningCache
 	bool FStorage::DecideCompaction()
 	{
 		constexpr double LowWatermark = 0.375;
-		constexpr uint64 MinCommittedBytes = uint64(32) << 20;
+		constexpr uint64 MinCommittedBytes = uint64(8) << 20;
 		constexpr uint32 CompactionIntervalPlans = 60;
 
 		Allocator.Consolidate();

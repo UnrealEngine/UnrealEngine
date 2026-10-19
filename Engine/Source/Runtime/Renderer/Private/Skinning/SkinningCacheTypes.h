@@ -42,6 +42,57 @@ namespace UE::SkinningCache
 		Single,
 	};
 
+	struct FLODSourceKey
+	{
+		const FSkeletalMeshLODRenderData* LODRenderData = nullptr;
+		const FRHIBuffer* SkinWeights = nullptr;
+
+		bool operator==(const FLODSourceKey& Other) const = default;
+	};
+
+	inline uint32 GetTypeHash(const FLODSourceKey& Key)
+	{
+		return HashCombineFast(PointerHash(Key.LODRenderData), PointerHash(Key.SkinWeights));
+	}
+
+	FLODSourceKey MakeLODSourceKey(const FSkeletalMeshLODRenderData& LODData, const FSkinWeightVertexBufferInfo& SkinWeights);
+
+	class FLODSources
+	{
+	public:
+		int32 AddReference(const FLODSourceKey& Key);
+
+		int32 Add(const FLODSourceKey& Key, FLODSource&& Source);
+
+		void Release(int32 Handle);
+
+		const FLODSource& operator[](int32 Handle) const
+		{
+			return Entries[Handle].Source;
+		}
+
+		const FLODSourceKey& GetKey(int32 Handle) const
+		{
+			return Entries[Handle].Key;
+		}
+
+		int32 Num() const
+		{
+			return Entries.Num();
+		}
+
+	private:
+		struct FEntry
+		{
+			FLODSource Source;
+			FLODSourceKey Key;
+			uint32 NumReferences = 0;
+		};
+
+		TSparseArray<FEntry> Entries;
+		TMap<FLODSourceKey, int32> Handles;
+	};
+
 	struct FPrimitiveDesc
 	{
 		const FSkeletalMeshObject* MeshObject = nullptr;
@@ -50,6 +101,7 @@ namespace UE::SkinningCache
 		uint32 NumSlots = 0;
 		EUse Use = EUse::None;
 		EMeshKind MeshKind = EMeshKind::Instanced;
+		uint16 RasterLODMask = MAX_uint16;
 
 		bool bRequired = false;
 		bool bUseRasterSkinningCache = false;
@@ -87,7 +139,6 @@ namespace UE::SkinningCache::Private
 	void RemoveCacheOnScreenMessage();
 
 #if RHI_RAYTRACING
-	/** The BLAS of one slot in one LOD table, over the slot's raster entry (no ray tracing LOD bias) or its own entry. */
 	struct FRayTracingSlotGeometry
 	{
 		int32 Geometry = INDEX_NONE;
@@ -97,8 +148,8 @@ namespace UE::SkinningCache::Private
 
 	struct FRayTracingEntries
 	{
-		explicit FRayTracingEntries(uint32 NumVertices)
-			: Entries(Layout::GetNumPoseBytes(NumVertices))
+		explicit FRayTracingEntries(uint32 NumPoseBytes)
+			: Entries(NumPoseBytes)
 		{
 		}
 
@@ -116,18 +167,18 @@ namespace UE::SkinningCache::Private
 
 	struct FLODTable
 	{
-		explicit FLODTable(uint32 InNumVertices)
-			: RasterEntries(Layout::GetNumRasterEntryBytes(InNumVertices))
-			, NumVertices(InNumVertices)
+		explicit FLODTable(uint32 InNumPoseBytes)
+			: RasterEntries(Layout::GetNumRasterEntryBytes(InNumPoseBytes))
+			, NumPoseBytes(InNumPoseBytes)
 		{
 		}
 
 		FSlotTable RasterEntries;
-		FLODSource Source;
+		int32 SourceHandle = INDEX_NONE;
 		int32 Handle = INDEX_NONE;
 		int32 PrimitiveHandle = INDEX_NONE;
 		int32 LODIndex = INDEX_NONE;
-		uint32 NumVertices = 0;
+		uint32 NumPoseBytes = 0;
 #if RHI_RAYTRACING
 		TUniquePtr<FRayTracingEntries> RayTracing;
 		FRayTracingGeometryInitializer RayTracingGeometryTemplate;
@@ -140,7 +191,21 @@ namespace UE::SkinningCache::Private
 		{
 			return RayTracingTrianglesPerSlot > 0;
 		}
+
+		const FSlotTable& GetRayTracedEntries(bool bSharesRasterEntries) const
+		{
+			return bSharesRasterEntries ? RasterEntries : RayTracing->Entries;
+		}
 #endif
+
+		bool HasEntries() const
+		{
+			bool bHasRayTracingEntries = false;
+#if RHI_RAYTRACING
+			bHasRayTracingEntries = RayTracing && (RayTracing->Entries.GetNumActive() != 0);
+#endif
+			return (RasterEntries.GetNumActive() != 0) || bHasRayTracingEntries;
+		}
 	};
 
 	/** A primitive's instances in FSkinningCacheInstances, and their LOD selection rules. */
@@ -148,7 +213,6 @@ namespace UE::SkinningCache::Private
 	{
 		uint32 FirstInstance = 0;
 		uint32 NumInstances = 0;
-		/** The instances' layout generation at the range's last change. */
 		uint32 LayoutGeneration = 0;
 		TArray<float, TInlineAllocator<8>> LODScreenSizes;
 		TArray<float, TInlineAllocator<8>> LODHysteresis;
@@ -162,9 +226,13 @@ namespace UE::SkinningCache::Private
 
 	struct FRasterState
 	{
-		/** Decided by the previous plan. */
+		bool IsCachedLOD(int32 LODIndex) const
+		{
+			return (LODMask & (1u << LODIndex)) != 0;
+		}
+
+		uint16 LODMask = MAX_uint16;
 		EDrawMode DrawMode = EDrawMode::Inline;
-		/** Its draws read entries this frame or the next. */
 		bool bDrawsReadEntries = false;
 	};
 
@@ -173,8 +241,6 @@ namespace UE::SkinningCache::Private
 	{
 		TArray<FRayTracingSlot> Slots;
 		TBitArray<> ProviderActiveSlots;
-
-		/** Grouped by slot (SlotOffsets): one group per slot, then the invalid slot group for instances whose slot is out of range. */
 		TArray<uint32> InstanceIndices;
 		TArray<uint32> SlotOffsets;
 
@@ -199,13 +265,9 @@ namespace UE::SkinningCache::Private
 			return MakeArrayView(InstanceIndices).Slice(FirstInstance, SlotOffsets[Group + 1] - FirstInstance);
 		}
 
-		/** What GetRayTracingView returns. */
 		TArray<FSkinningRayTracingSlot> RayTracedSlots;
 		TArray<uint32> StaticPoseInstanceIndices;
-
 		uint32 NumPlansSinceRelevant = 0;
-
-		/** No ray tracing LOD bias: ray traced slots use the raster entries. */
 		bool bSharesRasterEntries = false;
 		bool bHasBuiltSlots = false;
 	};
@@ -248,7 +310,6 @@ namespace UE::SkinningCache::Private
 		int32 PrimitiveIndex = INDEX_NONE;
 		int32 Handle = INDEX_NONE;
 		uint32 NumSlots = 0;
-		/** Last LOD with vertices. */
 		int32 MaxLOD = 0;
 		FLODRange ResidentLODs;
 		FLODRange SelectableLODs;

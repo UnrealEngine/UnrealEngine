@@ -275,35 +275,119 @@ bool FSkinningCacheSlotWriteGroupingTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::SkinningCache::Dispatch;
 
-	int32 SourceA = 0;
-	int32 SourceB = 0;
+	constexpr int32 SourceA = 5;
+	constexpr int32 SourceB = 2;
 	constexpr uint32 SlotWriteWords = 3;
 
 	// Three primitives: two read source A as raster (two poses), one reads source B; a fourth range reads A as ray tracing (one pose).
 	TArray<uint32> SlotWrites = { 10, 0, 1,  11, 0, 1,  20, 0, 2,  30, 0, 3,  31, 0, 3,  40, 0, 4 };
 	const TArray<FSlotWriteRange> Ranges =
 	{
-		{ .SourceKey = &SourceA, .SourceIndex = 0, .FirstSlotWrite = 0, .NumSlotWrites = 2, .bHasPreviousPositions = true },
-		{ .SourceKey = &SourceB, .SourceIndex = 1, .FirstSlotWrite = 2, .NumSlotWrites = 1, .bHasPreviousPositions = true },
-		{ .SourceKey = &SourceA, .SourceIndex = 2, .FirstSlotWrite = 3, .NumSlotWrites = 2, .bHasPreviousPositions = true },
-		{ .SourceKey = &SourceA, .SourceIndex = 3, .FirstSlotWrite = 5, .NumSlotWrites = 1, .bHasPreviousPositions = false },
+		{ .SourceHandle = SourceA, .FirstSlotWrite = 0, .NumSlotWrites = 2, .bHasPreviousPositions = true },
+		{ .SourceHandle = SourceB, .FirstSlotWrite = 2, .NumSlotWrites = 1, .bHasPreviousPositions = true },
+		{ .SourceHandle = SourceA, .FirstSlotWrite = 3, .NumSlotWrites = 2, .bHasPreviousPositions = true },
+		{ .SourceHandle = SourceA, .FirstSlotWrite = 5, .NumSlotWrites = 1, .bHasPreviousPositions = false },
 	};
 
-	TArray<FSlotWriteRange> Groups;
+	TArray<FSlotWriteRange, SceneRenderingAllocator> Groups;
 	GroupSlotWriteRanges(Ranges, SlotWrites, SlotWriteWords, Groups);
 
 	TestEqual(TEXT("One group per source and pose count"), Groups.Num(), 3);
-	TestTrue(TEXT("Source A raster group merges both primitives"), Groups.Num() == 3 && Groups[0].SourceIndex == 0 && Groups[0].bHasPreviousPositions && Groups[0].FirstSlotWrite == 0 && Groups[0].NumSlotWrites == 4);
-	TestTrue(TEXT("Source B keeps its own group"), Groups.Num() == 3 && Groups[1].SourceIndex == 1 && Groups[1].FirstSlotWrite == 4 && Groups[1].NumSlotWrites == 1);
-	TestTrue(TEXT("Ray tracing records of the same source keep their own group"), Groups.Num() == 3 && Groups[2].SourceIndex == 3 && !Groups[2].bHasPreviousPositions && Groups[2].FirstSlotWrite == 5 && Groups[2].NumSlotWrites == 1);
+	TestTrue(TEXT("Source A raster group merges both primitives"), Groups.Num() == 3 && Groups[0].SourceHandle == SourceA && Groups[0].bHasPreviousPositions && Groups[0].FirstSlotWrite == 0 && Groups[0].NumSlotWrites == 4);
+	TestTrue(TEXT("Source B keeps its own group"), Groups.Num() == 3 && Groups[1].SourceHandle == SourceB && Groups[1].FirstSlotWrite == 4 && Groups[1].NumSlotWrites == 1);
+	TestTrue(TEXT("Ray tracing records of the same source keep their own group"), Groups.Num() == 3 && Groups[2].SourceHandle == SourceA && !Groups[2].bHasPreviousPositions && Groups[2].FirstSlotWrite == 5 && Groups[2].NumSlotWrites == 1);
 
 	const TArray<uint32> ExpectedSlotWrites = { 10, 0, 1,  11, 0, 1,  30, 0, 3,  31, 0, 3,  20, 0, 2,  40, 0, 4 };
 	TestTrue(TEXT("SlotWrites move with their runs, each kept once"), SlotWrites == ExpectedSlotWrites);
 
 	TArray<uint32> NoSlotWrites;
-	TArray<FSlotWriteRange> NoGroups;
+	TArray<FSlotWriteRange, SceneRenderingAllocator> NoGroups;
 	GroupSlotWriteRanges({}, NoSlotWrites, SlotWriteWords, NoGroups);
 	TestTrue(TEXT("No runs, no groups"), NoGroups.IsEmpty() && NoSlotWrites.IsEmpty());
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCachePoseLayoutTest,
+	"System.Renderer.SkinningCache.PoseLayout",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningCachePoseLayoutTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::HLSL;
+
+	constexpr uint32 NumVertices = 100;
+	constexpr uint32 NumPoseVertices = 104;
+
+	for (const bool bHasHighPrecisionTangents : { false, true })
+	{
+		const TCHAR* Format = bHasHighPrecisionTangents ? TEXT("16-bit tangents") : TEXT("8-bit tangents");
+		const uint32 NumTangentBytes = bHasHighPrecisionTangents ? 16u : 8u;
+		const uint32 NumPoseBytes = GetSkinningCacheNumPoseBytes(NumVertices, bHasHighPrecisionTangents);
+
+		TestEqual(FString::Printf(TEXT("%s: pose bytes"), Format), NumPoseBytes, NumPoseVertices * (12u + NumTangentBytes));
+		TestEqual(FString::Printf(TEXT("%s: poses keep entry alignment"), Format), NumPoseBytes % SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES, 0u);
+		TestEqual(FString::Printf(TEXT("%s: tangents follow every position"), Format), GetSkinningCacheTangentsOffset(NumPoseBytes, bHasHighPrecisionTangents), NumPoseVertices * 12u);
+
+		const uint32 Flags = PackSkinningCacheVertexFactoryFlags(NumPoseBytes, bHasHighPrecisionTangents);
+		TestEqual(FString::Printf(TEXT("%s: flags carry the pose size"), Format), UnpackSkinningCacheNumPoseBytes(Flags), NumPoseBytes);
+		TestEqual(FString::Printf(TEXT("%s: flags carry the tangent format"), Format), HasSkinningCacheHighPrecisionTangents(Flags), bHasHighPrecisionTangents);
+		TestTrue(FString::Printf(TEXT("%s: flags keep the skinning cache bit and the local vertex factory bits clear"), Format), (Flags & 0x7u) == SKINNING_CACHE_VERTEX_FACTORY_FLAG);
+
+		const uint32 EndOfTangents = GetSkinningCacheTangentsOffset(NumPoseBytes, bHasHighPrecisionTangents) + NumVertices * NumTangentBytes;
+		const uint32 NumViewBytes = UE::SkinningCache::Layout::GetNumPoseViewVertices(NumPoseBytes) * 12u;
+		TestTrue(FString::Printf(TEXT("%s: the ray tracing vertex view spans the tangents"), Format), NumViewBytes >= EndOfTangents && NumViewBytes < NumPoseBytes + 12u);
+	}
+
+	const uint32 MaxNumPoseBytes = SKINNING_CACHE_MAX_NUM_POSE_BYTES;
+	const bool bHasHighPrecisionTangents = true;
+	const uint32 MaxFlags = PackSkinningCacheVertexFactoryFlags(MaxNumPoseBytes, bHasHighPrecisionTangents);
+	TestEqual(TEXT("The largest pose size does not reach the tangent format bit"), UnpackSkinningCacheNumPoseBytes(MaxFlags), MaxNumPoseBytes);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheLODSourcesTest,
+	"System.Renderer.SkinningCache.LODSources",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningCacheLODSourcesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::SkinningCache;
+
+	int32 LODData = 0;
+	int32 AssetWeights = 0;
+	int32 OverrideWeights = 0;
+
+	const FLODSourceKey AssetKey
+	{
+		  .LODRenderData = reinterpret_cast<const FSkeletalMeshLODRenderData*>(&LODData)
+		, .SkinWeights = reinterpret_cast<const FRHIBuffer*>(&AssetWeights)
+	};
+
+	FLODSourceKey OverrideKey = AssetKey;
+	OverrideKey.SkinWeights = reinterpret_cast<const FRHIBuffer*>(&OverrideWeights);
+
+	FLODSources Sources;
+	TestEqual(TEXT("Unknown key has no source"), Sources.AddReference(AssetKey), int32(INDEX_NONE));
+
+	const int32 AssetHandle = Sources.Add(AssetKey, FLODSource());
+	TestEqual(TEXT("Same mesh and weights share the source"), Sources.AddReference(AssetKey), AssetHandle);
+	TestEqual(TEXT("Other weights have their own source"), Sources.AddReference(OverrideKey), int32(INDEX_NONE));
+
+	const int32 OverrideHandle = Sources.Add(OverrideKey, FLODSource());
+	TestTrue(TEXT("Two keys, two sources"), Sources.Num() == 2 && OverrideHandle != AssetHandle && Sources.GetKey(OverrideHandle) == OverrideKey);
+
+	Sources.Release(AssetHandle);
+	TestEqual(TEXT("A referenced source stays"), Sources.AddReference(AssetKey), AssetHandle);
+
+	Sources.Release(AssetHandle);
+	Sources.Release(AssetHandle);
+	TestEqual(TEXT("The last reference frees the source"), Sources.AddReference(AssetKey), int32(INDEX_NONE));
+	TestEqual(TEXT("Other sources stay"), Sources.Num(), 1);
+
+	const int32 ReaddedHandle = Sources.Add(AssetKey, FLODSource());
+	TestTrue(TEXT("A freed key can be added again"), Sources.GetKey(ReaddedHandle) == AssetKey && Sources.Num() == 2);
 
 	return true;
 }

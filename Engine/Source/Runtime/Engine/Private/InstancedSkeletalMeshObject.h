@@ -39,6 +39,7 @@ public:
 	virtual void UpdateSceneExtensionHeader(const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV) const override {}
 	virtual void UpdateSceneExtensionUniformBuffers(FRHICommandListBase& RHICmdList, const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV) const override;
 	virtual void UpdateSkinWeightBuffer(const TArrayView<const FSkelMeshComponentLODInfo> InLODInfo) override {}
+	virtual FSkinWeightVertexBufferInfo GetSkinWeightVertexBuffer_RenderThread(int32 LODIndex) const override;
 
 	virtual const FVertexFactory* GetSkinVertexFactory(const FSceneView* View, int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const override;
 	virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const override;
@@ -104,6 +105,7 @@ protected:
 	struct FLOD
 	{
 		FSkeletalMeshRenderData* RenderData;
+		FSkinWeightVertexBufferInfo SkinWeights_RenderThread;
 		FLocalVertexFactory	LocalVertexFactory;
 		TUniquePtr<FSkinningCacheVertexFactory> SkinningCacheVertexFactory;
 		TArray<TUniquePtr<FGPUBaseSkinVertexFactory>> VertexFactories;
