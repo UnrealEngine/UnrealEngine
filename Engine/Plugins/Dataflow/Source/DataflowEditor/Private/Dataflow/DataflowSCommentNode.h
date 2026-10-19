@@ -23,6 +23,8 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, UEdGraphNode_Comment* InNode) { Super::Construct(SGraphNodeComment::FArguments(), InNode); }
+
+	virtual void UpdateGraphNode() override;
 };
 
 //

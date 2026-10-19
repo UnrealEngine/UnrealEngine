@@ -16,6 +16,18 @@
 
 #define LOCTEXT_NAMESPACE "SDataflowEdNodeComment"
 
+void SDataflowEdNodeComment::UpdateGraphNode()
+{
+	// bCommentBubbleVisible and bCommentBubblePinned are editor only, so a cooked package brings them back as their class default (true) instead of the false we saved, 
+	// and the template graphs end up drawing the zoom invariant bubble over the comment text in UEFN. 
+	// bCommentBubbleVisible_InDetailsPanel does survive the cook so let's drive both from it , the same way UEdGraphNode_Comment::PostEditChangeProperty does
+	UEdGraphNode_Comment* const CommentNode = CastChecked<UEdGraphNode_Comment>(GraphNode);
+	CommentNode->bCommentBubbleVisible = CommentNode->bCommentBubbleVisible_InDetailsPanel;
+	CommentNode->bCommentBubblePinned = CommentNode->bCommentBubbleVisible_InDetailsPanel;
+
+	Super::UpdateGraphNode();
+}
+
 //
 // Add a menu option to create a graph node.
 //
