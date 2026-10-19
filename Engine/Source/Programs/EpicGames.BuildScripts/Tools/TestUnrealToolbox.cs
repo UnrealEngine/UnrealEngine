@@ -3,8 +3,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.IO;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using AutomationTool;
 using EpicGames.BuildGraph;
@@ -19,7 +19,9 @@ namespace EpicGames.BuildScripts.Tools;
 /// </summary>
 public class TestUnrealToolbox : BgGraphBuilder
 {
-	private static readonly TimeSpan MacLaunchDuration = TimeSpan.FromSeconds(15);
+	private const string MacInitializedMessage = "Unreal Toolbox initialized";
+	private static readonly TimeSpan MacInitializeTimeout = TimeSpan.FromSeconds(60);
+	private static readonly TimeSpan MacRunAfterInitialize = TimeSpan.FromSeconds(5);
 
 	private static DirectoryReference ToolboxDir =>
 		DirectoryReference.Combine(
@@ -58,7 +60,7 @@ public class TestUnrealToolbox : BgGraphBuilder
 			"UnrealToolboxMacLaunch"
 		);
 
-	private static DirectoryReference MacPublishDir =>
+	private static DirectoryReference MacLaunchDir =>
 		DirectoryReference.Combine(Unreal.EngineDirectory, "Saved", "UnrealToolboxMacLaunch");
 
 	/// <inheritdoc/>
@@ -122,9 +124,10 @@ public class TestUnrealToolbox : BgGraphBuilder
 	}
 
 	// Unit tests never load the native macOS platform, so startup failures in Avalonia.Native pass every test.
+	// Launch the packaged bundle: a bare published executable passed this check while the same build crashed as a bundle.
 	private static void LaunchUnrealToolboxMac()
 	{
-		foreach (DirectoryReference dir in new[] { MacLaunchLogDir, MacPublishDir })
+		foreach (DirectoryReference dir in new[] { MacLaunchLogDir, MacLaunchDir })
 		{
 			if (DirectoryReference.Exists(dir))
 			{
@@ -133,7 +136,10 @@ public class TestUnrealToolbox : BgGraphBuilder
 		}
 		DirectoryReference.CreateDirectory(MacLaunchLogDir);
 
-		List<string> arguments =
+		DirectoryReference publishDir = DirectoryReference.Combine(MacLaunchDir, "Publish");
+		DirectoryReference stageDir = DirectoryReference.Combine(MacLaunchDir, "Stage");
+
+		List<string> publishArguments =
 		[
 			"publish",
 			FileReference.Combine(ToolboxDir, "UnrealToolbox.csproj").FullName,
@@ -144,13 +150,40 @@ public class TestUnrealToolbox : BgGraphBuilder
 			"--self-contained",
 			"--nologo",
 			"-o",
-			MacPublishDir.FullName,
+			publishDir.FullName,
 		];
-		DotNetCommand.Run(CommandLineArguments.Join(arguments), workingDirectory: Unreal.RootDirectory);
-		File.Copy(FileReference.Combine(ToolboxDir, "Deploy.Mac.json").FullName, FileReference.Combine(MacPublishDir, "Deploy.json").FullName, overwrite: true);
+		DotNetCommand.Run(CommandLineArguments.Join(publishArguments), workingDirectory: Unreal.RootDirectory);
+
+		// The bundle version only labels Info.plist, so placeholder values are enough for a launch test.
+		List<string> packageArguments =
+		[
+			FileReference.Combine(ToolboxDir, "Build", "Mac", "PackageToolbox.sh").FullName,
+			"--action",
+			"assemble",
+			"--publish-dir",
+			publishDir.FullName,
+			"--staging-dir",
+			stageDir.FullName,
+			"--output-dmg",
+			FileReference.Combine(MacLaunchDir, "UnrealToolbox.dmg").FullName,
+			"--version",
+			"0.0",
+			"--changelist",
+			"0",
+			"--profile",
+			FileReference.Combine(ToolboxDir, "Deploy.Mac.json").FullName,
+			"--identity",
+			"-",
+		];
+		IProcessResult packageResult = CommandUtils.Run("/bin/bash", CommandLineArguments.Join(packageArguments));
+		if (packageResult.ExitCode != 0)
+		{
+			throw new AutomationException("PackageToolbox.sh assemble failed with exit code {0}", packageResult.ExitCode);
+		}
 
 		DirectoryReference dataDir = DirectoryReference.Combine(MacLaunchLogDir, "Data");
-		ProcessStartInfo startInfo = new(FileReference.Combine(MacPublishDir, "UnrealToolbox").FullName)
+		FileReference executable = FileReference.Combine(stageDir, "Unreal Toolbox.app", "Contents", "MacOS", "UnrealToolbox");
+		ProcessStartInfo startInfo = new(executable.FullName)
 		{
 			UseShellExecute = false,
 			RedirectStandardOutput = true,
@@ -161,15 +194,49 @@ public class TestUnrealToolbox : BgGraphBuilder
 		startInfo.ArgumentList.Add($"-DataDir={dataDir.FullName}");
 
 		StringBuilder console = new();
+		using ManualResetEventSlim initialized = new();
+		void OnOutput(string? line)
+		{
+			if (line == null)
+			{
+				return;
+			}
+			lock (console)
+			{
+				console.AppendLine(line);
+			}
+			if (line.Contains(MacInitializedMessage, StringComparison.Ordinal))
+			{
+				initialized.Set();
+			}
+		}
+
 		using Process process = new() { StartInfo = startInfo };
-		process.OutputDataReceived += (_, e) => { lock (console) { console.AppendLine(e.Data); } };
-		process.ErrorDataReceived += (_, e) => { lock (console) { console.AppendLine(e.Data); } };
+		process.OutputDataReceived += (_, e) => OnOutput(e.Data);
+		process.ErrorDataReceived += (_, e) => OnOutput(e.Data);
 		process.Start();
 		process.BeginOutputReadLine();
 		process.BeginErrorReadLine();
 
-		bool exited = process.WaitForExit(MacLaunchDuration);
-		if (!exited)
+		Stopwatch timer = Stopwatch.StartNew();
+		while (!initialized.IsSet && !process.HasExited && timer.Elapsed < MacInitializeTimeout)
+		{
+			initialized.Wait(TimeSpan.FromMilliseconds(250));
+		}
+
+		string? failure = null;
+		if (!initialized.IsSet)
+		{
+			failure = process.HasExited
+				? $"UnrealToolbox exited with code {process.ExitCode} before it initialized on macOS"
+				: $"UnrealToolbox did not initialize within {MacInitializeTimeout.TotalSeconds} seconds on macOS";
+		}
+		else if (process.WaitForExit(MacRunAfterInitialize))
+		{
+			failure = $"UnrealToolbox exited with code {process.ExitCode} within {MacRunAfterInitialize.TotalSeconds} seconds of initializing on macOS";
+		}
+
+		if (!process.HasExited)
 		{
 			process.Kill(entireProcessTree: true);
 		}
@@ -180,18 +247,17 @@ public class TestUnrealToolbox : BgGraphBuilder
 		{
 			FileReference.WriteAllText(consoleLog, console.ToString());
 		}
-
-		if (exited)
+		Log.Logger.LogInformation("Console output:{NewLine}{Console}", Environment.NewLine, FileReference.ReadAllText(consoleLog));
+		FileReference appLog = FileReference.Combine(dataDir, "Log.txt");
+		if (FileReference.Exists(appLog))
 		{
-			FileReference appLog = FileReference.Combine(dataDir, "Log.txt");
-			Log.Logger.LogError("Console output:{NewLine}{Console}", Environment.NewLine, FileReference.ReadAllText(consoleLog));
-			if (FileReference.Exists(appLog))
-			{
-				Log.Logger.LogError("Application log:{NewLine}{AppLog}", Environment.NewLine, FileReference.ReadAllText(appLog));
-			}
-			throw new AutomationException("UnrealToolbox exited with code {0} within {1} seconds of launch on macOS", process.ExitCode, MacLaunchDuration.TotalSeconds);
+			Log.Logger.LogInformation("Application log:{NewLine}{AppLog}", Environment.NewLine, FileReference.ReadAllText(appLog));
 		}
 
-		Log.Logger.LogInformation("UnrealToolbox stayed running for {Seconds} seconds after launch on macOS", MacLaunchDuration.TotalSeconds);
+		if (failure != null)
+		{
+			throw new AutomationException(failure);
+		}
+		Log.Logger.LogInformation("UnrealToolbox initialized and kept running for {Seconds} more seconds on macOS", MacRunAfterInitialize.TotalSeconds);
 	}
 }

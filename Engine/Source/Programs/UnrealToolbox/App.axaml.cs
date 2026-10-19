@@ -311,6 +311,8 @@ namespace UnrealToolbox
 			_settingsThreadStop = new ManualResetEvent(false);
 			_settingsThread = new Thread(WaitForEvents);
 			_settingsThread.Start();
+
+			_logger.LogInformation("Unreal Toolbox initialized");
 		}
 
 		void StartCatalogServices()

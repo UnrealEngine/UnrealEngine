@@ -28,7 +28,12 @@
 	<TrayIcon.Icons>
 		<TrayIcons>
 			<!-- The macOS tray throws on a null tooltip when the icon attaches. Initialize replaces this text. -->
-			<TrayIcon Clicked="TrayIcon_Click" ToolTipText="Unreal Toolbox"/>
+			<TrayIcon Clicked="TrayIcon_Click" ToolTipText="Unreal Toolbox">
+				<!-- The macOS tray binds the first menu it sees and throws if a different menu is assigned later, so UpdateMenu fills this one. -->
+				<TrayIcon.Menu>
+					<NativeMenu/>
+				</TrayIcon.Menu>
+			</TrayIcon>
 		</TrayIcons>
 	</TrayIcon.Icons>
 	
