@@ -5,6 +5,8 @@
 #include "HAL/PlatformProcess.h"
 #include "Misc/ScopeLock.h"
 
+#include <atomic>
+
 FZenaphore::FZenaphore()
 {
 	Event = FPlatformProcess::GetSynchEventFromPool(true);
@@ -26,6 +28,9 @@ void FZenaphore::NotifyInternal(FZenaphoreWaiterNode* Waiter)
 
 void FZenaphore::NotifyOne()
 {
+	// The store that this notify is publishing must be made visible before we load the head waiter
+	std::atomic_thread_fence(std::memory_order_seq_cst);
+
 	for (;;)
 	{
 		FZenaphoreWaiterNode* Waiter = HeadWaiter.Load();
@@ -43,6 +48,9 @@ void FZenaphore::NotifyOne()
 
 void FZenaphore::NotifyAll()
 {
+	// The store that this notify is publishing must be made visible before we load the head waiter
+	std::atomic_thread_fence(std::memory_order_seq_cst);
+
 	for (;;)
 	{
 		FZenaphoreWaiterNode* Waiter = HeadWaiter.Load();
@@ -96,6 +104,10 @@ void FZenaphoreWaiter::Wait()
 		{
 			WaiterNode.Next = OldHeadWaiter;
 		}
+
+		// The caller re-checks for work after registering, so the registration must be visible before that load
+		std::atomic_thread_fence(std::memory_order_seq_cst);
+
 		++SpinCount;
 	}
 	else
