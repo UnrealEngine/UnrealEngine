@@ -420,7 +420,7 @@ private:
 
 #if UE_WITH_NESS
 
-bool ShouldUseHooks(FArchive&);
+bool ShouldUseHooks(FArchive&, const UObject*);
 
 #endif // UE_WITH_NESS
 
@@ -1110,6 +1110,11 @@ bool FLinkerSandbox::LoadObject(const FSerializeOverrideContext& Context)
 	}
 #endif
 
+	if (!ShouldUseHooks(*Linker, Object))
+	{
+		return false;
+	}
+
 	FLoadingHooks* Hooks = EnsureBegin(Object);
 	if (!Hooks)
 	{
@@ -1126,7 +1131,7 @@ bool FLinkerSandbox::LoadProperties(const FSerializeOverrideContext& Context)
 	UObject* Object = const_cast<UObject*>(Context.Object);
 	FArchive* Archive = Context.Archive;
 
-	if (!ShouldUseHooks(*Archive))
+	if (!ShouldUseHooks(*Archive, Object))
 	{
 		return false;
 	}
@@ -1994,8 +1999,9 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 	UE_LOGFMT(LogNessUObject, Display, "Loaded packages:      {Num}", SavedPackageNames.Num());
 	UE_LOGFMT(LogNessUObject, Display, "Excluded packages:    {NumExcludedPackages}", NumExcludedPackages);
 	UE_LOGFMT(LogNessUObject, Display, "Skipped packages:     {NumSkippedPackages}", NumSkippedPackages);
-	UE_LOGFMT(LogNessUObject, Display, "Loaded exports:       {NumLoaded}", GetUObjectLoadStats().NumLoadedObjects.load());
-	UE_LOGFMT(LogNessUObject, Display, "Skipped exports:      {NumSkipped}", GetUObjectLoadStats().NumSkippedObjects.load());
+	UE_LOGFMT(LogNessUObject, Display, "Loaded exports:       {NumLoaded}", GetUObjectLoadStats().NumLoadedExports.load());
+	UE_LOGFMT(LogNessUObject, Display, "Skipped exports:      {NumSkipped}", GetUObjectLoadStats().NumSkippedExports.load());
+	UE_LOGFMT(LogNessUObject, Display, "Incomplete exports:   {NumIncomplete}", GetUObjectLoadStats().NumIncompleteExports.load());
 	UE_LOGFMT(LogNessUObject, Display, "Loaded property bags: {NumPropertyBags}", GetUObjectLoadStats().NumLoadedPropertyBags.load());
 	UE_LOGFMT(LogNessUObject, Display, "Bound meta schemas:   {NumMetaBound}", GetUObjectLoadStats().NumBoundMetaSchemas.load());
 	UE_LOGFMT(LogNessUObject, Display, "Updated load plans:   {NumPlansUpdated}", GetUObjectLoadStats().NumUpdatedLoadPlans.load());

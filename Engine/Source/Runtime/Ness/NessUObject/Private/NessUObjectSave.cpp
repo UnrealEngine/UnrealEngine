@@ -147,15 +147,15 @@ FBuiltStruct* FBatchSaver::SaveImpl(FBindId Id, const UClass* Class, const UObje
 	return SaveStructDelta(Object, FBaseline(Chain.GetData(), Chain.Num()), Id, DeltaCtx);
 }
 
-void FBatchSaver::AddObject(uint32 Index, EObjectPayloadType PayloadType)
+int32 FBatchSaver::AddObject(uint32 Index, EObjectPayloadType PayloadType)
 {
 	check(ObjectMap.Num() == ObjectPayloadTypes.Num());
 
 	ObjectMap.Add(Index);
-	ObjectPayloadTypes.Add(PayloadType);
+	return ObjectPayloadTypes.Add(PayloadType);
 }
 
-void FBatchSaver::Save(FBindId Id, const UObject* Object, const UObject* Arch, EObjectPayloadType PayloadType)
+int32 FBatchSaver::Save(FBindId Id, const UObject* Object, const UObject* Arch, EObjectPayloadType PayloadType)
 {
 	FBuiltStruct* Built;
 	if (Arch)
@@ -170,8 +170,9 @@ void FBatchSaver::Save(FBindId Id, const UObject* Object, const UObject* Arch, E
 	{
 		Built = SaveImpl(Id, Object->GetClass(), Object, nullptr, nullptr);
 	}
-	AddObject(SavedObjects.Num(), PayloadType);
+	const int32 ExportIndex = AddObject(SavedObjects.Num(), PayloadType);
 	SavedObjects.Emplace(Id, Built);
+	return ExportIndex;
 }
 
 void FBatchSaver::SaveStructMeta(FBindId Id, const UStruct* Struct)
@@ -192,17 +193,26 @@ void FBatchSaver::SaveEnumMeta(FBindId Id, const UEnum* Enum)
 	Save(Id, Enum, Enum->GetClass()->GetDefaultObject(), EObjectPayloadType::Full);
 }
 
-void FBatchSaver::SaveObjectWithOverrides(FBindId Id, const UObject* Object, const FOverriddenPropertySet& Overriddes, const UObject* Arch)
+int32 FBatchSaver::SaveObjectWithOverrides(FBindId Id, const UObject* Object, const FOverriddenPropertySet& Overriddes, const UObject* Arch)
 {
 	FBuiltStruct* Built = SaveStructOverrides(Overriddes, FBaseline(Arch), Id, DeltaCtx);
 
-	AddObject(SavedObjects.Num(), EObjectPayloadType::Properties);
+	const int32 ExportIndex = AddObject(SavedObjects.Num(), EObjectPayloadType::Properties);
 	SavedObjects.Emplace(Id, Built);
+	return ExportIndex;
 }
 
 void FBatchSaver::Skip(FBindId Id, const UObject* Object)
 {
 	AddObject(~0u, EObjectPayloadType::None);
+}
+
+void FBatchSaver::MarkIncomplete(int32 ExportIndex)
+{
+	EObjectPayloadType& PayloadType = ObjectPayloadTypes[ExportIndex];
+	// Only property payloads are known to be incomplete
+	check(PayloadType == EObjectPayloadType::Properties);
+	PayloadType |= EObjectPayloadType::Incomplete;
 }
 
 void FBatchSaver::SavePropertyBags(const TSet<const UPropertyBag*>& PropertyBags)
@@ -396,21 +406,18 @@ FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave, FUObjectPacketRe
 		}
 		FBindId Id = GUEIds.Indexer.IndexBindId(IndexType(Class));
 		check(GUE.Schemas.FindStruct(Id));
+		const FOverriddenPropertySet* Overriddes = FOverridableManager::Get().GetOverriddenProperties(Export.Object);
+		const int32 ExportIndex = Overriddes
+			? BatchSaver.SaveObjectWithOverrides(Id, Export.Object, *Overriddes, Export.Object->GetArchetype())
+			: BatchSaver.Save(Id, Export.Object, Export.Object->GetArchetype(), EObjectPayloadType::Properties);
+
 		if (Cache.IsUnsupported(Id))
 		{
-			BatchSaver.Skip(Id, Export.Object);
+			BatchSaver.MarkIncomplete(ExportIndex);
 			if (OutReport)
 			{
-				OutReport->AddUnsupportedStructSkip(Cache.GetUnsupportedStructs(Id), Export.Object);
+				OutReport->AddIncomplete(Cache.GetUnsupportedStructs(Id), Export.Object);
 			}
-		}
-		else if (const FOverriddenPropertySet* Overriddes = FOverridableManager::Get().GetOverriddenProperties(Export.Object))
-		{
-			BatchSaver.SaveObjectWithOverrides(Id, Export.Object, *Overriddes, Export.Object->GetArchetype());
-		}
-		else
-		{
-			BatchSaver.Save(Id, Export.Object, Export.Object->GetArchetype(), EObjectPayloadType::Properties);
 		}
 	}
 

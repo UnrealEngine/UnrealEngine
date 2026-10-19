@@ -69,7 +69,7 @@ enum class EObjectPayloadType : uint8
 	None		= 0,		// nothing saved, the legacy stream carries the whole export
 	Properties	= 1 << 0,	// the export's property block
 	Full		= 1 << 1,	// the whole object, loaded through the object override (meta types for now)
-	Incomplete	= 1 << 7,	// flag, unused for now
+	Incomplete	= 1 << 7,	// flag, the payload reaches unsupported structs, the load skips it and the legacy stream carries the whole export
 };
 ENUM_CLASS_FLAGS(EObjectPayloadType);
 
@@ -103,11 +103,12 @@ class FBatchSaver
 public:
 	~FBatchSaver();
 	FBatchSaver(const FCustomBindings& Customs, int32 NumReserve);
-	void Save(FBindId Id, const UObject* Object, const UObject* Arch, EObjectPayloadType PayloadType);
+	int32 Save(FBindId Id, const UObject* Object, const UObject* Arch, EObjectPayloadType PayloadType);
 	void SaveStructMeta(FBindId Id, const UStruct* Struct);
 	void SaveEnumMeta(FBindId Id, const UEnum* Enum);
-	void SaveObjectWithOverrides(FBindId Id, const UObject* Object, const FOverriddenPropertySet& Overriddes, const UObject* Arch);
+	int32 SaveObjectWithOverrides(FBindId Id, const UObject* Object, const FOverriddenPropertySet& Overriddes, const UObject* Arch);
 	void Skip(FBindId Id, const UObject* Object);
+	void MarkIncomplete(int32 ExportIndex);
 	void SavePropertyBags(const TSet<const UPropertyBag*>& PropertyBags);
 	TArray64<uint8>	Write(TArray<FStructId>* OutRuntimeIds = nullptr) const;
 
@@ -116,7 +117,7 @@ private:
 	struct FSavedDefault;
 
 	FBuiltStruct* SaveImpl(FBindId Id, const UClass* Class, const UObject* Object, const UClass* ArchClass, const UObject* Arch);
-	void AddObject(uint32 Index, EObjectPayloadType PayloadType);
+	int32 AddObject(uint32 Index, EObjectPayloadType PayloadType);
 	void WriteStableNames(TArray64<uint8>& Out, TConstArrayView<FNameId> UsedNames) const;
 	TArray64<uint8> Write(const FWriter&, bool bWithNames) const;
 	void Write(const FWriter&, bool bWithNames, FUObjectPacketBuilder& Builder) const;
@@ -180,11 +181,11 @@ public:
 	~FLinkerBatchLoader();
 	EObjectPayloadType GetObjectPayloadType(int32 ObjectIndex) const { return ObjectPayloadTypes[ObjectIndex]; }
 	void LoadObject(UObject* Dst, int32 ObjectIndex);
-	void LoadProperties(UObject* Dst, int32 ObjectIndex);
-	void MarkSkipped(int32 ObjectIndex);
+	[[nodiscard]] bool LoadProperties(UObject* Dst, int32 ObjectIndex);
 
 private:
 	using FMetaSchemasArray = TArray<FStructSchemaId, TInlineAllocator<16>>;
+	bool ShouldLoadProperties(int32 ObjectIndex) const;
 	void IdentifyMetaTypes(FMetaSchemasArray& OutEnumSchemas, FMetaSchemasArray& OutStructSchemas, FMetaSchemasArray& OutPropertySchemas);
 	void CacheParametricPropertySchemas(TConstArrayView<FStructSchemaId> PropertySchemas);
 	void LoadAndBindPropertyBags(FByteReader& It);
@@ -196,13 +197,13 @@ private:
 	FStructView GetStructView(int32 ObjectIndex) const;
 	const FStructView* GetDefaultInstanceView(int32 ObjectIndex) const;
 
-	const FUObjectBatch					Batch;
+	const FUObjectBatch								Batch;
 	FLinkerPropertyBindings&			BatchCustoms;
-	TArray<FStructView>					Objects;
-	TConstArrayView<uint32>				ObjectMap;
-	TConstArrayView<EObjectPayloadType>	ObjectPayloadTypes;
-	TMap<int32, FStructView>			DefaultInstanceViews;
-	FLoadBatchPtr						Plans;
+	TArray<FStructView>								Objects;
+	TConstArrayView<uint32>							ObjectMap;
+	TConstArrayView<EObjectPayloadType>				ObjectPayloadTypes;
+	TMap<int32, FStructView>						DefaultInstanceViews;
+	FLoadBatchPtr									Plans;
 };
 
 } // namespace UE::Ness

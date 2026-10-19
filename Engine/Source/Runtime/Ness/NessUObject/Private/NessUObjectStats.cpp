@@ -26,16 +26,16 @@ void FUObjectPacketReport::AddPropertyLessSkip(FBindId Class)
 	++NumPropertyLessObjects;
 }
 
-void FUObjectPacketReport::AddUnsupportedStructSkip(const TSet<FBindId>& UnsupportedStructs, const UObject* Object)
+void FUObjectPacketReport::AddIncomplete(const TSet<FBindId>& UnsupportedStructs, const UObject* Object)
 {
-	++NumSkippedObjects;
+	++NumIncompleteObjects;
 
 	for (FBindId Struct : UnsupportedStructs)
 	{
-		int32& Count = StructObjectCounts.FindOrAdd(Struct);
+		int32& Count = UnsupportedStructObjectCounts.FindOrAdd(Struct);
 		if (Count == 0)
 		{
-			StructExampleOwners.Add(Struct, Object->GetPathName());
+			UnsupportedStructExampleOwners.Add(Struct, Object->GetPathName());
 		}
 		++Count;
 	}
@@ -66,14 +66,14 @@ void FUObjectPacketReport::Print() const
 			NumPropertyLessObjects, PropertyLessClassObjectCounts.Num());
 	}
 
-	if (StructObjectCounts.Num())
+	if (UnsupportedStructObjectCounts.Num())
 	{
 		// Report each distinct unsupported struct once, most-blocking first.
 		TArray<FBindId> UnsupportedStructs;
-		StructObjectCounts.GetKeys(UnsupportedStructs);
+		UnsupportedStructObjectCounts.GetKeys(UnsupportedStructs);
 		Algo::Sort(UnsupportedStructs, [this](FBindId A, FBindId B)
 		{
-			return StructObjectCounts[A] > StructObjectCounts[B];
+			return UnsupportedStructObjectCounts[A] > UnsupportedStructObjectCounts[B];
 		});
 
 		UE_LOGFMT(LogNessUObject, Display, "");
@@ -82,13 +82,13 @@ void FUObjectPacketReport::Print() const
 		UE_LOGFMT(LogNessUObject, Display, "----------------------------------------");
 		for (FBindId Struct : UnsupportedStructs)
 		{
-			UE_LOGFMT(LogNessUObject, Display, "  {Struct} - skipped {Count} object(s), e.g. {Example}",
-				GUEIds.Debug.Print(Struct), StructObjectCounts[Struct], StructExampleOwners[Struct]);
+			UE_LOGFMT(LogNessUObject, Display, "  {Struct} - {Count} incomplete object(s), e.g. {Example}",
+				GUEIds.Debug.Print(Struct), UnsupportedStructObjectCounts[Struct], UnsupportedStructExampleOwners[Struct]);
 		}
 	}
 
-	UE_LOGFMT(LogNessUObject, Display, "Skipped {NumSkipped} object(s) ({NumStructs} unsupported struct bindings)",
-		NumSkippedObjects, StructObjectCounts.Num());
+	UE_LOGFMT(LogNessUObject, Display, "Saved {NumIncomplete} incomplete object(s) ({NumStructs} unsupported struct bindings)",
+		NumIncompleteObjects, UnsupportedStructObjectCounts.Num());
 }
 
 } // namespace UE::Ness

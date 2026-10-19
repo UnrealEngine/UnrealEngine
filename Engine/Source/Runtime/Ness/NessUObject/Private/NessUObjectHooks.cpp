@@ -66,28 +66,14 @@ FLoadingHooks::FLoadingHooks(FUObjectPacket&& InPacket, FUObjectBatch&& InBatch,
 
 bool FLoadingHooks::OnSerializeProperties(FArchive& Archive, UObject* Object)
 {
-	// Placeholder objects have a dynamically synthesized class that has nothing to do with the schema the 
-	// data was saved against. Skip them for now.
-	// Todo: handle placeholders in a better way so that we don't look at unrelated schemas (we might need
-	// to do some impersonation as well).
-	if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Object))
-	{
-		GetUObjectLoadStats().NumSkippedObjects.fetch_add(1, std::memory_order_relaxed);
-		return false;
-	}
-
 	FUObjectSerializeContext& SerializeContext = *FUObjectThreadContext::Get().GetSerializeContext();
 	check(Object == SerializeContext.SerializedObject);
 
 	const int32 ExportIndex = GetExportIndex(Object);
-	const EObjectPayloadType PayloadType = BatchLoader.GetObjectPayloadType(ExportIndex);
-	if (PayloadType != EObjectPayloadType::Properties)
+	if (!BatchLoader.LoadProperties(Object, ExportIndex))
 	{
-		BatchLoader.MarkSkipped(ExportIndex);
 		return false;
 	}
-
-	BatchLoader.LoadProperties(Object, ExportIndex);
 
 #if WITH_EDITOR
 	const FObjectExport& Export = Object->GetLinker()->ExportMap[ExportIndex];
@@ -114,12 +100,6 @@ bool FLoadingHooks::OnSerializeProperties(FArchive& Archive, UObject* Object)
 
 bool FLoadingHooks::OnSerializeObject(FArchive& Archive, UObject* Object)
 {
-	// See the matching check in the previous call of IsPropertyBagPlaceholderObject.
-	if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Object))
-	{
-		return false;
-	}
-
 	if (Object == nullptr)
 	{
 		return true;
@@ -173,10 +153,11 @@ void HooksSystemInit()
 		[] (FCoreDelegates::FSeverityMessageMap& Out)
 		{
 			FString Line = FString::Printf(
-				TEXT("Ness: pkgs:%-7d objs:%-7d skip:%-7d"),
+				TEXT("Ness: pkgs:%-7d objs:%-7d skip:%-7d inc:%-7d"),
 				GetUObjectLoadStats().NumHookedPackages.load(std::memory_order_relaxed),
-				GetUObjectLoadStats().NumLoadedObjects.load(std::memory_order_relaxed),
-				GetUObjectLoadStats().NumSkippedObjects.load(std::memory_order_relaxed)
+				GetUObjectLoadStats().NumLoadedExports.load(std::memory_order_relaxed),
+				GetUObjectLoadStats().NumSkippedExports.load(std::memory_order_relaxed),
+				GetUObjectLoadStats().NumIncompleteExports.load(std::memory_order_relaxed)
 			);
 
 			auto Info = FCoreDelegates::EOnScreenMessageSeverity::Info;
@@ -185,9 +166,18 @@ void HooksSystemInit()
 	);
 }
 
-bool ShouldUseHooks(FArchive& Archive)
+bool ShouldUseHooks(FArchive& Archive, const UObject* Object)
 {
 	if (!Archive.IsLoading() || !Archive.IsPersistent() || Archive.HasAnyPortFlags(PPF_Duplicate|PPF_DuplicateForPIE))
+	{
+		return false;
+	}
+
+	// Placeholder objects have a dynamically synthesized class that has nothing to do with the schema the
+	// data was saved against. Skip them for now.
+	// Todo: handle placeholders in a better way so that we don't look at unrelated schemas (we might need
+	// to do some impersonation as well).
+	if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Object))
 	{
 		return false;
 	}
@@ -250,7 +240,7 @@ static bool SerializeProperties(const FSerializeOverrideContext& Context)
 	UObject* Object = const_cast<UObject*>(Context.Object);
 	FArchive* Archive = Context.Archive;
 
-	if (!ShouldUseHooks(*Archive))
+	if (!ShouldUseHooks(*Archive, Object))
 	{
 		return false;
 	}
@@ -290,6 +280,11 @@ static bool SerializeObject(const FSerializeOverrideContext& Context)
 
 	FLinkerLoad* Linker = Object->GetLinker();
 	check(Linker != nullptr);
+
+	if (!ShouldUseHooks(*Linker, Object))
+	{
+		return false;
+	}
 
 	FScopeLock Lock(&GHooksMapLock);
 

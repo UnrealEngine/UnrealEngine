@@ -372,11 +372,11 @@ void FLinkerBatchLoader::LoadAndBindPropertyBags(FByteReader& It)
 	}
 }
 
-void FLinkerBatchLoader::MarkSkipped(int32 ObjectIndex)
+bool FLinkerBatchLoader::ShouldLoadProperties(int32 ObjectIndex) const
 {
-	// todo: update once we actually use the Incomplete state at save
-	check(ObjectPayloadTypes[ObjectIndex] == EObjectPayloadType::None);
-	GetUObjectLoadStats().NumSkippedObjects.fetch_add(1, std::memory_order_relaxed);
+	// Incomplete exports reach unsupported structs and are left to the regular serializer
+	const EObjectPayloadType PayloadType = ObjectPayloadTypes[ObjectIndex];
+	return EnumHasAnyFlags(PayloadType, EObjectPayloadType::Properties) && !EnumHasAnyFlags(PayloadType, EObjectPayloadType::Incomplete);
 }
 
 void FLinkerBatchLoader::LoadObject(UObject* Dst, int32 ObjectIndex)
@@ -403,12 +403,25 @@ void FLinkerBatchLoader::LoadObject(UObject* Dst, FStructView In)
 	}
 
 	LoadStruct(Dst, In.Values, In.Schema.Id, *Plans);
-	GetUObjectLoadStats().NumLoadedObjects.fetch_add(1, std::memory_order_relaxed);
+	GetUObjectLoadStats().NumLoadedExports.fetch_add(1, std::memory_order_relaxed);
 }
 
-void FLinkerBatchLoader::LoadProperties(UObject* Dst, int32 ObjectIndex)
+bool FLinkerBatchLoader::LoadProperties(UObject* Dst, int32 ObjectIndex)
 {
-	check(ObjectPayloadTypes[ObjectIndex] == EObjectPayloadType::Properties);
+	if (!ShouldLoadProperties(ObjectIndex))
+	{
+		const EObjectPayloadType PayloadType = ObjectPayloadTypes[ObjectIndex];
+		if (EnumHasAnyFlags(PayloadType, EObjectPayloadType::Incomplete))
+		{
+			GetUObjectLoadStats().NumIncompleteExports.fetch_add(1, std::memory_order_relaxed);
+		}
+		else
+		{
+			check(PayloadType == EObjectPayloadType::None);
+			GetUObjectLoadStats().NumSkippedExports.fetch_add(1, std::memory_order_relaxed);
+		}
+		return false;
+	}
 
 	FStructView In = GetStructView(ObjectIndex);
 
@@ -422,6 +435,8 @@ void FLinkerBatchLoader::LoadProperties(UObject* Dst, int32 ObjectIndex)
 	{
 		LoadObject(Dst, In);
 	}
+
+	return true;
 }
 
 void FLinkerBatchLoader::LoadMetaEnum(UEnum* Enum, int32 ObjectIndex)
